@@ -124,7 +124,11 @@ describe("结果缓存与重试", () => {
     });
     await first.runtime.store.commit({ kind: "function-attempt", id: "junk-1", expectedVersion: 0, metadata: { junk: true } });
     // 形状像、但回放要用的字段坏了：回执没有约定引用、指纹不是 JSON。
-    const good = await first.runtime.store.get({ kind: "function-attempt", id: "good-1" });
+    const storedPage = await first.runtime.store.list({ kind: "function-attempt" });
+    const good = storedPage.records.find(
+      (row) => (row.metadata as { idempotencyKey?: unknown }).idempotencyKey === "good-1",
+    );
+    expect(good).toBeDefined();
     const metadata = good!.metadata as Record<string, unknown>;
     await first.runtime.store.commit({ kind: "function-attempt", id: "bad-ref", expectedVersion: 0,
       metadata: { ...metadata, idempotencyKey: "bad-ref", receipt: { ...(metadata.receipt as object), contractRef: "nope" } } });

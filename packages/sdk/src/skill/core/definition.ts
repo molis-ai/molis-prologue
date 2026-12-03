@@ -445,9 +445,10 @@ export function createSkillRegistry(): SkillRegistry {
 
   const store = (manifest: SkillManifest): Skill => {
     assertSkillManifest(manifest);
-    const skill: Skill = { ref: mintRef("skill", manifest.id), manifest };
-    byId.set(manifest.id, skill);
-    return skill;
+    const copy = structuredClone(manifest);
+    const skill: Skill = { ref: mintRef("skill", copy.id), manifest: copy };
+    byId.set(copy.id, skill);
+    return structuredClone(skill);
   };
 
   return {
@@ -474,7 +475,7 @@ export function createSkillRegistry(): SkillRegistry {
       if (held === undefined) {
         throw createPrologueError("SKILL_NOT_FOUND", `Skill "${ref.id}" is not registered.`);
       }
-      return held;
+      return structuredClone(held);
     },
 
     catalog(input): { entries: readonly SkillCatalogEntry[]; fingerprint: string } {

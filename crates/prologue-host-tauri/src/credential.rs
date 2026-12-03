@@ -14,7 +14,7 @@ use std::sync::Mutex;
 
 use uuid::Uuid;
 
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 use crate::{CredentialDestruction, CredentialSnapshot, ExactRef, HostError};
 
@@ -67,9 +67,11 @@ pub mod test_keychain {
 pub(crate) fn credential_write(
     service: &str,
     label: String,
-    secret: Vec<u8>,
+    secret: impl Into<Zeroizing<Vec<u8>>>,
     lock: &Mutex<()>,
 ) -> Result<CredentialSnapshot, HostError> {
+    // 入口即交由 Zeroizing 托管：无论参数校验失败、锁中毒还是写钥匙串失败，离开作用域都自动清零。
+    let secret = secret.into();
     if label.is_empty() {
         return Err(HostError::new(
             "RUNTIME_OPTIONS_INVALID",
@@ -82,42 +84,37 @@ pub(crate) fn credential_write(
         .lock()
         .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Host state is poisoned."))?;
 
-    let mut secret = secret;
-    let result = (|| {
-        let key = std::str::from_utf8(&secret)
-            .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Secret must be UTF-8."))?;
-        let id = format!("cred-{}", Uuid::new_v4());
-        let entry = keyring::Entry::new(service, &id)
-            .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Keyring is unavailable."))?;
+    let key = std::str::from_utf8(&secret)
+        .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Secret must be UTF-8."))?;
+    let id = format!("cred-{}", Uuid::new_v4());
+    let entry = keyring::Entry::new(service, &id)
+        .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Keyring is unavailable."))?;
 
-        /*
-         * 空字节在**写新的**这条路上是错误。
-         *
-         * 上一版当成「清除」：它 mint 一个全新的 id、给那个新 id 建条目、
-         * 删掉它，然后回 `missing`——**原来那把钥匙一点没动**。
-         * 清除必须说清清哪一把，所以归 `credential_replace`。
-         */
-        if key.is_empty() {
-            return Err(HostError::new(
-                "RUNTIME_OPTIONS_INVALID",
-                "An empty secret cannot create a credential; clear an existing one with credential_replace.",
-            ));
-        }
+    /*
+     * 空字节在**写新的**这条路上是错误。
+     *
+     * 上一版当成「清除」：它 mint 一个全新的 id、给那个新 id 建条目、
+     * 删掉它，然后回 `missing`——**原来那把钥匙一点没动**。
+     * 清除必须说清清哪一把，所以归 `credential_replace`。
+     */
+    if key.is_empty() {
+        return Err(HostError::new(
+            "RUNTIME_OPTIONS_INVALID",
+            "An empty secret cannot create a credential; clear an existing one with credential_replace.",
+        ));
+    }
 
-        store(&entry, 1, &label, key)?;
-        Ok(CredentialSnapshot {
-            credential_ref: ExactRef {
-                kind: "credential".to_string(),
-                id,
-                revision: 1,
-            },
-            label,
-            state: "ready".to_string(),
-            version: 1,
-        })
-    })();
-    secret.zeroize();
-    result
+    store(&entry, 1, &label, key)?;
+    Ok(CredentialSnapshot {
+        credential_ref: ExactRef {
+            kind: "credential".to_string(),
+            id,
+            revision: 1,
+        },
+        label,
+        state: "ready".to_string(),
+        version: 1,
+    })
 }
 
 /// 钥匙串里存的是 `<版本> <标签 JSON>\n<明文>`。
@@ -135,12 +132,12 @@ fn encode_secret(version: u64, label: &str, key: &str) -> Result<String, HostErr
     Ok(format!("{version} {label}\n{key}"))
 }
 
-/// 编码后写进钥匙串；编码出来的那份带明文，写完（成不成都）就清。
+/// 编码后写进钥匙串；编码出来的那份带明文，写完（成不成都）随 Drop 清零。
 fn store(entry: &keyring::Entry, version: u64, label: &str, key: &str) -> Result<(), HostError> {
-    let mut encoded = encode_secret(version, label, key)?;
-    let written = entry.set_password(&encoded);
-    encoded.zeroize();
-    written.map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Could not store credential."))
+    let encoded = Zeroizing::new(encode_secret(version, label, key)?);
+    entry
+        .set_password(&encoded)
+        .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Could not store credential."))
 }
 
 struct Stored<'a> {
@@ -166,17 +163,19 @@ fn decode_secret(stored: &str) -> Option<Stored<'_>> {
 
 /// 网络注入走这里：钥匙串里是 `<版本> <标签>\n<明文>`，解码后才是头要用的密钥。
 ///
-/// crate 内部窄口，不进公开命令或 testing 导出。存储原文用后清掉；
-/// 解码结果交给调用方，调用方用完同样清。不是这一格式的条目读失败。
-pub(crate) fn read_secret(service: &str, id: &str) -> Result<String, HostError> {
+/// crate 内部窄口，不进公开命令或 testing 导出。存储原文和解码结果均由 `Zeroizing`
+/// 持有，离开作用域或取消/出错时自动清零。不是这一格式的条目读失败。
+pub(crate) fn read_secret(service: &str, id: &str) -> Result<Zeroizing<String>, HostError> {
     let entry = keyring::Entry::new(service, id)
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Keyring is unavailable."))?;
-    let mut stored = entry
-        .get_password()
-        .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Credential is not available."))?;
-    let secret = decode_secret(&stored).map(|read| read.secret.to_owned());
-    stored.zeroize();
-    secret.ok_or_else(|| HostError::new("MODEL_NETWORK_FAILED", "Credential is unreadable."))
+    let stored = Zeroizing::new(
+        entry
+            .get_password()
+            .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Credential is not available."))?,
+    );
+    decode_secret(&stored)
+        .map(|read| Zeroizing::new(read.secret.to_owned()))
+        .ok_or_else(|| HostError::new("MODEL_NETWORK_FAILED", "Credential is unreadable."))
 }
 
 /// 查状态和版本，只读一次，不交出明文；读出的原文在每条路上用完即清。
@@ -189,9 +188,9 @@ pub(crate) fn inspect(service: &str, id: &str) -> (&'static str, u64) {
         return ("unavailable", 0);
     };
     match entry.get_password() {
-        Ok(mut stored) => {
+        Ok(stored) => {
+            let stored = Zeroizing::new(stored);
             let version = decode_secret(&stored).map(|read| read.version);
-            stored.zeroize();
             match version {
                 Some(version) => ("ready", version),
                 None => ("missing", 0),
@@ -205,10 +204,11 @@ pub(crate) fn inspect(service: &str, id: &str) -> (&'static str, u64) {
 pub(crate) fn credential_replace(
     service: &str,
     credential_ref: ExactRef,
-    secret: Vec<u8>,
+    secret: impl Into<Zeroizing<Vec<u8>>>,
     expected_version: Option<u64>,
     lock: &Mutex<()>,
 ) -> Result<CredentialSnapshot, HostError> {
+    let secret = secret.into();
     if credential_ref.kind != "credential" {
         return Err(HostError::new(
             "RUNTIME_OPTIONS_INVALID",
@@ -221,61 +221,58 @@ pub(crate) fn credential_replace(
         .lock()
         .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Host state is poisoned."))?;
 
-    let mut secret = secret;
-    let result = (|| {
-        let entry = keyring::Entry::new(service, &credential_ref.id)
-            .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Keyring is unavailable."))?;
-        let mut stored = entry
+    let entry = keyring::Entry::new(service, &credential_ref.id)
+        .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Keyring is unavailable."))?;
+    let stored = Zeroizing::new(
+        entry
             .get_password()
-            .map_err(|_| HostError::new("RUNTIME_OPTIONS_INVALID", "Unknown credential."))?;
-        // 只留版本和标签；存储原文里是旧密钥，用完就清。
-        let read = decode_secret(&stored).map(|read| (read.version, read.label));
-        stored.zeroize();
-        let (version, label) = read.ok_or_else(|| {
-            HostError::new(
-                "CREDENTIAL_WRITE_FAILED",
-                "Stored credential is unreadable.",
-            )
+            .map_err(|_| HostError::new("RUNTIME_OPTIONS_INVALID", "Unknown credential."))?,
+    );
+    // 只留版本和标签；存储原文里是旧密钥，随 Drop 立刻清零。
+    let read = decode_secret(&stored).map(|read| (read.version, read.label));
+    drop(stored);
+    let (version, label) = read.ok_or_else(|| {
+        HostError::new(
+            "CREDENTIAL_WRITE_FAILED",
+            "Stored credential is unreadable.",
+        )
+    })?;
+    if let Some(expected) = expected_version
+        && expected != version
+    {
+        // CAS 对不上：**一个字节都不换**。
+        return Err(HostError::new(
+            "STORAGE_CONFLICT",
+            format!("That credential moved on: expected version {expected}, found {version}."),
+        ));
+    }
+    let key = std::str::from_utf8(&secret)
+        .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Secret must be UTF-8."))?;
+    let next = version.checked_add(1).ok_or_else(|| {
+        HostError::new(
+            "CREDENTIAL_WRITE_FAILED",
+            "Credential version cannot advance.",
+        )
+    })?;
+    if key.is_empty() {
+        // 空字节就是清除**这一把**。引用还在，状态变 missing。
+        entry.delete_credential().map_err(|_| {
+            HostError::new("CREDENTIAL_WRITE_FAILED", "Could not clear credential.")
         })?;
-        if let Some(expected) = expected_version
-            && expected != version
-        {
-            // CAS 对不上：**一个字节都不换**。
-            return Err(HostError::new(
-                "STORAGE_CONFLICT",
-                format!("That credential moved on: expected version {expected}, found {version}."),
-            ));
-        }
-        let key = std::str::from_utf8(&secret)
-            .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Secret must be UTF-8."))?;
-        let next = version.checked_add(1).ok_or_else(|| {
-            HostError::new(
-                "CREDENTIAL_WRITE_FAILED",
-                "Credential version cannot advance.",
-            )
-        })?;
-        if key.is_empty() {
-            // 空字节就是清除**这一把**。引用还在，状态变 missing。
-            entry.delete_credential().map_err(|_| {
-                HostError::new("CREDENTIAL_WRITE_FAILED", "Could not clear credential.")
-            })?;
-            return Ok(CredentialSnapshot {
-                credential_ref: credential_ref.clone(),
-                label,
-                state: "missing".to_string(),
-                version: next,
-            });
-        }
-        store(&entry, next, &label, key)?;
-        Ok(CredentialSnapshot {
-            credential_ref: credential_ref.clone(),
+        return Ok(CredentialSnapshot {
+            credential_ref,
             label,
-            state: "ready".to_string(),
+            state: "missing".to_string(),
             version: next,
-        })
-    })();
-    secret.zeroize();
-    result
+        });
+    }
+    store(&entry, next, &label, key)?;
+    Ok(CredentialSnapshot {
+        credential_ref,
+        label,
+        state: "ready".to_string(),
+        version: next,
+    })
 }
 
 pub(crate) fn credential_delete(

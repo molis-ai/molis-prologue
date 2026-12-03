@@ -5,7 +5,7 @@
  */
 
 import type { RuntimeScope } from "./runtime-scope.js";
-import { assertReady } from "./runtime-support.js";
+import { assertReady, pushLedgerFailure } from "./runtime-support.js";
 import { createTypeSafeSurface } from "../../model/core/index.js";
 import { TYPESAFE_SYSTEMONE } from "../../model/plugin/typesafe-systemone.js";
 import { createImageSurface } from "../../model/core/index.js";
@@ -29,7 +29,7 @@ import { createHookBus, unavailableHookBus, type DetachedHookTrouble, type HookB
 import { createUsageLedger } from "../../model/core/index.js";
 import { readAllBytes } from "../../resource/core/index.js";
 import { redactAuditEntry, type AuditEntry, type AuditExporter } from "../../observability/core/index.js";
-import { isPrologueError, mintRef, type ExactRef, createPrologueError } from "../../kernel/core/index.js";
+import { isPrologueError, mintRef, redactPublicText, type ExactRef, createPrologueError } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
 import type { EffectOrigin } from "../../effect-policy/core/index.js";
 
@@ -50,6 +50,8 @@ export function assembleAudit(
 ): Pick<RuntimeScope, "exporter" | "exportAudit" | "flushExports" | "recordAudit" | "usage"> {
   const { input, runtimeConfig, assembly, ledgerFailures } = scope;
 
+  const MAX_EXPORT_QUEUE = 4_096;
+
   /*
    * `exporter` 槽：审计投影往外送。**成批、异步、失败隔离**——一批送不出去
    * 记一条 `exporter-failed`（这一条自己不再导出，不然坏出口会无限送自己的
@@ -58,37 +60,62 @@ export function assembleAudit(
   const exporter = slotImpl<AuditExporter>(assembly, input.slots, "exporter");
   let exportQueue: AuditEntry[] = [];
   let exportScheduled = false;
-  /** 批与批串行：上一批没送完不送下一批，出口那头看到的顺序才是 seq 的顺序。 */
-  let exportTail: Promise<void> = Promise.resolve();
-  const flushExports = async (): Promise<void> => {
-    exportScheduled = false;
-    if (exporter === undefined || exportQueue.length === 0) return;
-    const batch = exportQueue;
-    exportQueue = [];
-    try {
-      await (exportTail = exportTail.then(() => exporter.export(batch), () => exporter.export(batch)));
-    } catch (error) {
-      const entry: AuditEntry = {
-        seq: ledgerFailures.length + 1,
-        kind: "exporter-failed",
-        detail: `${batch.length} entries were not exported: ${(error as Error | undefined)?.message ?? "unknown reason"}`,
-        ...(isPrologueError(error) ? { code: error.code } : {}),
-      };
-      ledgerFailures.push(entry);
-      // App 的 audit sink 该知道出口坏了；exporter 自己按 `exportAudit` 的守卫跳过这一条，不递归。
-      recordAudit(entry);
-    }
+  /** 单条在途排水循环：严禁为慢 exporter 无限叠加 `exportTail.then(...)` 闭包链。 */
+  let exportRunning: Promise<void> | undefined;
+  const scheduleExportDrain = (): void => {
+    if (exportScheduled || exportRunning !== undefined || exportQueue.length === 0) return;
+    exportScheduled = true;
+    queueMicrotask(() => {
+      exportScheduled = false;
+      startExportDrain();
+    });
+  };
+  const startExportDrain = (): void => {
+    if (exporter === undefined || exportRunning !== undefined || exportQueue.length === 0) return;
+    let active = true;
+    let run: Promise<void> | undefined;
+    run = (async (): Promise<void> => {
+      try {
+        while (exportQueue.length > 0) {
+          const batch = exportQueue;
+          exportQueue = [];
+          try {
+            await exporter.export(batch);
+          } catch (error) {
+            const rawReason =
+              error instanceof Error
+                ? error.message
+                : typeof error === "string"
+                  ? error
+                  : "unknown reason";
+            const safeReason = redactPublicText(rawReason).slice(0, 200);
+            const entry = pushLedgerFailure(ledgerFailures, {
+              kind: "exporter-failed",
+              detail: `${batch.length} entries were not exported: ${safeReason}`,
+              ...(isPrologueError(error) ? { code: error.code } : {}),
+            });
+            // App 的 audit sink 该知道出口坏了；exporter 自己按 `exportAudit` 的守卫跳过这一条，不递归。
+            recordAudit(entry);
+          }
+        }
+      } finally {
+        // 在 async 函数内部同步清理 exportRunning 并复查队列，消除外层 .finally() 微任务空窗；
+        // 用 `active` 守住同步抛错路径（此时 `finally` 先于 `exportRunning = run` 执行）。
+        active = false;
+        if (run !== undefined && exportRunning === run) exportRunning = undefined;
+        if (exportQueue.length > 0) scheduleExportDrain();
+      }
+    })();
+    if (active) exportRunning = run;
   };
   const exportAudit = (entry: AuditEntry): void => {
     if (exporter === undefined || entry.kind === "exporter-failed") return;
     // 送出前再脱敏一遍：无密钥无裸路径是硬边界，不靠上游每一处都记得。
     exportQueue.push(redactAuditEntry(entry));
-    if (!exportScheduled) {
-      exportScheduled = true;
-      queueMicrotask(() => {
-        void flushExports();
-      });
+    if (exportQueue.length > MAX_EXPORT_QUEUE) {
+      exportQueue.splice(0, exportQueue.length - MAX_EXPORT_QUEUE);
     }
+    scheduleExportDrain();
   };
   /** Runtime 自身的审计记录：App 的 sink 和 exporter 同一条出口。**自己不抛。** */
   const recordAudit = (entry: AuditEntry): void => {
@@ -102,8 +129,10 @@ export function assembleAudit(
   // 跨次预算。**一个 Runtime 一本账**——每条 Session 一本就不叫「跨次」了。
   const usage = createUsageLedger(runtimeConfig.model.tokenBudget);
   const drainExports = async (): Promise<void> => {
-    while (exportQueue.length > 0) await flushExports();
-    await exportTail.catch(() => undefined);
+    while (exportQueue.length > 0 || exportRunning !== undefined) {
+      if (exportRunning === undefined) startExportDrain();
+      await exportRunning;
+    }
   };
   return {
     exporter,
@@ -130,9 +159,12 @@ function detachedHookTrouble(
     const count = (counts.get(key) ?? 0) + 1;
     counts.set(key, count);
     if ((count & (count - 1)) !== 0) return;
-    const entry: AuditEntry = { seq: ledgerFailures.length + 1, kind: "hook-detached-failed",
-      detail: `background hook "${id}" on ${event}: ${outcome}`, count, ...(code === undefined ? {} : { code }) };
-    ledgerFailures.push(entry);
+    const entry = pushLedgerFailure(ledgerFailures, {
+      kind: "hook-detached-failed",
+      detail: `background hook "${id}" on ${event}: ${outcome}`,
+      count,
+      ...(code === undefined ? {} : { code }),
+    });
     recordAudit(entry);
   };
 }

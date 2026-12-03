@@ -111,8 +111,16 @@ export function emitCard(input: {
   readonly sink: CardSink;
   readonly limits?: CardLimits;
 }): Card {
-  const maxItems = Math.max(0, Math.floor(input.limits?.maxItems ?? MAX_CARD_ITEMS));
-  const maxChars = Math.max(0, Math.floor(input.limits?.maxPayloadChars ?? MAX_CARD_PAYLOAD_CHARS));
+  const rawMaxItems = input.limits?.maxItems;
+  const rawMaxChars = input.limits?.maxPayloadChars;
+  const maxItems =
+    rawMaxItems !== undefined && Number.isFinite(rawMaxItems)
+      ? Math.max(0, Math.floor(rawMaxItems))
+      : MAX_CARD_ITEMS;
+  const maxChars =
+    rawMaxChars !== undefined && Number.isFinite(rawMaxChars)
+      ? Math.max(0, Math.floor(rawMaxChars))
+      : MAX_CARD_PAYLOAD_CHARS;
   const ref = { kind: "card" as const, id: input.newId(), revision: 1 } as ExactRef<"card">;
   const items = input.card.items;
   const json = JSON.stringify(items);

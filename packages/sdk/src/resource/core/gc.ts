@@ -66,10 +66,40 @@ interface Tracked {
   expiresAtMs: number | undefined;
 }
 
+const lifecycleHooks = new WeakMap<
+  ResourceLifecycle,
+  {
+    readonly markPurged: (ref: ExactRef<"resource">) => void;
+    readonly markRevoking: (ref: ExactRef<"resource">, createIfMissing: boolean) => void;
+  }
+>();
+
+/**
+ * 模块内部出口：物理撤销成功后把生命周期同步标成终态 `"purged"` 并清掉租约。
+ *
+ * 不放上公开 `ResourceLifecycle` 接口，避免调用方绕过物理销毁直接标已清。
+ */
+export function markLifecyclePurged(life: ResourceLifecycle, ref: ExactRef<"resource">): void {
+  lifecycleHooks.get(life)?.markPurged(ref);
+}
+
+/**
+ * 模块内部出口：撤销已对读者隐藏资源、等待物理销毁前先将生命周期置为 `"orphan"` 并清租约。
+ * 若物理销毁失败，`assertUsable`/`lifeOf`/`lease` 立即与存储一致表现不可用，且后续 `collect()` 会重试物理销毁。
+ */
+export function markLifecycleRevoking(
+  life: ResourceLifecycle,
+  ref: ExactRef<"resource">,
+  createIfMissing = false,
+): void {
+  lifecycleHooks.get(life)?.markRevoking(ref, createIfMissing);
+}
+
 export function createResourceLifecycle(): ResourceLifecycle {
   const tracked = new Map<string, Tracked>();
   const leases = new Map<string, Lease>();
   let nextLease = 1;
+  let collectTail: Promise<void> = Promise.resolve();
 
   /** 只数**还没过期**的租约。崩掉的持有者不该让资源永远留着。 */
   const liveLeases = (refId: string, nowMs: number): number => {
@@ -82,6 +112,15 @@ export function createResourceLifecycle(): ResourceLifecycle {
     return count;
   };
 
+  /** 清理过期租约，或摘掉指定资源名下的全部租约。 */
+  const pruneLeases = (nowMs?: number, refId?: string): void => {
+    for (const [id, lease] of leases) {
+      if ((nowMs !== undefined && lease.expiresAtMs <= nowMs) || (refId !== undefined && lease.ref.id === refId)) {
+        leases.delete(id);
+      }
+    }
+  };
+
   const stateAt = (entry: Tracked, nowMs: number): ResourceLifeState => {
     if (entry.state !== "live") {
       return entry.state;
@@ -89,8 +128,20 @@ export function createResourceLifecycle(): ResourceLifecycle {
     return entry.expiresAtMs !== undefined && entry.expiresAtMs <= nowMs ? "expired" : "live";
   };
 
-  return {
+  const life: ResourceLifecycle = {
     track(ref, options): void {
+      const held = tracked.get(ref.id);
+      if (held !== undefined && (held.state === "purged" || held.state === "orphan")) {
+        throw createPrologueError(
+          "RESOURCE_NOT_PUBLISHED",
+          `That resource is ${held.state}; it cannot be tracked again.`,
+        );
+      }
+      if (held !== undefined) {
+        // 原地更新保留窗口，保证并发 `collect()` 在 await 恢复后重读到最新到期时刻。
+        held.expiresAtMs = options?.expiresAtMs;
+        return;
+      }
       tracked.set(ref.id, {
         ref,
         state: "live",
@@ -104,13 +155,17 @@ export function createResourceLifecycle(): ResourceLifecycle {
         tracked.set(ref.id, { ref, state: "orphan", expiresAtMs: undefined });
         return;
       }
+      // 已发布存活或已终态清除的条目不得被迟到的 discard 覆盖成孤儿。
+      if (held.state === "purged" || held.state === "live") {
+        return;
+      }
       held.state = "orphan";
     },
 
     lease(input): Lease {
       const held = tracked.get(input.ref.id);
-      if (held === undefined || held.state === "purged") {
-        // 给一份已经清掉的东西发租约，等于让调用方以为它还在。
+      if (held === undefined || held.state === "purged" || held.state === "orphan") {
+        // 给一份已经清掉或待清理的东西发租约，等于让调用方以为它还在。
         throw createPrologueError(
           "RESOURCE_NOT_PUBLISHED",
           "That resource is not available; a lease cannot be taken on it.",
@@ -167,34 +222,74 @@ export function createResourceLifecycle(): ResourceLifecycle {
       }
     },
 
-    async collect(input): Promise<CollectReceipt> {
-      const purged: ExactRef<"resource">[] = [];
-      const heldByLease: ExactRef<"resource">[] = [];
+    collect(input): Promise<CollectReceipt> {
+      const run = async (): Promise<CollectReceipt> => {
+        pruneLeases(input.nowMs);
+        const purged: ExactRef<"resource">[] = [];
+        const heldByLease: ExactRef<"resource">[] = [];
 
-      for (const entry of tracked.values()) {
-        const state = stateAt(entry, input.nowMs);
-        /*
-         * 只有过期的和孤儿才是回收对象。还活着的一律不碰。
-         *
-         * **收过的也在这一条里**：`stateAt` 对已经作废的那些直接回
-         * `purged`，所以它们过不了这一关。不用再单写一道——多写的那道
-         * 永远不会真的挡下任何东西。
-         */
-        if (state !== "expired" && state !== "orphan") {
-          continue;
+        for (const id of [...tracked.keys()]) {
+          const entry = tracked.get(id);
+          if (entry === undefined) {
+            continue;
+          }
+          const state = stateAt(entry, input.nowMs);
+          /*
+           * 只有过期的和孤儿才是回收对象。还活着的一律不碰。
+           *
+           * **收过的也在这一条里**：`stateAt` 对已经作废的那些直接回
+           * `purged`，所以它们过不了这一关。不用再单写一道——多写的那道
+           * 永远不会真的挡下任何东西。
+           */
+          if (state !== "expired" && state !== "orphan") {
+            continue;
+          }
+          if (liveLeases(entry.ref.id, input.nowMs) > 0) {
+            // 有人还在用。**引用方决定「还在用」，GC 说了不算。**
+            heldByLease.push(entry.ref);
+            continue;
+          }
+          // 先真正作废，成功了才标 purged。失败必须失败，不能报已经清掉。
+          await input.purge(entry.ref);
+          const current = tracked.get(id);
+          if (current !== undefined) {
+            current.state = "purged";
+          }
+          pruneLeases(input.nowMs, entry.ref.id);
+          purged.push(entry.ref);
         }
-        if (liveLeases(entry.ref.id, input.nowMs) > 0) {
-          // 有人还在用。**引用方决定「还在用」，GC 说了不算。**
-          heldByLease.push(entry.ref);
-          continue;
-        }
-        // 先真正作废，成功了才标 purged。失败必须失败，不能报已经清掉。
-        await input.purge(entry.ref);
-        entry.state = "purged";
-        purged.push(entry.ref);
-      }
 
-      return { purged, heldByLease };
+        return { purged, heldByLease };
+      };
+      const result = collectTail.then(run, run);
+      collectTail = result.then(
+        () => undefined,
+        () => undefined,
+      );
+      return result;
     },
   };
+
+  lifecycleHooks.set(life, {
+    markPurged(ref): void {
+      const held = tracked.get(ref.id);
+      if (held !== undefined) {
+        held.state = "purged";
+      }
+      pruneLeases(undefined, ref.id);
+    },
+    markRevoking(ref, createIfMissing): void {
+      const held = tracked.get(ref.id);
+      if (held !== undefined) {
+        if (held.state !== "purged") {
+          held.state = "orphan";
+        }
+      } else if (createIfMissing) {
+        tracked.set(ref.id, { ref, state: "orphan", expiresAtMs: undefined });
+      }
+      pruneLeases(undefined, ref.id);
+    },
+  });
+
+  return life;
 }

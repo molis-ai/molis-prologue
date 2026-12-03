@@ -1,4 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, hasSecretLike } from "../../kernel/core/index.js";
 
 /**
  * 把外面的 Skill **装进来**。
@@ -187,10 +187,25 @@ export function scanPackage(
 ): readonly ScanFinding[] {
   const found: ScanFinding[] = [];
   for (const file of pack.files) {
-    for (const rule of [...patterns, ...CREDENTIAL_PATTERNS]) {
+    for (const rule of patterns) {
+      rule.pattern.lastIndex = 0;
       if (rule.pattern.test(file.text)) {
         found.push({ patternId: rule.id, path: file.path, why: rule.why });
       }
+    }
+    let matchedCredential = hasSecretLike(file.text);
+    if (!matchedCredential) {
+      for (const rule of CREDENTIAL_PATTERNS) {
+        rule.pattern.lastIndex = 0;
+        if (rule.pattern.test(file.text)) {
+          matchedCredential = true;
+          break;
+        }
+      }
+    }
+    if (matchedCredential) {
+      const rule = CREDENTIAL_PATTERNS[0]!;
+      found.push({ patternId: rule.id, path: file.path, why: rule.why });
     }
   }
   return Object.freeze(found);

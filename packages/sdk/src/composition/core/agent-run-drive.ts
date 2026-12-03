@@ -4,11 +4,13 @@ import { receiveAcceptedInjections } from "./subagent-injections.js";
  */
 
 import type { RuntimeScope } from "./runtime-scope.js";
+import { pushLedgerFailure } from "./runtime-support.js";
 import { createAuditProjection } from "../../observability/core/index.js";
 import { armBoundedTimeout, isPrologueError } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
 import { createAgentNetworkBoundary } from "../../agent/core/index.js";
-import { isTerminalEventType, type RunDriver } from "../../session/core/index.js";
+import { isTerminalEventType, isTerminalRunState, type RunDriver } from "../../session/core/index.js";
+import { releaseSessionPackBinding } from "../../scenario-pack/core/index.js";
 import { runAgentLoop } from "../../agent/core/index.js";
 import { revalidateTextResourceBindings } from "../../agent/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
@@ -391,7 +393,7 @@ export async function driveAgentRun(
  * 父亲被取消时孩子一起停。**挂在事件上而不是包一层 `cancel`**：取消也可能从别处来。
  */
 export function watchAgentRun(
-  scope: Pick<RuntimeScope, "exporter" | "exportAudit" | "subagentRegistry" | "liveRuns" | "boards" | "ledgerFailures" | "runtime" | "continuations" | "waits" | "runtimeConfig">,
+  scope: Pick<RuntimeScope, "exporter" | "exportAudit" | "subagentRegistry" | "liveRuns" | "boards" | "ledgerFailures" | "runtime" | "continuations" | "waits" | "runtimeConfig" | "pinnedPackBindings" | "activePackBindings" | "providedExecutorNames" | "characters">,
   launch: Pick<
     AgentLaunch,
     | "lineageDepth"
@@ -403,11 +405,24 @@ export function watchAgentRun(
     | "remindedSubagents"
     | "writeback"
     | "run"
+    | "installed"
   >,
   runCells: RunCells,
 ): void {
   const { exporter, exportAudit, subagentRegistry, liveRuns, boards, ledgerFailures } = scope;
   const { session, scoped, mutator, todo, invoker, remindedSubagents, writeback, run } = launch;
+  let packReleased = false;
+  const releaseRunPack = (): void => {
+    if (packReleased || launch.installed === undefined) return;
+    packReleased = true;
+    scope.pinnedPackBindings.delete(launch.installed);
+    releaseSessionPackBinding({
+      released: launch.installed,
+      remaining: scope.activePackBindings(),
+      providedExecutorNames: scope.providedExecutorNames,
+      characters: scope.characters,
+    });
+  };
 
   runCells.requestRunCancel = () => run.cancel();
   /*
@@ -428,6 +443,7 @@ export function watchAgentRun(
     if (isTerminalEventType(event.type)) {
       scoped?.revoke();
       liveRuns.delete(run.ref.id);
+      releaseRunPack();
       todo.finish();
       // 这一跑派出、已到终态、还没提醒过的孩子：**现在**写回或叫醒。
       void writeback.flush();
@@ -475,8 +491,7 @@ export function watchAgentRun(
               await armBackgroundWake({ boards, waits: scope.waits, subagents: subagentRegistry, session: session.ref, run: run.ref, binding: cell.binding,
                 nowMs: (await scope.runtime.readClock()).wallTimeMs, reminded: remindedSubagents, limits: { maxDeadlineMs, maxConditions, maxReasonChars, autoContinue } });
             } catch (failure) {
-              ledgerFailures.push({
-                seq: ledgerFailures.length + 1,
+              pushLedgerFailure(ledgerFailures, {
                 kind: "collaboration-attempt-failed",
                 detail: `background wake on "${cell.binding.node}": ${(failure as Error | undefined)?.message ?? "unknown reason"}`,
                 ...(isPrologueError(failure) ? { code: failure.code } : {}),
@@ -486,8 +501,7 @@ export function watchAgentRun(
           try {
             await settleCollaborationAttempt(boards, cell, event.type === "completed" ? "completed" : event.type === "cancelled" ? "cancelled" : "failed", (await scope.runtime.readClock()).wallTimeMs);
           } catch (failure) {
-            ledgerFailures.push({
-              seq: ledgerFailures.length + 1,
+            pushLedgerFailure(ledgerFailures, {
               kind: "collaboration-attempt-failed",
               detail: `attempt ${cell.attempt}: ${(failure as Error | undefined)?.message ?? "unknown reason"}`,
               ...(isPrologueError(failure) ? { code: failure.code } : {}),
@@ -514,6 +528,9 @@ export function watchAgentRun(
       void subagentRegistry.cancelAll({ session: session.ref, run: run.ref });
     }
   });
+  if (isTerminalRunState(run.state)) {
+    releaseRunPack();
+  }
 
 }
 

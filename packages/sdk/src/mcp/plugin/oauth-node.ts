@@ -1,6 +1,20 @@
 import { createHash, randomBytes } from "node:crypto";
-import { createServer } from "node:http";
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { lookup } from "node:dns/promises";
+import { createServer, request as httpRequest, type IncomingMessage } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { isIP, type LookupFunction } from "node:net";
+import {
+  armBoundedTimeout,
+  createPrologueError,
+  isPrologueError,
+  redactPublicText,
+  type ExactRef,
+} from "../../kernel/core/index.js";
+import {
+  assertResolvedAddressesArePublic,
+  checkNetworkTarget,
+  isLoopbackHost,
+} from "../../host/core/index.js";
 import type { McpAuthPort } from "../core/index.js";
 
 /**
@@ -62,7 +76,7 @@ async function listenLoopbackCallback(input: {
   const host = url.hostname === "localhost" ? "127.0.0.1" : url.hostname.replace(/^\[|\]$/g, "");
 
   let settled = false;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let disarmTimer: (() => void) | undefined;
   let resolveCallback!: (query: Readonly<Record<string, string | undefined>>) => void;
   let rejectCallback!: (error: unknown) => void;
   const callback = new Promise<Readonly<Record<string, string | undefined>>>((resolve, reject) => {
@@ -100,7 +114,7 @@ async function listenLoopbackCallback(input: {
       return;
     }
     settled = true;
-    if (timer !== undefined) clearTimeout(timer);
+    disarmTimer?.();
     void close().then(then);
   }
 
@@ -113,7 +127,7 @@ async function listenLoopbackCallback(input: {
   });
   server.on("error", (error) => finish(() => rejectCallback(error)));
 
-  timer = setTimeout(() => {
+  disarmTimer = armBoundedTimeout(input.timeoutMs, () => {
     /*
      * **超时算失败。**
      *
@@ -128,8 +142,7 @@ async function listenLoopbackCallback(input: {
         ),
       ),
     );
-  }, input.timeoutMs);
-  timer.unref?.();
+  });
 
   const address = server.address();
   if (typeof address === "object" && address !== null) {
@@ -161,62 +174,314 @@ interface TokenReply {
 /** 令牌端点一次请求最多等多久，`createNodeMcpAuthPort` 的 `requestTimeoutMs` 可改。 */
 const DEFAULT_TOKEN_REQUEST_TIMEOUT_MS = 30_000;
 
-async function postForm(
+/** 令牌端点 JSON 响应体上界（`L5` 防 OOM）：真实 OAuth 响应远小于 256 KiB。 */
+const MAX_TOKEN_RESPONSE_BYTES = 256 * 1024;
+
+type OAuthHostResolver = (hostname: string) => Promise<readonly string[]>;
+
+const defaultResolveHost: OAuthHostResolver = async (hostname) => {
+  const resolved = await lookup(hostname, { all: true, verbatim: true });
+  return resolved.map((one) => one.address);
+};
+
+function pinnedLookup(addresses: readonly string[]): LookupFunction {
+  const entries = addresses.map((address) => ({ address, family: isIP(address) || 4 }));
+  return (_hostname, options, callback) => {
+    if (typeof options === "object" && options !== null && options.all === true) {
+      callback(null, entries);
+      return;
+    }
+    const wantedFamily =
+      typeof options === "number"
+        ? options
+        : typeof options === "object" && options !== null
+          ? options.family
+          : undefined;
+    const match =
+      (wantedFamily === 4 || wantedFamily === 6
+        ? entries.find((one) => one.family === wantedFamily)
+        : undefined) ?? entries[0]!;
+    callback(null, match.address, match.family);
+  };
+}
+
+function resolveWithSignal(
+  resolveHost: OAuthHostResolver,
+  hostname: string,
+  signal: AbortSignal,
+): Promise<readonly string[]> {
+  if (signal.aborted) return Promise.reject(new Error("aborted"));
+  return new Promise((resolve, reject) => {
+    const onAbort = (): void => reject(new Error("aborted"));
+    signal.addEventListener("abort", onAbort, { once: true });
+    resolveHost(hostname).then(
+      (addresses) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(addresses);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
+async function assertTokenEndpointSafe(
+  endpoint: string,
+  signal: AbortSignal,
+  resolveHost: OAuthHostResolver,
+): Promise<{
+  readonly url: URL;
+  readonly bareHost: string;
+  readonly resolvedAddresses: readonly string[] | undefined;
+}> {
+  let parsed: URL;
+  try {
+    parsed = new URL(endpoint);
+  } catch {
+    throw createPrologueError("NETWORK_TARGET_DENIED", "The request target was not a usable URL.");
+  }
+  // 与 Host 同口径：拦截云元数据、私网、危险 scheme、嵌入式凭据；仅当 URL 主机本身就是回环时放行回环，绝不向非回环名放通回环。
+  const urlIsLoopback = isLoopbackHost(parsed.hostname);
+  const checked = checkNetworkTarget(endpoint, { loopback: urlIsLoopback });
+  const url = new URL(checked.url);
+  const bareHost =
+    url.hostname.startsWith("[") && url.hostname.endsWith("]")
+      ? url.hostname.slice(1, -1)
+      : url.hostname;
+  if (isIP(bareHost) !== 0) {
+    return { url, bareHost, resolvedAddresses: undefined };
+  }
+  let addresses: readonly string[];
+  try {
+    addresses = await resolveWithSignal(resolveHost, bareHost, signal);
+  } catch {
+    if (signal.aborted) {
+      throw new Error("aborted");
+    }
+    throw createPrologueError(
+      "MCP_AUTH_FAILED",
+      "The token endpoint could not be reached; nothing was stored.",
+    );
+  }
+  assertResolvedAddressesArePublic(
+    url.hostname,
+    addresses,
+    { loopback: urlIsLoopback },
+    url.protocol === "http:",
+  );
+  return { url, bareHost, resolvedAddresses: addresses };
+}
+
+function readBoundedIncoming(
+  res: IncomingMessage,
+  maxBytes: number,
+  signal: AbortSignal,
+  settle: (outcome: { readonly ok: true; readonly status: number; readonly bodyText: string } | { readonly ok: false; readonly error: unknown }) => void,
+): void {
+  const status = res.statusCode ?? 0;
+  /*
+   * **不跟重定向。** 307 / 308 会把同一份表单（授权码、校验串、刷新令牌、client secret）
+   * 原样重发到另一个地址；令牌端点要换地方得由 App 改配置，不由对方一个跳转说了算。
+   */
+  if (status >= 300 && status < 400) {
+    settle({
+      ok: false,
+      error: createPrologueError(
+        "MCP_AUTH_FAILED",
+        "The token endpoint redirected; redirects are not followed and nothing was stored.",
+      ),
+    });
+    res.resume();
+    res.destroy();
+    return;
+  }
+  const declaredRaw = res.headers["content-length"];
+  const declared = Array.isArray(declaredRaw) ? declaredRaw[0] : declaredRaw;
+  if (declared !== undefined) {
+    const length = Number(declared);
+    if (Number.isFinite(length) && length > maxBytes) {
+      settle({
+        ok: false,
+        error: createPrologueError(
+          "MCP_AUTH_FAILED",
+          `The token endpoint response exceeded ${maxBytes} bytes; nothing was stored.`,
+        ),
+      });
+      res.resume();
+      res.destroy();
+      return;
+    }
+  }
+  const chunks: Buffer[] = [];
+  let total = 0;
+  let finished = false;
+  const finish = (outcome: { readonly ok: true; readonly status: number; readonly bodyText: string } | { readonly ok: false; readonly error: unknown }): void => {
+    if (finished) return;
+    finished = true;
+    signal.removeEventListener("abort", onAbort);
+    settle(outcome);
+  };
+  const onAbort = (): void => {
+    finish({ ok: false, error: new Error("aborted") });
+    res.destroy();
+  };
+  if (signal.aborted) {
+    onAbort();
+    return;
+  }
+  signal.addEventListener("abort", onAbort, { once: true });
+  res.on("data", (chunk: Buffer | string) => {
+    if (finished) return;
+    const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+    total += buf.byteLength;
+    if (total > maxBytes) {
+      finish({
+        ok: false,
+        error: createPrologueError(
+          "MCP_AUTH_FAILED",
+          `The token endpoint response exceeded ${maxBytes} bytes; nothing was stored.`,
+        ),
+      });
+      res.destroy();
+      return;
+    }
+    chunks.push(buf);
+  });
+  res.once("end", () => {
+    finish({ ok: true, status, bodyText: Buffer.concat(chunks, total).toString("utf8") });
+  });
+  res.once("error", (error) => finish({ ok: false, error }));
+  res.once("aborted", () => finish({ ok: false, error: new Error("response aborted") }));
+}
+
+function sendPinnedPost(
+  target: {
+    readonly url: URL;
+    readonly bareHost: string;
+    readonly resolvedAddresses: readonly string[] | undefined;
+  },
+  bodyBytes: Uint8Array,
+  maxBytes: number,
+  signal: AbortSignal,
+): Promise<{ readonly status: number; readonly bodyText: string }> {
+  const secure = target.url.protocol === "https:";
+  const port = target.url.port.length > 0 ? Number(target.url.port) : secure ? 443 : 80;
+  const path = `${target.url.pathname}${target.url.search}`;
+  const customLookup =
+    target.resolvedAddresses !== undefined && target.resolvedAddresses.length > 0
+      ? pinnedLookup(target.resolvedAddresses)
+      : undefined;
+  const headers: Record<string, string> = {
+    host: target.url.host,
+    "content-type": "application/x-www-form-urlencoded",
+    accept: "application/json",
+    "content-length": String(bodyBytes.byteLength),
+    connection: "close",
+  };
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const done = (cb: () => void): void => {
+      if (settled) return;
+      settled = true;
+      cb();
+    };
+    const onResponse = (res: IncomingMessage): void => {
+      readBoundedIncoming(res, maxBytes, signal, (outcome) => {
+        if (outcome.ok) done(() => resolve({ status: outcome.status, bodyText: outcome.bodyText }));
+        else done(() => reject(outcome.error));
+      });
+    };
+    const options = {
+      hostname: target.bareHost,
+      port,
+      method: "POST",
+      path,
+      headers,
+      agent: false,
+      signal,
+      ...(customLookup === undefined ? {} : { lookup: customLookup }),
+    };
+    const req = secure ? httpsRequest(options, onResponse) : httpRequest(options, onResponse);
+    req.once("error", (error) => done(() => reject(error)));
+    req.end(bodyBytes);
+  });
+}
+
+/** 内部导出给测试桩验证 DNS 钉选与超时覆盖（不从 `node.ts` 公开转出）。 */
+export async function postOAuthForm(
   endpoint: string,
   form: Readonly<Record<string, string>>,
   timeoutMs: number,
+  resolveHost: OAuthHostResolver = defaultResolveHost,
 ): Promise<TokenReply> {
-  let response: Response;
+  const controller = new AbortController();
+  let timedOut = false;
+  // 超时守卫覆盖 DNS 解析 + TCP/TLS 连接 + 响应体读取全流程，防止 DNS 挂起绕过 requestTimeoutMs。
+  const disarm = armBoundedTimeout(timeoutMs, () => {
+    timedOut = true;
+    controller.abort();
+  });
+  let status: number;
+  let bodyText: string;
   try {
-    response = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "content-type": "application/x-www-form-urlencoded",
-        accept: "application/json",
-      },
-      body: new URLSearchParams(form).toString(),
-      /*
-       * **不跟重定向。** 307 / 308 会把同一份表单（授权码、校验串、刷新令牌、client secret）
-       * 原样重发到另一个地址；令牌端点要换地方得由 App 改配置，不由对方一个跳转说了算。
-       */
-      redirect: "error",
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    const safeTarget = await assertTokenEndpointSafe(endpoint, controller.signal, resolveHost);
+    const bodyBytes = Buffer.from(new URLSearchParams(form).toString(), "utf8");
+    const reply = await sendPinnedPost(safeTarget, bodyBytes, MAX_TOKEN_RESPONSE_BYTES, controller.signal);
+    status = reply.status;
+    bodyText = reply.bodyText;
   } catch (error) {
+    if (isPrologueError(error)) throw error;
     // 不回显表单：里面有授权码、校验串，可能还有 client secret。
     throw createPrologueError(
       "MCP_AUTH_FAILED",
-      (error as { name?: unknown } | undefined)?.name === "TimeoutError"
+      timedOut
         ? `The token endpoint did not answer within ${timeoutMs}ms; nothing was stored.`
         : "The token endpoint could not be reached; nothing was stored.",
     );
+  } finally {
+    disarm();
   }
   let parsed: TokenReply;
   try {
-    parsed = (await response.json()) as TokenReply;
+    const raw: unknown = JSON.parse(bodyText);
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+      throw new Error("not an object");
+    }
+    parsed = raw as TokenReply;
   } catch {
     throw createPrologueError(
       "MCP_AUTH_FAILED",
-      `The token endpoint answered ${response.status} with something that is not JSON.`,
+      `The token endpoint answered ${status} with something that is not JSON.`,
     );
   }
   if (typeof parsed.error === "string") {
+    const safeError = redactPublicText(parsed.error).slice(0, 120);
+    const safeDesc =
+      typeof parsed.error_description === "string"
+        ? redactPublicText(parsed.error_description).slice(0, 300)
+        : undefined;
     throw createPrologueError(
       "MCP_AUTH_FAILED",
-      `The token endpoint refused: ${parsed.error}${
-        typeof parsed.error_description === "string" ? ` — ${parsed.error_description}` : ""
-      }`,
+      `The token endpoint refused: ${safeError}${safeDesc === undefined ? "" : ` — ${safeDesc}`}`,
     );
   }
   if (typeof parsed.access_token !== "string" || parsed.access_token.length === 0) {
     // **没有令牌就是失败**，不是「拿到一把空钥匙」。
     throw createPrologueError(
       "MCP_AUTH_FAILED",
-      `The token endpoint answered ${response.status} without an access token.`,
+      `The token endpoint answered ${status} without an access token.`,
     );
   }
   return parsed;
 }
+
+const postForm = (
+  endpoint: string,
+  form: Readonly<Record<string, string>>,
+  timeoutMs: number,
+): Promise<TokenReply> => postOAuthForm(endpoint, form, timeoutMs);
 
 /**
  * 令牌写进凭证入口，**明文当场清零**。

@@ -155,20 +155,25 @@ export interface AuditExporter {
   export(entries: readonly AuditEntry[]): void | Promise<void>;
 }
 
+function redactDetail(text: string): string {
+  const noPaths = redactRawPaths(text, "[redacted-path]").text;
+  return redactSecrets(noPaths, "[redacted-secret]").text;
+}
+
 /**
  * 送出前再脱敏一遍：**无密钥无裸路径**是这一册的硬边界，不靠上游每一处
  * 都记得。原条目不改，回的是新的一份。
  */
 export function redactAuditEntry(entry: AuditEntry): AuditEntry {
   if (entry.detail === undefined) return entry;
-  const noPaths = redactRawPaths(entry.detail, "[redacted-path]").text;
-  const detail = redactSecrets(noPaths, "[redacted-secret]").text;
+  const detail = redactDetail(entry.detail);
   return detail === entry.detail ? entry : { ...entry, detail };
 }
 
-/** 有界文本：截断而不是塞爆，且标明截断过。 */
+/** 有界文本：先全量脱敏再截断，杜绝跨 200 字边界的密钥或裸路径前缀原样漏出。 */
 function bounded(text: string, max = 200): string {
-  return text.length <= max ? text : `${text.slice(0, max)}…(truncated)`;
+  const clean = redactDetail(text);
+  return clean.length <= max ? clean : `${clean.slice(0, max)}…(truncated)`;
 }
 
 /**
@@ -289,7 +294,11 @@ export function createAuditProjection(
   observe(event: ModelEvent): void;
   start(): void;
 } {
-  const window = Math.max(1, Math.floor(options.maxEntries ?? DEFAULT_AUDIT_WINDOW));
+  const rawMax = options.maxEntries;
+  const window =
+    rawMax !== undefined && Number.isFinite(rawMax)
+      ? Math.max(1, Math.floor(rawMax))
+      : DEFAULT_AUDIT_WINDOW;
   const entries: AuditEntry[] = [];
   let seq = 0;
   const push = (entry: AuditEntry): void => {

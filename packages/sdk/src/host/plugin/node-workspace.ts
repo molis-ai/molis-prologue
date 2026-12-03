@@ -157,6 +157,10 @@ export class NodeWorkspace {
       if (matches.length >= MAX_SEARCH) {
         return false;
       }
+      const rel = posixRel(root, file);
+      if (hitsHardSensitive(rel)) {
+        return true;
+      }
       let text: string;
       try {
         let buf: Buffer;
@@ -173,7 +177,6 @@ export class NodeWorkspace {
       } catch {
         return true;
       }
-      const rel = posixRel(root, file);
       const lines = text.split("\n");
       for (let index = 0; index < lines.length; index += 1) {
         const line = lines[index] ?? "";
@@ -211,7 +214,8 @@ export class NodeWorkspace {
     // 打开一次，之后只认这个句柄。原来是「校验一条路径，再按路径重新
     // 打开」——两次解析之间最后一段可以被换成指向根外的符号链接，
     // 检查过的和读到的就不是同一个东西了。
-    const buf = readWholeFile(target, Math.min(Math.max(maxBytes, MAX_READ), MAX_SEARCH_FILE));
+    const safeMax = Number.isFinite(maxBytes) ? Math.floor(maxBytes) : MAX_READ;
+    const buf = readWholeFile(target, Math.min(Math.max(safeMax, MAX_READ), MAX_SEARCH_FILE));
     // **按字节算**，再解码。顺序反了就变成对解码结果的断言。
     const digest = createHash("sha256").update(buf).digest("hex");
     /*
@@ -488,6 +492,9 @@ export class NodeWorkspace {
         continue;
       }
       const full = join(dir, name);
+      if (hitsHardSensitive(posixRel(root, full))) {
+        continue;
+      }
       let stat;
       try {
         stat = lstatSync(full);
@@ -502,7 +509,7 @@ export class NodeWorkspace {
         } catch {
           continue;
         }
-        if (!inside(root, canonical) || this.insideHostDir(canonical)) {
+        if (!inside(root, canonical) || this.insideHostDir(canonical) || hitsHardSensitive(posixRel(root, canonical))) {
           continue;
         }
         seen = this.walk(root, canonical, seen, visit);
@@ -718,7 +725,12 @@ export function watchRoot(input: {
 
   watcher.on("error", () => {
     // 监视中途挂了也要让上层知道：继续持有一个不发事件的订阅，
-    // 和「没人动过」在观感上一模一样。
+    // 和「没人动过」在观感上一模一样。同时清掉挂起的定时器，避免泄漏。
+    closed = true;
+    for (const held of pending.values()) {
+      clearTimeout(held.timer);
+    }
+    pending.clear();
     void watcher.close();
   });
 

@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 /// 读对方拒绝正文的上限：只够归类，不够搬运。
 pub const PROVIDER_REJECTION_READ_BYTES: usize = 4096;
 
+/// 这几种拒绝的正文说得出「为什么」（窗口装不下、额度用完、模型不存在、鉴权失败……），值得读一小截归类。
+pub const REASON_READ_STATUSES: [u16; 7] = [400, 401, 403, 404, 413, 422, 429];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ProviderReason {
@@ -62,7 +65,11 @@ const PHRASES: &[(ProviderReason, &[&str])] = &[
             "exceeded your current quota",
             "quota exceeded",
             "credit balance",
-            "billing",
+            "billing_hard_limit",
+            "billing hard limit",
+            "billing_not_active",
+            "billing_disabled",
+            "billing limit",
         ],
     ),
     (
@@ -164,6 +171,17 @@ mod tests {
         assert_eq!(
             classify_provider_rejection("Parameter `foo` is not supported"),
             Some(ProviderReason::ParamUnsupported)
+        );
+        // Transient 429 rate limits linking to a billing settings URL must not be misclassified as quota-exceeded.
+        assert_eq!(
+            classify_provider_rejection(
+                "Rate limit reached; visit https://platform.example.com/settings/billing to upgrade."
+            ),
+            None
+        );
+        assert_eq!(
+            classify_provider_rejection(r#"{"error":{"code":"billing_hard_limit_reached"}}"#),
+            Some(ProviderReason::QuotaExceeded)
         );
         assert_eq!(classify_provider_rejection("bad request"), None);
     }

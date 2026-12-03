@@ -145,7 +145,10 @@ export const OPENAI_TRANSCRIPTIONS: TranscriptAdapter = {
      * 说得出类型的时候就说得出扩展名，说不出的时候留 `.mp3`——它是这条线
      * 上最常见的一种，而猜错了对方会明确报错，不会静默转错。
      */
-    const extension = (audio.mediaType ?? "").split("/")[1]?.split(";")[0] ?? "mp3";
+    const rawSubtype = (audio.mediaType ?? "").split("/")[1]?.split(";")[0]?.trim().toLowerCase() ?? "";
+    const stripped = rawSubtype.startsWith("x-") ? rawSubtype.slice(2) : rawSubtype;
+    const safeExt = /^[a-z0-9][a-z0-9.+-]*$/.test(stripped) ? stripped : "mp3";
+    const extension = safeExt === "mpeg" ? "mp3" : safeExt;
     return buildMultipart([
       { name: "model", value: request.model },
       ...(request.language === undefined ? [] : [{ name: "language", value: request.language }]),
@@ -156,7 +159,7 @@ export const OPENAI_TRANSCRIPTIONS: TranscriptAdapter = {
         name: "file",
         value: {
           bytes: audio.bytes,
-          filename: `audio.${extension === "mpeg" ? "mp3" : extension}`,
+          filename: `audio.${extension}`,
           mediaType: audio.mediaType,
         },
       },

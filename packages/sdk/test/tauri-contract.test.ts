@@ -101,31 +101,66 @@ function readRustCommands(): Map<string, Set<string>> {
  * 的键解析出来，逐个比。
  */
 const RUST_RESPONSE_FILES = [
+  fileURLToPath(new URL("../../../crates/prologue-host-contract/src/lib.rs", import.meta.url)),
+  fileURLToPath(new URL("../../../crates/prologue-host-tauri/src/lib.rs", import.meta.url)),
   fileURLToPath(new URL("../../../crates/prologue-host-tauri/src/workspace.rs", import.meta.url)),
   fileURLToPath(new URL("../../../crates/prologue-host-tauri/src/mutation.rs", import.meta.url)),
   fileURLToPath(new URL("../../../crates/prologue-host-tauri/src/processes.rs", import.meta.url)),
   fileURLToPath(new URL("../../../crates/prologue-host-tauri/src/lease.rs", import.meta.url)),
+  fileURLToPath(new URL("../../../crates/prologue-host-tauri/src/dispatch.rs", import.meta.url)),
 ];
 
 /** 哪个解码器解哪个结构体。**加一个解码器就得在这里登记**。 */
 const DECODER_STRUCTS: Readonly<Record<string, string>> = {
+  readHandshake: "HandshakeReceipt",
+  readManifest: "HostCapabilityManifest",
+  readEnterpriseNetwork: "EnterpriseNetworkDeclaration",
+  readCredential: "CredentialSnapshot",
+  readDestruction: "CredentialDestruction",
+  readGrant: "WorkspaceGrant",
   readFileResult: "WorkspaceFile",
+  readBytesResult: "WorkspaceBytesWire",
+  readHandle: "ModelNetworkHandle",
+  readPathChangeReceipt: "PathChangeReceipt",
   readPatchReceipt: "PatchReceipt",
   readCommandReceipt: "CommandReceipt",
+  readBackgroundOutput: "BackgroundOutput",
+  readCheckpointSummaries: "CheckpointSummary",
   readLease: "Lease",
+  readLeaseRecords: "LeaseRecord",
+  readDispatchReceipt: "DispatchReceipt",
   readRewindPreview: "RewindPreview",
+  readRewindPreviewFile: "RewindFile",
+  readRewindContentsSide: "RewindFileContents",
+  readNetworkResponse: "ModelNetworkResponseInfo",
 };
 
-/** Rust 里 `pub struct X { pub a: ..., pub b: ... }` 的字段名。 */
+/** Rust 里 `(pub )?struct X { ... }` 的字段名（识别 `#[serde(rename = "...")]` 与 camelCase 转换）。 */
 function readRustStructs(): Map<string, Set<string>> {
   const structs = new Map<string, Set<string>>();
   for (const file of RUST_RESPONSE_FILES) {
     const source = readFileSync(file, "utf8");
-    for (const match of source.matchAll(/pub struct (\w+) \{([^}]*)\}/g)) {
+    for (const match of source.matchAll(/(?:pub(?:\([^)]*\))?\s+)?struct (\w+) \{([^}]*)\}/g)) {
       const fields = new Set<string>();
-      for (const field of (match[2] as string).matchAll(/pub (\w+):/g)) {
-        // Tauri 用 camelCase 序列化，所以比之前先转过去。
-        fields.add((field[1] as string).replace(/_([a-z])/g, (_all, letter) => letter.toUpperCase()));
+      const body = match[2] as string;
+      let pendingRename: string | undefined;
+      for (const line of body.split("\n")) {
+        const trimmed = line.trim();
+        if (trimmed.length === 0 || trimmed.startsWith("//")) continue;
+        const renameHit = /#\[serde\([^)]*rename\s*=\s*"([^"]+)"/.exec(trimmed);
+        if (renameHit !== null) {
+          pendingRename = renameHit[1];
+          continue;
+        }
+        if (trimmed.startsWith("#[")) continue;
+        const fieldHit = /^(?:pub(?:\([^)]*\))?\s+)?(\w+)\s*:/.exec(trimmed);
+        if (fieldHit !== null) {
+          const wireName =
+            pendingRename ??
+            (fieldHit[1] as string).replace(/_([a-z])/g, (_all, letter) => letter.toUpperCase());
+          fields.add(wireName);
+          pendingRename = undefined;
+        }
       }
       structs.set(match[1] as string, fields);
     }
@@ -136,26 +171,45 @@ function readRustStructs(): Map<string, Set<string>> {
 /**
  * JS 解码器**硬要**的键。
  *
- * 只认从 `raw`/`value` 上取出来、然后被 `typeof ... !== "string"|"number"`
- * 之类判死的那些。可选字段不在其列——**漏一个必填的才是这条测试要挡的**。
+ * 扫描 `tauri.ts` 与 `tauri-model-network.ts` 里登记的全部解码器：识别从
+ * `raw`/`value`/`row`/`held` 上取出来并被 `typeof` / `!== true` / `validateExactRef` /
+ * `Array.isArray` / 枚举判死的字段。可选字段不在其列——**漏一个必填的才是这条测试要挡的**。
  */
 function readDecoderRequirements(): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
-  const source = readFileSync(JS_FILES[0] as string, "utf8");
+  const sources = [JS_FILES[0] as string, JS_FILES[2] as string].map((file) => readFileSync(file, "utf8"));
+  const ignored = new Set(["raw", "value", "row", "held", "item", "one", "protocol", "lease"]);
   for (const name of Object.keys(DECODER_STRUCTS)) {
-    const at = source.indexOf(`function ${name}(`);
-    if (at < 0) {
+    const source = sources.find((text) => text.includes(`function ${name}(`));
+    if (source === undefined) {
       continue;
     }
-    // 到下一个 `\nfunction ` 为止就是这个解码器的函数体。
+    const at = source.indexOf(`function ${name}(`);
     const end = source.indexOf("\nfunction ", at + 1);
     const body = source.slice(at, end < 0 ? undefined : end);
     const required = new Set<string>();
-    // `const x = (raw as { x?: unknown }).x;` 之后被 typeof 判死的。
-    for (const hit of body.matchAll(/typeof (?:value\.(\w+)|(\w+)) !== "/g)) {
+    for (const hit of body.matchAll(/typeof (?:(?:value|row|held)\.(\w+)|(\w+)) !== "/g)) {
       const key = hit[1] ?? hit[2];
-      if (key !== undefined && key !== "raw" && key !== "value") {
+      if (key !== undefined && !ignored.has(key)) {
         required.add(key);
+      }
+    }
+    for (const hit of body.matchAll(/validateExactRef\(\s*(?:value|row|held)\.(\w+)/g)) {
+      const key = hit[1];
+      if (key !== undefined && !ignored.has(key)) required.add(key);
+    }
+    for (const hit of body.matchAll(/(?:value|row|held)\.(\w+)\s*!==\s*(?:true|1|"[a-z-]+")/g)) {
+      const key = hit[1];
+      if (key !== undefined && !ignored.has(key)) required.add(key);
+    }
+    for (const hit of body.matchAll(/Array\.isArray\(\s*(?:value|row|held)\.(\w+)\s*\)/g)) {
+      const key = hit[1];
+      if (key !== undefined && !ignored.has(key)) required.add(key);
+    }
+    for (const hit of body.matchAll(/const\s*\{\s*([^}]+)\s*\}\s*=\s*raw\b/g)) {
+      for (const part of (hit[1] as string).split(",")) {
+        const key = part.split(":")[0]?.trim();
+        if (key !== undefined && key.length > 0 && !ignored.has(key)) required.add(key);
       }
     }
     out.set(name, required);
@@ -390,6 +444,80 @@ describe("Tauri 权限契约：注册了的命令，App 授权得出来", () => 
     expect(rust("PROCESS_OUTPUT_WINDOW_MIN_BYTES")).toBe(js.PROCESS_OUTPUT_WINDOW_RANGE.min);
     expect(rust("PROCESS_OUTPUT_WINDOW_MAX_BYTES")).toBe(js.PROCESS_OUTPUT_WINDOW_RANGE.max);
     expect(rust("FINISHED_BACKGROUND_OUTPUT_WINDOWS")).toBe(js.FINISHED_BACKGROUND_OUTPUT_WINDOWS);
+  });
+
+  it("HARD_SENSITIVE 与 PROTECTED_SEGMENTS，JS 和 Rust 一模一样（C-03）", async () => {
+    const rustWorkspace = readFileSync(
+      fileURLToPath(new URL("../../../crates/prologue-host-tauri/src/workspace.rs", import.meta.url)),
+      "utf8",
+    );
+    const parseRustStringArray = (constName: string): string[] => {
+      const hit = new RegExp(`const ${constName}: \\[&str; \\d+\\] = \\[([\\s\\S]*?)\\];`).exec(rustWorkspace);
+      expect(hit, `Rust 的 ${constName} 解析不出来`).not.toBeNull();
+      return [...(hit?.[1] as string).matchAll(/"([^"]+)"/g)].map((m) => m[1] as string);
+    };
+    const { HARD_SENSITIVE } = await import("../src/kernel/core/hard-sensitive.js");
+    const { PROTECTED_SEGMENTS } = await import("../src/host/core/workspace-path.js");
+    expect(parseRustStringArray("HARD_SENSITIVE")).toEqual([...HARD_SENSITIVE]);
+    expect(parseRustStringArray("PROTECTED_SEGMENTS")).toEqual([...PROTECTED_SEGMENTS]);
+  });
+
+  it("PROVIDER_REASON_PHRASES、REASON_READ_STATUSES 与响应头长度上限，JS 和 Rust 一模一样", async () => {
+    const rustReason = readFileSync(
+      fileURLToPath(new URL("../../../crates/prologue-host-contract/src/provider_reason.rs", import.meta.url)),
+      "utf8",
+    );
+    const rustContract = readFileSync(
+      fileURLToPath(new URL("../../../crates/prologue-host-contract/src/lib.rs", import.meta.url)),
+      "utf8",
+    );
+    const jsGuard = readFileSync(
+      fileURLToPath(new URL("../src/host/core/network-guard.ts", import.meta.url)),
+      "utf8",
+    );
+    const jsResp = readFileSync(
+      fileURLToPath(new URL("../src/host/plugin/node-network-response.ts", import.meta.url)),
+      "utf8",
+    );
+
+    const rustReasonBlock = /const PHRASES:[\s\S]*?=\s*&\[([\s\S]*?)\];/.exec(rustReason)?.[1] ?? "";
+    const toKebab = (variant: string): string =>
+      variant.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
+    const rustPhrases = [...rustReasonBlock.matchAll(/ProviderReason::(\w+),\s*&\[([\s\S]*?)\]/g)].map(
+      (match) => [
+        toKebab(match[1] as string),
+        [...(match[2] as string).matchAll(/"([^"]+)"/g)].map((m) => m[1] as string),
+      ],
+    );
+    const jsPhraseBlock = /const PROVIDER_REASON_PHRASES:[\s\S]*?=\s*\[([\s\S]*?)\n\];/.exec(jsGuard)?.[1] ?? "";
+    const jsPhrases = [...jsPhraseBlock.matchAll(/\["([a-z-]+)",\s*\[([\s\S]*?)\]\]/g)].map((match) => [
+      match[1] as string,
+      [...(match[2] as string).matchAll(/"([^"]+)"/g)].map((m) => m[1] as string),
+    ]);
+    expect(rustPhrases.length).toBe(5);
+    expect(rustPhrases).toEqual(jsPhrases);
+
+    const rustStatuses = [
+      ...((/pub const REASON_READ_STATUSES: \[u16; \d+\] = \[([^\]]+)\];/.exec(rustReason)?.[1] ?? "").matchAll(
+        /\d+/g,
+      )),
+    ].map((m) => Number(m[0]));
+    const jsStatuses = [
+      ...((/const REASON_READ_STATUSES: ReadonlySet<number> = new Set\(\[([^\]]+)\]\);/.exec(jsResp)?.[1] ?? "").matchAll(
+        /\d+/g,
+      )),
+    ].map((m) => Number(m[0]));
+    expect(rustStatuses.length).toBeGreaterThan(3);
+    expect(rustStatuses).toEqual(jsStatuses);
+
+    const rustConst = (name: string): number => {
+      const hit = new RegExp(`pub const ${name}: usize = (\\d+);`).exec(rustContract);
+      expect(hit, `Rust 的 ${name} 解析不出来`).not.toBeNull();
+      return Number(hit?.[1]);
+    };
+    const contract = await import("../src/host/core/contract.js");
+    expect(rustConst("MAX_RESPONSE_CONTENT_TYPE_CHARS")).toBe(contract.MAX_RESPONSE_CONTENT_TYPE_CHARS);
+    expect(rustConst("MAX_RESPONSE_SESSION_ID_CHARS")).toBe(contract.MAX_RESPONSE_SESSION_ID_CHARS);
   });
 
   it("默认那一档不含改文件和跑命令", () => {

@@ -186,7 +186,7 @@ export function resolveNestedRules(input: {
   return {
     items: ordered.map((rule) =>
       contextItem({
-        source: "developer",
+        source: "project-instructions",
         origin: rule.directory,
         text: `${rule.directory}\n${rule.text}`,
       }),

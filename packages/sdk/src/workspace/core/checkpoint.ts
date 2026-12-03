@@ -6,6 +6,7 @@ import {
 } from "../../kernel/core/index.js";
 import type { CheckpointSummary, PrologueHost, RewindPreview } from "../../host/core/index.js";
 import {
+  freezeOrigin,
   pathSegments,
   stricter,
   type Effect,
@@ -198,6 +199,11 @@ export function attachCheckpointMutations(input: {
         ...(operationKey === undefined ? {} : { operationKey }),
       });
       const summary = `rewind to checkpoint ${checkpointId}`;
+      const evalOrigin = freezeOrigin({
+        ...gate?.origin,
+        session: gate?.origin?.session ?? boundSession,
+        run: gate?.origin?.run ?? runNow,
+      });
       let pathOutcome: PolicyOutcome | undefined;
       for (const file of files) {
         const decision = input.effects.evaluate({
@@ -205,6 +211,7 @@ export function attachCheckpointMutations(input: {
           subject: { what: "path", segments: pathSegments(file.path) },
           summary,
           inputFingerprint,
+          ...(evalOrigin === undefined ? {} : { origin: evalOrigin }),
         });
         pathOutcome = stricter(pathOutcome, decision.outcome);
       }

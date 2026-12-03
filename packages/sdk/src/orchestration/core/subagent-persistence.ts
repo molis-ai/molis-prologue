@@ -136,13 +136,18 @@ interface PersistedEntry {
 /** Serialize each row's writes, expose admission failures, and drain all queued writes at shutdown. */
 export function createSubagentPersistence(input: { readonly store?: SubagentRowStore; readonly onPersistFailure?: (error: unknown) => void }) {
   const scope = { kind: "global" } as const;
-  const pendingWrites: Promise<void>[] = [];
+  const pendingWrites = new Set<Promise<void>>();
   const rememberWrite = (work: Promise<void>): Promise<void> => {
     const tracked = work.catch((error: unknown) => {
       input.onPersistFailure?.(error);
       throw error;
     });
-    pendingWrites.push(tracked.then(() => undefined, () => undefined));
+    const settled = tracked
+      .then(() => undefined, () => undefined)
+      .finally(() => {
+        pendingWrites.delete(settled);
+      });
+    pendingWrites.add(settled);
     return tracked;
   };
 
@@ -173,5 +178,12 @@ export function createSubagentPersistence(input: { readonly store?: SubagentRowS
     return rememberWrite(write);
   };
 
-  return { queueSave, async flush() { await Promise.all(pendingWrites.splice(0, pendingWrites.length)); } };
+  return {
+    queueSave,
+    async flush() {
+      while (pendingWrites.size > 0) {
+        await Promise.all([...pendingWrites]);
+      }
+    },
+  };
 }

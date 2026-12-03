@@ -1,4 +1,4 @@
-import { createPrologueError, errorFromUnknown } from "../../kernel/core/index.js";
+import { armBoundedTimeout, createPrologueError, errorFromUnknown } from "../../kernel/core/index.js";
 
 /**
  * 一条护栏的判定。
@@ -112,17 +112,20 @@ const CANCELLED = Symbol("guardrail-cancelled");
  * 超时**算这条护栏挂了**，不算它放行——和抛错一样交给 `guardrailOnError`。这一跑被取消时不等表：交回 `CANCELLED`。
  */
 async function withTimeout<T>(work: Promise<T>, ms: number, name: string, signal: AbortSignal | undefined): Promise<T | typeof CANCELLED> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  // 防止超时或取消赢得 race 后，在途 work 随后 reject 演化为 UnhandledPromiseRejection。
+  work.catch(() => undefined);
+  if (signal?.aborted === true) {
+    return CANCELLED;
+  }
+  let disarm: (() => void) | undefined;
   let onAbort: (() => void) | undefined;
   try {
     return await Promise.race([
       work,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(createPrologueError("GUARDRAIL_FAILED", `The guardrail "${name}" did not finish within ${ms}ms.`)),
-          ms,
+        disarm = armBoundedTimeout(ms, () =>
+          reject(createPrologueError("GUARDRAIL_FAILED", `The guardrail "${name}" did not finish within ${ms}ms.`)),
         );
-        timer.unref?.();
       }),
       new Promise<typeof CANCELLED>((resolve) => {
         if (signal === undefined) return;
@@ -131,9 +134,7 @@ async function withTimeout<T>(work: Promise<T>, ms: number, name: string, signal
       }),
     ]);
   } finally {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-    }
+    disarm?.();
     if (onAbort !== undefined) signal?.removeEventListener("abort", onAbort);
   }
 }

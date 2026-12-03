@@ -395,7 +395,10 @@ const PROVIDER_REASON_PHRASES: readonly (readonly [ProviderReason, readonly stri
     "prompt is too long", "input is too long", "too many tokens", "maximum number of tokens",
   ]],
   ["model-not-found", ["model_not_found", "model not found", "unknown model", "no such model", "invalid model"]],
-  ["quota-exceeded", ["insufficient_quota", "exceeded your current quota", "quota exceeded", "credit balance", "billing"]],
+  ["quota-exceeded", [
+    "insufficient_quota", "exceeded your current quota", "quota exceeded", "credit balance",
+    "billing_hard_limit", "billing hard limit", "billing_not_active", "billing_disabled", "billing limit",
+  ]],
   ["auth-invalid", ["invalid_api_key", "invalid api key", "incorrect api key", "api key not valid", "authentication_error", "permission_denied", "unauthorized"]],
   ["param-unsupported", [
     "unsupported_parameter", "unsupported parameter", "unsupported_value", "unknown parameter",

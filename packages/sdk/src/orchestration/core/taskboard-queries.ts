@@ -47,7 +47,8 @@ export class BoardQueries {
       .map((id) => held.nodes.get(id) as TaskNode)
       .filter((one) => state === undefined || one.state === state);
     const at = cursor === undefined ? 0 : all.findIndex((one) => one.id === cursor) + 1;
-    const size = Math.min(limit ?? MAX_BOARD_PAGE, MAX_BOARD_PAGE);
+    const rawLimit = limit ?? MAX_BOARD_PAGE;
+    const size = Math.max(1, Math.min(Number.isFinite(rawLimit) ? Math.floor(rawLimit) : MAX_BOARD_PAGE, MAX_BOARD_PAGE));
     const page = all.slice(at, at + size);
     return {
       nodes: Object.freeze(page),

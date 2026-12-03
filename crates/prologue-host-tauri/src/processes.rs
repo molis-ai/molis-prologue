@@ -258,14 +258,52 @@ impl Held {
     }
 }
 
+const MAX_FINISHED_BACKGROUND: usize = 256;
+const MAX_RELEASED_BACKGROUND: usize = 1024;
+
+#[derive(Default)]
+struct ReleasedIds {
+    set: HashSet<String>,
+    order: VecDeque<String>,
+}
+
+impl ReleasedIds {
+    fn insert(&mut self, id: String) {
+        if self.set.insert(id.clone()) {
+            self.order.push_back(id);
+            while self.order.len() > MAX_RELEASED_BACKGROUND {
+                if let Some(oldest) = self.order.pop_front() {
+                    self.set.remove(&oldest);
+                }
+            }
+        }
+    }
+
+    fn remove(&mut self, id: &str) {
+        if self.set.remove(id) {
+            self.order.retain(|one| one != id);
+        }
+    }
+
+    fn contains(&self, id: &str) -> bool {
+        self.set.contains(id)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct RunningEntry {
+    pid: Option<u32>,
+    cancelled: bool,
+}
+
 pub struct Processes {
     background: Arc<Mutex<HashMap<String, Arc<Held>>>>,
-    /// 已经结束的后台命令，按结束先后。它们的输出合起来有上限（见 `retire`）。
+    /// 已经结束的后台命令，按结束先后。它们的输出合起来与条数均有上限（见 `retire`）。
     finished: Arc<Mutex<VecDeque<String>>>,
-    /// 因为总量放掉了的那几条：再读时说清「结束了、输出放掉了」。只记 id。
-    released: Arc<Mutex<HashSet<String>>>,
+    /// 因为总量或条数放掉了的那几条：再读时说清「结束了、输出放掉了」。只记有界 id 集合。
+    released: Arc<Mutex<ReleasedIds>>,
     interactive: Arc<Mutex<HashMap<String, std::process::ChildStdin>>>,
-    running: Arc<Mutex<HashMap<String, Option<u32>>>>,
+    running: Arc<Mutex<HashMap<String, RunningEntry>>>,
     cancelled: Arc<Mutex<HashSet<String>>>,
     /// 已授权的所有根（和工作区共用一份）。`PATH` 里指进其中任何一个的项都丢掉：模型写得进每一个。
     /// Set by the native Host. Direct Rust test fixtures have no JS posture declaration.
@@ -338,12 +376,37 @@ impl Processes {
         command_id: &str,
         options: &SpawnOptions,
     ) -> Result<String, HostError> {
+        self.start_background_with_grants(
+            executable,
+            argv,
+            cwd,
+            env_allowlist,
+            command_id,
+            None,
+            options,
+        )
+    }
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Mirrors the existing Host wire operation with optional sandbox grants"
+    )]
+    pub(crate) fn start_background_with_grants(
+        &self,
+        executable: &str,
+        argv: &[String],
+        cwd: &Path,
+        env_allowlist: &[String],
+        command_id: &str,
+        grants: Option<&CommandGrants>,
+        options: &SpawnOptions,
+    ) -> Result<String, HostError> {
         self.spawn_background(
             executable,
             argv,
             cwd,
             env_allowlist,
             command_id,
+            grants,
             options,
             false,
         )
@@ -357,6 +420,30 @@ impl Processes {
         session_id: &str,
         env_without_userinfo: &[String],
     ) -> Result<String, HostError> {
+        self.open_interactive_with_grants(
+            executable,
+            argv,
+            cwd,
+            env_allowlist,
+            session_id,
+            None,
+            env_without_userinfo,
+        )
+    }
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Mirrors the existing Host wire operation with optional sandbox grants"
+    )]
+    pub(crate) fn open_interactive_with_grants(
+        &self,
+        executable: &str,
+        argv: &[String],
+        cwd: &Path,
+        env_allowlist: &[String],
+        session_id: &str,
+        grants: Option<&CommandGrants>,
+        env_without_userinfo: &[String],
+    ) -> Result<String, HostError> {
         let options = SpawnOptions {
             stdin: None,
             env_without_userinfo: env_without_userinfo.to_vec(),
@@ -367,6 +454,7 @@ impl Processes {
             cwd,
             env_allowlist,
             session_id,
+            grants,
             &options,
             true,
         )
@@ -382,11 +470,15 @@ impl Processes {
         cwd: &Path,
         env_allowlist: &[String],
         command_id: &str,
+        grants: Option<&CommandGrants>,
         options: &SpawnOptions,
         interactive: bool,
     ) -> Result<String, HostError> {
         let access = self.write_access()?;
         let executable = self.command_target(executable, argv, cwd)?;
+        if let Some(named) = grants {
+            Self::assert_grants(named)?;
+        }
         {
             let mut running = self.running.lock().map_err(|_| process_failed())?;
             if running.contains_key(command_id)
@@ -401,13 +493,19 @@ impl Processes {
                     "That command identity is already in use.",
                 ));
             }
-            if self.was_cancelled(command_id) {
+            if self.take_cancelled(command_id) {
                 return Err(HostError::new(
                     "COMMAND_FAILED",
                     "That command was cancelled before dispatch.",
                 ));
             }
-            running.insert(command_id.to_owned(), None);
+            running.insert(
+                command_id.to_owned(),
+                RunningEntry {
+                    pid: None,
+                    cancelled: false,
+                },
+            );
         }
         let feed = if interactive {
             None
@@ -425,10 +523,10 @@ impl Processes {
         let mut child = match command.spawn() {
             Ok(child) => child,
             Err(_) => {
-                self.running
-                    .lock()
-                    .map_err(|_| process_failed())?
-                    .remove(command_id);
+                if let Ok(mut running) = self.running.lock() {
+                    running.remove(command_id);
+                    self.clear_cancelled(command_id);
+                }
                 return Err(HostError::new(
                     "COMMAND_FAILED",
                     "That executable could not be started.",
@@ -454,11 +552,13 @@ impl Processes {
         }
         {
             let mut running = self.running.lock().map_err(|_| process_failed())?;
-            if !running.contains_key(command_id) || self.was_cancelled(command_id) {
+            let already_cancelled = running.get(command_id).is_none_or(|entry| entry.cancelled)
+                || self.was_cancelled(command_id);
+            if already_cancelled {
                 held.lock()?.cancelled = true;
                 kill_group(pid);
-            } else {
-                running.insert(command_id.to_owned(), Some(pid));
+            } else if let Some(entry) = running.get_mut(command_id) {
+                entry.pid = Some(pid);
             }
         }
         let stdout = child.stdout.take();
@@ -701,27 +801,31 @@ impl Processes {
     /// 已经跑完的就是跑完了——`false` 不是失败，是「没有可掐的」。
     pub fn cancel_command(&self, command_id: &str) -> Result<bool, HostError> {
         let mut running = self.running.lock().map_err(|_| process_failed())?;
-        match running.remove(command_id) {
-            Some(pid) => {
-                if let Ok(mut marked) = self.cancelled.lock() {
-                    marked.insert(command_id.to_string());
-                }
-                if let Some(held) = self
-                    .background
-                    .lock()
-                    .ok()
-                    .and_then(|one| one.get(command_id).cloned())
-                {
-                    held.update(|one| one.cancelled = true);
-                }
-                if let Some(pid) = pid {
-                    kill_group(pid);
-                }
-                drop(running);
-                Ok(true)
-            }
-            None => Ok(false),
+        let Some(entry) = running.get_mut(command_id) else {
+            return Ok(false);
+        };
+        if entry.cancelled && entry.pid.is_none() {
+            // 已经掐过、进程也已发出终止信号：重复取消幂等返回 false，同时保留占位直到清场完毕。
+            return Ok(false);
         }
+        entry.cancelled = true;
+        let pid = entry.pid.take();
+        if let Ok(mut marked) = self.cancelled.lock() {
+            marked.insert(command_id.to_string());
+        }
+        if let Some(held) = self
+            .background
+            .lock()
+            .ok()
+            .and_then(|one| one.get(command_id).cloned())
+        {
+            held.update(|one| one.cancelled = true);
+        }
+        if let Some(pid) = pid {
+            kill_group(pid);
+        }
+        drop(running);
+        Ok(true)
     }
 
     /// 这条命令跑不跑得、真正起的是哪个文件。**前台、后台、交互同一份判据**——各写一遍的话，
@@ -872,12 +976,11 @@ impl Processes {
             ));
         }
         for one in &grants.paths {
-            if one.path.is_empty() || one.path.contains('\0') || !Path::new(&one.path).is_absolute()
-            {
+            if !is_valid_grant_path(&one.path) {
                 return Err(HostError::new(
                     "COMMAND_DENIED",
                     format!(
-                        "Sandbox grants are invalid: \"{}\" is not an absolute path.",
+                        "Sandbox grants are invalid: \"{}\" is not a valid normalized absolute path.",
                         one.path
                     ),
                 ));
@@ -919,19 +1022,31 @@ impl Processes {
         );
 
         if let Some(id) = command_id {
-            if self.was_cancelled(id) {
+            // **先查重复活跃 id，再消费取消态并占位**：避免取消清场窗口内复用同 id 绕过重复拦截，
+            // 也避免早退取消分支遗留 `self.cancelled` 毒化后续同 id。
+            let mut held = self.running.lock().map_err(|_| process_failed())?;
+            if held.contains_key(id)
+                || self
+                    .background
+                    .lock()
+                    .map_err(|_| process_failed())?
+                    .contains_key(id)
+            {
+                return Err(HostError::new(
+                    "COMMAND_FAILED",
+                    "That command identity is already in use.",
+                ));
+            }
+            if self.take_cancelled(id) {
                 return Ok(cancelled_receipt());
             }
-            // **先占位子再 spawn**：取消盖得住「进程刚起来、id 还没登记」那一瞬。
-            if let Ok(mut held) = self.running.lock() {
-                held.insert(id.to_string(), None);
-            }
-            if self.was_cancelled(id) {
-                if let Ok(mut held) = self.running.lock() {
-                    held.remove(id);
-                }
-                return Ok(cancelled_receipt());
-            }
+            held.insert(
+                id.to_string(),
+                RunningEntry {
+                    pid: None,
+                    cancelled: false,
+                },
+            );
         }
 
         let mut child = match command.spawn() {
@@ -941,6 +1056,7 @@ impl Processes {
                     && let Ok(mut held) = self.running.lock()
                 {
                     held.remove(id);
+                    self.clear_cancelled(id);
                 }
                 return Err(HostError::new(
                     "COMMAND_FAILED",
@@ -952,24 +1068,20 @@ impl Processes {
         let pid = child.id();
         feed_stdin(&mut child, feed);
         if let Some(id) = command_id {
-            if self.was_cancelled(id) {
+            let mut held = self.running.lock().map_err(|_| process_failed())?;
+            let cancelled =
+                held.get(id).is_none_or(|entry| entry.cancelled) || self.was_cancelled(id);
+            if cancelled {
+                // 登记在起进程窗口内被取消：清掉占位与取消标记并立刻杀进程，防止泄漏与毒化。
+                held.remove(id);
+                self.clear_cancelled(id);
+                drop(held);
                 kill_group(pid);
                 let _ = child.wait();
-                if let Ok(mut held) = self.running.lock() {
-                    held.remove(id);
-                }
                 return Ok(cancelled_receipt());
             }
-            if let Ok(mut held) = self.running.lock() {
-                if held.contains_key(id) {
-                    held.insert(id.to_string(), Some(pid));
-                } else {
-                    // 登记被取消拿走了：立刻杀，不能把刚起来的进程漏掉。
-                    drop(held);
-                    kill_group(pid);
-                    let _ = child.wait();
-                    return Ok(cancelled_receipt());
-                }
+            if let Some(entry) = held.get_mut(id) {
+                entry.pid = Some(pid);
             }
         }
 
@@ -990,7 +1102,8 @@ impl Processes {
             held.done = true;
         }
 
-        let deadline = std::time::Instant::now() + Duration::from_millis(timeout_ms.max(1));
+        let deadline =
+            std::time::Instant::now().checked_add(Duration::from_millis(timeout_ms.max(1)));
         let mut timed_out = false;
         let mut cancelled = false;
         let mut reaped = false;
@@ -1005,7 +1118,7 @@ impl Processes {
                 }
                 break;
             }
-            if std::time::Instant::now() >= deadline {
+            if deadline.is_some_and(|until| std::time::Instant::now() >= until) {
                 timed_out = true;
                 kill_group(pid);
                 if !reaped {
@@ -1084,6 +1197,53 @@ impl Processes {
             .map(|one| one.contains(command_id))
             .unwrap_or(false)
     }
+
+    fn take_cancelled(&self, command_id: &str) -> bool {
+        self.cancelled
+            .lock()
+            .map(|mut one| one.remove(command_id))
+            .unwrap_or(false)
+    }
+
+    fn clear_cancelled(&self, command_id: &str) {
+        if let Ok(mut one) = self.cancelled.lock() {
+            one.remove(command_id);
+        }
+    }
+}
+
+/// 校验沙箱点名路径：与 JS `sandbox-grants.ts` 对齐，接受绝对 POSIX / Windows 盘符 / UNC 路径，
+/// 拒绝 NUL、相对路径、含 `..` 段以及 server/share 为空、`.`、`..`、`?` 的非法 UNC。
+fn is_valid_grant_path(path: &str) -> bool {
+    if path.trim().is_empty() || path.contains('\0') {
+        return false;
+    }
+    if let Some(rest) = path.strip_prefix(r"\\") {
+        let mut segments = rest.split(['\\', '/']);
+        let (Some(server), Some(share)) = (segments.next(), segments.next()) else {
+            return false;
+        };
+        if server.trim().is_empty()
+            || share.trim().is_empty()
+            || matches!(server, "." | ".." | "?")
+            || matches!(share, "." | "..")
+        {
+            return false;
+        }
+        return !segments.any(|seg| seg == "..");
+    }
+    let bytes = path.as_bytes();
+    if bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/')
+    {
+        return !path[3..].split(['\\', '/']).any(|seg| seg == "..");
+    }
+    if path.starts_with('/') {
+        return !path.split('/').any(|seg| seg == "..");
+    }
+    false
 }
 /// 路径操作数：跳过开关，`--` 之后都算操作数（和 Node 侧 `pathOperands` 同一条）。
 ///
@@ -1158,8 +1318,12 @@ fn configured_command(
             continue;
         }
         if let Ok(value) = std::env::var(name) {
-            if env_without_userinfo.contains(name) && carries_userinfo(&value) {
-                // 代理地址里带着用户名或密码：不交给子进程（和 Node 侧同一条判据）。
+            if env_without_userinfo
+                .iter()
+                .any(|entry| entry.eq_ignore_ascii_case(name))
+                && carries_userinfo(&value)
+            {
+                // 代理地址里带着用户名或密码：不交给子进程（和 Node 侧同一条判据，大小写不敏感）。
                 continue;
             }
             if !name.eq_ignore_ascii_case("PATH") {
@@ -1178,7 +1342,7 @@ fn configured_command(
 fn retire(
     table: &Mutex<HashMap<String, Arc<Held>>>,
     finished: &Mutex<VecDeque<String>>,
-    released: &Mutex<HashSet<String>>,
+    released: &Mutex<ReleasedIds>,
     id: &str,
     budget: usize,
 ) {
@@ -1198,7 +1362,7 @@ fn retire(
             .unwrap_or(0)
     };
     let mut total: usize = finished.iter().map(|one| kept(&table, one)).sum();
-    while total > budget && finished.len() > 1 {
+    while (total > budget || finished.len() > MAX_FINISHED_BACKGROUND) && finished.len() > 1 {
         let Some(oldest) = finished.pop_front() else {
             break;
         };

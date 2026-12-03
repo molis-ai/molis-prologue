@@ -130,6 +130,7 @@ describe("真实项目上的上下文装配", () => {
       },
       agent: { idempotencyKey: "k3", mode: "plan", workingDirectory: "packages/web" },
       context: {
+        projectTrusted: true,
         nestedRules: [
           { directory: ".", text: "repo-wide: vitest" },
           { directory: "packages/web", text: "web: playwright" },

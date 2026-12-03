@@ -1,4 +1,4 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, redactPublicText, type ExactRef } from "../../kernel/core/index.js";
 import type { WorkspaceEntry } from "../../host/core/index.js";
 import type { FetchedPackage, SkillFetcher, SkillSource } from "../core/index.js";
 import { assertGitTargetPublic, type GitEgress } from "./git-target.js";
@@ -74,9 +74,11 @@ function assertOk(
     throw createPrologueError("SKILL_FETCH_FAILED", `${what} timed out.`);
   }
   if (receipt.exitCode !== 0) {
+    // 先全量脱敏再截断：避免含凭据 URL 或本机路径跨 400 字边界漏出半截明文。
+    const safeStderr = redactPublicText(receipt.stderr).slice(0, 400);
     throw createPrologueError(
       "SKILL_FETCH_FAILED",
-      `${what} failed (exit ${receipt.exitCode ?? "none"}): ${receipt.stderr.slice(0, 400)}${
+      `${what} failed (exit ${receipt.exitCode ?? "none"}): ${safeStderr}${
         NEEDS_AUTH.test(receipt.stderr) ? ` ${PRIVATE_REPO_HINT}` : ""
       }`,
     );
@@ -206,6 +208,21 @@ export function createGitSkillFetcher(input: {
    * 列表、场景包声明、模型输出）。需要按授权根读的，用 `kind: "directory"`。
    */
   const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  /** 同一取包器的暂存目录串行复用，避免并发拉取互相污染 `stagingDir`。 */
+  let stagingTail: Promise<void> = Promise.resolve();
+  const seriallyInStaging = async <T>(work: () => Promise<T>): Promise<T> => {
+    const prev = stagingTail;
+    let release!: () => void;
+    stagingTail = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await prev;
+    try {
+      return await work();
+    } finally {
+      release();
+    }
+  };
   return async (source: SkillSource, limits): Promise<FetchedPackage> => {
     const files: { path: string; text: string }[] = [];
     const bytes = { total: 0 };
@@ -215,37 +232,58 @@ export function createGitSkillFetcher(input: {
       assertSafeGitSource(source.repository, source.subdirectory);
       // 地址不过闸就一次 git 都不起，也就没有一段连接错误可回显。
       await assertGitTargetPublic(source.repository, input.egress);
-      const into = input.stagingDir;
-      const git = (argv: readonly string[], cwd: string) =>
-        input.port.runCommand({
-          rootRef: input.workRoot,
-          executable: "git",
-          argv: [...SAFE_GIT_FLAGS, ...argv],
-          cwd,
-          envAllowlist: GIT_ENV,
-          timeoutMs,
-        });
-      assertOk(await git(["init", "--quiet", "--", into], "."), "git init");
-      // 先按引用浅取：提交、分支、标签都走这一条。
-      const shallow = await git(["fetch", "--depth", "1", "--no-tags", "--quiet", "--", source.repository, source.commit], into);
-      let checkout = "FETCH_HEAD";
-      if (shallow.exitCode !== 0 && !shallow.timedOut && SHORT_SHA.test(source.commit) && WANT_REFUSED.test(shallow.stderr)) {
-        /*
-         * 服务端不许按短 SHA 浅取：登记成远端，按分支取回提交树（不带文件
-         * 内容，`blob:none`），再按短号检出——检出时只补那一份的文件。
-         */
-        assertOk(await git(["remote", "add", "source", source.repository], into), "adding the source remote");
+      await seriallyInStaging(async () => {
+        const into = input.stagingDir.replace(/\/+$/, "") || ".";
+        const resetDir = `${into}/.prologue-reset`;
+        const dotGit = `${into}/.git`;
+        const git = (argv: readonly string[], cwd: string) =>
+          input.port.runCommand({
+            rootRef: input.workRoot,
+            executable: "git",
+            argv: [...SAFE_GIT_FLAGS, ...argv],
+            cwd,
+            envAllowlist: GIT_ENV,
+            timeoutMs,
+          });
+        // 每次拉取前彻底清空旧 `.git`（含 objects / promisor 配置 / 残留 .lock）与工作树，杜绝 Repo A 污染 Repo B。
+        assertOk(await git(["init", "--bare", "--quiet", "--", resetDir], "."), "preparing staging reset");
+        const wipeGit = await git([`--git-dir=${resetDir}`, `--work-tree=${dotGit}`, "clean", "-ffdx", "--quiet"], ".");
+        if (wipeGit.timedOut) {
+          assertOk(wipeGit, "cleaning previous staging metadata");
+        } else if (
+          wipeGit.exitCode !== 0 &&
+          !/not a work tree|must be run in a work tree|no such file|does not exist/i.test(wipeGit.stderr)
+        ) {
+          assertOk(wipeGit, "cleaning previous staging metadata");
+        }
         assertOk(
-          await git(["fetch", "--filter=blob:none", "--no-tags", "--quiet", "source", "+refs/heads/*:refs/remotes/source/*"], into),
-          `fetching ${source.commit}`,
+          await git([`--git-dir=${resetDir}`, `--work-tree=${into}`, "clean", "-ffdx", "--quiet"], "."),
+          "cleaning the staging directory",
         );
-        checkout = source.commit;
-      } else {
-        assertOk(shallow, `fetching ${source.commit.slice(0, 40)}`);
-      }
-      assertOk(await git(["checkout", "--quiet", "--force", checkout], into), "checking out that ref");
-      const from = source.subdirectory === undefined ? into : `${into}/${source.subdirectory}`;
-      await collect(input.port, input.workRoot, from, from, limits, files, 0, bytes);
+        assertOk(await git(["init", "--quiet", "--", into], "."), "git init");
+        assertOk(await git(["clean", "-ffdx", "--quiet"], into), "cleaning the staging directory");
+        // 先按引用浅取：提交、分支、标签都走这一条。
+        const shallow = await git(["fetch", "--depth", "1", "--no-tags", "--quiet", "--", source.repository, source.commit], into);
+        let checkout = "FETCH_HEAD";
+        if (shallow.exitCode !== 0 && !shallow.timedOut && SHORT_SHA.test(source.commit) && WANT_REFUSED.test(shallow.stderr)) {
+          /*
+           * 服务端不许按短 SHA 浅取：在全新隔离仓库中登记远端，按分支取回提交树（不带文件
+           * 内容，`blob:none`），再按短号检出——检出时只补那一份的文件。
+           */
+          assertOk(await git(["remote", "add", "source", source.repository], into), "adding the source remote");
+          assertOk(
+            await git(["fetch", "--prune", "--filter=blob:none", "--no-tags", "--quiet", "source", "+refs/heads/*:refs/remotes/source/*"], into),
+            `fetching ${source.commit}`,
+          );
+          checkout = source.commit;
+        } else {
+          assertOk(shallow, `fetching ${source.commit.slice(0, 40)}`);
+        }
+        assertOk(await git(["checkout", "--quiet", "--force", checkout], into), "checking out that ref");
+        assertOk(await git(["clean", "-ffdx", "--quiet"], into), "cleaning the staging directory");
+        const from = source.subdirectory === undefined ? into : `${into}/${source.subdirectory}`;
+        await collect(input.port, input.workRoot, from, from, limits, files, 0, bytes);
+      });
     }
     return { files: Object.freeze(files) };
   };

@@ -88,7 +88,8 @@ describe("Tauri 网络流：单通道双门完成", () => {
     await expect(pending).resolves.toBe("completed");
   });
 
-  it("a cancel or revoke that lands before dispatch stops it: the fence throws and no IPC is sent", async () => {
+  it("a cancel or revoke that lands before dispatch stops it: no execute IPC is sent and native prepared call is failed & spent", async () => {
+    invoke.mockResolvedValue(undefined);
     const controller = new AbortController();
     const beforeDispatch = vi.fn(async () => {
       controller.abort();
@@ -96,11 +97,12 @@ describe("Tauri 网络流：单通道双门完成", () => {
     });
     await expect(createTauriHost().executeModelNetwork({ handle: { id: "prepared" }, onFrame() {}, beforeDispatch }))
       .rejects.toBeDefined();
-    expect(invoke).not.toHaveBeenCalled();
+    expect(invoke.mock.calls).toEqual([[`${PLUGIN}|model_network_cancel`, { handle: { id: "prepared" }, failed: true }]]);
+    invoke.mockClear();
     const refused = vi.fn(async () => { throw Object.assign(new Error("revoked"), { code: "EFFECT_NOT_AUTHORIZED" }); });
     await expect(createTauriHost().executeModelNetwork({ handle: { id: "prepared" }, onFrame() {}, beforeDispatch: refused }))
       .rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
-    expect(invoke).not.toHaveBeenCalled();
+    expect(invoke.mock.calls).toEqual([[`${PLUGIN}|model_network_cancel`, { handle: { id: "prepared" }, failed: true }]]);
   });
 
   it("a cancel while the authorization is still pending returns cancelled, like Node, and sends nothing", async () => {
@@ -117,14 +119,33 @@ describe("Tauri 网络流：单通道双门完成", () => {
     expect(invoke.mock.calls.map(([cmd]) => cmd)).toEqual([`${PLUGIN}|model_network_cancel`]);
   });
 
-  it("an asynchronous or missing final fence is refused before IPC", async () => {
+  it("concurrent executeModelNetwork on the same handle rejects SPENT without clobbering the first cancel controller", async () => {
+    invoke.mockImplementation(async () => undefined);
+    const held = defer<() => void>();
+    const host = createTauriHost();
+    const first = host.executeModelNetwork({ handle: { id: "same-handle" }, onFrame() {}, beforeDispatch: () => held.promise });
+    await expect(
+      host.executeModelNetwork({ handle: { id: "same-handle" }, onFrame() {}, beforeDispatch: async () => () => {} }),
+    ).rejects.toMatchObject({ code: "CREDENTIAL_USE_TOKEN_SPENT" });
+    // The second call must not have overwritten or deleted the first call's cancel controller or sent IPC.
+    expect(invoke).not.toHaveBeenCalled();
+    await host.cancelModelNetwork({ id: "same-handle" });
+    await expect(first).resolves.toBe("cancelled");
+    held.resolve(() => {});
+  });
+
+  it("an asynchronous or missing final fence is refused before execute IPC and marks the prepared native call failed", async () => {
+    invoke.mockResolvedValue(undefined);
     const asyncFence = vi.fn(async () => (() => Promise.resolve()) as unknown as () => void);
     await expect(createTauriHost().executeModelNetwork({ handle: { id: "prepared" }, onFrame() {}, beforeDispatch: asyncFence }))
       .rejects.toMatchObject({ code: "HOST_RESPONSE_INVALID" });
     const noFence = vi.fn(async () => undefined as unknown as () => void);
     await expect(createTauriHost().executeModelNetwork({ handle: { id: "prepared" }, onFrame() {}, beforeDispatch: noFence }))
       .rejects.toMatchObject({ code: "HOST_RESPONSE_INVALID" });
-    expect(invoke).not.toHaveBeenCalled();
+    expect(invoke.mock.calls).toEqual([
+      [`${PLUGIN}|model_network_cancel`, { handle: { id: "prepared" }, failed: true }],
+      [`${PLUGIN}|model_network_cancel`, { handle: { id: "prepared" }, failed: true }],
+    ]);
   });
 
   it("prepareModelNetwork sends one request struct with a base64 body and every bounded option to Rust", async () => {

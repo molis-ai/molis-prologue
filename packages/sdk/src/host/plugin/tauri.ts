@@ -11,6 +11,7 @@ import {
 import {
   HOST_CAPABILITIES,
   HOST_PROTOCOL_MAJOR,
+  normalizeSandboxGrants,
 } from "../core/index.js";
 import type { NetworkAllowance } from "../core/index.js";
 import { TauriStorage } from "./tauri-storage.js";
@@ -110,6 +111,12 @@ export function createTauriHost(): PrologueHost {
       return readCredential(raw);
     },
     async prepareModelNetwork(input: ModelNetworkPrepareInput): Promise<ModelNetworkHandle> {
+      if (input.attachments !== undefined && input.attachments.length > 0) {
+        throw createPrologueError(
+          "HOST_CAPABILITY_MISSING",
+          "This host does not support native attachment splicing yet; nothing was sent.",
+        );
+      }
       // 一份结构过线，和 Rust 的 `ModelNetworkPrepareRequest` 一一对应。没给的字段 JSON 里就没有，Rust 读成 `None`。
       const request = {
         channel: input.channel,
@@ -179,8 +186,11 @@ export function createTauriHost(): PrologueHost {
         policyReceipt: input.policyReceipt,
         ttlMs: input.ttlMs,
       });
+      if (typeof raw !== "object" || raw === null) {
+        throw createPrologueError("HOST_RESPONSE_INVALID", "Host dispatch permit was invalid.");
+      }
       const row = raw as { id?: unknown; fingerprint?: unknown; expiresAtMs?: unknown };
-      if (typeof row.id !== "string" || typeof row.expiresAtMs !== "number") {
+      if (typeof row.id !== "string" || typeof row.expiresAtMs !== "number" || !Number.isFinite(row.expiresAtMs)) {
         throw createPrologueError("HOST_RESPONSE_INVALID", "Host dispatch permit was invalid.");
       }
       return { id: row.id, fingerprint: input.fingerprint, expiresAtMs: row.expiresAtMs };
@@ -230,6 +240,7 @@ export function createTauriHost(): PrologueHost {
         stdin: request.stdin ?? null,
         timeoutMs: request.timeoutMs,
         commandId: request.commandId ?? null,
+        grants: request.grants === undefined ? null : normalizeSandboxGrants(request.grants),
       });
       if (typeof raw !== "object" || raw === null || typeof (raw as { commandId?: unknown }).commandId !== "string") {
         throw createPrologueError("HOST_RESPONSE_INVALID", "Background handle was invalid.");
@@ -241,10 +252,7 @@ export function createTauriHost(): PrologueHost {
         commandId: input.commandId,
         cursor: wireCursor(input.cursor),
       });
-      if (typeof raw !== "object" || raw === null) {
-        throw createPrologueError("HOST_RESPONSE_INVALID", "Background output was invalid.");
-      }
-      return raw as BackgroundOutput;
+      return readBackgroundOutput(raw, "Background");
     },
     async waitBackgroundCommand(commandId) {
       const raw = await call("workspace_wait_background", { commandId });
@@ -258,6 +266,10 @@ export function createTauriHost(): PrologueHost {
       return readLease(raw);
     },
     async waitLease(input) {
+      const signal = input.signal;
+      if (signal?.aborted === true) {
+        throw createPrologueError("CANCELLED", `Waiting for "${input.resource}" was cancelled.`);
+      }
       /*
        * 等在原生那一侧：票、队首、复核都由 Rust 记。JS 只拿一个 `waitId`
        * 用来取消——取消是另一条命令，让原生那边的等待当场返回并撤票。
@@ -271,7 +283,6 @@ export function createTauriHost(): PrologueHost {
         timeoutMs: input.timeoutMs,
         waitId,
       });
-      const signal = input.signal;
       if (signal === undefined) {
         return readLease(await pending);
       }
@@ -371,6 +382,7 @@ export function createTauriHost(): PrologueHost {
         envAllowlist: [...request.envAllowlist],
         envWithoutUserinfo: [...(request.envWithoutUserinfo ?? [])],
         commandId: request.commandId ?? null,
+        grants: request.grants === undefined ? null : normalizeSandboxGrants(request.grants),
       });
       if (typeof raw !== "object" || raw === null || typeof (raw as { sessionId?: unknown }).sessionId !== "string") {
         throw createPrologueError("HOST_RESPONSE_INVALID", "Interactive handle was invalid.");
@@ -390,10 +402,7 @@ export function createTauriHost(): PrologueHost {
         // 原生那侧等：有新输出、进程结束、关掉或到点就回。不给就立刻回。
         waitMs: input.waitMs === undefined || !(input.waitMs > 0) ? null : Math.min(Math.floor(input.waitMs), Number.MAX_SAFE_INTEGER),
       });
-      if (typeof raw !== "object" || raw === null) {
-        throw createPrologueError("HOST_RESPONSE_INVALID", "Interactive output was invalid.");
-      }
-      return raw as BackgroundOutput;
+      return readBackgroundOutput(raw, "Interactive");
     },
     async closeInteractive(sessionId) {
       await call("workspace_close_interactive", { sessionId });
@@ -407,10 +416,7 @@ export function createTauriHost(): PrologueHost {
         rootRef: input.rootRef,
         sessionId: input.sessionId ?? null,
       });
-      if (!Array.isArray(raw)) {
-        throw createPrologueError("HOST_RESPONSE_INVALID", "Checkpoint list was invalid.");
-      }
-      return raw as readonly CheckpointSummary[];
+      return readCheckpointSummaries(raw);
     },
     async previewRewind(input) {
       const raw = await call("workspace_preview_rewind", {
@@ -480,14 +486,19 @@ export function createTauriHost(): PrologueHost {
         stdin: request.stdin ?? null,
         timeoutMs: request.timeoutMs,
         commandId: request.commandId ?? null,
-        // 点名的声明跟着过线；Rust 侧再核绝对路径，报 `absent` 的它也不假装放开了什么。
-        grants: request.grants ?? null,
+        // 点名的声明跟着过线；先经同套正规化核验，Rust 侧再核，报 `absent` 的它也不假装放开了什么。
+        grants: request.grants === undefined ? null : normalizeSandboxGrants(request.grants),
       });
       return readCommandReceipt(raw);
     },
     async readFile(input) {
-      // An absent maxBytes is dropped when serialised, and Rust reads it as None (the 64 KiB cap).
-      const raw = await call("workspace_read", { rootRef: input.rootRef, path: input.path, maxBytes: input.maxBytes });
+      // An absent or non-finite maxBytes is omitted so Rust reads it as None (the 64 KiB cap);
+      // finite values are sanitized to a nonnegative safe integer matching Rust `u64`.
+      const maxBytes =
+        input.maxBytes === undefined || !Number.isFinite(input.maxBytes)
+          ? undefined
+          : Math.min(Math.max(0, Math.floor(input.maxBytes)), Number.MAX_SAFE_INTEGER);
+      const raw = await call("workspace_read", { rootRef: input.rootRef, path: input.path, maxBytes });
       return readFileResult(raw);
     },
     async readBytes(input) {
@@ -953,6 +964,9 @@ function readLeaseRecords(raw: unknown): readonly LeaseRecord[] {
  * 「没派出」就等于允许自动重做，那是这一册明确禁的。
  */
 function readDispatchReceipt(raw: unknown, fingerprint: string): DispatchReceipt {
+  if (typeof raw !== "object" || raw === null) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Host dispatch state was invalid.");
+  }
   const row = raw as { state?: unknown; receiptId?: unknown; ok?: unknown };
   if (row.state !== "not-dispatched" && row.state !== "dispatched" && row.state !== "unknown") {
     throw createPrologueError("HOST_RESPONSE_INVALID", "Host dispatch state was invalid.");
@@ -963,6 +977,101 @@ function readDispatchReceipt(raw: unknown, fingerprint: string): DispatchReceipt
     receiptId: typeof row.receiptId === "string" ? row.receiptId : undefined,
     ok: typeof row.ok === "boolean" ? row.ok : undefined,
   };
+}
+
+function readBackgroundOutput(raw: unknown, label: "Background" | "Interactive"): BackgroundOutput {
+  if (typeof raw !== "object" || raw === null) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", `${label} output was invalid.`);
+  }
+  const row = raw as {
+    stdout?: unknown;
+    stderr?: unknown;
+    cursor?: unknown;
+    done?: unknown;
+    exitCode?: unknown;
+    truncated?: unknown;
+    droppedBytes?: unknown;
+    stderrDroppedBytes?: unknown;
+  };
+  if (
+    typeof row.stdout !== "string" ||
+    typeof row.stderr !== "string" ||
+    typeof row.cursor !== "number" ||
+    !Number.isFinite(row.cursor) ||
+    row.cursor < 0 ||
+    typeof row.done !== "boolean" ||
+    typeof row.truncated !== "boolean"
+  ) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", `${label} output was invalid.`);
+  }
+  if (row.exitCode !== undefined && row.exitCode !== null && (typeof row.exitCode !== "number" || !Number.isFinite(row.exitCode))) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", `${label} output exitCode was invalid.`);
+  }
+  if (
+    row.droppedBytes !== undefined &&
+    row.droppedBytes !== null &&
+    (typeof row.droppedBytes !== "number" || !Number.isFinite(row.droppedBytes) || row.droppedBytes < 0)
+  ) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", `${label} output droppedBytes was invalid.`);
+  }
+  if (
+    row.stderrDroppedBytes !== undefined &&
+    row.stderrDroppedBytes !== null &&
+    (typeof row.stderrDroppedBytes !== "number" || !Number.isFinite(row.stderrDroppedBytes) || row.stderrDroppedBytes < 0)
+  ) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", `${label} output stderrDroppedBytes was invalid.`);
+  }
+  return {
+    stdout: row.stdout,
+    stderr: row.stderr,
+    cursor: row.cursor,
+    done: row.done,
+    exitCode: typeof row.exitCode === "number" ? row.exitCode : undefined,
+    truncated: row.truncated,
+    ...(typeof row.droppedBytes === "number" ? { droppedBytes: row.droppedBytes } : {}),
+    ...(typeof row.stderrDroppedBytes === "number" ? { stderrDroppedBytes: row.stderrDroppedBytes } : {}),
+  };
+}
+
+function readCheckpointSummaries(raw: unknown): readonly CheckpointSummary[] {
+  if (!Array.isArray(raw)) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Checkpoint list was invalid.");
+  }
+  return raw.map((item) => {
+    if (typeof item !== "object" || item === null) {
+      throw createPrologueError("HOST_RESPONSE_INVALID", "Checkpoint summary was invalid.");
+    }
+    const row = item as {
+      checkpointId?: unknown;
+      sessionId?: unknown;
+      runId?: unknown;
+      paths?: unknown;
+      takenAtMs?: unknown;
+    };
+    if (
+      typeof row.checkpointId !== "string" ||
+      row.checkpointId.length < 1 ||
+      !Array.isArray(row.paths) ||
+      !row.paths.every((one) => typeof one === "string") ||
+      typeof row.takenAtMs !== "number" ||
+      !Number.isFinite(row.takenAtMs)
+    ) {
+      throw createPrologueError("HOST_RESPONSE_INVALID", "Checkpoint summary was invalid.");
+    }
+    if (row.sessionId !== undefined && row.sessionId !== null && typeof row.sessionId !== "string") {
+      throw createPrologueError("HOST_RESPONSE_INVALID", "Checkpoint summary sessionId was invalid.");
+    }
+    if (row.runId !== undefined && row.runId !== null && typeof row.runId !== "string") {
+      throw createPrologueError("HOST_RESPONSE_INVALID", "Checkpoint summary runId was invalid.");
+    }
+    return {
+      checkpointId: row.checkpointId,
+      sessionId: typeof row.sessionId === "string" ? row.sessionId : undefined,
+      runId: typeof row.runId === "string" ? row.runId : undefined,
+      paths: row.paths as readonly string[],
+      takenAtMs: row.takenAtMs,
+    };
+  });
 }
 
 /**

@@ -2,6 +2,7 @@ import {
   createPrologueError,
   fingerprintText,
   mintRef,
+  redactPublicText,
   type ExactRef,
 } from "../../kernel/core/index.js";
 
@@ -221,11 +222,11 @@ export type MutationEffect =
  */
 export function redactDriverError(raw: unknown): string {
   const text = typeof raw === "string" ? raw : ((raw as { message?: string })?.message ?? "");
-  return text
+  const dbScrubbed = text
     // 连接串里那一段：`user:pass@host:port`。
     .replace(/\b[\w.-]+:[^\s@/]+@[\w.-]+(?::\d+)?/g, "[redacted connection]")
-    .replace(/\b(?:host|server|user|password|pwd|uid)\s*=\s*[^\s;,)]+/gi, "[redacted]")
-    .replace(/(?:\/(?:Users|home|var|tmp|etc|opt|private)\/[^\s"']*|[A-Za-z]:\\[^\s"']*)/g, "[redacted path]")
+    .replace(/\b(?:host|server|user|password|pwd|uid)\s*=\s*[^\s;,)]+/gi, "[redacted]");
+  return redactPublicText(dbScrubbed)
     .split("\n")
     .filter((line) => !/^\s*at\s/.test(line))
     .join("\n")
@@ -414,7 +415,9 @@ export function createDataSourceRegistry(newId: () => string): DataSourceRegistr
     async probe(ref): Promise<Health> {
       const entry = entryOf(ref);
       try {
-        return await entry.driver.probe();
+        const health = await entry.driver.probe();
+        if (health.state === "reachable") return health;
+        return { state: health.state, why: redactDriverError(health.why) };
       } catch (error) {
         /*
          * 驱动自己抛了——**结果未知，不是「连不上」**。

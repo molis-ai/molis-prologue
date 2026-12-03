@@ -517,6 +517,8 @@ export function assertMemoryMeta(meta: MemoryMeta): void {
  * 的人就会挤进同一格记忆里。所以 `_` 自己先转义成 `__`，其余不安全
  * 的按码位转成 `_xx`——原样解得回去，也就撞不了。
  */
+const UTF8_ENCODER = new TextEncoder();
+
 export function encodeMemoryOwner(text: string): string {
   let out = "";
   for (const ch of text) {
@@ -525,7 +527,7 @@ export function encodeMemoryOwner(text: string): string {
     } else if (/[A-Za-z0-9.-]/.test(ch)) {
       out += ch;
     } else {
-      for (const byte of new TextEncoder().encode(ch)) {
+      for (const byte of UTF8_ENCODER.encode(ch)) {
         out += `_${byte.toString(16).padStart(2, "0")}`;
       }
     }

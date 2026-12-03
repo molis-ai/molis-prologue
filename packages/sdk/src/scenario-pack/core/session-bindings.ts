@@ -6,7 +6,7 @@
  * 回调到盘上，也不为每条会话克隆 Runtime 或发明工具名。
  */
 
-import { createPrologueError, fingerprintText, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, fingerprintText, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { CharacterInput, CharacterRegistry } from "../../character/core/index.js";
 import { clonePack, type InstalledPack, type PackRegistry, type ScenarioPack } from "./pack.js";
 import type { ToolRunner } from "../../tool/core/index.js";
@@ -77,6 +77,8 @@ export interface SessionPackBinding {
   readonly roster: PackRoster;
   /** 和执行器一样是这条会话的活对象，开跑时冻的是这个引用。 */
   readonly parameterBranches?: PackParameterBranches;
+  /** 本次绑定覆盖掉的既有角色档案定义快照，仅用于同包 ID 换绑/创建失败时的精确回滚。 */
+  readonly previousCharacters?: ReadonlyMap<string, CharacterInput>;
 }
 
 /**
@@ -198,6 +200,22 @@ export function bindSessionPack(input: SessionPackBindInput): SessionPackBinding
       input.providedExecutorNames.delete(name);
     }
   };
+  const previousCharacters = new Map<string, CharacterInput>();
+  const attemptedIds = new Set<string>();
+  const revertCharacters = (): void => {
+    for (const id of attemptedIds) {
+      const prev = previousCharacters.get(id);
+      if (prev !== undefined) {
+        input.characters.create(prev);
+      } else {
+        try {
+          input.characters.unregister(mintRef("character", id));
+        } catch {
+          // already removed or not yet created
+        }
+      }
+    }
+  };
   try {
     input.packs.prepare(input.pack);
     const installed = input.packs.enable(input.pack.id);
@@ -205,6 +223,17 @@ export function bindSessionPack(input: SessionPackBindInput): SessionPackBinding
       throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", installed.why);
     }
     const pack = clonePack(input.pack);
+    // 在覆盖登记角色档案前，先快照同 ID 既有档案定义，确保换绑/建会话失败回滚时恢复原档案。
+    for (const slot of pack.roster ?? []) {
+      const id = characterIdFor(pack, slot.role);
+      attemptedIds.add(id);
+      if (previousCharacters.has(id)) continue;
+      try {
+        previousCharacters.set(id, input.characters.resolve(mintRef("character", id)).input);
+      } catch {
+        // 尚无既有档案。
+      }
+    }
     /*
      * 舰队落成档案**在启用之后**：启用失败的话，表上不该留下一串指着
      * 一个没装上的包的角色。
@@ -217,10 +246,44 @@ export function bindSessionPack(input: SessionPackBindInput): SessionPackBinding
     return {
       installed, pack, executors, roster,
       ...(input.parameterBranches === undefined ? {} : { parameterBranches: input.parameterBranches }),
+      ...(previousCharacters.size === 0 ? {} : { previousCharacters }),
     };
   } catch (error) {
+    revertCharacters();
     revertNames();
     throw error;
+  }
+}
+
+/**
+ * 释放一条会话的场景包绑定：按其余仍绑着的会话（含在飞新建与在跑冻结 Run）重建共享执行器名并集，
+ * 把不再被任何剩余绑定引用的舰队档案从角色表摘掉；失败回滚时按 `restoreCharacters` 还原被覆盖的旧档案定义。
+ */
+export function releaseSessionPackBinding(input: {
+  readonly released: SessionPackBinding | undefined;
+  readonly remaining: Iterable<SessionPackBinding>;
+  readonly providedExecutorNames: Set<string>;
+  readonly characters?: CharacterRegistry;
+  readonly restoreCharacters?: ReadonlyMap<string, CharacterInput>;
+}): void {
+  if (input.released === undefined) return;
+  const stillProvided = new Set<string>();
+  const stillReferencedCharacters = new Set<string>();
+  for (const binding of input.remaining) {
+    for (const name of binding.executors.keys()) stillProvided.add(name);
+    for (const ref of binding.roster.byRole.values()) stillReferencedCharacters.add(ref.id);
+  }
+  input.providedExecutorNames.clear();
+  for (const name of stillProvided) input.providedExecutorNames.add(name);
+  if (input.characters !== undefined) {
+    for (const ref of input.released.roster.byRole.values()) {
+      const previous = input.restoreCharacters?.get(ref.id);
+      if (previous !== undefined) {
+        input.characters.create(previous);
+      } else if (!stillReferencedCharacters.has(ref.id)) {
+        input.characters.unregister(ref);
+      }
+    }
   }
 }
 

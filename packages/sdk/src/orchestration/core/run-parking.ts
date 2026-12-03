@@ -10,13 +10,13 @@
 import { createPrologueError, isPrologueError, mintRef, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
 import type { EffectChain } from "../../effect-policy/core/index.js";
-import { sessionTreeDescendants } from "./session-tree.js";
+import { sessionTreeDescendants, type SessionTreeEdgeSource } from "./session-tree.js";
 import type { BackgroundRegistry } from "./background.js";
 import type { SubagentRegistry } from "./subagent.js";
 import type { RunBoard } from "./taskboard.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import { parkRunRecord, type Run } from "../../session/core/index.js";
-import { closeInterruptedAttempt, runsWithUnknownWrites, type UnknownWritesCheck } from "./attempt-recovery.js";
+import { closeInterruptedAttempt, unknownWritesCheck, type UnknownWritesCheck } from "./attempt-recovery.js";
 
 /** 停放着的那几跑：启动时从盘上读出，回答交出或关掉后去掉。一个 Home 只有一个执行进程，所以记在内存里。 */
 export interface ParkedRuns {
@@ -121,6 +121,8 @@ export async function parkWaitingRuns(input: {
   readonly runSeals: Map<string, () => Promise<void>>;
   readonly effects: EffectChain;
   readonly subagents: SubagentRegistry;
+  /** 含子任务与 `session-create`/`session-fork` 边及 `unplaced` 状态的会话树源；不传时退回到子任务边。 */
+  readonly sessionTreeEdges?: SessionTreeEdgeSource;
   readonly background: BackgroundRegistry;
   readonly boards: RunBoard;
   readonly store: ScopedStorage;
@@ -128,14 +130,19 @@ export async function parkWaitingRuns(input: {
   readonly ledgerFailures: AuditEntry[];
 }): Promise<readonly ExactRef<"pending">[]> {
   const children = input.subagents.list();
-  const unknownRuns = runsWithUnknownWrites(input.effects.openEffects());
+  const edges: SessionTreeEdgeSource = input.sessionTreeEdges ?? (() => children);
+  const hasUnknownWrites = unknownWritesCheck(input.effects, edges);
   const parked: ExactRef<"pending">[] = [];
   for (const run of [...input.live]) {
     const origin = input.liveRuns.get(run.ref.id);
     const seal = input.runSeals.get(run.ref.id);
-    if (run.state !== "running" || origin === undefined || seal === undefined || unknownRuns.has(run.ref.id)) continue;
-    const descendants = sessionTreeDescendants(origin.session, children); descendants.delete(origin.session);
+    if (run.state !== "running" || origin === undefined || seal === undefined) continue;
+    // 整棵会话子树（含 `session-create`/`session-fork` 后代及不可读/未归位记录）存在未知写时不得停放，与恢复口径一致。
+    if (hasUnknownWrites({ session: origin.session, run: run.ref.id })) continue;
+    const descendants = sessionTreeDescendants(origin.session, edges());
+    descendants.delete(origin.session);
     if (children.some(one => descendants.has(one.session.id) && !["completed", "failed", "cancelled"].includes(one.state))) continue;
+    if ([...input.liveRuns.entries()].some(([runId, info]) => runId !== run.ref.id && descendants.has(info.session))) continue;
     if (input.background.list({ session: origin.session, running: true }).some((one) => one.run?.id === run.ref.id)) continue;
     const waits = (await input.effects.pendings.readByOrigin({ session: origin.session, run: run.ref.id }))
       .filter((one) => one.state === "open" && input.effects.pendings.hasLiveWaiter(one.ref));

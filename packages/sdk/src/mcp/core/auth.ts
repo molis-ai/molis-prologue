@@ -1,4 +1,5 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, redactPublicText, type ExactRef } from "../../kernel/core/index.js";
+import { isLoopbackHost } from "../../host/core/index.js";
 
 /**
  * HTTP MCP 要登录时，走**本机回调**拿令牌。
@@ -98,7 +99,26 @@ export function startAuthorization(input: AuthorizationRequest): AuthorizationAt
       "The random source produced a token too short to be unguessable.",
     );
   }
-  const url = new URL(input.authorizationEndpoint);
+  let url: URL;
+  try {
+    url = new URL(input.authorizationEndpoint);
+  } catch {
+    throw createPrologueError("MCP_AUTH_FAILED", "That authorization endpoint is not a usable URL.");
+  }
+  const allowedEndpoint =
+    url.protocol === "https:" || (url.protocol === "http:" && isLoopbackHost(url.hostname));
+  if (!allowedEndpoint) {
+    throw createPrologueError(
+      "MCP_AUTH_FAILED",
+      `Authorization endpoint protocol "${url.protocol}" is not allowed; use https (or loopback http).`,
+    );
+  }
+  if (url.username.length > 0 || url.password.length > 0) {
+    throw createPrologueError(
+      "MCP_AUTH_FAILED",
+      "Credentials cannot be embedded in an authorization endpoint URL.",
+    );
+  }
   url.searchParams.set("response_type", "code");
   url.searchParams.set("client_id", input.clientId);
   url.searchParams.set("redirect_uri", redirect.toString());
@@ -136,12 +156,13 @@ export function readCallback(
   }
   const error = query["error"];
   if (error !== undefined) {
-    // 对方明说不给。**这是一次失败，不是一次空令牌。**
+    // 对方明说不给。**这是一次失败，不是一次空令牌。** 外部文案先脱敏再有界截断。
+    const safeError = redactPublicText(error).slice(0, 120);
+    const rawDesc = query["error_description"];
+    const safeDesc = rawDesc === undefined ? undefined : redactPublicText(rawDesc).slice(0, 300);
     throw createPrologueError(
       "MCP_AUTH_FAILED",
-      `The authorization server refused: ${error}${
-        query["error_description"] === undefined ? "" : ` — ${query["error_description"]}`
-      }`,
+      `The authorization server refused: ${safeError}${safeDesc === undefined ? "" : ` — ${safeDesc}`}`,
     );
   }
   const code = query["code"];

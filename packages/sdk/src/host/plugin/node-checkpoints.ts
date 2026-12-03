@@ -12,23 +12,61 @@ import {
   constants as fsConstants,
   existsSync,
   fstatSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
   readFileSync,
   readSync,
   realpathSync,
+  rmSync,
   statSync,
   writeFileSync,
+  type BigIntStats,
 } from "node:fs";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, decodeBase64 } from "../../kernel/core/index.js";
 import type { CheckpointSummary, RewindPreview } from "../core/index.js";
 
+/** 应用前的文件快照：文本直接存字符串，二进制以 `{ base64 }` 原样保存，避免 `changePath` 损坏或丢失二进制字节。 */
+export type BeforeSnapshot = string | { readonly base64: string };
+
+export function snapshotFromBytes(bytes: Buffer): BeforeSnapshot {
+  if (!bytes.includes(0)) {
+    try {
+      return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      // 非 UTF-8，按原始字节保存。
+    }
+  }
+  return { base64: bytes.toString("base64") };
+}
+
+export function snapshotToBytes(snapshot: BeforeSnapshot): Buffer {
+  if (typeof snapshot === "string") {
+    return Buffer.from(snapshot, "utf8");
+  }
+  try {
+    return Buffer.from(decodeBase64(snapshot.base64));
+  } catch {
+    throw createPrologueError("PATCH_APPLY_FAILED", "The checkpoint snapshot could not be decoded.");
+  }
+}
+
+function snapshotToText(snapshot: BeforeSnapshot): string {
+  if (typeof snapshot === "string") {
+    return snapshot;
+  }
+  throw createPrologueError(
+    "WORKSPACE_NOT_TEXT",
+    "That file is not text; it cannot be reviewed for rewind.",
+  );
+}
+
 /**
- * 一份检查点。**只记路径和原文**，不整树拷贝——
- * 只有被这次补丁碰过的文件才需要能回退。
+ * 一份检查点。**只记路径和原文或原字节**，不整树拷贝——
+ * 只有被这次补丁或删挪碰过的文件才需要能回退。
  */
 interface Checkpoint {
   readonly id: string;
@@ -38,7 +76,7 @@ interface Checkpoint {
    */
   readonly directoryIdentity: string | undefined;
   /** 相对路径 → 应用前的内容。`undefined` 表示当时不存在。 */
-  readonly before: Map<string, string | undefined>;
+  readonly before: Map<string, BeforeSnapshot | undefined>;
   /** 哪个 Session 打的。跨 Session 隔离按它。 */
   readonly sessionId: string | undefined;
   /** 哪一次 Run 打的。按消息回退按它挑。 */
@@ -87,20 +125,33 @@ export class NodeCheckpoints {
         if (typeof held.id !== "string" || held.id.length < 1 || !Array.isArray(held.before)) {
           continue;
         }
-        const before = new Map<string, string | undefined>();
+        const before = new Map<string, BeforeSnapshot | undefined>();
         let malformed = false;
         for (const row of held.before) {
-          // 只有明确的 `null` 表示当时不存在，只有字符串是原文。
-          // 缺第二项、对象或其他类型都让整份记录不可用，不把坏值当成缺失。
+          // 只有明确的 `null` 表示当时不存在，字符串是原文，`{ base64 }` 是原字节。
+          // 缺第二项或其他类型都让整份记录不可用，不把坏值当成缺失。
           if (!Array.isArray(row) || typeof row[0] !== "string" || row.length < 2) {
             malformed = true;
             break;
           }
-          const text = row[1];
-          if (text === null) {
+          const value = row[1];
+          if (value === null) {
             before.set(row[0], undefined);
-          } else if (typeof text === "string") {
-            before.set(row[0], text);
+          } else if (typeof value === "string") {
+            before.set(row[0], value);
+          } else if (
+            typeof value === "object" &&
+            value !== null &&
+            typeof (value as { base64?: unknown }).base64 === "string"
+          ) {
+            const rawBase64 = (value as { base64: string }).base64;
+            try {
+              decodeBase64(rawBase64);
+            } catch {
+              malformed = true;
+              break;
+            }
+            before.set(row[0], { base64: rawBase64 });
           } else {
             malformed = true;
             break;
@@ -128,26 +179,43 @@ export class NodeCheckpoints {
   }
 
   remember(checkpoint: Checkpoint): void {
+    const dir = this.checkpointDir;
+    if (dir !== undefined) {
+      try {
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(
+          join(dir, `${checkpoint.id}.json`),
+          JSON.stringify({
+            id: checkpoint.id,
+            directoryIdentity: checkpoint.directoryIdentity,
+            sessionId: checkpoint.sessionId,
+            runId: checkpoint.runId,
+            takenAtMs: checkpoint.takenAtMs,
+            // `undefined` 在 JSON 里会整个消失，所以当时不存在的记成 `null`
+            // ——两者的区别正是「回退＝删掉」和「回退＝写回去」。
+            before: [...checkpoint.before].map(([path, snap]) => [path, snap ?? null]),
+          }),
+          "utf8",
+        );
+      } catch {
+        throw createPrologueError("PATCH_APPLY_FAILED", "The checkpoint could not be written to disk.");
+      }
+    }
     this.checkpoints.set(checkpoint.id, checkpoint);
+  }
+
+  /** 写入/重命名/删除失败时撤掉刚刚预记的检查点，避免在内存和磁盘留下幽灵检查点。 */
+  forget(checkpointId: string): void {
+    this.checkpoints.delete(checkpointId);
     const dir = this.checkpointDir;
     if (dir === undefined) {
       return;
     }
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(
-      join(dir, `${checkpoint.id}.json`),
-      JSON.stringify({
-        id: checkpoint.id,
-        directoryIdentity: checkpoint.directoryIdentity,
-        sessionId: checkpoint.sessionId,
-        runId: checkpoint.runId,
-        takenAtMs: checkpoint.takenAtMs,
-        // `undefined` 在 JSON 里会整个消失，所以当时不存在的记成 `null`
-        // ——两者的区别正是「回退＝删掉」和「回退＝写回去」。
-        before: [...checkpoint.before].map(([path, text]) => [path, text ?? null]),
-      }),
-      "utf8",
-    );
+    try {
+      rmSync(join(dir, `${checkpointId}.json`), { force: true });
+    } catch {
+      // 清不掉不掩盖原始写入错误。
+    }
   }
 
   /** 当前授权必须有效；身份只从这一次解析到的根上取。 */
@@ -223,21 +291,26 @@ export class NodeCheckpoints {
     }
     const files = [...held.before].map(([path, before]) => {
       const absolute = this.resolve(rootId, path);
-      const current = inspectRegularUtf8(absolute);
-      const restoredExists = before !== undefined;
-      const restoredText = before ?? "";
+      if (includeContents) {
+        const current = inspectRegularUtf8(absolute);
+        const restoredExists = before !== undefined;
+        const restoredText = before === undefined ? "" : snapshotToText(before);
+        const row: RewindPreview["files"][number] = {
+          path,
+          current: current.exists ? digestBytes(Buffer.from(current.text, "utf8")) : undefined,
+          restored: before === undefined ? undefined : digestBytes(snapshotToBytes(before)),
+          contents: {
+            current: { exists: current.exists, text: current.exists ? current.text : "" },
+            restored: { exists: restoredExists, text: restoredText },
+          },
+        };
+        return row;
+      }
+      const current = inspectRegularBytes(absolute);
       const row: RewindPreview["files"][number] = {
         path,
-        current: current.exists ? digestOrUndefined(current.text) : undefined,
-        restored: restoredExists ? digestOrUndefined(restoredText) : undefined,
-        ...(includeContents
-          ? {
-              contents: {
-                current: { exists: current.exists, text: current.exists ? current.text : "" },
-                restored: { exists: restoredExists, text: restoredText },
-              },
-            }
-          : {}),
+        current: current.exists ? digestBytes(current.bytes) : undefined,
+        restored: before === undefined ? undefined : digestBytes(snapshotToBytes(before)),
       };
       return row;
     });
@@ -264,16 +337,51 @@ export class NodeCheckpoints {
 }
 
 /**
- * 回退预检用的当前正文。读错误不是不存在；链接、目录、非文本各自失败。
+ * 按原字节检查常规文件（`O_NOFOLLOW`；在无 `O_NOFOLLOW` 的平台如 Windows 上先 `lstatSync` 拒绝符号链接并在打开后校验句柄一致性）：
+ * 不存在返回 `{ exists: false }`，链接、目录、不可读各自失败。
  */
-export function inspectRegularUtf8(absolute: string): { exists: boolean; text: string } {
+export function inspectRegularBytes(
+  absolute: string,
+): { exists: false } | { exists: true; bytes: Buffer } {
+  return inspectRegularBytesWithFlags(absolute, fsConstants.O_NOFOLLOW ?? 0);
+}
+
+/** @internal 供单测在 Unix 上直接覆盖无 `O_NOFOLLOW`（Windows）回退路径。 */
+export function inspectRegularBytesWithFlags(
+  absolute: string,
+  noFollowFlag: number,
+): { exists: false } | { exists: true; bytes: Buffer } {
+  const hasNoFollow = noFollowFlag !== 0;
+  let preStat: BigIntStats | undefined;
+  if (!hasNoFollow) {
+    try {
+      preStat = lstatSync(absolute, { bigint: true });
+    } catch (error) {
+      if ((error as { code?: string } | undefined)?.code === "ENOENT") {
+        return { exists: false };
+      }
+      throw createPrologueError("WORKSPACE_READ_FAILED", "The current file could not be read.");
+    }
+    if (preStat.isSymbolicLink()) {
+      throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
+    }
+    if (preStat.isDirectory()) {
+      throw createPrologueError(
+        "WORKSPACE_IS_DIRECTORY",
+        "That path is a directory; list it instead of reading it.",
+      );
+    }
+    if (!preStat.isFile()) {
+      throw createPrologueError("WORKSPACE_READ_FAILED", "Only regular files can be read.");
+    }
+  }
   let handle: number;
   try {
-    handle = openSync(absolute, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+    handle = openSync(absolute, hasNoFollow ? fsConstants.O_RDONLY | noFollowFlag : fsConstants.O_RDONLY);
   } catch (error) {
     const code = (error as { code?: string } | undefined)?.code;
     if (code === "ENOENT") {
-      return { exists: false, text: "" };
+      return { exists: false };
     }
     if (code === "ELOOP") {
       throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
@@ -281,7 +389,25 @@ export function inspectRegularUtf8(absolute: string): { exists: boolean; text: s
     throw createPrologueError("WORKSPACE_READ_FAILED", "The current file could not be read.");
   }
   try {
-    const st = fstatSync(handle);
+    const st = fstatSync(handle, { bigint: true });
+    if (!hasNoFollow) {
+      let postStat: BigIntStats;
+      try {
+        postStat = lstatSync(absolute, { bigint: true });
+      } catch {
+        throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
+      }
+      if (
+        postStat.isSymbolicLink() ||
+        preStat === undefined ||
+        st.dev !== preStat.dev ||
+        st.ino !== preStat.ino ||
+        postStat.dev !== st.dev ||
+        postStat.ino !== st.ino
+      ) {
+        throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
+      }
+    }
     if (st.isDirectory()) {
       throw createPrologueError(
         "WORKSPACE_IS_DIRECTORY",
@@ -291,38 +417,48 @@ export function inspectRegularUtf8(absolute: string): { exists: boolean; text: s
     if (!st.isFile()) {
       throw createPrologueError("WORKSPACE_READ_FAILED", "Only regular files can be read.");
     }
-    const buf = Buffer.alloc(st.size);
+    const size = Number(st.size);
+    const buf = Buffer.alloc(size);
     let filled = 0;
-    while (filled < st.size) {
-      const n = readSync(handle, buf, filled, st.size - filled, filled);
+    while (filled < size) {
+      const n = readSync(handle, buf, filled, size - filled, filled);
       if (n === 0) {
         break;
       }
       filled += n;
     }
-    const bytes = buf.subarray(0, filled);
-    if (bytes.includes(0)) {
-      throw createPrologueError(
-        "WORKSPACE_NOT_TEXT",
-        "That file is not text; it cannot be reviewed for rewind.",
-      );
-    }
-    try {
-      return { exists: true, text: new TextDecoder("utf-8", { fatal: true }).decode(bytes) };
-    } catch {
-      throw createPrologueError(
-        "WORKSPACE_NOT_TEXT",
-        "That file is not text; it cannot be reviewed for rewind.",
-      );
-    }
+    return { exists: true, bytes: buf.subarray(0, filled) };
   } finally {
     closeSync(handle);
   }
 }
 
-/** 摘要，或者「当时没有这个文件」。**两者不能混**：一个是内容，一个是不存在。 */
-function digestOrUndefined(text: string | undefined): string | undefined {
-  return text === undefined ? undefined : createHash("sha256").update(text, "utf8").digest("hex");
+/**
+ * 回退预检用的当前正文。读错误不是不存在；链接、目录、非文本各自失败。
+ */
+export function inspectRegularUtf8(absolute: string): { exists: boolean; text: string } {
+  const inspected = inspectRegularBytes(absolute);
+  if (!inspected.exists) {
+    return { exists: false, text: "" };
+  }
+  if (inspected.bytes.includes(0)) {
+    throw createPrologueError(
+      "WORKSPACE_NOT_TEXT",
+      "That file is not text; it cannot be reviewed for rewind.",
+    );
+  }
+  try {
+    return { exists: true, text: new TextDecoder("utf-8", { fatal: true }).decode(inspected.bytes) };
+  } catch {
+    throw createPrologueError(
+      "WORKSPACE_NOT_TEXT",
+      "That file is not text; it cannot be reviewed for rewind.",
+    );
+  }
+}
+
+function digestBytes(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
 }
 
 /**

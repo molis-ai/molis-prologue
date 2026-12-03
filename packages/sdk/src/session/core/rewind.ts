@@ -95,15 +95,15 @@ export interface RewindWorkspacePort {
   ): Promise<{ readonly restored: readonly string[] }>;
 }
 
-/** 一本账里的一条事件变成模型看得见的一条消息。不是消息就是 `undefined`。 */
-function asMessage(event: ModelEvent): ModelMessage | undefined {
-  if (event.type === "prompt") {
-    return { role: event.role, text: event.text };
+/** 这一本账里已经撤回的 steer 编号：撤回的从未进入视野，也不能作为回退锚点。 */
+function withdrawnSteerIds(events: readonly ModelEvent[]): ReadonlySet<string> {
+  const withdrawn = new Set<string>();
+  for (const event of events) {
+    if (event.type === "steer-withdrawn") {
+      withdrawn.add(event.steerId);
+    }
   }
-  if (event.type === "text-delta") {
-    return { role: "assistant", text: event.text };
-  }
-  return undefined;
+  return withdrawn;
 }
 
 /**
@@ -130,13 +130,20 @@ export async function planRewind(input: {
       "That run is not part of this session's committed history.",
     );
   }
-  const anchor = input.ledgers[at]!.events[input.target.seq];
-  if (anchor?.type !== "prompt" || anchor.role !== "user") {
+  const targetEvents = input.ledgers[at]!.events;
+  const targetWithdrawn = withdrawnSteerIds(targetEvents);
+  const anchor = targetEvents[input.target.seq];
+  if (
+    anchor?.type !== "prompt" ||
+    anchor.role !== "user" ||
+    (anchor.steerId !== undefined && targetWithdrawn.has(anchor.steerId))
+  ) {
     /*
-     * **只能选用户消息。**
+     * **只能选仍有效的用户消息。**
      *
      * 选在模型说到一半的地方，回退之后那一轮就成了「问了一半」——
-     * 下一次请求会带着一个没有对应提问的半截回答。
+     * 下一次请求会带着一个没有对应提问的半截回答；已撤回的 steer 从未
+     * 进入模型视野，同样不能作为锚点。
      */
     throw createPrologueError(
       "SESSION_REWIND_TARGET_INVALID",
@@ -147,19 +154,52 @@ export async function planRewind(input: {
   const view: ModelMessage[] = [];
   let droppedMessages = 0;
   for (const [index, slice] of input.ledgers.entries()) {
-    for (const [seq, event] of slice.events.entries()) {
-      const message = asMessage(event);
-      if (message === undefined) {
-        continue;
-      }
-      // 目标那一条**留着**：人要回到「说这句话的那一刻」，
-      // 而那一刻这句话已经说出口了。
-      if (index > at || (index === at && seq > input.target.seq)) {
+    const withdrawn = index === at ? targetWithdrawn : withdrawnSteerIds(slice.events);
+    let pendingAssistant = "";
+    let pendingDropped = false;
+    const flushAssistant = (): void => {
+      if (pendingAssistant.length === 0) return;
+      if (pendingDropped) {
         droppedMessages += 1;
       } else {
-        view.push(message);
+        view.push({ role: "assistant", text: pendingAssistant });
+      }
+      pendingAssistant = "";
+    };
+    for (const [seq, event] of slice.events.entries()) {
+      // 目标那一条**留着**：人要回到「说这句话的那一刻」，
+      // 而那一刻这句话已经说出口了。
+      const isAfter = index > at || (index === at && seq > input.target.seq);
+      if (event.type === "text-delta") {
+        if (pendingAssistant.length > 0 && pendingDropped !== isAfter) {
+          flushAssistant();
+        }
+        pendingDropped = isAfter;
+        pendingAssistant += event.text;
+        continue;
+      }
+      if (event.type === "prompt") {
+        if (event.steerId !== undefined && withdrawn.has(event.steerId)) {
+          continue;
+        }
+        flushAssistant();
+        if (isAfter) {
+          droppedMessages += 1;
+        } else {
+          view.push({ role: event.role, text: event.text });
+        }
+        continue;
+      }
+      if (
+        event.type === "tool-call" ||
+        event.type === "tool-result" ||
+        event.type === "steer-applied" ||
+        event.type === "run-recovered"
+      ) {
+        flushAssistant();
       }
     }
+    flushAssistant();
   }
 
   /*
@@ -169,10 +209,10 @@ export async function planRewind(input: {
    * 后面几次改过的文件会原封不动留在盘上——而人以为整个工作区都回
    * 去了。
    *
-   * **按 Run 挑，不按时刻。** 目标那条消息是它那本账的开头，所以
-   * 「那一刻之后」正好等于「这一条以及后面几条 Run 打的」。时刻做不了
-   * 这件事：一次提问和紧接着的一次写落在同一毫秒里是常事，那时先后
-   * 根本分不出来，回退会停在中间某一版上而人以为回到头了。
+   * **开场提示按 Run 挑，中段 steer 再按本 Run 内前后界分。** 开场消息之前
+   * 本 Run 没有改动，按 Run 挑避免同一毫秒里前后难分；若是 Run 中途插入的
+   * 用户 steer，先按锚点前后的 `turn-changes` 检查点编号区分，再以时刻兜底，
+   * 绝不把 steer 之前的本 Run 改动一起推掉。
    *
    * 不属于任何一次 Run 的检查点（App 自己改的文件）**不碰**：它们不是
    * 这场对话的一部分，把人手工改的东西一起推掉是另一回事。
@@ -193,10 +233,55 @@ export async function planRewind(input: {
   if (workspace === undefined) {
     throw createPrologueError("ROOT_NOT_FOUND", "Rewinding files needs an authorized workspace root.");
   }
-  const after = new Set(input.ledgers.slice(at).map((one) => one.run.id));
+  const laterRuns = new Set(input.ledgers.slice(at + 1).map((one) => one.run.id));
+  const priorCheckpointIds = new Set<string>();
+  const afterAppliedCheckpointIds = new Set<string>();
+  // 开场消息（含 seq=0 的 carriedOpening 或仅在开场注入/系统消息之后、模型尚未产出前）不算中段 steer。
+  let isMidRunTarget = input.target.seq > 0 && anchor.steerId !== undefined && anchor.carried === undefined;
+  let appliedSeq: number | undefined;
+  for (let seq = 0; seq < targetEvents.length; seq += 1) {
+    const event = targetEvents[seq]!;
+    if (seq < input.target.seq) {
+      if (event.type === "turn-changes") {
+        isMidRunTarget = true;
+        for (const change of event.changes) priorCheckpointIds.add(change.checkpointId);
+      } else if (
+        event.type === "text-delta" ||
+        event.type === "reasoning-delta" ||
+        event.type === "tool-call" ||
+        event.type === "tool-result" ||
+        event.type === "command-receipt" ||
+        event.type === "run-recovered"
+      ) {
+        isMidRunTarget = true;
+      }
+    } else if (seq > input.target.seq) {
+      if (
+        appliedSeq === undefined &&
+        anchor.steerId !== undefined &&
+        event.type === "steer-applied" &&
+        event.steerId === anchor.steerId
+      ) {
+        appliedSeq = seq;
+      } else if (event.type === "turn-changes" && appliedSeq !== undefined) {
+        for (const change of event.changes) afterAppliedCheckpointIds.add(change.checkpointId);
+      }
+    }
+  }
   const listed = await workspace.checkpoints(input.sessionId);
   // 合同说 `listCheckpoints` 早的在前，所以倒过来就是新的在前。
-  const since = listed.filter((one) => one.runId !== undefined && after.has(one.runId)).reverse();
+  const since = listed
+    .filter((one) => {
+      if (one.runId === undefined) return false;
+      if (laterRuns.has(one.runId)) return true;
+      if (one.runId !== input.target.run.id) return false;
+      if (!isMidRunTarget) return true;
+      if (priorCheckpointIds.has(one.checkpointId)) return false;
+      if (afterAppliedCheckpointIds.has(one.checkpointId)) return true;
+      // 同轮工具批在 steer 之后才统一落 `turn-changes`，必须用 `takenAtMs >= anchor.atMs` 防止误撤 steer 前已改的文件。
+      return one.takenAtMs >= anchor.atMs;
+    })
+    .reverse();
 
   const checkpoints: { checkpointId: string; fingerprint: string }[] = [];
   /** path → 回退之后那一版。**倒着走，所以后写的是更早那一版。** */

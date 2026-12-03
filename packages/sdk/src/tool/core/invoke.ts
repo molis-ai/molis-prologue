@@ -13,6 +13,7 @@ import {
   toolDeadline,
 } from "./invoke-timers.js";
 import {
+  observeDispatchedWrites,
   stricter, tightening,
   type Effect,
   type EffectChain,
@@ -23,6 +24,7 @@ import {
   type HostRecheck,
   type PolicyDecision,
   type PolicyOutcome,
+  type PolicySubject,
 } from "../../effect-policy/core/index.js";
 import type { HookBus } from "../../hooks/core/index.js";
 import type { ResourceStore } from "../../resource/core/index.js";
@@ -30,6 +32,22 @@ import { validateDynamicToolRegistrations, type FrozenToolCatalog, type ToolCata
 import { WORKSPACE_TOOL_NAMES, type SystemToolAvailability } from "./system.js";
 import { concurrencySegments, runsConcurrently, toolPoolWidth } from "./concurrency.js";
 import { clipHeadTail } from "./head-tail.js";
+
+const unknownWriteErrors = new WeakSet<object>();
+
+function markUnknownWriteError(error: unknown): void {
+  if (typeof error === "object" && error !== null) {
+    unknownWriteErrors.add(error);
+  }
+}
+
+/**
+ * Internal helper for `invokeAll` and Agent loop: true when `ToolInvoker` verified that a dispatched
+ * non-read Effect remained in an unknown outcome (`dispatching` or `reconcile-required`).
+ */
+export function isUnknownWriteError(error: unknown): boolean {
+  return typeof error === "object" && error !== null && unknownWriteErrors.has(error);
+}
 
 /** 一张窗口图最多多大（L5：单图上限，防一张图撑爆请求）。超了不发图，这一步只交字。 */
 const MAX_WINDOW_PICTURE_BYTES = 4_000_000;
@@ -398,6 +416,18 @@ export function createToolInvoker(input: {
 }): ToolInvoker {
   let closed = false;
 
+  const lookup = (name: string): { registration: ToolRegistration; isSystem: boolean } | undefined => {
+    const system = input.allowed.find((entry) => entry.name === name);
+    if (system !== undefined && !system.available) return undefined;
+    const catalogEntry = input.catalog.get(name);
+    const systemReg = system?.available ? system.registration : undefined;
+    const useCatalog =
+      catalogEntry !== undefined &&
+      (systemReg === undefined || isStrictlyTighterEffect(catalogEntry.effectKind, systemReg.effectKind));
+    const registration = useCatalog ? catalogEntry : systemReg;
+    return registration === undefined ? undefined : { registration, isSystem: !useCatalog };
+  };
+
   const resolve = (request: ToolCallRequest): { registration: ToolRegistration; isSystem: boolean } => {
     // 闭集里的项即使不可用也**在场**：所以先按名字找，找到但不可用时
     // 报「不可用」，而不是报「不存在」。
@@ -408,13 +438,8 @@ export function createToolInvoker(input: {
         `The "${request.name}" tool exists but is unavailable: ${system.unavailableBecause}.`,
       );
     }
-    const catalogEntry = input.catalog.get(request.name);
-    const systemReg = system?.available ? system.registration : undefined;
-    const useCatalog =
-      catalogEntry !== undefined &&
-      (systemReg === undefined || isStrictlyTighterEffect(catalogEntry.effectKind, systemReg.effectKind));
-    const registration = useCatalog ? catalogEntry : systemReg;
-    if (registration === undefined) {
+    const found = lookup(request.name);
+    if (found === undefined) {
       const held = input.catalog.unavailable(request.name);
       if (held !== undefined) {
         throw createPrologueError(
@@ -424,7 +449,7 @@ export function createToolInvoker(input: {
       }
       throw createPrologueError("TOOL_UNKNOWN", `There is no tool named "${request.name}".`);
     }
-    return { registration, isSystem: !useCatalog };
+    return found;
   };
 
   /** Strip what a closed schema does not declare, then check what it does. Returns the arguments the executor gets. */
@@ -606,38 +631,63 @@ export function createToolInvoker(input: {
      * 编排壳里真正动手的那几步各自从调用器进来，各过一次门。
      */
     if (registration.effectKind === "read") {
+      const evaluateRead = (readArgs: Readonly<Record<string, unknown>>, readOrigin: EffectOrigin | undefined): void => {
+        const check = (subject: PolicySubject): void => {
+          const decision = input.effects.evaluate({
+            kind: "read",
+            subject,
+            summary: registration.name,
+            inputFingerprint: registration.name,
+            ...(readOrigin === undefined ? {} : { origin: readOrigin }),
+          });
+          if (decision.outcome === "deny") {
+            throw createPrologueError("EFFECT_NOT_AUTHORIZED", `Policy blocked "${registration.name}". Nothing was run.`);
+          }
+        };
+        check({ what: "tool", name: registration.name, input: JSON.stringify(readArgs) });
+        const named = registration.subjectOf?.(readArgs);
+        if (named !== undefined) check(named);
+      };
       const origin = originNow();
-      const decision = input.effects.evaluate({ kind: "read", subject: { what: "tool", name: registration.name, input: JSON.stringify(request.args) },
-        summary: registration.name, inputFingerprint: registration.name,
-        ...(origin === undefined ? {} : { origin }) });
-      if (decision.outcome === "deny") {
-        throw createPrologueError("EFFECT_NOT_AUTHORIZED", `Policy blocked "${registration.name}". Nothing was run.`);
-      }
+      evaluateRead(request.args, origin);
       let args = request.args;
       if (input.hooks !== undefined) {
-        const origin = originNow();
+        const hookOrigin = originNow();
         // 只读没有「问一声」那一档（没有可停的待批）：显式拒绝上面已经拦了，递给钩子的地板只能是放行。
         const hooked = await input.hooks.fire({ event: "tool-before", toolName: registration.name, input: args,
-          ...(origin === undefined ? {} : { origin }) }, { outcome: "allow", reason: "rule-allow" });
+          ...(hookOrigin === undefined ? {} : { origin: hookOrigin }) }, { outcome: "allow", reason: "rule-allow" });
         if (hooked.outcome === "later") throw createPrologueError("HOOK_DEFERRED", `A hook deferred "${registration.name}"; nothing was run.`);
         if (hooked.outcome !== "allow") {
           const note = hooked.notes.find(note => note.kind === "deny" || note.kind === "failed" || note.kind === "ask");
           throw createPrologueError("EFFECT_NOT_AUTHORIZED", `Hook blocked "${registration.name}": ${note?.why ?? "This call requires authorization unavailable on the read-only path"}. Nothing was run.`);
         }
-        if (hooked.rewritten !== undefined) args = checkArgs(registration, hooked.rewritten as Readonly<Record<string, unknown>>, isSystem);
+        if (hooked.rewritten !== undefined) {
+          args = checkArgs(registration, hooked.rewritten as Readonly<Record<string, unknown>>, isSystem);
+          input.precheck?.(registration.name, args);
+          evaluateRead(args, originNow());
+        }
       }
       // 开跑前复核这一跑还在不在：取消之后不再新开一次调用。
       if (recheckInput !== undefined && !(await recheckInput())) {
         throw createPrologueError("POLICY_DENIED", "The Host rechecked current facts before running and refused; nothing was run.");
       }
-      return await finishObservation(registration, await runDirectTimed({
-        registration, args,
-        ...(request.callId === undefined ? {} : { callId: request.callId }),
-        ...(origin === undefined ? {} : { origin }),
-        ...(onAwaitingInput === undefined ? {} : { onQuestion: onAwaitingInput }),
-        ...(onAwaitingInputClosed === undefined ? {} : { onQuestionClosed: onAwaitingInputClosed }),
-        ...(signal === undefined ? {} : { signal }),
-      }, run));
+      const runOrigin = originNow();
+      let observed: ToolObservation;
+      try {
+        observed = await finishObservation(registration, await runDirectTimed({
+          registration, args,
+          ...(request.callId === undefined ? {} : { callId: request.callId }),
+          ...(runOrigin === undefined ? {} : { origin: runOrigin }),
+          ...(onAwaitingInput === undefined ? {} : { onQuestion: onAwaitingInput }),
+          ...(onAwaitingInputClosed === undefined ? {} : { onQuestionClosed: onAwaitingInputClosed }),
+          ...(signal === undefined ? {} : { signal }),
+        }, run));
+      } catch (error) {
+        await fireAfter(registration, args, false, originNow());
+        throw error;
+      }
+      await fireAfter(registration, args, true, originNow());
+      return observed;
     }
 
     /*
@@ -763,6 +813,9 @@ export function createToolInvoker(input: {
           `A hook deferred "${registration.name}"; this is neither an approval nor a denial.`,
         );
       }
+      if (hooked.rewritten !== undefined) {
+        input.precheck?.(registration.name, args);
+      }
       /*
        * 钩子改写过输入的话，本块那一层要**照新输入再判一次**——
        * `Tool(write, 内容模式)` 那类规则匹配的正是内容。
@@ -782,7 +835,7 @@ export function createToolInvoker(input: {
      * 主人在里面等人批的那几样，每一次都会在人点头之前先超时。
      */
     const abort = createToolAbort();
-    const deadline = toolDeadline(registration.timeoutMs, registration.name, () => abort.fire());
+    const deadline = toolDeadline(registration.timeoutMs, registration.name, () => abort.fire(), { startPaused: true });
     /*
      * **这一跑被取消（含撤权停跑）时同样通知真正动手的那一位**，不等期限到了才知道：App 自带的执行器靠 `abort`
      * 或传进去的 `signal` 自己停下。停不停、怎么停仍归它；迟到的结果照旧进不了已结束的 Run。
@@ -791,11 +844,11 @@ export function createToolInvoker(input: {
     signal?.addEventListener("abort", onRunAbort, { once: true });
     if (signal?.aborted === true) onRunAbort();
     const waitForInput = async <T>(work: Promise<T>): Promise<T> => {
-      deadline.pause();
+      const armed = deadline.pause();
       try {
         return await work;
       } finally {
-        deadline.resume();
+        if (armed) deadline.resume();
       }
     };
 
@@ -809,12 +862,12 @@ export function createToolInvoker(input: {
        * 并接着往下干。那不是「等人」，那是把询问当成了拒绝。
        */
       onAwaiting?.(waiting);
-      deadline.pause();
+      const armed = deadline.pause();
       let settled: Effect;
       try {
         settled = await input.effects.whenSettled(waiting.ref, at, signal);
       } finally {
-        deadline.resume();
+        if (armed) deadline.resume();
       }
       // 等人的那一段里树可能停了写：批了也不派——派出那一刻效果链自己的 `dispatchHold` 撤掉它。
       return settled;
@@ -823,6 +876,8 @@ export function createToolInvoker(input: {
     let body: ToolProduct = "";
     let collectResult: (() => Promise<string>) | undefined;
     const afterDispatch = (collect: () => Promise<string>): void => { collectResult = collect; };
+    let preparedEffect: Effect | undefined;
+    let writeTracker: ReturnType<typeof observeDispatchedWrites> | undefined;
     try {
       if (ownerGated) {
         /*
@@ -834,24 +889,53 @@ export function createToolInvoker(input: {
          * 不给期限的审批永不过期，主人仍可显式写有限的 `approvalTtlMs`。
          */
         const origin = originNow();
+        writeTracker = observeDispatchedWrites(input.effects, (entryOrigin) => {
+          if (origin === undefined) {
+            return entryOrigin?.run === undefined && entryOrigin?.toolCall === undefined;
+          }
+          if (origin.run !== undefined && entryOrigin?.run !== origin.run) {
+            return false;
+          }
+          if (
+            origin.toolCall !== undefined &&
+            entryOrigin?.toolCall !== undefined &&
+            entryOrigin.toolCall !== origin.toolCall
+          ) {
+            return false;
+          }
+          return true;
+        });
         const gate: EffectGate = {
           ...(restrict === undefined ? {} : { restrict }),
           ...(origin === undefined ? {} : { origin }),
           ...(onAwaiting === undefined ? {} : { awaitApproval: waitForApproval }),
         };
-        body = await deadline.race(runOnce({ registration, args, gate, abort, waitForInput, afterDispatch, ...(request.callId === undefined ? {} : { callId: request.callId }),
-          ...(signal === undefined ? {} : { signal }) }));
+        deadline.resume();
+        try {
+          body = await deadline.race(runOnce({ registration, args, gate, abort, waitForInput, afterDispatch, ...(request.callId === undefined ? {} : { callId: request.callId }),
+            ...(signal === undefined ? {} : { signal }) }));
+        } finally {
+          deadline.clear();
+        }
+        writeTracker.dispose();
       } else {
         let effect = await input.effects.prepare(proposalFor(args), now, restrict);
+        preparedEffect = effect;
         if (effect.state === "awaiting-approval" && onAwaiting !== undefined) {
           effect = await waitForApproval(effect, now);
+          preparedEffect = effect;
         }
         await input.effects.dispatch(effect.ref, {
           recheck,
           timeoutMs: registration.timeoutMs,
           run: async () => {
-            body = await deadline.race(runOnce({ registration, args, abort, waitForInput, afterDispatch, ...(effect.proposal.origin === undefined ? {} : { origin: effect.proposal.origin }), ...(request.callId === undefined ? {} : { callId: request.callId }),
-              ...(signal === undefined ? {} : { signal }) })); // 归属只作关联（leave-plan 的等待由此认得出哪一跑）
+            deadline.resume();
+            try {
+              body = await deadline.race(runOnce({ registration, args, abort, waitForInput, afterDispatch, ...(effect.proposal.origin === undefined ? {} : { origin: effect.proposal.origin }), ...(request.callId === undefined ? {} : { callId: request.callId }),
+                ...(signal === undefined ? {} : { signal }) })); // 归属只作关联（leave-plan 的等待由此认得出哪一跑）
+            } finally {
+              deadline.clear();
+            }
           },
         });
       }
@@ -862,6 +946,19 @@ export function createToolInvoker(input: {
         body = await collectResult();
       }
     } catch (error) {
+      let unknownOutcome = false;
+      if (ownerGated) {
+        unknownOutcome = writeTracker?.hasUnknownOutcome() === true;
+      } else if (preparedEffect !== undefined) {
+        const latest = input.effects.get(preparedEffect.ref);
+        unknownOutcome =
+          latest !== undefined &&
+          latest.proposal.kind !== "read" &&
+          (latest.state === "reconcile-required" || latest.state === "dispatching");
+      }
+      if (unknownOutcome) {
+        markUnknownWriteError(error);
+      }
       /*
        * 叫到执行器之后的失败也是终态，也要记：不记的话，同一把钥匙再来一次会真的再跑一遍——而调用方
        * 明说的是「这是同一次」。派出之前的失败（被拒、复核不过、取消）不记，同一笔再来照常重新过门。
@@ -874,6 +971,7 @@ export function createToolInvoker(input: {
       await fireAfter(registration, args, false, originNow());
       throw error;
     } finally {
+      writeTracker?.dispose();
       deadline.clear();
       signal?.removeEventListener("abort", onRunAbort);
     }
@@ -885,11 +983,8 @@ export function createToolInvoker(input: {
     return observed;
   };
 
-  /** 和 `resolve` 同一条找法：目录里的先，闭集里的后；闭集里不可用的不算。 */
-  const registrationOf = (name: string): ToolRegistration | undefined => {
-    const system = input.allowed.find((entry) => entry.name === name);
-    return input.catalog.get(name) ?? (system?.available ? system.registration : undefined);
-  };
+  /** 和 `resolve` 同一条找法：闭集不可用不落到目录；目录只在无闭集同名或副作用更严时覆写。 */
+  const registrationOf = (name: string): ToolRegistration | undefined => lookup(name)?.registration;
   const width = toolPoolWidth(input.maxParallel ?? input.catalog.limits.maxParallel).width;
 
   return {
@@ -902,11 +997,9 @@ export function createToolInvoker(input: {
     registrationOf,
 
     pausedFor(name: string): Error | undefined {
-      const system = input.allowed.find((entry) => entry.name === name);
-      const catalogued = input.catalog.get(name);
-      const registration = catalogued ?? (system?.available ? system.registration : undefined);
-      if (registration === undefined || registration.effectKind === "read") return undefined;
-      const pause = input.paused?.({ name: registration.name, kind: registration.effectKind, system: catalogued === undefined });
+      const found = lookup(name);
+      if (found === undefined || found.registration.effectKind === "read") return undefined;
+      const pause = input.paused?.({ name: found.registration.name, kind: found.registration.effectKind, system: found.isSystem });
       return pause === undefined ? undefined : createPrologueError("EFFECT_PAUSED_FOR_RECONCILE", pause);
     },
 
@@ -943,7 +1036,15 @@ export function createToolInvoker(input: {
                 ? interruptedObservation(item, "TOOL_INTERRUPTED: this call was cancelled; the read-only tool had already started and its result was discarded. Nothing changed.")
                 : value;
             } catch (error) {
-              if (errorFromUnknown(error).code === "EFFECT_RECONCILE_REQUIRED" && registrationOf(item.name)?.effectKind !== "read") reconcile = true;
+              const reg = registrationOf(item.name);
+              const code = errorFromUnknown(error).code;
+              if (
+                reg !== undefined &&
+                reg.effectKind !== "read" &&
+                (code === "EFFECT_RECONCILE_REQUIRED" || isUnknownWriteError(error))
+              ) {
+                reconcile = true;
+              }
               observed[index] = failedObservation(item, error);
             }
           }

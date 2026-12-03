@@ -6,6 +6,7 @@
  */
 
 import type { RuntimeScope } from "./runtime-scope.js";
+import { pushLedgerFailure } from "./runtime-support.js";
 import { sameSessionTree, sessionTreeDescendants, takeUpStep, type WaitCondition } from "../../orchestration/core/index.js";
 import { isDefaultExecutor, parseCharacterRef } from "../../character/core/index.js";
 import { withParamDefaults, type ModelEvent } from "../../model/core/index.js";
@@ -298,7 +299,7 @@ export function wireToolRunner(
         } catch (error) {
           stage.discard();
           // 命令照样交回结果（不锁对账）；这一份附带记录没落下，App 该知道。
-          ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "ledger-write-failed",
+          pushLedgerFailure(ledgerFailures, { kind: "ledger-write-failed",
             detail: `The receipt of command ${record.receipt.commandId} (call ${callId}) was not saved; the command ran and its result was returned.`,
             ...(isPrologueError(error) ? { code: error.code } : {}) });
           throw error;

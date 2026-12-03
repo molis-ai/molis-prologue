@@ -270,7 +270,19 @@ export function createSourceRegistry(
       if (entry.revoked) {
         throw createPrologueError("SOURCE_NOT_FOUND", "That source was revoked.");
       }
-      const limits = request.limits ?? defaults;
+      const rawLimits = request.limits ?? defaults;
+      const fallbackChunks = Number.isFinite(defaults.maxChunks)
+        ? Math.max(0, Math.floor(defaults.maxChunks))
+        : DEFAULT_SOURCE_LIMITS.maxChunks;
+      const fallbackChars = Number.isFinite(defaults.maxChunkChars)
+        ? Math.max(1, Math.floor(defaults.maxChunkChars))
+        : DEFAULT_SOURCE_LIMITS.maxChunkChars;
+      const maxChunks = Number.isFinite(rawLimits.maxChunks)
+        ? Math.max(0, Math.floor(rawLimits.maxChunks))
+        : fallbackChunks;
+      const maxChunkChars = Number.isFinite(rawLimits.maxChunkChars)
+        ? Math.max(1, Math.floor(rawLimits.maxChunkChars))
+        : fallbackChars;
       let truncated = false;
 
       const revision: Revision = {
@@ -282,13 +294,13 @@ export function createSourceRegistry(
       entry.nextRevision += 1;
 
       for (const chunk of request.chunks) {
-        if (revision.chunks.size >= limits.maxChunks) {
+        if (revision.chunks.size >= maxChunks) {
           // **超了只收前面那么多**，标出来：后面的没进这一版，搜不到它们的人得知道。
           truncated = true;
           break;
         }
         // **坏块隔离。** 一块坏了不该让整个来源消失。
-        if (chunk.text.length > limits.maxChunkChars) {
+        if (chunk.text.length > maxChunkChars) {
           revision.quarantined.push({ id: chunk.id, why: "chunk is over the size limit" });
           continue;
         }
@@ -303,16 +315,18 @@ export function createSourceRegistry(
         revision.chunks.set(chunk.id, chunk);
       }
 
-      entry.revisions.set(revision.revision, revision);
-
       /*
        * **有一块好的就切。** 坏块已经隔离在名单里、人看得见；为了它们让整版不就绪，
        * 等于让一个坏文件把整个来源永远卡在「还没有可搜的版本」。一块好的都没有才不切
-       * ——旧的就绪版本继续服务。
+       * ——旧的就绪版本继续服务，空版本也不留在内存里占表。切到新就绪版本后同步释放旧版本。
        */
       if (revision.chunks.size > 0) {
         revision.ready = true;
         entry.readyRevision = revision.revision;
+        entry.revisions.set(revision.revision, revision);
+        for (const rev of entry.revisions.keys()) {
+          if (rev !== revision.revision) entry.revisions.delete(rev);
+        }
       }
 
       return {
@@ -361,7 +375,21 @@ export function createSourceRegistry(
             "That cursor was taken on a different query or index version; start the search again.",
           );
         }
-        from = Number.parseInt(request.cursor.slice(at + 1), 10);
+        const offsetText = request.cursor.slice(at + 1);
+        if (!/^\d+$/.test(offsetText)) {
+          throw createPrologueError(
+            "SOURCE_CURSOR_STALE",
+            "That cursor has an invalid offset; start the search again.",
+          );
+        }
+        const parsedOffset = Number(offsetText);
+        if (!Number.isSafeInteger(parsedOffset) || parsedOffset < 0) {
+          throw createPrologueError(
+            "SOURCE_CURSOR_STALE",
+            "That cursor has an invalid offset; start the search again.",
+          );
+        }
+        from = parsedOffset;
       }
 
       const all = [...revision.chunks.values()]

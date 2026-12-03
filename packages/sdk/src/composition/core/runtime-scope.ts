@@ -238,6 +238,10 @@ export interface RuntimeScope {
   readonly webSearchAdapters: SelectWebSearchAdapter;
   readonly runtimeToolRunner: ToolRunner | undefined;
   readonly sessionPacks: Map<string, SessionPackBinding>;
+  /** 在飞新建会话与活跃 Run 冻结的包绑定：保护其执行器与角色不被并发释放/换绑提前抹除。 */
+  readonly pinnedPackBindings: Set<SessionPackBinding>;
+  /** 当前所有活跃的包绑定（已登记会话 ∪ 在飞新建 / 在跑冻结 Run）。 */
+  readonly activePackBindings: () => readonly SessionPackBinding[];
   readonly sessionDynamicTools: Map<string, readonly DynamicTool[]>;
   readonly providedExecutorNames: Set<string>;
   readonly packs: PackRegistry;
@@ -340,6 +344,18 @@ export interface RuntimeScope {
   readonly clockMs: () => Promise<number>;
   readonly background: BackgroundRegistry;
   readonly waits: WaitRegistry;
+  readonly queueWaitBoardSettle: (entry: {
+    readonly board: string;
+    readonly node: string;
+    readonly waitRef: ExactRef<"wait">;
+    readonly onFailure: "block" | "continue";
+    readonly session?: ExactRef<"session">;
+    readonly outcome: import("../../orchestration/core/index.js").WaitSettlement;
+    readonly atMs?: number;
+    readonly reason?: { readonly code: string };
+    readonly nowMs: number;
+    readonly error?: unknown;
+  }) => void;
   readonly sessionLifecycle: ReturnType<typeof createSessionLifecycle>;
   readonly purgeOrchestrationRecords: NonNullable<Parameters<typeof createSession>[0]["purgeOrchestrationRecords"]>;
   readonly lineageOf: (sessionId: string) => Set<string>;

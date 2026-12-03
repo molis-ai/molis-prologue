@@ -11,8 +11,8 @@
 import { armBoundedTimeout, createPrologueError, type PrologueError, type ProviderReason } from "../../kernel/core/index.js";
 import { classifyProviderRejection, PROVIDER_REJECTION_READ_BYTES } from "../core/index.js";
 
-/** 这几种拒绝的正文说得出「为什么」（窗口装不下、参数不认……），值得读一小截归类。 */
-const REASON_READ_STATUSES: ReadonlySet<number> = new Set([400, 413, 422]);
+/** 这几种拒绝的正文说得出「为什么」（窗口装不下、额度用完、模型不存在、鉴权失败……），值得读一小截归类。 */
+const REASON_READ_STATUSES: ReadonlySet<number> = new Set([400, 401, 403, 404, 413, 422, 429]);
 
 /** 一张可重置的表：`arm` 从现在起重新计时，`clear` 撤掉。不把进程钉住不退出；超长时长按 JS 定时器上限分段。 */
 export interface ResponseTimer {

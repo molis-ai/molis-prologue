@@ -365,7 +365,7 @@ function invalidWorkspaceGrant(): never {
 }
 
 function normalize(path: string): string {
-  const trimmed = path.trim().replace(/^\.\//, "").replace(/\/+$/, "");
+  const trimmed = path.trim().replaceAll("\\", "/").replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
   if (trimmed === "" || trimmed === ".") {
     return ".";
   }
@@ -598,13 +598,16 @@ export function createWorkspace(input: {
             ...(includeIgnored === true ? { includeIgnored: true } : {}),
           });
           const files = [...candidates.paths];
-          // 路径指的是单个文件时，find 只会列目录、找不到候选：这份文件本身就是唯一候选。
-          if (path !== undefined && files.length === 0 && visible(at(path))) {
-            try {
-              await input.host.readFile({ rootRef: ref, path: at(path) });
-              files.push(rel(path));
-            } catch {
-              // 不是可读的文件（目录、不存在、二进制）：照旧没有候选。
+          // 路径指的是单个文件时，find 只会列目录、找不到候选：这份文件本身就是唯一候选（存根相对路径，与 find 一致）。
+          if (path !== undefined && files.length === 0) {
+            const target = at(path);
+            if (visible(target)) {
+              try {
+                await input.host.readFile({ rootRef: ref, path: target });
+                files.push(target);
+              } catch {
+                // 不是可读的文件（目录、不存在、二进制）：照旧没有候选。
+              }
             }
           }
           const matches: WorkspaceMatch[] = [];
@@ -614,7 +617,8 @@ export function createWorkspace(input: {
             }
             let held: { readonly text: string };
             try {
-              held = await input.host.readFile({ rootRef: ref, path: at(where) });
+              // `files` 中的路径已是相对授权根的路径（来自 `find` 或上方 `at(path)`），不可再叠一次 `at()`。
+              held = await input.host.readFile({ rootRef: ref, path: where });
             } catch {
               // 读不动的（二进制、太大、没权限）跳过，不整次失败。
               continue;

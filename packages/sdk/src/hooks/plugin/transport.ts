@@ -1,4 +1,4 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, redactPublicText, type ExactRef } from "../../kernel/core/index.js";
 import { readVerdict, type HookContext, type HookHandler, type HookVerdict } from "../core/index.js";
 
 /**
@@ -66,6 +66,70 @@ function notCancelled(context: HookContext): void {
   }
 }
 
+function raceWithSignal<T>(
+  work: Promise<T>,
+  signal: AbortSignal | undefined,
+  onAbort?: () => void,
+): Promise<T> {
+  if (signal === undefined) {
+    return work;
+  }
+  const cancelledError = (): ReturnType<typeof createPrologueError> =>
+    createPrologueError("CANCELLED", "The hook was cancelled before it finished.");
+  if (signal.aborted) {
+    work.catch(() => undefined);
+    try {
+      onAbort?.();
+    } catch {
+      // 取消通知失败不盖掉取消结论。
+    }
+    return Promise.reject(cancelledError());
+  }
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const cleanup = (): void => {
+      signal.removeEventListener("abort", handleAbort);
+    };
+    const handleAbort = (): void => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      work.catch(() => undefined);
+      try {
+        onAbort?.();
+      } catch {
+        // 取消通知失败不盖掉取消结论。
+      }
+      reject(cancelledError());
+    };
+    signal.addEventListener("abort", handleAbort, { once: true });
+    work.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(value);
+      },
+      (error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(error);
+      },
+    );
+  });
+}
+
+let hookCommandSeq = 0;
+
+type CancellableCommandPort = HookCommandPort & {
+  readonly cancelCommand?: (commandId: string) => Promise<boolean>;
+};
+
+type CancellableHttpPort = HookHttpPort & {
+  readonly cancelModelNetwork?: (handle: { readonly id: string }) => Promise<void>;
+};
+
 /** 命令型要 Host 的哪一件事。**只要跑命令这一个方法。** */
 export interface HookCommandPort {
   runCommand(request: {
@@ -115,7 +179,9 @@ export interface CommandHookSpec {
 export function commandHook(port: HookCommandPort, spec: CommandHookSpec): HookHandler {
   return async (context) => {
     notCancelled(context);
-    const receipt = await port.runCommand({
+    const cancellable = port as CancellableCommandPort;
+    const commandId = typeof cancellable.cancelCommand === "function" ? `hook-cmd-${++hookCommandSeq}` : undefined;
+    const request = {
       rootRef: spec.rootRef,
       executable: spec.executable,
       argv: [...(spec.argv ?? [])],
@@ -123,7 +189,19 @@ export function commandHook(port: HookCommandPort, spec: CommandHookSpec): HookH
       envAllowlist: spec.envAllowlist ?? DEFAULT_ENV_ALLOWLIST,
       stdin: toPayload(context),
       timeoutMs: spec.timeoutMs ?? DEFAULT_HOOK_TIMEOUT_MS,
-    });
+      ...(commandId === undefined ? {} : { commandId }),
+      ...(context.signal === undefined ? {} : { signal: context.signal }),
+    };
+    const receipt = await raceWithSignal(
+      port.runCommand(request),
+      context.signal,
+      commandId === undefined
+        ? undefined
+        : () => {
+            void cancellable.cancelCommand?.(commandId).catch(() => undefined);
+          },
+    );
+    notCancelled(context);
     if (receipt.timedOut) {
       throw createPrologueError(
         "HOOK_TRANSPORT_FAILED",
@@ -131,9 +209,10 @@ export function commandHook(port: HookCommandPort, spec: CommandHookSpec): HookH
       );
     }
     if (receipt.exitCode !== 0) {
+      const stderr = redactPublicText(receipt.stderr.slice(0, 4_096)).slice(0, 400);
       throw createPrologueError(
         "HOOK_TRANSPORT_FAILED",
-        `Hook command "${spec.executable}" exited ${receipt.exitCode ?? "without a code"}: ${receipt.stderr.slice(0, 400)}`,
+        `Hook command "${spec.executable}" exited ${receipt.exitCode ?? "without a code"}: ${stderr}`,
       );
     }
     if (receipt.stdout.trim().length === 0) {
@@ -208,23 +287,56 @@ export function httpHook(
   }
   return async (context) => {
     notCancelled(context);
-    const handle = await port.prepareModelNetwork({
-      channel: "hook",
+    const cancellable = port as CancellableHttpPort;
+    const prepareRequest = {
+      channel: "hook" as const,
       endpoint: target.endpoint,
       ...(target.credentialRef === undefined ? {} : { credentialRef: target.credentialRef }),
       body: new TextEncoder().encode(toPayload(context)),
       timeoutMs: input.timeoutMs ?? DEFAULT_HOOK_TIMEOUT_MS,
-      authScheme: target.credentialRef === undefined ? "none" : "bearer",
-    });
+      authScheme: (target.credentialRef === undefined ? "none" : "bearer") as "bearer" | "none",
+      ...(context.signal === undefined ? {} : { signal: context.signal }),
+    };
+    const preparing = port.prepareModelNetwork(prepareRequest);
+    let cancelledHandle = false;
+    const cancelHandleOnce = (targetHandle: { readonly id: string }): void => {
+      if (cancelledHandle) return;
+      cancelledHandle = true;
+      void cancellable.cancelModelNetwork?.(targetHandle).catch(() => undefined);
+    };
+    if (context.signal !== undefined) {
+      void preparing.then(
+        (resolved) => {
+          if (context.signal?.aborted === true) {
+            cancelHandleOnce(resolved);
+          }
+        },
+        () => undefined,
+      );
+    }
+    const handle = await raceWithSignal(preparing, context.signal);
+    if (context.signal?.aborted === true) {
+      cancelHandleOnce(handle);
+      notCancelled(context);
+    }
     let body = "";
-    await port.executeModelNetwork({
+    const executeRequest = {
       handle,
-      onFrame: (chunk) => {
+      onFrame: (chunk: string) => {
         if (body.length < MAX_HOOK_OUTPUT_CHARS) {
           body += chunk;
         }
       },
-    });
+      ...(context.signal === undefined ? {} : { signal: context.signal }),
+    };
+    await raceWithSignal(
+      port.executeModelNetwork(executeRequest),
+      context.signal,
+      () => {
+        cancelHandleOnce(handle);
+      },
+    );
+    notCancelled(context);
     return must(body, `Hook destination "${target.name}"`);
   };
 }
@@ -254,10 +366,13 @@ export function promptHook(
 ): HookHandler {
   return async (context) => {
     notCancelled(context);
-    const text = await port({
+    const request = {
       prompt: `${spec.instruction}\n\n${toPayload(context)}`,
       timeoutMs: spec.timeoutMs ?? DEFAULT_PROMPT_HOOK_TIMEOUT_MS,
-    });
+      ...(context.signal === undefined ? {} : { signal: context.signal }),
+    };
+    const text = await raceWithSignal(port(request), context.signal);
+    notCancelled(context);
     return must(text, "The prompt hook");
   };
 }

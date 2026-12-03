@@ -37,27 +37,44 @@ async function authorizeTauriDispatch(
   authorizing: Map<string, AbortController>,
   dispatch: (api: TauriIpc) => Promise<ModelNetworkExecuteOutcome>,
 ): Promise<ModelNetworkExecuteOutcome> {
+  if (authorizing.has(input.handle.id)) {
+    throw createPrologueError(
+      "CREDENTIAL_USE_TOKEN_SPENT",
+      "This request's one-time credential permit was already used or never issued.",
+    );
+  }
   const cancel = new AbortController();
   authorizing.set(input.handle.id, cancel);
-  let fence: (() => void) | undefined;
   let api: TauriIpc;
+  const releasePrepared = async (): Promise<void> => {
+    // 派发前复核失败或围栏拒权时通知原生侧标失败并消费 UseToken，
+    // 使 inspect 返回 "failed" 且重放抛出 CREDENTIAL_USE_TOKEN_SPENT（与 Node Host 一致）。
+    await call("model_network_cancel", { handle: input.handle, failed: true }).catch(() => undefined);
+  };
   try {
-    fence = input.beforeDispatch === undefined ? undefined : await untilAborted(input.beforeDispatch(), cancel.signal);
+    const fence =
+      input.beforeDispatch === undefined
+        ? undefined
+        : await untilAborted(input.beforeDispatch(), cancel.signal);
     if (input.beforeDispatch !== undefined && typeof fence !== "function") {
       throw createPrologueError("HOST_RESPONSE_INVALID", "The final dispatch authorization did not return a fence.");
     }
-    api = await connect();
+    api = await untilAborted(connect(), cancel.signal);
+    if (cancel.signal.aborted) return "cancelled";
+    const checked: unknown = fence?.();
+    if (checked !== null && typeof checked === "object" && "then" in checked && typeof checked.then === "function") {
+      void Promise.resolve(checked).catch(() => undefined);
+      throw createPrologueError("HOST_RESPONSE_INVALID", "The final dispatch fence must complete synchronously.");
+    }
+    if (cancel.signal.aborted) return "cancelled";
   } catch (error) {
     if (cancel.signal.aborted) return "cancelled";
+    await releasePrepared();
     throw error;
   } finally {
-    authorizing.delete(input.handle.id);
-  }
-  if (cancel.signal.aborted) return "cancelled";
-  const checked: unknown = fence?.();
-  if (checked !== null && typeof checked === "object" && "then" in checked && typeof checked.then === "function") {
-    void Promise.resolve(checked).catch(() => undefined);
-    throw createPrologueError("HOST_RESPONSE_INVALID", "The final dispatch fence must complete synchronously.");
+    if (authorizing.get(input.handle.id) === cancel) {
+      authorizing.delete(input.handle.id);
+    }
   }
   return dispatch(api);
 }
@@ -292,6 +309,10 @@ async function executeTauriModelNetwork(
 
 /** 等复核，但取消一到就不等了（复核本身照跑完，结果丢掉）。 */
 function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    void work.catch(() => undefined);
+    return Promise.reject(signal.reason);
+  }
   return new Promise<T>((resolve, reject) => {
     const stop = (): void => reject(signal.reason);
     signal.addEventListener("abort", stop, { once: true });

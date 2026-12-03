@@ -526,7 +526,9 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         ...strip(layer.agent),
         maxTurns: boundedTurns(layer.agent?.maxTurns, resolved.agent.maxTurns),
         repeatNotice: Object.freeze({ ...resolved.agent.repeatNotice, ...strip(layer.agent?.repeatNotice) }),
-        sleep: Object.freeze({ ...resolved.agent.sleep, ...strip(layer.agent?.sleep) }),
+        sleep: Object.freeze({
+          maxMs: positiveOr(layer.agent?.sleep?.maxMs, resolved.agent.sleep.maxMs),
+        }),
         todo: Object.freeze({
           maxItems: atLeastOne(layer.agent?.todo?.maxItems, resolved.agent.todo.maxItems),
           maxChars: atLeastOne(layer.agent?.todo?.maxChars, resolved.agent.todo.maxChars),
@@ -673,7 +675,9 @@ function strip<T extends object>(layer: T | undefined): Partial<T> {
 
 /** 一个正数阈值：没给、不是有限正数就用下层的值；给了取整。不为一个写坏的数拒装配。 */
 function positiveOr(value: number | undefined, below: number): number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 1 ? Math.floor(value) : below;
+  return typeof value === "number" && Number.isFinite(value) && value >= 1
+    ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(value))
+    : below;
 }
 
 /** 读与检索的上界逐项叠：这一层给了有效正数就用，否则按下层的。 */

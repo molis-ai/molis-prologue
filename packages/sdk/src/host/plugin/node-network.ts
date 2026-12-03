@@ -353,7 +353,12 @@ function imageRedirectTarget(
 }
 
 /** Host-only request headers: the caller's content type and this permit's authentication value. */
-function requestHeaders(extraHeaders: Readonly<Record<string, string>>, authScheme: string, secret: string): Headers {
+function requestHeaders(
+  extraHeaders: Readonly<Record<string, string>>,
+  authScheme: string,
+  secret: string,
+  omitDefaultContentType: boolean,
+): Headers {
   const headers = new Headers();
   for (const [name, value] of Object.entries(extraHeaders)) {
     if (!FORBIDDEN_EXTRA_HEADERS.has(name.toLowerCase())) headers.set(name, value);
@@ -366,10 +371,9 @@ function requestHeaders(extraHeaders: Readonly<Record<string, string>>, authSche
    * 去的仍然标着 JSON，而对方按标着的那个解。声明了等于什么也不做，
    * 是这套 SDK 一直在挡的那种。
    *
-   * 现在只在没人说过的时候填。想发别的类型（改图那条路的
-   * multipart）就自己在 `extraHeaders` 里写清楚。
+   * 无体 GET 不附带默认 `application/json`，其余在未显式声明时默认补上。
    */
-  if (!headers.has("content-type")) {
+  if (!headers.has("content-type") && !omitDefaultContentType) {
     headers.set("content-type", "application/json");
   }
   if (authScheme === "x-api-key") {
@@ -589,17 +593,22 @@ export class NodeNetwork {
         return "cancelled";
       }
       setStatus("running");
-      const headers = requestHeaders(record.extraHeaders, record.authScheme, secret);
-
-      // 手动跟重定向。自动跟随会把认证头一路带过去——一个 302 就能
-      // 把密钥送到别的主机，或把请求引到元数据地址。所以每一跳都
-      // 重新过地址闸并核来源，第一跳干净不代表后面还干净。
       // 附件在这一刻才替进体里。和密钥同一条路子：**内容从头到尾
       // 没进过域代码**，也不在任何回执或事件里。
       const body = await spliceAttachments(record.body, record.attachments, this.deps.intake);
       if (isCancelled()) {
         return "cancelled";
       }
+      const headers = requestHeaders(
+        record.extraHeaders,
+        record.authScheme,
+        secret,
+        record.method === "GET" && body.byteLength === 0,
+      );
+
+      // 手动跟重定向。自动跟随会把认证头一路带过去——一个 302 就能
+      // 把密钥送到别的主机，或把请求引到元数据地址。所以每一跳都
+      // 重新过地址闸并核来源，第一跳干净不代表后面还干净。
 
       connectTimer.arm();
       const signal = AbortSignal.any([record.abort.signal, connectDeadline.signal]);
@@ -665,10 +674,17 @@ export class NodeNetwork {
           throw errorFromUnknown(error);
         });
         if (isCancelled() || response === undefined) {
+          await response?.body?.cancel().catch(() => undefined);
           return "cancelled";
         }
         if (response.status < 300 || response.status >= 400) {
           break;
+        }
+        const location = response.headers.get("location");
+        // 丢弃 3xx 中间响应体，避免在重定向循环或失败分支泄漏底层连接与流。
+        await response.body?.cancel().catch(() => undefined);
+        if (isCancelled()) {
+          return "cancelled";
         }
         if (hop >= MAX_REDIRECTS) {
           setStatus("failed");
@@ -677,7 +693,6 @@ export class NodeNetwork {
             "The request kept redirecting past the hop limit.",
           );
         }
-        const location = response.headers.get("location");
         if (location === null) {
           setStatus("failed");
           throw createPrologueError(
@@ -695,22 +710,29 @@ export class NodeNetwork {
       connectTimer.clear();
       const declaredLength = Number(response.headers.get("content-length"));
       if (record.maxResponseBytes !== undefined && declaredLength > record.maxResponseBytes) {
-        await response.body?.cancel();
+        await response.body?.cancel().catch(() => undefined);
         setStatus("failed");
         throw createPrologueError("MODEL_RESPONSE_INVALID", "The model response exceeded its byte limit.");
       }
       if (!response.ok) {
         // 只认对方自己说的。400 这类是请求本身不对，重发一百次也一样。
-        record.retryable = PROVIDER_SAYS_RETRY.has(response.status);
-        record.retryAfterMs = record.retryable
+        const retryable = PROVIDER_SAYS_RETRY.has(response.status);
+        const retryAfterMs = retryable
           ? parseRetryAfter(response.headers.get("retry-after"), this.deps.clock().wallTimeMs)
           : undefined;
         if (input.onResponse !== undefined) {
+          record.retryable = retryable;
+          record.retryAfterMs = retryAfterMs;
           emitResponse(readResponseInfo(response, record.channel === "mcp"));
         } else {
           const rejection = await providerRejection(response, idle);
           if (isCancelled()) {
             return "cancelled";
+          }
+          // 429 但对方明确是配额/余额耗尽（insufficient_quota）：不是瞬态限流，不再盲目重试。
+          if (rejection.providerReason !== "quota-exceeded") {
+            record.retryable = retryable;
+            record.retryAfterMs = retryAfterMs;
           }
           setStatus("failed");
           throw rejection;

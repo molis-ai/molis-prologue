@@ -48,6 +48,8 @@ export interface PersistedRun {
    * 这里只说当时是哪一步、哪一代，不说谁有权。
    */
   readonly parked?: { readonly pending: string; readonly step?: ParkedStep };
+  /** 这一跑事件账引用的资源编号（只留 id，不带正文），供清除预览准确计数。 */
+  readonly resources?: readonly string[];
 }
 
 /** 停放时这一跑绑着的板上一步。 */
@@ -241,13 +243,17 @@ export async function readLedger(
     return undefined;
   }
   const state = (record.metadata as { state?: unknown }).state;
-  if (typeof state === "string" && !isTerminalRunState(storedRunState(state))) {
-    // 非终态账不能当回放：那会把一次还没结束的 Run 说成已经完成。
+  if (typeof state !== "string" || !isTerminalRunState(storedRunState(state))) {
+    // 缺状态或非终态账不能当回放：那会把损坏或还没结束的 Run 说成已经完成。
     return undefined;
   }
   // **先解密再看正文**——所以这件事只能在本机、由持有密钥的一方做。
   const bytes = await store.readSecure({ kind: RUN_KIND, id });
-  return deserializeEvents(new TextDecoder().decode(bytes));
+  try {
+    return deserializeEvents(new TextDecoder().decode(bytes));
+  } finally {
+    bytes.fill(0);
+  }
 }
 
 /** 读一条会话的条目。没有记录、或已墓碑，就是**一条都没有**。 */
@@ -260,7 +266,14 @@ export async function readEntries(
     return { entries: [], version: record?.version };
   }
   const bytes = await store.readSecure({ kind: ENTRIES_KIND, id: sessionId });
-  const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    throw createPrologueError("SESSION_LEDGER_COMMIT_FAILED", "This session's entry record is unreadable.");
+  } finally {
+    bytes.fill(0);
+  }
   if (!Array.isArray(parsed)) {
     throw createPrologueError("SESSION_LEDGER_COMMIT_FAILED", "This session's entry record is unreadable.");
   }

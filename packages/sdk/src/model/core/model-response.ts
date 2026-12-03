@@ -1,4 +1,4 @@
-import { createPrologueError, type PrologueError } from "../../kernel/core/index.js";
+import { armBoundedTimeout, createPrologueError, type PrologueError } from "../../kernel/core/index.js";
 import { classifyProviderRejection, PROVIDER_REJECTION_READ_BYTES, type ModelNetworkHandle, type ModelNetworkPrepareInput, type PrologueHost } from "../../host/core/index.js";
 
 /** 非 2xx：读一小截正文归进闭集 `providerReason`（鉴权、配额一类），原文不进消息。 */
@@ -35,13 +35,18 @@ export function createModelResponses(host: PrologueHost) {
     request(input: ModelNetworkPrepareInput, signal?: AbortSignal, localMaxBytes?: number): Promise<{ handle: ModelNetworkHandle; bytes: Uint8Array; contentType?: string }> {
       if (closed) return Promise.reject(createPrologueError("RUNTIME_NOT_READY", "Model inference is closed."));
       const controller = new AbortController();
-      const combined = AbortSignal.any([shutdown.signal, controller.signal, AbortSignal.timeout(input.timeoutMs), ...(signal ? [signal] : [])]);
+      const timeout = new AbortController();
+      const combined = AbortSignal.any([shutdown.signal, controller.signal, timeout.signal, ...(signal ? [signal] : [])]);
       const task = (async () => {
         let handle: ModelNetworkHandle | undefined;
+        let disarm: () => void = () => {};
         const abort = () => { if (handle) void host.cancelModelNetwork(handle).catch(() => {}); };
         combined.addEventListener("abort", abort, { once: true });
         try {
           combined.throwIfAborted();
+          disarm = armBoundedTimeout(input.timeoutMs, () => {
+            timeout.abort(createPrologueError("MODEL_NETWORK_FAILED", "The model request timed out."));
+          });
           const prepared = host.prepareModelNetwork(input);
           void prepared.then(late => { if (combined.aborted) return host.cancelModelNetwork(late); }).catch(() => {});
           handle = await waitForModelWork(prepared, combined);
@@ -75,7 +80,10 @@ export function createModelResponses(host: PrologueHost) {
         } catch (error) {
           if (handle) await host.cancelModelNetwork(handle).catch(() => {});
           combined.throwIfAborted(); throw error;
-        } finally { combined.removeEventListener("abort", abort); }
+        } finally {
+          disarm();
+          combined.removeEventListener("abort", abort);
+        }
       })();
       active.set(controller, task);
       void task.finally(() => active.delete(controller)).catch(() => {});

@@ -148,7 +148,7 @@ export function openingToHistory(
 function toWireMessage(
   record: AgentHistoryRecord,
   target?: NativeContinuationTarget,
-  images?: ReadonlyMap<string, WindowPicture>,
+  images?: ReadonlyMap<AgentHistoryRecord | string, WindowPicture>,
 ): WireMessage {
   if (record.kind === "assistant-tools") {
     const native =
@@ -170,7 +170,7 @@ function toWireMessage(
     if (record.imageRef === undefined) {
       return { kind: "tool-result", callId: record.callId, name: record.name, text: record.text };
     }
-    const picture = images?.get(record.callId);
+    const picture = images?.get(record) ?? images?.get(record.callId);
     if (picture === undefined) {
       throw createPrologueError(
         "RESOURCE_NOT_PUBLISHED",
@@ -208,7 +208,7 @@ function toWireMessage(
 export function historyToWire(
   history: readonly AgentHistoryRecord[],
   target?: NativeContinuationTarget,
-  images?: ReadonlyMap<string, WindowPicture>,
+  images?: ReadonlyMap<AgentHistoryRecord | string, WindowPicture>,
 ): readonly WireMessage[] {
   return history.map((record) => toWireMessage(record, target, images));
 }
@@ -218,7 +218,7 @@ export function historyToRequest(
   prefix: readonly WireMessage[],
   history: readonly AgentHistoryRecord[],
   target?: NativeContinuationTarget,
-  images?: ReadonlyMap<string, WindowPicture>,
+  images?: ReadonlyMap<AgentHistoryRecord | string, WindowPicture>,
 ): { readonly transcript: readonly WireMessage[]; readonly messages: readonly MemoryMessageProjection[] } {
   const sent = historyToWire(history, target, images);
   return {
@@ -420,8 +420,9 @@ export function partitionCompactible(input: {
   for (const [index, record] of input.history.entries()) {
     if (isAddressableMemory(record)) continue;
     if (record.preserve === true) {
-      // 要保留的运行时说明压缩后仍在，但它不是人交代的话：不当作「必须记住的指示」交给摘要器。
-      if (record.source !== "runtime") instructions.push(record.text);
+      // 只有真正来自人的话（`source === "user"`）才作为用户指示交给摘要器；
+      // `context-data`（同伴/应用转向）与 `runtime` 保留在历史但绝不提权为 `<current-request source="user">`（底线 #5）。
+      if (record.source === "user") instructions.push(record.text);
       continue;
     }
     if (record.retained === true) {

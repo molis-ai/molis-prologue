@@ -159,6 +159,46 @@ interface Held {
 
 const DEFAULT_PREVIEW_TTL_MS = 5 * 60 * 1000;
 
+function isValidStoredArtifact(value: unknown): value is StoredArtifact {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const row = value as Partial<StoredArtifact>;
+  if (
+    typeof row.id !== "string" ||
+    row.id.length === 0 ||
+    typeof row.type !== "string" ||
+    row.type.length === 0 ||
+    typeof row.title !== "string" ||
+    (row.bodyRef !== undefined && typeof row.bodyRef !== "string") ||
+    row.index === null ||
+    typeof row.index !== "object" ||
+    Array.isArray(row.index) ||
+    !Array.isArray(row.related) ||
+    row.related.some((each) => typeof each !== "string") ||
+    (row.state !== "candidate" && row.state !== "published") ||
+    typeof row.version !== "number" ||
+    !Number.isInteger(row.version) ||
+    row.version < 1 ||
+    (row.origin !== undefined && typeof row.origin !== "string")
+  ) {
+    return false;
+  }
+  if (row.previous !== undefined) {
+    if (
+      row.previous === null ||
+      typeof row.previous !== "object" ||
+      Array.isArray(row.previous) ||
+      typeof row.previous.title !== "string" ||
+      (row.previous.bodyRef !== undefined && typeof row.previous.bodyRef !== "string") ||
+      typeof row.previous.version !== "number" ||
+      !Number.isInteger(row.previous.version) ||
+      row.previous.version < 1
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function createArtifactRegistry(input: {
   readonly newId: () => string;
   readonly includeBuiltIns?: boolean;
@@ -299,42 +339,52 @@ export function createArtifactRegistry(input: {
       if (input.store === undefined) {
         return;
       }
-      // **落盘那份是真相。** 不读回来，这张表只剩这个进程里发生过的。
+      // **落盘那份是真相。** 逐行校验与坏行隔离：一条损坏记录不拖垮其余资产，同步清掉盘上已不存在的旧内存项。
+      const seen = new Set<string>();
       for (const row of await input.store.list(scope)) {
-        const one = row.value;
-        const artifact: Artifact = {
-          // 引用**重新铸**：存下去的那个是上一个进程铸的。
-          ref: mintRef("artifact", one.id),
-          type: one.type,
-          title: one.title,
-          bodyRef: one.bodyRef === undefined ? undefined : mintRef("resource", one.bodyRef),
-          index: Object.freeze({ ...one.index }),
-          related: Object.freeze(one.related.map((each) => mintRef("artifact", each))),
-          state: one.state,
-          version: one.version,
-          origin: one.origin,
-        };
-        held.set(one.id, {
-          artifact,
-          /*
-           * 上一版也读回来。
-           *
-           * 不读的话，重启之后一条刚改过的资产就**回退不了了**——而
-           * 人看着它明明有一个「改过」的版本号。
-           */
-          previous:
-            one.previous === undefined
-              ? undefined
-              : {
-                  ...artifact,
-                  title: one.previous.title,
-                  bodyRef:
-                    one.previous.bodyRef === undefined
-                      ? undefined
-                      : mintRef("resource", one.previous.bodyRef),
-                  version: one.previous.version,
-                },
-        });
+        try {
+          const one = row?.value;
+          if (!isValidStoredArtifact(one)) continue;
+          const artifact: Artifact = {
+            // 引用**重新铸**：存下去的那个是上一个进程铸的。
+            ref: mintRef("artifact", one.id),
+            type: one.type,
+            title: one.title,
+            bodyRef: one.bodyRef === undefined ? undefined : mintRef("resource", one.bodyRef),
+            index: Object.freeze({ ...one.index }),
+            related: Object.freeze(one.related.map((each) => mintRef("artifact", each))),
+            state: one.state,
+            version: one.version,
+            origin: one.origin,
+          };
+          held.set(one.id, {
+            artifact,
+            /*
+             * 上一版也读回来。
+             *
+             * 不读的话，重启之后一条刚改过的资产就**回退不了了**——而
+             * 人看着它明明有一个「改过」的版本号。
+             */
+            previous:
+              one.previous === undefined
+                ? undefined
+                : {
+                    ...artifact,
+                    title: one.previous.title,
+                    bodyRef:
+                      one.previous.bodyRef === undefined
+                        ? undefined
+                        : mintRef("resource", one.previous.bodyRef),
+                    version: one.previous.version,
+                  },
+          });
+          seen.add(one.id);
+        } catch {
+          // 坏行隔离跳过。
+        }
+      }
+      for (const id of held.keys()) {
+        if (!seen.has(id)) held.delete(id);
       }
     },
 
@@ -372,28 +422,32 @@ export function createArtifactRegistry(input: {
           return entry.artifact;
         }
         const next = { ...entry.artifact, state: "published" as const, version: entry.artifact.version + 1 };
-        await save({ ...entry, artifact: next });
+        // 晋升开启正式生命周期：清空候选阶段的 previous，确保 revert 绝不会把已发布资产退回 candidate，并与 hydrate 对齐。
+        await save({ artifact: next, previous: undefined });
         entry.artifact = next;
+        entry.previous = undefined;
         return entry.artifact;
       });
     },
 
-    async discard(ref): Promise<void> {
-      const entry = held.get(ref.id);
-      if (entry === undefined || entry.artifact.state !== "candidate") {
-        // **不影响正式资产。** 只有候选能被丢弃。
-        return;
-      }
-      /*
-       * **盘上那份也真删掉。**
-       *
-       * 丢弃的是一条**从没被人点过头的候选**——它不是一件该留在账上
-       * 的事实。只从内存里拿掉的话，重启之后它又回来了，而人明明丢过。
-       */
-      if (input.store !== undefined) {
-        await input.store.purge(scope, ref.id, ROW_VERSION);
-      }
-      held.delete(ref.id);
+    discard(ref): Promise<void> {
+      return serially(ref.id, async () => {
+        const entry = held.get(ref.id);
+        if (entry === undefined || entry.artifact.state !== "candidate") {
+          // **不影响正式资产。** 只有候选能被丢弃。
+          return;
+        }
+        /*
+         * **盘上那份也真删掉。**
+         *
+         * 丢弃的是一条**从没被人点过头的候选**——它不是一件该留在账上
+         * 的事实。只从内存里拿掉的话，重启之后它又回来了，而人明明丢过。
+         */
+        if (input.store !== undefined) {
+          await input.store.purge(scope, ref.id, ROW_VERSION);
+        }
+        held.delete(ref.id);
+      });
     },
 
     get(ref): Artifact | undefined {
@@ -483,7 +537,7 @@ export function createArtifactRegistry(input: {
           );
         }
         const next: Held = {
-          artifact: { ...entry.previous, version: entry.artifact.version + 1 },
+          artifact: { ...entry.previous, state: entry.artifact.state, version: entry.artifact.version + 1 },
           previous: undefined,
         };
         await save(next);

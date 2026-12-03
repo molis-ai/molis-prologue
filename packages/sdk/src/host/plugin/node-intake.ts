@@ -18,6 +18,8 @@ import type { IntakeReceipt, IntakeSource } from "../core/index.js";
 import type { NodeWorkspace } from "./node-workspace.js";
 
 const STAGE_ID = /^[A-Za-z0-9_-]{1,80}$/;
+/** 尚未被 `stage()` 消费的打开来源上限，防止中途失败的批次无限累积。 */
+const MAX_OPEN_SOURCES = 1024;
 
 /** 这个 pid 的进程还在吗。没权限发信号（`EPERM`）也算在。 */
 function processAlive(pid: number): boolean {
@@ -214,6 +216,11 @@ export class NodeIntake {
       digest,
       mediaType,
     });
+    while (this.sources.size > MAX_OPEN_SOURCES) {
+      const oldest = this.sources.keys().next().value;
+      if (oldest === undefined) break;
+      this.sources.delete(oldest);
+    }
     return { ref: mintRef("intake-source", id), byteLength: opened.byteLength, digest, mediaType };
   }
 
@@ -225,21 +232,40 @@ export class NodeIntake {
     if (held === undefined) {
       throw createPrologueError("RESOURCE_INTAKE_DENIED", "That intake source is not open.");
     }
+    // 先校验 stageId 合法性与唯一性，再打开源文件句柄，避免校验失败导致 FD 泄漏。
+    if (this.staged.has(input.stageId) || this.published.has(input.stageId) || this.keys.has(input.stageId)) {
+      throw createPrologueError("RESOURCE_INTAKE_DENIED", "That intake stage id is already in use.");
+    }
+    const target = this.file("staged", input.stageId);
     // 重新打开——句柄不跨调用留着，而且要再过一次根内校验。
     const opened = this.workspace.openForIntake(
       { kind: "authorized-root", id: held.rootId, revision: 1 },
       held.path,
     );
-    if (this.staged.has(input.stageId) || this.published.has(input.stageId) || this.keys.has(input.stageId)) {
-      throw createPrologueError("RESOURCE_INTAKE_DENIED", "That intake stage id is already in use.");
-    }
-    const target = this.file("staged", input.stageId);
     const temp = `${target}.partial`;
     const hash = createHash("sha256");
     const buffer = Buffer.alloc(COPY_CHUNK);
     const key = randomBytes(32);
     let written = 0;
     let sink: number | undefined;
+    const closeSink = (): void => {
+      if (sink !== undefined) {
+        const fd = sink;
+        sink = undefined;
+        try {
+          closeSync(fd);
+        } catch {
+          // 关闭失败不掩盖原始错误。
+        }
+      }
+    };
+    const removeTemp = (): void => {
+      try {
+        rmSync(temp, { force: true });
+      } catch {
+        // 清理失败不掩盖原始错误，也不泄漏宿主机路径。
+      }
+    };
     try {
       sink = openSync(temp, "w", 0o600);
       for (;;) {
@@ -258,20 +284,29 @@ export class NodeIntake {
       fsyncSync(sink);
     } catch {
       key.fill(0);
-      rmSync(temp, { force: true });
+      // 先关句柄再删临时文件，避免 Windows 上 EBUSY 泄漏路径并残留 `.partial`。
+      closeSink();
+      removeTemp();
       throw createPrologueError("RESOURCE_INTAKE_DENIED", "The file could not be taken in.");
     } finally {
-      if (sink !== undefined) closeSync(sink);
+      closeSink();
       closeSync(opened.handle);
     }
 
     const digest = hash.digest("hex");
     if (digest !== held.digest || written !== held.byteLength) {
       key.fill(0);
-      rmSync(temp, { force: true });
+      removeTemp();
       throw createPrologueError("RESOURCE_INTAKE_DENIED", "That file changed after its intake source was issued; nothing was taken in.");
     }
-    renameSync(temp, target);
+    try {
+      renameSync(temp, target);
+    } catch {
+      key.fill(0);
+      removeTemp();
+      throw createPrologueError("RESOURCE_INTAKE_DENIED", "The file could not be taken in.");
+    }
+    this.sources.delete(input.source.id);
     this.keys.set(input.stageId, key);
     this.staged.add(input.stageId);
     return { byteLength: written, digest, mediaType: held.mediaType };
@@ -418,6 +453,24 @@ export class NodeIntake {
     const target = this.file("published", input.stageId);
     const temp = `${target}.partial`;
     let sink: number | undefined;
+    const closeSink = (): void => {
+      if (sink !== undefined) {
+        const fd = sink;
+        sink = undefined;
+        try {
+          closeSync(fd);
+        } catch {
+          // 关闭失败不掩盖原始错误。
+        }
+      }
+    };
+    const removeTemp = (): void => {
+      try {
+        rmSync(temp, { force: true });
+      } catch {
+        // 清理失败不掩盖原始错误，也不泄漏宿主机路径。
+      }
+    };
     try {
       sink = openSync(temp, "w", 0o600);
       let written = 0;
@@ -431,20 +484,22 @@ export class NodeIntake {
       }
       fsyncSync(sink);
     } catch {
-      rmSync(temp, { force: true });
+      key.fill(0);
+      // 先关句柄再删临时文件，避免 Windows 上 EBUSY 泄漏路径并残留 `.partial`。
+      closeSink();
+      removeTemp();
       throw createPrologueError(
         "RESOURCE_INTAKE_DENIED",
         "This step's window picture could not be held, so nothing was sent.",
       );
     } finally {
-      if (sink !== undefined) {
-        closeSync(sink);
-      }
+      closeSink();
     }
     try {
       renameSync(temp, target);
     } catch {
-      rmSync(temp, { force: true });
+      key.fill(0);
+      removeTemp();
       throw createPrologueError(
         "RESOURCE_INTAKE_DENIED",
         "This step's window picture could not be held, so nothing was sent.",

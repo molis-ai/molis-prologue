@@ -99,6 +99,12 @@ export async function parseDocument(input: {
   readonly limits?: ParseLimits;
 }): Promise<ParsedDocument> {
   const limits = input.limits ?? DEFAULT_PARSE_LIMITS;
+  if (input.bytes.byteLength > limits.maxBytes) {
+    throw createPrologueError(
+      "RESOURCE_LIMIT_EXCEEDED",
+      `This document is larger than the ${limits.maxBytes}-byte parse limit; nothing was parsed.`,
+    );
+  }
   const held = await input.parser.parse({
     bytes: input.bytes,
     mediaType: input.mediaType,

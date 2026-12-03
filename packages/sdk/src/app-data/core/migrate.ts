@@ -1,4 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, redactPublicText } from "../../kernel/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import { assertHeaderIsSafe, HEADER_KEY, SHAPE_KEY, type Migrator } from "./collection.js";
 
@@ -134,7 +134,7 @@ export async function migrateCollection(input: {
           assertHeaderIsSafe(shape);
         } catch (error) {
           // 迁移器自己抛了。**这一行隔离，别的行照常升。**
-          broke = `migrator ${step.from} to ${step.to} failed: ${(error as { message?: string }).message ?? "unknown"}`;
+          broke = `migrator ${step.from} to ${step.to} failed: ${redactPublicText((error as { message?: string }).message ?? "unknown")}`;
           break;
         }
       }
@@ -152,7 +152,7 @@ export async function migrateCollection(input: {
             typeof error === "object" && error !== null && typeof (error as { message?: unknown }).message === "string"
               ? (error as { message: string }).message
               : "unknown";
-          quarantined.push({ id: record.id, why: `secure body could not be read: ${reason}` });
+          quarantined.push({ id: record.id, why: `secure body could not be read: ${redactPublicText(reason)}` });
           continue;
         }
       }

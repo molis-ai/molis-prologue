@@ -57,13 +57,19 @@ export async function assertSessionPresent(store: ScopedStorageReader, id: strin
 export async function previewSessionPurge(store: ScopedStorageReader, id: string): Promise<PurgePreview> {
   const before = await assertSessionPresent(store, id);
   const records = await listSessionRunRecords(store, id);
-  let resources = 0, runs = 0;
+  const resourceIds = new Set<string>();
+  let runs = 0;
   for (const record of records) {
     if (record.tombstoned) continue;
     runs++;
     const held = record.metadata as { resources?: unknown };
-    if (Array.isArray(held.resources)) resources += held.resources.length;
+    if (Array.isArray(held.resources)) {
+      for (const item of held.resources) {
+        if (typeof item === "string" && item.length > 0) resourceIds.add(item);
+      }
+    }
   }
+  const resources = resourceIds.size;
   const after = await assertSessionPresent(store, id);
   if (before.version !== after.version) throw stale();
   return snapshotPurgePreview({ sessionRef: mintRef("session", id), runs, resources, destroysKey: true, atVersion: after.version });

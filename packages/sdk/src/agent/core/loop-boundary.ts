@@ -159,10 +159,15 @@ export async function refreshMemoryHistory(input: AgentLoopInput, history: Agent
     signal?.addEventListener("abort", cancel, { once: true });
     if (signal?.aborted || input.run.isCancelled()) cancel();
   });
+  cancelled.catch(() => undefined);
   let invalid: readonly ContextMemoryReference[];
   try {
-    invalid = await Promise.race([input.guards.refreshMemory(history.map((one) => ({ text: one.text,
-      ...(one.memory === undefined ? {} : { memory: one.memory }) })), signal), cancelled]);
+    const refresh = Promise.resolve().then(() =>
+      input.guards.refreshMemory!(history.map((one) => ({ text: one.text,
+        ...(one.memory === undefined ? {} : { memory: one.memory }) })), signal),
+    );
+    refresh.catch(() => undefined);
+    invalid = await Promise.race([refresh, cancelled]);
   } finally { signal?.removeEventListener("abort", cancel); }
   if (signal?.aborted || input.run.isCancelled()) throw createPrologueError("CANCELLED", "Memory context preparation was cancelled.");
   if (invalid.length === 0) return false;

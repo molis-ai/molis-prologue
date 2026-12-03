@@ -122,7 +122,7 @@ function scrubMeta(meta: MemoryMeta): {
 } {
   let credentials = 0;
   let paths = 0;
-  const { sessionRef: _sessionRef, appliesWhen, evidence, kind, source, namespace, ...rest } = meta;
+  const { sessionRef: _sessionRef, appliesWhen, evidence, kind, source, namespace, approvedBy, classification, ...rest } = meta;
   const cleanOptional = (value: string | undefined): string | undefined => {
     if (value === undefined) return undefined;
     const out = scrub(value);
@@ -133,6 +133,61 @@ function scrubMeta(meta: MemoryMeta): {
   const cleanKind = cleanOptional(kind);
   const cleanSource = cleanOptional(source);
   const cleanNamespace = cleanOptional(namespace);
+  const cleanApprovedBy: ExportedMemoryMeta["approvedBy"] | undefined =
+    approvedBy === undefined
+      ? undefined
+      : approvedBy.by === "policy"
+        ? Object.freeze({
+            by: "policy" as const,
+            policy: cleanOptional(approvedBy.policy)!,
+            version: approvedBy.version,
+          })
+        : Object.freeze({ by: "person" as const });
+  let cleanClassification: ExportedMemoryMeta["classification"] | undefined;
+  if (classification !== undefined) {
+    const cleanScenes = scrubStringList(classification.scenes);
+    credentials += cleanScenes.credentials;
+    paths += cleanScenes.paths;
+    const cleanLifecycle = cleanOptional(classification.lifecycle)!;
+    let cleanExtra: Readonly<Record<string, string | readonly string[]>> | undefined;
+    if (classification.extra !== undefined) {
+      const nextExtra: Record<string, string | readonly string[]> = {};
+      for (const [k, v] of Object.entries(classification.extra)) {
+        const scrubbedKey = scrub(k);
+        credentials += scrubbedKey.credentials;
+        paths += scrubbedKey.paths;
+        let outKey = scrubbedKey.text;
+        if (Object.hasOwn(nextExtra, outKey)) {
+          let suffix = 2;
+          while (Object.hasOwn(nextExtra, `${outKey}#${suffix}`)) {
+            suffix += 1;
+          }
+          outKey = `${outKey}#${suffix}`;
+        }
+        let cleanedValue: string | readonly string[];
+        if (Array.isArray(v)) {
+          const cleanedList = scrubStringList(v);
+          credentials += cleanedList.credentials;
+          paths += cleanedList.paths;
+          cleanedValue = cleanedList.items;
+        } else {
+          cleanedValue = cleanOptional(v as string)!;
+        }
+        Object.defineProperty(nextExtra, outKey, {
+          value: cleanedValue,
+          enumerable: true,
+          writable: false,
+          configurable: false,
+        });
+      }
+      cleanExtra = Object.freeze(nextExtra);
+    }
+    cleanClassification = Object.freeze({
+      scenes: cleanScenes.items,
+      lifecycle: cleanLifecycle,
+      ...(cleanExtra === undefined ? {} : { extra: cleanExtra }),
+    });
+  }
   let cleanWhen: ExportedMemoryMeta["appliesWhen"] | undefined;
   if (appliesWhen !== undefined) {
     const { goals: _goals, task, plugins, objectKinds, objects, ...whenRest } = appliesWhen;
@@ -177,6 +232,8 @@ function scrubMeta(meta: MemoryMeta): {
       ...(cleanKind === undefined ? {} : { kind: cleanKind }),
       ...(cleanSource === undefined ? {} : { source: cleanSource }),
       ...(cleanNamespace === undefined ? {} : { namespace: cleanNamespace }),
+      ...(cleanApprovedBy === undefined ? {} : { approvedBy: cleanApprovedBy }),
+      ...(cleanClassification === undefined ? {} : { classification: cleanClassification }),
       ...(cleanWhen === undefined ? {} : { appliesWhen: cleanWhen }),
       ...(cleanEvidence === undefined ? {} : { evidence: cleanEvidence }),
     }),

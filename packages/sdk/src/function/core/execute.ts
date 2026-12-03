@@ -117,17 +117,37 @@ export interface FunctionEngine {
 }
 
 interface LedgerEntry {
+  /** 写入 `byKey` 时使用的原始幂等键，避免依赖可能缺失或漂移的 `receipt.idempotencyKey`。 */
+  readonly idempotencyKey: string;
   readonly receipt: FunctionReceipt;
   /** 这次输入的指纹。同键不同内容是冲突，不是回放。 */
   readonly inputFingerprint: string;
   readonly contractVersion: number;
 }
 
+/** 进程内幂等缓存的防 OOM 上界：满时按 LRU 淘汰最老条目，不拒绝新调用。 */
+const MAX_LEDGER_ENTRIES = 1024;
+
+function compositeKey(contractRefId: string, idempotencyKey: string): string {
+  return JSON.stringify([contractRefId, idempotencyKey]);
+}
+
+function safeFingerprint(input: unknown): string {
+  try {
+    return stableStringify(input);
+  } catch {
+    throw createPrologueError(
+      "FUNCTION_INPUT_INVALID",
+      "That input cannot be serialized as JSON; nothing was sent.",
+    );
+  }
+}
+
 /** 稳定序列化：键排序，让同一份输入永远得到同一个指纹。 */
 function defaultPrompt(input: unknown): string {
   return (
     "Answer with a single JSON object and nothing else. No prose, no code fence.\n\n" +
-    `Input:\n${stableStringify(input)}`
+    `Input:\n${safeFingerprint(input)}`
   );
 }
 
@@ -195,10 +215,56 @@ export function createFunctionEngine(deps: {
   readonly attempts?: FunctionAttemptStore;
 }): FunctionEngine {
   const ledger = new Map<string, LedgerEntry>();
+  /** 按原始 `idempotencyKey` 指向最近一次成功的复合键，供 `replay(idempotencyKey)` 查询。 */
+  const byKey = new Map<string, string>();
   const inFlight = new Map<
     string,
-    { readonly fingerprint: string; readonly contractVersion: number; readonly work: Promise<FunctionReceipt> }
+    {
+      readonly fingerprint: string;
+      readonly contractVersion: number;
+      readonly work: Promise<FunctionReceipt>;
+    }
   >();
+
+  /** 移除/淘汰 `byKey` 当前指向条目后回扫 `ledger`，重指至同 `idempotencyKey` 最新存活项。 */
+  const reindexKey = (idempotencyKey: string, removedEntryKey: string): void => {
+    if (byKey.get(idempotencyKey) !== removedEntryKey) {
+      return;
+    }
+    let latest: string | undefined;
+    for (const [candidateKey, candidate] of ledger) {
+      if (candidate.idempotencyKey === idempotencyKey) {
+        latest = candidateKey;
+      }
+    }
+    if (latest === undefined) {
+      byKey.delete(idempotencyKey);
+    } else {
+      byKey.delete(idempotencyKey);
+      byKey.set(idempotencyKey, latest);
+    }
+  };
+
+  const remember = (entryKey: string, idempotencyKey: string, entry: LedgerEntry): void => {
+    if (ledger.has(entryKey)) ledger.delete(entryKey);
+    ledger.set(entryKey, entry);
+    if (byKey.has(idempotencyKey)) byKey.delete(idempotencyKey);
+    byKey.set(idempotencyKey, entryKey);
+    while (ledger.size > MAX_LEDGER_ENTRIES) {
+      const oldest = ledger.keys().next().value;
+      if (oldest === undefined) break;
+      const dropped = ledger.get(oldest);
+      ledger.delete(oldest);
+      if (dropped !== undefined) {
+        reindexKey(dropped.idempotencyKey, oldest);
+      }
+    }
+  };
+
+  const forget = (entryKey: string, idempotencyKey: string): void => {
+    ledger.delete(entryKey);
+    reindexKey(idempotencyKey, entryKey);
+  };
 
   const replayFrom = (entry: LedgerEntry, contractVersion: number): FunctionReceipt => {
     if (entry.contractVersion !== contractVersion) {
@@ -212,8 +278,18 @@ export function createFunctionEngine(deps: {
   };
 
   /** 带键的成功结果先进进程内缓存，再落盘：落盘失败时错照报，但这一次付过钱的结果不丢。 */
-  const settle = async (key: string, fingerprint: string, receipt: FunctionReceipt): Promise<FunctionReceipt> => {
-    ledger.set(key, { receipt, inputFingerprint: fingerprint, contractVersion: receipt.contractVersion });
+  const settle = async (
+    entryKey: string,
+    key: string,
+    fingerprint: string,
+    receipt: FunctionReceipt,
+  ): Promise<FunctionReceipt> => {
+    remember(entryKey, key, {
+      idempotencyKey: key,
+      receipt,
+      inputFingerprint: fingerprint,
+      contractVersion: receipt.contractVersion,
+    });
     await deps.attempts?.save({
       idempotencyKey: key,
       contractVersion: receipt.contractVersion,
@@ -227,44 +303,6 @@ export function createFunctionEngine(deps: {
     async run(input): Promise<FunctionReceipt> {
       const contract = deps.registry.resolve(input.contractRef);
       const validators = deps.registry.validatorsOf(input.contractRef);
-      const key = input.idempotencyKey;
-      const fingerprint = stableStringify(input.input);
-      if (key !== undefined) {
-        const held = ledger.get(key);
-        if (held !== undefined) {
-          if (held.inputFingerprint !== fingerprint) {
-            throw createPrologueError(
-              "FUNCTION_IDEMPOTENCY_CONFLICT",
-              "That idempotency key was already used with different input.",
-            );
-          }
-          // 缓存的结果要是这一版约定产出的、并且过得了**现在挂着的**校验器（可能热重载过）。
-          // 哪样不成就丢掉这条缓存、真跑一次——同一把键不会因此永远卡住。
-          if (held.contractVersion === contract.version) {
-            const replayed: FunctionReceipt = { ...held.receipt, replayed: true };
-            if (validators.validateOutput(replayed.output, input.input).ok) return replayed;
-          }
-          ledger.delete(key);
-        }
-        const active = inFlight.get(key);
-        if (active !== undefined) {
-          if (active.fingerprint !== fingerprint) {
-            throw createPrologueError(
-              "FUNCTION_IDEMPOTENCY_CONFLICT",
-              "That idempotency key is already running with different input.",
-            );
-          }
-          if (active.contractVersion !== contract.version) {
-            throw createPrologueError(
-              "FUNCTION_CONTRACT_CONFLICT",
-              `That idempotency key is already running under contract version ${active.contractVersion}.`,
-            );
-          }
-          const receipt = await active.work;
-          return { ...receipt, replayed: true };
-        }
-      }
-
       const inputCheck = validators.validateInput(input.input);
       if (!inputCheck.ok) {
         throw createPrologueError(
@@ -273,23 +311,69 @@ export function createFunctionEngine(deps: {
         );
       }
 
+      const key = input.idempotencyKey;
       if (key === undefined) return callOnce(deps.call, input, contract.version, validators);
 
+      const fingerprint = safeFingerprint(input.input);
+      const entryKey = compositeKey(input.contractRef.id, key);
+      const held = ledger.get(entryKey);
+      if (held !== undefined) {
+        if (held.inputFingerprint !== fingerprint) {
+          throw createPrologueError(
+            "FUNCTION_IDEMPOTENCY_CONFLICT",
+            "That idempotency key was already used with different input.",
+          );
+        }
+        // 缓存的结果要是同一版本产出的、并且过得了**现在挂着的**校验器（可能热重载过）。
+        // 哪样不成就丢掉这条缓存、真跑一次——同一把键不会因此永远卡住。
+        if (held.contractVersion === contract.version) {
+          const replayed: FunctionReceipt = { ...held.receipt, replayed: true };
+          if (validators.validateOutput(replayed.output, input.input).ok) {
+            remember(entryKey, key, held);
+            return replayed;
+          }
+        }
+        forget(entryKey, key);
+      }
+      const active = inFlight.get(entryKey);
+      if (active !== undefined) {
+        if (active.fingerprint !== fingerprint) {
+          throw createPrologueError(
+            "FUNCTION_IDEMPOTENCY_CONFLICT",
+            "That idempotency key is already running with different input.",
+          );
+        }
+        if (active.contractVersion !== contract.version) {
+          throw createPrologueError(
+            "FUNCTION_CONTRACT_CONFLICT",
+            `That idempotency key is already running under contract version ${active.contractVersion}.`,
+          );
+        }
+        const receipt = await active.work;
+        return { ...receipt, replayed: true };
+      }
+
       const work = callOnce(deps.call, input, contract.version, validators)
-        .then((receipt) => settle(key, fingerprint, receipt));
-      inFlight.set(key, { fingerprint, contractVersion: contract.version, work });
+        .then((receipt) => settle(entryKey, key, fingerprint, receipt));
+      inFlight.set(entryKey, {
+        fingerprint,
+        contractVersion: contract.version,
+        work,
+      });
       try {
         return await work;
       } finally {
-        if (inFlight.get(key)?.work === work) {
-          inFlight.delete(key);
+        if (inFlight.get(entryKey)?.work === work) {
+          inFlight.delete(entryKey);
         }
       }
     },
 
     async hydrate(): Promise<void> {
       for (const attempt of (await deps.attempts?.load()) ?? []) {
-        ledger.set(attempt.idempotencyKey, {
+        const entryKey = compositeKey(attempt.receipt.contractRef.id, attempt.idempotencyKey);
+        remember(entryKey, attempt.idempotencyKey, {
+          idempotencyKey: attempt.idempotencyKey,
           receipt: attempt.receipt,
           inputFingerprint: attempt.inputFingerprint,
           contractVersion: attempt.contractVersion,
@@ -298,7 +382,8 @@ export function createFunctionEngine(deps: {
     },
 
     async replay(idempotencyKey): Promise<FunctionReceipt> {
-      const held = ledger.get(idempotencyKey);
+      const entryKey = byKey.get(idempotencyKey);
+      const held = entryKey === undefined ? undefined : ledger.get(entryKey);
       if (held === undefined) {
         throw createPrologueError(
           "FUNCTION_RUN_NOT_REPLAYABLE",

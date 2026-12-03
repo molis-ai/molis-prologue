@@ -1,4 +1,4 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { armBoundedTimeout, createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { ModelNetworkResponseInfo } from "../../host/core/index.js";
 import type { McpConnection, McpHandshake, McpToolSpec } from "../core/index.js";
 import {
@@ -364,13 +364,19 @@ export async function openMcpHttp(input: {
      */
     const deadline = new AbortController();
     const timeout = deadline.signal;
-    let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
+    let disarmDeadline: (() => void) | undefined;
     let waitingOnPerson = 0;
+    const clearDeadline = (): void => {
+      if (disarmDeadline !== undefined) {
+        disarmDeadline();
+        disarmDeadline = undefined;
+      }
+    };
     const armDeadline = (): void => {
-      if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
-      deadlineTimer = settled || waitingOnPerson > 0
-        ? undefined
-        : setTimeout(() => deadline.abort(), timeoutMs);
+      clearDeadline();
+      if (!settled && waitingOnPerson === 0) {
+        disarmDeadline = armBoundedTimeout(timeoutMs, () => deadline.abort());
+      }
     };
     /** 这一笔结束（结算、取消、超时）时响：问人的那一侧据此收手，迟到的答复不再送出去。 */
     const callEnded = new AbortController();
@@ -381,7 +387,7 @@ export async function openMcpHttp(input: {
         armDeadline();
       },
       release: (): void => {
-        waitingOnPerson -= 1;
+        waitingOnPerson = Math.max(0, waitingOnPerson - 1);
         armDeadline();
       },
     };
@@ -396,7 +402,7 @@ export async function openMcpHttp(input: {
       }
       settled = true;
       sealed = true;
-      if (deadlineTimer !== undefined) clearTimeout(deadlineTimer);
+      clearDeadline();
       callEnded.abort();
       if (next.ok) {
         resolve(next.result);

@@ -94,20 +94,27 @@ export const TAVILY: WebSearchAdapter = {
     return { bytes: new TextEncoder().encode(JSON.stringify(body)) };
   },
   readOutcome(raw): WebSearchOutcome {
-    let parsed: Record<string, unknown>;
+    let parsed: unknown;
     try {
-      parsed = JSON.parse(raw) as Record<string, unknown>;
+      parsed = JSON.parse(raw);
     } catch {
       throw createPrologueError(
         "SOURCE_SEARCH_FAILED",
         "Tavily's answer was not JSON; nothing was searched.",
       );
     }
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw createPrologueError(
+        "SOURCE_SEARCH_FAILED",
+        "Tavily's answer was not a JSON object; nothing was searched.",
+      );
+    }
+    const body = parsed as Record<string, unknown>;
     return Object.freeze({
-      hits: Object.freeze(readHits(parsed["results"])),
+      hits: Object.freeze(readHits(body["results"])),
       // 对方那句直接回答**单独放**：调用方有权知道自己看的是一句生成的
       // 话还是几条链接。
-      answer: typeof parsed["answer"] === "string" ? parsed["answer"] : undefined,
+      answer: typeof body["answer"] === "string" ? body["answer"] : undefined,
       spend: Object.freeze({ amount: undefined, currency: undefined }),
     });
   },

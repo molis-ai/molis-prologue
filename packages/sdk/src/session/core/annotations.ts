@@ -48,6 +48,7 @@ export class SessionAnnotations {
     private readonly commitPersisted: (patch: Partial<Persisted>) => Promise<void>,
   ) { this.meta = seed.meta; }
   get privacy(): boolean { return this.meta.privacy; }
+  syncMeta(next: SessionMetadata): void { this.meta = next; }
   clear(): void { this.ephemeralEntries.length = 0; }
   /** Ephemeral Sessions only; persisted entries are checked on their record. */
   get isEmpty(): boolean { return this.ephemeralEntries.length === 0; }

@@ -28,6 +28,10 @@ const MAX_OUTPUT_BYTES = 64 * 1024;
 
 /** 直系进程退出后，等它留下的子孙放开管道的宽限。是收口的步子，不是业务上限。 */
 const EXIT_GRACE_MS = 1_000;
+/** 已结束后台命令的条数上限，避免 0 字节输出的空命令无限堆积。 */
+const MAX_FINISHED_BACKGROUND = 256;
+/** 已释放后台命令 id 的有界记忆上限。 */
+const MAX_RELEASED_BACKGROUND = 1024;
 
 function groupAlive(pid: number): boolean {
   try {
@@ -233,6 +237,7 @@ interface RunningCommand {
   pid: number | undefined;
   cancelled: boolean;
   timedOut: boolean;
+  onCancel?: () => void;
 }
 
 /**
@@ -397,6 +402,13 @@ export class NodeProcesses {
         }
       }
     }
+    if (request.grants !== undefined) {
+      /*
+       * 沙箱内点名多要的，Host 这一道再核一遍形状（前台、后台、交互统一经此入口）——
+       * 绕开 JS 直接打这里的也一样。
+       */
+      normalizeSandboxGrants(request.grants);
+    }
     return { executable, cwd };
   }
 
@@ -414,7 +426,11 @@ export class NodeProcesses {
   ): number | undefined {
     const { executable, cwd } = this.commandTarget(request);
     const child = spawnChild(executable, request, cwd, held.interactive);
-    if (child === undefined) return undefined;
+    if (child === undefined || child.pid === undefined) {
+      // `pid === undefined` 时 `spawn` 会在下个 tick 发 `error`；吞掉它并且不挂 `onDone`，避免未启动的命令混进 `finished`。
+      child?.on("error", () => undefined);
+      return undefined;
+    }
     onStdin?.(child.stdin);
     child.stdout?.on("data", (chunk: Buffer) => { held.stdout.push(chunk); wakeReaders(held); });
     child.stderr?.on("data", (chunk: Buffer) => { held.stderr.push(chunk); wakeReaders(held); });
@@ -431,8 +447,8 @@ export class NodeProcesses {
 
   /**
    * 一条后台命令结束了：记进「已结束」，已结束的输出合起来超过
-   * `FINISHED_BACKGROUND_OUTPUT_WINDOWS` 扇窗口时，从最早结束的那一条起放掉（`L5`，不然每一条结束了的
-   * 都一直占着 2 × 窗口）。放掉的再读报 `COMMAND_FAILED`；已经在等它的 `waitBackground` 照样拿到回执。
+   * `FINISHED_BACKGROUND_OUTPUT_WINDOWS` 扇窗口或条数超过上限时，从最早结束的那一条起放掉（`L5`，不然每一条结束了的
+   * 都一直占着 2 × 窗口或无限累积空命令）。放掉的再读报 `COMMAND_FAILED`；已经在等它的 `waitBackground` 照样拿到回执。
    * 最新结束的那一条不放。
    */
   private retire(commandId: string): void {
@@ -443,11 +459,16 @@ export class NodeProcesses {
       return one === undefined ? 0 : one.stdout.retained + one.stderr.retained;
     };
     let total = this.finished.reduce((sum, id) => sum + kept(id), 0);
-    while (total > budget && this.finished.length > 1) {
+    while ((total > budget || this.finished.length > MAX_FINISHED_BACKGROUND) && this.finished.length > 1) {
       const oldest = this.finished.shift() as string;
       total -= kept(oldest);
       this.background.delete(oldest);
       this.released.add(oldest);
+      while (this.released.size > MAX_RELEASED_BACKGROUND) {
+        const drop = this.released.values().next().value;
+        if (drop === undefined) break;
+        this.released.delete(drop);
+      }
     }
   }
 
@@ -482,6 +503,9 @@ export class NodeProcesses {
    */
   async startBackground(request: CommandRequest): Promise<{ commandId: string }> {
     const commandId = request.commandId ?? `bg-${randomBytes(6).toString("hex")}`;
+    if (this.running.has(commandId) || this.background.has(commandId)) {
+      throw createPrologueError("COMMAND_FAILED", "That command identity is already in use.");
+    }
     const held = this.newBackground(false);
     this.released.delete(commandId);
     this.background.set(commandId, held);
@@ -578,6 +602,9 @@ export class NodeProcesses {
    */
   async openInteractive(request: InteractiveRequest): Promise<{ sessionId: string }> {
     const sessionId = request.commandId ?? `pty-${randomBytes(6).toString("hex")}`;
+    if (this.running.has(sessionId) || this.background.has(sessionId)) {
+      throw createPrologueError("COMMAND_FAILED", "That command identity is already in use.");
+    }
     const held = this.newBackground(true);
     let stdin: ChildProcess["stdin"] = null;
     const pid = this.spawnFor(request, sessionId, held, (pipe) => {
@@ -587,6 +614,7 @@ export class NodeProcesses {
     if (pid === undefined) {
       throw createPrologueError("COMMAND_FAILED", "That interactive process could not be started.");
     }
+    this.released.delete(sessionId);
     this.background.set(sessionId, held);
     this.interactive.set(sessionId, stdin);
     this.running.set(sessionId, { pid, cancelled: false, timedOut: false });
@@ -661,34 +689,18 @@ export class NodeProcesses {
     if (background !== undefined) {
       background.cancelled = true;
     }
+    held.onCancel?.();
     return true;
   }
 
   async runCommand(request: CommandRequest): Promise<CommandReceipt> {
     const { executable, cwd } = this.commandTarget(request);
-    if (request.grants !== undefined) {
-      /*
-       * 沙箱内点名多要的，Host 这一道再核一遍形状——绕开 JS 直接打这里的
-       * 也一样。这台 Host 报 `sandbox: absent`：它本来就没在挡，所以这里
-       * 没有可放开的东西；声明是这一笔被批准的范围，**不是这台已隔离**。
-       * 有 OS 隔离的 Host 在这一步按声明放开点名的那几处、其余照旧。
-       */
-      normalizeSandboxGrants(request.grants);
-    }
     const commandId = request.commandId;
     const entry: RunningCommand = { pid: undefined, cancelled: false, timedOut: false };
     if (commandId !== undefined) {
-      const existing = this.running.get(commandId);
-      if (existing?.cancelled === true) {
-        // 派出前就已经被掐：零启动。
-        return {
-          exitCode: undefined,
-          stdout: "",
-          stderr: "",
-          truncated: false,
-          timedOut: false,
-          cancelled: true,
-        };
+      // 任何仍在 running（含取消清场中）或 background 的同 id 都必须报重复活跃 id，不能静默回 cancelled。
+      if (this.running.has(commandId) || this.background.has(commandId)) {
+        throw createPrologueError("COMMAND_FAILED", "That command identity is already in use.");
       }
       // **先占位子再 spawn**：取消盖得住「进程刚起来、id 还没登记」那一瞬。
       this.running.set(commandId, entry);
@@ -702,6 +714,7 @@ export class NodeProcesses {
       let exitedAtMs: number | undefined;
       let exitCode: number | undefined;
       let killWaitStarted = 0;
+      let poll: ReturnType<typeof setInterval> | undefined;
       const stdout = createBoundedOutput();
       const stderr = createBoundedOutput();
 
@@ -711,7 +724,10 @@ export class NodeProcesses {
         }
         settled = true;
         disarmTimer();
-        clearInterval(poll);
+        if (poll !== undefined) {
+          clearInterval(poll);
+          poll = undefined;
+        }
         if (commandId !== undefined) {
           this.running.delete(commandId);
         }
@@ -752,10 +768,6 @@ export class NodeProcesses {
         }
       };
 
-      if (entry.cancelled) {
-        killTree();
-      }
-
       child.stdout?.on("data", (chunk: Buffer) => stdout.push(chunk));
       child.stderr?.on("data", (chunk: Buffer) => stderr.push(chunk));
 
@@ -794,6 +806,17 @@ export class NodeProcesses {
         }
       };
 
+      // 只在退出、取消或超时后需要等待进程组清场时才启动 15ms 轮询，避免正常运行期间空转唤醒事件循环。
+      const checkOrPoll = (): void => {
+        consider();
+        if (!settled && poll === undefined) {
+          poll = setInterval(consider, 15);
+          poll.unref?.();
+        }
+      };
+
+      entry.onCancel = checkOrPoll;
+
       /*
        * 命令时限来自请求（模型的 `run-command` 是调用期限，可以配得很大）。原生 `setTimeout` 过了 2^31-1 ms 会在约 1 ms
        * 后就响，命令一起来就被当成超时掐掉：用分段的定时器，到点才响。
@@ -804,26 +827,28 @@ export class NodeProcesses {
         }
         entry.timedOut = true;
         killTree();
-        consider();
+        checkOrPoll();
       });
 
-      const poll = setInterval(consider, 15);
-      poll.unref?.();
+      if (entry.cancelled) {
+        killTree();
+        checkOrPoll();
+      }
 
       child.on("error", () => {
         childClosed = true;
-        consider();
+        checkOrPoll();
       });
       child.on("exit", (code) => {
         exitedAtMs ??= Date.now();
         exitCode = code ?? undefined;
-        consider();
+        checkOrPoll();
       });
       child.on("close", (code) => {
         childClosed = true;
         exitedAtMs ??= Date.now();
         exitCode = code ?? undefined;
-        consider();
+        checkOrPoll();
       });
     });
   }

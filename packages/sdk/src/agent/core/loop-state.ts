@@ -146,7 +146,7 @@ export interface TurnState {
    */
   offered: ReadonlySet<string>;
   /** 同时飞过的调用各在第几个并发段（这一轮里从 1 数）。独自跑的不在里面。见 `loop-concurrency.ts`。 */
-  groups: Map<string, number>;
+  groups: Map<ToolCall, number>;
   /** 这一轮已经编到第几个并发段。 */
   groupCount: number;
 }
@@ -185,10 +185,10 @@ export interface LoopScope {
    */
   readonly history: AgentHistoryRecord[];
   /**
-   * 这一轮里**没轮到就先开跑**的那几条只读且幂等的调用（流里提前开跑的，和池里先开的），按调用 id 记着它们的结果。
+   * 这一轮里**没轮到就先开跑**的那几条只读且幂等的调用（流里提前开跑的，和池里先开的），按调用对象记着它们的结果（防重复 `call.id` 串读）。
    * 每轮清空。见 `loop-concurrency.ts`。
    */
-  readonly earlyStarts: Map<string, Promise<ToolObservation>>;
+  readonly earlyStarts: Map<ToolCall, Promise<ToolObservation>>;
   /** 有后代动作需要对账：这一跑不能继续。 */
   readonly needsReconcile: () => boolean;
   /** 人按了停止，或这一跑已经被取消。 */
@@ -330,7 +330,7 @@ export function createLoopScope(
    * 只有只读且幂等的、连着的一段会进来，同时最多池宽那么多条（见 `loop-concurrency.ts`）。
    * 每轮清空：上一轮攥着的结果不会漏到下一轮。
    */
-  const earlyStarts = new Map<string, Promise<ToolObservation>>();
+  const earlyStarts = new Map<ToolCall, Promise<ToolObservation>>();
   const abortLiveGeneration = (): void => {
     if (state.liveHandle === undefined) {
       return;
@@ -358,7 +358,7 @@ export function createLoopScope(
           : "TOOL_INTERRUPTED: this run stopped because an earlier action needs reconciliation. Nothing ran.";
     for (const missed of calls) {
       // 提前开跑过的读：**不说「什么都没跑」**——它跑了，只是这一轮作废，结果丢了；世界没变。
-      const text = earlyStarts.has(missed.id)
+      const text = earlyStarts.has(missed)
         ? `TOOL_INTERRUPTED: this turn was ${why === "reconcile" ? "stopped" : why}; the read-only tool had already started and its result was discarded. Nothing changed.`
         : untouched;
       input.run.emit({ type: "tool-result", callId: missed.id, name: missed.name, text, outcome: "failed", errorCode: "TOOL_INTERRUPTED" });

@@ -89,10 +89,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use prologue_host_contract::{
     AppIdentity, CertificateTrust, ClockReading, CredentialDestruction, CredentialSnapshot,
     EgressProxy, EnterpriseNetworkDeclaration, ExactRef, HandshakeReceipt, HostCapabilityManifest,
-    HostCapabilityState, HostCapabilityTable, HostError, HostErrorDetail, ModelAuthScheme,
+    HostCapabilityState, HostCapabilityTable, HostError, HostErrorDetail,
+    MAX_RESPONSE_CONTENT_TYPE_CHARS, MAX_RESPONSE_SESSION_ID_CHARS, ModelAuthScheme,
     ModelNetworkHandle, ModelNetworkInspect, ModelNetworkMethod, ModelNetworkPrepareRequest,
     ModelNetworkResponseInfo, NetworkChannel, PROVIDER_REJECTION_READ_BYTES, ProtocolVersion,
-    StorageBatchItem, classify_provider_rejection,
+    ProviderReason, REASON_READ_STATUSES, StorageBatchItem, classify_provider_rejection,
 };
 
 mod workspace;
@@ -117,7 +118,7 @@ use tauri::{AppHandle, Manager, Runtime, State};
 use tokio::sync::watch;
 use uuid::Uuid;
 pub use workspace::WorkspaceGrant;
-use zeroize::Zeroize;
+use zeroize::Zeroizing;
 
 struct HostState {
     /// 这次构建真的授予了哪几档。**握手照它报。**
@@ -134,8 +135,8 @@ struct HostState {
     /// 进程生命周期；前台派出进阻塞线程，取消仍可同时进入。
     processes: Arc<Processes>,
     /// 同一密钥的刷新必须串行。密钥写入是稀有的用户动作，
-    /// 一把写锁就够，不为并发写造分片。
-    credential_write: Mutex<()>,
+    /// 一把写锁就够，不为并发写造分片；`Arc` 便于放进阻塞线程避免卡住主线程。
+    credential_write: Arc<Mutex<()>>,
     /// 凭据所在的钥匙串服务名，装配时定（见 [`Keychain`]）。
     credential_service: &'static str,
     /// 派出许可与回执的发号器。单调，不复用。
@@ -155,11 +156,13 @@ struct HostState {
 }
 
 /// 落盘根目录。这是 Host 的内部事实，**不出现在任何回执里**。
-fn store_root<R: Runtime, M: Manager<R>>(app: &M) -> PathBuf {
-    app.path()
+/// 只落在 App 私有数据目录；解析不到就 fail-closed 失败，绝不回落到公共 `/tmp`。
+fn store_root<R: Runtime, M: Manager<R>>(app: &M) -> Result<PathBuf, HostError> {
+    Ok(app
+        .path()
         .app_data_dir()
-        .unwrap_or_else(|_| std::env::temp_dir().join("prologue"))
-        .join("store")
+        .map_err(|_| HostError::new("STORAGE_UNAVAILABLE", "The host store could not be used."))?
+        .join("store"))
 }
 
 /// 租约只落在 App 私有数据目录。解析不到就失败，不和别人共用临时目录。
@@ -333,7 +336,8 @@ fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> HostPlugin<
             let roots = Arc::new(Mutex::new(HashMap::new()));
             let sandbox = Arc::new(Mutex::new("read-only".to_string()));
             // 存储、检查点、租约都在这下面：只有 Host 一个写主人，工作区经任何一份根都碰不到。
-            workspace::guard_host_dir(store_root(app));
+            let store_dir = store_root(app)?;
+            workspace::guard_host_dir(store_dir.clone());
             app.manage(HostState {
                 grants,
                 host_instance_id: Uuid::new_v4().to_string(),
@@ -341,14 +345,14 @@ fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> HostPlugin<
                 roots: Arc::clone(&roots),
                 started_at: Instant::now(),
                 network: Mutex::new(NetworkAllowance::default()),
-                store: Mutex::new(Storage::new(store_root(app), keychain.storage)),
+                store: Mutex::new(Storage::new(store_dir, keychain.storage)),
                 mutation: Mutation::with_checkpoint_dir(Some(checkpoint_root(app)?)),
                 processes: Arc::new(
                     Processes::with_roots(roots)
                         .with_sandbox(Arc::clone(&sandbox))
                         .with_output_window(window),
                 ),
-                credential_write: Mutex::new(()),
+                credential_write: Arc::new(Mutex::new(())),
                 credential_service: keychain.credential,
                 next_dispatch: Mutex::new(1),
                 sandbox,
@@ -669,6 +673,8 @@ fn workspace_change_path(
     run_id: Option<String>,
     state: State<'_, HostState>,
 ) -> Result<PathChangeReceipt, HostError> {
+    // 先检沙箱姿态再解路径：只读态下立刻拒，不探测目标是否存在（与 workspace_apply_patch / workspace_rewind 一致）。
+    let _access = crate::sandbox::write_access(&state.sandbox)?;
     // 删、挪的两头都按「会删会挪」解析：Host 自己的存储在它下面也拒。
     let absolute = crate::workspace::resolve_for_removal(&root_ref, &path, &state.roots)?;
     // 挪过去那一头**也走同一道解析**：只核来源的话，一次移动就成了
@@ -680,7 +686,6 @@ fn workspace_change_path(
         )),
         None => None,
     };
-    let _access = crate::sandbox::write_access(&state.sandbox)?;
     let root = crate::workspace::resolve_for_write(&root_ref, ".", &state.roots)?;
     state.mutation.change_path(
         &root,
@@ -729,23 +734,27 @@ fn workspace_start_background(
     stdin: Option<String>,
     timeout_ms: u64,
     command_id: Option<String>,
+    grants: Option<CommandGrants>,
     state: State<'_, HostState>,
 ) -> Result<serde_json::Value, HostError> {
     // 后台没有超时那一档：它就是「不等」。参数留着是为了和前台同形，
     // 少一个键会让线上两条路的形状对不上。
     let _ = timeout_ms;
+    // 先检只读沙箱姿态再解析 cwd，避免只读态探测目录存在性；立即放锁，spawn 时由 Processes 再持锁。
+    drop(crate::sandbox::write_access(&state.sandbox)?);
     let dir = crate::workspace::resolve_for_write(&root_ref, &cwd, &state.roots)?;
     let id = command_id.unwrap_or_else(|| format!("bg-{}", uuid::Uuid::new_v4()));
     let options = SpawnOptions {
         stdin,
         env_without_userinfo: env_without_userinfo.unwrap_or_default(),
     };
-    let held = state.processes.start_background(
+    let held = state.processes.start_background_with_grants(
         &executable,
         &argv,
         &dir,
         &env_allowlist,
         &id,
+        grants.as_ref(),
         &options,
     )?;
     Ok(serde_json::json!({ "commandId": held }))
@@ -788,16 +797,19 @@ fn workspace_open_interactive(
     env_allowlist: Vec<String>,
     env_without_userinfo: Option<Vec<String>>,
     command_id: Option<String>,
+    grants: Option<CommandGrants>,
     state: State<'_, HostState>,
 ) -> Result<serde_json::Value, HostError> {
+    drop(crate::sandbox::write_access(&state.sandbox)?);
     let dir = crate::workspace::resolve_for_write(&root_ref, &cwd, &state.roots)?;
     let id = command_id.unwrap_or_else(|| format!("pty-{}", uuid::Uuid::new_v4()));
-    let held = state.processes.open_interactive(
+    let held = state.processes.open_interactive_with_grants(
         &executable,
         &argv,
         &dir,
         &env_allowlist,
         &id,
+        grants.as_ref(),
         &env_without_userinfo.unwrap_or_default(),
     )?;
     Ok(serde_json::json!({ "sessionId": held }))
@@ -953,6 +965,7 @@ async fn workspace_run_command(
     grants: Option<CommandGrants>,
     state: State<'_, HostState>,
 ) -> Result<CommandReceipt, HostError> {
+    drop(crate::sandbox::write_access(&state.sandbox)?);
     let dir = crate::workspace::resolve_for_write(&root_ref, &cwd, &state.roots)?;
     let processes = Arc::clone(&state.processes);
     let options = SpawnOptions {
@@ -1050,49 +1063,69 @@ fn dispatch_settle(
 }
 
 #[tauri::command]
-fn credential_write(
+async fn credential_write(
     label: String,
     secret: Vec<u8>,
     state: State<'_, HostState>,
 ) -> Result<CredentialSnapshot, HostError> {
-    credential::credential_write(
-        state.credential_service,
-        label,
-        secret,
-        &state.credential_write,
-    )
+    let secret = Zeroizing::new(secret);
+    let service = state.credential_service;
+    let lock = Arc::clone(&state.credential_write);
+    tauri::async_runtime::spawn_blocking(move || {
+        credential::credential_write(service, label, secret, &lock)
+    })
+    .await
+    .map_err(|_| {
+        HostError::new(
+            "CREDENTIAL_WRITE_FAILED",
+            "The credential write task did not finish.",
+        )
+    })?
 }
 
 #[tauri::command]
-fn credential_replace(
+async fn credential_replace(
     credential_ref: ExactRef,
     secret: Vec<u8>,
     expected_version: Option<u64>,
     state: State<'_, HostState>,
 ) -> Result<CredentialSnapshot, HostError> {
-    credential::credential_replace(
-        state.credential_service,
-        credential_ref,
-        secret,
-        expected_version,
-        &state.credential_write,
-    )
+    let secret = Zeroizing::new(secret);
+    let service = state.credential_service;
+    let lock = Arc::clone(&state.credential_write);
+    tauri::async_runtime::spawn_blocking(move || {
+        credential::credential_replace(service, credential_ref, secret, expected_version, &lock)
+    })
+    .await
+    .map_err(|_| {
+        HostError::new(
+            "CREDENTIAL_WRITE_FAILED",
+            "The credential replace task did not finish.",
+        )
+    })?
 }
 
 #[tauri::command]
-fn credential_delete(
+async fn credential_delete(
     credential_ref: ExactRef,
     state: State<'_, HostState>,
 ) -> Result<CredentialDestruction, HostError> {
-    credential::credential_delete(
-        state.credential_service,
-        credential_ref,
-        &state.credential_write,
-    )
+    let service = state.credential_service;
+    let lock = Arc::clone(&state.credential_write);
+    tauri::async_runtime::spawn_blocking(move || {
+        credential::credential_delete(service, credential_ref, &lock)
+    })
+    .await
+    .map_err(|_| {
+        HostError::new(
+            "CREDENTIAL_WRITE_FAILED",
+            "The credential delete task did not finish.",
+        )
+    })?
 }
 
 #[tauri::command]
-fn credential_inspect(
+async fn credential_inspect(
     credential_ref: ExactRef,
     label: String,
     host: State<'_, HostState>,
@@ -1103,7 +1136,17 @@ fn credential_inspect(
             "credentialRef is invalid.",
         ));
     }
-    let (state, version) = credential::inspect(host.credential_service, &credential_ref.id);
+    let service = host.credential_service;
+    let id = credential_ref.id.clone();
+    let (state, version) =
+        tauri::async_runtime::spawn_blocking(move || credential::inspect(service, &id))
+            .await
+            .map_err(|_| {
+                HostError::new(
+                    "HOST_RESPONSE_INVALID",
+                    "The credential inspect task did not finish.",
+                )
+            })?;
     Ok(CredentialSnapshot {
         credential_ref,
         label,
@@ -1113,7 +1156,7 @@ fn credential_inspect(
 }
 
 #[tauri::command]
-fn model_network_prepare(
+async fn model_network_prepare(
     request: ModelNetworkPrepareRequest,
     state: State<'_, HostState>,
 ) -> Result<ModelNetworkHandle, HostError> {
@@ -1175,13 +1218,15 @@ fn model_network_prepare(
     let body = BASE64
         .decode(body)
         .map_err(|_| HostError::new("MODEL_REQUEST_INVALID", "The request body was not base64."))?;
-    let mut calls = state
-        .calls
-        .lock()
-        .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
-    let download = image_download_of
-        .as_ref()
-        .map(|parent| calls.parent(&parent.id));
+    let download = {
+        let calls = state
+            .calls
+            .lock()
+            .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
+        image_download_of
+            .as_ref()
+            .map(|parent| calls.parent(&parent.id))
+    };
     if let Some(parent) = &download {
         let parent_ok = parent.as_ref().is_some_and(|one| {
             one.channel == NetworkChannel::Model && one.status == "completed" && !one.image_download
@@ -1247,7 +1292,7 @@ fn model_network_prepare(
     };
     let target = check_target(&endpoint, &target_allowance)?;
     let credential_id = match credential_ref {
-        None => String::new(),
+        None => None,
         Some(credential_ref) => {
             if credential_ref.kind != "credential" {
                 return Err(HostError::new(
@@ -1255,16 +1300,41 @@ fn model_network_prepare(
                     "credentialRef is invalid.",
                 ));
             }
-            credential_ref.id
+            Some(credential_ref.id)
         }
     };
+    // 准备阶段即读取凭据快照并由 `Zeroizing` 托管：缺凭据当场失败，后续轮换或删除不影响
+    // 已签发的飞行中许可（对齐 `contract.ts` 与 Node Host），取消或过期释放时自动清零。
+    let secret = if auth_scheme == ModelAuthScheme::None {
+        Zeroizing::new(String::new())
+    } else {
+        let Some(cred_id) = credential_id else {
+            return Err(HostError::new(
+                "MODEL_NETWORK_FAILED",
+                "That auth scheme requires a credential.",
+            ));
+        };
+        let service = state.credential_service;
+        tauri::async_runtime::spawn_blocking(move || credential::read_secret(service, &cred_id))
+            .await
+            .map_err(|_| {
+                HostError::new(
+                    "MODEL_NETWORK_FAILED",
+                    "The credential read task did not finish.",
+                )
+            })??
+    };
     // 出网前签发一次性许可。prepared call 只握许可 id；
-    // 长期密钥的 id 留在许可表里，execute 消费一次或取消即删掉。
+    // 凭据快照留在许可表里，execute 消费一次、取消或过期即随 Drop 清零。
     // 没钥匙的那一次也签一张——派出栅栏对两种出网一视同仁。
     let use_token_id = format!("use-{}", Uuid::new_v4());
     let now_ms = state.started_at.elapsed().as_secs_f64() * 1000.0;
     let id = format!("call-{}", Uuid::new_v4());
     let (cancel, _) = watch::channel(false);
+    let mut calls = state
+        .calls
+        .lock()
+        .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
     calls.prepare(
         id.clone(),
         PreparedCall {
@@ -1289,7 +1359,7 @@ fn model_network_prepare(
         },
         use_token_id,
         UseToken {
-            credential_id,
+            secret,
             expires_at_ms: now_ms + USE_TOKEN_TTL_MS,
         },
         now_ms,
@@ -1380,7 +1450,7 @@ async fn model_network_execute(
     let crate::network_calls::StartedLiveCall {
         endpoint,
         credential_origin,
-        credential_id,
+        secret,
         body,
         connect_timeout_ms,
         idle_timeout_ms,
@@ -1397,13 +1467,9 @@ async fn model_network_execute(
     // running 之后任何失败都要结束 PreparedCall；cancelled / dispatched 不改写。
     let executed = async {
         let mut headers = HeaderMap::new();
-        if auth_scheme == ModelAuthScheme::None {
-            apply_auth_header(&mut headers, auth_scheme, "")?;
-        } else {
-            let mut secret = credential::read_secret(state.credential_service, &credential_id)?;
-            apply_auth_header(&mut headers, auth_scheme, &secret)?;
-            secret.zeroize();
-        }
+        // `secret` 是 `Zeroizing<String>`：即使 `apply_auth_header` 返回 Err 也会在离开作用域时自动清零。
+        apply_auth_header(&mut headers, auth_scheme, &secret)?;
+        drop(secret);
         apply_extra_headers(&mut headers, &extra_headers)?;
         /*
          * **JSON 是默认，不是强制。**
@@ -1412,10 +1478,12 @@ async fn model_network_execute(
          * 类型会被**静默丢掉**——它以为自己声明了 multipart，发出去的
          * 仍然标着 JSON，而对方按标着的那个解。
          *
-         * 现在只在没人说过的时候填。和 Node Host 那侧同一条语义——
-         * 两个 Host 认同一份合同。
+         * 无体 GET 不附带默认 `application/json`，其余在未显式声明时默认补上。
+         * 和 Node Host 那侧同一条语义——两个 Host 认同一份合同。
          */
-        if !headers.contains_key(CONTENT_TYPE) {
+        if !(headers.contains_key(CONTENT_TYPE)
+            || method == ModelNetworkMethod::Get && body.is_empty())
+        {
             headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
         }
 
@@ -1512,10 +1580,26 @@ async fn model_network_execute(
                     .headers(headers.clone())
                     .body(body.clone())
                     .send()) => {
-                    // 对方收没收下说不清：两种失败都照已派出算，不重发。
-                    response
-                        .map_err(|_| connect_timeout())?
-                        .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "The model request failed."))?
+                    match response {
+                        Err(_) => return Err(connect_timeout()),
+                        Ok(Err(error)) => {
+                            // 首跳建连即被内核明确拒绝（ECONNREFUSED）：请求从未离境，与 Node Host 一致标记未派出且可重发。
+                            if hop == 0 && is_connection_refused(&error) {
+                                set_dispatched(&state, &handle.id, false)?;
+                                set_retry(
+                                    &state,
+                                    &handle.id,
+                                    RetryVerdict {
+                                        retryable: true,
+                                        retry_after_ms: None,
+                                        unanswered: false,
+                                    },
+                                )?;
+                            }
+                            return Err(HostError::new("MODEL_NETWORK_FAILED", "The model request failed."));
+                        }
+                        Ok(Ok(reply)) => reply,
+                    }
                 }
             };
 
@@ -1568,14 +1652,16 @@ async fn model_network_execute(
             return finish_network(&on_frame, "cancelled");
         }
         let status = response.status();
-        if !status.is_success() {
+        let retry_verdict = (!status.is_success()).then(|| {
             // 只认对方自己说的。400 这类是请求本身不对，重发一百次也一样。
-            let verdict = RetryVerdict::from_response(
+            RetryVerdict::from_response(
                 status.as_u16(),
-                response.headers().get(reqwest::header::RETRY_AFTER).and_then(|value| value.to_str().ok()),
-            );
-            set_retry(&state, &handle.id, verdict)?;
-        }
+                response
+                    .headers()
+                    .get(reqwest::header::RETRY_AFTER)
+                    .and_then(|value| value.to_str().ok()),
+            )
+        });
         if let (Some(limit), Some(declared)) = (max_response_bytes, response.content_length())
             && declared > limit
         {
@@ -1585,6 +1671,9 @@ async fn model_network_execute(
             ));
         }
         if with_response {
+            if let Some(verdict) = retry_verdict {
+                set_retry(&state, &handle.id, verdict)?;
+            }
             let info = read_response_info(&response, channel)?;
             on_frame
                 .send(ModelNetworkTransportEvent::Response { info })
@@ -1596,7 +1685,21 @@ async fn model_network_execute(
                 })?;
         }
         if !status.is_success() && !with_response {
-            return Err(provider_rejection(response, idle, idle_error).await);
+            return match provider_rejection(response, idle, idle_error, &mut cancel_rx).await {
+                RejectionOutcome::Cancelled => {
+                    set_status(&state, &handle.id, "cancelled")?;
+                    finish_network(&on_frame, "cancelled")
+                }
+                RejectionOutcome::Error(error) => {
+                    // 429 但对方明确是配额/余额耗尽（insufficient_quota）：不是瞬态限流，不再盲目重试。
+                    if let Some(verdict) = retry_verdict
+                        && error.detail().provider_reason != Some(ProviderReason::QuotaExceeded)
+                    {
+                        set_retry(&state, &handle.id, verdict)?;
+                    }
+                    Err(error)
+                }
+            };
         }
 
         let mut decoder = Utf8Stream::new();
@@ -1698,8 +1801,27 @@ async fn model_network_execute(
     outcome
 }
 
-/// 这几种拒绝的正文说得出「为什么」（窗口装不下、参数不认……），值得读一小截归类。
-const REASON_READ_STATUSES: [u16; 3] = [400, 413, 422];
+enum RejectionOutcome {
+    Error(HostError),
+    Cancelled,
+}
+
+/// 判断是否确定在建连阶段就被内核 `ECONNREFUSED` 拒掉（一字节请求都未发出）。
+fn is_connection_refused(error: &reqwest::Error) -> bool {
+    if !error.is_connect() {
+        return false;
+    }
+    let mut current: Option<&(dyn std::error::Error + 'static)> = std::error::Error::source(error);
+    while let Some(source) = current {
+        if let Some(io_err) = source.downcast_ref::<std::io::Error>()
+            && io_err.kind() == std::io::ErrorKind::ConnectionRefused
+        {
+            return true;
+        }
+        current = source.source();
+    }
+    false
+}
 
 /// 不交给调用方处理的非 2xx：可归类的读至多 4 KiB 在本机归类，其余直接丢掉正文。
 /// 交出去的错误只带状态码、闭集标签和对方说的「能不能再发」——**对方原文不出这个函数**。
@@ -1707,21 +1829,26 @@ async fn provider_rejection(
     response: reqwest::Response,
     idle: Duration,
     idle_error: impl Fn() -> HostError,
-) -> HostError {
+    cancel_rx: &mut watch::Receiver<bool>,
+) -> RejectionOutcome {
     let status = response.status().as_u16();
     let mut provider_reason = None;
     if REASON_READ_STATUSES.contains(&status) {
         let mut said: Vec<u8> = Vec::new();
         let mut stream = response.bytes_stream();
         while said.len() < PROVIDER_REJECTION_READ_BYTES {
-            match tokio::time::timeout(idle, stream.next()).await {
+            let next = tokio::select! {
+                _ = wait_cancel(cancel_rx) => return RejectionOutcome::Cancelled,
+                next = tokio::time::timeout(idle, stream.next()) => next,
+            };
+            match next {
                 Ok(Some(Ok(chunk))) => {
                     let take = chunk.len().min(PROVIDER_REJECTION_READ_BYTES - said.len());
                     said.extend_from_slice(&chunk[..take]);
                 }
                 // 读不动、读完了、对方回了头却不给正文：就按读到的那一截归。
                 Ok(Some(Err(_))) | Ok(None) => break,
-                Err(_) => return idle_error(),
+                Err(_) => return RejectionOutcome::Error(idle_error()),
             }
         }
         provider_reason = classify_provider_rejection(&String::from_utf8_lossy(&said));
@@ -1729,27 +1856,34 @@ async fn provider_rejection(
     let label = provider_reason
         .map(|reason| format!(", {}", reason.as_str()))
         .unwrap_or_default();
-    HostError::new(
-        "MODEL_HTTP_ERROR",
-        format!("The model provider rejected the request ({status}{label})."),
+    RejectionOutcome::Error(
+        HostError::new(
+            "MODEL_HTTP_ERROR",
+            format!("The model provider rejected the request ({status}{label})."),
+        )
+        .with_detail(HostErrorDetail {
+            status: Some(status),
+            provider_reason,
+            retryable: false,
+        }),
     )
-    .with_detail(HostErrorDetail {
-        status: Some(status),
-        provider_reason,
-        retryable: false,
-    })
 }
 
 #[tauri::command]
 fn model_network_cancel(
     handle: ModelNetworkHandle,
+    failed: Option<bool>,
     state: State<'_, HostState>,
 ) -> Result<(), HostError> {
     let mut calls = state
         .calls
         .lock()
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
-    calls.cancel(&handle.id);
+    if failed == Some(true) {
+        calls.fail_before_dispatch(&handle.id);
+    } else {
+        calls.cancel(&handle.id);
+    }
     Ok(())
 }
 
@@ -1784,10 +1918,8 @@ fn apply_auth_header(
         headers.insert(name, value);
         return Ok(());
     }
-    let mut auth = format!("Bearer {secret}");
-    let header_value = HeaderValue::from_str(&auth);
-    auth.zeroize();
-    let mut value = header_value
+    let auth = Zeroizing::new(format!("Bearer {secret}"));
+    let mut value = HeaderValue::from_str(&auth)
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Authorization header was invalid."))?;
     value.set_sensitive(true);
     headers.insert(AUTHORIZATION, value);
@@ -1849,16 +1981,17 @@ fn set_retry(state: &HostState, id: &str, verdict: RetryVerdict) -> Result<(), H
 }
 
 fn mark_dispatched(state: &HostState, id: &str) -> Result<(), HostError> {
+    set_dispatched(state, id, true)
+}
+
+fn set_dispatched(state: &HostState, id: &str, dispatched: bool) -> Result<(), HostError> {
     let mut calls = state
         .calls
         .lock()
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
-    calls.mark_dispatched(id);
+    calls.set_dispatched(id, dispatched);
     Ok(())
 }
-
-const MAX_RESPONSE_CONTENT_TYPE_CHARS: usize = 256;
-const MAX_RESPONSE_SESSION_ID_CHARS: usize = 4096;
 
 fn bounded_header(
     value: Option<&HeaderValue>,
@@ -2016,13 +2149,21 @@ fn workspace_list(
 }
 
 #[tauri::command]
-fn workspace_search(
+async fn workspace_search(
     root_ref: ExactRef,
     query: String,
     path: String,
     state: State<'_, HostState>,
 ) -> Result<workspace::WorkspaceSearch, HostError> {
-    workspace::search(root_ref, query, path, &state.roots)
+    let roots = Arc::clone(&state.roots);
+    tauri::async_runtime::spawn_blocking(move || workspace::search(root_ref, query, path, &roots))
+        .await
+        .map_err(|_| {
+            HostError::new(
+                "WORKSPACE_READ_FAILED",
+                "The workspace search task did not finish.",
+            )
+        })?
 }
 
 #[tauri::command]
@@ -2046,20 +2187,30 @@ struct WorkspaceBytesWire {
 }
 
 #[tauri::command]
-fn workspace_read_bytes(
+async fn workspace_read_bytes(
     root_ref: ExactRef,
     path: String,
     offset: u64,
     length: u64,
     state: State<'_, HostState>,
 ) -> Result<WorkspaceBytesWire, HostError> {
-    let read = workspace::read_bytes(root_ref, path, offset, length, &state.roots)?;
-    Ok(WorkspaceBytesWire {
-        bytes: BASE64.encode(&read.bytes),
-        total_bytes: read.total_bytes,
-        digest: read.digest,
-        media_type: read.media_type,
+    let roots = Arc::clone(&state.roots);
+    tauri::async_runtime::spawn_blocking(move || {
+        let read = workspace::read_bytes(root_ref, path, offset, length, &roots)?;
+        Ok(WorkspaceBytesWire {
+            bytes: BASE64.encode(&read.bytes),
+            total_bytes: read.total_bytes,
+            digest: read.digest,
+            media_type: read.media_type,
+        })
     })
+    .await
+    .map_err(|_| {
+        HostError::new(
+            "WORKSPACE_READ_FAILED",
+            "The workspace byte read task did not finish.",
+        )
+    })?
 }
 
 fn current_platform() -> &'static str {
@@ -2124,12 +2275,11 @@ mod credential_to_network {
         }
 
         fn network_headers(&self, scheme: ModelAuthScheme) -> HeaderMap {
-            let mut secret =
-                credential::read_secret(credential::TEST_SERVICE, &self.credential_ref.id)
-                    .expect("production read_secret");
+            let secret = credential::read_secret(credential::TEST_SERVICE, &self.credential_ref.id)
+                .expect("production read_secret");
             let mut headers = HeaderMap::new();
             let applied = apply_auth_header(&mut headers, scheme, &secret);
-            secret.zeroize();
+            drop(secret);
             applied.expect("production apply_auth_header");
             headers
         }
@@ -2214,8 +2364,8 @@ mod credential_to_network {
         held.delete();
         let after = credential::read_secret(credential::TEST_SERVICE, &held.credential_ref.id);
         secret.zeroize();
-        if let Ok(mut leaked) = after {
-            leaked.zeroize();
+        if let Ok(leaked) = after {
+            drop(leaked);
             panic!("deleted credential still produced a network secret");
         }
     }

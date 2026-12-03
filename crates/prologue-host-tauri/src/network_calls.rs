@@ -9,6 +9,7 @@ use prologue_host_contract::{
     HostError, ModelAuthScheme, ModelNetworkInspect, ModelNetworkMethod, NetworkChannel,
 };
 use tokio::sync::watch;
+use zeroize::Zeroizing;
 
 pub(crate) const MAX_SETTLED_CALLS: usize = 1024;
 
@@ -143,9 +144,10 @@ pub(crate) struct ParentCall {
     pub origin: String,
 }
 
-/// 出网前签发的一次性许可。消费或取消即删，不能存成可重放的密钥。
+/// 出网前签发的一次性许可。握着准备阶段拍下的凭据快照（`Zeroizing`），消费、取消或过期移除时随 `Drop` 自动清零；
+/// 准备后的轮换或删除不影响已签发的在途许可（与 Node Host / `contract.ts` 同契约）。
 pub(crate) struct UseToken {
-    pub credential_id: String,
+    pub secret: Zeroizing<String>,
     pub expires_at_ms: f64,
 }
 
@@ -164,7 +166,7 @@ struct SettledCall {
 pub(crate) struct StartedLiveCall {
     pub endpoint: String,
     pub credential_origin: String,
-    pub credential_id: String,
+    pub secret: Zeroizing<String>,
     pub body: Vec<u8>,
     pub connect_timeout_ms: u64,
     pub idle_timeout_ms: u64,
@@ -288,7 +290,7 @@ impl NetworkCalls {
             return Ok(StartOutcome::Execute(Box::new(StartedLiveCall {
                 endpoint: call.endpoint.clone(),
                 credential_origin: call.credential_origin.clone(),
-                credential_id: token.credential_id,
+                secret: token.secret,
                 body,
                 connect_timeout_ms: call.connect_timeout_ms,
                 idle_timeout_ms: call.idle_timeout_ms,
@@ -344,9 +346,14 @@ impl NetworkCalls {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn mark_dispatched(&mut self, id: &str) {
+        self.set_dispatched(id, true);
+    }
+
+    pub(crate) fn set_dispatched(&mut self, id: &str, dispatched: bool) {
         if let Some(call) = self.live.get_mut(id) {
-            call.dispatched = true;
+            call.dispatched = dispatched;
         }
     }
 
@@ -406,6 +413,29 @@ impl NetworkCalls {
         }
     }
 
+    /// 派发前拒权（JS 侧 `beforeDispatch` / 围栏失败）：释放体并消费一次性许可、落 `failed` 终态且标记已执行，
+    /// 使 `inspect` 报 `"failed"` 且重放句柄报 `CREDENTIAL_USE_TOKEN_SPENT`（与 Node Host 一致）。
+    /// 若已进入 `execute`（在途）或已落终态则不改写。
+    pub(crate) fn fail_before_dispatch(&mut self, id: &str) {
+        let should_settle = if let Some(call) = self.live.get_mut(id) {
+            if call.executing {
+                false
+            } else {
+                call.executing = true;
+                if call.status != "completed" && call.status != "cancelled" {
+                    call.status = "failed".to_string();
+                }
+                let _ = call.cancel.send(true);
+                true
+            }
+        } else {
+            false
+        };
+        if should_settle {
+            self.settle_inner(id, false);
+        }
+    }
+
     pub(crate) fn inspect(&self, id: &str) -> ModelNetworkInspect {
         let answer = |status: &str, dispatched: bool, retry: RetryVerdict| ModelNetworkInspect {
             status: status.to_string(),
@@ -455,7 +485,7 @@ mod tests {
 
     fn sample_token(expires_at_ms: f64) -> UseToken {
         UseToken {
-            credential_id: "cred-1".to_string(),
+            secret: Zeroizing::new("sk-test-secret".to_string()),
             expires_at_ms,
         }
     }
@@ -531,6 +561,50 @@ mod tests {
             .err()
             .expect("second start fails");
         assert_eq!(err.code(), "CREDENTIAL_USE_TOKEN_SPENT");
+    }
+
+    #[test]
+    fn fail_before_dispatch_marks_failed_consumes_token_and_preserves_inflight() {
+        let mut calls = NetworkCalls::new();
+        calls.prepare(
+            "c-deny".to_string(),
+            sample_call("u-deny", 2048),
+            "u-deny".to_string(),
+            sample_token(60_000.0),
+            0.0,
+        );
+        calls.fail_before_dispatch("c-deny");
+        assert!(calls.live.is_empty());
+        assert!(calls.use_tokens.is_empty());
+        let inspected = calls.inspect("c-deny");
+        assert_eq!(inspected.status, "failed");
+        assert!(!inspected.dispatched);
+        // Replay immediately fails SPENT (matches Node Host), never returns Cancelled.
+        let err = calls
+            .start("c-deny", 10.0)
+            .err()
+            .expect("replay after pre-dispatch failure must fail");
+        assert_eq!(err.code(), "CREDENTIAL_USE_TOKEN_SPENT");
+        // Late cancel does not overwrite terminal failed status.
+        calls.cancel("c-deny");
+        assert_eq!(calls.inspect("c-deny").status, "failed");
+
+        // An already-executing call must not be disrupted by a spurious fail_before_dispatch.
+        calls.prepare(
+            "c-live".to_string(),
+            sample_call("u-live", 64),
+            "u-live".to_string(),
+            sample_token(60_000.0),
+            0.0,
+        );
+        let started = calls.start("c-live", 10.0).expect("start c-live");
+        let cancel_rx = match started {
+            StartOutcome::Execute(live) => live.cancel_rx,
+            StartOutcome::Cancelled => panic!("expected execute"),
+        };
+        calls.fail_before_dispatch("c-live");
+        assert_eq!(calls.inspect("c-live").status, "running");
+        assert!(!*cancel_rx.borrow());
     }
 
     #[test]

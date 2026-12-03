@@ -1,13 +1,14 @@
 import {
   createPrologueError,
+  isPrologueError,
   mintRef
 } from "../../kernel/core/index.js";
-import { type Continuation, type ContinuationState, type Held, type NodeState, type TaskBoard, type RunBoard, type TaskNode, type WaitSettlement } from './taskboard-contract.js';
+import { boundedNote, type Continuation, type ContinuationState, type Held, type NodeState, type TaskBoard, type RunBoard, type TaskNode, type WaitSettlement } from './taskboard-contract.js';
 import { checkScope, draftOf, moveTo, view } from './taskboard-graph.js';
 import type { BoardRepository } from './taskboard-repository.js';
 export class BoardWaits {
-  constructor(private readonly repository: Pick<BoardRepository, 'newId' | 'serially' | 'heldOf' | 'scope' | 'save' | 'announce'>) { }
-  private settleEnding = async (live: Held, node: TaskNode, input: { readonly outcome: WaitSettlement; readonly onFailure: "block" | "continue"; readonly atMs?: number }): Promise<TaskBoard> => {
+  constructor(private readonly repository: Pick<BoardRepository, 'newId' | 'serially' | 'heldOf' | 'scope' | 'save' | 'announce' | 'limitsOf'>) { }
+  private settleEnding = async (live: Held, node: TaskNode, input: { readonly wait: { readonly id: string }; readonly outcome: WaitSettlement; readonly onFailure: "block" | "continue"; readonly atMs?: number }): Promise<TaskBoard> => {
     const { save, announce } = this.repository;
     const held = draftOf(live);
     const { wait: _settled, ...rest } = node;
@@ -18,10 +19,34 @@ export class BoardWaits {
         : failed ? (input.onFailure === "block" ? "blocked" : "failed")
           : input.outcome === "needs-reconciliation" ? "needs-reconciliation"
             : undefined;
-    if (to !== undefined) moveTo(held, node.id, to, input.atMs);
+    let landed: NodeState | undefined = to;
+    if (to !== undefined) {
+      try {
+        moveTo(held, node.id, to, input.atMs);
+      } catch (error) {
+        if (to === "succeeded" && isPrologueError(error) && error.code === "TASKBOARD_CONFLICT") {
+          // 仍有未结束或失败子步骤时不能标记成功：释放等待引用并转入 blocked 并记录原因，交由人/App 处理，避免静默阻塞或重启崩溃。
+          landed = "blocked";
+          moveTo(held, node.id, landed, input.atMs);
+          const limits = this.repository.limitsOf(undefined);
+          const blockedNode = held.nodes.get(node.id) as TaskNode;
+          const note = boundedNote(
+            `wait ${input.wait.id} satisfied, but step "${node.id}" moved to blocked: ${error.safeMessage}`,
+            limits.maxReportChars,
+          );
+          const reports = [...blockedNode.reports, { by: undefined, app: true as const, note, atMs: input.atMs ?? 0 }];
+          if (reports.length > limits.maxReportsPerNode) {
+            reports.splice(0, reports.length - limits.maxReportsPerNode);
+          }
+          held.nodes.set(node.id, { ...blockedNode, reports });
+        } else {
+          throw error;
+        }
+      }
+    }
     held.version += 1;
     await save(held);
-    if (to !== undefined) announce(held, { type: "node-state", nodeId: node.id, to });
+    if (landed !== undefined) announce(held, { type: "node-state", nodeId: node.id, to: landed });
     return view(held);
   };
   armWait: RunBoard['armWait'] = async (input) => {

@@ -1470,8 +1470,9 @@ export declare function createAgentControl(frozen: FrozenStart, hooks?: {
     readonly onSteerWithdrawn?: (id: string) => Promise<void>;
     readonly onSteerRead?: (ids: readonly string[], callId: string) => void;
     readonly onModelSwitch?: (target: ModelTarget) => Promise<void>;
-    readonly onSleep?: (ms: number) => Promise<{
+    readonly onSleep?: (ms: number, wake?: () => void) => Promise<{
         readonly nowMs: number;
+        readonly disarm?: () => void;
     }>;
     readonly maxSleepMs?: number;
     readonly maxInputOriginalChars?: number;

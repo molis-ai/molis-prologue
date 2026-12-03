@@ -1,4 +1,4 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, redactPublicText, type ExactRef } from "../../kernel/core/index.js";
 import type { McpSnapshot } from "./connection.js";
 
 /**
@@ -52,9 +52,16 @@ export function prepareMcpCall(input: {
  * 内部主机名，甚至配置里的 token。
  */
 export function redactMcpError(raw: unknown): string {
-  const text = typeof raw === "string" ? raw : ((raw as { message?: string })?.message ?? "MCP call failed");
-  // 错误消息有界：它是诊断，不是正文。
-  return redactMcpText(text).slice(0, 500);
+  const message =
+    typeof raw === "string"
+      ? raw
+      : raw instanceof Error
+        ? raw.message
+        : typeof (raw as { readonly message?: unknown } | null | undefined)?.message === "string"
+          ? (raw as { readonly message: string }).message
+          : "MCP call failed";
+  // 先全量脱敏再截断：跨 500 字边界的长密钥也不会漏出前半段。
+  return redactMcpText(message).slice(0, 500);
 }
 
 /**
@@ -62,9 +69,9 @@ export function redactMcpError(raw: unknown): string {
  * 那是要人读的正文，截掉一半人不知道自己少看了什么。
  */
 export function redactMcpText(text: string): string {
-  return text
+  return redactPublicText(text)
+    // 叠加覆盖 `token_...` / `api_...` / `secret_...` 等常见外部 MCP 自定义令牌形态。
     .replace(/\b(?:sk|pk|api|key|token|bearer|secret)[-_][A-Za-z0-9_-]{8,}\b/gi, "[redacted]")
-    .replace(/(?:\/(?:Users|home|var|tmp|etc|opt|private)\/[^\s"']*|[A-Za-z]:\\[^\s"']*)/g, "[path]")
     // 堆栈行整行去掉。它对调用方没用，而且最容易带出内部细节。
     .split("\n")
     .filter((line) => !/^\s*at\s/.test(line))

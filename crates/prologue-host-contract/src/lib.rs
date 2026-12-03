@@ -18,8 +18,14 @@ pub use process_io::{
 };
 
 pub use provider_reason::{
-    PROVIDER_REJECTION_READ_BYTES, ProviderReason, classify_provider_rejection,
+    PROVIDER_REJECTION_READ_BYTES, ProviderReason, REASON_READ_STATUSES,
+    classify_provider_rejection,
 };
+
+/// 响应头 `content-type` 字符上限（与 JS 侧 `contract.ts` 一致）。
+pub const MAX_RESPONSE_CONTENT_TYPE_CHARS: usize = 256;
+/// 响应头 `mcp-session-id` 字符上限（与 JS 侧 `contract.ts` 一致）。
+pub const MAX_RESPONSE_SESSION_ID_CHARS: usize = 4096;
 
 /// 本协议版本。major 对不上就失败，不降级成「先用着」。握手只看 major，所以**线形状变了就升 major**。
 ///

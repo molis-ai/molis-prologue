@@ -1,4 +1,4 @@
-import { createPrologueError, validateExactRef } from "../../kernel/core/index.js";
+import { armBoundedTimeout, createPrologueError, validateExactRef } from "../../kernel/core/index.js";
 import { assertMemoryMeta, freezeMemoryValue } from "./memory-record.js";
 import type { MemoryRecallCost, MemoryRecallReference, RecallQuery } from "./memory-recall.js";
 
@@ -77,7 +77,7 @@ export class RecallWindow {
   stopped: "timeout" | "cancelled" | undefined;
   elapsedMs = 0;
   private start = 0;
-  private timer: ReturnType<typeof setTimeout> | undefined;
+  private disarm: (() => void) | undefined;
   private interrupt!: (error: Error) => void;
   private readonly interrupted = new Promise<never>((_resolve, reject) => { this.interrupt = reject; });
   private readonly cancel = () => this.stop("cancelled");
@@ -89,20 +89,15 @@ export class RecallWindow {
     this.caller?.addEventListener("abort", this.cancel, { once: true });
     if (this.caller?.aborted) this.stop("cancelled");
     this.assertOpen();
-    this.arm(this.timeoutMs);
+    this.disarm = armBoundedTimeout(this.timeoutMs, () => this.stop("timeout"));
     this.start = await Promise.race([this.now(), this.interrupted]);
     if (!Number.isFinite(this.start)) throw createPrologueError("HOST_RESPONSE_INVALID", "Memory recall requires a finite monotonic clock.");
     if (this.timeoutMs === 0) this.stop("timeout");
     this.assertOpen();
   }
-  private arm(remaining: number): void {
-    const delay = Math.min(remaining, 2_147_483_647);
-    this.timer = setTimeout(() => {
-      if (remaining > delay) this.arm(remaining - delay);
-      else this.stop("timeout");
-    }, delay);
-  }
   private stop(reason: "timeout" | "cancelled"): void {
+    this.disarm?.();
+    this.disarm = undefined;
     if (this.stopped !== undefined || this.signal.aborted) return;
     this.stopped = reason;
     if (reason === "timeout") this.elapsedMs = Math.max(this.elapsedMs, this.timeoutMs);
@@ -134,7 +129,8 @@ export class RecallWindow {
     return result;
   }
   close(): void {
-    clearTimeout(this.timer);
+    this.disarm?.();
+    this.disarm = undefined;
     this.caller?.removeEventListener("abort", this.cancel);
     this.controller.abort();
   }

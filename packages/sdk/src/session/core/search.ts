@@ -254,6 +254,9 @@ async function listedRows(
   for (;;) {
     if (cancelled()) return { rows, more: false, cancelled: true };
     const page = await store.list(cursor === undefined ? { kind: SESSION_KIND, limit: 100 } : { kind: SESSION_KIND, limit: 100, cursor });
+    for (const id of page.damaged ?? []) {
+      unreadable.push({ session: mintRef("session", id), why: "that session record envelope is damaged" });
+    }
     for (const record of page.records) {
       // Archive remains searchable; a purge decision hides all old bodies immediately.
       if (record.tombstoned) continue;
@@ -265,6 +268,13 @@ async function listedRows(
     if (page.cursor === undefined) return { rows, more: false, cancelled: false };
     cursor = page.cursor;
   }
+}
+
+function clampSearchBound(given: number | undefined, max: number): number {
+  if (given === undefined || typeof given !== "number" || Number.isNaN(given)) {
+    return max;
+  }
+  return Math.max(1, Math.min(Math.floor(given), max));
 }
 
 /** 一条会话记录能不能翻：坏了的**记一笔，不当成「这条没命中」**；已清除的不翻。 */
@@ -291,8 +301,8 @@ export async function searchSessions(
   if (query.sessions !== undefined && query.sessions.length > SESSION_SEARCH_MAX_SESSIONS) {
     throw createPrologueError("SESSION_SEARCH_QUERY_INVALID", `A search names at most ${SESSION_SEARCH_MAX_SESSIONS} sessions.`);
   }
-  const limit = Math.min(query.limit ?? SESSION_SEARCH_MAX_HITS, SESSION_SEARCH_MAX_HITS);
-  const excerptChars = Math.min(query.excerptChars ?? SESSION_SEARCH_MAX_EXCERPT_CHARS, SESSION_SEARCH_MAX_EXCERPT_CHARS);
+  const limit = clampSearchBound(query.limit, SESSION_SEARCH_MAX_HITS);
+  const excerptChars = clampSearchBound(query.excerptChars, SESSION_SEARCH_MAX_EXCERPT_CHARS);
   const needle = query.caseSensitive === true ? query.text : query.text.toLowerCase();
   const roles = query.roles === undefined ? undefined : new Set(query.roles);
   const cancelled = deps.cancelled ?? ((): boolean => false);
@@ -302,11 +312,18 @@ export async function searchSessions(
   let scannedSessions = 0;
   const finish = async (stop: { cancelled?: true; truncatedBy?: "hits" | "sessions" } = {}): Promise<SessionSearchReport> => {
     const visible = new Map<string, () => boolean>();
+    const checked = new Set<string>();
     for (const hit of hits) {
-      if (visible.has(hit.session.id)) continue;
+      if (checked.has(hit.session.id)) continue;
+      checked.add(hit.session.id);
       const current = deps.captureSession(hit.session);
       const record = await deps.store.get({ kind: SESSION_KIND, id: hit.session.id });
-      if (record && !record.tombstoned && readPersisted(record)?.state !== "purged") visible.set(hit.session.id, current);
+      if (!record || record.tombstoned) continue;
+      try {
+        if (readPersisted(record)?.state !== "purged") visible.set(hit.session.id, current);
+      } catch (error) {
+        unreadable.push({ session: hit.session, why: unreadableWhy(error, "that session record could not be read") });
+      }
     }
     return Object.freeze({
       hits: Object.freeze(hits.filter((hit) => visible.get(hit.session.id)?.())),

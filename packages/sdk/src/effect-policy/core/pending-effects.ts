@@ -22,6 +22,7 @@ import {
   type PendingOutcome
 } from "./pending.js";
 import { RememberedRules } from "./remembered-rules.js";
+import type { QuestionnaireLimits } from "./questionnaire.js";
 interface PendingEffectPort {
   readonly held: Map<string, Held>; readonly book: ReturnType<typeof createPendingBook>;
   persist(batch: { readonly effects?: readonly { readonly id: string; readonly entry: Held }[]; readonly pendings?: readonly { readonly id: string; readonly held: HeldPending }[] }): Promise<void>;
@@ -31,11 +32,15 @@ interface PendingEffectPort {
   rejectIfReviewUnavailable(entry: Held): Promise<void>;
   readonly remembered: Pick<RememberedRules, 'applyRemember'>;
   /** 这一笔用的是 App 的哪条授权（「允许并记住」交给 App 记下后交回的编号）。 */
-  noteGrant(id: string, grantId: string): void;
+  noteGrant(id: string, grantId: string): Promise<void>;
 }
 /** Linked pending/effect transitions commit atomically through the chain's sole persistence port. */
 export class PendingEffects {
-  constructor(private readonly port: PendingEffectPort, private readonly newId: () => string) { }
+  constructor(
+    private readonly port: PendingEffectPort,
+    private readonly newId: () => string,
+    private readonly questionnaireLimits?: QuestionnaireLimits,
+  ) { }
   linkedEffect = (pending: HeldPending): { id: string; entry: Held } | undefined => {
     const { held } = this.port;
     const effectId = pending.effectRef?.id;
@@ -64,7 +69,7 @@ export class PendingEffects {
       await this.expireLinked(now);
       throw createPrologueError("PENDING_EXPIRED", "This pending is expired; answering it changes nothing.");
     }
-    const answered = answerHeldPending(entry, answer, now, this.newId);
+    const answered = answerHeldPending(entry, answer, now, this.newId, this.questionnaireLimits);
     const linked = entry.kind === "effect-approval" ? this.linkedEffect(entry) : undefined;
     if (entry.kind === "effect-approval") {
       if (linked === undefined || linked.entry.pendingRef?.id !== ref.id) {
@@ -115,20 +120,28 @@ export class PendingEffects {
     if (answered.reopened !== undefined) {
       book.install(answered.reopened.id, answered.reopened.held);
     }
-    // 「记住」没记成（说不出是谁、没有稳定根、这类动作没有目标）就只批这一次：审批结果照实说 `once`。
+    // 「记住」没记成（说不出是谁、没有稳定根、这类动作没有目标、或记账失败）就只批这一次：审批结果照实说 `once`。
     let lifespan = answered.outcome.lifespan;
+    let authorized = answered.outcome.authorized;
     if (linked !== undefined && nextEffect !== undefined) {
       held.set(linked.id, nextEffect);
       if (answered.outcome.authorized) {
-        lifespan = remembered.applyRemember(nextEffect, answered.outcome.remember, now.wallTimeMs, (grantId) => noteGrant(linked.id, grantId));
+        lifespan = await remembered.applyRemember(nextEffect, answered.outcome.remember, now.wallTimeMs, (grantId) => noteGrant(linked.id, grantId));
+      }
+      const current = held.get(linked.id) ?? nextEffect;
+      if (authorized && current.state !== "authorized") {
+        authorized = false;
+        lifespan = undefined;
       }
       if (answered.reopened === undefined) {
-        wake(linked.id, view(linked.id, nextEffect));
+        wake(linked.id, view(linked.id, current));
       }
     }
+    const { lifespan: _initialLifespan, ...restOutcome } = answered.outcome;
     return {
       pending: viewPending(ref.id, answered.held),
-      ...answered.outcome,
+      ...restOutcome,
+      authorized,
       ...(lifespan === undefined ? {} : { lifespan }),
       ...(answered.reopened === undefined
         ? {}

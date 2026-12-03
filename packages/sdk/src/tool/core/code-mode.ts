@@ -323,8 +323,13 @@ export async function runCodeScript(input: {
     }
   };
 
+  let value: unknown;
   try {
     await walk(plan, undefined);
+    value =
+      input.script.result === undefined
+        ? last
+        : resolve(input.script.result, results, undefined, "result");
   } catch (error) {
     if (error instanceof Stopped) {
       return Object.freeze({
@@ -338,10 +343,6 @@ export async function runCodeScript(input: {
     throw error;
   }
 
-  const value =
-    input.script.result === undefined
-      ? last
-      : resolve(input.script.result, results, undefined, "result");
   const text = typeof value === "string" ? value : JSON.stringify(value ?? null);
   /*
    * **超限截字，不抛错。** 抛错的话前面那几次真副作用的回执跟着丢掉，模型看到「脚本失败了」会照着重做一遍。

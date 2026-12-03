@@ -48,7 +48,7 @@ export function openNodeLog(input: {
     readonly resolve: (receipt: LogAppendReceipt) => void;
     readonly reject: (error: unknown) => void;
   }[] = [];
-  let flushing = false;
+  let flushing: Promise<void> | undefined;
 
   const assertOpen = (): void => {
     if (closed) {
@@ -57,7 +57,6 @@ export function openNodeLog(input: {
   };
 
   const flush = async (): Promise<void> => {
-    flushing = true;
     try {
       while (pending.length > 0) {
         const batch = pending.splice(0);
@@ -109,7 +108,7 @@ export function openNodeLog(input: {
         }
       }
     } finally {
-      flushing = false;
+      flushing = undefined;
     }
   };
 
@@ -132,7 +131,7 @@ export function openNodeLog(input: {
       const receipt = new Promise<LogAppendReceipt>((resolve, reject) => {
         pending.push({ line, resolve, reject });
       });
-      if (!flushing) void flush();
+      flushing ??= flush();
       return receipt;
     },
 
@@ -175,8 +174,11 @@ export function openNodeLog(input: {
     },
 
     async close(): Promise<void> {
-      // 已经关掉的再关一次不是错误。
+      // 已经关掉的再关一次不是错误；等待在途 flush 落定，确保返回后零后台写盘。
       closed = true;
+      while (flushing !== undefined) {
+        await flushing;
+      }
     },
   };
 }

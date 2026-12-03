@@ -35,8 +35,12 @@ interface DispatchState {
   enqueue<T>(work: () => Promise<T>): Promise<T>;
   persist(batch: { readonly effects?: readonly { readonly id: string; readonly entry: Held }[] }): Promise<void>;
   assertScope(id: string, request: object): void;
+  /** 这一笔所靠的 App 授权是否已被撤销。 */
+  isRevoked(entry: Held): boolean;
   /** 动手前最后一道：这一笔所靠的 App 授权在派出途中被撤了就拒，零执行。 */
   assertGranted(entry: Held): void;
+  /** 本笔进入 `dispatching` 后的进程内观测通知（供 ToolInvoker 追踪 ownerGated 写入状态）。 */
+  onDispatched?(id: string, entry: Held): void;
   /** 现在不许派的原因（装配根给的 `dispatchHold`）；`undefined` 就是可以派。 */
   holdReason(id: string, entry: Held): string | undefined;
   /** 已知的结果（重试过一次）仍没落上盘：报出去，不吞。 */
@@ -109,10 +113,13 @@ export class EffectDispatch {
     const loaded = load(ref);
     assertScope(loaded.id, request);
     this.rejectUnlessDispatchable(loaded.entry);
-    const stillGood = await recheck(view(loaded.id, loaded.entry));
+    const stillGood = this.state.isRevoked(loaded.entry)
+      ? false
+      : await recheck(view(loaded.id, loaded.entry));
     await enqueue(async () => {
       const { id, entry } = load(ref);
       this.rejectUnlessDispatchable(entry);
+      this.state.assertGranted(entry);
       assertScope(id, request);
       if (!stillGood) {
         const failed: Held = { ...entry, state: "failed" };
@@ -137,6 +144,7 @@ export class EffectDispatch {
       const next: Held = { ...entry, state: "dispatching", dispatches: entry.dispatches + 1 };
       await persist({ effects: [{ id, entry: next }] });
       held.set(id, next);
+      this.state.onDispatched?.(id, next);
     });
 
     const { id, entry } = load(ref);
@@ -168,6 +176,13 @@ export class EffectDispatch {
 
     let permit: DispatchPermit | undefined;
     try {
+      assertScope(id, request);
+      this.state.assertGranted(load(ref).entry);
+    } catch (error) {
+      await rememberResult("failed");
+      throw error;
+    }
+    try {
       permit = await this.authority?.openDispatch({
         fingerprint: entry.proposal.inputFingerprint,
         policyReceipt: id,
@@ -184,7 +199,8 @@ export class EffectDispatch {
       await run(view(id, load(ref).entry));
     } catch (error) {
       const code = (error as { code?: unknown } | undefined)?.code;
-      const unknown = code === "EFFECT_RECONCILE_REQUIRED";
+      // 非只读副作用在已派出后遭遇工具超时：结果真未知，进入对账且不在 Host 侧错收为 failed（底线 #3）。
+      const unknown = code === "EFFECT_RECONCILE_REQUIRED" || code === "TOOL_TIMEOUT";
       await rememberResult(unknown ? unknownOutcome(entry) : "failed");
       // 收成 `failed` 的（含读的「结果未知」）都在 Host 那边收口成失败，那一行不停在 `unknown`；真未知的写不收，留给对账。
       if (permit !== undefined && (!unknown || unknownOutcome(entry) === "failed")) {
@@ -233,7 +249,9 @@ export class EffectDispatch {
      * 那一行早已由别的路收过口（带回执的成功、已知没发生），就按 Host 的事实收，不盖章。
      */
     const settled = this.authority === undefined
-      ? (byPerson ? { state: "not-dispatched" as const, receiptId: undefined, ok: undefined } : undefined)
+      ? (byPerson || proof.kind === "known-not-happened"
+        ? { state: "not-dispatched" as const, receiptId: undefined, ok: undefined }
+        : undefined)
       : await this.authority.settleDispatch({ fingerprint: entry.proposal.inputFingerprint, proof });
     if (settled === undefined || settled.state === "unknown") {
       return view(id, held.get(id) ?? entry);

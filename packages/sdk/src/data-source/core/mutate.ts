@@ -15,8 +15,17 @@ import {
 } from "../../kernel/core/index.js";
 import type { ResourceStore } from "../../resource/core/index.js";
 import { publishBlock } from "./query.js";
-import { isDefiniteStatementError, redactDriverError, type DataSourceRegistry, type QueryValue } from "./registry.js";
-import { assertParameterised, explainParts, leadingVerb, withStatementWrites, WRITE_VERBS } from "./statement.js";
+import { isDefiniteStatementError, redactDriverError, type DataSourceRegistry, type QueryValue, type SqlDialect } from "./registry.js";
+import {
+  assertParameterised,
+  explainParts,
+  extractPostgresAsBodies,
+  extractPostgresDynamicSqlBodies,
+  leadingVerb,
+  skeletonOf,
+  withStatementWrites,
+  WRITE_VERBS,
+} from "./statement.js";
 
 /**
  * 对外部库发出一条会改行的语句。
@@ -74,21 +83,99 @@ const DESTRUCTIVE_VERBS: readonly string[] = [
 /** 带一段以后才执行的语句体的 `CREATE`：事件、规则、触发器、存储过程、函数。 */
 const CREATE_WITH_BODY = new Set(["event", "rule", "trigger", "procedure", "function"]);
 
+/** 嵌套 Postgres `AS` 函数体 / `EXECUTE` / `DO` 解析深度上界（超深 fail-closed 判 destructive）。 */
+const MAX_POSTGRES_BODY_DEPTH = 8;
+
 /**
- * `CREATE EVENT|RULE|TRIGGER|PROCEDURE|FUNCTION` 按语句体里最危险的那个动词分：体里有 `DROP` 就是破坏性，
- * 有改行动词就是改行。`DO` 在这里是语法（`ON SCHEDULE … DO …`、`AS ON … DO INSTEAD …`），不算动词。
+ * `CREATE [OR REPLACE] [TEMP|TEMPORARY|CONSTRAINT|DEFINER = ...] EVENT|RULE|TRIGGER|PROCEDURE|FUNCTION`
+ * 按语句体里最危险的那个动词分：体里有 `DROP` 就是破坏性，有改行动词就是改行。
+ * 只在 `CREATE` 紧跟合法修饰符后出现对象种类关键字时才触发——`CREATE TABLE audit (id INT, event TEXT, copy INT)`
+ * 里的列名 `event` / `copy` 不会误判。Postgres 的 `AS $$...$$` / `AS '...'` 函数体及其内部嵌套 `EXECUTE` / `DO`
+ * 也会一并拆开扫描，不误扫参数 `DEFAULT '...'` 或 `copy1` 等带数字标识符。
+ * `DO` 在这里是语法（`ON SCHEDULE … DO …`、`AS ON … DO INSTEAD …`、`ON CONFLICT DO …`），不算动词。
  */
-function createBodyShape(skeleton: string): MutationShape | undefined {
-  const words = (skeleton.match(/[A-Za-z_]+/g) ?? []).map((word) => word.toLowerCase());
-  const kindAt = words.findIndex((word) => CREATE_WITH_BODY.has(word));
-  if (kindAt < 0) return undefined;
-  const body = words.slice(kindAt + 1);
-  if (body.some((word) => word !== "do" && DESTRUCTIVE_VERBS.includes(word))) return "destructive";
-  if (body.some((word) => WRITE_VERBS.includes(word))) return "row";
+function createBodyShape(skeleton: string, statement: string, dialect: SqlDialect): MutationShape | undefined {
+  const tokens: { readonly text: string; readonly lower: string; readonly index: number }[] = [];
+  for (const hit of skeleton.matchAll(/[A-Za-z0-9_.$%-]+|[=@()]/g)) {
+    const text = hit[0];
+    tokens.push({ text, lower: text.toLowerCase(), index: hit.index ?? 0 });
+  }
+  if (tokens[0]?.lower !== "create") return undefined;
+  let i = 1;
+  while (i < tokens.length) {
+    const word = tokens[i]!.lower;
+    if (word === "or" && tokens[i + 1]?.lower === "replace") {
+      i += 2;
+      continue;
+    }
+    if (word === "temp" || word === "temporary" || word === "constraint") {
+      i += 1;
+      continue;
+    }
+    if (word === "definer") {
+      i += 1;
+      if (tokens[i]?.text === "=") i += 1;
+      if (tokens[i]?.lower === "current_user") {
+        i += 1;
+        if (tokens[i]?.text === "(" && tokens[i + 1]?.text === ")") i += 2;
+      } else {
+        if (
+          i < tokens.length &&
+          tokens[i]!.text !== "@" &&
+          (!CREATE_WITH_BODY.has(tokens[i]!.lower) || tokens[i + 1]?.text === "@")
+        ) {
+          i += 1;
+        }
+        if (tokens[i]?.text === "@") {
+          i += 1;
+          if (
+            i < tokens.length &&
+            (!CREATE_WITH_BODY.has(tokens[i]!.lower) || CREATE_WITH_BODY.has(tokens[i + 1]?.lower ?? ""))
+          ) {
+            i += 1;
+          }
+        }
+      }
+      continue;
+    }
+    break;
+  }
+  const kindToken = tokens[i];
+  if (kindToken === undefined || !CREATE_WITH_BODY.has(kindToken.lower)) return undefined;
+  const tail = skeleton.slice(kindToken.index + kindToken.text.length);
+  const bodyWords: string[] = (tail.match(/[A-Za-z_][A-Za-z0-9_$]*/g) ?? []).map((word) => word.toLowerCase());
+  if (dialect === "postgres" && (kindToken.lower === "function" || kindToken.lower === "procedure")) {
+    const asBodies = extractPostgresAsBodies(statement);
+    const seedBodies = asBodies.length > 0 ? asBodies : extractPostgresDynamicSqlBodies(statement);
+    const queue: { readonly body: string; readonly depth: number }[] = seedBodies.map((body) => ({ body, depth: 0 }));
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      let bodySkeleton: string;
+      try {
+        bodySkeleton = skeletonOf(current.body, dialect);
+      } catch {
+        bodySkeleton = current.body;
+      }
+      for (const word of bodySkeleton.match(/[A-Za-z_][A-Za-z0-9_$]*/g) ?? []) {
+        bodyWords.push(word.toLowerCase());
+      }
+      const nested = extractPostgresDynamicSqlBodies(current.body);
+      if (nested.length > 0) {
+        if (current.depth >= MAX_POSTGRES_BODY_DEPTH) {
+          return "destructive";
+        }
+        for (const inner of nested) {
+          queue.push({ body: inner, depth: current.depth + 1 });
+        }
+      }
+    }
+  }
+  if (bodyWords.some((word) => word !== "do" && DESTRUCTIVE_VERBS.includes(word))) return "destructive";
+  if (bodyWords.some((word) => WRITE_VERBS.includes(word))) return "row";
   return "unknown";
 }
 
-function shapeOf(skeleton: string): MutationShape {
+function shapeOf(skeleton: string, statement: string, dialect: SqlDialect): MutationShape {
   const first = leadingVerb(skeleton);
   if (DESTRUCTIVE_VERBS.includes(first)) {
     return "destructive";
@@ -96,10 +183,10 @@ function shapeOf(skeleton: string): MutationShape {
   if (first === "explain") {
     // `EXPLAIN ANALYZE DELETE …` 真的删：按内句分。不执行的 EXPLAIN 什么都不动。
     const { executes, inner } = explainParts(skeleton);
-    return executes && inner !== "" ? shapeOf(inner) : "unknown";
+    return executes && inner !== "" ? shapeOf(inner, statement, dialect) : "unknown";
   }
   if (first === "create") {
-    return createBodyShape(skeleton) ?? "unknown";
+    return createBodyShape(skeleton, statement, dialect) ?? "unknown";
   }
   if (WRITE_VERBS.includes(first)) {
     return "row";
@@ -180,9 +267,20 @@ export interface MutationDeps {
 
 /** 准备一笔改写要落下的东西。派出时要原样再用一遍。 */
 interface Prepared {
+  readonly effectRef: ExactRef<"effect">;
   readonly request: MutationRequest;
   readonly preview: DataSourceMutationPreview;
 }
+
+/** 同一条链上已终态改写记录的留存窗口，防止长会话无限攒内存，同时保留近期重放语义。 */
+const MAX_RETAINED_MUTATIONS = 256;
+
+const SETTLED_MUTATION_STATES: ReadonlySet<EffectState> = new Set([
+  "completed",
+  "failed",
+  "denied",
+  "cancelled",
+]);
 
 /**
  * 准备过的那几笔，按链分账。
@@ -200,6 +298,17 @@ function bookOf(chain: EffectChain): Map<string, Prepared> {
   const fresh = new Map<string, Prepared>();
   prepared.set(chain, fresh);
   return fresh;
+}
+
+function pruneBook(book: Map<string, Prepared>, chain: EffectChain): void {
+  if (book.size <= MAX_RETAINED_MUTATIONS) return;
+  for (const [id, entry] of book) {
+    if (book.size <= MAX_RETAINED_MUTATIONS) break;
+    const state = chain.get(entry.effectRef)?.state;
+    if (state === undefined || SETTLED_MUTATION_STATES.has(state)) {
+      book.delete(id);
+    }
+  }
 }
 
 /**
@@ -241,7 +350,7 @@ export async function prepareMutation(
   });
   deps.registry.assertFresh(frozenRequest.ref, frozenRequest.fingerprint);
 
-  const shape = shapeOf(skeleton);
+  const shape = shapeOf(skeleton, frozenRequest.statement, source.dialect);
   const touchesEveryRow = shape === "row" && !/\bwhere\b/i.test(skeleton);
   let estimate: { readonly rows?: number; readonly tables?: readonly string[] } = {};
   if (typeof driver.explain === "function") {
@@ -319,8 +428,9 @@ export async function prepareMutation(
   );
   const book = bookOf(deps.chain);
   if (!book.has(effect.ref.id)) {
-    book.set(effect.ref.id, { request: frozenRequest, preview });
+    book.set(effect.ref.id, { effectRef: Object.freeze({ ...effect.ref }), request: frozenRequest, preview });
   }
+  pruneBook(book, deps.chain);
   return { effect, decision: effect.decision, preview };
 }
 
@@ -398,9 +508,10 @@ export async function runMutation(
             throw createPrologueError("DATA_SOURCE_MUTATE_FAILED", rejected);
           }
           // 断线、超时、认不出的错：**结果未知**，进对账，不自动重放。
+          const safeDetail = redactDriverError(error);
           throw createPrologueError(
             "EFFECT_RECONCILE_REQUIRED",
-            `That mutation's outcome is unknown: ${(error as { message?: string } | undefined)?.message ?? ""}`,
+            `That mutation's outcome is unknown: ${safeDetail}`,
           );
         }
         if (effect.state === "rejected") {
@@ -421,6 +532,7 @@ export async function runMutation(
         done = { rows: effect.rows, bodyRef: body };
       },
     });
+    pruneBook(bookOf(deps.chain), deps.chain);
     return {
       effectRef,
       state: receipt.state,
@@ -438,6 +550,7 @@ export async function runMutation(
      * 码），而这两者差的是「能不能再来一次」。
      */
     const after = deps.chain.get(effectRef);
+    pruneBook(bookOf(deps.chain), deps.chain);
     return {
       effectRef,
       state: after?.state ?? "failed",

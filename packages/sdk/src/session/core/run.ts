@@ -354,7 +354,11 @@ export function startRun(input: RunStartInput): Run {
           if (!listeners.has(listener)) {
             continue;
           }
-          listener(outward);
+          try {
+            listener(outward);
+          } catch {
+            // 单个订阅者回调抛错不得阻断其余订阅者或中断事件推进。
+          }
         }
       }
     } finally {
@@ -576,13 +580,24 @@ export function startRun(input: RunStartInput): Run {
     let recorded = false;
     const recordUsage = async (): Promise<void> => {
       if (handle === undefined || recorded) return;
+      recorded = true;
       const receipt = reportedUsage ?? {
         ...unknownUsage(),
         input: estimateTokens(wired.body.byteLength),
         output: estimateTokens(frameBytes),
       };
-      input.usage.record(receipt, (await input.host.readClock()).wallTimeMs);
-      recorded = true;
+      let wallTimeMs: number | undefined;
+      try {
+        wallTimeMs = (await input.host.readClock()).wallTimeMs;
+      } catch {
+        wallTimeMs = undefined;
+      }
+      try {
+        input.usage.record(receipt, wallTimeMs);
+      } catch {
+        // 用量记账失败不得吞掉或阻断 Run 终态发射，但也不谎报 usage-recorded。
+        return;
+      }
       emit({ type: "usage-recorded", callId: handle.id, receipt });
     };
     try {
@@ -613,7 +628,9 @@ export function startRun(input: RunStartInput): Run {
       });
       wired.parser.finish(outcome);
       // 取消可能发生在真正派出前；Host 是派出事实的主人。
-      if (outcome === "completed" || frameBytes > 0 || (await input.host.inspectModelNetwork(handle)).dispatched) {
+      const dispatched = outcome === "completed" || frameBytes > 0
+        || (await input.host.inspectModelNetwork(handle).catch(() => undefined))?.dispatched === true;
+      if (dispatched) {
         await recordUsage();
       }
     } catch (error) {
@@ -621,17 +638,26 @@ export function startRun(input: RunStartInput): Run {
         const inspected = await input.host.inspectModelNetwork(handle).catch(() => undefined);
         if (frameBytes > 0 || inspected?.dispatched === true) await recordUsage();
       }
-      if (cancelRequested) wired.parser.finish("cancelled");
-      else wired.parser.fail(mapNetworkError(error));
+      if (terminalEvent === undefined) {
+        if (cancelRequested) wired.parser.finish("cancelled");
+        else wired.parser.fail(mapNetworkError(error));
+      }
     } finally {
       handleId = undefined;
       if (terminalEvent?.type === "completed" && input.start.params?.structured?.schema && input.start.params.structured.mode !== "none") {
         try { checkLocalStructure(structuredText, input.start.params.structured.schema); }
         catch (error) { terminalEvent = { type: "failed", error: errorFromUnknown(error) }; }
       }
-      if (terminalEvent !== undefined) emit(terminalEvent);
+      if (terminalEvent !== undefined) {
+        emit(terminalEvent);
+      } else if (!isTerminalRunState(state) && !sealed) {
+        emit(cancelRequested ? { type: "cancelled" } : {
+          type: "failed",
+          error: createPrologueError("MODEL_NETWORK_FAILED", "The model run ended without a terminal event."),
+        });
+      }
     }
-  })();
+  })().catch(() => undefined);
 
   input.onSealable?.(async () => {
     sealed = true;

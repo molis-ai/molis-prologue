@@ -1,5 +1,6 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import { validateExternal, type ConditionCheckers } from "./external-checks.js";
+import { isSafeRegexSource } from "./safe-regex.js";
 import { judgeWait, type WaitSources, type WaitLimits, type HeldWait, type WaitCondition, type ConditionObservation, type WaitState } from "./waits.js";
 const invalid = (message: string): never => { throw createPrologueError("WAIT_CONDITION_INVALID", message); };
 const STEP_NEEDS_RECONCILIATION = "the step needs reconciliation";
@@ -144,8 +145,12 @@ function createObserver(sources: WaitSources) {
         const task = sources.command(condition.task);
         if (task === undefined) return { status: "unknown", atMs: nowMs, note: `background command ${condition.task} is no longer known` };
         if (condition.until === "output") {
-          const seen = condition.errCursor === undefined ? await sources.commandOutput(condition.task, condition.cursor ?? 0, pattern(condition.match))
-            : await sources.commandOutput(condition.task, condition.cursor ?? 0, pattern(condition.match), condition.errCursor);
+          const compiled = condition.match === undefined ? undefined : pattern(condition.match);
+          if (condition.match !== undefined && compiled === undefined) {
+            return { status: "failed", atMs: nowMs, note: "match regular expression is invalid or unsafe" };
+          }
+          const seen = condition.errCursor === undefined ? await sources.commandOutput(condition.task, condition.cursor ?? 0, compiled)
+            : await sources.commandOutput(condition.task, condition.cursor ?? 0, compiled, condition.errCursor);
           if (seen?.matched !== undefined && (condition.match !== undefined || seen.text.length > 0)) {
             return { status: "satisfied", atMs: nowMs, note: bounded(condition.match === undefined ? "printed output" : `matched: ${seen.matched}`) };
           }
@@ -172,6 +177,6 @@ function createObserver(sources: WaitSources) {
 }
 
 function pattern(match: string | undefined): RegExp | undefined {
-  if (match === undefined) return undefined;
+  if (match === undefined || !isSafeRegexSource(match)) return undefined;
   try { return new RegExp(match); } catch { return undefined; }
 }

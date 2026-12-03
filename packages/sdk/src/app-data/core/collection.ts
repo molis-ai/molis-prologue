@@ -1,4 +1,4 @@
-import { bytesToLatin1, createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, redactPublicText, stableStringify, type ExactRef } from "../../kernel/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 
 /**
@@ -150,7 +150,20 @@ interface Registered {
  */
 export const MAX_REMEMBERED_OPERATIONS = 4096;
 
-/** One admission path for single and batch writes; snapshot validated metadata before awaiting I/O. */
+const UTF8_ENCODER = new TextEncoder();
+
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  try {
+    const digest = await crypto.subtle.digest("SHA-256", copy);
+    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  } finally {
+    copy.fill(0);
+  }
+}
+
+/** One admission path for single and batch writes; snapshot validated metadata and body before awaiting I/O. */
 function checkedWrite(entry: Registered, input: WriteInput): WriteInput {
   assertHeaderIsSafe(input.header);
   if (entry.input.sensitivity === "header-only" && input.body !== undefined) {
@@ -159,7 +172,13 @@ function checkedWrite(entry: Registered, input: WriteInput): WriteInput {
       `Collection "${entry.input.id}" is header-only; it has no place to put an encrypted body.`,
     );
   }
-  return { ...input, header: structuredClone(input.header) };
+  const headerCopy = structuredClone(input.header);
+  const bodyCopy = input.body === undefined ? undefined : new Uint8Array(input.body);
+  return {
+    ...input,
+    header: headerCopy,
+    ...(bodyCopy === undefined ? {} : { body: bodyCopy }),
+  };
 }
 
 export interface CollectionRegistry {
@@ -226,70 +245,103 @@ export function createCollectionRegistry(deps: {
   };
 
   /**
-   * 写路径的幂等账：操作标识 → 内容指纹 + 那一次的结果。
+   * 写路径的幂等账：`<collectionId>\0<operationId>` → 内容 SHA-256 摘要 + 那一次的结果。
    *
-   * 只活在进程内：这一档挡的是**同一次操作被重发**（网络抖动、
-   * 用户点两下），而那都是一次会话里的事。跨重启的幂等由调用方的
-   * 版本号管——`expectedVersion` 本来就答得了「这一版是不是我以为的
-   * 那一版」。
+   * 只留 64 字节摘要，不把加密正文或头原文留在内存；按集合分桶并串行化同键并发写。
+   * 只活在进程内：跨重启的幂等由调用方的 `expectedVersion` 条件提交管。
    */
   const operations = new Map<string, { fingerprint: string; result: RecordHeader }>();
-  const remember = (operationId: string, fingerprint: string, result: RecordHeader): void => {
-    operations.set(operationId, { fingerprint, result });
+  const operationKey = (collectionId: string, operationId: string): string => `${collectionId}\u0000${operationId}`;
+  const remember = (key: string, fingerprint: string, result: RecordHeader): void => {
+    operations.set(key, { fingerprint, result });
     for (const oldest of operations.keys()) {
       if (operations.size <= MAX_REMEMBERED_OPERATIONS) break;
       operations.delete(oldest);
     }
   };
 
-  /**
-   * 一笔写的内容指纹。同一个操作标识配不同内容是冲突，不是重发。
-   * 正文按 base64 进指纹：逐字节展开成数字数组会把几兆的正文吹成几十兆的字符串。
-   */
-  const contentOf = (entry: Registered, input: WriteInput): string =>
-    JSON.stringify([
-      entry.input.id,
-      input.id,
-      input.expectedVersion,
-      input.header,
-      input.body === undefined ? null : btoa(bytesToLatin1(input.body)),
-    ]);
-
-  const write = async (entry: Registered, input: WriteInput): Promise<RecordHeader> => {
-    input = checkedWrite(entry, input);
-    if (input.operationId !== undefined) {
-      const held = operations.get(input.operationId);
-      if (held !== undefined) {
-        if (held.fingerprint !== contentOf(entry, input)) {
-          // 同一把钥匙开两扇门。**这是冲突，不是「又写一次」。**
-          throw createPrologueError(
-            "APPDATA_COLLECTION_CONFLICT",
-            `Operation "${input.operationId}" was already used with different content.`,
-          );
-        }
-        // 同标识同内容：**回放原结果，落盘次数为零**。
-        return held.result;
-      }
-    }
-
-    /*
-     * 写进去的就是**当前形状**：头上盖当前形状版本号。App 写的头按当前形状
-     * 给——盘上那一行原来是什么形状不拦这一笔（旧行可以直接用新形状覆写）。
-     */
-    // 头和加密体**一次提交**。Host 那边加密不可用就整次失败——
-    // 不会留下「头在、正文没有」的悬挂让人以为对象还在。
-    const record = await deps.store.commit({
-      kind: entry.input.id,
-      id: input.id,
-      expectedVersion: input.expectedVersion,
-      metadata: { [SHAPE_KEY]: entry.input.shapeVersion, [HEADER_KEY]: input.header },
-      ...(input.body === undefined ? {} : { secureBody: input.body }),
+  /** 同 `(collection, operationId)` 串行，消除并发重试竞态双写；批量按排序键依次占道，避免死锁。 */
+  const lanes = new Map<string, Promise<void>>();
+  const serially = <T>(key: string, task: () => Promise<T>): Promise<T> => {
+    const run = (lanes.get(key) ?? Promise.resolve()).then(task);
+    const tail = run.then(() => undefined, () => undefined);
+    lanes.set(key, tail);
+    void tail.then(() => {
+      if (lanes.get(key) === tail) lanes.delete(key);
     });
-    const row = toRow(entry, record);
-    if (input.operationId !== undefined) {
-      remember(input.operationId, contentOf(entry, input), row);
+    return run;
+  };
+  const withLanes = <T>(keys: readonly string[], task: () => Promise<T>): Promise<T> => {
+    const unique = [...new Set(keys)].sort();
+    const enter = (at: number): Promise<T> =>
+      at >= unique.length ? task() : serially(unique[at]!, () => enter(at + 1));
+    return enter(0);
+  };
+
+  /**
+   * 一笔写的内容摘要（SHA-256 hex）。同一个操作标识配不同内容是冲突，不是重发。
+   * 正文先取摘要并立即清零副本，不把明文/base64 常驻内存。
+   */
+  const contentOf = async (entry: Registered, input: WriteInput): Promise<string> => {
+    const bodyDigest = input.body === undefined ? null : await sha256Hex(input.body);
+    return sha256Hex(
+      UTF8_ENCODER.encode(
+        stableStringify([
+          entry.input.id,
+          input.id,
+          input.expectedVersion,
+          input.header,
+          bodyDigest,
+        ]),
+      ),
+    );
+  };
+
+  const write = async (entry: Registered, rawInput: WriteInput): Promise<RecordHeader> => {
+    const input = checkedWrite(entry, rawInput);
+    try {
+      const commitOne = async (): Promise<RecordHeader> => {
+        /*
+         * 写进去的就是**当前形状**：头上盖当前形状版本号。App 写的头按当前形状
+         * 给——盘上那一行原来是什么形状不拦这一笔（旧行可以直接用新形状覆写）。
+         */
+        // 头和加密体**一次提交**。Host 那边加密不可用就整次失败——
+        // 不会留下「头在、正文没有」的悬挂让人以为对象还在。
+        const record = await deps.store.commit({
+          kind: entry.input.id,
+          id: input.id,
+          expectedVersion: input.expectedVersion,
+          metadata: { [SHAPE_KEY]: entry.input.shapeVersion, [HEADER_KEY]: input.header },
+          ...(input.body === undefined ? {} : { secureBody: input.body }),
+        });
+        return toRow(entry, record);
+      };
+
+      if (input.operationId === undefined) {
+        return await commitOne();
+      }
+      const opKey = operationKey(entry.input.id, input.operationId);
+      const fingerprint = await contentOf(entry, input);
+      return await serially(opKey, async () => {
+        const held = operations.get(opKey);
+        if (held !== undefined) {
+          if (held.fingerprint !== fingerprint) {
+            // 同一把钥匙开两扇门。**这是冲突，不是「又写一次」。**
+            throw createPrologueError(
+              "APPDATA_COLLECTION_CONFLICT",
+              `Operation "${input.operationId}" was already used with different content.`,
+            );
+          }
+          // 同标识同内容：**回放原结果，落盘次数为零**。
+          return held.result;
+        }
+        const row = await commitOne();
+        remember(opKey, fingerprint, row);
+        return row;
+      });
+    } finally {
+      input.body?.fill(0);
     }
-    return row;
   };
 
   return {
@@ -392,7 +444,7 @@ export function createCollectionRegistry(deps: {
               // **一行读不懂不该让整张表列不出来。**记下来，放到一边。
               quarantined.push({
                 id: record.id,
-                why: (error as { message?: string }).message ?? "unreadable",
+                why: redactPublicText((error as { message?: string }).message ?? "unreadable"),
               });
             }
           }
@@ -403,19 +455,105 @@ export function createCollectionRegistry(deps: {
           };
         },
 
-        async writeBatch(inputs): Promise<readonly RecordHeader[]> {
-          inputs = inputs.map(input => checkedWrite(entry, input));
-          // 校验全过之后才提交。**一条不合格就零变化。**
-          const records = await deps.store.commitBatch(
-            inputs.map((input) => ({
-              kind: entry.input.id,
-              id: input.id,
-              expectedVersion: input.expectedVersion,
-              metadata: { [SHAPE_KEY]: entry.input.shapeVersion, [HEADER_KEY]: input.header },
-              ...(input.body === undefined ? {} : { secureBody: input.body }),
-            })),
-          );
-          return records.map((record) => toRow(entry, record));
+        async writeBatch(rawInputs): Promise<readonly RecordHeader[]> {
+          const inputs: WriteInput[] = [];
+          try {
+            for (const raw of rawInputs) {
+              inputs.push(checkedWrite(entry, raw));
+            }
+            const prepared = await Promise.all(
+              inputs.map(async (input) => {
+                if (input.operationId === undefined) {
+                  return { input, opKey: undefined, fingerprint: undefined };
+                }
+                return {
+                  input,
+                  opKey: operationKey(entry.input.id, input.operationId),
+                  fingerprint: await contentOf(entry, input),
+                };
+              }),
+            );
+            const opKeys = prepared
+              .map((one) => one.opKey)
+              .filter((one): one is string => one !== undefined);
+            return await withLanes(opKeys, async () => {
+              const seenInBatch = new Map<string, { readonly fingerprint: string; readonly commitAt: number }>();
+              const slots: (
+                | { readonly kind: "replayed"; readonly row: RecordHeader }
+                | { readonly kind: "commit"; readonly commitAt: number }
+              )[] = [];
+              const toCommit: {
+                readonly input: WriteInput;
+                readonly opKey: string | undefined;
+                readonly fingerprint: string | undefined;
+              }[] = [];
+
+              // 校验并核对整批幂等账后再提交。**一条冲突就零变化。**
+              for (const item of prepared) {
+                if (item.opKey !== undefined && item.fingerprint !== undefined) {
+                  const held = operations.get(item.opKey);
+                  if (held !== undefined) {
+                    if (held.fingerprint !== item.fingerprint) {
+                      throw createPrologueError(
+                        "APPDATA_COLLECTION_CONFLICT",
+                        `Operation "${item.input.operationId}" was already used with different content.`,
+                      );
+                    }
+                    slots.push({ kind: "replayed", row: held.result });
+                    continue;
+                  }
+                  const duplicate = seenInBatch.get(item.opKey);
+                  if (duplicate !== undefined) {
+                    if (duplicate.fingerprint !== item.fingerprint) {
+                      throw createPrologueError(
+                        "APPDATA_COLLECTION_CONFLICT",
+                        `Operation "${item.input.operationId}" was repeated in the same batch with different content.`,
+                      );
+                    }
+                    slots.push({ kind: "commit", commitAt: duplicate.commitAt });
+                    continue;
+                  }
+                  const commitAt = toCommit.length;
+                  toCommit.push(item);
+                  seenInBatch.set(item.opKey, { fingerprint: item.fingerprint, commitAt });
+                  slots.push({ kind: "commit", commitAt });
+                } else {
+                  const commitAt = toCommit.length;
+                  toCommit.push(item);
+                  slots.push({ kind: "commit", commitAt });
+                }
+              }
+
+              const committedRows =
+                toCommit.length === 0
+                  ? []
+                  : (
+                      await deps.store.commitBatch(
+                        toCommit.map(({ input }) => ({
+                          kind: entry.input.id,
+                          id: input.id,
+                          expectedVersion: input.expectedVersion,
+                          metadata: { [SHAPE_KEY]: entry.input.shapeVersion, [HEADER_KEY]: input.header },
+                          ...(input.body === undefined ? {} : { secureBody: input.body }),
+                        })),
+                      )
+                    ).map((record) => toRow(entry, record));
+
+              for (let at = 0; at < toCommit.length; at += 1) {
+                const item = toCommit[at]!;
+                const row = committedRows[at]!;
+                if (item.opKey !== undefined && item.fingerprint !== undefined) {
+                  remember(item.opKey, item.fingerprint, row);
+                }
+              }
+
+              return slots.map((slot) => (slot.kind === "replayed" ? slot.row : committedRows[slot.commitAt]!));
+            });
+          } finally {
+            for (const input of inputs) {
+              input.body?.fill(0);
+            }
+          }
         },
       };
     },

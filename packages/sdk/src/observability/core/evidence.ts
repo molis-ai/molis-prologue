@@ -87,23 +87,39 @@ export interface EvidenceLedger {
   settle(claims: readonly EvidenceClaim[]): CompletionEvidence;
 }
 
+/** 单次 Run 证据账的 `L5` 防 OOM 窗口（保留最新记录，同时以布尔标保住 `settle()` 判定不丢真值）。 */
+const MAX_EVIDENCE_CHANGES = 10_000;
+const MAX_EVIDENCE_CHECKS = 1_000;
+
 export function createEvidenceLedger(): EvidenceLedger {
   const changes: ChangeEvidence[] = [];
   const checks: CheckEvidence[] = [];
+  let sawChange = false;
+  let sawCheck = false;
+  let sawCompletedCheck = false;
   /** 上一次按轮取走到哪。 */
   let turnCursor = 0;
 
   return {
     noteChange(receipt: PatchReceipt): void {
+      sawChange = true;
       changes.push({
         path: receipt.path,
         byteLength: receipt.byteLength,
         checkpointId: receipt.checkpointId,
         digest: receipt.digest,
       });
+      if (changes.length > MAX_EVIDENCE_CHANGES) {
+        changes.shift();
+        turnCursor = Math.max(0, turnCursor - 1);
+      }
     },
 
     noteCheck({ executable, argv, receipt, commandId, effectRef }): void {
+      sawCheck = true;
+      if (!receipt.timedOut && !receipt.cancelled && receipt.exitCode !== undefined) {
+        sawCompletedCheck = true;
+      }
       const stopReason =
         receipt.cancelled && (receipt.stopReason === "cancelled" || receipt.stopReason === "timed-out")
           ? receipt.stopReason
@@ -121,6 +137,9 @@ export function createEvidenceLedger(): EvidenceLedger {
         effectRef,
         ...(stopReason === undefined ? {} : { stopReason }),
       });
+      if (checks.length > MAX_EVIDENCE_CHECKS) {
+        checks.shift();
+      }
     },
 
     checksSoFar(): readonly CheckEvidence[] {
@@ -140,24 +159,20 @@ export function createEvidenceLedger(): EvidenceLedger {
     settle(claims: readonly EvidenceClaim[]): CompletionEvidence {
       const gaps: EvidenceGap[] = [];
 
-      if (claims.includes("changed-files") && changes.length === 0) {
+      if (claims.includes("changed-files") && !sawChange) {
         gaps.push({
           claim: "changed-files",
           why: "the task said it changed files but no write receipt exists",
         });
       }
       if (claims.includes("ran-checks")) {
-        if (checks.length === 0) {
+        if (!sawCheck) {
           // 声称测过但没有命令回执 → 未解决。不按模型说的话标完成。
           gaps.push({
             claim: "ran-checks",
             why: "the task said it ran checks but no command receipt exists",
           });
-        } else if (
-          checks.every(
-            (check) => check.timedOut || check.cancelled || check.exitCode === undefined,
-          )
-        ) {
+        } else if (!sawCompletedCheck) {
           // 跑了但一次都没跑完，也算没有可核对的结果。
           gaps.push({
             claim: "ran-checks",

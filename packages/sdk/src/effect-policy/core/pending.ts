@@ -330,6 +330,7 @@ export function createPendingBook(
         if (answered.reopened !== undefined) {
           held.set(answered.reopened.id, answered.reopened.held);
         }
+        changed();
         return {
           pending: view(ref.id, answered.held),
           ...answered.outcome,

@@ -14,6 +14,9 @@ export function mcpUriStillOffered(then: McpSnapshot, now: McpSnapshot, uri: str
     || now.truncated?.includes("resources") === true;
 }
 
+/** Upper bound on remembered resource-page tokens per runner to avoid unbounded memory growth. */
+const MAX_ISSUED_PAGES = 1_024;
+
 /** Only references issued by this runner can be paged; bytes remain in ResourceStore. */
 export function createMcpResourcePages(port: {
   readChunk(ref: ExactRef<"resource">, offset: number, length: number): Promise<{ bytes: Uint8Array; done: boolean }>;
@@ -30,7 +33,15 @@ export function createMcpResourcePages(port: {
     remember(held: {
       ref: ExactRef<"resource">; connection: string; uri: string; snapshot: McpSnapshot;
       mimeType: string | undefined; dropped: number;
-    }): void { issued.set(held.ref.id, held); },
+    }): void {
+      issued.delete(held.ref.id);
+      issued.set(held.ref.id, held);
+      while (issued.size > MAX_ISSUED_PAGES) {
+        const oldest = issued.keys().next().value;
+        if (oldest === undefined) break;
+        issued.delete(oldest);
+      }
+    },
     async read(request: {
       resource: string; connection: string; uri: string; snapshot: McpSnapshot;
       offset: number; maxBytes?: number;
@@ -39,11 +50,16 @@ export function createMcpResourcePages(port: {
       if (!held || held.connection !== request.connection || held.uri !== request.uri) {
         throw createPrologueError("MCP_NOT_CONNECTED", "This resource reference is not valid for this runner and connection. Start a new read explicitly; nothing was fetched.");
       }
+      issued.delete(request.resource);
+      issued.set(request.resource, held);
       if (!mcpUriStillOffered(held.snapshot, request.snapshot, request.uri)) {
         throw createPrologueError("MCP_NOT_CONNECTED", "That server no longer lists this resource; nothing was fetched.");
       }
       const totalBytes = port.byteLength(held.ref);
-      if (totalBytes === undefined) throw createPrologueError("RESOURCE_NOT_PUBLISHED", "This MCP resource is no longer available; nothing was fetched.");
+      if (totalBytes === undefined) {
+        issued.delete(request.resource);
+        throw createPrologueError("RESOURCE_NOT_PUBLISHED", "This MCP resource is no longer available; nothing was fetched.");
+      }
       if (!Number.isSafeInteger(request.offset) || request.offset < 0 || request.offset > totalBytes
           || (request.maxBytes !== undefined && (!Number.isSafeInteger(request.maxBytes) || request.maxBytes < 4))) {
         throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Use a returned byte offset and max_bytes of at least 4.");

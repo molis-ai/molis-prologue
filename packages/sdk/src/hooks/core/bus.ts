@@ -1,4 +1,4 @@
-import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
+import { armBoundedTimeout, createPrologueError, isPrologueError } from "../../kernel/core/index.js";
 import type { EffectOrigin, PolicyDecision, PolicyOutcome } from "../../effect-policy/core/index.js";
 
 /**
@@ -348,7 +348,8 @@ function matches(registration: HookRegistration, context: HookContext): boolean 
 
 function timeoutOf(registration: HookRegistration): number {
   const asked = registration.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  return Number.isFinite(asked) ? Math.min(Math.max(1, Math.floor(asked)), MAX_TIMER_MS) : MAX_TIMER_MS;
+  if (asked === Number.POSITIVE_INFINITY) return MAX_TIMER_MS;
+  return Number.isFinite(asked) ? Math.min(Math.max(1, Math.floor(asked)), MAX_TIMER_MS) : DEFAULT_TIMEOUT_MS;
 }
 
 /**
@@ -671,16 +672,18 @@ export function createHookBus(options: HookBusOptions = {}): HookBus {
       const draining = [...lanes.values()].map((lane) => lane.draining).filter((one) => one !== undefined);
       if (draining.length === 0) return;
       const waitMs = Math.min(Math.max(0, options?.waitMs ?? DEFAULT_CLOSE_WAIT_MS), MAX_TIMER_MS);
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      const allDraining = Promise.all(draining);
+      allDraining.catch(() => undefined);
+      let disarm: (() => void) | undefined;
       try {
         await Promise.race([
-          Promise.all(draining),
+          allDraining,
           new Promise<void>((resolve) => {
-            timer = setTimeout(resolve, waitMs);
+            disarm = armBoundedTimeout(waitMs, resolve);
           }),
         ]);
       } finally {
-        if (timer !== undefined) clearTimeout(timer);
+        disarm?.();
       }
     },
   };
@@ -721,23 +724,19 @@ export function unavailableHookBus(because: string): HookBus {
 }
 
 async function withTimeout<T>(work: Promise<T>, timeoutMs: number, id: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  // 防止超时赢得 race 后，仍在途的 work 随后 reject 演变为 UnhandledPromiseRejection。
+  work.catch(() => undefined);
+  let disarm: (() => void) | undefined;
   try {
     return await Promise.race([
       work,
       new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(
-          () =>
-            reject(
-              createPrologueError("HOOK_TIMED_OUT", `Hook "${id}" did not answer within ${timeoutMs}ms.`),
-            ),
-          timeoutMs,
-        );
+        disarm = armBoundedTimeout(timeoutMs, () => {
+          reject(createPrologueError("HOOK_TIMED_OUT", `Hook "${id}" did not answer within ${timeoutMs}ms.`));
+        });
       }),
     ]);
   } finally {
-    if (timer !== undefined) {
-      clearTimeout(timer);
-    }
+    disarm?.();
   }
 }

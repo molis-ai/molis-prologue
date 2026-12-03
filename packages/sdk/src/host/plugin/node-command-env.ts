@@ -47,6 +47,7 @@ function isBlockedEnvName(name: string): boolean {
  */
 export function commandEnv(allowlist: readonly string[], withoutUserinfo: readonly string[] = []): Record<string, string> {
   const env: Record<string, string> = {};
+  const stripUserinfo = new Set(withoutUserinfo.map((one) => one.toUpperCase()));
   for (const name of allowlist) {
     if (isBlockedEnvName(name)) {
       continue;
@@ -55,7 +56,7 @@ export function commandEnv(allowlist: readonly string[], withoutUserinfo: readon
     if (value === undefined) {
       continue;
     }
-    if (withoutUserinfo.includes(name) && carriesUserinfo(value)) {
+    if (stripUserinfo.has(name.toUpperCase()) && carriesUserinfo(value)) {
       continue;
     }
     if (name.toUpperCase() !== "PATH") {
