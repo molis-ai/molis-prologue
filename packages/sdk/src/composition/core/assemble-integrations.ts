@@ -72,7 +72,8 @@ export function assembleAudit(
   };
   const startExportDrain = (): void => {
     if (exporter === undefined || exportRunning !== undefined || exportQueue.length === 0) return;
-    let run!: Promise<void>;
+    let active = true;
+    let run: Promise<void> | undefined;
     run = (async (): Promise<void> => {
       try {
         while (exportQueue.length > 0) {
@@ -98,12 +99,14 @@ export function assembleAudit(
           }
         }
       } finally {
-        // 在 async 函数内部同步清理 exportRunning 并复查队列，消除外层 .finally() 微任务空窗。
-        if (exportRunning === run) exportRunning = undefined;
+        // 在 async 函数内部同步清理 exportRunning 并复查队列，消除外层 .finally() 微任务空窗；
+        // 用 `active` 守住同步抛错路径（此时 `finally` 先于 `exportRunning = run` 执行）。
+        active = false;
+        if (run !== undefined && exportRunning === run) exportRunning = undefined;
         if (exportQueue.length > 0) scheduleExportDrain();
       }
     })();
-    exportRunning = run;
+    if (active) exportRunning = run;
   };
   const exportAudit = (entry: AuditEntry): void => {
     if (exporter === undefined || entry.kind === "exporter-failed") return;
