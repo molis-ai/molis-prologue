@@ -1,6 +1,6 @@
 import type { Runtime } from "./runtime.js";
 import type { RuntimeScope } from "./runtime-scope.js";
-import { assertReady } from "./runtime-support.js";
+import { assertReady, pushLedgerFailure } from "./runtime-support.js";
 import { runtimeStartAgentRun } from "./start-agent-run.js";
 import { continueSubagent } from "./subagent-continuation.js";
 import { createSubagentWriteback } from "../../orchestration/core/index.js";
@@ -68,6 +68,6 @@ export function subagentWriteback(scope: Pick<RuntimeScope, "runtime" | "deliver
     acceptInjection: async envelope => session === undefined
       ? scope.runtime.acceptInjection({ envelope, accepted: true })
       : acceptSessionInjection({ delivery: scope.delivery, session, envelope, nowMs: (await scope.runtime.readClock()).wallTimeMs }),
-    onFailure: () => scope.ledgerFailures.push({ seq: scope.ledgerFailures.length + 1, kind: "subagent-writeback-failed", detail: "Could not deliver a child update." }),
+    onFailure: () => { pushLedgerFailure(scope.ledgerFailures, { kind: "subagent-writeback-failed", detail: "Could not deliver a child update." }); },
   });
 }

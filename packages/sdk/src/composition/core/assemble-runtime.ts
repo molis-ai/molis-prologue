@@ -13,6 +13,7 @@ import { restoreDurableState } from "./assemble-recovery.js";
 import { assembleToolDeps, assembleMutation } from "./assemble-tooling.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { buildRuntimeHandle } from "./runtime-handle.js";
+import { pushLedgerFailure } from "./runtime-support.js";
 
 /**
  * 装配一台 Runtime。
@@ -49,7 +50,7 @@ export async function createRuntime(
   // a failure there is recorded and tried again by the next inspect or answer, and the session refuses new runs meanwhile.
   for (const session of new Set([...mutation.parkedRuns.byRun.values()].map((one) => one.session))) {
     await published.sessions.inspectRecovery(mintRef("session", session)).catch((error: unknown) => {
-      mutation.ledgerFailures.push({ seq: mutation.ledgerFailures.length + 1, kind: "run-park-delivery-failed",
+      pushLedgerFailure(mutation.ledgerFailures, { kind: "run-park-delivery-failed",
         detail: `session ${session}: its parked runs could not be looked at on reopen; the next inspect or answer tries again`,
         ...(isPrologueError(error) ? { code: error.code } : {}) });
     });

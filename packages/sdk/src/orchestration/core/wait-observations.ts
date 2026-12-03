@@ -145,8 +145,12 @@ function createObserver(sources: WaitSources) {
         const task = sources.command(condition.task);
         if (task === undefined) return { status: "unknown", atMs: nowMs, note: `background command ${condition.task} is no longer known` };
         if (condition.until === "output") {
-          const seen = condition.errCursor === undefined ? await sources.commandOutput(condition.task, condition.cursor ?? 0, pattern(condition.match))
-            : await sources.commandOutput(condition.task, condition.cursor ?? 0, pattern(condition.match), condition.errCursor);
+          const compiled = condition.match === undefined ? undefined : pattern(condition.match);
+          if (condition.match !== undefined && compiled === undefined) {
+            return { status: "failed", atMs: nowMs, note: "match regular expression is invalid or unsafe" };
+          }
+          const seen = condition.errCursor === undefined ? await sources.commandOutput(condition.task, condition.cursor ?? 0, compiled)
+            : await sources.commandOutput(condition.task, condition.cursor ?? 0, compiled, condition.errCursor);
           if (seen?.matched !== undefined && (condition.match !== undefined || seen.text.length > 0)) {
             return { status: "satisfied", atMs: nowMs, note: bounded(condition.match === undefined ? "printed output" : `matched: ${seen.matched}`) };
           }

@@ -17,6 +17,8 @@ import { DEFAULT_MEMORY_POLICY_BUDGETS } from "../../memory/core/index.js";
 import { createRunMemoryExpansion } from "../../agent/core/index.js";
 import type { Runtime } from "./runtime.js";
 import type { RuntimeScope } from "./runtime-scope.js";
+import { pushLedgerFailure } from "./runtime-support.js";
+import { releaseSessionPackBinding } from "../../scenario-pack/core/index.js";
 import { acceptSessionInjection } from "../../delivery/core/index.js";
 import type { ArtifactRegistry } from "../../artifact/core/index.js";
 import type { FrozenCharacter } from "../../character/core/index.js";
@@ -261,6 +263,9 @@ type AgentStartScope = Pick<
     | "speaks"
     | "runtimeToolRunner"
     | "sessionPacks"
+    | "pinnedPackBindings"
+    | "activePackBindings"
+    | "providedExecutorNames"
     | "sessionDynamicTools"
     | "packs"
     | "bindAttachmentsHere"
@@ -351,6 +356,10 @@ async function startAgentRunHere(
     carryDropped: new Set(),
   };
   const admitted = Object.assign(pending, admitAgentStart(scope, pending, childContinuation !== undefined));
+  const pinnedPack = admitted.installed;
+  if (pinnedPack !== undefined) scope.pinnedPackBindings.add(pinnedPack);
+  let packHandedOff = false;
+  try {
   const recipe = Object.assign(admitted, freezeAgentRecipe(scope, admitted));
 
   // 历史、固定文本资料和幂等提交：这几步要 await，所以留在编排里，先后和次数都和原来一样。
@@ -666,8 +675,7 @@ async function startAgentRunHere(
         { refused: isPrologueError(error) ? error.code : "RUN_START_FAILED" },
         (await scope.runtime.readClock()).wallTimeMs,
       ).catch((failure: unknown) => {
-        scope.ledgerFailures.push({
-          seq: scope.ledgerFailures.length + 1,
+        pushLedgerFailure(scope.ledgerFailures, {
           kind: "collaboration-attempt-failed",
           detail: `attempt ${runCells.collaboration?.attempt ?? ""}: ${(failure as Error | undefined)?.message ?? "unknown reason"}`,
           ...(isPrologueError(failure) ? { code: failure.code } : {}),
@@ -694,6 +702,7 @@ async function startAgentRunHere(
 
   // 开跑之后的订阅：脱敏时间线、终态收尾、父亲取消时孩子一起停。
   watchAgentRun(scope, launch, runCells);
+  packHandedOff = true;
 
   return {
     run,
@@ -705,6 +714,18 @@ async function startAgentRunHere(
     evidence: launch.evidence,
     policy: policySnapshot,
   };
+  } catch (error) {
+    if (!packHandedOff && pinnedPack !== undefined) {
+      scope.pinnedPackBindings.delete(pinnedPack);
+      releaseSessionPackBinding({
+        released: pinnedPack,
+        remaining: scope.activePackBindings(),
+        providedExecutorNames: scope.providedExecutorNames,
+        characters: scope.characters,
+      });
+    }
+    throw error;
+  }
 }
 
 /**

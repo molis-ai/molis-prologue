@@ -1,4 +1,5 @@
 import { createPrologueError, isPrologueError, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
+import { pushLedgerFailure } from "./runtime-support.js";
 import { assertBeforeAnswer, type EffectChain, type EffectRecoveryReport, type Pending, type PendingAnswer, type PendingAnswerOptions, type PendingSettlement } from "../../effect-policy/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
 import type { RunBoard } from "../../orchestration/core/index.js";
@@ -168,7 +169,7 @@ export function sessionRecovery(input: {
       try {
         await deliver(session, view, settled);
       } catch (error) {
-        input.ledgerFailures.push({ seq: input.ledgerFailures.length + 1, kind: "run-park-delivery-failed",
+        pushLedgerFailure(input.ledgerFailures, { kind: "run-park-delivery-failed",
           detail: `run ${view.ref.id}: its answered question was not handed over yet; the next inspect, answer or restart tries again`,
           ...(isPrologueError(error) ? { code: error.code } : {}) });
       }
@@ -318,7 +319,7 @@ export function sessionRecovery(input: {
           });
         } catch (error) {
           // The answer is taken (step 1 is on disk); handing it over is finished by the next inspect, answer or restart.
-          input.ledgerFailures.push({ seq: input.ledgerFailures.length + 1, kind: "run-park-delivery-failed",
+          pushLedgerFailure(input.ledgerFailures, { kind: "run-park-delivery-failed",
             detail: `run ${run.id}: the answer was taken but not handed over yet; the next inspect, answer or restart tries again`,
             ...(isPrologueError(error) ? { code: error.code } : {}) });
         }

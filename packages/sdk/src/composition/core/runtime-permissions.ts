@@ -8,6 +8,7 @@
  */
 import { redactPublicText } from "../../kernel/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
+import { pushLedgerFailure } from "./runtime-support.js";
 import type { Run } from "../../session/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import { MCP_TOOL_PREFIX } from "../../mcp/core/index.js";
@@ -108,8 +109,10 @@ export function createRunPermissions(
     } catch (error) {
       // 本进程里照样认它；重启后这条孩子会话说不出是谁（按「问人」），不会拿 Runtime 级身份顶替。
       const reason = redactPublicText((error as Error | undefined)?.message ?? "unknown reason").slice(0, 200);
-      ledger.push({ seq: ledger.length + 1, kind: "permission-record-failed",
-        detail: `The identity of child session ${session} could not be stored: ${reason}` });
+      pushLedgerFailure(ledger, {
+        kind: "permission-record-failed",
+        detail: `The identity of child session ${session} could not be stored: ${reason}`,
+      });
     }
   };
   return {
@@ -123,7 +126,7 @@ export function createRunPermissions(
       },
       target: (subject, rootId, kind) => permissionTargetOf(subject, rootId, kind === "destructive"),
       onIssue: (kind, detail) => {
-        ledger.push({ seq: ledger.length + 1, kind, detail });
+        pushLedgerFailure(ledger, { kind, detail });
       },
       onRevoked: (listener) => {
         unsubscribe?.();
@@ -190,7 +193,9 @@ export function createRunPermissions(
       unsubscribe = undefined;
     },
     flush: async () => {
-      await Promise.all(writing);
+      while (writing.size > 0) {
+        await Promise.all([...writing]);
+      }
     },
   };
 }

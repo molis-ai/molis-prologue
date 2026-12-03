@@ -28,13 +28,13 @@ function snapshotParentForSubagent(
   const parentPromptMessages = Object.freeze(promptMessages.map((m) => Object.freeze({ ...m })));
   if (context === undefined) return { parentPromptMessages };
   const parentContext: AgentContextOptions = Object.freeze({
-    ...(context.projectTrusted === true ? { projectTrusted: true } : {}),
+    ...(context.projectTrusted === undefined ? {} : { projectTrusted: context.projectTrusted }),
     ...(context.homeInstructions === undefined
       ? {}
       : { homeInstructions: Object.freeze(context.homeInstructions.map((one) => Object.freeze({ ...one }))) }),
-    ...(context.nestedRules === undefined
-      ? {}
-      : { nestedRules: Object.freeze(context.nestedRules.map((one) => Object.freeze({ ...one }))) }),
+    ...(context.projectTrusted === true && context.nestedRules !== undefined
+      ? { nestedRules: Object.freeze(context.nestedRules.map((one) => Object.freeze({ ...one }))) }
+      : {}),
   });
   return { parentPromptMessages, parentContext };
 }

@@ -1,4 +1,5 @@
 import type { RuntimeScope } from "./runtime-scope.js";
+import { pushLedgerFailure } from "./runtime-support.js";
 import { openSession } from "../../session/core/index.js";
 import { subagentReportKey, type SubagentReport } from "../../orchestration/core/index.js";
 import { createSubagentWriteback, retainedSubagentMessageKeys, subagentInputKey } from "../../orchestration/core/index.js";
@@ -8,7 +9,7 @@ import { acceptSessionInjection } from "../../delivery/core/index.js";
 /** Reconcile the acceptance→notification crash window from original input/Run ledgers. Never dispatch a Run. */
 export async function recoverSubagentMessages(scope: Pick<RuntimeScope, "subagentRegistry" | "sessionDeps" | "delivery" | "clockMs" | "runtimeConfig" | "ledgerFailures" | "knownSessions">): Promise<void> {
   const known = retainedSubagentMessageKeys(scope.delivery);
-  const failure = () => scope.ledgerFailures.push({ seq: scope.ledgerFailures.length + 1, kind: "subagent-writeback-failed", detail: "A retained child update could not be reconciled." });
+  const failure = () => { pushLedgerFailure(scope.ledgerFailures, { kind: "subagent-writeback-failed", detail: "A retained child update could not be reconciled." }); };
   for (const child of scope.subagentRegistry.list()) {
     // Earlier dispatches did not issue this authority or these notification identities. Do not invent either.
     if (child.authority === undefined) continue;

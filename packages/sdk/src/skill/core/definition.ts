@@ -448,7 +448,7 @@ export function createSkillRegistry(): SkillRegistry {
     const copy = structuredClone(manifest);
     const skill: Skill = { ref: mintRef("skill", copy.id), manifest: copy };
     byId.set(copy.id, skill);
-    return skill;
+    return structuredClone(skill);
   };
 
   return {
@@ -475,7 +475,7 @@ export function createSkillRegistry(): SkillRegistry {
       if (held === undefined) {
         throw createPrologueError("SKILL_NOT_FOUND", `Skill "${ref.id}" is not registered.`);
       }
-      return held;
+      return structuredClone(held);
     },
 
     catalog(input): { entries: readonly SkillCatalogEntry[]; fingerprint: string } {

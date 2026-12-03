@@ -6,7 +6,7 @@
 
 import type { Runtime } from "./runtime.js";
 import type { RuntimeScope } from "./runtime-scope.js";
-import { assertReady, isRuntimeReady } from "./runtime-support.js";
+import { assertReady, isRuntimeReady, pushLedgerFailure } from "./runtime-support.js";
 import { sessionRecovery } from "./session-recovery.js";
 import { sessionSurface } from "./session-surface.js";
 import { DEFAULT_MODEL_TIMEOUT_MS, PROBE_PROMPT } from "../../model/core/index.js";
@@ -107,6 +107,8 @@ export function runtimeSessions(scope: Pick<
     | "webSearch"
     | "speech"
     | "sessionPacks"
+    | "pinnedPackBindings"
+    | "activePackBindings"
     | "sessionDynamicTools"
     | "tools"
     | "providedExecutorNames"
@@ -186,12 +188,13 @@ export function runtimeSessions(scope: Pick<
     },
     providedExecutorNames,
     sessionPacks,
+    pinnedPackBindings: scope.pinnedPackBindings,
+    activePackBindings: scope.activePackBindings,
     sessionDynamicTools,
     toolLimits: tools.limits,
     ...(input.packResolver === undefined ? {} : { packResolver: input.packResolver }),
     notePackRestoreFailed: (detail, code) => {
-      const entry = { seq: scope.ledgerFailures.length + 1, kind: "pack-restore-failed" as const, detail, ...(code === undefined ? {} : { code }) };
-      scope.ledgerFailures.push(entry);
+      const entry = pushLedgerFailure(scope.ledgerFailures, { kind: "pack-restore-failed", detail, ...(code === undefined ? {} : { code }) });
       scope.recordAudit(entry);
     },
   });

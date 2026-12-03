@@ -6,7 +6,8 @@
  */
 
 import type { RuntimeScope } from "./runtime-scope.js";
-import { assertClockAdvanced, mintRef } from "../../kernel/core/index.js";
+import { pushLedgerFailure } from "./runtime-support.js";
+import { assertClockAdvanced, mintRef, redactPublicText } from "../../kernel/core/index.js";
 import { openSession, listUnfinishedRuns, runRecordId } from "../../session/core/index.js";
 import { recoverSubagents } from "../../orchestration/core/index.js";
 import { recoverSubagentMessages } from "./subagent-message-recovery.js";
@@ -19,14 +20,14 @@ import { recoverAttempts, unknownWritesCheck } from "../../orchestration/core/in
  * **不读就等于每次重启都是空的**。这一相是异步的，而且**顺序有意义**：后台命令要先于
  * 等待读回，等待检查要在读回之后，子任务恢复要在 Session 依赖就位之后。
  */
-export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "subagentRowsUnreadable" | "sessionLinks" | "sessionTreeEdges" | "subagentLineage" | "knownSessions" | "waits" | "continuations" | "checkLane" | "parkedRuns" | "runPermissions">): Promise<void> {
+export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "subagentRowsUnreadable" | "sessionLinks" | "sessionTreeEdges" | "subagentLineage" | "knownSessions" | "waits" | "queueWaitBoardSettle" | "continuations" | "checkLane" | "parkedRuns" | "runPermissions">): Promise<void> {
   const {
     input, runtimeConfig, cells, store, resources, effects, subagentStore, subagentRegistry, goals,
     boards, queue, delivery, clockMs, background, waits, artifacts, functionEngine, sessionDeps, ledgerFailures, continuations, checkLane, parkedRuns,
   } = scope;
 
   const skipped = (detail: string): void => {
-    ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "stored-row-skipped", detail });
+    pushLedgerFailure(ledgerFailures, { kind: "stored-row-skipped", detail });
   };
   // 把已发布的血缘和保留窗口读回来。**不读就等于每次重启血缘都是空的**
   // ——一份预览会因为「找不到父母」被判成断链，明明它的原件还在。
@@ -67,21 +68,48 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
    * running / ready；等待已经落定而接续还 armed——按等待的终态推出去。了结步骤的等待（`wait.ends`，没有接续）同样：
    * 落定了的按终态结束这一步，没有了的只清引用。然后对还在等的只补一次当前检查，不追赶错过的。
    */
+  const deferredReopenSettles: Parameters<RuntimeScope["queueWaitBoardSettle"]>[0][] = [];
   for (const ref of boards.refs()) {
     for (const node of boards.get(ref).nodes) {
       if (node.wait === undefined || (node.continuation?.state !== "armed" && node.wait.ends !== true)) continue;
       const wait = waits.get(node.wait.ref.id);
       if (wait?.state === "waiting") continue;
+      const outcome = wait === undefined ? "cancelled" : wait.continued === true ? "continued" : wait.state;
+      const onFailure = wait?.onFailure ?? "block";
+      const reason = wait === undefined ? { code: "WAIT_MISSING_ON_REOPEN" } : undefined;
       try {
-        await boards.settleWait({ ref, nodeId: node.id, wait: node.wait.ref, outcome: wait === undefined ? "cancelled" : wait.continued === true ? "continued" : wait.state, onFailure: wait?.onFailure ?? "block",
-          ...(wait === undefined ? { reason: { code: "WAIT_MISSING_ON_REOPEN" } } : {}), ...(wait?.settledAtMs === undefined ? {} : { atMs: wait.settledAtMs }) });
+        await boards.settleWait({
+          ref,
+          nodeId: node.id,
+          wait: node.wait.ref,
+          outcome,
+          onFailure,
+          ...(reason === undefined ? {} : { reason }),
+          ...(wait?.settledAtMs === undefined ? {} : { atMs: wait.settledAtMs }),
+        });
       } catch (error) {
-        const why = error instanceof Error ? error.message : String(error);
+        const why = redactPublicText(error instanceof Error ? error.message : String(error)).slice(0, 200);
         skipped(`wait ${node.wait.ref.id} on task board ${ref.id} step ${node.id} could not settle during reopen: ${why}`);
+        deferredReopenSettles.push({
+          board: ref.id,
+          node: node.id,
+          waitRef: node.wait.ref,
+          onFailure,
+          ...(wait === undefined ? {} : { session: wait.session }),
+          outcome,
+          ...(reason === undefined ? {} : { reason }),
+          ...(wait?.settledAtMs === undefined ? {} : { atMs: wait.settledAtMs }),
+          nowMs: await clockMs(),
+          error,
+        });
       }
     }
   }
   await waits.check(await clockMs());
+  // 瞬态重开结算失败在初次 check 后入队退避重试，避免立即在同一次启动里同步重抛阻断 createRuntime。
+  for (const deferred of deferredReopenSettles) {
+    scope.queueWaitBoardSettle(deferred);
+  }
   /*
    * 子任务关系从 Host 读回来。Runtime 创建完成后，同步 list/get 就能
    * 查到；终态以原子 Run 的已提交事实为准，没有可靠终态的收成失败——子树里有结果未知的写时投影仍是对账——不自动重派。

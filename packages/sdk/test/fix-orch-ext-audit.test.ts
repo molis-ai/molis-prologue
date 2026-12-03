@@ -238,8 +238,8 @@ describe("P0-08: redaction & bounded exporter (MCP invoke, git skill fetcher, au
     expect(first.files).toHaveLength(1);
     expect(second.files).toHaveLength(1);
     expect(calls.filter((c) => c.argv.includes("clean")).length).toBeGreaterThanOrEqual(4);
-    expect(calls.filter((c) => c.argv.includes("add") && c.argv.includes("source"))).toHaveLength(1);
-    expect(calls.filter((c) => c.argv.includes("set-url") && c.argv.includes("source")).length).toBeGreaterThanOrEqual(2);
+    expect(calls.filter((c) => c.argv.includes("--work-tree=.stage/.git") && c.argv.includes("clean")).length).toBeGreaterThanOrEqual(2);
+    expect(calls.filter((c) => c.argv.includes("add") && c.argv.includes("source")).length).toBeGreaterThanOrEqual(2);
   });
 
   it("audit exporter failures redact secrets/paths and bound ledgerFailures and exportQueue", async () => {

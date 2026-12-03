@@ -301,9 +301,8 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
 
       const validated = validateManifest(fetched.manifest);
       const id = validated.manifest.id;
-      const queuedBehind = tails.has(id);
       return serially(id, async () => {
-        if (queuedBehind && request.cancelled?.() === true) {
+        if (request.cancelled?.() === true) {
           throw createPrologueError("CANCELLED", "That install was cancelled; nothing was registered.");
         }
         const previous = held.get(id);

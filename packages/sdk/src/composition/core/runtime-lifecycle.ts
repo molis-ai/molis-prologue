@@ -6,9 +6,9 @@
 
 import type { ShutdownReceipt } from "./runtime.js";
 import type { RuntimeScope } from "./runtime-scope.js";
-import { assertReady } from "./runtime-support.js";
+import { assertReady, pushLedgerFailure } from "./runtime-support.js";
 import { type OpenWorkReport, listOpenWork } from "../../observability/core/index.js";
-import { type ExactRef, createPrologueError } from "../../kernel/core/index.js";
+import { type ExactRef, createPrologueError, isPrologueError, redactPublicText } from "../../kernel/core/index.js";
 import { type InjectionReceipt, type UnreadableRunRecord, listUnfinishedRuns, runRecordId } from "../../session/core/index.js";
 import { acceptSessionInjection } from "../../delivery/core/index.js";
 import { parkWaitingRuns } from "../../orchestration/core/index.js";
@@ -40,6 +40,7 @@ export async function runtimeShutdown(
     | "store"
     | "parkedRuns"
     | "ledgerFailures"
+    | "recordAudit"
     | "boards"
     | "flushExports"
     | "detachSubscriptions"
@@ -108,8 +109,21 @@ export async function runtimeShutdown(
         await Promise.resolve();
         await subagentRegistry.flush();
         await scope.runPermissions?.flush();
-        await scope.delivery.flush().catch(() => undefined);
-        await background.flush().catch(() => undefined);
+        const noteShutdownFlushFailure = (what: string, error: unknown): void => {
+          const detail = `${what} flush failed during shutdown: ${redactPublicText(error instanceof Error ? error.message : String(error)).slice(0, 200)}`;
+          const entry = pushLedgerFailure(scope.ledgerFailures, {
+            kind: "ledger-write-failed",
+            detail,
+            ...(isPrologueError(error) ? { code: error.code } : { code: "STORAGE_WRITE_FAILED" }),
+          });
+          try {
+            scope.recordAudit(entry);
+          } catch {
+            // 审计落点异常不阻断关机清理。
+          }
+        };
+        await scope.delivery.flush().catch((error: unknown) => noteShutdownFlushFailure("delivery", error));
+        await background.flush().catch((error: unknown) => noteShutdownFlushFailure("background", error));
         await scope.flushExports();
       } finally {
         scope.store.close();

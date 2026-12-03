@@ -321,51 +321,97 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
   const scope = { kind: "global" } as const;
   interface WriteBatch {
     tail: Promise<void>;
-    readonly errors: unknown[];
+    count: number;
+    failed: boolean;
+    firstError: unknown;
   }
-  let writeBatch: WriteBatch = { tail: Promise.resolve(), errors: [] };
+  let writeTail: Promise<void> = Promise.resolve();
+  const newBatch = (): WriteBatch => ({ tail: writeTail, count: 0, failed: false, firstError: undefined });
+  let currentBatch: WriteBatch = newBatch();
+  let inflightFlush: WriteBatch | undefined;
   const writeSeq = new Map<string, number>();
+  /** 每个信封最近一次已确认落盘的基线快照：写盘失败回滚时始终回到已落盘基线，避免交错双败回退到未落盘内存态。 */
+  const persisted = new Map<string, Held>();
   const cloneHeld = (entry: Held): Held => ({
     ...entry,
     lateReplies: [...entry.lateReplies],
     history: [...entry.history],
   });
-  /** Changes are kept in the order they happen; `flush` says when, and surfaces a write that failed. */
-  const keep = (entry: Held, previous: Held | undefined): void => {
-    const store = input.store;
-    if (store === undefined) return;
-    const seq = (writeSeq.get(entry.ref.id) ?? 0) + 1;
-    writeSeq.set(entry.ref.id, seq);
-    const batch = writeBatch;
-    const value: StoredEnvelope = { id: entry.ref.id, input: entry.input, body: entry.body, hops: entry.hops,
-      expiresAtMs: entry.expiresAtMs, sentAtMs: entry.sentAtMs, state: entry.state, lateReplies: [...entry.lateReplies], history: [...entry.history],
-      contentDigest: entry.contentDigest };
-    batch.tail = batch.tail.then(() => store.put({ scope, id: entry.ref.id, version: 1, shape: 1, value })).then(
-      () => undefined,
-      (error: unknown) => {
-        batch.errors.push(error);
-        // 写盘失败且尚未被更新的写入覆盖时，回滚内存态与盘上一致。
-        if (writeSeq.get(entry.ref.id) === seq) {
-          if (previous === undefined) {
-            held.delete(entry.ref.id);
-            if (byKey.get(entry.input.idempotencyKey) === entry.ref.id) {
-              byKey.delete(entry.input.idempotencyKey);
-            }
-          } else {
-            held.set(entry.ref.id, previous);
-          }
-        }
-      },
-    );
-  };
+  const effectiveState = (entry: Held, nowMs?: number): EnvelopeState =>
+    nowMs !== undefined && !TERMINAL.includes(entry.state) && !(entry.state === "accepted" && entry.input.kind === "inject") && nowMs >= entry.expiresAtMs
+      ? "expired"
+      : entry.state;
+  const snapshotOf = (entry: Held, state: EnvelopeState = entry.state): Envelope => ({
+    ref: entry.ref,
+    to: entry.input.to,
+    from: entry.input.from,
+    kind: entry.input.kind,
+    body: entry.body,
+    refs: [...(entry.input.refs ?? [])],
+    state,
+    hops: entry.hops,
+    expiresAtMs: entry.expiresAtMs,
+    lateReplies: [...entry.lateReplies],
+    attachments: [...(entry.input.attachments ?? [])],
+    audience: entry.input.audience ?? "agents",
+    history: entry.history.map(one => ({ ...one, ...(one.attachments ? { attachments: [...one.attachments] } : {}) })),
+    ...(entry.input.inReplyTo === undefined ? {} : { inReplyTo: entry.input.inReplyTo }),
+    ...(entry.input.awaitReply === true ? { awaitReply: true } : {}),
+    sentAtMs: entry.sentAtMs,
+    ...(entry.input.scope === undefined ? {} : { scope: { ...entry.input.scope } }),
+  });
   const announce = (event: EnvelopeEvent): void => {
     for (const listener of listeners) {
       try { listener(event); } catch { /* a listener's failure is its own */ }
     }
   };
+  /** Changes are kept in the order they happen; `flush` says when, and surfaces a write that failed. */
+  const keep = (entry: Held): void => {
+    const store = input.store;
+    if (store === undefined) return;
+    const id = entry.ref.id;
+    const seq = (writeSeq.get(id) ?? 0) + 1;
+    writeSeq.set(id, seq);
+    const batch = currentBatch;
+    const intended = cloneHeld(entry);
+    const value: StoredEnvelope = { id, input: intended.input, body: intended.body, hops: intended.hops,
+      expiresAtMs: intended.expiresAtMs, sentAtMs: intended.sentAtMs, state: intended.state,
+      lateReplies: [...intended.lateReplies], history: [...intended.history],
+      contentDigest: intended.contentDigest };
+    const op = writeTail.then(() => store.put({ scope, id, version: 1, shape: 1, value })).then(
+      () => {
+        persisted.set(id, intended);
+        if (writeSeq.get(id) === seq) writeSeq.delete(id);
+      },
+      (error: unknown) => {
+        if (!batch.failed) {
+          batch.failed = true;
+          batch.firstError = error;
+        }
+        // 写盘失败且尚未被更新的写入覆盖时，回滚至最近已落盘基线（首次落盘失败则删除内存记录并清理 writeSeq）。
+        if (writeSeq.get(id) === seq) {
+          writeSeq.delete(id);
+          const baseline = persisted.get(id);
+          if (baseline === undefined) {
+            held.delete(id);
+            if (byKey.get(intended.input.idempotencyKey) === id) {
+              byKey.delete(intended.input.idempotencyKey);
+            }
+          } else {
+            const restored = cloneHeld(baseline);
+            held.set(id, restored);
+            announce({ type: "state", envelope: snapshotOf(restored) });
+          }
+        }
+      },
+    );
+    writeTail = op;
+    batch.tail = op;
+    batch.count += 1;
+  };
   /** Keep and tell of a state change. */
-  const moved = (entry: Held, envelope: Envelope, previous: Held): Envelope => {
-    keep(entry, previous);
+  const moved = (entry: Held, envelope: Envelope): Envelope => {
+    keep(entry);
     announce({ type: "state", envelope });
     return envelope;
   };
@@ -381,38 +427,16 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
   };
   const view = (entry: Held, nowMs?: number): Envelope => {
     // 到点就是过期。**用传进来的时刻判**——领域不直取系统钟。
-    const state =
-      nowMs !== undefined && !TERMINAL.includes(entry.state) && !(entry.state === "accepted" && entry.input.kind === "inject") && nowMs >= entry.expiresAtMs
-        ? "expired"
-        : entry.state;
+    const state = effectiveState(entry, nowMs);
     const justExpired = state === "expired" && entry.state !== "expired";
-    const beforeExpire = justExpired ? cloneHeld(entry) : undefined;
     if (justExpired) {
       entry.state = "expired";
       note(entry, "expired", nowMs ?? entry.expiresAtMs);
     }
-    const snapshot: Envelope = {
-      ref: entry.ref,
-      to: entry.input.to,
-      from: entry.input.from,
-      kind: entry.input.kind,
-      body: entry.body,
-      refs: [...(entry.input.refs ?? [])],
-      state,
-      hops: entry.hops,
-      expiresAtMs: entry.expiresAtMs,
-      lateReplies: [...entry.lateReplies],
-      attachments: [...(entry.input.attachments ?? [])],
-      audience: entry.input.audience ?? "agents",
-      history: entry.history.map(one => ({ ...one, ...(one.attachments ? { attachments: [...one.attachments] } : {}) })),
-      ...(entry.input.inReplyTo === undefined ? {} : { inReplyTo: entry.input.inReplyTo }),
-      ...(entry.input.awaitReply === true ? { awaitReply: true } : {}),
-      sentAtMs: entry.sentAtMs,
-      ...(entry.input.scope === undefined ? {} : { scope: { ...entry.input.scope } }),
-    };
+    const snapshot = snapshotOf(entry, state);
     if (justExpired) {
       // 延迟过期同样落盘并广播，防止重启复活及让 WaitRegistry 收到过期事件。
-      keep(entry, beforeExpire);
+      keep(entry);
       announce({ type: "state", envelope: snapshot });
     }
     return snapshot;
@@ -452,9 +476,10 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
         return view(previous, nowMs);
       }
       // 位置。**不合规矩的信不入队**：跨图、越级、伪造身份、伪回信都在这里停，零投递。
+      // 只读视图校验：send() 校验未通过前不对无关信封触发惰性过期写盘或广播副作用。
       input.admitScope?.(request, (ref) => {
         const found = held.get(ref.id);
-        return found === undefined ? undefined : view(found, nowMs);
+        return found === undefined ? undefined : snapshotOf(found, effectiveState(found, nowMs));
       });
       // 三、体积与跳数。
       const forPeople = request.audience === "people";
@@ -474,10 +499,10 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
           `That envelope already made ${hops} hops, at the limit of ${limits.maxHops}.`,
         );
       }
-      // 四、扇出：一个 Session 同时还开着的信。
+      // 四、扇出：一个 Session 同时还开着的信（纯只读判定，不提前触发无关信封惰性过期落盘/广播）。
       // An exchange between people (a delegation) is theirs to pace: it does not use up a session's agent fan-out.
       const already = forPeople || receive ? 0 : [...held.values()].filter((entry) => entry.input.from.id === request.from.id && entry.input.audience !== "people" &&
-        !TERMINAL.includes(view(entry, nowMs).state) && !(entry.state === "accepted" && entry.input.kind === "inject")).length;
+        !TERMINAL.includes(effectiveState(entry, nowMs)) && !(entry.state === "accepted" && entry.input.kind === "inject")).length;
       if (already >= limits.maxFanOut) {
         throw createPrologueError(
           "DELIVERY_LIMIT_EXCEEDED",
@@ -504,11 +529,20 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
         entry.state = "delivered"; note(entry, "delivered", nowMs);
         entry.state = "accepted"; note(entry, "accepted", nowMs);
       }
+      const expiredNow = effectiveState(entry, nowMs) === "expired";
+      if (expiredNow) {
+        entry.state = "expired";
+        note(entry, "expired", nowMs);
+      }
       held.set(entry.ref.id, entry);
       byKey.set(request.idempotencyKey, entry.ref.id);
-      keep(entry, undefined);
-      const sent = view(entry, nowMs);
+      const sent = snapshotOf(entry);
+      keep(entry);
+      // 始终先发 sent 再发 state:expired（ttlMs <= 0 时不颠倒顺序且仅一次落盘）。
       announce({ type: "sent", envelope: sent });
+      if (expiredNow) {
+        announce({ type: "state", envelope: sent });
+      }
       return sent;
     };
 
@@ -525,9 +559,8 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
           `That envelope is ${current.state}; it cannot be marked delivered.`,
         );
       }
-      const before = cloneHeld(entry);
       note(entry, detail?.event ?? "delivered", nowMs, detail, undefined, "delivered");
-      return moved(entry, view(entry, nowMs), before);
+      return moved(entry, view(entry, nowMs));
     },
 
     respond(ref, accepted, nowMs, detail): Envelope {
@@ -540,10 +573,9 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
           `That envelope is ${current.state}; the recipient cannot answer it now.`,
         );
       }
-      const before = cloneHeld(entry);
       // **接受不是完成。** 接受之后事情才开始做。
       note(entry, detail?.event ?? (accepted ? "accepted" : "rejected"), nowMs, detail, undefined, accepted ? "accepted" : "rejected");
-      return moved(entry, view(entry, nowMs), before);
+      return moved(entry, view(entry, nowMs));
     },
 
     complete(ref, nowMs, detail): Envelope {
@@ -556,9 +588,8 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
           `That envelope is already ${current.state}; it cannot complete.`,
         );
       }
-      const before = cloneHeld(entry);
       note(entry, detail?.event ?? "completed", nowMs, detail, undefined, "completed");
-      return moved(entry, view(entry, nowMs), before);
+      return moved(entry, view(entry, nowMs));
     },
 
     cancel(ref, detail, nowMs): Envelope {
@@ -566,17 +597,15 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
       // Idempotent: an envelope that already ended (including past its TTL) is given back as it is.
       const current = view(entry, nowMs);
       if (TERMINAL.includes(current.state)) return current;
-      const before = cloneHeld(entry);
       note(entry, detail?.event ?? "cancelled", nowMs ?? entry.history.at(-1)?.atMs ?? entry.sentAtMs, detail, undefined, "cancelled");
-      return moved(entry, view(entry), before);
+      return moved(entry, view(entry));
     },
 
     record(ref, detail, nowMs): Envelope {
       const entry = entryOf(ref);
       const late = TERMINAL.includes(view(entry, nowMs).state) ? true : undefined;
-      const before = cloneHeld(entry);
       note(entry, detail.event, nowMs, detail, late);
-      return moved(entry, view(entry, nowMs), before);
+      return moved(entry, view(entry, nowMs));
     },
 
     recordLate(ref, note): Envelope {
@@ -587,9 +616,8 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
           "That envelope is still open; answer it instead of recording a late reply.",
         );
       }
-      const before = cloneHeld(entry);
       entry.lateReplies.push(scrub(note).slice(0, 500));
-      return moved(entry, view(entry), before);
+      return moved(entry, view(entry));
     },
 
     inboxOf(session): readonly Envelope[] {
@@ -632,6 +660,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
           }
           const restored = restoredEnvelope(value);
           held.set(value.id, restored);
+          persisted.set(value.id, cloneHeld(restored));
           byKey.set(value.input.idempotencyKey, value.id);
         } catch {
           // 单条损坏信封行隔离跳过，不炸毁其余信封恢复。
@@ -640,18 +669,24 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
     },
 
     async flush(): Promise<void> {
-      const batch = writeBatch;
-      let seenTail = batch.tail;
-      await seenTail;
-      while (batch.tail !== seenTail) {
-        seenTail = batch.tail;
-        await seenTail;
+      let target: WriteBatch | undefined;
+      if (currentBatch.count > 0) {
+        target = currentBatch;
+        currentBatch = newBatch();
+        inflightFlush = target;
+      } else if (inflightFlush !== undefined) {
+        target = inflightFlush;
+      } else {
+        return;
       }
-      if (writeBatch === batch) {
-        writeBatch = { tail: Promise.resolve(), errors: [] };
+      const cutoff = target.tail;
+      try {
+        await cutoff;
+      } finally {
+        if (inflightFlush === target) inflightFlush = undefined;
       }
-      if (batch.errors.length > 0) {
-        throw batch.errors[0];
+      if (target.failed) {
+        throw target.firstError;
       }
     },
   };

@@ -56,7 +56,9 @@ export async function watchSubagentAuthority(boards: RunBoard, run: Run, assertC
     if (stopped) return;
     stopped = true;
     unsubBoard?.();
+    unsubBoard = undefined;
     unsubRun?.();
+    unsubRun = undefined;
   };
   unsubBoard = boards.subscribe((event) => {
     if (binding !== undefined && !touchesAuthority(boards, binding, event)) return;
@@ -67,9 +69,19 @@ export async function watchSubagentAuthority(boards: RunBoard, run: Run, assertC
       void run.cancel().catch(() => undefined);
     }
   });
+  if (stopped) {
+    unsubBoard();
+    unsubBoard = undefined;
+    return;
+  }
   unsubRun = run.subscribe(() => {
     if (isTerminalRunState(run.state)) stop();
   });
+  if (stopped) {
+    unsubRun();
+    unsubRun = undefined;
+    return;
+  }
   if (isTerminalRunState(run.state)) {
     stop();
   }

@@ -5,6 +5,7 @@
  */
 
 import type { RuntimeScope } from "./runtime-scope.js";
+import { pushLedgerFailure } from "./runtime-support.js";
 import { createWebSearchAdapterRegistry } from "../../source/core/index.js";
 import type { ContextCompactor } from "../../context/core/index.js";
 import { createPackRegistry } from "../../scenario-pack/core/index.js";
@@ -262,7 +263,7 @@ export function assembleStorage(
       },
       // 血缘里一条读不了的记录单独跳过、Runtime 照常建起来；跳过要看得见（不带 id）。
       onSkipped(detail) {
-        ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "stored-row-skipped", detail });
+        pushLedgerFailure(ledgerFailures, { kind: "stored-row-skipped", detail });
       },
     },
     createStoredPublishedResources(store, runtimeConfig.resource.publish.maxChunkBytes),
@@ -302,8 +303,7 @@ export function assembleStorage(
     dispatchHold: (effect) => dispatchHold.current?.(effect),
     // 已知的派出结果没落上盘：记一笔，不吞（内存里仍是那个结果，重启时按 Host 栅栏重新分类）。
     onDispatchStoreFailure: (id, error) => {
-      ledgerFailures.push({
-        seq: ledgerFailures.length + 1,
+      pushLedgerFailure(ledgerFailures, {
         kind: "ledger-write-failed",
         detail: `effect ${id}: ${(error as Error | undefined)?.message ?? "unknown reason"}`,
       });
@@ -314,8 +314,7 @@ export function assembleStorage(
    * 那笔等待悄悄不见了，而链上那一笔副作用还在等一个永远不来的答案。
    */
   effects.pendings.onStoreFailure((id, error) => {
-    ledgerFailures.push({
-      seq: ledgerFailures.length + 1,
+    pushLedgerFailure(ledgerFailures, {
       kind: "pending-store-failed",
       detail: `pending ${id}: ${(error as Error | undefined)?.message ?? "unknown reason"}`,
     });
@@ -413,6 +412,8 @@ export function assembleCatalogs(
   | "webSearchAdapters"
   | "runtimeToolRunner"
   | "sessionPacks"
+  | "pinnedPackBindings"
+  | "activePackBindings"
   | "sessionDynamicTools"
   | "providedExecutorNames"
   | "packs"
@@ -423,7 +424,7 @@ export function assembleCatalogs(
   const { input, assembled, runtimeConfig, assembly, cells, report, random, resources, ledgerFailures } = scope;
 
   const clamped = (what: string, askedMs: number, appliedMs: number): void => {
-    ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "tool-timeout-clamped",
+    pushLedgerFailure(ledgerFailures, { kind: "tool-timeout-clamped",
       detail: `${what} asked for a ${String(askedMs)} ms timeout; it runs with the Runtime ceiling of ${String(appliedMs)} ms.` });
   };
   // App 自己把快的那一档配得高过天花板：配置里已按天花板算，这里告诉它一声。
@@ -434,7 +435,7 @@ export function assembleCatalogs(
   // 池宽写坏了（小于 1、不是数）：配置里已按 1 算，这里告诉 App 一声。
   const askedPool = input.config?.tool?.maxParallel;
   if (askedPool !== undefined && toolPoolWidth(askedPool).clamped) {
-    ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "tool-timeout-clamped",
+    pushLedgerFailure(ledgerFailures, { kind: "tool-timeout-clamped",
       detail: `config.tool.maxParallel asked for ${String(askedPool)}; read-only tool calls run one at a time (pool width 1).` });
   }
   /*
@@ -445,7 +446,7 @@ export function assembleCatalogs(
     const asked = input.config?.tool?.[name];
     const applied = name === "maxTimeoutMs" ? runtimeConfig.tool.maxTimeoutMs : runtimeConfig.tool.quickTimeoutMs;
     if (asked === undefined || asked === applied || (name === "quickTimeoutMs" && Number.isSafeInteger(asked) && asked > applied)) continue;
-    ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "tool-timeout-clamped",
+    pushLedgerFailure(ledgerFailures, { kind: "tool-timeout-clamped",
       detail: asked === Number.POSITIVE_INFINITY
         ? `config.tool.${name} asked for no ceiling (Infinity); ${String(applied)} ms is used, the largest whole number that can be stored.`
         : `config.tool.${name} asked for ${String(asked)}; it is not a whole number of milliseconds of at least 1, so ${String(applied)} ms is used.` });
@@ -453,7 +454,7 @@ export function assembleCatalogs(
   // 问卷上界写坏了的那几项：已夹紧或按缺省算。
   const questionnaireClamped = resolveQuestionnaireLimits(input.config?.tool?.questionnaire).clamped;
   if (questionnaireClamped.length > 0) {
-    ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "tool-timeout-clamped",
+    pushLedgerFailure(ledgerFailures, { kind: "tool-timeout-clamped",
       detail: `config.tool.questionnaire had values that are not whole numbers from 1 to 1000000 (${questionnaireClamped.join(", ")}); they were clamped or left at the default.` });
   }
   // 别的计数上限写坏了（不到 1、带小数、并发超过物理顶）：配置里已夹紧，这里告诉 App 一声（113-7 OM-C13）。
@@ -469,7 +470,7 @@ export function assembleCatalogs(
   for (const [name, asked, applied] of counts) {
     if (typeof asked !== "number" || asked === applied) continue;
     // 「不设上限」（Infinity）不是写坏：只是夹到了能存下的最大值或物理顶，分开说。
-    ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "tool-timeout-clamped",
+    pushLedgerFailure(ledgerFailures, { kind: "tool-timeout-clamped",
       detail: asked === Number.POSITIVE_INFINITY
         ? `config.${name} asked for no ceiling (Infinity); the highest allowed value, ${String(applied)}, is used.`
         : `config.${name} asked for ${String(asked)}; it is not a whole number in the allowed range, so ${String(applied)} is used.` });
@@ -523,6 +524,8 @@ export function assembleCatalogs(
    * 冻了它开跑那一刻的名单、配置和这一条的执行器，改这张表碰不到它。
    */
   const sessionPacks = new Map<string, SessionPackBinding>();
+  const pinnedPackBindings = new Set<SessionPackBinding>();
+  const activePackBindings = (): readonly SessionPackBinding[] => [...sessionPacks.values(), ...pinnedPackBindings];
   const sessionDynamicTools = new Map<string, readonly DynamicTool[]>();
   /**
    * 目录启用要看的执行器名字。**只是名字**，不是回调。
@@ -639,6 +642,8 @@ export function assembleCatalogs(
     webSearchAdapters,
     runtimeToolRunner,
     sessionPacks,
+    pinnedPackBindings,
+    activePackBindings,
     sessionDynamicTools,
     providedExecutorNames,
     packs,

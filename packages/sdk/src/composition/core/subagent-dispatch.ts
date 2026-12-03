@@ -135,9 +135,11 @@ function childContextForSubagent(input: {
     compactAboveTokens: input.compactAboveTokens,
     windowTokens: input.windowTokens,
     ...(input.continueWhenCompactionFails === false ? { continueWhenCompactionFails: false } : {}),
-    ...(inherited?.projectTrusted === true ? { projectTrusted: true } : {}),
+    ...(inherited?.projectTrusted === undefined ? {} : { projectTrusted: inherited.projectTrusted }),
     ...(inherited?.homeInstructions === undefined ? {} : { homeInstructions: inherited.homeInstructions }),
-    ...(inherited?.nestedRules === undefined ? {} : { nestedRules: inherited.nestedRules }),
+    ...(inherited?.projectTrusted === true && inherited.nestedRules !== undefined
+      ? { nestedRules: inherited.nestedRules }
+      : {}),
   };
 }
 interface ChildWaitLifecycle {

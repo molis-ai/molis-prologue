@@ -170,6 +170,28 @@ describe("终态分包", () => {
         }
       }
     }
+
+    // 传递扫描 tauri.ts 全部本地依赖闭包，确保不引入任何 node:* 内置模块（含间接传递依赖）。
+    const visited = new Set<string>();
+    const queue = [join(SRC, "tauri.ts")];
+    const nodeBuiltins: string[] = [];
+    while (queue.length > 0) {
+      const current = queue.pop()!;
+      if (visited.has(current)) continue;
+      visited.add(current);
+      const imported = ts.preProcessFile(readFileSync(current, "utf8"), true, true).importedFiles;
+      for (const item of imported) {
+        if (item.fileName.startsWith("node:")) {
+          nodeBuiltins.push(`${relative(SRC, current).replaceAll("\\", "/")} -> ${item.fileName}`);
+          continue;
+        }
+        if (item.fileName.startsWith(".")) {
+          const target = resolveTarget(current, item.fileName);
+          if (target !== undefined && !visited.has(target)) queue.push(target);
+        }
+      }
+    }
+    expect(nodeBuiltins, "桌面子入口 tauri.ts 的传递依赖不得引入 node:* 内置模块").toEqual([]);
   });
 
   /*

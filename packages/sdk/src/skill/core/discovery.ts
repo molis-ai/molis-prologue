@@ -94,20 +94,23 @@ function nameFrom(path: string): string {
  * 整篇正文要看的时候经资源引用给，不整包灌进消息。
  */
 function summaryFrom(text: string, maxSummaryChars: number): string {
-  const lines = text.split(/\r?\n/);
+  const cleaned = text.startsWith("\uFEFF") ? text.slice(1) : text;
+  const lines = cleaned.split(/\r?\n/);
   let start = 0;
   // Skip YAML Frontmatter (`---` ... `---` / `...`) so standard SKILL.md files do not yield `"---"`.
   if (lines[0]?.trim() === "---") {
     let close = -1;
     let fmDescription: string | undefined;
     for (let i = 1; i < lines.length; i += 1) {
-      const line = lines[i]!.trim();
-      if (line === "---" || line === "...") {
+      const rawLine = lines[i]!;
+      const trimmed = rawLine.trim();
+      if (trimmed === "---" || trimmed === "...") {
         close = i;
         break;
       }
       if (fmDescription === undefined) {
-        const match = /^description\s*:\s*(.+)$/.exec(line);
+        // 仅匹配顶层（无前导缩进）的 `description:`，不误抓 `metadata:\n  description:` 等嵌套字段。
+        const match = /^description\s*:\s*(.+)$/.exec(rawLine);
         if (match !== null) {
           const raw = match[1]!.trim();
           if (!/^[|>][-+]?$/.test(raw)) {

@@ -8,7 +8,7 @@ import { subagentResultMaterial } from "../../orchestration/core/index.js";
 
 import { admitEnvelopeScope, boardAllows, createSessionCreatorLinks, type BoardAccess, sameSessionTree, type SessionTreeEdgeSource, type StoredSessionLink } from "../../orchestration/core/index.js";
 import type { RuntimeScope } from "./runtime-scope.js";
-import { isRuntimeReady } from "./runtime-support.js";
+import { isRuntimeReady, pushLedgerFailure } from "./runtime-support.js";
 import { createSessionLifecycle, createSessionChildAccess } from "../../session/core/index.js";
 import { createModelResponses, validateAgainst, type JsonSchema } from "../../model/core/index.js";
 import { createDeliveryBox, createNotifier, type StoredEnvelope } from "../../delivery/core/index.js";
@@ -34,7 +34,6 @@ import {
 /** Queued work kinds the Runtime keeps for itself: the App's queue refuses them. */
 const RUNTIME_QUEUE_PREFIX = "prologue:";
 const WAIT_CHECK_KIND = `${RUNTIME_QUEUE_PREFIX}wait-check`;
-import type { AuditEntry } from "../../observability/core/index.js";
 import { armBoundedTimeout, createPrologueError, isPrologueError, mintRef } from "../../kernel/core/index.js";
 import { createRegistryStore } from "../../runtime/core/index.js";
 import { createChildStartBarrier } from "../../orchestration/core/index.js";
@@ -131,13 +130,11 @@ export function assembleSubagents(
     // 模型新建的那一种边（下面那张表）：和板上、停写同一份会话树。
     treeEdges: () => sessionLinks.edges(),
     onPersistFailure: (error) => {
-      const entry: AuditEntry = {
+      const entry = pushLedgerFailure(ledgerFailures, {
         kind: "ledger-write-failed",
-        seq: 0,
         detail: "subagent-registry",
         code: (error as { code?: string } | undefined)?.code ?? "STORAGE_UNAVAILABLE",
-      };
-      ledgerFailures.push(entry);
+      });
       try {
         recordAudit(entry);
       } catch {
@@ -247,7 +244,7 @@ export function assembleSessionState(
     | "input"
     | "random"
     | "receipt"
-    | "store" | "sessionPacks" | "providedExecutorNames" | "runtime" | "sessionDynamicTools" | "subagentLineage" | "subagentParents" | "runPermissions"
+    | "store" | "sessionPacks" | "activePackBindings" | "providedExecutorNames" | "runtime" | "sessionDynamicTools" | "subagentLineage" | "subagentParents" | "runPermissions"
     | "runtimeConfig"
   >,
 ): Pick<
@@ -281,7 +278,7 @@ export function assembleSessionState(
       if (releasedPack !== undefined) {
         releaseSessionPackBinding({
           released: releasedPack,
-          remaining: scope.sessionPacks.values(),
+          remaining: scope.activePackBindings(),
           providedExecutorNames: scope.providedExecutorNames,
           characters: scope.runtime.characters,
         });
@@ -437,6 +434,7 @@ export function assembleDeliveryAndWaits(
   | "background"
   | "purgeOrchestrationRecords"
   | "waits"
+  | "queueWaitBoardSettle"
   | "lineageOf"
   | "toldTasks"
   | "continuations"
@@ -612,8 +610,7 @@ export function assembleDeliveryAndWaits(
     // A session runs one round at a time: a start is asked for only once it has none going or starting.
     sessionBusy: (session) => scope.startingSessions.has(session) || [...scope.liveRuns.values()].some((run) => run.session === session),
     onFailure: (what, error) => {
-      ledgerFailures.push({
-        seq: ledgerFailures.length + 1,
+      pushLedgerFailure(ledgerFailures, {
         kind: "continuation-failed",
         detail: `${what}: ${(error as Error | undefined)?.message ?? "unknown reason"}`,
         ...(isPrologueError(error) ? { code: error.code } : {}),
@@ -623,7 +620,7 @@ export function assembleDeliveryAndWaits(
   unsubs.push(boards.subscribe((event) => {
     if (event.type === "wait" && event.state === "eligible") {
       void continuations.push(event.board, event.nodeId).catch((error: unknown) => {
-        ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "continuation-failed", detail: `continuation-push: ${(error as Error | undefined)?.message ?? "unknown reason"}`,
+        pushLedgerFailure(ledgerFailures, { kind: "continuation-failed", detail: `continuation-push: ${(error as Error | undefined)?.message ?? "unknown reason"}`,
           ...(isPrologueError(error) ? { code: error.code } : {}) });
       });
     }
@@ -637,7 +634,7 @@ export function assembleDeliveryAndWaits(
   };
   return {
     checkLane, notifier, delivery, clockMs, background,
-    waits, purgeOrchestrationRecords, lineageOf, toldTasks, continuations, detachSubscriptions,
+    waits, queueWaitBoardSettle: waitOwner.queueBoardSettle, purgeOrchestrationRecords, lineageOf, toldTasks, continuations, detachSubscriptions,
   };
 }
 

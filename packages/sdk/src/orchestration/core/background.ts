@@ -170,18 +170,32 @@ export function createBackgroundRegistry(input: {
   const scope = { kind: "global" } as const;
   interface WriteBatch {
     tail: Promise<void>;
-    readonly errors: unknown[];
+    count: number;
+    failed: boolean;
+    firstError: unknown;
   }
-  let writeBatch: WriteBatch = { tail: Promise.resolve(), errors: [] };
+  let writeTail: Promise<void> = Promise.resolve();
+  const newBatch = (): WriteBatch => ({ tail: writeTail, count: 0, failed: false, firstError: undefined });
+  let currentBatch: WriteBatch = newBatch();
+  let inflightFlush: WriteBatch | undefined;
   let closing = false;
   const keep = (task: BackgroundTask): void => {
     const store = input.store;
     if (store === undefined) return;
-    const batch = writeBatch;
-    batch.tail = batch.tail.then(() => store.put({ scope, id: task.id, version: 1, shape: 1, value: { ...task } })).then(
+    const batch = currentBatch;
+    const id = task.id;
+    const op = writeTail.then(() => store.put({ scope, id, version: 1, shape: 1, value: { ...task } })).then(
       () => undefined,
-      (error: unknown) => { batch.errors.push(error); },
+      (error: unknown) => {
+        if (!batch.failed) {
+          batch.failed = true;
+          batch.firstError = error;
+        }
+      },
     );
+    writeTail = op;
+    batch.tail = op;
+    batch.count += 1;
   };
   const announce = (event: BackgroundEvent): void => {
     for (const listener of listeners) {
@@ -403,18 +417,24 @@ export function createBackgroundRegistry(input: {
     },
 
     async flush() {
-      const batch = writeBatch;
-      let seenTail = batch.tail;
-      await seenTail;
-      while (batch.tail !== seenTail) {
-        seenTail = batch.tail;
-        await seenTail;
+      let target: WriteBatch | undefined;
+      if (currentBatch.count > 0) {
+        target = currentBatch;
+        currentBatch = newBatch();
+        inflightFlush = target;
+      } else if (inflightFlush !== undefined) {
+        target = inflightFlush;
+      } else {
+        return;
       }
-      if (writeBatch === batch) {
-        writeBatch = { tail: Promise.resolve(), errors: [] };
+      const cutoff = target.tail;
+      try {
+        await cutoff;
+      } finally {
+        if (inflightFlush === target) inflightFlush = undefined;
       }
-      if (batch.errors.length > 0) {
-        throw batch.errors[0];
+      if (target.failed) {
+        throw target.firstError;
       }
     },
   };

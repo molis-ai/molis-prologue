@@ -233,7 +233,9 @@ export function createGitSkillFetcher(input: {
       // 地址不过闸就一次 git 都不起，也就没有一段连接错误可回显。
       await assertGitTargetPublic(source.repository, input.egress);
       await seriallyInStaging(async () => {
-        const into = input.stagingDir;
+        const into = input.stagingDir.replace(/\/+$/, "") || ".";
+        const resetDir = `${into}/.prologue-reset`;
+        const dotGit = `${into}/.git`;
         const git = (argv: readonly string[], cwd: string) =>
           input.port.runCommand({
             rootRef: input.workRoot,
@@ -243,24 +245,32 @@ export function createGitSkillFetcher(input: {
             envAllowlist: GIT_ENV,
             timeoutMs,
           });
+        // 每次拉取前彻底清空旧 `.git`（含 objects / promisor 配置 / 残留 .lock）与工作树，杜绝 Repo A 污染 Repo B。
+        assertOk(await git(["init", "--bare", "--quiet", "--", resetDir], "."), "preparing staging reset");
+        const wipeGit = await git([`--git-dir=${resetDir}`, `--work-tree=${dotGit}`, "clean", "-ffdx", "--quiet"], ".");
+        if (wipeGit.timedOut) {
+          assertOk(wipeGit, "cleaning previous staging metadata");
+        } else if (
+          wipeGit.exitCode !== 0 &&
+          !/not a work tree|must be run in a work tree|no such file|does not exist/i.test(wipeGit.stderr)
+        ) {
+          assertOk(wipeGit, "cleaning previous staging metadata");
+        }
+        assertOk(
+          await git([`--git-dir=${resetDir}`, `--work-tree=${into}`, "clean", "-ffdx", "--quiet"], "."),
+          "cleaning the staging directory",
+        );
         assertOk(await git(["init", "--quiet", "--", into], "."), "git init");
-        // 每次拉取/重试先清空暂存索引与工作树，防止上一次检出或失败残留串脏。
-        assertOk(await git(["read-tree", "--empty"], into), "clearing the staging index");
         assertOk(await git(["clean", "-ffdx", "--quiet"], into), "cleaning the staging directory");
         // 先按引用浅取：提交、分支、标签都走这一条。
         const shallow = await git(["fetch", "--depth", "1", "--no-tags", "--quiet", "--", source.repository, source.commit], into);
         let checkout = "FETCH_HEAD";
         if (shallow.exitCode !== 0 && !shallow.timedOut && SHORT_SHA.test(source.commit) && WANT_REFUSED.test(shallow.stderr)) {
           /*
-           * 服务端不许按短 SHA 浅取：登记（或更新）成远端，按分支取回提交树（不带文件
+           * 服务端不许按短 SHA 浅取：在全新隔离仓库中登记远端，按分支取回提交树（不带文件
            * 内容，`blob:none`），再按短号检出——检出时只补那一份的文件。
            */
-          const setRemote = await git(["remote", "set-url", "source", source.repository], into);
-          if (setRemote.timedOut) {
-            assertOk(setRemote, "configuring the source remote");
-          } else if (setRemote.exitCode !== 0) {
-            assertOk(await git(["remote", "add", "source", source.repository], into), "adding the source remote");
-          }
+          assertOk(await git(["remote", "add", "source", source.repository], into), "adding the source remote");
           assertOk(
             await git(["fetch", "--prune", "--filter=blob:none", "--no-tags", "--quiet", "source", "+refs/heads/*:refs/remotes/source/*"], into),
             `fetching ${source.commit}`,

@@ -90,6 +90,8 @@ interface SessionSurfaceDeps {
   readonly providedExecutorNames: Set<string>;
   /** 哪条会话装了哪个包、用哪一组执行器。 */
   readonly sessionPacks: Map<string, SessionPackBinding>;
+  readonly pinnedPackBindings: Set<SessionPackBinding>;
+  readonly activePackBindings: () => readonly SessionPackBinding[];
   readonly sessionDynamicTools: Map<string, readonly DynamicTool[]>;
   readonly toolLimits: ToolCatalogLimits;
   /** App 在装配时给的：重开记着包身份的会话时，按 `packId` 还原那一包和执行器。不给就不还原。 */
@@ -310,21 +312,27 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
       if (options.ephemeral !== true) assertCapability(deps.report, "storage", "A persisted session");
       const dynamic = options.tools === undefined ? undefined : freezeDynamicTools(options.tools, deps.toolLimits);
       const binding = options.pack === undefined ? undefined : bindPack(options.pack, options);
+      if (binding !== undefined) deps.pinnedPackBindings.add(binding);
       let session: Session;
       try {
         // 落盘的只有包身份，随第一份记录一起写：重启后按它由 App 的 `packResolver` 还原。
         session = await createSession(deps.sessionDeps(), { ...options, ...(options.pack === undefined ? {} : { packId: options.pack.id }) });
       } catch (error) {
+        if (binding !== undefined) deps.pinnedPackBindings.delete(binding);
         releaseSessionPackBinding({
           released: binding,
-          remaining: deps.sessionPacks.values(),
+          remaining: deps.activePackBindings(),
           providedExecutorNames: deps.providedExecutorNames,
           characters: deps.characters,
+          ...(binding?.previousCharacters === undefined ? {} : { restoreCharacters: binding.previousCharacters }),
         });
         throw error;
       }
       if (options.ephemeral !== true) deps.knownSessions.add(session.ref.id);
-      if (binding !== undefined) deps.sessionPacks.set(session.ref.id, binding);
+      if (binding !== undefined) {
+        deps.sessionPacks.set(session.ref.id, binding);
+        deps.pinnedPackBindings.delete(binding);
+      }
       if (dynamic !== undefined) {
         if (dynamic.length > 0) deps.sessionDynamicTools.set(session.ref.id, dynamic);
         else deps.sessionDynamicTools.delete(session.ref.id);
@@ -350,23 +358,29 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
       if (options?.pack !== undefined) {
         const previous = deps.sessionPacks.get(session.ref.id);
         const nextBinding = bindPack(options.pack, options);
+        if (previous !== undefined) deps.pinnedPackBindings.add(previous);
         deps.sessionPacks.set(session.ref.id, nextBinding);
         try {
           await recordSessionPack(deps.sessionDeps().store, session.ref.id, options.pack.id);
         } catch (error) {
           if (previous === undefined) deps.sessionPacks.delete(session.ref.id);
-          else deps.sessionPacks.set(session.ref.id, previous);
+          else {
+            deps.sessionPacks.set(session.ref.id, previous);
+            deps.pinnedPackBindings.delete(previous);
+          }
           releaseSessionPackBinding({
             released: nextBinding,
-            remaining: deps.sessionPacks.values(),
+            remaining: deps.activePackBindings(),
             providedExecutorNames: deps.providedExecutorNames,
             characters: deps.characters,
+            ...(nextBinding.previousCharacters === undefined ? {} : { restoreCharacters: nextBinding.previousCharacters }),
           });
           throw error;
         }
+        if (previous !== undefined) deps.pinnedPackBindings.delete(previous);
         releaseSessionPackBinding({
           released: previous,
-          remaining: deps.sessionPacks.values(),
+          remaining: deps.activePackBindings(),
           providedExecutorNames: deps.providedExecutorNames,
           characters: deps.characters,
         });

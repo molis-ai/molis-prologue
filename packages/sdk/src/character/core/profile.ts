@@ -188,7 +188,7 @@ export function createCharacterRegistry(
     const copy = structuredClone(input);
     const character: Character = { ref: mintRef("character", copy.id), input: copy };
     entries.set(copy.id, character);
-    return character;
+    return structuredClone(character);
   };
 
   const registry: CharacterRegistry = {
@@ -208,11 +208,11 @@ export function createCharacterRegistry(
     },
 
     resolve(ref): Character {
-      return entryOf(ref);
+      return structuredClone(entryOf(ref));
     },
 
     list(): readonly Character[] {
-      return [...entries.values()];
+      return [...entries.values()].map((one) => structuredClone(one));
     },
 
     freeze(input): FrozenCharacter {
@@ -225,11 +225,14 @@ export function createCharacterRegistry(
       let posture: PostureInput | undefined;
       if (profile.posture !== undefined) {
         const wantedSandbox = profile.posture.sandbox;
+        const ceilingWidth = Object.hasOwn(SANDBOX_WIDTH, input.ceilingSandbox)
+          ? SANDBOX_WIDTH[input.ceilingSandbox]!
+          : 0;
         const clampedSandbox = wantedSandbox === undefined
           ? undefined
-          : !(wantedSandbox in SANDBOX_WIDTH)
+          : !Object.hasOwn(SANDBOX_WIDTH, wantedSandbox)
             ? "read-only"
-            : (SANDBOX_WIDTH[wantedSandbox]! > (SANDBOX_WIDTH[input.ceilingSandbox] ?? 0)
+            : (SANDBOX_WIDTH[wantedSandbox]! > ceilingWidth
               ? input.ceilingSandbox
               : wantedSandbox);
         const clampedNetwork = profile.posture.network === false ? false : undefined;

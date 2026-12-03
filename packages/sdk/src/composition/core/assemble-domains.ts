@@ -1,4 +1,4 @@
-import { assertReady } from "./runtime-support.js";
+import { assertReady, pushLedgerFailure } from "./runtime-support.js";
 import { assembleMemoryOwner } from "../../memory/core/index.js";
 /**
  * **领域注册表：角色、记忆、资产、资料来源、函数引擎，以及 Session 层的依赖包。**
@@ -23,8 +23,7 @@ import {
 } from "../../memory/core/index.js";
 import { createSourceRegistry } from "../../source/core/index.js";
 import { freezeSessionPackBinding, releaseSessionPackBinding } from "../../scenario-pack/core/index.js";
-import type { AuditEntry } from "../../observability/core/index.js";
-import { mintRef, createPrologueError, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { mintRef, createPrologueError, isPrologueError, fingerprintText, type ExactRef } from "../../kernel/core/index.js";
 import { assertCapability, createRegistryStore, slotImpl } from "../../runtime/core/index.js";
 import { modelDefaultsFor, resolveModuleConfig, type ModuleConfig, type ResolvedConfig } from "./config.js";
 import {
@@ -176,7 +175,7 @@ export function assembleDomains(
     | "runSeals"
     | "resources"
     | "selectAdapter"
-    | "sessionPacks" | "providedExecutorNames" | "sessionDynamicTools" | "knownSessions" | "subagentLineage" | "subagentParents"
+    | "sessionPacks" | "activePackBindings" | "providedExecutorNames" | "sessionDynamicTools" | "knownSessions" | "subagentLineage" | "subagentParents"
     | "startingSessions"
     | "usage"
   > & MemoryDomainScope,
@@ -231,12 +230,10 @@ export function assembleDomains(
     attempts: {
       load: () => loadAllFunctionAttempts(store, () => {
         // 跳过要看得见：记一笔诊断（不带键，键是 App 的数据）。
-        const entry: AuditEntry = {
+        const entry = pushLedgerFailure(ledgerFailures, {
           kind: "stored-row-skipped",
-          seq: ledgerFailures.length + 1,
           detail: "an unreadable function result cache row was skipped; that key runs again",
-        };
-        ledgerFailures.push(entry);
+        });
         try {
           recordAudit(entry);
         } catch {
@@ -244,13 +241,14 @@ export function assembleDomains(
         }
       }),
       async save(attempt) {
+        const id = `fn-${fingerprintText(`${attempt.receipt.contractRef.id}\0${attempt.idempotencyKey}`)}`;
         const held = await store.get({
           kind: "function-attempt",
-          id: attempt.idempotencyKey,
+          id,
         });
         await store.commit({
           kind: "function-attempt",
-          id: attempt.idempotencyKey,
+          id,
           expectedVersion: held?.version ?? 0,
           metadata: encodeMetadata(attempt),
         });
@@ -313,14 +311,13 @@ export function assembleDomains(
       sessionPacks.delete(id);
       releaseSessionPackBinding({
         released: releasedPack,
-        remaining: sessionPacks.values(),
+        remaining: scope.activePackBindings(),
         providedExecutorNames: scope.providedExecutorNames,
         characters,
       });
       scope.sessionDynamicTools.delete(id);
       scope.subagentLineage.delete(id);
       scope.subagentParents.delete(id);
-      void scope.runPermissions?.forgetSession(id);
     },
     assertMutable: () => assertReady(cells),
     parkedCheck: (sessionId: string) => parkedRunCheck({ parked: parkedRuns, effects, boards: scope.boards, readClock: () => input.host.readClock(),
@@ -354,15 +351,13 @@ export function assembleDomains(
      * 让它至少在这个 Runtime 上问得出来，而不是彻底消失。
      */
     onLedgerFailure: (runRef: ExactRef<"run">, error: unknown) => {
-      const entry: AuditEntry = {
+      const entry = pushLedgerFailure(ledgerFailures, {
         kind: "ledger-write-failed",
-        seq: 0,
         detail: `run ${runRef.id}`,
         code:
           (error as { code?: string } | undefined)?.code ??
           "STORAGE_WRITE_FAILED",
-      };
-      ledgerFailures.push(entry);
+      });
       // 审计挂了不改变业务结果，所以它自己抛也不能往上传。
       try {
         recordAudit(entry);
@@ -421,7 +416,7 @@ export function assembleDomains(
       let detach: (() => void) | undefined;
       let terminal = false;
       // 每次终态（含取消那条路）收「只这一轮」：绑在它上的批准、它留下的等待与已批未派的；长期批准不动。
-      const endThisRun = (): void => { effects.releaseRun(run.ref); scope.runPermissions?.release(run.ref.id); void effects.endRun(run.ref).catch((failure: unknown) => ledgerFailures.push({ seq: ledgerFailures.length + 1, kind: "pending-store-failed",
+      const endThisRun = (): void => { effects.releaseRun(run.ref); scope.runPermissions?.release(run.ref.id); void effects.endRun(run.ref).catch((failure: unknown) => pushLedgerFailure(ledgerFailures, { kind: "pending-store-failed",
           detail: `run ${run.ref.id} ended but its open waits could not be closed`, ...(isPrologueError(failure) ? { code: failure.code } : {}) })); };
       detach = run.subscribe(event => {
         if (isTerminalEventType(event.type)) { terminal = true; live.delete(run); runSeals.delete(run.ref.id); endThisRun(); detach?.(); }
