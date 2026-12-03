@@ -72,7 +72,12 @@ function redactStructured(value: unknown): unknown {
   const out: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value)) {
     if (entry instanceof Uint8Array) continue;
-    out[key] = redactStructured(entry);
+    Object.defineProperty(out, redactText(key), {
+      value: redactStructured(entry),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   return out;
 }
@@ -126,28 +131,51 @@ export function serializeEvents(given: readonly ModelEvent[]): string {
   });
 }
 
-/** 读回一本事件账，把投影过的错误还原成 `Error`。 */
-export function deserializeEvents(text: string): readonly ModelEvent[] {
-  const parsed: unknown = JSON.parse(text, (_key, value: unknown) => {
-    if (value !== null && typeof value === "object" && (value as { __error?: unknown }).__error === true) {
-      const held = value as { name: string; message: string; code?: string; safeMessage?: string; status?: unknown };
-      const error = new Error(held.message);
-      Object.defineProperties(error, {
-        name: { value: held.name, enumerable: true },
-        ...(held.code === undefined ? {} : { code: { value: held.code, enumerable: true } }),
-        ...(held.safeMessage === undefined
-          ? {}
-          : { safeMessage: { value: held.safeMessage, enumerable: true } }),
-        ...(isSafeHttpStatus(held.status) ? { status: { value: held.status, enumerable: true } } : {}),
-        ...Object.fromEntries(Object.entries(safeErrorFlags(held)).map(([key, flag]) => [key, { value: flag, enumerable: true }])),
-      });
-      return error;
-    }
+function reviveProjectedError(value: unknown): unknown {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
+  const held = value as {
+    __error?: unknown;
+    name?: unknown;
+    message?: unknown;
+    code?: unknown;
+    safeMessage?: unknown;
+    status?: unknown;
+  };
+  if (held.__error !== true || typeof held.name !== "string" || typeof held.message !== "string") {
     return value;
+  }
+  const error = new Error(held.message);
+  Object.defineProperties(error, {
+    name: { value: held.name, enumerable: true },
+    ...(typeof held.code === "string" ? { code: { value: held.code, enumerable: true } } : {}),
+    ...(typeof held.safeMessage === "string" ? { safeMessage: { value: held.safeMessage, enumerable: true } } : {}),
+    ...(isSafeHttpStatus(held.status) ? { status: { value: held.status, enumerable: true } } : {}),
+    ...Object.fromEntries(Object.entries(safeErrorFlags(held)).map(([key, flag]) => [key, { value: flag, enumerable: true }])),
   });
+  return error;
+}
+
+/** 读回一本事件账，把顶层事件上投影过的 `error` 还原成 `Error`（不误转工具入参等嵌套负载）。 */
+export function deserializeEvents(text: string): readonly ModelEvent[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw createPrologueError("RUN_NOT_REPLAYABLE", "That run's event ledger is unreadable.");
+  }
   const envelope = parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)
     ? parsed as { events?: unknown } : undefined;
-  const events = Array.isArray(envelope?.events) ? currentEvents(envelope.events) : undefined;
+  const rawEvents = Array.isArray(envelope?.events)
+    ? envelope.events.map((one: unknown) => {
+        if (one !== null && typeof one === "object" && !Array.isArray(one) && "error" in one) {
+          const record = one as Record<string, unknown>;
+          const revived = reviveProjectedError(record.error);
+          return revived === record.error ? one : { ...record, error: revived };
+        }
+        return one;
+      })
+    : undefined;
+  const events = rawEvents === undefined ? undefined : currentEvents(rawEvents);
   if (events === undefined || !events.every(isModelEvent)) {
     throw createPrologueError("RUN_NOT_REPLAYABLE", "That run's event ledger is unreadable.");
   }
@@ -253,6 +281,6 @@ function validateExport(value: unknown, limits: EntryLimits): SessionExport {
       throw createPrologueError("SESSION_EXPORT_INVALID", "An entry refers to a run outside this package.");
     }
   }
-  // Own the accepted package across asynchronous writes; caller mutation cannot change it after validation.
-  return JSON.parse(JSON.stringify(held)) as SessionExport;
+  // `readExport` already cloned the package via `structuredClone`; caller mutation cannot change it after validation.
+  return held as SessionExport;
 }

@@ -12,17 +12,17 @@ import type { StorageCommitInput } from '../../host/core/index.js';
 export function sessionRunJournal(input: {
   readonly seed: { id: string; ephemeral: boolean }; readonly runRef: ExactRef<'run'>;
   readonly deps: Pick<SessionDeps, 'store' | 'onLedgerFailure' | 'onRunSettled' | 'sealable'>;
-  readonly pendingCommits: Map<string, Promise<void>>; readonly progressCommits: Set<Promise<void>>;
+  readonly trackPendingCommit: (runId: string, commit: Promise<void>) => void; readonly progressCommits: Set<Promise<void>>;
   readonly isPurged: () => boolean;
   readonly serialize: <T>(work: () => Promise<T>) => Promise<T>;
   readonly consumeInjected: (events: readonly ModelEvent[]) => Promise<StorageCommitInput | undefined>;
   readonly recordTerminal: (id: string, events: readonly ModelEvent[], state: TerminalRunState, mode: 'update' | 'adopt') => Promise<void>;
 }): Pick<Parameters<typeof startRun>[0], 'onTerminalPending' | 'onSealable' | 'onProgress' | 'onTerminal'> {
-  const { seed, runRef, deps, pendingCommits, progressCommits, recordTerminal, isPurged } = input;
+  const { seed, runRef, deps, trackPendingCommit, progressCommits, recordTerminal, isPurged } = input;
   // 并块第一次失败和事件账落不下去同一个出口记一条（只有错误码），并块本身不算写失败。
   const blocks = seed.ephemeral ? undefined : new RunBlockJournal(deps.store, seed.id, runRef.id, (error) => deps.onLedgerFailure?.(runRef, error));
   return {
-    onTerminalPending: (settlement) => { pendingCommits.set(runRef.id, settlement); },
+    onTerminalPending: (settlement) => { trackPendingCommit(runRef.id, settlement); },
     ...(seed.ephemeral || deps.sealable === undefined ? {} : { onSealable: (seal: () => Promise<void>) => deps.sealable!(runRef.id, seal) }),
     onProgress: (_runId, block) => {
         const commit = input.serialize(async () => {

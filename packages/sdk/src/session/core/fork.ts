@@ -156,14 +156,28 @@ export async function forkSession<Child extends ForkChild>(
   let summary = input.summary === undefined ? undefined : boundSummary(input.summary, branchSummaryChars);
   if (summary === undefined && input.summarise === true && summariseBranch !== undefined) {
     const older: ContextCompactionRecord[] = [];
-    for (const runRef of committed) {
+    const instructions: string[] = [];
+    // 只扫新线实际继承的那几轮：锚点之后的未来 Run、`none` 的父讨论都绝不泄进分支摘要。
+    for (const runRef of inherited) {
+      const events = await source.replay(runRef);
+      const withdrawn = new Set<string>();
+      for (const event of events) {
+        if (event.type === "steer-withdrawn") withdrawn.add(event.steerId);
+      }
       // 连续的 text-delta 是同一段回答，合成一条再交给摘要器；一个 delta 一条会把回答切成碎片。
       let reply: string | undefined;
       const flush = () => {
         if (reply !== undefined) older.push({ role: "assistant", text: reply, source: "assistant" });
         reply = undefined;
       };
-      for (const event of await source.replay(runRef)) {
+      for (const event of events) {
+        if (event.type === "prompt" && event.role === "user") {
+          if (event.steerId !== undefined && withdrawn.has(event.steerId)) continue;
+          if (event.source === undefined || event.source === "person") {
+            instructions.push(event.text);
+          }
+          continue;
+        }
         if (event.type === "text-delta") {
           reply = (reply ?? "") + event.text;
           continue;
@@ -187,7 +201,10 @@ export async function forkSession<Child extends ForkChild>(
          * excerpts 返回复用同一份选择校验 / 来源包装，收成文字；不把对象强转成字符串，也不记住跨轮摘录。
          * 生成出来的超了上界就截断。
          */
-        const raw = await summariseBranch({ older });
+        const raw = await summariseBranch({
+          older,
+          ...(instructions.length === 0 ? {} : { instructions }),
+        });
         const result = asContextCompactionResult(raw);
         if (result === undefined) {
           throw new Error("branch summariser returned neither text nor excerpts");

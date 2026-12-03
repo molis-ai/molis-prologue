@@ -264,6 +264,9 @@ export function createAnthropicCompatibleParser(
   }
 
   function consumeLine(line: string): void {
+    if (closed) {
+      return;
+    }
     const trimmed = line.trim();
     if (!trimmed.startsWith("data:")) {
       return;
@@ -306,14 +309,14 @@ export function createAnthropicCompatibleParser(
       return;
     }
     const text = deltaText(parsed);
-    if (text !== undefined && text.length > 0) {
-      emit({ type: "text-delta", text });
+    if (text !== undefined) {
+      if (text.length > 0) emit({ type: "text-delta", text });
       return;
     }
     // 推理和正文分开发。没有推理就是没有，不造一段假的。
     const thinking = deltaThinking(parsed);
-    if (thinking !== undefined && thinking.length > 0) {
-      emit({ type: "reasoning-delta", text: thinking });
+    if (thinking !== undefined) {
+      if (thinking.length > 0) emit({ type: "reasoning-delta", text: thinking });
       return;
     }
     /*
@@ -350,8 +353,12 @@ export function createAnthropicCompatibleParser(
       return;
     }
     if (buffer.trim().length > 0) {
-      consumeLine(buffer);
+      const tail = buffer;
       buffer = "";
+      consumeLine(tail);
+      if (closed) {
+        return;
+      }
     }
     if (outcome === "completed") {
       if (lastStop === "max-tokens" && hasTruncatedAnthropicTools(collector.tools(), emittedTools)) {

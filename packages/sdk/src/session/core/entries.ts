@@ -73,13 +73,32 @@ export function assertEntryKey(key: string): string {
   return key;
 }
 
+const MAX_ENTRY_DEPTH = 64;
+
+/** 跨 realm（vm / iframe）也成立的普通对象判定；Date、Uint8Array、Map、Set 与类实例仍拒。 */
+function isPlainJsonObject(value: object): boolean {
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto === null || proto === Object.prototype) return true;
+  return (
+    typeof proto === "object" &&
+    Object.getPrototypeOf(proto) === null &&
+    Object.prototype.toString.call(value) === "[object Object]"
+  );
+}
+
 /**
  * 纯 JSON 才是数据，并且记下的就是 `JSON.stringify` 会写出的那一份。
  *
  * `undefined` 照 `JSON.stringify` 处理：对象属性上的忽略，数组里的记成 `null`——进程内与落盘读回一致。
  * 函数、字节串、类实例和非有限数仍然拒：它们不是「少一个键」，而是「记了一份和调用方手上不一样的东西」。
  */
-function plainJson(value: unknown, where: string): EntryValue {
+function plainJson(value: unknown, where: string, depth: number, seen: Set<object>): EntryValue {
+  if (depth > MAX_ENTRY_DEPTH) {
+    throw createPrologueError(
+      "SESSION_ENTRY_INVALID",
+      `${where} exceeds maximum nesting depth (${MAX_ENTRY_DEPTH}).`,
+    );
+  }
   if (value === null || typeof value === "string" || typeof value === "boolean") return value;
   if (typeof value === "number") {
     if (!Number.isFinite(value)) {
@@ -88,19 +107,43 @@ function plainJson(value: unknown, where: string): EntryValue {
     return value;
   }
   if (Array.isArray(value)) {
-    return Object.freeze(value.map((one, index) => one === undefined ? null : plainJson(one, `${where}[${index}]`)));
+    if (seen.has(value)) {
+      throw createPrologueError("SESSION_ENTRY_INVALID", `${where} contains a circular reference.`);
+    }
+    seen.add(value);
+    try {
+      return Object.freeze(
+        value.map((one, index) => (one === undefined ? null : plainJson(one, `${where}[${index}]`, depth + 1, seen))),
+      );
+    } finally {
+      seen.delete(value);
+    }
   }
   if (typeof value === "object") {
-    const proto = Object.getPrototypeOf(value) as unknown;
-    if (proto !== Object.prototype && proto !== null) {
+    if (!isPlainJsonObject(value)) {
       throw createPrologueError("SESSION_ENTRY_INVALID", `${where} is not plain JSON data.`);
     }
-    const out: Record<string, EntryValue> = {};
-    for (const [key, one] of Object.entries(value as Record<string, unknown>)) {
-      // defineProperty keeps an own `__proto__` key (as `JSON.parse` makes it) a key, not a prototype change.
-      if (one !== undefined) Object.defineProperty(out, key, { value: plainJson(one, `${where}.${key}`), enumerable: true, writable: true, configurable: true });
+    if (seen.has(value)) {
+      throw createPrologueError("SESSION_ENTRY_INVALID", `${where} contains a circular reference.`);
     }
-    return Object.freeze(out);
+    seen.add(value);
+    try {
+      const out: Record<string, EntryValue> = {};
+      for (const [key, one] of Object.entries(value as Record<string, unknown>)) {
+        // defineProperty keeps an own `__proto__` key (as `JSON.parse` makes it) a key, not a prototype change.
+        if (one !== undefined) {
+          Object.defineProperty(out, key, {
+            value: plainJson(one, `${where}.${key}`, depth + 1, seen),
+            enumerable: true,
+            writable: true,
+            configurable: true,
+          });
+        }
+      }
+      return Object.freeze(out);
+    } finally {
+      seen.delete(value);
+    }
   }
   throw createPrologueError("SESSION_ENTRY_INVALID", `${where} is not plain JSON data.`);
 }
@@ -108,7 +151,7 @@ function plainJson(value: unknown, where: string): EntryValue {
 /** 校验一条要记的条目，返回要记下的那份数据。条数上限不在这里：满了由 `retainEntries` 淘汰最老的。 */
 export function entryData(input: SessionEntryInput, limits: EntryLimits): EntryValue {
   assertEntryKey(input.key);
-  const data = plainJson(input.data, "data");
+  const data = plainJson(input.data, "data", 0, new Set());
   const bytes = new TextEncoder().encode(JSON.stringify(data)).byteLength;
   const maxEntryBytes = boundLimit(limits.maxEntryBytes, DEFAULT_ENTRY_LIMITS.maxEntryBytes);
   if (bytes > maxEntryBytes) {

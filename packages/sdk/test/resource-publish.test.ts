@@ -136,6 +136,7 @@ describe("大结果引用：容量在分配前就判", () => {
     expect(failure(() => big.write(bytes("89"))).code).toBe("RESOURCE_LIMIT_EXCEEDED");
     // 总容量：已发布 5，再写 8 就超了 12。
     expect(failure(() => big.write(bytes("8"))).code).toBe("RESOURCE_LIMIT_EXCEEDED");
+    big.discard();
     // 声明了长度的仍按声明判：写少了不许发布。
     const declared = s.stage({ mediaKind: "text", byteLength: 3, label: "declared" });
     declared.write(bytes("a"));

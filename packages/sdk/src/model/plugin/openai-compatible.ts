@@ -213,6 +213,7 @@ function finishReasonOf(parsed: unknown): StopReason | undefined {
     case "tool_calls":
     case "function_call": return "tool-use";
     case "content_filter": return "content-filter";
+    case "refusal": return "refusal";
     default: return "unknown";
   }
 }
@@ -226,10 +227,28 @@ export function createOpenAICompatibleParser(
   const usageOptions = { promptIncludesCache: options?.promptIncludesCache ?? true };
   /** 对方报的停止原因。没报就是 `unknown`。 */
   let lastStop: StopReason | undefined;
+  /** OpenAI 线拒答走 `delta.refusal`（随后 `finish_reason` 往往仍是 `"stop"`），记录下来不让 `"stop"` 盖掉。 */
+  let sawRefusal = false;
   const toolAcc = new Map<number, { id: string; name: string; args: string }>();
   /** 已经发出去的工具下标。收尾时不再发第二遍。 */
   const emittedIndexes = new Set<number>();
+  const usedToolIds = new Set<string>();
+  let syntheticToolId = 0;
   const content = createContentSplitter(emit);
+
+  function resolveToolCallId(acc: { id: string; name: string }, index: number): string {
+    if (acc.id.length > 0) {
+      usedToolIds.add(acc.id);
+      return acc.id;
+    }
+    let candidate = `tool-${index + 1}`;
+    while (usedToolIds.has(candidate)) {
+      syntheticToolId += 1;
+      candidate = `tool-${index + 1}-${syntheticToolId}`;
+    }
+    usedToolIds.add(candidate);
+    return candidate;
+  }
 
   /**
    * 下标小于 `below` 且参数非空可解析的调用按序先发。**参数还是空串的不提前发**：这条线没有逐条结束帧，
@@ -242,7 +261,7 @@ export function createOpenAICompatibleParser(
       if (emittedIndexes.has(index)) continue;
       if (acc.name.length < 1 || acc.args.trim().length < 1 || isUnparseableArgs(acc.args)) break;
       emittedIndexes.add(index);
-      emit({ type: "tool-call", call: { id: acc.id.length > 0 ? acc.id : acc.name, name: acc.name, input: parseArgs(acc.args) } });
+      emit({ type: "tool-call", call: { id: resolveToolCallId(acc, index), name: acc.name, input: parseArgs(acc.args) } });
     }
   }
 
@@ -259,6 +278,9 @@ export function createOpenAICompatibleParser(
   }
 
   function consumeLine(line: string): void {
+    if (closed) {
+      return;
+    }
     const trimmed = line.trim();
     if (!trimmed.startsWith("data:")) {
       return;
@@ -295,6 +317,10 @@ export function createOpenAICompatibleParser(
     if (reason !== undefined) {
       lastStop = reason;
     }
+    const refusal = deltaRefusal(parsed);
+    if (refusal !== undefined) {
+      sawRefusal = true;
+    }
     const text = deltaText(parsed);
     if (text !== undefined && text.length > 0) {
       // 正文过一道拆分：包在 `<think>` 里的那截走推理，其余走正文。
@@ -313,7 +339,7 @@ export function createOpenAICompatibleParser(
     if (usage !== undefined) {
       emit({ type: "usage", receipt: usage });
     }
-    const touched = accumulateTools(parsed, toolAcc, MAX_TOOL_ARGS_CHARS);
+    const touched = accumulateTools(parsed, toolAcc, MAX_TOOL_ARGS_CHARS, usedToolIds);
     if (touched === "overflow") {
       fail(createPrologueError("MODEL_RESPONSE_INVALID", "A streamed tool call exceeded the maximum argument size."));
       return;
@@ -331,13 +357,14 @@ export function createOpenAICompatibleParser(
       usage !== undefined ||
       consumedTool ||
       reason !== undefined ||
+      refusal !== undefined ||
       (text !== undefined && text.length > 0) ||
       (thinking !== undefined && thinking.length > 0);
     if (understood) {
       return;
     }
     /*
-     * 认不认识？认识的控制帧（只有角色、只有用量）无声吞掉；
+     * 认不认识？认识的控制帧（只有角色、空占位字段、只有用量）无声吞掉；
      * 真没见过的留一条有界的 `unknown`——不当成功，也不默默扔掉。
      */
     if (!isKnownControlFrame(parsed)) {
@@ -350,8 +377,12 @@ export function createOpenAICompatibleParser(
       return;
     }
     if (buffer.trim().length > 0) {
-      consumeLine(buffer);
+      const tail = buffer;
       buffer = "";
+      consumeLine(tail);
+      if (closed) {
+        return;
+      }
     }
     // 攒在拆分器里没判完的那一截也要发出去——扣着不发等于把内容吃掉。
     content.end();
@@ -367,20 +398,21 @@ export function createOpenAICompatibleParser(
         });
         return;
       }
-      flushTools(toolAcc, emit, emittedIndexes);
+      flushTools(toolAcc, emit, emittedIndexes, resolveToolCallId);
     }
     closed = true;
     if (outcome === "cancelled") {
       emit({ type: "cancelled" });
       return;
     }
-    // **内容过滤是失败，不是完成。** 发成 completed 等于让调用方以为拿到了答案。
-    if (lastStop === "content-filter" || lastStop === "refusal") {
+    // **拒答与内容过滤是失败，不是完成。** 发成 completed 等于让调用方以为拿到了答案。
+    const effectiveStop = sawRefusal ? "refusal" : lastStop;
+    if (effectiveStop === "content-filter" || effectiveStop === "refusal") {
       emit({
         type: "failed",
         error: createPrologueError(
           "MODEL_REFUSED",
-          lastStop === "refusal"
+          effectiveStop === "refusal"
             ? "The model declined to answer this request."
             : "The provider's content filter stopped this response.",
         ),
@@ -500,7 +532,7 @@ function deltaReasoning(parsed: unknown): string | undefined {
   return text;
 }
 
-/** 认识但没有产出的控制帧：只有角色的第一帧、只带用量的收尾帧。 */
+/** 认识但没有产出的控制帧：只有角色/空占位字段的首帧、只带加密推理的帧、只带用量的收尾帧。 */
 function isKnownControlFrame(parsed: unknown): boolean {
   const choices = (parsed as { choices?: unknown } | null)?.choices;
   if (!Array.isArray(choices)) {
@@ -514,8 +546,25 @@ function isKnownControlFrame(parsed: unknown): boolean {
   if (typeof delta !== "object" || delta === null) {
     return true;
   }
-  // 只带加密推理（`reasoning_details` 里没有可读文字）的那一帧也是认识的，不报 `unknown`。
-  return Object.keys(delta as Record<string, unknown>).every((key) => key === "role" || key === "reasoning_details");
+  return Object.entries(delta as Record<string, unknown>).every(([key, value]) => {
+    if (key === "role" || key === "reasoning_details") return true;
+    if (key === "content" || key === "refusal" || key === "reasoning_content" || key === "reasoning") {
+      return value === null || value === "";
+    }
+    if (key === "tool_calls") {
+      return value === null || (Array.isArray(value) && value.length === 0);
+    }
+    return false;
+  });
+}
+
+function deltaRefusal(parsed: unknown): string | undefined {
+  const delta = firstDelta(parsed);
+  if (delta === undefined) {
+    return undefined;
+  }
+  const refusal = delta.refusal;
+  return typeof refusal === "string" && refusal.length > 0 ? refusal : undefined;
 }
 
 function deltaText(parsed: unknown): string | undefined {
@@ -540,6 +589,7 @@ function accumulateTools(
   parsed: unknown,
   toolAcc: Map<number, { id: string; name: string; args: string }>,
   maxArgsChars: number,
+  usedToolIds: Set<string>,
 ): number | "overflow" | undefined {
   const delta = firstDelta(parsed);
   if (delta === undefined || !Array.isArray(delta.tool_calls)) {
@@ -556,6 +606,7 @@ function accumulateTools(
     const current = toolAcc.get(index) ?? { id: "", name: "", args: "" };
     if (typeof item.id === "string" && item.id.length > 0) {
       current.id = item.id;
+      usedToolIds.add(item.id);
     }
     if (typeof item.function?.name === "string" && item.function.name.length > 0) {
       current.name = item.function.name;
@@ -597,6 +648,7 @@ function flushTools(
   toolAcc: Map<number, { id: string; name: string; args: string }>,
   emit: (event: ModelEvent) => void,
   emitted: ReadonlySet<number>,
+  resolveId: (acc: { id: string; name: string }, index: number) => string,
 ): void {
   const ordered = [...toolAcc.entries()].sort((left, right) => left[0] - right[0]);
   for (const [index, acc] of ordered) {
@@ -605,7 +657,7 @@ function flushTools(
     }
     emit({
       type: "tool-call",
-      call: { id: acc.id.length > 0 ? acc.id : acc.name, name: acc.name, input: parseArgs(acc.args) },
+      call: { id: resolveId(acc, index), name: acc.name, input: parseArgs(acc.args) },
     });
   }
 }
@@ -621,7 +673,7 @@ function parseArgs(raw: string): Record<string, unknown> {
   return repairArguments(raw) ?? {};
 }
 
-function firstDelta(parsed: unknown): { content?: unknown; tool_calls?: unknown } | undefined {
+function firstDelta(parsed: unknown): { content?: unknown; refusal?: unknown; tool_calls?: unknown } | undefined {
   if (typeof parsed !== "object" || parsed === null) {
     return undefined;
   }
@@ -637,7 +689,7 @@ function firstDelta(parsed: unknown): { content?: unknown; tool_calls?: unknown 
   if (typeof delta !== "object" || delta === null) {
     return undefined;
   }
-  return delta as { content?: unknown; tool_calls?: unknown };
+  return delta as { content?: unknown; refusal?: unknown; tool_calls?: unknown };
 }
 
 /** 流里的错误帧和 HTTP 拒绝同一套归类：只交闭集标签，帧原文不进消息。 */

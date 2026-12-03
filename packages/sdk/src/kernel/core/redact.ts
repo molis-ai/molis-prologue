@@ -38,6 +38,9 @@ const SYSTEM_RAW_PATH_RE = new RegExp(
   "g",
 );
 
+const SCHEME_PREFIX_RE = /^(?:Bearer|Basic)\s+/i;
+const WHITESPACE_SPLIT_RE = /\s+/;
+
 export function redactSecrets(
   text: string,
   replacement = "[redacted]",
@@ -48,17 +51,18 @@ export function redactSecrets(
   let out = text;
   let count = 0;
 
+  URL_CREDENTIALS_RE.lastIndex = 0;
   out = out.replace(URL_CREDENTIALS_RE, (_hit, scheme: string) => {
     count += 1;
     return `${scheme}${replacement}@`;
   });
 
-  for (const source of SECRET_REGEXES) {
-    const re = new RegExp(source.source, source.flags);
+  for (const re of SECRET_REGEXES) {
+    re.lastIndex = 0;
     out = out.replace(re, (hit) => {
       count += 1;
-      if (options?.keepSchemePrefix === true && /^(?:Bearer|Basic)\s+/i.test(hit)) {
-        const scheme = hit.split(/\s+/, 1)[0]!;
+      if (options?.keepSchemePrefix === true && SCHEME_PREFIX_RE.test(hit)) {
+        const scheme = hit.split(WHITESPACE_SPLIT_RE, 1)[0]!;
         return `${scheme} ${replacement}`;
       }
       return replacement;
@@ -73,7 +77,8 @@ export function redactRawPaths(
   replacement = "[redacted-path]",
 ): { readonly text: string; readonly count: number } {
   let count = 0;
-  const out = text.replace(new RegExp(SYSTEM_RAW_PATH_RE.source, SYSTEM_RAW_PATH_RE.flags), () => {
+  SYSTEM_RAW_PATH_RE.lastIndex = 0;
+  const out = text.replace(SYSTEM_RAW_PATH_RE, () => {
     count += 1;
     return replacement;
   });

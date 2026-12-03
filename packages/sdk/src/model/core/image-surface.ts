@@ -1,4 +1,4 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { armBoundedTimeout, createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { assertImageCount, assertImageRequest, type ImagePayload, type ImageRequest, type ImageLimits, type SelectImageAdapter } from "./image.js";
 import { unknownUsage, type UsageLedger } from "./usage.js";
 import type { ModelResponses } from "./model-response.js";
@@ -46,51 +46,59 @@ export function createImageSurface(deps: {
     generate(input) { return deps.responses.run(input.signal, async lifecycle => {
       deps.assertReady();
       const timeoutMs = input.timeoutMs ?? deps.defaultTimeoutMs;
-      const signal = AbortSignal.any([lifecycle, AbortSignal.timeout(timeoutMs)]);
-      signal.throwIfAborted();
-      const adapter = deps.selectAdapter(input.protocol);
-      assertImageRequest(input); assertImageCount(input);
-      const from: ImagePayload[] = [];
-      for (const ref of input.from ?? []) from.push(await bytesOf(ref));
-      const mask = input.mask === undefined ? undefined : await bytesOf(input.mask);
-      const body = adapter.buildBody({ request: input, from, mask });
-      signal.throwIfAborted();
-      const response = await deps.responses.request({ channel: "model", endpoint: input.endpoint,
-        ...(input.credentialRef ? { credentialRef: input.credentialRef } : {}), authScheme: input.auth ?? adapter.authScheme, body: body.bytes, timeoutMs,
-        maxResponseBytes: deps.limits.maxResponseBytes,
-        extraHeaders: { ...adapter.extraHeaders(), ...(body.contentType ? { "content-type": body.contentType } : {}) },
-      }, signal);
-      const outcome = adapter.readOutcome(new TextDecoder().decode(response.bytes), deps.limits);
-      signal.throwIfAborted();
-      if (!outcome.images.length) throw createPrologueError("MODEL_RESPONSE_INVALID", "The image response carried no images.");
-      deps.usage.record({ ...unknownUsage(), ...(outcome.spend.amount === undefined && outcome.spend.currency === undefined ? {} : {
-        cost: { source: "reported" as const, amount: outcome.spend.amount, currency: outcome.spend.currency },
-      }) });
-      const ready: ImagePayload[] = [];
-      for (const source of outcome.images.slice(0, deps.limits.maxImages)) {
-        signal.throwIfAborted();
-        if ("bytes" in source) ready.push(source);
-        else {
-          const downloaded = await deps.responses.request({ channel: "model", method: "GET", imageDownloadOf: response.handle,
-            endpoint: source.url, authScheme: "none", body: new Uint8Array(), timeoutMs, maxResponseBytes: deps.limits.maxImageBytes,
-          }, signal);
-          ready.push({ bytes: downloaded.bytes, mediaType: source.mediaType ?? downloaded.contentType?.split(";")[0]?.trim() });
-        }
-      }
-      for (const image of ready) validateImage(image, deps.limits.maxImageBytes);
-      signal.throwIfAborted();
-      const stages: ImageResourceStage[] = [], images: ExactRef<"resource">[] = [];
+      const timeout = new AbortController();
+      const disarm = armBoundedTimeout(timeoutMs, () => {
+        timeout.abort(createPrologueError("MODEL_NETWORK_FAILED", "The image request timed out."));
+      });
       try {
-        for (const [index, image] of ready.entries()) {
-          const stage = deps.resources.stage({ mediaKind: "binary", byteLength: image.bytes.byteLength, label: `generated image ${index + 1}` });
-          stages.push(stage); stage.write(image.bytes);
+        const signal = AbortSignal.any([lifecycle, timeout.signal]);
+        signal.throwIfAborted();
+        const adapter = deps.selectAdapter(input.protocol);
+        assertImageRequest(input); assertImageCount(input);
+        const from: ImagePayload[] = [];
+        for (const ref of input.from ?? []) from.push(await bytesOf(ref));
+        const mask = input.mask === undefined ? undefined : await bytesOf(input.mask);
+        const body = adapter.buildBody({ request: input, from, mask });
+        signal.throwIfAborted();
+        const response = await deps.responses.request({ channel: "model", endpoint: input.endpoint,
+          ...(input.credentialRef ? { credentialRef: input.credentialRef } : {}), authScheme: input.auth ?? adapter.authScheme, body: body.bytes, timeoutMs,
+          maxResponseBytes: deps.limits.maxResponseBytes,
+          extraHeaders: { ...adapter.extraHeaders(), ...(body.contentType ? { "content-type": body.contentType } : {}) },
+        }, signal);
+        const outcome = adapter.readOutcome(new TextDecoder().decode(response.bytes), deps.limits);
+        signal.throwIfAborted();
+        if (!outcome.images.length) throw createPrologueError("MODEL_RESPONSE_INVALID", "The image response carried no images.");
+        deps.usage.record({ ...unknownUsage(), ...(outcome.spend.amount === undefined && outcome.spend.currency === undefined ? {} : {
+          cost: { source: "reported" as const, amount: outcome.spend.amount, currency: outcome.spend.currency },
+        }) });
+        const ready: ImagePayload[] = [];
+        for (const source of outcome.images.slice(0, deps.limits.maxImages)) {
+          signal.throwIfAborted();
+          if ("bytes" in source) ready.push(source);
+          else {
+            const downloaded = await deps.responses.request({ channel: "model", method: "GET", imageDownloadOf: response.handle,
+              endpoint: source.url, authScheme: "none", body: new Uint8Array(), timeoutMs, maxResponseBytes: deps.limits.maxImageBytes,
+            }, signal);
+            ready.push({ bytes: downloaded.bytes, mediaType: source.mediaType ?? downloaded.contentType?.split(";")[0]?.trim() });
+          }
         }
-        for (const stage of stages) { signal.throwIfAborted(); images.push(stage.publish().ref); }
-        return { images: Object.freeze(images), revisedPrompt: outcome.revisedPrompt };
-      } catch (error) {
-        for (const stage of stages) stage.discard();
-        await Promise.all(images.map(ref => deps.resources.revoke(ref)));
-        throw error;
+        for (const image of ready) validateImage(image, deps.limits.maxImageBytes);
+        signal.throwIfAborted();
+        const stages: ImageResourceStage[] = [], images: ExactRef<"resource">[] = [];
+        try {
+          for (const [index, image] of ready.entries()) {
+            const stage = deps.resources.stage({ mediaKind: "binary", byteLength: image.bytes.byteLength, label: `generated image ${index + 1}` });
+            stages.push(stage); stage.write(image.bytes);
+          }
+          for (const stage of stages) { signal.throwIfAborted(); images.push(stage.publish().ref); }
+          return { images: Object.freeze(images), revisedPrompt: outcome.revisedPrompt };
+        } catch (error) {
+          for (const stage of stages) stage.discard();
+          await Promise.all(images.map(ref => deps.resources.revoke(ref)));
+          throw error;
+        }
+      } finally {
+        disarm();
       }
     }); },
   };

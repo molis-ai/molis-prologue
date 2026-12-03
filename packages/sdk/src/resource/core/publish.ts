@@ -1,7 +1,14 @@
 import {
   sniffMediaType, createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { isPlainRecord } from "../../host/core/index.js";
-import { createResourceLifecycle, type ResourceLifecycle, type CollectReceipt, type Lease, type ResourceLife } from "./gc.js";
+import {
+  createResourceLifecycle,
+  markLifecyclePurged,
+  type ResourceLifecycle,
+  type CollectReceipt,
+  type Lease,
+  type ResourceLife,
+} from "./gc.js";
 import {
   createLineageGraph,
   type DerivationKind,
@@ -395,11 +402,13 @@ export function createResourceStore(
   const pendingParent = new Map<string, { parent: ExactRef<"resource">; kind: DerivationKind }>();
   let publishedBytes = 0;
 
-  /** 除 `except` 之外、还没发布的暂存里已经写进来的字节数。 */
-  const openStagedBytes = (except: Staged): number => {
+  /** 除 `except` 之外、还没发布的暂存所占用的字节数（已写入与声明长度取较大者）。 */
+  const openStagedBytes = (except?: Staged): number => {
     let sum = 0;
     for (const one of staged.values()) {
-      if (one !== except && !one.published) sum += one.filled;
+      if (one !== except && !one.published) {
+        sum += Math.max(one.filled, one.declaration.byteLength ?? 0);
+      }
     }
     return sum;
   };
@@ -458,11 +467,15 @@ export function createResourceStore(
     lineage.revoke(ref);
   };
 
-  const installPublished = (ref: ExactRef<"resource">, handle: ResourceHandle, bytes: Uint8Array): ResourceHandle => {
-    if (publishedBytes + bytes.byteLength > limits.maxTotalBytes) {
+  const installPublished = (ref: ExactRef<"resource">, handle: ResourceHandle, bytes?: Uint8Array): ResourceHandle => {
+    if (publishedBytes + handle.byteLength > limits.maxTotalBytes) {
       throw createPrologueError("RESOURCE_LIMIT_EXCEEDED", "Publishing this resource would pass the total capacity limit.");
     }
-    published.set(ref.id, { handle, bytes });
+    if (bytes !== undefined) {
+      published.set(ref.id, { handle, bytes });
+    } else {
+      storedPublished.set(ref.id, handle);
+    }
     const from = pendingParent.get(ref.id);
     if (from === undefined) {
       lineage.recordOriginal(ref);
@@ -475,7 +488,7 @@ export function createResourceStore(
     }
     flush();
     life.track(ref);
-    publishedBytes += bytes.byteLength;
+    publishedBytes += handle.byteLength;
     return handle;
   };
 
@@ -496,7 +509,7 @@ export function createResourceStore(
           `A single resource may not exceed ${limits.maxBytes} bytes.`,
         );
       }
-      if (publishedBytes + (declared ?? 0) > limits.maxTotalBytes) {
+      if (publishedBytes + openStagedBytes() + (declared ?? 0) > limits.maxTotalBytes) {
         throw createPrologueError(
           "RESOURCE_LIMIT_EXCEEDED",
           "Publishing this resource would pass the total capacity limit.",
@@ -539,10 +552,10 @@ export function createResourceStore(
             );
           }
           /*
-           * 总容量算上**所有还没发布的暂存已经写进来的字节**：只看已发布的话，几份同时开着的
-           * 流式暂存各自都没超，合起来却能把内存撑过 `maxTotalBytes`。
+           * 总容量算上**所有还没发布的暂存所占字节**：只看已发布的话，几份同时开着的
+           * 暂存各自都没超，合起来却能把内存撑过 `maxTotalBytes`。
            */
-          if (declared === undefined && publishedBytes + openStagedBytes(entry) + after > limits.maxTotalBytes) {
+          if (publishedBytes + openStagedBytes(entry) + after > limits.maxTotalBytes) {
             throw createPrologueError(
               "RESOURCE_LIMIT_EXCEEDED",
               "Publishing this resource would pass the total capacity limit.",
@@ -563,6 +576,7 @@ export function createResourceStore(
             mediaType: sniffMediaType(bytes),
           };
           installPublished(ref, handle, bytes);
+          entry.parts.length = 0;
           entry.published = true;
           staged.delete(ref.id);
           return handle;
@@ -582,6 +596,9 @@ export function createResourceStore(
             );
           }
           const bytes = assembleBytes(entry);
+          if (publishedBytes + bytes.byteLength > limits.maxTotalBytes) {
+            throw createPrologueError("RESOURCE_LIMIT_EXCEEDED", "Publishing this resource would pass the total capacity limit.");
+          }
           const handle: ResourceHandle = {
             ref,
             mediaKind: entry.declaration.mediaKind,
@@ -604,9 +621,10 @@ export function createResourceStore(
                 "That resource was discarded or revoked before durable publication finished.",
               );
             }
-            try { installPublished(ref, handle, bytes); }
+            // 持久发布已落入 Host 存储，不在进程内 `published` Map 重复滞留完整字节；读经 `readChunk`。
+            try { installPublished(ref, handle); }
             catch (error) { await publishedRecords.destroy(ref.id); throw error; }
-            storedPublished.set(ref.id, handle);
+            entry.parts.length = 0;
             entry.published = true;
             staged.delete(ref.id);
             return handle;
@@ -618,6 +636,7 @@ export function createResourceStore(
         },
         discard(): void {
           blocked.add(ref.id);
+          entry.parts.length = 0;
           staged.delete(ref.id);
           // 放弃的派生不留边。
           pendingParent.delete(ref.id);
@@ -746,14 +765,17 @@ export function createResourceStore(
 
     async revoke(ref): Promise<void> {
       blocked.add(ref.id);
-      staged.delete(ref.id);
+      const pendingStage = staged.get(ref.id);
+      if (pendingStage !== undefined) {
+        pendingStage.parts.length = 0;
+        staged.delete(ref.id);
+      }
       pendingParent.delete(ref.id);
       const outstanding = outstandingPublication(ref.id);
       if (outstanding !== undefined) {
         await outstanding;
       }
       const backed = hostBacked.get(ref.id);
-      const hadStored = storedPublished.has(ref.id) || publishedRecords !== undefined;
       /*
        * 先对当前读者不可用，再等物理销毁。吸入资源的销毁回调必须留到
        * 真正销毁成功：可读表空了不等于 Host 侧已经作废。
@@ -776,10 +798,9 @@ export function createResourceStore(
       if (backed !== undefined) {
         hostBacked.delete(ref.id);
       }
-      if (hadStored) {
-        dropFromSnapshot(ref.id);
-        flush();
-      }
+      markLifecyclePurged(life, ref);
+      dropFromSnapshot(ref.id);
+      flush();
     },
 
     life,
@@ -789,6 +810,13 @@ export function createResourceStore(
     },
 
     expireAt(ref, atMs): void {
+      const current = life.inspect(ref, 0);
+      if (blocked.has(ref.id) || current === undefined || current.state === "purged" || current.state === "orphan") {
+        throw createPrologueError(
+          "RESOURCE_NOT_PUBLISHED",
+          "That resource is not active; a retention window cannot be set on it.",
+        );
+      }
       life.track(ref, { expiresAtMs: atMs });
       expiries.set(ref.id, atMs);
       flush();

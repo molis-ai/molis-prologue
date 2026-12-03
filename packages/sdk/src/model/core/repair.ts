@@ -21,9 +21,12 @@ export function repairArguments(raw: string): Record<string, unknown> | undefine
   attempts.push(trimmed);
 
   // ```json … ``` 或 ``` … ```
-  const fenced = /^```(?:json)?\s*\n?([\s\S]*?)\n?```$/.exec(trimmed);
+  const fenced = /^```(?:json)?\s*\n?([\s\S]*?)\n?```$/i.exec(trimmed);
   if (fenced?.[1] !== undefined) {
-    attempts.push(fenced[1].trim());
+    const inner = fenced[1].trim();
+    attempts.push(inner);
+    // 组合场景：围栏里同时带尾随逗号。
+    attempts.push(inner.replace(/,\s*([}\]])/g, "$1"));
   }
   // 尾随逗号：`{"a":1,}`。
   attempts.push(trimmed.replace(/,\s*([}\]])/g, "$1"));

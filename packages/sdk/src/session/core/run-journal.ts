@@ -29,6 +29,25 @@ const parkedOf = (value: unknown): PersistedRun["parked"] => {
   return { pending: (value as { pending: string }).pending, ...(step === undefined ? {} : { step }) };
 };
 
+/** 从事件账里抽出引用的唯一资源编号（不带正文），供 Run 元数据与清除预览共用。 */
+export function eventResourceIds(events: readonly ModelEvent[]): readonly string[] {
+  const seen = new Set<string>();
+  for (const event of events) {
+    if (event.type === "tool-result" && event.resourceRef !== undefined) {
+      seen.add(event.resourceRef.id);
+    } else if (event.type === "command-receipt") {
+      seen.add(event.receiptRef.id);
+    }
+  }
+  return [...seen];
+}
+
+const resourcesOf = (value: unknown): readonly string[] | undefined => {
+  if (!Array.isArray(value)) return undefined;
+  const ids = value.filter((one): one is string => typeof one === "string" && one.length > 0);
+  return ids.length > 0 ? ids : undefined;
+};
+
 export function readPersistedRun(metadata: unknown): PersistedRun | undefined {
   if (metadata === null || typeof metadata !== "object") {
     return undefined;
@@ -37,6 +56,8 @@ export function readPersistedRun(metadata: unknown): PersistedRun | undefined {
   if (typeof held.sessionId !== "string" || typeof held.runId !== "string" || typeof held.state !== "string") {
     return undefined;
   }
+  const parked = parkedOf(held.parked);
+  const resources = resourcesOf(held.resources);
   return {
     sessionId: held.sessionId,
     runId: held.runId,
@@ -44,7 +65,8 @@ export function readPersistedRun(metadata: unknown): PersistedRun | undefined {
     ...(typeof held.startedAtMs === "number" ? { startedAtMs: held.startedAtMs } : {}),
     ...(Number.isSafeInteger(held.through) && (held.through as number) >= 0 ? { through: held.through as number } : {}),
     ...(Number.isSafeInteger(held.nextBlock) && (held.nextBlock as number) >= 0 ? { nextBlock: held.nextBlock as number } : {}),
-    ...(parkedOf(held.parked) === undefined ? {} : { parked: parkedOf(held.parked)! }),
+    ...(parked === undefined ? {} : { parked }),
+    ...(resources === undefined ? {} : { resources }),
   };
 }
 
@@ -62,6 +84,7 @@ function asMetadata(held: PersistedRun): Record<string, unknown> {
     ...(held.through === undefined ? {} : { through: held.through }),
     ...(held.nextBlock === undefined ? {} : { nextBlock: held.nextBlock }),
     ...(held.parked === undefined ? {} : { parked: { pending: held.parked.pending, ...(held.parked.step === undefined ? {} : { step: { ...held.parked.step } }) } }),
+    ...(held.resources === undefined || held.resources.length === 0 ? {} : { resources: [...held.resources] }),
   };
 }
 
@@ -98,7 +121,7 @@ async function forEachRecord(
 
 function belongsToSession(record: StorageRecord, sessionId: string): boolean {
   const held = readPersistedRun(record.metadata);
-  return held?.sessionId === sessionId || record.id.startsWith(`${sessionId}.`);
+  return held !== undefined ? held.sessionId === sessionId : record.id.startsWith(`${sessionId}.`);
 }
 
 /** 还没收场的那条 Run 记录；拿不到就是这一跑已经不许再写。 */
@@ -258,15 +281,16 @@ export async function readUnfinishedRun(store: ScopedStorageReader, sessionId: s
     const after = await unfinishedHead(store, sessionId, runId);
     if (after === undefined) return undefined;
     const changes = after.record.version - head.record.version;
-    const result = read && { record: head.record, held: head.held, events: read.events, nextBlock: read.nextBlock, gap: read.gap };
     if (changes === 0) {
       if (read === undefined) throw failure;
       if (read.gap) onGap?.(gapError(read.events.length));
-      return result;
+      return { record: head.record, held: head.held, events: read.events, nextBlock: read.nextBlock, gap: read.gap };
     }
     // 期间有人并过块：块从不改写，删的只是新记录 `nextBlock` 之前的号。读到的块链没断、停下的号不在新记录的起点之前，
-    // 就不是被删掉才停下的——读到的是一份完整前缀。
-    if (read !== undefined && !read.gap && read.nextBlock >= (after.held.nextBlock ?? 0)) return result;
+    // 就不是被删掉才停下的——读到的是一份完整前缀；同时交回并块后的最新 `after.record`/`after.held`（含最新 CAS 版本）。
+    if (read !== undefined && !read.gap && read.nextBlock >= (after.held.nextBlock ?? 0)) {
+      return { record: after.record, held: after.held, events: read.events, nextBlock: read.nextBlock, gap: read.gap };
+    }
   }
   throw createPrologueError("STORAGE_UNAVAILABLE",
     "This run's saved progress kept being merged while it was read; nothing was returned. Read it again.");
@@ -363,8 +387,10 @@ export class RunBlockJournal {
     const head = await unfinishedHead(this.store, this.sessionId, this.runId);
     if (head === undefined) return;
     const secureBody = encodeEvents(prefix);
+    const resources = eventResourceIds(prefix);
     await this.store.commit({ kind: RUN_KIND, id: head.record.id, expectedVersion: head.record.version,
-      metadata: asMetadata({ ...head.held, state: "running", through: prefix.length, nextBlock: this.nextSeq }), secureBody });
+      metadata: asMetadata({ ...head.held, state: "running", through: prefix.length, nextBlock: this.nextSeq,
+        ...(resources.length === 0 ? {} : { resources }) }), secureBody });
     this.headBytes = secureBody.byteLength;
     this.headEvents = prefix.length;
     // 并过的块留 `RETAINED_GENERATIONS` 代再删，拿着旧版记录的读者还接得上。
@@ -462,9 +488,11 @@ export async function parkRunRecord(store: ScopedStorage, sessionId: string, run
   onGap?: RunGapReport): Promise<boolean> {
   const read = await readUnfinishedRun(store, sessionId, runId, onGap);
   if (read === undefined) return false;
+  const resources = eventResourceIds(read.events);
   await store.commit({ kind: RUN_KIND, id: read.record.id, expectedVersion: read.record.version,
     metadata: asMetadata({ ...read.held, through: read.events.length, nextBlock: read.nextBlock,
-      parked: { pending, ...(step === undefined ? {} : { step }) } }),
+      parked: { pending, ...(step === undefined ? {} : { step }) },
+      ...(resources.length === 0 ? {} : { resources }) }),
     secureBody: encodeEvents(read.events) });
   await discardRunBlockRange(store, sessionId, runId, read.nextBlock);
   return true;
@@ -495,6 +523,7 @@ export async function persistRunTerminal(input: {
 }): Promise<void> {
   const id = runRecordId(input.sessionId, input.runId);
   const current = await input.store.get({ kind: RUN_KIND, id });
+  const resources = eventResourceIds(input.events);
   if (input.mode === "update") {
     if (current === undefined || current.tombstoned) {
       return;
@@ -512,6 +541,7 @@ export async function persistRunTerminal(input: {
         runId: input.runId,
         ...(previous.startedAtMs === undefined ? {} : { startedAtMs: previous.startedAtMs }),
         state: input.state,
+        ...(resources.length === 0 ? {} : { resources }),
       }),
       secureBody: encodeEvents(input.events),
     });
@@ -528,6 +558,7 @@ export async function persistRunTerminal(input: {
       sessionId: input.sessionId,
       runId: input.runId,
       state: input.state,
+      ...(resources.length === 0 ? {} : { resources }),
     }),
     secureBody: encodeEvents(input.events),
   });

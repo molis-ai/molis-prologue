@@ -66,7 +66,12 @@ export function collectRun(run: Run, options: {
         try {
           if (++count > options.maxEvents) { truncate(); return; }
           if (event.type === "text-delta" && text.length + event.text.length > options.maxTextChars) {
-            text += event.text.slice(0, options.maxTextChars - text.length);
+            const room = options.maxTextChars - text.length;
+            const cut =
+              room > 0 && isHighSurrogate(event.text.charCodeAt(room - 1))
+                ? room - 1
+                : room;
+            text += event.text.slice(0, cut);
             truncate();
             return;
           }
@@ -87,4 +92,8 @@ export function collectRun(run: Run, options: {
       if ((phase as typeof phase | "done") === "done") detach();
     } catch (error) { stop(error); }
   });
+}
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
 }
