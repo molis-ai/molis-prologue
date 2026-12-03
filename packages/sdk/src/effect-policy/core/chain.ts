@@ -415,6 +415,7 @@ function isolateRecoveryEffect(id: string, entry: Held, pending: Pending | undef
     pending,
     preparedAtMs: entry.preparedAtMs,
     ...(entry.grantId === undefined ? {} : { grantId: entry.grantId }),
+    ...(entry.confirmedBy === undefined ? {} : { confirmedBy: { ...entry.confirmedBy } }),
   };
 }
 
@@ -741,20 +742,6 @@ export function createEffectChain(input: {
     return entry.state === "authorized" && entry.dispatches === 0 ? { ...entry, state: "denied", decision: REVOKED } : undefined;
   };
 
-  /** 撤销后改成拒的那几笔：落盘没成也照样在本进程里拒（零执行优先），记一条诊断。 */
-  const commitRevoked = async (denied: readonly { readonly id: string; readonly entry: Held }[]): Promise<void> => {
-    if (denied.length === 0) return;
-    try {
-      await persist({ effects: denied });
-    } catch (error) {
-      input.permissions?.onIssue("permission-revoke-failed", `A revoked effect could not be stored as denied: ${(error as Error | undefined)?.message ?? "unknown reason"}`);
-    }
-    for (const one of denied) {
-      held.set(one.id, one.entry);
-      wake(one.id, view(one.id, one.entry));
-    }
-  };
-
   /** 给一笔要问人的 Effect 开那道审批题（还没落盘）。 */
   const openApproval = (effectId: string, proposal: EffectProposal, decision: PolicyDecision, now: ClockReading): { id: string; held: HeldPending } => ({
     id: input.newId(),
@@ -790,32 +777,56 @@ export function createEffectChain(input: {
     return next;
   };
 
-  /** 只由 App 的 `onRevoked` 触发。和派出、回答走同一条写入道，所以「先撤后派」与「先派后撤」各自只有一种结局。 */
-  const revokeGrant = (grantId: string): Promise<void> => enqueue(async () => {
+  /** 只由 App 的 `onRevoked` 触发：立即同步加进 revoked、停掉在途 holds / 取消执行中 Run 并阻断未派出项，仅持久化进写队列。 */
+  const revokeGrant = (grantId: string): Promise<void> => {
     revoked.add(grantId);
-    const denied: { id: string; entry: Held }[] = [];
+    const deniedNow: { id: string; entry: Held }[] = [];
+    const handled = new Set<string>();
     for (const [id, entry] of held) {
       if (entry.grantId !== grantId) continue;
+      handled.add(id);
       const next = revokedEntry(id, entry);
-      if (next !== undefined) denied.push({ id, entry: next });
-    }
-    await commitRevoked(denied);
-  });
-
-  /** 「允许并记住」后 App 交回的编号记到这一笔上并落盘；这一条要是已经被撤了，按撤销处理。 */
-  const bindGrant = (id: string, grantId: string): void => {
-    void enqueue(async () => {
-      const entry = held.get(id);
-      if (entry === undefined) return;
-      const bound: Held = { ...entry, grantId };
-      const next = revoked.has(grantId) ? (revokedEntry(id, bound) ?? bound) : bound;
-      try {
-        await persist({ effects: [{ id, entry: next }] });
-      } catch (error) {
-        input.permissions?.onIssue("permission-record-failed", `The App's grant id could not be stored with this effect: ${(error as Error | undefined)?.message ?? "unknown reason"}`);
+      if (next !== undefined) {
+        held.set(id, next);
+        wake(id, view(id, next));
+        deniedNow.push({ id, entry: next });
       }
-      held.set(id, next);
+    }
+    return enqueue(async () => {
+      const toPersist = [...deniedNow];
+      for (const [id, entry] of held) {
+        if (entry.grantId !== grantId || handled.has(id)) continue;
+        const next = revokedEntry(id, entry);
+        if (next !== undefined) {
+          held.set(id, next);
+          wake(id, view(id, next));
+          toPersist.push({ id, entry: next });
+        }
+      }
+      if (toPersist.length === 0) return;
+      try {
+        await persist({ effects: toPersist });
+      } catch (error) {
+        input.permissions?.onIssue("permission-revoke-failed", `A revoked effect could not be stored as denied: ${(error as Error | undefined)?.message ?? "unknown reason"}`);
+      }
     });
+  };
+
+  /** 「允许并记住」后 App 交回的编号记到这一笔上并落盘（已在 `answer` 的写链内调用）；这一条要是已经被撤了，按撤销处理并唤醒等待者。 */
+  const bindGrant = async (id: string, grantId: string): Promise<void> => {
+    const entry = held.get(id);
+    if (entry === undefined) return;
+    const bound: Held = { ...entry, grantId };
+    const next = revoked.has(grantId) ? (revokedEntry(id, bound) ?? bound) : bound;
+    try {
+      await persist({ effects: [{ id, entry: next }] });
+    } catch (error) {
+      input.permissions?.onIssue("permission-record-failed", `The App's grant id could not be stored with this effect: ${(error as Error | undefined)?.message ?? "unknown reason"}`);
+    }
+    held.set(id, next);
+    if (next.state === "denied") {
+      wake(id, view(id, next));
+    }
   };
 
   input.permissions?.onRevoked((grantId) => {
@@ -825,7 +836,7 @@ export function createEffectChain(input: {
   });
 
   const pendingEffects = new PendingEffects({ held, book, persist, load, view, wake, rejectIfReviewUnavailable, remembered,
-    noteGrant: bindGrant }, input.newId);
+    noteGrant: bindGrant }, input.newId, input.questionnaireLimits);
   const dispatching = new EffectDispatch({ load, view, held, enqueue, persist, assertScope,
     holdReason: (id, entry) => input.dispatchHold?.(view(id, entry)),
     storeFailed: (id, error) => input.onDispatchStoreFailure?.(id, error),

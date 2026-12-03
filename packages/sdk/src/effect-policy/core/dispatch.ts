@@ -109,10 +109,12 @@ export class EffectDispatch {
     const loaded = load(ref);
     assertScope(loaded.id, request);
     this.rejectUnlessDispatchable(loaded.entry);
+    this.state.assertGranted(loaded.entry);
     const stillGood = await recheck(view(loaded.id, loaded.entry));
     await enqueue(async () => {
       const { id, entry } = load(ref);
       this.rejectUnlessDispatchable(entry);
+      this.state.assertGranted(entry);
       assertScope(id, request);
       if (!stillGood) {
         const failed: Held = { ...entry, state: "failed" };
@@ -184,7 +186,8 @@ export class EffectDispatch {
       await run(view(id, load(ref).entry));
     } catch (error) {
       const code = (error as { code?: unknown } | undefined)?.code;
-      const unknown = code === "EFFECT_RECONCILE_REQUIRED";
+      // 非只读副作用在已派出后遭遇工具超时：结果真未知，进入对账且不在 Host 侧错收为 failed（底线 #3）。
+      const unknown = code === "EFFECT_RECONCILE_REQUIRED" || code === "TOOL_TIMEOUT";
       await rememberResult(unknown ? unknownOutcome(entry) : "failed");
       // 收成 `failed` 的（含读的「结果未知」）都在 Host 那边收口成失败，那一行不停在 `unknown`；真未知的写不收，留给对账。
       if (permit !== undefined && (!unknown || unknownOutcome(entry) === "failed")) {
@@ -233,7 +236,9 @@ export class EffectDispatch {
      * 那一行早已由别的路收过口（带回执的成功、已知没发生），就按 Host 的事实收，不盖章。
      */
     const settled = this.authority === undefined
-      ? (byPerson ? { state: "not-dispatched" as const, receiptId: undefined, ok: undefined } : undefined)
+      ? (byPerson || proof.kind === "known-not-happened"
+        ? { state: "not-dispatched" as const, receiptId: undefined, ok: undefined }
+        : undefined)
       : await this.authority.settleDispatch({ fingerprint: entry.proposal.inputFingerprint, proof });
     if (settled === undefined || settled.state === "unknown") {
       return view(id, held.get(id) ?? entry);

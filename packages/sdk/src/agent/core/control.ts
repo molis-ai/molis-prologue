@@ -232,11 +232,11 @@ export function createAgentControl(
      */
     readonly onModelSwitch?: (target: ModelTarget) => Promise<void>;
     /**
-     * 睡眠的定时器归装配根：这一层不碰时钟也不起定时器。到点叫 `resume()`。
-     * 回来的是「现在几点」——**从 Host 的钟读**，所以是异步的；`untilMs`
-     * 由它算，账上才对得上 Host 的钟。
+     * 睡眠的定时器归装配根：这一层不碰时钟也不起定时器。到点叫 `wake()`（旧调用方也可继续直接叫 `resume()`）。
+     * 回来的是「现在几点」——**从 Host 的钟读**，所以是异步的；`untilMs` 由它算，账上才对得上 Host 的钟；
+     * 可选返回 `disarm` 供取消 / 提前恢复 / 终态时立刻撤掉定时器。
      */
-    readonly onSleep?: (ms: number) => Promise<{ readonly nowMs: number }>;
+    readonly onSleep?: (ms: number, wake?: () => void) => Promise<{ readonly nowMs: number; readonly disarm?: () => void }>;
     /** 一次能睡多久。不给就是不许睡。 */
     readonly maxSleepMs?: number;
     /** Admission bound for original text; Runtime uses config.session. */
@@ -274,8 +274,18 @@ export function createAgentControl(
   let settledEffects = 0;
   const yields: ExactRef<"subagent">[] = [];
   let sleepUntilMs: number | undefined;
+  let sleepEpoch = 0;
+  let disarmSleep: (() => void) | undefined;
   const listeners = new Set<() => void>();
   const waiters: ((continued: boolean) => void)[] = [];
+
+  const clearSleep = (): void => {
+    sleepEpoch += 1;
+    sleepUntilMs = undefined;
+    const disarm = disarmSleep;
+    disarmSleep = undefined;
+    disarm?.();
+  };
 
   const assertLive = (what: string): void => {
     if (TERMINAL.includes(state)) {
@@ -335,6 +345,7 @@ export function createAgentControl(
         // 终态不能重开，也不能被改写成另一种终态。
         return;
       }
+      clearSleep();
       state = reason;
       wake(false);
       notify();
@@ -348,6 +359,7 @@ export function createAgentControl(
         return;
       }
       assertLive("paused");
+      clearSleep();
       state = "pausing";
       notify();
     },
@@ -360,8 +372,8 @@ export function createAgentControl(
       assertLive("resumed");
       // 恢复只是继续跑。已经落了回执的副作用一次都不重放——
       // 恢复不是重试。
+      clearSleep();
       state = "running";
-      sleepUntilMs = undefined;
       wake(true);
       notify();
     },
@@ -380,13 +392,40 @@ export function createAgentControl(
       }
       // 超上限夹到上限；回执里的 `ms` 是实际睡多久，模型照它知道睡了多久。
       const slept = Math.min(ms, max);
-      const { nowMs } = await hooks.onSleep(slept);
-      if (state !== "running") {
-        // 读钟这一瞬里这一跑结束或被停了：不睡，定时器到点看见不是 sleeping 就什么也不做。
-        throw createPrologueError("AGENT_CONTROL_INVALID", `This agent run is ${state}; only a running run can sleep.`);
-      }
+      clearSleep();
+      const myEpoch = sleepEpoch;
       state = "sleeping";
-      sleepUntilMs = nowMs + slept;
+      const wakeThisSleep = (): void => {
+        if (sleepEpoch !== myEpoch || state !== "sleeping") return;
+        clearSleep();
+        state = "running";
+        wake(true);
+        notify();
+      };
+      let returned: { readonly nowMs: number; readonly disarm?: () => void };
+      try {
+        returned = await hooks.onSleep(slept, wakeThisSleep);
+      } catch (error) {
+        if (sleepEpoch === myEpoch && state === "sleeping") {
+          clearSleep();
+          state = "running";
+          wake(true);
+          notify();
+        }
+        throw error;
+      }
+      const currentState = (): AgentControlState => state;
+      if (sleepEpoch !== myEpoch || currentState() !== "sleeping") {
+        // 读钟这一瞬里已被提前叫醒、暂停、取消或进入终态：立刻撤掉刚返回的新定时器。
+        returned.disarm?.();
+        const nowState = currentState();
+        if (nowState !== "running") {
+          throw createPrologueError("AGENT_CONTROL_INVALID", `This agent run is ${nowState}; only a running run can sleep.`);
+        }
+        return { untilMs: returned.nowMs + slept, ms: slept };
+      }
+      disarmSleep = returned.disarm;
+      sleepUntilMs = returned.nowMs + slept;
       notify();
       return { untilMs: sleepUntilMs, ms: slept };
     },
@@ -600,6 +639,7 @@ export function createAgentControl(
         // `completed` 就变成成功。
         return;
       }
+      clearSleep();
       state = next;
       wake(false);
       notify();
@@ -619,6 +659,7 @@ export function createAgentControl(
 
     markReconcileRequired(): void {
       // 对账优先于其他终态：不知道有没有发生，比「已取消」更要紧。
+      clearSleep();
       state = "reconcile-required";
       wake(false);
       notify();

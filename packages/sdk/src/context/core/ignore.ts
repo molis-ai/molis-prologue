@@ -23,41 +23,150 @@ function segments(relativePath: string): readonly string[] {
     .filter((part) => part !== "" && part !== ".");
 }
 
-const REGEX_META = /[.+?^${}()|[\]\\]/g;
-const GLOBSTAR_MARK = "\0";
+type GlobState =
+  | Readonly<{ kind: "lit"; ch: string }>
+  | Readonly<{ kind: "qmark" }>
+  | Readonly<{ kind: "star" }>
+  | Readonly<{ kind: "globstar" }>
+  | Readonly<{ kind: "globstar-dir-enter" }>
+  | Readonly<{ kind: "globstar-dir-body" }>;
 
-function escapeGitignorePattern(pattern: string): string {
-  return pattern
-    .replaceAll("**", GLOBSTAR_MARK)
-    .replace(REGEX_META, "\\$&")
-    .replaceAll("*", "[^/]*")
-    .replaceAll(GLOBSTAR_MARK, ".*");
-}
+type CompiledMatcher = (parts: readonly string[], joined: string) => boolean;
 
 /**
- * 一行规则的**判据**。空行、注释和 `!` 前缀在 `parseLines` 里就分好了，
- * 这里只管「这一行配不配得上这条路径」——所以不再重判一次空行。
+ * 将单条 gitignore 模式预编译为确定性线性时间 NFA（`O(|pattern| * |path|)`），
+ * 折叠连续 `**` / `**\/` 消除指数回溯 ReDoS（`L5`），且正确支持 `?` 匹配单个非斜杠字符。
  */
-function lineMatches(pattern: string, relativePath: string): boolean {
-  const clean = pattern.trim().replace(/\/+$/, "");
-  const parts = segments(relativePath);
-  if (!clean.includes("/") && !clean.includes("*") && !clean.includes("?")) {
-    return parts.includes(clean);
+function compilePattern(pattern: string): CompiledMatcher {
+  const clean = pattern.trim().replaceAll("\\", "/").replace(/\/+$/, "");
+  if (clean === "") {
+    return () => false;
   }
-  const body = clean.startsWith("/") ? clean.slice(1) : clean;
-  const escaped = escapeGitignorePattern(body);
-  const anchored = clean.startsWith("/") ? `^${escaped}` : `(^|/)${escaped}`;
-  return new RegExp(`${anchored}($|/)`).test(parts.join("/"));
+  if (!clean.includes("/") && !clean.includes("*") && !clean.includes("?")) {
+    return (parts) => parts.includes(clean);
+  }
+  const anchored = clean.startsWith("/");
+  const body = anchored ? clean.slice(1) : clean;
+  const states: GlobState[] = [];
+  let i = 0;
+  while (i < body.length) {
+    const ch = body[i]!;
+    if (ch === "*") {
+      let stars = 0;
+      while (i < body.length && body[i] === "*") {
+        stars += 1;
+        i += 1;
+      }
+      if (stars >= 2) {
+        if (i < body.length && body[i] === "/") {
+          // 跳过紧随 `**` 之后的一个或多个 `/`（并折叠相邻 `**/**/`）。
+          while (i < body.length && body[i] === "/") i += 1;
+          const prev = states[states.length - 1];
+          if (prev?.kind !== "globstar-dir-body" && prev?.kind !== "globstar") {
+            states.push({ kind: "globstar-dir-enter" }, { kind: "globstar-dir-body" });
+          }
+        } else {
+          const prev = states[states.length - 1];
+          if (prev?.kind === "star") {
+            states[states.length - 1] = { kind: "globstar" };
+          } else if (prev?.kind !== "globstar") {
+            states.push({ kind: "globstar" });
+          }
+        }
+      } else {
+        const prev = states[states.length - 1];
+        if (prev?.kind !== "star" && prev?.kind !== "globstar") {
+          states.push({ kind: "star" });
+        }
+      }
+      continue;
+    }
+    if (ch === "?") {
+      states.push({ kind: "qmark" });
+      i += 1;
+      continue;
+    }
+    states.push({ kind: "lit", ch });
+    i += 1;
+  }
+
+  const end = states.length;
+  const epsilonClose = (active: Uint8Array): void => {
+    for (let s = 0; s < end; s += 1) {
+      if (active[s] !== 1) continue;
+      const state = states[s]!;
+      if (state.kind === "star" || state.kind === "globstar") {
+        active[s + 1] = 1;
+      } else if (state.kind === "globstar-dir-enter") {
+        // `**/` 允许匹配 0 个目录段：直接跳过 enter+body 两个状态。
+        active[s + 2] = 1;
+      }
+    }
+  };
+
+  return (_parts, joined) => {
+    let curr = new Uint8Array(end + 1);
+    let next = new Uint8Array(end + 1);
+    curr[0] = 1;
+    epsilonClose(curr);
+    const len = joined.length;
+    if (curr[end] === 1 && (len === 0 || joined[0] === "/")) {
+      return true;
+    }
+    for (let pos = 0; pos < len; pos += 1) {
+      const ch = joined[pos]!;
+      next.fill(0);
+      for (let s = 0; s < end; s += 1) {
+        if (curr[s] !== 1) continue;
+        const state = states[s]!;
+        switch (state.kind) {
+          case "lit":
+            if (ch === state.ch) next[s + 1] = 1;
+            break;
+          case "qmark":
+            if (ch !== "/") next[s + 1] = 1;
+            break;
+          case "star":
+            if (ch !== "/") next[s] = 1;
+            break;
+          case "globstar":
+            next[s] = 1;
+            break;
+          case "globstar-dir-enter":
+            // 至少消费 1 个字符进入 body；若当前就是 `/` 也可立刻落到 `s + 2`。
+            next[s + 1] = 1;
+            if (ch === "/") next[s + 2] = 1;
+            break;
+          case "globstar-dir-body":
+            next[s] = 1;
+            if (ch === "/") next[s + 1] = 1;
+            break;
+        }
+      }
+      if (!anchored && ch === "/") {
+        next[0] = 1;
+      }
+      epsilonClose(next);
+      if (next[end] === 1 && (pos + 1 === len || joined[pos + 1] === "/")) {
+        return true;
+      }
+      const swap = curr;
+      curr = next;
+      next = swap;
+    }
+    return false;
+  };
 }
 
 /**
- * 一行规则拆成「配什么」和「是不是反选」。
+ * 一行规则拆成「配什么」和「是不是反选」，并在构建规则表时一次性预编译。
  *
  * 注释和空行在这里丢掉——留到匹配那一层的话，每判一条路径都要把整份
  * `.gitignore` 的注释重扫一遍。
  */
 interface ParsedLine {
   readonly pattern: string;
+  readonly match: CompiledMatcher;
   /** `!` 开头：把前面忽略掉的又捞回来。**捞不回硬敏感。** */
   readonly negated: boolean;
 }
@@ -71,14 +180,15 @@ function parseLines(lines: readonly string[]): readonly ParsedLine[] {
     }
     // App 配置（`config.context.ignored`）或直接传进来的越根行拒：那是装配时写错，当场说清。
     // 授权根上的忽略文件不走到这里——`loadIgnoreFiles` 读的时候就跳过了那几行。
-    if (segments(line.replace(/^!/, "")).includes("..")) {
+    const body = line.replace(/^!/, "");
+    if (segments(body).includes("..")) {
       throw createPrologueError(
         "CONTEXT_IGNORE_INVALID",
         `An ignore rule may not point outside the authorized root: "${line}".`,
       );
     }
     parsed.push(
-      Object.freeze({ pattern: line.replace(/^!/, ""), negated: line.startsWith("!") }),
+      Object.freeze({ pattern: body, match: compilePattern(body), negated: line.startsWith("!") }),
     );
   }
   return parsed;
@@ -116,9 +226,11 @@ export function createIgnoreRules(input: {
      * 从前往后找会让 `node_modules` + `!node_modules/mine` 里的那条
      * 反选永远轮不上。
      */
+    const parts = segments(relativePath);
+    const joined = parts.join("/");
     for (let at = patterns.length - 1; at >= 0; at -= 1) {
       const line = patterns[at] as ParsedLine;
-      if (!lineMatches(line.pattern, relativePath)) {
+      if (!line.match(parts, joined)) {
         continue;
       }
       return line.negated ? undefined : `ignored by rule "${line.pattern}"`;

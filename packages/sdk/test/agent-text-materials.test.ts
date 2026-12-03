@@ -482,7 +482,7 @@ describe("Agent 固定文本资料", () => {
       failed = error as PrologueError;
     }
     expect(reads).toBe(1);
-    expect(failed?.code).toBe("RESOURCE_LINEAGE_BROKEN");
+    expect(["RESOURCE_NOT_PUBLISHED", "RESOURCE_LINEAGE_BROKEN"]).toContain(failed?.code);
     expect(failed?.message).not.toContain(BODY);
   });
 

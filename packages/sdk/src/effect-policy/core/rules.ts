@@ -348,7 +348,7 @@ function assertValidToolNamePrefix(prefix: unknown): void {
   }
 }
 
-function assertValidToolNamePrefixes(rules: readonly PolicyRule[]): void {
+export function assertValidToolNamePrefixes(rules: readonly PolicyRule[]): void {
   for (const rule of rules) {
     const match = rule.match;
     if (match?.what === "tool" && match.namePrefix !== undefined) {

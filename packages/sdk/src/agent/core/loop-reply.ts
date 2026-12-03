@@ -28,6 +28,7 @@ export function settleReply(scope: LoopScope, turnState: TurnState): TurnStep {
     [...turnState.offered].filter((name) => mayRunCall(input, turnState, name));
   if (turnState.failure !== undefined) {
     if (stopIfHalted(turnState.pending, false)) return "end";
+    if (turnState.pending.length > 0) emitUnexecuted(turnState.pending, "interrupted", false);
     done(turnState.failure);
     return "end";
   }
@@ -174,6 +175,7 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
    * 终态，轮不到这里。
    */
   const verdict = await input.guards.objective?.check();
+  if (stopIfHalted([], false)) return "end";
   if (verdict !== undefined && verdict.giveUp) {
     /*
      * 卡死到上限：**停下来说明卡在哪，不假装完成**。
@@ -191,6 +193,12 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
     return "end";
   }
   if (verdict !== undefined && !verdict.mayFinish) {
+    if (turnState.turnText.length > 0) {
+      history.push({ kind: "text", role: "assistant", text: turnState.turnText, source: "assistant" });
+    }
+    input.guards.control.noteReplyKept(turnState.callId);
+    state.continuedText = "";
+    state.continuations = 0;
     // 把还差什么塞回去，接着跑。**说的是形状不是正文**——
     // 「还缺一份 npm test 的回执」，不是替它写一段测试结果。
     history.push(
@@ -209,8 +217,11 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
    */
   if (input.guards.fireStop !== undefined && state.stopHolds < MAX_STOP_HOLDS) {
     const held = await input.guards.fireStop({ text: answerText });
+    if (stopIfHalted([], false)) return "end";
     if (held.blocked) {
       state.stopHolds += 1;
+      state.continuedText = "";
+      state.continuations = 0;
       history.push({ kind: "text", role: "assistant", text: turnState.turnText, source: "assistant" });
       input.guards.control.noteReplyKept(turnState.callId);
       history.push(runtimePromptRecord(
@@ -221,24 +232,14 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
       return "next";
     }
   }
-  /*
-   * **收工那一刻提一次候选。**
-   *
-   * 放在这里而不是每一轮：中间那些轮次多半是工具往返，从里面提
-   * 出来的东西是过程不是结论。而且这一步**只提候选**——它不写库，
-   * 人不点头就什么都没发生。
-   */
-  try {
-    // 空话不成候选，那一条在提炼那一侧判——**这里不重复一遍**。
-  } catch {
-    // **提炼失败不影响这一次的收场。** 它是附加物，不是主体。
-  }
   // Persist/publish the response before deciding that the person has no
   // further input. Receipt writes may still be in flight at this point.
   await input.run.flushProgress?.();
   await input.guards.control.waitForSteers();
   if (stopIfHalted([], false)) return "end";
   if (input.guards.control.queuedSteers > 0) {
+    state.continuedText = "";
+    state.continuations = 0;
     history.push({ kind: "text", role: "assistant", text: turnState.turnText, source: "assistant" });
     input.guards.control.noteReplyKept(turnState.callId);
     return "next";

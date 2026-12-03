@@ -23,11 +23,11 @@ export function poolWidthOf(scope: LoopScope): number {
 export function startAhead(scope: LoopScope, turnState: TurnState, index: number, from: number, modelCallId: string | undefined): boolean {
   const { input, budget, earlyStarts, runCancelled, needsReconcile, invokeCall } = scope;
   const call = turnState.pending[index];
-  if (call === undefined || earlyStarts.has(call.id)) return false;
+  if (call === undefined || earlyStarts.has(call)) return false;
   if (!runsConcurrently(input.work.invoker.registrationOf?.(call.name))) return false;
   const waiting = turnState.pending.slice(from, index);
   // 只开连着的一段：前面有一条没开（屏障、核不过的），这一条就等原路。
-  if (waiting.some((one) => !earlyStarts.has(one.id))) return false;
+  if (waiting.some((one) => !earlyStarts.has(one))) return false;
   // 池满了：已经开跑、还没交回结果的就是在飞的。
   if (waiting.length >= poolWidthOf(scope)) return false;
   if (!mayRunCall(input, turnState, call.name)) return false;
@@ -40,15 +40,15 @@ export function startAhead(scope: LoopScope, turnState: TurnState, index: number
   const started = input.run.now().then((now) => invokeCall(call, now, modelCallId));
   // 失败留到按顺序交回那一刻处理；这里只是不让它变成没人接的拒绝。
   started.catch(() => undefined);
-  earlyStarts.set(call.id, started);
+  earlyStarts.set(call, started);
   /*
    * 前一条还在飞，这一条就和它算同一个并发段；段号按这一轮里出现的顺序从 1 数。独自跑的那一条不标段。
    */
   const before = index > from ? turnState.pending[index - 1] : undefined;
   if (before !== undefined) {
-    const group = turnState.groups.get(before.id) ?? (turnState.groupCount += 1);
-    turnState.groups.set(before.id, group);
-    turnState.groups.set(call.id, group);
+    const group = turnState.groups.get(before) ?? (turnState.groupCount += 1);
+    turnState.groups.set(before, group);
+    turnState.groups.set(call, group);
   }
   return true;
 }
@@ -57,7 +57,7 @@ export function startAhead(scope: LoopScope, turnState: TurnState, index: number
 export function fillPool(scope: LoopScope, turnState: TurnState, from: number, modelCallId: string | undefined): void {
   for (let index = from; index < turnState.pending.length; index += 1) {
     const call = turnState.pending[index]!;
-    if (scope.earlyStarts.has(call.id)) continue;
+    if (scope.earlyStarts.has(call)) continue;
     if (!startAhead(scope, turnState, index, from, modelCallId)) return;
   }
 }

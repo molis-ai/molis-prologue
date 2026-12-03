@@ -20,9 +20,15 @@ import { fillPool } from "./loop-concurrency.js";
  */
 export async function runToolCalls(scope: LoopScope, turnState: TurnState): Promise<Exclude<TurnStep, "next">> {
   const {
-    input, state, budget, repeats, history, earlyStarts, runCancelled, done, emitUnexecuted,
-    stopIfHalted, invokeCall,
+    input, state, budget, repeats, history, earlyStarts, needsReconcile, runCancelled, done, emitUnexecuted,
+    concludeHalt, invokeCall,
   } = scope;
+  const emitTurnChanges = (): void => {
+    const changedThisTurn = input.guards.turnChanges?.();
+    if (changedThisTurn !== undefined && changedThisTurn.length > 0) {
+      input.run.emit({ type: "turn-changes", turn: state.turn, changes: changedThisTurn });
+    }
+  };
   const nativeBlocks = turnState.wired?.parser.nativeContent?.();
   history.push(
     assistantToolsRecord(
@@ -52,7 +58,9 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
   input.guards.control.noteReplyKept(turnState.callId);
   for (const [index, call] of turnState.pending.entries()) {
     await input.run.flushProgress?.();
-    if (stopIfHalted(turnState.pending.slice(index), true)) {
+    if (needsReconcile() || runCancelled()) {
+      emitTurnChanges();
+      concludeHalt(turnState.pending.slice(index), true);
       return "end";
     }
     // 轮到的这一条起，连着的可并发调用能先开几条开几条（这一条是屏障就一条都不开）。
@@ -66,7 +74,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     /** 内联的那一份截过（头 + 尾）。 */
     let truncated = false;
     try {
-      const early = earlyStarts.get(call.id);
+      const early = earlyStarts.get(call);
       if (early === undefined) {
         /*
          * 只跑**这一次请求摆出来、这一跑也调得动**的名字（`mayRunCall`）。别的——编出来的、历史里旧角色的、
@@ -102,17 +110,29 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       const mapped = errorFromUnknown(error);
       errorCode = mapped.code;
       // 读不进效果链的对账（底线 #3），读（`read`）抛这个码照普通失败处理：交回模型，这一跑不止步。
-      if (mapped.code === "EFFECT_RECONCILE_REQUIRED" && input.work.invoker.registrationOf?.(call.name)?.effectKind !== "read") {
+      // 非 ownerGated 的写/外发工具超时同理按结果真未知进对账，不再继续后续工具或模型轮次。
+      const reg = input.work.invoker.registrationOf?.(call.name);
+      const unknownWrite =
+        reg?.effectKind !== "read" &&
+        (mapped.code === "EFFECT_RECONCILE_REQUIRED" ||
+          (mapped.code === "TOOL_TIMEOUT" && reg?.subjectOf === undefined));
+      if (unknownWrite) {
         const held = `${mapped.code}: ${mapped.safeMessage}`;
         input.run.emit({ type: "tool-result", callId: call.id, name: call.name, text: held, outcome: "failed", errorCode: mapped.code });
         history.push(toolResultRecord({ callId: call.id, name: call.name, text: held, rereadable: false }));
         input.guards.control.markReconcileRequired();
+        emitTurnChanges();
         emitUnexecuted(turnState.pending.slice(index + 1), "reconcile", true);
         done({ type: "failed", error: mapped });
         return "end";
       }
       if (runCancelled() || mapped.code === "CANCELLED") {
-        if (stopIfHalted(turnState.pending.slice(index + 1), true)) {
+        if (needsReconcile() || runCancelled()) {
+          const held = `${mapped.code}: ${mapped.safeMessage}`;
+          input.run.emit({ type: "tool-result", callId: call.id, name: call.name, text: held, outcome: "failed", errorCode: mapped.code });
+          history.push(toolResultRecord({ callId: call.id, name: call.name, text: held }));
+          emitTurnChanges();
+          concludeHalt(turnState.pending.slice(index + 1), true);
           return "end";
         }
       }
@@ -138,7 +158,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
      * 的那些真实事件，重启之后由那些事件重新算得出来。发事件用的还是
      * 工具自己那份 `text`。
      */
-    const group = turnState.groups.get(call.id);
+    const group = turnState.groups.get(call);
     input.run.emit({
       type: "tool-result",
       callId: call.id,
@@ -162,7 +182,9 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       ...(again === undefined ? {} : { rereadable: again }),
       ...(windowImage === undefined ? {} : { imageRef: windowImage }),
     }));
-    if (stopIfHalted(turnState.pending.slice(index + 1), true)) {
+    if (needsReconcile() || runCancelled()) {
+      emitTurnChanges();
+      concludeHalt(turnState.pending.slice(index + 1), true);
       return "end";
     }
   }
@@ -170,9 +192,6 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
    * 这一轮真的改了哪些文件：从回执算出来，不靠模型口头汇报。
    * 只读的一轮什么都没记，就不发。
    */
-  const changedThisTurn = input.guards.turnChanges?.();
-  if (changedThisTurn !== undefined && changedThisTurn.length > 0) {
-    input.run.emit({ type: "turn-changes", turn: state.turn, changes: changedThisTurn });
-  }
+  emitTurnChanges();
   return "proceed";
 }

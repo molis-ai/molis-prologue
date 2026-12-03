@@ -5,7 +5,7 @@
  * 从 `createSystemToolRunner` 的分派里拆出来，函数体原样搬过来，没有改行为。
  */
 
-import { createPrologueError, mintRef } from "../../kernel/core/index.js";
+import { createPrologueError, errorFromUnknown, mintRef } from "../../kernel/core/index.js";
 import {
   describeWait,
   type JsonValue,
@@ -23,6 +23,7 @@ import {
 } from "../../orchestration/core/index.js";
 import type { InputPointer } from "../../model/core/index.js";
 import { boundedWait, type ToolCall, type ToolContext } from "./system-tools-context.js";
+import { compileSafeMatchPattern } from "./system-tools-workspace.js";
 
 /**
  * 失败策略。**缺它整张提案被拒**，所以这里不给默认值。
@@ -355,7 +356,9 @@ export function collaborationTools(tool: ToolContext) {
           const bound = requireBound(tool, "Sending to another session");
           // A handover names the unfinished steps of the run's plan it hands over, on the board the run is bound to: they
           // are checked before anything is sent. Work that is not a step on the graph is not handed over.
-          const handing = args.kind === "handoff" && Array.isArray(args.steps) ? (args.steps as unknown[]).map(String) : [];
+          const handing = args.kind === "handoff" && Array.isArray(args.steps)
+            ? [...new Set((args.steps as unknown[]).map(String))]
+            : [];
           if (args.kind === "handoff") {
             if (handing.length < 1) {
               throw createPrologueError("TOOL_ARGUMENTS_INVALID", "A handoff names, in steps, the unfinished steps of yours it hands over; work that is not a step on the task graph is not handed over. Nothing was sent.");
@@ -426,15 +429,26 @@ export function collaborationTools(tool: ToolContext) {
             }
           }
           // The steps change hands once the handover is sent; the handover is on each step's record.
+          // If a step concurrently moved or failed during transfer, finish the rest and report both succeeded and failed steps with the sent receipt.
           const handed: string[] = [];
+          const failedHandover: string[] = [];
           if (handBoard !== undefined && input.board?.handOver !== undefined) {
+            const recipient = text(args.to, "to");
             for (const step of handing) {
-              await input.board.handOver({ board: handBoard, node: step, to: text(args.to, "to"), note: `handed over with envelope ${receipt.id}` });
-              handed.push(step);
+              try {
+                await input.board.handOver({ board: handBoard, node: step, to: recipient, note: `handed over with envelope ${receipt.id}` });
+                handed.push(step);
+              } catch (error) {
+                const mapped = errorFromUnknown(error);
+                failedHandover.push(`${step} (${mapped.code}: ${mapped.safeMessage})`);
+              }
             }
           }
           // **送达不是接受。** 回执如实说现在到哪一步。
-          return `envelope ${receipt.id} is ${receipt.state}` + (handed.length > 0 ? `; steps ${handed.join(", ")} are now held by session ${text(args.to, "to")}` : "") + (circle !== undefined
+          return `envelope ${receipt.id} is ${receipt.state}` +
+            (handed.length > 0 ? `; steps ${handed.join(", ")} are now held by session ${text(args.to, "to")}` : "") +
+            (failedHandover.length > 0 ? `; could not transfer steps: ${failedHandover.join(", ")}` : "") +
+            (circle !== undefined
             ? `; it was sent, but you cannot wait for its answer: ${circle}`
             : args.wait === true
             ? "; you asked to wait for the answer: say what you are waiting for and end this turn, without doing what depends on it"
@@ -680,6 +694,7 @@ export function collaborationTools(tool: ToolContext) {
         if (one.kind === "node") return { kind: "node", board: field("board"), node: field("node") };
         if (one.kind === "envelope") return { kind: "envelope", envelope: mintRef("envelope", field("envelope")) };
         if (one.kind === "command") {
+          if (typeof one.match === "string") compileSafeMatchPattern(one.match);
           return { kind: "command", task: field("task"), until: choice(one.until, ["exit", "output"] as const, "exit", `on[${String(index)}].until`),
             ...(typeof one.match === "string" ? { match: one.match } : {}) };
         }

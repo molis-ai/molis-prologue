@@ -74,12 +74,68 @@ function replaceLiterally(current: string, find: string, replacement: string, re
  * 前台命令的次序。
  */
 const MAX_MATCH_PATTERN_CHARS = 256;
+
+function hasNestedQuantifier(raw: string): boolean {
+  const stack: { hasQuantifier: boolean }[] = [];
+  let inClass = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (ch === "\\") {
+      i += 1;
+      continue;
+    }
+    if (inClass) {
+      if (ch === "]") inClass = false;
+      continue;
+    }
+    if (ch === "[") {
+      inClass = true;
+      continue;
+    }
+    if (ch === "(") {
+      stack.push({ hasQuantifier: false });
+      if (raw[i + 1] === "?") {
+        const after = raw[i + 2];
+        if (after === ":" || after === "=" || after === "!") {
+          i += 2;
+        } else if (after === "<") {
+          const third = raw[i + 3];
+          if (third === "=" || third === "!") {
+            i += 3;
+          } else {
+            const close = raw.indexOf(">", i + 3);
+            if (close !== -1) i = close;
+          }
+        }
+      }
+      continue;
+    }
+    if (ch === ")") {
+      const frame = stack.pop();
+      if (frame === undefined) continue;
+      const next = raw[i + 1];
+      const repeated = next === "+" || next === "*" || next === "{";
+      if (repeated && frame.hasQuantifier) return true;
+      const parent = stack[stack.length - 1];
+      if (parent !== undefined && (frame.hasQuantifier || repeated || next === "?")) {
+        parent.hasQuantifier = true;
+      }
+      continue;
+    }
+    if (ch === "+" || ch === "*" || ch === "?" || ch === "{") {
+      const top = stack[stack.length - 1];
+      if (top !== undefined) top.hasQuantifier = true;
+    }
+  }
+  return false;
+}
+
 /** Reject nested quantifiers / catastrophic backtracking patterns before compiling model-supplied RegExp. */
-function compileSafeMatchPattern(raw: string): RegExp {
+export function compileSafeMatchPattern(raw: string): RegExp {
   if (raw.length > MAX_MATCH_PATTERN_CHARS) {
     throw createPrologueError("TOOL_ARGUMENTS_INVALID", `"match" must be at most ${String(MAX_MATCH_PATTERN_CHARS)} characters.`);
   }
-  if (/\([^)]*[+*{][^)]*\)\s*[+*{?]/.test(raw) || /(?:\.\*|\.\+){2,}/.test(raw)) {
+  if (hasNestedQuantifier(raw) || /(?:\.\*|\.\+){2,}/.test(raw)) {
     throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"match" contains a nested quantifier pattern that is not permitted.');
   }
   try {

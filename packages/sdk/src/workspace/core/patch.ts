@@ -244,10 +244,16 @@ export function createPathQueue(): { run<T>(path: string, work: () => Promise<T>
       const previous = tails.get(key) ?? Promise.resolve();
       // 前一笔失败也要接着排下一笔——一笔写失败不该把这条路径锁死。
       const next = previous.then(work, work);
-      tails.set(
-        key,
-        next.catch(() => undefined),
+      const tail = next.then(
+        () => undefined,
+        () => undefined,
       );
+      tails.set(key, tail);
+      void tail.then(() => {
+        if (tails.get(key) === tail) {
+          tails.delete(key);
+        }
+      });
       return next;
     },
   };

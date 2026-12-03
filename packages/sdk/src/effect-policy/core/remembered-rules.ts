@@ -6,6 +6,7 @@ import type { SandboxGrants } from "../../host/core/index.js";
 import type { EffectChain, EffectProposal, Held } from './chain.js';
 import { coverageOf, isRootlessPath, type PermissionWiring } from "./permission-port.js";
 import {
+  assertValidToolNamePrefixes,
   narrowestMatch,
   normalizeRule,
   subjectMatches,
@@ -13,6 +14,8 @@ import {
   type RuleMatcher,
   type RuleScope
 } from "./rules.js";
+
+const MAX_RELEASED_RUNS = 4096;
 /** 深冻一份点名：记下的批准之后不随提案或 App 手里那个对象变。 */
 function frozenGrants(grants: SandboxGrants): SandboxGrants {
   return Object.freeze({
@@ -53,12 +56,12 @@ export class RememberedRules {
    * 记不成长期的退化为只批这一次（回 `once`，记一条 `permission-record-failed`）：说不出是谁（属于某一跑却没登记、落盘的
    * 旧记录没带身份）、这类动作没有权限目标（数据源改写）、路径没有稳定根。回来的是这次批准实际活多久。
    */
-  applyRemember = (
+  applyRemember = async (
     entry: Held,
     remember: Readonly<{ scope: RuleScope; match?: RuleMatcher }> | undefined,
     atMs: number,
-    granted: (grantId: string) => void,
-  ): "permanent" | "once" => {
+    granted: (grantId: string) => void | Promise<void>,
+  ): Promise<"permanent" | "once"> => {
     if (remember === undefined) {
       return "once";
     }
@@ -85,7 +88,7 @@ export class RememberedRules {
       return "once";
     }
     try {
-      void Promise.resolve(wiring.port.recordGrant({
+      const recorded = await wiring.port.recordGrant({
         identity: permission.identity,
         target,
         kind: entry.proposal.kind,
@@ -93,21 +96,27 @@ export class RememberedRules {
         coverage: coverageOf(rule),
         why: rule.why ?? "",
         at: atMs,
-      })).then((recorded) => {
-        if (typeof recorded?.grantId === "string") granted(recorded.grantId);
-      }, failed);
+      });
+      if (typeof recorded?.grantId === "string") {
+        await granted(recorded.grantId);
+      }
+      return "permanent";
     } catch (error) {
       failed(error);
+      return "once";
     }
-    return "permanent";
   };
   /** 一次「记住」写成的那条规则：人点名的匹配器盖得住就用它，否则最窄那条（连同类别），带上批的沙箱能力。 */
   private rememberedRule(entry: Held, remember: Readonly<{ scope: RuleScope; match?: RuleMatcher }>): PolicyRule {
     /*
      * 人点名给的匹配器得**真的盖得住这一笔**，否则它记下的是一条和这次批准无关的规则；
-     * 盖不住就退回最窄的那条（连同类别）。
+     * 盖不住（或带无效空 `namePrefix`）就退回最窄的那条（连同类别）。
      */
-    const own = remember.match !== undefined && subjectMatches(remember.match, entry.proposal.subject)
+    const invalidPrefix =
+      remember.match?.what === "tool" &&
+      remember.match.namePrefix !== undefined &&
+      (typeof remember.match.namePrefix !== "string" || remember.match.namePrefix.length === 0);
+    const own = !invalidPrefix && remember.match !== undefined && subjectMatches(remember.match, entry.proposal.subject)
       ? remember.match
       : undefined;
     return {
@@ -133,6 +142,7 @@ export class RememberedRules {
   }
   remember: EffectChain['remember'] = (given: PolicyRule, options?: { readonly run?: ExactRef<"run"> }) => {
     const rule = normalizeRule(given);
+    assertValidToolNamePrefixes([rule]);
     if (rule.effect !== "allow" || rule.standing !== true) {
       throw createPrologueError(
         "POLICY_RULE_INVALID",
@@ -183,7 +193,13 @@ export class RememberedRules {
     return removed;
   };
   releaseRun: EffectChain['releaseRun'] = (run: ExactRef<"run">) => {
+    this.releasedRuns.delete(run.id);
     this.releasedRuns.add(run.id);
+    while (this.releasedRuns.size > MAX_RELEASED_RUNS) {
+      const oldest = this.releasedRuns.values().next().value;
+      if (oldest === undefined) break;
+      this.releasedRuns.delete(oldest);
+    }
     const dropped = this.boundToRun.get(run.id)?.length ?? 0;
     this.boundToRun.delete(run.id);
     return dropped;

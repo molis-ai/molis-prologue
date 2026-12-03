@@ -28,7 +28,7 @@ const PATCH_LEASE_MS = 30_000;
 export function attachPatchMutations(
   context: MutatorContext,
 ): Pick<WorkspaceMutator, "preparePatch" | "applyPatch" | "changePath"> {
-  const { input, rootRef, runIdNow, gated, cancellation } = context;
+  const { input, rootRef, runIdNow, gated, gates, cancellation } = context;
   const leaseWaitMs = input.leaseWaitMs ?? 0;
   const secrets = input.secrets ?? createSecretScanner();
   /** 同一路径上的写按顺序排队。**进程内那一半**，跨进程要租约。 */
@@ -156,8 +156,12 @@ export function attachPatchMutations(
           reviewRef,
         },
         now,
-        gate,
+        gates.gateFor(gate, () => cancellation.aborted),
       );
+      if (cancellation.aborted) {
+        if (effect.state === "awaiting-approval") await input.effects.cancel(effect.ref);
+        throw createPrologueError("CANCELLED", "This run was cancelled; the patch was not applied.");
+      }
       let receipt: PatchReceipt | undefined;
       /*
        * **先排队，再拿租约。**
@@ -242,12 +246,20 @@ async function changePathMutation(
     assertWorkspaceWritable(input, to);
   }
   const origin = boundOrigin(options?.gate);
+  const runNow = runIdNow();
   const effect = await gated(
     {
       kind: "local_write",
       subject: { what: "path", segments: pathSegments(path) },
       summary: to === undefined ? `delete ${path}` : `move ${path} to ${to}`,
-      inputFingerprint: fingerprintJson({ kind: "change-path", path, to }),
+      inputFingerprint: fingerprintJson({
+        kind: "change-path",
+        root: rootRef.id,
+        ...(runNow === undefined ? {} : { run: runNow }),
+        operation: input.newId(),
+        path,
+        to,
+      }),
       ...(origin === undefined ? {} : { origin }),
     },
     now,

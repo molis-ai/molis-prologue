@@ -23,6 +23,7 @@ import {
   type HostRecheck,
   type PolicyDecision,
   type PolicyOutcome,
+  type PolicySubject,
 } from "../../effect-policy/core/index.js";
 import type { HookBus } from "../../hooks/core/index.js";
 import type { ResourceStore } from "../../resource/core/index.js";
@@ -398,6 +399,18 @@ export function createToolInvoker(input: {
 }): ToolInvoker {
   let closed = false;
 
+  const lookup = (name: string): { registration: ToolRegistration; isSystem: boolean } | undefined => {
+    const system = input.allowed.find((entry) => entry.name === name);
+    if (system !== undefined && !system.available) return undefined;
+    const catalogEntry = input.catalog.get(name);
+    const systemReg = system?.available ? system.registration : undefined;
+    const useCatalog =
+      catalogEntry !== undefined &&
+      (systemReg === undefined || isStrictlyTighterEffect(catalogEntry.effectKind, systemReg.effectKind));
+    const registration = useCatalog ? catalogEntry : systemReg;
+    return registration === undefined ? undefined : { registration, isSystem: !useCatalog };
+  };
+
   const resolve = (request: ToolCallRequest): { registration: ToolRegistration; isSystem: boolean } => {
     // 闭集里的项即使不可用也**在场**：所以先按名字找，找到但不可用时
     // 报「不可用」，而不是报「不存在」。
@@ -408,13 +421,8 @@ export function createToolInvoker(input: {
         `The "${request.name}" tool exists but is unavailable: ${system.unavailableBecause}.`,
       );
     }
-    const catalogEntry = input.catalog.get(request.name);
-    const systemReg = system?.available ? system.registration : undefined;
-    const useCatalog =
-      catalogEntry !== undefined &&
-      (systemReg === undefined || isStrictlyTighterEffect(catalogEntry.effectKind, systemReg.effectKind));
-    const registration = useCatalog ? catalogEntry : systemReg;
-    if (registration === undefined) {
+    const found = lookup(request.name);
+    if (found === undefined) {
       const held = input.catalog.unavailable(request.name);
       if (held !== undefined) {
         throw createPrologueError(
@@ -424,7 +432,7 @@ export function createToolInvoker(input: {
       }
       throw createPrologueError("TOOL_UNKNOWN", `There is no tool named "${request.name}".`);
     }
-    return { registration, isSystem: !useCatalog };
+    return found;
   };
 
   /** Strip what a closed schema does not declare, then check what it does. Returns the arguments the executor gets. */
@@ -606,38 +614,62 @@ export function createToolInvoker(input: {
      * 编排壳里真正动手的那几步各自从调用器进来，各过一次门。
      */
     if (registration.effectKind === "read") {
+      const evaluateRead = (readArgs: Readonly<Record<string, unknown>>, readOrigin: EffectOrigin | undefined): void => {
+        const check = (subject: PolicySubject): void => {
+          const decision = input.effects.evaluate({
+            kind: "read",
+            subject,
+            summary: registration.name,
+            inputFingerprint: registration.name,
+            ...(readOrigin === undefined ? {} : { origin: readOrigin }),
+          });
+          if (decision.outcome === "deny") {
+            throw createPrologueError("EFFECT_NOT_AUTHORIZED", `Policy blocked "${registration.name}". Nothing was run.`);
+          }
+        };
+        check({ what: "tool", name: registration.name, input: JSON.stringify(readArgs) });
+        const named = registration.subjectOf?.(readArgs);
+        if (named !== undefined) check(named);
+      };
       const origin = originNow();
-      const decision = input.effects.evaluate({ kind: "read", subject: { what: "tool", name: registration.name, input: JSON.stringify(request.args) },
-        summary: registration.name, inputFingerprint: registration.name,
-        ...(origin === undefined ? {} : { origin }) });
-      if (decision.outcome === "deny") {
-        throw createPrologueError("EFFECT_NOT_AUTHORIZED", `Policy blocked "${registration.name}". Nothing was run.`);
-      }
+      evaluateRead(request.args, origin);
       let args = request.args;
       if (input.hooks !== undefined) {
-        const origin = originNow();
+        const hookOrigin = originNow();
         // 只读没有「问一声」那一档（没有可停的待批）：显式拒绝上面已经拦了，递给钩子的地板只能是放行。
         const hooked = await input.hooks.fire({ event: "tool-before", toolName: registration.name, input: args,
-          ...(origin === undefined ? {} : { origin }) }, { outcome: "allow", reason: "rule-allow" });
+          ...(hookOrigin === undefined ? {} : { origin: hookOrigin }) }, { outcome: "allow", reason: "rule-allow" });
         if (hooked.outcome === "later") throw createPrologueError("HOOK_DEFERRED", `A hook deferred "${registration.name}"; nothing was run.`);
         if (hooked.outcome !== "allow") {
           const note = hooked.notes.find(note => note.kind === "deny" || note.kind === "failed" || note.kind === "ask");
           throw createPrologueError("EFFECT_NOT_AUTHORIZED", `Hook blocked "${registration.name}": ${note?.why ?? "This call requires authorization unavailable on the read-only path"}. Nothing was run.`);
         }
-        if (hooked.rewritten !== undefined) args = checkArgs(registration, hooked.rewritten as Readonly<Record<string, unknown>>, isSystem);
+        if (hooked.rewritten !== undefined) {
+          args = checkArgs(registration, hooked.rewritten as Readonly<Record<string, unknown>>, isSystem);
+          input.precheck?.(registration.name, args);
+          evaluateRead(args, originNow());
+        }
       }
       // 开跑前复核这一跑还在不在：取消之后不再新开一次调用。
       if (recheckInput !== undefined && !(await recheckInput())) {
         throw createPrologueError("POLICY_DENIED", "The Host rechecked current facts before running and refused; nothing was run.");
       }
-      return await finishObservation(registration, await runDirectTimed({
-        registration, args,
-        ...(request.callId === undefined ? {} : { callId: request.callId }),
-        ...(origin === undefined ? {} : { origin }),
-        ...(onAwaitingInput === undefined ? {} : { onQuestion: onAwaitingInput }),
-        ...(onAwaitingInputClosed === undefined ? {} : { onQuestionClosed: onAwaitingInputClosed }),
-        ...(signal === undefined ? {} : { signal }),
-      }, run));
+      let observed: ToolObservation;
+      try {
+        observed = await finishObservation(registration, await runDirectTimed({
+          registration, args,
+          ...(request.callId === undefined ? {} : { callId: request.callId }),
+          ...(origin === undefined ? {} : { origin }),
+          ...(onAwaitingInput === undefined ? {} : { onQuestion: onAwaitingInput }),
+          ...(onAwaitingInputClosed === undefined ? {} : { onQuestionClosed: onAwaitingInputClosed }),
+          ...(signal === undefined ? {} : { signal }),
+        }, run));
+      } catch (error) {
+        await fireAfter(registration, args, false, originNow());
+        throw error;
+      }
+      await fireAfter(registration, args, true, originNow());
+      return observed;
     }
 
     /*
@@ -763,6 +795,9 @@ export function createToolInvoker(input: {
           `A hook deferred "${registration.name}"; this is neither an approval nor a denial.`,
         );
       }
+      if (hooked.rewritten !== undefined) {
+        input.precheck?.(registration.name, args);
+      }
       /*
        * 钩子改写过输入的话，本块那一层要**照新输入再判一次**——
        * `Tool(write, 内容模式)` 那类规则匹配的正是内容。
@@ -885,11 +920,8 @@ export function createToolInvoker(input: {
     return observed;
   };
 
-  /** 和 `resolve` 同一条找法：目录里的先，闭集里的后；闭集里不可用的不算。 */
-  const registrationOf = (name: string): ToolRegistration | undefined => {
-    const system = input.allowed.find((entry) => entry.name === name);
-    return input.catalog.get(name) ?? (system?.available ? system.registration : undefined);
-  };
+  /** 和 `resolve` 同一条找法：闭集不可用不落到目录；目录只在无闭集同名或副作用更严时覆写。 */
+  const registrationOf = (name: string): ToolRegistration | undefined => lookup(name)?.registration;
   const width = toolPoolWidth(input.maxParallel ?? input.catalog.limits.maxParallel).width;
 
   return {
@@ -902,11 +934,9 @@ export function createToolInvoker(input: {
     registrationOf,
 
     pausedFor(name: string): Error | undefined {
-      const system = input.allowed.find((entry) => entry.name === name);
-      const catalogued = input.catalog.get(name);
-      const registration = catalogued ?? (system?.available ? system.registration : undefined);
-      if (registration === undefined || registration.effectKind === "read") return undefined;
-      const pause = input.paused?.({ name: registration.name, kind: registration.effectKind, system: catalogued === undefined });
+      const found = lookup(name);
+      if (found === undefined || found.registration.effectKind === "read") return undefined;
+      const pause = input.paused?.({ name: found.registration.name, kind: found.registration.effectKind, system: found.isSystem });
       return pause === undefined ? undefined : createPrologueError("EFFECT_PAUSED_FOR_RECONCILE", pause);
     },
 
@@ -943,7 +973,14 @@ export function createToolInvoker(input: {
                 ? interruptedObservation(item, "TOOL_INTERRUPTED: this call was cancelled; the read-only tool had already started and its result was discarded. Nothing changed.")
                 : value;
             } catch (error) {
-              if (errorFromUnknown(error).code === "EFFECT_RECONCILE_REQUIRED" && registrationOf(item.name)?.effectKind !== "read") reconcile = true;
+              const reg = registrationOf(item.name);
+              const code = errorFromUnknown(error).code;
+              if (
+                reg?.effectKind !== "read" &&
+                (code === "EFFECT_RECONCILE_REQUIRED" || (code === "TOOL_TIMEOUT" && reg?.subjectOf === undefined))
+              ) {
+                reconcile = true;
+              }
               observed[index] = failedObservation(item, error);
             }
           }

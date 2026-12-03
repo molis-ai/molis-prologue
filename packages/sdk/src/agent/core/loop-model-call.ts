@@ -267,7 +267,7 @@ function prepareTargetRequest(
   scope: LoopScope,
   target: ModelTarget,
   history: readonly AgentHistoryRecord[],
-  images: ReadonlyMap<string, WindowPicture>,
+  images: ReadonlyMap<AgentHistoryRecord | string, WindowPicture>,
   bound: BoundAttachments,
   emit: (event: ModelEvent) => void,
   turnState: TurnState,
@@ -357,19 +357,19 @@ function prepareTargetRequest(
 export async function callModel(scope: LoopScope, turnState: TurnState, bound: BoundAttachments): Promise<TurnStep> {
   const {
     input, state, budget, history, needsReconcile, runCancelled, done, abortLiveGeneration,
-    concludeHalt, stopIfHalted, applyModelBoundary, compactOnce,
+    emitUnexecuted, concludeHalt, stopIfHalted, applyModelBoundary, compactOnce,
   } = scope;
   const parserEmit = createParserEmit(scope, turnState);
   // 旧观察收成标记只发生在这一层：历史本身、事件账都一字不改。
   const sentHistory = sentHistoryOf(history, input.guards.microCompaction);
-  /** 这一步窗口图的占位串和类型。只服务这一次模型调用，不写进历史。 */
-  const windowPlaceholders = new Map<string, WindowPicture>();
+  /** 这一步窗口图的占位串和类型（按记录对象索引，防重复 `callId` 碰撞）。只服务这一次模型调用，不写进历史。 */
+  const windowPlaceholders = new Map<AgentHistoryRecord, WindowPicture>();
   let windowSubstitutions: BoundAttachments["substitutions"] = [];
   try {
-    const pictured: { callId: string; ref: NonNullable<(typeof sentHistory)[number]["imageRef"]> }[] = [];
+    const pictured: { record: AgentHistoryRecord; ref: NonNullable<(typeof sentHistory)[number]["imageRef"]> }[] = [];
     for (const record of sentHistory) {
       if (record.kind === "tool-result" && record.imageRef !== undefined) {
-        pictured.push({ callId: record.callId, ref: record.imageRef });
+        pictured.push({ record, ref: record.imageRef });
       }
     }
     if (pictured.length > 0) {
@@ -388,13 +388,13 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
         const placeholder = embedded.wire[index]?.placeholder;
         // 图的类型是暂存时按字节认出来记在资源上的那一个；不是窗口图认得的三种之一就不发。
         const mediaType = windowPictureMediaType(embedded.wire[index]?.mediaType);
-        if (placeholder === undefined || mediaType === undefined || windowPlaceholders.has(one.callId)) {
+        if (placeholder === undefined || mediaType === undefined || windowPlaceholders.has(one.record)) {
           throw createPrologueError(
             "RESOURCE_NOT_PUBLISHED",
             "This step's window picture could not be attached, so the turn stops without sending a picture on every step.",
           );
         }
-        windowPlaceholders.set(one.callId, { placeholder, mediaType });
+        windowPlaceholders.set(one.record, { placeholder, mediaType });
       }
       windowSubstitutions = embedded.substitutions;
     }
@@ -537,6 +537,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
         const refused = errorFromUnknown(error);
         if (isLocalModelRejection(refused.code)) {
           if (signal?.dispatched) await recordUsage();
+          if (turnState.pending.length > 0) emitUnexecuted(turnState.pending, "interrupted", false);
           done({ type: "failed", error: refused });
           return "end";
         }
@@ -612,6 +613,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
             if (stopIfHalted(turnState.pending, false)) {
               return "end";
             }
+            if (turnState.pending.length > 0) emitUnexecuted(turnState.pending, "interrupted", false);
             done({ type: "failed", error: compacted.error });
             return "end";
           }

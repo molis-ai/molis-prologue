@@ -8,7 +8,7 @@
  * 它自己不能让写入失败：盘上已经改了，说「没写」是假话。没跑成的一律写「not checked: <原因>」。
  */
 
-import { isPrologueError } from "../../kernel/core/index.js";
+import { armBoundedTimeout, isPrologueError } from "../../kernel/core/index.js";
 import { normalizeRelativePath } from "../../host/core/index.js";
 import { isCommandAllowed } from "./modes.js";
 import type { EffectGate } from "../../effect-policy/core/index.js";
@@ -132,7 +132,9 @@ async function askChecker(
   };
   const onRunStop = () => giveUp(STOPPED);
   run?.addEventListener("abort", onRunStop, { once: true });
-  const timer = setTimeout(() => giveUp(`the checker did not answer within ${check.answerWithinMs} ms`), check.answerWithinMs);
+  const disarm = armBoundedTimeout(check.answerWithinMs, () =>
+    giveUp(`the checker did not answer within ${check.answerWithinMs} ms`),
+  );
   try {
     const answering = check.resolve(path, asking.signal, about);
     // 放弃之后它才失败，也不算没人接的拒绝。
@@ -143,7 +145,7 @@ async function askChecker(
     // 执行器的原话可能带路径或正文，只回码。
     return { unchecked: isPrologueError(error) ? `${error.code}: ${error.safeMessage}` : "the checker's executor failed" };
   } finally {
-    clearTimeout(timer);
+    disarm();
     run?.removeEventListener("abort", onRunStop);
   }
 }

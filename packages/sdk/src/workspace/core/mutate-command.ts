@@ -11,7 +11,7 @@ import {
   type SandboxGrants,
 } from "../../host/core/index.js";
 import type { MutatorContext } from "./mutate-context.js";
-import type { EffectChain } from "../../effect-policy/core/index.js";
+import type { EffectChain, RuleMatcher } from "../../effect-policy/core/index.js";
 import { assertNamedCommand, readOnlyArgv, type CommandPlan, type WorkspaceCommandReceipt, type WorkspaceMutator } from "./mutate-contract.js";
 import { WORKSPACE_COMMAND_KIND } from "./resource-kinds.js";
 
@@ -87,10 +87,16 @@ export function attachCommandMutations(
    * `cancelCommand`，Host 只看得见「收到了取消」。第一次留下，迟到的
    * 改不掉；已经正常完成的回执不会因为事后通知被改成停止。
    */
+  const MAX_STOP_INTENTS = 4096;
   const stopIntent = new Map<string, "cancelled" | "timed-out">();
   const rememberStop = (commandId: string, reason: "cancelled" | "timed-out"): void => {
     if (!stopIntent.has(commandId)) {
       stopIntent.set(commandId, reason);
+      while (stopIntent.size > MAX_STOP_INTENTS) {
+        const oldest = stopIntent.keys().next().value;
+        if (oldest === undefined) break;
+        stopIntent.delete(oldest);
+      }
     }
   };
   const requestCancel = async (
@@ -216,6 +222,7 @@ export function attachCommandMutations(
           envAllowlist: plan.envAllowlist,
           timeoutMs: plan.timeoutMs,
           escalate: plan.escalate === true,
+          ...(plan.grants === undefined ? {} : { grants: plan.grants }),
           background: true,
           ...(options?.outlive === true ? { outlivesRun: true } : {}),
           ...(plan.operationKey === undefined ? {} : { operationKey: plan.operationKey }),
@@ -294,6 +301,8 @@ export function attachCommandMutations(
       const { sessionId } = handle;
       holdUntilRevoked(effect.ref, sessionId, async () => {
         sessions.delete(sessionId);
+        stopIntent.delete(sessionId);
+        input.effects.forget(interactiveWriteMatcher(sessionId));
         await input.host.closeInteractive(sessionId);
       });
       return handle;
@@ -306,12 +315,20 @@ export function attachCommandMutations(
        */
       const stopped = (): boolean => cancellation.aborted || stopIntent.has(sessionId);
       const origin = boundOrigin(options?.gate);
+      const runNow = runIdNow();
       const effect = await gated(
         {
           kind: "exec",
           subject: { what: "command", executable: "stdin", argv: [sessionId] },
           summary: `write to interactive session ${sessionId}: ${text.slice(0, 200)}`,
-          inputFingerprint: fingerprintJson({ kind: "stdin", sessionId, text }),
+          inputFingerprint: fingerprintJson({
+            kind: "stdin",
+            root: rootRef.id,
+            ...(runNow === undefined ? {} : { run: runNow }),
+            operation: input.newId(),
+            sessionId,
+            text,
+          }),
           ...(origin === undefined ? {} : { origin }),
         },
         now,
@@ -339,7 +356,9 @@ export function attachCommandMutations(
 
     async closeInteractive(sessionId): Promise<void> {
       sessions.delete(sessionId);
+      stopIntent.delete(sessionId);
       releaseHold(sessionId);
+      input.effects.forget(interactiveWriteMatcher(sessionId));
       await input.host.closeInteractive(sessionId);
     },
 
@@ -353,6 +372,7 @@ export function attachCommandMutations(
     async waitBackground(commandId): Promise<CommandReceipt> {
       const receipt = await input.host.waitBackgroundCommand(commandId);
       started.delete(commandId);
+      stopIntent.delete(commandId);
       releaseHold(commandId);
       return receipt;
     },
@@ -363,7 +383,9 @@ export function attachCommandMutations(
       for (const sessionId of [...sessions]) {
         await input.host.closeInteractive(sessionId);
         sessions.delete(sessionId);
+        stopIntent.delete(sessionId);
         releaseHold(sessionId);
+        input.effects.forget(interactiveWriteMatcher(sessionId));
         killed.push(sessionId);
       }
       for (const commandId of [...started]) {
@@ -371,6 +393,7 @@ export function attachCommandMutations(
           killed.push(commandId);
         }
         started.delete(commandId);
+        stopIntent.delete(commandId);
         releaseHold(commandId);
       }
       return Object.freeze(killed);
@@ -437,6 +460,7 @@ export function attachCommandMutations(
           throw createPrologueError("COMMAND_FAILED", "The command produced no receipt.");
         }
         const reason = stopIntent.get(plan.commandId);
+        stopIntent.delete(plan.commandId);
         return Object.freeze({
           ...receipt,
           commandId: plan.commandId,
@@ -450,9 +474,18 @@ export function attachCommandMutations(
   };
 }
 
+function interactiveWriteMatcher(sessionId: string): RuleMatcher {
+  const match: RuleMatcher = {
+    what: "command",
+    executable: "stdin",
+    argvPrefix: Object.freeze([sessionId]),
+  };
+  return Object.freeze(match);
+}
+
 /**
  * 开这个交互进程时过的那一道门**也盖住之后往里写**：人批的是「开一个 shell 来用」，不是「开一个 shell、然后每敲
- * 一行再问我一次」。只盖这一个会话（`stdin` + 会话号），记在这一跑上，跑完就不再算；地板与显式拒绝照样盖得过它。
+ * 一行再问我一次」。只盖这一个会话（`stdin` + 会话号），记在这一跑上，跑完或关掉会话就不再算；地板与显式拒绝照样盖得过它。
  */
 function coverInteractiveWrites(effects: EffectChain, sessionId: string, runId: string | undefined): void {
   effects.remember(
@@ -460,7 +493,7 @@ function coverInteractiveWrites(effects: EffectChain, sessionId: string, runId: 
       source: "runtime",
       effect: "allow",
       standing: true,
-      match: Object.freeze({ what: "command", executable: "stdin", argv: Object.freeze([sessionId]) }),
+      match: interactiveWriteMatcher(sessionId),
       why: "Opening this interactive session was allowed; writing to it is part of that.",
     }),
     runId === undefined ? undefined : { run: mintRef("run", runId) },
