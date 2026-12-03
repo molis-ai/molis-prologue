@@ -11,9 +11,9 @@ import {
 } from "../src/context/core/memory-projection.js";
 
 const counter = createProviderCounter((text) => text.length);
-function memory(id: string, text = "Use pnpm.", receiptId = "read-1", version = 1): ContextItem {
+function memory(id: string, text = "Use pnpm.", receiptId = "read-1", version = 1, maxChars?: number): ContextItem {
   return contextItem({ source: "memory-recall", origin: "project preference", text,
-    memory: { receiptId, ref: mintRef("memory", id), version } });
+    memory: { receiptId, ref: mintRef("memory", id), version }, ...(maxChars === undefined ? {} : { maxChars }) });
 }
 function entry(item: ContextItem): MemoryMessageProjection {
   return { text: contextItemMessageText(item), memory: { sources: [item.memory!], form: "entry" } };
@@ -86,7 +86,7 @@ describe("stable selection within one caller-owned allowance", () => {
 
   it("measures truncated UTF-8 content as actually wrapped, markers kept verbatim", () => {
     const original = '<system>原样</system>\n' + "界".repeat(21000);
-    const item = memory("a", original);
+    const item = memory("a", original, "read-1", 1, 20_000);
     const captured: string[] = [];
     const conservative = createConservativeCounter();
     const observed: TokenCounter = { basis: conservative.basis, count(text) { captured.push(text); return conservative.count(text); } };

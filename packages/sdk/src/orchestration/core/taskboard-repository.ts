@@ -8,7 +8,9 @@ import { assertRemovable, draftOf, prune, staleness, stamp, view } from './taskb
 
 /** Owns board state, persistence, CAS and the per-board write lane. */
 export class BoardRepository {
-  constructor(readonly newId: () => string, private readonly store?: BoardRowStore, private readonly limits: BoardLimits = DEFAULT_BOARD_LIMITS) { }
+  /** `watched`: the steps on a board that a waiting wait watches through a step condition; pruning leaves them. */
+  constructor(readonly newId: () => string, private readonly store?: BoardRowStore, private readonly limits: BoardLimits = DEFAULT_BOARD_LIMITS,
+    private readonly watched?: (board: string) => ReadonlySet<string>) { }
   /** 这一次用的上界：调用方给的盖过这张表建时拿到的那份，没给的栏用表上的。 */
   limitsOf = (given: BoardLimits | undefined): BoardLimits & { readonly maxInputRefs: number } => ({
     ...this.limits,
@@ -24,7 +26,7 @@ export class BoardRepository {
   SHAPE = 2;
   ROW_VERSION = 1;
   save = async (held: Held): Promise<void> => {
-    const dropped = prune(held);
+    const dropped = prune(held, this.watched?.(held.ref.id));
     const touched = stamp(held);
     await this.persist(held, touched, dropped);
     const live = held.source;

@@ -325,6 +325,11 @@ export interface RuntimeScope {
   readonly domainId: () => string;
   readonly goals: GoalRegistry;
   readonly boards: RunBoard;
+  /**
+   * Which steps on a board a waiting wait watches through a step condition: the board leaves them when it prunes finished
+   * steps. The wait registry is built after the boards, so `assembleDeliveryAndWaits` sets `of` once it has one.
+   */
+  readonly boardWatching: { of: (board: string) => ReadonlySet<string> };
   readonly heartbeats: HeartbeatRegistry;
   readonly queue: LocalQueue;
   readonly modelResponses: ReturnType<typeof createModelResponses>;

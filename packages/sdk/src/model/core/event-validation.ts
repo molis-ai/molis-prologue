@@ -34,6 +34,7 @@ const recallCost = fields({ recallerCalls: natural, directoryEntries: physicalCo
   recordsScanned: physicalCount, candidatesExposed: natural, complete: boolean }, { recallerUsage: recallUsage, elapsedMs: value => number(value) && (value as number) >= 0 });
 const payloads = {
   "model-reported": fields({ model: text }),
+  "context-truncated": fields({ source: text, chars: natural, limit: natural }),
   "history-projected": fields({ sourceRun: ref("run"), omitted: v => Number.isSafeInteger(v) && (v as number) >= 0, reason: oneOf("unattributed-opening") }),
   prompt: fields({ role: oneOf("system", "user"), text, atMs: number }, {
     steerId: text, source: oneOf("person", "app", "peer"), about: text, key: text, acceptedAtMs: number,

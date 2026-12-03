@@ -15,9 +15,13 @@ export type { AgentCollaboration, AttemptState, BoardAssignee, BoardEvent, Board
  *
  * `limits`：这张表上每一次改图默认用的上界（装配根给的是 `config.orchestration.board`）；没给的栏用 `DEFAULT_BOARD_LIMITS`。
  * 单次调用带的 `limits` 盖过它。
+ *
+ * `watched`：一张板上哪几步正被还在等的等待以步骤条件盯着（装配根从等待登记答）。给了 `keepFinished` 的板裁已结束的
+ * 步骤时留下它们，直到那个等待看见它们怎么结束的；没给就没有这一条。
  */
-export function createRunBoard(newId: () => string, store?: BoardRowStore, limits?: Partial<BoardLimits>): RunBoard {
-  const repository = new BoardRepository(newId, store, { ...DEFAULT_BOARD_LIMITS, ...limits });
+export function createRunBoard(newId: () => string, store?: BoardRowStore, limits?: Partial<BoardLimits>,
+  watched?: (board: string) => ReadonlySet<string>): RunBoard {
+  const repository = new BoardRepository(newId, store, { ...DEFAULT_BOARD_LIMITS, ...limits }, watched);
   const editing = new BoardEditing(repository);
   const ownership = new BoardOwnership(repository);
   const progress = new BoardProgress(repository);

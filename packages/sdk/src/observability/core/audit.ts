@@ -219,6 +219,8 @@ function project(event: ModelEvent, seq: number): AuditEntry {
     case "compaction-usage-recorded":
     case "history-projected":
       return { kind: "model-activity", seq, detail: event.type };
+    case "context-truncated":
+      return { kind: "model-activity", seq, detail: bounded(`context-truncated:${event.source}`) };
     case "model-response-repair":
       return { kind: "model-activity", seq, detail: `repair:${event.reason}` };
     case "tools-found":

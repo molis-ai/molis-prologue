@@ -5,6 +5,8 @@ export interface AgentContextConfig {
   readonly ignored: readonly string[];
   readonly instructionNames: readonly string[];
   readonly maxInstructionChars: number;
+  /** App 声明的单条不可信内容上限（`config.context.maxUntrustedChars`）。没有就不截。 */
+  readonly maxUntrustedChars?: number;
 }
 import {
   contextItem,
@@ -271,6 +273,8 @@ export async function assembleAgentContext(input: ({
   });
 
   const nowLine = await clockContext(input.now);
+  // 只给数据条目：指令条目不归这个数管。App 没声明就不截。
+  const untrustedCap = input.config.maxUntrustedChars === undefined ? {} : { maxChars: input.config.maxUntrustedChars };
 
   const pack = packContext({
     items: [
@@ -297,11 +301,11 @@ export async function assembleAgentContext(input: ({
       ...(input.recalled ?? []).map((entry) =>
         // 出处只进 `origin`，不拼进文字：一个 Session id 对模型没有意义，
         // 对回执和人有——两边要的东西不一样。
-        contextItem({ source: "memory-recall", origin: entry.origin, text: entry.text }),
+        contextItem({ source: "memory-recall", origin: entry.origin, text: entry.text, ...untrustedCap }),
       ),
       // 已接受的注入。**数据**，来源 `cross-session`——排在指令之后，改不了权限。
       ...(input.injected ?? []).map((entry) =>
-        contextItem({ source: "cross-session", origin: entry.origin, text: entry.text }),
+        contextItem({ source: "cross-session", origin: entry.origin, text: entry.text, ...untrustedCap }),
       ),
       /*
        * 本轮可选的 Skill 目录。
@@ -322,6 +326,7 @@ export async function assembleAgentContext(input: ({
           source: "source-hit",
           origin: entry.origin,
           text: entry.text,
+          ...untrustedCap,
           ...(entry.required === true ? { required: true } : {}),
         }),
       ),

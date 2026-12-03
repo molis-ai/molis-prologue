@@ -5,10 +5,11 @@ import {
 } from "../../kernel/core/index.js";
 import { ALLOWED, inputRefs, LIVE_CONTINUATION, MAX_BOARD_INPUT_REFS, type BoardLimits, type BoardRunStamp, type BoardScope, type Continuation, type ContinuationState, type Held, type NodeAttempt, type NodeProposal, type NodeState, type TaskBoard, type TaskNode } from './taskboard-contract.js';
 /**
- * 裁掉用不着的，返回裁掉的步骤。给了 `keepFinished` 的板只留最近几个已结束的（被等着的、底下还有没结束步骤的不裁）。
+ * 裁掉用不着的，返回裁掉的步骤。给了 `keepFinished` 的板只留最近几个已结束的（被等着的、底下还有没结束步骤的、
+ * 还在等的等待以步骤条件盯着的 `watched` 不裁：结束它的那次写不能先把它裁掉，等待得看得见它怎么结束的）。
  * 续跑记录只活在它换到的那一代上：那一步换了代（交接、改派、取消、重试），记录没有可放回的了，一并删。
  */
-export const prune = (held: Held): readonly string[] => {
+export const prune = (held: Held, watched: ReadonlySet<string> = new Set()): readonly string[] => {
   for (const [id, before] of held.resumed) {
     if (held.nodes.get(id)?.generation !== before.generation) held.resumed.delete(id);
   }
@@ -23,7 +24,7 @@ export const prune = (held: Held): readonly string[] => {
       waitedOn.add(node.id);
     }
   }
-  const finished = nodes.filter((node) => isTerminal(node.state) && !waitedOn.has(node.id));
+  const finished = nodes.filter((node) => isTerminal(node.state) && !waitedOn.has(node.id) && !watched.has(node.id));
   const drop = new Set(finished.slice(0, Math.max(0, finished.length - held.keepFinished)).map((node) => node.id));
   if (drop.size < 1) return [];
   held.order = held.order.filter((id) => !drop.has(id));
