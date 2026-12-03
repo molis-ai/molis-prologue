@@ -149,25 +149,37 @@ const STREAM_CHUNK: usize = 1024 * 1024;
 const MAX_SEARCH_FILE: usize = 2 * 1024 * 1024;
 const EXCERPT: usize = 200;
 
+fn path_hits_hard_sensitive(root: &Path, full: &Path) -> bool {
+    let rel = posix_rel(root, full);
+    if rel.is_empty() || rel == "." {
+        return false;
+    }
+    let parts: Vec<&str> = rel.split('/').filter(|part| !part.is_empty()).collect();
+    hits_hard_sensitive(&parts)
+}
+
 /// 只信句柄，不信路径。`O_NOFOLLOW` 让最后一段是符号链接时直接失败，
 /// 元数据在同一个句柄上读——不再有第二次按路径解析。
 /// 原来是「校验一条路径，再按路径重新读」，两次解析之间最后一段
 /// 可以被换成指向根外的链接。
 fn open_regular_file(target: &Path) -> Result<(fs::File, u64), HostError> {
+    #[cfg(unix)]
     use std::os::unix::fs::OpenOptionsExt;
 
-    let handle = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(target)
-        .map_err(|error| {
-            // ELOOP 专指「最后一段是符号链接」，那是逃逸尝试而不是找不到。
-            if error.raw_os_error() == Some(libc::ELOOP) {
-                HostError::new("ROOT_PATH_DENIED", "Path is outside the authorized root.")
-            } else {
-                HostError::new("ROOT_NOT_FOUND", "File was not found.")
-            }
-        })?;
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    options.custom_flags(libc::O_NOFOLLOW);
+
+    let handle = options.open(target).map_err(|error| {
+        // ELOOP 专指「最后一段是符号链接」，那是逃逸尝试而不是找不到。
+        #[cfg(unix)]
+        if error.raw_os_error() == Some(libc::ELOOP) {
+            return HostError::new("ROOT_PATH_DENIED", "Path is outside the authorized root.");
+        }
+        let _ = error;
+        HostError::new("ROOT_NOT_FOUND", "File was not found.")
+    })?;
 
     let meta = handle
         .metadata()
@@ -360,6 +372,9 @@ pub fn search(
     let mut visit = |file: &Path| {
         if matches.len() >= MAX_SEARCH {
             return false;
+        }
+        if path_hits_hard_sensitive(&root, file) {
+            return true;
         }
         if fs::metadata(file)
             .map(|meta| meta.len() as usize > MAX_SEARCH_FILE)
@@ -844,6 +859,13 @@ fn normalize_relative(relative: &str, access: Access) -> Result<String, HostErro
     if let Some(segment) = protected_segment_of(&parts, access) {
         return Err(protected_error(&segment, access));
     }
+    // 硬敏感路径在规范化阶段即拦截（`C-03`），避免新建尚不存在的 `.env` / `.ssh/id_rsa` 绕过 `canonicalize` 检查。
+    if !parts.is_empty() && hits_hard_sensitive(&parts) {
+        return Err(HostError::new(
+            "ROOT_PATH_PROTECTED",
+            "That path resolves to a credential file and is not reachable through the workspace.",
+        ));
+    }
     if parts.is_empty() {
         Ok(".".to_string())
     } else {
@@ -899,6 +921,9 @@ fn walk(root: &Path, dir: &Path, mut seen: usize, visit: &mut dyn FnMut(&Path) -
             continue;
         }
         let path = item.path();
+        if path_hits_hard_sensitive(root, &path) {
+            continue;
+        }
         let meta = match item.file_type() {
             Ok(value) => value,
             Err(_) => continue,
@@ -907,6 +932,7 @@ fn walk(root: &Path, dir: &Path, mut seen: usize, visit: &mut dyn FnMut(&Path) -
             if let Ok(canonical) = fs::canonicalize(&path)
                 && inside(root, &canonical)
                 && !inside_host_dir(&canonical)
+                && !path_hits_hard_sensitive(root, &canonical)
             {
                 seen = walk(root, &canonical, seen, visit);
             }

@@ -18,6 +18,8 @@ import type { IntakeReceipt, IntakeSource } from "../core/index.js";
 import type { NodeWorkspace } from "./node-workspace.js";
 
 const STAGE_ID = /^[A-Za-z0-9_-]{1,80}$/;
+/** 尚未被 `stage()` 消费的打开来源上限，防止中途失败的批次无限累积。 */
+const MAX_OPEN_SOURCES = 1024;
 
 /** 这个 pid 的进程还在吗。没权限发信号（`EPERM`）也算在。 */
 function processAlive(pid: number): boolean {
@@ -214,6 +216,11 @@ export class NodeIntake {
       digest,
       mediaType,
     });
+    while (this.sources.size > MAX_OPEN_SOURCES) {
+      const oldest = this.sources.keys().next().value;
+      if (oldest === undefined) break;
+      this.sources.delete(oldest);
+    }
     return { ref: mintRef("intake-source", id), byteLength: opened.byteLength, digest, mediaType };
   }
 
@@ -225,15 +232,16 @@ export class NodeIntake {
     if (held === undefined) {
       throw createPrologueError("RESOURCE_INTAKE_DENIED", "That intake source is not open.");
     }
+    // 先校验 stageId 合法性与唯一性，再打开源文件句柄，避免校验失败导致 FD 泄漏。
+    if (this.staged.has(input.stageId) || this.published.has(input.stageId) || this.keys.has(input.stageId)) {
+      throw createPrologueError("RESOURCE_INTAKE_DENIED", "That intake stage id is already in use.");
+    }
+    const target = this.file("staged", input.stageId);
     // 重新打开——句柄不跨调用留着，而且要再过一次根内校验。
     const opened = this.workspace.openForIntake(
       { kind: "authorized-root", id: held.rootId, revision: 1 },
       held.path,
     );
-    if (this.staged.has(input.stageId) || this.published.has(input.stageId) || this.keys.has(input.stageId)) {
-      throw createPrologueError("RESOURCE_INTAKE_DENIED", "That intake stage id is already in use.");
-    }
-    const target = this.file("staged", input.stageId);
     const temp = `${target}.partial`;
     const hash = createHash("sha256");
     const buffer = Buffer.alloc(COPY_CHUNK);
@@ -271,7 +279,14 @@ export class NodeIntake {
       rmSync(temp, { force: true });
       throw createPrologueError("RESOURCE_INTAKE_DENIED", "That file changed after its intake source was issued; nothing was taken in.");
     }
-    renameSync(temp, target);
+    try {
+      renameSync(temp, target);
+    } catch {
+      key.fill(0);
+      rmSync(temp, { force: true });
+      throw createPrologueError("RESOURCE_INTAKE_DENIED", "The file could not be taken in.");
+    }
+    this.sources.delete(input.source.id);
     this.keys.set(input.stageId, key);
     this.staged.add(input.stageId);
     return { byteLength: written, digest, mediaType: held.mediaType };
@@ -431,6 +446,7 @@ export class NodeIntake {
       }
       fsyncSync(sink);
     } catch {
+      key.fill(0);
       rmSync(temp, { force: true });
       throw createPrologueError(
         "RESOURCE_INTAKE_DENIED",
@@ -444,6 +460,7 @@ export class NodeIntake {
     try {
       renameSync(temp, target);
     } catch {
+      key.fill(0);
       rmSync(temp, { force: true });
       throw createPrologueError(
         "RESOURCE_INTAKE_DENIED",

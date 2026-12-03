@@ -258,12 +258,44 @@ impl Held {
     }
 }
 
+const MAX_FINISHED_BACKGROUND: usize = 256;
+const MAX_RELEASED_BACKGROUND: usize = 1024;
+
+#[derive(Default)]
+struct ReleasedIds {
+    set: HashSet<String>,
+    order: VecDeque<String>,
+}
+
+impl ReleasedIds {
+    fn insert(&mut self, id: String) {
+        if self.set.insert(id.clone()) {
+            self.order.push_back(id);
+            while self.order.len() > MAX_RELEASED_BACKGROUND {
+                if let Some(oldest) = self.order.pop_front() {
+                    self.set.remove(&oldest);
+                }
+            }
+        }
+    }
+
+    fn remove(&mut self, id: &str) {
+        if self.set.remove(id) {
+            self.order.retain(|one| one != id);
+        }
+    }
+
+    fn contains(&self, id: &str) -> bool {
+        self.set.contains(id)
+    }
+}
+
 pub struct Processes {
     background: Arc<Mutex<HashMap<String, Arc<Held>>>>,
-    /// 已经结束的后台命令，按结束先后。它们的输出合起来有上限（见 `retire`）。
+    /// 已经结束的后台命令，按结束先后。它们的输出合起来与条数均有上限（见 `retire`）。
     finished: Arc<Mutex<VecDeque<String>>>,
-    /// 因为总量放掉了的那几条：再读时说清「结束了、输出放掉了」。只记 id。
-    released: Arc<Mutex<HashSet<String>>>,
+    /// 因为总量或条数放掉了的那几条：再读时说清「结束了、输出放掉了」。只记有界 id 集合。
+    released: Arc<Mutex<ReleasedIds>>,
     interactive: Arc<Mutex<HashMap<String, std::process::ChildStdin>>>,
     running: Arc<Mutex<HashMap<String, Option<u32>>>>,
     cancelled: Arc<Mutex<HashSet<String>>>,
@@ -338,12 +370,37 @@ impl Processes {
         command_id: &str,
         options: &SpawnOptions,
     ) -> Result<String, HostError> {
+        self.start_background_with_grants(
+            executable,
+            argv,
+            cwd,
+            env_allowlist,
+            command_id,
+            None,
+            options,
+        )
+    }
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Mirrors the existing Host wire operation with optional sandbox grants"
+    )]
+    pub(crate) fn start_background_with_grants(
+        &self,
+        executable: &str,
+        argv: &[String],
+        cwd: &Path,
+        env_allowlist: &[String],
+        command_id: &str,
+        grants: Option<&CommandGrants>,
+        options: &SpawnOptions,
+    ) -> Result<String, HostError> {
         self.spawn_background(
             executable,
             argv,
             cwd,
             env_allowlist,
             command_id,
+            grants,
             options,
             false,
         )
@@ -357,6 +414,30 @@ impl Processes {
         session_id: &str,
         env_without_userinfo: &[String],
     ) -> Result<String, HostError> {
+        self.open_interactive_with_grants(
+            executable,
+            argv,
+            cwd,
+            env_allowlist,
+            session_id,
+            None,
+            env_without_userinfo,
+        )
+    }
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Mirrors the existing Host wire operation with optional sandbox grants"
+    )]
+    pub(crate) fn open_interactive_with_grants(
+        &self,
+        executable: &str,
+        argv: &[String],
+        cwd: &Path,
+        env_allowlist: &[String],
+        session_id: &str,
+        grants: Option<&CommandGrants>,
+        env_without_userinfo: &[String],
+    ) -> Result<String, HostError> {
         let options = SpawnOptions {
             stdin: None,
             env_without_userinfo: env_without_userinfo.to_vec(),
@@ -367,6 +448,7 @@ impl Processes {
             cwd,
             env_allowlist,
             session_id,
+            grants,
             &options,
             true,
         )
@@ -382,11 +464,15 @@ impl Processes {
         cwd: &Path,
         env_allowlist: &[String],
         command_id: &str,
+        grants: Option<&CommandGrants>,
         options: &SpawnOptions,
         interactive: bool,
     ) -> Result<String, HostError> {
         let access = self.write_access()?;
         let executable = self.command_target(executable, argv, cwd)?;
+        if let Some(named) = grants {
+            Self::assert_grants(named)?;
+        }
         {
             let mut running = self.running.lock().map_err(|_| process_failed())?;
             if running.contains_key(command_id)
@@ -922,8 +1008,21 @@ impl Processes {
             if self.was_cancelled(id) {
                 return Ok(cancelled_receipt());
             }
-            // **先占位子再 spawn**：取消盖得住「进程刚起来、id 还没登记」那一瞬。
-            if let Ok(mut held) = self.running.lock() {
+            // **先占位子再 spawn**：取消盖得住「进程刚起来、id 还没登记」那一瞬，同时拒绝复用活跃 id 防止覆盖孤立旧进程。
+            {
+                let mut held = self.running.lock().map_err(|_| process_failed())?;
+                if held.contains_key(id)
+                    || self
+                        .background
+                        .lock()
+                        .map_err(|_| process_failed())?
+                        .contains_key(id)
+                {
+                    return Err(HostError::new(
+                        "COMMAND_FAILED",
+                        "That command identity is already in use.",
+                    ));
+                }
                 held.insert(id.to_string(), None);
             }
             if self.was_cancelled(id) {
@@ -990,7 +1089,8 @@ impl Processes {
             held.done = true;
         }
 
-        let deadline = std::time::Instant::now() + Duration::from_millis(timeout_ms.max(1));
+        let deadline =
+            std::time::Instant::now().checked_add(Duration::from_millis(timeout_ms.max(1)));
         let mut timed_out = false;
         let mut cancelled = false;
         let mut reaped = false;
@@ -1005,7 +1105,7 @@ impl Processes {
                 }
                 break;
             }
-            if std::time::Instant::now() >= deadline {
+            if deadline.is_some_and(|until| std::time::Instant::now() >= until) {
                 timed_out = true;
                 kill_group(pid);
                 if !reaped {
@@ -1158,8 +1258,12 @@ fn configured_command(
             continue;
         }
         if let Ok(value) = std::env::var(name) {
-            if env_without_userinfo.contains(name) && carries_userinfo(&value) {
-                // 代理地址里带着用户名或密码：不交给子进程（和 Node 侧同一条判据）。
+            if env_without_userinfo
+                .iter()
+                .any(|entry| entry.eq_ignore_ascii_case(name))
+                && carries_userinfo(&value)
+            {
+                // 代理地址里带着用户名或密码：不交给子进程（和 Node 侧同一条判据，大小写不敏感）。
                 continue;
             }
             if !name.eq_ignore_ascii_case("PATH") {
@@ -1178,7 +1282,7 @@ fn configured_command(
 fn retire(
     table: &Mutex<HashMap<String, Arc<Held>>>,
     finished: &Mutex<VecDeque<String>>,
-    released: &Mutex<HashSet<String>>,
+    released: &Mutex<ReleasedIds>,
     id: &str,
     budget: usize,
 ) {
@@ -1198,7 +1302,7 @@ fn retire(
             .unwrap_or(0)
     };
     let mut total: usize = finished.iter().map(|one| kept(&table, one)).sum();
-    while total > budget && finished.len() > 1 {
+    while (total > budget || finished.len() > MAX_FINISHED_BACKGROUND) && finished.len() > 1 {
         let Some(oldest) = finished.pop_front() else {
             break;
         };

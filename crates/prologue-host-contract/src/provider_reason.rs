@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 /// 读对方拒绝正文的上限：只够归类，不够搬运。
 pub const PROVIDER_REJECTION_READ_BYTES: usize = 4096;
 
+/// 这几种拒绝的正文说得出「为什么」（窗口装不下、额度用完、模型不存在、鉴权失败……），值得读一小截归类。
+pub const REASON_READ_STATUSES: [u16; 7] = [400, 401, 403, 404, 413, 422, 429];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ProviderReason {

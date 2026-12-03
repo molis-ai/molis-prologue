@@ -9,6 +9,7 @@ use prologue_host_contract::{
     HostError, ModelAuthScheme, ModelNetworkInspect, ModelNetworkMethod, NetworkChannel,
 };
 use tokio::sync::watch;
+use zeroize::Zeroizing;
 
 pub(crate) const MAX_SETTLED_CALLS: usize = 1024;
 
@@ -143,9 +144,10 @@ pub(crate) struct ParentCall {
     pub origin: String,
 }
 
-/// 出网前签发的一次性许可。消费或取消即删，不能存成可重放的密钥。
+/// 出网前签发的一次性许可。握着准备阶段拍下的凭据快照（`Zeroizing`），消费、取消或过期移除时随 `Drop` 自动清零；
+/// 准备后的轮换或删除不影响已签发的在途许可（与 Node Host / `contract.ts` 同契约）。
 pub(crate) struct UseToken {
-    pub credential_id: String,
+    pub secret: Zeroizing<String>,
     pub expires_at_ms: f64,
 }
 
@@ -164,7 +166,7 @@ struct SettledCall {
 pub(crate) struct StartedLiveCall {
     pub endpoint: String,
     pub credential_origin: String,
-    pub credential_id: String,
+    pub secret: Zeroizing<String>,
     pub body: Vec<u8>,
     pub connect_timeout_ms: u64,
     pub idle_timeout_ms: u64,
@@ -288,7 +290,7 @@ impl NetworkCalls {
             return Ok(StartOutcome::Execute(Box::new(StartedLiveCall {
                 endpoint: call.endpoint.clone(),
                 credential_origin: call.credential_origin.clone(),
-                credential_id: token.credential_id,
+                secret: token.secret,
                 body,
                 connect_timeout_ms: call.connect_timeout_ms,
                 idle_timeout_ms: call.idle_timeout_ms,
@@ -344,9 +346,14 @@ impl NetworkCalls {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn mark_dispatched(&mut self, id: &str) {
+        self.set_dispatched(id, true);
+    }
+
+    pub(crate) fn set_dispatched(&mut self, id: &str, dispatched: bool) {
         if let Some(call) = self.live.get_mut(id) {
-            call.dispatched = true;
+            call.dispatched = dispatched;
         }
     }
 
@@ -455,7 +462,7 @@ mod tests {
 
     fn sample_token(expires_at_ms: f64) -> UseToken {
         UseToken {
-            credential_id: "cred-1".to_string(),
+            secret: Zeroizing::new("sk-test-secret".to_string()),
             expires_at_ms,
         }
     }

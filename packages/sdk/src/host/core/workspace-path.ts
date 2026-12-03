@@ -1,4 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, hitsHardSensitive } from "../../kernel/core/index.js";
 
 /**
  * 受保护的元数据目录闭集。和 `workspace/` 的只读清单（`READ_ONLY_METADATA`）是同一件事的两端。
@@ -57,7 +57,15 @@ export function normalizeRelativePath(relative: string | undefined, access: Path
   // 受保护的元数据（见 `protectedSegmentOf`）。**理由要诚实**：这条路径在根里，它是被保护的，不是「越根」。
   const held = protectedSegmentOf(parts, access);
   if (held !== undefined) throw protectedPathError(held, access);
-  return parts.length === 0 ? "." : parts.join("/");
+  const joined = parts.join("/");
+  // 硬敏感路径在规范化阶段即拦截（`C-03`），避免新建尚不存在的 `.env` / `.ssh/id_rsa` 绕过 `realpath` 检查。
+  if (parts.length > 0 && hitsHardSensitive(joined)) {
+    throw createPrologueError(
+      "ROOT_PATH_PROTECTED",
+      "That path resolves to a credential file and is not reachable through the workspace.",
+    );
+  }
+  return parts.length === 0 ? "." : joined;
 }
 
 /**

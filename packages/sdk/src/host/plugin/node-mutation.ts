@@ -7,12 +7,10 @@
 
 import {
   closeSync,
-  existsSync,
   fchmodSync,
   fsyncSync,
   mkdirSync,
   openSync,
-  readFileSync,
   renameSync,
   rmSync,
   statSync,
@@ -20,14 +18,20 @@ import {
 } from "node:fs";
 import { dirname } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
 import {
   patchBaseUnchanged,
   type PatchProposal,
   type PatchReceipt,
   type PathChangeReceipt,
 } from "../core/index.js";
-import { inspectRegularUtf8, type NodeCheckpoints } from "./node-checkpoints.js";
+import {
+  inspectRegularBytes,
+  snapshotFromBytes,
+  snapshotToBytes,
+  type BeforeSnapshot,
+  type NodeCheckpoints,
+} from "./node-checkpoints.js";
 
 export class NodeMutation {
   /**
@@ -51,18 +55,43 @@ export class NodeMutation {
     return next;
   }
 
-  private read(absolute: string): string | undefined {
-    return existsSync(absolute) ? readFileSync(absolute, "utf8") : undefined;
+  /**
+   * 补丁复核用的当前文本：经 `O_NOFOLLOW` 打开防 TOCTOU 符号链接替换；
+   * 不存在返回 `undefined`，符号链接报 `ROOT_PATH_DENIED`，其余读失败报 `WORKSPACE_READ_FAILED`。
+   */
+  private readPatchCurrent(absolute: string): string | undefined {
+    let inspected: ReturnType<typeof inspectRegularBytes>;
+    try {
+      inspected = inspectRegularBytes(absolute);
+    } catch (error) {
+      if (isPrologueError(error) && error.code === "ROOT_PATH_DENIED") {
+        throw error;
+      }
+      throw createPrologueError(
+        "WORKSPACE_READ_FAILED",
+        "The current file could not be read; the patch was not applied.",
+      );
+    }
+    if (!inspected.exists) {
+      return undefined;
+    }
+    try {
+      return new TextDecoder("utf-8", { fatal: true }).decode(inspected.bytes);
+    } catch {
+      throw createPrologueError(
+        "WORKSPACE_READ_FAILED",
+        "The current file could not be read; the patch was not applied.",
+      );
+    }
   }
 
   /**
    * 临时文件 + fsync + 原子改名。写一半不会让原文变坏。
    * 改已有文件时沿用它原来的权限（可执行的脚本改完仍可执行）；新文件按普通文件的默认权限（0666 减去 umask）。
    */
-  private write(absolute: string, text: string): number {
+  private writeBytes(absolute: string, bytes: Uint8Array): number {
     mkdirSync(dirname(absolute), { recursive: true });
     const temp = `${absolute}.${randomBytes(6).toString("hex")}.tmp`;
-    const bytes = Buffer.from(text, "utf8");
     let mode: number | undefined;
     try {
       mode = statSync(absolute).mode & 0o7777;
@@ -80,7 +109,7 @@ export class NodeMutation {
       }
       renameSync(temp, absolute);
       return bytes.byteLength;
-    } catch (error) {
+    } catch {
       try {
         rmSync(temp, { force: true });
       } catch {
@@ -93,18 +122,7 @@ export class NodeMutation {
   async applyPatch(proposal: PatchProposal): Promise<PatchReceipt> {
     return this.serialize(async () => {
       const absolute = this.resolve(proposal.rootRef.id, proposal.path);
-      let current: string | undefined;
-      try {
-        current = readFileSync(absolute, "utf8");
-      } catch (error) {
-        const code = (error as { code?: string } | undefined)?.code;
-        if (code !== "ENOENT") {
-          throw createPrologueError(
-            "WORKSPACE_READ_FAILED",
-            "The current file could not be read; the patch was not applied.",
-          );
-        }
-      }
+      const current = this.readPatchCurrent(absolute);
 
       // 分开核对存在性和正文。空文件不是不存在；读失败不是缺失。
       // 这一刻的磁盘才是真值，准备时读到的只是当时的样子。
@@ -117,7 +135,7 @@ export class NodeMutation {
         );
       }
 
-      // 先打检查点再写。回执要能指到它。
+      // 先打检查点再写。回执要能指到它；若写盘失败则撤掉检查点不留幽灵记录。
       const id = `cp-${randomBytes(8).toString("hex")}`;
       this.checkpoints.remember({
         id,
@@ -125,16 +143,23 @@ export class NodeMutation {
         sessionId: proposal.sessionId,
         runId: proposal.runId,
         takenAtMs: Date.now(),
-        before: new Map([[proposal.path, current]]),
+        before: new Map<string, BeforeSnapshot | undefined>([[proposal.path, current]]),
       });
 
-      const byteLength = this.write(absolute, proposal.nextText);
+      const nextBytes = Buffer.from(proposal.nextText, "utf8");
+      let byteLength: number;
+      try {
+        byteLength = this.writeBytes(absolute, nextBytes);
+      } catch (error) {
+        this.checkpoints.forget(id);
+        throw error;
+      }
       return {
         path: proposal.path,
         byteLength,
         checkpointId: id,
         // 摘要按**刚写下去的那些字节**算，和读取侧同一个算法。
-        digest: createHash("sha256").update(proposal.nextText, "utf8").digest("hex"),
+        digest: createHash("sha256").update(nextBytes).digest("hex"),
       };
     });
   }
@@ -143,7 +168,7 @@ export class NodeMutation {
    * 删一条路径，或者把它挪到别处。
    *
    * 和补丁走同一条路：**先打检查点再动手**，回退按它找。删掉的内容
-   * 记在检查点里——不记的话，一次删除就是不可逆的，而补丁不是。
+   * 按原字节记在检查点里（文本与二进制都保真）——不记的话，一次删除就是不可逆的。
    */
   async changePath(input: {
     rootRef: { id: string };
@@ -155,18 +180,23 @@ export class NodeMutation {
     return this.serialize(async () => {
       // 删、挪的两头都按「会删会挪」解析：Host 自己的存储在它下面也拒。
       const absolute = this.resolve(input.rootRef.id, input.path, { removal: true });
-      const current = this.read(absolute);
-      if (current === undefined) {
+      const current = inspectRegularBytes(absolute);
+      if (!current.exists) {
         throw createPrologueError(
           "PATCH_BASE_CHANGED",
           `"${input.path}" does not exist; nothing was changed.`,
         );
       }
       const id = `cp-${randomBytes(8).toString("hex")}`;
-      const before = new Map<string, string | undefined>([[input.path, current]]);
-      if (input.to !== undefined) {
-        // 目标位置**也进检查点**：它原来是空的，回退就该把它清掉。
-        before.set(input.to, this.read(this.resolve(input.rootRef.id, input.to, { removal: true })));
+      const before = new Map<string, BeforeSnapshot | undefined>([
+        [input.path, snapshotFromBytes(current.bytes)],
+      ]);
+      const target =
+        input.to === undefined ? undefined : this.resolve(input.rootRef.id, input.to, { removal: true });
+      if (input.to !== undefined && target !== undefined) {
+        // 目标位置**也进检查点**：按原字节读，它原来是空的回退才删，原有二进制文件完整保留不误删。
+        const existingTarget = inspectRegularBytes(target);
+        before.set(input.to, existingTarget.exists ? snapshotFromBytes(existingTarget.bytes) : undefined);
       }
       this.checkpoints.remember({
         id,
@@ -180,12 +210,16 @@ export class NodeMutation {
         before,
       });
 
-      if (input.to !== undefined) {
-        const target = this.resolve(input.rootRef.id, input.to, { removal: true });
-        mkdirSync(dirname(target), { recursive: true });
-        renameSync(absolute, target);
-      } else {
-        rmSync(absolute);
+      try {
+        if (target !== undefined) {
+          mkdirSync(dirname(target), { recursive: true });
+          renameSync(absolute, target);
+        } else {
+          rmSync(absolute);
+        }
+      } catch (error) {
+        this.checkpoints.forget(id);
+        throw error;
       }
       return { path: input.path, to: input.to, checkpointId: id };
     });
@@ -212,10 +246,10 @@ export class NodeMutation {
           "That checkpoint is not available for this session.",
         );
       }
-      const planned: { path: string; absolute: string; before: string | undefined }[] = [];
+      const planned: { path: string; absolute: string; before: BeforeSnapshot | undefined }[] = [];
       for (const [path, before] of held.before) {
         const absolute = this.resolve(input.rootRef.id, path);
-        inspectRegularUtf8(absolute);
+        inspectRegularBytes(absolute);
         planned.push({ path, absolute, before });
       }
       if (input.expectPreview !== undefined) {
@@ -244,7 +278,7 @@ export class NodeMutation {
               }
             }
           } else {
-            this.write(one.absolute, one.before);
+            this.writeBytes(one.absolute, snapshotToBytes(one.before));
           }
           started = true;
           restored.push(one.path);

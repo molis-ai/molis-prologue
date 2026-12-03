@@ -41,6 +41,10 @@ async function authorizeTauriDispatch(
   authorizing.set(input.handle.id, cancel);
   let fence: (() => void) | undefined;
   let api: TauriIpc;
+  const releasePrepared = async (): Promise<void> => {
+    // 派发前复核失败或围栏拒权时立即通知原生侧取消，释放请求体并清零 UseToken 凭据快照。
+    await call("model_network_cancel", { handle: input.handle }).catch(() => undefined);
+  };
   try {
     fence = input.beforeDispatch === undefined ? undefined : await untilAborted(input.beforeDispatch(), cancel.signal);
     if (input.beforeDispatch !== undefined && typeof fence !== "function") {
@@ -49,14 +53,22 @@ async function authorizeTauriDispatch(
     api = await connect();
   } catch (error) {
     if (cancel.signal.aborted) return "cancelled";
+    await releasePrepared();
     throw error;
   } finally {
     authorizing.delete(input.handle.id);
   }
   if (cancel.signal.aborted) return "cancelled";
-  const checked: unknown = fence?.();
+  let checked: unknown;
+  try {
+    checked = fence?.();
+  } catch (error) {
+    await releasePrepared();
+    throw error;
+  }
   if (checked !== null && typeof checked === "object" && "then" in checked && typeof checked.then === "function") {
     void Promise.resolve(checked).catch(() => undefined);
+    await releasePrepared();
     throw createPrologueError("HOST_RESPONSE_INVALID", "The final dispatch fence must complete synchronously.");
   }
   return dispatch(api);

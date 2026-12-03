@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
-import { mkdirSync, openSync, closeSync, readdirSync, readFileSync, rmSync, writeSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { closeSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { armBoundedTimeout, createPrologueError } from "../../kernel/core/index.js";
 import type { Lease, LeaseRecord } from "../core/index.js";
@@ -38,6 +38,8 @@ interface Ticket {
 
 /** 默认多久复核一次别的进程有没有放开。 */
 const DEFAULT_LEASE_WAIT_POLL_MS = 50;
+/** JS `setInterval` 的 32 位有符号毫秒物理上限（超出会被 Node 折成 1ms 忙等）。 */
+const MAX_INTERVAL_MS = 2_147_483_647;
 
 /**
  * 票号的进程内序号。**模块级**：同一进程里几台 Host 实例同一毫秒登记，
@@ -72,7 +74,10 @@ export function createNodeLeases(input: {
   list(): Promise<readonly LeaseRecord[]>;
 } {
   mkdirSync(input.directory, { recursive: true });
-  const pollMs = Math.max(1, input.pollMs ?? DEFAULT_LEASE_WAIT_POLL_MS);
+  const rawPoll = input.pollMs ?? DEFAULT_LEASE_WAIT_POLL_MS;
+  const pollMs = Number.isFinite(rawPoll)
+    ? Math.min(Math.max(1, Math.floor(rawPoll)), MAX_INTERVAL_MS)
+    : DEFAULT_LEASE_WAIT_POLL_MS;
   /** 这个进程持有的：租约 id → 它占的资源名。 */
   const mine = new Map<string, string>();
   /** 这个进程里正在等的。同一进程放开租约时直接叫它们，不等下一次复核。 */
@@ -90,19 +95,81 @@ export function createNodeLeases(input: {
       return undefined;
     }
   };
-  const readHeld = (file: string): OnDisk | undefined => readJson<OnDisk>(file);
+  type HeldRead =
+    | { readonly kind: "missing" }
+    | { readonly kind: "corrupt" }
+    | { readonly kind: "valid"; readonly held: OnDisk };
+  const inspectHeld = (file: string): HeldRead => {
+    let raw: string;
+    try {
+      raw = readFileSync(file, "utf8");
+    } catch (error) {
+      return (error as { code?: string } | undefined)?.code === "ENOENT"
+        ? { kind: "missing" }
+        : { kind: "corrupt" };
+    }
+    try {
+      const parsed = JSON.parse(raw) as Partial<OnDisk> | null;
+      if (
+        parsed === null ||
+        typeof parsed !== "object" ||
+        typeof parsed.resource !== "string" ||
+        parsed.resource.length < 1 ||
+        typeof parsed.holder !== "string" ||
+        parsed.holder.length < 1 ||
+        typeof parsed.leaseId !== "string" ||
+        parsed.leaseId.length < 1 ||
+        typeof parsed.expiresAtMs !== "number" ||
+        !Number.isFinite(parsed.expiresAtMs)
+      ) {
+        return { kind: "corrupt" };
+      }
+      return { kind: "valid", held: parsed as OnDisk };
+    } catch {
+      return { kind: "corrupt" };
+    }
+  };
+  const readHeld = (file: string): OnDisk | undefined => {
+    const read = inspectHeld(file);
+    return read.kind === "valid" ? read.held : undefined;
+  };
 
   const write = (file: string, held: OnDisk | Ticket, exclusive: boolean): boolean => {
+    const temp = `${file}.${randomBytes(6).toString("hex")}.tmp`;
+    const payload = JSON.stringify(held);
     try {
-      const fd = openSync(file, exclusive ? "wx" : "w");
+      const fd = openSync(temp, "wx");
       try {
-        writeSync(fd, JSON.stringify(held));
+        writeSync(fd, payload);
       } finally {
         closeSync(fd);
       }
+      if (exclusive) {
+        try {
+          // 先写满唯一临时文件再原子 hard-link：兼顾 O_EXCL 独占语义与零撕裂读窗口。
+          linkSync(temp, file);
+          return true;
+        } catch (error) {
+          const code = (error as { code?: string } | undefined)?.code;
+          if (code === "ENOTSUP" || code === "EXDEV" || code === "EPERM") {
+            const direct = openSync(file, "wx");
+            try {
+              writeSync(direct, payload);
+            } finally {
+              closeSync(direct);
+            }
+            return true;
+          }
+          return false;
+        }
+      }
+      // 续约走唯一临时文件 + 原子改名，杜绝原地截断覆写造成的撕裂读。
+      renameSync(temp, file);
       return true;
     } catch {
       return false;
+    } finally {
+      rmSync(temp, { force: true });
     }
   };
 
@@ -155,7 +222,7 @@ export function createNodeLeases(input: {
    * 先后——把 `wx` 换成 `w`，测试照样全绿。它守的是真正的两个
    * 操作系统进程，而那要靠 Host 之外的东西才验得了。
    */
-  const take = (resource: string, ttlMs: number, nowMs: number, expired: OnDisk | undefined): Lease | undefined => {
+  const take = (resource: string, ttlMs: number, nowMs: number, existing: HeldRead): Lease | undefined => {
     const file = leaseFileFor(resource);
     const lease: OnDisk = {
       resource,
@@ -163,7 +230,8 @@ export function createNodeLeases(input: {
       leaseId: `lease-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
       expiresAtMs: nowMs + Math.max(1, ttlMs),
     };
-    if (expired !== undefined) {
+    // 过期或已损坏的 `.lease` 文件必须先清理再独占建文件，否则 `EEXIST` 会永久死锁。
+    if (existing.kind !== "missing") {
       rmSync(file, { force: true });
     }
     if (!write(file, lease, true)) {
@@ -186,8 +254,8 @@ export function createNodeLeases(input: {
     async acquire(resource, ttlMs): Promise<Lease> {
       const file = leaseFileFor(resource);
       const nowMs = input.now();
-      const held = readHeld(file);
-      if (held !== undefined && held.expiresAtMs > nowMs) {
+      const existing = inspectHeld(file);
+      if (existing.kind === "valid" && existing.held.expiresAtMs > nowMs) {
         /*
          * **「被别人占着」和「我自己的租约丢了」分开报。**
          *
@@ -196,7 +264,7 @@ export function createNodeLeases(input: {
          */
         throw createPrologueError(
           "LEASE_HELD",
-          `"${resource}" is held by ${held.holder} until ${held.expiresAtMs}.`,
+          `"${resource}" is held by ${existing.held.holder} until ${existing.held.expiresAtMs}.`,
         );
       }
       // **不插队。** 有人登记在前，空着也不是你的——不然排队就只是
@@ -208,7 +276,7 @@ export function createNodeLeases(input: {
           `"${resource}" is free but ${ahead.length} ${ahead.length === 1 ? "waiter is" : "waiters are"} queued ahead; wait your turn.`,
         );
       }
-      const lease = take(resource, ttlMs, nowMs, held);
+      const lease = take(resource, ttlMs, nowMs, existing);
       if (lease === undefined) {
         throw createPrologueError("LEASE_HELD", `"${resource}" was taken by someone else.`);
       }
@@ -266,8 +334,8 @@ export function createNodeLeases(input: {
             );
             return;
           }
-          const held = readHeld(leaseFileFor(resource));
-          if (held !== undefined && held.expiresAtMs > at) {
+          const existing = inspectHeld(leaseFileFor(resource));
+          if (existing.kind === "valid" && existing.held.expiresAtMs > at) {
             return;
           }
           // 轮到我了吗？队首不是我就继续等——空着也不抢。
@@ -275,7 +343,7 @@ export function createNodeLeases(input: {
           if (head === undefined || head.ticketId !== ticket.ticketId) {
             return;
           }
-          const lease = take(resource, ttlMs, at, held);
+          const lease = take(resource, ttlMs, at, existing);
           if (lease === undefined) {
             // 别的进程在这一瞬先建出来了。它拿到，我接着等。
             return;
@@ -321,7 +389,9 @@ export function createNodeLeases(input: {
         );
       }
       const next: OnDisk = { ...held, expiresAtMs: nowMs + Math.max(1, ttlMs) };
-      write(file, next, false);
+      if (!write(file, next, false)) {
+        throw createPrologueError("STORAGE_UNAVAILABLE", "The lease could not be renewed on disk.");
+      }
       return { id: leaseId, resource, holder: next.holder, expiresAtMs: next.expiresAtMs };
     },
 

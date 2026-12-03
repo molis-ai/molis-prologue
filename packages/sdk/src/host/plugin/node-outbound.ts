@@ -269,7 +269,14 @@ function awaitResponse(
   body: Uint8Array | undefined,
 ): Promise<Response> {
   return new Promise((resolve, reject) => {
-    const req = make((res) => resolve(toResponse(res)));
+    const req = make((res) => {
+      try {
+        resolve(toResponse(res));
+      } catch (error) {
+        res.destroy();
+        reject(asFetchFailure(error));
+      }
+    });
     req.once("error", (error) => reject(asFetchFailure(error)));
     // 没有正文（GET）就只收尾，不写空字节。
     if (body === undefined) req.end();
@@ -294,11 +301,14 @@ function connectTunnel(
       },
       signal,
     });
-    req.once("connect", (res, socket) => {
+    req.once("connect", (res, socket, head) => {
       if (res.statusCode !== 200) {
         socket.destroy();
         reject(asFetchFailure(new Error(`The proxy refused the tunnel (${res.statusCode}).`)));
         return;
+      }
+      if (head.length > 0) {
+        socket.unshift(head);
       }
       signal.addEventListener("abort", () => socket.destroy(), { once: true });
       resolve(socket);

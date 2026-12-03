@@ -14,7 +14,7 @@ use std::sync::Mutex;
 
 use uuid::Uuid;
 
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::{CredentialDestruction, CredentialSnapshot, ExactRef, HostError};
 
@@ -135,12 +135,12 @@ fn encode_secret(version: u64, label: &str, key: &str) -> Result<String, HostErr
     Ok(format!("{version} {label}\n{key}"))
 }
 
-/// 编码后写进钥匙串；编码出来的那份带明文，写完（成不成都）就清。
+/// 编码后写进钥匙串；编码出来的那份带明文，写完（成不成都）随 Drop 清零。
 fn store(entry: &keyring::Entry, version: u64, label: &str, key: &str) -> Result<(), HostError> {
-    let mut encoded = encode_secret(version, label, key)?;
-    let written = entry.set_password(&encoded);
-    encoded.zeroize();
-    written.map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Could not store credential."))
+    let encoded = Zeroizing::new(encode_secret(version, label, key)?);
+    entry
+        .set_password(&encoded)
+        .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Could not store credential."))
 }
 
 struct Stored<'a> {
@@ -166,17 +166,19 @@ fn decode_secret(stored: &str) -> Option<Stored<'_>> {
 
 /// 网络注入走这里：钥匙串里是 `<版本> <标签>\n<明文>`，解码后才是头要用的密钥。
 ///
-/// crate 内部窄口，不进公开命令或 testing 导出。存储原文用后清掉；
-/// 解码结果交给调用方，调用方用完同样清。不是这一格式的条目读失败。
-pub(crate) fn read_secret(service: &str, id: &str) -> Result<String, HostError> {
+/// crate 内部窄口，不进公开命令或 testing 导出。存储原文和解码结果均由 `Zeroizing`
+/// 持有，离开作用域或取消/出错时自动清零。不是这一格式的条目读失败。
+pub(crate) fn read_secret(service: &str, id: &str) -> Result<Zeroizing<String>, HostError> {
     let entry = keyring::Entry::new(service, id)
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Keyring is unavailable."))?;
-    let mut stored = entry
-        .get_password()
-        .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Credential is not available."))?;
-    let secret = decode_secret(&stored).map(|read| read.secret.to_owned());
-    stored.zeroize();
-    secret.ok_or_else(|| HostError::new("MODEL_NETWORK_FAILED", "Credential is unreadable."))
+    let stored = Zeroizing::new(
+        entry
+            .get_password()
+            .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Credential is not available."))?,
+    );
+    decode_secret(&stored)
+        .map(|read| Zeroizing::new(read.secret.to_owned()))
+        .ok_or_else(|| HostError::new("MODEL_NETWORK_FAILED", "Credential is unreadable."))
 }
 
 /// 查状态和版本，只读一次，不交出明文；读出的原文在每条路上用完即清。

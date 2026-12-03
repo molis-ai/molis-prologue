@@ -265,19 +265,29 @@ impl LeaseStore {
         let entries = fs::read_dir(&self.root).map_err(|_| unavailable())?;
         let mut out = Vec::new();
         for entry in entries {
-            let entry = entry.map_err(|_| unavailable())?;
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => return Err(unavailable()),
+            };
             let path = entry.path();
             let name = entry.file_name();
             let name = name.to_string_lossy();
             if !name.ends_with(".lease") {
                 continue;
             }
-            let file_type = entry.file_type().map_err(|_| unavailable())?;
+            let file_type = match entry.file_type() {
+                Ok(file_type) => file_type,
+                // 列表无锁扫描：另一进程刚释放删除了该租约，跳过即可，不炸掉整个 list。
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => return Err(unavailable()),
+            };
             if !file_type.is_file() {
-                return Err(unavailable());
+                continue;
             }
-            let Some(held) = read_record(&path)? else {
-                return Err(unavailable());
+            // 无锁遍历时容忍并发删除（None）或撕裂/损坏条目（Corrupt），跳过继续扫其余租约。
+            let RecordRead::Found(held) = inspect_record(&path)? else {
+                continue;
             };
             out.push(LeaseRecord {
                 id: held.lease_id,
@@ -305,14 +315,18 @@ impl LeaseStore {
     fn find_resource(&self, lease_id: &str) -> Result<Option<String>, HostError> {
         let entries = fs::read_dir(&self.root).map_err(|_| unavailable())?;
         for entry in entries {
-            let entry = entry.map_err(|_| unavailable())?;
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => return Err(unavailable()),
+            };
             let name = entry.file_name();
             let name = name.to_string_lossy();
             if !name.ends_with(".lease") {
                 continue;
             }
-            let Some(held) = read_record(&entry.path())? else {
-                return Err(unavailable());
+            let RecordRead::Found(held) = inspect_record(&entry.path())? else {
+                continue;
             };
             if held.lease_id == lease_id {
                 return Ok(Some(held.resource));
@@ -408,12 +422,7 @@ fn live_tickets(dir: &Path, resource: &str, now: u64) -> Result<Vec<Ticket>, Hos
 
 fn write_ticket(path: &Path, ticket: &Ticket) -> Result<(), HostError> {
     let bytes = serde_json::to_vec(ticket).map_err(|_| unavailable())?;
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(|_| unavailable())?;
-    file.write_all(&bytes).map_err(|_| unavailable())
+    write_atomic(path, &bytes, true)
 }
 
 fn parse_lease_id(lease_id: &str) -> Result<(), HostError> {
@@ -447,55 +456,90 @@ fn inside(root: &Path, path: PathBuf) -> Result<PathBuf, HostError> {
     Ok(path)
 }
 
-fn read_record(path: &Path) -> Result<Option<OnDisk>, HostError> {
+enum RecordRead {
+    Found(OnDisk),
+    Missing,
+    Corrupt,
+}
+
+fn inspect_record(path: &Path) -> Result<RecordRead, HostError> {
     match open_lease_file(path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(RecordRead::Missing),
         Err(_) => Err(unavailable()),
         Ok(mut file) => {
             let mut bytes = Vec::new();
-            file.read_to_end(&mut bytes).map_err(|_| unavailable())?;
+            if let Err(error) = file.read_to_end(&mut bytes) {
+                return if error.kind() == std::io::ErrorKind::NotFound {
+                    Ok(RecordRead::Missing)
+                } else {
+                    Err(unavailable())
+                };
+            }
             if bytes.is_empty() {
-                return Err(unavailable());
+                return Ok(RecordRead::Corrupt);
             }
-            let held: OnDisk = serde_json::from_slice(&bytes).map_err(|_| unavailable())?;
+            let Ok(held) = serde_json::from_slice::<OnDisk>(&bytes) else {
+                return Ok(RecordRead::Corrupt);
+            };
             if held.resource.is_empty() || held.holder.is_empty() || held.lease_id.is_empty() {
-                return Err(unavailable());
+                return Ok(RecordRead::Corrupt);
             }
-            Ok(Some(held))
+            Ok(RecordRead::Found(held))
         }
     }
 }
 
-fn write_record(path: &Path, held: &OnDisk, create_new: bool) -> Result<(), HostError> {
-    let bytes = serde_json::to_vec(held).map_err(|_| unavailable())?;
-    if create_new {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(path)
-            .map_err(|_| unavailable())?;
-        file.write_all(&bytes).map_err(|_| unavailable())?;
-        return Ok(());
+fn read_record(path: &Path) -> Result<Option<OnDisk>, HostError> {
+    match inspect_record(path)? {
+        RecordRead::Found(held) => Ok(Some(held)),
+        RecordRead::Missing => Ok(None),
+        RecordRead::Corrupt => Err(unavailable()),
     }
-    let tmp = path.with_extension("lease.tmp");
+}
+
+fn write_atomic(path: &Path, bytes: &[u8], create_new: bool) -> Result<(), HostError> {
+    let tmp = path.with_extension(format!("{}.tmp", Uuid::new_v4().simple()));
     let write_tmp = (|| {
         let mut file = OpenOptions::new()
             .write(true)
-            .create(true)
-            .truncate(true)
+            .create_new(true)
             .open(&tmp)
             .map_err(|_| unavailable())?;
-        file.write_all(&bytes).map_err(|_| unavailable())?;
+        file.write_all(bytes).map_err(|_| unavailable())?;
+        file.sync_all().map_err(|_| unavailable())?;
         Ok(())
     })();
     if write_tmp.is_err() {
         let _ = fs::remove_file(&tmp);
         return write_tmp;
     }
-    fs::rename(&tmp, path).map_err(|_| {
+    if create_new {
+        // 先写满唯一临时文件再 hard_link 到目标：既保持 create_new 独占语义，又杜绝无锁读者看见 0 字节或半截文件。
+        let linked = fs::hard_link(&tmp, path);
         let _ = fs::remove_file(&tmp);
-        unavailable()
-    })
+        match linked {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::Unsupported => {
+                let mut file = OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(path)
+                    .map_err(|_| unavailable())?;
+                file.write_all(bytes).map_err(|_| unavailable())
+            }
+            Err(_) => Err(unavailable()),
+        }
+    } else {
+        fs::rename(&tmp, path).map_err(|_| {
+            let _ = fs::remove_file(&tmp);
+            unavailable()
+        })
+    }
+}
+
+fn write_record(path: &Path, held: &OnDisk, create_new: bool) -> Result<(), HostError> {
+    let bytes = serde_json::to_vec(held).map_err(|_| unavailable())?;
+    write_atomic(path, &bytes, create_new)
 }
 
 fn open_lease_file(path: &Path) -> std::io::Result<File> {

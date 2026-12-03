@@ -42,8 +42,30 @@ function normalizePath(raw: string): string {
     deny("a path contains a NUL byte.");
   }
   if (isDriveRooted(raw)) {
-    const trimmed = raw.replace(/[\\/]+$/, "");
-    return trimmed.length < 2 ? raw : trimmed;
+    const fold = (rest: string): string[] => {
+      const kept: string[] = [];
+      for (const segment of rest.split(/[\\/]+/)) {
+        if (segment === "" || segment === ".") continue;
+        if (segment === "..") {
+          kept.pop();
+          continue;
+        }
+        kept.push(segment);
+      }
+      return kept;
+    };
+    if (raw.startsWith("\\\\")) {
+      const parts = raw.slice(2).split(/[\\/]+/).filter((one) => one.length > 0);
+      if (parts.length < 2) {
+        deny(`"${raw}" is not a valid UNC path (must include server and share).`);
+      }
+      const [server, share, ...rest] = parts;
+      const kept = fold(rest.join("\\"));
+      return kept.length === 0 ? `\\\\${server}\\${share}` : `\\\\${server}\\${share}\\${kept.join("\\")}`;
+    }
+    const drive = raw.slice(0, 2);
+    const kept = fold(raw.slice(2));
+    return kept.length === 0 ? `${drive}\\` : `${drive}\\${kept.join("\\")}`;
   }
   if (!raw.startsWith("/")) {
     deny(`"${raw}" is not an absolute path. Name the exact location; the sandbox cannot guess what it is relative to.`);

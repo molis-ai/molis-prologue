@@ -8,6 +8,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use prologue_host_contract::HostError;
 
 use crate::workspace::hex_digest;
@@ -99,7 +101,50 @@ pub struct RewindReceipt {
     pub restored: Vec<String>,
 }
 
-/// 一份检查点。**只记被碰过的文件的原文**，不整树拷贝。
+/// 应用前的文件快照。文本直接以字符串存（与历史检查点 JSON 兼容）；二进制以 base64 存，
+/// 防止 `change_path` 挪/删二进制文件时丢失字节或把二进制目标误判为「不存在」导致回退删原文件。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+enum BeforeSnapshot {
+    Text(String),
+    Bytes { base64: String },
+}
+
+impl BeforeSnapshot {
+    fn from_bytes(bytes: Vec<u8>) -> Self {
+        if !bytes.contains(&0)
+            && let Ok(text) = String::from_utf8(bytes.clone())
+        {
+            return Self::Text(text);
+        }
+        Self::Bytes {
+            base64: BASE64.encode(bytes),
+        }
+    }
+
+    fn to_bytes(&self) -> Result<Vec<u8>, HostError> {
+        match self {
+            Self::Text(text) => Ok(text.as_bytes().to_vec()),
+            Self::Bytes { base64 } => BASE64.decode(base64).map_err(|_| apply_failed()),
+        }
+    }
+
+    fn as_utf8(&self) -> Result<&str, HostError> {
+        match self {
+            Self::Text(text) => Ok(text.as_str()),
+            Self::Bytes { .. } => Err(HostError::new(
+                "WORKSPACE_NOT_TEXT",
+                "That file is not text; it cannot be reviewed for rewind.",
+            )),
+        }
+    }
+
+    fn digest(&self) -> Result<String, HostError> {
+        Ok(hex_digest(&self.to_bytes()?))
+    }
+}
+
+/// 一份检查点。**只记被碰过的文件的原文或原字节**，不整树拷贝。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Checkpoint {
@@ -113,7 +158,7 @@ struct Checkpoint {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     directory_identity: Option<String>,
     /// 相对路径 → 应用前的内容。`None` 表示当时不存在。
-    before: Vec<(String, Option<String>)>,
+    before: Vec<(String, Option<BeforeSnapshot>)>,
     /// 哪个 Session 打的。
     #[serde(default)]
     session_id: Option<String>,
@@ -191,6 +236,16 @@ impl Mutation {
             .map_err(|_| apply_failed())?
             .insert(checkpoint.id.clone(), checkpoint);
         Ok(())
+    }
+
+    /// 写入/重命名/删除失败时撤掉刚刚预记的检查点，避免在内存和磁盘留下幽灵检查点。
+    fn forget(&self, checkpoint_id: &str) {
+        if let Ok(mut held) = self.checkpoints.lock() {
+            held.remove(checkpoint_id);
+        }
+        if let Some(dir) = self.checkpoint_dir.as_ref() {
+            let _ = fs::remove_file(dir.join(format!("{checkpoint_id}.json")));
+        }
     }
 
     pub fn list_checkpoints(
@@ -284,28 +339,37 @@ impl Mutation {
         let mut files = Vec::new();
         for (path, before) in &checkpoint.before {
             let absolute = resolve(path)?;
-            let current = inspect_regular_utf8(&absolute)?;
-            let restored_exists = before.is_some();
-            let restored_text = before.clone().unwrap_or_default();
-            files.push(RewindFile {
-                path: path.clone(),
-                current: current.as_deref().map(|one| hex_digest(one.as_bytes())),
-                restored: before.as_deref().map(|one| hex_digest(one.as_bytes())),
-                contents: if options.include_contents {
-                    Some(RewindFileSides {
+            if options.include_contents {
+                let current = inspect_regular_utf8(&absolute)?;
+                let restored_exists = before.is_some();
+                let restored_text = match before {
+                    Some(snap) => snap.as_utf8()?.to_string(),
+                    None => String::new(),
+                };
+                files.push(RewindFile {
+                    path: path.clone(),
+                    current: current.as_deref().map(|one| hex_digest(one.as_bytes())),
+                    restored: before.as_ref().map(BeforeSnapshot::digest).transpose()?,
+                    contents: Some(RewindFileSides {
                         current: RewindFileContents {
                             exists: current.is_some(),
-                            text: current.clone().unwrap_or_default(),
+                            text: current.unwrap_or_default(),
                         },
                         restored: RewindFileContents {
                             exists: restored_exists,
                             text: restored_text,
                         },
-                    })
-                } else {
-                    None
-                },
-            });
+                    }),
+                });
+            } else {
+                let current = inspect_regular_bytes(&absolute)?;
+                files.push(RewindFile {
+                    path: path.clone(),
+                    current: current.as_deref().map(hex_digest),
+                    restored: before.as_ref().map(BeforeSnapshot::digest).transpose()?,
+                    contents: None,
+                });
+            }
         }
         if options.include_contents {
             let max = options.max_bytes.unwrap_or(0) as usize;
@@ -344,16 +408,12 @@ impl Mutation {
         })
     }
 
-    fn read(absolute: &Path) -> Option<String> {
-        fs::read_to_string(absolute).ok()
-    }
-
     /// 临时文件 + sync + 原子改名。写一半不会让原文变坏。
     ///
     /// 改已有文件时沿用它原来的权限（可执行的脚本改完仍可执行），和
     /// `node-mutation.ts` 一致；新文件按普通文件的默认权限。权限用
     /// `symlink_metadata` 取，不跟链接——目标是链接时按新文件处理。
-    fn write(absolute: &Path, text: &str) -> Result<u64, HostError> {
+    fn write_bytes(absolute: &Path, bytes: &[u8]) -> Result<u64, HostError> {
         if let Some(parent) = absolute.parent() {
             fs::create_dir_all(parent).map_err(|_| apply_failed())?;
         }
@@ -368,7 +428,7 @@ impl Mutation {
             if let Some(permissions) = kept {
                 handle.set_permissions(permissions)?;
             }
-            handle.write_all(text.as_bytes())?;
+            handle.write_all(bytes)?;
             handle.sync_all()
         })();
         drop(handle);
@@ -380,19 +440,28 @@ impl Mutation {
             let _ = fs::remove_file(&temp);
             return Err(apply_failed());
         }
-        Ok(text.len() as u64)
+        Ok(bytes.len() as u64)
     }
 
-    /// 补丁复核用的当前内容。找不到才是缺失；其余读错误原样失败。
+    /// 补丁复核用的当前内容：使用 `O_NOFOLLOW` 防 TOCTOU 符号链接替换；找不到才是缺失，其余读错误原样失败。
     fn read_patch_current(absolute: &Path) -> Result<Option<String>, HostError> {
-        match fs::read_to_string(absolute) {
-            Ok(text) => Ok(Some(text)),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(_) => Err(HostError::new(
+        let bytes = match inspect_regular_bytes(absolute) {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return Ok(None),
+            Err(error) if error.code() == "ROOT_PATH_DENIED" => return Err(error),
+            Err(_) => {
+                return Err(HostError::new(
+                    "WORKSPACE_READ_FAILED",
+                    "The current file could not be read; the patch was not applied.",
+                ));
+            }
+        };
+        String::from_utf8(bytes).map(Some).map_err(|_| {
+            HostError::new(
                 "WORKSPACE_READ_FAILED",
                 "The current file could not be read; the patch was not applied.",
-            )),
-        }
+            )
+        })
     }
 
     #[expect(
@@ -435,19 +504,25 @@ impl Mutation {
             ));
         }
 
-        // 先打检查点再写。回执要能指到它。
+        // 先打检查点再写。回执要能指到它；若写盘失败则立即撤掉检查点不留幽灵记录。
         let checkpoint_id = format!("cp-{}", uuid::Uuid::new_v4());
         self.remember(Checkpoint {
             id: checkpoint_id.clone(),
             root_id: String::new(),
             directory_identity: Some(directory_identity(root)?),
-            before: vec![(path.to_string(), current)],
+            before: vec![(path.to_string(), current.map(BeforeSnapshot::Text))],
             session_id: session_id.map(str::to_string),
             run_id: run_id.map(str::to_string),
             taken_at_ms: now_ms(),
         })?;
 
-        let byte_length = Self::write(absolute, next_text)?;
+        let byte_length = match Self::write_bytes(absolute, next_text.as_bytes()) {
+            Ok(len) => len,
+            Err(error) => {
+                self.forget(&checkpoint_id);
+                return Err(error);
+            }
+        };
         Ok(PatchReceipt {
             path: path.to_string(),
             byte_length,
@@ -459,8 +534,8 @@ impl Mutation {
 
     /// 删一条路径，或者把它挪到别处。
     ///
-    /// 和补丁走同一条路：**先打检查点再动手**，回退按它找。删掉的
-    /// 内容记在检查点里——不记的话，一次删除就是不可逆的，而补丁不是。
+    /// 和补丁走同一条路：**先打检查点再动手**，回退按它找。删掉的内容
+    /// 按原字节记在检查点里（文本与二进制都保真）——不记的话，一次删除就是不可逆的。
     pub fn change_path(
         &self,
         root: &Path,
@@ -472,17 +547,21 @@ impl Mutation {
     ) -> Result<PathChangeReceipt, HostError> {
         let _serial = self.write_lock.lock().map_err(|_| apply_failed())?;
 
-        let Some(current) = Self::read(absolute) else {
+        let Some(current) = inspect_regular_bytes(absolute)? else {
             return Err(HostError::new(
                 "PATCH_BASE_CHANGED",
                 "That path does not exist; nothing was changed.",
             ));
         };
 
-        let mut before = vec![(path.to_string(), Some(current))];
+        let mut before = vec![(path.to_string(), Some(BeforeSnapshot::from_bytes(current)))];
         if let Some((target_absolute, target_path)) = to {
-            // 目标位置**也进检查点**：它原来是空的，回退就该把它清掉。
-            before.push((target_path.to_string(), Self::read(target_absolute)));
+            // 目标位置**也进检查点**：按原字节读，它原来是空的回退才删，原有二进制文件完整保留不误删。
+            let existing_target = inspect_regular_bytes(target_absolute)?;
+            before.push((
+                target_path.to_string(),
+                existing_target.map(BeforeSnapshot::from_bytes),
+            ));
         }
 
         let checkpoint_id = format!("cp-{}", uuid::Uuid::new_v4());
@@ -499,14 +578,18 @@ impl Mutation {
             taken_at_ms: now_ms(),
         })?;
 
-        match to {
-            Some((target_absolute, _)) => {
+        let moved = match to {
+            Some((target_absolute, _)) => (|| {
                 if let Some(parent) = target_absolute.parent() {
                     std::fs::create_dir_all(parent).map_err(|_| apply_failed())?;
                 }
-                std::fs::rename(absolute, target_absolute).map_err(|_| apply_failed())?;
-            }
-            None => std::fs::remove_file(absolute).map_err(|_| apply_failed())?,
+                std::fs::rename(absolute, target_absolute).map_err(|_| apply_failed())
+            })(),
+            None => std::fs::remove_file(absolute).map_err(|_| apply_failed()),
+        };
+        if let Err(error) = moved {
+            self.forget(&checkpoint_id);
+            return Err(error);
         }
 
         Ok(PathChangeReceipt {
@@ -560,10 +643,10 @@ impl Mutation {
             ));
         }
 
-        let mut planned: Vec<(String, PathBuf, Option<String>)> = Vec::new();
+        let mut planned: Vec<(String, PathBuf, Option<BeforeSnapshot>)> = Vec::new();
         for (path, before) in &checkpoint.before {
             let absolute = resolve(path)?;
-            inspect_regular_utf8(&absolute)?;
+            inspect_regular_bytes(&absolute)?;
             planned.push((path.clone(), absolute, before.clone()));
         }
         if let Some(expected) = expect_preview {
@@ -603,7 +686,9 @@ impl Mutation {
                         format!("\"{path}\" could not be removed; rewind did not finish."),
                     )),
                 },
-                Some(text) => Self::write(&absolute, &text).map(|_| ()),
+                Some(snapshot) => snapshot
+                    .to_bytes()
+                    .and_then(|bytes| Self::write_bytes(&absolute, &bytes).map(|_| ())),
             };
             if let Err(error) = result {
                 if started {
@@ -629,25 +714,29 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// 回退预检：读错误不是不存在；链接、目录、非文本各自失败。
-fn inspect_regular_utf8(absolute: &Path) -> Result<Option<String>, HostError> {
+/// 按原字节读常规文件（`O_NOFOLLOW`）：不存在返回 `Ok(None)`，符号链接、目录、不可读各自失败。
+fn inspect_regular_bytes(absolute: &Path) -> Result<Option<Vec<u8>>, HostError> {
     use std::io::Read;
+    #[cfg(unix)]
     use std::os::unix::fs::OpenOptionsExt;
 
-    let mut handle = match fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(absolute)
-    {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    options.custom_flags(libc::O_NOFOLLOW);
+
+    let mut handle = match options.open(absolute) {
         Ok(handle) => handle,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) if error.raw_os_error() == Some(libc::ELOOP) => {
-            return Err(HostError::new(
-                "ROOT_PATH_DENIED",
-                "Path is outside the authorized root.",
-            ));
-        }
-        Err(_) => {
+        Err(error) => {
+            #[cfg(unix)]
+            if error.raw_os_error() == Some(libc::ELOOP) {
+                return Err(HostError::new(
+                    "ROOT_PATH_DENIED",
+                    "Path is outside the authorized root.",
+                ));
+            }
+            let _ = error;
             return Err(HostError::new(
                 "WORKSPACE_READ_FAILED",
                 "The current file could not be read.",
@@ -673,6 +762,14 @@ fn inspect_regular_utf8(absolute: &Path) -> Result<Option<String>, HostError> {
     handle
         .read_to_end(&mut bytes)
         .map_err(|_| HostError::new("WORKSPACE_READ_FAILED", "Could not read the file."))?;
+    Ok(Some(bytes))
+}
+
+/// 回退预检：读错误不是不存在；链接、目录、非文本各自失败。
+fn inspect_regular_utf8(absolute: &Path) -> Result<Option<String>, HostError> {
+    let Some(bytes) = inspect_regular_bytes(absolute)? else {
+        return Ok(None);
+    };
     if bytes.contains(&0) {
         return Err(HostError::new(
             "WORKSPACE_NOT_TEXT",

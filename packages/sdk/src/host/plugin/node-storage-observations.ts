@@ -191,7 +191,9 @@ export function createObservationReader(kind: string, source: ObservationSource)
   };
   const page = (input: { readonly limit: number; readonly cursor?: string; readonly retainAuthentication?: true }, prefix?: string) => {
     assertReadable();
-    const limit = Math.min(Math.max(input.limit, 1), BATCH_BOUND);
+    const limit = Number.isFinite(input.limit)
+      ? Math.min(Math.max(Math.floor(input.limit), 1), BATCH_BOUND)
+      : 1;
     const found = records.page(kind, limit, cursorAfter(input.cursor, prefix), prefix), last = found.ids.at(-1);
     // One unreadable row must not hide its whole kind: observed as absent, named, paging goes on.
     const observed = observation(Object.freeze(found.ids), found.bytes, undefined, undefined, input.retainAuthentication);
