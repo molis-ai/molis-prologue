@@ -467,19 +467,6 @@ export async function discardRunBlocks(store: ScopedStorage, sessionId: string, 
   for (const id of ids) await store.discard({ kind: RUN_BLOCK_KIND, id });
 }
 
-/** 清除会话时删掉它名下所有过程块，包括崩在「已并、未删」之间、或断口后面留下的。只有这里整种列块。 */
-export async function discardSessionRunBlocks(store: ScopedStorage, sessionId: string, beforeWrite: () => void): Promise<void> {
-  const ids: string[] = [];
-  await forEachRecord(store, RUN_BLOCK_KIND, (record) => {
-    const block = blockOf(record);
-    if (block === undefined ? record.id.startsWith(`${sessionId}.`) : block.sessionId === sessionId) ids.push(record.id);
-  });
-  for (const id of ids) {
-    beforeWrite();
-    await store.discard({ kind: RUN_BLOCK_KIND, id });
-  }
-}
-
 /**
  * 正常关机时把这一跑停放在一道题上：已存的块并回同一条记录，只多一个标记。执行者此前已封口——封口时已把推过的都存下——
  * 不会再有进度写入。记录已不是未结束的就什么都不写：那一跑在封口前已经收场了。
@@ -637,16 +624,66 @@ export async function listSessionRunRecords(
   return out;
 }
 
-/** 清掉这条 Session 名下的过程块和 Run 记录，包括还没到终态的。 */
-export async function purgeSessionRunRecords(store: ScopedStorage, sessionId: string, beforeWrite: () => void): Promise<void> {
-  await discardSessionRunBlocks(store, sessionId, beforeWrite);
+/** 一次清除要动的那几条会话名下的盘上东西，外加全库「哪一跑被哪几条会话握着」。 */
+export interface SessionRunScan {
+  /** 每条会话名下的 Run 记录（含墓碑和信封读不出元数据的）。 */
+  readonly records: ReadonlyMap<string, readonly StorageRecord[]>;
+  /** 每条会话名下、信封整个读不出的 Run 记录编号。 */
+  readonly damaged: ReadonlyMap<string, readonly string[]>;
+  /** 每条会话名下的过程块编号。 */
+  readonly blocks: ReadonlyMap<string, readonly string[]>;
+  /** 全库每一跑被哪几条会话的 Run 记录握着（分叉时子会话接过父会话的跑，编号不变）。 */
+  readonly holders: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+/** 认不出元数据的那条按编号前缀归属；会话编号本身可能带点，取最长的那个前缀。 */
+function ownerByPrefix(recordId: string, sessions: ReadonlySet<string>): string | undefined {
+  let found: string | undefined;
+  for (let at = recordId.indexOf("."); at > 0; at = recordId.indexOf(".", at + 1)) {
+    const prefix = recordId.slice(0, at);
+    if (sessions.has(prefix)) found = prefix;
+  }
+  return found;
+}
+
+/**
+ * 一次扫完 Run 记录和过程块，给一批会话的清除共用（过程块只有这里整种列，崩在「已并、未删」之间或断口后面留下的也在内）。逐条会话各扫一遍，删 N 条会话就是 N 遍全库扫——
+ * 删一个项目（几百条会话）时就是平方级读盘。
+ */
+export async function scanSessionRuns(store: ScopedStorageReader, sessions: ReadonlySet<string>): Promise<SessionRunScan> {
+  const records = new Map<string, StorageRecord[]>(), damaged = new Map<string, string[]>(), blocks = new Map<string, string[]>();
+  const holders = new Map<string, Set<string>>();
+  const push = <T>(into: Map<string, T[]>, key: string | undefined, value: T): void => {
+    if (key === undefined || !sessions.has(key)) return;
+    const list = into.get(key);
+    if (list === undefined) into.set(key, [value]); else list.push(value);
+  };
+  await forEachRecord(store, RUN_KIND, (record) => {
+    const held = readPersistedRun(record.metadata);
+    if (held !== undefined) {
+      const holding = holders.get(held.runId);
+      if (holding === undefined) holders.set(held.runId, new Set([held.sessionId])); else holding.add(held.sessionId);
+    }
+    push(records, held?.sessionId ?? ownerByPrefix(record.id, sessions), record);
+  }, (id) => push(damaged, ownerByPrefix(id, sessions), id));
+  await forEachRecord(store, RUN_BLOCK_KIND, (record) => {
+    push(blocks, blockOf(record)?.sessionId ?? ownerByPrefix(record.id, sessions), record.id);
+  });
+  return { records, damaged, blocks, holders };
+}
+
+/** 清掉这条 Session 名下的过程块和 Run 记录（扫描里给的那几条），包括还没到终态的。 */
+export async function purgeSessionRunRecords(store: ScopedStorage, scan: SessionRunScan, sessionId: string, beforeWrite: () => void): Promise<void> {
+  for (const id of scan.blocks.get(sessionId) ?? []) {
+    beforeWrite();
+    await store.discard({ kind: RUN_BLOCK_KIND, id });
+  }
   // 信封读不出的那几条墓碑不了（没有版本），整条删掉：会话都清了，它们不再算数。
-  for (const id of await listDamagedSessionRunIds(store, sessionId)) {
+  for (const id of scan.damaged.get(sessionId) ?? []) {
     beforeWrite();
     await store.discard({ kind: RUN_KIND, id });
   }
-  const records = await listSessionRunRecords(store, sessionId);
-  for (const record of records) {
+  for (const record of scan.records.get(sessionId) ?? []) {
     if (!record.tombstoned) {
       beforeWrite();
       await store.remove({ kind: RUN_KIND, id: record.id, expectedVersion: record.version });

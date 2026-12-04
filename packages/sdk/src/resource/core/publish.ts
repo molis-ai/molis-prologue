@@ -63,12 +63,18 @@ export interface ResourceChunk {
   readonly done: boolean;
 }
 
-/** 容量上限。单块、累计、同时打开的暂存数都有界。 */
+/** 容量上限。单块、内存里的累计、同时打开的暂存数都有界；存盘的累计默认不设上限。 */
 export interface ResourceLimits {
   readonly maxBytes: number;
   readonly maxChunkBytes: number;
   readonly maxOpenStages: number;
+  /** 内存里的累计：内存发布、已发布的 Host 吸入和还开着的暂存。持久发布落盘后不占这一份。满了报 `RESOURCE_CAPACITY_FULL`。 */
   readonly maxTotalBytes: number;
+  /**
+   * 存盘的累计（持久发布，含重启后读回的）。**SDK 不带这个数**：不给就只受磁盘本身限制。
+   * 给了，超的那一份报 `RESOURCE_CAPACITY_FULL`，盘上不留。
+   */
+  readonly maxStoredBytes?: number;
 }
 
 export const DEFAULT_RESOURCE_LIMITS: ResourceLimits = {
@@ -237,8 +243,10 @@ export interface ResourceStore {
   inspect(ref: ExactRef<"resource">): ResourceHandle | undefined;
   /** 分块读。一次最多 `maxChunkBytes`，不把整份返回。 */
   read(ref: ExactRef<"resource">, offset: number, length?: number): ResourceChunk;
-  /** 当前累计已发布字节数，用来判累计上限。 */
+  /** 内存里的已发布字节数（内存发布与已发布的 Host 吸入），按 `maxTotalBytes` 判。持久发布的不在这里。 */
   readonly publishedBytes: number;
+  /** 存盘的已发布字节数（持久发布，含重启后读回的），给了 `maxStoredBytes` 才按它判。 */
+  readonly storedBytes: number;
   /**
    * 发布一份派生结果并挂上父引用。**这是血缘边唯一的写入口**——
    * 没有别的地方能把一份资源改标成原件。
@@ -258,7 +266,7 @@ export interface ResourceStore {
    * 撤掉一份：密钥作废、过期或删除。物理销毁完成才算成功。
    *
    * 它派生出去的孩子**不跟着撤**：照样能当派生用，从孩子往上走报 `originDeleted`，
-   * 永远装不成原件。
+   * 永远装不成原件。同一份同时撤两次，第二次等第一次那一趟，不各删一遍。
    */
   revoke(ref: ExactRef<"resource">): Promise<void>;
   /**
@@ -334,6 +342,8 @@ export function createResourceStore(
   const storedPublished = new Map<string, ResourceHandle>();
   // 已确认撤销 / 丢弃的 id。迟到的持久提交不能再把它变回可读。
   const blocked = new Set<string>();
+  /** 正在撤的那几份：同时再撤同一份就等这一趟（盘上同一条记录删两遍会撞版本）。 */
+  const revoking = new Map<string, Promise<void>>();
   // 在途的持久发布。成功清理（撤销和回收）都等它收口后再清盘，不能先报成功再靠迟到回执补偿。
   const inflightDurable = new Map<string, Promise<void>>();
   /**
@@ -402,6 +412,9 @@ export function createResourceStore(
   // 还没发布的派生边先记在这里。**未发布的派生不进血缘图。**
   const pendingParent = new Map<string, { parent: ExactRef<"resource">; kind: DerivationKind }>();
   let publishedBytes = 0;
+  let storedBytes = 0;
+  const storedCapacityLeft = (bytes: number): boolean =>
+    limits.maxStoredBytes === undefined || storedBytes + bytes <= limits.maxStoredBytes;
 
   /** 除 `except` 之外、还没发布的暂存所占用的字节数（已写入与声明长度取较大者）。 */
   const openStagedBytes = (except?: Staged): number => {
@@ -460,7 +473,7 @@ export function createResourceStore(
     } else if (inMemory !== undefined) {
       publishedBytes -= inMemory.bytes.byteLength;
     } else if (stored !== undefined) {
-      publishedBytes -= stored.byteLength;
+      storedBytes -= stored.byteLength;
     }
     hostBacked.delete(ref.id);
     published.delete(ref.id);
@@ -468,9 +481,13 @@ export function createResourceStore(
     lineage.revoke(ref);
   };
 
+  /** 带 bytes 是内存发布，占内存池；不带是已经落盘的持久发布，只占存盘那一本。 */
   const installPublished = (ref: ExactRef<"resource">, handle: ResourceHandle, bytes?: Uint8Array): ResourceHandle => {
-    if (publishedBytes + handle.byteLength > limits.maxTotalBytes) {
-      throw createPrologueError("RESOURCE_LIMIT_EXCEEDED", "Publishing this resource would pass the total capacity limit.");
+    if (bytes !== undefined && publishedBytes + handle.byteLength > limits.maxTotalBytes) {
+      throw createPrologueError("RESOURCE_CAPACITY_FULL", "Publishing this resource would pass the total capacity limit.");
+    }
+    if (bytes === undefined && !storedCapacityLeft(handle.byteLength)) {
+      throw createPrologueError("RESOURCE_CAPACITY_FULL", "Publishing this resource would pass the stored capacity limit.");
     }
     if (bytes !== undefined) {
       published.set(ref.id, { handle, bytes });
@@ -489,13 +506,61 @@ export function createResourceStore(
     }
     flush();
     life.track(ref);
-    publishedBytes += handle.byteLength;
+    if (bytes !== undefined) publishedBytes += handle.byteLength;
+    else storedBytes += handle.byteLength;
     return handle;
+  };
+
+  const revokeOnce = async (ref: ExactRef<"resource">): Promise<void> => {
+    blocked.add(ref.id);
+
+    const pendingStage = staged.get(ref.id);
+    if (pendingStage !== undefined) {
+      pendingStage.parts.length = 0;
+      staged.delete(ref.id);
+    }
+    pendingParent.delete(ref.id);
+    const outstanding = outstandingPublication(ref.id);
+    if (outstanding !== undefined) {
+      await outstanding;
+    }
+    const backed = hostBacked.get(ref.id);
+    /*
+     * 先对当前读者不可用，再等物理销毁。吸入资源的销毁回调必须留到
+     * 真正销毁成功：可读表空了不等于 Host 侧已经作废。
+     */
+    if (backed !== undefined) {
+      if (backed.published) {
+        backed.published = false;
+        publishedBytes -= backed.handle.byteLength;
+        lineage.revoke(ref);
+      }
+    } else {
+      forgetMemory(ref);
+    }
+    // 对读者隐藏后立即把生命周期同步为不可用孤儿并清租约：若物理销毁失败不留假活态，且 `collect()` 会重试清理。
+    markLifecycleRevoking(life, ref, backed !== undefined);
+    if (backed !== undefined) {
+      await backed.destroy();
+    }
+    if (publishedRecords !== undefined) {
+      await publishedRecords.destroy(ref.id);
+    }
+    if (backed !== undefined) {
+      hostBacked.delete(ref.id);
+    }
+    markLifecyclePurged(life, ref);
+    dropFromSnapshot(ref.id);
+    flush();
   };
 
   const store: ResourceStore = {
     get publishedBytes() {
       return publishedBytes;
+    },
+
+    get storedBytes() {
+      return storedBytes;
     },
 
     stage(declaration: ResourceDeclaration): ResourceStage {
@@ -512,7 +577,7 @@ export function createResourceStore(
       }
       if (publishedBytes + openStagedBytes() + (declared ?? 0) > limits.maxTotalBytes) {
         throw createPrologueError(
-          "RESOURCE_LIMIT_EXCEEDED",
+          "RESOURCE_CAPACITY_FULL",
           "Publishing this resource would pass the total capacity limit.",
         );
       }
@@ -558,7 +623,7 @@ export function createResourceStore(
            */
           if (publishedBytes + openStagedBytes(entry) + after > limits.maxTotalBytes) {
             throw createPrologueError(
-              "RESOURCE_LIMIT_EXCEEDED",
+              "RESOURCE_CAPACITY_FULL",
               "Publishing this resource would pass the total capacity limit.",
             );
           }
@@ -597,8 +662,9 @@ export function createResourceStore(
             );
           }
           const bytes = assembleBytes(entry);
-          if (publishedBytes + bytes.byteLength > limits.maxTotalBytes) {
-            throw createPrologueError("RESOURCE_LIMIT_EXCEEDED", "Publishing this resource would pass the total capacity limit.");
+          // 落盘后不占内存池，所以这里只看存盘那一本；并发两份一起超的，落盘后 `installPublished` 再判一次，超了当场销毁。
+          if (!storedCapacityLeft(bytes.byteLength)) {
+            throw createPrologueError("RESOURCE_CAPACITY_FULL", "Publishing this resource would pass the stored capacity limit.");
           }
           const handle: ResourceHandle = {
             ref,
@@ -692,7 +758,7 @@ export function createResourceStore(
       const fresh = [...new Set(entries)].filter(held => !held.published);
       const bytes = fresh.reduce((sum, held) => sum + held.handle.byteLength, 0);
       if (publishedBytes + bytes > limits.maxTotalBytes) {
-        throw createPrologueError("RESOURCE_LIMIT_EXCEEDED", "Publishing these resources would pass the total capacity limit.");
+        throw createPrologueError("RESOURCE_CAPACITY_FULL", "Publishing these resources would pass the total capacity limit.");
       }
       for (const held of fresh) {
         held.published = true;
@@ -767,46 +833,12 @@ export function createResourceStore(
       lineage.assertUsableAs(ref, as);
     },
 
-    async revoke(ref): Promise<void> {
-      blocked.add(ref.id);
-      const pendingStage = staged.get(ref.id);
-      if (pendingStage !== undefined) {
-        pendingStage.parts.length = 0;
-        staged.delete(ref.id);
-      }
-      pendingParent.delete(ref.id);
-      const outstanding = outstandingPublication(ref.id);
-      if (outstanding !== undefined) {
-        await outstanding;
-      }
-      const backed = hostBacked.get(ref.id);
-      /*
-       * 先对当前读者不可用，再等物理销毁。吸入资源的销毁回调必须留到
-       * 真正销毁成功：可读表空了不等于 Host 侧已经作废。
-       */
-      if (backed !== undefined) {
-        if (backed.published) {
-          backed.published = false;
-          publishedBytes -= backed.handle.byteLength;
-          lineage.revoke(ref);
-        }
-      } else {
-        forgetMemory(ref);
-      }
-      // 对读者隐藏后立即把生命周期同步为不可用孤儿并清租约：若物理销毁失败不留假活态，且 `collect()` 会重试清理。
-      markLifecycleRevoking(life, ref, backed !== undefined);
-      if (backed !== undefined) {
-        await backed.destroy();
-      }
-      if (publishedRecords !== undefined) {
-        await publishedRecords.destroy(ref.id);
-      }
-      if (backed !== undefined) {
-        hostBacked.delete(ref.id);
-      }
-      markLifecyclePurged(life, ref);
-      dropFromSnapshot(ref.id);
-      flush();
+    revoke(ref): Promise<void> {
+      const inFlight = revoking.get(ref.id);
+      if (inFlight !== undefined) return inFlight;
+      const work = revokeOnce(ref).finally(() => { revoking.delete(ref.id); });
+      revoking.set(ref.id, work);
+      return work;
     },
 
     life,
@@ -836,8 +868,9 @@ export function createResourceStore(
           if (storedPublished.has(handle.ref.id) || blocked.has(handle.ref.id)) {
             continue;
           }
+          // 读回的是盘上那一份的句柄，字节不进内存：只记存盘那一本，内存池重启后从 0 开始。
           storedPublished.set(handle.ref.id, handle);
-          publishedBytes += handle.byteLength;
+          storedBytes += handle.byteLength;
           life.track(handle.ref);
         }
       }

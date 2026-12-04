@@ -225,6 +225,11 @@ export interface EffectChain {
    * 崩溃之后要列得出来——这一类不能自动重派，也不能当成没发生过。
    */
   openEffects(): readonly Effect[];
+  /**
+   * 挂在这些来源上的审阅资源（只看手里的记录，含已结束的）：`origin.session` 是这条会话，或 `origin.run` 是这几跑之一。
+   * 带上提案的 `origin.run`，让调用方认得出哪一份还被别的会话的同一跑握着。不读盘、不改任何状态。会话清除用它撤审阅。
+   */
+  reviewsOf(input: { readonly session: string; readonly runs: ReadonlySet<string> }): readonly { readonly id: string; readonly run?: string }[];
   find(inputFingerprint: string): Effect | undefined;
   /** 回答等人。授权与否由等人账说，不由调用方猜。关联审批一次提交。 */
   readonly pendings: PendingLedger;
@@ -1270,6 +1275,17 @@ export function createEffectChain(input: {
           else pendingRecoveryIssue = undefined;
         }
       });
+    },
+
+    reviewsOf({ session, runs }) {
+      const out: { readonly id: string; readonly run?: string }[] = [];
+      for (const entry of held.values()) {
+        const review = entry.proposal.reviewRef, origin = entry.proposal.origin;
+        if (review === undefined || origin === undefined) continue;
+        if (origin.session !== session && (origin.run === undefined || !runs.has(origin.run))) continue;
+        out.push(origin.run === undefined ? { id: review.id } : { id: review.id, run: origin.run });
+      }
+      return out;
     },
 
     openEffects(): readonly Effect[] {

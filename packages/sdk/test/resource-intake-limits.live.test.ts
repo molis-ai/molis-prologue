@@ -93,7 +93,7 @@ it("concurrent batches recheck shared capacity after real Host publication and c
   const first = f.runtime.beginIntake(f.root); const a = await first.add("a.txt"), b = await first.add("b.txt");
   const other = f.runtime.beginIntake(f.root); const c = await other.add("a.txt");
   const latch = f.hold("publish"), pending = first.publish();
-  const rejected = expect(pending).rejects.toMatchObject({ code: "RESOURCE_LIMIT_EXCEEDED" });
+  const rejected = expect(pending).rejects.toMatchObject({ code: "RESOURCE_CAPACITY_FULL" });
   await latch.entered; await other.publish(); latch.release(); await rejected;
   expect(first.state).toBe("cancelled"); expect(f.runtime.resources.publishedBytes).toBe(4);
   expect(f.runtime.resources.inspect(a.ref)).toBeUndefined(); expect(f.runtime.resources.inspect(b.ref)).toBeUndefined();
@@ -124,11 +124,14 @@ for (const boundary of ["stage", "publish"] as const) it(`cancel during ${bounda
   for (const item of batch.items) await expect(f.runtime.resources.readChunk(item.ref, 0)).rejects.toBeDefined();
 }));
 
-it("a previously staged memory resource also rechecks capacity consumed by intake", async () => fixture({ resource: { publish: { maxBytes: 8, maxTotalBytes: 4 } } }, async f => {
+it("a previously staged memory resource also rechecks capacity consumed by intake; a durable publish of it does not", async () => fixture({ resource: { publish: { maxBytes: 8, maxTotalBytes: 4 } } }, async f => {
   const memory = f.runtime.resources.stage({ mediaKind: "text", byteLength: 4, label: "pending" }); memory.write(new Uint8Array(4));
   const batch = f.runtime.beginIntake(f.root), item = await batch.add("a.txt"); await batch.publish();
-  expect(() => memory.publish()).toThrowError(expect.objectContaining({ code: "RESOURCE_LIMIT_EXCEEDED" }));
-  await expect(memory.publishDurable()).rejects.toMatchObject({ code: "RESOURCE_LIMIT_EXCEEDED" });
+  expect(() => memory.publish()).toThrowError(expect.objectContaining({ code: "RESOURCE_CAPACITY_FULL" }));
+  // 持久发布落盘后不占内存池：内存池满了它照样发得出去，计进存盘的那一本。
+  const stored = await memory.publishDurable();
   expect(f.runtime.resources.publishedBytes).toBe(4);
-  await f.runtime.resources.revoke(item.ref); memory.discard();
+  expect(f.runtime.resources.storedBytes).toBe(4);
+  await f.runtime.resources.revoke(item.ref); await f.runtime.resources.revoke(stored.ref);
+  expect(f.runtime.resources.storedBytes).toBe(0);
 }));

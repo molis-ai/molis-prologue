@@ -11,6 +11,10 @@ interface Held {
   queued: number;
   tail: Promise<void>;
   ephemeral?: EphemeralState;
+  /** 临时会话手里的那几跑（分叉时子会话接过父会话的跑，编号不变）。清掉之后不再答。 */
+  runs?: () => Iterable<string>;
+  /** 正在清：别的临时会话清的时候不再把它算成握着这几跑的。 */
+  leaving?: boolean;
 }
 
 /** 临时会话握着的那一份。句柄（和它的闭包）还在，表就认得它。 */
@@ -71,13 +75,29 @@ export function createSessionLifecycle(options?: { readonly onEphemeralReleased?
       return run;
     },
     /** 临时会话的状态。返回的租约要由会话自己握着：表不替它续命。 */
-    bindEphemeral(id: string, state: EphemeralState): EphemeralLease {
+    bindEphemeral(id: string, state: EphemeralState, runs?: () => Iterable<string>): EphemeralLease {
       const held = control(id);
       held.ephemeral = state;
+      if (runs !== undefined) held.runs = runs;
       forgetEphemeral?.register(held, id);
-      return Object.freeze({ purged: () => { held.ephemeral = PURGED; } });
+      return Object.freeze({ purged: () => { held.ephemeral = PURGED; delete held.runs; } });
     },
     ephemeral(id: string) { return sessions.get(id)?.deref()?.ephemeral?.(); },
+    /**
+     * 开始清一条临时会话：先把它标成「正在清」，再列别的、还没清也没在清的临时会话手里的跑——这几跑上的资源（回执、审阅）
+     * 还被别人握着，不撤。只看还活着的句柄：句柄没了的临时会话再也读不到这些资源，不算握着。清没成（`stay`）就取消标记。
+     */
+    leaveEphemeral(id: string): { readonly elsewhere: ReadonlySet<string>; readonly stay: () => void } {
+      const self = control(id);
+      self.leaving = true;
+      const elsewhere = new Set<string>();
+      for (const [other, weak] of sessions) {
+        const held = other === id ? undefined : weak.deref();
+        if (held?.runs === undefined || held.leaving === true || held.ephemeral?.() === "purged") continue;
+        for (const run of held.runs()) elsewhere.add(run);
+      }
+      return Object.freeze({ elsewhere, stay: () => { self.leaving = false; } });
+    },
     capture(ref: ExactRef<"session">): () => boolean {
       const held = control(ref.id), generation = held.generation, available = held.pending === 0;
       return () => available && held.pending === 0 && held.generation === generation;

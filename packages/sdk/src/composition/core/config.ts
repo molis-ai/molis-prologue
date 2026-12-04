@@ -585,7 +585,11 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
       }),
       resource: Object.freeze({
         parse: Object.freeze({ ...resolved.resource.parse, ...strip(layer.resource?.parse) }),
-        publish: Object.freeze({ ...resolved.resource.publish, ...strip(layer.resource?.publish) }),
+        publish: Object.freeze({
+          ...withoutStoredCap(resolved.resource.publish),
+          ...strip(withoutStoredCap(layer.resource?.publish ?? {})),
+          ...storedCap(layer.resource?.publish?.maxStoredBytes, resolved.resource.publish.maxStoredBytes),
+        }),
         intake: Object.freeze({ ...resolved.resource.intake, ...strip(layer.resource?.intake) }),
       }),
       delivery: Object.freeze({ ...resolved.delivery, ...strip(layer.delivery) }),
@@ -706,6 +710,24 @@ function untrustedCap(asked: number | undefined, below: number | undefined): { r
     ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(asked))
     : below;
   return cap === undefined ? {} : { maxUntrustedChars: cap };
+}
+
+/** 存盘累计上限这一项：从一层里拿掉，好让下面按规则单独叠。 */
+function withoutStoredCap<T extends { readonly maxStoredBytes?: number }>(layer: T): Omit<T, "maxStoredBytes"> {
+  const { maxStoredBytes: _cap, ...rest } = layer;
+  return rest;
+}
+
+/**
+ * 存盘累计上限怎么叠：这一层给了正数就取整用它；给 `Infinity` 是明说不设，下层的数也不要了；
+ * 没给或写坏了（不是至少为 1 的数）按下层的。没有默认值——不声明就只受磁盘本身限制。
+ */
+function storedCap(asked: number | undefined, below: number | undefined): { readonly maxStoredBytes?: number } {
+  if (asked === Number.POSITIVE_INFINITY) return {};
+  const cap = typeof asked === "number" && Number.isFinite(asked) && asked >= 1
+    ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(asked))
+    : below;
+  return cap === undefined ? {} : { maxStoredBytes: cap };
 }
 
 /** 读与检索的上界逐项叠：这一层给了有效正数就用，否则按下层的。 */

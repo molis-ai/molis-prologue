@@ -24,6 +24,8 @@
 
 `PendingLedger.read(ref)` 只读原作用域内的精确问题记录（包含已结束问题），不安装现役等待、不授予回答资格或重放执行；活问题恢复与期限仍由原 `restore` / `sweep` 负责。
 
+`EffectChain.reviewsOf({ session, runs })` 只读手里的记录（含已结束的），列出来源是这条会话、或来源是这几跑之一的提案的审阅资源编号，并带上提案的 `origin.run`。不读盘、不改状态。会话清除经装配根用它找出要撤的审阅；链记录本身不随会话清除删掉。
+
 `PendingLedger.readByOrigin({ session, run })` 按同一来源读取全部问题记录，包含已取消和过期项；读取失败明确报错，不当作没有问题。它不恢复等待、不重新判断期限，也不产生回答资格。消费 App 可用原引用展示已结束问题与自己的未提交草稿；草稿不能变成已收到的回答。
 
 **坏行隔离（113-7 R4-10）。** 启动读回时一条效果或等待记录读不出（信封、正文或形状坏了），或和别的记录对不上（还开着的审批题批的那一笔没了；已过期的不列），就单独跳过，别的照常读回；正文读不了是这一处的事（存储不可用）时按整种读不出交回，不把健康的记录逐条标坏；钥匙解不开（坏密文与拿不到钥匙同一个码）先在同一次里重读，仍解不开而别的正文解开了就是这几条坏了，一条都没解开时整种按读不出、这几条带编号列出，`UnreadableRecord.whole: true`（分不清坏密文和钥匙不在，可能是健康记录：App 先修钥匙 / 重启，确认是真坏再清，清掉即墓碑、钥匙回来也读不回），都清掉之后整种当场放行；不再让整类来源读不出（`effectRecoveryIssue` / `pendingRecoveryIssue` 只在整种列不出来时才有）。跳过的那几条在 `unreadableRecords()` 里（编号与元数据里还读得出的会话 / 跑），`readRecovery().unavailable` 里带 `id` / `session` / `run` 列出，启动之后才坏掉的也从那时起记着（这台 Runtime 手里活着的那几条除外：手里那一份就是真值）。元数据读得出、记着已了结、没派出过或是读的，`unknownOutcome: false`；其余（包括元数据读不出）一律按「可能是一笔已派出、结果未知的写」算（底线 #3：读不出不等于没发生）：`get` 与同指纹的 `find`（只对 `unknownOutcome` 的那几条）报 `STORAGE_RECONCILE_REQUIRED`，不当成没有。出口是 `clearUnreadable(ref, proof?)`：可能是未知写的那一条要 App 担保的证明（`known-not-happened` / `person-confirmed-happened`，Host 回执在这里核不了，报 `EFFECT_RECONCILE_REQUIRED`），别的不要证明；从盘上墓碑那一条，挂着的停写与对账随之解除；不是坏行就什么都不做；这台 Runtime 手里活着的记录照实拒（`STORAGE_CONFLICT`），不墓碑它。等审批、原审查却读不出的那一笔照样装回来，批准那一下照旧拒（`rejectIfReviewUnavailable`），不再让整本账读不出；原审查启动时不读，批准时才现查。等它的审批题没了的那一笔收成拒，不再报整类来源读不出。

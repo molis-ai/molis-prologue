@@ -100,7 +100,7 @@ export function beginIntake(deps: IntakeDeps): IntakeBatch {
   };
   const assertCapacity = (): void => {
     if (deps.store.publishedBytes + batchBytes > deps.resourceLimits.maxTotalBytes) {
-      throw createPrologueError("RESOURCE_LIMIT_EXCEEDED", "Publishing this batch would pass the total resource capacity limit.");
+      throw createPrologueError("RESOURCE_CAPACITY_FULL", "Publishing this batch would pass the total resource capacity limit.");
     }
   };
   const discard = async (): Promise<void> => {

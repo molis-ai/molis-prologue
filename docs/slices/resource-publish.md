@@ -49,7 +49,7 @@ runtime.resources.read(ref, offset, n) → 分块，一次不超过 maxChunkByte
 ## 行为
 
 - **正常**：声明 → 写满 → 发布 → 按引用分块读。
-- **失败**：未发布读 → `RESOURCE_NOT_PUBLISHED`；超单块/累计/打开数上限 → `RESOURCE_LIMIT_EXCEEDED`；写入量与声明不符、读偏移越界 → `RESOURCE_DECLARATION_INVALID`。
+- **失败**：未发布读 → `RESOURCE_NOT_PUBLISHED`；超单块/打开数上限 → `RESOURCE_LIMIT_EXCEEDED`；累计（共用容量）满了 → `RESOURCE_CAPACITY_FULL`；写入量与声明不符、读偏移越界 → `RESOURCE_DECLARATION_INVALID`。
 - **取消**：`discard` 之后永远读不到——未发布的块不能被当成成功结果读出。
 - **恢复**：要么完整新值要么不发布，中间态不可读。
 

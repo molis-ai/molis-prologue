@@ -101,7 +101,7 @@ describe("大结果引用：容量在分配前就判", () => {
     first.publish();
     expect(s.publishedBytes).toBe(100);
     expect(failure(() => s.stage({ mediaKind: "text", byteLength: 100, label: "b" })).code).toBe(
-      "RESOURCE_LIMIT_EXCEEDED",
+      "RESOURCE_CAPACITY_FULL",
     );
   });
 
@@ -135,7 +135,7 @@ describe("大结果引用：容量在分配前就判", () => {
     big.write(bytes("1234567"));
     expect(failure(() => big.write(bytes("89"))).code).toBe("RESOURCE_LIMIT_EXCEEDED");
     // 总容量：已发布 5，再写 8 就超了 12。
-    expect(failure(() => big.write(bytes("8"))).code).toBe("RESOURCE_LIMIT_EXCEEDED");
+    expect(failure(() => big.write(bytes("8"))).code).toBe("RESOURCE_CAPACITY_FULL");
     big.discard();
     // 声明了长度的仍按声明判：写少了不许发布。
     const declared = s.stage({ mediaKind: "text", byteLength: 3, label: "declared" });
@@ -150,8 +150,8 @@ describe("大结果引用：容量在分配前就判", () => {
     a.write(bytes("123456"));
     b.write(bytes("1234"));
     // 各自都没超 8，但 6 + 4 + 1 已经过了 10。
-    expect(failure(() => b.write(bytes("5"))).code).toBe("RESOURCE_LIMIT_EXCEEDED");
-    expect(failure(() => a.write(bytes("7"))).code).toBe("RESOURCE_LIMIT_EXCEEDED");
+    expect(failure(() => b.write(bytes("5"))).code).toBe("RESOURCE_CAPACITY_FULL");
+    expect(failure(() => a.write(bytes("7"))).code).toBe("RESOURCE_CAPACITY_FULL");
     // 丢掉 a 之后它写的那 6 个字节不再算。
     a.discard();
     b.write(bytes("5678"));
