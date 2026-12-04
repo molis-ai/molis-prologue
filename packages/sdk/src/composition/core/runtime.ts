@@ -914,6 +914,16 @@ export interface Runtime {
     /** Resume or reread the same permanent purge decision, including after restart; no Session handle is needed. */
     purge(preview: PurgePreview): Promise<SessionPurgeReceipt>;
     /**
+     * 一批持久会话的清除预览，共用一次扫盘。删一个项目时逐条 `session.previewPurge()` 每条都要全扫一遍 Run 记录，几百条会话
+     * 就是平方级读盘；这里只扫一遍。每一份和逐条拿到的一样。任何一条不在（已清除、不存在、是临时会话）整批失败。
+     */
+    previewPurgeMany(refs: readonly ExactRef<"session">[]): Promise<readonly PurgePreview[]>;
+    /**
+     * 一批会话一次清。每一条的语义同 `purge`（同一份决定、同一道屏障、中途失败后拿同一批预览再来一次接着清完），
+     * 但 Run 记录只扫一遍。先把每一条都核完再落第一道屏障：一条过期，整批什么都不动。回执与预览同序；编号重复按过期拒。
+     */
+    purgeMany(previews: readonly PurgePreview[]): Promise<readonly SessionPurgeReceipt[]>;
+    /**
      * Inspect interrupted work without replaying it. The App owns exclusive use of its runtime storage.
      *
      * It never replays anything, but it may write: when the session is not busy it first finishes its parked runs, by the

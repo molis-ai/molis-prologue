@@ -1,7 +1,7 @@
 import { injectionConsumption, consumeEphemeralInjections } from "./session-injections.js";
 import type { SessionOpeningReader } from "./opening.js";
 import { createSessionStateChanges, type createSessionLifecycle } from "./lifecycle.js";
-import { assertSessionPresent, previewSessionPurge, purgeEphemeralSession, purgeSession, purgeSessionIfEmpty, snapshotPurgePreview } from "./purge.js";
+import { assertSessionPresent, heldResourceCount, previewSessionPurge, purgeEphemeralSession, purgeSession, purgeSessionIfEmpty, snapshotPurgePreview } from "./purge.js";
 import type { ContextCompactor } from "../../context/core/index.js";
 import { assertStorageSegment, decodeMetadata, encodeMetadata, isPlainRecord, type PrologueHost, type StorageCommitInput } from "../../host/core/index.js";
 import { createPrologueError, isPrologueError, mintRef, type ExactRef, type PrologueError } from "../../kernel/core/index.js";
@@ -290,6 +290,16 @@ export interface Session extends SessionInputs {
 export interface SessionDeps {
   readonly lifecycle: ReturnType<typeof createSessionLifecycle>;
   readonly purgeOrchestrationRecords?: (ref: ExactRef<"session">, current: () => void) => Promise<void>; readonly onPurge?: (sessionId: string) => void;
+  /**
+   * 这条会话名下的审阅资源：效果链上 `origin.session` 是它、或 `origin.run` 是给出的某一跑的提案的 `reviewRef`，带上
+   * `origin.run`。装配根接到效果链，只读手里的记录。不给就是没有审阅可数、可撤。
+   */
+  readonly reviewResourcesOf?: (input: { readonly session: string; readonly runs: ReadonlySet<string> }) => readonly { readonly id: string; readonly run?: string }[];
+  /**
+   * 清会话时撤掉它握着的资源（内存的、盘上的一起）。装配根接到资源仓的撤销；已经不在的编号什么都不做。
+   * 不给就是这台 Runtime 没有资源可撤。
+   */
+  readonly purgeResources?: (ids: readonly string[], current: () => void) => Promise<void>;
   /** Runtime lifecycle fence for caller-initiated mutations. Settlement has its own drain. */
   readonly assertMutable?: () => void;
   /** Runtime excludes recovery while the initial record is being committed. */
@@ -402,7 +412,7 @@ function makeSession(
   /** 这条 Session 开过的 Run，含还没到终态的。清除要扫到它们。 */
   const startedRunIds = new Set<string>(seed.runs);
   let state = seed.state;
-  const ephemeralLease = seed.ephemeral ? deps.lifecycle.bindEphemeral(seed.id, () => state) : undefined; // 句柄的闭包握着它：句柄没了，生命周期表跟着放。
+  const ephemeralLease = seed.ephemeral ? deps.lifecycle.bindEphemeral(seed.id, () => state, () => terminal.keys()) : undefined; // 句柄的闭包握着它：句柄没了，生命周期表跟着放。
   let version = seed.version;
   /** 清除已经开始、还没把 `state` 改成 purged。迟到的开始提交要看见它。 */
   let purging = false;
@@ -643,6 +653,9 @@ function makeSession(
   const queued = new SessionInputQueue(seed, deps, serialize, read, () => Promise.allSettled(inFlightCommits.values()), assertActive, assertNotPurged);
   const intent = new SessionIntent(seed, deps, assertActive, commitPersistedNow);
   const annotations = new SessionAnnotations(seed, deps, assertNotPurged, knowsRun, commitPersistedNow);
+  /** 临时会话手里每一跑引用的资源（回执、卸出的工具结果）。 */
+  const ephemeralRuns = (): ReadonlyMap<string, readonly string[]> =>
+    new Map([...terminal].map(([runId, events]) => [runId, eventResourceIds(events)]));
   /** 清除落定后这个句柄上的一切进程内状态一并作废。 */
   const forgetPurged = (): void => {
     terminal.clear(); order.length = 0; annotations.clear(); queued.clear(); startedRunIds.clear();
@@ -980,12 +993,9 @@ function makeSession(
 
     async previewPurge(): Promise<PurgePreview> {
       assertNotPurged("previewed");
-      if (!seed.ephemeral) return previewSessionPurge(deps.store, seed.id);
-      const resourceIds = new Set<string>();
-      for (const events of terminal.values()) {
-        for (const id of eventResourceIds(events)) resourceIds.add(id);
-      }
-      return snapshotPurgePreview({ sessionRef: ref, runs: terminal.size, resources: resourceIds.size, destroysKey: false, atVersion: version });
+      if (!seed.ephemeral) return previewSessionPurge(deps.store, seed.id, deps.reviewResourcesOf);
+      return snapshotPurgePreview({ sessionRef: ref, runs: terminal.size, resources: heldResourceCount(seed.id, ephemeralRuns(), deps.reviewResourcesOf),
+        destroysKey: false, atVersion: version });
     },
 
     async purge(submitted: PurgePreview): Promise<void> {
@@ -995,7 +1005,7 @@ function makeSession(
       purging = true;
       try {
         if (seed.ephemeral) {
-          await purgeEphemeralSession(deps, preview, version, () => { state = "purged"; });
+          await purgeEphemeralSession(deps, preview, version, { runs: ephemeralRuns, markPurged: () => { state = "purged"; } });
         } else {
           await purgeSession(deps, preview);
         }
@@ -1010,11 +1020,11 @@ function makeSession(
       let deleted: boolean;
       if (seed.ephemeral) {
         const preview = snapshotPurgePreview({ sessionRef: ref, runs: terminal.size, resources: 0, destroysKey: false, atVersion: version });
-        deleted = await purgeEphemeralSession(deps, preview, version, () => { state = "purged"; },
+        deleted = await purgeEphemeralSession(deps, preview, version, { runs: ephemeralRuns, markPurged: () => { state = "purged"; } },
           () => startedRunIds.size === 0 && ephemeralInjected.length === 0 && annotations.isEmpty && queued.ephemeral.records.length === 0);
       } else {
         let preview: PurgePreview;
-        try { preview = await previewSessionPurge(deps.store, seed.id); }
+        try { preview = await previewSessionPurge(deps.store, seed.id, deps.reviewResourcesOf); }
         catch (error) {
           // 别的句柄已经清掉了：结果就是「没了」，照样算成功。
           if (isPrologueError(error) && error.code === "SESSION_NOT_ACTIVE" && readPersisted(await deps.store.get({ kind: SESSION_KIND, id: seed.id }))?.state === "purged") {

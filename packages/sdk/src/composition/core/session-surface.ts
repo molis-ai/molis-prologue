@@ -20,7 +20,9 @@ import {
   createSession,
   importSession,
   openSession,
+  previewSessionPurges,
   purgeSession,
+  purgeSessions,
   readSessionPackId,
   recordSessionPack,
   planRewind,
@@ -152,6 +154,17 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
       deps.assertReady();
       assertCapability(deps.report, "storage", "Purging a persisted Session");
       return purgeSession(deps.sessionDeps(), preview);
+    },
+    previewPurgeMany(refs) {
+      deps.assertReady();
+      assertCapability(deps.report, "storage", "Previewing persisted Session purges");
+      const sessionDeps = deps.sessionDeps();
+      return previewSessionPurges(sessionDeps.store, refs.map(ref => ref.id), sessionDeps.reviewResourcesOf);
+    },
+    purgeMany(previews) {
+      deps.assertReady();
+      assertCapability(deps.report, "storage", "Purging persisted Sessions");
+      return purgeSessions(deps.sessionDeps(), previews);
     },
     async list(
       listInput: {

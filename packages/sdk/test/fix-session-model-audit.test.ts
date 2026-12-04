@@ -41,6 +41,7 @@ import {
   listSessionRunRecords,
   persistRunStart,
   purgeSessionRunRecords,
+  scanSessionRuns,
   readUnfinishedRun,
   RunBlockJournal,
 } from "../src/session/core/run-journal.js";
@@ -111,7 +112,7 @@ describe("P0-14: session run-journal belongsToSession dot-prefix isolation", () 
     const listedS = await listSessionRunRecords(store, "s");
     expect(listedS.map((one) => one.id).sort()).toEqual(["s.corrupt", "s.r0"]);
 
-    await purgeSessionRunRecords(store, "s", () => undefined);
+    await purgeSessionRunRecords(store, await scanSessionRuns(store, new Set(["s"])), "s", () => undefined);
     expect(await store.get({ kind: RUN_KIND, id: "s.r0" })).toBeUndefined();
     expect(await store.get({ kind: RUN_KIND, id: "s.corrupt" })).toBeUndefined();
     const survivor = await store.get({ kind: RUN_KIND, id: "s.1.r1" });

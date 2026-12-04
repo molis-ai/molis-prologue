@@ -16,11 +16,12 @@
 
 - **槽（可换执行逻辑）：** `document-parser`——一份文档**怎么变成可读的正文**（PDF、Office、图片里的字）。
   - **可用性：** ✅ 已建（`slots["document-parser"].impl` 收一组 `DocumentParser`，合同在 `core/parse.ts`）。**没装就明确不可用**，解析次数为零——SDK 不自动装任何解析器，自动装一个就等于替 App 选了依赖。**可选官方默认件**（`D-46`）：`createBasicTextDocumentParser()`（`plugin/basic-text-parser.ts`）认 `text/plain` / `text/markdown` / `application/json`：UTF-8 解码、去 BOM、坏序列换 U+FFFD 不抛，JSON 原样不重排；只解码够用的开头，超 `maxChars` 时多交一个字让这一层截断并标 `truncated`；**整份**只有空白（含空文件）才按合同抛 `RESOURCE_PARSE_FAILED`，开头一段空白、后面有字的照常交回。**经 Runtime 槽解纯文本（113-7 `OM-C12`）**：Node / Tauri Host 按后缀只认图片与 PDF、嗅字节也认不出纯文本，所以 `runtime.parseDocument` / `parseResource` 在类型认不出、而整份是合法 UTF-8 且没有 NUL 时把类型定为 `text/plain`，照常 `pickParser`——装了认 `text/plain` 的解析器（如上面这份）就由它解；没装照合同报 `RESOURCE_PARSER_UNAVAILABLE`、解析次数为零（报错里提示 `createBasicTextDocumentParser`）。`.md` / `.json` 这样走的也是 `text/plain`：要按 `text/markdown` / `application/json` 分派仍需 Host 后缀映射（见 [未做清单](../../../../docs/slices/slimming-batch-113-work-swap/not-done.md)）。`parseDocument` 只读一次 Host（读到 `maxBytes` 为止），Host 认不出类型时按头几个字节再嗅一次。解析层截断不切开代理对（切点落在一半就往回退一个码元）。 **OCR 走的就是这个槽**：它的合同本来就是「字节+类型→文字」，而合同上早写着「扫描件（没有文本层）是失败」——装一份认得 `image/png` 的解析器，那句话就不再是失败。不新开一个 OCR 缝。
-- **可配（`config.<模块>`）：** `config.resource.publish`（条数、体积、暂存块）、`config.resource.intake`（一批的数量与体积）。
+- **可配（`config.<模块>`）：** `config.resource.publish`（条数、体积、暂存块；`maxTotalBytes` 只管内存里的——内存发布、Host 吸入、开着的暂存；持久发布另记 `storedBytes`，上限 `maxStoredBytes` 默认不设，写坏的值按没给算并记开发期诊断）、`config.resource.intake`（一批的数量与体积）。
 - **不可配（硬边界）：** 未发布的暂存块读不成正式资源；单份 / 一批 / 总容量上限在搬字节、分配之前判（L5）；撤销后那一份零读。
 - 本机吸入的单份上限只看 `config.resource.intake.maxItemBytes`（字节不进 JS，`publish.maxBytes` 管的是内存暂存，不再压低它）；共享总容量在整批发布前和 Host 等待后复核，取消不会被晚发布复活。同批的 `add` / `publish` 可以同时调，按调用顺序一件一件做；一份加不进来只让它自己那次 `add` 失败，已经加进来的照样整批发布。取消时排着的不再做，正在做的那一件收口后一并清理。见 [消费修复合同](../../../../docs/slices/resource-intake-limits.md)。
 - 暂存可以不预先给 `byteLength`（流式）：每一笔写按 `maxBytes` 与总容量判（总容量算上已发布的和所有还没发布的暂存已写进来的字节），发布按实际长度记。缺省同时打开的暂存 64 个（`maxOpenStages`）。
 - 血缘：原件撤掉 / 过期 / 回收后，派生**照样能当派生用**（`lineageOf` 报 `originDeleted`），永远装不成原件；重启后同样。读回血缘时坏形状、自指、成环的单条跳过（`ledgerFailures` 记 `stored-row-skipped`，不带 id），读完把清理过的账落盘；整份读不出仍报 `STORAGE_RECONCILE_REQUIRED`。
+- 同一份同时撤两次（`revoke`），第二次等第一次那一趟，不重复删盘。
 - 持久发布（`publishDurable`）连发布时嗅出的 `mediaType` 一起落盘，重开后句柄上还在。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**

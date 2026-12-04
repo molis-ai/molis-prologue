@@ -3298,6 +3298,8 @@ export interface Runtime {
     };
     readonly sessions: {
         purge(preview: PurgePreview): Promise<SessionPurgeReceipt>;
+        previewPurgeMany(refs: readonly ExactRef<"session">[]): Promise<readonly PurgePreview[]>;
+        purgeMany(previews: readonly PurgePreview[]): Promise<readonly SessionPurgeReceipt[]>;
         inspectRecovery(session: ExactRef<"session">): Promise<SessionRecoveryReport>;
         recoverRun(session: ExactRef<"session">, run: ExactRef<"run">, expectedVersion: number): Promise<SessionRecoveryReport>;
         answerInterrupted(session: ExactRef<"session">, run: ExactRef<"run">, expectedVersion: number, pending: ExactRef<"pending">, answer: PendingAnswer, options?: PendingAnswerOptions): Promise<SessionRecoveryReport>;
@@ -4510,6 +4512,13 @@ export interface EffectChain {
     prepare(proposal: EffectProposal, now: ClockReading, restrict?: PolicyOutcome, assertCurrent?: () => void): Promise<Effect>;
     get(ref: ExactRef<"effect">): Effect | undefined;
     openEffects(): readonly Effect[];
+    reviewsOf(input: {
+        readonly session: string;
+        readonly runs: ReadonlySet<string>;
+    }): readonly {
+        readonly id: string;
+        readonly run?: string;
+    }[];
     find(inputFingerprint: string): Effect | undefined;
     readonly pendings: PendingLedger;
     stopOnRevoke(ref: ExactRef<"effect">, stop: () => void): () => void;
@@ -11720,6 +11729,7 @@ export interface ResourceLimits {
     readonly maxChunkBytes: number;
     readonly maxOpenStages: number;
     readonly maxTotalBytes: number;
+    readonly maxStoredBytes?: number;
 }
 
 resource/core/publish.d.ts :: ResourceMediaKind
@@ -11754,6 +11764,7 @@ export interface ResourceStore {
     inspect(ref: ExactRef<"resource">): ResourceHandle | undefined;
     read(ref: ExactRef<"resource">, offset: number, length?: number): ResourceChunk;
     readonly publishedBytes: number;
+    readonly storedBytes: number;
     stageDerived(declaration: ResourceDeclaration, from: {
         readonly parent: ExactRef<"resource">;
         readonly kind: DerivationKind;

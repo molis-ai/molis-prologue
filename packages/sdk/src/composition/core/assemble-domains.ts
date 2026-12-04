@@ -320,6 +320,14 @@ export function assembleDomains(
       scope.subagentParents.delete(id);
     },
     assertMutable: () => assertReady(cells),
+    // 清会话时数、撤它握着的资源：审阅从效果链上按来源读，撤销走资源仓（内存的、盘上的一起；已经不在的什么都不做）。
+    reviewResourcesOf: (held: { readonly session: string; readonly runs: ReadonlySet<string> }) => effects.reviewsOf(held),
+    purgeResources: async (ids: readonly string[], current: () => void) => {
+      for (const id of ids) {
+        current();
+        await resources.revoke(mintRef("resource", id));
+      }
+    },
     parkedCheck: (sessionId: string) => parkedRunCheck({ parked: parkedRuns, effects, boards: scope.boards, readClock: () => input.host.readClock(),
       unknownWrites: unknownWritesCheck(effects, scope.sessionTreeEdges) }, sessionId),
     sealable: (runId: string, seal: () => Promise<void>) => { runSeals.set(runId, seal); },

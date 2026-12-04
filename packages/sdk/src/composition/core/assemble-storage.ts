@@ -482,6 +482,13 @@ export function assembleCatalogs(
     pushLedgerFailure(ledgerFailures, { kind: "tool-timeout-clamped",
       detail: `config.context.maxUntrustedChars asked for ${String(askedUntrusted)}; it is not a number of at least 1, so it is ignored and untrusted items are not cut.` });
   }
+  // 存盘累计上限写坏了：按没给算（不设上限，或按包给的数），同样告诉 App 一声。
+  const askedStored = input.config?.resource?.publish?.maxStoredBytes;
+  if (typeof askedStored === "number" && askedStored !== Number.POSITIVE_INFINITY
+    && !(Number.isFinite(askedStored) && askedStored >= 1)) {
+    pushLedgerFailure(ledgerFailures, { kind: "tool-timeout-clamped",
+      detail: `config.resource.publish.maxStoredBytes asked for ${String(askedStored)}; it is not a number of at least 1, so it is ignored and stored resources are not capped.` });
+  }
   const tools = createToolCatalog({ ...DEFAULT_TOOL_LIMITS, maxTimeoutMs: runtimeConfig.tool.maxTimeoutMs,
     onTimeoutClamped: ({ tool, askedMs, appliedMs }) => clamped(`Tool "${tool}"`, askedMs, appliedMs) });
   const systemTools = resolveSystemTools({
