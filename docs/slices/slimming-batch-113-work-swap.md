@@ -16,7 +16,7 @@
     - 换包前补的一刀（[sessions-reach](./slimming-batch-113-work-swap/sessions-reach.md) A，用户 2026-12-02 定）：`createRuntime({ sessionsReach })` 新增、可选，新导出类型 `SessionsReach`。
     - 换包前补的一刀（[watched-step-kept](./slimming-batch-113-work-swap/watched-step-kept.md)，用户 2026-12-03 定）：公开类型不变，只是行为修正。
     - 换包前补的一刀（[untrusted-cap](./slimming-batch-113-work-swap/untrusted-cap.md)，用户 2026-12-03 定）：`config.context.maxUntrustedChars` 新增、可选；新 Run 事件 `context-truncated`；`ContextItem.cut` 新增、可选。不声明就不截：要保持原来按 20000 截，App 自己传这个配置。
-    - 换包前补的一刀（[durable-off-pool](./slimming-batch-113-work-swap/durable-off-pool.md)，统筹 2026-12-04 定）：无删除或改名、无新增必填。`publishedBytes` 含义变窄（不再含存盘的，改记新的 `storedBytes`）；新增可选 `config.resource.publish.maxStoredBytes`（默认不设）、`runtime.sessions.previewPurgeMany` / `purgeMany`、`EffectChain.reviewsOf`；清会话的预览 `resources` 把审阅也数进去、数会变大。
+    - 换包前补的一刀（[durable-off-pool](./slimming-batch-113-work-swap/durable-off-pool.md)，统筹 2026-12-04 定）：无删除或改名、无新增必填。**必须改一处**：共用容量（内存池、存盘）满了改报新码 `RESOURCE_CAPACITY_FULL`，按文字认池满的换成按码判。`publishedBytes` 含义变窄（不再含存盘的，改记新的 `storedBytes`）；新增可选 `config.resource.publish.maxStoredBytes`（默认不设）、`runtime.sessions.previewPurgeMany` / `purgeMany`、`EffectChain.reviewsOf`；清会话的预览 `resources` 把审阅也数进去、数会变大。
   - R4-09（[assembly-config](./slimming-batch-113-work-swap/assembly-config.md)）只加可选配置字段与可选参数（`config.tool.questionnaire`、`config.source.maxParallelReads`、`validateQuestionnaireAnswer` / `createSourceRegistry` 的可选末参），不改既有形状；行为变化见该文件 B 节。
 - 每条标出来源 PR。
 - **113-7 上游已收口（2026-11-30）**：#152–#179 的条目直接写在本文件；#180 起每一刀的条目写在 [各刀分文件](./slimming-batch-113-work-swap/README.md) 里。收口时已把各分片 A 节（必须改）全部并进本文件 A 节，并在文末列出 [分片索引](#分片索引)。**本文件 A 节 + 分片索引就是全集**：A 节可以直接对着改；B / C / D 的全文留在各分片里，按索引逐个看。没做、留给后续的项见 [未做清单](./slimming-batch-113-work-swap/not-done.md)。
@@ -530,6 +530,6 @@ App 若按错误码分支，要改：
 | [sessions-reach](./slimming-batch-113-work-swap/sessions-reach.md) | 换包前补做（用户 2026-12-02） | App 给可达判定 `sessionsReach(发件, 收件)`：寄信够得着 = 同一棵会话树或它说可以，不再看板，没占格、没在跑的对话也收得到；抛错或说不可以就 `DELIVERY_SCOPE_REFUSED`、零入队；交接仍同一张板，归档 / 分叉不变；不给照旧。A 线：把 `prologue-messages.ts` 的「同项目、同人、非子任务」判据挪进这个判定 |
 | [watched-step-kept](./slimming-batch-113-work-swap/watched-step-kept.md) | 换包前补做（用户 2026-12-03） | `keepFinished` 的板不裁还在等的等待以步骤条件盯着的已结束步骤，等待看得见它成功或被取消，不再「the step is gone」挂到期限；等待了结后下一次写照常裁。公开类型不变。A 线：删掉 `settleCell` 里的 `continueEarly` 绕法（`goOnAfter`） |
 | [untrusted-cap](./slimming-batch-113-work-swap/untrusted-cap.md) | 换包前补做（用户 2026-12-03） | 去掉写死的 `MAX_UNTRUSTED_CHARS`：单条不可信内容上限由 App 在 `config.context.maxUntrustedChars` 声明，不声明不截；超了截断留痕并发 `context-truncated`。A 线：Runtime 传 `maxUntrustedChars: AGENT_TEXT_MATERIAL_CHARS`，删对常量的编译期核对 |
-| [durable-off-pool](./slimming-batch-113-work-swap/durable-off-pool.md) | 换包前补做（统筹 2026-12-04） | 持久发布不再占 `maxTotalBytes`、改记 `storedBytes`（`publishedBytes` 只剩内存里的，含义变窄），存盘上限 `maxStoredBytes` 默认不设；清会话先撤掉自己名下的回执和审阅再删 Run 记录，fork 共用的跑留到最后一个持有者清掉，预览数把审阅也算上；新增一次清一批 `previewPurgeMany` / `purgeMany`。 |
+| [durable-off-pool](./slimming-batch-113-work-swap/durable-off-pool.md) | 换包前补做（统筹 2026-12-04） | 持久发布不再占 `maxTotalBytes`、改记 `storedBytes`（`publishedBytes` 只剩内存里的，含义变窄），存盘上限 `maxStoredBytes` 默认不设；清会话先撤掉自己名下的回执和审阅再删 Run 记录，fork 共用的跑留到最后一个持有者清掉，预览数把审阅也算上；新增一次清一批 `previewPurgeMany` / `purgeMany`；池满从 `RESOURCE_LIMIT_EXCEEDED` 分出独立的 `RESOURCE_CAPACITY_FULL`。 |
 
 另有 [未做清单](./slimming-batch-113-work-swap/not-done.md)：各刀明确留给后续、没做的项，以及下一批接口窗口候选。

@@ -150,6 +150,13 @@ export type PrologueErrorCode =
   | "RESOURCE_PARSER_UNAVAILABLE"
   | "RESOURCE_PARSE_FAILED"
   | "RESOURCE_LIMIT_EXCEEDED"
+  /**
+   * 共用容量满了：内存池（`maxTotalBytes`）或存盘那一本（App 设了 `maxStoredBytes` 时）。
+   *
+   * 和 `RESOURCE_LIMIT_EXCEEDED` 分开，是因为这一份本身没毛病——撤掉、清掉别的之后再发同一份能成；
+   * 单份太大、一批太多那类换个时候也还是不成。
+   */
+  | "RESOURCE_CAPACITY_FULL"
   | "RESOURCE_NOT_PUBLISHED"
   | "RESOURCE_INTAKE_DENIED"
   | "RESOURCE_BATCH_FAILED"
@@ -531,6 +538,7 @@ export const CODES: ReadonlySet<string> = new Set([
   "RESOURCE_PARSER_UNAVAILABLE",
   "RESOURCE_PARSE_FAILED",
   "RESOURCE_LIMIT_EXCEEDED",
+  "RESOURCE_CAPACITY_FULL",
   "RESOURCE_NOT_PUBLISHED",
   "RESOURCE_INTAKE_DENIED",
   "RESOURCE_BATCH_FAILED",

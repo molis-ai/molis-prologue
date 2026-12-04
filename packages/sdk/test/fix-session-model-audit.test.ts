@@ -559,7 +559,7 @@ describe("P1-05 & P3-10: ResourceStore revoke/expireAt/publishDurable/openStaged
     });
     const first = store.stage({ mediaKind: "text", byteLength: 8, label: "first" });
     expect(syncFailure(() => store.stage({ mediaKind: "text", byteLength: 5, label: "second" })).code).toBe(
-      "RESOURCE_LIMIT_EXCEEDED",
+      "RESOURCE_CAPACITY_FULL",
     );
     first.discard();
 

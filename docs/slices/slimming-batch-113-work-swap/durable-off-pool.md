@@ -1,4 +1,4 @@
-# 存盘内容不占资源共用上限；清会话撤掉自己名下的存盘内容（113 换包前补的一刀，统筹 2026-12-04 定）
+# 存盘内容不占资源共用上限；清会话撤掉自己名下的存盘内容；池满单独一个错误码（113 换包前补的一刀，统筹 2026-12-04 定）
 
 原来持久发布（补丁、命令、回退审阅，命令回执，卸到资源里的工具结果）落盘后也记进 `publishedBytes`，发布前按 `config.resource.publish.maxTotalBytes`（默认 64 MiB）判；重启时读回的也算进去。审阅和回执攒多了，内存池被盘上的内容占满，内存发布和 Host 吸入就发不出去了。另外，`sessions.purge` 的预览会数出「跟着作废的资源份数」，实际一份都不撤，删完 Run 记录后这些存盘内容成了没人认领的孤儿。
 
@@ -6,7 +6,13 @@
 
 ## A. 必须改
 
-无。没有删除或改名的导出，没有新增必填参数。
+1. **池满换了错误码。** 共用容量满了，原来报 `RESOURCE_LIMIT_EXCEEDED`，现在报新的 `RESOURCE_CAPACITY_FULL`：
+   - 内存池（`maxTotalBytes`）满：内存发布 `publish`、暂存 `stage` / `write`、Host 吸入整批发布（`beginIntake(...).publish()`、`publishHostBytes`）；
+   - 存盘那一本（App 设了 `maxStoredBytes` 时）满：`publishDurable` 和其他持久发布。
+
+   单份太大、一批超数量或体积、同时打开的暂存太多、写过声明的长度，照旧是 `RESOURCE_LIMIT_EXCEEDED`。Work（#2573）现在按消息文字认池满，换成按 `code === "RESOURCE_CAPACITY_FULL"` 判，删掉文字匹配。消息文字不变，但不是合同。按 `PrologueErrorCode` 穷举的 `switch` 要多一个分支。
+
+除此之外没有删除或改名的导出，没有新增必填参数。
 
 ## B. 行为变了
 
@@ -25,9 +31,10 @@
 ## C. 新增
 
 - `ResourceStore.storedBytes`：持久发布的字节数，含重启后读回的。
-- `config.resource.publish.maxStoredBytes?: number`：存盘内容的上限。**默认不设**，只受磁盘本身限制。写坏的值（不是至少 1 的数）按没给算，记一条开发期诊断（`tool-timeout-clamped`，带原值），不拒装配；`Infinity` 是明说不设上限。超了报 `RESOURCE_LIMIT_EXCEEDED`，盘上不留这一份（并发两份一起超的，落盘后再判一次，超了当场删掉）。
+- `config.resource.publish.maxStoredBytes?: number`：存盘内容的上限。**默认不设**，只受磁盘本身限制。写坏的值（不是至少 1 的数）按没给算，记一条开发期诊断（`tool-timeout-clamped`，带原值），不拒装配；`Infinity` 是明说不设上限。超了报 `RESOURCE_CAPACITY_FULL`，盘上不留这一份（并发两份一起超的，落盘后再判一次，超了当场删掉）。
 - `runtime.sessions.previewPurgeMany(refs)` / `runtime.sessions.purgeMany(previews)`：一次清一批会话。一批共用一次 Run 记录扫描。和逐个调结果相同；同一批预览再调一次，返回同一批回执。
 - `ResourceStore.revoke` 同时撤同一份两次，第二次等第一次那一趟（原来两次都去删盘上同一条记录，后一次撞版本报错）。
+- 错误码 `RESOURCE_CAPACITY_FULL`（见 A.1）。
 - `EffectChain.reviewsOf({ session, runs })`：只读，列出来源是这个会话或这几跑的提案的审阅编号。会话清除经装配根用它。
 
 ## D. 注意事项

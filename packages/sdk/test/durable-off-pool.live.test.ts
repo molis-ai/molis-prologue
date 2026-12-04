@@ -92,7 +92,7 @@ describe("DOP-01～04 存盘的不挤内存池", () => {
       await durable(runtime, fill(16 * KIB, 1));
       await durable(runtime, fill(16 * KIB, 2));
       const before = (await runtime.store.list({ kind: "published-resource" })).records.length;
-      await expect(durable(runtime, fill(16 * KIB, 3))).rejects.toMatchObject({ code: "RESOURCE_LIMIT_EXCEEDED" });
+      await expect(durable(runtime, fill(16 * KIB, 3))).rejects.toMatchObject({ code: "RESOURCE_CAPACITY_FULL" });
       expect((await runtime.store.list({ kind: "published-resource" })).records).toHaveLength(before);
       expect(runtime.resources.storedBytes).toBe(32 * KIB);
     } finally { await runtime.shutdown(); }
@@ -103,7 +103,7 @@ describe("DOP-01～04 存盘的不挤内存池", () => {
     try {
       const outcomes = await Promise.allSettled([durable(racing, fill(24 * KIB, 4)), durable(racing, fill(24 * KIB, 5))]);
       expect(outcomes.filter((one) => one.status === "fulfilled")).toHaveLength(1);
-      expect(outcomes.find((one) => one.status === "rejected")).toMatchObject({ reason: { code: "RESOURCE_LIMIT_EXCEEDED" } });
+      expect(outcomes.find((one) => one.status === "rejected")).toMatchObject({ reason: { code: "RESOURCE_CAPACITY_FULL" } });
       expect((await racing.store.list({ kind: "published-resource" })).records).toHaveLength(1);
       const kept = (outcomes.find((one) => one.status === "fulfilled") as PromiseFulfilledResult<ResourceRef>).value;
       expect((await racing.store.list({ kind: "published-resource-chunk" })).records.every((one) => one.id.startsWith(kept.id))).toBe(true);

@@ -68,11 +68,11 @@ export interface ResourceLimits {
   readonly maxBytes: number;
   readonly maxChunkBytes: number;
   readonly maxOpenStages: number;
-  /** 内存里的累计：内存发布、已发布的 Host 吸入和还开着的暂存。持久发布落盘后不占这一份。 */
+  /** 内存里的累计：内存发布、已发布的 Host 吸入和还开着的暂存。持久发布落盘后不占这一份。满了报 `RESOURCE_CAPACITY_FULL`。 */
   readonly maxTotalBytes: number;
   /**
    * 存盘的累计（持久发布，含重启后读回的）。**SDK 不带这个数**：不给就只受磁盘本身限制。
-   * 给了，超的那一份报 `RESOURCE_LIMIT_EXCEEDED`，盘上不留。
+   * 给了，超的那一份报 `RESOURCE_CAPACITY_FULL`，盘上不留。
    */
   readonly maxStoredBytes?: number;
 }
@@ -484,10 +484,10 @@ export function createResourceStore(
   /** 带 bytes 是内存发布，占内存池；不带是已经落盘的持久发布，只占存盘那一本。 */
   const installPublished = (ref: ExactRef<"resource">, handle: ResourceHandle, bytes?: Uint8Array): ResourceHandle => {
     if (bytes !== undefined && publishedBytes + handle.byteLength > limits.maxTotalBytes) {
-      throw createPrologueError("RESOURCE_LIMIT_EXCEEDED", "Publishing this resource would pass the total capacity limit.");
+      throw createPrologueError("RESOURCE_CAPACITY_FULL", "Publishing this resource would pass the total capacity limit.");
     }
     if (bytes === undefined && !storedCapacityLeft(handle.byteLength)) {
-      throw createPrologueError("RESOURCE_LIMIT_EXCEEDED", "Publishing this resource would pass the stored capacity limit.");
+      throw createPrologueError("RESOURCE_CAPACITY_FULL", "Publishing this resource would pass the stored capacity limit.");
     }
     if (bytes !== undefined) {
       published.set(ref.id, { handle, bytes });
@@ -577,7 +577,7 @@ export function createResourceStore(
       }
       if (publishedBytes + openStagedBytes() + (declared ?? 0) > limits.maxTotalBytes) {
         throw createPrologueError(
-          "RESOURCE_LIMIT_EXCEEDED",
+          "RESOURCE_CAPACITY_FULL",
           "Publishing this resource would pass the total capacity limit.",
         );
       }
@@ -623,7 +623,7 @@ export function createResourceStore(
            */
           if (publishedBytes + openStagedBytes(entry) + after > limits.maxTotalBytes) {
             throw createPrologueError(
-              "RESOURCE_LIMIT_EXCEEDED",
+              "RESOURCE_CAPACITY_FULL",
               "Publishing this resource would pass the total capacity limit.",
             );
           }
@@ -664,7 +664,7 @@ export function createResourceStore(
           const bytes = assembleBytes(entry);
           // 落盘后不占内存池，所以这里只看存盘那一本；并发两份一起超的，落盘后 `installPublished` 再判一次，超了当场销毁。
           if (!storedCapacityLeft(bytes.byteLength)) {
-            throw createPrologueError("RESOURCE_LIMIT_EXCEEDED", "Publishing this resource would pass the stored capacity limit.");
+            throw createPrologueError("RESOURCE_CAPACITY_FULL", "Publishing this resource would pass the stored capacity limit.");
           }
           const handle: ResourceHandle = {
             ref,
@@ -758,7 +758,7 @@ export function createResourceStore(
       const fresh = [...new Set(entries)].filter(held => !held.published);
       const bytes = fresh.reduce((sum, held) => sum + held.handle.byteLength, 0);
       if (publishedBytes + bytes > limits.maxTotalBytes) {
-        throw createPrologueError("RESOURCE_LIMIT_EXCEEDED", "Publishing these resources would pass the total capacity limit.");
+        throw createPrologueError("RESOURCE_CAPACITY_FULL", "Publishing these resources would pass the total capacity limit.");
       }
       for (const held of fresh) {
         held.published = true;
