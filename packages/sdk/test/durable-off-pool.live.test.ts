@@ -284,6 +284,45 @@ describe("DOP-05 清会话撤掉自己名下的回执和审阅", () => {
       expect(await agent.runtime.sessions.purgeMany(previews)).toEqual(receipts);
     } finally { await agent.runtime.shutdown(); }
   });
+
+  it("一批里同一个会话出现两次：整批报 SESSION_PURGE_PREVIEW_STALE，什么都不动", async () => {
+    const agent = await agentRuntime(agentTurns("d"));
+    try {
+      const session = await agent.runtime.sessions.create();
+      const { held } = await runOnce(agent, session, "d");
+      const preview = await session.previewPurge();
+      const before = await agent.runtime.store.get({ kind: "sessions", id: session.ref.id });
+      await expect(agent.runtime.sessions.purgeMany([preview, preview])).rejects.toMatchObject({ code: "SESSION_PURGE_PREVIEW_STALE" });
+      expect(await agent.runtime.store.get({ kind: "sessions", id: session.ref.id })).toEqual(before);
+      for (const ref of held) expect((await readAll(agent.runtime, ref)).byteLength).toBeGreaterThan(0);
+      // 去掉重复的那条，同一份预览照常清得掉。
+      expect((await agent.runtime.sessions.purgeMany([preview]))[0]!.state).toBe("purged");
+    } finally { await agent.runtime.shutdown(); }
+  });
+
+  it("一批里有一条预览过期：整批报 SESSION_PURGE_PREVIEW_STALE，另一条的会话、Run 记录和资源都还在", async () => {
+    const agent = await agentRuntime([...agentTurns("s1"), ...agentTurns("s2")]);
+    try {
+      const fresh = await agent.runtime.sessions.create(), outdated = await agent.runtime.sessions.create();
+      const kept = (await runOnce(agent, fresh, "s1")).held;
+      const alsoKept = (await runOnce(agent, outdated, "s2")).held;
+      const previews = await agent.runtime.sessions.previewPurgeMany([fresh.ref, outdated.ref]);
+      // 预览之后第二条又变过，它的预览就过期了。过期的放在后面：先核完一整批再落屏障，第一条也不能先被清。
+      await outdated.archive();
+      const before = await agent.runtime.store.get({ kind: "sessions", id: fresh.ref.id });
+      const runs = (await agent.runtime.store.list({ kind: "runs" })).records;
+      const stored = agent.runtime.resources.storedBytes;
+      await expect(agent.runtime.sessions.purgeMany(previews)).rejects.toMatchObject({ code: "SESSION_PURGE_PREVIEW_STALE" });
+      expect(await agent.runtime.store.get({ kind: "sessions", id: fresh.ref.id })).toEqual(before);
+      expect(await agent.runtime.sessions.open(fresh.ref)).toBeDefined();
+      expect((await agent.runtime.store.list({ kind: "runs" })).records).toEqual(runs);
+      expect(agent.runtime.resources.storedBytes).toBe(stored);
+      for (const ref of [...kept, ...alsoKept]) expect((await readAll(agent.runtime, ref)).byteLength).toBeGreaterThan(0);
+      // 第一条的预览没过期，单独再交照常清得掉。
+      expect((await agent.runtime.sessions.purgeMany([previews[0]!]))[0]!.state).toBe("purged");
+      for (const ref of kept) await gone(agent.runtime, ref);
+    } finally { await agent.runtime.shutdown(); }
+  });
 });
 
 describe("DOP-06 清到一半失败再续", () => {
