@@ -1,4 +1,4 @@
-import { DEFAULT_MEMORY_CONTENT_LIMITS, snapshotMemoryContent } from "./content.js";
+import { DEFAULT_MEMORY_CONTENT_LIMITS, snapshotMemoryContent, type MemoryContentLimits } from "./content.js";
 import { createPrologueError, isPrologueError, mintRef, validateExactRef, type ExactRef, type PrologueError } from "../../kernel/core/index.js";
 import type { MemoryClassification } from "./policy.js";
 import type { MemorySourceIdentity } from "./candidate-sources.js";
@@ -53,7 +53,7 @@ export interface MemoryMeta {
     readonly fromMs?: number;
     readonly untilMs?: number;
   };
-  /** 依据：原话摘录或对象引用。最多 6 条，原话不超过 200 字。 */
+  /** 依据：原话摘录或对象引用。最多 6 条，原话长度由调用方配置（不设时受 contentLimits 约束）。 */
   readonly evidence?: readonly {
     readonly kind: string;
     readonly text?: string;
@@ -75,14 +75,18 @@ export type MemoryApproval =
   | { readonly by: "person" }
   | { readonly by: "policy"; readonly policy: string; readonly version: number };
 
-/** 结构化信息的上限。**超了拒绝**——一个塞进几万字的 meta 就是第二份正文。 */
+/** 结构化信息的上限。**超了拒绝**——一个塞进几万字的 meta 就是第二份正文；引文原文长度归调用方配置。 */
 export const MEMORY_META_LIMITS = Object.freeze({
   maxJsonChars: 4096,
   maxEvidence: 6,
-  maxEvidenceText: 200,
   maxListItems: 20,
   maxShortText: 200,
 });
+
+export interface MemoryMetaCheckLimits {
+  readonly contentLimits?: MemoryContentLimits;
+  readonly maxEvidenceText?: number;
+}
 
 interface MemoryContent {
   readonly signal?: AbortSignal;
@@ -362,7 +366,7 @@ export function assertMemoryMutation(options: MemoryMutationOptions): void {
 }
 
 /** Validate command input for the selected write channel; caller authority is checked separately. */
-export function assertMemoryCommand(command: MemoryCommand, renewalAllowed: boolean): void {
+export function assertMemoryCommand(command: MemoryCommand, renewalAllowed: boolean, metaLimits?: MemoryMetaCheckLimits): void {
   if (command.kind === "renew" && (!renewalAllowed || !Number.isSafeInteger(command.expiresAtMs) || command.expiresAtMs < 0)) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "Renewal needs an explicit absolute expiry and a management save.");
   }
@@ -370,7 +374,7 @@ export function assertMemoryCommand(command: MemoryCommand, renewalAllowed: bool
     || (command.note !== undefined && (typeof command.note !== "string" || !command.note.trim() || command.note.length > MEMORY_META_LIMITS.maxShortText)))) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "Restore needs a positive target version and a management save.");
   }
-  if (command.kind === "update" || command.kind === "replace") assertMemoryChange(command.change);
+  if (command.kind === "update" || command.kind === "replace") assertMemoryChange(command.change, undefined, metaLimits);
   if (command.kind === "disable" && command.reason !== undefined && (typeof command.reason !== "string" || command.reason.trim().length > 200)) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "A disable reason, when given, is text of at most 200 characters.");
   }
@@ -381,11 +385,11 @@ export function assertMemoryCommand(command: MemoryCommand, renewalAllowed: bool
       || [(change as MemoryChange).text, (change as MemoryChange).origin].some((value) => value !== undefined && typeof value !== "string")) {
       throw createPrologueError("MEMORY_NOT_ACCEPTED", "An approval can only change the candidate's text, origin and metadata.");
     }
-    assertMemoryMeta({ approvedBy: command.approvedBy });
+    assertMemoryMeta({ approvedBy: command.approvedBy }, metaLimits);
   }
   const suppliedMeta = command.kind === "update" || command.kind === "replace" || command.kind === "approve" ? command.change.meta
     : command.kind === "setMeta" ? command.meta : undefined;
-  if (suppliedMeta !== undefined) assertMemoryMeta(suppliedMeta);
+  if (suppliedMeta !== undefined) assertMemoryMeta(suppliedMeta, metaLimits);
 }
 
 /** Validate candidate-only intent at the proposal and formation boundaries. */
@@ -407,8 +411,8 @@ export function checkMemoryCancellation(signal?: AbortSignal): void {
 }
 
 /** 结构化信息合不合形状、超没超界。**不合就拒绝写**，不修剪。 */
-export function assertMemoryMeta(meta: MemoryMeta): void {
-  try { meta = snapshotMemoryContent(meta, { ...DEFAULT_MEMORY_CONTENT_LIMITS, maxContentChars: MEMORY_META_LIMITS.maxJsonChars }, { scanSecrets: false }); }
+export function assertMemoryMeta(meta: MemoryMeta, limits?: MemoryMetaCheckLimits): void {
+  try { meta = snapshotMemoryContent(meta, limits?.contentLimits ?? DEFAULT_MEMORY_CONTENT_LIMITS, { scanSecrets: false }); }
   catch { throw createPrologueError("MEMORY_META_INVALID", "Memory metadata must be bounded plain JSON."); }
   const fail = (why: string): never => {
     throw createPrologueError("MEMORY_META_INVALID", `Memory metadata is not usable: ${why}`);
@@ -487,8 +491,9 @@ export function assertMemoryMeta(meta: MemoryMeta): void {
     if (!Array.isArray(meta.evidence) || meta.evidence.length > MEMORY_META_LIMITS.maxEvidence) fail(`evidence must be at most ${MEMORY_META_LIMITS.maxEvidence} items.`);
     for (const one of meta.evidence) {
       if (one === null || typeof one !== "object" || typeof one.kind !== "string" || one.kind.length > 32) fail("each evidence item needs a short kind.");
-      if (one.text !== undefined && (typeof one.text !== "string" || one.text.length > MEMORY_META_LIMITS.maxEvidenceText)) {
-        fail(`evidence text is at most ${MEMORY_META_LIMITS.maxEvidenceText} characters.`);
+      if (one.text !== undefined && (typeof one.text !== "string"
+        || (limits?.maxEvidenceText !== undefined && one.text.length > limits.maxEvidenceText))) {
+        fail(`evidence text is at most ${limits?.maxEvidenceText} characters.`);
       }
       short(one.ref, "evidence ref");
       time(one.atMs, "evidence atMs");
@@ -504,7 +509,9 @@ export function assertMemoryMeta(meta: MemoryMeta): void {
       }
     } else fail("approvedBy is a person or a policy.");
   }
-  if (JSON.stringify(meta).length > MEMORY_META_LIMITS.maxJsonChars) fail(`it is longer than ${MEMORY_META_LIMITS.maxJsonChars} characters.`);
+  const bounded = meta.evidence === undefined ? meta
+    : { ...meta, evidence: meta.evidence.map(({ text: _text, ...rest }) => rest) };
+  if (JSON.stringify(bounded).length > MEMORY_META_LIMITS.maxJsonChars) fail(`it is longer than ${MEMORY_META_LIMITS.maxJsonChars} characters.`);
 }
 
 /**
@@ -609,7 +616,7 @@ export function serializeMemoryRecord(entry: MemoryRecord, condition: MemoryReco
   };
 }
 
-function assertStoredRevisions(row: { readonly version: number; readonly revisions?: readonly MemoryRevision[] | undefined; readonly prunedThroughVersion?: number | undefined }): void {
+function assertStoredRevisions(row: { readonly version: number; readonly revisions?: readonly MemoryRevision[] | undefined; readonly prunedThroughVersion?: number | undefined }, metaLimits?: MemoryMetaCheckLimits): void {
   const invalid = (): never => {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored memory has an invalid revision history.");
   };
@@ -637,7 +644,7 @@ function assertStoredRevisions(row: { readonly version: number; readonly revisio
             || !Number.isSafeInteger(rev.supersedes.version) || rev.supersedes.version < 1) invalid();
         } catch { invalid(); }
       }
-      assertMemoryMeta(rev.meta);
+      assertMemoryMeta(rev.meta, metaLimits);
     }
     if (startVersion > 1 && row.prunedThroughVersion !== startVersion - 1) invalid();
   }
@@ -694,8 +701,8 @@ export function historyFromHeld(held: {
   readonly revisions?: readonly MemoryRevision[];
   readonly prunedThroughVersion?: number;
   readonly note?: string;
-}): MemoryHistory {
-  assertStoredRevisions({ version: held.entry.version, revisions: held.revisions, prunedThroughVersion: held.prunedThroughVersion });
+}, metaLimits?: MemoryMetaCheckLimits): MemoryHistory {
+  assertStoredRevisions({ version: held.entry.version, revisions: held.revisions, prunedThroughVersion: held.prunedThroughVersion }, metaLimits);
   const prior = held.revisions ?? [];
   const prunedThroughVersion = held.prunedThroughVersion
     ?? (prior[0] !== undefined ? prior[0].version - 1 : held.entry.version - 1);
@@ -710,7 +717,7 @@ export function historyFromHeld(held: {
   });
 }
 
-export function assertMemoryChange(change: MemoryChange, previousMeta?: MemoryMeta): void {
+export function assertMemoryChange(change: MemoryChange, previousMeta?: MemoryMeta, metaLimits?: MemoryMetaCheckLimits): void {
   if (Object.keys(change).some((field) => !["text", "origin", "meta"].includes(field))) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory change cannot change its identity.");
   }
@@ -719,7 +726,7 @@ export function assertMemoryChange(change: MemoryChange, previousMeta?: MemoryMe
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory change needs usable text and origin.");
   }
   if (change.meta !== undefined) {
-    assertMemoryMeta(change.meta);
+    assertMemoryMeta(change.meta, metaLimits);
     if (previousMeta !== undefined && change.meta.namespace !== previousMeta.namespace) {
       throw createPrologueError("MEMORY_SCOPE_DENIED", "A memory mutation cannot change its namespace.");
     }

@@ -415,7 +415,7 @@ function entryReadable(one: ExportedMemory): boolean {
       return false;
     }
     try {
-      assertMemoryMeta(one.meta);
+      assertMemoryMeta(one.meta, { contentLimits: { ...DEFAULT_MEMORY_CONTENT_LIMITS, maxContentChars: Number.MAX_SAFE_INTEGER } });
     } catch {
       return false;
     }

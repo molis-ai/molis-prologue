@@ -166,7 +166,7 @@ Runtime 的 `contextTokenCounter` 为实现注入；每个 Run 固定同一计�
 
 形成 slot 可冻结 replacement 的正式 ref/expectedVersion；候选持久保留它，只能沿 settleInto 修改原目标，不能改成创建或追最新版本。草稿 task 只补缺或与 slot 完全相同；candidate 专属 suggestedBasis 不写 meta.basis，inferred 阻止新自动晋升，explicit 仍须独立策略批准。显式 purge 的原正文清理边界不变。字段、兼容与验收见 [形成意图短合同](../../../../docs/slices/memory-strategy.md#s2形成候选的固定替换与保守提示)。
 
-`memory-extractor` 的候选形成沿 [S2 有信号形成短合同](../../../../docs/slices/memory-strategy.md#s2-有信号形成一次提取固定槽位与持久候选)：App 决定触发、固定目标槽位和来源引用，SDK 复核权限并解析完整原件，一次提取后逐槽委托现役 propose。无信号零来源/模型读取；模型只能产草稿，不能批准或扩大分类/范围。形成上限由 `config.memory.formation` 配置（`maxDrafts` 默认 16），原件身份、秘密、当前授权和取消门不可配置掉。每条草稿独立校验：一条格式错、引文对不上或含秘密只把该槽报 `rejected`，合法兄弟照常落候选，整体结果为 `partial`；来源原件只解析一次供所有槽共享，各目标仍逐个复核；引文按空白与全半角归一后比对。重放只保证固定槽位，额外模型调用如实计量；候选 TTL 和用户选择归 App。相关旧记忆/候选的 canonical context 接入、语义质量和 assisted 仍须后续闭环，不以本片替代。
+`memory-extractor` 的候选形成沿 [S2 有信号形成短合同](../../../../docs/slices/memory-strategy.md#s2-有信号形成一次提取固定槽位与持久候选)：App 决定触发、固定目标槽位和来源引用，SDK 复核权限并解析完整原件，一次提取后逐槽委托现役 propose。无信号零来源/模型读取；模型只能产草稿，不能批准或扩大分类/范围。形成上限由 `config.memory.formation` 配置；草稿条数（`maxDrafts`）、单条草稿字数（`maxDraftChars`）与证据引文字数（`maxQuoteChars` / `config.memory.limits.maxEvidenceText`）不设 SDK 业务默认值，由调用方按需声明（不声明时仅受槽位数与 `contentLimits` L5 内容边界约束），原件身份、秘密、当前授权和取消门不可配置掉。每条草稿独立校验：一条格式错、引文对不上或含秘密只把该槽报 `rejected`，合法兄弟照常落候选，整体结果为 `partial`；来源原件只解析一次供所有槽共享，各目标仍逐个复核；引文按空白与全半角归一后比对。重放只保证固定槽位，额外模型调用如实计量；候选 TTL 和用户选择归 App。相关旧记忆/候选的 canonical context 接入、语义质量和 assisted 仍须后续闭环，不以本片替代。
 
 App 可通过 `AgentStartInput.memory.facts` 传入可信 plugins / objectKinds / goals，复用 MemoryCallerContext 的字段与有界校验。Run 在首个 await 前深快照并计入幂等指纹；模型查询不能改写，子任务只继承父冻结范围并继续服从自身角色，当前授权仍在使用前核验。恢复只沿既有配方回执，详见 [Run 适用事实合同](../../../../docs/slices/memory-strategy.md#s3run-的可信适用事实)。
 

@@ -6,6 +6,7 @@ appendMemoryRevision,assertMemoryCommand,assertMemoryMeta,assertMemoryMutation,c
 historyFromHeld,isUncommittedMemoryMutation,memoryMutationConflict,
 type MemoryCommand,
 type MemoryDeletedIdentity,
+type MemoryMetaCheckLimits,
 type MemoryRecord,type MemoryInput,type MemoryMeta,type MemoryMutationOptions,type MemoryPurgeOptions
 } from "./memory-record.js";
 import { MemoryRecords,type Held } from "./memory-storage.js";
@@ -22,8 +23,8 @@ function fixedMemoryRef(ref: ExactRef<"memory">): ExactRef<"memory"> {
   return exact;
 }
 
-function applyRestoredRevision(found: Held, next: MemoryRecord, version: number): MemoryRecord {
-  const history = historyFromHeld(found);
+function applyRestoredRevision(found: Held, next: MemoryRecord, version: number, metaLimits?: MemoryMetaCheckLimits): MemoryRecord {
+  const history = historyFromHeld(found, metaLimits);
   if (version > found.entry.version) {
     throw createPrologueError("MEMORY_NOT_FOUND", "That memory revision does not exist.");
   }
@@ -142,13 +143,17 @@ export class MemoryMutations {
     if (editing || request.action === "accept" || request.action === "promote") await this.access.checkCommitted(request, grant);
     else await this.access.check(request, grant);
   };
+  private metaLimits = (): MemoryMetaCheckLimits => ({
+    contentLimits: this.access.contentLimits,
+    ...(this.access.maxEvidenceText === undefined ? {} : { maxEvidenceText: this.access.maxEvidenceText }),
+  });
   prepareMemoryChange = async (ref: ExactRef<"memory">, command: MemoryCommand, options: MemoryMutationOptions) => {
     this.access.assertAvailable();
     command = snapshotMemoryContent(command, this.access.contentLimits);
     options = snapshotMemoryContent(options, this.access.contentLimits, { signal: true });
     assertMemoryMutation(options);
     if (command.kind === "renew" || command.kind === "restore" || command.kind === "approve") this.access.assertManagement();
-    assertMemoryCommand(command, this.action === "save");
+    assertMemoryCommand(command, this.action === "save", this.metaLimits());
     const normalized = stableStringify(command.kind === "purge" && (options as MemoryPurgeOptions).selection !== undefined
       ? { ...command, selection: (options as MemoryPurgeOptions).selection } : command);
     command = JSON.parse(stableStringify(command)) as MemoryCommand;
@@ -214,7 +219,7 @@ export class MemoryMutations {
       ...(meta === undefined ? {} : { meta: Object.freeze({ ...meta }) }) };
     else if (command.kind === "setMeta") next = { ...next, meta: Object.freeze({ ...command.meta }) };
     else if (command.kind === "renew") next = { ...next, meta: Object.freeze({ ...next.meta, expiresAtMs: command.expiresAtMs }) };
-    else if (command.kind === "restore") next = applyRestoredRevision(found, next, command.version);
+    else if (command.kind === "restore") next = applyRestoredRevision(found, next, command.version, this.metaLimits());
     else if (command.kind === "disable") next = { ...next, status: "disabled",
       disabled: command.reason?.trim() ? { reason: command.reason.trim(), atMs: at } : { atMs: at } };
     else if (command.kind === "resume") { const { disabled: _disabled, ...rest } = next; next = { ...rest, status: "active" }; }
@@ -326,7 +331,7 @@ export class MemoryMutations {
     ref = fixedMemoryRef(snapshotMemoryContent(ref, this.access.contentLimits));
     assertMemoryMutation(options);
     const meta = command.kind === "update" || command.kind === "replace" ? command.change.meta : command.kind === "setMeta" ? command.meta : undefined;
-    if (meta !== undefined) assertMemoryMeta(meta);
+    if (meta !== undefined) assertMemoryMeta(meta, this.metaLimits());
     const fixed = JSON.parse(stableStringify(command)) as MemoryCommand;
     const condition = { ...options };
     return this.records.enqueueWrite(() => this.mutate(ref, fixed, condition));
@@ -337,7 +342,7 @@ export class MemoryMutations {
     request = snapshotMemoryContent(request, this.access.contentLimits, { signal: true });
     assertMemoryWriteMode(request);
     const meta = this.access.prepareNew(request.meta ?? {});
-    assertMemoryMeta(meta);
+    assertMemoryMeta(meta, this.metaLimits());
     const { signal, ...content } = request;
     return { ...snapshotMemoryContent({ ...content, meta }, this.access.contentLimits),
       ...(signal === undefined ? {} : { signal }) };
@@ -354,7 +359,7 @@ export class MemoryMutations {
             "A memory entry needs an origin; recalled text must be able to say where it came from.",
           );
         }
-        if (request.meta !== undefined) assertMemoryMeta(request.meta);
+        if (request.meta !== undefined) assertMemoryMeta(request.meta, this.metaLimits());
         const key = request.idempotencyKey;
         if (key !== undefined && (typeof key !== "string" || key.length === 0)) {
           throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory creation key must be nonempty text.");
