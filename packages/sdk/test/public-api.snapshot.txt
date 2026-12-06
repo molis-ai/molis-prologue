@@ -7338,9 +7338,10 @@ memory/core/formation.d.ts :: MemoryFormationLimits
 export interface MemoryFormationLimits {
     readonly maxSources: number;
     readonly maxSlots: number;
-    readonly maxDrafts: number;
+    readonly maxDrafts?: number;
     readonly maxSourceChars: number;
-    readonly maxDraftChars: number;
+    readonly maxDraftChars?: number;
+    readonly maxQuoteChars?: number;
     readonly timeoutMs: number;
 }
 
@@ -7557,7 +7558,6 @@ memory/core/memory-record.d.ts :: MEMORY_META_LIMITS
 MEMORY_META_LIMITS: Readonly<{
     maxJsonChars: 4096;
     maxEvidence: 6;
-    maxEvidenceText: 200;
     maxListItems: 20;
     maxShortText: 200;
 }>
@@ -8134,6 +8134,7 @@ export interface MemoryPolicyLimits extends MemoryContentLimits {
     readonly maxBatchItems: number;
     readonly maxRevisionsPerEntry: number;
     readonly maxKeywords: number;
+    readonly maxEvidenceText?: number;
 }
 
 memory/core/policy.d.ts :: MemoryPolicyRecipe

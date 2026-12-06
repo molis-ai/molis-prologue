@@ -109,6 +109,8 @@ export interface MemoryPolicyLimits extends MemoryContentLimits {
   readonly maxBatchItems: number;
   readonly maxRevisionsPerEntry: number;
   readonly maxKeywords: number;
+  /** Optional caller-owned cap on evidence text length; omitted means no SDK business cap (bounded by contentLimits). */
+  readonly maxEvidenceText?: number;
 }
 export interface MemoryPolicyConfig {
   readonly version: number;
@@ -152,6 +154,7 @@ export interface CompiledMemoryPolicy {
   readonly taxonomy: MemoryTaxonomy;
   readonly contentLimits: MemoryContentLimits;
   readonly formationLimits: MemoryFormationLimits;
+  readonly maxEvidenceText?: number;
   readonly managementLimits: Pick<MemoryPolicyLimits, "maxPageItems" | "maxScanRecords" | "maxBatchItems" | "maxRevisionsPerEntry" | "maxKeywords">;
   /** Defaults apply to new writes only. Existing unknown/unclassified data is not silently adopted. */
   validateClassification(input: MemoryClassificationInput, purpose?: "write" | "existing"): ClassifiedMemory;
@@ -362,18 +365,46 @@ function validateAssembly(assembly: MemoryPolicyAssembly): MemoryPolicyAssembly 
   return copy(assembly);
 }
 
+const FORMATION_LIMIT_KEYS = ["maxSources", "maxSlots", "maxDrafts", "maxSourceChars", "maxDraftChars", "maxQuoteChars", "timeoutMs"] as const;
+const OPTIONAL_FORMATION_LIMIT_KEYS = new Set(["maxDrafts", "maxDraftChars", "maxQuoteChars"]);
+const POLICY_LIMIT_KEYS = [...Object.keys(DEFAULT_MEMORY_POLICY_LIMITS), "maxEvidenceText"] as const;
+
+function optionalCap(value: unknown, where: string): number | undefined {
+  if (value === undefined || value === Number.POSITIVE_INFINITY) return undefined;
+  integer(value, where, 1);
+  return value;
+}
+
 /** Validate the App vocabulary and every declared recipe before freezing their shared definition. */
 function definePolicy(input: MemoryPolicyConfig, assembly: MemoryPolicyAssembly): PolicyDefinition {
   object(input, ["version", "taxonomy", "preset", "matrix", "budgets", "limits", "keyDomains", "formation"], "config");
   integer(input.version, "version", 1);
   if (input.preset !== undefined && !Object.hasOwn(PRESETS, input.preset)) invalid("preset");
+  const formation: Partial<MemoryFormationLimits> = {};
   if (input.formation !== undefined) {
-    object(input.formation, Object.keys(DEFAULT_MEMORY_FORMATION_LIMITS), "formation");
-    for (const [key, value] of Object.entries(input.formation)) integer(value, `formation.${key}`, 1);
+    object(input.formation, FORMATION_LIMIT_KEYS, "formation");
+    for (const [key, value] of Object.entries(input.formation)) {
+      if (OPTIONAL_FORMATION_LIMIT_KEYS.has(key)) {
+        const cap = optionalCap(value, `formation.${key}`);
+        if (cap !== undefined) (formation as Record<string, number>)[key] = cap;
+      } else if (value !== undefined) {
+        integer(value, `formation.${key}`, 1);
+        (formation as Record<string, number>)[key] = value;
+      }
+    }
   }
-  const limits: MemoryPolicyLimits = { ...DEFAULT_MEMORY_POLICY_LIMITS, ...clean(input.limits ?? {}) };
-  if (input.limits !== undefined) object(input.limits, Object.keys(DEFAULT_MEMORY_POLICY_LIMITS), "limits");
-  for (const [key, value] of Object.entries(limits)) integer(value, `limits.${key}`, key === "maxExtraDimensions" ? 0 : 1);
+  if (input.limits !== undefined) object(input.limits, POLICY_LIMIT_KEYS, "limits");
+  const maxEvidenceText = optionalCap(input.limits?.maxEvidenceText, "limits.maxEvidenceText");
+  const { maxEvidenceText: _ignoredEvidenceLimit, ...rawLimits } = input.limits ?? {};
+  const limits: MemoryPolicyLimits = {
+    ...DEFAULT_MEMORY_POLICY_LIMITS,
+    ...clean(rawLimits),
+    ...(maxEvidenceText === undefined ? {} : { maxEvidenceText }),
+  };
+  for (const [key, value] of Object.entries(limits)) {
+    if (key === "maxEvidenceText") continue;
+    integer(value, `limits.${key}`, key === "maxExtraDimensions" ? 0 : 1);
+  }
   if (input.keyDomains !== undefined) list(input.keyDomains, "keyDomains", limits.maxValuesPerDimension);
   const taxonomy = input.taxonomy;
   object(taxonomy, ["version", "scenes", "kinds", "lifecycles", "extra"], "taxonomy");
@@ -482,7 +513,7 @@ function definePolicy(input: MemoryPolicyConfig, assembly: MemoryPolicyAssembly)
     checkFilter(row.selector, true);
     if (row.selector.consumers !== undefined) list(row.selector.consumers, "selector.consumers", limits.maxValuesPerDimension);
   }
-  const config = resolveMemoryPolicyConfig(input);
+  const config = resolveMemoryPolicyConfig({ ...input, ...(input.formation === undefined ? {} : { formation }) });
   const valuesByDimension = new Map<string, readonly MemoryCategoryValue[]>([
     ["scenes", config.taxonomy.scenes.values], ["kinds", config.taxonomy.kinds.values], ["lifecycles", config.taxonomy.lifecycles.values],
     ...(config.taxonomy.extra ?? []).map((dimension): [string, readonly MemoryCategoryValue[]] => [dimension.id, dimension.values]),
@@ -727,7 +758,8 @@ export function compileMemoryPolicy(input: MemoryPolicyConfig, requestedAssembly
     taxonomy: definition.config.taxonomy,
     contentLimits: Object.freeze({ maxContentChars: definition.limits.maxContentChars,
       maxContentDepth: definition.limits.maxContentDepth, maxContentNodes: definition.limits.maxContentNodes }),
-    formationLimits: Object.freeze({ ...DEFAULT_MEMORY_FORMATION_LIMITS, ...definition.config.formation }),
+    formationLimits: Object.freeze({ ...DEFAULT_MEMORY_FORMATION_LIMITS, ...clean(definition.config.formation ?? {}) }),
+    ...(definition.limits.maxEvidenceText === undefined ? {} : { maxEvidenceText: definition.limits.maxEvidenceText }),
     managementLimits: Object.freeze({ maxPageItems: definition.limits.maxPageItems,
       maxScanRecords: definition.limits.maxScanRecords, maxBatchItems: definition.limits.maxBatchItems,
       maxRevisionsPerEntry: definition.limits.maxRevisionsPerEntry, maxKeywords: definition.limits.maxKeywords }),
