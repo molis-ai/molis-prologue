@@ -76,7 +76,7 @@ export class MemoryReads {
       : await this.records.reread(parsed.ref);
     if (found === undefined || !isFormal(found.entry)) return undefined;
     await this.access.check({ action: "manage-read", target: memoryAccessTarget(found.entry) });
-    return historyFromHeld(found);
+    return historyFromHeld(found, { contentLimits: this.access.contentLimits, ...(this.access.maxEvidenceText === undefined ? {} : { maxEvidenceText: this.access.maxEvidenceText }) });
   }
 
   /** Internal Run use: one current grant decision for every carried read intent. */

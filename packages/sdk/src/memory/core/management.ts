@@ -118,11 +118,12 @@ function normalizeFilter(input: MemoryManagementFilter = {}): MemoryManagementFi
   }
   return out as MemoryManagementFilter;
 }
-function validateMutation(command: MemoryBatchMutation): void {
+function validateMutation(command: MemoryBatchMutation, access: MemoryAccess): void {
+  const metaLimits = { contentLimits: access.contentLimits, ...(access.maxEvidenceText === undefined ? {} : { maxEvidenceText: access.maxEvidenceText }) };
   if (command === null || typeof command !== "object") invalid("A memory preview needs an explicit mutation.");
   switch (command.kind) {
-    case "update": plain(command, ["kind", "change"]); plain(command.change, ["text", "origin", "meta"]); assertMemoryChange(command.change); break;
-    case "setMeta": plain(command, ["kind", "meta"]); assertMemoryMeta(command.meta); break;
+    case "update": plain(command, ["kind", "change"]); plain(command.change, ["text", "origin", "meta"]); assertMemoryChange(command.change, undefined, metaLimits); break;
+    case "setMeta": plain(command, ["kind", "meta"]); assertMemoryMeta(command.meta, metaLimits); break;
     case "disable": plain(command, ["kind", "reason"]);
       if (command.reason !== undefined && (typeof command.reason !== "string" || command.reason.trim().length > 200)) invalid("A disable reason, when given, is text of at most 200 characters."); break;
     case "restore":
@@ -248,7 +249,7 @@ export class MemoryManagement {
       validateExactRef(item.ref, "memory");
       if (item.ref.revision !== 1) invalid("A memory batch needs canonical memory references.");
       if (seen.has(item.ref.id)) invalid("A memory batch needs distinct memory references.");
-      seen.add(item.ref.id); assertMemoryMutation(item); validateMutation(item.mutation);
+      seen.add(item.ref.id); assertMemoryMutation(item); validateMutation(item.mutation, this.access);
     }
     return items;
   }

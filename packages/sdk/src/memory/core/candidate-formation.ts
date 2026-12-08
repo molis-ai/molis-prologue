@@ -31,7 +31,7 @@ function normalize(input: MemoryFormationInput, access: MemoryAccess): MemoryFor
     if (!text(slot.id) || ids.has(slot.id) || !text(slot.owner) || !text(slot.origin)
       || !["user", "app", "project", "session", "character"].includes(slot.scope)) invalid();
     ids.add(slot.id); plain(slot.meta, META_KEYS);
-    assertMemoryMeta(slot.meta);
+    assertMemoryMeta(slot.meta, { contentLimits: access.contentLimits, ...(access.maxEvidenceText === undefined ? {} : { maxEvidenceText: access.maxEvidenceText }) });
     assertCandidateIntent(slot);
     return slot;
   });
@@ -56,18 +56,19 @@ const quoteForm = (value: string): string => value.normalize("NFKC")
 function prepareDraft(draft: MemoryExtractionDraft, input: MemoryFormationInput, materials: readonly MemorySourceSnapshot[], access: MemoryAccess): PreparedDraft {
   plain(draft, ["slotId", "text", "evidence", "appliesWhen", "suggestedBasis"]);
   const slot = input.slots!.find((one) => one.id === draft.slotId)!;
-  if (!text(draft.text) || draft.text.length > access.formationLimits.maxDraftChars
+  if (!text(draft.text) || (access.formationLimits.maxDraftChars !== undefined && draft.text.length > access.formationLimits.maxDraftChars)
     || !Array.isArray(draft.evidence) || draft.evidence.length === 0 || draft.evidence.length > MEMORY_META_LIMITS.maxEvidence) invalid();
   assertCandidateIntent(draft);
   if (draft.appliesWhen !== undefined) {
     plain(draft.appliesWhen, ["task"]);
     if (!text(draft.appliesWhen.task) || (slot.meta.appliesWhen?.task !== undefined && slot.meta.appliesWhen.task !== draft.appliesWhen.task)) invalid();
   }
+  const maxQuote = access.formationLimits.maxQuoteChars ?? access.maxEvidenceText;
   const sources = new Map<string, MemorySourceSnapshot>();
   for (const evidence of draft.evidence) {
     plain(evidence, ["source", "quote"]); assertMemorySourceRefs([evidence.source]);
     const source = materials.find((one) => one.eventId === evidence.source.eventId && one.version === evidence.source.version);
-    if (source === undefined || !text(evidence.quote) || evidence.quote.length > MEMORY_META_LIMITS.maxEvidenceText
+    if (source === undefined || !text(evidence.quote) || (maxQuote !== undefined && evidence.quote.length > maxQuote)
       || !quoteForm(source.text).includes(quoteForm(evidence.quote))) invalid();
     sources.set(source.eventId, source);
   }
@@ -76,7 +77,7 @@ function prepareDraft(draft: MemoryExtractionDraft, input: MemoryFormationInput,
     evidence: draft.evidence.map((one: MemoryExtractionDraft["evidence"][number]) => ({ kind: "source-quote", text: one.quote,
     // The full event/version remains in this candidate's sources; this bounded ref names its position.
     ref: `source:${ordered.findIndex((source) => source.eventId === one.source.eventId)}` })) };
-  assertMemoryMeta(meta);
+  assertMemoryMeta(meta, { contentLimits: access.contentLimits, ...(maxQuote === undefined ? {} : { maxEvidenceText: maxQuote }) });
   const prepared = { scope: slot.scope, owner: slot.owner, origin: slot.origin, text: draft.text, meta,
     sources: ordered.map(({ eventId, version }) => ({ eventId, version })),
     ...(slot.replacement === undefined ? {} : { replacement: slot.replacement }),
@@ -99,7 +100,7 @@ function prepareDrafts(value: unknown, input: MemoryFormationInput, materials: r
     if (declared === undefined) return { slotId: `#${index}`, code: "MEMORY_NOT_ACCEPTED" };
     if (used.has(declared)) return { slotId: declared, code: "MEMORY_NOT_ACCEPTED" };
     used.add(declared);
-    if (index >= access.formationLimits.maxDrafts) return { slotId: declared, code: "MEMORY_NOT_ACCEPTED" };
+    if (access.formationLimits.maxDrafts !== undefined && index >= access.formationLimits.maxDrafts) return { slotId: declared, code: "MEMORY_NOT_ACCEPTED" };
     try { return prepareDraft(snapshotMemoryContent(draft, access.contentLimits) as MemoryExtractionDraft, input, materials, access); }
     catch (error) { return { slotId: declared, code: errorCode(error) }; }
   });

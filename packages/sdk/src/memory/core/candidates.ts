@@ -152,7 +152,7 @@ class CandidateView implements CandidateBox {
     // Creation uses the same command identity, with the unobserved version zero.
     assertMemoryMutation({ ...options, expectedVersion: 1 });
     const { approvedBy: _ignored, ...meta } = this.access.prepareNew(request.meta ?? {});
-    assertMemoryMeta(meta);
+    assertMemoryMeta(meta, { contentLimits: this.access.contentLimits, ...(this.access.maxEvidenceText === undefined ? {} : { maxEvidenceText: this.access.maxEvidenceText }) });
     request = snapshotMemoryContent({ ...request, meta }, this.access.contentLimits);
     if (Object.keys(request).some((key) => !["scope", "owner", "text", "origin", "tags", "meta", "sources", "replacement", "suggestedBasis"].includes(key))
       || !["user", "app", "character", "session", "project"].includes(request.scope)

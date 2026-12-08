@@ -800,21 +800,25 @@ describe("memory-formation", () => {
   const deferred = () => { let resolve!: () => void; const promise = new Promise<void>((done) => { resolve = done; }); return { promise, resolve }; };
 
   async function ready(options: { dir?: string; extractor?: MemoryExtractor | "none"; disabled?: boolean; sources?: "none"; formation?: readonly "run-end"[];
-    limits?: { timeoutMs?: number; maxDrafts?: number }; allowed?: () => boolean; vary?: boolean } = {}) {
+    limits?: { timeoutMs?: number; maxDrafts?: number; maxDraftChars?: number; maxQuoteChars?: number; maxSlots?: number; maxSourceChars?: number };
+    policyLimits?: { maxContentChars?: number; maxEvidenceText?: number };
+    sourceText?: string; allowed?: () => boolean; vary?: boolean } = {}) {
     const dir = options.dir ?? mkdtempSync(join(tmpdir(), "prologue-formation-"));
     if (!directories.includes(dir)) directories.push(dir);
     const host = createNodeHost({ storageRoot: dir });
     const fixture = memoryFixture(APP.appId, [PROJECT, PERSON], ["write", "approve", "read"]);
+    const sourceSnapshot = options.sourceText === undefined ? original : { ...original, text: options.sourceText };
     let current = true, resolves = 0, checks = 0, calls = 0, commits = 0;
     const sources: MemorySourcePort = {
       async resolve(request) { resolves += 1;
-        if (options.vary && request.target.owner === PERSON.owner) return [{ ...original, text: original.text + " (person view)" }];
-        return current && request.refs.every((ref) => ref.eventId === SOURCE.eventId && ref.version === SOURCE.version) ? [original] : []; },
+        if (options.vary && request.target.owner === PERSON.owner) return [{ ...sourceSnapshot, text: sourceSnapshot.text + " (person view)" }];
+        return current && request.refs.every((ref) => ref.eventId === SOURCE.eventId && ref.version === SOURCE.version) ? [sourceSnapshot] : []; },
       async check() { checks += 1; return current; },
     };
     const implementation = options.extractor === "none" ? undefined : options.extractor ?? { async extract() { return { drafts: [draft()], usage: { inputTokens: 40, outputTokens: 12 } }; } };
     const policy = fixture.config.memory;
     const config = { memory: { ...policy, ...(options.limits === undefined ? {} : { formation: options.limits }),
+      ...(options.policyLimits === undefined ? {} : { limits: { ...policy.limits, ...options.policyLimits } }),
       taxonomy: { ...policy.taxonomy, kinds: { ...policy.taxonomy.kinds, values: [...policy.taxonomy.kinds.values, { id: "preference", label: "Preference" }] } },
       matrix: { default: { ...policy.matrix.default!, formation: options.formation ?? (implementation === undefined ? [] : ["run-end"] as const) } } } };
     const runtime = await createRuntime({ app: APP, host, config,
@@ -896,6 +900,80 @@ describe("memory-formation", () => {
         return { drafts: [{ ...draft(), evidence: [{ source: SOURCE, quote: "Use  pnpm\nin this repository." }] }] };
       } } });
       expect(await setup.runtime.memoryCandidates.form(command())).toMatchObject({ outcome: "completed", items: [{ outcome: "created" }] });
+    });
+    it("草稿条数、草稿字数与引文字数默认不设业务上限，由调用方按需声明（Decision 70）", async () => {
+      const longQuote = "Q".repeat(5000);
+      const longDraft = "D".repeat(1500);
+      const manySlots: readonly MemoryFormationSlot[] = Array.from({ length: 18 }, (_, i) => ({
+        id: `slot-${i}`, ...PROJECT, origin: "work.1", meta: slots[0]!.meta,
+      }));
+      const setup = await ready({
+        sourceText: longQuote,
+        policyLimits: { maxContentChars: 65536 },
+        extractor: { async extract(input) {
+          expect(input.limits.maxDrafts).toBeUndefined();
+          expect(input.limits.maxDraftChars).toBeUndefined();
+          expect(input.limits.maxQuoteChars).toBeUndefined();
+          return { drafts: manySlots.map((slot, i) => ({
+            slotId: slot.id,
+            text: i === 0 ? longDraft : `Fact ${i}`,
+            evidence: [{ source: SOURCE, quote: i === 0 ? longQuote : longQuote.slice(0, 300) }],
+          })) };
+        } },
+      });
+      const result = await setup.runtime.memoryCandidates.form({
+        operationId: "form-uncapped-1", trigger: "run-end", sources: [SOURCE], slots: manySlots,
+      });
+      expect(result.outcome).toBe("completed");
+      expect(result.items).toHaveLength(18);
+      expect(result.items.every((item) => item.outcome === "created")).toBe(true);
+      const stored = await setup.runtime.memoryCandidates.list(PROJECT);
+      expect(stored).toHaveLength(18);
+      const first = stored.find((one) => one.text === longDraft)!;
+      expect(first.meta.evidence?.[0]?.text).toBe(longQuote);
+      // Accepting and reading history preserve the long quote cleanly.
+      const accepted = await setup.runtime.memoryCandidates.accept(first.ref, { expectedVersion: 1, operationId: "accept-uncapped-1" });
+      expect(accepted.meta.evidence?.[0]?.text).toBe(longQuote);
+      const history = await setup.runtime.memory.history(accepted.ref);
+      expect(history?.revisions[0]?.meta.evidence?.[0]?.text).toBe(longQuote);
+
+      // When the caller explicitly sets formation caps, only drafts exceeding them are rejected individually.
+      const capped = await ready({
+        sourceText: longQuote,
+        limits: { maxDraftChars: 100, maxQuoteChars: 200 },
+        extractor: { async extract() {
+          return { drafts: [
+            { slotId: slots[0]!.id, text: "ok", evidence: [{ source: SOURCE, quote: longQuote.slice(0, 200) }] },
+            { slotId: slots[1]!.id, text: "x".repeat(101), evidence: [{ source: SOURCE, quote: longQuote.slice(0, 50) }] },
+          ] };
+        } },
+      });
+      const cappedDraft = await capped.runtime.memoryCandidates.form(command({ operationId: "form-capped-draft" }));
+      expect(cappedDraft.outcome).toBe("partial");
+      expect(cappedDraft.items).toEqual([
+        { slotId: slots[1]!.id, outcome: "rejected", code: "MEMORY_NOT_ACCEPTED" },
+        expect.objectContaining({ slotId: slots[0]!.id, outcome: "created" }),
+      ]);
+      const cappedQuote = await ready({
+        sourceText: longQuote,
+        limits: { maxQuoteChars: 200 },
+        extractor: { async extract() {
+          return { drafts: [
+            { slotId: slots[0]!.id, text: "ok", evidence: [{ source: SOURCE, quote: longQuote.slice(0, 200) }] },
+            { slotId: slots[1]!.id, text: "ok2", evidence: [{ source: SOURCE, quote: longQuote.slice(0, 201) }] },
+          ] };
+        } },
+      });
+      const cappedQuoteRes = await cappedQuote.runtime.memoryCandidates.form(command({ operationId: "form-capped-quote" }));
+      expect(cappedQuoteRes.outcome).toBe("partial");
+      expect(cappedQuoteRes.items).toEqual([
+        { slotId: slots[1]!.id, outcome: "rejected", code: "MEMORY_NOT_ACCEPTED" },
+        expect.objectContaining({ slotId: slots[0]!.id, outcome: "created" }),
+      ]);
+      // Caller-configured policy.limits.maxEvidenceText is also enforced on direct memory writes.
+      const cappedMeta = await ready({ policyLimits: { maxEvidenceText: 200 } });
+      await expect(cappedMeta.runtime.memory.write({ ...PROJECT, text: "x", origin: "o",
+        meta: { ...slots[0]!.meta, evidence: [{ kind: "said", text: "q".repeat(201) }] } })).rejects.toMatchObject({ code: "MEMORY_META_INVALID" });
     });
     it("真实两 Runtime 同槽竞争只留一份候选", async () => {
       const one = await ready(), two = await ready({ dir: one.dir });
@@ -1536,7 +1614,8 @@ describe("memory-platform", () => {
       expect(kept.meta.kind).toBe("preference");
       expect(kept.createdAtMs).toBeGreaterThan(0);
       expect((await failure(() => first.memory.write({ ...user, text: "x", origin: "o", meta: { mood: "happy" } as never }))).code).toBe("MEMORY_META_INVALID");
-      expect((await failure(() => first.memory.write({ ...user, text: "x", origin: "o", meta: { evidence: [{ kind: "said", text: "长".repeat(201) }] } }))).code).toBe("MEMORY_META_INVALID");
+      const longEvidence = await first.memory.write({ ...user, text: "长引文允许保存", origin: "o", meta: { evidence: [{ kind: "said", text: "长".repeat(201) }] } });
+      expect(longEvidence.meta.evidence?.[0]?.text).toHaveLength(201);
       expect((await failure(() => first.memory.write({ ...user, text: "x", origin: "o", meta: { approvedBy: { by: "model" } as never } }))).code).toBe("MEMORY_META_INVALID");
       const expired = await first.memory.write({ ...user, text: "周报九月底前发给王总", origin: "你说的", meta: { kind: "fact", expiresAtMs: Date.now() + 1000 } });
       clockOffset = 2000;

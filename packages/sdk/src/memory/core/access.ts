@@ -197,6 +197,7 @@ type MemoryAccessPolicy = ResolvedMemoryPolicy | ResolvedMemoryReadPolicy;
 export interface MemoryAccess {
   readonly contentLimits: MemoryContentLimits;
   readonly formationLimits: MemoryFormationLimits;
+  readonly maxEvidenceText?: number;
   readonly context: MemoryCallerContext | undefined;
   readonly readAction: "read" | "manage-read";
   readonly management: Readonly<{
@@ -528,6 +529,7 @@ export function createMemoryAccess(input: {
     context,
     contentLimits: input.policy?.contentLimits ?? DEFAULT_MEMORY_CONTENT_LIMITS,
     formationLimits: input.policy?.formationLimits ?? DEFAULT_MEMORY_FORMATION_LIMITS,
+    ...(input.policy?.maxEvidenceText === undefined ? {} : { maxEvidenceText: input.policy.maxEvidenceText }),
     readAction: context?.purpose === "management" ? "manage-read" : "read",
     management: Object.freeze({ binding: stableStringify({ appId: input.appId, context,
       policyVersion: input.policy?.version, taxonomyVersion: input.policy?.taxonomy.version }),

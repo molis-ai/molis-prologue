@@ -16,13 +16,17 @@ export interface MemoryFormationSlot {
 export interface MemoryFormationLimits {
   readonly maxSources: number;
   readonly maxSlots: number;
-  readonly maxDrafts: number;
+  /** Optional caller-owned cap on drafts per formation; omitted means no SDK draft-count cap beyond slots. */
+  readonly maxDrafts?: number;
   readonly maxSourceChars: number;
-  readonly maxDraftChars: number;
+  /** Optional caller-owned cap on one draft's text length; omitted means no SDK business cap (bounded by contentLimits). */
+  readonly maxDraftChars?: number;
+  /** Optional caller-owned cap on one evidence quote's length; omitted means no SDK 200-char business cap. */
+  readonly maxQuoteChars?: number;
   readonly timeoutMs: number;
 }
 export const DEFAULT_MEMORY_FORMATION_LIMITS: MemoryFormationLimits = Object.freeze({
-  maxSources: 32, maxSlots: 64, maxDrafts: 16, maxSourceChars: 32768, maxDraftChars: 1000, timeoutMs: 120000,
+  maxSources: 32, maxSlots: 64, maxSourceChars: 32768, timeoutMs: 120000,
 });
 export interface MemoryFormationInput {
   readonly operationId: string;
