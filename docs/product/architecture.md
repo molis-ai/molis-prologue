@@ -285,3 +285,79 @@ Agent 先基于读取到的内容生成变更提案和 Diff。Host 应用前验�
 - 抽象需要已有重复、第二实现或清楚的安全边界作为证据。
 - 发现需要改变 public Contract、owner 或安全语义时先更新本文，再实现。
 - 未阻塞当前主链的问题进入 later，不机会式扩大当前切片。
+
+---
+
+## 16. 限制前移细则、SDK 插件槽、三级装配与配置链
+
+本节承接根目录 [`AGENTS.md`](../../AGENTS.md) 下沉的详细架构细则，内容与长期行为约束保持 100% 一致。
+
+### 16.1 五条硬安全底线与限制前移（Shift-Left）细则
+
+SDK 执行笼仅用于硬守不可退让的五条硬安全底线（永不可配掉、不可被插件或消费 App 绕过）：
+
+1. **密钥只进不出（Secret Isolation）**：API Key、OAuth Token 与原生凭据留在原生 Host 钥匙串或同进程 Node Host 闭包中，永不进入 JavaScript 返回值、模型上下文、事件、日志、导出或报错；取消时立即清零飞行中 `useTokens`；MCP OAuth 令牌与模型密钥严格分槽。
+2. **Host 路径、SSRF 与命令注入边界（Host Hard Cage）**：`realpath` + `O_NOFOLLOW` 硬拦 `../` 与符号链接越根逃逸；硬保 `~/.ssh`、真私钥（非 `.pub`）、真实 `.env`（非 `.env.example`）与 `.git` 核心对象库；默认拦截云元数据 `169.254.169.254` 及未显式授权的内网探测，重定向逐跳复验且跨源剥认证头；命令执行严禁 `shell: true`，硬拦 `LD_*`/`DYLD_*`/`NODE_OPTIONS`/`RUBYOPT`/`PERL5OPT` 动态库注入与 `.`/相对 `PATH`；Git 技能安装保留 `SAFE_GIT_FLAGS`（`core.hooksPath=/dev/null`）；OAuth 仅回环回调 + `state`/PKCE。
+3. **不可逆外部写副作用单链与真未知不自动重放（Single Side-Effect Chain）**：修改外部世界的写动作统一走 `准备 → 策略 / 审批 → 执行 → 回执` 单链（钩子只能加严、改参重算指纹）；仅当确实存在已派出且回执真丢失的外部写副作用时才进入对账态，纯只读、问答过期、纯流式中断绝不推进对账态。
+4. **单一写主人、跨作用域隔离与取消 / 撤权零写入及迟到结果隔离**：跨 App / 跨项目 / 跨作用域存储强隔离；取消、撤权、停用或清除后立即阻断后续业务写盘；已终态、已取消或已换代的 Run 不被迟到模型帧、迟到工具观察或旧句柄改写；子代理与场景包默认继承父级与同作用域已启用能力（只禁止越权扩权与跨作用域，绝不静默清零父权或叠设二次白名单）。
+5. **指令与不可信数据来源分级（Instruction vs Data Trust Boundary）**：工具观察、外部网页、召回记忆、子代理结果与 MCP Resource/Prompt 保持不可信数据级，不提权为系统指令，模型永不自批正式记忆入库。
+
+五条底线之外的限制前移原则：
+
+- **宽容解析与开发期左移**：仅安全越界 `fail-closed`；非安全格式偏差、未知扩展字段、可选插件缺失、模型多传参数、单条损坏记录、超长文本优先宽容解析、白名单剥离、求交降级、安全夹紧截断、单条隔离跳过与合理默认值。面向开发者的契约规范前移至 TS 类型、构建期检查 CLI、静态 Lint 与开发期非阻断诊断。
+- **单机同进程信任假设**：不把同进程可信消费 App 当敌对攻击者（禁热路径原型/getter/未知键警察、对明文游标做加密认证、单次读多轮重复鉴权与盘重读、宽泛正则误杀正常开发文本或 SQL）。
+- **无业务低上限与非机械熔断**：除五条硬底线与 `L5` 真实物理/DoS 护栏（压缩炸弹比、ReDoS、栈深、POSIX 路径、V8 缓冲 / JS 32 位定时器、SQLite 锁等待、防 OOM）外，不设业务大小/条数/长度/速率硬顶与静默截断，**不对命令与查询设机械业务墙钟强杀、不因重复调用或连续失败自动中止 Run（如实写入上下文交模型与用户手动停止）、流中途断线自动重试默认上限 2 次（可配）、存盘可回看产物不占 512 MiB 运行时内存共用池**；凡会进入 `reconcile-required` 或锁定态的机制必须成对提供核销/自愈出口；删除与取消默认幂等。
+- **授权默认长期有效与薄三口收口**：除用户显式选 `once` 或手动撤销（即时触发 `onRevoked` 零后续写入）外，所有已授予权限与自然意图行为默认长期有效，跨 Run、跨会话、跨重启、跨升级与同 UUID 卸载重装均不清理、不设人工审批 TTL、不因无关环境/inode/分支/可选参数作废；`PluginInstaller.disable()` / `uninstall()` 严禁向权限层发出撤销长期授权的指令。跨时间执行（队列、停泊等待、后台任务、跨回合编排与记住规则）统一经极薄 `check / recordGrant / onRevoked` 对接消费 App `UnifiedPermissionService`，SDK 侧策略 Port 只做求值适配。
+- **唯一 UUID、无版本与去运行期 Schema 硬锁**：插件、场景包、技能、角色与工具统一用唯一 UUID `id` 识别并允许同名，彻底取消 SemVer、整数 `version`、`id@version` 键、草稿/发布双态锁及运行期签名/信任分级/摘要/扫描硬拒门；技能与角色只留最新版、保存即生效，修改权由消费 App 权限层控制；插件升级视作安装新 UUID 插件（按需通过可选 `supersedes` 轻迁移）；移除系统工具 `additionalProperties: false`、16 关键字白名单、`MCP_SHAPE_DRIFTED`、`strictFields` 及刚性 `schemaVersion`/`formatVersion` 拒读（仅留 Tauri Rust↔TS IPC 握手二进制不匹配防护）。
+- **反过度分类、同域默认有权与原语解耦**：`plugin/`、`scenario-pack/`、`skill/` 共享 `PackageSource` + `ToolRegistration`（最多带只读展示标签 `official`，零行为差异）；收敛为 2 态 `AgentMode`、1 套 `ApprovalPolicy`、3 态 `RuleEffect`、5 档 `EffectKind`（`read | local_write | exec | external_send | destructive`）、1 个 `subjectOf?(args)` 门、1 本 2 态 `ToolRegistry`、以可选 `rootRef` 取代 3 态 `workspace` 模式、Host 统一单一 SQLite WAL（废弃 `memoryStorageFormat: "indexed-v1"` 与 `.json.cas`）、单表 `MemoryRecord(status: "candidate" | "active" | "disabled")`；同作用域内已启用能力互调默认放行（`via: "scope_default"`，删 `effect-policy/core/rules.ts` 禁通配放行 `POLICY_RULE_INVALID` 与 `inputGlob` 锁）；子代理/分叉/技能/`code-mode` 默认继承父级已授权能力。SDK 仅定义执行、`AbortSignal`、流式/分块、游标分页与事件原语，绝不硬编码刷新/轮询策略、业务限额或针对特定消费 App 插件的特例分支。
+- **废除机械行数与文件数硬锁（`D-59`）**：退役 `scripts/quality-ratchet.mjs` 的 800/150/300 行机械行数棘轮与 `packages/sdk/test/live-tree.test.ts` 对 `composition/core` 40 文件 / 13,500 行的机械硬锁（以及扫中文注释、文档表格字数与重复符号表的形式主义测试）；静态与结构守卫只保留真正防退化的架构与安全不变量——跨模块禁 deep import、层依赖方向、Tarjan SCC 无环、领域层确定性时钟/随机源、Host 副作用单链（`host-call-sites`）、TS↔Rust IPC/ACL 契约（`tauri-contract`）、公开 API 唯一快照（`scripts/public-api.mjs`）以及增量改动文件上的类型安全计数（`explicit-any` / `as unknown as` / `@ts-ignore`）。
+
+### 16.2 插件槽形态与当前落地状态
+
+「插件」一词区分三件事：**槽（slot）**（装配时替换一段执行逻辑，槽名闭集 `SLOT_NAMES`，`impl` 类型编译期由 `SlotImplementations` 约束）、模块内 `plugin/`（内置可替换实现落点）、`plugin/` 模块（App 扩展包声明式清单与工具贡献合同）。
+
+| 槽 | 状态 |
+|---|---|
+| `host` | ✅ 经 `createRuntime({ host })` 注入（不放入面向 App 的 `slots` 闭集，消除 `ASSEMBLED_ONLY_SLOTS` 矛盾与 `resolvePreset` 死 `disable[]` 参数） |
+| `model-protocol` | ✅ `slots[…].impl` 收一串 adapter；自带的盖掉同名内置，新协议名直接加一条；目录就绪按实际装配算 |
+| `tool-executor` | ✅ Runtime 级默认 + `startAgentRun({ runTool })` 按次覆盖——三级依次让位 |
+| `guardrail` | ✅ 收一串护栏；提供可选官方默认件 `createTermGuardrail({ name, terms })`（词由 App 给）；超时可配且支持 `warn-and-continue`（`D-46`）；显式 `disabled` 或未挂时调用为零 |
+| `hook-transport` | ✅ 收一份 `HookBus`；钩子只能加严，关掉不回落；事后观测 Hook 默认异步非阻塞不杀业务（`D-52`） |
+| `context-pack` | ✅ 收一份打包；换的是装什么，不是能不能装 |
+| `agent-loop` | ✅ 收一份 `AgentLoop`；入参分五组（往哪儿发 / 发什么 / 活谁干 / 谁在拦 / 结果往哪儿走） |
+| `context-compaction` | ✅ 收一份 `ContextCompactor`（循环与分支摘要共用）；提供可选默认件 `createSameModelCompactor({ sessions, target })`（`D-46`）；窗口可容纳时压缩偶发抖动默认不杀 Run（`continueWhenCompactionFails` 默认 `true`） |
+| `collaboration` | ✅ 收一份 `SessionControlSurface`；关掉不回落，未接时 7 个 `session-*` 报 `TOOL_UNAVAILABLE` |
+| `document-parser` | ✅ 收一串 `DocumentParser`；提供可选默认件 `createBasicTextDocumentParser()`（`D-46`；经 Runtime 槽暂不可达 `.txt`/`.md`/`.json`，需 Host 后缀映射，见 `docs/slices/slimming-batch-113-work-swap/not-done.md`） |
+| `exporter` | ✅ 收一份 `AuditExporter`；送出前再脱敏一遍，炸了只记 `exporter-failed` 不改业务结果；内置 `createLineExporter` 仅做 JSONL 序列化 |
+| `memory-extractor` | ✅ 记忆策略活对象；只从授权有界材料产出候选草稿，不写库、不批准（见 `docs/slices/memory-strategy.md`） |
+| `memory-recaller` | ✅ 记忆策略活对象；只走授权候选窄口，返回 canonical ref/version；硬过滤、状态复核、token 与最终回执归 SDK |
+
+- SDK 提供可选官方标准默认件包（`D-46`：`createSameModelCompactor`、`createBasicTextDocumentParser`、`createLocalMemoryAuthority`、`createTermGuardrail`），由 App 按需装配或逐槽覆盖；安全硬底线与显式 `disabled` 槽永不静默回落。
+- 不做全局可变注册表；槽实现换不掉笼子（`tool-executor` 替换执行方式，不绕过副作用单链）。
+
+### 16.3 三级装配与每 Run 冻结
+
+| 层 | 谁定 | 何时冻 | 装什么 |
+|---|---|---|---|
+| Runtime | App 装配 | `createRuntime` 时 | Host、协议 adapter、硬边界、组织与项目地板 |
+| Session | 场景包 | 每个 Run 开跑时快照 | 声明式包标识（仅 `packId`，无 `packVersion`）、配置、工具与技能名单、规则 |
+| Run | 当次覆盖 | 开跑即冻 | 一次性替换，例如 `runTool` |
+
+- `sessions.create({ pack, executors })` 将场景包 `config` 接入配置链，贡献的工具进同一本 2 态 `ToolRegistry`（`active | disabled`），可见性在开跑时求交；换装只对下一个 Run 生效。
+- **声明可落盘，活对象靠解析器恢复（`D-48`）**：场景包仅落盘 `packId` 与配置覆盖，重启后经 `packResolver` 自动还原；单个执行器不可用仅标对应工具 `unavailable`，不拖垮会话打开。
+- **废除永久进程墓碑与形状/版本失效锁（`D-48`）**：持久授权锚定 `(scope, subject_id, capability)` 与稳定 `toolName`，可选参数增加、热重装或同 UUID 重装不作废既有批准（仅风险跨越硬底线时重新过门），注销后允许重新注册。
+- **以可选 `rootRef` 取代三态 `workspace` 模式**：传 `rootRef` 启用本机工作区文件/命令能力，省略时仅工作区工具不可用，Skill/MCP/Sources/Artifacts/场景包/动态工具/`runTool`/子代理照常可用。
+
+### 16.4 按模块分组的配置树与优先级链
+
+所有阈值统一收口到 `createRuntime({ config })` 下按模块分组（`context` / `tool` / `agent` / `host` / `resource` / `orchestration` / `delivery` / `model`），顶层只留实现注入（`host`、`vectorRecall`）、策略与权限 Port（`rules` / `approvalPolicy` / `permissions`）及 `slots` / `preset` / `audit`。
+
+- **默认值归各模块**（`DEFAULT_*`，装配根 `composition/core/config.ts` 只挂引用不抄数字）；默认值面向真实交互与编码放宽（`D-50`：`agent.maxTurns` 默认 `20`、`tool.maxTimeoutMs` 默认 `180_000`、`leaseWaitMs` 默认 `500`），单次请求超限时自动夹紧并记开发期诊断而非拒跑。
+- **优先级链（无例外）**：`硬边界 › 组织与项目地板 › App 显式 config › 场景包 config › 模块默认`。
+
+### 16.5 每个模块开工前必答四问（写入模块 README「可配与可换」与短合同）
+
+1. 这个模块有没有一段执行逻辑，第二家 App 或另一个场景几乎一定要换掉？有则对应已有槽，闭集无对应槽则提规格变更。
+2. 哪些阈值、清单、档位是当前场景习惯而非语义本身？（判断尺：**换一个场景这个数会不会变？**会变则进 `config.<模块>`。）
+3. 哪几样绝对不能配掉？（硬敏感名单、副作用单链、Host 路径/SSRF 边界、导出脱敏等；系统工具名单属可装配清单，不作为硬笼锁死。）
+4. 人在界面上能改的是哪几样？（归消费 App UI，SDK 只收决定结果。）
