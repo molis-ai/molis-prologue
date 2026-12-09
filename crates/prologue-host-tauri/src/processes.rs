@@ -1171,6 +1171,9 @@ impl Processes {
                         clear_running_pid();
                     }
                     Ok(None) => {}
+                    // `try_wait()` 底层 `waitpid(..., WNOHANG)` 不自动重试 `EINTR`：
+                    // 并发 `SIGCHLD` 打断时必须重试，避免漏收退出码并留下僵尸子进程。
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
                     Err(_) => {
                         clear_running_pid();
                         break;
