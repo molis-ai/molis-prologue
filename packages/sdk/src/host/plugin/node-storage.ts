@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { assertStorageSegment, type HostStorage, type StorageCommitInput, type StorageListPage, type StorageObservationReader, type StorageRecord } from "../core/storage-contract.js";
 import { DAMAGED, decodeEnvelope, NodeRecords, storageFailure, type RecordsTransaction, type StoredEnvelope } from "./node-records.js";
-import { AuthenticatedEnvelopes, createObservationReader, decryptStoredBody, DEFAULT_OBSERVATION_CACHE, toStorageRecord,
+import { AuthenticatedEnvelopes, createObservationReader, decryptStoredBody, DEFAULT_OBSERVATION_CACHE, storageRecordAad, toStorageRecord,
   type NodeObservationCacheOptions } from "./node-storage-observations.js";
 
 const KEY_FILE = "storage.key";
@@ -66,9 +66,9 @@ export class NodeStorage implements HostStorage {
     const held = this.read(input.kind, input.id);
     if (held?.secure === undefined) throw createPrologueError("STORAGE_NOT_FOUND", "This record has no encrypted body.");
     try {
-      return decryptStoredBody(held.secure, this.secretKey());
+      return decryptStoredBody(held.secure, this.secretKey(), input.kind, input.id, held.version);
     } catch {
-      // 认证标签对不上就是内容被改过或密钥不对。不返回半截数据。
+      // 认证标签对不上就是内容被改过、行被调包或密钥不对。不返回半截数据。
       throw createPrologueError("STORAGE_ENCRYPTION_UNAVAILABLE", "The encrypted body did not authenticate against the Host key.");
     }
   }
@@ -94,6 +94,7 @@ export class NodeStorage implements HostStorage {
     // 加密在提交路径里，不是可选装饰：这一步失败就整次提交失败。
     const iv = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", this.secretKey(), iv);
+    cipher.setAAD(storageRecordAad(input.kind, input.id, base.version));
     const body = Buffer.concat([cipher.update(input.secureBody), cipher.final()]);
     return { ...base, secure: { iv: iv.toString("base64"), tag: cipher.getAuthTag().toString("base64"), body: body.toString("base64") } };
   }

@@ -726,8 +726,11 @@ export function createMemoryHost(
       if (typeof input.path !== "string" || input.path.trim().length < 1) {
         throw createPrologueError("RUNTIME_OPTIONS_INVALID", "path is required.");
       }
+      if (input.id !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/.test(input.id)) {
+        throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Root id must be a non-empty safe identifier.");
+      }
       rootId = "root-1";
-      return { ref: mintRef("authorized-root", rootId), displayName: "fixture" };
+      return { ref: mintRef("authorized-root", rootId), displayName: "fixture", durableKey: input.id ?? "root-1" };
     },
     async listDir(input) {
       const prefix = relativeKey(input.rootRef, input.path);

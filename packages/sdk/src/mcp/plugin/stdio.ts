@@ -842,18 +842,28 @@ export async function openMcpStdio(input: {
     invokeMcpSyncCheck(initLease?.assertCurrent);
     await input.port.writeInteractive({ sessionId: opened.sessionId, text: initializedNotification() });
     initLease?.onDispatched?.();
-    const listed = hello.capabilities.tools === false
-      ? { tools: [], dropped: 0 }
-      : readToolList(
-          await request((id) => listToolsRequest(id), handshakeControl),
+    const maxListPages = clampListPages(input.spec.maxListPages);
+    const listedTools: McpToolSpec[] = [];
+    if (hello.capabilities.tools !== false) {
+      const seenCursors = new Set<string>();
+      let cursor: string | undefined;
+      for (let page = 0; page < maxListPages; page += 1) {
+        const one = readToolList(
+          await request((id) => listToolsRequest(id, cursor), handshakeControl),
           input.spec.trustReadOnlyHint === true,
         );
+        listedTools.push(...one.tools);
+        if (one.nextCursor === undefined || seenCursors.has(one.nextCursor)) break;
+        seenCursors.add(one.nextCursor);
+        cursor = one.nextCursor;
+      }
+    }
     ready = true;
     return {
-      tools: listed.tools,
+      tools: Object.freeze(listedTools),
       serverName: hello.serverName,
       capabilities: hello.capabilities,
-      maxListPages: clampListPages(input.spec.maxListPages),
+      maxListPages,
       trustReadOnlyHint: input.spec.trustReadOnlyHint === true,
       request,
       close,

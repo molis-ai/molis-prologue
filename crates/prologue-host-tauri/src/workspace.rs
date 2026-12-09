@@ -32,7 +32,7 @@ const HARD_SENSITIVE: [&str; 15] = [
 
 /// 这条路径有没有一段撞在硬敏感名单上。和 JS 侧 `hitsHardSensitive` 同一条判据：`.env.<环境>` 算、模板
 /// （`.example` / `.sample` / `.template`）不算；`.pem` 算，公认的公开证书名和名字带 `pub` 的不算。
-fn hits_hard_sensitive(parts: &[&str]) -> bool {
+pub(crate) fn hits_hard_sensitive(parts: &[&str]) -> bool {
     parts.iter().any(|raw| {
         let part = raw.to_lowercase();
         if part.starts_with(".env.") {
@@ -248,6 +248,8 @@ pub struct WorkspaceGrant {
     #[serde(rename = "ref")]
     pub root_ref: ExactRef,
     pub display_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub durable_key: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -296,10 +298,48 @@ pub struct WorkspaceBytes {
     pub media_type: Option<String>,
 }
 
+fn is_safe_root_id(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    if bytes.is_empty() || bytes.len() > 128 {
+        return false;
+    }
+    if !bytes[0].is_ascii_alphanumeric() {
+        return false;
+    }
+    bytes[1..]
+        .iter()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(*b, b'.' | b'_' | b'~' | b'-'))
+}
+
+fn stable_root_id(canonical: &Path, explicit_id: Option<&str>) -> Result<String, HostError> {
+    if let Some(id) = explicit_id {
+        if !is_safe_root_id(id) {
+            return Err(HostError::new(
+                "RUNTIME_OPTIONS_INVALID",
+                "Root id must be a non-empty safe identifier.",
+            ));
+        }
+        return Ok(id.to_owned());
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(canonical.to_string_lossy().as_bytes());
+    let digest = format!("{:x}", hasher.finalize());
+    Ok(format!("root-{}", &digest[..32]))
+}
+
 /// 签发一份授权根。IPC `workspace_authorize` 和公开 `authorize_workspace`
-/// 都走这里，共用调用方给的那张根表。
+/// 都走这里，共用调用方给的那张根表。不传 `id` 时按规范路径派生跨重启/跨进程一致的稳定 id。
 pub fn authorize(
     path: String,
+    roots: &Mutex<HashMap<String, PathBuf>>,
+) -> Result<WorkspaceGrant, HostError> {
+    authorize_with_id(path, None, roots)
+}
+
+/// 同 [`authorize`]，允许调用方显式指定稳定 `id`（`RT-NEW-01` / `V-P0-05`）。
+pub fn authorize_with_id(
+    path: String,
+    explicit_id: Option<&str>,
     roots: &Mutex<HashMap<String, PathBuf>>,
 ) -> Result<WorkspaceGrant, HostError> {
     if path.trim().is_empty() {
@@ -317,18 +357,20 @@ pub fn authorize(
         ));
     }
     assert_not_host_dir(&canonical)?;
-    let id = format!("root-{}", Uuid::new_v4());
+    let handle_id = format!("root-{}", Uuid::new_v4());
+    let durable_key = stable_root_id(&canonical, explicit_id)?;
     let mut map = roots
         .lock()
         .map_err(|_| HostError::new("WORKSPACE_READ_FAILED", "Host state is poisoned."))?;
-    map.insert(id.clone(), canonical.clone());
+    map.insert(handle_id.clone(), canonical.clone());
     Ok(WorkspaceGrant {
         root_ref: ExactRef {
             kind: "authorized-root".to_string(),
-            id,
+            id: handle_id,
             revision: 1,
         },
         display_name: safe_name(&canonical),
+        durable_key: Some(durable_key),
     })
 }
 
@@ -643,83 +685,118 @@ pub(crate) fn resolve_inside_for_removal(root: &Path, path: &str) -> Result<Path
     Ok(target)
 }
 
+/// 逐段向前用 `symlink_metadata` 走过路径每一段，而不是先 `exists()` 再向上回溯：
+/// 任何中间或尾部的悬空符号链接、循环链接或指向根外的符号链接都在这里立刻被拦住（`V-P0-03`）。
+fn walk_components(root: &Path, normalized: &str, access: Access) -> Result<PathBuf, HostError> {
+    if normalized == "." {
+        let canonical = fs::canonicalize(root).map_err(|_| {
+            HostError::new(
+                "ROOT_PATH_DENIED",
+                "Authorized root is no longer accessible.",
+            )
+        })?;
+        if !inside(root, &canonical) {
+            return Err(HostError::new(
+                "ROOT_PATH_DENIED",
+                "Path is outside the authorized root.",
+            ));
+        }
+        assert_canonical_unprotected(root, &canonical, access)?;
+        return Ok(canonical);
+    }
+    let segments: Vec<&str> = normalized.split('/').collect();
+    let joined = root.join(normalized);
+    let mut cur = root.to_path_buf();
+    for (index, segment) in segments.iter().enumerate() {
+        let next = cur.join(segment);
+        match fs::symlink_metadata(&next) {
+            Ok(meta) => {
+                if meta.file_type().is_symlink() {
+                    let target = fs::canonicalize(&next).map_err(|_| {
+                        HostError::new("ROOT_PATH_DENIED", "Path is outside the authorized root.")
+                    })?;
+                    if !inside(root, &target) {
+                        return Err(HostError::new(
+                            "ROOT_PATH_DENIED",
+                            "Path is outside the authorized root.",
+                        ));
+                    }
+                    assert_not_host_dir(&target)?;
+                    let mut projected = target.clone();
+                    for rest in &segments[index + 1..] {
+                        projected.push(rest);
+                    }
+                    assert_canonical_unprotected(root, &projected, access)?;
+                    // 写路径保留末段符号链接路径本身，让 `mutation.rs` 的 `O_NOFOLLOW` 能按 `ROOT_PATH_DENIED` 拒掉。
+                    cur = if access == Access::Write && index + 1 == segments.len() {
+                        next
+                    } else {
+                        target
+                    };
+                } else {
+                    assert_not_host_dir(&next)?;
+                    cur = next;
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                let mut final_path = cur.clone();
+                for rest in &segments[index..] {
+                    final_path.push(rest);
+                }
+                assert_canonical_unprotected(root, &final_path, access)?;
+                assert_not_host_dir(&joined)?;
+                return if access == Access::Read {
+                    Err(HostError::new("ROOT_NOT_FOUND", "Path was not found."))
+                } else {
+                    Ok(final_path)
+                };
+            }
+            Err(error) if is_not_a_directory(&error) => {
+                return if access == Access::Read {
+                    Err(HostError::new("ROOT_NOT_FOUND", "Path was not found."))
+                } else {
+                    Err(HostError::new(
+                        "ROOT_PATH_DENIED",
+                        "Path is outside the authorized root.",
+                    ))
+                };
+            }
+            Err(_) => {
+                return Err(HostError::new(
+                    "ROOT_PATH_DENIED",
+                    "Path is outside the authorized root.",
+                ));
+            }
+        }
+    }
+    if access == Access::Read
+        || !fs::symlink_metadata(&cur)
+            .map(|meta| meta.file_type().is_symlink())
+            .unwrap_or(false)
+    {
+        assert_canonical_unprotected(root, &cur, access)?;
+    }
+    Ok(cur)
+}
+
+fn is_not_a_directory(error: &std::io::Error) -> bool {
+    if error.kind() == std::io::ErrorKind::NotADirectory {
+        return true;
+    }
+    #[cfg(unix)]
+    if error.raw_os_error() == Some(libc::ENOTDIR) {
+        return true;
+    }
+    false
+}
+
 /// 同 [`resolve_for_write`]，根已经在手里（命令的路径操作数按它核）。
 pub(crate) fn resolve_inside_for_write(root: &Path, path: &str) -> Result<PathBuf, HostError> {
-    let root = root.to_path_buf();
     let normalized = normalize_relative(path, Access::Write)?;
     if normalized == "." {
-        return Ok(root);
+        return Ok(root.to_path_buf());
     }
-    let joined = root.join(&normalized);
-
-    // `joined` 本身已存在时直接核它本身——只核最近已存在祖先的话，
-    // 最后一段是链向根外的符号链接目录会被放过（与 Node 侧同一处，
-    // 见 `NodeWorkspace.resolveForWrite`）。
-    match joined.canonicalize() {
-        Ok(canonical) => {
-            if canonical != root && !canonical.starts_with(&root) {
-                return Err(HostError::new(
-                    "ROOT_PATH_DENIED",
-                    "Path is outside the authorized root.",
-                ));
-            }
-            assert_canonical_unprotected(&root, &canonical, Access::Write)?;
-            return Ok(joined);
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            // Dangling symlink: `symlink_metadata` succeeds even when target doesn't exist.
-            if fs::symlink_metadata(&joined)
-                .map(|meta| meta.file_type().is_symlink())
-                .unwrap_or(false)
-            {
-                return Err(HostError::new(
-                    "ROOT_PATH_DENIED",
-                    "Path is outside the authorized root.",
-                ));
-            }
-            // 不存在：下面走祖先核（新建深路径仍可用）。
-        }
-        Err(_) => {
-            // 不是“不存在”，而是解不开：朝关着的方向错。
-            return Err(HostError::new(
-                "ROOT_PATH_DENIED",
-                "Path is outside the authorized root.",
-            ));
-        }
-    }
-
-    let mut probe = joined.clone();
-    loop {
-        let Some(up) = probe.parent().map(|p| p.to_path_buf()) else {
-            return Err(HostError::new(
-                "ROOT_PATH_DENIED",
-                "Path is outside the authorized root.",
-            ));
-        };
-        if up == probe {
-            return Err(HostError::new(
-                "ROOT_PATH_DENIED",
-                "Path is outside the authorized root.",
-            ));
-        }
-        probe = up;
-        if probe.exists() {
-            break;
-        }
-    }
-    let anchor = probe
-        .canonicalize()
-        .map_err(|_| HostError::new("ROOT_PATH_DENIED", "Path is outside the authorized root."))?;
-    if anchor != root && !anchor.starts_with(&root) {
-        return Err(HostError::new(
-            "ROOT_PATH_DENIED",
-            "Path is outside the authorized root.",
-        ));
-    }
-    assert_canonical_unprotected(&root, &anchor, Access::Write)?;
-    // 按完整路径判（还没建出来的那几段原样接上）：Host 的存储目录还没建出来时，往它里面写也拒。
-    assert_not_host_dir(&joined)?;
-    Ok(joined)
+    walk_components(root, &normalized, Access::Write)
 }
 
 /// 命令的本地脚本（`./scripts/test.sh`、`node_modules/.bin/tsc`）：**按读的规则**在根里找、必须已存在、
@@ -814,37 +891,7 @@ fn assert_canonical_unprotected(
 
 fn resolve_path(root: &Path, relative: &str, access: Access) -> Result<PathBuf, HostError> {
     let normalized = normalize_relative(relative, access)?;
-    let joined = if normalized == "." {
-        root.to_path_buf()
-    } else {
-        root.join(normalized)
-    };
-    match fs::canonicalize(&joined) {
-        Ok(canonical) => {
-            if !inside(root, &canonical) {
-                return Err(HostError::new(
-                    "ROOT_PATH_DENIED",
-                    "Path is outside the authorized root.",
-                ));
-            }
-            assert_canonical_unprotected(root, &canonical, access)?;
-            Ok(canonical)
-        }
-        Err(_) => {
-            if let Some(parent) = joined.parent()
-                && let Ok(parent_canon) = fs::canonicalize(parent)
-            {
-                if !inside(root, &parent_canon) {
-                    return Err(HostError::new(
-                        "ROOT_PATH_DENIED",
-                        "Path is outside the authorized root.",
-                    ));
-                }
-                assert_not_host_dir(&parent_canon)?;
-            }
-            Err(HostError::new("ROOT_NOT_FOUND", "Path was not found."))
-        }
-    }
+    walk_components(root, &normalized, access)
 }
 
 fn normalize_relative(relative: &str, access: Access) -> Result<String, HostError> {

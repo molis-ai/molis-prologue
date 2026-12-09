@@ -57,30 +57,130 @@ export function assertNamedCommand(limits: MutationLimits, command: string): voi
 export function isNamedCommand(named: readonly string[] | undefined, command: string): boolean {
   if (named === undefined) return true;
   const normalized = command.trim().replace(/\s+/g, " ");
-  // 只读名单里的 git 也能写盘或跑仓库配的驱动：`--output=<文件>`、`--ext-diff`、`--textconv`。见 `readOnlyArgv`。
-  if (normalized.split(" ").some(writesFromReadOnly)) return false;
-  return named.some((one) => one.endsWith("$")
-    ? normalized === one.slice(0, -1).trim()
-    : normalized === one || normalized.startsWith(`${one} `));
+  let argTokens: readonly string[] | undefined;
+  for (const one of named) {
+    if (one.endsWith("$")) {
+      if (normalized === one.slice(0, -1).trim()) {
+        argTokens = [];
+        break;
+      }
+    } else if (normalized === one) {
+      argTokens = [];
+      break;
+    } else if (normalized.startsWith(`${one} `)) {
+      const rest = normalized.slice(one.length).trim();
+      argTokens = rest.length === 0 ? [] : rest.split(" ");
+      break;
+    }
+  }
+  if (argTokens === undefined) return false;
+  const executable = normalized.split(" ")[0] ?? "";
+  return !argTokens.some((token) => unsafeReadOnlyArg(executable, token));
 }
 
-/** 这一个参数会不会让一条「查看类」命令写盘或跑外部程序。 */
-function writesFromReadOnly(token: string): boolean {
-  return token === "--output" || token.startsWith("--output=") || token === "--ext-diff" || token === "--textconv";
+/**
+ * 判一个路径值会不会跳出授权根：绝对路径（`/`、`\`、盘符）、家目录（`~` / `~/`）或 `..` 路径段。
+ *
+ * **绝不全串禁 `..` 或 `~`**：`git diff main..HEAD`、`A...B`、`origin/main..HEAD` 与 `HEAD~1`
+ * 都是正常的 Git 修订范围，既不是 `..` 路径段也不是 `~/` 家目录。
+ */
+function isEscapingPathValue(value: string): boolean {
+  if (value.length === 0) return false;
+  if (
+    value.startsWith("/") ||
+    value.startsWith("\\") ||
+    /^[A-Za-z]:[\\/]/.test(value) ||
+    value.startsWith("file://")
+  ) {
+    return true;
+  }
+  if (value === "~" || value.startsWith("~/") || value.startsWith("~\\")) {
+    return true;
+  }
+  return value.split(/[\\/]/).includes("..");
+}
+
+/** Git 接受长开关的唯一前缀缩写（如 `--outp=`、`--ext-d`、`--textc`、`--no-ind`），按前缀一起拦。 */
+const GIT_BLOCKED_LONG_FLAG_PREFIXES: readonly { readonly full: string; readonly minLen: number }[] = [
+  { full: "--output", minLen: 3 },
+  { full: "--ext-diff", minLen: 4 },
+  { full: "--textconv", minLen: 7 },
+  { full: "--no-index", minLen: 6 },
+  { full: "--git-dir", minLen: 5 },
+  { full: "--work-tree", minLen: 6 },
+  { full: "--exec-path", minLen: 6 },
+  { full: "--config", minLen: 5 },
+];
+
+/** 纯展示/筛选模式开关：其 `=` 后面的值不是文件路径（如 `--format=%H`、`--pretty=format:%s`）。 */
+const GIT_NON_PATH_VALUE_FLAGS: ReadonlySet<string> = new Set([
+  "--format",
+  "--pretty",
+  "--grep",
+  "--author",
+  "--committer",
+]);
+
+/** 这一个参数会不会让一条「查看类」命令写盘、越根读盘或调外部程序。 */
+function unsafeReadOnlyArg(executable: string, token: string): boolean {
+  if (token === "--") return false;
+  if (token.startsWith("--")) {
+    const eq = token.indexOf("=");
+    const flag = eq < 0 ? token : token.slice(0, eq);
+    const val = eq < 0 ? undefined : token.slice(eq + 1);
+    if (
+      executable === "git" &&
+      GIT_BLOCKED_LONG_FLAG_PREFIXES.some(({ full, minLen }) => flag.length >= minLen && full.startsWith(flag))
+    ) {
+      return true;
+    }
+    if (val !== undefined && !GIT_NON_PATH_VALUE_FLAGS.has(flag) && isEscapingPathValue(val)) {
+      return true;
+    }
+    return false;
+  }
+  if (token.startsWith("-") && token !== "-") {
+    // `git diff -O<orderfile>` 会按给定路径读任意文件；带越根值的短开关同样挡住。
+    if (executable === "git" && (token === "-O" || token.startsWith("-O"))) {
+      return true;
+    }
+    if (token.length > 2 && isEscapingPathValue(token.slice(2))) {
+      return true;
+    }
+    return false;
+  }
+  if (isEscapingPathValue(token)) {
+    return true;
+  }
+  if (executable === "git") {
+    const colon = token.indexOf(":");
+    if (colon >= 0 && isEscapingPathValue(token.slice(colon + 1))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** 会走 diff 驱动的那几个 git 子命令：仓库配置的 `diff.external` / textconv 默认就会被它们调起来。 */
 const GIT_DIFF_SUBCOMMANDS: ReadonlySet<string> = new Set(["diff", "log", "show"]);
 
+/** 只读模式下为所有 git 命令前置的安全配置：关掉仓库可配的 fsmonitor 与 hooks。 */
+const READ_ONLY_GIT_SAFE_FLAGS: readonly string[] = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"];
+
 /**
- * 只读模式下真正交给 Host 的 argv。名单核过之后，`git diff` / `log` / `show` 一律在子命令后面补上
- * `--no-ext-diff --no-textconv`：仓库自己配的外部 diff 与 textconv 驱动默认就会跑，光拒显式参数挡不住它们
- * （显式的 `--ext-diff` / `--textconv` / `--output*` 在 `isNamedCommand` 里已经拒了，补上的这两个不会被后面的覆盖）。
+ * 只读模式下真正交给 Host 的 argv。名单核过之后：
+ * - 所有 `git` 只读命令（含 `git status` / `diff` / `log` / `show`）一律前置
+ *   `-c core.fsmonitor=false -c core.hooksPath=/dev/null`，阻止不受信任仓库借配置执行命令；
+ * - `git diff` / `log` / `show` 另在子命令后面补上 `--no-ext-diff --no-textconv`，挡住仓库自配的外部 diff 与 textconv 驱动
+ *   （显式的 `--ext-diff` / `--textconv` / `--output*` / `--no-index` 及其缩写已在 `isNamedCommand` 里拒掉）。
  * 不在只读模式（名单是 `undefined`）就原样返回。
  */
 export function readOnlyArgv(limits: MutationLimits, executable: string, argv: readonly string[]): readonly string[] {
-  if (limits.diagnosticCommands === undefined || executable !== "git" || !GIT_DIFF_SUBCOMMANDS.has(argv[0] ?? "")) return argv;
-  return [argv[0]!, "--no-ext-diff", "--no-textconv", ...argv.slice(1)];
+  if (limits.diagnosticCommands === undefined || executable !== "git") return argv;
+  if (GIT_DIFF_SUBCOMMANDS.has(argv[0] ?? "")) {
+    return [...READ_ONLY_GIT_SAFE_FLAGS, argv[0]!, "--no-ext-diff", "--no-textconv", ...argv.slice(1)];
+  }
+  return [...READ_ONLY_GIT_SAFE_FLAGS, ...argv];
 }
 
 /**

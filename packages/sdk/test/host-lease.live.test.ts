@@ -152,7 +152,7 @@ describe("补丁那一侧真的用上了租约", () => {
     // 另一个「窗口」先占住同一条路径。
     const other = createNodeHost({ storageRoot: store });
     await other.acquireLease({
-      resource: `patch:${grant.ref.id}:a.ts`,
+      resource: `patch:${grant.durableKey ?? grant.ref.id}:a.ts`,
       ttlMs: 60_000,
     });
 

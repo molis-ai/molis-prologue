@@ -17,7 +17,7 @@ import { constants as bufferConstants } from "node:buffer";
 import { open as openAsync, type FileHandle } from "node:fs/promises";
 import { createHash, randomBytes } from "node:crypto";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import { createPrologueError, hitsHardSensitive, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { armBoundedTimeout, createPrologueError, hitsHardSensitive, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { isSkippedDir, normalizeRelativePath, protectedPathError, protectedSegmentOf, type PathAccess } from "../core/workspace-path.js";
 import type { WorkspaceEntry, WorkspaceGrant, WorkspaceMatch } from "../core/contract.js";
 
@@ -31,6 +31,18 @@ const MAX_SEARCH_FILE = 2 * 1024 * 1024;
 const EXCERPT = 200;
 /** 流式算摘要时一次从句柄读多少。只是读的步子，不是上限。 */
 const STREAM_CHUNK = 1024 * 1024;
+
+const SAFE_ROOT_ID = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/;
+
+function stableRootId(canonical: string, explicitId?: string): string {
+  if (explicitId !== undefined) {
+    if (!SAFE_ROOT_ID.test(explicitId)) {
+      throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Root id must be a non-empty safe identifier.");
+    }
+    return explicitId;
+  }
+  return `root-${createHash("sha256").update(canonical).digest("hex").slice(0, 32)}`;
+}
 
 function authorizedDirectory(path: string, requireCanonical: boolean): string {
   if (typeof path !== "string" || path.trim().length < 1) {
@@ -84,14 +96,16 @@ export class NodeWorkspace {
     }
   }
 
-  authorize(path: string, requireCanonical = false): WorkspaceGrant {
+  authorize(path: string, requireCanonical = false, id?: string): WorkspaceGrant {
     const canonical = authorizedDirectory(path, requireCanonical);
     this.assertNotHostDir(canonical);
-    const id = `root-${randomBytes(16).toString("hex")}`;
-    this.roots.set(id, canonical);
+    const handleId = `root-${randomBytes(16).toString("hex")}`;
+    const durableKey = stableRootId(canonical, id);
+    this.roots.set(handleId, canonical);
     return {
-      ref: mintRef("authorized-root", id),
+      ref: mintRef("authorized-root", handleId),
       displayName: safeName(canonical),
+      durableKey,
     };
   }
 
@@ -377,57 +391,91 @@ export class NodeWorkspace {
     return target;
   }
 
+  /**
+   * 逐段向前走（`lstatSync`），而不是先 `existsSync` 再向上回溯：
+   * 只要路径中间任何一段是**悬空符号链接**或**指向根外的符号链接**，在这一步立刻被 `lstatSync` 抓住并拒掉，
+   * 绝不会因为 `existsSync` 跟随链接返回 `false` 而绕过中间链接检查（`V-P0-03`）。
+   */
+  private walkComponents(root: string, normalized: string, access: PathAccess): string {
+    if (normalized === ".") {
+      let canonicalRoot: string;
+      try {
+        canonicalRoot = realpathSync(root);
+      } catch {
+        throw createPrologueError("ROOT_PATH_DENIED", "Authorized root is no longer accessible.");
+      }
+      assertInsideAndUnprotected(root, canonicalRoot, access);
+      this.assertNotHostDir(canonicalRoot);
+      return canonicalRoot;
+    }
+    const segments = normalized.split("/");
+    const joined = resolve(root, ...segments);
+    let cur = root;
+    for (let i = 0; i < segments.length; i += 1) {
+      const seg = segments[i]!;
+      const next = join(cur, seg);
+      let st;
+      try {
+        st = lstatSync(next);
+      } catch (error) {
+        const code = (error as { code?: string } | undefined)?.code;
+        if (code === "ENOENT") {
+          const remaining = segments.slice(i);
+          const finalPath = join(cur, ...remaining);
+          // 读路径遇到不存在的目标，先确认未越根、未触及 Host 自身目录，再如实报 `ROOT_NOT_FOUND`。
+          assertInsideAndUnprotected(root, finalPath, access);
+          this.assertNotHostDir(finalPath);
+          this.assertNotHostDir(joined);
+          if (access === "read") {
+            throw createPrologueError("ROOT_NOT_FOUND", "Path was not found.");
+          }
+          return finalPath;
+        }
+        if (code === "ENOTDIR") {
+          throw createPrologueError(
+            access === "read" ? "ROOT_NOT_FOUND" : "ROOT_PATH_DENIED",
+            access === "read" ? "Path was not found." : "Path is outside the authorized root.",
+          );
+        }
+        throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
+      }
+      if (st.isSymbolicLink()) {
+        let target: string;
+        try {
+          target = realpathSync(next);
+        } catch {
+          // 悬空或循环符号链接（含中间悬空链接）一律按越根拒，绝不当作不存在继续创建。
+          throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
+        }
+        if (target !== root && !inside(root, target)) {
+          throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
+        }
+        this.assertNotHostDir(target);
+        const projected = i + 1 < segments.length ? join(target, ...segments.slice(i + 1)) : target;
+        assertInsideAndUnprotected(root, projected, access);
+        this.assertNotHostDir(projected);
+        // 写路径保留末段符号链接路径本身（不替成目标路径），让 `node-mutation.ts` 的 `O_NOFOLLOW` / `lstatSync`
+        // 能够把对末段符号链接的写入明确拒为 `ROOT_PATH_DENIED`。
+        cur = access === "write" && i + 1 === segments.length ? next : target;
+      } else {
+        this.assertNotHostDir(next);
+        cur = next;
+      }
+    }
+    if (access === "read" || !lstatSync(cur).isSymbolicLink()) {
+      assertInsideAndUnprotected(root, cur, access);
+      this.assertNotHostDir(cur);
+    }
+    return cur;
+  }
+
   private resolveInsideForWrite(rootId: string, relativePath: string): string {
     const root = this.rootPath({ kind: "authorized-root", id: rootId, revision: 1 });
     const normalized = normalizeRelativePath(relativePath, "write");
     if (normalized === ".") {
       return root;
     }
-    const joined = resolve(root, ...normalized.split("/"));
-
-    // `joined` 本身已存在（文件、目录或符号链接）时直接核它本身——
-    // 只核最近已存在祖先的话，最后一段是链向根外的符号链接目录会被放过，
-    // 再拿它当命令 `cwd`，进程就跑到根外去了。读路径（`resolvePath`）一直
-    // 是 `realpath(joined)` 全核，写/命令这条与它看齐。
-    let canonical: string | undefined;
-    try {
-      canonical = realpathSync(joined);
-    } catch (error) {
-      if (isPrologueError(error)) {
-        throw error;
-      }
-      if ((error as { code?: string } | undefined)?.code !== "ENOENT") {
-        // 不是“不存在”，而是解不开（权限、死循环链接等）：朝关着的方向错。
-        throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
-      }
-    }
-    if (canonical !== undefined) {
-      assertInsideAndUnprotected(root, canonical, "write");
-      this.assertNotHostDir(canonical);
-      return joined;
-    }
-    rejectDanglingSymlink(joined);
-
-    // 目标和它的父目录都可能还不存在（新建深路径），所以向上找到
-    // **最近的已存在祖先**再核。只核直接父目录的话，`src/new.ts`
-    // 在 `src/` 还没建出来时会直接崩。
-    let probe = joined;
-    for (;;) {
-      const up = resolve(probe, "..");
-      if (up === probe) {
-        // 一路走到文件系统根都没找到——那肯定不在授权根里。
-        throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
-      }
-      probe = up;
-      if (existsSync(probe)) {
-        break;
-      }
-    }
-    const anchor = realpathSync(probe);
-    assertInsideAndUnprotected(root, anchor, "write");
-    // 按完整路径判（还没建出来的那几段原样接上）：Host 的存储目录还没建出来时，往它里面写也拒。
-    this.assertNotHostDir(joined);
-    return joined;
+    return this.walkComponents(root, normalized, "write");
   }
 
   /**
@@ -440,38 +488,10 @@ export class NodeWorkspace {
     return target;
   }
 
-  /** 读侧的解析：和写同一套根内校验，只是受保护元数据按读的规则判（`protectedSegmentOf`）。 */
+  /** 读侧的解析：和写同一套逐段 `lstatSync` 根内校验，只是受保护元数据按读的规则判（`protectedSegmentOf`）。 */
   private resolvePath(root: string, relative: string): string {
     const normalized = normalizeRelativePath(relative, "read");
-    const joined = normalized === "." ? root : resolve(root, ...normalized.split("/"));
-    let canonical = joined;
-    try {
-      canonical = realpathSync(joined);
-    } catch {
-      // 目标不存在。要分清「不在这里」和「越根」——所以向上找到
-      // **最近的已存在祖先**再判。只核直接父目录的话，深路径的
-      // 父目录也不存在时会抛裸 ENOENT 出去。
-      let probe = joined;
-      for (;;) {
-        const up = resolve(probe, "..");
-        if (up === probe) {
-          throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
-        }
-        probe = up;
-        if (existsSync(probe)) {
-          break;
-        }
-      }
-      const anchor = realpathSync(probe);
-      if (anchor !== root && !inside(root, anchor)) {
-        throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
-      }
-      this.assertNotHostDir(anchor);
-      throw createPrologueError("ROOT_NOT_FOUND", "Path was not found.");
-    }
-    assertInsideAndUnprotected(root, canonical, "read");
-    this.assertNotHostDir(canonical);
-    return canonical;
+    return this.walkComponents(root, normalized, "read");
   }
 
   private walk(root: string, dir: string, seen: number, visit: (file: string) => boolean): number {
@@ -547,16 +567,6 @@ function assertInsideAndUnprotected(root: string, canonical: string, access: Pat
       "ROOT_PATH_PROTECTED",
       "That path resolves to a credential file and is not reachable through the workspace.",
     );
-  }
-}
-
-function rejectDanglingSymlink(joined: string): void {
-  try {
-    if (lstatSync(joined).isSymbolicLink()) {
-      throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
-    }
-  } catch (error) {
-    if (isPrologueError(error)) throw error;
   }
 }
 
@@ -708,8 +718,8 @@ export function watchRoot(input: {
   readonly hostDirs?: readonly string[];
 }): WorkspaceWatch {
   const window = input.coalesceMs ?? DEFAULT_COALESCE_MS;
-  /** 攒着还没发的：路径 → 合并了几条 + 定时器。 */
-  const pending = new Map<string, { count: number; timer: NodeJS.Timeout }>();
+  /** 攒着还没发的：路径 → 合并了几条 + 定时器取消口。 */
+  const pending = new Map<string, { count: number; disarm: () => void }>();
   let closed = false;
 
   let watcher: FSWatcher;
@@ -728,7 +738,7 @@ export function watchRoot(input: {
     // 和「没人动过」在观感上一模一样。同时清掉挂起的定时器，避免泄漏。
     closed = true;
     for (const held of pending.values()) {
-      clearTimeout(held.timer);
+      held.disarm();
     }
     pending.clear();
     void watcher.close();
@@ -759,7 +769,7 @@ export function watchRoot(input: {
       held.count += 1;
       return;
     }
-    const timer = setTimeout(() => {
+    const disarm = armBoundedTimeout(window, () => {
       const one = pending.get(relative);
       pending.delete(relative);
       if (closed || one === undefined) {
@@ -771,9 +781,8 @@ export function watchRoot(input: {
         kind: existsSync(join(input.absolute, relative)) ? "changed" : "removed",
         coalesced: one.count,
       });
-    }, window);
-    timer.unref?.();
-    pending.set(relative, { count: 0, timer });
+    });
+    pending.set(relative, { count: 0, disarm });
   });
 
   return {
@@ -785,7 +794,7 @@ export function watchRoot(input: {
       // 还能冒出一条事件——概率小，但那种事一出现就没法解释。
       closed = true;
       for (const held of pending.values()) {
-        clearTimeout(held.timer);
+        held.disarm();
       }
       pending.clear();
       watcher.close();

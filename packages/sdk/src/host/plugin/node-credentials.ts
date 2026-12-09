@@ -15,6 +15,23 @@ import type {
   PrologueHost,
 } from "../core/index.js";
 
+/**
+ * 判断一把凭据是否属于 MCP 通道（`HS-20` 通道隔离）。
+ *
+ * MCP OAuth 写出的凭据标签以 `mcp-oauth:` 开头；App 手动写入的 MCP 令牌使用 `mcp` / `mcp:` / `mcp-` / `mcp/` / `mcp_` 前缀。
+ * 模型凭据与 MCP 凭据分槽，绝不跨通道混用。
+ */
+export function isMcpCredentialLabel(label: string): boolean {
+  const lower = label.trim().toLowerCase();
+  return (
+    lower === "mcp" ||
+    lower.startsWith("mcp:") ||
+    lower.startsWith("mcp-") ||
+    lower.startsWith("mcp/") ||
+    lower.startsWith("mcp_")
+  );
+}
+
 export class NodeCredentials {
   /**
    * 钥匙串里那几把。

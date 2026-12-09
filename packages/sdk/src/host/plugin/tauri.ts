@@ -214,7 +214,7 @@ export function createTauriHost(): PrologueHost {
       );
     },
     async authorizeRoot(input): Promise<WorkspaceGrant> {
-      const raw = await call("workspace_authorize", { path: input.path });
+      const raw = await call("workspace_authorize", { path: input.path, id: input.id ?? null });
       return readGrant(raw);
     },
     async listDir(input) {
@@ -761,13 +761,16 @@ function readGrant(raw: unknown): WorkspaceGrant {
   if (typeof raw !== "object" || raw === null) {
     throw createPrologueError("HOST_RESPONSE_INVALID", "Workspace grant was not an object.");
   }
-  const value = raw as { ref?: unknown; displayName?: unknown };
+  const value = raw as { ref?: unknown; displayName?: unknown; durableKey?: unknown };
   if (typeof value.displayName !== "string" || value.displayName.length < 1) {
     throw createPrologueError("HOST_RESPONSE_INVALID", "Workspace grant displayName was invalid.");
   }
+  const durableKey =
+    typeof value.durableKey === "string" && value.durableKey.length > 0 ? value.durableKey : undefined;
   return {
     ref: validateExactRef(value.ref, "authorized-root"),
     displayName: value.displayName,
+    ...(durableKey === undefined ? {} : { durableKey }),
   };
 }
 

@@ -1,5 +1,5 @@
-import { armBoundedTimeout, createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import type { ModelNetworkResponseInfo } from "../../host/core/index.js";
+import { armBoundedTimeout, createPrologueError, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import type { ModelNetworkPort, ModelNetworkResponseInfo } from "../../host/core/index.js";
 import type { McpConnection, McpHandshake, McpToolSpec } from "../core/index.js";
 import {
   elicitResponse,
@@ -765,18 +765,28 @@ export async function openMcpHttp(input: {
       rpcMethod: "notifications/initialized",
       ...(handshakeControl === undefined ? {} : { control: handshakeControl }),
     });
-    const listed = hello.capabilities.tools === false
-      ? { tools: [], dropped: 0 }
-      : readToolList(
-          await request((id) => listToolsRequest(id), handshakeControl),
+    const maxListPages = clampListPages(input.spec.maxListPages);
+    const listedTools: McpToolSpec[] = [];
+    if (hello.capabilities.tools !== false) {
+      const seenCursors = new Set<string>();
+      let cursor: string | undefined;
+      for (let page = 0; page < maxListPages; page += 1) {
+        const one = readToolList(
+          await request((id) => listToolsRequest(id, cursor), handshakeControl),
           input.spec.trustReadOnlyHint === true,
         );
+        listedTools.push(...one.tools);
+        if (one.nextCursor === undefined || seenCursors.has(one.nextCursor)) break;
+        seenCursors.add(one.nextCursor);
+        cursor = one.nextCursor;
+      }
+    }
     ready = true;
     return {
-      tools: listed.tools,
+      tools: Object.freeze(listedTools),
       serverName: hello.serverName,
       capabilities: hello.capabilities,
-      maxListPages: clampListPages(input.spec.maxListPages),
+      maxListPages,
       trustReadOnlyHint: input.spec.trustReadOnlyHint === true,
       request,
       close,
@@ -812,4 +822,91 @@ export function httpHandshake(input: {
       ...(await listDeclared({ session, capabilities: session.capabilities })),
     };
   };
+}
+
+/**
+ * 内部复用：经 Host `ModelNetworkPort`（`channel: "mcp"`、`authScheme: "none"`）发送 OAuth 表单 POST，
+ * 继承企业代理、自签 CA 与 `allowedPrivateHosts`，同时保持无重定向与响应体上界。
+ */
+export async function postOAuthFormViaHost(
+  host: ModelNetworkPort,
+  input: {
+    readonly endpoint: string;
+    readonly body: Uint8Array;
+    readonly timeoutMs: number;
+    readonly maxResponseBytes: number;
+  },
+): Promise<{ readonly status: number; readonly bodyText: string }> {
+  const handle = await host.prepareModelNetwork({
+    channel: "mcp",
+    endpoint: input.endpoint,
+    method: "POST",
+    body: input.body,
+    timeoutMs: input.timeoutMs,
+    authScheme: "none",
+    extraHeaders: {
+      "content-type": "application/x-www-form-urlencoded",
+      accept: "application/json",
+    },
+    maxResponseBytes: input.maxResponseBytes,
+  });
+  let status = 0;
+  let bodyText = "";
+  let timedOut = false;
+  const disarm = armBoundedTimeout(input.timeoutMs, () => {
+    timedOut = true;
+    void host.cancelModelNetwork(handle).catch(() => undefined);
+  });
+  try {
+    const outcome = await host.executeModelNetwork({
+      handle,
+      onResponse: (info) => {
+        status = info.status;
+      },
+      onFrame: (chunk) => {
+        bodyText += chunk;
+      },
+    });
+    if (outcome === "cancelled") {
+      throw createPrologueError(
+        "MCP_AUTH_FAILED",
+        timedOut
+          ? `The token endpoint did not answer within ${input.timeoutMs}ms; nothing was stored.`
+          : "The token exchange was cancelled; nothing was stored.",
+      );
+    }
+  } catch (error) {
+    if (isPrologueError(error)) {
+      if (error.code === "NETWORK_CREDENTIAL_ORIGIN_MISMATCH") {
+        throw createPrologueError(
+          "MCP_AUTH_FAILED",
+          "The token endpoint redirected; redirects are not followed and nothing was stored.",
+        );
+      }
+      if (error.code === "MODEL_RESPONSE_INVALID") {
+        throw createPrologueError(
+          "MCP_AUTH_FAILED",
+          `The token endpoint response exceeded ${input.maxResponseBytes} bytes; nothing was stored.`,
+        );
+      }
+      if (error.code === "NETWORK_TARGET_DENIED" || error.code === "NETWORK_CHANNEL_DENIED" || error.code === "MCP_AUTH_FAILED") {
+        throw error;
+      }
+    }
+    throw createPrologueError(
+      "MCP_AUTH_FAILED",
+      timedOut
+        ? `The token endpoint did not answer within ${input.timeoutMs}ms; nothing was stored.`
+        : "The token endpoint could not be reached; nothing was stored.",
+    );
+  } finally {
+    disarm();
+  }
+  if (status >= 300 && status < 400) {
+    throw createPrologueError(
+      "MCP_AUTH_FAILED",
+      "The token endpoint redirected; redirects are not followed and nothing was stored.",
+    );
+  }
+  return { status, bodyText };
 }

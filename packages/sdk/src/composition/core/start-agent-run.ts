@@ -654,7 +654,12 @@ async function startAgentRunHere(
       { ...packed, messages: history === "session" ? promptMessages.filter((message) => message.role === "user") : promptMessages },
       (ctx) => {
         // 这一跑在 App 权限口里是谁、在哪个根上：开始驱动时登记，终态时由 `track` 扔掉。分叉出来的会话（有父亲）认派出时记下的那一份。
-        scope.runPermissions?.bind(ctx.runRef.id, { identity: startInput.identity, rootId: launch.rootRef?.id, session: session.ref.id,
+        // 优先绑跨重启稳定的 `durableKey`（`RT-NEW-01`），让持久化路径授权跨重启生效；未提供时回落到 `rootRef.id`。
+        const permissionRootId =
+          launch.rootRef === undefined
+            ? undefined
+            : (scope.workspace.get(launch.rootRef)?.durableKey ?? launch.rootRef.id);
+        scope.runPermissions?.bind(ctx.runRef.id, { identity: startInput.identity, rootId: permissionRootId, session: session.ref.id,
           child: forkParentOf(session) !== undefined });
         return driveAgentRun(scope, launch, runCells, ctx);
       },
