@@ -618,7 +618,36 @@ export function createEffectChain(input: {
   // Share the original store for read-only history; linked mutations below still commit together.
   const book = createPendingBook(input.newId, input.store, input.questionnaireLimits);
   const held = new Map<string, Held>();
-  const byFingerprint = new Map<string, string>();
+  const byFingerprint = new Map<string, Set<string>>();
+  const indexFingerprint = (fingerprint: string, id: string): void => {
+    let ids = byFingerprint.get(fingerprint);
+    if (ids === undefined) {
+      ids = new Set<string>();
+      byFingerprint.set(fingerprint, ids);
+    }
+    ids.add(id);
+  };
+  const findReusableByFingerprint = (
+    fingerprint: string,
+    origin: EffectOrigin | undefined,
+  ): { readonly id: string; readonly entry: Held } | undefined => {
+    const ids = byFingerprint.get(fingerprint);
+    if (ids === undefined || ids.size === 0) return undefined;
+    const list = [...ids];
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const candidateId = list[i]!;
+      const candidate = held.get(candidateId);
+      if (
+        candidate !== undefined &&
+        candidate.proposal.origin?.session === origin?.session &&
+        candidate.proposal.origin?.run === origin?.run &&
+        candidate.heldBack !== true
+      ) {
+        return { id: candidateId, entry: candidate };
+      }
+    }
+    return undefined;
+  };
   let pendingRecoveryIssue: Error | undefined;
   let effectRecoveryIssue: Error | undefined;
   /** 启动读回时单独跳过的坏行，键是「种类:编号」。`clearUnreadable` 清掉之前一直在。 */
@@ -1105,7 +1134,7 @@ export function createEffectChain(input: {
       // 等审批、原审查却读不出的那一笔照样装回来：批准那一下按原样拒（`rejectIfReviewUnavailable`），拒绝与取消照常；
       // 同一件事在新的一跑里再提，会带着新生成的审查成为新的一笔（按指纹复用只在同一跑里）。别的记录不受牵连。
       held.set(record.id, entry);
-      byFingerprint.set(entry.proposal.inputFingerprint, record.id);
+      indexFingerprint(entry.proposal.inputFingerprint, record.id);
     }
 
     for (const id of book.ids()) {
@@ -1166,13 +1195,12 @@ export function createEffectChain(input: {
         const isolated = isolateProposal(proposal);
         const said = restrict === "allow" ? undefined : restrict;
         const effectiveSaid = said === "ask" && input.approval?.neverPrompt === true ? "deny" : said;
-        const existing = byFingerprint.get(proposal.inputFingerprint);
-        const cached = existing === undefined ? undefined : held.get(existing);
-        // 按指纹复用只在同一会话、同一跑里；别处拿同一指纹来照常过门。此刻规则说拒就拒，旧批准不再算数。
+        // 按指纹复用只在同一会话、同一跑里；不同跑各自索引，绝不覆盖或隐藏别的跑的待批 / 已批 / 待对账记录。
         // 会话树停写时在派出前被撤的那一笔不复用：收口之后同一件事再来，是新的一笔。人或 App 撤掉的照旧不复活。
-        const reusable = existing !== undefined && cached !== undefined
-          && cached.proposal.origin?.session === isolated.origin?.session && cached.proposal.origin?.run === isolated.origin?.run
-          && cached.heldBack !== true;
+        const matched = findReusableByFingerprint(proposal.inputFingerprint, isolated.origin);
+        const existing = matched?.id;
+        const cached = matched?.entry;
+        const reusable = existing !== undefined && cached !== undefined;
         // 身份与根在准备那一刻定下：复用的那一笔用它自己落下的那一份，新的一笔现查。
         const permission = reusable ? cached.permission : located(isolated);
         const decision = resolvePreparedDecision(decide(proposal, permission), effectiveSaid);
@@ -1219,15 +1247,39 @@ export function createEffectChain(input: {
         }
         held.set(id, entry);
         if (scoped !== undefined) effectScopes.set(id, scoped);
-        byFingerprint.set(proposal.inputFingerprint, id);
+        indexFingerprint(proposal.inputFingerprint, id);
         return view(id, entry);
       });
     },
 
     find(inputFingerprint: string): Effect | undefined {
-      const id = byFingerprint.get(inputFingerprint);
-      if (id !== undefined) {
-        return view(id, held.get(id) as Held);
+      const ids = byFingerprint.get(inputFingerprint);
+      if (ids !== undefined && ids.size > 0) {
+        const rank = (state: EffectState): number =>
+          state === "reconcile-required"
+            ? 0
+            : state === "dispatching"
+              ? 1
+              : state === "awaiting-approval" || state === "authorized"
+                ? 2
+                : 3;
+        let chosenId: string | undefined;
+        let chosenEntry: Held | undefined;
+        let chosenRank = 4;
+        for (const id of ids) {
+          const entry = held.get(id);
+          if (entry === undefined) continue;
+          const r = rank(entry.state);
+          // 待对账 / 派出中 / 待批或已批优先，且在活跃态内保最早（后来的 Run 绝不盖掉先前的）；全已终态时取最新。
+          if (r < chosenRank || (r === 3 && chosenRank === 3)) {
+            chosenId = id;
+            chosenEntry = entry;
+            chosenRank = r;
+          }
+        }
+        if (chosenId !== undefined && chosenEntry !== undefined) {
+          return view(chosenId, chosenEntry);
+        }
       }
       sourceUnavailable(effectRecoveryIssue, false);
       if (unreadable.size > 0) {

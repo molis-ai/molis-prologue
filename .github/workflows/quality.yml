@@ -27,6 +27,8 @@ jobs:
               - 'rust-toolchain.toml'
               - 'scripts/quality.mjs'
               - '.github/workflows/quality.yml'
+              - 'packages/sdk/src/host/plugin/tauri*.ts'
+              - 'packages/sdk/src/host/core/**'
 
   # Always runs. One process for ts + consumer + docs so the SDK is built once.
   ts:

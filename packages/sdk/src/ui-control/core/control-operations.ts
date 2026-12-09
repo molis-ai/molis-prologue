@@ -205,8 +205,9 @@ export async function observeSurface(state: SurfaceState, deps: UiControlDeps, {
           assertCurrent(target, epoch);
           const nowIdentity = await target.surface.identity();
           assertCurrent(target, epoch);
-          const nowScope = await target.surface.scope();
+          const rawScope = await target.surface.scope();
           assertCurrent(target, epoch);
+          const nowScope = assertScope(target.surface.kind, rawScope);
           if (nowScope !== scope || !sameIdentity(target.surface.kind, identity, nowIdentity)) { moved = true; return false; }
           if (stricter(deps.chain.evaluate({ ...proposal, inputFingerprint: `ui-observe:${scope}:${kind}` }).outcome, gate.restrict) === "deny") {
             moved = true;
@@ -564,6 +565,7 @@ export async function performSurface(state: SurfaceState, deps: UiControlDeps, {
   const assertCall = () => { held.assertNotCancelled(); assertNotCancelled(); };
   let actions = 0;
   let rawModelImage: Uint8Array | undefined;
+  let pictureWhy: string | undefined;
   let performedEpoch = held.seen.epoch;
   /*
    * 驱动说「现在不行」的理由。**执行前那一问和中途抛出来的都记在这儿**，回执上照实报——
@@ -611,8 +613,10 @@ export async function performSurface(state: SurfaceState, deps: UiControlDeps, {
             return false;
           }
           if (!current()) return false;
-          // **scope 也再核一遍。**
-          const scope = await held.seen.target.surface.scope();
+          // **scope 也再核一遍（先同规则侧归一化再比对）。**
+          const rawScope = await held.seen.target.surface.scope();
+          if (!current()) return false;
+          const scope = assertScope(held.seen.target.surface.kind, rawScope);
           return current() && scope === held.seen.scope;
         } catch (error) {
           const refusal = surfaceRefusalOf(error);
@@ -631,9 +635,9 @@ export async function performSurface(state: SurfaceState, deps: UiControlDeps, {
           held.seen.target.epoch += 1;
           performedEpoch = held.seen.target.epoch;
         }
+        let acted: Awaited<ReturnType<typeof held.seen.target.surface.perform>>;
         try {
-          const acted = await held.seen.target.surface.perform(held.action, state.expected(held.seen.target, held.seen.target.epoch, held.seen.identity, held.seen.scope, assertCall));
-          rawModelImage = actPicture(acted);
+          acted = await held.seen.target.surface.perform(held.action, state.expected(held.seen.target, held.seen.target.epoch, held.seen.identity, held.seen.scope, assertCall));
         } catch (error) {
           const refusal = surfaceRefusalOf(error);
           if (refusal === undefined) throw error;
@@ -649,7 +653,13 @@ export async function performSurface(state: SurfaceState, deps: UiControlDeps, {
               )
             : createSurfaceRefusal(refusal.reason);
         }
+        // 动作已经真正执行：立刻记账，不让后续读附图失败把已发生动作谎报成 actions: 0 或失败。
         actions += 1;
+        try {
+          rawModelImage = actPicture(acted);
+        } catch (error) {
+          pictureWhy = redactSurfaceError(error);
+        }
       },
     });
     const modelImage =
@@ -657,7 +667,7 @@ export async function performSurface(state: SurfaceState, deps: UiControlDeps, {
         ? undefined
         : await sanitizeModelImage(rawModelImage, deps, afterPerformCurrent);
     state.pruneSettledEffects(held.seen.target);
-    return { effectRef, state: receipt.state, actions, why: undefined, ...(modelImage === undefined ? {} : { modelImage }) };
+    return { effectRef, state: receipt.state, actions, why: pictureWhy, ...(modelImage === undefined ? {} : { modelImage }) };
   } catch (error) {
     // 状态**从链上读**。
     const after = deps.chain.get(effectRef);

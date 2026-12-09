@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { HOST_CAPABILITIES } from "../src/host/core/index.js";
 
 /**
  * JS 侧和 Rust 侧的命令契约。
@@ -108,16 +109,20 @@ const RUST_RESPONSE_FILES = [
   fileURLToPath(new URL("../../../crates/prologue-host-tauri/src/processes.rs", import.meta.url)),
   fileURLToPath(new URL("../../../crates/prologue-host-tauri/src/lease.rs", import.meta.url)),
   fileURLToPath(new URL("../../../crates/prologue-host-tauri/src/dispatch.rs", import.meta.url)),
+  fileURLToPath(new URL("../../../crates/prologue-host-tauri/src/storage.rs", import.meta.url)),
 ];
 
 /** 哪个解码器解哪个结构体。**加一个解码器就得在这里登记**。 */
-const DECODER_STRUCTS: Readonly<Record<string, string>> = {
+const DECODER_STRUCTS: Readonly<Record<string, string | readonly string[]>> = {
   readHandshake: "HandshakeReceipt",
   readManifest: "HostCapabilityManifest",
+  readCapabilityTable: "HostCapabilityTable",
   readEnterpriseNetwork: "EnterpriseNetworkDeclaration",
   readCredential: "CredentialSnapshot",
   readDestruction: "CredentialDestruction",
   readGrant: "WorkspaceGrant",
+  readEntries: ["WorkspaceList", "WorkspaceEntry"],
+  readMatches: ["WorkspaceSearch", "WorkspaceMatch"],
   readFileResult: "WorkspaceFile",
   readBytesResult: "WorkspaceBytesWire",
   readHandle: "ModelNetworkHandle",
@@ -133,6 +138,8 @@ const DECODER_STRUCTS: Readonly<Record<string, string>> = {
   readRewindPreviewFile: "RewindFile",
   readRewindContentsSide: "RewindFileContents",
   readNetworkResponse: "ModelNetworkResponseInfo",
+  record: "StorageRecord",
+  listCost: "StorageListCost",
 };
 
 /** Rust 里 `(pub )?struct X { ... }` 的字段名（识别 `#[serde(rename = "...")]` 与 camelCase 转换）。 */
@@ -171,23 +178,35 @@ function readRustStructs(): Map<string, Set<string>> {
 /**
  * JS 解码器**硬要**的键。
  *
- * 扫描 `tauri.ts` 与 `tauri-model-network.ts` 里登记的全部解码器：识别从
+ * 扫描 `tauri.ts`、`tauri-storage.ts` 与 `tauri-model-network.ts` 里登记的全部解码器：识别从
  * `raw`/`value`/`row`/`held` 上取出来并被 `typeof` / `!== true` / `validateExactRef` /
- * `Array.isArray` / 枚举判死的字段。可选字段不在其列——**漏一个必填的才是这条测试要挡的**。
+ * `Array.isArray` / `count("...")` / `HOST_CAPABILITIES` / 枚举判死的字段。可选字段不在其列——**漏一个必填的才是这条测试要挡的**。
  */
 function readDecoderRequirements(): Map<string, Set<string>> {
   const out = new Map<string, Set<string>>();
-  const sources = [JS_FILES[0] as string, JS_FILES[2] as string].map((file) => readFileSync(file, "utf8"));
-  const ignored = new Set(["raw", "value", "row", "held", "item", "one", "protocol", "lease"]);
+  const sources = [JS_FILES[0] as string, JS_FILES[1] as string, JS_FILES[2] as string].map((file) => readFileSync(file, "utf8"));
+  const ignored = new Set(["raw", "value", "row", "held", "item", "one", "protocol", "lease", "entry", "match", "n"]);
   for (const name of Object.keys(DECODER_STRUCTS)) {
-    const source = sources.find((text) => text.includes(`function ${name}(`));
-    if (source === undefined) {
+    const headerPattern = new RegExp(`(?:^|\\n)(?:function ${name}\\(|\\s*private ${name}\\()`);
+    let body: string | undefined;
+    for (const source of sources) {
+      const hit = headerPattern.exec(source);
+      if (hit === null) continue;
+      const at = hit.index;
+      const tail = source.slice(at + hit[0].length);
+      const nextFn = /\n(?:function |\s*(?:private |async )?[A-Za-z_][A-Za-z0-9_]*\([^)]*\)\s*(?::|\{))/.exec(tail);
+      body = source.slice(at, nextFn === null ? undefined : at + hit[0].length + nextFn.index);
+      break;
+    }
+    if (body === undefined) {
       continue;
     }
-    const at = source.indexOf(`function ${name}(`);
-    const end = source.indexOf("\nfunction ", at + 1);
-    const body = source.slice(at, end < 0 ? undefined : end);
     const required = new Set<string>();
+    if (/for\s*\(\s*const\s+\w+\s+of\s+HOST_CAPABILITIES\s*\)/.test(body)) {
+      for (const capability of HOST_CAPABILITIES) {
+        required.add(capability);
+      }
+    }
     for (const hit of body.matchAll(/typeof (?:(?:value|row|held)\.(\w+)|(\w+)) !== "/g)) {
       const key = hit[1] ?? hit[2];
       if (key !== undefined && !ignored.has(key)) {
@@ -202,7 +221,15 @@ function readDecoderRequirements(): Map<string, Set<string>> {
       const key = hit[1];
       if (key !== undefined && !ignored.has(key)) required.add(key);
     }
-    for (const hit of body.matchAll(/Array\.isArray\(\s*(?:value|row|held)\.(\w+)\s*\)/g)) {
+    for (const hit of body.matchAll(/\b(kind)\s*!==\s*"[a-z-]+"/g)) {
+      const key = hit[1];
+      if (key !== undefined && !ignored.has(key)) required.add(key);
+    }
+    for (const hit of body.matchAll(/Array\.isArray\(\s*(?:(?:value|row|held)\.)?(\w+)\s*\)/g)) {
+      const key = hit[1];
+      if (key !== undefined && !ignored.has(key)) required.add(key);
+    }
+    for (const hit of body.matchAll(/count\(\s*"(\w+)"\s*\)/g)) {
       const key = hit[1];
       if (key !== undefined && !ignored.has(key)) required.add(key);
     }
@@ -373,15 +400,23 @@ describe("Tauri 权限契约：注册了的命令，App 授权得出来", () => 
 
     const missing: string[] = [];
     for (const [decoder, required] of requirements) {
-      const structName = DECODER_STRUCTS[decoder] as string;
-      const fields = structs.get(structName);
-      if (fields === undefined) {
-        missing.push(`${decoder}: Rust 里找不到 struct ${structName}`);
-        continue;
+      const spec = DECODER_STRUCTS[decoder]!;
+      const structNames = typeof spec === "string" ? [spec] : spec;
+      const fields = new Set<string>();
+      let allPresent = true;
+      for (const structName of structNames) {
+        const one = structs.get(structName);
+        if (one === undefined) {
+          missing.push(`${decoder}: Rust 里找不到 struct ${structName}`);
+          allPresent = false;
+          continue;
+        }
+        for (const field of one) fields.add(field);
       }
+      if (!allPresent) continue;
       for (const key of required) {
         if (!fields.has(key)) {
-          missing.push(`${decoder} 要 ${key}，但 ${structName} 没有这个字段`);
+          missing.push(`${decoder} 要 ${key}，但 ${structNames.join(" / ")} 没有这个字段`);
         }
       }
     }

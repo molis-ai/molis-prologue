@@ -72,7 +72,8 @@ export function skeletonOf(statement: string, dialect: SqlDialect): string {
         at += 1;
       }
       if (!closed) unclosed("quoted literal or identifier");
-      out += " ";
+      // 保留引号占位（'' 表示字符串，"" 表示引号标识符），让后续语法检查能区分被挖空的引号目标与裸别名。
+      out += quote === "'" ? " '' " : ' "" ';
       continue;
     }
     // Postgres dollar-quoted strings: $$...$$ or $tag$...$tag$.
@@ -82,7 +83,7 @@ export function skeletonOf(statement: string, dialect: SqlDialect): string {
         const end = statement.indexOf(tag, at + tag.length);
         if (end < 0) unclosed("dollar-quoted string");
         at = end + tag.length;
-        out += " ";
+        out += " '' ";
         continue;
       }
     }
@@ -91,7 +92,7 @@ export function skeletonOf(statement: string, dialect: SqlDialect): string {
       const end = statement.indexOf("]", at + 1);
       if (end < 0) unclosed("bracketed identifier");
       at = end + 1;
-      out += " ";
+      out += ' "" ';
       continue;
     }
     if (ch === "-" && statement[at + 1] === "-") {
@@ -597,9 +598,25 @@ function unwrapOuterParens(slice: string): string {
 }
 
 /**
+ * 跟在 `into` 后面时不可能启动 `SELECT ... INTO <target>` 目标表/变量的词或符号：
+ * 子句边界、列表分隔、比较与算术运算符、排序/分组/条件关键字。
+ * 注意带引号的目标表（例如 `SELECT * INTO "from"`）在骨架里已保留为 `""`，不在此表内，仍会被严拦。
+ */
+const SELECT_INTO_NON_TARGET_NEXT = new Set([
+  ",", ";", ")",
+  "from", "where", "group", "having", "window", "order", "limit", "offset", "fetch", "for",
+  "union", "intersect", "except", "as", "join", "inner", "left", "right", "full", "cross",
+  "natural", "outer", "on", "using", "returning",
+  "+", "-", "*", "/", "%", "=", "!", "<", ">", "|", "&", "~", "^", ":",
+  "is", "in", "not", "and", "or", "like", "ilike", "similar", "between",
+  "asc", "desc", "nulls", "collate", "when", "then", "else", "end", "over", "filter", "within",
+]);
+
+/**
  * 语法感知的顶层 `SELECT ... INTO` 检测：只认主句顶层（括号深度 0）作为子句的 `INTO`，
- * 放行 `AS into` 别名、`rec.into` / `into.id` 点分字段、`foo$into` 含 `$` 标识符及子查询内合法用法，
- * 仍严拦顶层 `SELECT ... INTO target_table` / `WITH ... SELECT ... INTO target_table`。
+ * 放行裸列名（`SELECT into FROM t` / `WHERE into = 1`）、带或不带 `AS` 的别名（`SELECT a AS into FROM t` / `SELECT a into FROM t`）、
+ * 点分字段（`rec.into` / `into.id`）、含 `$` 标识符及子查询内合法用法，
+ * 仍严拦顶层 `SELECT ... INTO target_table`（含带引号表名与 `TEMP/UNLOGGED/TABLE/@var`）及 `WITH ... SELECT ... INTO target_table`。
  */
 function selectHasTopLevelInto(skeleton: string, depth = 0): boolean {
   if (depth > MAX_WITH_DEPTH) return true;
@@ -612,7 +629,7 @@ function selectHasTopLevelInto(skeleton: string, depth = 0): boolean {
   }
   if (lead !== "select") return false;
   const tokens: { readonly text: string; readonly lower: string }[] = [];
-  for (const hit of unwrapped.matchAll(/[A-Za-z_$][A-Za-z0-9_$]*|\S/g)) {
+  for (const hit of unwrapped.matchAll(/[A-Za-z_$][A-Za-z0-9_$]*|""|''|\S/g)) {
     const text = hit[0];
     tokens.push({ text, lower: text.toLowerCase() });
   }
@@ -630,9 +647,13 @@ function selectHasTopLevelInto(skeleton: string, depth = 0): boolean {
     if (parenDepth === 0 && tok.lower === "into") {
       const prev = tokens[i - 1]?.lower;
       const next = tokens[i + 1]?.lower;
-      if (prev !== "as" && prev !== "." && next !== ".") {
-        return true;
+      if (prev === "as" || prev === "." || next === ".") {
+        continue;
       }
+      if (next === undefined || SELECT_INTO_NON_TARGET_NEXT.has(next)) {
+        continue;
+      }
+      return true;
     }
   }
   return false;
@@ -644,25 +665,48 @@ const EXPLAIN_OPTION_WORDS = new Set([
   "query", "plan", "for", "connection",
 ]);
 
+/** Postgres `EXPLAIN (ANALYZE false|0|off)` 明确关闭实际执行的布尔字面量（仅认裸值，不猜引号串）。 */
+const EXPLAIN_FALSY_VALUES = new Set(["false", "0", "off"]);
+
+function parenExplainAnalyzes(parenOptions: string): boolean {
+  for (const rawItem of parenOptions.split(",")) {
+    const item = rawItem.trim();
+    if (item.length === 0) continue;
+    const match = /^analy[sz]e(?:\s+([\s\S]+))?$/i.exec(item);
+    if (match === null) continue;
+    const value = match[1]?.trim().toLowerCase();
+    if (value === undefined || !EXPLAIN_FALSY_VALUES.has(value)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
- * 拆一条 `EXPLAIN`：选项里有没有 `ANALYZE` / `ANALYSE`（会真的执行内句），以及内句本身。
+ * 拆一条 `EXPLAIN`：选项里有没有会真的执行内句的 `ANALYZE` / `ANALYSE`，以及内句本身。
  *
- * 选项可以是括号组（`EXPLAIN (ANALYSE, BUFFERS) …`）或一串关键字（`EXPLAIN ANALYZE VERBOSE …`）；
- * 第一个不是选项关键字的词起就是内句。
+ * 选项可以是括号组（`EXPLAIN (ANALYSE, BUFFERS) …`；`ANALYZE false|0|off` 明确不执行）或一串关键字
+ * （`EXPLAIN ANALYZE VERBOSE …`）；第一个不是选项关键字的词起就是内句。未闭合括号 fail-closed。
  */
 export function explainParts(skeleton: string): { readonly executes: boolean; readonly inner: string } {
   let body = skeleton.replace(/^\s*explain\b/i, "").trimStart();
-  let options = "";
+  let executes = false;
   if (body.startsWith("(")) {
     const close = body.indexOf(")");
-    options = close < 0 ? body : body.slice(1, close);
-    body = close < 0 ? "" : body.slice(close + 1);
+    if (close < 0) {
+      return { executes: /\banaly[sz]e\b/i.test(body), inner: "" };
+    }
+    executes = parenExplainAnalyzes(body.slice(1, close));
+    body = body.slice(close + 1);
   }
   const innerAt = [...body.matchAll(/[A-Za-z_]+/g)]
     .find((hit) => !EXPLAIN_OPTION_WORDS.has(hit[0].toLowerCase()))?.index;
   const inner = innerAt === undefined ? "" : body.slice(innerAt);
-  options += ` ${innerAt === undefined ? body : body.slice(0, innerAt)}`;
-  return { executes: /\banaly[sz]e\b/i.test(options), inner };
+  const bareOptions = innerAt === undefined ? body : body.slice(0, innerAt);
+  if (/\banaly[sz]e\b/i.test(bareOptions)) {
+    executes = true;
+  }
+  return { executes, inner };
 }
 
 /**

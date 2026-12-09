@@ -347,6 +347,7 @@ export function runtimeCreateSystemToolRunner(
   scope: Pick<
     RuntimeScope,
     | "assembled"
+    | "assembly"
     | "runtimeConfig"
     | "cells"
     | "workspace"
@@ -355,10 +356,11 @@ export function runtimeCreateSystemToolRunner(
   >,
   rootRef: ExactRef<"authorized-root">,
 ): ToolRunner {
-  const { assembled, runtimeConfig, cells, workspace, callMcpTool, sharedSystemToolDeps } = scope;
+  const { assembled, assembly, runtimeConfig, cells, workspace, callMcpTool, sharedSystemToolDeps } = scope;
 
   assertReady(cells);
   assertAssembled(assembled, "workspace", "Running a system tool");
+  assertSlotReady(assembly, "tool-executor", "Running a system tool");
   /**
    * 这一份执行器**不带派子 Agent、不带调用 Skill、也不带编排面**。
    *

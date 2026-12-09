@@ -493,10 +493,11 @@ describe("闭集里的那个按钮", () => {
 
   it("**没设默认配置：照实报不可用，工具仍在闭集里**", async () => {
     const kit = await bench();
-    expect(kit.runtime.systemTools.map((one) => one.name)).toContain("generate-image");
+    const entry = kit.runtime.systemTools.find((one) => one.name === "generate-image");
+    expect(entry).toMatchObject({ available: false, unavailableBecause: expect.stringContaining("image defaults") });
     kit.turns.push(call("t1", "generate-image", { prompt: "anything" }), say("done"));
     const results = await runOnce(kit);
-    expect(results.join("\n")).toContain("image defaults");
+    expect(results.join("\n")).toContain("AGENT_TOOL_NOT_ALLOWED");
     await kit.runtime.shutdown();
   }, 30_000);
 

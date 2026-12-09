@@ -86,13 +86,360 @@ const CREATE_WITH_BODY = new Set(["event", "rule", "trigger", "procedure", "func
 /** 嵌套 Postgres `AS` 函数体 / `EXECUTE` / `DO` 解析深度上界（超深 fail-closed 判 destructive）。 */
 const MAX_POSTGRES_BODY_DEPTH = 8;
 
+interface BodyToken {
+  readonly text: string;
+  readonly lower: string;
+  readonly index: number;
+  readonly isWord: boolean;
+}
+
+function tokenizeBody(skeleton: string): readonly BodyToken[] {
+  const tokens: BodyToken[] = [];
+  for (const hit of skeleton.matchAll(/[A-Za-z_][A-Za-z0-9_$]*|:=|<<|>>|""|''|\S/g)) {
+    const text = hit[0];
+    tokens.push({
+      text,
+      lower: text.toLowerCase(),
+      index: hit.index ?? 0,
+      isWord: /^[A-Za-z_]/.test(text),
+    });
+  }
+  return tokens;
+}
+
+function skipBalancedGroup(tokens: readonly BodyToken[], openAt: number, open = "(", close = ")"): number {
+  let depth = 0;
+  for (let i = openAt; i < tokens.length; i += 1) {
+    const text = tokens[i]!.text;
+    if (text === open) depth += 1;
+    else if (text === close) {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+const TYPE_MODIFIER_WORDS = new Set(["varying", "precision", "unsigned", "signed", "zerofill", "array"]);
+
+/**
+ * 跳过 `CREATE FUNCTION / PROCEDURE` 头部（函数名、参数声明 `(...)`、`RETURNS [TABLE (...)|SETOF|type]` 与函数属性），
+ * 只把真正会执行的函数体交给语句扫描器，避免参数/返回列名（如 `call`、`copy`、`grant`）被误判为破坏性语句。
+ */
+function stripRoutineHeader(tail: string): string {
+  const tokens = tokenizeBody(tail);
+  let i = 0;
+  // 函数/过程名（可能带 schema. 前缀或引号占位 ""），直到参数列表 `(`。
+  while (i < tokens.length && tokens[i]!.text !== "(") i += 1;
+  if (i >= tokens.length) return tail;
+  const closeParams = skipBalancedGroup(tokens, i);
+  if (closeParams < 0) return tail;
+  i = closeParams + 1;
+
+  while (i < tokens.length) {
+    const word = tokens[i]!.lower;
+    if (word === "returns") {
+      if (
+        tokens[i + 1]?.lower === "null" &&
+        tokens[i + 2]?.lower === "on" &&
+        tokens[i + 3]?.lower === "null" &&
+        tokens[i + 4]?.lower === "input"
+      ) {
+        i += 5;
+        continue;
+      }
+      i += 1;
+      if (tokens[i]?.lower === "table" && tokens[i + 1]?.text === "(") {
+        const closeTable = skipBalancedGroup(tokens, i + 1);
+        if (closeTable < 0) return tail.slice(tokens[i]!.index);
+        i = closeTable + 1;
+        continue;
+      }
+      if (tokens[i]?.lower === "setof") i += 1;
+      if (i < tokens.length) i += 1;
+      while (tokens[i]?.text === "." && i + 1 < tokens.length) i += 2;
+      if (tokens[i]?.text === "(") {
+        const closeType = skipBalancedGroup(tokens, i);
+        if (closeType < 0) return tail.slice(tokens[i]!.index);
+        i = closeType + 1;
+      }
+      while (i < tokens.length) {
+        const mod = tokens[i]!.lower;
+        if (TYPE_MODIFIER_WORDS.has(mod)) {
+          i += 1;
+          if (tokens[i]?.text === "(") {
+            const closeMod = skipBalancedGroup(tokens, i);
+            if (closeMod < 0) break;
+            i = closeMod + 1;
+          }
+          continue;
+        }
+        if (tokens[i]!.text === "[") {
+          const closeBracket = skipBalancedGroup(tokens, i, "[", "]");
+          if (closeBracket < 0) break;
+          i = closeBracket + 1;
+          continue;
+        }
+        if ((mod === "with" || mod === "without") && tokens[i + 1]?.lower === "time" && tokens[i + 2]?.lower === "zone") {
+          i += 3;
+          continue;
+        }
+        if (mod === "character" && tokens[i + 1]?.lower === "set" && i + 2 < tokens.length) {
+          i += 3;
+          continue;
+        }
+        if ((mod === "charset" || mod === "collate") && i + 1 < tokens.length) {
+          i += 2;
+          continue;
+        }
+        break;
+      }
+      continue;
+    }
+    if (word === "language" || word === "cost" || word === "rows" || word === "support") {
+      i += Math.min(2, tokens.length - i);
+      continue;
+    }
+    if (
+      word === "deterministic" ||
+      word === "immutable" ||
+      word === "stable" ||
+      word === "volatile" ||
+      word === "strict" ||
+      word === "leakproof" ||
+      word === "window"
+    ) {
+      i += 1;
+      continue;
+    }
+    if (word === "comment") {
+      i += tokens[i + 1]?.text === "''" ? 2 : 1;
+      continue;
+    }
+    if (word === "not" && (tokens[i + 1]?.lower === "deterministic" || tokens[i + 1]?.lower === "leakproof")) {
+      i += 2;
+      continue;
+    }
+    if (word === "called" && tokens[i + 1]?.lower === "on" && tokens[i + 2]?.lower === "null" && tokens[i + 3]?.lower === "input") {
+      i += 4;
+      continue;
+    }
+    if (word === "contains" && tokens[i + 1]?.lower === "sql") {
+      i += 2;
+      continue;
+    }
+    if (word === "no" && tokens[i + 1]?.lower === "sql") {
+      i += 2;
+      continue;
+    }
+    if ((word === "reads" || word === "modifies") && tokens[i + 1]?.lower === "sql" && tokens[i + 2]?.lower === "data") {
+      i += 3;
+      continue;
+    }
+    if (word === "sql" && tokens[i + 1]?.lower === "security" && i + 2 < tokens.length) {
+      i += 3;
+      continue;
+    }
+    if ((word === "security" || word === "parallel") && i + 1 < tokens.length) {
+      i += 2;
+      continue;
+    }
+    if (word === "as" && tokens[i + 1]?.text === "''") {
+      i += 2;
+      if (tokens[i]?.text === "," && tokens[i + 1]?.text === "''") i += 2;
+      continue;
+    }
+    break;
+  }
+  return i >= tokens.length ? "" : tail.slice(tokens[i]!.index);
+}
+
+function statementSliceEnd(tokens: readonly BodyToken[], startIndex: number): number {
+  let depth = 0;
+  for (let j = startIndex; j < tokens.length; j += 1) {
+    const text = tokens[j]!.text;
+    if (text === "(") depth += 1;
+    else if (text === ")") depth = Math.max(0, depth - 1);
+    else if (depth === 0 && text === ";") return tokens[j]!.index;
+  }
+  return -1;
+}
+
+function mergeShape(current: MutationShape, next: MutationShape): MutationShape {
+  if (current === "destructive" || next === "destructive") return "destructive";
+  if (current === "row" || next === "row") return "row";
+  return "unknown";
+}
+
+/**
+ * 扫描函数/过程体中的可执行语句领头动词：
+ * - 只看语句起点（块首、`;`、`BEGIN [ATOMIC]`、控制流 `THEN`/`ELSE`/`LOOP`/`REPEAT`/条件后的 `DO`、`RETURN QUERY`），
+ *   因此 `SELECT copy, call, grant`、PL/pgSQL `DECLARE copy INT;`、`copy := 1;`、`CASE WHEN copy THEN call END` 都不会误杀；
+ * - 仍严拦可执行 `DROP`/`TRUNCATE`/`CALL`/`COPY`/`GRANT`/`DO` 等破坏性语句、`EXPLAIN ANALYZE`、`WITH` 写 CTE 及全部 DML 写语句。
+ */
+function scanExecutableBodyShape(bodySkeleton: string, dialect: SqlDialect): MutationShape {
+  const tokens = tokenizeBody(bodySkeleton);
+  let shape: MutationShape = "unknown";
+  let atStatementStart = true;
+  let parenDepth = 0;
+  let inDeclare = false;
+  const blockStack: ("case-expr" | "case-stmt" | "if" | "begin" | "loop" | "exception")[] = [];
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i]!;
+    const prev = i > 0 ? tokens[i - 1] : undefined;
+    const next = tokens[i + 1];
+
+    if (inDeclare) {
+      if (tok.text === "(") parenDepth += 1;
+      else if (tok.text === ")") parenDepth = Math.max(0, parenDepth - 1);
+      else if (parenDepth === 0 && tok.lower === "begin") {
+        inDeclare = false;
+        blockStack.push("begin");
+        atStatementStart = true;
+      }
+      continue;
+    }
+
+    if (tok.text === "(") {
+      parenDepth += 1;
+      continue;
+    }
+    if (tok.text === ")") {
+      parenDepth = Math.max(0, parenDepth - 1);
+      continue;
+    }
+    if (tok.text === ";") {
+      if (parenDepth === 0) atStatementStart = true;
+      continue;
+    }
+    if (parenDepth > 0) continue;
+
+    if (atStatementStart && tok.text === "<<") {
+      while (i < tokens.length && tokens[i]!.text !== ">>") i += 1;
+      continue;
+    }
+    if (atStatementStart && tok.isWord && next?.text === ":") {
+      i += 1;
+      continue;
+    }
+
+    if (tok.lower === "case" && prev?.lower !== "end") {
+      blockStack.push(atStatementStart ? "case-stmt" : "case-expr");
+      atStatementStart = false;
+      continue;
+    }
+    if (tok.lower === "end") {
+      const top = blockStack[blockStack.length - 1];
+      if (top !== undefined) blockStack.pop();
+      atStatementStart = false;
+      continue;
+    }
+    if (atStatementStart && tok.lower === "begin") {
+      blockStack.push("begin");
+      if (next?.lower === "atomic") i += 1;
+      atStatementStart = true;
+      continue;
+    }
+    if (atStatementStart && tok.lower === "declare") {
+      if (dialect === "postgres") {
+        const afterName = tokens[i + 2]?.lower;
+        const isCursor =
+          afterName === "cursor" ||
+          afterName === "binary" ||
+          afterName === "insensitive" ||
+          afterName === "scroll" ||
+          afterName === "no";
+        if (!isCursor) {
+          inDeclare = true;
+          atStatementStart = false;
+          continue;
+        }
+      }
+      atStatementStart = false;
+      continue;
+    }
+    if (atStatementStart && tok.lower === "exception") {
+      blockStack.push("exception");
+      atStatementStart = false;
+      continue;
+    }
+    if (atStatementStart && tok.lower === "if") {
+      blockStack.push("if");
+      atStatementStart = false;
+      continue;
+    }
+    if (tok.lower === "then" || tok.lower === "else") {
+      if (blockStack[blockStack.length - 1] !== "case-expr") {
+        atStatementStart = true;
+      }
+      continue;
+    }
+    if ((tok.lower === "loop" || tok.lower === "repeat") && prev?.lower !== "end") {
+      blockStack.push("loop");
+      atStatementStart = true;
+      continue;
+    }
+    if (!atStatementStart && tok.lower === "do") {
+      // `WHILE cond DO stmt;` 或 `ON CONFLICT DO UPDATE / DO NOTHING`：后面的词是语句/动作起点，`DO` 本身不是匿名块。
+      atStatementStart = true;
+      continue;
+    }
+    if (atStatementStart && tok.lower === "return" && next?.lower === "query") {
+      i += 1;
+      atStatementStart = true;
+      continue;
+    }
+
+    if (!atStatementStart || !tok.isWord) continue;
+
+    // PL/pgSQL 变量赋值（如 `copy := 1;`、`call = 'ok';`）不是 SQL 命令动词。
+    if (next?.text === ":=" || next?.text === "=") {
+      atStatementStart = false;
+      continue;
+    }
+
+    if (tok.lower === "explain") {
+      const end = statementSliceEnd(tokens, i);
+      const slice = end < 0 ? bodySkeleton.slice(tok.index) : bodySkeleton.slice(tok.index, end);
+      const { executes, inner } = explainParts(slice);
+      if (executes && inner !== "") {
+        shape = mergeShape(shape, scanExecutableBodyShape(inner, dialect));
+        if (shape === "destructive") return "destructive";
+      }
+      atStatementStart = false;
+      continue;
+    }
+
+    if (tok.lower === "with") {
+      const end = statementSliceEnd(tokens, i);
+      const slice = end < 0 ? bodySkeleton.slice(tok.index) : bodySkeleton.slice(tok.index, end);
+      if (withStatementWrites(slice)) {
+        shape = mergeShape(shape, "row");
+      }
+      atStatementStart = false;
+      continue;
+    }
+
+    if (DESTRUCTIVE_VERBS.includes(tok.lower)) {
+      return "destructive";
+    }
+    if (WRITE_VERBS.includes(tok.lower)) {
+      shape = mergeShape(shape, "row");
+    }
+    atStatementStart = false;
+  }
+
+  return shape;
+}
+
 /**
  * `CREATE [OR REPLACE] [TEMP|TEMPORARY|CONSTRAINT|DEFINER = ...] EVENT|RULE|TRIGGER|PROCEDURE|FUNCTION`
  * 按语句体里最危险的那个动词分：体里有 `DROP` 就是破坏性，有改行动词就是改行。
  * 只在 `CREATE` 紧跟合法修饰符后出现对象种类关键字时才触发——`CREATE TABLE audit (id INT, event TEXT, copy INT)`
- * 里的列名 `event` / `copy` 不会误判。Postgres 的 `AS $$...$$` / `AS '...'` 函数体及其内部嵌套 `EXECUTE` / `DO`
- * 也会一并拆开扫描，不误扫参数 `DEFAULT '...'` 或 `copy1` 等带数字标识符。
- * `DO` 在这里是语法（`ON SCHEDULE … DO …`、`AS ON … DO INSTEAD …`、`ON CONFLICT DO …`），不算动词。
+ * 里的列名 `event` / `copy` 不会误判。`CREATE FUNCTION / PROCEDURE` 只扫描可执行语句体（跳过参数与返回声明，
+ * 避免 `call`/`copy`/`grant` 参数或列名误杀），Postgres 的 `AS $$...$$` / `AS '...'` 函数体及其内部嵌套 `EXECUTE` / `DO`
+ * 同样按可执行语句递归扫描。`DO` 在 `ON SCHEDULE … DO …` / `AS ON … DO INSTEAD …` / `ON CONFLICT DO …` 中为语法，不算动词。
  */
 function createBodyShape(skeleton: string, statement: string, dialect: SqlDialect): MutationShape | undefined {
   const tokens: { readonly text: string; readonly lower: string; readonly index: number }[] = [];
@@ -143,33 +490,45 @@ function createBodyShape(skeleton: string, statement: string, dialect: SqlDialec
   const kindToken = tokens[i];
   if (kindToken === undefined || !CREATE_WITH_BODY.has(kindToken.lower)) return undefined;
   const tail = skeleton.slice(kindToken.index + kindToken.text.length);
-  const bodyWords: string[] = (tail.match(/[A-Za-z_][A-Za-z0-9_$]*/g) ?? []).map((word) => word.toLowerCase());
-  if (dialect === "postgres" && (kindToken.lower === "function" || kindToken.lower === "procedure")) {
-    const asBodies = extractPostgresAsBodies(statement);
-    const seedBodies = asBodies.length > 0 ? asBodies : extractPostgresDynamicSqlBodies(statement);
-    const queue: { readonly body: string; readonly depth: number }[] = seedBodies.map((body) => ({ body, depth: 0 }));
-    while (queue.length > 0) {
-      const current = queue.shift()!;
-      let bodySkeleton: string;
-      try {
-        bodySkeleton = skeletonOf(current.body, dialect);
-      } catch {
-        bodySkeleton = current.body;
+
+  if (kindToken.lower === "function" || kindToken.lower === "procedure") {
+    let shape: MutationShape = "unknown";
+    const asBodies = dialect === "postgres" ? extractPostgresAsBodies(statement) : [];
+    if (asBodies.length === 0) {
+      const stripped = stripRoutineHeader(tail);
+      if (stripped.trim().length > 0) {
+        shape = mergeShape(shape, scanExecutableBodyShape(stripped, dialect));
+        if (shape === "destructive") return "destructive";
       }
-      for (const word of bodySkeleton.match(/[A-Za-z_][A-Za-z0-9_$]*/g) ?? []) {
-        bodyWords.push(word.toLowerCase());
-      }
-      const nested = extractPostgresDynamicSqlBodies(current.body);
-      if (nested.length > 0) {
-        if (current.depth >= MAX_POSTGRES_BODY_DEPTH) {
-          return "destructive";
+    }
+    if (dialect === "postgres") {
+      const seedBodies = asBodies.length > 0 ? asBodies : extractPostgresDynamicSqlBodies(statement);
+      const queue: { readonly body: string; readonly depth: number }[] = seedBodies.map((body) => ({ body, depth: 0 }));
+      while (queue.length > 0) {
+        const current = queue.shift()!;
+        let bodySkeleton: string;
+        try {
+          bodySkeleton = skeletonOf(current.body, dialect);
+        } catch {
+          bodySkeleton = current.body;
         }
-        for (const inner of nested) {
-          queue.push({ body: inner, depth: current.depth + 1 });
+        shape = mergeShape(shape, scanExecutableBodyShape(bodySkeleton, dialect));
+        if (shape === "destructive") return "destructive";
+        const nested = extractPostgresDynamicSqlBodies(current.body);
+        if (nested.length > 0) {
+          if (current.depth >= MAX_POSTGRES_BODY_DEPTH) {
+            return "destructive";
+          }
+          for (const inner of nested) {
+            queue.push({ body: inner, depth: current.depth + 1 });
+          }
         }
       }
     }
+    return shape;
   }
+
+  const bodyWords: string[] = (tail.match(/[A-Za-z_][A-Za-z0-9_$]*/g) ?? []).map((word) => word.toLowerCase());
   if (bodyWords.some((word) => word !== "do" && DESTRUCTIVE_VERBS.includes(word))) return "destructive";
   if (bodyWords.some((word) => WRITE_VERBS.includes(word))) return "row";
   return "unknown";
@@ -457,7 +816,7 @@ export async function runMutation(
     );
   }
   const { request, preview } = held;
-  let done: { readonly rows: number; readonly bodyRef: ExactRef<"resource"> | undefined } | undefined;
+  let done: { readonly rows: number; readonly bodyRef: ExactRef<"resource"> | undefined; readonly publishWhy?: string } | undefined;
   let rejected: string | undefined;
 
   try {
@@ -519,17 +878,19 @@ export async function runMutation(
           throw createPrologueError("DATA_SOURCE_MUTATE_FAILED", rejected);
         }
         let body: ExactRef<"resource"> | undefined;
+        let publishWhy: string | undefined;
         if (effect.returned !== undefined) {
           try {
             body = publishBlock(deps.store, `mutation ${effectRef.id} returned`, effect.returned).ref;
-          } catch {
-            throw createPrologueError(
-              "EFFECT_RECONCILE_REQUIRED",
-              "The database mutation succeeded, but publishing its returned rows failed; reconcile before retrying.",
-            );
+          } catch (error) {
+            /*
+             * 改写已经提交成功，不能因为结果块发布失败推进 `reconcile-required`（底线 #3：已知提交不是结果未知，
+             * 不该锁住整棵会话树）。如实返回已提交行数，并把脱敏后的发布失败说明留在 `why` 里。
+             */
+            publishWhy = `The database mutation succeeded, but publishing its returned rows failed: ${redactDriverError(error)}`;
           }
         }
-        done = { rows: effect.rows, bodyRef: body };
+        done = { rows: effect.rows, bodyRef: body, ...(publishWhy === undefined ? {} : { publishWhy }) };
       },
     });
     pruneBook(bookOf(deps.chain), deps.chain);
@@ -540,7 +901,7 @@ export async function runMutation(
       // 驱动改的比提案上写的还多。**已经做了**，只能说出来。
       overshot: done !== undefined && done.rows > request.maxRows,
       body: done?.bodyRef,
-      why: undefined,
+      why: done?.publishWhy,
     };
   } catch (error) {
     /*
@@ -554,10 +915,10 @@ export async function runMutation(
     return {
       effectRef,
       state: after?.state ?? "failed",
-      rows: undefined,
-      overshot: false,
-      body: undefined,
-      why: rejected ?? redactDriverError(error),
+      rows: done?.rows,
+      overshot: done !== undefined && done.rows > request.maxRows,
+      body: done?.bodyRef,
+      why: rejected ?? done?.publishWhy ?? redactDriverError(error),
     };
   }
 }

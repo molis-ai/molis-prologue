@@ -24,8 +24,9 @@ import {
 import { createSourceRegistry } from "../../source/core/index.js";
 import { freezeSessionPackBinding, releaseSessionPackBinding } from "../../scenario-pack/core/index.js";
 import { mintRef, createPrologueError, isPrologueError, fingerprintText, type ExactRef } from "../../kernel/core/index.js";
-import { assertCapability, createRegistryStore, slotImpl } from "../../runtime/core/index.js";
-import { modelDefaultsFor, resolveModuleConfig, type ModuleConfig, type ResolvedConfig } from "./config.js";
+import { assertCapability, assertSlotReady, createRegistryStore, slotImpl } from "../../runtime/core/index.js";
+import { collectConfigClampDiagnostics, modelDefaultsFor, resolveModuleConfig, type ModuleConfig, type ResolvedConfig } from "./config.js";
+import { freezeReferenceKinds, QUESTIONNAIRE_LIMITS, type QuestionnaireLimits } from "../../effect-policy/core/index.js";
 import {
   createSession,
   createSessionLifecycle,
@@ -255,6 +256,7 @@ export function assembleDomains(
       },
     },
     call: async (call) => {
+      assertSlotReady(scope.assembly, "model-protocol", "Running a function");
       const session = await createSession(sessionDeps(), { ephemeral: true });
       const run = await session.startRun({
         protocol: call.protocol,
@@ -299,10 +301,38 @@ export function assembleDomains(
    *
    * Agent 开跑和纯模型调用共用这一份判据：两条路各算一遍，总有一天只改一边。
    */
-  const configWith = (installed: ReturnType<typeof freezeSessionPackBinding>) =>
-    installed === undefined
-      ? runtimeConfig
-      : resolveModuleConfig(withoutRuntimeOnly(installed.pack.config as unknown as ModuleConfig), input.config);
+  const notedPackDiagnostics = new Set<string>();
+  const notePackDiagnostic = (packId: string, detail: string): void => {
+    const key = `${packId}\0${detail}`;
+    if (notedPackDiagnostics.has(key)) return;
+    notedPackDiagnostics.add(key);
+    const entry = pushLedgerFailure(ledgerFailures, { kind: "tool-timeout-clamped", detail });
+    try {
+      recordAudit(entry);
+    } catch {
+      // 审计挂了不改变业务结果。
+    }
+  };
+  const configWith = (installed: ReturnType<typeof freezeSessionPackBinding>) => {
+    if (installed === undefined) return runtimeConfig;
+    const rawPack = installed.pack.config as unknown as ModuleConfig | undefined;
+    const { sanitized, ignoredKeys } = stripRuntimeOnlyFromPack(
+      rawPack,
+      runtimeConfig.tool.questionnaire ?? QUESTIONNAIRE_LIMITS,
+    );
+    const packOnly = resolveModuleConfig(sanitized);
+    const resolved = resolveModuleConfig(sanitized, input.config);
+    if (ignoredKeys.length > 0) {
+      notePackDiagnostic(
+        installed.pack.id,
+        `pack "${installed.pack.id}" config set runtime-only keys (${ignoredKeys.join(", ")}); they were ignored in favor of the Runtime config.`,
+      );
+    }
+    for (const detail of collectConfigClampDiagnostics(sanitized, packOnly, `pack "${installed.pack.id}" config`)) {
+      notePackDiagnostic(installed.pack.id, detail);
+    }
+    return resolved;
+  };
 
   const sessionDeps = () => ({
     lifecycle, purgeOrchestrationRecords: scope.purgeOrchestrationRecords, onPurge: (id: string) => {
@@ -331,7 +361,10 @@ export function assembleDomains(
     parkedCheck: (sessionId: string) => parkedRunCheck({ parked: parkedRuns, effects, boards: scope.boards, readClock: () => input.host.readClock(),
       unknownWrites: unknownWritesCheck(effects, scope.sessionTreeEdges) }, sessionId),
     sealable: (runId: string, seal: () => Promise<void>) => { runSeals.set(runId, seal); },
-    acquireRunStart: (sessionId: string) => acquireSessionStart(recoveringSessions, startingSessions, liveRuns, sessionId, freed),
+    acquireRunStart: (sessionId: string) => {
+      assertSlotReady(scope.assembly, "model-protocol", "Starting a model run");
+      return acquireSessionStart(recoveringSessions, startingSessions, liveRuns, sessionId, freed);
+    },
     ...sessionLimits(runtimeConfig.session),
     /*
      * 模型参数的默认档按**这条会话**冻住的配置算：装了包的会话拿包那
@@ -511,12 +544,83 @@ function sessionLimits(config: ResolvedConfig["session"]) {
 }
 
 /**
- * 包那一层里**只认 Runtime 层**的几项拿掉（113-7 R4-09）。`tool.questionnaire`（问卷上界）由副作用链与 `ask-user`
- * 在装配时一次收下，开问卷、收答案、落盘读回都是同一份；让包按会话改它，就会有「这一跑开出的问卷别的会话答不了」
- * 的两套上界。所以包写了也不生效，以 App / Runtime 那一份为准。
+ * 包那一层里**只认 Runtime 层**的几项拿掉（113-7 R4-09 / AC-04）：
+ * `tool.questionnaire`、`tool.askUserReferenceKinds`、`resource.publish` / `resource.parse`、
+ * `orchestration.subagent.maxDepth` / `maxConcurrent`、`context.maxUntrustedChars` 都属于 Runtime 级治理上界，
+ * 场景包不能覆盖——一律以 App / Runtime 为准并记开发期诊断（`resource.intake` 仍按 Session 生效）。
  */
-function withoutRuntimeOnly(config: ModuleConfig | undefined): ModuleConfig | undefined {
-  if (config?.tool?.questionnaire === undefined) return config;
-  const { questionnaire: _ignored, ...tool } = config.tool;
-  return { ...config, tool };
+function stripRuntimeOnlyFromPack(
+  config: ModuleConfig | undefined,
+  questionnaireLimits: QuestionnaireLimits,
+): { readonly sanitized: ModuleConfig | undefined; readonly ignoredKeys: readonly string[] } {
+  if (config === undefined) return { sanitized: undefined, ignoredKeys: [] };
+  const ignoredKeys: string[] = [];
+  let next: Record<string, unknown> = { ...config };
+
+  if (config.tool !== undefined) {
+    const toolCopy: Record<string, unknown> = { ...config.tool };
+    if (config.tool.questionnaire !== undefined) {
+      delete toolCopy.questionnaire;
+      ignoredKeys.push("tool.questionnaire");
+    }
+    if (config.tool.askUserReferenceKinds !== undefined) {
+      // 保留超界名单的显式核验，再剥离以免场景包覆盖 Runtime 的对象种类或静默启用 reference 题型。
+      freezeReferenceKinds(
+        config.tool.askUserReferenceKinds,
+        (detail) => createPrologueError("RUNTIME_OPTIONS_INVALID", `tool.askUserReferenceKinds ${detail}`),
+        questionnaireLimits,
+      );
+      delete toolCopy.askUserReferenceKinds;
+      ignoredKeys.push("tool.askUserReferenceKinds");
+    }
+    next = { ...next, tool: toolCopy };
+  }
+
+  if (config.resource !== undefined) {
+    const resourceCopy: Record<string, unknown> = { ...config.resource };
+    let changed = false;
+    if (config.resource.publish !== undefined) {
+      delete resourceCopy.publish;
+      ignoredKeys.push("resource.publish");
+      changed = true;
+    }
+    if (config.resource.parse !== undefined) {
+      delete resourceCopy.parse;
+      ignoredKeys.push("resource.parse");
+      changed = true;
+    }
+    if (changed) {
+      next = { ...next, resource: resourceCopy };
+    }
+  }
+
+  if (config.orchestration?.subagent !== undefined) {
+    const subagentCopy: Record<string, unknown> = { ...config.orchestration.subagent };
+    let changed = false;
+    if (config.orchestration.subagent.maxDepth !== undefined) {
+      delete subagentCopy.maxDepth;
+      ignoredKeys.push("orchestration.subagent.maxDepth");
+      changed = true;
+    }
+    if (config.orchestration.subagent.maxConcurrent !== undefined) {
+      delete subagentCopy.maxConcurrent;
+      ignoredKeys.push("orchestration.subagent.maxConcurrent");
+      changed = true;
+    }
+    if (changed) {
+      next = {
+        ...next,
+        orchestration: { ...config.orchestration, subagent: subagentCopy },
+      };
+    }
+  }
+
+  if (config.context?.maxUntrustedChars !== undefined) {
+    const contextCopy: Record<string, unknown> = { ...config.context };
+    delete contextCopy.maxUntrustedChars;
+    ignoredKeys.push("context.maxUntrustedChars");
+    next = { ...next, context: contextCopy };
+  }
+
+  return { sanitized: next as ModuleConfig, ignoredKeys };
 }

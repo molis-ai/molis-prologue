@@ -628,9 +628,14 @@ describe("闭集里的那两个按钮", () => {
       model: "whisper-1",
       credentialRef: kit.cred.ref,
     });
+    expect(kit.runtime.systemTools.find((one) => one.name === "transcribe")).toMatchObject({ available: true });
+    expect(kit.runtime.systemTools.find((one) => one.name === "speak")).toMatchObject({
+      available: false,
+      unavailableBecause: expect.stringContaining("speech defaults"),
+    });
     kit.turns.push(call("t1", "speak", { text: "anything" }), done);
     const results = await runOnce(kit);
-    expect(results.join("\n")).toContain("speech defaults");
+    expect(results.join("\n")).toContain("AGENT_TOOL_NOT_ALLOWED");
     await kit.runtime.shutdown();
   }, 30_000);
 });

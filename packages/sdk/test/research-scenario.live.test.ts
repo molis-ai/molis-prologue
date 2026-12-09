@@ -948,13 +948,14 @@ describe("✅ 研究：先搜再抓（外部搜索走窄口）", () => {
 
   it("**没设搜索默认配置：工具在闭集里，但调用照实报不可用，站点上零请求**", async () => {
     const f = await research({ webSearchAdapters: [FIXTURE_SEARCH] });
-    expect(f.runtime.systemTools.map((one) => one.name)).toContain("web-search");
+    const entry = f.runtime.systemTools.find((one) => one.name === "web-search");
+    expect(entry).toMatchObject({ available: false, unavailableBecause: expect.stringContaining("search defaults") });
     f.script((_b, response, turn) => (turn === 0 ? call(response, "web-search", { query: "pilot conversion" }) : say(response, "I could not search.")));
     const r = await startResearch(f, "search-unconfigured", "Find the pilot report.", null);
     await approveToEnd(f, r.events);
     const result = r.events.find((e): e is ToolResult => e.type === "tool-result" && e.name === "web-search");
     expect(result?.outcome).toBe("failed");
-    expect(result?.errorCode).toBe("TOOL_UNAVAILABLE");
+    expect(result?.errorCode).toBe("AGENT_TOOL_NOT_ALLOWED");
     expect(f.site.hits("/search")).toBe(0);
   }, 30_000);
 });

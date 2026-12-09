@@ -534,6 +534,7 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         ...resolved.agent,
         ...strip(layer.agent),
         maxTurns: boundedTurns(layer.agent?.maxTurns, resolved.agent.maxTurns),
+        maxWallClockMs: nonNegativeOr(layer.agent?.maxWallClockMs, resolved.agent.maxWallClockMs),
         repeatNotice: Object.freeze({ ...resolved.agent.repeatNotice, ...strip(layer.agent?.repeatNotice) }),
         sleep: Object.freeze({
           maxMs: positiveOr(layer.agent?.sleep?.maxMs, resolved.agent.sleep.maxMs),
@@ -546,6 +547,8 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
       context: Object.freeze({
         ...withoutUntrustedCap(resolved.context),
         ...strip(withoutUntrustedCap(layer.context ?? {})),
+        maxInstructionChars: atLeastOne(layer.context?.maxInstructionChars, resolved.context.maxInstructionChars),
+        compactAboveTokens: positiveOr(layer.context?.compactAboveTokens, resolved.context.compactAboveTokens),
         ...untrustedCap(layer.context?.maxUntrustedChars, resolved.context.maxUntrustedChars),
         microCompaction: microCompaction(resolved.context.microCompaction, layer.context?.microCompaction),
       }),
@@ -553,14 +556,14 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         ...resolved.tool,
         ...toolTimeouts(resolved.tool, layer.tool),
         maxParallel: layer.tool?.maxParallel === undefined ? resolved.tool.maxParallel ?? DEFAULT_TOOL_LIMITS.maxParallel : toolPoolWidth(layer.tool.maxParallel).width,
-        ...strip({ deferToolSchemasBeyond: layer.tool?.deferToolSchemasBeyond }),
+        deferToolSchemasBeyond: optionalNonNegativeOr(layer.tool?.deferToolSchemasBeyond, resolved.tool.deferToolSchemasBeyond),
         inputWaitTtlMs: waitTtl(layer.tool?.inputWaitTtlMs, resolved.tool.inputWaitTtlMs),
         askUserQuestionTypes: questionTypes(layer.tool?.askUserQuestionTypes) ?? resolved.tool.askUserQuestionTypes,
         askUserReferenceKinds: referenceKinds(layer.tool?.askUserReferenceKinds, finalQuestionnaire) ?? resolved.tool.askUserReferenceKinds,
         questionnaire,
         observation: Object.freeze({
-          ...resolved.tool.observation,
-          ...strip(layer.tool?.observation),
+          maxLines: atLeastOne(layer.tool?.observation?.maxLines, resolved.tool.observation.maxLines),
+          maxBytes: atLeastOne(layer.tool?.observation?.maxBytes, resolved.tool.observation.maxBytes),
         }),
         surface: Object.freeze({
           maxTextChars: atLeastOne(layer.tool?.surface?.maxTextChars, resolved.tool.surface.maxTextChars),
@@ -568,19 +571,39 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         }),
       }),
       skill: Object.freeze({ ...resolved.skill, ...strip(layer.skill),
-        maxSummaryChars: atLeastOne(layer.skill?.maxSummaryChars, resolved.skill.maxSummaryChars) }),
+        maxSummaryChars: atLeastOne(layer.skill?.maxSummaryChars, resolved.skill.maxSummaryChars),
+        maxBodyChars: atLeastOne(layer.skill?.maxBodyChars, resolved.skill.maxBodyChars) }),
       session: Object.freeze({ ...resolved.session, ...strip(layer.session),
-        maxInputOriginalChars: atLeastOne(layer.session?.maxInputOriginalChars, resolved.session.maxInputOriginalChars) }),
+        branchSummaryChars: atLeastOne(layer.session?.branchSummaryChars, resolved.session.branchSummaryChars),
+        maxEntries: atLeastOne(layer.session?.maxEntries, resolved.session.maxEntries),
+        maxEntryBytes: atLeastOne(layer.session?.maxEntryBytes, resolved.session.maxEntryBytes),
+        maxQueuedInputs: atLeastOne(layer.session?.maxQueuedInputs, resolved.session.maxQueuedInputs),
+        maxInputRecords: atLeastOne(layer.session?.maxInputRecords, resolved.session.maxInputRecords),
+        maxInputOriginalChars: atLeastOne(layer.session?.maxInputOriginalChars, resolved.session.maxInputOriginalChars),
+        maxObjectiveChars: atLeastOne(layer.session?.maxObjectiveChars, resolved.session.maxObjectiveChars),
+        maxObjectiveConditions: atLeastOne(layer.session?.maxObjectiveConditions, resolved.session.maxObjectiveConditions) }),
       orchestration: Object.freeze({
         ...resolved.orchestration,
         ...strip(layer.orchestration),
+        maxReportSummaryChars: atLeastOne(layer.orchestration?.maxReportSummaryChars, resolved.orchestration.maxReportSummaryChars),
         subagent: Object.freeze({
           ...resolved.orchestration.subagent,
           ...strip(layer.orchestration?.subagent),
+          maxDepth: nonNegativeOr(layer.orchestration?.subagent?.maxDepth, resolved.orchestration.subagent.maxDepth),
+          maxConcurrent: atLeastOne(layer.orchestration?.subagent?.maxConcurrent, resolved.orchestration.subagent.maxConcurrent),
+          ...(layer.orchestration?.subagent?.maxSteerChars === undefined && resolved.orchestration.subagent.maxSteerChars === undefined
+            ? {}
+            : { maxSteerChars: atLeastOne(layer.orchestration?.subagent?.maxSteerChars, resolved.orchestration.subagent.maxSteerChars ?? 1) }),
         }),
         board: Object.freeze({
           ...resolved.orchestration.board,
           ...strip(layer.orchestration?.board),
+          maxNodes: atLeastOne(layer.orchestration?.board?.maxNodes, resolved.orchestration.board.maxNodes),
+          maxReportsPerNode: atLeastOne(layer.orchestration?.board?.maxReportsPerNode, resolved.orchestration.board.maxReportsPerNode),
+          maxReportChars: atLeastOne(layer.orchestration?.board?.maxReportChars, resolved.orchestration.board.maxReportChars),
+          ...(layer.orchestration?.board?.maxInputRefs === undefined && resolved.orchestration.board.maxInputRefs === undefined
+            ? {}
+            : { maxInputRefs: atLeastOne(layer.orchestration?.board?.maxInputRefs, resolved.orchestration.board.maxInputRefs ?? 1) }),
         }),
       }),
       resource: Object.freeze({
@@ -614,6 +637,7 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         ...strip(layer.model),
         ...(layer.model?.includeUsage === undefined ? {} : { includeUsage: booleanOption(layer.model.includeUsage, "model.includeUsage") }),
         images: Object.freeze({ ...resolved.model.images, ...strip(layer.model?.images) }),
+        maxStructuredResponseBytes: positiveOr(layer.model?.maxStructuredResponseBytes, resolved.model.maxStructuredResponseBytes),
         // 不是有限正数就按下层的值（取整），不为一个写坏的探测上限拒装配。
         probeMaxTokens: typeof layer.model?.probeMaxTokens === "number" && Number.isFinite(layer.model.probeMaxTokens) &&
           layer.model.probeMaxTokens >= 1 ? Math.floor(layer.model.probeMaxTokens) : resolved.model.probeMaxTokens,
@@ -692,6 +716,103 @@ function positiveOr(value: number | undefined, below: number): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 1
     ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(value))
     : below;
+}
+
+/** 一个非负整数阈值（允许 0，例如 `maxWallClockMs: 0` / `maxDepth: 0`）：不是有限非负数就按下层的值。 */
+function nonNegativeOr(value: number | undefined, below: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(value))
+    : below;
+}
+
+function optionalNonNegativeOr(value: number | undefined, below: number | undefined): number | undefined {
+  if (value === undefined) return below;
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(value))
+    : below;
+}
+
+/**
+ * 汇总一层配置（App `config` 或场景包 `pack.config`）里被夹紧 / 忽略的数值项，供装配根统一记入
+ * `tool-timeout-clamped` 开发期诊断——App 与场景包走同一条规则，不出现两边各写一半的漂移。
+ */
+export function collectConfigClampDiagnostics(
+  asked: ModuleConfig | undefined,
+  applied: ResolvedConfig,
+  prefix = "config",
+): readonly string[] {
+  if (asked === undefined) return [];
+  const details: string[] = [];
+  const askedQuick = asked.tool?.quickTimeoutMs;
+  if (askedQuick !== undefined && Number.isSafeInteger(askedQuick) && askedQuick > applied.tool.quickTimeoutMs) {
+    details.push(`${prefix}.tool.quickTimeoutMs asked for a ${String(askedQuick)} ms timeout; it runs with the Runtime ceiling of ${String(applied.tool.quickTimeoutMs)} ms.`);
+  }
+  const askedPool = asked.tool?.maxParallel;
+  if (askedPool !== undefined && toolPoolWidth(askedPool).clamped) {
+    details.push(`${prefix}.tool.maxParallel asked for ${String(askedPool)}; read-only tool calls run one at a time (pool width 1).`);
+  }
+  for (const name of ["maxTimeoutMs", "quickTimeoutMs"] as const) {
+    const value = asked.tool?.[name];
+    const resolved = name === "maxTimeoutMs" ? applied.tool.maxTimeoutMs : applied.tool.quickTimeoutMs;
+    if (value === undefined || value === resolved || (name === "quickTimeoutMs" && Number.isSafeInteger(value) && value > resolved)) continue;
+    details.push(
+      value === Number.POSITIVE_INFINITY
+        ? `${prefix}.tool.${name} asked for no ceiling (Infinity); ${String(resolved)} ms is used, the largest whole number that can be stored.`
+        : `${prefix}.tool.${name} asked for ${String(value)}; it is not a whole number of milliseconds of at least 1, so ${String(resolved)} ms is used.`,
+    );
+  }
+  const questionnaireClamped = resolveQuestionnaireLimits(asked.tool?.questionnaire).clamped;
+  if (questionnaireClamped.length > 0) {
+    details.push(`${prefix}.tool.questionnaire had values that are not whole numbers from 1 to 1000000 (${questionnaireClamped.join(", ")}); they were clamped or left at the default.`);
+  }
+  const counts: readonly [string, unknown, number | undefined][] = [
+    ["skill.maxSummaryChars", asked.skill?.maxSummaryChars, applied.skill.maxSummaryChars],
+    ["skill.maxBodyChars", asked.skill?.maxBodyChars, applied.skill.maxBodyChars],
+    ["session.maxInputOriginalChars", asked.session?.maxInputOriginalChars, applied.session.maxInputOriginalChars],
+    ["memory.maxRevisionsPerEntry", asked.memory?.maxRevisionsPerEntry ?? asked.memory?.limits?.maxRevisionsPerEntry,
+      applied.memory.maxRevisionsPerEntry],
+    ["source.maxChunkChars", asked.source?.maxChunkChars, applied.source.maxChunkChars],
+    ["source.maxChunks", asked.source?.maxChunks, applied.source.maxChunks],
+    ["source.maxParallelReads", asked.source?.maxParallelReads, applied.source.maxParallelReads],
+    ["agent.maxTurns", asked.agent?.maxTurns, applied.agent.maxTurns],
+    ["agent.maxWallClockMs", asked.agent?.maxWallClockMs, applied.agent.maxWallClockMs],
+    ["agent.sleep.maxMs", asked.agent?.sleep?.maxMs, applied.agent.sleep.maxMs],
+    ["agent.todo.maxItems", asked.agent?.todo?.maxItems, applied.agent.todo.maxItems],
+    ["agent.todo.maxChars", asked.agent?.todo?.maxChars, applied.agent.todo.maxChars],
+    ["context.maxInstructionChars", asked.context?.maxInstructionChars, applied.context.maxInstructionChars],
+    ["context.compactAboveTokens", asked.context?.compactAboveTokens, applied.context.compactAboveTokens],
+    ["tool.observation.maxLines", asked.tool?.observation?.maxLines, applied.tool.observation.maxLines],
+    ["tool.observation.maxBytes", asked.tool?.observation?.maxBytes, applied.tool.observation.maxBytes],
+    ["tool.surface.maxTextChars", asked.tool?.surface?.maxTextChars, applied.tool.surface.maxTextChars],
+    ["tool.surface.maxPathChars", asked.tool?.surface?.maxPathChars, applied.tool.surface.maxPathChars],
+    ["orchestration.maxReportSummaryChars", asked.orchestration?.maxReportSummaryChars, applied.orchestration.maxReportSummaryChars],
+    ["orchestration.subagent.maxDepth", asked.orchestration?.subagent?.maxDepth, applied.orchestration.subagent.maxDepth],
+    ["orchestration.subagent.maxConcurrent", asked.orchestration?.subagent?.maxConcurrent, applied.orchestration.subagent.maxConcurrent],
+    ["orchestration.subagent.maxSteerChars", asked.orchestration?.subagent?.maxSteerChars, applied.orchestration.subagent.maxSteerChars],
+    ["orchestration.board.maxNodes", asked.orchestration?.board?.maxNodes, applied.orchestration.board.maxNodes],
+    ["orchestration.board.maxReportsPerNode", asked.orchestration?.board?.maxReportsPerNode, applied.orchestration.board.maxReportsPerNode],
+    ["orchestration.board.maxReportChars", asked.orchestration?.board?.maxReportChars, applied.orchestration.board.maxReportChars],
+    ["orchestration.board.maxInputRefs", asked.orchestration?.board?.maxInputRefs, applied.orchestration.board.maxInputRefs],
+  ];
+  for (const [name, value, resolved] of counts) {
+    if (typeof value !== "number" || value === resolved) continue;
+    details.push(
+      value === Number.POSITIVE_INFINITY
+        ? `${prefix}.${name} asked for no ceiling (Infinity); the highest allowed value, ${String(resolved)}, is used.`
+        : `${prefix}.${name} asked for ${String(value)}; it is not a whole number in the allowed range, so ${String(resolved)} is used.`,
+    );
+  }
+  const askedUntrusted = asked.context?.maxUntrustedChars;
+  if (typeof askedUntrusted === "number" && askedUntrusted !== Number.POSITIVE_INFINITY
+    && !(Number.isFinite(askedUntrusted) && askedUntrusted >= 1)) {
+    details.push(`${prefix}.context.maxUntrustedChars asked for ${String(askedUntrusted)}; it is not a number of at least 1, so it is ignored and untrusted items are not cut.`);
+  }
+  const askedStored = asked.resource?.publish?.maxStoredBytes;
+  if (typeof askedStored === "number" && askedStored !== Number.POSITIVE_INFINITY
+    && !(Number.isFinite(askedStored) && askedStored >= 1)) {
+    details.push(`${prefix}.resource.publish.maxStoredBytes asked for ${String(askedStored)}; it is not a number of at least 1, so it is ignored and stored resources are not capped.`);
+  }
+  return details;
 }
 
 /** 单条不可信内容上限这一项：从一层里拿掉，好让下面按规则单独叠。 */
