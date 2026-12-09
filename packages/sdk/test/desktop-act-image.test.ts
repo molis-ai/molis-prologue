@@ -1,7 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { createNodeHost } from "../src/node.js";
 import { historyToWire, toolResultRecord } from "../src/agent/core/compaction-history.js";
 import { NodeIntake, spliceAttachments } from "../src/host/plugin/node-intake.js";
 import { NodeWorkspace } from "../src/host/plugin/node-workspace.js";
@@ -352,6 +353,51 @@ describe("树不够时的一张窗口图", () => {
     expect(second).not.toContain("PROLOGUE-ATTACHMENT-");
     expect(second).not.toContain('"type":"image"');
     await run.runtime.shutdown();
+  });
+
+  it.each(["close", "cancel-read", "cancel-write"] as const)("%s while Node holds a screenshot destroys it without publishing", async (stop) => {
+    const root = mkdtempSync(join(tmpdir(), "prologue-window-close-"));
+    const host = createNodeHost({ storageRoot: root });
+    const intake = host.intake!;
+    const hold = intake.holdBytes.bind(intake);
+    const held = Promise.withResolvers<string>();
+    const release = Promise.withResolvers<void>();
+    vi.spyOn(intake, "holdBytes").mockImplementation(async (input) => {
+      const receipt = await hold(input);
+      held.resolve(input.stageId);
+      await release.promise;
+      return receipt;
+    });
+    const runtime = await createRuntime({ app: APP, host, preset: "local-agent",
+      rules: [{ source: "user", effect: "allow", match: { what: "tool", name: "picture" } }] });
+    try {
+      runtime.tools.register({ name: "picture", description: "Return one frame", effectKind: stop === "cancel-write" ? "local_write" : "read",
+        parameters: { type: "object", properties: {} }, timeoutMs: 5_000 });
+      const invoker = runtime.createToolInvoker();
+      const now = await runtime.readClock();
+      const before = runtime.resources.publishedBytes;
+      const cancel = new AbortController();
+      const pending = invoker.invoke({ request: { name: "picture", args: {} }, signal: cancel.signal,
+        now, recheck: () => true, run: async () => ({ text: "frame receipt", image: PNG }) });
+      const stageId = await held.promise;
+      const read = () => intake.read({ stageId, offset: 0, length: PNG.byteLength });
+      expect((await read()).bytes).toEqual(PNG);
+      if (stop === "close") invoker.close();
+      else cancel.abort();
+      release.resolve();
+      if (stop === "cancel-write") {
+        await expect(pending).resolves.toMatchObject({ text: "frame receipt", resourceRef: undefined });
+        expect((await pending).imageRef).toBeUndefined();
+      } else {
+        await expect(pending).rejects.toMatchObject({ code: stop === "close" ? "TOOL_OBSERVATION_LATE" : "CANCELLED" });
+      }
+      expect(runtime.resources.publishedBytes).toBe(before);
+      await expect(read()).rejects.toMatchObject({ code: "RESOURCE_NOT_PUBLISHED" });
+    } finally {
+      release.resolve();
+      await runtime.shutdown();
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("Host 在派出时把占位串换成这一张图，而且只换一次", async () => {

@@ -18,7 +18,7 @@ import { skillToolsPorts } from "../../agent/core/index.js";
 import { createSystemToolRunner } from "../../agent/core/index.js";
 import type { AfterWriteCheckAbout, TaskBoardSurface } from "../../agent/core/index.js";
 import { awaitingEventsTo, packToMessages, type AgentControl, type InnerCallScope } from "../../agent/core/index.js";
-import { type ToolInvoker, type ToolRunner, FIND_TOOLS_MAX, findDeferredTools, runCodeScript } from "../../tool/core/index.js";
+import { type ToolInvoker, type ToolRunner, FIND_TOOLS_MAX, findDeferredTools, runScopedCodeScript } from "../../tool/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 import { readSessionState } from "../../session/core/index.js";
 
@@ -553,13 +553,13 @@ export function wireToolRunner(
         return { to: receipt.to.id, dropped: receipt.dropped };
       },
       runScript: async ({ script, ...outer }) =>
-        runCodeScript({
+        runScopedCodeScript({
           script,
           allowed: authorizedToolNames(), // 含延后只列名字的：模型能直呼的，脚本也点得到。
           run: ({ tool, args }) => innerStep({ name: tool, args }, outer),
           // **单调读数**：墙钟往回跳一下就能让超时的脚本又「没超」。
           now: async () => (await scope.runtime.readClock()).monotonicMs,
-        }),
+        }, outer.signal),
       ...skillToolsPorts({ skills: skillSnapshot, frozen, capabilities: authorizedToolNames }),
       invokeSkill: skillInvoker({
         skills: skillSnapshot,
@@ -689,8 +689,8 @@ function innerStepRunner(deps: {
   const events = awaitingEventsTo(deps.emit);
   return async (request, outer) => {
     const stop = new AbortController();
-    const halt = (): void => { if (!stop.signal.aborted) stop.abort(); };
     const sources = [runSignal.current, outer.signal].filter((one): one is AbortSignal => one !== undefined);
+    const halt = (): void => { if (!stop.signal.aborted) stop.abort(sources.find((one) => one.aborted)?.reason); };
     for (const one of sources) one.addEventListener("abort", halt, { once: true });
     if (sources.some((one) => one.aborted)) halt();
     const unwatch = control.subscribe(() => { if (control.shouldStop()) halt(); });

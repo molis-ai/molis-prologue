@@ -1,4 +1,6 @@
-export { intoWaves, isUnknownWriteError, windowPictureMediaType, type WindowPictureMediaType } from "./invoke.js";
+export { intoWaves, windowPictureMediaType, type WindowPictureMediaType } from "./invoke.js";
+export { toolTimeoutReason } from "./invoke-timers.js";
+export { isUnknownWriteError, rethrowStepInterruption, runWithStepReceipts } from "./step-failure.js";
 export { runsConcurrently, toolPoolWidth } from "./concurrency.js";
 export { clipHeadTail } from "./head-tail.js";
 export {
@@ -46,6 +48,7 @@ export {
   DEFAULT_CODE_LIMITS,
   prepareCodeScript,
   runCodeScript,
+  runScopedCodeScript,
   toolsNamedIn,
   type CodeCallReceipt,
   type CodeLimits,

@@ -62,6 +62,17 @@ function truncationMark(limit: number): string {
   return `\n…[truncated: this content was cut at ${String(limit)} characters, the App's limit for one untrusted item]`;
 }
 
+/** UTF-16 budget, with a single scalar as the smallest nonempty part. */
+export function untrustedTextEnd(text: string, start: number, limit: number): number {
+  const end = Math.min(text.length, start + Math.trunc(limit));
+  const before = text.charCodeAt(end - 1);
+  const after = text.charCodeAt(end);
+  if (before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff) {
+    return end - start === 1 ? end + 1 : end - 1;
+  }
+  return end;
+}
+
 /** Runtime-owned association; a reference is not permission to read its memory. */
 export interface ContextMemoryReference {
   readonly receiptId: string;
@@ -166,9 +177,10 @@ export function contextItem(input: ContextItemInput): ContextItem {
   const memory = input.memory === undefined ? undefined : contextMemoryReference(input.memory);
   const trust = trustFor(input.source);
   const limit = trust === "data" ? input.maxChars : undefined;
-  const overLimit = limit !== undefined && input.text.length > limit;
+  const end = limit === undefined ? input.text.length : untrustedTextEnd(input.text, 0, limit);
+  const overLimit = limit !== undefined && end < input.text.length;
   const text = overLimit
-    ? input.text.slice(0, limit) + truncationMark(limit)
+    ? input.text.slice(0, end) + truncationMark(limit)
     : input.text;
 
   const item: ContextItem = {

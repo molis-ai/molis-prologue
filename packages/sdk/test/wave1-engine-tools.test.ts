@@ -315,7 +315,7 @@ describe("3. V-P0-11 (TS-25): propagate unknown write / reconcile-required throu
       }),
     );
     expect(reconcileErr.code).toBe("EFFECT_RECONCILE_REQUIRED");
-    expect(isUnknownWriteError(reconcileErr)).toBe(true);
+    expect(isUnknownWriteError(reconcileErr)).toBe(false); // A raw error code carries no dispatch evidence.
     expect(reconcileErr.safeMessage).toContain("write b.ts receipt lost");
     expect(reconcileErr.safeMessage).toContain("s1 (write): wrote a.ts");
 
@@ -398,6 +398,7 @@ describe("3. V-P0-11 (TS-25): propagate unknown write / reconcile-required throu
       );
       expect(recipeUnknown.code).toBe("TOOL_TIMEOUT");
       expect(isUnknownWriteError(recipeUnknown)).toBe(true);
+      expect(recipeUnknown.safeMessage).toContain("r1 (ext-write): sent ok2");
     } finally {
       await runtime.shutdown();
     }
@@ -485,7 +486,7 @@ describe("3. V-P0-11 (TS-25): propagate unknown write / reconcile-required throu
     }
   });
 
-  it("Agent loop marks reconcile-required and halts when invoke-skill bounded recipe hits an inner unknown write", async () => {
+  it.each(["inner", "outer"])("invoke-skill keeps verified write evidence and prior receipts when the %s deadline expires", async (timer) => {
     const probe: MemoryHostPrepareProbe = {};
     const host = createMemoryHost(
       {
@@ -505,6 +506,7 @@ describe("3. V-P0-11 (TS-25): propagate unknown write / reconcile-required throu
     const runtime = await createRuntime({
       app: APP,
       host,
+      ...(timer === "outer" ? { config: { tool: { maxTimeoutMs: 100 } } } : {}),
       preset: "local-agent",
       network: { model: true },
       posture: { sandbox: "workspace-write" },
@@ -517,7 +519,10 @@ describe("3. V-P0-11 (TS-25): propagate unknown write / reconcile-required throu
         label: "deploy",
         tools: ["ext-write"],
         recipe: {
-          steps: [{ id: "deploy-1", tool: "ext-write", args: { id: "hang" } }],
+          steps: [
+            { id: "deploy-1", tool: "ext-write", args: { id: "first" } },
+            { id: "deploy-2", tool: "ext-write", args: { id: "hang" } },
+          ],
         },
       });
       const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: ENC.encode("sk-test") } });
@@ -538,22 +543,35 @@ describe("3. V-P0-11 (TS-25): propagate unknown write / reconcile-required throu
               description: "external write",
               parameters: { type: "object", properties: { id: { type: "string" } }, additionalProperties: true },
               effectKind: "external_send",
-              timeoutMs: 30,
+              timeoutMs: timer === "outer" ? 100 : 30,
             },
-            run: async ({ args }) => {
+            run: async ({ args, abort }) => {
+              if (args.id === "first") {
+                if (timer === "outer") await new Promise((resolve) => setTimeout(resolve, 15));
+                return "receipt-A Bearer sample-token /tmp/private-receipt";
+              }
               if (args.id === "after") {
                 secondRan = true;
                 return "bad";
               }
+              if (timer === "outer") abort?.subscribe(() => new Promise<void>(() => {}));
               return new Promise<string>(() => {});
             },
           },
         ],
       });
 
-      const { terminal } = await collectTerminal(run);
+      const { terminal, events } = await collectTerminal(run);
       expect(terminal.type).toBe("failed");
       expect(control.state).toBe("reconcile-required");
+      const result = events.find((one) => one.type === "tool-result");
+      expect(result?.errorCode).toBe("TOOL_TIMEOUT");
+      expect(result?.text).toContain(timer === "outer" ? '"invoke-skill"' : '"ext-write"');
+      expect(result?.text).toContain("deploy-1 (ext-write)");
+      expect(result?.text).toContain("receipt-A");
+      expect(result?.text).not.toContain("sample-token");
+      expect(result?.text).not.toContain("/tmp/private-receipt");
+      expect(runtime.effects.openEffects().map((one) => one.state)).toEqual(["reconcile-required"]);
       expect(secondRan).toBe(false);
       expect(probe.prepareCount).toBe(1);
     } finally {
@@ -561,7 +579,57 @@ describe("3. V-P0-11 (TS-25): propagate unknown write / reconcile-required throu
     }
   });
 
-  it("invokeAll halts subsequent write barriers when run-script throws EFFECT_RECONCILE_REQUIRED", async () => {
+  it.each([
+    ["run-script", "reported"], ["run-script", "outer-timeout"],
+    ["invoke-skill", "reported"], ["invoke-skill", "outer-timeout"],
+  ])("%s handles a %s read failure after a completed write without stopping subsequent calls", async (wrapper, failure) => {
+    const name = "inspect-marker";
+    const args = wrapper === "run-script"
+      ? { steps: [{ id: "before", call: "save-marker", args: {} }, { id: "inspect", call: name, args: {} }] } : { skill: "inspect-only" };
+    const runtime = await createRuntime({ app: APP, config: { tool: { maxTimeoutMs: 100 } }, preset: "local-agent", network: { model: true },
+      posture: { sandbox: "workspace-write" }, rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+      host: createMemoryHost({ network: { model: true }, script: { turns: [
+        sseToolCalls([{ id: "wrapper", name: wrapper, args }, { id: "next", name: "save-marker", args: {} }]), sseText("done"),
+      ] } }),
+    });
+    try {
+      runtime.skills.register({ id: "inspect-only", label: "inspect", tools: [name, "save-marker"],
+        recipe: { steps: [{ id: "before", tool: "save-marker", args: {} }, { id: "inspect", tool: name, args: {} }] } });
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: ENC.encode("test") } });
+      const seen: string[] = [];
+      const { run, control } = await runtime.startAgentRun({
+        session: await runtime.sessions.create(),
+        start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m",
+          credentialRef: cred.ref, messages: [{ role: "user", text: "inspect" }] },
+        agent: { mode: "build", toolNames: [wrapper, name, "save-marker"] },
+        tools: [{ registration: { name, description: "inspect", parameters: { type: "object" }, effectKind: "read", timeoutMs: 1_000 },
+          run: async () => {
+            seen.push(name);
+            if (failure === "outer-timeout") return new Promise<string>(() => {});
+            throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "upstream read failed");
+          } },
+          { registration: { name: "save-marker", description: "save", parameters: { type: "object" }, effectKind: "local_write", timeoutMs: 1_000 },
+            run: async () => {
+              seen.push("save-marker");
+              if (failure === "outer-timeout" && seen.length === 1) await new Promise((resolve) => setTimeout(resolve, 15));
+              return "saved";
+            } }],
+      });
+      const { terminal, events } = await collectTerminal(run);
+      const result = events.find((one) => one.type === "tool-result");
+      expect(result?.errorCode).toBe(failure === "outer-timeout" ? "TOOL_TIMEOUT" : "EFFECT_RECONCILE_REQUIRED");
+      expect(result?.text).toContain("before (save-marker)");
+      expect(result?.text).toContain("saved");
+      expect(terminal.type).toBe("completed");
+      expect(control.state).toBe("completed");
+      expect(seen).toEqual(["save-marker", name, "save-marker"]);
+      expect(runtime.effects.openEffects()).toHaveLength(0);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
+  it.each([false, true])("invokeAll only halts when the nested action actually dispatched an uncertain write (%s)", async (dispatch) => {
     const runtime = await createRuntime({
       app: APP,
       host: createMemoryHost(),
@@ -579,14 +647,19 @@ describe("3. V-P0-11 (TS-25): propagate unknown write / reconcile-required throu
         timeoutMs: 1_000,
       });
       let afterRan = false;
-      const results = await runtime.createToolInvoker().invokeAll({
+      const invoker = runtime.createToolInvoker();
+      const now = await runtime.readClock();
+      const results = await invoker.invokeAll({
         requests: [
           { name: "run-script", args: { steps: [] } },
           { name: "after-write", args: {} },
         ],
         run: async ({ registration }) => {
           if (registration.name === "run-script") {
-            throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "inner write unknown");
+            const reported = createPrologueError("EFFECT_RECONCILE_REQUIRED", "receipt unavailable");
+            if (!dispatch) throw reported;
+            return (await invoker.invoke({ now, recheck: () => true, request: { name: "after-write", args: {} },
+              run: async () => { throw reported; } })).text;
           }
           afterRan = true;
           return "ok";
@@ -594,9 +667,9 @@ describe("3. V-P0-11 (TS-25): propagate unknown write / reconcile-required throu
         recheck: () => true,
         now: await runtime.readClock(),
       });
-      expect(afterRan).toBe(false);
+      expect(afterRan).toBe(!dispatch);
       expect(results[0]?.text).toContain("EFFECT_RECONCILE_REQUIRED");
-      expect(results[1]?.text).toContain("TOOL_INTERRUPTED");
+      expect(results[1]?.text).toContain(dispatch ? "TOOL_INTERRUPTED" : "ok");
     } finally {
       await runtime.shutdown();
     }

@@ -1236,6 +1236,29 @@ fn web_channel_prepare_to_loopback_is_refused_even_with_loopback_allowed() {
     stop.store(true, Ordering::SeqCst);
 }
 
+#[test]
+fn native_prepare_applies_and_acknowledges_the_call_address_policy() {
+    let (port, seen, stop) = start_loopback(|_, stream| write_http(stream, 200, &[], b"token"));
+    let (app, _) = harness();
+    let window = window(&app);
+    ready(&window);
+    let request = |loopback| {
+        json!({ "request": {
+            "channel": "mcp", "endpoint": format!("http://127.0.0.1:{port}/"),
+            "body": "", "timeoutMs": 3000, "authScheme": "none",
+            "addressPolicy": { "loopback": loopback, "privateNetwork": false }
+        } })
+    };
+    let refusal = invoke(&window, "model_network_prepare", request(false)).unwrap_err();
+    assert_eq!(refusal["code"], "NETWORK_TARGET_DENIED");
+    assert!(seen.lock().unwrap().is_empty());
+    let prepared = invoke(&window, "model_network_prepare", request(true)).unwrap();
+    assert_eq!(prepared["addressPolicyApplied"], true);
+    execute_mcp(&window, prepared["id"].as_str().unwrap()).unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 1);
+    stop.store(true, Ordering::SeqCst);
+}
+
 /// 网页通道每一跳的地址闸（`model_network_execute` 里那一处 `for_channel`）：一个不是回环名的名字
 /// （`localhost.`，带尾点是 DNS 名）准备时过得去，执行时解析到回环——开着回环开关也按网页通道拒，零派出。
 #[test]

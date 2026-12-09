@@ -195,7 +195,7 @@ describe("✅ 打断：真实 HTTP 流上，同 Run 继续，取消优先", () =
 });
 
 describe("✅ 未知副作用：真实跑过的命令，回执丢了，同批止步、不重复执行、续跑时写停住", () => {
-  it("**命令真的跑了一次、Host 回执丢了：Run 以 EFFECT_RECONCILE_REQUIRED 收口，同批下一条命令没跑，不可重试，模型不再被问；同会话下一次照常起跑，写停住、不重做，对账后照常写**", async () => {
+  it.each([false, true])("**命令真的跑了一次、Host 回执丢了：Run 以 EFFECT_RECONCILE_REQUIRED 收口，同批下一条命令没跑，不可重试，模型不再被问；同会话下一次照常起跑，写停住、不重做，对账后照常写**（Run 授权 %s）", async (scoped) => {
     const count = (home: string) => (existsSync(join(home, "project", "count.txt")) ? readFileSync(join(home, "project", "count.txt"), "utf8") : "");
     const bump = { executable: "node", argv: ["-e", "require('fs').appendFileSync('count.txt','x')"] };
     let lost = 0;
@@ -222,6 +222,7 @@ describe("✅ 未知副作用：真实跑过的命令，回执丢了，同批止
       rootRef: grant.ref,
       start: f.start("bump the counter twice"),
       agent: { idempotencyKey: "unknown-real", mode: "build" },
+      ...(scoped ? { grants: { toolNames: ["run-command"], paths: [] } } : {}),
     });
     const events: ModelEvent[] = [];
     started.run.subscribe((event) => events.push(event));

@@ -1,6 +1,6 @@
-import { createPrologueError, errorFromUnknown, isPrologueError, redactPublicText } from "../../kernel/core/index.js";
+import { createPrologueError, redactPublicText } from "../../kernel/core/index.js";
 import { clipHeadTail } from "./head-tail.js";
-import { isUnknownWriteError, markUnknownWriteError } from "./invoke.js";
+import { rethrowStepInterruption, runWithStepReceipts } from "./step-failure.js";
 
 /**
  * 在一个**有界解释器**里跑一小段编排脚本。
@@ -254,6 +254,10 @@ export async function runCodeScript(input: {
   readonly cancelled?: () => boolean;
   readonly limits?: CodeLimits;
 }): Promise<CodeRun> {
+  return runScopedCodeScript(input);
+}
+
+export async function runScopedCodeScript(input: Parameters<typeof runCodeScript>[0], signal?: AbortSignal): Promise<CodeRun> {
   const limits = input.limits ?? DEFAULT_CODE_LIMITS;
   prepareCodeScript({ script: input.script, allowed: input.allowed, limits });
 
@@ -309,6 +313,7 @@ export async function runCodeScript(input: {
       try {
         text = await input.run({ tool: step.call, args });
       } catch (error) {
+        rethrowStepInterruption(error, calls);
         const message = redactPublicText(error instanceof Error ? error.message : String(error));
         // **失败的那一次也留回执**：它真的发生过。
         calls.push({
@@ -317,37 +322,6 @@ export async function runCodeScript(input: {
           state: "failed",
           text: message,
         });
-        const code = isPrologueError(error)
-          ? error.code
-          : typeof error === "object" && error !== null
-            ? (error as { code?: unknown }).code
-            : undefined;
-        const reconcileRequired = isUnknownWriteError(error) || code === "EFFECT_RECONCILE_REQUIRED";
-        if (reconcileRequired || code === "CANCELLED") {
-          const prior = calls.slice(0, -1);
-          if (reconcileRequired && prior.length > 0) {
-            const mapped = errorFromUnknown(error);
-            const summary = prior
-              .map((one) => {
-                const clean = redactPublicText(one.text);
-                const clipped = clean.length > 160 ? `${clean.slice(0, 160)}…` : clean;
-                return `${one.stepId} (${one.tool}): ${one.state === "failed" ? "failed — " : ""}${clipped}`;
-              })
-              .join("; ");
-            const propagated = createPrologueError(
-              mapped.code,
-              `${mapped.safeMessage} (prior script steps already ran and were not undone: ${summary})`,
-            );
-            Object.defineProperty(propagated, "cause", { value: error, enumerable: false });
-            Object.defineProperty(propagated, "priorCalls", { value: Object.freeze([...prior]), enumerable: false });
-            markUnknownWriteError(propagated);
-            throw propagated;
-          }
-          if (reconcileRequired) {
-            markUnknownWriteError(error);
-          }
-          throw error;
-        }
         throw new Stopped(step.id, message, "failed");
       }
       calls.push({ stepId: step.id, tool: step.call, state: "succeeded", text });
@@ -358,7 +332,7 @@ export async function runCodeScript(input: {
 
   let value: unknown;
   try {
-    await walk(plan, undefined);
+    await runWithStepReceipts(signal, () => calls, () => walk(plan, undefined));
     value =
       input.script.result === undefined
         ? last

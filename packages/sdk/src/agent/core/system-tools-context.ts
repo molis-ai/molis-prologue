@@ -9,7 +9,7 @@
 
 import { createPrologueError, mintRef, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
 import type { UiControl } from "../../ui-control/core/index.js";
-import type { CodeRun, CodeScript, ToolAbort, ToolRunner } from "../../tool/core/index.js";
+import { toolTimeoutReason, type CodeRun, type CodeScript, type ToolAbort, type ToolRunner } from "../../tool/core/index.js";
 import type { Workspace, WorkspaceMutator, WorkspaceReader } from "../../workspace/core/index.js";
 import type { PendingLedger, PendingQuestionType, QuestionnaireLimits } from "../../effect-policy/core/index.js";
 import type { SkillFound, SkillInvocationMode, SkillReadResult, SkillReceipt, SkillInvocationSource } from "../../skill/core/index.js";
@@ -433,6 +433,7 @@ export interface SystemToolInput {
    */
   readonly webSearch?: (input: {
     readonly query: string;
+    readonly signal?: AbortSignal;
     readonly limit?: number;
     readonly includeDomains?: readonly string[];
     readonly excludeDomains?: readonly string[];
@@ -736,12 +737,12 @@ export function mergeAbort(
   const controller = new AbortController();
   const stopAbort = abort?.subscribe(() => {
     if (!controller.signal.aborted) {
-      controller.abort();
+      controller.abort(toolTimeoutReason(abort) ?? signal?.reason);
     }
   });
   const onSignal = (): void => {
     if (!controller.signal.aborted) {
-      controller.abort();
+      controller.abort(signal?.reason);
     }
   };
   if (signal !== undefined) {

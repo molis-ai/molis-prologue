@@ -1033,7 +1033,7 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
     //    同根 read-only cacheSafeFork 子代理完整命中父级静态前缀（含钩子注入与 AGENTS.md）；
     //    跨不同 workspace root 的 cacheSafeFork 子代理绝不传播 projectTrusted，不读取目标根的 AGENTS.md。
     const observed: ModelRequestObserved[] = [];
-    const baseHost = createMemoryHost({
+    const host = createMemoryHost({
       script: {
         turns: [
           {
@@ -1056,21 +1056,6 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
         "AGENTS.md": "TRUSTED-ROOT-A-RULES\n",
       },
     });
-    let rootSeq = 0;
-    const toBaseRoot = (ref: { readonly kind: "authorized-root"; readonly id: string; readonly revision: number }) => ({
-      ...ref,
-      id: "root-1",
-    });
-    const host: typeof baseHost = {
-      ...baseHost,
-      authorizeRoot: async (req) => {
-        const granted = await baseHost.authorizeRoot(req);
-        rootSeq += 1;
-        return { ...granted, ref: { ...granted.ref, id: `root-${String(rootSeq)}` } };
-      },
-      listDir: (req) => baseHost.listDir({ ...req, rootRef: toBaseRoot(req.rootRef) }),
-      readFile: (req) => baseHost.readFile({ ...req, rootRef: toBaseRoot(req.rootRef) }),
-    };
     const runtime = await createRuntime({
       app: APP,
       host,

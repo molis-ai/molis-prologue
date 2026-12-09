@@ -759,6 +759,7 @@ fn vp0_05_and_rt_new_01_deterministic_root_id_and_explicit_id() {
     );
     let expected_key = g1.durable_key.as_deref().expect("durable_key present");
     assert!(expected_key.starts_with("root-"));
+    assert_eq!(g1.lease_key, g2.lease_key);
 
     let custom = authorize_with_id(
         dir.to_string_lossy().into_owned(),
@@ -768,6 +769,7 @@ fn vp0_05_and_rt_new_01_deterministic_root_id_and_explicit_id() {
     .expect("custom id");
     assert_ne!(custom.root_ref.id, g1.root_ref.id);
     assert_eq!(custom.durable_key.as_deref(), Some("workspace.main-1"));
+    assert_eq!(custom.lease_key, g1.lease_key);
 
     let bad = authorize_with_id(dir.to_string_lossy().into_owned(), Some("../bad"), &roots_a)
         .expect_err("invalid id must fail");
@@ -792,6 +794,8 @@ fn vp0_05_and_rt_new_01_deterministic_root_id_and_explicit_id() {
     )
     .expect("ipc explicit");
     assert_eq!(ipc_explicit["durableKey"], "ipc-stable-root");
+    assert_eq!(ipc_explicit["leaseKey"], g1.lease_key);
+    assert_eq!(ipc_auto["leaseKey"], g1.lease_key);
 
     std::fs::remove_dir_all(&dir).ok();
 }

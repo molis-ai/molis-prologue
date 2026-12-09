@@ -228,7 +228,10 @@ export function assembleToolDeps(
       }
       // `held` 放在后面，理由和出图那条一模一样：模型不该盖得掉 provider、
       // 端点和钥匙。没声明的键在 Tool 那一层已被剥掉，这一句是免费的又一道。
-      return webSearch.search({ ...wanted, ...held });
+      const signal = wanted.signal && held.signal
+        ? AbortSignal.any([wanted.signal, held.signal])
+        : wanted.signal ?? held.signal;
+      return webSearch.search({ ...wanted, ...held, ...(signal === undefined ? {} : { signal }) });
     },
     /**
      * 模型那条路的说话与听写。**和 `runtime.speech` 是同一份 adapter。**
@@ -397,7 +400,7 @@ export function assembleToolDeps(
         cells.nextId += 1;
         return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
       },
-      holdWindowPicture: (bytes, mediaType) => holdWindowPictureBytes(scope, bytes, mediaType),
+      holdWindowPicture: (bytes, mediaType, assertOpen) => holdWindowPictureBytes(scope, bytes, mediaType, assertOpen),
     });
   return {
     sharedSystemToolDeps,
@@ -410,6 +413,7 @@ async function holdWindowPictureBytes(
   bytes: Uint8Array,
   /** 调用器按头几个字节认出来的类型（PNG / JPEG / WebP）。Host 暂存那条路由 Host 自己再认一遍。 */
   mediaType: string,
+  assertOpen: () => void,
 ): Promise<ExactRef<"resource">> {
   scope.cells.nextId += 1;
   const stageId = `window-${scope.cells.nextId.toString(36)}-${scope.random.nextBelow(0xffffff).toString(36)}`;
@@ -417,6 +421,7 @@ async function holdWindowPictureBytes(
   if (intake !== undefined) {
     const receipt = await intake.holdBytes({ stageId, bytes });
     try {
+      assertOpen();
       const ref = scope.resources.adoptHostBytes(
         {
           stageId,

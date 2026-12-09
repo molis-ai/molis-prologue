@@ -1,5 +1,5 @@
-import { createPrologueError, isPrologueError, redactPublicText } from "../../kernel/core/index.js";
-import { isUnknownWriteError } from "../../tool/core/index.js";
+import { createPrologueError, redactPublicText } from "../../kernel/core/index.js";
+import { rethrowStepInterruption, runWithStepReceipts } from "../../tool/core/index.js";
 
 /**
  * 一种**没有开放循环**的 Skill：按钉死的步骤跑完就完了。
@@ -114,6 +114,10 @@ export async function runRecipe(input: {
   /** 取消。**每步之间问一次**——一步跑到一半不切断。 */
   readonly cancelled?: () => boolean;
 }): Promise<RecipeRun> {
+  return runScopedRecipe(input);
+}
+
+export async function runScopedRecipe(input: Parameters<typeof runRecipe>[0], signal?: AbortSignal): Promise<RecipeRun> {
   precheckRecipe({ recipe: input.recipe, allowed: input.allowed });
   /*
    * **清单和名单都在这里冻住。**
@@ -126,6 +130,8 @@ export async function runRecipe(input: {
   const allowed = new Set(input.allowed);
 
   const steps: StepOutcome[] = [];
+  const prior = () => steps.flatMap((one, index) =>
+    one.state === "succeeded" ? [{ ...one, tool: plan[index]!.tool }] : []);
   for (const step of plan) {
     if (input.cancelled?.() === true) {
       /*
@@ -155,22 +161,10 @@ export async function runRecipe(input: {
       );
     }
     try {
-      steps.push({ state: "succeeded", stepId: step.id, text: await input.run(step) });
+      const text = await runWithStepReceipts(signal, prior, () => input.run(step));
+      steps.push({ state: "succeeded", stepId: step.id, text });
     } catch (error) {
-      /*
-       * **对账未知写与取消不得吞掉（底线 #3/#4）。**
-       *
-       * 外部写已派出但结果未知（`EFFECT_RECONCILE_REQUIRED`）或运行已被取消（`CANCELLED`）
-       * 必须原样抛回外层工具调用链与 Agent 循环，绝不能降级成普通失败回执让模型接着往下跑。
-       */
-      const code = isPrologueError(error)
-        ? error.code
-        : typeof error === "object" && error !== null
-          ? (error as { code?: unknown }).code
-          : undefined;
-      if (isUnknownWriteError(error) || code === "EFFECT_RECONCILE_REQUIRED" || code === "CANCELLED") {
-        throw error;
-      }
+      rethrowStepInterruption(error, prior());
       /*
        * **停在这一步,前面的不回滚也不重放。**
        *

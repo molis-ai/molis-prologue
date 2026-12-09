@@ -85,6 +85,7 @@ export {
   isLoopbackHost,
   MAX_REDIRECTS,
   type CheckedTarget,
+  type NetworkAddressPolicy,
   type NetworkAllowance,
   type NetworkChannel,
 } from "./network-guard.js";

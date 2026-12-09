@@ -33,6 +33,8 @@
 
 ## `plugin/oauth-node.ts`（从 `@prologue/sdk/node` 导出）
 
+传入 Host 时，OAuth 可以沿用 Host 已授权的局域网主机，也可以用 `allowedPrivateHosts` 收窄到指定主机和端口。令牌端点只有显式回环名称或回环 IP 可以连接回环；`loopback: false` 时还需在 OAuth 名单中点名该主机和端口。Host 的通道与地址规则始终生效。
+
 OAuth 授权在 Node 上的落地：`createNodeMcpAuthPort(credentials, now, options?)` 交给 `createMcpAuthStore` 用。`authorize` **先起回环回调**（端口可写 `:0` 由系统挑），起好后按真实端口拼授权地址交给 App 的 `open` 去开浏览器，再等回调、核 `state`、带 PKCE 换令牌；不论成败端口都收掉。换 / 刷令牌那一记 HTTP 在这一层发，令牌直接递进 Host 凭据口（`writeCredential` / `replaceCredential` / `deleteCredential`），返回值里只有引用。令牌端点超时可配（`requestTimeoutMs`，默认 30 秒）；机密客户端的 `client_secret` 由 `clientSecretOf` 给，只活在这一层闭包、只进令牌端点那一记表单。令牌端点那一记**不跟重定向**（307 / 308 会把授权码、校验串、刷新令牌、client secret 原样重发到别处）。登出每次都请 Host 按引用删，回执是 Host 给的：进程重启后由 App 递回当初的引用，同一引用再登出一次照样回已毁；两头都给不出引用时失败，不开假回执。`test/host-call-sites.test.ts` 把它列在凭据那一档里。
 
 **刷新令牌目前只在这一层的进程内存里**：进程重启后要重新授权。把它落进 Host 凭据库需要 Host 侧能用库里的刷新令牌去换令牌（现在 Host 凭据口只写不读，令牌端点那一记表单里拿不到它），那是 Host 合同的事，这一层没做。

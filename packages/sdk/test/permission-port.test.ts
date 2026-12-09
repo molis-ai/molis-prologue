@@ -306,7 +306,7 @@ describe("App permission port: identities of runs and their children", () => {
       expect(ofParent.every((one) => one.identity.principal === "agent-parent")).toBe(true);
       const expected = derive ? `agent-parent/subagent:${child.session.id}` : "agent-parent";
       expect(ofChild.every((one) => one.identity.principal === expected)).toBe(true);
-      expect(ofChild.find((one) => one.target.what === "path")?.target).toEqual({ what: "path", rootId: root.ref.id, segments: ["note.txt"] });
+      expect(ofChild.find((one) => one.target.what === "path")?.target).toEqual({ what: "path", rootId: root.durableKey, segments: ["note.txt"] });
     } finally { await runtime.shutdown(); }
   }, 30_000);
 });

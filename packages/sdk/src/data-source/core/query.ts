@@ -190,7 +190,7 @@ export async function runQuery(deps: QueryDeps, request: QueryRequest): Promise<
     );
   }
   const skeleton = assertParameterised({ statement: request.statement, params: request.params, dialect: source.dialect });
-  assertReadOnlyStatement(skeleton);
+  assertReadOnlyStatement(skeleton, source.dialect);
   // 调用方绑了结构就先核：按一份过期的形状取出来的列，装到面板上是错位的。
   if (request.fingerprint !== undefined) deps.registry.assertFresh(request.ref, request.fingerprint);
 

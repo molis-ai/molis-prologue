@@ -1,7 +1,9 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNodeHost } from "../src/node.js";
 import { createRuntime, type PrologueError } from "../src/index.js";
 
@@ -123,6 +125,50 @@ describe("跨进程租约", () => {
     }
   });
 
+  it("暂停的持有进程不丢互斥锁，进程退出后下一位立即可用", async () => {
+    const host = createNodeHost({ storageRoot: store, leaseWaitPollMs: 5 });
+    const resource = "patch:shared:note.txt";
+    // 在真正的租约临界区读时钟时暂停子进程。同步通知可确保父进程在它持锁后才尝试申请。
+    const module = new URL("../dist/host/plugin/node-lease.js", import.meta.url).href;
+    const child = spawn(process.execPath, ["--input-type=module", "-e", `
+      import { createNodeLeases } from ${JSON.stringify(module)};
+      import { writeSync } from "node:fs";
+      const leases = createNodeLeases({
+        directory: process.argv[1],
+        holder: "paused",
+        now() {
+          writeSync(1, "holding");
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
+          return Date.now();
+        },
+      });
+      await leases.acquire(process.argv[2], 60_000);
+    `, join(store, "leases"), resource], { stdio: ["ignore", "pipe", "inherit"] });
+    const exited = once(child, "exit");
+    try {
+      const ready = await Promise.race([once(child.stdout, "data"), exited]);
+      expect(String(ready[0])).toBe("holding");
+      const wallClock = Date.now;
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => wallClock() + 60_000);
+      try {
+        const independent = await host.acquireLease({ resource: "patch:other", ttlMs: 60_000 });
+        await host.releaseLease(independent.id);
+        await expect(host.waitLease({ resource, ttlMs: 60_000, timeoutMs: 80 }))
+          .rejects.toMatchObject({ code: "LEASE_WAIT_TIMEOUT" });
+        expect(await host.listLeases()).toHaveLength(0);
+      } finally {
+        clock.mockRestore();
+      }
+    } finally {
+      child.kill("SIGKILL");
+      await exited;
+    }
+    const acquired = await host.acquireLease({ resource, ttlMs: 60_000 });
+    expect(await host.listLeases()).toMatchObject([{ id: acquired.id, resource }]);
+    await host.releaseLease(acquired.id);
+    await host.closeStorage();
+  });
+
   it("不同资源名互不影响——**名字不能撞成同一个文件**", async () => {
     const host = createNodeHost({ storageRoot: store });
     await host.acquireLease({ resource: "patch:/a/b.ts", ttlMs: 60_000 });
@@ -152,7 +198,7 @@ describe("补丁那一侧真的用上了租约", () => {
     // 另一个「窗口」先占住同一条路径。
     const other = createNodeHost({ storageRoot: store });
     await other.acquireLease({
-      resource: `patch:${grant.durableKey ?? grant.ref.id}:a.ts`,
+      resource: `patch:${grant.leaseKey}:a.ts`,
       ttlMs: 60_000,
     });
 

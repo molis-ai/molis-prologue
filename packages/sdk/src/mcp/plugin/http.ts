@@ -1,5 +1,5 @@
 import { armBoundedTimeout, createPrologueError, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import type { ModelNetworkPort, ModelNetworkResponseInfo } from "../../host/core/index.js";
+import type { ModelNetworkPort, ModelNetworkResponseInfo, NetworkAddressPolicy } from "../../host/core/index.js";
 import type { McpConnection, McpHandshake, McpToolSpec } from "../core/index.js";
 import {
   elicitResponse,
@@ -835,6 +835,7 @@ export async function postOAuthFormViaHost(
     readonly body: Uint8Array;
     readonly timeoutMs: number;
     readonly maxResponseBytes: number;
+    readonly addressPolicy: NetworkAddressPolicy;
   },
 ): Promise<{ readonly status: number; readonly bodyText: string }> {
   const handle = await host.prepareModelNetwork({
@@ -849,6 +850,7 @@ export async function postOAuthFormViaHost(
       accept: "application/json",
     },
     maxResponseBytes: input.maxResponseBytes,
+    addressPolicy: input.addressPolicy,
   });
   let status = 0;
   let bodyText = "";

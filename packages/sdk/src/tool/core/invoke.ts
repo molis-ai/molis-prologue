@@ -34,21 +34,7 @@ import { WORKSPACE_TOOL_NAMES, type SystemToolAvailability } from "./system.js";
 import { concurrencySegments, runsConcurrently, toolPoolWidth } from "./concurrency.js";
 import { clipHeadTail } from "./head-tail.js";
 
-const unknownWriteErrors = new WeakSet<object>();
-
-export function markUnknownWriteError(error: unknown): void {
-  if (typeof error === "object" && error !== null) {
-    unknownWriteErrors.add(error);
-  }
-}
-
-/**
- * Internal helper for `invokeAll` and Agent loop: true when `ToolInvoker` verified that a dispatched
- * non-read Effect remained in an unknown outcome (`dispatching` or `reconcile-required`).
- */
-export function isUnknownWriteError(error: unknown): boolean {
-  return typeof error === "object" && error !== null && unknownWriteErrors.has(error);
-}
+import { checkTimeoutWrite, isUnknownWriteError, ToolTimeout, verifiedUnknownWrite } from "./step-failure.js";
 
 /** 一张窗口图最多多大（L5：单图上限，防一张图撑爆请求）。超了不发图，这一步只交字。 */
 const MAX_WINDOW_PICTURE_BYTES = 4_000_000;
@@ -393,7 +379,7 @@ export function createToolInvoker(input: {
    * 把这一步的窗口图交给 Host 暂存，回一个能绑上模型调用的引用。
    * 不给的话，带图的那一步停住，不改成每一步都发图。
    */
-  readonly holdWindowPicture?: (bytes: Uint8Array, mediaType: WindowPictureMediaType) => Promise<ExactRef<"resource">>;
+  readonly holdWindowPicture?: (bytes: Uint8Array, mediaType: WindowPictureMediaType, assertOpen: () => void) => Promise<ExactRef<"resource">>;
   /**
    * 这一笔是谁提的。**每次过门现取**，不在构造时冻住——同一条 Run 里
    * 接管之后就换人了，冻住的话之后每一笔待批都记着上一个角色的名字。
@@ -491,7 +477,7 @@ export function createToolInvoker(input: {
    * 超限的部分发布成资源，事件里只留引用。内联的那一份是**头 + 尾**（`clipHeadTail`）：开头一截、一行省略说明、
    * 结尾一截，最后一行仍是资源引用——构建日志末尾的报错模型看得见。
    */
-  const observe = (registration: ToolRegistration, body: string): ToolObservation => {
+  const observe = (registration: ToolRegistration, body: string, publishFull = true): ToolObservation => {
     assertOpen();
     const clip = clipHeadTail(body, { maxLines: input.observation.maxLines, maxUnits: input.observation.maxBytes, unit: "bytes" });
     if (clip === undefined) {
@@ -505,14 +491,17 @@ export function createToolInvoker(input: {
     }
 
     assertOpen();
-    const bytes = new TextEncoder().encode(body);
-    const stage = input.resources.stage({
-      mediaKind: "text",
-      byteLength: bytes.byteLength,
-      label: `${registration.name} observation`,
-    });
-    stage.write(bytes);
-    const handle = stage.publish();
+    let resourceRef: ToolObservation["resourceRef"];
+    if (publishFull) {
+      const bytes = new TextEncoder().encode(body);
+      const stage = input.resources.stage({
+        mediaKind: "text",
+        byteLength: bytes.byteLength,
+        label: `${registration.name} observation`,
+      });
+      stage.write(bytes);
+      resourceRef = stage.publish().ref;
+    }
 
     return {
       toolName: registration.name,
@@ -521,10 +510,10 @@ export function createToolInvoker(input: {
         ...(clip.head === "" ? [] : [clip.head]),
         clip.omission,
         ...(clip.tail === "" ? [] : [clip.tail]),
-        `…(truncated; full output is in resource ${handle.ref.id})`,
+        ...(resourceRef === undefined ? [] : [`…(truncated; full output is in resource ${resourceRef.id})`]),
       ].join("\n"),
       truncated: true,
-      resourceRef: handle.ref,
+      resourceRef,
       untrusted: true,
     };
   };
@@ -537,9 +526,17 @@ export function createToolInvoker(input: {
   const finishObservation = async (
     registration: ToolRegistration,
     produced: ToolProduct,
+    signal?: AbortSignal,
   ): Promise<ToolObservation> => {
     assertOpen();
     const text = typeof produced === "string" ? produced : produced.text;
+    const assertCanPublish = (): void => {
+      assertOpen();
+      if (signal?.aborted) throw createPrologueError("CANCELLED", "This call was cancelled before its observation was published.");
+    };
+    // A completed write retains its inline receipt when cancelled, without publishing additional resources.
+    if (signal?.aborted && registration.effectKind !== "read") return observe(registration, text, false);
+    assertCanPublish();
     const image = typeof produced === "string" ? undefined : produced.image;
     if (image === undefined) return observe(registration, text);
     const picture = windowPicture(image);
@@ -551,9 +548,16 @@ export function createToolInvoker(input: {
         "This step's window picture could not be attached, so the turn stops without sending a picture on every step.",
       );
     }
-    assertOpen();
-    const imageRef = await hold(image, picture.mediaType);
-    assertOpen();
+    let imageRef: ExactRef<"resource">;
+    try {
+      imageRef = await hold(image, picture.mediaType, assertCanPublish);
+      assertCanPublish();
+    } catch (error) {
+      if (signal?.aborted && registration.effectKind !== "read" && isPrologueError(error) && error.code === "CANCELLED") {
+        return observe(registration, text, false);
+      }
+      throw error;
+    }
     const observed = observe(registration, text);
     return { ...observed, imageRef };
   };
@@ -695,7 +699,7 @@ export function createToolInvoker(input: {
           ...(signal === undefined ? {} : { signal }),
         }, run);
         assertOpen();
-        observed = await finishObservation(registration, produced);
+        observed = await finishObservation(registration, produced, signal);
         assertOpen();
       } catch (error) {
         if (!closed) {
@@ -856,14 +860,11 @@ export function createToolInvoker(input: {
      * 主人在里面等人批的那几样，每一次都会在人点头之前先超时。
      */
     const abort = createToolAbort();
-    const deadline = toolDeadline(registration.timeoutMs, registration.name, () => abort.fire(), { startPaused: true });
+    const deadline = toolDeadline(registration.timeoutMs, registration.name, (reason) => abort.fire(reason), { startPaused: true });
     /*
      * **这一跑被取消（含撤权停跑）时同样通知真正动手的那一位**，不等期限到了才知道：App 自带的执行器靠 `abort`
      * 或传进去的 `signal` 自己停下。停不停、怎么停仍归它；迟到的结果照旧进不了已结束的 Run。
      */
-    const onRunAbort = (): void => { void abort.fire(); };
-    signal?.addEventListener("abort", onRunAbort, { once: true });
-    if (signal?.aborted === true) onRunAbort();
     const waitForInput = async <T>(work: Promise<T>): Promise<T> => {
       const armed = deadline.pause();
       try {
@@ -899,6 +900,22 @@ export function createToolInvoker(input: {
     const afterDispatch = (collect: () => Promise<string>): void => { collectResult = collect; };
     let preparedEffect: Effect | undefined;
     let writeTracker: ReturnType<typeof observeDispatchedWrites> | undefined;
+    const hasUnknownWrite = (): boolean => {
+      if (ownerGated) return writeTracker?.hasUnknownOutcome() === true;
+      const latest = preparedEffect === undefined ? undefined : input.effects.get(preparedEffect.ref);
+      return latest !== undefined && latest.proposal.kind !== "read" &&
+        (latest.state === "dispatching" || latest.state === "reconcile-required");
+    };
+    const onRunAbort = (): void => {
+      if (signal?.reason instanceof ToolTimeout) {
+        checkTimeoutWrite(signal.reason, hasUnknownWrite);
+        deadline.expire(signal.reason);
+      } else {
+        void abort.fire();
+      }
+    };
+    signal?.addEventListener("abort", onRunAbort, { once: true });
+    if (signal?.aborted === true) onRunAbort();
     try {
       if (ownerGated) {
         /*
@@ -973,40 +990,28 @@ export function createToolInvoker(input: {
         assertOpen();
       }
     } catch (error) {
-      let unknownOutcome = false;
-      if (ownerGated) {
-        unknownOutcome = writeTracker?.hasUnknownOutcome() === true;
-      } else if (preparedEffect !== undefined) {
-        const latest = input.effects.get(preparedEffect.ref);
-        unknownOutcome =
-          latest !== undefined &&
-          latest.proposal.kind !== "read" &&
-          (latest.state === "reconcile-required" || latest.state === "dispatching");
-      }
-      if (unknownOutcome) {
-        markUnknownWriteError(error);
-      }
+      const failure = hasUnknownWrite() ? verifiedUnknownWrite(error) : error;
       /*
        * 叫到执行器之后的失败也是终态，也要记：不记的话，同一把钥匙再来一次会真的再跑一遍——而调用方
        * 明说的是「这是同一次」。派出之前的失败（被拒、复核不过、取消）以及 Run 结束后迟到抛出的 `TOOL_OBSERVATION_LATE` 不记。
        */
       const isLate = isPrologueError(error) && error.code === "TOOL_OBSERVATION_LATE";
       if (!isLate && replayKey !== undefined && runOnce.reached()) {
-        replayed.set(replayKey, failedObservation(request, error));
+        replayed.set(replayKey, failedObservation(request, failure));
       }
       // **成功或失败之后钩子必响。** 只在成功那条路上响，等于让
       // 「记一笔审计」这类钩子在出错时静默丢掉。Run 已关闭时不再触发迟到钩子。
       if (!closed) {
         await fireAfter(registration, args, false, originNow());
       }
-      throw error;
+      throw failure;
     } finally {
       writeTracker?.dispose();
       deadline.clear();
       signal?.removeEventListener("abort", onRunAbort);
     }
     assertOpen();
-    const observed = await finishObservation(registration, body);
+    const observed = await finishObservation(registration, body, signal);
     assertOpen();
     if (replayKey !== undefined) {
       replayed.set(replayKey, observed);
@@ -1044,6 +1049,7 @@ export function createToolInvoker(input: {
        * （底线 #3）。只读且幂等的照常（不改世界）。普通失败仍不连坐。读不进效果链的对账，读（`read`）抛这个码照普通失败处理。
        */
       let reconcile = false;
+      const discardedRead = "TOOL_INTERRUPTED: this call was cancelled; the read-only tool had already started and its result was discarded. Nothing changed.";
       for (const segment of segments) {
         const concurrent = segment.length > 1 || runsConcurrently(registrationOf(segment[0]!.item.name));
         if (reconcile && !concurrent) {
@@ -1066,21 +1072,15 @@ export function createToolInvoker(input: {
               const value = await one(item, run, recheck, now, onAwaiting, onAwaitingInput, signal, recheckInput, onAwaitingInputClosed);
               // 在飞的只读，取消之后回来的结果丢掉；写的回执照收（它已经发生了）。
               observed[index] = concurrent && aborted()
-                ? interruptedObservation(item, "TOOL_INTERRUPTED: this call was cancelled; the read-only tool had already started and its result was discarded. Nothing changed.")
+                ? interruptedObservation(item, discardedRead)
                 : value;
             } catch (error) {
-              const reg = registrationOf(item.name);
-              const code = errorFromUnknown(error).code;
-              const isShell = item.name === "run-script" || item.name === "invoke-skill";
-              if (
-                isUnknownWriteError(error) ||
-                (reg !== undefined &&
-                  (reg.effectKind !== "read" || isShell) &&
-                  code === "EFFECT_RECONCILE_REQUIRED")
-              ) {
+              if (isUnknownWriteError(error)) {
                 reconcile = true;
               }
-              observed[index] = failedObservation(item, error);
+              observed[index] = concurrent && aborted() && isPrologueError(error) && error.code === "CANCELLED"
+                ? interruptedObservation(item, discardedRead)
+                : failedObservation(item, error);
             }
           }
         };

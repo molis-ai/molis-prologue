@@ -1081,6 +1081,32 @@ describe("V-P1-02: webSearch routed through modelResponses", () => {
     expect(hung.cancelled).toBeGreaterThanOrEqual(1);
   });
 
+  it.each(["tool", "defaults"] as const)("cancels an in-flight web-search at the Host through the %s signal", async (source) => {
+    const hung = hangHost();
+    const runtime = await createRuntime({
+      app: APP, host: hung.host, preset: "local-agent", network: { web: true }, rules: ALLOW_ALL_TOOLS,
+    });
+    cleanups.push(() => runtime.shutdown());
+    const tool = new AbortController();
+    const defaults = new AbortController();
+    runtime.webSearch.useDefaults({ protocol: "tavily", endpoint: "https://search.example", signal: defaults.signal });
+    const root = await runtime.workspace.authorize({ path: "/project" });
+    const invoker = runtime.createToolInvoker();
+    try {
+      const result = invoker.invoke({
+        request: { name: "web-search", args: { query: "weather" } },
+        run: runtime.createSystemToolRunner(root.ref), now: await runtime.readClock(),
+        recheck: () => true, signal: tool.signal,
+      });
+      await hung.inflight;
+      (source === "tool" ? tool : defaults).abort();
+      await expect(result).rejects.toMatchObject({ name: "AbortError" });
+      expect(hung.cancelled).toBeGreaterThan(0);
+    } finally {
+      invoker.close();
+    }
+  });
+
   it("aborts in-flight webSearch when runtime.shutdown() closes modelResponses", async () => {
     const hung = hangHost();
     const runtime = await createRuntime({ app: APP, host: hung.host, network: { web: true } });

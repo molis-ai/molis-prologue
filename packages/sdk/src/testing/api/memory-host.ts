@@ -210,9 +210,17 @@ export function createMemoryHost(
   let nextCredential = 1;
   const calls = new Map<string, CallRecord>();
   const files = { ...(options.files ?? {}) };
+  const rootHandles = new Set<string>();
+  const assertRoot = (ref: ExactRef<"authorized-root">): void => {
+    if (ref.kind !== "authorized-root") {
+      throw createPrologueError("RUNTIME_OPTIONS_INVALID", "rootRef is invalid.");
+    }
+    if (!rootHandles.has(ref.id) || ref.revision !== 1) {
+      throw createPrologueError("ROOT_NOT_FOUND", "Authorized root is not available on this Host.");
+    }
+  };
   let nextCall = 1;
   let nextTurn = 0;
-  let rootId: string | undefined;
   /** `failTimes` 不给就是无限次挂——保持老脚本的行为不变。 */
   let failuresLeft = options.script?.failTimes ?? Number.POSITIVE_INFINITY;
   const script: MemoryHostScript = options.script ?? {
@@ -502,7 +510,7 @@ export function createMemoryHost(
           `Egress on the "${input.channel}" channel needs a credential.`,
         );
       }
-      checkNetworkTarget(input.endpoint, parent === undefined ? channelAllowance(allowance, input.channel) : { ...allowance, loopback: sameLoopback }, privateHosts);
+      checkNetworkTarget(input.endpoint, parent === undefined ? channelAllowance(allowance, input.channel) : { ...allowance, loopback: sameLoopback }, privateHosts, input.addressPolicy);
       probe.authScheme = input.authScheme;
       if (input.extraHeaders !== undefined) {
         probe.extraHeaders = input.extraHeaders;
@@ -729,11 +737,21 @@ export function createMemoryHost(
       if (input.id !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/.test(input.id)) {
         throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Root id must be a non-empty safe identifier.");
       }
-      rootId = "root-1";
-      return { ref: mintRef("authorized-root", rootId), displayName: "fixture", durableKey: input.id ?? "root-1" };
+      const path = input.path.trim();
+      const digest = await sha256Hex(new TextEncoder().encode(path));
+      const leaseKey = `root-${digest.slice(0, 32)}`;
+      const ref = mintRef("authorized-root", `root-${crypto.randomUUID()}`);
+      rootHandles.add(ref.id);
+      return {
+        ref,
+        displayName: "fixture",
+        durableKey: input.id ?? leaseKey,
+        leaseKey,
+      };
     },
     async listDir(input) {
-      const prefix = relativeKey(input.rootRef, input.path);
+      assertRoot(input.rootRef);
+      const prefix = normalizeRelativePath(input.path, "read");
       const entries = new Map<string, WorkspaceEntry>();
       for (const filePath of Object.keys(files)) {
         const rel = childOf(prefix, filePath);
@@ -751,10 +769,11 @@ export function createMemoryHost(
       return { entries: [...entries.values()] };
     },
     async searchFiles(input) {
+      assertRoot(input.rootRef);
       if (input.query.length < 1) {
         throw createPrologueError("RUNTIME_OPTIONS_INVALID", "query is required.");
       }
-      const prefix = relativeKey(input.rootRef, input.path);
+      const prefix = normalizeRelativePath(input.path, "read");
       const matches: WorkspaceMatch[] = [];
       for (const [filePath, text] of Object.entries(files)) {
         if (prefix !== "." && filePath !== prefix && !filePath.startsWith(`${prefix}/`)) {
@@ -774,8 +793,9 @@ export function createMemoryHost(
     async startBackgroundCommand(request) {
       // 这个 Host 的命令**同步跑完**：后台和前台的差别在这里看不出来，
       // 所以「后台」在这里就是「跑完之后攒着等人来取」。
+      const receipt = await this.runCommand(request);
       const commandId = request.commandId ?? `bg-${nextCheckpoint++}`;
-      background.set(commandId, await this.runCommand(request));
+      background.set(commandId, receipt);
       return { commandId };
     },
     async readBackgroundOutput(input) {
@@ -951,6 +971,7 @@ export function createMemoryHost(
       );
     },
     async openInteractive(request) {
+      assertRoot(request.rootRef);
       // 这个 Host 里没有真进程。交互会话就是一份**攒着的记录**：
       // 写进去什么原样留着，好让上层验「写有没有过门、留没留回执」。
       const sessionId = request.commandId ?? `pty-${nextCheckpoint++}`;
@@ -1013,6 +1034,7 @@ export function createMemoryHost(
       return false;
     },
     async listCheckpoints(input) {
+      assertRoot(input.rootRef);
       return [...checkpoints.entries()]
         .filter(([, one]) => input.sessionId === undefined || one.sessionId === input.sessionId)
         .map(([id, one]) => ({
@@ -1024,6 +1046,7 @@ export function createMemoryHost(
         }));
     },
     async previewRewind(input) {
+      assertRoot(input.rootRef);
       const held = checkpoints.get(input.checkpointId);
       if (held === undefined) {
         throw createPrologueError(
@@ -1083,6 +1106,7 @@ export function createMemoryHost(
       };
     },
     async changePath(input) {
+      assertRoot(input.rootRef);
       commandCount += 1;
       const path = normalizeRelativePath(input.path);
       const current = files[path];
@@ -1110,6 +1134,7 @@ export function createMemoryHost(
       return { path, to, checkpointId: id };
     },
     async applyPatch(proposal) {
+      assertRoot(proposal.rootRef);
       commandCount += 1;
       const path = normalizeRelativePath(proposal.path);
       const current = files[path];
@@ -1141,6 +1166,7 @@ export function createMemoryHost(
       };
     },
     async rewindToCheckpoint(input) {
+      assertRoot(input.rootRef);
       const held = checkpoints.get(input.checkpointId);
       if (held === undefined) {
         throw createPrologueError("CHECKPOINT_NOT_FOUND", "There is no such checkpoint.");
@@ -1173,6 +1199,7 @@ export function createMemoryHost(
       return { restored: [held.path] };
     },
     async runCommand(request) {
+      assertRoot(request.rootRef);
       commandCount += 1;
       // 内存 Host 不真的起进程。它只证明状态机：脚本给什么就回什么。
       const scripted = options.commands?.[request.executable];
@@ -1196,7 +1223,8 @@ export function createMemoryHost(
       };
     },
     async readFile(input) {
-      const path = relativeKey(input.rootRef, input.path);
+      assertRoot(input.rootRef);
+      const path = normalizeRelativePath(input.path, "read");
       const text = files[path];
       if (text === undefined) {
         throw createPrologueError("ROOT_NOT_FOUND", "File was not found.");
@@ -1211,7 +1239,8 @@ export function createMemoryHost(
       return { path, text, digest: await sha256Hex(new TextEncoder().encode(text)) };
     },
     async readBytes(input) {
-      const path = relativeKey(input.rootRef, input.path);
+      assertRoot(input.rootRef);
+      const path = normalizeRelativePath(input.path, "read");
       const text = files[path];
       if (text === undefined) {
         throw createPrologueError("ROOT_NOT_FOUND", "File was not found.");
@@ -1262,14 +1291,6 @@ function nextFrames(script: MemoryHostScript, turn: number): readonly MemoryHost
     return current.frames;
   }
   return script.frames ?? [];
-}
-
-/** 读侧的键：和真实 Host 同一条读规则（`node_modules/` 与 `.git/HEAD` 可读，`HP-17`）。 */
-function relativeKey(rootRef: ExactRef<"authorized-root">, path: string): string {
-  if (rootRef.kind !== "authorized-root") {
-    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "rootRef is invalid.");
-  }
-  return normalizeRelativePath(path, "read");
 }
 
 function childOf(prefix: string, filePath: string): string | undefined {

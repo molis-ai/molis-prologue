@@ -126,6 +126,28 @@ fn public_authorize_uses_the_same_roots_as_ipc() {
 }
 
 #[test]
+fn a_directory_rebuilt_at_the_same_path_keeps_its_grant() {
+    let parent = temp_dir("rebuild");
+    let dir = parent.join("project");
+    std::fs::create_dir(&dir).unwrap();
+    let app = app();
+    let grant = prologue_host_tauri::authorize_workspace(app.handle(), dir.clone()).unwrap();
+    std::fs::rename(&dir, parent.join("previous")).unwrap();
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("current.txt"), "rebuilt").unwrap();
+
+    let file = invoke(
+        &window(&app),
+        "workspace_read",
+        json!({ "rootRef": grant.root_ref, "path": "current.txt" }),
+    )
+    .expect("read rebuilt directory");
+    assert_eq!(file["text"], "rebuilt");
+
+    std::fs::remove_dir_all(parent).unwrap();
+}
+
+#[test]
 fn public_authorize_keeps_two_roots_apart() {
     let first = temp_dir("a");
     let second = temp_dir("b");

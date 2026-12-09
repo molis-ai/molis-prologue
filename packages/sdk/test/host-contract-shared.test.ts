@@ -194,6 +194,27 @@ describe("工作区读规则 · memory（测试替身）", () => {
   });
 });
 
+it("内存 Host 的前台、后台和交互命令使用当前实例签发的根", async () => {
+  const previous = await createMemoryHost().authorizeRoot({ path: "/project" });
+  const host = createMemoryHost({ commands: { fixture: { stdout: "ready" } } });
+  const current = await host.authorizeRoot({ path: "/project" });
+  const args = { executable: "fixture", argv: [], cwd: ".", envAllowlist: [], timeoutMs: 1000, commandId: "job" };
+  const old = { ...args, rootRef: previous.ref };
+  const live = { ...args, rootRef: current.ref };
+  await expect(host.runCommand(old)).rejects.toMatchObject({ code: "ROOT_NOT_FOUND" });
+  await expect(host.startBackgroundCommand(old)).rejects.toMatchObject({ code: "ROOT_NOT_FOUND" });
+  await expect(host.waitBackgroundCommand("job")).rejects.toMatchObject({ code: "COMMAND_FAILED" });
+  await expect(host.openInteractive(old)).rejects.toMatchObject({ code: "ROOT_NOT_FOUND" });
+  await expect(host.writeInteractive({ sessionId: "job", text: "test" })).rejects.toMatchObject({ code: "COMMAND_FAILED" });
+
+  expect((await host.runCommand(live)).stdout).toBe("ready");
+  const { commandId } = await host.startBackgroundCommand(live);
+  expect((await host.waitBackgroundCommand(commandId)).stdout).toBe("ready");
+  const { sessionId } = await host.openInteractive(live);
+  await host.closeInteractive(sessionId);
+  expect((await host.readInteractive({ sessionId, cursor: 0 })).done).toBe(true);
+});
+
 /**
  * 交互进程的收尾（`HP-23`）：**关掉就结束了，关掉之后再读拿得到最后那一段和 `done`，不抛**；
  * 交出 `done` 的那一次读之后这一条不再留着——之后再读同一个 id 就是没有这一条。关两次不是错。

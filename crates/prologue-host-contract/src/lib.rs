@@ -262,6 +262,7 @@ pub enum ModelNetworkMethod {
 pub struct ModelNetworkPrepareRequest {
     pub channel: NetworkChannel,
     pub endpoint: String,
+    pub address_policy: Option<NetworkAddressPolicy>,
     pub credential_ref: Option<ExactRef>,
     pub method: Option<ModelNetworkMethod>,
     pub body: String,
@@ -278,6 +279,21 @@ pub struct ModelNetworkPrepareRequest {
     pub max_response_bytes: Option<u64>,
     /// 只 GET 这次已完成的模型调用返回的那张图：不带钥匙、不带正文、不带头。
     pub image_download_of: Option<ModelNetworkHandle>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkAddressPolicy {
+    pub loopback: bool,
+    pub private_network: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelNetworkPrepareReceipt {
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address_policy_applied: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
