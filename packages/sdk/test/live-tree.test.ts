@@ -361,4 +361,44 @@ describe("终态分包", () => {
       expect(readFileSync(abs).includes(0), `${rel} 里有字面 NUL 字节；改写成 \\0 转义`).toBe(false);
     }
   });
+
+  it("源码里不留裸 setTimeout（kernel/core/timer.ts 与 testing/ 除外）与裸 AbortSignal.timeout", () => {
+    const allowedSetTimeout = (rel: string): boolean =>
+      rel === "kernel/core/timer.ts" || rel.startsWith("testing/");
+    const offenders: string[] = [];
+    for (const abs of sources(SRC)) {
+      const rel = relative(SRC, abs).replaceAll("\\", "/");
+      const text = readFileSync(abs, "utf8");
+      if (!text.includes("setTimeout") && !text.includes("AbortSignal")) continue;
+      const sf = ts.createSourceFile(abs, text, ts.ScriptTarget.Latest, true);
+      const visit = (node: import("typescript").Node): void => {
+        if (ts.isCallExpression(node)) {
+          const callee = node.expression;
+          const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+          const isRawSetTimeout =
+            (ts.isIdentifier(callee) && callee.text === "setTimeout") ||
+            (ts.isPropertyAccessExpression(callee) &&
+              callee.name.text === "setTimeout" &&
+              ts.isIdentifier(callee.expression) &&
+              (callee.expression.text === "globalThis" ||
+                callee.expression.text === "window" ||
+                callee.expression.text === "self"));
+          if (isRawSetTimeout && !allowedSetTimeout(rel)) {
+            offenders.push(`${rel}:${line} 裸调 setTimeout（改用 armBoundedTimeout）`);
+          }
+          const isAbortTimeout =
+            ts.isPropertyAccessExpression(callee) &&
+            callee.name.text === "timeout" &&
+            ts.isIdentifier(callee.expression) &&
+            callee.expression.text === "AbortSignal";
+          if (isAbortTimeout) {
+            offenders.push(`${rel}:${line} 裸调 AbortSignal.timeout（改用 armBoundedTimeout + AbortController）`);
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+    expect(offenders, "所有业务/Host 定时器必须走 kernel/core/timer.ts 的 armBoundedTimeout").toEqual([]);
+  });
 });

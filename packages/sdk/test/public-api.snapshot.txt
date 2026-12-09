@@ -1753,7 +1753,6 @@ DEFAULT_DIAGNOSTIC_COMMANDS: readonly [
     "git diff",
     "git show",
     "ls",
-    "cat",
     "ps",
     "node --version$",
     "npm ls"
@@ -5825,6 +5824,7 @@ export interface PrologueHost {
     }): Promise<DispatchReceipt>;
     authorizeRoot(input: {
         readonly path: string;
+        readonly id?: string;
     }): Promise<WorkspaceGrant>;
     listDir(input: {
         readonly rootRef: ExactRef<"authorized-root">;
@@ -5976,6 +5976,7 @@ host/core/contract.d.ts :: WorkspaceGrant
 export interface WorkspaceGrant {
     readonly ref: ExactRef<"authorized-root">;
     readonly displayName: string;
+    readonly durableKey?: string;
 }
 
 host/core/contract.d.ts :: WorkspaceMatch
@@ -6171,6 +6172,7 @@ host/plugin/node.d.ts :: NodeHost
 export interface NodeHost extends PrologueHost {
     authorizeRoot(input: {
         readonly path: string;
+        readonly id?: string;
         readonly requireCanonical?: true;
     }): ReturnType<PrologueHost["authorizeRoot"]>;
     closeStorage(): Promise<void>;
@@ -6877,6 +6879,9 @@ export interface NodeMcpAuthOptions {
         readonly tokenEndpoint: string;
         readonly clientId: string;
     }) => string | undefined;
+    readonly host?: ModelNetworkPort;
+    readonly allowedPrivateHosts?: readonly string[];
+    readonly loopback?: boolean;
 }
 
 mcp/plugin/stdio.d.ts :: callOverStdio
@@ -10390,6 +10395,8 @@ export interface SubagentAuthority {
     readonly node: string;
     readonly generation: number;
     readonly fromBoard?: true;
+    readonly parentNode?: string;
+    readonly parentGeneration?: number;
 }
 
 orchestration/core/subagent-input.d.ts :: SubagentInputReceipt
@@ -10542,6 +10549,7 @@ export interface EffectivePermissions {
     readonly network: {
         readonly model: boolean;
         readonly web: boolean;
+        readonly loopback?: boolean;
     };
 }
 
@@ -10575,6 +10583,7 @@ export interface SubagentEnvelope {
     readonly network: {
         readonly model: boolean;
         readonly web: boolean;
+        readonly loopback?: boolean;
     };
     readonly mode: string;
     readonly sandbox?: string;
@@ -10686,6 +10695,7 @@ export interface SubagentRequest {
     readonly network?: {
         readonly model?: boolean;
         readonly web?: boolean;
+        readonly loopback?: boolean;
     };
     readonly inheritance?: ContextInheritance;
     readonly anchor?: ExactRef<"run">;
@@ -13482,6 +13492,7 @@ export interface WebSearchDefaults {
     readonly endpoint: string;
     readonly credentialRef?: ExactRef<"credential">;
     readonly timeoutMs?: number;
+    readonly signal?: AbortSignal;
 }
 
 source/core/search-surface.d.ts :: WebSearchInput
@@ -13490,6 +13501,7 @@ export interface WebSearchInput extends WebSearchRequest {
     readonly endpoint: string;
     readonly credentialRef?: ExactRef<"credential">;
     readonly timeoutMs?: number;
+    readonly signal?: AbortSignal;
 }
 
 source/core/search-surface.d.ts :: WebSearchReceipt
@@ -14590,6 +14602,7 @@ workspace/core/root.d.ts :: AuthorizedRoot
 export interface AuthorizedRoot {
     readonly ref: ExactRef<"authorized-root">;
     readonly displayName: string;
+    readonly durableKey?: string;
     readonly posture: SandboxPosture;
     readonly workingDirectory: string;
     readonly ignoreLines: readonly string[];
@@ -14627,6 +14640,7 @@ workspace/core/root.d.ts :: Workspace
 export interface Workspace {
     authorize(input: {
         readonly path: string;
+        readonly id?: string;
         readonly posture?: SandboxPosture;
         readonly copyOf?: ExactRef<"authorized-root">;
         readonly trusted?: boolean;
