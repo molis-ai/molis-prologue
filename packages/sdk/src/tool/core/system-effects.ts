@@ -26,7 +26,7 @@ export const namedByOwner: NonNullable<ToolRegistration["subjectOf"]> = () => un
 export const ONE_SHOT_READS: ReadonlySet<string> = new Set([
   "ask-user", "dispatch-subagent", "steer-subagent", "invoke-skill", "run-script", "hand-off", "session-create", "session-fork",
   "leave-plan", "board-open", "board-plan", "board-revise", "board-report", "board-wait", "web-search", "fetch-page", "transcribe",
-  "command-stop", "await-commands",
+  "command-stop", "await-commands", "find-tools", "surface-observe",
   // 改这一跑自己的状态（待办清单、睡一会儿）：同一轮两次不能并排飞，也不是「再调一次就拿得回」。
   "update-todo", "sleep",
 ]);

@@ -9,8 +9,7 @@ import type { RuntimeScope } from "./runtime-scope.js";
 import { pushLedgerFailure } from "./runtime-support.js";
 import { sameSessionTree, sessionTreeDescendants, takeUpStep, type WaitCondition } from "../../orchestration/core/index.js";
 import { isDefaultExecutor, parseCharacterRef } from "../../character/core/index.js";
-import { withParamDefaults, type ModelEvent } from "../../model/core/index.js";
-import { modelDefaultsFor } from "./config.js";
+import { type ModelEvent } from "../../model/core/index.js";
 import { type ClockReading, type ExactRef, createPrologueError, isPrologueError, mintRef } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
 import { HISTORY_FILTER_KINDS, prepareHandoff } from "../../agent/core/index.js";
@@ -22,6 +21,8 @@ import { awaitingEventsTo, packToMessages, type AgentControl, type InnerCallScop
 import { type ToolInvoker, type ToolRunner, FIND_TOOLS_MAX, findDeferredTools, runCodeScript } from "../../tool/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 import { readSessionState } from "../../session/core/index.js";
+
+const AGENT_MODEL_PARAM_DEFAULTS = Symbol.for("prologue.agent.modelParamDefaults");
 
 /**
  * **接线二：这一轮谁来跑工具。**
@@ -645,13 +646,9 @@ export function wireToolRunner(
     ...(rootRef === undefined ? {} : { rootRef }),
     // 模型超时的默认档：按次给的盖它。
     ...(start.timeoutMs === undefined && config.model.timeoutMs !== undefined ? { timeoutMs: config.model.timeoutMs } : {}),
-    // 显式盖默认；推理力度与输出上限的默认档只在起始协议认它时带（includeUsage 在循环内按每个实际命中的 target 协议判定）。
-    params: withParamDefaults(
-      (({ reasoningEffort, maxOutputTokens }) => ({ reasoningEffort, maxOutputTokens }))(
-        modelDefaultsFor(config.model, scope.selectAdapter, start.protocol),
-      ),
-      start.params,
-    ),
+    // 仅保留本次显式传入的 params；来自 config.model 的默认档（reasoningEffort / maxOutputTokens / includeUsage）
+    // 按每次实际命中的 target 协议在循环内动态解析，避免跨协议 switchModel / fallback 误伤或漏带默认档。
+    params: start.params ?? {},
     // 循环仍收原已装配 recipe；Session 的开场记账由 start-agent-run 另交 caller 输入。
     // 续聊的原历史和 Context 沿 opening 接入，这里只交本轮新用户任务。
     messages:
@@ -659,6 +656,17 @@ export function wireToolRunner(
         ? promptMessages.filter((message) => message.role === "user")
         : packToMessages(assembledContext.pack),
   };
+  const paramDefaults = Object.freeze({
+    ...(config.model.reasoningEffort === undefined ? {} : { reasoningEffort: config.model.reasoningEffort }),
+    ...(config.model.maxOutputTokens === undefined ? {} : { maxOutputTokens: config.model.maxOutputTokens }),
+    ...(config.model.includeUsage === undefined ? {} : { includeUsage: config.model.includeUsage }),
+  });
+  if (Object.keys(paramDefaults).length > 0) {
+    Object.defineProperty(packed, AGENT_MODEL_PARAM_DEFAULTS, {
+      value: paramDefaults,
+      enumerable: false,
+    });
+  }
 
   return { runSignal, executor, packed };
 }

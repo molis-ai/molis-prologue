@@ -38,9 +38,12 @@ export function settleReply(scope: LoopScope, turnState: TurnState): TurnStep {
   if (turnState.interrupted) {
     // 打断：当轮说了半句的话**不进历史**，半截原生块也不回放。
     // 已发出的工具调用必须有未执行占位，这一跑接着走。
+    // 打断前截断续写攒下的文本与计数一并清零，避免串进转向后的回答或输出护栏。
     emitUnexecuted(turnState.pending, "interrupted", false);
     input.guards.control.clearInterrupt();
     state.generationInterrupted = false;
+    state.continuedText = "";
+    state.continuations = 0;
     state.turn -= 1;
     return "next";
   }

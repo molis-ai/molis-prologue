@@ -356,12 +356,12 @@ describe("推理模型族的协议参数（BLIND-19）", () => {
     }
   });
 
-  it("openai：推理族开了力度就剥掉 temperature；没开力度或非推理族照发", () => {
+  it("openai：推理族无论是否开力度一律剥掉 temperature；非推理族照发（CE-17）", () => {
     const strip = decodeBody(buildOpenAICompatibleBody({ model: "o3", messages: hi, params: { temperature: 0.2, reasoningEffort: "high" } }));
     expect(strip.temperature).toBeUndefined();
     expect(strip.reasoning_effort).toBe("high");
-    const keep = decodeBody(buildOpenAICompatibleBody({ model: "o3", messages: hi, params: { temperature: 0.2 } }));
-    expect(keep.temperature).toBe(0.2);
+    const stripNoEffort = decodeBody(buildOpenAICompatibleBody({ model: "o3", messages: hi, params: { temperature: 0.2 } }));
+    expect(stripNoEffort.temperature).toBeUndefined();
     const other = decodeBody(buildOpenAICompatibleBody({ model: "qwen3", messages: hi, params: { temperature: 0.2, reasoningEffort: "low" } }));
     expect(other.temperature).toBe(0.2);
   });

@@ -1,4 +1,5 @@
 import { createPrologueError, isPrologueError, redactPublicText } from "../../kernel/core/index.js";
+import { isUnknownWriteError } from "../../tool/core/index.js";
 
 /**
  * 一种**没有开放循环**的 Skill：按钉死的步骤跑完就完了。
@@ -162,7 +163,12 @@ export async function runRecipe(input: {
        * 外部写已派出但结果未知（`EFFECT_RECONCILE_REQUIRED`）或运行已被取消（`CANCELLED`）
        * 必须原样抛回外层工具调用链与 Agent 循环，绝不能降级成普通失败回执让模型接着往下跑。
        */
-      if (isPrologueError(error) && (error.code === "EFFECT_RECONCILE_REQUIRED" || error.code === "CANCELLED")) {
+      const code = isPrologueError(error)
+        ? error.code
+        : typeof error === "object" && error !== null
+          ? (error as { code?: unknown }).code
+          : undefined;
+      if (isUnknownWriteError(error) || code === "EFFECT_RECONCILE_REQUIRED" || code === "CANCELLED") {
         throw error;
       }
       /*

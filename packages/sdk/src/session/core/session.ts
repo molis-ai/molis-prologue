@@ -748,7 +748,7 @@ function makeSession(
                 messages: [
                   ...carried.map((one) => ({
                     role: "user" as const,
-                    text: `<injected from="${one.from}">\n${one.text}\n</injected>`,
+                    text: `<injected from="${escapeInjectedAttr(one.from)}">\n${escapeInjectedTag(one.text)}\n</injected>`,
                   })),
                   ...withDefaults.messages,
                 ],
@@ -767,6 +767,8 @@ function makeSession(
           ];
           const queuedOpening = allowQueuedOpening === true && (took?.taken.length ?? 0) > 0;
           assertRunStartable({ start: withInjections, queuedOpening, selectAdapter: deps.selectAdapter, assertBindable: deps.assertBindable });
+          // 读钟与读排队输入均为异步，落盘或改内存状态前复核运行期仍可变。
+          deps.assertMutable?.();
           if (!seed.ephemeral) {
             await persistRunStart({ store: deps.store, sessionId: seed.id, runId: runRef.id, startedAtMs, events: opening, assertBeforeAccept: beforeAccept, assertMutable: deps.assertMutable });
           }
@@ -783,6 +785,7 @@ function makeSession(
               `This session is ${purging ? "purged" : state}; only an active session can start or replay work.`,
             );
           }
+          deps.assertMutable?.();
           if (seed.ephemeral) {
             beforeAccept?.();
             const consumed = new Set(carried.map((one) => one.envelope));
@@ -817,6 +820,8 @@ function makeSession(
           if (!stillCurrent()) {
             throw createPrologueError("SESSION_NOT_ACTIVE", "The Session changed before dispatch; its prepared Run remains available for cleanup or recovery.");
           }
+          // 所有异步等待（persistRunStart / commitBatch / readClock / readInputs）完成后最后再核一次可变性，避免在关机中途派出 Run。
+          deps.assertMutable?.();
           runCount += 1;
           startedRunIds.add(runRef.id);
           if (inputs !== undefined) options?.onCarried?.(carryIds);
@@ -1039,6 +1044,18 @@ function makeSession(
       return deleted;
     },
   };
+}
+
+function escapeInjectedAttr(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+function escapeInjectedTag(text: string): string {
+  return text.replace(/<(\/?\s*injected(?=[\s/>]|$))/gi, "&lt;$1");
 }
 
 function terminalStateOf(events: readonly ModelEvent[]): TerminalRunState {

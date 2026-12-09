@@ -38,8 +38,8 @@ export function buildOpenAICompatibleBody(input: {
     payload.stream_options = { include_usage: true };
   }
   const reasoningFamily = isOpenAIReasoningModel(input.model);
-  // 推理族开了力度就不认 `temperature`（对方直接 400）；这时剥掉它，不让整轮挂在一个旋钮上。
-  if (params.temperature !== undefined && !(reasoningFamily && params.reasoningEffort !== undefined)) {
+  // OpenAI 推理族（o1 / o3 / o4 / gpt-5*）无论是否显式设置 `reasoningEffort` 都不认 `temperature`（对方直接 400）；一律剥掉。
+  if (params.temperature !== undefined && !reasoningFamily) {
     payload.temperature = params.temperature;
   }
   attachWireImages(messages, attachIndex, input.attachments, (attachment) => ({
@@ -227,6 +227,8 @@ export function createOpenAICompatibleParser(
   const usageOptions = { promptIncludesCache: options?.promptIncludesCache ?? true };
   /** 对方报的停止原因。没报就是 `unknown`。 */
   let lastStop: StopReason | undefined;
+  /** 最近一次发出的模型标识，仅对连续重复去重（允许流内或跨轮 A -> B -> A 切换照常发出）。 */
+  let lastReportedModel: string | undefined;
   /** OpenAI 线拒答走 `delta.refusal`（随后 `finish_reason` 往往仍是 `"stop"`），记录下来不让 `"stop"` 盖掉。 */
   let sawRefusal = false;
   const toolAcc = new Map<number, { id: string; name: string; args: string }>();
@@ -301,7 +303,14 @@ export function createOpenAICompatibleParser(
      * 完成了」。停止原因当初就是这么漏的，这里是同一个坑的另一半。
      */
     const reportedModel = (parsed as { model?: unknown } | null)?.model;
-    if (typeof reportedModel === "string" && /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/.test(reportedModel)) emit({ type: "model-reported", model: reportedModel });
+    if (
+      typeof reportedModel === "string" &&
+      reportedModel !== lastReportedModel &&
+      /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/.test(reportedModel)
+    ) {
+      lastReportedModel = reportedModel;
+      emit({ type: "model-reported", model: reportedModel });
+    }
     const reason = finishReasonOf(parsed);
     if (reason !== undefined) {
       lastStop = reason;

@@ -110,12 +110,14 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     } catch (error) {
       const mapped = errorFromUnknown(error);
       errorCode = mapped.code;
-      // 读不进效果链的对账（底线 #3），读（`read`）抛这个码照普通失败处理：交回模型，这一跑不止步。
-      // 只有当 Effect 确实处于未知写态（`isUnknownWriteError`，由 ToolInvoker 按实际 Effect 状态核实）或显式 `EFFECT_RECONCILE_REQUIRED` 时才进对账。
+      // 读不进效果链的对账（底线 #3），纯读工具抛这个码照普通失败处理：交回模型，这一跑不止步。
+      // 但外层编排壳（run-script / invoke-skill）虽声明为 read，内层写步骤透传出的未知写
+      // （`isUnknownWriteError` 或 `EFFECT_RECONCILE_REQUIRED`）必须立刻标记对账并中止循环。
       const reg = input.work.invoker.registrationOf?.(call.name);
+      const isShell = call.name === "run-script" || call.name === "invoke-skill";
       const unknownWrite =
-        reg?.effectKind !== "read" &&
-        (mapped.code === "EFFECT_RECONCILE_REQUIRED" || isUnknownWriteError(error));
+        isUnknownWriteError(error) ||
+        ((reg?.effectKind !== "read" || isShell) && mapped.code === "EFFECT_RECONCILE_REQUIRED");
       if (unknownWrite) {
         const held = `${mapped.code}: ${mapped.safeMessage}`;
         input.run.emit({ type: "tool-result", callId: call.id, name: call.name, text: held, outcome: "failed", errorCode: mapped.code });
