@@ -482,6 +482,16 @@ describe("能完整审查并正确批准的检查点回退", () => {
   });
 
   it("受策略拒绝的任一目标令整次回退零写入，包括移动检查点的第二条路径", async () => {
+    const setup = await ready(ALLOW);
+    const setupMutator = setup.runtime.createMutator({ rootRef: setup.root.ref, mode: "build" });
+    await setupMutator.changePath({ path: "a.ts", to: "secret.txt" }, setup.now);
+    const id = (await setupMutator.checkpoints())[0]!.checkpointId;
+    await setup.runtime.shutdown();
+    await setup.host.closeStorage();
+
+    expect(existsSync(join(project, "a.ts"))).toBe(false);
+    expect(onDisk("secret.txt")).toBe(OLD);
+
     const rules: PolicyRule[] = [
       { source: "user", effect: "allow", kinds: ["local_write"] },
       {
@@ -491,17 +501,17 @@ describe("能完整审查并正确批准的检查点回退", () => {
         why: "secret paths are denied",
       },
     ];
-    const { runtime, root, now } = await ready(rules);
-    const mutator = runtime.createMutator({ rootRef: root.ref, mode: "build" });
-    await mutator.changePath({ path: "a.ts", to: "secret.txt" }, now);
-    expect(existsSync(join(project, "a.ts"))).toBe(false);
-    expect(onDisk("secret.txt")).toBe(OLD);
-    const id = (await mutator.checkpoints())[0]!.checkpointId;
-    const error = await failure(() => mutator.rewind(id, now));
-    expect(["EFFECT_NOT_AUTHORIZED", "POLICY_DENIED"]).toContain(error.code);
-    expect(existsSync(join(project, "a.ts"))).toBe(false);
-    expect(onDisk("secret.txt")).toBe(OLD);
-    await runtime.shutdown();
+    const { runtime, root, now, host } = await ready(rules);
+    try {
+      const mutator = runtime.createMutator({ rootRef: root.ref, mode: "build" });
+      const error = await failure(() => mutator.rewind(id, now));
+      expect(["EFFECT_NOT_AUTHORIZED", "POLICY_DENIED"]).toContain(error.code);
+      expect(existsSync(join(project, "a.ts"))).toBe(false);
+      expect(onDisk("secret.txt")).toBe(OLD);
+    } finally {
+      await runtime.shutdown();
+      await host.closeStorage();
+    }
   });
 
   it("多路径完整预检：一个目标被目录替代时其他目标也零写入", async () => {

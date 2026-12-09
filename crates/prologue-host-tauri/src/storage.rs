@@ -13,7 +13,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use aes_gcm::aead::{Aead, KeyInit, OsRng};
+use aes_gcm::aead::{Aead, KeyInit, OsRng, Payload};
 use aes_gcm::{AeadCore, Aes256Gcm, Key, Nonce};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -22,7 +22,8 @@ use rusqlite::{
     Connection, ErrorCode, OptionalExtension, Transaction, TransactionBehavior, params,
 };
 use serde::{Deserialize, Serialize};
-use zeroize::Zeroize;
+use sha2::{Digest, Sha256};
+use zeroize::{Zeroize, Zeroizing};
 
 /// 产品存储密钥所在的钥匙串服务名。
 pub(crate) const SERVICE: &str = "prologue.storage";
@@ -31,6 +32,34 @@ pub(crate) const SERVICE: &str = "prologue.storage";
 #[cfg(feature = "testing")]
 pub const TEST_SERVICE: &str = "prologue.test.storage";
 const KEY_ID: &str = "record-key-v1";
+
+/// 按受信任的 Tauri App `identifier` 派生独立存储钥匙串服务名与密钥条目名（`V-P0-04`）。
+pub(crate) fn scoped_service(base: &str, app_identifier: &str) -> String {
+    let trimmed = app_identifier.trim();
+    if trimmed.is_empty() {
+        return base.to_owned();
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(trimmed.as_bytes());
+    let digest = format!("{:x}", hasher.finalize());
+    format!("{base}.{}", &digest[..24])
+}
+
+pub(crate) fn scoped_key_id(app_identifier: &str) -> String {
+    let trimmed = app_identifier.trim();
+    if trimmed.is_empty() {
+        return KEY_ID.to_owned();
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(trimmed.as_bytes());
+    let digest = format!("{:x}", hasher.finalize());
+    format!("{KEY_ID}-{}", &digest[..16])
+}
+
+/// 绑定 `(kind, id, version)` 的规范 AEAD AAD，阻止跨行/跨类型/跨版本密文调包（`V-P0-04`）。
+fn record_aad(kind: &str, id: &str, version: u64) -> Vec<u8> {
+    format!("prologue-record-v1\0{kind}\0{id}\0{version}").into_bytes()
+}
 /// 和 Node Host 同名同列的一张表。加密正文的形状不同（这里 `tag` 接在 `body` 尾部，Node 单独存），
 /// 两台 Host 从不共用一个落盘位置。不锁格式版本。
 const RECORDS_TABLE: &str = "CREATE TABLE IF NOT EXISTS records(kind TEXT NOT NULL,id TEXT NOT NULL,envelope BLOB NOT NULL,PRIMARY KEY(kind,id))";
@@ -321,9 +350,9 @@ fn write_in(
 
 pub struct Storage {
     root: PathBuf,
-    /// 钥匙串服务名：产品装配是 [`SERVICE`]，测试是 [`TEST_SERVICE`]。
-    service: &'static str,
-    /// 钥匙串条目名。生产里永远是 `KEY_ID`；测试用自己的一次性名字。
+    /// 钥匙串服务名：产品装配按受信任 App identifier 派生，测试按 `TEST_SERVICE` 或 App identifier 派生。
+    service: String,
+    /// 钥匙串条目名：生产按 App identifier 派生；`with_key_id` 测试用一次性名字。
     key_id: String,
     /// Where the per-user key-mint lock directory lives (the user's temp directory).
     lock_base: PathBuf,
@@ -334,9 +363,14 @@ pub struct Storage {
 }
 
 impl Storage {
-    /// 装配用：固定条目名，服务名由装配给（产品是 [`SERVICE`]）。
-    pub(crate) fn new(root: PathBuf, service: &'static str) -> Self {
-        Self::in_keychain(root, service, KEY_ID.to_string())
+    /// 装配用：按受信任的 App identifier 隔离钥匙串服务名与密钥条目名（`V-P0-04`）。
+    pub(crate) fn open_scoped(root: PathBuf, service: String, key_id: String) -> Self {
+        Self::in_keychain(root, service, key_id)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new(root: PathBuf, service: &str) -> Self {
+        Self::in_keychain(root, service.to_owned(), KEY_ID.to_string())
     }
 
     /// 换一个钥匙串条目名，并且**只落在测试服务名下**。只给测试用：每次跑用
@@ -344,10 +378,21 @@ impl Storage {
     #[cfg(feature = "testing")]
     #[doc(hidden)]
     pub fn with_key_id(root: PathBuf, key_id: impl Into<String>) -> Self {
-        Self::in_keychain(root, TEST_SERVICE, key_id.into())
+        Self::in_keychain(root, TEST_SERVICE.to_owned(), key_id.into())
     }
 
-    fn in_keychain(root: PathBuf, service: &'static str, key_id: String) -> Self {
+    /// 测试专用：按 App identifier 构造落在测试前缀下的隔离存储实例。
+    #[cfg(feature = "testing")]
+    #[doc(hidden)]
+    pub fn for_test_app(root: PathBuf, app_identifier: &str) -> Self {
+        Self::in_keychain(
+            root,
+            scoped_service(TEST_SERVICE, app_identifier),
+            scoped_key_id(app_identifier),
+        )
+    }
+
+    fn in_keychain(root: PathBuf, service: String, key_id: String) -> Self {
         Self {
             root,
             service,
@@ -370,14 +415,14 @@ impl Storage {
     #[cfg(feature = "testing")]
     #[doc(hidden)]
     pub fn forget_key(&self) {
-        if let Ok(entry) = keyring::Entry::new(self.service, &self.key_id) {
+        if let Ok(entry) = keyring::Entry::new(&self.service, &self.key_id) {
             let _ = entry.delete_credential();
         }
         self.cipher.borrow_mut().take();
     }
 
     /// 密钥只从钥匙串来，一个进程只取一次。钥匙串开不出来就抛
-    /// `STORAGE_ENCRYPTION_UNAVAILABLE`——不写明文。
+    /// `STORAGE_ENCRYPTION_UNAVAILABLE`——不写明文。所有临时密钥串与字节缓冲区均经 `Zeroizing` 清零（`HS-14`）。
     fn with_cipher<T>(&self, work: impl FnOnce(&Aes256Gcm) -> T) -> Result<T, HostError> {
         let unavailable = || {
             HostError::new(
@@ -388,21 +433,30 @@ impl Storage {
         let mut held = self.cipher.borrow_mut();
         if held.is_none() {
             let entry =
-                keyring::Entry::new(self.service, &self.key_id).map_err(|_| unavailable())?;
-            let mut raw = match entry.get_password() {
-                Ok(text) => BASE64.decode(text).map_err(|_| unavailable())?,
+                keyring::Entry::new(&self.service, &self.key_id).map_err(|_| unavailable())?;
+            let raw = match entry.get_password() {
+                Ok(text) => {
+                    let text = Zeroizing::new(text);
+                    Zeroizing::new(BASE64.decode(text.as_str()).map_err(|_| unavailable())?)
+                }
                 Err(keyring::Error::NoEntry) => {
                     // Two processes must not both mint and overwrite each other's key: hold an OS lock
                     // (released if the process dies) and look again before minting.
                     let _minting = KeyMintLock::acquire(&self.lock_base, &self.key_id)?;
                     match entry.get_password() {
-                        Ok(text) => BASE64.decode(text).map_err(|_| unavailable())?,
+                        Ok(text) => {
+                            let text = Zeroizing::new(text);
+                            Zeroizing::new(BASE64.decode(text.as_str()).map_err(|_| unavailable())?)
+                        }
                         Err(keyring::Error::NoEntry) => {
-                            let minted = Aes256Gcm::generate_key(OsRng);
+                            let mut minted = Aes256Gcm::generate_key(OsRng);
+                            let key_bytes = Zeroizing::new(minted.as_slice().to_vec());
+                            minted.as_mut_slice().zeroize();
+                            let encoded = Zeroizing::new(BASE64.encode(key_bytes.as_slice()));
                             entry
-                                .set_password(&BASE64.encode(minted))
+                                .set_password(encoded.as_str())
                                 .map_err(|_| unavailable())?;
-                            minted.to_vec()
+                            key_bytes
                         }
                         Err(_) => return Err(unavailable()),
                     }
@@ -410,11 +464,9 @@ impl Storage {
                 Err(_) => return Err(unavailable()),
             };
             if raw.len() != 32 {
-                raw.zeroize();
                 return Err(unavailable());
             }
             *held = Some(Aes256Gcm::new(Key::<Aes256Gcm>::from_slice(&raw)));
-            raw.zeroize();
         }
         Ok(work(held.as_ref().ok_or_else(unavailable)?))
     }
@@ -578,9 +630,24 @@ impl Storage {
         written.pop().ok_or_else(reconcile)
     }
 
-    fn seal(&self, mut plain: Vec<u8>) -> Result<SecureBody, HostError> {
+    fn seal(
+        &self,
+        kind: &str,
+        id: &str,
+        version: u64,
+        mut plain: Vec<u8>,
+    ) -> Result<SecureBody, HostError> {
         let nonce = Aes256Gcm::generate_nonce(OsRng);
-        let sealed = self.with_cipher(|cipher| cipher.encrypt(&nonce, plain.as_slice()));
+        let aad = record_aad(kind, id, version);
+        let sealed = self.with_cipher(|cipher| {
+            cipher.encrypt(
+                &nonce,
+                Payload {
+                    msg: plain.as_slice(),
+                    aad: aad.as_slice(),
+                },
+            )
+        });
         plain.zeroize();
         let sealed = sealed?.map_err(|_| {
             HostError::new(
@@ -630,10 +697,13 @@ impl Storage {
                         format!("This record is at version {held}, not the expected {expected}."),
                     ));
                 }
+                let next_version = expected + 1;
                 // 加密在提交路径里，不是可选装饰：这一步失败就整批失败。
-                let secure = secure.map(|plain| self.seal(plain)).transpose()?;
+                let secure = secure
+                    .map(|plain| self.seal(&kind, &id, next_version, plain))
+                    .transpose()?;
                 let envelope = StoredEnvelope {
-                    version: expected + 1,
+                    version: next_version,
                     updated_at_ms: Self::now_ms(),
                     metadata,
                     tombstoned: false,
@@ -745,9 +815,18 @@ impl Storage {
             return Err(failed());
         }
         let body = BASE64.decode(secure.body).map_err(|_| failed())?;
-        // 认证标签对不上就是内容被改过或密钥不对。不返回半截数据。
-        self.with_cipher(|cipher| cipher.decrypt(Nonce::from_slice(&iv), body.as_slice()))?
-            .map_err(|_| failed())
+        let aad = record_aad(&kind, &id, envelope.version);
+        // 认证标签对不上就是内容被改过、行被调包或密钥不对。不返回半截数据。
+        self.with_cipher(|cipher| {
+            cipher.decrypt(
+                Nonce::from_slice(&iv),
+                Payload {
+                    msg: body.as_slice(),
+                    aad: aad.as_slice(),
+                },
+            )
+        })?
+        .map_err(|_| failed())
     }
 }
 

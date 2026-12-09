@@ -194,7 +194,7 @@ describe("补丁那一侧：等到即写，对方真改过不覆盖", () => {
     });
     const grant = await runtime.workspace.authorize({ path: project });
     const mutator = runtime.createMutator({ rootRef: grant.ref, mode: "build" });
-    return { runtime, grant, mutator, resource: `patch:${grant.ref.id}:a.ts` };
+    return { runtime, grant, mutator, resource: `patch:${grant.durableKey ?? grant.ref.id}:a.ts` };
   }
 
   it("**另一个窗口占着时排队，放开后写进去**", async () => {

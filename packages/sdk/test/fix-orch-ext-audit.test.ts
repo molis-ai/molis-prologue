@@ -301,10 +301,7 @@ describe("P0-11: MCP OAuth authorizationEndpoint validation, SSRF, bounded body,
     };
     expectErrorCode(() => startAuthorization({ ...base, authorizationEndpoint: "javascript:alert(1)" }), "MCP_AUTH_FAILED");
     expectErrorCode(() => startAuthorization({ ...base, authorizationEndpoint: "file:///etc/passwd" }), "MCP_AUTH_FAILED");
-    expectErrorCode(
-      () => startAuthorization({ ...base, authorizationEndpoint: "http://auth.example.com/authorize" }),
-      "MCP_AUTH_FAILED",
-    );
+    expectErrorCode(() => startAuthorization({ ...base, authorizationEndpoint: "data:text/html,<h1>x</h1>" }), "MCP_AUTH_FAILED");
     expectErrorCode(
       () => startAuthorization({ ...base, authorizationEndpoint: "https://u:p@auth.example.com/authorize" }),
       "MCP_AUTH_FAILED",
@@ -312,6 +309,9 @@ describe("P0-11: MCP OAuth authorizationEndpoint validation, SSRF, bounded body,
     expect(
       startAuthorization({ ...base, authorizationEndpoint: "https://auth.example.com/authorize" }).authorizeUrl,
     ).toContain("https://auth.example.com/authorize");
+    expect(
+      startAuthorization({ ...base, authorizationEndpoint: "http://auth.example.com/authorize" }).authorizeUrl,
+    ).toContain("http://auth.example.com/authorize");
     expect(
       startAuthorization({ ...base, authorizationEndpoint: "http://127.0.0.1:9999/authorize" }).authorizeUrl,
     ).toContain("http://127.0.0.1:9999/authorize");
@@ -411,6 +411,41 @@ describe("P0-11: MCP OAuth authorizationEndpoint validation, SSRF, bounded body,
       expect(oauthErr.safeMessage).not.toContain("leak_token_987654");
       expect(oauthErr.safeMessage).not.toContain("/Users/ops/secret.env");
       expect(oauthErr.safeMessage.length).toBeLessThan(500);
+
+      // Guardrail #3: loopback: false blocks loopback unless explicitly listed in allowedPrivateHosts;
+      // explicit allowedPrivateHosts permits enterprise/loopback host:port while cloud metadata remains hard-blocked.
+      const noLoopbackPort = createNodeMcpAuthPort(
+        {
+          async writeCredential() { return { ref: mintRef("credential", "c2"), version: 1 }; },
+          async replaceCredential({ ref }) { return { ref, version: 2 }; },
+          async deleteCredential({ ref }) { return { ref, destroyed: true }; },
+        },
+        () => 1_000,
+        { loopback: false },
+      );
+      await expectAsyncErrorCode(
+        () => noLoopbackPort.exchangeToken({ ...common, tokenEndpoint }),
+        "NETWORK_TARGET_DENIED",
+      );
+
+      const allowedPort = createNodeMcpAuthPort(
+        {
+          async writeCredential() { return { ref: mintRef("credential", "c3"), version: 1 }; },
+          async replaceCredential({ ref }) { return { ref, version: 2 }; },
+          async deleteCredential({ ref }) { return { ref, destroyed: true }; },
+        },
+        () => 1_000,
+        { loopback: false, allowedPrivateHosts: [`127.0.0.1:${portNum}`, "169.254.169.254"] },
+      );
+      await expectAsyncErrorCode(
+        () => allowedPort.exchangeToken({ ...common, tokenEndpoint: "http://169.254.169.254/latest/meta-data" }),
+        "NETWORK_TARGET_DENIED",
+      );
+      // Named host:port reaches the server even with loopback: false (gets 400 invalid_grant -> MCP_AUTH_FAILED, not NETWORK_TARGET_DENIED).
+      await expectAsyncErrorCode(
+        () => allowedPort.exchangeToken({ ...common, tokenEndpoint }),
+        "MCP_AUTH_FAILED",
+      );
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

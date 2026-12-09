@@ -10,6 +10,7 @@
 //! 只有两个取值，都是常量：产品名和测试名。**不是配置项**——产品
 //! 装配（`init*`）只用产品名，测试名只经 `testing` 和单元测试用。
 
+use sha2::{Digest, Sha256};
 use std::sync::Mutex;
 
 use uuid::Uuid;
@@ -24,6 +25,28 @@ pub(crate) const SERVICE: &str = "prologue.credential";
 /// 测试写真钥匙串时的服务名，一眼看得出是测试，不和产品条目混在一起。
 #[cfg(any(test, feature = "testing"))]
 pub(crate) const TEST_SERVICE: &str = "prologue.test.credential";
+
+/// 按受信任的 Tauri App `identifier` 派生独立钥匙串服务名，隔离同一台机器上不同消费 App 的凭据（`V-P0-04`）。
+pub(crate) fn scoped_service(base: &str, app_identifier: &str) -> String {
+    let trimmed = app_identifier.trim();
+    if trimmed.is_empty() {
+        return base.to_owned();
+    }
+    let mut hasher = Sha256::new();
+    hasher.update(trimmed.as_bytes());
+    let digest = format!("{:x}", hasher.finalize());
+    format!("{base}.{}", &digest[..24])
+}
+
+/// 判断一把凭据标签是否属于 MCP 通道（`HS-20` 通道隔离，与 Node 侧 `isMcpCredentialLabel` 同口径）。
+pub(crate) fn is_mcp_credential_label(label: &str) -> bool {
+    let lower = label.trim().to_ascii_lowercase();
+    lower == "mcp"
+        || lower.starts_with("mcp:")
+        || lower.starts_with("mcp-")
+        || lower.starts_with("mcp/")
+        || lower.starts_with("mcp_")
+}
 
 /// 集成测试经 `testing` 用的入口：同一套实现，只落在测试服务名下。
 /// 产品服务名不从这里经过。
@@ -161,11 +184,14 @@ fn decode_secret(stored: &str) -> Option<Stored<'_>> {
     })
 }
 
-/// 网络注入走这里：钥匙串里是 `<版本> <标签>\n<明文>`，解码后才是头要用的密钥。
+/// 网络注入走这里：钥匙串里是 `<版本> <标签>\n<明文>`，解码后返回 `(label, secret)` 供通道隔离校验与头注入。
 ///
 /// crate 内部窄口，不进公开命令或 testing 导出。存储原文和解码结果均由 `Zeroizing`
 /// 持有，离开作用域或取消/出错时自动清零。不是这一格式的条目读失败。
-pub(crate) fn read_secret(service: &str, id: &str) -> Result<Zeroizing<String>, HostError> {
+pub(crate) fn read_secret_with_label(
+    service: &str,
+    id: &str,
+) -> Result<(String, Zeroizing<String>), HostError> {
     let entry = keyring::Entry::new(service, id)
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Keyring is unavailable."))?;
     let stored = Zeroizing::new(
@@ -174,8 +200,13 @@ pub(crate) fn read_secret(service: &str, id: &str) -> Result<Zeroizing<String>, 
             .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Credential is not available."))?,
     );
     decode_secret(&stored)
-        .map(|read| Zeroizing::new(read.secret.to_owned()))
+        .map(|read| (read.label, Zeroizing::new(read.secret.to_owned())))
         .ok_or_else(|| HostError::new("MODEL_NETWORK_FAILED", "Credential is unreadable."))
+}
+
+#[cfg(test)]
+pub(crate) fn read_secret(service: &str, id: &str) -> Result<Zeroizing<String>, HostError> {
+    read_secret_with_label(service, id).map(|(_, secret)| secret)
 }
 
 /// 查状态和版本，只读一次，不交出明文；读出的原文在每条路上用完即清。

@@ -351,17 +351,22 @@ describe("执行尝试与 Run → 尝试索引", () => {
     expect(boards.attemptOf(run("r-3"))).toMatchObject({ node: "a", generation: 1 });
   });
 
-  it("没有这个 Run 就是 undefined；板上的节点被常驻板裁掉后，它的 Run 索引一起没了", async () => {
+  it("没有这个 Run 就是 undefined；活跃尝试收场前节点不被裁，收场后被常驻板裁掉且 Run 索引一起没了", async () => {
     const boards = store();
     const me = session("s-1");
     let board = await boardOf(boards, { keepFinished: 0, nodes: [{ id: "old", title: "old", ...NODE }, { id: "live", title: "live", ...NODE }] });
     board = await boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "old", attempt: { session: me, run: run("r-old"), requestKey: "k" }, atMs: 1 });
+    const attemptId = board.nodes.find((one) => one.id === "old")!.attempts[0]!.id;
     expect(boards.attemptOf(run("r-old"))?.node).toBe("old");
     expect(boards.attemptOf(run("r-none"))).toBeUndefined();
     board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "old", to: "running" });
     board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId: "old", to: "succeeded" });
-    // 再改一次图触发裁剪：keepFinished 为 0，已完成的 old 被忘掉。
+    // 尝试仍在 running：keepFinished 为 0 也不得提前裁掉（V-P0-13），Run 索引保留。
     board = await boards.report({ ref: board.ref, expectedVersion: board.version, nodeId: "live", by: undefined, note: "n", atMs: 2 });
+    expect(boards.get(board.ref).nodes.map((one) => one.id)).toEqual(["old", "live"]);
+    expect(boards.attemptOf(run("r-old"))?.node).toBe("old");
+    // 尝试收场后：keepFinished 为 0，已完成的 old 被裁掉，Run 索引一起清掉。
+    board = await boards.settleAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "old", attemptId, state: "settled", atMs: 3 });
     expect(boards.get(board.ref).nodes.map((one) => one.id)).toEqual(["live"]);
     expect(boards.attemptOf(run("r-old"))).toBeUndefined();
   });

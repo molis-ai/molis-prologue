@@ -1,6 +1,7 @@
 import {
   createPrologueError,
   errorFromUnknown,
+  isPrologueError,
   sniffMediaType,
   type ClockReading,
   type ExactRef,
@@ -35,7 +36,7 @@ import { clipHeadTail } from "./head-tail.js";
 
 const unknownWriteErrors = new WeakSet<object>();
 
-function markUnknownWriteError(error: unknown): void {
+export function markUnknownWriteError(error: unknown): void {
   if (typeof error === "object" && error !== null) {
     unknownWriteErrors.add(error);
   }
@@ -415,6 +416,12 @@ export function createToolInvoker(input: {
   readonly maxParallel?: number;
 }): ToolInvoker {
   let closed = false;
+  const assertOpen = (): void => {
+    if (closed) {
+      // 迟到的观察不写进已经结束的 Run。
+      throw createPrologueError("TOOL_OBSERVATION_LATE", "This run already finished; the observation is late.");
+    }
+  };
 
   const lookup = (name: string): { registration: ToolRegistration; isSystem: boolean } | undefined => {
     const system = input.allowed.find((entry) => entry.name === name);
@@ -485,6 +492,7 @@ export function createToolInvoker(input: {
    * 结尾一截，最后一行仍是资源引用——构建日志末尾的报错模型看得见。
    */
   const observe = (registration: ToolRegistration, body: string): ToolObservation => {
+    assertOpen();
     const clip = clipHeadTail(body, { maxLines: input.observation.maxLines, maxUnits: input.observation.maxBytes, unit: "bytes" });
     if (clip === undefined) {
       return {
@@ -496,6 +504,7 @@ export function createToolInvoker(input: {
       };
     }
 
+    assertOpen();
     const bytes = new TextEncoder().encode(body);
     const stage = input.resources.stage({
       mediaKind: "text",
@@ -529,12 +538,12 @@ export function createToolInvoker(input: {
     registration: ToolRegistration,
     produced: ToolProduct,
   ): Promise<ToolObservation> => {
+    assertOpen();
     const text = typeof produced === "string" ? produced : produced.text;
     const image = typeof produced === "string" ? undefined : produced.image;
     if (image === undefined) return observe(registration, text);
     const picture = windowPicture(image);
     if ("dropped" in picture) return observe(registration, `${picture.dropped}\n${text}`);
-    const observed = observe(registration, text);
     const hold = input.holdWindowPicture;
     if (hold === undefined) {
       throw createPrologueError(
@@ -542,7 +551,11 @@ export function createToolInvoker(input: {
         "This step's window picture could not be attached, so the turn stops without sending a picture on every step.",
       );
     }
-    return { ...observed, imageRef: await hold(image, picture.mediaType) };
+    assertOpen();
+    const imageRef = await hold(image, picture.mediaType);
+    assertOpen();
+    const observed = observe(registration, text);
+    return { ...observed, imageRef };
   };
 
   /** 终态回执按回放键记着。**回放只回原回执，不重跑。** */
@@ -611,10 +624,7 @@ export function createToolInvoker(input: {
     recheckInput?: () => boolean | Promise<boolean>,
     onAwaitingInputClosed?: (closed: InputQuestionClosed) => void,
   ): Promise<ToolObservation> => {
-    if (closed) {
-      // 迟到的观察不写进已经结束的 Run。
-      throw createPrologueError("TOOL_OBSERVATION_LATE", "This run already finished; the observation is late.");
-    }
+    assertOpen();
     const { registration, isSystem } = resolve(given);
     const pause = registration.effectKind === "read" ? undefined
       : input.paused?.({ name: registration.name, kind: registration.effectKind, system: isSystem });
@@ -656,6 +666,7 @@ export function createToolInvoker(input: {
         // 只读没有「问一声」那一档（没有可停的待批）：显式拒绝上面已经拦了，递给钩子的地板只能是放行。
         const hooked = await input.hooks.fire({ event: "tool-before", toolName: registration.name, input: args,
           ...(hookOrigin === undefined ? {} : { origin: hookOrigin }) }, { outcome: "allow", reason: "rule-allow" });
+        assertOpen();
         if (hooked.outcome === "later") throw createPrologueError("HOOK_DEFERRED", `A hook deferred "${registration.name}"; nothing was run.`);
         if (hooked.outcome !== "allow") {
           const note = hooked.notes.find(note => note.kind === "deny" || note.kind === "failed" || note.kind === "ask");
@@ -671,40 +682,38 @@ export function createToolInvoker(input: {
       if (recheckInput !== undefined && !(await recheckInput())) {
         throw createPrologueError("POLICY_DENIED", "The Host rechecked current facts before running and refused; nothing was run.");
       }
+      assertOpen();
       const runOrigin = originNow();
       let observed: ToolObservation;
       try {
-        observed = await finishObservation(registration, await runDirectTimed({
+        const produced = await runDirectTimed({
           registration, args,
           ...(request.callId === undefined ? {} : { callId: request.callId }),
           ...(runOrigin === undefined ? {} : { origin: runOrigin }),
           ...(onAwaitingInput === undefined ? {} : { onQuestion: onAwaitingInput }),
           ...(onAwaitingInputClosed === undefined ? {} : { onQuestionClosed: onAwaitingInputClosed }),
           ...(signal === undefined ? {} : { signal }),
-        }, run));
+        }, run);
+        assertOpen();
+        observed = await finishObservation(registration, produced);
+        assertOpen();
       } catch (error) {
-        await fireAfter(registration, args, false, originNow());
+        if (!closed) {
+          await fireAfter(registration, args, false, originNow());
+        }
         throw error;
       }
       await fireAfter(registration, args, true, originNow());
+      assertOpen();
       return observed;
     }
 
     /*
-     * 幂等回放**按声明**分（见 `replayKeyFor`）。只按参数认的话，非幂等的工具连第二次都调不了：
-     * 两次参数一样就算出同一个指纹，于是第二次撞派出栅栏。
+     * 幂等回放**按声明**分（见 `replayKeyFor`），并在 `tool-before` 钩子改写完参数后求键与查表：
+     * 既不让缓存绕过钩子拒绝/改写，也保证改写后的参数与效果指纹一致。
      */
     const runId = input.origin?.()?.run;
-    const replayKey = replayKeyFor(registration, request, runId);
     const runOnce = trackedRunner(run);
-    if (replayKey !== undefined) {
-      const held = replayed.get(replayKey);
-      if (held !== undefined) {
-        // **回原回执**，不重跑。报「已经派出过了」是给「同一笔被重试」
-        // 用的，不是给「调用方明说这是同一次」用的。
-        return held;
-      }
-    }
 
     const proposalFor = (args: Readonly<Record<string, unknown>>): EffectProposal => {
       // 谁在要。**每次现取**：这一轮之前接管过的话，要的是新那个人。
@@ -784,6 +793,7 @@ export function createToolInvoker(input: {
         },
         floor,
       );
+      assertOpen();
       if (hooked.rewritten !== undefined) {
         // 改写了输入。**旧批准作废**——新内容有新指纹，所以它是新的一笔，
         // 而不是「同一笔换了参数」。
@@ -826,6 +836,17 @@ export function createToolInvoker(input: {
       toolRestrict = ownerGated ? input.effects.restriction(proposalFor(args)) : undefined;
       const hookRestrict = restrictionAfterHooks(floor, hooked.outcome);
       restrict = ownerGated ? stricter(hookRestrict, toolRestrict) : hookRestrict;
+    }
+
+    assertOpen();
+    const replayKey = replayKeyFor(registration, request, args, runId);
+    if (replayKey !== undefined) {
+      const held = replayed.get(replayKey);
+      if (held !== undefined) {
+        // **回原回执**，不重跑。报「已经派出过了」是给「同一笔被重试」
+        // 用的，不是给「调用方明说这是同一次」用的。
+        return held;
+      }
     }
 
     /*
@@ -918,12 +939,15 @@ export function createToolInvoker(input: {
           deadline.clear();
         }
         writeTracker.dispose();
+        assertOpen();
       } else {
         let effect = await input.effects.prepare(proposalFor(args), now, restrict);
         preparedEffect = effect;
+        assertOpen();
         if (effect.state === "awaiting-approval" && onAwaiting !== undefined) {
           effect = await waitForApproval(effect, now);
           preparedEffect = effect;
+          assertOpen();
         }
         await input.effects.dispatch(effect.ref, {
           recheck,
@@ -938,12 +962,15 @@ export function createToolInvoker(input: {
             }
           },
         });
+        assertOpen();
       }
       // Dispatch has its own durable receipt now. Waiting for the already
       // running child is observation, not another side effect or dispatch lease.
       if (collectResult !== undefined) {
+        assertOpen();
         deadline.clear();
         body = await collectResult();
+        assertOpen();
       }
     } catch (error) {
       let unknownOutcome = false;
@@ -961,25 +988,31 @@ export function createToolInvoker(input: {
       }
       /*
        * 叫到执行器之后的失败也是终态，也要记：不记的话，同一把钥匙再来一次会真的再跑一遍——而调用方
-       * 明说的是「这是同一次」。派出之前的失败（被拒、复核不过、取消）不记，同一笔再来照常重新过门。
+       * 明说的是「这是同一次」。派出之前的失败（被拒、复核不过、取消）以及 Run 结束后迟到抛出的 `TOOL_OBSERVATION_LATE` 不记。
        */
-      if (replayKey !== undefined && runOnce.reached()) {
+      const isLate = isPrologueError(error) && error.code === "TOOL_OBSERVATION_LATE";
+      if (!isLate && replayKey !== undefined && runOnce.reached()) {
         replayed.set(replayKey, failedObservation(request, error));
       }
       // **成功或失败之后钩子必响。** 只在成功那条路上响，等于让
-      // 「记一笔审计」这类钩子在出错时静默丢掉。
-      await fireAfter(registration, args, false, originNow());
+      // 「记一笔审计」这类钩子在出错时静默丢掉。Run 已关闭时不再触发迟到钩子。
+      if (!closed) {
+        await fireAfter(registration, args, false, originNow());
+      }
       throw error;
     } finally {
       writeTracker?.dispose();
       deadline.clear();
       signal?.removeEventListener("abort", onRunAbort);
     }
+    assertOpen();
     const observed = await finishObservation(registration, body);
+    assertOpen();
     if (replayKey !== undefined) {
       replayed.set(replayKey, observed);
     }
     await fireAfter(registration, args, true, originNow());
+    assertOpen();
     return observed;
   };
 
@@ -1038,10 +1071,12 @@ export function createToolInvoker(input: {
             } catch (error) {
               const reg = registrationOf(item.name);
               const code = errorFromUnknown(error).code;
+              const isShell = item.name === "run-script" || item.name === "invoke-skill";
               if (
-                reg !== undefined &&
-                reg.effectKind !== "read" &&
-                (code === "EFFECT_RECONCILE_REQUIRED" || isUnknownWriteError(error))
+                isUnknownWriteError(error) ||
+                (reg !== undefined &&
+                  (reg.effectKind !== "read" || isShell) &&
+                  code === "EFFECT_RECONCILE_REQUIRED")
               ) {
                 reconcile = true;
               }
@@ -1158,13 +1193,15 @@ function idempotencyKeyOf(request: ToolCallRequest, run: string | undefined): st
 function replayKeyFor(
   registration: ToolRegistration,
   request: ToolCallRequest,
+  args: Readonly<Record<string, unknown>>,
   run: string | undefined,
 ): string | undefined {
+  const argsFingerprint = JSON.stringify(Object.entries(args).sort());
   if (registration.idempotent === true) {
-    return `${registration.name}:${JSON.stringify(Object.entries(request.args).sort())}`;
+    return `${registration.name}:${argsFingerprint}`;
   }
   const key = idempotencyKeyOf(request, run);
-  return key === undefined ? undefined : `${registration.name}:key:${key}`;
+  return key === undefined ? undefined : `${registration.name}:${argsFingerprint}:key:${key}`;
 }
 
 /** 包一层执行器，记下它到底被叫到了没有。 */

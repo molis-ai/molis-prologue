@@ -8,7 +8,7 @@
 
 import type { RuntimeScope } from "./runtime-scope.js";
 import { assertReady } from "./runtime-support.js";
-import { applyRootReadiness } from "./system-tool-readiness.js";
+import { applyRootReadiness, applyToolReadiness } from "./system-tool-readiness.js";
 import { freezeAgentGrants } from "../../agent/core/index.js";
 import { admitGrantTools } from "./agent-run-recipe.js";
 import { freezeSessionPackBinding } from "../../scenario-pack/core/index.js";
@@ -37,6 +37,9 @@ export function admitAgentStart(
     | "workspace"
     | "tools"
     | "systemTools"
+    | "images"
+    | "webSearch"
+    | "speech"
     | "sessionPacks"
     | "sessionDynamicTools"
     | "recoveringSessions"
@@ -64,7 +67,7 @@ export function admitAgentStart(
   | "runSystemTools"
 > {
   const {
-    assembled, assembly, cells, workspace, tools, systemTools, sessionPacks, sessionDynamicTools,
+    assembled, assembly, cells, workspace, tools, systemTools, images, webSearch, speech, sessionPacks, sessionDynamicTools,
     recoveringSessions, boards,
   } = scope;
   const { startInput } = launch;
@@ -85,9 +88,15 @@ export function admitAgentStart(
   // 会话排队里的输入带不带：形状在这里核、在这里冻（见 `agent-run-inputs.ts`）。
   const queuedChoice = freezeQueuedChoice(startInput.queued);
   // 绑任务图节点：形状在这里核、在这里冻；板与节点此刻的样子也核（核不过这一次起不来、不消耗开始键）。
+  if (startInput.collaboration !== undefined) {
+    assertSlotReady(assembly, "collaboration", "Running an Agent with task-board collaboration");
+  }
   const collaboration = freezeCollaboration(startInput.collaboration);
   if (collaboration !== undefined) {
     checkCollaboration(boards, collaboration, { session: session.ref, character: agent.characterRef });
+  }
+  if (subagentOptions !== undefined) {
+    assertSlotReady(assembly, "collaboration", "Running an Agent with subagents");
   }
   const grants = freezeAgentGrants(requestedGrants);
   const rootRef = startInput.rootRef === undefined ? undefined : Object.freeze({ ...startInput.rootRef });
@@ -149,7 +158,8 @@ export function admitAgentStart(
   const dynamicTools = mergeDynamicTools(sessionDynamicTools.get(session.ref.id), startInput.tools, tools.limits);
   if (dynamicTools.length > 0) overlayFrozenToolCatalog(tools.freeze(), dynamicTools.map((one) => one.registration));
 
-  return { rootRef, session, start, agent, runTool, runCompactor, input_context, history, readOpening, queuedChoice, subagentOptions, collaboration, grants: admitGrantTools(grants, tools, dynamicTools), installed, dynamicTools, runSystemTools: applyRootReadiness(systemTools, rootRef) };
+  const runSystemTools = applyToolReadiness(applyRootReadiness(systemTools, rootRef), { images, webSearch, speech });
+  return { rootRef, session, start, agent, runTool, runCompactor, input_context, history, readOpening, queuedChoice, subagentOptions, collaboration, grants: admitGrantTools(grants, tools, dynamicTools), installed, dynamicTools, runSystemTools };
 }
 
 /** History mode, caller-original access and the new task are one admission decision. */

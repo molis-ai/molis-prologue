@@ -23,6 +23,8 @@ export interface AuthorizedRoot {
   readonly ref: ExactRef<"authorized-root">;
   /** 给人看的名字。**不是绝对路径**——路径是 Host 的内部事实。 */
   readonly displayName: string;
+  /** 跨重启、跨进程稳定的规范根标识（见 `WorkspaceGrant.durableKey`）。 */
+  readonly durableKey?: string;
   /** 这一份根上冻住的沙箱档位。 */
   readonly posture: SandboxPosture;
   /** 当前工作目录，相对根。变更可审计，**不扩大授权范围**。 */
@@ -90,7 +92,7 @@ export function assertWorkspaceWritable(input: {
       `The "${input.limits.mode}" mode may not change files.`,
     );
   }
-  if (!input.canWrite(path) || isReadOnlyMetadata(path)) {
+  if (!input.canWrite(path) || isReadOnlyMetadata(path) || hitsHardSensitive(path)) {
     throw createPrologueError(
       "ROOT_PATH_PROTECTED",
       "That path is read-only on this authorized root.",
@@ -233,6 +235,8 @@ export interface Workspace {
    */
   authorize(input: {
     readonly path: string;
+    /** 可选稳定根标识；不给时 Host 按规范路径派生跨重启一致的稳定 id。 */
+    readonly id?: string;
     /** 这一份根用哪个档位。不给就继承 Runtime 的；是副本时继承原根的。 */
     readonly posture?: SandboxPosture;
     /**
@@ -344,8 +348,14 @@ function copyWorkspaceGrant(grant: WorkspaceGrant): WorkspaceGrant {
   if (typeof grant !== "object" || grant === null) {
     throw invalidWorkspaceGrant();
   }
-  const value = grant as { ref?: unknown; displayName?: unknown };
+  const value = grant as { ref?: unknown; displayName?: unknown; durableKey?: unknown };
   if (typeof value.displayName !== "string" || value.displayName.length < 1) {
+    throw invalidWorkspaceGrant();
+  }
+  if (
+    value.durableKey !== undefined &&
+    (typeof value.durableKey !== "string" || value.durableKey.length < 1)
+  ) {
     throw invalidWorkspaceGrant();
   }
   let ref: ExactRef<"authorized-root">;
@@ -357,6 +367,7 @@ function copyWorkspaceGrant(grant: WorkspaceGrant): WorkspaceGrant {
   return {
     ref: { kind: "authorized-root", id: ref.id, revision: ref.revision },
     displayName: value.displayName,
+    ...(value.durableKey === undefined ? {} : { durableKey: value.durableKey }),
   };
 }
 
@@ -445,6 +456,7 @@ export function createWorkspace(input: {
     const root: AuthorizedRoot = Object.freeze({
       ref: grant.ref,
       displayName: grant.displayName,
+      ...(grant.durableKey === undefined ? {} : { durableKey: grant.durableKey }),
       // 档位冻在这一份根上。根换了旧档位不跟过去。
       posture: posture ?? input.defaultPosture,
       workingDirectory: ".",
@@ -463,10 +475,10 @@ export function createWorkspace(input: {
   };
 
   return {
-    async authorize({ path, posture, copyOf, trusted }): Promise<AuthorizedRoot> {
+    async authorize({ path, id, posture, copyOf, trusted }): Promise<AuthorizedRoot> {
       // 副本先核血缘和天花板：核不过，Host 那一次授权都不发。
       const lineage = resolveCopy(copyOf, posture);
-      const grant = await input.host.authorizeRoot({ path });
+      const grant = await input.host.authorizeRoot(id === undefined ? { path } : { path, id });
       return registerFromGrant(grant, lineage.posture, lineage.copyOf, trusted === true);
     },
 
@@ -733,8 +745,9 @@ export function createWorkspace(input: {
       if (entry.root.posture === "read-only") {
         return false;
       }
-      // 危险元数据默认只读，哪怕档位是可写甚至危险全开。
-      return !isReadOnlyMetadata(normalize(relativePath));
+      // 危险元数据与硬敏感凭据文件默认只读，哪怕档位是可写甚至危险全开（C-03）。
+      const clean = normalize(relativePath);
+      return !isReadOnlyMetadata(clean) && !hitsHardSensitive(clean);
     },
   };
 }

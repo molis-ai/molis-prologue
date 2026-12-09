@@ -23,7 +23,9 @@ import {
   mergeUsageSnapshot,
   prepareWire,
   unknownUsage,
+  withParamDefaults,
   type ModelEvent,
+  type ModelParamDefaults,
   type ModelTarget,
   type RetryPolicy,
   type RetrySignal,
@@ -48,6 +50,8 @@ import type { AgentControl } from "./control.js";
 import { keyFor, refreshMemoryHistory } from "./loop-boundary.js";
 
 const MAX_OVERFLOW_COMPACTIONS = 2;
+/** Internal carrier attached by composition for config.model defaults resolved per target protocol. */
+const AGENT_MODEL_PARAM_DEFAULTS = Symbol.for("prologue.agent.modelParamDefaults");
 
 /**
  * **发出前的检查**：附件走同一道门、重复提醒、超预算先压一次、窗口放不放得下、两本账的上限。
@@ -318,13 +322,31 @@ function prepareTargetRequest(
     providerSupports: adapter.supportsPromptCache,
   });
   // 旋钮不支持或体积超限也在这一步失败——**出网次数为零**。
-  // `config.model.includeUsage` 按每个实际命中的 target 协议判定，避免跨协议 fallback / switchModel 误伤或漏带。
-  const params =
-    input.recipe.start.params?.includeUsage === undefined &&
+  // 来自 `config.model` 的默认档（`reasoningEffort` / `maxOutputTokens` / `includeUsage`）按每个实际命中的
+  // target 协议判定，避免跨协议 fallback / switchModel 误伤不支持该旋钮的目标，或漏带目标协议支持的默认档。
+  const rawDefaults = (
+    input.recipe.start as { readonly [AGENT_MODEL_PARAM_DEFAULTS]?: ModelParamDefaults }
+  )[AGENT_MODEL_PARAM_DEFAULTS];
+  const targetDefaults: Record<string, unknown> = {};
+  if (rawDefaults !== undefined) {
+    if (rawDefaults.reasoningEffort !== undefined && adapter.supports.includes("reasoningEffort")) {
+      targetDefaults.reasoningEffort = rawDefaults.reasoningEffort;
+    }
+    if (rawDefaults.maxOutputTokens !== undefined && adapter.supports.includes("maxOutputTokens")) {
+      targetDefaults.maxOutputTokens = rawDefaults.maxOutputTokens;
+    }
+    if (rawDefaults.includeUsage !== undefined && adapter.supports.includes("includeUsage")) {
+      targetDefaults.includeUsage = rawDefaults.includeUsage;
+    }
+  }
+  if (
+    targetDefaults.includeUsage === undefined &&
     input.recipe.defaultIncludeUsage !== undefined &&
     adapter.supports.includes("includeUsage")
-      ? { ...input.recipe.start.params, includeUsage: input.recipe.defaultIncludeUsage }
-      : input.recipe.start.params ?? {};
+  ) {
+    targetDefaults.includeUsage = input.recipe.defaultIncludeUsage;
+  }
+  const params = withParamDefaults(targetDefaults as ModelParamDefaults, input.recipe.start.params);
   const wired = prepareWire(adapter, {
     model: target.model,
     messages: prompt.messages,

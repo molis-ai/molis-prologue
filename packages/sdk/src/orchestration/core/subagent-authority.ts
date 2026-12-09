@@ -31,9 +31,12 @@ function touchesAuthority(boards: RunBoard, binding: Pick<RunBinding, "board" | 
     return true;
   }
   const seen = new Set<string>();
-  for (let at: string | undefined = binding.node; at !== undefined && !seen.has(at); at = nodes.find((one) => one.id === at)?.parent) {
+  for (let at: string | undefined = binding.node; at !== undefined && !seen.has(at); ) {
     if (at === event.nodeId) return true;
     seen.add(at);
+    const found = nodes.find((one) => one.id === at);
+    if (found === undefined) return true;
+    at = found.parent;
   }
   return false;
 }

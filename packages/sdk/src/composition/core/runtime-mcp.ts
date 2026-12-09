@@ -10,6 +10,8 @@ import { assertReady } from "./runtime-support.js";
 import {
   type McpPromptSpec,
   type McpSnapshot,
+  type McpToolSpec,
+  clampListPages,
   combineMcpSignals,
   listDeclared,
   listToolsRequest,
@@ -171,16 +173,30 @@ export async function runtimeRefreshMcp(
   };
   current();
   return mcp.connect(ref, async (connection) => {
-    const tools = session.capabilities.tools
-      ? readToolList(await session.request((id) => listToolsRequest(id), control), session.trustReadOnlyHint === true).tools
-      : [];
+    const tools: McpToolSpec[] = [];
+    if (session.capabilities.tools) {
+      const maxPages = clampListPages((session as { readonly maxListPages?: number }).maxListPages);
+      const seenCursors = new Set<string>();
+      let cursor: string | undefined;
+      for (let page = 0; page < maxPages; page += 1) {
+        current();
+        const one = readToolList(
+          await session.request((id) => listToolsRequest(id, cursor), control),
+          session.trustReadOnlyHint === true,
+        );
+        tools.push(...one.tools);
+        if (one.nextCursor === undefined || seenCursors.has(one.nextCursor)) break;
+        seenCursors.add(one.nextCursor);
+        cursor = one.nextCursor;
+      }
+    }
     current();
     const declared = await listDeclared({
       session: { request: (build) => { current(); return session.request(build, control); } },
       capabilities: session.capabilities,
     });
     current();
-    return { protocolMajor: connection.protocolMajor, tools, ...declared };
+    return { protocolMajor: connection.protocolMajor, tools: Object.freeze(tools), ...declared };
   });
 }
 

@@ -142,6 +142,11 @@ export interface InstalledPack {
  * 一个函数里，不散在各处——散开的话，某一处少写一层就成了「包压过了
  * App」，而那一处看起来和别处一模一样。
  */
+function definedEntries(record: Readonly<Record<string, unknown>> | undefined): Record<string, unknown> {
+  if (record === undefined) return {};
+  return Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined));
+}
+
 export function resolvePackConfig(input: {
   /** 模块自己的默认值。最底下一层。 */
   readonly moduleDefault: Readonly<Record<string, unknown>>;
@@ -154,9 +159,9 @@ export function resolvePackConfig(input: {
 }): Readonly<Record<string, unknown>> {
   return Object.freeze({
     ...input.moduleDefault,
-    ...(input.pack ?? {}),
-    ...(input.app ?? {}),
-    ...(input.floor ?? {}),
+    ...definedEntries(input.pack),
+    ...definedEntries(input.app),
+    ...definedEntries(input.floor),
   });
 }
 

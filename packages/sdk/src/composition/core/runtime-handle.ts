@@ -19,6 +19,7 @@ import { type ExactRef, type ClockReading, assertClockAdvanced, validateClockRea
 import {
   assertAssembled,
   assertCapability,
+  assertSlotReady,
   runIdempotent,
   findIdempotent,
   inspectIdempotent,
@@ -62,6 +63,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
   } = scope;
   // App 拿到的板只有 App 那一面：主流程那 14 个方法不在这个对象上。
   const appFacing = appBoards(boards);
+  const subagentsFacade = runtimeSubagents(scope);
 
   const runtime: Runtime = {
     get identity() { return identity; },
@@ -114,6 +116,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     },
 
     get boards() {
+      assertSlotReady(assembly, "collaboration", "Using task boards");
       return appFacing;
     },
 
@@ -133,7 +136,10 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
       return characters;
     },
 
-    subagents: runtimeSubagents(scope),
+    get subagents() {
+      assertSlotReady(assembly, "collaboration", "Using subagents");
+      return subagentsFacade;
+    },
 
     get memory() {
       return memory;
@@ -197,7 +203,11 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
 
     get runFunction() {
       assertAssembled(assembled, "typedFunction", "Running a function");
-      return functionEngine.run;
+      return (async (request) => {
+        assertReady(cells);
+        assertSlotReady(assembly, "model-protocol", "Running a function");
+        return functionEngine.run(request);
+      }) as typeof functionEngine.run;
     },
 
     get replayFunction() {
@@ -298,6 +308,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     },
     createToolInvoker(): ToolInvoker {
       assertReady(cells);
+      assertSlotReady(assembly, "tool-executor", "Creating a tool invoker");
       return buildInvoker();
     },
     createSystemToolRunner: (rootRef) => runtimeCreateSystemToolRunner(scope, rootRef),

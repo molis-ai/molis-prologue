@@ -176,8 +176,9 @@ describe("只读名单不能被借道", () => {
     const grant = await runtime.workspace.authorize({ path: "/project" });
     const mutator = runtime.createMutator({ rootRef: grant.ref, mode: "read-only" });
     expect(mutator.prepareCommand({ executable: "git", argv: ["diff", "HEAD", "--", "a.ts"] }).argv)
-      .toEqual(["diff", "--no-ext-diff", "--no-textconv", "HEAD", "--", "a.ts"]);
-    expect(mutator.prepareCommand({ executable: "git", argv: ["status", "--short"] }).argv).toEqual(["status", "--short"]);
+      .toEqual(["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "diff", "--no-ext-diff", "--no-textconv", "HEAD", "--", "a.ts"]);
+    expect(mutator.prepareCommand({ executable: "git", argv: ["status", "--short"] }).argv)
+      .toEqual(["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "status", "--short"]);
     expect(() => mutator.prepareCommand({ executable: "env", argv: ["rm", "-rf", "."] })).toThrow(/named read-only commands/);
     await runtime.shutdown();
   });
@@ -323,7 +324,7 @@ describe("控制：停止、暂停、转向、重试", () => {
     expect(applied).toEqual(["steer-1", "steer-2"]);
   });
 
-  it("接收失败同时拒绝回执与模型边界，后续条目不能越过失败", async () => {
+  it("接收失败同时拒绝回执与模型边界，且单次失败不毒化后续提交链", async () => {
     const error = new Error("storage unavailable");
     let calls = 0;
     const c = createAgentControl(frozen({ idempotencyKey: "failed-receipt" }), {
@@ -334,7 +335,7 @@ describe("控制：停止、暂停、转向、重试", () => {
     await expect(one).rejects.toBe(error);
     await expect(two).rejects.toBe(error);
     await expect(c.waitForSteers()).rejects.toBe(error);
-    expect(calls).toBe(1);
+    expect(calls).toBe(2);
     expect(c.queuedSteers).toBe(0);
   });
 

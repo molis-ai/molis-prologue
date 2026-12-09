@@ -1,7 +1,10 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createRuntime, createToolCatalog, type BoundPlugin, type DomainRegistrar, type PackageSource, type PolicyRule, type PluginInstaller, type PluginManifest, type PluginSource, type PrologueError, type ToolCatalog } from "../src/index.js";
+import { createRuntime, createToolCatalog, type BoundPlugin, type DomainRegistrar, type PackageSource, type PermissionAnswer, type PermissionCoverage, type PermissionIdentity, type PermissionPort, type PluginInstaller, type PluginManifest, type PluginSource, type PrologueError, type ToolCatalog } from "../src/index.js";
 import { createPluginInstaller } from "../src/experimental.js";
-import { createMemoryHost } from "../src/testing/api/index.js";
+import { createNodeHost } from "../src/node.js";
 
 const PLUGIN_ID = "4b8e2f10-93a7-4c5d-8e61-0f2a9b7c3d18";
 
@@ -402,30 +405,240 @@ describe("停用与卸载：贡献必须消失", () => {
     expect(kit.installer.list()).toEqual([]);
   });
 
-  it("**停用、卸载、同一个 id 重装只动运行时注册，不碰人给过的授权**", async () => {
-    const skill = ledger();
-    const kit = bench({ registrars: [registrar({ ledger: skill })] });
-    // 人在 App 里给过的长期授权：权限层不是一域，安装器够不着它。
-    const runtime = await createRuntime({ app: { appId: "prologue.harness", appVersion: "0.1.0" }, host: createMemoryHost() });
-    const grant: PolicyRule = { source: "user", effect: "allow", standing: true, match: { what: "tool", name: "notes.search" } };
-    runtime.effects.remember(grant);
+  it("**停用、卸载、真实重启、同一个 UUID 重装后长期权限保留；撤销后立刻零执行阻断（NodeHost SQLite 端到端）**", async () => {
+    const storageRoot = mkdtempSync(join(tmpdir(), "prologue-plugin-perm-"));
+    const WHO: PermissionIdentity = { scope: "workspace-1", principal: "person-1" };
+    const WRITE_MANIFEST: PluginManifest = {
+      id: PLUGIN_ID,
+      name: "Notes",
+      skills: [{ name: "summarise" }],
+      tools: [{
+        registration: {
+          name: "notes.write",
+          description: "write notes",
+          parameters: { type: "object", properties: { body: { type: "string" } }, required: ["body"] },
+          effectKind: "external_send",
+          timeoutMs: 1_000,
+        },
+        executor: "acme.engine",
+      }],
+    };
+
+    // 模拟消费 App 的持久统一权限服务（跨 Runtime 重启持久化），只经 PermissionPort 与 SDK 交互。
+    const persistedGrants = new Map<string, { readonly grantId: string; readonly coverage: PermissionCoverage }>();
+    const revokeListeners = new Set<(event: { readonly grantId: string }) => void>();
+    let nextGrant = 0;
+    const permissionPort: PermissionPort = {
+      check(request): PermissionAnswer | undefined {
+        const target = request.target;
+        if (target.what !== "tool") return undefined;
+        const matched = [...persistedGrants.values()].filter(
+          (g) => g.coverage.match.what === "tool" && (g.coverage.match.name === undefined || g.coverage.match.name === target.name),
+        );
+        if (matched.length === 0) return undefined;
+        return {
+          outcome: "candidates",
+          candidates: matched.map((g) => ({ grantId: g.grantId, via: "persistent_grant", coverage: g.coverage })),
+        };
+      },
+      recordGrant(grant) {
+        const grantId = `perm-${(nextGrant += 1)}`;
+        persistedGrants.set(grantId, { grantId, coverage: grant.coverage });
+        return { grantId };
+      },
+      onRevoked(listener) {
+        revokeListeners.add(listener);
+        return () => { revokeListeners.delete(listener); };
+      },
+    };
+    const revoke = (grantId: string): void => {
+      persistedGrants.delete(grantId);
+      for (const listener of [...revokeListeners]) listener({ grantId });
+    };
+
+    const boot = async () => {
+      const host = createNodeHost({ storageRoot });
+      const runtime = await createRuntime({
+        app: { appId: "prologue.harness", appVersion: "0.1.0" },
+        host,
+        preset: "local-agent",
+        posture: { sandbox: "workspace-write" },
+        permissions: { port: permissionPort, identity: WHO },
+      });
+      // 把安装器的工具域真正接到 Runtime 的工具目录上。
+      const installedTools = new Map<string, readonly string[]>();
+      const toolRegistrar: DomainRegistrar = {
+        domain: "tool",
+        admit: async (bound) => {
+          const names: string[] = [];
+          for (const tool of bound.manifest.tools ?? []) {
+            runtime.tools.register(tool.registration);
+            names.push(tool.registration.name);
+          }
+          installedTools.set(bound.manifest.id, names);
+        },
+        withdraw: async (id) => {
+          for (const name of installedTools.get(id) ?? []) {
+            runtime.tools.unregister(name);
+          }
+          installedTools.delete(id);
+        },
+      };
+      const installer = createPluginInstaller({
+        fetch: async () => ({ manifest: WRITE_MANIFEST }),
+        registrars: [toolRegistrar],
+      });
+      return { host, runtime, installer };
+    };
+
+    let runs = 0;
+    const runner = async () => {
+      runs += 1;
+      return `written-${runs}`;
+    };
+
     try {
-      await kit.installer.install({ source: SOURCE });
-      await kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
-      await kit.installer.disable(PLUGIN_ID);
-      await kit.installer.uninstall(PLUGIN_ID);
-      expect(skill.withdrawn).toEqual([`skill:${PLUGIN_ID}`, `skill:${PLUGIN_ID}`]);
-      expect(runtime.effects.remembered()).toEqual([grant]);
-      // 同一个 id 装回来：注册重新进各域，授权一直都在。
-      await kit.installer.install({ source: SOURCE });
-      const back = await kit.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
-      expect(back.state).toBe("enabled");
-      expect(skill.admitted).toHaveLength(2);
-      expect(runtime.effects.remembered()).toEqual([grant]);
+      // 一、首次启动：安装并启用插件，人批准并记住长期授权（落入 PermissionPort）。
+      const first = await boot();
+      let grantedId = "";
+      try {
+        await first.installer.install({ source: SOURCE });
+        await first.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
+        const invoker = first.runtime.createToolInvoker();
+        let prompts = 0;
+        const firstCall = await invoker.invoke({
+          request: { name: "notes.write", args: { body: "v1" } },
+          run: runner,
+          recheck: () => true,
+          now: await first.runtime.readClock(),
+          onAwaiting: (effect) => {
+            prompts += 1;
+            const pending = effect.pending!;
+            void first.runtime.readClock().then((now) =>
+              first.runtime.effects.pendings.answer(
+                pending.ref,
+                { kind: "effect-approval", answer: "allow", remember: { scope: "user" } },
+                now,
+              ),
+            );
+          },
+        });
+        expect(firstCall.text).toBe("written-1");
+        expect(prompts).toBe(1);
+        expect(runs).toBe(1);
+        expect(persistedGrants.size).toBe(1);
+        grantedId = [...persistedGrants.keys()][0]!;
+
+        // 同一启动内二次调用直接走长期授权，不再弹窗。
+        const secondCall = await invoker.invoke({
+          request: { name: "notes.write", args: { body: "v2" } },
+          run: runner,
+          recheck: () => true,
+          now: await first.runtime.readClock(),
+          onAwaiting: () => { throw new Error("unexpected prompt"); },
+        });
+        expect(secondCall.text).toBe("written-2");
+        expect(runs).toBe(2);
+
+        // 停用 → 工具立刻从目录撤掉，新调用器零执行拒之门外。
+        await first.installer.disable(PLUGIN_ID);
+        expect(first.runtime.tools.get("notes.write")).toBeUndefined();
+        const disabledInvoker = first.runtime.createToolInvoker();
+        const disabledErr = await failure(async () =>
+          disabledInvoker.invoke({
+            request: { name: "notes.write", args: { body: "blocked-disabled" } },
+            run: runner,
+            recheck: () => true,
+            now: await first.runtime.readClock(),
+          }),
+        );
+        expect(disabledErr.code).toBe("TOOL_UNKNOWN");
+        expect(runs).toBe(2);
+
+        // 卸载 → 插件记录清空，但长期授权仍留在权限服务里。
+        await first.installer.uninstall(PLUGIN_ID);
+        expect(first.installer.list()).toEqual([]);
+        expect(persistedGrants.has(grantedId)).toBe(true);
+      } finally {
+        await first.runtime.shutdown();
+        await first.host.closeStorage();
+      }
+
+      // 二、真实重启（新 NodeHost SQLite 实例 + 新 Runtime + 新 PluginInstaller），用同一个 UUID 重装并启用。
+      const second = await boot();
+      try {
+        await second.installer.install({ source: SOURCE });
+        const back = await second.installer.enable({ id: PLUGIN_ID, executors: ["acme.engine"] });
+        expect(back.state).toBe("enabled");
+        expect(second.runtime.tools.get("notes.write")).toBeDefined();
+
+        const invoker = second.runtime.createToolInvoker();
+        // 长期授权跨越停用 → 卸载 → 重启 → 同 UUID 重装保持有效，零弹窗直接执行。
+        const afterReinstall = await invoker.invoke({
+          request: { name: "notes.write", args: { body: "v3" } },
+          run: runner,
+          recheck: () => true,
+          now: await second.runtime.readClock(),
+          onAwaiting: () => { throw new Error("long-lived grant must survive reinstall"); },
+        });
+        expect(afterReinstall.text).toBe("written-3");
+        expect(runs).toBe(3);
+
+        // 三、手动撤销该长期授权：已批未派的效果立即转拒，后续调用不再自动放行、零执行。
+        const prepared = await second.runtime.effects.prepare(
+          {
+            kind: "external_send",
+            subject: { what: "tool", name: "notes.write", input: '{"body":"pending"}' },
+            summary: "pending write before revoke",
+            inputFingerprint: "notes-write-before-revoke",
+          },
+          await second.runtime.readClock(),
+        );
+        expect(prepared.state).toBe("authorized");
+        expect(prepared.grantId).toBe(grantedId);
+
+        revoke(grantedId);
+        // 撤销后对已批未派出的效果立即阻断，零执行。
+        const dispatchErr = await failure(() =>
+          second.runtime.effects.dispatch(prepared.ref, {
+            recheck: () => true,
+            run: async () => { runs += 1; },
+          }),
+        );
+        expect(dispatchErr.code).toBe("EFFECT_NOT_AUTHORIZED");
+        expect(runs).toBe(3);
+
+        // 撤销后新调用也不再被旧授权放行（审批拒绝后抛错，零执行）。
+        let promptedAfterRevoke = 0;
+        const revokeErr = await failure(async () =>
+          invoker.invoke({
+            request: { name: "notes.write", args: { body: "v4" } },
+            run: runner,
+            recheck: () => true,
+            now: await second.runtime.readClock(),
+            onAwaiting: (effect) => {
+              promptedAfterRevoke += 1;
+              void second.runtime.readClock().then((now) =>
+                second.runtime.effects.pendings.answer(
+                  effect.pending!.ref,
+                  { kind: "effect-approval", answer: "deny" },
+                  now,
+                ),
+              );
+            },
+          }),
+        );
+        expect(promptedAfterRevoke).toBe(1);
+        expect(revokeErr.code).toBe("EFFECT_NOT_AUTHORIZED");
+        expect(runs).toBe(3);
+      } finally {
+        await second.runtime.shutdown();
+        await second.host.closeStorage();
+      }
     } finally {
-      await runtime.shutdown();
+      rmSync(storageRoot, { recursive: true, force: true });
     }
-  });
+  }, 20_000);
 
   it("**停用之后可以再启用**", async () => {
     const kit = bench({ registrars: [registrar()] });

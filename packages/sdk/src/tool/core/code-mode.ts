@@ -1,5 +1,6 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, errorFromUnknown, isPrologueError, redactPublicText } from "../../kernel/core/index.js";
 import { clipHeadTail } from "./head-tail.js";
+import { isUnknownWriteError, markUnknownWriteError } from "./invoke.js";
 
 /**
  * 在一个**有界解释器**里跑一小段编排脚本。
@@ -308,14 +309,46 @@ export async function runCodeScript(input: {
       try {
         text = await input.run({ tool: step.call, args });
       } catch (error) {
+        const message = redactPublicText(error instanceof Error ? error.message : String(error));
         // **失败的那一次也留回执**：它真的发生过。
         calls.push({
           stepId: step.id,
           tool: step.call,
           state: "failed",
-          text: error instanceof Error ? error.message : String(error),
+          text: message,
         });
-        throw new Stopped(step.id, error instanceof Error ? error.message : String(error), "failed");
+        const code = isPrologueError(error)
+          ? error.code
+          : typeof error === "object" && error !== null
+            ? (error as { code?: unknown }).code
+            : undefined;
+        const reconcileRequired = isUnknownWriteError(error) || code === "EFFECT_RECONCILE_REQUIRED";
+        if (reconcileRequired || code === "CANCELLED") {
+          const prior = calls.slice(0, -1);
+          if (reconcileRequired && prior.length > 0) {
+            const mapped = errorFromUnknown(error);
+            const summary = prior
+              .map((one) => {
+                const clean = redactPublicText(one.text);
+                const clipped = clean.length > 160 ? `${clean.slice(0, 160)}…` : clean;
+                return `${one.stepId} (${one.tool}): ${one.state === "failed" ? "failed — " : ""}${clipped}`;
+              })
+              .join("; ");
+            const propagated = createPrologueError(
+              mapped.code,
+              `${mapped.safeMessage} (prior script steps already ran and were not undone: ${summary})`,
+            );
+            Object.defineProperty(propagated, "cause", { value: error, enumerable: false });
+            Object.defineProperty(propagated, "priorCalls", { value: Object.freeze([...prior]), enumerable: false });
+            markUnknownWriteError(propagated);
+            throw propagated;
+          }
+          if (reconcileRequired) {
+            markUnknownWriteError(error);
+          }
+          throw error;
+        }
+        throw new Stopped(step.id, message, "failed");
       }
       calls.push({ stepId: step.id, tool: step.call, state: "succeeded", text });
       results.set(step.id, text);

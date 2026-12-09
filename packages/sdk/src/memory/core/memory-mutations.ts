@@ -147,7 +147,7 @@ export class MemoryMutations {
     contentLimits: this.access.contentLimits,
     ...(this.access.maxEvidenceText === undefined ? {} : { maxEvidenceText: this.access.maxEvidenceText }),
   });
-  prepareMemoryChange = async (ref: ExactRef<"memory">, command: MemoryCommand, options: MemoryMutationOptions) => {
+  prepareMemoryChange = async (ref: ExactRef<"memory">, command: MemoryCommand, options: MemoryMutationOptions, preloaded?: Held) => {
     this.access.assertAvailable();
     command = snapshotMemoryContent(command, this.access.contentLimits);
     options = snapshotMemoryContent(options, this.access.contentLimits, { signal: true });
@@ -167,7 +167,10 @@ export class MemoryMutations {
       }
       return true;
     };
-    const found = await this.records.reread(ref);
+    // Reuse a freshly loaded Held when the in-process owner cache still points to that exact snapshot (Host CAS still guards cross-process races).
+    const found = preloaded !== undefined && this.records.held.get(ref.id) === preloaded
+      ? (this.records.input.store?.assertReadable?.(), preloaded)
+      : await this.records.reread(ref);
     if (found === undefined) throw createPrologueError("MEMORY_NOT_FOUND", "That memory entry is not available.");
     const action = command.kind === "remove" || command.kind === "purge" ? "delete"
       : command.kind === "approve" ? command.approvedBy.by === "person" ? "accept" : "promote" : this.action;
@@ -262,8 +265,8 @@ export class MemoryMutations {
    * Host commit with its own CAS, behind the same single fence: either both land or neither does.
    */
   mutate = async (ref: ExactRef<"memory">, command: MemoryCommand, options: MemoryMutationOptions,
-    companion?: MemoryCompanionWrite): Promise<MemoryRecord> => {
-    const prepared = await this.prepareMemoryChange(ref, command, options);
+    companion?: MemoryCompanionWrite, preloaded?: Held): Promise<MemoryRecord> => {
+    const prepared = await this.prepareMemoryChange(ref, command, options, preloaded);
     if ("replayed" in prepared) return prepared.replayed;
     const { found, matches, guard, lastOperation, deletedIdentity, note } = prepared;
     let next = prepared.next;
@@ -325,7 +328,7 @@ export class MemoryMutations {
     return next;
   };
 
-  enqueue = (ref: ExactRef<"memory">, command: MemoryCommand, options: MemoryMutationOptions): Promise<MemoryRecord> => {
+  enqueue = (ref: ExactRef<"memory">, command: MemoryCommand, options: MemoryMutationOptions, preloaded?: Held): Promise<MemoryRecord> => {
     command = snapshotMemoryContent(command, this.access.contentLimits);
     options = snapshotMemoryContent(options, this.access.contentLimits, { signal: true });
     ref = fixedMemoryRef(snapshotMemoryContent(ref, this.access.contentLimits));
@@ -334,7 +337,7 @@ export class MemoryMutations {
     if (meta !== undefined) assertMemoryMeta(meta, this.metaLimits());
     const fixed = JSON.parse(stableStringify(command)) as MemoryCommand;
     const condition = { ...options };
-    return this.records.enqueueWrite(() => this.mutate(ref, fixed, condition));
+    return this.records.enqueueWrite(() => this.mutate(ref, fixed, condition, undefined, preloaded));
   };
 
   normalizeCreation(request: MemoryInput): MemoryInput {
@@ -450,6 +453,12 @@ export class MemoryMutations {
 
     purgeResult(ref: ExactRef<"memory">, options: MemoryPurgeOptions) {
       return purgeMemory(this.records, this.access, (access, selected, condition) =>
-        new MemoryMutations(this.records, access, this.action).mutate(selected, { kind: "purge" }, condition), ref, options);
+        new MemoryMutations(this.records, access, this.action).mutate(
+          selected,
+          { kind: "purge" },
+          condition,
+          undefined,
+          this.records.held.get(selected.id),
+        ), ref, options);
     }
 }

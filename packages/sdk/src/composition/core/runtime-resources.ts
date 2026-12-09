@@ -402,7 +402,8 @@ export async function runtimeDiscoverSkillsIn(
 
   assertReady(cells);
   assertAssembled(assembled, "workspace", "Discovering skills");
-  const reader = workspace.reader(rootRef, workspace.ignoreFor(rootRef));
+  // 发现 SKILL.md 只是索引元数据，不是模型读过该文件——不污染 read-before-edit 观察账。
+  const reader = workspace.reader(rootRef, workspace.ignoreFor(rootRef), { observe: false });
   return discoverSkills({
     maxSummaryChars: runtimeConfig.skill.maxSummaryChars,
     // **唯一的入口是「读」。** 结构上就跑不了 payload。

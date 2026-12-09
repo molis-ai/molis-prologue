@@ -643,18 +643,37 @@ impl Processes {
             .lock()
             .map_err(|_| process_failed())?
             .remove(session_id);
-        // 关掉就是结束了：再读一次拿得到最后那一段和 `done`，等着的读当场醒。那一条留到有人读到
-        // `done` 为止（见 `read_output`），不永远留在表里（`HP-23`）。
-        let mut table = self.background.lock().map_err(|_| process_failed())?;
-        if let Some(held) = table.get(session_id).cloned() {
+        // V-P1-08：不在这里同步伪造 `one.done = true`；标记 `closed` 后等待监视线程真正完成
+        // `child.wait()` 与 stdout/stderr 管道排空并设置 `one.done = true`（仅在脱组子孙久占管道时按 `EXIT_GRACE` 兜底收口）。
+        let held = {
+            let table = self.background.lock().map_err(|_| process_failed())?;
+            table.get(session_id).cloned()
+        };
+        if let Some(held) = held {
             let mut one = held.lock()?;
-            one.done = true;
             one.closed = true;
-            // 最后一段早已交出去过（读到过 `done`）就不再留着。
-            let seen = one.done_seen;
+            if !one.done {
+                let deadline = Instant::now() + EXIT_GRACE;
+                while !one.done {
+                    let now = Instant::now();
+                    if now >= deadline {
+                        one.done = true;
+                        break;
+                    }
+                    one = held
+                        .changed
+                        .wait_timeout(one, deadline - now)
+                        .map_err(|_| process_failed())?
+                        .0;
+                }
+            }
+            let remove = one.done && one.done_seen;
             drop(one);
-            if seen {
-                table.remove(session_id);
+            if remove {
+                self.background
+                    .lock()
+                    .map_err(|_| process_failed())?
+                    .remove(session_id);
             }
             held.changed.notify_all();
         }
@@ -1102,6 +1121,14 @@ impl Processes {
             held.done = true;
         }
 
+        let clear_running_pid = || {
+            if let Some(id) = command_id
+                && let Ok(mut held) = self.running.lock()
+                && let Some(entry) = held.get_mut(id)
+            {
+                entry.pid = None;
+            }
+        };
         let deadline =
             std::time::Instant::now().checked_add(Duration::from_millis(timeout_ms.max(1)));
         let mut timed_out = false;
@@ -1112,17 +1139,23 @@ impl Processes {
         loop {
             if command_id.is_some_and(|id| self.was_cancelled(id)) {
                 cancelled = true;
-                kill_group(pid);
+                if !reaped || group_alive(pid) {
+                    kill_group(pid);
+                }
                 if !reaped {
                     let _ = child.wait();
+                    clear_running_pid();
                 }
                 break;
             }
             if deadline.is_some_and(|until| std::time::Instant::now() >= until) {
                 timed_out = true;
-                kill_group(pid);
+                if !reaped || group_alive(pid) {
+                    kill_group(pid);
+                }
                 if !reaped {
                     let _ = child.wait();
+                    clear_running_pid();
                 }
                 status = None;
                 break;
@@ -1133,9 +1166,18 @@ impl Processes {
                         reaped = true;
                         reaped_at = Some(std::time::Instant::now());
                         status = Some(one);
+                        // HS-09：子进程一被回收立即清除 `running` 中的 `pid`（远早于管道排空），
+                        // 确保后续 `cancel_command` 绝不向已回收/复用的 PID 发信号。
+                        clear_running_pid();
                     }
                     Ok(None) => {}
-                    Err(_) => break,
+                    // `try_wait()` 底层 `waitpid(..., WNOHANG)` 不自动重试 `EINTR`：
+                    // 并发 `SIGCHLD` 打断时必须重试，避免漏收退出码并留下僵尸子进程。
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => {
+                        clear_running_pid();
+                        break;
+                    }
                 }
             }
             // 直系进程退了不算完：继承管道的子孙可能还占着组。
@@ -1143,14 +1185,18 @@ impl Processes {
                 break;
             }
             // **直系进程退了，给一小段宽限就交退出码**（`HP-23`）：一个常驻子孙占着组不放，
-            // 一条早已跑完的命令原来要一直挂到超时。宽限过了，留下的子孙随这一笔一起清掉。
+            // 一条早已跑完的命令原来要一直挂到超时。宽限过了，仅在组内仍有存活子孙时清组（`HS-09`）。
             if reaped_at.is_some_and(|at| at.elapsed() > EXIT_GRACE) {
-                kill_group(pid);
+                if group_alive(pid) {
+                    kill_group(pid);
+                }
                 break;
             }
             std::thread::sleep(Duration::from_millis(10));
         }
 
+        // 进入管道排空前确保已清除 `pid`：绝不在排空窗口期保留可被信号命中的 PID。
+        clear_running_pid();
         let drain_until = std::time::Instant::now() + Duration::from_secs(2);
         while std::time::Instant::now() < drain_until {
             let out_done = out_buf.lock().map(|one| one.done).unwrap_or(true);
@@ -1396,7 +1442,7 @@ fn carries_userinfo(value: &str) -> bool {
 /// 只挡两类（`HP-23` / `D-20`，和 Node 侧 `node-command-env.ts` 同一份）：改写子进程加载什么的注入变量，
 /// 和看名字就是密钥的（加上能替人签 SSH 的 `SSH_AUTH_SOCK`）。研发要的普通变量（`PYTHONPATH`、
 /// `AWS_REGION`、`GITHUB_REF`、`CARGO_HOME`…）名单里点了名就给。
-fn is_blocked_env_name(name: &str) -> bool {
+pub(crate) fn is_blocked_env_name(name: &str) -> bool {
     let upper = name.to_ascii_uppercase();
     matches!(
         upper.as_str(),

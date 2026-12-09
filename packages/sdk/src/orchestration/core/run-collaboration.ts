@@ -226,30 +226,56 @@ export async function takeUpStep(boards: RunBoard, input: {
   readonly now: () => Promise<number>;
 }): Promise<CollaborationCell> {
   const ref = mintRef("task-board", input.board);
+  const nodes = boards.get(ref).nodes;
+  const isUnder = (ancestor: string, start: string | undefined): boolean => {
+    const seen = new Set<string>();
+    for (let at = start; at !== undefined && !seen.has(at); at = nodes.find((one) => one.id === at)?.parent) {
+      if (at === ancestor) return true;
+      seen.add(at);
+    }
+    return false;
+  };
+  let underHeld = false;
   if (input.held !== undefined) {
-    const was = boards.get(ref).nodes.find((one) => one.id === input.held?.binding.node);
-    if (was !== undefined && was.generation === input.held.binding.generation && !isTerminal(was.state)) {
+    const was = nodes.find((one) => one.id === input.held?.binding.node);
+    const targetId = "node" in input.step ? input.step.node : undefined;
+    const target = targetId === undefined ? undefined : nodes.find((one) => one.id === targetId);
+    underHeld = was !== undefined && ("add" in input.step
+      ? isUnder(was.id, input.step.add.parent)
+      : target !== undefined && target.id !== was.id && isUnder(was.id, target.parent));
+    if (was !== undefined && was.generation === input.held.binding.generation && !isTerminal(was.state) && !underHeld) {
       throw createPrologueError("TASKBOARD_CONFLICT", `You still hold "${was.id}" (${was.state}); report it finished before taking up another step. Nothing changed.`);
     }
-    await settleCollaborationAttempt(boards, input.held, "completed", await input.now());
   }
   const added = "add" in input.step ? input.step.add.id : undefined;
   const node = added ?? (input.step as { readonly node: string }).node;
   let cell: CollaborationCell | undefined;
   try {
     if ("add" in input.step) {
-      cell = await openCollaborationAttempt(boards, { board: input.board, node }, input.who, input.key, await input.now(),
-        { placing: { add: { ...input.step.add, assignee: input.who.session }, expectedVersion: input.step.version, limits: input.limits } });
+      cell = await openCollaborationAttempt(boards, { board: input.board, node }, input.who, input.key, await input.now(), {
+        placing: {
+          add: { ...input.step.add, assignee: input.who.session },
+          expectedVersion: input.step.version,
+          limits: input.limits,
+          ...(underHeld && input.held !== undefined ? { scope: { node: input.held.binding.node, generation: input.held.binding.generation } } : {}),
+        },
+      });
     } else {
       checkCollaboration(boards, { board: input.board, node }, input.who);
+      if (underHeld && input.held !== undefined) {
+        boards.assertScope(ref, input.held.binding);
+      }
       cell = await openCollaborationAttempt(boards, { board: input.board, node }, input.who, input.key, await input.now());
+    }
+    if (input.held !== undefined) {
+      await settleCollaborationAttempt(boards, input.held, "completed", await input.now());
     }
     await bindCollaborationRun(boards, cell, input.run);
     return cell;
   } catch (error) {
     // Nothing is left behind: an attempt that opened is settled as refused, and a step it opened on with it is cancelled.
     if (cell !== undefined) await settleCollaborationAttempt(boards, cell, { refused: isPrologueError(error) ? error.code : "BOARD_OPEN_FAILED" }, await input.now()).catch(() => undefined);
-    if (cell !== undefined && added !== undefined) await boards.transition({ ref, nodeId: added, to: "cancelled" }).catch(() => undefined);
+    if (cell !== undefined && added !== undefined) await boards.transition({ ref, nodeId: added, to: "cancelled", scope: { node: added, generation: cell.binding.generation } }).catch(() => undefined);
     throw error;
   }
 }
@@ -362,7 +388,10 @@ export async function armBackgroundWake(input: {
     // Still going, or dispatched by this run and ended with it never told: either is something the step has yet to hear of.
     const untold = child.parentRun.id === input.run.id && !input.reminded.has(subagentReportKey(child));
     if ((child.state !== "running" && !untold) || child.parentSession.id !== session.id) continue;
-    const from = boards.attemptOf(child.parentRun);
+    if (child.authority?.fromBoard === true) continue;
+    const from = child.authority?.parentNode !== undefined && child.authority.parentGeneration !== undefined
+      ? { board: child.authority.board, node: child.authority.parentNode, generation: child.authority.parentGeneration }
+      : boards.attemptOf(child.parentRun);
     if (from?.board.id !== binding.board || from.node !== binding.node || from.generation !== binding.generation) continue;
     const at = boards.attemptOf(child.run);
     const node = at === undefined ? undefined : boards.get(at.board).nodes.find((one) => one.id === at.node);

@@ -310,8 +310,10 @@ export function initializeRequest(
   };
 }
 
-export function listToolsRequest(id: number): JsonRpcRequest {
-  return { jsonrpc: "2.0", id, method: "tools/list" };
+export function listToolsRequest(id: number, cursor?: string): JsonRpcRequest {
+  return cursor === undefined
+    ? { jsonrpc: "2.0", id, method: "tools/list" }
+    : { jsonrpc: "2.0", id, method: "tools/list", params: pageParams(cursor) };
 }
 
 export function callToolRequest(
@@ -375,6 +377,8 @@ export function readToolList(
   readonly tools: readonly McpToolSpec[];
   /** 有几件读不准，没要。**说出来**，不当对方只有这么几件。 */
   readonly dropped: number;
+  /** 对方说后面还有一页。 */
+  readonly nextCursor: string | undefined;
 } {
   const listed = result.tools;
   if (!Array.isArray(listed)) {
@@ -419,7 +423,7 @@ export function readToolList(
       ...(Object.keys(hints).length === 0 ? {} : { annotations: Object.freeze(hints) }),
     });
   }
-  return { tools: Object.freeze(out), dropped };
+  return { tools: Object.freeze(out), dropped, nextCursor: nextCursorOf(result) };
 }
 
 /**

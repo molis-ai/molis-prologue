@@ -21,11 +21,23 @@ export function toStorageRecord(kind: string, id: string, envelope: StoredEnvelo
   };
 }
 
+/** Canonical AEAD AAD binding each encrypted body to its `(kind, id, version)` tuple (V-P0-04). */
+export function storageRecordAad(kind: string, id: string, version: number): Buffer {
+  return Buffer.from(`prologue-record-v1\0${kind}\0${id}\0${version}`, "utf8");
+}
+
 /** Authenticate with the same AEAD while wiping all temporary plaintext buffers. */
-export function decryptStoredBody(secure: NonNullable<StoredEnvelope["secure"]>, key: Buffer): Uint8Array {
+export function decryptStoredBody(
+  secure: NonNullable<StoredEnvelope["secure"]>,
+  key: Buffer,
+  kind: string,
+  id: string,
+  version: number,
+): Uint8Array {
   let partial: Buffer | undefined, final: Buffer | undefined, plaintext: Buffer | undefined;
   try {
     const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(secure.iv, "base64"));
+    decipher.setAAD(storageRecordAad(kind, id, version));
     decipher.setAuthTag(Buffer.from(secure.tag, "base64"));
     partial = decipher.update(Buffer.from(secure.body, "base64"));
     final = decipher.final();
@@ -133,7 +145,7 @@ export function createObservationReader(kind: string, source: ObservationSource)
     const decrypt = (id: string, key?: Buffer): Uint8Array => {
       const held = envelopes.get(id);
       if (held?.secure === undefined) throw createPrologueError("STORAGE_NOT_FOUND", "This observed record has no encrypted body.");
-      try { return decryptStoredBody(held.secure, key ?? source.secretKey()); }
+      try { return decryptStoredBody(held.secure, key ?? source.secretKey(), kind, id, held.version); }
       catch { cache.forget(kind, id); return decryptFailed(); }
     };
     const bounded = (selected: readonly string[]) => {

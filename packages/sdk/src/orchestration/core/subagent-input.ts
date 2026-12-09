@@ -10,9 +10,15 @@ export interface SubagentAuthority {
   readonly generation: number;
   /**
    * Dispatched by a run bound to this board and holding no step: the board is the root of this authority. Without it the
-   * root is the dispatching run's attempt on its step (`attemptOf`), as it stands at each check.
+   * root is the dispatching run's attempt on its step (`parentNode` / `parentGeneration`, or `attemptOf` for legacy rows).
    */
   readonly fromBoard?: true;
+  /**
+   * The parent step and generation the dispatching run held when this child was dispatched, so a parent that later
+   * finishes that step and takes up another via `board-open` does not re-root earlier subagents onto the new step.
+   */
+  readonly parentNode?: string;
+  readonly parentGeneration?: number;
 }
 export interface SubagentTarget {
   readonly child: ExactRef<"subagent">;
@@ -31,6 +37,29 @@ export interface SubagentInputReceipt {
 }
 const same = (a: ExactRef<string>, b: ExactRef<string>) => a.kind === b.kind && a.id === b.id && a.revision === b.revision;
 
+function legacyParentAttempt(
+  boards: Pick<RunBoard, "get">,
+  handle: SubagentHandle,
+): { readonly board: ExactRef<"task-board">; readonly node: string; readonly generation: number } | undefined {
+  const authority = handle.authority;
+  if (authority === undefined) return undefined;
+  const nodes = boards.get(authority.board).nodes;
+  const seen = new Set<string>([authority.node]);
+  for (let parentId = nodes.find((one) => one.id === authority.node)?.parent; parentId !== undefined && !seen.has(parentId); ) {
+    seen.add(parentId);
+    const ancestor = nodes.find((one) => one.id === parentId);
+    if (ancestor === undefined) break;
+    for (let index = ancestor.attempts.length - 1; index >= 0; index -= 1) {
+      const attempt = ancestor.attempts[index];
+      if (attempt?.run?.id === handle.parentRun.id) {
+        return { board: authority.board, node: ancestor.id, generation: attempt.generation };
+      }
+    }
+    parentId = ancestor.parent;
+  }
+  return undefined;
+}
+
 export function assertSubagentAuthority(boards: Pick<RunBoard, "assertScope" | "get" | "attemptOf">, handle: SubagentHandle, registry: Pick<SubagentRegistry, "list">): void {
   const children = registry.list();
   const seen = new Set<string>();
@@ -39,10 +68,24 @@ export function assertSubagentAuthority(boards: Pick<RunBoard, "assertScope" | "
     seen.add(handle.ref.id);
     assertOwnAuthority(boards, handle);
     const parent = children.find(one => same(one.session, handle.parentSession) && (one.attempts ?? [one.run]).some(run => same(run, handle.parentRun)));
-    if (parent !== undefined) { handle = parent; continue; }
+    if (parent !== undefined) {
+      if (
+        handle.authority?.parentNode !== undefined
+        && handle.authority.parentGeneration !== undefined
+        && handle.authority.parentNode !== parent.authority?.node
+      ) {
+        boards.assertScope(handle.authority.board, { node: handle.authority.parentNode, generation: handle.authority.parentGeneration });
+      }
+      handle = parent;
+      continue;
+    }
     // The board itself: it is there and this child's step on it has not changed hands (`assertOwnAuthority` just checked).
     if (handle.authority?.fromBoard === true) return;
-    const root = boards.attemptOf(handle.parentRun);
+    if (handle.authority?.parentNode !== undefined && handle.authority.parentGeneration !== undefined) {
+      boards.assertScope(handle.authority.board, { node: handle.authority.parentNode, generation: handle.authority.parentGeneration });
+      return;
+    }
+    const root = legacyParentAttempt(boards, handle) ?? boards.attemptOf(handle.parentRun);
     if (root === undefined) throw createPrologueError("TASKBOARD_NOT_BOUND", "The parent has no retained task authority.");
     boards.assertScope(root.board, root);
     return;

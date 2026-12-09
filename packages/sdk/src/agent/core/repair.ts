@@ -26,25 +26,40 @@ export function liftToolCalls(
   knownTools: readonly string[],
   newId: () => string,
 ): readonly ToolCall[] {
+  const uniqueTools = [...new Set(knownTools)];
   const lifted: ToolCall[] = [];
-  for (const name of knownTools) {
-    // 标签名按字面比，不拼进正则——一个带元字符的工具名会把这里变成
-    // 一条别的表达式。
-    const open = `<${name}>`;
-    const close = `</${name}>`;
-    let at = text.indexOf(open);
-    while (at >= 0) {
+  // 按文档出现顺序从左到右扫描 XML 工具标签，不按 `knownTools` 列表重排，也不从外层标签正文内部误提嵌套标签。
+  let pos = 0;
+  while (pos < text.length) {
+    let best: { readonly start: number; readonly end: number; readonly name: string; readonly body: string } | undefined;
+    for (const name of uniqueTools) {
+      // 标签名按字面比，不拼进正则——一个带元字符的工具名会把这里变成一条别的表达式。
+      const open = `<${name}>`;
+      const close = `</${name}>`;
+      const at = text.indexOf(open, pos);
+      if (at < 0 || (best !== undefined && at >= best.start)) {
+        continue;
+      }
       const end = text.indexOf(close, at + open.length);
       if (end < 0) {
-        break;
+        continue;
       }
-      lifted.push({
-        id: newId(),
+      best = {
+        start: at,
+        end: end + close.length,
         name,
-        input: fieldsOf(text.slice(at + open.length, end)),
-      });
-      at = text.indexOf(open, end + close.length);
+        body: text.slice(at + open.length, end),
+      };
     }
+    if (best === undefined) {
+      break;
+    }
+    lifted.push({
+      id: newId(),
+      name: best.name,
+      input: fieldsOf(best.body),
+    });
+    pos = best.end;
   }
   if (lifted.length > 0) {
     return Object.freeze(lifted);
@@ -56,17 +71,31 @@ export function liftToolCalls(
       continue;
     }
     const name = typeof parsed["tool"] === "string" ? parsed["tool"] : parsed["name"];
-    if (typeof name !== "string" || !knownTools.includes(name)) {
+    if (typeof name !== "string" || !uniqueTools.includes(name)) {
       continue;
     }
-    const args = parsed["arguments"] ?? parsed["parameters"] ?? parsed["input"];
+    // 必须显式带有 arguments / parameters / input 之一，避免把正文里的普通 JSON 对象（如 `{"name":"read"}`）误当成工具调用执行。
+    const hasArgs =
+      Object.prototype.hasOwnProperty.call(parsed, "arguments") ||
+      Object.prototype.hasOwnProperty.call(parsed, "parameters") ||
+      Object.prototype.hasOwnProperty.call(parsed, "input");
+    if (!hasArgs) {
+      continue;
+    }
+    const rawArgs = parsed["arguments"] ?? parsed["parameters"] ?? parsed["input"];
+    const args =
+      typeof rawArgs === "object" && rawArgs !== null && !Array.isArray(rawArgs)
+        ? (rawArgs as Record<string, unknown>)
+        : typeof rawArgs === "string"
+          ? repairArguments(rawArgs)
+          : undefined;
+    if (args === undefined) {
+      continue;
+    }
     lifted.push({
       id: newId(),
       name,
-      input:
-        typeof args === "object" && args !== null && !Array.isArray(args)
-          ? (args as Record<string, unknown>)
-          : {},
+      input: args,
     });
   }
   return Object.freeze(lifted);

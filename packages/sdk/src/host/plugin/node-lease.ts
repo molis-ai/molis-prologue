@@ -45,6 +45,14 @@ const MAX_INTERVAL_MS = 2_147_483_647;
  * 窗口内 0 字节视为他进程写入中而非损坏，绝不误删活租约。
  */
 const EMPTY_LEASE_GRACE_MS = 1_000;
+/**
+ * 跨进程串行化锁文件（`.lock`）的过期回收阈值：临界区仅含一次本地读+写/删，
+ * 超过此时间仍未释放视为持有进程异常退出遗留，允许安全回收。
+ */
+const STALE_LOCK_MS = 5_000;
+/** 异步等待 `.lock` 的最大时长（防死锁）。 */
+const LOCK_ACQUIRE_BUDGET_MS = 2_000;
+const LOCK_RETRY_MS = 4;
 
 /**
  * 票号的进程内序号。**模块级**：同一进程里几台 Host 实例同一毫秒登记，
@@ -89,7 +97,85 @@ export function createNodeLeases(input: {
   const waiting = new Set<{ readonly resource: string; readonly attempt: () => void }>();
 
   const leaseFileFor = (resource: string): string => join(input.directory, `${stemFor(resource)}.lease`);
+  const lockFileFor = (resource: string): string => join(input.directory, `${stemFor(resource)}.lock`);
   const waitersDirFor = (resource: string): string => join(input.directory, `${stemFor(resource)}.waiters`);
+
+  /**
+   * 尝试以 `O_CREAT | O_EXCL` 原子获取资源级 `.lock`（跨进程串行化 `take`/`renew`/`release`）。
+   * 持有期间绝不会与另一进程的「看过期 → 删旧 → 建新」交错（`V-P0-05`）。
+   */
+  const tryAcquireLockSync = (resource: string): "acquired" | "busy" | "error" => {
+    const lockPath = lockFileFor(resource);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const fd = openSync(lockPath, "wx");
+        try {
+          writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now() }));
+        } finally {
+          closeSync(fd);
+        }
+        return "acquired";
+      } catch (error) {
+        const code = (error as { code?: string } | undefined)?.code;
+        if (code !== "EEXIST") {
+          return "error";
+        }
+        // 检查是否为崩溃进程遗留的过期锁；校验 mtime + inode 后仅在确认为过期锁时回收一次再试。
+        try {
+          const st = statSync(lockPath);
+          if (Date.now() - st.mtimeMs >= STALE_LOCK_MS) {
+            // 先改名再删，避免与刚建的新锁撞路径（仅在 rename 成功时删自己的临时名）。
+            const stale = `${lockPath}.${randomBytes(4).toString("hex")}.stale`;
+            try {
+              renameSync(lockPath, stale);
+              rmSync(stale, { force: true });
+              continue;
+            } catch {
+              return "busy";
+            }
+          }
+        } catch (statErr) {
+          if ((statErr as { code?: string } | undefined)?.code === "ENOENT") {
+            continue;
+          }
+        }
+        return "busy";
+      }
+    }
+    return "busy";
+  };
+
+  const releaseLockSync = (resource: string): void => {
+    try {
+      rmSync(lockFileFor(resource), { force: true });
+    } catch {
+      // ignore cleanup failure
+    }
+  };
+
+  /** 在跨进程 `.lock` 保护下执行同步临界区；若锁正被他进程持有，按小退避异步重试。 */
+  const withResourceLock = async <T>(resource: string, work: () => T): Promise<T> => {
+    const deadline = Date.now() + LOCK_ACQUIRE_BUDGET_MS;
+    for (;;) {
+      const got = tryAcquireLockSync(resource);
+      if (got === "acquired") {
+        try {
+          return work();
+        } finally {
+          releaseLockSync(resource);
+        }
+      }
+      if (got === "error") {
+        throw createPrologueError("STORAGE_UNAVAILABLE", "The lease store could not be locked.");
+      }
+      if (Date.now() >= deadline) {
+        throw createPrologueError("LEASE_HELD", `"${resource}" is currently busy in another process.`);
+      }
+      await new Promise<void>((resolve) => {
+        armBoundedTimeout(LOCK_RETRY_MS, resolve, { keepAlive: true });
+      });
+    }
+  };
 
   const readJson = <T>(file: string): T | undefined => {
     try {
@@ -335,44 +421,46 @@ export function createNodeLeases(input: {
 
   return {
     async acquire(resource, ttlMs): Promise<Lease> {
-      const file = leaseFileFor(resource);
-      const nowMs = input.now();
-      const existing = inspectHeld(file);
-      if (existing.kind === "unreadable") {
-        throw createPrologueError("STORAGE_UNAVAILABLE", "The lease store could not be read.");
-      }
-      if (existing.kind === "busy" || existing.kind === "in-flight") {
-        throw createPrologueError("LEASE_HELD", `"${resource}" is currently held by another process.`);
-      }
-      if (existing.kind === "valid" && existing.held.expiresAtMs > nowMs) {
-        /*
-         * **「被别人占着」和「我自己的租约丢了」分开报。**
-         *
-         * 前者是等一等，后者是这一笔已经不安全了——上层对这两种
-         * 该做的事完全不同。
-         */
-        throw createPrologueError(
-          "LEASE_HELD",
-          `"${resource}" is held by ${existing.held.holder} until ${existing.held.expiresAtMs}.`,
-        );
-      }
-      // **不插队。** 有人登记在前，空着也不是你的——不然排队就只是
-      // 「谁复核得勤谁拿到」。
-      const ahead = liveTickets(resource, nowMs);
-      if (ahead.length > 0) {
-        throw createPrologueError(
-          "LEASE_HELD",
-          `"${resource}" is free but ${ahead.length} ${ahead.length === 1 ? "waiter is" : "waiters are"} queued ahead; wait your turn.`,
-        );
-      }
-      const taken = take(resource, ttlMs, nowMs, existing);
-      if (taken.kind === "unavailable") {
-        throw createPrologueError("STORAGE_UNAVAILABLE", "The lease store could not be written.");
-      }
-      if (taken.kind === "contested") {
-        throw createPrologueError("LEASE_HELD", `"${resource}" was taken by someone else.`);
-      }
-      return taken.lease;
+      return withResourceLock(resource, () => {
+        const file = leaseFileFor(resource);
+        const nowMs = input.now();
+        const existing = inspectHeld(file);
+        if (existing.kind === "unreadable") {
+          throw createPrologueError("STORAGE_UNAVAILABLE", "The lease store could not be read.");
+        }
+        if (existing.kind === "busy" || existing.kind === "in-flight") {
+          throw createPrologueError("LEASE_HELD", `"${resource}" is currently held by another process.`);
+        }
+        if (existing.kind === "valid" && existing.held.expiresAtMs > nowMs) {
+          /*
+           * **「被别人占着」和「我自己的租约丢了」分开报。**
+           *
+           * 前者是等一等，后者是这一笔已经不安全了——上层对这两种
+           * 该做的事完全不同。
+           */
+          throw createPrologueError(
+            "LEASE_HELD",
+            `"${resource}" is held by ${existing.held.holder} until ${existing.held.expiresAtMs}.`,
+          );
+        }
+        // **不插队。** 有人登记在前，空着也不是你的——不然排队就只是
+        // 「谁复核得勤谁拿到」。
+        const ahead = liveTickets(resource, nowMs);
+        if (ahead.length > 0) {
+          throw createPrologueError(
+            "LEASE_HELD",
+            `"${resource}" is free but ${ahead.length} ${ahead.length === 1 ? "waiter is" : "waiters are"} queued ahead; wait your turn.`,
+          );
+        }
+        const taken = take(resource, ttlMs, nowMs, existing);
+        if (taken.kind === "unavailable") {
+          throw createPrologueError("STORAGE_UNAVAILABLE", "The lease store could not be written.");
+        }
+        if (taken.kind === "contested") {
+          throw createPrologueError("LEASE_HELD", `"${resource}" was taken by someone else.`);
+        }
+        return taken.lease;
+      });
     },
 
     async wait(resource, ttlMs, timeoutMs, signal): Promise<Lease> {
@@ -434,25 +522,39 @@ export function createNodeLeases(input: {
             );
             return;
           }
-          const existing = inspectHeld(leaseFileFor(resource));
-          if (existing.kind === "unreadable") {
+          const locked = tryAcquireLockSync(resource);
+          if (locked === "error") {
             finish();
-            reject(createPrologueError("STORAGE_UNAVAILABLE", "The lease store could not be read."));
+            reject(createPrologueError("STORAGE_UNAVAILABLE", "The lease store could not be locked."));
             return;
           }
-          if (
-            existing.kind === "busy" ||
-            existing.kind === "in-flight" ||
-            (existing.kind === "valid" && existing.held.expiresAtMs > at)
-          ) {
+          if (locked === "busy") {
             return;
           }
-          // 轮到我了吗？队首不是我就继续等——空着也不抢。
-          const [head] = liveTickets(resource, at);
-          if (head === undefined || head.ticketId !== ticket.ticketId) {
-            return;
+          let taken: TakeResult;
+          try {
+            const existing = inspectHeld(leaseFileFor(resource));
+            if (existing.kind === "unreadable") {
+              finish();
+              reject(createPrologueError("STORAGE_UNAVAILABLE", "The lease store could not be read."));
+              return;
+            }
+            if (
+              existing.kind === "busy" ||
+              existing.kind === "in-flight" ||
+              (existing.kind === "valid" && existing.held.expiresAtMs > at)
+            ) {
+              return;
+            }
+            // 轮到我了吗？队首不是我就继续等——空着也不抢。
+            const [head] = liveTickets(resource, at);
+            if (head === undefined || head.ticketId !== ticket.ticketId) {
+              return;
+            }
+            taken = take(resource, ttlMs, at, existing);
+          } finally {
+            releaseLockSync(resource);
           }
-          const taken = take(resource, ttlMs, at, existing);
           if (taken.kind === "unavailable") {
             finish();
             reject(createPrologueError("STORAGE_UNAVAILABLE", "The lease store could not be written."));
@@ -483,34 +585,36 @@ export function createNodeLeases(input: {
           "That lease is not held by this process; whatever it was protecting is no longer safe.",
         );
       }
-      const file = leaseFileFor(resource);
-      const read = inspectHeld(file);
-      if (read.kind === "unreadable") {
-        throw createPrologueError("STORAGE_UNAVAILABLE", "The lease store could not be read.");
-      }
-      const held = read.kind === "valid" ? read.held : undefined;
-      const nowMs = input.now();
-      if (held === undefined || held.leaseId !== leaseId) {
-        mine.delete(leaseId);
-        throw createPrologueError(
-          "LEASE_LOST",
-          `The lease on "${resource}" is gone; whatever it was protecting is no longer safe.`,
-        );
-      }
-      if (held.expiresAtMs <= nowMs) {
-        // **过期之后不能续，只能重新申请。** 续一个已经过期的租约
-        // 等于假装这段时间里没有别人动过它。
-        mine.delete(leaseId);
-        throw createPrologueError(
-          "LEASE_LOST",
-          `The lease on "${resource}" expired; acquire it again instead of renewing.`,
-        );
-      }
-      const next: OnDisk = { ...held, expiresAtMs: nowMs + Math.max(1, ttlMs) };
-      if (write(file, next, false) !== "ok") {
-        throw createPrologueError("STORAGE_UNAVAILABLE", "The lease could not be renewed on disk.");
-      }
-      return { id: leaseId, resource, holder: next.holder, expiresAtMs: next.expiresAtMs };
+      return withResourceLock(resource, () => {
+        const file = leaseFileFor(resource);
+        const read = inspectHeld(file);
+        if (read.kind === "unreadable") {
+          throw createPrologueError("STORAGE_UNAVAILABLE", "The lease store could not be read.");
+        }
+        const held = read.kind === "valid" ? read.held : undefined;
+        const nowMs = input.now();
+        if (held === undefined || held.leaseId !== leaseId) {
+          mine.delete(leaseId);
+          throw createPrologueError(
+            "LEASE_LOST",
+            `The lease on "${resource}" is gone; whatever it was protecting is no longer safe.`,
+          );
+        }
+        if (held.expiresAtMs <= nowMs) {
+          // **过期之后不能续，只能重新申请。** 续一个已经过期的租约
+          // 等于假装这段时间里没有别人动过它。
+          mine.delete(leaseId);
+          throw createPrologueError(
+            "LEASE_LOST",
+            `The lease on "${resource}" expired; acquire it again instead of renewing.`,
+          );
+        }
+        const next: OnDisk = { ...held, expiresAtMs: nowMs + Math.max(1, ttlMs) };
+        if (write(file, next, false) !== "ok") {
+          throw createPrologueError("STORAGE_UNAVAILABLE", "The lease could not be renewed on disk.");
+        }
+        return { id: leaseId, resource, holder: next.holder, expiresAtMs: next.expiresAtMs };
+      });
     },
 
     async release(leaseId): Promise<void> {
@@ -519,21 +623,23 @@ export function createNodeLeases(input: {
         // 已经放开的再放一次**不是错误**。
         return;
       }
-      const file = leaseFileFor(resource);
-      const read = inspectHeld(file);
-      if (read.kind === "unreadable") {
-        throw createPrologueError("STORAGE_UNAVAILABLE", "The lease store could not be read.");
-      }
-      const held = read.kind === "valid" ? read.held : undefined;
-      // 只删自己的那一份：别人接手之后再删，就把别人的独占删掉了。
-      if (held?.leaseId === leaseId) {
-        try {
-          rmSync(file, { force: true });
-        } catch {
-          // ignore cleanup failure
+      await withResourceLock(resource, () => {
+        const file = leaseFileFor(resource);
+        const read = inspectHeld(file);
+        if (read.kind === "unreadable") {
+          throw createPrologueError("STORAGE_UNAVAILABLE", "The lease store could not be read.");
         }
-      }
-      mine.delete(leaseId);
+        const held = read.kind === "valid" ? read.held : undefined;
+        // 只删自己的那一份：别人接手之后再删，就把别人的独占删掉了。
+        if (held?.leaseId === leaseId) {
+          try {
+            rmSync(file, { force: true });
+          } catch {
+            // ignore cleanup failure
+          }
+        }
+        mine.delete(leaseId);
+      });
       wake(resource);
     },
 

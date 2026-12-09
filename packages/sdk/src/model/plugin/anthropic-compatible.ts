@@ -226,6 +226,8 @@ export function createAnthropicCompatibleParser(
   const usageOptions = { promptIncludesCache: options?.promptIncludesCache ?? false };
   /** 对方报的停止原因。没报就是 `unknown`——**不默认成 end**。 */
   let lastStop: StopReason | undefined;
+  /** 最近一次发出的模型标识，仅对连续重复去重（允许 A -> B -> A 切换照常发出）。 */
+  let lastReportedModel: string | undefined;
   const collector = createAnthropicContentCollector();
   /** 已经发出去的 tool-call，按出现顺序；`complete` 要拿整份对齐原生块。 */
   const flushed: ToolCall[] = [];
@@ -287,7 +289,14 @@ export function createAnthropicCompatibleParser(
       return;
     }
     const reportedModel = (parsed as { message?: { model?: unknown } } | null)?.message?.model;
-    if (typeof reportedModel === "string" && /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/.test(reportedModel)) emit({ type: "model-reported", model: reportedModel });
+    if (
+      typeof reportedModel === "string" &&
+      reportedModel !== lastReportedModel &&
+      /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}$/.test(reportedModel)
+    ) {
+      lastReportedModel = reportedModel;
+      emit({ type: "model-reported", model: reportedModel });
+    }
     const observed = collector.observe(parsed);
     // 刚收完整的工具调用现在就发，不等流结束。
     emitReadyTools(false);

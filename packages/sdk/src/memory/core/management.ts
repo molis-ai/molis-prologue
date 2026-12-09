@@ -271,7 +271,7 @@ export class MemoryManagement {
       const held = await this.load(scope, ownerId, item.ref, signal);
       if (held === undefined) throw createPrologueError("MEMORY_NOT_FOUND", "That memory is no longer available for preview.");
       await this.writes.prepareMemoryChange(item.ref, item.mutation, { expectedVersion: item.expectedVersion, operationId: item.operationId,
-        ...(signal === undefined ? {} : { signal }) });
+        ...(signal === undefined ? {} : { signal }) }, held);
       selected.push(held);
     }
     await this.authorize(selected, grant); checkMemoryCancellation(signal);
@@ -297,14 +297,14 @@ export class MemoryManagement {
         results.push({ ...identity, status: "not-executed", reason: signal?.aborted ? "cancelled" : "stopped" }); continue;
       }
       const condition = { expectedVersion: item.expectedVersion, operationId: item.operationId, ...(signal === undefined ? {} : { signal }) };
+      let held: Held | undefined;
       try {
-        const held = await this.load(scope, ownerId, item.ref, signal);
+        held = await this.load(scope, ownerId, item.ref, signal);
         if (held === undefined) {
           if (item.mutation.kind === "purge") results.push({ ...identity, status: "already-absent" });
           else { results.push({ ...identity, status: "unknown", code: "MEMORY_NOT_FOUND" }); stopped = true; }
           continue;
         }
-        await this.writes.prepareMemoryChange(item.ref, item.mutation, condition);
       } catch (error) {
         const code = isPrologueError(error) ? error.code : "MEMORY_NOT_ACCEPTED";
         if (isUncommittedMemoryMutation(error)) results.push({ ...identity, status: "conflict", code });
@@ -313,7 +313,7 @@ export class MemoryManagement {
       }
       try {
         if (item.mutation.kind === "purge") results.push({ ...identity, ...await this.writes.purgeResult(item.ref, condition) });
-        else results.push({ ...identity, status: "completed", version: (await this.writes.enqueue(item.ref, item.mutation, condition)).version });
+        else results.push({ ...identity, status: "completed", version: (await this.writes.enqueue(item.ref, item.mutation, condition, held)).version });
       } catch (error) {
         const code = isPrologueError(error) ? error.code : "STORAGE_UNAVAILABLE";
         if (isUncommittedMemoryMutation(error)) results.push({ ...identity, status: "conflict", code });

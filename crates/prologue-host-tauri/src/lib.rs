@@ -28,9 +28,49 @@ pub mod testing {
     pub use crate::storage::{Storage, TEST_SERVICE as STORAGE_TEST_SERVICE};
     /// 读取侧也要有行为证据：**摘要是这里算的**，命令层只是转发。
     pub use crate::workspace::{
-        WorkspaceFile, WorkspaceGrant, authorize, list, read_bytes, read_text, read_text_up_to,
-        search,
+        WorkspaceFile, WorkspaceGrant, authorize, authorize_with_id, list, read_bytes, read_text,
+        read_text_up_to, resolve_for_write, search,
     };
+
+    /// 供安全集成测试直接覆盖环境变量硬拦名单（`TS-02`）。
+    pub fn is_blocked_env_name(name: &str) -> bool {
+        crate::processes::is_blocked_env_name(name)
+    }
+
+    /// 供安全集成测试直接覆盖硬敏感路径名单（`TS-03`）。
+    pub fn hits_hard_sensitive(parts: &[&str]) -> bool {
+        crate::workspace::hits_hard_sensitive(parts)
+    }
+
+    /// 供测试核验按 App identifier 派生的钥匙串隔离（`V-P0-04`）。
+    pub fn credential_service_for_app(app_identifier: &str) -> String {
+        crate::credential::scoped_service(crate::credential::TEST_SERVICE, app_identifier)
+    }
+
+    pub fn storage_service_for_app(app_identifier: &str) -> String {
+        crate::storage::scoped_service(crate::storage::TEST_SERVICE, app_identifier)
+    }
+
+    pub fn credential_write_in_service(
+        service: &str,
+        label: String,
+        secret: Vec<u8>,
+        lock: &std::sync::Mutex<()>,
+    ) -> Result<crate::CredentialSnapshot, crate::HostError> {
+        crate::credential::credential_write(service, label, secret, lock)
+    }
+
+    pub fn credential_delete_in_service(
+        service: &str,
+        credential_ref: crate::ExactRef,
+        lock: &std::sync::Mutex<()>,
+    ) -> Result<crate::CredentialDestruction, crate::HostError> {
+        crate::credential::credential_delete(service, credential_ref, lock)
+    }
+
+    pub fn credential_inspect_in_service(service: &str, id: &str) -> (&'static str, u64) {
+        crate::credential::inspect(service, id)
+    }
 
     /// 登记一个 Host 自己的目录（装配时对 App 私有数据目录下的 `store` 做的同一件事），让测试能把它放进临时根里。
     pub fn guard_host_dir(dir: std::path::PathBuf) {
@@ -137,8 +177,8 @@ struct HostState {
     /// 同一密钥的刷新必须串行。密钥写入是稀有的用户动作，
     /// 一把写锁就够，不为并发写造分片；`Arc` 便于放进阻塞线程避免卡住主线程。
     credential_write: Arc<Mutex<()>>,
-    /// 凭据所在的钥匙串服务名，装配时定（见 [`Keychain`]）。
-    credential_service: &'static str,
+    /// 凭据所在的钥匙串服务名，装配时按受信任的 App identifier 派生（`V-P0-04`）。
+    credential_service: Arc<str>,
     /// 派出许可与回执的发号器。单调，不复用。
     next_dispatch: Mutex<u64>,
     /// 出网调用与一次性许可簿：到头立刻释放请求体与未用许可，只留有界终态元数据。
@@ -338,6 +378,15 @@ fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> HostPlugin<
             // 存储、检查点、租约都在这下面：只有 Host 一个写主人，工作区经任何一份根都碰不到。
             let store_dir = store_root(app)?;
             workspace::guard_host_dir(store_dir.clone());
+            // V-P0-04：按受信任的 Tauri `app.config().identifier` 派生本 App 专属钥匙串命名空间，
+            // 避免同一台机器上多个消费 App 共用全局存储密钥与凭据槽。
+            let app_identifier = app.config().identifier.as_str();
+            let storage_service = storage::scoped_service(keychain.storage, app_identifier);
+            let storage_key_id = storage::scoped_key_id(app_identifier);
+            let credential_service: Arc<str> = Arc::from(credential::scoped_service(
+                keychain.credential,
+                app_identifier,
+            ));
             app.manage(HostState {
                 grants,
                 host_instance_id: Uuid::new_v4().to_string(),
@@ -345,7 +394,11 @@ fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> HostPlugin<
                 roots: Arc::clone(&roots),
                 started_at: Instant::now(),
                 network: Mutex::new(NetworkAllowance::default()),
-                store: Mutex::new(Storage::new(store_dir, keychain.storage)),
+                store: Mutex::new(Storage::open_scoped(
+                    store_dir,
+                    storage_service,
+                    storage_key_id,
+                )),
                 mutation: Mutation::with_checkpoint_dir(Some(checkpoint_root(app)?)),
                 processes: Arc::new(
                     Processes::with_roots(roots)
@@ -353,7 +406,7 @@ fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> HostPlugin<
                         .with_output_window(window),
                 ),
                 credential_write: Arc::new(Mutex::new(())),
-                credential_service: keychain.credential,
+                credential_service,
                 next_dispatch: Mutex::new(1),
                 sandbox,
                 leases: Arc::new(crate::lease::LeaseStore::open(lease_root(app)?)?),
@@ -1069,10 +1122,10 @@ async fn credential_write(
     state: State<'_, HostState>,
 ) -> Result<CredentialSnapshot, HostError> {
     let secret = Zeroizing::new(secret);
-    let service = state.credential_service;
+    let service = Arc::clone(&state.credential_service);
     let lock = Arc::clone(&state.credential_write);
     tauri::async_runtime::spawn_blocking(move || {
-        credential::credential_write(service, label, secret, &lock)
+        credential::credential_write(&service, label, secret, &lock)
     })
     .await
     .map_err(|_| {
@@ -1091,10 +1144,10 @@ async fn credential_replace(
     state: State<'_, HostState>,
 ) -> Result<CredentialSnapshot, HostError> {
     let secret = Zeroizing::new(secret);
-    let service = state.credential_service;
+    let service = Arc::clone(&state.credential_service);
     let lock = Arc::clone(&state.credential_write);
     tauri::async_runtime::spawn_blocking(move || {
-        credential::credential_replace(service, credential_ref, secret, expected_version, &lock)
+        credential::credential_replace(&service, credential_ref, secret, expected_version, &lock)
     })
     .await
     .map_err(|_| {
@@ -1110,10 +1163,10 @@ async fn credential_delete(
     credential_ref: ExactRef,
     state: State<'_, HostState>,
 ) -> Result<CredentialDestruction, HostError> {
-    let service = state.credential_service;
+    let service = Arc::clone(&state.credential_service);
     let lock = Arc::clone(&state.credential_write);
     tauri::async_runtime::spawn_blocking(move || {
-        credential::credential_delete(service, credential_ref, &lock)
+        credential::credential_delete(&service, credential_ref, &lock)
     })
     .await
     .map_err(|_| {
@@ -1136,10 +1189,10 @@ async fn credential_inspect(
             "credentialRef is invalid.",
         ));
     }
-    let service = host.credential_service;
+    let service = Arc::clone(&host.credential_service);
     let id = credential_ref.id.clone();
     let (state, version) =
-        tauri::async_runtime::spawn_blocking(move || credential::inspect(service, &id))
+        tauri::async_runtime::spawn_blocking(move || credential::inspect(&service, &id))
             .await
             .map_err(|_| {
                 HostError::new(
@@ -1303,26 +1356,48 @@ async fn model_network_prepare(
             Some(credential_ref.id)
         }
     };
-    // 准备阶段即读取凭据快照并由 `Zeroizing` 托管：缺凭据当场失败，后续轮换或删除不影响
-    // 已签发的飞行中许可（对齐 `contract.ts` 与 Node Host），取消或过期释放时自动清零。
-    let secret = if auth_scheme == ModelAuthScheme::None {
-        Zeroizing::new(String::new())
-    } else {
-        let Some(cred_id) = credential_id else {
+    // 准备阶段即读取凭据快照并由 `Zeroizing` 托管：缺凭据或通道不匹配（HS-20）当场失败，
+    // 后续轮换或删除不影响已签发的飞行中许可（对齐 `contract.ts` 与 Node Host），取消或过期释放时自动清零。
+    let secret = if let Some(cred_id) = credential_id {
+        let service = Arc::clone(&state.credential_service);
+        let (label, secret) = tauri::async_runtime::spawn_blocking(move || {
+            credential::read_secret_with_label(&service, &cred_id)
+        })
+        .await
+        .map_err(|_| {
+            HostError::new(
+                "MODEL_NETWORK_FAILED",
+                "The credential read task did not finish.",
+            )
+        })??;
+        let is_mcp = credential::is_mcp_credential_label(&label);
+        if channel == NetworkChannel::Mcp && !is_mcp {
             return Err(HostError::new(
                 "MODEL_NETWORK_FAILED",
-                "That auth scheme requires a credential.",
+                "A model credential cannot be used on the \"mcp\" channel.",
             ));
-        };
-        let service = state.credential_service;
-        tauri::async_runtime::spawn_blocking(move || credential::read_secret(service, &cred_id))
-            .await
-            .map_err(|_| {
-                HostError::new(
-                    "MODEL_NETWORK_FAILED",
-                    "The credential read task did not finish.",
-                )
-            })??
+        }
+        if channel != NetworkChannel::Mcp && is_mcp {
+            return Err(HostError::new(
+                "MODEL_NETWORK_FAILED",
+                format!(
+                    "An MCP credential cannot be used on the \"{}\" channel.",
+                    channel.as_str()
+                ),
+            ));
+        }
+        if auth_scheme == ModelAuthScheme::None {
+            Zeroizing::new(String::new())
+        } else {
+            secret
+        }
+    } else if auth_scheme == ModelAuthScheme::None {
+        Zeroizing::new(String::new())
+    } else {
+        return Err(HostError::new(
+            "MODEL_NETWORK_FAILED",
+            "That auth scheme requires a credential.",
+        ));
     };
     // 出网前签发一次性许可。prepared call 只握许可 id；
     // 凭据快照留在许可表里，execute 消费一次、取消或过期即随 Drop 清零。
@@ -1604,6 +1679,16 @@ async fn model_network_execute(
             };
 
             if !attempt.status().is_redirection() {
+                break attempt;
+            }
+            if channel == NetworkChannel::Mcp
+                && method == ModelNetworkMethod::Post
+                && extra_headers.iter().any(|(k, v)| {
+                    k.eq_ignore_ascii_case("content-type")
+                        && v.to_ascii_lowercase()
+                            .starts_with("application/x-www-form-urlencoded")
+                })
+            {
                 break attempt;
             }
             if hop >= MAX_REDIRECTS {
@@ -2134,9 +2219,10 @@ pub fn authorize_workspace<R: Runtime>(
 #[tauri::command]
 fn workspace_authorize(
     path: String,
+    id: Option<String>,
     state: State<'_, HostState>,
 ) -> Result<workspace::WorkspaceGrant, HostError> {
-    workspace::authorize(path, &state.roots)
+    workspace::authorize_with_id(path, id.as_deref(), &state.roots)
 }
 
 #[tauri::command]

@@ -332,11 +332,23 @@ export class NodeProcesses {
     /** 后台 / 交互输出每一路留多少字节（已夹紧，见 `clampProcessOutputWindow`）。 */
     private readonly outputWindowBytes: number,
   ) {
-    LIVE_PROCESSES.add(this);
     if (!stopsOnExit) {
       stopsOnExit = true;
       process.once("exit", stopAllLive);
       for (const signal of TERMINATING_SIGNALS) stopOnSignal(signal);
+    }
+  }
+
+  /** 仅在仍有活跃子进程时把本实例登记到 `LIVE_PROCESSES`，空了立即摘除，避免空闲 `NodeHost` 永驻内存泄漏。 */
+  private trackRunning(id: string, entry: RunningCommand): void {
+    this.running.set(id, entry);
+    LIVE_PROCESSES.add(this);
+  }
+
+  private untrackRunning(id: string): void {
+    this.running.delete(id);
+    if (this.running.size === 0) {
+      LIVE_PROCESSES.delete(this);
     }
   }
 
@@ -436,10 +448,22 @@ export class NodeProcesses {
     child.stderr?.on("data", (chunk: Buffer) => { held.stderr.push(chunk); wakeReaders(held); });
     const onDone = (exitCode: number | undefined): void => {
       if (held.done) return;
-      this.running.delete(commandId);
+      this.untrackRunning(commandId);
       settleBackground(held, exitCode);
-      if (!held.interactive) this.retire(commandId);
+      if (held.interactive) {
+        this.interactive.delete(commandId);
+        if (held.closed === true && held.doneSeen === true) {
+          this.background.delete(commandId);
+        }
+      } else {
+        this.retire(commandId);
+      }
     };
+    // HS-09：子进程一被回收（`exit`）立即清掉 `pid`，不等管道排空，绝不向已回收/复用的 PID 发信号。
+    child.on("exit", () => {
+      const running = this.running.get(commandId);
+      if (running !== undefined) running.pid = undefined;
+    });
     child.on("error", () => onDone(undefined));
     child.on("close", (code) => onDone(code ?? undefined));
     return child.pid;
@@ -524,7 +548,7 @@ export class NodeProcesses {
       this.background.delete(commandId);
       throw createPrologueError("COMMAND_FAILED", "That executable could not be started.");
     }
-    this.running.set(commandId, { pid: started, cancelled: false, timedOut: false });
+    this.trackRunning(commandId, { pid: started, cancelled: false, timedOut: false });
     return { commandId };
   }
 
@@ -617,7 +641,7 @@ export class NodeProcesses {
     this.released.delete(sessionId);
     this.background.set(sessionId, held);
     this.interactive.set(sessionId, stdin);
-    this.running.set(sessionId, { pid, cancelled: false, timedOut: false });
+    this.trackRunning(sessionId, { pid, cancelled: false, timedOut: false });
     return { sessionId };
   }
 
@@ -641,21 +665,42 @@ export class NodeProcesses {
   async closeInteractive(sessionId: string): Promise<void> {
     // 已经关掉的再关一次**不是错误**。
     const heldProc = this.running.get(sessionId);
-    if (heldProc?.pid !== undefined) {
-      try {
-        process.kill(-heldProc.pid, "SIGKILL");
-      } catch {
-        // 组已经没了。
+    if (heldProc !== undefined) {
+      const pid = heldProc.pid;
+      heldProc.pid = undefined;
+      if (pid !== undefined) {
+        try {
+          process.kill(-pid, "SIGKILL");
+        } catch {
+          // 组已经没了。
+        }
       }
-      this.running.delete(sessionId);
+      this.untrackRunning(sessionId);
     }
     this.interactive.get(sessionId)?.destroy();
     this.interactive.delete(sessionId);
     const held = this.background.get(sessionId);
     if (held !== undefined) {
-      // 关掉就是结束了：等着的读和等结束的一起叫醒。
-      if (!held.done) settleBackground(held, held.exitCode);
       held.closed = true;
+      // V-P1-08：不在这里同步伪造 `done = true`；等子进程真正退出且 stdout/stderr 管道排空
+      // 由 `child.on("close")` 落成 `done = true`（仅在脱组子孙久占管道时按 `EXIT_GRACE_MS` 兜底收口）。
+      if (!held.done) {
+        held.cancelled = true;
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          const finish = (): void => {
+            if (settled) return;
+            settled = true;
+            disarm();
+            resolve();
+          };
+          held.waiters.push(finish);
+          const disarm = armBoundedTimeout(EXIT_GRACE_MS, () => {
+            if (!held.done) settleBackground(held, held.exitCode);
+            finish();
+          });
+        });
+      }
       // 最后一段早已交出去过（读到过 `done`）就不再留着；否则留到关掉之后那一次读（见 `readBackground`）。
       if (held.doneSeen === true) this.background.delete(sessionId);
     }
@@ -703,13 +748,15 @@ export class NodeProcesses {
         throw createPrologueError("COMMAND_FAILED", "That command identity is already in use.");
       }
       // **先占位子再 spawn**：取消盖得住「进程刚起来、id 还没登记」那一瞬。
-      this.running.set(commandId, entry);
+      this.trackRunning(commandId, entry);
     }
 
     return new Promise<CommandReceipt>((resolve, reject) => {
       let settled = false;
       /** 管道全关了（`close`）。 */
       let childClosed = false;
+      /** 直系进程已被内核回收（`exit`）。 */
+      let reaped = false;
       /** 直系进程什么时候退的（`exit`）。 */
       let exitedAtMs: number | undefined;
       let exitCode: number | undefined;
@@ -729,7 +776,7 @@ export class NodeProcesses {
           poll = undefined;
         }
         if (commandId !== undefined) {
-          this.running.delete(commandId);
+          this.untrackRunning(commandId);
         }
         const out = stdout.decode();
         const err = stderr.decode();
@@ -751,7 +798,7 @@ export class NodeProcesses {
          */
         child?.on("error", () => undefined);
         if (commandId !== undefined) {
-          this.running.delete(commandId);
+          this.untrackRunning(commandId);
         }
         reject(createPrologueError("COMMAND_FAILED", "That executable could not be started."));
         return;
@@ -759,8 +806,11 @@ export class NodeProcesses {
       entry.pid = pid;
       const pgid = pid;
 
-      /** 杀整棵树：负 pid 指的是整个进程组。 */
+      /** 杀整棵树：负 pid 指的是整个进程组。直系已回收且组已空时绝不再发信号（`HS-09`）。 */
       const killTree = (): void => {
+        if (reaped && !groupAlive(pgid)) {
+          return;
+        }
         try {
           process.kill(-pgid, "SIGKILL");
         } catch {
@@ -798,10 +848,12 @@ export class NodeProcesses {
         /*
          * **直系进程退了，给一小段宽限就交退出码**（`HP-23`）。原来要等整个组空——直系进程拉起的
          * 一个常驻子孙（监视器、开发服务器）占着管道不放，一条早已跑完的命令就一直挂到超时。
-         * 宽限过了，留下的子孙随这一笔一起清掉：前台命令不在背后留进程。
+         * 宽限过了，若进程组内仍有存活子孙才清理该组；组已空绝不再向已回收 PID 发信号（`HS-09`）。
          */
         if (exitedAtMs !== undefined && Date.now() - exitedAtMs > EXIT_GRACE_MS) {
-          killTree();
+          if (groupAlive(pgid)) {
+            killTree();
+          }
           finish({ exitCode, timedOut: false, cancelled: false });
         }
       };
@@ -836,15 +888,22 @@ export class NodeProcesses {
       }
 
       child.on("error", () => {
+        reaped = true;
+        entry.pid = undefined;
         childClosed = true;
         checkOrPoll();
       });
       child.on("exit", (code) => {
+        // HS-09：直系进程一经回收立即清除 `entry.pid`，不等管道排空，避免 `cancelCommand` 命中已复用 PID。
+        reaped = true;
+        entry.pid = undefined;
         exitedAtMs ??= Date.now();
         exitCode = code ?? undefined;
         checkOrPoll();
       });
       child.on("close", (code) => {
+        reaped = true;
+        entry.pid = undefined;
         childClosed = true;
         exitedAtMs ??= Date.now();
         exitCode = code ?? undefined;

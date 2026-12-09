@@ -242,7 +242,7 @@ export class BoardRepository {
   remove: TaskBoardStore['remove'] = (ref) => this.serially(ref.id, async () => {
     const held = this.boards.get(ref.id);
     if (held === undefined) return;
-    assertRemovable(held);
+    assertRemovable(held, this.watched?.(held.ref.id));
     await this.store?.purge(this.scope, held.ref.id, this.ROW_VERSION, { expectedAt: held.stored.head });
     this.boards.delete(held.ref.id);
     this.byKey.delete(held.key);

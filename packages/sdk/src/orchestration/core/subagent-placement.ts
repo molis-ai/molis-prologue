@@ -129,7 +129,7 @@ export class SubagentPlacement {
     readonly title: string;
     readonly add?: NodeProposal;
     readonly take?: { readonly from: BoardAssignee | undefined; readonly note: string };
-    readonly undo: () => Promise<void>;
+    readonly undo: (generation?: number) => Promise<void>;
   }> => {
     if (plan.created !== undefined) {
       const id = plan.created;
@@ -145,12 +145,16 @@ export class SubagentPlacement {
         title,
         add: { id, title, dependsOn: [], onFailure, ...(above === undefined ? {} : { parent: above }), assignee: childRef },
         // Once its attempt opened: the new step is cancelled, so no one is left holding a step nothing runs.
-        undo: async () => {
+        undo: async (generation?: number) => {
+          const current = plan.boards.store.get(plan.ref).nodes.find((one) => one.id === id);
+          if (current === undefined || finishedStep(current.state)) return;
+          if (current.assignee?.kind !== "session" || current.assignee.id !== childRef.id) return;
+          if (generation !== undefined && current.generation !== generation) return;
           await plan.boards.store.transition({
             ref: plan.ref,
             nodeId: id,
             to: "cancelled",
-            ...(plan.scope === undefined ? {} : { scope: plan.scope }),
+            scope: { node: id, generation: generation ?? current.generation },
           }).catch(() => undefined);
         },
       };
@@ -161,14 +165,18 @@ export class SubagentPlacement {
       node: named.id,
       title: named.title,
       take: { from, note: `taken on by subagent "${key}"` },
-      undo: async () => {
+      undo: async (generation?: number) => {
         await passSteps({
           boards: plan.boards,
           ref: plan.ref,
           ids: [named.id],
           to: () => from,
           note: `subagent "${key}" was not dispatched`,
-          mayPass: (node) => !finishedStep(node.state) && node.assignee?.kind === "session" && node.assignee.id === childRef.id,
+          mayPass: (node) => !finishedStep(node.state)
+            && node.assignee?.kind === "session"
+            && node.assignee.id === childRef.id
+            && (generation === undefined || node.generation === generation),
+          ...(generation === undefined ? {} : { scope: { node: named.id, generation } }),
         }).catch(() => undefined);
       },
     };

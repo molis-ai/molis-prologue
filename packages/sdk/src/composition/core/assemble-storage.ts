@@ -11,8 +11,8 @@ import type { ContextCompactor } from "../../context/core/index.js";
 import { createPackRegistry } from "../../scenario-pack/core/index.js";
 import type { SessionPackBinding } from "../../scenario-pack/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
-import { type ExactRef, isPrologueError } from "../../kernel/core/index.js";
-import { createSeededRandom, createSystemRandom, ScopedStorage, slotImpl } from "../../runtime/core/index.js";
+import { createPrologueError, type ExactRef, isPrologueError } from "../../kernel/core/index.js";
+import { assertSlotReady, createSeededRandom, createSystemRandom, ScopedStorage, slotImpl } from "../../runtime/core/index.js";
 import type { Run } from "../../session/core/index.js";
 import {
   BUILT_IN_ADAPTERS,
@@ -43,14 +43,8 @@ import {
   bindAttachments,
 } from "../../resource/core/index.js";
 import { createWorkspace } from "../../workspace/core/index.js";
-import {
-  createToolCatalog,
-  resolveSystemTools,
-  type DynamicTool,
-  type ToolRunner,
-  DEFAULT_TOOL_LIMITS,
-  toolPoolWidth,
-} from "../../tool/core/index.js";
+import { DEFAULT_TOOL_LIMITS, createToolCatalog, resolveSystemTools, type DynamicTool, type ToolRunner } from "../../tool/core/index.js";
+import { collectConfigClampDiagnostics } from "./config.js";
 import {
   createEffectChain,
   createStoredPolicy,
@@ -63,7 +57,6 @@ import type { ConditionCheckers } from "../../orchestration/core/index.js";
 import type { CheckerParams } from "../../tool/core/index.js";
 import { createRunPermissions } from "./runtime-permissions.js";
 import { createCredentialNames } from "./credential-names.js";
-import { resolveQuestionnaireLimits } from "../../effect-policy/core/index.js";
 
 /**
  * 原 Review 是否仍能经 Resource 公开分块读口完整读出。
@@ -362,11 +355,25 @@ function mergeByProtocol<T extends { readonly protocol: string }>(
  * 硬编码名单**：硬编码的话，App 装上第三条 adapter，目录还会说它
  * `unknown`——「能不能用」和「装了什么」就成了两个互不相干的答案。
  */
-function assembleProtocols(extra: readonly ProtocolAdapter[] | undefined): {
+function assembleProtocols(
+  assembly: RuntimeScope["assembly"],
+  extra: readonly ProtocolAdapter[] | undefined,
+): {
   readonly select: SelectAdapter;
   readonly speaks: ReadonlySet<string>;
   readonly capabilities: readonly ProtocolCapabilities[];
 } {
+  // 关掉或不可用时不回落到内置 adapter：否则回执说 `disabled`，模型目录与底层适配器却照样放行。
+  if (assembly.slots["model-protocol"].state !== "ready") {
+    return {
+      select: (protocol) => {
+        assertSlotReady(assembly, "model-protocol", `Using model protocol "${protocol}"`);
+        throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", 'The "model-protocol" slot is not ready.');
+      },
+      speaks: new Set<string>(),
+      capabilities: Object.freeze([]),
+    };
+  }
   const supplied = extra ?? [];
   const overridden = new Set(supplied.map((one) => one.protocol));
   const assembled = [
@@ -427,67 +434,8 @@ export function assembleCatalogs(
     pushLedgerFailure(ledgerFailures, { kind: "tool-timeout-clamped",
       detail: `${what} asked for a ${String(askedMs)} ms timeout; it runs with the Runtime ceiling of ${String(appliedMs)} ms.` });
   };
-  // App 自己把快的那一档配得高过天花板：配置里已按天花板算，这里告诉它一声。
-  const askedQuick = input.config?.tool?.quickTimeoutMs;
-  if (askedQuick !== undefined && Number.isSafeInteger(askedQuick) && askedQuick > runtimeConfig.tool.quickTimeoutMs) {
-    clamped("config.tool.quickTimeoutMs", askedQuick, runtimeConfig.tool.quickTimeoutMs);
-  }
-  // 池宽写坏了（小于 1、不是数）：配置里已按 1 算，这里告诉 App 一声。
-  const askedPool = input.config?.tool?.maxParallel;
-  if (askedPool !== undefined && toolPoolWidth(askedPool).clamped) {
-    pushLedgerFailure(ledgerFailures, { kind: "tool-timeout-clamped",
-      detail: `config.tool.maxParallel asked for ${String(askedPool)}; read-only tool calls run one at a time (pool width 1).` });
-  }
-  /*
-   * 写坏的超时（不是正数、带小数、不是安全整数）：配置里已夹紧或按缺省算，这里告诉 App 一声。
-   * 合法的快档高过天花板那一种上面已经说过，不重复。
-   */
-  for (const name of ["maxTimeoutMs", "quickTimeoutMs"] as const) {
-    const asked = input.config?.tool?.[name];
-    const applied = name === "maxTimeoutMs" ? runtimeConfig.tool.maxTimeoutMs : runtimeConfig.tool.quickTimeoutMs;
-    if (asked === undefined || asked === applied || (name === "quickTimeoutMs" && Number.isSafeInteger(asked) && asked > applied)) continue;
-    pushLedgerFailure(ledgerFailures, { kind: "tool-timeout-clamped",
-      detail: asked === Number.POSITIVE_INFINITY
-        ? `config.tool.${name} asked for no ceiling (Infinity); ${String(applied)} ms is used, the largest whole number that can be stored.`
-        : `config.tool.${name} asked for ${String(asked)}; it is not a whole number of milliseconds of at least 1, so ${String(applied)} ms is used.` });
-  }
-  // 问卷上界写坏了的那几项：已夹紧或按缺省算。
-  const questionnaireClamped = resolveQuestionnaireLimits(input.config?.tool?.questionnaire).clamped;
-  if (questionnaireClamped.length > 0) {
-    pushLedgerFailure(ledgerFailures, { kind: "tool-timeout-clamped",
-      detail: `config.tool.questionnaire had values that are not whole numbers from 1 to 1000000 (${questionnaireClamped.join(", ")}); they were clamped or left at the default.` });
-  }
-  // 别的计数上限写坏了（不到 1、带小数、并发超过物理顶）：配置里已夹紧，这里告诉 App 一声（113-7 OM-C13）。
-  const counts: readonly [string, unknown, number | undefined][] = [
-    ["skill.maxSummaryChars", input.config?.skill?.maxSummaryChars, runtimeConfig.skill.maxSummaryChars],
-    ["session.maxInputOriginalChars", input.config?.session?.maxInputOriginalChars, runtimeConfig.session.maxInputOriginalChars],
-    ["memory.maxRevisionsPerEntry", input.config?.memory?.maxRevisionsPerEntry ?? input.config?.memory?.limits?.maxRevisionsPerEntry,
-      runtimeConfig.memory.maxRevisionsPerEntry],
-    ["source.maxChunkChars", input.config?.source?.maxChunkChars, runtimeConfig.source.maxChunkChars],
-    ["source.maxChunks", input.config?.source?.maxChunks, runtimeConfig.source.maxChunks],
-    ["source.maxParallelReads", input.config?.source?.maxParallelReads, runtimeConfig.source.maxParallelReads],
-  ];
-  for (const [name, asked, applied] of counts) {
-    if (typeof asked !== "number" || asked === applied) continue;
-    // 「不设上限」（Infinity）不是写坏：只是夹到了能存下的最大值或物理顶，分开说。
-    pushLedgerFailure(ledgerFailures, { kind: "tool-timeout-clamped",
-      detail: asked === Number.POSITIVE_INFINITY
-        ? `config.${name} asked for no ceiling (Infinity); the highest allowed value, ${String(applied)}, is used.`
-        : `config.${name} asked for ${String(asked)}; it is not a whole number in the allowed range, so ${String(applied)} is used.` });
-  }
-  // 单条不可信内容上限写坏了：按没给算（不截，或按包给的数），这里告诉 App 一声。`Infinity` 是明说不截，不算写坏。
-  const askedUntrusted = input.config?.context?.maxUntrustedChars;
-  if (typeof askedUntrusted === "number" && askedUntrusted !== Number.POSITIVE_INFINITY
-    && !(Number.isFinite(askedUntrusted) && askedUntrusted >= 1)) {
-    pushLedgerFailure(ledgerFailures, { kind: "tool-timeout-clamped",
-      detail: `config.context.maxUntrustedChars asked for ${String(askedUntrusted)}; it is not a number of at least 1, so it is ignored and untrusted items are not cut.` });
-  }
-  // 存盘累计上限写坏了：按没给算（不设上限，或按包给的数），同样告诉 App 一声。
-  const askedStored = input.config?.resource?.publish?.maxStoredBytes;
-  if (typeof askedStored === "number" && askedStored !== Number.POSITIVE_INFINITY
-    && !(Number.isFinite(askedStored) && askedStored >= 1)) {
-    pushLedgerFailure(ledgerFailures, { kind: "tool-timeout-clamped",
-      detail: `config.resource.publish.maxStoredBytes asked for ${String(askedStored)}; it is not a number of at least 1, so it is ignored and stored resources are not capped.` });
+  for (const detail of collectConfigClampDiagnostics(input.config, runtimeConfig, "config")) {
+    pushLedgerFailure(ledgerFailures, { kind: "tool-timeout-clamped", detail });
   }
   const tools = createToolCatalog({ ...DEFAULT_TOOL_LIMITS, maxTimeoutMs: runtimeConfig.tool.maxTimeoutMs,
     onTimeoutClamped: ({ tool, askedMs, appliedMs }) => clamped(`Tool "${tool}"`, askedMs, appliedMs) });
@@ -500,7 +448,8 @@ export function assembleCatalogs(
     checkerParams: checkerParamsOf(input.conditionCheckers),
   });
   const protocols = assembleProtocols(
-    slotImpl<Parameters<typeof assembleProtocols>[0]>(assembly, input.slots, "model-protocol"),
+    assembly,
+    slotImpl<readonly ProtocolAdapter[]>(assembly, input.slots, "model-protocol"),
   );
   const selectAdapter = protocols.select;
   const speaks = protocols.speaks;

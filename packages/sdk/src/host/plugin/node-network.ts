@@ -38,7 +38,7 @@ import {
   type ModelNetworkResponseInfo,
   type NetworkAllowance,
 } from "../core/index.js";
-import type { NodeCredentials } from "./node-credentials.js";
+import { isMcpCredentialLabel, type NodeCredentials } from "./node-credentials.js";
 import { spliceAttachments, type NodeIntake } from "./node-intake.js";
 import { NodeNetworkCalls, spentPermit, type CallRecord } from "./node-network-calls.js";
 import { providerRejection, responseTimer } from "./node-network-response.js";
@@ -479,8 +479,25 @@ export class NodeNetwork {
           `Egress on the "${input.channel}" channel needs a credential.`,
         );
       }
-    } else if (!this.deps.credentials.has(input.credentialRef.id)) {
-      throw createPrologueError("MODEL_NETWORK_FAILED", "Unknown credential.");
+    } else {
+      const held = this.deps.credentials.get(input.credentialRef.id);
+      if (held === undefined) {
+        throw createPrologueError("MODEL_NETWORK_FAILED", "Unknown credential.");
+      }
+      // HS-20：MCP 凭据与模型凭据分槽，严禁跨通道互用。
+      const mcpCred = isMcpCredentialLabel(held.label);
+      if (input.channel === "mcp" && !mcpCred) {
+        throw createPrologueError(
+          "MODEL_NETWORK_FAILED",
+          "A model credential cannot be used on the \"mcp\" channel.",
+        );
+      }
+      if (input.channel !== "mcp" && mcpCred) {
+        throw createPrologueError(
+          "MODEL_NETWORK_FAILED",
+          `An MCP credential cannot be used on the "${input.channel}" channel.`,
+        );
+      }
     }
     // 出网前签发一次性许可；prepared call 只握许可 id。
     const useTokenId = `use-${this.nextToken++}`;
@@ -678,6 +695,15 @@ export class NodeNetwork {
           return "cancelled";
         }
         if (response.status < 300 || response.status >= 400) {
+          break;
+        }
+        // OAuth 表单 POST（`application/x-www-form-urlencoded`）不跟随任何重定向（含同源 307/308），
+        // 直接把 3xx 交给调用方的 `onResponse` 拒掉，防止重放授权码或刷新令牌。
+        if (
+          record.channel === "mcp" &&
+          record.method === "POST" &&
+          (headers.get("content-type") ?? "").toLowerCase().startsWith("application/x-www-form-urlencoded")
+        ) {
           break;
         }
         const location = response.headers.get("location");

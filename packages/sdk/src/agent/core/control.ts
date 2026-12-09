@@ -253,7 +253,7 @@ export function createAgentControl(
   },
 ): AgentControl {
   let state: AgentControlState = "running";
-  const steers: { id: string; text: string; source: SteerSource; ready: boolean }[] = [];
+  const steers: { id: string; text: string; source: SteerSource; ready: boolean; interrupt: boolean }[] = [];
   let steerSequence = 0;
   /** 键 → 那一条的指纹和回执。从会话已知的键起头。 */
   const keyed = new Map<string, { readonly fingerprint: string; readonly receipt: Promise<SteerReceipt> }>(
@@ -512,9 +512,9 @@ export function createAgentControl(
       }
       // 只排队，不立刻插进当前轮——当前轮已经冻住了。
       const id = hooks?.newSteerId?.() ?? `steer-${++steerSequence}`;
-      const entry = { id, text, source, ready: hooks?.onSteer === undefined };
+      const entry = { id, text, source, ready: hooks?.onSteer === undefined, interrupt: input.interrupt === true };
       steers.push(entry);
-      if (input.interrupt === true) {
+      if (entry.interrupt) {
         interrupt = true;
       }
       notify();
@@ -529,12 +529,18 @@ export function createAgentControl(
       }, (error: unknown) => {
         steerFailure = error;
         const index = steers.indexOf(entry);
-        if (index >= 0) steers.splice(index, 1);
+        if (index >= 0) {
+          steers.splice(index, 1);
+          if (entry.interrupt && !steers.some((one) => one.interrupt)) {
+            interrupt = false;
+          }
+        }
         notify();
         throw error;
       }).finally(() => { receiving.delete(received); });
       receiving.add(received);
-      receivingTail = received;
+      // 单次 onSteer 失败不得永久毒化串行链尾：调用方回执照旧拒绝，后续提交仍能继续走自己的 onSteer。
+      receivingTail = received.catch(() => undefined);
       // Older callers may ignore the receipt; the model boundary still sees failure.
       void received.catch(() => undefined);
       const receipt = received.then(() => ({ steerId: id, replayed: false }));
@@ -559,7 +565,10 @@ export function createAgentControl(
       const index = steers.findIndex((entry) => entry.id === steerId);
       if (index < 0) return settled();
       // **同步移出**：撤回和边界取走之间不能留缝，否则一条「撤回了」的话照样进了下一次请求。
-      steers.splice(index, 1);
+      const [removed] = steers.splice(index, 1);
+      if (removed?.interrupt === true && !steers.some((one) => one.interrupt)) {
+        interrupt = false;
+      }
       notify();
       const withdrawn: SteerWithdrawal = Object.freeze({ steerId, outcome: "withdrawn" });
       if (!hooks?.onSteerWithdrawn) {
@@ -573,7 +582,7 @@ export function createAgentControl(
         throw error;
       }).finally(() => { receiving.delete(logged); });
       receiving.add(logged);
-      receivingTail = logged;
+      receivingTail = logged.catch(() => undefined);
       void logged.catch(() => undefined);
       const done = logged.then(() => withdrawn);
       void done.catch(() => undefined);

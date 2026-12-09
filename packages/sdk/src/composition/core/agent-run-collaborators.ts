@@ -13,6 +13,7 @@ import type { SessionPackBinding } from "../../scenario-pack/core/index.js";
 import { type ModelEvent, type ModelMessage, assertParamsSupported } from "../../model/core/index.js";
 import { createEvidenceLedger } from "../../observability/core/index.js";
 import { armBoundedTimeout, createPrologueError, mintRef } from "../../kernel/core/index.js";
+import { assertSlotReady } from "../../runtime/core/index.js";
 import { type Run, isTerminalRunState } from "../../session/core/index.js";
 import { type AgentContextOptions, type SteerInput, createAgentControl, createTodoList } from "../../agent/core/index.js";
 import { objectiveJudge, subagentDispatcher } from "./surfaces.js";
@@ -56,6 +57,7 @@ export function wireRunCollaborators(
     RuntimeScope,
     | "runtime"
     | "input"
+    | "assembly"
     | "domainId"
     | "runtimeConfig"
     | "ledgerFailures"
@@ -278,6 +280,7 @@ export function wireRunCollaborators(
         return mintRef("run", runCells.currentRunId);
       },
       assertParentMayDispatch: () => {
+        assertSlotReady(scope.assembly, "collaboration", "Dispatching a subagent");
         const held = parentRunObject();
         if (held !== undefined && isTerminalRunState(held.state)) {
           throw createPrologueError(

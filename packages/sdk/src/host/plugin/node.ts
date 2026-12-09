@@ -118,7 +118,7 @@ export interface NodeHostOptions extends NetworkDispatchOptions {
 
 export interface NodeHost extends PrologueHost {
   /** With requireCanonical, issue a grant only if this exact path is still canonical at authorization. */
-  authorizeRoot(input: { readonly path: string; readonly requireCanonical?: true }): ReturnType<PrologueHost["authorizeRoot"]>;
+  authorizeRoot(input: { readonly path: string; readonly id?: string; readonly requireCanonical?: true }): ReturnType<PrologueHost["authorizeRoot"]>;
   /** Stop every sharing Runtime and App I/O first. Closes only this Host's storage connection (idempotent);
    * other Host services keep working. A closed store cannot be reused. */
   closeStorage(): Promise<void>;
@@ -381,8 +381,8 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
     inspectDispatch: (input) => dispatch.inspect(input),
     settleDispatch: (input) => dispatch.settle(input),
     async authorizeRoot(input) {
-      if (assertAllowedRoot === undefined) return workspace.authorize(input.path, input.requireCanonical === true);
-      return workspace.authorize(assertAllowedRoot(input.path), true);
+      if (assertAllowedRoot === undefined) return workspace.authorize(input.path, input.requireCanonical === true, input.id);
+      return workspace.authorize(assertAllowedRoot(input.path), true, input.id);
     },
     async listDir(input) {
       return workspace.list(input.rootRef, input.path);

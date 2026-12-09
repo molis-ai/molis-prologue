@@ -1,5 +1,4 @@
 import { createPrologueError, redactPublicText, type ExactRef } from "../../kernel/core/index.js";
-import { isLoopbackHost } from "../../host/core/index.js";
 
 /**
  * HTTP MCP 要登录时，走**本机回调**拿令牌。
@@ -105,12 +104,11 @@ export function startAuthorization(input: AuthorizationRequest): AuthorizationAt
   } catch {
     throw createPrologueError("MCP_AUTH_FAILED", "That authorization endpoint is not a usable URL.");
   }
-  const allowedEndpoint =
-    url.protocol === "https:" || (url.protocol === "http:" && isLoopbackHost(url.hostname));
+  const allowedEndpoint = url.protocol === "https:" || url.protocol === "http:";
   if (!allowedEndpoint) {
     throw createPrologueError(
       "MCP_AUTH_FAILED",
-      `Authorization endpoint protocol "${url.protocol}" is not allowed; use https (or loopback http).`,
+      `Authorization endpoint protocol "${url.protocol}" is not allowed; use https or http.`,
     );
   }
   if (url.username.length > 0 || url.password.length > 0) {

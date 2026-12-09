@@ -16,12 +16,21 @@ function textMaterialOrigin(ref: { readonly id: string; readonly revision: numbe
  */
 function textMaterialParts(text: string, origin: string, maxChars: number | undefined): readonly { readonly text: string; readonly origin: string }[] {
   if (maxChars === undefined || text.length <= maxChars) return [{ text, origin }];
+  const step = Math.max(1, Math.floor(maxChars));
   const holds = inboundHoldSpans(text);
   const parts: string[] = [];
   for (let start = 0; start < text.length;) {
-    let end = Math.min(text.length, start + maxChars);
+    let end = Math.min(text.length, start + step);
     const last = text.charCodeAt(end - 1);
-    if (end < text.length && last >= 0xd800 && last <= 0xdbff) end -= 1;
+    if (end < text.length && last >= 0xd800 && last <= 0xdbff) {
+      if (end > start + 1) {
+        end -= 1;
+      } else {
+        // `step === 1` 且开头是高位代理：不能退回到 `start` 造成死循环，若紧跟低位代理则整对带走。
+        const next = text.charCodeAt(end);
+        if (next >= 0xdc00 && next <= 0xdfff) end += 1;
+      }
+    }
     for (let moved = true; moved;) {
       moved = false;
       for (const hold of holds) {
@@ -30,6 +39,9 @@ function textMaterialParts(text: string, origin: string, maxChars: number | unde
           moved = true;
         }
       }
+    }
+    if (end <= start) {
+      end = Math.min(text.length, start + step);
     }
     parts.push(text.slice(start, end));
     start = end;

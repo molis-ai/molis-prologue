@@ -189,7 +189,8 @@ export function attachPatchMutations(
          * App 配了 `leaseWaitMs` 就登记排队、轮到再写：排队解决的是
          * 「瞬时撞上」，不是「合并冲突」——等到之后 Host 仍核基础内容。
          */
-        const resource = `patch:${rootRef.id}:${plan.path}`;
+        const leaseRootKey = input.root.durableKey ?? rootRef.id;
+        const resource = `patch:${leaseRootKey}:${plan.path}`;
         const lease =
           leaseWaitMs > 0
             ? await input.host.waitLease({
@@ -256,10 +257,14 @@ async function changePathMutation(
   }
   const origin = boundOrigin(options?.gate);
   const runNow = runIdNow();
+  const segments =
+    to === undefined
+      ? pathSegments(path)
+      : Object.freeze([...pathSegments(path), ...pathSegments(to)]);
   const effect = await gated(
     {
       kind: "local_write",
-      subject: { what: "path", segments: pathSegments(path) },
+      subject: { what: "path", segments },
       summary: to === undefined ? `delete ${path}` : `move ${path} to ${to}`,
       inputFingerprint: fingerprintJson({
         kind: "change-path",
@@ -278,30 +283,61 @@ async function changePathMutation(
     if (effect.state === "awaiting-approval") await input.effects.cancel(effect.ref);
     throw createPrologueError("CANCELLED", "This run was cancelled; the path change was not dispatched.");
   }
+  const leaseWaitMs = input.leaseWaitMs ?? 0;
+  // 按字典序锁定涉及的路径（含源与目标），防止并发 A→B 与 B→A 发生 AB-BA 死锁。
+  const lockedPaths =
+    to === undefined || to === path
+      ? [path]
+      : [path, to].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const runQueued = (index: number, work: () => Promise<void>): Promise<void> =>
+    index >= lockedPaths.length
+      ? work()
+      : queue.run(lockedPaths[index]!, () => runQueued(index + 1, work));
   let receipt: PathChangeReceipt | undefined;
-  await queue.run(path, () =>
-    input.effects.dispatch(effect.ref, {
-      recheck: () =>
-        !cancellation.aborted &&
-        input.limits.mayMutateFiles &&
-        input.canWrite(path) &&
-        (to === undefined || input.canWrite(to)),
-      run: async () => {
-        if (cancellation.aborted) {
-          throw createPrologueError("CANCELLED", "This run was cancelled; the path change was not dispatched.");
-        }
-        const runNow = runIdNow();
-        receipt = await input.host.changePath({
-          rootRef,
-          path,
-          ...(to === undefined ? {} : { to }),
-          // 删和移也要带归属，否则按 Session 列不到、回退也回不了。
-          ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
-          ...(runNow === undefined ? {} : { runId: runNow }),
-        });
-      },
-    }),
-  );
+  await runQueued(0, async () => {
+    const acquired: string[] = [];
+    const leaseRootKey = input.root.durableKey ?? rootRef.id;
+    try {
+      for (const targetPath of lockedPaths) {
+        const resource = `patch:${leaseRootKey}:${targetPath}`;
+        const lease =
+          leaseWaitMs > 0
+            ? await input.host.waitLease({
+                resource,
+                ttlMs: PATCH_LEASE_MS,
+                timeoutMs: leaseWaitMs,
+                signal: cancellation.controller.signal,
+              })
+            : await input.host.acquireLease({ resource, ttlMs: PATCH_LEASE_MS });
+        acquired.push(lease.id);
+      }
+      await input.effects.dispatch(effect.ref, {
+        recheck: () =>
+          !cancellation.aborted &&
+          input.limits.mayMutateFiles &&
+          input.canWrite(path) &&
+          (to === undefined || input.canWrite(to)),
+        run: async () => {
+          if (cancellation.aborted) {
+            throw createPrologueError("CANCELLED", "This run was cancelled; the path change was not dispatched.");
+          }
+          const runNow = runIdNow();
+          receipt = await input.host.changePath({
+            rootRef,
+            path,
+            ...(to === undefined ? {} : { to }),
+            // 删和移也要带归属，否则按 Session 列不到、回退也回不了。
+            ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
+            ...(runNow === undefined ? {} : { runId: runNow }),
+          });
+        },
+      });
+    } finally {
+      for (let i = acquired.length - 1; i >= 0; i -= 1) {
+        await input.host.releaseLease(acquired[i]!);
+      }
+    }
+  });
   if (receipt === undefined) {
     throw createPrologueError("PATCH_APPLY_FAILED", "That path change produced no receipt.");
   }

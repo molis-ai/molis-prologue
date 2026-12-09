@@ -407,7 +407,7 @@ export function assembleModelSurfaces(
     defaultTimeoutMs: 120_000,
   });
   const webSearch = createWebSearchSurface({
-    host: input.host,
+    responses: modelResponses,
     usage,
     selectAdapter: webSearchAdapters,
     assertReady: () => {

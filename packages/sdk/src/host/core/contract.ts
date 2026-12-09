@@ -348,6 +348,11 @@ export type DispatchProof =
 export interface WorkspaceGrant {
   readonly ref: ExactRef<"authorized-root">;
   readonly displayName: string;
+  /**
+   * 跨重启、跨进程稳定的规范根标识（不含原始绝对路径）：与单次授权句柄 `ref.id` 分离，
+   * 供跨进程租约与跨重启路径权限复用，同时保证同目录多次授权不互相覆盖权限档位或复活旧句柄。
+   */
+  readonly durableKey?: string;
 }
 
 export interface WorkspaceEntry {
@@ -771,7 +776,7 @@ export interface ModelNetworkPort {
  * 一起递过去：读文件的那一层没有理由摸得到 `applyPatch`。
  */
 export interface WorkspaceReadPort {
-  authorizeRoot(input: { readonly path: string }): Promise<WorkspaceGrant>;
+  authorizeRoot(input: { readonly path: string; readonly id?: string }): Promise<WorkspaceGrant>;
   /**
    * 监视外部改动。**只读**——监视只发事件，不改文件，所以它在这个
    * 只读口里，不在写那一侧。
@@ -890,7 +895,7 @@ export interface PrologueHost {
     readonly fingerprint: string;
     readonly proof: DispatchProof;
   }): Promise<DispatchReceipt>;
-  authorizeRoot(input: { readonly path: string }): Promise<WorkspaceGrant>;
+  authorizeRoot(input: { readonly path: string; readonly id?: string }): Promise<WorkspaceGrant>;
   listDir(input: {
     readonly rootRef: ExactRef<"authorized-root">;
     readonly path: string;

@@ -1,4 +1,4 @@
-import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { armBoundedTimeout, createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { stripUndeclaredArgs } from "../../tool/core/index.js";
 import { createWaitObservations } from "./wait-observations.js";
 import { WAIT_ROW_VERSION, WAIT_ROW_SHAPE, readStoredWait } from "./wait-retention.js";
@@ -334,7 +334,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
   /** 等待已落盘为终态但 `board.settle()` 暂未落地：按有限指数退避重试，区分瞬态错误与永久冲突，避免 1s 永久风暴或裂脑死锁。 */
   const pendingBoardSettle = new Map<string, PendingBoardSettle>();
   const scope = { kind: "global" } as const;
-  let checking: Promise<void> = Promise.resolve(), timer: ReturnType<typeof setTimeout> | undefined, closed = false;
+  let checking: Promise<void> = Promise.resolve(), disarmTimer: (() => void) | undefined, closed = false;
   const announce = (event: WaitEvent): void => {
     for (const listener of listeners) {
       try { listener(event); } catch { /* a listener's failure is its own */ }
@@ -428,7 +428,8 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
   };
   const schedule = (nowMs: number): void => {
     if (closed) return;
-    if (timer !== undefined) { clearTimeout(timer); timer = undefined; }
+    disarmTimer?.();
+    disarmTimer = undefined;
     const open = [...held.values()].filter((wait) => wait.state === "waiting");
     if (open.length < 1 && pendingBoardSettle.size < 1) return;
     const output = open.some((wait) => wait.on.some((one) => one.kind === "command" && one.until === "output"));
@@ -437,8 +438,10 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
       ? Math.min(...[...pendingBoardSettle.values()].map((one) => one.nextAtMs)) - nowMs
       : Number.POSITIVE_INFINITY;
     const delay = Math.max(0, Math.min(output ? OUTPUT_LOOK_MS : Number.POSITIVE_INFINITY, nextDeadline, nextPending, 60 * 60 * 1000));
-    timer = setTimeout(() => { timer = undefined; void input.now().then((at) => runCheckPass(at, true)).catch(() => undefined); }, delay);
-    (timer as { unref?: () => void }).unref?.();
+    disarmTimer = armBoundedTimeout(delay, () => {
+      disarmTimer = undefined;
+      void input.now().then((at) => runCheckPass(at, true)).catch(() => undefined);
+    });
   };
   const plan = async (wait: HeldWait, current: () => void): Promise<HeldWait> => {
     const checks = wait.checks;
@@ -684,7 +687,8 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
       for (const controller of inFlight.values()) controller.abort();
       inFlight.clear();
       pendingBoardSettle.clear();
-      if (timer !== undefined) { clearTimeout(timer); timer = undefined; }
+      disarmTimer?.();
+      disarmTimer = undefined;
     },
   };
   const retryPendingSettle = async (pending: PendingBoardSettle, nowMs: number): Promise<void> => {

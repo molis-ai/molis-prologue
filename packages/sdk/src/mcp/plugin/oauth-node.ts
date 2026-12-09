@@ -14,8 +14,11 @@ import {
   assertResolvedAddressesArePublic,
   checkNetworkTarget,
   isLoopbackHost,
+  isNamedHost,
+  type ModelNetworkPort,
 } from "../../host/core/index.js";
 import type { McpAuthPort } from "../core/index.js";
+import { postOAuthFormViaHost } from "./http.js";
 
 /**
  * OAuth 登录在 Node 这一侧的真实现。
@@ -227,10 +230,20 @@ function resolveWithSignal(
   });
 }
 
+export interface PostOAuthFormOptions {
+  /** 可选 Host 网络口：经 `channel: "mcp"`、`authScheme: "none"` 发送，继承企业代理、CA 与 `allowedPrivateHosts`。 */
+  readonly host?: ModelNetworkPort;
+  /** 允许访问的企业/局域网私网主机名（或 `host:port`），与 Host 的 `allowedPrivateHosts` 同口径；云元数据 IP 永不放行。 */
+  readonly allowedPrivateHosts?: readonly string[];
+  /** 是否允许回环地址（默认未指定时允许字面回环地址；显式 `false` 时拒绝未在 `allowedPrivateHosts` 点名的回环）。 */
+  readonly loopback?: boolean;
+}
+
 async function assertTokenEndpointSafe(
   endpoint: string,
   signal: AbortSignal,
   resolveHost: OAuthHostResolver,
+  options: PostOAuthFormOptions = {},
 ): Promise<{
   readonly url: URL;
   readonly bareHost: string;
@@ -242,9 +255,12 @@ async function assertTokenEndpointSafe(
   } catch {
     throw createPrologueError("NETWORK_TARGET_DENIED", "The request target was not a usable URL.");
   }
-  // 与 Host 同口径：拦截云元数据、私网、危险 scheme、嵌入式凭据；仅当 URL 主机本身就是回环时放行回环，绝不向非回环名放通回环。
+  const privateHosts = options.allowedPrivateHosts ?? [];
   const urlIsLoopback = isLoopbackHost(parsed.hostname);
-  const checked = checkNetworkTarget(endpoint, { loopback: urlIsLoopback });
+  // 与 Host 同口径：硬拦云元数据（169.254.169.254 等）、未授权私网、危险 scheme、嵌入式凭据；
+  // 尊重显式 `allowedPrivateHosts` 与 `loopback: false`，且绝不向非回环名放通回环 DNS 解析。
+  const effectiveLoopback = options.loopback === undefined ? urlIsLoopback : options.loopback;
+  const checked = checkNetworkTarget(endpoint, { loopback: effectiveLoopback }, privateHosts);
   const url = new URL(checked.url);
   const bareHost =
     url.hostname.startsWith("[") && url.hostname.endsWith("]")
@@ -265,11 +281,14 @@ async function assertTokenEndpointSafe(
       "The token endpoint could not be reached; nothing was stored.",
     );
   }
+  const effectivePort = url.port !== "" ? url.port : url.protocol === "https:" ? "443" : "80";
   assertResolvedAddressesArePublic(
     url.hostname,
     addresses,
-    { loopback: urlIsLoopback },
+    { loopback: effectiveLoopback && urlIsLoopback },
     url.protocol === "http:",
+    privateHosts,
+    effectivePort,
   );
   return { url, bareHost, resolvedAddresses: addresses };
 }
@@ -415,33 +434,62 @@ export async function postOAuthForm(
   form: Readonly<Record<string, string>>,
   timeoutMs: number,
   resolveHost: OAuthHostResolver = defaultResolveHost,
+  options: PostOAuthFormOptions = {},
 ): Promise<TokenReply> {
-  const controller = new AbortController();
-  let timedOut = false;
-  // 超时守卫覆盖 DNS 解析 + TCP/TLS 连接 + 响应体读取全流程，防止 DNS 挂起绕过 requestTimeoutMs。
-  const disarm = armBoundedTimeout(timeoutMs, () => {
-    timedOut = true;
-    controller.abort();
-  });
   let status: number;
   let bodyText: string;
-  try {
-    const safeTarget = await assertTokenEndpointSafe(endpoint, controller.signal, resolveHost);
-    const bodyBytes = Buffer.from(new URLSearchParams(form).toString(), "utf8");
-    const reply = await sendPinnedPost(safeTarget, bodyBytes, MAX_TOKEN_RESPONSE_BYTES, controller.signal);
+  if (options.host !== undefined) {
+    let parsed: URL;
+    try {
+      parsed = new URL(endpoint);
+    } catch {
+      throw createPrologueError("NETWORK_TARGET_DENIED", "The request target was not a usable URL.");
+    }
+    if (
+      options.loopback === false &&
+      isLoopbackHost(parsed.hostname) &&
+      !isNamedHost(endpoint, options.allowedPrivateHosts ?? [])
+    ) {
+      throw createPrologueError(
+        "NETWORK_TARGET_DENIED",
+        "Loopback token endpoints are not allowed by this OAuth configuration.",
+      );
+    }
+    const bodyBytes = new TextEncoder().encode(new URLSearchParams(form).toString());
+    const reply = await postOAuthFormViaHost(options.host, {
+      endpoint,
+      body: bodyBytes,
+      timeoutMs,
+      maxResponseBytes: MAX_TOKEN_RESPONSE_BYTES,
+    });
     status = reply.status;
     bodyText = reply.bodyText;
-  } catch (error) {
-    if (isPrologueError(error)) throw error;
-    // 不回显表单：里面有授权码、校验串，可能还有 client secret。
-    throw createPrologueError(
-      "MCP_AUTH_FAILED",
-      timedOut
-        ? `The token endpoint did not answer within ${timeoutMs}ms; nothing was stored.`
-        : "The token endpoint could not be reached; nothing was stored.",
-    );
-  } finally {
-    disarm();
+  } else {
+    const controller = new AbortController();
+    let timedOut = false;
+    // 超时守卫覆盖 DNS 解析 + TCP/TLS 连接 + 响应体读取全流程，防止 DNS 挂起绕过 requestTimeoutMs。
+    const disarm = armBoundedTimeout(timeoutMs, () => {
+      timedOut = true;
+      controller.abort();
+    });
+    try {
+      const safeTarget = await assertTokenEndpointSafe(endpoint, controller.signal, resolveHost, options);
+      const bodyBytes = Buffer.from(new URLSearchParams(form).toString(), "utf8");
+      const reply = await sendPinnedPost(safeTarget, bodyBytes, MAX_TOKEN_RESPONSE_BYTES, controller.signal);
+      status = reply.status;
+      bodyText = reply.bodyText;
+    } catch (error) {
+      if (isPrologueError(error)) throw error;
+      // 不回显表单：里面有授权码、校验串，可能还有 client secret。
+      throw createPrologueError(
+        "MCP_AUTH_FAILED",
+        timedOut
+          ? `The token endpoint did not answer within ${timeoutMs}ms; nothing was stored.`
+          : "The token endpoint could not be reached; nothing was stored.",
+      );
+    } finally {
+      disarm();
+    }
   }
   let parsed: TokenReply;
   try {
@@ -481,7 +529,8 @@ const postForm = (
   endpoint: string,
   form: Readonly<Record<string, string>>,
   timeoutMs: number,
-): Promise<TokenReply> => postOAuthForm(endpoint, form, timeoutMs);
+  options: PostOAuthFormOptions,
+): Promise<TokenReply> => postOAuthForm(endpoint, form, timeoutMs, defaultResolveHost, options);
 
 /**
  * 令牌写进凭证入口，**明文当场清零**。
@@ -534,6 +583,15 @@ export interface NodeMcpAuthOptions {
    * 它只活在这一层的闭包里、只进令牌端点那一记表单，不进任何返回值、事件或错误。
    */
   readonly clientSecretOf?: (client: { readonly tokenEndpoint: string; readonly clientId: string }) => string | undefined;
+  /**
+   * 可选 Host 网络口：将 OAuth 令牌请求经 Host 的 `mcp` 通道（`authScheme: "none"`、无重定向）派出，
+   * 自动继承企业代理、自签 CA 与 `allowedPrivateHosts` 配置。
+   */
+  readonly host?: ModelNetworkPort;
+  /** 允许访问的企业/局域网私网主机名（或 `host:port`）；云元数据 IP（如 `169.254.169.254`）仍硬拦。 */
+  readonly allowedPrivateHosts?: readonly string[];
+  /** 是否允许回环令牌端点；设为 `false` 时拒绝未在 `allowedPrivateHosts` 显式点名的回环地址。 */
+  readonly loopback?: boolean;
 }
 
 /**
@@ -550,6 +608,11 @@ export function createNodeMcpAuthPort(
 ): McpAuthPort {
   const refreshTokens = new Map<string, string>();
   const timeoutMs = options.requestTimeoutMs ?? DEFAULT_TOKEN_REQUEST_TIMEOUT_MS;
+  const networkOptions: PostOAuthFormOptions = {
+    ...(options.host === undefined ? {} : { host: options.host }),
+    ...(options.allowedPrivateHosts === undefined ? {} : { allowedPrivateHosts: options.allowedPrivateHosts }),
+    ...(options.loopback === undefined ? {} : { loopback: options.loopback }),
+  };
   const withSecret = (
     tokenEndpoint: string,
     clientId: string,
@@ -571,7 +634,7 @@ export function createNodeMcpAuthPort(
         code,
         code_verifier: codeVerifier,
         redirect_uri: redirectUri,
-      }), timeoutMs);
+      }), timeoutMs, networkOptions);
       const written = await stow(credentials, now, reply, { kind: "new", label });
       if (typeof reply.refresh_token === "string") {
         refreshTokens.set(written.ref.id, reply.refresh_token);
@@ -591,7 +654,7 @@ export function createNodeMcpAuthPort(
         grant_type: "refresh_token",
         client_id: clientId,
         refresh_token: token,
-      }), timeoutMs);
+      }), timeoutMs, networkOptions);
       // **按引用换掉同一把**，不是再写一把新的。
       const written = await stow(credentials, now, reply, { kind: "replace", ref });
       if (typeof reply.refresh_token === "string") {

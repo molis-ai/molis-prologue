@@ -9,11 +9,11 @@ import {
   closeSync,
   fchmodSync,
   fsyncSync,
+  lstatSync,
   mkdirSync,
   openSync,
   renameSync,
   rmSync,
-  statSync,
   writeSync,
 } from "node:fs";
 import { dirname } from "node:path";
@@ -93,8 +93,13 @@ export class NodeMutation {
     const temp = `${absolute}.${randomBytes(6).toString("hex")}.tmp`;
     let mode: number | undefined;
     try {
-      mode = statSync(absolute).mode & 0o7777;
-    } catch {
+      const st = lstatSync(absolute);
+      if (st.isSymbolicLink()) {
+        throw createPrologueError("ROOT_PATH_DENIED", "Refusing to write through a symbolic link.");
+      }
+      mode = st.mode & 0o7777;
+    } catch (error) {
+      if (isPrologueError(error)) throw error;
       mode = undefined;
     }
     try {

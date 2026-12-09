@@ -41,7 +41,6 @@ export const DEFAULT_DIAGNOSTIC_COMMANDS = [
   "git diff",
   "git show",
   "ls",
-  "cat",
   "ps",
   "node --version$",
   "npm ls",
