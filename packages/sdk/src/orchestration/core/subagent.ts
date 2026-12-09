@@ -15,7 +15,7 @@ import {
  */
 export interface EffectivePermissions {
   readonly tools: readonly string[];
-  readonly network: { readonly model: boolean; readonly web: boolean };
+  readonly network: { readonly model: boolean; readonly web: boolean; readonly loopback?: boolean };
 }
 
 export interface SubagentRequest {
@@ -35,7 +35,7 @@ export interface SubagentRequest {
    */
   readonly characterRef?: ExactRef<"character">;
   /** 出网。不给就承接父亲的；只能关，父亲没开的开不了。 */
-  readonly network?: { readonly model?: boolean; readonly web?: boolean };
+  readonly network?: { readonly model?: boolean; readonly web?: boolean; readonly loopback?: boolean };
   /** 历史怎么带。正在跑的批准、密钥和授权根能力**不跟着复制**。 */
   readonly inheritance?: ContextInheritance;
   readonly anchor?: ExactRef<"run">;
@@ -127,6 +127,9 @@ export function intersectPermissions(input: {
       // 父亲没开的，子的请求开不了；父亲开着的，不说就承接。
       model: input.parent.network.model && input.requested.network?.model !== false,
       web: input.parent.network.web && input.requested.network?.web !== false,
+      ...(input.parent.network.loopback === undefined
+        ? {}
+        : { loopback: input.parent.network.loopback && input.requested.network?.loopback !== false }),
     },
   };
 }
@@ -214,7 +217,7 @@ export function assertReportIsBounded(report: SubagentReport, maxChars: number):
  * (`SubagentHandle.tools`) because older rows already carried them.
  */
 export interface SubagentEnvelope {
-  readonly network: { readonly model: boolean; readonly web: boolean };
+  readonly network: { readonly model: boolean; readonly web: boolean; readonly loopback?: boolean };
   readonly mode: string;
   readonly sandbox?: string;
   readonly askUserReferenceKinds?: readonly Readonly<{ kind: string; title: string }>[];
@@ -632,13 +635,16 @@ export function createSubagentRegistry(input: {
   };
 
   const projectedState = (entry: Entry): SubagentState => {
+    if (entry.live && entry.report === undefined) {
+      return "running";
+    }
     if (requiresReconciliation(entry.handle.session.id)) {
       return "reconcile-required";
     }
     if (entry.report !== undefined) {
       return entry.report.state;
     }
-    return entry.live ? "running" : "reconcile-required";
+    return "reconcile-required";
   };
 
   const holdsRoot = (entry: Entry): boolean => {

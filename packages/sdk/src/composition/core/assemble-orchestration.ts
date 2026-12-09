@@ -608,7 +608,14 @@ export function assembleDeliveryAndWaits(
     material: createContinuationMaterial({ delivery, sessions: { open: ref => scope.runtime.sessions.open(ref) }, access: sessionAccess, clockMs }),
     // The subagents whose runs worked on a step, once they ended: their reports as the writeback words them, under its key.
     reportsOf: async (board, node) => {
-      const step = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node);
+      let nodes: ReturnType<typeof boards.get>["nodes"];
+      try {
+        nodes = boards.get(mintRef("task-board", board)).nodes;
+      } catch (error) {
+        if (isPrologueError(error) && error.code === "TASKBOARD_NOT_FOUND") return [];
+        throw error;
+      }
+      const step = nodes.find((one) => one.id === node);
       const runs = new Set((step?.attempts ?? []).flatMap((one) => (one.run === undefined ? [] : [one.run.id])));
       const out: ReturnType<typeof subagentResultMaterial>[] = [];
       for (const child of subagentRegistry.list().filter((one) => runs.has(one.run.id))) {

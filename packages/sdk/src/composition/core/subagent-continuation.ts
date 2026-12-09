@@ -71,11 +71,11 @@ function claimContinuation(registry: SubagentRegistry, child: ExactRef<"subagent
   return () => { held.delete(child.id); };
 }
 
-const isReadOnlyMode = (mode: string): boolean => mode === "plan" || mode === "ask";
+const isReadOnlyMode = (mode: string): boolean => mode === "read-only" || mode === "plan";
 
 /** A continuation may keep the recorded mode or move to a read-only one; it must never move to a wider mode. */
 function narrowMode(recorded: string, requested: string): boolean {
-  return requested === recorded || (isReadOnlyMode(requested) && !isReadOnlyMode(recorded));
+  return requested === recorded || isReadOnlyMode(requested);
 }
 
 /**
@@ -115,7 +115,11 @@ function narrowAgent(input: AgentStartInput, handle: { readonly tools?: readonly
     throw createPrologueError("SUBAGENT_ESCALATION", `A continuation cannot widen the subagent's permissions: ${outside.sort().join(", ")} ${outside.length === 1 ? "is" : "are"} outside the set it was dispatched with.`);
   }
   const network = input.network;
-  if (network !== undefined && ((network.model === true && !envelope.network.model) || (network.web === true && !envelope.network.web))) {
+  if (network !== undefined && (
+    (network.model === true && !envelope.network.model)
+    || (network.web === true && !envelope.network.web)
+    || (network.loopback === true && envelope.network.loopback !== true)
+  )) {
     throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot widen the subagent's network allowance.");
   }
   const mode = input.mode ?? envelope.mode;
@@ -138,6 +142,11 @@ function narrowAgent(input: AgentStartInput, handle: { readonly tools?: readonly
   if (kinds !== undefined && !narrowKinds(envelope.askUserReferenceKinds, kinds)) {
     throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot widen the kinds of objects this subagent may ask about.");
   }
+  const resolvedLoopback = network === undefined
+    ? envelope.network.loopback
+    : network.loopback === undefined
+      ? envelope.network.loopback
+      : envelope.network.loopback === true && network.loopback === true;
   return {
     ...input,
     // Kept as dispatched unless narrowed; a subagent never writes memory.
@@ -146,7 +155,13 @@ function narrowAgent(input: AgentStartInput, handle: { readonly tools?: readonly
       : { ...input.memory, recall: dispatched.recall && input.memory.recall !== false, write: false, ...(filter === undefined ? {} : { filter }) },
     toolNames: [...asked],
     mode,
-    network: network === undefined ? { ...envelope.network } : { model: envelope.network.model && network.model === true, web: envelope.network.web && network.web === true },
+    network: network === undefined
+      ? { ...envelope.network }
+      : {
+          model: network.model === undefined ? envelope.network.model : envelope.network.model && network.model,
+          web: network.web === undefined ? envelope.network.web : envelope.network.web && network.web,
+          ...(resolvedLoopback === undefined ? {} : { loopback: resolvedLoopback }),
+        },
     ...(input.sandbox === undefined && envelope.sandbox !== undefined
       ? { sandbox: envelope.sandbox as NonNullable<AgentStartInput["sandbox"]> }
       : {}),

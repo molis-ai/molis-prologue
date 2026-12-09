@@ -365,11 +365,26 @@ export function taskBoardSurface(deps: {
     for (const id of [...(input.added ?? []).map((node) => node.id), ...(input.changed ?? [])]) if (!below(id)) refuse(id);
   };
   /**
+   * When a subagent has stepped down into a child step under `reach.node` via `board-open`, verify that `reach.node`
+   * still belongs to this session before allowing further writes on its subtree.
+   */
+  const assertReachHeld = (): void => {
+    const reach = deps.reach;
+    const bound = deps.collaboration?.();
+    const session = deps.session?.();
+    if (reach === undefined || bound === undefined || bound.node === reach.node || session === undefined) return;
+    const rootStep = boards.get(at(reach.board)).nodes.find((one) => one.id === reach.node);
+    if (rootStep === undefined || rootStep.assignee?.kind !== "session" || rootStep.assignee.id !== session.id) {
+      throw createPrologueError("TASKBOARD_STALE_GENERATION", `That run no longer holds "${reach.node}"; nothing changed.`);
+    }
+  };
+  /**
    * 这一次改图带的位置。改的就是绑定的那块板：位置交给存储，和写入在同一个原子步里核；改的是别的板：
    * 先在**同一个同步段里**问绑定的那块板认不认这一代，再写——
    * 所以调用方要在 `await` 都做完之后、紧挨着写入再取它。
    */
   const placed = (board: string): { readonly scope?: BoardScope } => {
+    assertReachHeld();
     const bound = deps.collaboration?.();
     if (bound === undefined) return {};
     if (bound.board === board) return { scope: { node: bound.node, generation: bound.generation } };
@@ -470,13 +485,19 @@ export function taskBoardSurface(deps: {
     ...(deps.open === undefined ? {} : {
       open: (step) => {
         const reach = deps.reach;
-        if (reach !== undefined) within(reach.board, "node" in step ? { changed: [step.node] } : { added: [step.add] });
+        if (reach !== undefined) {
+          assertReachHeld();
+          if (!("node" in step && step.node === reach.node)) {
+            within(reach.board, "node" in step ? { changed: [step.node] } : { added: [step.add] });
+          }
+        }
         if (deps.bound !== undefined) may(deps.bound, "write");
         return deps.open!(step);
       },
     }),
     abandon: async (input) => {
       const atMs = await deps.now();
+      assertReachHeld();
       const bound = deps.collaboration?.();
       if (bound === undefined) {
         throw createPrologueError("TASKBOARD_NOT_BOUND", "Only a run holding a step can put down a failed step under it; nothing changed.");

@@ -121,7 +121,14 @@ export function childEnvelope(input: {
   // 父亲的有效名单 = 本 Run 真正开着的那些；孩子自己那一步的两件 board 工具由派发者给（父名单里没有也照样进交）。
   const ceiling = [...new Set([...parentTools, ...childBoardTools])];
   const effective = intersectPermissions({
-    parent: { tools: ceiling, network: { model: input.frozen.network.model === true, web: input.frozen.network.web === true } },
+    parent: {
+      tools: ceiling,
+      network: {
+        model: input.frozen.network.model === true,
+        web: input.frozen.network.web === true,
+        ...(input.frozen.network.loopback === true ? { loopback: true } : {}),
+      },
+    },
     requested: request,
     host: ceiling,
     policyAllowed: ceiling,
@@ -167,6 +174,7 @@ export async function openDispatchIntent(input: {
   readonly tools: readonly string[];
   readonly model: string;
   readonly startKey: string;
+  readonly onOpened?: (cell: CollaborationCell) => void;
   readonly collaborationHost?: CollaborationHost;
 }): Promise<CollaborationCell> {
   const cell = await openCollaborationAttempt(
@@ -185,6 +193,7 @@ export async function openDispatchIntent(input: {
       },
     },
   );
+  input.onOpened?.(cell);
   try {
   if (input.collaborationHost !== undefined) {
     const verdict = await input.collaborationHost

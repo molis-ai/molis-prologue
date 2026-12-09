@@ -71,7 +71,11 @@ function childStartInput(parent: FrozenStart, input: {
     ...(parent.askUserReferenceKinds === undefined ? {} : { askUserReferenceKinds: parent.askUserReferenceKinds }),
     ...(input.grantedTools.length === 0 ? {} : { grantedTools: input.grantedTools }),
     ...(input.characterRef === undefined ? {} : { characterRef: input.characterRef }),
-    network: { model: input.permissions.network.model, web: input.permissions.network.web },
+    network: {
+      model: input.permissions.network.model,
+      web: input.permissions.network.web,
+      ...(input.permissions.network.loopback === true ? { loopback: true } : {}),
+    },
     ...(sandbox === undefined ? {} : { sandbox }),
   };
 }
@@ -397,7 +401,11 @@ export function subagentDispatcher(deps: {
           tools: Object.freeze([...effective.tools]),
           // The other narrowing axes: a continuation intersects with these instead of the Runtime's wider defaults.
           envelope: Object.freeze({
-            network: { model: effective.network.model, web: effective.network.web },
+            network: {
+              model: effective.network.model,
+              web: effective.network.web,
+              ...(effective.network.loopback === true ? { loopback: true } : {}),
+            },
             memory: dispatchedMemory,
             mode: request.cacheSafeFork === true ? "plan" : frozen.limits.mode,
             ...(request.cacheSafeFork === true ? { sandbox: "read-only" } : childSandbox === undefined ? {} : { sandbox: childSandbox }),
@@ -437,10 +445,9 @@ export function subagentDispatcher(deps: {
           const startKey = childStartKey(plan.ref.id, step.node);
           let cell: CollaborationCell | undefined;
           const abandon = async (error: unknown): Promise<void> => {
-            if (cell !== undefined) {
-              await settleCollaborationAttempt(plan.boards.store, cell, { refused: isPrologueError(error) ? error.code : "DISPATCH_FAILED" }, await plan.boards.now()).catch(() => undefined);
-            }
-            await step.undo();
+            if (cell === undefined) return;
+            await settleCollaborationAttempt(plan.boards.store, cell, { refused: isPrologueError(error) ? error.code : "DISPATCH_FAILED" }, await plan.boards.now()).catch(() => undefined);
+            await step.undo(cell.binding.generation);
           };
           try {
             cell = await openDispatchIntent({
@@ -458,6 +465,7 @@ export function subagentDispatcher(deps: {
               tools: effective.tools,
               model: start.model,
               startKey,
+              onOpened: (opened) => { cell = opened; },
               ...(deps.collaborationHost === undefined ? {} : { collaborationHost: deps.collaborationHost }),
             });
           } catch (error) {
@@ -518,8 +526,11 @@ export function subagentDispatcher(deps: {
           const generation = (cell as CollaborationCell).binding.generation;
           plan.boards.store.assertScope(plan.ref, { node: step.node, generation });
           // Dispatched holding no step: the root of the child's authority is the board this run is bound to.
+          // Holding a step: record the parent step & generation so a later board-open on the parent does not re-root this child.
           let authority: SubagentAuthority = Object.freeze({ board: plan.ref, node: step.node, generation,
-            ...(plan.scope === undefined ? { fromBoard: true as const } : {}) });
+            ...(plan.scope === undefined
+              ? { fromBoard: true as const }
+              : { parentNode: plan.scope.node, parentGeneration: plan.scope.generation }) });
           dispatchedHere = true;
 
           /*

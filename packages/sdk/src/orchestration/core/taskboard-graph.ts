@@ -24,7 +24,9 @@ export const prune = (held: Held, watched: ReadonlySet<string> = new Set()): rea
       waitedOn.add(node.id);
     }
   }
-  const finished = nodes.filter((node) => isTerminal(node.state) && !waitedOn.has(node.id) && !watched.has(node.id));
+  const hasActiveAttempt = (node: TaskNode): boolean =>
+    node.attempts.some((one) => one.state === "dispatching" || one.state === "running" || one.state === "needs-reconciliation");
+  const finished = nodes.filter((node) => isTerminal(node.state) && !waitedOn.has(node.id) && !watched.has(node.id) && !hasActiveAttempt(node));
   const drop = new Set(finished.slice(0, Math.max(0, finished.length - held.keepFinished)).map((node) => node.id));
   if (drop.size < 1) return [];
   held.order = held.order.filter((id) => !drop.has(id));
@@ -97,16 +99,18 @@ export const draftOf = (held: Held): Held => ({
  * 挪出 `needs-reconciliation`、等待落定、接续起完或退回。没做完但没在跑的步骤不挡——删板就是不要它们了；只停在 `eligible`
  * 的接续也不挡，没有人在起它。只读。
  */
-export const assertRemovable = (held: Held): void => {
+export const assertRemovable = (held: Held, watched: ReadonlySet<string> = new Set()): void => {
   const nodes = held.order.map((id) => held.nodes.get(id) as TaskNode);
   const named = (pick: (node: TaskNode) => boolean): string => nodes.filter(pick).map((node) => node.id).join(", ");
   const running = named((node) => node.attempts.some((one) => one.state === "dispatching" || one.state === "running"));
   const unknown = named((node) => node.state === "needs-reconciliation");
   const waiting = named((node) => node.wait !== undefined || node.continuation?.state === "claimed");
+  const watchedNames = [...watched].join(", ");
   const why = running !== "" ? `a run is still working on ${running}`
     : unknown !== "" ? `the outcome on ${unknown} is not known yet; settle it first`
       : waiting !== "" ? `${waiting} still wait(s) or go(es) on from a wait`
-        : undefined;
+        : watchedNames !== "" ? `another wait is still watching ${watchedNames} on it`
+          : undefined;
   if (why !== undefined) throw createPrologueError("TASKBOARD_CONFLICT", `That board cannot be removed: ${why}. Nothing changed.`);
 };
 export const checkScope = (held: Held, at: BoardScope | undefined): void => {

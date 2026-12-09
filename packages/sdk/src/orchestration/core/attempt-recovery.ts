@@ -96,15 +96,24 @@ interface AttemptRecoveryInput {
 
 const finished = (state: TaskNode["state"]): boolean => state === "succeeded" || state === "failed" || state === "cancelled";
 
-/** 孩子没做完的步骤交还派出方（父步骤的负责人会话）；不满足规则就不动。 */
-async function handBack(boards: RunBoard, ref: ExactRef<"task-board">, nodeId: string, attempt: NodeAttempt, nowMs: number): Promise<void> {
+/** 孩子没做完的步骤交还派出方（父步骤的负责人会话，或顶层子步骤的 `attempt.origin.session`）；不满足规则就不动。 */
+async function handBack(
+  boards: RunBoard,
+  ref: ExactRef<"task-board">,
+  nodeId: string,
+  attempt: NodeAttempt,
+  nowMs: number,
+  subagents?: Pick<SubagentRegistry, "list" | "recordAuthority">,
+): Promise<void> {
   const board = boards.get(ref);
   const node = board.nodes.find((one) => one.id === nodeId);
-  if (node === undefined || finished(node.state) || node.parent === undefined) return;
+  if (node === undefined || finished(node.state)) return;
   if (node.assignee?.kind !== "session" || node.assignee.id !== attempt.session.id) return;
-  const holder = board.nodes.find((one) => one.id === node.parent)?.assignee;
+  const holder = node.parent === undefined
+    ? attempt.origin?.session
+    : board.nodes.find((one) => one.id === node.parent)?.assignee;
   if (holder?.kind !== "session" || holder.id === attempt.session.id) return;
-  await boards.handOver({
+  const committed = await boards.handOver({
     ref,
     nodeId,
     from: node.assignee,
@@ -112,6 +121,15 @@ async function handBack(boards: RunBoard, ref: ExactRef<"task-board">, nodeId: s
     note: "the run holding this step did not survive a restart; it is back with the one that dispatched it",
     atMs: nowMs,
   });
+  const generation = committed.nodes.find((one) => one.id === nodeId)?.generation;
+  if (generation !== undefined && subagents !== undefined) {
+    const child = subagents.list().find(
+      (one) => one.session.id === attempt.session.id && one.authority?.board.id === ref.id && one.authority.node === nodeId,
+    );
+    if (child?.authority !== undefined && holder.id === child.parentSession.id) {
+      subagents.recordAuthority(child.ref, { ...child.authority, generation });
+    }
+  }
 }
 
 /**
@@ -126,6 +144,7 @@ export async function closeInterruptedAttempt(
   attempt: NodeAttempt,
   nowMs: number,
   unknownWrites: UnknownWritesCheck,
+  subagents?: Pick<SubagentRegistry, "list" | "recordAuthority">,
 ): Promise<void> {
   const node = boards.get(ref).nodes.find((one) => one.id === nodeId);
   // 上一次恢复已经把节点转进对账、尝试还没收就断了：这一次跟着节点收，不因此刻的判断翻转把两边收得对不上。
@@ -135,7 +154,7 @@ export async function closeInterruptedAttempt(
   if (node?.state === "running") {
     await boards.transition({ ref, nodeId, to });
   }
-  if (!held) await handBack(boards, ref, nodeId, attempt, nowMs);
+  if (!held) await handBack(boards, ref, nodeId, attempt, nowMs, subagents);
   await boards.settleAttempt({ ref, nodeId, attemptId: attempt.id, state: held ? "needs-reconciliation" : "settled", reason: { code: "RUN_INTERRUPTED" }, atMs: nowMs });
 }
 
@@ -152,12 +171,13 @@ async function closeEndedAttempt(
   attempt: NodeAttempt,
   nowMs: number,
   unknownWrites: UnknownWritesCheck,
+  subagents?: Pick<SubagentRegistry, "list" | "recordAuthority">,
 ): Promise<void> {
   const node = boards.get(ref).nodes.find((one) => one.id === nodeId);
   const held = node?.state === "needs-reconciliation" ||
     (attempt.run !== undefined && unknownWrites({ session: attempt.session.id, run: attempt.run.id }));
   if (!held) {
-    await handBack(boards, ref, nodeId, attempt, nowMs);
+    await handBack(boards, ref, nodeId, attempt, nowMs, subagents);
     await boards.settleAttempt({ ref, nodeId, attemptId: attempt.id, state: "settled", atMs: nowMs });
     return;
   }
@@ -184,7 +204,7 @@ async function recoverBoard(input: AttemptRecoveryInput, ref: ExactRef<"task-boa
       try {
         if (seen.state === "dispatching") {
           // Cut off before the child's run was out: nothing ran; the one that dispatched it may dispatch again under the same key.
-          await handBack(boards, ref, start.id, seen, nowMs);
+          await handBack(boards, ref, start.id, seen, nowMs, input.subagents);
           await settle("refused", "DISPATCH_INTERRUPTED", "never started; dispatch again under the same key");
         } else if (seen.run === undefined || input.parkedRunIds?.has(seen.run.id) === true) {
           continue;
@@ -196,9 +216,9 @@ async function recoverBoard(input: AttemptRecoveryInput, ref: ExactRef<"task-boa
             code: "RECOVERY_UNKNOWN",
           });
         } else if (unfinishedRunIds.has(seen.run.id)) {
-          await closeInterruptedAttempt(boards, ref, start.id, seen, nowMs, input.unknownWrites);
+          await closeInterruptedAttempt(boards, ref, start.id, seen, nowMs, input.unknownWrites, input.subagents);
         } else {
-          await closeEndedAttempt(boards, ref, start.id, seen, nowMs, input.unknownWrites);
+          await closeEndedAttempt(boards, ref, start.id, seen, nowMs, input.unknownWrites, input.subagents);
         }
       } catch (error) {
         input.ledgerFailures.push({

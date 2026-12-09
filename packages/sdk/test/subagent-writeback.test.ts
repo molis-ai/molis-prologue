@@ -955,12 +955,22 @@ describe("subagent-continuation-safety", () => {
   });
 
   describe("续跑的收窄面", () => {
-    it("**宽一维就拒**：模式、沙箱、记忆都不许比派出时宽；预算、挂载可为新一跑重设", { timeout: 30_000 }, async () => {
-      const ctx = await setup([dispatch({ instruction: "read a", idempotencyKey: "c1", tools: ["read"] }), says("first"), says("again")]);
+    it("**宽一维就拒**：模式、沙箱、记忆都不许比派出时宽；收窄至 read-only、预算、挂载可为新一跑重设", { timeout: 30_000 }, async () => {
+      const ctx = await setup([
+        dispatch({ instruction: "read a", idempotencyKey: "c1", tools: ["read"] }),
+        says("first"),
+        says("parent-1-done"),
+        says("narrowed"),
+        says("again"),
+        dispatch({ instruction: "ro child", idempotencyKey: "c2", tools: ["read"] }),
+        says("ro-first"),
+        says("parent-2-done"),
+      ]);
       const child = await ctx.dispatchChild();
       const model = ctx.model;
       const attempt = (agent: Record<string, unknown>) => ctx.runtime.subagents.continue({ child: child.ref, start: { ...model, messages: [{ role: "user", text: "x" }] }, agent: { mode: "build", ...agent } as never });
-      await expect(attempt({ mode: "read-only" })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
+      // build → read-only 是收窄（V-P1-01），应当放行；未知/已移除模式仍拒。
+      await expect(attempt({ mode: "ask" })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
       await expect(attempt({ mode: "build", sandbox: "danger-full-access" })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
       // 记忆不比派出时宽：派出时不读，续跑点名要读或要写都是扩权。
       await expect(attempt({ idempotencyKey: "mem", mode: "build", memory: { recall: true, write: false } })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
@@ -968,9 +978,23 @@ describe("subagent-continuation-safety", () => {
       // Guardrails and the working directory stay as dispatched.
       await expect(attempt({ mode: "build", guardrailNames: [] })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
       await expect(attempt({ mode: "build", workingDirectory: "src" })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
+      const narrowed = await attempt({ idempotencyKey: "narrow-ro", mode: "read-only" });
+      await finished(narrowed.run);
+      for (let i = 0; i < 200 && ctx.runtime.subagents.get(child.ref)?.state === "running"; i += 1) await new Promise(r => setTimeout(r, 5));
       // Budget and mounts belong to the new attempt (App-trusted); its own start clamps them.
       const renewed = await attempt({ idempotencyKey: "renewed", mode: "build", budget: { maxTurns: 3 }, mount: { sources: [], artifacts: [] } });
       await finished(renewed.run);
+      // 派出为 read-only 的孩子不能扩权续跑为 build。
+      const { run: roParent } = await ctx.runtime.startAgentRun({
+        session: ctx.session, rootRef: ctx.grant.ref, collaboration: ctx.collaboration, start: ctx.start,
+        agent: { idempotencyKey: `p-ro-${Math.random()}`, mode: "read-only", toolNames: ["read", "dispatch-subagent"] },
+      });
+      await finished(roParent);
+      const roChild = ctx.runtime.subagents.list().find((one) => one.key.endsWith("c2"))!;
+      for (let i = 0; i < 200 && ctx.runtime.subagents.get(roChild.ref)?.state === "running"; i += 1) await new Promise(r => setTimeout(r, 5));
+      await expect(ctx.runtime.subagents.continue({
+        child: roChild.ref, start: { ...model, messages: [{ role: "user", text: "x" }] }, agent: { idempotencyKey: "widen-build", mode: "build" },
+      })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
       await ctx.runtime.shutdown();
     });
   });
