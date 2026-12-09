@@ -9,7 +9,7 @@
 
 | 仓库 | 当前 `main` | Open PR / 工作区 | 说明 |
 | :--- | :--- | :--- | :--- |
-| **`molis-prologue`** | **`8993ecd15`**（PR `#242` Wave 1，99 文件 `+9,684 / -1,145`，4/4 CI PASS） | 除本交接 PR 外 0 Open PR；仓内遗留 **45 个历史 `.claude/worktrees/*`** 待清理 | Wave 1 零破坏止血与真 Host 测试已全部合入 `main` |
+| **`molis-prologue`** | **`8993ecd15`**（PR `#242` Wave 1，99 文件 `+9,684 / -1,145`，4/4 CI PASS） | 除本交接 PR 外 0 Open PR | Wave 1 零破坏止血与真 Host 测试已全部合入 `main` |
 | **`molis-work`** | **`377e2b9a1a`**（`#2779` 113.3 裁定） | 113.3 收尾全在 Work 侧，零 Prologue 冻结 | `vendor/prologue-sdk/` 仍锁在 **`cd6db35d22`**（Prologue `#240`，2026-12-06 打包），**尚未吃进 `#241` + `#242`** |
 
 ---
@@ -78,7 +78,7 @@ for i in {1..5}; do cargo test --manifest-path crates/Cargo.toml --package prolo
 ## 四、后续工作路线图（Phase 0 通过后按序推进）
 
 ### 阶段 0.5：仓库卫生与活文档对齐（低风险小 PR）
-1. 清理 45 个遗留 `.claude/worktrees/*`（先确认 0 脏改动再 unlock/remove）与历史 squash-merged 过期本地分支。
+1. 清理历史 squash-merged 过期远端/本地旧分支（如有残留）。
 2. 如 Phase 0 复现 [`crates/prologue-host-tauri/tests/lease.rs`](../../crates/prologue-host-tauri/tests/lease.rs) `:584` 时序抖动，改为确定性同步原语加固。
 3. 同步 16+ 处文档状态漂移：更新 [`taskboard-refactor.md`](./taskboard-refactor.md)（标记 `T1–T6` 已完成）、[`harness-optimization-plan.md`](./harness-optimization-plan.md)（补记 T6 `#229`、Wave 1 `#242`、C4 `MemoryMeta.appliesWhen` 与 C6 `PLAN_INVALID`/`PLAN_NOT_CONFIRMED`）、[`slimming-batch-113.md`](./slimming-batch-113.md) 以及 `composition`/`observability`/`effect-policy`/`hooks` README 与公开 JSDoc。
 
