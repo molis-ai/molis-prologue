@@ -2222,6 +2222,7 @@ export interface SystemToolInput {
     }>;
     readonly webSearch?: (input: {
         readonly query: string;
+        readonly signal?: AbortSignal;
         readonly limit?: number;
         readonly includeDomains?: readonly string[];
         readonly excludeDomains?: readonly string[];
@@ -5736,6 +5737,7 @@ export interface ModelNetworkPort {
 
 host/core/contract.d.ts :: ModelNetworkPrepareInput
 export interface ModelNetworkPrepareInput {
+    readonly addressPolicy?: NetworkAddressPolicy;
     readonly imageDownloadOf?: ModelNetworkHandle;
     readonly maxResponseBytes?: number;
     readonly channel: NetworkChannel;
@@ -5977,6 +5979,7 @@ export interface WorkspaceGrant {
     readonly ref: ExactRef<"authorized-root">;
     readonly displayName: string;
     readonly durableKey?: string;
+    readonly leaseKey?: string;
 }
 
 host/core/contract.d.ts :: WorkspaceMatch
@@ -5989,6 +5992,12 @@ export interface WorkspaceMatch {
 host/core/contract.d.ts :: WorkspaceWatch
 export interface WorkspaceWatch {
     close(): Promise<void>;
+}
+
+host/core/network-guard.d.ts :: NetworkAddressPolicy
+export interface NetworkAddressPolicy {
+    readonly loopback: boolean;
+    readonly privateNetwork: boolean;
 }
 
 host/core/network-guard.d.ts :: NetworkAllowance
@@ -14603,6 +14612,7 @@ export interface AuthorizedRoot {
     readonly ref: ExactRef<"authorized-root">;
     readonly displayName: string;
     readonly durableKey?: string;
+    readonly leaseKey?: string;
     readonly posture: SandboxPosture;
     readonly workingDirectory: string;
     readonly ignoreLines: readonly string[];

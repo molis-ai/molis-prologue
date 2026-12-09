@@ -30,7 +30,7 @@ import {
   assertIntentUnchanged,
   fillSkillBody,
   prepareSkillIntent,
-  runRecipe,
+  runScopedRecipe,
   type RecipeStep,
   type SkillInvocationMode,
   type SkillInvocationSource,
@@ -709,11 +709,11 @@ export function skillInvoker(deps: {
        * 配方的某一步点了这一轮不给的工具时，`runRecipe` 在跑第一步
        * 之前整份拒绝——不跑一半再停。
        */
-      const done = await runRecipe({
+      const done = await runScopedRecipe({
         recipe: manifest.recipe,
         allowed: intent.tools,
         run: (step) => deps.runRecipeStep!(step, request),
-      });
+      }, request.signal);
       const lines = done.steps.map((one) =>
         one.state === "succeeded"
           ? `${one.stepId}: ${one.text}`

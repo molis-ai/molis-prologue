@@ -131,9 +131,10 @@ use prologue_host_contract::{
     EgressProxy, EnterpriseNetworkDeclaration, ExactRef, HandshakeReceipt, HostCapabilityManifest,
     HostCapabilityState, HostCapabilityTable, HostError, HostErrorDetail,
     MAX_RESPONSE_CONTENT_TYPE_CHARS, MAX_RESPONSE_SESSION_ID_CHARS, ModelAuthScheme,
-    ModelNetworkHandle, ModelNetworkInspect, ModelNetworkMethod, ModelNetworkPrepareRequest,
-    ModelNetworkResponseInfo, NetworkChannel, PROVIDER_REJECTION_READ_BYTES, ProtocolVersion,
-    ProviderReason, REASON_READ_STATUSES, StorageBatchItem, classify_provider_rejection,
+    ModelNetworkHandle, ModelNetworkInspect, ModelNetworkMethod, ModelNetworkPrepareReceipt,
+    ModelNetworkPrepareRequest, ModelNetworkResponseInfo, NetworkChannel,
+    PROVIDER_REJECTION_READ_BYTES, ProtocolVersion, ProviderReason, REASON_READ_STATUSES,
+    StorageBatchItem, classify_provider_rejection,
 };
 
 mod workspace;
@@ -1212,8 +1213,9 @@ async fn credential_inspect(
 async fn model_network_prepare(
     request: ModelNetworkPrepareRequest,
     state: State<'_, HostState>,
-) -> Result<ModelNetworkHandle, HostError> {
+) -> Result<ModelNetworkPrepareReceipt, HostError> {
     let ModelNetworkPrepareRequest {
+        address_policy,
         channel,
         endpoint,
         credential_ref,
@@ -1241,7 +1243,10 @@ async fn model_network_prepare(
         ));
     }
     // 网页通道不吃回环开关（113-7 R4-01）：地址闸按关着算。
-    let allowance = allowance.for_channel(channel);
+    let mut allowance = allowance.for_channel(channel);
+    // Native Host always denies LAN targets. A caller can additionally exclude loopback.
+    let call_loopback = address_policy.as_ref().is_none_or(|policy| policy.loopback);
+    allowance.loopback &= call_loopback;
     let method = method.unwrap_or(ModelNetworkMethod::Post);
     match (method, channel) {
         (ModelNetworkMethod::Post, _) | (ModelNetworkMethod::Delete, NetworkChannel::Mcp) => {}
@@ -1425,7 +1430,11 @@ async fn model_network_prepare(
             channel,
             max_response_bytes,
             image_download: download_origin.is_some(),
-            loopback_allowed: target_allowance.loopback,
+            loopback_allowed: if download_origin.is_some() {
+                target_allowance.loopback
+            } else {
+                call_loopback
+            },
             status: "prepared".to_string(),
             dispatched: false,
             retry: RetryVerdict::default(),
@@ -1439,7 +1448,10 @@ async fn model_network_prepare(
         },
         now_ms,
     );
-    Ok(ModelNetworkHandle { id })
+    Ok(ModelNetworkPrepareReceipt {
+        id,
+        address_policy_applied: address_policy.map(|_| true),
+    })
 }
 
 #[derive(serde::Serialize)]
@@ -1585,7 +1597,8 @@ async fn model_network_execute(
             ));
         }
         // 网页通道不吃回环开关（113-7 R4-01）：每一跳的地址闸都按关着算。
-        let current = current.for_channel(channel);
+        let mut current = current.for_channel(channel);
+        current.loopback &= loopback_allowed;
         // 每一跳的地址闸口径。改图下载只许回到准备时核过的那一个回环来源（原模型来源），
         // **按来源判，不按名字**：同一台机器上别的端口、解析到 127.0.0.1 的别的名字都不是它。
         let allowance_for = |origin: &str| {

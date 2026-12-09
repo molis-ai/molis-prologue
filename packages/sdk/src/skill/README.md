@@ -45,6 +45,7 @@
 - `core/definition.ts` — **只留最新版**的登记：身份就是唯一 `id`，同 `id` 再登记就原地覆盖、保存即生效；形状由 `recipe` 是否存在推出（有配方 = `bounded`）；`SkillResource.kind` 是可选自由标签；缺能力的不进本轮目录，其余全部可发现；注销或覆盖只影响之后的解析，**进行中的 Run 握着派出时冻住的那一份**。`SkillRegistry.snapshot()` 提供包含嵌套参数、配方、工具需求和来源的隔离定义；composition 在启动时取一次，目录、绑定检查、调用和提醒共享它，后续根信任仍实时检查。
 - `core/discovery.ts` — 扫约定目录。**这个模块的入口只有一个「读文件」的 Port**，结构上就没有跑 payload 的可能——挡住「发现时把脚本跑一遍」最可靠的办法是不给它这个能力。目录只有名字和一句说明，正文经资源引用。
 - `core/invoke.ts` — 准备意图 + 接受前复验指纹。**权限岛温和求交，只收窄**：清单里有、这一跑没有的工具就是不给；缺密钥在准备阶段就说，**不到对话里去要**——「配好了没有」按凭据**名字**答：Runtime 记下经 `runtime.credentials` 写入 / 替换 / 查看过的标签，用到时再向 Host `inspectCredential` 核一次状态，明文从不经过 JS（113-7 `OM-C05`；Host 没有列凭据的口，重启后要 App 再 `inspect` 或写一次才认得）。有配方的技能点了 `fork` 也就地跑完（回执 `mode: "inline"`），不再报 `RECIPE_NO_EXPANSION`。`fillSkillBody` 字符串原样填、其余按 JSON；有 schema 先校验、只认声明过的名字为占位；无 schema 也收参数，但只进 `$ARGUMENTS`。回执带 `contentFingerprint`，说清跑的是哪一份内容。
+- 有限配方在某一步取消、或已派出的写结果未知时停止，错误保留原码，带上前面成功步骤的编号、工具名与脱敏回执摘要；仅已核实的未知写进入对账。
 - `core/install.ts` — 装包：来源说明符只守注入；扫描命中进安装结果的 `warnings`，不拒装。
 - `plugin/git.ts` — 默认取包器，经 `SkillFetchPort` 读取或派出所需 Host 操作；包公开 factory/type 的补充合同见 [skill-fetcher-entry.md](../../../../docs/slices/skill-fetcher-entry.md)。
 

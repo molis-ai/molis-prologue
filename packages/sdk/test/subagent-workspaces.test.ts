@@ -260,9 +260,6 @@ describe("subagent-workspaces", () => {
         secret: { plaintext: new TextEncoder().encode("sk-x") },
       });
       const parent = await runtime.workspace.authorize({ path: "/project" });
-      // Memory Host aliases every authorize to the same root, so required
-      // workspaces cannot include the parent. Use requireWorkspace false +
-      // explicit missing id via a second run below.
       const missing = await runtime.startAgentRun({
         ...(await bound(runtime)),
         rootRef: parent.ref,

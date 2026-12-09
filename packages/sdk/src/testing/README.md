@@ -30,7 +30,7 @@
 
 下面是 `testing` 旧实现提炼出来的机制。**这是行为参考，不是本模块的规格，也不是待办清单。** 现役该有什么只看需求分册的完成门；这一节用来开工时知道该去 `Archive/` 看什么、当年踩过哪些坑。
 
-- **内存 Host。** 实现握手、时钟、原子存储、授权根等，数据在进程里。fault-host 按脚本在这些口上制造失败。
+- **内存 Host。** 实现握手、时钟、原子存储、授权根等，数据在进程里。fault-host 按脚本在这些口上制造失败。 每次授权签发当前 Host 实例独有的句柄；同一虚拟路径的默认权限标识、租约标识可重复派生。`files` 提供该实例共享的一份内存夹具，验证真实目录隔离或磁盘持久化需使用磁盘 Host。
 - **假时间。** virtual-clock 让测试把墙钟拨到想测的那一刻，不用真等。
 - **假的人机和工具。** mock HITL、mock-tool-runtime、mock-authorized-root、mock-effect-ledger。用来测「等人拍板」和「副作用记账」。
 - **拼输入。** agent-input-builder、resolution-fixtures 之类，把一次 start/continue 的输入摆对。

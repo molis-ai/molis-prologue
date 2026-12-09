@@ -91,6 +91,32 @@ describe("Tauri adapter：线上的形状照原生那侧报的读", () => {
     },
   });
 
+  it("requires native acknowledgement only when a request carries address restrictions", async () => {
+    const host = createTauriHost();
+    const input = { channel: "mcp" as const, authScheme: "none" as const, endpoint: "https://login.example/token", body: new Uint8Array(), timeoutMs: 500 };
+    const addressPolicy = { loopback: false, privateNetwork: false };
+    invoke.mockResolvedValueOnce({ id: "scoped", addressPolicyApplied: true });
+    await expect(host.prepareModelNetwork({ ...input, addressPolicy })).resolves.toEqual({ id: "scoped" });
+    expect(invoke).toHaveBeenLastCalledWith("plugin:prologue-host-tauri|model_network_prepare", {
+      request: expect.objectContaining({ addressPolicy }),
+    });
+
+    invoke.mockResolvedValueOnce({ id: "older-shell" }).mockResolvedValueOnce(undefined);
+    await expect(host.prepareModelNetwork({ ...input, addressPolicy })).rejects.toMatchObject({ code: "HOST_CAPABILITY_MISSING" });
+    expect(invoke).toHaveBeenLastCalledWith("plugin:prologue-host-tauri|model_network_cancel", { handle: { id: "older-shell" } });
+
+    invoke.mockResolvedValueOnce({ id: "ordinary" });
+    await expect(host.prepareModelNetwork(input)).resolves.toEqual({ id: "ordinary" });
+  });
+
+  it("授权回执保留单次句柄、调用方的权限 id 和物理目录的租约标识", async () => {
+    const grant = { ref: root, displayName: "notes", durableKey: "notes-policy", leaseKey: "root-canonical" };
+    invoke.mockResolvedValueOnce(grant);
+    const received = await createTauriHost().authorizeRoot({ path: "/notes", id: "notes-policy" });
+    expect(received).toEqual(grant);
+    expect(invoke).toHaveBeenCalledWith("plugin:prologue-host-tauri|workspace_authorize", { path: "/notes", id: "notes-policy" });
+  });
+
   it("握手里的出网声明和 detached 来自原生那侧，不在 JS 里写死", async () => {
     invoke.mockResolvedValueOnce(receipt({ enterpriseNetwork: { proxy: "system", trust: "bundled+extra" }, detached: true }));
     const shook = await createTauriHost().handshake({ app: { appId: "a", appVersion: "1" } });

@@ -45,6 +45,8 @@
 
 ## 已有 Host 授权接入合同
 
+`workspace.authorize` 每次返回独立的授权句柄。同一物理目录可以同时有只读和可写两份授权。`durableKey` 用于持久路径权限，可由 App 指定；Host 从规范根路径派生 `leaseKey`，同目录的补丁、删除和移动以它和相对路径申请写入租约。App 跨入口交接授权时传递完整的 Host 回执。
+
 `workspace.adopt(grant, options?)` 只接 Host 签发的不透明授权；先由同一 Host 核验可用，再复用 authorize 的忽略规则、档位、工作目录和未信任初始化。失败不登记，输入副本固定。原生消费入口与完成门见 [补充合同](../../../../docs/slices/host-grant-adoption.md)。不新增阈值或默认授权。
 
 ## Checkpoint ownership across Host restarts

@@ -189,7 +189,7 @@ export function attachPatchMutations(
          * App 配了 `leaseWaitMs` 就登记排队、轮到再写：排队解决的是
          * 「瞬时撞上」，不是「合并冲突」——等到之后 Host 仍核基础内容。
          */
-        const leaseRootKey = input.root.durableKey ?? rootRef.id;
+        const leaseRootKey = input.root.leaseKey ?? input.root.durableKey ?? rootRef.id;
         const resource = `patch:${leaseRootKey}:${plan.path}`;
         const lease =
           leaseWaitMs > 0
@@ -296,7 +296,7 @@ async function changePathMutation(
   let receipt: PathChangeReceipt | undefined;
   await runQueued(0, async () => {
     const acquired: string[] = [];
-    const leaseRootKey = input.root.durableKey ?? rootRef.id;
+    const leaseRootKey = input.root.leaseKey ?? input.root.durableKey ?? rootRef.id;
     try {
       for (const targetPath of lockedPaths) {
         const resource = `patch:${leaseRootKey}:${targetPath}`;

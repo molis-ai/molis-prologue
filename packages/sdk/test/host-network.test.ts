@@ -303,6 +303,24 @@ describe("Node Host：App 点名的局域网模型服务（D-19）", () => {
     await expect(host.prepareModelNetwork(request)).resolves.toBeDefined();
   });
 
+  it("同一台已授权局域网服务仍受单次请求地址配置限制", async () => {
+    const host = createNodeHost({ storageRoot: mkdtempSync(join(tmpdir(), "lan-host-")), ...options(["ollama.lan"]) });
+    try {
+      await host.allowNetwork({ mcp: true });
+      const token = { ...request, channel: "mcp" as const, endpoint: "https://ollama.lan/token" };
+      await expect(host.prepareModelNetwork({
+        ...token, addressPolicy: { loopback: false, privateNetwork: false },
+      })).rejects.toMatchObject({ code: "NETWORK_TARGET_DENIED" });
+      const handle = await host.prepareModelNetwork({
+        ...token, addressPolicy: { loopback: false, privateNetwork: true },
+      });
+      await host.cancelModelNetwork(handle);
+      expect(await host.inspectModelNetwork(handle)).toMatchObject({ status: "cancelled", dispatched: false });
+    } finally {
+      await host.closeStorage();
+    }
+  });
+
   it("没点名：私网照旧拒（带着钥匙也一样），一个字节都不发", async () => {
     const host = createNodeHost({ storageRoot: mkdtempSync(join(tmpdir(), "lan-host-")), ...options() });
     await host.allowNetwork({ model: true });

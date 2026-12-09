@@ -50,7 +50,8 @@ export interface EffectScopeAuthority {
   readonly active: () => boolean;
 }
 
-const dispatchObservers = new WeakMap<EffectChain, Set<(id: string, entry: Held) => void>>();
+// Scoped facades retain the same ledger reader while overriding prepare and dispatch.
+const dispatchObservers = new WeakMap<EffectChain["get"], Set<(id: string, entry: Held) => void>>();
 
 /**
  * Internal helper for `ToolInvoker`: observe non-read effects that enter `dispatching` on this chain
@@ -61,7 +62,7 @@ export function observeDispatchedWrites(
   chain: EffectChain,
   match?: (origin: EffectOrigin | undefined) => boolean,
 ): { readonly hasUnknownOutcome: () => boolean; readonly dispose: () => void } {
-  const listeners = dispatchObservers.get(chain);
+  const listeners = dispatchObservers.get(chain.get);
   if (listeners === undefined) {
     return { hasUnknownOutcome: () => false, dispose: () => undefined };
   }
@@ -1524,6 +1525,6 @@ export function createEffectChain(input: {
       });
     },
   };
-  dispatchObservers.set(chain, dispatchListeners);
+  dispatchObservers.set(chain.get, dispatchListeners);
   return chain;
 }

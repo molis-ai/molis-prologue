@@ -1,7 +1,7 @@
 import { createServer, type RequestListener, type Server } from "node:http";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -16,6 +16,7 @@ import {
 import { createNodeHost, createNodeMcpAuthPort } from "../src/node.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { isNamedCommand, readOnlyArgv } from "../src/workspace/core/mutate-contract.js";
+import type { ModelNetworkPort, ModelNetworkPrepareInput } from "../src/host/core/index.js";
 import { postOAuthForm } from "../src/mcp/plugin/oauth-node.js";
 import { startAuthorization } from "../src/mcp/core/auth.js";
 import { createNodeLeases } from "../src/host/plugin/node-lease.js";
@@ -158,6 +159,35 @@ describe("V-P0-06 (Guardrail #1 / TS-19): read-only diagnostic commands & git ha
 });
 
 describe("V-P0-01 (Guardrail #3 / TS-20): OAuth honors host & allowedPrivateHosts and respects loopback: false", () => {
+  it("forwards the token endpoint’s effective address policy to the Host", async () => {
+    const requests: ModelNetworkPrepareInput[] = [];
+    const host: ModelNetworkPort = {
+      async prepareModelNetwork(input) {
+        requests.push(input);
+        return { id: "token-call" };
+      },
+      async executeModelNetwork(input) {
+        input.onResponse?.({ status: 200 });
+        input.onFrame('{"access_token":"example"}');
+        return "completed";
+      },
+      async cancelModelNetwork() {},
+      async inspectModelNetwork() { return { status: "completed", dispatched: true, retryable: false, retryAfterMs: undefined }; },
+    };
+    const options = { host, loopback: false, allowedPrivateHosts: ["login.corp.example:8443", "localhost:8080"] };
+    const form = { grant_type: "authorization_code" };
+    await postOAuthForm("https://login.corp.example:8443/token", form, 500, undefined, options);
+    await postOAuthForm("https://login.corp.example/token", form, 500, undefined, options);
+    await postOAuthForm("http://localhost:8080/token", form, 500, undefined, options);
+    await postOAuthForm("https://public.example/token", form, 500, undefined, { host });
+    expect(requests.map(request => request.addressPolicy)).toEqual([
+      { loopback: false, privateNetwork: true },
+      { loopback: false, privateNetwork: false },
+      { loopback: true, privateNetwork: true },
+      { loopback: false, privateNetwork: true },
+    ]);
+  });
+
   it("allows http:/https: authorizationEndpoint, blocks javascript:/file:/data:, honors host & allowedPrivateHosts, and refuses redirects", async () => {
     let seq = 0;
     const baseAuth = {
@@ -402,7 +432,8 @@ describe("V-P0-05 + RT-NEW-01 (TS-23): fresh root handle + stable durableKey, cr
     const hostB = createNodeHost({ storageRoot: sharedStore });
     try {
       const grantA = await hostA.authorizeRoot({ path: rootDir });
-      const grantB = await hostB.authorizeRoot({ path: rootDir });
+      const caseAlias = join(dirname(rootDir), basename(rootDir).toUpperCase());
+      const grantB = await hostB.authorizeRoot({ path: existsSync(caseAlias) ? caseAlias : rootDir });
       // Fresh capability handles never collide or resurrect across restarts.
       expect(grantA.ref.id).not.toBe(grantB.ref.id);
       // Durable keys match deterministically across processes & restarts.
@@ -416,9 +447,14 @@ describe("V-P0-05 + RT-NEW-01 (TS-23): fresh root handle + stable durableKey, cr
 
       const mem = createMemoryHost();
       const memExplicit = await mem.authorizeRoot({ path: "/proj", id: "mem-root-1" });
-      expect(memExplicit.ref.id).toBe("root-1");
+      const memAuto = await mem.authorizeRoot({ path: "/proj" });
+      const memRestarted = await createMemoryHost().authorizeRoot({ path: "/proj" });
+      expect(new Set([memAuto.ref.id, memExplicit.ref.id, memRestarted.ref.id]).size).toBe(3);
       expect(memExplicit.durableKey).toBe("mem-root-1");
-      expect((await mem.authorizeRoot({ path: "/proj" })).durableKey).toBe("root-1");
+      expect(memAuto.durableKey).toBeDefined();
+      expect(memRestarted.durableKey).toBe(memAuto.durableKey);
+      expect(memExplicit.leaseKey).toBe(memAuto.leaseKey);
+      expect((await mem.authorizeRoot({ path: "/other" })).leaseKey).not.toBe(memAuto.leaseKey);
 
       // Double authorize on the SAME runtime with read-only then workspace-write must NEVER overwrite read-only posture!
       const runtime = await createRuntime({
@@ -430,17 +466,19 @@ describe("V-P0-05 + RT-NEW-01 (TS-23): fresh root handle + stable durableKey, cr
       });
       try {
         const readOnlyWs = await runtime.workspace.authorize({ path: rootDir, posture: "read-only" });
-        const writableWs = await runtime.workspace.authorize({ path: rootDir, posture: "workspace-write" });
+        const writableWs = await runtime.workspace.adopt(explicit, { posture: "workspace-write" });
         expect(readOnlyWs.ref.id).not.toBe(writableWs.ref.id);
-        expect(readOnlyWs.durableKey).toBe(writableWs.durableKey);
+        expect(readOnlyWs.durableKey).not.toBe(writableWs.durableKey);
+        expect(writableWs.leaseKey).toBe(grantB.leaseKey);
         expect(runtime.workspace.canWrite(readOnlyWs.ref, "a.txt")).toBe(false);
         expect(runtime.workspace.canWrite(writableWs.ref, "a.txt")).toBe(true);
 
-        // Cross-process / cross-Host lease collision: hostB holds `patch:${durableKey}:dest.txt`,
-        // blocking runtime on hostA from moving `a.txt -> dest.txt`!
+        // Host B's default grant and Host A's explicit permission id must share the write queue.
         const mutator = runtime.createMutator({ rootRef: writableWs.ref, mode: "build" });
-        const heldDest = await hostB.acquireLease({ resource: `patch:${writableWs.durableKey!}:dest.txt`, ttlMs: 10_000 });
+        const plan = await mutator.preparePatch({ path: "dest.txt", nextText: "patch\n" });
+        const heldDest = await hostB.acquireLease({ resource: `patch:${grantB.leaseKey}:dest.txt`, ttlMs: 10_000 });
         try {
+          await expectErrorCode(() => mutator.applyPatch(plan, { wallTimeMs: 1000, monotonicMs: 1000 }), "LEASE_HELD");
           await expectErrorCode(
             () => mutator.changePath({ path: "a.txt", to: "dest.txt" }, { wallTimeMs: 1000, monotonicMs: 1000 }),
             "LEASE_HELD",
@@ -453,6 +491,7 @@ describe("V-P0-05 + RT-NEW-01 (TS-23): fresh root handle + stable durableKey, cr
           { wallTimeMs: 1001, monotonicMs: 1001 },
         );
         expect(moved.to).toBe("dest.txt");
+        expect(readFileSync(join(rootDir, "dest.txt"), "utf8")).toBe("A\n");
       } finally {
         await runtime.shutdown();
       }
@@ -461,7 +500,7 @@ describe("V-P0-05 + RT-NEW-01 (TS-23): fresh root handle + stable durableKey, cr
       await hostB.closeStorage();
     }
 
-    // node-lease atomic `.lock` serialization on stale-lease takeover race
+    // An expired holder cannot release the winning replacement lease.
     const leaseDir = makeTemp("lease-race-");
     let now = 1_000;
     const holder1 = createNodeLeases({ directory: leaseDir, holder: "proc-1", now: () => now });

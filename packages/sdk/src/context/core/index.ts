@@ -9,6 +9,7 @@ export {
   contextMemoryReference,
   contextItemMessageText,
   trustFor,
+  untrustedTextEnd,
   type ContextItem,
   type ContextMemoryReference,
   type ContextItemInput,

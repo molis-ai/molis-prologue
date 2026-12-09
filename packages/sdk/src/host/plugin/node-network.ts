@@ -36,6 +36,7 @@ import {
   type ModelNetworkPort,
   type ModelNetworkPrepareInput,
   type ModelNetworkResponseInfo,
+  type NetworkAddressPolicy,
   type NetworkAllowance,
 } from "../core/index.js";
 import { isMcpCredentialLabel, type NodeCredentials } from "./node-credentials.js";
@@ -215,18 +216,20 @@ function parseRetryAfter(header: string | null, nowMs: number): number | undefin
 /**
  * 把目标解析一遍，逐个地址核。
  *
- * 回环名字不用解析——它本来就是本机，而且是否放行由地址闸判过了。
+ * DNS 名称按 Host 解析；派出时使用通过地址检查的同一组地址。
  */
 async function assertTargetResolves(
   rawUrl: string,
   allowance: NetworkAllowance,
   resolveHost: (hostname: string) => Promise<readonly string[]>,
   privateHosts: readonly string[],
+  addressPolicy?: NetworkAddressPolicy,
 ): Promise<readonly string[] | undefined> {
   const url = new URL(rawUrl);
   const bare = url.hostname.startsWith("[") ? url.hostname.slice(1, -1) : url.hostname;
-  // 已经是字面 IP 的，地址闸那一步就核过了，再解析一次没有意义。
+  // 字面 IP 没有 DNS；带单次地址策略时也在实际派出前复核它。
   if (/^[\d.]+$/.test(bare) || bare.includes(":")) {
+    if (addressPolicy !== undefined) checkNetworkTarget(rawUrl, allowance, privateHosts, addressPolicy);
     return undefined;
   }
   let addresses: readonly string[];
@@ -246,6 +249,7 @@ async function assertTargetResolves(
     url.protocol === "http:",
     privateHosts,
     url.port !== "" ? url.port : url.protocol === "https:" ? "443" : "80",
+    addressPolicy,
   );
   return addresses;
 }
@@ -338,6 +342,7 @@ function imageRedirectTarget(
   previous: CheckedTarget,
   allowanceFor: (origin: string) => NetworkAllowance,
   privateHosts: readonly string[],
+  addressPolicy?: NetworkAddressPolicy,
 ): CheckedTarget {
   let next: URL;
   try {
@@ -349,7 +354,7 @@ function imageRedirectTarget(
   if (next.protocol !== "https:" && allowance.loopback !== true) {
     throw createPrologueError("NETWORK_TARGET_DENIED", "An image download hop must use https unless it returns to the original loopback model origin.");
   }
-  return checkNetworkTarget(next.toString(), allowance, privateHosts);
+  return checkNetworkTarget(next.toString(), allowance, privateHosts, addressPolicy);
 }
 
 /** Host-only request headers: the caller's content type and this permit's authentication value. */
@@ -457,14 +462,15 @@ export class NodeNetwork {
     }
     // 地址闸在准备阶段就过一次：不放行的目标出网次数为零。
     const targetAllowance = download ? { ...this.allowance, loopback: localNoAuth && wanted.origin === download.origin } : channelAllowance(this.allowance, input.channel);
-    const target = checkNetworkTarget(input.endpoint, targetAllowance, this.privateHosts);
+    const addressPolicy = input.addressPolicy === undefined ? undefined : { ...input.addressPolicy };
+    const target = checkNetworkTarget(input.endpoint, targetAllowance, this.privateHosts, addressPolicy);
     /*
      * 名字过了闸还不够——**把它真的解析一遍，逐个地址核**。
      *
      * `evil.example.com` 是个公网名字，A 记录却可以指向
      * `169.254.169.254`。只看名字的话这一枪就打进元数据服务了。
      */
-    await assertTargetResolves(target.url, targetAllowance, this.deps.resolveHost, this.privateHosts);
+    await assertTargetResolves(target.url, targetAllowance, this.deps.resolveHost, this.privateHosts, addressPolicy);
     /*
      * **有几条通道必须带钥匙**，名单在 `CHANNELS_NEEDING_CREDENTIAL`。
      *
@@ -525,6 +531,7 @@ export class NodeNetwork {
       authScheme: input.authScheme,
       extraHeaders: { ...(input.extraHeaders ?? {}) },
       method,
+      ...(addressPolicy === undefined ? {} : { addressPolicy }),
       imageDownload: download !== undefined,
       ...(input.maxResponseBytes === undefined ? {} : { maxResponseBytes: input.maxResponseBytes }),
       channel: input.channel,
@@ -644,7 +651,7 @@ export class NodeNetwork {
         let assertCurrent: () => void;
         let resolvedAddresses: readonly string[] | undefined;
         try {
-          resolvedAddresses = await assertTargetResolves(target.url, allowanceFor(target.origin), this.deps.resolveHost, this.privateHosts);
+          resolvedAddresses = await assertTargetResolves(target.url, allowanceFor(target.origin), this.deps.resolveHost, this.privateHosts, record.addressPolicy);
           assertCurrent = await authorizeDispatch(this.options, record.channel, input.beforeDispatch, signal);
           assertCurrent();
         } catch (error) {
@@ -729,8 +736,8 @@ export class NodeNetwork {
         // 换来源就在这里失败，认证头不会送到新来源去；下一跳开头的 assertTargetResolves 会复核并钉死解析 IP。
         // 改图下载一个头都不带，可以换到图床，但每一跳照样过地址闸（一个 302 不能把它引到元数据地址）。
         target = record.imageDownload
-          ? imageRedirectTarget(location, target, allowanceFor, this.privateHosts)
-          : checkRedirectTarget(location, target, record.credentialOrigin, channelAllowance(this.allowance, record.channel), this.privateHosts);
+          ? imageRedirectTarget(location, target, allowanceFor, this.privateHosts, record.addressPolicy)
+          : checkRedirectTarget(location, target, record.credentialOrigin, channelAllowance(this.allowance, record.channel), this.privateHosts, record.addressPolicy);
       }
       // 最终响应头到手：连接表到此为止，后面归空闲表。
       connectTimer.clear();

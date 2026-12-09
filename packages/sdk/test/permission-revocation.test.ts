@@ -348,7 +348,7 @@ describe("App permission port: a proposal of a run keeps that run's identity and
     expect(outcome.lifespan).toBe("permanent");
     expect(app.grants).toHaveLength(1);
     expect(app.grants[0]!.identity).toEqual({ scope: "space-1", principal: `agent-parent/subagent:${child.session.id}` });
-    expect(app.grants[0]!.target).toEqual({ what: "path", rootId: root.ref.id, segments: ["note.txt"] });
+    expect(app.grants[0]!.target).toEqual({ what: "path", rootId: root.durableKey, segments: ["note.txt"] });
     await vi.waitFor(() => expect(second.effects.get(back.effectRef!)?.grantId).toBe("grant-1"));
     await second.shutdown();
     await first.shutdown();
@@ -378,7 +378,7 @@ describe("App permission port: a proposal of a run keeps that run's identity and
     const app = fakePort();
     const second = await createRuntime({ ...options, permissions: { port: app.port, identity: WHO, deriveIdentity } });
     // The App hands the same Host-issued root grant to the new Runtime.
-    await second.workspace.adopt({ ref: root.ref, displayName: "project" });
+    await second.workspace.adopt(root);
     const continued = await second.subagents.continue({ child: child.ref,
       start: { ...START, credentialRef: credential.ref, messages: [{ role: "user", text: "read it again" }] },
       agent: { idempotencyKey: `revocation-continue-again-${Math.random()}`, mode: "build", toolNames: ["read"] } });

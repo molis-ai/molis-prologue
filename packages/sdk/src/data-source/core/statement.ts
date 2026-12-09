@@ -629,7 +629,7 @@ function selectHasTopLevelInto(skeleton: string, depth = 0): boolean {
   }
   if (lead !== "select") return false;
   const tokens: { readonly text: string; readonly lower: string }[] = [];
-  for (const hit of unwrapped.matchAll(/[A-Za-z_$][A-Za-z0-9_$]*|""|''|\S/g)) {
+  for (const hit of unwrapped.matchAll(/[\p{ID_Start}_$][\p{ID_Continue}$]*|""|''|\S/gu)) {
     const text = hit[0];
     tokens.push({ text, lower: text.toLowerCase() });
   }
@@ -738,6 +738,17 @@ export function pragmaWrites(skeleton: string): boolean {
 
 const READ_ONLY_LEADING = new Set(["select", "values", "show", "describe", "desc", "with", "explain", "pragma"]);
 
+// SQLite treats non-ASCII characters as identifier letters. Represent the whole name like
+// a quoted identifier for keyword checks. A BOM at the start of a token is whitespace.
+function sqliteKeywordSkeleton(skeleton: string): string {
+  const nonAscii = /\P{ASCII}/u;
+  if (!nonAscii.test(skeleton)) return skeleton;
+  return skeleton.replace(/\uFEFF|[A-Za-z_\P{ASCII}][A-Za-z0-9_$\P{ASCII}]*/gu, (token) => {
+    if (token === "\uFEFF") return " ";
+    return nonAscii.test(token) ? ' "" ' : token;
+  });
+}
+
 /**
  * 只读路径的分流：**按语句级形状分，不扫整句里的词。**
  *
@@ -746,7 +757,7 @@ const READ_ONLY_LEADING = new Set(["select", "values", "show", "describe", "desc
  * 语句分到改写那条路上——**真正的只读保证在驱动那一侧以只读方式打开的连接**（见
  * `DataSourceDriver.read`），文本分类不是沙箱。
  */
-export function assertReadOnlyStatement(skeleton: string): void {
+export function assertReadOnlyStatement(skeleton: string, dialect?: SqlDialect): void {
   const first = leadingVerb(skeleton);
   if (!READ_ONLY_LEADING.has(first)) {
     throw createPrologueError(
@@ -772,13 +783,14 @@ export function assertReadOnlyStatement(skeleton: string): void {
       "That PRAGMA changes the database; write statements must use the mutation path.",
     );
   }
-  if (/(?<![A-Za-z0-9_$])into\s+(?:outfile|dumpfile)\b/i.test(skeleton)) {
+  const intoSkeleton = dialect === "sqlite" ? sqliteKeywordSkeleton(skeleton) : skeleton;
+  if (/(?<![\p{ID_Continue}$])into\s+(?:outfile|dumpfile)(?![\p{ID_Continue}$])/iu.test(intoSkeleton)) {
     throw createPrologueError(
       "DATA_SOURCE_STATEMENT_INVALID",
       "Writing query results to host files is not permitted on the read-only query path.",
     );
   }
-  if ((first === "select" || first === "with") && selectHasTopLevelInto(skeleton)) {
+  if ((first === "select" || first === "with") && selectHasTopLevelInto(intoSkeleton)) {
     throw createPrologueError(
       "DATA_SOURCE_STATEMENT_INVALID",
       "SELECT INTO writes a new table and is not permitted on the read-only query path.",

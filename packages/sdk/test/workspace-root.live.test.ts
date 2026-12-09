@@ -2,7 +2,7 @@ import { createIgnoreRules } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { NodeWorkspace } from "../src/host/plugin/node-workspace.js";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -62,6 +62,23 @@ describe("真实 Host 上的授权根", () => {
       const next = await host.authorizeRoot({ path, requireCanonical: true });
       expect((await host.listDir({ rootRef: next.ref, path: "." })).entries).toContainEqual({ kind: "dir", path: "src" });
     } finally { await host.closeStorage(); }
+  });
+
+  it("keeps an existing grant when its canonical directory is rebuilt at the same path", async () => {
+    const host = createNodeHost({ storageRoot: join(b, "storage") });
+    const directory = join(a, "project");
+    mkdirSync(directory);
+    const directoryAlias = join(b, "project-link");
+    symlinkSync(directory, directoryAlias, "dir");
+    try {
+      const grant = await host.authorizeRoot({ path: directoryAlias });
+      renameSync(directory, join(a, "previous"));
+      mkdirSync(directory);
+      writeFileSync(join(directory, "current.txt"), "rebuilt");
+      expect((await host.readFile({ rootRef: grant.ref, path: "current.txt" })).text).toBe("rebuilt");
+    } finally {
+      await host.closeStorage();
+    }
   });
 
   it("额外目录各自授权，不并进原根", async () => {

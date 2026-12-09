@@ -1,5 +1,5 @@
 import { createPrologueError, type ClockReading } from "../../kernel/core/index.js";
-import { inboundHoldSpans, type ContextPack } from "../../context/core/index.js";
+import { inboundHoldSpans, untrustedTextEnd, type ContextPack } from "../../context/core/index.js";
 import type { ResourceBinding } from "../../model/core/index.js";
 import { readAllBytes, type ResourceStore } from "../../resource/core/index.js";
 
@@ -20,17 +20,7 @@ function textMaterialParts(text: string, origin: string, maxChars: number | unde
   const holds = inboundHoldSpans(text);
   const parts: string[] = [];
   for (let start = 0; start < text.length;) {
-    let end = Math.min(text.length, start + step);
-    const last = text.charCodeAt(end - 1);
-    if (end < text.length && last >= 0xd800 && last <= 0xdbff) {
-      if (end > start + 1) {
-        end -= 1;
-      } else {
-        // `step === 1` 且开头是高位代理：不能退回到 `start` 造成死循环，若紧跟低位代理则整对带走。
-        const next = text.charCodeAt(end);
-        if (next >= 0xdc00 && next <= 0xdfff) end += 1;
-      }
-    }
+    let end = untrustedTextEnd(text, start, step);
     for (let moved = true; moved;) {
       moved = false;
       for (const hold of holds) {
@@ -39,9 +29,6 @@ function textMaterialParts(text: string, origin: string, maxChars: number | unde
           moved = true;
         }
       }
-    }
-    if (end <= start) {
-      end = Math.min(text.length, start + step);
     }
     parts.push(text.slice(start, end));
     start = end;

@@ -250,6 +250,7 @@ pub struct WorkspaceGrant {
     pub display_name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub durable_key: Option<String>,
+    pub lease_key: String,
 }
 
 #[derive(Serialize)]
@@ -311,20 +312,11 @@ fn is_safe_root_id(id: &str) -> bool {
         .all(|b| b.is_ascii_alphanumeric() || matches!(*b, b'.' | b'_' | b'~' | b'-'))
 }
 
-fn stable_root_id(canonical: &Path, explicit_id: Option<&str>) -> Result<String, HostError> {
-    if let Some(id) = explicit_id {
-        if !is_safe_root_id(id) {
-            return Err(HostError::new(
-                "RUNTIME_OPTIONS_INVALID",
-                "Root id must be a non-empty safe identifier.",
-            ));
-        }
-        return Ok(id.to_owned());
-    }
+fn canonical_root_key(canonical: &Path) -> String {
     let mut hasher = Sha256::new();
     hasher.update(canonical.to_string_lossy().as_bytes());
     let digest = format!("{:x}", hasher.finalize());
-    Ok(format!("root-{}", &digest[..32]))
+    format!("root-{}", &digest[..32])
 }
 
 /// 签发一份授权根。IPC `workspace_authorize` 和公开 `authorize_workspace`
@@ -357,8 +349,15 @@ pub fn authorize_with_id(
         ));
     }
     assert_not_host_dir(&canonical)?;
+    if explicit_id.is_some_and(|id| !is_safe_root_id(id)) {
+        return Err(HostError::new(
+            "RUNTIME_OPTIONS_INVALID",
+            "Root id must be a non-empty safe identifier.",
+        ));
+    }
     let handle_id = format!("root-{}", Uuid::new_v4());
-    let durable_key = stable_root_id(&canonical, explicit_id)?;
+    let lease_key = canonical_root_key(&canonical);
+    let durable_key = explicit_id.unwrap_or(&lease_key).to_owned();
     let mut map = roots
         .lock()
         .map_err(|_| HostError::new("WORKSPACE_READ_FAILED", "Host state is poisoned."))?;
@@ -371,6 +370,7 @@ pub fn authorize_with_id(
         },
         display_name: safe_name(&canonical),
         durable_key: Some(durable_key),
+        lease_key,
     })
 }
 
@@ -688,20 +688,20 @@ pub(crate) fn resolve_inside_for_removal(root: &Path, path: &str) -> Result<Path
 /// 逐段向前用 `symlink_metadata` 走过路径每一段，而不是先 `exists()` 再向上回溯：
 /// 任何中间或尾部的悬空符号链接、循环链接或指向根外的符号链接都在这里立刻被拦住（`V-P0-03`）。
 fn walk_components(root: &Path, normalized: &str, access: Access) -> Result<PathBuf, HostError> {
+    let canonical = fs::canonicalize(root).map_err(|_| {
+        HostError::new(
+            "ROOT_PATH_DENIED",
+            "Authorized root is no longer accessible.",
+        )
+    })?;
+    if canonical != root || !canonical.is_dir() {
+        return Err(HostError::new(
+            "ROOT_PATH_DENIED",
+            "The folder no longer resolves to its authorized path.",
+        ));
+    }
+    assert_not_host_dir(&canonical)?;
     if normalized == "." {
-        let canonical = fs::canonicalize(root).map_err(|_| {
-            HostError::new(
-                "ROOT_PATH_DENIED",
-                "Authorized root is no longer accessible.",
-            )
-        })?;
-        if !inside(root, &canonical) {
-            return Err(HostError::new(
-                "ROOT_PATH_DENIED",
-                "Path is outside the authorized root.",
-            ));
-        }
-        assert_canonical_unprotected(root, &canonical, access)?;
         return Ok(canonical);
     }
     let segments: Vec<&str> = normalized.split('/').collect();
@@ -793,9 +793,6 @@ fn is_not_a_directory(error: &std::io::Error) -> bool {
 /// 同 [`resolve_for_write`]，根已经在手里（命令的路径操作数按它核）。
 pub(crate) fn resolve_inside_for_write(root: &Path, path: &str) -> Result<PathBuf, HostError> {
     let normalized = normalize_relative(path, Access::Write)?;
-    if normalized == "." {
-        return Ok(root.to_path_buf());
-    }
     walk_components(root, &normalized, Access::Write)
 }
 

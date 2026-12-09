@@ -124,9 +124,34 @@ describe("补丁那一侧接上了排队", () => {
     });
     const grant = await runtime.workspace.authorize({ path: "/project" });
     const mutator = runtime.createMutator({ rootRef: grant.ref, mode: "build" });
-    const resource = `patch:${grant.ref.id}:a.ts`;
+    const resource = `patch:${grant.leaseKey}:a.ts`;
     return { host, runtime, mutator, resource, rootRef: grant.ref };
   }
+
+  it("同目录的只读与可写授权各自生效，换 Host 后重新授权不会复活旧句柄", async () => {
+    const first = await build({});
+    const oldRoot = first.runtime.workspace.get(first.rootRef)!;
+    await first.runtime.shutdown();
+    const { host, runtime } = await build({});
+    try {
+      expect(runtime.workspace.get(oldRoot.ref)).toBeUndefined();
+      await expect(runtime.workspace.adopt(oldRoot)).rejects.toMatchObject({ code: "ROOT_NOT_FOUND" });
+      const readOnly = await runtime.workspace.authorize({ path: "/project", posture: "read-only" });
+      const writable = await runtime.workspace.authorize({ path: "/project", id: "writer", posture: "workspace-write" });
+      expect(runtime.workspace.canWrite(readOnly.ref, "draft.txt")).toBe(false);
+      expect(runtime.workspace.canWrite(writable.ref, "draft.txt")).toBe(true);
+      const readOnlyMutator = runtime.createMutator({ rootRef: readOnly.ref, mode: "build" });
+      await expect(readOnlyMutator.preparePatch({ path: "draft.txt", nextText: "read only" }))
+        .rejects.toMatchObject({ code: "COMMAND_DENIED" });
+      await expect(host.readFile({ rootRef: writable.ref, path: "draft.txt" })).rejects.toMatchObject({ code: "ROOT_NOT_FOUND" });
+      const mutator = runtime.createMutator({ rootRef: writable.ref, mode: "build" });
+      const plan = await mutator.preparePatch({ path: "draft.txt", nextText: "saved" });
+      await mutator.applyPatch(plan, await runtime.readClock());
+      expect((await host.readFile({ rootRef: readOnly.ref, path: "draft.txt" })).text).toBe("saved");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
 
   it("**默认不等**：别的窗口占着就立刻 LEASE_HELD", async () => {
     const { host, runtime, mutator, resource } = await build({});

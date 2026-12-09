@@ -55,6 +55,7 @@ export {
   MAX_RECIPE_STEPS,
   precheckRecipe,
   runRecipe,
+  runScopedRecipe,
   type Recipe,
   type RecipeRun,
   type RecipeStep,

@@ -43,8 +43,8 @@ describe("引擎该叫的东西，装配层真的叫得到", () => {
     { name: "prepareHandoff", why: "同 Run 接管：分册写「模型点名接管目标」" },
     { name: "readMcpResource", why: "MCP 资料：活会话留在 Runtime 里，App 够不着" },
     { name: "readMcpPrompt", why: "MCP 提示模板：同上" },
-    { name: "runCodeScript", why: "Code mode：脚本每一步要走同一道门" },
-    { name: "runRecipe", why: "有限配方：引擎强制，不是靠提示词" },
+    { name: "runScopedCodeScript", why: "Code mode：脚本每一步要走同一道门" },
+    { name: "runScopedRecipe", why: "有限配方：引擎强制，不是靠提示词" },
     { name: "withReminders", why: "确定性提醒：触发点在引擎里" },
     { name: "createRegistryStore", why: "各域登记表落盘" },
     {

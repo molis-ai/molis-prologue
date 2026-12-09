@@ -9,7 +9,7 @@
  */
 
 import { createPrologueError, type PrologueError } from "../../kernel/core/index.js";
-import type { ModelNetworkInspect, ModelNetworkInspectStatus, ModelNetworkMethod } from "../core/index.js";
+import type { NetworkAddressPolicy, ModelNetworkInspect, ModelNetworkInspectStatus, ModelNetworkMethod } from "../core/index.js";
 
 export interface CallRecord {
   endpoint: string;
@@ -26,6 +26,7 @@ export interface CallRecord {
   authScheme: string;
   extraHeaders: Record<string, string>;
   method: ModelNetworkMethod;
+  addressPolicy?: NetworkAddressPolicy;
   imageDownload: boolean;
   maxResponseBytes?: number;
   channel: string;

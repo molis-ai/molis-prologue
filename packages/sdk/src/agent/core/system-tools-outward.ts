@@ -7,7 +7,7 @@
 
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { MCP_TOOL_PREFIX } from "../../mcp/core/index.js";
-import type { ToolCall, ToolContext } from "./system-tools-context.js";
+import { mergeAbort, type ToolCall, type ToolContext } from "./system-tools-context.js";
 
 /** 这一族的执行体。 */
 export function outwardTools(tool: ToolContext) {
@@ -182,7 +182,7 @@ export function outwardTools(tool: ToolContext) {
       }
       return `${held.text ?? ""}${tail}`;
     },
-    async webSearch({ args }: ToolCall): Promise<string> {
+    async webSearch({ args, abort, signal }: ToolCall): Promise<string> {
       if (input.webSearch === undefined) {
         throw createPrologueError(
           "TOOL_UNAVAILABLE",
@@ -212,27 +212,29 @@ export function outwardTools(tool: ToolContext) {
           '"freshness" is one of day, week, month or year.',
         );
       }
-      const found = await input.webSearch({
-        query: text(args["query"], "query"),
-        ...(typeof args["limit"] === "number" ? { limit: args["limit"] } : {}),
-        ...((): { includeDomains?: readonly string[] } => {
-          const held = domains(args["includeDomains"], "includeDomains");
-          return held === undefined ? {} : { includeDomains: held };
-        })(),
-        ...((): { excludeDomains?: readonly string[] } => {
-          const held = domains(args["excludeDomains"], "excludeDomains");
-          return held === undefined ? {} : { excludeDomains: held };
-        })(),
-        ...(freshness === undefined
-          ? {}
-          : { freshness: freshness as "day" | "week" | "month" | "year" }),
-      });
+      const query = text(args["query"], "query");
+      const includeDomains = domains(args["includeDomains"], "includeDomains");
+      const excludeDomains = domains(args["excludeDomains"], "excludeDomains");
+      const scoped = mergeAbort(abort, signal);
+      let found;
+      try {
+        found = await input.webSearch({
+          query,
+          ...(typeof args["limit"] === "number" ? { limit: args["limit"] } : {}),
+          ...(includeDomains === undefined ? {} : { includeDomains }),
+          ...(excludeDomains === undefined ? {} : { excludeDomains }),
+          ...(freshness === undefined ? {} : { freshness: freshness as "day" | "week" | "month" | "year" }),
+          ...(scoped.signal === undefined ? {} : { signal: scoped.signal }),
+        });
+      } finally {
+        scoped.dispose();
+      }
       if (found.hits.length === 0 && found.answer === undefined) {
         /*
          * **一条也没有就说一条也没有。** 回一个空串的话，模型看到的
          * 和「工具坏了」是同一个样子，而它多半会换个词再搜一遍。
          */
-        return `No results for "${text(args["query"], "query")}".`;
+        return `No results for "${query}".`;
       }
       return [
         /*

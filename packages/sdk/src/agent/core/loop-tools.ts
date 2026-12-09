@@ -110,15 +110,8 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     } catch (error) {
       const mapped = errorFromUnknown(error);
       errorCode = mapped.code;
-      // 读不进效果链的对账（底线 #3），纯读工具抛这个码照普通失败处理：交回模型，这一跑不止步。
-      // 但外层编排壳（run-script / invoke-skill）虽声明为 read，内层写步骤透传出的未知写
-      // （`isUnknownWriteError` 或 `EFFECT_RECONCILE_REQUIRED`）必须立刻标记对账并中止循环。
-      const reg = input.work.invoker.registrationOf?.(call.name);
-      const isShell = call.name === "run-script" || call.name === "invoke-skill";
-      const unknownWrite =
-        isUnknownWriteError(error) ||
-        ((reg?.effectKind !== "read" || isShell) && mapped.code === "EFFECT_RECONCILE_REQUIRED");
-      if (unknownWrite) {
+      // Only a dispatched, unresolved write can stop the run for reconciliation, including inside a script or recipe.
+      if (isUnknownWriteError(error)) {
         const held = `${mapped.code}: ${mapped.safeMessage}`;
         input.run.emit({ type: "tool-result", callId: call.id, name: call.name, text: held, outcome: "failed", errorCode: mapped.code });
         history.push(toolResultRecord({ callId: call.id, name: call.name, text: held, rereadable: false }));

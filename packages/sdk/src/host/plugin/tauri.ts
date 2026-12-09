@@ -118,6 +118,7 @@ export function createTauriHost(): PrologueHost {
         );
       }
       // 一份结构过线，和 Rust 的 `ModelNetworkPrepareRequest` 一一对应。没给的字段 JSON 里就没有，Rust 读成 `None`。
+      const { addressPolicy } = input;
       const request = {
         channel: input.channel,
         endpoint: input.endpoint,
@@ -132,9 +133,17 @@ export function createTauriHost(): PrologueHost {
         extraHeaders: input.extraHeaders ?? {},
         maxResponseBytes: input.maxResponseBytes,
         imageDownloadOf: input.imageDownloadOf,
+        ...(addressPolicy === undefined ? {} : { addressPolicy: { ...addressPolicy } }),
       };
       const raw = await call("model_network_prepare", { request });
-      return readHandle(raw);
+      const handle = readHandle(raw);
+      if (addressPolicy !== undefined &&
+          !(typeof raw === "object" && raw !== null && "addressPolicyApplied" in raw && raw.addressPolicyApplied === true)) {
+        // Earlier native shells accept unknown request fields. Discard that permit before returning to the caller.
+        await call("model_network_cancel", { handle });
+        throw createPrologueError("HOST_CAPABILITY_MISSING", "The native Host could not confirm this request’s address policy.");
+      }
+      return handle;
     },
     ...createTauriModelDispatch(ipc),
     async inspectModelNetwork(handle: ModelNetworkHandle): Promise<ModelNetworkInspect> {
@@ -761,9 +770,12 @@ function readGrant(raw: unknown): WorkspaceGrant {
   if (typeof raw !== "object" || raw === null) {
     throw createPrologueError("HOST_RESPONSE_INVALID", "Workspace grant was not an object.");
   }
-  const value = raw as { ref?: unknown; displayName?: unknown; durableKey?: unknown };
+  const value = raw as { ref?: unknown; displayName?: unknown; durableKey?: unknown; leaseKey?: unknown };
   if (typeof value.displayName !== "string" || value.displayName.length < 1) {
     throw createPrologueError("HOST_RESPONSE_INVALID", "Workspace grant displayName was invalid.");
+  }
+  if (value.leaseKey !== undefined && (typeof value.leaseKey !== "string" || value.leaseKey.length < 1)) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Workspace grant leaseKey was invalid.");
   }
   const durableKey =
     typeof value.durableKey === "string" && value.durableKey.length > 0 ? value.durableKey : undefined;
@@ -771,6 +783,7 @@ function readGrant(raw: unknown): WorkspaceGrant {
     ref: validateExactRef(value.ref, "authorized-root"),
     displayName: value.displayName,
     ...(durableKey === undefined ? {} : { durableKey }),
+    ...(value.leaseKey === undefined ? {} : { leaseKey: value.leaseKey }),
   };
 }
 

@@ -1,4 +1,4 @@
-import type { NetworkAllowance, NetworkChannel } from "./network-guard.js";
+import type { NetworkAddressPolicy, NetworkAllowance, NetworkChannel } from "./network-guard.js";
 import type { SandboxGrants } from "./sandbox-grants.js";
 import type { HostStorage } from "./storage-contract.js";
 import type {
@@ -220,6 +220,8 @@ export interface AttachmentSubstitution {
 }
 
 export interface ModelNetworkPrepareInput {
+  /** Restricts each literal and resolved address, including dispatch-time DNS. Never grants Host network access. */
+  readonly addressPolicy?: NetworkAddressPolicy;
   /** Only GET of an image URL returned by this completed model call. No body, credentials, headers or redirects. */
   readonly imageDownloadOf?: ModelNetworkHandle;
   /** Bounds both declared and streamed response bytes at the Host. */
@@ -348,11 +350,10 @@ export type DispatchProof =
 export interface WorkspaceGrant {
   readonly ref: ExactRef<"authorized-root">;
   readonly displayName: string;
-  /**
-   * 跨重启、跨进程稳定的规范根标识（不含原始绝对路径）：与单次授权句柄 `ref.id` 分离，
-   * 供跨进程租约与跨重启路径权限复用，同时保证同目录多次授权不互相覆盖权限档位或复活旧句柄。
-   */
+  /** 持久化路径权限使用的根标识。调用方可显式指定，默认由 Host 从规范根路径派生。 */
   readonly durableKey?: string;
+  /** 文件写入租约使用的根标识。Host 从规范根路径派生，同一目录经不同权限 id 授权仍共用。 */
+  readonly leaseKey?: string;
 }
 
 export interface WorkspaceEntry {

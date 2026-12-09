@@ -445,11 +445,9 @@ export async function postOAuthForm(
     } catch {
       throw createPrologueError("NETWORK_TARGET_DENIED", "The request target was not a usable URL.");
     }
-    if (
-      options.loopback === false &&
-      isLoopbackHost(parsed.hostname) &&
-      !isNamedHost(endpoint, options.allowedPrivateHosts ?? [])
-    ) {
+    const named = isNamedHost(endpoint, options.allowedPrivateHosts ?? []);
+    const loopbackName = isLoopbackHost(parsed.hostname);
+    if (loopbackName && options.loopback === false && !named) {
       throw createPrologueError(
         "NETWORK_TARGET_DENIED",
         "Loopback token endpoints are not allowed by this OAuth configuration.",
@@ -461,6 +459,10 @@ export async function postOAuthForm(
       body: bodyBytes,
       timeoutMs,
       maxResponseBytes: MAX_TOKEN_RESPONSE_BYTES,
+      addressPolicy: {
+        loopback: loopbackName && (options.loopback !== false || named),
+        privateNetwork: options.allowedPrivateHosts === undefined || named,
+      },
     });
     status = reply.status;
     bodyText = reply.bodyText;
@@ -588,7 +590,7 @@ export interface NodeMcpAuthOptions {
    * 自动继承企业代理、自签 CA 与 `allowedPrivateHosts` 配置。
    */
   readonly host?: ModelNetworkPort;
-  /** 允许访问的企业/局域网私网主机名（或 `host:port`）；云元数据 IP（如 `169.254.169.254`）仍硬拦。 */
+  /** 允许的局域网主机名或 `host:port`。传 Host 时，省略则沿用其名单；显式名单只可收窄，云元数据始终拒绝。 */
   readonly allowedPrivateHosts?: readonly string[];
   /** 是否允许回环令牌端点；设为 `false` 时拒绝未在 `allowedPrivateHosts` 显式点名的回环地址。 */
   readonly loopback?: boolean;

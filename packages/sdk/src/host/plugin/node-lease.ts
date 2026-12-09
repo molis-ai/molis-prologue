@@ -1,6 +1,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { closeSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { isBusy } from "./node-records.js";
 import { armBoundedTimeout, createPrologueError } from "../../kernel/core/index.js";
 import type { Lease, LeaseRecord } from "../core/index.js";
 
@@ -45,12 +47,7 @@ const MAX_INTERVAL_MS = 2_147_483_647;
  * 窗口内 0 字节视为他进程写入中而非损坏，绝不误删活租约。
  */
 const EMPTY_LEASE_GRACE_MS = 1_000;
-/**
- * 跨进程串行化锁文件（`.lock`）的过期回收阈值：临界区仅含一次本地读+写/删，
- * 超过此时间仍未释放视为持有进程异常退出遗留，允许安全回收。
- */
-const STALE_LOCK_MS = 5_000;
-/** 异步等待 `.lock` 的最大时长（防死锁）。 */
+/** 立即申请、续期与释放在 Host 忙时的重试窗口。 */
 const LOCK_ACQUIRE_BUDGET_MS = 2_000;
 const LOCK_RETRY_MS = 4;
 
@@ -97,72 +94,34 @@ export function createNodeLeases(input: {
   const waiting = new Set<{ readonly resource: string; readonly attempt: () => void }>();
 
   const leaseFileFor = (resource: string): string => join(input.directory, `${stemFor(resource)}.lease`);
-  const lockFileFor = (resource: string): string => join(input.directory, `${stemFor(resource)}.lock`);
   const waitersDirFor = (resource: string): string => join(input.directory, `${stemFor(resource)}.waiters`);
 
-  /**
-   * 尝试以 `O_CREAT | O_EXCL` 原子获取资源级 `.lock`（跨进程串行化 `take`/`renew`/`release`）。
-   * 持有期间绝不会与另一进程的「看过期 → 删旧 → 建新」交错（`V-P0-05`）。
-   */
-  const tryAcquireLockSync = (resource: string): "acquired" | "busy" | "error" => {
-    const lockPath = lockFileFor(resource);
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        const fd = openSync(lockPath, "wx");
-        try {
-          writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now() }));
-        } finally {
-          closeSync(fd);
-        }
-        return "acquired";
-      } catch (error) {
-        const code = (error as { code?: string } | undefined)?.code;
-        if (code !== "EEXIST") {
-          return "error";
-        }
-        // 检查是否为崩溃进程遗留的过期锁；校验 mtime + inode 后仅在确认为过期锁时回收一次再试。
-        try {
-          const st = statSync(lockPath);
-          if (Date.now() - st.mtimeMs >= STALE_LOCK_MS) {
-            // 先改名再删，避免与刚建的新锁撞路径（仅在 rename 成功时删自己的临时名）。
-            const stale = `${lockPath}.${randomBytes(4).toString("hex")}.stale`;
-            try {
-              renameSync(lockPath, stale);
-              rmSync(stale, { force: true });
-              continue;
-            } catch {
-              return "busy";
-            }
-          }
-        } catch (statErr) {
-          if ((statErr as { code?: string } | undefined)?.code === "ENOENT") {
-            continue;
-          }
-        }
-        return "busy";
-      }
-    }
-    return "busy";
-  };
-
-  const releaseLockSync = (resource: string): void => {
+  // BEGIN IMMEDIATE 持有操作系统管理的资源级写锁。连接关闭或进程退出即放开，
+  // 暂停的进程仍拥有它。互斥文件保持原位；临界区内的租约与票沿用自己的落盘格式。
+  const tryAcquireLockSync = (resource: string): DatabaseSync | "busy" | "error" => {
+    let connection: DatabaseSync | undefined;
     try {
-      rmSync(lockFileFor(resource), { force: true });
-    } catch {
-      // ignore cleanup failure
+      connection = new DatabaseSync(join(input.directory, `${stemFor(resource)}.mutex.sqlite`), {
+        timeout: 0,
+        allowExtension: false,
+      });
+      connection.exec("BEGIN IMMEDIATE");
+      return connection;
+    } catch (error) {
+      connection?.close();
+      return isBusy(error) ? "busy" : "error";
     }
   };
 
-  /** 在跨进程 `.lock` 保护下执行同步临界区；若锁正被他进程持有，按小退避异步重试。 */
   const withResourceLock = async <T>(resource: string, work: () => T): Promise<T> => {
     const deadline = Date.now() + LOCK_ACQUIRE_BUDGET_MS;
     for (;;) {
       const got = tryAcquireLockSync(resource);
-      if (got === "acquired") {
+      if (typeof got !== "string") {
         try {
           return work();
         } finally {
-          releaseLockSync(resource);
+          got.close();
         }
       }
       if (got === "error") {
@@ -356,24 +315,7 @@ export function createNodeLeases(input: {
     return out.sort((a, b) => (ticketBefore(a, b) ? -1 : ticketBefore(b, a) ? 1 : 0));
   };
 
-  /**
-   * 真正去建租约文件。调用方已经确认过资源空着、也轮到自己了。
-   *
-   * **一律用 `wx` 建**，让内核裁决「谁先建出来」。
-   *
-   * 过期那一份先删再建，而不是直接覆盖：覆盖是「读一下、写下去」，
-   * 两个进程同时看到同一份过期租约时**两个都会写成功**，然后
-   * 两个都以为自己拿到了——而独占的整个意义就在这里。删完再
-   * `wx`，只有一个建得出来。
-   *
-   * 删和建之间仍有一瞬，但那一瞬里只有一个 `wx` 会成功，
-   * 所以结论不变。
-   *
-   * **这一条在单进程里测不出来。** 从 `readHeld` 到 `write` 中间
-   * 没有 `await`，所以同一个 Node 进程里的两次申请本来就排成了
-   * 先后——把 `wx` 换成 `w`，测试照样全绿。它守的是真正的两个
-   * 操作系统进程，而那要靠 Host 之外的东西才验得了。
-   */
+  /** 调用方持有资源互斥锁，已核对租约和排队顺位。 */
   type TakeResult =
     | { readonly kind: "acquired"; readonly lease: Lease }
     | { readonly kind: "contested" }
@@ -553,7 +495,7 @@ export function createNodeLeases(input: {
             }
             taken = take(resource, ttlMs, at, existing);
           } finally {
-            releaseLockSync(resource);
+            locked.close();
           }
           if (taken.kind === "unavailable") {
             finish();

@@ -34,23 +34,13 @@ const STREAM_CHUNK = 1024 * 1024;
 
 const SAFE_ROOT_ID = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/;
 
-function stableRootId(canonical: string, explicitId?: string): string {
-  if (explicitId !== undefined) {
-    if (!SAFE_ROOT_ID.test(explicitId)) {
-      throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Root id must be a non-empty safe identifier.");
-    }
-    return explicitId;
-  }
-  return `root-${createHash("sha256").update(canonical).digest("hex").slice(0, 32)}`;
-}
-
 function authorizedDirectory(path: string, requireCanonical: boolean): string {
   if (typeof path !== "string" || path.trim().length < 1) {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "path is required.");
   }
   let canonical: string;
   try {
-    canonical = realpathSync(resolve(path.trim()));
+    canonical = realpathSync.native(resolve(path.trim()));
   } catch {
     throw createPrologueError("ROOT_NOT_FOUND", "The folder does not exist.");
   }
@@ -99,13 +89,17 @@ export class NodeWorkspace {
   authorize(path: string, requireCanonical = false, id?: string): WorkspaceGrant {
     const canonical = authorizedDirectory(path, requireCanonical);
     this.assertNotHostDir(canonical);
+    if (id !== undefined && !SAFE_ROOT_ID.test(id)) {
+      throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Root id must be a non-empty safe identifier.");
+    }
     const handleId = `root-${randomBytes(16).toString("hex")}`;
-    const durableKey = stableRootId(canonical, id);
+    const leaseKey = `root-${createHash("sha256").update(canonical).digest("hex").slice(0, 32)}`;
     this.roots.set(handleId, canonical);
     return {
       ref: mintRef("authorized-root", handleId),
       displayName: safeName(canonical),
-      durableKey,
+      durableKey: id ?? leaseKey,
+      leaseKey,
     };
   }
 
@@ -365,7 +359,17 @@ export class NodeWorkspace {
     if (root === undefined) {
       throw createPrologueError("ROOT_NOT_FOUND", "Authorized root is not available.");
     }
-    return root;
+    let canonical: string;
+    try {
+      canonical = realpathSync(root);
+    } catch {
+      throw createPrologueError("ROOT_PATH_DENIED", "Authorized root is no longer accessible.");
+    }
+    if (canonical !== root || !statSync(canonical, { throwIfNoEntry: false })?.isDirectory()) {
+      throw createPrologueError("ROOT_PATH_DENIED", "The folder no longer resolves to its authorized path.");
+    }
+    this.assertNotHostDir(canonical);
+    return canonical;
   }
 
   /**
@@ -398,15 +402,7 @@ export class NodeWorkspace {
    */
   private walkComponents(root: string, normalized: string, access: PathAccess): string {
     if (normalized === ".") {
-      let canonicalRoot: string;
-      try {
-        canonicalRoot = realpathSync(root);
-      } catch {
-        throw createPrologueError("ROOT_PATH_DENIED", "Authorized root is no longer accessible.");
-      }
-      assertInsideAndUnprotected(root, canonicalRoot, access);
-      this.assertNotHostDir(canonicalRoot);
-      return canonicalRoot;
+      return root;
     }
     const segments = normalized.split("/");
     const joined = resolve(root, ...segments);
@@ -472,9 +468,6 @@ export class NodeWorkspace {
   private resolveInsideForWrite(rootId: string, relativePath: string): string {
     const root = this.rootPath({ kind: "authorized-root", id: rootId, revision: 1 });
     const normalized = normalizeRelativePath(relativePath, "write");
-    if (normalized === ".") {
-      return root;
-    }
     return this.walkComponents(root, normalized, "write");
   }
 

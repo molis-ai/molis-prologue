@@ -239,6 +239,19 @@ export function isNamedHost(rawUrl: string, privateHosts: readonly string[]): bo
   return isListedPrivateHost(url.hostname, privateHosts, effectivePort(url), isLoopbackHost(url.hostname));
 }
 
+/** Per-call address restrictions. Host policy still applies independently to every connection. */
+export interface NetworkAddressPolicy {
+  readonly loopback: boolean;
+  readonly privateNetwork: boolean;
+}
+
+function assertAddressPolicy(address: string, policy: NetworkAddressPolicy | undefined): void {
+  if (policy === undefined) return;
+  if ((!policy.loopback && isLoopbackHost(address)) || (!policy.privateNetwork && isLanAddress(address))) {
+    throw createPrologueError("NETWORK_TARGET_DENIED", "This request does not allow that network address.");
+  }
+}
+
 export function assertResolvedAddressesArePublic(
   hostname: string,
   addresses: readonly string[],
@@ -248,6 +261,7 @@ export function assertResolvedAddressesArePublic(
   privateHosts: readonly string[] = [],
   /** 要连的端口。点名的回环条目只认带端口、端口对上的那一条。 */
   port?: string,
+  addressPolicy?: NetworkAddressPolicy,
 ): void {
   if (addresses.length === 0) {
     throw createPrologueError(
@@ -257,6 +271,7 @@ export function assertResolvedAddressesArePublic(
   }
   const loopbackAllowed = allowance.loopback === true;
   for (const address of addresses) {
+    assertAddressPolicy(address, addressPolicy);
     if (isLoopbackHost(address)) {
       /*
        * 解析到回环：回环开关开着，或 App 连同端口点名的条目**本身就是回环主机**（`localhost`）。一个不是回环名的
@@ -302,6 +317,7 @@ export function checkNetworkTarget(
   allowance: NetworkAllowance,
   /** App 显式点名的局域网主机：只有它们能落在局域网段、也能走明文 HTTP（自建 Ollama / vLLM）。 */
   privateHosts: readonly string[] = [],
+  addressPolicy?: NetworkAddressPolicy,
 ): CheckedTarget {
   let url: URL;
   try {
@@ -313,6 +329,7 @@ export function checkNetworkTarget(
     throw createPrologueError("NETWORK_TARGET_DENIED", "Credentials cannot be embedded in a request URL.");
   }
 
+  assertAddressPolicy(url.hostname, addressPolicy);
   const loopback = isLoopbackHost(url.hostname);
   /*
    * 回环放不放：回环开关（网页通道永远关着，见 `channelAllowance`），或 App 点名了这台回环主机**连同这个端口**
@@ -366,6 +383,7 @@ export function checkRedirectTarget(
   credentialOrigin: string,
   allowance: NetworkAllowance,
   privateHosts: readonly string[] = [],
+  addressPolicy?: NetworkAddressPolicy,
 ): CheckedTarget {
   let resolved: string;
   try {
@@ -373,7 +391,7 @@ export function checkRedirectTarget(
   } catch {
     throw createPrologueError("NETWORK_TARGET_DENIED", "The redirect target was not a usable URL.");
   }
-  const next = checkNetworkTarget(resolved, allowance, privateHosts);
+  const next = checkNetworkTarget(resolved, allowance, privateHosts, addressPolicy);
   if (next.origin !== credentialOrigin) {
     throw createPrologueError(
       "NETWORK_CREDENTIAL_ORIGIN_MISMATCH",

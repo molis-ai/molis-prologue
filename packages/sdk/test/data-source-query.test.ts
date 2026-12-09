@@ -1,3 +1,4 @@
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { createResourceStore, DEFAULT_QUERY_LIMITS, runQuery, type DataSourceDriver, type DataSourceRegistry, type DriverCapabilities, type PrologueError, type QueryBlock, type QueryCursor, type QueryDeps, type QueryLimits, type QueryRead, type QueryValue, type ResourceStore, type SqlDialect, type TableShape } from "../src/index.js";
 import { createDataSourceRegistry, readQueryBlock } from "../src/experimental.js";
@@ -150,6 +151,35 @@ describe("核驱动与只读能力：要不到就一次都不问", () => {
     expect(out.cursor.rows).toBe(2);
     expect(out.cursor.columns).toEqual(["id", "total"]);
     expect(out.cursor.blocks).toHaveLength(1);
+  });
+
+  it.each([
+    ["城市into", "名称", 7],
+    ["城市into", "outfile", 7],
+    ["💰into", "金额", 11],
+    ["💰into", "outfile", 11],
+  ] as const)("reads the SQLite column %s with the alias %s", async (column, alias, expected) => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec("CREATE TABLE cities (城市into INTEGER, 💰into INTEGER); INSERT INTO cities VALUES (7, 11)");
+      const kit = await ready({ driver: {
+        ...driver(),
+        async *read({ statement }) {
+          const row = db.prepare(statement).get();
+          const value = row?.[alias];
+          if (typeof value !== "number") throw new Error("Missing city value");
+          yield { columns: [alias], rows: [[value]], done: true };
+        },
+      } });
+      const out = await runQuery(kit.deps, {
+        ref: kit.source.ref, statement: `SELECT ${column} ${alias} FROM cities`, params: [],
+      });
+      expect(out.state).toBe("completed");
+      expect(out.cursor.columns).toEqual([alias]);
+      expect(readQueryBlock(kit, out.cursor, 0).rows).toEqual([[expected]]);
+    } finally {
+      db.close();
+    }
   });
 
   it("**请求只读、驱动只能写 → 失败，查询次数为零**", async () => {

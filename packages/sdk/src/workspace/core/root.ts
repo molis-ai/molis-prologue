@@ -23,8 +23,10 @@ export interface AuthorizedRoot {
   readonly ref: ExactRef<"authorized-root">;
   /** 给人看的名字。**不是绝对路径**——路径是 Host 的内部事实。 */
   readonly displayName: string;
-  /** 跨重启、跨进程稳定的规范根标识（见 `WorkspaceGrant.durableKey`）。 */
+  /** 持久化路径权限使用的根标识。 */
   readonly durableKey?: string;
+  /** 同一规范根路径的文件写入共享此租约标识。 */
+  readonly leaseKey?: string;
   /** 这一份根上冻住的沙箱档位。 */
   readonly posture: SandboxPosture;
   /** 当前工作目录，相对根。变更可审计，**不扩大授权范围**。 */
@@ -348,13 +350,13 @@ function copyWorkspaceGrant(grant: WorkspaceGrant): WorkspaceGrant {
   if (typeof grant !== "object" || grant === null) {
     throw invalidWorkspaceGrant();
   }
-  const value = grant as { ref?: unknown; displayName?: unknown; durableKey?: unknown };
+  const value = grant as { ref?: unknown; displayName?: unknown; durableKey?: unknown; leaseKey?: unknown };
   if (typeof value.displayName !== "string" || value.displayName.length < 1) {
     throw invalidWorkspaceGrant();
   }
   if (
-    value.durableKey !== undefined &&
-    (typeof value.durableKey !== "string" || value.durableKey.length < 1)
+    (value.durableKey !== undefined && (typeof value.durableKey !== "string" || value.durableKey.length < 1)) ||
+    (value.leaseKey !== undefined && (typeof value.leaseKey !== "string" || value.leaseKey.length < 1))
   ) {
     throw invalidWorkspaceGrant();
   }
@@ -368,6 +370,7 @@ function copyWorkspaceGrant(grant: WorkspaceGrant): WorkspaceGrant {
     ref: { kind: "authorized-root", id: ref.id, revision: ref.revision },
     displayName: value.displayName,
     ...(value.durableKey === undefined ? {} : { durableKey: value.durableKey }),
+    ...(value.leaseKey === undefined ? {} : { leaseKey: value.leaseKey }),
   };
 }
 
@@ -457,6 +460,7 @@ export function createWorkspace(input: {
       ref: grant.ref,
       displayName: grant.displayName,
       ...(grant.durableKey === undefined ? {} : { durableKey: grant.durableKey }),
+      ...(grant.leaseKey === undefined ? {} : { leaseKey: grant.leaseKey }),
       // 档位冻在这一份根上。根换了旧档位不跟过去。
       posture: posture ?? input.defaultPosture,
       workingDirectory: ".",
