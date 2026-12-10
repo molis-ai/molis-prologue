@@ -1,4 +1,4 @@
-export { intoWaves, windowPictureMediaType, type WindowPictureMediaType } from "./invoke.js";
+export { intoWaves, MAX_TOOL_IMAGE_BYTES, windowPictureMediaType, type WindowPictureMediaType } from "./invoke.js";
 export { toolTimeoutReason } from "./invoke-timers.js";
 export { isUnknownWriteError, rethrowStepInterruption, runWithStepReceipts } from "./step-failure.js";
 export { runsConcurrently, toolPoolWidth } from "./concurrency.js";

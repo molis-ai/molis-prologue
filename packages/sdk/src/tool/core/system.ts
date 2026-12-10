@@ -247,8 +247,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
   },  {
     name: "read-image",
     description:
-      "Read one supported image from the authorized root. The bytes never enter the transcript — " +
-      "you get a resource reference that carries into the next turn.",
+      "Look at one image (PNG, JPEG or WebP, up to 4,000,000 bytes) from the authorized root. " +
+      "The image itself is attached to this tool's result so you can see it; the result text carries only a reference and its size.",
     parameters: {
       type: "object",
       properties: { path: { type: "string", description: "A path relative to the authorized root." } },

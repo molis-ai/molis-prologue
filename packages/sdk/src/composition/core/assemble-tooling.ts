@@ -25,7 +25,12 @@ import {
 import { readAgentMode, resolveModeLimits } from "../../agent/core/index.js";
 import { taskBoardSurface } from "./surfaces.js";
 import { narrowerSandbox } from "../../agent/core/index.js";
-import { type FrozenToolView, type SystemToolAvailability, type ToolInvoker, type ToolRegistration, createToolInvoker, gatedByBroker, overlayFrozenToolCatalog, scopeFrozenToolCatalog } from "../../tool/core/index.js";
+import {
+  type FrozenToolView, type SystemToolAvailability, type ToolInvoker, type ToolRegistration,
+  MAX_TOOL_IMAGE_BYTES, createToolInvoker, gatedByBroker, overlayFrozenToolCatalog, scopeFrozenToolCatalog,
+  windowPictureMediaType,
+} from "../../tool/core/index.js";
+import { beginIntake } from "../../resource/core/index.js";
 import type { EffectChain, EffectOrigin } from "../../effect-policy/core/index.js";
 
 /**
@@ -272,36 +277,45 @@ export function assembleToolDeps(
      */
     fetchPage: fetchPageHere,
 
-    /**
-     * 读一张图片，**字节留在 Host 里**，只把引用交出去。
-     *
-     * 走的是和本机吸入同一条路：`adoptHostBytes` 收下、`publishHostBytes`
-     * 发布。字节一次都没进过 JavaScript 的域代码，也不在任何事件或
-     * 回执里。
-     */
-    readImage: async (path: string) => {
+    readImage: async (path: string, checkCall?: () => void) => {
       const rootRef = at.rootRef;
       if (rootRef === undefined) throw createPrologueError("TOOL_UNAVAILABLE", "This run has no authorized workspace to read an image from.");
-      const head = await input.host.readBytes({
-        rootRef,
-        path,
-        offset: 0,
-        length: 1,
-      });
-      if (
-        head.mediaType === undefined ||
-        !head.mediaType.startsWith("image/")
-      ) {
-        /*
-         * **认不出就拒**，不猜。
-         *
-         * 猜错了下游会按错的类型编码，而一张认不出的图片比一张被当成
-         * PNG 的 JPEG 好处理——前者能被发现，后者只会在很远的地方炸。
-         */
-        throw createPrologueError(
-          "WORKSPACE_READ_FAILED",
-          `That file is not a supported image (${head.mediaType ?? "unrecognised type"}).`,
-        );
+      const assertActive = (): void => {
+        assertReady(cells);
+        checkCall?.();
+      };
+      assertActive();
+      const limits = at.intakeLimits;
+      // One read-image call takes in exactly one file, so both intake byte limits apply to it.
+      const maxImageBytes = Math.min(MAX_TOOL_IMAGE_BYTES, limits.maxItemBytes, limits.maxBatchBytes);
+      if (input.host.intake !== undefined) {
+        const batch = beginIntake({
+          intake: input.host.intake, store: resources, rootRef, assertActive,
+          newId: () => {
+            cells.nextId += 1;
+            return `image-${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
+          },
+          // The Host checks this at open, before hashing or copying the file.
+          limits: { ...limits, maxItemBytes: maxImageBytes },
+          resourceLimits: runtimeConfig.resource.publish,
+        });
+        try {
+          const item = await batch.add(path);
+          assertToolImageType(item.mediaType);
+          await batch.publish();
+          return { ref: item.ref.id, mediaType: item.mediaType, byteLength: item.byteLength, attach: item.ref };
+        } catch (error) {
+          if (batch.state === "open") await batch.cancel();
+          throw error;
+        }
+      }
+
+      // A Host without intake can still serve bounded reads from the original file.
+      const head = await input.host.readBytes({ rootRef, path, offset: 0, length: 1 });
+      assertActive();
+      assertToolImageType(head.mediaType);
+      if (head.totalBytes > maxImageBytes) {
+        throw createPrologueError("RESOURCE_LIMIT_EXCEEDED", `The image exceeds the ${maxImageBytes} byte per-image limit.`);
       }
       const ref = resources.adoptHostBytes(
         {
@@ -406,6 +420,13 @@ export function assembleToolDeps(
     sharedSystemToolDeps,
     buildInvoker,
   };
+}
+
+function assertToolImageType(mediaType: string | undefined): asserts mediaType is string {
+  if (windowPictureMediaType(mediaType) === undefined) {
+    throw createPrologueError("WORKSPACE_READ_FAILED",
+      `That file is not a supported image (${mediaType ?? "unrecognised type"}). Use PNG, JPEG or WebP.`);
+  }
 }
 
 async function holdWindowPictureBytes(

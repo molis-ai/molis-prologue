@@ -14,21 +14,28 @@ export function outwardTools(tool: ToolContext) {
   const { input, text, exactRef } = tool;
 
   return {
-    async readImage({ args }: ToolCall): Promise<string> {
+    async readImage({ args, abort, signal, assertOpen }: ToolCall) {
       if (input.readImage === undefined) {
         throw createPrologueError(
           "TOOL_UNAVAILABLE",
           'The "read-image" tool has no executor wired on this Runtime.',
         );
       }
-      const image = await input.readImage(text(args.path, "path"));
+      const image = await input.readImage(text(args.path, "path"), () => {
+        assertOpen?.();
+        if (signal?.aborted || abort?.requested()) throw createPrologueError("CANCELLED", "The image read was cancelled.");
+      });
       /*
-       * **只回引用和形状**。
+       * 字里**只有引用和形状**，图本身挂在这一次工具结果的图片字段上（`imageRef`），由 Host 在派出时换成字节。
        *
-       * 不回路径：那是本机布局，模型不该知道。不回 base64：一张图
-       * 能把整个上下文撑满，而下一轮真正要用它的时候按引用取就够了。
+       * 不回路径：那是本机布局，模型不该知道。不把 base64 写进字里：那会进事件账、撑满上下文。
        */
-      return `image ${image.ref} (${image.mediaType}, ${image.byteLength} bytes)`;
+      const shape = `image ${image.ref} (${image.mediaType}, ${image.byteLength} bytes)`;
+      if (image.attach === undefined) {
+        // 没发图就**明说**，不让模型以为自己看过了。
+        return `(image not attached: this Host cannot hold images for the model; only a reference is returned)\n${shape}`;
+      }
+      return { text: `${shape}; the image is attached to this result.`, imageRef: image.attach };
     },
     async fetchPage({ args }: ToolCall): Promise<string> {
       if (input.fetchPage === undefined) {

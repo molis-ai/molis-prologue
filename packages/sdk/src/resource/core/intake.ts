@@ -54,6 +54,8 @@ export interface IntakeDeps {
   readonly newId: () => string;
   readonly limits: IntakeLimits;
   readonly resourceLimits: ResourceLimits;
+  /** A tool-owned batch may publish only while its call is active. */
+  readonly assertActive?: () => void;
 }
 
 /**
@@ -81,6 +83,7 @@ export function beginIntake(deps: IntakeDeps): IntakeBatch {
   let tail: Promise<unknown> = Promise.resolve();
 
   const assertOpen = (what: string): void => {
+    deps.assertActive?.();
     if (state !== "open") {
       throw createPrologueError(
         "RESOURCE_BATCH_FAILED",

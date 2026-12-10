@@ -2307,10 +2307,11 @@ export interface SystemToolInput {
         runSignal(): AbortSignal | undefined;
         maxTimeoutMs: number;
     }>;
-    readonly readImage?: (path: string) => Promise<{
+    readonly readImage?: (path: string, assertActive?: () => void) => Promise<{
         readonly ref: string;
         readonly mediaType: string;
         readonly byteLength: number;
+        readonly attach?: ExactRef<"resource">;
     }>;
 }
 
@@ -11590,6 +11591,7 @@ export interface IntakeDeps {
     readonly newId: () => string;
     readonly limits: IntakeLimits;
     readonly resourceLimits: ResourceLimits;
+    readonly assertActive?: () => void;
 }
 
 resource/core/intake.d.ts :: IntakeItem
@@ -14118,6 +14120,11 @@ tool/core/invoke.d.ts :: ToolProduct
 type ToolProduct = string | {
     readonly text: string;
     readonly image?: Uint8Array;
+    readonly imageRef?: never;
+} | {
+    readonly text: string;
+    readonly image?: never;
+    readonly imageRef: ExactRef<"resource">;
 };
 
 tool/core/invoke.d.ts :: ToolRunner
@@ -14127,6 +14134,7 @@ export interface ToolRunner {
         readonly registration: ToolRegistration;
         readonly args: Readonly<Record<string, unknown>>;
         readonly gate?: EffectGate;
+        readonly assertOpen?: () => void;
         readonly abort?: ToolAbort;
         readonly origin?: EffectOrigin;
         readonly waitForInput?: <T>(work: Promise<T>) => Promise<T>;

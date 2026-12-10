@@ -558,10 +558,15 @@ export interface SystemToolInput {
     /** 检查自带时限的上界（`config.tool.maxTimeoutMs`）。 */
     maxTimeoutMs: number;
   }>;
-  readonly readImage?: (path: string) => Promise<{
+  /**
+   * 读工作区里的一张图。`attach` 是 Host 已暂存并发布的那份图（PNG / JPEG / WebP，不超过单图上限），
+   * 随这一次工具结果送到模型；不给就是这台 Host 留不住图，模型只拿到引用，观察里明说。
+   */
+  readonly readImage?: (path: string, assertActive?: () => void) => Promise<{
     readonly ref: string;
     readonly mediaType: string;
     readonly byteLength: number;
+    readonly attach?: ExactRef<"resource">;
   }>;
 
 }

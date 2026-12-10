@@ -278,9 +278,44 @@ describe("树不够时的一张窗口图", () => {
     const openaiRaw = JSON.stringify(openai);
     expect(openaiRaw.split(image.placeholder).length - 1).toBe(1);
     expect(openaiRaw).toContain(`data:image/png;base64,${image.placeholder}`);
-    const tool = openai.messages.find((message) => message.role === "tool") as { content: unknown[] };
-    const text = tool.content.find((block) => (block as { type?: string }).type === "text") as { text: string };
-    expect(text.text).not.toContain(image.placeholder);
+    // Chat Completions 的工具消息只收文本：图紧跟在这串工具消息后面的一条用户消息里。
+    const toolAt = openai.messages.findIndex((message) => message.role === "tool");
+    expect(openai.messages[toolAt]?.content).toBe("completed; 1 action(s) performed");
+    const follow = openai.messages[toolAt + 1] as { role: string; content: { type: string; text?: string; image_url?: { url: string } }[] };
+    expect(follow.role).toBe("user");
+    expect(follow.content).toEqual([
+      { type: "text", text: "Image returned by tool call t1 (surface-act):" },
+      { type: "image_url", image_url: { url: `data:image/png;base64,${image.placeholder}` } },
+    ]);
+  });
+
+  it("OpenAI 线上：一轮里几次工具调用各带一张图，工具消息先连着发完，图再一起跟在后面", () => {
+    const transcript: readonly WireMessage[] = [
+      { kind: "text", role: "user", text: "look" },
+      {
+        kind: "assistant-tools",
+        text: "",
+        calls: [
+          { id: "a", name: "read-image", input: { path: "a.png" } },
+          { id: "b", name: "read", input: { path: "notes.txt" } },
+          { id: "c", name: "read-image", input: { path: "c.jpg" } },
+        ],
+      },
+      { kind: "tool-result", callId: "a", name: "read-image", text: "image A", image: { placeholder: "PA-0-END", mediaType: "image/png" } },
+      { kind: "tool-result", callId: "b", name: "read", text: "notes" },
+      { kind: "tool-result", callId: "c", name: "read-image", text: "image C", image: { placeholder: "PC-1-END", mediaType: "image/jpeg" } },
+      { kind: "text", role: "user", text: "and now?" },
+    ];
+    const sent = decode(buildOpenAICompatibleBody({ model: "m", messages: [], transcript })).messages;
+    expect(sent.map((message) => message.role)).toEqual(["user", "assistant", "tool", "tool", "tool", "user", "user"]);
+    expect(sent.slice(2, 5).map((message) => message.content)).toEqual(["image A", "notes", "image C"]);
+    expect(sent[5]?.content).toEqual([
+      { type: "text", text: "Image returned by tool call a (read-image):" },
+      { type: "image_url", image_url: { url: "data:image/png;base64,PA-0-END" } },
+      { type: "text", text: "Image returned by tool call c (read-image):" },
+      { type: "image_url", image_url: { url: "data:image/jpeg;base64,PC-1-END" } },
+    ]);
+    expect(sent[6]?.content).toBe("and now?");
   });
 
   it("没有占位串时不把这一步的图悄悄丢掉", () => {

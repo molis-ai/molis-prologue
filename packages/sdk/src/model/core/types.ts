@@ -104,7 +104,7 @@ export type WireMessage =
       name: string;
       text: string;
       /**
-       * 树不够时这一步的窗口图。占位串只出现在协议的图片字段里，
+       * 工具结果的图片（工作区图片或窗口截图）。占位串只出现在协议的图片字段里，
        * 由 Host 在派出时换成字节。没有就是这一步不带图。类型按图的头几个字节认（PNG / JPEG / WebP），
        * 原样带到协议的图片字段（Anthropic `media_type`、OpenAI `data:` URL）。
        */
