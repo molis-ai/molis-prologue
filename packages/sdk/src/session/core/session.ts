@@ -766,7 +766,7 @@ function makeSession(
             ...carriedOpening(took?.taken ?? [], startedAtMs),
           ];
           const queuedOpening = allowQueuedOpening === true && (took?.taken.length ?? 0) > 0;
-          assertRunStartable({ start: withInjections, queuedOpening, selectAdapter: deps.selectAdapter, assertBindable: deps.assertBindable });
+          assertRunStartable({ start: withInjections, queuedOpening, ...(drive === undefined ? {} : { drive }), selectAdapter: deps.selectAdapter, assertBindable: deps.assertBindable });
           // 读钟与读排队输入均为异步，落盘或改内存状态前复核运行期仍可变。
           deps.assertMutable?.();
           if (!seed.ephemeral) {

@@ -1,4 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
+import type { ToolCall, ToolSpec } from "./types.js";
 
 /**
  * 要不要对方给结构，以及怎么要。
@@ -220,6 +221,56 @@ export function checkLocalStructure(
     );
   }
   return { value: parsed };
+}
+
+/**
+ * 单次调用里模型回的工具调用，按这一次声明的工具核：名字要声明过，参数要对得上那份 `parameters`。
+ *
+ * 一次报全部，**只带调用编号和字段路径，不带参数正文**。调用本身不在这里改也不丢：它们已经进了事件账。
+ */
+export function checkDeclaredToolCalls(
+  calls: readonly ToolCall[],
+  tools: readonly ToolSpec[],
+): void {
+  const declared = new Map(tools.map((tool) => [tool.name, tool.parameters as JsonSchema]));
+  const unknown = calls.filter((call) => !declared.has(call.name)).map((call) => call.id);
+  if (unknown.length > 0) {
+    throw createPrologueError(
+      "TOOL_UNKNOWN",
+      `The model called a tool this request did not declare (call ${unknown.join(", ")}).`,
+    );
+  }
+  const bad = calls.flatMap((call) =>
+    validateAgainst(call.input, declared.get(call.name)!).map((one) => `call ${call.id}: ${one.path} ${one.why}`),
+  );
+  if (bad.length > 0) {
+    throw createPrologueError(
+      "TOOL_ARGUMENTS_INVALID",
+      `The model's tool arguments do not match the declared schema: ${bad.join("; ")}.`,
+    );
+  }
+}
+
+/**
+ * 单次调用带的工具声明交不交得出去：名字非空且这一次里不重名（重了就核不出该按哪份 schema 验），
+ * `parameters` 是一份交得出去的 schema。
+ */
+export function assertDeclaredToolsSupported(tools: unknown): void {
+  if (!Array.isArray(tools)) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "tools must be a list of tool declarations.");
+  }
+  const seen = new Set<string>();
+  for (const [index, tool] of tools.entries()) {
+    const { name, description, parameters } = (tool ?? {}) as Partial<ToolSpec>;
+    if (typeof name !== "string" || name.length < 1 || seen.has(name) || typeof description !== "string") {
+      throw createPrologueError(
+        "RUNTIME_OPTIONS_INVALID",
+        `tools[${index}] needs a unique non-empty name and a description.`,
+      );
+    }
+    seen.add(name);
+    assertSchemaSupported(parameters as JsonSchema, `tools[${index}].parameters`);
+  }
 }
 
 /**

@@ -34,7 +34,7 @@ it("reaching the bounds stops collecting and returns truncated text without canc
   for (const [limits, text] of [[{ maxTextChars: 2, maxEvents: 20 }, "lo"], [{ maxTextChars: 100, maxEvents: 1 }, "long"]] as const) {
     const f = replay([{ type: "text-delta", text: "long" }, { type: "text-delta", text: "er" }, { type: "completed" }]);
     const result = await collectRun(f.run, { ...options(), ...limits });
-    expect(result).toEqual({ ref: f.run.ref, text, reportedModels: [], usage: [], truncated: true });
+    expect(result).toEqual({ ref: f.run.ref, text, reportedModels: [], usage: [], toolCalls: [], truncated: true });
     expect(result.state).toBeUndefined();
     expect(f.cancelled).toBe(0); expect(f.detached).toBe(1);
   }

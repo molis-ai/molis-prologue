@@ -86,8 +86,10 @@ export {
 export { repairArguments } from "./repair.js";
 export type { StopReason } from "./types.js";
 export {
+  assertDeclaredToolsSupported,
   assertSchemaSupported,
   assertStructuredSupported,
+  checkDeclaredToolCalls,
   checkLocalStructure,
   decodeJsonOutput,
   type JsonOutput,

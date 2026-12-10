@@ -659,6 +659,17 @@ export interface StartRunInput {
    */
   readonly params?: import("./adapter.js").ModelParams;
   /**
+   * 单次调用交给模型的工具声明。**只声明，不执行**：模型回的调用作为 `tool-call` 事件进账（`collectRun` 收在
+   * `toolCalls` 里），参数原样，不重编码成文字。配 `params.toolChoice: "required"` 和唯一一个工具，就是
+   * 「按这份 schema 交答案」的强制工具路径。
+   *
+   * 正常完成时每个调用都按声明核一遍：名字没声明是 `TOOL_UNKNOWN`，参数对不上 `parameters` 是
+   * `TOOL_ARGUMENTS_INVALID`，这一跑以 `failed` 收场，调用照样留在账上、不丢。
+   *
+   * 只有单次调用发它。Agent 跑（带驱动器）的工具来自它自己的工具名单，这里给了就在开跑前失败，不静默丢掉。
+   */
+  readonly tools?: readonly ToolSpec[];
+  /**
    * 要给模型看的资源，以及**以什么身份**看。
    *
    * 身份和血缘对不上就在派出前失败：只被授权看预览时改用原件是越权，

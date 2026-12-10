@@ -9262,6 +9262,7 @@ export interface StartRunInput {
     readonly fallback?: readonly ModelTarget[];
     readonly timeoutMs?: number;
     readonly params?: import("./adapter.js").ModelParams;
+    readonly tools?: readonly ToolSpec[];
     readonly attachments?: readonly ResourceBinding[];
     readonly promptCache?: import("./cache.js").PromptCacheMode;
 }
@@ -12328,6 +12329,7 @@ interface RunCollected {
     readonly text: string;
     readonly reportedModels: readonly string[];
     readonly usage: readonly UsageReceipt[];
+    readonly toolCalls: readonly ToolCall[];
 }
 
 session/core/collect-run.d.ts :: RunCompletion

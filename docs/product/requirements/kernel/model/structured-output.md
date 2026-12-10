@@ -50,6 +50,8 @@
 
 「必须原生」在不支持的协议上发出前失败且出网为零；「本地校验」不过时报出字段路径且不回落成功；「不要结构」时提示里不出现 schema。
 
+**单次调用的声明工具（强制工具答案）。** 没有原生结构化的协议线上，调用方给单次调用 `start.tools` 声明唯一一个「交答案」工具（`parameters` 就是要的 schema），再配 `params.toolChoice: "required"`：两条内置协议线都把工具和强制选择送出去（OpenAI 兼容线 `tool_choice: "required"`，Anthropic 兼容线 `tool_choice: {type:"any"}`），模型回的调用作为 `tool-call` 事件进账、`collectRun` 的 `toolCalls` 原样交回参数——**不执行，不重编码成文字，不从正文里挖 JSON**。正常完成时每个调用按声明核：名字没声明是 `TOOL_UNKNOWN`，参数对不上是 `TOOL_ARGUMENTS_INVALID`（带调用编号和字段路径，不带参数正文），这一跑以 `failed` 收场，调用仍留在账上交回。声明重名或 `parameters` 坏了在发出前失败；带驱动器的 Agent 跑给了 `start.tools` 也在开跑前失败，不静默丢掉。没声明工具的单次调用行为不变。
+
 ## 还缺什么
 
 按 [`function-review`](../../../../function-reivew/missing.md) 逐条对照补上。标 `必须` 的会**改变本册的完成门**；标 `应有` 的不进完成门。判据和名单见 [`placement.md`](../../../../function-reivew/placement.md)。

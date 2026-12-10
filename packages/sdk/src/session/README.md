@@ -20,7 +20,7 @@ Run 启动将端点形状交给 Model 的同一预检窄口，避免与目录登
 
 ## 可配与可换
 
-`collectRun` 从原 Run 的已提交事件收集有界文本、模型与用量回执，保留原终态与引用；调用方提供取消/截止 signal、正文与事件数量上限及可选观察器。调用方取消只取消原 Run；超限只停止这次收集、返回截到上限的 `{ text, truncated: true }`，原 Run 照常跑到自己的终态，在那之前调用方的 signal 仍能取消它。不产生第二执行或自动重试。同步回放与实时订阅使用同样清理语义。详见 [有界结果合同](../../../../docs/slices/bounded-run-results.md)。
+`collectRun` 从原 Run 的已提交事件收集有界文本、模型、用量回执与模型的工具调用（`toolCalls`，参数原样；单次调用声明 `start.tools` 时就是它的结构化答案），保留原终态与引用；调用方提供取消/截止 signal、正文与事件数量上限及可选观察器。调用方取消只取消原 Run；超限只停止这次收集、返回截到上限的 `{ text, truncated: true }`，原 Run 照常跑到自己的终态，在那之前调用方的 signal 仍能取消它。不产生第二执行或自动重试。同步回放与实时订阅使用同样清理语义。详见 [有界结果合同](../../../../docs/slices/bounded-run-results.md)。
 
 - **槽（可换执行逻辑）：** 无。这个模块没有第二家 App 一定要换的执行逻辑。
 - **可配（`config.<模块>`）：** `config.session.branchSummaryChars`（默认 2000，超了截断）、列表分页；`config.session.maxEntries` / `maxEntryBytes`（App 自有条目的上限：条数满了先进先出，单条超字节拒）；`config.session.maxObjectiveChars` / `maxObjectiveConditions`（目标描述超长截断、条件超数拒，默认 500 / 8）。这几个上限在用到时夹到合法范围：至少 1、取整，`Infinity` 即不设上限，不是数字的回落到模块默认。目标命令条件的 `argvPrefix: true` 是 App 自选的宽松证据：前缀匹配可能被一次范围更窄的运行满足（例如 `["test"]` 认 `test --grep one`），需要整套通过时不要开。单次 `startRun` 接受按协议感知的 `modelParamDefaults`（`includeUsage` 仅对声明支持该能力的协议生效，不误伤跨协议调用）。

@@ -290,3 +290,57 @@ describe("bounded-run-results", () => {
     }
   });
 });
+
+describe("one-shot-declared-tools", () => {
+  it("real Node Host sends one declared tool with a forced choice on both protocol lines and returns its arguments as data", async () => {
+    const home = await mkdtemp(join(tmpdir(), "prologue-declared-tools-"));
+    const bodies: Record<string, unknown>[] = [];
+    let args: Record<string, unknown> = { title: "ok" };
+    const server = createServer(async (request, response) => {
+      let raw = "";
+      for await (const chunk of request) raw += String(chunk);
+      bodies.push(JSON.parse(raw) as Record<string, unknown>);
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      const json = JSON.stringify(JSON.stringify(args));
+      response.end(request.url?.includes("messages")
+        ? `data: {"type":"message_start","message":{"id":"m","model":"reported-a","usage":{"input_tokens":7,"output_tokens":1}}}\n\n` +
+          `data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"submit_answer","input":{}}}\n\n` +
+          `data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":${json}}}\n\n` +
+          `data: {"type":"content_block_stop","index":0}\n\ndata: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":4}}\n\n` +
+          `data: {"type":"message_stop"}\n\n`
+        : `data: {"model":"reported-o","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"submit_answer","arguments":${json}}}]},"finish_reason":null}]}\n\n` +
+          `data: {"choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":7,"completion_tokens":4}}\n\ndata: [DONE]\n\n`);
+    });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address(); if (!address || typeof address === "string") throw new Error("no endpoint");
+    const runtime = await createRuntime({ app: { appId: "prologue.declared-tools", appVersion: "1.0.0" },
+      host: createNodeHost({ storageRoot: home }), network: { model: true, loopback: true } });
+    try {
+      const credentialRef = (await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("synthetic-key") } })).ref;
+      const session = await runtime.sessions.create({ ephemeral: true });
+      const schema: JsonSchema = { type: "object", required: ["title"], properties: { title: { type: "string", minLength: 1 } } };
+      const tool = { name: "submit_answer", description: "Submit the answer.", parameters: schema };
+      const options = () => ({ signal: AbortSignal.timeout(10_000), maxTextChars: 1000, maxEvents: 100 });
+      for (const [protocol, path] of [["openai-compatible", "chat/completions"], ["anthropic-compatible", "messages"]] as const) {
+        args = { title: "ok" };
+        const start = () => session.startRun({ protocol, model: "configured-model", endpoint: `http://127.0.0.1:${address.port}/v1/${path}`,
+          credentialRef, messages: [{ role: "user", text: "answer" }], tools: [tool], params: { toolChoice: "required" } });
+        const done = await collectRun(await start(), options());
+        expect(done).toMatchObject({ state: "completed", text: "", toolCalls: [{ name: "submit_answer", input: { title: "ok" } }] });
+        expect(done.usage).toHaveLength(1);
+        const sent = bodies.at(-1)!;
+        expect(sent.tool_choice).toEqual(protocol === "openai-compatible" ? "required" : { type: "any" });
+        expect(JSON.stringify(sent.tools)).toContain('"required":["title"]');
+        args = { title: "" };
+        const bad = await collectRun(await start(), options());
+        expect(bad.terminal).toMatchObject({ type: "failed", error: { code: "TOOL_ARGUMENTS_INVALID" } });
+        expect(bad.toolCalls).toMatchObject([{ name: "submit_answer", input: { title: "" } }]);
+        expect(bad.usage).toHaveLength(1);
+      }
+      expect(bodies).toHaveLength(4);
+    } finally {
+      await runtime.shutdown(); server.closeAllConnections();
+      await new Promise<void>(resolve => server.close(() => resolve())); await rm(home, { recursive: true, force: true });
+    }
+  });
+});

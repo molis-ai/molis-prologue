@@ -1,5 +1,5 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import type { ModelEvent, UsageReceipt } from "../../model/core/index.js";
+import type { ModelEvent, ToolCall, UsageReceipt } from "../../model/core/index.js";
 import { isTerminalEventType, type Run, type TerminalRunState } from "./run.js";
 
 interface RunCollected {
@@ -8,6 +8,11 @@ interface RunCollected {
   readonly text: string;
   readonly reportedModels: readonly string[];
   readonly usage: readonly UsageReceipt[];
+  /**
+   * The model's tool calls in ledger order, arguments exactly as parsed (never re-encoded as text). A single call
+   * that declared `start.tools` gets them back here unexecuted; a failed terminal still carries the calls it rejected.
+   */
+  readonly toolCalls: readonly ToolCall[];
 }
 
 /**
@@ -38,7 +43,7 @@ export function collectRun(run: Run, options: {
     // collecting → (truncated →) done. After truncation the caller's signal still cancels the Run until it ends.
     let phase: "collecting" | "truncated" | "done" = "collecting";
     let detach: (() => void) | undefined, text = "", count = 0;
-    const models = new Set<string>(), usage: UsageReceipt[] = [];
+    const models = new Set<string>(), usage: UsageReceipt[] = [], toolCalls: ToolCall[] = [];
     const release = () => { phase = "done"; options.signal.removeEventListener("abort", abort); detach?.(); };
     const stop = (error: unknown) => {
       if (phase === "done") return;
@@ -53,7 +58,7 @@ export function collectRun(run: Run, options: {
     // Reaching the caller's bounds only ends collection; the Run is not cancelled.
     const truncate = () => {
       phase = "truncated";
-      resolve({ ref: run.ref, text, reportedModels: [...models], usage, truncated: true });
+      resolve({ ref: run.ref, text, reportedModels: [...models], usage, toolCalls, truncated: true });
     };
     try {
       detach = run.subscribe(event => {
@@ -78,13 +83,14 @@ export function collectRun(run: Run, options: {
           if (event.type === "text-delta") text += event.text;
           if (event.type === "model-reported") models.add(event.model);
           if (event.type === "usage-recorded") usage.push(event.receipt);
+          if (event.type === "tool-call") toolCalls.push(event.call);
           options.onEvent?.(event);
           // The observer may synchronously abort; never turn that cancellation into completion.
           if (phase !== "collecting") return;
           if (isTerminalEventType(event.type)) {
             release();
             resolve({ ref: run.ref, state: event.type, terminal: event as Extract<ModelEvent, { type: TerminalRunState }>, text,
-              reportedModels: [...models], usage });
+              reportedModels: [...models], usage, toolCalls });
           }
         } catch (error) { stop(error); }
       });
