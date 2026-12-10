@@ -12,7 +12,9 @@ import {
 import { visibleUnderPrivacy } from "./metadata.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
 import {
+  assertDeclaredToolsSupported,
   assertParamsSupported,
+  checkDeclaredToolCalls,
   checkLocalStructure,
   assertModelEndpoint,
   decidePromptCache,
@@ -23,6 +25,7 @@ import {
   unknownUsage,
   type ResourceBinding,
   type SelectAdapter,
+  type ToolCall,
   type UsageLedger,
   type UsageReceipt,
   type WireRequest,
@@ -104,11 +107,22 @@ export function openingEvents(
 export function assertRunStartable(input: {
   readonly start: StartRunInput;
   readonly queuedOpening?: boolean;
+  /** 带驱动器就不是单次调用：`start.tools` 只有单次调用发。 */
+  readonly drive?: RunDriver;
   readonly selectAdapter: SelectAdapter;
   readonly assertBindable: (binding: ResourceBinding) => void;
 }): ReturnType<SelectAdapter> {
   const adapter = input.selectAdapter(input.start.protocol);
   assertParamsSupported(adapter, input.start.params ?? {});
+  if (input.start.tools !== undefined) {
+    if (input.drive !== undefined) {
+      throw createPrologueError(
+        "RUNTIME_OPTIONS_INVALID",
+        "start.tools is sent only by a single model call; an Agent run takes its tools from its own tool list.",
+      );
+    }
+    assertDeclaredToolsSupported(input.start.tools);
+  }
   for (const binding of input.start.attachments ?? []) {
     input.assertBindable(binding);
   }
@@ -276,7 +290,9 @@ export function singleShotCacheFingerprint(start: StartRunInput): string {
     staticSystem.length > 0
       ? staticSystem
       : start.messages.map((message) => [message.role, systemZoneOf(message.role, message.zone) ?? "static", message.text]);
-  return fingerprintText(stableStringify([start.protocol, start.endpoint, start.model, basis]));
+  // 工具表在请求前缀里：声明变了前缀就变了。没声明工具的照旧算，指纹不变。
+  return fingerprintText(stableStringify([start.protocol, start.endpoint, start.model, basis,
+    ...(start.tools === undefined ? [] : [start.tools])]));
 }
 
 export function startRun(input: RunStartInput): Run {
@@ -532,8 +548,10 @@ export function startRun(input: RunStartInput): Run {
     let reportedUsage: UsageReceipt | undefined;
     let terminalEvent: ModelEvent | undefined;
     let structuredText = "";
+    const toolCalls: ToolCall[] = [];
     const parserEmit = (event: ModelEvent): void => {
       if (event.type === "text-delta" && input.start.params?.structured?.schema) structuredText += event.text;
+      if (event.type === "tool-call") toolCalls.push(event.call);
       if (event.type === "usage") reportedUsage = mergeUsageSnapshot(reportedUsage, event.receipt);
       // 只暂存终态，正文和原 usage 更新仍即时发布。
       if (isTerminalEventType(event.type)) terminalEvent = event;
@@ -565,6 +583,7 @@ export function startRun(input: RunStartInput): Run {
           model: input.start.model,
           messages: input.start.messages,
           params: input.start.params ?? {},
+          ...(input.start.tools === undefined ? {} : { tools: input.start.tools }),
           attachments: bound.wire,
           cache: { useCache: cache.useCache },
         },
@@ -646,6 +665,11 @@ export function startRun(input: RunStartInput): Run {
       handleId = undefined;
       if (terminalEvent?.type === "completed" && input.start.params?.structured?.schema && input.start.params.structured.mode !== "none") {
         try { checkLocalStructure(structuredText, input.start.params.structured.schema); }
+        catch (error) { terminalEvent = { type: "failed", error: errorFromUnknown(error) }; }
+      }
+      // 声明过的工具：调用已经进账，这里只核，不改不丢；对不上就是这次失败。
+      if (terminalEvent?.type === "completed" && input.start.tools !== undefined) {
+        try { checkDeclaredToolCalls(toolCalls, input.start.tools); }
         catch (error) { terminalEvent = { type: "failed", error: errorFromUnknown(error) }; }
       }
       if (terminalEvent !== undefined) {

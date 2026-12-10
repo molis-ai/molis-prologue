@@ -26,6 +26,8 @@
 
 结构化四档 `none | native | local | auto`：`none` 忽略 `schema`；`auto` 协议支持原生就走原生、否则本地校验；`native` 在不支持的协议上发出前失败；OpenAI 兼容线 `strict` 默认 `false`（`StructuredRequest.strict` 打开）。`JsonSchema` 是标准 JSON Schema：本地只验 `type` / `properties` / `required` / `items` / `enum` / `anyOf` 与界限，其余关键字原样透传、本地跳过；没声明的属性不算违规；发出前只拒不是对象或嵌套超过 64 层的 schema。`local` 档先剥整份 ```` ```json ```` 围栏。
 
+单次调用可带 `StartRunInput.tools`（只声明、不执行）：配 `params.toolChoice: "required"` 和唯一一个工具就是强制工具答案路径，两条内置协议线都送出工具与强制选择；调用进账为 `tool-call`，完成时按声明核（`TOOL_UNKNOWN` / `TOOL_ARGUMENTS_INVALID`，调用不丢）。Agent 跑不收这个字段。见 [结构化输出](../../../../docs/product/requirements/kernel/model/structured-output.md)。
+
 持久化事件读回（`isModelEvent`）宽容忽略未知扩展键，只核声明字段；输入快照（`snapshotInput`）接受任意对象，`key` / `about` 仍须是一个寻址片段（`key` 是幂等地址，落盘读回按同一条规则核），`original` 上的未知键忽略。
 
 `decodeJsonOutput` 只解码 JSON 语法；围栏容忍由调用方显式选择。它返回可区分的成功/失败，不能代替 schema 或领域校验。Function 和 Model 使用同一格式解码入口，外部领域校验继续由 Function validators 或消费 App 执行。
