@@ -403,7 +403,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
       if (embedded.wire.length !== pictured.length) {
         throw createPrologueError(
           "RESOURCE_NOT_PUBLISHED",
-          "This step's window picture could not be attached, so the turn stops without sending a picture on every step.",
+          "Could not bind the tool result image to this model request.",
         );
       }
       for (const [index, one] of pictured.entries()) {
@@ -413,7 +413,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
         if (placeholder === undefined || mediaType === undefined || windowPlaceholders.has(one.record)) {
           throw createPrologueError(
             "RESOURCE_NOT_PUBLISHED",
-            "This step's window picture could not be attached, so the turn stops without sending a picture on every step.",
+            "Could not bind the tool result image to this model request.",
           );
         }
         windowPlaceholders.set(one.record, { placeholder, mediaType });

@@ -36,8 +36,11 @@ import { clipHeadTail } from "./head-tail.js";
 
 import { checkTimeoutWrite, isUnknownWriteError, ToolTimeout, verifiedUnknownWrite } from "./step-failure.js";
 
-/** 一张窗口图最多多大（L5：单图上限，防一张图撑爆请求）。超了不发图，这一步只交字。 */
-const MAX_WINDOW_PICTURE_BYTES = 4_000_000;
+/**
+ * 工具结果里一张图最多多大（L5：单图上限，防一张图撑爆请求）。窗口图超了不发图、这一步只交字；
+ * `read-image` 超了当场报 `RESOURCE_LIMIT_EXCEEDED`，同一个数。
+ */
+export const MAX_TOOL_IMAGE_BYTES = 4_000_000;
 
 /** 窗口图认得的三种类型。模型请求里的 `image.mediaType` 就是这三个之一。 */
 export type WindowPictureMediaType = "image/png" | "image/jpeg" | "image/webp";
@@ -58,9 +61,9 @@ function windowPicture(bytes: Uint8Array): { readonly mediaType: WindowPictureMe
   if (mediaType === undefined) {
     return { dropped: "(window picture not sent: it is not a PNG, JPEG or WebP image; this step returns text only)" };
   }
-  if (bytes.byteLength > MAX_WINDOW_PICTURE_BYTES) {
+  if (bytes.byteLength > MAX_TOOL_IMAGE_BYTES) {
     return {
-      dropped: `(window picture not sent: it is ${String(bytes.byteLength)} bytes, over the ${String(MAX_WINDOW_PICTURE_BYTES)}-byte limit for one picture; this step returns text only)`,
+      dropped: `(window picture not sent: it is ${String(bytes.byteLength)} bytes, over the ${String(MAX_TOOL_IMAGE_BYTES)}-byte limit for one picture; this step returns text only)`,
     };
   }
   return { mediaType };
@@ -86,8 +89,7 @@ export interface ToolObservation {
   /** 完整正文的引用。只有超限时才有。 */
   readonly resourceRef: ExactRef<"resource"> | undefined;
   /**
-   * 这一步要给模型的一张窗口图。没有就是不给。
-   * 下一轮模型调用把它放进这一条工具结果，不改成每一步都发图。
+   * 这次工具结果带给模型的图片引用，字节在协议派出时由 Host 填入。
    */
   readonly imageRef?: ExactRef<"resource">;
   /** 提醒消费方：这段东西来自外部，是数据不是指令。 */
@@ -147,8 +149,15 @@ export interface InputQuestionClosed {
   readonly about?: import("../../effect-policy/core/index.js").PendingAbout;
 }
 
-/** 工具回的是一段字，或一段字加这一步的窗口图。 */
-type ToolProduct = string | { readonly text: string; readonly image?: Uint8Array };
+/**
+ * 工具回的是一段字；或一段字加这一步的窗口图（字节）；或一段字加一张**已经由 Host 暂存并发布**的图
+ * （`imageRef`，字节不经 JavaScript，例如 `read-image` 从工作区吸入的那张）。两种图互斥。
+ * 下一轮模型调用把图放进这一条工具结果；类型须是 PNG / JPEG / WebP，否则那一轮停下并说明。
+ */
+type ToolProduct =
+  | string
+  | { readonly text: string; readonly image?: Uint8Array; readonly imageRef?: never }
+  | { readonly text: string; readonly image?: never; readonly imageRef: ExactRef<"resource"> };
 
 export interface ToolRunner {
   (input: {
@@ -161,6 +170,8 @@ export interface ToolRunner {
      * `EffectGate`。
      */
     readonly gate?: EffectGate;
+    /** Before publishing a resource for a read observation, check that its invoker is still open. */
+    readonly assertOpen?: () => void;
     /** 这一次该停的时候通知真正动手的那一位。 */
     readonly abort?: ToolAbort;
     /**
@@ -537,6 +548,16 @@ export function createToolInvoker(input: {
     // A completed write retains its inline receipt when cancelled, without publishing additional resources.
     if (signal?.aborted && registration.effectKind !== "read") return observe(registration, text, false);
     assertCanPublish();
+    if (typeof produced !== "string" && produced.imageRef !== undefined) {
+      const resource = input.resources.inspect(produced.imageRef);
+      if (resource === undefined || input.resources.hostRefOf(produced.imageRef) === undefined) {
+        throw createPrologueError("RESOURCE_NOT_PUBLISHED", "A tool image must refer to a published Host resource.");
+      }
+      if (resource.byteLength > MAX_TOOL_IMAGE_BYTES) {
+        throw createPrologueError("RESOURCE_LIMIT_EXCEEDED", `The tool image exceeds the ${MAX_TOOL_IMAGE_BYTES} byte per-image limit.`);
+      }
+      return { ...observe(registration, text), imageRef: produced.imageRef };
+    }
     const image = typeof produced === "string" ? undefined : produced.image;
     if (image === undefined) return observe(registration, text);
     const picture = windowPicture(image);
@@ -691,7 +712,7 @@ export function createToolInvoker(input: {
       let observed: ToolObservation;
       try {
         const produced = await runDirectTimed({
-          registration, args,
+          registration, args, assertOpen,
           ...(request.callId === undefined ? {} : { callId: request.callId }),
           ...(runOrigin === undefined ? {} : { origin: runOrigin }),
           ...(onAwaitingInput === undefined ? {} : { onQuestion: onAwaitingInput }),

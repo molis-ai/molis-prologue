@@ -440,7 +440,19 @@ function openaiMessages(transcript: readonly WireMessage[]): {
   const body: OpenAIWireMessage[] = [];
   let explicitAttach: number | undefined;
   let lastTextUser: number | undefined;
+  /*
+   * 工具结果带的图**不放进 `role: "tool"` 那条**：Chat Completions 的工具消息只收文本段，带
+   * `image_url` 的会被对方整次拒掉。图攒着，等这一串工具消息完了，紧跟一条用户消息送过去
+   * ——工具消息必须紧挨着发起它们的那条助手消息，中间不能插别的。每张图前面一句说它是哪次调用的。
+   */
+  let toolImageParts: Array<{ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } }> = [];
+  const flushToolImages = (): void => {
+    if (toolImageParts.length === 0) return;
+    body.push({ role: "user", content: toolImageParts });
+    toolImageParts = [];
+  };
   for (const message of transcript) {
+    if (message.kind !== "tool-result") flushToolImages();
     if (message.kind === "text") {
       if (message.role === "system") {
         (message.zone === "dynamic" ? dynamicSystem : staticSystem).push({ role: "system", content: message.text });
@@ -469,21 +481,15 @@ function openaiMessages(transcript: readonly WireMessage[]): {
       });
       continue;
     }
-    body.push({
-      role: "tool",
-      tool_call_id: message.callId,
-      content:
-        message.image === undefined
-          ? message.text
-          : [
-              { type: "text", text: message.text },
-              {
-                type: "image_url",
-                image_url: { url: `data:${message.image.mediaType};base64,${message.image.placeholder}` },
-              },
-            ],
-    });
+    body.push({ role: "tool", tool_call_id: message.callId, content: message.text });
+    if (message.image !== undefined) {
+      toolImageParts.push(
+        { type: "text", text: `Image returned by tool call ${message.callId} (${message.name}):` },
+        { type: "image_url", image_url: { url: `data:${message.image.mediaType};base64,${message.image.placeholder}` } },
+      );
+    }
   }
+  flushToolImages();
   const offset = staticSystem.length + dynamicSystem.length;
   const rawAttach = explicitAttach ?? lastTextUser;
   return {
