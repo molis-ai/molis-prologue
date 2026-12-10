@@ -2,9 +2,9 @@ import { createServer } from "node:http";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { testNodeHost } from "./support/node-host.js";
-import { createRuntime, type ToolRunner, type ModelEvent, type PrologueError, type PrologueHost } from "../src/index.js";
+import { createRuntime, type ToolRunner, type ModelEvent, type ModuleConfig, type ScenarioPack, type PrologueError, type PrologueHost } from "../src/index.js";
 
 const PNG = readFileSync(new URL("./fixtures/workspace-images/sample.png", import.meta.url));
 const JPEG = readFileSync(new URL("./fixtures/workspace-images/sample.jpg", import.meta.url));
@@ -18,6 +18,17 @@ afterEach(async () => {
 function attached(result: Awaited<ReturnType<ToolRunner>>) {
   if (typeof result === "string" || result.imageRef === undefined) throw new Error("read-image should attach the image");
   return result;
+}
+
+function withoutIntake(): PrologueHost {
+  const { intake, ...disk } = testNodeHost();
+  return {
+    ...disk,
+    async handshake(input) {
+      const receipt = await disk.handshake(input);
+      return { ...receipt, manifest: { ...receipt.manifest, capabilities: { ...receipt.manifest.capabilities, "resource.intake": "absent" } } };
+    },
+  };
 }
 
 async function ready(host: PrologueHost = testNodeHost()) {
@@ -141,11 +152,7 @@ describe("读工作区图片给模型", () => {
   });
 
   it("Host 留不住图（没有 `resource.intake`）时只回引用，并**明说图没发**", async () => {
-    const { intake, ...disk } = testNodeHost();
-    const { call, runtime } = await ready({ ...disk, async handshake(input) {
-      const receipt = await disk.handshake(input);
-      return { ...receipt, manifest: { ...receipt.manifest, capabilities: { ...receipt.manifest.capabilities, "resource.intake": "absent" } } };
-    } });
+    const { call, runtime } = await ready(withoutIntake());
     const said = await call("shot.png");
     if (typeof said !== "string") throw new Error("A Host without intake should return a reference as text.");
     expect(said).toContain("image not attached");
@@ -185,7 +192,10 @@ describe("读工作区图片给模型", () => {
  * 真实 Node Host + 本机假模型：模型这一轮调 `read-image`，**下一轮请求里真的带着那张图的字节**。
  */
 describe("模型调 read-image 之后，下一轮真的看得到那张图", () => {
-  async function loop(protocol: "anthropic-compatible" | "openai-compatible", path: string) {
+  async function loop(
+    protocol: "anthropic-compatible" | "openai-compatible", path: string,
+    options: { host?: PrologueHost; pack?: ScenarioPack; config?: ModuleConfig } = {},
+  ) {
     const at = mkdtempSync(join(tmpdir(), "img-loop-"));
     closers.push(() => rmSync(at, { recursive: true, force: true }));
     writeFileSync(join(at, "shot.png"), PNG);
@@ -231,9 +241,9 @@ describe("模型调 read-image 之后，下一轮真的看得到那张图", () =
     const port = (server.address() as { port: number }).port;
     const runtime = await createRuntime({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
-      host: testNodeHost(),
+      host: options.host ?? testNodeHost(),
+      ...(options.config && { config: options.config }),
       preset: "local-agent",
-      require: ["resource.intake"],
       network: { model: true, loopback: true },
       posture: { sandbox: "workspace-write" },
       rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
@@ -242,7 +252,7 @@ describe("模型调 read-image 之后，下一轮真的看得到那张图", () =
     const credentialRef = (await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
     const grant = await runtime.workspace.authorize({ path: at });
     const { run } = await runtime.startAgentRun({
-      session: await runtime.sessions.create(),
+      session: await runtime.sessions.create(options.pack && { pack: options.pack }),
       rootRef: grant.ref,
       start: {
         protocol,
@@ -262,8 +272,52 @@ describe("模型调 read-image 之后，下一轮真的看得到那张图", () =
         if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve();
       });
     });
-    return { events, bodies };
+    const readStandalone = (path: string) => {
+      const registration = runtime.systemTools.find(tool => tool.name === "read-image")!.registration;
+      return runtime.createSystemToolRunner(grant.ref)({ registration, args: { path } });
+    };
+    return { events, bodies, runtime, readStandalone };
   }
+
+  it.each(["maxItemBytes", "maxBatchBytes"] as const)("场景包的 %s 在发图前生效，独立工具仍可读同一张图", async (key) => {
+    const host = testNodeHost();
+    const publish = vi.spyOn(host.intake!, "publish");
+    const pack = { id: "image-limits", config: { resource: { intake: { [key]: PNG.length - 1 } } } };
+    const { events, bodies, runtime, readStandalone } = await loop("anthropic-compatible", "shot.png", { pack, host });
+    expect(events.find(event => event.type === "tool-result")).toMatchObject({
+      name: "read-image", outcome: "failed", errorCode: "RESOURCE_LIMIT_EXCEEDED",
+    });
+    expect(publish).not.toHaveBeenCalled();
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).not.toContain(PNG.toString("base64"));
+    expect(bodies[1]).not.toContain('"type":"image"');
+
+    const result = await readStandalone("shot.png");
+    const stored = await runtime.resources.readChunk(attached(result).imageRef, 0, PNG.length);
+    expect(Buffer.from(stored.bytes)).toEqual(PNG);
+  });
+
+  it("App 显式的单图限额优先于场景包，等于限额时发送完整图", async () => {
+    const { events, bodies, readStandalone } = await loop("openai-compatible", "photo.jpg", {
+      config: { resource: { intake: { maxItemBytes: JPEG.length } } },
+      pack: { id: "image-limits", config: { resource: { intake: { maxItemBytes: JPEG.length - 1 } } } },
+    });
+    expect(events.find(event => event.type === "tool-result")).toMatchObject({ name: "read-image", outcome: "returned" });
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toContain(`data:image/jpeg;base64,${JPEG.toString("base64")}`);
+    await expect(readStandalone("shot.png")).rejects.toMatchObject({ code: "RESOURCE_LIMIT_EXCEEDED" });
+  });
+
+  it("无暂存能力时也在发布引用前检查会话的字节限额", async () => {
+    const { events, runtime, bodies } = await loop("anthropic-compatible", "shot.png", {
+      host: withoutIntake(),
+      pack: { id: "image-limits", config: { resource: { intake: { maxItemBytes: PNG.length - 1 } } } },
+    });
+    expect(events.find(event => event.type === "tool-result")).toMatchObject({ outcome: "failed", errorCode: "RESOURCE_LIMIT_EXCEEDED" });
+    expect(runtime.resources.publishedBytes).toBe(0);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).not.toContain(PNG.toString("base64"));
+  });
 
   const occurrences = (text: string, part: string): number => text.split(part).length - 1;
 

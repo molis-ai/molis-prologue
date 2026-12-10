@@ -231,6 +231,7 @@ export function wireToolRunner(
         mcpConnections: frozen.mcpConnections,
         observation: config.tool.observation,
         surfaceLimits: config.tool.surface,
+        intakeLimits: config.resource.intake,
       }),
       /*
        * 写后检查。会话的包里有标了 `afterWriteCheck` 的那一样、这条会话也有人答它，才给这个字段；否则零调用、观察里一个字不加。

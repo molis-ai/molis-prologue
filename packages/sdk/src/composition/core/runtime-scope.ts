@@ -142,6 +142,7 @@ export interface SharedToolScope {
   /** Omitted keeps the Runtime scope; explicit lists freeze the Agent selection. */
   readonly mcpConnections?: readonly string[] | undefined;
   readonly observation?: ResolvedConfig["tool"]["observation"];
+  readonly intakeLimits: ResolvedConfig["resource"]["intake"];
 }
 
 /** 系统工具执行器**共有的**那几样依赖：公开入口和 Agent 循环各建一份的话，必接的东西就只接上了一边。 */

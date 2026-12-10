@@ -378,6 +378,7 @@ export function runtimeCreateSystemToolRunner(
     ...sharedSystemToolDeps({
       rootRef,
       ignore: workspace.ignoreFor(rootRef),
+      intakeLimits: runtimeConfig.resource.intake,
     }),
     inputWaitTtlMs: runtimeConfig.tool.inputWaitTtlMs,
     ...(runtimeConfig.tool.askUserQuestionTypes === undefined ? {} : { askUserQuestionTypes: runtimeConfig.tool.askUserQuestionTypes }),

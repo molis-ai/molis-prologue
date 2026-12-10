@@ -285,8 +285,10 @@ export function assembleToolDeps(
         checkCall?.();
       };
       assertActive();
+      const limits = at.intakeLimits;
+      // One read-image call takes in exactly one file, so both intake byte limits apply to it.
+      const maxImageBytes = Math.min(MAX_TOOL_IMAGE_BYTES, limits.maxItemBytes, limits.maxBatchBytes);
       if (input.host.intake !== undefined) {
-        const limits = runtimeConfig.resource.intake;
         const batch = beginIntake({
           intake: input.host.intake, store: resources, rootRef, assertActive,
           newId: () => {
@@ -294,7 +296,7 @@ export function assembleToolDeps(
             return `image-${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
           },
           // The Host checks this at open, before hashing or copying the file.
-          limits: { ...limits, maxItemBytes: Math.min(limits.maxItemBytes, MAX_TOOL_IMAGE_BYTES) },
+          limits: { ...limits, maxItemBytes: maxImageBytes },
           resourceLimits: runtimeConfig.resource.publish,
         });
         try {
@@ -312,8 +314,8 @@ export function assembleToolDeps(
       const head = await input.host.readBytes({ rootRef, path, offset: 0, length: 1 });
       assertActive();
       assertToolImageType(head.mediaType);
-      if (head.totalBytes > MAX_TOOL_IMAGE_BYTES) {
-        throw createPrologueError("RESOURCE_LIMIT_EXCEEDED", `The image exceeds the ${MAX_TOOL_IMAGE_BYTES} byte per-image limit.`);
+      if (head.totalBytes > maxImageBytes) {
+        throw createPrologueError("RESOURCE_LIMIT_EXCEEDED", `The image exceeds the ${maxImageBytes} byte per-image limit.`);
       }
       const ref = resources.adoptHostBytes(
         {
