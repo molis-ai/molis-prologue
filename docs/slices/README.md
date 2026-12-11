@@ -18,6 +18,7 @@
 内存假 Host 只能证明状态机和拒绝路径，**不算完成证据**。缺 Key 或缺环境时真实证据没跑，切片里必须写「未跑」，不得用跳过或 Mock 顶替。
 
 ## 现状
+- [`wave1-review-handoff.md`](./wave1-review-handoff.md)：handoff（2026-12-08，PR `#242` Wave 1 全仓红队加固合入 `main` `8993ecd15` 后的完整交接：包含 Phase 0 独立冷启动复查轮 `R1–R8`、Window B / Window C / Later 与 `not-done.md` 漏接债务路线及 3 个跨仓待决项；非 `active`）。
 - [`taskboard-refactor.md`](./taskboard-refactor.md)：进行中（2026-12-01，任务板重构 T1–T6：合成一种板、主流程窄口、绑定分级、跨板、每格单独存、起步加速；每刀一个 PR，T1 换包要改的见 [taskboard-one-board](./slimming-batch-113-work-swap/taskboard-one-board.md)）。
 - [`slimming-batch-113-work-swap.md`](./slimming-batch-113-work-swap.md)：进行中（2026-11-29，[113-7](./slimming-batch-113.md) 换包清单：消费 App 在唯一一次换包时要跟着改的导出、错误码、必填参数与行为变化，随各 PR 合入逐条补齐）。
 - [`subagent-user-input.md`](./subagent-user-input.md)：工程通过（2026-11-20 结项；#128–#135 已全部合入公开 `main` 并随 `@prologue/sdk@0.1.0-rc.1` 由 Molis Work 第 59 批 #2115 / #2164 正式采用，当前无 `active` 切片）。
