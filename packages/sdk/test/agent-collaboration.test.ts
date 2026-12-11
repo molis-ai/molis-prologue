@@ -1428,11 +1428,12 @@ describe("COLLAB-wake 父步骤等后台子代理：超过条件上限时已结�
     await armBackgroundWake({
       boards, waits: waits as never, subagents: { list: () => children as never }, session: parentSession, run: parentRun,
       binding: { board: board.ref.id, node: "step", generation: 1 }, nowMs: 10, reminded: new Set(),
-      limits: { maxDeadlineMs: 1_000, maxConditions: 8, maxReasonChars: 2_000, autoContinue: true },
+      limits: { maxConditions: 8, maxReasonChars: 2_000, autoContinue: true },
     });
     const on = armed?.arrangement.on.map((one) => one.node) ?? [];
     expect(on).toHaveLength(8);
     expect(on[0]).toBe("c8");
+    expect(armed?.arrangement).not.toHaveProperty("deadlineMs");
   });
 });
 

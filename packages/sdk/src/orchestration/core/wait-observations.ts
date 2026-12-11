@@ -85,9 +85,10 @@ export function createWaitObservations(input: { readonly sources: WaitSources; r
    */
   const assess = async (wait: HeldWait, nowMs: number): Promise<{ readonly observations: ConditionObservation[]; readonly end?: Exclude<WaitState, "waiting" | "cancelled"> }> => {
     const looked = await Promise.all(wait.on.map((condition, index) => observe(condition, nowMs, wait.session.id, wait.observations[index])));
-    const past = nowMs > wait.deadlineMs;
+    const { deadlineMs } = wait;
+    const past = deadlineMs !== undefined && nowMs > deadlineMs;
     // After the deadline a fact counts only when it happened by it (when the owner says when it happened).
-    const observations = looked.map((one) => past && (one.status === "satisfied" || one.status === "failed") && one.factAtMs !== undefined && one.factAtMs > wait.deadlineMs
+    const observations = looked.map((one) => past && (one.status === "satisfied" || one.status === "failed") && one.factAtMs !== undefined && one.factAtMs > deadlineMs
       ? { ...one, status: "pending" as const, note: "happened after the deadline" } : one);
     const verdict = judgeWait(wait.mode, wait.until, observations.map((one) => one.status));
     if (verdict !== "waiting") return { observations, end: verdict };

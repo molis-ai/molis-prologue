@@ -10,7 +10,7 @@ import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "..
 import type { AgentCollaboration, BoardAssignee, BoardLimits, BoardScope, NodeProposal, RunBinding, RunBoard, TaskNode } from "./taskboard.js";
 import { isTerminal } from "./taskboard-contract.js";
 import type { SubagentRegistry } from "./subagent.js";
-import type { WaitCondition, WaitRegistry } from "./waits.js";
+import type { WaitCondition, WaitLimits, WaitRegistry } from "./waits.js";
 import { subagentReportKey } from "./subagent-report.js";
 
 /**
@@ -370,7 +370,7 @@ export async function armBackgroundWake(input: {
   readonly nowMs: number;
   /** The children whose end this run was already told of; one it dispatched that ended untold wakes the step at once. */
   readonly reminded: ReadonlySet<string>;
-  readonly limits: { readonly maxDeadlineMs: number; readonly maxConditions: number; readonly maxReasonChars: number; readonly autoContinue: boolean };
+  readonly limits: Pick<WaitLimits, "maxConditions" | "maxReasonChars" | "autoContinue">;
 }): Promise<void> {
   const { boards, binding, session } = input;
   const ref = mintRef("task-board", binding.board);
@@ -412,7 +412,7 @@ export async function armBackgroundWake(input: {
     arrangement: {
       scope: { board: binding.board, node: binding.node, generation: binding.generation },
       on, mode: "any", until: "settled", onFailure: "continue", onEarlyContinue: "keep",
-      deadlineMs: input.nowMs + input.limits.maxDeadlineMs, autoContinue: input.limits.autoContinue,
+      autoContinue: input.limits.autoContinue,
     },
   }, input.nowMs);
 }

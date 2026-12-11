@@ -350,6 +350,7 @@ export interface RuntimeScope {
   readonly clockMs: () => Promise<number>;
   readonly background: BackgroundRegistry;
   readonly waits: WaitRegistry;
+  readonly cancelRunWaits: (session: string, run: string) => Promise<void>;
   readonly queueWaitBoardSettle: (entry: {
     readonly board: string;
     readonly node: string;

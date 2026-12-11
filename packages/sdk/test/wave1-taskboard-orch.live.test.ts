@@ -282,7 +282,7 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
         binding: { board: boardId, node: "s2", generation: 1 },
         nowMs: Date.now(),
         reminded: new Set(),
-        limits: { maxDeadlineMs: 60_000, maxConditions: 8, maxReasonChars: 500, autoContinue: true },
+        limits: { maxConditions: 8, maxReasonChars: 500, autoContinue: true },
       });
       expect(runtime.waits.list({ board: boardId, node: "s2" })).toEqual([]);
 
@@ -301,7 +301,7 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
         binding: { board: boardId, node: "s2", generation: 1 },
         nowMs: Date.now(),
         reminded: new Set(),
-        limits: { maxDeadlineMs: 60_000, maxConditions: 8, maxReasonChars: 500, autoContinue: true },
+        limits: { maxConditions: 8, maxReasonChars: 500, autoContinue: true },
       });
       expect(runtime.waits.list({ board: boardId, node: "s2" })).toEqual([]);
     } finally {

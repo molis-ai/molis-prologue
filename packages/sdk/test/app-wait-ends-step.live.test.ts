@@ -46,27 +46,32 @@ async function fixture() {
   const arrangement = (id = "job-1", over: Partial<WaitArrangement> = {}): WaitArrangement => ({
     scope: { board: board.ref.id, node: id, generation: step(id).generation },
     on: [{ kind: "external", check: { checker: { id: "job", version: "1" }, params: { id }, source: { kind: "job", id } } }],
-    mode: "all", until: "success", onFailure: "continue", onEarlyContinue: "keep", deadlineMs: Date.now() + 60_000,
+    mode: "all", until: "success", onFailure: "continue", onEarlyContinue: "keep",
     // On, to show that nothing goes on from a wait that ends its step even when it may.
     autoContinue: true, afterwards: "end-step", ...over,
   });
   const arm = (id = "job-1", over: Partial<WaitArrangement> = {}, by: "app" | "agent" = "app") =>
     runtime.waits.arm({ session: session.ref, reason: `${id} 结束`, by, arrangement: arrangement(id, over) }, Date.now());
-  return { get runtime() { return runtime; }, session, board, state, step, arm,
+  return { get runtime() { return runtime; }, session, board, state, step, arm, arrangement,
     async reopen() { await runtime.shutdown(); runtime = await open(); },
     async close() { await runtime.shutdown(); rmSync(home, { recursive: true, force: true }); },
   };
 }
 
-it("AWE-01: the App's wait ends its step when the job is done, across a Node Host restart; no continuation, no run", async () => {
+it("AWE-01: a wait without a deadline survives a Node Host restart and ends its step when the job is done", async () => {
   const f = await fixture();
   try {
     const { wait } = await f.arm();
+    expect(wait).not.toHaveProperty("deadlineMs");
     expect([f.step().state, f.step().wait, f.step().continuation]).toEqual(["running", { ref: wait.ref, ends: true }, undefined]);
     await until(() => f.state.checks > 0, "no first look");
 
     await f.reopen();
+    // Check well beyond the usual seven-day limit while the job is still pending.
+    await f.runtime.waits.check(wait.createdAtMs + 30 * 24 * 60 * 60 * 1000);
     expect(f.runtime.waits.get(wait.ref.id)).toMatchObject({ state: "waiting", afterwards: "end-step", checks: { generation: 2 } });
+    expect(f.runtime.waits.get(wait.ref.id)).not.toHaveProperty("deadlineMs");
+    expect(f.step().wait?.ref).toEqual(wait.ref);
     f.state.result = { status: "satisfied" };
     await until(() => f.step().state === "succeeded", "the step did not end with its wait");
     const settled = f.runtime.waits.get(wait.ref.id)!;
@@ -104,6 +109,29 @@ it("AWE-03: cancelling leaves the step as it was and free to wait again; going o
     f.state.result = { status: "satisfied" };
     await until(() => f.step().state === "succeeded", "the second wait did not end the step");
     expect(f.runtime.waits.get(second.wait.ref.id)?.state).toBe("satisfied");
+  } finally { await f.close(); }
+}, 20_000);
+
+it.each(["cancel", "shutdown"] as const)("a Run stopped by %s ends its own wait and leaves the App's independent wait armed", async (how) => {
+  const f = await fixture();
+  try {
+    const credential = await f.runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
+    const run = await f.session.startRun({
+      protocol: "openai-compatible", endpoint: "http://127.0.0.1:1/chat", model: "fixture", credentialRef: credential.ref,
+      messages: [{ role: "user", text: "wait" }],
+    }, ({ onCancelRequest }) => new Promise<void>(resolve => onCancelRequest(resolve)));
+    const independent = await f.arm("job-2");
+    const { wait } = await f.runtime.waits.arm({
+      session: f.session.ref, run: run.ref, by: "app", reason: "follow up on this Run's job", arrangement: f.arrangement(),
+    }, Date.now());
+    if (how === "cancel") {
+      await run.cancel();
+      await until(() => f.runtime.waits.get(wait.ref.id)?.state === "cancelled" && !f.step().wait, "the stopped Run kept its wait");
+    }
+    await f.reopen();
+    expect(f.runtime.waits.get(wait.ref.id)?.state).toBe("cancelled");
+    expect(f.step().wait).toBeUndefined();
+    expect(f.runtime.waits.get(independent.wait.ref.id)?.state).toBe("waiting");
   } finally { await f.close(); }
 }, 20_000);
 

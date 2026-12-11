@@ -81,6 +81,7 @@ describe("board-wait：绑定在步骤上的跑登记等待并让出，等待落
       expect([root().state, root().continuation?.state]).toEqual(["waiting", "armed"]);
       const [wait] = runtime.waits.list({ board: board.ref.id, node: "root" });
       expect([wait?.state, wait?.by, wait?.reason, root().wait?.ref.id]).toEqual(["waiting", "agent", "c 的结果", wait?.ref.id]);
+      expect(wait).not.toHaveProperty("deadlineMs");
 
       await runtime.boards.transition({ ref: board.ref, expectedVersion: runtime.boards.get(board.ref).version, nodeId: "c", to: "succeeded" });
       await until(() => runtime.waits.get(wait!.ref.id)?.state === "satisfied", "the wait being satisfied");
@@ -136,14 +137,14 @@ describe("重开对账：板上的接续与盘上的等待对不上时，按等�
     const scope = (node: string) => ({ node, generation: 1 });
     const arrangement = (node: string, on: string) => ({
       scope: { board: ref.id, ...scope(node) }, on: [{ kind: "node" as const, board: ref.id, node: on }], mode: "all" as const, until: "success" as const,
-      onFailure: "block" as const, onEarlyContinue: "keep" as const, deadlineMs: Date.now() + 60_000, autoContinue: true,
+      onFailure: "block" as const, onEarlyContinue: "keep" as const, autoContinue: true,
     });
     try {
       for (const id of ["ghost", "late", "keep", "x", "y"]) await move(first, id, "running");
       // A crash between the board's write and the wait's: the step holds an armed continuation on a wait that is nowhere.
       await runBoardOf(first).armWait({ ref, scope: scope("ghost"), wait: mintRef("wait", "ghost-wait"), target: me, auto: true });
       // A crash between the wait's end and the board's: the wait is satisfied, the step's continuation still armed on it.
-      const done = await first.waits.arm({ session: me, arrangement: arrangement("late", "x"), reason: "x 做完", by: "app" }, Date.now());
+      const done = await first.waits.arm({ session: me, arrangement: { ...arrangement("late", "x"), deadlineMs: Date.now() + 60_000 }, reason: "x 做完", by: "app" }, Date.now());
       await move(first, "x", "succeeded");
       await until(() => first.waits.get(done.wait.ref.id)?.state === "satisfied", "the late wait being satisfied");
       await runBoardOf(first).armWait({ ref, scope: scope("late"), wait: done.wait.ref, target: me, auto: true });
@@ -158,6 +159,10 @@ describe("重开对账：板上的接续与盘上的等待对不上时，按等�
         .toEqual(["ready", "cancelled", "WAIT_MISSING_ON_REOPEN", undefined]);
       expect([by.get("late")?.state, by.get("late")?.continuation?.state, by.get("late")?.wait]).toEqual(["waiting", "eligible", undefined]);
       expect([by.get("keep")?.state, by.get("keep")?.continuation?.state, first.waits.get(waiting.wait.ref.id)?.state]).toEqual(["waiting", "armed", "waiting"]);
+      await move(first, "y", "succeeded");
+      await first.waits.check(Date.now());
+      expect(first.waits.get(waiting.wait.ref.id)?.state).toBe("satisfied");
+      expect(first.boards.get(ref).nodes.find(node => node.id === "keep")?.continuation?.state).toBe("eligible");
     } finally {
       await first.shutdown();
     }

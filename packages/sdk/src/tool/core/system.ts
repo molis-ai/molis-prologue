@@ -1036,7 +1036,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
         until: { type: "string", enum: ["success", "settled"], description: "success (default): wait for them to succeed; settled: for them to end, succeeded or failed (with any, the first to end decides)." },
         onFailure: { type: "string", enum: ["block", "continue"], description: "When the group fails: block (default) holds the step for a person; continue goes on to deal with it." },
         onEarlyContinue: { type: "string", enum: ["keep", "cancel"], description: "If a person goes on before it is over: keep (default) the steps it waits on running, or cancel them." },
-        deadlineMinutes: { type: "number", description: "The longest to wait, in minutes; the app sets the most it allows, and that is the default." },
+        deadlineMinutes: { type: "number", description: "Optional time limit in minutes, capped by the app. Omit to wait without a deadline." },
         reason: { type: "string", description: "What the step waits for and why, in a sentence." },
       },
       required: ["on", "reason"],

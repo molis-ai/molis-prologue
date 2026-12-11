@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createBackgroundRegistry, createWaitRegistry, DEFAULT_EXTERNAL_LIMITS, describeWait, judgeWait, type BackgroundTask, type WaitArrangement, type WaitCondition } from "../src/orchestration/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 
@@ -214,7 +214,7 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
     };
     const arrangement = (on: WaitCondition[], extra: Partial<WaitArrangement> = {}): WaitArrangement => ({
       scope: { board: "p", node: "step", generation: 1 }, on, mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep",
-      deadlineMs: clock + 5_000, autoContinue: true, ...extra,
+      autoContinue: true, ...extra,
     });
     return { tasks, envelopes, replies, nodes, questions, output, related, unreadable, peeked, kept, board, make, task, arrangement, dropped, failArm: (on: boolean) => { failBoardArm = on; } };
   };
@@ -385,6 +385,30 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
     expect(waits.get(cut.wait.ref.id)!.state).toBe("needs-reconciliation");
     expect(world.board.at(-1)).toBe("settle p/step w4 needs-reconciliation block");
     waits.close();
+  });
+
+  it("only a wait with a finite deadline gets an expiry timer", async () => {
+    const world = setup(), waits = world.make(), began = clock;
+    world.task("job", "running");
+    const arrangement = world.arrangement([{ kind: "command", task: "job", until: "exit" }]);
+    const request = { session: mintRef("session", "a"), reason: "wait for exit", arrangement };
+    vi.useFakeTimers();
+    try {
+      for (const deadlineMs of [Infinity, NaN, began, began + 10_001]) {
+        await expect(waits.arm({ ...request, arrangement: { ...arrangement, deadlineMs } }, began))
+          .rejects.toMatchObject({ code: "WAIT_CONDITION_INVALID" });
+      }
+      const indefinite = await waits.arm(request, began);
+      expect(vi.getTimerCount()).toBe(0);
+      const timed = await waits.arm({ ...request, arrangement: {
+        ...arrangement, scope: { ...arrangement.scope, node: "timed" }, deadlineMs: began + 100,
+      } }, began);
+      clock = began + 101;
+      await vi.advanceTimersByTimeAsync(101);
+      expect(waits.get(timed.wait.ref.id)?.state).toBe("expired");
+      expect(waits.get(indefinite.wait.ref.id)?.state).toBe("waiting");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { waits.close(); clock = began; vi.useRealTimers(); }
   });
 
   it("人提前继续：等待记 cancelled，观察保持原样，不当成满足", async () => {

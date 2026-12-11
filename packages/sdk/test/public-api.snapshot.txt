@@ -11179,7 +11179,7 @@ export interface WaitArrangement {
     readonly until: "success" | "settled";
     readonly onFailure: "block" | "continue";
     readonly onEarlyContinue: "keep" | "cancel";
-    readonly deadlineMs: number;
+    readonly deadlineMs?: number;
     readonly autoContinue: boolean;
     readonly afterwards?: "continue" | "end-step";
 }

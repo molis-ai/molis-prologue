@@ -18,6 +18,8 @@
 
 同步子任务在关系提交后先收口原派出 Effect，再由执行器 afterDispatch 收取原结果；Host 许可不跨越子任务执行与人工等待。子 Run 仍拥有预算、审批和取消，无新阈值或权限。见[同步子任务等待合同](../../../../docs/slices/model-facing-gaps.md)。
 
+`runtime.waits.arm` 可省略 `arrangement.deadlineMs`。作业跨重启仍可等待条件，`waits.cancel` 或显式停止所属 Run 会结束等待。传入有限的未来墙钟毫秒值时，`config.waits.maxDeadlineMs` 限制最长时长，过期按原有 `onFailure` 处理。
+
 App 自己的等待可以了结它挂着的步骤（`afterwards: "end-step"`）：不写接续，等待的终态就是步骤的终态，挂着时步骤上不开跑；用于没有人跑、只由 App 看着的作业。见[了结步骤的等待](../../../../docs/slices/app-wait-ends-step.md)。
 
 一次 Run 登记的等待（`by: "agent"`）只能落在自己会话、它的上级与它派出的子任务的东西上（`WaitSources.related`；不给就只认自己会话），别的会话的后台命令、请求、问题，登记时按「不存在」报 `WAIT_CONDITION_INVALID`，一次也不看（113-7 复核，C-11 跨作用域隔离）。步骤按 App 的板规则：任何一张许这条会话读的板上的步骤都等得（`WaitSources.readsBoard`；不给规则就是每一张板），不许的报 `TASKBOARD_ACCESS_DENIED`、什么都不登记（任务板重构 T4，原来只认自己那块板和自己树里的持有人）。App 自己的登记（`by` 为 `"app"` 或不给）不受此限。

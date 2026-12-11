@@ -9,7 +9,7 @@ import { subagentResultMaterial } from "../../orchestration/core/index.js";
 import { admitEnvelopeScope, boardAllows, createSessionCreatorLinks, type BoardAccess, sameSessionTree, type SessionTreeEdgeSource, type StoredSessionLink } from "../../orchestration/core/index.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { isRuntimeReady, pushLedgerFailure } from "./runtime-support.js";
-import { createSessionLifecycle, createSessionChildAccess } from "../../session/core/index.js";
+import { createSessionLifecycle, createSessionChildAccess, wasRunCancelled } from "../../session/core/index.js";
 import { createModelResponses, validateAgainst, type JsonSchema } from "../../model/core/index.js";
 import { createDeliveryBox, createNotifier, type StoredEnvelope } from "../../delivery/core/index.js";
 import {
@@ -442,6 +442,7 @@ export function assembleDeliveryAndWaits(
   | "background"
   | "purgeOrchestrationRecords"
   | "waits"
+  | "cancelRunWaits"
   | "queueWaitBoardSettle"
   | "lineageOf"
   | "toldTasks"
@@ -566,7 +567,7 @@ export function assembleDeliveryAndWaits(
       },
     },
     sources: waitSources(background, delivery, boards, effects, subagentRegistry, scope.subagentParents, input.boardAccess),
-  }, { access: sessionAccess, retention: createWaitRetention(waitStore) });
+  }, { access: sessionAccess, retention: createWaitRetention(waitStore), wasRunCancelled: (session, run) => wasRunCancelled(store, session, run) });
   const waits = waitOwner.registry;
   // A finished step a waiting wait watches stays on its board until that wait has seen how it ended (`keepFinished` boards).
   scope.boardWatching.of = (board) => new Set(waits.list({ states: ["waiting"] })
@@ -652,7 +653,7 @@ export function assembleDeliveryAndWaits(
   };
   return {
     checkLane, notifier, delivery, clockMs, background,
-    waits, queueWaitBoardSettle: waitOwner.queueBoardSettle, purgeOrchestrationRecords, lineageOf, toldTasks, continuations, detachSubscriptions,
+    waits, cancelRunWaits: waitOwner.cancelRunWaits, queueWaitBoardSettle: waitOwner.queueBoardSettle, purgeOrchestrationRecords, lineageOf, toldTasks, continuations, detachSubscriptions,
   };
 }
 

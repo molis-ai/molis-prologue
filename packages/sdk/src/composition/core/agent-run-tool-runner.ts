@@ -169,7 +169,8 @@ export function wireToolRunner(
     const { deadlineInMs, ...rest } = arrangement;
     const result = await waits.arm({ session: session.ref, ...(runCells.currentRunId === undefined ? {} : { run: mintRef("run", runCells.currentRunId) }), reason, by: "agent",
       arrangement: { ...rest, scope: { board: binding.board, node: binding.node, generation: binding.generation },
-        deadlineMs: at + Math.min(deadlineInMs ?? runtimeConfig.waits.maxDeadlineMs, runtimeConfig.waits.maxDeadlineMs), autoContinue: runtimeConfig.waits.autoContinue } }, at);
+        ...(deadlineInMs === undefined ? {} : { deadlineMs: at + Math.min(deadlineInMs, runtimeConfig.waits.maxDeadlineMs) }),
+        autoContinue: runtimeConfig.waits.autoContinue } }, at);
     return result.already ? { already: result.wait } : { parked: result.wait };
   };
 

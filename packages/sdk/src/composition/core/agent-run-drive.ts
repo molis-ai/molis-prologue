@@ -487,9 +487,8 @@ export function watchAgentRun(
           // Background subagents still running when the step's run completes wake the step when one ends or asks.
           if (event.type === "completed" && launch.lineageDepth < 1) {
             try {
-              const { maxDeadlineMs, maxConditions, maxReasonChars, autoContinue } = scope.runtimeConfig.waits;
               await armBackgroundWake({ boards, waits: scope.waits, subagents: subagentRegistry, session: session.ref, run: run.ref, binding: cell.binding,
-                nowMs: (await scope.runtime.readClock()).wallTimeMs, reminded: remindedSubagents, limits: { maxDeadlineMs, maxConditions, maxReasonChars, autoContinue } });
+                nowMs: (await scope.runtime.readClock()).wallTimeMs, reminded: remindedSubagents, limits: scope.runtimeConfig.waits });
             } catch (failure) {
               pushLedgerFailure(ledgerFailures, {
                 kind: "collaboration-attempt-failed",
