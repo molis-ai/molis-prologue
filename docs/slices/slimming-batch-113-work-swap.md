@@ -105,7 +105,7 @@ App 若按错误码分支，要改：
 
 > **早期条目有的已被后续刀取代，以最后一刀为准。** 上面 #152–#179 各条照当时写下，后来又被改动的已在原条后注明「（已被 #xxx 取代：…）」；B / D 节同样处理。照着改时，以注明的那一刀为准。
 
-下面逐刀列出各分片 A 节里的全部条目。A 节为「无」的分片（agent-loop-defaults、assembly-config、behaviour-tail、effect-policy-items、host-contract-c、model-session-tree、official-defaults、queue-background-waits、recovery-isolation、streaming-append、subagent-recovery、taskboard-schedule、ui-control-testing、workspace-relax）不再列。逐字示例与上下文见各分片。
+下面逐刀列出各分片 A 节里的全部条目。A 节为「无」的分片（agent-loop-defaults、assembly-config、behaviour-tail、effect-policy-items、host-contract-c、model-session-tree、official-defaults、recovery-isolation、streaming-append、subagent-recovery、taskboard-schedule、ui-control-testing、workspace-relax）不再列。逐字示例与上下文见各分片。
 
 **#180 [rootref](./slimming-batch-113-work-swap/rootref.md)**
 - 删除导出 `APP_MODE_SYSTEM_TOOLS`、`APP_MODE_SURFACE_TOOLS`（用它们做 UI 或校验的，改用自己的 `toolNames`）。
@@ -227,6 +227,10 @@ App 若按错误码分支，要改：
 **任务板重构 T4 [taskboard-cross-board](./slimming-batch-113-work-swap/taskboard-cross-board.md)**
 - 新错误码 `TASKBOARD_ACCESS_DENIED`（App 的板规则不许模型这一跑读或改那张板）。
 - 「同在一张板上持步骤就互通」删了；要按项目隔开会话与板，给 `createRuntime({ boardAccess })`（原来拦板工具的工具前钩子改成这一个规则）。不给就是同一 Runtime 的板都可读可写。
+
+**后台等待可省略截止时间（2026-12-10）**
+
+Work 的等待视图应在 `HeldWait.deadlineMs` 有值时才输出 `deadline_at`。后台跟进调用 `waits.arm` 时可以直接省略期限。见[等待换包说明](./slimming-batch-113-work-swap/queue-background-waits.md)。
 
 ## B. 行为变了
 

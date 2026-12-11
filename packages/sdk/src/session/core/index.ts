@@ -48,7 +48,7 @@ export {
   type RunState,
   type TerminalRunState,
 } from "./run.js";
-export { listUnfinishedRuns, parkRunRecord, type UnfinishedRunRecord, type UnreadableRunRecord } from "./run-journal.js";
+export { listUnfinishedRuns, parkRunRecord, wasRunCancelled, type UnfinishedRunRecord, type UnreadableRunRecord } from "./run-journal.js";
 export {
   boundSummary,
   DEFAULT_BRANCH_SUMMARY_CHARS,

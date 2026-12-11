@@ -16,6 +16,8 @@
 
 原问题等待、持久答案、独立Run输入事件与取消/重启的现役消费合同见 [AskUser](../../../../docs/slices/ask-user.md)。该合同不把UI或第二套等待状态搬入模块。
 
+`board-wait` 的 `deadlineMinutes` 可省略。模型只在需要限时时传入分钟数。
+
 `ask-user` 文本题的题干与答案默认不限长。可选的单题 `maxLength` 只约束这道题的答案。
 
 ## 可配与可换

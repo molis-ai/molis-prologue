@@ -2,7 +2,7 @@
 
 ## A. 必须改
 
-（无。没有删除或改名的导出、错误码，没有新增必填参数。`LocalQueue` 多了一个方法、`QueueDeps.runner` 多了一个参数、`BackgroundLimits` 多了一个可选字段，见 C。）
+`HeldWait.deadlineMs` 现在可省略。Work 的 `AgentCollaborationWait.deadline_at` 也需改为可选，并让 `prologue-waits.ts` 只在有期限时调用 `toISOString()`。当前视图读取无期限等待会报 `RangeError: Invalid time value`。后台跟进登记时可省略 `deadlineMs`，用到调用方给定时长时才换算为绝对时刻。
 
 ## B. 行为变了
 
@@ -15,6 +15,7 @@
 6. **到期时外部条件最后一眼还是 `unknown`：等待记 `expired`**，不再记 `needs-reconciliation`（检查器只看不写，没有要对账的外部写）。别的条件（被截断的后台命令、待核对的步骤、消失的信封 / 问题）到期仍 `unknown` 的照旧要对账。App 复核不通过（`refused`）照旧停查并立刻要对账。
 7. **等待条件 `pending` 可以指向副作用审批（`effect-approval`）**：原来登记时报 `WAIT_CONDITION_INVALID`。批准 → 满足；拒绝或调整 → 这一项 `failed`（`note: "denied"`），按 `onFailure` 走；答「稍后」→ 仍在等，跟着新开的那一笔审批；审批被取消或过期 → `failed`。
 8. **清会话时等待那一页不再因「两次读之间同页别的行变了」整页报 `STORAGE_CONFLICT`**：每条身份仍核（外来的、坏的照旧 `STORAGE_RECONCILE_REQUIRED`），每行删除仍按它自己的版本号核。
+9. **后台跟进可以持续等待**（2026-12-10）。Molis Work 可在 `runtime.waits.arm` 的 `arrangement` 中省略 `deadlineMs`。等待跨重启保留，条件到达后照常了结，也可以通过显式取消或停止所属 Run 来结束等待。已保存的有限期限按原时刻到期，显式传入 `Infinity` 仍报 `WAIT_CONDITION_INVALID`。
 
 ## C. 新增
 

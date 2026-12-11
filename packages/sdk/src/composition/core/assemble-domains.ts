@@ -164,6 +164,7 @@ export function assembleDomains(
     | "runPermissions"
     | "ledgerFailures"
     | "continuations"
+    | "cancelRunWaits"
     | "live"
     | "liveRuns"
     | "notifier"
@@ -441,6 +442,12 @@ export function assembleDomains(
         }
       })(settled.state);
       const last = settled.events[settled.events.length - 1];
+      // Shutdown closes the wait registry first; hydration honours the same committed stop on reopen.
+      if (settled.state === "cancelled" && !cells.stopping) {
+        void scope.cancelRunWaits(settled.sessionRef.id, settled.runRef.id).catch((error: unknown) =>
+          pushLedgerFailure(ledgerFailures, { kind: "ledger-write-failed", detail: `could not close waits for stopped run ${settled.runRef.id}`,
+            ...(isPrologueError(error) ? { code: error.code } : {}) }));
+      }
       void notifier.settled({
         runRef: settled.runRef,
         sessionRef: settled.sessionRef,

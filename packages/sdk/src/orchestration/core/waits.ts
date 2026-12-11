@@ -52,8 +52,8 @@ export interface WaitArrangement {
   readonly onFailure: "block" | "continue";
   /** When the person goes on before it is over: the steps it waits on keep running, or are cancelled with it. */
   readonly onEarlyContinue: "keep" | "cancel";
-  /** Absolute; always set, bounded by the App. */
-  readonly deadlineMs: number;
+  /** Optional absolute wall-clock time in milliseconds. Omit to wait without a deadline. */
+  readonly deadlineMs?: number;
   /** May the step go on by itself once satisfied; when not, it stops at eligible for a person. The App can force it off. */
   readonly autoContinue: boolean;
   /**
@@ -145,7 +145,7 @@ export interface WaitBoard {
 }
 
 export interface WaitLimits {
-  /** How far ahead a wait's deadline may be; also the deadline of a wait that names none. */
+  /** How far ahead an explicitly requested deadline may be. */
   readonly maxDeadlineMs: number;
   readonly maxConditions: number;
   readonly maxReasonChars: number;
@@ -221,6 +221,7 @@ export interface WaitRegistry {
 }
 
 const OUTPUT_LOOK_MS = 1_000;
+const RUN_STOPPED_NOTE = "the run was stopped";
 const MAX_BOARD_SETTLE_ATTEMPTS = 8;
 const MAX_BOARD_SETTLE_BACKOFF_MS = 60_000;
 const PERMANENT_BOARD_SETTLE_CODES = new Set([
@@ -291,6 +292,7 @@ interface WaitSessionAccess {
   effect<T>(ref: ExactRef<"session">, work: (current: () => void) => Promise<T>): Promise<T>;
 }
 interface WaitRecovery {
+  readonly wasRunCancelled: (session: string, run: string) => Promise<boolean>;
   readonly access: WaitSessionAccess;
   readonly retention: { read(): Promise<readonly StoredWait[]>; purgeSession(ref: ExactRef<"session">, current: () => void): Promise<void> };
 }
@@ -433,11 +435,14 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
     const open = [...held.values()].filter((wait) => wait.state === "waiting");
     if (open.length < 1 && pendingBoardSettle.size < 1) return;
     const output = open.some((wait) => wait.on.some((one) => one.kind === "command" && one.until === "output"));
-    const nextDeadline = open.length > 0 ? Math.min(...open.map((wait) => wait.deadlineMs)) + 1 - nowMs : Number.POSITIVE_INFINITY;
+    const earliestDeadline = open.reduce((earliest, wait) => Math.min(earliest, wait.deadlineMs ?? Infinity), Infinity);
+    const nextDeadline = earliestDeadline + 1 - nowMs;
     const nextPending = pendingBoardSettle.size > 0
       ? Math.min(...[...pendingBoardSettle.values()].map((one) => one.nextAtMs)) - nowMs
       : Number.POSITIVE_INFINITY;
-    const delay = Math.max(0, Math.min(output ? OUTPUT_LOOK_MS : Number.POSITIVE_INFINITY, nextDeadline, nextPending, 60 * 60 * 1000));
+    const next = Math.min(output ? OUTPUT_LOOK_MS : Number.POSITIVE_INFINITY, nextDeadline, nextPending);
+    if (!Number.isFinite(next)) return;
+    const delay = Math.max(0, Math.min(next, 60 * 60 * 1000));
     disarmTimer = armBoundedTimeout(delay, () => {
       disarmTimer = undefined;
       void input.now().then((at) => runCheckPass(at, true)).catch(() => undefined);
@@ -475,7 +480,8 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
         if (arrangement.on.length > limits.maxConditions) invalid(`A step waits on at most ${String(limits.maxConditions)} things at once.`);
         // A run's wait rests only on its own session's work and its lineage's; the App's own call (trusted) is not limited.
         for (const condition of arrangement.on) validate(condition, request.by !== "agent" ? undefined : { session: request.session.id });
-        if (!Number.isFinite(arrangement.deadlineMs) || arrangement.deadlineMs <= nowMs || arrangement.deadlineMs - nowMs > limits.maxDeadlineMs) {
+        const { deadlineMs } = arrangement;
+        if (deadlineMs !== undefined && (!Number.isFinite(deadlineMs) || deadlineMs <= nowMs || deadlineMs - nowMs > limits.maxDeadlineMs)) {
           invalid(`A wait's deadline is in the future and at most ${String(limits.maxDeadlineMs)} ms away.`);
         }
         const ends = arrangement.afterwards === "end-step";
@@ -628,7 +634,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
         const now = await input.now();
         // Counts for nothing: the wait ended or moved on to another generation, the step no longer holds it, or past the deadline.
         if (current === undefined || current.state !== "waiting" || current.checks?.generation !== job.generation || controller.signal.aborted) return;
-        if (!input.sources.holds(current.scope.board, current.scope.node, current.ref.id) || now > current.deadlineMs) return;
+        if (!input.sources.holds(current.scope.board, current.scope.node, current.ref.id) || (current.deadlineMs !== undefined && now > current.deadlineMs)) return;
         await effect(current, async assertCurrent => {
           const observations = [...current.observations];
           const progress = [...(current.checks?.progress ?? [])];
@@ -666,14 +672,21 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
     async hydrate() {
       if (input.store === undefined) return;
       const rows = recovery === undefined ? (await input.store.list(scope)).map(row => row.value) : await recovery.retention.read();
+      const nowMs = await input.now();
       for (const row of rows) {
         const { id, ...rest } = row;
         if (recovery !== undefined && !await recovery.access.present(rest.session)) continue;
-        held.set(id, freezeWait({ ref: mintRef("wait", id), ...rest }));
+        const wait: HeldWait = { ref: mintRef("wait", id), ...rest };
+        // Honour a committed stop before making this row available to queued checks.
+        // Boot reconciles the board from the terminal row after all waits have been read.
+        if (wait.state === "waiting" && wait.run !== undefined && await recovery?.wasRunCancelled(wait.session.id, wait.run.id)) {
+          await effect(wait, current => keep({ ...wait, state: "cancelled", settledAtMs: nowMs, note: RUN_STOPPED_NOTE }, "settled", current));
+        } else {
+          held.set(id, freezeWait(wait));
+        }
       }
       // A look that was in flight when the process went is void (the generation moves on); a waiting wait gets one look now,
       // not the ones it missed.
-      const nowMs = await input.now();
       for (const wait of [...held.values()]) {
         const checks = wait.checks;
         if (wait.state !== "waiting" || checks === undefined) continue;
@@ -761,6 +774,15 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
   };
   return {
     registry,
+    cancelRunWaits(session: string, run: string): Promise<void> {
+      return inTurn(async () => {
+        for (const wait of held.values()) {
+          if (wait.state === "waiting" && wait.session.id === session && wait.run?.id === run) {
+            await effect(wait, async current => settle(wait, "cancelled", wait.observations, await input.now(), current, RUN_STOPPED_NOTE));
+          }
+        }
+      });
+    },
     queueBoardSettle(entry: {
       readonly board: string;
       readonly node: string;

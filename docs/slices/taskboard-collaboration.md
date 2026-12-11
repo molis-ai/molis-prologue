@@ -6,7 +6,7 @@
 
 - **协作都有节点。** App 开跑时把这一跑绑到图上的一个节点（`collaboration: { board, node }`）。这一跑里派子任务、给别的会话发请求、登记等待，都在这个节点下面发生：派子任务时没点名节点，Runtime 在调用者节点下自动建一个子节点，人不用先画图、也不会多一次确认；没有绑定的跑里，这几样工具明确不可用，零派出、零投递、零等待。
 - **谁在干、第几代。** 节点上有一个执行代次（`generation`）和执行尝试（哪个 Session / Run 在干、由哪个父 Run 派出）。只有权威换手才让代次加一：交接、接管、取消、重试。旧代次的回调、迟到的工具调用、旧持有者的报告一律被拒，不改图、不起接续。
-- **等一组东西。** 一个节点同时最多一个等待安排：一组条件（子节点、请求的回信、后台命令、待答问题、外部条件），`all` 或 `any`，等成功还是等落定，失败怎么办，必有期限。每个条件的最近观察是四态之一：`pending`、`satisfied`、`failed`、`unknown`。检查器出错、超时、给了读不懂的结果，一律 `unknown`，从不当成成功；连着 `maxErrors` 次 `unknown` 才停查、这一项记 `failed`（检查器只读，没有要对账的外部写，113-7 OM-O09）。
+- **等一组东西。** 一个节点同时最多一个等待安排：一组条件（子节点、请求的回信、后台命令、待答问题、外部条件），`all` 或 `any`，等成功还是等落定，失败怎么办，以及可选的截止时间。每个条件的最近观察是四态之一：`pending`、`satisfied`、`failed`、`unknown`。检查器出错、超时、给了读不懂的结果，一律 `unknown`，从不当成成功；连着 `maxErrors` 次 `unknown` 才停查、这一项记 `failed`（检查器只读，没有要对账的外部写，113-7 OM-O09）。
 - **外部条件零模型等待。** App 登记可信的非模型检查器。等待期间只有检查器按有界退避跑，不发任何模型请求。
 - **接续只有一份账。** 等待满足之后，节点上的接续记录走 `armed → eligible → claimed → started`；同时到达的几个结果、加上人点的「继续」，只有一个占得到。父 Run 还活着就把结果交给它，等它在模型边界真的吃下才算 started；它没吃就回到 eligible。起新 Run 只经 App 的协作口，按同一请求键；崩溃在任何一步之后重开，都按这个键核对，不另造键、不重派。
 - **派出也先过 App。** 每次派子任务在首个子 Provider 请求之前先问 App（身份、角色、目录、模型、预算预留），拒绝就零派出。
@@ -179,7 +179,7 @@ interface WaitArrangement {
   readonly until: "success" | "settled";      // 等成功，还是等每一个都落定（成功或失败都算）
   readonly onFailure: "block" | "continue";   // 组失败后：交人（节点 blocked），或照样接续去处理失败
   readonly onEarlyContinue: "keep" | "cancel";// 人提前继续时：没完成的子节点继续跑，还是一并取消（缺省 keep）
-  readonly deadlineMs: number;                // 绝对截止；必有，受 App 上限约束
+  readonly deadlineMs?: number;               // 可选的绝对墙钟毫秒值，省略时持续等待
   readonly autoContinue: boolean;             // 满足后能不能自动接续；不能就停在 eligible 等人；App 配置可以把它强制为 false
 }
 type ObservationStatus = "pending" | "satisfied" | "failed" | "unknown";
@@ -214,11 +214,11 @@ type WaitState = "waiting" | "satisfied" | "failed" | "expired" | "cancelled" | 
 - `all` + `settled`：每个条件都是 satisfied 或 failed → 落定；落定后按 `onFailure` 与有没有 failed 决定走向。
 - `any` + `settled`：先落定的那个就定——有 satisfied 的 → satisfied，否则有 failed 的 → failed（2026-11 回流，见 [结果回流](./result-return.md)：等几个孩子里先有结果的那个，不必等齐）。
 - `unknown` 永远不算 satisfied，也不算 failed（外部条件例外：连着 `maxErrors` 次 unknown 停查，这一项记 failed，见下面「调度」）。只剩 unknown 挡着时，外部条件按有界重查、其他条件等事件；command 的 interrupted 不会再有事件，立刻 `needs-reconciliation`。
-- **期限：** 原主人事实自己的时刻（`factAtMs`）在截止前（含）的，算数，即使截止后才看到；截止后才回来的检查器结果作废；到截止时还有 unknown → `needs-reconciliation`（外部条件除外：检查器只读，它最后一眼还是 unknown 不算要对账，按 pending 记到期）；还有 pending → `expired`，按 `onFailure` 处理。过期不当成功。
+- **可选期限。** 省略 `deadlineMs` 的等待跨重启保留，条件到达时照常落定。取消等待或显式停止登记它的 Run 会收掉等待。若给了期限，原主人事实自己的时刻（`factAtMs`）在截止前（含）的，算数，即使截止后才看到；截止后才回来的检查器结果作废；到截止时还有 unknown → `needs-reconciliation`（外部条件除外：检查器只读，它最后一眼还是 unknown 不算要对账，按 pending 记到期）；还有 pending → `expired`，按 `onFailure` 处理。过期不当成功。
 
 登记、持久化与并发：
 
-- 模型的登记工具 `board-wait`：`{ on, mode, until, onFailure, onEarlyContinue, deadline }`，`external` 条件只能点名 App 登记过的检查器；`autoContinue` 由 App 配置决定，模型不能把它打开。`dispatch-subagent` 的 `yield` 等于「派出 + 登记一个 `node` 条件 + 让出」；`await-commands park`、`session-send wait` 是单条件的简写。子任务的跑不能登记等待（与现在一样，在跑内用 `await-subagents`）；只有绑定在节点上的顶层跑可以让出。
+- 模型的登记工具 `board-wait`：`{ on, mode, until, onFailure, onEarlyContinue, deadlineMinutes? }`，`external` 条件只能点名 App 登记过的检查器；`autoContinue` 由 App 配置决定，模型不能把它打开。`dispatch-subagent` 的 `yield` 等于「派出 + 登记一个 `node` 条件 + 让出」；`await-commands park`、`session-send wait` 是单条件的简写。子任务的跑不能登记等待（与现在一样，在跑内用 `await-subagents`）；只有绑定在节点上的顶层跑可以让出。
 - 一个节点同时最多一个 `waiting` 的安排（不再是一个会话一个，也不再合并条件）。
 - **写入顺序**（都等落盘，失败就整次失败、零变化）：①写板（节点 wait 引用 + 接续 `armed`，wait id 预先铸好）→ ②写等待 → ③按每个条件复查。复查已满足：结果直接交回这次调用，等待记 `satisfied`、接续记 `cancelled`、不让出（保留现在 `happened()` 的语义）。板的改动先算出新版本、落盘成功后才换进内存（不再先改内存后保存）；等待的写入不再「发出去不等」。
 - **重开对账：** 有 `armed` 接续却没有等待记录 → 接续 `cancelled`、节点按有没有活着的尝试回 `running` / `ready`；等待已终态而接续还是 `armed` → 按等待终态推出 `eligible` / `blocked`。
@@ -345,10 +345,10 @@ interface CollaborationHost {
   - 外部条件只经登记过的只读检查器，每次检查都复核授权；等待期间零模型请求。
   - 同一节点同一时刻最多一个未结束的接续；同一会话同时只起一轮；同一请求键只起一次；交给活着的跑要等它真吃下。
   - 通信只在同一张图的父子 / 兄弟之间；回信、进展不是人的指令，不扩权。
-  - 期限必有、检查有界；Host 能收紧，不能放到无限。
+  - 每次外部检查仍受单次超时约束，独立于整个等待的可选期限。
   - 写入先落盘、后生效：派出、登记、占用的每一步都等持久化。
 - **可替换（第 2 层注入，不新增槽）：** `conditionCheckers`（App 的可信检查器）；`collaborationHost`（App 的派出复核与接续起跑）。两者都没有内置的另一种实现：检查器是 App 的业务真值，派出复核与起跑是 App 的授权链。没注入时：外部条件不可用；派出只做 Runtime 自己的核对；没有自动接续（App 用 `startAgentRun` 加请求键自己起）。模型看得见的协作工具仍在现有 `collaboration` 槽里，换实现也要守上面的硬边界。
-- **App 可配：** `config.orchestration.collaboration`（自动建节点的失败策略、每个节点保留的尝试数、`results` 上限、协作角色上限、是否允许自动接续）；`config.orchestration.waits`（期限上限、外部检查的首查 / 最大间隔 / 单次超时 / 出错上限、条件数上限）。缺省值放在编排模块，`composition/core/config.ts` 只挂引用。
+- **App 可配：** `config.orchestration.collaboration`（自动建节点的失败策略、每个节点保留的尝试数、`results` 上限、协作角色上限、是否允许自动接续）；`config.waits`（显式期限上限、外部检查的首查 / 最大间隔 / 单次超时 / 出错上限、条件数上限）。缺省值放在编排模块，`composition/core/config.ts` 只挂引用。
 - **用户可调（归 App 界面）：** 取消等待、提前继续（含没完成的子节点要不要一并停）、裁定需核对、重试失败节点、修订计划（带图版本）。SDK 只收已决定的结果。
 
 ### §3.7.4 四问

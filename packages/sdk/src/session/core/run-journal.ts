@@ -75,6 +75,13 @@ export function isUnfinishedRun(held: PersistedRun): boolean {
   return !isTerminalRunState(held.state);
 }
 
+/** A step wait can outlive a completed Run, but must honour a stop committed before shutdown. */
+export async function wasRunCancelled(store: ScopedStorageReader, session: string, run: string): Promise<boolean> {
+  const record = await store.get({ kind: RUN_KIND, id: runRecordId(session, run) });
+  const held = record && !record.tombstoned ? readPersistedRun(record.metadata) : undefined;
+  return held?.sessionId === session && held.runId === run && held.state === "cancelled";
+}
+
 function asMetadata(held: PersistedRun): Record<string, unknown> {
   return {
     sessionId: held.sessionId,
