@@ -25,7 +25,7 @@
 | `help` | 这道题的说明 | ≤ 500 字 |
 | `options[].description`、`options[].recommended` | 选项差别与推荐；推荐理由写在说明里 | 只在选择题；说明 ≤ 300 字 |
 | `default` | 预填值，只是界面起点 | 选择题是选项编号列表；文本、日期、日期时间是字符串；数字是数；对象引用不许预填 |
-| `multiline`、`maxLength` | 文本题 | `maxLength` ≤ 2000，缺省 2000 |
+| `multiline`、`maxLength` | 文本题 | `maxLength` 是可选的单题答案上限，取正整数。App 可用 `config.tool.questionnaire.maxTextChars` 限制文本答案及单题上限。两者均省略时不限长。 |
 | `min`、`max`、`integer` | 数字题是数；日期与日期时间题是 ISO 8601 字符串 | `min` ≤ `max` |
 | `unit` | 数字题答案的单位，模型的写法（如「分钟」），只用来显示（2026-10-16 加，见 [`ask-user-number-unit.md`](./ask-user-number-unit.md)） | 只在数字题；一行、1–24 字 |
 | `refKinds`、`maxCount` | 对象引用题要哪几类对象、最多几个（`multiple` 时） | `refKinds` 1–10 个、每个 ≤ 64 字；`maxCount` ≤ 20；App 配了 `askUserReferenceKinds` 时只能取名单里的种类（2026-10-17 加，见 [`ask-user-reference-kinds.md`](./ask-user-reference-kinds.md)） |
@@ -38,7 +38,7 @@
 
 仍是「每题恰好答一次」。选择题 `{ question, indexes, other? }`，选填题允许 `indexes: []`；其他题 `{ question, value }`：
 
-- `text`：字符串，去掉首尾空白后必填题非空，长度 ≤ `maxLength`；
+- `text`：字符串，去掉首尾空白后必填题非空。有长度上限时，按提交字符串的长度校验；
 - `number`：有限数，`integer` 时为整数，在 `[min, max]` 内；
 - `date`：`YYYY-MM-DD`，是真实日期，在界内；
 - `datetime`：ISO 8601 日期时间，时区偏移（或 `Z`）可省——不带偏移的是本地时刻（浏览器 `datetime-local` 的写法，2026-11-30 起）；在界内（答案与界两边都带偏移才按真实时刻比较；有一边不带就按写出来的墙钟比、不管偏移，和机器时区无关）；
@@ -75,6 +75,8 @@
 允许修改：`packages/sdk/src/effect-policy/{core,api}/`、`packages/sdk/src/tool/core/system.ts`、`packages/sdk/src/composition/core/{system-tools-agent.ts,config.ts,assemble-storage.ts,agent-run-tool-runner.ts,system-tools-context.ts}`、`packages/sdk/src/index.ts`、对应测试、本合同、需求册与模块 README。不改其他系统工具、审批、MCP、事件。
 
 ## 验收
+
+2026-12-10 变更（Molis Work）：移除模型工具说明及问卷校验中的默认 2000 字符上限。题干继续完整传给 App。验收覆盖超过 2000 字符的题干和答案、显式单题上限，以及 App 配置的答案边界：超出一字符时等待保持打开，改到边界值后可提交。
 
 | 场景 | 证据 |
 | --- | --- |

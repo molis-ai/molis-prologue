@@ -20,6 +20,8 @@
 
 问卷这一段（题型、冻结、上界、逐题校验与取值）在 `core/questionnaire.ts`：带类型的题（文本、数字、日期、日期时间、对象引用）、必填、预填、选项说明与推荐，以及公开的纯函数 `validateQuestionnaireAnswer`——App 提交前用它逐题标错，`answer` 用同一把尺做最终判定。合同见 [AskUser 带类型的题](../../../../docs/slices/ask-user-fields.md)。
 
+文本题答案默认不限长。App 可用 `config.tool.questionnaire.maxTextChars` 设上限，有单题 `maxLength` 时可以进一步收紧；预填和提交按同一上限校验。
+
 问卷宽容收题（113-7 `E-01`）：题的 `id` 是一段字母、数字、`_`、`-`（`QUESTION_ID_PATTERN`，`dueDate`、`yaml-lib` 都收，同组唯一）；选择题「其他」**默认开**，只有显式 `allowOther: false` 才关，冻住的选择题总带着 `allowOther`（没写的冻成 `true`）；别的题型的字段（文本题上的 `min`、数字题上的 `allowOther`、非选择题的 `options`……）和交不上的预填冻结时丢掉，不拒整组；选填题（`required: false`）不答就是留空，取值（`picked`）按题序给、没答的在自己的位置上补成空选 / `null`；日期时间题收不带时区偏移的本地时刻（`2026-03-01T09:30`，浏览器 `datetime-local` 的写法）：两边都带偏移才按真实时刻比，有一边不带就按写出来的墙钟比、不管偏移，和机器时区无关。MCP 征求的枚举与是 / 否转出的选择题冻成 `allowOther: false`（对方要的是封闭集合）。仍当场拒的：界颠倒、对象题没说种类、重复或不成形的 `id`、超过 `QUESTIONNAIRE_LIMITS` 的题数 / 选项数 / 字数。
 
 `PendingLedger.read(ref)` 只读原作用域内的精确问题记录（包含已结束问题），不安装现役等待、不授予回答资格或重放执行；活问题恢复与期限仍由原 `restore` / `sweep` 负责。

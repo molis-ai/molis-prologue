@@ -105,7 +105,7 @@ export const QUESTIONNAIRE_LIMITS = Object.freeze({
   maxQuestions: 10,
   maxOptionsPerQuestion: 20,
   maxOtherChars: 500,
-  maxTextChars: 2000,
+  maxTextChars: Number.POSITIVE_INFINITY,
   maxHelpChars: 500,
   maxOptionDescriptionChars: 300,
   maxRefKinds: 10,
@@ -129,7 +129,8 @@ const QUESTIONNAIRE_LIMIT_CEILING = 1_000_000;
 
 /**
  * App 配的上界叠在下层上：每一项给了数就取整、夹到 `1..QUESTIONNAIRE_LIMIT_CEILING`；没给用下层的，
- * 不是数（含 `NaN`）也用下层的。`clamped` 列出被夹过或没收下的那几项，给装配根记开发期诊断。
+ * 不是数（含 `NaN`）也用下层的。文本答案上限接受其缺省值 `Infinity`，表示不限长。
+ * `clamped` 列出被夹过或没收下的那几项，给装配根记开发期诊断。
  */
 export function resolveQuestionnaireLimits(
   layer: Partial<QuestionnaireLimits> | undefined,
@@ -145,7 +146,7 @@ export function resolveQuestionnaireLimits(
       clamped.push(key);
       continue;
     }
-    const fitted = Math.min(QUESTIONNAIRE_LIMIT_CEILING, Math.max(1, Math.floor(value)));
+    const fitted = value === QUESTIONNAIRE_LIMITS[key] ? value : Math.min(QUESTIONNAIRE_LIMIT_CEILING, Math.max(1, Math.floor(value)));
     if (fitted !== value) clamped.push(key);
     next[key] = fitted;
   }
@@ -626,7 +627,8 @@ function assertOptions(question: PendingQuestion, type: PendingQuestionType, lim
 function assertConstraints(question: PendingQuestion, type: PendingQuestionType, limits: QuestionnaireLimits): void {
   if (type === "text" && question.maxLength !== undefined
     && (!Number.isInteger(question.maxLength) || question.maxLength < 1 || question.maxLength > limits.maxTextChars)) {
-    malformed(`Question ${question.index}'s maxLength must be a whole number from 1 to ${limits.maxTextChars}.`);
+    const range = Number.isFinite(limits.maxTextChars) ? ` from 1 to ${limits.maxTextChars}` : " of at least 1";
+    malformed(`Question ${question.index}'s maxLength must be a whole number${range}.`);
   }
   if (type === "number") {
     for (const bound of [question.min, question.max]) {

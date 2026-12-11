@@ -54,6 +54,23 @@ async function failure(run: () => unknown): Promise<PrologueError> {
 }
 
 describe("带类型的题：一份问卷里问到完成一件事所需的信息", () => {
+  it("App 配置的文本上限按包含边界校验，超长后仍可在同一题重试", async () => {
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), config: { tool: { questionnaire: { maxTextChars: 4 } } } });
+    try {
+      const { pendings } = runtime.effects;
+      const now = await runtime.readClock();
+      const opened = await pendings.open({ kind: "questionnaire", why: "说明", questions: [
+        { index: 0, type: "text", prompt: "请用四个字回答", options: [] },
+      ] }, now);
+      const submit = (value: string) => pendings.answer(opened.ref, { kind: "questionnaire", answers: [{ question: 0, value }] }, now);
+      await expect(submit("一二三四五")).rejects.toMatchObject({ code: "PENDING_KIND_MISMATCH" });
+      expect(pendings.get(opened.ref)?.state).toBe("open");
+      expect((await submit("一二三四")).picked?.[0]?.value).toBe("一二三四");
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
   it("六种题型一次答完，值按题型取出，预填不进答案", async () => {
     const { pendings, now } = await ledger();
     const opened = await pendings.open({ kind: "questionnaire", why: "约复盘会", questions: MEETING, ttlMs: 60_000 }, now);
@@ -478,6 +495,26 @@ async function run(
 }
 
 describe("Agent 循环里的带类型的题", () => {
+  it("默认完整交付长题干和长文本答案", async () => {
+    const prompt = "请解释。".repeat(600);
+    const value = "这是回答。".repeat(600);
+    const questions = [{ type: "text", prompt }, { type: "text", prompt: "备注", maxLength: 3000, required: false }];
+    const { runtime, seen, result } = await run({ why: "补充说明", questions }, ["choice", "text"]);
+    try {
+      const registration = runtime.systemTools.find((tool) => tool.name === "ask-user")!.registration;
+      expect(JSON.stringify(registration.parameters)).not.toContain("2000");
+      await waitUntil(() => seen.some((event) => event.type === "awaiting-input"));
+      const event = seen.find((event) => event.type === "awaiting-input")!;
+      expect(runtime.effects.pendings.get(event.pendingRef)?.questions[0]?.prompt).toBe(prompt);
+      const answers = [{ question: 0, value }];
+      await runtime.effects.pendings.answer(event.pendingRef, { kind: "questionnaire", answers }, await runtime.readClock());
+      await waitUntil(() => seen.some((event) => event.type === "completed"));
+      expect(JSON.parse(result()!).picked[0].value).toBe(value);
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
   it("问、校验、改正、交回原 Run：工具结果带着题的 id 和值", async () => {
     const { runtime, seen, result } = await run(
       {

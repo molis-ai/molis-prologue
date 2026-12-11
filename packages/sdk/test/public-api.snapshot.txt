@@ -4935,7 +4935,7 @@ QUESTIONNAIRE_LIMITS: Readonly<{
     maxQuestions: 10;
     maxOptionsPerQuestion: 20;
     maxOtherChars: 500;
-    maxTextChars: 2000;
+    maxTextChars: number;
     maxHelpChars: 500;
     maxOptionDescriptionChars: 300;
     maxRefKinds: 10;
