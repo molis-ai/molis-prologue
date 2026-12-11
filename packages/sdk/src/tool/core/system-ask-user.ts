@@ -85,7 +85,7 @@ export function typedAskUserParameters(types: readonly PendingQuestionType[], ki
   }
   if (has("text")) {
     properties.multiline = { type: "boolean", description: "text only. Allow line breaks." };
-    properties.maxLength = { type: "integer", description: "text only. At most 2000." };
+    properties.maxLength = { type: "integer", description: "text only. Optional maximum length of this answer." };
   }
   if (has("number") || has("date") || has("datetime")) {
     properties.min = { type: "string", description: "Lowest allowed answer, written like an answer." };

@@ -144,6 +144,7 @@ export interface ModuleConfig {
     askUserReferenceKinds?: readonly AskUserReferenceKind[];
     /**
      * 问卷的上界：题数、选项数、各段字数（`ask-user` 与 App 开的问卷同一份）。逐项盖缺省 `QUESTIONNAIRE_LIMITS`；
+     * 文本题答案上限 `maxTextChars` 缺省为 `Infinity`，表示不限长。
      * 不是数的那一项按缺省，小于 1 夹到 1、带小数取整、超过一百万夹到一百万，记一条开发期诊断（`tool-timeout-clamped`）。
      */
     questionnaire?: Partial<QuestionnaireLimits>;

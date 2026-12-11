@@ -351,6 +351,7 @@ describe("113-7 R4-09：数值写坏了夹紧并记开发期诊断，不拒装�
 
   it("问卷上界可配（config.tool.questionnaire）：缺省照旧，写坏的夹到 1..1000000 并记诊断", async () => {
     expect(resolveModuleConfig().tool.questionnaire).toEqual(QUESTIONNAIRE_LIMITS);
+    expect(resolveModuleConfig({ tool: { questionnaire: QUESTIONNAIRE_LIMITS } }).tool.questionnaire).toEqual(QUESTIONNAIRE_LIMITS);
     expect(resolveModuleConfig({ tool: { questionnaire: { maxQuestions: 20 } } }).tool.questionnaire)
       .toEqual({ ...QUESTIONNAIRE_LIMITS, maxQuestions: 20 });
     // App 压得住包：包给 30，App 给 12。
