@@ -1,10 +1,11 @@
+import { hostRows, openForInspection } from "./support/storage-inspection.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
-import { createRuntime, type PrologueError, type Runtime } from "../src/index.js";
+import { type PrologueError, type Runtime } from "../src/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 let store: string;
@@ -26,7 +27,7 @@ async function boot(script: unknown, attach = true, audit?: { record(entry: { ki
   contractRef: Awaited<ReturnType<Runtime["functions"]["register"]>>["ref"];
   credentialRef: Awaited<ReturnType<Runtime["credentials"]["write"]>>["ref"];
 }> {
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     // 落盘走真实 Host（结果缓存要跨重启），模型走脚本。
     host: {
@@ -122,17 +123,17 @@ describe("结果缓存与重试", () => {
       credentialRef: first.credentialRef,
       ...wire,
     });
-    await first.runtime.store.commit({ kind: "function-attempt", id: "junk-1", expectedVersion: 0, metadata: { junk: true } });
+    await hostRows(first.runtime).commit({ kind: "function-attempt", id: "junk-1", expectedVersion: 0, metadata: { junk: true } });
     // 形状像、但回放要用的字段坏了：回执没有约定引用、指纹不是 JSON。
-    const storedPage = await first.runtime.store.list({ kind: "function-attempt" });
+    const storedPage = await hostRows(first.runtime).list({ kind: "function-attempt" });
     const good = storedPage.records.find(
       (row) => (row.metadata as { idempotencyKey?: unknown }).idempotencyKey === "good-1",
     );
     expect(good).toBeDefined();
     const metadata = good!.metadata as Record<string, unknown>;
-    await first.runtime.store.commit({ kind: "function-attempt", id: "bad-ref", expectedVersion: 0,
+    await hostRows(first.runtime).commit({ kind: "function-attempt", id: "bad-ref", expectedVersion: 0,
       metadata: { ...metadata, idempotencyKey: "bad-ref", receipt: { ...(metadata.receipt as object), contractRef: "nope" } } });
-    await first.runtime.store.commit({ kind: "function-attempt", id: "bad-print", expectedVersion: 0,
+    await hostRows(first.runtime).commit({ kind: "function-attempt", id: "bad-print", expectedVersion: 0,
       metadata: { ...metadata, idempotencyKey: "bad-print", inputFingerprint: "{not json" } });
 
     const recorded: { kind: string }[] = [];

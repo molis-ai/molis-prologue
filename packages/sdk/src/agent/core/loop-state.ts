@@ -19,19 +19,19 @@ import type {
   WireMessage,
   WireRequest,
 } from "../../model/core/index.js";
-import { createConservativeCounter, microCompactObservations, type MicroCompactionLimits } from "../../context/core/index.js";
-import type { ToolInvoker, ToolObservation } from "../../tool/core/index.js";
+import { createReminderFeed, microCompactObservations, type MicroCompactionLimits } from "../../context/core/index.js";
+import { forPendingReply, type ToolInvoker, type ToolObservation } from "../../tool/core/index.js";
 import type { RunBudget } from "./budget.js";
 import { createRepeatWatch, type RepeatWatch } from "./repeat-notice.js";
 import type { AgentControlState } from "./control.js";
 import {
-  modelVisibleText,
+  windowTokensUsed,
   openingToHistory,
   resolvedWindowTokens,
   toolResultRecord,
   type AgentHistoryRecord,
 } from "./compaction-history.js";
-import type { AgentLoopInput } from "./loop-contract.js";
+import type { AgentLoopInput, PublishCheckpoint } from "./loop-contract.js";
 import { isToolCallable } from "./start-input.js";
 import { createModelBoundary } from "./loop-boundary.js";
 import { createCompactOnce, type CompactOnceResult } from "./loop-compaction.js";
@@ -56,6 +56,7 @@ interface LoopState {
    * 上一次真的准备好、要送上线的那份前缀指纹。**跨轮往前传**——
    * 只在开始时读一次外面给的值，之后由循环自己接着记。
    */
+  lastDispatch: import("./model-dialogue.js").PreviousDispatch | undefined;
   lastSent: string | undefined;
   /**
    * 重采样过几次。**有上界**——「不扣轮次」少了上界就是个不会停的循环。
@@ -67,20 +68,10 @@ interface LoopState {
    * 半截回答不能当成完成交出去。
    */
   continuations: number;
-  /** 收工钩子已经挡过几次。到 `MAX_STOP_HOLDS` 就不再问。 */
-  stopHolds: number;
   /** 这一段回答里之前几次续写已经说出的正文。收工时和最后一段拼成完整回答再过护栏。 */
   continuedText: string;
-  /**
-   * 因为溢出压过几次。
-   *
-   * 压一次之后历史就是「一份摘要 + 最近几条」，正好是 `compactOnce`
-   * 判为「没有旧段可压」的形状，所以同一个触发点上第二次必然返回
-   * `false`——循环本来就停得下来。这个计数是**兜底**：
-   * 哪天有人改了 `compactOnce` 让它在没缩短的情况下也返回 `true`，
-   * 上面那句话就不成立了，而后果是一个不会停的循环。
-   */
-  compactionsForOverflow: number;
+  /** Each turn can retry an explicit provider overflow once after reducing its input. */
+  overflowRetriedTurn: number;
   // Protected content can itself exceed the soft trigger. After an actual
   // attempt, wait for another threshold's worth of growth, not another tool.
   // This is Run-local; hard-window and provider-overflow checks remain in force.
@@ -107,6 +98,7 @@ interface LoopState {
    * 续写和重采样**不扣轮次**，所以它会被往回拨一格——这就是它必须是共享状态、而不是 `for` 的私有计数器的原因。
    */
   turn: number;
+  resultCount: number;
 }
 
 /**
@@ -121,6 +113,7 @@ export interface TurnState {
   /** 这一轮被人打断了。**当轮作废，循环继续。** */
   interrupted: boolean;
   /** 这一轮说出的正文。推理和未知帧不进来——它们会作为「这一轮说了什么」回到下一轮的历史里。 */
+  lifted?: true;
   turnText: string;
   /** 解析器报的失败。先攥着，流结束后按原路处理。 */
   failure: Extract<ModelEvent, { type: "failed" }> | undefined;
@@ -159,7 +152,7 @@ export interface TurnState {
  * 合法的照跑，不作废整批。
  */
 export function mayRunCall(input: AgentLoopInput, turnState: TurnState, name: string): boolean {
-  return turnState.offered.has(name) && isToolCallable(input.recipe, name);
+  return !input.recipe.handoffPending && turnState.offered.has(name) && isToolCallable(input.recipe, name);
 }
 
 /**
@@ -168,6 +161,7 @@ export function mayRunCall(input: AgentLoopInput, turnState: TurnState, name: st
  * 引用本身不变（`readonly`）；会变的东西都在 `state` 里。
  */
 export interface LoopScope {
+  readonly remind: ReturnType<typeof createReminderFeed>;
   readonly input: AgentLoopInput;
   /** 跨轮会变的格子。 */
   readonly state: LoopState;
@@ -214,7 +208,7 @@ export interface LoopScope {
   /** 下一次模型请求前的安全点；回 `false` 表示该收尾了。 */
   readonly applyModelBoundary: () => Promise<boolean>;
   /** 把旧段压成摘要，原子换上。 */
-  readonly compactOnce: () => Promise<CompactOnceResult>;
+  readonly compactOnce: (overflow?: boolean) => Promise<CompactOnceResult>;
   /**
    * 把一条工具调用交给调用器。流里提前开跑和流后补跑走同一份。
    * `modelCallId` 是产生这条调用的那次模型调用的编号（`usage-recorded.callId`），盖到副作用的归属上。
@@ -248,12 +242,12 @@ export function openTurnState(): TurnState {
  */
 function initialLoopState(input: AgentLoopInput): LoopState {
   return {
+    lastDispatch: undefined,
     lastSent: input.recipe.previousFingerprint,
     resamples: 0,
     continuations: 0,
-    stopHolds: 0,
     continuedText: "",
-    compactionsForOverflow: 0,
+    overflowRetriedTurn: -1,
     compactedContextTokens: 0,
     compactionEpoch: 0,
     repeatNote: undefined,
@@ -266,6 +260,7 @@ function initialLoopState(input: AgentLoopInput): LoopState {
     liveHandle: undefined,
     generationInterrupted: false,
     turn: 0,
+    resultCount: 0,
   };
 }
 
@@ -281,6 +276,7 @@ export function createLoopScope(
   input: AgentLoopInput,
   budget: RunBudget,
   trip: LoopScope["trip"],
+  publish?: PublishCheckpoint,
 ): LoopScope {
   const state: LoopState = initialLoopState(input);
   /**
@@ -319,9 +315,10 @@ export function createLoopScope(
   const prefix = (): readonly WireMessage[] => toPrefixWire(input.recipe.prompt().messages);
   /** 发生过的事：开场那几条，加这一跑里攒出来的。压缩只收这一段。 */
   const history: AgentHistoryRecord[] = openingToHistory(input.recipe.opening);
-  const visibleTokens = (): number => (input.guards.tokenCounter ?? createConservativeCounter()).count(
-    modelVisibleText(prefix(), sentHistoryOf(history, input.guards.microCompaction), input.recipe.toolSpecs()),
-  ).tokens;
+  const visibleTokens = (): number => windowTokensUsed(
+    prefix(), sentHistoryOf(state.repeatNote ? [...history, state.repeatNote] : history, input.guards.microCompaction),
+    input.recipe.toolSpecs(), input.guards.tokenCounter,
+  );
   const runCancelled = (): boolean =>
     input.run.isCancelled() || input.guards.control.shouldStop();
   /**
@@ -361,6 +358,7 @@ export function createLoopScope(
       const text = earlyStarts.has(missed)
         ? `TOOL_INTERRUPTED: this turn was ${why === "reconcile" ? "stopped" : why}; the read-only tool had already started and its result was discarded. Nothing changed.`
         : untouched;
+      state.resultCount++;
       input.run.emit({ type: "tool-result", callId: missed.id, name: missed.name, text, outcome: "failed", errorCode: "TOOL_INTERRUPTED" });
       if (intoHistory) {
         history.push(toolResultRecord({ callId: missed.id, name: missed.name, text }));
@@ -392,12 +390,12 @@ export function createLoopScope(
   /** 同一份调用参数：提前开跑和流后补跑都走它——两条路一份判据。 */
   const invokeCall = (call: ToolCall, now: ClockReading, modelCallId?: string): Promise<ToolObservation> =>
     input.work.invoker.invoke({
-      request: {
+      request: forPendingReply({
         name: call.name,
         args: call.input,
         callId: call.id,
         ...(modelCallId === undefined ? {} : { modelCallId }),
-      },
+      }),
       run: input.work.runTool,
       // 派出前再确认这一轮的模式限制没变。
       recheck: () => !input.guards.control.shouldStop() && !input.run.isCancelled(),
@@ -408,6 +406,7 @@ export function createLoopScope(
     });
   const applyModelBoundary = createModelBoundary({ input, state, history, repeats });
   const compactOnce = createCompactOnce({
+    publish,
     input,
     state,
     history,
@@ -419,6 +418,7 @@ export function createLoopScope(
   });
 
   return {
+    remind: createReminderFeed(input.work.reminders, input.work.reminderLimits),
     input,
     state,
     budget,

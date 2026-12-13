@@ -10,10 +10,15 @@ interface Held {
   /** 写链上还没走完的活。 */
   queued: number;
   tail: Promise<void>;
+  handle?: () => import("./session.js").Session;
   ephemeral?: EphemeralState;
   /** 临时会话手里的那几跑（分叉时子会话接过父会话的跑，编号不变）。清掉之后不再答。 */
   runs?: () => Iterable<string>;
   /** 正在清：别的临时会话清的时候不再把它算成握着这几跑的。 */
+  objective?: { version: number; open: boolean; changedAt: number };
+  objectiveListeners?: Set<() => void>;
+  purged?: boolean;
+  handedOff?: boolean;
   leaving?: boolean;
 }
 
@@ -75,13 +80,15 @@ export function createSessionLifecycle(options?: { readonly onEphemeralReleased?
       return run;
     },
     /** 临时会话的状态。返回的租约要由会话自己握着：表不替它续命。 */
-    bindEphemeral(id: string, state: EphemeralState, runs?: () => Iterable<string>): EphemeralLease {
+    bindEphemeral(id: string, state: EphemeralState, runs?: () => Iterable<string>, handle?: () => import("./session.js").Session): EphemeralLease {
       const held = control(id);
+      if (handle) held.handle = handle;
       held.ephemeral = state;
       if (runs !== undefined) held.runs = runs;
       forgetEphemeral?.register(held, id);
-      return Object.freeze({ purged: () => { held.ephemeral = PURGED; delete held.runs; } });
+      return Object.freeze({ purged: () => { held.ephemeral = PURGED; delete held.runs; delete held.handle; } });
     },
+    ephemeralHandle(id: string) { return sessions.get(id)?.deref()?.handle?.(); },
     ephemeral(id: string) { return sessions.get(id)?.deref()?.ephemeral?.(); },
     /**
      * 开始清一条临时会话：先把它标成「正在清」，再列别的、还没清也没在清的临时会话手里的跑——这几跑上的资源（回执、审阅）
@@ -97,6 +104,31 @@ export function createSessionLifecycle(options?: { readonly onEphemeralReleased?
         for (const run of held.runs()) elsewhere.add(run);
       }
       return Object.freeze({ elsewhere, stay: () => { self.leaving = false; } });
+    },
+    // A hint from the existing session read. Authoritative conditions and writes stay in the session row.
+    markPurged(id: string) { control(id).purged = true; },
+    purged(id: string) { return sessions.get(id)?.deref()?.purged === true; },
+    markHandoff(id: string) { control(id).handedOff = true; },
+    handedOff(id: string) { return sessions.get(id)?.deref()?.handedOff === true; },
+    objectivePresence(id: string) {
+      const held = control(id);
+      return {
+        changedAt: () => held.objective?.changedAt ?? 0,
+        note(open: boolean, version: number, changedAt = (held.objective?.changedAt ?? 0) + 1) {
+          if ((held.objective?.version ?? 0) > version) return;
+          held.objective = { open, version, changedAt };
+          if (open) {
+            const listeners = held.objectiveListeners;
+            delete held.objectiveListeners;
+            listeners?.forEach(start => start());
+          }
+        },
+        onOpen(start: () => void) {
+          if (held.objective?.open) start();
+          else (held.objectiveListeners ??= new Set()).add(start);
+          return () => { held.objectiveListeners?.delete(start); };
+        },
+      };
     },
     capture(ref: ExactRef<"session">): () => boolean {
       const held = control(ref.id), generation = held.generation, available = held.pending === 0;
@@ -115,22 +147,4 @@ export function createSessionLifecycle(options?: { readonly onEphemeralReleased?
     /** 诊断：表里还认得几条会话（含已无人引用、等回收的）。 */
     tracked(): number { return sessions.size; },
   });
-}
-
-/** Archive and restore use the Session's existing checks and sole persistence chain. */
-export function createSessionStateChanges(lifecycle: ReturnType<typeof createSessionLifecycle>, id: string,
-  session: { readonly assertNotPurged: (action: string) => void; readonly persist: (state: "active" | "archived") => Promise<void> }) {
-  const change = async (state: "active" | "archived", action: string): Promise<void> => {
-    const finish = lifecycle.begin(id);
-    try {
-      session.assertNotPurged(action);
-      await session.persist(state);
-    } finally {
-      finish();
-    }
-  };
-  return {
-    archive: () => change("archived", "archived"),
-    restore: () => change("active", "restored"),
-  };
 }

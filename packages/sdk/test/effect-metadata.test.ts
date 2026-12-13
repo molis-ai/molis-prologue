@@ -1,8 +1,9 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createRuntime, type PolicyRule } from "../src/index.js";
+import { type PolicyRule } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 
 const APP = { appId: "prologue.metadata", appVersion: "0.1.0" };
@@ -27,7 +28,7 @@ afterEach(() => {
 describe("effect metadata 不保存参数原文", () => {
   it("工具正文只进 secureBody；metadata 只有指纹摘要", async () => {
     const host = createNodeHost({ storageRoot: store });
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host,
       preset: "local-agent",
@@ -35,7 +36,7 @@ describe("effect metadata 不保存参数原文", () => {
       rules: ALLOW_EXTERNAL,
     });
     try {
-      const effect = await runtime.effects.prepare({
+      const effect = await effectOwner(runtime).prepare({
         kind: "external_send",
         subject: { what: "tool", name: "deliver", input: '{"body":"TOPSECRET-VALUE"}' },
         summary: "deliver a message",

@@ -33,7 +33,6 @@ fn app() -> tauri::App<tauri::test::MockRuntime> {
             .copied()
             .chain([
                 "workspace_list",
-                "workspace_search",
                 "workspace_rewind",
                 "workspace_run_command",
                 "sandbox_declare",
@@ -335,6 +334,39 @@ fn workspace_reads_stay_inside_the_authorized_root() {
             .unwrap()
             .contains("export const a = 1;")
     );
+
+    let text = format!("A📎\n{}\nlast line\n", "content".repeat(350_000));
+    std::fs::write(dir.join("log.txt"), &text).unwrap();
+    let last = invoke(
+        &window,
+        "workspace_read",
+        json!({ "rootRef": root_ref, "path": "log.txt", "lines":{"from":"tail","take":1} }),
+    )
+    .expect("tail");
+    assert_eq!(last["text"], "last line");
+    assert_eq!(
+        last["range"],
+        json!({"firstLine":3,"lastLine":3,"totalLines":3,"truncated":true})
+    );
+    let prefix = invoke(
+        &window,
+        "workspace_read",
+        json!({ "rootRef": root_ref, "path": "log.txt", "previewBytes":4 }),
+    )
+    .expect("UTF-8 preview");
+    assert_eq!(prefix["text"], "A");
+    assert_eq!(
+        prefix["range"],
+        json!({"firstLine":1,"lastLine":1,"totalLines":3,"truncated":true,"partialFirstLine":true})
+    );
+    assert_eq!(prefix["digest"], last["digest"]);
+    let limited = invoke(
+        &window,
+        "workspace_read",
+        json!({ "rootRef": root_ref, "path": "log.txt", "maxBytes":64 }),
+    )
+    .expect_err("explicit maximum");
+    assert_eq!(limited["code"], "WORKSPACE_TOO_LARGE");
 
     // 越根失败。
     let denied = invoke(

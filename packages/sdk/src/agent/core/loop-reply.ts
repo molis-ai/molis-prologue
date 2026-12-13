@@ -5,14 +5,18 @@
 
 import { runGuardrails } from "./guardrail.js";
 import { createPrologueError } from "../../kernel/core/index.js";
-import { liftToolCalls } from "./repair.js";
+import { withoutLiftedCalls } from "../../model/core/index.js";
+import { readLiftedCalls } from "./repair.js";
 import { runtimePromptRecord } from "./compaction-history.js";
 import { mayRunCall, type LoopScope, type TurnState, type TurnStep } from "./loop-state.js";
 
-const MAX_RESAMPLES = 2;
-const MAX_CONTINUATIONS = 8;
-// 收工钩子一次 Run 里最多挡这么多次；之后照常收工，不再问。
-const MAX_STOP_HOLDS = 2;
+export interface ReplyLimits {
+  /** Additional samples after an empty answer, across this Run. */
+  readonly maxResamples: number;
+  /** Additional requests for a cut-off answer which is still producing text. */
+  readonly maxContinuations: number;
+}
+export const DEFAULT_REPLY_LIMITS: ReplyLimits = Object.freeze({ maxResamples: 2, maxContinuations: 8 });
 
 /**
  * **读回复**：对方回完之后、判断「有没有答案」之前，先处理三件事——流里报了失败（收尾）、这一轮被人打断（当轮作废，循环继续）、模型把工具调用写成了明文（提升成真调用）。
@@ -57,9 +61,12 @@ export function settleReply(scope: LoopScope, turnState: TurnState): TurnStep {
      * 这么写——没有任何地方告诉过它写错了。
      */
     let liftedAt = 0;
-    const lifted = liftToolCalls(turnState.turnText, allowedToolNames(), () => `lift-${state.turn}-${(liftedAt += 1)}`);
-    if (lifted.length > 0) {
-      turnState.pending = [...lifted];
+    const { calls, lifted } = readLiftedCalls(turnState.turnText, allowedToolNames(), () => `lift-${state.turn}-${(liftedAt += 1)}`);
+    if (calls.length > 0) {
+      turnState.pending = [...calls];
+      turnState.turnText = withoutLiftedCalls(turnState.turnText, lifted);
+      turnState.lifted = true;
+      calls.forEach((call, index) => input.run.emit({ type: "tool-call", call, ...(index === 0 && { lifted }) }));
     }
   }
   if (turnState.pending.length > 0) {
@@ -78,6 +85,7 @@ export function settleReply(scope: LoopScope, turnState: TurnState): TurnStep {
  */
 export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Promise<Exclude<TurnStep, "proceed">> {
   const { input, state, budget, trip, history, done, stopIfHalted } = scope;
+  const { maxResamples, maxContinuations } = input.guards.reply ?? DEFAULT_REPLY_LIMITS;
   const truncated = turnState.lastStop === "max-tokens";
   if (truncated && turnState.turnText.trim().length > 0) {
     /*
@@ -87,12 +95,12 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
      * 只能从头再写一遍，而那一遍多半又被截在同一个地方。续写不扣轮次（两边都退），
      * 界面上几段正文本来就连成一条回答。
      */
-    if (state.continuations >= MAX_CONTINUATIONS) {
+    if (state.continuations >= maxContinuations) {
       done({
         type: "failed",
         error: createPrologueError(
           "MODEL_OUTPUT_TRUNCATED",
-          `The answer was still cut off at the output limit after ${MAX_CONTINUATIONS} continuations.`,
+          `The answer was still cut off at the output limit after ${maxContinuations} continuations.`,
         ),
       });
       return "end";
@@ -120,7 +128,7 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
    * 就成了一个不会停的循环。
    */
   const stalled = turnState.turnText.trim().length < 1 ? (truncated ? "truncated" : "empty") : undefined;
-  if (stalled !== undefined && state.resamples < MAX_RESAMPLES) {
+  if (stalled !== undefined && state.resamples < maxResamples) {
     state.resamples += 1;
     // **两边都退。** 只退循环那个计数的话，重采样照样吃掉轮次预算，
     // 只是吃得更隐蔽。
@@ -136,13 +144,15 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
     );
     return "next";
   }
-  if (stalled === "truncated") {
+  if (stalled !== undefined) {
     // 重采样用完仍然一个字没写出来：**失败，不是完成**。空回答当完成，人会以为拿到了答案。
     done({
       type: "failed",
       error: createPrologueError(
         "MODEL_OUTPUT_TRUNCATED",
-        "The output limit was reached before any answer text was written.",
+        state.continuedText
+          ? "The previous answer was cut off and the model returned no continuation."
+          : "The model returned no answer text or tool call.",
       ),
     });
     return "end";
@@ -177,8 +187,18 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
    * 放出去」，目标管的是「这一趟能不能结束」。护栏绊了就已经是
    * 终态，轮不到这里。
    */
-  const verdict = await input.guards.objective?.check();
+  let verdict;
+  try {
+    verdict = await input.guards.objective?.check();
+  } catch (failure) {
+    if (stopIfHalted([], false)) return "end";
+    throw failure;
+  }
   if (stopIfHalted([], false)) return "end";
+  if (verdict?.parked) {
+    done({ type: "completed" });
+    return "end";
+  }
   if (verdict !== undefined && verdict.giveUp) {
     /*
      * 卡死到上限：**停下来说明卡在哪，不假装完成**。
@@ -218,11 +238,10 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
    * 自己刚说了什么），再放入钩子的理由，接着跑；这一轮不扣轮次预算
    * 以外的东西，也不提记忆候选——还没收工。
    */
-  if (input.guards.fireStop !== undefined && state.stopHolds < MAX_STOP_HOLDS) {
+  if (input.guards.fireStop !== undefined) {
     const held = await input.guards.fireStop({ text: answerText });
     if (stopIfHalted([], false)) return "end";
     if (held.blocked) {
-      state.stopHolds += 1;
       state.continuedText = "";
       state.continuations = 0;
       history.push({ kind: "text", role: "assistant", text: turnState.turnText, source: "assistant" });

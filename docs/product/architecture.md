@@ -138,6 +138,10 @@ App or Agent input
 
 endpoint、model 和非敏感 capability metadata 可以由 App 读取和展示。
 
+### 6.3 业务用量
+
+同一 Runtime 由装配根把 App 的 `config.model.priceEstimator` 交给 Model 用量账。一次实际派出结算一次，Run 预算累加结算值，事件、明细和回放不另算。App 供价函数只接触实际发出的模型、协议和源站。按[用量合同](requirements/kernel/model/usage.md)处理计数、费用与未知。探活独立于业务预算。
+
 ## 7. Agent 与 Tool 循环
 
 ```text
@@ -238,7 +242,7 @@ Agent 先基于读取到的内容生成变更提案和 Diff。Host 应用前验�
 
 同一信任边界内，原始输入由一个 owner 解码和映射错误；下游消费已验证类型。不重复解析，不为每层复制 validator。只有协议字节兼容、内容完整性或真实安全需求要求时才使用 digest/checksum。
 
-**存储记录的 `metadata` 就是持久化边界。** 存储只保证「是个对象」，各读者各有各的形状：读者用 `decodeMetadata`（`host/core/storage-contract.ts`）读成自己的形状，守卫**只核要解引用的字段**——认得的字段类型不对才算坏，缺省的可选字段（旧记录没有后来才加的字段）和多出来的字段都放行；形状不对是 `STORAGE_RECONCILE_REQUIRED`（和 Host 存储解不开一条记录同一个码），消息只说记录种类，不带 id 和路径。写者用 `encodeMetadata` 交出去，仍用 `satisfies <形状>` 让编译器核字段。不再在各处 `as unknown as` 强转。读者各自选怎么对待坏记录：按 id 读就失败；扫一批的，已有「记一笔」口子的（会话搜索的 `unreadable`）就记，没有的（登记表按作用域列）只放过**说不清自己属于哪个作用域**的那一条，属于本作用域而形状坏了的仍然失败（给了 `onUnreadable` 的调用方逐行容错：只有那一行自己坏了才交出去、别的照常，存储读不了照旧整次失败）；启动恢复读的效果 / 等待账、Run 记录、会话树与子任务登记表一条坏了单独跳过、记 `stored-row-skipped`，按「说不清」收紧（停那棵树的写、那一跑按没结束算），App 看得见是哪一条、有清掉的出口（`effects.clearUnreadable`、`recoverRun` 墓碑读不出的 Run 记录），不整机拒跑（113-7 R4-10）；启动时读回来的血缘图坏了就让建 Runtime 失败——父母找不到，就不能装作链还完整；函数结果缓存只是缓存，读不出的那一条单独跳过，那把键下次重跑，不拖垮建 Runtime。
+**存储记录的 `metadata` 就是持久化边界。** 存储只保证「是个对象」，各读者各有各的形状：读者用 `decodeMetadata`（`host/core/storage-contract.ts`）读成自己的形状，守卫**只核要解引用的字段**——认得的字段类型不对才算坏，缺省的可选字段（旧记录没有后来才加的字段）和多出来的字段都放行；形状不对是 `STORAGE_RECONCILE_REQUIRED`（和 Host 存储解不开一条记录同一个码），消息只说记录种类，不带 id 和路径。写者用 `encodeMetadata` 交出去，仍用 `satisfies <形状>` 让编译器核字段。不再在各处 `as unknown as` 强转。读者各自选怎么对待坏记录：按 id 读就失败；扫一批的，已有「记一笔」口子的（会话搜索的 `unreadable`）就记，没有的（登记表按作用域列）只放过**说不清自己属于哪个作用域**的那一条，属于本作用域而形状坏了的仍然失败（给了 `onUnreadable` 的调用方逐行容错：只有那一行自己坏了才交出去、别的照常，存储读不了照旧整次失败）；启动恢复读的效果 / 等待账、Run 记录、会话树与子任务登记表一条坏了单独跳过、记 `stored-row-skipped`，按「说不清」收紧（停那棵树的写、那一跑按没结束算），App 看得见是哪一条、有清掉的出口（`effects.resolveUnreadable`、`recoverRun` 墓碑读不出的 Run 记录），不整机拒跑（113-7 R4-10）；启动时读回来的血缘图坏了就让建 Runtime 失败——父母找不到，就不能装作链还完整；函数结果缓存只是缓存，读不出的那一条单独跳过，那把键下次重跑，不拖垮建 Runtime。
 
 ## 13. Composition 与依赖方向
 
@@ -361,3 +365,60 @@ SDK 执行笼仅用于硬守不可退让的五条硬安全底线（永不可配�
 2. 哪些阈值、清单、档位是当前场景习惯而非语义本身？（判断尺：**换一个场景这个数会不会变？**会变则进 `config.<模块>`。）
 3. 哪几样绝对不能配掉？（硬敏感名单、副作用单链、Host 路径/SSRF 边界、导出脱敏等；系统工具名单属可装配清单，不作为硬笼锁死。）
 4. 人在界面上能改的是哪几样？（归消费 App UI，SDK 只收决定结果。）
+
+## 应用与内部执行口的边界
+
+下面列出平台升级中需要逐项切换的公开面。当前安装包的形状以公开声明为准。应用拿到实际收窄的对象，只做类型省略仍能从 JavaScript 触及写入口。内部与 App 共用一份领域实例。凡是带授权的命令，进入原主人时还须检查范围、版本和撤权。协议适配、存储恢复与关机统一由装配根驱动。
+
+| 领域 | 应用操作 | 应用读取与观察 | 收回到领域或装配根 |
+| --- | --- | --- | --- |
+| 排程 | enqueue、cancel、resolveReconcile、从当前 Host 时钟检查到期 | claim、get、find、list | tick(now)、hydrate、detachTimers。无人消费的 Goal 和 Heartbeat 注册器退役。单会话目标与任务板仍各自保留 |
+| 等待 | arm、cancel、continueEarly | get、list、subscribe | check、runCheck、hasWaitingSession、hydrate、close |
+| 后台命令 | stop、等待完成 | get、list、peek、subscribe | admit、started、hydrate、close、flush |
+| 效果与批准 | 受信提交、批准答复、派发前复核、取消、核销（含已报告的不可读记录）与长期授权撤回 | get、find、openEffects、inspectDispatch、readRecovery、审批来源与待答状态 | 策略求值、挂起登记、settle、endLiveWaits、stopOnRevoke、endRun、releaseRun、hydrate、底层坏行写与失败处理。用户明确收回一次授权与 Run 自动释放分开 |
+| 送达 | 发送、受信注入、确认收取、回应、完结、取消、flush | get、list、subscribe、收件箱与回执 | 原始状态跳转、重放和 hydrate。App 的确认只在材料真正收取后发生 |
+| 资源 | stage、stageDerived、lease、releaseLease、expireAt、revoke、collectResources | read、readChunk、inspect、lineageOf、lifeOf、容量 | Host 字节采纳与发布、底层 Host 引用、life 写主人、hydrate、settle、内部准入检查 |
+| 产物 | registerType、create、harvest、promote、discard、update、preview、commit、revert | types、get、list | hydrate、产物底表、独立工厂与底层资源发布。预览时钟和存储版本由 SDK 与 Host 持有 |
+| 记忆 | 维持限域写入、批量变更与生命周期；候选提炼、建议和一次性决定 | page、preview、get、history、getMany、list、recall 与有权限的范围预览 | hydrate、拼上下文、无范围枚举、原始候选与正式条目的内部写事务 |
+| 会话 | startRun、fork、archive、restore、setObjective、closeObjective、appendEntry、updateMetadata、purge、deleteIfEmpty、queueInput、withdrawQueuedInput、setQueuedInputCarry | ref、state、ephemeral、replay、readRunProgress、terminalRuns、conversation、exportPackage、rewinds、objective、entries、metadata、previewPurge、inputQueue、locateInput、knownInputKeys | adoptRun、adoptEntries、acceptInjected、pendingInjections、noteRewound、内部目标判定、驱动器和排队输入结转。应用能设置下次是否自动带入，实际消费与写账留给 Session |
+| 应用数据 | collections 限域注册、写入、删除与比较版本 | 分页、读取、历史与冲突 | 原始 Runtime 存储和密文入口。应用持有配置记录，凭据仍走凭据引用 |
+
+消费方切换时，先按同一个干净包的声明编译、运行替代路径，再从应用对象移除原入口。保留明确的待答与对账读取，避免调用方自行重建等待账本或重放外部操作。单个 Runtime 内不能同时维护两套状态。按版本整体采用包和适配器，回退用匹配版本的隔离数据。
+
+编排层不保留固定 Goal 树与心跳注册表。业务目标和验收交给 App。会话条件由 SessionObjective 根据回执检查，执行图归 TaskBoard，重复唤醒和单次唤醒共用 LocalQueue 以及 Host 时钟。周期配置本身不代表进程存活。
+
+App → `runtime.collections` → AppData → ScopedStorage → HostStorage。AppData 统一把逻辑集合映射到 `app.` 前缀的存储类别，包含迁移及批量写入。ScopedStorage 拥有应用身份、关机封口与写前回调。Host 在当前版本和提交约束内写入。底层存储与通用注册表工厂不属于消费应用公开入口。
+
+记忆点查按声明的范围与引用授权后定位，模块拥有加载和刷新。候选合并与拒绝使用候选身份、所见版本和一次性操作标识，沿原来的记忆写入与来源复核，不公开候选的内部存储实例。应用可以把召回结果转为经授权、不可信的上下文材料，不能以此改变 Run 注入裁决。
+
+### 运行中目标的写入与判断
+
+Agent 持有单次运行内的目标检查次序、进度摘要和等待判断。Session 持有目标、条件含义和带版本的最终提交。任务板和副作用链只向检查者提供读取和订阅能力，App 验证器只收到不可变证据和取消信号。装配根传入这些端口并在结束时释放观察。
+
+子代理的 App 入口是 runtime.subagents。原独立 createSubagentRegistry、SubagentRegistry 与 SubagentControls 仅服务内部派发登记和恢复，退出包入口。观察使用 list、get 与 subscribe，操作使用 send、cancel、continue，恢复由 Runtime 打开时完成。登记、续跑占用、回滚和最终投递使用同一任务与尝试标识。
+
+### 写后检查的装配
+
+App 在启动 Agent 时交给 SDK 一份 `resolveCheck`。Agent 确认写入回执后，以当前身份和路径请求检查声明，再通过工作区及策略链执行，等待结果进入同次观察。普通模型工具、场景包注册表、异步钩子均不参与选择。见 [检查合同](../../packages/sdk/src/agent/README.md)。
+
+代理建连可能跨越资源有效期。Node 在 HTTPS 隧道建立后刷新本次请求的派出检查，再核同一份 App 同步授权。Tauri 等待 IPC 连接后才取得本次派出检查。连接事实和目标是否收到正文分开核验。
+
+Context 拥有窗口到外来正文长度的保守换算。装配根在 Run 开始时解析 Runtime 提供的固定上限或比例，材料及上下文槽拿同一个数字。Delivery 仍持有注入原文，Context 只关联信封引用。
+
+### 工作区文本选区与原生端版本
+
+本轮 B 候选按现有主版本规则使用 Host 4.0。SDK 与原生插件配对采用，升级和回退都要更换两端。Host 按请求从一个句柄校验和选择正文，返回全文摘要。Workspace 只在直接交付全文或工具确认交付可访问的整份内容后登记版本。版本查询只读，工具执行器与应用都不能直接写入登记表。
+
+创建 Runtime 时同步复制各模块配置，先于 Host 握手。装配场景包时使用这份 App 选择覆盖场景声明。计价等执行函数仍由消费方注入，SDK 不复制实现或重新读取可变的传参对象。
+
+会话检查点、压缩替换和同模型压缩器使用同一显式 maxSummaryBytes。无此声明时保留模型窗口和严格缩短条件。压缩准备阶段不得把未信任内容改为指令。自定义实现用 ContextCompactor 请求中的预算，无需引用历史固定常量。
+
+工作快照由 Context 校验并构造非指令投影。Agent 确定真正覆盖的记录和实际缩短后，经内部窄口交 Session 写入。自定义循环不持有检查点写口。重启必须以同一次复原的投影核算字节和装入，超预算不得启用覆盖范围。
+
+冷压缩从 Agent 获得窗口计量及每次派发前的来源与预算复核。Context 只切分材料、标注来源与合并模型返回，不接管费用账和权限。不会因为 SDK 内置字符数裁掉中段。业务预算只接受 App 声明。
+
+单次模型的临时会话允许通过 sessions.create({ ephemeral: true, beforeSingleDispatch }) 附上来源复核，Host 仍是唯一派发者。检查仅能收紧权限，异步准备后可返回最终同步检查。冷摘要用同一 Port，旧快照、记忆、工具资源均不得在撤权后派出。热摘要通过同一 Host 复核。
+
+### 工作区检索与 Host 协议 4
+
+应用和模型都经 `WorkspaceReader.search` 或 `find`。工作区选择可见范围和结果预算，Host 只通过 `listDir`、`readFile` 按授权根强制真实路径与文件权限，匹配和结果组装不再有原生递归分支。直接调用旧 `Host.searchFiles` 的替代见 [Host 模块合同](../../packages/sdk/src/host/README.md)。本次候选需与配套原生 Host 一起替换。

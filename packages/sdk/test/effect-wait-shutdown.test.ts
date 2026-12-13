@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createRuntime, type ModelEvent } from "../src/index.js";
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
+import { type ModelEvent } from "../src/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 
 describe("Run cancellation settles the original un-dispatched Effect", () => {
@@ -14,7 +15,7 @@ describe("Run cancellation settles the original un-dispatched Effect", () => {
     let leaseReached!: () => void;
     const leaseRelease = new Promise<void>(resolve => { releaseLease = resolve; });
     const leaseWaiting = new Promise<void>(resolve => { leaseReached = resolve; });
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: { appId: "prologue.shutdown-review", appVersion: "0.1.0" },
       host: {
         ...host,
@@ -44,7 +45,7 @@ describe("Run cancellation settles the original un-dispatched Effect", () => {
     const effects = runtime.effects;
     const pendingClock = await runtime.readClock();
     if (action === "approve-stop") {
-      await effects.pendings.answer(original.pendingRef, { kind: "effect-approval", answer: "allow" }, pendingClock);
+      await effects.answer(original.pendingRef, { kind: "effect-approval", answer: "allow" });
       await leaseWaiting;
     }
     const stop = action === "shutdown" ? runtime.shutdown() : run.cancel();
@@ -52,16 +53,23 @@ describe("Run cancellation settles the original un-dispatched Effect", () => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([stop, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("waiting file review did not stop")), 300); })]);
-      expect(effects.get(original.effectRef)?.state).toBe(action === "approve-stop" ? "failed" : "cancelled");
+      // Lease acquisition now precedes dispatch. Approval settled the Pending only.
+      expect(effects.get(original.effectRef)?.state).toBe("cancelled");
+      if (action === "approve-stop") {
+        expect((await effects.inspectDispatch(original.effectRef)).state).toBe("not-dispatched");
+      }
       expect(effects.pendings.get(original.pendingRef)?.state).toBe(action === "approve-stop" ? "settled" : "cancelled");
       expect(writes).toBe(0);
       expect(seen.filter(event => event.type === "cancelled")).toHaveLength(1);
       expect(probe.prepareCount).toBe(1);
-      await expect(effects.pendings.answer(original.pendingRef, { kind: "effect-approval", answer: "allow" }, pendingClock)).rejects.toMatchObject({ code: "PENDING_ALREADY_SETTLED" });
+      await expect(effectOwner(runtime).pendings.answer(original.pendingRef, { kind: "effect-approval", answer: "allow" }, pendingClock))
+        .rejects.toMatchObject({ code: "PENDING_ALREADY_SETTLED" });
+      await expect(effects.answer(original.pendingRef, { kind: "effect-approval", answer: "allow" }))
+        .rejects.toMatchObject({ code: action === "shutdown" ? "RUNTIME_NOT_READY" : "PENDING_ALREADY_SETTLED" });
     } finally {
       clearTimeout(timer);
       // A failing regression must release the old waiter without leaving the test process hung.
-      await effects.cancel(original.effectRef);
+      await effectOwner(runtime).cancel(original.effectRef);
       await stop;
       await runtime.shutdown();
     }

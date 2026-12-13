@@ -155,6 +155,7 @@ describe("参数先修再解析", () => {
     expect(repairArguments('```json\n{"path":"a.ts"}\n```')).toEqual({ path: "a.ts" });
     expect(repairArguments('{"path":"a.ts",}')).toEqual({ path: "a.ts" });
     expect(repairArguments('"{\\"path\\":\\"a.ts\\"}"')).toEqual({ path: "a.ts" });
+    expect(repairArguments('{"text":"keep,} and ,]","lines":[1,2,],}')).toEqual({ text: "keep,} and ,]", lines: [1, 2] });
     expect(repairArguments("  ")).toEqual({});
   });
 
@@ -232,9 +233,10 @@ describe("明文工具调用提升", () => {
 async function runWith(turns: readonly { frames: readonly string[] }[], budget?: {
   readonly maxTurns?: number;
   readonly maxWallClockMs?: number;
-}) {
+}, reply?: { maxResamples?: number; maxContinuations?: number }) {
   const runtime = await createRuntime({
     app: APP,
+    ...(reply && { config: { agent: { reply } } }),
     host: createMemoryHost({
       script: { turns: turns.map((one) => ({ frames: [...one.frames] })) },
       files: { "a.ts": "export const a = 1;\n" },
@@ -330,8 +332,24 @@ describe("空回合重采样", () => {
         }
       });
     });
-    expect(["completed", "failed"]).toContain(seen.at(-1)?.type);
+    expect(seen.at(-1)).toMatchObject({ type: "failed", error: { code: "MODEL_OUTPUT_TRUNCATED" } });
+    expect(seen.filter(one => one.type === "usage-recorded")).toHaveLength(3);
+    await runtime.shutdown();
   }, 8000);
+
+  it("续写后连续空结束也不把已有半段记为完成", async () => {
+    const cut = { frames: ['data: {"choices":[{"index":0,"delta":{"content":"第一段，"},"finish_reason":"length"}]}\n', "data: [DONE]\n"] };
+    const events = await runWith([cut, EMPTY, EMPTY, EMPTY], { maxTurns: 1 });
+    expect(events.at(-1)).toMatchObject({ type: "failed", error: { code: "MODEL_OUTPUT_TRUNCATED" } });
+    expect(events.filter(one => one.type === "text-delta").map(one => one.text).join("")).toBe("第一段，");
+    expect(events.filter(one => one.type === "usage-recorded")).toHaveLength(4);
+  });
+
+  it.each([0, 4])("应用选择空回复额外尝试次数 %i", async maxResamples => {
+    const events = await runWith([EMPTY, EMPTY, EMPTY, EMPTY, says("done")], { maxTurns: 1 }, { maxResamples });
+    expect(events.at(-1)?.type).toBe(maxResamples ? "completed" : "failed");
+    expect(events.filter(one => one.type === "usage-recorded")).toHaveLength(maxResamples + 1);
+  });
 
   it("说了话就不重采样", async () => {
     const seen = await runWith([says("done"), says("should not be reached")], { maxTurns: 1 });

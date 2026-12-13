@@ -7,6 +7,7 @@ import {
 import { fingerprintDigestOf, matchesStoredFingerprint } from "./stored-policy-metadata.js";
 import {
   listAllOfKind,
+  readCommittedRecord,
   normalizeSandboxGrants,
   type HostStorage,
   type SandboxGrants,
@@ -39,7 +40,7 @@ import {
 } from "./pending-state.js";
 import {
   assertQuestionsAreBounded,
-  UNBOUNDED_QUESTIONNAIRE_LIMITS,
+  matchesFrozenQuestions,
   isPendingQuestionType,
   type PendingReference,
   type QuestionnaireValue,
@@ -50,7 +51,9 @@ export type { StoredEffectRecord, StoredPolicy, UnreadablePolicyRow } from "./st
 
 const EFFECT_KIND = "effects";
 const PENDING_KIND = "pendings";
-const FORMAT = 1;
+const PENDING_FORMAT = 1;
+// Dispatch addresses are App-scoped. An older address cannot prove a write never happened.
+const EFFECT_FORMAT = 2;
 
 const EFFECT_STATES: readonly StoredEffectState[] = [
   "prepared",
@@ -135,9 +138,21 @@ function parseSubject(value: unknown): PolicySubject | undefined {
   if (what === "command") {
     const executable = asString(row.executable);
     const argv = asStringArray(row.argv);
+    const mode = row.executionMode;
+    if (mode !== undefined && mode !== "foreground" && mode !== "background" && mode !== "outliving" && mode !== "interactive") return undefined;
+    if (row.afterWrite !== undefined) {
+      const check = asRecord(row.afterWrite);
+      const rootRef = parseExactRef(check?.rootRef, "authorized-root");
+      const path = asString(check?.path);
+      const cwd = asString(check?.cwd);
+      const timeoutMs = asFinite(check?.timeoutMs);
+      if (mode !== "foreground" || !executable || !argv || !rootRef || !path || !cwd || !timeoutMs ||
+          !Number.isInteger(timeoutMs) || timeoutMs < 1) return undefined;
+      return { what: "command", executable, argv, executionMode: mode, afterWrite: { rootRef, path, cwd, timeoutMs } };
+    }
     return executable === undefined || argv === undefined
       ? undefined
-      : { what: "command", executable, argv };
+      : { what: "command", executable, argv, ...(mode && { executionMode: mode }) };
   }
   if (what === "network") {
     const origin = asString(row.origin);
@@ -249,12 +264,13 @@ function parseDecision(value: unknown): PolicyDecision | undefined {
   };
 }
 
-function parseProposal(value: unknown): StoredEffectProposal | undefined {
+export function parseProposal(value: unknown): StoredEffectProposal | undefined {
   const row = asRecord(value);
   if (row === undefined) {
     return undefined;
   }
   const kind = parseEffectKind(row.kind);
+  if (row.executor !== undefined && row.executor !== "app") return undefined;
   const subject = parseSubject(row.subject);
   const summary = asString(row.summary);
   const inputFingerprint = asString(row.inputFingerprint);
@@ -277,12 +293,15 @@ function parseProposal(value: unknown): StoredEffectProposal | undefined {
   if (row.grants !== undefined && grants === undefined) {
     return undefined;
   }
+  if (subject.what === "command" && subject.afterWrite &&
+      (kind !== "exec" || row.executor === "app" || escalation !== undefined || grants !== undefined)) return undefined;
   const ttlRaw = row.approvalTtlMs === null ? undefined : row.approvalTtlMs; // 旧版把 Infinity 写成 null：读成没有期限
   const approvalTtlMs = ttlRaw === undefined ? undefined : asFinite(ttlRaw);
   if (ttlRaw !== undefined && approvalTtlMs === undefined) return undefined;
   return {
     kind,
     subject,
+    ...(row.executor === "app" && { executor: "app" as const }),
     origin,
     escalation,
     grants,
@@ -368,12 +387,12 @@ function parseQuestions(value: unknown): readonly PendingQuestion[] | undefined 
     // 上界拒：App 之后调小了 `config.tool.questionnaire`，已经开着的那几问也得读得回来。
     // 只有问卷带题，别的形态这里是空的。
     if (questions.length > 0) {
-      assertQuestionsAreBounded(questions, UNBOUNDED_QUESTIONNAIRE_LIMITS);
+      assertQuestionsAreBounded(questions);
     }
   } catch {
     return undefined;
   }
-  return freezeQuestions(questions, UNBOUNDED_QUESTIONNAIRE_LIMITS);
+  return freezeQuestions(questions);
 }
 
 /** 带类型的题多出来的那几项。每一项要么没有，要么形状对；不对就整条不可用。 */
@@ -387,6 +406,8 @@ function parseQuestionFields(row: Record<string, unknown>): Partial<PendingQuest
     ["default", (value) => (typeof value === "string" || asFinite(value) !== undefined ? value : parseIndexes(value))],
     ["multiline", asBoolean],
     ["maxLength", asNatural],
+    ["maxOtherChars", asNatural],
+    ["maxReferenceChars", asNatural],
     ["min", (value) => asFinite(value) ?? asString(value)],
     ["max", (value) => asFinite(value) ?? asString(value)],
     ["integer", asBoolean],
@@ -429,7 +450,7 @@ function parseEffectRef(value: unknown): ExactRef<"effect"> | undefined {
 
 function parseHeldPending(body: unknown, meta: Record<string, unknown>): HeldPending | undefined {
   const row = asRecord(body);
-  if (row === undefined || meta.format !== FORMAT) {
+  if (row === undefined || meta.format !== PENDING_FORMAT) {
     return undefined;
   }
   const kind = isPendingKind(row.kind) ? row.kind : undefined;
@@ -471,11 +492,15 @@ function parseHeldPending(body: unknown, meta: Record<string, unknown>): HeldPen
   if (row.adjusted !== undefined && adjusted === undefined) {
     return undefined;
   }
-  const value = parseAnswerValue(row.value);
-  if (row.value !== undefined && value === undefined) {
-    // 坏答案不当成整笔损坏：旧记录仍可读，只是没有可恢复的答案。
-  }
-  const picked = parsePicked(row.picked);
+  // Preserve an ended question with a damaged answer, but never project it as a valid reply.
+  const single = state === "settled" && row.picked === undefined;
+  const value = single && (
+    (kind === "text" && typeof row.value === "string") ||
+    (kind === "confirmation" && typeof row.value === "boolean") ||
+    (kind === "single-choice" && typeof row.value === "string" && options.some(one => one.label === row.value))
+  ) ? row.value : undefined;
+  const answers = state === "settled" && kind === "questionnaire" && row.value === undefined ? parsePicked(row.picked) : undefined;
+  const picked = answers && matchesFrozenQuestions(questions, answers) ? answers : undefined;
   return {
     kind,
     state,
@@ -491,10 +516,6 @@ function parseHeldPending(body: unknown, meta: Record<string, unknown>): HeldPen
     ...(value === undefined ? {} : { value }),
     ...(picked === undefined ? {} : { picked }),
   };
-}
-
-function parseAnswerValue(value: unknown): string | boolean | undefined {
-  return typeof value === "string" || typeof value === "boolean" ? value : undefined;
 }
 
 /** 包一层，好把合法的 `null` 和「读不成」分开。 */
@@ -542,12 +563,15 @@ function parsePicked(value: unknown): readonly QuestionnairePick[] | undefined {
       || (row.value !== undefined && value === undefined)) {
       return undefined;
     }
+    const indexes = row.indexes;
+    if (indexes !== undefined && (!Array.isArray(indexes) || !indexes.every(index => asNatural(index) !== undefined))) return undefined;
     picked.push(
       Object.freeze({
         question,
         labels,
         other,
         ...(id === undefined ? {} : { id }),
+        ...(indexes === undefined ? {} : { indexes: Object.freeze(indexes as number[]) }),
         ...(type === undefined ? {} : { type }),
         ...(value === undefined ? {} : { value: value.value }),
       }),
@@ -558,7 +582,7 @@ function parsePicked(value: unknown): readonly QuestionnairePick[] | undefined {
 
 function parseStoredEffect(body: unknown, meta: Record<string, unknown>, id: string): StoredEffectRecord | undefined {
   const row = asRecord(body);
-  if (row === undefined || meta.format !== FORMAT) {
+  if (row === undefined || meta.format !== EFFECT_FORMAT) {
     return undefined;
   }
   const state = parseEffectState(meta.state ?? row.state);
@@ -632,7 +656,7 @@ function decode(bytes: Uint8Array): unknown {
 
 function pendingMeta(_id: string, held: HeldPending): Record<string, unknown> {
   return {
-    format: FORMAT,
+    format: PENDING_FORMAT,
     state: held.state,
     kind: held.kind,
     effectId: held.effectRef?.id,
@@ -648,7 +672,7 @@ function pendingReadUnavailable(): Error {
   return createPrologueError("STORAGE_UNAVAILABLE", "That stored pending could not be read.");
 }
 
-function pendingReadDamaged(): Error {
+export function pendingReadDamaged(): Error {
   return createPrologueError(
     "STORAGE_RECONCILE_REQUIRED",
     "A stored pending record was unreadable and was not treated as missing.",
@@ -682,7 +706,7 @@ function pendingBody(held: HeldPending): unknown {
 function effectMeta(record: StoredEffectRecord): Record<string, unknown> {
   const review = record.proposal.reviewRef;
   return {
-    format: FORMAT,
+    format: EFFECT_FORMAT,
     state: record.state,
     kind: record.proposal.kind,
     fingerprintDigest: fingerprintDigestOf(record.proposal.inputFingerprint),
@@ -699,17 +723,8 @@ function effectMeta(record: StoredEffectRecord): Record<string, unknown> {
 function effectBody(record: StoredEffectRecord): unknown {
   return {
     state: record.state,
-    proposal: {
-      kind: record.proposal.kind,
-      subject: record.proposal.subject,
-      ...(record.proposal.origin === undefined ? {} : { origin: record.proposal.origin }),
-      ...(record.proposal.escalation === undefined ? {} : { escalation: record.proposal.escalation }),
-      ...(record.proposal.grants === undefined ? {} : { grants: record.proposal.grants }),
-      summary: record.proposal.summary,
-      inputFingerprint: record.proposal.inputFingerprint,
-      ...(record.proposal.reviewRef === undefined ? {} : { reviewRef: record.proposal.reviewRef }),
-      ...(Number.isFinite(record.proposal.approvalTtlMs) ? { approvalTtlMs: record.proposal.approvalTtlMs } : {}),
-    },
+    // The chain already selected the durable fields. JSON omits absent optionals.
+    proposal: record.proposal,
     decision: record.decision,
     pendingId: record.pendingId,
     dispatches: record.dispatches,
@@ -785,7 +800,8 @@ async function readStoredPending(storage: Pick<HostStorage, "get" | "readSecure"
  * 联合变化走一次 commitBatch。恢复只在这一层解码校验。
  */
 export function createStoredPolicy(
-  storage: Pick<HostStorage, "get" | "list" | "commitBatch" | "readSecure"> & Partial<Pick<HostStorage, "remove" | "discard">>,
+  storage: Pick<HostStorage, "get" | "list" | "commitBatch" | "readSecure"> & Partial<Pick<HostStorage, "remove" | "purge">>,
+  guarded?: NonNullable<HostStorage["commitGuarded"]>,
 ): StoredPolicy {
   const effectVersions = new Map<string, number>();
   const pendingVersions = new Map<string, number>();
@@ -825,8 +841,28 @@ export function createStoredPolicy(
         if (records.length === 0) {
           return;
         }
-        input.beforeCommit?.();
-        const committed = await storage.commitBatch(records);
+        const { beforeCommit } = input;
+        let started = false;
+        const before = () => { beforeCommit?.(); started = true; };
+        let committed: readonly StorageRecord[];
+        try {
+          if (beforeCommit && guarded) committed = await guarded(records, before);
+          else { before(); committed = await storage.commitBatch(records); }
+        } catch (error) {
+          // A lost receipt can strand a live waiter. Confirm only this exact batch, never reissue it.
+          const answer = !input.effects?.length && input.pendings?.length === 1 && input.pendings[0]?.held;
+          const settled = answer && answer.state === "settled" && (answer.kind === "text" || answer.kind === "questionnaire");
+          const action = input.effects?.some(one => one.proposal.executor === "app" || one.proposal.reviewRef !== undefined);
+          if (!started || !(settled || action) ||
+            (isPrologueError(error) && error.code === "STORAGE_CONFLICT")) throw error;
+          const verified: StorageRecord[] = [];
+          for (const record of records) {
+            const row = await readCommittedRecord(storage, record).catch(() => undefined);
+            if (!row) throw error;
+            verified.push(row);
+          }
+          committed = verified;
+        }
         for (const one of committed) {
           if (one.kind === PENDING_KIND) {
             pendingVersions.set(one.id, one.version);
@@ -849,7 +885,7 @@ export function createStoredPolicy(
       });
     },
 
-    loadAll() {
+    loadAll(options) {
       return queued(async () => {
         const load = async (
           kind: string,
@@ -860,7 +896,24 @@ export function createStoredPolicy(
           const unreadable: UnreadablePolicyRow[] = [];
           let listed: readonly StorageRecord[];
           try {
-            listed = await listAllOfKind(storage, kind, (id) => unreadable.push({ kind: rowKind, id }));
+            const ids = kind === EFFECT_KIND ? options?.select?.effects : options?.select?.pendings;
+            const damaged = (id: string): void => { unreadable.push({ kind: rowKind, id }); };
+            if (ids === undefined) {
+              listed = await listAllOfKind(storage, kind, damaged);
+            } else {
+              const matches: StorageRecord[] = [];
+              for (const id of ids) {
+                try {
+                  const row = await storage.get({ kind, id });
+                  if (!row || row.tombstoned) damaged(id);
+                  else matches.push(row);
+                } catch (error) {
+                  if (!isPrologueError(error) || error.code !== "STORAGE_RECONCILE_REQUIRED") throw error;
+                  damaged(id);
+                }
+              }
+              listed = matches;
+            }
           } catch (error) {
             return {
               records: [],
@@ -899,7 +952,6 @@ export function createStoredPolicy(
           };
           for (const one of listed) {
             if (one.tombstoned) continue;
-            versions.set(one.id, one.version);
             let bytes: Uint8Array | undefined;
             if (one.hasSecureBody) {
               const read = await readBody(one);
@@ -937,6 +989,7 @@ export function createStoredPolicy(
               continue;
             }
             records.push(parsed);
+            if (!options?.observeOnly) versions.set(one.id, one.version);
           }
           if (refused.length > 0 && opened === 0) {
             return { records: [], issue: firstKeyError instanceof Error ? firstKeyError
@@ -965,9 +1018,12 @@ export function createStoredPolicy(
       return queued(async () => {
         const kind = row.kind === "effect" ? EFFECT_KIND : PENDING_KIND;
         const versions = row.kind === "effect" ? effectVersions : pendingVersions;
-        if (row.version === undefined || storage.remove === undefined) {
-          await storage.discard?.({ kind, id: row.id });
+        if (row.version === undefined) {
+          // Only the transaction that removes the envelope may decide it is still damaged.
+          if (!storage.purge) throw createPrologueError("STORAGE_UNAVAILABLE", "The Host cannot remove that unreadable record.");
+          await storage.purge({ kind, id: row.id });
         } else {
+          if (!storage.remove) throw createPrologueError("STORAGE_UNAVAILABLE", "The Host cannot remove that version.");
           try {
             await storage.remove({ kind, id: row.id, expectedVersion: row.version });
           } catch (error) {

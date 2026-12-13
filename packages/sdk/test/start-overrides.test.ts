@@ -147,6 +147,27 @@ describe("开始时的精确覆盖", () => {
     expect((await ctx.runtime.findAgentStart("some"))?.mount).toEqual({ sources: ["notes"], artifacts: [] });
   });
 
+  it.each(["explicit", "all"] as const)("replaying %s source selection cannot pick a new same-name registration", async mode => {
+    const ctx = await ready();
+    try {
+      const seed = { id: "notes", kind: "web-page" as const, label: "Notes" };
+      const original = ctx.runtime.sources.register(seed);
+      ctx.runtime.sources.build({ ref: original.ref, chunks: [{ id: "c", text: "hi early", origin: "same" }] });
+      const agent = { idempotencyKey: "reuse", mode: "plan" as const, mount: { sources: mode === "all" ? "all" as const : ["notes"] } };
+      const first = await start(ctx, agent);
+      await ctx.runtime.sources.purge(original.ref);
+      const replacement = ctx.runtime.sources.register(seed);
+      ctx.runtime.sources.build({ ref: replacement.ref, chunks: [{ id: "c", text: "hi later", origin: "same" }] });
+      const again = await start(ctx, agent);
+      expect(again.pack.items.some(item => item.text.includes("hi later"))).toBe(false);
+      expect(again.control.frozen.mount.sources).toEqual([]);
+      expect(again.control.frozen.fingerprint).toBe(first.control.frozen.fingerprint);
+      expect((await ctx.runtime.findAgentStart("reuse"))?.mountedSourceRefs).toEqual([original.ref]);
+      const fresh = await start(ctx, { ...agent, idempotencyKey: "fresh" });
+      expect(fresh.pack.items.find(item => item.source === "source-hit")?.citation?.sourceRef).toEqual(replacement.ref);
+    } finally { await ctx.runtime.shutdown(); }
+  });
+
   it("同一个键重发 `\"all\"`：之后多登记了资料源和资产也是重放、不冲突，挂的仍是第一次那份（113-7 R4-01 M3）", async () => {
     const ctx = await ready();
     const notes = ctx.runtime.sources.register({ id: "notes", kind: "web-page", label: "Notes" });

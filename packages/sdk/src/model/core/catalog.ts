@@ -249,7 +249,8 @@ export function createModelCatalog(
         throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A model entry needs a name and a model id.");
       }
       assertModelEndpoint(input.endpoint);
-      const entry: ModelEntry = { ...input, ref: mintRef("model", newId()) };
+      const entry: ModelEntry = Object.freeze({ ...input, ref: Object.freeze(mintRef("model", newId())),
+        purposes: Object.freeze([...input.purposes]), capabilities: Object.freeze({ ...input.capabilities }) });
       entries.set(entry.ref.id, entry);
       return entry;
     },

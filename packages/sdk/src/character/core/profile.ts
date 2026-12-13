@@ -171,6 +171,66 @@ function usableOnes<T>(wanted: readonly T[] | undefined, usable: ((one: T) => bo
   return Object.freeze(usable === undefined ? [...ones] : ones.filter((one) => usable(one)));
 }
 
+// A hand-off may await a context pack. An id alone cannot tell whether the
+// registration whose bindings were frozen is still the one being offered.
+const registrations = new WeakMap<CharacterRegistry, ReadonlyMap<string, Character>>();
+export function characterRegistration(registry: CharacterRegistry, ref: ExactRef<"character">): () => boolean {
+  const entries = registrations.get(registry);
+  const held = entries?.get(ref.id);
+  return () => held !== undefined && entries?.get(ref.id) === held;
+}
+
+/** Apply live ceilings to the one profile held for this admission, even if the App replaced it while awaiting I/O. */
+export function freezeCharacter(entry: Character, input: Omit<Parameters<CharacterRegistry["freeze"]>[0], "ref">): FrozenCharacter {
+  const profile = entry.input;
+  const ceiling = new Set(input.ceilingTools);
+  const checks = input.checks ?? {};
+
+  // 沙箱：比上限宽就夹到上限。**档案打不开网络，也扩不大磁盘根。**
+  let posture: PostureInput | undefined;
+  if (profile.posture !== undefined) {
+    const wantedSandbox = profile.posture.sandbox;
+    const ceilingWidth = Object.hasOwn(SANDBOX_WIDTH, input.ceilingSandbox)
+      ? SANDBOX_WIDTH[input.ceilingSandbox]!
+      : 0;
+    const clampedSandbox = wantedSandbox === undefined
+      ? undefined
+      : !Object.hasOwn(SANDBOX_WIDTH, wantedSandbox)
+        ? "read-only"
+        : (SANDBOX_WIDTH[wantedSandbox]! > ceilingWidth
+          ? input.ceilingSandbox
+          : wantedSandbox);
+    const clampedNetwork = profile.posture.network === false ? false : undefined;
+    if (clampedSandbox !== undefined || clampedNetwork !== undefined) {
+      posture = Object.freeze({
+        ...(clampedSandbox === undefined ? {} : { sandbox: clampedSandbox }),
+        ...(clampedNetwork === undefined ? {} : { network: clampedNetwork }),
+      });
+    }
+  }
+
+  const instructions = usableOnes(
+    profile.instructionsRef === undefined ? undefined : [profile.instructionsRef],
+    checks.instructions,
+  )[0];
+  const model = usableOnes(profile.model === undefined ? undefined : [profile.model], checks.model)[0];
+
+  return {
+    ref: entry.ref,
+    name: profile.name,
+    role: profile.role,
+    persona: profile.persona,
+    // 没声明工具就是「用这一次本来有的」；声明了就只留上限里有的——根本不存在的名字
+    // （已退役、换包前存下的）自然也不在上限里，一并滤掉，不让整份档案用不了。
+    tools: Object.freeze(profile.tools === undefined ? [...input.ceilingTools] : profile.tools.filter((name) => ceiling.has(name))),
+    posture,
+    skills: usableOnes(profile.skills, checks.skill),
+    mcp: usableOnes(profile.mcp, checks.mcp),
+    instructionsRef: instructions === undefined ? undefined : { ...instructions },
+    model: model === undefined ? undefined : Object.freeze({ ...model }),
+  };
+}
+
 export function createCharacterRegistry(
   options: { readonly includeBuiltIns?: boolean } = {},
 ): CharacterRegistry {
@@ -216,54 +276,7 @@ export function createCharacterRegistry(
     },
 
     freeze(input): FrozenCharacter {
-      const entry = entryOf(input.ref);
-      const profile = entry.input;
-      const ceiling = new Set(input.ceilingTools);
-      const checks = input.checks ?? {};
-
-      // 沙箱：比上限宽就夹到上限。**档案打不开网络，也扩不大磁盘根。**
-      let posture: PostureInput | undefined;
-      if (profile.posture !== undefined) {
-        const wantedSandbox = profile.posture.sandbox;
-        const ceilingWidth = Object.hasOwn(SANDBOX_WIDTH, input.ceilingSandbox)
-          ? SANDBOX_WIDTH[input.ceilingSandbox]!
-          : 0;
-        const clampedSandbox = wantedSandbox === undefined
-          ? undefined
-          : !Object.hasOwn(SANDBOX_WIDTH, wantedSandbox)
-            ? "read-only"
-            : (SANDBOX_WIDTH[wantedSandbox]! > ceilingWidth
-              ? input.ceilingSandbox
-              : wantedSandbox);
-        const clampedNetwork = profile.posture.network === false ? false : undefined;
-        if (clampedSandbox !== undefined || clampedNetwork !== undefined) {
-          posture = Object.freeze({
-            ...(clampedSandbox === undefined ? {} : { sandbox: clampedSandbox }),
-            ...(clampedNetwork === undefined ? {} : { network: clampedNetwork }),
-          });
-        }
-      }
-
-      const instructions = usableOnes(
-        profile.instructionsRef === undefined ? undefined : [profile.instructionsRef],
-        checks.instructions,
-      )[0];
-      const model = usableOnes(profile.model === undefined ? undefined : [profile.model], checks.model)[0];
-
-      return {
-        ref: entry.ref,
-        name: profile.name,
-        role: profile.role,
-        persona: profile.persona,
-        // 没声明工具就是「用这一次本来有的」；声明了就只留上限里有的——根本不存在的名字
-        // （已退役、换包前存下的）自然也不在上限里，一并滤掉，不让整份档案用不了。
-        tools: Object.freeze(profile.tools === undefined ? [...input.ceilingTools] : profile.tools.filter((name) => ceiling.has(name))),
-        posture,
-        skills: usableOnes(profile.skills, checks.skill),
-        mcp: usableOnes(profile.mcp, checks.mcp),
-        instructionsRef: instructions === undefined ? undefined : { ...instructions },
-        model: model === undefined ? undefined : Object.freeze({ ...model }),
-      };
+      return freezeCharacter(entryOf(input.ref), input);
     },
   };
 
@@ -272,6 +285,7 @@ export function createCharacterRegistry(
       registry.create(input);
     }
   }
+  registrations.set(registry, entries);
   return registry;
 }
 

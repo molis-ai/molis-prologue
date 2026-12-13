@@ -167,6 +167,25 @@ export class BoardAttempts {
       return view(held);
     });
   };
+  recordReceipt: RunBoard['recordReceipt'] = async ({ ref, scope, session, run, attemptId, receipt }) => {
+    const { serially, guard, save, announce } = this.repository;
+    return serially(ref.id, async () => {
+      const held = guard(ref, undefined, [scope.node]);
+      const node = held.nodes.get(scope.node);
+      if (!node || node.generation !== scope.generation || node.state !== "running") return;
+      const attempt = node.attempts.find(one => one.id === attemptId);
+      if (!attempt || attempt.state !== "running" || attempt.generation !== scope.generation ||
+          attempt.session.id !== session || attempt.run?.id !== run) return;
+      const receipts = attempt.receipts ?? [];
+      if (receipts.some(one => one.effectRef.id === receipt.effectRef.id)) return;
+      const recorded = { ...attempt, receipts: [...receipts, receipt] };
+      held.nodes.set(node.id, { ...node, attempts: node.attempts.map(one => one === attempt ? recorded : one) });
+      held.version += 1;
+      await save(held);
+      announce(held, { type: "attempt", nodeId: node.id, attempt: attempt.id, state: attempt.state });
+    });
+  };
+
   settleAttempt: RunBoard['settleAttempt'] = async (input) => {
     const { serially, guard, save, announce } = this.repository;
     return serially(input.ref.id, async () => {

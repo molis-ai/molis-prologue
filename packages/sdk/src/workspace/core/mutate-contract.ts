@@ -7,7 +7,7 @@
 
 import type { ObservationLog, UnifiedDiff } from "./patch.js";
 import type { SecretScanner } from "./secrets.js";
-import type { RewindReview, WorkspaceRewindReceipt } from "./checkpoint.js";
+import type { DigestRewindReview, RewindReview, WorkspaceRewindReceipt } from "./checkpoint.js";
 import type { WORKSPACE_COMMAND_KIND, WORKSPACE_COMMAND_RECEIPT_KIND } from "./resource-kinds.js";
 import { createPrologueError, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
 import type {
@@ -194,7 +194,7 @@ export interface PatchPlan {
   readonly baseText: string;
   readonly nextText: string;
   /**
-   * 给人看的**统一 diff**，按块带上下文、有界。
+   * 首次读取才计算给人看的**统一 diff**，按块带上下文、有界。
    *
    * 不交整份新文件：交整份的话，人要在几百行里自己找出改了哪三行，
    * 而审批恰恰是靠「看清改了什么」才有意义的。
@@ -253,6 +253,7 @@ export interface CommandPlan {
    * **不进指纹**：它是取消句柄，不是「批准的是哪次操作」。
    */
   readonly commandId: string;
+  /** Quick plan comparison only. The command approval also binds the execution mode selected at dispatch. */
   readonly fingerprint: string;
 }
 
@@ -280,6 +281,7 @@ export interface CommandReview {
   readonly background?: true;
   /** A background command that keeps running after the run that started it ends. */
   readonly outlivesRun?: true;
+  readonly interactive?: true;
 }
 
 /** 工作区跑完一条命令后的公开回执：Host 事实加上 commandId 与 Effect 关联。 */
@@ -308,6 +310,7 @@ export interface WorkspaceCommandRecord {
 
 /** `createWorkspaceMutator` 的入参。 */
 export interface WorkspaceMutatorInput {
+  readonly onFileReceipt?: (effectRef: ExactRef<"effect">, checkpointId: string) => Promise<void>;
   readonly host: PrologueHost;
   readonly root: AuthorizedRoot;
   readonly effects: EffectChain;
@@ -340,8 +343,11 @@ export interface WorkspaceMutatorInput {
    * 本模块不依赖资源实现。失败则这一笔不可审查，不能交出半份提案。
    */
   readonly publishReview: (
-    review: PatchReview | CommandReview | RewindReview,
+    review: PatchReview | CommandReview | RewindReview | DigestRewindReview,
   ) => Promise<ExactRef<"resource">>;
+  readonly discardReview?: (ref: ExactRef<"resource">) => Promise<void>;
+  readonly assertActive?: () => void;
+  readonly retainAllowedReviews?: boolean;
   /** 完整审查载荷上限。来自现有 resource.publish.maxBytes，交给 Host。 */
   readonly reviewMaxBytes: number;
   /**
@@ -362,9 +368,16 @@ export interface WorkspaceMutatorInput {
   readonly commandTimeoutMs?: number;
 }
 
+export interface WorkspaceCommandProgress {
+  readonly phase: "authorized" | "dispatched" | "running" | "finished";
+  readonly commandId: string;
+  readonly bytes?: number;
+  readonly tail?: readonly string[];
+}
+
 export interface WorkspaceMutator {
   /** 准备一次补丁。**磁盘写入为零。** */
-  preparePatch(input: { readonly path: string; readonly nextText: string }): Promise<PatchPlan>;
+  preparePatch(input: { readonly path: string; readonly nextText: string } | import("./text-edits.js").FileEdits, signal?: AbortSignal): Promise<PatchPlan>;
   /**
    * 应用。走副作用链：过门 → Host 复核基础内容 → 派出栅栏 → 最多一次。
    * **拒绝零写入；基础内容变了就冲突，不覆盖。**
@@ -373,7 +386,7 @@ export interface WorkspaceMutator {
    * 谁在要、以及该问人时怎么停下来等。**这一笔仍然只有这里准备一次**
    * ——过门的是这条路径，不是「叫 write 的工具」。
    */
-  applyPatch(plan: PatchPlan, now: ClockReading, gate?: EffectGate): Promise<PatchReceipt>;
+  applyPatch(plan: PatchPlan, now: ClockReading, gate?: EffectGate, signal?: AbortSignal): Promise<PatchReceipt & { readonly leaseReleaseFailed?: true }>;
   /** 准备一条命令。`executable + argv`，不接受 shell 字符串。 */
   prepareCommand(input: {
     readonly executable: string;
@@ -402,7 +415,7 @@ export interface WorkspaceMutator {
     readonly operationKey?: string;
   }): CommandPlan;
   /** 跑。同样走副作用链。**退出码不是产品结论。** */
-  runCommand(plan: CommandPlan, now: ClockReading, gate?: EffectGate): Promise<WorkspaceCommandReceipt>;
+  runCommand(plan: CommandPlan, now: ClockReading, gate?: EffectGate, onProgress?: (progress: WorkspaceCommandProgress) => void): Promise<WorkspaceCommandReceipt>;
   /**
    * 立刻通知这一份 mutator 上还在跑或还在等人的前台命令停掉。
    *
@@ -475,7 +488,7 @@ export interface WorkspaceMutator {
     input: { readonly path: string; readonly to?: string },
     now: ClockReading,
     options?: { readonly gate?: EffectGate },
-  ): Promise<PathChangeReceipt>;
+  ): Promise<PathChangeReceipt & { readonly leaseReleaseFailed?: true }>;
   /** 这一份根上有哪些检查点。**重启之后还在。** */
   checkpoints(sessionId?: string): Promise<readonly CheckpointSummary[]>;
   /**
@@ -502,7 +515,9 @@ export interface WorkspaceMutator {
     expectPreview?: string,
     gate?: EffectGate,
     operationKey?: string,
+    /** Defaults to full text. Digest mode requires a version 2 review consumer. */
+    reviewMode?: "text" | "digest",
   ): Promise<WorkspaceRewindReceipt>;
 }
 
-export type { RewindReview, WorkspaceRewindReceipt } from "./checkpoint.js";
+export type { DigestRewindReview, RewindReview, WorkspaceRewindReceipt } from "./checkpoint.js";

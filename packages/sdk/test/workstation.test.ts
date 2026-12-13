@@ -1,11 +1,10 @@
+import { createArtifactRegistry } from "../src/artifact/core/index.js";
+import { createDeliveryBox } from "../src/delivery/core/index.js";
 import { describe, expect, it } from "vitest";
 import {
   BUILT_IN_ARTIFACT_TYPES,
-  createArtifactRegistry,
   createCharacterRegistry,
-  createDeliveryBox,
   createRuntime,
-  createGoalRegistry,
   createMemoryStore,
   createSourceRegistry,
   DEFAULT_BOARD_LIMITS,
@@ -40,109 +39,6 @@ async function asyncFail(run: () => Promise<unknown>): Promise<PrologueError> {
 
 let counter = 0;
 const newId = () => `x${(counter += 1)}`;
-
-// ── 长期 Goal ──
-describe("长期 Goal", () => {
-  const input = {
-    id: "login-tests",
-    version: 1,
-    statement: "login must have a test for the failure path",
-    constraints: ["do not change production behaviour"],
-    acceptance: [{ id: "a1", statement: "a failing-path test exists and passes" }],
-  };
-
-  it("计划器只出提案——落下的是草案，确认之前绑不了任何执行", async () => {
-    const goals = createGoalRegistry();
-    const goal = await goals.propose(input);
-    expect(goal.state).toBe("draft");
-    const board = mintRef("task-board", "b1");
-    // **确认之前**任务图接不上来。
-    expect(
-      (await asyncFail(() => goals.bind({ boardRef: board, goalRef: goal.ref, goalVersion: 1 }))).code,
-    ).toBe("GOAL_NOT_EXECUTABLE");
-
-    await goals.confirm(goal.ref);
-    // 不抛就是通过——写入口现在是异步的，`toThrow` 接不住它。
-    await goals.bind({ boardRef: board, goalRef: goal.ref, goalVersion: 1 });
-  });
-
-  it("没有验收条件的 Goal 直接拒", async () => {
-    const goals = createGoalRegistry();
-    const error = await asyncFail(() => goals.propose({ ...input, acceptance: [] }));
-    expect(error.code).toBe("GOAL_INVALID");
-    // 理由说得出为什么——不是「字段必填」。
-    expect(error.message).toContain("not the same thing");
-  });
-
-  it("非法预算不得落下", async () => {
-    const goals = createGoalRegistry();
-    expect((await asyncFail(() => goals.propose({ ...input, budget: { maxTasks: 0 } }))).code).toBe(
-      "GOAL_INVALID",
-    );
-  });
-
-  it("图全绿也不能把 Goal 写成满足——验收说不通过就是不通过", async () => {
-    const goals = createGoalRegistry();
-    const goal = await goals.propose(input);
-    await goals.confirm(goal.ref);
-    await goals.bind({ boardRef: mintRef("task-board", "b1"), goalRef: goal.ref, goalVersion: 1 });
-
-    // 验收不通过。**Goal 还在执行中**，不是满足。
-    const after = await goals.accept(goal.ref, {
-      goalRef: goal.ref,
-      passed: false,
-      unmet: ["a1"],
-    });
-    expect(after.state).toBe("executing");
-    expect(after.state).not.toBe("satisfied");
-
-    // 验收通过才满足。
-    expect(
-      (await goals.accept(goal.ref, { goalRef: goal.ref, passed: true, unmet: [] })).state,
-    ).toBe("satisfied");
-  });
-
-  it("任务只绑到叶子上，分支不行", async () => {
-    const goals = createGoalRegistry();
-    const parent = await goals.propose(input);
-    await goals.confirm(parent.ref);
-    await goals.propose({ ...input, id: "login-tests-child", version: 1, parent: parent.ref });
-    // 有了子 Goal 之后它就不是叶子。
-    expect(goals.resolve(parent.ref).leaf).toBe(false);
-    expect(
-      (
-        await asyncFail(() =>
-          goals.bind({
-            boardRef: mintRef("task-board", "b1"),
-            goalRef: parent.ref,
-            goalVersion: 1,
-          }),
-        )
-      ).message,
-    ).toContain("leaves, not to branches");
-  });
-
-  it("摘要不泄漏原始目标正文", async () => {
-    const goals = createGoalRegistry();
-    const goal = await goals.propose({
-      ...input,
-      statement: "ship the acquisition announcement before Friday",
-    });
-    const summary = goals.summarize(goal.ref);
-    expect(summary).not.toContain("acquisition");
-    expect(summary).toContain(goal.ref.id);
-  });
-
-  it("取消下面的图不等于 Goal 消失", async () => {
-    const goals = createGoalRegistry();
-    const goal = await goals.propose(input);
-    await goals.confirm(goal.ref);
-    await goals.bind({ boardRef: mintRef("task-board", "b1"), goalRef: goal.ref, goalVersion: 1 });
-    // 图取消了，Goal 仍在执行中——只有走 void 才作废。
-    expect(goals.resolve(goal.ref).state).toBe("executing");
-    expect((await goals.void(goal.ref)).state).toBe("void");
-  });
-});
 
 // ── 任务图 ──
 describe("任务图", () => {
@@ -661,8 +557,8 @@ describe("记忆候选箱权限边界", () => {
 
 // ── Artifact ──
 describe("Artifact", () => {
-  function registry() {
-    return createArtifactRegistry({ newId });
+  function registry(clock = () => 0) {
+    return createArtifactRegistry({ newId, now: async () => clock() }).app;
   }
 
   it("未登记的类型 fail-closed，不猜", async () => {
@@ -720,8 +616,8 @@ describe("Artifact", () => {
     expect(theirs).toMatchObject({ status: "rejected", reason: { code: "ARTIFACT_PREVIEW_STALE" } });
     expect(artifacts.get(artifact.ref)).toMatchObject({ title: "mine", version: 2 });
     // 同一份预览确认两次也一样：第二次零写入。
-    const preview = artifacts.preview({ ref: artifact.ref, title: "previewed", nowMs: 0 });
-    const both = await Promise.allSettled([artifacts.commit(preview, 1), artifacts.commit(preview, 1)]);
+    const preview = await artifacts.preview({ ref: artifact.ref, title: "previewed" });
+    const both = await Promise.allSettled([artifacts.commit(preview), artifacts.commit(preview)]);
     expect(both.map((one) => one.status)).toEqual(["fulfilled", "rejected"]);
     expect((await artifacts.revert(artifact.ref)).title).toBe("mine");
   });
@@ -745,10 +641,12 @@ describe("Artifact", () => {
   });
 
   it("预览过期就零写入", async () => {
-    const artifacts = registry();
+    let now = 0;
+    const artifacts = registry(() => now);
     const artifact = await artifacts.create({ type: "note", title: "before" });
-    const preview = artifacts.preview({ ref: artifact.ref, title: "after", nowMs: 0, ttlMs: 100 });
-    const error = await asyncFail(() => artifacts.commit(preview, 200));
+    const preview = await artifacts.preview({ ref: artifact.ref, title: "after", ttlMs: 100 });
+    now = 200;
+    const error = await asyncFail(() => artifacts.commit(preview));
     expect(error.code).toBe("ARTIFACT_PREVIEW_STALE");
     expect(error.message).toContain("Nothing was written");
     expect(artifacts.get(artifact.ref)?.title).toBe("before");
@@ -757,18 +655,18 @@ describe("Artifact", () => {
   it("别人改过就零写入", async () => {
     const artifacts = registry();
     const artifact = await artifacts.create({ type: "note", title: "before" });
-    const mine = artifacts.preview({ ref: artifact.ref, title: "mine", nowMs: 0 });
-    const theirs = artifacts.preview({ ref: artifact.ref, title: "theirs", nowMs: 0 });
-    await artifacts.commit(theirs, 1);
+    const mine = await artifacts.preview({ ref: artifact.ref, title: "mine" });
+    const theirs = await artifacts.preview({ ref: artifact.ref, title: "theirs" });
+    await artifacts.commit(theirs);
     // 我的预览是在他们改之前拿的。
-    expect((await asyncFail(() => artifacts.commit(mine, 2))).code).toBe("ARTIFACT_PREVIEW_STALE");
+    expect((await asyncFail(() => artifacts.commit(mine))).code).toBe("ARTIFACT_PREVIEW_STALE");
     expect(artifacts.get(artifact.ref)?.title).toBe("theirs");
   });
 
   it("确认后能回退到确认前", async () => {
     const artifacts = registry();
     const artifact = await artifacts.create({ type: "note", title: "before" });
-    await artifacts.commit(artifacts.preview({ ref: artifact.ref, title: "after", nowMs: 0 }), 1);
+    await artifacts.commit(await artifacts.preview({ ref: artifact.ref, title: "after" }));
     expect(artifacts.get(artifact.ref)?.title).toBe("after");
     expect((await artifacts.revert(artifact.ref)).title).toBe("before");
   });
@@ -777,7 +675,7 @@ describe("Artifact", () => {
     const artifacts = registry();
     artifacts.registerType({ name: "audit-record", revertible: false });
     const artifact = await artifacts.create({ type: "audit-record", title: "before" });
-    await artifacts.commit(artifacts.preview({ ref: artifact.ref, title: "after", nowMs: 0 }), 1);
+    await artifacts.commit(await artifacts.preview({ ref: artifact.ref, title: "after" }));
     const error = await asyncFail(() => artifacts.revert(artifact.ref));
     expect(error.code).toBe("ARTIFACT_NOT_REVERTIBLE");
     expect(error.message).toContain("nothing changed");

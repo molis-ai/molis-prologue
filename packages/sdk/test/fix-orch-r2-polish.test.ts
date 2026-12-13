@@ -1,3 +1,10 @@
+import { createDeliveryBox } from "../src/delivery/core/index.js";
+import { deliveryOwner, hostRows, openForInspection } from "./support/storage-inspection.js";
+import {
+  createLocalQueue,
+  type StoredTask,
+  type TaskRowStore,
+} from "../src/orchestration/core/index.js";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -6,9 +13,6 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   createCharacterRegistry,
-  createDeliveryBox,
-  createLocalQueue,
-  createRuntime,
   createSkillRegistry,
   discoverSkills,
   type AuditEntry,
@@ -17,13 +21,11 @@ import {
   type ModelEvent,
   type PrologueError,
   type ScenarioPack,
-  type StoredTask,
-  type TaskRowStore,
 } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { createPrologueError, isPrologueError, mintRef } from "../src/kernel/core/index.js";
-import { isSafeRegexSource } from "../src/orchestration/core/safe-regex.js";
+import { parsePattern } from "../src/kernel/core/index.js";
 import {
   createRunBoard,
   createWaitOwner,
@@ -84,9 +86,9 @@ async function expectErrorCode(fn: () => Promise<unknown>, code: string): Promis
   throw new Error(`expected error ${code}`);
 }
 
-describe("R2 #1: safe-regex & wait-observations", () => {
-  it("blocks nested alternation/quantifier ReDoS while allowing fixed-length and disjoint everyday log patterns", () => {
-    const unsafe = [
+describe("R2 #1: command conditions & wait observations", () => {
+  it("checks syntax without executing or prohibiting particular quantifier shapes", () => {
+    const nested = [
       "((a|a))+b",
       "(?:(?:a|aa))+b",
       ".*[a-z]+",
@@ -99,10 +101,6 @@ describe("R2 #1: safe-regex & wait-observations", () => {
       "((?=a)a)+",
       "^([a-z]+)+$",
     ];
-    for (const pattern of unsafe) {
-      expect(isSafeRegexSource(pattern), `should reject ${pattern}`).toBe(false);
-    }
-
     const safe = [
       "[0-9]+[a-z]+",
       "[A-Z]+[0-9]+",
@@ -115,18 +113,18 @@ describe("R2 #1: safe-regex & wait-observations", () => {
       "^v\\d+\\.\\d+\\.\\d+$",
       "(?:INFO|WARN|ERROR):\\s+[a-z0-9_-]+",
     ];
-    for (const pattern of safe) {
-      expect(isSafeRegexSource(pattern), `should accept ${pattern}`).toBe(true);
+    for (const pattern of [...nested, ...safe]) {
+      expect(() => parsePattern(pattern), pattern).not.toThrow();
     }
   });
 
-  it("wait-observations fails an unsafe persisted command match instead of silently matching arbitrary output", async () => {
+  it("wait-observations fails an invalid persisted command match instead of silently matching arbitrary output", async () => {
     const waitId = "w-unsafe-match";
     const stored: StoredWait = {
       id: waitId,
       session: mintRef("session", "s1"),
       scope: { board: "b1", node: "n1", generation: 1 },
-      on: [{ kind: "command", task: "cmd-1", until: "output", match: "((a|a))+b" }],
+      on: [{ kind: "command", task: "cmd-1", until: "output", match: "(unclosed" }],
       mode: "all",
       until: "success",
       onFailure: "block",
@@ -140,8 +138,8 @@ describe("R2 #1: safe-regex & wait-observations", () => {
       createdAtMs: 1_000,
     };
     const store: WaitRowStore = {
-      async put() { return undefined; },
-      async list() { return [{ value: structuredClone(stored) }]; },
+      async put() { return { at: 2 }; },
+      async list() { return [{ at: 1, value: structuredClone(stored) }]; },
     };
     const owner = createWaitOwner({
       newId: () => "w-new",
@@ -150,7 +148,7 @@ describe("R2 #1: safe-regex & wait-observations", () => {
       board: {
         arm: async () => undefined,
         settle: async () => undefined,
-        cancelStep: async () => undefined,
+        prepareStepCancellation: () => async () => undefined,
       },
       sources: {
         command: () => ({
@@ -178,7 +176,7 @@ describe("R2 #1: safe-regex & wait-observations", () => {
       const after = owner.registry.get(waitId);
       expect(after?.state).toBe("failed");
       expect(after?.observations[0]?.status).toBe("failed");
-      expect(after?.observations[0]?.note).toContain("unsafe");
+      expect(after?.observations[0]?.note).toContain("invalid");
     } finally {
       owner.registry.close();
     }
@@ -287,7 +285,7 @@ describe("R2 #2: delivery WriteBatch baseline rollback, validation side effects,
       },
     });
     const audited: AuditEntry[] = [];
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host,
       preset: "local-agent",
@@ -295,7 +293,7 @@ describe("R2 #2: delivery WriteBatch baseline rollback, validation side effects,
     });
     const session = await runtime.sessions.create();
     failEnvelopeWrite = true;
-    runtime.delivery.send({ from: session.ref, to: session.ref, kind: "notice", body: "will fail flush", idempotencyKey: "k-fail-sd" }, 1_000);
+    deliveryOwner(runtime).send({ from: session.ref, to: session.ref, kind: "notice", body: "will fail flush", idempotencyKey: "k-fail-sd" }, 1_000);
     await runtime.shutdown();
     expect(runtime.ledgerFailures.some((e) => e.kind === "ledger-write-failed" && (e.detail ?? "").includes("delivery flush failed during shutdown"))).toBe(true);
     expect(audited.some((e) => e.kind === "ledger-write-failed" && (e.detail ?? "").includes("delivery flush failed during shutdown"))).toBe(true);
@@ -352,7 +350,7 @@ describe("R2 #3: queue retry/cancel persistence failure recovery & concurrent ca
       },
       store,
       runner: async (_task, signal) => {
-        if (runnerMode === "fail") throw new Error("transient runner error");
+        if (runnerMode === "fail") return { outcome: "retry" };
         await new Promise<void>((resolve) => {
           releaseHang = resolve;
           if (signal.aborted) {
@@ -458,7 +456,7 @@ describe("R2 #4: waits backoff/permanent-conflict, continueEarly cancelStep, blo
             ...(req.atMs === undefined ? {} : { atMs: req.atMs }),
           });
         },
-        cancelStep: async ({ node }) => {
+        prepareStepCancellation: ({ node }) => async () => {
           cancelledSteps.push(node);
         },
       },
@@ -544,7 +542,7 @@ describe("R2 #4: waits backoff/permanent-conflict, continueEarly cancelStep, blo
 
   it("redacts secrets and local paths in reopen settleWait failure diagnostics", async () => {
     const base = createMemoryHost();
-    const first = await createRuntime({ app: APP, host: base, preset: "local-agent" });
+    const first = await openForInspection({ app: APP, host: base, preset: "local-agent" });
     const session = await first.sessions.create();
     const boardState = await first.boards.open({ key: "reopen-redact" });
     const withNodes = await first.boards.add({
@@ -580,13 +578,12 @@ describe("R2 #4: waits backoff/permanent-conflict, continueEarly cancelStep, blo
           afterwards: "end-step",
         },
       },
-      now,
     );
     // Remove the persisted wait row so reopen sees an armed wait missing on disk and calls boards.settleWait().
-    const waitRows = (await first.store.list({ kind: "waits" })).records;
+    const waitRows = (await hostRows(first).list({ kind: "waits" })).records;
     expect(waitRows.length).toBeGreaterThanOrEqual(1);
     for (const row of waitRows) {
-      await first.store.discard({ kind: "waits", id: row.id });
+      await hostRows(first).discard({ kind: "waits", id: row.id });
     }
     await first.shutdown();
 
@@ -604,7 +601,7 @@ describe("R2 #4: waits backoff/permanent-conflict, continueEarly cancelStep, blo
         return base.storage.commitBatch(req);
       },
     });
-    const reopened = await createRuntime({ app: APP, host: secretHost, preset: "local-agent" });
+    const reopened = await openForInspection({ app: APP, host: secretHost, preset: "local-agent" });
     try {
       const diag = reopened.ledgerFailures.find((e) => (e.detail ?? "").includes("could not settle during reopen"));
       expect(diag).toBeDefined();
@@ -675,7 +672,7 @@ describe("R2 #6 & #12: audit exporter drain, monotonic bounded ledgerFailures, a
     let calls = 0;
     const probeExporter = { export: async () => undefined };
     const host = createMemoryHost();
-    const probe = await createRuntime({ app: APP, host, preset: "local-agent", slots: { exporter: { impl: probeExporter } } });
+    const probe = await openForInspection({ app: APP, host, preset: "local-agent", slots: { exporter: { impl: probeExporter } } });
     const assembly = probe.assembly;
     await probe.shutdown();
 
@@ -717,8 +714,8 @@ describe("R2 #6 & #12: audit exporter drain, monotonic bounded ledgerFailures, a
     let releaseFirst: (() => void) | undefined;
     let discards = 0;
     const base = createMemoryHost();
-    const runtime = await createRuntime({ app: APP, host: base, preset: "local-agent" });
-    const scopedStore = runtime.store;
+    const runtime = await openForInspection({ app: APP, host: base, preset: "local-agent" });
+    const scopedStore = hostRows(runtime);
     const originalDiscard = scopedStore.discard.bind(scopedStore);
     const wrappedStore = Object.assign(Object.create(Object.getPrototypeOf(scopedStore) as object), scopedStore, {
       async discard(req: Parameters<typeof scopedStore.discard>[0]) {
@@ -831,7 +828,7 @@ describe("R2 #7: scenario-pack in-flight create, live run pinning, and failed sa
       },
     );
 
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host,
       preset: "local-agent",
@@ -1059,7 +1056,7 @@ describe("R2 #9: git skill fetcher isolates .git state across repositories", () 
       const shaB = git(repoB, "rev-parse", "HEAD");
 
       const host = createNodeHost({ storageRoot: storeDir });
-      const runtime = await createRuntime({
+      const runtime = await openForInspection({
         app: APP,
         host,
         preset: "local-agent",
@@ -1226,7 +1223,7 @@ describe("R2 Cross-module A (#34 #4) & B (#35 #3)", () => {
       validateOutput: () => ({ ok: true as const }),
     };
     try {
-      const first = await createRuntime({
+      const first = await openForInspection({
         app: APP,
         host: {
           ...createMemoryHost({
@@ -1257,12 +1254,12 @@ describe("R2 Cross-module A (#34 #4) & B (#35 #3)", () => {
         { v: "A" },
         { v: "B" },
       ]);
-      const storedRows = (await first.store.list({ kind: "function-attempt" })).records;
+      const storedRows = (await hostRows(first).list({ kind: "function-attempt" })).records;
       expect(storedRows).toHaveLength(2);
       expect(storedRows[0]!.id).not.toBe(storedRows[1]!.id);
       await first.shutdown();
 
-      const second = await createRuntime({
+      const second = await openForInspection({
         app: APP,
         host: {
           ...createMemoryHost({
@@ -1297,7 +1294,7 @@ describe("R2 Cross-module A (#34 #4) & B (#35 #3)", () => {
     const decoder = new TextDecoder();
     const runCase = async (projectTrusted: boolean): Promise<string> => {
       const seenBodies: string[] = [];
-      const runtime = await createRuntime({
+      const runtime = await openForInspection({
         app: APP,
         host: createMemoryHost({
           network: { model: true },

@@ -62,6 +62,8 @@ export type {
   PromptCacheMode,
   PromptCacheState,
   TokenCount,
+  ModelPrice,
+  PriceEstimator,
   UsageBudget,
   UsageLedger,
   UsageReceipt,

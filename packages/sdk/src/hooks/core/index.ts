@@ -1,6 +1,8 @@
 export {
   OBSERVE_ONLY_EVENTS,
-  createHookBus,
+  assembleHookBus,
+  captureHookObserver,
+  type ObserverScope,
   unavailableHookBus,
   type DetachedHookTrouble,
   type HookBus,

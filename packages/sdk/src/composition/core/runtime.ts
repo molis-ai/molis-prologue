@@ -5,12 +5,13 @@ import type { TypeSafeSurface } from "../../model/core/index.js";
 import type { ImageSurface } from "../../model/core/index.js";
 import type { WebSearchSurface } from "../../source/core/index.js";
 import type { SpeechSurface } from "../../model/core/index.js";
-import type { ScreenshotPolicy, UiControl, UiLimits } from "../../ui-control/core/index.js";
+import type { ScreenshotPolicy, UiControl } from "../../ui-control/core/index.js";
 import type { ArtifactRegistry } from "../../artifact/core/index.js";
 import type { CharacterRegistry } from "../../character/core/index.js";
-import type { NotifySink, DeliveryBox } from "../../delivery/core/index.js";
+import type { NotifySink, AppDelivery } from "../../delivery/core/index.js";
 import type { ModelRequestObserver } from "../../agent/core/index.js";
 import type {
+  BeforeCompaction,
   CandidateBox,
   MemoryCallerContext,
   MemoryAuthority,
@@ -22,18 +23,16 @@ import type {
   MemoryPromotionPolicy,
 } from "../../memory/core/index.js";
 import type {
-  BackgroundRegistry,
-  WaitRegistry,
+  AppBackground,
+  AppWaits,
   SubagentHandle,
   SubagentListener,
   SubagentTarget,
   SubagentUserMessage,
   SubagentInputReceipt,
-  Heartbeat,
-  HeartbeatReceipt,
   LocalQueue,
   QueuedTask,
-  GoalRegistry,
+  QueueWorkResult,
   TaskBoardStore,
   AgentCollaboration,
   CollaborationHost,
@@ -88,12 +87,12 @@ import type {
 import type {
   RuntimeIdentity,
   RandomSource,
+  PrologueErrorCode,
   ExactRef,
   ClockReading,
   AppIdentity,
 } from "../../kernel/core/index.js";
 import {
-  ScopedStorage,
   type AssembledModules,
   type AssemblyReceipt,
   type RuntimeDefaults,
@@ -134,9 +133,8 @@ import type {
 import type { CollectionRegistry, MigrateReceipt, Migrator } from "../../app-data/core/index.js";
 import type { FunctionRegistry, FunctionEngine } from "../../function/core/index.js";
 import type {
-  ResourceStore,
+  AppResources,
   IntakeBatch,
-  ResourceLifecycle,
   CollectReceipt,
   DocumentParser,
 } from "../../resource/core/index.js";
@@ -149,6 +147,7 @@ import {
   type AgentControl,
   type KnownModeName,
   type AgentStartInput,
+  type ResolveCheck,
 } from "../../agent/core/index.js";
 import type { SubagentRunOptions } from "../../agent/core/index.js";
 import type { SessionControlSurface } from "../../agent/core/index.js";
@@ -158,7 +157,7 @@ import type {
   Pending,
   PendingAnswer,
   PendingAnswerOptions,
-  EffectChain,
+  AppEffects,
   ApprovalPolicy,
   ApprovalStance,
   PolicyRule,
@@ -171,6 +170,8 @@ import type {
 import type { RuntimePermissions } from "./runtime-permissions.js";
 
 export type RuntimeState = "starting" | "ready" | "failed" | "stopped";
+
+export type { SessionHandoff } from "../../session/core/index.js";
 
 export interface Runtime {
   readonly identity: RuntimeIdentity;
@@ -213,11 +214,6 @@ export interface Runtime {
    */
   readonly defaults: RuntimeDefaults;
   /**
-   * 按本应用身份隔离的本机存储。两个 App 在同一台电脑上读不到彼此的
-   * 数据；越权的形状是「没有」而不是「不许」。
-   */
-  readonly store: ScopedStorage;
-  /**
    * 可复现随机源。领域不直取系统随机——抖动要能在同一颗种子下复现。
    *
    * @internal 给领域内部和测试取随机用，不是稳定的 App 合同。
@@ -258,7 +254,7 @@ export interface Runtime {
    * 大结果引用。事件和错误里只放引用，不放整段正文；
    * 未发布的暂存块读不成正式资源。
    */
-  readonly resources: ResourceStore;
+  readonly resources: AppResources;
   /**
    * 有限函数。**没装 `typedFunction` 时明确不可用**，外部副作用为零。
    * 它复用同一套 Session / Run——不是第二条循环。
@@ -325,22 +321,17 @@ export interface Runtime {
    * 请求清理；这个入口把清理等完，好让 App 在关闭已确认后更新交互。
    */
   disconnectMcp(ref: ExactRef<"mcp-connection">): Promise<void>;
-  /**
-   * 长期 Goal。**节点全绿 ≠ Goal 满足**——验收说了才算。
-   * 计划器只出提案，确认之前图、Run、Agent 的写入次数为零。
-   */
-  readonly goals: GoalRegistry;
   /** 任务图。**整张成功或整张为零**，改节点要带当前版本。 */
   readonly boards: TaskBoardStore;
   /** 同一 App 内 Session 之间寄信。**送达 ≠ 接受 ≠ 完成。** */
-  readonly delivery: DeliveryBox;
+  readonly delivery: AppDelivery;
   /** Background commands of every session: running, ended, cut off by a restart. */
-  readonly background: BackgroundRegistry;
+  readonly background: AppBackground;
   /**
    * Sessions parked until something happens. The App listens for firings and starts the next run with them; it
    * resumes or cancels a wait when the session goes on.
    */
-  readonly waits: WaitRegistry;
+  readonly waits: AppWaits;
   /**
    * 收下一封已送达的注入信，由目标 Session 持久接受，在当前 Run 的下个模型边界或后续显式 Run 消费；不自动起跑。
    *
@@ -411,11 +402,12 @@ export interface Runtime {
       };
       readonly start: StartRunInput;
       /** The new attempt's ceiling; every dimension is intersected with what the dispatch recorded. */
+      /** Supply the current App resolver again for this new attempt, including after a restart. */
+      readonly resolveCheck?: ResolveCheck;
       readonly agent: AgentStartInput;
       /**
-       * A continuation is a new attempt on the same child Session, **not bound to the task-board step the dispatch
-       * held**: that step was handed back when the previous attempt ended, so an unbound run does not offer the two
-       * board tools even when the recorded tool list names them. Re-dispatch or hand a step over to track it again.
+       * A continuation uses the child's current Session on the same board step. A stale generation never
+       * reclaims an assignment, even without expected. Use the board owner for reassignment.
        */
       /**
        * Opt in to reading the child's committed transcript; omitted, the attempt starts without history. */
@@ -468,6 +460,7 @@ export interface Runtime {
     readonly cancelled?: () => boolean;
   }): Promise<Extraction>;
   ingestWebPage(input: {
+    readonly signal?: AbortSignal;
     readonly ref: ExactRef<"source">;
     readonly url: string;
     readonly onProgress?: (progress: IngestProgress) => void;
@@ -553,37 +546,9 @@ export interface Runtime {
    * 所有会改外界的动作共用的唯一一条门。写文件、跑命令、工具出网、
    * 改数据库、对外投递都从这里过。**模型出网不在这条链上。**
    */
-  readonly effects: EffectChain;
+  readonly effects: AppEffects;
   /**
-   * 进程还在时按节奏续上原来那条会话。
-   *
-   * **只保证进程还在。** Runtime 一关，心跳次数为零——它不能冒充
-   * 后台队列；要关窗口继续跑，走本机队列和无界面进程。
-   */
-  readonly heartbeats: {
-    /** 登记一条。Runtime 不在就当场失败。 */
-    register(input: {
-      readonly sessionRef: ExactRef<"session">;
-      readonly everyMs: number;
-      readonly maxBeats?: number;
-      /**
-       * 到点拿**原来那条 Session** 做什么。会话已经不在就不叫它，
-       * 这一次算一次失败——**不新开一条无关的顶上**。
-       */
-      readonly onBeat: (session: Session) => Promise<void>;
-    }): Promise<Heartbeat>;
-    get(ref: ExactRef<"heartbeat">): Heartbeat | undefined;
-    list(): readonly Heartbeat[];
-    stop(ref: ExactRef<"heartbeat">): Heartbeat;
-    /** 手动推一次。定时器平时自己会推。 */
-    tick(): Promise<HeartbeatReceipt>;
-  };
-  /**
-   * 本机后台队列：到点唤醒，**跨重启还在**。
-   *
-   * **和心跳是两件事。** 心跳只保证进程还在；这一条要「窗口关了也还
-   * 在」，而那要么有无界面进程接着，要么就不许这么说——`claim()`
-   * 照实回答，不留给上层猜。
+   * 本机持久队列，支持单次和周期。是否能在关闭窗口后继续由 Host 的进程能力决定，见 `claim()`。
    *
    * 执行器在 `createRuntime` 时挂一次（`onQueuedWork`）；不挂就没有
    * 队列——**不是一个会静默不跑的队列**。
@@ -646,13 +611,6 @@ export interface Runtime {
    * 里，不当成空的。
    */
   listOpenWork(): Promise<OpenWorkReport>;
-  /**
-   * 资源的租约账：**谁还握着这份资源**。
-   *
-   * 租约由**引用方**申明——GC 只判「有没有人说还要用」，它自己
-   * 判断不了谁在用。重启后要重新申明。
-   */
-  readonly resourceLeases: ResourceLifecycle;
   /**
    * 把授权根里的一份文档解析成**有界文本**，发布成带血缘的资源引用。
    *
@@ -747,6 +705,29 @@ export interface Runtime {
     readonly sandbox?: SandboxPosture;
   }): WorkspaceMutator;
   /**
+   * Answer this run's text question or questionnaire. A live waiter continues in place.
+   * For a parked question pass its inspected version. Only explicit resume parameters
+   * may start a new run, with the answer as the sole new input.
+   */
+  answerAndContinue(input: {
+    readonly session: ExactRef<"session">;
+    readonly run: ExactRef<"run">;
+    readonly pending: ExactRef<"pending">;
+    readonly answer: Extract<PendingAnswer, { kind: "text" | "questionnaire" }>;
+    readonly expectedVersion?: number;
+    readonly assertCurrent?: () => void;
+    readonly resume?: Omit<Parameters<Runtime["startAgentRun"]>[0], "session" | "history" | "queued" | "start"> & {
+      readonly start: Omit<StartRunInput, "messages">;
+    };
+  }): Promise<
+    | { readonly status: "delivered" }
+    | { readonly status: "already-answered"; readonly carriedBy?: ExactRef<"run"> }
+    | { readonly status: "withdrawn" | "recovery-required"; readonly inputId: string }
+    | { readonly status: "queued"; readonly inputId: string; readonly startError?: PrologueErrorCode }
+    | { readonly status: "continued"; readonly inputId: string; readonly started: Awaited<ReturnType<Runtime["startAgentRun"]>> }
+  >;
+
+  /**
    * 把一次 Agent 跑起来。装配根在这里把整条链串齐：
    * 冻住配方 → 模式限制 → 工具闭集筛可用与名单 → 调用器 → 执行器 → 循环。
    *
@@ -761,6 +742,8 @@ export interface Runtime {
      * 零副作用）；技能、MCP、资料、资产、场景包、动态工具、`runTool`、子任务和界面能力照常可用。
      */
     readonly rootRef?: ExactRef<"authorized-root">;
+    /** Once, after successful admission and before driving this Agent. Synchronous observation only. */
+    readonly onAccepted?: (run: ExactRef<"run">) => void;
     readonly session: Session;
     /**
      * Trusted App grants, frozen for this exact Session/Run (and its root, when it has one); never global. Its subagents
@@ -774,6 +757,8 @@ export interface Runtime {
     readonly identity?: PermissionIdentity;
     readonly start: StartRunInput;
     readonly agent: AgentStartInput;
+    /** Select one command after a confirmed write or edit. The SDK waits for its receipt and children inherit this callback. */
+    readonly resolveCheck?: ResolveCheck;
     readonly runTool?: ToolRunner;
     /**
      * Ephemeral Run-scoped dynamic tools (overlaying any Session-level `tools`). Never mutates the global
@@ -785,6 +770,9 @@ export interface Runtime {
      *
      * 可以填补未装配的默认槽，**不能绕过明确 disabled 的槽**。
      */
+    /** Optional, scoped to this Run. Only when non-ephemeral with a writable memory scene.
+     * The returned references enter the authorized app-scheduled formation path. */
+    readonly beforeCompaction?: BeforeCompaction;
     readonly compactor?: ContextCompactor;
     /** 上下文选项：项目信任、家目录说明、嵌套规则、忽略规则、窗口。 */
     readonly context?: AgentContextOptions;
@@ -910,6 +898,13 @@ export interface Runtime {
       label: string,
     ): Promise<CredentialSnapshot>;
   };
+  /** Trusted App operation. Open the successor and grant it access before starting a Run. */
+  handoffSession(input: {
+    readonly from: ExactRef<"session">;
+    readonly idempotencyKey: string;
+    readonly boards?: readonly ExactRef<"task-board">[] | "assigned";
+  }): Promise<import("../../session/core/index.js").SessionHandoff>;
+
   readonly sessions: {
     /** Resume or reread the same permanent purge decision, including after restart; no Session handle is needed. */
     purge(preview: PurgePreview): Promise<SessionPurgeReceipt>;
@@ -975,6 +970,8 @@ export interface Runtime {
      * 只是那一样工具调用时报 `TOOL_UNAVAILABLE`，整包照常绑上。
      */
     create(options?: {
+      /** Ephemeral Session.startRun only. Reject to stop dispatch or return a final synchronous check. */
+      readonly beforeSingleDispatch?: () => Promise<void | (() => void)>;
       readonly ephemeral?: boolean;
       readonly pack?: ScenarioPack;
       /**
@@ -1288,8 +1285,6 @@ export interface CreateRuntimeInput {
      * **遮罩必须是不透明覆盖**（换掉颜色、透明度拉满）：超界截图在脱敏之后会被缩小，只靠透明藏住的底色缩完照样在。
      */
     readonly redactScreenshot?: (bytes: Uint8Array) => Promise<Uint8Array>;
-    /** 观察的新鲜期与单次字节上限。 */
-    readonly limits?: UiLimits;
   };
   /**
    * 一次 Run 走到终态了。**引擎发，App 只决定弹不弹。**
@@ -1314,7 +1309,7 @@ export interface CreateRuntimeInput {
    * `signal`：这一次执行的取消信号，`runtime.queue.cancel(ref)` 叫到正在跑的这一条时触发；照它停下手里的活。
    * 已经派出、结果说不准的外部写照旧抛 `EFFECT_RECONCILE_REQUIRED`，那一条进对账。只收一个参数的回调照样能挂。
    */
-  readonly onQueuedWork?: (task: QueuedTask, signal: AbortSignal) => Promise<void>;
+  readonly onQueuedWork?: (task: QueuedTask, signal: AbortSignal) => Promise<void | QueueWorkResult>;
   /** 可选的向量召回后端。**不装就退关键词，而且回执如实说没向量化。** */
   readonly vectorRecall?: VectorBackend;
   /**
@@ -1343,6 +1338,7 @@ export interface CreateRuntimeInput {
    * `TASKBOARD_ACCESS_DENIED`（寄信是 `DELIVERY_SCOPE_REFUSED`），零写入。**不给就是每一张板都可读可写。**
    * SDK 不内置任何判断（不认识项目、账号）。App 自己调 `runtime.boards`（含删板）不问它。
    */
+  readonly objectiveVerifiers?: Readonly<Record<string, import("../../agent/core/index.js").ObjectiveVerifier>>;
   readonly boardAccess?: BoardAccess;
   /**
    * App 的可达判定：会话之间寄信（`request` / `notice` / `reply`，及模型发的 `inject` / `status` / `cancel-request`）

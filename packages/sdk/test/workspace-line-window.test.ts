@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { sliceLines, type PrologueError } from "../src/index.js";
-import { MAX_READ_LINES } from "../src/workspace/api/index.js";
 
 const HELD = {
   path: "log.txt",
@@ -76,19 +75,19 @@ describe("按行分页读", () => {
     expect(sliceLines(HELD, { from: "head", skip: 99, take: 3 }).text).toBe("");
   });
 
-  it("W-03：超上界按上界取、标 truncated，不拒", () => {
+  it("W-03：请求的范围决定取多少行，truncated 只反映实际缺失", () => {
     const big = {
       ...HELD,
-      text: Array.from({ length: MAX_READ_LINES + 500 }, (_, i) => `line ${i + 1}`).join("\n") + "\n",
+      text: Array.from({ length: 2500 }, (_, i) => `line ${i + 1}`).join("\n") + "\n",
     };
-    const head = sliceLines(big, { from: "head", take: MAX_READ_LINES + 300 });
-    expect(head.window).toEqual({ firstLine: 1, lastLine: MAX_READ_LINES });
-    expect(head.totalLines).toBe(MAX_READ_LINES + 500);
+    const head = sliceLines(big, { from: "head", take: 2300 });
+    expect(head.window).toEqual({ firstLine: 1, lastLine: 2300 });
+    expect(head.totalLines).toBe(2500);
     expect(head.truncated).toBe(true);
-    const tail = sliceLines(big, { from: "tail", take: MAX_READ_LINES + 300 });
-    expect(tail.window).toEqual({ firstLine: 501, lastLine: MAX_READ_LINES + 500 });
-    // 窗口要得比整份还多、整份又没过上界：照样整份、不算截过。
-    expect(sliceLines(HELD, { from: "head", take: MAX_READ_LINES + 1 }).truncated).toBe(false);
+    const tail = sliceLines(big, { from: "tail", take: 2300 });
+    expect(tail.window).toEqual({ firstLine: 201, lastLine: 2500 });
+    // 窗口要得比整份还多：照样整份、不算截过。
+    expect(sliceLines(HELD, { from: "head", take: 2501 }).truncated).toBe(false);
   });
 
   it("`take` 必须是正整数，`skip` 不能是负的", () => {

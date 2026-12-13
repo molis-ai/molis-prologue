@@ -1,3 +1,5 @@
+import { appWaits, appBackground } from "../../orchestration/core/index.js";
+import { handoffSession } from "./session-handoff.js";
 import { runtimeSubagents } from "./runtime-subagents.js";
 /**
  * **Runtime 句柄。**
@@ -5,20 +7,23 @@ import { runtimeSubagents } from "./runtime-subagents.js";
 
 import type { Runtime } from "./runtime.js";
 import type { RuntimeScope } from "./runtime-scope.js";
+import { answerAndContinue } from "./answer-continuation.js";
 import { runtimeStartAgentRun } from "./start-agent-run.js";
 import { runtimeRefreshMcp, runtimeConnectMcp, runtimeReadMcpResource, runtimeReadMcpPrompt, runtimeAdoptMcpTools } from "./runtime-mcp.js";
 import { runtimeParseResource, runtimeParseDocument, runtimeExtractFromSource, runtimeIngestSourceFrom, runtimeDiscoverSkillsIn } from "./runtime-resources.js";
-import { runtimeShutdown, runtimeListOpenWork, runtimeAcceptInjection } from "./runtime-lifecycle.js";
+import { runtimeShutdown, runtimeListOpenWork } from "./runtime-lifecycle.js";
 import { applyToolReadiness } from "./system-tool-readiness.js";
-import { runtimeHeartbeats, runtimeSessions, runtimeCredentials, runtimeProbeModel, runtimeCreateSystemToolRunner } from "./runtime-facades.js";
+import { runtimeSessions, runtimeCredentials, runtimeProbeModel, runtimeCreateSystemToolRunner } from "./runtime-facades.js";
 import { assertReady } from "./runtime-support.js";
-import { appBoards, type RunBoard } from "../../orchestration/core/index.js";
+import { appEffects } from "../../effect-policy/core/index.js";
+import { appQueue, appBoards, type RunBoard } from "../../orchestration/core/index.js";
 import { ingestWebPage } from "../../source/core/index.js";
 import type { UsageEntry } from "../../model/core/index.js";
-import { type ExactRef, type ClockReading, assertClockAdvanced, validateClockReading } from "../../kernel/core/index.js";
+import { createPrologueError, type ExactRef, type ClockReading, assertClockAdvanced, validateClockReading } from "../../kernel/core/index.js";
 import {
   assertAssembled,
   assertCapability,
+  newInstanceId,
   assertSlotReady,
   runIdempotent,
   findIdempotent,
@@ -29,10 +34,10 @@ import {
   type IdempotentOutcome,
 } from "../../runtime/core/index.js";
 import { migrateCollection, type MigrateReceipt } from "../../app-data/core/index.js";
-import { type IntakeBatch, type CollectReceipt, beginIntake } from "../../resource/core/index.js";
-import type { WorkspaceMutator } from "../../workspace/core/index.js";
+import { type IntakeBatch, type CollectReceipt, beginIntake, appResources } from "../../resource/core/index.js";
+import { appWorkspace, type WorkspaceMutator } from "../../workspace/core/index.js";
 import { agentStartKey, type FrozenStart } from "../../agent/core/index.js";
-import type { ToolInvoker } from "../../tool/core/index.js";
+import { fetchWebPage, type ToolInvoker } from "../../tool/core/index.js";
 import { loadPolicySnapshot, type PolicySnapshot } from "../../effect-policy/core/index.js";
 
 async function advanceRuntimeClock(
@@ -56,12 +61,18 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
   const {
     input, assembled, posture, approval, runtimeConfig, receipt, assembly, defaults, identity, cells, report,
     ledgerFailures, store, random, resources, policySnapshots, effects, workspace, tools,
-    systemTools, models, fetchPageHere, usage, hooks, skills, mcpLifecycle, mcp,
-    goals, boards, queue, typesafe, images, webSearch, speech, surfaces, delivery,
+    systemTools, models, usage, hooks, skills, mcpLifecycle, mcp,
+    boards, queue, typesafe, images, webSearch, speech, surfaces,
     background, waits, characters, memory, bindMemory, memoryCandidates, artifacts, sources,
     collections, functions, functionEngine, buildInvoker, makeMutator,
   } = scope;
   // App 拿到的板只有 App 那一面：主流程那 14 个方法不在这个对象上。
+  const workspaceView = appWorkspace(workspace);
+  const operations = appEffects(effects, () => scope.runtime.readClock(), () => assertReady(cells));
+  const queueFace = appQueue(queue, () => assertReady(cells));
+  const waitView = appWaits(waits, () => scope.clockMs(), () => assertReady(cells));
+  const resourceView = appResources(resources, () => scope.clockMs(), () => assertReady(cells));
+  const jobs = appBackground(background, () => assertReady(cells));
   const appFacing = appBoards(boards);
   const subagentsFacade = runtimeSubagents(scope);
 
@@ -75,24 +86,19 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     assembly,
     defaults,
     get assembled() { return assembled; },
-    get store() {
-      assertReady(cells);
-      assertCapability(report, "storage", "Local persistence");
-      return store;
-    },
     get random() { return random; },
     get models() { return models; },
     beginIntake(rootRef: ExactRef<"authorized-root">): IntakeBatch {
       assertReady(cells);
       assertAssembled(assembled, "workspace", "Taking in local files");
       return beginIntake({
+        prepareCapacity: scope.prepareCapacity,
         intake: input.host.intake,
+        assertActive: () => assertReady(cells),
         store: resources,
         rootRef,
-        newId: () => {
-          cells.nextId += 1;
-          return `stage-${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
-        },
+        // The Host may be shared by independent Runtimes with the same seed.
+        newId: () => `stage-${newInstanceId()}`,
         limits: runtimeConfig.resource.intake,
         resourceLimits: runtimeConfig.resource.publish,
       });
@@ -111,25 +117,21 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
       return mcp;
     },
 
-    get goals() {
-      return goals;
-    },
-
     get boards() {
       assertSlotReady(assembly, "collaboration", "Using task boards");
       return appFacing;
     },
 
     get delivery() {
-      return delivery;
+      return scope.deliveryControl.mail;
     },
 
     get background() {
-      return background;
+      return jobs;
     },
 
     get waits() {
-      return waits;
+      return waitView;
     },
 
     get characters() {
@@ -151,7 +153,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     bindMemory,
 
     get artifacts() {
-      return artifacts;
+      return artifacts.app;
     },
 
     get sources() {
@@ -160,17 +162,28 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
 
     extractFromSource: (input) => runtimeExtractFromSource(scope, input),
 
-    async ingestWebPage({ ref, url, onProgress }) {
+    async ingestWebPage({ ref, url, signal, onProgress }) {
       assertReady(cells);
-      return ingestWebPage({
-        registry: sources,
-        ref,
-        url,
-        // **同一条出网路径**：这里不另开一个抓页面的口子；沿用 `config.source` 切块与上限。
-        fetch: fetchPageHere,
-        limits: runtimeConfig.source,
-        ...(onProgress === undefined ? {} : { onProgress }),
-      });
+      let published: Awaited<ReturnType<typeof ingestWebPage>> | undefined;
+      try {
+        return await scope.modelResponses.run(undefined, async shutdown => {
+          const receipt = await ingestWebPage({
+            registry: sources, ref, url,
+            signal: signal ? AbortSignal.any([shutdown, signal]) : shutdown,
+            fetch: (address, active, check) => fetchWebPage(input.host, address, {
+              indexChars: runtimeConfig.source.maxChunks * runtimeConfig.source.maxChunkChars,
+            }, runtimeConfig.tool.maxTimeoutMs, active, check),
+            limits: runtimeConfig.source,
+            ...(onProgress === undefined ? {} : { onProgress }),
+          });
+          if (receipt.build.ready) published = receipt;
+          return receipt;
+        });
+      } catch (error) {
+        if (published) return published;
+        if (cells.stopping) throw createPrologueError("CANCELLED", "The Runtime closed during page ingestion.");
+        throw error;
+      }
     },
 
     discoverSkillsIn: (rootRef, options) => runtimeDiscoverSkillsIn(scope, rootRef, options),
@@ -184,12 +197,15 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     adoptMcpTools: (ref) => runtimeAdoptMcpTools(scope, ref),
 
     get collections() {
+      assertReady(cells);
+      assertCapability(report, "storage", "Application collections");
       return collections;
     },
 
     async migrate(request): Promise<MigrateReceipt> {
       assertReady(cells);
-      return migrateCollection({ store, ...request });
+      assertCapability(report, "storage", "Application collections");
+      return migrateCollection({ ...request, store });
     },
 
     get functions() {
@@ -223,22 +239,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
       return usage.entries(request);
     },
 
-    get resources() {
-      return resources;
-    },
-
-    get resourceLeases() {
-      /*
-       * **就是资源库自己那一本账**，不另开一本。
-       *
-       * 两本的话，一边说「还有人握着」另一边照样作废——而作废是按
-       * 密钥来的，不可逆。
-       *
-       * 租约由**引用方**申明，而且不落盘：一个重启后还生效的租约会
-       * 替一个已经不存在的持有者把东西留住。
-       */
-      return resources.life;
-    },
+    get resources() { return resourceView; },
 
     parseResource: (request) => runtimeParseResource(scope, request),
 
@@ -256,7 +257,8 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
        * 物理销毁走 Resource 自己的入口，不绕过存储主人。
        */
       const now = await runtime.readClock();
-      return resources.collect(now.wallTimeMs);
+      assertReady(cells);
+      return structuredClone(await resources.collect(now.wallTimeMs));
     },
     listOpenWork: () => runtimeListOpenWork(scope),
 
@@ -267,11 +269,11 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
 
     get effects() {
       assertReady(cells);
-      return effects;
+      return operations;
     },
     get queue() {
       assertReady(cells);
-      return queue;
+      return queueFace;
     },
     /**
      * 封口之后连**看一眼**都够不着。
@@ -296,7 +298,6 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
       assertReady(cells);
       return speech;
     },
-    heartbeats: runtimeHeartbeats(scope),
     // 两根轴开跑前就冻住了，不会再变：直接给值。
     posture,
     approval,
@@ -365,8 +366,9 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     credentials: runtimeCredentials(scope),
     probeModel: (probeInput) => runtimeProbeModel(scope, probeInput),
 
-    acceptInjection: (acceptInput) => runtimeAcceptInjection(scope, acceptInput),
+    acceptInjection: scope.deliveryControl.accept,
 
+    handoffSession: input => handoffSession(scope, input),
     sessions: runtimeSessions(scope),
     get workspace() {
       assertReady(cells);
@@ -377,8 +379,9 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
         "Reading an authorized project",
       );
       assertAssembled(assembled, "workspace", "Reading an authorized project");
-      return workspace;
+      return workspaceView;
     },
+    answerAndContinue: request => answerAndContinue(scope, request),
     startAgentRun: (startInput) => runtimeStartAgentRun(scope, startInput),
 
     shutdown: () => runtimeShutdown(scope),

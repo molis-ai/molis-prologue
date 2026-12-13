@@ -1,5 +1,6 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
-import { createRuntime, type PrologueError } from "../src/index.js";
+import { type PrologueError } from "../src/index.js";
 import { createPendingLedger, createStoredPolicy } from "../src/effect-policy/core/index.js";
 import { createMemoryHost, MemoryStorage } from "../src/testing/api/index.js";
 
@@ -36,7 +37,7 @@ function leakless(error: PrologueError, leaked: string): void {
 }
 
 async function boot(host = createMemoryHost()) {
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host,
     rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
@@ -68,10 +69,10 @@ describe("PendingLedger.read：已结束问题的只读查询", () => {
   it("非法引用在 Host 前被拒绝；读取失败和冻结题损坏分开报告", async () => {
     const host = createMemoryHost();
     const first = (await boot(host)).runtime;
-    const pending = await first.effects.pendings.open(
+    const pending = await effectOwner(first).pendings.open(
       { kind: "text", why: "recorded question", ttlMs: 60_000 }, await first.readClock(),
     );
-    await first.effects.pendings.answer(pending.ref, { kind: "text", text: "saved" }, await first.readClock());
+    await first.effects.answer(pending.ref, { kind: "text", text: "saved" });
     await first.shutdown();
     const second = (await boot(host)).runtime;
     const actualGet = host.storage.get.bind(host.storage);
@@ -108,7 +109,7 @@ describe("PendingLedger.read：已结束问题的只读查询", () => {
   it("引用不存在或版本不是 1 都是 undefined", async () => {
     const { runtime } = await boot();
     const now = await runtime.readClock();
-    const pending = await runtime.effects.pendings.open(
+    const pending = await effectOwner(runtime).pendings.open(
       { kind: "text", why: "name?", ttlMs: 60_000, origin: ORIGIN },
       now,
     );
@@ -127,11 +128,11 @@ describe("PendingLedger.read：已结束问题的只读查询", () => {
     const host = createMemoryHost();
     const first = (await boot(host)).runtime;
     const now = await first.readClock();
-    const text = await first.effects.pendings.open(
+    const text = await effectOwner(first).pendings.open(
       { kind: "text", why: "What color?", ttlMs: 60_000, origin: ORIGIN },
       now,
     );
-    const questionnaire = await first.effects.pendings.open(
+    const questionnaire = await effectOwner(first).pendings.open(
       {
         kind: "questionnaire",
         why: "Need a choice.",
@@ -141,12 +142,8 @@ describe("PendingLedger.read：已结束问题的只读查询", () => {
       },
       now,
     );
-    await first.effects.pendings.answer(text.ref, { kind: "text", text: "blue" }, now);
-    await first.effects.pendings.answer(
-      questionnaire.ref,
-      { kind: "questionnaire", answers: [{ question: 0, indexes: [1], other: "docs" }] },
-      now,
-    );
+    await first.effects.answer(text.ref, { kind: "text", text: "blue" });
+    await first.effects.answer(questionnaire.ref, { kind: "questionnaire", answers: [{ question: 0, indexes: [1], other: "docs" }] });
     await first.shutdown();
 
     const second = (await boot(host)).runtime;
@@ -174,16 +171,12 @@ describe("PendingLedger.read：已结束问题的只读查询", () => {
     expect(second.effects.pendings.hasLiveWaiter(text.ref)).toBe(false);
     const later = await second.readClock();
     expect(
-      (await failure(() => second.effects.pendings.answer(text.ref, { kind: "text", text: "late" }, later))).code,
+      (await failure(() => second.effects.answer(text.ref, { kind: "text", text: "late" }))).code,
     ).toBe("PENDING_ALREADY_SETTLED");
     expect(
       (
         await failure(() =>
-          second.effects.pendings.answer(
-            questionnaire.ref,
-            { kind: "questionnaire", answers: [{ question: 0, indexes: [0] }] },
-            later,
-          ),
+          second.effects.answer(questionnaire.ref, { kind: "questionnaire", answers: [{ question: 0, indexes: [0] }] }),
         )
       ).code,
     ).toBe("PENDING_ALREADY_SETTLED");
@@ -194,11 +187,11 @@ describe("PendingLedger.read：已结束问题的只读查询", () => {
     const host = createMemoryHost();
     const first = (await boot(host)).runtime;
     const now = await first.readClock();
-    const cancelled = await first.effects.pendings.open(
+    const cancelled = await effectOwner(first).pendings.open(
       { kind: "text", why: "stop?", ttlMs: 60_000, origin: ORIGIN },
       now,
     );
-    await first.effects.pendings.cancel(cancelled.ref);
+    await effectOwner(first).pendings.cancel(cancelled.ref);
     await first.shutdown();
 
     const second = (await boot(host)).runtime;
@@ -210,7 +203,7 @@ describe("PendingLedger.read：已结束问题的只读查询", () => {
     expect(second.effects.pendings.get(cancelled.ref)).toBeUndefined();
     const later = await second.readClock();
     expect(
-      (await failure(() => second.effects.pendings.answer(cancelled.ref, { kind: "text", text: "no" }, later))).code,
+      (await failure(() => second.effects.answer(cancelled.ref, { kind: "text", text: "no" }))).code,
     ).toBe("PENDING_ALREADY_SETTLED");
     await second.shutdown();
 
@@ -277,11 +270,11 @@ describe("PendingLedger.read：已结束问题的只读查询", () => {
     };
     const { runtime } = await boot(host);
     const now = await runtime.readClock();
-    const pending = await runtime.effects.pendings.open(
+    const pending = await effectOwner(runtime).pendings.open(
       { kind: "text", why: "live first?", ttlMs: 60_000, origin: ORIGIN },
       now,
     );
-    await runtime.effects.pendings.answer(pending.ref, { kind: "text", text: "Ada" }, now);
+    await runtime.effects.answer(pending.ref, { kind: "text", text: "Ada" });
     broken.add(pending.ref.id);
     expect(await runtime.effects.pendings.read(pending.ref)).toMatchObject({
       ref: pending.ref,

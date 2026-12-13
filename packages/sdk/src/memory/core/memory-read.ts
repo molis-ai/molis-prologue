@@ -5,7 +5,7 @@ type MemoryRecord,
 type MemoryHistory,
 type MemoryScope,checkMemoryCancellation,freezeMemoryValue,historyFromHeld
 } from "./memory-record.js";
-import { MemoryRecords } from "./memory-storage.js";
+import { MemoryRecords, type Held } from "./memory-storage.js";
 import type { MemoryContextItem,MemoryHistoryOptions,MemoryListScopesInput,MemoryReadOptions,RecallQuery,ScopePreview } from "./memory.js";
 import { memoryDataFields, snapshotMemoryContent } from "./content.js";
 import type { MemoryReadMode } from "./policy.js";
@@ -20,21 +20,41 @@ export interface MemoryReadSnapshot {
   readonly readMode: MemoryReadMode;
 }
 
-function parseHistoryReadOptions(
-  ref: ExactRef<"memory">,
-  options: MemoryHistoryOptions,
-  contentLimits: MemoryAccess["contentLimits"],
-): { readonly ref: ExactRef<"memory">; readonly fixed: MemoryHistoryOptions } {
-  ref = validateExactRef(snapshotMemoryContent(ref, contentLimits), "memory");
-  if (ref.revision !== 1) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory history read needs its canonical reference.");
-  const fixed = snapshotMemoryContent(memoryDataFields(options, 3), contentLimits, { signal: true });
-  if (Object.keys(fixed).some((key) => !["scope", "owner", "signal"].includes(key))
-    || ((fixed.scope !== undefined) !== (fixed.owner !== undefined))
-    || (fixed.scope !== undefined && (!["user", "app", "character", "session", "project"].includes(fixed.scope)
-      || typeof fixed.owner !== "string" || !fixed.owner.trim()))) {
-    throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory history read needs a valid scope and owner when scoped.");
+/** A supplied address locates cold records without scanning or pre-loading other owners. */
+export async function readReferences(records: MemoryRecords, access: MemoryAccess, refs: readonly ExactRef<"memory">[],
+  options: MemoryHistoryOptions & MemoryReadOptions, purpose: "formal" | "management") {
+  const formal = purpose === "formal";
+  const fixed = snapshotMemoryContent(memoryDataFields(options, formal ? 4 : 3), access.contentLimits, { signal: true });
+  const { scope, owner, signal, readMode = "task" } = fixed;
+  if (Object.keys(fixed).some(key => !["scope", "owner", "signal"].includes(key) && !(formal && key === "readMode"))
+    || !["task", "explicit", "resident"].includes(readMode)
+    || (scope === undefined) !== (owner === undefined)
+    || (scope !== undefined && (!["user", "app", "character", "session", "project"].includes(scope)
+      || typeof owner !== "string" || !owner.trim()))) {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory read needs a valid scope and owner when scoped.");
   }
-  return { ref, fixed };
+  checkMemoryCancellation(signal);
+  const requested = new Map<string, ExactRef<"memory">>();
+  for (const value of refs) {
+    const ref = validateExactRef(snapshotMemoryContent(value, access.contentLimits), "memory");
+    if (ref.revision !== 1) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory read needs its canonical reference.");
+    requested.set(ref.id, ref);
+  }
+  const address = scope !== undefined && owner !== undefined ? { scope, owner } : undefined;
+  const grant = address && requested.size > 0
+    ? await access.authorize({ operation: formal ? access.readAction : "manage-read", scopes: [address], refs: [...requested.values()] })
+    : undefined;
+  const current = () => { checkMemoryCancellation(signal); grant?.assertCurrent(); };
+  const found: Held[] = [];
+  for (const ref of requested.values()) {
+    current();
+    const item = address
+      ? (await records.readScoped(ref, address, signal ? { signal } : {})).held
+      : await records.reread(ref);
+    if (item) found.push(item);
+  }
+  current();
+  return { found, readMode, grant, current };
 }
 
 /** Authorizes persisted reads and prepares data-only context items: one canonical read and one App decision per operation. */
@@ -55,27 +75,17 @@ export class MemoryReads {
     return entries;
   }
 
-  async get(ref: ExactRef<"memory">, options: MemoryReadOptions = {}): Promise<MemoryRecord | undefined> {
-    this.access.assertAvailable();
-    const [entry] = await this.current([ref]);
-    if (entry === undefined) return undefined;
-    await this.access.check(this.request(entry, options.readMode ?? "task"));
-    // Fence on this owner's canonical cache (no second storage read): never return a body changed or removed meanwhile.
-    const current = this.records.held.get(ref.id)?.entry;
-    if (current === undefined || !isFormal(current)) return undefined;
-    if (current.version !== entry.version) throw createPrologueError("STORAGE_CONFLICT", "That memory changed while its read was authorized.");
-    return entry;
+  async get(ref: ExactRef<"memory">, options: MemoryReadOptions & MemoryHistoryOptions = {}): Promise<MemoryRecord | undefined> {
+    return (await this.getMany([ref], options))[0];
   }
 
   async history(ref: ExactRef<"memory">, options: MemoryHistoryOptions = {}): Promise<MemoryHistory | undefined> {
     this.access.assertManagement();
-    const parsed = parseHistoryReadOptions(ref, options, this.access.contentLimits);
-    checkMemoryCancellation(parsed.fixed.signal);
-    const found = parsed.fixed.scope !== undefined && parsed.fixed.owner !== undefined
-      ? (await this.records.readScoped(parsed.ref, { scope: parsed.fixed.scope, owner: parsed.fixed.owner }, parsed.fixed.signal === undefined ? {} : { signal: parsed.fixed.signal })).held
-      : await this.records.reread(parsed.ref);
+    const { found: [found], grant, current } = await readReferences(this.records, this.access, [ref], options, "management");
     if (found === undefined || !isFormal(found.entry)) return undefined;
-    await this.access.check({ action: "manage-read", target: memoryAccessTarget(found.entry) });
+    await this.access.check({ action: "manage-read", target: memoryAccessTarget(found.entry) }, grant);
+    current();
+    this.records.assertCurrent([{ id: found.entry.ref.id, version: found.entry.version }]);
     return historyFromHeld(found, { contentLimits: this.access.contentLimits, ...(this.access.maxEvidenceText === undefined ? {} : { maxEvidenceText: this.access.maxEvidenceText }) });
   }
 
@@ -135,10 +145,12 @@ export class MemoryReads {
     return Object.freeze(snapshots.filter((_, at) => stale.has(at)));
   }
 
-  async getMany(refs: readonly ExactRef<"memory">[], options: MemoryReadOptions = {}): Promise<readonly MemoryRecord[]> {
+  async getMany(refs: readonly ExactRef<"memory">[], options: MemoryReadOptions & MemoryHistoryOptions = {}): Promise<readonly MemoryRecord[]> {
     this.access.assertAvailable();
-    const entries = await this.current(refs);
-    await this.access.checkMany(entries.map((entry) => this.request(entry, options.readMode ?? "task")));
+    const { found, readMode, grant, current } = await readReferences(this.records, this.access, refs, options, "formal");
+    const entries = found.map(one => one.entry).filter(isFormal);
+    await this.access.checkMany(entries.map(entry => this.request(entry, readMode)), grant);
+    current();
     this.records.assertCurrent(entries.map((entry) => ({ id: entry.ref.id, version: entry.version })));
     return Object.freeze(entries);
   }

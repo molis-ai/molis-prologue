@@ -1,4 +1,5 @@
 export {
+  includeSplitWarnings,
   inboundHoldSpans,
   screenInbound,
   type InboundScreening,
@@ -46,6 +47,9 @@ export {
 } from "./nested-rules.js";
 export {
   createBudgetLedger,
+  untrustedCharLimit,
+  type UntrustedLimit,
+  conservativeTokensForBytes,
   createConservativeCounter,
   createProviderCounter,
   type BudgetLedger,
@@ -57,6 +61,11 @@ export { packContext, type ContextPack } from "./pack.js";
 export {
   assertConversationHistory,
   conversationToMessages,
+  DISCOVERY_OBSERVATION,
+  historyForPack,
+  keepsHistory,
+  type TrackedHistoryMessage,
+  historyWithCheckpoint,
   historyFromTurns,
   historyToOpening,
   wrapHistoricalData,
@@ -71,6 +80,10 @@ export {
   isContextOverflow,
   shouldCompact,
   microCompactObservations,
+  DEFAULT_WORKING_WINDOW,
+  boundaryNonce,
+  workingSnapshotText,
+  observationReference,
   DEFAULT_MICRO_COMPACTION,
   type MicroCompactionLimits,
   type MicroCompactible,
@@ -79,12 +92,15 @@ export {
   renderContextCompactionResult,
   validateContextCompactionExcerpts,
   wrapGeneratedSummary,
+  type ProjectedSnapshotPart,
+  type SnapshotPart,
+  projectSnapshotPart,
+  restoreSnapshotParts,
   wrapRetainedExcerpt,
   utf8ByteLength,
   clampGeneratedSummary,
   boundedCompactionOrigin,
   DEFAULT_CONTEXT_WINDOW_TOKENS,
-  MAX_COMPACTION_SUMMARY_BYTES,
   type ContextCompactor,
   type ContextCompactionExcerpt,
   type ContextCompactionRecord,
@@ -98,6 +114,7 @@ export {
 export {
   buildReminders,
   collectReminders,
+  createReminderFeed,
   DEFAULT_REMINDER_LIMITS,
   REMINDER_KINDS,
   withReminders,
@@ -106,4 +123,6 @@ export {
   type ReminderKind,
   type ReminderLimits,
   type ReminderSources,
+  type RunReminderSources,
 } from "./reminder.js";
+export { type CompactionModelRun, collectSummary, cancelledSummary } from "./summary-run.js";

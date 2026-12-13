@@ -131,6 +131,38 @@ describe("提醒确定性地出现在下一轮", () => {
     }
   }, 40_000);
 
+  it.each([
+    { count: 19, expected: [8, 16, 19] },
+    { count: 7, limit: 3, expected: [3, 6, 7] },
+    { count: 64, limit: Infinity, expected: [64, 64, 64] },
+    { count: 7, limit: 0, expected: [0, 0, 0] },
+  ])("提醒只消费实际附上的部分 $count / $limit", async ({ count, limit, expected }) => {
+    const sent: string[] = [];
+    const runtime = await createRuntime({
+      app: APP, preset: "local-agent",
+      host: watched(createMemoryHost({ script: { turns: [READS, READS, READS, says("done")] }, files: { "a.ts": "x" } }), sent),
+      network: { model: true }, posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+      ...(limit !== undefined && { config: { context: { reminders: { maxCount: limit, maxTotalChars: Infinity } } } }),
+    });
+    try {
+      const ids = Array.from({ length: count }, (_, i) => "translate-" + i);
+      for (const id of ids) runtime.skills.register({ id, label: "Translate", tools: [], body: "A" });
+      const { ref: rootRef } = await runtime.workspace.authorize({ path: "/project" });
+      const { ref: credentialRef } = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+      const { run } = await runtime.startAgentRun({ session: await runtime.sessions.create(), rootRef,
+        start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions",
+          model: "m", credentialRef, messages: [{ role: "user", text: "read" }] },
+        agent: { idempotencyKey: "remind", mode: "build" } });
+      await new Promise<void>(resolve => run.subscribe(event => {
+        if (["completed", "failed", "cancelled"].includes(event.type)) resolve();
+      }));
+      const skills = sent.slice(1).map(body => Array.from(body.matchAll(/A skill is now available: (translate-\d+)\./g), match => match[1]));
+      expect(skills.map(items => items.length)).toEqual(expected);
+      expect(skills.at(-1)?.sort()).toEqual(limit === 0 ? [] : ids.sort());
+    } finally { await runtime.shutdown(); }
+  });
+
   it("**报过的不再报**", async () => {
     /*
      * 报全量的话，同一条会跟着每一次工具调用重复出现，几轮之后模型

@@ -265,7 +265,7 @@ describe("听写", () => {
       ...hear({ audio }),
       credentialRef: cred.ref,
     });
-    const walk = runtime.resources.lineageOf(heard.ref);
+    const walk = await runtime.resources.lineageOf(heard.ref);
     expect(walk.rootedInOriginal).toBe(true);
     expect(walk.chain.length).toBeGreaterThan(1);
     // `output` 不是 `preview`：它是一份新东西，不是那段音频的缩略版。

@@ -774,6 +774,26 @@ describe("公开核对与中断收口", () => {
     } finally { await runtime.shutdown(); }
   }, 20_000);
 
+  it("已读的中断问题后来丢失时保留原会话与执行编号，不能按完整记录收口", async () => {
+    const { temp, before } = await fromChild("question");
+    const host = createNodeHost({ storageRoot: join(temp, "store") });
+    const runtime = await createRuntime({ app: APP, host, preset: "local-agent" });
+    const session = before.session as { kind: "session"; id: string; revision: number };
+    try {
+      const other = await runtime.sessions.create();
+      const first = (await runtime.sessions.inspectRecovery(session)).runs[0]!;
+      const key = { kind: APP.appId + "~pendings", id: first.questions[0]!.ref.id };
+      const row = (await host.storage.get(key))!;
+      await host.storage.remove({ ...key, expectedVersion: row.version });
+      const current = (await runtime.sessions.inspectRecovery(session)).runs[0]!;
+      expect(current.canClose).toBe(false);
+      expect((await runtime.effects.readRecovery({ session: session.id })).unavailable)
+        .toContainEqual(expect.objectContaining({ id: key.id, session: session.id, run: first.ref.id }));
+      expect((await runtime.effects.readRecovery({ session: other.ref.id })).unavailable).toEqual([]);
+      await expect(runtime.sessions.recoverRun(session, first.ref, first.version)).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+    } finally { await runtime.shutdown(); }
+  }, 20_000);
+
   it.each(["run", "wrote", "pending", "question"] as const)("%s: 原任务与实际操作保留，关闭中断不重放，重启可继续读原历史", async mode => {
     const { temp, before } = await fromChild(mode);
     let modelCalls = 0;

@@ -1,5 +1,7 @@
 # 写后检查按包里的标记认，不按工具名认：一台 Runtime 里几个包都带得了
 
+> 历史切片。当前按 [Agent 的写后检查合同](../../packages/sdk/src/agent/README.md) 使用 `resolveCheck`。旧开关、工具、标记和 JSON 协议均已退役，审查键和回执键保留。
+
 > 状态：工程通过（2026-10-19）。不进队列：消费 App（Molis Work）写后检查的前置一刀，接着 [`after-write-check-key.md`](./after-write-check-key.md)。
 
 ## 完成后能做什么

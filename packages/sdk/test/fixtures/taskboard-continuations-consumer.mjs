@@ -44,7 +44,7 @@ try {
     await runtime.boards.transition({ ref, nodeId: node, to: "running" });
     const { wait } = await runtime.waits.arm({ session: me, by: "app", reason: `${on} done`, arrangement: {
       scope: { board: ref.id, node, generation: 1 }, on: [{ kind: "node", board: ref.id, node: on }], mode: "all", until: "success",
-      onFailure: "block", onEarlyContinue: "keep", deadlineMs: Date.now() + 60_000, autoContinue: true } }, Date.now());
+      onFailure: "block", onEarlyContinue: "keep", deadlineMs: Date.now() + 60_000, autoContinue: true } });
     await runtime.boards.transition({ ref, nodeId: node, to: "waiting" });
     return wait;
   };
@@ -62,7 +62,7 @@ try {
   // Going on early: eligible at once, the App is asked; the run it answers with is the step's continuation.
   answer = { run: { kind: "run", id: "app-run-1", revision: 1 } };
   const wait = await arm("q", "d");
-  const went = await runtime.waits.continueEarly(wait.ref.id, Date.now(), "enough");
+  const went = await runtime.waits.continueEarly(wait.ref.id, "enough");
   assert.equal(went.state, "cancelled");
   assert.equal(went.continued, true);
   await until(() => step("q").continuation?.state === "started", "the continuation being started");

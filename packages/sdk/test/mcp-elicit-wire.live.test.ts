@@ -1,3 +1,4 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -6,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
 import { callOverStdio, openMcpStdio } from "../src/mcp/plugin/stdio.js";
 import {
-  createRuntime,
   elicitReplyFrom,
   elicitToPending,
   type ElicitReply,
@@ -40,7 +40,7 @@ async function connected(answer: "accept" | "decline" | "none"): Promise<{
   readonly asked: ElicitRequest[];
 }> {
   const host = createNodeHost({ storageRoot: store });
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host,
     preset: "local-agent",
@@ -59,19 +59,15 @@ async function connected(answer: "accept" | "decline" | "none"): Promise<{
           onElicit: async (request: ElicitRequest): Promise<ElicitReply> => {
             asked.push(request);
             // **进的是同一个等人账本**，不是这一层自己弹一个问题。
-            const pending = await runtime.effects.pendings.open(
+            const pending = await effectOwner(runtime).pendings.open(
               elicitToPending(request, 60_000),
               await runtime.readClock(),
             );
             if (answer === "decline") {
-              await runtime.effects.pendings.cancel(pending.ref);
+              await effectOwner(runtime).pendings.cancel(pending.ref);
               return { action: "decline" };
             }
-            const outcome = await runtime.effects.pendings.answer(
-              pending.ref,
-              { kind: "questionnaire", answers: [{ question: 0, indexes: [1] }] },
-              await runtime.readClock(),
-            );
+            const outcome = await runtime.effects.answer(pending.ref, { kind: "questionnaire", answers: [{ question: 0, indexes: [1] }] });
             return elicitReplyFrom(request, outcome.picked ?? []);
           },
         }),
@@ -91,7 +87,7 @@ async function connectedRuntime(
   readonly runtime: Runtime;
   readonly rootRef: Awaited<ReturnType<Runtime["workspace"]["authorize"]>>["ref"];
 }> {
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host: createNodeHost({ storageRoot: store }),
     preset: "local-agent",
@@ -197,15 +193,11 @@ describe("对方发起的征求真的走得通", () => {
     const { runtime, rootRef } = await connectedRuntime(async (request) => {
       asked.push(request);
       // **进的是同一个等人账本**，和上面那几条同一套实体、同一套终态。
-      const pending = await runtime.effects.pendings.open(
+      const pending = await effectOwner(runtime).pendings.open(
         elicitToPending(request, 60_000),
         await runtime.readClock(),
       );
-      const outcome = await runtime.effects.pendings.answer(
-        pending.ref,
-        { kind: "questionnaire", answers: [{ question: 0, indexes: [1] }] },
-        await runtime.readClock(),
-      );
+      const outcome = await runtime.effects.answer(pending.ref, { kind: "questionnaire", answers: [{ question: 0, indexes: [1] }] });
       // 回给对方的值**来自准备时冻住的那份选项**，不是界面送回来的字符串。
       return elicitReplyFrom(request, outcome.picked ?? []);
     });

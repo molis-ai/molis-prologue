@@ -12,6 +12,9 @@ export interface TauriIpc {
   Channel: new () => { onmessage: ((message: unknown) => void) | null };
 }
 
+// Execution and immediate cancellation can enter this loader in the same tick.
+// Share only the in-flight import, not the Host, credentials or capability check.
+let loading: Promise<TauriIpc> | undefined;
 export async function ipc(): Promise<TauriIpc> {
   const internals = (globalThis as { __TAURI_INTERNALS__?: { invoke?: unknown } }).__TAURI_INTERNALS__;
   if (internals?.invoke === undefined) {
@@ -20,10 +23,8 @@ export async function ipc(): Promise<TauriIpc> {
       "Tauri Host is not available. This build must run inside the desktop window, not a browser tab.",
     );
   }
-  const mod = (await import("@tauri-apps/api/core")) as {
-    invoke: TauriIpc["invoke"];
-    Channel: TauriIpc["Channel"];
-  };
+  loading ??= import("@tauri-apps/api/core").finally(() => { loading = undefined; });
+  const mod = await loading;
   return { invoke: mod.invoke, Channel: mod.Channel };
 }
 

@@ -3,7 +3,7 @@ import { createPrologueError } from "../../kernel/core/index.js";
 import { boundedTurns } from "./budget.js";
 import type { NetworkAllowance } from "../../host/core/index.js";
 import { freezeReferenceKinds, type Posture, type QuestionnaireLimits, type SandboxPosture } from "../../effect-policy/core/index.js";
-import type { ResourceBinding } from "../../model/core/index.js";
+import { validMoney, type ResourceBinding } from "../../model/core/index.js";
 import { hasMemoryScene } from "../../character/core/index.js";
 import { assertMemoryMeta, freezeMemoryFacts, type MemoryCallerContext, type MemoryScope, type MemoryRecallReference } from "../../memory/core/index.js";
 import {
@@ -174,6 +174,23 @@ export function freezeMemoryFilter(filter: NonNullable<NonNullable<AgentStartInp
   return Object.freeze({ namespace: Object.freeze([...new Set(values as readonly (string | null)[])]) });
 }
 
+function snapshotFacts(memory: NonNullable<AgentStartInput["memory"]>): MemoryCallerContext["facts"] {
+  const facts = Object.getOwnPropertyDescriptor(memory, "facts");
+  if (!facts) return undefined;
+  if (!("value" in facts) || !facts.enumerable) throw createPrologueError("AGENT_START_INVALID", "memory.facts must be plain data.");
+  try { return freezeMemoryFacts(facts.value as MemoryCallerContext["facts"]); }
+  catch { throw createPrologueError("AGENT_START_INVALID", "memory.facts must contain bounded applicability identifiers."); }
+}
+
+/** Hold the declaration before waiting. Resolve permissions against current authorities at admission. */
+export function snapshotAgentRequest(input: AgentStartInput): AgentStartInput {
+  const { memory, ...options } = input;
+  if (!memory) return structuredClone(input);
+  const facts = snapshotFacts(memory);
+  const { facts: _facts, ...recipe } = memory;
+  return { ...structuredClone(options), memory: { ...structuredClone(recipe), ...(facts && { facts }) } };
+}
+
 /** 记忆怎么挑，冻进这一次的事实（和指纹）。形状不对直接失败，不静默丢。 */
 function freezeMemoryChoice(memory: AgentStartInput["memory"]): {
   readonly consumer?: string;
@@ -193,12 +210,8 @@ function freezeMemoryChoice(memory: AgentStartInput["memory"]): {
 } {
   if (memory === undefined) return {};
   const out: { consumer?: string; currentScene?: string; facts?: MemoryCallerContext["facts"]; readMode?: "explicit" | "task"; resident?: readonly MemoryRecallReference[]; task?: boolean; taskText?: string; skip?: boolean; addressable?: boolean; pinned?: readonly ExactRef<"memory">[]; scopes?: readonly { scope: MemoryScope; owner: string }[]; filter?: FrozenMemoryFilter; budgetChars?: number; budgetTokens?: number } = {};
-  const facts = Object.getOwnPropertyDescriptor(memory, "facts");
-  if (facts !== undefined) {
-    if (!("value" in facts) || !facts.enumerable) throw createPrologueError("AGENT_START_INVALID", "memory.facts must be plain data.");
-    try { out.facts = freezeMemoryFacts(facts.value as MemoryCallerContext["facts"]); }
-    catch { throw createPrologueError("AGENT_START_INVALID", "memory.facts must contain bounded applicability identifiers."); }
-  }
+  const facts = snapshotFacts(memory);
+  if (facts !== undefined) out.facts = facts;
   const composed = memory.resident !== undefined || memory.task !== undefined;
   if (composed && (memory.pinned !== undefined || memory.readMode !== undefined)) {
     throw createPrologueError("AGENT_START_INVALID", "A composed memory recipe cannot also use pinned or readMode.");
@@ -312,7 +325,8 @@ function narrowNames(
   if (wanted === undefined) {
     return undefined;
   }
-  const missing = wanted.filter((name) => !ceiling.includes(name));
+  const available = new Set(ceiling);
+  const missing = wanted.filter(name => !available.has(name));
   if (missing.length > 0) {
     throw createPrologueError(
       code,
@@ -366,6 +380,8 @@ export interface FrozenStart {
   readonly mcpConnections: readonly string[] | undefined;
   /** 这一跑自己的对象种类名单。**只有给了才出现**，没给时开始指纹与原来相同。 */
   readonly askUserReferenceKinds?: readonly Readonly<{ kind: string; title: string }>[];
+  /** Exact registrations for this Run's source names, independent of the ready index version. */
+  readonly mountedSourceRefs?: readonly ExactRef<"source">[];
   /** 挂上的资料源和资产。**没挂的这一轮看不见。** */
   readonly mount: {
     readonly sources: readonly string[];
@@ -645,7 +661,7 @@ export function freezeStart(input: {
   const mode: AgentMode = readAgentMode(start.mode ?? (input.planFirst === true || sandbox === "read-only" ? "read-only" : "build"));
   const limits = resolveModeLimits({
     mode,
-    posture: input.posture,
+    posture: { ...input.posture, sandbox },
     assembled: input.assembled,
     ...(input.diagnosticCommands === undefined
       ? {}
@@ -675,6 +691,9 @@ export function freezeStart(input: {
   }
 
   const textResources = freezeTextResourceBindings(start.mount?.textResources);
+  if (start.budget?.maxCost !== undefined && !validMoney(start.budget.maxCost)) {
+    throw createPrologueError("AGENT_START_INVALID", "budget.maxCost needs a non-negative amount and a currency.");
+  }
   const referenceKinds = start.askUserReferenceKinds === undefined ? undefined
     : input.referenceQuestions !== true
       ? (() => { throw createPrologueError("AGENT_START_INVALID", 'askUserReferenceKinds needs this Runtime to ask "reference" questions (config.tool.askUserQuestionTypes).'); })()
@@ -720,7 +739,7 @@ export function freezeStart(input: {
     workingDirectory,
     maxTurns: boundedTurns(start.budget?.maxTurns, input.defaultMaxTurns),
     maxTokens: start.budget?.maxTokens,
-    maxCost: start.budget?.maxCost,
+    maxCost: start.budget?.maxCost && Object.freeze({ ...start.budget.maxCost }),
     maxWallClockMs: start.budget?.maxWallClockMs ?? input.defaultWallClockMs,
     maxToolCalls: start.budget?.maxToolCalls,
     ...(input.subagentWorkspaces === undefined

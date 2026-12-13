@@ -1,3 +1,4 @@
+import { createPatternExecutor } from "../src/host/plugin/pattern-runner.js";
 import { describe, expect, it, vi } from "vitest";
 import { createBackgroundRegistry, createWaitRegistry, DEFAULT_EXTERNAL_LIMITS, describeWait, judgeWait, type BackgroundTask, type WaitArrangement, type WaitCondition } from "../src/orchestration/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
@@ -24,9 +25,9 @@ function fakeHost() {
     },
   };
 }
-const memoryStore = <T>() => {
+const memoryStore = <T>(beforeWrite?: (row: T) => void) => {
   const rows = new Map<string, T>();
-  return { rows, store: { put: async (row: { id: string; value: T }) => { rows.set(row.id, row.value); }, list: async () => [...rows.values()].map((value) => ({ value })) } as never };
+  return { rows, store: { put: async (row: { id: string; value: T }) => { beforeWrite?.(row.value); rows.set(row.id, row.value); return { at: 1 }; }, list: async () => [...rows.values()].map((value) => ({ value, at: 1 })) } as never };
 };
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 let clock = 1_000;
@@ -35,13 +36,13 @@ const now = async () => clock;
 describe("后台命令属于会话：有上限、能等、能停、跨重启", () => {
   it("每个会话同时有上限；等它结束不用问；按字样等输出；超时和打断都说清楚；停掉记为 stopped", async () => {
     const fake = fakeHost(), kept = memoryStore<unknown>();
-    const registry = createBackgroundRegistry({ host: fake.host, now, limits: { outliveRun: true, maxPerSession: 2 }, store: kept.store });
+    const registry = createBackgroundRegistry({ patterns: createPatternExecutor(5000), host: fake.host, now, limits: { outliveRun: true, maxPerSession: 2 }, store: kept.store });
     const a = mintRef("session", "a"), b = mintRef("session", "b");
     const events: string[] = [];
     registry.subscribe((event) => events.push(`${event.type}:${event.task.id}:${event.task.state}`));
-    for (const id of ["c1", "c2"]) { fake.add(id); registry.admit(a); registry.started({ id, session: a, summary: `sh ${id}` }, clock); }
+    for (const id of ["c1", "c2"]) { fake.add(id); registry.admit(a)(); registry.started({ id, session: a, summary: `sh ${id}` }, clock); }
     expect(() => registry.admit(a)).toThrow(/at most 2/);
-    registry.admit(b);
+    registry.admit(b)();
     // Waiting for an end: nothing asks in the meantime, and the end answers it.
     const ending = registry.wait({ ids: ["c1"], until: "exit", timeoutMs: 5_000 });
     fake.commands.get("c1")!.stdout = "all tests passed\n";
@@ -50,7 +51,7 @@ describe("后台命令属于会话：有上限、能等、能停、跨重启", (
     expect(ended.changed.map((one) => [one.task.id, one.task.state, one.task.exitCode])).toEqual([["c1", "succeeded", 0]]);
     // An ended command answers at once, and frees its place.
     expect((await registry.wait({ ids: ["c1"], until: "exit", timeoutMs: 5_000 })).changed[0]!.task.state).toBe("succeeded");
-    fake.add("c3"); registry.admit(a); registry.started({ id: "c3", session: a, summary: "sh dev" }, clock);
+    fake.add("c3"); registry.admit(a)(); registry.started({ id: "c3", session: a, summary: "sh dev" }, clock);
     // Waiting for a line: only a matching one counts.
     const ready = registry.wait({ ids: ["c3"], until: "output", match: /READY on \d+/, timeoutMs: 5_000 });
     fake.commands.get("c3")!.stdout += "compiling…\n";
@@ -77,7 +78,7 @@ describe("后台命令属于会话：有上限、能等、能停、跨重启", (
     await registry.flush();
     // A new process knows every command and how it ended; one recorded running is cut off.
     (kept.rows.get("c3") as { state: string }).state = "running";
-    const again = createBackgroundRegistry({ host: fakeHost().host, now, store: kept.store });
+    const again = createBackgroundRegistry({ patterns: createPatternExecutor(5000), host: fakeHost().host, now, store: kept.store });
     await again.hydrate(3_000);
     expect(again.list({ session: "a" }).map((task: BackgroundTask) => [task.id, task.state])).toEqual([["c1", "succeeded"], ["c2", "stopped"], ["c3", "interrupted"]]);
     expect(again.get("c3")!.endedAtMs).toBe(3_000);
@@ -85,37 +86,107 @@ describe("后台命令属于会话：有上限、能等、能停、跨重启", (
 });
 
 describe("后台命令的上限可配：默认放宽，不成数的回默认，超长输出留最新一段", () => {
-  it("默认一个会话 16 条；看一眼（peek）既看 stdout 也看 stderr；交回的输出按配置留尾巴", async () => {
+  it("进程退出后读钟失败也归还会话额度，保留真实回执，不补写时间", async () => {
     const fake = fakeHost();
-    const roomy = createBackgroundRegistry({ host: fake.host, now });
+    const kept = memoryStore<unknown>();
+    const session = mintRef("session", "s");
+    const registry = createBackgroundRegistry({
+      patterns: createPatternExecutor(5000), host: fake.host, now: async () => { throw new Error("clock unavailable"); },
+      limits: { maxPerSession: 1, outliveRun: true }, store: kept.store,
+    });
+    const task = fake.add("job");
+    registry.started({ id: "job", session, summary: "work" }, clock);
+    expect(() => registry.admit(session)).toThrow(/at most 1/);
+    task.end({ exitCode: 7, cancelled: false, timedOut: false });
+    await tick();
+    await registry.flush();
+    expect(registry.get("job")).toMatchObject({ state: "failed", exitCode: 7 });
+    expect(registry.takeEnded(session.id)).toHaveLength(1);
+    expect(kept.rows.get("job")).toMatchObject({ state: "failed", exitCode: 7 });
+    expect(kept.rows.get("job")).not.toHaveProperty("endedAtMs");
+    registry.admit(session)();
+    registry.close(clock);
+  });
+
+  it("启动占用额度，启动失败归还，不能以重复释放放行更多命令，重启不占用", async () => {
+    const fake = fakeHost();
+    const store = memoryStore<unknown>().store;
+    const create = () => createBackgroundRegistry({
+      patterns: createPatternExecutor(5000), host: fake.host, now, store, limits: { maxPerSession: 1, outliveRun: true },
+    });
+    const registry = create();
     const a = mintRef("session", "a");
-    for (let i = 0; i < 16; i += 1) { fake.add(`d${String(i)}`); roomy.admit(a); roomy.started({ id: `d${String(i)}`, session: a, summary: "sh" }, clock); }
-    expect(() => roomy.admit(a)).toThrow(/at most 16/);
+    const abort = registry.admit(a);
+    expect(() => registry.admit(a)).toThrow(/at most 1/);
+    registry.admit(mintRef("session", "b"))();
+    abort();
+    const release = registry.admit(a);
+    abort();
+    expect(() => registry.admit(a)).toThrow(/at most 1/);
+    fake.add("job");
+    release();
+    registry.started({ id: "job", session: a, summary: "sh" }, clock);
+    release();
+    expect(() => registry.admit(a)).toThrow(/at most 1/);
+    await registry.flush();
+    const again = create();
+    await again.hydrate(clock + 1);
+    expect(again.get("job")?.state).toBe("interrupted");
+    again.admit(a)();
+    again.close(clock + 2);
+    registry.close(clock + 2);
+    expect(() => registry.admit(a)).toThrow();
+    expect(() => registry.started({ id: "late", session: a, summary: "sh" }, clock + 3)).toThrow();
+    expect(registry.get("late")).toBeUndefined();
+  });
+
+  it("默认不限制后台命令数；看一眼（peek）既看 stdout 也看 stderr；交回的输出按配置留尾巴", async () => {
+    const fake = fakeHost();
+    const roomy = createBackgroundRegistry({ patterns: createPatternExecutor(5000), host: fake.host, now });
+    const a = mintRef("session", "a");
+    for (let i = 0; i < 33; i += 1) { fake.add(`d${String(i)}`); roomy.admit(a)(); roomy.started({ id: `d${String(i)}`, session: a, summary: "sh" }, clock); }
+    expect(roomy.list({ session: a.id, running: true })).toHaveLength(33);
     // A failing build prints its error on stderr: a look at the command sees it, and a match finds it there.
     fake.commands.get("d0")!.stdout = "compiling…\n";
     fake.commands.get("d0")!.stderr = "error TS2322: bad type\n";
     expect(await roomy.peek("d0", 0, /error TS\d+/)).toMatchObject({ matched: "error TS2322: bad type", text: expect.stringContaining("compiling…") });
     expect(await roomy.peek("d0", 0, /error TS\d+/)).toMatchObject({ text: expect.stringContaining("error TS2322") });
 
-    const tight = createBackgroundRegistry({ host: fake.host, now, limits: { outliveRun: false, maxPerSession: 1.7, maxWaitOutputChars: 8 } });
-    fake.add("t1"); tight.admit(a); tight.started({ id: "t1", session: a, summary: "sh" }, clock);
+    const tight = createBackgroundRegistry({ patterns: createPatternExecutor(5000), host: fake.host, now, limits: { outliveRun: false, maxPerSession: 1.7, maxWaitOutputChars: 8 } });
+    fake.add("t1"); tight.admit(a)(); tight.started({ id: "t1", session: a, summary: "sh" }, clock);
     expect(() => tight.admit(a)).toThrow(/at most 1\)/);
     fake.commands.get("t1")!.stdout = "0123456789abcdef";
     expect((await tight.peek("t1", 0))?.text).toBe("…89abcdef");
 
-    const nonsense = createBackgroundRegistry({ host: fake.host, now, limits: { outliveRun: false, maxPerSession: Number.POSITIVE_INFINITY, maxWaitOutputChars: -3 } });
+    const nonsense = createBackgroundRegistry({ patterns: createPatternExecutor(5000), host: fake.host, now, limits: { outliveRun: false, maxPerSession: Number.POSITIVE_INFINITY, maxWaitOutputChars: -3 } });
     for (let i = 0; i < 16; i += 1) nonsense.started({ id: `d${String(i)}`, session: a, summary: "sh" }, clock);
-    expect(() => nonsense.admit(a)).toThrow(/at most 16/);
+    expect(() => nonsense.admit(a)()).not.toThrow();
     fake.commands.get("t1")!.stdout = "x".repeat(40_000);
     nonsense.started({ id: "t1", session: mintRef("session", "b"), summary: "sh" }, clock);
     expect((await nonsense.peek("t1", 0))?.text).toHaveLength(32_001);
   });
 });
 
+it("合法分组可重复，App 给的标志保留且不修改其 lastIndex", async () => {
+  const fake = fakeHost();
+  const registry = createBackgroundRegistry({ patterns: createPatternExecutor(5000), host: fake.host, now });
+  const one = fake.add("pattern");
+  registry.started({ id: "pattern", session: mintRef("session", "p"), summary: "build" }, clock);
+  one.stdout = "no\nReady12READY34\n";
+  const match = /^(?:ready\d+)+$/gi;
+  match.lastIndex = 4;
+  try {
+    expect(await registry.peek("pattern", 0, match)).toMatchObject({ matched: "Ready12READY34" });
+    const found = await registry.wait({ ids: ["pattern"], until: "output", match, timeoutMs: 5000 });
+    expect(found.changed[0]?.output?.matched).toBe("Ready12READY34");
+    expect(match.lastIndex).toBe(4);
+  } finally { registry.close(clock); }
+});
+
 describe("stderr 有自己的起点：给了游标的等待，旧 stderr 不算新输出", () => {
   it("进程内等待、查看与停泊等待都只看起点之后的 stderr；窗口滑动后位置不漂", async () => {
     const fake = fakeHost();
-    const registry = createBackgroundRegistry({ host: fake.host, now });
+    const registry = createBackgroundRegistry({ patterns: createPatternExecutor(5000), host: fake.host, now });
     const a = mintRef("session", "a");
     const one = fake.add("c"); registry.started({ id: "c", session: a, summary: "sh build" }, clock);
     one.stdout = "line1\n"; one.stderr = "error: old\n";
@@ -123,7 +194,7 @@ describe("stderr 有自己的起点：给了游标的等待，旧 stderr 不算�
     const quiet = await registry.wait({ ids: ["c"], until: "output", match: /error/, cursor: 6, timeoutMs: 50 });
     expect([quiet.timedOut, quiet.changed]).toEqual([true, []]);
     // Without a cursor everything counts, stderr too (as before).
-    expect((await registry.wait({ ids: ["c"], until: "output", match: /error/, timeoutMs: 50 })).changed[0]?.output?.matched).toBe("error: old");
+    expect((await registry.wait({ ids: ["c"], until: "output", match: /error/, timeoutMs: 5000 })).changed[0]?.output?.matched).toBe("error: old");
     // peek: from a stderr position handed back by an earlier look, only what came after.
     const mark = (await registry.peek("c", 6))!.errCursor;
     expect(mark).toBe(new TextEncoder().encode("error: old\n").length);
@@ -132,19 +203,22 @@ describe("stderr 有自己的起点：给了游标的等待，旧 stderr 不算�
     expect((await registry.peek("c", 6, /error/, mark))?.matched).toBe("error: new");
 
     // A parked wait registered with a stdout cursor records where stderr stood: old stderr does not satisfy it.
+    const commandOutput = vi.fn(registry.peek.bind(registry));
     const waits = createWaitRegistry({
+      onCommandExitObserved: registry.acknowledgeExit,
       newId: () => "w-err", now, limits: { maxDeadlineMs: 600_000, maxConditions: 4, maxReasonChars: 200, autoContinue: true, external: DEFAULT_EXTERNAL_LIMITS },
-      board: { arm: async () => undefined, settle: async () => undefined, cancelStep: async () => undefined },
+      board: { arm: async () => undefined, settle: async () => undefined, prepareStepCancellation: () => async () => undefined },
       sources: {
-        command: (id) => registry.get(id), commandOutput: (id, cursor, match, errCursor) => registry.peek(id, cursor, match, errCursor),
+        command: (id) => registry.get(id), commandOutput,
         envelope: () => undefined, replyTo: () => undefined, node: () => undefined, pending: () => undefined, holds: () => true,
       },
     });
     const armed = await waits.arm({ session: a, by: "app", reason: "等新报错", arrangement: {
-      scope: { board: "p", node: "s", generation: 1 }, on: [{ kind: "command", task: "c", until: "output", match: "error", cursor: 6 }],
+      scope: { board: "p", node: "s", generation: 1 }, on: [{ kind: "command", task: "c", until: "output", match: "(?:err[o]+r)+", cursor: 6 }],
       mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep", deadlineMs: clock + 60_000, autoContinue: true,
     } }, clock);
     expect(armed.wait.state).toBe("waiting");
+    expect(commandOutput).toHaveBeenCalledTimes(1);
     expect(armed.wait.on[0]).toMatchObject({ errCursor: new TextEncoder().encode("error: old\nerror: new\n").length });
     await waits.check(clock);
     expect(waits.get("w-err")?.state).toBe("waiting");
@@ -156,14 +230,21 @@ describe("stderr 有自己的起点：给了游标的等待，旧 stderr 不算�
     expect(waits.get("w-err")?.state).toBe("waiting");
     one.stderr += "error: fresh\n";
     await waits.check(clock);
+    expect(waits.get("w-err")?.observations[0]?.fact).toBe("command-output");
     expect(waits.get("w-err")).toMatchObject({ state: "satisfied", observations: [{ status: "satisfied", note: "matched: error: fresh" }] });
+    one.end({ exitCode: 22, timedOut: false, cancelled: false });
+    await registry.wait({ ids: ["c"], until: "exit", timeoutMs: 5_000 });
+    expect(registry.takeEnded("other")).toEqual([]);
+    expect(registry.takeEnded(a.id)).toMatchObject([{ id: "c", state: "failed", exitCode: 22 }]);
+    expect(registry.takeEnded(a.id)).toEqual([]);
+    expect(registry.get("c")?.exitCode).toBe(22);
     waits.close();
   });
 });
 
 describe("等待（统一协作合同）：步骤上的一组条件、四态观察、按组判定，等待是结果的权威", () => {
   type Seen = { state: "open" | "settled" | "expired" | "cancelled"; kind: string; session?: string; denied?: true };
-  const setup = () => {
+  const setup = (onRead?: (id: string) => Promise<void>) => {
     const tasks = new Map<string, BackgroundTask>(), envelopes = new Map<string, { state: string; from: string; to: string }>();
     const replies = new Map<string, { id: string; atMs?: number }>();
     const nodes = new Map<string, { state: "running" | "succeeded" | "failed" | "cancelled" | "needs-reconciliation" | "waiting"; holder?: string; endedAtMs?: number }>();
@@ -180,8 +261,8 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
     /** Waits whose step no longer holds them (handed over, or arming another). */
     const dropped = new Set<string>();
     let n = 0;
-    const make = (store = kept.store) => createWaitRegistry({
-      newId: () => `w${String(++n)}`, now, store,
+    const make = (store = kept.store, readClock = now) => createWaitRegistry({
+      newId: () => `w${String(++n)}`, now: readClock, store,
       limits: { maxDeadlineMs: 10_000, maxConditions: 3, maxReasonChars: 200, autoContinue: true, external: DEFAULT_EXTERNAL_LIMITS },
       board: {
         arm: async ({ scope, wait }) => {
@@ -189,15 +270,16 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
           board.push(`arm ${scope.board}/${scope.node} ${wait.id}`);
         },
         settle: async ({ board: id, node, wait, outcome, onFailure }) => { board.push(`settle ${id}/${node} ${wait.id} ${outcome} ${onFailure}`); },
-        cancelStep: async ({ board: id, node }) => { board.push(`cancel ${id}/${node}`); },
+        prepareStepCancellation: ({ board: id, node }) => async () => { board.push(`cancel ${id}/${node}`); },
       },
       sources: {
         command: (id) => tasks.get(id),
         commandOutput: async (id, cursor, match) => {
+          await onRead?.(id);
           peeked.push(id);
           const text = (output.get(id) ?? "").slice(cursor);
           const line = match === undefined ? (text ? "" : undefined) : text.split("\n").find((one) => match.test(one));
-          return { text, cursor: (output.get(id) ?? "").length, ...(line === undefined ? {} : { matched: line }) };
+          return { text, cursor: (output.get(id) ?? "").length, errCursor: 0, ...(line === undefined ? {} : { matched: line }) };
         },
         envelope: (id) => envelopes.get(id),
         replyTo: (id) => replies.get(id),
@@ -218,6 +300,333 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
     });
     return { tasks, envelopes, replies, nodes, questions, output, related, unreadable, peeked, kept, board, make, task, arrangement, dropped, failArm: (on: boolean) => { failBoardArm = on; } };
   };
+
+  it.each(["initial", "cursor", "restart"] as const)("任一命令成功即可结算，不被旁路慢读阻塞 %s", async phase => {
+    const slow = Promise.withResolvers<void>();
+    let checking = phase !== "restart";
+    const world = setup(async id => { if (id === "slow" && checking) await slow.promise; });
+    for (const id of ["slow", "fast"]) world.task(id, "running");
+    const ready = () => world.output.set("fast", "READY\n");
+    if (checking) ready();
+    let waits = world.make();
+    try {
+      const arrangement = world.arrangement(["slow", "fast"].map(task => ({
+        kind: "command" as const, task, until: "output" as const, match: "^READY$",
+        ...(phase === "cursor" ? { cursor: 0 } : {}),
+      })), { mode: "any" });
+      const run = async () => {
+        const armed = await waits.arm({ session: mintRef("session", "a"), reason: "ready", arrangement }, clock);
+        if (phase === "restart") {
+          expect(armed.wait.state).toBe("waiting");
+          waits.close();
+          waits = world.make();
+          await waits.hydrate();
+          checking = true;
+          ready();
+          await waits.check(clock);
+        }
+        return waits.get(armed.wait.ref.id);
+      };
+      const outcome = await Promise.race([run(), new Promise(resolve => setImmediate(() => resolve("blocked")))]);
+      expect(outcome).toMatchObject({ state: "satisfied", observations: [
+        { status: "pending" }, { status: "satisfied", fact: "command-output" },
+      ] });
+      const committed = structuredClone(outcome);
+      const effects = [...world.board];
+      world.output.set("slow", "READY\n");
+      slow.resolve();
+      await tick();
+      await waits.check(clock);
+      expect(waits.get((committed as { ref: { id: string } }).ref.id)).toEqual(committed);
+      expect(world.board).toEqual(effects);
+    } finally { slow.resolve(); waits.close(); }
+  });
+
+  it("未完成的全部等待在关闭前不会误判，关闭能结束在途读取", async () => {
+    const slow = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
+    const world = setup(async id => { if (id === "slow") { entered.resolve(); await slow.promise; } });
+    for (const id of ["fast", "slow"]) world.task(id, "running");
+    world.output.set("fast", "READY");
+    const waits = world.make();
+    const arrangement = world.arrangement(["fast", "slow"].map(task => ({
+      kind: "command" as const, task, until: "output" as const, match: "READY",
+    })));
+    try {
+      const result = waits.arm({ session: mintRef("session", "a"), arrangement, reason: "all" }, clock);
+      await entered.promise;
+      await tick();
+      expect(world.board).toHaveLength(1);
+      waits.close();
+      await expect(result).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
+      slow.resolve();
+      await tick();
+      expect(world.board).toHaveLength(1);
+    } finally { slow.resolve(); waits.close(); }
+  });
+
+  it.each(["any", "all"] as const)("未命中的 %s 读取不会拖过调用者的截止", async mode => {
+    const slow = Promise.withResolvers<void>();
+    const world = setup(async id => { if (id === "slow") await slow.promise; });
+    for (const id of ["slow", "other"]) world.task(id, "running");
+    vi.useFakeTimers({ now: clock });
+    const waits = world.make(undefined, async () => Date.now());
+    try {
+      const arrangement = world.arrangement(["slow", "other"].map(task => ({
+        kind: "command" as const, task, until: "output" as const, match: "READY",
+      })), { mode, deadlineMs: clock + 5 });
+      const pending = waits.arm({ session: mintRef("session", "a"), reason: "deadline", arrangement }, clock);
+      await vi.advanceTimersByTimeAsync(6);
+      const result = await Promise.race([pending, Promise.resolve(undefined)]);
+      slow.resolve();
+      const armed = await pending;
+      expect(result?.wait.state).toBe("expired");
+      world.output.set("slow", "READY");
+      await vi.advanceTimersByTimeAsync(5);
+      expect(waits.get(armed.wait.ref.id)?.state).toBe("expired");
+    } finally { slow.resolve(); waits.close(); vi.useRealTimers(); }
+  });
+
+  it.each(["frozen", "unavailable"])("物理定时器只中断慢读，不能替 Host 判定过期 %s", async mode => {
+    vi.useFakeTimers({ now: clock });
+    const slow = Promise.withResolvers<void>();
+    const world = setup(async () => { await slow.promise; });
+    world.task("slow", "running");
+    let recovered = false;
+    const waits = world.make(undefined, async () => {
+      if (!recovered && mode === "unavailable") throw new Error("clock down");
+      return recovered ? clock + 60 : clock;
+    });
+    try {
+      const arrangement = world.arrangement([{ kind: "command", task: "slow", until: "output" }], { deadlineMs: clock + 5 });
+      const pending = waits.arm({ session: mintRef("session", "a"), reason: "deadline", arrangement }, clock);
+      await vi.advanceTimersByTimeAsync(6);
+      const { wait } = await pending;
+      expect(wait.state).toBe("waiting");
+      expect(world.kept.rows.get(wait.ref.id)).toMatchObject({ state: "waiting" });
+      recovered = true;
+      await vi.advanceTimersByTimeAsync(1001);
+      expect(waits.get(wait.ref.id)).toMatchObject({ state: "expired", settledAtMs: clock + 60 });
+    } finally { slow.resolve(); waits.close(); vi.useRealTimers(); }
+  });
+
+  it("没有截止时取消也能停止卡住的复查，迟到命中无权继续", async () => {
+    const slow = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
+    let blocked = false;
+    const world = setup(async () => { if (blocked) { entered.resolve(); await slow.promise; } });
+    world.task("slow", "running");
+    const waits = world.make();
+    try {
+      const armed = await waits.arm({ session: mintRef("session", "a"), reason: "cancel",
+        arrangement: world.arrangement([{ kind: "command", task: "slow", until: "output", match: "READY" }]) }, clock);
+      blocked = true;
+      const checking = waits.check(clock);
+      await entered.promise;
+      const pending = waits.cancel(armed.wait.ref.id, clock);
+      const result = await Promise.race([pending, new Promise<undefined>(resolve => setImmediate(() => resolve(undefined)))]);
+      slow.resolve();
+      await checking;
+      await pending;
+      expect(result?.state).toBe("cancelled");
+      world.output.set("slow", "READY");
+      await tick();
+      expect(waits.get(armed.wait.ref.id)?.state).toBe("cancelled");
+    } finally { slow.resolve(); waits.close(); }
+  });
+
+  it("登记时取不到输出起点，不能后移游标而漏报登记后的内容", async () => {
+    const world = setup(async () => { throw new Error("Output unavailable"); });
+    world.task("build", "running");
+    const waits = world.make();
+    try {
+      const arrangement = world.arrangement([{ kind: "command", task: "build", until: "output", cursor: 0, match: "READY" }]);
+      await expect(waits.arm({ session: mintRef("session", "a"), reason: "ready", arrangement }, clock))
+        .rejects.toMatchObject({ code: "WORKSPACE_READ_FAILED" });
+      expect(world.board).toEqual([]);
+      expect(waits.list()).toEqual([]);
+    } finally { waits.close(); }
+  });
+
+  it.each(["queued", "immediate"])("取消不会被排队复查再次挂起 %s", async phase => {
+    const slow = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
+    let checking = false, reads = 0;
+    const world = setup(async () => { if (checking) { reads++; entered.resolve(); await slow.promise; } });
+    world.task("build", "running");
+    const waits = world.make();
+    const arrangement = world.arrangement([{ kind: "command", task: "build", until: "output", match: "READY" }]);
+    try {
+      const { wait } = await waits.arm({ session: mintRef("session", "a"), reason: "wait", arrangement }, clock);
+      checking = true;
+      const first = waits.check(clock);
+      if (phase === "queued") await entered.promise;
+      const second = waits.check(clock);
+      const cancel = waits.cancel(wait.ref.id, clock);
+      const pending = Promise.all([first, second, cancel]);
+      const result = await Promise.race([pending, new Promise<undefined>(resolve => setImmediate(() => resolve(undefined)))]);
+      slow.resolve();
+      await pending;
+      expect(result?.[2].state).toBe("cancelled");
+      expect(reads).toBeLessThanOrEqual(1);
+    } finally { slow.resolve(); waits.close(); }
+  });
+
+  it("同一轮多个登记各自观察，先满足的一条可以先结算", async () => {
+    const stall = Promise.withResolvers<void>(), firstRead = Promise.withResolvers<void>();
+    let checking = false;
+    const world = setup(async id => {
+      if (checking && id === "first") { firstRead.resolve(); await stall.promise; }
+    });
+    const waits = world.make();
+    try {
+      const arm = async (task: string) => {
+        world.task(task, "running");
+        const arrangement = world.arrangement([{ kind: "command", task, until: "output", match: "READY" }], {
+          deadlineMs: clock + 1000, scope: { board: "p", node: task, generation: 1 },
+        });
+        return (await waits.arm({ session: mintRef("session", "a"), reason: "ready", arrangement }, clock)).wait;
+      };
+      const first = await arm("first"), second = await arm("second");
+      checking = true;
+      world.output.set("second", "READY\n");
+      const pass = waits.check(clock);
+      await firstRead.promise;
+      await tick();
+      const before = waits.get(second.ref.id)?.state;
+      stall.resolve();
+      await pass;
+      expect(before).toBe("satisfied");
+      expect(waits.get(first.ref.id)?.state).toBe("waiting");
+    } finally { stall.resolve(); waits.close(); }
+  });
+
+  it.each([false, true])("第一次自动复查有一条命令未返回，其他等待仍会再次唤醒，包括另有更远的截止 %s", async later => {
+    vi.useFakeTimers();
+    const stall = Promise.withResolvers<void>();
+    let checking = false, slowReads = 0, fastReads = 0;
+    const world = setup(async id => {
+      if (!checking) return;
+      if (id === "fast") { fastReads++; if (later && fastReads === 1) await tick(); }
+      else { slowReads++; await stall.promise; }
+    });
+    const waits = world.make();
+    try {
+      for (const task of ["slow", "fast"]) {
+        world.task(task, "running");
+        const arrangement = world.arrangement([{ kind: "command", task, until: "output", match: "READY" }], {
+          scope: { board: "p", node: task, generation: 1 },
+        });
+        await waits.arm({ session: mintRef("session", "a"), reason: task, arrangement }, clock);
+      }
+      if (later) {
+        world.task("third", "running");
+        await waits.arm({ session: mintRef("session", "a"), reason: "exit",
+          arrangement: world.arrangement([{ kind: "command", task: "third", until: "exit" }], {
+            scope: { board: "p", node: "third", generation: 1 }, deadlineMs: clock + 9000,
+          }) }, clock);
+      }
+      checking = true;
+      await vi.advanceTimersByTimeAsync(1010);
+      expect(fastReads).toBe(1);
+      world.output.set("fast", "READY");
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(waits.list().find(wait => wait.reason === "fast")?.state).toBe("satisfied");
+      expect(slowReads).toBe(1);
+    } finally { stall.resolve(); waits.close(); vi.useRealTimers(); }
+  });
+
+  it.each([false, true])("挂起已落盘，下一次调度取时短暂失败不改变登记结果也不漏掉后续输出，已有远期截止 %s", async later => {
+    vi.useFakeTimers({ now: clock });
+    const world = setup();
+    let unavailable = false;
+    const waits = world.make(undefined, async () => {
+      if (unavailable) throw new Error("temporary clock failure");
+      return Date.now();
+    });
+    try {
+      if (later) {
+        world.task("long", "running");
+        await waits.arm({ session: mintRef("session", "a"), reason: "long", arrangement: world.arrangement(
+          [{ kind: "command", task: "long", until: "exit" }], {
+            scope: { board: "p", node: "long", generation: 1 }, deadlineMs: clock + 9000,
+          }) }, clock);
+      }
+      unavailable = true;
+      world.task("fast", "running");
+      const arrangement = world.arrangement([{ kind: "command", task: "fast", until: "output", match: "READY" }]);
+      const { wait } = await waits.arm({ session: mintRef("session", "a"), reason: "fast", arrangement }, clock);
+      expect(wait.state).toBe("waiting");
+      await vi.advanceTimersByTimeAsync(1010);
+      unavailable = false;
+      world.output.set("fast", "READY");
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(waits.get(wait.ref.id)?.state).toBe("satisfied");
+    } finally { waits.close(); vi.useRealTimers(); }
+  });
+
+  it("旧轮慢读恢复不推迟其他等待已排好的观察，按真实经过的时间检查截止", async () => {
+    vi.useFakeTimers({ now: clock });
+    const stall = Promise.withResolvers<void>();
+    let checking = false;
+    const world = setup(async id => { if (checking && id === "slow") await stall.promise; });
+    const waits = world.make(undefined, async () => Date.now());
+    try {
+      for (const task of ["slow", "fast"]) {
+        world.task(task, "running");
+        const arrangement = world.arrangement([{ kind: "command", task, until: "output", match: "READY" }], {
+          scope: { board: "p", node: task, generation: 1 },
+          ...(task === "fast" && { deadlineMs: clock + 3100 }),
+        });
+        await waits.arm({ session: mintRef("session", "a"), reason: task, arrangement }, clock);
+      }
+      checking = true;
+      await vi.advanceTimersByTimeAsync(2900);
+      stall.resolve();
+      await vi.advanceTimersByTimeAsync(50);
+      world.output.set("fast", "READY");
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(waits.list().find(one => one.reason === "fast")).toMatchObject({ state: "satisfied", settledAtMs: clock + 3000 });
+    } finally { stall.resolve(); waits.close(); vi.useRealTimers(); }
+  });
+
+  it("截止结算写入失败会重试，存储未恢复期间不循环空转", async () => {
+    vi.useFakeTimers({ now: clock });
+    const world = setup();
+    let failedWrites = 0, busy = true;
+    const kept = memoryStore<{ state: string }>(row => {
+      if (row.state === "expired" && busy) { failedWrites++; throw new Error("disk busy"); }
+    });
+    const waits = world.make(kept.store, async () => Date.now());
+    try {
+      world.task("job", "running");
+      const arrangement = world.arrangement([{ kind: "command", task: "job", until: "exit" }], { deadlineMs: clock + 10 });
+      const { wait } = await waits.arm({ session: mintRef("session", "a"), reason: "job", arrangement }, clock);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(failedWrites).toBe(1);
+      expect(waits.get(wait.ref.id)?.state).toBe("waiting");
+      busy = false;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(waits.get(wait.ref.id)?.state).toBe("expired");
+      expect(kept.rows.get(wait.ref.id)?.state).toBe("expired");
+    } finally { waits.close(); vi.useRealTimers(); }
+  });
+
+  it("取消未提交时不丢原等待，重新检查仍能满足", async () => {
+    const world = setup();
+    world.task("build", "running");
+    const store = memoryStore<{ state: string }>(row => {
+      if (row.state === "cancelled") throw new Error("disk busy");
+    });
+    const writes = store.rows;
+    const waits = world.make(store.store);
+    try {
+      const { wait } = await waits.arm({ session: mintRef("session", "a"), reason: "build",
+        arrangement: world.arrangement([{ kind: "command", task: "build", until: "output", match: "READY" }]) }, clock);
+      await expect(waits.cancel(wait.ref.id, clock)).rejects.toThrow("disk busy");
+      expect(writes.get(wait.ref.id)).toMatchObject({ state: "waiting" });
+      world.output.set("build", "READY");
+      await waits.check(clock);
+      expect(writes.get(wait.ref.id)).toMatchObject({ state: "satisfied" });
+    } finally { waits.close(); }
+  });
 
   it("RR-05 组判定：all/any 等成功；all + settled 等每一个落定，any + settled 先落定的那个就定；unknown 永远不算成功也不算失败", () => {
     expect(judgeWait("all", "success", ["satisfied", "satisfied"])).toBe("satisfied");
@@ -300,6 +709,39 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
     waits.close(); onBroken.close();
   });
 
+  it.each(["owner", "app", "relative"])("an observed exit is acknowledged only for the agent owner including on recovery, %s", async who => {
+    const a = mintRef("session", "owner");
+    const fake = fakeHost(), kept = memoryStore<unknown>(), archived = memoryStore<unknown>();
+    const make = async () => {
+      const background = createBackgroundRegistry({ patterns: createPatternExecutor(5000), host: fake.host, now, store: kept.store });
+      await background.hydrate(clock);
+      const waits = createWaitRegistry({ newId: () => "observed", now, store: archived.store,
+        onCommandExitObserved: background.acknowledgeExit,
+        board: { arm: async () => undefined, settle: async () => undefined, prepareStepCancellation: () => async () => undefined },
+        sources: { related: () => new Set(["relative", "owner"]), command: background.get, commandOutput: background.peek, envelope: () => undefined, replyTo: () => undefined,
+          node: () => undefined, pending: () => undefined, holds: () => true } });
+      await waits.hydrate();
+      return { background, waits };
+    };
+    const { background, waits } = await make();
+    for (const id of ["one", "two"]) {
+      const process = fake.add(id);
+      background.started({ id, session: a, summary: "check" }, clock);
+      process.end({ exitCode: 4, timedOut: false, cancelled: false });
+      await background.wait({ ids: [id], until: "exit", timeoutMs: 5_000 });
+    }
+    const seen = await waits.arm({ session: who === "relative" ? mintRef("session", "relative") : a, by: who === "app" ? "app" : "agent", reason: "observe exit", arrangement: {
+      scope: { board: "p", node: "s", generation: 1 }, on: [{ kind: "command", task: "one", until: "exit" }],
+      mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep", autoContinue: true, ...(who === "app" && { afterwards: "end-step" as const }) } }, clock);
+    expect(seen.wait.observations[0]).toMatchObject({ fact: "command-exit", status: "failed" });
+    expect(background.takeEnded(a.id).map(item => item.id)).toEqual(who === "owner" ? ["two"] : ["one", "two"]);
+    waits.close(); await background.flush();
+    const restored = await make();
+    expect(restored.waits.get("observed")?.state).toBe("failed");
+    expect(restored.background.takeEnded(a.id).map(item => item.id)).toEqual(who === "owner" ? ["two"] : ["one", "two"]);
+    restored.waits.close();
+  });
+
   it("已经落定的当场交回、不让出，接续记 result-first；命令非零退出是 failed，按 onFailure 走", async () => {
     const world = setup(), waits = world.make();
     const a = mintRef("session", "a");
@@ -355,6 +797,70 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
     const seen = waits.get(broken.wait.ref.id)!.observations[0];
     expect([seen?.status, seen?.note]).toEqual(["unknown", "could not look: disk read failed"]);
     waits.close();
+  });
+
+  it("rejects mismatched question and envelope versions before arming the board", async () => {
+    const world = setup(), waits = world.make(), session = mintRef("session", "a");
+    world.questions.set("q", { state: "open", kind: "choice", session: "a" });
+    world.envelopes.set("e", { state: "sent", from: "a", to: "b" });
+    for (const on of [[{ kind: "pending", pending: { id: "q", revision: 2 } }],
+      [{ kind: "envelope", envelope: { ...mintRef("envelope", "e"), revision: 2 } }]] as WaitCondition[][]) {
+      await expect(waits.arm({ session, reason: "wait", arrangement: world.arrangement(on) }, clock)).rejects.toMatchObject({ code: "WAIT_CONDITION_INVALID" });
+    }
+    expect(world.board).toEqual([]);
+    waits.close();
+  });
+
+  it.each([false, true])("an output match survives a moving window and a later exit, restart=%s", async restart => {
+    const world = setup(), session = mintRef("session", "a");
+    let waits = world.make();
+    world.task("server", "running"); world.task("build", "running");
+    const { wait } = await waits.arm({ session, reason: "wait", arrangement: world.arrangement([
+      { kind: "command", task: "server", until: "output", match: "READY" },
+      { kind: "command", task: "build", until: "exit" }]) }, clock);
+    world.output.set("server", "READY");
+    await waits.check(clock + 10);
+    const matched = waits.get(wait.ref.id)?.observations[0];
+    expect(matched).toMatchObject({ fact: "command-output", status: "satisfied", atMs: clock + 10 });
+    world.output.delete("server");
+    world.task("server", restart ? "interrupted" : "failed", 1, clock + 11);
+    if (restart) { waits.close(); waits = world.make(); await waits.hydrate(); }
+    world.task("build", "succeeded", 0, clock + 14);
+    await waits.check(clock + 15);
+    expect(waits.get(wait.ref.id)?.state).toBe("satisfied");
+    expect(waits.get(wait.ref.id)?.observations[0]).toEqual(matched);
+    waits.close();
+  });
+
+  it.each([true, false])("untimed answers and output count at expiry only with an on-time observation (%s)", async saw => {
+    const world = setup(), waits = world.make(), session = mintRef("session", "a");
+    world.questions.set("q", { state: "open", kind: "choice", session: "a" });
+    world.task("msg", "running"); world.task("late-check", "running");
+    const armed = await waits.arm({ session, reason: "wait", arrangement: world.arrangement([
+      { kind: "pending", pending: { id: "q", revision: 1 } }, { kind: "command", task: "msg", until: "output", match: "READY" },
+      { kind: "command", task: "late-check", until: "exit" }], { deadlineMs: clock + 100 }) }, clock);
+    world.questions.set("q", { state: "settled", kind: "choice", session: "a" });
+    world.output.set("msg", "READY");
+    if (saw) await waits.check(clock + 50);
+    world.task("late-check", "succeeded", 0, clock + 90);
+    await waits.check(clock + 200);
+    expect(waits.get(armed.wait.ref.id)?.state).toBe(saw ? "satisfied" : "expired");
+    waits.close();
+  });
+
+  it.each(["initial", "ongoing"])("uses Host time when %s command output actually arrives", async phase => {
+    const initial = clock;
+    let waitForRead = phase === "initial";
+    const world = setup(async () => {
+      if (waitForRead) { await tick(); clock = initial + 200; world.output.set("slow", "READY"); }
+    }), waits = world.make();
+    world.task("slow", "running");
+    try {
+      const { wait } = await waits.arm({ session: mintRef("session", "a"), reason: "wait", arrangement: world.arrangement([
+        { kind: "command", task: "slow", until: "output", match: "READY" }], { deadlineMs: initial + 100 }) }, clock);
+      if (!waitForRead) { waitForRead = true; await waits.check(initial + 50); }
+      expect(waits.get(wait.ref.id)).toMatchObject({ state: "expired", settledAtMs: initial + 200 });
+    } finally { waits.close(); clock = initial; }
   });
 
   it("期限：截止前发生的算数；到期还 pending 是 expired，还 unknown 要对账；被截断的命令立刻要对账", async () => {
@@ -464,4 +970,157 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
     expect(again.list({ states: ["satisfied", "needs-reconciliation"] }).map((wait) => wait.reason)).toEqual(["等服务起来", "等构建"]);
     again.close();
   }, 20_000);
+});
+
+it.each(["exit", "close"])("background output waits cannot miss %s during the first read", async action => {
+  const fake = fakeHost(), one = fake.add("build"), read = fake.host.read;
+  let resume!: () => void, entered!: () => void;
+  const gate = new Promise<void>(resolve => { resume = resolve; }), started = new Promise<void>(resolve => { entered = resolve; });
+  fake.host.read = async id => { entered(); await gate; return read(id); };
+  const registry = createBackgroundRegistry({ patterns: createPatternExecutor(5000), host: fake.host, now });
+  registry.started({ id: "build", session: mintRef("session", "a"), summary: "build" }, clock);
+  const pending = registry.wait({ ids: ["build"], until: "output", timeoutMs: 300 });
+  await started;
+  if (action === "exit") one.end({ exitCode: 0, timedOut: false, cancelled: false });
+  else registry.close(clock);
+  await tick(); resume();
+  expect(await pending).toMatchObject({ timedOut: false, interrupted: false, changed: [{ task: { state: action === "exit" ? "succeeded" : "interrupted" } }] });
+});
+
+it("peek and wait bound a matched line to the same excerpt as output", async () => {
+  const fake = fakeHost(), one = fake.add("build");
+  const registry = createBackgroundRegistry({ patterns: createPatternExecutor(5000), host: fake.host, now, limits: { maxWaitOutputChars: 12, maxPerSession: 2, outliveRun: false } });
+  registry.started({ id: "build", session: mintRef("session", "a"), summary: "build" }, clock);
+  expect((await registry.peek("build", 0, /.*/))?.matched).toBeUndefined();
+  expect(await registry.wait({ ids: ["build"], until: "output", timeoutMs: 10, match: /^$/ })).toMatchObject({ changed: [], timedOut: true });
+  one.stdout = "A".repeat(200) + "READY";
+  const peek = await registry.peek("build", 0, /READY/);
+  const next = await registry.wait({ ids: ["build"], until: "output", timeoutMs: 5000, match: /READY/ });
+  for (const snippet of [peek, next.changed[0]?.output]) {
+    expect(snippet?.matched).toMatch(/READY$/);
+    expect(snippet?.matched?.length).toBeLessThanOrEqual(13);
+  }
+  registry.close(clock);
+});
+
+it.each(["cancel", "deadline", "shutdown", "exit-and-close", "exit-and-deadline"])("%s releases an output wait even when the initial Host read has not returned", async reason => {
+  const fake = fakeHost(); fake.add("build");
+  let resume!: () => void;
+  const stalled = new Promise<void>(resolve => { resume = resolve; });
+  const inner = fake.host.read, abort = new AbortController();
+  const read = vi.fn(async (id: string) => { await stalled; return inner(id); });
+  const registry = createBackgroundRegistry({ patterns: createPatternExecutor(5000), host: { ...fake.host, read }, now });
+  registry.started({ id: "build", session: mintRef("session", "a"), summary: "build" }, clock);
+  const wait = registry.wait({ ids: ["build"], until: "output", cursor: 0, signal: abort.signal, timeoutMs: reason === "deadline" || reason === "exit-and-deadline" ? 10 : 0 });
+  try {
+    expect(read).toHaveBeenCalledTimes(1);
+    if (reason === "cancel") abort.abort();
+    if (reason === "exit-and-close" || reason === "exit-and-deadline") {
+      fake.commands.get("build")!.end({ exitCode: 0, timedOut: false, cancelled: false });
+      await tick();
+      expect(registry.get("build")?.state).toBe("succeeded");
+      if (reason === "exit-and-close") registry.close(clock);
+    }
+    if (reason === "shutdown") registry.close(clock);
+    const outcome = await wait;
+    if (reason === "exit-and-deadline") {
+      expect(outcome.changed[0]?.task).toMatchObject({ state: "succeeded", exitCode: 0 });
+      expect(outcome.changed[0]?.output).toBeUndefined();
+    }
+    if (reason === "exit-and-close") expect(outcome.changed[0]?.task.state).toBe("succeeded");
+    expect(outcome.interrupted).toBe(reason === "cancel");
+    expect(outcome.timedOut).toBe(reason === "deadline");
+    if (reason === "shutdown") expect(outcome.changed[0]?.task.state).toBe("interrupted");
+  } finally { resume(); registry.close(clock); }
+  await tick();
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+it("an exit delivered to this agent consumes only its own reminder", async () => {
+  const fake = fakeHost();
+  const registry = createBackgroundRegistry({ patterns: createPatternExecutor(5000), host: fake.host, now });
+  const one = mintRef("session", "owner");
+  for (const id of ["direct", "app", "relative", "partial"]) {
+    fake.add(id);
+    registry.started({ id, session: one, summary: id }, clock);
+  }
+  const partial = fake.commands.get("partial")!;
+  partial.stdout = "ok";
+  expect((await registry.waitForAgent(one.id, { ids: ["partial"], until: "output", timeoutMs: 5000 })).changed)
+    .toMatchObject([{ task: { state: "running" } }]);
+  for (const [id, command] of fake.commands) {
+    command.end({ exitCode: 4, timedOut: false, cancelled: false });
+    const wait = { ids: [id], until: "exit", timeoutMs: 5000 } as const;
+    const seen = id === "direct" || id === "relative"
+      ? await registry.waitForAgent(id === "direct" ? one.id : "other", wait)
+      : await registry.wait(wait);
+    expect(seen.changed).toMatchObject([{ task: { id, state: "failed", exitCode: 4 } }]);
+  }
+  expect(registry.takeEnded(one.id).map(task => task.id).sort()).toEqual(["app", "partial", "relative"]);
+  expect(registry.takeEnded(one.id)).toEqual([]);
+});
+
+it.each([["fast", "slow"], ["slow", "fast"]])("任一命令满足就交付，无需等待相邻慢读取 %s %s", async (a, b) => {
+  const fake = fakeHost(), stalled = Promise.withResolvers<void>();
+  const fast = fake.add("fast");
+  fake.add("slow");
+  fast.stdout = "READY\n";
+  const read = vi.fn(async (id: string, cursor?: number) => {
+    if (id === "slow") await stalled.promise;
+    return fake.host.read(id, cursor);
+  });
+  const registry = createBackgroundRegistry({ patterns: createPatternExecutor(5000), host: { ...fake.host, read }, now });
+  for (const id of [a, b]) registry.started({ id, session: mintRef("session", "a"), summary: "check" }, clock);
+  try {
+    const found = await registry.wait({ ids: [a, b], until: "output", match: /^READY$/, timeoutMs: 1500 });
+    expect(found).toMatchObject({ changed: [{ task: { id: "fast" }, output: { matched: "READY" } }], timedOut: false });
+    stalled.resolve();
+    await tick();
+    expect(read.mock.calls.filter(([id]) => id === "fast")).toHaveLength(1);
+    expect(registry.get("slow")?.state).toBe("running");
+  } finally { stalled.resolve(); registry.close(clock); }
+});
+
+it.each(["stdout", "stderr"] as const)("同一行分批出现可命中且不会串流 %s", async stream => {
+  const fake = fakeHost(), one = fake.add("service");
+  const other = stream === "stdout" ? "stderr" : "stdout";
+  const read = vi.fn(async (id: string, cursor?: number) => {
+    const result = await fake.host.read(id, cursor);
+    if (one[stream] === "REA") {
+      one[stream] += "DY\n";
+      one[other] += "READY-other\n";
+    }
+    return result;
+  });
+  one[stream] = "REA";
+  one[other] = "DY\n";
+  const registry = createBackgroundRegistry({ patterns: createPatternExecutor(5000), host: { ...fake.host, read }, now });
+  registry.started({ id: "service", session: mintRef("session", "a"), summary: "check" }, clock);
+  try {
+    const result = await registry.wait({ ids: ["service"], until: "output", match: /^READY$/, timeoutMs: 2500 });
+    expect(result.changed[0]?.output?.matched).toBe("READY");
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally { registry.close(clock); }
+});
+
+it.each(["stdout", "stderr"] as const)("丢过字节的窗口不会补成不存在的匹配 %s", async stream => {
+  const fake = fakeHost(), one = fake.add("service");
+  let n = 0;
+  const read = async (id: string, cursor?: number) => {
+    const result = await fake.host.read(id, cursor);
+    n++;
+    const stdout = stream === "stdout";
+    if (n === 1) return { ...result, [stream]: "REA", cursor: stdout ? 3 : 0 };
+    if (n === 2) return { ...result, [stream]: "DY\n", cursor: stdout ? 8 : 0,
+      ...(stdout ? { droppedBytes: 2 } : { stderrDroppedBytes: 5 }) };
+    one.end({ exitCode: 0, cancelled: false, timedOut: false });
+    return { ...result, [stream]: stdout ? "READY-ok\n" : "DY\nREADY-ok\n", cursor: stdout ? 17 : 0, done: true,
+      ...(stdout ? {} : { stderrDroppedBytes: 5 }) };
+  };
+  const registry = createBackgroundRegistry({ patterns: createPatternExecutor(5000), host: { ...fake.host, read }, now });
+  registry.started({ id: "service", session: mintRef("session", "a"), summary: "check" }, clock);
+  try {
+    const result = await registry.wait({ ids: ["service"], until: "output", match: /^READY(?:-ok)?$/, timeoutMs: 5000 });
+    expect(result.changed[0]?.output?.matched).toBe("READY-ok");
+  } finally { registry.close(clock); }
 });

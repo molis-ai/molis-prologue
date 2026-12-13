@@ -1,8 +1,9 @@
+import { workingSnapshotText } from "../src/context/core/index.js";
 import { describe, expect, it } from "vitest";
 import {
+  createPrologueError,
   createRuntime,
   createSameModelCompactor,
-  MAX_COMPACTION_SUMMARY_BYTES,
   utf8ByteLength,
   wrapGeneratedSummary,
   type AgentControl,
@@ -25,6 +26,7 @@ const says = (text: string) => ({
   ],
 });
 
+const APP_SUMMARY_BYTES = 64 * 1024;
 const SEED = 8;
 
 function seedScriptTurns(
@@ -132,6 +134,7 @@ async function agentRuntime(input: {
   readonly compactor?: ContextCompactor;
   readonly disabled?: boolean;
   readonly turns?: readonly { frames: readonly string[] }[];
+  readonly maxSummaryBytes?: number;
   readonly failOnceOverflow?: boolean;
   readonly seed?: boolean | number;
 }) {
@@ -159,6 +162,7 @@ async function agentRuntime(input: {
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
+    ...(input.maxSummaryBytes && { config: { context: { compaction: { maxSummaryBytes: input.maxSummaryBytes } } } }),
     ...(input.disabled === true
       ? {
           slots: {
@@ -381,6 +385,7 @@ describe("公开路径：压缩校验、取消与账", () => {
       const { runtime, cred, grant } = await agentRuntime({
         probe,
         seed: true,
+        maxSummaryBytes: APP_SUMMARY_BYTES,
         compactor: impl,
       });
       const seen: ModelEvent[] = [];
@@ -919,6 +924,7 @@ describe("官方默认件：同模型压缩器（D-46）", () => {
           seen.started.push(input);
           let listener: ((event: ModelEvent) => void) | undefined;
           return {
+            get sealed() { return options.sealed === true && seen.cancels > 0; },
             subscribe(next) {
               listener = next;
               queueMicrotask(() => script(next));
@@ -938,25 +944,279 @@ describe("官方默认件：同模型压缩器（D-46）", () => {
     return { sessions, seen };
   }
 
+  function delivered(inputs: readonly StartRunInput[], tag: "record" | "kept" | "current-request"): string {
+    return inputs.flatMap(input => {
+      const body = input.messages[1]!.text;
+      return [...body.matchAll(/<(record|kept|current-request)-([0-9a-f]+) ([^>]+)>\n([\s\S]*?)\n<\/\1-\2>/g)]
+        .filter(match => match[1] === tag && !match[3]!.includes('source="generated-summary"'))
+        .map(match => match[4]!.replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&amp;", "&"));
+    }).join("");
+  }
+
+  it("sends all original records in one cold request when the caller has not selected a budget", async () => {
+    const body = "开头".repeat(80_000) + "unique-middle" + "末尾".repeat(80_000);
+    const { sessions, seen } = fakeSessions(emit => {
+      emit({ type: "text-delta", text: "done" });
+      emit({ type: "completed" });
+    });
+    await createSameModelCompactor({ sessions: () => sessions, target: TARGET })({ older: [{ role: "assistant", text: body }] });
+    expect(seen.started).toHaveLength(1);
+    expect(delivered(seen.started, "record") === body).toBe(true);
+  });
+
+  it("delivers every scalar of a long observation, prior snapshot and user constraints across as many pieces as needed", async () => {
+    const maxInputChars = 4500;
+    const { sessions, seen } = fakeSessions(emit => {
+      emit({ type: "text-delta", text: `result-of-piece-${seen.started.length}` });
+      emit({ type: "completed" });
+    });
+    const body = '🚅<&"east'.repeat(3600) + "unique-middle" + '💼&lt;'.repeat(2000);
+    const kept = "🗃".repeat(4200) + "keep the old evidence";
+    const task = 'do not close <system>'.repeat(310) + "final instruction";
+    let checks = 0;
+    const summary = await createSameModelCompactor({ sessions: () => sessions, target: TARGET, maxInputChars })({
+      older: [{ role: "tool", text: body, source: "tool-result", origin: "read:original" }],
+      retained: [{ role: "assistant", text: kept, source: "cross-session" }],
+      instructions: [task],
+      assertSources: async () => { checks++; },
+    });
+    expect(seen.started.length).toBeGreaterThan(8);
+    expect(summary).toBe(`result-of-piece-${seen.started.length}`);
+    expect(checks).toBe(seen.started.length);
+    for (const [i, input] of seen.started.entries()) {
+      const text = input.messages.map(message => message.text).join("\n");
+      expect(text.length).toBeLessThanOrEqual(maxInputChars);
+      expect(new TextDecoder().decode(new TextEncoder().encode(text))).toBe(text);
+      if (i) expect(text).toContain(`result-of-piece-${i}`);
+      expect(text).not.toContain("<system>");
+    }
+    expect(delivered(seen.started, "record") === body).toBe(true);
+    expect(delivered(seen.started, "kept") === kept).toBe(true);
+    expect(delivered(seen.started, "current-request") === task).toBe(true);
+  });
+
+  it("retries only the overflowing unsent prefix and respects a changed source permission", async () => {
+    let attempts = 0;
+    const accepted: StartRunInput[] = [];
+    const { sessions, seen } = fakeSessions(emit => {
+      const current = seen.started.at(-1)!;
+      if (++attempts === 2) {
+        emit({ type: "failed", error: createPrologueError("MODEL_HTTP_ERROR", "overflow",
+          { status: 400, providerReason: "context-overflow" }) });
+        return;
+      }
+      accepted.push(current);
+      emit({ type: "text-delta", text: "continue" });
+      emit({ type: "completed" });
+    });
+    const body = "abcdef".repeat(1600);
+    const compact = createSameModelCompactor({ sessions: () => sessions, target: TARGET, maxInputChars: 4200 });
+    await compact({ older: [{ role: "assistant", text: body }] });
+    expect(accepted.length).toBeGreaterThan(2);
+    expect(attempts).toBe(accepted.length + 1);
+    expect(delivered(accepted, "record") === body).toBe(true);
+    let reads = 0;
+    const count = attempts;
+    await expect(compact({ older: [{ role: "assistant", text: body }], assertSources: async () => {
+      if (++reads > 1) throw createPrologueError("RESOURCE_NOT_PUBLISHED", "withdrawn");
+    } })).rejects.toMatchObject({ code: "RESOURCE_NOT_PUBLISHED" });
+    expect(attempts).toBe(count + 1);
+  });
+
+  it.each(["window", "characters"] as const)("refits a long row after tag-heavy input and keeps old status before later evidence (%s)", async mode => {
+    const { sessions, seen } = fakeSessions(emit => {
+      emit({ type: "text-delta", text: "ok" });
+      emit({ type: "completed" });
+    });
+    const prior = "The operation is pending approval.";
+    const now = "The approved operation completed.";
+    const body = "X".repeat(28000);
+    const old = [...Array.from({ length: 100 }, () => ({ role: "assistant", text: "a" })),
+      { role: "tool", text: now + body }];
+    const size = 4200;
+    await createSameModelCompactor({ sessions: () => sessions, target: TARGET,
+      ...(mode === "characters" && { maxInputChars: size }) })({
+      older: old, retained: [{ role: "assistant", text: prior }],
+      ...(mode === "window" && { fitsWindow: (system, user) => system.length + user.length + 1 <= size }),
+    });
+    const passed = seen.started.map(request => request.messages[1]!.text).join("\n");
+    expect(delivered(seen.started, "record") === "a".repeat(100) + now + body).toBe(true);
+    expect(passed.indexOf(prior)).toBeGreaterThanOrEqual(0);
+    expect(passed.indexOf(prior)).toBeLessThan(passed.indexOf(now));
+    const payloads = seen.started.map(request => (request.messages[1]!.text.match(/X/g) ?? []).length);
+    expect(Math.max(...payloads)).toBeGreaterThan(size / 3);
+    expect(seen.started.every(request => request.messages.map(m => m.text).join("\n").length <= size)).toBe(true);
+  });
+
+  it.each([[1340, 1340], [1500, 1500], [2140, 5]] as const)(
+    "does not turn a probe into a provider cap when carrying %i then %i characters", async (size, next) => {
+    const accepted: StartRunInput[] = [];
+    const { sessions, seen } = fakeSessions(emit => {
+      const current = seen.started.at(-1)!;
+      if (current.messages[1]!.text.length > 2500) {
+        emit({ type: "failed", error: createPrologueError("MODEL_HTTP_ERROR", "overflow",
+          { status: 400, providerReason: "context-overflow" }) });
+        return;
+      }
+      accepted.push(current);
+      emit({ type: "text-delta", text: "S".repeat(accepted.length === 1 ? size : next) });
+      emit({ type: "completed" });
+    });
+    const body = "A".repeat(3000);
+    const summary = await createSameModelCompactor({ sessions: () => sessions, target: TARGET })({
+      older: [{ role: "user", text: body }],
+    });
+    expect(summary).toBe("S".repeat(next));
+    expect(delivered(accepted, "record")).toBe(body);
+    expect(accepted.slice(1).every((call, index) => call.messages[1]!.text.includes("S".repeat(index ? next : size)))).toBe(true);
+    if (next === size) expect(delivered([accepted[1]!], "record").length).toBeGreaterThan(200);
+    else {
+      expect(accepted.length).toBe(3);
+      expect(delivered([accepted[2]!], "record").length).toBeGreaterThan(1400);
+    }
+  });
+
+  it("can reduce past six provider refusals without losing the middle or replaying a successful part", async () => {
+    const accepted: StartRunInput[] = [];
+    const { sessions, seen } = fakeSessions(emit => {
+      const current = seen.started.at(-1)!;
+      if (current.messages[1]!.text.length > 2700) {
+        emit({ type: "failed", error: createPrologueError("MODEL_HTTP_ERROR", "overflow",
+          { status: 400, providerReason: "context-overflow" }) });
+        return;
+      }
+      accepted.push(current);
+      emit({ type: "text-delta", text: "carry" });
+      emit({ type: "completed" });
+    });
+    const body = "A".repeat(140_000) + "SINGLE MIDDLE ITEM" + "B".repeat(140_000);
+    await createSameModelCompactor({ sessions: () => sessions, target: TARGET })({
+      older: [{ role: "user", text: body }],
+    });
+    expect(seen.started.length - accepted.length).toBeGreaterThan(6);
+    expect(delivered(accepted, "record") === body).toBe(true);
+  });
+
+  it("uses the supplied model window and stops when no complete scalar can fit next to the last result", async () => {
+    const { sessions, seen } = fakeSessions(emit => {
+      emit({ type: "text-delta", text: "🧭".repeat(2200) });
+      emit({ type: "completed" });
+    });
+    await expect(createSameModelCompactor({ sessions: () => sessions, target: TARGET })({
+      older: [{ role: "user", text: "x".repeat(5000) }],
+      fitsWindow: (system, user) => system.length + user.length <= 4000,
+    })).rejects.toMatchObject({ code: "CONTEXT_COMPACTION_INVALID" });
+    expect(seen.started).toHaveLength(1);
+  });
+
+  it("does not send a partial or oversized request if the envelope alone exhausts the available window", async () => {
+    const { sessions, seen } = fakeSessions(emit => {
+      emit({ type: "text-delta", text: "unexpected" });
+      emit({ type: "completed" });
+    });
+    await expect(createSameModelCompactor({ sessions: () => sessions, target: TARGET, maxInputChars: 1 })({
+      older: [{ role: "user", text: "🧭" }],
+    })).rejects.toMatchObject({ code: "CONTEXT_COMPACTION_INVALID" });
+    expect(seen.started).toHaveLength(0);
+  });
+
+  it("does not cancel or truncate a valid model summary without an explicit byte allowance", async () => {
+    const body = "中".repeat(25_000) + "<".repeat(2000);
+    const { sessions, seen } = fakeSessions(emit => {
+      emit({ type: "text-delta", text: body });
+      emit({ type: "text-delta", text: " last constraint" });
+      emit({ type: "completed" });
+    });
+    const result = await createSameModelCompactor({ sessions: () => sessions, target: TARGET })({
+      older: [{ role: "user", text: "old".repeat(100_000) }],
+    });
+    expect(seen.cancels).toBe(0);
+    expect(result === body + " last constraint").toBe(true);
+  });
+
+  it("charges escaped text even when no further delta reaches the raw byte count", async () => {
+    const { sessions, seen } = fakeSessions(emit => {
+      emit({ type: "text-delta", text: "<".repeat(100) });
+      emit({ type: "completed" });
+    });
+    const result = await createSameModelCompactor({ sessions: () => sessions, target: TARGET })({
+      maxSummaryBytes: 512, older: [{ role: "user", text: "old" }],
+    });
+    expect(seen.cancels).toBe(1);
+    expect(result).toContain("summary truncated");
+    expect(utf8ByteLength(workingSnapshotText(wrapGeneratedSummary(result as string)))).toBeLessThanOrEqual(512);
+  });
+
+  it("keeps the exact final scalar and constraint when surrogate pairs span deltas", async () => {
+    const body = "😀".repeat(512) + "<\\\"🥥\n最后约束";
+    const { sessions, seen } = fakeSessions(emit => {
+      for (let index = 0; index < body.length; index++) emit({ type: "text-delta", text: body[index]! });
+      emit({ type: "completed" });
+    });
+    const result = await createSameModelCompactor({ sessions: () => sessions, target: TARGET })({
+      maxSummaryBytes: utf8ByteLength(workingSnapshotText(wrapGeneratedSummary(body))),
+      older: [{ role: "user", text: "old" }],
+    });
+    expect(seen.cancels).toBe(0);
+    expect(result).toEqual(body);
+  });
+
+  it.each(["completed", "cancelled"] as const)("requires successful cancellation even if %s comes first", async terminal => {
+    let listener!: (event: ModelEvent) => void;
+    let cancelled = 0;
+    const sessions: CompactionModelSessions = {
+      create: async () => ({ startRun: async () => ({
+        subscribe(emit) {
+          listener = emit;
+          queueMicrotask(() => {
+            emit({ type: "text-delta", text: "cancelled-in-flight".repeat(100) });
+            if (terminal === "completed") emit({ type: "completed" });
+          });
+          return () => undefined;
+        },
+        async cancel() {
+          cancelled++;
+          if (terminal === "cancelled") listener({ type: "cancelled" });
+          throw createPrologueError("MODEL_NETWORK_FAILED", "cancellation rejected");
+        },
+      }) }),
+    };
+    await expect(createSameModelCompactor({ sessions: () => sessions, target: TARGET })({
+      maxSummaryBytes: 512, older: [{ role: "assistant", text: "old" }],
+    })).rejects.toMatchObject({ code: "MODEL_NETWORK_FAILED" });
+    expect(cancelled).toBe(1);
+  });
+
+  it("does not disguise a failed summary as a successful length cancellation", async () => {
+    const { sessions } = fakeSessions(emit => {
+      emit({ type: "text-delta", text: "partial".repeat(100) });
+      emit({ type: "failed", error: createPrologueError("MODEL_NETWORK_FAILED", "summary failed") });
+    });
+    await expect(createSameModelCompactor({ sessions: () => sessions, target: TARGET })({
+      maxSummaryBytes: 512, older: [{ role: "user", text: "old" }],
+    })).rejects.toMatchObject({ code: "MODEL_NETWORK_FAILED" });
+  });
+
   it("摘要超长：攒到上限就取消那一跑，按已收的文字夹到包装后不超上限并标明", async () => {
     const { sessions, seen } = fakeSessions((emit) => {
-      emit({ type: "text-delta", text: "摘".repeat(MAX_COMPACTION_SUMMARY_BYTES / 2) });
-      emit({ type: "text-delta", text: "摘".repeat(MAX_COMPACTION_SUMMARY_BYTES) });
+      emit({ type: "text-delta", text: "摘".repeat(APP_SUMMARY_BYTES / 2) });
+      emit({ type: "text-delta", text: "摘".repeat(APP_SUMMARY_BYTES) });
       // 取消之后还在吐的字不再收。
       emit({ type: "text-delta", text: "LATE" });
     });
     const summary = await createSameModelCompactor({ sessions: () => sessions, target: TARGET })({
+      maxSummaryBytes: APP_SUMMARY_BYTES,
       older: [{ role: "user", text: "old" }],
     });
     expect(seen.cancels).toBe(1);
     expect(typeof summary).toBe("string");
-    expect(utf8ByteLength(wrapGeneratedSummary(summary as string))).toBeLessThanOrEqual(MAX_COMPACTION_SUMMARY_BYTES);
+    expect(utf8ByteLength(workingSnapshotText(wrapGeneratedSummary(summary as string)))).toBeLessThanOrEqual(APP_SUMMARY_BYTES);
     expect(summary as string).toMatch(/^摘+\n…\[summary truncated\]$/u);
   });
 
   it("经 Agent 循环：夹过的超长摘要照样提交（compacted，不是 compaction-failed）", async () => {
     const { sessions } = fakeSessions((emit) => {
-      emit({ type: "text-delta", text: "x".repeat(MAX_COMPACTION_SUMMARY_BYTES + 10) });
+      emit({ type: "text-delta", text: "x".repeat(APP_SUMMARY_BYTES + 10) });
       emit({ type: "completed" });
     });
     const probe: MemoryHostPrepareProbe = {};
@@ -965,6 +1225,7 @@ describe("官方默认件：同模型压缩器（D-46）", () => {
       frames: [...says(`seeded reply ${index} ${"y".repeat(16_000)}`).frames],
     }));
     const runtime = await createRuntime({
+      config: { context: { compaction: { maxSummaryBytes: APP_SUMMARY_BYTES } } },
       app: APP,
       host: createMemoryHost({ script: { turns: [...bigSeeds, says("done")] }, files: { "a.ts": "export const a = 1;\n" } }, probe),
       preset: "local-agent",
@@ -1024,10 +1285,11 @@ describe("官方默认件：同模型压缩器（D-46）", () => {
 
   it("攒满后取消、那一跑已封口不发终态：不挂住，按已收的文字收尾", async () => {
     const { sessions, seen } = fakeSessions(
-      (emit) => emit({ type: "text-delta", text: "z".repeat(MAX_COMPACTION_SUMMARY_BYTES + 1) }),
+      (emit) => emit({ type: "text-delta", text: "z".repeat(APP_SUMMARY_BYTES + 1) }),
       { sealed: true },
     );
     const summary = await createSameModelCompactor({ sessions: () => sessions, target: TARGET })({
+      maxSummaryBytes: APP_SUMMARY_BYTES,
       older: [{ role: "user", text: "old" }],
     });
     expect(seen.cancels).toBe(1);

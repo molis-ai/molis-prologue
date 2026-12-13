@@ -21,15 +21,16 @@ pub mod testing {
         RewindPreview, RewindReceipt,
     };
     pub use crate::processes::{
-        BackgroundOutput, CommandGrants, CommandReceipt, GrantAccess, PathGrant, Processes,
-        SpawnOptions,
+        BackgroundOutput, CommandGrants, CommandProgress, CommandReceipt, GrantAccess, PathGrant,
+        Processes, SpawnOptions,
     };
     /// 存储只能从这里建出测试服务名下的实例（`Storage::with_key_id`）。
     pub use crate::storage::{Storage, TEST_SERVICE as STORAGE_TEST_SERVICE};
     /// 读取侧也要有行为证据：**摘要是这里算的**，命令层只是转发。
     pub use crate::workspace::{
-        WorkspaceFile, WorkspaceGrant, authorize, authorize_with_id, list, read_bytes, read_text,
-        read_text_up_to, resolve_for_write, search,
+        LineOrigin, TextRange, TextWindow, WorkspaceFile, WorkspaceGrant, authorize,
+        authorize_with_id, list, read_bytes, read_text, read_text_selection, read_text_up_to,
+        resolve_for_write,
     };
 
     /// 供安全集成测试直接覆盖环境变量硬拦名单（`TS-02`）。
@@ -146,7 +147,9 @@ use crate::network_guard::{
     CheckedTarget, MAX_REDIRECTS, NetworkAllowance, check_redirect, check_target,
     image_hop_allowance, is_loopback_url,
 };
-use crate::processes::{BackgroundOutput, CommandGrants, CommandReceipt, Processes, SpawnOptions};
+use crate::processes::{
+    BackgroundOutput, CommandGrants, CommandProgress, CommandReceipt, Processes, SpawnOptions,
+};
 use crate::storage::{Storage, StorageListPage, StorageRecord};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -299,12 +302,17 @@ pub struct HostPluginConfig {
     /// `processOutputWindowBytes`：后台命令、交互进程每一路输出最多留多少字节，只留最新的（`HP-27`）。
     /// 任何 JSON 数都收，夹紧到 4 KiB..64 MiB；不是数按缺省 4 MiB。
     process_output_window_bytes: Option<f64>,
+    foreground_output_bytes: Option<usize>,
 }
 
 impl<'de> serde::Deserialize<'de> for HostPluginConfig {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = serde_json::Value::deserialize(deserializer).unwrap_or_default();
         Ok(Self {
+            foreground_output_bytes: value
+                .get("foregroundOutputBytes")
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|n| usize::try_from(n).ok()),
             process_output_window_bytes: value
                 .get("processOutputWindowBytes")
                 .and_then(serde_json::Value::as_f64),
@@ -344,7 +352,6 @@ fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> HostPlugin<
             model_network_inspect,
             workspace_authorize,
             workspace_list,
-            workspace_search,
             workspace_read,
             workspace_read_bytes,
             workspace_apply_patch,
@@ -404,7 +411,12 @@ fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> HostPlugin<
                 processes: Arc::new(
                     Processes::with_roots(roots)
                         .with_sandbox(Arc::clone(&sandbox))
-                        .with_output_window(window),
+                        .with_output_window(window)
+                        .with_foreground_output_bytes(
+                            api.config()
+                                .as_ref()
+                                .and_then(|one| one.foreground_output_bytes),
+                        ),
                 ),
                 credential_write: Arc::new(Mutex::new(())),
                 credential_service,
@@ -801,6 +813,7 @@ fn workspace_start_background(
     let options = SpawnOptions {
         stdin,
         env_without_userinfo: env_without_userinfo.unwrap_or_default(),
+        progress: None,
     };
     let held = state.processes.start_background_with_grants(
         &executable,
@@ -1006,7 +1019,8 @@ fn workspace_cancel_command(
     clippy::too_many_arguments,
     reason = "Mirrors the existing Host wire operation; grouping would change its contract"
 )]
-async fn workspace_run_command(
+async fn workspace_run_command<R: Runtime>(
+    webview: tauri::Webview<R>,
     root_ref: ExactRef,
     executable: String,
     argv: Vec<String>,
@@ -1017,12 +1031,19 @@ async fn workspace_run_command(
     timeout_ms: u64,
     command_id: Option<String>,
     grants: Option<CommandGrants>,
+    on_progress: Option<tauri::ipc::JavaScriptChannelId>,
     state: State<'_, HostState>,
 ) -> Result<CommandReceipt, HostError> {
     drop(crate::sandbox::write_access(&state.sandbox)?);
     let dir = crate::workspace::resolve_for_write(&root_ref, &cwd, &state.roots)?;
     let processes = Arc::clone(&state.processes);
     let options = SpawnOptions {
+        progress: on_progress.map(|id| {
+            let channel: Channel<CommandProgress> = id.channel_on(webview);
+            Arc::new(move |snapshot| {
+                let _ = channel.send(snapshot);
+            }) as Arc<dyn Fn(CommandProgress) + Send + Sync>
+        }),
         stdin,
         env_without_userinfo: env_without_userinfo.unwrap_or_default(),
     };
@@ -2248,34 +2269,27 @@ fn workspace_list(
 }
 
 #[tauri::command]
-async fn workspace_search(
-    root_ref: ExactRef,
-    query: String,
-    path: String,
-    state: State<'_, HostState>,
-) -> Result<workspace::WorkspaceSearch, HostError> {
-    let roots = Arc::clone(&state.roots);
-    tauri::async_runtime::spawn_blocking(move || workspace::search(root_ref, query, path, &roots))
-        .await
-        .map_err(|_| {
-            HostError::new(
-                "WORKSPACE_READ_FAILED",
-                "The workspace search task did not finish.",
-            )
-        })?
-}
-
-#[tauri::command]
-fn workspace_read(
+async fn workspace_read(
     root_ref: ExactRef,
     path: String,
     max_bytes: Option<u64>,
+    lines: Option<workspace::TextWindow>,
+    preview_bytes: Option<u64>,
     state: State<'_, HostState>,
 ) -> Result<workspace::WorkspaceFile, HostError> {
-    workspace::read_text_up_to(root_ref, path, max_bytes, &state.roots)
+    let roots = Arc::clone(&state.roots);
+    tauri::async_runtime::spawn_blocking(move || {
+        workspace::read_text_selection(root_ref, path, max_bytes, lines, preview_bytes, &roots)
+    })
+    .await
+    .map_err(|_| {
+        HostError::new(
+            "WORKSPACE_READ_FAILED",
+            "The workspace text read task did not finish.",
+        )
+    })?
 }
 
-/// 按字节读的线形状：字节走 **base64**，不是数字数组（JSON 里那是四倍多）。
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WorkspaceBytesWire {
@@ -2481,6 +2495,17 @@ mod plugin_config {
     fn window(raw: serde_json::Value) -> usize {
         let config: HostPluginConfig = serde_json::from_value(raw).expect("never fails");
         clamp_process_output_window(config.process_output_window_bytes)
+    }
+
+    #[test]
+    fn foreground_is_independent_of_background() {
+        for limit in [None, Some(0), Some(12_345_678)] {
+            let config: HostPluginConfig = serde_json::from_value(serde_json::json!({
+                "foregroundOutputBytes": limit, "processOutputWindowBytes": 9000
+            }))
+            .unwrap();
+            assert_eq!(config.foreground_output_bytes, limit);
+        }
     }
 
     #[test]

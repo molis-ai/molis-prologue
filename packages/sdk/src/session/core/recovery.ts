@@ -6,7 +6,7 @@ import { deserializeEvents, serializeEvents } from "./export.js";
 import { RUN_KIND, SESSION_KIND, isPersisted, runRecordId, secureBodyFor } from "./records.js";
 import { discardRunBlockRange, discardRunBlocks, isUnfinishedRun, listDamagedSessionRunIds, listSessionRunRecords, readPersistedRun, readUnfinishedRun, runBlockFence, type RunGapReport } from "./run-journal.js";
 import { isTerminalEventType } from "./run.js";
-import { DEFAULT_INPUT_QUEUE_LIMITS, inputBookCommit, queueParkedAnswer, readInputBook, settleRunInputs, type InputQueueLimits, type InputRecord } from "./input-queue.js";
+import { answerInputId, DEFAULT_INPUT_QUEUE_LIMITS, inputBookCommit, queueParkedAnswer, readInputBook, settleRunInputs, type InputQueueLimits, type InputRecord } from "./input-queue.js";
 
 export type RunRecoveryOperation = Extract<ModelEvent, { type: "run-recovered" }>["operations"][number];
 export interface InterruptedRun {
@@ -183,7 +183,7 @@ export async function closeInterruptedRun(input: {
   const opening = read.events;
   const limits = input.inputLimits ?? DEFAULT_INPUT_QUEUE_LIMITS;
   const withAnswer = (records: readonly InputRecord[]) => input.answered === undefined ? undefined : queueParkedAnswer(records, {
-    inputId: `answer.${input.answered.pending}`, pendingId: input.answered.pending, runId: input.run.id, text: input.answered.text, atMs: input.atMs,
+    inputId: answerInputId(input.answered.pending), pendingId: input.answered.pending, runId: input.run.id, text: input.answered.text, atMs: input.atMs,
   }, limits);
   if (read.record.version !== input.expectedVersion || opening.some(event => isTerminalEventType(event.type))) {
     throw createPrologueError("SESSION_HISTORY_UNAVAILABLE", "The run changed after inspection; inspect it again.");

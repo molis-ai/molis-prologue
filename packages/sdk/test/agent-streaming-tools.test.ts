@@ -306,6 +306,37 @@ describe("流式边收边跑：不改世界的调用在流还没结束时就开�
     await runtime.shutdown();
   }, 20_000);
 
+  it("discards the read receipt if a completed early read never reaches the retained reply", async () => {
+    const read = latch("the built-in read");
+    let cancel!: () => Promise<void>;
+    const { runtime, grant, start } = await boot({
+      turns: [[...aTool(0, "pre", "read", { path: "a.ts" }), ...aText(1, "tail"), A_STOP]],
+      keep: 3, marks: {}, gate: async () => {
+        await read.wait();
+        // Let the tool-after result drain while the model is still gated.
+        await new Promise<void>(resolve => setImmediate(resolve));
+        void cancel();
+      },
+    });
+    try {
+      let completed = false;
+      runtime.hooks.register({ id: "read-finished", event: "tool-after", toolFilter: ["read"],
+        handler() { completed = true; read.open(); return { kind: "allow" }; } });
+      const { run } = await runtime.startAgentRun({
+        session: await runtime.sessions.create(), rootRef: grant.ref, start: start(A_START, "look"),
+        agent: { idempotencyKey: key("read-late"), mode: "plan" },
+      });
+      cancel = () => run.cancel();
+      const seen: ModelEvent[] = [];
+      expect((await waitTerminal(run, seen)).type).toBe("cancelled");
+      expect(completed).toBe(true);
+      expect(seen.find(e => e.type === "tool-result")).toMatchObject({ errorCode: "TOOL_INTERRUPTED" });
+      expect.soft(runtime.workspace.observedOn(grant.ref).seen("a.ts")).toBeUndefined();
+      const mutator = runtime.createMutator({ rootRef: grant.ref, mode: "build", requireObserved: true });
+      await expect(mutator.preparePatch({ path: "a.ts", nextText: "discarded" })).rejects.toMatchObject({ code: "WORKSPACE_NOT_OBSERVED" });
+    } finally { await runtime.shutdown(); }
+  }, 20000);
+
   it("提前开跑之后这一跑被取消：占位说清「开跑过、结果丢了」，不说「什么都没跑」", async () => {
     const started = latch("the read");
     let cancel: () => Promise<void> = async () => undefined;

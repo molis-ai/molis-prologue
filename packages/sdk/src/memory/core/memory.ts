@@ -105,15 +105,10 @@ export interface MemoryStore {
   page(query: MemoryPageQuery): Promise<MemoryPage>;
   preview(input: MemoryPreviewInput): Promise<MemoryBatchPreview>;
   mutateBatch(input: { readonly preview: MemoryBatchPreview; readonly signal?: AbortSignal }): Promise<MemoryBatchResult>;
-  /**
-   * 把落盘的那份读回来。**重启后先调它**，否则这张表只剩这个进程里
-   * 发生过的。不给存储就是不落盘——那时它是个纯内存表。
-   */
-  hydrate(scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[]): Promise<void>;
   write(input: MemoryInput): Promise<MemoryRecord>;
-  get(ref: ExactRef<"memory">, options?: MemoryReadOptions): Promise<MemoryRecord | undefined>;
+  get(ref: ExactRef<"memory">, options?: MemoryReadOptions & MemoryHistoryOptions): Promise<MemoryRecord | undefined>;
   history(ref: ExactRef<"memory">, options?: MemoryHistoryOptions): Promise<MemoryHistory | undefined>;
-  getMany(refs: readonly ExactRef<"memory">[], options?: MemoryReadOptions): Promise<readonly MemoryRecord[]>;
+  getMany(refs: readonly ExactRef<"memory">[], options?: MemoryReadOptions & MemoryHistoryOptions): Promise<readonly MemoryRecord[]>;
   list(query: { readonly scope: MemoryScope; readonly owner: string } & MemoryReadOptions): Promise<readonly MemoryRecord[]>;
   /** Read complete granted collections in one call; final authorization covers the whole returned set. */
   listScopes(input: MemoryListScopesInput): Promise<readonly MemoryRecord[]>;
@@ -229,7 +224,6 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
       page: async (query) => management.page(query),
       preview: async (request) => management.preview(request),
       mutateBatch: async (request) => management.mutateBatch(request),
-      async hydrate(scopes) { access.assertAvailable(); await records.hydrate(scopes); },
       write: async (request) => writes.write(request),
       get: async (ref, options) => reads.get(ref, options),
       history: async (ref, options) => reads.history(ref, options),

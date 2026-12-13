@@ -4,8 +4,8 @@ export {
   type Artifact,
   type ArtifactRegistry,
   type ArtifactState,
-  type ArtifactRowStore,
-  type StoredArtifact,
+  type ManagedArtifacts,
   type ArtifactType,
   type MutationPreview,
 } from "./artifact.js";
+export type { ArtifactRowStore, StoredArtifact } from "./artifact-storage.js";

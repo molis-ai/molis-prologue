@@ -13,31 +13,26 @@
  * **不猜字段**——补一个模型没写的参数，等于替它做决定。
  */
 export function repairArguments(raw: string): Record<string, unknown> | undefined {
-  const attempts: string[] = [];
   const trimmed = raw.trim();
-  if (trimmed.length === 0) {
-    return {};
-  }
-  attempts.push(trimmed);
-
-  // ```json … ``` 或 ``` … ```
-  const fenced = /^```(?:json)?\s*\n?([\s\S]*?)\n?```$/i.exec(trimmed);
-  if (fenced?.[1] !== undefined) {
-    const inner = fenced[1].trim();
-    attempts.push(inner);
-    // 组合场景：围栏里同时带尾随逗号。
-    attempts.push(inner.replace(/,\s*([}\]])/g, "$1"));
-  }
-  // 尾随逗号：`{"a":1,}`。
-  attempts.push(trimmed.replace(/,\s*([}\]])/g, "$1"));
-
-  for (const attempt of attempts) {
-    const parsed = asObject(attempt);
-    if (parsed !== undefined) {
-      return parsed;
+  if (!trimmed) return {};
+  const inner = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(trimmed)?.[1] ?? trimmed;
+  const valid = asObject(inner);
+  if (valid || !inner.includes(",")) return valid;
+  // A comma inside a literal (including a path or a patch) is user data.
+  let quoted = false, start = 0, fixed = "";
+  for (let i = 0; i < inner.length; i++) {
+    if (quoted && inner[i] === "\\") i++;
+    else if (inner[i] === '"') quoted = !quoted;
+    else if (!quoted && inner[i] === ",") {
+      let j = i + 1;
+      while (j < inner.length && /\s/.test(inner[j]!)) j++;
+      if (inner[j] === "}" || inner[j] === "]") {
+        fixed += inner.slice(start, i);
+        start = i + 1;
+      }
     }
   }
-  return undefined;
+  return start ? asObject(fixed + inner.slice(start)) : undefined;
 }
 
 function asObject(text: string): Record<string, unknown> | undefined {

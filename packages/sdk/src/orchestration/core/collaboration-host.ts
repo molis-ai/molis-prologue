@@ -87,6 +87,8 @@ export interface CollaborationHost {
 
 /** 起一条接续：哪条接续、挂在哪个位置（板、步骤、此刻的代次）。 */
 export interface ContinuationStartRequest {
+  /** Other ready waits carried into the same wake-up. Only the primary scope authorizes this run. */
+  readonly coalesced?: readonly Pick<ContinuationStartRequest, "scope" | "continuation">[];
   readonly continuation: Continuation;
   readonly scope: { readonly board: string; readonly node: string; readonly generation: number };
 }

@@ -57,3 +57,17 @@ scanIdentities 的内部返回值携带本次有界页的 verify：在最终授�
 索引候选的完整观察经 ScopedStorage 绑定完整 App kind，再由 Registry 校验 scope/header 和密封正文；固定集合复核返回完整当前行/缺失及真实成本。认证/解码默认只在同次观察链内复用；普通 Memory list 可沿 Host 的有界 opaque 认证证明跨查询引用原深冻结 canonical，但每次仍发现候选并真实重读完整字节、核同一活 Host 密钥保管期，权限结果不缓存。变化、缺失、损坏、写入、删除、关闭或恢复换实例使旧证明失效，失败不得返回旧值。Registry 不保留长期明文副本；具体见 2026-11-07 暖读短合同。维护 scanIdentities 仍重核整页，见 Memory V0 索引短合同。
 
 Registry 先校验本页 header/地址与 scope，仅将未复用的合法目标身份交给观察的可选同步 `readSecureMany`；foreign 不解密。ScopedStorage 保留 App 地址校验并仅透传 Host 实际具备的批读能力；缺能力仍逐项走原 readSecure。批读成功后所有正文在同一 finally 清零，包括后项 JSON 解码失败的未消费字节。无等待、外部回调或跨观察复用，不缓存授权；原完整字节 refresh 和正文成本保持。硬边界不可配、Host 可换、无新增 App/用户选项，见[同步批次合同](../../../../docs/slices/memory-strategy.md#同步读取批次安全合同2026-11-06用户批准本地实现)。
+
+### 写入前最后一次检查
+
+Registry 的领域检查和取消信号跨过 App 的异步 `storageGuard.beforeWrite`。ScopedStorage 先执行 App 返回的同步检查，再复核领域授权和取消。单条仍通知 `commit`，批量仍是 `commitBatch`。有 `commitGuarded` 的 Host 在其接收点复核；其余在向 Host 派发前复核。墓碑和物理清除在各自派发前分别复核。已派给 Host 的操作以回执或对账为准。Session 显式要求 Host 接收时检查的调用仍要求 `commitGuarded`，不允许静默降级。没有新增配置或授权来源。
+
+### 会话交接
+
+批写前由已有 registry 编码口核对当前行、形状与版本，再将各主人准备的写入交给同一 ScopedStorage 批次。无另一个持久化或回放机制。 归属与原子性不可配置，Host 仍可替换，App 选择是否移交任务格，用户交接和删除的决定归 App。
+
+Runtime 的底层作用域存储只交给内核模块。消费方用 `collections` 处理应用记录，按应用身份和集合类别双重隔离。Host 作者仍按 HostStorage 协议实现存储。`storageGuard` 能继续收紧写入，无法授权跨应用或写内部类别。
+
+storageGuard.onWriteStart 返回的清理函数只观察结束，不能改变授权和 Host 写入结果。失败在运行时审计中记 storage-guard-cleanup-failed，不传播回调内容。
+
+关闭时同步中止有限推理，等待其收尾与队列启动结算。模型已回复但尚未发布到资源的结果不能越过关闭。已交 Host 的副作用仍按原回执或对账结算。

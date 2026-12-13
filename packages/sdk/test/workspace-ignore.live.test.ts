@@ -206,6 +206,15 @@ describe("授权根上的忽略文件", () => {
     return (await read.list({ path })).entries.map((one) => one.path);
   };
 
+  it("still applies a rule after 150000 prior lines in a multi-megabyte ignore file", async () => {
+    const { runtime, grant } = await rooted({ ".gitignore": "# a project comment\n".repeat(150_000) + "gen/\n" });
+    try {
+      const listed = await names(runtime, grant);
+      expect(listed).not.toContain("gen");
+      expect(listed).toContain("keep.ts");
+    } finally { await runtime.shutdown(); }
+  });
+
   it("`.gitignore` 里写的目录真的不出现", async () => {
     const { runtime, grant } = await rooted({ ".gitignore": "gen/\n" });
     const listed = await names(runtime, grant);

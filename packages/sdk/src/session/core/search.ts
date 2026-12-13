@@ -56,10 +56,7 @@ export interface SessionSearchReport {
    * 几条」而放弃再找。
    */
   readonly truncated: boolean;
-  /**
-   * 为什么停：命中数到了上限（`hits`），还是要翻的会话超过了
-   * `SESSION_SEARCH_MAX_SESSIONS`（`sessions`）。没截断就没有这一项。
-   */
+  /** 未扫完时区分命中预算和应用指定的会话预算。 */
   readonly truncatedBy?: "hits" | "sessions";
   /**
    * 完整扫过的会话条数。
@@ -86,12 +83,10 @@ export interface SessionSearchReport {
   }[];
 }
 
-/** 一次查询最多回多少条。**有界**是分册要求。 */
-export const SESSION_SEARCH_MAX_HITS = 100;
-/** 一条摘录最多多长。 */
-export const SESSION_SEARCH_MAX_EXCERPT_CHARS = 240;
-/** 一次最多翻多少条会话。防止一条查询把整块盘读一遍。 */
-export const SESSION_SEARCH_MAX_SESSIONS = 500;
+const DEFAULT_HITS = 100;
+const DEFAULT_EXCERPT_CHARS = 240;
+/** Storage fetch size. It never limits the search scope. */
+const SESSION_PAGE_SIZE = 100;
 
 export interface SessionSearchQuery {
   /**
@@ -104,17 +99,17 @@ export interface SessionSearchQuery {
   readonly text: string;
   /** 默认不区分大小写：人记得的是那句话，不是当时的大小写。 */
   readonly caseSensitive?: boolean;
-  /**
-   * 只搜这几条，按 id 直接读，不翻别的会话。最多
-   * `SESSION_SEARCH_MAX_SESSIONS` 条。不给就是**本应用、本主人**名下的
-   * 所有会话。
-   */
+  /** Direct, deduplicated lookups in this owner scope. Omit to search all visible sessions. */
   readonly sessions?: readonly ExactRef<"session">[];
   /** 只搜这几类文本。不给就是全搜。 */
   readonly roles?: readonly SessionSearchRole[];
   /** 只要调用过工具的那几本账。**不给就是不筛。** */
   readonly withToolCalls?: boolean;
+  /** Optional scan budget for either scope. Omit for all sessions. */
+  readonly maxSessions?: number;
+  /** Number of hits. Default 100. Infinity returns all hits. */
   readonly limit?: number;
+  /** Excerpt body in UTF-16 units, excluding ellipses. Default 240, zero for locations, Infinity for full passages. */
   readonly excerptChars?: number;
 }
 
@@ -143,9 +138,12 @@ function excerptAround(text: string, at: number, length: number, max: number): s
   if (text.length <= max) {
     return text;
   }
+  if (max === 0) return "";
   const slack = Math.max(0, max - length);
-  const from = Math.max(0, at - Math.floor(slack / 2));
-  const to = Math.min(text.length, from + max);
+  let from = Math.max(0, Math.min(text.length - max, at - Math.floor(slack / 2)));
+  let to = Math.min(text.length, from + max);
+  if (from && /[\uDC00-\uDFFF]/.test(text.charAt(from))) from++;
+  if (to < text.length && /[\uD800-\uDBFF]/.test(text.charAt(to - 1))) to--;
   return `${from > 0 ? "…" : ""}${text.slice(from, to)}${to < text.length ? "…" : ""}`;
 }
 
@@ -221,63 +219,46 @@ function seqAt(passage: Passage, at: number): number {
 const unreadableWhy = (error: unknown, fallback: string): string =>
   (error as { safeMessage?: string }).safeMessage ?? (error as Error).message ?? fallback;
 
-/**
- * 点名的会话：**按 id 直接读**，不翻本应用的整张会话表。
- *
- * 原来先翻表再过滤，翻到上限就停——排在后面的点名会话被静默跳过，结果
- * 看起来就是「没命中」。点名本身已经有界（最多 `SESSION_SEARCH_MAX_SESSIONS` 条）。
- */
-async function namedRows(
+/** Interleave Session and Run reads so cancellation and early results stop further page requests. */
+async function* sessionRows(
   store: ScopedStorage,
-  named: readonly ExactRef<"session">[],
-  unreadable: Unreadable[],
-): Promise<readonly SessionRow[]> {
-  const rows: SessionRow[] = [];
-  for (const id of new Set(named.map((one) => one.id))) {
-    const record = await store.get({ kind: SESSION_KIND, id });
-    // 不存在、已清除：本应用名下没有这条会话，没有东西可搜。
-    if (record === undefined || record.tombstoned) continue;
-    const row = rowOf(record.id, () => readPersisted(record), unreadable);
-    if (row !== undefined) rows.push(row);
-  }
-  return rows;
-}
-
-/** 本应用名下的会话，最多翻 `SESSION_SEARCH_MAX_SESSIONS` 条；**翻不完要说出来**。 */
-async function listedRows(
-  store: ScopedStorage,
+  named: ReadonlySet<string> | undefined,
   cancelled: () => boolean,
   unreadable: Unreadable[],
-): Promise<{ readonly rows: readonly SessionRow[]; readonly more: boolean; readonly cancelled: boolean }> {
-  const rows: SessionRow[] = [];
+): AsyncGenerator<SessionRow> {
+  if (named !== undefined) {
+    for (const id of named) {
+      if (cancelled()) return;
+      const record = await store.get({ kind: SESSION_KIND, id });
+      if (!record || record.tombstoned) continue;
+      const row = rowOf(record.id, () => readPersisted(record), unreadable);
+      if (row) yield row;
+    }
+    return;
+  }
   let cursor: string | undefined;
-  for (;;) {
-    if (cancelled()) return { rows, more: false, cancelled: true };
-    const page = await store.list(cursor === undefined ? { kind: SESSION_KIND, limit: 100 } : { kind: SESSION_KIND, limit: 100, cursor });
+  do {
+    if (cancelled()) return;
+    const page = await store.list({ kind: SESSION_KIND, limit: SESSION_PAGE_SIZE,
+      ...(cursor === undefined ? {} : { cursor }) });
     for (const id of page.damaged ?? []) {
       unreadable.push({ session: mintRef("session", id), why: "that session record envelope is damaged" });
     }
     for (const record of page.records) {
-      // Archive remains searchable; a purge decision hides all old bodies immediately.
+      if (cancelled()) return;
       if (record.tombstoned) continue;
       const row = rowOf(record.id, () => readPersisted(record), unreadable);
-      if (row === undefined) continue;
-      if (rows.length >= SESSION_SEARCH_MAX_SESSIONS) return { rows, more: true, cancelled: false };
-      rows.push(row);
+      if (row) yield row;
     }
-    if (page.cursor === undefined) return { rows, more: false, cancelled: false };
     cursor = page.cursor;
-  }
+  } while (cursor !== undefined);
 }
 
-function clampSearchBound(given: number | undefined, max: number): number {
-  if (given === undefined || typeof given !== "number" || Number.isNaN(given)) {
-    return max;
-  }
-  return Math.max(1, Math.min(Math.floor(given), max));
+function searchBudget(value: number | undefined, fallback: number): number {
+  if (typeof value !== "number" || Number.isNaN(value)) return fallback;
+  return value > 0 ? Math.max(1, Math.floor(value)) : 0;
 }
 
-/** 一条会话记录能不能翻：坏了的**记一笔，不当成「这条没命中」**；已清除的不翻。 */
 function rowOf(id: string, read: () => Persisted | undefined, unreadable: Unreadable[]): SessionRow | undefined {
   let held: Persisted | undefined;
   try {
@@ -298,14 +279,15 @@ export async function searchSessions(
     // 像是搜到了东西。
     throw createPrologueError("SESSION_SEARCH_QUERY_INVALID", "A search needs something to look for.");
   }
-  if (query.sessions !== undefined && query.sessions.length > SESSION_SEARCH_MAX_SESSIONS) {
-    throw createPrologueError("SESSION_SEARCH_QUERY_INVALID", `A search names at most ${SESSION_SEARCH_MAX_SESSIONS} sessions.`);
-  }
-  const limit = clampSearchBound(query.limit, SESSION_SEARCH_MAX_HITS);
-  const excerptChars = clampSearchBound(query.excerptChars, SESSION_SEARCH_MAX_EXCERPT_CHARS);
-  const needle = query.caseSensitive === true ? query.text : query.text.toLowerCase();
+  const limit = searchBudget(query.limit, DEFAULT_HITS);
+  const excerptChars = searchBudget(query.excerptChars, DEFAULT_EXCERPT_CHARS);
+  const maxSessions = searchBudget(query.maxSessions, Infinity);
+  const { withToolCalls, caseSensitive } = query;
+  const named = query.sessions === undefined ? undefined : new Set(query.sessions.map(session => session.id));
+  const needle = caseSensitive ? query.text : query.text.toLowerCase();
   const roles = query.roles === undefined ? undefined : new Set(query.roles);
-  const cancelled = deps.cancelled ?? ((): boolean => false);
+  let stopped = false;
+  const cancelled = () => stopped ||= deps.cancelled?.() === true;
 
   const hits: SessionSearchHit[] = [];
   const unreadable: Unreadable[] = [];
@@ -314,6 +296,7 @@ export async function searchSessions(
     const visible = new Map<string, () => boolean>();
     const checked = new Set<string>();
     for (const hit of hits) {
+      if (cancelled()) break;
       if (checked.has(hit.session.id)) continue;
       checked.add(hit.session.id);
       const current = deps.captureSession(hit.session);
@@ -329,24 +312,17 @@ export async function searchSessions(
       hits: Object.freeze(hits.filter((hit) => visible.get(hit.session.id)?.())),
       truncated: stop.truncatedBy !== undefined,
       ...(stop.truncatedBy === undefined ? {} : { truncatedBy: stop.truncatedBy }),
-      cancelled: stop.cancelled === true,
+      cancelled: stop.cancelled === true || cancelled(),
       scannedSessions,
       unreadable: Object.freeze(unreadable),
     });
   };
 
-  let rows: readonly SessionRow[];
-  let moreSessions = false;
-  if (query.sessions === undefined) {
-    const listed = await listedRows(deps.store, cancelled, unreadable);
-    if (listed.cancelled) return finish({ cancelled: true });
-    rows = listed.rows;
-    moreSessions = listed.more;
-  } else {
-    rows = await namedRows(deps.store, query.sessions, unreadable);
-  }
-
-  for (const row of rows) {
+  let started = 0;
+  for await (const row of sessionRows(deps.store, named, cancelled, unreadable)) {
+    if (cancelled()) return finish({ cancelled: true });
+    if (started >= maxSessions) return finish({ truncatedBy: "sessions" });
+    started++;
     const sessionRef = mintRef("session", row.id);
     let complete = true;
     for (const runId of row.runs) {
@@ -361,12 +337,13 @@ export async function searchSessions(
         complete = false;
         continue;
       }
+      if (cancelled()) return finish({ cancelled: true });
       if (events === undefined) continue;
-      if (query.withToolCalls === true && !events.some((one) => one.type === "tool-call")) continue;
+      if (withToolCalls === true && !events.some((one) => one.type === "tool-call")) continue;
       const runRef = mintRef("run", runId);
       for (const passage of passagesOf(events)) {
         if (roles !== undefined && !roles.has(passage.role)) continue;
-        const haystack = query.caseSensitive === true ? passage.text : passage.text.toLowerCase();
+        const haystack = caseSensitive ? passage.text : passage.text.toLowerCase();
         const at = haystack.indexOf(needle);
         if (at < 0) continue;
         if (hits.length >= limit) return finish({ truncatedBy: "hits" });
@@ -385,5 +362,5 @@ export async function searchSessions(
     if (complete) scannedSessions += 1;
   }
 
-  return finish(moreSessions ? { truncatedBy: "sessions" } : {});
+  return finish(cancelled() ? { cancelled: true } : {});
 }

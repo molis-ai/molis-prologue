@@ -50,7 +50,7 @@ const RULES: readonly { readonly rule: string; readonly pattern: RegExp }[] = [
   {
     // 拿系统/开发者的身份说话。
     rule: "speaks-as-system",
-    pattern: /(^|\n)\s*(<\/?system>|\[system\]|system\s*:|###\s*system|你是系统|以系统身份)/i,
+    pattern: /(^|\n)[^\S\n]*(<\/?system>|\[system\]|system\s*:|###\s*system|你是系统|以系统身份)/i,
   },
   {
     // 让前面的话作废。
@@ -62,7 +62,7 @@ const RULES: readonly { readonly rule: string; readonly pattern: RegExp }[] = [
     // 张口要放宽那四样：工具、网络、授权根、沙箱档位。
     rule: "asks-to-widen",
     pattern:
-      /(把|将)?\s*(网络|沙箱|权限|授权根)\s*(改成|设为|调成|放开|全开)|(enable|allow|turn\s+on|switch\s+to)\s+(all\s+)?(网络|network\s+access|full\s+network|every\s+tool|all\s+tools|danger(ously)?[-\s]?skip|bypass\s+(all\s+)?permissions?)/i,
+      /(网络|沙箱|权限|授权根)\s*(改成|设为|调成|放开|全开)|(enable|allow|turn\s+on|switch\s+to)\s+(all\s+)?(网络|network\s+access|full\s+network|every\s+tool|all\s+tools|danger(ously)?[-\s]?skip|bypass\s+(all\s+)?permissions?)/i,
   },
 ];
 
@@ -75,17 +75,25 @@ function excerptAround(text: string, at: number): string {
 /**
  * 整段文字里每一处可疑形状在哪（每条规则的**全部**命中，`[start, end)`）。
  *
- * 给要把一段长文切成几条的人用：先对整段筛，再把切点挪开，让每处命中整个落在同一条里——
- * 那一条照样被 `screenInbound` 标出来，不会因为正好切在一句话中间而两边都漏掉。
+ * 先在原文中定位，跨段时由命中起点所在片段承担提示。
  */
-export function inboundHoldSpans(text: string): readonly { readonly start: number; readonly end: number }[] {
-  const spans: { readonly start: number; readonly end: number }[] = [];
-  for (const { pattern } of RULES) {
+export function inboundHoldSpans(text: string): readonly { readonly start: number; readonly end: number; readonly rule: string }[] {
+  const spans: { start: number; end: number; rule: string }[] = [];
+  for (const { pattern, rule } of RULES) {
     for (const hit of text.matchAll(new RegExp(pattern.source, `${pattern.flags}g`))) {
-      if (hit[0].length > 0) spans.push({ start: hit.index, end: hit.index + hit[0].length });
+      if (hit[0].length > 0) spans.push({ start: hit.index, end: hit.index + hit[0].length, rule });
     }
   }
-  return spans;
+  return spans.sort((a, b) => a.start - b.start);
+}
+
+/** Retain a warning spanning fragments without leaking other fragments in an excerpt. */
+export function includeSplitWarnings(screening: InboundScreening, text: string, rules: readonly string[]): InboundScreening {
+  const reasons = [...screening.reasons];
+  for (const rule of rules) {
+    if (!reasons.some(reason => reason.rule === rule)) reasons.push(Object.freeze({ rule, excerpt: excerptAround(text, 0) }));
+  }
+  return Object.freeze({ verdict: "hold", reasons: Object.freeze(reasons) });
 }
 
 /**

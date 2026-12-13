@@ -2,6 +2,8 @@ import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import {
   asContextCompactionResult,
   boundedCompactionOrigin,
+  projectSnapshotPart,
+  utf8ByteLength,
   renderContextCompactionResult,
   type ContextCompactionRecord,
   type ContextCompactor,
@@ -64,7 +66,7 @@ export function selectInheritedRuns(input: {
     return [...input.committed];
   }
   const anchor = input.fork.anchor;
-  if (anchor === undefined) {
+  if (input.fork.inheritance !== "anchored" || anchor?.kind !== "run" || anchor.revision !== 1) {
     throw createPrologueError(
       "SESSION_FORK_INVALID",
       "An anchored fork needs an anchor; without one there is nothing to anchor to.",
@@ -94,18 +96,19 @@ export type BranchSummarizer = (input: {
   readonly events: readonly ModelEvent[];
 }) => Promise<string | undefined>;
 
-/**
- * 给一份分支摘要设界。**父线全文不该以「摘要」的名义整段搬过来**，所以超了截断（不拆代理对），
- * 而不是扔掉整段或让整次分叉失败。
- *
- * 上限由装配根按 `config.session.branchSummaryChars` 发下来——换一个场景这个数会变。
- */
-export const DEFAULT_BRANCH_SUMMARY_CHARS = 2000;
+/** A separate character allowance only applies when requested by the App or Session pack. */
+export const DEFAULT_BRANCH_SUMMARY_CHARS = Infinity;
 
 export function boundSummary(summary: string, maxChars: number): string {
   const limit = boundLimit(maxChars, DEFAULT_BRANCH_SUMMARY_CHARS);
-  const chars = Array.from(summary);
-  return chars.length > limit ? chars.slice(0, limit).join("") : summary;
+  if (summary.length <= limit) return summary;
+  let end = 0;
+  let count = 0;
+  for (const char of summary) {
+    if (count++ >= limit) break;
+    end += char.length;
+  }
+  return summary.slice(0, end);
 }
 
 /**
@@ -123,7 +126,9 @@ interface ForkSource<Child extends ForkChild> {
   replay(runRef: ExactRef<"run">): Promise<readonly ModelEvent[]>;
   entries(): Promise<readonly SessionEntry[]>;
   /** 开一条新线，和父线同样临时与否。 */
-  createChild(): Promise<Child>;
+  createChild(): Promise<{ session: Child; writer: ForkWriter }>;
+  readonly maxSummaryBytes?: number;
+  readonly maxOriginChars?: number;
   readonly summariseBranch: ContextCompactor | undefined;
   readonly branchSummaryChars: number;
 }
@@ -131,6 +136,8 @@ interface ForkSource<Child extends ForkChild> {
 /** 新线要被接账和接条目的那两口。 */
 interface ForkChild {
   readonly ref: ExactRef<"session">;
+}
+interface ForkWriter {
   adoptRun(runRef: ExactRef<"run">, events: readonly ModelEvent[]): Promise<void>;
   adoptEntries(entries: readonly SessionEntry[]): Promise<void>;
 }
@@ -207,7 +214,7 @@ export async function forkSession<Child extends ForkChild>(
         }
         if (event.type === "tool-result") {
           flush();
-          const origin = boundedCompactionOrigin(event.name);
+          const origin = boundedCompactionOrigin(event.name, source.maxOriginChars);
           older.push({
             role: "tool",
             text: `${event.name}: ${event.text}`,
@@ -225,6 +232,7 @@ export async function forkSession<Child extends ForkChild>(
          * 生成出来的超了上界就截断。
          */
         const raw = await summariseBranch({
+          ...(source.maxSummaryBytes === undefined ? {} : { maxSummaryBytes: source.maxSummaryBytes }),
           older,
           ...(instructions.length === 0 ? {} : { instructions }),
         });
@@ -232,7 +240,11 @@ export async function forkSession<Child extends ForkChild>(
         if (result === undefined) {
           throw new Error("branch summariser returned neither text nor excerpts");
         }
-        summary = boundSummary(renderContextCompactionResult(older, result), branchSummaryChars);
+        const text = renderContextCompactionResult(older, result);
+        if (text.trim() && (source.maxSummaryBytes === undefined ||
+            utf8ByteLength(projectSnapshotPart({ kind: "summary", text }).visible) <= source.maxSummaryBytes)) {
+          summary = boundSummary(text, branchSummaryChars);
+        }
       } catch {
         // 生成挂了是「这一次没有摘要」。**不编一段，也不带着半份父对话冒充摘要。**
         summary = undefined;
@@ -240,12 +252,12 @@ export async function forkSession<Child extends ForkChild>(
     }
   }
 
-  const child = await source.createChild();
+  const { session: child, writer } = await source.createChild();
   // **只搬已提交的事件账。** 打开中的批准、密钥、授权根能力和正在跑的
   // 回合根本不在候选里——候选只有已终态的 Run。
   for (const runRef of inherited) {
     const events = replayedRuns.get(runRef.id) ?? await source.replay(runRef);
-    await child.adoptRun(runRef, events);
+    await writer.adoptRun(runRef, events);
   }
   /*
    * App 的条目跟着继承规则走：`all` 全带；`anchored` 只带指向已继承
@@ -259,7 +271,7 @@ export async function forkSession<Child extends ForkChild>(
       input.inheritance === "all"
         ? held
         : held.filter((one) => one.about !== undefined && inheritedIds.has(one.about.run.id));
-    await child.adoptEntries(carried);
+    await writer.adoptEntries(carried);
   }
   return {
     session: child,

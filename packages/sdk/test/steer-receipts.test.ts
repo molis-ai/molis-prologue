@@ -125,8 +125,8 @@ describe("补充有身份", () => {
       let conflict: PrologueError | undefined;
       one.run.subscribe((event) => {
         if (event.type === "text-delta" && event.text === "first") {
-          asked.push(one.control.steer({ text: "use a new fixture", key: "k-1" }));
-          asked.push(one.control.steer({ text: "use a new fixture", key: "k-1" }));
+          asked.push(one.control.steer({ text: "use a new fixture", key: "k-1", mode: "next-boundary" }));
+          asked.push(one.control.steer({ text: "use a new fixture", key: "k-1", mode: "interrupt" }));
           conflict = caught(() => one.control.steer({ text: "something else", key: "k-1" }));
           asked.push(one.control.steer({ text: "and keep the tests" }));
         }
@@ -202,13 +202,15 @@ describe("补充有身份", () => {
       const errors: (PrologueError | undefined)[] = [];
       one.run.subscribe((event) => {
         if (event.type === "text-delta" && event.text === "first") {
+          errors.push(caught(() => one.control.steer({ text: "x", mode: "after-run" as never })));
+          errors.push(caught(() => one.control.steer({ text: "x", mode: "interrupt", interrupt: false })));
           errors.push(caught(() => one.control.steer({ text: "x", key: "has space" })));
           errors.push(caught(() => one.control.steer({ text: "x", about: "a/b" })));
           errors.push(caught(() => one.control.steer({ text: "x", source: "robot" as never })));
         }
       });
       expect((await one.ended).type).toBe("completed");
-      expect(errors.map((error) => error?.code)).toEqual(["AGENT_CONTROL_INVALID", "AGENT_CONTROL_INVALID", "AGENT_CONTROL_INVALID"]);
+      expect(errors.map((error) => error?.code)).toEqual(Array(5).fill("AGENT_CONTROL_INVALID"));
       expect(one.seen.some((event) => event.type === "prompt" && event.steerId !== undefined)).toBe(false);
     } finally {
       await runtime.shutdown();

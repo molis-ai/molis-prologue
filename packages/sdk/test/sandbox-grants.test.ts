@@ -1,5 +1,6 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
-import { createRuntime, freezeRules, type CommandReview, type ExactRef, type ModelEvent, type PolicyRule, type Posture, type PrologueError, type Runtime, type SandboxGrants } from "../src/index.js";
+import { freezeRules, type CommandReview, type ExactRef, type ModelEvent, type PolicyRule, type Posture, type PrologueError, type Runtime, type SandboxGrants } from "../src/index.js";
 import { dryRun } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
@@ -99,7 +100,7 @@ describe("沙箱内点名多要的：只认盖得住这些点名的批准", () =
 
 describe("记住的允许带着它批过的点名", () => {
   async function asking() {
-    return createRuntime({
+    return openForInspection({
       app: APP,
       host: createMemoryHost(),
       posture: { sandbox: "workspace-write" },
@@ -109,20 +110,16 @@ describe("记住的允许带着它批过的点名", () => {
 
   async function approveAndRemember(runtime: Runtime, grants: SandboxGrants | undefined, fingerprint: string) {
     const now = await runtime.readClock();
-    const effect = await runtime.effects.prepare(
+    const effect = await effectOwner(runtime).prepare(
       { kind: "external_send", subject, ...(grants === undefined ? {} : { grants }), summary: "pytest -q", inputFingerprint: fingerprint },
       now,
     );
     expect(effect.state).toBe("awaiting-approval");
-    await runtime.effects.pendings.answer(
-      effect.pending!.ref,
-      { kind: "effect-approval", answer: "allow", remember: { scope: "session" } },
-      now,
-    );
+    await runtime.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "session" } });
   }
 
   async function prepare(runtime: Runtime, grants: SandboxGrants, fingerprint: string) {
-    return runtime.effects.prepare(
+    return effectOwner(runtime).prepare(
       { kind: "external_send", subject, grants, summary: "pytest -q (+ grants)", inputFingerprint: fingerprint },
       await runtime.readClock(),
     );
@@ -151,7 +148,7 @@ describe("记住的允许带着它批过的点名", () => {
 
 describe("准备时的形状与指纹", () => {
   async function ready() {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({ files: { "a.ts": "export const a = 1;\n" } }),
       preset: "local-agent",
@@ -237,14 +234,14 @@ describe("准备时的形状与指纹", () => {
   it("重启之后提案上的点名还在", async () => {
     const host = createMemoryHost();
     const boot = () =>
-      createRuntime({
+      openForInspection({
         app: APP,
         host,
         posture: { sandbox: "workspace-write" },
         rules: [{ source: "user", effect: "allow", match: RM }],
       });
     const first = await boot();
-    const opened = await first.effects.prepare(
+    const opened = await effectOwner(first).prepare(
       { kind: "external_send", subject, grants: READ_CACHE, summary: "pytest -q (+ read /home/me/.cache/pip)", inputFingerprint: "fp-grants" },
       await first.readClock(),
     );
@@ -334,7 +331,7 @@ async function agentRun(input: {
       return inner.runCommand(request);
     },
   };
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host,
     preset: "local-agent",
@@ -380,7 +377,7 @@ describe("模型经 run-command 点名", () => {
     expect(review.grants).toEqual({ paths: [{ path: "/home/me/.cache/pip", access: "read" }], network: true });
 
     const done = until(run, "completed");
-    await runtime.effects.pendings.answer(awaiting.pendingRef, { kind: "effect-approval", answer: "allow" }, await runtime.readClock());
+    await runtime.effects.answer(awaiting.pendingRef, { kind: "effect-approval", answer: "allow" });
     await done;
     expect(dispatched).toHaveLength(1);
     expect(dispatched[0]).toEqual(review.grants);

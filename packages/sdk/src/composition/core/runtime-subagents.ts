@@ -1,6 +1,7 @@
 import type { Runtime } from "./runtime.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { assertReady, pushLedgerFailure } from "./runtime-support.js";
+import { prepareRegistryRow } from "../../runtime/core/index.js";
 import { runtimeStartAgentRun } from "./start-agent-run.js";
 import { continueSubagent } from "./subagent-continuation.js";
 import { createSubagentWriteback } from "../../orchestration/core/index.js";
@@ -44,13 +45,14 @@ export function runtimeSubagents(scope: RuntimeScope): Runtime["subagents"] {
       if (assertBeforeAccept !== undefined && input.expected === undefined) {
         throw createPrologueError("SUBAGENT_ESCALATION", "A child acceptance guard needs the exact parent and attempt.");
       }
-      const acceptance = input.expected === undefined ? undefined : { assertBeforeAccept };
       return continueSubagent({
-        ...input, runtime: scope.runtime, registry,
+        ...input, runtime: scope.runtime, workspace: scope.workspace, registry,
         maxReportSummaryChars: scope.runtimeConfig.orchestration.maxReportSummaryChars,
         // A continuation is the same child: with the App's permission port attached, its run is bound to the identity stored
         // against the child session when it was dispatched (see `RunPermissions.bind`), across the parent's end and restarts.
-        startRun: (start, assertCurrent) => runtimeStartAgentRun(scope, start, assertCurrent, acceptance),
+        prepareRow: row => prepareRegistryRow({ store: scope.store, kind: "subagents" }, row),
+        startRun: (start, assertCurrent, profile, registration) => runtimeStartAgentRun(scope, start, assertCurrent,
+          { assertBeforeAccept, allowQueuedOpening: input.expected !== undefined, registration }, profile),
         barrier: scope.childStartBarrier,
         boards: { store: boards, limits: scope.runtimeConfig.orchestration.board, now: async () => (await scope.runtime.readClock()).wallTimeMs },
         onSettled: (handle, report) => { void subagentWriteback(scope, handle.parentSession).onChildSettled(handle, report); },
@@ -61,9 +63,9 @@ export function runtimeSubagents(scope: RuntimeScope): Runtime["subagents"] {
 }
 
 /** One mailbox per parent Session; original parent Run remains attribution, not a restriction to a dead reader. */
-export function subagentWriteback(scope: Pick<RuntimeScope, "runtime" | "delivery" | "ledgerFailures">, parentSession: SubagentHandle["parentSession"], session?: Session) {
+export function subagentWriteback(scope: Pick<RuntimeScope, "runtime" | "delivery" | "ledgerFailures" | "subagentPosts">, parentSession: SubagentHandle["parentSession"], session?: Session) {
   return createSubagentWriteback({
-    delivery: scope.delivery, parentSession,
+    delivery: scope.delivery, parentSession, inFlight: scope.subagentPosts,
     readClock: () => scope.runtime.readClock(),
     acceptInjection: async envelope => session === undefined
       ? scope.runtime.acceptInjection({ envelope, accepted: true })

@@ -1,9 +1,12 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createReminderFeed } from "../src/context/core/index.js";
+import { scriptedNodeHost } from "./support/node-fixture.js";
+import { boardOf } from "./support/boards.js";
 import { createNodeHost } from "../src/node.js";
-import { createRuntime, type PrologueError, type Runtime } from "../src/index.js";
+import { createRuntime, createPrologueError, type PrologueError, type Runtime, type AgentLoop, type ModelEvent } from "../src/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 let project: string;
@@ -17,10 +20,10 @@ afterEach(() => {
   for (const dir of [project, store]) rmSync(dir, { recursive: true, force: true });
 });
 
-async function ready(allowCommands = true) {
+async function ready(allowCommands = true, host = createNodeHost({ storageRoot: store })) {
   const runtime = await createRuntime({
     app: APP,
-    host: createNodeHost({ storageRoot: store }),
+    host,
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
@@ -183,4 +186,364 @@ describe("后台命令", () => {
     const { mutator } = await ready();
     expect((await failure(() => mutator.backgroundOutput("bg-never"))).code).toBe("COMMAND_FAILED");
   });
+});
+
+it.each(["interactive", "background", "mixed"] as const)("retains cleanup after an unconfirmed %s stop", async mode => {
+  const host = createNodeHost({ storageRoot: store });
+  const close = host.closeInteractive.bind(host), cancel = host.cancelCommand.bind(host);
+  let fail = true;
+  host.closeInteractive = async id => {
+    if (fail) { fail = false; throw new Error("close not confirmed"); }
+    return close(id);
+  };
+  host.cancelCommand = async id => {
+    if (mode === "background" && fail) { fail = false; throw new Error("stop not confirmed"); }
+    return cancel(id);
+  };
+  const { runtime, mutator } = await ready(true, host);
+  let job: string | undefined, shell: string | undefined;
+  try {
+    const now = await runtime.readClock();
+    if (mode !== "background") shell = (await mutator.openInteractive(mutator.prepareCommand({ executable: "sh" }), now)).sessionId;
+    if (mode !== "interactive") job = (await mutator.startBackground(mutator.prepareCommand({
+      executable: "node", argv: ["-e", "setTimeout(() => {}, 30000)"],
+    }), now)).commandId;
+    if (mode === "mixed") await expect(mutator.reapBackground()).rejects.toThrow();
+    else if (shell) await expect(mutator.closeInteractive(shell)).rejects.toThrow();
+    else await expect(mutator.cancelCommand(job!)).rejects.toThrow();
+    if (shell) await expect(mutator.writeInteractive({ sessionId: shell, text: "echo late\n" }, now))
+      .rejects.toMatchObject({ code: "CANCELLED" });
+    expect(await mutator.reapBackground()).toEqual([shell ?? job]);
+    if (job) expect(await mutator.waitBackground(job)).toMatchObject({ cancelled: true });
+    expect(await mutator.reapBackground()).toEqual([]);
+  } finally {
+    if (shell) await close(shell);
+    if (job) await cancel(job);
+    await runtime.shutdown();
+  }
+}, 15000);
+
+it.each(["background", "outliving", "interactive"] as const)("reclaims an undisclosed %s handle if the dispatch receipt fails", async mode => {
+  const host = createNodeHost({ storageRoot: store });
+  const close = host.closeDispatch.bind(host);
+  let launches = 0;
+  host.closeDispatch = async input => {
+    if (input.ok) {
+      launches++;
+      throw new Error("Host acknowledgement unavailable");
+    }
+    return close(input);
+  };
+  const { runtime, mutator } = await ready(true, host);
+  const plan = mutator.prepareCommand({ executable: "node", argv: ["-e",
+    "setTimeout(() => require('node:fs').writeFileSync('after-failure', '1'), 600)"] });
+  try {
+    const now = await runtime.readClock();
+    const start = mode === "interactive" ? mutator.openInteractive(plan, now)
+      : mutator.startBackground(plan, now, { outlive: mode === "outliving" });
+    await expect(start).rejects.toThrow();
+    expect(launches).toBe(1);
+    await settle(1000);
+    expect(existsSync(join(project, "after-failure"))).toBe(false);
+    expect(await mutator.reapBackground()).toEqual([]);
+  } finally {
+    await host.cancelCommand(plan.commandId);
+    await runtime.shutdown();
+  }
+}, 15000);
+
+it.each(["background", "outliving", "interactive"] as const)("stops a real %s launch if the Host loses its first acknowledgement", async mode => {
+  const host = createNodeHost({ storageRoot: store });
+  const start = host.startBackgroundCommand.bind(host), open = host.openInteractive.bind(host);
+  const lost = (): never => { throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "launch receipt unavailable"); };
+  host.startBackgroundCommand = async req => { await start(req); return lost(); };
+  host.openInteractive = async req => { await open(req); return lost(); };
+  const { runtime, mutator } = await ready(true, host);
+  const plan = mutator.prepareCommand({ executable: "node", argv: ["-e",
+    "setTimeout(() => require('node:fs').writeFileSync('after-loss', '1'), 600)"] });
+  try {
+    const now = await runtime.readClock();
+    const attempt = mode === "interactive" ? mutator.openInteractive(plan, now)
+      : mutator.startBackground(plan, now, { outlive: mode === "outliving" });
+    await expect(attempt).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+    await settle(1000);
+    expect(existsSync(join(project, "after-loss"))).toBe(false);
+    if (mode !== "interactive") expect(await host.waitBackgroundCommand(plan.commandId)).toMatchObject({ cancelled: true });
+    expect((await runtime.effects.readRecovery()).effects.some(e => e.state === "reconcile-required")).toBe(true);
+  } finally {
+    await host.cancelCommand(plan.commandId);
+    await runtime.shutdown();
+  }
+}, 15000);
+
+it("真实后台进程的同一条输出供 Agent 等待与应用查看，匹配不会消耗退出状态", async () => {
+  let handle = "";
+  let waiting = "";
+  const runLoop: AgentLoop = async loop => {
+    const invoke = async (name: string, args: Record<string, unknown>) => loop.work.invoker.invoke({
+      request: { name, args }, now: await loop.run.now(), recheck: () => true, run: loop.work.runTool,
+    });
+    await invoke("start-command", { executable: "node", argv: ["-e", `
+      console.log('begin');
+      process.stdout.write('rea');
+      const wait = setInterval(() => {
+        if (!require('node:fs').existsSync('continue.txt')) return;
+        clearInterval(wait);
+        console.log('dy12ready34');
+      }, 10);
+    `] });
+    const task = runtime.background.list()[0];
+    if (task) {
+      handle = task.id;
+      const result = await invoke("await-commands", {
+        handles: [handle], until: "output", match: "^(?:ready\\d+)+$", timeoutMs: 5000,
+      });
+      waiting = result.text;
+    }
+    loop.run.emit({ type: "completed" });
+  };
+  const node = createNodeHost({ storageRoot: store });
+  const runtime = await createRuntime({
+    app: APP, host: { ...node, async readBackgroundOutput(request) {
+      const output = await node.readBackgroundOutput(request);
+      // The process may finish the line only after a real read has delivered the prefix.
+      if (output.stdout.endsWith("rea")) writeFileSync(join(project, "continue.txt"), "continue");
+      return output;
+    } }, preset: "local-agent",
+    posture: { sandbox: "workspace-write" }, network: { model: true },
+    slots: { "agent-loop": { version: "1", impl: runLoop } },
+    rules: [
+      { source: "user", effect: "allow", match: { what: "tool" } },
+      { source: "user", effect: "allow", kinds: ["exec", "external_send"] },
+    ],
+  });
+  try {
+    const credential = await runtime.credentials.write({ label: "key", secret: { plaintext: new TextEncoder().encode("synthetic") } });
+    const root = await runtime.workspace.authorize({ path: project });
+    const { run } = await runtime.startAgentRun({
+      session: await runtime.sessions.create(), rootRef: root.ref,
+      start: { protocol: "openai-compatible", endpoint: "https://example.com/chat", model: "probe", credentialRef: credential.ref,
+        messages: [{ role: "user", text: "Run a check and wait for output." }] },
+      agent: { idempotencyKey: "live-output", mode: "build", toolNames: ["start-command", "await-commands"] },
+    });
+    const terminal = await new Promise<ModelEvent>(resolve => run.subscribe(event => {
+      if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve(event);
+    }));
+    expect(terminal.type).toBe("completed");
+    expect(handle).not.toBe("");
+    expect(existsSync(join(project, "continue.txt"))).toBe(true);
+    expect(waiting).toContain("matched: ready12ready34");
+    expect(await runtime.background.peek(handle, 0, /^(?:READY\d+)+$/i)).toMatchObject({ matched: "ready12ready34" });
+    expect(await runtime.background.wait({ ids: [handle], until: "exit", timeoutMs: 5000 })).toMatchObject({
+      changed: [{ task: { id: handle, state: "succeeded", exitCode: 0 } }],
+    });
+    expect(runtime.background.list()).toHaveLength(1);
+  } finally { await runtime.shutdown(); }
+});
+
+it.each([undefined, 2])("并发启动服从会话配置，应用可覆盖场景包，额度外不启动真实进程 %s", async appLimit => {
+  const node = createNodeHost({ storageRoot: store });
+  let dispatched = 0;
+  const denied: unknown[] = [];
+  const runLoop: AgentLoop = async loop => {
+    const results = await Promise.allSettled(["one", "two", "three"].map(async label => loop.work.invoker.invoke({
+      request: { name: "start-command", args: { executable: "node", argv: ["-e", "setInterval(() => {}, 5000)", label] } },
+      now: await loop.run.now(), recheck: () => true, run: loop.work.runTool,
+    })));
+    for (const result of results) if (result.status === "rejected") denied.push(result.reason);
+    loop.run.emit({ type: "completed" });
+  };
+  const runtime = await createRuntime({
+    app: APP, host: { ...node, async startBackgroundCommand(request) {
+      dispatched++;
+      const receipt = await node.startBackgroundCommand(request);
+      // All contenders start together. Keep the real handle in transit until the next turn.
+      await new Promise<void>(resolve => setImmediate(resolve));
+      return receipt;
+    } }, preset: "local-agent",
+    config: { background: { outliveRun: true, ...(appLimit && { maxPerSession: appLimit }) } },
+    posture: { sandbox: "workspace-write" }, network: { model: true },
+    slots: { "agent-loop": { version: "1", impl: runLoop } },
+    rules: [
+      { source: "user", effect: "allow", match: { what: "tool" } },
+      { source: "user", effect: "allow", kinds: ["exec", "external_send"] },
+    ],
+  });
+  try {
+    const credential = await runtime.credentials.write({ label: "key", secret: { plaintext: new TextEncoder().encode("synthetic") } });
+    const root = await runtime.workspace.authorize({ path: project });
+    const session = await runtime.sessions.create({ pack: { id: "acme.commands", config: { background: { maxPerSession: 1 } } } });
+    const { run } = await runtime.startAgentRun({
+      session, rootRef: root.ref,
+      start: { protocol: "openai-compatible", endpoint: "https://example.com/chat", model: "probe", credentialRef: credential.ref,
+        messages: [{ role: "user", text: "Start the workers." }] },
+      agent: { idempotencyKey: "parallel-workers", mode: "build", toolNames: ["start-command"] },
+    });
+    const terminal = await new Promise<ModelEvent>(resolve => run.subscribe(event => {
+      if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve(event);
+    }));
+    expect(terminal.type).toBe("completed");
+    expect(denied).toHaveLength(3 - (appLimit ?? 1));
+    for (const reason of denied) expect(reason).toMatchObject({ code: "BACKGROUND_LIMIT" });
+    expect(dispatched).toBe(appLimit ?? 1);
+    const tasks = runtime.background.list({ running: true });
+    expect(tasks).toHaveLength(appLimit ?? 1);
+    for (const task of tasks) {
+      expect(await runtime.background.stop(task.id)).toBe(true);
+      const result = await runtime.background.wait({ ids: [task.id], until: "exit", timeoutMs: 5000 });
+      expect(result.changed[0]?.task.state).toBe("stopped");
+    }
+  } finally { await runtime.shutdown(); }
+}, 15000);
+
+it.each([undefined, "  why\n  "])("停泊真实进程保留显式等待原因，只有自动说明按预算缩短 %j", async reason => {
+  const runLoop: AgentLoop = async loop => {
+    const invoke = async (name: string, args: Record<string, unknown>) => loop.work.invoker.invoke({
+      request: { name, args }, now: await loop.run.now(), recheck: () => true, run: loop.work.runTool,
+    });
+    await invoke("start-command", { executable: "node", argv: ["-e", "setInterval(() => {}, 5000)"] });
+    const handles = runtime.background.list().map(task => task.id);
+    await invoke("await-commands", { handles, park: true, ...(reason === undefined ? {} : { reason }) });
+    loop.run.emit({ type: "completed" });
+  };
+  const runtime = await createRuntime({
+    app: APP, host: createNodeHost({ storageRoot: store }), preset: "local-agent",
+    config: { background: { outliveRun: true }, waits: { maxReasonChars: 12 } },
+    posture: { sandbox: "workspace-write" }, network: { model: true },
+    slots: { "agent-loop": { version: "1", impl: runLoop } },
+    rules: [
+      { source: "user", effect: "allow", match: { what: "tool" } },
+      { source: "user", effect: "allow", kinds: ["exec", "external_send"] },
+    ],
+  });
+  try {
+    const session = await runtime.sessions.create();
+    const board = await boardOf(runtime.boards, { nodes: [
+      { id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref },
+    ] });
+    const credential = await runtime.credentials.write({ label: "key", secret: { plaintext: new TextEncoder().encode("synthetic") } });
+    const root = await runtime.workspace.authorize({ path: project });
+    const { run } = await runtime.startAgentRun({
+      session, rootRef: root.ref, collaboration: { board: board.ref.id, node: "root" },
+      start: { protocol: "openai-compatible", endpoint: "https://example.com/chat", model: "probe", credentialRef: credential.ref,
+        messages: [{ role: "user", text: "Wait until the job is done." }] },
+      agent: { idempotencyKey: "park-command", mode: "build", toolNames: ["start-command", "await-commands"] },
+    });
+    const end = await new Promise<ModelEvent>(resolve => run.subscribe(event => {
+      if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve(event);
+    }));
+    expect(end).toMatchObject({ type: "completed" });
+    const [task] = runtime.background.list({ running: true });
+    expect(runtime.waits.list()).toMatchObject([{
+      state: "waiting", reason: reason ?? "background …", on: [{ kind: "command", task: task!.id }],
+    }]);
+    expect(await runtime.background.stop(task!.id)).toBe(true);
+  } finally { await runtime.shutdown(); }
+}, 15000);
+
+it.each(["continue", "await", "next-run"] as const)("only delivered command exits are consumed (%s)", async action => {
+  const seen: string[] = [], ids: string[] = [];
+  const runLoop: AgentLoop = async loop => {
+    const invoke = async (name: string, args: Record<string, unknown>) => loop.work.invoker.invoke({
+      request: { name, args }, now: await loop.run.now(), recheck: () => true, run: loop.work.runTool,
+    });
+    const remind = createReminderFeed(loop.work.reminders, loop.work.reminderLimits);
+    const firstRun = !ids.length;
+    if (firstRun) {
+      for (const message of ["one", "two"]) {
+        await invoke("start-command", { executable: "node", argv: ["-e", "console.log(" + JSON.stringify(message) + ")"] });
+        const task = runtime.background.list().find(item => !ids.includes(item.id))!;
+        ids.push(task.id);
+        await runtime.background.wait({ ids: [task.id], until: "exit", timeoutMs: 5000 });
+      }
+      seen.push(remind("first", true));
+      if (action === "await") await invoke("await-commands", { handles: [ids[1]], until: "exit", timeoutMs: 5000 });
+    }
+    if (action !== "next-run" || !firstRun) seen.push(remind("second", true));
+    loop.run.emit({ type: "completed" });
+  };
+  const runtime = await createRuntime({
+    app: APP, host: createNodeHost({ storageRoot: store }), preset: "local-agent",
+    posture: { sandbox: "workspace-write" }, network: { model: true },
+    config: { context: { reminders: { maxCount: 1, maxTotalChars: Infinity } } },
+    slots: { "agent-loop": { version: "1", impl: runLoop } },
+    rules: [{ source: "user", effect: "allow", match: { what: "tool" } },
+      { source: "user", effect: "allow", kinds: ["exec", "external_send"] }],
+  });
+  try {
+    const credential = await runtime.credentials.write({ label: "key", secret: { plaintext: new TextEncoder().encode("synthetic") } });
+    const root = await runtime.workspace.authorize({ path: project });
+    const session = await runtime.sessions.create();
+    for (const idempotencyKey of action === "next-run" ? ["a", "b"] : ["a"]) {
+      const { run } = await runtime.startAgentRun({
+        session, rootRef: root.ref,
+        start: { protocol: "openai-compatible", endpoint: "https://example.com/v1/chat/completions",
+          model: "example", credentialRef: credential.ref, messages: [{ role: "user", text: "check" }] },
+        agent: { idempotencyKey, mode: "build", toolNames: ["start-command", "await-commands"] },
+      });
+      const terminal = await new Promise<ModelEvent>(resolve => run.subscribe(event => {
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve(event);
+      }));
+      expect(terminal.type).toBe("completed");
+    }
+    expect(ids).toHaveLength(2);
+    expect(seen[0]).toContain(ids[0]);
+    expect(seen[0]).not.toContain(ids[1]);
+    if (action === "await") expect(seen[1]).toBe("second");
+    else expect(seen[1]).toContain(ids[1]);
+    expect(seen[1]).not.toContain(ids[0]);
+  } finally { await runtime.shutdown(); }
+});
+
+it("a last tool turn cannot consume an exit that no model request ever carried", async () => {
+  const call = (id: string, name: string, args: object) => [
+    "data: " + JSON.stringify({ choices: [{ index: 0, delta: {
+      tool_calls: [{ index: 0, id, function: { name, arguments: JSON.stringify(args) } }],
+    } }] }) + "\n", "data: [DONE]\n",
+  ];
+  const say = ['data: {"choices":[{"index":0,"delta":{"content":"end"}}]}\n', "data: [DONE]\n"];
+  const sent: string[] = [];
+  writeFileSync(join(project, "x.txt"), "example");
+  const host = scriptedNodeHost(store, [
+    call("start", "start-command", { executable: "node", argv: ["-e", "console.log(1)"] }),
+    call("last", "read", { path: "x.txt" }),
+    call("first", "read", { path: "x.txt" }), say, call("again", "read", { path: "x.txt" }), say,
+  ]);
+  let id = "";
+  const runtime = await createRuntime({
+    app: APP, host: { ...host, async prepareModelNetwork(request) {
+      if (sent.length === 1) {
+        id = runtime.background.list()[0]!.id;
+        await runtime.background.wait({ ids: [id], until: "exit", timeoutMs: 5000 });
+      }
+      sent.push(new TextDecoder().decode(request.body));
+      return host.prepareModelNetwork(request);
+    } }, preset: "local-agent", posture: { sandbox: "workspace-write" }, network: { model: true },
+    rules: [{ source: "user", effect: "allow", match: { what: "tool" } },
+      { source: "user", effect: "allow", kinds: ["exec", "external_send"] }],
+  });
+  try {
+    const credential = await runtime.credentials.write({ label: "key", secret: { plaintext: new TextEncoder().encode("synthetic") } });
+    const root = await runtime.workspace.authorize({ path: project });
+    const session = await runtime.sessions.create();
+    for (const idempotencyKey of ["limited", "receive", "already-seen"]) {
+      const { run } = await runtime.startAgentRun({
+        session, rootRef: root.ref,
+        start: { protocol: "openai-compatible", endpoint: "https://example.com/v1/chat/completions",
+          model: "example", credentialRef: credential.ref, messages: [{ role: "user", text: "check" }] },
+        agent: { idempotencyKey, mode: "build", toolNames: ["start-command", "read"], budget: { maxTurns: 2 } },
+      });
+      const terminal = await new Promise<ModelEvent>(resolve => run.subscribe(event => {
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve(event);
+      }));
+      if (idempotencyKey === "limited") expect(terminal).toMatchObject({ type: "failed", error: { code: "AGENT_BUDGET_EXCEEDED" } });
+      else expect(terminal.type).toBe("completed");
+    }
+    expect(sent).toHaveLength(6);
+    expect(id).not.toBe("");
+    const notice = "Background command " + id + " (";
+    expect(sent[1]).not.toContain(notice);
+    expect(sent[3]?.includes(notice)).toBe(true);
+    expect(sent[5]).not.toContain(notice);
+  } finally { await runtime.shutdown(); }
 });

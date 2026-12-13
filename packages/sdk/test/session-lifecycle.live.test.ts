@@ -1,11 +1,10 @@
+import { sessionCommands } from "../src/session/core/index.js";
+import { hostRows, openForInspection } from "./support/storage-inspection.js";
 import { createNodeHost } from "../src/node.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  createRuntime,
-} from "../src/index.js";
 import { storedBodies, storeSnapshot } from "./support/node-host.js";
 
 const MINE = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -23,8 +22,105 @@ afterEach(() => {
 
 // 真实 Host 证据：真实磁盘、真实加密、真实跨实例。
 describe("真实 Node Host 上的 Session 生命周期", () => {
+  it.each([false, true])("归档写出后并发读刷新同一句柄，回执丢失=%s，不漏报状态变化", async lost => {
+    const host = createNodeHost({ storageRoot: root });
+    const runtime = await openForInspection({ app: MINE, host, preset: "local-agent" });
+    const saved = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    try {
+      const session = await runtime.sessions.create();
+      const events: string[] = [];
+      runtime.hooks.register({ event: "session-end", id: "archive", blocking: true,
+        handler(context) { events.push(context.origin!.session!); return { kind: "allow" }; } });
+      const commit = host.storage.commit.bind(host.storage);
+      host.storage.commit = async input => {
+        const result = await commit(input);
+        if (input.kind.endsWith("~sessions") && input.metadata.state === "archived") {
+          saved.resolve();
+          await release.promise;
+          if (lost) throw new Error("reply lost");
+        }
+        return result;
+      };
+      const archiving = session.archive();
+      await saved.promise;
+      await expect(session.terminalRuns()).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
+      release.resolve();
+      if (lost) await expect(archiving).rejects.toThrow();
+      else await archiving;
+      expect(session.state).toBe("archived");
+      expect(events).toEqual([session.ref.id]);
+    } finally { release.resolve(); await runtime.shutdown(); }
+  });
+
+  it.each(["archive", "purge"] as const)("%s 写后丢回执，可重读一次真实状态，重复请求不重复通知", async mode => {
+    const host = createNodeHost({ storageRoot: root });
+    const runtime = await openForInspection({ app: MINE, host, preset: "local-agent" });
+    try {
+      const a = await runtime.sessions.create();
+      const seen: string[] = [];
+      runtime.hooks.register({ event: "session-end", id: "read", blocking: true, async handler() {
+        const opened = await runtime.sessions.open(a.ref);
+        seen.push(opened?.state ?? "purged");
+        return { kind: "deny", why: "observation cannot veto" };
+      } });
+      const preview = await a.previewPurge();
+      const act = () => mode === "archive" ? a.archive() : a.purge(preview);
+      const commit = host.storage.commit.bind(host.storage);
+      let once = true;
+      host.storage.commit = async input => {
+        const row = await commit(input);
+        if (once && input.kind.endsWith("~sessions")) { once = false; throw new Error("lost after commit"); }
+        return row;
+      };
+      await expect(act()).rejects.toThrow();
+      expect(once).toBe(false);
+      expect(seen).toEqual([mode === "archive" ? "archived" : "purged"]);
+      await act();
+      expect(seen).toHaveLength(1);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("活跃状态只在真实变更后通知。多句柄、重启、同键交接、链式清除都不重复", async () => {
+    const events: string[] = [];
+    const boot = async () => {
+      const runtime = await openForInspection({ app: MINE, host: createNodeHost({ storageRoot: root }), preset: "local-agent" });
+      for (const event of ["session-start", "session-end"] as const) runtime.hooks.register({
+        id: event, event,
+        handler: context => {
+          events.push([context.event, context.origin?.session].join("/"));
+          return { kind: "allow" };
+        },
+      });
+      return runtime;
+    };
+    const first = await boot();
+    const a = await first.sessions.create();
+    const opened = await first.sessions.open(a.ref);
+    const start = "session-start/" + a.ref.id, end = "session-end/" + a.ref.id;
+    try {
+      await Promise.all([a.archive(), opened!.archive()]);
+      await expect.poll(() => events.slice()).toEqual([start, end]);
+    } finally { await first.shutdown(); }
+    const second = await boot();
+    try {
+      const old = (await second.sessions.open(a.ref))!;
+      expect(old.state).toBe("archived");
+      await old.restore();
+      await old.restore();
+      const req = { from: a.ref, idempotencyKey: "transfer" };
+      const next = await second.handoffSession(req);
+      expect((await second.handoffSession(req)).replayed).toBe(true);
+      const b = (await second.sessions.open(next.sessionSuccessor))!;
+      await expect(old.restore()).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
+      await b.purge(await b.previewPurge());
+      expect(await second.sessions.open(b.ref)).toBeUndefined();
+      await expect.poll(() => events.slice()).toEqual([start, end, start, end,
+        "session-start/" + b.ref.id, "session-end/" + b.ref.id]);
+    } finally { await second.shutdown(); }
+  });
+
   it("加密 Session 的正文在磁盘上是密文", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: MINE,
       host: createNodeHost({ storageRoot: root }),
       require: ["storage"],
@@ -33,13 +129,13 @@ describe("真实 Node Host 上的 Session 生命周期", () => {
     // sessionId 是这份加密体的内容——盘上那份正文是密文，读不出它。
     expect(storedBodies(root)).not.toContain(session.ref.id);
     // 但元数据里的状态是明文的，那是设计如此（只有正文加密）。
-    const record = await runtime.store.get({ kind: "sessions", id: session.ref.id });
+    const record = await hostRows(runtime).get({ kind: "sessions", id: session.ref.id });
     expect(record?.hasSecureBody).toBe(true);
     await runtime.shutdown();
   });
 
   it("归档后换一个 Host 实例仍能按引用打开——这才叫跨重启", async () => {
-    const first = await createRuntime({
+    const first = await openForInspection({
       app: MINE,
       host: createNodeHost({ storageRoot: root }),
       require: ["storage"],
@@ -49,7 +145,7 @@ describe("真实 Node Host 上的 Session 生命周期", () => {
     await first.shutdown();
 
     // 新实例 = 新进程的等价物，不共享任何内存状态。
-    const second = await createRuntime({
+    const second = await openForInspection({
       app: MINE,
       host: createNodeHost({ storageRoot: root }),
       require: ["storage"],
@@ -62,7 +158,7 @@ describe("真实 Node Host 上的 Session 生命周期", () => {
   });
 
   it("清除之后磁盘上再也读不到，换实例也打不开", async () => {
-    const first = await createRuntime({
+    const first = await openForInspection({
       app: MINE,
       host: createNodeHost({ storageRoot: root }),
       require: ["storage"],
@@ -71,7 +167,7 @@ describe("真实 Node Host 上的 Session 生命周期", () => {
     await session.purge(await session.previewPurge());
     await first.shutdown();
 
-    const second = await createRuntime({
+    const second = await openForInspection({
       app: MINE,
       host: createNodeHost({ storageRoot: root }),
       require: ["storage"],
@@ -82,8 +178,8 @@ describe("真实 Node Host 上的 Session 生命周期", () => {
 
   it("同一个存储根，异应用打不开——看到的是「没有」", async () => {
     const host = createNodeHost({ storageRoot: root });
-    const mine = await createRuntime({ app: MINE, host, require: ["storage"] });
-    const theirs = await createRuntime({ app: THEIRS, host, require: ["storage"] });
+    const mine = await openForInspection({ app: MINE, host, require: ["storage"] });
+    const theirs = await openForInspection({ app: THEIRS, host, require: ["storage"] });
     const session = await mine.sessions.create();
 
     expect(await theirs.sessions.open(session.ref)).toBeUndefined();
@@ -99,12 +195,12 @@ describe("真实 Node Host 上的 Session 生命周期", () => {
    * ——这才叫「跨重启」。同进程里的一张表证明不了这件事。
    */
   it("换一个 Runtime 指向同一存储根，之前的 Session 仍然列得出来", async () => {
-    const first = await createRuntime({ app: MINE, host: createNodeHost({ storageRoot: root }) });
+    const first = await openForInspection({ app: MINE, host: createNodeHost({ storageRoot: root }) });
     const a = await first.sessions.create();
     const b = await first.sessions.create();
     await first.shutdown();
 
-    const second = await createRuntime({ app: MINE, host: createNodeHost({ storageRoot: root }) });
+    const second = await openForInspection({ app: MINE, host: createNodeHost({ storageRoot: root }) });
     const page = await second.sessions.list();
     const ids = page.sessions.map((one) => one.ref.id).sort();
     expect(ids).toEqual([a.ref.id, b.ref.id].sort());
@@ -131,7 +227,7 @@ describe("真实 Node Host 上的 Session 生命周期", () => {
   });
 
   it("已清除的不进目录——列出来会让人以为还开得了", async () => {
-    const runtime = await createRuntime({ app: MINE, host: createNodeHost({ storageRoot: root }) });
+    const runtime = await openForInspection({ app: MINE, host: createNodeHost({ storageRoot: root }) });
     const kept = await runtime.sessions.create();
     const gone = await runtime.sessions.create();
     await gone.purge(await gone.previewPurge());
@@ -150,13 +246,13 @@ describe("真实 Node Host 上的 Session 生命周期", () => {
    * 开得了。这条比「完整清除」更值得守：完整清除后文件本来就没了。
    */
   it("墓碑了但还没物理清除的，也不进目录", async () => {
-    const runtime = await createRuntime({ app: MINE, host: createNodeHost({ storageRoot: root }) });
+    const runtime = await openForInspection({ app: MINE, host: createNodeHost({ storageRoot: root }) });
     const kept = await runtime.sessions.create();
     const halfway = await runtime.sessions.create();
 
     // 只走第一步：打墓碑，不物理清除。
-    const record = await runtime.store.get({ kind: "sessions", id: halfway.ref.id });
-    await runtime.store.remove({
+    const record = await hostRows(runtime).get({ kind: "sessions", id: halfway.ref.id });
+    await hostRows(runtime).remove({
       kind: "sessions",
       id: halfway.ref.id,
       expectedVersion: record?.version ?? 0,
@@ -169,7 +265,7 @@ describe("真实 Node Host 上的 Session 生命周期", () => {
   });
 
   it("分页：给了上限就只回那么多，还有下一页时给游标", async () => {
-    const runtime = await createRuntime({ app: MINE, host: createNodeHost({ storageRoot: root }) });
+    const runtime = await openForInspection({ app: MINE, host: createNodeHost({ storageRoot: root }) });
     for (let i = 0; i < 5; i += 1) {
       await runtime.sessions.create();
     }
@@ -194,7 +290,7 @@ describe("真实 Node Host 上的 Session 生命周期", () => {
    * Session 是**按密钥作废**的——毁了就再也读不出来，和删一条记录不同。
    */
   it("预览说得出 Run 数、资源份数和要不要毁钥，而且不含标题正文", async () => {
-    const runtime = await createRuntime({ app: MINE, host: createNodeHost({ storageRoot: root }) });
+    const runtime = await openForInspection({ app: MINE, host: createNodeHost({ storageRoot: root }) });
     const session = await runtime.sessions.create();
     const preview = await session.previewPurge();
 
@@ -214,7 +310,7 @@ describe("真实 Node Host 上的 Session 生命周期", () => {
   });
 
   it("临时 Session 没落盘，所以预览说不毁钥", async () => {
-    const runtime = await createRuntime({ app: MINE, host: createNodeHost({ storageRoot: root }) });
+    const runtime = await openForInspection({ app: MINE, host: createNodeHost({ storageRoot: root }) });
     const session = await runtime.sessions.create({ ephemeral: true });
     const preview = await session.previewPurge();
     expect(preview.destroysKey).toBe(false);
@@ -226,15 +322,15 @@ const archivedRun = { kind: "run", id: "archived-history", revision: 1 } as cons
 const archivedEvents = [{ type: "prompt", role: "user", text: "ARCHIVED PRIVATE HISTORY", atMs: 1 }, { type: "cancelled" }] as const;
 
 it("archived history stays read-only across Node restart, with Session/App isolation and execution refused", async () => {
-  const first = await createRuntime({ app: MINE, host: createNodeHost({ storageRoot: root }) });
+  const first = await openForInspection({ app: MINE, host: createNodeHost({ storageRoot: root }) });
   const session = await first.sessions.create();
-  await session.adoptRun(archivedRun, archivedEvents);
+  await sessionCommands(session).adoptRun(archivedRun, archivedEvents);
   await session.archive();
   await first.shutdown();
   const host = createNodeHost({ storageRoot: root });
   let modelCalls = 0;
   host.prepareModelNetwork = async () => { modelCalls++; throw new Error("History must not dispatch a model"); };
-  const second = await createRuntime({ app: MINE, host });
+  const second = await openForInspection({ app: MINE, host });
   try {
     const reopened = (await second.sessions.open(session.ref))!;
     const other = await second.sessions.create();
@@ -248,7 +344,7 @@ it("archived history stays read-only across Node restart, with Session/App isola
     await expect(reopened.startRun({ protocol: "openai-compatible", endpoint: "https://example.com/v1/chat/completions",
       model: "unused", credentialRef: { kind: "credential", id: "unused", revision: 1 }, messages: [{ role: "user", text: "must not run" }] }))
       .rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
-    await expect(reopened.acceptInjected({ envelope: { kind: "envelope", id: "denied", revision: 1 }, from: other.ref, text: "must not inject" }))
+    await expect(sessionCommands(reopened).acceptInjected({ envelope: { kind: "envelope", id: "denied", revision: 1 }, from: other.ref, text: "must not inject" }))
       .rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
     await expect(reopened.fork({ inheritance: "none" })).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
     // Archived history is readable and exportable without restoring it or writing anything.
@@ -258,15 +354,15 @@ it("archived history stays read-only across Node restart, with Session/App isola
     expect(storeSnapshot(root)).toEqual(before);
     expect(modelCalls).toBe(0);
   } finally { await second.shutdown(); }
-  const foreign = await createRuntime({ app: THEIRS, host: createNodeHost({ storageRoot: root }) });
+  const foreign = await openForInspection({ app: THEIRS, host: createNodeHost({ storageRoot: root }) });
   try { expect(await foreign.sessions.open(session.ref)).toBeUndefined(); }
   finally { await foreign.shutdown(); }
 });
 
 for (const archived of [false, true]) it(`history reads still reject after Runtime shutdown (archived=${archived})`, async () => {
-  const runtime = await createRuntime({ app: MINE, host: createNodeHost({ storageRoot: root }) });
+  const runtime = await openForInspection({ app: MINE, host: createNodeHost({ storageRoot: root }) });
   const session = await runtime.sessions.create();
-  await session.adoptRun(archivedRun, archivedEvents);
+  await sessionCommands(session).adoptRun(archivedRun, archivedEvents);
   if (archived) await session.archive();
   await runtime.shutdown();
   const before = storeSnapshot(root);
@@ -278,7 +374,7 @@ for (const archived of [false, true]) it(`history reads still reject after Runti
 
 for (const method of ["terminalRuns", "replay"] as const) it(`archived ${method} cannot return after a concurrent purge`, async () => {
   const host = createNodeHost({ storageRoot: root });
-  const runtime = await createRuntime({ app: MINE, host });
+  const runtime = await openForInspection({ app: MINE, host });
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   let enter!: () => void;
@@ -286,7 +382,7 @@ for (const method of ["terminalRuns", "replay"] as const) it(`archived ${method}
   let reading: Promise<string> | undefined;
   try {
     const session = await runtime.sessions.create();
-    await session.adoptRun(archivedRun, archivedEvents);
+    await sessionCommands(session).adoptRun(archivedRun, archivedEvents);
     await session.archive();
     const preview = await session.previewPurge();
     const get = host.storage.get.bind(host.storage);

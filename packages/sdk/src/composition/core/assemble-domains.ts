@@ -1,3 +1,5 @@
+import { captureHookObserver } from "../../hooks/core/index.js";
+import { assertQuiescent } from "./session-handoff.js";
 import { assertReady, pushLedgerFailure } from "./runtime-support.js";
 import { assembleMemoryOwner } from "../../memory/core/index.js";
 /**
@@ -7,7 +9,7 @@ import { assembleMemoryOwner } from "../../memory/core/index.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { createArtifactRegistry, type StoredArtifact } from "../../artifact/core/index.js";
 import { createCharacterRegistry } from "../../character/core/index.js";
-import type { TerminalOutcome } from "../../delivery/core/index.js";
+import { waitNoticeSource, type TerminalOutcome } from "../../delivery/core/index.js";
 import {
   type MemoryPurgePreviewInput,
   createMemoryAccess,
@@ -21,7 +23,7 @@ import {
   type MemoryCallerContext,
   type MemoryPolicyConfig,
 } from "../../memory/core/index.js";
-import { createSourceRegistry } from "../../source/core/index.js";
+import { createSourceOwner } from "../../source/core/index.js";
 import { freezeSessionPackBinding, releaseSessionPackBinding } from "../../scenario-pack/core/index.js";
 import { mintRef, createPrologueError, isPrologueError, fingerprintText, type ExactRef } from "../../kernel/core/index.js";
 import { assertCapability, assertSlotReady, createRegistryStore, slotImpl } from "../../runtime/core/index.js";
@@ -136,8 +138,8 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
     });
   };
   const bindRunMemory = (context: MemoryCallerContext, config: typeof runtimeConfig.memory, sessionLineage?: readonly string[]) => {
-    const { memory, access } = bind(context, config, sessionLineage);
-    return Object.freeze({ memory,
+    const { memory, access, candidates } = bind(context, config, sessionLineage);
+    return Object.freeze({ memory, formCandidates: candidates.form.bind(candidates),
       checkReads: (entries: Parameters<typeof memoryOwner.checkReads>[1]) => memoryOwner.checkReads(access, entries),
       captureReads: memoryOwner.captureReads,
       refreshReads: (snapshots: Parameters<typeof memoryOwner.refreshReads>[1], signal?: AbortSignal) => memoryOwner.refreshReads(access, snapshots, signal),
@@ -156,7 +158,8 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
 export function assembleDomains(
   scope: Pick<
     RuntimeScope,
-    | "assembled" | "sessionLifecycle" | "purgeOrchestrationRecords"
+    | "clockMs" | "lineageUnknown" | "subagentRegistry" | "background" | "waits"
+    | "assembled" | "sessionLifecycle" | "purgeOrchestrationRecords" | "hooks"
     | "bindAttachmentsHere"
     | "cells"
     | "compactorImpl"
@@ -172,6 +175,7 @@ export function assembleDomains(
     | "recordAudit"
     | "recoveringSessions"
     | "parkedRuns"
+    | "delivery"
     | "sessionTreeEdges"
     | "boards"
     | "runSeals"
@@ -190,6 +194,8 @@ export function assembleDomains(
   | "assertMemoryVersions"
   | "memoryCandidates"
   | "artifacts"
+  | "selectSources"
+  | "sourceDirectory"
   | "sources"
   | "collections"
   | "functions"
@@ -212,11 +218,19 @@ export function assembleDomains(
   const memoryDomain = assembleMemory(scope, lifecycle);
   const artifacts = createArtifactRegistry({
     newId: domainId,
+    now: () => scope.clockMs(),
+    ready: () => assertReady(cells),
+    verifyBody: async ref => { await resources.readChunk(ref, 0, 1); },
+    checkBody: (ref, now) => {
+      if (!resources.inspect(ref)) throw createPrologueError("RESOURCE_NOT_PUBLISHED", "That artifact body is not available.");
+      resources.assertUsable(ref, now);
+    },
+    skipped: () => { pushLedgerFailure(ledgerFailures, { kind: "stored-row-skipped", detail: "An invalid artifact was skipped." }); },
     // 资产登记表落盘。**存法和上面几张表同一份合同。**
     store: createRegistryStore<StoredArtifact>({ store, kind: "artifacts" }),
   });
   // `build` 不带上界时按 `config.source`（包括 `ingestSourceFrom` 那一路）。
-  const sources = createSourceRegistry(undefined, runtimeConfig.source);
+  const { sources, sourceDirectory, selectSources } = createSourceOwner(undefined, runtimeConfig.source);
   const collections = createCollectionRegistry({ store, mintRef });
   const functions = createFunctionRegistry();
   /**
@@ -335,7 +349,17 @@ export function assembleDomains(
     return resolved;
   };
 
-  const sessionDeps = () => ({
+  const sessionDeps = (observe = captureHookObserver(scope.hooks)) => ({
+    handoffPurge: {
+      boards: scope.boards.exclusiveBoards,
+      assertIdle: (id: string) => assertQuiescent(scope, id),
+      async remove(sessions: ReadonlySet<string>, boards: ReturnType<typeof scope.boards.exclusiveBoards>) {
+        for (const board of boards) {
+          assertReady(cells);
+          await scope.boards.removeExclusive(sessions, board);
+        }
+      },
+    },
     lifecycle, purgeOrchestrationRecords: scope.purgeOrchestrationRecords, onPurge: (id: string) => {
       scope.knownSessions.delete(id);
       const releasedPack = sessionPacks.get(id);
@@ -359,12 +383,22 @@ export function assembleDomains(
         await resources.revoke(mintRef("resource", id));
       }
     },
+    canCarryInjection(sessionId: string, envelope: string) {
+      const source = waitNoticeSource(scope.delivery, envelope);
+      return !source || scope.boards.canDeliverWait(source, sessionId);
+    },
     parkedCheck: (sessionId: string) => parkedRunCheck({ parked: parkedRuns, effects, boards: scope.boards, readClock: () => input.host.readClock(),
       unknownWrites: unknownWritesCheck(effects, scope.sessionTreeEdges) }, sessionId),
     sealable: (runId: string, seal: () => Promise<void>) => { runSeals.set(runId, seal); },
     acquireRunStart: (sessionId: string) => {
       assertSlotReady(scope.assembly, "model-protocol", "Starting a model run");
       return acquireSessionStart(recoveringSessions, startingSessions, liveRuns, sessionId, freed);
+    },
+    branchCompaction: (sessionId: string) => {
+      const { session, context } = configWith(freezeSessionPackBinding(sessionPacks.get(sessionId)));
+      const { maxSummaryBytes, maxOriginChars } = context.compaction;
+      return { branchSummaryChars: session.branchSummaryChars,
+        ...(maxSummaryBytes !== undefined && { maxSummaryBytes }), ...(maxOriginChars !== undefined && { maxOriginChars }) };
     },
     ...sessionLimits(runtimeConfig.session),
     /*
@@ -413,6 +447,9 @@ export function assembleDomains(
      * 从事件账最后那一条读收场：Run 自己的状态机不外露，而账上那一条
      * 正是它写的——两处各判一次的话，判据会有两份。
      */
+    onSessionTransition(session: string, event: "session-start" | "session-end") {
+      return observe({ event, origin: { session }, input: { session } });
+    },
     onRunSettled: (settled: {
       readonly sessionRef: ExactRef<"session">;
       readonly runRef: ExactRef<"run">;
@@ -455,6 +492,10 @@ export function assembleDomains(
         // **只带错误码，不带错误正文**——正文不该经通知这条路搬出去。
         ...(last?.type === "failed" ? { reason: last.error.code } : {}),
       });
+      if (settled.state === "failed" && last?.type === "failed") {
+        const origin = { session: settled.sessionRef.id, run: settled.runRef.id };
+        return observe({ event: "session-stop-failed", origin, input: { ...origin, code: last.error.code } });
+      }
     },
     bindAttachments: bindAttachmentsHere,
     assertBindable: (binding: ResourceBinding) =>
@@ -488,6 +529,8 @@ export function assembleDomains(
     characters,
     ...memoryDomain,
     artifacts,
+    selectSources,
+    sourceDirectory,
     sources,
     collections,
     functions,
@@ -539,7 +582,6 @@ function acquireSessionStart(recoveringSessions: ReadonlySet<string>, startingSe
 /** Project the App configuration into the Session owner's existing bounded ports. */
 function sessionLimits(config: ResolvedConfig["session"]) {
   return {
-    branchSummaryChars: config.branchSummaryChars,
     entryLimits: { maxEntries: config.maxEntries, maxEntryBytes: config.maxEntryBytes },
     objectiveLimits: { maxChars: config.maxObjectiveChars, maxConditions: config.maxObjectiveConditions },
     inputLimits: {
@@ -563,6 +605,16 @@ function stripRuntimeOnlyFromPack(
   if (config === undefined) return { sanitized: undefined, ignoredKeys: [] };
   const ignoredKeys: string[] = [];
   let next: Record<string, unknown> = { ...config };
+
+  if (config.model !== undefined) {
+    const model = { ...config.model };
+    for (const key of ["priceEstimator", "tokenBudget"] as const) {
+      if (model[key] === undefined) continue;
+      delete model[key];
+      ignoredKeys.push(`model.${key}`);
+    }
+    next = { ...next, model };
+  }
 
   if (config.tool !== undefined) {
     const toolCopy: Record<string, unknown> = { ...config.tool };

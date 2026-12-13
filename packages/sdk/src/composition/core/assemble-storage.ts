@@ -5,7 +5,7 @@
  */
 
 import type { RuntimeScope } from "./runtime-scope.js";
-import { pushLedgerFailure } from "./runtime-support.js";
+import { assertReady, pushLedgerFailure } from "./runtime-support.js";
 import { createWebSearchAdapterRegistry } from "../../source/core/index.js";
 import type { ContextCompactor } from "../../context/core/index.js";
 import { createPackRegistry } from "../../scenario-pack/core/index.js";
@@ -35,7 +35,7 @@ import {
 } from "../../model/core/index.js";
 import {
   type ResourceStore,
-  createResourceStore,
+  createManagedResourceStore,
   createStoredPublishedResources,
   isLineageSnapshot,
   type DocumentParser,
@@ -196,6 +196,7 @@ export function assembleStorage(
     | "input"
     | "posture"
     | "approval"
+    | "patterns"
     | "rules"
     | "runtimeConfig"
   >,
@@ -206,6 +207,8 @@ export function assembleStorage(
   | "store"
   | "random"
   | "live"
+  | "observations"
+  | "prepareCapacity"
   | "resources"
   | "compactorImpl"
   | "documentParsers"
@@ -220,14 +223,18 @@ export function assembleStorage(
 
   // 没人接的事件账失败。**至少留在这里问得出来**，不彻底消失。
   const ledgerFailures: AuditEntry[] = [];
-  const store = new ScopedStorage(input.host.storage, identity, input.storageGuard);
+  const store = new ScopedStorage(input.host.storage, identity, input.storageGuard, () => {
+    pushLedgerFailure(ledgerFailures, { kind: "storage-guard-cleanup-failed",
+      detail: "The storage observer failed after settlement. The write outcome is unchanged." });
+  });
   const random =
     input.randomSeed === undefined
       ? createSystemRandom()
       : createSeededRandom(input.randomSeed);
   // 关闭时要排空，所以开出去的 Run 都记着。
   const live = new Set<Run>();
-  const resources = createResourceStore(
+  const { store: resources, observations, prepareCapacity } = createManagedResourceStore(
+    async () => (await input.host.readClock()).wallTimeMs,
     () => {
       cells.nextId += 1;
       return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
@@ -245,21 +252,21 @@ export function assembleStorage(
         }
         return decodeMetadata(held, isLineageSnapshot, "lineage graph");
       },
-      async save(state) {
+      async save(state, stopWaiting) {
         const held = await store.get({ kind: "lineage", id: "graph" });
         await store.commit({
           kind: "lineage",
           id: "graph",
           expectedVersion: held?.version ?? 0,
           metadata: encodeMetadata(state),
-        });
+        }, { beforeDispatch: () => undefined, observeOnly: true, stopWaiting });
       },
       // 血缘里一条读不了的记录单独跳过、Runtime 照常建起来；跳过要看得见（不带 id）。
       onSkipped(detail) {
         pushLedgerFailure(ledgerFailures, { kind: "stored-row-skipped", detail });
       },
     },
-    createStoredPublishedResources(store, runtimeConfig.resource.publish.maxChunkBytes),
+    createStoredPublishedResources(store, runtimeConfig.resource.publish.maxChunkBytes, () => assertReady(cells)),
   );
   /** 装了哪些文档解析器。**没装就是没有**——不给一个假的。 */
   /**
@@ -272,7 +279,7 @@ export function assembleStorage(
   const documentParsers =
     slotImpl<readonly DocumentParser[]>(assembly, input.slots, "document-parser") ?? [];
   const policySnapshots = policySnapshotStore(store);
-  const policyStore = createStoredPolicy(store);
+  const policyStore = createStoredPolicy(store, (records, beforeDispatch) => store.commitBatch(records, { beforeDispatch }));
   const effectScopes = new WeakMap<object, import("../../effect-policy/core/index.js").EffectScopeAuthority>();
   const runPermissions = createRunPermissions(input.permissions, ledgerFailures, live, store);
   const dispatchHold: RuntimeScope["dispatchHold"] = { current: undefined };
@@ -281,6 +288,7 @@ export function assembleStorage(
     scopeAuthority: effectScopes,
     // 派出权威在 Host 那边。**JS 侧的计数器不算已派出。**
     authority: input.host,
+    appId: identity.app.appId,
     newId: () => {
       cells.nextId += 1;
       return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
@@ -314,6 +322,7 @@ export function assembleStorage(
   });
   const workspace = createWorkspace({
     host: input.host,
+    patterns: scope.patterns,
     defaultPosture: posture.sandbox,
     defaultIgnored: runtimeConfig.context.ignored,
     ...(runtimeConfig.workspace.read === undefined ? {} : { readLimits: runtimeConfig.workspace.read }),
@@ -324,6 +333,8 @@ export function assembleStorage(
     store,
     random,
     live,
+    observations,
+    prepareCapacity,
     resources,
     compactorImpl,
     documentParsers,
@@ -425,7 +436,6 @@ export function assembleCatalogs(
   | "providedExecutorNames"
   | "packs"
   | "models"
-  | "fetchPageHere"
   | "bindAttachmentsHere"
 > {
   const { input, assembled, runtimeConfig, assembly, cells, report, random, resources, ledgerFailures } = scope;
@@ -442,6 +452,7 @@ export function assembleCatalogs(
   const systemTools = resolveSystemTools({
     assembled,
     timeouts: { maxTimeoutMs: runtimeConfig.tool.maxTimeoutMs, quickTimeoutMs: runtimeConfig.tool.quickTimeoutMs },
+    allowModelTextLimit: runtimeConfig.tool.allowModelTextLimit,
     ...(runtimeConfig.tool.askUserQuestionTypes === undefined ? {} : { askUserQuestionTypes: runtimeConfig.tool.askUserQuestionTypes }),
     ...(runtimeConfig.tool.askUserReferenceKinds === undefined ? {} : { askUserReferenceKinds: runtimeConfig.tool.askUserReferenceKinds }),
     // 检查器各收什么参数：`board-wait` 的 `params` 照它们写类型。
@@ -525,57 +536,6 @@ export function assembleCatalogs(
   // 协议名单在装配根落一次。加一个协议 = 往 `slots["model-protocol"].impl` 里放一份
   // adapter；Session、Run、Agent 循环一行都不用改。
   /**
-   * 工具调用器**只在这里建**。
-   *
-   * 之前公开入口和 Agent 循环各建一份，接钩子的时候两边都漏了——
-   * 一个必须发生的检查，只有在唯一的构造点上才谈得上「一定接上」。
-   */
-  /**
-   * 抓一页公开网页。**走的是同一条出网路径**，只是通道标成 `web`
-   * ——网页地址闸（回环、私网、链路本地、云元数据一律拒，不吃回环开关；
-   * 明文只给 App 点了名的局域网主机）、重定向逐跳复核，这几条判据在出网那一侧
-   * 只有一份，不在这儿再写一遍。
-   *
-   * 出网放行没开 `web` 的话，`prepareModelNetwork` 自己就拒了。
-   *
-   * 提成一个函数是因为**摄资料也要它**：两处各写一遍的话，其中一处
-   * 的截断上界迟早会和另一处不一样。
-   */
-  const fetchPageHere = async (
-    url: string,
-  ): Promise<{ readonly text: string; readonly truncated: boolean }> => {
-    const handle = await input.host.prepareModelNetwork({
-      channel: "web" as const,
-      endpoint: url,
-      // 公开网页没有钥匙——**不给一把**，也不加任何认证头。
-      body: new Uint8Array(0),
-      timeoutMs: 15_000,
-      connectTimeoutMs: 5_000,
-      authScheme: "none" as const,
-    });
-    const cap = runtimeConfig.tool.observation.maxBytes;
-    let text = "";
-    let truncated = false;
-    await input.host.executeModelNetwork({
-      handle,
-      onFrame: (chunk) => {
-        /*
-         * **每一块之后就截**，不是攒完再截。
-         *
-         * 攒完再截的话，一个两 GB 的页面会先被整个吃进内存——输出看着
-         * 是对的，进程已经没了。正文是对方给的，长度不由我们说了算。
-         *
-         * 峰值因此是 `cap` 加一块，而不是整页。
-         */
-        text += chunk;
-        truncated = truncated || text.length > cap;
-        text = text.slice(0, cap);
-      },
-    });
-    return { text, truncated };
-  };
-
-  /**
    * 挂附件时的血缘核对。
    *
    * **只有这一份。** 原来两处各写一遍同样的闭包（Session 那条路一份、
@@ -611,7 +571,6 @@ export function assembleCatalogs(
     providedExecutorNames,
     packs,
     models,
-    fetchPageHere,
     bindAttachmentsHere,
   };
 }

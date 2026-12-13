@@ -39,7 +39,7 @@ describe("能力：请求 vs 实际都进回执", () => {
     const host = createMemoryHost({ capabilities: { storage: "absent" } });
     const runtime = await createRuntime({ app: APP, host });
     const before = host.commandCount();
-    const error = await failure(async () => runtime.store);
+    const error = await failure(async () => runtime.collections);
     expect(error.code).toBe("HOST_CAPABILITY_MISSING");
     expect(error.safeMessage).toContain("storage");
     expect(host.commandCount()).toBe(before);
@@ -48,7 +48,7 @@ describe("能力：请求 vs 实际都进回执", () => {
   it("undetermined 按缺处理——探不出来的不能当有", async () => {
     const host = createMemoryHost({ capabilities: { storage: "undetermined" } });
     const runtime = await createRuntime({ app: APP, host });
-    const error = await failure(async () => runtime.store);
+    const error = await failure(async () => runtime.collections);
     expect(error.code).toBe("HOST_CAPABILITY_MISSING");
     expect(error.safeMessage).toContain("undetermined");
   });
@@ -59,42 +59,53 @@ describe("身份：两个应用彼此读不到", () => {
     // 关键：两个 Runtime 共用同一个 Host 存储，靠身份隔离而不是靠分库。
     const host = storageHost();
     const mine = await createRuntime({ app: APP, host, require: ["storage"] });
+    mine.collections.register({ id: "notes", shapeVersion: 1, sensitivity: "header-only" });
+    const mineNotes = mine.collections.open("notes");
     const theirs = await createRuntime({ app: OTHER, host, require: ["storage"] });
+    theirs.collections.register({ id: "notes", shapeVersion: 1, sensitivity: "header-only" });
+    const theirsNotes = theirs.collections.open("notes");
 
-    await mine.store.commit({ kind: "notes", id: "secret", expectedVersion: 0, metadata: { n: 1 } });
+    await mineNotes.update({ id: "secret", expectedVersion: 0, header: { n: 1 } });
 
     // 邻域看不到这条记录——而且不是报「拒绝」，是报「没有」。
     // 报拒绝会泄漏「那边确实有这么一条」。
-    expect(await theirs.store.get({ kind: "notes", id: "secret" })).toBeUndefined();
-    expect((await theirs.store.list({ kind: "notes" })).records).toEqual([]);
+    expect(await theirsNotes.get("secret")).toBeUndefined();
+    expect((await theirsNotes.list()).rows).toEqual([]);
 
     // 自己那边照常看得到。
-    expect((await mine.store.get({ kind: "notes", id: "secret" }))?.metadata).toEqual({ n: 1 });
+    expect((await mineNotes.get("secret"))?.header).toEqual({ n: 1 });
   });
 
   it("同名记录两边各自独立，互不覆盖", async () => {
     const host = storageHost();
     const mine = await createRuntime({ app: APP, host, require: ["storage"] });
+    mine.collections.register({ id: "notes", shapeVersion: 1, sensitivity: "header-only" });
+    const mineNotes = mine.collections.open("notes");
     const theirs = await createRuntime({ app: OTHER, host, require: ["storage"] });
+    theirs.collections.register({ id: "notes", shapeVersion: 1, sensitivity: "header-only" });
+    const theirsNotes = theirs.collections.open("notes");
 
-    await mine.store.commit({ kind: "notes", id: "a", expectedVersion: 0, metadata: { who: "mine" } });
+    await mineNotes.update({ id: "a", expectedVersion: 0, header: { who: "mine" } });
     // 同一个 kind + id，邻域用 expectedVersion 0 也能建——因为那是另一条记录。
-    await theirs.store.commit({ kind: "notes", id: "a", expectedVersion: 0, metadata: { who: "theirs" } });
+    await theirsNotes.update({ id: "a", expectedVersion: 0, header: { who: "theirs" } });
 
-    expect((await mine.store.get({ kind: "notes", id: "a" }))?.metadata).toEqual({ who: "mine" });
-    expect((await theirs.store.get({ kind: "notes", id: "a" }))?.metadata).toEqual({ who: "theirs" });
+    expect((await mineNotes.get("a"))?.header).toEqual({ who: "mine" });
+    expect((await theirsNotes.get("a"))?.header).toEqual({ who: "theirs" });
   });
 
-  it("回执里给回调用方自己的 kind，不漏内部前缀", async () => {
+  it("集合和回执里只给回调用方自己的标识，不漏内部前缀", async () => {
     const host = storageHost();
     const runtime = await createRuntime({ app: APP, host, require: ["storage"] });
-    const record = await runtime.store.commit({
-      kind: "notes",
+    runtime.collections.register({ id: "notes", shapeVersion: 1, sensitivity: "header-only" });
+    const runtimeNotes = runtime.collections.open("notes");
+    const record = await runtimeNotes.update({
       id: "a",
       expectedVersion: 0,
-      metadata: {},
+      header: {},
     });
-    expect(record.kind).toBe("notes");
+    expect(runtimeNotes.info.id).toBe("notes");
+    expect(record.id).toBe("a");
+    expect(record).not.toHaveProperty("kind");
     expect(JSON.stringify(record)).not.toContain(APP.appId);
   });
 

@@ -3,6 +3,10 @@ export { readSessionState, readSessionPackId, recordSessionPack, runRecordId } f
 export { previewSessionPurges, purgeSession, purgeSessions, snapshotPurgePreview, type SessionPurgeReceipt } from "./purge.js";
 export { createSessionLifecycle } from "./lifecycle.js";
 export {
+  type ChildRegistration,
+  sessionCommands,
+  snapshotRunRequest,
+  admitBoundRun,
   createSession,
   forkParentOf,
   importSession,
@@ -27,6 +31,8 @@ export {
 export { projectInputReceipts, type InputQuestionReceipt, type InputReceipt, type InputReceiptState } from "./input-receipts.js";
 export type { InputRef } from "./input-ref.js";
 export {
+  answerDisposition,
+  answerInputId,
   DEFAULT_INPUT_QUEUE_LIMITS,
   type InputQueueLimits,
   type InputQueueView,
@@ -71,9 +77,6 @@ export {
 } from "./export.js";
 export {
   searchSessions,
-  SESSION_SEARCH_MAX_EXCERPT_CHARS,
-  SESSION_SEARCH_MAX_HITS,
-  SESSION_SEARCH_MAX_SESSIONS,
   type SessionSearchHit,
   type SessionSearchQuery,
   type SessionSearchReport,
@@ -85,9 +88,6 @@ export {
   normalizeTags,
   normalizeTitle,
   EMPTY_METADATA,
-  MAX_TAG_CHARS,
-  MAX_TAGS,
-  MAX_TITLE_CHARS,
   visibleUnderPrivacy,
   type SessionMetadata,
   type SessionMetadataPatch,
@@ -109,6 +109,7 @@ export {
   DEFAULT_MAX_STALLED_TURNS,
   DEFAULT_OBJECTIVE_LIMITS,
   type ObjectiveLimits,
+  type ObjectiveCheck, type ObjectiveVerification,
   type ObjectiveCondition,
   type ObjectiveEvidence,
   type ObjectiveInput,
@@ -133,3 +134,10 @@ export { collectRun, type RunCompletion } from "./collect-run.js";
 
 
 export { createSessionChildAccess } from "./child-access.js";
+
+export { openSessionCheckpoint, type SessionCheckpoint } from "./checkpoint.js";
+
+export { observeSessionObjective, type ObjectiveReader } from "./session.js";
+
+export { transferSessionState, handoffRunReader, type SessionHandoff } from "./handoff.js";
+export { createRewindPlans } from "./rewind.js";

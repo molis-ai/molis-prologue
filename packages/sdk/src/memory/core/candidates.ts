@@ -7,7 +7,8 @@ import {
   type StoredMemory,
 } from "./memory-record.js";
 import { MemoryMutations, assertCandidateContent, type MemoryCompanionWrite, type MemoryDecisionHooks } from "./memory-mutations.js";
-import { isFormal } from "./memory-read.js";
+import { isFormal, readReferences } from "./memory-read.js";
+import type { MemoryHistoryOptions } from "./memory.js";
 import type { Held, MemoryRecords } from "./memory-storage.js";
 import { CandidateSources, assertMemorySourceRefs, candidateCreationId, type MemorySourceRef, type MemorySourceSnapshot } from "./candidate-sources.js";
 import { CandidateFormation } from "./candidate-formation.js";
@@ -16,15 +17,21 @@ import type { MemoryFormationInput, MemoryFormationResult } from "./formation.js
 /**
  * Candidate verbs over the one record store. A candidate is a `MemoryRecord` with status `candidate`: `propose` creates
  * it (the only write a model or extractor can cause), `accept` / `promote` turn it `active` in one CAS on the same record,
- * and `settleInto` applies it to its fixed replacement target. Deletion uses the ordinary `memory.remove` / `memory.purge`.
+ * `merge` applies the approved change atomically, and `reject` only closes a pending candidate.
  */
+export type CandidateAddress = Pick<MemoryRecord, "scope" | "owner" | "ref">;
+export interface CandidateMergeTarget {
+  readonly ref: ExactRef<"memory">;
+  readonly expectedVersion: number;
+  readonly change: MemoryChange;
+}
 export interface CandidateBox {
   form(input: MemoryFormationInput): Promise<MemoryFormationResult>;
   propose(input: { readonly scope: MemoryScope; readonly owner: string; readonly text: string; readonly origin: string;
     readonly tags?: readonly string[]; readonly meta?: MemoryMeta; readonly sources?: readonly MemorySourceRef[];
     readonly replacement?: NonNullable<MemoryRecord["replacement"]>; readonly suggestedBasis?: NonNullable<MemoryRecord["suggestedBasis"]> }, options: MemoryMutationOptions): Promise<MemoryRecord>;
   /** A pending candidate; an approved or removed record is not one any more. */
-  get(ref: ExactRef<"memory">): Promise<MemoryRecord | undefined>;
+  get(ref: ExactRef<"memory">, options?: MemoryHistoryOptions): Promise<MemoryRecord | undefined>;
   list(query: { readonly scope: MemoryScope; readonly owner: string }): Promise<readonly MemoryRecord[]>;
   /** A person approves: the same record becomes active, optionally with edited text, origin or metadata. */
   accept(ref: ExactRef<"memory">, options: MemoryMutationOptions,
@@ -33,9 +40,10 @@ export interface CandidateBox {
   promote(ref: ExactRef<"memory">, by: { readonly policy: string; readonly version: number }, options: MemoryMutationOptions,
     change?: { readonly origin?: string; readonly meta?: MemoryMeta }): Promise<MemoryRecord>;
   /** Apply a candidate to an existing live record of its scope (its fixed replacement, when it has one); the candidate is consumed. */
-  settleInto(ref: ExactRef<"memory">,
-    target: { readonly ref: ExactRef<"memory">; readonly expectedVersion: number; readonly change: MemoryChange },
-    by: MemoryApproval, options: MemoryMutationOptions): Promise<MemoryRecord>;
+  /** Atomically apply the approved change and consume the named candidate. */
+  merge(candidate: CandidateAddress, target: CandidateMergeTarget, by: MemoryApproval, options: MemoryMutationOptions): Promise<MemoryRecord>;
+  /** A stale decision cannot remove an accepted record. */
+  reject(candidate: CandidateAddress, options: MemoryMutationOptions): Promise<MemoryRecord>;
 }
 
 /** Stable identity of one policy promotion; candidate.version is the version the decision observed. */
@@ -232,17 +240,16 @@ class CandidateView implements CandidateBox {
     return record;
   }
 
-  async get(ref: ExactRef<"memory">): Promise<MemoryRecord | undefined> {
+  async get(ref: ExactRef<"memory">, options: MemoryHistoryOptions = {}): Promise<MemoryRecord | undefined> {
     this.access.assertManagement();
-    ref = canonicalRef(snapshotMemoryContent(ref, this.access.contentLimits));
-    const found = await this.records.reread(ref);
-    if (found === undefined || found.entry.tombstoned || found.entry.status !== "candidate") return undefined;
-    await this.access.check({ action: "manage-read", target: memoryAccessTarget(found.entry) });
-    // Fence on the canonical cache (no second storage read): a candidate changed or removed meanwhile is not returned.
-    const current = this.records.held.get(ref.id)?.entry;
-    if (current === undefined || current.tombstoned || current.status !== "candidate") return undefined;
-    if (current.version !== found.entry.version) throw createPrologueError("STORAGE_CONFLICT", "That candidate changed while its read was authorized.");
-    return current;
+    const { found: [found], grant, current } = await readReferences(this.records, this.access, [ref], options, "management");
+    if (!found || found.entry.tombstoned || found.entry.status !== "candidate") return undefined;
+    await this.access.check({ action: "manage-read", target: memoryAccessTarget(found.entry) }, grant);
+    current();
+    const live = this.records.held.get(found.entry.ref.id)?.entry;
+    if (!live || live.tombstoned || live.status !== "candidate") return undefined;
+    this.records.assertCurrent([{ id: found.entry.ref.id, version: found.entry.version }]);
+    return found.entry;
   }
 
   async list(query: { readonly scope: MemoryScope; readonly owner: string }): Promise<readonly MemoryRecord[]> {
@@ -279,7 +286,7 @@ class CandidateView implements CandidateBox {
     change = snapshotMemoryContent(change, this.access.contentLimits);
     assertMemoryMeta({ approvedBy: by });
     return this.records.enqueueWrite(async () => {
-      if (this.records.held.get(ref.id) === undefined) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory candidate does not exist.");
+      if (!options.identity && this.records.held.get(ref.id) === undefined) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory candidate does not exist.");
       let decided = false;
       const hooks: MemoryDecisionHooks = {
         check: async (_grant, { before }) => { await this.sources.check(memoryAccessTarget(before), before.sources, options.signal); },
@@ -295,12 +302,18 @@ class CandidateView implements CandidateBox {
     });
   }
 
-  async settleInto(ref: ExactRef<"memory">,
-    target: { readonly ref: ExactRef<"memory">; readonly expectedVersion: number; readonly change: MemoryChange },
-    by: MemoryApproval, options: MemoryMutationOptions): Promise<MemoryRecord> {
+  async reject(candidate: CandidateAddress, options: MemoryMutationOptions): Promise<MemoryRecord> {
     this.access.assertManagement();
-    ref = canonicalRef(snapshotMemoryContent(ref, this.access.contentLimits));
-    options = snapshotMemoryContent(options, this.access.contentLimits, { signal: true });
+    const { ref, scope, owner } = candidate;
+    return new MemoryMutations(this.records, this.access, "save", { candidateOnly: true })
+      .enqueue(ref, { kind: "remove" }, { ...options, identity: { scope, owner } });
+  }
+
+  async merge(source: CandidateAddress, target: CandidateMergeTarget, by: MemoryApproval, options: MemoryMutationOptions): Promise<MemoryRecord> {
+    this.access.assertManagement();
+    const ref = canonicalRef(snapshotMemoryContent(source.ref, this.access.contentLimits));
+    const address = snapshotMemoryContent({ scope: source.scope, owner: source.owner }, this.access.contentLimits);
+    options = snapshotMemoryContent({ ...options, identity: address }, this.access.contentLimits, { signal: true });
     assertMemoryMutation(options);
     target = snapshotMemoryContent(target, this.access.contentLimits);
     assertMemoryMutation({ ...options, expectedVersion: target.expectedVersion });
@@ -312,11 +325,11 @@ class CandidateView implements CandidateBox {
     const action = by.by === "person" ? "accept" as const : "promote" as const;
     const input = stableStringify({ target: { ref: targetRef, expectedVersion }, change: requested, by });
     return this.records.enqueueWrite(async () => {
-      const found = await this.records.reread(ref);
+      const grant = await this.access.authorize({ operation: action, scopes: [address], refs: [targetRef, ref] });
+      const found = (await this.records.readScoped(ref, address)).held;
+      grant.assertCurrent();
       if (found === undefined) throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory candidate does not exist.");
       const candidate = found.entry;
-      // The operation's one App decision covers the candidate and the record it settles into.
-      const grant = await this.access.authorize({ operation: action, scopes: [{ scope: candidate.scope, owner: candidate.owner }], refs: [targetRef, ref] });
       const last = found.lastOperation;
       const settled = candidate.tombstoned && last?.kind === "settle" && last.id === options.operationId;
       if (settled) {
@@ -334,7 +347,7 @@ class CandidateView implements CandidateBox {
       }
       const known = this.records.held.get(targetRef.id)?.entry;
       const live = known !== undefined && (known.scope !== candidate.scope || known.owner !== candidate.owner) ? undefined
-        : (await this.records.readScoped(targetRef, candidate, options.signal === undefined ? {} : { signal: options.signal })).held;
+        : (await this.records.readScoped(targetRef, candidate, settled || options.signal === undefined ? {} : { signal: options.signal })).held;
       if (live === undefined || !isFormal(live.entry)) {
         throw createPrologueError("MEMORY_NOT_ACCEPTED", "A candidate settles into a live memory of its own scope and owner.");
       }
@@ -344,7 +357,7 @@ class CandidateView implements CandidateBox {
       const own: MemoryAccessRequest = { action, before: memoryAccessTarget(candidate),
         target: memoryAccessTarget({ ...candidate, meta: { ...candidate.meta, approvedBy: by } }) };
       let decided = false;
-      const hooks: MemoryDecisionHooks = { grant,
+      const hooks: MemoryDecisionHooks = { grant, mergeSource: { ref, expectedVersion: options.expectedVersion },
         ...(settled ? {} : { check: async () => {
           await this.sources.check(own.before!, candidate.sources, options.signal);
           return this.access.checkCurrent([own], { grant, ...(candidate.meta.expiresAtMs === undefined ? {} : { candidateExpiry: candidate.meta.expiresAtMs }) });
@@ -413,5 +426,9 @@ class CandidateView implements CandidateBox {
 }
 
 export function bindCandidates(records: MemoryRecords, access: MemoryAccess): CandidateBox {
-  return new CandidateView(records, access);
+  const view = new CandidateView(records, access);
+  return Object.freeze({
+    form: view.form.bind(view), propose: view.propose.bind(view), get: view.get.bind(view), list: view.list.bind(view),
+    accept: view.accept.bind(view), promote: view.promote.bind(view), merge: view.merge.bind(view), reject: view.reject.bind(view),
+  });
 }

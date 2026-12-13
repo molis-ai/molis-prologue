@@ -1,5 +1,7 @@
 # 写后检查改成交回一条命令：执行器只解析，SDK 核过再经命令审查去跑；删全局开关
 
+> 历史切片。当前按 [Agent 的写后检查合同](../../packages/sdk/src/agent/README.md) 使用 `resolveCheck`。旧开关、工具、标记和 JSON 协议均已退役，审查键和回执键保留。
+
 > 状态：工程通过（2026-10-18）。不进队列：消费 App（Molis Work）写后检查的前置一刀，接着 [`coding-diagnose-after-write.md`](./coding-diagnose-after-write.md)。
 
 后续：执行器拿到这一次检查的身份、认键的函数与资源种类常量，见 [`after-write-check-key.md`](./after-write-check-key.md)。

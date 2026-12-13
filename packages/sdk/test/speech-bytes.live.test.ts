@@ -85,6 +85,7 @@ describe("真实 Node Host 上的二进制出网", () => {
       text: "every byte",
       credentialRef: credentialRef as never,
     });
+    expect(runtime.usageEntries({ sinceMs: 1 })).toHaveLength(1);
     expect(made.byteLength).toBe(256);
     const chunk = await runtime.resources.readChunk(made.audio, 0);
     expect([...chunk.bytes]).toEqual([...EVERY_BYTE]);
@@ -139,6 +140,7 @@ describe("真实 Node Host 上的二进制出网", () => {
       credentialRef: credentialRef as never,
     });
     // 非 ASCII 也完整——文本那条路仍然是按 UTF-8 收的。
+    expect(runtime.usageEntries({ sinceMs: 1 })).toHaveLength(1);
     expect(heard.text).toBe("读回来的还是文字");
     await runtime.shutdown();
   }, 20_000);

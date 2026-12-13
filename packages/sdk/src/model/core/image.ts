@@ -110,7 +110,7 @@ export interface ImageAdapter {
     readonly mask: ImagePayload | undefined;
   }): ImageBody;
   /** 从响应正文里解出图片。**解不出来要抛**，不回一个空数组。 */
-  readOutcome(body: string, limits?: ImageLimits): ImageOutcome;
+  readOutcome(body: string, limits?: ImageLimits, reportUsage?: (receipt: import("./usage.js").UsageReceipt) => void): ImageOutcome;
 }
 
 export type SelectImageAdapter = (protocol: string) => ImageAdapter;

@@ -1,5 +1,7 @@
+import { sessionCommands } from "../src/session/core/index.js";
 import { afterEach, expect, it, vi } from "vitest";
-import { createRuntime, type Run } from "../src/index.js";
+import { type Run } from "../src/index.js";
+import { deliveryOwner, openForInspection as createRuntime } from "./support/storage-inspection.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { bound } from "./support/bound.js";
 
@@ -26,11 +28,11 @@ async function held(ephemeral = false) {
     agent: { idempotencyKey: key, mode: "build", toolNames: ["board-read"] } });
   const active = await start("first"); await entered.promise;
   const receive = async (key: string) => {
-    const envelope = runtime.delivery.receiveInjection({ to: target.session.ref, from: from.ref, body: `Work notice ${key}`, idempotencyKey: key }, (await runtime.readClock()).wallTimeMs);
+    const envelope = deliveryOwner(runtime).receiveInjection({ to: target.session.ref, from: from.ref, body: `Work notice ${key}`, idempotencyKey: key }, (await runtime.readClock()).wallTimeMs);
     await runtime.delivery.flush(); return envelope;
   };
   const accept = async (envelope: Awaited<ReturnType<typeof receive>>) => ephemeral
-    ? target.session.acceptInjected({ envelope: envelope.ref, from: envelope.from, text: envelope.body })
+    ? sessionCommands(target.session).acceptInjected({ envelope: envelope.ref, from: envelope.from, text: envelope.body })
     : runtime.acceptInjection({ envelope: envelope.ref, accepted: true });
   return { runtime, host, target, from, active, bodies, start, receive, accept, release: () => release.resolve(), get requests() { return requests; } };
 }
@@ -46,27 +48,27 @@ it.each([false, true])("SAI-07: ordinary accepted Work notifications enter an ac
   for (const envelope of envelopes) expect(ctx.bodies[1]).toContain(envelope.body);
   const prompts = (await ctx.target.session.replay(ctx.active.run.ref)).flatMap(event => event.type === "prompt" && event.injection ? [event.injection.id] : []);
   expect(prompts.sort()).toEqual(envelopes.map(one => one.ref.id).sort());
-  expect(await ctx.target.session.pendingInjections()).toEqual([]);
+  expect(await sessionCommands(ctx.target.session).pendingInjections()).toEqual([]);
   for (const envelope of envelopes) await ctx.accept(envelope);
-  expect(await ctx.target.session.pendingInjections()).toEqual([]);
+  expect(await sessionCommands(ctx.target.session).pendingInjections()).toEqual([]);
   const next = await ctx.start("explicit"); await terminal(next.run);
   expect((await ctx.target.session.replay(next.run.ref)).filter(event => event.type === "prompt" && event.injection)).toEqual([]);
 });
 
 it("SAI-07/10: Session acceptance survives incomplete Delivery bookkeeping and the original envelope repairs without redelivery", async () => {
   const ctx = await held(), envelope = await ctx.receive("partial");
-  const complete = ctx.runtime.delivery.complete.bind(ctx.runtime.delivery);
-  ctx.runtime.delivery.complete = () => { throw new Error("injected completion failure"); };
+  const complete = deliveryOwner(ctx.runtime).complete.bind(deliveryOwner(ctx.runtime));
+  deliveryOwner(ctx.runtime).complete = () => { throw new Error("injected completion failure"); };
   await expect(ctx.runtime.acceptInjection({ envelope: envelope.ref, accepted: true })).rejects.toThrow("injected completion failure");
   expect(ctx.runtime.delivery.get(envelope.ref).state).toBe("accepted");
-  expect(await ctx.target.session.pendingInjections()).toHaveLength(1);
+  expect(await sessionCommands(ctx.target.session).pendingInjections()).toHaveLength(1);
   ctx.release(); await terminal(ctx.active.run);
   expect(ctx.bodies[1]).toContain(envelope.body);
-  expect(await ctx.target.session.pendingInjections()).toEqual([]);
-  ctx.runtime.delivery.complete = complete;
+  expect(await sessionCommands(ctx.target.session).pendingInjections()).toEqual([]);
+  deliveryOwner(ctx.runtime).complete = complete;
   await ctx.runtime.acceptInjection({ envelope: envelope.ref, accepted: true });
   expect(ctx.runtime.delivery.get(envelope.ref).state).toBe("completed");
-  expect(await ctx.target.session.pendingInjections()).toEqual([]);
+  expect(await sessionCommands(ctx.target.session).pendingInjections()).toEqual([]);
 });
 
 it("SAI-07/09: cancelling the current parent keeps a notification for an explicit later Run and starts nothing", async () => {
@@ -75,10 +77,10 @@ it("SAI-07/09: cancelling the current parent keeps a notification for an explici
   const stopping = ctx.active.run.cancel(); ctx.release(); await stopping; await terminal(ctx.active.run);
   expect(ctx.active.run.state).toBe("cancelled");
   expect(ctx.requests).toBe(1);
-  expect(await ctx.target.session.pendingInjections()).toHaveLength(1);
+  expect(await sessionCommands(ctx.target.session).pendingInjections()).toHaveLength(1);
   const next = await ctx.start("explicit-after-cancel"); await terminal(next.run);
   expect(ctx.bodies.at(-1)).toContain(envelope.body);
-  expect(await ctx.target.session.pendingInjections()).toEqual([]);
+  expect(await sessionCommands(ctx.target.session).pendingInjections()).toEqual([]);
 });
 
 it("SAI-07/10: a failed joint progress/consumption commit dispatches no next model and keeps the accepted notification", async () => {
@@ -94,10 +96,36 @@ it("SAI-07/10: a failed joint progress/consumption commit dispatches no next mod
   };
   ctx.release(); await terminal(ctx.active.run);
   expect(rejected).toBe(true); expect(ctx.active.run.state).toBe("failed"); expect(ctx.requests).toBe(1);
-  expect(await ctx.target.session.pendingInjections()).toHaveLength(1);
+  expect(await sessionCommands(ctx.target.session).pendingInjections()).toHaveLength(1);
   expect((await ctx.target.session.replay(ctx.active.run.ref)).filter(event => event.type === "prompt" && event.injection)).toEqual([]);
   ctx.host.storage.commitBatch = commitBatch;
   const next = await ctx.start("explicit-after-failed-commit"); await terminal(next.run);
   expect(ctx.bodies.at(-1)).toContain(envelope.body);
-  expect(await ctx.target.session.pendingInjections()).toEqual([]);
+  expect(await sessionCommands(ctx.target.session).pendingInjections()).toEqual([]);
+});
+
+it("开跑不补交另一条尚未确认的注入，最终被拒也不改变 Session", async () => {
+  const ctx = await held();
+  ctx.release(); await terminal(ctx.active.run);
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const commit = ctx.host.storage.commit.bind(ctx.host.storage);
+  ctx.host.storage.commit = async row => {
+    if (row.kind.endsWith("~envelopes")) {
+      entered.resolve(); await release.promise; throw new Error("not accepted");
+    }
+    return commit(row);
+  };
+  const marker = "never committed to receiver";
+  const received = ctx.runtime.delivery.inject({ from: ctx.from.ref, to: ctx.target.session.ref, idempotencyKey: "unconfirmed", body: marker });
+  try {
+    await entered.promise;
+    const next = await ctx.start("parallel-start"); await terminal(next.run);
+    expect(next.run.state).toBe("completed");
+    expect(ctx.bodies.at(-1)).not.toContain(marker);
+    expect(ctx.runtime.delivery.inboxOf(ctx.target.session.ref)).toEqual([]);
+  } finally {
+    release.resolve();
+    await expect(received).rejects.toThrow("not accepted");
+  }
+  expect(await sessionCommands(ctx.target.session).pendingInjections()).toEqual([]);
 });

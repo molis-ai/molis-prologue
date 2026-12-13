@@ -324,12 +324,13 @@ describe("one-shot-declared-tools", () => {
       for (const [protocol, path] of [["openai-compatible", "chat/completions"], ["anthropic-compatible", "messages"]] as const) {
         args = { title: "ok" };
         const start = () => session.startRun({ protocol, model: "configured-model", endpoint: `http://127.0.0.1:${address.port}/v1/${path}`,
-          credentialRef, messages: [{ role: "user", text: "answer" }], tools: [tool], params: { toolChoice: "required" } });
+          credentialRef, messages: [{ role: "user", text: "answer" }], tools: [tool], params: { toolChoice: "required", parallelToolCalls: false } });
         const done = await collectRun(await start(), options());
         expect(done).toMatchObject({ state: "completed", text: "", toolCalls: [{ name: "submit_answer", input: { title: "ok" } }] });
         expect(done.usage).toHaveLength(1);
         const sent = bodies.at(-1)!;
-        expect(sent.tool_choice).toEqual(protocol === "openai-compatible" ? "required" : { type: "any" });
+        expect(sent.tool_choice).toEqual(protocol === "openai-compatible" ? "required" : { type: "any", disable_parallel_tool_use: true });
+        if (protocol === "openai-compatible") expect(sent.parallel_tool_calls).toBe(false);
         expect(JSON.stringify(sent.tools)).toContain('"required":["title"]');
         args = { title: "" };
         const bad = await collectRun(await start(), options());

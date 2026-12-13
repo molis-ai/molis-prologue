@@ -15,7 +15,7 @@
 ## 可配与可换
 
 1. **有没有一段执行逻辑，第二家 App 或另一个场景几乎一定要换掉？** 有两处，都是**构造参数上的插件缝**，不占 `SLOT_NAMES`（那张表是终态的）：`UiSurface`——一台能被观察和操作的界面，浏览器和桌面实现**同一份**，SDK 自己不带任何一个，由 App 或插件经 `runtime.surfaces.attach` 挂上；`redactScreenshot`——截图脱敏器，SDK 认不出屏幕上哪一块是密码框，所以它不假装认得（经 `createRuntime({ surfaces })` 交进来）。`UiSurface` 上有两个**可选**的口也归驱动：`readiness()`（现在能不能用，不能用是哪一种）和 `assess(action)`（这一下做了收不回吗）——驱动最清楚，这一册判不了。
-2. **哪些阈值是当前场景的习惯？** 观察的新鲜期（缺省两分钟，原十秒）、单次观察的字节上限（`UiLimits`，经 `createRuntime({ surfaces: { limits } })` 传）。截图策略（脱敏 / 原图）也在这一档，**默认脱敏**。截图超了字节上限整张按整数倍缩小（`core/screenshot-fit.ts`，只认 8 位不隔行 PNG；带透明度的按透明度加权），倍数记在 `Observation.shrunkBy`；解压后字节（含每行过滤字节）上限 256 MiB 是物理底线（`L5`），不可配。缩图在脱敏之后，所以 `redactScreenshot` 的遮罩**必须是不透明覆盖**（换掉颜色、透明度拉满），不能只把透明度调成零。
+2. **哪些阈值是当前场景的习惯？** 观察的新鲜期（缺省两分钟，原十秒）、单次观察的字节上限（`UiLimits`，经 `createRuntime({ config: { "ui-control": { observationTtlMs, maxObservationBytes } } })` 传）。截图策略（脱敏 / 原图）也在这一档，**默认脱敏**。截图超了字节上限整张按整数倍缩小（`core/screenshot-fit.ts`，只认 8 位不隔行 PNG；带透明度的按透明度加权），倍数记在 `Observation.shrunkBy`；解压后字节（含每行过滤字节）上限 256 MiB 是物理底线（`L5`），不可配。缩图在脱敏之后，所以 `redactScreenshot` 的遮罩**必须是不透明覆盖**（换掉颜色、透明度拉满），不能只把透明度调成零。
 3. **哪几样绝对不能配掉？** 动作过副作用链；观察过期或页面跳走就不许点；关掉之后动作次数为零；页面内容只以引用出现；**那一刻的页面身份原样比对，且不跟着观察记录外流**；**每一笔动作的策略主体里带着「对谁动手」**，而且按精确值比，不按前缀；**看也过规则，而且门在拿字节之前**（规则说「问」时，带了等人的门 `gate` + `now` 就照常问一次——这一眼成一笔 `read` 走同一条副作用链，派出前再核一遍那一家和那一页、按此刻的 scope 再过一次规则，人批了派出那一下才拿字节；没带门照旧当场拒）；**切应用按目标应用判，切过之后旧观察不作数**；**驱动说「现在不行」时字节数和动作数为零，拒绝不自动重试、不算做成**；**驱动说收不回或判不出来的那一下归 `destructive`**；**整家的批准盖不住上传，跨源跳页按目的地判**。
 4. **人在界面上能改的是哪几样？** 允不允许这一次动作、「这一轮里在这个应用里都准」——那是审批那条链上的事，归消费 App 的 UI（后者经 `runtime.effects.remember(rule, { run })`，主人在副作用与策略）。
 
@@ -29,7 +29,7 @@
 
 **接在装配根上，公开入口是 `runtime.surfaces`**，闭集里有 `surface-list` / `surface-observe` / `surface-act` 三样给模型用。这一步是一次明写的决定（`reachability.test.ts` 上那条断言逼出来的）：**「对谁动手」归策略管，而规则表住在 Runtime 上**——接线留给场景，等于每个场景各接一条副作用链。挪上来的是接线，不是驱动。
 
-**会话归属与没有根的运行**（Molis 侧栏，2026-09-30；2026-11-29 113-7 `PS-08` 起不再有 App 模式）：`attach(surface, { owner })` 让一台界面只归一条会话——别的会话在 `surface-list` 里看不见它，拿它的目标或观察也会被拒；不给 `owner` 仍是谁都能用。三样 `surface-*` 和其他系统工具一样，有没有 `rootRef` 都可点名，开跑时不看此刻挂没挂界面。文字类观察把正文有上限地（24000 字）交给模型，框在 `untrusted-page-content` 里；截图仍只回引用。`surface-act` 落到「问人」时经工具门停下来等答复，等人的时间不计入观察新鲜期，页面身份与 scope 照样在执行前逐项核。
+**会话归属与没有根的运行**（Molis 侧栏，2026-09-30；2026-11-29 113-7 `PS-08` 起不再有 App 模式）：`attach(surface, { owner })` 让一台界面只归一条会话——别的会话在 `surface-list` 里看不见它，拿它的目标或观察也会被拒；不给 `owner` 仍是谁都能用。三样 `surface-*` 和其他系统工具一样，有没有 `rootRef` 都可点名，开跑时不看此刻挂没挂界面。文字类观察只按有效工具观察预算内联，框在 `untrusted-page-content` 里，翻页复用原文资源并在每次使用时核对原目标是否还可用；截图仍只回引用。`surface-act` 落到「问人」时经工具门停下来等答复，等人的时间不计入观察新鲜期，页面身份与 scope 照样在执行前逐项核。
 
 **浏览器和桌面共用一份 `UiSurface`**——这就是「同一套合同」落在代码上的样子，而且这一册不认识任何一个自动化库（净室笔记：不学 Playwright 品牌绑死）。**驱动由 App 或插件提供，SDK 自己不带任何一个。**
 
@@ -58,3 +58,7 @@
 An attaching owner may supply synchronous `UiSurface.assertCurrent()` for its original round authority. The existing target/epoch fences invoke it before new observations, proposals and dispatch, including the EffectChain's final storage check. Promise-returning guards are refused. Composition retains that exact target guard for the system tool's typed-resource publication and observation-body delivery. A failed check denies the operation without implicitly closing or detaching the target; explicit lifecycle calls still own cleanup.
 
 Original observation identity/scope now travels in `UiExpectedTarget` through observe, assess and perform. Drivers must compare it and keep its synchronous check through their final read/input boundary. Trusted approval adapters use `reviewTarget(exactEffectRef)` to find the original pending plan, not the latest focused target. Single-call cancellation belongs to that observe or prepared plan; it is never global surface state. See UID-05–08 in the [surface contract](../../../../docs/slices/ui-surface-detach.md).
+
+观察的字节数由 App 或场景指定，默认不叠加 4 MiB 拒绝。资源库约束照常适用。工具和直调共享目标、观察、动作与审批，每次准备冻结自己的附图预算。截图策略及脱敏器仍属于应用。
+
+文字及文件路径预算在 config.tool.surface 显式指定，不影响真实资源容量或路径安全。菜单、节点与应用身份按有效形状和精确值判断，不截取后匹配。模型的单击、双击、三击协议避免驱动把更多次点击改成其他动作。

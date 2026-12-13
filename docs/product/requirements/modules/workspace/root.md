@@ -55,13 +55,13 @@
 
 **按名字找文件。** 只看路径，不读内容。极小通配：一个星配一段不跨斜杠，两个星跨目录，别的元字符按字面算——一个完整正则会让「找个文件」变成一次能跑任意回溯的表达式。条数和目录数都有上界（`config.workspace.read.maxFindPaths` / `maxFindDirs`，默认各 5000），没找全就明说。
 
-**内容正则检索。** 灾难性回溯的模式**在扫之前就拒**：JS 正则没有超时，某些嵌套量词在一条不长的行上就能把进程挂死。拒的判据是「带量词的分组外面又套一个量词」——拒不全，但拒掉的是实际会出事的那几种，而且拒得明确。文件数、结果数（`config.workspace.read.maxSearchFiles` / `maxSearchMatches`）、摘录长度三处有界。
+**内容正则检索。** 字面量是默认。调用方和系统搜索工具可以传 `regex: true`，按行执行 JavaScript 正则。语法无效时在读文件前拒绝。合法模式不按量词形状拒绝。匹配和 App 额外的写前检查都由可中止的独立线程执行，每份匹配用 Runtime 的 `config.tool.quickTimeoutMs`。取消或关闭时停止，超时或执行环境不可用明确报错，不得漏过写前检查。文件、结果数量和摘录由工作区读取配置决定。
 
-**按行分页读。** 可从头或从尾算（看日志和看报错都从尾看，而「文件多少行」调用方事先不知道）。超过 2000 行按 2000 行取，`window` 说清取到哪一行、`truncated: true`（`W-03`）。不取行窗的整份读超过 `config.workspace.read.wholeReadBytes`（默认 64 KiB）时交前段（整行切）、标 `truncated` 与 `totalLines`，不整次失败。截过就明说。`digest` 仍是**整份**的身份：换成这一段会让同一个文件在不同窗口下看着像不同文件。
+**按行分页读。** 可从头或从尾算（看日志和看报错都从尾看，而「文件多少行」调用方事先不知道）。行窗按调用方指定的 `take` 和 `skip` 取，`window` 标出实际行号，未含整份时 `truncated: true`（`W-03`）。Host 对整读、编辑与行窗不另设文件容量。不取行窗的整份读默认不截。仅当 App 或场景显式指定 `config.workspace.read.wholeReadBytes` 并超过该值时交前段（整行切）、标 `truncated` 与 `totalLines`，不整次失败。截过就明说。`digest` 仍是**整份**的身份：换成这一段会让同一个文件在不同窗口下看着像不同文件。
 
 **读工作区图片给模型。** Agent 点名授权根内的 PNG、JPEG 或 WebP 时，`read-image` 用 Host 的 `resource.intake` 暂存该文件，按实际字节识别格式。工具结果携带已发布的图片引用，下一次模型请求由 Host 填入原图。Anthropic 的图片在对应的 `tool_result` 内。OpenAI 兼容线先交齐这一轮的工具结果，再用一条用户图片消息标明每张图的调用来源。观察文字和事件账只记引用、类型和大小。
 
-每次只读一张图，单图须同时满足 4 000 000 字节硬上限、`resource.intake.maxItemBytes` 和 `maxBatchBytes`。Agent 采用当前会话已解析的吸入配置，App 显式设置优先于场景包，场景包优先于模块默认值。独立的 `createSystemToolRunner` 使用 Runtime 配置。超限或格式不支持时返回结构化错误，取消时丢弃未交付的暂存。缺少吸入能力的 Host 沿用按引用读取的入口，观察明说本次没有发送图片。验收从 `runtime.startAgentRun` 发起，逐字节核对两种协议的下一轮请求，再用支持视觉的模型核对图片内容。
+每次只读一张图，单图须同时满足 `resource.intake.maxItemBytes`、`maxBatchBytes` 以及应用显式声明的 `config.tool.maxImageBytes`，发布仍由资源池负责。没有独立的 SDK 固定单图上限。Agent 采用当前会话已解析的吸入配置，App 显式设置优先于场景包，场景包优先于模块默认值。独立的 `createSystemToolRunner` 使用 Runtime 配置。超限或格式不支持时返回结构化错误，取消时丢弃未交付的暂存。缺少吸入能力的 Host 沿用按引用读取的入口，观察明说本次没有发送图片。验收从 `runtime.startAgentRun` 发起，逐字节核对两种协议的下一轮请求，再用支持视觉的模型核对图片内容。
 
 真实项目里完成授权和读取。越根失败。重启后必须重新授权。
 
@@ -75,3 +75,5 @@
 ## 原生宿主已有授权的接入
 
 受信任消费 App 可以在原生侧通过公开 Host 入口签发目录授权，再把不透明 WorkspaceGrant 交给 workspace 的 adopt 入口。Host 必须能核验该根，域侧与 authorize 共用忽略规则和档位登记，不接收裸路径、不绕过来源核验，不默认信任。具体消费补充合同见 [host-grant-adoption](../../../../slices/host-grant-adoption.md)。完成门补充：真实 Host 签发后可读取，伪造/跨 Host/旧进程引用不能登记，真实桌面消费路径无需向 WebView 传目录路径。
+
+选区未完整覆盖第一行时，`window.partialFirstLine` 为真。没有完整字符时范围为空，模型可从第 1 行再读。`read` 仅提供起始行时取至文件末尾，观察与全文回读仍按本轮配置。

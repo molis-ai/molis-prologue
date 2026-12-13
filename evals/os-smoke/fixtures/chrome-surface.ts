@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer, type Server } from "node:http";
@@ -16,9 +16,11 @@ import type { ObservationKind, UiAction, UiSurface } from "../../../packages/sdk
  * 说的就是这件事，而验证它的办法就是**不用任何一家**也接得上。
  */
 
-const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+// 必须显式选择测试引擎，绝不隐式使用日常浏览器或既有资料。
+const CHROME = process.env.PROLOGUE_TEST_CHROME ?? process.env.MOLIS_WORK_TEST_CHROME ?? "";
 
-export const chromeAvailable = (): boolean => existsSync(CHROME);
+export const chromeAvailable = (): boolean =>
+  CHROME.startsWith("/") && existsSync(CHROME) && !realpathSync(CHROME).includes("/Google Chrome.app/");
 
 interface Cdp {
   send(method: string, params?: Record<string, unknown>): Promise<Record<string, unknown>>;
@@ -124,6 +126,7 @@ export interface ChromeSurface extends UiSurface {
 }
 
 export async function launchChromeSurface(startAt: string): Promise<ChromeSurface> {
+  if (!chromeAvailable()) throw new Error("Set PROLOGUE_TEST_CHROME to a dedicated test browser.");
   const profile = mkdtempSync(join(tmpdir(), "prologue-cdp-"));
   const chrome: ChildProcess = spawn(
     CHROME,
@@ -139,10 +142,12 @@ export async function launchChromeSurface(startAt: string): Promise<ChromeSurfac
     { stdio: "ignore" },
   );
 
+  let launchError: Error | undefined;
+  chrome.once("error", error => { launchError = error; });
   let closeCdp: (() => void) | undefined;
   const stop = async (): Promise<void> => {
     closeCdp?.();
-    if (chrome.exitCode === null && chrome.signalCode === null) {
+    if (chrome.pid !== undefined && chrome.exitCode === null && chrome.signalCode === null) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const exited = new Promise<void>((resolve) => chrome.once("exit", () => resolve()));
       chrome.kill();
@@ -158,6 +163,8 @@ export async function launchChromeSurface(startAt: string): Promise<ChromeSurfac
   let port = "";
   for (let tries = 0; tries < 120 && port === ""; tries += 1) {
     await wait(100);
+    if (launchError) throw launchError;
+    if (chrome.exitCode !== null || chrome.signalCode !== null) throw new Error("test browser exited before startup");
     if (existsSync(portFile)) {
       const first = readFileSync(portFile, "utf8").split("\n")[0] ?? "";
       if (first.trim().length > 0) {

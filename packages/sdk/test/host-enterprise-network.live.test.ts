@@ -43,7 +43,7 @@ function listen(server: Server): Promise<number> {
 }
 
 /** 一台本机 HTTP 代理：明文走绝对 URL 转发，加密走 CONNECT 隧道。两种都记下来。 */
-async function proxy(): Promise<{ port: number; absolute: string[]; tunnels: string[]; tunnelPorts: number[] }> {
+async function proxy(onTunnel?: () => void): Promise<{ port: number; absolute: string[]; tunnels: string[]; tunnelPorts: number[] }> {
   const absolute: string[] = [];
   const tunnels: string[] = [];
   /** 每条隧道在代理这一侧对目标开的本地端口——目标看到的对端端口必须是它，请求才算真走了隧道。 */
@@ -66,6 +66,7 @@ async function proxy(): Promise<{ port: number; absolute: string[]; tunnels: str
     const url = request.url ?? "";
     const port = url.slice(url.lastIndexOf(":") + 1);
     const upstream = netConnect(Number(port), "127.0.0.1", () => {
+      onTunnel?.();
       tunnelPorts.push(upstream.localPort ?? -1);
       socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       if (head.length > 0) upstream.write(head);
@@ -160,6 +161,38 @@ describe("企业网络只经 Host（真实本机代理、真实 HTTPS、现签�
     expect(t.seen.map((one) => [one.path, one.hadKey])).toEqual([["/v1/messages", true]]);
     // **请求真的在隧道里**：目标看到的对端端口是代理开隧道时那条连接的本地端口，不是客户端直连的。
     expect(t.seen[0]?.from).toBe(p.tunnelPorts[0]);
+  }, 20_000);
+
+  it("refreshes the resource clock after CONNECT without a second App permission request", async () => {
+    let elapsed = 0, asks = 0;
+    const p = await proxy(() => { elapsed = 60_000; });
+    const t = await target(true);
+    const storageRoot = mkdtempSync(join(tmpdir(), "ent-clock-")); dirs.push(storageRoot);
+    const host = createNodeHost({ storageRoot, ...resolveToLoopback,
+      network: { proxy: { url: `http://127.0.0.1:${p.port}` }, extraCaFile: certPem },
+      beforeNetworkDispatch: async () => { asks++; },
+    });
+    const readClock = host.readClock.bind(host);
+    host.readClock = async () => {
+      const now = await readClock();
+      return { ...now, wallTimeMs: now.wallTimeMs + elapsed };
+    };
+    const runtime = await createRuntime({ app: APP, host, network: { model: true, loopback: true } });
+    try {
+      const credential = await host.writeCredential({ label: "k", secret: ingress(KEY) });
+      const entry = runtime.resources.stage({ mediaKind: "binary", byteLength: 4, label: "audio" });
+      entry.write(Uint8Array.from([0xff, 0xfb, 0x90, 0x00]));
+      const audio = entry.publish().ref;
+      runtime.resources.expireAt(audio, (await host.readClock()).wallTimeMs + 30_000);
+      await expect(runtime.speech.transcribe({ audio, credentialRef: credential.ref, model: "transcript",
+        protocol: "openai-transcriptions", endpoint: `https://localhost:${t.port}/transcribe` }))
+        .rejects.toMatchObject({ code: "RESOURCE_EXPIRED" });
+      expect(p.tunnels).toHaveLength(1);
+      expect(asks).toBe(1);
+      expect(t.seen).toEqual([]);
+      expect(runtime.usageEntries().map(e => e.receipt.cost.source)).toEqual(["unknown"]);
+      expect(runtime.resources.publishedBytes).toBe(4);
+    } finally { await runtime.shutdown(); }
   }, 20_000);
 
   it("CONNECT 等待后的来源变化拒绝目标模型请求，并保留已发生的连接事实", async () => {

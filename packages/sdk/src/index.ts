@@ -1,7 +1,7 @@
-export { MAX_READ_LINES, sliceLines } from "./workspace/api/index.js";
+export { sliceLines } from "./workspace/api/index.js";
 export type { LineWindow, WorkspaceRead } from "./workspace/api/index.js";
 export { createSystemToolRunner } from "./agent/api/index.js";
-export { afterWriteCheckReceiptKey, isAfterWriteCheckOperationKey } from "./agent/api/index.js";
+export { afterWriteCheckReceiptKey, checkAfterWriteCommand, type CheckCommand, type AfterWriteCommandCheck, type WriteCheckContext, type ResolveCheck, isAfterWriteCheckOperationKey } from "./agent/api/index.js";
 export { intoWaves } from "./tool/api/index.js";
 export {
   findDeferredTools,
@@ -114,8 +114,10 @@ export {
 } from "./composition/api/index.js";
 export {
   createRuntime,
+  type ObjectiveVerifier, type ObjectiveVerifierInput,
   type CreateRuntimeInput,
   type Runtime,
+  type SessionHandoff,
   type RuntimeState,
   type ShutdownReceipt,
   type RuntimePermissions,
@@ -151,6 +153,7 @@ export type {
   StorageWriteOperation,
 } from "./runtime/api/index.js";
 export type {
+  CommandProgress,
   CommandReceipt,
   CredentialSnapshot,
   CredentialWriteInput,
@@ -181,12 +184,10 @@ export type {
   SettledInput,
 } from "./session/api/index.js";
 export type {
-  Injection,
   InjectionReceipt,
   PurgePreview,
   SessionPurgeReceipt,
   Run,
-  RunDriver,
   RunState,
   TerminalRunState,
   Session,
@@ -278,10 +279,6 @@ export type {
  */
 export { createPrologueError, isPrologueError } from "./kernel/api/index.js";
 export {
-  beginIntake,
-  createLineageGraph,
-  createResourceLifecycle,
-  createResourceStore,
   DEFAULT_INTAKE_LIMITS,
   DEFAULT_RESOURCE_LIMITS,
 } from "./resource/api/index.js";
@@ -290,11 +287,9 @@ export type {
   DerivationKind,
   Lease,
   LineageEdge,
-  LineageGraph,
   LineageNode,
   LineageWalk,
   ResourceLife,
-  ResourceLifecycle,
   ResourceLifeState,
   ResourceRole,
 } from "./resource/api/index.js";
@@ -305,13 +300,13 @@ export type {
   IntakeLimits,
 } from "./resource/api/index.js";
 export type {
+  AppResources,
   ResourceChunk,
   ResourceDeclaration,
   ResourceHandle,
   ResourceLimits,
   ResourceMediaKind,
   ResourceStage,
-  ResourceStore,
 } from "./resource/api/index.js";
 export {
   DESTRUCTIVE_DATA_SOURCE_LABEL,
@@ -334,7 +329,8 @@ export type {
   Effect,
   EffectConfirmation,
   DispatchAuthority,
-  EffectChain,
+  AppEffects,
+  AppEffectProposal,
   EffectKind,
   EffectOrigin,
   EffectProposal,
@@ -360,6 +356,7 @@ export type {
   PolicyOutcome,
   PolicyRule,
   RuleScope,
+  CommandExecutionMode,
   PolicySubject,
   PolicyTarget,
   RuleMatcher,
@@ -406,8 +403,10 @@ export type {
   CommandReview,
   PatchPlan,
   PatchReview,
+  DigestRewindReview,
   RewindReview,
   Workspace,
+  WorkspaceCommandProgress,
   WorkspaceCommandReceipt,
   WorkspaceCommandRecord,
   WorkspaceMutator,
@@ -498,7 +497,6 @@ export type {
   FunctionValidators,
   ValidationResult,
 } from "./function/api/index.js";
-export { createCollectionRegistry, migrateCollection } from "./app-data/api/index.js";
 export type {
   AppDataCollection,
   Collection,
@@ -534,6 +532,7 @@ export type {
   RewindScope,
   RewindTarget,
   RewindWorkspacePort,
+  ObjectiveCheck, ObjectiveVerification,
   ObjectiveCondition,
   ObjectiveInput,
   ObjectiveState,
@@ -564,6 +563,8 @@ export type {
   PromptCacheMode,
   PromptCacheState,
   TokenCount,
+  ModelPrice,
+  PriceEstimator,
   UsageBudget,
   UsageLedger,
   UsageReceipt,
@@ -589,6 +590,7 @@ export type {
 } from "./hooks/api/index.js";
 export {
   createSkillRegistry,
+  parseSkillMarkdown,
   discoverSkills,
   prepareSkillIntent,
 } from "./skill/api/index.js";
@@ -597,6 +599,7 @@ export type {
   DiscoveryIndex,
   Skill,
   SkillBodyReader,
+  SkillMetadata,
   SkillCandidate,
   SkillCatalogEntry,
   SkillFound,
@@ -607,9 +610,6 @@ export type {
   SkillReceipt,
   SkillRegistry,
   SkillResource,
-  SkillRouterInput,
-  SkillRouterResult,
-  SkillSelection,
   SkillShape,
   SkillInvocationSource,
   SkillManifest,
@@ -724,16 +724,13 @@ export type {
   UiTarget,
 } from "./ui-control/api/index.js";
 export {
-  createBackgroundRegistry,
   DEFAULT_BACKGROUND_LIMITS,
-  createWaitRegistry,
   DEFAULT_WAIT_LIMITS,
   DEFAULT_EXTERNAL_LIMITS,
 } from "./orchestration/api/index.js";
 export type {
   BackgroundEvent,
   BackgroundLimits,
-  BackgroundRegistry,
   BackgroundTask,
   BackgroundTaskState,
   BackgroundWaitOutcome,
@@ -751,13 +748,9 @@ export type {
   WaitCondition,
   WaitEvent,
   WaitLimits,
-  WaitRegistry,
   WaitState,
 } from "./orchestration/api/index.js";
 export {
-  createGoalRegistry,
-  createHeartbeatRegistry,
-  createLocalQueue,
   BOARD_KEY_CHARS,
   DEFAULT_BOARD_LIMITS,
   describeAssignee,
@@ -765,7 +758,8 @@ export {
 export type {
   BackgroundClaim,
   LocalQueue,
-  QueueDeps,
+  QueueRetry,
+  QueueWorkResult,
   QueueEnqueueOptions,
   QueueInput,
   QueueReceipt,
@@ -773,31 +767,14 @@ export type {
   QueuedState,
   QueuedTask,
   QueuedWork,
-  StoredTask,
-  TaskRowStore,
 } from "./orchestration/api/index.js";
 export type {
-  Heartbeat,
-  HeartbeatDeps,
-  HeartbeatInput,
-  HeartbeatReceipt,
-  HeartbeatRegistry,
-  HeartbeatState,
-} from "./orchestration/api/index.js";
-export type {
-  AcceptanceCheck,
-  AcceptanceOutcome,
   BoardAssignee,
   BoardLimits,
   BoardOpening,
   StepPointer,
-  ExecutionBinding,
   HumanPrincipal,
   FailurePolicy,
-  Goal,
-  GoalInput,
-  GoalRegistry,
-  GoalState,
   NodeProposal,
   NodeState,
   TaskBoard,
@@ -810,6 +787,7 @@ export type {
   BoardRunStamp,
   NodeReport,
   NodeAttempt,
+  NodeAttemptReceipt,
   AttemptState,
   BoardScope,
   AgentCollaboration,
@@ -824,9 +802,11 @@ export type {
   DispatchAdmission,
   DispatchVerdict,
 } from "./orchestration/api/index.js";
-export { createDeliveryBox, DEFAULT_DELIVERY_LIMITS } from "./delivery/api/index.js";
+export { DEFAULT_DELIVERY_LIMITS } from "./delivery/api/index.js";
 export type {
-  DeliveryBox,
+  AppDelivery,
+  DeliveryAcknowledgment,
+  DeliveryAuthority,
   DeliveryLimits,
   Envelope,
   EnvelopeInput,
@@ -850,6 +830,8 @@ export type {
 } from "./character/api/index.js";
 export { createMemoryStore, DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, MEMORY_META_LIMITS, MEMORY_ROW_SHAPE, memoryKeywords } from "./memory/api/index.js";
 export type {
+  CandidateAddress,
+  CandidateMergeTarget,
   CandidateBox,
   MemorySourceRef,
   MemorySourceIdentity,
@@ -913,7 +895,7 @@ export type {
   MemoryRecallReference, MemoryRecallLimits, MemoryRecallFilter, MemoryRecallCost, MemoryRecallAttempt, MemoryContextSelection,
   VectorBackend, MemoryRecaller, MemoryRecallReader, MemoryRecallerResult, MemoryRecallerUsage,
 } from "./memory/api/index.js";
-export { BUILT_IN_ARTIFACT_TYPES, createArtifactRegistry } from "./artifact/api/index.js";
+export { BUILT_IN_ARTIFACT_TYPES } from "./artifact/api/index.js";
 export type {
   Artifact,
   ArtifactRegistry,
@@ -1002,7 +984,6 @@ export {
   wrapRetainedExcerpt,
   utf8ByteLength,
   DEFAULT_CONTEXT_WINDOW_TOKENS,
-  MAX_COMPACTION_SUMMARY_BYTES,
   type ContextCompactor,
   type ContextCompactionExcerpt,
   type ContextCompactionRecord,
@@ -1038,11 +1019,8 @@ export {
   type PolicySnapshotStore,
 } from "./effect-policy/api/index.js";
 export {
-  createSubagentRegistry,
-  MAX_STEER_CHARS,
 } from "./orchestration/api/index.js";
 export type {
-  SubagentControls,
   SubagentAuthority,
   SubagentEvent,
   SubagentTarget,
@@ -1051,13 +1029,11 @@ export type {
   SubagentHandle,
   SubagentListener,
   SubagentParentIdentity,
-  SubagentRegistry,
   WaitMode,
   WaitOutcome,
 } from "./orchestration/api/index.js";
 export { fillSkillBody } from "./skill/api/index.js";
 export {
-  MAX_RECIPE_STEPS,
   precheckRecipe,
   runRecipe,
   type Recipe,
@@ -1098,16 +1074,6 @@ export {
   openMcpHttp,
 } from "./mcp/api/index.js";
 export type { HttpServerSpec, McpHttpPort, McpHttpSession } from "./mcp/api/index.js";
-export { createRegistryStore } from "./runtime/api/index.js";
-export type {
-  RegistryRow,
-  RegistryRowState,
-  RegistryScope,
-  RegistryStore,
-  RegistryWriteReceipt,
-  RegistryScanPage,
-  RegistryScanCost,
-} from "./runtime/api/index.js";
 export { MAX_VERDICT_CHARS, readVerdict } from "./hooks/api/index.js";
 export {
   type CommandHookSpec,
@@ -1197,10 +1163,6 @@ export {
   type StoredMemory,
 } from "./memory/api/index.js";
 export {
-  type ArtifactRowStore,
-  type StoredArtifact,
-} from "./artifact/api/index.js";
-export {
   chunkText,
   DEFAULT_INGEST_LIMITS,
   ingest,
@@ -1212,6 +1174,7 @@ export {
 } from "./source/api/index.js";
 export {
   HISTORY_FILTER_KINDS,
+  filterHistory,
   prepareHandoff,
   type HandoffCharacters,
   type HandoffReceipt,
@@ -1302,8 +1265,10 @@ export type { TypeSafeInput, TypeSafeSurface } from "./model/api/index.js";
 export type { AgentRunGrants } from "./agent/api/index.js";
 
 export { createLocalMemoryAuthority, LOCAL_MEMORY_CONSUMER, DEFAULT_MEMORY_TAXONOMY } from "./memory/api/index.js";
-export { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryExtractor, type MemoryFormationSlot, type MemoryFormationLimits, type MemoryFormationInput, type MemoryFormationItem, type MemoryFormationResult, type MemoryExtractionDraft, type MemoryExtractionUsage } from "./memory/api/index.js";
+export { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryExtractor, type MemoryFormationSlot, type MemoryFormationLimits, type BeforeCompaction, type MemoryFormationInput, type MemoryFormationItem, type MemoryFormationResult, type MemoryExtractionDraft, type MemoryExtractionUsage } from "./memory/api/index.js";
 
 export type { MemoryPurgePreviewInput, MemoryScopedPurgePreviewInput, MemoryPurgePreviewItem, MemoryPurgePreviewPage } from "./memory/api/index.js";
 
 export type { MemorySessionPurgeSelection, MemorySessionPurgePreviewInput } from "./memory/api/index.js";
+
+export type { AppWaits, AppBackground } from "./orchestration/api/index.js";

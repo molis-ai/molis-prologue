@@ -1,3 +1,4 @@
+import type { StepOutput } from "../../tool/core/index.js";
 /**
  * **模型点得到的那几个面。**
  *
@@ -12,11 +13,11 @@
 
 import { freezeStart } from "../../agent/core/index.js";
 import type { CharacterRegistry } from "../../character/core/index.js";
-import { createDeliveryBox, type EnvelopeScope } from "../../delivery/core/index.js";
+import type { EnvelopeScope, EnvelopeInput } from "../../delivery/core/index.js";
 import { createPrologueError, fingerprintText, mintRef, stableStringify, type ExactRef } from "../../kernel/core/index.js";
-import { parseSkillRef } from "../../agent/core/index.js";
-import type { EvidenceLedger } from "../../observability/core/index.js";
+import { parseSkillRef, requireSkill } from "../../agent/core/index.js";
 import {
+  scopeForRun,
   describeAssignee,
   type BoardAssignee,
   type BoardLimits,
@@ -25,7 +26,7 @@ import {
   type SessionCreatorLinks,
   type RunBoard
 } from "../../orchestration/core/index.js";
-import { createSession, judgeObjective, openSession, type Session } from "../../session/core/index.js";
+import { createSession, openSession, type Session } from "../../session/core/index.js";
 import {
   assertIntentUnchanged,
   fillSkillBody,
@@ -46,14 +47,9 @@ import { createSystemToolRunner } from "../../agent/core/index.js";
 
 export function sessionControlSurface(deps: {
   readonly knownSessions: Set<string>;
-  /**
-   * 这台 Runtime 的盘上有没有这条会话（没清除）。收件会话本进程里还没打开过时按它认（OM-C16）：落盘的会话不必先
-   * `open()` 才收得到信；别的应用的、打错的、已清除的照旧收不到。
-   */
-  readonly recipientPresent: (session: string) => Promise<boolean>;
+  readonly assertCurrent: () => void;
   readonly sessionDeps: () => Parameters<typeof createSession>[0];
   readonly runtime: Runtime;
-  readonly delivery: ReturnType<typeof createDeliveryBox>;
   readonly session: Session;
   /**
    * 这一跑绑的位置（每次现取）和板：给了，这一跑发出的信在收件会话持有步骤时带上它在任务图上的位置（追踪标签）——从
@@ -78,23 +74,21 @@ export function sessionControlSurface(deps: {
    */
   readonly sessionLinks: Pick<SessionCreatorLinks, "record">;
 }): SessionControlSurface {
-  const { knownSessions, sessionDeps, runtime, delivery, session } = deps;
-  /**
-   * 模型寄出一封信：先核走得到（同一棵会话树或经板够得着，回信只回原发件人——任何种类都过这一关，C-11），再认下本进程
-   * 还没打开、盘上却在的收件会话，然后投递。投递没成就把这次认下的撤回，不让一次被拒的发送把别处的会话留在名单里。
-   */
-  const deliver = async <T>(to: string, kind: string, inReplyTo: string | undefined, send: () => T): Promise<T> => {
-    const target = mintRef("session", to);
-    const replyTo = inReplyTo === undefined ? undefined : delivery.get(mintRef("envelope", inReplyTo));
-    assertModelEnvelopeReach(deps.boards, deps.boardAccess, session.ref, target, (_from, other) => deps.sameTree(other), replyTo, kind, deps.sessionsReach);
-    const added = !knownSessions.has(to) && await deps.recipientPresent(to);
-    if (added) knownSessions.add(to);
-    try {
-      return send();
-    } catch (error) {
-      if (added) knownSessions.delete(to);
-      throw error;
-    }
+  const { knownSessions, sessionDeps, runtime, session } = deps;
+  const delivery = runtime.delivery;
+  // The same durable posting path as the App, with additional Run and sender constraints.
+  const deliver = (request: EnvelopeInput) => {
+    const target = request.to;
+    const reply = request.inReplyTo && delivery.get(request.inReplyTo);
+    const binding = deps.collaboration?.();
+    const assertCurrent = () => {
+      deps.assertCurrent();
+      assertModelEnvelopeReach(deps.boards, deps.boardAccess, session.ref, target,
+        (_from, other) => deps.sameTree(other), reply, request.kind, deps.sessionsReach);
+      if (binding) deps.boards?.assertScope(mintRef("task-board", binding.board), binding);
+    };
+    assertCurrent();
+    return delivery.post({ ...request, ...placed(target.id, request.kind, request.inReplyTo?.id) }, { assertCurrent });
   };
   /**
    * 模型归档 / 分叉的那条会话也要够得着（C-11）：同一棵会话树或经板够得着，和寄信同一个判据；够不着就
@@ -104,7 +98,7 @@ export function sessionControlSurface(deps: {
     if (modelReaches(deps.boards, deps.boardAccess, session.ref, mintRef("session", target), (_from, other) => deps.sameTree(other))) return;
     throw createPrologueError("DELIVERY_SCOPE_REFUSED", `That session is neither in this session tree nor reachable on a task board; nothing was ${what}.`);
   };
-  /** 同一个同步段里：核发送方的代次，再派生位置。紧挨着 `delivery.send` 调。 */
+  /** 同一个同步段里：核发送方的代次，再派生位置。紧挨着 `delivery.post` 调。 */
   const placed = (to: string, kind: string, inReplyTo?: string): { readonly scope?: EnvelopeScope } => {
     const bound = deps.collaboration?.();
     if (bound === undefined || deps.boards === undefined) return {};
@@ -152,22 +146,15 @@ export function sessionControlSurface(deps: {
       return child.ref.id;
     },
     async send(request) {
-      const nowMs = (await runtime.readClock()).wallTimeMs;
-      const envelope = await deliver(request.to, request.kind, request.inReplyTo, () => delivery.send(
-        {
-          to: mintRef("session", request.to),
-          from: session.ref,
-          kind: request.kind as never,
-          body: request.body,
-          idempotencyKey: request.idempotencyKey,
-          ...(request.inReplyTo === undefined ? {} : { inReplyTo: mintRef("envelope", request.inReplyTo) }),
-          ...(request.awaitReply === true ? { awaitReply: true } : {}),
-          ...placed(request.to, request.kind, request.inReplyTo),
-        },
-        nowMs,
-      ));
-      // Kept before the model is told it was sent.
-      await delivery.flush();
+      const envelope = await deliver({
+        to: mintRef("session", request.to),
+        from: session.ref,
+        kind: request.kind as EnvelopeInput["kind"],
+        body: request.body,
+        idempotencyKey: request.idempotencyKey,
+        ...(request.inReplyTo === undefined ? {} : { inReplyTo: mintRef("envelope", request.inReplyTo) }),
+        ...(request.awaitReply === true ? { awaitReply: true } : {}),
+      });
       return { id: envelope.ref.id, state: envelope.state };
     },
     async waitOn(envelope) {
@@ -193,87 +180,15 @@ export function sessionControlSurface(deps: {
     async inject(request) {
       // 注入**走投递**，由收件 Session 自己的写入口接进去——
       // 不直写它的事件账本。
-      const nowMs = (await runtime.readClock()).wallTimeMs;
-      const envelope = await deliver(request.session, "inject", undefined, () => delivery.send(
-        {
-          to: mintRef("session", request.session),
-          from: session.ref,
-          kind: "inject",
-          body: request.text,
-          idempotencyKey: request.idempotencyKey,
-          ...placed(request.session, "inject"),
-        },
-        nowMs,
-      ));
+      const envelope = await deliver({
+        to: mintRef("session", request.session),
+        from: session.ref,
+        kind: "inject",
+        body: request.text,
+        idempotencyKey: request.idempotencyKey,
+      });
       return { id: envelope.ref.id, state: envelope.state };
     },
-  };
-}
-
-/**
- * **这一轮该不该收工。**
- *
- * 循环每轮问它一次：登记的目标达成了没、是不是在原地打转。它自己记着
- * 上一次量到几份回执——所以它有状态，而那点状态是它自己的事，不该摊在
- * 装配根的躯干里。
- *
- * 判断本身归 `judgeObjective`（那是纯函数，在 `session/core`）。这一层
- * 只做三件事：把盘上的回执收口一次、拿新旧份数比出「有没有往前走」、
- * 把新状态写回会话。**卡死计数跟着落盘**，重启后接着算。
- *
- * 窄口只要它真碰的那两样：会话的目标读写、证据账的收口。给整个
- * `Session` 反而说不清它到底动了什么。
- */
-export function objectiveJudge(deps: {
-  readonly session: Pick<Session, "objective" | "noteObjective">;
-  readonly evidence: Pick<EvidenceLedger, "settle">;
-}): () => Promise<{
-  readonly mayFinish: boolean;
-  readonly missing: readonly string[];
-  readonly giveUp: boolean;
-}> {
-  const { session, evidence } = deps;
-  /*
-   * 上一次问的时候手上有几份回执。
-   *
-   * **从 0 起，不是从「还没量过」起。** Run 开始时账上确实是零份，
-   * 拿「没有基线」当「没进展」的话，第一次判就会把一个刚干完活的
-   * 循环算成原地打转——而 `maxStalledTurns: 1` 时那一下就直接放弃了。
-   */
-  let lastReceipts = 0;
-  return async () => {
-    const held = await session.objective();
-    if (held === undefined) {
-      // 压根没登记。**这一整段等于不存在。** 已经关掉或已经放弃的
-      // 那几种由 `judgeObjective` 一处说了算，不在这儿再判一遍——
-      // 两处判同一件事，改一处就会和另一处对不上。
-      return { mayFinish: true, missing: [], giveUp: false };
-    }
-    /*
-     * 收口一次看现在手上有哪些回执。
-     *
-     * `claims` 传空：这里问的不是「它声称做了什么」，而是「盘上
-     * 到底有什么」——目标的条件只认后者。
-     */
-    const settled = evidence.settle([]);
-    const receipts = settled.changes.length + settled.checks.length;
-    // **有新回执才算往前走。** 按轮数一律加卡死计数的话，一个正在
-    // 稳步干活的循环也会被判成卡死，而人看到的是一个进展良好却被
-    // 掐掉的任务。
-    const progressed = receipts > lastReceipts;
-    lastReceipts = receipts;
-    const verdict = judgeObjective({
-      objective: held,
-      evidence: settled,
-      progressed,
-    });
-    // 新状态写回会话。
-    await session.noteObjective(verdict.next);
-    return {
-      mayFinish: verdict.mayFinish,
-      missing: verdict.missing,
-      giveUp: verdict.giveUp,
-    };
   };
 }
 
@@ -317,7 +232,7 @@ export function taskBoardSurface(deps: {
    * A subagent's run: the step it was given. It adds steps only under it and changes, takes up or puts down only steps
    * below it (`TASKBOARD_NOT_ASSIGNED`, nothing written). Not given (a top-level run): the board's own rules only.
    */
-  readonly reach?: { readonly board: string; readonly node: string };
+  readonly reach?: { readonly board: string; readonly node: string; readonly assertCurrent?: () => void };
   /** The board this run is bound to, holding a step or not: where `board-open` takes up a step. */
   readonly bound?: string;
   /** The App's board rule (`createRuntime({ boardAccess })`). Not given: every board may be read and changed. */
@@ -372,6 +287,7 @@ export function taskBoardSurface(deps: {
     const reach = deps.reach;
     const bound = deps.collaboration?.();
     const session = deps.session?.();
+    reach?.assertCurrent?.();
     if (reach === undefined || bound === undefined || bound.node === reach.node || session === undefined) return;
     const rootStep = boards.get(at(reach.board)).nodes.find((one) => one.id === reach.node);
     if (rootStep === undefined || rootStep.assignee?.kind !== "session" || rootStep.assignee.id !== session.id) {
@@ -387,7 +303,7 @@ export function taskBoardSurface(deps: {
     assertReachHeld();
     const bound = deps.collaboration?.();
     if (bound === undefined) return {};
-    if (bound.board === board) return { scope: { node: bound.node, generation: bound.generation } };
+    if (bound.board === board) return { scope: scopeForRun(bound, deps.reach?.assertCurrent) };
     boards.assertScope(at(bound.board), bound);
     return {};
   };
@@ -430,8 +346,8 @@ export function taskBoardSurface(deps: {
     async read(input) {
       may(input.board, "read");
       const ref = at(input.board);
-      const held = boards.get(ref);
       if (input.node !== undefined) {
+        const held = boards.get(ref);
         const one = held.nodes.find((node) => node.id === input.node);
         if (one === undefined) {
           throw createPrologueError(
@@ -442,17 +358,12 @@ export function taskBoardSurface(deps: {
         return { version: held.version, nodes: [one], cursor: undefined };
       }
       // 翻页归图自己：游标是**最后一个节点的 id**，不是下标。
-      const page = boards.page({
+      return boards.page({
         ref,
         ...(input.state === undefined ? {} : { state: input.state }),
         ...(input.limit === undefined ? {} : { limit: input.limit }),
         ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
       });
-      return {
-        version: held.version,
-        nodes: page.nodes,
-        cursor: page.cursor,
-      };
     },
     add: async (input) => {
       within(input.board, { added: input.nodes });
@@ -514,7 +425,7 @@ export function taskBoardSurface(deps: {
         nodeId: input.node,
         note: input.note,
         atMs,
-        scope: { node: bound.node, generation: bound.generation },
+        scope: scopeForRun(bound, deps.reach?.assertCurrent),
         ...(session === undefined ? {} : { session }),
         limits,
         ...(input.madeIn === undefined ? {} : { madeIn: input.madeIn }),
@@ -637,20 +548,16 @@ export function skillInvoker(deps: {
    * 链（同一个 invoker、同一个执行器、同一次策略复核）。配方不是一条
    * 绕过门的近路，它只是**没有循环**。
    */
-  readonly runRecipeStep?: (step: RecipeStep, scope: InnerCallScope) => Promise<string>;
+  readonly runRecipeStep?: (step: RecipeStep, scope: InnerCallScope) => Promise<StepOutput>;
 }): NonNullable<Parameters<typeof createSystemToolRunner>[0]["invokeSkill"]> {
   const { skills, parentTools, hostTools, frozen, config } = deps;
   return async (request) => {
     const { ref: skillRef, id } = parseSkillRef(request.skill);
-    if (frozen.skillNames !== undefined && !frozen.skillNames.includes(id)) {
-      // 点了名单就只有名单里的。**名单之外调用为零**——
-      // 静默跳过会让模型以为它调过了。
-      throw createPrologueError(
-        "AGENT_START_WIDENS_ACCESS",
-        `This run may only invoke ${frozen.skillNames.join(", ")}; "${id}" is not on its list.`,
-      );
-    }
-    const needs = skills.resolve(skillRef).manifest.needsCredentials ?? [];
+    const permission = { skills, frozen, capabilities: parentTools, assertRootTrusted: deps.assertRootTrusted };
+    const needs = requireSkill(permission, id).needsCredentials ?? [];
+    const configuredCredentials = needs.length && deps.credentialsReady ? await deps.credentialsReady(needs) : [];
+    if (request.signal?.aborted) throw createPrologueError("CANCELLED", "The skill invocation was cancelled.");
+    if (needs.length) requireSkill(permission, id);
     const intent = prepareSkillIntent({
       registry: skills,
       skillRef,
@@ -658,31 +565,11 @@ export function skillInvoker(deps: {
       mode: request.mode,
       parentTools: parentTools(),
       hostTools: hostTools(),
-      configuredCredentials: needs.length === 0 || deps.credentialsReady === undefined ? [] : await deps.credentialsReady(needs),
+      configuredCredentials,
     });
     // 接受之前复验指纹。**用户改了参数再点执行，旧意图必须失效。**
     assertIntentUnchanged(intent);
 
-    /*
-     * 仓库自带的那一份，**要那个根被信任过才跑**。
-     *
-     * 发现是只读的，所以「列得出」一直成立；跑起来是另一回事——从网上
-     * 克隆的仓库里那份配方，没人点头之前执行次数为零。报的是「未信任」
-     * 而不是「没找到」：后者会让人去改一个根本没问题的配置。
-     */
-    const manifest0 = skills.resolve(intent.skillRef).manifest;
-    if (manifest0.fromRoot !== undefined) {
-      deps.assertRootTrusted(manifest0.fromRoot, `The skill "${id}"`);
-    }
-
-    /*
-     * **到这儿才是真执行。**
-     *
-     * 以前这里回一句「prepared with tools [...]」就完了——工具名字叫
-     * `invoke`，而它从不 invoke：模型拿回一句听起来像做完了的话，然后
-     * 照着它往下干。这和「后台派出不能编一个还没发生的结果」是同一
-     * 条：**没发生的事不能报成发生了**。
-     */
     const manifest = skills.resolve(intent.skillRef).manifest;
 
     /*
@@ -796,12 +683,13 @@ function inlineSkillReceipt(input: {
   readonly manifest: SkillManifest;
   readonly request: { readonly source?: SkillInvocationSource; readonly selectionReason?: string };
   readonly filled: string;
-}): SkillReceipt {
+}): SkillReceipt & { readonly inlineBody: string } {
   return {
     skillRef: input.intent.skillRef,
     ...receiptFields(input.manifest, input.request, "succeeded"),
     mode: input.intent.mode,
-    summary: input.filled,
+    summary: input.manifest.label,
+    inlineBody: input.filled,
     refs: [],
   };
 }

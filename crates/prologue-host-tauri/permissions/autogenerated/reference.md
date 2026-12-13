@@ -30,7 +30,6 @@ Handshake, clock, declared egress, write-only credentials, encrypted local stora
 - `allow-model-network-inspect`
 - `allow-workspace-authorize`
 - `allow-workspace-list`
-- `allow-workspace-search`
 - `allow-workspace-read`
 - `allow-workspace-read-bytes`
 
@@ -1209,32 +1208,6 @@ Enables the workspace_run_command command without any pre-configured scope.
 <td>
 
 Denies the workspace_run_command command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`prologue-host-tauri:allow-workspace-search`
-
-</td>
-<td>
-
-Enables the workspace_search command without any pre-configured scope.
-
-</td>
-</tr>
-
-<tr>
-<td>
-
-`prologue-host-tauri:deny-workspace-search`
-
-</td>
-<td>
-
-Denies the workspace_search command without any pre-configured scope.
 
 </td>
 </tr>

@@ -1,3 +1,4 @@
+import type { ObservationSource } from "../../resource/core/index.js";
 import {
   createPrologueError,
   errorFromUnknown,
@@ -6,7 +7,6 @@ import {
   type ClockReading,
   type ExactRef,
 } from "../../kernel/core/index.js";
-import type { AfterWriteCheckAbout } from "./after-write-about.js";
 import { checkDeclaredPropertyTypes, isStrictlyTighterEffect, stripUndeclaredArgs } from "./args-schema.js";
 import {
   createToolAbort,
@@ -27,7 +27,7 @@ import {
   type PolicyOutcome,
   type PolicySubject,
 } from "../../effect-policy/core/index.js";
-import type { HookBus } from "../../hooks/core/index.js";
+import { captureHookObserver, type HookBus } from "../../hooks/core/index.js";
 import type { ResourceStore } from "../../resource/core/index.js";
 import { validateDynamicToolRegistrations, type FrozenToolCatalog, type ToolCatalogLimits, type ToolRegistration } from "./catalog.js";
 import { WORKSPACE_TOOL_NAMES, type SystemToolAvailability } from "./system.js";
@@ -35,12 +35,6 @@ import { concurrencySegments, runsConcurrently, toolPoolWidth } from "./concurre
 import { clipHeadTail } from "./head-tail.js";
 
 import { checkTimeoutWrite, isUnknownWriteError, ToolTimeout, verifiedUnknownWrite } from "./step-failure.js";
-
-/**
- * 工具结果里一张图最多多大（L5：单图上限，防一张图撑爆请求）。窗口图超了不发图、这一步只交字；
- * `read-image` 超了当场报 `RESOURCE_LIMIT_EXCEEDED`，同一个数。
- */
-export const MAX_TOOL_IMAGE_BYTES = 4_000_000;
 
 /** 窗口图认得的三种类型。模型请求里的 `image.mediaType` 就是这三个之一。 */
 export type WindowPictureMediaType = "image/png" | "image/jpeg" | "image/webp";
@@ -56,14 +50,14 @@ export function windowPictureMediaType(mediaType: string | undefined): WindowPic
  * 这一张窗口图能不能发：按头几个字节认（PNG / JPEG / WebP），不超过单图上限。
  * 不能发时回一句说给模型和事件账看的话（原因，不带字节）；这一步照常交字，不停这一轮。
  */
-function windowPicture(bytes: Uint8Array): { readonly mediaType: WindowPictureMediaType } | { readonly dropped: string } {
+function windowPicture(bytes: Uint8Array, maxImageBytes = Infinity): { readonly mediaType: WindowPictureMediaType } | { readonly dropped: string } {
   const mediaType = windowPictureMediaType(sniffMediaType(bytes.subarray(0, 16)));
   if (mediaType === undefined) {
     return { dropped: "(window picture not sent: it is not a PNG, JPEG or WebP image; this step returns text only)" };
   }
-  if (bytes.byteLength > MAX_TOOL_IMAGE_BYTES) {
+  if (bytes.byteLength > maxImageBytes) {
     return {
-      dropped: `(window picture not sent: it is ${String(bytes.byteLength)} bytes, over the ${String(MAX_TOOL_IMAGE_BYTES)}-byte limit for one picture; this step returns text only)`,
+      dropped: `(window picture not sent: it is ${String(bytes.byteLength)} bytes, over the ${String(maxImageBytes)}-byte limit for one picture; this step returns text only)`,
     };
   }
   return { mediaType };
@@ -82,6 +76,10 @@ interface ObservationLimits {
  * 截断后的观察仍然是**不可信数据**，不是指令。
  */
 export interface ToolObservation {
+  /** Structured matches from the system discovery tool. Never authority to invoke. */
+  readonly toolReferences?: readonly string[];
+  /** The operation returned but the full output or accompanying picture could not be stored. */
+  readonly storageError?: "RESOURCE_CAPACITY_FULL" | "RESOURCE_LIMIT_EXCEEDED" | "RESOURCE_INTAKE_DENIED";
   readonly toolName: string;
   /** 有界的内联文本。超限的部分在 `resourceRef` 里。 */
   readonly text: string;
@@ -154,9 +152,80 @@ export interface InputQuestionClosed {
  * （`imageRef`，字节不经 JavaScript，例如 `read-image` 从工作区吸入的那张）。两种图互斥。
  * 下一轮模型调用把图放进这一条工具结果；类型须是 PNG / JPEG / WebP，否则那一轮停下并说明。
  */
+// Internal provenance follows a result, including replay, without becoming tool text or durable data.
+// Only built-in, authorized executions can attach separate model data. It never
+// becomes an enumerable field, part of a tool receipt, or an executor option.
+interface ModelMaterial {
+  readonly text: string;
+  /** Request the same authorized observation lazily if only the model window is full. */
+  readonly publish?: (allowed: () => boolean) => Promise<ExactRef<"resource">>;
+}
+const contextText = new WeakMap<object, ModelMaterial>();
+export function withContextText<T extends object>(result: T, text: string): T {
+  contextText.set(result, { text });
+  return result;
+}
+export function contextTextOf(result: object): ModelMaterial | undefined {
+  return contextText.get(result);
+}
+
+// Only the invoker can defer delivery. Direct runners deliver the full text
+// to their caller, while an Agent still needs to publish its observation.
+const pendingRead = Symbol("pending read");
+interface ReadReceipt { confirm?: () => void }
+
+export function confirmOnDelivery(call: Parameters<ToolRunner>[0], confirm: () => void): void {
+  call.assertOpen?.();
+  if (call.abort?.requested() || call.signal?.aborted) return;
+  const receipt = (call as { [pendingRead]?: ReadReceipt })[pendingRead];
+  if (receipt) receipt.confirm = confirm;
+  else confirm();
+}
+
+// An early read may finish while the model is still streaming. Its consumer
+// accepts it only with the retained reply. Discarded observations have no effect.
+const queuedReply = Symbol("pending model reply");
+export function forPendingReply(request: ToolCallRequest): ToolCallRequest {
+  return Object.assign(request, { [queuedReply]: true });
+}
+
+type ReadDelivery = (wallTime?: number) => void;
+const readDeliveries = new WeakMap<ToolObservation, ReadDelivery>();
+export function readDeliveryOf(observed: ToolObservation): ReadDelivery | undefined {
+  const confirm = readDeliveries.get(observed);
+  if (confirm) readDeliveries.delete(observed);
+  return confirm;
+}
+
+// A stored body is supplied by the internal publisher, never inferred from display text or caller-provided IDs.
+const storedBodies = new WeakMap<object, ExactRef<"resource">>();
+export function withStoredText(text: string, ref: ExactRef<"resource">, check: () => void) {
+  const product = withObservationSources({ text }, [{ check }]);
+  storedBodies.set(product, ref);
+  return product;
+}
+
+// The invoker consumes trusted step counts only from the built-in composers,
+// never from text, tool arguments or a public registration.
+const dependencies = Symbol("observation sources");
+interface ObservationFacts {
+  readonly sources: readonly ObservationSource[];
+  readonly stepCount: number;
+}
+function observationFacts(result: object | string): ObservationFacts | undefined {
+  return typeof result === "string" ? undefined : (result as { [dependencies]?: ObservationFacts })[dependencies];
+}
+export function withObservationSources<T extends object>(result: T, sources: readonly ObservationSource[], stepCount = 0): T {
+  if (sources.length || stepCount) Object.defineProperty(result, dependencies, { value: { sources, stepCount } });
+  return result;
+}
+export function observationSourcesOf(result: object | string): readonly ObservationSource[] {
+  return observationFacts(result)?.sources ?? [];
+}
+
 type ToolProduct =
   | string
-  | { readonly text: string; readonly image?: Uint8Array; readonly imageRef?: never }
+  | { readonly text: string; readonly image?: Uint8Array; readonly imageRef?: never; readonly toolReferences?: readonly string[] }
   | { readonly text: string; readonly image?: never; readonly imageRef: ExactRef<"resource"> };
 
 export interface ToolRunner {
@@ -191,10 +260,6 @@ export interface ToolRunner {
     readonly onQuestionClosed?: (closed: InputQuestionClosed) => void;
     /** Run / 公开调用的取消。等人时结束这笔等待；执行中触发时 `abort` 也同时响。 */
     readonly signal?: AbortSignal;
-    /**
-     * **只在 SDK 为一次写后检查问执行器时才有**：这一次检查是谁，含会话与 Run。由 SDK 填，不来自模型的参数。
-     */
-    readonly afterWriteCheck?: AfterWriteCheckAbout;
   }): Promise<ToolProduct>;
 }
 
@@ -208,8 +273,6 @@ export interface DynamicTool {
   readonly run: ToolRunner;
   /** Optional per-turn JSON Schema branches for declared properties (same contract as `PackParameterBranches`). */
   readonly parameterBranches?: () => Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>> | undefined;
-  /** Marks an SDK-invoked after-write check resolver (never offered directly to the model). */
-  readonly afterWriteCheck?: true;
 }
 
 /** Validate and deep-freeze dynamic tool bindings without mutating the process-global catalog. */
@@ -236,7 +299,6 @@ export function freezeDynamicTools(
         registration: validated[index]!,
         run: tool.run,
         ...(tool.parameterBranches === undefined ? {} : { parameterBranches: tool.parameterBranches }),
-        ...(tool.afterWriteCheck === true ? { afterWriteCheck: true as const } : {}),
       }),
     ).sort((a, b) => (a.registration.name < b.registration.name ? -1 : a.registration.name > b.registration.name ? 1 : 0)),
   );
@@ -245,10 +307,8 @@ export function freezeDynamicTools(
 /** Combine frozen Session-level and Run-level dynamic tools in deterministic name order (Run overrides Session). */
 export function mergeDynamicTools(
   sessionTools: readonly DynamicTool[] | undefined,
-  runTools: readonly DynamicTool[] | undefined,
-  limits: ToolCatalogLimits,
+  frozenRun: readonly DynamicTool[] = [],
 ): readonly DynamicTool[] {
-  const frozenRun = runTools === undefined ? [] : freezeDynamicTools(runTools, limits);
   if (sessionTools === undefined || sessionTools.length === 0) return frozenRun;
   if (frozenRun.length === 0) return sessionTools;
   const runNames = new Set(frozenRun.map((tool) => tool.registration.name));
@@ -308,7 +368,7 @@ export interface ToolInvoker {
    * Agent 循环和 `invokeAll` 用同一个数。不给就是默认。
    */
   readonly maxParallel?: number;
-  /** Run 结束之后迟到的观察不写进来。 */
+  /** Closed invokers cannot start an executor or publish a late observation. */
   close(): void;
   /**
    * 这个名字在这一跑冻住的目录里是哪一份登记。**只读**——循环用它判
@@ -353,6 +413,12 @@ function requiredNames(parameters: Readonly<Record<string, unknown>>): readonly 
   return Array.isArray(required) ? required.filter((name): name is string => typeof name === "string") : [];
 }
 
+export interface ToolObservationScope {
+  readonly bind: (names: readonly ObservationSource[], nowMs?: number) => ((ref: ExactRef<"resource">) => void) | undefined;
+  readonly available: (id: string, nowMs: number) => boolean;
+  readonly now: () => Promise<number>;
+}
+
 export function createToolInvoker(input: {
   /**
    * **冻住的那一份**，不是活的登记表。
@@ -362,6 +428,8 @@ export function createToolInvoker(input: {
    */
   readonly catalog: FrozenToolCatalog;
   readonly effects: EffectChain;
+  readonly observationScope?: ToolObservationScope;
+  readonly prepareCapacity?: (upcoming: number) => Promise<void> | undefined;
   readonly resources: ResourceStore;
   /** 本 Run 的允许集。闭集里不可用的项在这里就不会出现。 */
   readonly allowed: readonly SystemToolAvailability[];
@@ -372,6 +440,7 @@ export function createToolInvoker(input: {
    * 所以它是配置，不是模块里的一个写死的数。
    */
   readonly observation: ObservationLimits;
+  readonly maxImageBytes?: number;
   /**
    * 每次调用的一次性号。**没有钥匙的非幂等调用靠它区分两次调用。**
    *
@@ -484,11 +553,37 @@ export function createToolInvoker(input: {
     return args;
   };
 
-  /**
-   * 超限的部分发布成资源，事件里只留引用。内联的那一份是**头 + 尾**（`clipHeadTail`）：开头一截、一行省略说明、
-   * 结尾一截，最后一行仍是资源引用——构建日志末尾的报错模型看得见。
-   */
-  const observe = (registration: ToolRegistration, body: string, publishFull = true): ToolObservation => {
+  const retainOutput = async (registration: ToolRegistration, body: string, signal: AbortSignal | undefined,
+    sources: readonly ObservationSource[], allowed?: () => boolean) => {
+    assertOpen();
+    if (signal?.aborted) return;
+    const bytes = new TextEncoder().encode(body);
+    const sweep = input.prepareCapacity?.(bytes.byteLength);
+    if (sweep) {
+      await sweep;
+      assertOpen();
+    }
+    const nowMs = sources.some(source => typeof source !== "string" && "resource" in source)
+      ? await input.observationScope?.now() : undefined;
+    assertOpen();
+    if (allowed && !allowed()) throw createPrologueError("SKILL_NOT_FOUND", "The source of this method was withdrawn.");
+    if (signal?.aborted) {
+      if (registration.effectKind === "read") throw createPrologueError("CANCELLED", "Observation cancelled before publication.");
+      return;
+    }
+    // No await from the last live source check through publication and binding.
+    const remember = input.observationScope?.bind([registration.name, ...sources], nowMs);
+    const stage = input.resources.stage({
+      mediaKind: "text", byteLength: bytes.byteLength, label: `${registration.name} observation`,
+    });
+    stage.write(bytes);
+    const resourceRef = stage.publish().ref;
+    remember?.(resourceRef);
+    return resourceRef;
+  };
+
+  const observe = async (registration: ToolRegistration, body: string, signal: AbortSignal | undefined,
+    facts?: ObservationFacts, stored?: ExactRef<"resource">): Promise<ToolObservation> => {
     assertOpen();
     const clip = clipHeadTail(body, { maxLines: input.observation.maxLines, maxUnits: input.observation.maxBytes, unit: "bytes" });
     if (clip === undefined) {
@@ -501,28 +596,29 @@ export function createToolInvoker(input: {
       };
     }
 
-    assertOpen();
-    let resourceRef: ToolObservation["resourceRef"];
-    if (publishFull) {
-      const bytes = new TextEncoder().encode(body);
-      const stage = input.resources.stage({
-        mediaKind: "text",
-        byteLength: bytes.byteLength,
-        label: `${registration.name} observation`,
-      });
-      stage.write(bytes);
-      resourceRef = stage.publish().ref;
+    const { stepCount = 0, sources = [] } = facts ?? {};
+    let resourceRef = stored;
+    let storageError: ToolObservation["storageError"];
+    try {
+      resourceRef ??= await retainOutput(registration, body, signal, sources);
+    } catch (error) {
+      if ((registration.effectKind === "read" && !stepCount) || !isPrologueError(error) ||
+          (error.code !== "RESOURCE_CAPACITY_FULL" && error.code !== "RESOURCE_LIMIT_EXCEEDED")) throw error;
+      storageError = error.code;
     }
+    const receipt = stepCount ? `${stepCount} step${stepCount === 1 ? "" : "s"} already reported` : "operation returned";
 
     return {
       toolName: registration.name,
       // 明说截断过了。不标就等于骗消费方这是全部。
       text: [
+        ...(storageError ? [`${storageError}: ${receipt}; full output not stored. Do not repeat this operation to retrieve output.`] : []),
         ...(clip.head === "" ? [] : [clip.head]),
         clip.omission,
         ...(clip.tail === "" ? [] : [clip.tail]),
         ...(resourceRef === undefined ? [] : [`…(truncated; full output is in resource ${resourceRef.id})`]),
       ].join("\n"),
+      ...(storageError && { storageError }),
       truncated: true,
       resourceRef,
       untrusted: true,
@@ -534,7 +630,7 @@ export function createToolInvoker(input: {
    * 这一步只交字，观察第一行明说图没发、为什么——模型和事件账都看得见，不悄悄降级。
    * 能发的图交给 Host 暂存；没接暂存的装配仍停在这一步，不改成每步都发图。
    */
-  const finishObservation = async (
+  const publishObservation = async (
     registration: ToolRegistration,
     produced: ToolProduct,
     signal?: AbortSignal,
@@ -546,22 +642,42 @@ export function createToolInvoker(input: {
       if (signal?.aborted) throw createPrologueError("CANCELLED", "This call was cancelled before its observation was published.");
     };
     // A completed write retains its inline receipt when cancelled, without publishing additional resources.
-    if (signal?.aborted && registration.effectKind !== "read") return observe(registration, text, false);
+    if (signal?.aborted && registration.effectKind !== "read") return observe(registration, text, signal);
     assertCanPublish();
+    if (registration.name === "find-tools" && typeof produced !== "string" && produced.imageRef === undefined && produced.toolReferences) {
+      return { ...await observe(registration, text, signal), toolReferences: produced.toolReferences };
+    }
+    const completedWithoutImage = async (code: NonNullable<ToolObservation["storageError"]>) => {
+      const observed = await observe(registration, text, signal);
+      return { ...observed, storageError: code,
+        text: `${code}: operation returned; image not attached. Do not repeat it to retrieve the image.\n${observed.text}` };
+    };
     if (typeof produced !== "string" && produced.imageRef !== undefined) {
       const resource = input.resources.inspect(produced.imageRef);
       if (resource === undefined || input.resources.hostRefOf(produced.imageRef) === undefined) {
         throw createPrologueError("RESOURCE_NOT_PUBLISHED", "A tool image must refer to a published Host resource.");
       }
-      if (resource.byteLength > MAX_TOOL_IMAGE_BYTES) {
-        throw createPrologueError("RESOURCE_LIMIT_EXCEEDED", `The tool image exceeds the ${MAX_TOOL_IMAGE_BYTES} byte per-image limit.`);
+      if (input.maxImageBytes !== undefined && resource.byteLength > input.maxImageBytes) {
+        if (registration.effectKind !== "read") return completedWithoutImage("RESOURCE_LIMIT_EXCEEDED");
+        throw createPrologueError("RESOURCE_LIMIT_EXCEEDED", `The tool image exceeds the ${input.maxImageBytes} byte per-image limit.`);
       }
-      return { ...observe(registration, text), imageRef: produced.imageRef };
+      return { ...await observe(registration, text, signal), imageRef: produced.imageRef };
     }
     const image = typeof produced === "string" ? undefined : produced.image;
-    if (image === undefined) return observe(registration, text);
-    const picture = windowPicture(image);
-    if ("dropped" in picture) return observe(registration, `${picture.dropped}\n${text}`);
+    if (image === undefined) {
+      const facts = observationFacts(produced);
+      const sources = facts?.sources ?? [];
+      const stored = typeof produced === "string" ? undefined : storedBodies.get(produced);
+      if (stored) {
+        const bind = input.observationScope?.bind([registration.name, ...sources]);
+        if (!bind) throw createPrologueError("RESOURCE_NOT_PUBLISHED", "The observed body is no longer authorized.");
+        assertCanPublish();
+        bind(stored);
+      }
+      return observe(registration, text, signal, facts, stored);
+    }
+    const picture = windowPicture(image, input.maxImageBytes);
+    if ("dropped" in picture) return observe(registration, `${picture.dropped}\n${text}`, signal);
     const hold = input.holdWindowPicture;
     if (hold === undefined) {
       throw createPrologueError(
@@ -571,19 +687,47 @@ export function createToolInvoker(input: {
     }
     let imageRef: ExactRef<"resource">;
     try {
+      const sweep = input.prepareCapacity?.(image.byteLength);
+      if (sweep) {
+        await sweep;
+        assertCanPublish();
+      }
       imageRef = await hold(image, picture.mediaType, assertCanPublish);
       assertCanPublish();
     } catch (error) {
+      if (registration.effectKind !== "read" && isPrologueError(error) &&
+          (error.code === "RESOURCE_CAPACITY_FULL" || error.code === "RESOURCE_LIMIT_EXCEEDED" || error.code === "RESOURCE_INTAKE_DENIED")) {
+        return completedWithoutImage(error.code);
+      }
       if (signal?.aborted && registration.effectKind !== "read" && isPrologueError(error) && error.code === "CANCELLED") {
-        return observe(registration, text, false);
+        return observe(registration, text, signal);
       }
       throw error;
     }
-    const observed = observe(registration, text);
+    const observed = await observe(registration, text, signal);
     return { ...observed, imageRef };
   };
 
   /** 终态回执按回放键记着。**回放只回原回执，不重跑。** */
+  const finishObservation = async (registration: ToolRegistration, product: ToolProduct, signal?: AbortSignal) => {
+    const result = await publishObservation(registration, product, signal);
+    const attached = typeof product === "string" ? undefined : contextTextOf(product);
+    const sources = observationSourcesOf(product);
+    if (attached !== undefined && !closed && !signal?.aborted) {
+      contextText.set(result, {
+        text: attached.text,
+        async publish(allowed) {
+          const resourceRef = await retainOutput(registration, result.text, signal, sources, allowed);
+          assertOpen();
+          if (!resourceRef || signal?.aborted) throw createPrologueError("CANCELLED", "This observation was cancelled.");
+          return resourceRef;
+        },
+      });
+    }
+    const original = typeof product === "string" ? undefined : storedBodies.get(product);
+    return withObservationSources(result, original ? [...sources, { resource: original.id }] : sources);
+  };
+
   const replayed = new Map<string, ToolObservation>();
 
   /**
@@ -594,22 +738,20 @@ export function createToolInvoker(input: {
    *
    * 带上和门前那一下同一个取法的归属：总线按会话分格排队、截递归，说不出是谁的就全挤进一格。
    */
+  const notify = input.hooks && captureHookObserver(input.hooks);
   const fireAfter = async (
     registration: ToolRegistration,
     args: Readonly<Record<string, unknown>>,
-    ok: boolean,
     origin: EffectOrigin | undefined,
+    failure?: { code: string },
   ): Promise<void> => {
-    if (input.hooks === undefined) {
-      return;
+    if (!notify || closed) return;
+    const shared = { toolName: registration.name, ...(origin && { origin }),
+      ...(failure && { invocationId: input.newNonce() }) };
+    await notify({ ...shared, event: "tool-after", input: { ...args, ok: !failure } });
+    if (failure && !closed) {
+      await notify({ ...shared, event: "tool-failed", input: { ok: false, code: failure.code } });
     }
-    await input.hooks
-      .fire(
-        { event: "tool-after", toolName: registration.name, input: { ...args, ok }, ...(origin === undefined ? {} : { origin }) },
-        { outcome: "allow", reason: "rule-allow" },
-      )
-      // 钩子自己挂了不改这一下的结果——它已经做完了。
-      .catch(() => undefined);
   };
 
   /*
@@ -638,6 +780,16 @@ export function createToolInvoker(input: {
         };
   };
 
+  const permitsRead = (tool: ToolRegistration, args: Readonly<Record<string, unknown>>, origin?: EffectOrigin): boolean => {
+    const allowed = (subject: PolicySubject): boolean => input.effects.evaluate({
+      kind: "read", subject, summary: tool.name, inputFingerprint: tool.name,
+      ...(origin === undefined ? {} : { origin }),
+    }).outcome !== "deny";
+    if (!allowed({ what: "tool", name: tool.name, input: JSON.stringify(args) })) return false;
+    const named = tool.subjectOf?.(args);
+    return named === undefined || allowed(named);
+  };
+
   const one = async (
     given: ToolCallRequest,
     run: ToolRunner,
@@ -649,7 +801,11 @@ export function createToolInvoker(input: {
     recheckInput?: () => boolean | Promise<boolean>,
     onAwaitingInputClosed?: (closed: InputQuestionClosed) => void,
   ): Promise<ToolObservation> => {
-    assertOpen();
+    const assertCanStart = (): void => {
+      assertOpen();
+      if (signal?.aborted) throw createPrologueError("CANCELLED", "This call was cancelled before dispatch.");
+    };
+    assertCanStart();
     const { registration, isSystem } = resolve(given);
     const pause = registration.effectKind === "read" ? undefined
       : input.paused?.({ name: registration.name, kind: registration.effectKind, system: isSystem });
@@ -667,21 +823,9 @@ export function createToolInvoker(input: {
      */
     if (registration.effectKind === "read") {
       const evaluateRead = (readArgs: Readonly<Record<string, unknown>>, readOrigin: EffectOrigin | undefined): void => {
-        const check = (subject: PolicySubject): void => {
-          const decision = input.effects.evaluate({
-            kind: "read",
-            subject,
-            summary: registration.name,
-            inputFingerprint: registration.name,
-            ...(readOrigin === undefined ? {} : { origin: readOrigin }),
-          });
-          if (decision.outcome === "deny") {
-            throw createPrologueError("EFFECT_NOT_AUTHORIZED", `Policy blocked "${registration.name}". Nothing was run.`);
-          }
-        };
-        check({ what: "tool", name: registration.name, input: JSON.stringify(readArgs) });
-        const named = registration.subjectOf?.(readArgs);
-        if (named !== undefined) check(named);
+        if (!permitsRead(registration, readArgs, readOrigin)) {
+          throw createPrologueError("EFFECT_NOT_AUTHORIZED", `Policy blocked "${registration.name}". Nothing was run.`);
+        }
       };
       const origin = originNow();
       evaluateRead(request.args, origin);
@@ -710,9 +854,11 @@ export function createToolInvoker(input: {
       assertOpen();
       const runOrigin = originNow();
       let observed: ToolObservation;
+      const receipt: ReadReceipt = {};
       try {
         const produced = await runDirectTimed({
           registration, args, assertOpen,
+          ...{ [pendingRead]: receipt },
           ...(request.callId === undefined ? {} : { callId: request.callId }),
           ...(runOrigin === undefined ? {} : { origin: runOrigin }),
           ...(onAwaitingInput === undefined ? {} : { onQuestion: onAwaitingInput }),
@@ -723,13 +869,42 @@ export function createToolInvoker(input: {
         observed = await finishObservation(registration, produced, signal);
         assertOpen();
       } catch (error) {
-        if (!closed) {
-          await fireAfter(registration, args, false, originNow());
+        if (!signal?.aborted || signal.reason instanceof ToolTimeout) {
+          await fireAfter(registration, args, runOrigin, errorFromUnknown(error));
         }
         throw error;
       }
-      await fireAfter(registration, args, true, originNow());
+      await fireAfter(registration, args, runOrigin);
       assertOpen();
+      if (receipt.confirm && !observed.storageError) {
+        const access = input.observationScope;
+        const confirm = receipt.confirm;
+        // Discovery delivers all references independently of the event preview.
+        // Only a body read needs proof that the missing text can still be paged.
+        const { resourceRef } = observed;
+        const needsPage = observed.truncated && !observed.toolReferences?.length;
+        const deliver: ReadDelivery = wallTime => {
+          if (closed || signal?.aborted) return;
+          if (needsPage) {
+            if (!resourceRef) return;
+            if (access) {
+              const pager = lookup("read-resource")?.registration;
+              if (!pager || wallTime === undefined || !access.available(resourceRef.id, wallTime) ||
+                  !permitsRead(pager, { resource: resourceRef.id }, runOrigin)) return;
+            } else if (!input.resources.inspect(resourceRef)) return;
+          }
+          confirm();
+        };
+        if (queuedReply in given) readDeliveries.set(observed, deliver);
+        else {
+          const wallTime = needsPage ? await access?.now() : undefined;
+          if ((recheckInput && !(await recheckInput())) || signal?.aborted) {
+            throw createPrologueError("CANCELLED", "The read ended before the observation was delivered.");
+          }
+          assertOpen();
+          deliver(wallTime);
+        }
+      }
       return observed;
     }
 
@@ -738,7 +913,7 @@ export function createToolInvoker(input: {
      * 既不让缓存绕过钩子拒绝/改写，也保证改写后的参数与效果指纹一致。
      */
     const runId = input.origin?.()?.run;
-    const runOnce = trackedRunner(run);
+    const runOnce = trackedRunner(run, assertCanStart);
 
     const proposalFor = (args: Readonly<Record<string, unknown>>): EffectProposal => {
       // 谁在要。**每次现取**：这一轮之前接管过的话，要的是新那个人。
@@ -979,6 +1154,7 @@ export function createToolInvoker(input: {
         writeTracker.dispose();
         assertOpen();
       } else {
+        assertCanStart();
         let effect = await input.effects.prepare(proposalFor(args), now, restrict);
         preparedEffect = effect;
         assertOpen();
@@ -1017,13 +1193,15 @@ export function createToolInvoker(input: {
        * 明说的是「这是同一次」。派出之前的失败（被拒、复核不过、取消）以及 Run 结束后迟到抛出的 `TOOL_OBSERVATION_LATE` 不记。
        */
       const isLate = isPrologueError(error) && error.code === "TOOL_OBSERVATION_LATE";
-      if (!isLate && replayKey !== undefined && runOnce.reached()) {
+      // A runner with its own gate can still reject input, path or authority before its first dispatch.
+      const executed = !isLate && runOnce.reached() && (!ownerGated || writeTracker?.dispatched());
+      if (executed && replayKey !== undefined) {
         replayed.set(replayKey, failedObservation(request, failure));
       }
       // **成功或失败之后钩子必响。** 只在成功那条路上响，等于让
       // 「记一笔审计」这类钩子在出错时静默丢掉。Run 已关闭时不再触发迟到钩子。
-      if (!closed) {
-        await fireAfter(registration, args, false, originNow());
+      if (executed && (!signal?.aborted || signal.reason instanceof ToolTimeout)) {
+        await fireAfter(registration, args, originNow(), errorFromUnknown(failure));
       }
       throw failure;
     } finally {
@@ -1032,12 +1210,20 @@ export function createToolInvoker(input: {
       signal?.removeEventListener("abort", onRunAbort);
     }
     assertOpen();
-    const observed = await finishObservation(registration, body, signal);
-    assertOpen();
+    let observed: ToolObservation;
+    try {
+      observed = await finishObservation(registration, body, signal);
+      assertOpen();
+    } catch (error) {
+      // The external action has already returned. An observation failure must not execute it a second time.
+      if (!closed && replayKey !== undefined) replayed.set(replayKey, failedObservation(request, error));
+      if (!signal?.aborted) await fireAfter(registration, args, originNow(), errorFromUnknown(error));
+      throw error;
+    }
     if (replayKey !== undefined) {
       replayed.set(replayKey, observed);
     }
-    await fireAfter(registration, args, true, originNow());
+    await fireAfter(registration, args, originNow());
     assertOpen();
     return observed;
   };
@@ -1226,9 +1412,11 @@ function replayKeyFor(
 }
 
 /** 包一层执行器，记下它到底被叫到了没有。 */
-function trackedRunner(run: ToolRunner): ToolRunner & { readonly reached: () => boolean } {
+function trackedRunner(run: ToolRunner, assertCanStart: () => void): ToolRunner & { readonly reached: () => boolean } {
   let reached = false;
   return Object.assign((callInput: Parameters<ToolRunner>[0]) => {
+    // Host permit creation can yield after recheck. Do not record a call that never started.
+    assertCanStart();
     reached = true;
     return run(callInput);
   }, { reached: () => reached });

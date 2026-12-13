@@ -92,7 +92,7 @@ export function isPlainJsonObject(value: object): boolean {
  * `undefined` 照 `JSON.stringify` 处理：对象属性上的忽略，数组里的记成 `null`——进程内与落盘读回一致。
  * 函数、字节串、类实例和非有限数仍然拒：它们不是「少一个键」，而是「记了一份和调用方手上不一样的东西」。
  */
-function plainJson(value: unknown, where: string, depth: number, seen: Set<object>): EntryValue {
+export function plainJson(value: unknown, where: string, depth: number, seen: Set<object>, strict = false): EntryValue {
   if (depth > MAX_ENTRY_DEPTH) {
     throw createPrologueError(
       "SESSION_ENTRY_INVALID",
@@ -113,7 +113,7 @@ function plainJson(value: unknown, where: string, depth: number, seen: Set<objec
     seen.add(value);
     try {
       return Object.freeze(
-        value.map((one, index) => (one === undefined ? null : plainJson(one, `${where}[${index}]`, depth + 1, seen))),
+        Array.from(value, (one, index) => (one === undefined && !strict ? null : plainJson(one, `${where}[${index}]`, depth + 1, seen, strict))),
       );
     } finally {
       seen.delete(value);
@@ -131,9 +131,9 @@ function plainJson(value: unknown, where: string, depth: number, seen: Set<objec
       const out: Record<string, EntryValue> = {};
       for (const [key, one] of Object.entries(value as Record<string, unknown>)) {
         // defineProperty keeps an own `__proto__` key (as `JSON.parse` makes it) a key, not a prototype change.
-        if (one !== undefined) {
+        if (one !== undefined || strict) {
           Object.defineProperty(out, key, {
-            value: plainJson(one, `${where}.${key}`, depth + 1, seen),
+            value: plainJson(one, `${where}.${key}`, depth + 1, seen, strict),
             enumerable: true,
             writable: true,
             configurable: true,
@@ -161,8 +161,8 @@ export function entryData(input: SessionEntryInput, limits: EntryLimits): EntryV
     );
   }
   if (input.about !== undefined) {
-    const run = input.about.run as { kind?: unknown; id?: unknown } | undefined;
-    if (run === undefined || run.kind !== "run" || typeof run.id !== "string" || run.id.length === 0) {
+    const run = input.about.run as { kind?: unknown; id?: unknown; revision?: unknown } | undefined;
+    if (run == null || run.kind !== "run" || run.revision !== 1 || typeof run.id !== "string" || run.id.length === 0) {
       throw createPrologueError("SESSION_ENTRY_INVALID", "An entry's `about.run` must be a run reference.");
     }
     if (input.about.seq !== undefined && (!Number.isInteger(input.about.seq) || input.about.seq < 0)) {
@@ -173,6 +173,15 @@ export function entryData(input: SessionEntryInput, limits: EntryLimits): EntryV
 }
 
 /** 先进先出：超过 `maxEntries` 丢最老的。序号不复用——新条目接着最后一条往上数。 */
+/** Validate and own the annotation before entering the session's serialized writes. */
+export function snapshotEntry(input: SessionEntryInput, limits: EntryLimits): SessionEntryInput {
+  const { key, data, about } = input;
+  const snapshot = { key, data, ...(about === undefined ? {} : {
+    about: Object.freeze({ ...about, run: Object.freeze({ ...about.run }) }),
+  }) };
+  return { ...snapshot, data: entryData(snapshot, limits) };
+}
+
 export function retainEntries(entries: readonly SessionEntry[], limits: EntryLimits): readonly SessionEntry[] {
   const maxEntries = boundLimit(limits.maxEntries, DEFAULT_ENTRY_LIMITS.maxEntries);
   return entries.length > maxEntries ? entries.slice(entries.length - maxEntries) : entries;

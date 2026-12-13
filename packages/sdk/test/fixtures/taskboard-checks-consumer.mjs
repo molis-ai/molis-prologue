@@ -40,9 +40,9 @@ try {
     on: [{ kind: "external", check: { checker, params: { job: "nightly" } } }],
     mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep", deadlineMs: Date.now() + 60_000, autoContinue: true,
   });
-  await assert.rejects(runtime.waits.arm({ session: me, by: "app", reason: "the build", arrangement: arrangement({ id: "build", version: "9" }) }, Date.now()),
+  await assert.rejects(runtime.waits.arm({ session: me, by: "app", reason: "the build", arrangement: arrangement({ id: "build", version: "9" }) }),
     (error) => error.code === "WAIT_CHECKER_UNKNOWN");
-  const { wait } = await runtime.waits.arm({ session: me, by: "app", reason: "the build", arrangement: arrangement({ id: "build", version: "1" }) }, Date.now());
+  const { wait } = await runtime.waits.arm({ session: me, by: "app", reason: "the build", arrangement: arrangement({ id: "build", version: "1" }) });
   await runtime.boards.transition({ ref: board.ref, nodeId: "p", to: "waiting" });
   await until(() => looks.length >= 2, "two looks");
   assert.equal(runtime.waits.get(wait.ref.id).state, "waiting");

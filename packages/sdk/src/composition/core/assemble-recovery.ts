@@ -20,9 +20,9 @@ import { recoverAttempts, unknownWritesCheck } from "../../orchestration/core/in
  * **不读就等于每次重启都是空的**。这一相是异步的，而且**顺序有意义**：后台命令要先于
  * 等待读回，等待检查要在读回之后，子任务恢复要在 Session 依赖就位之后。
  */
-export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "goals" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "subagentRowsUnreadable" | "sessionLinks" | "sessionTreeEdges" | "subagentLineage" | "knownSessions" | "waits" | "queueWaitBoardSettle" | "continuations" | "checkLane" | "parkedRuns" | "runPermissions">): Promise<void> {
+export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "subagentRowsUnreadable" | "sessionLinks" | "sessionTreeEdges" | "subagentLineage" | "knownSessions" | "waits" | "queueWaitBoardSettle" | "continuations" | "checkLane" | "parkedRuns" | "runPermissions">): Promise<void> {
   const {
-    input, runtimeConfig, cells, store, resources, effects, subagentStore, subagentRegistry, goals,
+    input, runtimeConfig, cells, store, resources, effects, subagentStore, subagentRegistry,
     boards, queue, delivery, clockMs, background, waits, artifacts, functionEngine, sessionDeps, ledgerFailures, continuations, checkLane, parkedRuns,
   } = scope;
 
@@ -35,8 +35,6 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
   await resources.hydrate();
   // 函数结果缓存读回来：带键成功过的，重启后同键同内容照样回放。读不出的那一条跳过（只是缓存）。
   await functionEngine.hydrate();
-  // **重启后先把 Goal 读回来**，否则这张表只剩这个进程里发生过的。
-  await goals.hydrate();
   await artifacts.hydrate();
   // 一张板的格缺了行：那张板不读回、行留在盘上，别的板照常；同一个键再开是一张新板。
   await boards.hydrate((one) => skipped(`stored task board ${one.board} lists step row ${String(one.cell)}, ` +
@@ -153,7 +151,7 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
     },
   })).map((row) => row.value);
   if (damagedRecords.size > 0) {
-    for (const row of subagentRows) if (damagedRecords.has(runRecordId(row.sessionId, row.runId))) damagedRuns.push(row.runId);
+    for (const row of subagentRows) if (damagedRecords.has(runRecordId(row.runSessionId ?? row.sessionId, row.runId))) damagedRuns.push(row.runId);
     for (const ref of boards.refs()) {
       for (const node of boards.get(ref).nodes) {
         for (const attempt of node.attempts) {
@@ -201,7 +199,7 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
     // restart keeps the sandbox ceiling and the maxDepth accounting it had at dispatch time.
     noteDepth: (sessionId, depth) => scope.subagentLineage.set(sessionId, depth),
   });
-  subagentRegistry.refreshCurrentProjection();
+  // The message pass reads the complete registry once and projects all restored relationships.
   await recoverSubagentMessages(scope);
   // 板上没收场的尝试在这里关账：Run 不会复活，所以不留永远 `running` 的尝试。被截断的跑只有带着结果未知的写才进对账。
   // 续跑交回孩子、还没起跑的那几步放回续跑之前的样子（登记表里那个孩子跟着记下新一代）。

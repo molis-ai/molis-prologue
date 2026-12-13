@@ -1,4 +1,9 @@
 import type { RandomSource } from "../../kernel/core/index.js";
+/** Distinguish live instances across reopen, including hosts reusing the same process and deterministic test seed. */
+export function newInstanceId(): string {
+  return globalThis.crypto.randomUUID();
+}
+
 export function createSystemRandom(): RandomSource {
   return {
     next: () => Math.random(),

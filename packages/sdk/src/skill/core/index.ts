@@ -8,12 +8,7 @@ export {
   type SkillReadResult,
   type SkillRegistry,
   type SkillResource,
-  type SkillRouterInput,
-  type SkillRouterResult,
-  type SkillSelection,
   type SkillShape,
-  DEFAULT_MAX_SELECTED,
-  MAX_SELECTED,
 } from "./definition.js";
 export {
   DEFAULT_SKILL_DIRS,
@@ -38,6 +33,8 @@ export {
 export {
   assertSkillSource,
   DEFAULT_DANGER_PATTERNS,
+  assertInstallActive,
+  installLimits,
   DEFAULT_INSTALL_LIMITS,
   installSkill,
   scanPackage,
@@ -52,7 +49,6 @@ export {
 } from "./install.js";
 export {
   assertRecipeShape,
-  MAX_RECIPE_STEPS,
   precheckRecipe,
   runRecipe,
   runScopedRecipe,
@@ -62,3 +58,4 @@ export {
   type StepOutcome,
   type StepRunner,
 } from "./recipe.js";
+export { parseSkillMarkdown, type SkillMetadata } from "./markdown.js";

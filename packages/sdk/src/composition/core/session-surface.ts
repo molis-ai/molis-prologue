@@ -14,7 +14,7 @@
  * Run 开跑时冻一份；`open(ref, { pack, executors })` 只换下一次 Run。
  */
 
-import { mintRef, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, mintRef, validateExactRef, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
 import {
   applyRewind,
   createSession,
@@ -33,6 +33,7 @@ import {
   type RewindReceipt,
   type RewindTarget,
   type RewindWorkspacePort,
+  sessionCommands, createRewindPlans,
   type Session,
   type SessionPage,
   type SessionSearchQuery,
@@ -48,7 +49,7 @@ import {
   type ScopedStorage,
 } from "../../runtime/core/index.js";
 import type { CharacterRegistry } from "../../character/core/index.js";
-import type { PackRegistry, ScenarioPack } from "../../scenario-pack/core/index.js";
+import { clonePack, type PackRegistry, type ScenarioPack } from "../../scenario-pack/core/index.js";
 import { freezeDynamicTools, type DynamicTool, type ToolCatalogLimits, type ToolRunner } from "../../tool/core/index.js";
 import type { Runtime } from "./runtime.js";
 import {
@@ -145,6 +146,13 @@ async function restoreSessionPack(deps: SessionSurfaceDeps, ref: ExactRef<"sessi
 }
 
 export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
+  const rewinds = createRewindPlans();
+  const rewindRoot = (ref?: ExactRef<"authorized-root">) => {
+    if (!ref) return;
+    const root = validateExactRef(ref, "authorized-root");
+    if (root.revision !== 1) throw createPrologueError("ROOT_NOT_FOUND", "That directory grant revision is unavailable.");
+    return root;
+  };
   const bindPack = (pack: ScenarioPack, options: PackBindOptions): SessionPackBinding => bindPackOn(deps, pack, options);
   return {
     inspectRecovery: deps.recovery.inspect,
@@ -159,7 +167,7 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
       deps.assertReady();
       assertCapability(deps.report, "storage", "Previewing persisted Session purges");
       const sessionDeps = deps.sessionDeps();
-      return previewSessionPurges(sessionDeps.store, refs.map(ref => ref.id), sessionDeps.reviewResourcesOf);
+      return previewSessionPurges(sessionDeps.store, refs.map(ref => ref.id), sessionDeps.reviewResourcesOf, sessionDeps.handoffPurge);
     },
     purgeMany(previews) {
       deps.assertReady();
@@ -175,26 +183,20 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
       } = {},
     ): Promise<SessionPage> {
       deps.assertReady();
-      const want = listInput.limit ?? 50;
-      const filtering = listInput.tags !== undefined || listInput.favorite !== undefined;
+      const { limit = 50, favorite: requestedFavorite } = listInput;
+      const want = Math.floor(limit);
       const sessions: SessionSummary[] = [];
       let cursor = listInput.cursor;
-      let scanned = 0;
+      if (!(want > 0)) return { sessions, cursor };
+      const requestedTags = [...new Set(listInput.tags)];
+      const filtering = requestedTags.length > 0 || requestedFavorite !== undefined;
 
-      /*
-       * 筛的时候**接着往下翻，直到凑够一页或者翻完**。
-       *
-       * 只筛当前这一页的话，一页里一条都不匹配就会回一个空页外加
-       * 一个游标——调用方看到空的，多半就不翻了，而后面明明还有。
-       * 上界仍然在（`scanned`），一次列表不该把整块盘读一遍。
-       */
+      // 有过滤时跨过不匹配的批次，直至达到调用方所需的页大小或耗尽目录。
       for (;;) {
-        const page = await deps.store.list(
-          cursor === undefined
-            ? { kind: "sessions", limit: want }
-            : { kind: "sessions", limit: want, cursor },
-        );
-        scanned += page.records.length;
+        // Host 的游标位于整批之后。跨页只取剩余空位，否则多出的匹配会随游标一起跳过。
+        const page = await deps.store.list({
+          kind: "sessions", limit: want - sessions.length, ...(cursor !== undefined && { cursor }),
+        });
         for (const record of page.records) {
           // Host tombstones and Session-owned purge receipts have no readable Session.
           if (record.tombstoned) {
@@ -214,10 +216,15 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
           const favorite = held.meta?.favorite ?? false;
           // 给了几个标签就要**每个都挂着**：筛「工作」且「紧急」的人
           // 要的是同时满足，不是随便满足一个。
-          if (listInput.tags !== undefined && !listInput.tags.every((one) => tags.includes(one))) {
-            continue;
+          if (requestedTags.length) {
+            if (requestedTags.length === 1) {
+              if (!tags.includes(requestedTags[0]!)) continue;
+            } else {
+              const present = new Set(tags);
+              if (!requestedTags.every(tag => present.has(tag))) continue;
+            }
           }
-          if (listInput.favorite !== undefined && favorite !== listInput.favorite) {
+          if (requestedFavorite !== undefined && favorite !== requestedFavorite) {
             continue;
           }
           sessions.push({
@@ -230,12 +237,12 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
           });
         }
         cursor = page.cursor;
-        if (cursor === undefined || sessions.length >= want || !filtering || scanned >= 2_000) {
+        if (cursor === undefined || sessions.length >= want || !filtering) {
           break;
         }
       }
       const visible: { summary: SessionSummary; current: () => boolean }[] = [];
-      for (const summary of sessions.slice(0, want)) {
+      for (const summary of sessions) {
         const current = deps.sessionDeps().lifecycle.capture(summary.ref);
         if (await openSession(deps.sessionDeps(), summary.ref)) visible.push({ summary, current });
       }
@@ -266,16 +273,16 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
       readonly scope?: RewindScope;
     }): Promise<RewindPlan> {
       deps.assertReady();
-      const scope = rewindInput.scope ?? "conversation-and-files";
+      const { session, scope = "conversation-and-files" } = rewindInput;
+      sessionCommands(session, deps.sessionDeps().lifecycle);
+      const target = { run: { ...rewindInput.to.run }, seq: rewindInput.to.seq };
+      const root = rewindRoot(rewindInput.rootRef);
       if (scope === "conversation-and-files") assertAssembled(deps.assembled, "workspace", "Rewinding a session's files");
-      return planRewind({
-        ledgers: await deps.ledgersOf(rewindInput.session),
-        sessionId: rewindInput.session.ref.id,
-        target: rewindInput.to,
-        scope,
-        ...(scope === "conversation-only" || rewindInput.rootRef === undefined ? {}
-          : { workspace: deps.rewindMutator(rewindInput.rootRef, rewindInput.session.ref.id) }),
+      const plan = await planRewind({
+        ledgers: await deps.ledgersOf(session), sessionId: session.ref.id, target, scope,
+        ...(scope === "conversation-only" || !root ? {} : { workspace: deps.rewindMutator(root, session.ref.id) }),
       });
+      return rewinds.issue(plan, session.ref.id, root?.id);
     },
 
     async rewind(rewindInput: {
@@ -285,35 +292,24 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
       readonly force?: boolean;
     }): Promise<RewindReceipt> {
       deps.assertReady();
-      const touchesFiles = rewindInput.plan.checkpoints.length > 0;
+      const { session, plan, force } = rewindInput;
+      const commands = sessionCommands(session, deps.sessionDeps().lifecycle);
+      const root = rewindRoot(rewindInput.rootRef);
+      rewinds.check(plan, session.ref.id, root?.id);
+      const touchesFiles = plan.checkpoints.length > 0;
       if (touchesFiles) assertAssembled(deps.assembled, "workspace", "Rewinding a session's files");
-      const receipt = await applyRewind({
-        plan: rewindInput.plan,
-        ...(!touchesFiles || rewindInput.rootRef === undefined ? {}
-          : { workspace: deps.rewindMutator(rewindInput.rootRef, rewindInput.session.ref.id) }),
+      const receipt = await commands.rewind(plan.atMs, async () => applyRewind({
+        plan,
+        ...(!touchesFiles || !root ? {} : { workspace: deps.rewindMutator(root, session.ref.id) }),
         now: await deps.readClock(),
-        ...(rewindInput.force === true ? { force: true } : {}),
-      });
-      /*
-       * **先动盘，再记账。**
-       *
-       * 反过来的话，崩在两者之间会留下「账上说回退过、文件没回去」
-       * ——那正是这一册明说不许出现的那一半：模型会对着不存在的
-       * 代码说话。这个顺序留下的另一半是「文件回去了、账上没记」，
-       * 而回退是可重放的（同一个检查点回两次结果一样），再按一次就
-       * 补上了。
-       */
-      await rewindInput.session.noteRewound({
-        runId: receipt.target.run.id,
-        seq: receipt.target.seq,
-        atMs: rewindInput.plan.atMs,
-        restored: receipt.restored,
-      });
+        ...(force === true ? { force: true } : {}),
+      }));
       return receipt;
     },
 
     async create(
       options: {
+        readonly beforeSingleDispatch?: () => Promise<void | (() => void)>;
         readonly ephemeral?: boolean;
         readonly pack?: ScenarioPack;
         readonly executors?: Readonly<Record<string, ToolRunner>>;
@@ -322,14 +318,30 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
       } = {},
     ): Promise<Session> {
       deps.assertReady();
-      if (options.ephemeral !== true) assertCapability(deps.report, "storage", "A persisted session");
+      const ephemeral = options.ephemeral === true;
+      const beforeSingleDispatch = options.beforeSingleDispatch;
+      if (beforeSingleDispatch !== undefined && (!ephemeral || typeof beforeSingleDispatch !== "function")) {
+        throw createPrologueError("RUNTIME_OPTIONS_INVALID", "An ephemeral single-call dispatch check must be a function.");
+      }
+      if (!ephemeral) assertCapability(deps.report, "storage", "A persisted session");
       const dynamic = options.tools === undefined ? undefined : freezeDynamicTools(options.tools, deps.toolLimits);
       const binding = options.pack === undefined ? undefined : bindPack(options.pack, options);
       if (binding !== undefined) deps.pinnedPackBindings.add(binding);
-      let session: Session;
+      const bind = (session: Session) => {
+        if (!ephemeral) deps.knownSessions.add(session.ref.id);
+        if (binding !== undefined) {
+          deps.sessionPacks.set(session.ref.id, binding);
+          deps.pinnedPackBindings.delete(binding);
+        }
+        if (dynamic !== undefined) {
+          if (dynamic.length > 0) deps.sessionDynamicTools.set(session.ref.id, dynamic);
+          else deps.sessionDynamicTools.delete(session.ref.id);
+        }
+      };
       try {
         // 落盘的只有包身份，随第一份记录一起写：重启后按它由 App 的 `packResolver` 还原。
-        session = await createSession(deps.sessionDeps(), { ...options, ...(options.pack === undefined ? {} : { packId: options.pack.id }) });
+        const sessionDeps = deps.sessionDeps();
+        return await createSession(beforeSingleDispatch ? { ...sessionDeps, beforeSingleDispatch } : sessionDeps, { ephemeral, ...(options.pack === undefined ? {} : { packId: options.pack.id }) }, bind);
       } catch (error) {
         if (binding !== undefined) deps.pinnedPackBindings.delete(binding);
         releaseSessionPackBinding({
@@ -341,16 +353,6 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
         });
         throw error;
       }
-      if (options.ephemeral !== true) deps.knownSessions.add(session.ref.id);
-      if (binding !== undefined) {
-        deps.sessionPacks.set(session.ref.id, binding);
-        deps.pinnedPackBindings.delete(binding);
-      }
-      if (dynamic !== undefined) {
-        if (dynamic.length > 0) deps.sessionDynamicTools.set(session.ref.id, dynamic);
-        else deps.sessionDynamicTools.delete(session.ref.id);
-      }
-      return session;
     },
 
     async open(
@@ -364,10 +366,12 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
     ): Promise<Session | undefined> {
       deps.assertReady();
       assertCapability(deps.report, "storage", "Opening a persisted session");
+      options = options && { ...options, ...(options.pack && { pack: clonePack(options.pack) }),
+        ...(options.executors && { executors: { ...options.executors } }) };
+      const dynamic = options?.tools === undefined ? undefined : freezeDynamicTools(options.tools, deps.toolLimits);
       const session = await openSession(deps.sessionDeps(), ref);
       if (session === undefined) return undefined;
       deps.knownSessions.add(session.ref.id);
-      const dynamic = options?.tools === undefined ? undefined : freezeDynamicTools(options.tools, deps.toolLimits);
       if (options?.pack !== undefined) {
         const previous = deps.sessionPacks.get(session.ref.id);
         const nextBinding = bindPack(options.pack, options);

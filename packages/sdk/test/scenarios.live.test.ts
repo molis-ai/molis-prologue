@@ -1,9 +1,10 @@
+import { openForInspection, resourceOwner } from "./support/storage-inspection.js";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
-import { createRuntime, type PrologueError, type ValidationResult } from "../src/index.js";
+import { type PrologueError, type ValidationResult } from "../src/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -26,7 +27,7 @@ describe("✅ 多模态大内容", () => {
       writeFileSync(join(project, "photos", `p${at}.png`), Buffer.concat([PNG, Buffer.from([at])]));
     }
 
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createNodeHost({ storageRoot: store }),
       preset: "local-agent",
@@ -52,7 +53,7 @@ describe("✅ 多模态大内容", () => {
       stage.write(new Uint8Array([1, 2, 3, 4]));
       return stage.publish();
     });
-    expect(previews.every((preview) => runtime.resources.lineageOf(preview.ref).rootedInOriginal)).toBe(
+    expect((await Promise.all(previews.map(preview => runtime.resources.lineageOf(preview.ref)))).every(walk => walk.rootedInOriginal)).toBe(
       true,
     );
 
@@ -84,7 +85,7 @@ describe("✅ 多模态大内容", () => {
     for (const original of originals) {
       let code: string | undefined;
       try {
-        runtime.resources.assertUsableAs(original.ref, "derived");
+        resourceOwner(runtime).assertUsableAs(original.ref, "derived");
       } catch (error) {
         code = (error as PrologueError).code;
       }

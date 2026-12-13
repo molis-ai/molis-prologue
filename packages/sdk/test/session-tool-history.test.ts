@@ -1,3 +1,4 @@
+import { sessionCommands } from "../src/session/core/index.js";
 import { describe, expect, it } from "vitest";
 import {
   NO_RECORDED_TOOL_RESULT,
@@ -219,6 +220,34 @@ async function ready(
 }
 
 describe("续聊携带真实工具事实", () => {
+  it.each([false, true])("history compression keeps failed calls with their result, successful reads can leave together (missing %s)", async (missing) => {
+    const path = missing ? "none.md" : "a.ts";
+    const { runtime, credentialRef, grant, session, probe } = await ready([
+      openaiTool("historical-read", "read", { path }), openaiSays("first"), openaiSays("next"),
+    ]);
+    try {
+      const first = await runtime.startAgentRun({
+        session, rootRef: grant.ref, start: startOf(credentialRef, "Review ".repeat(400)),
+        agent: { idempotencyKey: "historical-1", mode: "plan" },
+      });
+      expect((await terminal(first.run)).type).toBe("completed");
+      const result = (await session.replay(first.run.ref)).find(e => e.type === "tool-result");
+      expect(result?.outcome).toBe(missing ? "failed" : "returned");
+      const second = await runtime.startAgentRun({
+        session, rootRef: grant.ref, start: startOf(credentialRef, "continue"),
+        agent: { idempotencyKey: "historical-2", mode: "plan" }, history: "session",
+        context: { compactAboveTokens: 1 }, compactor: async () => ({ excerpts: [] }),
+      });
+      expect((await terminal(second.run)).type).toBe("completed");
+      const body = probe.bodies?.at(-1);
+      const batch = historicalFacts(body).filter(m => m.fact.callId === "historical-read");
+      expect(batch.map(m => m.fact.kind)).toEqual(missing ? ["tool-call", "tool-result"] : []);
+      if (missing) expect(batch[1]?.fact).toMatchObject({ outcome: "failed", errorCode: result!.errorCode, text: result!.text });
+      expect(body).not.toContain("Review ".repeat(100));
+      expect(nativePendingTools(body)).toBe(false);
+    } finally { await runtime.shutdown(); }
+  });
+
   it("OpenAI 下一请求含调用参数、成功结果和 completed 终态，且没有原生待执行工具帧", async () => {
     const probe: MemoryHostPrepareProbe = {};
     const { runtime, credentialRef, grant, session } = await ready(
@@ -431,7 +460,7 @@ describe("续聊携带真实工具事实", () => {
   it("调用未返回时只说明没有已记录结果，不编造成败", async () => {
     const probe: MemoryHostPrepareProbe = {};
     const { runtime, credentialRef, grant, session } = await ready([openaiSays("TOKEN-NEXT")], probe);
-    const driven = await session.startRun(startOf(credentialRef, "TOKEN-UNRESOLVED"), async ({ emit }) => {
+    const driven = await sessionCommands(session).startRun(startOf(credentialRef, "TOKEN-UNRESOLVED"), async ({ emit }) => {
       emit({ type: "text-delta", text: "PLAN-CALL" });
       emit({ type: "tool-call", call: { id: "c-miss", name: "read", input: { path: "a.ts" } } });
       emit({ type: "completed" });
@@ -476,7 +505,7 @@ describe("续聊携带真实工具事实", () => {
     });
     expect((await terminal(first.run)).type).toBe("completed");
 
-    await session.startRun(startOf(credentialRef, "TOKEN-STEER-RUN"), async ({ emit }) => {
+    await sessionCommands(session).startRun(startOf(credentialRef, "TOKEN-STEER-RUN"), async ({ emit }) => {
       emit({ type: "text-delta", text: "PLAN-STEER-BEFORE" });
       emit({ type: "tool-call", call: { id: "c-steer", name: "read", input: { path: "a.ts" } } });
       emit({ type: "tool-result", callId: "c-steer", name: "read", text: "export const a = 1;\n" });

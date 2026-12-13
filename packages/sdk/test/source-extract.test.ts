@@ -258,6 +258,22 @@ describe("有界", () => {
     expect(result.usage.cost).toEqual({ source: "reported", amount: 0.004, currency: "USD" });
   });
 
+  it("上一窗异步结算之后才检查下一窗，写入失败不再派出", async () => {
+    const { registry, citation } = await ready();
+    const order: string[] = [];
+    await expect(extractFromSource({
+      registry, citation, prompt: "node", limits: { maxChars: 100, maxSourceChars: 400 },
+      beforeWindow: () => { order.push("check"); },
+      extract: async () => { order.push("call"); return { text: "ok", usage: SPENT }; },
+      noteUsage: async () => {
+        await Promise.resolve();
+        order.push("record");
+        throw new Error("ledger failed");
+      },
+    })).rejects.toThrow("ledger failed");
+    expect(order).toEqual(["check", "call", "record"]);
+  });
+
   it("**PL-33：只点后面那一块也取得到**（以前按块数取最前面那几块，点后面的一块都筛不出来）", async () => {
     const { registry, citation } = await ready();
     const seen: string[] = [];
@@ -340,6 +356,7 @@ describe("有界", () => {
     );
     expect(error.code).toBe("MODEL_BUDGET_EXCEEDED");
     // 第一段那一次真的花了：930 个 token 记在账上，第二段没发。
+    expect(runtime.usageEntries({ sinceMs: 1 })).toHaveLength(1);
     expect(runtime.usage.spentTokens).toBe(930);
     expect(runtime.usage.unknownCalls).toBe(0);
     await runtime.shutdown();
@@ -474,4 +491,41 @@ describe("引用先核，再花那一次调用", () => {
     expect(trace.calls).toEqual([]);
     void mintRef;
   });
+});
+
+it.each(["only totals", "different cache conventions", "invalid price"])("aggregates the settled window receipts for %s", async mode => {
+  let count = 0;
+  const runtime = await createRuntime({
+    app: { appId: "prologue.windows", appVersion: "1.0.0" }, host: createMemoryHost(),
+    extractor: async () => {
+      const first = ++count === 1;
+      const reported = (tokens: number) => ({ source: "reported" as const, tokens });
+      const cost = { source: "reported" as const, currency: mode === "invalid price" ? " " : "USD", amount: first ? 0.1 : 0.2 };
+      return { text: "found", usage: mode === "only totals"
+        ? { ...SPENT, input: UNKNOWN_COUNT, output: UNKNOWN_COUNT, total: reported(77), cost }
+        : { ...SPENT, input: reported(first ? 10 : 11), output: reported(3), cacheRead: reported(4), promptIncludesCache: first, cost } };
+    },
+  });
+  try {
+    const source = runtime.sources.register({ id: "docs", kind: "web-page", label: "docs" });
+    const { build } = await ingest({ registry: runtime.sources, ref: source.ref,
+      items: [{ origin: "https://example.com/readme", read: async () => PAGE }] });
+    const { usage } = await runtime.extractFromSource({ citation: { sourceRef: source.ref, revision: build.revision, chunkIds: build.chunks.map(c => c.id) },
+      prompt: "identify", limits: { maxChars: 100, maxSourceChars: mode === "invalid price" ? 1000 : 400 } });
+    if (mode === "invalid price") {
+      expect(count).toBe(1);
+      expect(usage).toEqual(runtime.usageEntries()[0]?.receipt);
+      expect(usage.cost.source).toBe("unknown");
+    } else {
+      expect(count).toBe(2);
+      expect(runtime.usage.spentTokens).toBe(mode === "only totals" ? 154 : 31);
+      if (mode === "only totals") {
+        expect(usage.total).toEqual({ source: "reported", tokens: 154 });
+        expect(usage.input).toEqual(UNKNOWN_COUNT);
+      } else {
+        expect(usage).toMatchObject({ input: { tokens: 25 }, cacheRead: { tokens: 8 }, output: { tokens: 6 }, promptIncludesCache: true });
+      }
+      expect(usage.cost).toEqual({ amount: 0.3, source: "reported", currency: "USD" });
+    }
+  } finally { await runtime.shutdown(); }
 });

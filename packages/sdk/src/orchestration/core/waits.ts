@@ -1,12 +1,12 @@
-import { armBoundedTimeout, createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createWakeTimer, createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { stripUndeclaredArgs } from "../../tool/core/index.js";
-import { createWaitObservations } from "./wait-observations.js";
-import { WAIT_ROW_VERSION, WAIT_ROW_SHAPE, readStoredWait } from "./wait-retention.js";
+import { createWaitObservations, judgeObserved } from "./wait-observations.js";
+import { WAIT_ROW_VERSION, WAIT_ROW_SHAPE, readStoredWait, type createWaitRetention } from "./wait-retention.js";
 import type { BackgroundTask } from "./background.js";
 import type { BoardScope, NodeState, WaitSettlement } from "./taskboard.js";
 import {
-  clampSchedule, DEFAULT_EXTERNAL_LIMITS, lookOnce, nextDelay,
-  type CheckProgress, type ConditionCheckers, type ExternalCheck, type ExternalLimits,
+  checkNote, clampSchedule, DEFAULT_EXTERNAL_LIMITS, lookOnce, nextDelay, validateExternal,
+  type CheckProgress, type CheckSchedule, type ConditionCheckers, type ExternalCheck, type ExternalLimits,
 } from "./external-checks.js";
 
 /**
@@ -70,6 +70,8 @@ export type ObservationStatus = "pending" | "satisfied" | "failed" | "unknown";
 export interface ConditionObservation {
   readonly status: ObservationStatus;
   readonly atMs: number;
+  /** Structured owner fact. Consumers must not infer it from the display note. */
+  readonly fact?: "command-output" | "command-exit" | "command-interrupted" | "node-needs-reconciliation";
   /** When the owner's fact itself happened (the step ended, the reply came, the command exited, the answer was given). */
   readonly factAtMs?: number;
   readonly source?: { readonly ref?: string; readonly version?: string };
@@ -102,7 +104,10 @@ export interface HeldWait extends WaitArrangement {
    * The external conditions' looking: a generation (raised on every reopen, so a look that was in flight is void) and, per
    * condition in the order of `on`, where its looking stands (`null` for a condition that is not external).
    */
-  readonly checks?: { readonly generation: number; readonly planned: number; readonly progress: readonly (CheckProgress | null)[] };
+  readonly checks?: { readonly generation: number; readonly planned: number;
+    /** The display budget at registration. Omitted when the whole note was requested. */
+    readonly maxNoteChars?: number;
+    readonly progress: readonly (CheckProgress | null)[] };
 }
 
 export type WaitEvent = { readonly type: "armed" | "observed" | "settled"; readonly wait: HeldWait };
@@ -111,10 +116,10 @@ export type WaitEvent = { readonly type: "armed" | "observed" | "settled"; reado
 export interface WaitSources {
   command(id: string): BackgroundTask | undefined;
   /** New output since `cursor` (stdout) and `errCursor` (stderr; the start when not given). `errCursor`: where stderr ends now. */
-  commandOutput(id: string, cursor: number, match?: RegExp, errCursor?: number): Promise<{ readonly text: string; readonly cursor: number; readonly matched?: string; readonly errCursor?: number } | undefined>;
-  envelope(id: string): { readonly state: string; readonly from: string; readonly to: string } | undefined;
+  commandOutput(id: string, cursor: number, match?: RegExp, errCursor?: number, signal?: AbortSignal): Promise<{ readonly text: string; readonly cursor: number; readonly matched?: string; readonly errCursor?: number } | undefined>;
+  envelope(id: string, nowMs?: number): { readonly state: string; readonly from: string; readonly to: string } | undefined;
   /** The first answer to an envelope. */
-  replyTo(id: string): { readonly id: string; readonly atMs?: number } | undefined;
+  replyTo(id: string, nowMs: number): WaitAnswer | undefined | Promise<WaitAnswer | undefined>;
   /** A step, with the session that holds it when one does, and when it ended. */
   node(board: string, node: string): { readonly state: NodeState; readonly holder?: string; readonly endedAtMs?: number } | undefined;
   /** The latest open question (never an approval) asked by the session that holds a step, when one is open. */
@@ -139,7 +144,7 @@ export interface WaitSources {
 export interface WaitBoard {
   arm(input: { readonly scope: WaitArrangement["scope"]; readonly wait: ExactRef<"wait">; readonly target: ExactRef<"session">; readonly auto: boolean; readonly ends?: true }): Promise<unknown>;
   /** A step the wait was waiting on, cancelled because the person went on early with `onEarlyContinue: "cancel"`. */
-  cancelStep(input: { readonly board: string; readonly node: string; readonly note: string }): Promise<unknown>;
+  prepareStepCancellation(input: { readonly board: string; readonly node: string }): (() => Promise<unknown>) | undefined;
   settle(input: { readonly board: string; readonly node: string; readonly wait: ExactRef<"wait">; readonly outcome: WaitSettlement;
     readonly onFailure: "block" | "continue"; readonly reason?: { readonly code: string; readonly note?: string }; readonly atMs?: number }): Promise<unknown>;
 }
@@ -156,9 +161,9 @@ export interface WaitLimits {
 }
 
 export const DEFAULT_WAIT_LIMITS: WaitLimits = Object.freeze({
-  maxDeadlineMs: 7 * 24 * 60 * 60 * 1000,
-  maxConditions: 8,
-  maxReasonChars: 2_000,
+  maxDeadlineMs: Infinity,
+  maxConditions: Infinity,
+  maxReasonChars: Infinity,
   autoContinue: true,
   external: DEFAULT_EXTERNAL_LIMITS,
 });
@@ -176,8 +181,38 @@ export interface StoredWait extends Omit<HeldWait, "ref"> {
 }
 
 export interface WaitRowStore {
-  put(input: { readonly scope: { readonly kind: "global" }; readonly id: string; readonly version: number; readonly shape: number; readonly value: StoredWait; readonly expectedAt?: number; readonly beforeCommit?: () => Promise<void | (() => void)> }): Promise<unknown>;
-  list(scope: { readonly kind: "global" }): Promise<readonly { readonly value: StoredWait }[]>;
+  put(input: { readonly scope: { readonly kind: "global" }; readonly id: string; readonly version: number; readonly shape: number; readonly value: StoredWait; readonly expectedAt?: number; readonly beforeCommit?: () => Promise<void | (() => void)> }): Promise<{ readonly at: number }>;
+  list(scope: { readonly kind: "global" }): Promise<readonly { readonly at: number; readonly value: StoredWait }[]>;
+}
+
+/** The App owns its wait request. Run association, clock and condition observations are held by the SDK. */
+export interface AppWaits extends Pick<WaitRegistry, "get" | "list" | "subscribe"> {
+  arm(input: { readonly session: ExactRef<"session">; readonly run?: ExactRef<"run">; readonly reason: string; readonly arrangement: WaitArrangement;
+    readonly by?: "app" }): Promise<{ readonly wait: HeldWait; readonly already: boolean }>;
+  cancel(id: string, note?: string): Promise<HeldWait>;
+  continueEarly(id: string, note?: string): Promise<HeldWait>;
+}
+
+export function appWaits(owner: WaitRegistry, now: () => Promise<number>, ready: () => void): AppWaits {
+  const end = async (id: string, note: string | undefined, how: "cancel" | "continueEarly") => {
+    ready();
+    if (note !== undefined && typeof note !== "string") invalid("A wait note must be text.");
+    const at = await now(); ready();
+    return owner[how](id, at, note);
+  };
+  return Object.freeze<AppWaits>({
+    async arm(request) {
+      ready();
+      if ((request.by !== undefined && request.by !== "app") || "runEnded" in request) {
+        invalid("Only the Runtime may arm a wait for an agent or declare a Run finished.");
+      }
+      const { session, reason, arrangement, run } = request;
+      return owner.arm({ session, reason, arrangement, by: "app", ...(run !== undefined && { run }) });
+    },
+    cancel: (id, note) => end(id, note, "cancel"),
+    continueEarly: (id, note) => end(id, note, "continueEarly"),
+    get: owner.get, list: owner.list, subscribe: owner.subscribe,
+  });
 }
 
 export interface WaitRegistry {
@@ -195,7 +230,8 @@ export interface WaitRegistry {
     readonly by?: "agent" | "app";
     /** The run arming it has already ended: a result already in makes the continuation eligible, not one that came first. */
     readonly runEnded?: boolean;
-  }, nowMs: number): Promise<{ readonly wait: HeldWait; readonly already: boolean }>;
+  }, nowMs?: number, admission?: Omit<WaitLimits, "autoContinue" | "external"> & { readonly external?: ExternalLimits }): Promise<{ readonly wait: HeldWait; readonly already: boolean }>;
+  hasWaitingSession(session: string): boolean;
   get(id: string): HeldWait | undefined;
   list(filter?: { readonly session?: string; readonly board?: string; readonly node?: string; readonly states?: readonly WaitState[] }): readonly HeldWait[];
   /** Look again at what open waits wait on; the Runtime calls it when a source changes, and on its own for output and deadlines. */
@@ -218,6 +254,15 @@ export interface WaitRegistry {
   hydrate(): Promise<void>;
   /** Close the timer. */
   close(): void;
+}
+
+/** Generated labels only. Explicit reasons are validated verbatim during registration. */
+export function generatedWaitReason(text: string, limit = Infinity): string {
+  if (text.length <= limit) return text;
+  let end = limit - 1;
+  const last = text.charCodeAt(end - 1);
+  if (last >= 0xd800 && last <= 0xdbff) end--;
+  return text.slice(0, end) + "…";
 }
 
 const OUTPUT_LOOK_MS = 1_000;
@@ -276,6 +321,8 @@ export function judgeWait(mode: WaitArrangement["mode"], until: WaitArrangement[
 }
 
 interface WaitRegistryInput {
+  readonly onCommandExitObserved?: (session: string, id: string) => void;
+  readonly ownsRun?: (session: string, run: string) => boolean;
   readonly newId: () => string;
   readonly sources: WaitSources;
   readonly board: WaitBoard;
@@ -289,12 +336,12 @@ interface WaitRegistryInput {
 interface WaitSessionAccess {
   authorize(ref: ExactRef<"session">): Promise<() => void>;
   present(ref: ExactRef<"session">): Promise<boolean>;
-  effect<T>(ref: ExactRef<"session">, work: (current: () => void) => Promise<T>): Promise<T>;
+  effect<T>(ref: ExactRef<"session">, work: (current: () => void) => Promise<T>, need?: { readonly active: true }): Promise<T>;
 }
 interface WaitRecovery {
   readonly wasRunCancelled: (session: string, run: string) => Promise<boolean>;
   readonly access: WaitSessionAccess;
-  readonly retention: { read(): Promise<readonly StoredWait[]>; purgeSession(ref: ExactRef<"session">, current: () => void): Promise<void> };
+  readonly retention: ReturnType<typeof createWaitRetention>;
 }
 
 const OUTCOME: Readonly<Record<Exclude<WaitState, "waiting">, WaitSettlement>> = {
@@ -308,19 +355,38 @@ export function createStandaloneWaitRegistry(input: WaitRegistryInput): WaitRegi
  * the checker's closed schema declares (the same whitelist a tool's arguments go through).
  */
 function heldExternal(condition: Extract<WaitCondition, { kind: "external" }>, checkers: ConditionCheckers | undefined, limits: ExternalLimits): WaitCondition {
-  const declared = checkers?.describe(condition.check.checker.id, condition.check.checker.version)?.params;
+  const declared = validateExternal(condition.check, checkers, limits).params;
   return { ...condition, check: { ...condition.check, schedule: clampSchedule(condition.check.schedule, limits), params: stripUndeclaredArgs(declared, condition.check.params) } };
 }
 
+/** A caller supplied only stdout. Stderr begins at the same instant this wait is registered. */
+function needsStderrAnchor(condition: WaitCondition): boolean {
+  return condition.kind === "command" && condition.until === "output" &&
+    condition.cursor !== undefined && condition.errCursor === undefined;
+}
+
 export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitRecovery) {
-  /** A wait for new output from a stdout cursor: stderr counts from where it stands now (read once; unread, from the start). */
-  const stderrFrom = async (condition: Extract<WaitCondition, { kind: "command" }>): Promise<WaitCondition> => {
-    if (condition.until !== "output" || condition.cursor === undefined || condition.errCursor !== undefined) return condition;
-    const now = await input.sources.commandOutput(condition.task, condition.cursor, undefined, Number.MAX_SAFE_INTEGER).catch(() => undefined);
-    return now?.errCursor === undefined ? condition : { ...condition, errCursor: now.errCursor };
-  };
   const limits = input.limits ?? DEFAULT_WAIT_LIMITS;
   const held = new Map<string, HeldWait>(), listeners = new Set<(event: WaitEvent) => void>(), inFlight = new Map<string, AbortController>();
+  const versions = new Map<string, number>();
+  const active = new Map<string, HeldWait>();
+  const remember = (wait: HeldWait) => {
+    held.set(wait.ref.id, wait);
+    if (wait.state === "waiting") active.set(wait.ref.id, wait);
+    else {
+      active.delete(wait.ref.id);
+      interrupt(wait.ref.id);
+      if (wait.by !== "agent" || wait.state === "cancelled") return;
+      // On recovery and live delivery acknowledge only a real exit, never a line of output or a missed deadline.
+      wait.on.forEach((condition, index) => {
+        const observation = wait.observations[index];
+        if (condition.kind === "command" && observation?.fact === "command-exit" &&
+            (observation.status === "satisfied" || observation.status === "failed")) {
+          input.onCommandExitObserved?.(wait.session.id, condition.task);
+        }
+      });
+    }
+  };
   interface PendingBoardSettle {
     readonly board: string;
     readonly node: string;
@@ -336,7 +402,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
   /** 等待已落盘为终态但 `board.settle()` 暂未落地：按有限指数退避重试，区分瞬态错误与永久冲突，避免 1s 永久风暴或裂脑死锁。 */
   const pendingBoardSettle = new Map<string, PendingBoardSettle>();
   const scope = { kind: "global" } as const;
-  let checking: Promise<void> = Promise.resolve(), disarmTimer: (() => void) | undefined, closed = false;
+  let checking: Promise<void> = Promise.resolve(), closed = false;
   const announce = (event: WaitEvent): void => {
     for (const listener of listeners) {
       try { listener(event); } catch { /* a listener's failure is its own */ }
@@ -346,18 +412,29 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
     current(); const frozen = freezeWait(wait);
     if (input.store !== undefined) {
       const { ref, ...rest } = frozen;
-      await input.store.put({ scope, id: ref.id, version: WAIT_ROW_VERSION, shape: WAIT_ROW_SHAPE, value: { id: ref.id, ...rest },
-        ...(type === "armed" ? { expectedAt: 0 } : {}), beforeCommit: async () => { current(); return current; } });
+      const expectedAt = type === "armed" ? 0 : versions.get(ref.id) ?? 0;
+      const value = { id: ref.id, ...rest };
+      let started = false;
+      try {
+        const written = await input.store.put({ scope, id: ref.id, version: WAIT_ROW_VERSION, shape: WAIT_ROW_SHAPE, value,
+          expectedAt, beforeCommit: async () => { current(); started = true; return current; } });
+        versions.set(ref.id, written.at);
+      } catch (error) {
+        // Only a lost acknowledgement of exactly this write can take its place. Never issue the write twice.
+        if (!started || !await recovery?.retention.confirms(value, expectedAt)) throw error;
+        versions.set(ref.id, expectedAt + 1);
+      }
     }
-    current(); held.set(frozen.ref.id, frozen);
+    current(); remember(frozen);
     announce({ type, wait: frozen });
     return frozen;
   };
-  const effect = <T>(wait: Pick<HeldWait, "session">, work: (current: () => void) => Promise<T>): Promise<T> => {
+  const effect = <T>(wait: Pick<HeldWait, "session">, work: (current: () => void) => Promise<T>, need?: { readonly active: true }): Promise<T> => {
     const guarded = (current: () => void) => work(() => { current(); if (closed) throw createPrologueError("RUNTIME_NOT_READY", "The wait registry is closed."); });
-    return recovery === undefined ? guarded(() => undefined) : recovery.access.effect(wait.session, guarded);
+    return recovery === undefined ? guarded(() => undefined) : recovery.access.effect(wait.session, guarded, need);
   };
-  const { validate, sessionOf, pathBack, assess } = createWaitObservations(input, held, limits);
+  const shutdown = new AbortController();
+  const { validate, sessionOf, pathBack, assess, interrupt } = createWaitObservations(input, active, shutdown.signal);
   const enqueueBoardSettle = (
     item: Omit<PendingBoardSettle, "attempts" | "nextAtMs">,
     nowMs: number,
@@ -372,7 +449,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
     }
     const backoff = Math.min(MAX_BOARD_SETTLE_BACKOFF_MS, OUTPUT_LOOK_MS * (2 ** (attempts - 1)));
     pendingBoardSettle.set(item.waitRef.id, { ...item, attempts, nextAtMs: nowMs + backoff });
-    schedule(nowMs);
+    wake.within(backoff);
   };
   const settleBoard = async (
     ended: HeldWait,
@@ -415,9 +492,10 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
   };
   const settle = async (wait: HeldWait, state: Exclude<WaitState, "waiting">, observations: readonly ConditionObservation[], nowMs: number, current: () => void, note?: string,
     outcome: WaitSettlement = OUTCOME[state]): Promise<HeldWait> => {
-    inFlight.get(wait.ref.id)?.abort(); inFlight.delete(wait.ref.id);
     const ended = await keep({ ...wait, state, observations, settledAtMs: nowMs, ...(note === undefined ? {} : { note }),
       ...(outcome === "continued" ? { continued: true as const } : {}) }, "settled", current);
+    // A rejected cancellation leaves the original check live, including its next scheduled look.
+    inFlight.get(wait.ref.id)?.abort(); inFlight.delete(wait.ref.id);
     await settleBoard(
       ended,
       outcome,
@@ -428,34 +506,38 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
     );
     return ended;
   };
-  const schedule = (nowMs: number): void => {
-    if (closed) return;
-    disarmTimer?.();
-    disarmTimer = undefined;
-    const open = [...held.values()].filter((wait) => wait.state === "waiting");
-    if (open.length < 1 && pendingBoardSettle.size < 1) return;
-    const output = open.some((wait) => wait.on.some((one) => one.kind === "command" && one.until === "output"));
-    const earliestDeadline = open.reduce((earliest, wait) => Math.min(earliest, wait.deadlineMs ?? Infinity), Infinity);
-    const nextDeadline = earliestDeadline + 1 - nowMs;
-    const nextPending = pendingBoardSettle.size > 0
-      ? Math.min(...[...pendingBoardSettle.values()].map((one) => one.nextAtMs)) - nowMs
-      : Number.POSITIVE_INFINITY;
-    const next = Math.min(output ? OUTPUT_LOOK_MS : Number.POSITIVE_INFINITY, nextDeadline, nextPending);
-    if (!Number.isFinite(next)) return;
-    const delay = Math.max(0, Math.min(next, 60 * 60 * 1000));
-    disarmTimer = armBoundedTimeout(delay, () => {
-      disarmTimer = undefined;
-      void input.now().then((at) => runCheckPass(at, true)).catch(() => undefined);
-    });
+  // Relative polling stays independent of a slow Host. Only the Host can
+  // establish a business deadline or give an observation its timestamp.
+  const wake = createWakeTimer(() => {
+    if (closed || (!active.size && !pendingBoardSettle.size)) return;
+    void input.now().then(now => runCheckPass(now, true), () => {
+      if (!closed) wake.within(OUTPUT_LOOK_MS);
+    }).catch(() => undefined);
+  });
+  const resumeLook = async (id: string): Promise<void> => {
+    const wait = active.get(id);
+    if (!wait || closed) return;
+    if (wait.on.some(one => one.kind === "command" && one.until === "output")) wake.within(OUTPUT_LOOK_MS);
+    if (wait.deadlineMs === undefined) return;
+    let now: number;
+    try { now = await input.now(); }
+    catch {
+      if (active.get(id) === wait && !closed) wake.within(OUTPUT_LOOK_MS);
+      return;
+    }
+    if (active.get(id) === wait && !closed) wake.within(wait.deadlineMs + 1 - now);
   };
   const plan = async (wait: HeldWait, current: () => void): Promise<HeldWait> => {
     const checks = wait.checks;
     if (checks === undefined || input.checkLane === undefined) return wait;
-    const due = checks.progress.flatMap((one) => (one === null || one.stopped !== undefined || one.nextAtMs === undefined ? [] : [one.nextAtMs]));
-    if (due.length < 1) return wait;
+    let dueAtMs = Infinity;
+    for (const one of checks.progress) {
+      if (one && !one.stopped && one.nextAtMs !== undefined) dueAtMs = Math.min(dueAtMs, one.nextAtMs);
+    }
+    if (dueAtMs === Infinity) return wait;
     const planned = checks.planned + 1;
     const kept = await keep({ ...wait, checks: { ...checks, planned } }, "observed", current);
-    current(); await input.checkLane.enqueue({ key: `${wait.ref.id}.${String(checks.generation)}.${String(planned)}`, session: wait.session, dueAtMs: Math.min(...due),
+    current(); await input.checkLane.enqueue({ key: `${wait.ref.id}.${String(checks.generation)}.${String(planned)}`, session: wait.session, dueAtMs,
       wait: wait.ref.id, generation: checks.generation });
     return kept;
   };
@@ -471,26 +553,49 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
     return run;
   };
 
+  // A restart or a revoked checker can change the descriptor between admission and dispatch.
+  const unavailable = (condition: WaitCondition, atMs: number, maxNoteChars: number): ConditionObservation | undefined => {
+    if (condition.kind !== "external") return undefined;
+    try { validateExternal(condition.check, input.checkers, limits.external); }
+    catch (error) {
+      const code = isPrologueError(error) ? error.code : "CHECKER_UNAVAILABLE";
+      return { atMs, status: "unknown", checkerError: { code }, note: checkNote("The read-only checker is no longer available.", maxNoteChars) };
+    }
+    return undefined;
+  };
   const registry: WaitRegistry = {
-    async arm(submitted, nowMs) {
+    async arm(submitted, at, admission = limits) {
       const request = structuredClone(submitted);
       return inTurn(() => effect(request, async current => {
+        const nowMs = at ?? await input.now();
+        current();
         const arrangement = request.arrangement;
+        const { scope: { board, node, generation }, mode, until, onFailure, onEarlyContinue, autoContinue, afterwards } = arrangement;
+        if (!["all", "any"].includes(mode) || !["success", "settled"].includes(until)
+          || !["block", "continue"].includes(onFailure) || !["keep", "cancel"].includes(onEarlyContinue)
+          || typeof autoContinue !== "boolean" || !Array.isArray(arrangement.on)) invalid("A wait needs a valid arrangement.");
         if (arrangement.on.length < 1) invalid("A wait names what it waits for.");
-        if (arrangement.on.length > limits.maxConditions) invalid(`A step waits on at most ${String(limits.maxConditions)} things at once.`);
+        if (arrangement.on.length > admission.maxConditions) invalid(`A step waits on at most ${String(admission.maxConditions)} things at once.`);
         // A run's wait rests only on its own session's work and its lineage's; the App's own call (trusted) is not limited.
-        for (const condition of arrangement.on) validate(condition, request.by !== "agent" ? undefined : { session: request.session.id });
+        const policy = admission.external ?? limits.external;
+        const maxNoteChars = policy.maxNoteChars ?? DEFAULT_EXTERNAL_LIMITS.maxNoteChars!;
+        const on = arrangement.on.map(condition => {
+          if (condition.kind === "external") return heldExternal(condition, input.checkers, policy);
+          validate(condition, request.by !== "agent" ? undefined : { session: request.session.id });
+          return condition;
+        });
         const { deadlineMs } = arrangement;
-        if (deadlineMs !== undefined && (!Number.isFinite(deadlineMs) || deadlineMs <= nowMs || deadlineMs - nowMs > limits.maxDeadlineMs)) {
-          invalid(`A wait's deadline is in the future and at most ${String(limits.maxDeadlineMs)} ms away.`);
+        if (deadlineMs !== undefined) {
+          if (!Number.isFinite(deadlineMs) || deadlineMs <= nowMs) invalid("A wait's deadline must be a finite time in the future.");
+          if (deadlineMs - nowMs > admission.maxDeadlineMs) invalid(`A wait's deadline is at most ${String(admission.maxDeadlineMs)} ms away.`);
         }
         const ends = arrangement.afterwards === "end-step";
         if (arrangement.afterwards !== undefined && !ends && arrangement.afterwards !== "continue") invalid('What follows a wait is "continue" or "end-step".');
         // A run's own wait is for going on from: only the App ends a step with one.
         if (ends && request.by !== "app") invalid("Only the App's wait ends its step; a run's wait goes on from it.");
-        const reason = request.reason.trim();
-        if (reason.length < 1) invalid("Say what the step waits for.");
-        if (reason.length > limits.maxReasonChars) invalid(`A wait's reason is at most ${String(limits.maxReasonChars)} characters.`);
+        const reason = request.reason;
+        if (typeof reason !== "string" || !reason.trim()) invalid("Say what the step waits for.");
+        if (reason.length > admission.maxReasonChars) invalid(`A wait's reason is at most ${String(admission.maxReasonChars)} characters.`);
         // Waiting on a session that (through others, perhaps) waits on this one would never end: refused, with the circle.
         for (const condition of arrangement.on) {
           const target = sessionOf(condition);
@@ -501,55 +606,74 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
               `Waiting on session ${target} would wait in a circle (${[request.session.id, ...circle].join(" → ")}): it is already waiting on this session. Answer what it waits for first, or go on another way.`);
           }
         }
-        const on = await Promise.all(arrangement.on.map(async (condition) => condition.kind === "external" ? heldExternal(condition, input.checkers, limits.external)
-          : condition.kind === "command" ? stderrFrom(condition) : condition));
         const external = on.some((condition) => condition.kind === "external");
         const wait: HeldWait = {
-          ...arrangement, on, ref: mintRef("wait", input.newId()), session: request.session,
-          ...(external ? { checks: { generation: 1, planned: 0, progress: on.map((condition) => condition.kind === "external"
-            ? { attempt: 0, errors: 0, nextAtMs: nowMs + clampSchedule(condition.check.schedule, limits.external).firstMs } : null) } } : {}),
+          scope: { board, node, generation }, mode, until, onFailure, onEarlyContinue, autoContinue, on,
+          ...(afterwards === undefined ? {} : { afterwards }), ...(deadlineMs === undefined ? {} : { deadlineMs }),
+          ref: mintRef("wait", input.newId()), session: request.session,
+          ...(external ? { checks: { generation: 1, planned: 0, ...(Number.isFinite(maxNoteChars) && { maxNoteChars }), progress: on.map((condition) => condition.kind === "external"
+            ? { attempt: 0, errors: 0, nextAtMs: nowMs + condition.check.schedule!.firstMs! } : null) } } : {}),
           ...(request.run === undefined ? {} : { run: request.run }), reason, by: request.by ?? "agent", state: "waiting",
           observations: arrangement.on.map(() => ({ status: "pending" as const, atMs: nowMs })), createdAtMs: nowMs,
         };
         const { ref, ...value } = wait;
         readStoredWait({ id: ref.id, version: WAIT_ROW_VERSION, shape: WAIT_ROW_SHAPE, value: { id: ref.id, ...value } });
+        if (request.by === "app" && request.run && !input.ownsRun?.(request.session.id, request.run.id)) {
+          invalid("The originating Run is not active in this Session.");
+        }
+        // When a caller supplied only stdout, pin stderr before committing the wait.
+        // The same observation can satisfy the group, without waiting for unrelated reads.
+        const anchored = on.some(needsStderrAnchor) ? await assess(wait, nowMs) : undefined;
+        if (anchored && !anchored.end && anchored.on.some((condition, index) =>
+          needsStderrAnchor(condition) && anchored.observations[index]?.status !== "satisfied" &&
+          anchored.observations[index]?.status !== "failed")) {
+          throw createPrologueError("WORKSPACE_READ_FAILED", "The start of the command output could not be established. No wait was registered.");
+        }
         // ① the board: the step's wait reference and an armed continuation (refused when the step already waits); for a wait
         // that ends its step, the reference only.
-        current(); await input.board.arm({ scope: arrangement.scope, wait: wait.ref, target: request.session, auto: arrangement.autoContinue, ...(ends ? { ends: true as const } : {}) });
+        current(); await input.board.arm({ scope: wait.scope, wait: wait.ref, target: request.session, auto: arrangement.autoContinue, ...(ends ? { ends: true as const } : {}) });
         // ② the wait itself. A write that does not land undoes ①, so nothing is left armed on a wait that does not exist.
         let armed: HeldWait;
         try {
-          armed = await keep(wait, "armed", current);
+          const initial = anchored ? { ...wait, on: anchored.on, observations: anchored.observations } : wait;
+          armed = await keep(initial, "armed", current);
         } catch (error) {
           current(); await input.board.settle({ board: arrangement.scope.board, node: arrangement.scope.node, wait: wait.ref, outcome: "cancelled", onFailure: arrangement.onFailure,
             reason: { code: "WAIT_NOT_WRITTEN" } });
           throw error;
         }
         // ③ a first look: what is already decided comes back now, and the run does not yield.
-        const first = await assess(armed, nowMs);
+        const first = anchored ?? await assess(armed, nowMs);
         if (first.end === undefined) {
           const observed = await plan(await keep({ ...armed, observations: first.observations }, "observed", current), current);
-          schedule(nowMs);
+          void resumeLook(armed.ref.id);
           return { wait: observed, already: false };
         }
-        const ended = await keep({ ...armed, state: first.end, observations: first.observations, settledAtMs: nowMs }, "settled", current);
+        const ended = await keep({ ...armed, state: first.end, observations: first.observations, settledAtMs: first.atMs }, "settled", current);
         // No run to hand the result to (a wait that ends its step, or one armed after its run ended): it settles as its own.
         await settleBoard(
           ended,
           ends || request.runEnded === true ? OUTCOME[first.end] : "result-first",
-          nowMs,
-          nowMs,
+          first.atMs,
+          first.atMs,
           current,
           ends && first.end === "needs-reconciliation" ? { code: "WAIT_NEEDS_RECONCILIATION" } : undefined,
         );
         return { wait: ended, already: true };
-      }));
+      }, { active: true }));
     },
 
     get(id) { return held.get(id); },
 
+    hasWaitingSession(session) {
+      for (const item of active.values()) {
+        if (item.session.id === session) return true;
+      }
+      return false;
+    },
     list(filter) {
-      return [...held.values()]
+      const source = filter?.states?.length === 1 && filter.states[0] === "waiting" ? active : held;
+      return [...source.values()]
         .filter((wait) => (filter?.session === undefined || wait.session.id === filter.session)
           && (filter?.board === undefined || wait.scope.board === filter.board) && (filter?.node === undefined || wait.scope.node === filter.node)
           && (filter?.states === undefined || filter.states.includes(wait.state)))
@@ -561,16 +685,27 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
     },
 
     cancel(id, nowMs, note) {
+      interrupt(id);
       // Observations stay as they were: stopping is never counted as satisfied.
       return inTurn(() => { const wait = open(id); return effect(wait, current => settle(wait, "cancelled", wait.observations, nowMs, current, note)); });
     },
 
     continueEarly(id, nowMs, note) {
+      interrupt(id);
       return inTurn(async () => {
         const wait = open(id);
         return effect(wait, async current => {
           if (wait.afterwards === "end-step") {
             throw createPrologueError("TASKBOARD_CONFLICT", `Wait ${id} ends its step; nothing goes on from it early. Cancel it instead.`);
+          }
+          const cancellations: (() => Promise<unknown>)[] = [];
+          if (wait.onEarlyContinue === "cancel") {
+            current();
+            for (const [index, condition] of wait.on.entries()) {
+              if (condition.kind !== "node" || wait.observations[index]?.status !== "pending") continue;
+              const cancel = input.board.prepareStepCancellation(condition);
+              if (cancel) cancellations.push(cancel);
+            }
           }
           let ended: HeldWait;
           let firstError: unknown;
@@ -587,15 +722,11 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
             failed = true;
             firstError = error;
           }
-          if (wait.onEarlyContinue === "cancel") {
-            for (const [index, condition] of wait.on.entries()) {
-              if (condition.kind !== "node" || wait.observations[index]?.status !== "pending") continue;
-              current();
-              try {
-                await input.board.cancelStep({ board: condition.board, node: condition.node, note: `cancelled: the step waiting on it went on (${wait.reason})` });
-              } catch (cancelError) {
-                if (!failed) { failed = true; firstError = cancelError; }
-              }
+          for (const cancel of cancellations) {
+            current();
+            try { await cancel(); }
+            catch (cancelError) {
+              if (!failed) { failed = true; firstError = cancelError; }
             }
           }
           if (failed) throw firstError;
@@ -605,63 +736,103 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
     },
 
     async runCheck(job) {
-      const wait = held.get(job.wait);
-      const checks = wait?.checks;
-      if (wait === undefined || checks === undefined || wait.state !== "waiting" || checks.generation !== job.generation || input.checkers === undefined) return;
-      if (inFlight.has(wait.ref.id)) return;
-      // Due as of the job's own time at least: the lane fires a job once its time has come by the lane's clock.
-      const admitted = recovery === undefined ? () => undefined : await recovery.access.authorize(wait.session);
+      const first = active.get(job.wait);
+      if (!first || first.checks?.generation !== job.generation || inFlight.has(job.wait)) return;
+      const admitted = recovery === undefined ? () => undefined : await recovery.access.authorize(first.session);
       const startedAt = Math.max(await input.now(), job.dueAtMs ?? -Infinity);
-      admitted(); if (closed || held.get(wait.ref.id) !== wait) return;
+      admitted();
+      const wait = active.get(job.wait);
+      const checks = wait?.checks;
+      if (closed || !wait || checks?.generation !== job.generation || inFlight.has(job.wait)) return;
+      if (!input.sources.holds(wait.scope.board, wait.scope.node, job.wait)
+        || (wait.deadlineMs !== undefined && startedAt > wait.deadlineMs)) return;
+      const maxNoteChars = checks.maxNoteChars ?? Infinity;
       const due = wait.on.flatMap((condition, index) => {
         const progress = checks.progress[index];
         return condition.kind === "external" && progress !== null && progress !== undefined && progress.stopped === undefined && (progress.nextAtMs ?? Infinity) <= startedAt
-          ? [{ index, check: condition.check, attempt: progress.attempt + 1 }] : [];
+          ? [{ index, condition, attempt: progress.attempt + 1 }] : [];
       });
       if (due.length < 1) return;
       const controller = new AbortController();
       inFlight.set(wait.ref.id, controller);
-      let looks: { index: number; attempt: number; look: Awaited<ReturnType<typeof lookOnce>> }[];
       try {
         admitted();
-        looks = await Promise.all(due.map(({ index, check, attempt }) => lookOnce({
-          checkers: input.checkers as ConditionCheckers, signal: controller.signal, nowMs: input.now, timeoutMs: clampSchedule(check.schedule, limits.external).timeoutMs,
-          request: { check, scope: { board: wait.scope.board, node: wait.scope.node, generation: wait.scope.generation }, wait: { ref: wait.ref, checkGeneration: checks.generation }, attempt },
-        }).then((look) => ({ index, attempt, look }))));
-      } finally { if (inFlight.get(wait.ref.id) === controller) inFlight.delete(wait.ref.id); }
-      await inTurn(async () => {
-        const current = held.get(job.wait);
-        const now = await input.now();
-        // Counts for nothing: the wait ended or moved on to another generation, the step no longer holds it, or past the deadline.
-        if (current === undefined || current.state !== "waiting" || current.checks?.generation !== job.generation || controller.signal.aborted) return;
-        if (!input.sources.holds(current.scope.board, current.scope.node, current.ref.id) || (current.deadlineMs !== undefined && now > current.deadlineMs)) return;
-        await effect(current, async assertCurrent => {
-          const observations = [...current.observations];
-          const progress = [...(current.checks?.progress ?? [])];
-          for (const { index, attempt, look } of looks) {
-            const condition = current.on[index];
-            if (condition?.kind !== "external") continue;
-            const { stop, ...seen } = look;
-            const errors = seen.status === "unknown" ? (progress[index]?.errors ?? 0) + 1 : 0;
-            const schedule = clampSchedule(condition.check.schedule, limits.external);
-            const tooMany = errors >= schedule.maxErrors ? { code: "CHECKER_TOO_MANY_UNKNOWNS" } : undefined;
-            const stopped = stop ?? tooMany;
-            // A checker only looks: unknown too many times in a row is a failed condition (judged with the group, by onFailure),
-            // not something to reconcile, since nothing was sent anywhere. The last error's code stays on it.
-            const note = `no answer after ${String(errors)} looks in a row${seen.note === undefined ? "" : `: ${seen.note}`}`;
-            observations[index] = stop === undefined && tooMany !== undefined ? { ...seen, status: "failed", note: note.slice(0, 400) } : seen;
-            // From the later of now and when this round was due: the next round is always later than this one, whatever the clock does.
-            progress[index] = { attempt, errors, ...(stopped === undefined ? { nextAtMs: Math.max(now, startedAt) + nextDelay(schedule, attempt) } : { stopped }) };
-          }
-          const looked: HeldWait = { ...current, observations, checks: { ...current.checks!, progress } };
-          const verdict = await assess(looked, now);
-          if (verdict.end !== undefined) {
-            await settle(looked, verdict.end, verdict.observations, now, assertCurrent);
+        // Fold all observations already available in the same turn. A slow reader
+        // must not keep a decisive result from the wait owner until the deadline.
+        const ready: { index: number; attempt: number; look: ConditionObservation & { stop?: { code: string } } }[] = [];
+        let remaining = due.length;
+        const recordReady = () => inTurn(async () => {
+          if (!ready.length || controller.signal.aborted) return;
+          const current = held.get(job.wait);
+          const now = await input.now();
+          // Counts for nothing: the wait ended or moved on to another generation, the step no longer holds it, or past the deadline.
+          if (current === undefined || current.state !== "waiting" || current.checks?.generation !== job.generation || controller.signal.aborted) return;
+          if (!input.sources.holds(current.scope.board, current.scope.node, current.ref.id) || (current.deadlineMs !== undefined && now > current.deadlineMs)) {
+            controller.abort();
             return;
           }
-          await plan(await keep({ ...looked, observations: verdict.observations }, "observed", assertCurrent), assertCurrent);
+          const looks = ready.splice(0);
+          remaining -= looks.length;
+          return effect(current, async assertCurrent => {
+            const observations = [...current.observations];
+            const progress = [...(current.checks?.progress ?? [])];
+            for (const { index, attempt, look } of looks) {
+              const condition = current.on[index];
+              if (condition?.kind !== "external") continue;
+              const { stop, ...seen } = look;
+              const errors = seen.status === "unknown" ? (progress[index]?.errors ?? 0) + 1 : 0;
+              const schedule = condition.check.schedule as CheckSchedule;
+              const tooMany = errors >= schedule.maxErrors ? { code: "CHECKER_TOO_MANY_UNKNOWNS" } : undefined;
+              const stopped = stop ?? tooMany;
+              // A checker only looks: unknown too many times in a row is a failed condition (judged with the group, by onFailure),
+              // not something to reconcile, since nothing was sent anywhere. The last error's code stays on it.
+              const note = `no answer after ${String(errors)} looks in a row${seen.note === undefined ? "" : `: ${seen.note}`}`;
+              observations[index] = stop === undefined && tooMany !== undefined ? { ...seen, status: "failed", note: checkNote(note, maxNoteChars) } : seen;
+              // From the later of now and when this round was due: the next round is always later than this one, whatever the clock does.
+              progress[index] = { attempt, errors, ...(stopped === undefined ? { nextAtMs: Math.max(now, startedAt) + nextDelay(schedule, attempt) } : { stopped }) };
+            }
+            const looked: HeldWait = { ...current, observations, checks: { ...current.checks!, progress } };
+            const end = judgeObserved(looked, observations, true);
+            if (end !== "waiting") {
+              await settle(looked, end, observations, now, assertCurrent);
+              return;
+            }
+            const observed = await keep(looked, "observed", assertCurrent);
+            if (remaining === 0) {
+              // All checks were recorded. The next queue job can start as soon as it is enqueued.
+              if (inFlight.get(job.wait) === controller) inFlight.delete(job.wait);
+              await plan(observed, assertCurrent);
+            }
+            if (observed.on.some(condition => condition.kind !== "external")) return now;
+          });
         });
-      });
+        await Promise.all(due.map(async ({ index, condition, attempt }) => {
+          const denied = unavailable(condition, startedAt, maxNoteChars);
+          const check = condition.check;
+          let look: (typeof ready)[number]["look"];
+          try {
+            look = denied ? { ...denied, stop: denied.checkerError! } : await lookOnce({
+              maxNoteChars, checkers: input.checkers!, signal: controller.signal, nowMs: input.now, timeoutMs: check.schedule!.timeoutMs!,
+              request: { check, scope: { board: wait.scope.board, node: wait.scope.node, generation: wait.scope.generation },
+                wait: { ref: wait.ref, checkGeneration: checks.generation }, attempt },
+            });
+          } catch (error) {
+            if (controller.signal.aborted) return;
+            throw error;
+          }
+          if (controller.signal.aborted) return;
+          ready.push({ index, attempt, look });
+          if (ready.length !== 1) return;
+          const refresh = await recordReady();
+          // Non-checker sources use the normal interruptible read outside the single write queue.
+          // The next due job no longer belongs to this batch, but the caller must see
+          // the refreshed state when both the external and local sources have answered.
+          if (refresh !== undefined && !controller.signal.aborted) await checkWait(job.wait, refresh);
+        }));
+      } finally {
+        if (inFlight.get(wait.ref.id) === controller) inFlight.delete(wait.ref.id);
+        controller.abort();
+      }
     },
 
     subscribe(listener) {
@@ -671,18 +842,19 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
 
     async hydrate() {
       if (input.store === undefined) return;
-      const rows = recovery === undefined ? (await input.store.list(scope)).map(row => row.value) : await recovery.retention.read();
+      const rows = recovery === undefined ? await input.store.list(scope) : await recovery.retention.read();
       const nowMs = await input.now();
-      for (const row of rows) {
+      for (const { value: row, at } of rows) {
         const { id, ...rest } = row;
         if (recovery !== undefined && !await recovery.access.present(rest.session)) continue;
+        versions.set(id, at);
         const wait: HeldWait = { ref: mintRef("wait", id), ...rest };
         // Honour a committed stop before making this row available to queued checks.
         // Boot reconciles the board from the terminal row after all waits have been read.
         if (wait.state === "waiting" && wait.run !== undefined && await recovery?.wasRunCancelled(wait.session.id, wait.run.id)) {
           await effect(wait, current => keep({ ...wait, state: "cancelled", settledAtMs: nowMs, note: RUN_STOPPED_NOTE }, "settled", current));
         } else {
-          held.set(id, freezeWait(wait));
+          remember(freezeWait(wait));
         }
       }
       // A look that was in flight when the process went is void (the generation moves on); a waiting wait gets one look now,
@@ -690,18 +862,24 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
       for (const wait of [...held.values()]) {
         const checks = wait.checks;
         if (wait.state !== "waiting" || checks === undefined) continue;
+        const observations = wait.on.map((condition, i) => checks.progress[i]?.stopped === undefined
+          ? unavailable(condition, nowMs, checks.maxNoteChars ?? Infinity) ?? wait.observations[i]! : wait.observations[i]!);
+        if (observations.some((one, i) => one !== wait.observations[i])) {
+          await effect(wait, current => settle(wait, "needs-reconciliation", observations, nowMs, current));
+          continue;
+        }
         const progress = checks.progress.map((one) => (one === null || one.stopped !== undefined ? one : { ...one, nextAtMs: nowMs }));
-        await effect(wait, async current => plan(await keep({ ...wait, checks: { generation: checks.generation + 1, planned: 0, progress } }, "observed", current), current));
+        await effect(wait, async current => plan(await keep({ ...wait, checks: { ...checks, generation: checks.generation + 1, planned: 0, progress } }, "observed", current), current));
       }
     },
 
     close() {
       closed = true;
+      shutdown.abort(createPrologueError("RUNTIME_NOT_READY", "The wait registry is closed."));
       for (const controller of inFlight.values()) controller.abort();
       inFlight.clear();
       pendingBoardSettle.clear();
-      disarmTimer?.();
-      disarmTimer = undefined;
+      wake.cancel();
     },
   };
   const retryPendingSettle = async (pending: PendingBoardSettle, nowMs: number): Promise<void> => {
@@ -735,49 +913,104 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
       });
     }
   };
-  const runCheckPass = (nowMs: number, respectBackoff: boolean): Promise<void> => {
-    const run = checking.then(async () => {
-      let firstError: unknown;
-      let failed = false;
+  // One in-flight read per wait. A concurrent notification asks for one fresh look
+  // after it, always against the latest committed state.
+  const reads = new Map<string, { again?: number; done: Promise<void> }>();
+  const checkWait = (id: string, at: number): Promise<void> => {
+    const existing = reads.get(id);
+    if (existing) {
+      existing.again = Math.max(existing.again ?? at, at);
+      return existing.done;
+    }
+    const job: { again?: number; done: Promise<void> } = { again: at, done: Promise.resolve() };
+    reads.set(id, job);
+    job.done = (async () => {
       try {
-        for (const [id, pending] of [...pendingBoardSettle]) {
-          if (respectBackoff && nowMs < pending.nextAtMs) continue;
-          try {
-            if (!input.sources.holds(pending.board, pending.node, pending.waitRef.id)) {
-              pendingBoardSettle.delete(id);
-              continue;
-            }
-            await retryPendingSettle(pending, nowMs);
-          } catch (error) { if (!failed) { failed = true; firstError = error; } }
-        }
-        for (const wait of [...held.values()]) {
-          if (wait.state !== "waiting") continue;
-          try {
-            if (!input.sources.holds(wait.scope.board, wait.scope.node, wait.ref.id)) {
+        while (job.again !== undefined && !closed) {
+          const wait = active.get(id);
+          if (!wait) break;
+          const requested = job.again;
+          delete job.again;
+          const nowMs = wait.deadlineMs === undefined ? requested : Math.max(requested, await input.now());
+          if (closed || active.get(id) !== wait) continue;
+          const holds = () => input.sources.holds(wait.scope.board, wait.scope.node, id);
+          const seen = holds() ? await assess(wait, nowMs) : undefined;
+          if (closed || active.get(id) !== wait) continue;
+          await inTurn(async () => {
+            // Ownership, cancellation, a checker or recovery may have changed while reading.
+            if (closed || active.get(id) !== wait) return;
+            if (!seen || !holds()) {
               await effect(wait, current => settle(wait, "cancelled", wait.observations, nowMs, current, "the step no longer waits on it"));
-              continue;
+              return;
             }
-            const now = await assess(wait, nowMs);
-            if (held.get(wait.ref.id)?.state !== "waiting") continue;
-            const end = now.end;
-            if (end !== undefined) await effect(wait, current => settle(wait, end, now.observations, nowMs, current));
-            else if (JSON.stringify(now.observations.map((one) => [one.status, one.note])) !== JSON.stringify(wait.observations.map((one) => [one.status, one.note]))) {
-              await effect(wait, current => keep({ ...wait, observations: now.observations }, "observed", current));
+            const end = seen.end;
+            if (end !== undefined) {
+              await effect(wait, current => settle({ ...wait, on: seen.on }, end, seen.observations, seen.atMs, current));
+            } else if (seen.on !== wait.on || seen.observations.some((one, index) => {
+              const previous = wait.observations[index];
+              return one.status !== previous?.status || one.note !== previous.note || one.fact !== previous.fact;
+            })) {
+              await effect(wait, current => keep({ ...wait, on: seen.on, observations: seen.observations }, "observed", current));
             }
-          } catch (error) { if (!failed) { failed = true; firstError = error; } }
+          });
         }
-      } finally { schedule(nowMs); }
-      if (failed) throw firstError;
-    });
-    checking = run.catch(() => undefined);
-    return run;
+      } catch (error) {
+        // An overdue row still waiting for storage must not spin on a zero-delay timer.
+        if (!closed && active.has(id)) wake.within(OUTPUT_LOOK_MS);
+        throw error;
+      } finally {
+        reads.delete(id);
+      }
+      void resumeLook(id);
+    })();
+    return job.done;
   };
+
+  const runCheckPass = async (nowMs: number, respectBackoff: boolean): Promise<void> => {
+    const errors: unknown[] = [];
+    const ids = await inTurn(async () => {
+      for (const [id, pending] of [...pendingBoardSettle]) {
+        if (respectBackoff && nowMs < pending.nextAtMs) {
+          wake.within(pending.nextAtMs - nowMs);
+          continue;
+        }
+        try {
+          if (!input.sources.holds(pending.board, pending.node, pending.waitRef.id)) {
+            pendingBoardSettle.delete(id);
+            continue;
+          }
+          await retryPendingSettle(pending, nowMs);
+        } catch (error) { errors.push(error); }
+      }
+      return [...active.keys()];
+    });
+    const due = respectBackoff ? ids.filter(id => !reads.has(id)) : ids;
+    const results = await Promise.allSettled(due.map(id => checkWait(id, nowMs)));
+    for (const result of results) if (result.status === "rejected") errors.push(result.reason);
+    if (errors.length) throw errors[0];
+  };
+  let recheckQueued = false;
   return {
     registry,
+    recheck() {
+      if (closed || recheckQueued || active.size === 0) return;
+      recheckQueued = true;
+      void input.now().then(at => {
+        recheckQueued = false;
+        if (!closed) return registry.check(at);
+      }, () => { recheckQueued = false; }).catch(() => undefined);
+    },
+    watchedNodes(board: string) {
+      const watched = new Set<string>();
+      for (const wait of active.values()) for (const condition of wait.on) {
+        if (condition.kind === "node" && condition.board === board) watched.add(condition.node);
+      }
+      return watched;
+    },
     cancelRunWaits(session: string, run: string): Promise<void> {
       return inTurn(async () => {
-        for (const wait of held.values()) {
-          if (wait.state === "waiting" && wait.session.id === session && wait.run?.id === run) {
+        for (const wait of active.values()) {
+          if (wait.session.id === session && wait.run?.id === run) {
             await effect(wait, async current => settle(wait, "cancelled", wait.observations, await input.now(), current, RUN_STOPPED_NOTE));
           }
         }
@@ -809,7 +1042,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
     },
     async purgeSession(ref: ExactRef<"session">, current: () => void): Promise<void> {
       current();
-      for (const wait of held.values()) if (wait.session.id === ref.id) { inFlight.get(wait.ref.id)?.abort(); inFlight.delete(wait.ref.id); pendingBoardSettle.delete(wait.ref.id); held.delete(wait.ref.id); }
+      for (const wait of held.values()) if (wait.session.id === ref.id) { inFlight.get(wait.ref.id)?.abort(); inFlight.delete(wait.ref.id); pendingBoardSettle.delete(wait.ref.id); interrupt(wait.ref.id); active.delete(wait.ref.id); versions.delete(wait.ref.id); held.delete(wait.ref.id); }
       await recovery?.retention.purgeSession(ref, current);
     },
   };
@@ -819,3 +1052,5 @@ function freezeWait(wait: HeldWait): HeldWait {
   const freeze = (value: unknown): void => { if (value && typeof value === "object") { for (const child of Object.values(value)) freeze(child); Object.freeze(value); } };
   const copy = structuredClone(wait); freeze(copy); return copy;
 }
+
+type WaitAnswer = { readonly id: string; readonly atMs?: number };

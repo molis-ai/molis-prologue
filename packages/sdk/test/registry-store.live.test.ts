@@ -1,3 +1,5 @@
+import { createRegistryStore, type RegistryScope, type RegistryStore } from "../src/runtime/core/index.js";
+import { hostRows, openForInspection } from "./support/storage-inspection.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
@@ -6,13 +8,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
 import { withoutObservations } from "./support/node-host.js";
 import {
-  createRegistryStore,
   createPrologueError,
-  createRuntime,
   type PrologueError,
-  type RegistryScope,
   type NodeProposal,
-  type RegistryStore,
   type Runtime,
 } from "../src/index.js";
 import { ScopedStorage } from "../src/runtime/core/index.js";
@@ -46,7 +44,7 @@ async function ready(
   app: typeof APP = APP,
 ): Promise<{ readonly runtime: Runtime; readonly rows: RegistryStore<Row>; readonly host: ReturnType<typeof createNodeHost> }> {
   const host = withoutObservations(createNodeHost({ storageRoot: root }));
-  const runtime = await createRuntime({ app, host });
+  const runtime = await openForInspection({ app, host });
   const rows = createRegistryStore<Row>({
     store: new ScopedStorage(host.storage, runtime.identity),
     // **自己的表名**，不占用真表：Runtime 现在会在启动时读 `goals`，
@@ -71,7 +69,7 @@ const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
 describe("登记表落盘", () => {
   it.each([true, false])("indexed Registry batch=%s preserves scoped order/cost and wipes later unconsumed bodies", async batch => {
     const host = createNodeHost({ storageRoot: root });
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await openForInspection({ app: APP, host });
     try {
       const rows = createRegistryStore<Row>({ store: new ScopedStorage(host.storage, runtime.identity), kind: "memories" });
       for (const [scope, id] of [[S1, "a"], [S1, "b"], [S1, "c"], [S2, "foreign"]] as const)
@@ -115,8 +113,8 @@ describe("登记表落盘", () => {
         expect(delivered).toHaveLength(3); expect(delivered.every(body => body.every(byte => byte === 0))).toBe(true);
         invalidBatch = false;
       }
-      const broken = await runtime.store.get({ kind: "memories", id: "session.s1.b.v1" });
-      await runtime.store.commit({ kind: "memories", id: "session.s1.b.v1", expectedVersion: broken!.version,
+      const broken = await hostRows(runtime).get({ kind: "memories", id: "session.s1.b.v1" });
+      await hostRows(runtime).commit({ kind: "memories", id: "session.s1.b.v1", expectedVersion: broken!.version,
         metadata: broken!.metadata, secureBody: new TextEncoder().encode("not JSON") });
       delivered.length = 0; issued.length = 0;
       await expect(rows.list(S1)).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
@@ -129,7 +127,7 @@ describe("登记表落盘", () => {
 
   it("indexed scoped list and an old reader return identical complete rows across overlapping empty pages", async () => {
     const host = createNodeHost({ storageRoot: root });
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await openForInspection({ app: APP, host });
     try {
       const rows = createRegistryStore<Row>({ store: new ScopedStorage(host.storage, runtime.identity), kind: "memories" });
       await rows.put({ scope: S1, id: "z-first", version: 1, shape: 2, value: { title: "first target" }, expectedAt: 0 });
@@ -186,7 +184,7 @@ describe("登记表落盘", () => {
 
   it("a long owner prefix keeps ordinary list's old empty result through the full-page fallback", async () => {
     const host = createNodeHost({ storageRoot: root });
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await openForInspection({ app: APP, host });
     try {
       const rows = createRegistryStore<Row>({ store: new ScopedStorage(host.storage, runtime.identity), kind: "memories" });
       await rows.put({ scope: S1, id: "visible-elsewhere", version: 1, shape: 1, value: { title: "unrelated" }, expectedAt: 0 });
@@ -204,7 +202,7 @@ describe("登记表落盘", () => {
 
   it("authenticated list proofs carry ordered headers without retaining mutable Registry plaintext", async () => {
     const host = createNodeHost({ storageRoot: root });
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await openForInspection({ app: APP, host });
     try {
       const rows = createRegistryStore<Row>({ store: new ScopedStorage(host.storage, runtime.identity), kind: "memories" });
       for (const id of ["a", "b"]) await rows.put({ scope: S1, id, version: 1, shape: 1, value: { title: `private ${id}` }, expectedAt: 0 });
@@ -224,7 +222,7 @@ describe("登记表落盘", () => {
 
   it("authenticated list decode failure wipes every delivered body, including later rows", async () => {
     const host = createNodeHost({ storageRoot: root });
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await openForInspection({ app: APP, host });
     try {
       const rows = createRegistryStore<Row>({ store: new ScopedStorage(host.storage, runtime.identity), kind: "memories" });
       for (const id of ["a", "c"]) await rows.put({ scope: S1, id, version: 1, shape: 1, value: { title: `private ${id}` }, expectedAt: 0 });
@@ -250,10 +248,10 @@ describe("登记表落盘", () => {
 
   it("indexed prefix pages keep two Apps' same owner private and reject the other App's real cursor", async () => {
     const host = createNodeHost({ storageRoot: root });
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await openForInspection({ app: APP, host });
     let otherRuntime: Runtime | undefined;
     try {
-      otherRuntime = await createRuntime({ app: OTHER, host });
+      otherRuntime = await openForInspection({ app: OTHER, host });
       const mine = new ScopedStorage(host.storage, runtime.identity), theirs = new ScopedStorage(host.storage, otherRuntime.identity);
       const ownRows = createRegistryStore<Row>({ store: mine, kind: "memories" });
       const otherRows = createRegistryStore<Row>({ store: theirs, kind: "memories" });
@@ -301,7 +299,7 @@ describe("登记表落盘", () => {
 
   it.each(["header", "ciphertext"] as const)("scoped ordinary list still rejects its target's damaged %s", async damage => {
     const host = createNodeHost({ storageRoot: root });
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await openForInspection({ app: APP, host });
     try {
       const rows = createRegistryStore<Row>({ store: new ScopedStorage(host.storage, runtime.identity), kind: "memories" });
       await rows.put({ scope: S1, id: "target", version: 1, shape: 1, value: { title: "retained" }, expectedAt: 0 });
@@ -320,7 +318,7 @@ describe("登记表落盘", () => {
 
   it("one unreadable envelope is skipped and named; every other row in the kind still lists", async () => {
     const host = createNodeHost({ storageRoot: root });
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await openForInspection({ app: APP, host });
     try {
       const rows = createRegistryStore<Row>({ store: new ScopedStorage(host.storage, runtime.identity), kind: "memories" });
       await rows.put({ scope: S1, id: "target", version: 1, shape: 1, value: { title: "retained" }, expectedAt: 0 });
@@ -350,7 +348,7 @@ describe("登记表落盘", () => {
     await rows.put({ scope: S1, id: "a", version: 1, shape: 2, value: { title: "kept" } });
     await rows.put({ scope: S2, id: "b", version: 1, shape: 2, value: { title: "cleared" } });
     await rows.purge(S2, "b", 1, { retainIdentity: true });
-    await runtime.store.commit({ kind: "testrows", id: "broken", expectedVersion: 0,
+    await hostRows(runtime).commit({ kind: "testrows", id: "broken", expectedVersion: 0,
       metadata: {}, secureBody: new TextEncoder().encode("private") });
     const secure = host.storage.readSecure.bind(host.storage); let bodyReads = 0;
     host.storage.readSecure = async (request) => { bodyReads += 1; return secure(request); };
@@ -442,21 +440,21 @@ describe("登记表落盘", () => {
   it("validated scanning rechecks a current header damaged after the Host page was read", async () => {
     const { rows, runtime, host } = await ready();
     await rows.put({ scope: S1, id: "changing", version: 1, shape: 1, value: { title: "Retained" } });
-    const key = { kind: "testrows", id: "session.s1.changing.v1" }, record = (await runtime.store.get(key))!;
-    const body = await runtime.store.readSecure(key), { scope: _scope, ...damaged } = record.metadata;
+    const key = { kind: "testrows", id: "session.s1.changing.v1" }, record = (await hostRows(runtime).get(key))!;
+    const body = await hostRows(runtime).readSecure(key), { scope: _scope, ...damaged } = record.metadata;
     const list = host.storage.list.bind(host.storage), read = host.storage.readSecure.bind(host.storage);
     let reads = 0;
     host.storage.readSecure = async request => { reads++; return read(request); };
     host.storage.list = async request => {
       const page = await list(request);
-      await runtime.store.commit({ ...key, expectedVersion: record.version, metadata: damaged, secureBody: body });
+      await hostRows(runtime).commit({ ...key, expectedVersion: record.version, metadata: damaged, secureBody: body });
       host.storage.list = list;
       return page;
     };
     await expect(rows.scanValidated(S1, { limit: 1 })).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
     expect(reads).toBe(0);
     expect((await rows.scan(S1, { limit: 1 })).rows).toEqual([]);
-    expect(new TextDecoder().decode(await runtime.store.readSecure(key))).toContain("Retained");
+    expect(new TextDecoder().decode(await hostRows(runtime).readSecure(key))).toContain("Retained");
     await runtime.shutdown();
   });
 
@@ -609,7 +607,7 @@ describe("登记表落盘", () => {
      * state 判的话它照样被列出来，而它的内容已经没了。
      */
     const host = createNodeHost({ storageRoot: root });
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await openForInspection({ app: APP, host });
     try {
       const scoped = new ScopedStorage(host.storage, runtime.identity);
       const rows = createRegistryStore<Row>({ store: scoped, kind: "testrows" });
@@ -627,7 +625,7 @@ describe("登记表落盘", () => {
 
   it("**清理过的行点名墓碑那一版就能按原身份重建**；没点名的迟到写仍被墓碑挡住", async () => {
     const host = createNodeHost({ storageRoot: root });
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await openForInspection({ app: APP, host });
     try {
       const scoped = new ScopedStorage(host.storage, runtime.identity);
       const rows = createRegistryStore<Row>({ store: scoped, kind: "testrows" });
@@ -683,6 +681,42 @@ describe("登记表落盘", () => {
       expect((await rows.get(GLOBAL, "x", 1))?.value.title).toBe("来自未来");
     } finally {
       await runtime.shutdown();
+    }
+  });
+
+  it.each(["commitBatch", "remove", "purge"] as const)("等待 App 的 %s 检查时撤权，最后一次检查挡住对应写入", async operation => {
+    const { runtime, rows, host } = await ready();
+    try {
+      const row = { scope: GLOBAL, id: "pending", version: 1, shape: 1, value: { title: "kept" } };
+      const initial = await rows.put(row);
+      let allowed = true;
+      const calls: string[] = [];
+      const scoped = new ScopedStorage(host.storage, runtime.identity, {
+        async beforeWrite(ctx) {
+          calls.push(ctx.operation);
+          if (ctx.operation === operation) allowed = false;
+        },
+      });
+      const store = createRegistryStore<Row>({ store: scoped, kind: "testrows" });
+      const beforeCommit = async () => () => {
+        if (!allowed) throw createPrologueError("MEMORY_SCOPE_DENIED", "Revoked.");
+      };
+      const pending = operation === "commitBatch" ? store.putBatch([
+        { ...row, expectedAt: initial.at, value: { title: "changed" } },
+        { ...row, id: "other", expectedAt: 0 },
+      ], { beforeCommit }) : store.purge(GLOBAL, row.id, 1, { expectedAt: initial.at, beforeCommit });
+      await expect(pending).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+      expect(calls).toEqual(operation === "purge" ? ["remove", "purge"] : [operation]);
+      if (operation === "purge") {
+        // 撤权发生在墓碑提交之后，仍保留墓碑身份，拒绝后面的物理清除。
+        expect(await rows.identity(GLOBAL, row.id, 1)).toMatchObject({ tombstoned: true, at: initial.at + 1 });
+      } else {
+        expect(await rows.get(GLOBAL, row.id, 1)).toMatchObject({ value: row.value, at: initial.at });
+      }
+      expect(await rows.get(GLOBAL, "other", 1)).toBeUndefined();
+    } finally {
+      await runtime.shutdown();
+      await host.closeStorage();
     }
   });
 
@@ -746,121 +780,6 @@ describe("登记表落盘", () => {
   });
 });
 
-/**
- * 完成门那一条：**Goal 跨进程还在**。
- *
- * 上面那几条测的是存法本身；这一条测的是真的接上了——一张只活在内存
- * 里的 Goal 表，重启之后人昨天定下的目标就没了。
- */
-describe("Goal 跨进程还在", () => {
-  const INPUT = {
-    id: "ship-login-fix",
-    version: 1,
-    statement: "登录失败那条路要有测试",
-    constraints: [],
-    acceptance: [{ id: "a1", statement: "失败路径有测试且通过" }],
-  };
-
-  it("**重启之后昨天定下的 Goal 还在,状态也还在**", async () => {
-    const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
-    const goal = await first.goals.propose(INPUT);
-    await first.goals.confirm(goal.ref);
-    await first.shutdown();
-
-    // 换一个 Runtime，同一个落盘位置。
-    const second = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
-    try {
-      const back = second.goals.resolve(goal.ref);
-      expect(back.input.statement).toBe("登录失败那条路要有测试");
-      // **确认过就是确认过**——状态不是重启之后从头再来。
-      expect(back.state).toBe("confirmed");
-    } finally {
-      await second.shutdown();
-    }
-  }, 30_000);
-
-  it("**换一个握手主人看不见前一个的 Goal**", async () => {
-    const mine = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
-    const goal = await mine.goals.propose(INPUT);
-    await mine.shutdown();
-
-    const theirs = await createRuntime({ app: OTHER, host: createNodeHost({ storageRoot: root }) });
-    try {
-      // 越权看起来像**没有**，不是「不许」——后者会泄漏邻域里有没有它。
-      expect(() => theirs.goals.resolve(goal.ref)).toThrow(/not registered/);
-    } finally {
-      await theirs.shutdown();
-    }
-  }, 30_000);
-
-  it("**同一个 Goal 的两版重启之后仍然分得开**", async () => {
-    /*
-     * Goal 是这几张表里**唯一一张同一个 id 可以有多版**的：改 Goal 只
-     * 产生新版本，而一次 Run 冻的是「这个 id 的这一版」。
-     *
-     * 所以它读回来时按 `id@version` 建键——不按 id。按 id 的话两版会
-     * 互相覆盖，而 `list` 是按记录 id **字典序**回来的，最后落定的是
-     * 哪一版全看运气。这一条把那件事钉住。
-     */
-    const base = {
-      id: "ship",
-      constraints: [],
-      acceptance: [{ id: "a1", statement: "失败路径有测试" }],
-    };
-    const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
-    const v1 = await first.goals.propose({ ...base, version: 1, statement: "第一版" });
-    await first.goals.confirm(v1.ref);
-    // 第二版还是草案：**两版的状态不一样**，串了就看得出来。
-    const v2 = await first.goals.propose({ ...base, version: 2, statement: "第二版" });
-    await first.shutdown();
-
-    const second = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
-    try {
-      expect(second.goals.resolve(v1.ref).input.statement).toBe("第一版");
-      expect(second.goals.resolve(v1.ref).state).toBe("confirmed");
-      expect(second.goals.resolve(v2.ref).input.statement).toBe("第二版");
-      // **未确认的提案重启后不得变成已确认。**
-      expect(second.goals.resolve(v2.ref).state).toBe("draft");
-    } finally {
-      await second.shutdown();
-    }
-  }, 30_000);
-
-  it("**写不下去是稳定错误**，不能让调用方以为登记成功了", async () => {
-    /*
-     * 落盘失败时 `propose` 必须抛。先返回再落盘的话，调用方已经拿着
-     * 一个「登记好了」的 Goal 往下走，而盘上什么都没有。
-     */
-    const host = createNodeHost({ storageRoot: root });
-    const broken = {
-      ...host,
-      storage: {
-        get: (i: never) => host.storage.get(i),
-        list: (i: never) => host.storage.list(i),
-        commitBatch: (i: never) => host.storage.commitBatch(i),
-        remove: (i: never) => host.storage.remove(i),
-        purge: (i: never) => host.storage.purge(i),
-        discard: (i: never) => host.storage.discard(i),
-        readSecure: (i: never) => host.storage.readSecure(i),
-        commit: async (i: { kind: string }) => {
-          if (i.kind.endsWith("goals")) {
-            throw new Error("the disk is full");
-          }
-          return host.storage.commit(i as never);
-        },
-      },
-    };
-    const runtime = await createRuntime({ app: APP, host: broken as never });
-    try {
-      await expect(runtime.goals.propose(INPUT)).rejects.toThrow();
-      // 内存里那份也不算数：下一次问它，等于没有。
-      expect(() => runtime.goals.resolve(mintRef("goal", "ship-login-fix@1"))).toThrow();
-    } finally {
-      await runtime.shutdown();
-    }
-  }, 30_000);
-});
-
 describe("任务图跨进程还在", () => {
   const PLAN: { readonly nodes: readonly NodeProposal[] } = {
     nodes: [
@@ -874,7 +793,7 @@ describe("任务图跨进程还在", () => {
      * 一张任务图上跑到第三步崩了，重启之后从第一步再来一遍——重来的
      * 那两步是**已经做过的副作用**，不是白跑。这一条守的就是它。
      */
-    const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    const first = await openForInspection({ app: APP, host: createNodeHost({ storageRoot: root }) });
     const board = await boardOf(first.boards, PLAN);
     const moved = await first.boards.transition({
       ref: board.ref,
@@ -890,7 +809,7 @@ describe("任务图跨进程还在", () => {
     });
     await first.shutdown();
 
-    const second = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    const second = await openForInspection({ app: APP, host: createNodeHost({ storageRoot: root }) });
     try {
       const back = second.boards.get(board.ref);
       expect(back.nodes.map((one) => one.id)).toEqual(["read", "fix"]);
@@ -910,11 +829,11 @@ describe("任务图跨进程还在", () => {
      * 「排好了但还没开工」是这张图**最脆的一刻**：这时候崩了，重启后
      * 什么都不剩，人得把刚才那一版计划重新排一遍。
      */
-    const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    const first = await openForInspection({ app: APP, host: createNodeHost({ storageRoot: root }) });
     const board = await boardOf(first.boards, PLAN);
     await first.shutdown();
 
-    const second = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    const second = await openForInspection({ app: APP, host: createNodeHost({ storageRoot: root }) });
     try {
       expect(second.boards.get(board.ref).nodes.map((one) => one.id)).toEqual(["read", "fix"]);
     } finally {
@@ -924,7 +843,7 @@ describe("任务图跨进程还在", () => {
 
   it("**版本一起回来**：旧的对不上,当前的接得上", async () => {
     // 版本要是从 0 重新数，一份过期的引用会在重启后突然又「对得上」。
-    const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    const first = await openForInspection({ app: APP, host: createNodeHost({ storageRoot: root }) });
     const board = await boardOf(first.boards, PLAN);
     const moved = await first.boards.transition({
       ref: board.ref,
@@ -935,7 +854,7 @@ describe("任务图跨进程还在", () => {
     expect(moved.version).not.toBe(board.version);
     await first.shutdown();
 
-    const second = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    const second = await openForInspection({ app: APP, host: createNodeHost({ storageRoot: root }) });
     try {
       const stale = await failure(() =>
         second.boards.transition({
@@ -981,7 +900,7 @@ describe("任务图跨进程还在", () => {
       dependsOn: [],
       onFailure: "fail-dependents" as const,
     }));
-    const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    const first = await openForInspection({ app: APP, host: createNodeHost({ storageRoot: root }) });
     let board = await boardOf(first.boards, { nodes });
     for (const node of nodes) {
       board = await first.boards.transition({
@@ -999,7 +918,7 @@ describe("任务图跨进程还在", () => {
     }
     await first.shutdown();
 
-    const second = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    const second = await openForInspection({ app: APP, host: createNodeHost({ storageRoot: root }) });
     try {
       const back = second.boards.get(board.ref);
       // **十二个节点全都还是「做完了」。**
@@ -1017,7 +936,7 @@ describe("任务图跨进程还在", () => {
      * 记录——而没人指得着旧的那些，它们只会越积越多。
      */
     const host = createNodeHost({ storageRoot: root });
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await openForInspection({ app: APP, host });
     try {
       let board = await boardOf(runtime.boards, PLAN);
       for (const [nodeId, to] of [
@@ -1046,11 +965,11 @@ describe("任务图跨进程还在", () => {
   }, 30_000);
 
   it("**换一个握手主人看不见前一个的图**", async () => {
-    const mine = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    const mine = await openForInspection({ app: APP, host: createNodeHost({ storageRoot: root }) });
     const board = await boardOf(mine.boards, PLAN);
     await mine.shutdown();
 
-    const theirs = await createRuntime({ app: OTHER, host: createNodeHost({ storageRoot: root }) });
+    const theirs = await openForInspection({ app: OTHER, host: createNodeHost({ storageRoot: root }) });
     try {
       expect(() => theirs.boards.get(board.ref)).toThrow();
     } finally {

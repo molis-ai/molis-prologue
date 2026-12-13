@@ -1,3 +1,4 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,7 +7,6 @@ import { createNodeHost } from "../src/node.js";
 import {
   createEvidenceLedger,
   createIgnoreRules,
-  createRuntime,
   createSystemToolRunner,
   type PrologueError,
   type Runtime,
@@ -46,7 +46,7 @@ async function ready(): Promise<{
   mutator: ReturnType<Runtime["createMutator"]>;
   rootRef: Awaited<ReturnType<Runtime["workspace"]["authorize"]>>["ref"];
 }> {
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host: createNodeHost({ storageRoot: store }),
     preset: "local-agent",
@@ -210,6 +210,53 @@ describe("命令停止原因：执行层区分期限与人工取消", () => {
     await runtime.shutdown();
   }, 15_000);
 
+  it("does not lose a live process when a concurrent retry ends before the original", async () => {
+    writeSlow("retry.mjs", "after-abort.txt", 1800);
+    const { runtime, mutator } = await ready();
+    try {
+      const plan = mutator.prepareCommand({ executable: "node", argv: ["retry.mjs"] });
+      const first = mutator.runCommand(plan, await runtime.readClock());
+      await waitUntil(join(project, "started.txt"));
+      const replay = await failure(async () => mutator.runCommand(plan, await runtime.readClock()));
+      expect(replay.code).toBe("EFFECT_ALREADY_DISPATCHED");
+      await mutator.abortForeground();
+      const result = await first;
+      expect.soft(existsSync(join(project, "after-abort.txt"))).toBe(false);
+      expect(result).toMatchObject({ cancelled: true, stopReason: "cancelled" });
+    } finally { await runtime.shutdown(); }
+  }, 15000);
+
+  it("closing an unstarted interactive handle cannot forget an existing plan's stop reason", async () => {
+    const { runtime, mutator } = await ready();
+    try {
+      writeFileSync(join(project, "marker.mjs"), "import { writeFileSync } from 'node:fs';writeFileSync('started.txt', '1');");
+      const plan = mutator.prepareCommand({ executable: "node", argv: ["marker.mjs"] });
+      await mutator.cancelCommand(plan.commandId);
+      await mutator.closeInteractive(plan.commandId);
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await expect(mutator.runCommand(plan, await runtime.readClock())).rejects.toMatchObject({ code: "CANCELLED" });
+        expect(existsSync(join(project, "started.txt"))).toBe(false);
+      }
+    } finally { await runtime.shutdown(); }
+  });
+
+  it.each([false, true])("keeps pre-dispatch stops live across other still-reachable plans, already checked = %s", async checked => {
+    const { runtime, mutator } = await ready();
+    try {
+      writeFileSync(join(project, "marker.mjs"), "import { writeFileSync } from 'node:fs';writeFileSync('started.txt', '1');");
+      const plans = Array.from({ length: 4098 }, (_, i) => mutator.prepareCommand({ executable: "node", argv: ["marker.mjs", String(i)] }));
+      const now = await runtime.readClock();
+      for (const plan of plans) {
+        await mutator.cancelCommand(plan.commandId, "timed-out");
+        if (checked) await expect(mutator.runCommand(plan, now)).rejects.toMatchObject({ code: "CANCELLED" });
+      }
+      for (const plan of [plans[0]!, plans.at(-1)!, plans[0]!]) {
+        await expect(mutator.runCommand(plan, now)).rejects.toMatchObject({ code: "CANCELLED" });
+        expect(existsSync(join(project, "started.txt"))).toBe(false);
+      }
+    } finally { await runtime.shutdown(); }
+  }, 15_000);
+
   it("系统执行器把 ToolAbort 标成 timed-out，观察和证据一致，后台取消不含 stopReason", async () => {
     writeSlow("slow.mjs", "after-tool.txt");
     const { runtime, mutator, rootRef } = await ready();
@@ -218,7 +265,7 @@ describe("命令停止原因：执行层区分期限与人工取消", () => {
       workspace: runtime.workspace,
       rootRef,
       mutator,
-      pendings: runtime.effects.pendings,
+      pendings: effectOwner(runtime).pendings,
       ignore: createIgnoreRules(),
       now: () => runtime.readClock(),
       evidence,
@@ -269,3 +316,28 @@ describe("命令停止原因：执行层区分期限与人工取消", () => {
     await runtime.shutdown();
   }, 15_000);
 });
+
+it("a process that fails to enter the outliving task list is stopped before returning the error", async () => {
+  const { runtime, mutator, rootRef } = await ready();
+  let handle: string | undefined;
+  try {
+    let released = 0;
+    writeSlow("registration.mjs", "after-registration.txt", 650);
+    const runner = createSystemToolRunner({
+      workspace: runtime.workspace, rootRef, mutator, pendings: effectOwner(runtime).pendings, ignore: createIgnoreRules(),
+      now: () => runtime.readClock(), evidence: createEvidenceLedger(),
+      background: { outlive: true, admit() { return () => { released++; }; }, async started(id) { handle = id; throw new Error("clock unavailable"); },
+        find: () => undefined, wait: async () => { throw new Error("unexpected wait"); }, stop: async () => false },
+    });
+    const registration = runtime.systemTools.find(one => one.name === "start-command")!.registration;
+    await expect(runner({ registration, args: { executable: "node", argv: ["registration.mjs"] } })).rejects.toThrow();
+    expect(handle).toBeTruthy();
+    const receipt = await mutator.waitBackground(handle!);
+    expect(released).toBe(1);
+    expect.soft(existsSync(join(project, "after-registration.txt"))).toBe(false);
+    expect(receipt.cancelled).toBe(true);
+  } finally {
+    if (handle) await mutator.cancelCommand(handle);
+    await runtime.shutdown();
+  }
+}, 15000);

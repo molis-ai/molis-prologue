@@ -1,4 +1,4 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import type { HostIntake } from "../../host/core/index.js";
 import type { ResourceHandle, ResourceLimits, ResourceStore } from "./publish.js";
 
@@ -54,6 +54,7 @@ export interface IntakeDeps {
   readonly newId: () => string;
   readonly limits: IntakeLimits;
   readonly resourceLimits: ResourceLimits;
+  readonly prepareCapacity?: (upcoming: number) => Promise<void> | undefined;
   /** A tool-owned batch may publish only while its call is active. */
   readonly assertActive?: () => void;
 }
@@ -74,6 +75,8 @@ export function beginIntake(deps: IntakeDeps): IntakeBatch {
     );
   }
   const host = deps.intake;
+  const rootRef = validateExactRef(deps.rootRef, "authorized-root");
+  if (rootRef.revision !== 1) throw createPrologueError("ROOT_NOT_FOUND", "That directory grant revision is unavailable.");
   const items: IntakeItem[] = [];
   const stageIds: string[] = [];
   let state: IntakeBatchState = "open";
@@ -102,17 +105,42 @@ export function beginIntake(deps: IntakeDeps): IntakeBatch {
     return task;
   };
   const assertCapacity = (): void => {
-    if (deps.store.publishedBytes + batchBytes > deps.resourceLimits.maxTotalBytes) {
+    if (deps.store.reservedBytes + batchBytes > deps.resourceLimits.maxTotalBytes) {
       throw createPrologueError("RESOURCE_CAPACITY_FULL", "Publishing this batch would pass the total resource capacity limit.");
     }
   };
-  const discard = async (): Promise<void> => {
-    const cleanup = await Promise.allSettled([
-      host.discard({ stageIds }),
-      ...items.map(item => deps.store.revoke(item.ref)),
-    ]);
-    const failed = cleanup.find(result => result.status === "rejected");
-    if (failed?.status === "rejected") throw failed.reason;
+  // One batch owns these until its Host acknowledges cleanup. No failed stage is publishable.
+  const abandoned: { source: ExactRef<"intake-source">; stageId: string | undefined }[] = [];
+  const discardAbandoned = async (): Promise<void> => {
+    if (!abandoned.length) return;
+    try {
+      await host.discard({
+        sources: abandoned.map(entry => entry.source),
+        stageIds: abandoned.flatMap(entry => entry.stageId === undefined ? [] : [entry.stageId]),
+      });
+      abandoned.length = 0;
+    } catch {
+      throw createPrologueError("RESOURCE_BATCH_FAILED", "Intake cleanup is unconfirmed. Retry cleanup before closing this batch.");
+    }
+  };
+  let publicationRequested = false;
+  let unconfirmed: Set<IntakeItem> | undefined;
+  let cleaning: Promise<void> | undefined;
+  const discard = (): Promise<void> => {
+    if (cleaning) return cleaning;
+    const pending = unconfirmed ??= new Set(items);
+    cleaning = Promise.allSettled([
+      discardAbandoned(),
+      ...[...pending].map(async item => {
+        await deps.store.revoke(item.ref);
+        pending.delete(item);
+      }),
+    ]).then(results => {
+      if (results.some(result => result.status === "rejected")) {
+        throw createPrologueError("RESOURCE_BATCH_FAILED", "Some intake resources still need cleanup. Retry cancellation.");
+      }
+    }).finally(() => { cleaning = undefined; });
+    return cleaning;
   };
 
   return {
@@ -137,77 +165,87 @@ export function beginIntake(deps: IntakeDeps): IntakeBatch {
         // 单份上限只看吸入自己的 `maxItemBytes`：字节不进 JS，内存暂存的
         // `publish.maxBytes` 管不到这里，拿它压低只会让 App 配的吸入上限不算数。
         const source = await host.open({
-          rootRef: deps.rootRef,
+          rootRef,
           path,
           maxBytes: deps.limits.maxItemBytes,
         });
 
-        assertOpen("added to");
-        if (batchBytes + source.byteLength > deps.limits.maxBatchBytes) {
-          throw createPrologueError(
-            "RESOURCE_LIMIT_EXCEEDED",
-            "Adding that file would pass this batch's total byte limit.",
-          );
-        }
-
-        const stageId = deps.newId();
-        let receipt: Awaited<ReturnType<HostIntake["stage"]>>;
+        let pendingStage: string | undefined;
         try {
-          receipt = await host.stage({ source: source.ref, stageId });
+          assertOpen("added to");
+          if (batchBytes + source.byteLength > deps.limits.maxBatchBytes) {
+            throw createPrologueError(
+              "RESOURCE_LIMIT_EXCEEDED",
+              "Adding that file would pass this batch's total byte limit.",
+            );
+          }
+
+          const stageId = deps.newId();
+          pendingStage = stageId;
+          const receipt = await host.stage({ source: source.ref, stageId });
+          assertOpen("added to");
+          const item: IntakeItem = {
+            ref: deps.store.adoptHostBytes(
+              {
+                stageId,
+                byteLength: receipt.byteLength,
+                digest: receipt.digest,
+                label: label ?? path,
+                mediaType: receipt.mediaType,
+              },
+              // 读回也走 Host。**这是唯一一条能拿到字节的路，而且它是有界的。**
+              (offset, length) => host.read({ stageId, offset, length }),
+              // 作废也走 Host：先废这一条的密钥，再删文件。
+              async () => {
+                const target = { stageIds: [stageId], sources: [source.ref] };
+                if (publicationRequested) await host.destroy(target);
+                else await host.discard(target);
+              },
+            ),
+            byteLength: receipt.byteLength,
+            digest: receipt.digest,
+            label: label ?? path,
+            mediaType: receipt.mediaType,
+          };
+          Object.freeze(item.ref);
+          stageIds.push(stageId);
+          batchBytes += receipt.byteLength;
+          items.push(Object.freeze(item));
+          return item;
         } catch (error) {
-          /*
-           * **这一份没进暂存，就不进这批的发布名单。** 以前它的 stageId 先记进名单，
-           * Host 发布时找不到这一份，整批一个都发不出去——第十份坏文件毁了前九份。
-           * 万一 Host 留了半截，顺手丢掉；丢不掉也不改这一次的失败原因。
-           */
-          await host.discard({ stageIds: [stageId] }).catch(() => {});
+          // Only this add owns the source. Other batches may be staging concurrently.
+          abandoned.push({ source: source.ref, stageId: pendingStage });
+          await discardAbandoned();
           throw error;
         }
-        // 暂存已经在 Host 里了：先记进名单，取消时才丢得掉它。
-        stageIds.push(stageId);
-        assertOpen("added to");
-        batchBytes += receipt.byteLength;
-        const item: IntakeItem = {
-          ref: deps.store.adoptHostBytes(
-            {
-              stageId,
-              byteLength: receipt.byteLength,
-              digest: receipt.digest,
-              label: label ?? path,
-              mediaType: receipt.mediaType,
-            },
-            // 读回也走 Host。**这是唯一一条能拿到字节的路，而且它是有界的。**
-            (offset, length) => host.read({ stageId, offset, length }),
-            // 作废也走 Host：先废这一条的密钥，再删文件。
-            async () => {
-              await host.destroy({ stageIds: [stageId] });
-            },
-          ),
-          byteLength: receipt.byteLength,
-          digest: receipt.digest,
-          label: label ?? path,
-          mediaType: receipt.mediaType,
-        };
-        items.push(item);
-        return item;
       });
     },
 
     async publish(): Promise<readonly ResourceHandle[]> {
       return perform("published", async () => {
+        if (abandoned.length) {
+          await discardAbandoned();
+          assertOpen("published");
+        }
         if (items.length === 0) {
           throw createPrologueError("RESOURCE_BATCH_FAILED", "There is nothing in this batch to publish.");
         }
         // Host 那边是整批原子的。它失败了这里就一个都不标已发布。
+        const sweep = deps.prepareCapacity?.(batchBytes);
+        if (sweep) {
+          await sweep;
+          assertOpen("published");
+        }
         assertCapacity();
         try {
+          publicationRequested = true;
           await host.publish({ stageIds });
           assertOpen("published");
           // Another batch or a memory-backed resource may have consumed capacity during Host I/O.
           assertCapacity();
           const handles = deps.store.publishHostBatch(items.map(item => item.ref));
           state = "published";
-          return handles;
+          return handles.map(handle => ({ ...handle, ref: { ...handle.ref } }));
         } catch (error) {
           state = "cancelled";
           await discard();

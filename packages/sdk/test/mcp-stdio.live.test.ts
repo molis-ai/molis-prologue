@@ -49,14 +49,13 @@ async function ready(): Promise<{
   const port: McpProcessPort = {
     openInteractive: (request) =>
       mutator.openInteractive(
-        {
+        mutator.prepareCommand({
           executable: request.executable,
           argv: [...request.argv],
           cwd: request.cwd,
           envAllowlist: [...request.envAllowlist],
           timeoutMs: request.timeoutMs,
-          fingerprint: `mcp:${request.executable}:${request.argv.join(" ")}`,
-        } as never,
+        }),
         now,
       ),
     writeInteractive: (input) => mutator.writeInteractive(input, now),

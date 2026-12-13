@@ -1,9 +1,9 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  createRuntime,
   runQuery,
   type DataSourceDriver,
   type ModelEvent,
@@ -121,7 +121,7 @@ describe("F-04: EffectChain per-run fingerprint isolation", () => {
   it("Run B preparing the same fingerprint never overwrites or hides Run A's pending/reconcile-required effect across restarts", async () => {
     const storageRoot = makeTempDir("prologue-f04-");
     const host1 = createNodeHost({ storageRoot });
-    const rt1 = await createRuntime({
+    const rt1 = await openForInspection({
       app: APP,
       host: host1,
       posture: { sandbox: "workspace-write" },
@@ -136,23 +136,23 @@ describe("F-04: EffectChain per-run fingerprint isolation", () => {
     const subject = { what: "tool" as const, name: "deploy.release", input: '{"env":"prod"}' };
 
     // Run A prepares fp -> awaiting-approval
-    const runA = await rt1.effects.prepare(
+    const runA = await effectOwner(rt1).prepare(
       { kind: "external_send", subject, summary: "run A deploy", inputFingerprint: fp, origin: { session: "s1", run: "run-A" } },
       now,
     );
     expect(runA.state).toBe("awaiting-approval");
 
     // Run B prepares the SAME fp -> gets its own distinct effect, then gets denied
-    const runB = await rt1.effects.prepare(
+    const runB = await effectOwner(rt1).prepare(
       { kind: "external_send", subject, summary: "run B deploy", inputFingerprint: fp, origin: { session: "s1", run: "run-B" } },
       now,
     );
     expect(runB.ref.id).not.toBe(runA.ref.id);
-    await rt1.effects.pendings.answer(runB.pending!.ref, { kind: "effect-approval", answer: "deny" }, now);
+    await rt1.effects.answer(runB.pending!.ref, { kind: "effect-approval", answer: "deny" });
     expect(rt1.effects.get(runB.ref)?.state).toBe("denied");
 
     // Run A re-preparing fp still reuses Run A's entry, NOT Run B's denied entry
-    const runAAgain = await rt1.effects.prepare(
+    const runAAgain = await effectOwner(rt1).prepare(
       { kind: "external_send", subject, summary: "run A deploy", inputFingerprint: fp, origin: { session: "s1", run: "run-A" } },
       now,
     );
@@ -163,10 +163,10 @@ describe("F-04: EffectChain per-run fingerprint isolation", () => {
     expect(rt1.effects.find(fp)?.ref.id).toBe(runA.ref.id);
 
     // Approve Run A and force reconcile-required
-    await rt1.effects.pendings.answer(runA.pending!.ref, { kind: "effect-approval", answer: "allow" }, now);
+    await rt1.effects.answer(runA.pending!.ref, { kind: "effect-approval", answer: "allow" });
     const uncertain = Object.assign(new Error("receipt lost"), { code: "EFFECT_RECONCILE_REQUIRED" });
     await expect(
-      rt1.effects.dispatch(runA.ref, {
+      effectOwner(rt1).dispatch(runA.ref, {
         recheck: () => true,
         run: async () => {
           throw uncertain;
@@ -176,7 +176,7 @@ describe("F-04: EffectChain per-run fingerprint isolation", () => {
     expect(rt1.effects.get(runA.ref)?.state).toBe("reconcile-required");
 
     // Run C prepares same fp -> distinct awaiting-approval entry, yet find(fp) MUST still surface Run A's reconcile-required
-    const runC = await rt1.effects.prepare(
+    const runC = await effectOwner(rt1).prepare(
       { kind: "external_send", subject, summary: "run C deploy", inputFingerprint: fp, origin: { session: "s1", run: "run-C" } },
       now,
     );
@@ -190,7 +190,7 @@ describe("F-04: EffectChain per-run fingerprint isolation", () => {
     cleanups.pop();
 
     const host2 = createNodeHost({ storageRoot });
-    const rt2 = await createRuntime({
+    const rt2 = await openForInspection({
       app: APP,
       host: host2,
       posture: { sandbox: "workspace-write" },
@@ -212,7 +212,7 @@ describe("F-08: SQL scanner fixes 3 false positives while keeping bypasses close
   let dsSeq = 0;
 
   async function makeDataBench(dialect: "postgres" | "mysql") {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       rules: DATA_SOURCE_DEFAULT_RULES,
@@ -241,7 +241,7 @@ describe("F-08: SQL scanner fixes 3 false positives while keeping bypasses close
       runtime,
       source,
       fingerprint,
-      deps: { registry, chain: runtime.effects, store: runtime.resources },
+      deps: { registry, chain: effectOwner(runtime), store: runtime.resources },
       queryDeps: { registry, store: runtime.resources, newId: () => `q-${(dsSeq += 1)}`, now: async () => now.wallTimeMs },
       now,
     };
@@ -359,7 +359,7 @@ describe("F-08: SQL scanner fixes 3 false positives while keeping bypasses close
 // ---------------------------------------------------------------------------
 describe("F-09: post-commit publishBlock failure in data-source mutation", () => {
   it("completes cleanly without EFFECT_RECONCILE_REQUIRED when driver.mutate already committed and only publishBlock fails", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       rules: DATA_SOURCE_DEFAULT_RULES,
@@ -397,17 +397,13 @@ describe("F-09: post-commit publishBlock failure in data-source mutation", () =>
 
     const now = await runtime.readClock();
     const { fingerprint } = await registry.inspect({ ref: source.ref });
-    const deps = { registry, chain: runtime.effects, store: runtime.resources };
+    const deps = { registry, chain: effectOwner(runtime), store: runtime.resources };
     const prepared = await prepareMutation(
       deps,
       { ref: source.ref, fingerprint, statement: "UPDATE orders SET state = 'done' WHERE id = 1 RETURNING id, state", params: [], maxRows: 100 },
       now,
     );
-    await runtime.effects.pendings.answer(
-      prepared.effect.pending!.ref,
-      { kind: "effect-approval", answer: "allow" },
-      now,
-    );
+    await runtime.effects.answer(prepared.effect.pending!.ref, { kind: "effect-approval", answer: "allow" });
 
     const outcome = await runMutation(deps, prepared.effect.ref);
     expect(mutateCalls).toBe(1);
@@ -437,7 +433,7 @@ describe("F-10: memory mutateBatch avoids redundant storage reads and authorize 
     };
 
     const fixture = memoryFixture(APP.appId, [OWNER], ["write", "read"]);
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: rawHost,
       config: fixture.config,
@@ -487,7 +483,7 @@ describe("F-10: memory mutateBatch avoids redundant storage reads and authorize 
     });
     const otherHost = withoutObservations(createNodeHost({ storageRoot }));
     const otherFixture = memoryFixture(APP.appId, [OWNER], ["write", "read"]);
-    const otherRt = await createRuntime({
+    const otherRt = await openForInspection({
       app: APP,
       host: otherHost,
       config: otherFixture.config,
@@ -497,7 +493,7 @@ describe("F-10: memory mutateBatch avoids redundant storage reads and authorize 
       await otherRt.shutdown();
       await otherHost.closeStorage();
     });
-    await otherRt.memory.hydrate([OWNER]);
+    await otherRt.memory.listScopes({ scopes: [OWNER] });
     await otherRt.memory.update(written[0]!.ref, { text: "external-winner" }, { expectedVersion: 2, operationId: "ext-1" });
 
     const staleBatch = await runtime.memory.mutateBatch({ preview: stalePreview });
@@ -510,7 +506,7 @@ describe("F-10: memory mutateBatch avoids redundant storage reads and authorize 
 // ---------------------------------------------------------------------------
 describe("OB-P1-10 tail: UI surface recheck normalization and post-perform picture failure", () => {
   it("normalizes browser surface scope on recheck for gated observe and perform", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       posture: { sandbox: "workspace-write" },
@@ -549,11 +545,7 @@ describe("OB-P1-10 tail: UI surface recheck normalization and post-perform pictu
       nowMs: now.wallTimeMs,
       gate: {
         awaitApproval: async (asked, at) => {
-          await runtime.effects.pendings.answer(
-            asked.pending!.ref,
-            { kind: "effect-approval", answer: "allow" },
-            at,
-          );
+          await runtime.effects.answer(asked.pending!.ref, { kind: "effect-approval", answer: "allow" });
           return runtime.effects.get(asked.ref)!;
         },
       },
@@ -578,7 +570,7 @@ describe("OB-P1-10 tail: UI surface recheck normalization and post-perform pictu
   });
 
   it("reports actions: 1 when surface.perform already ran and post-action picture validation fails", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       posture: { sandbox: "workspace-write" },
@@ -637,7 +629,7 @@ describe("AC-03 / TS-30: disabled slots fail cleanly across all entrypoints with
       return origPrepare(input);
     };
 
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host,
       preset: "local-agent",
@@ -701,7 +693,7 @@ describe("AC-03 / TS-30: disabled slots fail cleanly across all entrypoints with
   });
 
   it("disabled tool-executor blocks createToolInvoker and createSystemToolRunner", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       preset: "local-agent",
@@ -722,7 +714,7 @@ describe("AC-03 / TS-30: disabled slots fail cleanly across all entrypoints with
       toolCallTurn("c1", "dispatch-subagent", { prompt: "help", summary: "child" }),
       sayTurn("finished without child"),
     ];
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({ network: { model: true }, script: { turns } }),
       preset: "local-agent",
@@ -809,7 +801,7 @@ describe("AC-04: ScenarioPack config blocks runtime-only keys, clamps numerics, 
   });
 
   it("strips runtime-only keys and clamps invalid numeric values in ScenarioPack.config with diagnostics while honoring App > Pack > Default", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({ network: { model: true }, script: { turns: [sayTurn("ok")] } }),
       preset: "local-agent",
@@ -896,7 +888,7 @@ describe("AC-06: discoverSkillsIn does not pollute read-before-edit observation"
     );
 
     const host = createNodeHost({ storageRoot });
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host,
       preset: "local-agent",
@@ -942,7 +934,7 @@ describe("AC-08: unconfigured media/search system tools are not exposed as avail
       return origPrepare(input);
     };
 
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host,
       preset: "local-agent",
@@ -1053,7 +1045,7 @@ describe("V-P1-02: webSearch routed through modelResponses", () => {
 
   it("aborts in-flight webSearch cleanly via AbortSignal and cancels Host handle", async () => {
     const hung = hangHost();
-    const runtime = await createRuntime({ app: APP, host: hung.host, network: { web: true } });
+    const runtime = await openForInspection({ app: APP, host: hung.host, network: { web: true } });
     cleanups.push(() => runtime.shutdown());
 
     const cred = await runtime.credentials.write({
@@ -1083,7 +1075,7 @@ describe("V-P1-02: webSearch routed through modelResponses", () => {
 
   it.each(["tool", "defaults"] as const)("cancels an in-flight web-search at the Host through the %s signal", async (source) => {
     const hung = hangHost();
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP, host: hung.host, preset: "local-agent", network: { web: true }, rules: ALLOW_ALL_TOOLS,
     });
     cleanups.push(() => runtime.shutdown());
@@ -1109,7 +1101,7 @@ describe("V-P1-02: webSearch routed through modelResponses", () => {
 
   it("aborts in-flight webSearch when runtime.shutdown() closes modelResponses", async () => {
     const hung = hangHost();
-    const runtime = await createRuntime({ app: APP, host: hung.host, network: { web: true } });
+    const runtime = await openForInspection({ app: APP, host: hung.host, network: { web: true } });
 
     const cred = await runtime.credentials.write({
       label: "k",
@@ -1138,7 +1130,7 @@ describe("V-P1-02: webSearch routed through modelResponses", () => {
   it("enforces bounded timeout via armBoundedTimeout and surfaces providerReason on HTTP errors", async () => {
     // Part A: bounded timeout
     const hung = hangHost();
-    const rtTimeout = await createRuntime({
+    const rtTimeout = await openForInspection({
       app: APP,
       host: hung.host,
       network: { web: true },
@@ -1168,7 +1160,7 @@ describe("V-P1-02: webSearch routed through modelResponses", () => {
       onBytes?.(new TextEncoder().encode('{"error":{"code":"invalid_api_key","message":"Incorrect API key tvly-secret-123"}}'));
       return "completed";
     };
-    const rt401 = await createRuntime({ app: APP, host: host401, network: { web: true } });
+    const rt401 = await openForInspection({ app: APP, host: host401, network: { web: true } });
     cleanups.push(() => rt401.shutdown());
     const cred2 = await rt401.credentials.write({
       label: "k",

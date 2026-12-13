@@ -297,7 +297,9 @@ export async function loadIgnoreFiles(
     } catch {
       continue;
     }
-    lines.push(...text.split("\n").filter((line) => !segments(line.trim().replace(/^!/, "")).includes("..")));
+    for (const line of text.split("\n")) {
+      if (!segments(line.trim().replace(/^!/, "")).includes("..")) lines.push(line);
+    }
   }
   return Object.freeze(lines);
 }

@@ -1,7 +1,7 @@
 import { createPrologueError, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import { snapshotMemoryContent } from "./content.js";
 import { memoryAccessTarget, type MemoryAccess } from "./access.js";
-import { assertMemoryPurge, checkMemoryCancellation, type MemoryRecord, type MemoryPurgeOptions } from "./memory-record.js";
+import { assertMemoryMutation, checkMemoryCancellation, type MemoryRecord, type MemoryPurgeOptions } from "./memory-record.js";
 import type { MemoryRecords } from "./memory-storage.js";
 import { prepareSessionPurge } from "./purge-selection.js";
 
@@ -15,10 +15,10 @@ export async function purgeMemory(records: MemoryRecords, access: MemoryAccess,
       ref = validateExactRef(snapshotMemoryContent(ref, access.contentLimits), "memory");
       if (ref.revision !== 1) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory purge needs its canonical reference.");
       options = snapshotMemoryContent(options, access.contentLimits, { signal: true });
-      assertMemoryPurge(options);
+      assertMemoryMutation(options);
       options = { ...options };
       return records.enqueueWrite(async () => {
-        assertMemoryPurge(options);
+        assertMemoryMutation(options);
         const selected = await prepareSessionPurge(access, records.input.store, ref, options);
         if (selected.absent) return { status: "already-absent" } as const;
         const current = options.identity === undefined ? await records.reread(ref)

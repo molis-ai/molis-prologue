@@ -1,7 +1,6 @@
 import { type ScopedStorage } from "../../runtime/core/index.js";
 import {
-  assertObjective,
-  type ObjectiveInput,
+  snapshotObjective,
   type ObjectiveLimits,
   type SessionObjective,
 } from "./objective.js";
@@ -25,19 +24,19 @@ export class SessionIntent {
     }
     const record = await this.deps.store.get({ kind: SESSION_KIND, id: this.seed.id });
     const held = readPersisted(record);
-    return Object.freeze((held?.rewinds ?? []).map((one) => Object.freeze({ ...one })));
+    return Object.freeze((held?.rewinds ?? []).map((one) => Object.freeze({ ...one, restored: Object.freeze([...one.restored]) })));
   };
 
-  noteRewound: Session["noteRewound"] = async (one: SessionRewind) => {
+  async noteRewound(one: SessionRewind): Promise<void> {
     this.assertActive();
     const held = await this.rewinds();
     this.deps.assertMutable?.();
     if (this.seed.ephemeral) {
-      this.ephemeralRewinds.push({ ...one });
+      this.ephemeralRewinds.push(Object.freeze({ ...one, restored: Object.freeze([...one.restored]) }));
       return;
     }
     await this.commitPersisted({ rewinds: [...held, { ...one }] });
-  };
+  }
 
   objective: Session["objective"] = async () => {
     if (this.seed.ephemeral) {
@@ -47,41 +46,46 @@ export class SessionIntent {
     const held = readPersisted(record);
     return held?.objective === undefined
       ? undefined
-      : (Object.freeze({ ...held.objective }) as unknown as SessionObjective);
+      : snapshotObjective(held.objective, this.deps.objectiveLimits);
   };
 
-  setObjective: Session["setObjective"] = async (objectiveInput: ObjectiveInput) => {
+  async setObjective(next: SessionObjective): Promise<SessionObjective> {
     this.assertActive();
-    const next = assertObjective(objectiveInput, this.deps.objectiveLimits);
     await this.noteObjective(next);
     return next;
-  };
+  }
 
-  noteObjective: Session["noteObjective"] = async (next: SessionObjective) => {
+  private async noteObjective(next: SessionObjective) {
     this.deps.assertMutable?.();
     if (this.seed.ephemeral) {
       this.ephemeralObjective = next;
       return;
     }
-    await this.commitPersisted({
-      objective: {
-        description: next.description,
-        conditions: [...next.conditions],
-        state: next.state,
-        stalledTurns: next.stalledTurns,
-        maxStalledTurns: next.maxStalledTurns,
-      },
-    });
-  };
+    await this.commitPersisted(storedObjectivePatch(next));
+  }
+
+  acceptEphemeral(before: SessionObjective, next: SessionObjective): boolean {
+    if (this.ephemeralObjective !== before) return false;
+    this.ephemeralObjective = next;
+    return true;
+  }
 
   closeObjective: Session["closeObjective"] = async () => {
     this.deps.assertMutable?.();
     const held = await this.objective();
-    if (held === undefined) {
-      // 没登记过就没什么可关。**不是错误。**
-      return;
-    }
+    if (held === undefined) return;
     await this.noteObjective(Object.freeze({ ...held, state: "closed" as const }));
   };
+}
 
+export function storedObjectivePatch(next: SessionObjective): Partial<Persisted> {
+  return {
+    objective: {
+      description: next.description,
+      conditions: [...next.conditions],
+      state: next.state,
+      stalledTurns: next.stalledTurns,
+      maxStalledTurns: next.maxStalledTurns,
+    },
+  };
 }

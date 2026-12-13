@@ -129,7 +129,7 @@ describe("✅ 打断：真实 HTTP 流上，同 Run 继续，取消优先", () =
     await waitFor(() => events.find((e) => e.type === "text-delta" && e.text.includes("go this half")), "the half sentence to arrive");
     const runId = run.ref.id;
 
-    await control.steer({ text: "go the other way", interrupt: true });
+    await control.steer({ text: "go the other way", mode: "interrupt" });
     await waitFor(() => events.find(isTerminal), "the run to end");
 
     expect(events.at(-1)?.type).toBe("completed");

@@ -51,7 +51,7 @@ export interface LineageGraph {
    * （往上走报 `originDeleted`），但永远装不成原件。
    */
   revoke(ref: ExactRef<"resource">): void;
-  walk(ref: ExactRef<"resource">): LineageWalk;
+  walk(ref: ExactRef<"resource">, expired?: (id: string) => boolean): LineageWalk;
   /**
    * 派出前核对：这份资源能不能以 `as` 这个身份被用。
    *
@@ -113,7 +113,7 @@ export function createLineageGraph(): LineageGraph {
       }
     },
 
-    walk(ref): LineageWalk {
+    walk(ref, expired): LineageWalk {
       const chain: LineageNode[] = [];
       const seen = new Set<string>();
       let at: ExactRef<"resource"> | undefined = ref;
@@ -124,7 +124,7 @@ export function createLineageGraph(): LineageGraph {
         }
         seen.add(at.id);
         const held = nodes.get(at.id);
-        if (held === undefined || held.revoked) {
+        if (held === undefined || held.revoked || expired?.(at.id)) {
           // 断在这里：要么从没登记，要么被撤了。断在上游就是原件那一头没了。
           return chain.length > 0
             ? { chain, rootedInOriginal: false, brokenAt: at, originDeleted: true }

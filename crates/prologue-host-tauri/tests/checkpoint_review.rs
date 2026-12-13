@@ -225,3 +225,48 @@ fn include_contents_without_max_bytes_is_not_reviewable() {
 
     fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn binary_review_verifies_both_files_and_restores_exact_bytes() {
+    let dir = temp_dir("bytes");
+    let initial = [0, 255, 17];
+    let path = dir.join("item.bin");
+    fs::write(&path, initial).unwrap();
+    let mutation = Mutation::new();
+    let receipt = mutation
+        .change_path(&dir, &path, "item.bin", None, None, None)
+        .unwrap();
+    let id = &receipt.checkpoint_id;
+    let preview = mutation
+        .preview_rewind(&dir, id, |path| Ok(dir.join(path)))
+        .unwrap();
+    let sides = preview.files[0].byte_lengths.as_ref().unwrap();
+    assert_eq!(sides.current, None);
+    assert_eq!(sides.restored, Some(3));
+    assert!(preview.files[0].contents.is_none());
+    fs::write(&path, []).unwrap();
+    let err = mutation
+        .rewind(&dir, id, Some(&preview.fingerprint), |path| {
+            Ok(dir.join(path))
+        })
+        .unwrap_err();
+    assert_eq!(err.code(), "CHECKPOINT_STALE");
+    assert!(fs::read(&path).unwrap().is_empty());
+    let fresh = mutation
+        .preview_rewind(&dir, id, |path| Ok(dir.join(path)))
+        .unwrap();
+    assert_eq!(
+        fresh.files[0].byte_lengths.as_ref().unwrap().current,
+        Some(0)
+    );
+    mutation
+        .rewind(
+            &dir,
+            id,
+            Some(&fresh.fingerprint),
+            |path| Ok(dir.join(path)),
+        )
+        .unwrap();
+    assert_eq!(fs::read(&path).unwrap(), initial);
+    fs::remove_dir_all(dir).unwrap();
+}

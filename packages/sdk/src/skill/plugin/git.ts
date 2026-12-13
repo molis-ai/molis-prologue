@@ -1,6 +1,7 @@
-import { createPrologueError, redactPublicText, type ExactRef } from "../../kernel/core/index.js";
-import type { WorkspaceEntry } from "../../host/core/index.js";
-import type { FetchedPackage, SkillFetcher, SkillSource } from "../core/index.js";
+import { newInstanceId } from "../../runtime/core/index.js";
+import { createPrologueError, isPrologueError, redactPublicText, type ExactRef } from "../../kernel/core/index.js";
+import { normalizeRelativePath, type WorkspaceEntry } from "../../host/core/index.js";
+import { assertInstallActive, assertSkillSource, installLimits, type FetchedPackage, type SkillFetcher, type SkillSource } from "../core/index.js";
 import { assertGitTargetPublic, type GitEgress } from "./git-target.js";
 
 /**
@@ -23,6 +24,7 @@ export interface SkillFetchPort {
     readonly argv: readonly string[];
     readonly cwd: string;
     readonly envAllowlist: readonly string[];
+    readonly commandId?: string;
     readonly timeoutMs: number;
   }): Promise<{
     readonly exitCode: number | undefined;
@@ -30,6 +32,7 @@ export interface SkillFetchPort {
     readonly stderr: string;
     readonly timedOut: boolean;
   }>;
+  cancelCommand?(commandId: string): Promise<boolean>;
   listDir(input: {
     readonly rootRef: ExactRef<"authorized-root">;
     readonly path: string;
@@ -37,7 +40,8 @@ export interface SkillFetchPort {
   readFile(input: {
     readonly rootRef: ExactRef<"authorized-root">;
     readonly path: string;
-  }): Promise<{ readonly path: string; readonly text: string }>;
+    readonly maxBytes?: number;
+  }): Promise<{ readonly path: string; readonly text: string; readonly range?: { readonly truncated: boolean } }>;
 }
 
 /**
@@ -93,14 +97,6 @@ const PRIVATE_REPO_HINT =
   "Private skill repositories must be fetched over HTTPS with a credential the app provides; SSH-agent authentication is not supported.";
 
 /**
- * 一份包最深挖到几层。
- *
- * 不是为了防谁——是因为**没有底的递归会把一个符号链接环走成死循环**，
- * 而那看起来和「取包很慢」一模一样。
- */
-const MAX_DEPTH = 8;
-
-/**
  * 每一条 git 命令都带：仓库自带 hook、fsmonitor、符号链接、子模块和 LFS
  * 过滤器都不跑；传输只开 https / ssh，本地路径（`file`）只在人点名的那
  * 一层可用（`user`：子模块之类引出的不算），`ext::` / `foo::addr` 这类会
@@ -129,23 +125,12 @@ const SAFE_GIT_FLAGS: readonly string[] = Object.freeze([
   "-c", "http.followRedirects=false",
 ]);
 
-function assertSafeGitSource(repository: string, subdirectory: string | undefined): void {
-  const repo = repository.trim();
-  if (repo.length === 0 || repo.startsWith("-") || /[\0\r\n]/.test(repo) || /^(?:ext|fd|remote)::/i.test(repo)) {
-    throw createPrologueError("SKILL_FETCH_FAILED", "That git repository specifier is not allowed.");
-  }
-  if (subdirectory !== undefined) {
-    if (
-      subdirectory.trim().length === 0 ||
-      subdirectory.startsWith("/") ||
-      subdirectory.startsWith("\\") ||
-      subdirectory.includes("\\") ||
-      subdirectory.includes("\0") ||
-      (subdirectory.length >= 2 && subdirectory[1] === ":") ||
-      subdirectory.split("/").some((part) => part === "" || part === "." || part === ".." || part.toLowerCase() === ".git")
-    ) {
-      throw createPrologueError("SKILL_FETCH_FAILED", "That skill subdirectory is invalid.");
-    }
+function stagingPath(directory: string): string | undefined {
+  try {
+    const path = normalizeRelativePath(directory);
+    return path === "." || path.includes("\0") ? undefined : path;
+  } catch {
+    return undefined;
   }
 }
 
@@ -153,42 +138,65 @@ async function collect(
   port: SkillFetchPort,
   rootRef: ExactRef<"authorized-root">,
   at: string,
-  base: string,
-  limits: { readonly maxFiles: number; readonly maxBytes: number },
-  into: { path: string; text: string }[],
-  depth: number,
-  bytes: { total: number },
-): Promise<void> {
-  if (depth > MAX_DEPTH) {
-    throw createPrologueError("SKILL_PACKAGE_TOO_LARGE", `That package nests deeper than ${MAX_DEPTH} directories.`);
+  signal: AbortSignal | undefined,
+  limits: Parameters<SkillFetcher>[1],
+  exclude?: string,
+): Promise<FetchedPackage> {
+  const base = normalizeRelativePath(at, "read");
+  if (exclude && (base === exclude || base.startsWith(exclude + "/"))) {
+    throw createPrologueError("SKILL_FETCH_FAILED", "A directory source cannot use the Git staging directory.");
   }
-  const { entries } = await port.listDir({ rootRef, path: at });
-  for (const entry of entries) {
-    const name = entry.path.slice(entry.path.lastIndexOf("/") + 1);
-    if (name.toLowerCase() === ".git") {
+  const prefix = base === "." ? "" : base + "/";
+  const pending: WorkspaceEntry[] = [{ path: base, kind: "dir" }];
+  const files: { path: string; text: string }[] = [];
+  const encoder = limits.maxBytes === Infinity ? undefined : new TextEncoder();
+  let bytes = 0;
+  while (pending.length) {
+    assertInstallActive(signal);
+    const { path, kind } = pending.pop()!;
+    if (kind === "dir") {
+      const { entries } = await port.listDir({ rootRef, path });
+      assertInstallActive(signal);
+      const children = new Set<string>();
+      // Only unique, canonical, direct children can advance the traversal.
+      // Host order remains depth first without a fixed nesting limit.
+      for (let i = entries.length - 1; i >= 0; i--) {
+        const entry = entries[i]!;
+        const slash = entry.path.lastIndexOf("/");
+        const parent = slash < 0 ? "." : entry.path.slice(0, slash);
+        const name = entry.path.slice(slash + 1);
+        if (name.toLowerCase() === ".git" || entry.path === exclude) continue;
+        if (parent !== path || name === "." || normalizeRelativePath(entry.path, "read") !== entry.path ||
+            children.has(name) || (entry.kind !== "file" && entry.kind !== "dir")) {
+          throw createPrologueError("SKILL_FETCH_FAILED", "Invalid child in the skill directory listing.");
+        }
+        children.add(name);
+        pending.push({ path: entry.path, kind: entry.kind });
+      }
       continue;
     }
-    const here = base === "" ? entry.path : entry.path.slice(base.length + 1);
-    if (entry.kind === "dir") {
-      await collect(port, rootRef, entry.path, base, limits, into, depth + 1, bytes);
-      continue;
+    if (files.length >= limits.maxFiles) {
+      throw createPrologueError("SKILL_PACKAGE_TOO_LARGE", `That package has more than ${limits.maxFiles} files.`);
     }
-    if (into.length >= limits.maxFiles) {
-      throw createPrologueError(
-        "SKILL_PACKAGE_TOO_LARGE",
-        `That package has more than ${limits.maxFiles} files.`,
-      );
+    let file;
+    try {
+      file = await port.readFile({ rootRef, path, ...(encoder && { maxBytes: limits.maxBytes - bytes }) });
+    } catch (error) {
+      if (encoder && isPrologueError(error) && error.code === "WORKSPACE_TOO_LARGE") {
+        throw createPrologueError("SKILL_PACKAGE_TOO_LARGE", "The file exceeds the remaining package budget.");
+      }
+      throw error;
     }
-    const file = await port.readFile({ rootRef, path: entry.path });
-    bytes.total += new TextEncoder().encode(file.text).byteLength;
-    if (bytes.total > limits.maxBytes) {
-      throw createPrologueError(
-        "SKILL_PACKAGE_TOO_LARGE",
-        `That package is larger than ${limits.maxBytes} bytes.`,
-      );
+    assertInstallActive(signal);
+    if (file.path !== path || file.range?.truncated) {
+      throw createPrologueError("SKILL_FETCH_FAILED", "A package read did not return the complete selected file.");
     }
-    into.push({ path: here, text: file.text });
+    if (encoder && (bytes += encoder.encode(file.text).byteLength) > limits.maxBytes) {
+      throw createPrologueError("SKILL_PACKAGE_TOO_LARGE", `That package is larger than ${limits.maxBytes} bytes.`);
+    }
+    files.push({ path: path.slice(prefix.length), text: file.text });
   }
+  return { files: Object.freeze(files) };
 }
 
 export function createGitSkillFetcher(input: {
@@ -207,44 +215,73 @@ export function createGitSkillFetcher(input: {
    * 只传 App 自己选定的本机路径；绝不转发从不可信处拿到的本机路径（目录
    * 列表、场景包声明、模型输出）。需要按授权根读的，用 `kind: "directory"`。
    */
+  const { port, stagingDir, egress } = input;
+  const into = stagingPath(stagingDir);
+  const workRoot = Object.freeze({ ...input.workRoot });
   const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   /** 同一取包器的暂存目录串行复用，避免并发拉取互相污染 `stagingDir`。 */
   let stagingTail: Promise<void> = Promise.resolve();
-  const seriallyInStaging = async <T>(work: () => Promise<T>): Promise<T> => {
+  const seriallyInStaging = async <T>(signal: AbortSignal | undefined, work: () => Promise<T>): Promise<T> => {
+    assertInstallActive(signal);
     const prev = stagingTail;
     let release!: () => void;
-    stagingTail = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    await prev;
+    const done = new Promise<void>(resolve => { release = resolve; });
+    // Cancelling a waiter releases its own place only. Later entries still
+    // wait for the previous owner of the staging directory to finish.
+    stagingTail = prev.then(() => done);
     try {
+      if (signal) {
+        let wake!: () => void;
+        const aborted = new Promise<void>(resolve => { wake = resolve; });
+        signal.addEventListener("abort", wake, { once: true });
+        try { await Promise.race([prev, aborted]); }
+        finally { signal.removeEventListener("abort", wake); }
+        assertInstallActive(signal);
+      } else await prev;
       return await work();
     } finally {
       release();
     }
   };
-  return async (source: SkillSource, limits): Promise<FetchedPackage> => {
-    const files: { path: string; text: string }[] = [];
-    const bytes = { total: 0 };
+  return async (selected: SkillSource, requested, signal): Promise<FetchedPackage> => {
+    assertInstallActive(signal);
+    const source = { ...selected };
+    const limits = installLimits(requested);
     if (source.kind === "directory") {
-      await collect(input.port, input.workRoot, source.path, source.path, limits, files, 0, bytes);
+      assertSkillSource(source);
+      return collect(port, workRoot, source.path, signal, limits, into);
     } else {
-      assertSafeGitSource(source.repository, source.subdirectory);
+      if (!into) throw createPrologueError("SKILL_FETCH_FAILED", "Git staging needs a dedicated subdirectory.");
+      try { assertSkillSource(source); }
+      catch { throw createPrologueError("SKILL_FETCH_FAILED", "The Git source is not allowed."); }
       // 地址不过闸就一次 git 都不起，也就没有一段连接错误可回显。
-      await assertGitTargetPublic(source.repository, input.egress);
-      await seriallyInStaging(async () => {
-        const into = input.stagingDir.replace(/\/+$/, "") || ".";
+      await assertGitTargetPublic(source.repository, egress);
+      return seriallyInStaging(signal, async () => {
         const resetDir = `${into}/.prologue-reset`;
         const dotGit = `${into}/.git`;
-        const git = (argv: readonly string[], cwd: string) =>
-          input.port.runCommand({
-            rootRef: input.workRoot,
-            executable: "git",
-            argv: [...SAFE_GIT_FLAGS, ...argv],
-            cwd,
-            envAllowlist: GIT_ENV,
-            timeoutMs,
-          });
+        const git = async (argv: readonly string[], cwd: string) => {
+          assertInstallActive(signal);
+          const commandId = signal && port.cancelCommand ? newInstanceId() : undefined;
+          const cancel = () => {
+            if (commandId) void port.cancelCommand?.(commandId).catch(() => undefined);
+          };
+          if (commandId) signal?.addEventListener("abort", cancel, { once: true });
+          try {
+            const receipt = await port.runCommand({
+              rootRef: workRoot,
+              executable: "git",
+              argv: [...SAFE_GIT_FLAGS, ...argv],
+              cwd,
+              envAllowlist: GIT_ENV,
+              timeoutMs,
+              ...(commandId && { commandId }),
+            });
+            assertInstallActive(signal);
+            return receipt;
+          } finally {
+            signal?.removeEventListener("abort", cancel);
+          }
+        };
         // 每次拉取前彻底清空旧 `.git`（含 objects / promisor 配置 / 残留 .lock）与工作树，杜绝 Repo A 污染 Repo B。
         assertOk(await git(["init", "--bare", "--quiet", "--", resetDir], "."), "preparing staging reset");
         const wipeGit = await git([`--git-dir=${resetDir}`, `--work-tree=${dotGit}`, "clean", "-ffdx", "--quiet"], ".");
@@ -282,9 +319,8 @@ export function createGitSkillFetcher(input: {
         assertOk(await git(["checkout", "--quiet", "--force", checkout], into), "checking out that ref");
         assertOk(await git(["clean", "-ffdx", "--quiet"], into), "cleaning the staging directory");
         const from = source.subdirectory === undefined ? into : `${into}/${source.subdirectory}`;
-        await collect(input.port, input.workRoot, from, from, limits, files, 0, bytes);
+        return collect(port, workRoot, from, signal, limits);
       });
     }
-    return { files: Object.freeze(files) };
   };
 }

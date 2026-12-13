@@ -1,6 +1,11 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { createNodeHost } from "../src/node.js";
+import { onTestFinished } from "vitest";
 import { describe, expect, it, vi } from "vitest";
 import {
-  createRuntime,
   type EffectProposal,
   type ModelEvent,
   type PermissionAnswer,
@@ -53,7 +58,7 @@ const covering = (grantId: string, match: RuleMatcher): PermissionAnswer =>
   ({ outcome: "candidates", candidates: [{ grantId, via: "persistent_grant", coverage: { match } }] });
 
 async function runtimeWith(host: ReturnType<typeof createMemoryHost>, port: PermissionPort, rules: readonly PolicyRule[] = []) {
-  return createRuntime({ app: APP, host, posture: { sandbox: "workspace-write" }, rules, permissions: { port, identity: WHO } });
+  return openForInspection({ app: APP, host, posture: { sandbox: "workspace-write" }, rules, permissions: { port, identity: WHO } });
 }
 
 let fingerprints = 0;
@@ -70,7 +75,7 @@ const ASK_GIT: PolicyRule[] = [{ source: "user", effect: "ask", match: GIT }];
 /** Dispatch with a target that counts how often it really ran; the refusal (if any) comes back instead of throwing. */
 async function dispatchCounting(runtime: Awaited<ReturnType<typeof runtimeWith>>, ref: Parameters<typeof runtime.effects.dispatch>[0]) {
   let runs = 0;
-  const error = await runtime.effects.dispatch(ref, { recheck: () => true, run: async () => { runs += 1; } })
+  const error = await effectOwner(runtime).dispatch(ref, { recheck: () => true, run: async () => { runs += 1; } })
     .then(() => undefined, (failure: { readonly code?: string }) => failure);
   return { runs, code: error?.code };
 }
@@ -89,8 +94,8 @@ describe("App permission port: revocation", () => {
     const app = fakePort((check) => check.target.what === "command" && check.target.argv[1] === "push" ? covering("g-1", GIT) : covering("g-2", GIT));
     const runtime = await runtimeWith(createMemoryHost(), app.port);
     const now = await runtime.readClock();
-    const revoked = await runtime.effects.prepare(propose("exec", GIT_PUSH), now);
-    const other = await runtime.effects.prepare(propose("exec", { what: "command", executable: "git", argv: ["fetch"] }), now);
+    const revoked = await effectOwner(runtime).prepare(propose("exec", GIT_PUSH), now);
+    const other = await effectOwner(runtime).prepare(propose("exec", { what: "command", executable: "git", argv: ["fetch"] }), now);
     expect(revoked).toMatchObject({ state: "authorized", grantId: "g-1" });
     expect(other).toMatchObject({ state: "authorized", grantId: "g-2" });
 
@@ -109,7 +114,7 @@ describe("App permission port: revocation", () => {
     const done = { frames: [`data: ${JSON.stringify({ type: "content_block_delta", delta: { type: "text_delta", text: "done" } })}\n`, 'data: {"type":"message_stop"}\n'] };
     const host = createMemoryHost({ network: { model: true }, script: { turns: [tool, done] } });
     const app = fakePort((check) => check.target.what === "tool" ? covering("g-tool", { what: "tool", name: "slow" }) : undefined);
-    const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" },
+    const runtime = await openForInspection({ app: APP, host, preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" },
       rules: [{ source: "user", effect: "ask", match: { what: "tool" } }], permissions: { port: app.port, identity: WHO } });
     runtime.tools.register({ name: "slow", description: "takes a while", parameters: { type: "object", properties: {}, additionalProperties: true },
       effectKind: "local_write", timeoutMs: 30_000, idempotent: true });
@@ -146,13 +151,31 @@ describe("App permission port: revocation", () => {
     }
   }, 20_000);
 
+  it("an offline change to a remembered App grant cannot be skipped by dispatching the original ref", async () => {
+    const host = createMemoryHost();
+    const first = await runtimeWith(host, fakePort().port, ASK_GIT);
+    const request = propose("exec", GIT_PUSH);
+    const approved = await first.effects.submit(request);
+    await first.effects.answer(approved.pending!.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "user" } });
+    expect(first.effects.get(approved.ref)).toMatchObject({ state: "authorized", grantId: "grant-1" });
+    await first.shutdown();
+    const second = await runtimeWith(host, fakePort().port, ASK_GIT);
+    try {
+      let count = 0;
+      await expect(second.effects.dispatch(approved.ref, { recheck: () => true, run: async () => { count++; } }))
+        .rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
+      expect(count).toBe(0);
+      expect((await second.effects.submit(approved.proposal)).state).toBe("awaiting-approval");
+    } finally { await second.shutdown(); }
+  });
+
   it("after a restart, a revocation still finds the grantId the App returned for 'allow and remember'", async () => {
     const host = createMemoryHost();
     const before = fakePort();
     const first = await runtimeWith(host, before.port, ASK_GIT);
     const now = await first.readClock();
-    const effect = await first.effects.prepare(propose("exec", GIT_PUSH), now);
-    await first.effects.pendings.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "user" } }, now);
+    const effect = await effectOwner(first).prepare(propose("exec", GIT_PUSH), now);
+    await first.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "user" } });
     await vi.waitFor(() => expect(first.effects.get(effect.ref)?.grantId).toBe("grant-1"));
 
     // A new Runtime on the same Host: the grantId came back from storage with the effect.
@@ -171,15 +194,15 @@ describe("App permission port: revocation", () => {
     const before = fakePort(() => covering("g-1", GIT));
     const first = await runtimeWith(host, before.port);
     const now = await first.readClock();
-    const one = await first.effects.prepare(propose("exec", GIT_PUSH), now);
-    const two = await first.effects.prepare(propose("exec", GIT_PUSH), now);
+    const one = await effectOwner(first).prepare(propose("exec", GIT_PUSH), now);
+    const two = await effectOwner(first).prepare(propose("exec", GIT_PUSH), now);
     expect([one.grantId, two.grantId]).toEqual(["g-1", "g-1"]);
 
     // Restart, with an App that now answers more widely (a direct allow).
     const after = fakePort(() => ({ outcome: "allow", via: "scope_default" }));
     const second = await runtimeWith(host, after.port);
     await second.restorePendings();
-    expect((await second.effects.prepare(propose("exec", GIT_PUSH), await second.readClock())).decision).toMatchObject({ outcome: "allow", via: "scope_default" });
+    expect((await effectOwner(second).prepare(propose("exec", GIT_PUSH), await second.readClock())).decision).toMatchObject({ outcome: "allow", via: "scope_default" });
     after.revoke("g-other");
     expect(second.effects.get(one.ref)?.state).toBe("authorized");
     expect(second.effects.get(two.ref)?.state).toBe("authorized");
@@ -198,8 +221,8 @@ describe("App permission port: a revoked grant authorises nothing afterwards", (
     const app = fakePort(() => covering("g-1", GIT));
     const runtime = await runtimeWith(createMemoryHost(), app.port, ASK_GIT);
     app.revoke("g-1");
-    await runtime.effects.pendings.sweep(await runtime.readClock()); // the revocation is applied in the write lane
-    const effect = await runtime.effects.prepare(propose("exec", GIT_PUSH), await runtime.readClock());
+    await effectOwner(runtime).pendings.sweep(await runtime.readClock()); // the revocation is applied in the write lane
+    const effect = await effectOwner(runtime).prepare(propose("exec", GIT_PUSH), await runtime.readClock());
     expect(effect.state).toBe("awaiting-approval");
     expect(effect.grantId).toBeUndefined();
     await runtime.shutdown();
@@ -209,13 +232,13 @@ describe("App permission port: a revoked grant authorises nothing afterwards", (
     const host = createMemoryHost();
     const first = await runtimeWith(host, fakePort(() => covering("g-1", GIT)).port, ASK_GIT);
     const proposal = propose("exec", GIT_PUSH);
-    const effect = await first.effects.prepare(proposal, await first.readClock());
+    const effect = await effectOwner(first).prepare(proposal, await first.readClock());
     expect(effect).toMatchObject({ state: "authorized", grantId: "g-1" });
 
     // The App revoked g-1 while no Runtime was subscribed: it simply stops returning it.
     const second = await runtimeWith(host, fakePort().port, ASK_GIT);
     await second.restorePendings();
-    const again = await second.effects.prepare(proposal, await second.readClock());
+    const again = await effectOwner(second).prepare(proposal, await second.readClock());
     expect(again.ref.id).toBe(effect.ref.id);
     expect(again.state).toBe("awaiting-approval");
     expect(again.grantId).toBeUndefined();
@@ -236,10 +259,10 @@ describe("App permission port: a revoked grant authorises nothing afterwards", (
       return memory.openDispatch(input);
     } };
     const app = fakePort(() => covering("g-1", GIT));
-    const runtime = await createRuntime({ app: APP, host, posture: { sandbox: "workspace-write" }, permissions: { port: app.port, identity: WHO } });
-    const effect = await runtime.effects.prepare(propose("exec", GIT_PUSH), await runtime.readClock());
+    const runtime = await openForInspection({ app: APP, host, posture: { sandbox: "workspace-write" }, permissions: { port: app.port, identity: WHO } });
+    const effect = await effectOwner(runtime).prepare(propose("exec", GIT_PUSH), await runtime.readClock());
     let runs = 0;
-    const dispatched = runtime.effects.dispatch(effect.ref, { recheck: () => true, run: async () => { runs += 1; } })
+    const dispatched = effectOwner(runtime).dispatch(effect.ref, { recheck: () => true, run: async () => { runs += 1; } })
       .then(() => undefined, (failure: { readonly code?: string }) => failure.code);
     await opened;
     app.revoke("g-1");
@@ -253,12 +276,12 @@ describe("App permission port: a revoked grant authorises nothing afterwards", (
   it("an executing effect the App dispatched outside any run cannot be stopped: that is recorded", async () => {
     const app = fakePort(() => covering("g-1", GIT));
     const runtime = await runtimeWith(createMemoryHost(), app.port);
-    const effect = await runtime.effects.prepare(propose("exec", GIT_PUSH), await runtime.readClock());
+    const effect = await effectOwner(runtime).prepare(propose("exec", GIT_PUSH), await runtime.readClock());
     let entered!: () => void;
     let release!: () => void;
     const running = new Promise<void>((resolve) => { entered = resolve; });
     const held = new Promise<void>((resolve) => { release = resolve; });
-    const dispatched = runtime.effects.dispatch(effect.ref, { recheck: () => true, run: async () => { entered(); await held; } });
+    const dispatched = effectOwner(runtime).dispatch(effect.ref, { recheck: () => true, run: async () => { entered(); await held; } });
     await running;
     app.revoke("g-1");
     await vi.waitFor(() => expect(runtime.ledgerFailures.some((one) => one.kind === "permission-revoke-failed")).toBe(true));
@@ -269,12 +292,12 @@ describe("App permission port: a revoked grant authorises nothing afterwards", (
 
   it("an effect stored before the App's port was attached carries no identity: 'remember' is approve-once", async () => {
     const host = createMemoryHost();
-    const before = await createRuntime({ app: APP, host, posture: { sandbox: "workspace-write" }, rules: ASK_GIT });
-    const effect = await before.effects.prepare(propose("exec", GIT_PUSH), await before.readClock());
+    const before = await openForInspection({ app: APP, host, posture: { sandbox: "workspace-write" }, rules: ASK_GIT });
+    const effect = await effectOwner(before).prepare(propose("exec", GIT_PUSH), await before.readClock());
     const app = fakePort();
     const after = await runtimeWith(host, app.port, ASK_GIT);
     await after.restorePendings();
-    const outcome = await after.effects.pendings.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "user" } }, await after.readClock());
+    const outcome = await after.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "user" } });
     expect(outcome).toMatchObject({ authorized: true, lifespan: "once" });
     expect(app.grants).toHaveLength(0);
     expect(after.ledgerFailures.some((one) => one.kind === "permission-record-failed")).toBe(true);
@@ -290,12 +313,12 @@ describe("App permission port: a path with no stable root is not granted for the
     const app = fakePort(() => covering("g-path", { what: "path", under: ["src"] }));
     const runtime = await runtimeWith(createMemoryHost(), app.port, askSrc);
     const now = await runtime.readClock();
-    const effect = await runtime.effects.prepare(propose("local_write", A_TS), now);
+    const effect = await effectOwner(runtime).prepare(propose("local_write", A_TS), now);
     expect(app.checks.at(-1)?.target).toEqual({ what: "path", segments: ["src", "a.ts"] });
     expect(effect.decision).toMatchObject({ outcome: "ask", reason: "rule-ask" });
     expect(effect.grantId).toBeUndefined();
 
-    const outcome = await runtime.effects.pendings.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "user" } }, now);
+    const outcome = await runtime.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "user" } });
     expect(outcome).toMatchObject({ authorized: true, lifespan: "once" });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(app.grants).toHaveLength(0);
@@ -303,9 +326,9 @@ describe("App permission port: a path with no stable root is not granted for the
     await runtime.shutdown();
 
     const denying = await runtimeWith(createMemoryHost(), fakePort(() => ({ outcome: "deny", why: "not there" })).port);
-    expect((await denying.effects.prepare(propose("local_write", A_TS), await denying.readClock())).decision).toMatchObject({ outcome: "deny", reason: "rule-deny" });
+    expect((await effectOwner(denying).prepare(propose("local_write", A_TS), await denying.readClock())).decision).toMatchObject({ outcome: "deny", reason: "rule-deny" });
     const asking = await runtimeWith(createMemoryHost(), fakePort(() => ({ outcome: "ask" })).port);
-    expect((await asking.effects.prepare(propose("read", A_TS), await asking.readClock())).decision).toMatchObject({ outcome: "ask", reason: "rule-ask" });
+    expect((await effectOwner(asking).prepare(propose("read", A_TS), await asking.readClock())).decision).toMatchObject({ outcome: "ask", reason: "rule-ask" });
     await denying.shutdown();
     await asking.shutdown();
   });
@@ -318,16 +341,19 @@ const toolUse = (name: string, input: unknown) => ({ frames: [
 
 describe("App permission port: a proposal of a run keeps that run's identity and root", () => {
   it("a subagent's approval answered with 'remember' after a restart is recorded as the derived identity, on the child's root", async () => {
-    const host = createMemoryHost({ network: { model: true }, files: { "note.txt": "hello\n" }, script: { turns: [
+    const dir = mkdtempSync(join(tmpdir(), "subagent-approval-"));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const active = join(dir, "active"), snapshot = join(dir, "snapshot");
+    const host = { ...createMemoryHost({ network: { model: true }, files: { "note.txt": "hello\n" }, script: { turns: [
       toolUse("dispatch-subagent", { instruction: "update note.txt", tools: ["read", "write"], idempotencyKey: "child" }), toolUse("read", { path: "note.txt" }),
       toolUse("write", { path: "note.txt", text: "updated\n" }),
-    ] } });
+    ] } }), storage: createNodeHost({ storageRoot: active }).storage };
     const parent: PermissionIdentity = { scope: "space-1", principal: "agent-parent" };
     const deriveIdentity = (from: PermissionIdentity, child: { readonly kind: string; readonly session: string }) =>
       ({ scope: from.scope, principal: `${from.principal}/${child.kind}:${child.session}` });
     const options = { app: APP, host, preset: "local-agent" as const, network: { model: true }, posture: { sandbox: "workspace-write" as const },
       rules: [{ source: "user" as const, effect: "ask" as const, match: { what: "path" as const, under: ["note.txt"] } }] };
-    const first = await createRuntime({ ...options, permissions: { port: fakePort().port, identity: WHO, deriveIdentity } });
+    const first = await openForInspection({ ...options, permissions: { port: fakePort().port, identity: WHO, deriveIdentity } });
     const credential = await first.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("test-only") } });
     const root = await first.workspace.authorize({ path: "/project" });
     const started = await first.startAgentRun({ ...(await bound(first)), rootRef: root.ref, identity: parent,
@@ -340,18 +366,19 @@ describe("App permission port: a proposal of a run keeps that run's identity and
     }, { timeout: 10_000, interval: 20 });
     const child = first.subagents.list()[0]!;
 
-    // The process is gone (no shutdown): a new Runtime on the same Host answers the child's question first.
+    // Capture the interrupted state before cleanup. The old process cannot write into the reopened snapshot.
+    cpSync(active, snapshot, { recursive: true });
+    await first.shutdown();
     const app = fakePort();
-    const second = await createRuntime({ ...options, permissions: { port: app.port, identity: WHO, deriveIdentity } });
+    const second = await openForInspection({ ...options, host: { ...host, storage: createNodeHost({ storageRoot: snapshot }).storage }, permissions: { port: app.port, identity: WHO, deriveIdentity } });
     const back = (await second.restorePendings()).find((one) => one.ref.id === waiting.ref.id)!;
-    const outcome = await second.effects.pendings.answer(back.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "user" } }, await second.readClock());
+    const outcome = await second.effects.answer(back.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "user" } });
     expect(outcome.lifespan).toBe("permanent");
     expect(app.grants).toHaveLength(1);
     expect(app.grants[0]!.identity).toEqual({ scope: "space-1", principal: `agent-parent/subagent:${child.session.id}` });
     expect(app.grants[0]!.target).toEqual({ what: "path", rootId: root.durableKey, segments: ["note.txt"] });
     await vi.waitFor(() => expect(second.effects.get(back.effectRef!)?.grantId).toBe("grant-1"));
     await second.shutdown();
-    await first.shutdown();
   }, 30_000);
 
   it("a subagent continued after its parent ended and the Runtime restarted keeps the identity it was dispatched with", async () => {
@@ -365,7 +392,7 @@ describe("App permission port: a proposal of a run keeps that run's identity and
     const deriveIdentity = (from: PermissionIdentity, child: { readonly kind: string; readonly session: string }) =>
       ({ scope: from.scope, principal: `${from.principal}/${child.kind}:${child.session}` });
     const options = { app: APP, host, preset: "local-agent" as const, network: { model: true }, posture: { sandbox: "workspace-write" as const } };
-    const first = await createRuntime({ ...options, permissions: { port: fakePort().port, identity: WHO, deriveIdentity } });
+    const first = await openForInspection({ ...options, permissions: { port: fakePort().port, identity: WHO, deriveIdentity } });
     const credential = await first.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("test-only") } });
     const root = await first.workspace.authorize({ path: "/project" });
     const started = await first.startAgentRun({ ...(await bound(first)), rootRef: root.ref, identity: parent,
@@ -376,7 +403,7 @@ describe("App permission port: a proposal of a run keeps that run's identity and
     await first.shutdown();
 
     const app = fakePort();
-    const second = await createRuntime({ ...options, permissions: { port: app.port, identity: WHO, deriveIdentity } });
+    const second = await openForInspection({ ...options, permissions: { port: app.port, identity: WHO, deriveIdentity } });
     // The App hands the same Host-issued root grant to the new Runtime.
     await second.workspace.adopt(root);
     const continued = await second.subagents.continue({ child: child.ref,

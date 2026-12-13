@@ -1,3 +1,4 @@
+import type { ExactRef } from "./identity.js";
 import { CODES, type PrologueErrorCode } from "./error-codes.js";
 import { redactPublicText } from "./redact.js";
 export type { PrologueErrorCode } from "./error-codes.js";
@@ -29,6 +30,8 @@ export function isProviderReason(value: unknown): value is ProviderReason {
 export interface PrologueError extends Error {
   readonly name: "PrologueError";
   readonly code: PrologueErrorCode;
+  /** Stable identity for reconciliation, when issued by the operation owner. Grants no access. */
+  readonly subject?: ExactRef<string>;
   readonly safeMessage: string;
   /** Safe HTTP status only, never provider response content. */
   readonly status?: number;

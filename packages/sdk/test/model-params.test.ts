@@ -6,6 +6,13 @@ import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/ap
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
+const waitEnd = (run: { subscribe: (fn: (event: ModelEvent) => void) => () => void }) =>
+  new Promise<ModelEvent>((resolve) => {
+    run.subscribe((event) => {
+      if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve(event);
+    });
+  });
+
 async function failure(run: () => Promise<unknown>): Promise<PrologueError> {
   try {
     await run();
@@ -36,20 +43,17 @@ async function startWith(params: ModelParams, protocol: "anthropic-compatible" |
 }
 
 describe("不支持的参数不会被默默丢掉", () => {
-  it("anthropic 线收到 parallelToolCalls：发出前失败，出网次数为零", async () => {
-    const { session, start, probe } = await startWith(
-      { parallelToolCalls: true },
-      "anthropic-compatible",
-    );
-    const error = await failure(() => session.startRun(start));
-    expect(error.code).toBe("MODEL_PARAM_UNSUPPORTED");
-    // 关键的一半：不只是报错，而且**一次都没出网**。
-    expect(probe.prepareCount ?? 0).toBe(0);
-    // 另一半：错误说得出是哪个旋钮，不是笼统的「参数错误」。
-    expect(error.message).toContain("parallelToolCalls");
+  it("Anthropic 拒绝 Chat 专用的推理回传，零出网", async () => {
+    const { runtime, session, start, probe } = await startWith({ reasoningReplay: true }, "anthropic-compatible");
+    try {
+      const error = await failure(() => session.startRun(start));
+      expect(error.code).toBe("MODEL_PARAM_UNSUPPORTED");
+      expect(probe.prepareCount ?? 0).toBe(0);
+      expect(error.message).toContain("reasoningReplay");
+    } finally { await runtime.shutdown(); }
   });
 
-  it("同一个旋钮在 openai 线上是支持的，而且真的写进了请求体", async () => {
+  it("openai 支持的采样与输出上限真的写进请求体", async () => {
     const { session, start, probe } = await startWith(
       { parallelToolCalls: false, temperature: 0.1, maxOutputTokens: 64 },
       "openai-compatible",
@@ -128,10 +132,13 @@ describe("协议名单", () => {
   it("旋钮是闭集：adapter 声明不出名单以外的东西", () => {
     // 这条守的是「加旋钮必须改闭集」，不是运行时行为。
     expect([...ALL_KNOBS].sort()).toEqual([
+      "compactThresholdTokens",
       "includeUsage",
       "maxOutputTokens",
       "parallelToolCalls",
       "reasoningEffort",
+      "reasoningReplay",
+      "reasoningSummary",
       "structuredOutput",
       "temperature",
       // 显式思考档。**没声明就是不支持**，不按模型名或地址自动开。
@@ -253,13 +260,6 @@ describe("OpenAI 兼容线 opt-in stream_options.include_usage", () => {
   });
 
   it("Agent 循环跨协议 fallback（OpenAI↔Anthropic）与 control.switchModel 按目标协议实时应用 config.model.includeUsage", async () => {
-    const waitEnd = (run: { subscribe: (fn: (event: ModelEvent) => void) => () => void }) =>
-      new Promise<ModelEvent>((resolve) => {
-        run.subscribe((event) => {
-          if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve(event);
-        });
-      });
-
     // 1) OpenAI 主目标失败 → fallback 到 Anthropic：OpenAI 带 stream_options，Anthropic 不带且不报 MODEL_PARAM_UNSUPPORTED。
     {
       const probe: MemoryHostPrepareProbe = {};
@@ -593,5 +593,58 @@ describe("体积在发出前就核", () => {
       prepareWire(adapter, { model: "m", messages: [], params: { toolChoice: "auto" } }, () => {}),
     ).toThrow();
     expect(built).toBe(0);
+  });
+});
+
+describe("Private reasoning on same-target calls", () => {
+  const pieces = (id: string, text: string) => [
+    'data: ' + JSON.stringify({ choices: [{ delta: { reasoning_content: text.slice(0, 2) } }] }) + '\n',
+    'data: ' + JSON.stringify({ choices: [{ delta: { reasoning_content: text.slice(2), tool_calls: [
+      { index: 0, id, function: { name: "read", arguments: JSON.stringify({ path: id + ".ts" }) } },
+    ] }, finish_reason: "tool_calls" }] }) + '\n', 'data: [DONE]\n',
+  ];
+  it.each(["same", "switch-back", "switch-protocol"])("binds raw reasoning to the originating model (%s)", async mode => {
+    const probe: MemoryHostPrepareProbe = {};
+    const last = mode === "switch-protocol"
+      ? ['data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"done"}}\n', 'data: {"type":"message_stop"}\n']
+      : ['data: {"choices":[{"delta":{"content":"done"},"finish_reason":"stop"}]}\n', 'data: [DONE]\n'];
+    const turns = mode === "switch-back" ? [{ frames: pieces("a", "hidden-first") }, { frames: pieces("b", "hidden-other") }, { frames: last }]
+      : [{ frames: pieces("a", "hidden-first") }, { frames: last }];
+    const observed: string[] = [];
+    const runtime = await createRuntime({ app: APP, preset: "local-agent", network: { model: true },
+      host: createMemoryHost({ files: { "a.ts": "ok", "b.ts": "ok" }, script: { turns } }, probe),
+      onModelRequest: request => observed.push(new TextDecoder().decode(request.body)) });
+    try {
+      const session = await runtime.sessions.create();
+      const credentialRef = (await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("k") } })).ref;
+      const target = { protocol: "openai-compatible", model: "a", endpoint: "https://example.com/v1/chat/completions", credentialRef };
+      const { control, run } = await runtime.startAgentRun({ session, rootRef: (await runtime.workspace.authorize({ path: "/project" })).ref,
+        start: { ...target, params: { reasoningReplay: true }, messages: [{ role: "user", text: "read" }] },
+        agent: { idempotencyKey: "test-reasoning", mode: "plan", toolNames: ["read"] } });
+      let count = 0;
+      const switches: Promise<void>[] = [];
+      run.subscribe(e => {
+        if (e.type !== "tool-result") return;
+        count += 1;
+        if (mode === "switch-back") switches.push(control.switchModel({ ...target, model: count === 1 ? "b" : "a" }));
+        if (mode === "switch-protocol") switches.push(control.switchModel({ ...target, protocol: "anthropic-compatible", endpoint: "https://example.com/v1/messages" }));
+      });
+      expect((await waitEnd(run)).type).toBe("completed");
+      await Promise.all(switches);
+      expect(count).toBe(turns.length - 1);
+      expect(probe.bodies).toHaveLength(turns.length);
+      if (mode === "same") {
+        expect(JSON.parse(probe.bodies![1]!).messages).toContainEqual(expect.objectContaining({
+          role: "assistant", reasoning_content: "hidden-first", tool_calls: [expect.objectContaining({ id: "a" })],
+        }));
+      } else {
+        expect(probe.bodies!.join("")).not.toContain("hidden-");
+        expect(probe.bodies![1]).toContain("read");
+      }
+      expect(observed.join("")).not.toContain("hidden-");
+      const history = await session.replay(run.ref);
+      expect(history.filter(e => e.type === "reasoning-delta")).toEqual([]);
+      expect(JSON.stringify(history)).not.toContain("hidden-");
+    } finally { await runtime.shutdown(); }
   });
 });

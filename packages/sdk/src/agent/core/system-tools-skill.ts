@@ -1,3 +1,4 @@
+import { withObservationSources } from "../../tool/core/index.js";
 /**
  * `find-skills` 与 `read-skill` 的两个工具结果：只排版，不扩权。
  *
@@ -11,7 +12,8 @@ import type { SkillFound, SkillReadResult } from "../../skill/core/index.js";
 export function findSkillsResult(
   find: ((request: { readonly query?: string; readonly limit?: number }) => Promise<readonly SkillFound[]>) | undefined,
   args: Readonly<Record<string, unknown>>,
-): Promise<string> {
+  remember = false,
+) {
   if (find === undefined) {
     throw createPrologueError("TOOL_UNAVAILABLE", 'The "find-skills" tool has no executor wired on this Runtime.');
   }
@@ -20,8 +22,12 @@ export function findSkillsResult(
     ...(typeof args.limit === "number" ? { limit: args.limit } : {}),
   }).then((found) => {
     if (found.length === 0) return "no skill in this run matches; none was selected";
-    return found.map((one) => [
+    const text = found.map((one) => [
       `${one.id} — ${one.label}`,
+      one.summary === undefined ? undefined : `  summary: ${one.summary}`,
+      one.argumentHint === undefined ? undefined : `  arguments: ${one.argumentHint}`,
+      one.nativeOnlyReason === undefined ? undefined : `  native: ${one.nativeOnlyReason}`,
+      one.connectorCategories === undefined ? undefined : `  connectors: ${one.connectorCategories.join(", ")}`,
       one.description === undefined ? undefined : `  what: ${one.description}`,
       one.whenToUse === undefined ? undefined : `  when: ${one.whenToUse.join(" | ")}`,
       one.whenNotToUse === undefined ? undefined : `  not when: ${one.whenNotToUse.join(" | ")}`,
@@ -29,6 +35,7 @@ export function findSkillsResult(
       `  tools: ${one.tools.length === 0 ? "(none)" : one.tools.join(", ")}`,
       `  why listed: ${one.reason}`,
     ].filter((line): line is string => line !== undefined).join("\n")).join("\n\n");
+    return remember ? withObservationSources({ text }, found.map(one => ({ skill: one.id }))) : text;
   });
 }
 
@@ -36,7 +43,8 @@ export function findSkillsResult(
 export function readSkillResult(
   read: ((request: { readonly skill: string; readonly part?: string }) => Promise<SkillReadResult>) | undefined,
   args: Readonly<Record<string, unknown>>,
-): Promise<string> {
+  remember = false,
+) {
   if (read === undefined) {
     throw createPrologueError("TOOL_UNAVAILABLE", 'The "read-skill" tool has no executor wired on this Runtime.');
   }
@@ -46,7 +54,8 @@ export function readSkillResult(
     ...(typeof args.part === "string" && args.part.length > 0 ? { part: args.part } : {}),
   }).then((result) => {
     const where = result.part.kind === "body" ? "body" : `${result.part.kind}:${result.part.path}`;
-    return `skill ${result.id} ${where}\n\n${result.text}`;
+    const text = `skill ${result.id} ${where}\n\n${result.text}`;
+    return remember ? withObservationSources({ text }, [{ skill: result.id }]) : text;
   });
 }
 

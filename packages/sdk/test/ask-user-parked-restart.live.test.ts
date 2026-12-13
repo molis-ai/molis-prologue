@@ -1,3 +1,6 @@
+import { sessionCommands } from "../src/session/core/index.js";
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
+import { DatabaseSync } from "node:sqlite";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -6,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, projectInputReceipts, type ExactRef, type ModelEvent, type Run, type Runtime } from "../src/index.js";
+import { createSameModelCompactor, projectInputReceipts, type ExactRef, type ModelEvent, type Run, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { boardOf } from "./support/boards.js";
 import { runBoardOf } from "../src/composition/core/runtime-handle.js";
@@ -34,7 +37,7 @@ afterEach(async () => {
 });
 
 /** 回环上的模型：第一次请求问一道题（`ask-user`），之后的请求说一句就结束。请求体都留着。 */
-async function modelServer() {
+async function modelServer(questions?: readonly unknown[]) {
   const bodies: string[] = [];
   const server: Server = createServer(async (request, response) => {
     let raw = "";
@@ -42,7 +45,7 @@ async function modelServer() {
     const n = bodies.length;
     bodies.push(raw);
     response.writeHead(200, { "content-type": "text/event-stream" });
-    response.end(`${n === 0 ? toolFrame("ask-1", "ask-user", { why: QUESTION }) : frame("Understood.")}data: [DONE]\n\n`);
+    response.end(`${n === 0 ? toolFrame("ask-1", "ask-user", { why: QUESTION, ...(questions && { questions }) }) : frame("Understood.")}data: [DONE]\n\n`);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
@@ -62,9 +65,9 @@ function home() {
   return { dir, storageRoot: join(dir, "store"), project: join(dir, "project") };
 }
 
-async function openRuntime(storageRoot: string, options: { readonly ttlMs?: number; readonly app?: typeof APP } = {}) {
-  const actual = createNodeHost({ storageRoot });
-  const probe = { writes: 0, log: [] as string[][], failBatch: false as false | "before" | "partway" };
+async function openRuntime(storageRoot: string, options: { readonly onPark?: () => Promise<void>; readonly beforeModelDispatch?: () => Promise<void>; readonly ttlMs?: number; readonly maxOtherChars?: number; readonly mandatoryOnly?: boolean; readonly app?: typeof APP; readonly storageGuard?: Parameters<typeof openForInspection>[0]["storageGuard"] } = {}) {
+  const actual = createNodeHost({ storageRoot, ...(options.beforeModelDispatch && { beforeModelDispatch: options.beforeModelDispatch }) });
+  const probe = { writes: 0, loseAnswerReceipt: false, log: [] as string[][], failBatch: false as false | "before" | "partway" };
   const storage = actual.storage;
   const writes = new Set<PropertyKey>(["commit", "commitBatch", "remove", "purge", "discard"]);
   const counted = new Proxy(storage, {
@@ -72,8 +75,24 @@ async function openRuntime(storageRoot: string, options: { readonly ttlMs?: numb
       const value = Reflect.get(target, name, target) as unknown;
       if (typeof value !== "function") return value;
       const bound = (value as (...args: unknown[]) => unknown).bind(target);
+      if (options.mandatoryOnly && name === "commitGuarded") return undefined;
+      if (name === "commitGuarded") {
+        return async (records: readonly { kind: string }[], current: () => void) => {
+          const saved = await bound(records, () => {
+            current();
+            probe.writes++;
+            probe.log.push(records.map(one => one.kind));
+          });
+          if (probe.loseAnswerReceipt && records.length === 1 && records[0]?.kind.endsWith("pendings")) {
+            probe.loseAnswerReceipt = false;
+            throw new Error("committed but reply lost");
+          }
+          return saved;
+        };
+      }
       if (!writes.has(name)) return bound;
       return async (...args: unknown[]) => {
+        if (name === "commit" && (args[0] as { metadata?: { parked?: unknown } }).metadata?.parked) await options.onPark?.();
         probe.writes += 1;
         const batch = name === "commitBatch" ? (args[0] as readonly { kind: string }[]) : [args[0] as { kind: string }];
         probe.log.push(batch.map((one) => one.kind));
@@ -89,14 +108,16 @@ async function openRuntime(storageRoot: string, options: { readonly ttlMs?: numb
     },
   });
   const host = { ...actual, storage: counted };
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: options.app ?? APP,
     host,
     preset: "local-agent",
     network: { model: true, loopback: true },
     posture: { sandbox: "workspace-write" },
     rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
-    ...(options.ttlMs === undefined ? {} : { config: { tool: { inputWaitTtlMs: options.ttlMs } } }),
+    ...(options.storageGuard && { storageGuard: options.storageGuard }),
+    config: { tool: { ...(options.ttlMs === undefined ? {} : { inputWaitTtlMs: options.ttlMs }),
+      ...(options.maxOtherChars === undefined ? {} : { questionnaire: { maxOtherChars: options.maxOtherChars } }) } },
   });
   let down = false;
   const shutdown = async () => {
@@ -144,9 +165,9 @@ function until(run: Run, type: ModelEvent["type"]): Promise<Extract<ModelEvent, 
 }
 
 /** 第一个 Runtime 问出一道题，然后正常关机。`onBoard` 时这一跑是板上一步的尝试（App 在开跑后把它绑上）。 */
-async function askThenShutDown(options: { readonly ttlMs?: number; readonly onBoard?: true } = {}) {
+async function askThenShutDown(options: { readonly ttlMs?: number; readonly onBoard?: true; readonly questions?: readonly unknown[] } = {}) {
   const where = home();
-  const model = await modelServer();
+  const model = await modelServer(options.questions);
   const first = await openRuntime(where.storageRoot, options);
   const session = (await first.runtime.sessions.create()).ref;
   const { run } = await start(first.runtime, model.endpoint, where.project, session, "ask-once");
@@ -175,6 +196,77 @@ async function queuedOf(runtime: Runtime, session: ExactRef<"session">) {
 }
 
 describe("✅ 正常关机：等人回答的那一跑停放在题上，答案交给下一跑", () => {
+  it.each(["session", "run", "envelope", "missingAnswer", "invalidAnswer"])("原题 %s 不符时不交付另一个来源的答复，检查与关闭都保留阻断", async path => {
+    const parked = await askThenShutDown();
+    const saved = await openRuntime(parked.storageRoot);
+    await saved.runtime.effects.answer(parked.pending, { kind: "text", text: "A private reply elsewhere" });
+    await saved.shutdown();
+    const key = { kind: APP.appId + "~pendings", id: parked.pending.id };
+    if (path === "envelope") {
+      const db = new DatabaseSync(join(parked.storageRoot, "records.sqlite"));
+      try { db.prepare("UPDATE records SET envelope=? WHERE kind=? AND id=?").run(Buffer.from("incomplete"), key.kind, key.id); }
+      finally { db.close(); }
+    } else {
+      const host = createNodeHost({ storageRoot: parked.storageRoot });
+      const row = (await host.storage.get(key))!;
+      const body = JSON.parse(new TextDecoder().decode(await host.storage.readSecure(key))) as { origin: Record<string, string> };
+      const meta = { ...row.metadata };
+      if (path === "missingAnswer") Reflect.deleteProperty(body, "value");
+      else if (path === "invalidAnswer") Reflect.set(body, "value", true);
+      else { body.origin[path] = "different"; meta[path] = "different"; }
+      await host.storage.commit({ ...key, metadata: meta, expectedVersion: row.version,
+        secureBody: new TextEncoder().encode(JSON.stringify(body)) });
+    }
+    const next = await openRuntime(parked.storageRoot);
+    try {
+      const view = await parkedView(next.runtime, parked.session, parked.run);
+      expect(await queuedOf(next.runtime, parked.session)).toEqual([]);
+      expect(view).toMatchObject({ canAnswer: false, canClose: false });
+      await expect(next.runtime.sessions.recoverRun(parked.session, parked.run, view!.version))
+        .rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+      expect(await queuedOf(next.runtime, parked.session)).toEqual([]);
+    } finally { await next.shutdown(); }
+  });
+
+  it("停放问题重开时正文已坏，查看仍可定位阻断，不能回答或自动交付", async () => {
+    const parked = await askThenShutDown();
+    const host = createNodeHost({ storageRoot: parked.storageRoot });
+    const key = { kind: APP.appId + "~pendings", id: parked.pending.id };
+    const row = (await host.storage.get(key))!;
+    await host.storage.commit({ ...key, expectedVersion: row.version, metadata: row.metadata, secureBody: new Uint8Array([1]) });
+    const next = await openRuntime(parked.storageRoot);
+    try {
+      const view = await parkedView(next.runtime, parked.session, parked.run);
+      expect(view).toMatchObject({ canAnswer: false, canClose: false });
+      expect(view!.blockers.length).toBeGreaterThan(0);
+      await expect(next.runtime.effects.pendings.readByOrigin({ session: parked.session.id, run: parked.run.id }))
+        .rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+      expect(await queuedOf(next.runtime, parked.session)).toEqual([]);
+    } finally { await next.shutdown(); }
+  });
+
+  it("封存之后不再替旧控制器确认撤回，重开仍保留已提交的转向", async () => {
+    const where = home();
+    const model = await modelServer();
+    const parked = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    const first = await openRuntime(where.storageRoot, { onPark: () => { parked.resolve(); return gate.promise; } });
+    const session = (await first.runtime.sessions.create()).ref;
+    const { run, control } = await start(first.runtime, model.endpoint, where.project, session, "ask-sealed");
+    await until(run, "awaiting-input");
+    const receipt = await control.steer({ text: "accepted before shutdown" });
+    const stop = first.shutdown();
+    try {
+      await Promise.race([parked.promise, stop.then(() => { throw new Error("No parking write"); })]);
+      await expect(control.withdrawSteer(receipt.steerId)).rejects.toMatchObject({ code: "RUN_NOT_RUNNING" });
+    } finally { gate.resolve(); await stop; }
+    const next = await openRuntime(where.storageRoot);
+    const opened = (await next.runtime.sessions.open(session))!;
+    const events = await opened.readRunProgress(run.ref);
+    expect(projectInputReceipts(events).map(row => row.steerId)).toEqual([receipt.steerId]);
+    expect(events.some(event => event.type === "steer-withdrawn")).toBe(false);
+  });
+
   it("**关机不结束这道题；旧执行者之后什么都不写；重开后回答一次只排一条，下一跑的真实请求里有题和答案**", async () => {
     const parked = await askThenShutDown();
     // The old executor is sealed: its Run reports nothing more, and cancelling it after shutdown writes nothing.
@@ -226,7 +318,7 @@ describe("✅ 两次写之间崩溃：重开、查看或再答时只补一次，
     // Step 1 (the question is settled) lands; step 2 (the run's close with the queued answer) does not.
     await crashed.runtime.sessions.answerInterrupted(parked.session, parked.run, view!.version, parked.pending, { kind: "text", text: ANSWER });
     expect(crashed.probe.failBatch).toBe(false);
-    expect((await crashed.runtime.effects.pendings.readSettlement(parked.pending))?.pending.state).toBe("settled");
+    expect((await effectOwner(crashed.runtime).pendings.readSettlement(parked.pending))?.pending.state).toBe("settled");
     expect(await queuedOf(crashed.runtime, parked.session)).toHaveLength(0);
     // Until it is handed over, the session refuses a new run, and the refusal writes nothing.
     await prepare(crashed.runtime, parked.project);
@@ -554,3 +646,213 @@ describe("✅ 停放之后进程自己退出", () => {
     expect(view?.canAnswer).toBe(true);
   }, 60_000);
 });
+
+it.each(["start", "rejected", "withdraw", "repair", "key-collision"] as const)(
+  "answers a parked question with just its input, handling %s", async path => {
+    const parked = await askThenShutDown();
+    const { runtime, probe } = await openRuntime(parked.storageRoot);
+    const { credentialRef, rootRef } = await prepare(runtime, parked.project);
+    const { session, run, pending } = parked;
+    const opened = (await runtime.sessions.open(session))!;
+    const view = (await runtime.sessions.inspectRecovery(session)).runs.find(one => one.ref.id === run.id)!;
+    const request = { session, run, pending, expectedVersion: view.version, answer: { kind: "text", text: ANSWER } as const };
+    const resume = {
+      rootRef, agent: { mode: "build", idempotencyKey: "continue-parked", toolNames: ["ask-user"] },
+      start: { protocol: "openai-compatible", credentialRef, endpoint: parked.model.endpoint, model: "scripted" },
+    } as const;
+    const ask = () => runtime.answerAndContinue({ ...request, resume });
+    const unrelated = await opened.queueInput({ text: "not-for-this-model-call",
+      key: path === "key-collision" ? `answer.${pending.id}` : "someday" });
+    await expect(runtime.answerAndContinue({ ...request, expectedVersion: view.version + 1, resume }))
+      .rejects.toMatchObject({ code: "SESSION_HISTORY_UNAVAILABLE" });
+    expect(parked.model.bodies).toHaveLength(1);
+    if (path === "withdraw" || path === "repair") {
+      if (path === "repair") probe.failBatch = "partway";
+      const result = await runtime.answerAndContinue(request);
+      expect(["queued", "recovery-required"]).toContain(result.status);
+      if (path === "withdraw") {
+        if (result.status !== "queued") throw Error("no answer");
+        await opened.withdrawQueuedInput(result.inputId);
+        expect(await ask()).toEqual({ status: "withdrawn", inputId: result.inputId });
+        expect(parked.model.bodies).toHaveLength(1);
+        return;
+      }
+    }
+    if (path === "rejected") {
+      const refused = await runtime.answerAndContinue({ ...request, resume: { ...resume,
+        rootRef: { ...rootRef, id: "no-longer-authorized" } } });
+      expect(refused).toMatchObject({ status: "queued", startError: "ROOT_NOT_FOUND" });
+      expect(parked.model.bodies).toHaveLength(1);
+    }
+    const result = await ask();
+    expect(result.status).toBe("continued");
+    if (result.status !== "continued") throw Error("no resumed run");
+    await until(result.started.run, "completed");
+    const body = parked.model.bodies.at(-1)!;
+    expect(body).toContain(QUESTION);
+    expect(body.split(ANSWER)).toHaveLength(2);
+    expect(body).not.toContain("not-for-this-model-call");
+    expect((await opened.inputQueue()).queued.map(i => i.inputId)).toEqual([unrelated.inputId]);
+    expect(await ask()).toEqual({ status: "already-answered", carriedBy: result.started.run.ref });
+    await expect(runtime.answerAndContinue({ ...request, resume, answer: { kind: "text", text: "different" } }))
+      .rejects.toMatchObject({ code: "PENDING_ALREADY_SETTLED" });
+    expect(parked.model.bodies).toHaveLength(2);
+  }, 30_000);
+
+it("rechecks answer authorization at cold summary dispatch after restart", async () => {
+  const parked = await askThenShutDown();
+  let insideSummary = false, allowed = true;
+  const { runtime } = await openRuntime(parked.storageRoot, {
+    beforeModelDispatch: async () => { if (insideSummary) allowed = false; },
+  });
+  const { credentialRef, rootRef } = await prepare(runtime, parked.project);
+  const { session, run, pending } = parked;
+  const view = await parkedView(runtime, session, run);
+  const target = { protocol: "openai-compatible", credentialRef, endpoint: parked.model.endpoint, model: "scripted" };
+  const compact = createSameModelCompactor({ target, sessions: () => runtime.sessions });
+  const continued = await runtime.answerAndContinue({
+    session, run, pending, expectedVersion: view!.version, answer: { kind: "text", text: ANSWER },
+    assertCurrent: () => { if (!allowed) throw Error("revoked"); },
+    resume: {
+      rootRef, agent: { mode: "build", idempotencyKey: "answer-cold", toolNames: ["ask-user"] },
+      start: { ...target, promptCache: "off" },
+      context: { compactAboveTokens: 1, windowTokens: 100_000, continueWhenCompactionFails: false },
+      compactor: async input => {
+        insideSummary = true;
+        try { return await compact(input); } finally { insideSummary = false; }
+      },
+    },
+  });
+  if (continued.status !== "continued") throw Error("missing continuation");
+  const events: string[] = [];
+  continued.started.run.subscribe(event => events.push(event.type));
+  await until(continued.started.run, "failed");
+  expect(allowed).toBe(false);
+  expect(parked.model.bodies.length).toBe(1);
+  expect(events).not.toContain("compacted");
+  expect(events).not.toContain("compaction-usage-recorded");
+}, 30_000);
+
+it.each(["revoke", "withdraw-at-opening", "cancel", "snapshot"] as const)(
+  "keeps acceptance, queued ownership and launch authority consistent (%s)", async path => {
+    const parked = await askThenShutDown();
+    let armed = false, allowed = true;
+    const { runtime } = await openRuntime(parked.storageRoot, { storageGuard: { beforeWrite: async ({ entries }) => {
+      if (armed && entries.some(e => e.kind === "pendings")) { armed = false; allowed = false; }
+    } } });
+    const { credentialRef, rootRef } = await prepare(runtime, parked.project);
+    const { session, run, pending } = parked;
+    const opened = (await runtime.sessions.open(session))!;
+    const view = await parkedView(runtime, session, run);
+    const request = { session, run, pending, expectedVersion: view!.version, answer: { kind: "text", text: ANSWER } as const,
+      assertCurrent: () => { if (!allowed) throw Error("revoked"); } };
+    const toolNames = ["ask-user"];
+    const resume = { rootRef, agent: { mode: "build", idempotencyKey: "answer-once", toolNames },
+      start: { protocol: "openai-compatible", credentialRef, endpoint: parked.model.endpoint, model: "scripted" } } as const;
+    if (path === "revoke") {
+      armed = true;
+      await expect(runtime.answerAndContinue({ ...request, resume })).rejects.toThrow("revoked");
+      expect(allowed).toBe(false);
+      expect(runtime.effects.pendings.get(pending)?.state).toBe("open");
+      expect((await opened.inputQueue()).queued).toHaveLength(0);
+      expect(parked.model.bodies).toHaveLength(1);
+      return;
+    }
+    if (path === "withdraw-at-opening") {
+      const queued = await runtime.answerAndContinue(request);
+      if (queued.status !== "queued") throw Error("missing queued answer");
+      const from = await runtime.sessions.create();
+      await sessionCommands(opened).acceptInjected({ envelope: { kind: "envelope", id: "extra", revision: 1 }, from: from.ref, text: "Keep this letter" });
+      const cancelled = await runtime.answerAndContinue({ ...request, resume: { ...resume, readOpening: async () => {
+        await opened.withdrawQueuedInput(queued.inputId);
+        return { status: "not-applicable" as const };
+      } } });
+      expect(cancelled).toEqual({ status: "withdrawn", inputId: queued.inputId });
+      expect(parked.model.bodies).toHaveLength(1);
+      expect(await sessionCommands(opened).pendingInjections()).toMatchObject([{ text: "Keep this letter" }]);
+      return;
+    }
+    runtime.tools.register({ name: "publish", effectKind: "local_write", description: "publish-draft",
+      timeoutMs: 2000, parameters: { type: "object", properties: {} } });
+    const accepted: string[] = [];
+    const launch = runtime.answerAndContinue({ ...request, resume: { ...resume, onAccepted: run => { accepted.push(run.id); } } });
+    if (path === "snapshot") toolNames.push("publish");
+    let result = await launch;
+    if (result.status !== "continued") throw Error("did not start: " + result.status);
+    expect(accepted).toEqual([result.started.run.ref.id]);
+    if (path === "cancel") {
+      await result.started.run.cancel();
+      expect(parked.model.bodies).toHaveLength(1);
+      expect((await opened.locateInput(result.inputId))?.state).toBe("queued");
+      result = await runtime.answerAndContinue({ ...request, resume: { ...resume, agent: { ...resume.agent, idempotencyKey: "after-cancel" } } });
+      if (result.status !== "continued") throw Error("did not retry: " + result.status);
+    }
+    await until(result.started.run, "completed");
+    expect(parked.model.bodies.at(-1)).not.toContain("publish-draft");
+    expect(parked.model.bodies.at(-1)).toContain(ANSWER);
+    expect(parked.model.bodies).toHaveLength(2);
+  }, 30_000);
+
+it.each(["new-limit", "mandatory-only", "explicit-fence"] as const)("reopens the original queued questionnaire across %s", async which => {
+  const parked = await askThenShutDown({ questions: [{ prompt: "Where?", options: ["east", "west"], allowOther: true }] });
+  const { session, run, pending, storageRoot, project, model } = parked;
+  const first = await openRuntime(storageRoot);
+  const other = "north station, entrance A";
+  const answer = { kind: "questionnaire" as const, answers: [{ question: 0, indexes: [], other }] };
+  const queued = await first.runtime.answerAndContinue({ session, run, pending, answer,
+    expectedVersion: (await parkedView(first.runtime, session, run))!.version });
+  if (queued.status !== "queued") throw Error("answer not queued");
+  await first.shutdown();
+  const { runtime } = await openRuntime(storageRoot, which === "new-limit" ? { maxOtherChars: 2 } : { mandatoryOnly: true });
+  const { rootRef, credentialRef } = await prepare(runtime, project);
+  const resume = { rootRef, agent: { mode: "build", idempotencyKey: "from-queue", toolNames: ["ask-user"] },
+    start: { protocol: "openai-compatible", credentialRef, endpoint: model.endpoint, model: "scripted" } } as const;
+  const request = { session, run, pending, answer, resume };
+  const outcome = await runtime.answerAndContinue({ ...request, ...(which === "explicit-fence" && { assertCurrent: () => {} }) });
+  if (which === "explicit-fence") {
+    expect(outcome).toMatchObject({ status: "queued", inputId: queued.inputId, startError: "STORAGE_UNAVAILABLE" });
+    expect(model.bodies).toHaveLength(1);
+    return;
+  }
+  expect(outcome.status).toBe("continued");
+  if (outcome.status !== "continued") throw Error("answer not carried");
+  await until(outcome.started.run, "completed");
+  expect(outcome.inputId).toBe(queued.inputId);
+  expect(model.bodies.at(-1)).toContain(other);
+  expect(await runtime.answerAndContinue(request)).toMatchObject({ status: "already-answered", carriedBy: outcome.started.run.ref });
+  await expect(runtime.answerAndContinue({ ...request, answer: { ...answer, answers: [{ question: 0, indexes: [], other: "no" }] } }))
+    .rejects.toMatchObject({ code: "PENDING_ALREADY_SETTLED" });
+  expect(model.bodies).toHaveLength(2);
+}, 30_000);
+
+it("distinguishes options with identical labels when replaying a parked answer", async () => {
+  const parked = await askThenShutDown({ questions: [{ prompt: "Where?", options: [
+    { label: "Shanghai", description: "office" }, { label: "Shanghai", description: "warehouse" }] }] });
+  const { session, run, pending, storageRoot } = parked;
+  const first = await openRuntime(storageRoot);
+  const choose = (index: number) => ({ session, run, pending, answer: { kind: "questionnaire" as const, answers: [{ question: 0, indexes: [index] }] } });
+  const result = await first.runtime.answerAndContinue({ ...choose(0), expectedVersion: (await parkedView(first.runtime, session, run))!.version });
+  expect(result.status).toBe("queued");
+  await first.shutdown();
+  const { runtime } = await openRuntime(storageRoot);
+  await expect(runtime.answerAndContinue(choose(1))).rejects.toMatchObject({ code: "PENDING_ALREADY_SETTLED" });
+  expect(await runtime.answerAndContinue(choose(0))).toEqual(result);
+  expect(parked.model.bodies).toHaveLength(1);
+}, 30_000);
+
+it("a lost Host receipt after writing a live answer resumes the waiter once", async () => {
+  const { storageRoot, project } = home();
+  const model = await modelServer();
+  const { runtime, probe } = await openRuntime(storageRoot);
+  const session = (await runtime.sessions.create()).ref;
+  const { run } = await start(runtime, model.endpoint, project, session, "live");
+  const { pendingRef } = await until(run, "awaiting-input") as Extract<ModelEvent, { type: "awaiting-input" }>;
+  const request = { session, run: run.ref, pending: pendingRef, answer: { kind: "text" as const, text: ANSWER } };
+  probe.loseAnswerReceipt = true;
+  expect(await runtime.answerAndContinue(request)).toEqual({ status: "delivered" });
+  expect(probe.loseAnswerReceipt).toBe(false);
+  await until(run, "completed");
+  expect(await runtime.answerAndContinue(request)).toEqual({ status: "already-answered" });
+  expect(model.bodies).toHaveLength(2);
+  expect(model.bodies[1]).toContain(ANSWER);
+}, 30_000);

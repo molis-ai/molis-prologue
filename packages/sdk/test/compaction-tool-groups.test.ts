@@ -295,6 +295,7 @@ async function startMixed(input: {
     app: APP,
     host,
     preset: "local-agent",
+    config: { context: { compaction: { keepTailRatio: 0.74 } } },
     network: { model: true },
     posture: { sandbox: "workspace-write" },
   });
@@ -319,6 +320,7 @@ async function startMixed(input: {
       idempotencyKey: `tg-${input.protocol}-${Math.random()}`.replace(".", "-"),
       mode: "plan",
       budget: { maxTurns: 20 },
+      toolNames: ["read"],
     },
     context: { compactAboveTokens: input.aboveTokens },
     compactor: async () => {
@@ -339,7 +341,7 @@ describe("压缩保留完整工具批次", () => {
         protocol,
         turns: mixedTurns(protocol),
         files: filesOf(MIXED_FILES),
-        aboveTokens: 1,
+        aboveTokens: 2_000,
         probe,
       });
       expect(result.terminal.type).toBe("completed");

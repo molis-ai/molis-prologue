@@ -1,7 +1,7 @@
-import { createPrologueError, isPrologueError, type PrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, mintRef, type PrologueError } from "../../kernel/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
 import type { ScopedStorage, ScopedStorageReader } from "../../runtime/core/index.js";
-import type { StorageRecord, StorageCommitInput } from "../../host/core/index.js";
+import { readCommittedRecord, type StorageRecord, type StorageCommitInput } from "../../host/core/index.js";
 import { deserializeEvents, serializeEvents } from "./export.js";
 import { isTerminalRunState, storedRunState, type TerminalRunState } from "./run.js";
 import { RUN_BLOCK_KIND, RUN_KIND, SESSION_KIND, readPersisted, runRecordId, type ParkedStep, type PersistedRun } from "./records.js";
@@ -146,35 +146,57 @@ export async function persistRunStart(input: {
   readonly runId: string;
   readonly startedAtMs: number;
   readonly events: readonly ModelEvent[];
-  readonly assertBeforeAccept: (() => void) | undefined;
+  readonly consume?: readonly StorageCommitInput[];
+  readonly assertBeforeAccept: Parameters<ScopedStorage["commit"]>[1];
   readonly assertMutable: (() => void) | undefined;
 }): Promise<void> {
   let refused = false;
-  const check = input.assertBeforeAccept === undefined ? undefined : () => {
-    try { input.assertBeforeAccept!(); } catch (error) { refused = true; throw error; }
+  const fence = input.assertBeforeAccept;
+  const check = fence === undefined ? undefined : () => {
+    try { typeof fence === "function" ? fence() : fence.beforeDispatch(); }
+    catch (error) { refused = true; throw error; }
   };
+  const guard = typeof fence === "object" && check ? { ...fence, beforeDispatch: check } : check;
+  const body = encodeEvents(input.events);
+  const record = {
+    kind: RUN_KIND,
+    id: runRecordId(input.sessionId, input.runId),
+    expectedVersion: 0,
+    metadata: asMetadata({
+      sessionId: input.sessionId, runId: input.runId, startedAtMs: input.startedAtMs,
+      state: "prepared", through: input.events.length,
+    }),
+    secureBody: body,
+  };
+  input.assertMutable?.();
   try {
-    input.assertMutable?.();
-    await input.store.commit({
-      kind: RUN_KIND,
-      id: runRecordId(input.sessionId, input.runId),
-      expectedVersion: 0,
-      metadata: asMetadata({
-        sessionId: input.sessionId,
-        runId: input.runId,
-        startedAtMs: input.startedAtMs,
-        state: "prepared",
-        through: input.events.length,
-      }),
-      secureBody: encodeEvents(input.events),
-    }, check);
+    if (input.consume?.length) await input.store.commitBatch([record, ...input.consume], guard);
+    else await input.store.commit(record, guard);
   } catch (error) {
-    if (refused || isPrologueError(error) && (error.code === "SESSION_LEDGER_COMMIT_FAILED" || check !== undefined && error.code === "STORAGE_UNAVAILABLE")) throw error;
-    throw createPrologueError("SESSION_LEDGER_COMMIT_FAILED", "A run could not be recorded before it started; nothing was dispatched.");
+    if (refused || isPrologueError(error) && error.code === "STORAGE_CONFLICT") throw error;
+    // The creation CAS is unique to this Run. Never retry it or delete a record whose input was taken.
+    const unknown = createPrologueError("STORAGE_RECONCILE_REQUIRED", "Could not confirm this Run's acceptance. Inspect recovery before starting another Run.");
+    Object.defineProperty(unknown, "subject", { value: Object.freeze(mintRef("run", input.runId)), enumerable: true });
+    const key = { kind: RUN_KIND, id: record.id };
+    const held = await input.store.get(key).catch(() => { throw unknown; });
+    if (!held) {
+      if (isPrologueError(error) && error.code === "SESSION_LEDGER_COMMIT_FAILED") throw error;
+      // Ordinary journal creation has one error contract. A missing mandatory fence or an atomic
+      // consumption batch also needs to tell the continuation owner that storage was unavailable.
+      const coordinated = typeof fence === "function" || input.consume?.length;
+      if (coordinated && error instanceof Error && "code" in error && error.code === "STORAGE_UNAVAILABLE") {
+        throw createPrologueError("STORAGE_UNAVAILABLE", "Storage was unavailable when accepting this run; nothing was dispatched.");
+      }
+      throw createPrologueError("SESSION_LEDGER_COMMIT_FAILED", "A run could not be recorded before it started; nothing was dispatched.");
+    }
+    const meta = readPersistedRun(held.metadata);
+    if (held.tombstoned || held.version !== 1 || meta?.state !== "prepared" || meta.sessionId !== input.sessionId ||
+        meta.runId !== input.runId || meta.startedAtMs !== input.startedAtMs || meta.through !== input.events.length) throw unknown;
+    const saved = await input.store.readSecure(key).catch(() => { throw unknown; });
+    if (saved.length !== body.length || !saved.every((byte, index) => byte === body[index])) throw unknown;
   }
 }
 
-/** 派出前准备失败；只撤销本次尚未交给驱动的开始记录。 */
 export async function abandonRunStart(store: ScopedStorage, sessionId: string, runId: string): Promise<void> {
   const id = runRecordId(sessionId, runId);
   const record = await store.get({ kind: RUN_KIND, id });
@@ -365,9 +387,16 @@ export class RunBlockJournal {
       if (consumeInjection === undefined) await this.store.commit(write);
       else await this.store.commitBatch([write, consumeInjection]);
     } catch (error) {
-      // 写没写上说不清的这一块也是这一跑的：收场后一并删。CAS 新建被拒（那个号已被占住，比如收口的栅栏）就不是它的，不碰。
-      if (!(isPrologueError(error) && error.code === "STORAGE_CONFLICT")) this.stale.add(id);
-      throw error;
+      if (isPrologueError(error) && error.code === "STORAGE_CONFLICT") throw error;
+      // A lost acknowledgement is not a failed write. This block was created once, atomically
+      // with any inbox consumption. Confirm its identity and bytes without replaying the batch.
+      const unknown = () => {
+        throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "Could not confirm saved run progress. Inspect recovery before resuming.");
+      };
+      if (!await readCommittedRecord(this.store, write).catch(unknown)) {
+        if (await this.store.get({ kind: RUN_BLOCK_KIND, id }).catch(unknown)) unknown();
+        throw error;
+      }
     }
     // 第一块之前 Run 记录装的就是开场那几条。
     this.headEvents ??= block.from;
@@ -534,7 +563,7 @@ export async function persistRunTerminal(input: {
         sessionId: input.sessionId,
         runId: input.runId,
         ...(previous.startedAtMs === undefined ? {} : { startedAtMs: previous.startedAtMs }),
-        state: input.state,
+        state: input.state, through: input.events.length,
         ...(resources.length === 0 ? {} : { resources }),
       }),
       secureBody: encodeEvents(input.events),
@@ -551,7 +580,7 @@ export async function persistRunTerminal(input: {
     metadata: asMetadata({
       sessionId: input.sessionId,
       runId: input.runId,
-      state: input.state,
+      state: input.state, through: input.events.length,
       ...(resources.length === 0 ? {} : { resources }),
     }),
     secureBody: encodeEvents(input.events),

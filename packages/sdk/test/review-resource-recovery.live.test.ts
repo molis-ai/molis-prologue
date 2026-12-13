@@ -1,3 +1,4 @@
+import { openForInspection, resourceOwner } from "./support/storage-inspection.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -139,7 +140,7 @@ describe("真实进程被强杀后仍能按原引用读回审查正文", () => {
     };
     const runtime = await createRuntime({ app: APP, host, preset: "local-agent" });
     try {
-      expect((await actual.inspectDispatch({ fingerprint: String(before.fingerprint) })).state).toBe(
+      expect((await actual.inspectDispatch({ fingerprint: APP.appId + "~" + String(before.fingerprint) })).state).toBe(
         "not-dispatched",
       );
       expect(readFileSync(join(temp, "project/draft.txt"), "utf8")).toBe("Edited\n");
@@ -622,7 +623,7 @@ describe("公开入口上的持久读取与撤销收口", () => {
         return typeof value === "function" ? value.bind(target) : value;
       },
     });
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: { ...actual, intake },
       preset: "local-agent",
@@ -632,7 +633,7 @@ describe("公开入口上的持久读取与撤销收口", () => {
       const batch = runtime.beginIntake(rootRef);
       const item = await batch.add("imported.txt");
       await batch.publish();
-      const hosted = runtime.resources.hostRefOf(item.ref);
+      const hosted = resourceOwner(runtime).hostRefOf(item.ref);
       if (hosted === undefined) {
         throw new Error("Published intake did not expose a Host ref.");
       }

@@ -36,6 +36,7 @@ const DEFAULT_ENV_ALLOWLIST: readonly string[] = Object.freeze(["PATH", "HOME", 
 function toPayload(context: HookContext): string {
   return JSON.stringify({
     event: context.event,
+    ...(context.invocationId === undefined ? {} : { invocationId: context.invocationId }),
     ...(context.toolName === undefined ? {} : { tool: context.toolName }),
     ...(context.input === undefined ? {} : { input: context.input }),
   });

@@ -36,7 +36,7 @@ import type { AuditEntry } from "../../observability/core/index.js";
 import { isPrologueError } from "../../kernel/core/index.js";
 import type { ExactRef } from "../../kernel/core/index.js";
 import type { Effect, EffectProposal, UnreadableRecord } from "../../effect-policy/core/index.js";
-import { sessionTreeDescendants, sessionTreeUnplaced, type SessionTreeEdgeSource } from "./session-tree.js";
+import { sessionTreeView, type SessionTreeEdgeSource } from "./session-tree.js";
 import type { NodeAttempt, RunBoard, TaskNode } from "./taskboard.js";
 import type { SubagentRegistry } from "./subagent.js";
 
@@ -57,23 +57,37 @@ export type UnknownWritesCheck = (at: { readonly session: string; readonly run: 
  * 条效果可能是未知写（`unknownOutcome`），它在这棵子树里、或说不出归属；未知写所在的会话挂在哪儿读不出来（会话树那一行
  * 坏了，`edges.unplaced`）。
  */
-export function unknownWritesCheck(
-  effects: {
-    openEffects(): readonly { readonly proposal: Pick<EffectProposal, "kind" | "origin"> }[];
-    readonly effectRecoveryIssue: Error | undefined;
-    unreadableRecords?(): readonly UnreadableRecord[];
-  },
-  edges: SessionTreeEdgeSource,
-): UnknownWritesCheck {
-  return (at) => {
-    if (effects.effectRecoveryIssue !== undefined) return true;
-    const writes = effects.openEffects().filter((one) => one.proposal.kind !== "read").map((one) => one.proposal.origin ?? {});
-    const unreadable = (effects.unreadableRecords?.() ?? []).filter((one) => one.unknownOutcome);
-    if (writes.length === 0 && unreadable.length === 0) return false;
-    if (unreadable.some((one) => one.session === undefined)) return true;
-    const tree = sessionTreeDescendants(at.session, edges());
-    return [...writes, ...unreadable].some((one) => one.run === at.run ||
-      (one.session !== undefined && (tree.has(one.session) || sessionTreeUnplaced(one.session, edges))));
+interface UnknownWriteLedger {
+  openEffects(): readonly { readonly proposal: Pick<EffectProposal, "kind" | "origin"> }[];
+  readonly effectRecoveryIssue: Error | undefined;
+  unreadableRecords?(): readonly UnreadableRecord[];
+}
+
+function openWriteOrigins(effects: UnknownWriteLedger, source: SessionTreeEdgeSource) {
+  if (effects.effectRecoveryIssue !== undefined) return "any";
+  const unreadable = (effects.unreadableRecords?.() ?? []).filter(one => one.unknownOutcome);
+  if (unreadable.some(one => one.session === undefined)) return "any";
+  const writes = effects.openEffects().filter(one => one.proposal.kind !== "read").map(one => one.proposal.origin ?? {});
+  const origins = [...writes, ...unreadable];
+  const tree = sessionTreeView(source);
+  if (origins.some(one => one.session !== undefined && tree.unplaced(one.session))) return "any";
+  return { origins, tree };
+}
+
+/** Registry projections and attempt recovery use the same live ledger and placement rules. */
+export function unknownWriteSessions(effects: UnknownWriteLedger, edges: SessionTreeEdgeSource): ReadonlySet<string> | "any" {
+  const current = openWriteOrigins(effects, edges);
+  if (current === "any") return "any";
+  return new Set(current.origins.flatMap(one => one.session === undefined ? [] : [one.session]));
+}
+
+export function unknownWritesCheck(effects: UnknownWriteLedger, edges: SessionTreeEdgeSource): UnknownWritesCheck {
+  return at => {
+    const current = openWriteOrigins(effects, edges);
+    if (current === "any") return true;
+    if (!current.origins.length) return false;
+    const tree = current.tree.descendants(at.session);
+    return current.origins.some(one => one.run === at.run || (one.session !== undefined && tree.has(one.session)));
   };
 }
 
@@ -89,7 +103,7 @@ interface AttemptRecoveryInput {
    * 子任务登记表：放回一步时，那个孩子记下这一步的新一代（在线时 `abandonResume` 之后同样记），下一次续跑按它核。
    * 不给（只有板、没有子任务的地方）就只放回板上那一步。
    */
-  readonly subagents?: Pick<SubagentRegistry, "list" | "recordAuthority">;
+  readonly subagents?: Pick<SubagentRegistry, "linkForSession" | "recordAuthority">;
   readonly nowMs: number;
   readonly ledgerFailures: AuditEntry[];
 }
@@ -103,7 +117,7 @@ async function handBack(
   nodeId: string,
   attempt: NodeAttempt,
   nowMs: number,
-  subagents?: Pick<SubagentRegistry, "list" | "recordAuthority">,
+  subagents?: Pick<SubagentRegistry, "linkForSession" | "recordAuthority">,
 ): Promise<void> {
   const board = boards.get(ref);
   const node = board.nodes.find((one) => one.id === nodeId);
@@ -123,10 +137,8 @@ async function handBack(
   });
   const generation = committed.nodes.find((one) => one.id === nodeId)?.generation;
   if (generation !== undefined && subagents !== undefined) {
-    const child = subagents.list().find(
-      (one) => one.session.id === attempt.session.id && one.authority?.board.id === ref.id && one.authority.node === nodeId,
-    );
-    if (child?.authority !== undefined && holder.id === child.parentSession.id) {
+    const child = subagents.linkForSession(attempt.session.id, attempt.run?.id);
+    if (child?.authority?.board.id === ref.id && child.authority.node === nodeId && holder.id === child.parentSession.id) {
       subagents.recordAuthority(child.ref, { ...child.authority, generation });
     }
   }
@@ -144,7 +156,7 @@ export async function closeInterruptedAttempt(
   attempt: NodeAttempt,
   nowMs: number,
   unknownWrites: UnknownWritesCheck,
-  subagents?: Pick<SubagentRegistry, "list" | "recordAuthority">,
+  subagents?: Pick<SubagentRegistry, "linkForSession" | "recordAuthority">,
 ): Promise<void> {
   const node = boards.get(ref).nodes.find((one) => one.id === nodeId);
   // 上一次恢复已经把节点转进对账、尝试还没收就断了：这一次跟着节点收，不因此刻的判断翻转把两边收得对不上。
@@ -171,7 +183,7 @@ async function closeEndedAttempt(
   attempt: NodeAttempt,
   nowMs: number,
   unknownWrites: UnknownWritesCheck,
-  subagents?: Pick<SubagentRegistry, "list" | "recordAuthority">,
+  subagents?: Pick<SubagentRegistry, "linkForSession" | "recordAuthority">,
 ): Promise<void> {
   const node = boards.get(ref).nodes.find((one) => one.id === nodeId);
   const held = node?.state === "needs-reconciliation" ||
@@ -242,9 +254,10 @@ async function restoreUnstartedResumes(input: AttemptRecoveryInput): Promise<voi
     try {
       const holder = input.boards.get(ref).nodes.find((one) => one.id === nodeId)?.assignee;
       await input.boards.abandonResume({ ref, nodeId, generation, note: "the continuation did not start before a restart", atMs: input.nowMs });
-      const child = holder?.kind !== "session" ? undefined : input.subagents?.list()
-        .find((one) => one.session.id === holder.id && one.authority?.board.id === ref.id && one.authority.node === nodeId);
-      if (child?.authority !== undefined) input.subagents?.recordAuthority(child.ref, { ...child.authority, generation });
+      const child = holder?.kind !== "session" ? undefined : input.subagents?.linkForSession(holder.id);
+      if (child?.authority?.board.id === ref.id && child.authority.node === nodeId) {
+        input.subagents?.recordAuthority(child.ref, { ...child.authority, generation });
+      }
     } catch (error) {
       input.ledgerFailures.push({
         seq: input.ledgerFailures.length + 1,

@@ -1,6 +1,6 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
 import {
-  createRuntime,
   type Effect,
   type PrologueError,
   type Runtime,
@@ -61,7 +61,7 @@ function failure(run: () => unknown): PrologueError {
 
 async function asking() {
   const host = createMemoryHost();
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host,
     preset: "local-agent",
@@ -86,7 +86,7 @@ function ownerRunner(
 ): ToolRunner {
   const run: ToolRunner = async ({ args, gate }) => {
     const now = await runtime.readClock();
-    const prepared = await runtime.effects.prepare(
+    const prepared = await effectOwner(runtime).prepare(
       {
         kind: "local_write",
         subject: { what: "path", segments: ["notes.md"] },
@@ -104,7 +104,7 @@ function ownerRunner(
         ? await gate.awaitApproval(prepared, now)
         : prepared;
     let body = "";
-    await runtime.effects.dispatch(effect.ref, {
+    await effectOwner(runtime).dispatch(effect.ref, {
       recheck: () => true,
       run: async () => {
         executions.n += 1;
@@ -160,11 +160,7 @@ async function reply(runtime: Runtime, effect: Effect, answer: "allow" | "deny")
   if (pending === undefined) {
     throw new Error("expected a pending approval");
   }
-  await runtime.effects.pendings.answer(
-    pending.ref,
-    { kind: "effect-approval", answer },
-    await runtime.readClock(),
-  );
+  await runtime.effects.answer(pending.ref, { kind: "effect-approval", answer });
 }
 
 async function stillOpen(
@@ -317,11 +313,7 @@ describe("审批期限不是执行超时", () => {
       expect(
         (
           await asyncFailure(() =>
-            runtime.effects.pendings.answer(
-              effect.pending!.ref,
-              { kind: "effect-approval", answer: "allow" },
-              { wallTimeMs: 0, monotonicMs: EXPLICIT_TTL_MS + 1 },
-            ),
+            runtime.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" }),
           )
         ).code,
       ).toBe("PENDING_EXPIRED");
@@ -333,7 +325,7 @@ describe("审批期限不是执行超时", () => {
   it("直接 EffectProposal 的短审批期限到期后不能再批准", async () => {
     const { host, runtime } = await asking();
     const now = await runtime.readClock();
-    const effect = await runtime.effects.prepare(
+    const effect = await effectOwner(runtime).prepare(
       {
         kind: "local_write",
         subject: { what: "path", segments: ["a.ts"] },
@@ -347,23 +339,19 @@ describe("审批期限不是执行超时", () => {
     expect(effect.pending?.state).toBe("open");
     host.clock.advance(EXPLICIT_TTL_MS + 1);
     const later = await runtime.readClock();
-    expect((await runtime.effects.pendings.sweep(later)).map((pending) => pending.ref.id)).toContain(
+    expect((await effectOwner(runtime).pendings.sweep(later)).map((pending) => pending.ref.id)).toContain(
       effect.pending?.ref.id,
     );
     expect(
       (
         await asyncFailure(() =>
-          runtime.effects.pendings.answer(
-            effect.pending!.ref,
-            { kind: "effect-approval", answer: "allow" },
-            later,
-          ),
+          runtime.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" }),
         )
       ).code,
     ).toBe("PENDING_EXPIRED");
     const ran = { n: 0 };
     const error = await asyncFailure(() =>
-      runtime.effects.dispatch(effect.ref, {
+      effectOwner(runtime).dispatch(effect.ref, {
         recheck: () => true,
         run: async () => {
           ran.n += 1;

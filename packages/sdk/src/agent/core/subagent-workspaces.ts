@@ -10,9 +10,9 @@ import type { AgentControl } from "./control.js";
 import type { ContextPack } from "../../context/core/index.js";
 import type { PolicySnapshot, SandboxPosture } from "../../effect-policy/core/index.js";
 import type { EvidenceLedger } from "../../observability/core/index.js";
-import type { SubagentWorkspaceBinding } from "../../orchestration/core/index.js";
+import type { SubagentHandle, SubagentWorkspaceBinding } from "../../orchestration/core/index.js";
 import type { Session, Run } from "../../session/core/index.js";
-import type { AuthorizedRoot } from "../../workspace/core/index.js";
+import { unobserved, type AuthorizedRoot, type Workspace, type WorkspaceOwner } from "../../workspace/core/index.js";
 
 /** 模型可点的目录 id：有界、非路径、稳定。字母和数字可以是任何文字的（中文目录名照样能当 id）。 */
 const WORKSPACE_ID = /^[\p{L}\p{N}][\p{L}\p{N}._~-]{0,63}$/u;
@@ -268,4 +268,69 @@ export function selectSubagentWorkspace(input: {
     );
   }
   return undefined;
+}
+
+export type RenewedRoot = { readonly previous: ExactRef<"authorized-root">; readonly current: ExactRef<"authorized-root"> };
+export function sandboxRank(value: string | undefined): number | undefined {
+  return value !== undefined && Object.hasOwn(SANDBOX_RANK, value) ? SANDBOX_RANK[value as SandboxPosture] : undefined;
+}
+
+/** 孩子落在哪：父根、这个名字的授权根，或（父亲没有根时）没有根。 */
+export function childPlacement(input: {
+  readonly rootRef: ExactRef<"authorized-root"> | undefined;
+  readonly requested: string | undefined;
+  readonly workspaces: FrozenSubagentWorkspaces | undefined;
+  readonly workspace: Pick<Workspace, "get">;
+  readonly parentSandbox: SandboxPosture | undefined;
+}): {
+  readonly selected: FrozenSubagentGrant | undefined;
+  readonly childRootRef: ExactRef<"authorized-root"> | undefined;
+  readonly claimedWorkspace: SubagentWorkspaceBinding | undefined;
+  readonly childSandbox: SandboxPosture | undefined;
+} {
+  /*
+   * A rootless parent has no directory to hand down. Asking for one is an escalation, not a silent fallback: the
+   * child would have to work in a directory this run was never granted.
+   */
+  if (input.rootRef === undefined && input.requested !== undefined) {
+    throw createPrologueError("SUBAGENT_ESCALATION", "This run holds no workspace root; a subagent workspace cannot be chosen for it.");
+  }
+  const selected = input.rootRef === undefined
+    ? undefined
+    : selectSubagentWorkspace({ frozen: input.workspaces, requested: input.requested, parentRootRef: input.rootRef });
+  const childRootRef = selected?.rootRef ?? input.rootRef;
+  const selectedRoot = childRootRef === undefined ? undefined : input.workspace.get(childRootRef);
+  const rootCeiling = selected?.posture ?? selectedRoot?.posture;
+  return {
+    selected,
+    childRootRef,
+    claimedWorkspace: selected === undefined ? undefined : publicWorkspaceBinding(selected),
+    childSandbox: rootCeiling === undefined || input.parentSandbox === undefined
+      ? undefined
+      : narrowerSandbox(narrowerSandbox(input.parentSandbox, rootCeiling), selectedRoot?.posture ?? rootCeiling),
+  };
+}
+
+/** The Host owns paths. The App proves directory continuity, while this gate binds the exact grant and its ceiling. */
+export function requireRenewedRoot(workspace: Pick<WorkspaceOwner, "get" | "observedOn">, handle: SubagentHandle, renewal: RenewedRoot, sandbox?: SandboxPosture) {
+  const { previous, current } = renewal;
+  if (handle.root?.id !== previous.id || handle.root.revision !== previous.revision
+      || current.id === previous.id || workspace.get(previous) !== undefined) {
+    throw createPrologueError("SUBAGENT_ESCALATION", "Only the current attempt's unavailable workspace grant can be renewed.");
+  }
+  const root = workspace.get(current);
+  if (root === undefined || root.ref.kind !== current.kind || root.ref.id !== current.id || root.ref.revision !== current.revision) {
+    throw createPrologueError("ROOT_NOT_FOUND", "The renewed workspace needs a current authorized root.");
+  }
+  if (root.trusted || !unobserved(workspace.observedOn(root.ref))) {
+    throw createPrologueError("SUBAGENT_ESCALATION", "Use a fresh untrusted workspace grant with no existing file observations.");
+  }
+  const ceiling = sandboxRank(handle.envelope?.sandbox ?? "read-only");
+  const granted = sandboxRank(root.posture);
+  const requested = sandboxRank(sandbox ?? root.posture);
+  if (root.workingDirectory !== "." || ceiling === undefined || granted === undefined || requested === undefined
+      || granted > ceiling || requested > granted) {
+    throw createPrologueError("SUBAGENT_ESCALATION", "The new workspace grant must start at its root and stay within the dispatch's sandbox ceiling.");
+  }
+  return root;
 }

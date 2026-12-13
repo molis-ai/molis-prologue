@@ -1,4 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, stableStringify } from "../../kernel/core/index.js";
 
 /**
  * 记录的种类。领域按 `kind` + `id` 寻址，**永远拿不到路径**——
@@ -217,4 +217,21 @@ export function assertStorageSegment(value: string, field: "kind" | "id"): strin
     );
   }
   return value;
+}
+
+/** Read the exact postcondition. A later overwrite, unknown body or partial batch is not proof of success. */
+export async function readCommittedRecord(store: Pick<HostStorage, "get" | "readSecure">, input: StorageCommitInput): Promise<StorageRecord | undefined> {
+  const key = { kind: input.kind, id: input.id };
+  const record = await store.get(key);
+  if (!record || record.tombstoned || record.version !== input.expectedVersion + 1 ||
+      record.hasSecureBody !== (input.secureBody !== undefined) ||
+      stableStringify(record.metadata) !== stableStringify(input.metadata)) return undefined;
+  if (input.secureBody !== undefined) {
+    const actual = await store.readSecure(key);
+    try {
+      if (actual.length !== input.secureBody.length || !input.secureBody.every((byte, i) => actual[i] === byte)) return undefined;
+    } finally { actual.fill(0); }
+    if ((await store.get(key))?.version !== record.version) return undefined;
+  }
+  return record;
 }

@@ -17,12 +17,13 @@ export type {
   MutationLimits,
   PatchPlan,
   PatchReview,
+  WorkspaceCommandProgress,
   WorkspaceCommandReceipt,
   WorkspaceCommandRecord,
   WorkspaceMutator,
   WorkspaceMutatorInput,
 } from "./mutate-contract.js";
-export type { RewindReview, WorkspaceRewindReceipt } from "./checkpoint.js";
+export type { DigestRewindReview, RewindReview, WorkspaceRewindReceipt } from "./checkpoint.js";
 export { isNamedCommand } from "./mutate-contract.js";
 
 export function createWorkspaceMutator(input: WorkspaceMutatorInput): WorkspaceMutator {
@@ -30,13 +31,15 @@ export function createWorkspaceMutator(input: WorkspaceMutatorInput): WorkspaceM
   const { rootRef, gated } = context;
   const checkpointMutations = attachCheckpointMutations({
     host: input.host,
+    withPaths: context.withPaths,
     rootRef,
     effects: input.effects,
     limits: input.limits,
     canWrite: input.canWrite,
     publishReview: (review) => input.publishReview(review),
     reviewMaxBytes: input.reviewMaxBytes,
-    gated,
+    signal: context.cancellation.signal,
+    gated: (proposal, now, gate) => gated(proposal, now, context.gates.gateFor(gate, () => context.cancellation.signal.aborted)),
     ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
     ...(input.runId === undefined ? {} : { runId: input.runId }),
   });

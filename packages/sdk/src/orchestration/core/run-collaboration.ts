@@ -8,9 +8,10 @@
 
 import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { AgentCollaboration, BoardAssignee, BoardLimits, BoardScope, NodeProposal, RunBinding, RunBoard, TaskNode } from "./taskboard.js";
+import { scopeForRun } from "./taskboard-graph.js";
 import { isTerminal } from "./taskboard-contract.js";
 import type { SubagentRegistry } from "./subagent.js";
-import type { WaitCondition, WaitLimits, WaitRegistry } from "./waits.js";
+import { generatedWaitReason, type WaitCondition, type WaitLimits, type WaitRegistry } from "./waits.js";
 import { subagentReportKey } from "./subagent-report.js";
 
 /**
@@ -120,6 +121,7 @@ export async function openCollaborationAttempt(
   idempotencyKey: string,
   nowMs: number,
   extra?: {
+    readonly assertCurrent?: () => void;
     /** 谁派出的：只作来源，不作授权。 */
     readonly origin?: { readonly session: ExactRef<"session">; readonly run: ExactRef<"run"> };
     readonly placing?: {
@@ -148,7 +150,7 @@ export async function openCollaborationAttempt(
     ref,
     nodeId: collaboration.node,
     ...(placing?.expectedVersion === undefined ? {} : { expectedVersion: placing.expectedVersion }),
-    ...(scope === undefined ? {} : { scope }),
+    ...(scope === undefined ? {} : { scope: scopeForRun(scope, extra?.assertCurrent) }),
     attempt: { session: who.session, requestKey, ...(origin === undefined ? {} : { origin }) },
     atMs: nowMs,
     ...(placing === undefined ? { claim: true as const } : {
@@ -216,6 +218,7 @@ export async function bindCollaborationRun(
  */
 export async function takeUpStep(boards: RunBoard, input: {
   readonly board: string;
+  readonly assertCurrent?: () => void;
   readonly held: CollaborationCell | undefined;
   readonly who: CollaborationWho;
   readonly run: ExactRef<"run">;
@@ -253,6 +256,7 @@ export async function takeUpStep(boards: RunBoard, input: {
   try {
     if ("add" in input.step) {
       cell = await openCollaborationAttempt(boards, { board: input.board, node }, input.who, input.key, await input.now(), {
+        ...(input.assertCurrent === undefined ? {} : { assertCurrent: input.assertCurrent }),
         placing: {
           add: { ...input.step.add, assignee: input.who.session },
           expectedVersion: input.step.version,
@@ -265,7 +269,8 @@ export async function takeUpStep(boards: RunBoard, input: {
       if (underHeld && input.held !== undefined) {
         boards.assertScope(ref, input.held.binding);
       }
-      cell = await openCollaborationAttempt(boards, { board: input.board, node }, input.who, input.key, await input.now());
+      cell = await openCollaborationAttempt(boards, { board: input.board, node }, input.who, input.key, await input.now(),
+        input.assertCurrent === undefined ? undefined : { assertCurrent: input.assertCurrent });
     }
     if (input.held !== undefined) {
       await settleCollaborationAttempt(boards, input.held, "completed", await input.now());
@@ -408,11 +413,44 @@ export async function armBackgroundWake(input: {
   const said = `the subagents dispatched in the background: ${names.join(", ")} — whichever ends or asks first`;
   await input.waits.arm({
     session, run: input.run, by: "agent", runEnded: true,
-    reason: said.length > input.limits.maxReasonChars ? `${said.slice(0, input.limits.maxReasonChars - 1)}…` : said,
+    reason: generatedWaitReason(said, input.limits.maxReasonChars),
     arrangement: {
       scope: { board: binding.board, node: binding.node, generation: binding.generation },
       on, mode: "any", until: "settled", onFailure: "continue", onEarlyContinue: "keep",
       autoContinue: input.limits.autoContinue,
     },
   }, input.nowMs);
+}
+
+/** Track only new activity in the active step and its subtree. With a board alone, use ownership or this run's receipts. */
+export function observeObjectiveBoard(boards: Pick<RunBoard, "get" | "subscribe">, focus: () => AgentCollaboration | undefined, run: string, session: string) {
+  const touched = new Set<string>();
+  const dispose = boards.subscribe(event => {
+    if ("nodeId" in event && event.board === focus()?.board) touched.add(event.nodeId);
+  });
+  function inspect() {
+    const at = focus();
+    const board = at && boards.get(mintRef("task-board", at.board));
+    const parents = board && at?.node && touched.size ? new Map(board.nodes.map(node => [node.id, node.parent])) : undefined;
+    function inSubtree(id: string) {
+      for (let current: string | undefined = id; current !== undefined; current = parents?.get(current)) {
+        if (current === at?.node) return true;
+      }
+      return false;
+    }
+    const changed = board?.nodes.some(node => touched.has(node.id) && (at?.node ? inSubtree(node.id) :
+      (node.assignee?.kind === "session" && node.assignee.id === session) ||
+      node.addedIn?.run === run || node.revisedIn?.run === run ||
+      node.reports.some(report => report.madeIn?.run === run))) ?? false;
+    return { board, changed };
+  }
+  return {
+    dispose,
+    changed: () => touched.size > 0 && inspect().changed,
+    take() {
+      const current = inspect();
+      touched.clear();
+      return current;
+    },
+  };
 }

@@ -1,4 +1,4 @@
-export { MAX_READ_LINES, sliceLines } from "../core/index.js";
+export { sliceLines } from "../core/index.js";
 export type { LineWindow, WorkspaceRead } from "../core/index.js";
 export { isReadOnlyMetadata, READ_ONLY_METADATA } from "../core/index.js";
 export type { AuthorizedRoot, Workspace, WorkspaceReader } from "../core/index.js";
@@ -7,7 +7,9 @@ export type {
   CommandReview,
   PatchPlan,
   PatchReview,
+  DigestRewindReview,
   RewindReview,
+  WorkspaceCommandProgress,
   WorkspaceCommandReceipt,
   WorkspaceCommandRecord,
   WorkspaceMutator,

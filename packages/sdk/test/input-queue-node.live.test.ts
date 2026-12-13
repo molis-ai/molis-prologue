@@ -106,6 +106,126 @@ describe("input-queue-node", () => {
     };
   }
 
+  it("claims only the submitted selection and reports acceptance once, before actual dispatch", async () => {
+    const home = mkdtempSync(join(tmpdir(), "prologue-intake-")); dirs.push(home);
+    const model = await modelServer(false);
+    const runtime = await openRuntime(APP, join(home, "store"));
+    const credential = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+    const at = await bound(runtime);
+    const a = await at.session.queueInput({ text: "SELECTED-A", key: "first" });
+    const b = await at.session.queueInput({ text: "UNSELECTED-B", key: "second" });
+    const queued = [a.inputId], accepted: [string, number][] = [];
+    const request = { ...at, ...plainStart(model.endpoint, credential.ref, "work"), queued,
+      agent: { idempotencyKey: "snapshot-selection", toolNames: [] as string[] },
+      onAccepted: (ref: ExactRef<"run">) => { accepted.push([ref.id, model.bodies.length]); throw Error("observer failed"); } };
+    const foreign = await openRuntime(APP, join(home, "other"));
+    await expect(foreign.startAgentRun(request)).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
+    expect(accepted).toEqual([]);
+    const started = runtime.startAgentRun(request);
+    queued[0] = b.inputId;
+    const { run } = await started;
+    expect((await ended(run)).at(-1)?.type).toBe("completed");
+    expect(accepted).toEqual([[run.ref.id, 0]]);
+    expect(model.bodies).toHaveLength(1);
+    expect(model.bodies[0]).toContain("SELECTED-A");
+    expect(model.bodies[0]).not.toContain("UNSELECTED-B");
+    expect((await at.session.inputQueue()).queued.map(i => i.inputId)).toEqual([b.inputId]);
+  }, 20_000);
+
+  it("revokes a pending start while awaiting application storage clearance without consuming its input", async () => {
+    const home = mkdtempSync(join(tmpdir(), "prologue-intake-")); dirs.push(home);
+    const model = await modelServer(false), storageRoot = join(home, "store");
+    const waiting = Promise.withResolvers<void>(), allow = Promise.withResolvers<void>();
+    const runtime = await createRuntime({ app: APP, network: { model: true, loopback: true }, preset: "local-agent",
+      host: createNodeHost({ storageRoot }), storageGuard: { async beforeWrite({ entries }) {
+        if (entries.some(e => e.kind === "runs") && entries.some(e => e.kind === "inputs")) {
+          waiting.resolve(); await allow.promise;
+        }
+      } },
+    });
+    closers.push(() => runtime.shutdown().then(() => undefined));
+    const credential = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+    const session = await runtime.sessions.create(), other = (await runtime.sessions.open(session.ref))!;
+    const a = await session.queueInput({ text: "RETAINED", key: "first" });
+    let accepted = 0;
+    const refused = expect(runtime.startAgentRun({ session, ...plainStart(model.endpoint, credential.ref, "carry"),
+      queued: [a.inputId], agent: { toolNames: [] }, onAccepted: () => { accepted++; } })).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
+    await waiting.promise;
+    const archiving = other.archive();
+    allow.resolve();
+    await Promise.all([refused, archiving]);
+    expect(model.bodies).toEqual([]); expect(accepted).toBe(0);
+    await runtime.shutdown();
+    const reopened = await openRuntime(APP, storageRoot), again = (await reopened.sessions.open(session.ref))!;
+    expect(again.state).toBe("archived");
+    expect(await again.locateInput(a.inputId)).toMatchObject({ state: "queued" });
+    await again.restore();
+    expect((await reopened.sessions.inspectRecovery(session.ref)).runs).toEqual([]);
+  }, 20_000);
+
+  it.each(["before", "lost", "unknown"])("keeps an input paired with its Run through a Host failure (%s)", async mode => {
+    const home = mkdtempSync(join(tmpdir(), "prologue-intake-")); dirs.push(home);
+    const model = await modelServer(false), storageRoot = join(home, "store");
+    const host = createNodeHost({ storageRoot });
+    let armed = false, lost = 0;
+    const runtime = await createRuntime({ app: APP, network: { model: true, loopback: true }, preset: "local-agent",
+      host: { ...host, storage: new Proxy(host.storage, { get(target, key) {
+        if (key === "commitBatch") return async (inputs: Parameters<typeof target.commitBatch>[0]) => {
+          if (!armed || !inputs.some(i => i.kind.endsWith("~inputs"))) return target.commitBatch(inputs);
+          armed = false; lost++;
+          if (mode === "before") throw new Error("not written");
+          await target.commitBatch(inputs);
+          throw new Error("lost ack");
+        };
+        if (key === "get") return async (input: Parameters<typeof target.get>[0]) => {
+          if (lost && mode === "unknown" && input.kind.endsWith("~runs")) throw new Error("read unavailable");
+          return target.get(input);
+        };
+        const value = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      } }) },
+    });
+    closers.push(() => runtime.shutdown().then(() => undefined));
+    const credential = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+    const session = await runtime.sessions.create();
+    const a = await session.queueInput({ text: "PAIR-KEPT", key: "first" });
+    armed = true;
+    const accepted: string[] = [];
+    const starting = runtime.startAgentRun({ session, ...plainStart(model.endpoint, credential.ref, "carry"),
+      queued: [a.inputId], agent: { toolNames: [] }, onAccepted: ref => { accepted.push(ref.id); } });
+    if (mode !== "lost") {
+      const error = await starting.then(() => { throw Error("Should not start"); }, (e: { code: string; subject?: ExactRef<"run"> }) => e);
+      expect(error.code).toBe(mode === "before" ? "SESSION_LEDGER_COMMIT_FAILED" : "STORAGE_RECONCILE_REQUIRED");
+      expect(lost).toBe(1); expect(accepted).toEqual([]); expect(model.bodies).toEqual([]);
+      await runtime.shutdown();
+      const reopened = await openRuntime(APP, storageRoot);
+      const again = (await reopened.sessions.open(session.ref))!;
+      const recovery = await reopened.sessions.inspectRecovery(session.ref);
+      if (mode === "before") {
+        expect(recovery.runs).toEqual([]);
+        expect(await again.locateInput(a.inputId)).toMatchObject({ state: "queued" });
+      } else {
+        expect(error.subject?.kind).toBe("run");
+        expect(recovery.runs.map(r => r.ref)).toEqual([error.subject]);
+        expect(await again.locateInput(a.inputId)).toMatchObject({ state: "run", run: error.subject });
+        expect((await again.readRunProgress(error.subject!)).some(e => e.type === "prompt" && e.text === "PAIR-KEPT")).toBe(true);
+      }
+      expect(model.bodies).toEqual([]);
+      return;
+    }
+    const { run } = await starting;
+    expect((await ended(run)).at(-1)?.type).toBe("completed");
+    expect(lost).toBe(1);
+    expect(accepted).toEqual([run.ref.id]);
+    expect(model.bodies).toHaveLength(1);
+    expect(model.bodies[0]).toContain("PAIR-KEPT");
+    await runtime.shutdown();
+    const reopened = await openRuntime(APP, storageRoot);
+    const again = (await reopened.sessions.open(session.ref))!;
+    expect(await again.locateInput(a.inputId)).toMatchObject({ state: "run", run: run.ref });
+    expect(await again.terminalRuns()).toEqual([run.ref]);
+  }, 20_000);
+
   describe("✅ 会话排队：真实磁盘与真实 HTTP 流", () => {
     it("**没读到的补充和 App 交来的一句落盘；关掉重开，队列、设置、键表一致；`auto` 下开跑带上，真实请求体里有原话，账上同编号、读到**", async () => {
       const home = mkdtempSync(join(tmpdir(), "prologue-input-queue-"));
@@ -699,7 +819,7 @@ describe("input-board-refs-node", () => {
         events.push(event);
         if (event.type === "awaiting-input") {
           pendingId = event.pendingRef.id;
-          void runtime.readClock().then((now) => runtime.effects.pendings.answer(event.pendingRef, { kind: "text", text: "the signup page" }, now));
+          void runtime.readClock().then((now) => runtime.effects.answer(event.pendingRef, { kind: "text", text: "the signup page" }));
         }
       });
       await waitFor(() => events.find((e) => e.type === "text-delta" && e.text === "first"), "the first reply to stream");

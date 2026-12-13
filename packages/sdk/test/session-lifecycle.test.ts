@@ -1,5 +1,7 @@
+import { sessionCommands } from "../src/session/core/index.js";
+import { hostRows, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
-import { createRuntime, type ModelEvent, type PrologueError, type Run } from "../src/index.js";
+import { createPrologueError, type ModelEvent, type PrologueError, type Run } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { createSession, createSessionLifecycle } from "../src/session/core/index.js";
 import { discardRunBlocks } from "../src/session/core/run-journal.js";
@@ -20,7 +22,7 @@ async function failure(run: () => Promise<unknown>): Promise<PrologueError> {
 }
 
 async function ready(host = createMemoryHost(), app = APP) {
-  const runtime = await createRuntime({ app, host, network: { model: true } });
+  const runtime = await openForInspection({ app, host, network: { model: true } });
   const written = await runtime.credentials.write({
     label: "k",
     secret: { plaintext: new TextEncoder().encode("sk-x") },
@@ -56,7 +58,7 @@ describe("Session 生命周期", () => {
     const deps = { host, lifecycle,
       store: new ScopedStorage(host.storage, { app: APP, ownerSubjectId: "person", runtimeInstanceId: "proof-test" }),
       assembled: { model: false, typedFunction: false, agent: false, workspace: false },
-      track: unused, branchSummaryChars: 100, entryLimits: { maxEntries: 10, maxEntryBytes: 1000 },
+      track: unused, branchCompaction: () => ({ branchSummaryChars: 100 }), entryLimits: { maxEntries: 10, maxEntryBytes: 1000 },
       newId: () => "ephemeral-proof", selectAdapter: unused, bindAttachments: unused, assertBindable: unused, usage: createUsageLedger() };
     const session = await createSession(deps, { ephemeral: true });
     const preview = await session.previewPurge(), before = lifecycle.capture(session.ref);
@@ -78,7 +80,7 @@ describe("Session 生命周期", () => {
     const session = await runtime.sessions.create();
     expect(session.state).toBe("active");
     expect(session.ephemeral).toBe(false);
-    const record = await runtime.store.get({ kind: "sessions", id: session.ref.id });
+    const record = await hostRows(runtime).get({ kind: "sessions", id: session.ref.id });
     expect(record?.hasSecureBody).toBe(true);
   });
 
@@ -86,12 +88,12 @@ describe("Session 生命周期", () => {
     const { runtime } = await ready();
     const session = await runtime.sessions.create({ ephemeral: true });
     expect(session.ephemeral).toBe(true);
-    expect(await runtime.store.get({ kind: "sessions", id: session.ref.id })).toBeUndefined();
+    expect(await hostRows(runtime).get({ kind: "sessions", id: session.ref.id })).toBeUndefined();
   });
 
   it("没有落盘能力时，持久 Session 创建失败，临时的仍可用", async () => {
     const host = createMemoryHost({ capabilities: { storage: "absent" } });
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await openForInspection({ app: APP, host });
     const error = await failure(() => runtime.sessions.create());
     expect(error.code).toBe("HOST_CAPABILITY_MISSING");
     await expect(runtime.sessions.create({ ephemeral: true })).resolves.toBeDefined();
@@ -127,7 +129,7 @@ describe("Session 生命周期", () => {
 
     // 正文与密钥作废；同 key 只保留可恢复、可重读的原决定回执。
     expect(await runtime.sessions.open(session.ref)).toBeUndefined();
-    expect(await runtime.store.get({ kind: "sessions", id: session.ref.id })).toMatchObject({
+    expect(await hostRows(runtime).get({ kind: "sessions", id: session.ref.id })).toMatchObject({
       hasSecureBody: false, metadata: { state: "purged", purge: { preview, phase: "complete" } },
     });
     expect(await runtime.sessions.purge(preview)).toEqual({ state: "purged", preview, version: preview.atVersion + 2 });
@@ -237,7 +239,7 @@ describe("Run 终态回放", () => {
     const { runtime, credentialRef } = await ready(host);
     const session = await runtime.sessions.create();
     const run = await session.startRun(start(credentialRef));
-    const records = (await runtime.store.list({ kind: "runs" })).records.filter((one) => !one.tombstoned);
+    const records = (await hostRows(runtime).list({ kind: "runs" })).records.filter((one) => !one.tombstoned);
     expect(records).toHaveLength(1);
     expect(records[0]?.metadata).toMatchObject({
       sessionId: session.ref.id,
@@ -257,15 +259,16 @@ describe("Run 终态回放", () => {
       session.startRun({ ...start(credentialRef), endpoint: "http://insecure.example" }),
     );
     expect(error.code).toBe("RUNTIME_OPTIONS_INVALID");
-    expect((await runtime.store.list({ kind: "runs" })).records.filter((one) => !one.tombstoned)).toEqual([]);
+    expect((await hostRows(runtime).list({ kind: "runs" })).records.filter((one) => !one.tombstoned)).toEqual([]);
   });
 
-  it("开始记录失败则不开模型，也不留下假历史", async () => {
+  it.each([true, false])("开始记录失败则不开模型，也不留下假历史，原生错误=%s", async typed => {
     const host = createMemoryHost({ script: { hang: true } });
     const { runtime, credentialRef } = await ready(host);
     const original = host.storage.commit.bind(host.storage);
     host.storage.commit = async (input) => {
       if (String(input.kind).endsWith("~runs") || input.kind === "runs") {
+        if (typed) throw createPrologueError("STORAGE_UNAVAILABLE", "storage busy");
         throw Object.assign(new Error("disk full"), { code: "STORAGE_UNAVAILABLE" });
       }
       return original(input);
@@ -289,7 +292,7 @@ describe("Run 终态回放", () => {
     const { runtime, credentialRef } = await ready(host);
     const session = await runtime.sessions.create({ ephemeral: true });
     const run = await session.startRun(start(credentialRef));
-    expect((await runtime.store.list({ kind: "runs" })).records).toEqual([]);
+    expect((await hostRows(runtime).list({ kind: "runs" })).records).toEqual([]);
     expect((await runtime.listOpenWork()).items.some((item) => item.id === run.ref.id)).toBe(true);
     await run.cancel();
   });
@@ -305,25 +308,25 @@ describe("Run 终态回放", () => {
     const deleting = (await runtime.sessions.open(session.ref))!;
     await deleting.purge(await deleting.previewPurge());
     const alreadyPublished = [...published];
-    expect((await runtime.store.list({ kind: "runs" })).records.filter((one) => !one.tombstoned)).toEqual([]);
+    expect((await hostRows(runtime).list({ kind: "runs" })).records.filter((one) => !one.tombstoned)).toEqual([]);
     await run.cancel();
     expect(published).toEqual(alreadyPublished);
-    expect((await runtime.store.list({ kind: "runs" })).records.filter((one) => !one.tombstoned)).toEqual([]);
+    expect((await hostRows(runtime).list({ kind: "runs" })).records.filter((one) => !one.tombstoned)).toEqual([]);
     expect(await runtime.sessions.open(session.ref)).toBeUndefined();
   });
 
   it("开始后的注入消费提交被挂住时清除，也不能在最后一次 await 后派模型", async () => {
     const { host, runtime, credentialRef } = await ready(createMemoryHost({ script: { hang: true } }));
     const session = await runtime.sessions.create();
-    await session.acceptInjected({ envelope: { kind: "envelope", id: "in-flight", revision: 1 }, from: session.ref, text: "kept in the prepared run" });
+    await sessionCommands(session).acceptInjected({ envelope: { kind: "envelope", id: "in-flight", revision: 1 }, from: session.ref, text: "kept in the prepared run" });
     let enter!: () => void, release!: () => void;
     const entered = new Promise<void>(resolve => { enter = resolve; });
     const held = new Promise<void>(resolve => { release = resolve; });
-    const commit = host.storage.commit.bind(host.storage), prepare = host.prepareModelNetwork.bind(host);
+    const commit = host.storage.commitBatch.bind(host.storage), prepare = host.prepareModelNetwork.bind(host);
     let modelCalls = 0;
-    host.storage.commit = async input => {
-      if (input.kind.endsWith("~sessions") && Array.isArray(input.metadata.injected) && input.metadata.injected.length === 0) { enter(); await held; }
-      return commit(input);
+    host.storage.commitBatch = async inputs => {
+      if (inputs.some(input => input.kind.endsWith("~sessions") && Array.isArray(input.metadata.injected) && input.metadata.injected.length === 0)) { enter(); await held; }
+      return commit(inputs);
     };
     host.prepareModelNetwork = async input => { modelCalls++; return prepare(input); };
     const starting = session.startRun(start(credentialRef)).then(() => "unexpected-start", (error: { code: string }) => error.code);
@@ -336,7 +339,7 @@ describe("Run 终态回放", () => {
       expect(modelCalls).toBe(0);
       expect((await runtime.sessions.inspectRecovery(session.ref)).runs).toHaveLength(1);
       await runtime.sessions.purge(await session.previewPurge());
-      expect((await runtime.store.list({ kind: "runs" })).records).toEqual([]);
+      expect((await hostRows(runtime).list({ kind: "runs" })).records).toEqual([]);
     } finally { release(); await runtime.shutdown(); }
   });
 
@@ -408,11 +411,11 @@ describe("Run 终态回放", () => {
   }, 20_000);
 
   it("删一跑的过程块：元数据读不出的块只认整个编号对上的，编号带点的别的跑不按前缀误删（R4-10 第三轮 L2）", async () => {
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost() });
     try {
-      for (const id of ["s.r1.0", "s.r1.1", "s.r1.x.0"]) await runtime.store.commit({ kind: RUN_BLOCK_KIND, id, expectedVersion: 0, metadata: {} });
-      await discardRunBlocks(runtime.store, "s", "r1");
-      const left = (await runtime.store.list({ kind: RUN_BLOCK_KIND })).records.filter(one => !one.tombstoned).map(one => one.id);
+      for (const id of ["s.r1.0", "s.r1.1", "s.r1.x.0"]) await hostRows(runtime).commit({ kind: RUN_BLOCK_KIND, id, expectedVersion: 0, metadata: {} });
+      await discardRunBlocks(hostRows(runtime), "s", "r1");
+      const left = (await hostRows(runtime).list({ kind: RUN_BLOCK_KIND })).records.filter(one => !one.tombstoned).map(one => one.id);
       expect(left).toEqual(["s.r1.x.0"]);
     } finally { await runtime.shutdown(); }
   });
@@ -437,7 +440,7 @@ describe("Run 事件发布", () => {
       try { enter(); await held; return await commit(input); }
       finally { concurrent -= 1; }
     };
-    const run = await session.startRun(start(credentialRef), async ({ emit, flushProgress }) => {
+    const run = await sessionCommands(session).startRun(start(credentialRef), async ({ emit, flushProgress }) => {
       for (let i = 0; i < 100; i += 1) emit({ type: "text-delta", text: `${i} ` });
       emit({ type: "tool-call", call: { id: "c1", name: "read", input: {} } });
       for (let i = 0; i < 5; i += 1) emit({ type: "reasoning-delta", text: `after ${i}` });
@@ -460,7 +463,7 @@ describe("Run 事件发布", () => {
       expect(seen.map(event => event.type).slice(100)).toEqual(["text-delta", "tool-call", ...Array<string>(5).fill("reasoning-delta"), "completed"]);
       expect(await session.replay(run.ref)).toEqual(seen);
       expect({ snapshots, maxConcurrent }).toEqual({ snapshots: 1, maxConcurrent: 1 });
-      expect((await runtime.store.list({ kind: "run-blocks" })).records).toEqual([]);
+      expect((await hostRows(runtime).list({ kind: "run-blocks" })).records).toEqual([]);
     } finally { release(); await runtime.shutdown(); }
   });
 
@@ -474,7 +477,7 @@ describe("Run 事件发布", () => {
     };
     let nextStep = 0;
     let cancelled = 0;
-    const run = await session.startRun(start(credentialRef), async ({ emit, flushProgress, onCancelRequest }) => {
+    const run = await sessionCommands(session).startRun(start(credentialRef), async ({ emit, flushProgress, onCancelRequest }) => {
       onCancelRequest(() => { cancelled += 1; });
       emit({ type: "text-delta", text: "Uncommitted progress" });
       await flushProgress();
@@ -502,7 +505,7 @@ describe("Run 事件发布", () => {
       if (input.kind.endsWith("~run-blocks")) { enter(); await held; }
       return commit(input);
     };
-    const run = await session.startRun(start(credentialRef), async ({ emit, flushProgress }) => {
+    const run = await sessionCommands(session).startRun(start(credentialRef), async ({ emit, flushProgress }) => {
       emit({ type: "text-delta", text: "Before purge" });
       await flushProgress();
       emit({ type: "text-delta", text: "After purge request" });
@@ -516,13 +519,13 @@ describe("Run 事件发布", () => {
       await purging;
       await run.cancel();
       expect(await runtime.sessions.open(session.ref)).toBeUndefined();
-      expect((await runtime.store.list({ kind: "runs" })).records.filter(record => !record.tombstoned)).toEqual([]);
-      expect((await runtime.store.list({ kind: "run-blocks" })).records).toEqual([]);
+      expect((await hostRows(runtime).list({ kind: "runs" })).records.filter(record => !record.tombstoned)).toEqual([]);
+      expect((await hostRows(runtime).list({ kind: "run-blocks" })).records).toEqual([]);
     } finally { release(); await runtime.shutdown(); }
   });
 
   it("订阅回调同步请求暂停时，每个观察者按账序各收到一次工具结果", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({
         script: {
@@ -643,7 +646,7 @@ describe("Run 事件发布", () => {
       }
       return originalPrepare(input);
     };
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host,
       preset: "local-agent",
@@ -705,4 +708,116 @@ describe("Run 事件发布", () => {
       await runtime.shutdown();
     }
   }, 20_000);
+});
+
+describe("App session versus the internal journal", () => {
+  it("only the SDK can drive the run, adopt history or inject an unreceived envelope", async () => {
+    const { runtime, credentialRef } = await ready();
+    try {
+      const session = await runtime.sessions.create();
+      const issued = await session.fork({ inheritance: "none" });
+      const opened = (await runtime.sessions.open(issued.session.ref))!;
+      for (const value of [session, issued.session, opened]) {
+        for (const key of ["adoptRun", "adoptEntries", "pendingInjections", "acceptInjected", "noteRewound"]) {
+          expect(key in value).toBe(false);
+        }
+      }
+      let called = false;
+      await expect(Reflect.apply(session.startRun, session, [start(credentialRef), () => { called = true; }]))
+        .rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+      expect(called).toBe(false);
+      expect(await session.terminalRuns()).toEqual([]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it.each([true, false])("live observers and replay cannot edit another consumer's history, temporary=%s", async ephemeral => {
+    const { runtime, credentialRef } = await ready();
+    try {
+      const session = await runtime.sessions.create({ ephemeral });
+      const original = { ...session.ref };
+      Reflect.set(session.ref, "id", "edits");
+      expect(session.ref).toEqual(original);
+      const request = start(credentialRef);
+      const work = session.startRun(request);
+      request.messages[0]!.text = "changed after submitting";
+      const run = await work;
+      const ref = { ...run.ref };
+      Reflect.set(run.ref, "id", "changed");
+      expect(run.ref).toEqual(ref);
+      const seen: string[] = [];
+      run.subscribe(event => { if (event.type === "prompt") Reflect.set(event, "text", "mutated"); });
+      run.subscribe(event => { if (event.type === "prompt") seen.push(event.text); });
+      await terminal(run);
+      expect(seen).toEqual(["hi"]);
+      const history = await session.replay(ref);
+      const prompt = history.find(one => one.type === "prompt")!;
+      expect(prompt.text).toBe("hi");
+      Reflect.set(prompt, "text", "not mine");
+      Reflect.set(history, "length", 0);
+      expect((await session.replay(ref)).find(one => one.type === "prompt")?.text).toBe("hi");
+      await expect(session.replay({ ...ref, revision: 2 })).rejects.toMatchObject({ code: "RUN_NOT_REPLAYABLE" });
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("rewind is bound to the previewing Session and its target survives caller edits", async () => {
+    const { runtime, credentialRef } = await ready();
+    try {
+      const session = await runtime.sessions.create(), other = await runtime.sessions.create();
+      const run = await session.startRun(start(credentialRef));
+      await terminal(run);
+      const to = { run: { ...run.ref }, seq: 0 };
+      const preview = runtime.sessions.previewRewind({ session, to, scope: "conversation-only" });
+      to.seq = 1000;
+      const plan = await preview;
+      await expect(runtime.sessions.rewind({ session: other, plan })).rejects.toMatchObject({ code: "SESSION_REWIND_TARGET_INVALID" });
+      await expect(runtime.sessions.rewind({ session, plan: { ...plan } })).rejects.toMatchObject({ code: "SESSION_REWIND_TARGET_INVALID" });
+      expect(await other.rewinds()).toEqual([]);
+      Reflect.set(plan.target, "seq", 2);
+      const receipt = await runtime.sessions.rewind({ session, plan });
+      expect(receipt.target).toEqual({ run: run.ref, seq: 0 });
+      expect(await session.rewinds()).toMatchObject([{ runId: run.ref.id, seq: 0 }]);
+    } finally { await runtime.shutdown(); }
+  });
+});
+
+describe("Session request snapshots", () => {
+  it("opens exactly the requested session and never widens a fork while waiting", async () => {
+    const { runtime, credentialRef } = await ready();
+    try {
+      const parent = await runtime.sessions.create(), other = await runtime.sessions.create();
+      const run = await parent.startRun(start(credentialRef));
+      await terminal(run);
+      const ref = { ...parent.ref };
+      const opened = runtime.sessions.open(ref);
+      ref.id = other.ref.id;
+      expect((await opened)?.ref).toEqual(parent.ref);
+      expect(await runtime.sessions.open({ ...parent.ref, revision: 2 })).toBeUndefined();
+      const request: { inheritance: "none" | "all" } = { inheritance: "none" };
+      const fork = parent.fork(request);
+      request.inheritance = "all";
+      const { session, receipt } = await fork;
+      expect(receipt.inherited).toEqual([]);
+      expect(await session.terminalRuns()).toEqual([]);
+      await expect(parent.fork({ inheritance: "anchored", anchor: { ...run.ref, revision: 2 } }))
+        .rejects.toMatchObject({ code: "SESSION_FORK_INVALID" });
+    } finally { await runtime.shutdown(); }
+  });
+  it.each([false, true])("holds annotations and privacy across awaits, ephemeral=%s", async ephemeral => {
+    const { runtime, credentialRef } = await ready();
+    try {
+      const session = await runtime.sessions.create({ ephemeral });
+      const run = await session.startRun(start(credentialRef));
+      await terminal(run);
+      const patch = { privacy: true, tags: ["keep"] };
+      const saving = session.updateMetadata(patch);
+      patch.privacy = false; patch.tags[0] = "switched";
+      expect(await saving).toMatchObject({ privacy: true, tags: ["keep"] });
+      const about = { run: { ...run.ref } }, data = { note: "kept" };
+      const pending = session.appendEntry({ key: "snapshot", about, data });
+      about.run.id = "made-up"; data.note = "mutated";
+      const entry = await pending;
+      Reflect.set(entry.about!.run, "id", "switched");
+      expect(await session.entries()).toMatchObject([{ data: { note: "kept" }, about: { run: run.ref } }]);
+    } finally { await runtime.shutdown(); }
+  });
 });

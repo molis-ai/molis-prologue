@@ -1,11 +1,11 @@
+import { sessionCommands } from "../src/session/core/index.js";
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
+import { createResourceLifecycle, createResourceStore } from "../src/resource/core/index.js";
 import {
   buildExport,
   collectRun,
   createPrologueError,
-  createResourceLifecycle,
-  createResourceStore,
   createRuntime,
   parseDocument,
   planRewind,
@@ -453,14 +453,14 @@ describe("P1-04: Session serialized RMW updates & refresh() synchronization acro
 
       // Concurrent noteRewound calls must retain every record.
       await Promise.all([
-        a.noteRewound({ runId: "r1", seq: 0, atMs: 10, restored: ["a.ts"] }),
-        b.noteRewound({ runId: "r2", seq: 0, atMs: 20, restored: ["b.ts"] }),
+        sessionCommands(a).rewind(10, async () => ({ target: { run: { kind: "run", id: "r1", revision: 1 }, seq: 0 }, restored: ["a.ts"], view: [] })),
+        sessionCommands(b).rewind(20, async () => ({ target: { run: { kind: "run", id: "r2", revision: 1 }, seq: 0 }, restored: ["b.ts"], view: [] })),
       ]);
       const rewinds = await a.rewinds();
       expect(rewinds.map((one) => one.runId).sort()).toEqual(["r1", "r2"]);
 
       // Handle A adopts a run and enables privacy; Handle B must observe both via refresh().
-      await a.adoptRun(mintRef("run", "r-synced"), [
+      await sessionCommands(a).adoptRun(mintRef("run", "r-synced"), [
         { type: "prompt", role: "user", text: "hi", atMs: 1 },
         { type: "text-delta", text: "ok" },
         { type: "completed" },
@@ -643,6 +643,7 @@ describe("P1-16: bounded timeout in model-response & image-surface", () => {
     const surface = createImageSurface({
       responses,
       resources: {
+        assertUsable: (ref, atMs) => resourceStore.assertUsable(ref, atMs),
         readAllBytes: async () => new Uint8Array(0),
         stage: (spec) => resourceStore.stage(spec),
         revoke: (ref) => resourceStore.revoke(ref),
@@ -768,12 +769,12 @@ describe("P1-17: planRewind delta merging / steer-withdrawn / mid-run checkpoint
       const parent = await runtime.sessions.create();
       const r1 = mintRef("run", "r1");
       const r2 = mintRef("run", "r2");
-      await parent.adoptRun(r1, [
+      await sessionCommands(parent).adoptRun(r1, [
         { type: "prompt", role: "user", text: "first question", atMs: 1 },
         { type: "text-delta", text: "first answer" },
         { type: "completed" },
       ]);
-      await parent.adoptRun(r2, [
+      await sessionCommands(parent).adoptRun(r2, [
         { type: "prompt", role: "user", text: "FUTURE SECRET QUESTION", atMs: 2 },
         { type: "text-delta", text: "FUTURE SECRET ANSWER" },
         { type: "completed" },
@@ -1055,19 +1056,19 @@ describe("P3-09, P3-10, P3-11: entries, search, export, multipart/speech/repair,
       const durable = await runtime.sessions.create();
       const resA = mintRef("resource", "res-a");
       const resB = mintRef("resource", "res-b");
-      await durable.adoptRun(mintRef("run", "r1"), [
+      await sessionCommands(durable).adoptRun(mintRef("run", "r1"), [
         { type: "tool-result", callId: "c1", name: "read", text: "ok", resourceRef: resA },
         { type: "command-receipt", callId: "c-cmd", commandId: "cmd-1", effectRef: mintRef("effect", "e1"), receiptRef: resB },
         { type: "completed" },
       ]);
-      await durable.adoptRun(mintRef("run", "r2"), [
+      await sessionCommands(durable).adoptRun(mintRef("run", "r2"), [
         { type: "tool-result", callId: "c2", name: "read", text: "ok", resourceRef: resA },
         { type: "completed" },
       ]);
       expect((await durable.previewPurge()).resources).toBe(2);
 
       const ephemeral = await runtime.sessions.create({ ephemeral: true });
-      await ephemeral.adoptRun(mintRef("run", "e1"), [
+      await sessionCommands(ephemeral).adoptRun(mintRef("run", "e1"), [
         { type: "tool-result", callId: "c1", name: "read", text: "ok", resourceRef: resA },
         { type: "completed" },
       ]);
@@ -1159,7 +1160,7 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
       // in `blocks.settle()` (outside `serialize`). All 66 reject immediately while slowRun stays in `inFlightCommits`.
       for (let i = 0; i < 66; i += 1) {
         await expect(
-          session.adoptRun(mintRef("run", `run-fail-${i}`), [{ type: "completed" }]),
+          sessionCommands(session).adoptRun(mintRef("run", `run-fail-${i}`), [{ type: "completed" }]),
         ).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
       }
 
@@ -1619,7 +1620,7 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
     });
     try {
       const parent = await runtime.sessions.create();
-      await parent.adoptRun(mintRef("run", "r1"), [
+      await sessionCommands(parent).adoptRun(mintRef("run", "r1"), [
         { type: "prompt", role: "user", text: "initial task", atMs: 1 },
         { type: "text-delta", text: "before steer" },
         { type: "prompt", role: "user", text: "applied steer", atMs: 2, steerId: "st-applied" },
@@ -1631,7 +1632,7 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
         { type: "prompt", role: "user", text: "never applied", atMs: 4, steerId: "st-never" },
         { type: "completed" },
       ]);
-      await parent.adoptRun(mintRef("run", "r2"), [
+      await sessionCommands(parent).adoptRun(mintRef("run", "r2"), [
         // Cumulative opening repeats "initial task" plus carried steer with steer-applied.
         { type: "prompt", role: "user", text: "initial task", atMs: 10 },
         { type: "prompt", role: "user", text: "carried steer", atMs: 10, steerId: "st-carried", carried: { from: "r1" } },
@@ -1654,7 +1655,7 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
     const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
     try {
       const session = await runtime.sessions.create();
-      await session.adoptRun(mintRef("run", "r1"), [
+      await sessionCommands(session).adoptRun(mintRef("run", "r1"), [
         { type: "prompt", role: "user", text: "find needle here", atMs: 1 },
         { type: "completed" },
       ]);

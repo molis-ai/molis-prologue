@@ -123,6 +123,7 @@ export type PrologueErrorCode =
   /** 这条会话正在恢复（另一处正在回答或关掉中断的一跑）：稍后再试，什么都没写。 */
   | "SESSION_RECOVERY_BUSY"
   /** 这条会话已经有一跑在跑或正在开：同一会话同时只起一轮，等它结束再开；什么都没写。 */
+  | "SESSION_HANDOFF_BUSY"
   | "SESSION_RUN_ACTIVE"
   | "RUN_INTERRUPTED"
   | "RUN_NOT_REPLAYABLE"
@@ -260,12 +261,6 @@ export type PrologueErrorCode =
   | "SUBAGENT_ESCALATION"
   /** 同一个已分配根被另一个活跃子运行占着。**先预占再 await**，失败不漏占位。 */
   | "SUBAGENT_ROOT_OCCUPIED"
-  | "GOAL_NOT_FOUND"
-  | "GOAL_INVALID"
-  /** 提案本身不合规：空、超界、成环、悬空父节点、编出来的未覆盖项。 */
-  | "PLAN_INVALID"
-  /** 对一个没确认（或不是叶子）的 Goal 要任务图。**连提案都不出。** */
-  | "PLAN_NOT_CONFIRMED"
   /** 接管目标不存在、已停用，或就是当前这个角色。**原角色继续。** */
   | "HANDOFF_TARGET_UNAVAILABLE"
   /** 历史过滤规则不在闭集里。 */
@@ -274,7 +269,6 @@ export type PrologueErrorCode =
   | "CARD_NOT_FOUND"
   /** 通知目的地不是有类型的那种。**不收网址，也不收令牌。** */
   | "NOTIFY_SINK_UNTYPED"
-  | "GOAL_NOT_EXECUTABLE"
   | "TASKBOARD_NOT_FOUND"
   | "TASKBOARD_PROPOSAL_INVALID"
   | "TASKBOARD_STALE_GENERATION"
@@ -321,6 +315,7 @@ export type PrologueErrorCode =
   | "MEMORY_PROMOTION_HELD"
   /** 要恢复的修订版本已滑出保留窗口被裁剪，不能恢复。 */
   | "MEMORY_REVISION_PRUNED"
+  | "ARTIFACT_INPUT_INVALID"
   | "ARTIFACT_TYPE_UNKNOWN"
   | "ARTIFACT_NOT_FOUND"
   | "ARTIFACT_PREVIEW_STALE"
@@ -520,6 +515,7 @@ export const CODES: ReadonlySet<string> = new Set([
   "SESSION_HISTORY_UNAVAILABLE",
   "SESSION_RUN_PARKED",
   "SESSION_RECOVERY_BUSY",
+  "SESSION_HANDOFF_BUSY",
   "SESSION_RUN_ACTIVE",
   "RUN_INTERRUPTED",
   "RUN_NOT_REPLAYABLE",
@@ -610,15 +606,10 @@ export const CODES: ReadonlySet<string> = new Set([
   "SUBAGENT_LIMIT_EXCEEDED",
   "SUBAGENT_ESCALATION",
   "SUBAGENT_ROOT_OCCUPIED",
-  "GOAL_NOT_FOUND",
-  "GOAL_INVALID",
-  "PLAN_INVALID",
-  "PLAN_NOT_CONFIRMED",
   "HANDOFF_TARGET_UNAVAILABLE",
   "HANDOFF_FILTER_INVALID",
   "CARD_NOT_FOUND",
   "NOTIFY_SINK_UNTYPED",
-  "GOAL_NOT_EXECUTABLE",
   "TASKBOARD_NOT_FOUND",
   "TASKBOARD_PROPOSAL_INVALID",
   "TASKBOARD_STALE_GENERATION",
@@ -644,6 +635,7 @@ export const CODES: ReadonlySet<string> = new Set([
   "MEMORY_CANDIDATE_EXPIRED",
   "MEMORY_PROMOTION_HELD",
   "MEMORY_REVISION_PRUNED",
+  "ARTIFACT_INPUT_INVALID",
   "ARTIFACT_TYPE_UNKNOWN",
   "ARTIFACT_NOT_FOUND",
   "ARTIFACT_PREVIEW_STALE",

@@ -122,11 +122,7 @@ async function running(input: {
     asked.push(event);
     void (async () => {
       const now = await runtime.readClock();
-      await runtime.effects.pendings.answer(
-        event.pendingRef,
-        { kind: "effect-approval", answer: "allow" },
-        now,
-      );
+      await runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: "allow" });
     })();
   });
   await new Promise<void>((resolve) => {
@@ -286,11 +282,7 @@ describe("父 Run 的事件流之外，那笔待批也说得出是谁在要", ()
       expect(event.character).toBeUndefined();
       void (async () => {
         const now = await runtime.readClock();
-        await runtime.effects.pendings.answer(
-          event.pendingRef,
-          { kind: "effect-approval", answer: "allow" },
-          now,
-        );
+        await runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: "allow" });
       })();
     });
 
@@ -305,11 +297,7 @@ describe("父 Run 的事件流之外，那笔待批也说得出是谁在要", ()
     expect(mine.origin?.run).not.toBe(run.ref.id);
 
     // 收工：批掉它，让那条子线走完，父亲才收得到摘要。
-    await runtime.effects.pendings.answer(
-      mine.ref,
-      { kind: "effect-approval", answer: "allow" },
-      await runtime.readClock(),
-    );
+    await runtime.effects.answer(mine.ref, { kind: "effect-approval", answer: "allow" });
     await until(async () => terminal(seen));
     expect(terminal(seen)?.type).toBe("completed");
   });

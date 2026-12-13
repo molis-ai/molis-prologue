@@ -16,10 +16,11 @@ function ready(pack: FetchedPackage = CLEAN, already: readonly string[] = []) {
   return {
     written,
     fetched,
-    go: (source: SkillSource = GIT, id = "commit") =>
+    go: (source: SkillSource = GIT, id = "commit", limits?: Partial<typeof DEFAULT_INSTALL_LIMITS>) =>
       installSkill({
         id,
         source,
+        ...(limits && { limits }),
         installed: { has: (one) => already.includes(one) },
         fetch: async (one) => {
           fetched.push(one);
@@ -168,23 +169,130 @@ describe("冲突不覆盖", () => {
   });
 });
 
+describe("installation ownership", () => {
+  it("admits one installation per destination and releases the reservation on failure", async () => {
+    const installed = { has: () => false };
+    let fetches = 0, writes = 0;
+    const input = { id: "bundle", source: GIT, installed,
+      fetch: async () => { fetches++; return CLEAN; },
+      commit: async () => { writes++; },
+    };
+    const [first, second, other] = await Promise.allSettled([
+      installSkill({ ...input, commit: async () => { throw Error("not persisted"); } }),
+      installSkill(input), installSkill({ ...input, id: "other" }),
+    ]);
+    expect(first.status).toBe("rejected");
+    expect(second).toMatchObject({ status: "rejected", reason: { code: "SKILL_ALREADY_INSTALLED" } });
+    expect(other.status).toBe("fulfilled");
+    expect([fetches, writes]).toEqual([2, 1]);
+    await installSkill(input);
+    expect([fetches, writes]).toEqual([3, 2]);
+  });
+
+  it("declines a concurrent installation found after fetching", async () => {
+    let exists = false, writes = 0;
+    await expect(installSkill({ id: "bundle", source: GIT, installed: { has: () => exists },
+      fetch: async () => { exists = true; return CLEAN; }, commit: async () => { writes++; },
+    })).rejects.toMatchObject({ code: "SKILL_ALREADY_INSTALLED" });
+    expect(writes).toBe(0);
+  });
+
+  it("passes the checked package and initial source through commit and receipt", async () => {
+    const selected = { kind: "directory" as const, path: "original" };
+    const returned = { files: [{ path: "ok.md", text: "ok" }] };
+    let content = "";
+    const input = { id: "original", source: selected, installed: { has: () => false },
+      fetch: async () => returned,
+      commit: async (pack: FetchedPackage) => {
+        returned.files[0]!.path = "other.md";
+        returned.files[0]!.text = "other";
+        content = pack.files[0]!.text;
+      },
+    };
+    const pending = installSkill(input);
+    input.id = selected.path = "changed";
+    expect(await pending).toMatchObject({ id: "original", source: { path: "original" }, files: ["ok.md"] });
+    expect(content).toBe("ok");
+  });
+
+  it("rejects ambiguous paths before commit", async () => {
+    const harness = ready({ files: [{ path: "a", text: "one" }, { path: "a", text: "two" }] });
+    await expect(harness.go()).rejects.toMatchObject({ code: "SKILL_MANIFEST_INVALID" });
+    expect(harness.written).toEqual([]);
+  });
+});
+
+describe("installation cancellation", () => {
+  it.each(["before", "fetch", "commit"])("respects the actual commit point (%s)", async phase => {
+    const cancel = new AbortController();
+    const signal = cancel.signal;
+    const calls: string[] = [];
+    if (phase === "before") cancel.abort();
+    const job = installSkill({
+      id: "cancel", installed: { has: () => false }, source: GIT, signal,
+      fetch: async (_source, _limits, received) => {
+        calls.push("fetch");
+        expect(received).toBe(signal);
+        if (phase === "fetch") cancel.abort();
+        return CLEAN;
+      },
+      commit: async (_pack, received) => {
+        expect(received).toBe(signal);
+        calls.push("commit");
+        cancel.abort();
+      },
+    });
+    if (phase === "commit") await expect(job).resolves.toMatchObject({ id: "cancel", enabled: false });
+    else await expect(job).rejects.toMatchObject({ code: "CANCELLED" });
+    expect(calls).toEqual(phase === "before" ? [] : phase === "fetch" ? ["fetch"] : ["fetch", "commit"]);
+  });
+});
+
 describe("有界", () => {
   it("**文件太多就失败,不截断**", async () => {
     // 截断会装出「半个 Skill」，那比装不上更难查。
     const many = {
       files: Array.from({ length: 500 }, (_, at) => ({ path: `f${at}.md`, text: "x" })),
     };
+    expect((await ready(many).go()).files).toHaveLength(500);
     const harness = ready(many);
-    const error = await failure(() => harness.go());
+    const error = await failure(() => harness.go(GIT, "limited", { maxFiles: 200 }));
     expect(error.code).toBe("SKILL_PACKAGE_TOO_LARGE");
     expect(harness.written).toEqual([]);
   });
 
   it("**正文太大也失败**", async () => {
     const huge = { files: [{ path: "a.md", text: "x".repeat(2_000_000) }] };
+    expect((await ready(huge).go()).files).toEqual(["a.md"]);
     const harness = ready(huge);
-    expect((await failure(() => harness.go())).code).toBe("SKILL_PACKAGE_TOO_LARGE");
+    expect((await failure(() => harness.go(GIT, "limited", { maxBytes: 1_000_000 }))).code).toBe("SKILL_PACKAGE_TOO_LARGE");
     expect(harness.written).toEqual([]);
+  });
+
+  it.each([["中", 3], ["🐈", 4], ["mølis", 6]] as const)("checks UTF-8 for custom fetchers (%s)", async (text, bytes) => {
+    const pack = { files: [{ path: "note.txt", text }] };
+    const harness = ready(pack);
+    await expect(harness.go(GIT, "limited", { maxBytes: bytes - 1 })).rejects.toMatchObject({ code: "SKILL_PACKAGE_TOO_LARGE" });
+    expect(harness.written).toEqual([]);
+    expect((await harness.go(GIT, "exact", { maxBytes: bytes })).files).toEqual(["note.txt"]);
+    expect(harness.written).toEqual([pack]);
+  });
+
+  it.each([NaN, -1, 1.25])("rejects an invalid budget %s before fetching", async maxFiles => {
+    const harness = ready();
+    await expect(harness.go(GIT, "invalid", { maxFiles })).rejects.toMatchObject({ code: "SKILL_SOURCE_INVALID" });
+    expect(harness.fetched).toEqual([]);
+    expect(harness.written).toEqual([]);
+  });
+
+  it("uses the installation budget captured before fetching", async () => {
+    const limits = { maxFiles: 1, maxBytes: 3 };
+    let writes = 0;
+    await expect(installSkill({ id: "bundle", source: GIT, installed: { has: () => false },
+      limits, fetch: async () => { limits.maxBytes = 42; return { files: [{ path: "a", text: "long" }] }; },
+      commit: async () => { writes++; },
+    })).rejects.toMatchObject({ code: "SKILL_PACKAGE_TOO_LARGE" });
+    expect(writes).toBe(0);
   });
 
   it("**上界发到取包那一层**：取的时候就有界,不是取回来再判断", async () => {

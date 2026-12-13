@@ -468,7 +468,8 @@ describe("闭集里的三样界面工具", () => {
       network: { model: true },
       preset: "local-agent",
       rules: [...ALLOW] as NonNullable<Parameters<typeof createRuntime>[0]["rules"]>,
-      surfaces: { screenshots: "allow-raw", limits: { observationTtlMs: 60_000, maxObservationBytes: 2_000 } },
+      surfaces: { screenshots: "allow-raw" },
+      config: { "ui-control": { observationTtlMs: 60_000, maxObservationBytes: 2_000 } },
     });
     const target = runtime.surfaces.attach({ ...surface(), observe: async () => noisyPng(64, 64) });
     turns.push(call("t1", "surface-observe", { target: target.ref.id, kind: "screenshot" }), say("seen"));

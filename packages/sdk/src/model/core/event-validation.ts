@@ -19,7 +19,7 @@ const pointer = fields({ session: text, input: text });
 const source = oneOf("reported", "estimated", "unknown");
 const count = fields({ source }, { tokens: natural });
 const usage = fields({ input: count, output: count, cacheRead: count, cacheWrite: count,
-  cost: fields({ source }, { amount: number, currency: text }) }, { promptIncludesCache: boolean });
+  cost: fields({ source }, { amount: number, currency: text }) }, { promptIncludesCache: boolean, total: count });
 const target = fields({ protocol: text, model: text });
 const subagent = { ref: ref("subagent"), session: ref("session"), run: ref("run"), parentSession: ref("session"), parentRun: ref("run") };
 const about = { about: pointer };
@@ -46,11 +46,17 @@ const payloads = {
   "steer-applied": fields({ steerId: text }),
   "steer-read": fields({ steerIds: strings, callId: text }),
   "steer-withdrawn": fields({ steerId: text }),
+  "tool-generation": fields({ phase: oneOf("started", "receiving", "ready", "discarded"), index: natural, name: text, bytes: natural },
+    { modelCallId: text, callId: text, target: text }),
+  "skill-invoked": fields({ callId: text, skillRef: ref("skill"), mode: oneOf("inline", "fork"),
+    status: oneOf("succeeded", "failed"), source: oneOf("model", "person", "derived") }),
   "tool-call": fields({ call: fields({ id: text, name: text, input: object }) }),
   "tool-result": fields({ callId: text, name: text, text }, {
-    outcome: oneOf("returned", "failed"), errorCode: text, resourceRef: ref("resource"),
+    outcome: oneOf("returned", "failed"), errorCode: text, resourceRef: ref("resource"), rereadable: oneOf(true), skillBound: oneOf(true), observationIds: strings,
   }),
   unknown: fields({ frame: text }),
+  "command-progress": fields({ callId: text, commandId: text, phase: oneOf("authorized", "dispatched", "running", "finished") },
+    { bytes: natural }),
   "command-receipt": fields({ callId: text, commandId: text, effectRef: ref("effect"), receiptRef: ref("resource") }),
   fallback: fields({ from: text, to: text, why: text }),
   "retry-waiting": fields({ model: text, attempt: natural, waitMs: number, retryAtMs: number,
@@ -77,7 +83,7 @@ const payloads = {
     parts: list(fields({ index: natural, tokens: natural, form: oneOf("entry", "excerpt", "summary") })) }),
   "repeat-noticed": fields({ kind: oneOf("repeated-errors", "repeated-calls", "repeated-text"), count: natural }, { tool: text }),
   usage: fields({ receipt: usage }),
-  "usage-recorded": fields({ callId: text, receipt: usage }),
+  "usage-recorded": fields({ callId: text, receipt: usage }, { toolCallId: text }),
   "turn-changes": fields({ turn: natural, changes: list(fields({ path: text, byteLength: natural, digest: text, checkpointId: text })) }),
   "handed-off": fields({ from: text, to: text, dropped: strings }, { why: text }),
   "effect-unknown": fields({ effectRef: ref("effect"), session: ref("session"), rootSession: ref("session"), effectKind: text, summary: text }),
@@ -89,11 +95,12 @@ const payloads = {
   "run-recovered": fields({ atMs: number, transcript: oneOf("durable-prefix"),
     operations: list(fields({ effect_id: text, kind: text, summary: text, outcome: oneOf("completed", "failed", "not-dispatched", "unknown") })),
   }, { questions: list(fields({ ref: ref("pending"), kind: text, prompt: text }, { answered: oneOf(true) })) }),
-  "compaction-started": fields({}),
+  "compaction-started": fields({}, { preparation: oneOf("skipped", "completed", "partial", "failed", "cancelled", "timeout", "unavailable") }),
   "compaction-usage-recorded": fields({ callId: text, receipt: usage }),
   "compaction-skipped": fields({}, { usageRecorded: boolean }),
   "compaction-failed": fields({ error }),
   "compaction-cancelled": fields({}),
+  "objective-checked": fields({ status: oneOf("park", "stalled", "continue", "met") }),
   compacted: fields({ replaced: natural }, { usageRecorded: boolean }),
   completed: fields({}, { stopReason: oneOf("end", "max-tokens", "tool-use", "refusal", "content-filter", "unknown"), yielded: list(ref("subagent")) }),
   failed: fields({ error }),

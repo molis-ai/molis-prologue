@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { createResourceStore, DEFAULT_QUERY_LIMITS, runQuery, type DataSourceDriver, type DataSourceRegistry, type DriverCapabilities, type PrologueError, type QueryBlock, type QueryCursor, type QueryDeps, type QueryLimits, type QueryRead, type QueryValue, type ResourceStore, type SqlDialect, type TableShape } from "../src/index.js";
+import { createResourceStore, type ResourceStore } from "../src/resource/core/index.js";
+import { DEFAULT_QUERY_LIMITS, runQuery, type DataSourceDriver, type DataSourceRegistry, type DriverCapabilities, type PrologueError, type QueryBlock, type QueryCursor, type QueryDeps, type QueryLimits, type QueryRead, type QueryValue, type SqlDialect, type TableShape } from "../src/index.js";
 import { createDataSourceRegistry, readQueryBlock } from "../src/experimental.js";
 
 const TABLES: readonly TableShape[] = [

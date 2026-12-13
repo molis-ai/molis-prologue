@@ -18,9 +18,13 @@ export interface MemoryCallerContext {
   readonly facts?: Readonly<{ plugins?: readonly string[]; objectKinds?: readonly string[]; objects?: readonly MemoryObjectRef[]; goals?: readonly string[] }>;
 }
 
+// Only the deep-frozen output from this boundary may bypass parsing on subsequent SDK handoffs.
+const frozenFacts = new WeakSet<object>();
+
 /** One bounded, plain-data applicability contract shared by bound views and Agent starts. */
 export function freezeMemoryFacts(value: MemoryCallerContext["facts"]): MemoryCallerContext["facts"] {
   if (value === undefined) return undefined;
+  if (frozenFacts.has(value)) return value;
   const fields = memoryDataFields(value, 4);
   const keys = ["plugins", "objectKinds", "objects", "goals"] as const;
   for (const key of Object.keys(fields)) {
@@ -51,6 +55,7 @@ export function freezeMemoryFacts(value: MemoryCallerContext["facts"]): MemoryCa
     }
     Object.freeze(fixed.objects);
   }
+  frozenFacts.add(fixed);
   return Object.freeze(fixed);
 }
 

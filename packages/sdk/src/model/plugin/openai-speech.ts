@@ -1,3 +1,4 @@
+import { readReportedUsage } from "../core/usage.js";
 import { classifyProviderRejection } from "../../host/core/index.js";
 import { createPrologueError, sniffMediaType, type PrologueError } from "../../kernel/core/index.js";
 import { buildMultipart } from "./multipart.js";
@@ -165,7 +166,7 @@ export const OPENAI_TRANSCRIPTIONS: TranscriptAdapter = {
       },
     ]);
   },
-  readOutcome(raw): TranscriptOutcome {
+  readOutcome(raw, reportUsage): TranscriptOutcome {
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw);
@@ -176,6 +177,8 @@ export const OPENAI_TRANSCRIPTIONS: TranscriptAdapter = {
       );
     }
     const body = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+    const usage = readReportedUsage(body["usage"], { promptIncludesCache: true });
+    if (usage) reportUsage?.(usage);
     if (typeof body["text"] !== "string") {
       /*
        * **没有文本是失败，不是「这段里没人说话」。** 对方明说的空串才是静音，照收。
@@ -190,7 +193,7 @@ export const OPENAI_TRANSCRIPTIONS: TranscriptAdapter = {
       language: typeof body["language"] === "string" ? body["language"] : undefined,
       durationSeconds: typeof body["duration"] === "number" ? body["duration"] : undefined,
       segments: Object.freeze(readSegments(body["segments"])),
-      // 听写那份 JSON 里**没有账**。不知道就是不知道，不补零。
+      // 秒与字符都不是 token，不能从音频时长猜费用。
       spend: Object.freeze({ amount: undefined, currency: undefined, characters: undefined }),
     });
   },

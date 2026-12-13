@@ -1,12 +1,12 @@
 /**
- * **句柄上几个小门面：心跳、会话、凭据，以及模型探测和系统工具执行器的构造点。**
+ * **句柄上几个小门面：会话、凭据，以及模型探测和系统工具执行器的构造点。**
  *
  * 从 `createRuntime` 的字面量里搬出来的，函数体 / 表达式原样；各自读 `RuntimeScope`。
  */
 
 import type { Runtime } from "./runtime.js";
 import type { RuntimeScope } from "./runtime-scope.js";
-import { assertReady, isRuntimeReady, pushLedgerFailure } from "./runtime-support.js";
+import { assertReady, pushLedgerFailure } from "./runtime-support.js";
 import { sessionRecovery } from "./session-recovery.js";
 import { sessionSurface } from "./session-surface.js";
 import { DEFAULT_MODEL_TIMEOUT_MS, PROBE_PROMPT } from "../../model/core/index.js";
@@ -23,68 +23,6 @@ import { refreshClosedSubagentRuns, unknownWritesCheck } from "../../orchestrati
 import { createSystemToolRunner } from "../../agent/core/index.js";
 import { applyToolReadiness } from "./system-tool-readiness.js";
 import type { ToolRunner } from "../../tool/core/index.js";
-
-export function runtimeHeartbeats(scope: Pick<RuntimeScope, "cells" | "heartbeats" | "runtime">): Runtime["heartbeats"] {
-  const { cells, heartbeats } = scope;
-
-  return {
-    async register(input) {
-      assertReady(cells);
-      /*
-       * **先确认那条会话真的在。**
-       *
-       * 登记一条指着不存在的会话的心跳，等于到点了才发现续不上——
-       * 而那时人早就以为「它在盯着」了。
-       */
-      const session = await scope.runtime.sessions.open(input.sessionRef);
-      if (session === undefined) {
-        throw createPrologueError(
-          "SESSION_NOT_ACTIVE",
-          "That session is not open on this Runtime, so nothing can be scheduled to continue it.",
-        );
-      }
-      return heartbeats.register(
-        {
-          sessionRef: input.sessionRef,
-          everyMs: input.everyMs,
-          ...(input.maxBeats === undefined ? {} : { maxBeats: input.maxBeats }),
-          beat: async () => {
-            /*
-             * **每一跳都重新打开原来那条会话**，不是攥着登记时那个
-             * 对象。中间被关掉、被清掉的话，这一跳就是一次失败——
-             * **不新开一条无关的顶上**。
-             */
-            const still = await scope.runtime.sessions.open(input.sessionRef);
-            if (still === undefined) {
-              throw createPrologueError(
-                "SESSION_NOT_ACTIVE",
-                "That session is gone, so this heartbeat could not continue it.",
-              );
-            }
-            await input.onBeat(still);
-          },
-        },
-        await scope.runtime.readClock(),
-      );
-    },
-    get: (ref) => heartbeats.get(ref),
-    list: () => heartbeats.list(),
-    stop: (ref) => heartbeats.stop(ref),
-    tick: async () => {
-      /*
-       * **关了之后问「跳了几次」，答案是零，不是一句报错。**
-       *
-       * 这一格的完成门就是「关掉 Runtime 后心跳次数为零」——观察得
-       * 到零，它才算成立。读时钟要 Runtime 还在，所以先答这一句。
-       */
-      if (!isRuntimeReady(cells)) {
-        heartbeats.stopAll();
-        return { beats: 0, held: "runtime-stopped" };
-      }
-      return heartbeats.tick((await scope.runtime.readClock()).monotonicMs);
-    },
-  };
-}
 
 /**
  * 会话那一族**搬到了 `session-surface.ts`**。
@@ -140,7 +78,7 @@ export function runtimeSessions(scope: Pick<
   return sessionSurface({
     recovery: sessionRecovery({ store, effects, assertReady: () => assertReady(cells),
       liveSession: id => startingSessions.has(id) || [...liveRuns.values()].some(run => run.session === id),
-      pending: () => scope.runtime.restorePendings(), readClock: () => input.host.readClock(), recovering: recoveringSessions,
+      readClock: () => scope.runtime.readClock(), recovering: recoveringSessions,
       sessionState: async (ref) => (await openSession(sessionDeps(), ref))?.state,
       captureSession: sessionDeps().lifecycle.capture,
       parked: scope.parkedRuns, boards: scope.boards, ledgerFailures: scope.ledgerFailures,
@@ -378,9 +316,11 @@ export function runtimeCreateSystemToolRunner(
     ...sharedSystemToolDeps({
       rootRef,
       ignore: workspace.ignoreFor(rootRef),
+      maxImageBytes: runtimeConfig.tool.maxImageBytes ?? Infinity,
       intakeLimits: runtimeConfig.resource.intake,
     }),
     inputWaitTtlMs: runtimeConfig.tool.inputWaitTtlMs,
+    allowModelTextLimit: runtimeConfig.tool.allowModelTextLimit,
     ...(runtimeConfig.tool.askUserQuestionTypes === undefined ? {} : { askUserQuestionTypes: runtimeConfig.tool.askUserQuestionTypes }),
     ...(runtimeConfig.tool.askUserReferenceKinds === undefined ? {} : { askUserReferenceKinds: runtimeConfig.tool.askUserReferenceKinds }),
     // MCP 带进来的工具在这条路上也要发得出去。

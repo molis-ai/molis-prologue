@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createRuntime, readReportedUsage, type ModelEvent, type Run, type StartRunInput } from "../src/index.js";
+import { createRuntime, readReportedUsage, type PriceEstimator, type ModelEvent, type Run, type StartRunInput } from "../src/index.js";
 import { createMemoryHost, type MemoryHostScript, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.usage-settlement", appVersion: "0.1.0" };
@@ -25,7 +25,7 @@ function observe(run: Run, onEvent?: (event: ModelEvent) => void): Promise<Model
   });
 }
 
-async function setup(path: "model" | "agent", script: MemoryHostScript = { frames: FRAMES }, limit?: number, dispatchGate?: Promise<void>) {
+async function setup(path: "model" | "agent", script: MemoryHostScript = { frames: FRAMES }, limit?: number, dispatchGate?: Promise<void>, priceEstimator?: PriceEstimator) {
   const probe: MemoryHostPrepareProbe = {};
   const baseHost = createMemoryHost({ script, files: { "a.ts": "const a = 1;\n" } }, probe);
   const host = dispatchGate === undefined ? baseHost : {
@@ -44,7 +44,7 @@ async function setup(path: "model" | "agent", script: MemoryHostScript = { frame
   const runtime = await createRuntime({
     app: APP, host, preset: "local-agent", network: { model: true }, posture: { sandbox: "read-only" },
     defaults: { retry: { maxAttempts: 1, baseDelayMs: 1, maxDelayMs: 2 } },
-    ...(limit === undefined ? {} : { config: { model: { tokenBudget: limit } } }),
+    config: { model: { ...(limit === undefined ? {} : { tokenBudget: limit }), ...(priceEstimator && { priceEstimator }) } },
   });
   const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new Uint8Array([1]) } });
   const grant = await runtime.workspace.authorize({ path: "/project" });
@@ -58,10 +58,40 @@ async function setup(path: "model" | "agent", script: MemoryHostScript = { frame
     ? session.startRun({ ...start, ...over })
     : (await runtime.startAgentRun({ session, rootRef: grant.ref, start: { ...start, ...over },
       agent: { idempotencyKey: `usage-${++number}`, mode: "plan" } })).run;
-  return { runtime, host, session, execute, probe };
+  return { runtime, host, session, execute, probe, credentialRef: credential.ref };
 }
 
 describe.each(["model", "agent"] as const)("%s actual usage settlement", path => {
+  it("settles cache reads and writes once, then replays the price actually used", async () => {
+    const quoted: unknown[] = [];
+    const { runtime, session, execute } = await setup(path, { frames: FRAMES }, undefined, undefined, target => {
+      quoted.push(target);
+      return { currency: "USD", input: 2, output: 10, cacheRead: 0.5, cacheWrite: 4 };
+    });
+    try {
+      const run = await execute();
+      const recorded = finals(await observe(run));
+      expect(recorded.map(e => e.receipt.cost)).toEqual([{ source: "estimated", currency: "USD", amount: 300 / 1_000_000 }]);
+      expect(runtime.usageEntries()[0]?.receipt).toEqual(recorded[0]?.receipt);
+      expect(runtime.usage.spentTokens).toBe(132);
+      expect(finals(await session.replay(run.ref))).toEqual(recorded);
+      expect(quoted).toEqual([{ protocol: "anthropic-compatible", model: "fixture", origin: "https://model.example" }]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("uses explicit reported money ahead of the app quote", async () => {
+    let quotes = 0;
+    const last = frame({ type: "message_delta", delta: { stop_reason: "end_turn" },
+      usage: { output_tokens: 7, cost: { currency: "EUR", amount: 0.3 } } });
+    const { runtime, execute } = await setup(path, { frames: [START, TEXT, last, STOP] }, undefined, undefined,
+      () => { quotes++; return { currency: "USD", input: 2, output: 4 }; });
+    try {
+      const events = await observe(await execute());
+      expect(finals(events)[0]?.receipt.cost).toEqual({ source: "reported", currency: "EUR", amount: 0.3 });
+      expect(quotes).toBe(0);
+    } finally { await runtime.shutdown(); }
+  });
+
   it("merges cumulative snapshots and caches, records before terminal, and replays without recording", async () => {
     const { runtime, session, execute, probe } = await setup(path);
     try {
@@ -84,6 +114,22 @@ describe.each(["model", "agent"] as const)("%s actual usage settlement", path =>
       expect(finals(await session.replay(run.ref))).toEqual(recorded);
       expect(runtime.usageEntries()).toHaveLength(1);
       expect(probe.prepareCount).toBe(1);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("settles once if dispatch cleared and Host inspection fails, without treating it as permission to retry", async () => {
+    const { runtime, execute, host, session } = await setup(path, {
+      fail: { code: "MODEL_NETWORK_FAILED", message: "connection lost" }, failSignal: { dispatched: true },
+    });
+    try {
+      host.inspectModelNetwork = async () => { throw new Error("status unavailable"); };
+      const run = await execute();
+      const seen = await observe(run);
+      expect(seen.at(-1)?.type).toBe("failed");
+      expect(finals(seen)).toHaveLength(1);
+      expect(finals(seen)[0]?.receipt.cost.source).toBe("unknown");
+      expect(runtime.usageEntries()).toHaveLength(1);
+      expect(finals(await session.replay(run.ref))).toEqual(finals(seen));
     } finally { await runtime.shutdown(); }
   });
 
@@ -128,7 +174,8 @@ describe.each(["model", "agent"] as const)("%s actual usage settlement", path =>
     // Keep the provider active after its first usage receipt. Publication now
     // waits for durable storage; a fully synchronous completed response could
     // legitimately finish before that receipt reaches the observer.
-    const { runtime, execute, session } = await setup(path, { frames: [START], hang: true }, undefined, gate);
+    const { runtime, execute, session } = await setup(path, { frames: [START], hang: true }, undefined, gate,
+      () => ({ currency: "USD", input: 2, output: 10, cacheRead: 0.5, cacheWrite: 4 }));
     try {
       const run = await execute();
       const observed = observe(run, event => { if (event.type === "usage") void run.cancel(); });
@@ -136,6 +183,7 @@ describe.each(["model", "agent"] as const)("%s actual usage settlement", path =>
       const seen = await observed;
       expect(seen.at(-1)?.type).toBe("cancelled");
       expect(finals(seen)).toHaveLength(1);
+      expect(finals(seen)[0]?.receipt.cost).toEqual({ source: "estimated", currency: "USD", amount: 230 / 1_000_000 });
       expect(runtime.usage.spentTokens).toBe(125);
       expect(finals(await session.replay(run.ref))).toEqual(finals(seen));
     } finally { await runtime.shutdown(); }
@@ -146,6 +194,25 @@ describe.each(["model", "agent"] as const)("%s actual usage settlement", path =>
       expect(finals(events)).toEqual([]);
       expect(never.runtime.usageEntries()).toEqual([]);
     } finally { await never.runtime.shutdown(); }
+  });
+
+  it("a cost-only frame preserves byte estimates and cannot bypass the token ceiling", async () => {
+    const last = frame({ type: "message_delta", delta: { stop_reason: "end_turn" },
+      usage: { cost: { amount: 1, currency: "USD" } } });
+    const { runtime, execute, probe } = await setup(path, { frames: [TEXT, last, STOP] }, 1);
+    try {
+      const seen = await observe(await execute());
+      expect(seen.at(-1)?.type).toBe("completed");
+      expect(finals(seen)[0]?.receipt).toMatchObject({
+        input: { source: "estimated" }, output: { source: "estimated" },
+        cost: { source: "reported", amount: 1, currency: "USD" },
+      });
+      expect(runtime.usage.spentTokens).toBeGreaterThan(1);
+      try {
+        expect((await observe(await execute())).at(-1)).toMatchObject({ type: "failed", error: { code: "MODEL_BUDGET_EXCEEDED" } });
+      } catch (error) { expect(error).toMatchObject({ code: "MODEL_BUDGET_EXCEEDED" }); }
+      expect(probe.prepareCount).toBe(1);
+    } finally { await runtime.shutdown(); }
   });
 
   it("uses the settled total to prevent the next dispatch", async () => {
@@ -204,5 +271,22 @@ it("a dispatched fallback attempt is recorded before the target switches and obe
     expect(seen.indexOf(finals(seen)[0]!)).toBeLessThan(seen.findIndex(e => e.type === "fallback"));
     expect(probe.prepareCount).toBe(1);
     expect(runtime.usageEntries()).toHaveLength(1);
+  } finally { await runtime.shutdown(); }
+});
+
+it("uses the model that actually answered, and never prices a non-dispatched attempt", async () => {
+  const calls: unknown[] = [];
+  const { runtime, execute, credentialRef } = await setup("agent", {
+    frames: FRAMES, fail: { code: "MODEL_NETWORK_FAILED", message: "not sent" }, failTimes: 1,
+    failSignal: { dispatched: false, retryable: true },
+  }, undefined, undefined, (target) => {
+    calls.push(target);
+    return { input: 1, output: 5, currency: "USD" };
+  });
+  try {
+    const seen = await observe(await execute({ fallback: [{ protocol: "anthropic-compatible", credentialRef, model: "backup", endpoint: "https://backup.example/messages" }] }));
+    expect(seen.at(-1)?.type).toBe("completed");
+    expect(calls).toEqual([{ model: "backup", origin: "https://backup.example", protocol: "anthropic-compatible" }]);
+    expect(finals(seen).map(e => e.receipt.cost.amount)).toEqual([160 / 1_000_000]);
   } finally { await runtime.shutdown(); }
 });

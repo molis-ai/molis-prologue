@@ -1,5 +1,5 @@
+export { createHookBus } from "../plugin/observer-scope.js";
 export {
-  createHookBus,
   type DetachedHookTrouble,
   type HookBus,
   type HookBusOptions,

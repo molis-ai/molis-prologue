@@ -8,7 +8,7 @@ import {
 import { surfaceCancellation, type SurfaceState } from "./control-state.js";
 import { fitScreenshot } from "./screenshot-fit.js";
 
-export async function observeSurface(state: SurfaceState, deps: UiControlDeps, { targetRef, kind, nowMs, cancelled, gate, now, clockMs }: Parameters<UiControl["observe"]>[0]): Promise<Observation> {
+export async function observeSurface(state: SurfaceState, deps: UiControlDeps, { targetRef, kind, nowMs, cancelled, gate, now, clockMs }: Parameters<UiControl["observe"]>[0], resourceMaxBytes = Number.POSITIVE_INFINITY): Promise<Observation> {
   const { targetOf, observations } = state;
   const assertNotCancelled = surfaceCancellation(cancelled);
   const assertCurrent = (target: Parameters<SurfaceState["assertCurrent"]>[0], epoch: number) => {
@@ -96,17 +96,18 @@ export async function observeSurface(state: SurfaceState, deps: UiControlDeps, {
       bytes = await redact(bytes);
     }
     assertCurrent(target, epoch);
-    if (bytes.byteLength > limits.maxObservationBytes) {
+    const maxBytes = kind === "screenshot" ? Math.min(limits.maxObservationBytes, resourceMaxBytes) : limits.maxObservationBytes;
+    if (bytes.byteLength > maxBytes) {
       /*
        * 截图超界**整张缩小**（脱敏之后再缩：盖住的那块缩完还是盖住的）；文字类和缩不下的截图**整份失败**，不给
        * 半份——半棵 DOM 看起来像一棵完整的 DOM。
        */
-      const fitted = kind === "screenshot" ? await fitScreenshot(bytes, limits.maxObservationBytes) : undefined;
+      const fitted = kind === "screenshot" ? await fitScreenshot(bytes, maxBytes) : undefined;
       assertCurrent(target, epoch);
       if (fitted === undefined) {
         throw createPrologueError(
           "UI_OBSERVATION_DENIED",
-          `That observation is ${String(bytes.byteLength)} bytes, over the ${String(limits.maxObservationBytes)}-byte ceiling${kind === "screenshot" ? ", and it could not be shrunk to fit" : ""}; nothing was kept.`,
+          `That observation is ${String(bytes.byteLength)} bytes, over the ${String(maxBytes)}-byte ceiling${kind === "screenshot" ? ", and it could not be shrunk to fit" : ""}; nothing was kept.`,
         );
       }
       bytes = fitted.bytes;
@@ -453,7 +454,8 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
     let original = seen.target.effects.get(ref.id);
     let plan = original?.plan;
     if (!original || plan === undefined) {
-      plan = { seen, action: safeAction, waitedMs: 0, assertNotCancelled };
+      plan = { seen, action: safeAction, waitedMs: 0, assertNotCancelled,
+        maxObservationBytes: (deps.limits ?? DEFAULT_UI_LIMITS).maxObservationBytes };
       original = { ref, plan };
       seen.target.effects.set(ref.id, original);
       if (seen.target.open && !state.ending) planned.set(ref.id, plan);
@@ -525,10 +527,10 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
 async function sanitizeModelImage(
   raw: Uint8Array,
   deps: UiControlDeps,
+  maxObservationBytes: number,
   isStillCurrent: () => boolean,
 ): Promise<Uint8Array | undefined> {
   const policy = deps.screenshots ?? "redact";
-  const limits = deps.limits ?? DEFAULT_UI_LIMITS;
   let bytes = raw;
   if (policy === "redact") {
     const redact = deps.redactScreenshot;
@@ -542,9 +544,9 @@ async function sanitizeModelImage(
     }
     if (!isStillCurrent()) return undefined;
   }
-  if (bytes.byteLength > limits.maxObservationBytes) {
+  if (bytes.byteLength > maxObservationBytes) {
     try {
-      const fitted = await fitScreenshot(bytes, limits.maxObservationBytes);
+      const fitted = await fitScreenshot(bytes, maxObservationBytes);
       if (!isStillCurrent() || fitted === undefined) return undefined;
       bytes = fitted.bytes;
     } catch {
@@ -665,7 +667,7 @@ export async function performSurface(state: SurfaceState, deps: UiControlDeps, {
     const modelImage =
       rawModelImage === undefined
         ? undefined
-        : await sanitizeModelImage(rawModelImage, deps, afterPerformCurrent);
+        : await sanitizeModelImage(rawModelImage, deps, held.maxObservationBytes, afterPerformCurrent);
     state.pruneSettledEffects(held.seen.target);
     return { effectRef, state: receipt.state, actions, why: pictureWhy, ...(modelImage === undefined ? {} : { modelImage }) };
   } catch (error) {

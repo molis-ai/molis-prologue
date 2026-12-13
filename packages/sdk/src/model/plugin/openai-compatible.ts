@@ -1,19 +1,22 @@
+import { createToolGeneration } from "../core/tool-generation.js";
 import { repairArguments } from "../core/repair.js";
 import { readReportedUsage } from "../core/usage.js";
 import { createPrologueError, stableStringify, type PrologueError } from "../../kernel/core/index.js";
 import type { ModelParams } from "../core/adapter.js";
 import { UNKNOWN_FRAME_LIMIT } from "../core/types.js";
 import type {
+  NativeContentBlock, ToolCall,
   ModelEvent, ModelMessage, ToolSpec, WireMessage ,
   StopReason,
 } from "../core/types.js";
-import { attachWireImages, createToolCallIdAllocator, providerToolSchema, streamErrorFrame, textTranscript } from "./wire-shared.js";
+import { attachWireImages, createToolCallIdAllocator, providerToolSchema, streamErrorFrame, textTranscript, createSseLines } from "./wire-shared.js";
 
 const TEXT_ENCODER = new TextEncoder();
 
 interface OpenAIWireMessage {
   role: string;
   content: unknown;
+  reasoning_content?: string;
   tool_calls?: unknown;
   tool_call_id?: string;
 }
@@ -28,7 +31,7 @@ export function buildOpenAICompatibleBody(input: {
 }): Uint8Array {
   const params = input.params ?? {};
   const transcript = input.transcript ?? textTranscript(input.messages);
-  const { messages, attachIndex } = openaiMessages(transcript);
+  const { messages, attachIndex } = openaiMessages(transcript, params.reasoningReplay === true);
   const payload: Record<string, unknown> = {
     model: input.model,
     stream: true,
@@ -198,8 +201,6 @@ function createContentSplitter(emit: (event: ModelEvent) => void): ContentSplitt
   };
 }
 
-const MAX_SSE_BUFFER_CHARS = 16 * 1024 * 1024;
-const MAX_TOOL_ARGS_CHARS = 4 * 1024 * 1024;
 
 /** 对方报的停止原因。没报就是 `unknown`——**不默认成 end**。 */
 function finishReasonOf(parsed: unknown): StopReason | undefined {
@@ -220,9 +221,9 @@ function finishReasonOf(parsed: unknown): StopReason | undefined {
 
 export function createOpenAICompatibleParser(
   emit: (event: ModelEvent) => void,
-  options?: { readonly promptIncludesCache?: boolean },
+  options?: { readonly promptIncludesCache?: boolean; readonly reasoningReplay?: boolean },
 ): import("../core/types.js").StreamParser {
-  let buffer = "";
+  const lines = createSseLines(consumeLine, () => closed || sawDone, fail);
   let closed = false;
   const usageOptions = { promptIncludesCache: options?.promptIncludesCache ?? true };
   /** 对方报的停止原因。没报就是 `unknown`。 */
@@ -232,44 +233,47 @@ export function createOpenAICompatibleParser(
   /** OpenAI 线拒答走 `delta.refusal`（随后 `finish_reason` 往往仍是 `"stop"`），记录下来不让 `"stop"` 盖掉。 */
   let sawRefusal = false;
   const toolAcc = new Map<number, { id: string; name: string; args: string }>();
+  let highestIndex = -1;
   /** 已经发出去的工具下标。收尾时不再发第二遍。 */
   const emittedIndexes = new Set<number>();
   const toolIds = createToolCallIdAllocator();
+  let privateReasoning: string | undefined;
+  const flushed: ToolCall[] = [];
+  let replay: readonly NativeContentBlock[] | undefined;
+  const generation = createToolGeneration(emit);
   const content = createContentSplitter(emit);
 
-  function resolveToolCallId(acc: { id: string; name: string }, index: number): string {
-    return toolIds.resolve(acc.id, index + 1);
-  }
-
-  /**
-   * 下标小于 `below` 且参数非空可解析的调用按序先发。**参数还是空串的不提前发**：这条线没有逐条结束帧，
-   * 有的端点在一帧里先给几条调用的头（参数全空），参数随后才到——提前按 `{}` 发出去，后到的参数就丢了。
-   * 空参数和坏 JSON 留到 `finish`：正常收尾时空参数是零参数调用（`{}`），截断才另判。它后面的等它，顺序不乱。
-   */
-  function emitToolsBelow(below: number): void {
-    const ordered = [...toolAcc.entries()].filter(([index]) => index < below).sort((a, b) => a[0] - b[0]);
-    for (const [index, acc] of ordered) {
-      if (emittedIndexes.has(index)) continue;
-      if (acc.name.length < 1 || acc.args.trim().length < 1 || isUnparseableArgs(acc.args)) break;
-      emittedIndexes.add(index);
-      emit({ type: "tool-call", call: { id: resolveToolCallId(acc, index), name: acc.name, input: parseArgs(acc.args) } });
-    }
-  }
-
-  function push(chunk: string): void {
-    if (closed) return;
-    buffer += chunk;
-    if (buffer.length > MAX_SSE_BUFFER_CHARS) {
-      fail(createPrologueError("MODEL_RESPONSE_INVALID", "The model stream exceeded the maximum SSE buffer size."));
+  // A higher index can arrive before the preceding call has any arguments. Only a
+  // complete nonempty prefix may start early. Empty calls need the normal end of stream.
+  function* readyIndexes(below?: number) {
+    if (below === undefined) {
+      yield* [...toolAcc.keys()].sort((a, b) => a - b);
       return;
     }
-    const parts = buffer.split("\n");
-    buffer = parts.pop() ?? "";
-    for (const line of parts) consumeLine(line);
+    for (let index = emittedIndexes.size; index < below && toolAcc.has(index); index++) yield index;
   }
-
+  function emitToolsBelow(below?: number): void {
+    for (const index of readyIndexes(below)) {
+      if (closed) return;
+      if (emittedIndexes.has(index)) continue;
+      const acc = toolAcc.get(index)!;
+      if (below !== undefined && !acc.args.trim()) break;
+      const input = repairArguments(acc.args);
+      if (!acc.name || !input || (!acc.args.trim() && !lastStop && !sawDone)) {
+        if (below !== undefined) break;
+        return fail(createPrologueError("MODEL_RESPONSE_INVALID", "A tool call ended without complete arguments."));
+      }
+      emittedIndexes.add(index);
+      const call = { id: toolIds.resolve(acc.id, index + 1), name: acc.name, input };
+      if (options?.reasoningReplay) flushed.push(call);
+      generation.ready(acc, call);
+      emit({ type: "tool-call", call });
+    }
+  }
+  let sawDone = false;
+  let malformed = false;
   function consumeLine(line: string): void {
-    if (closed) {
+    if (closed || sawDone) {
       return;
     }
     const trimmed = line.trim();
@@ -278,12 +282,14 @@ export function createOpenAICompatibleParser(
     }
     const data = trimmed.slice(5).trim();
     if (data === "[DONE]") {
+      sawDone = true;
       return;
     }
     let parsed: unknown;
     try {
       parsed = JSON.parse(data) as unknown;
     } catch {
+      if (data) malformed = true;
       return;
     }
     /*
@@ -326,7 +332,10 @@ export function createOpenAICompatibleParser(
     }
     // 推理和正文分开发。**没有推理就是没有**，不造一段假的。
     const thinking = deltaReasoning(parsed);
-    if (thinking !== undefined && thinking.length > 0) {
+    const privatePart = options?.reasoningReplay !== undefined ? firstDelta(parsed)?.reasoning_content : undefined;
+    if (typeof privatePart === "string") {
+      if (options?.reasoningReplay) privateReasoning = (privateReasoning ?? "") + privatePart;
+    } else if (thinking !== undefined && thinking.length > 0) {
       emit({ type: "reasoning-delta", text: thinking });
     }
     /*
@@ -337,13 +346,15 @@ export function createOpenAICompatibleParser(
     if (usage !== undefined) {
       emit({ type: "usage", receipt: usage });
     }
-    const touched = accumulateTools(parsed, toolAcc, MAX_TOOL_ARGS_CHARS, toolIds.noteSeen);
-    if (touched === "overflow") {
-      fail(createPrologueError("MODEL_RESPONSE_INVALID", "A streamed tool call exceeded the maximum argument size."));
-      return;
+    const touched = accumulateTools(parsed, toolAcc, toolIds.noteSeen, emittedIndexes, generation.update);
+    if (touched === "invalid" || (malformed && toolAcc.size > 0)) {
+      return fail(createPrologueError("MODEL_RESPONSE_INVALID", "The tool stream contained inconsistent fragments."));
     }
     const consumedTool = touched !== undefined;
-    if (touched !== undefined) {
+    // Only a new index is an early boundary. Repeated interleaved deltas
+    // must not reparse the entire unfinished prefix of a different call.
+    if (touched !== undefined && touched > highestIndex && !sawRefusal && lastStop !== "content-filter" && lastStop !== "refusal") {
+      highestIndex = touched;
       emitToolsBelow(touched);
     }
     const error = providerError(parsed, data);
@@ -353,7 +364,7 @@ export function createOpenAICompatibleParser(
     }
     const understood =
       usage !== undefined ||
-      consumedTool ||
+      consumedTool || typeof privatePart === "string" ||
       reason !== undefined ||
       refusal !== undefined ||
       (text !== undefined && text.length > 0) ||
@@ -374,64 +385,50 @@ export function createOpenAICompatibleParser(
     if (closed) {
       return;
     }
-    if (buffer.trim().length > 0) {
-      const tail = buffer;
-      buffer = "";
-      consumeLine(tail);
-      if (closed) {
-        return;
-      }
-    }
-    // 攒在拆分器里没判完的那一截也要发出去——扣着不发等于把内容吃掉。
-    content.end();
-    if (outcome === "completed") {
-      if (lastStop === "max-tokens" && hasTruncatedToolArgs(toolAcc, emittedIndexes)) {
-        closed = true;
-        emit({
-          type: "failed",
-          error: createPrologueError(
-            "MODEL_OUTPUT_TRUNCATED",
-            "The model stopped at max-tokens while streaming tool arguments; truncated tool calls were not executed.",
-          ),
-        });
-        return;
-      }
-      flushTools(toolAcc, emit, emittedIndexes, resolveToolCallId);
-    }
-    closed = true;
     if (outcome === "cancelled") {
+      lines.discard();
+      closed = true;
+      generation.discard();
       emit({ type: "cancelled" });
       return;
     }
-    // **拒答与内容过滤是失败，不是完成。** 发成 completed 等于让调用方以为拿到了答案。
-    const effectiveStop = sawRefusal ? "refusal" : lastStop;
-    if (effectiveStop === "content-filter" || effectiveStop === "refusal") {
-      emit({
-        type: "failed",
-        error: createPrologueError(
-          "MODEL_REFUSED",
-          effectiveStop === "refusal"
-            ? "The model declined to answer this request."
-            : "The provider's content filter stopped this response.",
-        ),
-      });
-      return;
+    lines.finish();
+    if (closed) return;
+    // 攒在拆分器里没判完的那一截也要发出去——扣着不发等于把内容吃掉。
+    content.end();
+    if (sawRefusal || lastStop === "content-filter" || lastStop === "refusal") {
+      return fail(createPrologueError("MODEL_REFUSED", "The model declined to answer this request."));
+    }
+    if (lastStop === "max-tokens" && hasTruncatedToolArgs(toolAcc, emittedIndexes)) {
+      return fail(createPrologueError("MODEL_OUTPUT_TRUNCATED", "The model stopped before finishing the tool arguments."));
+    }
+    if (malformed && toolAcc.size > 0) {
+      return fail(createPrologueError("MODEL_RESPONSE_INVALID", "The tool stream contained an invalid frame."));
+    }
+    emitToolsBelow();
+    if (closed) return;
+    closed = true;
+    if (privateReasoning !== undefined && flushed.length && lastStop === "tool-use") {
+      replay = [{ type: "reasoning_content", content: privateReasoning },
+        ...flushed.map(call => ({ type: "tool_use" as const, ...call }))];
     }
     emit({ type: "completed", stopReason: lastStop ?? "unknown" });
   }
 
   function fail(error: PrologueError): void {
+    lines.discard();
     if (closed) {
       return;
     }
     closed = true;
+    generation.discard();
     emit({ type: "failed", error });
   }
 
-  return { push, finish, fail };
+  return { push: lines.push, finish, fail, ...(options?.reasoningReplay && { nativeContent: () => replay }) };
 }
 
-function openaiMessages(transcript: readonly WireMessage[]): {
+function openaiMessages(transcript: readonly WireMessage[], replay: boolean): {
   readonly messages: OpenAIWireMessage[];
   readonly attachIndex: number | undefined;
 } {
@@ -468,10 +465,10 @@ function openaiMessages(transcript: readonly WireMessage[]): {
       continue;
     }
     if (message.kind === "assistant-tools") {
-      // 便携序列化：只送信文和工具事实。原生思考/签名不能改写成这段
-      // 协议的普通文字，也不能在这条线上新开一套 reasoning 协议。
+      const state = replay ? message.native?.find(b => b.type === "reasoning_content") : undefined;
       body.push({
         role: "assistant",
+        ...(state && { reasoning_content: state.content }),
         content: message.text.length > 0 ? message.text : null,
         tool_calls: message.calls.map((call) => ({
           id: call.id,
@@ -592,36 +589,42 @@ function deltaText(parsed: unknown): string | undefined {
 function accumulateTools(
   parsed: unknown,
   toolAcc: Map<number, { id: string; name: string; args: string }>,
-  maxArgsChars: number,
   noteToolId: (id: string) => void,
-): number | "overflow" | undefined {
+  emitted: ReadonlySet<number>,
+  update: (tool: { id: string; name: string }, args: string) => void,
+): number | "invalid" | undefined {
   const delta = firstDelta(parsed);
-  if (delta === undefined || !Array.isArray(delta.tool_calls)) {
-    return undefined;
-  }
+  if (delta?.tool_calls == null) return undefined;
+  if (!Array.isArray(delta.tool_calls)) return "invalid";
   let highest = -1;
   for (const raw of delta.tool_calls) {
-    if (typeof raw !== "object" || raw === null) {
-      continue;
-    }
+    if (typeof raw !== "object" || raw === null) return "invalid";
     const item = raw as { index?: unknown; id?: unknown; function?: { name?: unknown; arguments?: unknown } };
-    const index = typeof item.index === "number" ? item.index : 0;
+    if (item.function !== undefined && (!item.function || typeof item.function !== "object" ||
+        Array.isArray(item.function) || (item.function.name !== undefined && typeof item.function.name !== "string"))) return "invalid";
+    // A serial endpoint can omit a single index. Never guess between parallel calls.
+    if (item.index === undefined && (delta.tool_calls.length !== 1 || toolAcc.size > 1)) return "invalid";
+    const index = item.index ?? (toolAcc.keys().next().value ?? 0);
+    if (item.index === null || typeof index !== "number" || !Number.isSafeInteger(index) || index < 0 || emitted.has(index)) return "invalid";
     highest = Math.max(highest, index);
     const current = toolAcc.get(index) ?? { id: "", name: "", args: "" };
     if (typeof item.id === "string" && item.id.length > 0) {
+      if (current.id && item.id !== current.id) return "invalid";
       current.id = item.id;
       noteToolId(item.id);
     }
+    const named = !!current.name;
     if (typeof item.function?.name === "string" && item.function.name.length > 0) {
+      if (current.name && item.function.name !== current.name &&
+          (current.args.length > 0 || !item.function.name.startsWith(current.name))) return "invalid";
       current.name = item.function.name;
     }
-    if (typeof item.function?.arguments === "string") {
-      if (current.args.length + item.function.arguments.length > maxArgsChars) {
-        return "overflow";
-      }
-      current.args += item.function.arguments;
-    }
+    if (item.function?.arguments !== undefined && typeof item.function.arguments !== "string") return "invalid";
+    const piece = item.function?.arguments ?? "";
+    current.args += piece;
     toolAcc.set(index, current);
+    // A delayed name starts the preview with everything received up to this point.
+    update(current, named ? piece : current.args);
   }
   return highest >= 0 ? highest : undefined;
 }
@@ -648,36 +651,7 @@ function hasTruncatedToolArgs(
   return false;
 }
 
-function flushTools(
-  toolAcc: Map<number, { id: string; name: string; args: string }>,
-  emit: (event: ModelEvent) => void,
-  emitted: ReadonlySet<number>,
-  resolveId: (acc: { id: string; name: string }, index: number) => string,
-): void {
-  const ordered = [...toolAcc.entries()].sort((left, right) => left[0] - right[0]);
-  for (const [index, acc] of ordered) {
-    if (acc.name.length < 1 || emitted.has(index)) {
-      continue;
-    }
-    emit({
-      type: "tool-call",
-      call: { id: resolveId(acc, index), name: acc.name, input: parseArgs(acc.args) },
-    });
-  }
-}
-
-/**
- * 参数**先修再解析**。围栏、尾随逗号、被再包一层字符串——这几种
- * 都修得动，修不动才当空。
- *
- * 修不动时返回 `{}` 而不是抛：缺参数由工具那一层按 schema 报，
- * 那句话说得出「缺的是哪个参数」，比这里一句「JSON 坏了」有用得多。
- */
-function parseArgs(raw: string): Record<string, unknown> {
-  return repairArguments(raw) ?? {};
-}
-
-function firstDelta(parsed: unknown): { content?: unknown; refusal?: unknown; tool_calls?: unknown } | undefined {
+function firstDelta(parsed: unknown): { content?: unknown; refusal?: unknown; tool_calls?: unknown; reasoning_content?: unknown } | undefined {
   if (typeof parsed !== "object" || parsed === null) {
     return undefined;
   }
@@ -693,7 +667,7 @@ function firstDelta(parsed: unknown): { content?: unknown; refusal?: unknown; to
   if (typeof delta !== "object" || delta === null) {
     return undefined;
   }
-  return delta as { content?: unknown; refusal?: unknown; tool_calls?: unknown };
+  return delta as { content?: unknown; refusal?: unknown; tool_calls?: unknown; reasoning_content?: unknown };
 }
 
 /** 流里的错误帧和 HTTP 拒绝同一套归类：只交闭集标签，帧原文不进消息。 */

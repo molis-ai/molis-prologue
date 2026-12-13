@@ -1,6 +1,6 @@
 export { assertCapability, buildCapabilityReport, type CapabilityReport } from "./capability.js";
 export { assertSlotReady, slotImpl } from "./slots.js";
-export { createSeededRandom, createSystemRandom } from "./random.js";
+export { createSeededRandom, createSystemRandom, newInstanceId } from "./random.js";
 export {
   ScopedStorage,
   type ScopedStorageReader,
@@ -31,6 +31,7 @@ export {
   type SlotState,
 } from "./slots.js";
 export {
+  prepareRegistryRow,
   createRegistryStore,
   scopeKey,
   registryRecordId,

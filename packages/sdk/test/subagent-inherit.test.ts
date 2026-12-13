@@ -12,10 +12,11 @@ import {
   type SubagentHandle,
   type PolicyRule,
   type ToolRunner,
+  type WriteCheckContext,
 } from "../src/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 import { sameSessionTree, type SessionTreeEdge } from "../src/orchestration/core/index.js";
-import { childEnvelope } from "../src/composition/core/subagent-dispatch-parts.js";
+import { childEnvelope } from "../src/agent/core/index.js";
 import { freezeStart } from "../src/agent/core/index.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 import { bound } from "./support/bound.js";
@@ -54,10 +55,19 @@ describe("subagent-inherit", () => {
     memory: { scope: "session" as const, write: "deny" as const }, roster: [{ role: "assistant", skills: [], writes: true }],
     planning: { plannedBy: "assistant", planFirst: false }, config: {}, tools: [LOOKUP] };
 
-  async function setup(turns: readonly { frames: readonly string[] }[], options: { allowAll?: boolean } = {}) {
+  async function setup(turns: readonly { frames: readonly string[] }[], options: { allowAll?: boolean; probe?: MemoryHostPrepareProbe; afterPrepare?: (credential: string | undefined) => void; admit?: (model: string) => void } = {}) {
+    const host = createMemoryHost({ network: { model: true, web: true }, script: { turns: turns.map(one => ({ frames: [...one.frames] })) } }, options.probe);
     const runtime = await createRuntime({
       app: APP,
-      host: createMemoryHost({ network: { model: true, web: true }, script: { turns: turns.map((one) => ({ frames: [...one.frames] })) } }),
+      host: !options.afterPrepare ? host : { ...host, async prepareModelNetwork(input) {
+        const handle = await host.prepareModelNetwork(input);
+        options.afterPrepare?.(input.credentialRef?.id);
+        return handle;
+      } },
+      ...(options.admit && { collaborationHost: { admitDispatch: async ({ model }) => {
+        options.admit?.(model);
+        return { admit: true as const };
+      } } }),
       network: { model: true, web: true },
       preset: "local-agent",
       posture: { sandbox: "workspace-write" },
@@ -74,6 +84,172 @@ describe("subagent-inherit", () => {
     for (let i = 0; i < 400 && (runtime.subagents.list()[0]?.state ?? "running") === "running"; i += 1) await new Promise((r) => setTimeout(r, 5));
     return runtime.subagents.list()[0]!;
   }
+
+  describe("角色偏好只在本次授权内路由", () => {
+    const task = dispatch({ instruction: "inspect", character: "reader", tools: [], idempotencyKey: "kid" });
+    const recipe = { idempotencyKey: "parent", mode: "build" as const, toolNames: ["dispatch-subagent"] };
+    const profile = { id: "reader", role: "inspect this", name: "First", model: { protocol: "anthropic-compatible", model: "small" } };
+    const sent = (probe: MemoryHostPrepareProbe) => (probe.bodies ?? []).map(body => JSON.parse(body) as { model: string; system: string });
+    const registration = { name: "secondary", purposes: ["assist"], capabilities: { tools: true, promptCache: false, structuredOutput: false } };
+
+    it.each([false, true])("主模型切换生效后，派发沿用新端点和账户（有偏好 %s）", async role => {
+      const probe: MemoryHostPrepareProbe = {};
+      const targets: { endpoint?: string | undefined; key: string | undefined }[] = [];
+      const { runtime, root, start } = await setup([calls("find-skills", {}), role ? task :
+        dispatch({ instruction: "inspect", idempotencyKey: "kid", tools: [] }), says("child"), says("parent")],
+        { probe, afterPrepare(key) { targets.push({ endpoint: probe.endpoint, key }); } });
+      try {
+        if (role) runtime.characters.create(profile);
+        const to = "https://second.example/v1/messages";
+        const key = await runtime.credentials.write({ label: "B", secret: { plaintext: new TextEncoder().encode("test-B") } });
+        const { run, control } = await runtime.startAgentRun({ ...(await bound(runtime)), rootRef: root.ref, start,
+          agent: { ...recipe, toolNames: ["find-skills", "dispatch-subagent"] } });
+        const done = terminal(run);
+        await new Promise<void>(resolve => {
+          const off = run.subscribe(event => {
+            if (event.type === "tool-call") { off(); control.pause(); resolve(); }
+          });
+        });
+        const target = { protocol: start.protocol, endpoint: to, model: "new-primary", credentialRef: { ...key.ref } };
+        const switched = control.switchModel(target);
+        target.endpoint = start.endpoint;
+        target.credentialRef.id = start.credentialRef.id;
+        await switched;
+        control.resume();
+        expect((await done).type).toBe("completed");
+        expect((await settledChild(runtime)).state).toBe("completed");
+        const second = { endpoint: to, key: key.ref.id };
+        expect(targets).toEqual([{ endpoint: start.endpoint, key: start.credentialRef.id }, second, second, second]);
+        expect(sent(probe).map(body => body.model)).toEqual(["primary", "new-primary", role ? "small" : "new-primary", "new-primary"]);
+      } finally { await runtime.shutdown(); }
+    });
+
+    it("只读角色可派出，放宽角色后续跑不能增加工具或沙箱，仍能读和报告本步", async () => {
+      const probe: MemoryHostPrepareProbe = {};
+      const { runtime, root, start } = await setup([dispatch({ instruction: "look", character: "reader", idempotencyKey: "kid" }),
+        says("child"), says("parent"), says("continued")], { probe });
+      try {
+        runtime.characters.create({ ...profile, tools: ["read"], posture: { sandbox: "read-only" } });
+        const { run } = await runtime.startAgentRun({ ...(await bound(runtime)), rootRef: root.ref, start,
+          agent: { ...recipe, toolNames: ["read", "write", "dispatch-subagent"] } });
+        expect((await terminal(run)).type).toBe("completed");
+        const child = await settledChild(runtime);
+        expect(child.state).toBe("completed");
+        expect(child.envelope?.sandbox).toBe("read-only");
+        const expected = ["board-read", "board-report", "read"];
+        expect([...(child.tools ?? [])].sort()).toEqual(expected);
+        runtime.characters.create({ ...profile, tools: ["read", "write"], posture: { sandbox: "workspace-write" } });
+        const resume = { child: child.ref, start };
+        for (const agent of [{ toolNames: ["write"] }, { sandbox: "workspace-write" as const }]) {
+          await expect(runtime.subagents.continue({ ...resume, agent })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
+        }
+        const next = await runtime.subagents.continue({ ...resume, agent: {} });
+        expect((await terminal(next.run)).type).toBe("completed");
+        for (const index of [1, 3]) {
+          const body = JSON.parse(probe.bodies![index]!) as { tools: { name: string }[] };
+          expect(body.tools.map(one => one.name).sort()).toEqual(expected);
+        }
+      } finally { await runtime.shutdown(); }
+    });
+
+    it("派发准入期间改角色，旧提示和模型一起保留，续跑再一起换", async () => {
+      const probe: MemoryHostPrepareProbe = {};
+      const admitted: string[] = [];
+      const { runtime, root, start } = await setup([task, says("child"), says("parent"), says("continued")], {
+        probe, admit(model) {
+          admitted.push(model);
+          runtime.characters.create({ ...profile, name: "Next", model: { ...profile.model, model: "alternate" } });
+        },
+      });
+      try {
+        runtime.characters.create(profile);
+        const { run } = await runtime.startAgentRun({ ...(await bound(runtime)), rootRef: root.ref, start, agent: recipe });
+        expect((await terminal(run)).type).toBe("completed");
+        const child = await settledChild(runtime);
+        expect(child.state).toBe("completed");
+        const next = await runtime.subagents.continue({ child: child.ref, start, agent: { idempotencyKey: "next", mode: "build" } });
+        expect((await terminal(next.run)).type).toBe("completed");
+        expect(admitted).toEqual(["small"]);
+        expect(sent(probe).map(body => body.model)).toEqual(["primary", "small", "primary", "alternate"]);
+        expect(sent(probe)[1]?.system).toContain("You are First.");
+        expect(sent(probe)[3]?.system).toContain("You are Next.");
+      } finally { await runtime.shutdown(); }
+    });
+
+    it.each(["unknown-protocol", "disabled", "another-credential", "another-endpoint"] as const)(
+      "偏好不可用，保留本轮主模型和授权 (%s)", async reason => {
+        const probe: MemoryHostPrepareProbe = {};
+        const { runtime, root, start } = await setup([task, says("child"), says("parent")], { probe });
+        try {
+          runtime.characters.create(reason === "unknown-protocol" ? { ...profile, model: { protocol: "not-installed", model: "small" } } : profile);
+          const foreign = await runtime.credentials.write({ label: "other", secret: { plaintext: new TextEncoder().encode("test-secondary") } });
+          if (reason === "disabled") {
+            const entry = runtime.models.register({ ...registration, ...profile.model, endpoint: start.endpoint });
+            runtime.models.setDisabled(entry.ref, true);
+          }
+          const fallback = reason === "another-credential" ? [{ ...profile.model, endpoint: start.endpoint, credentialRef: foreign.ref }] :
+            reason === "another-endpoint" ? [{ ...profile.model, endpoint: "https://another.example/v1/messages" }] : [];
+          const { run } = await runtime.startAgentRun({ ...(await bound(runtime)), rootRef: root.ref, start: { ...start, fallback }, agent: recipe });
+          expect((await terminal(run)).type).toBe("completed");
+          expect((await settledChild(runtime)).state).toBe("completed");
+          expect(sent(probe).map(body => body.model)).toEqual(["primary", "primary", "primary"]);
+          expect(sent(probe)[1]?.system).toContain("You are First.");
+        } finally { await runtime.shutdown(); }
+      });
+
+    it.each(["explicit-param", "requires-cache", "needs-tools"] as const)("偏好缺本轮必需能力时不删参数或丢工具 (%s)", async reason => {
+      const probe: MemoryHostPrepareProbe = {};
+      const { runtime, root, start } = await setup([task, says("child"), says("parent")], { probe });
+      try {
+        const model = { ...profile.model, protocol: reason === "needs-tools" ? start.protocol : "openai-compatible" };
+        runtime.characters.create({ ...profile, model });
+        if (reason === "needs-tools") runtime.models.register({ ...registration, ...model, endpoint: start.endpoint,
+          capabilities: { ...registration.capabilities, tools: false } });
+        const { run } = await runtime.startAgentRun({ ...(await bound(runtime)), rootRef: root.ref, agent: recipe,
+          start: { ...start, fallback: [{ ...model, endpoint: start.endpoint }],
+            ...(reason === "explicit-param" && { params: { thinking: "adaptive" as const } }),
+            ...(reason === "requires-cache" && { promptCache: "required" as const }) } });
+        expect((await terminal(run)).type).toBe("completed");
+        expect((await settledChild(runtime)).state).toBe("completed");
+        expect(sent(probe).map(body => body.model)).toEqual(["primary", "primary", "primary"]);
+        if (reason === "explicit-param") expect(sent(probe)[1]).toMatchObject({ thinking: { type: "adaptive" } });
+      } finally { await runtime.shutdown(); }
+    });
+
+    it.each([false, true])("准备后停用偏好，只换合法备选，全部停用则真正报无模型 (%s)", async disableAll => {
+      const probe: MemoryHostPrepareProbe = {};
+      const { runtime, root, start } = await setup([task, says("answer"), says("parent")], { probe,
+        afterPrepare: () => {
+          if (probe.bodies?.length === 2) for (const item of runtime.models.list()) {
+            if (item.model === "small" || disableAll) runtime.models.setDisabled(item.ref, true);
+          }
+        },
+      });
+      try {
+        runtime.characters.create(profile);
+        runtime.models.register({ ...registration, ...profile.model, endpoint: start.endpoint });
+        runtime.models.register({ ...registration, model: start.model, endpoint: start.endpoint, protocol: start.protocol });
+        const swaps: string[] = [];
+        const errors: string[] = [];
+        const { run } = await runtime.startAgentRun({ ...(await bound(runtime)), rootRef: root.ref, start, agent: recipe,
+          subagents: { onStarted: ({ run: child }) => {
+            child.subscribe(event => { if (event.type === "failed") errors.push(event.error.code); });
+            child.subscribe(event => { if (event.type === "fallback") swaps.push(event.to); });
+          } } });
+        expect((await terminal(run)).type).toBe("completed");
+        const child = await settledChild(runtime);
+        expect(swaps).toEqual(["primary"]);
+        expect(errors).toEqual(disableAll ? ["MODEL_NOT_FOUND"] : []);
+        expect(child.state).toBe(disableAll ? "failed" : "completed");
+        expect(sent(probe).map(body => body.model)).toEqual(disableAll ?
+          ["primary", "small", "primary"] : ["primary", "small", "primary", "primary"]);
+        if (!disableAll) return;
+        await expect(runtime.subagents.continue({ child: child.ref, start, agent: { idempotencyKey: "unavailable", mode: "build" } }))
+          .rejects.toMatchObject({ code: "MODEL_NOT_FOUND" });
+        expect(probe.bodies).toHaveLength(3);
+      } finally { await runtime.shutdown(); }
+    });
+  });
 
   describe("子代理默认承接父亲授权的全部", () => {
     it("有根的父亲不点名工具派出：孩子拿到场景包工具、系统工具与本步 board 工具，并能调场景包工具；出网跟父亲走", { timeout: 30_000 }, async () => {
@@ -283,6 +459,30 @@ describe("subagent-inherit", () => {
       return runtime.subagents.list();
     }
 
+    it("角色同时收紧沙箱和记忆，默认接续用新角色，不承接已关的读取偏好", async () => {
+      const { runtime, probe, root, session, collaboration, model } = await cloneSetup([
+        dispatch({ instruction: ASK, idempotencyKey: "kid", character: "reader" }), says("child"), says("parent"), says("again"),
+      ]);
+      try {
+        const profile = { id: "reader", name: "reader", role: "research" };
+        runtime.characters.create({ ...profile, memoryPolicy: { recall: true, write: false } });
+        const start = { ...model, messages: [{ role: "user" as const, text: ASK }] };
+        const { run } = await runtime.startAgentRun({ session, rootRef: root.ref, collaboration, start,
+          agent: { mode: "build", toolNames: ["dispatch-subagent"], memory: { ...SCENE, scopes: SCOPES } } });
+        expect((await terminal(run)).type).toBe("completed");
+        const child = await settledChild(runtime);
+        expect(child.envelope?.memory?.recall).toBe(true);
+        expect(probe.bodies?.[1]).toContain("SECRET-RECALL");
+        runtime.characters.create({ ...profile, memoryPolicy: { recall: false, write: false }, posture: { sandbox: "read-only" },
+          model: { protocol: model.protocol, model: "new-reader" } });
+        const next = await runtime.subagents.continue({ child: child.ref, start, agent: {} });
+        expect((await terminal(next.run)).type).toBe("completed");
+        expect(next.control.frozen.sandbox).toBe("read-only");
+        expect(probe.bodies?.at(-1)).not.toContain("SECRET-RECALL");
+        expect(JSON.parse(probe.bodies!.at(-1)!)).toMatchObject({ model: "new-reader" });
+      } finally { await runtime.shutdown(); }
+    });
+
     it("父亲读：分身照抄父亲的配方、读到父亲那条记忆、不写；续跑不给 memory 仍读，点名要写或要父亲后来才拿到的工具都被拒", { timeout: 30_000 }, async () => {
       const facts = { goals: ["ship-the-release"] };
       const { runtime, probe, root, session, collaboration, model } = await cloneSetup([
@@ -454,7 +654,7 @@ describe("subagent-inherit", () => {
           availableToolNames: [...parentTools, "write"],
         });
         const toolEffects = new Map(runtime.systemTools.map((t) => [t.name, t.registration.effectKind] as [string, string]));
-        const clone = childEnvelope({ parentTools, systemTools: runtime.systemTools, toolEffects, frozen: parent, roleTools: [], hasPlacement: true,
+        const clone = childEnvelope({ parentTools, systemTools: runtime.systemTools, toolEffects, frozen: parent, hasPlacement: true,
           request: { idempotencyKey: "c", instruction: "work", tools: ["read", "write"], network: { web: true } } });
         expect(clone.effective.tools).toContain("read");
         expect(clone.effective.tools).not.toContain("write");
@@ -481,7 +681,7 @@ describe("subagent-inherit", () => {
           availableToolNames: parentTools,
         });
         const toolEffects = new Map(runtime.systemTools.map((t) => [t.name, t.registration.effectKind] as [string, string]));
-        const base = { parentTools, systemTools: runtime.systemTools, toolEffects, frozen: parent, roleTools: [] };
+        const base = { parentTools, systemTools: runtime.systemTools, toolEffects, frozen: parent };
         const fork = childEnvelope({ ...base, hasPlacement: true, request: { idempotencyKey: "f", instruction: "look", cacheSafeFork: true } });
         expect(fork.effective.tools).toEqual([...OBSERVING].sort());
         const named = childEnvelope({ ...base, hasPlacement: true, request: { idempotencyKey: "f2", instruction: "look", tools: ["command-stop", "read"], cacheSafeFork: true } });
@@ -1482,19 +1682,14 @@ describe("subagent-after-write", () => {
 
   /** 父亲派一个孩子去写一个文件；孩子写完之后，写后检查要真的被问一次（K-1／BL-302）。 */
   describe("子 Run 也跑写后检查", () => {
-    it("**子任务的写触发同一个会话包里的写后检查**", { timeout: 30_000 }, async () => {
+    it("**子任务的写触发父任务传入的写后检查，使用子任务身份**", { timeout: 30_000 }, async () => {
       const asked: unknown[] = [];
-      const inputs: Parameters<ToolRunner>[0][] = [];
+      const inputs: WriteCheckContext[] = [];
       const executors: Record<string, ToolRunner> = {
         [CODING_EXECUTORS.git]: async () => "git ran",
         [CODING_EXECUTORS.symbols]: async () => "symbols ran",
         [CODING_EXECUTORS.notebook]: async () => "notebook ran",
         [CODING_EXECUTORS.formatter]: async () => "formatter ran",
-        [CODING_EXECUTORS.diagnostics]: async (input) => {
-          asked.push(input.args);
-          inputs.push(input);
-          return JSON.stringify(NODE_CHECK);
-        },
       };
       const processes: string[] = [];
       const host = createMemoryHost({
@@ -1526,6 +1721,11 @@ describe("subagent-after-write", () => {
         collaboration: { board: board.ref.id, node: "root" },
         start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m",
           credentialRef: cred.ref, messages: [{ role: "user", text: "add a file" }] },
+        resolveCheck: async context => {
+          asked.push(context.path);
+          inputs.push(context);
+          return NODE_CHECK.command;
+        },
         agent: { idempotencyKey: `child-check-${Math.random()}`, mode: "build" },
       });
       await new Promise<void>((resolve) => {
@@ -1538,7 +1738,7 @@ describe("subagent-after-write", () => {
       expect(processes).toHaveLength(1);
       // The executor is handed the child's own Session and Run, so an App records the checker on the child's attempt.
       const child = runtime.subagents.list()[0]!;
-      expect(inputs[0]!.afterWriteCheck).toMatchObject({ session: child.session, run: child.run });
+      expect(inputs[0]).toMatchObject({ path: "src/new.ts", rootRef: grant.ref, session: child.session, run: child.run });
       await runtime.shutdown();
     });
   });

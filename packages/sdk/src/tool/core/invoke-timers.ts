@@ -47,7 +47,7 @@ export function createToolAbort(): ToolAbort & { fire(reason?: ToolTimeout): Pro
 export function toolDeadline(
   ms: number,
   name: string,
-  onFire?: (reason: ToolTimeout) => void | Promise<void>,
+  onFire: (reason: ToolTimeout) => Promise<void>,
   options?: { readonly startPaused?: boolean },
 ): {
   race<T>(work: Promise<T>): Promise<T>;
@@ -58,7 +58,8 @@ export function toolDeadline(
 } {
   let timer: (() => void) | undefined;
   let fired: ((reason: unknown) => void) | undefined;
-  let deadlineFired = false;
+  let deadlineFired: ToolTimeout | undefined;
+  let stopCleanupWait: (() => void) | undefined;
   const timeoutError = (): ReturnType<typeof createPrologueError> =>
     createPrologueError(
       "TOOL_TIMEOUT",
@@ -69,19 +70,37 @@ export function toolDeadline(
   });
   rang.catch(() => undefined);
 
+  const finishExpiry = (): void => {
+    if (!fired || !deadlineFired) return;
+    const reject = fired;
+    fired = undefined;
+    stopCleanupWait?.();
+    stopCleanupWait = undefined;
+    reject(timeoutFailure(deadlineFired));
+  };
   const expire = (reason: ToolTimeout, inherited = false): void => {
-    if (deadlineFired) return;
-    deadlineFired = true;
-    const finish = (): void => fired?.(timeoutFailure(reason));
-    if (inherited) {
-      // The enclosing deadline has already expired. An unresponsive abort listener cannot prevent
-      // this dispatched effect from recording its unknown outcome.
-      void Promise.resolve(onFire?.(reason)).catch(() => undefined);
-      finish();
-    } else {
-      // Own deadlines wait for transport cancellation and its final error to reach the runner.
-      void Promise.resolve().then(() => onFire?.(reason)).then(finish, finish);
+    if (deadlineFired) {
+      // The inner timer may already be draining an unresponsive cancellation listener.
+      if (inherited) finishExpiry();
+      return;
     }
+    deadlineFired = reason;
+    const cleanup = onFire(reason);
+    // Preserve transport receipts when cleanup completes. No listener can keep a dispatched
+    // effect pending indefinitely, or extend its parent's deadline.
+    if (inherited) {
+      finishExpiry();
+      return;
+    }
+    stopCleanupWait = armBoundedTimeout(ms, finishExpiry);
+    const drained = (): void => {
+      if (!fired) return;
+      // The transport settles its request before acknowledging abort. Allow that rejection
+      // to travel through the runner's promise chain, regardless of the number of adapters.
+      stopCleanupWait?.();
+      stopCleanupWait = armBoundedTimeout(0, finishExpiry, { keepAlive: true });
+    };
+    void cleanup.then(drained, drained);
   };
   const arm = (): void => {
     timer = armBoundedTimeout(ms, () => expire(new ToolTimeout(timeoutError().safeMessage)));

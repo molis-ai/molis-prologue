@@ -39,3 +39,11 @@
 ## 怎样才算这块可用
 
 能按 `id` 取到定义；同 `id` 再登记就覆盖；运行中的覆盖不影响已冻住的 Run。
+
+公开 catalog 可给 ids，仅返回点名且能力满足的声明。包括参数、凭据类别和来源授权根的引用，不复制正文。角色绑定、调用和当前授权复核都使用同一目录。
+
+### 选择与容量
+
+声明说明、适用条件、参考材料完整保存。数量与业务长度由应用选择，参考路径限本技能相对路径，拒绝歧义、空段及重复。安装来源和进入模型时各自按真实授权与预算处理。
+
+退役 `SkillRegistry.router`、`SkillRouterInput`、`SkillRouterResult` 和 `SkillSelection`。应用可从 `skills.catalog({ capabilities }).entries` 提取元数据供用户或模型判断，再把决定作为 `agent.skillNames`。已有明确 id 时可先用 `catalog({ capabilities, ids })` 过滤。空数组表示没有可见技能。`whenToUse`、`whenNotToUse`、`appliesTo` 只供判断，SDK 不对任务做文字命中。运行中 `find-skills` 仍支持显式目录检索。

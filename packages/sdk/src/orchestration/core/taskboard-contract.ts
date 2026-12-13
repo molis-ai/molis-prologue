@@ -98,6 +98,10 @@ export type NodeState =
 export type AttemptState = "dispatching" | "running" | "settled" | "refused" | "needs-reconciliation";
 
 
+export type NodeAttemptReceipt =
+  | { readonly kind: "file"; readonly effectRef: ExactRef<"effect">; readonly checkpointId: string }
+  | { readonly kind: "command"; readonly effectRef: ExactRef<"effect">; readonly commandId: string; readonly receiptRef?: ExactRef<"resource"> };
+
 /**
  * 节点上的一次执行尝试：哪个 Session / Run 在干这个节点、开在第几代。
  *
@@ -105,6 +109,8 @@ export type AttemptState = "dispatching" | "running" | "settled" | "refused" | "
  * `origin` 只说明是谁派出的，不是授权。
  */
 export interface NodeAttempt {
+  /** Pointers only. Reading a checkpoint or command result requires its original authority. */
+  readonly receipts?: readonly NodeAttemptReceipt[];
   readonly id: string;
   /** 这次尝试开在节点的第几代。 */
   readonly generation: number;
@@ -358,7 +364,11 @@ export type ContinuationState = "armed" | "eligible" | "claimed" | "started" | "
 
 
 /** 接续被谁占着：交给还活着的那一跑（它在下一个模型边界吃下），或起一个新跑。 */
-export type ContinuationClaim = { readonly mode: "deliver"; readonly run: ExactRef<"run"> } | { readonly mode: "start" };
+export type ContinuationClaim = { readonly mode: "deliver"; readonly run: ExactRef<"run"> } | {
+  readonly mode: "start";
+  /** This wait contributes material to the named start. It grants no authority on the other step. */
+  readonly via?: { readonly board: string; readonly node: string; readonly continuationId: string; readonly requestKey: string };
+};
 /** 还在路上、步骤换了代次就作废的那几档；`started` 已经交出去了，不再改写。 */
 export const LIVE_CONTINUATION: readonly ContinuationState[] = ["armed", "eligible", "claimed"];
 
@@ -728,17 +738,14 @@ export interface TaskBoardStore {
   refs(): readonly ExactRef<"task-board">[];
   /** 一个 Run 是哪个节点的哪次尝试；没有就是 `undefined`。跨板查。 */
   attemptOf(run: ExactRef<"run">): { readonly board: ExactRef<"task-board">; readonly node: string; readonly attempt: string; readonly generation: number } | undefined;
-  /**
-   * 按状态分页列节点。
-   *
-   * 一张两百个节点的图整份塞进一次回答里，读的人和模型都用不上。
-   */
+  /** Cursor identifies the last node, including when it has since left the requested state.
+   * Omitting limit selects the default page size. Infinity selects all remaining matches. */
   page(input: {
     readonly ref: ExactRef<"task-board">;
     readonly state?: NodeState;
     readonly limit?: number;
     readonly cursor?: string;
-  }): { readonly nodes: readonly TaskNode[]; readonly cursor: string | undefined };
+  }): { readonly version: number; readonly nodes: readonly TaskNode[]; readonly cursor: string | undefined };
   /**
    * 订阅图事件。
    *
@@ -748,11 +755,23 @@ export interface TaskBoardStore {
   subscribe(listener: (event: BoardEvent) => void): () => void;
 }
 
-/**
- * 主流程碰板的唯一窄口（任务板重构 T2）：App 那一面全有，再加只给主流程用的 14 个方法。
- * 装配根拿着它；`runtime.boards` 给 App 的是从它收窄出来的 `TaskBoardStore`，运行时就没有这 14 个方法。
- */
+/** The board owner supplies only the changed rows and exact generation transitions. */
+export interface SessionTransfer {
+  readonly from: ExactRef<"session">;
+  readonly to: ExactRef<"session">;
+  readonly boards?: readonly ExactRef<"task-board">[] | "assigned";
+  readonly commit: (
+    rows: Parameters<BoardRowStore["putBatch"]>[0],
+    moved: readonly (RunBinding & { readonly nextGeneration: number })[],
+  ) => Promise<readonly { readonly at: number }[]>;
+}
+
+/** 主流程持有完整操作。App 只能取得收窄后的 TaskBoardStore。 */
 export interface RunBoard extends TaskBoardStore {
+  transferSession(input: SessionTransfer): Promise<void>;
+  exclusiveBoards(sessions: ReadonlySet<string>): readonly { readonly ref: ExactRef<"task-board">; readonly version: number }[];
+  removeExclusive(sessions: ReadonlySet<string>, board: { readonly ref: ExactRef<"task-board">; readonly version: number }): Promise<void>;
+  assertSessionIdle(id: string): void;
   /**
    * 把落盘的那份读回来。**重启后先调它。** 板头列着、盘上却没有（或对不上）的格：那张板不读进来、不补空格，行原样留在盘上，
    * 它的键空着（再开是一张新板）；告诉 `onUnreadable` 是哪张板、缺哪一格，别的板照常读回。
@@ -815,6 +834,14 @@ export interface RunBoard extends TaskBoardStore {
    * 一次尝试收场：`settled`（正常）、`refused`（没派出去）、`needs-reconciliation`（结果说不清）。
    * 只能从 `dispatching` / `running` 来；已经收场的再收同一个状态回原样。
    */
+  recordReceipt(input: {
+    readonly ref: ExactRef<"task-board">;
+    readonly scope: BoardScope;
+    readonly session: string;
+    readonly run: string;
+    readonly attemptId: string;
+    readonly receipt: NodeAttemptReceipt;
+  }): Promise<void>;
   settleAttempt(input: {
     readonly ref: ExactRef<"task-board">;
     /** 不给就不比整张板的版本：这一步自己的检查（尝试、代次、状态）就是它的检查。Runtime 自己记账用这一种；模型与人的改图总带着版本。 */
@@ -885,12 +912,13 @@ export interface RunBoard extends TaskBoardStore {
     readonly atMs?: number;
   }): Promise<TaskBoard>;
   /**
-   * 占用一条 `eligible` 的接续：用接续自己的 `revision` 做 CAS，不比整张板的版本、不动节点代次。几个结果同时到、
+   * 占用一条 `eligible` 的接续：用接续身份与它自己的 `revision` 做 CAS，不比整张板的版本、不动节点代次。几个结果同时到、
    * 加上人点「继续」，只有一个占得到；接续已经不是 `eligible`、或 revision 对不上，报 `TASKBOARD_CONTINUATION_CONFLICT`。
    */
   claimContinuation(input: {
     readonly ref: ExactRef<"task-board">;
     readonly nodeId: string;
+    readonly continuationId: string;
     readonly revision: number;
     readonly claim: ContinuationClaim;
   }): Promise<TaskBoard>;
@@ -901,6 +929,7 @@ export interface RunBoard extends TaskBoardStore {
   releaseContinuation(input: {
     readonly ref: ExactRef<"task-board">;
     readonly nodeId: string;
+    readonly continuationId: string;
     readonly revision: number;
     readonly to: "eligible" | "blocked" | "needs-reconciliation";
     readonly reason?: { readonly code: string; readonly note?: string };
@@ -909,6 +938,7 @@ export interface RunBoard extends TaskBoardStore {
   beginContinuation(input: {
     readonly ref: ExactRef<"task-board">;
     readonly nodeId: string;
+    readonly continuationId: string;
     readonly revision: number;
     readonly run: ExactRef<"run">;
   }): Promise<TaskBoard>;
@@ -923,6 +953,7 @@ export interface RunBoard extends TaskBoardStore {
    * 前一次尝试与进展都留着，另留一条进展说明（超长截断）。
    */
   resume(input: {
+    readonly beforeResume?: () => void;
     readonly ref: ExactRef<"task-board">;
     readonly nodeId: string;
     readonly session: ExactRef<"session">;
@@ -953,6 +984,7 @@ export interface RunBoard extends TaskBoardStore {
    * 改的不是这个节点所在的那块板时（例如一跑绑在项目板的节点上，却要写它自己新开的计划板），
    * 写入方在**同一个同步段里**先问这一句再写，两步之间没有别的调用能插进来。
    */
+  canDeliverWait(source: BoardScope & { readonly board: string; readonly continuationId: string }, session: string): boolean;
   assertScope(ref: ExactRef<"task-board">, scope: BoardScope): void;
 }
 
@@ -987,8 +1019,6 @@ export
 export type WaitSettlement = "satisfied" | "failed" | "expired" | "cancelled" | "needs-reconciliation" | "result-first" | "continued";
 
 
-/** 一页最多几个。 */
-export const MAX_BOARD_PAGE = 50;
 export
 
   interface Held {

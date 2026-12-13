@@ -9,6 +9,7 @@ export {
 } from "./audit.js";
 export {
   createEvidenceLedger,
+  createRunEvidence,
   type CheckEvidence,
   type ChangeEvidence,
   type CompletionEvidence,

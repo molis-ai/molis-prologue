@@ -112,6 +112,22 @@ function withdrawnSteerIds(events: readonly ModelEvent[]): ReadonlySet<string> {
  * 先说清将从视野里拿掉几轮、工作区将恢复哪些文件——人是照着这一份
  * 按的确认。
  */
+export function createRewindPlans() {
+  const issued = new WeakMap<RewindPlan, { readonly session: string; readonly root?: string }>();
+  return {
+    issue(plan: RewindPlan, session: string, root?: string): RewindPlan {
+      issued.set(plan, { session, ...(root === undefined ? {} : { root }) });
+      return plan;
+    },
+    check(plan: RewindPlan, session: string, root?: string) {
+      const original = issued.get(plan);
+      if (!original || original.session !== session || (plan.checkpoints.length && original.root !== root)) {
+        throw createPrologueError("SESSION_REWIND_TARGET_INVALID", "Use the original preview from this Session and authorized root.");
+      }
+    },
+  };
+}
+
 export async function planRewind(input: {
   /** 这条会话所有已终态的账，**按发生顺序**。 */
   readonly ledgers: readonly LedgerSlice[];
@@ -122,6 +138,10 @@ export async function planRewind(input: {
   /** `conversation-and-files` 时必须给；`conversation-only` 不碰工作区。 */
   readonly workspace?: RewindWorkspacePort;
 }): Promise<RewindPlan> {
+  if (input.target.run.kind !== "run" || input.target.run.revision !== 1 || !Number.isSafeInteger(input.target.seq) || input.target.seq < 0) {
+    throw createPrologueError("SESSION_REWIND_TARGET_INVALID", "Use an exact Run and message position.");
+  }
+  const target = Object.freeze({ run: Object.freeze({ ...input.target.run }), seq: input.target.seq });
   const scope = input.scope ?? "conversation-and-files";
   const at = input.ledgers.findIndex((one) => one.run.id === input.target.run.id);
   if (at < 0) {
@@ -162,7 +182,7 @@ export async function planRewind(input: {
       if (pendingDropped) {
         droppedMessages += 1;
       } else {
-        view.push({ role: "assistant", text: pendingAssistant });
+        view.push(Object.freeze({ role: "assistant", text: pendingAssistant }));
       }
       pendingAssistant = "";
     };
@@ -186,7 +206,7 @@ export async function planRewind(input: {
         if (isAfter) {
           droppedMessages += 1;
         } else {
-          view.push({ role: event.role, text: event.text });
+          view.push(Object.freeze({ role: event.role, text: event.text }));
         }
         continue;
       }
@@ -219,7 +239,7 @@ export async function planRewind(input: {
    */
   if (scope === "conversation-only") {
     return Object.freeze({
-      target: input.target,
+      target,
       scope,
       atMs: anchor.atMs,
       droppedMessages,
@@ -294,7 +314,7 @@ export async function planRewind(input: {
      * 而它自己完全看不出这件事。只回对话要人显式选 `conversation-only`。
      */
     const preview = await workspace.previewRewind(one.checkpointId);
-    checkpoints.push({ checkpointId: one.checkpointId, fingerprint: preview.fingerprint });
+    checkpoints.push(Object.freeze({ checkpointId: one.checkpointId, fingerprint: preview.fingerprint }));
     for (const file of preview.files) {
       const held = restored.get(file.path);
       restored.set(file.path, {
@@ -307,7 +327,7 @@ export async function planRewind(input: {
   }
 
   return Object.freeze({
-    target: input.target,
+    target,
     scope,
     atMs: anchor.atMs,
     droppedMessages,

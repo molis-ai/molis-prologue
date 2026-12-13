@@ -1,4 +1,4 @@
-import { assertMatchingCachedProposal, assertSynchronousPreparation, createEffectPersistence, resolvePreparedDecision } from "./effect-persistence.js";
+import { assertMatchingCachedProposal, assertSynchronousPreparation, createEffectPersistence, ReviewPublications, type ReviewMaterial, resolvePreparedDecision } from "./effect-persistence.js";
 import type { DispatchPermit, DispatchProof, DispatchReceipt, SandboxGrants } from "../../host/core/index.js";
 import {
   armBoundedTimeout,
@@ -38,7 +38,8 @@ import {
   type RuleMatcher
 } from "./rules.js";
 import type { StoredEffectRecord, StoredPolicy, UnreadablePolicyRow } from "./stored-policy.js";
-import { fingerprintDigestOf } from "./stored-policy-metadata.js";
+import { pendingReadDamaged } from "./stored-policy.js";
+import { fingerprintDigestOf, PolicyOrigins } from "./stored-policy-metadata.js";
 import type { QuestionnaireLimits } from "./questionnaire.js";
 
 export type { EffectOrigin };
@@ -51,7 +52,10 @@ export interface EffectScopeAuthority {
 }
 
 // Scoped facades retain the same ledger reader while overriding prepare and dispatch.
-const dispatchObservers = new WeakMap<EffectChain["get"], Set<(id: string, entry: Held) => void>>();
+const dispatchObservers = new WeakMap<EffectChain["get"], {
+  readonly listeners: Set<(id: string, entry: Held) => void>;
+  readonly ledger: ReadonlyMap<string, Held>;
+}>();
 
 /**
  * Internal helper for `ToolInvoker`: observe non-read effects that enter `dispatching` on this chain
@@ -59,12 +63,14 @@ const dispatchObservers = new WeakMap<EffectChain["get"], Set<(id: string, entry
  * `reconcile-required` when the invocation ends.
  */
 export function observeDispatchedWrites(
-  chain: EffectChain,
+  chain: Pick<EffectChain, "get">,
   match?: (origin: EffectOrigin | undefined) => boolean,
-): { readonly hasUnknownOutcome: () => boolean; readonly dispose: () => void } {
-  const listeners = dispatchObservers.get(chain.get);
-  if (listeners === undefined) {
-    return { hasUnknownOutcome: () => false, dispose: () => undefined };
+  includePriorInRun = false,
+): { readonly dispatched: () => boolean; readonly hasUnknownOutcome: () => boolean; readonly dispose: () => void;
+  readonly completed: () => readonly Pick<Effect, "ref" | "proposal">[] } {
+  const source = dispatchObservers.get(chain.get);
+  if (source === undefined) {
+    return { dispatched: () => false, hasUnknownOutcome: () => false, dispose: () => undefined, completed: () => [] };
   }
   const seen = new Set<string>();
   const onDispatched = (id: string, entry: Held): void => {
@@ -72,8 +78,24 @@ export function observeDispatchedWrites(
     if (match !== undefined && !match(entry.proposal.origin)) return;
     seen.add(id);
   };
+  const { listeners } = source;
+  // Only a goal set after admission needs a one-time catch-up. Ordinary tool tracking remains forward-only.
+  if (includePriorInRun && match) {
+    for (const [id, entry] of source.ledger) {
+      if (entry.state === "completed" || entry.state === "dispatching" || entry.state === "reconcile-required") onDispatched(id, entry);
+    }
+  }
   listeners.add(onDispatched);
   return {
+    dispatched: () => seen.size > 0,
+    completed() {
+      const completed: Pick<Effect, "ref" | "proposal">[] = [];
+      for (const id of seen) {
+        const effect = chain.get(mintRef("effect", id));
+        if (effect?.state === "completed") completed.push({ ref: effect.ref, proposal: effect.proposal });
+      }
+      return completed;
+    },
     hasUnknownOutcome(): boolean {
       for (const id of seen) {
         const current = chain.get(mintRef("effect", id));
@@ -111,6 +133,8 @@ export type EffectState =
   | "reconcile-required";
 
 export interface EffectProposal {
+  /** Only the trusted application submission boundary sets this. Engine proposals have their own executor. */
+  readonly executor?: "app";
   readonly kind: EffectKind;
   /** 这一笔动的是什么。**有类型的**——见 `PolicySubject`。 */
   readonly subject: PolicySubject;
@@ -218,7 +242,7 @@ export interface EffectChain {
    * 持久提交完成前不返回、不公布可批准状态。
    * assertCurrent 是进程内同步检查，在原队列及最终 Host 提交前执行，不保存进提案。
    */
-  prepare(proposal: EffectProposal, now: ClockReading, restrict?: PolicyOutcome, assertCurrent?: () => void): Promise<Effect>;
+  prepare(proposal: EffectProposal, now: ClockReading, restrict?: PolicyOutcome, assertCurrent?: () => void, review?: ReviewMaterial): Promise<Effect>;
   get(ref: ExactRef<"effect">): Effect | undefined;
   /**
    * 还没落定的那些：**已经派出、结果未知**的。
@@ -309,7 +333,7 @@ export interface EffectChain {
    * 当前作用域内已有 Effect 的只读恢复快照，含仍打开、未知与已结束的原记录。
    * 关联 Pending 保留原引用、真实终态、来源和时刻；不把结束等待装回可回答集合。
    */
-  readRecovery(): Promise<EffectRecoveryReport>;
+  readRecovery(scope?: { readonly session: string }): Promise<EffectRecoveryReport>;
 }
 
 /** 一条读不出来的效果或等待记录（坏行）：编号，和元数据里还读得出的归属。不带正文。 */
@@ -336,7 +360,7 @@ export interface EffectRecoveryReport {
   readonly unavailable: readonly {
     readonly kind: "pending" | "effect";
     readonly why: string;
-    /** 单条坏行时是它的编号（交给 `clearUnreadable`）；整种列不出来时没有。 */
+    /** 单条坏行时是它的编号（交给 `resolveUnreadable`）；整种列不出来时没有。 */
     readonly id?: string;
     /** 坏行元数据里读得出的归属。 */
     readonly session?: string;
@@ -378,6 +402,14 @@ export interface Held {
   readonly heldBack?: true;
 }
 
+/** One storage address per App request, even when two owners first submit concurrently.
+ * The key is only an address. Reuse still compares the complete proposal in the ledger. */
+async function appOperationId(fingerprint: string): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify(fingerprint));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return "app-" + Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 /** 收下一份提案：归属过 `freezeOrigin` 的判据（不合规就 `EFFECT_ORIGIN_INVALID`），空归属不留。 */
 function isolateProposal(proposal: EffectProposal): EffectProposal {
   const { origin: given, approvalTtlMs, ...rest } = proposal;
@@ -385,6 +417,7 @@ function isolateProposal(proposal: EffectProposal): EffectProposal {
   const origin = freezeOrigin(given);
   return {
     ...rest,
+    subject: isolateSubject(proposal.subject),
     // 非有限数的期限 = 没有期限，不落成 JSON `null`。
     ...(approvalTtlMs === undefined || !Number.isFinite(approvalTtlMs) ? {} : { approvalTtlMs }),
     ...(origin === undefined ? {} : { origin }),
@@ -399,7 +432,9 @@ function isolateSubject(subject: PolicySubject): PolicySubject {
     return { what: "path", segments: [...subject.segments] };
   }
   if (subject.what === "command") {
-    return { what: "command", executable: subject.executable, argv: [...subject.argv] };
+    return { what: "command", executable: subject.executable, argv: [...subject.argv],
+      ...(subject.executionMode && { executionMode: subject.executionMode }),
+      ...(subject.afterWrite && { afterWrite: { ...subject.afterWrite, rootRef: { ...subject.afterWrite.rootRef } } }) };
   }
   if (subject.what === "network") {
     return { what: "network", origin: subject.origin };
@@ -484,6 +519,7 @@ function sourceWhy(error: unknown): string {
 function asStoredProposal(proposal: EffectProposal): StoredEffectRecord["proposal"] {
   return {
     kind: proposal.kind,
+    ...(proposal.executor && { executor: proposal.executor }),
     subject: proposal.subject,
     origin: proposal.origin,
     escalation: proposal.escalation,
@@ -495,9 +531,10 @@ function asStoredProposal(proposal: EffectProposal): StoredEffectRecord["proposa
   };
 }
 
-function fromStoredProposal(proposal: StoredEffectRecord["proposal"]): EffectProposal {
+export function fromStoredProposal(proposal: StoredEffectRecord["proposal"]): EffectProposal {
   return {
     kind: proposal.kind,
+    ...(proposal.executor && { executor: proposal.executor }),
     subject: proposal.subject,
     summary: proposal.summary,
     inputFingerprint: proposal.inputFingerprint,
@@ -540,6 +577,8 @@ export function createEffectChain(input: {
   readonly posture: Posture;
   readonly approval?: import("./approval-policy.js").ApprovalStance;
   readonly store?: StoredPolicy;
+  /** Supplied by Runtime from the same handshake as ScopedStorage. */
+  readonly appId?: string;
   readonly authority?: DispatchAuthority;
   /**
    * 原 Review 是否仍可读。由装配根接 Resource 主人，链不解析正文。
@@ -599,8 +638,7 @@ export function createEffectChain(input: {
     };
   };
   /** 一笔提案按这一刻的规则怎么判：记住的、这一跑作用域里的规则、App 的权限口，加上 Runtime 的审批档。 */
-  const decide = (proposal: EffectProposal, permission: EffectPermission | undefined): PolicyDecision => {
-    const scope = scopeOf(proposal);
+  const decide = (proposal: EffectProposal, permission: EffectPermission | undefined, scope = scopeOf(proposal)): PolicyDecision => {
     return evaluate(remembered.inForce(proposal, scope?.rules ?? []), targetOf(proposal), input.posture, input.approval, askApp(proposal, permission));
   };
   /** 这一刻按提案归属查到的身份与根（没挂权限口时没有）。 */
@@ -615,10 +653,11 @@ export function createEffectChain(input: {
     if (scope !== undefined && !scope.active()) throw createPrologueError("EFFECT_NOT_AUTHORIZED", "This Run's trusted grants expired.");
     return scope;
   };
-  const waiters = new Map<string, ((effect: Effect) => void)[]>();
+  const waiters = new Map<string, ((effect?: Effect) => void)[]>();
   // Share the original store for read-only history; linked mutations below still commit together.
   const book = createPendingBook(input.newId, input.store, input.questionnaireLimits);
   const held = new Map<string, Held>();
+  const origins = new PolicyOrigins();
   const byFingerprint = new Map<string, Set<string>>();
   const indexFingerprint = (fingerprint: string, id: string): void => {
     let ids = byFingerprint.get(fingerprint);
@@ -667,7 +706,7 @@ export function createEffectChain(input: {
     for (const one of unreadable.values()) {
       if (one.record.kind === "effect" && match(one)) {
         return createPrologueError("STORAGE_RECONCILE_REQUIRED",
-          `The stored record of effect ${one.record.id} could not be read; it was not treated as missing. Settle it with effects.clearUnreadable.`);
+          `The stored record of effect ${one.record.id} could not be read; it was not treated as missing. Settle it with effects.resolveUnreadable.`);
       }
     }
     return undefined;
@@ -721,7 +760,7 @@ export function createEffectChain(input: {
       ref: mintRef("effect", id),
       state: entry.state,
       proposal: isolateProposal(entry.proposal),
-      decision: entry.decision,
+      decision: { ...entry.decision },
       pending: entry.pendingRef === undefined ? undefined : book.public.get(entry.pendingRef),
       preparedAtMs: entry.preparedAtMs,
       ...(grantId === undefined ? {} : { grantId }),
@@ -838,7 +877,7 @@ export function createEffectChain(input: {
    * 复用的那一笔靠一条 App 授权批下、还没派出，可此刻的求值不再落在同一条授权上（例如 App 在 SDK 没在跑时撤了它，或撤销后
    * 「已拒」没落上盘）：旧批准不再算数，按此刻的结论重新过门——要问就开题等人，放行就换成此刻的依据。
    */
-  const regate = async (id: string, entry: Held, decision: PolicyDecision, now: ClockReading): Promise<Held> => {
+  const regate = async (id: string, entry: Held, decision: PolicyDecision, now: ClockReading, check?: () => void): Promise<Held> => {
     const { grantId: _stale, ...rest } = entry;
     const pending = decision.outcome === "ask" ? openApproval(id, entry.proposal, decision, now) : undefined;
     const next: Held = {
@@ -848,7 +887,7 @@ export function createEffectChain(input: {
       pendingRef: pending === undefined ? entry.pendingRef : mintRef("pending", pending.id),
       ...(decision.grantId === undefined ? {} : { grantId: decision.grantId }),
     };
-    await persist({ effects: [{ id, entry: next }], pendings: pending === undefined ? [] : [pending] });
+    await persist({ effects: [{ id, entry: next }], pendings: pending === undefined ? [] : [pending] }, check);
     if (pending !== undefined) book.install(pending.id, pending.held);
     held.set(id, next);
     return next;
@@ -934,13 +973,30 @@ export function createEffectChain(input: {
 
   const dispatchListeners = new Set<(id: string, entry: Held) => void>();
   const pendingEffects = new PendingEffects({ held, book, persist, load, view, wake, rejectIfReviewUnavailable, remembered,
-    noteGrant: bindGrant }, input.newId, input.questionnaireLimits);
-  const dispatching = new EffectDispatch({ load, view, held, enqueue, persist, assertScope,
+    noteGrant: bindGrant }, input.newId);
+  // The App id cannot contain the storage separator. Per-process identity is deliberately excluded.
+  const dispatchKey = (key: string): string => input.appId === undefined ? key : input.appId + "~" + key;
+  const assertNoUnresolvedWrite = (inputFingerprint: string): void => {
+    sourceUnavailable(effectRecoveryIssue, false);
+    if (unreadable.size > 0) {
+      const digest = fingerprintDigestOf(inputFingerprint);
+      // 只挡可能是未知写的那几条：记着已了结或没派出过的，同一件事再提就是新的一笔。
+      sourceUnavailable(unreadableEffect((one) => one.record.unknownOutcome && one.fingerprintDigest === digest), false);
+    }
+  };
+  const dispatching = new EffectDispatch({ dispatchKey, load, view, held, enqueue, persist, assertScope,
     holdReason: (id, entry) => input.dispatchHold?.(view(id, entry)),
     storeFailed: (id, error) => input.onDispatchStoreFailure?.(id, error),
     refreshStored: async (id, dispatches) => (await input.store?.refreshEffectVersion?.(id, dispatches)) === true,
     isRevoked: (entry) => entry.grantId !== undefined && revoked.has(entry.grantId),
-    assertGranted: (entry) => {
+    assertGranted: (id, entry) => {
+      if (entry.proposal.executor === "app" || entry.proposal.kind === "local_write" || entry.proposal.kind === "exec") {
+        const current = decide(entry.proposal, entry.permission, effectScopes.get(id));
+        if (current.outcome === "deny" || (entry.decision.outcome === "allow" && current.outcome !== "allow")
+          || (entry.proposal.executor === "app" && entry.grantId !== undefined && current.grantId !== entry.grantId)) {
+          throw createPrologueError("EFFECT_NOT_AUTHORIZED", "The current policy no longer permits this operation.");
+        }
+      }
       if (entry.grantId !== undefined && revoked.has(entry.grantId)) {
         throw createPrologueError("EFFECT_NOT_AUTHORIZED", "The App revoked the grant this effect relied on; nothing was executed.");
       }
@@ -963,7 +1019,15 @@ export function createEffectChain(input: {
     get: (ref) => book.public.get(ref),
     read: (ref) => book.public.read(ref),
     readSettlement: (ref) => book.public.readSettlement(ref),
-    readByOrigin: (origin) => book.public.readByOrigin(origin),
+    async readByOrigin({ session, run }) {
+      if (pendingRecoveryIssue) throw pendingRecoveryIssue;
+      for (const { record } of unreadable.values()) {
+        if (record.kind === "pending" && record.session === session && (record.run === undefined || record.run === run)) {
+          throw pendingReadDamaged();
+        }
+      }
+      return book.public.readByOrigin({ session, run });
+    },
     answer(ref, answer, now, options) {
       return enqueue(() => pendingEffects.answerOne(ref, answer, now, options));
     },
@@ -1003,6 +1067,11 @@ export function createEffectChain(input: {
     subscribe: (listener) => book.public.subscribe(listener),
     endLiveWaits(options) {
       return enqueue(async () => {
+        // Stop observing without answering or cancelling the durable App request.
+        for (const [id, list] of waiters) {
+          waiters.delete(id);
+          for (const finish of list) finish();
+        }
         for (const ref of options?.park ?? []) book.waits.detach(ref.id);
         for (const id of book.liveWaitIds()) {
           const entry = book.peek(id);
@@ -1019,21 +1088,21 @@ export function createEffectChain(input: {
         }
       });
     },
-    restore(now) {
+    restore(now, session) {
       return enqueue(async () => {
         if (!hydrated && input.store !== undefined) {
           await hydrateOne(now);
         } else {
-          await pendingEffects.expireLinked(now);
+          await pendingEffects.expireLinked(now, session);
         }
         const back: Pending[] = [];
-        for (const id of book.ids()) {
+        for (const id of book.ids(session)) {
           const entry = book.peek(id);
           if (entry?.state === "open") {
             back.push(viewPending(id, entry));
           }
         }
-        if (pendingRecoveryIssue !== undefined && back.length === 0) {
+        if (session === undefined && pendingRecoveryIssue !== undefined && back.length === 0) {
           throw pendingRecoveryIssue;
         }
         return Object.freeze(back);
@@ -1063,6 +1132,7 @@ export function createEffectChain(input: {
     for (const one of loaded.pendings) {
       const revived = reviveHeldPending(one.held, now);
       if (revived.status === "ended") {
+        book.remember(one.id, revived.held);
         continue;
       }
       if (revived.held.kind === "effect-approval") {
@@ -1135,6 +1205,7 @@ export function createEffectChain(input: {
       // 等审批、原审查却读不出的那一笔照样装回来：批准那一下按原样拒（`rejectIfReviewUnavailable`），拒绝与取消照常；
       // 同一件事在新的一跑里再提，会带着新生成的审查成为新的一笔（按指纹复用只在同一跑里）。别的记录不受牵连。
       held.set(record.id, entry);
+      origins.add(record.id, entry.proposal.origin);
       indexFingerprint(entry.proposal.inputFingerprint, record.id);
     }
 
@@ -1171,6 +1242,7 @@ export function createEffectChain(input: {
     hydrated = true;
   }
 
+  const reviews = new ReviewPublications();
   const chain: EffectChain = {
     pendings,
     get pendingRecoveryIssue() {
@@ -1188,9 +1260,9 @@ export function createEffectChain(input: {
       return tightening(decide(proposal, located(proposal)));
     },
 
-    prepare(proposal: EffectProposal, now: ClockReading, restrict?: PolicyOutcome, assertCurrent?: () => void): Promise<Effect> {
+    async prepare(proposal: EffectProposal, now: ClockReading, restrict?: PolicyOutcome, assertCurrent?: () => void, review?: ReviewMaterial): Promise<Effect> {
       const check = assertCurrent === undefined ? undefined : (): void => assertSynchronousPreparation(assertCurrent);
-      return enqueue(async () => {
+      const attempt = async (ref?: ExactRef<"resource">): Promise<Effect | undefined> => {
         check?.();
         // 先收下：归属读不回来的提案进门就拒，指纹相同也一样——不让它借一笔已有的效果过关。
         const isolated = isolateProposal(proposal);
@@ -1205,6 +1277,10 @@ export function createEffectChain(input: {
         // 身份与根在准备那一刻定下：复用的那一笔用它自己落下的那一份，新的一笔现查。
         const permission = reusable ? cached.permission : located(isolated);
         const decision = resolvePreparedDecision(decide(proposal, permission), effectiveSaid);
+        const needsReview = review !== undefined &&
+          (decision.outcome === "ask" || (decision.outcome === "allow" && review.retainAllowed));
+        const withReview = (source: EffectProposal): EffectProposal =>
+          !needsReview || !ref || source.reviewRef ? source : { ...source, reviewRef: mintRef("resource", ref.id, ref.revision) };
         if (reusable) {
           assertScope(existing, proposal);
           const reused = assertMatchingCachedProposal(cached, proposal, effectiveSaid);
@@ -1212,13 +1288,22 @@ export function createEffectChain(input: {
               && (reused.state === "authorized" || reused.state === "awaiting-approval")) {
             return view(existing, await pendingEffects.denyCached(existing, reused, decision));
           }
-          if (reused.state === "authorized" && reused.dispatches === 0 && reused.grantId !== undefined && decision.grantId !== reused.grantId) {
-            return view(existing, await regate(existing, reused, decision, now));
+          const lostGrant = reused.grantId !== undefined && decision.grantId !== reused.grantId;
+          const needsApproval = reused.decision.outcome === "allow" && decision.outcome === "ask";
+          if (reused.state === "authorized" && reused.dispatches === 0 && (lostGrant || needsApproval)) {
+            if (needsReview && !reused.proposal.reviewRef && !ref) return undefined;
+            return view(existing, await regate(existing, { ...reused, proposal: withReview(reused.proposal) }, decision, now, check));
           }
           return view(existing, reused);
         }
 
-        const id = input.newId();
+        if (needsReview && !isolated.reviewRef && !ref) return undefined;
+        const id = isolated.executor === "app" ? await appOperationId(dispatchKey(isolated.inputFingerprint)) : input.newId();
+        // A missing live view is not proof that the durable operation is absent.
+        if (isolated.executor === "app") {
+          assertNoUnresolvedWrite(isolated.inputFingerprint);
+          sourceUnavailable(unreadableEffect(one => one.record.id === id), false);
+        }
         const scoped = scopeOf(proposal);
         const entry: Held = {
           state:
@@ -1227,7 +1312,7 @@ export function createEffectChain(input: {
               : decision.outcome === "ask"
                 ? "awaiting-approval"
                 : "authorized",
-          proposal: isolated,
+          proposal: withReview(isolated),
           decision,
           pendingRef: undefined,
           dispatches: 0,
@@ -1236,7 +1321,7 @@ export function createEffectChain(input: {
           ...(decision.grantId === undefined ? {} : { grantId: decision.grantId }),
         };
 
-        const pending = decision.outcome === "ask" ? openApproval(id, isolated, decision, now) : undefined;
+        const pending = decision.outcome === "ask" ? openApproval(id, entry.proposal, decision, now) : undefined;
         if (pending !== undefined) entry.pendingRef = mintRef("pending", pending.id);
 
         await persist({
@@ -1248,9 +1333,12 @@ export function createEffectChain(input: {
         }
         held.set(id, entry);
         if (scoped !== undefined) effectScopes.set(id, scoped);
+        origins.add(id, entry.proposal.origin);
         indexFingerprint(proposal.inputFingerprint, id);
         return view(id, entry);
-      });
+      };
+      if (!review) return (await enqueue(attempt))!;
+      return reviews.prepare(proposal, review, enqueue, attempt);
     },
 
     find(inputFingerprint: string): Effect | undefined {
@@ -1282,12 +1370,7 @@ export function createEffectChain(input: {
           return view(chosenId, chosenEntry);
         }
       }
-      sourceUnavailable(effectRecoveryIssue, false);
-      if (unreadable.size > 0) {
-        const digest = fingerprintDigestOf(inputFingerprint);
-        // 只挡可能是未知写的那几条：记着已了结或没派出过的，同一件事再提就是新的一笔。
-        sourceUnavailable(unreadableEffect((one) => one.record.unknownOutcome && one.fingerprintDigest === digest), false);
-      }
+      assertNoUnresolvedWrite(inputFingerprint);
       return undefined;
     },
 
@@ -1321,6 +1404,7 @@ export function createEffectChain(input: {
             "This unreadable effect may be a dispatched write with an unknown outcome; clearing it needs the App's word (known-not-happened or person-confirmed-happened).");
         }
         await input.store?.clearUnreadable?.({ kind, id: ref.id, ...(one.version === undefined ? {} : { version: one.version }) });
+        if (kind === "pending") book.history.forget(ref.id);
         unreadable.delete(key);
         // 这一类整本读不出只因为这几条解不开（分不清坏密文和钥匙不在）：都清掉了就放行，不粘到进程结束。
         if (one.record.whole === true && ![...unreadable.values()].some((other) => other.record.whole === true && other.record.kind === kind)) {
@@ -1372,9 +1456,10 @@ export function createEffectChain(input: {
           if (remaining?.length) waiters.set(id, remaining);
           else waiters.delete(id);
         };
-        const finish = (effect: Effect): void => {
+        const finish = (effect?: Effect): void => {
           cleanup();
-          resolve(effect);
+          if (effect) resolve(effect);
+          else reject(createPrologueError("RUNTIME_NOT_READY", "The Runtime stopped while waiting for a decision."));
         };
         const fail = (error: unknown): void => {
           cleanup();
@@ -1446,8 +1531,13 @@ export function createEffectChain(input: {
       return enqueue(() => hydrateOne(now));
     },
 
-    readRecovery(): Promise<EffectRecoveryReport> {
+    async readRecovery(scope): Promise<EffectRecoveryReport> {
+      const session = scope?.session;
+      if (scope !== undefined && (typeof session !== "string" || !session)) {
+        throw createPrologueError("EFFECT_ORIGIN_INVALID", "A Session is required for scoped recovery.");
+      }
       return enqueue(async () => {
+        const select = session === undefined ? undefined : { effects: origins.ids(session), pendings: book.ids(session) };
         const unavailable: EffectRecoveryReport["unavailable"][number][] = [];
         const seen = new Set<string>();
         const note = (kind: "pending" | "effect", error: unknown): void => {
@@ -1470,7 +1560,7 @@ export function createEffectChain(input: {
         const storedPendings = new Map<string, HeldPending>();
         if (input.store !== undefined) {
           try {
-            const loaded = await input.store.loadAll();
+            const loaded = await input.store.loadAll({ observeOnly: true, ...(select && { select }) });
             if (loaded.effectIssue !== undefined) {
               note("effect", loaded.effectIssue);
             }
@@ -1479,9 +1569,15 @@ export function createEffectChain(input: {
             }
             // 启动之后才坏掉的那一条：从此和启动时跳过的一样记着（停写、可清），不只在这一次报出来。这台 Runtime 手里活着的
             // 那几条不算——手里那一份就是真值，这一次读盘没读通（别的 Runtime 正在写、一时读不了）不把它改判成未知。
-            for (const row of loaded.unreadable ?? []) {
+            for (const damaged of loaded.unreadable ?? []) {
+              const known = (damaged.kind === "effect" ? origins : book.history).origin(damaged.id);
+              const row = known ? { ...damaged, ...known } : damaged;
               if (unreadable.has(`${row.kind}:${row.id}`)) continue;
-              if (row.kind === "effect" ? held.has(row.id) : book.peek(row.id) !== undefined) continue;
+              if (row.kind === "effect" ? held.has(row.id) : book.peek(row.id) !== undefined) {
+                // Never clear a live row via the damaged-row API. A scoped close still needs its evidence.
+                if (select) rows.set(`${row.kind}:${row.id}`, row);
+                continue;
+              }
               // 这一次整本没解开（钥匙或坏密文分不清）：这一次报整本读不出就够了，不把它们记成坏行粘下去，下一次重读。
               if (row.whole === true) continue;
               noteUnreadable(row);
@@ -1497,11 +1593,13 @@ export function createEffectChain(input: {
         }
 
         for (const row of rows.values()) {
+          if (session !== undefined && row.session !== undefined && session !== row.session) continue;
           unavailable.push({ kind: row.kind, id: row.id, why: `stored ${row.kind} ${row.id} could not be read`,
             ...(row.session === undefined ? {} : { session: row.session }), ...(row.run === undefined ? {} : { run: row.run }) });
         }
 
-        const effects = [...held.entries()].map(([id, entry]) => {
+        const effects = (select?.effects ?? [...held.keys()]).map(id => {
+          const entry = held.get(id)!;
           const pendingId = entry.pendingRef?.id;
           let pending: Pending | undefined;
           if (pendingId !== undefined) {
@@ -1525,6 +1623,6 @@ export function createEffectChain(input: {
       });
     },
   };
-  dispatchObservers.set(chain.get, dispatchListeners);
+  dispatchObservers.set(chain.get, { listeners: dispatchListeners, ledger: held });
   return chain;
 }

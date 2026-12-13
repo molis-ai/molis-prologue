@@ -1,7 +1,7 @@
+import { effectOwner, openForInspection, resourceOwner } from "./support/storage-inspection.js";
 import { crc32, deflateSync, inflateSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  createRuntime,
   createSurfaceRefusal,
   DEFAULT_UI_LIMITS,
   surfaceRefusalOf,
@@ -46,15 +46,15 @@ function page(over: { identity?: () => string; bytes?: Uint8Array; counts?: Coun
 }
 
 async function kit(over: { rules?: readonly PolicyRule[]; limits?: UiLimits; screenshots?: "allow-raw" } = {}) {
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host: createMemoryHost(),
     rules: over.rules ?? [{ source: "user", effect: "allow", match: { what: "surface" } }],
   });
   let ids = 0;
   const control = createUiControl({
-    chain: runtime.effects,
-    store: runtime.resources,
+    chain: effectOwner(runtime),
+    store: resourceOwner(runtime),
     newId: () => `r-${(ids += 1)}`,
     ...(over.limits === undefined ? {} : { limits: over.limits }),
     ...(over.screenshots === undefined ? {} : { screenshots: over.screenshots }),
@@ -104,8 +104,8 @@ describe("规则对这一眼说「问」时照常问人", () => {
     const gate: NonNullable<Parameters<UiControl["observe"]>[0]["gate"]> = {
       awaitApproval: async (effect: Effect, now: ClockReading) => {
         asked.push(effect);
-        await runtime.effects.pendings.answer(effect.pending!.ref, { kind: "effect-approval", answer }, now);
-        return runtime.effects.whenSettled(effect.ref, now);
+        await runtime.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer });
+        return effectOwner(runtime).whenSettled(effect.ref, now);
       },
     };
     return { gate, asked };
@@ -151,8 +151,8 @@ describe("规则对这一眼说「问」时照常问人", () => {
       awaitApproval: async (effect, at) => {
         asked.push(effect);
         during();
-        await runtime.effects.pendings.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" }, at);
-        return runtime.effects.whenSettled(effect.ref, at);
+        await runtime.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" });
+        return effectOwner(runtime).whenSettled(effect.ref, at);
       },
     };
     return { gate, asked };
@@ -224,16 +224,16 @@ describe("规则对这一眼说「问」时照常问人", () => {
       { source: "user", effect: "deny", match: { what: "surface", scope: "https://bank.example", action: "observe" } },
     ] });
     const staged: unknown[] = [];
-    const stage = runtime.resources.stage.bind(runtime.resources);
-    runtime.resources.stage = ((input: Parameters<typeof stage>[0]) => { staged.push(input); return stage(input); }) as typeof stage;
+    const resources = resourceOwner(runtime), stage = resources.stage.bind(resources);
+    resources.stage = ((input: Parameters<typeof stage>[0]) => { staged.push(input); return stage(input); }) as typeof stage;
     const target = control.attach(surface);
     const asked: Effect[] = [];
     const gate = {
       awaitApproval: async (effect: Effect, at: ClockReading) => {
         asked.push(effect);
         origin = "https://bank.example";
-        await runtime.effects.pendings.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" }, at);
-        return runtime.effects.whenSettled(effect.ref, at);
+        await runtime.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" });
+        return effectOwner(runtime).whenSettled(effect.ref, at);
       },
     };
     const error = await failure(() => control.observe({ targetRef: target.ref, kind: "dom", nowMs: 0, now, gate }));
@@ -490,10 +490,10 @@ describe("超界截图整张缩小，不再整份丢掉（D-46）", () => {
     const original = png(240, 160, 4, noise);
     const redacted = png(200, 100, 4, (x, y, k) => noise(y, x, k));
     const limit = Math.floor(redacted.byteLength / 3);
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), rules: [{ source: "user", effect: "allow", match: { what: "surface" } }] });
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost(), rules: [{ source: "user", effect: "allow", match: { what: "surface" } }] });
     const received: Uint8Array[] = [];
     let ids = 0;
-    const control = createUiControl({ chain: runtime.effects, store: runtime.resources, newId: () => `r-${(ids += 1)}`,
+    const control = createUiControl({ chain: effectOwner(runtime), store: runtime.resources, newId: () => `r-${(ids += 1)}`,
       limits: { observationTtlMs: 60_000, maxObservationBytes: limit },
       redactScreenshot: async (bytes) => { received.push(bytes); return redacted; } });
     const target = control.attach(page({ bytes: original }));

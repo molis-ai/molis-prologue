@@ -161,7 +161,7 @@ export interface TranscriptAdapter {
     readonly audio: AudioPayload;
   }): SpeechBody;
   /** 从响应正文里解出文本。**解不出来要抛**；对方明说的空串（静音）照收。 */
-  readOutcome(body: string): TranscriptOutcome;
+  readOutcome(body: string, reportUsage?: (receipt: import("./usage.js").UsageReceipt) => void): TranscriptOutcome;
 }
 
 export type SelectSpeechAdapter = (protocol: string) => SpeechAdapter;

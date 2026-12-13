@@ -3,7 +3,7 @@ import { createPrologueError,isPrologueError,mintRef,stableStringify,validateExa
 import { memoryAccessTarget,type MemoryAccess,type MemoryAccessRequest,type MemoryGrant } from "./access.js";
 import {
 appendMemoryRevision,assertMemoryCommand,assertMemoryMeta,assertMemoryMutation,checkMemoryCancellation,freezeMemoryValue,
-historyFromHeld,isUncommittedMemoryMutation,memoryMutationConflict,
+historyFromHeld,isUncommittedMemoryMutation,memoryMutationConflict,refuseMemoryDispatch,
 type MemoryCommand,
 type MemoryDeletedIdentity,
 type MemoryMetaCheckLimits,
@@ -70,6 +70,9 @@ export type ImportIntendedState =
  * and its own expiry) and, for a policy, the App's decision. It never adds a second write or a second App question.
  */
 export interface MemoryDecisionHooks {
+  /** A merge changes two records. Its target cannot acknowledge another proposal with the same text. */
+  readonly mergeSource?: { readonly ref: ExactRef<"memory">; readonly expectedVersion: number };
+  readonly candidateOnly?: true;
   /** The operation's one App decision when the caller already holds it (a settlement covers two records). */
   readonly grant?: MemoryGrant;
   /** Runs inside every commit fence before the record's own check; may return an extra synchronous fence. */
@@ -154,8 +157,9 @@ export class MemoryMutations {
     assertMemoryMutation(options);
     if (command.kind === "renew" || command.kind === "restore" || command.kind === "approve") this.access.assertManagement();
     assertMemoryCommand(command, this.action === "save", this.metaLimits());
-    const normalized = stableStringify(command.kind === "purge" && (options as MemoryPurgeOptions).selection !== undefined
-      ? { ...command, selection: (options as MemoryPurgeOptions).selection } : command);
+    const selection = command.kind === "purge" ? (options as MemoryPurgeOptions).selection : undefined;
+    const normalized = stableStringify({ ...command, ...(selection === undefined ? {} : { selection }),
+      ...(this.hooks?.mergeSource ? { candidate: this.hooks.mergeSource } : {}) });
     command = JSON.parse(stableStringify(command)) as MemoryCommand;
     const meta = command.kind === "update" || command.kind === "replace" ? command.change.meta : command.kind === "setMeta" ? command.meta
       : command.kind === "approve" ? command.change.meta : undefined;
@@ -168,15 +172,23 @@ export class MemoryMutations {
       return true;
     };
     // Reuse a freshly loaded Held when the in-process owner cache still points to that exact snapshot (Host CAS still guards cross-process races).
-    const found = preloaded !== undefined && this.records.held.get(ref.id) === preloaded
-      ? (this.records.input.store?.assertReadable?.(), preloaded)
-      : await this.records.reread(ref);
-    if (found === undefined) throw createPrologueError("MEMORY_NOT_FOUND", "That memory entry is not available.");
     const action = command.kind === "remove" || command.kind === "purge" ? "delete"
       : command.kind === "approve" ? command.approvedBy.by === "person" ? "accept" : "promote" : this.action;
-    // The operation's one App decision; every check below, including the commit fence, reuses it.
-    const grant = this.hooks?.grant
-      ?? await this.access.authorize({ operation: action, scopes: [{ scope: found.entry.scope, owner: found.entry.owner }], refs: [ref] });
+    // Purge selects and authorizes its own fixed deletion identity, including already-absent records.
+    const address = command.kind === "purge" ? undefined : options.identity;
+    // A retry may already be committed. Determine that before applying cancellation to new work.
+    const located = this.hooks?.grant ?? (address && await this.access.authorize({ operation: action, scopes: [address], refs: [ref] }));
+    const found = preloaded !== undefined && this.records.held.get(ref.id) === preloaded
+      ? (this.records.input.store?.assertReadable?.(), preloaded)
+      : address ? (await this.records.readScoped(ref, address)).held
+        : await this.records.reread(ref);
+    located?.assertCurrent();
+    if (found === undefined) throw createPrologueError("MEMORY_NOT_FOUND", "That memory entry is not available.");
+    if (this.hooks?.candidateOnly && found.entry.status !== "candidate")
+      throw createPrologueError("MEMORY_NOT_ACCEPTED", "Only a pending candidate can be rejected.");
+    const grant = located ?? await this.access.authorize({
+      operation: action, scopes: [{ scope: found.entry.scope, owner: found.entry.owner }], refs: [ref],
+    });
     const deactivating = command.kind === "disable";
     const before = memoryAccessTarget(found.entry, found.deletedIdentity);
     const writeMode = command.kind === "approve" ? "append" as const
@@ -250,7 +262,13 @@ export class MemoryMutations {
       // A candidate's own expiry is reported as such; a refused caller learns nothing about it first.
       const own = await this.access.checkCurrent([authorization], { deactivating, renewing: command.kind === "renew", grant,
         ...(command.kind === "approve" && found.entry.meta.expiresAtMs !== undefined ? { candidateExpiry: found.entry.meta.expiresAtMs } : {}) });
-      return () => { extra?.(); own(); };
+      return () => {
+        try {
+          extra?.();
+          own();
+          checkMemoryCancellation(options.signal);
+        } catch (error) { refuseMemoryDispatch(error); }
+      };
     };
     await guard();
     await this.hooks?.approve?.(transition);
@@ -284,11 +302,12 @@ export class MemoryMutations {
       else [storageAt, companionAt] = await this.records.saveAll([{ entry: next, condition },
         { entry: companion.entry, condition: companion.condition }], guard, options.signal);
     } catch (error) {
+      if (isUncommittedMemoryMutation(error)) throw error;
       // 回执丢失或同操作并发：只重读确认，不重发目标写入。
       const current = await this.records.reread(ref);
       // An atomic companion committed with it: refresh its cached row from storage too.
-      if (current !== undefined && matches(current) && companion !== undefined) await this.records.reread(companion.entry.ref);
       if (current !== undefined && matches(current)) {
+        if (companion !== undefined) await this.records.reread(companion.entry.ref);
         if (prepared.action === "accept" || prepared.action === "promote" || command.kind === "setMeta" || command.kind === "update" || command.kind === "restore") await this.checkCommitted({ action: prepared.action,
           target: memoryAccessTarget(current.entry, current.deletedIdentity),
           ...(current.entry.key === undefined ? {} : { writeMode: "replace" as const }) }, command.kind, prepared.grant);

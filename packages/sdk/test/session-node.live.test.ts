@@ -1,3 +1,4 @@
+import { sessionCommands } from "../src/session/core/index.js";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -558,18 +559,19 @@ describe("session-injection-boundaries", () => {
       agent: { idempotencyKey: "parent", mode: "build", toolNames: ["board-read"] } });
     await entered.promise;
     const receive = async (key: string) => {
-      const envelope = runtime.delivery.receiveInjection({ to: target.session.ref, from: from.ref, body: `Work notice ${key}`, idempotencyKey: key }, Date.now());
-      await runtime.delivery.flush(); await runtime.acceptInjection({ envelope: envelope.ref, accepted: true }); await runtime.delivery.flush(); return envelope;
+      const receipt = await runtime.delivery.inject({ to: target.session.ref, from: from.ref, body: `Work notice ${key}`, idempotencyKey: key });
+      return runtime.delivery.get(receipt.envelope);
     };
     const live = await receive("live"); release.resolve();
     await vi.waitFor(() => expect(launched.run.state).toBe("completed"));
     expect(bodies).toHaveLength(2); expect(bodies[0]).not.toContain(live.body); expect(bodies[1]).toContain(live.body);
-    expect(await target.session.pendingInjections()).toEqual([]);
+    expect(await sessionCommands(target.session).pendingInjections()).toEqual([]);
     const after = await receive("after-parent-end");
     expect(await target.session.terminalRuns()).toHaveLength(1);
     await runtime.shutdown();
     const count = bodies.length;
     const program = `
+    import { sessionCommands } from './packages/sdk/dist/session/core/index.js';
     import { createRuntime } from './packages/sdk/dist/index.js';
     import { createNodeHost } from './packages/sdk/dist/node.js';
     const data = JSON.parse(process.argv[1]);
@@ -577,14 +579,14 @@ describe("session-injection-boundaries", () => {
     host.readClock = async () => ({...await readClock(), wallTimeMs: Date.now() + 7200000});
     const runtime = await createRuntime({app:data.app,host,preset:'local-agent',network:{model:true,loopback:true}});
     const session = await runtime.sessions.open(data.target);
-    const before = {pending:await session.pendingInjections(),runs:await session.terminalRuns()};
+    const before = {pending:await sessionCommands(session).pendingInjections(),runs:await session.terminalRuns()};
     const credentialRef = (await runtime.credentials.write({label:'synthetic-reopened',secret:{plaintext:new TextEncoder().encode('test-only')}})).ref;
     const next = await runtime.startAgentRun({session,collaboration:data.collaboration,workspace:'app',history:'session',
       start:{...data.model,credentialRef,messages:[{role:'user',text:'explicitly continue'}]},agent:{idempotencyKey:'explicit-next',mode:'build',toolNames:[]}});
     while (!['completed','failed','cancelled'].includes(next.run.state)) await new Promise(resolve=>setTimeout(resolve,10));
     const replay = await session.replay(next.run.ref);
     await runtime.acceptInjection({envelope:data.envelope,accepted:true});
-    const after = await session.pendingInjections();
+    const after = await sessionCommands(session).pendingInjections();
     await runtime.shutdown(); process.stdout.write(JSON.stringify({before,after,replay,state:next.run.state}));
   `;
     const reopened = JSON.parse((await promisify(execFile)(process.execPath, ["--input-type=module", "-e", program,

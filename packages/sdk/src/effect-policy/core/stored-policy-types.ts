@@ -19,6 +19,7 @@ export type StoredEffectState =
   | "reconcile-required";
 
 export interface StoredEffectProposal {
+  readonly executor?: "app";
   readonly kind: EffectKind;
   readonly subject: PolicySubject;
   readonly origin: EffectOrigin | undefined;
@@ -94,7 +95,11 @@ export interface StoredPolicy {
     /** Original synchronous preparation fence, immediately before dispatching the Host commit. Never persisted. */
     readonly beforeCommit?: () => void;
   }): Promise<void>;
-  loadAll(): Promise<PolicyLoad>;
+  /** A read-only report must not advance the versions attached to earlier business snapshots. */
+  /** Only a full hydration can acquire write versions. An empty id selection reads no rows. */
+  loadAll(options?: { readonly observeOnly: true; readonly select?: {
+    readonly effects: readonly string[]; readonly pendings: readonly string[];
+  } }): Promise<PolicyLoad>;
   /**
    * 按 id 读一笔 Pending。缺失或墓碑为 undefined。
    * 损坏报 STORAGE_RECONCILE_REQUIRED，源不可用报 STORAGE_UNAVAILABLE。
@@ -106,6 +111,6 @@ export interface StoredPolicy {
    * 别的 Runtime 已经收了口、记录没了或已删，回 `false`、什么都不改——不覆盖别人的结论，也不归零重建。不改盘上的内容。
    */
   refreshEffectVersion?(id: string, dispatches: number): Promise<boolean>;
-  /** 清掉一条坏行：有版本就墓碑，没有（信封读不出）就按作废索引删。已经没了也算清掉。 */
+  /** 清掉一条坏行：有版本就墓碑，没有（信封读不出）由 Host 在清理事务内确认仍然损坏。已经没了也算清掉。 */
   clearUnreadable?(row: Pick<UnreadablePolicyRow, "kind" | "id" | "version">): Promise<void>;
 }

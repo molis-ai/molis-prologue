@@ -52,7 +52,7 @@ describe("信封落盘（跨会话请求与等待）", () => {
     const a = mintRef("session", "a"), b = mintRef("session", "b");
     let n = 0;
     const box = createDeliveryBox({ newId: () => `d${String(++n)}`, canReceive: () => true, store, limits: {
-      maxBodyChars: 50, maxHops: 4, maxFanOut: 1, defaultTtlMs: 60_000, notify: "off" } });
+      maxBodyChars: 50, maxAttachments: 30, maxHops: 4, maxFanOut: 1, defaultTtlMs: 60_000, notify: "off" } });
     // A delegated task: longer than an agent message may be, with a path the person wrote, and the materials it hands over.
     const task = "把 /Users/me/project/src/a.ts 里的函数拆开，" + "细节".repeat(40);
     const asked = box.send({ from: a, to: b, kind: "request", body: task, idempotencyKey: "deleg-1", audience: "people", by: "user-1", ttlMs: 10 ** 9,
@@ -163,14 +163,14 @@ describe("信封落盘（跨会话请求与等待）", () => {
     const rows = new Map<string, StoredEnvelope>();
     const store: EnvelopeRowStore = { put: async row => { rows.set(row.id, structuredClone(row.value)); }, list: async () => [...rows.values()].map(value => ({ value })) };
     let next = 0;
-    const box = createDeliveryBox({ newId: () => `atomic-${++next}`, canReceive: () => true, store });
+    const box = createDeliveryBox({ newId: () => `atomic-${++next}`, canReceive: () => true, store, limits: { ...DEFAULT_DELIVERY_LIMITS, maxBodyChars: 16000 } });
     for (const action of ["deliver", "accept", "reject", "complete", "cancel", "record"] as const) {
       const sent = box.send({ from: mintRef("session", "a"), to: mintRef("session", "b"), kind: "notice", body: "hello", idempotencyKey: action }, 1);
       if (["accept", "reject", "complete"].includes(action)) box.markDelivered(sent.ref, 2);
       if (action === "complete") box.respond(sent.ref, true, 3);
       await box.flush();
       const before = box.get(sent.ref), row = structuredClone(rows.get(sent.ref.id));
-      const detail = { event: "invalid", attachments: [{ kind: "result", id: "run", summary: "x".repeat(DEFAULT_DELIVERY_LIMITS.maxBodyChars + 1) }] };
+      const detail = { event: "invalid", attachments: [{ kind: "result", id: "run", summary: "x".repeat(16001) }] };
       expect(() => {
         if (action === "deliver") box.markDelivered(sent.ref, 4, detail);
         else if (action === "accept" || action === "reject") box.respond(sent.ref, action === "accept", 4, detail);
@@ -220,4 +220,42 @@ describe("信封落盘（跨会话请求与等待）", () => {
     await expect(box.flush()).rejects.toThrow(/disk full/);
     await expect(box.flush()).resolves.toBeUndefined();
   });
+});
+
+it("repairs only durable acceptances, even with a failed receipt, another recipient, and reopen", async () => {
+  const rows = new Map<string, StoredEnvelope>();
+  let fail = false, serial = 0;
+  const store: EnvelopeRowStore = {
+    async put({ id, value }) {
+      if (fail) throw new Error("commit failed");
+      rows.set(id, value);
+    },
+    list: async () => [...rows.values()].map(value => ({ value })),
+  };
+  const open = () => createDeliveryBox({ store, newId: () => String(++serial), canReceive: () => true });
+  const box = open();
+  const a = mintRef("session", "a"), b = mintRef("session", "b");
+  const offer = box.send({ kind: "inject", from: a, to: b, body: "one", idempotencyKey: "one" }, 1);
+  await box.flush();
+  fail = true;
+  const lost = box.commit(() => box.respond(offer.ref, true, 2));
+  expect(box.accepting(b)).toBe(true);
+  expect(box.acceptedInjections(b)).toEqual([]);
+  await expect(lost).rejects.toThrow();
+  expect(box.accepting(b)).toBe(false);
+  fail = false;
+  await box.commit(() => box.respond(offer.ref, true, 3));
+  expect(box.acceptedInjections(b)).toMatchObject([{ ref: offer.ref, body: "one" }]);
+  expect(box.acceptedInjections(a)).toEqual([]);
+  fail = true;
+  await expect(box.commit(() => box.complete(offer.ref, 4))).rejects.toThrow();
+  expect(box.acceptedInjections(b)).toMatchObject([{ ref: offer.ref }]);
+  const restored = open();
+  await restored.hydrate();
+  expect(restored.acceptedInjections(b)).toMatchObject([{ ref: offer.ref }]);
+  fail = false;
+  await restored.commit(() => restored.complete(offer.ref, 5));
+  expect(restored.accepting(b)).toBe(false);
+  expect(restored.acceptedInjections(b)).toEqual([]);
+  expect(restored.mailbox.get(offer.ref).state).toBe("completed");
 });

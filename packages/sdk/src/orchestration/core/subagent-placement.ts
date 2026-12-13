@@ -1,8 +1,11 @@
-import { createPrologueError, isPrologueError, mintRef, type ExactRef } from '../../kernel/core/index.js';
+import { createPrologueError, fingerprintText, isPrologueError, mintRef, type ExactRef } from '../../kernel/core/index.js';
 import type { RunBinding } from "./taskboard.js";
 import { assertBoardAccess, type BoardAccess } from "./board-access.js";
 import type { SubagentRequest } from './subagent.js';
 import { describeAssignee, type BoardAssignee, type BoardLimits, type BoardScope, type NodeProposal, type RunBoard, type TaskNode } from './taskboard.js';
+import { openCollaborationAttempt, type CollaborationCell } from "./run-collaboration.js";
+import { readDispatchVerdict, type DispatchVerdict, type CollaborationHost } from "./collaboration-host.js";
+
 interface PlacementBoards { readonly store: RunBoard; readonly limits: BoardLimits; readonly now: () => Promise<number> }
 export function finishedStep(state: TaskNode["state"]): boolean {
   return state === "succeeded" || state === "failed" || state === "cancelled";
@@ -181,4 +184,119 @@ export class SubagentPlacement {
       },
     };
   };
+}
+
+/**
+ * What a child's attempt leaves unfinished goes back to whoever holds the step above it now (the dispatching session, unless
+ * that step has since changed hands); a step the child finished stays as it reported it. Dispatch and continuation share it.
+ */
+export function handBackStep(input: {
+  readonly boards: Parameters<typeof passSteps>[0]["boards"]; readonly ref: ExactRef<"task-board">;
+  readonly step: { readonly node: string; readonly generation: number }; readonly above: string | undefined;
+  readonly child: ExactRef<"session">; readonly parentSession: ExactRef<"session">; readonly childKey: string; readonly state: string;
+  readonly onHandback: (generation: number) => void;
+}): Promise<void> {
+  const { boards, ref, step, child, parentSession } = input;
+  const owner = (() => {
+    const holder = input.above === undefined ? undefined : boards.store.get(ref).nodes.find((one) => one.id === input.above)?.assignee;
+    return holder?.kind === "session" ? mintRef("session", holder.id) : parentSession;
+  })();
+  return passSteps({
+    boards,
+    ref,
+    ids: [step.node],
+    scope: { node: step.node, generation: step.generation },
+    to: () => owner,
+    note: `subagent "${input.childKey}" ended (${input.state}) without finishing this step; it is back with the one that dispatched it`,
+    mayPass: (node) => !finishedStep(node.state) && node.assignee?.kind === "session" && node.assignee.id === child.id,
+    passed: (_id, _from, committed) => {
+      if (owner.id === parentSession.id) input.onHandback(committed.generation);
+    },
+  });
+}
+
+export function childStartKey(board: string, step: string): string {
+  const plain = `${board}.${step}`;
+  return plain.length <= 120 ? plain : `${board}.~${fingerprintText(step)}${step.length.toString(16)}`;
+}
+
+/**
+ * 派出的前两步：意图上板（一次 `dispatching` 尝试；新步骤和它同一次写入），再问 App 放不放行。
+ *
+ * 拒绝或失败时尝试被标成 refused、步骤交回，由调用方统一 `abandon`——
+ * 这里只管开，不管撤。
+ */
+export async function openDispatchIntent(input: {
+  readonly store: RunBoard;
+  readonly now: () => Promise<number>;
+  readonly plan: { readonly ref: ExactRef<"task-board">; readonly scope: BoardScope | undefined };
+  /** `add`: a new step; `take`: the named step, handed to the child. Either goes on the board in the same write as the attempt. */
+  readonly step: { readonly node: string; readonly add?: NodeProposal; readonly take?: { readonly from: BoardAssignee | undefined; readonly note: string } };
+  readonly limits?: BoardLimits;
+  readonly child: ExactRef<"session">;
+  readonly character?: ExactRef<"character">;
+  readonly parentSession: ExactRef<"session">;
+  readonly parentRun: ExactRef<"run">;
+  readonly requestKey: string;
+  readonly requestedWorkspace?: string;
+  readonly tools: readonly string[];
+  readonly model: string;
+  readonly startKey: string;
+  readonly assertParent: () => void;
+  readonly onOpened: (cell: CollaborationCell) => void;
+  readonly collaborationHost?: CollaborationHost;
+}): Promise<CollaborationCell> {
+  const now = await input.now();
+  input.assertParent();
+  const cell = await openCollaborationAttempt(
+    input.store,
+    { board: input.plan.ref.id, node: input.step.node },
+    { session: input.child, ...(input.character === undefined ? {} : { character: input.character }) },
+    input.startKey,
+    now,
+    {
+      assertCurrent: input.assertParent,
+      origin: { session: input.parentSession, run: input.parentRun },
+      placing: {
+        ...(input.step.add === undefined ? {} : { add: input.step.add }),
+        ...(input.step.take === undefined ? {} : { take: input.step.take }),
+        ...(input.plan.scope === undefined ? {} : { scope: input.plan.scope }),
+        ...(input.limits === undefined ? {} : { limits: input.limits }),
+      },
+    },
+  );
+  // From here on the caller owns settlement, including refusal during admission.
+  input.onOpened(cell);
+  input.assertParent();
+  if (input.collaborationHost !== undefined) {
+    const verdict = await input.collaborationHost
+      .admitDispatch({
+        board: input.plan.ref.id,
+        node: input.step.node,
+        parent: { board: input.plan.ref.id, ...(input.plan.scope === undefined ? {} : { node: input.plan.scope.node }), session: input.parentSession, run: input.parentRun },
+        child: { session: input.child },
+        key: input.requestKey,
+        ...(input.character === undefined ? {} : { character: input.character }),
+        tools: input.tools,
+        ...(input.requestedWorkspace === undefined ? {} : { workspace: input.requestedWorkspace }),
+        model: input.model,
+      })
+      .then(readDispatchVerdict, (): DispatchVerdict => ({ admit: false, code: "HOST_FAILED" }));
+    if (!verdict.admit) {
+      throw createPrologueError(
+        "TASKBOARD_DISPATCH_REFUSED",
+        `The host did not admit this dispatch (${verdict.code}${verdict.note === undefined ? "" : `: ${verdict.note}`}); nothing was dispatched.`,
+      );
+    }
+    if (verdict.reservation !== undefined) {
+      await input.store.reserveAttempt({
+        ref: input.plan.ref,
+        nodeId: input.step.node,
+        attemptId: cell.attempt,
+        reservation: verdict.reservation,
+      });
+    }
+  }
+  input.assertParent();
+  return cell;
 }

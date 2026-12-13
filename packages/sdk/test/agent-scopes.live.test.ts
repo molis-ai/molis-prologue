@@ -1,9 +1,10 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { createRuntime, OFFICIAL_CODING_PACK, type CreateRuntimeInput, type ModelEvent, type Run, type ScenarioPack } from "../src/index.js";
+import { OFFICIAL_CODING_PACK, type CreateRuntimeInput, type ModelEvent, type Run, type ScenarioPack } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 
 function end(run: Run) {
@@ -36,9 +37,9 @@ async function fixture(handler: (body: any, response: ServerResponse, turn: numb
   const address = server.address(); if (!address || typeof address === "string") throw new Error("missing endpoint");
   let dispatchGuards = 0;
   const actual = createNodeHost({ storageRoot: join(home, "store"), beforeModelDispatch: async () => { dispatchGuards += 1; } });
-  const methods = new Set(["authorizeRoot", "listDirectory", "searchFiles", "readFile", "readBinary", "writeFile", "applyPatch", "prepareCommand", "runCommand"]);
+  const methods = new Set(["authorizeRoot", "listDir", "readFile", "readBinary", "writeFile", "applyPatch", "prepareCommand", "runCommand"]);
   const host = new Proxy(actual, { get(target, key, receiver) { const value = Reflect.get(target, key, receiver); return typeof value !== "function" ? value : (...args: unknown[]) => { if (methods.has(String(key))) workspaceCalls.push(String(key)); return value.apply(target, args); }; } });
-  const runtime = await createRuntime({ app: { appId: "prologue.agent-scopes", appVersion: "1.0.0" }, host, preset: "local-agent",
+  const runtime = await openForInspection({ app: { appId: "prologue.agent-scopes", appVersion: "1.0.0" }, host, preset: "local-agent",
     network: { model: true, loopback: true }, posture: { sandbox: "workspace-write" }, approvalPolicy: { tier: "ask-all" }, ...over });
   const credentialRef = (await runtime.credentials.write({ label: "test", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
   const start = (model: string) => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat`, credentialRef, model, messages: [{ role: "user" as const, text: `task ${model}` }] });
@@ -111,6 +112,65 @@ it("a run without rootRef keeps token budgets and cancellation on the same loop"
   } finally { await f.close(); }
 });
 
+it.each(["long", "expanded", "exact", "zero"])("applies only selected skill body budgets %s", async mode => {
+  const body = mode === "long" ? "details ".repeat(13000) + "complete-end" : mode === "zero" ? "x" : "$topic and $topic";
+  const word = "violet-petals";
+  const expanded = word + " and " + word;
+  const maxBodyChars = mode === "zero" ? 0 : mode === "exact" ? expanded.length : expanded.length - 1;
+  const f = await fixture((_request, response, turn) => turn === 0
+    ? call(response, "invoke-skill", { skill: "long", mode: "inline", parameters: { topic: word } }) : say(response),
+    { rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+      ...(mode !== "long" && { config: { skill: { maxBodyChars } } }) });
+  try {
+    f.runtime.skills.register({ id: "long", label: "method", tools: [], body,
+      parameters: { type: "object", properties: { topic: { type: "string" } }, required: ["topic"] } });
+    const { run } = await f.runtime.startAgentRun({ session: await f.runtime.sessions.create(), start: f.start(mode),
+      context: { windowTokens: 180000 }, agent: { idempotencyKey: mode, mode: "build", toolNames: ["invoke-skill"] } });
+    const events = await end(run);
+    const sent = JSON.stringify(f.requests[1]);
+    if (mode === "long" || mode === "exact") {
+      expect(events).toContainEqual(expect.objectContaining({ type: "skill-invoked", status: "succeeded" }));
+      expect(sent).toContain(mode === "long" ? body : expanded);
+    } else {
+      expect(events).toContainEqual(expect.objectContaining({ type: "tool-result", errorCode: "SKILL_MANIFEST_INVALID" }));
+      expect(sent).not.toContain(expanded);
+    }
+  } finally { await f.close(); }
+});
+
+it.each(["budget", "cancel", "approve"])("checks the caller budget before an inner recipe write (%s)", async mode => {
+  const f = await fixture((_body, response, turn) => turn === 0 ? call(response, "invoke-skill", { skill: "revise" }) : say(response),
+    { rules: [{ source: "user", effect: "allow", match: { what: "tool" } },
+      { source: "user", effect: "ask", kinds: ["local_write"] }] });
+  try {
+    const root = await f.root("recipe");
+    f.runtime.skills.register({ id: "revise", label: "read then revise", tools: ["read", "write"], recipe: { steps: [
+      { id: "inspect", tool: "read", args: { path: "draft.txt" } },
+      { id: "revise", tool: "write", args: { path: "draft.txt", text: "after" } },
+    ] } });
+    const { run } = await f.runtime.startAgentRun({
+      session: await f.runtime.sessions.create(), rootRef: root.grant.ref, start: f.start(mode),
+      agent: { idempotencyKey: mode, mode: "build", toolNames: ["invoke-skill", "read", "write"],
+        budget: { maxToolCalls: mode === "budget" ? 2 : 3 } },
+    });
+    const done = end(run);
+    run.subscribe(event => {
+      if (event.type === "awaiting-approval") {
+        if (mode === "approve") void f.runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: "allow" });
+        else void run.cancel();
+      }
+    });
+    const events = await done;
+    expect(events.filter(e => e.type === "awaiting-approval")).toHaveLength(mode === "budget" ? 0 : 1);
+    expect(events.at(-1)?.type).toBe(mode === "cancel" ? "cancelled" : "completed");
+    expect(readFileSync(join(root.path, "draft.txt"), "utf8")).toBe(mode === "approve" ? "after" : "before");
+    if (mode === "budget") expect(events).toContainEqual(expect.objectContaining({
+      type: "tool-result", errorCode: "AGENT_BUDGET_EXCEEDED", text: expect.stringContaining("inspect (read)"),
+    }));
+    expect(f.requests.length).toBe(mode === "cancel" ? 1 : 2);
+  } finally { await f.close(); }
+});
+
 it("a Builder grants only its own concurrent Session/root; Coding still awaits approval", async () => {
   const f = await fixture((_body, response, turn) => turn === 0 ? call(response, "read", { path: "draft.txt" }) : turn === 1 ? call(response, "write", { path: "draft.txt", text: "after" }) : say(response));
   try {
@@ -133,9 +193,9 @@ it("a Builder grants only its own concurrent Session/root; Coding still awaits a
     const recovery = await f.runtime.effects.readRecovery();
     const scoped = recovery.effects.find(effect => effect.proposal.origin?.session === builder.ref.id)!;
     expect(scoped).toBeDefined();
-    await expect(f.runtime.effects.prepare(scoped.proposal, await f.runtime.readClock())).rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
-    await expect(f.runtime.effects.dispatch(scoped.ref, { recheck: () => true, run: async () => { throw new Error("must not dispatch"); } })).rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
-    expect(f.runtime.effects.evaluate({ ...scoped.proposal, inputFingerprint: "origin-spoof" }).outcome).not.toBe("allow");
+    await expect(effectOwner(f.runtime).prepare(scoped.proposal, await f.runtime.readClock())).rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
+    await expect(effectOwner(f.runtime).dispatch(scoped.ref, { recheck: () => true, run: async () => { throw new Error("must not dispatch"); } })).rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
+    expect(effectOwner(f.runtime).evaluate({ ...scoped.proposal, inputFingerprint: "origin-spoof" }).outcome).not.toBe("allow");
     await startedB.run.cancel(); await bEnd;
   } finally { await f.close(); }
 });

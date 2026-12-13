@@ -1,5 +1,6 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
-import { createRuntime, freezeRules, type PolicyRule, type Posture } from "../src/index.js";
+import { freezeRules, type PolicyRule, type Posture } from "../src/index.js";
 import { dryRun } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
@@ -71,7 +72,7 @@ describe("逃出沙箱：只认对逃出沙箱批过的", () => {
 
 describe("逃出沙箱在工作区那条真链上", () => {
   async function ready() {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({ files: { "a.ts": "export const a = 1;\n" } }),
       preset: "local-agent",
@@ -94,7 +95,7 @@ describe("逃出沙箱在工作区那条真链上", () => {
     expect(outside.fingerprint).not.toBe(inside.fingerprint);
 
     const now = await runtime.readClock();
-    const insideEffect = await runtime.effects.prepare(
+    const insideEffect = await effectOwner(runtime).prepare(
       {
         kind: "external_send",
         subject,
@@ -105,7 +106,7 @@ describe("逃出沙箱在工作区那条真链上", () => {
     );
     expect(insideEffect.decision.reason).toBe("rule-allow");
 
-    const outsideEffect = await runtime.effects.prepare(
+    const outsideEffect = await effectOwner(runtime).prepare(
       {
         kind: "external_send",
         subject,
@@ -123,7 +124,7 @@ describe("逃出沙箱在工作区那条真链上", () => {
 
 describe("记住的允许带着它批过的沙箱能力", () => {
   async function asking() {
-    return createRuntime({
+    return openForInspection({
       app: APP,
       host: createMemoryHost(),
       posture: { sandbox: "workspace-write" },
@@ -133,16 +134,12 @@ describe("记住的允许带着它批过的沙箱能力", () => {
 
   async function approveAndRemember(runtime: Awaited<ReturnType<typeof asking>>, escalation: boolean, fingerprint: string) {
     const now = await runtime.readClock();
-    const effect = await runtime.effects.prepare(
+    const effect = await effectOwner(runtime).prepare(
       { kind: "external_send", subject, ...(escalation ? { escalation: true } : {}), summary: "pytest -q", inputFingerprint: fingerprint },
       now,
     );
     expect(effect.state).toBe("awaiting-approval");
-    await runtime.effects.pendings.answer(
-      effect.pending!.ref,
-      { kind: "effect-approval", answer: "allow", remember: { scope: "session" } },
-      now,
-    );
+    await runtime.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "session" } });
   }
 
   it("沙箱里记住的批准：下一次逃出沙箱照样问", async () => {
@@ -150,9 +147,9 @@ describe("记住的允许带着它批过的沙箱能力", () => {
     await approveAndRemember(runtime, false, "fp-in-1");
     expect(runtime.effects.remembered()[0]?.escalation).toBeUndefined();
     const now = await runtime.readClock();
-    const inside = await runtime.effects.prepare({ kind: "external_send", subject, summary: "pytest -q", inputFingerprint: "fp-in-2" }, now);
+    const inside = await effectOwner(runtime).prepare({ kind: "external_send", subject, summary: "pytest -q", inputFingerprint: "fp-in-2" }, now);
     expect(inside.decision.reason).toBe("standing-approval");
-    const outside = await runtime.effects.prepare(
+    const outside = await effectOwner(runtime).prepare(
       { kind: "external_send", subject, escalation: true, summary: "pytest -q (outside)", inputFingerprint: "fp-out-1" },
       now,
     );
@@ -165,7 +162,7 @@ describe("记住的允许带着它批过的沙箱能力", () => {
     const runtime = await asking();
     await approveAndRemember(runtime, true, "fp-out-1");
     expect(runtime.effects.remembered()[0]?.escalation).toBe(true);
-    const again = await runtime.effects.prepare(
+    const again = await effectOwner(runtime).prepare(
       { kind: "external_send", subject, escalation: true, summary: "pytest -q (outside)", inputFingerprint: "fp-out-2" },
       await runtime.readClock(),
     );

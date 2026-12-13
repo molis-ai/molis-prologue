@@ -1,7 +1,5 @@
 export {
-  createDeliveryBox,
   DEFAULT_DELIVERY_LIMITS,
-  type DeliveryBox,
   type DeliveryLimits,
   type Envelope,
   type EnvelopeInput,
@@ -23,3 +21,4 @@ export {
   type NotifySink,
   type TerminalOutcome,
 } from "../core/index.js";
+export type { AppDelivery, DeliveryAcknowledgment, DeliveryAuthority } from "../core/index.js";

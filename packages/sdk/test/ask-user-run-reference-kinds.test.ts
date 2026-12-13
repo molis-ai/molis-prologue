@@ -36,9 +36,13 @@ function refKindsIn(body: string): RefKinds | undefined {
   return tools.find((one) => one.function.name === "ask-user")?.function.parameters.properties.questions.items.properties.refKinds;
 }
 
-async function open(turns: readonly { frames: readonly string[] }[], tool: Record<string, unknown>) {
+async function open(turns: readonly { frames: readonly string[] }[], tool: Record<string, unknown>, hold?: Promise<void>) {
   const probe: MemoryHostPrepareProbe = {};
   const host = createMemoryHost({ network: { model: true }, script: { turns }, files: { "a.ts": "export const a = 1;\n" } }, probe);
+  if (hold) {
+    const prepare = host.prepareModelNetwork.bind(host);
+    host.prepareModelNetwork = async (request) => { await hold; return prepare(request); };
+  }
   const runtime = await createRuntime({
     app: APP, host, preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" },
     rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
@@ -125,7 +129,7 @@ describe("ask-user：这一跑自己的对象种类名单", () => {
   });
 
   it("名单写坏、或 Runtime 没开对象引用题：开跑当场 AGENT_START_INVALID，一次都不调模型", async () => {
-    const { runtime, probe, start } = await open([openaiSays("never")], { askUserQuestionTypes: TYPES });
+    const { runtime, probe, start } = await open([openaiSays("never")], { askUserQuestionTypes: TYPES, questionnaire: { maxAppRefKinds: 100, maxRefKindChars: 64 } });
     try {
       const many = Array.from({ length: 101 }, (_, index) => ({ kind: `k${String(index)}`, title: "x" }));
       for (const kinds of [[], [{ kind: "note", title: "笔记" }, { kind: "note", title: "又一个" }], [{ kind: "no\nte", title: "笔记" }],
@@ -145,6 +149,41 @@ describe("ask-user：这一跑自己的对象种类名单", () => {
       expect(choiceOnly.probe.bodies ?? []).toEqual([]);
     } finally {
       await choiceOnly.runtime.shutdown();
+    }
+  });
+
+  it("父 Run 从无包起步，首次挂包只约束下次启动，不改变已冻结的子任务题型", async () => {
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => { release = resolve; });
+    const { runtime, probe, start } = await open([
+      openaiTool("c1", "dispatch-subagent", { instruction: "问一下用哪张卡片", idempotencyKey: "child1", tools: ["ask-user"] }),
+      openaiSays("child done"),
+      openaiSays("parent done"),
+    ], { askUserReferenceKinds: RUNTIME_KINDS }, hold);
+    try {
+      const binding = await bound(runtime);
+      const parent = await start({ askUserReferenceKinds: RUN_KINDS }, binding);
+      await runtime.sessions.open(binding.session.ref, {
+        pack: {
+          id: "acme.onlychoice",
+          permissions: { tools: [], network: [], paths: [] },
+          memory: { scope: "session", write: "deny" },
+          needs: { hostCapabilities: [] },
+          config: { tool: { askUserQuestionTypes: ["choice"] } },
+          tools: [],
+        },
+        executors: {},
+      });
+      release();
+      await waitUntil(() => parent.seen.some((one) => one.type === "completed" || one.type === "failed"));
+      expect(probe.bodies).toHaveLength(3);
+      expect(refKindsIn(probe.bodies![1]!)?.items?.enum).toEqual(["note", "ext_card"]);
+      expect(parent.seen.some((one) => one.type === "completed")).toBe(true);
+      const error = await failure(() => start({ askUserReferenceKinds: RUN_KINDS }, binding));
+      expect(error.code).toBe("AGENT_START_INVALID");
+    } finally {
+      release();
+      await runtime.shutdown();
     }
   });
 
@@ -170,8 +209,17 @@ describe("问卷上界（config.tool.questionnaire）在开跑这一侧也生效
   const TYPES = ["choice", "reference"];
   const many = (n: number) => Array.from({ length: n }, (_, index) => ({ kind: `k${String(index)}`, title: `种类 ${String(index)}` }));
 
-  it("开跑给的种类名单按 Runtime 配的上界核：缺省 100 种拒，配到 150 种就收", async () => {
-    const plain = await open([openaiSays("好")], { askUserQuestionTypes: TYPES });
+  it("admits caller-supplied reference lists without implicit kind count or length cutoffs", async () => {
+    const { runtime, start } = await open([openaiSays("好")], { askUserQuestionTypes: TYPES });
+    try {
+      const kinds = [...many(120), { kind: "complex-id".repeat(10), title: "display".repeat(10) }];
+      const { run } = await start({ toolNames: ["ask-user"], askUserReferenceKinds: kinds });
+      expect(run).toBeDefined();
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("开跑给的种类名单按 Runtime 配的上界核：配到 100 种拒，配到 150 种就收", async () => {
+    const plain = await open([openaiSays("好")], { askUserQuestionTypes: TYPES, questionnaire: { maxAppRefKinds: 100, maxRefKindChars: 64 } });
     try {
       expect((await failure(() => plain.start({ toolNames: ["ask-user"], askUserReferenceKinds: many(120) }))).code).toBe("AGENT_START_INVALID");
     } finally { await plain.runtime.shutdown(); }
@@ -183,7 +231,7 @@ describe("问卷上界（config.tool.questionnaire）在开跑这一侧也生效
   });
 
   it("场景包里写的 tool.questionnaire 不生效：仍按 App / Runtime 那一份核", async () => {
-    const { runtime, start } = await open([openaiSays("好")], { askUserQuestionTypes: TYPES });
+    const { runtime, start } = await open([openaiSays("好")], { askUserQuestionTypes: TYPES, questionnaire: { maxAppRefKinds: 100, maxRefKindChars: 64 } });
     try {
       const session = await runtime.sessions.create({
         pack: {
@@ -211,6 +259,41 @@ describe("问卷上界（config.tool.questionnaire）在开跑这一侧也生效
       tools: [],
     },
     executors: {},
+  });
+
+  it("uses the session's question shape on the wire, with the Run's own reference kinds", async () => {
+    const { runtime, probe, start } = await open([openaiTool("c1", "ask-user", {
+      why: "?", questions: [{ type: "reference", prompt: "?", refKinds: ["goal"] }],
+    }), openaiSays("done")], {});
+    const binding = packWithKinds("acme.project-forms", RUNTIME_KINDS);
+    try {
+      const session = await runtime.sessions.create({ ...binding, pack: { ...binding.pack, config: { tool: {
+        ...binding.pack.config.tool, askUserQuestionTypes: ["choice", "reference", "text"],
+      } } } });
+      const asked = await start({ toolNames: ["ask-user"], askUserReferenceKinds: RUN_KINDS }, { session } as never);
+      await waitUntil(() => asked.seen.some(e => e.type === "tool-result" || e.type === "awaiting-input"));
+      expect(refKindsIn(probe.bodies![0]!)?.items?.enum).toEqual(["note", "ext_card"]);
+      expect(asked.result()).toContain("this app does not have: goal");
+    } finally { await runtime.shutdown(); }
+  });
+
+  it.each([true, false])("honors text limit setting %s without weakening the App ceiling", async allowed => {
+    const { runtime, probe, start } = await open([openaiTool("c1", "ask-user", {
+      why: "?", questions: [{ type: "text", prompt: "?", maxLength: 2 }],
+    }), openaiSays("done")], { askUserQuestionTypes: ["choice", "text"], allowModelTextLimit: allowed, questionnaire: { maxTextChars: 4 } });
+    try {
+      const asked = await start({ toolNames: ["ask-user"] });
+      await waitUntil(() => asked.seen.some(e => e.type === "awaiting-input"));
+      const event = asked.seen.find(e => e.type === "awaiting-input")!;
+      const fields = JSON.parse(probe.bodies![0]!).tools[0].function.parameters.properties.questions.items.properties;
+      expect("maxLength" in fields).toBe(allowed);
+      const answer = (value: string) => runtime.effects.answer(event.pendingRef, { kind: "questionnaire", answers: [{ question: 0, value }] });
+      await expect(answer("12345")).rejects.toMatchObject({ code: "PENDING_KIND_MISMATCH" });
+      if (allowed) await expect(answer("123")).rejects.toMatchObject({ code: "PENDING_KIND_MISMATCH" });
+      await answer(allowed ? "12" : "1234");
+      await waitUntil(() => asked.seen.some(e => e.type === "completed"));
+      expect(JSON.parse(asked.result()!).picked[0].value).toBe(allowed ? "12" : "1234");
+    } finally { await runtime.shutdown(); }
   });
 
   it("场景包的种类名单按 App 放宽后的上界核：App 配到 150，包给 120 种照收", async () => {

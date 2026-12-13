@@ -1,3 +1,4 @@
+import { DEFAULT_QUICK_TOOL_TIMEOUT_MS } from "../../tool/core/index.js";
 import type { PackTool, ScenarioPack } from "../core/index.js";
 
 /**
@@ -18,8 +19,6 @@ export const CODING_EXECUTORS = {
   symbols: "coding.symbol-index",
   notebook: "coding.notebook-edit",
   formatter: "coding.formatter",
-  /** 写后诊断。缺了就是不查。 */
-  diagnostics: "coding.diagnostics",
 } as const;
 
 function tool(input: {
@@ -28,19 +27,15 @@ function tool(input: {
   readonly parameters: Readonly<Record<string, unknown>>;
   readonly effectKind: PackTool["registration"]["effectKind"];
   readonly executor: string;
-  readonly lockOn?: readonly string[];
-  readonly afterWriteCheck?: true;
 }): PackTool {
   return {
-    ...(input.afterWriteCheck === true ? { afterWriteCheck: true } : {}),
     registration: {
       name: input.name,
       description: input.description,
       parameters: input.parameters,
       effectKind: input.effectKind,
-      timeoutMs: 30_000,
+      timeoutMs: DEFAULT_QUICK_TOOL_TIMEOUT_MS,
       ...(input.effectKind === "read" ? { idempotent: true } : {}),
-      ...(input.lockOn === undefined ? {} : { lockOn: input.lockOn }),
     },
     executor: input.executor,
   };
@@ -50,7 +45,6 @@ const OBJECT = (properties: Readonly<Record<string, unknown>>, required: readonl
   type: "object",
   properties,
   required: [...required],
-  additionalProperties: false,
 });
 
 /**
@@ -143,7 +137,6 @@ export const OFFICIAL_CODING_PACK: ScenarioPack = {
       effectKind: "local_write",
       executor: CODING_EXECUTORS.notebook,
       // 同一个文件必须分波：两个单元格改在同一波会互相盖掉。
-      lockOn: ["path"],
     }),
     tool({
       name: "coding.format-after-write",
@@ -158,24 +151,6 @@ export const OFFICIAL_CODING_PACK: ScenarioPack = {
       parameters: OBJECT({ path: { type: "string" } }, ["path"]),
       effectKind: "local_write",
       executor: CODING_EXECUTORS.formatter,
-      lockOn: ["path"],
-    }),
-    /*
-     * 写后检查。**SDK 不内置语言服务器**——跑 tsc、eslint 还是 LSP 由执行器定，但执行器**只解析不执行**：
-     * 拿到写入的路径，回 JSON 的 `{ "command": { executable, argv, cwd?, timeoutMs? } }`（`executable` 是裸名，Host 按 PATH 找）或
-     * `{ "unchecked": "<原因>" }`。它是标了 `afterWriteCheck` 的那一样：会话给了执行器，每次 write / edit 落盘后 SDK 核过这条命令，
-     * 再经命令审查去跑，事实拼进这次写入的观察（`composition/core/after-write-check.ts`）。
-     * 执行器缺了就是不查。
-     */
-    tool({
-      name: "coding.diagnose-after-write",
-      description:
-        "Resolve the App's check command for a file that was just written. The SDK reviews and runs that command after " +
-        "each write or edit; calling this directly only returns the command, and nothing runs.",
-      parameters: OBJECT({ path: { type: "string" } }, ["path"]),
-      effectKind: "read",
-      executor: CODING_EXECUTORS.diagnostics,
-      afterWriteCheck: true,
     }),
   ],
   skills: ["decompose", "edit-code", "run-tests", "read-code"],

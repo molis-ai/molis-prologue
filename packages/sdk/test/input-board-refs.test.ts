@@ -1,6 +1,6 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
 import {
-  createRuntime,
   isTerminalEventType,
   projectInputReceipts,
   type ModelEvent,
@@ -89,7 +89,7 @@ function waitTerminal(run: Run, seen: ModelEvent[]): Promise<ModelEvent> {
 }
 
 async function boot(host: PrologueHost, tool: { readonly inputWaitTtlMs?: number } = {}) {
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host,
     preset: "local-agent",
@@ -323,7 +323,7 @@ describe("问题：about、落定事件与回执投影", () => {
     try {
       const one = await start("go", (event) => {
         if (event.type === "awaiting-input") {
-          void runtime.readClock().then((now) => runtime.effects.pendings.answer(event.pendingRef, { kind: "text", text: "the signup route" }, now));
+          void runtime.readClock().then((now) => runtime.effects.answer(event.pendingRef, { kind: "text", text: "the signup route" }));
         }
       });
       const asked = steerAfterFirst(one, ["also the signup route"]);
@@ -369,7 +369,7 @@ describe("问题：about、落定事件与回执投影", () => {
     const { runtime, start } = await boot(host);
     try {
       const one = await start("go", (event) => {
-        if (event.type === "awaiting-input") void runtime.effects.pendings.cancel(event.pendingRef);
+        if (event.type === "awaiting-input") void effectOwner(runtime).pendings.cancel(event.pendingRef);
       });
       const asked = steerAfterFirst(one, ["something"]);
       expect((await one.ended).type).toBe("completed");
@@ -490,7 +490,7 @@ describe("待办：模型给的编号", () => {
 
 describe("不在一跑里的执行器（公开的 createSystemToolRunner）没有输入可指", () => {
   it("板工具没有绑定就不可用（TASKBOARD_NOT_BOUND）、板零变化；带 about 的 ask-user 没有输入可指（AGENT_INPUT_NOT_READ）、零问题", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({ files: { "a.ts": "export const a = 1;\n" } }),
       preset: "local-agent",
@@ -529,14 +529,14 @@ describe("不在一跑里的执行器（公开的 createSystemToolRunner）没�
 
 describe("App 自己开的问题可以带 about，只核形状", () => {
   it("形状对：Pending 上有 about，多余的键丢掉；形状不对：PENDING_KIND_MISMATCH，没有开出问题", async () => {
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost({ network: { model: true } }), preset: "local-agent", network: { model: true } });
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost({ network: { model: true } }), preset: "local-agent", network: { model: true } });
     try {
       const now = await runtime.readClock();
-      const opened = await runtime.effects.pendings.open({ kind: "text", why: "q", ttlMs: 60_000, about: { session: "s-1", input: "steer-1", extra: "dropped" } as never }, now);
+      const opened = await effectOwner(runtime).pendings.open({ kind: "text", why: "q", ttlMs: 60_000, about: { session: "s-1", input: "steer-1", extra: "dropped" } as never }, now);
       expect(runtime.effects.pendings.get(opened.ref)?.about).toEqual({ session: "s-1", input: "steer-1" });
       const before = runtime.effects.pendings.get(opened.ref);
       for (const about of [{ session: "", input: "x" }, { session: "s", input: 3 }, { session: "x".repeat(201), input: "i" }, "steer-1", null]) {
-        await expect(runtime.effects.pendings.open({ kind: "text", why: "q", ttlMs: 60_000, about: about as never }, now))
+        await expect(effectOwner(runtime).pendings.open({ kind: "text", why: "q", ttlMs: 60_000, about: about as never }, now))
           .rejects.toMatchObject({ code: "PENDING_KIND_MISMATCH" });
       }
       expect(runtime.effects.pendings.get(opened.ref)).toEqual(before);

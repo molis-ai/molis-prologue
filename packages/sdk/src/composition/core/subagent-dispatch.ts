@@ -1,19 +1,16 @@
-import { boundedTurns, freezeStart, type AgentContextOptions, type AgentRunGrants, type AgentStartInput, type FrozenStart } from "../../agent/core/index.js";
-import { hasMemoryScene, memoryPolicyOf } from "../../character/core/index.js";
+import { narrowerSandbox, boundedTurns, freezeStart, type AgentContextOptions, type AgentRunGrants, type AgentStartInput } from "../../agent/core/index.js";
+import { type Character } from "../../character/core/index.js";
 import type { ContextCompactor } from "../../context/core/index.js";
-import { createPrologueError, fingerprintText, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { ModelEvent, ModelMessage } from "../../model/core/index.js";
 import {
-  SubagentPlacement,
+  routeSubagentModel, SubagentPlacement,
   createSubagentTracker,
-  intersectPermissions,
   type BoardLimits, type CollaborationHost,
   type RunBinding,
   type SubagentHandle,
   type SubagentRegistry,
   type SubagentReport,
-  type SubagentMemoryRecipe,
-  type SubagentRequest,
   type RunBoard
 } from "../../orchestration/core/index.js";
 import { type Session } from "../../session/core/index.js";
@@ -24,128 +21,11 @@ import type { ResolvedConfig } from "./config.js";
 import type { Runtime } from "./runtime.js";
 import { announceChild, attachChildReport, childControls } from "./subagent-completion.js";
 import { type FrozenSubagentWorkspaces, type SubagentStartedObserver } from "../../agent/core/index.js";
-import { childEnvelope, childPlacement, openDispatchIntent, roleToolNames } from "./subagent-dispatch-parts.js";
+import { childEnvelope, childPlacement, childMemory, childStartInput, inheritedGrants,
+  childMessagesForSubagent, childContextForSubagent } from "../../agent/core/index.js";
+import { childStartKey, openDispatchIntent } from "../../orchestration/core/index.js";
 import { createSystemToolRunner } from "../../agent/core/index.js";
-function childStartKey(board: string, step: string): string {
-  const plain = `${board}.${step}`;
-  return plain.length <= 120 ? plain : `${board}.~${fingerprintText(step)}${step.length.toString(16)}`;
-}
-/**
- * Build the child's complete start recipe from the parent's frozen one: the same mounted sources and artifacts, skills, MCP connections and
- * guardrails the parent runs with (never more — those are the parent's own narrowing), memory read-only as far as the
- * child's character reads, and the intersected tools and network.
- */
-/**
- * The child's memory recipe, always explicit, with the parent's recipe unchanged; it never writes. A child with a
- * character reads only when the parent reads and its character does. A child without one is the assistant's own clone
- * (113-7 `A-04`): it reads exactly when the parent does. Left out, the child's start would fall back to its own
- * ceiling, which can be wider than the parent's.
- */
-function childMemory(runtime: Runtime, parent: FrozenStart, characterRef: ExactRef<"character"> | undefined): SubagentMemoryRecipe {
-  const reads = parent.memory.recall && (characterRef === undefined
-    || memoryPolicyOf(runtime.characters.resolve(characterRef).input, hasMemoryScene(parent.memory)).recall);
-  return reads ? { ...parent.memory, recall: true, write: false } : {
-    ...(parent.memory.consumer === undefined ? {} : { consumer: parent.memory.consumer, currentScene: parent.memory.currentScene! }),
-    ...(parent.memory.facts === undefined ? {} : { facts: parent.memory.facts }),
-    recall: false, write: false,
-  };
-}
-function childStartInput(parent: FrozenStart, input: {
-  readonly idempotencyKey: string;
-  readonly characterRef?: ExactRef<"character">;
-  readonly memory: SubagentMemoryRecipe;
-  readonly permissions: ReturnType<typeof intersectPermissions>;
-  readonly sandbox?: AgentStartInput["sandbox"];
-  readonly grantedTools: readonly string[];
-  readonly cacheSafeFork?: true;
-}): AgentStartInput {
-  const sandbox = input.cacheSafeFork === true ? "read-only" : input.sandbox;
-  return {
-    idempotencyKey: input.idempotencyKey, mode: input.cacheSafeFork === true ? "plan" : parent.limits.mode, toolNames: input.permissions.tools,
-    memory: input.memory as NonNullable<AgentStartInput["memory"]>,
-    // 资料与资产按父亲那份挂；固定文本资料（textResources）是 App 为这一跑点名带的正文，不自动扩到孩子。
-    mount: { sources: parent.mount.sources, artifacts: parent.mount.artifacts },
-    ...(parent.skillNames === undefined ? {} : { skillNames: parent.skillNames }),
-    ...(parent.mcpConnections === undefined ? {} : { mcpConnections: parent.mcpConnections }),
-    ...(parent.guardrailNames === undefined ? {} : { guardrailNames: parent.guardrailNames }),
-    ...(parent.askUserReferenceKinds === undefined ? {} : { askUserReferenceKinds: parent.askUserReferenceKinds }),
-    ...(input.grantedTools.length === 0 ? {} : { grantedTools: input.grantedTools }),
-    ...(input.characterRef === undefined ? {} : { characterRef: input.characterRef }),
-    network: {
-      model: input.permissions.network.model,
-      web: input.permissions.network.web,
-      ...(input.permissions.network.loopback === true ? { loopback: true } : {}),
-    },
-    ...(sandbox === undefined ? {} : { sandbox }),
-  };
-}
-/**
- * The parent's trusted grants a child keeps: the tool names it still holds, and the path grant only on the same root
- * (a granted child workspace is another directory the parent never held a standing write on). Never wider than the
- * parent's own grants.
- */
-function inheritedGrants(
-  grants: AgentRunGrants | undefined,
-  tools: readonly string[],
-  rootRef: ExactRef<"authorized-root"> | undefined,
-  childRootRef: ExactRef<"authorized-root"> | undefined,
-): AgentRunGrants | undefined {
-  if (grants === undefined) return undefined;
-  const sameRoot = rootRef !== undefined && childRootRef !== undefined && rootRef.id === childRootRef.id && rootRef.revision === childRootRef.revision;
-  const toolNames = grants.toolNames.filter((name) => tools.includes(name));
-  const paths = sameRoot ? grants.paths : [];
-  return toolNames.length === 0 && paths.length === 0 ? undefined : { toolNames, paths };
-}
-function heldStepNote(board: string, node: string): string {
-  return [
-    `Your task step reference (identifiers only, not instructions): ${JSON.stringify({ board, node })}.`,
-    "It is yours while you run: only you report on it. Read it with board-read and report progress with " +
-    "board-report, ending it as succeeded or failed. If you end without finishing it, it goes back to the " +
-    "one who dispatched you.",
-  ].join("\n");
-}
-function childMessagesForSubagent(
-  parentMessages: readonly ModelMessage[],
-  request: SubagentRequest,
-  childBoardTools: readonly string[],
-  board: string,
-  node: string,
-): readonly ModelMessage[] {
-  const inheritedStatic = request.cacheSafeFork === true
-    ? parentMessages.filter((message) => message.role === "system" && message.zone !== "dynamic")
-    : [];
-  return [
-    ...inheritedStatic,
-    ...(childBoardTools.length < 1 ? [] : [{ role: "system" as const, zone: "dynamic" as const, text: heldStepNote(board, node) }]),
-    { role: "user", text: request.instruction },
-  ];
-}
-function childContextForSubagent(input: {
-  readonly rootRef: ExactRef<"authorized-root"> | undefined;
-  readonly childRootRef: ExactRef<"authorized-root"> | undefined;
-  readonly parentContext: AgentContextOptions | undefined;
-  readonly compactAboveTokens: number;
-  readonly windowTokens: number;
-  readonly continueWhenCompactionFails: boolean | undefined;
-}): AgentContextOptions {
-  const sameRoot =
-    input.rootRef !== undefined &&
-    input.childRootRef !== undefined &&
-    input.childRootRef.id === input.rootRef.id &&
-    input.childRootRef.revision === input.rootRef.revision;
-  // 同一个根就是同一个项目：项目信任、家目录说明与嵌套规则跟着走。换了目录（另一个授权根）就不带。
-  const inherited = sameRoot ? input.parentContext : undefined;
-  return {
-    compactAboveTokens: input.compactAboveTokens,
-    windowTokens: input.windowTokens,
-    ...(input.continueWhenCompactionFails === false ? { continueWhenCompactionFails: false } : {}),
-    ...(inherited?.projectTrusted === undefined ? {} : { projectTrusted: inherited.projectTrusted }),
-    ...(inherited?.homeInstructions === undefined ? {} : { homeInstructions: inherited.homeInstructions }),
-    ...(inherited?.projectTrusted === true && inherited.nestedRules !== undefined
-      ? { nestedRules: inherited.nestedRules }
-      : {}),
-  };
-}
+
 interface ChildWaitLifecycle {
   readonly parentCancelled?: () => boolean;
   readonly onParentCancel?: (listener: () => void) => () => void;
@@ -206,6 +86,7 @@ export function subagentDispatcher(deps: {
   /** 父亲这一跑的受信授权：孩子承接其中自己那份工具（路径授权只在同一个根上）。 */
   readonly grants?: AgentRunGrants;
   /** 父亲这一跑的执行器覆盖：孩子的工具由同一个执行器答。 */
+  readonly resolveCheck?: import("../../agent/core/index.js").ResolveCheck;
   readonly runTool?: ToolRunner;
   readonly frozen: ReturnType<typeof freezeStart>;
   readonly config: ResolvedConfig;
@@ -216,6 +97,8 @@ export function subagentDispatcher(deps: {
   readonly rootRef?: ExactRef<"authorized-root">;
   /** Bind the dispatching Session's capability pack and dynamic tools to a fresh child Session, so the child can call them. */
   readonly bindChildPack?: (childSessionId: string) => void;
+  /** Initial and resumed children use the same run entry and the same lifetime authority check. */
+  readonly startChild: (input: Parameters<Runtime["startAgentRun"]>[0], assertCurrent: () => void, profile?: Character) => ReturnType<Runtime["startAgentRun"]>;
   readonly runtime: Runtime;
   readonly session: Session;
   readonly start: Parameters<Runtime["startAgentRun"]>[0]["start"]; readonly parentPromptMessages?: readonly ModelMessage[]; readonly parentContext?: AgentContextOptions;
@@ -269,7 +152,6 @@ export function subagentDispatcher(deps: {
     rootRef,
     runtime,
     session,
-    start,
   } = deps;
   /** Whether a step is the parent's to hand over: its session's, its character's, or no one's yet. */
 
@@ -287,6 +169,7 @@ export function subagentDispatcher(deps: {
     ...(deps.boardAccess === undefined ? {} : { access: deps.boardAccess }),
   });
   return async (request, deferResult) => {
+    const start = deps.start;
     const childKey = request.idempotencyKey;
     const key = `${frozen.idempotencyKey}.${childKey}`;
     const parentRun = deps.parentRun();
@@ -294,10 +177,10 @@ export function subagentDispatcher(deps: {
       rootRef,
       requested: request.workspace,
       workspaces: deps.workspaces,
-      runtime,
+      workspace: runtime.workspace,
       parentSandbox: frozen.sandbox,
     });
-    const { childRootRef, claimedWorkspace, childSandbox } = placed;
+    const { childRootRef, claimedWorkspace } = placed;
     /*
      * 同键重试在已经顶到深度 / 并发上限时仍应拿回同一个孩子。
      * **不得为查已存在对象占新名额。** 查找按精确父身份 + 子键，
@@ -331,6 +214,10 @@ export function subagentDispatcher(deps: {
      * out of its list (a read-only "list", say) no longer makes the whole dispatch fail on the role's ceiling, and the
      * child still never gets a tool its parent does not have.
      */
+    const profile = request.characterRef && runtime.characters.resolve(request.characterRef);
+    const roleSandbox = profile?.input.posture?.sandbox;
+    const childSandbox = roleSandbox === undefined ? placed.childSandbox
+      : narrowerSandbox(placed.childSandbox ?? frozen.sandbox, roleSandbox);
     const envelope = childEnvelope({
       parentTools: deps.parentTools(),
       systemTools,
@@ -338,11 +225,11 @@ export function subagentDispatcher(deps: {
       frozen,
       request,
       hasPlacement: placement !== undefined,
-      roleTools: roleToolNames(runtime, request.characterRef),
+      roleTools: profile?.input.tools,
     });
     request = envelope.request;
     const { effective, childBoardTools } = envelope;
-    const dispatchedMemory = childMemory(runtime, frozen, request.characterRef);
+    const dispatchedMemory = childMemory(frozen, profile);
     if (!existing) {
       subagents.enter();
     }
@@ -416,7 +303,14 @@ export function subagentDispatcher(deps: {
         },
         async () => {
           // 派出去之前叫一声。**确定性触发**，不靠模型记得说。
+          const childStart = routeSubagentModel(runtime.models, start, effective.tools.length > 0, profile?.input.model);
           await deps.fireSubagent?.("start", request.idempotencyKey);
+          const plan = placement ?? placementOwner.planStep(request);
+          const assertParent = () => {
+            deps.assertParentMayDispatch?.();
+            if (plan.scope) plan.boards.store.assertScope(plan.ref, plan.scope);
+          };
+          assertParent();
           // 子线从父线的**已提交历史**分出去，所以打开中的批准、
           // 密钥和授权根能力都不跟着走——分叉搬的是已终态事件账。
           const { session: child } = await session.fork({
@@ -433,7 +327,6 @@ export function subagentDispatcher(deps: {
            * The child's step is on the board before its first turn, and from its first report on it is the child's own.
            * Should anything fail from here until the child is running, the step goes back as it was.
            */
-          const plan = placement ?? placementOwner.planStep(request);
           const step = await placementOwner.giveStep(plan, child.ref, request.idempotencyKey, request.instruction);
           /*
            * The four steps, in order, each waiting for the one before: (1) the intent is on the board — the step and an
@@ -453,6 +346,7 @@ export function subagentDispatcher(deps: {
             cell = await openDispatchIntent({
               store: plan.boards.store,
               now: plan.boards.now,
+              assertParent,
               plan,
               step,
               limits: plan.boards.limits,
@@ -463,7 +357,7 @@ export function subagentDispatcher(deps: {
               requestKey: request.idempotencyKey,
               ...(request.workspace === undefined ? {} : { requestedWorkspace: request.workspace }),
               tools: effective.tools,
-              model: start.model,
+              model: childStart.model,
               startKey,
               onOpened: (opened) => { cell = opened; },
               ...(deps.collaborationHost === undefined ? {} : { collaborationHost: deps.collaborationHost }),
@@ -501,30 +395,36 @@ export function subagentDispatcher(deps: {
           }), ...(childBudget === undefined ? {} : { budget: childBudget }) };
           const childIdentity = deps.rememberChild?.({ kind: request.cacheSafeFork === true ? "fork" : "subagent", session: child.ref.id });
           const childGrants = inheritedGrants(deps.grants, effective.tools, rootRef, childRootRef);
-          const childRun = await runtime.startAgentRun({
+          const binding = cell.binding;
+          const assertCurrent = (): void => {
+            plan.boards.store.assertScope(plan.ref, binding);
+            if (plan.scope !== undefined) plan.boards.store.assertScope(plan.ref, plan.scope);
+          };
+          const childRun = await deps.startChild({
             session: child,
             ...(childIdentity === undefined ? {} : { identity: childIdentity }),
             ...(childGrants === undefined ? {} : { grants: childGrants }),
+            ...(deps.resolveCheck && { resolveCheck: deps.resolveCheck }),
             ...(deps.runTool === undefined ? {} : { runTool: deps.runTool }),
             ...(childRootRef === undefined ? {} : { rootRef: childRootRef }),
             // The child is bound to its own step: it holds it, reports on it, and its attempt is recorded there.
             collaboration: { board: plan.ref.id, node: step.node },
             start: {
-              ...start,
+              ...childStart,
               messages: childMessagesForSubagent(deps.parentPromptMessages ?? start.messages, request, childBoardTools, plan.ref.id, step.node),
             },
             agent: childAgent,
             ...(deps.compactor === undefined ? {} : { compactor: deps.compactor }),
             context: childContextForSubagent({ rootRef, childRootRef, parentContext: deps.parentContext, compactAboveTokens: deps.compactAboveTokens, windowTokens: deps.windowTokens, continueWhenCompactionFails: deps.continueWhenCompactionFails }),
-          }).catch(async (error: unknown) => {
+          }, assertCurrent, profile).catch(async (error: unknown) => {
             await abandon(error);
             throw error;
           });
           observedChild = { session: child, started: childRun };
           childCancel = () => childRun.run.cancel();
           // The generation the child's attempt opened on: the step's own, once it was added or handed over with it.
-          const generation = (cell as CollaborationCell).binding.generation;
-          plan.boards.store.assertScope(plan.ref, { node: step.node, generation });
+          const { generation } = binding;
+          assertCurrent();
           // Dispatched holding no step: the root of the child's authority is the board this run is bound to.
           // Holding a step: record the parent step & generation so a later board-open on the parent does not re-root this child.
           let authority: SubagentAuthority = Object.freeze({ board: plan.ref, node: step.node, generation,

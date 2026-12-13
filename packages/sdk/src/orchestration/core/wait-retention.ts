@@ -1,4 +1,4 @@
-import { createPrologueError, mintRef, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, mintRef, stableStringify, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import type { RegistryRow, RegistryStore } from "../../runtime/core/index.js";
 import type { StoredWait } from "./waits.js";
 
@@ -35,12 +35,17 @@ async function waitPage(reader: WaitReader, query: { readonly limit: number; rea
 }
 
 /** One persistent deletion owner; callers already hold the original Session purge decision and its lane. */
-export function createWaitRetention(store: Pick<RegistryStore<StoredWait>, "scanValidated" | "scanIdentities" | "purge">) {
+export function createWaitRetention(store: Pick<RegistryStore<StoredWait>, "scanValidated" | "scanIdentities" | "purge" | "get">) {
   return {
-    async read(): Promise<readonly StoredWait[]> {
-      const rows: StoredWait[] = []; let cursor: string | undefined;
+    async confirms(value: StoredWait, expectedAt: number): Promise<boolean> {
+      const read = await store.get(globalScope, value.id, WAIT_ROW_VERSION).catch(() => undefined);
+      return read !== undefined && read.at === expectedAt + 1 && read.shape === WAIT_ROW_SHAPE
+        && stableStringify(read.value) === stableStringify(JSON.parse(JSON.stringify(value)));
+    },
+    async read() {
+      const rows: RegistryRow<StoredWait>[] = []; let cursor: string | undefined;
       do { const page = await waitPage(store, { limit: 100, ...(cursor === undefined ? {} : { cursor }) }, () => undefined);
-        rows.push(...page.rows.map(row => row.value)); cursor = page.cursor;
+        rows.push(...page.rows); cursor = page.cursor;
       } while (cursor !== undefined);
       return rows;
     },

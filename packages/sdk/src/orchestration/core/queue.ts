@@ -1,18 +1,11 @@
-import { createQueueAdmission } from "./queue-admission.js";
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { checkQueueIdentity, createQueueAdmission, sameQueueTask, validTask } from "./queue-admission.js";
+import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 
 /**
  * 把一次执行排进本机队列，到点唤醒。
  *
- * 不拥有：心跳、云虚拟机、无界面 Host 如何落地。
- *
- * **心跳不能冒充本能力。** 心跳只保证进程还在；这一册要的是「窗口关了
- * 也还在」，而那要么有无界面进程接着，要么就不许这么说。所以这一册
- * 自己不判断「有没有进程接着」——它问 Host 那份回执，然后**照实说**。
- *
- * 第一版**只做本机单用户，一条任务只跑一次**。「每晚一次」由 App 在
- * 跑完之后再排一条：这样就没有「进程停了一周，欠下七次该补几次」那
- * 个问题——而那个问题一旦有默认答案，答案总有一半场景是错的。
+ * 本机队列由有界面或无界面的 Runtime 驱动。App 选择一次性或完成后的固定间隔，
+ * 决定错过的业务工作如何处理。排程与重试不改变该期的授权要求。
  */
 
 export type QueuedState =
@@ -34,6 +27,17 @@ export interface QueuedWork {
   readonly payload: Readonly<Record<string, unknown>>;
 }
 
+/** Only the App that performs the work can declare a new attempt safe. No result means success. */
+export interface QueueWorkResult {
+  readonly outcome: "retry" | "refused" | "skip" | "reconcile-required";
+}
+
+export interface QueueRetry {
+  readonly firstDelayMs: number;
+  readonly factor: number;
+  readonly maxDelayMs: number;
+}
+
 export interface QueuedTask {
   readonly ref: ExactRef<"queued-task">;
   /** 幂等键。**同一个键排两次是同一条**，不是两条。 */
@@ -41,20 +45,21 @@ export interface QueuedTask {
   readonly sessionRef: ExactRef<"session">;
   readonly work: QueuedWork;
   readonly state: QueuedState;
-  /**
-   * 什么时候跑。**墙钟。**
-   *
-   * 和心跳不一样：心跳只活在这个进程里，所以它用单调钟；这一条要
-   * 跨重启，而单调钟一重启就从头开始——「今晚三点」在新进程里会变成
-   * 「开机三小时后」。
-   */
+  /** The next eligible attempt. A retry moves only this clock. */
   readonly dueAtMs: number;
+  /** Original due time of this occurrence. */
+  readonly scheduledAtMs: number;
+  /** No dispatch while true. The next clock reading establishes the full delay. */
+  readonly awaitingClock?: true;
+  /** Stable across automatic retries and a human decision on an uncertain attempt. */
+  readonly occurrence: number;
+  readonly everyMs?: number;
   /** 试过几次。 */
   readonly attempts: number;
   readonly maxAttempts: number;
   /** 真的开过几次执行。**没触发就取消掉的话，这个数是零。** */
   readonly runs: number;
-  /** 上一次为什么没成。**已经是安全文本**（由执行器那侧负责）。 */
+  /** Safe SDK code or queue-owned reason. Never the raw exception message. */
   readonly lastFailure: string | undefined;
 }
 
@@ -64,6 +69,8 @@ export interface QueueInput {
   readonly work: QueuedWork;
   readonly dueAtMs: number;
   readonly maxAttempts?: number;
+  /** Repeat after this interval from successful completion. Omit for a single occurrence. */
+  readonly everyMs?: number;
 }
 
 /** Only this admission uses these live checks. They are never persisted or given to a timer. */
@@ -92,17 +99,9 @@ export interface BackgroundClaim {
 }
 
 /** 落盘那一行。**执行器不在里面**——函数不落盘。 */
-export interface StoredTask {
+export interface StoredTask extends Omit<QueuedTask, "ref" | "sessionRef"> {
   readonly id: string;
-  readonly key: string;
   readonly sessionId: string;
-  readonly work: QueuedWork;
-  readonly state: QueuedState;
-  readonly dueAtMs: number;
-  readonly attempts: number;
-  readonly maxAttempts: number;
-  readonly runs: number;
-  readonly lastFailure: string | undefined;
 }
 
 /**
@@ -141,20 +140,21 @@ export interface QueueDeps {
    * `signal`：这一次执行的取消信号。`cancel()` 叫到正在跑的这一条时触发；执行器照它停下手里的活。
    * 已经派出、结果说不准的外部写照旧抛 `EFFECT_RECONCILE_REQUIRED`，那一条进对账，不算取消。
    */
-  readonly runner: (task: QueuedTask, signal: AbortSignal) => Promise<void>;
+  readonly runner: (task: QueuedTask, signal: AbortSignal) => Promise<void | QueueWorkResult>;
   /** 排一次定时，回一个取消函数。延时可能超过 24.85 天：实现要分段挂接（`armBoundedTimeout`），不能立刻触发。 */
   readonly arm: (delayMs: number, fire: () => void) => () => void;
   /**
    * 明确失败之后多久再试：第 n 次失败后等 `firstDelayMs × factor^(n-1)`，最多 `maxDelayMs`。
    * 不给用模块默认（1s → 4s → 16s …，封顶 15 分钟）。
    */
-  readonly retry?: { readonly firstDelayMs: number; readonly factor: number; readonly maxDelayMs: number };
+  readonly retry?: QueueRetry;
   /** 落在哪。**不给就是不落盘**，重启后队列是空的。 */
   readonly store?: TaskRowStore;
+  readonly deferWake?: boolean;
 }
 
 /** 明确失败后的指数退避默认：1s → 4s → 16s → …，封顶 15 分钟。 */
-const DEFAULT_QUEUE_RETRY: NonNullable<QueueDeps["retry"]> = Object.freeze({ firstDelayMs: 1_000, factor: 4, maxDelayMs: 900_000 });
+export const DEFAULT_QUEUE_RETRY: QueueRetry = Object.freeze({ firstDelayMs: 1_000, factor: 4, maxDelayMs: 900_000 });
 
 /**
  * 第 n 次明确失败之后等多久：`firstDelayMs × factor^(n-1)`，最多 `maxDelayMs`。
@@ -170,7 +170,7 @@ function retryBackoff(given: QueueDeps["retry"]): (failures: number) => number {
   return (failures) => Math.min(max, first * factor ** Math.max(0, failures - 1));
 }
 
-export interface LocalQueue {
+export interface RunQueue {
   /**
    * 排一条。
    *
@@ -191,10 +191,13 @@ export interface LocalQueue {
    * 待对账那一条的出口：人看过之后裁定。`retry`：再排一次、立刻到点（只有人明确选了才发生，SDK 从不自动再派）；
    * `cancel`：作罢，记 `cancelled`。只收 `reconcile-required`；已经作罢的再叫一次 `cancel` 原样回。
    */
-  resolveReconcile(ref: ExactRef<"queued-task">, decision: QueueReconcileDecision): Promise<QueuedTask>;
+  resolveReconcile(ref: ExactRef<"queued-task">, decision: QueueReconcileDecision, observedRuns?: number): Promise<QueuedTask>;
   /** 到点了就跑。 */
-  tick(nowMs: number): Promise<QueueReceipt>;
+  tick(nowMs: number, recheck?: () => Promise<number | undefined>): Promise<QueueReceipt>;
+  resumeTimers(): void;
   /** 关机时叫。停掉排着的定时器，不动任何一条的状态。 */
+  runDue(): Promise<QueueReceipt>;
+  settleStarts(): Promise<void>;
   detachTimers(): void;
   /** 能不能说「关窗口仍在跑」。 */
   claim(): BackgroundClaim;
@@ -202,22 +205,40 @@ export interface LocalQueue {
   hydrate(): Promise<void>;
 }
 
-export function createLocalQueue(deps: QueueDeps): LocalQueue {
-  interface Held {
-    readonly ref: ExactRef<"queued-task">;
-    readonly key: string;
-    readonly sessionRef: ExactRef<"session">;
-    readonly work: QueuedWork;
-    state: QueuedState;
-    dueAtMs: number;
-    attempts: number;
-    maxAttempts: number;
-    runs: number;
-    lastFailure: string | undefined;
-  }
+export interface LocalQueue extends Pick<RunQueue, "enqueue" | "get" | "find" | "list" | "cancel" | "runDue" | "claim"> {
+  /** A decision on one observed attempt cannot restart a later unknown operation. */
+  resolveReconcile(task: Pick<QueuedTask, "ref" | "runs">, decision: QueueReconcileDecision): Promise<QueuedTask>;
+}
+
+export function appQueue(run: RunQueue, ready: () => void): LocalQueue {
+  const face: LocalQueue = {
+    get: run.get, list: run.list, find: run.find, claim: run.claim,
+    enqueue(input, options) {
+      ready();
+      if (typeof input?.work?.kind !== "string" || input.work.kind.startsWith("prologue:")) {
+        return Promise.reject(createPrologueError("QUEUE_KIND_RESERVED", "This work kind is reserved for the Runtime."));
+      }
+      return run.enqueue(input, options);
+    },
+    cancel(ref) { ready(); return run.cancel(ref); },
+    runDue() { ready(); return run.runDue(); },
+    async resolveReconcile(task, decision) {
+      ready();
+      if (!task?.ref || !Number.isSafeInteger(task.runs) || task.runs < 0) {
+        throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Read the queued task and identify its attempt before resolving it.");
+      }
+      return run.resolveReconcile(task.ref, decision, task.runs);
+    },
+  };
+  return Object.freeze(face);
+}
+
+export function createLocalQueue(deps: QueueDeps): RunQueue {
+  type Held = { -readonly [K in keyof QueuedTask]: QueuedTask[K] };
   const held = new Map<string, Held>();
   const byKey = new Map<string, string>();
   /** 正在跑的那几条各自的取消把手。只在本进程：重启之后正在跑的那一条读回来已是待对账。 */
+  const reservations = new Set<Promise<void>>();
   const running = new Map<string, AbortController>();
   /**
    * 正在落盘的取消或对账裁定：同一条的下一个裁定等它落定再看，两个人的选择不互相覆盖；`tick` 也不取它
@@ -235,80 +256,247 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
    * `list` 按记录 id 的**字典序**回来——读回来落定的是哪一条全看运气。
    */
   const ROW_VERSION = 1;
-  let disarm: (() => void) | undefined;
+  let alarm: { cancel(): void } | undefined;
   let detached = false;
+  let suspended = deps.deferWake ?? false;
+  const assertOpen = () => {
+    if (detached) throw createPrologueError("CANCELLED", "Queue shutdown has started.");
+  };
+  const reserve = () => {
+    assertOpen();
+    const reservation = Promise.withResolvers<void>();
+    reservations.add(reservation.promise);
+    return () => { reservations.delete(reservation.promise); reservation.resolve(); };
+  };
   const retryDelayMs = retryBackoff(deps.retry);
 
-  const view = (one: Held): QueuedTask => ({
-    ref: one.ref,
-    key: one.key,
-    sessionRef: one.sessionRef,
-    work: one.work,
-    state: one.state,
-    dueAtMs: one.dueAtMs,
-    attempts: one.attempts,
-    maxAttempts: one.maxAttempts,
-    runs: one.runs,
-    lastFailure: one.lastFailure,
+  const view = (one: Held): QueuedTask => ({ ...one, work: structuredClone(one.work) });
+  const fromRow = ({ id, sessionId, ...data }: StoredTask): Held => ({
+    ...data, ref: mintRef("queued-task", id), sessionRef: mintRef("session", sessionId),
   });
-
   const save = async (one: Held): Promise<void> => {
-    if (deps.store === undefined) {
-      return;
+    const store = deps.store;
+    if (!store) return;
+    const { ref, sessionRef, ...data } = one;
+    const value: StoredTask = { ...data, id: ref.id, sessionId: sessionRef.id };
+    try {
+      await store.put({ scope, id: ref.id, version: ROW_VERSION, shape: SHAPE, value });
+    } catch (error) {
+      // A lost acknowledgement must never let a cancelled task run or a finished one be sent twice.
+      const row = await store.get(scope, ref.id, ROW_VERSION).catch(() => undefined);
+      if (!row || row.shape !== SHAPE || !validTask(row.value) || !sameQueueTask(row.value, value)) {
+        const entry = held.get(ref.id);
+        if (entry) entry.state = "reconcile-required";
+        throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The queue write could not be confirmed.");
+      }
+      const saved = row.value;
+      if (saved.runs !== one.runs || saved.attempts !== one.attempts || saved.state !== one.state ||
+        saved.dueAtMs !== one.dueAtMs || saved.occurrence !== one.occurrence || saved.scheduledAtMs !== one.scheduledAtMs ||
+        saved.awaitingClock !== one.awaitingClock || saved.lastFailure !== one.lastFailure) throw error;
     }
-    await deps.store.put({
-      scope,
-      id: one.ref.id,
-      version: ROW_VERSION,
-      shape: SHAPE,
-      value: {
-        id: one.ref.id,
-        key: one.key,
-        sessionId: one.sessionRef.id,
-        work: one.work,
-        state: one.state,
-        dueAtMs: one.dueAtMs,
-        attempts: one.attempts,
-        maxAttempts: one.maxAttempts,
-        runs: one.runs,
-        lastFailure: one.lastFailure,
-      },
-    });
   };
-
-  const rearm = (nowMs: number): void => {
-    disarm?.();
-    disarm = undefined;
-    if (detached) {
-      return;
+  // A late reply cannot move an already armed alarm into the future. Compare request order, never wall values.
+  let requested = 0, answered = 0, latest: number | undefined;
+  const readTime = async (): Promise<number> => {
+    const order = ++requested;
+    try {
+      const time = await deps.now();
+      if (!Number.isFinite(time)) throw createPrologueError("HOST_RESPONSE_INVALID", "The queue clock returned no usable time.");
+      if (order > answered) { answered = order; latest = time; }
+    } catch (error) {
+      if (order > answered) { answered = order; latest = undefined; }
+      if (latest === undefined) throw error;
     }
+    if (latest === undefined) throw createPrologueError("HOST_RESPONSE_INVALID", "A newer clock reading is unavailable.");
+    return latest;
+  };
+  const wallTime = (): Promise<number | undefined> => readTime().catch(() => undefined);
+
+  const rearm = (nowMs: number | undefined): void => {
+    alarm?.cancel();
+    alarm = undefined;
+    if (detached || suspended) return;
     let soonest: number | undefined;
     for (const one of held.values()) {
-      if (one.state !== "queued") {
-        continue;
-      }
-      soonest = soonest === undefined ? one.dueAtMs : Math.min(soonest, one.dueAtMs);
+      if (one.state !== "queued" || running.has(one.ref.id) || resolving.has(one.ref.id)) continue;
+      const due = one.awaitingClock ? (nowMs ?? 0) + retryDelayMs(1) : one.dueAtMs;
+      soonest = soonest === undefined ? due : Math.min(soonest, due);
     }
-    if (soonest === undefined) {
-      return;
-    }
-    const when = soonest;
-    disarm = deps.arm(Math.max(0, when - nowMs), () => {
-      void queue.tick(when).catch(() => undefined);
-    });
+    if (soonest === undefined) return;
+    // Timers wake us up. Only a fresh Host reading can authorize dispatch after sleep or a clock change.
+    const delay = nowMs === undefined ? retryDelayMs(1) : Math.max(0, soonest - nowMs);
+    const wake = async (): Promise<void> => {
+      if (current !== alarm) return;
+      const now = await wallTime();
+      if (current !== alarm) return;
+      if (now === undefined) rearm(undefined);
+      else await queue.tick(now, wallTime);
+    };
+    const current: { cancel(): void } = { cancel() {} };
+    alarm = current;
+    const cancel = deps.arm(delay, () => { void wake().catch(() => undefined); });
+    if (alarm === current) current.cancel = cancel;
+    else cancel();
   };
 
   const admit = createQueueAdmission(deps.store, deps.newId, async task => {
-    const entry: Held = { ...task, ref: mintRef("queued-task", task.id), sessionRef: mintRef("session", task.sessionId) };
-    const now = entry.state === "queued" ? await deps.now() : undefined;
+    const entry = fromRow(task);
+    const now = entry.state === "queued" ? await readTime() : undefined;
     held.set(entry.ref.id, entry); byKey.set(entry.key, entry.ref.id);
     if (now !== undefined) rearm(now);
     return view(entry);
-  });
-  const queue: LocalQueue = {
+  }, reserve, assertOpen);
+  // Publication follows the durable transition. A failed tail write may leave only running on disk.
+  const commitOutcome = async (entry: Held, next: Held, started: boolean, control: AbortController): Promise<void> => {
+    const id = entry.ref.id;
+    const landing = (async () => {
+      await save(next);
+      // A cancel while writing the retry still controls the next dispatch.
+      if (next.state === "queued" && control.signal.aborted) {
+        const stopped: Held = { ...next, state: "cancelled" };
+        try { await save(stopped); } catch (error) {
+          if (entry.state !== "reconcile-required") Object.assign(entry, next);
+          throw error;
+        }
+        next = stopped;
+      }
+      Object.assign(entry, next);
+    })();
+    resolving.set(id, landing);
+    try {
+      await landing;
+    } catch (error) {
+      if (entry.state === "running") {
+        entry.state = started ? "reconcile-required" : "queued";
+        if (!started) entry.dueAtMs = next.dueAtMs;
+      }
+      throw error;
+    } finally {
+      if (resolving.get(id) === landing) resolving.delete(id);
+    }
+  };
+
+  // A broken completion clock cannot turn a slow job into an immediately due one.
+  const delayed = (entry: Held, base: number, retry: boolean, waiting: boolean): Held => {
+    const delay = retry ? retryDelayMs(entry.attempts) : entry.everyMs!;
+    const due = base + delay;
+    const next: Held = { ...entry, state: "queued", dueAtMs: due };
+    if (!Number.isFinite(due) || due <= base) return { ...entry, state: "failed", lastFailure: "QUEUE_TIME_OUT_OF_RANGE" };
+    if (!retry) {
+      next.scheduledAtMs = due;
+      next.attempts = 0;
+      if (!entry.awaitingClock) next.occurrence++;
+    }
+    if (waiting) next.awaitingClock = true;
+    else delete next.awaitingClock;
+    return next;
+  };
+  const anchor = async (entry: Held, nowMs: number): Promise<boolean> => {
+    const next = delayed(entry, nowMs, entry.attempts > 0, false);
+    const landing = save(next);
+    resolving.set(entry.ref.id, landing);
+    try {
+      await landing;
+      delete entry.awaitingClock;
+      Object.assign(entry, next);
+    } finally {
+      resolving.delete(entry.ref.id);
+      rearm(await wallTime());
+    }
+    return false;
+  };
+  const execute = async (entry: Held, nowMs: number, recheck: (() => Promise<number | undefined>) | undefined,
+    dispatched: () => void): Promise<boolean> => {
+    const id = entry.ref.id;
+    const control = new AbortController();
+    running.set(id, control);
+    entry.state = "running";
+    entry.attempts++;
+    entry.runs++;
+    const release = reserve();
+    let started = false;
+    try {
+      let outcome: QueueWorkResult["outcome"] | "done" | "failed";
+      try {
+        await save(entry);
+        started = true;
+      } catch (error) {
+        if (held.get(id)?.state === "reconcile-required") throw error;
+        // The persisted row is still queued. Nothing was dispatched.
+        entry.runs--;
+        entry.lastFailure = "QUEUE_START_NOT_SAVED";
+      }
+      // tick can be given a fixed instant by a virtual clock. Host dispatch always refreshes the reading.
+      const at = started && recheck && !control.signal.aborted && !detached ? await recheck() : nowMs;
+      if (control.signal.aborted || detached || at === undefined || at < entry.dueAtMs) {
+        if (started) entry.runs--;
+        entry.attempts--;
+        await commitOutcome(entry, { ...entry, state: control.signal.aborted ? "cancelled" : "queued" }, started, control);
+        return false;
+      }
+
+      if (started) {
+        release();
+        try {
+          const task = view(entry);
+          dispatched();
+          const result = await deps.runner(task, control.signal);
+          if (result === undefined) outcome = "done";
+          else if (result && ["retry", "refused", "skip", "reconcile-required"].includes(result.outcome)) outcome = result.outcome;
+          else outcome = "failed";
+          entry.lastFailure = outcome === "done" || outcome === "skip" ? undefined :
+            outcome === "retry" ? "QUEUE_RETRY_REQUESTED" :
+            outcome === "refused" ? "QUEUE_REFUSED" :
+            outcome === "reconcile-required" ? "EFFECT_RECONCILE_REQUIRED" : "QUEUE_INVALID_RESULT";
+        } catch (error) {
+          const code = (error as { code?: unknown } | undefined)?.code;
+          const unknown = code === "EFFECT_RECONCILE_REQUIRED" || code === "STORAGE_RECONCILE_REQUIRED";
+          outcome = unknown ? "reconcile-required" : "failed";
+          entry.lastFailure = unknown ? code : isPrologueError(error) ? error.code : "QUEUE_RUNNER_FAILED";
+        }
+      } else {
+        outcome = "retry";
+      }
+
+      const successful = outcome === "done" || outcome === "skip";
+      let next: Held;
+      if (outcome === "reconcile-required") {
+        next = { ...entry, state: "reconcile-required" };
+      } else if (successful) {
+        next = { ...entry, state: "done" };
+        if (entry.everyMs !== undefined && !control.signal.aborted) {
+          const finished = await wallTime();
+          if (!control.signal.aborted) {
+            next = delayed(entry, finished ?? nowMs, false, finished === undefined);
+          }
+        }
+      } else if (control.signal.aborted) {
+        next = { ...entry, state: "cancelled" };
+      } else if (outcome === "retry" && entry.attempts < entry.maxAttempts) {
+        const failedAt = await wallTime();
+        next = control.signal.aborted ? { ...entry, state: "cancelled" }
+          : delayed(entry, failedAt === undefined || (!recheck && failedAt < nowMs) ? nowMs : failedAt, true, failedAt === undefined);
+      } else {
+        next = { ...entry, state: "failed" };
+      }
+      await commitOutcome(entry, next, started, control);
+      return successful;
+    } finally {
+      release();
+      running.delete(id);
+      if (held.get(id)?.state === "queued" && !detached) {
+        const savedAt = await wallTime();
+        rearm(savedAt === undefined || recheck ? savedAt : Math.max(nowMs, savedAt));
+      }
+    }
+  };
+
+  const queue: RunQueue = {
     enqueue(input, options): Promise<QueuedTask> {
       const already = byKey.get(input.key);
-      return already === undefined ? admit(input, options) : Promise.resolve(view(held.get(already) as Held));
+      if (already === undefined) return admit(input, options);
+      const accepted = held.get(already)!;
+      return checkQueueIdentity(input, { ...accepted, sessionId: accepted.sessionRef.id }, options?.signal) ?? Promise.resolve(view(accepted));
     },
 
     get(ref): QueuedTask | undefined {
@@ -341,6 +529,9 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
            * 说不准是 `reconcile-required`。
            */
           running.get(entry.ref.id)?.abort(createPrologueError("CANCELLED", "The queued task was cancelled."));
+          // Once the outcome write has started, the caller must see a rejected cancellation write.
+          const landing = resolving.get(entry.ref.id);
+          if (landing) await landing;
           return view(entry);
         }
         const busy = resolving.get(entry.ref.id);
@@ -352,33 +543,37 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
       }
       if (entry.state === "queued") {
         // 先落盘，落了才算取消：写不下去照实报错、这一条仍排着；落盘期间 `tick` 不取它。
-        const landing = save({ ...entry, state: "cancelled" });
+        const next: Held = { ...entry, state: "cancelled" };
+        delete next.awaitingClock;
+        const landing = save(next);
         resolving.set(entry.ref.id, landing);
         try {
           await landing;
+          entry.state = "cancelled";
+          delete entry.awaitingClock;
         } finally {
-          if (resolving.get(entry.ref.id) === landing) resolving.delete(entry.ref.id);
+          resolving.delete(entry.ref.id);
+          rearm(await wallTime());
         }
-        entry.state = "cancelled";
       }
-      rearm(await deps.now());
       return view(entry);
     },
 
-    async resolveReconcile(ref, decision): Promise<QueuedTask> {
+    async resolveReconcile(ref, decision, observedRuns): Promise<QueuedTask> {
       const entry = held.get(ref.id);
       if (entry === undefined) {
         throw createPrologueError("RUNTIME_OPTIONS_INVALID", "There is no such queued task.");
       }
       // 钟先读：下面「核对 + 改」之间不再有 await，并发的另一个裁定看到的是这一个落定之后的样子。
       // 人是对着那时的那一跑裁定的：等的这段时间里它又跑过一次（又进了对账），这个裁定就陈旧了，原样回。
-      const runsSeen = entry.runs;
-      const now = await deps.now();
+      const runsSeen = observedRuns ?? entry.runs;
+      const now = await readTime();
       for (let busy = resolving.get(entry.ref.id); busy !== undefined; busy = resolving.get(entry.ref.id)) {
         await busy.catch(() => undefined);
       }
+      if (entry.runs !== runsSeen) return view(entry);
       // 同一个裁定已经生效的原样回：作罢过的再作罢，再排过（排着或已在跑，或已跑过一次）的再排。
-      if ((decision === "cancel" && entry.state === "cancelled") || (decision === "retry" && (entry.state === "queued" || entry.state === "running" || entry.runs !== runsSeen))) {
+      if ((decision === "cancel" && entry.state === "cancelled") || (decision === "retry" && ((entry.state === "queued" && entry.attempts === 0 && entry.runs > 0) || entry.state === "running"))) {
         return view(entry);
       }
       if (entry.state !== "reconcile-required" || (decision !== "retry" && decision !== "cancel")) {
@@ -391,6 +586,7 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
       const next: Held = decision === "cancel"
         ? { ...entry, state: "cancelled" }
         : { ...entry, state: "queued", dueAtMs: now, attempts: 0, lastFailure: undefined };
+      delete next.awaitingClock;
       // 先落盘，落了才换进内存：写不下去这一条仍是待对账，裁定照实失败。落盘期间它仍是待对账，`tick` 不取。
       const landing = save(next);
       resolving.set(entry.ref.id, landing);
@@ -399,156 +595,39 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
       } finally {
         resolving.delete(entry.ref.id);
       }
-      entry.state = next.state;
-      entry.dueAtMs = next.dueAtMs;
-      entry.attempts = next.attempts;
-      entry.lastFailure = next.lastFailure;
-      rearm(now);
+      delete entry.awaitingClock;
+      Object.assign(entry, next);
+      // A retry is already due. Publish the alarm in the same turn as its queued state.
+      rearm(decision === "retry" ? now : await wallTime());
       return view(entry);
     },
 
-    async tick(nowMs): Promise<QueueReceipt> {
+    async tick(nowMs, recheck): Promise<QueueReceipt> {
+      if (!Number.isFinite(nowMs)) throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A queue tick needs a finite wall time.");
+      if (detached || suspended) return { runs: 0, done: 0 };
       // **每条到点的各走各的道**：等外部条件的活不堵队头。这一轮到点的全部开出去，再立刻按剩下排着的重挂定时器。
-      const due = [...held.values()].filter((one) => one.state === "queued" && one.dueAtMs <= nowMs && !resolving.has(one.ref.id));
+      const due = [...held.values()].filter((one) => one.state === "queued" && (one.awaitingClock || one.dueAtMs <= nowMs) && !running.has(one.ref.id) && !resolving.has(one.ref.id));
       // 标成 running 在第一个 await 之前、同步做完：同一时刻再来一轮 tick 也不会把它再开一次。
-      const outcomes = due.map(async (one): Promise<boolean> => {
-        one.state = "running";
-        one.attempts += 1;
-        one.runs += 1;
-        // 把手在第一个 await 之前就挂上：落盘那一刻叫到的取消也接得住。
-        const control = new AbortController();
-        running.set(one.ref.id, control);
-        // 「开跑」没落盘：盘上还是排着；这一次的结局也要先落盘再算（见下面叫停那一路）。
-        let unsaved = false, settled = false;
-        try {
-          try {
-            await save(one);
-          } catch (error) {
-            // 执行器一次也没叫到：按明确失败走（有限次退避，或叫停即取消），不卡在 running。
-            one.runs -= 1;
-            unsaved = true;
-            throw error;
-          }
-          if (control.signal.aborted) {
-            // 执行器还没叫到就被叫停：一次都没跑，次数退回去。
-            one.attempts -= 1;
-            one.runs -= 1;
-            one.state = "cancelled";
-            return false;
-          }
-          await deps.runner(view(one), control.signal);
-          one.state = "done";
-          one.lastFailure = undefined;
-          return true;
-        } catch (error) {
-          const code = (error as { code?: unknown } | undefined)?.code;
-          one.lastFailure = (error as { message?: string } | undefined)?.message ?? "";
-          if (code === "EFFECT_RECONCILE_REQUIRED") {
-            /*
-             * **派出过但结果未知：不重试，永远不。**
-             *
-             * 重试一次可能就是做了第二遍。这一条只能靠人或对账收口，
-             * 而在那之前它得一直看得见——所以不是 `failed`。
-             */
-            one.state = "reconcile-required";
-            return false;
-          }
-          if (control.signal.aborted && unsaved) {
-            /*
-             * 开跑没落盘时叫停：一次都没跑（次数全退回），而盘上还是「排着」。取消要先落盘才算——不然重启
-             * 读回来的是排着，照跑一遍。写不下去就回到盘上那个样子（排着），照实报错，人可以再取消一次。
-             */
-            one.attempts -= 1;
-            settled = true;
-            const cancelLanding = save({ ...one, state: "cancelled" });
-            resolving.set(one.ref.id, cancelLanding);
-            try {
-              await cancelLanding;
-            } catch (saveError) {
-              one.state = "queued";
-              throw saveError;
-            } finally {
-              if (resolving.get(one.ref.id) === cancelLanding) resolving.delete(one.ref.id);
-            }
-            one.state = "cancelled";
-            return false;
-          }
-          if (control.signal.aborted) {
-            // 叫停的：停下了就是取消，不再重试。
-            one.state = "cancelled";
-            return false;
-          }
-          if (one.attempts < one.maxAttempts) {
-            // 明确失败才重试，**有限次、指数退避**（立刻再来会在一秒里打满次数）；读不到钟就按这一轮的钟算，不卡在 running。
-            const failedAt = Math.max(nowMs, await deps.now().catch(() => nowMs));
-            if (control.signal.aborted) {
-              // 读钟那一刻叫停的：照样是取消，不再排。
-              one.state = "cancelled";
-              return false;
-            }
-            const nextDueAtMs = failedAt + retryDelayMs(one.attempts);
-            // 先在 resolving 保护下完成落盘，再更新内存态与重挂定时器，消除与并发 cancel()/tick() 写盘竞态。
-            settled = true;
-            const landing = save({ ...one, state: "queued", dueAtMs: nextDueAtMs });
-            resolving.set(one.ref.id, landing);
-            try {
-              await landing;
-            } catch (saveError) {
-              // 若开跑本身未落盘（盘上仍是 queued），内存对齐回盘上状态；
-              // 若盘上已是 running，进入待对账态（与重启读回语义一致），给出明确核销/重试出口，绝不留内存 running 僵尸态。
-              one.state = unsaved ? "queued" : "reconcile-required";
-              throw saveError;
-            } finally {
-              if (resolving.get(one.ref.id) === landing) resolving.delete(one.ref.id);
-            }
-            if (control.signal.aborted) {
-              // 重试落盘期间被叫停：立即按取消落盘，不重挂定时器。
-              const cancelLanding = save({ ...one, state: "cancelled" });
-              resolving.set(one.ref.id, cancelLanding);
-              try {
-                await cancelLanding;
-              } catch (saveError) {
-                // 盘上已落为 queued；取消落盘失败时对齐回盘上状态，允许人/App 重新 cancel，绝不留内存 running 僵尸态。
-                one.state = "queued";
-                one.dueAtMs = nextDueAtMs;
-                throw saveError;
-              } finally {
-                if (resolving.get(one.ref.id) === cancelLanding) resolving.delete(one.ref.id);
-              }
-              one.state = "cancelled";
-              return false;
-            }
-            one.state = "queued";
-            one.dueAtMs = nextDueAtMs;
-            running.delete(one.ref.id);
-            rearm(failedAt); // 落盘成功后再立刻按它重挂，不等同一轮里慢的那几条。
-            return false;
-          }
-          one.state = "failed";
-          return false;
-        } finally {
-          if (!settled) {
-            const landing = save(one);
-            resolving.set(one.ref.id, landing);
-            running.delete(one.ref.id);
-            try {
-              await landing;
-            } finally {
-              if (resolving.get(one.ref.id) === landing) resolving.delete(one.ref.id);
-            }
-          } else {
-            running.delete(one.ref.id);
-          }
-        }
-      });
+      let runs = 0;
+      const outcomes = due.map(one => one.awaitingClock ? anchor(one, nowMs) : execute(one, nowMs, recheck, () => { runs++; }));
       rearm(nowMs);
-      return { runs: due.length, done: (await Promise.all(outcomes)).filter(Boolean).length };
+      const done = (await Promise.all(outcomes)).filter(Boolean).length;
+      return { runs, done };
     },
 
+    async runDue() { return queue.tick(await readTime(), wallTime); },
+    resumeTimers() {
+      if (detached || !suspended) return;
+      suspended = false;
+      if ([...held.values()].some(one => one.state === "queued")) void wallTime().then(rearm);
+    },
+    async settleStarts() {
+      await Promise.all([...reservations, ...resolving.values()].map(job => job.catch(() => undefined)));
+    },
     detachTimers(): void {
       detached = true;
-      disarm?.();
-      disarm = undefined;
+      alarm?.cancel();
+      alarm = undefined;
     },
 
     claim(): BackgroundClaim {
@@ -575,19 +654,8 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
         return;
       }
       for (const row of await deps.store.list(scope)) {
-        const one: Held = {
-          // 引用**重新铸**：存下去的那个是上一个进程铸的。
-          ref: mintRef("queued-task", row.value.id),
-          key: row.value.key,
-          sessionRef: mintRef("session", row.value.sessionId),
-          work: row.value.work,
-          state: row.value.state,
-          dueAtMs: row.value.dueAtMs,
-          attempts: row.value.attempts,
-          maxAttempts: row.value.maxAttempts,
-          runs: row.value.runs,
-          lastFailure: row.value.lastFailure,
-        };
+        if (!validTask(row.value)) throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "A queued task cannot be recovered.");
+        const one = fromRow(row.value);
         if (one.state === "running") {
           /*
            * 上一个进程死在这一条上。**结果未知**，不是「没跑成」。
@@ -608,8 +676,8 @@ export function createLocalQueue(deps: QueueDeps): LocalQueue {
        * 别碰别的」——一次读时钟也是一条命令。盘上空着的时候（绝大多数
        * 创建都是），这一读什么都换不来。
        */
-      if ([...held.values()].some((one) => one.state === "queued")) {
-        rearm(await deps.now());
+      if (!suspended && [...held.values()].some((one) => one.state === "queued")) {
+        rearm(await readTime());
       }
     },
   };

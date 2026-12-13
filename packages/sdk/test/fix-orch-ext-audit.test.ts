@@ -1,11 +1,16 @@
+import { createDeliveryBox } from "../src/delivery/core/index.js";
+import { deliveryOwner, effectOwner, openForInspection } from "./support/storage-inspection.js";
+import {
+  createBackgroundRegistry,
+  createLocalQueue,
+  type StoredTask,
+  type TaskRowStore,
+} from "../src/orchestration/core/index.js";
 import { createServer } from "node:http";
 import { describe, expect, it } from "vitest";
 import {
   createCharacterRegistry,
-  createDeliveryBox,
-  createLocalQueue,
   createNotifier,
-  createRuntime,
   createSkillRegistry,
   discoverSkills,
   redactMcpError,
@@ -17,8 +22,6 @@ import {
   type PluginManifest,
   type PrologueError,
   type ScenarioPack,
-  type StoredTask,
-  type TaskRowStore,
 } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
@@ -37,7 +40,6 @@ import { resolveModuleConfig } from "../src/composition/core/config.js";
 import { assembleAudit } from "../src/composition/core/assemble-integrations.js";
 import { createPluginInstaller } from "../src/plugin/core/index.js";
 import {
-  createBackgroundRegistry,
   createParkedRuns,
   createRunBoard,
   createSubagentRegistry,
@@ -50,7 +52,7 @@ import {
   type WaitRowStore,
 } from "../src/orchestration/core/index.js";
 import { lookOnce } from "../src/orchestration/core/external-checks.js";
-import { isSafeRegexSource } from "../src/orchestration/core/safe-regex.js";
+import { createPatternExecutor } from "../src/host/plugin/pattern-runner.js";
 import { releaseSessionPackBinding } from "../src/scenario-pack/core/index.js";
 import { ScopedStorage } from "../src/runtime/core/index.js";
 import type { EnvelopeRowStore, StoredEnvelope } from "../src/delivery/core/index.js";
@@ -251,7 +253,7 @@ describe("P0-08: redaction & bounded exporter (MCP invoke, git skill fetcher, au
         throw new Error("export failed Bearer secret_abc123456789 at /Users/admin/vault.db");
       },
     };
-    const probeRuntime = await createRuntime({
+    const probeRuntime = await openForInspection({
       app: APP,
       host,
       preset: "local-agent",
@@ -470,7 +472,7 @@ describe("P1-09: orchestration/core/queue.ts detachTimers guard & retry/cancel p
       detached: () => false,
       runner: async () => {
         await holdRun;
-        throw new Error("transient");
+        return { outcome: "retry" };
       },
       arm: () => {
         armedCount += 1;
@@ -490,7 +492,8 @@ describe("P1-09: orchestration/core/queue.ts detachTimers guard & retry/cancel p
     const armedAtDetach = armedCount;
     releaseRun();
     await tickPromise;
-    await queue.enqueue({ key: "k-2", sessionRef: SESSION, work: WORK, dueAtMs: now + 100 });
+    await expect(queue.enqueue({ key: "k-2", sessionRef: SESSION, work: WORK, dueAtMs: now + 100 })).rejects.toMatchObject({ code: "CANCELLED" });
+    expect(queue.find("k-2")).toBeUndefined();
     expect(armedCount).toBe(armedAtDetach);
   });
 
@@ -533,7 +536,7 @@ describe("P1-09: orchestration/core/queue.ts detachTimers guard & retry/cancel p
       now: async () => now,
       detached: () => false,
       runner: async () => {
-        throw new Error("boom");
+        return { outcome: "retry" };
       },
       arm: () => () => undefined,
       store,
@@ -575,7 +578,7 @@ describe("P1-11 & P8-06: config sanitization and runtime-handle ingestWebPage so
         return "completed";
       },
     };
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: webHost,
       network: { web: true },
@@ -595,7 +598,7 @@ describe("P1-11 & P8-06: config sanitization and runtime-handle ingestWebPage so
 describe("P1-12: RunPermissions.forgetSession cleans child identities on purge", () => {
   it("purging a session clears durable permission-child-identities records", async () => {
     const host = createMemoryHost();
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host,
       preset: "local-agent",
@@ -722,10 +725,10 @@ describe("P1-20 & P6-11: taskboard prune/limit, wait settle recovery, and delive
     const waitRows = new Map<string, StoredWait>();
     const waitStore: WaitRowStore = {
       async put({ id: rowId, value }) {
-        waitRows.set(rowId, structuredClone(value));
+        waitRows.set(rowId, structuredClone(value)); return { at: 1 };
       },
       async list() {
-        return [...waitRows.values()].map((value) => ({ value }));
+        return [...waitRows.values()].map((value) => ({ value, at: 1 }));
       },
     };
     const { registry: waits } = createWaitOwner({
@@ -756,7 +759,7 @@ describe("P1-20 & P6-11: taskboard prune/limit, wait settle recovery, and delive
             ...(req.ends === undefined ? {} : { ends: req.ends }),
           });
         },
-        cancelStep: async () => undefined,
+        prepareStepCancellation: () => async () => undefined,
         settle: async (req) => {
           if (failFirstSettle) {
             failFirstSettle = false;
@@ -886,14 +889,14 @@ describe("P1-20 & P6-11: taskboard prune/limit, wait settle recovery, and delive
 
     // Runtime shutdown flushes pending delivery writes before closing store.
     const host = createMemoryHost();
-    const runtime = await createRuntime({ app: APP, host, preset: "local-agent" });
+    const runtime = await openForInspection({ app: APP, host, preset: "local-agent" });
     const s1 = await runtime.sessions.create();
-    const env = runtime.delivery.send(
+    const env = deliveryOwner(runtime).send(
       { from: s1.ref, to: s1.ref, kind: "notice", body: "before shutdown", idempotencyKey: "k-sd" },
       1_000,
     );
     await runtime.shutdown();
-    const restarted = await createRuntime({ app: APP, host, preset: "local-agent" });
+    const restarted = await openForInspection({ app: APP, host, preset: "local-agent" });
     try {
       expect(restarted.delivery.get(env.ref).body).toBe("before shutdown");
     } finally {
@@ -1066,7 +1069,7 @@ describe("P1-21 & P2-01 & P6-04..10 & P7-04..08: stdio MCP, resource-pages, back
     );
   });
 
-  it("background registry rejects ReDoS patterns and propagates concurrent flush errors", async () => {
+  it("background registry propagates worker timeouts and concurrent flush errors", async () => {
     let nextPutError: Error | undefined;
     const rows = new Map<string, StoredBackgroundTask>();
     const store: BackgroundRowStore = {
@@ -1087,10 +1090,11 @@ describe("P1-21 & P2-01 & P6-04..10 & P7-04..08: stdio MCP, resource-pages, back
       finishWait = resolve;
     });
     const reg = createBackgroundRegistry({
+      patterns: createPatternExecutor(1),
       host: {
         wait: () => waitPromise,
         read: async () => ({
-          stdout: "aaaaaaaaaaaaaaaaaaaaaaaa!",
+          stdout: "ready12ready23",
           stderr: "",
           cursor: 25,
           done: false,
@@ -1109,13 +1113,14 @@ describe("P1-21 & P2-01 & P6-04..10 & P7-04..08: stdio MCP, resource-pages, back
     await reg.flush();
 
     await expectAsyncErrorCode(
-      () => reg.wait({ ids: [task.id], until: "output", match: /(a+)+$/, timeoutMs: 100 }),
-      "TOOL_ARGUMENTS_INVALID",
+      () => reg.wait({ ids: [task.id], until: "output", match: /(?:ready\d+)+/, timeoutMs: 5000 }),
+      "TOOL_TIMEOUT",
     );
     await expectAsyncErrorCode(
-      () => reg.peek(task.id, 0, /(a|aa)+$/),
-      "TOOL_ARGUMENTS_INVALID",
+      () => reg.peek(task.id, 0, /ready/),
+      "TOOL_TIMEOUT",
     );
+    expect(reg.get(task.id)?.state).toBe("running");
 
     nextPutError = new Error("write boom");
     await reg.stop(task.id);
@@ -1154,12 +1159,14 @@ describe("P1-21 & P2-01 & P6-04..10 & P7-04..08: stdio MCP, resource-pages, back
     expect(outer.signal.aborted).toBe(false);
   });
 
-  it("isSafeRegexSource rejects catastrophic ReDoS patterns while accepting normal regexes", () => {
-    expect(isSafeRegexSource("(a+)+$")).toBe(false);
-    expect(isSafeRegexSource("(a|aa)+$")).toBe(false);
-    expect(isSafeRegexSource("(.*){2,5}")).toBe(false);
-    expect(isSafeRegexSource("READY:\\s+\\d+")).toBe(true);
-    expect(isSafeRegexSource("^Listening on http://127\\.0\\.0\\.1:\\d+$")).toBe(true);
+  it("log patterns execute on separate lines and report only the first match when requested", async () => {
+    const executor = createPatternExecutor(5_000);
+    const scan = executor.open(["READY:\\s+\\d+", "^Listening on http://127\\.0\\.0\\.1:\\d+$"], executor.signal);
+    try {
+      const text = "setting up\nListening on http://127.0.0.1:1234\nREADY: 1234";
+      expect(await scan.match(text, 1, 256)).toEqual([{ pattern: 1, line: 2, offset: 11, width: 34, text: "Listening on http://127.0.0.1:1234" }]);
+      expect(await scan.match("READY: 5678", 1, 0)).toEqual([{ pattern: 0, line: 1, offset: 0, width: 11, text: "" }]);
+    } finally { await executor.close(); }
   });
 
   it("watchSubagentAuthority skips terminal runs and cleans up on initial assertCurrent failure", async () => {
@@ -1201,7 +1208,7 @@ describe("P1-21 & P2-01 & P6-04..10 & P7-04..08: stdio MCP, resource-pages, back
 
   it("parkWaitingRuns refuses to park a run whose session-create descendant has an unknown write", async () => {
     const host = createMemoryHost();
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host,
       preset: "local-agent",
@@ -1218,7 +1225,7 @@ describe("P1-21 & P2-01 & P6-04..10 & P7-04..08: stdio MCP, resource-pages, back
         cancel: async () => undefined,
       };
       const clock = await runtime.readClock();
-      const openedPending = await runtime.effects.pendings.open(
+      const openedPending = await effectOwner(runtime).pendings.open(
         {
           kind: "text",
           why: "continue?",
@@ -1227,10 +1234,10 @@ describe("P1-21 & P2-01 & P6-04..10 & P7-04..08: stdio MCP, resource-pages, back
         },
         clock,
       );
-      void runtime.effects.pendings.whenSettled(openedPending.ref, clock).catch(() => undefined);
+      void effectOwner(runtime).pendings.whenSettled(openedPending.ref, clock).catch(() => undefined);
 
       // Prepare and dispatch a write effect on descendant session `child` whose executor reports unknown outcome.
-      const prepared = await runtime.effects.prepare(
+      const prepared = await effectOwner(runtime).prepare(
         {
           kind: "local_write",
           subject: { what: "path", segments: ["foo.txt"] },
@@ -1240,7 +1247,7 @@ describe("P1-21 & P2-01 & P6-04..10 & P7-04..08: stdio MCP, resource-pages, back
         },
         clock,
       );
-      await runtime.effects
+      await effectOwner(runtime)
         .dispatch(prepared.ref, {
           recheck: async () => true,
           run: async () => {
@@ -1253,7 +1260,7 @@ describe("P1-21 & P2-01 & P6-04..10 & P7-04..08: stdio MCP, resource-pages, back
         live: new Set([fakeRun]),
         liveRuns: new Map([[runRef.id, { session: root.ref.id, startedAtMs: 100 }]]),
         runSeals: new Map([[runRef.id, async () => undefined]]),
-        effects: runtime.effects,
+        effects: effectOwner(runtime),
         subagents: createSubagentRegistry({
           newId: () => "sa-1",
           now: async () => 1_000,
@@ -1261,6 +1268,7 @@ describe("P1-21 & P2-01 & P6-04..10 & P7-04..08: stdio MCP, resource-pages, back
         }),
         sessionTreeEdges: () => [{ session: child.ref, parentSession: root.ref }],
         background: createBackgroundRegistry({
+          patterns: createPatternExecutor(5000),
           host: {
             wait: async () => ({ exitCode: 0, cancelled: false, timedOut: false }),
             read: async () => ({ stdout: "", stderr: "", cursor: 0, done: true, exitCode: 0, truncated: false }),
@@ -1274,7 +1282,7 @@ describe("P1-21 & P2-01 & P6-04..10 & P7-04..08: stdio MCP, resource-pages, back
         ledgerFailures: [],
       });
       expect(parked).toEqual([]);
-      await runtime.effects.pendings.cancel(openedPending.ref);
+      await effectOwner(runtime).pendings.cancel(openedPending.ref);
     } finally {
       await runtime.shutdown();
     }
@@ -1453,7 +1461,7 @@ describe("P7-07 / P7-09 / P7-10 / P7-11 / P7-14: plugin, skill, character, scena
         },
       ],
     };
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       preset: "local-agent",

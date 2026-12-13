@@ -1,5 +1,5 @@
-import { createPrologueError, isPrologueError, stableStringify } from "../../kernel/core/index.js";
-import type { EffectProposal, Held } from "./chain.js";
+import { createPrologueError, isPrologueError, stableStringify, type ExactRef } from "../../kernel/core/index.js";
+import type { Effect, EffectProposal, Held } from "./chain.js";
 import type { HeldPending } from "./pending-state.js";
 import { stricter, type PolicyDecision, type PolicyOutcome } from "./rules.js";
 import type { StoredEffectRecord, StoredPolicy } from "./stored-policy.js";
@@ -31,7 +31,9 @@ export function assertMatchingCachedProposal(
 ): Held {
   const prev = entry.proposal;
   const sameShape =
-    prev.kind === proposal.kind &&
+    prev.kind === proposal.kind && prev.executor === proposal.executor &&
+    (prev.executor !== "app" || (prev.summary === proposal.summary && prev.approvalTtlMs === proposal.approvalTtlMs
+      && stableStringify(prev.reviewRef ?? null) === stableStringify(proposal.reviewRef ?? null))) &&
     stableStringify(prev.subject) === stableStringify(proposal.subject) &&
     prev.escalation === proposal.escalation &&
     stableStringify(prev.grants ?? null) === stableStringify(proposal.grants ?? null);
@@ -97,7 +99,7 @@ export function createEffectPersistence(input: {
     if (input.store === undefined) return;
     try {
       await input.store.commit({
-        beforeCommit,
+        ...(assertCurrent && { beforeCommit }),
         ...(batch.effects === undefined ? {} : { effects: batch.effects.map((one) => input.snapshot(one.id, one.entry)) }),
         ...(batch.pendings === undefined ? {} : { pendings: batch.pendings }),
       });
@@ -114,4 +116,60 @@ export function createEffectPersistence(input: {
       throw failure;
     }
   };
+}
+
+/** A private publisher supplied by the domain that owns the immutable material. */
+export interface ReviewMaterial {
+  readonly retainAllowed: boolean;
+  publish(): Promise<ExactRef<"resource">>;
+  readonly discard: ((ref: ExactRef<"resource">) => Promise<void>) | undefined;
+}
+
+interface Publication {
+  readonly ready: Promise<ExactRef<"resource">>;
+  readers: number;
+  retained: boolean;
+}
+
+/** Resource I/O never holds the policy writer. Only an unbound, unshared, known orphan can be discarded. */
+export class ReviewPublications {
+  private readonly publishing = new Map<string, Publication>();
+  private readonly uncertain = new Set<string>();
+
+  async prepare(
+    proposal: EffectProposal,
+    review: ReviewMaterial,
+    enqueue: <T>(work: () => Promise<T>) => Promise<T>,
+    attempt: (ref?: ExactRef<"resource">) => Promise<Effect | undefined>,
+  ): Promise<Effect> {
+    const key = JSON.stringify([proposal.origin?.session, proposal.origin?.run, proposal.inputFingerprint]);
+    const commit = (ref?: ExactRef<"resource">) => enqueue(async () => {
+      if (this.uncertain.has(key)) {
+        throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "Reopen the original policy store before preparing this operation again.");
+      }
+      try { return await attempt(ref); }
+      catch (error) {
+        if (isUncertainPolicyCommit(error)) this.uncertain.add(key);
+        throw error;
+      }
+    });
+    const existing = await commit();
+    if (existing) return existing;
+    const work = this.publishing.get(key) ?? { ready: review.publish(), readers: 0, retained: false };
+    this.publishing.set(key, work);
+    work.readers++;
+    let ref: ExactRef<"resource"> | undefined;
+    try {
+      ref = await work.ready;
+      const result = await commit(ref);
+      if (!result) throw createPrologueError("EFFECT_NOT_AUTHORIZED", "Required review material was not published.");
+      if (result.proposal.reviewRef?.id === ref.id) work.retained = true;
+      return result;
+    } finally {
+      if (--work.readers === 0) {
+        this.publishing.delete(key);
+        if (ref && !work.retained && !this.uncertain.has(key)) await review.discard?.(ref);
+      }
+    }
+  }
 }

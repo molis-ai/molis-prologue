@@ -1,3 +1,4 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,7 +6,6 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createAuditProjection,
   createEvidenceLedger,
-  createRuntime,
   type ModelEvent,
   type PolicyRule,
   type PrologueError,
@@ -119,7 +119,7 @@ describe("P0-08: 脱敏统一收口（data-source / ui-control / observability�
   });
 
   it("runMutation 构造 EFFECT_RECONCILE_REQUIRED 前先脱敏，链上错误不泄密", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       rules: [{ source: "user", effect: "allow", kinds: ["external_send"] }],
@@ -142,7 +142,7 @@ describe("P0-08: 脱敏统一收口（data-source / ui-control / observability�
       );
       const snapshot = await registry.inspect({ ref: source.ref });
       const now = await runtime.readClock();
-      const deps = { registry, chain: runtime.effects, store: runtime.resources };
+      const deps = { registry, chain: effectOwner(runtime), store: runtime.resources };
       const proposal = await prepareMutation(
         deps,
         {
@@ -216,7 +216,7 @@ describe("P0-09: ui-control performSurface modelImage 走截图脱敏与体积�
   }
 
   it("默认 redact 且未装脱敏器时丢弃 modelImage（零裸像素回传），动作本身仍完成", async () => {
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), rules: ALLOW_SURFACE });
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost(), rules: ALLOW_SURFACE });
     try {
       const target = runtime.surfaces.attach(desktopWithImage(PNG));
       const now = await runtime.readClock();
@@ -240,7 +240,7 @@ describe("P0-09: ui-control performSurface modelImage 走截图脱敏与体积�
     const redactedPng = Uint8Array.from([...PNG, 9, 9]);
     let calls = 0;
     let shouldThrow = false;
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       rules: ALLOW_SURFACE,
@@ -289,14 +289,14 @@ describe("P0-09: ui-control performSurface modelImage 走截图脱敏与体积�
     expectSyncErrorCode(() => Reflect.apply(actPicture, undefined, [null]), "RESOURCE_PARSE_FAILED");
     const huge = new Uint8Array(256);
     huge.set(PNG);
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       rules: ALLOW_SURFACE,
       surfaces: {
         screenshots: "allow-raw",
-        limits: { observationTtlMs: 30_000, maxObservationBytes: 64 },
       },
+      config: { "ui-control": { observationTtlMs: 30_000, maxObservationBytes: 64 } },
     });
     try {
       const target = runtime.surfaces.attach(desktopWithImage(huge));
@@ -321,7 +321,7 @@ describe("P0-09: ui-control performSurface modelImage 走截图脱敏与体积�
 describe("P0-10: ui-control upload/download 路径段规范化与防绕过", () => {
   it("拒绝含分隔符、空段、`.`、`..`、NUL 的路径段，拦截大小写与 /private/etc/shadow 变体，且防御准备后原数组被篡改", async () => {
     const seenActions: UiAction[] = [];
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), rules: ALLOW_SURFACE });
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost(), rules: ALLOW_SURFACE });
     try {
       const target = runtime.surfaces.attach({
         kind: "browser",
@@ -574,16 +574,25 @@ describe("P1-22: artifact / memory / app-data portability 修复", () => {
       async put(entry: { readonly id: string; readonly value: StoredArtifact }) {
         if (putDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, putDelayMs));
         persisted.set(entry.id, entry.value);
+        return { at: entry.value.version };
+      },
+      async get(_scope: object, id: string) {
+        const value = persisted.get(id);
+        return value && { id, value, at: value.version, shape: 1, version: 1 };
+      },
+      async identity(_scope: object, id: string) {
+        const value = persisted.get(id);
+        return value && { at: value.version, tombstoned: false };
       },
       async list() {
-        return [...persisted.values()].map((value) => ({ value }));
+        return [...persisted.values()].map(value => ({ id: value.id, value, at: value.version, shape: 1, version: 1 }));
       },
       async purge(_scope: { readonly kind: "global" }, id: string) {
         persisted.delete(id);
       },
     };
     let seq = 0;
-    const reg = createArtifactRegistry({ newId: () => `art-${++seq}`, store });
+    const reg = createArtifactRegistry({ newId: () => `art-${++seq}`, now: async () => 0, store }).app;
 
     // 候选改过再晋升 -> previous 清空，revert 绝不能把 published 退回 candidate
     putDelayMs = 0;
@@ -605,21 +614,21 @@ describe("P1-22: artifact / memory / app-data portability 修复", () => {
     // hydrate 坏行隔离 + 清理已删除陈旧项
     const badListStore = {
       ...store,
-      async list(): Promise<readonly { readonly value: StoredArtifact }[]> {
+      async list() {
         const corruptRows: { readonly value: StoredArtifact }[] = JSON.parse(
           '[{"value":null},{"value":{"id":"corrupt","state":"bogus"}}]',
         );
         return [
-          ...corruptRows,
-          ...[...persisted.values()].map((value) => ({ value })),
+          ...corruptRows.map(row => ({ ...row, id: "corrupt", at: 1, version: 1, shape: 1 })),
+          ...await store.list(),
         ];
       },
     };
-    const reg2 = createArtifactRegistry({ newId: () => `art2-${++seq}`, store: badListStore });
+    const reg2 = createArtifactRegistry({ newId: () => `art2-${++seq}`, now: async () => 0, store: badListStore });
     await reg2.hydrate();
-    expect(reg2.get(cand.ref)?.state).toBe("published");
-    expect(reg2.get(cand2.ref)?.state).toBe("published");
-    expect(reg2.list()).toHaveLength(2);
+    expect(reg2.app.get(cand.ref)?.state).toBe("published");
+    expect(reg2.app.get(cand2.ref)?.state).toBe("published");
+    expect(reg2.app.list()).toHaveLength(2);
   });
 
   it("memory: management.page 与 recall 遇到坏行同步标记 unreadable，不让旧缓存顶替损坏行", async () => {
@@ -808,7 +817,7 @@ describe("P1-23: data-source SQL 分类器与 ui-control observe/prepare 效应�
     expect(() => assertReadOnlyStatement("SELECT into_time FROM orders")).not.toThrow();
 
     // 4. createBodyShape (经 prepareMutation 验证)
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost() });
     try {
       let next = 0;
       const registry = createDataSourceRegistry(() => `ds-${++next}`);
@@ -825,7 +834,7 @@ describe("P1-23: data-source SQL 分类器与 ui-control observe/prepare 效应�
       );
       const snap = await registry.inspect({ ref: source.ref });
       const now = await runtime.readClock();
-      const deps = { registry, chain: runtime.effects, store: runtime.resources };
+      const deps = { registry, chain: effectOwner(runtime), store: runtime.resources };
 
       const benignTable = await prepareMutation(
         deps,
@@ -885,7 +894,7 @@ describe("P1-23: data-source SQL 分类器与 ui-control observe/prepare 效应�
   });
 
   it("ui-control: observeSurface 审批挂起时 detach() 取消效应；prepareSurface 所有者审批/时钟异常退出取消效应", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       rules: [{ source: "user", effect: "ask", match: { what: "surface" } }],
@@ -944,7 +953,7 @@ describe("P1-23: data-source SQL 分类器与 ui-control observe/prepare 效应�
       await observeCall;
 
       // 2. prepareSurface 所有者 gate.awaitApproval 异步拒绝 / clockMs 抛错 -> 自动取消效应不泄漏
-      const runtime2 = await createRuntime({
+      const runtime2 = await openForInspection({
         app: APP,
         host: createMemoryHost(),
         rules: [
@@ -1385,7 +1394,7 @@ describe("R2 精修回归：observability / data-source / memory / app-data / ui
   });
 
   it("#3 data-source createBodyShape: 拦嵌套 EXECUTE/DO 与 MySQL 含点/连字符 DEFINER，放行 DEFAULT 字面量与含数字标识符", async () => {
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost() });
     try {
       let next = 0;
       const registry = createDataSourceRegistry(() => `ds-r2-${++next}`);
@@ -1405,7 +1414,7 @@ describe("R2 精修回归：observability / data-source / memory / app-data / ui
       const pg = await makeSource("pg-r2", "postgres");
       const mysql = await makeSource("mysql-r2", "mysql");
       const now = await runtime.readClock();
-      const deps = { registry, chain: runtime.effects, store: runtime.resources };
+      const deps = { registry, chain: effectOwner(runtime), store: runtime.resources };
 
       // 安全绕过 1：Postgres 动态 SQL（EXECUTE '...' / EXECUTE $q$...$q$ / 拼接 / format）与嵌套 DO $$...$$ 必判 destructive
       for (const stmt of [
@@ -1604,7 +1613,7 @@ describe("R2 精修回归：observability / data-source / memory / app-data / ui
 
   it("#7 #8 ui-control: observeSurface 回读 askedRef 不盲信回调返回值；prepareSurface 深快照冻结全部 UiAction 分支", async () => {
     // #7: observeSurface awaitApproval 伪造/调包返回另一笔已授权 Effect，必拒且清理 askedRef、零抓拍
-    const runtimeObs = await createRuntime({
+    const runtimeObs = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       rules: [
@@ -1627,7 +1636,7 @@ describe("R2 精修回归：observability / data-source / memory / app-data / ui
         readiness: async () => "ready",
       });
       const now = await runtimeObs.readClock();
-      const decoy = await runtimeObs.effects.prepare(
+      const decoy = await effectOwner(runtimeObs).prepare(
         { kind: "read", subject: { what: "other", label: "decoy:x" }, summary: "decoy", inputFingerprint: "decoy-1" },
         now,
       );
@@ -1660,7 +1669,7 @@ describe("R2 精修回归：observability / data-source / memory / app-data / ui
     }
 
     // #8: prepareSurface 对 navigate / app / menu / key / text 深快照冻结，准备后原地改参不影响 perform
-    const runtimeAct = await createRuntime({ app: APP, host: createMemoryHost(), rules: ALLOW_SURFACE });
+    const runtimeAct = await openForInspection({ app: APP, host: createMemoryHost(), rules: ALLOW_SURFACE });
     try {
       const seenBrowser: UiAction[] = [];
       const browserTarget = runtimeAct.surfaces.attach({

@@ -1,6 +1,6 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
 import {
-  createRuntime,
   createPrologueError,
   type InputQuestion,
   type PrologueError,
@@ -226,7 +226,7 @@ describe("Pending: 真等、持久答案、提交后才醒", () => {
 
 describe("公开 Runner：真等且能取消", () => {
   async function ready() {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({ files: { "a.ts": "export const a = 1;\n" } }),
       preset: "local-agent",
@@ -273,11 +273,7 @@ describe("公开 Runner：真等且能取消", () => {
     expect(runtime.effects.pendings.hasLiveWaiter(question!.pendingRef)).toBe(true);
     expect(runtime.effects.openEffects()).toEqual([]);
 
-    await runtime.effects.pendings.answer(
-      question!.pendingRef,
-      { kind: "text", text: "blue" },
-      await runtime.readClock(),
-    );
+    await runtime.effects.answer(question!.pendingRef, { kind: "text", text: "blue" });
     const observed = await result;
     // 第四刀：结果多带问题编号，模型才能在处理说明里指向它；答上了的题，键叫 answered（BL-176）。
     expect(JSON.parse(observed.text)).toEqual({ kind: "text", value: "blue", answered: question!.pendingRef.id });
@@ -324,27 +320,19 @@ describe("公开 Runner：真等且能取消", () => {
     expect(
       (
         await failure(() =>
-          runtime.effects.pendings.answer(
-            question!.pendingRef,
-            { kind: "questionnaire", answers: [{ question: 0, indexes: [0] }] },
-            now,
-          ),
+          runtime.effects.answer(question!.pendingRef, { kind: "questionnaire", answers: [{ question: 0, indexes: [0] }] }),
         )
       ).code,
     ).toBe("PENDING_KIND_MISMATCH");
     expect(runtime.effects.pendings.get(question!.pendingRef)?.state).toBe("open");
 
-    const outcome = await runtime.effects.pendings.answer(
-      question!.pendingRef,
-      {
+    const outcome = await runtime.effects.answer(question!.pendingRef, {
         kind: "questionnaire",
         answers: [
           { question: 0, indexes: [1] },
           { question: 1, indexes: [0, 2], other: "live suite" },
         ],
-      },
-      now,
-    );
+      });
     expect(outcome.authorized).toBe(false);
     expect(outcome.picked?.[0]).toEqual({ question: 0, labels: ["tool"], other: undefined });
     expect(outcome.picked?.[1]?.labels).toEqual(["types", "lint"]);
@@ -388,7 +376,7 @@ describe("公开 Runner：真等且能取消", () => {
     expect(
       (
         await failure(() =>
-          runtime.effects.pendings.answer(question!.pendingRef, { kind: "text", text: "late" }, lateNow),
+          runtime.effects.answer(question!.pendingRef, { kind: "text", text: "late" }),
         )
       ).code,
     ).toBe("PENDING_ALREADY_SETTLED");
@@ -424,7 +412,7 @@ describe("公开 Runner：真等且能取消", () => {
   });
 
   it("deny 规则挡住 ask-user，不造虚构 Effect", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({ files: { "a.ts": "x\n" } }),
       preset: "local-agent",
@@ -464,7 +452,7 @@ describe("公开 Runner：真等且能取消", () => {
 
 describe("AskUser 调用边界：钩子、复核、同名自定义", () => {
   async function ready(effect: "allow" | "ask" | "deny" = "allow") {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({ files: { "a.ts": "export const a = 1;\n" } }),
       preset: "local-agent",
@@ -594,11 +582,7 @@ describe("AskUser 调用边界：钩子、复核、同名自定义", () => {
     expect(opened?.state).toBe("open");
     expect(opened?.why).toBe("Rewritten question.");
     expect(runtime.effects.openEffects()).toEqual([]);
-    await runtime.effects.pendings.answer(
-      question!.pendingRef,
-      { kind: "text", text: "from-rewrite" },
-      await runtime.readClock(),
-    );
+    await runtime.effects.answer(question!.pendingRef, { kind: "text", text: "from-rewrite" });
     expect(JSON.parse((await result).text)).toEqual({ kind: "text", value: "from-rewrite", answered: expect.any(String) });
     await runtime.shutdown();
   });
@@ -617,7 +601,7 @@ describe("AskUser 调用边界：钩子、复核、同名自定义", () => {
     await waitFor(() => question !== undefined);
     expect(counted.calls()).toBe(1);
     expect(runtime.effects.openEffects()).toEqual([]);
-    await runtime.effects.pendings.answer(question!.pendingRef, { kind: "text", text: "ok" }, await runtime.readClock());
+    await runtime.effects.answer(question!.pendingRef, { kind: "text", text: "ok" });
     await result;
     await runtime.shutdown();
   });
@@ -726,17 +710,13 @@ describe("AskUser 调用边界：钩子、复核、同名自定义", () => {
     expect(sawApproval).toBe(false);
     expect(question?.kind).toBe("text");
     expect(runtime.effects.openEffects()).toEqual([]);
-    await runtime.effects.pendings.answer(
-      question!.pendingRef,
-      { kind: "text", text: "keep-asking" },
-      await runtime.readClock(),
-    );
+    await runtime.effects.answer(question!.pendingRef, { kind: "text", text: "keep-asking" });
     expect(JSON.parse((await result).text)).toEqual({ kind: "text", value: "keep-asking", answered: expect.any(String) });
     await runtime.shutdown();
   });
 
   it("主人过门的执行器仍自己送进链，经纪人层没意见", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({ files: { "a.ts": "x\n" } }),
       preset: "local-agent",
@@ -759,7 +739,7 @@ describe("AskUser 调用边界：钩子、复核、同名自定义", () => {
     const run: ToolRunner = async ({ gate }: Parameters<ToolRunner>[0]) => {
         gated = gate !== undefined;
         const now = await runtime.readClock();
-        const effect = await runtime.effects.prepare(
+        const effect = await effectOwner(runtime).prepare(
           {
             kind: "local_write",
             subject: { what: "path", segments: ["a.ts"] },
@@ -770,7 +750,7 @@ describe("AskUser 调用边界：钩子、复核、同名自定义", () => {
           now,
           gate?.restrict,
         );
-        await runtime.effects.dispatch(effect.ref, { recheck: () => true, run: async () => undefined });
+        await effectOwner(runtime).dispatch(effect.ref, { recheck: () => true, run: async () => undefined });
         return "owned";
       };
     const observed = await runtime.createToolInvoker().invoke({

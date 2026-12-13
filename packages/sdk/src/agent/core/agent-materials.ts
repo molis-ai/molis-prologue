@@ -1,5 +1,5 @@
 import { createPrologueError, type ClockReading } from "../../kernel/core/index.js";
-import { inboundHoldSpans, untrustedTextEnd, type ContextPack } from "../../context/core/index.js";
+import { contextItemMessageText, createConservativeCounter, inboundHoldSpans, includeSplitWarnings, untrustedTextEnd, type ContextPack } from "../../context/core/index.js";
 import type { ResourceBinding } from "../../model/core/index.js";
 import { readAllBytes, type ResourceStore } from "../../resource/core/index.js";
 
@@ -7,33 +7,54 @@ function textMaterialOrigin(ref: { readonly id: string; readonly revision: numbe
   return `resource:${ref.id}@${ref.revision}`;
 }
 
+export interface FrozenTextMaterial {
+  readonly text: string;
+  readonly origin: string;
+  readonly required: true;
+  readonly crossingRules?: readonly string[];
+}
+
 /**
  * 一份挂载文本切成几段进包。**不截、不拒**：App 声明了单条不可信内容上限（`config.context.maxUntrustedChars`）
  * 就切成每段不超过它的几段，没声明就整份一段；放不放得下由窗口说了算（必需项放不下整包失败、零出网）。一段放得下就一段、出处不变；
  * 多段时出处是 `resource:<id>@<rev>#<第几段>/<共几段>`。不劈开代理对。
  *
- * 切之前先对整段做入站筛选（`inboundHoldSpans`），切点挪到命中之前：一句可疑的话不会被切成两半、两边都漏筛。
+ * 整段筛查。能容纳整句时移动切点，放不下时把提示留在起始段。
  */
-function textMaterialParts(text: string, origin: string, maxChars: number | undefined): readonly { readonly text: string; readonly origin: string }[] {
-  if (maxChars === undefined || text.length <= maxChars) return [{ text, origin }];
+function textMaterialParts(text: string, origin: string, maxChars: number | undefined, budget?: { remaining: number }): readonly FrozenTextMaterial[] {
+  if (maxChars === undefined || text.length <= maxChars) return [Object.freeze({ text, origin, required: true })];
   const step = Math.max(1, Math.floor(maxChars));
-  const holds = inboundHoldSpans(text);
-  const parts: string[] = [];
-  for (let start = 0; start < text.length;) {
-    let end = untrustedTextEnd(text, start, step);
-    for (let moved = true; moved;) {
-      moved = false;
-      for (const hold of holds) {
-        if (hold.start > start && hold.start < end && hold.end > end) {
-          end = hold.start;
-          moved = true;
-        }
-      }
+  // Even an empty part needs its data envelope. Only the built-in pack + counter guarantee this lower bound.
+  const minimum = budget === undefined ? 0 : createConservativeCounter().count(
+    contextItemMessageText({ source: "source-hit", trust: "data", origin, text: "" })).tokens;
+  const checkFit = (count: number) => {
+    if (budget && count * minimum > budget.remaining) {
+      throw createPrologueError("CONTEXT_BUDGET_EXCEEDED", "Required text envelopes alone exceed this Run's context window.");
     }
-    parts.push(text.slice(start, end));
+  };
+  checkFit(Math.ceil(text.length / Math.max(2, step)));
+  const holds = inboundHoldSpans(text);
+  const parts: { text: string; crossingRules?: readonly string[] }[] = [];
+  let cursor = 0;
+  for (let start = 0; start < text.length;) {
+    checkFit(parts.length + 1);
+    let end = untrustedTextEnd(text, start, step);
+    let until = cursor;
+    while (until < holds.length && holds[until]!.start < end) {
+      const hit = holds[until]!;
+      if (hit.start > start && hit.end > end) { end = hit.start; break; }
+      until++;
+    }
+    const rules = [];
+    while (cursor < until) {
+      const hit = holds[cursor++]!;
+      if (hit.end > end) rules.push(hit.rule);
+    }
+    parts.push({ text: text.slice(start, end), ...(rules.length ? { crossingRules: Object.freeze(rules) } : {}) });
     start = end;
   }
-  return parts.map((part, index) => ({ text: part, origin: `${origin}#${String(index + 1)}/${String(parts.length)}` }));
+  if (budget) budget.remaining -= minimum * parts.length;
+  return parts.map((part, index) => Object.freeze({ ...part, required: true as const, origin: `${origin}#${index + 1}/${parts.length}` }));
 }
 
 function sameResourceRef(
@@ -108,10 +129,11 @@ export async function readFrozenTextMaterials(input: {
   readonly bindings: readonly ResourceBinding[];
   readonly maxItems: number;
   readonly resourceMaxBytes: number;
+  readonly defaultWindowTokens?: number;
   /** App 声明的单条不可信内容上限；长文按它切段。没有就整份一段。 */
   readonly maxUntrustedChars?: number;
   readonly now: () => Promise<ClockReading>;
-}): Promise<readonly { readonly text: string; readonly origin: string; readonly required: true }[]> {
+}): Promise<readonly FrozenTextMaterial[]> {
   if (input.bindings.length === 0) {
     return [];
   }
@@ -122,7 +144,8 @@ export async function readFrozenTextMaterials(input: {
     );
   }
   const maxBytes = input.resourceMaxBytes;
-  const out: { readonly text: string; readonly origin: string; readonly required: true }[] = [];
+  const budget = input.defaultWindowTokens === undefined ? undefined : { remaining: input.defaultWindowTokens };
+  const out: FrozenTextMaterial[] = [];
   for (const binding of input.bindings) {
     assertAvailability(input.store, binding, (await input.now()).wallTimeMs);
     const before = inspectExact(input.store, binding);
@@ -130,8 +153,8 @@ export async function readFrozenTextMaterials(input: {
     const bytes = await readAllBytes(input.store, binding.ref, maxBytes);
     assertAvailability(input.store, binding, (await input.now()).wallTimeMs);
     inspectExact(input.store, binding);
-    for (const part of textMaterialParts(decodeUtf8(bytes), textMaterialOrigin(binding.ref), input.maxUntrustedChars)) {
-      out.push({ ...part, required: true });
+    for (const part of textMaterialParts(decodeUtf8(bytes), textMaterialOrigin(binding.ref), input.maxUntrustedChars, budget)) {
+      out.push(part);
     }
   }
   return out;
@@ -154,22 +177,25 @@ export function revalidateTextResourceBindings(
  * 装配边界：每段必需文本资料都得以**数据**身份、必需项出现在返回的包里。换掉的打包器不能静默丢掉它们，
  * 也不能把它们提成指令；正文怎么装（分块、摘要）归打包器，这里只核出处。
  */
-export function assertRequiredTextMaterialsPacked(
-  pack: ContextPack,
-  materials: readonly { readonly origin: string }[],
-): void {
+export function verifyRequiredTextMaterials(pack: ContextPack, materials: readonly FrozenTextMaterial[]): ContextPack {
+  if (materials.length === 0) return pack;
+  const byOrigin = new Map<string, number>();
+  for (const [index, item] of pack.items.entries()) if (!byOrigin.has(item.origin)) byOrigin.set(item.origin, index);
+  let updated: ContextPack["items"][number][] | undefined;
   for (const material of materials) {
-    const item = pack.items.find((one) => one.origin === material.origin);
-    if (
-      item === undefined ||
-      item.source !== "source-hit" ||
-      item.trust !== "data" ||
-      item.required !== true
-    ) {
+    const index = byOrigin.get(material.origin);
+    const item = index === undefined ? undefined : pack.items[index];
+    if (index === undefined || item?.source !== "source-hit" || item.trust !== "data" || item.required !== true) {
       throw createPrologueError(
         "CONTEXT_BUDGET_EXCEEDED",
         "Required text material did not enter the context pack; nothing was sent.",
       );
     }
+    if (material.crossingRules) {
+      updated ??= [...pack.items];
+      updated[index] = Object.freeze({ ...item, screening: includeSplitWarnings(item.screening, material.text, material.crossingRules) });
+    }
   }
+  if (!updated) return pack;
+  return Object.freeze({ ...pack, items: Object.freeze(updated), flagged: Object.freeze(updated.filter(item => item.screening?.verdict === "hold")) });
 }

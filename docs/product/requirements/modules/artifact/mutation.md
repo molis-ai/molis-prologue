@@ -38,3 +38,6 @@
 ## 怎样才算这块可用
 
 一步改标题可直接提交，条件写对不上零写入。走预览的，确认后才变更；拒绝则不改正式资产；过期预览不能拿来真改。
+
+
+应用调用 await runtime.artifacts.preview({ref, title, ttlMs})，确认时把同一预览交给 await runtime.artifacts.commit(preview)。有效期由 Host 时钟判定，等待授权后再次核对。快照不能改写原资产，其他 Runtime 的预览不可混用。需要不经预览直接修改的应用仍可调用 update。重开后重新预览，未确认预览不落盘。

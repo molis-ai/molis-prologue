@@ -51,10 +51,9 @@ if (mode === "pending") {
   const root = (await runtime.workspace.authorize({ path: join(temp, "project") })).ref;
   const mutator = runtime.createMutator({ rootRef: root, sessionId: session.ref.id, mode: "build" });
   const approve = async (effect) => {
-    await runtime.effects.pendings.answer(
+    await runtime.effects.answer(
       effect.pending.ref,
       { kind: "effect-approval", answer: "allow" },
-      await runtime.readClock(),
     );
     return runtime.effects.get(effect.ref);
   };

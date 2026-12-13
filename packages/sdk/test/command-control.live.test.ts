@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { boardOf } from "./support/boards.js";
 import { createNodeHost } from "../src/node.js";
 import {
   createRuntime,
@@ -10,6 +11,7 @@ import {
   type ModelEvent,
   type PrologueError,
   type PrologueHost,
+  type Run,
   type Runtime,
   type WorkspaceCommandRecord,
 } from "../src/index.js";
@@ -176,6 +178,63 @@ async function waitForApproval(run: { subscribe: (fn: (event: ModelEvent) => voi
 }
 
 describe("真实 Node Host 上的命令审查、身份、取消与输出", () => {
+  it.each(["stop", "cancel", "answer-in-flight"] as const)("BL-031 %s 未派出就停止，保留一次取消回执，重启后不接受迟到批准", async how => {
+    const host = withScriptedModel(createNodeHost({ storageRoot: store }), [
+      callTool("write-by-command", "run-command", { executable: "node", argv: ["-e", "require('fs').writeFileSync('not-sent.txt', 'sent')"] }),
+      say("a different session"),
+    ]);
+    const runtime = await createRuntime({
+      app: APP, host, preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "ask", kinds: ["exec", "external_send"] }],
+    });
+    try {
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+      const grant = await runtime.workspace.authorize({ path: project });
+      const launch = async (key: string) => runtime.startAgentRun({
+        session: await runtime.sessions.create(), rootRef: grant.ref,
+        start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages",
+          model: "primary", credentialRef: cred.ref, messages: [{ role: "user", text: "run" }] },
+        agent: { idempotencyKey: key, mode: "build" },
+      });
+      const terminal = (run: Run) => new Promise<string>(resolve => run.subscribe(event => {
+        if (["cancelled", "failed", "completed"].includes(event.type)) resolve(event.type);
+      }));
+      const { run, control } = await launch("blocked");
+      const { seen, event } = await waitForApproval(run);
+      const other = await launch("independent");
+      const at = await runtime.readClock();
+      const allow = (by: Runtime) => by.effects.answer(event.pendingRef, { kind: "effect-approval", answer: "allow" });
+      const racing = how === "answer-in-flight" ? allow(runtime).catch((error: unknown) => error) : undefined;
+      if (how === "cancel") await run.cancel();
+      else control.stop("cancelled");
+      await racing;
+      expect(await terminal(run)).toBe("cancelled");
+      expect(await terminal(other.run)).toBe("completed");
+      expect(seen.filter(e => e.type === "tool-result")).toMatchObject([{ name: "run-command", callId: "write-by-command",
+        outcome: "failed", errorCode: "CANCELLED" }]);
+      expect(runtime.effects.get(event.effectRef)?.state).toBe("cancelled");
+      expect((await runtime.effects.inspectDispatch(event.effectRef)).state).toBe("not-dispatched");
+      await expect(allow(runtime)).rejects.toMatchObject({ code: "PENDING_ALREADY_SETTLED" });
+      expect(host.dispatches).toEqual([]);
+      expect(existsSync(join(project, "not-sent.txt"))).toBe(false);
+      await runtime.shutdown();
+      const actual = createNodeHost({ storageRoot: store });
+      const reopened = await createRuntime({ app: APP, host: actual, preset: "local-agent" });
+      try {
+        expect(await reopened.restorePendings()).toEqual([]);
+        const stored = (await reopened.effects.readRecovery()).effects.find(e => e.ref.id === event.effectRef.id);
+        expect(stored?.state).toBe("cancelled");
+        expect((await actual.inspectDispatch({ fingerprint: APP.appId + "~" + stored!.proposal.inputFingerprint })).state).toBe("not-dispatched");
+        await expect(allow(reopened)).rejects.toMatchObject({ code: "PENDING_ALREADY_SETTLED" });
+        expect(existsSync(join(project, "not-sent.txt"))).toBe(false);
+      } finally {
+        await reopened.shutdown();
+      }
+    } finally {
+      await runtime.shutdown();
+    }
+  });
+
   it("审查字段对照实际 Host 派出；未批准零派出", async () => {
     writeFileSync(join(project, "ok.txt"), "n=0\n");
     const host = withScriptedModel(createNodeHost({ storageRoot: store }), [
@@ -416,7 +475,7 @@ writeFileSync('late.txt', '1');
     );
     const runtime = await createRuntime({
       app: APP,
-      host: createNodeHost({ storageRoot: store }),
+      host: createNodeHost({ storageRoot: store, foregroundOutputBytes: 64 * 1024 }),
       preset: "local-agent",
       posture: { sandbox: "workspace-write" },
       rules: [{ source: "user", effect: "allow", kinds: ["exec", "external_send"] }],
@@ -572,10 +631,60 @@ child.unref();
 });
 
 
+it("任务格只挂自己真实执行过的文件和命令指针，重建后仍可从原回执核对", async () => {
+  const host = withScriptedModel(createNodeHost({ storageRoot: store }), [
+    callTool("file", "write", { path: "output.txt", text: "original-material" }),
+    callTool("check", "run-command", { executable: "node", argv: ["-e", "console.log(require('fs').readFileSync('output.txt','utf8'))"] }),
+    say("done"),
+  ]);
+  const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true },
+    posture: { sandbox: "workspace-write" }, rules: [
+      { source: "user", effect: "allow", kinds: ["exec", "external_send", "local_write"] },
+      { source: "user", effect: "allow", match: { what: "tool" } },
+    ] });
+  const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+  const grant = await runtime.workspace.authorize({ path: project });
+  const session = await runtime.sessions.create();
+  const board = await boardOf(runtime.boards, { nodes: [
+    { id: "root", title: "Review output", dependsOn: [], onFailure: "block-for-human", assignee: session.ref },
+  ] });
+  const { run } = await runtime.startAgentRun({ session, rootRef: grant.ref, collaboration: { board: board.ref.id, node: "root" },
+    start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
+      credentialRef: cred.ref, messages: [{ role: "user", text: "write and check" }] },
+    agent: { idempotencyKey: "board-receipt", mode: "build" } });
+  const seen: ModelEvent[] = [];
+  await new Promise<void>(resolve => run.subscribe(event => {
+    seen.push(event);
+    if (["completed", "failed", "cancelled"].includes(event.type)) resolve();
+  }));
+  expect(seen.at(-1)?.type).toBe("completed");
+  expect(readFileSync(join(project, "output.txt"), "utf8")).toBe("original-material");
+  const attempt = (rt: Runtime) => rt.boards.get(board.ref).nodes[0]!.attempts[0]!;
+  for (const end = Date.now() + WAIT_MS; attempt(runtime).state === "running" && Date.now() < end;) await sleep(10);
+  expect(attempt(runtime)).toMatchObject({ run: run.ref, state: "settled" });
+  const saved = attempt(runtime).receipts;
+  const command = seen.find(event => event.type === "command-receipt");
+  expect(command).toBeDefined();
+  expect(saved).toEqual([
+    { kind: "file", effectRef: expect.objectContaining({ kind: "effect" }), checkpointId: expect.any(String) },
+    { kind: "command", commandId: command!.commandId, effectRef: command!.effectRef, receiptRef: command!.receiptRef },
+  ]);
+  expect(JSON.stringify(saved)).not.toMatch(/original-material|output\.txt/);
+  expect(() => Object.assign(saved![0]!, { checkpointId: "fake" })).toThrow();
+  await runtime.shutdown();
+  const second = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: store }), preset: "local-agent" });
+  expect(attempt(second).receipts).toEqual(saved);
+  const record = JSON.parse(await publishedText(second, command!.receiptRef)) as WorkspaceCommandRecord;
+  expect(record.receipt.stdout).toContain("original-material");
+  expect(record.receipt.effectRef).toEqual(command!.effectRef);
+  await second.shutdown();
+}, 20_000);
+
 describe("命令实际回执的公开持久消费", () => {
   it.each([0, 7, "cancel"] as const)("%s：原资源与事件在重建后仍可核对，零重新派出", async (exit) => {
     writeFileSync(join(project, "receipt.mjs"), exit === "cancel"
       ? "import {writeFileSync} from 'node:fs'; console.log('before-stop'); writeFileSync('ready','yes'); await new Promise(r=>setTimeout(r,10000));"
+      : exit === 0 ? "console.log('OUT-0' + 'a'.repeat(100000) + 'MIDDLE-OUTPUT' + '汉'.repeat(50000));console.error('ERR-0');"
       : `console.log('OUT-${exit}'); console.error('ERR-${exit}'); process.exit(${exit});`);
     const host = withScriptedModel(createNodeHost({ storageRoot: store }), [
       callTool("receipt-call", "run-command", { executable: "node", argv: ["receipt.mjs"] }), say("done"),
@@ -615,6 +724,14 @@ describe("命令实际回执的公开持久消费", () => {
     if (exit !== "cancel") {
       expect(record.receipt.exitCode).toBe(exit);
       expect(record.receipt.stdout).toContain(`OUT-${exit}`);
+      if (exit === 0) {
+        const full = "OUT-0" + "a".repeat(100000) + "MIDDLE-OUTPUT" + "汉".repeat(50000) + "\n";
+        expect(record.receipt.stdout === full).toBe(true);
+        expect(record.receipt.truncated).toBe(false);
+        const observation = seen.find(event => event.type === "tool-result" && event.resourceRef);
+        if (observation?.type !== "tool-result" || !observation.resourceRef) throw Error("missing observation");
+        expect((await publishedText(runtime, observation.resourceRef)).includes(full)).toBe(true);
+      }
       expect(record.receipt.stderr).toContain(`ERR-${exit}`);
       expect(seen.find(event => event.type === "tool-result")).toMatchObject({ outcome: "returned" });
     } else expect(record.receipt.stdout).toContain("before-stop");
@@ -631,22 +748,33 @@ describe("命令实际回执的公开持久消费", () => {
   }, 15_000);
 });
 
-it("命令已执行但附带的命令记录没存下：结果照常交回、说一声别重跑，不锁对账、不重复执行", async () => {
+it.each(["storage", "limit"])("%s · 命令已执行但附带记录没存下，保留执行指针、报告失败且不重跑", async failure => {
   const base = createNodeHost({ storageRoot: store });
+  let failedWrites = 0;
   const storage = new Proxy(base.storage, { get(target, key) {
-    if (key === "commitBatch") return async (records: Parameters<typeof base.storage.commitBatch>[0]) => {
-      if (records.some(record => record.metadata.label === "command-receipt")) throw new Error("receipt disk unavailable");
+    if (failure === "storage" && key === "commitGuarded") return async (...args: Parameters<NonNullable<typeof base.storage.commitGuarded>>) => {
+      if (args[0].some(record => record.metadata.label === "command-receipt")) { failedWrites++; throw new Error("receipt disk unavailable"); }
+      return target.commitGuarded!(...args);
+    };
+    if (failure === "storage" && key === "commitBatch") return async (records: Parameters<typeof base.storage.commitBatch>[0]) => {
+      if (records.some(record => record.metadata.label === "command-receipt")) { failedWrites++; throw new Error("receipt disk unavailable"); }
       return target.commitBatch(records);
     };
     const value = Reflect.get(target, key);
     return typeof value === "function" ? value.bind(target) : value;
   } });
-  const host = withScriptedModel({ ...base, storage }, [callTool("save-failed", "run-command", { executable: "node", argv: ["-e", "require('fs').appendFileSync('ran.txt','x')"] }), say("done")]);
+  const once = "require('fs').appendFileSync('ran.txt','x')";
+  const host = withScriptedModel({ ...base, storage }, [callTool("save-failed", "run-command", { executable: "node", argv: ["-e", failure === "limit" ? once + ";console.log('x'.repeat(7000))" : once] }), say("done")]);
   const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true },
+    config: { resource: { publish: { maxBytes: 4096 } } },
     posture: { sandbox: "workspace-write" }, rules: [{ source: "user", effect: "allow", kinds: ["exec", "external_send"] }] });
   const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
   const root = await runtime.workspace.authorize({ path: project });
-  const { run, control } = await runtime.startAgentRun({ session: await runtime.sessions.create(), rootRef: root.ref,
+  const session = await runtime.sessions.create();
+  const board = await boardOf(runtime.boards, { nodes: [
+    { id: "root", title: "Check", dependsOn: [], onFailure: "block-for-human", assignee: session.ref },
+  ] });
+  const { run, control } = await runtime.startAgentRun({ session, collaboration: { board: board.ref.id, node: "root" }, rootRef: root.ref,
     start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
       credentialRef: cred.ref, messages: [{ role: "user", text: "run once" }] },
     agent: { idempotencyKey: "receipt-save-fails", mode: "build" } });
@@ -661,6 +789,7 @@ it("命令已执行但附带的命令记录没存下：结果照常交回、说�
   const result = seen.find((event): event is Extract<ModelEvent, { type: "tool-result" }> => event.type === "tool-result" && event.callId === "save-failed");
   expect(result?.outcome).not.toBe("failed");
   // The note leads the observation: a truncated observation keeps only its head.
+  expect(failedWrites).toBe(failure === "storage" ? 1 : 0);
   expect(result?.text).toMatch(/^receipt: not saved .*do not run it again/);
   expect(result?.text).toContain("exit 0");
   // The App hears about the record that did not land.
@@ -669,5 +798,8 @@ it("命令已执行但附带的命令记录没存下：结果照常交回、说�
   expect(seen.filter(event => event.type === "command-receipt")).toEqual([]);
   expect(host.dispatches).toHaveLength(1);
   expect(readFileSync(join(project, "ran.txt"), "utf8")).toBe("x");
+  expect(runtime.boards.get(board.ref).nodes[0]!.attempts[0]!.receipts).toEqual([
+    { kind: "command", commandId: expect.any(String), effectRef: expect.objectContaining({ kind: "effect" }) },
+  ]);
   await runtime.shutdown();
 }, 15_000);

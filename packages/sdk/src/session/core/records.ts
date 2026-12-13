@@ -1,6 +1,7 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { decodeMetadata, encodeMetadata, isPlainRecord, isStringArray, type StorageRecord } from "../../host/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
+import { isStoredObjective, type StoredObjective } from "./objective.js";
 import type { SessionEntry } from "./entries.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import { deserializeEvents } from "./export.js";
@@ -61,6 +62,9 @@ export interface ParkedStep {
 
 /** 落盘的那部分。正文在加密体里，这里只有状态。 */
 export interface Persisted {
+  /** A handoff is linear. Both links are written in the same Host transaction. */
+  readonly sessionSuccessor?: { readonly id: string; readonly request: string };
+  readonly handoffPredecessor?: string;
   readonly state: "active" | "archived" | "purged";
   /** 这条 Session 上已终态的 Run，按发生顺序。分叉锚点按它选。 */
   readonly runs?: readonly string[];
@@ -96,13 +100,7 @@ export interface Persisted {
    * 这条会话上登记的目标。**跟着会话落盘**——重启后接着算，卡死计数
    * 不清零，不然一次崩溃就等于把它抹平，而那正是「无限烧预算」的入口。
    */
-  readonly objective?: {
-    readonly description: string;
-    readonly conditions: readonly unknown[];
-    readonly state: string;
-    readonly stalledTurns: number;
-    readonly maxStalledTurns: number;
-  };
+  readonly objective?: StoredObjective;
   readonly meta?: {
     readonly tags?: readonly string[];
     readonly favorite?: boolean;
@@ -134,14 +132,6 @@ const isRewind = (value: unknown): boolean =>
   typeof value.atMs === "number" &&
   isStringArray(value.restored);
 
-const isObjective = (value: unknown): boolean =>
-  isPlainRecord(value) &&
-  typeof value.description === "string" &&
-  Array.isArray(value.conditions) &&
-  typeof value.state === "string" &&
-  typeof value.stalledTurns === "number" &&
-  typeof value.maxStalledTurns === "number";
-
 const isMeta = (value: unknown): boolean =>
   isPlainRecord(value) &&
   (value.tags === undefined || isStringArray(value.tags)) &&
@@ -159,11 +149,14 @@ export function isPersisted(value: unknown): value is Persisted {
   return (
     isPlainRecord(value) &&
     (value.state === "active" || value.state === "archived" || value.state === "purged") &&
+    (value.handoffPredecessor === undefined || typeof value.handoffPredecessor === "string") &&
+    (value.sessionSuccessor === undefined || (value.state === "archived" && isPlainRecord(value.sessionSuccessor) &&
+      typeof value.sessionSuccessor.id === "string" && typeof value.sessionSuccessor.request === "string")) &&
     (value.runs === undefined || isStringArray(value.runs)) &&
     (value.injected === undefined || (Array.isArray(value.injected) && value.injected.every(isInjection))) &&
     (value.injectionReceipts === undefined || (Array.isArray(value.injectionReceipts) && value.injectionReceipts.every((one) => isPlainRecord(one) && typeof one.envelope === "string" && Number.isSafeInteger(one.beforeRun) && (one.beforeRun as number) > 0))) &&
     (value.rewinds === undefined || (Array.isArray(value.rewinds) && value.rewinds.every(isRewind))) &&
-    (value.objective === undefined || isObjective(value.objective)) &&
+    (value.objective === undefined || isStoredObjective(value.objective)) &&
     (value.meta === undefined || isMeta(value.meta))
   );
 }
@@ -194,6 +187,7 @@ export async function recordSessionPack(store: ScopedStorage, sessionId: string,
     const held = readPersisted(current);
     if (current === undefined || current.tombstoned || held === undefined || held.state === "purged") return;
     if (held.pack?.id === packId) return;
+    if (held.sessionSuccessor) throw createPrologueError("SESSION_NOT_ACTIVE", "Open the successor to change the Session pack.");
     const { pack: _previous, ...rest } = held;
     try {
       await store.commit({
@@ -211,9 +205,10 @@ export async function recordSessionPack(store: ScopedStorage, sessionId: string,
 }
 
 /** Internal canonical lifecycle projection; ordinary open still hides permanently ended Sessions. */
-export async function readSessionState(store: Pick<ScopedStorage, "get">, ref: ExactRef<"session">): Promise<Persisted["state"] | undefined> {
+export async function readSessionState(store: Pick<ScopedStorage, "get">, ref: ExactRef<"session">, forEffect = false): Promise<Persisted["state"] | undefined> {
   const record = await store.get({ kind: SESSION_KIND, id: ref.id });
   const persisted = readPersisted(record);
+  if (forEffect && persisted?.sessionSuccessor) return undefined;
   return record?.tombstoned ? "purged" : persisted?.state;
 }
 

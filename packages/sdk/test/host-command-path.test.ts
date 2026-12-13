@@ -8,7 +8,9 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { constants } from "node:buffer";
+import { commandObservation } from "../src/agent/core/command-outcome.js";
 import { createNodeHost } from "../src/node.js";
 import { createRuntime, type PrologueHost } from "../src/index.js";
 
@@ -51,8 +53,8 @@ afterEach(() => {
 type RootRef = Awaited<ReturnType<PrologueHost["authorizeRoot"]>>["ref"];
 
 /** 授权 `project`，再授权 `others` 里的每一个；命令跑在 `project` 里。 */
-async function ready(input: { readonly others?: readonly string[] } = {}): Promise<{ host: PrologueHost; rootRef: RootRef }> {
-  const host = createNodeHost({ storageRoot: store });
+async function ready(input: { readonly others?: readonly string[]; readonly foregroundOutputBytes?: number } = {}): Promise<{ host: PrologueHost; rootRef: RootRef }> {
+  const host = createNodeHost({ storageRoot: store, ...(input.foregroundOutputBytes !== undefined && { foregroundOutputBytes: input.foregroundOutputBytes }) });
   const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" } });
   const grant = await runtime.workspace.authorize({ path: project });
   for (const path of input.others ?? []) await runtime.workspace.authorize({ path });
@@ -189,8 +191,69 @@ describe("Node Host：前台命令的收口与输出", () => {
     expect(Date.now() - started).toBeLessThan(10_000);
   });
 
+  it.each([undefined, 65536, 196608, 127, 3, 0])("前台每流输出预算由 App 决定，未指定可保留中段，额度 %s", async limit => {
+    const { host, rootRef } = await ready(limit === undefined ? {} : { foregroundOutputBytes: limit });
+    process.env.PATH = `${dirname(process.execPath)}:/usr/bin:/bin`;
+    const size = limit && limit >= 65536 ? limit : 196608;
+    const receipt = await host.runCommand({ ...request(rootRef, "node"), argv: ["-e",
+      `const size=${size};process.stdout.write("A".repeat(size/2)+"MID"+"B".repeat(size/2-3));process.stderr.write("HEAD"+"汉".repeat(60000)+"TAIL");`] });
+    expect(receipt.exitCode).toBe(0);
+    if (limit === undefined || limit >= size) {
+      expect(receipt.stdout === "A".repeat(size/2) + "MID" + "B".repeat(size/2-3)).toBe(true);
+    }
+    if (limit === undefined || limit >= 180008) {
+      expect(receipt.stderr === "HEAD" + "汉".repeat(60000) + "TAIL").toBe(true);
+      expect(receipt.truncated).toBe(false);
+    } else {
+      expect(receipt.truncated).toBe(true);
+      expect(Buffer.byteLength(receipt.stdout)).toBeLessThanOrEqual(limit);
+      expect(Buffer.byteLength(receipt.stderr)).toBeLessThanOrEqual(limit);
+      expect(receipt.stderr).not.toContain("\uFFFD");
+      if (limit >= 127) {
+        const cut = /^(HEAD汉*)\n…\[(\d+) bytes of output omitted\]…\n(汉*TAIL)$/.exec(receipt.stderr);
+        expect(cut).not.toBeNull();
+        expect(Buffer.byteLength(cut![1]! + cut![3]!) + Number(cut![2])).toBe(180008);
+      }
+    }
+  });
+
+  it.each([undefined, 300000])("文本容量失败仍排空两流并保留执行事实 %s", async limit => {
+    const { host, rootRef } = await ready(limit === undefined ? {} : { foregroundOutputBytes: limit });
+    process.env.PATH = `${dirname(process.execPath)}:/usr/bin:/bin`;
+    // 只在本次 stdout 的解码点模拟引擎自身的容量错误，仍启动真实子进程。
+    const original = TextDecoder.prototype.decode;
+    const decode = vi.spyOn(TextDecoder.prototype, "decode").mockImplementation(function (this: InstanceType<typeof TextDecoder>, bytes, options) {
+      if (Buffer.isBuffer(bytes) && bytes[0] === 0x5a) throw new RangeError("Invalid string length");
+      return original.call(this, bytes, options);
+    });
+    try {
+      const receipt = await host.runCommand({ ...request(rootRef, "node"), argv: ["-e",
+        'process.stdout.write("Z".repeat(2000000));process.stderr.write("done");process.exitCode=7;'] });
+      expect(receipt).toMatchObject({ exitCode: 7, timedOut: false, cancelled: false, truncated: true, stderr: "done" });
+    } finally { decode.mockRestore(); }
+  });
+
+  it("两流分别可表示，合并超出引擎容量仍返回退出与保存状态", () => {
+    // V8 用重复串表示，join 在求总长时即可检出容量不足。
+    const half = "x".repeat(Math.ceil(constants.MAX_STRING_LENGTH / 2));
+    const result = commandObservation([{ outcome: "exit 7", receipt: { stdout: half, stderr: half, truncated: false },
+      suffix: "\nreceipt: not saved" }]);
+    expect(result).toBe("exit 7\n[Output exceeds the host string capacity]\nreceipt: not saved");
+  });
+
+  it("无效字节不能在截断分支突破 App 输出预算", async () => {
+    const { host, rootRef } = await ready({ foregroundOutputBytes: 512 });
+    process.env.PATH = `${dirname(process.execPath)}:/usr/bin:/bin`;
+    const receipt = await host.runCommand({ ...request(rootRef, "node"), argv: ["-e",
+      'process.stdout.write(Buffer.alloc(70000,255));process.stderr.write("z".repeat(512));'] });
+    expect(Buffer.byteLength(receipt.stdout)).toBeLessThanOrEqual(512);
+    expect(receipt.stdout).toContain("\uFFFD");
+    expect(receipt.stderr).toBe("z".repeat(512));
+    expect(receipt.truncated).toBe(true);
+  });
+
   it("D-20：超长输出留头也留尾，中间丢了多少写在正文里，切口在完整字符上", async () => {
-    const { host, rootRef } = await ready();
+    const { host, rootRef } = await ready({ foregroundOutputBytes: 64 * 1024 });
     process.env.PATH = `${dirname(process.execPath)}:/usr/bin:/bin`;
     const receipt = await host.runCommand({
       ...request(rootRef, "node"),

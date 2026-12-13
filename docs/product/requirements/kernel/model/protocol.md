@@ -6,7 +6,7 @@
 
 ## 这是什么
 
-用户选好「用哪种说话方式」。Prologue 把请求译成对方认识的形状，把流式字节变成公开事件。至少支持 OpenAI 兼容与 Anthropic 兼容。常见兼容服务走 OpenAI 兼容这一条，不单独当成第三套协议。
+用户选好「用哪种说话方式」。Prologue 把请求译成对方认识的形状，把流式字节变成公开事件。内置 OpenAI Chat Completions 兼容、Anthropic Messages 兼容和 OpenAI Responses。常见兼容服务走 OpenAI 兼容这一条，不单独当成第三套协议。
 
 例如用户填了 OpenAI 兼容地址和模型名。字一个个出来。协议由用户明确选择；失败时不会偷偷改成 Anthropic 再试一次。
 
@@ -37,7 +37,7 @@
 
 ## 怎样才算这块可用
 
-**请求体上限是域规则，不是 Host 强制。** 它在发出前于 `prepareWire` 拦（出网次数为零），**两侧 Host 都不复核**——一个过大的体积不提权、不越界，它只是浪费带宽和钱，所以不进 Host 那道最终强制。**这一点要写明**：否则下一个人会以为 Host 也在兜着，或者反过来以为这里的检查可以省。
+请求体由目标端点按协议接收或拒绝。SDK 负责能力检查、上下文窗口与 token 预算，Host 负责本机网络授权。
 
 同一套用户配置能分别用两种协议打通真实流式调用。失败时不偷偷换格式。
 
@@ -68,3 +68,15 @@ Provider-compatible names are translated only at the selected protocol boundary.
 支持思考续接的协议须保留已结束响应的 thinking/text/tool_use 原生块顺序与签名，经 Model 窄口用于同一 Run 的后续工具轮次；不得通过普通正文或 unknown 事件搬运签名。换目标时旧思考不作为新协议原生内容。该需求与公开 reasoning-delta 呈现分开，跨 Run 不声称恢复未保存的签名。见 [补充合同](../../../../slices/model-native-continuation.md)。
 
 工具名还原**一条到了就翻**：名字能还原成规范名（本次声明的、历史里出现过的、只列了名字的），这一条立刻按规范名发出（循环因此能让不改世界的读在流还没结束时就开跑）；还原不了的照原名发出。**这里不拦**（2026-11-29，113-7 `HP-03`）：这一次请求摆没摆出这个名字由 [Agent 循环](../../engines/agent/loop.md) 判，不在的只回一条失败的工具结果，同一批里合法的照跑。单次 Model 调用把模型点的名字原样交给调用方。
+
+### Responses 与同轮压缩
+
+显式选择 [Responses](https://developers.openai.com/api/reference/resources/responses/streaming-events)。完整的 function_call 按 call_id 配对，截断、缺终态、拒答、取消不交给执行器。输出文本、推理摘要、用量分别传递，密文不进入事件和跨跑历史。App 可按[服务端压缩](https://developers.openai.com/api/docs/guides/compaction)能力设置阈值，复用一次请求并带回加密状态。没有开启就不请求压缩，不能以服务端摘要代替本地回执或授权真值。
+
+兼容协议可显式声明本次目标要求[工具轮推理回传](https://api-docs.deepseek.com/guides/thinking_mode/)。以 App 选定的协议、端点、模型与凭据为准。只对该目标在完整工具轮后回传，原始协议字段不进展示、会话历史与日志，切出后不再恢复旧状态。
+
+### 工具参数流
+
+内置流适配器在已知工具名时发 tool-generation。每次模型调用内以 index 关联，拿到 callId 后一并给出，bytes 按 UTF-8 计。started、receiving 只报告所知事实，ready 仅表示参数完成。discarded 终结未完成的预览。目标预览只在结构可用时取脱敏文件名或程序名，不带目录或命令参数。截断和损坏不能以空对象替代，正常空参数保持可用。仅 tool-call 进入原工具链。
+
+工具参数跨帧组装不再另设固定总字符数。协议终止与帧结构检查仍生效。多行同块和一行跨多块语义一致，只缓冲未闭合行，不从单次网络块大小推测协议有效性。命令预览取 executable 等已确认的程序名，独立的 argv 只含参数，不能据此猜测程序。

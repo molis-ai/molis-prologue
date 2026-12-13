@@ -147,7 +147,7 @@ describe("s2 readonly agent", () => {
     const grant = await runtime.workspace.authorize({ path: FIXTURE });
     const listed = await host.listDir({ rootRef: grant.ref, path: "." });
     expect(listed.entries.some((entry) => entry.path === "notes" && entry.kind === "dir")).toBe(true);
-    const found = await host.searchFiles({ rootRef: grant.ref, query: "ORANGE-QUINCE-42", path: "." });
+    const found = await runtime.workspace.reader(grant.ref, runtime.workspace.ignoreFor(grant.ref)).search({ query: "ORANGE-QUINCE-42", path: "." });
     expect(found.matches.some((match) => match.path === "notes/hidden-token.md")).toBe(true);
     const file = await host.readFile({ rootRef: grant.ref, path: "notes/hidden-token.md" });
     expect(file.text).toContain("ORANGE-QUINCE-42");
@@ -172,6 +172,10 @@ describe("s2 readonly agent", () => {
       expect(await call("list", { path: "src" })).toContain("src/login-form.ts");
       // The name as text in another file: that file's line is the one match.
       expect(await call("search", { query: "login-form" })).toBe("src/routes.ts:1:import { fields } from './login-form';");
+      expect(await call("search", { query: "(?:login-?)+form", regex: true })).toBe("src/routes.ts:1:import { fields } from './login-form';");
+      expect(await call("search", { query: "(?:login-?)+form" })).toBe("(no matches)");
+      expect(await call("search", { query: "", regex: true, path: "src/login-form.ts" })).toContain("src/login-form.ts:1:export const");
+      await expect(call("search", { regex: true })).rejects.toMatchObject({ code: "TOOL_ARGUMENTS_INVALID" });
       // The name only as a file name: nothing matches, though the file is there.
       expect(await call("search", { query: "login-form.ts" })).toBe("(no matches)");
     } finally {

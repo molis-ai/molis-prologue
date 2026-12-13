@@ -136,8 +136,8 @@ export function assertIntentUnchanged(intent: SkillIntent): void {
   }
 }
 
-/** 正文默认最长多少字。装配根挂到 `config.skill.maxBodyChars`，App 可改。 */
-export const DEFAULT_MAX_SKILL_BODY_CHARS = 100_000;
+/** No implicit body cutoff. The App or pack may opt into a length budget. */
+export const DEFAULT_MAX_SKILL_BODY_CHARS = Infinity;
 
 /**
  * 把参数填进正文。
@@ -167,12 +167,13 @@ export function fillSkillBody(input: {
       "That skill has no body; there is nothing to run.",
     );
   }
-  if (input.maxBodyChars !== undefined && input.body.length > input.maxBodyChars) {
-    throw createPrologueError(
-      "SKILL_MANIFEST_INVALID",
-      `That skill body is ${input.body.length} characters; this runtime allows ${input.maxBodyChars} (config.skill.maxBodyChars).`,
-    );
-  }
+  const limit = input.maxBodyChars ?? DEFAULT_MAX_SKILL_BODY_CHARS;
+  const check = (size: number) => {
+    if (size > limit) {
+      throw createPrologueError("SKILL_MANIFEST_INVALID", `This skill body exceeds config.skill.maxBodyChars (${limit}).`);
+    }
+  };
+  check(input.body.length);
   if (input.schema !== undefined) {
     const bad = validateAgainst(input.parameters, input.schema);
     if (bad.length > 0) {
@@ -186,6 +187,7 @@ export function fillSkillBody(input: {
     }
   }
 
+  if (!input.body.includes("$")) return input.body;
   const literal = (value: unknown): string => typeof value === "string" ? value : JSON.stringify(value) ?? "null";
   /*
    * 声明了 `properties`：没声明的键整个丢掉，不进占位、也不进 `$ARGUMENTS`。
@@ -197,7 +199,7 @@ export function fillSkillBody(input: {
     : Object.fromEntries(Object.entries(input.parameters).filter(([name]) => declared.has(name)));
   const names = declared === undefined ? [] : Object.keys(kept);
   const values = new Map<string, string>(names.map((name) => [name, literal(kept[name])]));
-  const argumentsLiteral = JSON.stringify(kept);
+  let argumentsLiteral: string | undefined;
   const escapedNames = [...names]
     .sort((a, b) => b.length - a.length)
     .map((name) => name.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&"));
@@ -206,11 +208,18 @@ export function fillSkillBody(input: {
     ...escapedNames.flatMap((escaped) => [`\\$\\{${escaped}\\}`, `\\$${escaped}(?![A-Za-z0-9_])`]),
   ];
   const tokenPattern = new RegExp(alternates.join("|"), "g");
-  return input.body.replace(tokenPattern, (match) => {
-    if (match === "$ARGUMENTS") return argumentsLiteral;
+  let length = 0;
+  let cursor = 0;
+  const filled = input.body.replace(tokenPattern, (match, offset: number) => {
     const key = match.startsWith("${") ? match.slice(2, -1) : match.slice(1);
-    return values.get(key) ?? match;
+    const value = match === "$ARGUMENTS" ? (argumentsLiteral ??= JSON.stringify(kept)) : values.get(key) ?? match;
+    length += offset - cursor + value.length;
+    check(length);
+    cursor = offset + match.length;
+    return value;
   });
+  check(filled.length);
+  return filled;
 }
 
 /** schema 里声明过的参数名；没有 `properties` 时是 `undefined`（只认 `$ARGUMENTS`）。 */

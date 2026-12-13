@@ -59,6 +59,8 @@ interface OutboundInit {
   /** 没有就是不带正文（GET）。 */
   readonly body?: Uint8Array;
   readonly signal: AbortSignal;
+  /** Refresh request authority after a proxy tunnel becomes ready. */
+  readonly afterConnect?: () => Promise<void>;
   /** Same-send synchronous denial fence; transport waits cannot outlive its authorization. */
   readonly beforeSend: () => void;
   /** Pre-validated DNS addresses pinned to this exact hop so socket connect never re-resolves. */
@@ -408,7 +410,11 @@ export function createOutboundTransport(network: NodeNetworkOptions = {}): Outbo
       }
       // 加密目标：让代理对钉住的地址开隧道，TLS 在隧道里做，SNI 与证书核对按目标名、在我们这边。
       const tunnel = await connectTunnel(proxy, authority, init.signal);
-      try { init.beforeSend(); }
+      try {
+        // Waiting for CONNECT can cross an input's expiry or a Run's deadline.
+        await init.afterConnect?.();
+        init.beforeSend();
+      }
       catch (error) { tunnel.destroy(); throw error; }
       const tls = tlsConnect({
         socket: tunnel,

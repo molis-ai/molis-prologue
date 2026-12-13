@@ -1,6 +1,7 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
 import {
-  createRuntime,
+  type HookContext,
   type Effect,
   type PrologueError,
   type ToolRegistration,
@@ -18,7 +19,7 @@ const BASE: ToolRegistration = {
 };
 
 async function ready(over: Partial<ToolRegistration> = {}) {
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: { appId: "prologue.harness", appVersion: "0.1.0" },
     host: createMemoryHost(),
     preset: "local-agent",
@@ -106,6 +107,36 @@ describe("工具超时", () => {
     });
     expect(observed.text).toBe("finished in time");
   });
+
+  it.each(["read", "local_write"] as const)("an unresponsive abort listener cannot strand a %s deadline", async effectKind => {
+    const runtime = await ready({ effectKind });
+    const release = Promise.withResolvers<void>();
+    const response = Promise.withResolvers<string>();
+    let notified = 0;
+    try {
+      const invocation = runtime.createToolInvoker().invoke({
+        request: { name: "t", args: {} },
+        run: async ({ abort }) => {
+          abort?.subscribe(() => { notified++; return release.promise; });
+          return response.promise;
+        },
+        recheck: () => true,
+        now: await runtime.readClock(),
+      });
+      await expect(invocation).rejects.toMatchObject({ code: "TOOL_TIMEOUT" });
+      expect(notified).toBe(1);
+      const expected = effectKind === "read" ? [] : ["reconcile-required"];
+      expect(runtime.effects.openEffects().map(effect => effect.state)).toEqual(expected);
+      release.resolve();
+      response.resolve("late");
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(runtime.effects.openEffects().map(effect => effect.state)).toEqual(expected);
+    } finally {
+      release.resolve();
+      response.resolve("cleanup");
+      await runtime.shutdown();
+    }
+  }, 3000);
 
   it("登记了异步收尾时，TOOL_TIMEOUT 等到收尾完成才交出", async () => {
     const runtime = await ready();
@@ -262,7 +293,7 @@ describe("工具超时", () => {
   });
 
   it("等人批准的那一段仍不计执行期限", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
       host: createMemoryHost(),
       preset: "local-agent",
@@ -297,18 +328,14 @@ describe("工具超时", () => {
     expect(done).toBe(false);
     const pending = runtime.effects.get(effect.ref)?.pending;
     expect(pending?.state).toBe("open");
-    await runtime.effects.pendings.answer(
-      pending!.ref,
-      { kind: "effect-approval", answer: "allow" },
-      await runtime.readClock(),
-    );
+    await runtime.effects.answer(pending!.ref, { kind: "effect-approval", answer: "allow" });
     const observed = await invoked;
     expect(observed.text).toBe("after-approval");
     await runtime.shutdown();
   });
 
   it("主人过门：卡住的工具同样报 `TOOL_TIMEOUT`", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
       host: createMemoryHost(),
       preset: "local-agent",
@@ -321,7 +348,7 @@ describe("工具超时", () => {
     runtime.tools.register({ ...BASE, name: "own", subjectOf: () => undefined });
     const run: ToolRunner = async ({ gate }: Parameters<ToolRunner>[0]) => {
         const now = await runtime.readClock();
-        const effect = await runtime.effects.prepare(
+        const effect = await effectOwner(runtime).prepare(
           {
             kind: "local_write",
             subject: { what: "path", segments: ["a.ts"] },
@@ -333,7 +360,7 @@ describe("工具超时", () => {
           now,
           gate?.restrict,
         );
-        await runtime.effects.dispatch(effect.ref, {
+        await effectOwner(runtime).dispatch(effect.ref, {
           recheck: () => true,
           run: () => new Promise<void>(() => {}),
         });
@@ -378,6 +405,49 @@ describe("派出后钩子", () => {
     });
     return { runtime, fired };
   }
+
+  it.each(["read", "local_write"] as const)("失败两次通知共用编号，错误不带正文，事后故障不改变结果 (%s)", async effectKind => {
+    const runtime = await ready({ effectKind, timeoutMs: 1000 });
+    const events: HookContext[] = [];
+    let executions = 0;
+    try {
+      for (const event of ["tool-after", "tool-failed"] as const) {
+        runtime.hooks.register({ id: event, event, handler: async context => {
+          events.push(context);
+          throw new Error("observer fault");
+        } });
+      }
+      const invoker = runtime.createToolInvoker();
+      const now = await runtime.readClock();
+      const invoke = (idempotencyKey: string) => invoker.invoke({
+        request: { name: "t", args: { text: "private-input", invocationId: "not-the-id", ok: true }, idempotencyKey },
+        run: async () => { executions++; throw new Error("private-output"); },
+        recheck: () => true, now,
+      });
+      await expect(invoke("first")).rejects.toBeDefined();
+      if (effectKind === "local_write") {
+        await invoke("first"); // the first execution's failure receipt, no fresh call
+        expect(executions).toBe(1);
+      }
+      await expect(invoke("second")).rejects.toBeDefined();
+      expect(executions).toBe(2);
+      await expect.poll(() => events.length).toBe(4);
+      const after = events.filter(one => one.event === "tool-after");
+      const failures = events.filter(one => one.event === "tool-failed");
+      expect(after).toHaveLength(2);
+      expect(new Set(after.map(one => one.invocationId)).size).toBe(2);
+      expect(failures.map(one => one.invocationId)).toEqual(after.map(one => one.invocationId));
+      for (const one of after) {
+        expect(one.invocationId).toBeTruthy();
+        expect(one.invocationId).not.toBe("not-the-id");
+        expect(one.input).toMatchObject({ ok: false });
+      }
+      for (const one of failures) {
+        expect(one.input).toEqual({ ok: false, code: expect.any(String) });
+        expect(JSON.stringify(one)).not.toContain("private-");
+      }
+    } finally { await runtime.shutdown(); }
+  });
 
   it("成功之后响，而且标着成了", async () => {
     const { runtime, fired } = await withHook({ timeoutMs: 1000 });
@@ -499,7 +569,7 @@ describe("取消一跑时通知 App 自带的执行器（不等期限）", () =>
       "data: [DONE]\n",
     ] };
     const says = { frames: ['data: {"choices":[{"index":0,"delta":{"content":"never"}}]}\n', "data: [DONE]\n"] };
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
       host: createMemoryHost({ network: { model: true }, script: { turns: [toolCall, says] } }),
       preset: "local-agent",
@@ -566,7 +636,7 @@ describe("取消一跑时通知 App 自带的执行器（不等期限）", () =>
       },
       cancelCommand: async () => { stop(); return true; },
     };
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
       host,
       preset: "local-agent",

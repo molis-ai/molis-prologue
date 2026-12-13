@@ -1,5 +1,5 @@
 /**
- * **句柄的生命周期：关机、列出还开着的活、收一条投递。**
+ * **句柄的生命周期：关机、列出还开着的活。**
  *
  * 从 `createRuntime` 的字面量里搬出来的，函数体原样；各自读 `RuntimeScope`。
  */
@@ -8,9 +8,8 @@ import type { ShutdownReceipt } from "./runtime.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { assertReady, pushLedgerFailure } from "./runtime-support.js";
 import { type OpenWorkReport, listOpenWork } from "../../observability/core/index.js";
-import { type ExactRef, createPrologueError, isPrologueError, redactPublicText } from "../../kernel/core/index.js";
-import { type InjectionReceipt, type UnreadableRunRecord, listUnfinishedRuns, runRecordId } from "../../session/core/index.js";
-import { acceptSessionInjection } from "../../delivery/core/index.js";
+import { isPrologueError, redactPublicText } from "../../kernel/core/index.js";
+import { type UnreadableRunRecord, listUnfinishedRuns, runRecordId } from "../../session/core/index.js";
 import { parkWaitingRuns } from "../../orchestration/core/index.js";
 
 export async function runtimeShutdown(
@@ -26,8 +25,8 @@ export async function runtimeShutdown(
     | "mcp"
     | "subagentRegistry"
     | "sessionTreeEdges"
-    | "heartbeats"
     | "queue"
+    | "patterns"
     | "modelResponses"
     | "settleDetachedSurfaces"
     | "clockMs"
@@ -50,16 +49,20 @@ export async function runtimeShutdown(
 ): Promise<ShutdownReceipt> {
   const {
     input, cells, live, resources, effects, mcpLifecycle, mcpShutdown, mcp, subagentRegistry,
-    heartbeats, queue, checkLane, modelResponses, clockMs, background, waits,
+    queue, checkLane, modelResponses, clockMs, background, waits,
   } = scope;
 
   if (cells.shutdownPromise !== undefined) return cells.shutdownPromise;
   if (cells.state === "stopped") return { cancelled: 0, reconcileRequired: 0 };
   // 同步立起关机守卫：关机窗口期间及关机失败后，非 shutdown() 业务调用立刻被 assertReady 拒绝，绝不把已拆子系统当 "ready" 使用。
   cells.stopping = true;
+  queue.detachTimers();
+  checkLane.detachTimers();
 
   const shutdownWork = (async (): Promise<ShutdownReceipt> => {
     try {
+      // Signal bounded calls before the first wait. A provider reply cannot publish during queue shutdown.
+      await Promise.all([scope.patterns.close(), modelResponses.close(), queue.settleStarts(), checkLane.settleStarts()]);
       const parked = await parkWaitingRuns({
         live, liveRuns: scope.liveRuns, runSeals: scope.runSeals, effects, subagents: subagentRegistry,
         sessionTreeEdges: scope.sessionTreeEdges, background,
@@ -71,26 +74,20 @@ export async function runtimeShutdown(
       // 关机之后 App 的撤销不再进来：进程里已经没有还会执行的东西，下次启动按 App 届时的回答求值。
       scope.runPermissions?.close();
       for (const id of background.close(await clockMs())) await input.host.cancelCommand(id).catch(() => false);
-      await modelResponses.close();
       await effects.pendings.endLiveWaits({ park: parked });
       scope.detachSubscriptions();
-      heartbeats.stopAll();
       if (!mcpShutdown.signal.aborted) mcpShutdown.abort();
       for (const one of mcp.list()) {
         try { mcp.disconnect(one.ref); } catch { /* already disconnected */ }
       }
       await mcpLifecycle.closeAll();
-      queue.detachTimers();
-      checkLane.detachTimers();
+
       let surfaceFailure: { readonly error: unknown } | undefined;
       try {
         await scope.settleDetachedSurfaces();
       } catch (error) {
         surfaceFailure = { error };
       }
-      await resources.settle();
-      // 只有走到最终排空阶段才切到 stopped 并封闭存储；此前（如 endLiveWaits 读回失败）转入 failed 以允许重试 shutdown()，且保持 stopping 拦截一切非关机调用。
-      cells.state = "stopped";
       let cancelFailure: { readonly error: unknown } | undefined;
       let cancelled = 0;
       let reconcileRequired = 0;
@@ -106,6 +103,9 @@ export async function runtimeShutdown(
           }
         }
         live.clear();
+        // A retryable save failure keeps the storage open, but cannot leave a live Run behind.
+        await resources.settle({ shutdown: true });
+        cells.state = "stopped";
         await Promise.resolve();
         await subagentRegistry.flush();
         await scope.runPermissions?.flush();
@@ -126,7 +126,7 @@ export async function runtimeShutdown(
         await background.flush().catch((error: unknown) => noteShutdownFlushFailure("background", error));
         await scope.flushExports();
       } finally {
-        scope.store.close();
+        if (cells.state === "stopped") scope.store.close();
       }
       if (surfaceFailure !== undefined) throw surfaceFailure.error;
       if (cancelFailure !== undefined) throw cancelFailure.error;
@@ -206,7 +206,7 @@ export async function runtimeListOpenWork(
         throw effects.pendingRecoveryIssue;
       }
       const held = await scope.runtime.restorePendings();
-      // 读不出的那一道等待单独列出来（交给 `effects.clearUnreadable` 清掉），别的照常列。
+      // 读不出的那一道等待单独列出来（交给 `effects.resolveUnreadable` 清掉），别的照常列。
       const unreadable = (effects.unreadableRecords?.() ?? []).filter((one) => one.kind === "pending").map((one) => ({
         kind: "pending" as const,
         id: one.id,
@@ -241,7 +241,7 @@ export async function runtimeListOpenWork(
        * 之后才标成这一档的——JS 这一侧只知道「我发出去了」，
        * 知不知道对方收没收到只有 Host 说得清。
        */
-      // 读不出、可能是一笔结果未知的写的那几条也在这里：读不出不等于没发生（交给 `effects.clearUnreadable` 收口）。
+      // 读不出、可能是一笔结果未知的写的那几条也在这里：读不出不等于没发生（交给 `effects.resolveUnreadable` 收口）。
       const unreadable = (effects.unreadableRecords?.() ?? []).filter((one) => one.kind === "effect" && one.unknownOutcome).map((one) => ({
         kind: "effect" as const,
         id: one.id,
@@ -259,44 +259,5 @@ export async function runtimeListOpenWork(
         why: `${one.proposal.summary} was dispatched but its outcome is unknown`,
       })), ...unreadable];
     },
-  });
-}
-
-export async function runtimeAcceptInjection(
-  scope: Pick<RuntimeScope, "cells" | "delivery" | "runtime">,
-  acceptInput: {
-      readonly envelope: ExactRef<"envelope">;
-      readonly accepted: boolean;
-    },
-): Promise<InjectionReceipt | undefined> {
-  const { cells, delivery } = scope;
-
-  assertReady(cells);
-  const envelope = delivery.get(acceptInput.envelope);
-  if (envelope.kind !== "inject") {
-    throw createPrologueError(
-      "DELIVERY_RECIPIENT_INVALID",
-      "That envelope is not an injection; only injections land in a session's next turn.",
-    );
-  }
-  const now = (await scope.runtime.readClock()).wallTimeMs;
-  if (!acceptInput.accepted) {
-    // **拒绝就是零注入。** 目标 Session 一个字没多。
-    delivery.respond(acceptInput.envelope, false, now);
-    return undefined;
-  }
-  const target = await scope.runtime.sessions.open(envelope.to);
-  if (target === undefined) {
-    throw createPrologueError(
-      "SESSION_NOT_ACTIVE",
-      "That injection's target session is gone; nothing was written.",
-    );
-  }
-  // 经目标 Session **自己的**写入口收下——不直写它的账。
-  return acceptSessionInjection({
-    delivery,
-    session: target,
-    envelope: envelope.ref,
-    nowMs: now,
   });
 }

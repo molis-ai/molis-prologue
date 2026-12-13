@@ -11,6 +11,7 @@ import {
   clampProcessOutputWindow,
   HOST_PROTOCOL_MAJOR,
   HOST_PROTOCOL_MINOR,
+  type CommandProgress,
   type CommandRequest,
   type CredentialSnapshot,
   type HostHandshakeReceipt,
@@ -111,9 +112,11 @@ export interface NodeHostOptions extends NetworkDispatchOptions {
   /**
    * 后台命令、交互进程每一路输出（stdout、stderr 各一份）最多留多少字节，只留最新的（`HP-27`）。
    * 缺省 4 MiB，夹紧到 4 KiB..64 MiB。读得慢于这个量时旧字节滑出去，读的人从 `droppedBytes` 知道丢了多少；
-   * 子进程从不因为没人读而卡住。前台命令（`runCommand`）的回执另有留头留尾的上限，不归它管。
+   * 子进程从不因为没人读而卡住。前台命令另配。
    */
   readonly processOutputWindowBytes?: number;
+  /** 前台每流保留的 UTF-8 文本字节。默认全文，零不留正文，超出时尽量保留头尾。 */
+  readonly foregroundOutputBytes?: number;
 }
 
 export interface NodeHost extends PrologueHost {
@@ -237,7 +240,7 @@ function createCommandDispatcher(
     }
   };
   return {
-    run: (request: CommandRequest) => dispatch("run", request, () => processes.runCommand(strip(request))),
+    run: (request: CommandRequest, report?: (progress: CommandProgress) => void) => dispatch("run", request, () => processes.runCommand(strip(request), report)),
     background: (request: CommandRequest) => dispatch("background", request, () => processes.startBackground(strip(request))),
     interactive: (request: CommandRequest) => dispatch("interactive", request, () => processes.openInteractive(strip(request))),
     async cancel(commandId: string): Promise<boolean> {
@@ -317,6 +320,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
     resolveForWrite,
     (rootId, relativePath) => workspace.resolveScript(rootId, relativePath),
     clampProcessOutputWindow(options.processOutputWindowBytes),
+    options.foregroundOutputBytes,
   );
   const commands = createCommandDispatcher(processes, () => assertPostureAllows("command"), options.beforeCommandDispatch, env.strip);
   const mutation = new NodeMutation(resolveForWrite, checkpoints);
@@ -387,11 +391,8 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
     async listDir(input) {
       return workspace.list(input.rootRef, input.path);
     },
-    async searchFiles(input) {
-      return workspace.search(input.rootRef, input.query, input.path);
-    },
     async readFile(input) {
-      return workspace.read(input.rootRef, input.path, input.maxBytes);
+      return workspace.read(input);
     },
     async readBytes(input) {
       return workspace.readBytes(input.rootRef, input.path, input.offset, input.length);
@@ -468,7 +469,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
       assertPostureAllows("write");
       return mutation.rewindToCheckpoint(input);
     },
-    runCommand: (request) => commands.run(request),
+    runCommand: (request, report) => commands.run(request, report),
     // 字节走 Host 的句柄到句柄搬运，域代码拿不到整份。
     intake,
   };

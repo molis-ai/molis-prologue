@@ -1,0 +1,110 @@
+import { createPrologueError, type PrologueError } from "../../kernel/core/index.js";
+import type { ModelEvent } from "../../model/core/index.js";
+import { summaryPrefix, summaryRoom, type ContextCompactor } from "./compaction.js";
+
+/** Both warm and cold passes run a single model request with the same cancellation and usage semantics. */
+export interface CompactionModelRun {
+  /** Only true when no terminal event or further receipt can be published. */
+  readonly sealed?: boolean;
+  subscribe(listener: (event: ModelEvent) => void): () => void;
+  cancel(): Promise<void>;
+}
+
+export function collectSummary(
+  run: CompactionModelRun,
+  signal: AbortSignal | undefined,
+  reportUsage: Parameters<ContextCompactor>[0]["reportUsage"],
+  ownership: "owned" | "external" = "external",
+  maxSummaryBytes?: number,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    let text = "";
+    let room = maxSummaryBytes === undefined ? undefined : summaryRoom(maxSummaryBytes);
+    let pendingHigh = "";
+    let full = false;
+    let terminal = false;
+    let cancellationConfirmed = false;
+    const reports: Promise<void>[] = [];
+    let detach: (() => void) | undefined;
+    let cancellation: Promise<void> | undefined;
+    const cancel = () => cancellation ??= Promise.resolve().then(() => run.cancel());
+    const finish = (settle: () => void): void => {
+      if (done) return;
+      done = true;
+      signal?.removeEventListener("abort", onAbort);
+      detach?.();
+      settle();
+    };
+    const resolveWithText = (): void => finish(() => resolve(Promise.all(reports).then(() => text)));
+    const rejectAfterReports = (error: unknown): void =>
+      finish(() => {
+        void Promise.allSettled(reports).then(() => reject(error));
+      });
+    // 父 Run 取消时摘要那一跑的用量不再归父 Run（Runtime 那一笔照记）：父 Run 已经收场，不再改写它的账。
+    function onAbort(): void {
+      if (done) return;
+      if (ownership === "owned") {
+        // The SDK run drains usage before cancel() resolves. External implementations
+        // need not settle at all, so they retain the non-blocking cancellation path.
+        void cancel().catch(() => undefined).then(() => rejectAfterReports(cancelledSummary(signal?.reason)));
+        return;
+      }
+      finish(() => reject(cancelledSummary(signal?.reason)));
+      void cancel().catch(() => undefined);
+    }
+    signal?.addEventListener("abort", onAbort, { once: true });
+    detach = run.subscribe((event) => {
+      if (done) return;
+      if (event.type === "text-delta") {
+        if (full) return;
+        text += event.text;
+        if (room === undefined) return;
+        // A surrogate pair may be delivered in two independent deltas.
+        const combined = pendingHigh + event.text;
+        const tail = combined.charCodeAt(combined.length - 1);
+        pendingHigh = tail >= 0xd800 && tail <= 0xdbff ? combined.slice(-1) : "";
+        const complete = pendingHigh ? combined.slice(0, -1) : combined;
+        const { bytes, end } = summaryPrefix(complete, room);
+        room -= bytes;
+        if (end < complete.length) {
+          full = true;
+          // Usage may follow cancellation. Only a closed stream without a terminal event can finish here.
+          void cancel().then(() => {
+            cancellationConfirmed = true;
+            if (!done && (terminal || run.sealed === true)) resolveWithText();
+          }, rejectAfterReports);
+        }
+      } else if (event.type === "usage-recorded" && reportUsage !== undefined) {
+        // Start accounting synchronously but convert a thrown error to a rejected report.
+        const report = (async () => reportUsage({ callId: event.callId, receipt: event.receipt }))();
+        // 避免未捕获拒绝；成功交回时经 Promise.all 传播记账错误，失败收场时经 Promise.allSettled 保全已报用量。
+        report.catch(() => undefined);
+        reports.push(report);
+      } else if (event.type === "completed" || (full && event.type === "cancelled")) {
+        terminal = true;
+        if (!full || cancellationConfirmed) resolveWithText();
+      } else if (event.type === "tripped") {
+        rejectAfterReports(
+          createPrologueError(
+            "GUARDRAIL_FAILED",
+            event.why || `Compaction summary tripped guardrail "${event.rail}".`,
+          ),
+        );
+      } else if (event.type === "failed") {
+        rejectAfterReports(event.error);
+      } else if (event.type === "cancelled") {
+        rejectAfterReports(cancelledSummary(undefined));
+      }
+    });
+    // 订阅时可能同步回放出终态，那时 `detach` 还没拿到。
+    if (done) detach();
+    if (signal?.aborted === true) onAbort();
+  });
+}
+
+export function cancelledSummary(reason: unknown): PrologueError {
+  const error = createPrologueError("CANCELLED", "The summary call was cancelled.");
+  if (reason !== undefined) Object.defineProperty(error, "cause", { value: reason, enumerable: false });
+  return error;
+}

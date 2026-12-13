@@ -183,7 +183,7 @@ function openaiPairing(bodyText: string): { readonly orphaned: string[]; readonl
 }
 
 describe("显式空选择：公开 startAgentRun", () => {
-  it("先保留关键摘录、随后空选择：下一请求保住任务/纠正/摘录/近期结果", async () => {
+  it("先保留关键摘录、随后空选择：下一请求保住任务和纠正，旧摘录退出，原账可读", async () => {
     const probe: MemoryHostPrepareProbe = {};
     const calls: {
       older: readonly ContextCompactionRecord[];
@@ -249,9 +249,11 @@ describe("显式空选择：公开 startAgentRun", () => {
     expect(body).toContain("First correction: keep ORANGE-TASK.");
     expect(body).toContain("Second correction: also keep the crate count.");
     for (const fact of FACTS) {
-      expect(body).toContain(fact);
+      expect(calls[1]?.retained?.some((record) => record.text === fact)).toBe(true);
+      expect(body).not.toContain(fact);
     }
-    expect(body).toContain("[retained tool-result");
+    expect(probe.bodies?.some((body) => body.includes("[retained tool-result"))).toBe(true);
+    expect(body).not.toContain("[retained tool-result");
     expect(body).toContain("padding for more-c.txt");
     expect(body).not.toContain("padding for tail-a.txt");
     const paired = openaiPairing(body);
@@ -423,7 +425,7 @@ describe("显式空选择：取消、窗口与无旧段", () => {
         mode: "plan",
         toolNames: ["read"],
       },
-      context: { compactAboveTokens: 1, windowTokens: 3000 },
+      context: { compactAboveTokens: 3000, windowTokens: 3000 },
       compactor: async () => {
         asked += 1;
         return { excerpts: [] };

@@ -186,7 +186,7 @@ describe("公开系统工具待审命令审查", () => {
     expect(review.escalate).toBe(false);
     expect(review.operationKey).toBe("run-command:1");
     const now = await runtime.readClock();
-    await runtime.effects.pendings.answer(event.pendingRef, { kind: "effect-approval", answer: "allow" }, now);
+    await runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: "allow" });
     expect((await untilTerminal(seen)).type).toBe("completed");
     expect(seenDispatch).toHaveLength(1);
     expect(seenDispatch[0]?.executable).toBe(review.executable);
@@ -279,13 +279,13 @@ describe("公开系统工具待审命令审查", () => {
     const review1 = await readCommandReview(runtime, event1.effectRef);
     expect(review1.operationKey).toBe("run-command:1");
     const now = await runtime.readClock();
-    await runtime.effects.pendings.answer(event1.pendingRef, { kind: "effect-approval", answer: "allow" }, now);
+    await runtime.effects.answer(event1.pendingRef, { kind: "effect-approval", answer: "allow" });
     const event2 = await nextAwaiting();
     expect(event2.effectRef.id).not.toBe(event1.effectRef.id);
     const review2 = await readCommandReview(runtime, event2.effectRef);
     expect(review2.operationKey).toBe("run-command:2");
     expect(review2.executable).toBe("echo");
-    await runtime.effects.pendings.answer(event2.pendingRef, { kind: "effect-approval", answer: "allow" }, now);
+    await runtime.effects.answer(event2.pendingRef, { kind: "effect-approval", answer: "allow" });
     expect((await untilTerminal(seen)).type).toBe("completed");
     expect(dispatches).toBe(2);
 

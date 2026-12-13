@@ -13,7 +13,7 @@ export function createSessionChildAccess(store: ScopedStorageReader, lifecycle: 
   const verify = async (ref: ExactRef<"session">, current: () => void, active?: true) => {
     current();
     const local = lifecycle.ephemeral(ref.id);
-    const state = local === undefined ? await readSessionState(store, ref) : local;
+    const state = local === undefined ? await readSessionState(store, ref, true) : local;
     current();
     if (state === undefined || state === "purged") throw createPrologueError("SESSION_NOT_ACTIVE", "The Session is not available for child effects.");
     if (active === true && state === "archived") throw createPrologueError("SESSION_NOT_ACTIVE", "The Session is archived; a new turn waits until it is restored.");
@@ -32,9 +32,9 @@ export function createSessionChildAccess(store: ScopedStorageReader, lifecycle: 
       const state = lifecycle.ephemeral(ref.id) ?? await readSessionState(store, ref); current();
       return state !== undefined && state !== "purged";
     },
-    effect<T>(input: ExactRef<"session">, work: (current: () => void) => Promise<T>): Promise<T> {
+    effect<T>(input: ExactRef<"session">, work: (current: () => void) => Promise<T>, need?: { readonly active: true }): Promise<T> {
       const { ref, current } = prepare(input);
-      return lifecycle.serialize(ref.id, async () => { await verify(ref, current); const value = await work(current); current(); return value; });
+      return lifecycle.serialize(ref.id, async () => { await verify(ref, current, need?.active); const value = await work(current); current(); return value; });
     },
   };
 }

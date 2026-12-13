@@ -621,7 +621,7 @@ export interface MutationReceipt {
 export interface MutationDeps {
   readonly registry: DataSourceRegistry;
   readonly chain: EffectChain;
-  readonly store: ResourceStore;
+  readonly store: Pick<ResourceStore, "stage">;
 }
 
 /** 准备一笔改写要落下的东西。派出时要原样再用一遍。 */
