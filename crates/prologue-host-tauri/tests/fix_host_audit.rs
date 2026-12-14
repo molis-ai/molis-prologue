@@ -495,17 +495,16 @@ fn p1_13_econnrefused_marks_dispatched_false_and_retryable_true() {
     )
     .expect("allow");
 
-    // 绑定一个临时端口随即关闭，保证该端口立刻返回 ECONNREFUSED。
-    let port = {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-        listener.local_addr().unwrap().port()
-    };
+    // Keep the listener until preparation completes. A bound but non-listening
+    // port times out on macOS, so close immediately before execution.
+    let reserved = TcpListener::bind("[::1]:0").expect("bind");
+    let port = reserved.local_addr().unwrap().port();
     let prepared = invoke(
         &window,
         "model_network_prepare",
         json!({ "request": {
             "channel": "model",
-            "endpoint": format!("http://127.0.0.1:{port}/v1/responses"),
+            "endpoint": format!("http://[::1]:{port}/v1/responses"),
             "body": "e30=",
             "timeoutMs": 5000,
             "authScheme": "none",
@@ -515,6 +514,7 @@ fn p1_13_econnrefused_marks_dispatched_false_and_retryable_true() {
     .expect("prepare");
     let id = prepared["id"].as_str().unwrap().to_string();
 
+    drop(reserved);
     let err = invoke(
         &window,
         "model_network_execute",
@@ -936,6 +936,7 @@ fn p2_case_insensitive_env_without_userinfo() {
                 progress: None,
                 stdin: None,
                 env_without_userinfo: vec![var.to_ascii_lowercase()],
+                ..Default::default()
             },
         )
         .expect("run sh");

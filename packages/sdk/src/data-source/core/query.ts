@@ -20,7 +20,7 @@ import { assertParameterised, assertReadOnlyStatement } from "./statement.js";
  */
 
 /**
- * 一次查询的上限。**行、列、时间、字节都有界。**
+ * App-supplied bounds. Infinity means the driver must omit that bound.
  * 行和字节到顶是截断（`truncated: true`），不是失败；列和时间到顶是失败。
  */
 export interface QueryLimits {
@@ -30,12 +30,12 @@ export interface QueryLimits {
   readonly maxBytes: number;
 }
 
-export const DEFAULT_QUERY_LIMITS: QueryLimits = {
-  maxRows: 10_000,
-  maxColumns: 128,
-  maxMillis: 30_000,
-  maxBytes: 4 * 1024 * 1024,
-};
+export const DEFAULT_QUERY_LIMITS: QueryLimits = Object.freeze({
+  maxRows: Infinity,
+  maxColumns: Infinity,
+  maxMillis: Infinity,
+  maxBytes: Infinity,
+});
 
 /**
  * 一条游标。**是数据，不是活句柄。**
@@ -96,7 +96,7 @@ export interface QueryRequest {
   /** 带占位符的语句。**这一侧从头到尾不往里填东西。** */
   readonly statement: string;
   readonly params: readonly QueryValue[];
-  readonly limits?: QueryLimits;
+  readonly limits?: Partial<QueryLimits>;
   readonly cancelled?: () => boolean;
 }
 
@@ -175,6 +175,8 @@ function fitBytes(columns: readonly string[], rows: readonly (readonly QueryValu
  * **已经落下去的块照样读得出来，但这一趟不叫成功**。
  */
 export async function runQuery(deps: QueryDeps, request: QueryRequest): Promise<QueryOutcome> {
+  request = { ...request, ref: Object.freeze({ ...request.ref }), params: Object.freeze([...request.params]),
+    ...(request.limits && { limits: { ...request.limits } }) };
   const source = deps.registry.get(request.ref);
   if (!source.truth.requested.read || !source.truth.effective.read) {
     throw createPrologueError(
@@ -194,7 +196,15 @@ export async function runQuery(deps: QueryDeps, request: QueryRequest): Promise<
   // 调用方绑了结构就先核：按一份过期的形状取出来的列，装到面板上是错位的。
   if (request.fingerprint !== undefined) deps.registry.assertFresh(request.ref, request.fingerprint);
 
-  const limits = request.limits ?? DEFAULT_QUERY_LIMITS;
+  const {
+    maxRows = DEFAULT_QUERY_LIMITS.maxRows, maxColumns = DEFAULT_QUERY_LIMITS.maxColumns,
+    maxMillis = DEFAULT_QUERY_LIMITS.maxMillis, maxBytes = DEFAULT_QUERY_LIMITS.maxBytes,
+  } = request.limits ?? DEFAULT_QUERY_LIMITS;
+  if (![maxRows, maxColumns, maxBytes].every(value => value === Infinity || (Number.isInteger(value) && value >= 0))
+    || typeof maxMillis !== "number" || !(maxMillis >= 0)) {
+    throw createPrologueError("DATA_SOURCE_STATEMENT_INVALID", "Query counts must be whole, non-negative values and time cannot be negative. Omit a bound to leave it open.");
+  }
+  const limits = { maxRows, maxColumns, maxMillis, maxBytes };
   const queryId = deps.newId();
   const blocks: ExactRef<"resource">[] = [];
   let columns: readonly string[] = [];
@@ -213,16 +223,29 @@ export async function runQuery(deps: QueryDeps, request: QueryRequest): Promise<
     return { state: "cancelled", cursor: cursorOf() };
   }
 
+  const current = () => {
+    deps.registry.get(request.ref);
+    if (request.fingerprint !== undefined) deps.registry.assertFresh(request.ref, request.fingerprint);
+  };
+  if (limits.maxRows === 0 || limits.maxBytes === 0) return { state: "completed", cursor: cursorOf(), truncated: true };
   const startedAt = await deps.now();
+  if (request.cancelled?.()) return { state: "cancelled", cursor: cursorOf() };
+  current();
+  const timeout = (): QueryOutcome => ({
+    state: "failed", cursor: cursorOf(), failure: "time-limit",
+    why: "The query exceeded its time budget. Previously published blocks may be incomplete.",
+  });
   let settled: QueryOutcome | undefined;
   try {
     const stream = driver.read({
       statement: request.statement,
-      params: Object.freeze([...request.params]),
+      params: request.params,
       // 抄一份给驱动，好让它把 LIMIT 推到库里。**判超限的还是这一侧。**
       bounds: { maxRows: limits.maxRows, maxBytes: limits.maxBytes, maxMillis: limits.maxMillis },
     });
     for await (const block of stream) {
+      if (request.cancelled?.()) return { state: "cancelled", cursor: cursorOf() };
+      current();
       if (blocks.length === 0) {
         if (block.columns.length > limits.maxColumns) {
           settled = {
@@ -271,34 +294,24 @@ export async function runQuery(deps: QueryDeps, request: QueryRequest): Promise<
         rows += take.length;
         bytes += encoded.byteLength;
       }
-      if (truncated) {
+      if (truncated || (!block.done && (rows >= limits.maxRows || bytes >= limits.maxBytes))) {
         settled = { state: "completed", cursor: cursorOf(), truncated: true };
         break;
       }
-      if (block.done) {
-        break;
-      }
-      /*
-       * 取消和超时都在**向驱动要下一块之前**判。
-       *
-       * 判完 `break` 出去，异步迭代器就停在这里——不需要另发一个取消
-       * 信号，也不会有「已经取消了还在拉」的那一块。
-       */
-      if (request.cancelled?.() === true) {
-        settled = { state: "cancelled", cursor: cursorOf() };
-        break;
-      }
-      if ((await deps.now()) - startedAt > limits.maxMillis) {
-        settled = {
-          state: "failed",
-          cursor: cursorOf(),
-          failure: "time-limit",
-          why: `That query passed the ${String(limits.maxMillis)}ms ceiling; the blocks already published are not a complete answer.`,
-        };
-        break;
-      }
+      if (block.done) break;
+      // Stop before requesting another block, even if the driver would keep streaming.
+      const elapsed = (await deps.now()) - startedAt;
+      if (request.cancelled?.()) return { state: "cancelled", cursor: cursorOf() };
+      current();
+      if (elapsed > limits.maxMillis) return timeout();
     }
+    // The final next() may return no block. Iterator cleanup also belongs to this query.
+    const elapsed = settled?.state !== "failed" && limits.maxMillis !== Infinity ? (await deps.now()) - startedAt : 0;
+    if (request.cancelled?.()) return { state: "cancelled", cursor: cursorOf() };
+    current();
+    if (elapsed > limits.maxMillis) return timeout();
   } catch (error) {
+    if (request.cancelled?.()) return { state: "cancelled", cursor: cursorOf() };
     // 驱动炸了，或者资源库不收了。**已经发布的块留着**，但这一趟是失败。
     return {
       state: "failed",

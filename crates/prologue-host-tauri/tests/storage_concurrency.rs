@@ -138,11 +138,52 @@ fn a_conflicting_batch_writes_nothing_and_leaves_no_lock_behind() {
     store
         .commit("race", "one", 0, serde_json::json!({"original":true}), None)
         .unwrap();
+    let observed = store
+        .commit_batch(vec![prologue_host_contract::StorageBatchItem {
+            kind: "race".into(),
+            id: "one".into(),
+            expected_version: 1,
+            batch_action: Some(prologue_host_contract::StorageBatchAction::Compare),
+            metadata: serde_json::json!({}),
+            secure_body: None,
+        }])
+        .unwrap();
+    assert_eq!(observed[0].version, 1);
+    assert_eq!(observed[0].metadata["original"], true);
+    let discard = prologue_host_contract::StorageBatchItem {
+        kind: "race".into(),
+        id: "old".into(),
+        expected_version: 1,
+        batch_action: Some(prologue_host_contract::StorageBatchAction::Discard),
+        metadata: serde_json::json!({}),
+        secure_body: None,
+    };
+    store
+        .commit("race", "old", 0, serde_json::json!({}), None)
+        .unwrap();
     let result = store.commit_batch(vec![
-        ("race".into(), "new".into(), 0, serde_json::json!({}), None),
-        ("race".into(), "one".into(), 7, serde_json::json!({}), None),
+        discard.clone(),
+        prologue_host_contract::StorageBatchItem {
+            kind: "race".into(),
+            id: "new".into(),
+            expected_version: 0,
+            metadata: serde_json::json!({}),
+            secure_body: None,
+            batch_action: None,
+        },
+        prologue_host_contract::StorageBatchItem {
+            kind: "race".into(),
+            id: "one".into(),
+            expected_version: 7,
+            metadata: serde_json::json!({}),
+            secure_body: None,
+            batch_action: Some(prologue_host_contract::StorageBatchAction::Compare),
+        },
     ]);
     assert_eq!(result.unwrap_err().code(), "STORAGE_CONFLICT");
+    assert!(store.get("race", "old").unwrap().is_some());
+    store.commit_batch(vec![discard]).unwrap();
+    assert!(store.get("race", "old").unwrap().is_none());
     assert!(store.get("race", "new").unwrap().is_none());
     assert_eq!(store.get("race", "one").unwrap().unwrap().version, 1);
     assert_eq!(

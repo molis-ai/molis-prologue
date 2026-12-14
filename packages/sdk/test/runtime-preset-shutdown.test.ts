@@ -115,6 +115,37 @@ describe("创建与关闭", () => {
     await runtime.shutdown();
   });
 
+  it("确认前关闭只记取消，不把 running 当成已派出", async () => {
+    const checking = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const host = createMemoryHost({ script: { hang: true } });
+    const inspected: boolean[] = [];
+    const inspect = host.inspectModelNetwork.bind(host);
+    host.inspectModelNetwork = async handle => {
+      const result = await inspect(handle);
+      inspected.push(result.dispatched);
+      return result;
+    };
+    const runtime = await openForInspection({ app: APP, host, network: { model: true } });
+    try {
+      const written = await runtime.credentials.write({ label: "k", secret: { plaintext: new Uint8Array([1]) } });
+      const session = await runtime.sessions.create({ ephemeral: true, beforeSingleDispatch: async () => {
+        checking.resolve();
+        await release.promise;
+      } });
+      const run = await session.startRun(start(written.ref));
+      await checking.promise;
+      expect(run.state).toBe("running");
+      expect(await runtime.shutdown()).toEqual({ cancelled: 1, reconcileRequired: 0 });
+      expect(inspected).toContain(false);
+      expect(inspected).not.toContain(true);
+      expect(run.state).toBe("cancelled");
+    } finally {
+      release.resolve();
+      await runtime.shutdown();
+    }
+  });
+
   it("关闭时已经派出的 Run 进入对账，不假装没发生", async () => {
     // hang 让请求真停在派出中——这是分册第 5 步最要紧的那种情况。
     const host = createMemoryHost({ script: { hang: true } });

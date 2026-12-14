@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -98,10 +98,11 @@ it("MSA-01 MSA-02: stdio keeps every tool whose schema is a JSON object, whateve
   writeFileSync(state, JSON.stringify({ tools: [tool(shape()), ...unusual.map((inputSchema, i) => ({ ...tool(inputSchema), name: `unusual${i}` }))], resource: "fixture://schema", prompt: "schema" }));
   writeFileSync(log, "");
   const fixture = join(dirname(fileURLToPath(import.meta.url)), "fixtures/mcp-refresh-server.mjs");
+  copyFileSync(fixture, join(home, "server.mjs"));
   try {
     const connection = runtime.mcp.add({ id: "live", transport: "stdio", label: "Live", protocolMajor: 1 });
     await runtime.connectMcp({ ref: connection.ref, transport: { kind: "stdio", rootRef: root.ref,
-      executable: "node", argv: [fixture, state, log, join(home, "hold")] } });
+      executable: "node", argv: ["server.mjs", state, log, join(home, "hold")] } });
     expect(runtime.mcp.snapshotOf(connection.ref).tools.map(entry => entry.name)).toEqual(["issue", ...unusual.map((_, i) => `unusual${i}`)]);
     runtime.adoptMcpTools(connection.ref);
     expect(JSON.stringify(await invoke(runtime.createToolInvoker(), valid))).toContain("literal");
@@ -133,9 +134,10 @@ it("MSA-04: the server's tool annotations reach the App as declared (three boole
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); if (!address || typeof address === "string") throw new Error("missing port");
   const fixture = join(dirname(fileURLToPath(import.meta.url)), "fixtures/mcp-refresh-server.mjs");
+  copyFileSync(fixture, join(home, "server.mjs"));
   const transports = {
     http: (trust: boolean) => ({ kind: "http" as const, endpoint: `http://127.0.0.1:${address.port}/mcp`, ...(trust ? { trustReadOnlyHint: true } : {}) }),
-    stdio: (trust: boolean) => ({ kind: "stdio" as const, rootRef: root.ref, executable: "node", argv: [fixture, state, log, join(home, "hold")],
+    stdio: (trust: boolean) => ({ kind: "stdio" as const, rootRef: root.ref, executable: "node", argv: ["server.mjs", state, log, join(home, "hold")],
       ...(trust ? { trustReadOnlyHint: true } : {}) }),
   };
   const spec = (id: string, name: string) => runtime.mcp.snapshotOf(runtime.mcp.list().find(one => one.ref.id === id)!.ref).tools.find(one => one.name === name);

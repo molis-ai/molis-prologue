@@ -1301,14 +1301,14 @@ describe("memory-formation-intent", () => {
       expect(entry).toMatchObject({ ref: original.ref, version: 2, key, text: "Use pnpm", meta: { kind: "convention" } });
     });
     it.each(["different-task", "structural-task"])("草稿 %s 不能扩大 slot 条件，整批零候选", async (reason) => {
-      const extra = reason === "different-task" ? { task: "anything" } : { task: "migration", goals: ["another-goal"] };
+      const extra = reason === "different-task" ? { task: "anything" } : { task: "migration", tags: { milestone: ["another-goal"] } };
       const a = await ready({ draft: draft({ appliesWhen: extra }) });
       expect(await a.form({ ...SLOT, meta: { ...SLOT.meta, appliesWhen: { task: "migration" } } })).toMatchObject({ outcome: "failed", code: "MEMORY_NOT_ACCEPTED" });
       expect(await a.runtime.memoryCandidates.list(OWNER)).toEqual([]);
     });
     it("相同 task 保留 slot 的其它结构条件，模型不替代可信条件", async () => {
       const a = await ready({ draft: draft({ appliesWhen: { task: "migration" } }) });
-      const appliesWhen = { task: "migration", plugins: ["coding"], goals: ["goal-1"] };
+      const appliesWhen = { task: "migration", tags: { workspace: ["coding"], milestone: ["goal-1"] } };
       expect(await a.form({ ...SLOT, meta: { ...SLOT.meta, appliesWhen } })).toMatchObject({ outcome: "completed" });
       expect((await a.runtime.memoryCandidates.list(OWNER))[0]!.meta.appliesWhen).toEqual(appliesWhen);
     });

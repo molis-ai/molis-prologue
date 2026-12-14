@@ -10,6 +10,7 @@ import type { SecretScanner } from "./secrets.js";
 import type { DigestRewindReview, RewindReview, WorkspaceRewindReceipt } from "./checkpoint.js";
 import type { WORKSPACE_COMMAND_KIND, WORKSPACE_COMMAND_RECEIPT_KIND } from "./resource-kinds.js";
 import { createPrologueError, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
+import { gitDiagnostic } from "../../host/core/index.js";
 import type {
   BackgroundOutput,
   CheckpointSummary,
@@ -165,7 +166,7 @@ function unsafeReadOnlyArg(executable: string, token: string): boolean {
 const GIT_DIFF_SUBCOMMANDS: ReadonlySet<string> = new Set(["diff", "log", "show"]);
 
 /** 只读模式下为所有 git 命令前置的安全配置：关掉仓库可配的 fsmonitor 与 hooks。 */
-const READ_ONLY_GIT_SAFE_FLAGS: readonly string[] = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"];
+const READ_ONLY_GIT_SAFE_FLAGS = gitDiagnostic.prefix;
 
 /**
  * 只读模式下真正交给 Host 的 argv。名单核过之后：
@@ -311,6 +312,7 @@ export interface WorkspaceCommandRecord {
 /** `createWorkspaceMutator` 的入参。 */
 export interface WorkspaceMutatorInput {
   readonly onFileReceipt?: (effectRef: ExactRef<"effect">, checkpointId: string) => Promise<void>;
+  readonly commandEscalation?: boolean;
   readonly host: PrologueHost;
   readonly root: AuthorizedRoot;
   readonly effects: EffectChain;
@@ -349,6 +351,7 @@ export interface WorkspaceMutatorInput {
   readonly assertActive?: () => void;
   readonly retainAllowedReviews?: boolean;
   /** 完整审查载荷上限。来自现有 resource.publish.maxBytes，交给 Host。 */
+  readonly sessionRewind?: boolean;
   readonly reviewMaxBytes: number;
   /**
    * 写前扫密钥。装配根按 `config.workspace.secretPatterns` 造一份发下来；
@@ -363,7 +366,7 @@ export interface WorkspaceMutatorInput {
   readonly leaseWaitMs?: number;
   /**
    * 调用方不给 `timeoutMs` 时一条命令跑多久（`config.workspace.commandTimeoutMs`）。不给按
-   * `DEFAULT_COMMAND_TIMEOUT_MS`（120 秒）。
+   * `DEFAULT_COMMAND_TIMEOUT_MS`（按可表示的整毫秒范围）。
    */
   readonly commandTimeoutMs?: number;
 }
@@ -393,7 +396,7 @@ export interface WorkspaceMutator {
     readonly argv?: readonly string[];
     readonly cwd?: string;
     readonly envAllowlist?: readonly string[];
-    /** 不给按 `config.workspace.commandTimeoutMs`（默认 120 秒）。 */
+    /** 不给按 `config.workspace.commandTimeoutMs`（默认不设业务截止）。 */
     readonly timeoutMs?: number;
     /**
      * 要求跑在**沙箱外**。在沙箱里被拒过、或者明确要升权时给它。
@@ -442,7 +445,7 @@ export interface WorkspaceMutator {
   /** With `outlive`, the command is not stopped when this mutator's run ends: it belongs to the session. */
   startBackground(plan: CommandPlan, now: ClockReading, options?: { readonly outlive?: boolean; readonly gate?: EffectGate }): Promise<{ readonly commandId: string }>;
   /** 取到目前为止的输出。有界，可带游标续取。 */
-  backgroundOutput(commandId: string, cursor?: number): Promise<BackgroundOutput>;
+  backgroundOutput(commandId: string, cursor?: number, stderrCursor?: number): Promise<BackgroundOutput>;
   /** 等它结束。已经结束的立刻返回。 */
   waitBackground(commandId: string): Promise<CommandReceipt>;
   /**
@@ -467,7 +470,7 @@ export interface WorkspaceMutator {
     options?: { readonly gate?: EffectGate },
   ): Promise<void>;
   /** 读到目前为止的输出。有界，按游标续取。 */
-  readInteractive(sessionId: string, cursor?: number): Promise<BackgroundOutput>;
+  readInteractive(sessionId: string, cursor?: number, stderrCursor?: number, waitMs?: number): Promise<BackgroundOutput>;
   /** 关掉，杀整棵进程树。已经关掉的再关一次不是错误。 */
   closeInteractive(sessionId: string): Promise<void>;
   /**

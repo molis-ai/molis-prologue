@@ -1,3 +1,4 @@
+import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -180,4 +181,81 @@ describe("文件监视", () => {
     }
     expect(failed?.code).toBe("WORKSPACE_WATCH_UNAVAILABLE");
   });
+});
+
+it("shutdown drains an opening native subscription and disallows late callbacks", async () => {
+  const host = createNodeHost({ storageRoot: store });
+  const attach = host.watchWorkspace.bind(host);
+  const opening = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  let closed = 0;
+  host.watchWorkspace = async input => {
+    const watch = await attach(input);
+    opening.resolve();
+    await resume.promise;
+    return { async close() { await watch.close(); closed++; } };
+  };
+  const runtime = await createRuntime({ app: APP, host, preset: "local-agent" });
+  const { ref } = await runtime.workspace.authorize({ path: project });
+  const seen: WorkspaceChange[] = [];
+  const workspace = runtime.workspace;
+  const openingWatch = workspace.watch(ref, change => seen.push(change));
+  await opening.promise;
+  const shutdown = runtime.shutdown();
+  const result = expect(openingWatch).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
+  resume.resolve();
+  await Promise.all([shutdown, result]);
+  expect(closed).toBe(1);
+  expect(seen).toEqual([]);
+  await expect(workspace.watch(ref, () => {})).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
+});
+
+it("同名子项仍可观察，根名噪声不伪造子项", async () => {
+  const {runtime, rootRef} = await ready();
+  const name = basename(project), file = join(project,name);
+  const seen: WorkspaceChange[] = [];
+  const watch = await runtime.workspace.watch(rootRef, change => { if (change.path === name) seen.push(change); });
+  try {
+    for (const value of ["a", "b", undefined]) {
+      seen.length = 0;
+      if (value) writeFileSync(file, value);
+      else rmSync(file);
+      await waitFor(seen);
+      expect(seen.at(-1)?.kind).toBe(value ? "changed" : "removed");
+    }
+  } finally { await watch.close(); await runtime.shutdown(); }
+},15000);
+
+it("一次观察关闭失败仍终止 Run 与其他订阅，可以重复关机完成清理", async () => {
+  const host = createNodeHost({ storageRoot: store });
+  const attach = host.watchWorkspace.bind(host);
+  let attempts = 0;
+  host.watchWorkspace = async input => {
+    const watch = await attach(input);
+    return { async close() { if (++attempts === 1) throw new Error("close failed"); await watch.close(); } };
+  };
+  const ready = Promise.withResolvers<void>();
+  const server = createServer((_req, res) => { res.writeHead(200, { "Content-Type": "text/event-stream" }); res.flushHeaders(); ready.resolve(); });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const addr = server.address();
+  if (!addr || typeof addr === "string") throw new Error("Expected a port");
+  const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true, loopback: true } });
+  try {
+  const grant = await runtime.workspace.authorize({ path: project });
+  const session = await runtime.sessions.create();
+  const run = await session.startRun({ protocol: "openai-compatible", model: "example", endpoint: "http://127.0.0.1:" + addr.port + "/v1", messages: [{role:"user",text:"wait"}] });
+  await runtime.workspace.watch(grant.ref, () => {});
+  await runtime.workspace.watch(grant.ref, () => {});
+  await ready.promise;
+  expect(run.state).toBe("running");
+  await expect(runtime.shutdown()).rejects.toThrow("close failed");
+  expect(runtime.state).toBe("stopped");
+  expect(run.state).toBe("cancelled");
+  expect(attempts).toBe(2);
+  await runtime.shutdown();
+  expect(attempts).toBe(3);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    await runtime.shutdown().catch(() => {});
+  }
 });

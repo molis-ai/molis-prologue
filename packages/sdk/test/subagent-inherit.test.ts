@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createRuntime,
-  CODING_EXECUTORS,
+  CODING_TOOLS,
   isTerminalEventType,
   OFFICIAL_CODING_PACK,
   type ModelEvent,
@@ -49,11 +49,11 @@ describe("subagent-inherit", () => {
     run.subscribe((event) => { if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve(event); });
   });
   /** A pack tool that reaches outside: without a grant or a rule it would be asked about. */
-  const LOOKUP = { executor: "lookup", registration: { name: "lookup", description: "look up", parameters: { type: "object", properties: {} },
+  const LOOKUP = { registration: { name: "lookup", description: "look up", parameters: { type: "object", properties: {} },
     effectKind: "external_send" as const, timeoutMs: 5000 } };
   const pack = { id: "inherit-pack", needs: { hostCapabilities: [] }, permissions: { tools: ["lookup"], network: [], paths: [] },
     memory: { scope: "session" as const, write: "deny" as const }, roster: [{ role: "assistant", skills: [], writes: true }],
-    planning: { plannedBy: "assistant", planFirst: false }, config: {}, tools: [LOOKUP] };
+    planning: { plannedBy: "assistant", planFirst: false }, config: {} };
 
   async function setup(turns: readonly { frames: readonly string[] }[], options: { allowAll?: boolean; probe?: MemoryHostPrepareProbe; afterPrepare?: (credential: string | undefined) => void; admit?: (model: string) => void } = {}) {
     const host = createMemoryHost({ network: { model: true, web: true }, script: { turns: turns.map(one => ({ frames: [...one.frames] })) } }, options.probe);
@@ -77,7 +77,7 @@ describe("subagent-inherit", () => {
     const root = await runtime.workspace.authorize({ path: "/project", posture: "workspace-write" });
     const start = { protocol: "anthropic-compatible" as const, endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
       credentialRef: cred.ref, messages: [{ role: "user" as const, text: "parent task" }] };
-    return { runtime, root, start };
+    return { runtime, root, start, host };
   }
 
   async function settledChild(runtime: Awaited<ReturnType<typeof setup>>["runtime"]) {
@@ -251,6 +251,75 @@ describe("subagent-inherit", () => {
     });
   });
 
+  it.each([[false, false], [true, false], [true, true]])("restores child preset after restart (same-name App profile %s, explicit role %s)", async (collision, explicit) => {
+    const { runtime, host, start } = await setup([
+      dispatch({ character: "inherit-pack:assistant", instruction: "use lookup", idempotencyKey: "first" }),
+      calls("lookup", {}), says("finished"), says("done"),
+      calls("lookup", {}), says("continued"), calls("lookup", {}), says("restored"),
+    ]);
+    const preset = { ...pack, roster: [{ role: "assistant", skills: [], writes: false }] };
+    const seen: string[] = [];
+    const local = (who: string) => ({ ...LOOKUP, run: async () => { seen.push(who); return who; } });
+    let reopened: typeof runtime | undefined;
+    try {
+      const session = await runtime.sessions.create({ pack: preset, tools: [local("session")] });
+      const { collaboration } = await bound(runtime, session);
+      const { run } = await runtime.startAgentRun({
+        session, collaboration, start, tools: [local("once")],
+        agent: { mode: "build", toolNames: ["lookup", "dispatch-subagent"] },
+      });
+      expect((await terminal(run)).type).toBe("completed");
+      const child = await settledChild(runtime);
+      expect(child.character).toEqual(runtime.sessions.rosterOf(session.ref)?.byRole.get("assistant"));
+      expect(seen).toEqual(["once"]);
+      const next = await runtime.subagents.continue({ child: child.ref, start, agent: { mode: "build" } });
+      expect((await terminal(next.run)).type).toBe("completed");
+      expect(seen).toEqual(["once", "session"]);
+      await runtime.shutdown();
+      const restored: string[] = [];
+      let available = !collision;
+      reopened = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true, web: true },
+        rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+        posture: { sandbox: "workspace-write" },
+        packResolver: id => { if (!available) return; restored.push(id); return { pack: preset, tools: [local("restored")] }; },
+      });
+      const appProfile = collision ? reopened.characters.create({
+        id: child.character!.id, name: "App writer", role: "edit", tools: [],
+      }) : undefined;
+      if (!available) {
+        await expect(reopened.subagents.continue({ child: child.ref, start, agent: { mode: "build" } }))
+          .rejects.toMatchObject({ code: "CHARACTER_NOT_FOUND" });
+        expect(seen).toEqual(["once", "session"]);
+        available = true;
+      }
+      let characterRef;
+      if (explicit) {
+        await reopened.sessions.open(child.session);
+        characterRef = reopened.sessions.rosterOf(child.session)?.byRole.get("assistant");
+        expect(characterRef).toBeDefined();
+        await expect(reopened.subagents.continue({
+          child: child.ref, start, agent: { mode: "build", characterRef: appProfile!.ref },
+        })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
+        expect(seen).toEqual(["once", "session"]);
+        expect(characterRef).not.toEqual(appProfile!.ref);
+      }
+      const resumed = await reopened.subagents.continue({
+        child: child.ref, start, agent: { mode: "build", ...(characterRef && { characterRef }) },
+      });
+      expect((await terminal(resumed.run)).type).toBe("completed");
+      expect(restored).toEqual([pack.id]);
+      const boundRole = reopened.sessions.rosterOf(child.session)?.byRole.get("assistant");
+      const resumedHandle = reopened.subagents.get(child.ref);
+      expect(resumedHandle?.packRole).toEqual({ packId: pack.id, role: "assistant" });
+      expect(resumedHandle?.character).toEqual(boundRole);
+      if (appProfile) {
+        expect(boundRole).not.toEqual(appProfile.ref);
+        expect(reopened.characters.resolve(appProfile.ref)).toEqual(appProfile);
+      } else expect(boundRole).toEqual(child.character);
+      expect(seen).toEqual(["once", "session", "restored"]);
+    } finally { await (reopened ?? runtime).shutdown(); }
+  });
+
   describe("子代理默认承接父亲授权的全部", () => {
     it("有根的父亲不点名工具派出：孩子拿到场景包工具、系统工具与本步 board 工具，并能调场景包工具；出网跟父亲走", { timeout: 30_000 }, async () => {
       let lookups = 0;
@@ -259,7 +328,7 @@ describe("subagent-inherit", () => {
         calls("lookup", {}), says("child done"), says("parent done"),
       ]);
       try {
-        const session = await runtime.sessions.create({ pack, executors: { lookup: async () => { lookups += 1; return "found"; } } });
+        const session = await runtime.sessions.create({ pack, tools: [{ ...LOOKUP, run: async () => { lookups += 1; return "found"; } }] });
         const { collaboration } = await bound(runtime, session);
         const { run } = await runtime.startAgentRun({ session, rootRef: root.ref, collaboration, start,
           agent: { idempotencyKey: "parent", mode: "build", network: { model: true, web: true }, toolNames: ["read", "write", "lookup", "dispatch-subagent"] } });
@@ -281,7 +350,7 @@ describe("subagent-inherit", () => {
         says("child done"), says("parent done"),
       ]);
       try {
-        const session = await runtime.sessions.create({ pack, executors: { lookup: async () => "found" } });
+        const session = await runtime.sessions.create({ pack, tools: [{ ...LOOKUP, run: async () => "found" }] });
         const { collaboration } = await bound(runtime, session);
         // The parent has no web and no run-command.
         const { run } = await runtime.startAgentRun({ session, rootRef: root.ref, collaboration, start,
@@ -303,7 +372,7 @@ describe("subagent-inherit", () => {
         calls("lookup", {}), says("child done"), says("parent done"),
       ], { allowAll: false });
       try {
-        const session = await runtime.sessions.create({ pack, executors: { lookup: async () => { lookups += 1; return "found it"; } } });
+        const session = await runtime.sessions.create({ pack, tools: [{ ...LOOKUP, run: async () => { lookups += 1; return "found it"; } }] });
         const { collaboration } = await bound(runtime, session);
         const events: ModelEvent[] = [];
         const { run } = await runtime.startAgentRun({ session, rootRef: root.ref, collaboration, start,
@@ -331,7 +400,7 @@ describe("subagent-inherit", () => {
       try {
         const early = runtime.sources.register({ id: "early", kind: "web-page", label: "Early" });
         runtime.sources.build({ ref: early.ref, chunks: [{ id: "e1", text: "early notes", origin: "early#1" }] });
-        const session = await runtime.sessions.create({ pack, executors: { lookup: async () => "found" } });
+        const session = await runtime.sessions.create({ pack, tools: [{ ...LOOKUP, run: async () => "found" }] });
         const { collaboration } = await bound(runtime, session);
         // 派孩子之前（工具门口）再登记一个：父亲开跑时还没有它。
         runtime.hooks.register({ id: "late-source", event: "tool-before", forSession: session.ref.id, handler: async (event) => {
@@ -484,7 +553,7 @@ describe("subagent-inherit", () => {
     });
 
     it("父亲读：分身照抄父亲的配方、读到父亲那条记忆、不写；续跑不给 memory 仍读，点名要写或要父亲后来才拿到的工具都被拒", { timeout: 30_000 }, async () => {
-      const facts = { goals: ["ship-the-release"] };
+      const facts = { tags: { milestone: ["ship-the-release"] } };
       const { runtime, probe, root, session, collaboration, model } = await cloneSetup([
         dispatch({ instruction: ASK, idempotencyKey: "kid" }), says("child done"), says("parent done"), says("parent again"), says("continued"),
       ]);
@@ -1685,12 +1754,7 @@ describe("subagent-after-write", () => {
     it("**子任务的写触发父任务传入的写后检查，使用子任务身份**", { timeout: 30_000 }, async () => {
       const asked: unknown[] = [];
       const inputs: WriteCheckContext[] = [];
-      const executors: Record<string, ToolRunner> = {
-        [CODING_EXECUTORS.git]: async () => "git ran",
-        [CODING_EXECUTORS.symbols]: async () => "symbols ran",
-        [CODING_EXECUTORS.notebook]: async () => "notebook ran",
-        [CODING_EXECUTORS.formatter]: async () => "formatter ran",
-      };
+    const tools = Object.entries(CODING_TOOLS).map(([label, registration]) => ({ registration, run: async () => label + " ran" }));
       const processes: string[] = [];
       const host = createMemoryHost({
         capabilities: { "workspace.write": "present", "workspace.command": "present" },
@@ -1712,7 +1776,7 @@ describe("subagent-after-write", () => {
         posture: { sandbox: "workspace-write" }, rules: [...ALLOW_ALL] });
       const grant = await runtime.workspace.authorize({ path: "/project" });
       const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
-      const session = await runtime.sessions.create({ pack: OFFICIAL_CODING_PACK, executors });
+      const session = await runtime.sessions.create({ pack: OFFICIAL_CODING_PACK, tools });
       const board = await boardOf(runtime.boards, { keepFinished: 5,
         nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }] });
       const { run } = await runtime.startAgentRun({

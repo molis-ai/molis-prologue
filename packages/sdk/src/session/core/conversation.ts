@@ -281,6 +281,7 @@ export async function readConversation(
   runIds: readonly string[],
   replay: (runRef: ExactRef<"run">) => Promise<readonly ModelEvent[]>,
   readOpening?: SessionOpeningReader,
+  check?: () => void,
 ): Promise<SessionConversation> {
   if (readOpening !== undefined && typeof readOpening !== "function") throw createPrologueError("SESSION_HISTORY_UNAVAILABLE", "The caller opening reader is unavailable.");
   const turns: ConversationTurn[] = [];
@@ -296,6 +297,7 @@ export async function readConversation(
       throw error;
     }
     if (readOpening !== undefined) {
+      check?.();
       const projected = await projectOpening(sessionRef, runRef, events, readOpening);
       events = projected.events;
       if (projected.omission !== undefined) omittedOpenings.push(projected.omission);

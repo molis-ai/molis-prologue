@@ -217,10 +217,11 @@ describe("有界", () => {
       registry,
       citation,
       prompt: "x",
-      extract: tracker("x".repeat(DEFAULT_EXTRACT_LIMITS.maxChars + 1)).extract,
+      extract: tracker("x".repeat(2001)).extract,
+      limits: { ...DEFAULT_EXTRACT_LIMITS, maxChars: 2000 },
       noteUsage: () => undefined,
     });
-    expect(result.text).toHaveLength(DEFAULT_EXTRACT_LIMITS.maxChars);
+    expect(result.text).toHaveLength(2000);
     expect(result.truncated).toBe(true);
     // 没超的不带这个标。
     const fine = await extractFromSource({ registry, citation, prompt: "x", extract: tracker("Node 20").extract, noteUsage: () => undefined });
@@ -528,4 +529,71 @@ it.each(["only totals", "different cache conventions", "invalid price"])("aggreg
       expect(usage.cost).toEqual({ amount: 0.3, source: "reported", currency: "USD" });
     }
   } finally { await runtime.shutdown(); }
+});
+
+it.each([false, true])("跨窗期间调用方替换引用，派发与返回仍属于原来源 (撤销 %s)", async revoke => {
+  const { registry, citation, ref } = await ready("abcdefgh");
+  const second = registry.register({ id: "other", kind: "web-page", label: "second" });
+  const other = await ingest({ registry, ref: second.ref, items: [{ origin: "https://example.com/other", read: async () => "other" }] });
+  const handed = structuredClone(citation), limits = { maxSourceChars: 4, maxChars: 100 };
+  const windows: string[] = [];
+  const costs: UsageReceipt[] = [];
+  const first = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const done = extractFromSource({
+    registry, citation: handed, limits, prompt: "read", noteUsage: bill => costs.push(bill),
+    extract: async ({ text }) => {
+      windows.push(text);
+      first.resolve();
+      await resume.promise;
+      return { text, usage: SPENT };
+    },
+  });
+  await first.promise;
+  Object.assign(handed.sourceRef, second.ref);
+  Object.assign(handed, { revision: other.build.revision, chunkIds: other.build.chunks.map(one => one.id) });
+  limits.maxChars = 1;
+  if (revoke) registry.revoke(ref);
+  resume.resolve();
+  if (revoke) {
+    await expect(done).rejects.toMatchObject({ code: "SOURCE_REVISION_REVOKED" });
+    expect(windows).toEqual(["abcd"]);
+    expect(costs).toHaveLength(1);
+  } else {
+    expect(await done).toMatchObject({ citation, text: "abcd\n\nefgh" });
+    expect(windows).toEqual(["abcd", "efgh"]);
+    expect(costs).toHaveLength(2);
+  }
+});
+
+it("预算回调内撤销原件后零派发", async () => {
+  const { registry, citation, ref } = await ready();
+  const probe = tracker("x");
+  await expect(extractFromSource({ registry, citation, prompt: "x", extract: probe.extract, noteUsage: () => undefined,
+    beforeWindow: () => { registry.revoke(ref); } })).rejects.toMatchObject({ code: "SOURCE_REVISION_REVOKED" });
+  expect(probe.calls).toEqual([]);
+});
+
+it("未提供额度时抽取保留完整结尾", async () => {
+  const { registry, citation } = await ready();
+  const text = "一".repeat(16_000) + "末";
+  const result = await extractFromSource({ registry, citation, prompt: "full", extract: tracker(text).extract, noteUsage: () => undefined });
+  expect(result.text).toBe(text);
+  expect(result.truncated).toBeUndefined();
+});
+
+it("稀疏引用按原索引顺序抽取，同一筛选内分页，换组不能复用游标", async () => {
+  const registry = createSourceRegistry();
+  const { ref } = registry.register({ id: "sparse", kind: "web-page", label: "sparse" });
+  const { revision } = registry.build({ ref, chunks: ["a", "b", "c", "d"].map(id => ({ id, origin: "doc", text: id })) });
+  const chunkIds = ["d", "b", "d"];
+  const first = registry.search({ ref, query: "", chunkIds, limit: 1 });
+  expect(first.hits.map(hit => hit.chunk.id)).toEqual(["b"]);
+  const cursor = first.cursor!;
+  expect(registry.search({ ref, query: "", chunkIds, cursor }).hits.map(hit => hit.chunk.id)).toEqual(["d"]);
+  expect(() => registry.search({ ref, query: "", chunkIds: ["a"], cursor })).toThrow();
+  const texts: string[] = [];
+  await extractFromSource({ registry, citation: { sourceRef: ref, revision, chunkIds }, prompt: "copy",
+    extract: async ({ text }) => { texts.push(text); return { text, usage: SPENT }; }, noteUsage() {} });
+  expect(texts.join("").replace(/\s/g, "")).toBe("bd");
 });

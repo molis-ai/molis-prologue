@@ -181,7 +181,12 @@ describe("摄入是一次有界动作", () => {
     expect(receipt.build.ready).toBe(true);
     expect(receipt.build.chunks.map((one) => one.origin)).toEqual(["f0.md", "f1.md", "f2.md", "f3.md", "f4.md"]);
     // 装满之后后面那几份不再读。
-    expect(reads.length).toBeLessThan(20);
+    expect(reads).toEqual(["f0.md", "f1.md", "f2.md", "f3.md", "f4.md"]);
+    let called = false;
+    const none = await ingest({ registry, ref, items: [{ origin: "empty", read: async () => { called = true; return "blank"; } }],
+      limits: { maxChunkChars: 100, maxChunks: 0 } });
+    expect(called).toBe(false);
+    expect(none.truncated).toBe(true);
     expect(registry.search({ ref, query: "第 4 份" }).hits[0]?.chunk.origin).toBe("f4.md");
   });
 
@@ -494,6 +499,8 @@ describe("从授权根摄入（113-7 R4-09 M3）", () => {
       ...(input.config === undefined ? {} : { config: input.config }),
     });
     const root = await runtime.workspace.authorize({ path: "/project" });
+    // Authorization already read the ignore files. Count only calls made by ingestion.
+    tried.length = read.length = listed.length = 0;
     const source = runtime.sources.register({ id: "docs", kind: "local-directory", label: "l", rootRef: root.ref });
     return {
       source,
@@ -542,6 +549,26 @@ describe("从授权根摄入（113-7 R4-09 M3）", () => {
     } finally { resume.resolve(); await one.runtime.shutdown(); }
   });
 
+  it.each([{ maxChunks: 0 }, { maxDirectories: 0 }])("显式零额度 %j 不列也不读", async source => {
+    const one = await rig({ config: { source } });
+    try {
+      const build = await one.ingest();
+      expect(build.truncated).toBe(true);
+      expect(one.listed).toEqual([]);
+      expect(one.tried).toEqual([]);
+    } finally { await one.runtime.shutdown(); }
+  });
+
+  it("并发读也受剩余块数约束，够一块时不试第二份", async () => {
+    const one = await rig({ config: { source: { maxChunks: 1, maxParallelReads: 8 } },
+      failRead: path => path === "docs/a.md" ? undefined : new Error("unreadable") });
+    try {
+      expect((await one.ingest()).truncated).toBe(true);
+      expect(one.tried).toEqual(["docs/a.md"]);
+      expect(one.listed).toEqual(["docs"]);
+    } finally { await one.runtime.shutdown(); }
+  });
+
   it("块数满了同时停列：后面那层子目录根本不列", async () => {
     const one = await rig({ config: { source: { maxChunks: 1, maxParallelReads: 1 } } });
     try {
@@ -549,7 +576,8 @@ describe("从授权根摄入（113-7 R4-09 M3）", () => {
       expect(build.truncated).toBe(true);
       expect(build.chunks).toHaveLength(1);
       expect(one.listed).toEqual(["docs"]);
-      expect(one.read).toEqual(["docs/a.md", "docs/b.md"]);
+      expect(one.tried).toEqual(["docs/a.md"]);
+      expect(one.read).toEqual(["docs/a.md"]);
     } finally {
       await one.runtime.shutdown();
     }
@@ -726,4 +754,34 @@ describe("从授权根摄入（113-7 R4-09 M3）", () => {
       await one.runtime.shutdown();
     }
   });
+});
+
+it("同一来源的并发清理等待同一结果，失败仍撤销，允许显式重试", async () => {
+  const started = Promise.withResolvers<void>();
+  const completion = Promise.withResolvers<void>();
+  let calls = 0;
+  const registry = createSourceRegistry(async () => {
+    if (++calls === 1) { started.resolve(); await completion.promise; }
+  });
+  const source = registry.register({ id: "one", kind: "web-page", label: "one" });
+  const first = registry.purge(source.ref);
+  await started.promise;
+  const again = registry.purge(source.ref);
+  completion.reject(new Error("not cleared"));
+  const results = await Promise.allSettled([first, again]);
+  expect(results.map(item => item.status)).toEqual(["rejected", "rejected"]);
+  expect(registry.get(source.ref).revoked).toBe(true);
+  expect(calls).toBe(1);
+  await registry.purge(source.ref);
+  await registry.purge(source.ref);
+  expect(calls).toBe(2);
+  expect(registry.list()).toEqual([]);
+});
+
+it("直接摄入和索引不替应用截断第 501 或 5001 块", async () => {
+  const { registry, ref } = ready();
+  const items = Array.from({ length: 5_001 }, (_, i) => file(i + ".txt", i === 5000 ? "lastWord" : "other"));
+  const receipt = await ingest({ registry, ref, items });
+  expect(receipt.build.chunks).toHaveLength(items.length);
+  expect(registry.search({ ref, query: "lastWord" }).hits.map(hit => hit.chunk.text)).toEqual(["lastWord"]);
 });

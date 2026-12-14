@@ -46,7 +46,7 @@ export async function acceptSessionInjection(input: {
   const accept = () => {
     input.assertCurrent?.();
     const current = input.delivery.get(input.envelope);
-    return current.state === "delivered" ? input.delivery.respond(current.ref, true, input.nowMs, undefined, input.assertCurrent) : current;
+    return current.state === "queued" || current.state === "delivered" ? input.delivery.respond(current.ref, true, input.nowMs, undefined, input.assertCurrent) : current;
   };
   const commit = input.deliveryEffect ?? ((write: () => Envelope) => input.delivery.commit(write));
   const accepted = await commit(accept);

@@ -1,5 +1,5 @@
 export {
-  createMcpRegistry,
+  createMcpRegistry, sessionHandshake,
   type McpConnection,
   type McpConnectionInput,
   type McpHandshake,
@@ -90,7 +90,7 @@ export {
   DEFAULT_MCP_LIST_MAX_PAGES,
   DEFAULT_RESOURCE_READ_LIMITS,
   getPromptOn,
-  listDeclared,
+  listDeclared, listToolsOn,
   listPromptsOn,
   listResourcesOn,
   readMcpPrompt,

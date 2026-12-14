@@ -1,3 +1,4 @@
+import type { ModelNetworkPrepareInput } from "./contract.js";
 import { createPrologueError, type ProviderReason } from "../../kernel/core/index.js";
 
 /**
@@ -435,4 +436,17 @@ export function classifyProviderRejection(text: string): ProviderReason | undefi
   }
   // OpenAI 那句「The model `x` does not exist」：模型名夹在中间，单靠短语对不上。
   return /\bmodel\b[^.]{0,120}\bdoes not exist\b/.test(said) ? "model-not-found" : undefined;
+}
+
+/** Only MCP credential references can select a raw login header. */
+export function checkedScheme(input: ModelNetworkPrepareInput): ModelNetworkPrepareInput["authScheme"] {
+  if (typeof input.authScheme === "string") return input.authScheme;
+  const name = input.authScheme?.mcpHeader;
+  if (input.channel !== "mcp" || !input.credentialRef || typeof name !== "string" ||
+      !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) ||
+      /^(?:proxy-|mcp-session-id$|mcp-protocol-version$|content-|host$|accept$|connection$|cookie$|transfer-encoding$|upgrade$|te$|trailer$|expect$|keep-alive$)/i.test(name) ||
+      Object.keys(input.extraHeaders ?? {}).some(other => name.toLowerCase() === other.toLowerCase())) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Invalid MCP credential header.");
+  }
+  return { mcpHeader: name.toLowerCase() };
 }

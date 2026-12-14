@@ -195,15 +195,46 @@ describe("忙时不对无关会话说不（PL-19）", () => {
     expect(outcome.ran).toBe(1);
   });
 
-  it("**同一条会话里递归护栏照旧截得住**", async () => {
+  it("同会话的独立触发能同时通过，异步递归仍被识别", async () => {
     const bus = createHookBus();
-    bus.register({ id: "slow-guard", event: "tool-before", timeoutMs: 60_000, handler: () => never() });
-    for (let n = 0; n < 64; n += 1) {
-      void bus.fire({ ...BEFORE, origin: { session: "busy" } }, ALLOW);
+    const gate = Promise.withResolvers<void>();
+    let started = 0;
+    bus.register({ id: "many", event: "tool-before", timeoutMs: Infinity, handler: async () => {
+      started++;
+      await gate.promise;
+      return { kind: "allow" };
+    } });
+    const same = { ...BEFORE, origin: { session: "busy" } };
+    const all = Array.from({ length: 80 }, () => bus.fire(same, ALLOW));
+    gate.resolve();
+    expect((await Promise.all(all)).every(result => result.outcome === "allow")).toBe(true);
+    expect(started).toBe(80);
+    let depth = 0;
+    bus.register({ id: "many", event: "tool-before", handler: async () => {
+      await Promise.resolve();
+      if (++depth >= 100) return { kind: "allow" };
+      const outcome = await bus.fire(same, ALLOW);
+      return outcome.outcome === "deny" ? { kind: "deny", why: "nested" } : { kind: "allow" };
+    } }, { replace: true });
+    expect((await bus.fire(same, ALLOW)).outcome).toBe("deny");
+    expect(depth).toBeLessThan(100);
+    await bus.close?.();
+  });
+
+  it("应用可指定后台任务额度", async () => {
+    const bus = createHookBus({ maxDetachedBacklogPerSession: 1 });
+    const gate = Promise.withResolvers<void>();
+    bus.register({ id: "post", event: "tool-after", handler: async () => {
+      await gate.promise;
+      return { kind: "allow" };
+    } });
+    try {
+      expect((await bus.fire(AFTER, ALLOW)).ran).toBe(1);
+      expect((await bus.fire(AFTER, ALLOW)).notes[0]?.kind).toBe("skipped");
+    } finally {
+      gate.resolve();
+      await bus.close?.();
     }
-    const outcome = await bus.fire({ ...BEFORE, origin: { session: "busy" } }, ALLOW);
-    expect(outcome.outcome).toBe("deny");
-    expect(outcome.notes[0]).toMatchObject({ id: "hook-bus", kind: "failed" });
   });
 });
 

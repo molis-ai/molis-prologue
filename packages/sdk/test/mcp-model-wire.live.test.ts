@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -211,6 +211,7 @@ async function readyRuntime(
   readonly project: string;
 }> {
   const project = temp("mcp-wire-proj-");
+  copyFileSync(SERVER, join(project, "server.mjs"));
   const runtime = await createRuntime({
     app: APP,
     host,
@@ -243,7 +244,7 @@ async function connectWire(
       kind: "stdio",
       rootRef,
       executable: "node",
-      argv: [SERVER, "--log", options.log, "--label", options.id],
+      argv: ["server.mjs", "--log", options.log, "--label", options.id],
     },
   });
   const adopted = runtime.adoptMcpTools(connection.ref);
@@ -347,9 +348,9 @@ describe("MCP 工具名经内置协议往返", () => {
       ],
       probe,
     );
-    const { runtime, rootRef } = await readyRuntime(host);
-    const logWire = join(temp("mcp-wire-log-"), "wire.jsonl");
-    const logOther = join(temp("mcp-wire-log-"), "other.jsonl");
+    const { runtime, rootRef, project } = await readyRuntime(host);
+    const logWire = join(project, "wire.jsonl");
+    const logOther = join(project, "other.jsonl");
     const wireConn = await connectWire(runtime, rootRef, { id: "wire", log: logWire });
     const otherConn = await connectWire(runtime, rootRef, { id: "other", log: logOther });
     expect(wireConn.adopted).toContain("mcp:wire/wait");
@@ -382,6 +383,9 @@ describe("MCP 工具名经内置协议往返", () => {
     expect(firstTools.some((one) => one.description.includes("mcp wait on other"))).toBe(true);
     expect(firstTools.map((one) => one.name)).not.toContain("mcp:wire/wait");
     expect(new Set(firstTools.map((one) => one.name)).size).toBe(firstTools.length);
+    const received = JSON.parse(probe.bodies[1]!) as { messages: { role: string; content: unknown; tool_call_id?: string }[] };
+    expect(received.messages.filter(message => JSON.stringify(message.content ?? "").includes("wire:wait:alpha")))
+      .toMatchObject([{ role: "tool", tool_call_id: "c1" }]);
     const secondHistory = historyToolNames(probe.bodies[1] ?? "{}");
     expect(secondHistory.length).toBeGreaterThan(0);
     expect(secondHistory.every((name) => WIRE_NAME.test(name))).toBe(true);
@@ -424,8 +428,8 @@ describe("MCP 工具名经内置协议往返", () => {
       ],
       probe,
     );
-    const { runtime, rootRef } = await readyRuntime(host);
-    const log = join(temp("mcp-wire-log-"), "anth.jsonl");
+    const { runtime, rootRef, project } = await readyRuntime(host);
+    const log = join(project, "anth.jsonl");
     await connectWire(runtime, rootRef, { id: "wire", log });
     const cred = await runtime.credentials.write({
       label: "k",
@@ -449,6 +453,12 @@ describe("MCP 工具名经内置协议往返", () => {
     });
     expect((await terminal(started.run)).type).toBe("completed");
     assertLegalTools(probe.bodies[0] ?? "{}");
+    const received = JSON.parse(probe.bodies[1]!) as { system?: unknown; messages: { role: string; content: unknown }[] };
+    expect(JSON.stringify(received.system ?? "")).not.toContain("wire:wait:claude");
+    const reply = received.messages.filter(message => JSON.stringify(message.content).includes("wire:wait:claude"));
+    expect(reply).toMatchObject([{ role: "user", content: expect.arrayContaining([
+      expect.objectContaining({ type: "tool_result", tool_use_id: "c1" }),
+    ]) }]);
     const history = historyToolNames(probe.bodies[1] ?? "{}");
     expect(history.every((name) => WIRE_NAME.test(name))).toBe(true);
     await waitFor(log, (events) => events.some((one) => one.event === "call" && one.argument?.text === "claude"));
@@ -460,7 +470,8 @@ describe("MCP 工具名经内置协议往返", () => {
   it("关 Runtime 再打开：规范历史还在，已完成工具不重放", async () => {
     const store = temp("mcp-wire-store-");
     const project = temp("mcp-wire-proj-");
-    const log = join(temp("mcp-wire-log-"), "restart.jsonl");
+    copyFileSync(SERVER, join(project, "server.mjs"));
+    const log = join(project, "restart.jsonl");
     const firstProbe = { bodies: [] as string[] };
     const firstHost = scriptedNodeHost(
       store,
@@ -525,7 +536,7 @@ describe("MCP 工具名经内置协议往返", () => {
         .map((one) => (one.type === "tool-call" ? one.call.name : "")),
     ).toEqual(["mcp:wire/wait"]);
     const root = await second.workspace.authorize({ path: project });
-    const log2 = join(temp("mcp-wire-log-"), "restart-2.jsonl");
+    const log2 = join(project, "restart-2.jsonl");
     await connectWire(second, root.ref, { id: "wire", log: log2 });
     const againCred = await second.credentials.write({
       label: "k",
@@ -583,8 +594,8 @@ describe("MCP 工具名经内置协议往返", () => {
       [() => openaiCall("not_advertised_tool", { text: "nope" }, "c1"), () => openaiCall("not_advertised_tool", { text: "nope" }, "c2"), () => openaiText("gave up on it")],
       probe,
     );
-    const { runtime, rootRef } = await readyRuntime(host);
-    const log = join(temp("mcp-wire-log-"), "unknown.jsonl");
+    const { runtime, rootRef, project } = await readyRuntime(host);
+    const log = join(project, "unknown.jsonl");
     await connectWire(runtime, rootRef, { id: "wire", log });
     const cred = await runtime.credentials.write({
       label: "k",
@@ -661,7 +672,7 @@ describe("MCP 工具名经内置协议往返", () => {
       }),
     };
     const host = createNodeHost({ storageRoot: store });
-    const { runtime, rootRef } = await readyRuntime(
+    const { runtime, rootRef, project } = await readyRuntime(
       {
         ...host,
         async prepareModelNetwork(input) {
@@ -685,7 +696,7 @@ describe("MCP 工具名经内置协议往返", () => {
       },
       { "model-protocol": { implementation: "custom", version: "1", impl: [custom] } },
     );
-    const log = join(temp("mcp-wire-log-"), "custom.jsonl");
+    const log = join(project, "custom.jsonl");
     await connectWire(runtime, rootRef, { id: "wire", log });
     const cred = await runtime.credentials.write({
       label: "k",

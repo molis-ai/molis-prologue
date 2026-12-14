@@ -9,7 +9,7 @@ import {
 } from "../../effect-policy/core/index.js";
 import {
   createPrologueError,
-  stableStringify,
+  operationDigest,
   type ClockReading,
   type ExactRef,
 } from "../../kernel/core/index.js";
@@ -559,11 +559,6 @@ function shapeOf(skeleton: string, statement: string, dialect: SqlDialect): Muta
 /**
  * 给人看的安全摘要。**预览不是批准。**
  *
- * 名字比同族那几个（`MutationRequest` / `MutationProposal` / …）长一截，
- * 因为**它撞了**：`artifact` 早就占了 `MutationPreview`，那边说的是
- * 「这份产物改完长什么样」。根出口是一张平表，撞了就得让一个改名——
- * 让的该是新来的这个，而且**里外一个名字**：起别名的话，同一个类型在
- * 模块里叫一个名、在出口叫另一个名，搜代码的人会以为是两样东西。
  */
 export interface DataSourceMutationPreview {
   readonly shape: MutationShape;
@@ -700,6 +695,7 @@ export async function prepareMutation(
   }
   const frozenRequest: MutationRequest = Object.freeze({
     ...request,
+    ref: Object.freeze({ ...request.ref }),
     params: Object.freeze([...request.params]),
   });
   const skeleton = assertParameterised({
@@ -715,9 +711,9 @@ export async function prepareMutation(
   if (typeof driver.explain === "function") {
     try {
       estimate = await driver.explain({
-        statement: request.statement,
-        params: Object.freeze([...request.params]),
-        maxRows: request.maxRows,
+        statement: frozenRequest.statement,
+        params: frozenRequest.params,
+        maxRows: frozenRequest.maxRows,
       });
     } catch {
       /*
@@ -731,7 +727,7 @@ export async function prepareMutation(
   }
   const rows = estimate.rows;
   const tables = Object.freeze([...(estimate.tables ?? [])]);
-  const preview: DataSourceMutationPreview = {
+  const preview: DataSourceMutationPreview = Object.freeze({
     shape,
     estimatedRows: rows,
     tables,
@@ -740,11 +736,11 @@ export async function prepareMutation(
       `${shape === "destructive" ? "Destructive" : shape === "unknown" ? "Unclassified" : "Row"} change on "${source.id}"`,
       tables.length > 0 ? ` (${tables.join(", ")})` : "",
       `; about ${rows === undefined ? "an unknown number of" : String(rows)} row(s)`,
-      `, at most ${String(request.maxRows)} allowed`,
+      `, at most ${String(frozenRequest.maxRows)} allowed`,
       touchesEveryRow ? "; it has no WHERE clause and would touch every row" : "",
       ".",
     ].join(""),
-  };
+  });
 
   /*
    * 归档。
@@ -768,13 +764,14 @@ export async function prepareMutation(
    * 不算的话，一份在旧结构下批过的提案会在结构变了之后被当成同一笔
    * ——而那正是「过期批准不能复活」要挡的。
    */
-  const inputFingerprint = `data-source:mutate:${stableStringify([
-    source.id,
+  const inputFingerprint = `data-source:mutate:${await operationDigest([
+    frozenRequest.ref,
     frozenRequest.fingerprint,
     frozenRequest.maxRows,
     frozenRequest.statement,
     frozenRequest.params,
   ])}`;
+  deps.registry.assertFresh(frozenRequest.ref, frozenRequest.fingerprint);
   const effect = await deps.chain.prepare(
     {
       kind,
@@ -844,9 +841,9 @@ export async function runMutation(
         return true;
       },
       run: async (): Promise<void> => {
-        const mutate = deps.registry.driverFor(request.ref).mutate;
+        const driver = deps.registry.driverFor(request.ref);
         const dialect = deps.registry.get(request.ref).dialect;
-        if (mutate === undefined) {
+        if (driver.mutate === undefined) {
           throw createPrologueError(
             "DATA_SOURCE_CAPABILITY_MISSING",
             "That driver no longer implements mutate; nothing was executed.",
@@ -854,7 +851,7 @@ export async function runMutation(
         }
         let effect;
         try {
-          effect = await mutate({
+          effect = await driver.mutate({
             statement: request.statement,
             params: Object.freeze([...request.params]),
             maxRows: request.maxRows,

@@ -16,7 +16,7 @@
 
 - **槽（可换执行逻辑）：** `hook-transport`——钩子往哪投：进程内、子进程、HTTP。**✅ 已建**（收一份 `HookBus`）。
   - **可用性：** `hook-transport` ✅ 已建（`slots["hook-transport"].impl` 收一份 `HookBus`）。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
-- **可配（登记时逐条给）：** 挂哪个时机；`timeoutMs`（缺省 30 秒，超过 JS 定时器上限的夹到上限）；`forSession` 钉一条会话；`toolFilter` 只给点名的工具；`blocking`（门前那几个点缺省挡，事后那几个点缺省不等不挡）；`register(…, { replace: true })` 热替换同 id 那一条。命令型钩子的环境名单、超时由 `commandHook` 的 spec 给。
+- **可配（登记时逐条给）：** 挂哪个时机；`timeoutMs`（缺省 30 秒，长等待分段计时，Infinity 不设总线截止时间）；`forSession` 钉一条会话；`toolFilter` 只给点名的工具；`blocking`（门前那几个点缺省挡，事后那几个点缺省不等不挡）；`register(…, { replace: true })` 热替换同 id 那一条。命令型钩子的环境名单、超时由 `commandHook` 的 spec 给。
 - **不可配（硬边界）：** 钩子**只能加严**，返回允许盖不过硬拒绝。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
@@ -31,9 +31,9 @@
 
   **事后那几个点默认不等、不挡**（`tool-after`、`tool-failed`、`session-start`、`session-end`、`session-stop-failed`、`subagent-end`，`D-52`）：没写 `blocking` 的登记在后台按登记顺序跑，`fire` 不等它们，回执里记成 `detached`；它们挂了、超时了、说了什么都不改这一次的处置，也不拖慢业务。挂了、超时了或说了 `deny` 的，`createHookBus({ onDetachedTrouble })` 叫一声（只带钩子 id、触发点、结果码，不带输入和理由）；Runtime 内置的那条总线把它记成审计 `hook-detached-failed`（进 `ledgerFailures` 与 audit sink / exporter），App 自带的总线自己管。明写 `blocking: true` 的等待回答。事后触发只影响钩子回执，不改已提交的业务结果。门前那几个点照旧默认挡。先筛（`forSession`、`toolFilter`）再拷输入：没被叫到的不拷，一条都没有就零拷贝。
 
-  **递归护栏按会话计**（`PL-19`）：同步重入最多 8 层；同一条会话同时在跑的门前触发最多 64 个，满了这一次按失败挡住。别的会话忙不影响这一条会话；说不出会话的那几次共用一格。
+按调用链的实际重入深度区分递归和并发。独立调用即使在同一会话也不共用递归计数。Node 的异步上下文跨 await，WebView 只保证同步栈和直接捕获的作用域。
 
-  **后台那一侧另有三条**：每条钩子在每条会话上一条队，同一条钩子按发生顺序看事件；每条会话最多积压 256 个，满了这一次记 `skipped`、不挡任何门前的调用；事后处理器再调用工具或开新任务时，按实际嵌套的次数截断。不同会话共享一个慢处理器不会互相占用递归深度。Node 的异步上下文跟随处理器创建的后续任务。没有异步上下文的 WebView 仅能识别同步嵌套和在处理器内直接创建的调用器、会话。App 把另一次调用交给外部事件调度时，应自行避免循环。
+  **后台那一侧另有三条**：每条钩子在每条会话上一条队，同一条钩子按发生顺序看事件；每条会话默认积压 256 个，可用 HookBusOptions.maxDetachedBacklogPerSession 调整，满了这一次记 `skipped`、不挡任何门前的调用；事后处理器再调用工具或开新任务时，按实际嵌套的次数截断。不同会话共享一个慢处理器不会互相占用递归深度。Node 的异步上下文跟随处理器创建的后续任务。没有异步上下文的 WebView 仅能识别同步嵌套和在处理器内直接创建的调用器、会话。App 把另一次调用交给外部事件调度时，应自行避免循环。
 
   **每次触发说得出这一次是谁的**（`HookContext.origin`，和副作用那一侧同一份 `EffectOrigin`），而且**登记时钉得住一条会话**（`forSession`）。两样是一件事的两半：归属让处理器**看得出**这一次是谁的，钉会话让它**根本不会被叫到**——到了处理器手里，它已经看见别人的工具名和参数了，那时候「别看错」已经晚了。认不出归属时钉过的不响（朝关着的方向错），没被叫到的不算进 `ran`。
 
@@ -57,3 +57,7 @@
 `session-start` 表示新建（含分叉与导入）、恢复 active 或交接接任；`session-end` 表示活跃会话归档、清除或交出。打开、重播、不改状态的重复操作和 Runtime 关机不发。`session-stop-failed` 表示本次 Run 已以 failed 终止，并已提交终态；只附 Session、Run 和安全码，不带回答或失败原文。取消和正常的停止门拦下继续不算失败。它们都是只观察通知，默认随原总线异步投递，无跨重启补发。
 
 每次自然收尾均调用已注册的 session-stop。拒绝仍消耗原 Run 轮次，预算耗尽报告 AGENT_BUDGET_EXCEEDED，不能替 App 放行。
+
+readVerdict(text, maxChars?) 和三类传输的 maxOutputChars 可显式限定裁决字符数。未设置时按 Host 实际接收的完整内容解析，MAX_VERDICT_CHARS 为 Infinity。超出应用额度时整份失败，禁止拿截断后的前缀当作裁决。实际网络及命令输出仍由 Host 控制。
+
+HTTP Hook 创建时固定目标、引用、超时和输出额度。Host 取消时不采纳前缀，应用明确设定的额度超出时报 HOOK_VERDICT_UNREADABLE。

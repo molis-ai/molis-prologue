@@ -395,7 +395,7 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
     const storeRoot = join(home, "store");
     const checkState = { result: { status: "pending" } as CheckerResult };
     const conditionCheckers: ConditionCheckers = {
-      describe: (id, version) => (id === "job" && version === "1" ? { readOnly: true, checkParams: () => undefined } : undefined),
+      describe: (id) => (id === "job" ? { readOnly: true, checkParams: () => undefined } : undefined),
       check: async () => checkState.result,
     };
 
@@ -431,8 +431,8 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
         reason: "watch parent job",
         by: "app",
         arrangement: {
-          scope: { board: boardRef.id, node: "parent", generation: 1 },
-          on: [{ kind: "external", check: { checker: { id: "job", version: "1" }, params: {} } }],
+          scope: { kind: "board-step" as const, board: boardRef.id, node: "parent", generation: 1 },
+          on: [{ kind: "external", check: { checker: { id: "job" }, params: {} } }],
           mode: "all", until: "success", onFailure: "continue", onEarlyContinue: "keep",
           deadlineMs: Date.now() + 60_000, autoContinue: false, afterwards: "end-step",
         },
@@ -447,7 +447,7 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
         reason: "boot wait",
         by: "app",
         arrangement: {
-          scope: { board: boardRef.id, node: "boot-step", generation: 1 },
+          scope: { kind: "board-step" as const, board: boardRef.id, node: "boot-step", generation: 1 },
           on: [{ kind: "node", board: boardRef.id, node: "dep" }],
           mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep",
           deadlineMs: Date.now() + 250, autoContinue: false, afterwards: "end-step",
@@ -1220,7 +1220,7 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
         reason: "watch live-kid for cancelStep",
         by: "app",
         arrangement: {
-          scope: { board: board.ref.id, node: "other", generation: 1 },
+          scope: { kind: "board-step" as const, board: board.ref.id, node: "other", generation: 1 },
           on: [{ kind: "node", board: board.ref.id, node: liveKid.authority!.node }],
           mode: "all", until: "settled", onFailure: "continue", onEarlyContinue: "cancel",
           deadlineMs: Date.now() + 60_000, autoContinue: false,
@@ -1256,7 +1256,7 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
 
       // Arm a cross-board wait on B1 watching B2/target (also tests armBoundedTimeout schedule path!).
       const arrangement: WaitArrangement = {
-        scope: { board: b1.ref.id, node: "waiter", generation: 1 },
+        scope: { kind: "board-step" as const, board: b1.ref.id, node: "waiter", generation: 1 },
         on: [{ kind: "node", board: b2.ref.id, node: "target" }],
         mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep",
         deadlineMs: Date.now() + 60_000, autoContinue: false,

@@ -18,7 +18,7 @@
 - **插件（可加实现）：** `plugin/` 下的搜索服务 adapter。加一家就是往 `plugin/registry.ts` 那个数组里加一份，或者由 App 从 `createRuntime({ webSearchAdapters })` 递进来（同名盖掉随册发的那份）。
 - `ingestWebPage` 按 `maxChunkChars × maxChunks` 的可索引字符容量读取，多出的内容标明省略。抓取沿用工具时限配置。模型工具的观察预览字节数不限制资料摄入。
 - 挂载时每个来源的候选量由 `config.source.maxMountedHits` 控制，缺省 3，可设正整数或 `Infinity` 交给 Context 按当前窗口选。`sources.search` 直接调用仍以当次 `limit` 为准。
-- **可配（`config.<模块>`）：** `config.source`：切块字数（`maxChunkChars`，默认 4000）、块数上界（`maxChunks`，默认 5000）、从授权目录摄入时同时读几份（`maxParallelReads`，默认 `DEFAULT_SOURCE_INGEST_PARALLEL` = 4，可指定正整数或 `Infinity`；按实际文件与剩余块数调度）；写坏的夹紧并记开发期诊断。这份上界由装配根交给 `createSourceRegistry(purge, defaults)` 当缺省（113-7 R4-09：原来配了不生效），单次 `build` 带的 `limits` 仍盖它。`runtime.ingestSourceFrom` 连子目录一并摄入（守忽略规则、按层列一层读一层，块数满了同时停列停读；`.git` 无条件不进），整份读、长过 `maxChunkChars` 的用 `chunkText` 切成 `路径#n`，不长的一份一块、块号就是路径（113-7 `OM-C12`）。读不了的单个文件 / 子目录跳过、计进 `IndexBuild.skipped`；根不可用、取消（`signal`）、Runtime 关了照实抛，不建一版更少的（R4-09）。摄入读文件不替模型记「看过」。
+- **可配（`config.<模块>`）：** `config.source`：切块字数（`maxChunkChars`，默认 4000）、可选总块数与目录数（`maxChunks`、`maxDirectories`，缺省不设额度）、从授权目录摄入时同时读几份（`maxParallelReads`，默认 `DEFAULT_SOURCE_INGEST_PARALLEL` = 4，可指定正整数或 `Infinity`；按实际文件与剩余块数调度）；写坏的夹紧并记开发期诊断。这份上界由装配根交给 `createSourceRegistry(purge, defaults)` 当缺省（113-7 R4-09：原来配了不生效），单次 `build` 带的 `limits` 仍盖它。`runtime.ingestSourceFrom` 连子目录一并摄入（守忽略规则、按层列一层读一层，块数满了同时停列停读；`.git` 无条件不进），整份读、长过 `maxChunkChars` 的用 `chunkText` 切成 `路径#n`，不长的一份一块、块号就是路径（113-7 `OM-C12`）。读不了的单个文件 / 子目录跳过、计进 `IndexBuild.skipped`；根不可用、取消（`signal`）、Runtime 关了照实抛，不建一版更少的（R4-09）。摄入读文件不替模型记「看过」。
 - **不可配：** 由上层笼子约束（网页摄入与搜索走 `web` 通道过 Host 的 SSRF 闸；撤掉 / 删掉的源引用在出网前失败），本模块无独有硬边界。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
@@ -63,3 +63,11 @@ App 与用户可取消网页摄入。`runtime.ingestWebPage({ ref, url, signal: 
 网页仅对有效 `web-page` 发出。来源、目录、公开网页摄入均按开始时的就绪版交接，发布前已经切换时返回 `SOURCE_REVISION_REVOKED`，不覆盖较新的索引。关机不能改写已经发布的结果。
 
 来源引用区分每一次登记，使用 `register` 或 `list` 的完整 `ref`。`ref.revision` 对消费方不透明，不参与排序。`readyRevision` 仍是该来源内就绪的索引版号。`mount.sources` 使用 App 的来源名，开跑从目录解析为本次登记。移除旧引用不会移除新名单。
+
+按引用抽取在入口固定来源版本和分块，每窗派发前在预算回调之后复核原引用。清理先撤权，再等待外部清理确认；同一登记的并发清理共享结果。清理未确认时仍可见已撤销登记，仅在应用明确重试后再次调用清理口。
+
+直接摄入与目录摄入都不默认截掉末尾分块。抽取回答缺省保留全部，显式输出预算继续标记截断，单窗与并发设置不充当总量额度。
+
+应用显式给出的摄入块数一旦装满，后续输入不再读取。search 可带 chunkIds，在当前索引指定的块中搜索，排序及翻页语义不变。抽取按此读取点名材料，一次核对完整引用，每个外发窗口重查不可变版本与撤销状态。
+
+maxChunks 和 maxDirectories 由应用显式指定，任一为零时目录摄入零列举、零读取，回执标明不完整。并发读为每个在途文件预留一个块，满额后不再开始读取。已开始的文件按顺序合并，单个文件的多余内容仍报告截断。

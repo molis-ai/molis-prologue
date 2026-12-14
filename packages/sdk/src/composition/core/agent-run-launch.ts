@@ -12,7 +12,7 @@ import type {
   TokenCounter,
   IgnoreRules,
 } from "../../context/core/index.js";
-import type { EffectChain, PolicySnapshot } from "../../effect-policy/core/index.js";
+import type { EffectChain, PolicyRule, PolicySnapshot } from "../../effect-policy/core/index.js";
 import type { ExactRef } from "../../kernel/core/index.js";
 import type {
   ModelEvent,
@@ -86,6 +86,7 @@ export interface AgentLaunch {
   readonly collaboration: AgentCollaboration | undefined;
   readonly grants: AgentRunGrants | undefined;
   readonly installed: SessionPackBinding | undefined;
+  readonly sessionTools: readonly DynamicTool[];
   readonly dynamicTools: readonly DynamicTool[];
   /** 这一跑看到的系统工具闭集：没有根时工作区文件 / 命令那几样标不可用（`applyRootReadiness`），其余同 Runtime。 */
   readonly runSystemTools: readonly SystemToolAvailability[];
@@ -96,9 +97,9 @@ export interface AgentLaunch {
   readonly compactAboveTokens: number;
   readonly windowTokens: number;
   readonly continueWhenCompactionFails: boolean;
-  readonly visibleHere: (name: string) => boolean;
   /** 这一跑够得着的全部工具名（系统 + 插件 / 包 / MCP + 动态），技能目录与授权核对共用这一份。 */
   readonly available: readonly string[];
+  readonly packRules: readonly PolicyRule[];
   readonly skillSnapshot: SkillRegistry;
   readonly frozenWorkspaces: FrozenSubagentWorkspaces | undefined;
   readonly resolved: FrozenStart;

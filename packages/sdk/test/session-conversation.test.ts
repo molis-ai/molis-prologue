@@ -187,28 +187,12 @@ describe("Session.conversation 投影", () => {
 
   it("提交失败不能当成空历史", async () => {
     const { host, runtime, credentialRef, grant } = await agentRuntime({ turns: [says("TOKEN-BETA")] });
-    const original = host.storage.commit.bind(host.storage);
-    host.storage.commit = async (input) => {
-      if ((String(input.kind).endsWith("~runs") || input.kind === "runs") && input.secureBody !== undefined) {
-        const parsed = JSON.parse(new TextDecoder().decode(input.secureBody)) as { events?: unknown };
-        const events = parsed?.events;
-        if (
-          Array.isArray(events) &&
-          events.some(
-            (event) =>
-              event !== null &&
-              typeof event === "object" &&
-              "type" in event &&
-              (event.type === "completed" ||
-                event.type === "failed" ||
-                event.type === "cancelled" ||
-                event.type === "tripped"),
-          )
-        ) {
-          throw Object.assign(new Error("disk full"), { code: "STORAGE_UNAVAILABLE" });
-        }
+    const original = host.storage.commitBatch.bind(host.storage);
+    host.storage.commitBatch = async inputs => {
+      if (inputs.some(row => row.kind.endsWith("~runs") && ["completed", "failed", "cancelled", "tripped"].includes(String(row.metadata.state)))) {
+        throw Object.assign(new Error("disk full"), { code: "STORAGE_UNAVAILABLE" });
       }
-      return original(input);
+      return original(inputs);
     };
     const session = await runtime.sessions.create();
     const { run } = await runtime.startAgentRun({

@@ -1,4 +1,4 @@
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, mintRef, stableStringify, type ExactRef } from "../../kernel/core/index.js";
 import type { PostureInput } from "../../effect-policy/core/index.js";
 
 /**
@@ -173,9 +173,32 @@ function usableOnes<T>(wanted: readonly T[] | undefined, usable: ((one: T) => bo
 
 // A hand-off may await a context pack. An id alone cannot tell whether the
 // registration whose bindings were frozen is still the one being offered.
-const registrations = new WeakMap<CharacterRegistry, ReadonlyMap<string, Character>>();
+const registrations = new WeakMap<CharacterRegistry, {
+  readonly entries: Map<string, Character>;
+  readonly bound: Set<string>;
+}>();
+
+/** A bound role never borrows an App profile, even when their definitions coincide. */
+export function bindCharacter(registry: CharacterRegistry, input: CharacterInput) {
+  const state = registrations.get(registry)!;
+  const existing = state.entries.get(input.id);
+  if (existing !== undefined || state.bound.has(input.id)) {
+    if (!existing || !state.bound.has(input.id) || stableStringify(existing.input) !== stableStringify(input)) return undefined;
+    return { ref: { ...existing.ref }, created: false };
+  }
+  const { ref } = registry.create(input);
+  state.bound.add(ref.id);
+  return { ref, created: true };
+}
+
+/** Last owner releases a registration or its revoked identity. */
+export function releaseBoundCharacter(registry: CharacterRegistry, ref: ExactRef<"character">): void {
+  const state = registrations.get(registry)!;
+  if (state.bound.delete(ref.id)) state.entries.delete(ref.id);
+}
+
 export function characterRegistration(registry: CharacterRegistry, ref: ExactRef<"character">): () => boolean {
-  const entries = registrations.get(registry);
+  const entries = registrations.get(registry)?.entries;
   const held = entries?.get(ref.id);
   return () => held !== undefined && entries?.get(ref.id) === held;
 }
@@ -235,6 +258,7 @@ export function createCharacterRegistry(
   options: { readonly includeBuiltIns?: boolean } = {},
 ): CharacterRegistry {
   const entries = new Map<string, Character>();
+  const bound = new Set<string>();
 
   const entryOf = (ref: ExactRef<"character">): Character => {
     const held = entries.get(ref.id);
@@ -246,6 +270,9 @@ export function createCharacterRegistry(
 
   const store = (input: CharacterInput): Character => {
     const copy = structuredClone(input);
+    if (bound.has(copy.id)) {
+      throw createPrologueError("RUNTIME_OPTIONS_INVALID", "This role is held by a session. Update its preset or use another character id.");
+    }
     const character: Character = { ref: mintRef("character", copy.id), input: copy };
     entries.set(copy.id, character);
     return structuredClone(character);
@@ -285,7 +312,7 @@ export function createCharacterRegistry(
       registry.create(input);
     }
   }
-  registrations.set(registry, entries);
+  registrations.set(registry, { entries, bound });
   return registry;
 }
 

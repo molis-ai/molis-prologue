@@ -1,7 +1,7 @@
 import type { MemoryPurgePreviewInput, MemoryPurgePreviewPage } from "../../memory/core/index.js";
 import type { AgentMemoryControl } from "../../agent/core/index.js";
 import type { AgentRunGrants } from "../../agent/core/index.js";
-import type { TypeSafeSurface } from "../../model/core/index.js";
+import type { TypeSafeAdapter, TypeSafeSurface } from "../../model/core/index.js";
 import type { ImageSurface } from "../../model/core/index.js";
 import type { WebSearchSurface } from "../../source/core/index.js";
 import type { SpeechSurface } from "../../model/core/index.js";
@@ -66,7 +66,7 @@ import type { StdioServerSpec } from "../../mcp/plugin/stdio.js";
 import type { HttpServerSpec } from "../../mcp/plugin/http.js";
 import type { HookBus } from "../../hooks/core/index.js";
 import type { ScenarioPack } from "../../scenario-pack/core/index.js";
-import type { PackParameterBranches, PackResolver, PackRoster } from "../../scenario-pack/core/index.js";
+import type { PackResolver, PackRoster } from "../../scenario-pack/core/index.js";
 import type {
   UsageBudget,
   UsageEntry,
@@ -303,7 +303,7 @@ export interface Runtime {
            * 模型碰不到这里：它这一轮的工具名单里没有任何能碰等人账本
            * 的东西，所以「模型不能替人答」不靠这个回调自觉。
            */
-          readonly onElicit?: (request: ElicitRequest) => Promise<ElicitReply>;
+          readonly onElicit?: (request: ElicitRequest, call: { readonly signal: AbortSignal }) => Promise<ElicitReply>;
         } & StdioServerSpec)
       | ({ readonly kind: "http" } & HttpServerSpec);
     /** 连接 / 握手过程中取消。迟到的握手不得把连接改回 connected。 */
@@ -533,6 +533,7 @@ export interface Runtime {
     readonly targetVersion: number;
     readonly migrators: readonly Migrator[];
     readonly batchSize?: number;
+    readonly cursor?: string;
   }): Promise<MigrateReceipt>;
   readonly functions: FunctionRegistry;
   readonly runFunction: FunctionEngine["run"];
@@ -762,7 +763,7 @@ export interface Runtime {
     readonly runTool?: ToolRunner;
     /**
      * Ephemeral Run-scoped dynamic tools (overlaying any Session-level `tools`). Never mutates the global
-     * `ToolCatalog` or `PackRegistry`; frozen for this Run and executed through the same `ToolInvoker` / `EffectChain`.
+     * `ToolCatalog`; frozen for this Run and executed through the same `ToolInvoker` / `EffectChain`.
      */
     readonly tools?: readonly DynamicTool[];
     /**
@@ -883,6 +884,8 @@ export interface Runtime {
   /** 领域和 App 问「现在几点」的唯一入口，不直取系统时钟。 */
   readClock(): Promise<ClockReading>;
   readonly credentials: {
+    /** 当前 Host 的凭据元数据，保留原始标签。 */
+    list(): Promise<readonly CredentialSnapshot[]>;
     /** 写一把**新的**。回来只有引用和状态，没有明文。空字节是错误，不是清除。 */
     write(input: CredentialWriteInput): Promise<CredentialSnapshot>;
     /**
@@ -907,7 +910,7 @@ export interface Runtime {
 
   readonly sessions: {
     /** Resume or reread the same permanent purge decision, including after restart; no Session handle is needed. */
-    purge(preview: PurgePreview): Promise<SessionPurgeReceipt>;
+    purge(target: PurgePreview | ExactRef<"session">): Promise<SessionPurgeReceipt>;
     /**
      * 一批持久会话的清除预览，共用一次扫盘。删一个项目时逐条 `session.previewPurge()` 每条都要全扫一遍 Run 记录，几百条会话
      * 就是平方级读盘；这里只扫一遍。每一份和逐条拿到的一样。任何一条不在（已清除、不存在、是临时会话）整批失败。
@@ -958,7 +961,7 @@ export interface Runtime {
      *
      * **场景包在这里装**（`pack`）。这一条会话之后的每个 Run 都会用上
      * 它：包的 `config` 作为一层进配置链（在 App 显式之下、模块默认
-     * 之上），贡献的工具进**同一本目录**、走同一道门，`skills` 进这
+     * 之上），会话工具只在本次目录快照生效，`skills` 进这
      * 一次的可见名单，`rules` 只能加严。
      *
      * **缺 Host 能力在这一刻就失败**：Host 少了它要的能力就在这里抛，不等跑起来才炸。
@@ -966,30 +969,14 @@ export interface Runtime {
      * **只落盘包身份（`packId`）。** 声明和执行器是活对象，重启后第一次 `open(ref)` 时由 App 装配时给的
      * `packResolver` 按 `packId` 还原；没给就是重启后不带包，要再装一次。
      *
-     * 执行器只认这一条会话**自己**给的；另一条会话给了同名的不算。缺了哪一样，
-     * 只是那一样工具调用时报 `TOOL_UNAVAILABLE`，整包照常绑上。
+     * Dynamic tools and their per-turn branches belong only to the session that supplied them.
      */
     create(options?: {
       /** Ephemeral Session.startRun only. Reject to stop dispatch or return a final synchronous check. */
       readonly beforeSingleDispatch?: () => Promise<void | (() => void)>;
       readonly ephemeral?: boolean;
       readonly pack?: ScenarioPack;
-      /**
-       * 包声明的那些执行器，按名字给实现。
-       *
-       * 只属于这一条会话。缺了哪一样，只是那一样工具不可用。
-       */
-      readonly executors?: Readonly<Record<string, ToolRunner>>;
-      /**
-       * 给包里某个工具的某个参数加分支，每次组请求时现问。只改模型看到的声明：
-       * 登记时那一份留在分支里，顶层参数名与必填项不变，调用照旧按登记核。
-       * 只问这一条会话自己包里的工具；点了登记里没有的参数，那次请求整体失败。
-       */
-      readonly parameterBranches?: PackParameterBranches;
-      /**
-       * Ephemeral Session-scoped dynamic tools. Isolated to this Session (and inherited by bounded subagents);
-       * never mutates the process-global `ToolCatalog` or `PackRegistry`. Frozen per Run on start.
-       */
+      /** 会话工具按 Run 冻结，可由受控子任务继承，不写入 Runtime 目录。 */
       readonly tools?: readonly DynamicTool[];
     }): Promise<Session>;
     /**
@@ -1004,10 +991,7 @@ export interface Runtime {
       ref: ExactRef<"session">,
       options?: {
         readonly pack?: ScenarioPack;
-        readonly executors?: Readonly<Record<string, ToolRunner>>;
-        /** 同 `create` 的那一项；跟着 `pack` 一起换，没给 `pack` 时不看它。 */
-        readonly parameterBranches?: PackParameterBranches;
-        /** Replaces this Session's dynamic tools for the next Run (`[]` clears). Omitted keeps existing bindings. */
+        /** 空列表卸载。未给 tools 时，换包清空工具，其余保留。 */
         readonly tools?: readonly DynamicTool[];
       },
     ): Promise<Session | undefined>;
@@ -1259,6 +1243,8 @@ export interface CreateRuntimeInput {
    * 两者的形状不一样。
    */
   readonly imageAdapters?: readonly ImageAdapter[];
+  /** Native question/answer protocols. Supplied adapters override built-ins by protocol name. */
+  readonly typeSafeAdapters?: readonly TypeSafeAdapter[];
   /**
    * 额外的搜索服务。**同名盖掉随册发的那份**——App 自己那版优先。
    */

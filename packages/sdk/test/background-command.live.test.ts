@@ -214,6 +214,7 @@ it.each(["interactive", "background", "mixed"] as const)("retains cleanup after 
     if (shell) await expect(mutator.writeInteractive({ sessionId: shell, text: "echo late\n" }, now))
       .rejects.toMatchObject({ code: "CANCELLED" });
     expect(await mutator.reapBackground()).toEqual([shell ?? job]);
+    if (shell) await expect(host.readInteractive({ sessionId: shell })).rejects.toMatchObject({ code: "COMMAND_FAILED" });
     if (job) expect(await mutator.waitBackground(job)).toMatchObject({ cancelled: true });
     expect(await mutator.reapBackground()).toEqual([]);
   } finally {
@@ -278,17 +279,19 @@ it.each(["background", "outliving", "interactive"] as const)("stops a real %s la
 
 it("真实后台进程的同一条输出供 Agent 等待与应用查看，匹配不会消耗退出状态", async () => {
   let handle = "";
-  let waiting = "";
+  let waiting = "", resumed = "", empty = "", short = "";
   const runLoop: AgentLoop = async loop => {
     const invoke = async (name: string, args: Record<string, unknown>) => loop.work.invoker.invoke({
       request: { name, args }, now: await loop.run.now(), recheck: () => true, run: loop.work.runTool,
     });
     await invoke("start-command", { executable: "node", argv: ["-e", `
+      process.stderr.write(Buffer.from([255]));
       console.log('begin');
       process.stdout.write('rea');
       const wait = setInterval(() => {
         if (!require('node:fs').existsSync('continue.txt')) return;
         clearInterval(wait);
+        process.stderr.write('回');
         console.log('dy12ready34');
       }, 10);
     `] });
@@ -298,12 +301,21 @@ it("真实后台进程的同一条输出供 Agent 等待与应用查看，匹配
       const result = await invoke("await-commands", {
         handles: [handle], until: "output", match: "^(?:ready\\d+)+$", timeoutMs: 5000,
       });
+      const again = await invoke("await-commands", {
+        handles: [handle], until: "output", positions: [{ handle, cursor: 21, stderrCursor: 1 }], timeoutMs: 5000,
+      });
+      resumed = again.text;
+      empty = (await invoke("command-output", { handle, cursor: 21, stderrCursor: 4 })).text;
+      short = (await invoke("await-commands", { handles: [handle], until: "output", timeoutMs: 5000 })).text;
       waiting = result.text;
     }
     loop.run.emit({ type: "completed" });
   };
   const node = createNodeHost({ storageRoot: store });
   const runtime = await createRuntime({
+    // The last assertion waits after Run completion. Explicitly give the
+    // process to the Session, even if the launcher is still draining output.
+    config: { background: { outliveRun: true } },
     app: APP, host: { ...node, async readBackgroundOutput(request) {
       const output = await node.readBackgroundOutput(request);
       // The process may finish the line only after a real read has delivered the prefix.
@@ -321,10 +333,10 @@ it("真实后台进程的同一条输出供 Agent 等待与应用查看，匹配
     const credential = await runtime.credentials.write({ label: "key", secret: { plaintext: new TextEncoder().encode("synthetic") } });
     const root = await runtime.workspace.authorize({ path: project });
     const { run } = await runtime.startAgentRun({
-      session: await runtime.sessions.create(), rootRef: root.ref,
+      session: await runtime.sessions.create({ pack: { id: "acme.short", config: { background: { maxWaitOutputChars: 14 } } } }), rootRef: root.ref,
       start: { protocol: "openai-compatible", endpoint: "https://example.com/chat", model: "probe", credentialRef: credential.ref,
         messages: [{ role: "user", text: "Run a check and wait for output." }] },
-      agent: { idempotencyKey: "live-output", mode: "build", toolNames: ["start-command", "await-commands"] },
+      agent: { idempotencyKey: "live-output", mode: "build", toolNames: ["start-command", "await-commands", "command-output"] },
     });
     const terminal = await new Promise<ModelEvent>(resolve => run.subscribe(event => {
       if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve(event);
@@ -332,7 +344,16 @@ it("真实后台进程的同一条输出供 Agent 等待与应用查看，匹配
     expect(terminal.type).toBe("completed");
     expect(handle).not.toBe("");
     expect(existsSync(join(project, "continue.txt"))).toBe(true);
+    expect(waiting).toContain("cursor 21 stderrCursor 4");
+    expect(resumed).toContain("cursor 21 stderrCursor 4 droppedBytes 0 stderrDroppedBytes 0 done");
+    expect(resumed).toContain("output:\n回");
+    expect(resumed).not.toContain("\uFFFD");
+    expect(empty).toContain("cursor 21 stderrCursor 4");
+    expect(empty).not.toContain("stderr:");
+    expect(empty).not.toContain("stdout:");
     expect(waiting).toContain("matched: ready12ready34");
+    expect(short).toContain("output:\n…");
+    expect(short).not.toContain("begin\nready");
     expect(await runtime.background.peek(handle, 0, /^(?:READY\d+)+$/i)).toMatchObject({ matched: "ready12ready34" });
     expect(await runtime.background.wait({ ids: [handle], until: "exit", timeoutMs: 5000 })).toMatchObject({
       changed: [{ task: { id: handle, state: "succeeded", exitCode: 0 } }],

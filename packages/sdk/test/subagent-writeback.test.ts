@@ -672,6 +672,26 @@ describe("subagent-writeback", () => {
       return { wb, sent, accepted, failures };
     }
 
+    it("零保留额度下子任务写回只落自己的状态，显式排空才回收其他消息正文", async () => {
+      const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent",
+        config: { delivery: { maxTerminalCount: 0 } } });
+      try {
+        const parent = (await bound(runtime)).session, child = (await bound(runtime)).session;
+        const mail = runtime.delivery;
+        const sent = await mail.post({ from: parent.ref, to: child.ref, kind: "request", body: "outside", idempotencyKey: "outside" });
+        await mail.acknowledge({ envelope: sent.ref, recipient: sent.to, action: "complete" });
+        const delivery = deliveryOwner(runtime);
+        const writer = createSubagentWriteback({ delivery, parentSession: parent.ref, readClock: async () => ({ wallTimeMs: 1 }),
+          acceptInjection: envelope => acceptSessionInjection({ delivery, session: parent, envelope, nowMs: 1 }),
+          onFailure: (_, error) => { throw error; } });
+        await writer.onChildSettled({ ...handleOf(), parentSession: parent.ref, session: child.ref }, { ...report, sessionRef: child.ref });
+        expect((await sessionCommands(parent).pendingInjections()).length).toBe(1);
+        expect(mail.get(sent.ref).body).toBe("outside");
+        await mail.flush();
+        expect(mail.get(sent.ref).payloadReleased).toBe(true);
+      } finally { await runtime.shutdown(); }
+    });
+
     it.each([false, true])("SAI-07: writeback and continuation retain one envelope across restart; continuation first=%s", async continuationFirst => {
       const host = createMemoryHost();
       let runtime = await createRuntime({ app: APP, host, preset: "local-agent" });
@@ -1213,9 +1233,8 @@ describe("subagent-continuation-safety", () => {
       const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
       const session = await runtime.sessions.create({ pack: { id: "p", needs: { hostCapabilities: [] },
         permissions: { tools: ["lookup"], network: [], paths: [] }, memory: { scope: "session", write: "deny" }, roster: [{ role: "assistant", skills: [], writes: true }],
-        planning: { plannedBy: "assistant", planFirst: false }, config: {}, tools: [{ executor: "lookup", registration: { name: "lookup", description: "look up",
-          parameters: { type: "object", properties: {}, additionalProperties: false }, effectKind: "read", timeoutMs: 5000 } }] },
-        executors: { lookup: async () => "x" } });
+        planning: { plannedBy: "assistant", planFirst: false }, config: {} }, tools: [{ run: async () => "x", registration: { name: "lookup", description: "look up",
+          parameters: { type: "object", properties: {}, additionalProperties: false }, effectKind: "read", timeoutMs: 5000 } }] });
       const { collaboration } = await bound(runtime, session);
       const { run } = await runtime.startAgentRun({ session, collaboration, start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary", credentialRef: cred.ref, messages: [{ role: "user", text: "go" }] },
         agent: { idempotencyKey: "app-parent", mode: "build", toolNames: ["lookup", "dispatch-subagent"] } });

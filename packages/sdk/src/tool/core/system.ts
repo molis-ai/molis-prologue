@@ -186,8 +186,6 @@ interface Blueprint {
   readonly parameters: Record<string, unknown>;
   readonly effectKind: ToolRegistration["effectKind"];
   readonly needs: keyof AssembledModules | undefined;
-  /** 这一项锁住什么。见 `ToolRegistration.lockOn`。不给 = 谁也不锁。 */
-  readonly lockOn?: readonly string[];
   /** 这一笔真正动的是什么。见 `ToolRegistration.subjectOf`。不给 = 经纪人按工具名送。 */
   readonly subjectOf?: ToolRegistration["subjectOf"];
   /**
@@ -201,6 +199,11 @@ interface Blueprint {
  * 任务图的那几样工具：每一样都按编号读或写步骤。这一轮的名单里一样都没有，模型就无从知道哪一步叫什么。
  */
 export const BOARD_TOOL_NAMES: readonly string[] = ["board-read", "board-plan", "board-revise", "board-report", "board-wait", "board-open"];
+
+const commandPositions = {
+  cursor: { type: "integer", minimum: 0, description: "Resume stdout at the returned byte position." },
+  stderrCursor: { type: "integer", minimum: 0, description: "Resume stderr independently. Pass both positions after a read." },
+} as const;
 
 const BLUEPRINTS: readonly Blueprint[] = [
   {
@@ -282,7 +285,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
     effectKind: "local_write",
     needs: "workspace",
     // 锁这一个路径：写两个不同文件可以同波，写同一个必须分波。
-    lockOn: ["path"],
     // 工作区自己过门——它送的是那条路径，不是「叫 write 的工具」。
     subjectOf: pathSubject,
   },
@@ -302,7 +304,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
     effectKind: "local_write",
     needs: "workspace",
     // 锁这一个路径：写两个不同文件可以同波，写同一个必须分波。
-    lockOn: ["path"],
     // 工作区自己过门——它送的是那条路径，不是「叫 edit 的工具」。
     subjectOf: pathSubject,
   },
@@ -368,7 +369,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
     effectKind: "exec",
     needs: "workspace",
     // **锁整个工作区**：它能动任何东西，所以不和别的写同波。
-    lockOn: ["*"],
     // 工作区自己过门——它送的是可执行文件加 argv，硬拒绝名单比的是这个。
     subjectOf: commandSubject,
   },
@@ -443,7 +443,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
         },
         idempotencyKey: {
           type: "string",
-          description: "Same key and same request dispatches once. 1–48 letters, digits, dots, dashes or underscores.",
+          description: "Same key and same request dispatches once. Use nonempty text and keep it stable when retrying.",
         },
         character: {
           type: "string",
@@ -675,7 +675,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
           enum: ["notice", "request", "reply", "handoff", "status", "cancel-request", "inject"],
         },
         body: { type: "string", description: "Bounded text. No secrets, no absolute paths." },
-        idempotencyKey: { type: "string", description: "1–48 letters, digits, dots, dashes or underscores." },
+        idempotencyKey: { type: "string", description: "Use nonempty text and keep it stable when retrying." },
         inReplyTo: { type: "string", description: "Optional: the envelope this answers." },
         wait: {
           type: "boolean",
@@ -726,7 +726,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
       properties: {
         session: { type: "string" },
         text: { type: "string" },
-        idempotencyKey: { type: "string", description: "1–48 letters, digits, dots, dashes or underscores." },
+        idempotencyKey: { type: "string", description: "Use nonempty text and keep it stable when retrying." },
       },
       required: ["session", "text", "idempotencyKey"],
     },
@@ -1051,9 +1051,10 @@ const BLUEPRINTS: readonly Blueprint[] = [
               envelope: { type: "string", description: "envelope: the id of the envelope whose answer you wait for." },
               task: { type: "string", description: "command: the background command's handle." },
               until: { type: "string", enum: ["exit", "output"], description: "command: its exit (default), or a line of its output." },
+              ...commandPositions,
               match: { type: "string", description: "command with output: a regular expression the line must match." },
               pending: { type: "string", description: "pending: the id of a question you asked the person." },
-              checker: { type: "string", description: "external: the app's checker, as id@version. Only checkers the app registered." },
+              checker: { type: "string", description: "external: the app's checker, as id. Only checkers the app registered." },
               params: { description: "external: what the checker should look at, in the shape that checker takes." },
             },
             required: ["kind"],
@@ -1380,20 +1381,19 @@ const BLUEPRINTS: readonly Blueprint[] = [
     effectKind: "exec",
     needs: "workspace",
     // **锁整个工作区**，同 `run-command`：它能动任何东西。
-    lockOn: ["*"],
     // 工作区自己过门——它送的是可执行文件加 argv。
     subjectOf: commandSubject,
   },
   {
     name: "command-output",
     description:
-      "Read what a started command has printed so far. Pass the cursor from the last read to get only " +
+      "Read what a started command has printed so far. Pass cursor and stderrCursor from the last read to get only " +
       "what is new. Says whether the process has finished and, when it has, its exit code.",
     parameters: {
       type: "object",
       properties: {
         handle: { type: "string", description: "The handle from `start-command`." },
-        cursor: { type: "number", description: "Continue from here; omit to read from the start." },
+        ...commandPositions,
       },
       required: ["handle"],
     },
@@ -1425,7 +1425,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
      */
     effectKind: "exec",
     needs: "workspace",
-    lockOn: ["*"],
     subjectOf: namedByOwner,
   },
   {
@@ -1460,7 +1459,11 @@ const BLUEPRINTS: readonly Blueprint[] = [
         handles: { type: "array", items: { type: "string" }, description: "Handles from `start-command`, this session's or its parent's." },
         until: { type: "string", enum: ["exit", "output"], description: "Wait for an end (default), or for new output." },
         match: { type: "string", description: "With until \"output\": a regular expression a new line must match." },
-        cursor: { type: "number", description: "With until \"output\": only output after this cursor (from command-output or an earlier wait) counts; omit to count what it printed so far." },
+        ...commandPositions,
+        positions: {
+          type: "array", description: "Per handle overrides for output waits. With only cursor, stderr starts at registration.",
+          items: { type: "object", properties: { handle: { type: "string" }, ...commandPositions }, required: ["handle"] },
+        },
         timeoutMs: { type: "number", description: "How long to wait here (default 600000), at most this call's own time limit: past it you are told the commands are still running and can wait again. Ignored with park." },
         park: { type: "boolean", description: "Let your step wait for it, your run over, instead of waiting here; the step goes on when it happens." },
         reason: { type: "string", description: "With park: what you are waiting for and why, in a sentence." },
@@ -1564,17 +1567,13 @@ const BLUEPRINTS: readonly Blueprint[] = [
   },
 ];
 
-/**
- * 系统工具超时分两档。
- *
- * 一档跑得快（列、读、写、改、问人、记待办、任务图、会话操作、看界面……），挂住了就该早点放手；一档本来就可能
- * 跑很久（`Blueprint.runsLong`：跑命令、等后台命令与子 Agent、调 Skill / 脚本、出网、出图、说话与听写、动界面），
- * 跟这台 Runtime 的天花板走——一次正常的构建、一段长音频不该在半路被一个和它无关的数掐掉。两个数都归 App 配
- * （`config.tool.maxTimeoutMs` / `config.tool.quickTimeoutMs`）。等人的那一段两档都不计时。
- *
- * 这是快的那一档的默认值，`config.tool.quickTimeoutMs` 引用它。
- */
-export const DEFAULT_QUICK_TOOL_TIMEOUT_MS = 30_000;
+/** Timings come from the run. Classification comes from the same blueprint as the system catalog. */
+export const QUICK_SYSTEM_TOOLS: ReadonlySet<string> = new Set(
+  BLUEPRINTS.filter(tool => !tool.runsLong).map(tool => tool.name),
+);
+
+/** Apps may shorten the quick tier independently. Neither tier invents an application deadline. */
+export const DEFAULT_QUICK_TOOL_TIMEOUT_MS = DEFAULT_TOOL_LIMITS.maxTimeoutMs;
 
 /**
  * 落在这一跑工作区里的系统工具。它们的 schema 没声明 `workspace` 时，点名 `workspace` 的调用**拒**而不是剥掉：
@@ -1590,15 +1589,14 @@ export const WORKSPACE_TOOL_NAMES: ReadonlySet<string> = new Set(
  * 装配缺什么、Host 缺什么，都体现成 `available: false` + 一句原因，
  * 而不是把这一项从清单里摘掉。
  */
-/** 一个检查器收的参数：它的 id@version 和 schema。 */
+/** 一个检查器收的参数：它的 id 和 schema。 */
 export interface CheckerParams {
   readonly id: string;
-  readonly version: string;
   readonly params: Readonly<Record<string, unknown>>;
 }
 
 /**
- * `board-wait` 的 `params` 换成各检查器自己的 schema，一项一个，标题写 id@version。
+ * `board-wait` 的 `params` 换成各检查器自己的 schema，一项一个，标题写 id。
  *
  * 没有类型的 `params`，供应商按 schema 转换工具调用时只能猜：数组、布尔值会被写成别的形状。各项都是同一种类型时
  * 外层也写上它，不读 `anyOf` 的供应商至少知道这是什么。真正的核对仍在登记时：先按名字对应的 schema，再按检查器自己的规则。
@@ -1609,8 +1607,8 @@ function boardWaitParameters(base: Readonly<Record<string, unknown>>, checkers: 
   const properties = record(base["properties"]), on = record(properties["on"]), items = record(on["items"]);
   const branches: Readonly<Record<string, unknown>>[] = checkers.map((one) => ({
     ...one.params,
-    title: `${one.id}@${one.version}`,
-    description: `For checker ${one.id}@${one.version}.${typeof one.params["description"] === "string" ? ` ${one.params["description"]}` : ""}`,
+    title: `${one.id}`,
+    description: `For checker ${one.id}.${typeof one.params["description"] === "string" ? ` ${one.params["description"]}` : ""}`,
   }));
   const types = new Set(branches.map((one) => one["type"]));
   const shared = types.size === 1 && typeof branches[0]?.["type"] === "string" ? { type: branches[0]["type"] } : {};
@@ -1619,7 +1617,7 @@ function boardWaitParameters(base: Readonly<Record<string, unknown>>, checkers: 
     properties: {
       ...properties,
       on: { ...on, items: { ...items, properties: { ...record(items["properties"]),
-        params: { description: "external: what the checker should look at, in the shape of the checker you name (titled with its id@version).", ...shared, anyOf: branches } } } },
+        params: { description: "external: what the checker should look at, in the shape of the checker you name (titled with its id).", ...shared, anyOf: branches } } } },
     },
   };
 }
@@ -1657,7 +1655,6 @@ export function resolveSystemTools(input: {
       timeoutMs: blueprint.runsLong === true ? longMs : quickMs,
       ...(blueprint.effectKind === "read" && !ONE_SHOT_READS.has(blueprint.name) ? { idempotent: true } : {}),
       // 锁键跟着蓝图走。不给的那些谁也不锁——纯读随便并行。
-      ...(blueprint.lockOn === undefined ? {} : { lockOn: Object.freeze([...blueprint.lockOn]) }),
       // 有主人的那几样由主人送进链。见 `ToolRegistration.subjectOf`。
       ...(blueprint.subjectOf === undefined ? {} : { subjectOf: blueprint.subjectOf }),
     });

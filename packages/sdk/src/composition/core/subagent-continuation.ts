@@ -22,6 +22,7 @@ import { assertSubagentAuthority, reopenCancelledAuthority, requireSubagentTarge
 export async function continueSubagent(input: {
   readonly runtime: Runtime;
   readonly workspace: WorkspaceOwner;
+  readonly roleRef: (session: string, role: NonNullable<SubagentHandle["packRole"]>) => ExactRef<"character"> | undefined;
   readonly registry: SubagentRegistry;
   readonly child: ExactRef<"subagent">;
   readonly expected?: Omit<SubagentTarget, "child">;
@@ -65,15 +66,12 @@ export async function continueSubagent(input: {
     throw createPrologueError("AGENT_START_INVALID", "A caller opening reader requires session history.");
   }
   const requestedAgent = snapshotAgentRequest(input.agent);
-  const profile = handle.character && input.runtime.characters.resolve(handle.character);
-  const agent = narrowAgent(requestedAgent, handle, profile);
-  const start = routeSubagentModel(input.runtime.models, snapshotRunRequest(input.start),
-    (agent.toolNames?.length ?? 0) > 0, profile?.input.model);
+  const requestedStart = snapshotRunRequest(input.start);
   const renewal = input.renewedRoot === undefined ? undefined : {
     previous: validateExactRef(input.renewedRoot.previous, "authorized-root"),
     current: validateExactRef(input.renewedRoot.current, "authorized-root"),
   };
-  if (renewal !== undefined && (expected === undefined || start.rootRef !== undefined)) {
+  if (renewal !== undefined && (expected === undefined || requestedStart.rootRef !== undefined)) {
     throw createPrologueError("SUBAGENT_ESCALATION", "Renewing a workspace needs the exact parent and attempt and a single new grant.");
   }
   const renewed = renewal === undefined ? undefined : requireRenewedRoot(input.workspace, handle, renewal, requestedAgent.sandbox);
@@ -98,6 +96,15 @@ export async function continueSubagent(input: {
     if (session === undefined) {
       throw createPrologueError("SESSION_NOT_ACTIVE", "That subagent's session is not available; nothing was started.");
     }
+    const role = handle.packRole && input.roleRef(handle.session.id, handle.packRole);
+    if (handle.packRole && !role) {
+      throw createPrologueError("CHARACTER_NOT_FOUND", "Restore the inherited preset and role before continuing this child.");
+    }
+    const character = role ?? handle.character;
+    const profile = character && input.runtime.characters.resolve(character);
+    const agent = narrowAgent(requestedAgent, role ? { ...handle, character: role } : handle, profile);
+    const start = routeSubagentModel(input.runtime.models, requestedStart,
+      (agent.toolNames?.length ?? 0) > 0, profile?.input.model);
     const assertDispatch = renewal === undefined ? assertCurrent : () => {
       const target = expected!;
       const current = requireSubagentTarget(input.registry, { ...target, child: childRef, expectedRun: registeringRun ?? target.expectedRun });
@@ -133,7 +140,7 @@ export async function continueSubagent(input: {
       boards: input.boards, ref: step.board, step: { node: step.node, generation: authority!.generation }, above: held.parent,
       child: handle.session, parentSession: handle.parentSession, childKey: handle.key, state,
       onHandback: (generation) => { authority = Object.freeze({ ...authority!, generation }); },
-    }).catch(() => undefined).then(() => { input.registry.recordAuthority(childRef, authority!); });
+    }).catch(() => undefined);
     input.barrier?.hold(handle.session.id);
     const started = await input.startRun({
       session,
@@ -152,7 +159,7 @@ export async function continueSubagent(input: {
          */
         ...(agent.idempotencyKey === undefined ? {} : { idempotencyKey: `${agent.idempotencyKey}#g${String(authority.generation)}` }),
         ...(renewed === undefined ? {} : { sandbox: narrowerSandbox(agent.sandbox ?? renewed.posture, renewed.posture) }),
-        ...(handle.character === undefined ? {} : { characterRef: handle.character }),
+        ...(character && { characterRef: character }),
       },
     }, assertDispatch, profile, {
       async prepare(run) {
@@ -162,7 +169,7 @@ export async function continueSubagent(input: {
           settled, authority: () => authority!,
           cancel: async () => { cancelled = true; },
           steer: () => { throw createPrologueError("SUBAGENT_NOT_RUNNING", "The continuation has not been accepted."); },
-        }, renewal?.current);
+        }, renewal?.current, role);
         await registration.pending;
         return registration.row ? input.prepareRow(registration.row) : undefined;
       },
@@ -182,11 +189,11 @@ export async function continueSubagent(input: {
     started.run.subscribe(event => {
       const report = summary.observe(event);
       if (!report) return;
-      void handBack!(report.state).then(() => {
-        const current = input.registry.recordContinuationEnd(childRef, started.run.ref, report);
+      input.registry.trackSettlement(handBack!(report.state).then(() => {
+        const current = input.registry.recordContinuationEnd(childRef, started.run.ref, report, authority);
         settleReport(report);
         if (current) input.onSettled?.(current, report);
-      });
+      }));
     });
     if (cancelled) throw createPrologueError("CANCELLED", "The continuation was cancelled during acceptance.");
     assertCurrent();
@@ -209,7 +216,8 @@ export async function continueSubagent(input: {
       const step = authority!;
       await input.boards.store.abandonResume({ ref: step.board, nodeId: step.node, generation: step.generation,
         note: "the continuation did not start", atMs: await input.boards.now(), limits: input.boards.limits })
-        .then(() => { input.registry.recordAuthority(childRef, step); }, () => handBack!("refused"));
+        .catch(() => handBack!("refused"));
+      input.registry.recordAuthority(childRef, authority!);
     }
     throw error;
   } finally {

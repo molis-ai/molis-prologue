@@ -65,7 +65,7 @@ describe("真实 MiniMax 的一次类型化调用", () => {
         network: { model: true },
         preset: "typed-function",
       });
-      const contract = runtime.functions.register({ id: "title", version: 1, label: "Title a line" });
+      const contract = runtime.functions.register({ id: "title", label: "Title a line" });
       runtime.functions.attach(contract.ref, validators);
       const credential = await runtime.credentials.write({
         label: "minimax",

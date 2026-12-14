@@ -45,7 +45,7 @@ export function assertQuiescent(scope: Pick<RuntimeScope, "sessionTreeEdges" | "
     if (scope.startingSessions.has(session) || scope.recoveringSessions.has(session) ||
         scope.effects.pendings.openOf(session).length || scope.subagentRegistry.hasUnfinishedChild(session) ||
         scope.background.list({ session, running: true }).length ||
-        scope.waits.list({ session, states: ["waiting", "needs-reconciliation"] }).length) busy();
+        scope.waits.list({ session, states: ["waiting", "needs-reconciliation"] }).some(wait => wait.scope.kind === "board-step")) busy();
     scope.boards.assertSessionIdle(session);
   }
 }

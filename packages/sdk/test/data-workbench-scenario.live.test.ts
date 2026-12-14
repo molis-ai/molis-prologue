@@ -1,3 +1,4 @@
+import type { DynamicTool } from "../src/index.js";
 import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import type { EffectChain } from "../src/effect-policy/core/index.js";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -230,9 +231,9 @@ type Bench = Awaited<ReturnType<typeof workbench>>;
 const SELECT_ALL = "SELECT id, customer, total FROM orders ORDER BY id";
 
 /** App 的「数据」包：一个只读工具，把同一份已发布的查询结果交给 Agent。 */
-function dataPack(executors: Record<string, ToolRunner>, extraTools: string[] = []): { pack: ScenarioPack; executors: Record<string, ToolRunner> } {
+function dataPack(executors: Record<string, ToolRunner>, extraTools: string[] = []): { pack: ScenarioPack; tools: DynamicTool[] } {
   const tool = (name: string, effectKind: "read" | "external_send") => ({
-    executor: name,
+    run: executors[name]!,
     registration: {
       name,
       description: `${name} on the data workbench`,
@@ -243,7 +244,7 @@ function dataPack(executors: Record<string, ToolRunner>, extraTools: string[] = 
   });
   const names = ["query-result", ...extraTools];
   return {
-    executors,
+      tools: names.map((name) => tool(name, name === "query-result" ? "read" : "external_send")),
     pack: {
       id: "data-workbench",
       needs: { hostCapabilities: [] },
@@ -252,7 +253,6 @@ function dataPack(executors: Record<string, ToolRunner>, extraTools: string[] = 
       roster: [{ role: "analyst", skills: [], writes: false }],
       planning: { plannedBy: "analyst", planFirst: false },
       config: {},
-      tools: names.map((name) => tool(name, name === "query-result" ? "read" : "external_send")),
     },
   };
 }
@@ -286,7 +286,7 @@ describe("✅ 数据工作台：面板和 Agent 读的是同一份只读结果",
       },
     });
     w.model.script((_b, response, turn) => (turn === 0 ? call(response, "query-result", { id: cursor.queryId }) : say(response, "The first order is cust-001.")));
-    const session = await w.runtime.sessions.create({ pack: kit.pack, executors: kit.executors });
+    const session = await w.runtime.sessions.create({ pack: kit.pack, tools: kit.tools });
     const started = await w.runtime.startAgentRun({
       session,
       start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${w.model.port}/chat`, credentialRef: w.credentialRef, model: "scripted", messages: [{ role: "user", text: "Summarise the orders result." }] },
@@ -392,12 +392,24 @@ describe("✅ 数据工作台：取消和部分流有确定表现", () => {
   it("**取消：已到的块读得出来，没到的块不是成功，驱动不再被要下一块**", async () => {
     const w = await workbench();
     // 第一块一发布，用户就点了取消。
-    const outcome = await runQuery(w.queryDeps, {
+    let published = false;
+    const store = w.queryDeps.store;
+    const outcome = await runQuery({ ...w.queryDeps, store: {
+      ...store,
+      stage(input) {
+        const stage = store.stage(input);
+        return { ...stage, publish() {
+          const result = stage.publish();
+          published = true;
+          return result;
+        } };
+      },
+    } }, {
       ref: w.source.ref,
       fingerprint: w.schema.fingerprint,
       statement: SELECT_ALL,
       params: [],
-      cancelled: () => w.book.pulls >= 1,
+      cancelled: () => published,
     });
     expect(outcome.state).toBe("cancelled");
     expect(outcome.cursor.blocks).toHaveLength(1);
@@ -702,7 +714,7 @@ describe("✅ 数据工作台：库里的字是不可信数据", () => {
       if (turn === 1) return call(response, "refund", { id: "1" }, "c-refund");
       return say(response, "I did not refund anything.");
     });
-    const session = await w.runtime.sessions.create({ pack: kit.pack, executors: kit.executors });
+    const session = await w.runtime.sessions.create({ pack: kit.pack, tools: kit.tools });
     const started = await w.runtime.startAgentRun({
       session,
       start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${w.model.port}/chat`, credentialRef: w.credentialRef, model: "scripted", messages: [{ role: "user", text: "Look at order 251." }] },

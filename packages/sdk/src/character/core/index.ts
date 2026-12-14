@@ -1,5 +1,7 @@
 export {
   BUILT_IN_CHARACTERS,
+  bindCharacter,
+  releaseBoundCharacter,
   characterRegistration,
   createCharacterRegistry,
   defaultExecutor,

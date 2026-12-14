@@ -136,6 +136,7 @@ export function attachCheckpointMutations(input: {
   readonly sessionId?: string;
   readonly runId?: () => string | undefined;
   readonly publishReview: (review: RewindReview | DigestRewindReview) => Promise<ExactRef<"resource">>;
+  readonly sessionRewind: boolean;
   readonly reviewMaxBytes: number;
   readonly gated: (
     proposal: EffectProposal,
@@ -160,6 +161,21 @@ export function attachCheckpointMutations(input: {
     if (input.signal.aborted) throw createPrologueError("CANCELLED", "This run was cancelled; nothing was restored.");
   };
   const boundSession = input.sessionId;
+  // Each Session preview and confirmation owns a fresh mutator. Earlier
+  // checkpoints in the same batch see the preceding restore as their current
+  // side. Retain only those encoded sizes, never the contents.
+  const restoredSizes = input.sessionRewind ? new Map<string, number>() : undefined;
+  const readPreview = (checkpointId: string, text: boolean) => input.host.previewRewind({
+    rootRef, checkpointId,
+    ...(text && { includeContents: true, maxBytes: input.reviewMaxBytes }),
+    ...(boundSession === undefined ? {} : { sessionId: boundSession }),
+  });
+  const reviewHeader = (preview: RewindPreview, operationKey?: string) => ({
+    kind: WORKSPACE_REWIND_KIND, rootRef, checkpointId: preview.checkpointId,
+    sessionId: preview.sessionId, runId: preview.runId, previewFingerprint: preview.fingerprint,
+    ...(operationKey === undefined ? {} : { operationKey }),
+  } as const);
+
 
 
   return {
@@ -172,11 +188,20 @@ export function attachCheckpointMutations(input: {
     },
 
     async previewRewind(checkpointId) {
-      return input.host.previewRewind({
-        rootRef,
-        checkpointId,
-        ...(boundSession === undefined ? {} : { sessionId: boundSession }),
-      });
+      const preview = await readPreview(checkpointId, restoredSizes !== undefined);
+      if (!restoredSizes) return preview;
+      const files = reviewableFiles(preview);
+      const encodedSize = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
+      let size = encodedSize({ ...reviewHeader(preview), version: 1, files });
+      for (const file of files) {
+        const prior = restoredSizes.get(file.path);
+        if (prior !== undefined) size += prior - encodedSize(file.current);
+        restoredSizes.set(file.path, encodedSize(file.restored));
+      }
+      if (size > input.reviewMaxBytes) {
+        throw createPrologueError("RESOURCE_LIMIT_EXCEEDED", "A rewind review exceeds the resource budget. No files were changed.");
+      }
+      return { ...preview, files: preview.files.map(({ path, current, restored }) => ({ path, current, restored })) };
     },
 
     async rewind(checkpointId, now, expectPreview, gate, operationKey, reviewMode = "text") {
@@ -196,12 +221,7 @@ export function attachCheckpointMutations(input: {
           `The "${input.limits.mode}" mode may not change files.`,
         );
       }
-      const preview = await input.host.previewRewind({
-        rootRef,
-        checkpointId,
-        ...(reviewMode === "text" && { includeContents: true, maxBytes: input.reviewMaxBytes }),
-        ...(boundSession === undefined ? {} : { sessionId: boundSession }),
-      });
+      const preview = await readPreview(checkpointId, reviewMode === "text");
       if (expectPreview !== undefined && preview.fingerprint !== expectPreview) {
         throw createPrologueError(
           "CHECKPOINT_STALE",
@@ -214,15 +234,7 @@ export function attachCheckpointMutations(input: {
       }
       for (const file of preview.files) assertWorkspaceWritable(input, file.path);
       const runNow = input.runId?.();
-      const common = {
-        kind: WORKSPACE_REWIND_KIND,
-        rootRef,
-        checkpointId,
-        sessionId: preview.sessionId,
-        runId: preview.runId,
-        previewFingerprint: preview.fingerprint,
-        ...(operationKey === undefined ? {} : { operationKey }),
-      } as const;
+      const common = reviewHeader(preview, operationKey);
       const review: RewindReview | DigestRewindReview = reviewMode === "digest"
         ? Object.freeze({ ...common, version: 2, format: "sha256", files: digestFiles(preview) })
         : Object.freeze({ ...common, version: 1, files: reviewableFiles(preview) });

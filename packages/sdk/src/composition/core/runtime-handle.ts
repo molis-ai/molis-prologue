@@ -67,6 +67,10 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     collections, functions, functionEngine, buildInvoker, makeMutator,
   } = scope;
   // App 拿到的板只有 App 那一面：主流程那 14 个方法不在这个对象上。
+  const imageView: Runtime["images"] = {
+    useDefaults: images.useDefaults, defaults: images.defaults,
+    generate: request => images.generate(request),
+  };
   const workspaceView = appWorkspace(workspace);
   const operations = appEffects(effects, () => scope.runtime.readClock(), () => assertReady(cells));
   const queueFace = appQueue(queue, () => assertReady(cells));
@@ -222,7 +226,9 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
       return (async (request) => {
         assertReady(cells);
         assertSlotReady(assembly, "model-protocol", "Running a function");
-        return functionEngine.run(request);
+        const receipt = await functionEngine.run(request);
+        assertReady(cells);
+        return receipt;
       }) as typeof functionEngine.run;
     },
 
@@ -232,7 +238,12 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
         "typedFunction",
         "Replaying a function result",
       );
-      return functionEngine.replay;
+      return (async (key, ref) => {
+        assertReady(cells);
+        const receipt = await functionEngine.replay(key, ref);
+        assertReady(cells);
+        return receipt;
+      }) as typeof functionEngine.replay;
     },
 
     usageEntries(request): readonly UsageEntry[] {
@@ -288,7 +299,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     get typesafe() { assertReady(cells); return typesafe; },
     get images() {
       assertReady(cells);
-      return images;
+      return imageView;
     },
     get webSearch() {
       assertReady(cells);

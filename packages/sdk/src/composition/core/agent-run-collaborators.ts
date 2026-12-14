@@ -21,7 +21,6 @@ import { type AgentContextOptions, type SteerInput, createRunControl, switchedTa
 import { subagentDispatcher } from "./surfaces.js";
 import { subagentWriteback } from "./runtime-subagents.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
-import type { FrozenToolView } from "../../tool/core/index.js";
 import { runningStepOf } from "../../orchestration/core/index.js";
 
 function snapshotParentForSubagent(
@@ -50,10 +49,6 @@ function snapshotParentForSubagent(
  * 它们都只是**定义**，开跑之前一次也不调用；彼此靠 `runCells` 和 `launch` 里晚一点才有的引用（`run`、
  * `packed`）连起来，所以那些读都放在闭包里，调用的时候它们早就有了。
  */
-/** 这一跑看目录的视野：别的会话的包贡献的名字看不见，自己会话包里的登记钉在绑包那一刻那一份（见 `FrozenToolView`）。 */
-function runToolView(launch: Pick<AgentLaunch, "visibleHere" | "installed">): FrozenToolView {
-  return { visible: launch.visibleHere, pinned: launch.installed?.pack.tools?.map((one) => one.registration) ?? [] };
-}
 
 export function wireRunCollaborators(
   scope: Pick<
@@ -68,6 +63,7 @@ export function wireRunCollaborators(
     | "selectAdapter"
     | "fireObserved"
     | "subagentConcurrent"
+    | "lineageUnknown"
     | "subagentLineage"
     | "subagentParents"
     | "childStartBarrier"
@@ -84,8 +80,8 @@ export function wireRunCollaborators(
     AgentLaunch,
     | "startInput" | "rootRef" | "session" | "start" | "promptMessages" | "input_context" | "agent" | "subagentOptions"
     | "config" | "heldCompactor" | "compactAboveTokens" | "windowTokens" | "continueWhenCompactionFails"
-    | "frozenWorkspaces" | "frozen" | "lineageDepth" | "runEffects" | "packed" | "run" | "visibleHere"
-    | "carried" | "knownKeys" | "installed" | "dynamicTools" | "runTool" | "runSystemTools"
+    | "frozenWorkspaces" | "frozen" | "lineageDepth" | "runEffects" | "packed" | "run"
+    | "carried" | "knownKeys" | "installed" | "sessionTools" | "dynamicTools" | "runTool" | "runSystemTools"
     | "splitSpecs" | "visibleCatalog" | "grants" | "skillSnapshot"
   >,
   runCells: RunCells,
@@ -281,7 +277,7 @@ export function wireRunCollaborators(
       ...(isDefaultExecutor(runCells.character) ? {} : { character: runCells.character.ref.id }),
       ...(step === undefined ? {} : { step }),
     };
-  }, runEffects, launch.dynamicTools.map((one) => one.registration), builtinAnswers(launch, scope.runtimeToolRunner), runToolView(launch), systemTools,
+  }, runEffects, launch.dynamicTools.map((one) => one.registration), builtinAnswers(launch, scope.runtimeToolRunner), systemTools,
     { available: (id, nowMs) => canReadObservation(id, nowMs, "confirm"), bind(names, nowMs) {
       const bindingOf = currentBindings();
       const sources: { name: ObservationSource; binding: object }[] = [];
@@ -355,6 +351,9 @@ export function wireRunCollaborators(
       },
       assertParentMayDispatch: () => {
         runCells.assertCurrent?.();
+        if (scope.lineageUnknown(session.ref.id) && Number.isFinite(config.orchestration.subagent.maxDepth)) {
+          throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The parent depth is unavailable. Recover its registration before delegating.");
+        }
         assertSlotReady(scope.assembly, "collaboration", "Dispatching a subagent");
         const held = parentRunObject();
         if (held !== undefined && isTerminalRunState(held.state)) {
@@ -409,7 +408,9 @@ export function wireRunCollaborators(
       ...(launch.runTool === undefined ? {} : { runTool: launch.runTool }),
       frozen,
       config,
-      bindChildPack: childPackSharing(scope.sessionPacks, scope.sessionDynamicTools, launch.installed, launch.dynamicTools),
+      ...(launch.installed && { childPackId: launch.installed.pack.id }),
+      ...(launch.startInput.tools && { childRunTools: launch.startInput.tools }),
+      bindChildPack: childPackSharing(scope.sessionPacks, scope.sessionDynamicTools, launch.installed, launch.sessionTools),
       ...(rootRef === undefined ? {} : { rootRef }),
       runtime: scope.runtime,
       session,

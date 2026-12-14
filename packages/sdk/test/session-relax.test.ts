@@ -128,18 +128,18 @@ describe("input queue", () => {
       const session = await runtime.sessions.create();
       await session.queueInput({ text: "first", key: "k1" });
       const id = session.ref.id;
-      const record = (await hostRows(runtime).get({ kind: "inputs", id }))!;
-      const body = JSON.parse(new TextDecoder().decode(await hostRows(runtime).readSecure({ kind: "inputs", id }))) as { inputRecords: unknown[] };
-      body.inputRecords.push({ id: "damaged", state: "queued" });
-      await hostRows(runtime).commit({ kind: "inputs", id, expectedVersion: record.version, metadata: record.metadata,
-        secureBody: new TextEncoder().encode(JSON.stringify(body)) });
+      const key = { kind: "inputs." + id, id: "damaged" };
+      const damaged = { id: key.id, state: "queued" };
+      await hostRows(runtime).commit({ ...key, expectedVersion: 0, metadata: { order: 1 },
+        secureBody: new TextEncoder().encode(JSON.stringify(damaged)) });
 
       expect((await session.inputQueue()).queued.map(one => one.text)).toEqual(["first"]);
       await session.queueInput({ text: "second" });
       expect((await session.queueInput({ text: "first", key: "k1" })).replayed).toBe(true);
       expect((await session.inputQueue()).queued.map(one => one.text)).toEqual(["first", "second"]);
-      const after = JSON.parse(new TextDecoder().decode(await hostRows(runtime).readSecure({ kind: "inputs", id }))) as { inputRecords: { id: string }[] };
-      expect(after.inputRecords.filter(one => one.id === "damaged")).toEqual([{ id: "damaged", state: "queued" }]);
+      const after = JSON.parse(new TextDecoder().decode(await hostRows(runtime).readSecure(key)));
+      expect(after).toEqual(damaged);
+      expect((await hostRows(runtime).get(key))?.version).toBe(1);
     } finally { await runtime.shutdown(); }
   });
 });

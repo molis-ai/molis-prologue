@@ -1,3 +1,4 @@
+import { TYPESAFE_SYSTEMONE } from "../../model/plugin/typesafe-systemone.js";
 /**
  * **装配的第二、三相：存储与目录。**
  *
@@ -8,7 +9,6 @@ import type { RuntimeScope } from "./runtime-scope.js";
 import { assertReady, pushLedgerFailure } from "./runtime-support.js";
 import { createWebSearchAdapterRegistry } from "../../source/core/index.js";
 import type { ContextCompactor } from "../../context/core/index.js";
-import { createPackRegistry } from "../../scenario-pack/core/index.js";
 import type { SessionPackBinding } from "../../scenario-pack/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
 import { createPrologueError, type ExactRef, isPrologueError } from "../../kernel/core/index.js";
@@ -37,7 +37,7 @@ import {
   type ResourceStore,
   createManagedResourceStore,
   createStoredPublishedResources,
-  isLineageSnapshot,
+  createStoredLineage,
   type DocumentParser,
   type BoundAttachments,
   bindAttachments,
@@ -56,7 +56,6 @@ import { decodeMetadata, encodeMetadata } from "../../host/core/index.js";
 import type { ConditionCheckers } from "../../orchestration/core/index.js";
 import type { CheckerParams } from "../../tool/core/index.js";
 import { createRunPermissions } from "./runtime-permissions.js";
-import { createCredentialNames } from "./credential-names.js";
 
 /**
  * 原 Review 是否仍能经 Resource 公开分块读口完整读出。
@@ -203,7 +202,6 @@ export function assembleStorage(
 ): Pick<
   RuntimeScope,
   | "ledgerFailures"
-  | "credentialNames"
   | "store"
   | "random"
   | "live"
@@ -240,32 +238,7 @@ export function assembleStorage(
       return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
     },
     runtimeConfig.resource.publish,
-    {
-      /**
-       * 血缘与保留窗口落盘。**元数据即可**——它是一张图，不是正文。
-       * 租约不在里面：需求要求重启后重新申明。
-       */
-      async load() {
-        const held = await store.get({ kind: "lineage", id: "graph" });
-        if (held === undefined || held.tombstoned) {
-          return undefined;
-        }
-        return decodeMetadata(held, isLineageSnapshot, "lineage graph");
-      },
-      async save(state, stopWaiting) {
-        const held = await store.get({ kind: "lineage", id: "graph" });
-        await store.commit({
-          kind: "lineage",
-          id: "graph",
-          expectedVersion: held?.version ?? 0,
-          metadata: encodeMetadata(state),
-        }, { beforeDispatch: () => undefined, observeOnly: true, stopWaiting });
-      },
-      // 血缘里一条读不了的记录单独跳过、Runtime 照常建起来；跳过要看得见（不带 id）。
-      onSkipped(detail) {
-        pushLedgerFailure(ledgerFailures, { kind: "stored-row-skipped", detail });
-      },
-    },
+    createStoredLineage(store, detail => pushLedgerFailure(ledgerFailures, { kind: "stored-row-skipped", detail })),
     createStoredPublishedResources(store, runtimeConfig.resource.publish.maxChunkBytes, () => assertReady(cells)),
   );
   /** 装了哪些文档解析器。**没装就是没有**——不给一个假的。 */
@@ -329,7 +302,6 @@ export function assembleStorage(
   });
   return {
     ledgerFailures,
-    credentialNames: createCredentialNames(input.host),
     store,
     random,
     live,
@@ -385,12 +357,7 @@ function assembleProtocols(
       capabilities: Object.freeze([]),
     };
   }
-  const supplied = extra ?? [];
-  const overridden = new Set(supplied.map((one) => one.protocol));
-  const assembled = [
-    ...supplied,
-    ...BUILT_IN_ADAPTERS.filter((one) => !overridden.has(one.protocol)),
-  ];
+  const assembled = mergeByProtocol(extra, BUILT_IN_ADAPTERS);
   return {
     select: createAdapterRegistry(assembled),
     speaks: new Set(assembled.map((one) => one.protocol)),
@@ -414,7 +381,6 @@ export function assembleCatalogs(
     | "input"
     | "ledgerFailures"
     | "random"
-    | "report"
     | "resources"
     | "runtimeConfig"
   >,
@@ -424,6 +390,7 @@ export function assembleCatalogs(
   | "systemTools"
   | "selectAdapter"
   | "speaks"
+  | "typeSafeAdapter"
   | "imageAdapters"
   | "speechAdapters"
   | "transcriptAdapters"
@@ -433,12 +400,10 @@ export function assembleCatalogs(
   | "pinnedPackBindings"
   | "activePackBindings"
   | "sessionDynamicTools"
-  | "providedExecutorNames"
-  | "packs"
   | "models"
   | "bindAttachmentsHere"
 > {
-  const { input, assembled, runtimeConfig, assembly, cells, report, random, resources, ledgerFailures } = scope;
+  const { input, assembled, runtimeConfig, assembly, cells, random, resources, ledgerFailures } = scope;
 
   const clamped = (what: string, askedMs: number, appliedMs: number): void => {
     pushLedgerFailure(ledgerFailures, { kind: "tool-timeout-clamped",
@@ -471,6 +436,11 @@ export function assembleCatalogs(
    * 计费单位都不同。合成一张表的话，一个只接了出图的 App 会在调语言
    * 模型时拿到一份根本不认识消息的 adapter。
    */
+  const selectQuestions = createAdapterRegistry(mergeByProtocol(input.typeSafeAdapters, [TYPESAFE_SYSTEMONE]), "question");
+  const typeSafeAdapter = (protocol: string) => {
+    assertSlotReady(assembly, "model-protocol", "Using native questions");
+    return selectQuestions(protocol);
+  };
   const imageAdapters = createImageAdapterRegistry(mergeByProtocol(input.imageAdapters, BUILT_IN_IMAGE_ADAPTERS));
   /** 说话和听写**各一张表**：两样常常不是同一家，合成一张就得给只干一样
    * 的那家写两个「调了就抛」的方法。 */
@@ -501,34 +471,6 @@ export function assembleCatalogs(
   const pinnedPackBindings = new Set<SessionPackBinding>();
   const activePackBindings = (): readonly SessionPackBinding[] => [...sessionPacks.values(), ...pinnedPackBindings];
   const sessionDynamicTools = new Map<string, readonly DynamicTool[]>();
-  /**
-   * 目录启用要看的执行器名字。**只是名字**，不是回调。
-   *
-   * 回调活在各条会话的绑定上。这里并起来只为了让共享目录知道「有人
-   * 提供过这些缝」，好把工具标成可调；真正干活的那一份在开跑时冻在
-   * 那个 Run 上。
-   */
-  const providedExecutorNames = new Set<string>();
-  /**
-   * 包注册表。**一台 Runtime 一个**，因为工具目录只有一本。
-   *
-   * 每条会话各开一个的话，两条会话装同一个包时第二次登记会撞「同名
-   * 已存在」——而那不是冲突，那是同一个包。所以「装了哪些包」由这一个
-   * 管，「哪条会话用哪个包、哪一组回调」由上面那张表管。
-   */
-  const packs = createPackRegistry({
-    catalog: tools,
-    // 只有真的有（`present`）那些算。四态里另外三态都不是「能用」。
-    hostCapabilities: () => report.effective,
-    /*
-     * 这一次提供了哪几个执行器**名字**。所有成功绑定过的并起来。
-     *
-     * `enable` 用它判目录里的工具可不可调。并的是名字，不是回调——
-     * 另一条会话给了同名执行器，不算本条已经提供。
-     */
-    executors: () => [...providedExecutorNames],
-  });
-
   const models = createModelCatalog(() => {
     cells.nextId += 1;
     return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
@@ -559,6 +501,7 @@ export function assembleCatalogs(
     systemTools,
     selectAdapter,
     speaks,
+    typeSafeAdapter,
     imageAdapters,
     speechAdapters,
     transcriptAdapters,
@@ -568,8 +511,6 @@ export function assembleCatalogs(
     pinnedPackBindings,
     activePackBindings,
     sessionDynamicTools,
-    providedExecutorNames,
-    packs,
     models,
     bindAttachmentsHere,
   };
@@ -578,9 +519,9 @@ export function assembleCatalogs(
 /** App 列出的检查器各收什么参数（没列或没给 schema 的不在里面），原样交给 `board-wait` 写类型。 */
 function checkerParamsOf(checkers: ConditionCheckers | undefined): readonly CheckerParams[] {
   const shapes: CheckerParams[] = [];
-  for (const { id, version } of checkers?.list?.() ?? []) {
-    const params = checkers?.describe(id, version)?.params;
-    if (params !== undefined) shapes.push(Object.freeze({ id, version, params }));
+  for (const { id } of checkers?.list?.() ?? []) {
+    const params = checkers?.describe(id)?.params;
+    if (params !== undefined) shapes.push(Object.freeze({ id, params }));
   }
   return Object.freeze(shapes);
 }

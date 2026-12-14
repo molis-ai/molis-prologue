@@ -13,8 +13,8 @@ import {
   type SubagentReport,
   type RunBoard
 } from "../../orchestration/core/index.js";
-import { type Session } from "../../session/core/index.js";
-import type { SystemToolAvailability, ToolRunner } from "../../tool/core/index.js";
+import { sessionCommands, type Session } from "../../session/core/index.js";
+import type { DynamicTool, SystemToolAvailability, ToolRunner } from "../../tool/core/index.js";
 import type { PermissionIdentity } from "../../effect-policy/core/index.js";
 import { settleCollaborationAttempt, type BoardAccess, type CollaborationCell, type SubagentAuthority } from "../../orchestration/core/index.js";
 import type { ResolvedConfig } from "./config.js";
@@ -96,6 +96,8 @@ export function subagentDispatcher(deps: {
    */
   readonly rootRef?: ExactRef<"authorized-root">;
   /** Bind the dispatching Session's capability pack and dynamic tools to a fresh child Session, so the child can call them. */
+  readonly childPackId?: string;
+  readonly childRunTools?: readonly DynamicTool[];
   readonly bindChildPack?: (childSessionId: string) => void;
   /** Initial and resumed children use the same run entry and the same lifetime authority check. */
   readonly startChild: (input: Parameters<Runtime["startAgentRun"]>[0], assertCurrent: () => void, profile?: Character) => ReturnType<Runtime["startAgentRun"]>;
@@ -313,12 +315,15 @@ export function subagentDispatcher(deps: {
           assertParent();
           // 子线从父线的**已提交历史**分出去，所以打开中的批准、
           // 密钥和授权根能力都不跟着走——分叉搬的是已终态事件账。
-          const { session: child } = await session.fork({
+          const { session: child } = await sessionCommands(session).fork({
             inheritance: request.inheritance ?? "none",
             ...(request.anchor === undefined ? {} : { anchor: request.anchor }),
-          });
+          }, deps.childPackId);
           childSessionId = child.ref.id;
           deps.bindChildPack?.(child.ref.id);
+          const role = deps.childPackId === undefined || !request.characterRef ? undefined
+            : [...(runtime.sessions.rosterOf(child.ref)?.byRole ?? [])].find(([, ref]) =>
+              ref.id === request.characterRef!.id && ref.revision === request.characterRef!.revision)?.[0];
           deps.noteChildDepth(child.ref.id);
           if (deps.durable || deps.onStarted !== undefined) {
             deps.holdChildStart?.(child.ref.id);
@@ -402,6 +407,7 @@ export function subagentDispatcher(deps: {
           };
           const childRun = await deps.startChild({
             session: child,
+            ...(deps.childRunTools && { tools: deps.childRunTools }),
             ...(childIdentity === undefined ? {} : { identity: childIdentity }),
             ...(childGrants === undefined ? {} : { grants: childGrants }),
             ...(deps.resolveCheck && { resolveCheck: deps.resolveCheck }),
@@ -455,6 +461,7 @@ export function subagentDispatcher(deps: {
             ...(request.characterRef === undefined
               ? {}
               : { character: request.characterRef }),
+            ...(role !== undefined && deps.childPackId !== undefined && { packRole: { packId: deps.childPackId, role } }),
             controls: childControls(childRun, settled, () => authority, deps.onChildInput),
           };
         },

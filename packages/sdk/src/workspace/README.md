@@ -16,7 +16,7 @@
 
 - **槽（可换执行逻辑）：** **不另设槽。** 补丁怎么应用、命令怎么跑，缝在 `host` 上。
   - **可用性：** `host` ✅ 已建。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
-- **可配（`config.<模块>`）：** 受控命令名单、脚本上限、`config.workspace.secretPatterns`（写前扫密钥的额外模式，只能加）、`config.workspace.leaseWaitMs`（补丁租约被别的窗口占着时最多等多久，默认 0 = 立刻报 `LEASE_HELD`；等到之后 Host 仍核基础内容，不覆盖）、`config.workspace.commandTimeoutMs`（调用方不给 `timeoutMs` 的命令跑多久，默认 120 秒。明确给 `Infinity` 按最长可精确存储的整毫秒处理。模型的 `run-command` 跟调用期限）、`config.workspace.read`（`maxFindPaths` / `maxFindDirs` 只管按名找，`maxSearchFiles` / `maxSearchMatches` 只管内容搜索，默认不设数量限制，`maxSearchExcerptChars` 默认在命中附近展示 200 个 UTF-16 码元，Infinity 交整行，`wholeReadBytes` 不取行窗的整份读交多少字节、默认不截，显式配置超了交前段并标 `truncated`）。不是正数的配置按下层的值，不拒装配。
+- **可配（`config.<模块>`）：** 受控命令名单、脚本上限、`config.workspace.secretPatterns`（写前扫密钥的额外模式，只能加）、`config.workspace.leaseWaitMs`（补丁租约被别的窗口占着时最多等多久，默认 0 = 立刻报 `LEASE_HELD`；等到之后 Host 仍核基础内容，不覆盖）、`config.workspace.commandTimeoutMs`（调用方不给 `timeoutMs` 的命令跑多久，默认不设业务截止。明确给 `Infinity` 按最长可精确存储的整毫秒处理。模型的 `run-command` 跟调用期限）、`config.workspace.read`（`maxFindPaths` / `maxFindDirs` 只管按名找，`maxSearchFiles` / `maxSearchMatches` 只管内容搜索，默认不设数量限制，`maxSearchExcerptChars` 默认在命中附近展示 200 个 UTF-16 码元，Infinity 交整行，`wholeReadBytes` 不取行窗的整份读交多少字节、默认不截，显式配置超了交前段并标 `truncated`）。不是正数的配置按下层的值，不拒装配。
 - **App / 用户可调：** `authorize` / `adopt` 收 `trusted?: boolean`——App 在自己的界面问过人就在授权时直接信任，不给照旧不信任；读者的 `list` / `search` / `find` 收 `includeIgnored`。
 - **宽松处（`W-01` ～ `W-07`）：** 点名读不过忽略规则（只拒硬敏感）；`.prologue` / `.claude` / `.husky` 按档位可写；行窗跟随调用方 take，不额外夹紧；无变化的补丁不报错（`preparePatch` 交回没有改动块的计划，模型的 `write` / `edit` 答「没变」、不送进链）；授权根上的忽略文件坏行只跳过那一行。
 - `reader.search({query, regex: true, signal})` 与应用追加的写前扫描共用可中止的执行口。按 Runtime 的 `config.tool.quickTimeoutMs` 控制一次匹配。Node 与 Web Worker 两种实现随环境选择，失败或超时终止本次检查，不把未扫描的补丁当作已通过。用户可选项归应用，普通查询按字面。
@@ -107,3 +107,9 @@ Host 启动回执未知时，同一调用的 commandId 是清场依据。清场�
 字面和正则检索按同一套目录与权限规则，先判可见再计入预算。未读完或确有多余命中时报告 `truncated`。通过 `reader.read({ path: hit.path, fromRoot: true, lines: { from: "head", skip: hit.line - 1, take: 1 } })` 回读整行。应用可传 `signal` 取消，关闭 Runtime 也会停止检索。
 
 公开 `unifiedDiff`、`preparePatch` 与持久化审阅同源，保留所有增删行及所有块。`UnifiedDiff.omittedHunks` 已退役，应用可按完整 `hunks` 选择展示范围。相同首尾只保留标准三行上下文，差异区域匹配表沿用原工作量阈值，超过时改用线性比较，内容不截断。
+
+申请工作区外的命令只在 Host 明确提供能力时接受准备，沿用原命令审批和原有回执，详见[执行合同](../../../../docs/product/requirements/modules/workspace/command.md)。
+
+工作区观察归当前 Runtime。关闭订阅或执行 shutdown 时同步停止向 App 交付，等待挂起的订阅释放。只对仍在授权根内的相对路径按场景过滤。重开后需重新订阅。
+
+Session 文件回退先逐项预检文字审查材料和应用的单份发布预算，再动盘。force 可忽略当前内容变化，不能换掉每条原件的来源、路径或恢复摘要。预检不预占全局资源，不保证运行中外部故障或撤权后整批原子完成。

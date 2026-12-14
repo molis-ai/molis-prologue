@@ -108,6 +108,7 @@ export function snapshotSubagentHandle(handle: SubagentHandle): SubagentHandle {
   return Object.freeze({ ...handle,
     ...(handle.runSession && { runSession: ref(handle.runSession) }),
     ref: ref(handle.ref), parentSession: ref(handle.parentSession), parentRun: ref(handle.parentRun), session: ref(handle.session), run: ref(handle.run),
+    ...(handle.packRole && { packRole: Object.freeze({ ...handle.packRole }) }),
     ...(handle.character === undefined ? {} : { character: ref(handle.character) }),
     ...(handle.root === undefined ? {} : { root: ref(handle.root) }),
     ...(handle.workspace === undefined ? {} : { workspace: Object.freeze({ ...handle.workspace, rootRef: ref(handle.workspace.rootRef) }) }),

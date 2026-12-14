@@ -30,6 +30,7 @@ import { NodeIntake } from "../src/host/plugin/node-intake.js";
 import { createNodeLeases } from "../src/host/plugin/node-lease.js";
 import { openNodeLog } from "../src/host/plugin/node-log.js";
 import { createOutboundTransport } from "../src/host/plugin/node-outbound.js";
+import { CommandIsolation } from "../src/host/plugin/node-isolation.js";
 import { NodeProcesses } from "../src/host/plugin/node-processes.js";
 import { NodeWorkspace } from "../src/host/plugin/node-workspace.js";
 import { createTauriHost } from "../src/host/plugin/tauri.js";
@@ -624,7 +625,7 @@ describe("P2: binary changePath/rewind, ghost checkpoints, O_NOFOLLOW, intake, l
 
   it("openNodeLog close() awaits in-flight flush before resolving", async () => {
     const dir = makeTemp("prologue-p2-log-");
-    const log = openNodeLog({ directory: dir, name: "audit" });
+    const log = await openNodeLog({ directory: dir, name: "audit" });
     const pending = log.append(new Uint8Array(Buffer.from("line-1")));
     await log.close();
     const receipt = await pending;
@@ -845,6 +846,7 @@ describe("R2 host audit fixes (#2, #3, #4, #6, #7, #8, #9, #10, #11, #12)", () =
     const procs = new NodeProcesses(
       (id, rel, opt) => workspace.resolveForWrite(id, rel, opt),
       (id, rel) => workspace.resolveScript(id, rel),
+      new CommandIsolation(store),
       4096,
     );
 
@@ -921,6 +923,25 @@ describe("R2 host audit fixes (#2, #3, #4, #6, #7, #8, #9, #10, #11, #12)", () =
     await cancelling;
     const receipt = await procs.waitBackground(bg.commandId);
     expect(receipt.cancelled).toBe(true);
+  });
+
+  it("orders same-millisecond checkpoints across restart independently of the wall clock and file name", async () => {
+    const project = makeTemp("cp-order-");
+    const storage = makeTemp("cp-data-");
+    const workspace = new NodeWorkspace([storage]);
+    const root = workspace.authorize(project).ref;
+    const open = () => new NodeCheckpoints((id, path) => workspace.resolveForWrite(id, path), storage);
+    const first = open();
+    const directoryIdentity = first.identityFor(root.id);
+    const write = (owner: NodeCheckpoints, id: string, takenAtMs: number, text: string) =>
+      owner.remember({ id, directoryIdentity, takenAtMs, before: new Map([["note", text]]), sessionId: "s", runId: undefined });
+    write(first, "cp-z", 55, "before");
+    write(first, "cp-a", 55, "first edit");
+    write(open(), "cp-b", 54, "second edit");
+    const reopened = open();
+    const history = await reopened.listCheckpoints(root.id, "s");
+    expect(history.map(one => [one.checkpointId, one.takenAtMs])).toEqual([["cp-z",55],["cp-a",55],["cp-b",54]]);
+    expect(reopened.get(history[1]!.checkpointId)?.before.get("note")).toBe("first edit");
   });
 
   it("#7 node-checkpoints: strict decodeBase64 rejects corrupt snapshots and remember() writes disk before memory", async () => {

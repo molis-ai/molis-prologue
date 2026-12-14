@@ -302,6 +302,16 @@ fn order_and_empty_file_semantics_survive_reauthorization() {
     let listed = first.list_checkpoints(&root, None).expect("list");
     assert_eq!(listed.len(), 2);
     assert!(listed[0].taken_at_ms <= listed[1].taken_at_ms);
+    assert_eq!(listed[0].paths, ["empty.txt"]);
+    assert_eq!(listed[1].paths, ["a.ts"]);
+    // Preserve the actual update order even when the wall clock moves backwards.
+    for (index, cp) in listed.iter().enumerate() {
+        let path = checkpoints.join(format!("{}.json", cp.checkpoint_id));
+        let mut record: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        record["takenAtMs"] = serde_json::json!(10 - index);
+        fs::write(path, serde_json::to_vec(&record).unwrap()).unwrap();
+    }
     let ids: Vec<String> = listed.iter().map(|one| one.checkpoint_id.clone()).collect();
     drop(first);
     drop(roots);
@@ -422,4 +432,52 @@ fn malformed_baseline_row_rejects_the_whole_record_and_does_not_partial_restore(
 
     fs::remove_dir_all(&store).ok();
     fs::remove_dir_all(&project).ok();
+}
+
+#[test]
+fn durable_binary_move_reloads_both_originals_and_requires_the_record_after_indexing() {
+    let store = temp_dir("binary-store");
+    let project = temp_dir("binary-project");
+    let roots = Mutex::new(HashMap::new());
+    let (_, root) = grant_root(&roots, &project);
+    let src = project.join("from.bin");
+    let dst = project.join("to.bin");
+    let first = Mutation::with_checkpoint_dir(Some(store.clone()));
+    fs::write(&src, [255, 0, 42]).unwrap();
+    fs::write(&dst, [0, 128]).unwrap();
+    let moved = first
+        .change_path(&root, &src, "from.bin", Some((&dst, "to.bin")), None, None)
+        .unwrap();
+    drop(first);
+    let second = Mutation::with_checkpoint_dir(Some(store.clone()));
+    let id = &moved.checkpoint_id;
+    let preview = second
+        .preview_rewind(&root, id, |path| Ok(root.join(path)))
+        .unwrap();
+    second
+        .rewind(&root, id, Some(&preview.fingerprint), |path| {
+            Ok(root.join(path))
+        })
+        .unwrap();
+    assert_eq!(fs::read(&src).unwrap(), [255, 0, 42]);
+    assert_eq!(fs::read(&dst).unwrap(), [0, 128]);
+    assert_eq!(second.list_checkpoints(&root, None).unwrap().len(), 1);
+    let path = store.join(format!("{id}.json"));
+    fs::rename(path, store.join("moved")).unwrap();
+    assert_eq!(
+        second
+            .preview_rewind(&root, id, |path| Ok(root.join(path)))
+            .unwrap_err()
+            .code(),
+        "CHECKPOINT_NOT_FOUND"
+    );
+    assert_eq!(
+        second
+            .rewind(&root, id, None, |path| Ok(root.join(path)))
+            .unwrap_err()
+            .code(),
+        "CHECKPOINT_NOT_FOUND"
+    );
+    fs::remove_dir_all(store).unwrap();
+    fs::remove_dir_all(project).unwrap();
 }

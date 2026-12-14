@@ -8,11 +8,9 @@
 /// 一条大答复在读的人来得及取走之前整条装得下——子进程那头抽得比读快，窗口小于一条答复就会把它切断。
 pub const DEFAULT_PROCESS_OUTPUT_WINDOW_BYTES: usize = 4 * 1024 * 1024;
 
-/// 窗口夹紧的下限：一行输出、一个完整字符装得下。
-pub const PROCESS_OUTPUT_WINDOW_MIN_BYTES: usize = 4 * 1024;
-
-/// 窗口夹紧的上限：内存地板（`L5`）。每一路输出各占一份，一台 Host 上可以同时开着许多个进程。
-pub const PROCESS_OUTPUT_WINDOW_MAX_BYTES: usize = 64 * 1024 * 1024;
+/// One UTF-8 scalar. The upper bound is the largest exact JavaScript byte position.
+pub const PROCESS_OUTPUT_WINDOW_MIN_BYTES: usize = 4;
+pub const PROCESS_OUTPUT_WINDOW_MAX_BYTES: usize = 9_007_199_254_740_991;
 
 /// 已经结束的后台命令，输出合起来最多留几扇窗口那么多（`L5`）：超了从最早结束的那一条起放掉。
 /// 没有这一条，每一条结束了的命令都一直占着 2 × 窗口。交互进程不归它管。

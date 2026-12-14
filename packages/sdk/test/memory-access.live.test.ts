@@ -40,8 +40,7 @@ describe("memory-access", () => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   });
   function policy(): MemoryPolicyConfig {
-    return { version: 1, preset: "manual", taxonomy: {
-      version: 1,
+    return { preset: "manual", taxonomy: {
       scenes: { values: [{ id: "coding", label: "Coding" }, { id: "assistant", label: "Assistant" }], default: ["coding"] },
       kinds: { values: [{ id: "habit", label: "Habit" }], default: "habit" },
       lifecycles: { values: [{ id: "lasting", label: "Lasting", retention: "persistent" },
@@ -177,6 +176,18 @@ describe("memory-access", () => {
       expect(await open.runtime.memory.list(OWNER)).toEqual([]);
     });
 
+    it("显式本地授权只给预算时保留默认分类并按调用方的预算召回", async () => {
+      const root = mkdtempSync(join(tmpdir(), "prologue-memory-budget-")); roots.push(root);
+      const runtime = await openForInspection({ app: { appId: "prologue.memory-budget", appVersion: "0.1.0" },
+        host: createNodeHost({ storageRoot: root }), memoryAuthority: createLocalMemoryAuthority(),
+        config: { memory: { budgets: { maxItems: 1 } } } });
+      runtimes.push(runtime);
+      for (const text of ["amber one", "amber two"]) await runtime.memory.write(input(text));
+      expect(await runtime.memory.list(OWNER)).toHaveLength(2);
+      const recall = await task(runtime, "general").memory.recall({ receiptId: "small", text: "amber", scopes: [OWNER] });
+      expect(recall.hits).toHaveLength(1);
+    });
+
     it("App 显式传入 createLocalMemoryAuthority() 时，单用户本机记忆用默认分类开箱可用（读 explicit 与 task）", async () => {
       const root = mkdtempSync(join(tmpdir(), "prologue-memory-local-")); roots.push(root);
       const runtime = await openForInspection({ app: { appId: "prologue.memory-local", appVersion: "0.1.0" },
@@ -215,13 +226,13 @@ describe("memory-access", () => {
 
     it("整范围读取里形状坏的单行（适用条件、候选状态）单独跳过；点名读取仍报错", async () => {
       const { runtime } = await ready();
-      const bad = await runtime.memory.write({ ...input("Bad applicability"), meta: { appliesWhen: { plugins: ["editor"] } } });
+      const bad = await runtime.memory.write({ ...input("Bad applicability"), meta: { appliesWhen: { tags: { plugins: ["editor"] } } } });
       const good = await runtime.memory.write(input("Good"));
       const record = (await hostRows(runtime).list({ kind: "memories" })).records.find((one) => one.id.includes(bad.ref.id))!;
       const value = JSON.parse(new TextDecoder().decode(await hostRows(runtime).readSecure({ kind: "memories", id: record.id })));
       await hostRows(runtime).commit({ kind: "memories", id: record.id, expectedVersion: record.version, metadata: record.metadata,
-        secureBody: new TextEncoder().encode(JSON.stringify({ ...value, meta: { ...value.meta, appliesWhen: { plugins: "editor" } } })) });
-      const reader = runtime.bindMemory({ consumer: "agent", currentScene: "coding", purpose: "task", facts: { plugins: ["editor"] } }).memory;
+        secureBody: new TextEncoder().encode(JSON.stringify({ ...value, meta: { ...value.meta, appliesWhen: { tags: { plugins: "editor" } } } })) });
+      const reader = runtime.bindMemory({ consumer: "agent", currentScene: "coding", purpose: "task", facts: { tags: { plugins: ["editor"] } } }).memory;
       expect((await reader.list(OWNER)).map((entry) => entry.ref.id)).toEqual([good.ref.id]);
       await expect(reader.get(bad.ref)).rejects.toBeInstanceOf(TypeError);
       const broken = await runtime.memoryCandidates.propose(input("Broken candidate"), { expectedVersion: 0, operationId: "broken" });
@@ -265,6 +276,52 @@ describe("memory-access", () => {
       await expect(task(runtime, "coding").memory.toContextItems(recalled, 1000)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
       grants.enabled = true;
       expect(await runtime.memory.get(entry.ref)).toMatchObject({ text: "Before", version: 1 });
+    });
+
+    function onMemoryPages(host: ReturnType<typeof createNodeHost>, visit: () => Promise<void>) {
+      const list = host.storage.list.bind(host.storage);
+      host.storage.list = async request => {
+        if (!request.kind.endsWith("~memories")) return list(request);
+        await visit();
+        return list({ ...request, limit: 1 });
+      };
+      const observe = host.storage.observations?.bind(host.storage);
+      if (observe) host.storage.observations = kind => {
+        const reader = observe(kind);
+        if (!reader || !kind.endsWith("~memories")) return reader;
+        return { ...reader,
+          page: async query => { await visit(); return reader.page({ ...query, limit: 1 }); },
+          ...(reader.pagePrefix && { pagePrefix: async query => { await visit(); return reader.pagePrefix!({ ...query, limit: 1 }); } }),
+        };
+      };
+    }
+
+    it.each([false, true])("管理扫描第二页时第一行绑定的会话被清除，不返回旧页正文 indexed=%s", async indexed => {
+      const { runtime, host } = await ready({ indexed });
+      const session = await runtime.sessions.create();
+      const { memory } = runtime.bindMemory({ consumer: "manager", currentScene: "coding", purpose: "management", sessionRef: session.ref });
+      const expiresAtMs = (await host.readClock()).wallTimeMs + 60_000;
+      for (const text of ["earlier", "later"]) await memory.write({ ...input(text),
+        meta: { classification: { scenes: ["coding"], lifecycle: "conversation" }, expiresAtMs } });
+      const preview = await session.previewPurge();
+      let pages = 0;
+      onMemoryPages(host, async () => {
+        if (++pages === 2) await session.purge(preview);
+      });
+      await expect(memory.page({ ...OWNER, limit: 2 })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+      expect(pages).toBeGreaterThanOrEqual(2);
+    });
+
+    it.each([false, true])("跨作用域列表读取第二个范围时，第一行已被删除 indexed=%s", async indexed => {
+      const { runtime, host } = await ready({ indexed });
+      const entry = await runtime.memory.write(input("removed while reading"));
+      let pages = 0;
+      onMemoryPages(host, async () => {
+        if (++pages === 2) await runtime.memory.remove(entry.ref, { expectedVersion: 1, operationId: "during-read" });
+      });
+      await expect(runtime.memory.listScopes({ scopes: [OWNER, { scope: "project", owner: "alpha" }] }))
+        .rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+      expect(pages).toBeGreaterThanOrEqual(2);
     });
 
     it("停用分类的当前 grant 即时阻止旧视图；Session归档暂停、恢复不续期、清除终止", async () => {
@@ -473,18 +530,18 @@ describe("memory-access", () => {
       const session = await runtime.sessions.create();
       const manager = runtime.bindMemory({ consumer: "manager", currentScene: "coding", purpose: "management", sessionRef: session.ref }).memory;
       const entry = await manager.write({ ...input("Secret body text"), meta: {
-        classification: { scenes: ["coding"], lifecycle: "conversation" }, appliesWhen: { plugins: ["editor"] }, evidence: [{ kind: "said", text: "Evidence text" }],
+        classification: { scenes: ["coding"], lifecycle: "conversation" }, appliesWhen: { tags: { plugins: ["editor"] } }, evidence: [{ kind: "said", text: "Evidence text" }],
       } });
-      const reader = runtime.bindMemory({ consumer: "agent", currentScene: "coding", purpose: "task", sessionRef: session.ref, facts: { plugins: ["editor"] } }).memory;
+      const reader = runtime.bindMemory({ consumer: "agent", currentScene: "coding", purpose: "task", sessionRef: session.ref, facts: { tags: { plugins: ["editor"] } } }).memory;
       seen.length = 0;
       expect(await reader.get(entry.ref)).toEqual(entry);
       expect(seen).toHaveLength(1);
       const [request] = seen;
       expect(Object.keys(request!).sort()).toEqual(["action", "appId", "context", "operation", "origin", "refs", "scopes"]);
       expect(request).toMatchObject({ action: "read", operation: "read", origin: "model", scopes: [OWNER], refs: [entry.ref],
-        context: { consumer: "agent", currentScene: "coding", purpose: "task", sessionRef: session.ref, facts: { plugins: ["editor"] } } });
+        context: { consumer: "agent", currentScene: "coding", purpose: "task", sessionRef: session.ref, facts: { tags: { plugins: ["editor"] } } } });
       expect(Object.isFrozen(request)).toBe(true);
-      expect(Object.isFrozen(request!.context.facts!.plugins)).toBe(true);
+      expect(Object.isFrozen(request!.context.facts!.tags!.plugins)).toBe(true);
       expect(JSON.stringify(request)).not.toMatch(/Secret|Evidence|conversation/);
     });
 
@@ -733,7 +790,7 @@ describe("memory-unclassified-read", () => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   });
   function policy(): MemoryPolicyConfig {
-    return { version: 1, preset: "manual", taxonomy: { version: 1,
+    return { preset: "manual", taxonomy: {
       scenes: { values: [{ id: "coding", label: "Coding" }, { id: "other", label: "Other" }], default: ["coding"] },
       kinds: { values: [{ id: "convention", label: "Convention" }, { id: "retired", label: "Retired", enabled: false }], default: "convention" },
       lifecycles: { values: [{ id: "lasting", label: "Lasting", retention: "persistent" }], default: "lasting" },
@@ -769,7 +826,7 @@ describe("memory-unclassified-read", () => {
   }
   async function seedOld(runtime: Runtime, rows: ReturnType<typeof old>[]) {
     for (const row of rows) {
-      await hostRows(runtime).commit({ kind: "memories", id: "owner.app-" + APP.appId + "." + row.id + ".v1", expectedVersion: 0,
+      await hostRows(runtime).commit({ kind: "memories", id: ("owner.app-" + APP.appId).length.toString(36) + ".owner.app-" + APP.appId + "." + row.id, expectedVersion: 0,
         metadata: { scope: "owner.app-" + APP.appId, rowId: row.id, version: 1, state: "active", shape: 2 },
         secureBody: new TextEncoder().encode(JSON.stringify(row)) });
     }
@@ -793,7 +850,7 @@ describe("memory-unclassified-read", () => {
       expect(result).toMatchObject({ outcome: "ready", hits: [{ entry: { ref: ref(), version: 3 } }] });
       expect(await a.reader.toContextItems(result, 500)).toMatchObject([{ ref: ref(), text: TEXT, version: 3 }]);
     }
-    const row = await hostRows(a.runtime).get({ kind: "memories", id: "owner.app-" + APP.appId + ".old.v1" });
+    const row = await hostRows(a.runtime).get({ kind: "memories", id: ("owner.app-" + APP.appId).length.toString(36) + ".owner.app-" + APP.appId + ".old" });
     expect(row?.metadata.shape).toBe(2);
     const value = JSON.parse(new TextDecoder().decode(await hostRows(a.runtime).readSecure({ kind: "memories", id: row!.id })));
     expect(value).toEqual(old());
@@ -829,14 +886,14 @@ describe("memory-unclassified-read", () => {
   it("keeps raw expiry, appliesWhen and inactive-state boundaries", async () => {
     const a = await adopted([
       old("expired", { expiresAtMs: 999 }),
-      old("applicable", { appliesWhen: { plugins: ["coding-plugin"], objectKinds: ["document"], goals: ["goal-1"] } }),
+      old("applicable", { appliesWhen: { tags: { plugins: ["coding-plugin"], objectKinds: ["document"], goals: ["goal-1"] } } }),
       old("future", { appliesWhen: { fromMs: 2000 } }),
       old("paused", {}, { status: "disabled", disabled: { reason: "pending", atMs: 500 } }),
     ]);
     for (const id of ["expired", "applicable", "future", "paused"]) {
       await expect(a.reader.get(ref(id))).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
     }
-    const scoped = a.runtime.bindMemory({ ...READER, facts: { plugins: ["coding-plugin"], objectKinds: ["document"], goals: ["goal-1"] } }).memory;
+    const scoped = a.runtime.bindMemory({ ...READER, facts: { tags: { plugins: ["coding-plugin"], objectKinds: ["document"], goals: ["goal-1"] } } }).memory;
     expect(await scoped.get(ref("applicable"))).toBeDefined();
     await expect(a.reader.recall({ ...query(), scopes: [{ scope: "user", owner: "bob" }] })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
   });
@@ -911,7 +968,7 @@ describe("memory-read-restrictions", () => {
   });
 
   function policy(modes: readonly MemoryReadMode[] = ["task", "explicit"]): MemoryPolicyConfig {
-    return { version: 1, preset: "manual", taxonomy: { version: 1,
+    return { preset: "manual", taxonomy: {
       scenes: { values: [{ id: "coding", label: "Coding" }], default: ["coding"] },
       kinds: { values: [{ id: "habit", label: "Habit" }, { id: "health", label: "Health" }], default: "habit" },
       lifecycles: { values: [{ id: "lasting", label: "Lasting", retention: "persistent" }], default: "lasting" },
@@ -1256,22 +1313,22 @@ describe("memory-management", () => {
     for (const runtime of runtimes.splice(0)) await runtime.shutdown();
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   });
-  function policy(version = 1): MemoryPolicyConfig {
-    return { version, preset: "manual", taxonomy: { version,
+  function policy(): MemoryPolicyConfig {
+    return { preset: "manual", taxonomy: {
       scenes: { values: [{ id: "coding", label: "Coding" }, { id: "assistant", label: "Assistant" }], default: ["coding"] },
       kinds: { values: [{ id: "habit", label: "Habit" }, { id: "fact", label: "Fact" }], default: "habit" },
       lifecycles: { values: [{ id: "lasting", label: "Lasting", retention: "persistent" }], default: "lasting" },
     }, matrix: { default: { actions: ["write", "read"], formation: [], read: { modes: ["explicit", "task"] },
       write: { classes: { scenes: ["coding", "assistant"] } } } } };
   }
-  async function ready(options: { root?: string; version?: number; limits?: MemoryPolicyConfig["limits"]; beforeWrite?: () => Promise<void>; revoked?: AbortSignal; authorize?: (request: MemoryAuthorizationRequest) => boolean | Promise<boolean> } = {}) {
+  async function ready(options: { root?: string; limits?: MemoryPolicyConfig["limits"]; beforeWrite?: () => Promise<void>; revoked?: AbortSignal; authorize?: (request: MemoryAuthorizationRequest) => boolean | Promise<boolean> } = {}) {
     const root = options.root ?? mkdtempSync(join(tmpdir(), "prologue-memory-management-"));
     if (!roots.includes(root)) roots.push(root);
     const host = withoutObservations(createNodeHost({ storageRoot: root }));
     const grants = { enabled: true };
     const runtime = await openForInspection({ app: { appId: "prologue.management-test", appVersion: "0.1.0" }, host,
       ...(options.beforeWrite ? { storageGuard: { beforeWrite: options.beforeWrite } } : {}),
-      config: { memory: { ...policy(options.version), ...(options.limits === undefined ? {} : { limits: options.limits }) } }, memoryAuthority: {
+      config: { memory: { ...policy(), ...(options.limits === undefined ? {} : { limits: options.limits }) } }, memoryAuthority: {
       defaultContext: { consumer: "manager", currentScene: "coding", purpose: "management" },
       authorize: async (request) => ({ ...(options.revoked ? { revoked: options.revoked } : {}),
         allowed: grants.enabled && request.appId === "prologue.management-test"
@@ -1351,7 +1408,7 @@ describe("memory-management", () => {
       expect(next.items.some((entry) => page.items.some((old) => old.ref.id === entry.ref.id))).toBe(false);
     });
 
-    it("binds continuation to scope, filters, trusted caller and policy version", async () => {
+    it("binds continuation to scope, filters and trusted caller and rechecks live authorization", async () => {
       const first = await ready();
       await first.runtime.memory.write(input("One")); await first.runtime.memory.write(input("Two"));
       const page = await first.runtime.memory.page({ ...scope, limit: 1 });
@@ -1361,8 +1418,13 @@ describe("memory-management", () => {
       await expect(first.runtime.memory.page({ ...scope, filter: { kinds: ["habit"] }, cursor })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
       const other = first.runtime.bindMemory({ consumer: "other-manager", currentScene: "coding", purpose: "management" });
       await expect(other.memory.page({ ...scope, cursor })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
-      const changed = await ready({ root: first.root, version: 2 });
-      await expect(changed.runtime.memory.page({ ...scope, cursor })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+      const changed = await ready({ root: first.root });
+      changed.grants.enabled = false;
+      await expect(changed.runtime.memory.page({ ...scope, cursor })).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
+      changed.grants.enabled = true;
+      const resumed = await changed.runtime.memory.page({ ...scope, cursor });
+      expect(resumed.items).toHaveLength(1);
+      expect(resumed.items[0]!.ref).not.toEqual(page.items[0]!.ref);
     });
 
     it("distinguishes an empty namespace from an absent namespace in exact filters", async () => {
@@ -1424,7 +1486,7 @@ describe("memory-management", () => {
       expect(blank.disabled?.reason).toBeUndefined();
       const preview = await first.runtime.memory.preview({ ...scope, items: [item(b, { kind: "disable" })] });
       expect((await first.runtime.memory.mutateBatch({ preview })).results).toMatchObject([{ status: "completed", version: 2 }]);
-      await expect(first.runtime.memory.disable(b.ref, "x".repeat(201), { expectedVersion: 2, operationId: "too-long" }))
+      await expect(first.runtime.memory.disable(b.ref, "x".repeat(32769), { expectedVersion: 2, operationId: "too-long" }))
         .rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
       await first.runtime.shutdown();
       const again = await ready({ root: first.root });
@@ -1616,10 +1678,12 @@ describe("memory-management", () => {
       const { runtime, host } = await ready();
       const a = await runtime.memory.write(input("Alice A")), b = await runtime.memory.write(input("Alice B"));
       await runtime.memory.write({ ...input("Bob"), owner: "bob" });
-      const query = { ...scope, owner: "alice", limit: 1, scanLimit: 1 };
+      // The shorter foreign scope sorts first. Cover it and the first allowed address.
+      const query = { ...scope, owner: "alice", limit: 1, scanLimit: 2 };
       const list = host.storage.list.bind(host.storage);
       host.storage.list = async (request) => { query.owner = "bob"; return list(request); };
       const page = await runtime.memory.page(query);
+      expect(query.owner).toBe("bob");
       expect(page.items.map((entry) => entry.owner)).toEqual(["alice"]);
       expect((await runtime.memory.get(a.ref))?.text).toBe("Alice A");
       expect((await runtime.memory.get(b.ref))?.text).toBe("Alice B");

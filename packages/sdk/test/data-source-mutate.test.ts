@@ -926,3 +926,29 @@ describe("这一笔是不是这条链准备的", () => {
     expect(error.code).toBe("DATA_SOURCE_NOT_FOUND");
   });
 });
+
+it("预览和执行固定同一份提案，执行有状态的驱动方法", async () => {
+  const book: Book = { runs: 0, explains: 0, seen: [] };
+  const base = driver({ book });
+  const original = base.mutate!;
+  Object.assign(base, {
+    async mutate(this: DataSourceDriver, change: MutationRun) {
+      expect(this).toBe(base);
+      return original.call(this, change);
+    },
+  });
+  const kit = await ready({ driver: base });
+  const params = ["archived", 7];
+  const request = { ref: { ...kit.source.ref }, fingerprint: kit.fingerprint, ...ask({ params }) };
+  const pending = prepareMutation(kit.deps, request, kit.now);
+  request.ref.id = "changed";
+  request.maxRows = 300;
+  params[1] = 9;
+  const proposal = await pending;
+  expect(proposal.preview.summary).toContain("at most 10 ");
+  expect(Object.isFrozen(proposal.preview)).toBe(true);
+  await allow(kit.chain, proposal.effect.ref, kit.now);
+  expect((await runMutation(kit.deps, proposal.effect.ref)).state).toBe("completed");
+  expect(book.runs).toBe(1);
+  expect(book.seen[0]).toMatchObject({ maxRows: 10, params: ["archived", 7] });
+});

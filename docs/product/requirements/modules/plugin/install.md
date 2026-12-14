@@ -51,8 +51,10 @@
 - **启用失败时状态不动。** 原来写的是「退回 `installed`」——那在原本就是 `installed` 的路径上什么也没改，却会把一个 `disabled` 的包在启用失败之后**悄悄提成 `installed`**。变异测试逼出来的：那两行看起来是回滚的一部分，其实是一次越权的状态转换。
 - **重挂不是「读回来就算在」。** 执行器要当场再提供一次，没提供的照实报不可用；上次启用过而这次这包已经不在的，**跳过**，不报还在。
 - **停用、卸载只撤运行时注册，不碰授权。** `disable` / `uninstall` 经 `DomainRegistrar.withdraw` 把贡献从工具目录、技能集合这类运行时注册里撤下（之后调用不到），从不让权限层收回人给过的长期授权；同一个 `id` 卸了再装回来，授权接着认。权限层不是一域，不要把授权账本接成 `DomainRegistrar`。
-- **还没接进装配根。** `DomainRegistrar` 是各域真正登记的窄口（只有收下 `admit` 和撤下 `withdraw` 两个动作），接线归消费 App；`createPluginInstaller` 现在从 `@prologue/sdk` 导出。
+- **还没接进装配根。** `DomainRegistrar` 是各域真正登记的窄口（只有收下 `admit` 和撤下 `withdraw` 两个动作），接线归消费 App；`createPluginInstaller` 现在从 `@prologue/sdk/experimental` 导出。
 
 ## 怎样才算这块可用
 
 能从本地来源安装并启用，卸载后贡献消失。安装过程零执行 payload。失败不半启用。
+
+安装器由 @prologue/sdk/experimental 的 createPluginInstaller 创建。InstallState 增加 `withdrawal-pending`，表示至少一域未确认移除。此时 bound 为空，应用不得分派此插件，修复登记方后重试 disable 或 uninstall 即可。清理仍依次通知各域，withdraw 必须幂等。清理完成前不重挂或替换。热更新撤下旧贡献后取消会保留停用的旧声明，用户可以重新启用。普通更新失败且清理完整时恢复旧版。

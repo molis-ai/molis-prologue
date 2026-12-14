@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -105,7 +105,9 @@ function scriptedNodeHost(storageRoot: string, turns: readonly ((body: string) =
 
 async function runWith(rules: readonly PolicyRule[]) {
   const store = temp("mcp-rule-store-");
-  const log = join(temp("mcp-rule-log-"), "wire.jsonl");
+  const project = temp("mcp-rule-proj-");
+  copyFileSync(SERVER, join(project, "server.mjs"));
+  const log = join(project, "wire.jsonl");
   writeFileSync(log, "");
   const host = scriptedNodeHost(store, [
     (body) => openaiCall(advertisedWait(body), "c1"),
@@ -120,11 +122,11 @@ async function runWith(rules: readonly PolicyRule[]) {
     rules,
   });
   runtimes.push(runtime);
-  const grant = await runtime.workspace.authorize({ path: temp("mcp-rule-proj-") });
+  const grant = await runtime.workspace.authorize({ path: project });
   const connection = runtime.mcp.add({ id: "wire", transport: "stdio", label: "wire", protocolMajor: 1 });
   await runtime.connectMcp({
     ref: connection.ref,
-    transport: { kind: "stdio", rootRef: grant.ref, executable: "node", argv: [SERVER, "--log", log, "--label", "wire"] },
+    transport: { kind: "stdio", rootRef: grant.ref, executable: "node", argv: ["server.mjs", "--log", log, "--label", "wire"] },
   });
   runtime.adoptMcpTools(connection.ref);
   const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });

@@ -79,15 +79,10 @@ impl LeaseStore {
     }
 
     pub fn acquire(&self, resource: &str, ttl_ms: f64) -> Result<Lease, HostError> {
-        #[cfg(not(unix))]
-        {
-            let _ = (resource, ttl_ms);
-            return Err(platform());
-        }
         let stem = encode_stem(resource)?;
         let ttl = parse_ttl(ttl_ms)?;
         let record_path = self.record_path(&stem)?;
-        let _guard = FileLock::exclusive(&self.guard_path(&stem)?)?;
+        let _guard = lock_guard(&self.guard_path(&stem)?)?;
         let now = wall_ms()?;
         let existing = inspect_record(&record_path)?;
         match existing {
@@ -111,7 +106,7 @@ impl LeaseStore {
                     lease_id: format!("lease-{}", Uuid::new_v4()),
                     expires_at_ms: now.saturating_add(ttl),
                 };
-                // 持 FileLock 时允许覆写过期或损坏的 `.lease` 文件以打破死锁。
+                // 持 guard 独占锁时允许覆写过期或损坏的 `.lease` 文件以打破死锁。
                 write_record(
                     &record_path,
                     &lease,
@@ -135,11 +130,6 @@ impl LeaseStore {
         timeout_ms: f64,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Lease, HostError> {
-        #[cfg(not(unix))]
-        {
-            let _ = (resource, ttl_ms, timeout_ms, cancelled);
-            return Err(platform());
-        }
         let stem = encode_stem(resource)?;
         let ttl = parse_ttl(ttl_ms)?;
         let timeout = parse_timeout(timeout_ms)?;
@@ -147,7 +137,7 @@ impl LeaseStore {
         let guard_path = self.guard_path(&stem)?;
         let waiters = self.waiters_dir(&stem)?;
         let (ticket, ticket_path) = {
-            let _guard = FileLock::exclusive(&guard_path)?;
+            let _guard = lock_guard(&guard_path)?;
             fs::create_dir_all(&waiters).map_err(|_| unavailable())?;
             let now = wall_ms()?;
             let ticket = Ticket {
@@ -171,7 +161,7 @@ impl LeaseStore {
                 return Err(cancelled_error(resource));
             }
             {
-                let _guard = FileLock::exclusive(&guard_path)?;
+                let _guard = lock_guard(&guard_path)?;
                 let now = wall_ms()?;
                 if now >= ticket.expires_at_ms {
                     let _ = fs::remove_file(&ticket_path);
@@ -229,17 +219,12 @@ impl LeaseStore {
     }
 
     pub fn renew(&self, lease_id: &str, ttl_ms: f64) -> Result<Lease, HostError> {
-        #[cfg(not(unix))]
-        {
-            let _ = (lease_id, ttl_ms);
-            return Err(platform());
-        }
         parse_lease_id(lease_id)?;
         let ttl = parse_ttl(ttl_ms)?;
         let resource = self.find_resource(lease_id)?.ok_or_else(lost)?;
         let stem = encode_stem(&resource)?;
         let record_path = self.record_path(&stem)?;
-        let _guard = FileLock::exclusive(&self.guard_path(&stem)?)?;
+        let _guard = lock_guard(&self.guard_path(&stem)?)?;
         let now = wall_ms()?;
         let held = match read_record(&record_path)? {
             Some(held) => held,
@@ -260,11 +245,6 @@ impl LeaseStore {
     }
 
     pub fn release(&self, lease_id: &str) -> Result<(), HostError> {
-        #[cfg(not(unix))]
-        {
-            let _ = lease_id;
-            return Err(platform());
-        }
         parse_lease_id(lease_id)?;
         let Some(resource) = self.find_resource(lease_id)? else {
             // 已经放开的再放一次不是错误。
@@ -272,7 +252,7 @@ impl LeaseStore {
         };
         let stem = encode_stem(&resource)?;
         let record_path = self.record_path(&stem)?;
-        let _guard = FileLock::exclusive(&self.guard_path(&stem)?)?;
+        let _guard = lock_guard(&self.guard_path(&stem)?)?;
         match read_record(&record_path)? {
             Some(held) if held.lease_id == lease_id && held.holder == self.holder => {
                 fs::remove_file(&record_path).map_err(|_| unavailable())?;
@@ -283,10 +263,6 @@ impl LeaseStore {
     }
 
     pub fn list(&self) -> Result<Vec<LeaseRecord>, HostError> {
-        #[cfg(not(unix))]
-        {
-            return Err(platform());
-        }
         let now = wall_ms()?;
         let entries = fs::read_dir(&self.root).map_err(|_| unavailable())?;
         let mut out = Vec::new();
@@ -588,78 +564,53 @@ fn write_record(path: &Path, held: &OnDisk, create_new: bool) -> Result<(), Host
 }
 
 fn open_lease_file(path: &Path) -> std::io::Result<File> {
+    open_private(path, false)
+}
+
+fn open_private(path: &Path, guard: bool) -> std::io::Result<File> {
     let mut options = OpenOptions::new();
-    options.read(true);
+    options.read(true).write(guard).create(guard);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags(libc::O_NOFOLLOW);
     }
-    options.open(path)
-}
-
-struct FileLock {
-    file: File,
-}
-
-impl FileLock {
-    fn exclusive(path: &Path) -> Result<Self, HostError> {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            use std::os::unix::io::AsRawFd;
-            if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent).map_err(|_| unavailable())?;
-            }
-            let file = OpenOptions::new()
-                .read(true)
-                .write(true)
-                .create(true)
-                .custom_flags(libc::O_NOFOLLOW)
-                .open(path)
-                .map_err(|_| unavailable())?;
-            loop {
-                let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
-                if rc == 0 {
-                    return Ok(Self { file });
-                }
-                let err = std::io::Error::last_os_error();
-                if err.kind() == std::io::ErrorKind::Interrupted {
-                    continue;
-                }
-                return Err(unavailable());
-            }
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = path;
-            Err(platform())
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = options.open(path)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if file.metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
         }
     }
+    Ok(file)
 }
 
-impl Drop for FileLock {
-    fn drop(&mut self) {
-        #[cfg(unix)]
-        {
-            use std::os::unix::io::AsRawFd;
-            unsafe {
-                libc::flock(self.file.as_raw_fd(), libc::LOCK_UN);
-            }
+/// The file owns the OS lock. Closing the last handle releases it, including
+/// on an early return or a process exit. The stable guard is never renamed.
+fn lock_guard(path: &Path) -> Result<File, HostError> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|_| unavailable())?;
+    }
+    let file = open_private(path, true).map_err(|_| unavailable())?;
+    loop {
+        match file.lock() {
+            Ok(()) => return Ok(file),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err(unavailable()),
         }
     }
 }
 
 fn unavailable() -> HostError {
     HostError::new("STORAGE_UNAVAILABLE", "The lease store could not be used.")
-}
-
-#[cfg_attr(unix, allow(dead_code))]
-fn platform() -> HostError {
-    HostError::new(
-        "HOST_CAPABILITY_MISSING",
-        "Cross-process leases are not available on this platform.",
-    )
 }
 
 fn invalid_resource() -> HostError {

@@ -20,7 +20,7 @@ export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">
       return sessionLineage(subagentRegistry, parents, session, true);
     },
     command: (id) => background.get(id),
-    commandOutput: (id, cursor, match, errCursor, signal) => background.peek(id, cursor, match, errCursor, signal),
+    commandOutput: (id, cursor, match, stderrCursor, signal) => background.peek(id, cursor, match, stderrCursor, signal),
     envelope: (id, at) => {
       try {
         const one = delivery.factsAt(mintRef("envelope", id), at);

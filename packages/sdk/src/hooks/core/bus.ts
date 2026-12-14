@@ -150,7 +150,7 @@ export interface HookRegistration {
   readonly id: string;
   readonly event: HookEvent;
   readonly handler: HookHandler;
-  /** 超时。**超时按失败算**，不按放行算。缺省 30 秒；超过 JS 定时器上限的夹到上限。 */
+  /** 超时。**超时按失败算**，不按放行算。缺省 30 秒；长等待分段计时，Infinity 不设总线截止时间。 */
   readonly timeoutMs?: number;
   /**
    * **只给这一条会话使。** 不给就是这台 Runtime 上都使。
@@ -240,8 +240,6 @@ export interface HookBus {
  * 30 秒：Prompt 型钩子是一次模型调用，5 秒常常还没回话就被当成失败。真挂住的仍然会被掐掉、按失败算。
  */
 const DEFAULT_TIMEOUT_MS = 30_000;
-/** JS 定时器能等的最长毫秒数（32 位有符号）。超过的会被当成 1 毫秒立刻触发——所以夹到这里。 */
-const MAX_TIMER_MS = 2_147_483_647;
 
 /** 处置的严厉程度。**只能往严的方向合并。** */
 const SEVERITY: Readonly<Record<string, number>> = { allow: 0, ask: 1, deny: 2 };
@@ -252,11 +250,6 @@ function stricter(a: PolicyOutcome, b: PolicyOutcome): PolicyOutcome {
 
 /** 同步重入最多几层。**栈深护栏**：一个在处理器里同步再触发自己的钩子不该把栈打爆。 */
 const MAX_REENTRANCY_DEPTH = 8;
-/**
- * **同一条会话**同时在跑的触发最多几个。递归护栏：一个处理器异步地再触发自己，每一层都等着下一层，这里把那
- * 条链截住。按会话计——别的会话忙不该让这一条会话的工具被挡（`PL-19`）。说不出会话的那几次共用一格。
- */
-const MAX_INFLIGHT_FIRES_PER_SESSION = 64;
 /**
  * **同一条会话**排在后台（排着 + 在跑）的事后钩子最多几个。防 OOM：一条慢钩子跟不上工具调用的速度时，积压不
  * 能无限长。满了这一次不排、在回执里记 `skipped`；和递归护栏分开计，**积压再多也不挡任何门前的调用**。
@@ -355,8 +348,7 @@ function matches(registration: HookRegistration, context: HookContext): boolean 
 
 function timeoutOf(registration: HookRegistration): number {
   const asked = registration.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  if (asked === Number.POSITIVE_INFINITY) return MAX_TIMER_MS;
-  return Number.isFinite(asked) ? Math.min(Math.max(1, Math.floor(asked)), MAX_TIMER_MS) : DEFAULT_TIMEOUT_MS;
+  return asked === Infinity ? Infinity : Number.isFinite(asked) ? Math.max(1, Math.floor(asked)) : DEFAULT_TIMEOUT_MS;
 }
 
 /**
@@ -400,6 +392,8 @@ export function captureHookObserver(bus: ScopedBus): (context: Observation) => P
 }
 
 export interface HookBusOptions {
+  /** Maximum number of queued or running background jobs in one session. */
+  readonly maxDetachedBacklogPerSession?: number;
   /**
    * 后台钩子没好好收场时叫一声（装配根把它记进审计）。**它自己抛错不影响任何东西**；总线关闭之后的不再报。
    */
@@ -409,18 +403,7 @@ export interface HookBusOptions {
 export function assembleHookBus(options: HookBusOptions, scope: ObserverScope): ScopedBus {
   const byEvent = new Map<HookEvent, HookRegistration[]>();
   const byId = new Map<string, HookRegistration>();
-  let syncDepth = 0;
-  /** 每条会话在跑几个触发。说不出会话的记在 `""` 那一格。 */
-  const inFlight = new Map<string, number>();
-
-  const hold = (key: string): void => {
-    inFlight.set(key, (inFlight.get(key) ?? 0) + 1);
-  };
-  const release = (key: string): void => {
-    const left = (inFlight.get(key) ?? 1) - 1;
-    if (left <= 0) inFlight.delete(key);
-    else inFlight.set(key, left);
-  };
+  const maxBacklog = options.maxDetachedBacklogPerSession ?? MAX_DETACHED_BACKLOG_PER_SESSION;
 
   const remove = (id: string): void => {
     const held = byId.get(id);
@@ -438,20 +421,13 @@ export function assembleHookBus(options: HookBusOptions, scope: ObserverScope): 
   };
 
   /** 叫一个处理器、等它回话（有界）、读成一个裁决。**超时、抛错、回了读不懂的都抛出去。** */
-  const runOne = async (registration: HookRegistration, context: HookContext, input: unknown, depth?: number): Promise<HookVerdict> => {
+  const runOne = async (registration: HookRegistration, context: HookContext, input: unknown, depth: number): Promise<HookVerdict> => {
     const handlerContext: HookContext = {
       ...context,
       input: cloneForHook(input),
       ...(context.origin === undefined ? {} : { origin: cloneForHook(context.origin) }),
     };
-    let work: Promise<HookVerdict>;
-    syncDepth += 1;
-    try {
-      const call = () => registration.handler(handlerContext);
-      work = Promise.resolve(depth === undefined ? call() : scope.run(depth + 1, call));
-    } finally {
-      syncDepth -= 1;
-    }
+    const work = Promise.resolve(scope.run(depth + 1, () => registration.handler(handlerContext)));
     const raw: unknown = await withTimeout(work, timeoutOf(registration), registration.id);
     if (!isValidVerdict(raw)) {
       throw new Error(`Hook "${registration.id}" returned an invalid verdict.`);
@@ -465,7 +441,7 @@ export function assembleHookBus(options: HookBusOptions, scope: ObserverScope): 
    * **每条钩子在每条会话上一条队**（`lanes`）：同一条钩子看到的事件按发生顺序一个接一个，记日志、记审计的钩子不会
    * 先看到第二次调用再看到第一次；不同钩子、不同会话互不等。每一条照样有超时；说什么、挂没挂都不回到处置里。
    *
-   * **积压按会话计**（`backlog`），和门前那道递归护栏（`inFlight`）分开：后台再忙也不挡任何门前的调用。
+   * 后台积压按会话计，独立于处理器重入深度。
    *
    * 观察器调工具或再开 Run，按活跃的处理器代际截断。包括异步的 blocking 处理器。同一总线上独立运行的观察器互不相干。
    */
@@ -525,7 +501,7 @@ export function assembleHookBus(options: HookBusOptions, scope: ObserverScope): 
     }
     const bucket = context.origin?.session ?? "";
     const queued = backlog.get(bucket) ?? 0;
-    if (queued >= MAX_DETACHED_BACKLOG_PER_SESSION) {
+    if (queued >= maxBacklog) {
       return "Too many background hooks are queued for this session; this one was skipped.";
     }
     backlog.set(bucket, queued + 1);
@@ -602,7 +578,7 @@ export function assembleHookBus(options: HookBusOptions, scope: ObserverScope): 
       const inline = detachable ? registrations.filter((one) => one.blocking === true) : registrations;
 
       let ran = 0;
-      const generation = detachable ? scope.current() : 0;
+      const generation = scope.current();
       if (detached.length > 0) {
         // 排队那一刻拷一份：调用方之后再改它手里那份，后台看到的仍是发生时的样子。
         const snapshot: HookContext = { ...context, input: cloneForHook(context.input) };
@@ -620,14 +596,13 @@ export function assembleHookBus(options: HookBusOptions, scope: ObserverScope): 
         return { outcome: floor.outcome, rewritten: undefined, invalidatesApproval: false, ran, notes };
       }
 
-      const key = context.origin?.session ?? "";
-      if (generation >= MAX_REENTRANCY_DEPTH || syncDepth >= MAX_REENTRANCY_DEPTH || (inFlight.get(key) ?? 0) >= MAX_INFLIGHT_FIRES_PER_SESSION) {
+      if (generation >= MAX_REENTRANCY_DEPTH) {
         return {
           outcome: "deny",
           rewritten: undefined,
           invalidatesApproval: false,
           ran,
-          notes: [...notes, { id: "hook-bus", kind: "failed", why: "Hook reentrancy limit exceeded for this session." }],
+          notes: [...notes, { id: "hook-bus", kind: "failed", why: "Hook reentrancy limit exceeded for this call chain." }],
         };
       }
 
@@ -638,36 +613,31 @@ export function assembleHookBus(options: HookBusOptions, scope: ObserverScope): 
         later: false,
         input: context.input,
       };
-      hold(key);
-      try {
-        for (const registration of inline) {
-          ran += 1;
-          let verdict: HookVerdict;
-          try {
-            verdict = await runOne(registration, context, state.input, detachable ? generation : undefined);
-          } catch (error) {
-            // **超时或出错按失败算，不按放行算。** 一个挂掉的钩子把拒绝
-            // 变成允许，是这块最不能有的行为。
-            notes.push({
-              id: registration.id,
-              kind: "failed",
-              why: errorWhy(error),
-            });
-            if (registration.blocking !== false) {
-              state.outcome = stricter(state.outcome, "deny");
-            }
-            continue;
-          }
-
+      for (const registration of inline) {
+        ran += 1;
+        let verdict: HookVerdict;
+        try {
+          verdict = await runOne(registration, context, state.input, generation);
+        } catch (error) {
+          // **超时或出错按失败算，不按放行算。** 一个挂掉的钩子把拒绝
+          // 变成允许，是这块最不能有的行为。
           notes.push({
             id: registration.id,
-            kind: verdict.kind,
-            ...(verdict.kind === "deny" || verdict.why !== undefined ? { why: verdict.why } : {}),
+            kind: "failed",
+            why: errorWhy(error),
           });
-          applyVerdict(context.event, verdict, state);
+          if (registration.blocking !== false) {
+            state.outcome = stricter(state.outcome, "deny");
+          }
+          continue;
         }
-      } finally {
-        release(key);
+
+        notes.push({
+          id: registration.id,
+          kind: verdict.kind,
+          ...(verdict.kind === "deny" || verdict.why !== undefined ? { why: verdict.why } : {}),
+        });
+        applyVerdict(context.event, verdict, state);
       }
 
       return {
@@ -692,7 +662,7 @@ export function assembleHookBus(options: HookBusOptions, scope: ObserverScope): 
       }
       const draining = [...lanes.values()].map((lane) => lane.draining).filter((one) => one !== undefined);
       if (draining.length === 0) return;
-      const waitMs = Math.min(Math.max(0, options?.waitMs ?? DEFAULT_CLOSE_WAIT_MS), MAX_TIMER_MS);
+      const waitMs = Math.max(0, options?.waitMs ?? DEFAULT_CLOSE_WAIT_MS);
       const allDraining = Promise.all(draining);
       allDraining.catch(() => undefined);
       let disarm: (() => void) | undefined;

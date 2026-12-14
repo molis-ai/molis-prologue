@@ -51,7 +51,6 @@ export {
   freezeMemoryFilter,
   freezeStart,
   isToolAllowed,
-  MEMORY_TASK_TEXT_MAX_CHARS,
   type AgentStartInput,
   type FrozenMemoryFilter,
   type FrozenStart,

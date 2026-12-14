@@ -276,7 +276,6 @@ type AgentStartScope = Pick<
     | "identity"
     | "cells"
     | "ledgerFailures"
-    | "credentialNames"
     | "store"
     | "random"
     | "live"
@@ -296,9 +295,7 @@ type AgentStartScope = Pick<
     | "sessionPacks"
     | "pinnedPackBindings"
     | "activePackBindings"
-    | "providedExecutorNames"
     | "sessionDynamicTools"
-    | "packs"
     | "bindAttachmentsHere"
     | "exporter"
     | "exportAudit"
@@ -585,7 +582,7 @@ async function startAgentRunHere(
    */
   const preload = config.skill.autoSelect ? createSkillPreload({
     skills: skillSnapshot, frozen, maxChars: maxUntrustedChars,
-    registered: name => scope.tools.get(name) !== undefined,
+    registered: name => tools.dynamicTools.some(tool => tool.registration.name === name) || scope.tools.get(name) !== undefined,
     capabilities: who => tools.splitSpecs(who).all.map(one => one.name),
     active: () => runCells.character,
     trusted: ref => workspace.get(ref)?.trusted === true,
@@ -684,7 +681,7 @@ async function startAgentRunHere(
     fingerprint: assembledContext.pack.fingerprint,
   };
 
-  const policySnapshot = await snapshotRunPolicy(scope, frozen.sandbox, session.ephemeral !== true);
+  const policySnapshot = await snapshotRunPolicy(scope, frozen.sandbox, session.ephemeral !== true, tools.packRules);
   const context = Object.assign(tools, { checkpoint: unchanged ? checkpoint : undefined, promptMessages, packFor, assembledContext, memoryUsed, memoryContext, assertMounted, tokenCounter, splitPack, openingWith, policySnapshot });
 
   // 接线：控制面、证据账、待办、调用器、子任务写回和派出。
@@ -803,7 +800,6 @@ async function startAgentRunHere(
       releaseSessionPackBinding({
         released: pinnedPack,
         remaining: scope.activePackBindings(),
-        providedExecutorNames: scope.providedExecutorNames,
         characters: scope.characters,
       });
     }
@@ -822,9 +818,10 @@ async function snapshotRunPolicy(
   scope: Pick<RuntimeScope, "rules" | "posture" | "approval" | "runtime" | "policySnapshots">,
   sandbox: RuntimeScope["posture"]["sandbox"],
   durable: boolean,
+  packRules: RuntimeScope["rules"],
 ): Promise<ReturnType<typeof freezePolicy>> {
   const snapshot = freezePolicy({
-    rules: scope.rules,
+    rules: packRules.length ? [...scope.rules, ...packRules] : scope.rules,
     posture: { ...scope.posture, sandbox },
     approval: scope.approval,
     takenAtMs: (await scope.runtime.readClock()).wallTimeMs,

@@ -1,4 +1,4 @@
-import { WORKSPACE_TOOL_NAMES, type SystemToolAvailability } from "../../tool/core/index.js";
+import { WORKSPACE_TOOL_NAMES, type DynamicTool, type ToolCatalog, type SystemToolAvailability } from "../../tool/core/index.js";
 import type { ExactRef } from "../../kernel/core/index.js";
 import type { ImageSurface } from "../../model/core/index.js";
 import type { WebSearchSurface } from "../../source/core/index.js";
@@ -84,4 +84,17 @@ export function applyRootReadiness(
   return tools.map((tool) => !tool.available || !WORKSPACE_TOOL_NAMES.has(tool.name)
     ? tool
     : { ...tool, available: false, unavailableBecause: "this run has no authorized workspace root" });
+}
+
+/**
+ * 这一跑够得着的全部工具名：系统闭集里可用的 + 目录里这条会话看得见的（插件 / 包 / MCP）+ 动态工具。
+ * 开始名单、技能目录、授权核对都认这一份；只认系统工具的话，要插件或 MCP 工具的技能整个隐身。
+ */
+export function reachableToolNames(systemTools: readonly SystemToolAvailability[], tools: Pick<ToolCatalog, "list">,
+  dynamicTools: readonly DynamicTool[]): string[] {
+  return [
+    ...systemTools.filter((tool) => tool.available).map((tool) => tool.name),
+    ...tools.list().map((entry) => entry.name),
+    ...dynamicTools.map((entry) => entry.registration.name),
+  ];
 }

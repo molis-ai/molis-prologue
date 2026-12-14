@@ -17,7 +17,6 @@ import {
   createDataSourceRegistry,
   DATA_SOURCE_DEFAULT_RULES,
   prepareMutation,
-  resolvePackConfig,
   runMutation,
 } from "../src/experimental.js";
 import { createNodeHost } from "../src/node.js";
@@ -670,7 +669,7 @@ describe("AC-03 / TS-30: disabled slots fail cleanly across all entrypoints with
     );
     expect(startErr.code).toBe("RUNTIME_MODULE_UNAVAILABLE");
 
-    const contract = runtime.functions.register({ id: "echo", version: 1, label: "Echo" });
+    const contract = runtime.functions.register({ id: "echo", label: "Echo" });
     runtime.functions.attach(contract.ref, {
       validateInput: () => ({ ok: true }),
       validateOutput: () => ({ ok: true }),
@@ -785,21 +784,6 @@ describe("AC-03 / TS-30: disabled slots fail cleanly across all entrypoints with
 // 7. AC-04: ScenarioPack config restrictions, clamping, diagnostics, and priority
 // ---------------------------------------------------------------------------
 describe("AC-04: ScenarioPack config blocks runtime-only keys, clamps numerics, emits diagnostics, and respects priority", () => {
-  it("resolvePackConfig ignores undefined keys in higher layers and preserves floor > app > pack > moduleDefault priority", () => {
-    const merged = resolvePackConfig({
-      moduleDefault: { maxTurns: 12, label: "default", keep: "default-val" },
-      pack: { label: "from-pack", keep: "pack-val" },
-      app: { maxTurns: undefined, label: "from-app" },
-      floor: { label: undefined, floorKey: 7 },
-    });
-    expect(merged).toEqual({
-      maxTurns: 12,
-      label: "from-app",
-      keep: "pack-val",
-      floorKey: 7,
-    });
-  });
-
   it("strips runtime-only keys and clamps invalid numeric values in ScenarioPack.config with diagnostics while honoring App > Pack > Default", async () => {
     const runtime = await openForInspection({
       app: APP,
@@ -819,7 +803,6 @@ describe("AC-04: ScenarioPack config blocks runtime-only keys, clamps numerics, 
 
     const noisyPack: ScenarioPack = {
       id: "acme.noisy-pack",
-      tools: [],
       config: {
         agent: { maxTurns: -5 },
         tool: {

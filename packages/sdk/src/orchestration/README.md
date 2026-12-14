@@ -30,7 +30,7 @@ App 自己的等待可以了结它挂着的步骤（`afterwards: "end-step"`）�
 
 - **槽（可换执行逻辑）：** `collaboration`——多单元怎么协作、怎么派活。
   - **可用性：** `collaboration` ✅ 已建（`slots.collaboration.impl` 收一份 `SessionControlSurface`）。窄口是把 `startAgentRun` 里那三个回调抽出来才有的——见 [composition/README](../composition/README.md)。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
-- **可配（`config.<模块>`）：** `config.orchestration.subagent`（深度与并发；`maxSteerChars` 仅按父 Run 显式配置缩短模型转向，默认全文，超了截断不拒并告知，原常量退役）、`config.orchestration.board`（节点上界 `maxNodes` 默认 200、一个节点留多少条进展、一条进展多长 `maxReportChars` 默认 4000、输入引用条数 `maxInputRefs` 默认 `MAX_BOARD_INPUT_REFS` 8；装配根交给 Runtime 的那块板，App 直接调 `runtime.boards` 也按它，单次调用带的 `limits` 盖过它）、`config.orchestration.maxReportSummaryChars`（默认 2000）。`driveBoard` 的并发与派出上限（`ScheduleLimits`）由调用方每次传入——它不由 Runtime 驱动，没有对应的配置项。**换个场景这几个数会变**：写代码的一张图十几个节点，客服排班能上百；进展写一句话够，写复盘不够。
+- **可配（`config.<模块>`）：** `config.orchestration.subagent`（深度与并发；`maxSteerChars` 仅按父 Run 显式配置缩短模型转向，默认全文，超了截断不拒并告知，原常量退役）、`config.orchestration.board`（节点、进展条数与长度、尝试、输入引用默认全部保留，应用可按需指定 `maxNodes`、`maxReportsPerNode`、`maxReportChars`、`maxAttemptsPerNode`、`maxInputRefs`；装配根交给 Runtime 的那块板，App 直接调 `runtime.boards` 也按它，单次调用带的 `limits` 盖过它）、`config.orchestration.maxReportSummaryChars`（默认 2000）。`driveBoard` 的并发与派出上限（`ScheduleLimits`）由调用方每次传入——它不由 Runtime 驱动，没有对应的配置项。**换个场景这几个数会变**：写代码的一张图十几个节点，客服排班能上百；进展写一句话够，写复盘不够。
 - **App 给的规则（第 2 层实现注入，不是槽）：** `createRuntime({ boardAccess })`——模型这一侧谁能读、改哪张板，SDK 不内置判断，不给就是都许（任务板重构 T4，见上「旧实现做过什么」里那一条）。
 - **不可配（硬边界）：** 派出深度与并发上限，超限稳定失败。板上**谁报的由引擎填**（模型点不到那个字段，所以它冒充不了别人）；**只报得了自己名下的**；节点写着别人时开跑、报进展都是 `TASKBOARD_NOT_ASSIGNED`（没定负责人的，开跑那一步认领给开跑的会话）；**有人在干的（在跑、在等、待核对）不换负责人也不换依赖**；结果未知的不重试；换代后旧那一跑的迟到写被拒（`TASKBOARD_STALE_GENERATION`）；写板过副作用链。
 
@@ -46,7 +46,7 @@ App 自己的等待可以了结它挂着的步骤（`afterwards: "end-step"`）�
 - `core/schedule.ts` — `driveBoard`：一个并发池，不是一批一批。在跑的不到 `maxInFlight` 个、又有可开工的就补一个，一个慢节点不挡住别的；派出前读最新的图并带版本，撞上冲突就重读再挑；记结果只认派出的那一轮（同一代、还在 `running`、派出之后状态没动过），写是节点级的条件写（核的那一刻的版本加派出那一代）——那一跑自己已经把节点报成别的状态、节点被转去核对、换了代、或同一代里已经起了新的一轮，哪怕那次写还没落盘，图上的就是结论，迟到的结果不写回（列在 `discarded`）。叫停、撞上派出上限后不再派新的，已经派出去的跑完记回图上再返回。
 - `core/queue.ts` — 本机后台队列（第 18 段）。**跨重启还在**，所以它落盘、用墙钟（单调钟一重启就从头，「今晚三点」会变成「开机三小时后」）。**能不能说「关窗口仍在跑」问的是握手回执里的 `detached`**，不是这一册猜的。一条任务只跑一次；只有明确失败才有限次重试（指数退避，默认 1s → 4s → 16s …、封顶 15 分钟；自建队列经 `QueueDeps.retry` 换，Runtime 自带的那条用默认），结果未知的永远不自动再派；上一个进程死在半路的那一条读回来是待对账。待对账的出口是 `resolveReconcile(ref, "retry" | "cancel")`：只有人明确选了 `retry` 才再排一次（立刻到点），`cancel` 作罢。`cancel()` 叫到正在跑的那一条时触发它那一次的 `AbortSignal`（`QueueDeps.runner` 第二参；Runtime 自带的那条交给 `onQueuedWork(task, signal)`），停下后记 `cancelled`、不重试；跑完了是 `done`，报结果未知仍进对账。`retry` 再排时次数从头算；同一条的两次裁定排队落定（先到的算数，后到的按落定后的状态判，再排过的再叫 `retry` 原样回；等的时候它已又跑过一次的，那个 `retry` 也原样回，不跨过一整跑），裁定先落盘、落了才生效。取消排着的那一条同样先落盘再算（写不下去照实报错、仍排着）；开跑那一笔没写下去时被叫停的，次数全退回、`cancelled` 先落盘，重启读回来不会照跑。**执行器要用任务的 `key`（加载荷）推出稳定的副作用 `inputFingerprint`**：`retry` 之后同一笔外部写在副作用链上回到原来那一笔（已完成或待对账的不会再派），而不是新写一遍。同一轮到点的并发执行，一条等外部条件的不堵后面的；定时器跨过 24.85 天时分段挂接（`armBoundedTimeout`），不提前触发。
 - `core/subagent.ts` — 求交、上限、回报。**有效权限 = 父亲 ∩ 请求 ∩ Host ∩ 策略，只收窄**；多要的部分直接不给而不是报错（子任务本来就不知道父亲有什么）；**空名单的意思是「什么都不要」，不是「都给我」**——写成「为空就继承父亲」正好是泄漏；深度与并发超限稳定失败；回报只有摘要和引用，超长就是把全文搬回来，拒。仅在配置转向长度时超长截断后照样送到（113-7 `OM-O03`）。分到的目录根是读写锁：派出时冻住 `sandbox: "read-only"` 的孩子同根共享，会写的独占（`SUBAGENT_ROOT_OCCUPIED`）；这把锁只管 SDK 工作区里的写（`read-only` 沙箱下改文件、跑命令的工具本就不给），App 自带执行器或 MCP 在工作区之外的写不归它管。`wait` 由登记表自己的事件叫醒，超时只挂一个定时器，不按时间片轮询。**终态 ≠ 做对了 ≠ Goal 已满足**，三件事分开。
-- `core/background.ts` — 会话的后台命令登记。上限在 `config.background`（模块默认 `DEFAULT_BACKGROUND_LIMITS`）：`maxPerSession` 一个会话同时跑几条（App > 场景包，未指定或 Infinity 无额外限制）。含已发起而未完成登记的启动，失败立即归还，终态不占用。取不到结束时刻仍保存退出结果，省略 `endedAtMs`。`maxWaitOutputChars` 一次等待或查看交回多少新输出（默认 32,000 字，留最新一段）；不是正数的回默认，小数向下取整、至少 1。`peek`（等待条件 `command` / `output` 看的那一口）和 `wait` 一样同时看 stdout（从游标起）与 Host 仍留着的 stderr，报错写在 stderr 的命令也等得到。stderr 的位置按字节从命令开头算（跨 Host 窗口滑出的部分，`stderrDroppedBytes`），`peek` 收回上一次交回的 `errCursor`；给了 stdout 游标的等待（`wait` 与停泊等待登记时）从那一刻的 stderr 起算，旧 stderr 不算新输出；没给游标的从头算。App 自带的 Host 若窗口会滑动却不报 `stderrDroppedBytes`，滑过之后位置对不上，那条命令的 stderr 就等不到了——只会漏看，不会把旧行当新输出误判命中。
+- `core/background.ts` — 会话的后台命令登记。上限在 `config.background`（模块默认 `DEFAULT_BACKGROUND_LIMITS`）：`maxPerSession` 一个会话同时跑几条（App > 场景包，未指定或 Infinity 无额外限制）。含已发起而未完成登记的启动，失败立即归还，终态不占用。取不到结束时刻仍保存退出结果，省略 `endedAtMs`。`maxWaitOutputChars` 一次等待或查看交回多少新输出（默认 32,000 字，留最新一段）；不是正数的回默认，小数向下取整、至少 1。`peek`（等待条件 `command` / `output` 看的那一口）和 `wait` 一样同时看 stdout（从游标起）与 Host 仍留着的 stderr，报错写在 stderr 的命令也等得到。Host 按原始字节分别返回 `cursor` 和 `stderrCursor`。App 可传 `cursors`、`stderrCursors` 指定每条命令的位置。只给 stdout 游标的等待登记时从当时的 stderr 起算，两个都省略则从头算。滑窗跳过量各自看 `droppedBytes` 与 `stderrDroppedBytes`。条件观察只持久化两路进度和有界匹配摘要。
 - `core/waits.ts` / `core/wait-observations.ts` / `core/external-checks.ts` — 步骤上的等待。外部条件只看不写：检查器单次出错、超时、答非所问记 `unknown`；连着 `maxErrors` 次就停查，这一项记 `failed`（带最后那次的 `checkerError`），由组判定与 `onFailure` 收场，不进对账——在 `until: "settled"` 下它算已落定；到期时外部条件最后一眼还是 `unknown` 的记到期（`expired`）。App 复核不通过（`refused`）仍停查并要对账。`pending` 条件可以指向副作用审批：装配根的读口顺着那一笔副作用当前的审批走，「稍后」仍在等，批准满足，拒绝或调整这一项 `failed`（`WaitSources.pending` 的可选 `denied`）。`core/wait-retention.ts` 清会话时逐页核每条身份都是本主人写的等待（外来或坏的照旧拒），不再因同页其他行在两次读之间变动就整页报冲突；每行的删除仍按它自己的版本号（`expectedAt`）核。
 - `core/session-tree.ts` — 会话树（113-7 R5，方案 A）。**树只由两种边连起来**：子任务派出（登记表那一行），和模型经系统工具 `session-create` / `session-fork` 新建（新会话挂在这一跑所在的会话底下）。App 自己建的（`runtime.sessions.create`）和 App 直接分叉的（`session.fork()`）不挂在谁底下，各是一棵树的根。树按根认（`sessionTreeRoot` / `sameSessionTree` / `sessionTreeDescendants`），同一作用域、整棵树停写、`effect-unknown.rootSession` 都按它。模型新建那一种边（`createSessionCreatorLinks`）先进本进程再落盘，和子任务登记同一个 Host 存储（种类 `session-links`，只存两个会话引用），重启读回；落盘失败那次 `session-create` / `session-fork` 报错、模型拿不到新编号。没有这条边的会话就是自己一棵树的根，不做旧行映射。会话被清除时（`purgeOrchestrationRecords`，和它的等待一起），它作为被建的、作为建它的那几行都删掉，盘上不留；它建过的会话从此各自一棵树。会话谱系（等待条件、后台命令、界面目标够得着的「上级 + 自己 + 派出的孩子」）仍只认子任务派出，不含模型新建的会话。边只在这台 Runtime（这个 App 的存储作用域）里记、两端都是本 App 的会话，连不到别的应用（C-11）。读回时一行坏了（形状不对，或整张表读不出）不拦住启动，也不静默少一条边：那条会话（读不出是哪条时为全部）记进 `unplaced`，装配根记一条 `stored-row-skipped`；停写与 `unknownWritesCheck` 把它（按已知的边找到的根）的未知写算进每一棵树，停写时它自己那棵树也算进每一笔未知写，作用域不认它。读与清除都逐行容错（登记表 `list(scope, { onUnreadable })`，只对单行坏了，源级错误照旧失败）：清除会话不因别的坏行失败，清完先装回读到的边、再按盘上此刻的样子复位 `unplaced`（113-7 R4-10）。
 
@@ -79,7 +79,7 @@ App 自己的等待可以了结它挂着的步骤（`afterwards: "end-step"`）�
 - **App 的可达判定（`createRuntime({ sessionsReach })`，`core/envelope-scope.ts` 的 `SessionsReach` / `sendReaches`，113 换包前补的一刀）。** 谁能给谁寄信由产品定，SDK 只负责送。给了它时，寄信（模型 `session-send` / `session-inject` 发的各种信、投递箱 `admitScope` 核的 request / notice / reply，App 与模型两条路）够得着 = 同一棵会话树，或它回 `true`；不再看双方在板上有没有持有步骤，于是没占格、没在跑的对话也收得到（信留在投递箱等它下一轮）。同步口；抛错、回的不是 `true`（含 Promise）按够不着：`DELIVERY_SCOPE_REFUSED`、零入队。它只回答够不够得着：信的位置仍按绑定派生，主体与权限不变；两端来自受信的一侧，模型给不了。交接（`handoff`）不受它影响，仍是同一张板上换手；归档、分叉、等信仍按下面的作用域。不给时与原来逐条一致。
 - 同一作用域里的会话之间默认互通（113-7 `OM-O06`）：作用域按结构说——同一棵会话树（`sameSessionTree`：同一个顶层会话和它底下的全部子任务，以及这棵树里的模型经 `session-create` / `session-fork` 建出来的会话，113-7 R5），或经任务板够得着（`boardsReach`：双方各在板上持有步骤，App 的板规则 `boardAccess` 许双方改对方持步骤的那张板；不给规则就是都许，任务板重构 T4）；交接是同一张板上换手（两条会话在同一张板上持有步骤、规则许两边都改它），跨板交办走 `board-plan`。投递箱的 `admitScope` 对 agents 受众的 request / notice / reply / handoff（App 与模型两条路）都核这一条，不在作用域里 `DELIVERY_SCOPE_REFUSED`、零入队。信在任务图上的位置是可选的追踪标签。`session-send` / `session-inject` 仍要求绑定，位置从绑定和收件会话派生（收件会话持有几步就取最近活跃的那一步；一步都没有时只有够得着的会话收得到、不带位置）；带了位置的信由投递箱的 `admitScope` 核它说得准（板与步骤在、收件人是那一步的负责人、回信反向、撤回同向），不准就 `DELIVERY_SCOPE_REFUSED`、零入队；交接必须点名自己的未完成步骤。 模型的 `session-archive` / `session-fork` 点名的那条会话也过同一个判据（`modelReaches`：同一棵会话树或经任务板够得着，113-7 R5，C-11）：够不着就 `DELIVERY_SCOPE_REFUSED`，在打开那条会话之前拒，不归档、不分叉；`session-wait` 只读得到自己是一端、或有一端够得着的信。这一跑或被分叉那条会话所在的树停着写（有开着的未知写）时，`session-fork` 按新派出算，报 `EFFECT_PAUSED_FOR_RECONCILE`、不分叉。App 直接调的入口不受此限。
 - 板上改动的事实归因（`BoardRunStamp = { run, modelCall? }`，113 换包前补的一刀）：`add` / `rewire` / `reassign` / `abandon` / `report` 收可选 `madeIn`，写进节点的 `addedIn`（新增）、`revisedIn`（最近一次改动；没有 `madeIn` 的改动去掉它）与进展的 `madeIn`。Runtime 的板工具从调用归属（`EffectOrigin.run` / `modelCall`）盖，不读参数；App 自己的调用不给。`modelCall` 与 `steer-read.callId` 同值，App 用它把补充对到格上。随格一行落盘，旧行没有这几栏。
-- 节点的 `origins` 与进展的 `inputs`（P2a，[统一协作合同](../../../../docs/slices/taskboard-collaboration.md)）：只指向输入（`InputRef`，归 Session），各最多 `config.orchestration.board.maxInputRefs` 条（默认 `MAX_BOARD_INPUT_REFS`，8），修订时累计、重复的不占数，超出整次拒绝、不截断；不存输入的状态。
+- 任务板键、尝试键和预留引用按原非空字符串保留。输入引用按完整的 Session 和输入编号去重。公开的 `BOARD_KEY_CHARS`、`MAX_BOARD_INPUT_REFS` 用 `Infinity` 表示没有默认上限，消费方不必据此截断。显式输入条数超限时整次拒绝，显式限制尝试为一条时保留最新一次。
 
 **后台调度**
 - missed-run-policy：skip / run_latest / catch_up_bounded。
@@ -190,3 +190,35 @@ Runtime 级 `config.orchestration.continuationCoalesceMs` 只合并同一会话�
 进入模型准备的任务板接续仍处于 claimed。收到本次派发证据后按原修订记 started，否则离开时按原请求键归还 eligible。
 
 `boards.page` 与 `board-read` 返回同次读取的版本和节点。未传页长时取 50，显式更大页长生效。先在板上定位末项 id，再按当前状态筛选。已被清理的节点作游标时报 TASKBOARD_CONFLICT，刷新后重新翻页。
+
+等待由同一个 WaitRegistry 负责。任务格指定 scope.kind 为 board-step，继续使用 board、node、generation 与原失败和接续设置。App 也可通过 waits.arm 指定 scope 为 { kind: "session", session: session.ref }，外层 session 仍给同一引用。此时不传 Run 和任务格控制项。只在终态发 settled，get/list 可读当前投影，cancel 可撤销。无派活、无续跑、无等待环边。归档或交接结束观察，恢复不会唤醒旧请求。自定义检查器按 scope.kind 读取对应来源，App 原有条件、期限和展示选择不变。
+
+检查器以 App 提供的完整 id 识别。ConditionCheckers.describe(id) 和 list() 共享这一标识，ExternalCheck.checker 传 { id }。若实现不兼容，App 可另发一个 id。来源版本和任务格代次仍有独立含义。恢复按实际数据、拥有者及当前只读声明复核，单纯形状编号不同不影响读取。
+
+等待行只在会话纯观察时关联登记时的最近归档修订。归档与登记回执交错，按已提交的位置退出。重新打开已恢复的会话也不得重排旧观察。该关联不进入工具或消费方参数。
+
+恢复停放题时只按原 Session、Run、题引用与题型判定。读不到题仍保留等待与板格尝试，下次开始或重启会重读。只有原题确认取消、过期或显式完成交接才解停。
+
+启动从板头列出的格恢复。损坏或身份不符的头与格不进入运行态，其他板照常。清单不完整时整轮跳过孤儿回收，避免删除仍归坏头所有的格。
+
+重启时逐条隔离不可读记录并在 Runtime 留下脱敏诊断。局部读取不授权清除、覆盖或自动重放。坏等待绑定的任务格仍等原记录，清除继续严格复核全表。
+
+队列与等待检查按幂等键在各自的存储种类内寻址，公开任务引用独立于存储地址。写入按读回版本提交，未赢得派出权的实例不执行。单行损坏保留原键，其他任务可继续。后台命令只恢复同一身份的记录。
+
+板或等待本身不可读时保留相应等待与接续，不按目标消失结算，不补材料或请求启动，修复原记录后重新打开。
+
+派出时的实际深度随登记写入。恢复结合父链和已记录深度，缺父行不让后代变浅。整类认证失败可在 subagents.unreadable 查看，临时拿不到密钥仍报告源故障。清除前复核版本、可读性和未知写，已恢复的记录须重开装回。
+
+重开时其他实例可能在板和等待两次读取之间完成决定。结算 CAS 冲突由板仓在原写队列内点读该板，板头稳定才采用，复用原等待身份检查，已结算或换绑不再写。持续冲突交原恢复路径。
+
+子任务初次派出和后续尝试在 Run 终态就把步骤交还登记进关机等待范围。续跑报告和交回后的代次同笔写入，按当前尝试核对后才落地。Runtime 关闭会排空已有交接及其登记写入。重启仍核对实际任务板、根授权、子任务和原角色，失配不会自动派发。
+
+子任务使用继承预设中的角色时，`SubagentHandle.packRole` 随登记保存预设 id 与角色名。重启续跑按恢复后的同一预设和角色查本地档案，重新与派发时的权限求交，接纳后更新 `character`。若角色不可用，应用可恢复对应预设后再续跑。同名应用档案不参与代替。直接按应用档案派出的子任务继续按其档案引用解析。
+
+入队的 work.payload 采用可无损保存的 JSON 对象。日期请显式选择时间戳或字符串，映射请转对象或条目，不可保存的输入不入队。查阅、入队回执和运行回调获得独立任务快照，修改其中任何引用不改变队列归属。
+
+任务板按应用键开板。首次提交缺回执时，通过原编号读回同键的初始板头。读回仍失败的键在重试时先核实原编号。跨页读到的孤格清理前复查板头，无法判定则保留。应用仍负责独占存储。
+
+排队任务的会话引用在首次写入前遵循内核精确引用协议。恢复时不可铸成公开引用的行保持占位并单独报告，其余任务继续。
+
+任务板恢复对板头使用与新建相同的引用格式。异常记录保留在盘上并报告 skipped，不影响其他板。尝试展示额度只给一条时保留最近一次，运行关联仍可查询。

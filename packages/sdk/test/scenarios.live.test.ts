@@ -60,7 +60,6 @@ describe("✅ 多模态大内容", () => {
     // 三、**函数输出**：函数的输入只带预览引用，不带原件。
     const contract = runtime.functions.register({
       id: "describe-photos",
-      version: 1,
       label: "Describe a batch of previews",
     });
     runtime.functions.attach(contract.ref, {
@@ -93,6 +92,7 @@ describe("✅ 多模态大内容", () => {
     }
 
     // 四、**确认**：函数产出的东西先是候选，人点了才成为正式资产。
+    runtime.artifacts.registerType({ name: "knowledge", revertible: true });
     const candidate = await runtime.artifacts.harvest({
       type: "knowledge",
       title: "captions for the imported batch",

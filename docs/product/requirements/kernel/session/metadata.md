@@ -58,10 +58,10 @@ App 写。模型不能给自己打标签或收藏——那会让模型影响人�
 **记在会话上，指向 Run，不塞进 Run 的账。** Run 的账到终态就关了，而 App 记的事多半发生在终态之后（人看到结果那一刻）；往关了的账里补一条，等于让已结束的 Run 被迟到事件改写。回退那一册早给了先例：回退也记在会话上。真实消费者是 Molis 的「显示观察时间」——原来只能绕到自己的 Host 索引里存。
 
 - **写主人是 Session**，正文进加密体（`entries` 记录），和账同一条规矩；明文只有身份和条数。
-- **上限是配置**：`config.session.maxEntries` / `maxEntryBytes`。条数满了先进先出丢最老的，序号不复用；单条超字节拒。键是安全片段（字母数字开头，只含字母数字与 `. _ : -`），数据必须是纯 JSON——函数、字节串、非有限数拒；`undefined` 照 `JSON.stringify` 处理（属性上的忽略、数组里记成 `null`），进程内与落盘读回一致。
+- **上限是配置**：`config.session.maxEntries` / `maxEntryBytes` 均由应用选择，未设置时不按数量淘汰，也不按字节拒收。设置后条数满了先进先出丢最老的，序号不复用；单条超字节拒。键是安全片段（字母数字开头，只含字母数字与 `. _ : -`），数据必须是纯 JSON——函数、字节串、非有限数拒；`undefined` 照 `JSON.stringify` 处理（属性上的忽略、数组里记成 `null`），进程内与落盘读回一致。
 - **指向的 Run 必须是这条会话的**（已终态的或还在跑的），否则零写入。
 - **分叉**：`all` 全带；`anchored` 只带指向已继承 Run 的那些（指着没带过去的 Run 的条目在新线上是悬空的）；`none` 一条不带。序号按新线重编，时刻保留。
 - **导出**：条目进包，数据过同一份脱敏，键不动（它是 App 的标识符，改了导入就对不上）；旧包没有 `entries` 照常读。
 - **回退不动条目**（事件账不删，回退删的是视野）。**清除**：先墓碑再物理清掉。
 
-证据：`session-app-entries.test.ts` 9 条（含一次 Agent 运行的实际请求体、对话投影、账上都没有条目），`session-node.live.test.ts` 3 条（真实 Node Host：重开还在、跨 Runtime 导出导入、清除后没了）。合同见 [App 自有条目切片](../../../../slices/session-app-entries.md)。
+证据：`session-app-entries.test.ts` 9 条（含一次 Agent 运行的实际请求体、对话投影、账上都没有条目），`session-node.live.test.ts`（真实 Node Host 覆盖重开、长记录、跨 Runtime 导出导入与清除）。合同见 [App 自有条目切片](../../../../slices/session-app-entries.md)。

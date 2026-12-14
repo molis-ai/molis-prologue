@@ -13,14 +13,6 @@ export interface ArtifactType {
   readonly revertible: boolean;
 }
 
-export const BUILT_IN_ARTIFACT_TYPES: readonly ArtifactType[] = Object.freeze([
-  { name: "goal", revertible: true },
-  { name: "task", revertible: true },
-  { name: "knowledge", revertible: true },
-  { name: "material", revertible: true },
-  { name: "note", revertible: true },
-].map(type => Object.freeze(type)));
-
 export type ArtifactState = "candidate" | "published";
 
 export interface Artifact {
@@ -36,16 +28,6 @@ export interface Artifact {
   readonly version: number;
   /** 候选的来源。**收获来的东西要说得出从哪来。** */
   readonly origin: string | undefined;
-}
-
-/** 一次变更的预览。**预览不是批准**，而且它会过期。 */
-export interface MutationPreview {
-  readonly ref: ExactRef<"artifact">;
-  readonly before: { readonly title: string; readonly bodyRef: string | undefined };
-  readonly after: { readonly title: string; readonly bodyRef: string | undefined };
-  /** 预览时那条记录的版本。**确认时对不上就零写入。** */
-  readonly atVersion: number;
-  readonly expiresAtMs: number;
 }
 
 export interface ArtifactRegistry {
@@ -91,15 +73,6 @@ export interface ArtifactRegistry {
     readonly bodyRef?: ExactRef<"resource">;
     readonly expectedVersion?: number;
   }): Promise<Artifact>;
-  /** 可选：先算出将变成什么样给人看，带过期时间。**零写入。** 不需要预览的直接用 `update`。 */
-  preview(input: {
-    readonly ref: ExactRef<"artifact">;
-    readonly title?: string;
-    readonly bodyRef?: ExactRef<"resource">;
-    readonly ttlMs?: number;
-  }): Promise<MutationPreview>;
-  /** 确认一份预览。**核预览仍有效、基础内容没被别人改过。** */
-  commit(preview: MutationPreview): Promise<Artifact>;
   /** 回到确认前那一版。**不能回退的类别要说出来。** */
   revert(ref: ExactRef<"artifact">): Promise<Artifact>;
 }
@@ -108,8 +81,6 @@ export interface ManagedArtifacts {
   readonly app: ArtifactRegistry;
   hydrate(): Promise<void>;
 }
-
-const DEFAULT_PREVIEW_TTL_MS = 5 * 60 * 1000;
 
 function invalid(): never {
   throw createPrologueError("ARTIFACT_INPUT_INVALID", "Supply a registered type, a text title, scalar index fields and valid references.");
@@ -126,17 +97,12 @@ function titleOf(title: string): string {
   return title;
 }
 
-function stale(): never {
-  throw createPrologueError("ARTIFACT_PREVIEW_STALE", "That preview expired or changed. Nothing was written. Preview the current version again.");
-}
-
 export function createArtifactRegistry(input: {
   readonly newId: () => string;
   readonly now: () => Promise<number>;
   readonly ready?: () => void;
   readonly verifyBody?: (body: ExactRef<"resource">) => Promise<void>;
   readonly checkBody?: (body: ExactRef<"resource">, now: number) => void;
-  readonly includeBuiltIns?: boolean;
   readonly store?: ArtifactRowStore;
   readonly skipped?: () => void;
 }): ManagedArtifacts {
@@ -144,9 +110,6 @@ export function createArtifactRegistry(input: {
   const storage = input.store && artifactStorage(input.store, input.skipped);
   const types = new Map<string, ArtifactType>();
   let held = new Map<string, Held>();
-  const previews = new WeakMap<MutationPreview, ExactRef<"resource"> | undefined>();
-  if (input.includeBuiltIns !== false) for (const type of BUILT_IN_ARTIFACT_TYPES) types.set(type.name, type);
-
   const typeOf = (name: string): ArtifactType => {
     const type = types.get(name);
     if (!type) throw createPrologueError("ARTIFACT_TYPE_UNKNOWN", "There is no registered artifact type with that name; nothing was written.");
@@ -162,10 +125,10 @@ export function createArtifactRegistry(input: {
   };
   // A new immutable entry becomes visible only after the write or equivalent readback.
   const save = async (one: Artifact, options: {
-    readonly prior?: Held; readonly previous?: Artifact; readonly preview?: MutationPreview;
+    readonly prior?: Held; readonly previous?: Artifact;
     readonly reverting?: true; readonly verifyBody?: boolean;
   } = {}): Promise<Artifact> => {
-    const { prior, previous, preview, reverting } = options;
+    const { prior, previous, reverting } = options;
     const body = !prior || prior.artifact.state !== one.state || options.verifyBody ? one.bodyRef : undefined;
     const next = { at: prior?.at ?? 0, artifact: Object.freeze(one), previous };
     let now = 0;
@@ -174,13 +137,12 @@ export function createArtifactRegistry(input: {
       if (reverting) assertRevertible(one.type);
       if (body) input.checkBody?.(body, now);
       if (!prior) for (const ref of one.related) entryOf(ref.id);
-      if (preview && (now >= preview.expiresAtMs || prior?.artifact.version !== preview.atVersion)) stale();
     };
     const afterAuthorization = async () => {
       ready();
       if (!prior && one.related.length) await storage?.requireRelated(one.related);
       if (body) await input.verifyBody?.(body);
-      if (body || preview) {
+      if (body) {
         now = await input.now();
         if (!Number.isFinite(now)) throw createPrologueError("HOST_RESPONSE_INVALID", "The artifact clock is unavailable.");
       }
@@ -214,11 +176,11 @@ export function createArtifactRegistry(input: {
     void tail.then(() => { if (lanes.get(id) === tail) lanes.delete(id); });
     return run;
   };
-  const change = (entry: Held, title: string | undefined, bodyRef: Artifact["bodyRef"], preview?: MutationPreview) => {
+  const change = (entry: Held, title: string | undefined, bodyRef: Artifact["bodyRef"]) => {
     const before = entry.artifact;
     typeOf(before.type);
     return save({ ...before, title: title ?? before.title, bodyRef: bodyRef ?? before.bodyRef,
-      version: before.version + 1 }, { prior: entry, previous: before, verifyBody: bodyRef !== undefined, ...(preview && { preview }) });
+      version: before.version + 1 }, { prior: entry, previous: before, verifyBody: bodyRef !== undefined });
   };
 
   const app: ArtifactRegistry = {
@@ -259,42 +221,13 @@ export function createArtifactRegistry(input: {
       return [...held.values()].map(entry => entry.artifact).filter(one =>
         (type === undefined || one.type === type) && (state === undefined || one.state === state));
     },
-    async preview({ ref, title, bodyRef, ttlMs = DEFAULT_PREVIEW_TTL_MS }) {
-      ready();
-      const id = exact(ref, "artifact").id;
-      const body = bodyRef === undefined ? undefined : exact(bodyRef, "resource");
-      if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0) invalid();
-      const now = await input.now();
-      ready();
-      const one = entryOf(id).artifact;
-      typeOf(one.type);
-      const afterBody = body ?? one.bodyRef;
-      if (body) input.checkBody?.(body, now);
-      const expiresAtMs = now + ttlMs;
-      if (!Number.isSafeInteger(expiresAtMs)) invalid();
-      const preview = Object.freeze({
-        ref: one.ref, before: Object.freeze({ title: one.title, bodyRef: one.bodyRef?.id }),
-        after: Object.freeze({ title: title === undefined ? one.title : titleOf(title), bodyRef: afterBody?.id }),
-        atVersion: one.version, expiresAtMs,
-      });
-      previews.set(preview, body);
-      return preview;
-    },
-    async commit(preview) {
-      ready();
-      if (!previews.has(preview)) stale();
-      return serially(preview.ref.id, async id => {
-        const entry = entryOf(id);
-        if (entry.artifact.version !== preview.atVersion || await input.now() >= preview.expiresAtMs) stale();
-        return change(entry, preview.after.title, previews.get(preview), preview);
-      });
-    },
     async update({ ref, title, bodyRef, expectedVersion }) {
       const body = bodyRef === undefined ? undefined : exact(bodyRef, "resource");
       const text = title === undefined ? undefined : titleOf(title);
       return serially(exact(ref, "artifact").id, async id => {
         const entry = entryOf(id);
-        if (expectedVersion !== undefined && entry.artifact.version !== expectedVersion) stale();
+        if (expectedVersion !== undefined && entry.artifact.version !== expectedVersion)
+          throw createPrologueError("STORAGE_CONFLICT", "This artifact changed. Nothing was written.");
         return change(entry, text, body);
       });
     },

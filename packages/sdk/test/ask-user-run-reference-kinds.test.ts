@@ -170,9 +170,7 @@ describe("ask-user：这一跑自己的对象种类名单", () => {
           memory: { scope: "session", write: "deny" },
           needs: { hostCapabilities: [] },
           config: { tool: { askUserQuestionTypes: ["choice"] } },
-          tools: [],
         },
-        executors: {},
       });
       release();
       await waitUntil(() => parent.seen.some((one) => one.type === "completed" || one.type === "failed"));
@@ -240,9 +238,7 @@ describe("问卷上界（config.tool.questionnaire）在开跑这一侧也生效
           memory: { scope: "session", write: "deny" },
           needs: { hostCapabilities: [] },
           config: { tool: { questionnaire: { maxAppRefKinds: 150 } } },
-          tools: [],
         },
-        executors: {},
       });
       expect((await failure(() => start({ toolNames: ["ask-user"], askUserReferenceKinds: many(120) }, { session } as never)))
         .code).toBe("AGENT_START_INVALID");
@@ -256,9 +252,7 @@ describe("问卷上界（config.tool.questionnaire）在开跑这一侧也生效
       memory: { scope: "session" as const, write: "deny" as const },
       needs: { hostCapabilities: [] },
       config: { tool: { askUserReferenceKinds: kinds } },
-      tools: [],
     },
-    executors: {},
   });
 
   it("uses the session's question shape on the wire, with the Run's own reference kinds", async () => {

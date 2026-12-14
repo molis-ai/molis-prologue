@@ -116,3 +116,5 @@ Provider 一次窗口错误只为未送出的片段调整试探大小。后续�
 挂载的资料命中用 `ContextItem.citation` 携带来源登记、索引版和块，只供核对出处，不能据此扩大权限。资料保持数据级，是否仍然有效由来源模块裁定。
 
 `config.context.reminders` 冻结到 Run。`maxCount`、`maxCharsPerReminder`、`maxTotalChars` 分别控制单次提醒的条数、每条正文与所有条目（含分类前缀）的长度，默认沿用 `DEFAULT_REMINDER_LIMITS`，不计算外层标记和省略提示。0 关闭提醒，`Infinity` 移除该项预算。诊断与技能提示在同一 Run 内分次展示，未展示的命令退出留在所属 Session 供下次展示或显式等待，不污染工具回执，发现技能时不重复附技能提醒。
+
+同一跑可在后续轮复用 callId。每条工具回执只抵消一条此前同名、同编号的请求，未匹配的一次仍按缺回执保留，不能采信早先同编号的结果。

@@ -274,19 +274,14 @@ describe("input-origin-node", () => {
       const reached = Promise.withResolvers<void>();
       const endpoint = await server((_body, response) => { response.flushHeaders(); reached.resolve(); });
       const rig = await disk(1); const first = await rig.open(); const session = await first.runtime.sessions.create();
-      let inputKey: { kind: string; id: string } | undefined;
       const commit = first.host.storage.commit.bind(first.host.storage);
-      first.host.storage.commit = input => {
-        if (input.metadata.sessionId === session.ref.id && input.metadata.carry === "ask") inputKey = { kind: input.kind, id: input.id };
-        return commit(input);
-      };
       const receipt = await session.queueInput({ text: "Old queued original" });
       await first.runtime.shutdown();
-      if (!inputKey) throw new Error("No input-owner commit observed");
+      const inputKey = { kind: "prologue.input-origin~inputs." + session.ref.id, id: receipt.inputId };
       const row = (await first.host.storage.get(inputKey))!;
       const body = JSON.parse(new TextDecoder().decode(await first.host.storage.readSecure(inputKey)));
-      delete body.inputRecords[0].acceptedAtMs;
-      if (returned) body.inputRecords[0].from = { run: "old-carried-run", applied: true, endedBy: { state: "cancelled" } };
+      delete body.acceptedAtMs;
+      if (returned) body.from = { run: "old-carried-run", applied: true, endedBy: { state: "cancelled" } };
       await first.host.storage.commit({ ...inputKey, expectedVersion: row.version, metadata: row.metadata, secureBody: new TextEncoder().encode(JSON.stringify(body)) });
       rig.clock(2000); const second = await rig.open(); const reopened = (await second.runtime.sessions.open(session.ref))!;
       expect((await reopened.inputQueue()).queued[0]!.acceptedAtMs).toBe(returned ? undefined : 1000);

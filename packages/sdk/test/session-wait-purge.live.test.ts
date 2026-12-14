@@ -1,3 +1,4 @@
+import { withoutObservations } from "./support/node-host.js";
 import { sessionCommands } from "../src/session/core/index.js";
 import { deliveryOwner, hostRows, openForInspection, waitOwner } from "./support/storage-inspection.js";
 import { createRegistryStore } from "../src/runtime/core/index.js";
@@ -33,16 +34,19 @@ async function fixture(extra: Partial<Parameters<typeof openForInspection>[0]> =
   const runtime = await openForInspection({ app: APP, host, config: memory.config, memoryAuthority: authority, ...extra }); runtimes.add(runtime);
   return { root, host, runtime, async stop() { await runtime.shutdown(); runtimes.delete(runtime); } };
 }
-async function waiting(runtime: Runtime, session?: Session, external = false, submit?: (request: Parameters<typeof runtime.waits.arm>[0]) => ReturnType<typeof runtime.waits.arm>) {
+type BoardRequest = Parameters<Runtime["waits"]["arm"]>[0] & {
+  arrangement: Extract<Parameters<Runtime["waits"]["arm"]>[0]["arrangement"], { scope: { kind: "board-step" } }>;
+};
+async function waiting(runtime: Runtime, session?: Session, external = false, submit?: (request: BoardRequest) => ReturnType<typeof runtime.waits.arm>) {
   const owner = session ?? await runtime.sessions.create(), other = await runtime.sessions.create();
   const board = await boardOf(runtime.boards, { nodes: [
     { id: "waiter", title: "waiter", dependsOn: [], onFailure: "block-for-human", assignee: owner.ref },
     { id: "blocker", title: "blocker", dependsOn: [], onFailure: "block-for-human", assignee: other.ref },
   ] });
   await runtime.boards.transition({ ref: board.ref, nodeId: "waiter", to: "running" });
-  const request: Parameters<typeof runtime.waits.arm>[0] = { session: { ...owner.ref }, by: "app", reason: BODY, arrangement: {
-    scope: { board: board.ref.id, node: "waiter", generation: 1 },
-    on: external ? [{ kind: "external", check: { checker: { id: "file", version: "1" }, params: {}, schedule: { firstMs: 600_000 } } }]
+  const request: BoardRequest = { session: { ...owner.ref }, by: "app", reason: BODY, arrangement: {
+    scope: { kind: "board-step" as const, board: board.ref.id, node: "waiter", generation: 1 },
+    on: external ? [{ kind: "external", check: { checker: { id: "file" }, params: {}, schedule: { firstMs: 600_000 } } }]
       : [{ kind: "node", board: board.ref.id, node: "blocker" }],
     mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep", deadlineMs: Date.now() + 1_200_000, autoContinue: true,
   } };
@@ -95,6 +99,80 @@ describe("Session purge owns real wait retention and late dispatch", () => {
     expect(await hostRows(runtime).get({ kind: "waits", id: one.row.id })).toMatchObject({ tombstoned: true, hasSecureBody: false });
     expect(starts).toBe(0);
   });
+  it.each(["waits", "artifacts", "envelopes"] as const)("isolates damaged %s on restart and preserves neighboring state", async kind => {
+    const f = await fixture({ sessionsReach: () => true });
+    const create = async (id: string) => {
+      if (kind === "waits") return (await waiting(f.runtime)).wait.ref;
+      if (kind === "envelopes") {
+        const from = (await f.runtime.sessions.create()).ref, to = (await f.runtime.sessions.create()).ref;
+        const sent = deliveryOwner(f.runtime).send({ from, to, idempotencyKey: id, body: id, kind: "request" }, Date.now());
+        await f.runtime.delivery.flush();
+        return sent.ref;
+      }
+      const staged = f.runtime.resources.stage({ mediaKind: "text", label: id });
+      staged.write(new TextEncoder().encode(id));
+      const body = await staged.publishDurable();
+      return (await f.runtime.artifacts.create({ type: "note", title: id, bodyRef: body.ref })).ref;
+    };
+    if (kind === "artifacts") f.runtime.artifacts.registerType({ name: "note", revertible: false });
+    const first = await create("damaged");
+    const board = f.runtime.boards.refs()[0];
+    const io = hostRows(f.runtime);
+    const original = (await io.list({ kind })).records[0]!;
+    const key = { kind, id: original.id };
+    const saved = await io.readSecure(key);
+    const intact = await create("intact");
+    await io.commit({ ...key, expectedVersion: original.version, metadata: original.metadata, secureBody: Uint8Array.of(1) });
+    await f.stop();
+    const next = await reopen(f.root);
+    expect(next.ledgerFailures.some(e => e.kind === "stored-row-skipped")).toBe(true);
+    if (intact.kind === "artifact") expect(next.artifacts.get(intact)?.title).toBe("intact");
+    if (intact.kind === "envelope") expect(next.delivery.get(intact).body).toBe("intact");
+    if (intact.kind === "wait") {
+      expect(next.waits.get(intact.id)?.reason).toBe(BODY);
+      const node = next.boards.get(board!).nodes[0]!;
+      expect(node.wait?.ref.id).toBe(first.id);
+      expect(node.continuation?.state).toBe("armed");
+    }
+    await hostRows(next).commit({ ...key, expectedVersion: original.version + 1, metadata: original.metadata, secureBody: saved! });
+    await next.shutdown(); runtimes.delete(next);
+    const repaired = await reopen(f.root);
+    if (first.kind === "artifact") expect(repaired.artifacts.get(first)?.title).toBe("damaged");
+    if (first.kind === "envelope") expect(repaired.delivery.get(first).body).toBe("damaged");
+    if (first.kind === "wait") expect(repaired.waits.get(first.id)?.state).toBe("waiting");
+  });
+
+  it.each(["head", "attempt", "progress", "eligible"])("holds a wait through damaged %s and does not invent a continuation", async fault => {
+    const f = await fixture(), one = await waiting(f.runtime);
+    const io = hostRows(f.runtime);
+    if (fault === "eligible") await f.runtime.waits.continueEarly(one.wait.ref.id);
+    const kind = fault === "attempt" || fault === "head" ? "taskboards" : "waits";
+    const id = kind === "waits" ? one.row.id : "global." + one.board.ref.id + (fault === "attempt" ? ".1" : "");
+    const key = { kind, id };
+    const row = (await io.get(key))!, entry = JSON.parse(new TextDecoder().decode(await io.readSecure(key)));
+    if (fault === "progress") entry.checks = { progress: null, generation: 2, planned: 0 };
+    if (fault === "attempt") entry.node.attempts = [null];
+    await io.commit({ ...key, expectedVersion: row.version, metadata: row.metadata,
+      secureBody: fault === "head" || fault === "eligible" ? Uint8Array.of(1) : new TextEncoder().encode(JSON.stringify(entry)) });
+    await f.stop();
+    let starts = 0;
+    const runtime = await openForInspection({ app: APP, host: createNodeHost({ storageRoot: f.root }),
+      collaborationHost: { admitDispatch: async () => ({ admit: true }), startContinuation: async () => {
+        starts++; return { refused: { code: "NO_MODEL" } };
+      } } });
+    runtimes.add(runtime);
+    expect(runtime.ledgerFailures.some(item => item.kind === "stored-row-skipped")).toBe(true);
+    if (kind === "taskboards") {
+      expect((await hostRows(runtime).get({ kind: "waits", id: one.row.id }))?.version).toBe(one.row.version);
+    } else {
+      expect(runtime.boards.get(one.board.ref).nodes[0]!.continuation?.state).toBe(fault === "eligible" ? "eligible" : "armed");
+      if (fault === "eligible") {
+        await new Promise(resolve => setTimeout(resolve, 150));
+        expect(starts).toBe(0);
+      }
+    }
+  });
+
   it.each(["body-id", "body-session", "header-scope"] as const)("rejects %s corruption without clearing the original wait; original decision retries after repair", async fault => {
     const f = await fixture(), one = await waiting(f.runtime);
     const original = (await hostRows(f.runtime).get({ kind: "waits", id: one.row.id }))!, bytes = await hostRows(f.runtime).readSecure({ kind: "waits", id: one.row.id });
@@ -326,7 +404,7 @@ describe("Session purge owns real wait retention and late dispatch", () => {
       Reflect.set(request.session, "id", "caller-replaced-owner"); Reflect.set(request.arrangement.scope, "board", "caller-replaced-board");
       return pending;
     });
-    expect(one.wait.session).toEqual(owner.ref); expect(one.wait.scope.board).toBe(one.board.ref.id);
+    expect(one.wait.session).toEqual(owner.ref); expect(one.wait.scope).toMatchObject({ kind: "board-step", board: one.board.ref.id });
     await owner.purge(one.preview);
     expect(await hostRows(f.runtime).get({ kind: "waits", id: one.row.id })).toMatchObject({ tombstoned: true, hasSecureBody: false });
   });
@@ -361,10 +439,51 @@ describe("Session purge owns real wait retention and late dispatch", () => {
         pending: () => undefined, node: (id, node) => f.runtime.boards.get({ kind: "task-board", id, revision: 1 }).nodes.find(one => one.id === node), holds: () => true },
     });
     try {
-      await expect(registry.arm({ ...original.request, session: other.ref, arrangement: { ...original.request.arrangement, scope: { board: board.ref.id, node: "step", generation: 1 } } }, Date.now()))
+      await expect(registry.arm({ ...original.request, session: other.ref, arrangement: { ...original.request.arrangement, scope: { kind: "board-step" as const, board: board.ref.id, node: "step", generation: 1 } } }, Date.now()))
         .rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
       expect(await hostRows(f.runtime).get({ kind: "waits", id: original.row.id })).toEqual(before);
     } finally { registry.close(); }
+  });
+
+  it("deleteIfEmpty resumes a partially cleaned permanent decision", async () => {
+    const f = await fixture(), one = await waiting(f.runtime);
+    const remove = f.host.storage.remove.bind(f.host.storage);
+    let attempts = 0;
+    f.host.storage.remove = async request => {
+      if (request.kind.endsWith("~waits") && ++attempts === 1) throw new Error("partial purge");
+      return remove(request);
+    };
+    await expect(one.owner.deleteIfEmpty()).rejects.toThrow("partial purge");
+    expect(await one.owner.deleteIfEmpty()).toBe(true);
+    expect(await hostRows(f.runtime).get({ kind: "waits", id: one.row.id })).toMatchObject({ tombstoned: true, hasSecureBody: false });
+    expect(await hostRows(f.runtime).get({ kind: "sessions", id: one.owner.ref.id })).toMatchObject({ metadata: { purge: { phase: "complete" } } });
+  });
+
+  it("retries an interrupted ephemeral cleanup without reactivating its wait", async () => {
+    const f = await fixture(), owner = await f.runtime.sessions.create({ ephemeral: true }), one = await waiting(f.runtime, owner);
+    const remove = f.host.storage.remove.bind(f.host.storage);
+    let attempts = 0;
+    f.host.storage.remove = async request => {
+      if (request.kind.endsWith("~waits") && ++attempts === 1) throw new Error("interrupted cleanup");
+      return remove(request);
+    };
+    await expect(owner.purge()).rejects.toThrow("interrupted cleanup");
+    expect(owner.state).toBe("purged");
+    expect(await hostRows(f.runtime).get({ kind: "waits", id: one.row.id })).toMatchObject({ hasSecureBody: true });
+    await owner.purge();
+    await owner.purge();
+    expect(attempts).toBe(2);
+    expect(await hostRows(f.runtime).get({ kind: "waits", id: one.row.id })).toMatchObject({ tombstoned: true, hasSecureBody: false });
+    expect(f.runtime.waits.get(one.wait.ref.id)).toBeUndefined();
+  });
+
+  it("refuses an ephemeral purge preview taken before another Run", async () => {
+    const f = await fixture(), owner = await f.runtime.sessions.create({ ephemeral: true });
+    const old = await owner.previewPurge();
+    await sessionCommands(owner).adoptRun({ kind: "run", id: "late", revision: 1 }, [{ type: "cancelled" }]);
+    await expect(owner.purge(old)).rejects.toMatchObject({ code: "SESSION_PURGE_PREVIEW_STALE" });
+    expect((await owner.previewPurge()).runs).toBe(1);
+    await owner.purge();
   });
 
   it("published wait identity is immutable and ephemeral Sessions retain only their own process lifetime", async () => {
@@ -478,4 +597,140 @@ it.each(["cancel", "continueEarly"] as const)("an in-flight check survives rejec
     expect(restored.waits.get(id)?.state).toBe(expected);
     expect(restored.waits.get(id)?.continued === true).toBe(committed && how === "continueEarly");
   }
+});
+
+it.each(["source", "metadata", "repair"])("tracks incomplete session-link cleanup across %s failure", async fault => {
+  const f = await fixture(), runtime = f.runtime, target = await runtime.sessions.create();
+  const other = await runtime.sessions.create(), sibling = await runtime.sessions.create();
+  const scope = { kind: "global" } as const, io = hostRows(runtime);
+  const links = createRegistryStore({ store: io, kind: "session-links" });
+  const value = { session: target.ref.id, creator: other.ref.id };
+  const row = { scope, id: value.session, shape: 1, value };
+  await links.put(row);
+  await links.put({ scope, id: sibling.ref.id, shape: 1, value: { session: sibling.ref.id, creator: value.creator } });
+  const key = { kind: "session-links", id: "global." + value.session };
+  const good = (await io.get(key))!;
+  if (fault !== "source") {
+    await io.commit({ ...key, expectedVersion: good.version, metadata: { ...good.metadata, rowId: sibling.ref.id },
+      secureBody: Uint8Array.of(1) });
+  }
+  let failed = false;
+  const list = f.host.storage.list.bind(f.host.storage);
+  f.host.storage.list = async request => {
+    if (!failed && request.kind.endsWith("~session-links")) {
+      failed = true;
+      if (fault === "source") throw new Error("temporary link outage");
+      if (fault === "repair") {
+        const page = await list(request);
+        await io.commit({ ...key, expectedVersion: good.version + 1, metadata: good.metadata,
+          secureBody: new TextEncoder().encode(JSON.stringify(value)) });
+        return page;
+      }
+    }
+    return list(request);
+  };
+  const preview = await target.previewPurge();
+  if (fault !== "metadata") {
+    await expect(target.purge(preview)).rejects.toThrow();
+    expect((await io.get({ kind: "sessions", id: value.session }))!.metadata.purge).toMatchObject({ phase: "cleaning" });
+    expect(await links.get(scope, value.session)).toBeDefined();
+  }
+  await target.purge(preview);
+  expect(await io.get(key)).toBeUndefined();
+  expect(await links.get(scope, sibling.ref.id)).toBeDefined();
+});
+
+it("retains a refused external check without requiring another deadline or blocking a neighbor purge", async () => {
+  const f = await fixture({ conditionCheckers: { describe: () => ({ readOnly: true, checkParams: () => undefined }),
+    check: async () => ({ status: "unknown", refused: { code: "NO_ACCESS" } }) } });
+  const one = await waiting(f.runtime, undefined, true);
+  await waitOwner(f.runtime).runCheck({ wait: one.wait.ref.id, generation: 1, dueAtMs: Date.now() + 600_001 });
+  expect(f.runtime.waits.get(one.wait.ref.id)?.state).toBe("needs-reconciliation");
+  await f.stop();
+  const next = await reopen(f.root);
+  expect(next.waits.get(one.wait.ref.id)?.state).toBe("needs-reconciliation");
+  const neighbor = await next.sessions.create();
+  await neighbor.purge();
+  expect(next.waits.get(one.wait.ref.id)?.checks?.progress[0]?.stopped?.code).toBe("NO_ACCESS");
+});
+
+it.each(["attempt", "outage", "tombstone"])("isolates a child row through %s and keeps cleanup retryable", async mode => {
+  const f = await fixture(), kind = "subagents", io = hostRows(f.runtime);
+  const store = createRegistryStore({ store: io, kind });
+  const entry = { id: "child", parentSessionId: "parent", sessionId: "child", attempts: [null] };
+  await store.put({ scope: { kind: "global" }, id: "child", shape: 1, value: entry });
+  const key = { kind, id: "global.child" }, row = (await io.get(key))!;
+  if (mode !== "attempt") await io.commit({ ...key, expectedVersion: row.version, metadata: row.metadata, secureBody: Uint8Array.of(1) });
+  await f.stop();
+  const host = createNodeHost({ storageRoot: f.root });
+  const list = host.storage.list.bind(host.storage), purge = host.storage.purge.bind(host.storage);
+  let fail = true;
+  host.storage.list = request => {
+    if (mode === "outage" && request.kind.endsWith("~effects")) throw new Error("ledger offline");
+    return list(request);
+  };
+  host.storage.purge = async request => {
+    if (mode === "tombstone" && fail && request.kind.endsWith("~subagents")) { fail = false; throw new Error("retry purge"); }
+    await purge(request);
+  };
+  const rt = await openForInspection({ app: APP, host }); runtimes.add(rt);
+  expect(rt.subagents.unreadable!()).toHaveLength(1);
+  const clear = () => rt.subagents.clearUnreadable!(key.id);
+  if (mode === "outage") {
+    await expect(clear()).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+    expect((await hostRows(rt).get(key))?.tombstoned).toBe(false);
+    return;
+  }
+  if (mode === "tombstone") await expect(clear()).rejects.toThrow("retry purge");
+  await clear();
+  expect(await hostRows(rt).get(key)).toBeUndefined();
+  expect(rt.subagents.unreadable!()).toHaveLength(0);
+});
+
+it("recovers a committed wait change between header and body without replaying the old decision", async () => {
+  const f = await fixture(), one = await waiting(f.runtime);
+  await f.stop();
+  const host = withoutObservations(createNodeHost({ storageRoot: f.root }));
+  const second = createNodeHost({ storageRoot: f.root });
+  const read = host.storage.readSecure.bind(host.storage);
+  let advanced = false;
+  host.storage.readSecure = async request => {
+    const bytes = await read(request);
+    if (!advanced && request.kind.endsWith("~waits") && request.id === one.row.id) {
+      advanced = true;
+      const value = JSON.parse(new TextDecoder().decode(bytes));
+      await second.storage.commit({ ...request, expectedVersion: one.row.version, metadata: one.row.metadata,
+        secureBody: new TextEncoder().encode(JSON.stringify({ ...value, state: "cancelled", settledAtMs: Date.now() })) });
+    }
+    return bytes;
+  };
+  try {
+    const next = await openForInspection({ app: APP, host }); runtimes.add(next);
+    expect(advanced).toBe(true);
+    expect(next.waits.get(one.wait.ref.id)?.state).toBe("cancelled");
+    expect(next.boards.get(one.board.ref).nodes[0]?.wait).toBeUndefined();
+    expect(next.ledgerFailures).toEqual([]);
+  } finally { await second.closeStorage(); }
+});
+
+it.each(["cancel", "continueEarly"] as const)("reopens the settled board after another instance ran %s between reads", async action => {
+  const f = await fixture(), one = await waiting(f.runtime);
+  const host = withoutObservations(createNodeHost({ storageRoot: f.root }));
+  const read = host.storage.readSecure.bind(host.storage);
+  let advanced = false;
+  host.storage.readSecure = async request => {
+    const bytes = await read(request);
+    if (!advanced && request.kind.endsWith("~waits") && request.id === one.row.id) {
+      advanced = true;
+      if (action === "cancel") await f.runtime.waits.cancel(one.wait.ref.id, "done");
+      else await f.runtime.waits.continueEarly(one.wait.ref.id);
+    }
+    return bytes;
+  };
+  const next = await openForInspection({ app: APP, host }); runtimes.add(next);
+  expect(advanced).toBe(true);
+  expect(next.waits.get(one.wait.ref.id)?.state).toBe(f.runtime.waits.get(one.wait.ref.id)?.state);
+  expect(next.boards.get(one.board.ref).nodes[0]?.wait).toEqual(f.runtime.boards.get(one.board.ref).nodes[0]?.wait);
+  expect(next.boards.get(one.board.ref).version).toEqual(f.runtime.boards.get(one.board.ref).version);
+  expect(next.ledgerFailures).toEqual([]);
 });

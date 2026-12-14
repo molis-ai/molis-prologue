@@ -126,6 +126,7 @@ export class NodeMutation {
 
   async applyPatch(proposal: PatchProposal): Promise<PatchReceipt> {
     return this.serialize(async () => {
+      this.checkpoints.loadIndex();
       const absolute = this.resolve(proposal.rootRef.id, proposal.path);
       const current = this.readPatchCurrent(absolute);
 
@@ -183,6 +184,7 @@ export class NodeMutation {
     runId?: string;
   }): Promise<PathChangeReceipt> {
     return this.serialize(async () => {
+      this.checkpoints.loadIndex();
       // 删、挪的两头都按「会删会挪」解析：Host 自己的存储在它下面也拒。
       const absolute = this.resolve(input.rootRef.id, input.path, { removal: true });
       const current = inspectRegularBytes(absolute);

@@ -126,24 +126,28 @@ interface ForkSource<Child extends ForkChild> {
   replay(runRef: ExactRef<"run">): Promise<readonly ModelEvent[]>;
   entries(): Promise<readonly SessionEntry[]>;
   /** 开一条新线，和父线同样临时与否。 */
-  createChild(): Promise<{ session: Child; writer: ForkWriter }>;
+  createChild(content: SessionContent): Promise<Child>;
   readonly maxSummaryBytes?: number;
   readonly maxOriginChars?: number;
   readonly summariseBranch: ContextCompactor | undefined;
   readonly branchSummaryChars: number;
 }
 
-/** 新线要被接账和接条目的那两口。 */
 interface ForkChild {
   readonly ref: ExactRef<"session">;
 }
-interface ForkWriter {
-  adoptRun(runRef: ExactRef<"run">, events: readonly ModelEvent[]): Promise<void>;
-  adoptEntries(entries: readonly SessionEntry[]): Promise<void>;
+
+export function inheritedEntries(entries: readonly SessionEntry[], ids: ReadonlySet<string>, includeSession = true) {
+  return entries.filter(one => one.about === undefined ? includeSession : ids.has(one.about.run.id));
+}
+
+export interface SessionContent {
+  readonly runs: readonly { readonly runId: string; readonly events: readonly ModelEvent[] }[];
+  readonly entries: readonly SessionEntry[];
 }
 
 /**
- * 从已提交历史分出一条旁路：选继承哪些 Run、生成或接收分支摘要、开新线、搬账、搬条目。
+ * 从已提交历史选继承范围、生成或接收分支摘要，收齐后一次创建。
  */
 export async function forkSession<Child extends ForkChild>(
   source: ForkSource<Child>,
@@ -252,27 +256,24 @@ export async function forkSession<Child extends ForkChild>(
     }
   }
 
-  const { session: child, writer } = await source.createChild();
+  const runs: SessionContent["runs"][number][] = [];
   // **只搬已提交的事件账。** 打开中的批准、密钥、授权根能力和正在跑的
   // 回合根本不在候选里——候选只有已终态的 Run。
   for (const runRef of inherited) {
     const events = replayedRuns.get(runRef.id) ?? await source.replay(runRef);
-    await writer.adoptRun(runRef, events);
+    runs.push({ runId: runRef.id, events });
   }
   /*
    * App 的条目跟着继承规则走：`all` 全带；`anchored` 只带指向已继承
    * Run 的那些——一条指着没带过去的 Run 的条目，在新线上是悬空的；
    * `none` 一条不带，带一条就是「悄悄出现」。
    */
+  let entries: readonly SessionEntry[] = [];
   if (input.inheritance !== "none") {
     const inheritedIds = new Set(inherited.map((one) => one.id));
-    const held = await source.entries();
-    const carried =
-      input.inheritance === "all"
-        ? held
-        : held.filter((one) => one.about !== undefined && inheritedIds.has(one.about.run.id));
-    await writer.adoptEntries(carried);
+    entries = inheritedEntries(await source.entries(), inheritedIds, input.inheritance === "all");
   }
+  const child = await source.createChild({ runs, entries });
   return {
     session: child,
     receipt: {

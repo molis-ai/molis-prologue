@@ -1,6 +1,7 @@
 //! Native rewind review: honest preview, session scope, full precheck, no partial writes.
 
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
@@ -172,9 +173,17 @@ fn partial_write_failure_is_reconcile_required() {
             None,
         )
         .expect("move");
-    let mut perms = fs::metadata(dir.join("locked")).unwrap().permissions();
-    perms.set_mode(0o555);
-    fs::set_permissions(dir.join("locked"), perms).unwrap();
+    #[cfg(unix)]
+    {
+        let mut perms = fs::metadata(dir.join("locked")).unwrap().permissions();
+        perms.set_mode(0o555);
+        fs::set_permissions(dir.join("locked"), perms).unwrap();
+    }
+    #[cfg(windows)]
+    let _write_lock =
+        std::os::windows::fs::OpenOptionsExt::share_mode(std::fs::OpenOptions::new().read(true), 1)
+            .open(&locked_file)
+            .unwrap();
     let id = mutation.list_checkpoints(&dir, None).expect("list")[0]
         .checkpoint_id
         .clone();
@@ -184,10 +193,14 @@ fn partial_write_failure_is_reconcile_required() {
     assert_eq!(error.code(), "EFFECT_RECONCILE_REQUIRED");
     assert_eq!(fs::read_to_string(dir.join("a.ts")).unwrap(), "one\n");
     assert!(dir.join("locked/x.ts").exists());
-    let mut restore = fs::metadata(dir.join("locked")).unwrap().permissions();
-    restore.set_mode(0o755);
-    fs::set_permissions(dir.join("locked"), restore).unwrap();
-
+    #[cfg(unix)]
+    {
+        let mut restore = fs::metadata(dir.join("locked")).unwrap().permissions();
+        restore.set_mode(0o755);
+        fs::set_permissions(dir.join("locked"), restore).unwrap();
+    }
+    #[cfg(windows)]
+    drop(_write_lock);
     fs::remove_dir_all(&dir).ok();
 }
 

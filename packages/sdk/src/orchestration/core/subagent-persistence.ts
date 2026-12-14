@@ -16,6 +16,8 @@ export interface StoredSubagent {
   readonly key: string;
   /** 父亲那一次的幂等键。兼容旧的 `parent` 字段。 */
   readonly parent: string;
+  /** The depth already used at dispatch. A missing intermediate row does not promote its descendants. */
+  readonly depth?: number;
   readonly parentSessionId: string;
   readonly parentSessionRevision: number;
   readonly parentRunId: string;
@@ -25,6 +27,7 @@ export interface StoredSubagent {
   readonly runSessionId?: string;
   readonly runId: string;
   readonly runRevision: number;
+  readonly packRole?: SubagentHandle["packRole"];
   readonly characterId?: string;
   readonly characterRevision?: number;
   /**
@@ -63,11 +66,10 @@ export interface SubagentRowStore {
   put(input: {
     readonly scope: { readonly kind: "global" };
     readonly id: string;
-    readonly version: number;
     readonly shape: number;
     readonly value: StoredSubagent;
   }): Promise<unknown>;
-  get?(scope: { readonly kind: "global" }, id: string, version: number): Promise<{ readonly value: StoredSubagent } | undefined>;
+  get?(scope: { readonly kind: "global" }, id: string): Promise<{ readonly value: StoredSubagent } | undefined>;
   list(scope: { readonly kind: "global" }): Promise<
     readonly { readonly value: StoredSubagent }[]
   >;
@@ -75,17 +77,9 @@ export interface SubagentRowStore {
 
 /** 这一版代码认的行形状。 */
 export const SUBAGENT_ROW_SHAPE = 1;
-
-/**
- * 落盘那一行的版本号。**恒等于 1。**
- *
- * 存储那一层的「版本」是形状指纹，不是「这条改了几次」。
- */
-export const SUBAGENT_ROW_VERSION = 1;
-
-export function subagentRow(handle: SubagentHandle, report?: SubagentReport, uncertainAtEnd?: ReadonlySet<string>) {
-  return { scope: { kind: "global" } as const, id: handle.ref.id, version: SUBAGENT_ROW_VERSION,
-    shape: SUBAGENT_ROW_SHAPE, value: storedOf(handle, report, uncertainAtEnd) };
+export function subagentRow(handle: SubagentHandle, report?: SubagentReport, uncertainAtEnd?: ReadonlySet<string>, depth?: number) {
+  return { scope: { kind: "global" } as const, id: handle.ref.id,
+    shape: SUBAGENT_ROW_SHAPE, value: { ...storedOf(handle, report, uncertainAtEnd), ...(depth === undefined ? {} : { depth }) } };
 }
 
 function storedOf(handle: SubagentHandle, report?: SubagentReport, uncertainAtEnd?: ReadonlySet<string>): StoredSubagent {
@@ -108,6 +102,7 @@ function storedOf(handle: SubagentHandle, report?: SubagentReport, uncertainAtEn
     ...(handle.runSession && { runSessionId: handle.runSession.id }),
     runId: handle.run.id,
     runRevision: handle.run.revision,
+    ...(handle.packRole && { packRole: handle.packRole }),
     ...(handle.character === undefined
       ? {}
       : {
@@ -146,7 +141,7 @@ interface PersistedEntry {
 }
 
 /** Serialize each row's writes, expose admission failures, and drain all queued writes at shutdown. */
-export function createSubagentPersistence(input: { readonly store?: SubagentRowStore; readonly onPersistFailure?: (error: unknown) => void }) {
+export function createSubagentPersistence(input: { readonly depthOf?: (session: string) => number | undefined; readonly store?: SubagentRowStore; readonly onPersistFailure?: (error: unknown) => void }) {
   const pendingWrites = new Set<Promise<void>>();
   const rememberWrite = (work: Promise<void>): Promise<void> => {
     const tracked = work.catch((error: unknown) => {
@@ -164,7 +159,7 @@ export function createSubagentPersistence(input: { readonly store?: SubagentRowS
 
   const queueSave = (entry: PersistedEntry): Promise<void> => {
     // A preceding save must never pick up the next (still provisional) attempt while it waits in line.
-    const row = subagentRow(entry.handle, entry.report, entry.uncertainAtEnd);
+    const row = subagentRow(entry.handle, entry.report, entry.uncertainAtEnd, input.depthOf?.(entry.handle.session.id));
     const write = entry.persistTail.then(async () => {
       if (entry.abandoned || !entry.durable || !input.store) return;
       try {
@@ -174,7 +169,7 @@ export function createSubagentPersistence(input: { readonly store?: SubagentRowS
         // The Host may have committed without returning the acknowledgement. Never retry the write here.
         let observed;
         try {
-          observed = await input.store.get(row.scope, row.id, row.version);
+          observed = await input.store.get(row.scope, row.id);
         } catch {
           throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The child registration could not be confirmed.");
         }
@@ -190,6 +185,10 @@ export function createSubagentPersistence(input: { readonly store?: SubagentRowS
 
   return {
     queueSave,
+    trackSettlement(work: Promise<void>) {
+      // Handback begins synchronously at the terminal event. Its durable write may be queued much later.
+      void rememberWrite(work).catch(() => undefined);
+    },
     async flush() {
       while (pendingWrites.size > 0) {
         await Promise.all([...pendingWrites]);

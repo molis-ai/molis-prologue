@@ -356,6 +356,7 @@ export class NodeIntake {
       .filter(source => source.kind === "intake-source" && source.revision === 1).map(source => source.id));
     if (abandoned) for (const id of abandoned) this.sources.delete(id);
     for (const stageId of input.stageIds) {
+      if (!this.staged.has(stageId)) continue;
       if (abandoned && !abandoned.has(this.staged.get(stageId) ?? "")) continue;
       this.destroy_one(stageId);
     }

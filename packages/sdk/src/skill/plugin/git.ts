@@ -1,8 +1,8 @@
 import { newInstanceId } from "../../runtime/core/index.js";
 import { createPrologueError, isPrologueError, redactPublicText, type ExactRef } from "../../kernel/core/index.js";
-import { normalizeRelativePath, type WorkspaceEntry } from "../../host/core/index.js";
+import { normalizeRelativePath, type CommandRequest, type WorkspaceEntry } from "../../host/core/index.js";
 import { assertInstallActive, assertSkillSource, installLimits, type FetchedPackage, type SkillFetcher, type SkillSource } from "../core/index.js";
-import { assertGitTargetPublic, type GitEgress } from "./git-target.js";
+import { checkedGitSource, type GitEgress } from "./git-target.js";
 
 /**
  * 真去把一份 Skill 取回来。
@@ -19,6 +19,7 @@ import { assertGitTargetPublic, type GitEgress } from "./git-target.js";
 /** 这一层要 Host 的哪几件事。**只要这三样。** */
 export interface SkillFetchPort {
   runCommand(request: {
+    readonly checkout?: NonNullable<CommandRequest["checkout"]>;
     readonly rootRef: ExactRef<"authorized-root">;
     readonly executable: string;
     readonly argv: readonly string[];
@@ -255,7 +256,11 @@ export function createGitSkillFetcher(input: {
       try { assertSkillSource(source); }
       catch { throw createPrologueError("SKILL_FETCH_FAILED", "The Git source is not allowed."); }
       // 地址不过闸就一次 git 都不起，也就没有一段连接错误可回显。
-      await assertGitTargetPublic(source.repository, egress);
+      const target = await checkedGitSource(source.repository, egress);
+      const checkoutScope = Object.freeze({
+        directory: into,
+        ...(target && "localSource" in target ? target : {}),
+      });
       return seriallyInStaging(signal, async () => {
         const resetDir = `${into}/.prologue-reset`;
         const dotGit = `${into}/.git`;
@@ -270,6 +275,9 @@ export function createGitSkillFetcher(input: {
             const receipt = await port.runCommand({
               rootRef: workRoot,
               executable: "git",
+              // Only commands that consume the repository need a source grant.
+              checkout: argv[0] === "fetch" || argv[0] === "remote" || argv[0] === "checkout"
+                ? checkoutScope : { directory: into },
               argv: [...SAFE_GIT_FLAGS, ...argv],
               cwd,
               envAllowlist: GIT_ENV,
@@ -307,7 +315,7 @@ export function createGitSkillFetcher(input: {
            * 服务端不许按短 SHA 浅取：在全新隔离仓库中登记远端，按分支取回提交树（不带文件
            * 内容，`blob:none`），再按短号检出——检出时只补那一份的文件。
            */
-          assertOk(await git(["remote", "add", "source", source.repository], into), "adding the source remote");
+          assertOk(await git(["remote", "add", "source", "--", source.repository], into), "adding the source remote");
           assertOk(
             await git(["fetch", "--prune", "--filter=blob:none", "--no-tags", "--quiet", "source", "+refs/heads/*:refs/remotes/source/*"], into),
             `fetching ${source.commit}`,

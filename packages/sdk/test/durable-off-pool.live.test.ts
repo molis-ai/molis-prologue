@@ -255,6 +255,26 @@ describe("DOP-05 清会话撤掉自己名下的回执和审阅", () => {
     } finally { await agent.runtime.shutdown(); }
   });
 
+  it.each(["temporary", "persisted", "together"])("临时会话导入持久会话后，清到最后一份才撤回执与审阅（%s）", async order => {
+    const agent = await agentRuntime(agentTurns("mixed"));
+    try {
+      const a = await agent.runtime.sessions.create({ ephemeral: true });
+      const { held } = await runOnce(agent, a, "mixed");
+      const b = await agent.runtime.sessions.import(await a.exportPackage());
+      const [first, last] = order === "persisted" ? [b, a] : [a, b];
+      const [one, two] = await Promise.all([first.previewPurge(), last.previewPurge()]);
+      expect([one.resources, two.resources]).toEqual([3, 3]);
+      if (order === "together") {
+        await Promise.all([first.purge(one), last.purge(two)]);
+      } else {
+        await first.purge(one);
+        for (const ref of held) expect((await readAll(agent.runtime, ref)).byteLength).toBeGreaterThan(0);
+        await last.purge(two);
+      }
+      for (const ref of held) { await gone(agent.runtime, ref); expect(await onDisk(agent.runtime, ref)).toBe(0); }
+    } finally { await agent.runtime.shutdown(); }
+  });
+
   it.each([false, true])("fork 后父子会话同时清（临时会话：%s）：共用的那一跑也撤掉，不两边都留", async (ephemeral) => {
     const agent = await agentRuntime([...agentTurns("p1"), ...agentTurns("p2")]);
     try {

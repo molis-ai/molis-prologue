@@ -1,5 +1,5 @@
-import { createPrologueError, redactPublicText } from "../../kernel/core/index.js";
-import { PLAN_EXPANDING_TOOLS, type StepOutput, receiptText, rethrowStepInterruption, runWithStepReceipts } from "../../tool/core/index.js";
+import { createPrologueError } from "../../kernel/core/index.js";
+import { PLAN_EXPANDING_TOOLS, type StepOutput, runToolSequence } from "../../tool/core/index.js";
 
 /**
  * 一种**没有开放循环**的 Skill：按钉死的步骤跑完就完了。
@@ -133,53 +133,22 @@ export async function runScopedRecipe(input: Omit<Parameters<typeof runRecipe>[0
   }
   precheckRecipe({ recipe: { steps: plan }, allowed: input.allowed });
 
-  const steps: StepOutcome[] = [];
-  const prior = () => steps.flatMap((one, index) =>
-    one.state === "succeeded" ? [{ ...one, tool: plan[index]!.tool }] : []);
-  for (const [index, step] of plan.entries()) {
-    if (input.cancelled?.() === true) {
-      /*
-       * **已经发生的进对账。**
-       *
-       * 取消不回滚：前面几步的副作用已经在外面了，抹掉账不会把它们
-       * 抹掉，只会让下一个人看不见它们。
-       */
-      steps.push({ state: "cancelled", stepId: step.id });
-      return Object.freeze({
-        state: "cancelled" as const,
-        steps: Object.freeze(steps),
-        stoppedAt: step.id,
-      });
-    }
-    const requested = declared[index]!.tool;
-    if (requested !== step.tool) {
-      throw createPrologueError(
-        "RECIPE_TOOL_NOT_ALLOWED",
-        `Step "${step.id}" cannot switch to "${requested}" after preflight.`,
-      );
-    }
-    try {
-      const text = await runWithStepReceipts(signal, prior, () => input.run(Object.freeze(step)));
-      steps.push({ state: "succeeded", stepId: step.id, ...receiptText(text) });
-    } catch (error) {
-      rethrowStepInterruption(error, prior());
-      /*
-       * **停在这一步,前面的不回滚也不重放。**
-       *
-       * 重放会把前面几步的副作用再做一遍——「转好的三张图再转一遍」
-       * 是浪费，「发出去的三封信再发一遍」不是。
-       */
-      steps.push({
-        state: "failed",
-        stepId: step.id,
-        why: redactPublicText(error instanceof Error ? error.message : String(error)),
-      });
-      return Object.freeze({
-        state: "failed" as const,
-        steps: Object.freeze(steps),
-        stoppedAt: step.id,
-      });
-    }
-  }
-  return Object.freeze({ state: "succeeded" as const, steps: Object.freeze(steps) });
+  const { calls, stop } = await runToolSequence({
+    steps: plan, signal, cancelled: input.cancelled, run: input.run,
+    prepare(step, index) {
+      const requested = declared[index]!.tool;
+      if (requested !== step.tool) {
+        throw createPrologueError(
+          "RECIPE_TOOL_NOT_ALLOWED",
+          `Step "${step.id}" cannot switch to "${requested}" after preflight.`,
+        );
+      }
+      return step;
+    },
+  });
+  const steps: StepOutcome[] = calls.map(({ state, stepId, tool: _tool, ...receipt }) => state === "succeeded"
+    ? { state, stepId, ...receipt } : { state, stepId, why: receipt.text });
+  if (stop?.kind === "cancelled") steps.push({ state: "cancelled", stepId: stop.stepId });
+  return Object.freeze({ state: stop?.kind ?? "succeeded", steps: Object.freeze(steps),
+    ...(stop && { stoppedAt: stop.stepId }) });
 }

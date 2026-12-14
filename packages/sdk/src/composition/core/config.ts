@@ -116,7 +116,7 @@ export interface ModuleConfig {
   }>;
   readonly tool?: Readonly<{
     /**
-     * 工具超时的天花板。系统工具里本来就可能跑很久的那一档（跑命令、等待、Skill / 脚本、出网、出图、语音、动界面）
+     * 工具超时的天花板。默认不设业务时限，按可安全传递的整毫秒表示。系统工具里本来就可能跑很久的那一档（跑命令、等待、Skill / 脚本、出网、出图、语音、动界面）
      * 就用它；登记高过它的工具按它登记，记一条开发期诊断（`tool-timeout-clamped`），不拒。
      * 正数按整数毫秒计，最高为 Number.MAX_SAFE_INTEGER（含显式 Infinity），长定时分段。其余按下层值，调整时记诊断。
      */
@@ -231,7 +231,7 @@ export interface ModuleConfig {
   readonly waits?: Partial<Omit<WaitLimits, "external">> & { readonly external?: Partial<ExternalLimits> };
   /**
    * 资料源切块的上界（`runtime.sources.build` 不带 `limits` 时、`ingestSourceFrom` 切块时都用它），以及从授权目录摄入时
-   * 同时读几份文件（`maxParallelReads`，默认 4）。计数小于 1 夹到 1。Agent 每源候选量 maxMountedHits 也可设为 Infinity，取全部。
+   * 同时读几份文件（`maxParallelReads`，默认 4）。块数或目录数为零时不摄入，块长和并发至少为一。Agent 每源候选量 maxMountedHits 也可设为 Infinity，取全部。
    */
   readonly source?: Partial<SourceLimits>;
   readonly character?: Readonly<{
@@ -258,7 +258,7 @@ export interface ModuleConfig {
      */
     leaseWaitMs?: number;
     /**
-     * 调用方不给 `timeoutMs` 时一条命令跑多久（毫秒）。默认 120 秒。模型的 `run-command` 不看它——那一档跟这次
+     * 调用方不给 `timeoutMs` 时一条命令跑多久（毫秒）。默认不设业务截止。模型的 `run-command` 不看它——那一档跟这次
      * 调用的期限（`config.tool.maxTimeoutMs`）。Infinity 取最大安全整毫秒，其余非正数按下层的值。
      */
     commandTimeoutMs?: number;
@@ -670,9 +670,9 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         branchSummaryChars: atLeastOne(layer.session?.branchSummaryChars, resolved.session.branchSummaryChars),
         maxEntries: atLeastOne(layer.session?.maxEntries, resolved.session.maxEntries),
         maxEntryBytes: atLeastOne(layer.session?.maxEntryBytes, resolved.session.maxEntryBytes),
-        maxQueuedInputs: atLeastOne(layer.session?.maxQueuedInputs, resolved.session.maxQueuedInputs),
-        maxInputRecords: atLeastOne(layer.session?.maxInputRecords, resolved.session.maxInputRecords),
-        maxInputOriginalChars: atLeastOne(layer.session?.maxInputOriginalChars, resolved.session.maxInputOriginalChars),
+        maxQueuedInputs: nonNegativeOr(layer.session?.maxQueuedInputs, resolved.session.maxQueuedInputs),
+        maxInputRecords: nonNegativeOr(layer.session?.maxInputRecords, resolved.session.maxInputRecords),
+        maxInputOriginalChars: nonNegativeOr(layer.session?.maxInputOriginalChars, resolved.session.maxInputOriginalChars),
         maxObjectiveChars: atLeastOne(layer.session?.maxObjectiveChars, resolved.session.maxObjectiveChars),
         maxObjectiveConditions: atLeastOne(layer.session?.maxObjectiveConditions, resolved.session.maxObjectiveConditions) }),
       orchestration: Object.freeze({
@@ -698,6 +698,7 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
           maxNodes: atLeastOne(layer.orchestration?.board?.maxNodes, resolved.orchestration.board.maxNodes),
           maxReportsPerNode: atLeastOne(layer.orchestration?.board?.maxReportsPerNode, resolved.orchestration.board.maxReportsPerNode),
           maxReportChars: atLeastOne(layer.orchestration?.board?.maxReportChars, resolved.orchestration.board.maxReportChars),
+          maxAttemptsPerNode: atLeastOne(layer.orchestration?.board?.maxAttemptsPerNode, resolved.orchestration.board.maxAttemptsPerNode),
           ...(layer.orchestration?.board?.maxInputRefs === undefined && resolved.orchestration.board.maxInputRefs === undefined
             ? {}
             : { maxInputRefs: atLeastOne(layer.orchestration?.board?.maxInputRefs, resolved.orchestration.board.maxInputRefs ?? 1) }),
@@ -930,6 +931,7 @@ export function collectConfigClampDiagnostics(
     ["orchestration.board.maxNodes", asked.orchestration?.board?.maxNodes, applied.orchestration.board.maxNodes],
     ["orchestration.board.maxReportsPerNode", asked.orchestration?.board?.maxReportsPerNode, applied.orchestration.board.maxReportsPerNode],
     ["orchestration.board.maxReportChars", asked.orchestration?.board?.maxReportChars, applied.orchestration.board.maxReportChars],
+    ["orchestration.board.maxAttemptsPerNode", asked.orchestration?.board?.maxAttemptsPerNode, applied.orchestration.board.maxAttemptsPerNode],
     ["orchestration.board.maxInputRefs", asked.orchestration?.board?.maxInputRefs, applied.orchestration.board.maxInputRefs],
   ];
   for (const [name, value, resolved] of counts) {
@@ -1035,13 +1037,15 @@ function toolTimeouts(
   return { maxTimeoutMs, quickTimeoutMs: Math.min(quickTimeoutMs, maxTimeoutMs) };
 }
 
-/** 资料源的上界逐项叠：计数小于 1 夹到 1、取整。 */
+/** File reads require positive concurrency and chunk size. Content budgets may be zero. */
 function sourceLimits(below: SourceLimits, layer: Partial<SourceLimits> | undefined): SourceLimits {
   if (layer === undefined) return below;
+  const capacity = (value: number | undefined, fallback: number) =>
+    value === 0 || value === Infinity ? value : atLeastOne(value, fallback);
   return Object.freeze({
     maxChunkChars: atLeastOne(layer.maxChunkChars, below.maxChunkChars),
-    maxChunks: atLeastOne(layer.maxChunks, below.maxChunks),
-    maxDirectories: atLeastOne(layer.maxDirectories, below.maxDirectories ?? DEFAULT_SOURCE_LIMITS.maxChunks),
+    maxChunks: capacity(layer.maxChunks, below.maxChunks),
+    maxDirectories: capacity(layer.maxDirectories, below.maxDirectories ?? Infinity),
     maxMountedHits: explicitLimit(layer.maxMountedHits, below.maxMountedHits) ?? Infinity,
     maxParallelReads: layer.maxParallelReads === Infinity ? Infinity : atLeastOne(layer.maxParallelReads, below.maxParallelReads ?? DEFAULT_SOURCE_INGEST_PARALLEL),
   });

@@ -674,3 +674,121 @@ it("discard while a publication awaits the application prevents even a transient
   const reopened = await ready();
   try { expect(reopened.resources.inspect(stage.ref)).toBeUndefined(); } finally { await reopened.shutdown(); }
 });
+
+it("writes only the modified resource and keeps a different Runtime's independent deadline", async () => {
+  const first = await ready();
+  const refs = Array.from({ length: 300 }, (_, i) => publish(first, String(i)));
+  await first.shutdown();
+  const changed: string[] = [];
+  const left = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: store }), storageGuard: {
+    beforeWrite({ entries }) { for (const item of entries) if (item.kind === "lineage") changed.push(item.id); },
+  } });
+  const right = await ready();
+  left.resources.expireAt(refs[10]!, 8_000_000_000_000);
+  await left.shutdown();
+  expect(changed).toEqual([refs[10]!.id]);
+  right.resources.expireAt(refs[20]!, 7_000_000_000_000);
+  await right.shutdown();
+  const again = await ready();
+  try {
+    expect((await again.resources.lifeOf(refs[10]!))?.expiresAtMs).toBe(8_000_000_000_000);
+    expect((await again.resources.lifeOf(refs[20]!))?.expiresAtMs).toBe(7_000_000_000_000);
+  } finally { await again.shutdown(); }
+});
+
+it("recognizes a committed lineage batch after acknowledgement loss without a second dispatch", async () => {
+  const host = createNodeHost({ storageRoot: store });
+  const rt = await createRuntime({ app: APP, host });
+  const commit = host.storage.commitBatch.bind(host.storage);
+  let dispatched = 0;
+  host.storage.commitBatch = async rows => {
+    const saved = await commit(rows);
+    if (rows.some(row => row.kind.endsWith("~lineage")) && ++dispatched === 1) throw new Error("reply lost");
+    return saved;
+  };
+  const a = publish(rt, "first"), b = publish(rt, "second");
+  await rt.shutdown();
+  expect(dispatched).toBe(1);
+  const again = await ready();
+  try {
+    for (const ref of [a, b]) expect((await again.resources.lineageOf(ref)).rootedInOriginal).toBe(true);
+  } finally { await again.shutdown(); }
+});
+
+it("reports a stale resource deadline once, then closes and persists another independent deadline", async () => {
+  const seed = await ready();
+  const a = publish(seed, "first"), b = publish(seed, "second");
+  await seed.shutdown();
+  const first = await ready(), other = await ready();
+  first.resources.expireAt(a, 7_000_000_000_000);
+  await first.shutdown();
+  other.resources.expireAt(a, 8_000_000_000_000);
+  other.resources.expireAt(b, 6_000_000_000_000);
+  await expect(other.shutdown()).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+  await other.shutdown();
+  const again = await ready();
+  try {
+    expect((await again.resources.lifeOf(a))?.expiresAtMs).toBe(7_000_000_000_000);
+    expect((await again.resources.lifeOf(b))?.expiresAtMs).toBe(6_000_000_000_000);
+  } finally { await again.shutdown(); }
+});
+
+it("retains an unacknowledged lineage until readable before revoking the original", async () => {
+  const host = createNodeHost({ storageRoot: store });
+  const rt = await openForInspection({ app: APP, host, preset: "local-agent" });
+  const commit = host.storage.commitBatch.bind(host.storage), read = host.storage.get.bind(host.storage);
+  let lost = false, unreadable = false;
+  host.storage.commitBatch = async rows => {
+    const saved = await commit(rows);
+    if (!lost && rows.some(row => row.kind.endsWith("~lineage"))) { lost = true; throw Error("lost"); }
+    return saved;
+  };
+  host.storage.get = async key => {
+    if (lost && key.kind.endsWith("~lineage") && !unreadable) { unreadable = true; throw Error("unavailable"); }
+    return read(key);
+  };
+  const original = publish(rt, "original");
+  const stage = rt.resources.stageDerived({ mediaKind: "binary", byteLength: 2, label: "preview" }, { parent: original, kind: "preview" });
+  stage.write(new Uint8Array([3, 4]));
+  const derived = stage.publish();
+  await expect(resourceOwner(rt).settle()).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+  expect(unreadable).toBe(true);
+  await rt.resources.revoke(original);
+  await rt.shutdown();
+  const again = await ready();
+  try {
+    expect(await again.resources.lineageOf(derived.ref)).toMatchObject({ originDeleted: true, rootedInOriginal: false });
+  } finally { await again.shutdown(); }
+});
+
+it("纯内存暂存回收不枚举无关持久块，旧暂存不能再次使用", async () => {
+  const host = createNodeHost({ storageRoot: store });
+  const runtime = await createRuntime({ app: APP, host, config: { resource: { publish: { maxChunkBytes: 256 } } } });
+  try {
+    const saved = runtime.resources.stage({ label: "saved", mediaKind: "binary" });
+    for (let i = 0; i < 120; i++) saved.write(new Uint8Array(256).fill(i));
+    const keep = await saved.publishDurable();
+    const original = host.storage.list.bind(host.storage);
+    let scans = 0;
+    host.storage.list = async request => {
+      if (request.kind.endsWith("published-resource-chunk")) scans++;
+      return original(request);
+    };
+    const dropped = Array.from({ length: 20 }, () => {
+      const stage = runtime.resources.stage({ label: "unused", mediaKind: "binary" });
+      stage.write(new Uint8Array([1]));
+      stage.discard();
+      return stage;
+    });
+    expect((await runtime.collectResources()).purged).toEqual(dropped.map(stage => stage.ref));
+    expect(scans).toBe(0);
+    for (const stage of dropped) {
+      expect(await runtime.resources.lifeOf(stage.ref)).toBeUndefined();
+      expect(() => stage.publish()).toThrow();
+      await expect(stage.publishDurable()).rejects.toMatchObject({ code: "RESOURCE_NOT_PUBLISHED" });
+      stage.discard();
+    }
+    expect((await runtime.collectResources()).purged).toEqual([]);
+    expect(runtime.resources.inspect(keep.ref)?.byteLength).toBe(120 * 256);
+  } finally { await runtime.shutdown(); }
+});

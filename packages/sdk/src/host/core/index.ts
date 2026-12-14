@@ -75,6 +75,7 @@ export { describeSandboxGrants, normalizeSandboxGrants } from "./sandbox-grants.
 export type { SandboxGrants, SandboxPathGrant } from "./sandbox-grants.js";
 export {
   assertResolvedAddressesArePublic,
+  checkedScheme,
   checkNetworkTarget,
   checkRedirectTarget,
   classifyProviderRejection,
@@ -92,6 +93,7 @@ export {
   type NetworkChannel,
 } from "./network-guard.js";
 export {
+  isStorageSegment,
   assertStorageSegment,
   decodeMetadata,
   encodeMetadata,
@@ -119,3 +121,7 @@ export {
 
 export { commandProgressRelay, previewLineFilter, progressSink, PREVIEW_CHARS, PREVIEW_INTERVAL_MS, PREVIEW_LINES } from "./command-progress.js";
 export { WorkspaceTextDecoder, selectLines, validateTextWindow, type WorkspaceTextFile, type TextWindow } from "./workspace-text.js";
+
+export { default as gitDiagnostic } from "./git-diagnostic.json" with { type: "json" };
+
+export { logPolicy } from "./log.js";

@@ -21,7 +21,7 @@ export function inputFingerprint(text: string, source: SteerSource, about: strin
 }
 
 /** Default for new original admission only; persisted accepted inputs are not truncated on reconfiguration. */
-export const DEFAULT_INPUT_ORIGINAL_CHARS = 100_000;
+export const DEFAULT_INPUT_ORIGINAL_CHARS = Number.MAX_SAFE_INTEGER;
 
 /** Copy an input's own fields; unknown extension keys ride along and are ignored by readers. */
 function inputDataFields<T extends object>(value: T, code: PrologueErrorCode): T;

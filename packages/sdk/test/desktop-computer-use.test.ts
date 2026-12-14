@@ -13,7 +13,7 @@ const KEYCHAIN = "com.apple.keychainaccess";
 const NOW = { wallTimeMs: 0, monotonicMs: 0 };
 
 const ALLOW_SURFACES: readonly PolicyRule[] = [{ source: "user", effect: "allow", match: { what: "surface" } }];
-/** 动作要问，观察（`read`）不问——观察拿不到「问一声」那一档，写成全问就连看都看不了。 */
+/** 这些场景只询问动作，观察审批另测。 */
 const ASK_ACTIONS: PolicyRule = {
   source: "user",
   effect: "ask",
@@ -970,6 +970,35 @@ describe("模型这条路", () => {
     expect(observeRefused.safeMessage).toContain("Nothing was captured");
     expect(desk.looks).toBe(looks);
     await runtime.shutdown();
+  });
+
+  it.each(["allow", "deny", "moved"] as const)("模型观察等待明确批准，拒绝与换页不读内容 %s", async answer => {
+    const kit = await agentBench([{ source: "user", effect: "ask", match: { what: "surface", action: "observe" } }]);
+    try {
+      const desk = createMemorySurface({ kind: "desktop", scope: TEXTEDIT });
+      const target = kit.runtime.surfaces.attach(desk);
+      kit.stage([call("view", "surface-observe", { target: target.ref.id, kind: "window-metadata" }), say("end")]);
+      const before: number[] = [];
+      const { events } = await kit.run(async event => {
+        before.push(desk.looks());
+        if (answer === "moved") desk.goTo("org.example.Other");
+        await kit.runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: answer === "deny" ? "deny" : "allow" });
+      });
+      expect(before).toEqual([0]);
+      expect(desk.looks()).toBe(answer === "allow" ? 1 : 0);
+      expect(events.filter(e => e.type === "tool-result")).toMatchObject([{ outcome: answer === "allow" ? "returned" : "failed" }]);
+    } finally { await kit.runtime.shutdown(); }
+  });
+
+  it("内存驱动在最终读写时核对原身份、范围与取消", async () => {
+    const desk = createMemorySurface({ kind: "browser" });
+    const old = await fixtureSurfaceTarget(desk);
+    desk.goTo();
+    await expect(desk.observe("dom", old)).rejects.toThrow();
+    const moved = await fixtureSurfaceTarget(desk);
+    await expect(desk.perform({ what: "wait", ms: 1 }, { ...moved, scope: "https://other.test" })).rejects.toThrow();
+    await expect(desk.observe("dom", { ...moved, assertCurrent() { throw new Error("cancelled"); } })).rejects.toThrow("cancelled");
+    expect([desk.looks(), desk.acts()]).toEqual([0, 0]);
   });
 
   it("**模型那一侧，拒绝是一次没成的工具调用**，不是一次成功", async () => {

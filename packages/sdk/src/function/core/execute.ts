@@ -1,18 +1,21 @@
+import type { createPrivateResults } from "../../runtime/core/index.js";
 import {
   createPrologueError,
   stableStringify,
+  isJsonData,
+  isPrologueError,
+  redactPublicText,
+  validateExactRef,
   type ExactRef,
 } from "../../kernel/core/index.js";
 import { decodeJsonOutput, type ModelEvent, type ModelParams, type ModelProtocol } from "../../model/core/index.js";
 import { isPlainRecord } from "../../host/core/index.js";
 import type { FunctionRegistry } from "./contract.js";
 
-/** 一次函数执行的终态回执。**大正文只留引用**，不塞整篇进来。 */
+/** 一次函数执行的终态回执。带键时产出保存在应用作用域的加密结果中。 */
 export interface FunctionReceipt {
   readonly runRef: ExactRef<"run">;
   readonly contractRef: ExactRef<"function-contract">;
-  /** 冻住的约定版本。回放时对不上就失败，不改快照去迁就新定义。 */
-  readonly contractVersion: number;
   /** 只有带了键的那一次才有。 */
   readonly idempotencyKey?: string;
   /** 通过校验的类型化结果。 */
@@ -56,84 +59,38 @@ export type FunctionCaller = (input: {
   readonly timeoutMs?: number;
 }) => Promise<{ readonly runRef: ExactRef<"run">; readonly text: string; readonly terminal: ModelEvent }>;
 
-/**
- * 结果缓存里的一条：带键跑成功的那一次。
- *
- * **只记成功。** 函数调用不改外界，没跑完的那一次不需要对账——
- * 同一个键再跑一次就是。
- */
 export interface FunctionAttempt {
-  readonly idempotencyKey: string;
-  readonly contractVersion: number;
-  /** 冻住的输入指纹。同键不同内容是冲突。 */
-  readonly inputFingerprint: string;
-  /** 通过校验的回执。 */
   readonly receipt: FunctionReceipt;
-}
-
-/** 指纹是输入的稳定 JSON；回放时要按它把输入还原出来对照着验，解不开的条目不能用。 */
-function parsesAsJson(text: string): boolean {
-  try {
-    JSON.parse(text);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** 读回来的缓存条目是不是这个形状：回放真正要用的字段都核到，坏的整条跳过，不留到回放时才炸。 */
-export function isFunctionAttempt(value: unknown): value is FunctionAttempt {
-  if (
-    !isPlainRecord(value) ||
-    typeof value.idempotencyKey !== "string" ||
-    typeof value.contractVersion !== "number" ||
-    typeof value.inputFingerprint !== "string" ||
-    !parsesAsJson(value.inputFingerprint) ||
-    !isPlainRecord(value.receipt)
-  ) {
-    return false;
-  }
-  const receipt = value.receipt;
-  return (
-    isPlainRecord(receipt.contractRef) &&
-    typeof receipt.contractRef.id === "string" &&
-    isPlainRecord(receipt.runRef) &&
-    typeof receipt.contractVersion === "number"
-  );
-}
-
-/** 结果缓存落在哪。**不给就只在进程内**，重启之后同一个键会真跑一次。 */
-export interface FunctionAttemptStore {
-  load(): Promise<readonly FunctionAttempt[]>;
-  save(attempt: FunctionAttempt): Promise<void>;
+  readonly completedAtMs: number;
 }
 
 export interface FunctionEngine {
   run(input: FunctionRunInput): Promise<FunctionReceipt>;
-  /** 把落盘的结果缓存读回来。重启后先调它。 */
-  hydrate(): Promise<void>;
-  /** 按键回放已成功的结果；挂着校验器时再过一遍现在这份输出校验。**不再打模型。** */
-  replay(idempotencyKey: string): Promise<FunctionReceipt>;
+  /** Specify the contract when multiple functions share a key. Without it, read the most recent registered result. */
+  replay(idempotencyKey: string, contractRef?: ExactRef<"function-contract">): Promise<FunctionReceipt>;
 }
 
-interface LedgerEntry {
-  /** 写入 `byKey` 时使用的原始幂等键，避免依赖可能缺失或漂移的 `receipt.idempotencyKey`。 */
-  readonly idempotencyKey: string;
-  readonly receipt: FunctionReceipt;
-  /** 这次输入的指纹。同键不同内容是冲突，不是回放。 */
-  readonly inputFingerprint: string;
-  readonly contractVersion: number;
+function checkKey(key: unknown): void {
+  if (typeof key !== "string") throw createPrologueError("FUNCTION_INPUT_INVALID", "A function result key must be a string.");
 }
 
-/** 进程内幂等缓存的防 OOM 上界：满时按 LRU 淘汰最老条目，不拒绝新调用。 */
-const MAX_LEDGER_ENTRIES = 1024;
-
-function compositeKey(contractRefId: string, idempotencyKey: string): string {
-  return JSON.stringify([contractRefId, idempotencyKey]);
+function snapshotRequest(submitted: FunctionRunInput, contractRef: ExactRef<"function-contract">): FunctionRunInput {
+  try {
+    return {
+      ...submitted,
+      contractRef,
+      input: structuredClone(submitted.input),
+      credentialRef: { ...submitted.credentialRef },
+      ...(submitted.params && { params: structuredClone(submitted.params) }),
+    };
+  } catch {
+    throw createPrologueError("FUNCTION_INPUT_INVALID", "The function input or model parameters could not be copied. Nothing was sent.");
+  }
 }
 
 function safeFingerprint(input: unknown): string {
   try {
+    if (!isJsonData(input)) throw new TypeError();
     return stableStringify(input);
   } catch {
     throw createPrologueError(
@@ -144,6 +101,11 @@ function safeFingerprint(input: unknown): string {
 }
 
 /** 稳定序列化：键排序，让同一份输入永远得到同一个指纹。 */
+function protectedOutput(validators: ReturnType<FunctionRegistry["validatorsOf"]>) {
+  const validate = validators.validateOutput.bind(validators);
+  return (output: unknown, input: unknown) => validate(structuredClone(output), structuredClone(input));
+}
+
 function defaultPrompt(input: unknown): string {
   return (
     "Answer with a single JSON object and nothing else. No prose, no code fence.\n\n" +
@@ -170,7 +132,6 @@ function parseOutput(text: string): unknown {
 async function callOnce(
   call: FunctionCaller,
   input: FunctionRunInput,
-  contractVersion: number,
   validators: ReturnType<FunctionRegistry["validatorsOf"]>,
 ): Promise<FunctionReceipt> {
   const called = await call({
@@ -178,7 +139,7 @@ async function callOnce(
     endpoint: input.endpoint,
     model: input.model,
     credentialRef: input.credentialRef,
-    text: (input.prompt ?? defaultPrompt)(input.input),
+    text: input.prompt ? input.prompt(structuredClone(input.input)) : defaultPrompt(input.input),
     ...(input.params === undefined ? {} : { params: input.params }),
     ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
   });
@@ -195,14 +156,13 @@ async function callOnce(
   if (!outputCheck.ok) {
     throw createPrologueError(
       "FUNCTION_OUTPUT_INVALID",
-      `The model's reply does not satisfy the contract: ${outputCheck.why}. It was not turned into a typed result.`,
+      `The model's reply does not satisfy the contract: ${redactPublicText(outputCheck.why)}. It was not turned into a typed result.`,
     );
   }
 
   return {
     runRef: called.runRef,
     contractRef: input.contractRef,
-    contractVersion,
     ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
     output,
     replayed: false,
@@ -212,198 +172,102 @@ async function callOnce(
 export function createFunctionEngine(deps: {
   readonly registry: FunctionRegistry;
   readonly call: FunctionCaller;
-  readonly attempts?: FunctionAttemptStore;
+  readonly results: ReturnType<typeof createPrivateResults<FunctionAttempt>>;
+  readonly now: () => Promise<number>;
+  readonly onSkipped: () => void;
 }): FunctionEngine {
-  const ledger = new Map<string, LedgerEntry>();
-  /** 按原始 `idempotencyKey` 指向最近一次成功的复合键，供 `replay(idempotencyKey)` 查询。 */
-  const byKey = new Map<string, string>();
-  const inFlight = new Map<
-    string,
-    {
-      readonly fingerprint: string;
-      readonly contractVersion: number;
-      readonly work: Promise<FunctionReceipt>;
-    }
-  >();
-
-  /** 移除/淘汰 `byKey` 当前指向条目后回扫 `ledger`，重指至同 `idempotencyKey` 最新存活项。 */
-  const reindexKey = (idempotencyKey: string, removedEntryKey: string): void => {
-    if (byKey.get(idempotencyKey) !== removedEntryKey) {
-      return;
-    }
-    let latest: string | undefined;
-    for (const [candidateKey, candidate] of ledger) {
-      if (candidate.idempotencyKey === idempotencyKey) {
-        latest = candidateKey;
-      }
-    }
-    if (latest === undefined) {
-      byKey.delete(idempotencyKey);
-    } else {
-      byKey.delete(idempotencyKey);
-      byKey.set(idempotencyKey, latest);
-    }
-  };
-
-  const remember = (entryKey: string, idempotencyKey: string, entry: LedgerEntry): void => {
-    if (ledger.has(entryKey)) ledger.delete(entryKey);
-    ledger.set(entryKey, entry);
-    if (byKey.has(idempotencyKey)) byKey.delete(idempotencyKey);
-    byKey.set(idempotencyKey, entryKey);
-    while (ledger.size > MAX_LEDGER_ENTRIES) {
-      const oldest = ledger.keys().next().value;
-      if (oldest === undefined) break;
-      const dropped = ledger.get(oldest);
-      ledger.delete(oldest);
-      if (dropped !== undefined) {
-        reindexKey(dropped.idempotencyKey, oldest);
-      }
-    }
-  };
-
-  const forget = (entryKey: string, idempotencyKey: string): void => {
-    ledger.delete(entryKey);
-    reindexKey(idempotencyKey, entryKey);
-  };
-
-  const replayFrom = (entry: LedgerEntry, contractVersion: number): FunctionReceipt => {
-    if (entry.contractVersion !== contractVersion) {
-      throw createPrologueError(
-        "FUNCTION_CONTRACT_CONFLICT",
-        `That result was produced under contract version ${entry.contractVersion}; ` +
-          `it cannot be replayed as version ${contractVersion}.`,
-      );
-    }
-    return { ...entry.receipt, replayed: true };
-  };
-
-  /** 带键的成功结果先进进程内缓存，再落盘：落盘失败时错照报，但这一次付过钱的结果不丢。 */
-  const settle = async (
-    entryKey: string,
-    key: string,
-    fingerprint: string,
-    receipt: FunctionReceipt,
-  ): Promise<FunctionReceipt> => {
-    remember(entryKey, key, {
-      idempotencyKey: key,
-      receipt,
-      inputFingerprint: fingerprint,
-      contractVersion: receipt.contractVersion,
-    });
-    await deps.attempts?.save({
-      idempotencyKey: key,
-      contractVersion: receipt.contractVersion,
-      inputFingerprint: fingerprint,
-      receipt,
-    });
-    return receipt;
-  };
-
-  return {
-    async run(input): Promise<FunctionReceipt> {
-      const contract = deps.registry.resolve(input.contractRef);
-      const validators = deps.registry.validatorsOf(input.contractRef);
-      const inputCheck = validators.validateInput(input.input);
-      if (!inputCheck.ok) {
-        throw createPrologueError(
-          "FUNCTION_INPUT_INVALID",
-          `That input does not satisfy the contract: ${inputCheck.why}. Nothing was sent.`,
-        );
-      }
-
-      const key = input.idempotencyKey;
-      if (key === undefined) return callOnce(deps.call, input, contract.version, validators);
-
-      const fingerprint = safeFingerprint(input.input);
-      const entryKey = compositeKey(input.contractRef.id, key);
-      const held = ledger.get(entryKey);
-      if (held !== undefined) {
-        if (held.inputFingerprint !== fingerprint) {
-          throw createPrologueError(
-            "FUNCTION_IDEMPOTENCY_CONFLICT",
-            "That idempotency key was already used with different input.",
-          );
-        }
-        // 缓存的结果要是同一版本产出的、并且过得了**现在挂着的**校验器（可能热重载过）。
-        // 哪样不成就丢掉这条缓存、真跑一次——同一把键不会因此永远卡住。
-        if (held.contractVersion === contract.version) {
-          const replayed: FunctionReceipt = { ...held.receipt, replayed: true };
-          if (validators.validateOutput(replayed.output, input.input).ok) {
-            remember(entryKey, key, held);
-            return replayed;
-          }
-        }
-        forget(entryKey, key);
-      }
-      const active = inFlight.get(entryKey);
-      if (active !== undefined) {
-        if (active.fingerprint !== fingerprint) {
-          throw createPrologueError(
-            "FUNCTION_IDEMPOTENCY_CONFLICT",
-            "That idempotency key is already running with different input.",
-          );
-        }
-        if (active.contractVersion !== contract.version) {
-          throw createPrologueError(
-            "FUNCTION_CONTRACT_CONFLICT",
-            `That idempotency key is already running under contract version ${active.contractVersion}.`,
-          );
-        }
-        const receipt = await active.work;
-        return { ...receipt, replayed: true };
-      }
-
-      const work = callOnce(deps.call, input, contract.version, validators)
-        .then((receipt) => settle(entryKey, key, fingerprint, receipt));
-      inFlight.set(entryKey, {
-        fingerprint,
-        contractVersion: contract.version,
-        work,
-      });
+  // Only live calls are held here. The Runtime ledger owns all completed results.
+  const pending = new Map<string, { fingerprint: string; work: Promise<FunctionReceipt> }>();
+  const conflict = () => createPrologueError("FUNCTION_IDEMPOTENCY_CONFLICT", "This key was used for a different function input.");
+  const load = async (id: string, key: string) => {
+    try {
+      const saved = await deps.results.get(id, key);
+      if (!saved) return undefined;
+      const malformed = () => createPrologueError("STORAGE_RECONCILE_REQUIRED", "A function result could not be decoded.");
+      const value = saved.value;
+      if (!value || !Number.isFinite(value.completedAtMs) || !isPlainRecord(value.receipt) ||
+          value.receipt.idempotencyKey !== key || !("output" in value.receipt)) throw malformed();
       try {
-        return await work;
-      } finally {
-        if (inFlight.get(entryKey)?.work === work) {
-          inFlight.delete(entryKey);
-        }
+        const ref = validateExactRef(value.receipt.contractRef, "function-contract");
+        if (ref.id !== id || ref.revision !== 1) throw malformed();
+        validateExactRef(value.receipt.runRef, "run");
+        return { ...saved, original: JSON.parse(saved.fingerprint) as unknown };
+      } catch { throw malformed(); }
+    } catch (error) {
+      if (!isPrologueError(error) || error.code !== "STORAGE_RECONCILE_REQUIRED") throw error;
+      deps.onSkipped();
+      throw error;
+    }
+  };
+  type Saved = NonNullable<Awaited<ReturnType<typeof load>>>;
+  const execute = async (input: FunctionRunInput, key: string, fingerprint: string,
+    validators: ReturnType<FunctionRegistry["validatorsOf"]>): Promise<FunctionReceipt> => {
+    const id = input.contractRef.id;
+    const prior = await load(id, key);
+    if (prior) {
+      if (prior.fingerprint !== fingerprint) throw conflict();
+      if (validators.validateOutput(prior.value.receipt.output, input.input).ok) return { ...prior.value.receipt, replayed: true };
+      await prior.discard();
+    }
+    const receipt = await callOnce(deps.call, input, validators);
+    try {
+      const saved = await deps.results.record(id, key, fingerprint, { receipt, completedAtMs: await deps.now() });
+      if (!saved.replayed) return receipt;
+      const winner = await load(id, key);
+      if (!winner || winner.fingerprint !== fingerprint) throw conflict();
+      if (!validators.validateOutput(winner.value.receipt.output, input.input).ok)
+        throw createPrologueError("FUNCTION_OUTPUT_INVALID", "The committed result does not satisfy the current validator.");
+      return { ...winner.value.receipt, replayed: true };
+    } catch (error) {
+      if (isPrologueError(error) && error.code === "RUNTIME_IDEMPOTENCY_CONFLICT") throw conflict();
+      throw error;
+    }
+  };
+  return {
+    async run(submitted) {
+      const contract = deps.registry.resolve(submitted.contractRef);
+      const attached = deps.registry.validatorsOf(contract.ref);
+      const validators = {
+        validateInput: attached.validateInput.bind(attached),
+        validateOutput: protectedOutput(attached),
+      };
+      const snapshot = snapshotRequest(submitted, contract.ref);
+      const key = snapshot.idempotencyKey;
+      if (key !== undefined) checkKey(key);
+      const check = validators.validateInput(structuredClone(snapshot.input));
+      if (!check.ok) throw createPrologueError("FUNCTION_INPUT_INVALID", `The function input did not pass validation. ${redactPublicText(check.why)}. Nothing was sent.`);
+      if (key === undefined) return callOnce(deps.call, snapshot, validators);
+      const fingerprint = safeFingerprint(snapshot.input);
+      const identity = JSON.stringify([contract.id, key]);
+      const active = pending.get(identity);
+      if (active) {
+        if (active.fingerprint !== fingerprint) throw conflict();
+        const result = structuredClone(await active.work);
+        if (!validators.validateOutput(result.output, snapshot.input).ok)
+          throw createPrologueError("FUNCTION_OUTPUT_INVALID", "The concurrent result does not satisfy this validator.");
+        return { ...result, replayed: true };
       }
+      const work = execute(snapshot, key, fingerprint, validators);
+      pending.set(identity, { fingerprint, work });
+      try { return await work; } finally { pending.delete(identity); }
     },
-
-    async hydrate(): Promise<void> {
-      for (const attempt of (await deps.attempts?.load()) ?? []) {
-        const entryKey = compositeKey(attempt.receipt.contractRef.id, attempt.idempotencyKey);
-        remember(entryKey, attempt.idempotencyKey, {
-          idempotencyKey: attempt.idempotencyKey,
-          receipt: attempt.receipt,
-          inputFingerprint: attempt.inputFingerprint,
-          contractVersion: attempt.contractVersion,
+    async replay(key, ref) {
+      checkKey(key);
+      const contracts = ref ? [deps.registry.resolve(ref)] : deps.registry.list();
+      let latest: Saved | undefined;
+      for (const contract of contracts) {
+        const saved = await load(contract.id, key).catch(error => {
+          if (!isPrologueError(error) || error.code !== "STORAGE_RECONCILE_REQUIRED") throw error;
+          return undefined;
         });
+        if (saved && (!latest || saved.value.completedAtMs >= latest.value.completedAtMs)) latest = saved;
       }
-    },
-
-    async replay(idempotencyKey): Promise<FunctionReceipt> {
-      const entryKey = byKey.get(idempotencyKey);
-      const held = entryKey === undefined ? undefined : ledger.get(entryKey);
-      if (held === undefined) {
-        throw createPrologueError(
-          "FUNCTION_RUN_NOT_REPLAYABLE",
-          "No successful function result is held under that idempotency key.",
-        );
-      }
-      const current = deps.registry.resolve(held.receipt.contractRef);
-      const replayed = replayFrom(held, current.version);
-      // 没挂校验器就原样交回（产出时已经验过）；挂着就过现在这一份。
-      // 指纹就是输入的稳定 JSON，按它把输入还原出来对照着验。
-      if (!current.attached) return replayed;
-      const check = deps.registry.validatorsOf(held.receipt.contractRef)
-        .validateOutput(replayed.output, JSON.parse(held.inputFingerprint) as unknown);
-      if (!check.ok) {
-        throw createPrologueError(
-          "FUNCTION_OUTPUT_INVALID",
-          `The cached result no longer satisfies the contract: ${check.why}. Run it again to replace it.`,
-        );
-      }
-      return replayed;
+      if (!latest) throw createPrologueError("FUNCTION_RUN_NOT_REPLAYABLE", "No successful function result is held under that key.");
+      const receipt = latest.value.receipt;
+      const current = deps.registry.resolve(receipt.contractRef);
+      if (current.attached && !protectedOutput(deps.registry.validatorsOf(current.ref))(receipt.output, latest.original).ok)
+        throw createPrologueError("FUNCTION_OUTPUT_INVALID", "The saved result does not satisfy the current validator.");
+      return { ...receipt, replayed: true };
     },
   };
 }

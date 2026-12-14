@@ -529,6 +529,21 @@ describe("有界", () => {
   });
 
   const writes: CodeScript = { steps: [{ id: "a", call: "save", args: {} }, { id: "b", call: "save", args: {} }] };
+  it("observes callback cancellation between the final clock reading and dispatch", async () => {
+    let reads = 0, stopped = false;
+    const trace = tracker();
+    const result = await runCodeScript({
+      script: writes, allowed: ["save"], run: trace.run, limits: { maxMs: 100 },
+      now: async () => ++reads,
+      cancelled: () => {
+        if (reads === 2) queueMicrotask(() => { stopped = true; });
+        return stopped;
+      },
+    });
+    expect(trace.seen).toEqual([]);
+    expect(result).toMatchObject({ state: "cancelled", stoppedAt: "a", calls: [] });
+  });
+
   it.each([0, 10])("stops before dispatch at an explicit %i ms deadline", async maxMs => {
     let reads = 0;
     const trace = tracker();

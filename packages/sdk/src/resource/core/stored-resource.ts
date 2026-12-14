@@ -256,7 +256,7 @@ export function createStoredPublishedResources(
 
     async listHandles(onSkipped?: (detail: string) => void): Promise<readonly StoredHandle[]> {
       const handles: StoredHandle[] = [];
-      for (const record of await listAllOfKind(storage, INDEX_KIND)) {
+      for (const record of await listAllOfKind(storage, INDEX_KIND, () => onSkipped?.("An unreadable resource index was skipped."))) {
         if (record.tombstoned) {
           continue;
         }

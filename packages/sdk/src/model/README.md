@@ -155,3 +155,24 @@ Model 统一规范化提取器用量并合计各窗同口径数字。缓存读�
 Chat 只有从索引 0 连续开始的完整前缀能提前派发。迟到或稀疏时等收尾，按协议索引顺序交给同一批工具的读写屏障。
 
 外部协议给出的费用单位使用内核可公开的线协议标识，不按币种表筛选或转换大小写。App 提供的价目表与预算可用自有计费单位，比较原值。费用回执不携带路径、控制字符、凭据或任意协议正文。
+
+### 结构化问答协议
+
+通过 createRuntime 的 typeSafeAdapters 传入 TypeSafeAdapter 列表。应用在 runtime.typesafe.evaluate 的 protocol 选择实现。内置 typesafe 可被同名实现覆盖，不同协议可以同时装配。同名重复、未知协议或关闭 model-protocol 时，在出网前失败。接口只收模型、状态和问题，返回编码字节，按响应正文解码答案和可选用量。超时使用请求给定值或 config.model.timeoutMs，取消、凭据、传输、费用和观测走已有 ModelResponses 和 Host。
+
+\`\`\`ts
+const runtime = await createRuntime({ app, host, typeSafeAdapters: [survey] })
+const result = await runtime.typesafe.evaluate({
+  protocol: survey.protocol, endpoint, model, credentialRef, state, questions,
+})
+\`\`\`
+
+无 Provider token 回报时，模型单次和 Agent 对返回帧按连续的 UTF-8 字节数估算。跨帧的代理对只计一个码点。工具生成的参数进度复用同一计数，估算不替代上报。
+
+图片工具使用当前 Run 的 model.images，Runtime 显式配置优先于场景包。直接调用 runtime.images.generate 只使用 Runtime 设置。未指定 maxImages 时保留协议实际返回的全部图片，仍受响应字节、单张字节、资源及 Host 限制。
+
+改图调用在读取资源前固定表单和输入引用，取消信号保持活动。已识别图片以实际媒体类型交给协议，空白响应项不消耗张数额度。
+
+应用显式配置 maxImages 时，正整数只决定接收多少张，Infinity 保留全部，零张或无效值在发送前报 MODEL_REQUEST_INVALID。该值不改变请求张数 n。应用应按实际请求安排费用，服务方仍可能按发送的张数收费。
+
+OpenAI 图片适配器将请求张数发送为 n。Gemini generateContent 的 candidateCount 表示回复数，不能等同出图张数。内置适配器用单独的用户文本段表达显式张数和期望像素，保留原提示词，宽高比与随机种子通过 generationConfig 传入。图片数量和分辨率可能与意向有差异，按资源回执核实，SDK 不补发。参见 [GenerateContent](https://ai.google.dev/api/generate-content) 和 [Gemini 出图说明](https://ai.google.dev/gemini-api/docs/image-generation)。

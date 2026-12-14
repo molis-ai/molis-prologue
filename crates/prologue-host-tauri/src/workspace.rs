@@ -373,6 +373,10 @@ pub(crate) fn hex_digest(bytes: &[u8]) -> String {
 ///
 /// **正文不进事件也不进回执**——它经资源引用走，磁盘路径和整份 base64
 /// 都不该出现在模型看得到的地方。
+pub(crate) fn open_intake(root: &Path, path: &str) -> Result<(fs::File, u64), HostError> {
+    open_regular_file(&resolve_path(root, path, Access::Read)?)
+}
+
 pub fn read_bytes(
     root_ref: ExactRef,
     path: String,
@@ -695,7 +699,7 @@ pub fn read_text_selection(
     })
 }
 
-fn root_path(
+pub(crate) fn root_path(
     root_ref: &ExactRef,
     roots: &Mutex<HashMap<String, PathBuf>>,
 ) -> Result<PathBuf, HostError> {
@@ -949,9 +953,78 @@ fn assert_canonical_unprotected(
     assert_not_host_dir(canonical)
 }
 
+pub(crate) fn change_path(root: &Path, path: &Path) -> Option<String> {
+    let relative = path
+        .strip_prefix(root)
+        .ok()?
+        .to_str()?
+        .replace(std::path::MAIN_SEPARATOR, "/");
+    if relative.is_empty()
+        || relative.contains('\\')
+        || normalize_relative(&relative, Access::Read).ok()? != relative
+    {
+        return None;
+    }
+    let mut current = root.to_path_buf();
+    for part in relative.split('/') {
+        current.push(part);
+        if current.is_symlink() {
+            return None;
+        }
+    }
+    assert_canonical_unprotected(root, path, Access::Read).ok()?;
+    Some(relative)
+}
+
 fn resolve_path(root: &Path, relative: &str, access: Access) -> Result<PathBuf, HostError> {
     let normalized = normalize_relative(relative, access)?;
     walk_components(root, &normalized, access)
+}
+
+pub(crate) fn windows_file_segment(segment: &str) -> bool {
+    if segment.ends_with(['.', ' ']) || segment.chars().any(|c| c < ' ' || r#"<>:"|?*"#.contains(c))
+    {
+        return false;
+    }
+    let stem = segment
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_ascii_uppercase();
+    !matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) && !stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"))
+        .is_some_and(|n| n.chars().count() == 1 && "123456789¹²³".contains(n))
+}
+
+#[test]
+fn windows_workspace_names_distinguish_devices_and_real_files() {
+    for name in [
+        "a:alternate",
+        "a.",
+        "folder ",
+        "con.txt",
+        "PRN",
+        "COM3",
+        "lpt²",
+        "file?.ts",
+    ] {
+        assert!(!windows_file_segment(name), "{name}");
+    }
+    for name in [
+        "商品.txt",
+        "context",
+        "auxiliary",
+        "COM10",
+        "lpt-sample",
+        "real file",
+    ] {
+        assert!(windows_file_segment(name), "{name}");
+    }
 }
 
 fn normalize_relative(relative: &str, access: Access) -> Result<String, HostError> {
@@ -972,7 +1045,7 @@ fn normalize_relative(relative: &str, access: Access) -> Result<String, HostErro
         if segment.is_empty() || segment == "." {
             continue;
         }
-        if segment == ".." {
+        if segment == ".." || (cfg!(windows) && !windows_file_segment(segment)) {
             return Err(HostError::new(
                 "ROOT_PATH_DENIED",
                 "Path is outside the authorized root.",

@@ -44,7 +44,7 @@ export function createRunMemoryExpansion(input: {
     if (result.outcome !== "ready") return empty(receiptId, result.outcome === "skip" ? "none" : result.outcome, result.errorCode);
     const previous = admission.requests();
     const next = result.hits.map(({ entry }) => ({ ref: entry.ref, version: entry.version, readMode: "explicit" as const }));
-    const packed = await whileActive(input.binding.contextItems([...previous, ...next], input.frozen.memory.budgetChars ?? 2000), signal);
+    const packed = await whileActive(input.binding.contextItems([...previous, ...next], input.frozen.memory.budgetChars ?? Number.MAX_SAFE_INTEGER), signal);
     assertActive(signal);
     // A tighter new classification cannot silently erase already admitted payload.
     const versions = new Map(packed.map(item => [item.ref.id, item.version]));

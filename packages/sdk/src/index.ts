@@ -2,7 +2,6 @@ export { sliceLines } from "./workspace/api/index.js";
 export type { LineWindow, WorkspaceRead } from "./workspace/api/index.js";
 export { createSystemToolRunner } from "./agent/api/index.js";
 export { afterWriteCheckReceiptKey, checkAfterWriteCommand, type CheckCommand, type AfterWriteCommandCheck, type WriteCheckContext, type ResolveCheck, isAfterWriteCheckOperationKey } from "./agent/api/index.js";
-export { intoWaves } from "./tool/api/index.js";
 export {
   findDeferredTools,
   splitDeferredTools,
@@ -32,7 +31,7 @@ export {
 } from "./agent/api/index.js";
 export { createTermGuardrail, type TermGuardrailInput } from "./agent/api/index.js";
 export type { SlotImplementations, SlotInput } from "./composition/api/index.js";
-export type { PackParameterBranches, PackResolution, PackResolver, PackRoster } from "./scenario-pack/api/index.js";
+export type { PackResolution, PackResolver, PackRoster } from "./scenario-pack/api/index.js";
 export type { ImageDefaults, ImageGenerateInput, ImageReceipt, ImageSurface } from "./model/api/index.js";
 export type {
   WebSearchDefaults,
@@ -464,7 +463,6 @@ export {
   isToolAllowed,
   KNOWN_MODE_NAMES,
   leavePlan,
-  MEMORY_TASK_TEXT_MAX_CHARS,
   resolveModeLimits,
 } from "./agent/api/index.js";
 export type {
@@ -482,15 +480,9 @@ export type {
   SleepReceipt,
   TakenSteer,
 } from "./agent/api/index.js";
-export {
-  createFunctionEngine,
-  createFunctionRegistry,
-} from "./function/api/index.js";
 export type {
-  FunctionCaller,
   FunctionContract,
   FunctionContractInput,
-  FunctionEngine,
   FunctionReceipt,
   FunctionRegistry,
   FunctionRunInput,
@@ -653,20 +645,14 @@ export type {
   SubagentTracker,
 } from "./orchestration/api/index.js";
 export {
-  CODING_EXECUTORS,
-  createPackRegistry,
+  CODING_TOOLS,
   OFFICIAL_CODING_PACK,
-  RESEARCH_EXECUTORS,
+  RESEARCH_TOOLS,
   validatePack,
 } from "./scenario-pack/api/index.js";
 export type {
-  InstalledPack,
-  PackDeps,
   PackMemory,
   PackNeeds,
-  PackRegistry,
-  PackState,
-  PackTool,
   PlanningProfile,
   RosterSlot,
   ScenarioPack,
@@ -828,7 +814,7 @@ export type {
   CharacterRegistry,
   FrozenCharacter,
 } from "./character/api/index.js";
-export { createMemoryStore, DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, MEMORY_META_LIMITS, MEMORY_ROW_SHAPE, memoryKeywords } from "./memory/api/index.js";
+export { createMemoryStore, DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, MEMORY_ROW_SHAPE, memoryKeywords } from "./memory/api/index.js";
 export type {
   CandidateAddress,
   CandidateMergeTarget,
@@ -886,7 +872,6 @@ export type {
   MemoryPolicyConfig,
   MemoryStoredRow,
   MemoryMeta,
-  MemoryObjectRef,
   MemoryScope,
   MemoryStore,
   RecallHit,
@@ -895,13 +880,11 @@ export type {
   MemoryRecallReference, MemoryRecallLimits, MemoryRecallFilter, MemoryRecallCost, MemoryRecallAttempt, MemoryContextSelection,
   VectorBackend, MemoryRecaller, MemoryRecallReader, MemoryRecallerResult, MemoryRecallerUsage,
 } from "./memory/api/index.js";
-export { BUILT_IN_ARTIFACT_TYPES } from "./artifact/api/index.js";
 export type {
   Artifact,
   ArtifactRegistry,
   ArtifactState,
   ArtifactType,
-  MutationPreview,
 } from "./artifact/api/index.js";
 export { createSourceRegistry, DEFAULT_SOURCE_LIMITS } from "./source/api/index.js";
 export type {
@@ -963,10 +946,6 @@ export {
   type ParseLimits,
 } from "./resource/api/index.js";
 export { createBasicTextDocumentParser } from "./resource/api/index.js";
-export type {
-  FunctionAttempt,
-  FunctionAttemptStore,
-} from "./function/api/index.js";
 export {
   type CollectionExport,
   type ExportedRow,
@@ -1154,6 +1133,8 @@ export {
 } from "./orchestration/api/index.js";
 export { type BindingChecks } from "./character/api/index.js";
 export {
+  type MemoryScopeDecisions,
+  type ScopeSelection,
   type MemoryRowStore,
   type MemoryBusinessKey, type MemoryAppendInput, type MemoryKeyCreateInput, type MemoryKeyReplaceInput,
   type MemoryManagementFilter, type MemoryPageQuery, type MemoryPage, type MemoryScanCost,
@@ -1260,7 +1241,7 @@ export {
 
 export type { InterruptedRun, RunRecoveryOperation, RunRecoveryView, SessionRecoveryReport, UnreadableRunView } from "./session/api/index.js";
 
-export type { TypeSafeInput, TypeSafeSurface } from "./model/api/index.js";
+export type { TypeSafeAdapter, TypeSafeInput, TypeSafeOutcome, TypeSafeRequest, TypeSafeSurface } from "./model/api/index.js";
 
 export type { AgentRunGrants } from "./agent/api/index.js";
 

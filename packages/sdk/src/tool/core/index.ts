@@ -1,17 +1,17 @@
 export { fetchWebPage } from "./web-page.js";
 export { type ToolObservationScope, confirmOnDelivery, forPendingReply, readDeliveryOf, withStoredText, withObservationSources, observationSourcesOf, withContextText, contextTextOf } from "./invoke.js";
-export { intoWaves, windowPictureMediaType, type WindowPictureMediaType } from "./invoke.js";
+export { windowPictureMediaType, type WindowPictureMediaType } from "./invoke.js";
 export { toolTimeoutReason } from "./invoke-timers.js";
-export { type StepOutput, receiptText, isUnknownWriteError, rethrowStepInterruption, runWithStepReceipts } from "./step-failure.js";
+export { type StepOutput, isUnknownWriteError } from "./step-failure.js";
+export { runToolSequence } from "./step-sequence.js";
 export { runsConcurrently, toolPoolWidth } from "./concurrency.js";
 export { clipHeadTail } from "./head-tail.js";
 export {
   createToolCatalog,
   DEFAULT_SURFACE_TOOL_LIMITS,
   DEFAULT_TOOL_LIMITS,
+  assertDynamicNames,
   overlayFrozenToolCatalog,
-  scopeFrozenToolCatalog,
-  type FrozenToolView,
   validateDynamicToolRegistrations,
   type FrozenToolCatalog,
   type ToolCatalog,

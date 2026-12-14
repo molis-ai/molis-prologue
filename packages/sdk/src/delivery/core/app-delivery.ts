@@ -142,8 +142,8 @@ export function createAppDelivery(input: {
       const letter = box.mailbox.get(key);
       checkRecipient(recipient, letter);
       const current = await authorize(letter);
-      if (!await box.current(key)) return undefined;
       const at = await now();
+      if (!await box.current(key)) return undefined;
       current();
       return box.receivable(key, at);
     },

@@ -2,7 +2,6 @@ import { testNodeHost } from "./support/node-host.js";
 import { describe, expect, it } from "vitest";
 import {
   createRuntime,
-  type PrologueError,
 } from "../src/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -12,8 +11,7 @@ const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 describe("真实 Node Host 的握手与时钟", () => {
   it("能力表诚实：有的报 present，没有的报 absent", async () => {
     const runtime = await createRuntime({ app: APP, host: testNodeHost() });
-    // 没有 OS 级隔离——这是真的没有，而且我们不会假称有。
-    expect(runtime.capabilities.sandbox).toBe("absent");
+    expect(["present", "absent"]).toContain(runtime.capabilities.sandbox);
     // 落盘、写文件、跑命令现在都真的有了：能力表跟着实现走，不是写死的。
     for (const capability of ["storage", "workspace.write", "workspace.command"] as const) {
       expect(runtime.capabilities[capability], capability).toBe("present");
@@ -23,15 +21,17 @@ describe("真实 Node Host 的握手与时钟", () => {
     await runtime.shutdown();
   });
 
-  it("要沙箱就创建失败——这台 Host 真的没有 OS 隔离", async () => {
-    let error: PrologueError | undefined;
-    try {
-      await createRuntime({ app: APP, host: testNodeHost(), require: ["sandbox"] });
-    } catch (caught) {
-      error = caught as PrologueError;
+  it("硬要求跟随本机探测，缺失放行不能伪造隔离能力", async () => {
+    const host = testNodeHost({ sandboxUnavailable: "user-approved" });
+    const actual = (await host.handshake({ app: APP })).manifest.capabilities.sandbox;
+    const opening = createRuntime({ app: APP, host, require: ["sandbox"] });
+    if (actual === "present") {
+      const runtime = await opening;
+      expect(runtime.capabilityReport.effective).toContain("sandbox");
+      await runtime.shutdown();
+    } else {
+      await expect(opening).rejects.toMatchObject({ code: "HOST_CAPABILITY_MISSING", safeMessage: expect.stringContaining("sandbox is absent") });
     }
-    expect(error?.code).toBe("HOST_CAPABILITY_MISSING");
-    expect(error?.safeMessage).toContain("sandbox is absent");
   });
 
   it("单调钟真的在走，且不是墙钟的复制品", async () => {

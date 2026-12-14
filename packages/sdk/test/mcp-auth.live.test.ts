@@ -3,7 +3,7 @@ import { networkInterfaces } from "node:os";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNodeHost, createNodeMcpAuthPort, type NodeMcpAuthOptions } from "../src/node.js";
 import { randomToken, sha256Base64Url } from "../src/mcp/plugin/oauth-node.js";
 import { createRuntime, readCallback, type PrologueError, type Runtime } from "../src/index.js";
@@ -20,23 +20,27 @@ let exchanges: string[];
 let reply: Record<string, unknown>;
 /** 令牌端点隔多久才答。超时那一条把它拉长。 */
 let delayMs: number;
+let responseGate: Promise<void> | undefined;
 
 beforeEach(async () => {
   store = mkdtempSync(join(tmpdir(), "auth-store-"));
   exchanges = [];
   delayMs = 20;
+  responseGate = undefined;
   reply = { access_token: "at-1", refresh_token: "rt-1", expires_in: 3600 };
   authServer = createServer((request, response) => {
     let body = "";
     request.on("data", (chunk) => {
       body += chunk;
     });
-    request.on("end", () => {
+    request.on("end", async () => {
+      const responseBody = reply;
       exchanges.push(body);
+      await responseGate;
       setTimeout(() => {
         response
           .writeHead(200, { "content-type": "application/json" })
-          .end(JSON.stringify(reply));
+          .end(JSON.stringify(responseBody));
       }, delayMs);
     });
   });
@@ -45,30 +49,21 @@ beforeEach(async () => {
   tokenEndpoint = `http://127.0.0.1:${typeof address === "object" && address !== null ? address.port : 0}/token`;
 });
 afterEach(async () => {
+  authServer.closeAllConnections();
   await new Promise<void>((resolve) => authServer.close(() => resolve()));
   rmSync(store, { recursive: true, force: true });
 });
 
-const ready = (): Promise<Runtime> =>
-  createRuntime({ app: APP, host: createNodeHost({ storageRoot: store }), preset: "local-agent" });
+const hosts = new WeakMap<Runtime, ReturnType<typeof createNodeHost>>();
+async function ready(): Promise<Runtime> {
+  const host = createNodeHost({ storageRoot: store });
+  const runtime = await createRuntime({ app: APP, host, preset: "local-agent" });
+  hosts.set(runtime, host);
+  return runtime;
+}
 
-/**
- * 接的是**这个 Runtime 自己的**凭证面。
- *
- * 另起一个 Host 指向同一个存储根不行：钥匙串是按 Host 实例握的手，
- * 两个实例各存各的，查回来会是 `missing`——而那看起来像「令牌没写
- * 进去」，其实是查错了地方。
- */
 function portFor(runtime: Runtime, options?: NodeMcpAuthOptions) {
-  return createNodeMcpAuthPort(
-    {
-      writeCredential: (input) => runtime.credentials.write(input),
-      replaceCredential: (input) => runtime.credentials.replace(input),
-      deleteCredential: ({ ref }) => runtime.credentials.destroy(ref),
-    },
-    () => 1_700_000_000_000,
-    options,
-  );
+  return createNodeMcpAuthPort(hosts.get(runtime)!, () => 1_700_000_000_000, options);
 }
 
 /** 演一次浏览器回调：往那个回环端口投一记 GET。 */
@@ -487,6 +482,138 @@ describe("刷新单飞", () => {
     });
     return { auth, holding };
   }
+
+  it("reopens only the original connection and rotates the encrypted pair across Host instances", async () => {
+    const first = await ready();
+    const { holding } = await loggedIn(first);
+    const options = { connectionId: "remote", tokenEndpoint, clientId: "prologue", ref: holding.ref };
+    await first.shutdown();
+    await hosts.get(first)!.closeStorage();
+    const otherHost = createNodeHost({ storageRoot: store });
+    const other = await createRuntime({ app: { ...APP, appId: "separate.app" }, host: otherHost });
+    expect(await other.credentials.list()).toEqual([]);
+    await other.shutdown();
+    await otherHost.closeStorage();
+    const second = await ready();
+    try {
+      const fresh = createMcpAuthStore(portFor(second));
+      const list = await second.credentials.list();
+      expect(list).toEqual([{ label: "mcp-oauth:remote", ref: holding.ref, version: 1, state: "ready" }]);
+      for (const mismatch of [{ tokenEndpoint: tokenEndpoint + "/other" }, { clientId: "different" }, { connectionId: "other" }]) {
+        await expect(fresh.refresh({ ...options, ...mismatch })).rejects.toMatchObject({ code: "MCP_AUTH_FAILED" });
+      }
+      expect(exchanges).toHaveLength(1);
+      reply = { access_token: "new-access", refresh_token: "new-refresh" };
+      expect((await fresh.refresh(options)).ref).toEqual(holding.ref);
+      expect(new URLSearchParams(exchanges[1]).get("refresh_token")).toBe("rt-1");
+    } finally { await second.shutdown(); await hosts.get(second)!.closeStorage(); }
+    const last = await ready();
+    try {
+      const current = createMcpAuthStore(portFor(last));
+      reply = { access_token: "last-access" };
+      await current.refresh(options);
+      await current.refresh(options);
+      for (const body of exchanges.slice(2)) expect(new URLSearchParams(body).get("refresh_token")).toBe("new-refresh");
+      await current.logout("remote", holding.ref);
+      await current.logout("remote", holding.ref);
+      await expect(current.refresh(options)).rejects.toMatchObject({ code: "MCP_AUTH_FAILED" });
+      expect(await last.credentials.list()).toEqual([]);
+      expect(exchanges).toHaveLength(4);
+    } finally { await last.shutdown(); await hosts.get(last)!.closeStorage(); }
+  });
+
+  it("re-authorizes the saved reference directly after restart", async () => {
+    const first = await ready();
+    const { holding } = await loggedIn(first);
+    await first.shutdown(); await hosts.get(first)!.closeStorage();
+    const second = await ready();
+    try {
+      const reopened = createMcpAuthStore(portFor(second));
+      const next = await reopened.authorize({ request: requestOn("http://127.0.0.1:0/cb"), tokenEndpoint,
+        previousRef: holding.ref, open: loopbackBrowser().open });
+      expect(next.ref).toEqual(holding.ref);
+      await reopened.logout("remote");
+      expect(await second.credentials.list()).toEqual([]);
+    } finally { await second.shutdown(); await hosts.get(second)!.closeStorage(); }
+  });
+
+  it("an older reauthorization cannot replace the winning token after it returns", async () => {
+    const runtime = await ready();
+    let release!: () => void;
+    try {
+      const { auth } = await loggedIn(runtime);
+      const login = () => auth.authorize({ request: requestOn("http://127.0.0.1:0/cb"),
+        tokenEndpoint, open: loopbackBrowser().open });
+      responseGate = new Promise(resolve => { release = resolve; });
+      reply = { access_token: "late-access", refresh_token: "late-refresh" };
+      const delayed = login();
+      await vi.waitFor(() => expect(exchanges).toHaveLength(2));
+      responseGate = undefined;
+      reply = { access_token: "won", refresh_token: "winner" };
+      await login();
+      release();
+      await expect(delayed).rejects.toBeDefined();
+      await auth.refresh({ connectionId: "remote", tokenEndpoint, clientId: "prologue" });
+      expect(new URLSearchParams(exchanges.at(-1)).get("refresh_token")).toBe("winner");
+    } finally { release?.(); await runtime.shutdown(); await hosts.get(runtime)!.closeStorage(); }
+  });
+
+  it("requires application identity before exchanging into a persistent credential store", async () => {
+    const host = createNodeHost({ storageRoot: store });
+    const port = createNodeMcpAuthPort(host, Date.now);
+    const input = { tokenEndpoint, label: "mcp-oauth:remote", clientId: "prologue", code: "a",
+      codeVerifier: "x".repeat(48), redirectUri: "http://127.0.0.1:6234/cb" };
+    try {
+      await expect(port.exchangeToken(input)).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
+      expect(exchanges).toEqual([]);
+      await host.handshake({ app: APP });
+      const result = await port.exchangeToken(input);
+      expect((await host.listCredentials())[0]?.ref).toEqual(result.ref);
+    } finally { await host.closeStorage(); }
+  });
+
+  it("re-authorizes one pair and never leaves the previous refresh material live", async () => {
+    const runtime = await ready();
+    try {
+      const { auth, holding } = await loggedIn(runtime);
+      reply = { access_token: "replaced-access", refresh_token: "replaced-refresh" };
+      const next = await auth.authorize({ request: requestOn("http://127.0.0.1:0/cb"), tokenEndpoint,
+        open: loopbackBrowser().open });
+      expect(next.ref).toEqual(holding.ref);
+      expect(await runtime.credentials.list()).toHaveLength(1);
+      await auth.refresh({ connectionId: "remote", tokenEndpoint, clientId: "prologue" });
+      expect(new URLSearchParams(exchanges.at(-1)).get("refresh_token")).toBe("replaced-refresh");
+      await auth.logout("remote");
+      expect(await runtime.credentials.list()).toEqual([]);
+    } finally { await runtime.shutdown(); await hosts.get(runtime)!.closeStorage(); }
+  });
+
+  it("a competing Host cannot rotate twice or revive a pair after logout", async () => {
+    const first = await ready(), second = await ready();
+    const { auth, holding } = await loggedIn(first);
+    const options = { connectionId: "remote", tokenEndpoint, clientId: "prologue", ref: holding.ref };
+    let release!: () => void;
+    responseGate = new Promise(resolve => { release = resolve; });
+    const rotating = auth.refresh(options);
+    const outcome = expect(rotating).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+    try {
+      await vi.waitFor(() => expect(exchanges).toHaveLength(2));
+      const competing = createMcpAuthStore(portFor(second));
+      await expect(competing.refresh(options)).rejects.toMatchObject({ code: "MCP_AUTH_FAILED" });
+      expect(exchanges).toHaveLength(2);
+      await competing.logout("remote", holding.ref);
+      release();
+      await outcome;
+      expect(await first.credentials.list()).toEqual([]);
+      expect(await second.credentials.list()).toEqual([]);
+      await expect(auth.refresh(options)).rejects.toMatchObject({ code: "MCP_AUTH_FAILED" });
+      expect(exchanges).toHaveLength(2);
+    } finally {
+      release();
+      await first.shutdown(); await second.shutdown();
+      await hosts.get(first)!.closeStorage(); await hosts.get(second)!.closeStorage();
+    }
+  });
 
   it("**并发的几笔刷新只真刷一次**", async () => {
     /*

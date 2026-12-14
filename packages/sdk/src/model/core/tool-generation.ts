@@ -1,3 +1,4 @@
+import { Utf8ByteCounter } from "./usage.js";
 import { redactPublicText } from "../../kernel/core/index.js";
 import { isModelEvent } from "./event-validation.js";
 import { UNKNOWN_FRAME_LIMIT, type ModelEvent, type ToolCall } from "./types.js";
@@ -7,12 +8,9 @@ type Identity = { readonly name: string; readonly id: string };
 interface Draft {
   readonly index: number;
   readonly tool: Identity;
-  bytes: number;
-  highSurrogate: string;
+  readonly size: Utf8ByteCounter;
   next: number;
 }
-
-const utf8 = new TextEncoder();
 
 // Only a leaf or an executable name can be previewed. Never expose command arguments,
 // directory names, incomplete escapes or other JSON fields.
@@ -40,7 +38,7 @@ export function createToolGeneration(emit: (event: ModelEvent) => void) {
   function publish(draft: Draft, phase: Generation["phase"], call?: ToolCall): void {
     const id = call?.id ?? draft.tool.id;
     const target = call && targetOf(call.input);
-    emit({ type: "tool-generation", phase, index: draft.index, bytes: draft.bytes,
+    emit({ type: "tool-generation", phase, index: draft.index, bytes: draft.size.bytes,
       name: draft.tool.name,
       ...(id && { callId: id }), ...(target && { target }) });
   }
@@ -49,20 +47,15 @@ export function createToolGeneration(emit: (event: ModelEvent) => void) {
     let draft = active.get(tool);
     const start = draft === undefined;
     if (!draft) {
-      draft = { tool, index: nextIndex++, bytes: 0, highSurrogate: "", next: 1 };
+      draft = { tool, index: nextIndex++, size: new Utf8ByteCounter(), next: 1 };
       active.set(tool, draft);
     }
     // The adapter has already matched any final snapshot against the streamed JSON.
-    if (complete && (draft.bytes || draft.highSurrogate)) return;
-    if (piece) {
-      const next = draft.highSurrogate + piece;
-      const last = next.charCodeAt(next.length - 1);
-      draft.highSurrogate = last >= 0xd800 && last <= 0xdbff ? next.slice(-1) : "";
-      draft.bytes += utf8.encode(draft.highSurrogate ? next.slice(0, -1) : next).length;
-    }
-    if (start || draft.bytes >= draft.next) {
+    if (complete && draft.size.bytes) return;
+    draft.size.push(piece);
+    if (start || draft.size.bytes >= draft.next) {
       publish(draft, start ? "started" : "receiving");
-      draft.next = Math.max(1, draft.bytes * 2);
+      draft.next = Math.max(1, draft.size.bytes * 2);
     }
   }
   function ready(tool: Identity, call: ToolCall): void {

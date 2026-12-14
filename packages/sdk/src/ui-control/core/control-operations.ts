@@ -1,5 +1,5 @@
 import { alwaysDenies, assertScope, isUncertainPolicyCommit, stricter, tightening, type EffectKind, type EffectOrigin, type PolicyOutcome } from "../../effect-policy/core/index.js";
-import { createPrologueError, mintRef } from "../../kernel/core/index.js";
+import { createPrologueError, operationDigest, mintRef } from "../../kernel/core/index.js";
 import {
   actPicture, assertActionShape, assessmentOf, createSurfaceRefusal, DEFAULT_UI_LIMITS,
   kindOf, labelOf, readinessOf, redactSurfaceError, sameIdentity, surfaceRefusalOf,
@@ -413,7 +413,7 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
   assertCurrent(seen.target, seen.epoch);
   const label = labelOf(safeAction);
   const fallbackScope = safeAction.what === "app" ? safeAction.app : seen.scope;
-  const fingerprint = `ui:${seen.observation.ref.id}:${label}${safeAction.what === "text" ? `:${safeAction.body.id}` : ""}`;
+  const fingerprint = "ui:" + await operationDigest([seen.observation.ref, safeAction]);
   const kind = assessed.irreversible ? "destructive" : kindOf(safeAction);
   const summary = assessed.irreversible
     ? `On this ${seen.target.surface.kind}: ${label}. IRREVERSIBLE${assessed.why === undefined ? "" : ` (${assessed.why})`}: this cannot be undone.`

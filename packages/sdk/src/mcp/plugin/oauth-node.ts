@@ -31,23 +31,18 @@ import { postOAuthFormViaHost } from "./http.js";
  * 而域代码不该把 Node 内建模块带进 WebView 那份包里。
  */
 
-/** 这一层要 Host 的哪两件事。**只要凭证那两个方法。** */
-export interface McpOAuthCredentialPort {
-  writeCredential(input: {
-    readonly label: string;
-    readonly secret: { plaintext: Uint8Array };
-  }): Promise<{ readonly ref: ExactRef<"credential">; readonly version: number }>;
-  replaceCredential(input: {
-    readonly ref: ExactRef<"credential">;
-    readonly secret: { plaintext: Uint8Array };
-    readonly expectedVersion?: number;
-  }): Promise<{ readonly ref: ExactRef<"credential">; readonly version: number }>;
-  deleteCredential(input: {
-    readonly ref: ExactRef<"credential">;
-  }): Promise<{ readonly ref: ExactRef<"credential">; readonly destroyed: true }>;
+type Tokens = { readonly access: string; readonly refresh?: string };
+interface Client { readonly tokenEndpoint: string; readonly clientId: string; }
+type Ref = ExactRef<"credential">;
+
+/** Host-private capability. The public Node entry supplies it from the same Host instance. */
+interface CredentialPairs {
+  prepare(label: string, previous?: Ref): Promise<(pair: Client & Tokens) => Promise<Ref>>;
+  rotate(ref: Ref, input: Client & { readonly connectionId?: string },
+    request: (token: string, refused: () => void) => Promise<Tokens>): Promise<void>;
+  destroy(ref: Ref): Promise<void>;
 }
 
-/** 随机串。**32 字节**——短了上面那两条防护会悄悄失效。 */
 export function randomToken(): string {
   return randomBytes(32).toString("base64url");
 }
@@ -107,7 +102,7 @@ async function listenLoopbackCallback(input: {
     for (const [key, value] of here.searchParams) {
       query[key] = value;
     }
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(DONE_PAGE);
+    response.writeHead(200, { connection: "close", "content-type": "text/html; charset=utf-8" }).end(DONE_PAGE);
     finish(() => resolveCallback(Object.freeze(query)));
   });
 
@@ -445,6 +440,7 @@ export async function postOAuthForm(
   timeoutMs: number,
   resolveHost: OAuthHostResolver = defaultResolveHost,
   options: PostOAuthFormOptions = {},
+  refused?: () => void,
 ): Promise<TokenReply> {
   let status: number;
   let bodyText: string;
@@ -517,6 +513,7 @@ export async function postOAuthForm(
     );
   }
   if (typeof parsed.error === "string") {
+    refused?.();
     const safeError = redactPublicText(parsed.error).slice(0, 120);
     const safeDesc =
       typeof parsed.error_description === "string"
@@ -544,45 +541,11 @@ const postForm = (
   options: PostOAuthFormOptions,
 ): Promise<TokenReply> => postOAuthForm(endpoint, form, timeoutMs, defaultResolveHost, options);
 
-/**
- * 令牌写进凭证入口，**明文当场清零**。
- *
- * 那串字节在这个函数里活了两行：编码进来、递给 Host、清零。它不返回，
- * 也不落进任何一个能被别处读到的地方。
- *
- * 清零看着像和 Host 那边重复了（`writeCredential` 自己也 `zeroize`
- * 同一个缓冲区），但**它盖的是另一段**：Host 在取字节之前还会校验
- * 标签，那一步抛出来的话，`takeSecretBytes` 根本没跑过，于是那串明文
- * 会留在我们手里这个缓冲区里。这个 `finally` 收的就是那一种。
- */
-async function stow(
-  credentials: McpOAuthCredentialPort,
-  /**
-   * 现在几点。**走 Port,不直取系统时钟。**
-   *
-   * 过期时刻要能被拨快——一个直取墙上时钟的实现，「令牌过期之后会
-   * 怎样」只能靠等。
-   */
-  now: () => number,
-  reply: TokenReply,
-  where:
-    | { readonly kind: "new"; readonly label: string }
-    | { readonly kind: "replace"; readonly ref: ExactRef<"credential"> },
-): Promise<{ readonly ref: ExactRef<"credential">; readonly expiresAtMs: number | undefined }> {
-  const bytes = new TextEncoder().encode(reply.access_token as string);
-  try {
-    const written =
-      where.kind === "new"
-        ? await credentials.writeCredential({ label: where.label, secret: { plaintext: bytes } })
-        : await credentials.replaceCredential({ ref: where.ref, secret: { plaintext: bytes } });
-    const seconds = typeof reply.expires_in === "number" ? reply.expires_in : undefined;
-    return {
-      ref: written.ref,
-      expiresAtMs: seconds === undefined ? undefined : now() + seconds * 1000,
-    };
-  } finally {
-    bytes.fill(0);
-  }
+function tokens(reply: TokenReply): Tokens {
+  return {
+    access: reply.access_token as string,
+    ...(typeof reply.refresh_token === "string" && reply.refresh_token ? { refresh: reply.refresh_token } : {}),
+  };
 }
 
 /** Node OAuth 口可调的那几样。 */
@@ -606,19 +569,10 @@ export interface NodeMcpAuthOptions {
   readonly loopback?: boolean;
 }
 
-/**
- * 造一个真的 OAuth 口。
- *
- * `refreshTokens` 是这一层自己记的**刷新令牌**表——它和访问令牌一样
- * 不该出这一层，所以它不进 `McpAuthPort` 的任何一个返回值。
- */
-export function createNodeMcpAuthPort(
-  credentials: McpOAuthCredentialPort,
-  /** 现在几点。**装配根把 Host 时钟接进来**——这一层不摸墙上时钟。 */
-  now: () => number,
-  options: NodeMcpAuthOptions = {},
+export function nodeMcpAuth(
+  pairs: CredentialPairs, now: () => number, options: NodeMcpAuthOptions = {},
 ): McpAuthPort {
-  const refreshTokens = new Map<string, string>();
+  const expires = (reply: TokenReply) => typeof reply.expires_in === "number" ? now() + reply.expires_in * 1000 : undefined;
   const timeoutMs = options.requestTimeoutMs ?? DEFAULT_TOKEN_REQUEST_TIMEOUT_MS;
   const networkOptions: PostOAuthFormOptions = {
     ...(options.host === undefined ? {} : { host: options.host }),
@@ -639,7 +593,8 @@ export function createNodeMcpAuthPort(
     randomToken,
     sha256Base64Url,
 
-    async exchangeToken({ tokenEndpoint, clientId, code, codeVerifier, redirectUri, label }) {
+    async exchangeToken({ tokenEndpoint, clientId, code, codeVerifier, redirectUri, label, previousRef }) {
+      const save = await pairs.prepare(label, previousRef);
       const reply = await postForm(tokenEndpoint, withSecret(tokenEndpoint, clientId, {
         grant_type: "authorization_code",
         client_id: clientId,
@@ -647,40 +602,28 @@ export function createNodeMcpAuthPort(
         code_verifier: codeVerifier,
         redirect_uri: redirectUri,
       }), timeoutMs, networkOptions);
-      const written = await stow(credentials, now, reply, { kind: "new", label });
-      if (typeof reply.refresh_token === "string") {
-        refreshTokens.set(written.ref.id, reply.refresh_token);
-      }
-      return written;
+      const ref = await save({ tokenEndpoint, clientId, ...tokens(reply) });
+      return { ref, expiresAtMs: expires(reply) };
     },
 
-    async refreshToken({ tokenEndpoint, clientId, ref }) {
-      const token = refreshTokens.get(ref.id);
-      if (token === undefined) {
-        throw createPrologueError(
-          "MCP_AUTH_FAILED",
-          "That connection has no refresh token; the person has to authorize it again.",
-        );
-      }
-      const reply = await postForm(tokenEndpoint, withSecret(tokenEndpoint, clientId, {
-        grant_type: "refresh_token",
-        client_id: clientId,
-        refresh_token: token,
-      }), timeoutMs, networkOptions);
-      // **按引用换掉同一把**，不是再写一把新的。
-      const written = await stow(credentials, now, reply, { kind: "replace", ref });
-      if (typeof reply.refresh_token === "string") {
-        // 轮换过的刷新令牌要顶掉旧的：旧那张多半已经作废了。
-        refreshTokens.set(written.ref.id, reply.refresh_token);
-      }
-      return written;
+    async refreshToken({ ref, ...client }) {
+      const { tokenEndpoint, clientId } = client;
+      let expiresAtMs: number | undefined;
+      await pairs.rotate(ref, client, async (token, refused) => {
+        const reply = await postOAuthForm(tokenEndpoint, withSecret(tokenEndpoint, clientId, {
+          grant_type: "refresh_token",
+          client_id: clientId,
+          refresh_token: token,
+        }), timeoutMs, defaultResolveHost, networkOptions, refused);
+        expiresAtMs = expires(reply);
+        return tokens(reply);
+      });
+      return { ref, expiresAtMs };
     },
 
     async destroy(ref) {
-      const proof = await credentials.deleteCredential({ ref });
-      // **刷新令牌一起没。** 留着它等于登出之后还能换一张新的访问令牌。
-      refreshTokens.delete(ref.id);
-      return { destroyed: proof.destroyed };
+      await pairs.destroy(ref);
+      return { destroyed: true };
     },
   };
 }

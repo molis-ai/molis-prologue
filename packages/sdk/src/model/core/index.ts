@@ -79,6 +79,7 @@ export {
   MAX_USAGE_ENTRIES,
   type UsageEntry,
   dispatchedUsage,
+  Utf8ByteCounter,
   UsageSum,
   settledUsage,
   CostSum,

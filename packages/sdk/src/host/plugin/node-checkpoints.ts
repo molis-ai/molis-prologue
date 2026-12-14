@@ -10,13 +10,11 @@
 import {
   closeSync,
   constants as fsConstants,
-  existsSync,
   fstatSync,
   lstatSync,
   mkdirSync,
   openSync,
   readdirSync,
-  readFileSync,
   readSync,
   realpathSync,
   rmSync,
@@ -84,133 +82,108 @@ interface Checkpoint {
   readonly takenAtMs: number;
 }
 
+interface IndexedCheckpoint extends Omit<Checkpoint, "before"> {
+  readonly paths: readonly string[];
+  readonly sequence: number;
+}
+
 export class NodeCheckpoints {
-  private readonly checkpoints = new Map<string, Checkpoint>();
-  /**
-   * 检查点索引落在哪。**重启之后还在**——不落盘的话，「上次那笔写入
-   * 对应哪个检查点」在重启后就永远答不上来，而那正是人最想回退的时候。
-   *
-   * 存的是**应用前的内容本身**，不是一个引用：回退要靠它把文件写回去，
-   * 而那份内容此刻已经不在盘上任何地方了。
-   */
-  private checkpointDir: string | undefined;
+  private readonly checkpoints = new Map<string, IndexedCheckpoint>();
+  private sequence = 0;
+  private loaded = false;
 
   constructor(
     private readonly resolve: (rootId: string, relativePath: string) => string,
-    checkpointDir?: string,
-  ) {
-    this.checkpointDir = checkpointDir;
-    this.hydrate();
+    private readonly checkpointDir: string,
+  ) {}
+
+  // 预览和回退只需要一条，不让正文和目录元数据同寿命。
+  private read(id: string): (Checkpoint & { sequence: number }) | undefined {
+    if (!/^cp-[a-zA-Z0-9_-]+$/.test(id)) return undefined;
+    try {
+      const file = inspectRegularBytes(join(this.checkpointDir, id + ".json"));
+      if (!file.exists) return undefined;
+      const held = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(file.bytes)) as {
+        id?: unknown;
+        directoryIdentity?: unknown;
+        sessionId?: unknown;
+        runId?: unknown;
+        takenAtMs?: unknown;
+        sequence?: unknown;
+        before?: unknown;
+      };
+      if (held.id !== id || !Array.isArray(held.before) || !held.before.length
+        || typeof held.sequence !== "number" || !Number.isSafeInteger(held.sequence) || held.sequence < 1
+        || typeof held.directoryIdentity !== "string" || !held.directoryIdentity
+        || (held.sessionId !== undefined && typeof held.sessionId !== "string")
+        || (held.runId !== undefined && typeof held.runId !== "string")) return undefined;
+      const before = new Map<string, BeforeSnapshot | undefined>();
+      for (const row of held.before) {
+        if (!Array.isArray(row) || typeof row[0] !== "string" || !row[0] || row.length !== 2 || before.has(row[0])) return undefined;
+        const value: unknown = row[1];
+        if (value === null) before.set(row[0], undefined);
+        else if (typeof value === "string") before.set(row[0], value);
+        else if (typeof value === "object" && "base64" in value && typeof value.base64 === "string") {
+          decodeBase64(value.base64);
+          before.set(row[0], { base64: value.base64 });
+        } else return undefined;
+      }
+      return {
+        id, directoryIdentity: held.directoryIdentity, before, sequence: held.sequence,
+        sessionId: held.sessionId, runId: held.runId,
+        takenAtMs: typeof held.takenAtMs === "number" ? held.takenAtMs : 0,
+      };
+    } catch {
+      return undefined;
+    }
   }
 
-  /** 重启后把索引读回来。读不动的那一份跳过——**不因为一份坏了就全丢**。 */
-  private hydrate(): void {
-    const dir = this.checkpointDir;
-    if (dir === undefined || !existsSync(dir)) {
-      return;
-    }
-    for (const name of readdirSync(dir)) {
-      if (!name.endsWith(".json")) {
-        continue;
+  private index({ before, ...fields }: Checkpoint, sequence: number): void {
+    this.checkpoints.set(fields.id, { ...fields, sequence, paths: [...before.keys()] });
+  }
+
+  loadIndex(): void {
+    if (this.loaded) return;
+    let names: string[];
+    try {
+      names = readdirSync(this.checkpointDir);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        throw createPrologueError("PATCH_APPLY_FAILED", "The checkpoint directory could not be read.");
       }
-      try {
-        const held = JSON.parse(readFileSync(join(dir, name), "utf8")) as {
-          id?: unknown;
-          directoryIdentity?: unknown;
-          sessionId?: unknown;
-          runId?: unknown;
-          takenAtMs?: unknown;
-          before?: unknown;
-        };
-        if (typeof held.id !== "string" || held.id.length < 1 || !Array.isArray(held.before)) {
-          continue;
-        }
-        const before = new Map<string, BeforeSnapshot | undefined>();
-        let malformed = false;
-        for (const row of held.before) {
-          // 只有明确的 `null` 表示当时不存在，字符串是原文，`{ base64 }` 是原字节。
-          // 缺第二项或其他类型都让整份记录不可用，不把坏值当成缺失。
-          if (!Array.isArray(row) || typeof row[0] !== "string" || row.length < 2) {
-            malformed = true;
-            break;
-          }
-          const value = row[1];
-          if (value === null) {
-            before.set(row[0], undefined);
-          } else if (typeof value === "string") {
-            before.set(row[0], value);
-          } else if (
-            typeof value === "object" &&
-            value !== null &&
-            typeof (value as { base64?: unknown }).base64 === "string"
-          ) {
-            const rawBase64 = (value as { base64: string }).base64;
-            try {
-              decodeBase64(rawBase64);
-            } catch {
-              malformed = true;
-              break;
-            }
-            before.set(row[0], { base64: rawBase64 });
-          } else {
-            malformed = true;
-            break;
-          }
-        }
-        if (malformed) {
-          continue;
-        }
-        this.checkpoints.set(held.id, {
-          id: held.id,
-          // 旧记录没有身份：留下文件，但不匹配任何当前授权。
-          directoryIdentity:
-            typeof held.directoryIdentity === "string" && held.directoryIdentity.length > 0
-              ? held.directoryIdentity
-              : undefined,
-          sessionId: typeof held.sessionId === "string" ? held.sessionId : undefined,
-          runId: typeof held.runId === "string" ? held.runId : undefined,
-          takenAtMs: typeof held.takenAtMs === "number" ? held.takenAtMs : 0,
-          before,
-        });
-      } catch {
-        // 这一份读不动。跳过，不让它把别的也带走。
-      }
+      names = [];
     }
+    for (const name of names) {
+      if (!name.endsWith(".json")) continue;
+      const held = this.read(name.slice(0, -5));
+      if (!held) continue;
+      this.sequence = Math.max(this.sequence, held.sequence);
+      this.index(held, held.sequence);
+    }
+    this.loaded = true;
   }
 
   remember(checkpoint: Checkpoint): void {
-    const dir = this.checkpointDir;
-    if (dir !== undefined) {
-      try {
-        mkdirSync(dir, { recursive: true });
-        writeFileSync(
-          join(dir, `${checkpoint.id}.json`),
-          JSON.stringify({
-            id: checkpoint.id,
-            directoryIdentity: checkpoint.directoryIdentity,
-            sessionId: checkpoint.sessionId,
-            runId: checkpoint.runId,
-            takenAtMs: checkpoint.takenAtMs,
-            // `undefined` 在 JSON 里会整个消失，所以当时不存在的记成 `null`
-            // ——两者的区别正是「回退＝删掉」和「回退＝写回去」。
-            before: [...checkpoint.before].map(([path, snap]) => [path, snap ?? null]),
-          }),
-          "utf8",
-        );
-      } catch {
-        throw createPrologueError("PATCH_APPLY_FAILED", "The checkpoint could not be written to disk.");
-      }
+    try {
+      this.loadIndex();
+      const sequence = this.sequence + 1;
+      if (!Number.isSafeInteger(sequence)) throw new RangeError();
+      mkdirSync(this.checkpointDir, { recursive: true });
+      writeFileSync(join(this.checkpointDir, checkpoint.id + ".json"), JSON.stringify({
+        ...checkpoint, sequence,
+        before: [...checkpoint.before].map(([path, snap]) => [path, snap ?? null]),
+      }), { encoding: "utf8", flag: "wx" });
+      this.sequence = sequence;
+      this.index(checkpoint, sequence);
+    } catch {
+      throw createPrologueError("PATCH_APPLY_FAILED", "The checkpoint could not be written to disk.");
     }
-    this.checkpoints.set(checkpoint.id, checkpoint);
   }
 
   /** 写入/重命名/删除失败时撤掉刚刚预记的检查点，避免在内存和磁盘留下幽灵检查点。 */
   forget(checkpointId: string): void {
     this.checkpoints.delete(checkpointId);
     const dir = this.checkpointDir;
-    if (dir === undefined) {
-      return;
-    }
     try {
       rmSync(join(dir, `${checkpointId}.json`), { force: true });
     } catch {
@@ -225,22 +198,23 @@ export class NodeCheckpoints {
 
   /** 按 id 取一份检查点。归属（目录身份、Session）由调用方核。 */
   get(checkpointId: string): Checkpoint | undefined {
-    return this.checkpoints.get(checkpointId);
+    return this.read(checkpointId);
   }
 
   async listCheckpoints(rootId: string, sessionId?: string): Promise<CheckpointSummary[]> {
     const identity = this.identityFor(rootId);
+    this.loadIndex();
     return [...this.checkpoints.values()]
       .filter((one) => one.directoryIdentity === identity)
       .filter((one) => sessionId === undefined || one.sessionId === sessionId)
       // **早的在前**，见合同。倒着排的话，一次要回好几个检查点的回退
       // 会按相反的顺序落盘，最后停在中间某一版上。
-      .sort((left, right) => left.takenAtMs - right.takenAtMs)
+      .sort((left, right) => left.sequence - right.sequence)
       .map((one) => ({
         checkpointId: one.id,
         sessionId: one.sessionId,
         runId: one.runId,
-        paths: [...one.before.keys()],
+        paths: [...one.paths],
         takenAtMs: one.takenAtMs,
       }));
   }
@@ -255,7 +229,7 @@ export class NodeCheckpoints {
     } = {},
   ): Promise<RewindPreview> {
     const identity = this.identityFor(rootId);
-    const held = this.checkpoints.get(checkpointId);
+    const held = this.get(checkpointId);
     if (held === undefined || held.directoryIdentity !== identity) {
       throw createPrologueError(
         "CHECKPOINT_NOT_FOUND",

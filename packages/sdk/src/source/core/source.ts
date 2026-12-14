@@ -88,8 +88,7 @@ export interface SourceLimits {
 /** 摄入时同时读几份文件的缺省值。 */
 export const DEFAULT_SOURCE_INGEST_PARALLEL = 4;
 
-const DEFAULT_INDEX_SIZE = 5000;
-export const DEFAULT_SOURCE_LIMITS: SourceLimits = { maxChunkChars: 4000, maxChunks: DEFAULT_INDEX_SIZE, maxDirectories: DEFAULT_INDEX_SIZE, maxParallelReads: DEFAULT_SOURCE_INGEST_PARALLEL, maxMountedHits: 3 };
+export const DEFAULT_SOURCE_LIMITS: SourceLimits = { maxChunkChars: 4000, maxChunks: Infinity, maxDirectories: Infinity, maxParallelReads: DEFAULT_SOURCE_INGEST_PARALLEL, maxMountedHits: 3 };
 
 export interface SourceRegistry {
   register(input: SourceInput): Source;
@@ -118,6 +117,8 @@ export interface SourceRegistry {
   search(input: {
     readonly ref: ExactRef<"source">;
     readonly query: string;
+    /** Filter within the ready revision. Ties follow index order. */
+    readonly chunkIds?: readonly string[];
     readonly limit?: number;
     readonly cursor?: string;
   }): SearchResult;
@@ -158,7 +159,8 @@ export interface SourceRegistry {
 
 interface Revision {
   readonly revision: number;
-  readonly chunks: Map<string, Chunk>;
+  readonly chunks: Map<string, number>;
+  readonly ordered: Chunk[];
   readonly quarantined: { id: string; why: string }[];
   ready: boolean;
 }
@@ -166,6 +168,7 @@ interface Revision {
 interface Held {
   readonly input: SourceInput;
   readonly ref: ExactRef<"source">;
+  clearing?: Promise<void>;
   revisions: Map<number, Revision>;
   readyRevision: number | undefined;
   nextRevision: number;
@@ -337,7 +340,7 @@ export function createSourceOwner(purgeChunks?: (ref: ExactRef<"source">) => Pro
 
       const revision: Revision = {
         revision: entry.nextRevision,
-        chunks: new Map(),
+        chunks: new Map(), ordered: [],
         quarantined: [],
         ready: false,
       };
@@ -362,7 +365,8 @@ export function createSourceOwner(purgeChunks?: (ref: ExactRef<"source">) => Pro
           revision.quarantined.push({ id: chunk.id, why: "duplicate chunk id" });
           continue;
         }
-        revision.chunks.set(chunk.id, Object.freeze({ ...chunk }));
+        revision.chunks.set(chunk.id, revision.ordered.length);
+        revision.ordered.push(Object.freeze({ ...chunk }));
       }
 
       /*
@@ -382,7 +386,7 @@ export function createSourceOwner(purgeChunks?: (ref: ExactRef<"source">) => Pro
       return {
         sourceRef: entry.ref,
         revision: revision.revision,
-        chunks: [...revision.chunks.values()],
+        chunks: [...revision.ordered],
         quarantined: [...revision.quarantined],
         ready: revision.ready,
         ...(truncated ? { truncated: true } : {}),
@@ -415,7 +419,8 @@ export function createSourceOwner(purgeChunks?: (ref: ExactRef<"source">) => Pro
       const revision = entry.revisions.get(entry.readyRevision) as Revision;
 
       // 游标绑查询和版本。**漂移则重开**——不把两版的结果混成一页。
-      const stamp = JSON.stringify([entry.ref.id, entry.ref.revision, entry.readyRevision, request.query]);
+      const stamp = JSON.stringify([entry.ref.id, entry.ref.revision, entry.readyRevision, request.query,
+        ...(request.chunkIds === undefined ? [] : [request.chunkIds])]);
       let from = 0;
       if (request.cursor !== undefined) {
         const at = request.cursor.lastIndexOf("#");
@@ -446,7 +451,16 @@ export function createSourceOwner(purgeChunks?: (ref: ExactRef<"source">) => Pro
       const limit = pageSize(request.limit);
       const all: SearchHit[] = [];
       let perfect = 0;
-      for (const chunk of revision.chunks.values()) {
+      let candidates = revision.ordered;
+      if (request.chunkIds !== undefined) {
+        const positions = new Set<number>();
+        for (const id of request.chunkIds) {
+          const index = revision.chunks.get(id);
+          if (index !== undefined) positions.add(index);
+        }
+        candidates = [...positions].sort((a, b) => a - b).map(index => revision.ordered[index]!);
+      }
+      for (const chunk of candidates) {
         const score = scoreOf(chunk.text, terms);
         if (!score) continue;
         if (score === 1) perfect++;
@@ -499,9 +513,18 @@ export function createSourceOwner(purgeChunks?: (ref: ExactRef<"source">) => Pro
       // **按密钥作废**那一步在存储那一侧；这里先把块从内存里清掉。
       for (const revision of entry.revisions.values()) {
         revision.chunks.clear();
+        revision.ordered.length = 0;
       }
-      held.delete(ref.id);
-      await purgeChunks?.(ref);
+      if (!purgeChunks) {
+        held.delete(entry.ref.id);
+        return;
+      }
+      // Keep registration reserved until the store confirms. A failed cleanup stays revoked and can be retried.
+      entry.clearing ??= Promise.resolve()
+        .then(() => purgeChunks(entry.ref))
+        .then(() => { held.delete(entry.ref.id); })
+        .finally(() => { delete entry.clearing; });
+      await entry.clearing;
     },
 
     assertCitationUsable(citation): void {

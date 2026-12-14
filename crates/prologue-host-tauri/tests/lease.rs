@@ -1,9 +1,13 @@
 //! 真实两个进程争同一份租约。子进程走生产 `LeaseStore`，不是另一套实现。
 
 use std::cell::Cell;
-use std::fs::{self, OpenOptions};
+use std::fs;
+#[cfg(unix)]
+use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+#[cfg(unix)]
+use std::process::Child;
+use std::process::{Command, Stdio};
 use std::sync::mpsc::sync_channel;
 use std::thread;
 use std::time::Duration;
@@ -393,8 +397,10 @@ fn opaque_names_stay_distinct_across_unicode_and_case() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 struct Reap(Option<Child>);
 
+#[cfg(unix)]
 impl Drop for Reap {
     fn drop(&mut self) {
         if let Some(mut child) = self.0.take() {
@@ -414,6 +420,7 @@ fn wait_exists(path: &Path) -> bool {
     false
 }
 
+#[cfg(unix)]
 fn existing_guard(dir: &Path) -> PathBuf {
     let mut guards: Vec<PathBuf> = fs::read_dir(dir)
         .expect("list")

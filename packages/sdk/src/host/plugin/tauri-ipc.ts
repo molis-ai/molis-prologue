@@ -47,6 +47,9 @@ const NETWORK_ERROR_CODES: ReadonlySet<string> = new Set(["MODEL_HTTP_ERROR", "M
  */
 export function hostError(raw: unknown): PrologueError {
   const base = errorFromUnknown(raw);
+  if (base.code === "STORAGE_ENCRYPTION_UNAVAILABLE" && typeof raw === "object" && raw !== null &&
+      "bodyRejected" in raw && raw.bodyRejected === true)
+    return createPrologueError(base.code, base.safeMessage, { bodyRejected: true });
   if (base === raw || typeof raw !== "object" || raw === null || !NETWORK_ERROR_CODES.has(base.code)) return base;
   const held = raw as { status?: unknown; providerReason?: unknown; retryable?: unknown };
   const detail = {

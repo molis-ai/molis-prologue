@@ -1,8 +1,8 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import type { McpConnection, McpListName } from "./connection.js";
+import type { McpConnection, McpListName, McpToolSpec } from "./connection.js";
 import type { McpRequestControl } from "./lifecycle.js";
 import {
-  getPromptRequest,
+  getPromptRequest, listToolsRequest, readToolList,
   listPromptsRequest,
   listResourcesRequest,
   readPromptList,
@@ -248,23 +248,16 @@ export interface McpRequester {
     build: (id: number) => JsonRpcRequest,
     control?: McpRequestControl,
   ): Promise<Readonly<Record<string, unknown>>>;
-  /** 一张清单最多拉几页（服务器配置 `maxListPages`，已夹紧）。不给用 `DEFAULT_MCP_LIST_MAX_PAGES`。 */
+  /** 一张清单最多拉几页（服务器配置 `maxListPages`）。不给用 `DEFAULT_MCP_LIST_MAX_PAGES`。 */
   readonly maxListPages?: number;
 }
 
-/**
- * 一张清单（资源 / 提示）缺省最多拉几页，以及 App 能配到的上限。
- *
- * **这是 DoS 地板，不是业务限额**：一个永远给新游标的服务端不能把内存撑爆、把连接或刷新拖住。
- * 拉到上限就停，结果标 `truncated`，不悄悄当成拉完了。
- */
-export const DEFAULT_MCP_LIST_MAX_PAGES = 100;
-const MCP_LIST_MAX_PAGES_CEILING = 10_000;
+/** Only the application sets the finite budget. A server cannot extend it with new cursors. */
+export const DEFAULT_MCP_LIST_MAX_PAGES = Infinity;
 
-/** 服务器配置里的 `maxListPages` 夹紧到 1..10 000；不给或不是数就用缺省。 */
 export function clampListPages(value: number | undefined): number {
-  if (value === undefined || !Number.isFinite(value)) return DEFAULT_MCP_LIST_MAX_PAGES;
-  return Math.min(MCP_LIST_MAX_PAGES_CEILING, Math.max(1, Math.floor(value)));
+  if (value === undefined || !Number.isSafeInteger(Math.floor(value))) return DEFAULT_MCP_LIST_MAX_PAGES;
+  return Math.max(1, Math.floor(value));
 }
 
 /**
@@ -288,16 +281,27 @@ async function allPages<T>(
   let cursor: string | undefined;
   for (let pages = 1; ; pages += 1) {
     const page = await fetchPage(cursor);
-    items.push(...page.items);
+    for (const item of page.items) items.push(item);
     dropped += page.dropped;
     const next = page.nextCursor;
     const done = next === undefined || seen.has(next) || page.items.length + page.dropped === 0;
     if (done || pages >= maxPages) {
-      return { items: Object.freeze(items), dropped, truncated: !done };
+      return { items: Object.freeze(items), dropped, truncated: next !== undefined };
     }
     seen.add(next);
     cursor = next;
   }
+}
+
+export async function listToolsOn(
+  session: McpRequester, capabilities: McpCapabilities, trust: boolean, control?: McpRequestControl,
+): Promise<{ readonly tools: readonly McpToolSpec[]; readonly toolsTruncated?: boolean }> {
+  if (capabilities.tools === false) return { tools: Object.freeze([]) };
+  const all = await allPages(session.maxListPages ?? DEFAULT_MCP_LIST_MAX_PAGES, async cursor => {
+    const page = readToolList(await session.request(id => listToolsRequest(id, cursor), control), trust);
+    return { items: page.tools, dropped: page.dropped, nextCursor: page.nextCursor };
+  });
+  return { tools: all.items, ...(all.truncated && { toolsTruncated: true }) };
 }
 
 /**
@@ -368,7 +372,7 @@ export async function getPromptOn(
  * `readMcpPrompt` 给，后者还会按对方声明的参数表校验。
  */
 export async function listDeclared(input: {
-  readonly session: McpRequester;
+  readonly session: McpRequester & { readonly toolsTruncated?: boolean };
   readonly capabilities: McpCapabilities;
   readonly control?: McpRequestControl;
 }): Promise<{
@@ -384,6 +388,7 @@ export async function listDeclared(input: {
     ? await listPromptsOn(input.session, input.control)
     : undefined;
   const truncated: McpListName[] = [
+    ...(input.session.toolsTruncated ? (["tools"] as const) : []),
     ...(resources?.truncated === true ? (["resources"] as const) : []),
     ...(prompts?.truncated === true ? (["prompts"] as const) : []),
   ];

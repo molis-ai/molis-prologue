@@ -5,11 +5,12 @@
  * 一律留下，`$HOME` 下的工具链、根里的 `.venv/bin` 不因为根恰好包着它们就被抹掉。拼出来的 `PATH` 用 `env` 看；
  * 子进程环境里的变量名单（注入类、密钥类拦下，研发普通变量放行）也在这里看。
  */
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { constants } from "node:buffer";
+import { windowsFileSegment } from "../src/host/core/workspace-path.js";
 import { commandObservation } from "../src/agent/core/command-outcome.js";
 import { createNodeHost } from "../src/node.js";
 import { createRuntime, type PrologueHost } from "../src/index.js";
@@ -266,4 +267,141 @@ describe("Node Host：前台命令的收口与输出", () => {
     expect(receipt.stdout).toMatch(/…\[\d+ bytes of output omitted\]…/);
     expect(receipt.stdout).not.toContain("\uFFFD");
   });
+});
+
+describe.runIf(process.platform === "darwin" || process.platform === "linux")("系统级工作区隔离", () => {
+  it("三种命令共享真实读写范围，已选缺失放行也不关闭隔离", async ({skip}) => {
+    const work = join(project, "allowed");
+    mkdirSync(work);
+    writeFileSync(join(work, "note"), "local");
+    writeFileSync(join(project, "other"), "outside");
+    const host = createNodeHost({ storageRoot: store, sandboxUnavailable: "user-approved" });
+    const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" } });
+    try {
+      if (runtime.capabilities.sandbox === "absent" && process.platform === "linux"
+          && !process.env.PROLOGUE_REQUIRE_LINUX_SANDBOX) skip();
+      expect(runtime.capabilities.sandbox).toBe("present");
+      mkdirSync(join(work,"nested"));
+      writeFileSync(join(work,"nested",".env"), "private");
+      const root = await runtime.workspace.authorize({ path: work });
+      const program = `
+        const fs = require('node:fs');
+        const read = file => {try {return fs.readFileSync(file, 'utf8')} catch {return null}};
+        const write = file => {try {fs.writeFileSync(file,'ok');return true} catch {return false}};
+        console.log(JSON.stringify([read('note'),write('result'),read('../other'),write('../unwanted'), read('nested/.env') || null,
+          process.platform !== 'linux' || /^Seccomp:\\s+2$/m.test(read('/proc/self/status'))]));
+      `;
+      const command = { rootRef: root.ref, executable: "node", argv: ["-e", program], cwd: ".", envAllowlist: ["PATH"], timeoutMs: 10_000 };
+      const first = await host.runCommand(command);
+      expect(JSON.parse(first.stdout)).toEqual(["local", true, null, false, null, true]);
+      expect(readFileSync(join(work, "result"),"utf8")).toBe("ok");
+      const bg = await host.startBackgroundCommand(command);
+      expect(JSON.parse((await host.waitBackgroundCommand(bg.commandId)).stdout)).toEqual(["local", true, null, false, null, true]);
+      const interactive = await host.openInteractive(command);
+      const read = await host.readInteractive({ sessionId: interactive.sessionId, cursor: 0, waitMs: 5000 });
+      expect(JSON.parse(read.stdout)).toEqual(["local", true, null, false, null, true]);
+      await host.closeInteractive(interactive.sessionId);
+      expect(() => readFileSync(join(project, "unwanted"))).toThrow();
+      const extra = await host.runCommand({ ...command, grants: { paths: [{path: join(project, "other"), access: "read"}] } });
+      expect(JSON.parse(extra.stdout)).toEqual(["local", true, "outside", false, null, true]);
+    } finally { await runtime.shutdown(); }
+  });
+});
+
+it("两个 PATH 入口复用一个脚本时保留各自的调用名称", async () => {
+  const { host, rootRef } = await ready();
+  const bin = join(project, "bin");
+  const script = join(bin, "multi");
+  writeFileSync(script, '#!/bin/sh\necho "${0##*/}"\n');
+  chmodSync(script, 0o755);
+  process.env.PATH = bin;
+  for (const alias of ["format-one", "format-two"]) {
+    symlinkSync("multi", join(bin, alias));
+    const result = await host.runCommand(request(rootRef, alias));
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(result.stdout.trim()).toBe(alias);
+  }
+});
+
+describe.runIf(process.platform === "linux")("Linux 原生派出", () => {
+  it.for(["run", "background", "interactive"] as const)("准备中取消 %s，零写入且下次仍可用", async (mode, { skip }) => {
+    const {host, rootRef} = await ready();
+    if ((await host.handshake({app: APP})).manifest.capabilities.sandbox !== "present") skip();
+    const id = "preparing";
+    const plan = {...request(rootRef,"node"),commandId:id,argv:["-e","require('fs').writeFileSync('unwanted','late')"]};
+    const started = mode === "run" ? host.runCommand(plan)
+      : mode === "interactive" ? host.openInteractive(plan) : host.startBackgroundCommand(plan);
+    const rejected = expect(started).rejects.toMatchObject({code:"CANCELLED"});
+    expect(await host.cancelCommand(id)).toBe(true);
+    await rejected;
+    expect(await host.cancelCommand(id)).toBe(false);
+    expect(() => readFileSync(join(project,"unwanted"))).toThrow();
+    expect((await host.runCommand({...plan,argv:["-e","console.log('next')"]})).stdout.trim()).toBe("next");
+  });
+});
+
+describe.runIf(process.platform !== "win32")("父进程先退出时，同一命令仍可停", () => {
+  it.each(["foreground", "background", "interactive"] as const)("终止 %s 的同组工作并保留真实终态", async mode => {
+    const { host, rootRef } = await ready();
+    const pidNamespace = process.platform === "linux" && (await host.handshake({app:APP})).manifest.capabilities.sandbox === "present";
+    const script = [
+      "const fs = require('node:fs')",
+      "fs.writeFileSync('running',String(process.pid))",
+      "process.send('started')",
+      "setTimeout(()=>fs.writeFileSync('late','bad'),550)",
+      "setTimeout(()=>process.exit(0),800)",
+    ].join(";");
+    const req = {...request(rootRef,"node"),commandId:"cancel-after-leader",argv:["-e",
+      "const child=require('node:child_process').spawn(process.execPath,['-e',"+JSON.stringify(script)+"],{stdio:['ignore','inherit','inherit','ipc']});child.once('message',()=>process.exit(0));"]};
+    const foreground = mode==="foreground" ? host.runCommand(req) : undefined;
+    if (mode==="background") await host.startBackgroundCommand(req);
+    if (mode==="interactive") await host.openInteractive(req);
+    await vi.waitFor(()=>expect(readFileSync(join(project, "running"),"utf8")).toMatch(/^[0-9]+$/),{timeout:4000,interval:10});
+    if (pidNamespace) {
+      // Bubblewrap reaps the entire PID namespace on leader exit. Check that
+      // the child really ran, the namespace is gone and no late write survives.
+      if (mode === "interactive") {
+        const output = await host.readInteractive({sessionId:req.commandId, cursor:0, waitMs:4000});
+        expect(output).toMatchObject({done:true,exitCode:0});
+        await host.closeInteractive(req.commandId);
+      } else {
+        expect(await (foreground ?? host.waitBackgroundCommand(req.commandId))).toMatchObject({cancelled:false,exitCode:0});
+      }
+      expect(await host.cancelCommand(req.commandId)).toBe(false);
+    } else if(mode==="interactive"){
+      await host.closeInteractive(req.commandId);
+    }else{
+      expect(await host.cancelCommand(req.commandId)).toBe(true);
+      const receipt=await (foreground ?? host.waitBackgroundCommand(req.commandId));
+      expect(receipt.cancelled).toBe(true);
+      expect(receipt.exitCode).toBeUndefined();
+    }
+    await new Promise(resolve=>setTimeout(resolve,650));
+    expect(()=>readFileSync(join(project,"late"))).toThrow();
+    expect(await host.cancelCommand(req.commandId)).toBe(false);
+  });
+});
+
+it("Windows 路径区分普通文件名、设备、流和不稳定的后缀", () => {
+  for (const name of ["a:alternate", "a.", "folder ", "con.txt", "PRN", "COM3", "lpt²", "file?.ts"]) {
+    expect(windowsFileSegment(name)).toBe(false);
+  }
+  for (const name of ["商品.txt", "context", "auxiliary", "COM10", "lpt-sample", "real file"]) {
+    expect(windowsFileSegment(name)).toBe(true);
+  }
+});
+
+it("第一帧进度回调取消已启动的前台命令，回执保持取消且没有迟到写入",async()=>{
+  const {host,rootRef}=await ready();
+  const commandId="stop-on-start";
+  let stopping:Promise<boolean>|undefined;
+  const result=await host.runCommand({...request(rootRef,"node"), commandId,
+    argv:["-e","setTimeout(()=>require('node:fs').writeFileSync('late','bad'),250)"]},
+    frame=>{if(frame.bytes===0) stopping??=host.cancelCommand(commandId);});
+  expect(await stopping).toBe(true);
+  expect(result.cancelled).toBe(true);
+  expect(result.exitCode).toBeUndefined();
+  await new Promise(r=>setTimeout(r,300));
+  expect(()=>readFileSync(join(project,"late"))).toThrow();
+  expect(await host.cancelCommand(commandId)).toBe(false);
 });

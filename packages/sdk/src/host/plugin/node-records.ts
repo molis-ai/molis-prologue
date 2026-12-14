@@ -4,6 +4,11 @@ import { join } from "node:path";
 import { createPrologueError, isPrologueError, type PrologueError } from "../../kernel/core/index.js";
 import { isPlainRecord } from "../core/storage-contract.js";
 
+// SQLite returns a fresh blob per row. The Host reads it without a second byte copy.
+function blobView(bytes: Uint8Array): Buffer {
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+}
+
 /**
  * 库里的记录形状。App 看不到这个，它是 Host 的内部事实。
  * 和原生 Host 那张表同名同列，但加密正文的形状不同（这里 `tag` 单独存，原生把它接在 `body` 尾部）——
@@ -169,7 +174,7 @@ export class NodeRecords {
     this.open();
     let held: unknown;
     try { held = this.statements.get.get(kind, id)?.envelope; } catch (error) { throw storageFailure(error, "read"); }
-    return held instanceof Uint8Array ? Buffer.from(held) : undefined;
+    return held instanceof Uint8Array ? blobView(held) : undefined;
   }
 
   capture(kind: string, ids: readonly string[]): readonly (Buffer | undefined)[] {
@@ -193,7 +198,7 @@ export class NodeRecords {
       throw storageFailure(error, "read");
     }
     const kept = rows.slice(0, limit);
-    return { ids: kept.map(row => String(row.id)), bytes: kept.map(row => Buffer.from(row.envelope as Uint8Array)), more: rows.length > limit };
+    return { ids: kept.map(row => String(row.id)), bytes: kept.map(row => blobView(row.envelope as Uint8Array)), more: rows.length > limit };
   }
 
   /** Whether any stored record carries an encrypted body — a key that never sealed anything may be replaced. */

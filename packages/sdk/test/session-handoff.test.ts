@@ -86,7 +86,7 @@ it("别人给我的格挂了只结束步骤的等待，仍挡住交接。归档�
       note: "start", atMs: 1, to: "running" });
   }
   const arm = (session: typeof a.ref) => runtime.waits.arm({ session, reason: "pending result", by: "app",
-    arrangement: { scope: { board: board.ref.id, node: "owned", generation: 1 }, mode: "all", until: "success",
+    arrangement: { scope: { kind: "board-step" as const, board: board.ref.id, node: "owned", generation: 1 }, mode: "all", until: "success",
       onFailure: "block", onEarlyContinue: "keep", on: [{ kind: "node", board: board.ref.id, node: "waited" }],
       autoContinue: false, afterwards: "end-step" },
   });

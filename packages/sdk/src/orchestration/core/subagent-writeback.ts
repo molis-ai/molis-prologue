@@ -53,8 +53,9 @@ export function createSubagentWriteback(deps: SubagentWritebackDeps): SubagentWr
     const held = delivery.get(envelope.ref);
     if (held.state !== "accepted") return;
     await deps.acceptInjection(held.ref);
-    if (delivery.get(held.ref).state === "accepted") delivery.complete(held.ref, now);
-    await delivery.flush();
+    if (delivery.get(held.ref).state === "accepted") {
+      await delivery.commit(() => delivery.complete(held.ref, now));
+    }
   };
   const post = async ({ key, text: body, from, attachments }: ReturnType<typeof subagentResultMaterial>): Promise<void> => {
     try {

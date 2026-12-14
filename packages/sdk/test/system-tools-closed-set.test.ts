@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   collectRun,
   createIgnoreRules,
-  SYSTEM_TOOL_NAMES,
   type PrologueError,
 } from "../src/index.js";
 import {
@@ -94,14 +93,24 @@ describe("闭集里每个名字都有人干活", () => {
     });
     const names = runtime.systemTools.map((one) => one.name);
     // 一个都不许少——从清单消失就等于假装它从来没有过。
-    expect(names).toEqual([...SYSTEM_TOOL_NAMES]);
+    const declared = [
+      "list", "search", "read", "read-image", "write", "edit", "apply_patch", "run-command", "fetch-page",
+      "ask-user", "dispatch-subagent", "await-subagents", "steer-subagent", "invoke-skill", "run-script", "hand-off",
+      "session-list", "session-create", "session-fork", "session-send", "session-wait", "session-archive", "session-inject",
+      "update-todo", "leave-plan", "board-plan", "board-read", "board-revise", "board-open", "board-report", "board-wait",
+      "surface-list", "surface-observe", "surface-act", "generate-image", "web-search", "speak", "transcribe", "find-tools", "find-skills", "read-skill",
+      "start-command", "command-output", "command-input", "command-stop", "await-commands", "list-mcp-resources",
+      "read-mcp-resource", "read-resource", "grep-resource", "context-remaining", "sleep",
+    ];
+    expect(names.sort()).toEqual(declared.sort());
     expect(runtime.systemTools.every((one) => one.unavailableBecause !== undefined || one.available)).toBe(
       true,
     );
     // 而且不可用的说得出为什么。
     const off = runtime.systemTools.filter((one) => !one.available);
-    expect(off.length).toBeGreaterThan(0);
+    expect(off.map(one => one.name)).toEqual(expect.arrayContaining(["write", "run-command", "read"]));
     expect(off.every((one) => (one.unavailableBecause ?? "").length > 0)).toBe(true);
+    await runtime.shutdown();
   });
 });
 

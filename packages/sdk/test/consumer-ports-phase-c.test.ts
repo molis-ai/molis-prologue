@@ -1,5 +1,5 @@
 import { hostRows, openForInspection } from "./support/storage-inspection.js";
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -308,31 +308,37 @@ describe("Port 1b: beforeCommandDispatch on NodeHost", () => {
     ).rejects.toMatchObject({ code: "COMMAND_DENIED" });
 
     // Pre-spawn cancel during async beforeCommandDispatch aborts cleanly without spawning.
-    let releaseGate: (() => void) | undefined;
-    let enteredGate: (() => void) | undefined;
-    const gateReady = new Promise<void>((resolve) => { enteredGate = resolve; });
+    const gate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    let guards = 0;
     const cancelHost = createNodeHost({
       storageRoot: makeTempDir("phase-c-cmd-cancel-"),
       async beforeCommandDispatch() {
-        enteredGate?.();
-        await new Promise<void>((resolve) => { releaseGate = resolve; });
+        if (++guards !== 1) return;
+        entered.resolve();
+        await gate.promise;
       },
     });
     await cancelHost.declareSandbox({ posture: "workspace-write" });
     const cancelGrant = await cancelHost.authorizeRoot({ path: project });
-    const runPromise = cancelHost.runCommand({
-      commandId: "cancel-before-spawn",
-      rootRef: cancelGrant.ref,
-      executable: "node",
-      argv: ["-e", "process.stdout.write('never')"],
-      cwd: ".",
-      envAllowlist: ["PATH"],
-      timeoutMs: 5_000,
-    });
-    await gateReady;
-    await cancelHost.cancelCommand("cancel-before-spawn");
-    releaseGate?.();
-    await expect(runPromise).rejects.toMatchObject({ code: "CANCELLED" });
+    const command = {
+      commandId: "cancel-before-spawn", rootRef: cancelGrant.ref, executable: "node",
+      cwd: ".", envAllowlist: ["PATH"], timeoutMs: 5_000,
+    };
+    const first = cancelHost.runCommand({ ...command, argv: ["-e", "require('node:fs').writeFileSync('late','old')"] });
+    await entered.promise;
+    expect(await cancelHost.cancelCommand(command.commandId)).toBe(true);
+    const cancelled = await Promise.race([
+      first.then(() => "ran", (error: { code: string }) => error.code),
+      new Promise<string>((resolve) => setImmediate(() => resolve("pending"))),
+    ]);
+    const replacement = cancelHost.runCommand({ ...command, argv: ["-e", "process.stdout.write('fresh')"] });
+    gate.reject(new Error("late refusal"));
+    const result = await replacement.catch(() => undefined);
+    expect(cancelled).toBe("CANCELLED");
+    expect(result?.stdout).toBe("fresh");
+    expect(guards).toBe(2);
+    expect(existsSync(join(project, "late"))).toBe(false);
   });
 });
 
@@ -545,6 +551,7 @@ describe("Port 1c: McpRequestGuard on HTTP and stdio MCP transports", () => {
 
   it("stdio: gates tools/call with structured metadata, emits onDispatched, and surfaces EFFECT_RECONCILE_REQUIRED without killing the shared pipe", async () => {
     const project = makeTempDir("phase-c-mcps-proj-");
+    copyFileSync(STDIO_SERVER, join(project, "server.mjs"));
     const store = makeTempDir("phase-c-mcps-store-");
     const runtime = await openForInspection({
       app: APP,
@@ -603,7 +610,7 @@ describe("Port 1c: McpRequestGuard on HTTP and stdio MCP transports", () => {
       spec: {
         rootRef: grant.ref,
         executable: "node",
-        argv: [STDIO_SERVER],
+        argv: ["server.mjs"],
         requestTimeoutMs: 8_000,
         guard,
       },

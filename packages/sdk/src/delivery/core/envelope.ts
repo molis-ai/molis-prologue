@@ -107,6 +107,8 @@ export interface EnvelopeDetail {
 }
 
 export interface Envelope {
+  /** Terminal content was released at the application's request. Identity and state still apply. */
+  readonly payloadReleased?: true;
   readonly ref: ExactRef<"envelope">;
   readonly to: ExactRef<"session">;
   readonly from: ExactRef<"session">;
@@ -139,15 +141,15 @@ export interface EnvelopeRowStore {
   put(input: {
     readonly scope: { readonly kind: "global" };
     readonly id: string;
-    readonly version: number;
     readonly shape: number;
     readonly assertCurrent?: () => void;
     readonly value: StoredEnvelope;
   }): Promise<unknown>;
-  list(scope: { readonly kind: "global" }): Promise<readonly { readonly value: StoredEnvelope }[]>;
+  list(scope: { readonly kind: "global" }, onUnreadable?: () => void): Promise<readonly { readonly value: StoredEnvelope }[]>;
 }
 
 export interface StoredEnvelope {
+  readonly payloadReleased?: true;
   readonly id: string;
   readonly input: EnvelopeInput;
   readonly body: string;
@@ -184,6 +186,10 @@ export interface DeliveryLimits {
   readonly maxAttachments?: number;
   /** Independent of the agent body limit, including when lower. */
   readonly maxPeopleBodyChars?: number;
+  /** Optional retention of completed message payloads at flush. Zero retains only identity and routing facts. */
+  readonly maxTerminalCount?: number;
+  /** UTF-8 bytes of terminal content, independent of admission and on-disk representation. */
+  readonly maxTerminalBytes?: number;
 }
 
 export const DEFAULT_DELIVERY_LIMITS: DeliveryLimits = {
@@ -247,7 +253,7 @@ export interface DeliveryBox {
   /** Hear of every send and state change. Returns a way to stop. */
   subscribe(listener: (event: EnvelopeEvent) => void): () => void;
   /** Read back what was kept. Before any send. */
-  hydrate(): Promise<void>;
+  hydrate(onUnreadable?: () => void): Promise<void>;
   /** Wait until every change so far is kept; a write that failed is thrown here. */
   flush(): Promise<void>;
 }
@@ -265,6 +271,7 @@ export function waitNoticeSource(box: DeliveryBox, id: string): WaitNoticeSource
 
 interface Held {
   readonly ref: ExactRef<"envelope">;
+  readonly payloadReleased?: true;
   readonly input: EnvelopeInput & { readonly waitNotice?: WaitNoticeSource };
   readonly body: string;
   readonly hops: number;
@@ -337,16 +344,68 @@ interface DeliveryBoxDeps {
 
 /** Hydration retains accepted facts; a new sending limit cannot invalidate an old receipt. */
 function restoredEnvelope(value: StoredEnvelope): Held {
+  validateExactRef(value.input.from, "session");
+  validateExactRef(value.input.to, "session");
   return { ref: mintRef("envelope", value.id), input: { ...value.input,
     ...(value.input.attachments ? { attachments: checkAttachments(value.input.attachments) } : {}) }, body: value.body, hops: value.hops,
     expiresAtMs: value.expiresAtMs, sentAtMs: value.sentAtMs ?? 0, state: value.state, lateReplies: [...value.lateReplies],
     history: (value.history ?? []).map(one => ({ ...one, ...(one.attachments ? { attachments: checkAttachments(one.attachments) } : {}) })),
     ...(value.lateAnswer && { lateAnswer: true as const }),
+    ...(value.payloadReleased && { payloadReleased: true as const }),
     contentDigest: value.contentDigest ?? contentDigestOf(value.input) };
+}
+
+function releasePayload(entry: Held): Held {
+  const { by: _by, attachments, ...routing } = entry.input;
+  const handles = attachments?.map(({ kind, id, version }) =>
+    Object.freeze({ kind, id, ...(version !== undefined && { version }) }));
+  return { ...entry, input: { ...routing, body: "", ...(handles && { attachments: handles }) },
+    payloadReleased: true, body: "", history: [], lateReplies: [] };
+}
+
+/** No index or byte measurement on the default path. Never drop the receipt needed for a retry or reply. */
+function terminalRetention(limits: DeliveryLimits) {
+  const { maxTerminalCount: count, maxTerminalBytes: bytes } = limits;
+  if (count === undefined && bytes === undefined) return;
+  for (const choice of [count, bytes]) {
+    if (choice !== undefined && !(Number.isSafeInteger(choice) && choice >= 0)) {
+      return; // An invalid cleanup preference must never remove history or prevent startup.
+    }
+  }
+  const index = new Map<string, { at: number; bytes: number }>();
+  const encoder = bytes === undefined ? undefined : new TextEncoder();
+  return {
+    remember(entry: Held) {
+      if (!TERMINAL.includes(entry.state)) return;
+      const id = entry.ref.id;
+      if (entry.payloadReleased && !entry.history.length && !entry.lateReplies.length) {
+        index.delete(id);
+        return;
+      }
+      const at = entry.history.find(row => TERMINAL.includes(row.state))?.atMs ?? entry.sentAtMs;
+      const size = encoder?.encode(JSON.stringify([entry.body, entry.input.by,
+        entry.input.attachments?.map(one => [one.title, one.summary]), entry.history, entry.lateReplies])).byteLength ?? 0;
+      index.set(id, { at, bytes: size });
+    },
+    select(records: ReadonlyMap<string, Held>): Held[] {
+      if (bytes === undefined && index.size <= count!) return [];
+      let remaining = bytes ?? Infinity, slots = count ?? Infinity;
+      const release: Held[] = [];
+      for (const [id, size] of [...index].reverse().sort((a, b) => b[1].at - a[1].at)) {
+        const entry = records.get(id)!;
+        const parent = entry.input.inReplyTo && records.get(entry.input.inReplyTo.id);
+        if (entry.input.kind === "reply" && entry.input.inReplyTo && !entry.lateAnswer && (!parent || !TERMINAL.includes(parent.state))) continue;
+        if (entry.payloadReleased || !slots || size.bytes > remaining) release.push(entry);
+        else { slots--; remaining -= size.bytes; }
+      }
+      return release;
+    },
+  };
 }
 
 export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
   const limits = input.limits ?? DEFAULT_DELIVERY_LIMITS;
+  const retention = terminalRetention(limits);
   const held = new Map<string, Held>();
   const byKey = new Map<string, string>();
   const subscribers = new Set<(event: EnvelopeEvent) => void>();
@@ -376,6 +435,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
   const accepted = new Map<string, Set<string>>();
   const replies = new Map<string, Set<string>>();
   const remember = (entry: Held) => {
+    retention?.remember(entry);
     persisted.set(entry.ref.id, entry);
     if (entry.input.kind === "inject") {
       const recipient = entry.input.to.id;
@@ -409,6 +469,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
     from: { ...entry.input.from },
     kind: entry.input.kind,
     body: entry.body,
+    ...(entry.payloadReleased && { payloadReleased: true as const }),
     refs: (entry.input.refs ?? []).map(ref => ({ ...ref })),
     state,
     hops: entry.hops,
@@ -451,9 +512,11 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
         `That session already has ${already} envelopes open, at the fan-out limit of ${limits.maxFanOut}.`);
     }
   };
-  const keep = (entry: Held, sent = false, assertCurrent?: () => void): void => {
+  const keep = (entry: Held, change: "sent" | "state" | "release" = "state", assertCurrent?: () => void): void => {
+    const sent = change === "sent";
+    const publish = (one: Held) => change === "release" ? remember(one) : delivered(one, sent);
     const store = input.store;
-    if (store === undefined) { assertCurrent?.(); delivered(cloneHeld(entry), sent); return; }
+    if (store === undefined) { assertCurrent?.(); publish(cloneHeld(entry)); return; }
     const id = entry.ref.id;
     const overlappingSend = sent && pending.size > 0;
     const previous = pending.get(id);
@@ -464,16 +527,17 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
     const value: StoredEnvelope = { id, input: intended.input, body: intended.body, hops: intended.hops,
       expiresAtMs: intended.expiresAtMs, sentAtMs: intended.sentAtMs, state: intended.state,
       lateReplies: [...intended.lateReplies], history: [...intended.history],
+      ...(intended.payloadReleased && { payloadReleased: true as const }),
       ...(intended.lateAnswer && { lateAnswer: true as const }), contentDigest: intended.contentDigest };
     // A separately acknowledged change must not persist a preceding rejected transition.
     // Within one implicit batch the last full snapshot is still allowed to supersede an intermediate write.
     const op = writeTail.then(() => {
       if (previous?.failure && previous.batch !== batch) throw previous.failure.error;
       if (overlappingSend) checkFanOut(persisted, intended.input, intended.state === "accepted", intended.sentAtMs);
-      return store.put({ scope, id, version: 1, shape: 1, value, ...(assertCurrent && { assertCurrent }) });
+      return store.put({ scope, id, shape: 1, value, ...(assertCurrent && { assertCurrent }) });
     }).then(
       () => {
-        delivered(intended, sent);
+        publish(intended);
         if (pending.get(id) === attempt) pending.delete(id);
       },
       (error: unknown) => {
@@ -494,7 +558,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
           } else {
             const restored = cloneHeld(baseline);
             held.set(id, restored);
-            announce({ type: "state", envelope: snapshotOf(restored) });
+            if (change !== "release") announce({ type: "state", envelope: snapshotOf(restored) });
           }
         }
       },
@@ -506,7 +570,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
   };
   /** Keep and tell of a state change. */
   const moved = (entry: Held, envelope: Envelope, assertCurrent?: () => void): Envelope => {
-    keep(entry, false, assertCurrent);
+    keep(entry, "state", assertCurrent);
     announce({ type: "state", envelope });
     return envelope;
   };
@@ -630,7 +694,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
       held.set(entry.ref.id, entry);
       byKey.set(request.idempotencyKey, entry.ref.id);
       const sent = snapshotOf(entry);
-      keep(entry, true, assertCurrent && admit);
+      keep(entry, "sent", assertCurrent && admit);
       // 始终先发 sent 再发 state:expired（ttlMs <= 0 时不颠倒顺序且仅一次落盘）。
       announce({ type: "sent", envelope: sent });
       if (expiredNow) {
@@ -647,6 +711,27 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
         (!from || (from.id === entry.input.from.id && from.revision === entry.input.from.revision)))
       .sort((a, b) => a.sentAtMs - b.sentAtMs)
       .map(entry => snapshotOf(entry));
+  };
+  const drain = async (): Promise<void> => {
+    let target: WriteBatch | undefined;
+    if (currentBatch.count > 0) {
+      target = currentBatch;
+      currentBatch = newBatch();
+      inflightFlush = target;
+    } else if (inflightFlush !== undefined) {
+      target = inflightFlush;
+    } else {
+      return writeTail;
+    }
+    const cutoff = writeTail;
+    try {
+      await cutoff;
+    } finally {
+      if (inflightFlush === target) inflightFlush = undefined;
+    }
+    if (target.failed) {
+      throw target.firstError;
+    }
   };
   const box: DeliveryBox = {
     async commit(write) {
@@ -814,9 +899,9 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
       return () => { listeners.delete(listener); };
     },
 
-    async hydrate(): Promise<void> {
+    async hydrate(onUnreadable?: () => void): Promise<void> {
       if (input.store === undefined) return;
-      for (const row of await input.store.list(scope)) {
+      for (const row of await input.store.list(scope, onUnreadable)) {
         try {
           const value = row.value;
           if (
@@ -827,38 +912,30 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
             typeof value.input !== "object" ||
             typeof value.input.idempotencyKey !== "string"
           ) {
+            onUnreadable?.();
             continue;
           }
           const restored = restoredEnvelope(value);
+          const copy = cloneHeld(restored);
           held.set(value.id, restored);
-          remember(cloneHeld(restored));
+          remember(copy);
           byKey.set(value.input.idempotencyKey, value.id);
         } catch {
-          // 单条损坏信封行隔离跳过，不炸毁其余信封恢复。
+          onUnreadable?.();
         }
       }
     },
 
     async flush(): Promise<void> {
-      let target: WriteBatch | undefined;
-      if (currentBatch.count > 0) {
-        target = currentBatch;
-        currentBatch = newBatch();
-        inflightFlush = target;
-      } else if (inflightFlush !== undefined) {
-        target = inflightFlush;
-      } else {
-        return writeTail;
+      if (!retention) return drain();
+      await drain();
+      for (const entry of retention.select(persisted)) {
+        if (pending.has(entry.ref.id)) continue;
+        const compact = releasePayload(entry);
+        held.set(entry.ref.id, compact);
+        keep(compact, "release");
       }
-      const cutoff = writeTail;
-      try {
-        await cutoff;
-      } finally {
-        if (inflightFlush === target) inflightFlush = undefined;
-      }
-      if (target.failed) {
-        throw target.firstError;
-      }
+      await drain();
     },
   };
   noticeSources.set(box, id => held.get(id)?.input.waitNotice);

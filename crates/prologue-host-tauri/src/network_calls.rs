@@ -20,6 +20,7 @@ pub(crate) struct PreparedCall {
     /// 一次性许可的 id，不是长期密钥的 id。用过即废。
     pub use_token_id: String,
     pub body: Vec<u8>,
+    pub attachments: Vec<prologue_host_contract::AttachmentSubstitution>,
     /// 发出到拿到最终响应头的上限。拿到头就撤。
     pub connect_timeout_ms: u64,
     /// 拿到头之后两块正文之间最长静默多久。
@@ -34,6 +35,7 @@ pub(crate) struct PreparedCall {
     pub image_download: bool,
     /// 这一次允不允许落到回环（改图下载只许回到原模型来源那个回环）。
     pub loopback_allowed: bool,
+    pub private_allowed: bool,
     pub status: String,
     /// 确定没上线才是 false；其余保守 true。
     pub dispatched: bool,
@@ -168,6 +170,7 @@ pub(crate) struct StartedLiveCall {
     pub credential_origin: String,
     pub secret: Zeroizing<String>,
     pub body: Vec<u8>,
+    pub attachments: Vec<prologue_host_contract::AttachmentSubstitution>,
     pub connect_timeout_ms: u64,
     pub idle_timeout_ms: u64,
     pub auth_scheme: ModelAuthScheme,
@@ -177,6 +180,7 @@ pub(crate) struct StartedLiveCall {
     pub max_response_bytes: Option<u64>,
     pub image_download: bool,
     pub loopback_allowed: bool,
+    pub private_allowed: bool,
     pub cancel_rx: watch::Receiver<bool>,
 }
 
@@ -291,16 +295,18 @@ impl NetworkCalls {
                 endpoint: call.endpoint.clone(),
                 credential_origin: call.credential_origin.clone(),
                 secret: token.secret,
+                attachments: std::mem::take(&mut call.attachments),
                 body,
                 connect_timeout_ms: call.connect_timeout_ms,
                 idle_timeout_ms: call.idle_timeout_ms,
-                auth_scheme: call.auth_scheme,
+                auth_scheme: call.auth_scheme.clone(),
                 extra_headers: call.extra_headers.clone(),
                 method: call.method,
                 channel: call.channel,
                 max_response_bytes: call.max_response_bytes,
                 image_download: call.image_download,
                 loopback_allowed: call.loopback_allowed,
+                private_allowed: call.private_allowed,
                 cancel_rx: call.cancel.subscribe(),
             })));
         }
@@ -465,6 +471,7 @@ mod tests {
             endpoint: "https://api.example.com/v1/messages".to_string(),
             credential_origin: "https://api.example.com".to_string(),
             use_token_id: use_token_id.to_string(),
+            attachments: Vec::new(),
             body: vec![b'x'; body_len],
             connect_timeout_ms: 5_000,
             idle_timeout_ms: 5_000,
@@ -475,6 +482,7 @@ mod tests {
             max_response_bytes: None,
             image_download: false,
             loopback_allowed: false,
+            private_allowed: false,
             status: "prepared".to_string(),
             dispatched: false,
             retry: RetryVerdict::default(),

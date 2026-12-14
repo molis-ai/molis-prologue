@@ -1,4 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, isJsonData, isWireIdentifier } from "../../kernel/core/index.js";
 import type { QueueEnqueueOptions, QueueInput, QueuedTask, StoredTask, TaskRowStore } from "./queue.js";
 
 /** A repeated key reads the first accepted work. Only a new key may change that work. */
@@ -17,7 +17,7 @@ export function sameQueueTask(row: StoredTask, request: StoredTask): boolean {
 
 /** Validate at the persistence boundary, before arming any timer. */
 export function validTask(row: StoredTask): boolean {
-  return !!row && typeof row.id === "string" && !!row.id && typeof row.sessionId === "string" && !!row.sessionId &&
+  return !!row && isWireIdentifier(row.id) && isWireIdentifier(row.sessionId) &&
     typeof row.key === "string" && !!row.key && typeof row.work?.kind === "string" && !!row.work.kind &&
     !!row.work.payload && typeof row.work.payload === "object" && !Array.isArray(row.work.payload) &&
     ["queued", "running", "done", "failed", "cancelled", "reconcile-required"].includes(row.state) &&
@@ -43,7 +43,7 @@ export function createQueueAdmission(store: TaskRowStore | undefined, newId: () 
   };
   const reconcile = async (request: Pending): Promise<StoredTask> => {
     let row: Awaited<ReturnType<TaskRowStore["get"]>>;
-    try { row = await store!.get(scope, request.entry.id, 1); }
+    try { row = await store!.get(scope, request.entry.id); }
     catch { throw uncertain("The original queue admission could not be read; no work was dispatched."); }
     if (!row) {
       request.outcome = "missing";
@@ -84,7 +84,7 @@ export function createQueueAdmission(store: TaskRowStore | undefined, newId: () 
         } catch (error) { refused = true; throw error; }
       };
       try {
-        if (store) await store.put({ scope, id: entry.id, version: 1, shape: 1, value: entry, expectedAt: 0,
+        if (store) await store.put({ scope, id: entry.id, shape: 1, value: entry, expectedAt: 0,
           ...(options?.signal ? { signal: options.signal } : {}), beforeCommit });
         else (await beforeCommit())();
       } catch (error) {
@@ -116,7 +116,7 @@ export function createQueueAdmission(store: TaskRowStore | undefined, newId: () 
       });
     }
     if (!request || request.outcome === "missing") {
-      if (!input.key || typeof input.key !== "string" || typeof input.work?.kind !== "string" || !input.sessionRef?.id ||
+      if (!input.key || typeof input.key !== "string" || typeof input.work?.kind !== "string" ||
         !input.work.payload || typeof input.work.payload !== "object" || Array.isArray(input.work.payload))
         return Promise.reject(createPrologueError("RUNTIME_OPTIONS_INVALID", "Queued work requires a key, a Session and a work descriptor."));
       if ((input.everyMs !== undefined && (!Number.isSafeInteger(input.everyMs) || input.everyMs <= 0 || input.dueAtMs + input.everyMs <= input.dueAtMs)) ||
@@ -124,8 +124,15 @@ export function createQueueAdmission(store: TaskRowStore | undefined, newId: () 
         return Promise.reject(createPrologueError("RUNTIME_OPTIONS_INVALID", "Queue intervals and attempt counts must be positive integers."));
       if (!Number.isFinite(input.dueAtMs)) return Promise.reject(createPrologueError("RUNTIME_OPTIONS_INVALID", "A queued task needs a finite due time."));
       if (!input.work.kind) return Promise.reject(createPrologueError("RUNTIME_OPTIONS_INVALID", "A queued task needs a kind."));
+      let work: QueuedTask["work"];
+      try {
+        work = structuredClone(input.work);
+        if (!isJsonData(work)) throw new TypeError();
+      } catch {
+        return Promise.reject(createPrologueError("RUNTIME_OPTIONS_INVALID", "Queued work must be representable as JSON across restarts."));
+      }
       // Only a complete read proving absence permits fresh input; an unknown admission remains read-only.
-      const entry: StoredTask = { id: request?.entry.id ?? newId(), key: input.key, sessionId: input.sessionRef.id, work: structuredClone(input.work),
+      const entry: StoredTask = { id: request?.entry.id ?? newId(), key: input.key, sessionId: input.sessionRef.id, work,
         state: "queued", dueAtMs: input.dueAtMs, scheduledAtMs: input.dueAtMs, occurrence: 1,
         ...(input.everyMs !== undefined && { everyMs: input.everyMs }), attempts: 0, maxAttempts: input.maxAttempts ?? DEFAULT_MAX_ATTEMPTS, runs: 0, lastFailure: undefined };
       request = { entry, outcome: "missing" };

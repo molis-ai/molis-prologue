@@ -8,7 +8,6 @@ export {
 } from "./contract.js";
 export {
   createFunctionEngine,
-  isFunctionAttempt,
   type FunctionCaller,
   type FunctionEngine,
   type FunctionReceipt,
@@ -16,5 +15,4 @@ export {
 } from "./execute.js";
 export type {
   FunctionAttempt,
-  FunctionAttemptStore,
 } from "./execute.js";

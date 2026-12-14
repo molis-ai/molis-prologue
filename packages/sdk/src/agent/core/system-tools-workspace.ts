@@ -11,7 +11,7 @@ import { createPrologueError, errorFromUnknown, parsePattern } from "../../kerne
 import { hitsHardSensitive } from "../../context/core/index.js";
 import { WORKSPACE_COMMAND_RECEIPT_KIND, numberedLine, workspacePath, prepareTextEdits, type FileEdits, type WorkspaceMutator } from "../../workspace/core/index.js";
 import type { SandboxGrants } from "../../host/core/index.js";
-import { describeWait, generatedWaitReason, type BackgroundTask, type WaitCondition } from "../../orchestration/core/index.js";
+import { describeCommandProgress, describeWait, generatedWaitReason, type BackgroundTask, type WaitCondition } from "../../orchestration/core/index.js";
 import { isCommandAllowed } from "./modes.js";
 import { boundedWait, mergeAbort, withinCallDeadline, type ToolCall, type ToolContext } from "./system-tools-context.js";
 import { afterWriteCheckOperationKey, checkAfterWrite } from "./after-write-check.js";
@@ -431,13 +431,14 @@ export function workspaceTools(tool: ToolContext) {
       const handle = text(args["handle"], "handle");
       const kind = startedKind(started, handle, input.background);
       const cursor = typeof args["cursor"] === "number" ? args["cursor"] : undefined;
+      const stderrCursor = typeof args.stderrCursor === "number" ? args.stderrCursor : undefined;
       const out =
         kind === "interactive"
-          ? await mutatorOf().readInteractive(handle, cursor)
-          : await mutatorOf().backgroundOutput(handle, cursor);
+          ? await mutatorOf().readInteractive(handle, cursor, stderrCursor)
+          : await mutatorOf().backgroundOutput(handle, cursor, stderrCursor);
       return [
         // 游标先给：模型下一次要用它，而它在长输出末尾就找不着了。
-        `cursor ${String(out.cursor)}`,
+        describeCommandProgress(out),
         out.done
           ? `finished with exit ${exitOutcome(out)}`
           : "still running",
@@ -496,6 +497,18 @@ export function workspaceTools(tool: ToolContext) {
       const handles = Array.isArray(args.handles) ? (args.handles as unknown[]).map(String) : [];
       if (handles.length < 1) throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"handles" names at least one background command.');
       for (const handle of handles) startedKind(started, handle, input.background);
+      const cursors: Record<string, number> = Object.create(null);
+      const stderrCursors: Record<string, number> = Object.create(null);
+      for (const handle of handles) {
+        if (typeof args.cursor === "number") cursors[handle] = args.cursor;
+        if (typeof args.stderrCursor === "number") stderrCursors[handle] = args.stderrCursor;
+      }
+      if (Array.isArray(args.positions)) {
+        for (const { handle, cursor, stderrCursor } of args.positions) {
+          if (cursor !== undefined) cursors[handle] = cursor;
+          if (stderrCursor !== undefined) stderrCursors[handle] = stderrCursor;
+        }
+      }
       const until = args.until === "output" ? "output" : "exit";
       const match = args.match === undefined ? undefined : parsePattern(args.match, "TOOL_ARGUMENTS_INVALID");
       if (args.park === true) {
@@ -505,7 +518,9 @@ export function workspaceTools(tool: ToolContext) {
         const reason = typeof args.reason === "string" ? args.reason
           : generatedWaitReason(`background commands ${handles.join(", ")}`, input.waits.maxReasonChars);
         const parked = await input.waits.park(handles.map((handle): WaitCondition => ({ kind: "command", task: handle, until,
-          ...(typeof args.match === "string" ? { match: args.match } : {}), ...(typeof args.cursor === "number" && args.cursor >= 0 ? { cursor: args.cursor } : {}) })), reason);
+          ...(typeof args.match === "string" ? { match: args.match } : {}),
+          ...(cursors[handle] !== undefined && { cursor: cursors[handle] }),
+          ...(stderrCursors[handle] !== undefined && { stderrCursor: stderrCursors[handle] }) })), reason);
         if ("already" in parked) {
           return `already decided, nothing to wait for; go on:\n${describeWait(parked.already)}`;
         }
@@ -518,11 +533,12 @@ export function workspaceTools(tool: ToolContext) {
       const waitSignal = mergeAbort(abort, signal);
       try {
         const outcome = await input.background.wait({ handles, until, ...(match === undefined ? {} : { match }),
-          ...(typeof args.cursor === "number" && args.cursor >= 0 ? { cursor: args.cursor } : {}), timeoutMs, ...(waitSignal.signal === undefined ? {} : { signal: waitSignal.signal }) });
+          cursors, stderrCursors, timeoutMs, ...(waitSignal.signal === undefined ? {} : { signal: waitSignal.signal }) });
         const lines = outcome.changed.map(({ task, output }) => [
           `${task.id} (${task.summary}): ${task.state}${task.exitCode === undefined ? "" : ` exit ${String(task.exitCode)}`}`,
+          ...(output ? [describeCommandProgress(output)] : []),
           ...(output?.matched ? [`matched: ${output.matched}`] : []),
-          ...(output?.text ? [`output:\n${output.text}`, `cursor ${String(output.cursor)}`] : []),
+          ...(output?.text ? [`output:\n${output.text}`] : []),
         ].join("\n"));
         if (outcome.interrupted) lines.push("the wait was stopped before anything happened");
         if (outcome.timedOut) {

@@ -1,0 +1,196 @@
+import { spawnSync } from "node:child_process";
+import { accessSync, constants, realpathSync, statSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { delimiter, isAbsolute, join, resolve } from "node:path";
+import { createPrologueError, hitsHardSensitive } from "../../kernel/core/index.js";
+import { commandProgram, gitDiagnostic, normalizeRelativePath, type CommandRequest, type SandboxGrants } from "../core/index.js";
+import type { CommandEndpoint, CommandNetwork } from "./node-command-network.js";
+import { linuxAvailable, linuxLaunch } from "./node-isolation-linux.js";
+import profile from "./seatbelt.json" with { type: "json" };
+
+const SEATBELT = "/usr/bin/sandbox-exec";
+
+export interface Launch {
+  readonly endpoint?: CommandEndpoint;
+  readonly seccomp?: Uint8Array;
+  readonly executable: string;
+  readonly argv: readonly string[];
+}
+
+function pathToProgram(file: string, path: string | undefined): string {
+  // Resolve with the child's already filtered PATH. The sandbox launcher itself
+  // would otherwise turn a missing executable into an ordinary nonzero exit.
+  if (isAbsolute(file)) return file;
+  for (const dir of (path ?? "/usr/bin:/bin").split(delimiter)) {
+    if (!isAbsolute(dir)) continue;
+    try {
+      const candidate = join(realpathSync(dir), file);
+      if (!statSync(candidate).isFile()) continue;
+      accessSync(candidate, constants.X_OK);
+      return candidate;
+    } catch { /* Continue searching PATH like execvp. */ }
+  }
+  throw createPrologueError("COMMAND_FAILED", "That executable could not be started.");
+}
+
+export interface RepositoryAccess {
+  readonly metadata: string;
+  readonly diagnosticArgv?: readonly string[];
+  readonly source?: string;
+}
+
+function repositoryAccess(root: string, store: string, request: Omit<CommandRequest, "rootRef">): RepositoryAccess | undefined {
+  if (request.executable !== "git") return undefined;
+  const scope = request.checkout;
+  if (!scope) {
+    const { prefix, commands } = gitDiagnostic;
+    const argv = prefix.every((value, i) => request.argv[i] === value)
+      ? request.argv.slice(prefix.length) : request.argv;
+    return commands.includes(argv[0] ?? "")
+      ? { metadata: join(root, ".git"), diagnosticArgv: argv } : undefined;
+  }
+  const directory = normalizeRelativePath(scope.directory);
+  if (directory === ".") throw createPrologueError("COMMAND_DENIED", "A checkout needs its own directory.");
+  const metadata = join(root, directory, ".git");
+  if (scope.localSource === undefined) return { metadata, source: metadata };
+  try {
+    const path = scope.localSource;
+    const absolute = path.startsWith("file:") ? fileURLToPath(path) : resolve(root, directory, path);
+    const source = realpathSync(absolute);
+    if (hitsHardSensitive(source) || source === "/" || source === store || source.startsWith(store + "/") || !statSync(source).isDirectory()) throw new Error();
+    return { metadata, source };
+  } catch {
+    throw createPrologueError("COMMAND_DENIED", "The selected repository is not available.");
+  }
+}
+
+function seatbelt(root: string, store: string, command: Launch, target: string, grants?: SandboxGrants, repo?: RepositoryAccess, escalate = false, endpoint?: CommandEndpoint): Launch {
+  const argv = ["-D", "ROOT=" + root, "-D", "STORE=" + store, "-D", "EXECUTABLE=" + target];
+  const rules: string[] = [...profile.base];
+  // macOS checks file-test-existence on the requested spelling, before it
+  // checks content access on the resolved file. Only expose verified aliases.
+  function allowAlias(key: string, canonical: string, original?: string): void {
+    const candidate = original ?? (canonical.startsWith("/private/") ? canonical.slice("/private".length) : canonical);
+    if (candidate === canonical) return;
+    try { if (realpathSync(candidate) !== canonical) return; } catch { return; }
+    argv.push("-D", key + "=" + candidate);
+    rules.push(`(allow file-test-existence (subpath (param "${key}")))`);
+  }
+  allowAlias("ROOT_ALIAS", root);
+  for (const [index, item] of (grants?.paths ?? []).entries()) {
+    let path: string;
+    try { path = realpathSync(item.path); }
+    catch { throw createPrologueError("COMMAND_DENIED", "The requested path grant is unavailable."); }
+    if (hitsHardSensitive(path) || path === store || path.startsWith(store + "/")) {
+      throw createPrologueError("COMMAND_DENIED", "The requested path is protected.");
+    }
+    const name = `EXTRA_${index}`;
+    allowAlias(name + "_ALIAS", path, item.path);
+    argv.push("-D", name + "=" + path);
+    // Only Host-generated names enter the profile. OS paths are always data.
+    const rights = item.access === "write" ? "file-read* file-test-existence file-write*" : "file-read* file-test-existence";
+    rules.push(`(allow ${rights} (subpath (param "${name}")))`);
+  }
+  if (escalate) rules.push(...profile.outsideWorkspace);
+  if (repo) {
+    argv.push("-D", "METADATA=" + repo.metadata);
+    if (repo.source) argv.push("-D", "SOURCE=" + repo.source);
+    rules.push(...(repo.source ? profile.checkout : profile.diagnostic));
+  } else rules.push(...profile.repository);
+  rules.push(...profile.boundary);
+  if (endpoint) rules.push(profile.connect.replace("{PORT}", String(endpoint.address)));
+  argv.push("-p", rules.join("\n"), command.executable, ...command.argv);
+  return { executable: SEATBELT, argv, ...(endpoint && {endpoint}) };
+}
+
+// The probe runs a trusted, side-effect-free program with the same profile as
+// actual commands. Some machines have the executable but cannot apply a profile.
+let seatbeltReady = false;
+function available(): boolean {
+  if (process.platform === "linux") return linuxAvailable();
+  if (process.platform !== "darwin") return false;
+  if (seatbeltReady) return true;
+  const probe = seatbelt("/var/empty", "/var/empty", { executable: "/usr/bin/true", argv: [] }, "/usr/bin/true");
+  const result = spawnSync(probe.executable, probe.argv, { env: {}, cwd: "/", stdio: "ignore" });
+  seatbeltReady = result.status === 0;
+  return seatbeltReady;
+}
+
+export class CommandIsolation {
+  constructor(private readonly store: string, private readonly consent?: "user-approved", private readonly enabled = false, private readonly windowsJobPath?: string, private readonly network?: CommandNetwork) {}
+
+  get commandEscalation(): boolean {
+    return this.enabled && process.platform === "darwin" && this.capability === "present";
+  }
+
+  private ready?: boolean;
+
+  get capability(): "absent" | "present" {
+    return (this.ready ??= available()) ? "present" : "absent";
+  }
+
+  prepare(root: string, cwd: string, request: Omit<CommandRequest, "rootRef"> & { readonly rootRef: CommandRequest["rootRef"] | null }, program: string, env: Record<string, string>, signal: AbortSignal, grants?: SandboxGrants): Launch | Promise<Launch> {
+    if (request.escalate === true && !this.commandEscalation) {
+      throw createPrologueError("HOST_CAPABILITY_MISSING", "The Host has not enabled commands outside this workspace.");
+    }
+    if (grants?.network && (!this.network || this.capability !== "present")) {
+      throw createPrologueError("COMMAND_DENIED", "No outbound command network is configured.");
+    }
+    if (this.capability === "absent") {
+      if (process.platform === "win32" && this.consent === "user-approved") {
+        const runner = this.windowsJobPath ?? fileURLToPath(new URL("./prologue-command-job.exe", import.meta.url));
+        if (!isAbsolute(runner) || !statSync(runner, {throwIfNoEntry:false})?.isFile()) {
+          throw createPrologueError("HOST_CAPABILITY_MISSING", "The Windows command companion is not installed.");
+        }
+        return { executable: runner, argv: [String(process.pid),program,...request.argv] };
+      }
+      if (this.consent === "user-approved") return { executable: program, argv: request.argv };
+      throw createPrologueError("HOST_CAPABILITY_MISSING", "OS command isolation is unavailable. Obtain informed consent before running without it.");
+    }
+    const executable = pathToProgram(program, env.PATH);
+    let target: string;
+    try { target = realpathSync(executable); }
+    catch { throw createPrologueError("COMMAND_FAILED", "That executable could not be started."); }
+    if (commandProgram(target.slice(target.lastIndexOf("/") + 1)).denied || hitsHardSensitive(target)) {
+      throw createPrologueError("COMMAND_DENIED", "The executable is protected.");
+    }
+    const store = realpathSync(this.store);
+    const repo = repositoryAccess(root, store, request);
+    if (repo && target.startsWith(root + "/")) {
+      throw createPrologueError("COMMAND_DENIED", "Repository operations require an installed Git.");
+    }
+    let argv = request.argv;
+    if (repo?.diagnosticArgv) {
+      delete env.HOME;
+      delete env.XDG_CONFIG_HOME;
+      argv = ["--no-optional-locks", "--no-pager", ...gitDiagnostic.prefix, ...repo.diagnosticArgv];
+    } else if (repo?.source && request.checkout?.localSource) {
+      // Git probes every ancestor of the operand. Pass the very same canonical
+      // operand as the OS grant, including when the picker returned /var/…
+      const operand = argv.indexOf("--") + 1;
+      if (operand && argv[operand] === request.checkout.localSource) {
+        argv = argv.with(operand, repo.source);
+      }
+    }
+    const launch = (endpoint?:CommandEndpoint) => {
+      if (endpoint) {
+        delete env.NO_PROXY;
+        delete env.no_proxy;
+        if (typeof endpoint.address === "number") {
+          const local = "http://127.0.0.1:" + endpoint.address;
+          for (const key of ["http_proxy","https_proxy","HTTP_PROXY","HTTPS_PROXY","ALL_PROXY","all_proxy"]) env[key] = local;
+        }
+      }
+      const command = { executable, argv, ...(endpoint && {endpoint}) };
+      if (process.platform === "linux") return linuxLaunch(root, cwd, store, command, target, signal, grants, repo);
+      return seatbelt(root, store, command, target, grants, repo, request.escalate === true, endpoint);
+    };
+    if (!grants?.network) return launch();
+    if (!request.rootRef) throw createPrologueError("COMMAND_DENIED", "This grant requires a workspace.");
+    return this.network!.open(request.rootRef, signal).then(async endpoint => {
+      try { return await launch(endpoint); }
+      catch (error) { endpoint.close(); throw error; }
+    });
+
+  }
+}

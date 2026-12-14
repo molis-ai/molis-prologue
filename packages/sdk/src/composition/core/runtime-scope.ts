@@ -12,9 +12,8 @@ import type { CreateRuntimeInput, Runtime, RuntimeState, ShutdownReceipt } from 
 import type { ContinuationDriver } from "../../orchestration/core/index.js";
 import type { ParkedRuns } from "../../orchestration/core/index.js";
 import type { SystemToolInput, TaskBoardSurface } from "../../agent/core/index.js";
-import type { CredentialNames } from "./credential-names.js";
 import type { createModelResponses } from "../../model/core/index.js";
-import type { TypeSafeSurface } from "../../model/core/index.js";
+import type { TypeSafeAdapter, TypeSafeSurface } from "../../model/core/index.js";
 import type { createImageSurface } from "../../model/core/index.js";
 import type { createWebSearchSurface } from "../../source/core/index.js";
 import type { createSpeechSurface } from "../../model/core/index.js";
@@ -83,7 +82,6 @@ import type { WorkspaceOwner, WorkspaceMutator, SecretScanner } from "../../work
 import type { Guardrail } from "../../agent/core/index.js";
 import type {
   DynamicTool,
-  FrozenToolView,
   ToolCatalog,
   SystemToolAvailability,
   ToolRegistration,
@@ -103,7 +101,6 @@ import type {
   EffectScopeAuthority,
 } from "../../effect-policy/core/index.js";
 import type { RunPermissions } from "./runtime-permissions.js";
-import type { PackRegistry } from "../../scenario-pack/core/index.js";
 import type { ChildStartBarrier, SessionCreatorLinks, SessionTreeEdgeSource } from "../../orchestration/core/index.js";
 
 /**
@@ -139,6 +136,7 @@ export interface SharedToolScope {
   /** 板的上界。**不给就用 Runtime 那份**；这条会话装的包配得动它。 */
   readonly boardLimits?: BoardLimits;
   /** 界面动作参数的界。**不给就用 Runtime 那份**；这条会话装的包配得动它。 */
+  readonly imageLimits?: ResolvedConfig["model"]["images"];
   readonly uiLimits?: ResolvedConfig["ui-control"];
   readonly surfaceLimits?: ResolvedConfig["tool"]["surface"];
   /** Omitted keeps the Runtime scope; explicit lists freeze the Agent selection. */
@@ -216,8 +214,6 @@ export interface RuntimeScope {
 
   // ── assembleStorage
   readonly ledgerFailures: AuditEntry[];
-  /** 经 `runtime.credentials` 认得的凭据名（只有标签和引用）；要用时再问 Host 现在的状态。 */
-  readonly credentialNames: CredentialNames;
   readonly store: ScopedStorage;
   readonly random: RandomSource;
   readonly live: Set<Run>;
@@ -240,6 +236,7 @@ export interface RuntimeScope {
   readonly systemTools: readonly SystemToolAvailability[];
   readonly selectAdapter: SelectAdapter;
   readonly speaks: ReadonlySet<string>;
+  readonly typeSafeAdapter: (protocol: string) => TypeSafeAdapter;
   readonly imageAdapters: SelectImageAdapter;
   readonly speechAdapters: SelectSpeechAdapter;
   readonly transcriptAdapters: SelectTranscriptAdapter;
@@ -251,8 +248,6 @@ export interface RuntimeScope {
   /** 当前所有活跃的包绑定（已登记会话 ∪ 在飞新建 / 在跑冻结 Run）。 */
   readonly activePackBindings: () => readonly SessionPackBinding[];
   readonly sessionDynamicTools: Map<string, readonly DynamicTool[]>;
-  readonly providedExecutorNames: Set<string>;
-  readonly packs: PackRegistry;
   readonly models: ModelCatalog;
   readonly bindAttachmentsHere: (bindings: readonly ResourceBinding[], nowMs: number) => BoundAttachments;
 
@@ -299,7 +294,7 @@ export interface RuntimeScope {
    * 收紧（每一笔未知写算进每一棵树），没有派出谱系、也不是模型建的会话按有父级沙箱天花板跑。App 经
    * `runtime.subagents.clearUnreadable` 清掉。
    */
-  readonly subagentRowsUnreadable: Map<string, string | undefined>;
+  readonly subagentRowsUnreadable: Map<string, { id: string | undefined; at: number | "damaged" }>;
   /** 这条会话的派出谱系说不清（有读不出的子任务行，它又没有已知的父边）：开跑时按孩子挂沙箱天花板。 */
   readonly lineageUnknown: (sessionId: string) => boolean;
   readonly childStartBarrier: ChildStartBarrier;
@@ -318,6 +313,7 @@ export interface RuntimeScope {
   // ── assembleSessionState
   readonly knownSessions: Set<string>;
   readonly liveRuns: Map<string, {
+    readonly singleDispatched?: () => boolean;
     session: string;
     startedAtMs: number;
   }>;
@@ -400,7 +396,7 @@ export interface RuntimeScope {
    * 公开的 `createToolInvoker`）就去掉 `subjectOf`，门留在调用器这一层（见 `gatedByBroker`）。`runSystemTools`：这一跑
    * 看到的闭集（没有根时工作区那几样标不可用），不给就是 Runtime 那份。`tool`：这一跑的观察上限与池宽，不给就是 Runtime 那份。
    */
-  readonly buildInvoker: (tool?: Pick<ResolvedConfig["tool"], "observation" | "maxParallel" | "maxImageBytes">, origin?: () => EffectOrigin | undefined, scopedEffects?: EffectChain, dynamicTools?: readonly ToolRegistration[], byOwner?: boolean, runTools?: FrozenToolView,
+  readonly buildInvoker: (tool?: Pick<ResolvedConfig["tool"], "observation" | "maxParallel" | "maxImageBytes" | "maxTimeoutMs" | "quickTimeoutMs">, origin?: () => EffectOrigin | undefined, scopedEffects?: EffectChain, dynamicTools?: readonly ToolRegistration[], byOwner?: boolean,
     runSystemTools?: readonly SystemToolAvailability[],
     observationScope?: Omit<ToolObservationScope, "now">) => ToolInvoker;
 

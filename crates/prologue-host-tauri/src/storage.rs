@@ -17,7 +17,7 @@ use aes_gcm::aead::{Aead, KeyInit, OsRng, Payload};
 use aes_gcm::{AeadCore, Aes256Gcm, Key, Nonce};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use prologue_host_contract::HostError;
+use prologue_host_contract::{HostError, StorageBatchAction, StorageBatchItem};
 use rusqlite::{
     Connection, ErrorCode, OptionalExtension, Transaction, TransactionBehavior, params,
 };
@@ -87,9 +87,6 @@ struct StoredEnvelope {
     secure: Option<SecureBody>,
 }
 
-/// One atomic batch item: kind, id, expected version, metadata and encrypted body input.
-pub type StorageBatchCommit = (String, String, u64, serde_json::Value, Option<Vec<u8>>);
-
 /// 交给 JS 的回执。**没有任何路径。**
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -143,6 +140,15 @@ fn invalid(field: &str) -> HostError {
 ///
 /// 「调用方传进来的片段不许含 `~`」那道拒绝在 JS 的 `runtime/scope.ts`：
 /// 「谁是主人」是 Runtime 的事实，不是存储的。Host 只负责收下一个安全片段。
+fn discard_in(tx: &Transaction<'_>, kind: &str, id: &str) -> Result<(), HostError> {
+    tx.execute(
+        "DELETE FROM records WHERE kind=?1 AND id=?2",
+        params![kind, id],
+    )
+    .map(|_| ())
+    .map_err(sqlite_error)
+}
+
 fn safe_segment(value: &str, field: &str) -> Result<String, HostError> {
     if value.is_empty() || value.len() > 128 || value == "." || value == ".." {
         return Err(invalid(field));
@@ -254,7 +260,7 @@ fn unavailable() -> HostError {
 }
 
 /// 磁盘满：POSIX ENOSPC/EDQUOT/EFBIG 与 Windows ERROR_DISK_FULL / ERROR_HANDLE_DISK_FULL。
-fn io_error(error: std::io::Error) -> HostError {
+pub(crate) fn io_error(error: std::io::Error) -> HostError {
     if out_of_space(error.raw_os_error()) {
         quota()
     } else {
@@ -620,13 +626,14 @@ impl Storage {
         metadata: serde_json::Value,
         secure_body: Option<Vec<u8>>,
     ) -> Result<StorageRecord, HostError> {
-        let mut written = self.commit_batch(vec![(
-            kind.to_string(),
-            id.to_string(),
+        let mut written = self.commit_batch(vec![StorageBatchItem {
+            kind: kind.into(),
+            id: id.into(),
             expected_version,
             metadata,
             secure_body,
-        )])?;
+            batch_action: None,
+        }])?;
         written.pop().ok_or_else(reconcile)
     }
 
@@ -665,11 +672,19 @@ impl Storage {
     /// 任何一条不成就整批回滚——盘上一条都没动。
     pub fn commit_batch(
         &self,
-        items: Vec<StorageBatchCommit>,
+        items: Vec<StorageBatchItem>,
     ) -> Result<Vec<StorageRecord>, HostError> {
         let mut seen = std::collections::HashSet::new();
         let mut planned = Vec::with_capacity(items.len());
-        for (kind, id, expected, metadata, secure) in items {
+        for StorageBatchItem {
+            kind,
+            id,
+            expected_version: expected,
+            metadata,
+            secure_body: secure,
+            batch_action,
+        } in items
+        {
             let (kind, id) = (safe_segment(&kind, "kind")?, safe_segment(&id, "id")?);
             if !seen.insert((kind.clone(), id.clone())) {
                 return Err(HostError::new(
@@ -677,17 +692,37 @@ impl Storage {
                     "A storage batch cannot write the same record twice.",
                 ));
             }
-            planned.push((kind, id, expected, metadata, secure));
+            planned.push((kind, id, expected, metadata, secure, batch_action));
         }
         // Fetch (or mint) the key before taking the write lock: a keychain prompt must not hold every writer up.
-        if planned.iter().any(|(_, _, _, _, secure)| secure.is_some()) {
+        if planned
+            .iter()
+            .any(|(_, _, _, _, secure, check)| check.is_none() && secure.is_some())
+        {
             self.with_cipher(|_| ())?;
         }
         self.transaction(|tx| {
             let mut written = Vec::with_capacity(planned.len());
-            for (kind, id, expected, metadata, secure) in planned {
+            for (kind, id, expected, metadata, secure, batch_action) in planned {
                 // A damaged row has no readable version; like a missing one it is replaced by a write expecting 0.
-                let held = match held_in(tx, &kind, &id)? {
+                let existing = held_in(tx, &kind, &id)?;
+                if let Some(action) = batch_action {
+                    if let Held::Readable(one) = existing
+                        && one.version == expected
+                        && !one.tombstoned
+                    {
+                        if matches!(action, StorageBatchAction::Discard) {
+                            discard_in(tx, &kind, &id)?;
+                        }
+                        written.push(Self::record(&kind, &id, &one));
+                        continue;
+                    }
+                    return Err(HostError::new(
+                        "STORAGE_CONFLICT",
+                        "A required record is missing or has changed.",
+                    ));
+                }
+                let held = match existing {
                     Held::Readable(one) => one.version,
                     Held::Missing | Held::Damaged => 0,
                 };
@@ -767,12 +802,7 @@ impl Storage {
                 }
                 Held::Readable(_) | Held::Damaged => {}
             }
-            tx.execute(
-                "DELETE FROM records WHERE kind=?1 AND id=?2",
-                params![kind, id],
-            )
-            .map_err(sqlite_error)?;
-            Ok(())
+            discard_in(tx, &kind, &id)
         })?;
         // Best effort: a busy checkpoint changes nothing committed.
         let _ = self.with_db(|conn| {
@@ -787,14 +817,7 @@ impl Storage {
     /// 每次删除都是一次已落稳的 WAL 提交。
     pub fn discard(&self, kind: &str, id: &str) -> Result<(), HostError> {
         let (kind, id) = (safe_segment(kind, "kind")?, safe_segment(id, "id")?);
-        self.transaction(|tx| {
-            tx.execute(
-                "DELETE FROM records WHERE kind=?1 AND id=?2",
-                params![kind, id],
-            )
-            .map(|_| ())
-            .map_err(sqlite_error)
-        })
+        self.transaction(|tx| discard_in(tx, &kind, &id))
     }
 
     pub fn read_secure(&self, kind: &str, id: &str) -> Result<Vec<u8>, HostError> {
@@ -809,6 +832,10 @@ impl Storage {
                 "STORAGE_ENCRYPTION_UNAVAILABLE",
                 "The encrypted body did not authenticate against the Host key.",
             )
+            .with_detail(prologue_host_contract::HostErrorDetail {
+                body_rejected: true,
+                ..Default::default()
+            })
         };
         let iv = BASE64.decode(secure.iv).map_err(|_| failed())?;
         if iv.len() != 12 {

@@ -16,6 +16,7 @@ export function startMcpHttpServer(options = {}) {
     accept: [],
     versions: [],
     sessions: [],
+    login: [],
     auth: [],
     httpMethods: [],
     cancelledIds: [],
@@ -49,6 +50,7 @@ export function startMcpHttpServer(options = {}) {
     seen.accept.push(request.headers.accept);
     seen.versions.push(request.headers["mcp-protocol-version"]);
     seen.sessions.push(request.headers["mcp-session-id"]);
+    seen.login.push(request.headers["x-workspace-login"] === "fixture-value");
     seen.auth.push(request.headers.authorization);
 
     const accept = request.headers.accept ?? "";
@@ -77,6 +79,12 @@ export function startMcpHttpServer(options = {}) {
       }
       seen.deleted = true;
       currentSession = undefined;
+      if (options.endDelay) {
+        response.writeHead(deleteStatus, { "content-type": "application/json" });
+        response.flushHeaders();
+        setTimeout(() => response.end("{}"), options.endDelay);
+        return;
+      }
       response.writeHead(deleteStatus);
       response.end();
       return;
@@ -111,6 +119,12 @@ export function startMcpHttpServer(options = {}) {
         const id = held.params?.requestId;
         if (typeof id === "number") {
           seen.cancelledIds.push(id);
+        }
+        if (options.endDelay) {
+          response.writeHead(200, { "content-type": "application/json" });
+          response.flushHeaders();
+          setTimeout(() => response.end("{}"), options.endDelay);
+          return;
         }
         response.writeHead(202);
         response.end();
@@ -278,6 +292,22 @@ export function startMcpHttpServer(options = {}) {
           const text = `answered:${JSON.stringify(result)}`;
           response.end(`data: ${JSON.stringify({ jsonrpc: "2.0", id: held.id, result: { content: [{ type: "text", text }] } })}\n\n`);
         });
+        return;
+      }
+      if (name === "pulses") {
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.write(": opened\n\n");
+        let left = 6;
+        const beat = setInterval(() => {
+          if (--left > 0) response.write(": alive\n\n");
+          else {
+            clearInterval(beat);
+            setTimeout(() => response.end("data: " + JSON.stringify({
+              jsonrpc: "2.0", id: held.id, result: { content: [{ type: "text", text: "stream finished" }] },
+            }) + "\n\n"), options.pauseMs ?? 0);
+          }
+        }, options.pulseMs);
+        response.on("close", () => clearInterval(beat));
         return;
       }
       if (name === "slow") {

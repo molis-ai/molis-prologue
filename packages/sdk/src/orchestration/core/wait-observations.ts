@@ -1,4 +1,5 @@
 import { armBoundedTimeout, awaitWhileActive, createPrologueError, parsePattern } from "../../kernel/core/index.js";
+import { commandProgress, type CommandProgress } from "./background.js";
 import { judgeWait, type WaitSources, type HeldWait, type WaitCondition, type ConditionObservation, type WaitState } from "./waits.js";
 const invalid = (message: string): never => { throw createPrologueError("WAIT_CONDITION_INVALID", message); };
 const STEP_NEEDS_RECONCILIATION = "the step needs reconciliation";
@@ -60,7 +61,7 @@ export function createWaitObservations(input: { readonly sources: WaitSources; r
       if (seen.has(at)) return undefined;
       seen.add(at);
       for (const wait of held.values()) {
-        if (wait.state !== "waiting" || wait.session.id !== at) continue;
+        if (wait.scope.kind === "session" || wait.state !== "waiting" || wait.session.id !== at) continue;
         for (const condition of wait.on) {
           const next = sessionOf(condition);
           if (next === undefined) continue;
@@ -107,11 +108,11 @@ export function createWaitObservations(input: { readonly sources: WaitSources; r
         // A confirmed line survives exit and a moving output window.
         if (condition.kind === "command" && condition.until === "output" &&
             prior?.status === "satisfied" && prior.fact === "command-output") return prior;
-        const anchor = condition.kind === "command" && condition.cursor !== undefined && condition.errCursor === undefined
-          ? (errCursor: number) => {
+        const anchor = condition.kind === "command" && condition.cursor !== undefined && condition.stderrCursor === undefined
+          ? (stderrCursor: number) => {
             if (signal.aborted) return;
             anchored ??= [...wait.on];
-            anchored[index] = { ...condition, errCursor };
+            anchored[index] = { ...condition, stderrCursor };
           } : undefined;
         const one = await observe(condition, nowMs, wait.session.id, prior, signal, anchor);
         if (deadlineMs === undefined || condition.kind === "external" || signal.aborted) return one;
@@ -181,7 +182,7 @@ export function judgeObserved(wait: HeldWait, observations: readonly ConditionOb
 function createObserver(sources: WaitSources) {
   const bounded = (text: string): string => text.length > 400 ? `${text.slice(0, 399)}…` : text;
   /** One condition, in four states. A failure to look is unknown, said so, never swallowed into "not yet". */
-  return async (condition: WaitCondition, nowMs: number, waiter: string, last: ConditionObservation | undefined, signal: AbortSignal, anchor?: (errCursor: number) => void): Promise<ConditionObservation> => {
+  return async (condition: WaitCondition, nowMs: number, waiter: string, last: ConditionObservation | undefined, signal: AbortSignal, anchor?: (stderrCursor: number) => void): Promise<ConditionObservation> => {
     try {
       // Looked at by its checker on its own schedule, never here: what the last look saw stands.
       if (condition.kind === "external") return last ?? { status: "pending", atMs: nowMs };
@@ -214,6 +215,7 @@ function createObserver(sources: WaitSources) {
       if (condition.kind === "command") {
         const task = sources.command(condition.task);
         if (task === undefined) return { status: "unknown", atMs: nowMs, note: `background command ${condition.task} is no longer known` };
+        let output: CommandProgress | undefined;
         if (condition.until === "output") {
           let compiled: RegExp | undefined;
           try {
@@ -223,13 +225,13 @@ function createObserver(sources: WaitSources) {
           }
           // The read that pins stderr already has stdout. Do not sample the two streams twice.
           const seen = await sources.commandOutput(condition.task, condition.cursor ?? 0, compiled,
-            anchor ? Number.MAX_SAFE_INTEGER : condition.errCursor, signal);
-          if (seen?.errCursor !== undefined) anchor?.(seen.errCursor);
+            anchor ? Number.MAX_SAFE_INTEGER : condition.stderrCursor, signal);
+          if (seen) { anchor?.(seen.stderrCursor); output = commandProgress(seen); }
           if (seen?.matched !== undefined && seen.text.length > 0) {
-            return { status: "satisfied", atMs: nowMs, fact: "command-output", note: bounded(condition.match === undefined ? "printed output" : `matched: ${seen.matched}`) };
+            return { status: "satisfied", atMs: nowMs, fact: "command-output", ...(output && { output }), note: bounded(condition.match === undefined ? "printed output" : `matched: ${seen.matched}`) };
           }
         }
-        const fact = task.endedAtMs === undefined ? {} : { factAtMs: task.endedAtMs };
+        const fact = { ...(task.endedAtMs !== undefined && { factAtMs: task.endedAtMs }), ...(output && { output }) };
         if (task.state === "running") return { status: "pending", atMs: nowMs };
         if (task.state === "interrupted") return { status: "unknown", atMs: nowMs, ...fact, fact: "command-interrupted", note: "interrupted" };
         if (task.state === "succeeded" && condition.until === "exit") return { status: "satisfied", atMs: nowMs, ...fact, fact: "command-exit" };

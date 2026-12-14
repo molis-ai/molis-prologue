@@ -1,5 +1,5 @@
 import { createServer, type Server } from "node:http";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -114,6 +114,7 @@ async function readyRuntime(host?: PrologueHost): Promise<{
   readonly project: string;
 }> {
   const project = temp("mcp-life-proj-");
+  copyFileSync(SERVER, join(project, "server.mjs"));
   const store = temp("mcp-life-store-");
   const runtime = await createRuntime({
     app: APP,
@@ -153,7 +154,7 @@ async function connectStdio(
       kind: "stdio",
       rootRef,
       executable: "node",
-      argv: [SERVER, "--log", options.log, ...(options.extra ?? [])],
+      argv: ["server.mjs", "--log", options.log, ...(options.extra ?? [])],
       ...(options.requestTimeoutMs === undefined
         ? {}
         : { requestTimeoutMs: options.requestTimeoutMs }),
@@ -298,8 +299,8 @@ function scriptedNodeHost(
 
 describe("MCP 连接与请求生命周期", () => {
   it("断开后旧 invoker 外发为零，进程被收回", async () => {
-    const { runtime, rootRef } = await readyRuntime();
-    const log = join(temp("mcp-life-log-"), "a.jsonl");
+    const { runtime, rootRef, project } = await readyRuntime();
+    const log = join(project, "a.jsonl");
     const { connection, snapshot } = await connectStdio(runtime, rootRef, { id: "life", log });
     runtime.adoptMcpTools(connection.ref);
     const invoker = runtime.createToolInvoker();
@@ -325,9 +326,9 @@ describe("MCP 连接与请求生命周期", () => {
   }, 40_000);
 
   it("停用和删除同样封新外发并收回进程", async () => {
-    const { runtime, rootRef } = await readyRuntime();
-    const logA = join(temp("mcp-life-log-"), "disable.jsonl");
-    const logB = join(temp("mcp-life-log-"), "remove.jsonl");
+    const { runtime, rootRef, project } = await readyRuntime();
+    const logA = join(project, "disable.jsonl");
+    const logB = join(project, "remove.jsonl");
     const a = await connectStdio(runtime, rootRef, { id: "alpha", log: logA });
     const b = await connectStdio(runtime, rootRef, { id: "beta", log: logB });
     runtime.adoptMcpTools(a.connection.ref);
@@ -368,9 +369,9 @@ describe("MCP 连接与请求生命周期", () => {
   }, 40_000);
 
   it("两个连接互不牵连", async () => {
-    const { runtime, rootRef } = await readyRuntime();
-    const logA = join(temp("mcp-life-log-"), "one.jsonl");
-    const logB = join(temp("mcp-life-log-"), "two.jsonl");
+    const { runtime, rootRef, project } = await readyRuntime();
+    const logA = join(project, "one.jsonl");
+    const logB = join(project, "two.jsonl");
     const a = await connectStdio(runtime, rootRef, { id: "one", log: logA });
     const b = await connectStdio(runtime, rootRef, { id: "two", log: logB });
     runtime.adoptMcpTools(a.connection.ref);
@@ -388,8 +389,8 @@ describe("MCP 连接与请求生命周期", () => {
   }, 40_000);
 
   it("迟到握手不能把已撤销的连接改回 connected，进程被收回", async () => {
-    const { runtime, rootRef } = await readyRuntime();
-    const log = join(temp("mcp-life-log-"), "late.jsonl");
+    const { runtime, rootRef, project } = await readyRuntime();
+    const log = join(project, "late.jsonl");
     writeFileSync(log, "");
     const connection = runtime.mcp.add({
       id: "late",
@@ -403,7 +404,7 @@ describe("MCP 连接与请求生命周期", () => {
         kind: "stdio",
         rootRef,
         executable: "node",
-        argv: [SERVER, "--log", log, "--delay-init", "400"],
+        argv: ["server.mjs", "--log", log, "--delay-init", "400"],
       },
     });
     const started = await waitFor(log, (held) => held.some((one) => one.event === "start"));
@@ -415,8 +416,8 @@ describe("MCP 连接与请求生命周期", () => {
   }, 40_000);
 
   it("connectMcp 的 signal 取消握手并收回进程", async () => {
-    const { runtime, rootRef } = await readyRuntime();
-    const log = join(temp("mcp-life-log-"), "sig.jsonl");
+    const { runtime, rootRef, project } = await readyRuntime();
+    const log = join(project, "sig.jsonl");
     writeFileSync(log, "");
     const connection = runtime.mcp.add({
       id: "sig",
@@ -431,7 +432,7 @@ describe("MCP 连接与请求生命周期", () => {
         kind: "stdio",
         rootRef,
         executable: "node",
-        argv: [SERVER, "--log", log, "--delay-init", "400"],
+        argv: ["server.mjs", "--log", log, "--delay-init", "400"],
       },
       signal: abort.signal,
     });
@@ -445,6 +446,7 @@ describe("MCP 连接与请求生命周期", () => {
   it("shutdown 收回已连接和握手在途的进程", async () => {
     const store = temp("mcp-life-store-");
     const project = temp("mcp-life-proj-");
+    copyFileSync(SERVER, join(project, "server.mjs"));
     const runtime = await createRuntime({
       app: APP,
       host: createNodeHost({ storageRoot: store }),
@@ -452,8 +454,8 @@ describe("MCP 连接与请求生命周期", () => {
       posture: { sandbox: "workspace-write" },
     });
     const grant = await runtime.workspace.authorize({ path: project });
-    const liveLog = join(temp("mcp-life-log-"), "live.jsonl");
-    const pendingLog = join(temp("mcp-life-log-"), "pending.jsonl");
+    const liveLog = join(project, "live.jsonl");
+    const pendingLog = join(project, "pending.jsonl");
     const live = await connectStdio(runtime, grant.ref, { id: "live", log: liveLog });
     writeFileSync(pendingLog, "");
     const pending = runtime.mcp.add({
@@ -468,7 +470,7 @@ describe("MCP 连接与请求生命周期", () => {
         kind: "stdio",
         rootRef: grant.ref,
         executable: "node",
-        argv: [SERVER, "--log", pendingLog, "--delay-init", "500"],
+        argv: ["server.mjs", "--log", pendingLog, "--delay-init", "500"],
       },
     });
     const ignored = connecting.catch(() => undefined);
@@ -485,9 +487,9 @@ describe("MCP 连接与请求生命周期", () => {
   }, 40_000);
 
   it("跨重连保持旧 invoker，对方改了形状也照常透传，由对方判参数", async () => {
-    const { runtime, rootRef } = await readyRuntime();
-    const log1 = join(temp("mcp-life-log-"), "v1.jsonl");
-    const log2 = join(temp("mcp-life-log-"), "v2.jsonl");
+    const { runtime, rootRef, project } = await readyRuntime();
+    const log1 = join(project, "v1.jsonl");
+    const log2 = join(project, "v2.jsonl");
     const first = await connectStdio(runtime, rootRef, { id: "shape", log: log1 });
     runtime.adoptMcpTools(first.connection.ref);
     const oldInvoker = runtime.createToolInvoker();
@@ -500,7 +502,7 @@ describe("MCP 连接与请求生命周期", () => {
         kind: "stdio",
         rootRef,
         executable: "node",
-        argv: [SERVER, "--log", log2, "--shape", "v2"],
+        argv: ["server.mjs", "--log", log2, "--shape", "v2"],
       },
     });
     const observed = await oldInvoker.invoke({
@@ -514,8 +516,8 @@ describe("MCP 连接与请求生命周期", () => {
   }, 40_000);
 
   it("握手先发 initialized，再 list", async () => {
-    const { runtime, rootRef } = await readyRuntime();
-    const log = join(temp("mcp-life-log-"), "init.jsonl");
+    const { runtime, rootRef, project } = await readyRuntime();
+    const log = join(project, "init.jsonl");
     await connectStdio(runtime, rootRef, { id: "init", log });
     const events = await waitFor(
       log,
@@ -536,8 +538,8 @@ describe("MCP 连接与请求生命周期", () => {
         says("should-not-need-this"),
       ],
     });
-    const { runtime, rootRef } = await readyRuntime(host);
-    const log = join(temp("mcp-life-log-"), "run.jsonl");
+    const { runtime, rootRef, project } = await readyRuntime(host);
+    const log = join(project, "run.jsonl");
     const { connection, snapshot } = await connectStdio(runtime, rootRef, {
       id: "life",
       log,
@@ -605,8 +607,8 @@ describe("MCP 连接与请求生命周期", () => {
   }, 40_000);
 
   it("同一连接上取消一个请求不取消另一个", async () => {
-    const { runtime, rootRef } = await readyRuntime();
-    const log = join(temp("mcp-life-log-"), "pair.jsonl");
+    const { runtime, rootRef, project } = await readyRuntime();
+    const log = join(project, "pair.jsonl");
     const { snapshot } = await connectStdio(runtime, rootRef, {
       id: "pair",
       log,
@@ -671,8 +673,8 @@ describe("MCP 连接与请求生命周期", () => {
   }, 40_000);
 
   it("工具期限到达实际请求；已派出的未知不被写成确定失败，连接仍可再用", async () => {
-    const { runtime, rootRef } = await readyRuntime();
-    const log = join(temp("mcp-life-log-"), "timeout.jsonl");
+    const { runtime, rootRef, project } = await readyRuntime();
+    const log = join(project, "timeout.jsonl");
     const { snapshot } = await connectStdio(runtime, rootRef, {
       id: "time",
       log,
@@ -862,9 +864,9 @@ describe("MCP 连接与请求生命周期", () => {
         await closeHeld;
       },
     });
-    const { runtime, rootRef } = await readyRuntime(host);
-    const log1 = join(temp("mcp-life-log-"), "old.jsonl");
-    const log2 = join(temp("mcp-life-log-"), "new.jsonl");
+    const { runtime, rootRef, project } = await readyRuntime(host);
+    const log1 = join(project, "old.jsonl");
+    const log2 = join(project, "new.jsonl");
     const first = await connectStdio(runtime, rootRef, { id: "again", log: log1 });
     const started = await waitFor(log1, (held) => held.some((one) => one.event === "start"));
     const pid1 = started[0]!.pid as number;
@@ -876,7 +878,7 @@ describe("MCP 连接与请求生命周期", () => {
         kind: "stdio",
         rootRef,
         executable: "node",
-        argv: [SERVER, "--log", log2],
+        argv: ["server.mjs", "--log", log2],
       },
     });
     await sawClose;
@@ -911,6 +913,7 @@ describe("MCP 连接与请求生命周期", () => {
   it("shutdown 等待尚未返回的 Host open，进程在关机完成前收回", async () => {
     const store = temp("mcp-life-store-");
     const project = temp("mcp-life-proj-");
+    copyFileSync(SERVER, join(project, "server.mjs"));
     let releaseOpen!: () => void;
     const openHeld = new Promise<void>((resolve) => {
       releaseOpen = resolve;
@@ -933,7 +936,7 @@ describe("MCP 连接与请求生命周期", () => {
     });
     runtimes.push(runtime);
     const grant = await runtime.workspace.authorize({ path: project });
-    const log = join(temp("mcp-life-log-"), "open-wait.jsonl");
+    const log = join(project, "open-wait.jsonl");
     writeFileSync(log, "");
     const connection = runtime.mcp.add({
       id: "open-wait",
@@ -947,7 +950,7 @@ describe("MCP 连接与请求生命周期", () => {
         kind: "stdio",
         rootRef: grant.ref,
         executable: "node",
-        argv: [SERVER, "--log", log],
+        argv: ["server.mjs", "--log", log],
       },
     });
     const ignored = connecting.catch(() => undefined);
@@ -973,13 +976,12 @@ describe("MCP 连接与请求生命周期", () => {
     await shutting;
     await waitUntilDead(pid);
     await ignored;
-    const after = await node.readInteractive({ sessionId });
-    expect(after.done).toBe(true);
+    await expect(node.readInteractive({ sessionId })).rejects.toMatchObject({ code: "COMMAND_FAILED" });
   }, 40_000);
 
   it("stdio requestTimeoutMs 按 id 发出取消，超时原因可观察，连接仍可再用", async () => {
-    const { runtime, rootRef } = await readyRuntime();
-    const log = join(temp("mcp-life-log-"), "req-timeout.jsonl");
+    const { runtime, rootRef, project } = await readyRuntime();
+    const log = join(project, "req-timeout.jsonl");
     const { snapshot } = await connectStdio(runtime, rootRef, {
       id: "reqt",
       log,
@@ -1371,8 +1373,8 @@ describe("MCP 连接与请求生命周期", () => {
         await writeHeld;
       },
     });
-    const { runtime, rootRef } = await readyRuntime(host);
-    const log = join(temp("mcp-life-log-"), "cancel-write.jsonl");
+    const { runtime, rootRef, project } = await readyRuntime(host);
+    const log = join(project, "cancel-write.jsonl");
     const { snapshot } = await connectStdio(runtime, rootRef, {
       id: "cwrite",
       log,
@@ -1437,4 +1439,59 @@ describe("MCP 连接与请求生命周期", () => {
     });
     expect(JSON.stringify(later)).toContain("echo:still-ok");
   }, 40_000);
+});
+
+it("starts and reconnects a standalone MCP service in a fresh directory without workspace authorization", async () => {
+  const reviewed: unknown[] = [];
+  const ids: string[] = [];
+  const host = createNodeHost({ storageRoot: temp("mcp-alone-"), allowedRoots: [],
+    beforeCommandDispatch: async context => { reviewed.push(context.rootRef); } });
+  const start = host.openInteractive.bind(host);
+  host.openInteractive = async input => {
+    const result = await start(input);
+    ids.push(result.sessionId);
+    return result;
+  };
+  const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { mcp: true },
+    posture: { sandbox: "workspace-write" } });
+  try {
+    const connection = runtime.mcp.add({ id: "standalone", transport: "stdio", label: "standalone", protocolMajor: 1 });
+    const source = readFileSync(join(HERE, "fixtures", "mcp-server.mjs"), "utf8");
+    const script = "const fs=require('node:fs');if(fs.readdirSync('.').length)process.exit(5);fs.writeFileSync('marker','done');\n" + source.slice(source.indexOf("\n"));
+    const transport = { kind: "stdio" as const, executable: "node", argv: ["-e", script] };
+    for (let i = 0; i < 2; i++) {
+      const snapshot = await runtime.connectMcp({ ref: connection.ref, transport });
+      expect(snapshot.tools.map(tool => tool.name)).toContain("echo");
+      await runtime.disconnectMcp(connection.ref);
+    }
+    expect(reviewed).toEqual([null, null]);
+    expect(ids).toHaveLength(2);
+    for (const sessionId of ids) await expect(host.readInteractive({ sessionId })).rejects.toMatchObject({ code: "COMMAND_FAILED" });
+    await expect(runtime.connectMcp({ ref: connection.ref, transport: { ...transport, cwd: "project" } })).rejects.toBeDefined();
+    expect(reviewed).toHaveLength(2);
+  } finally { await runtime.shutdown(); await host.closeStorage(); }
+});
+
+it("已取消的重连不替换正在建立或已经接通的传输", async () => {
+  const arrived = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let started = 0;
+  const host = createNodeHost({ storageRoot: temp("mcp-reconnect-"), allowedRoots: [],
+    beforeCommandDispatch: async () => { started++; arrived.resolve(); await release.promise; } });
+  const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { mcp: true },
+    posture: { sandbox: "workspace-write" } });
+  try {
+    const { ref } = runtime.mcp.add({ id: "current", transport: "stdio", label: "current", protocolMajor: 1 });
+    const script = readFileSync(join(HERE, "fixtures", "mcp-server.mjs"), "utf8");
+    const transport = { kind: "stdio" as const, executable: "node", argv: ["-e", script.slice(script.indexOf("\n"))] };
+    const cancelled = () => runtime.connectMcp({ ref, transport, signal: AbortSignal.abort() });
+    const pending = runtime.connectMcp({ ref, transport });
+    const connected = expect(pending).resolves.toMatchObject({ connectionRef: ref });
+    await arrived.promise;
+    const refused = expect(cancelled()).rejects.toMatchObject({ code: "CANCELLED" });
+    release.resolve();
+    await Promise.all([connected, refused]);
+    await expect(cancelled()).rejects.toMatchObject({ code: "CANCELLED" });
+    expect((await runtime.refreshMcp({ ref })).tools.map(tool => tool.name)).toContain("echo");
+    expect(started).toBe(1);
+  } finally { release.resolve(); await runtime.shutdown(); await host.closeStorage(); }
 });

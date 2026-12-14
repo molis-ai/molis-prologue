@@ -183,6 +183,41 @@ describe("核驱动与只读能力：要不到就一次都不问", () => {
     }
   });
 
+  it("只给列数时 SQLite 结果按实际行数和字节发布", async () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      let received: QueryRead["bounds"] | undefined;
+      db.exec("CREATE TABLE cities (id INTEGER); INSERT INTO cities VALUES (7), (11)");
+      const kit = await ready({ driver: {
+        ...driver(),
+        async *read({ statement, bounds }) {
+          received = bounds;
+          const rows = db.prepare(statement).all().map(row => [Number(row.id)]);
+          yield { columns: ["id"], rows, done: true };
+        },
+      } });
+      const out = await runQuery(kit.deps, {
+        ref: kit.source.ref, statement: "SELECT id FROM cities ORDER BY id", params: [], limits: { maxColumns: 1 },
+      });
+      expect(out).toMatchObject({ state: "completed", cursor: { rows: 2 } });
+      expect(out).not.toHaveProperty("truncated");
+      expect(received).toEqual({ maxRows: Infinity, maxBytes: Infinity, maxMillis: Infinity });
+      expect(readQueryBlock(kit, out.cursor, 0).rows).toEqual([[7], [11]]);
+    } finally { db.close(); }
+  });
+
+  it("无效额度和零行都不查询，零行保留截断语义", async () => {
+    const spy: Spy = { reads: 0, pulls: 0, seen: [] };
+    const kit = await ready({ driver: driver({ spy }) });
+    const request = { ...ask(), ref: kit.source.ref };
+    for (const limits of [{ maxMillis: NaN }, { maxBytes: -1 }, { maxRows: 0.5 }, { maxColumns: -Infinity }]) {
+      await expect(runQuery(kit.deps, { ...request, limits })).rejects.toMatchObject({ code: "DATA_SOURCE_STATEMENT_INVALID" });
+    }
+    expect(await runQuery(kit.deps, { ...request, limits: { maxRows: 0 } }))
+      .toMatchObject({ state: "completed", truncated: true, cursor: { rows: 0 } });
+    expect(spy.reads).toBe(0);
+  });
+
   it("**请求只读、驱动只能写 → 失败，查询次数为零**", async () => {
     const spy: Spy = { reads: 0, pulls: 0, seen: [] };
     const kit = await ready({
@@ -618,12 +653,16 @@ describe("取消：已到块可读，未到块不算成功", () => {
 
   it("**跑到一半取消 → 不再向驱动要下一块**", async () => {
     const spy: Spy = { reads: 0, pulls: 0, seen: [] };
-    const kit = await ready({ driver: driver({ blocks: blocksOf(5, 2, ["id", "total"]), spy }) });
+    let published = 0;
+    const kit = await ready({
+      driver: driver({ blocks: blocksOf(5, 2, ["id", "total"]), spy }),
+      clock: async () => (published = spy.pulls),
+    });
     const out = await runQuery(kit.deps, {
       ref: kit.source.ref,
       fingerprint: kit.schema.fingerprint,
       // 到了三块就按取消。
-      ...ask({ cancelled: () => spy.pulls >= 3 }),
+      ...ask({ cancelled: () => published >= 3 }),
     });
     expect(out.state).toBe("cancelled");
     // 五块的结果只拉了三块——**第四块一次都没要**。
@@ -633,11 +672,15 @@ describe("取消：已到块可读，未到块不算成功", () => {
 
   it("**取消之后,已经到的块照样读得出来**", async () => {
     const spy: Spy = { reads: 0, pulls: 0, seen: [] };
-    const kit = await ready({ driver: driver({ blocks: blocksOf(5, 2, ["id", "total"]), spy }) });
+    let published = 0;
+    const kit = await ready({
+      driver: driver({ blocks: blocksOf(5, 2, ["id", "total"]), spy }),
+      clock: async () => (published = spy.pulls),
+    });
     const out = await runQuery(kit.deps, {
       ref: kit.source.ref,
       fingerprint: kit.schema.fingerprint,
-      ...ask({ cancelled: () => spy.pulls >= 2 }),
+      ...ask({ cancelled: () => published >= 2 }),
     });
     expect(out.state).toBe("cancelled");
     const block = readQueryBlock(kit, out.cursor, 1);
@@ -647,11 +690,15 @@ describe("取消：已到块可读，未到块不算成功", () => {
 
   it("**取消不是成功**——半份不许冒充整表", async () => {
     const spy: Spy = { reads: 0, pulls: 0, seen: [] };
-    const kit = await ready({ driver: driver({ blocks: blocksOf(5, 2, ["id", "total"]), spy }) });
+    let published = 0;
+    const kit = await ready({
+      driver: driver({ blocks: blocksOf(5, 2, ["id", "total"]), spy }),
+      clock: async () => (published = spy.pulls),
+    });
     const out = await runQuery(kit.deps, {
       ref: kit.source.ref,
       fingerprint: kit.schema.fingerprint,
-      ...ask({ cancelled: () => spy.pulls >= 2 }),
+      ...ask({ cancelled: () => published >= 2 }),
     });
     expect(out.state).not.toBe("completed");
     // 游标只报**已发布**的行数，不报「这条语句本来有多少行」。
@@ -824,4 +871,77 @@ describe("驱动出事：说得出失败，说不出连的是谁", () => {
     expect(out.state).toBe("failed");
     expect(out.state === "failed" ? out.failure : undefined).toBe("driver");
   });
+});
+
+it("取时前固定查询值，恰满一块不再请求下一块", async () => {
+  const spy: Spy = { reads: 0, pulls: 0, seen: [] };
+  const wait = Promise.withResolvers<number>();
+  const kit = await ready({ driver: driver({ blocks: blocksOf(3, 2, ["id", "total"]), spy }), clock: () => wait.promise });
+  const limits = { ...DEFAULT_QUERY_LIMITS, maxRows: 2 };
+  const params = [123];
+  const request = { ref: { ...kit.source.ref }, fingerprint: kit.schema.fingerprint, ...ask({ params, limits }) };
+  const pending = runQuery(kit.deps, request);
+  request.statement = "SELECT id FROM orders";
+  request.ref.id = "changed";
+  params[0] = 0;
+  limits.maxRows = 10;
+  wait.resolve(0);
+  expect(await pending).toMatchObject({ state: "completed", truncated: true, cursor: { rows: 2, sourceRef: kit.source.ref } });
+  expect(spy.pulls).toBe(1);
+  expect(spy.seen[0]).toMatchObject({ statement: ask().statement, params: [123], bounds: { maxRows: 2 } });
+});
+
+it.each(["unregister", "cancel", "zero"])("取时阶段停止 %s 不执行", async (reason) => {
+  const spy: Spy = { reads: 0, pulls: 0, seen: [] };
+  const kit = await ready({ driver: driver({ spy }) });
+  let stop = false;
+  const pending = runQuery(kit.deps, {
+    ref: kit.source.ref, ...ask({ cancelled: () => stop, limits: { ...DEFAULT_QUERY_LIMITS, maxRows: reason === "zero" ? 0 : 20 } }),
+  });
+  if (reason === "unregister") {
+    kit.registry.unregister(kit.source.ref);
+    await expect(pending).rejects.toMatchObject({ code: "DATA_SOURCE_NOT_FOUND" });
+  } else {
+    stop = reason === "cancel";
+    expect(await pending).toMatchObject({ state: stop ? "cancelled" : "completed", cursor: { rows: 0 } });
+  }
+  expect(spy.reads).toBe(0);
+});
+
+it("驱动交付时已取消的块不发布", async () => {
+  const spy: Spy = { reads: 0, pulls: 0, seen: [] };
+  const kit = await ready({ driver: driver({ blocks: blocksOf(1, 2, ["id", "total"]), spy }) });
+  const result = await runQuery(kit.deps, { ref: kit.source.ref, ...ask({ cancelled: () => spy.pulls > 0 }) });
+  expect(result).toMatchObject({ state: "cancelled", cursor: { rows: 0, blocks: [] } });
+});
+
+it.each([1, 2])("末块耗时超限也不报成功，最多 %d 条", async (maxRows) => {
+  let tick = 0;
+  const kit = await ready({ driver: driver({ blocks: blocksOf(1, 2, ["id", "total"]) }), clock: async () => (tick += 100) });
+  const result = await runQuery(kit.deps, {
+    ref: kit.source.ref, ...ask({ limits: { ...DEFAULT_QUERY_LIMITS, maxRows, maxMillis: 50 } }),
+  });
+  expect(result).toMatchObject({ state: "failed", failure: "time-limit", cursor: { rows: maxRows } });
+  expect(readQueryBlock(kit, result.cursor, 0).rows).toHaveLength(maxRows);
+});
+
+it("未指定查询额度时第 10001 条仍能读回", async () => {
+  const kit = await ready({ driver: driver({ blocks: blocksOf(11, 1000, ["id", "total"]) }) });
+  const result = await runQuery(kit.deps, { ref: kit.source.ref, ...ask() });
+  expect(result).toMatchObject({ state: "completed", cursor: { rows: 11000 } });
+  expect(readQueryBlock(kit, result.cursor, 10).rows[0]).toEqual([10000, "x"]);
+});
+
+it.each([false, true])("最后一次取数超时不报完整成功，之前有块 %s", async hasData => {
+  let elapsed = 0;
+  const kit = await ready({ driver: {
+    ...driver(),
+    async *read() {
+      if (hasData) yield { columns: ["id"], rows: [[52]], done: false };
+      elapsed = 200;
+    },
+  }, clock: async () => elapsed });
+  const out = await runQuery(kit.deps, { ...ask(), ref: kit.source.ref, limits: { maxMillis: 150 } });
+  expect(out).toMatchObject({ state: "failed", failure: "time-limit", cursor: { rows: hasData ? 1 : 0 } });
+  if (hasData) expect(readQueryBlock(kit, out.cursor, 0).rows).toEqual([[52]]);
 });

@@ -36,6 +36,7 @@ async function cleared(runtime: Runtime, session: Session, preview: PurgePreview
   expect(Object.keys(record!.metadata).sort()).toEqual(["purge", "state"]);
   expect(JSON.stringify(record!.metadata)).not.toContain(BODY);
   expect(await hostRows(runtime).get({ kind: "entries", id: session.ref.id })).toBeUndefined();
+  expect((await hostRows(runtime).list({ kind: "inputs." + session.ref.id })).records).toEqual([]);
   expect(await hostRows(runtime).get({ kind: "inputs", id: session.ref.id })).toBeUndefined();
   expect((await hostRows(runtime).list({ kind: "runs" })).records).toEqual([]);
   expect(await runtime.sessions.open(session.ref)).toBeUndefined();
@@ -195,6 +196,11 @@ describe("Session purge 原决定在真实 Node 存储上恢复", () => {
         if (!held && input.kind.endsWith(`~${kind}`)) { held = true; entered.release(); await release.promise; }
         return commit(input);
       };
+      const batch = host.storage.commitBatch.bind(host.storage);
+      host.storage.commitBatch = async inputs => {
+        if (!held && inputs.some(input => input.kind.endsWith("~" + kind))) { held = true; entered.release(); await release.promise; }
+        return batch(inputs);
+      };
       const writing = kind === "entries" ? old.appendEntry({ key: "late", data: BODY }) : old.queueInput({ text: BODY });
       await entered.promise;
       const purging = runtime.sessions.purge(preview);
@@ -282,4 +288,38 @@ describe("Session purge 原决定在真实 Node 存储上恢复", () => {
       expect(await runtime.sessions.open(session.ref)).toBeUndefined();
     } finally { await runtime.shutdown(); }
   });
+});
+
+it("clears without a separate preview, then rereads only the original decision by reference after restart", async () => {
+  const { runtime } = await ready();
+  const session = await populated(runtime);
+  const ref = session.ref;
+  const preview = await session.previewPurge();
+  await expect(runtime.sessions.purge({ ...ref, revision: 2 })).rejects.toThrow();
+  await expect(session.purge(undefined as never)).rejects.toThrow();
+  expect((await session.entries()).length).toBe(1);
+  await Promise.all([session.purge(), runtime.sessions.purge(ref)]);
+  await session.purge();
+  await cleared(runtime, session, preview);
+  await runtime.shutdown();
+  const next = await ready();
+  const expected = { state: "purged", preview, version: preview.atVersion + 2 };
+  expect(await next.runtime.sessions.purge(ref)).toEqual(expected);
+  expect(await next.runtime.sessions.purge(preview)).toEqual(expected);
+  await cleared(next.runtime, session, preview);
+  await next.runtime.shutdown();
+});
+
+it("clears a temporary session directly and cannot clear a different app by reference", async () => {
+  const a = await ready(), b = await ready({ ...APP, appId: "other-app" });
+  const session = await a.runtime.sessions.create({ ephemeral: true });
+  await session.queueInput({ key: "line", text: BODY });
+  await session.purge();
+  await session.purge();
+  expect(session.state).toBe("purged");
+  const live = await populated(a.runtime);
+  await expect(b.runtime.sessions.purge(live.ref)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+  expect((await live.entries())[0]!.data).toEqual(BODY);
+  await a.runtime.shutdown();
+  await b.runtime.shutdown();
 });

@@ -76,9 +76,11 @@ function isWindowsDrive(authority: string): boolean {
 }
 
 /** 连之前核地址。不过就抛 `NETWORK_TARGET_DENIED`，git 一次都不起。 */
-export async function assertGitTargetPublic(repository: string, egress: GitEgress): Promise<void> {
+export async function checkedGitSource(repository: string, egress: GitEgress): Promise<{ localSource: string } | { remote: string } | undefined> {
   const host = gitRemoteHost(repository);
-  if (host === undefined) return;
+  // A transport helper is not a local repository. Git's existing protocol policy
+  // decides whether it may run; never grant it access to a directory.
+  if (host === undefined) return /^[a-zA-Z][a-zA-Z0-9+.-]*::/.test(repository.trim()) ? undefined : { localSource: repository };
   const bare = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
   const literal = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(bare) || bare.includes(":");
   let addresses: readonly string[];
@@ -104,4 +106,5 @@ export async function assertGitTargetPublic(repository: string, egress: GitEgres
         "skill repositories must be on a public host. Nothing was fetched.",
     );
   }
+  return { remote: bare };
 }

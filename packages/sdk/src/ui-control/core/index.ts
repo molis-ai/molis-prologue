@@ -32,3 +32,5 @@ export {
 export { surfaceCancellation } from "./control-state.js";
 export { assertSurfaceAuthority } from "./surface.js";
 export * from "./surface-tool-resources.js";
+
+export { sameIdentity } from "./surface.js";

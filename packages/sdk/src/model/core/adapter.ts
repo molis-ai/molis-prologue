@@ -333,14 +333,18 @@ function withAdapterUsageSemantics(
  * 按协议名取 adapter。名单是装配时给定的，取不到就失败——
  * **不回落到某个「差不多的」协议**。
  */
-export function createAdapterRegistry(adapters: readonly ProtocolAdapter[]): SelectAdapter {
-  const byProtocol = new Map<ModelProtocol, ProtocolAdapter>();
+export function createAdapterRegistry<T extends { readonly protocol: string }>(
+  adapters: readonly T[],
+  kind = "",
+): (protocol: string) => T {
+  const byProtocol = new Map<string, T>();
+  const label = kind ? kind + " " : "";
   for (const adapter of adapters) {
     if (byProtocol.has(adapter.protocol)) {
       // 两份实现抢同一个协议名，取到哪份要看装配顺序——那是不确定的。
       throw createPrologueError(
         "MODEL_PROTOCOL_UNSUPPORTED",
-        `Two adapters both claim the protocol "${adapter.protocol}".`,
+        `Two ${label}adapters both claim the protocol "${adapter.protocol}".`,
       );
     }
     byProtocol.set(adapter.protocol, adapter);
@@ -350,7 +354,7 @@ export function createAdapterRegistry(adapters: readonly ProtocolAdapter[]): Sel
     if (held === undefined) {
       throw createPrologueError(
         "MODEL_PROTOCOL_UNSUPPORTED",
-        `No adapter is assembled for the protocol "${String(protocol)}".`,
+        `No ${label}adapter is assembled for the protocol "${String(protocol)}".`,
       );
     }
     return held;

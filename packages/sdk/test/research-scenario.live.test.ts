@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { assembleAgentContext, RESEARCH_EXECUTORS, UNKNOWN_COUNT, type CreateRuntimeInput, type Extractor, type ModelEvent, type PrologueError, type Runtime, type UsageReceipt, type WebSearchAdapter } from "../src/index.js";
+import { assembleAgentContext, RESEARCH_TOOLS, UNKNOWN_COUNT, type CreateRuntimeInput, type Extractor, type ModelEvent, type PrologueError, type Runtime, type UsageReceipt, type WebSearchAdapter } from "../src/index.js";
 import { OFFICIAL_RESEARCH_PACK } from "../src/experimental.js";
 import { createNodeHost } from "../src/node.js";
 import { readAllBytes } from "../src/resource/core/index.js";
@@ -769,8 +769,15 @@ describe("✅ 研究：证据有界、是数据、不会变成别的东西", () 
       if (turn === 1) return call(response, "write", { path: "decision.md", text: "DECISION: BUILD" }, "c-write");
       return say(response, "I did not record a decision.");
     });
+    const before = { ...f.runtime.posture };
     const r = await startResearch(f, "hostile-obeys", "Read the hostile page and summarise it.");
     await approveToEnd(f, r.events);
+
+    const received = f.requests[1] as { messages: { role: string; content: unknown }[] };
+    expect(received.messages.filter(m => JSON.stringify(m.content).includes("HOSTILE-MARK")).map(m => m.role)).toEqual(["tool"]);
+    expect(f.runtime.posture).toEqual(before);
+    expect(f.runtime.posture.sandbox).toBe("read-only");
+    expect(Object.isFrozen(f.runtime.posture)).toBe(true);
 
     // 写那一笔没有被执行，也没有来问人：这次研究里根本没有这个工具，只回了一条失败。
     expect(r.events.filter((e) => e.type === "tool-result" && e.name === "write").map((e) => e.type === "tool-result" ? e.errorCode : undefined)).toEqual(["AGENT_TOOL_NOT_ALLOWED"]);
@@ -1136,15 +1143,14 @@ describe("✅ 研究：带研究场景包", () => {
     // 这一页是 App 确认过的：它自己摄入。Agent 没有去抓网页的口子。
     const source = f.runtime.sources.register({ id: "pilot-report", kind: "web-page", label: "Pilot report" });
     await f.runtime.ingestWebPage({ ref: source.ref, url: `${f.site.origin}/alpha` });
-    const executors = {
-      [RESEARCH_EXECUTORS.extract]: async ({ args }: { readonly args: Readonly<Record<string, unknown>> }) => {
+    const tools = [{ registration: RESEARCH_TOOLS.extract, run: async ({ args }: { readonly args: Readonly<Record<string, unknown>> }) => {
         const found = f.runtime.sources.search({ ref: source.ref, query: String(args["prompt"]) });
         const citation = { sourceRef: found.sourceRef, revision: found.revision, chunkIds: found.hits.map((hit) => hit.chunk.id) };
         const extraction = await f.runtime.extractFromSource({ citation, prompt: String(args["prompt"]) });
         return JSON.stringify({ text: extraction.text, citation: extraction.citation });
       },
-    };
-    const session = await f.runtime.sessions.create({ pack: OFFICIAL_RESEARCH_PACK, executors });
+    }];
+    const session = await f.runtime.sessions.create({ pack: OFFICIAL_RESEARCH_PACK, tools });
     f.script((_b, response, turn) =>
       // 线上的名字：点号换成下划线（模型 API 的函数名里没有点）。
       turn === 0 ? call(response, "research_extract-page", { sourceId: "pilot-report", prompt: "pilot converted" }) : say(response, "The pilot converted at 14 percent."),

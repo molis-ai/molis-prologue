@@ -1,4 +1,4 @@
-import { DEFAULT_MEMORY_CONTENT_LIMITS, snapshotMemoryContent, type MemoryContentLimits } from "./content.js";
+import { type MemoryContentLimits } from "./content.js";
 import { createPrologueError, isPrologueError, mintRef, validateExactRef, type ExactRef, type PrologueError } from "../../kernel/core/index.js";
 import type { MemoryClassification } from "./policy.js";
 import type { MemorySourceIdentity } from "./candidate-sources.js";
@@ -20,13 +20,6 @@ export const MEMORY_ROW_SHAPE = 2;
  */
 export type MemoryScope = "user" | "app" | "character" | "session" | "project";
 
-/** 通用对象适用条件引用（插件、对象种类与对象标识）。 */
-export interface MemoryObjectRef {
-  readonly plugin: string;
-  readonly kind: string;
-  readonly id: string;
-}
-
 /**
  * App 记在条目上的**有界**结构化信息：是什么、什么时候用、凭什么、谁批准的、什么时候到期。
  *
@@ -43,12 +36,9 @@ export interface MemoryMeta {
   /** App 的来源，例如 said / accepted / auto / imported / manual。 */
   readonly source?: string;
   readonly basis?: "explicit" | "repeated" | "inferred";
-  /** 什么时候适用。字符串数组各不超过 20 项。 */
+  /** Every dimension must match at least one App-provided value. Time bounds are independent. */
   readonly appliesWhen?: {
-    readonly plugins?: readonly string[];
-    readonly objectKinds?: readonly string[];
-    readonly objects?: readonly MemoryObjectRef[];
-    readonly goals?: readonly string[];
+    readonly tags?: Readonly<Record<string, readonly string[]>>;
     readonly task?: string;
     readonly fromMs?: number;
     readonly untilMs?: number;
@@ -74,14 +64,6 @@ export interface MemoryMeta {
 export type MemoryApproval =
   | { readonly by: "person" }
   | { readonly by: "policy"; readonly policy: string; readonly version: number };
-
-/** 结构化信息的上限。**超了拒绝**——一个塞进几万字的 meta 就是第二份正文；引文原文长度归调用方配置。 */
-export const MEMORY_META_LIMITS = Object.freeze({
-  maxJsonChars: 4096,
-  maxEvidence: 6,
-  maxListItems: 20,
-  maxShortText: 200,
-});
 
 export interface MemoryMetaCheckLimits {
   readonly contentLimits?: MemoryContentLimits;
@@ -227,21 +209,33 @@ export interface MemoryRecord {
 /**
  * 记忆怎么落盘。**装配根接上**——这一册不认识存储。
  *
- * 形状和 Goal / 任务图那两份一样：作用域进 key、墓碑不算删、真删按
+ * 形状和任务图一样：作用域进 key、墓碑不算删、真删按
  * 密钥作废。存法的合同在 `runtime/registry-store`，这里只声明用得着
  * 的那几件。
  */
+export type ScopeSelection = readonly { readonly ref: ExactRef<"memory">; readonly version: number }[];
+
+/** Persist the original selection privately. Record must atomically return the first decision and check the fence on new writes. */
+export interface MemoryScopeDecisions {
+  get(scope: string, operation: string): Promise<{ readonly fingerprint: string; readonly value: ScopeSelection } | undefined>;
+  record(scope: string, operation: string, fingerprint: string, value: ScopeSelection,
+    guard: { beforeDispatch(): void; readonly stopWaiting?: AbortSignal }): Promise<{ readonly value: ScopeSelection; readonly replayed: boolean }>;
+}
+
 export interface MemoryRowStore {
+  /** Needed for direct scope removal across store reopen. Explicit previews also work without this capability. */
+  readonly scopeDecisions?: MemoryScopeDecisions;
   assertReadable?(): void;
   readonly observations?: import("../../runtime/core/index.js").RegistryStore<unknown>["observations"];
   readonly scanIdentities?: import("../../runtime/core/index.js").RegistryStore<unknown>["scanIdentities"];
   readonly inspectIdentity?: MemoryRowStore["identity"];
   /** Optional retained-identity proof for resolving a cancelled creation. */
-  identity?(scope: { readonly kind: "owner"; readonly id: string }, id: string, version: number): Promise<{ readonly at: number; readonly tombstoned: boolean } | undefined>;
+  identity?(scope: { readonly kind: "owner"; readonly id: string }, id: string): Promise<{ readonly at: number; readonly tombstoned: boolean } | undefined>;
   /** Optional bounded read capability; management must not emulate it with full list. */
   scan?(scope: { readonly kind: "owner"; readonly id: string }, query: {
     readonly limit: number; readonly cursor?: string; readonly signal?: AbortSignal;
   }): Promise<{
+    readonly damaged?: readonly string[];
     readonly observation?: import("../../runtime/core/index.js").RegistryObservation<unknown>;
     readonly rows: readonly MemoryStoredRow[]; readonly cursor?: string; readonly exhausted: boolean; readonly scanned: number;
     readonly cost: {
@@ -254,7 +248,6 @@ export interface MemoryRowStore {
   put(input: {
     readonly scope: { readonly kind: "owner"; readonly id: string };
     readonly id: string;
-    readonly version: number;
     readonly shape: number;
     readonly value: StoredMemory;
     readonly expectedAt: number;
@@ -263,17 +256,17 @@ export interface MemoryRowStore {
   }): Promise<{ readonly at: number }>;
   /** Optional all-or-nothing commit of several rows, each CAS on its own expected storage version; settling a candidate needs it. */
   putBatch?(rows: readonly {
-    readonly scope: { readonly kind: "owner"; readonly id: string }; readonly id: string; readonly version: number;
+    readonly scope: { readonly kind: "owner"; readonly id: string }; readonly id: string;
     readonly shape: number; readonly value: StoredMemory; readonly expectedAt: number;
   }[], options?: { readonly signal?: AbortSignal; readonly beforeCommit?: () => Promise<void | (() => void)> }): Promise<readonly { readonly at: number }[]>;
   /** Optional measured single-row read; required with scan for truthful management costs. */
-  read?(scope: { readonly kind: "owner"; readonly id: string }, id: string, version: number,
+  read?(scope: { readonly kind: "owner"; readonly id: string }, id: string,
     options?: { readonly signal?: AbortSignal }): Promise<{
       readonly row: MemoryStoredRow | undefined;
       readonly cost: { readonly metadataReads: number | "unknown"; readonly bodyReads: number };
     }>;
   /** 修改必须重读同一条的领域版本、形状和存储版本。 */
-  get(scope: { readonly kind: "owner"; readonly id: string }, id: string, version: number): Promise<MemoryStoredRow | undefined>;
+  get(scope: { readonly kind: "owner"; readonly id: string }, id: string): Promise<MemoryStoredRow | undefined>;
   list(scope: {
     readonly kind: "owner";
     readonly id: string;
@@ -282,7 +275,6 @@ export interface MemoryRowStore {
   purge(
     scope: { readonly kind: "owner"; readonly id: string },
     id: string,
-    version: number,
     options: { readonly retainIdentity: true; readonly expectedAt: number; readonly signal?: AbortSignal; readonly beforeCommit?: () => Promise<void | (() => void)> },
   ): Promise<void>;
 }
@@ -336,7 +328,7 @@ export function freezeMemoryValue<T>(value: T): T {
 }
 
 /** Internal only: the caller must already own a detached plain-data snapshot. */
-function freezeOwnedMemoryValue<T>(value: T): T {
+export function freezeOwnedMemoryValue<T>(value: T): T {
   const freeze = (item: unknown): void => {
     if (item === null || typeof item !== "object") return;
     for (const child of Object.values(item)) freeze(child);
@@ -350,7 +342,7 @@ function freezeOwnedMemoryValue<T>(value: T): T {
 export function assertMemoryMutation(options: MemoryMutationOptions): void {
   if (options === undefined || !Number.isSafeInteger(options.expectedVersion) || options.expectedVersion < 1
     || typeof options.operationId !== "string" || options.operationId.trim().length === 0
-    || (options.note !== undefined && (typeof options.note !== "string" || !options.note.trim() || options.note.length > MEMORY_META_LIMITS.maxShortText))) {
+    || (options.note !== undefined && (typeof options.note !== "string" || !options.note.trim()))) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory mutation needs its observed version and a nonempty operation ID.");
   }
   const identity = options.identity;
@@ -368,12 +360,12 @@ export function assertMemoryCommand(command: MemoryCommand, renewalAllowed: bool
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "Renewal needs an explicit absolute expiry and a management save.");
   }
   if (command.kind === "restore" && (!renewalAllowed || !Number.isSafeInteger(command.version) || command.version < 1
-    || (command.note !== undefined && (typeof command.note !== "string" || !command.note.trim() || command.note.length > MEMORY_META_LIMITS.maxShortText)))) {
+    || (command.note !== undefined && (typeof command.note !== "string" || !command.note.trim())))) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "Restore needs a positive target version and a management save.");
   }
   if (command.kind === "update" || command.kind === "replace") assertMemoryChange(command.change, undefined, metaLimits);
-  if (command.kind === "disable" && command.reason !== undefined && (typeof command.reason !== "string" || command.reason.trim().length > 200)) {
-    throw createPrologueError("MEMORY_NOT_ACCEPTED", "A disable reason, when given, is text of at most 200 characters.");
+  if (command.kind === "disable" && command.reason !== undefined && typeof command.reason !== "string") {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "A disable reason, when given, must be text.");
   }
   if (command.kind === "approve") {
     const change: unknown = command.change;
@@ -407,34 +399,34 @@ export function checkMemoryCancellation(signal?: AbortSignal): void {
   if (signal?.aborted) throw createPrologueError("CANCELLED", "That memory mutation was cancelled before commit.");
 }
 
+export function validMemoryTags(value: unknown): boolean {
+  if (value === undefined) return true;
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    && Object.entries(value).every(([key, values]) => key.trim() !== "" && Array.isArray(values)
+      && values.every(one => typeof one === "string" && one.trim() !== ""));
+}
+
 /** 结构化信息合不合形状、超没超界。**不合就拒绝写**，不修剪。 */
 export function assertMemoryMeta(meta: MemoryMeta, limits?: MemoryMetaCheckLimits): void {
-  try { meta = snapshotMemoryContent(meta, limits?.contentLimits ?? DEFAULT_MEMORY_CONTENT_LIMITS, { scanSecrets: false }); }
-  catch { throw createPrologueError("MEMORY_META_INVALID", "Memory metadata must be bounded plain JSON."); }
   const fail = (why: string): never => {
     throw createPrologueError("MEMORY_META_INVALID", `Memory metadata is not usable: ${why}`);
   };
   if (meta === null || typeof meta !== "object" || Array.isArray(meta)) fail("it must be an object.");
   const known = ["kind", "classification", "sessionRef", "source", "basis", "appliesWhen", "evidence", "expiresAtMs", "approvedBy", "namespace"];
   for (const key of Object.keys(meta)) if (!known.includes(key)) fail(`"${key}" is not a metadata field.`);
-  const short = (value: unknown, what: string): void => {
-    if (value !== undefined && (typeof value !== "string" || value.length > MEMORY_META_LIMITS.maxShortText)) {
-      fail(`${what} must be text of at most ${MEMORY_META_LIMITS.maxShortText} characters.`);
-    }
+  const text = (value: unknown, what: string): void => {
+    if (value !== undefined && typeof value !== "string") fail(what + " must be text.");
   };
   const time = (value: unknown, what: string): void => {
     if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value))) fail(`${what} must be a time in milliseconds.`);
   };
   const list = (value: unknown, what: string): void => {
     if (value === undefined) return;
-    if (!Array.isArray(value) || value.length > MEMORY_META_LIMITS.maxListItems
-      || value.some((one) => typeof one !== "string" || one.length > MEMORY_META_LIMITS.maxShortText)) {
-      fail(`${what} must be at most ${MEMORY_META_LIMITS.maxListItems} short texts.`);
-    }
+    if (!Array.isArray(value) || value.some(one => typeof one !== "string")) fail(what + " must be a list of strings.");
   };
-  short(meta.kind, "kind");
-  short(meta.source, "source");
-  short(meta.namespace, "namespace");
+  text(meta.kind, "kind");
+  text(meta.source, "source");
+  text(meta.namespace, "namespace");
   if (meta.sessionRef !== undefined) {
     try {
       if (validateExactRef(meta.sessionRef, "session").revision !== 1
@@ -447,13 +439,13 @@ export function assertMemoryMeta(meta: MemoryMeta, limits?: MemoryMetaCheckLimit
     for (const key of Object.keys(classification)) if (!["scenes", "lifecycle", "extra"].includes(key)) fail("unknown classification field.");
     list(classification.scenes, "classification.scenes");
     if (classification.scenes === undefined || classification.scenes.length === 0) fail("classification.scenes is required.");
-    short(classification.lifecycle, "classification.lifecycle");
+    text(classification.lifecycle, "classification.lifecycle");
     if (!classification.lifecycle) fail("classification.lifecycle is required.");
     if (classification.extra !== undefined) {
       if (classification.extra === null || typeof classification.extra !== "object" || Array.isArray(classification.extra)) fail("classification.extra must be an object.");
       for (const [key, value] of Object.entries(classification.extra)) {
-        short(key, "classification dimension");
-        if (typeof value === "string") short(value, "classification value"); else list(value, "classification values");
+        text(key, "classification dimension");
+        if (typeof value === "string") text(value, "classification value"); else list(value, "classification values");
       }
     }
   }
@@ -463,36 +455,22 @@ export function assertMemoryMeta(meta: MemoryMeta, limits?: MemoryMetaCheckLimit
     const when = meta.appliesWhen;
     if (when === null || typeof when !== "object" || Array.isArray(when)) fail("appliesWhen must be an object.");
     for (const key of Object.keys(when)) {
-      if (!["plugins", "objectKinds", "objects", "goals", "task", "fromMs", "untilMs"].includes(key)) fail(`appliesWhen.${key} is not a field.`);
+      if (!["tags", "task", "fromMs", "untilMs"].includes(key)) fail(`appliesWhen.${key} is not a field.`);
     }
-    list(when.plugins, "appliesWhen.plugins");
-    list(when.objectKinds, "appliesWhen.objectKinds");
-    if (when.objects !== undefined) {
-      if (!Array.isArray(when.objects) || when.objects.length > MEMORY_META_LIMITS.maxListItems) {
-        fail(`appliesWhen.objects must be at most ${MEMORY_META_LIMITS.maxListItems} object references.`);
-      }
-      for (const item of when.objects) {
-        if (item === null || typeof item !== "object" || Array.isArray(item)
-          || Object.keys(item).some((key) => !["plugin", "kind", "id"].includes(key))
-          || [item.plugin, item.kind, item.id].some((part) => typeof part !== "string" || !part.trim() || part.length > MEMORY_META_LIMITS.maxShortText)) {
-          fail("each appliesWhen.objects item needs nonempty plugin, kind, and id.");
-        }
-      }
-    }
-    list(when.goals, "appliesWhen.goals");
-    short(when.task, "appliesWhen.task");
+    if (!validMemoryTags(when.tags)) fail("Each applicability tag needs a name and a list of nonempty values.");
+    text(when.task, "appliesWhen.task");
     time(when.fromMs, "appliesWhen.fromMs");
     time(when.untilMs, "appliesWhen.untilMs");
   }
   if (meta.evidence !== undefined) {
-    if (!Array.isArray(meta.evidence) || meta.evidence.length > MEMORY_META_LIMITS.maxEvidence) fail(`evidence must be at most ${MEMORY_META_LIMITS.maxEvidence} items.`);
+    if (!Array.isArray(meta.evidence)) fail("evidence must be an array.");
     for (const one of meta.evidence) {
-      if (one === null || typeof one !== "object" || typeof one.kind !== "string" || one.kind.length > 32) fail("each evidence item needs a short kind.");
+      if (one === null || typeof one !== "object" || typeof one.kind !== "string") fail("each evidence item needs a kind.");
       if (one.text !== undefined && (typeof one.text !== "string"
         || (limits?.maxEvidenceText !== undefined && one.text.length > limits.maxEvidenceText))) {
         fail(`evidence text is at most ${limits?.maxEvidenceText} characters.`);
       }
-      short(one.ref, "evidence ref");
+      text(one.ref, "evidence ref");
       time(one.atMs, "evidence atMs");
     }
   }
@@ -501,14 +479,12 @@ export function assertMemoryMeta(meta: MemoryMeta, limits?: MemoryMetaCheckLimit
     if (by.by === "person") {
       if (Object.keys(by).length !== 1) fail("approvedBy person takes no other fields.");
     } else if (by.by === "policy") {
-      if (typeof by.policy !== "string" || !by.policy || by.policy.length > 120 || !Number.isSafeInteger(by.version) || (by.version as number) < 1) {
+      if (typeof by.policy !== "string" || !by.policy || !Number.isSafeInteger(by.version) || (by.version as number) < 1) {
         fail("approvedBy policy needs a policy name and a version.");
       }
     } else fail("approvedBy is a person or a policy.");
   }
-  const bounded = meta.evidence === undefined ? meta
-    : { ...meta, evidence: meta.evidence.map(({ text: _text, ...rest }) => rest) };
-  if (JSON.stringify(bounded).length > MEMORY_META_LIMITS.maxJsonChars) fail(`it is longer than ${MEMORY_META_LIMITS.maxJsonChars} characters.`);
+
 }
 
 /**
@@ -613,7 +589,7 @@ export function serializeMemoryRecord(entry: MemoryRecord, condition: MemoryReco
   };
 }
 
-function assertStoredRevisions(row: { readonly version: number; readonly revisions?: readonly MemoryRevision[] | undefined; readonly prunedThroughVersion?: number | undefined }, metaLimits?: MemoryMetaCheckLimits): void {
+function assertStoredRevisions(row: { readonly version: number; readonly revisions?: readonly MemoryRevision[] | undefined; readonly prunedThroughVersion?: number | undefined }): void {
   const invalid = (): never => {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "That stored memory has an invalid revision history.");
   };
@@ -631,8 +607,8 @@ function assertStoredRevisions(row: { readonly version: number; readonly revisio
         || !Number.isFinite(rev.updatedAtMs)
         || !["candidate", "active", "disabled"].includes(rev.status)
         || (rev.disabled !== undefined && (rev.disabled === null || typeof rev.disabled !== "object" || !Number.isFinite(rev.disabled.atMs)
-          || (rev.disabled.reason !== undefined && (typeof rev.disabled.reason !== "string" || !rev.disabled.reason.trim() || rev.disabled.reason.length > 200))))
-        || (rev.note !== undefined && (typeof rev.note !== "string" || !rev.note.trim() || rev.note.length > MEMORY_META_LIMITS.maxShortText))) {
+          || (rev.disabled.reason !== undefined && (typeof rev.disabled.reason !== "string" || !rev.disabled.reason.trim()))))
+        || (rev.note !== undefined && (typeof rev.note !== "string" || !rev.note.trim()))) {
         invalid();
       }
       if (rev.supersedes !== undefined) {
@@ -641,7 +617,7 @@ function assertStoredRevisions(row: { readonly version: number; readonly revisio
             || !Number.isSafeInteger(rev.supersedes.version) || rev.supersedes.version < 1) invalid();
         } catch { invalid(); }
       }
-      assertMemoryMeta(rev.meta, metaLimits);
+      assertMemoryMeta(rev.meta);
     }
     if (startVersion > 1 && row.prunedThroughVersion !== startVersion - 1) invalid();
   }
@@ -698,8 +674,8 @@ export function historyFromHeld(held: {
   readonly revisions?: readonly MemoryRevision[];
   readonly prunedThroughVersion?: number;
   readonly note?: string;
-}, metaLimits?: MemoryMetaCheckLimits): MemoryHistory {
-  assertStoredRevisions({ version: held.entry.version, revisions: held.revisions, prunedThroughVersion: held.prunedThroughVersion }, metaLimits);
+}): MemoryHistory {
+  assertStoredRevisions({ version: held.entry.version, revisions: held.revisions, prunedThroughVersion: held.prunedThroughVersion });
   const prior = held.revisions ?? [];
   const prunedThroughVersion = held.prunedThroughVersion
     ?? (prior[0] !== undefined ? prior[0].version - 1 : held.entry.version - 1);
@@ -757,6 +733,5 @@ export function isUncommittedMemoryMutation(error: unknown): boolean {
 
 
 /** Shared canonical address for formal memory and candidates, independent of domain version. */
-export const MEMORY_REGISTRY_VERSION = 1;
 export const memoryRegistryScope = (scope: MemoryScope, owner: string) =>
   ({ kind: "owner" as const, id: `${scope}-${encodeMemoryOwner(owner)}` });

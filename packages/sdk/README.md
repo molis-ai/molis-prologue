@@ -2,38 +2,37 @@
 
 要嵌入消费 App 的那一份 TypeScript 引擎。创建 Runtime、开会话、调模型、跑 Agent 和工具，都从这里进。
 
-它规定合同和状态机，但不自己保管 API Key、不自己发 HTTP、不自己读写磁盘。这些交给原生 Host。App 只走包根公开入口，不 deep import。
+SDK 规定合同和状态机，Host 负责凭据、HTTP 和磁盘。App 使用包根和公开子路径。
 
-**Host 选型会影响这条边界。** Tauri / 原生 Host 把密钥交给钥匙串，JavaScript 域代码拿不到明文；Node Host 是同一进程内的开发 / headless Host，密钥只留在 Host 闭包里、域代码拿不到，但同进程代码和内存转储能拿到——它不是钥匙串级隔离。需要严格密钥边界时用原生 Host，见 [`src/host/README.md`](./src/host/README.md)。
+Tauri 原生 Host 通过系统凭据库管理密钥。Node Host 适合开发和 headless 场景，使用同进程闭包，同进程代码和内存转储仍可读取密钥。需要进程隔离时选原生 Host。
 
-## 现役模块
+## 入口选择
 
-模块清单和各自职责见 [`src/README.md`](./src/README.md)。功能定义在 [`docs/product/requirements/`](../../docs/product/requirements/)，本包不复述。
-
-现役树只包含已经做过的模块。需要新模块时由带来它的队列项新建，不预建空壳。
+从包根导入 createRuntime。Node 和 Tauri 应用分别从 @prologue/sdk/node 和 @prologue/sdk/tauri 装配 Host。@prologue/sdk/testing 供测试使用。模块职责与产品定义随源码提供，见 packages/sdk/src/README.md 和 docs/product/requirements/。
 
 ## 公开面的成熟度
 
-根入口导出的名字分两档：
+公开接口分两档。
 
 - **稳定**：有真实消费者在用，或是 `Runtime` 上分册定义的能力。破坏性变更走主版本。
-- **experimental**：已实现、已测试，但**还没有真实消费者、或没接到 Runtime 上**——要么是独立的积木（调度、精炼、插件目录、数据源注册表……），要么是被顺手导出的内部常量。**可以用，但不承诺稳定**：有第二家 App 真去用之前，形状可以改，不走主版本。
+- 试验性积木从 @prologue/sdk/experimental 显式导入，合同可能随实际接入调整。
 
-公开面的导出名与类型形状只由一份快照守着：[`test/public-api.snapshot.txt`](./test/public-api.snapshot.txt)（`scripts/public-api.mjs` 生成与比对，`pnpm quality:api:update` 更新）。`Runtime` 句柄上标 `@internal` 的三个成员（`random`、`assembled`、`defaults`）同理，不是稳定合同。
+随源码提供的 packages/sdk/test/public-api.snapshot.txt 记录导出名与类型。Runtime 上标注 @internal 的 random、assembled 和 defaults 不属于稳定合同。
 
 ## 不做什么
 
-不提供产品 UI。不拥有消费 App 的项目、任务和按钮状态。不在 JavaScript 里保存或读回 API Key。
+消费应用拥有界面、项目、任务和按钮状态。SDK 使用凭据引用。
 
-## 验证
+## 在源码根目录验证
 
 ```bash
-pnpm exec tsc -p tsconfig.typecheck.json --noEmit && pnpm exec vitest run packages/sdk/test
+pnpm build
+node scripts/quality.mjs ts consumer docs rust host-cage
 ```
 
-真实证据走 `test/*.live.test.ts`，需要仓库根 `.env.local` 里的 Key。缺 Key 时跳过，**跳过不算完成证据**。
+构建成功后清理失去源码的旧 JS 和声明对。消费检查会安装干净包并拒收没有对应来源的输出。真实 Provider 验证使用独立配置和已授权的凭据，仅运行本机 Host 测试无法证明真实模型可用。
 
-下一项做什么看 [`docs/slices/requirement-order.md`](../../docs/slices/requirement-order.md)。
+源码执行队列见 docs/slices/requirement-order.md。
 
 ## 给业务请求估算费用
 
@@ -52,7 +51,7 @@ Agent 的 `usage-recorded` 也包含已派出的模型工具用量，`callId` �
 
 外接图像、转写与 TypeSafe Adapter 如果要让业务校验失败的响应保留已报用量，可在 readOutcome 接收可选尾参 reportUsage，一次 JSON 解码后先调用 reportUsage?.(receipt) 再检查内容。旧实现可继续按成功结果提供用量。
 
-用 `config: { context: { maxUntrustedChars: { windowRatio: 0.25 } } }` 选择单条外来正文预算，实际大小随 `startAgentRun` 的 `context.windowTokens` 变化。保留原固定数字和不设置的用法。需查看原始跨会话信件时，从 `pack.items` 或 `pack.omitted` 取得 `item.envelope` 后调用 `runtime.delivery.get(item.envelope)`。
+用 `config: { context: { maxUntrustedChars: { windowRatio: 0.25 } } }` 选择单条外来正文预算，实际大小随 `startAgentRun` 的 `context.windowTokens` 变化。保留原固定数字和不设置的用法。需查看原始跨会话信件时，从 `pack.items` 或 `pack.omitted` 取得 `item.envelope` 后调用 `runtime.delivery.get(item.envelope)`。默认保留正文。应用启用终态回收且 payloadReleased 为 true 时只剩信件元数据和引用，无法从空正文还原原信。
 
 工作区整读默认保留全文。App 可指定 `config.workspace.read.wholeReadBytes`，超出时返回前段与总行数。显式传入 `Infinity` 可移除场景包指定的截点。模型的工具观察上限仍另算，行窗读取才显示行号。
 
@@ -60,7 +59,9 @@ Agent 的 `usage-recorded` 也包含已派出的模型工具用量，`callId` �
 
 如需整文件覆写，请先 `await reader.read({ path })`，确认全文与磁盘摘要。`runtime.workspace.observedOn(rootRef).seen(path)` 可查询已读版本，原人工登记 `note` 已从运行中工作区移除。项目说明不会替用户或模型确认读过。
 
-**Host 采用**　协议 4.0 要求原生壳与 SDK 一起升级或回退。自定义 Host 完成整读与显式上限、命令进度等合同后使用同一协议主版本。旧 3.x 在握手返回 `HOST_PROTOCOL_MISMATCH`。
+**Host 采用**　当前 SDK 使用协议 5.0。B 窗口使用 4.0。SDK 与原生壳成对升级和回退，旧主版本混装在握手返回 HOST_PROTOCOL_MISMATCH。
+
+后台命令用 backgroundOutput(commandId, cursor, stderrCursor)，交互进程用 readInteractive(sessionId, cursor, stderrCursor, waitMs)。将两路返回的字节位置分别传回，检查 droppedBytes 和 stderrDroppedBytes。交互读取省略 stderrCursor 时错误流只交付一次。
 
 `discoverSkills({ dirs, maxSummaryChars, async *read(dir) { yield { path: dir + '/SKILL.md', text: await load(dir) } } })` 逐份产出目录。已有返回文件数组的异步读取器继续适用。扫描不执行 Skill。
 

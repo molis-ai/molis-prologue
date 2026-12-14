@@ -37,6 +37,8 @@ export interface PrologueError extends Error {
   readonly status?: number;
   /** Closed-set label for why the provider refused; never the provider's own text. */
   readonly providerReason?: ProviderReason;
+  /** Host had a key but authentication of this body failed. Absent for a key service outage. */
+  readonly bodyRejected?: true;
   /**
    * The same request may be sent again — for example the connection dropped before any answer byte arrived and
    * automatic retries are used up. An App can offer a manual "retry"; resending may bill the request twice.
@@ -48,7 +50,7 @@ export interface PrologueError extends Error {
 export function createPrologueError(
   code: PrologueErrorCode,
   safeMessage: string,
-  detail?: { readonly status?: number; readonly providerReason?: ProviderReason; readonly retryable?: boolean },
+  detail?: { readonly status?: number; readonly providerReason?: ProviderReason; readonly retryable?: boolean; readonly bodyRejected?: boolean },
 ): PrologueError {
   const error = new Error(safeMessage) as PrologueError;
   Object.defineProperties(error, {
@@ -58,6 +60,8 @@ export function createPrologueError(
   });
   if (detail?.status !== undefined && Number.isInteger(detail.status) && detail.status >= 400 && detail.status <= 599) Object.defineProperty(error, "status", { value: detail.status, enumerable: true });
   if (isProviderReason(detail?.providerReason)) Object.defineProperty(error, "providerReason", { value: detail.providerReason, enumerable: true });
+  if (code === "STORAGE_ENCRYPTION_UNAVAILABLE" && detail?.bodyRejected === true)
+    Object.defineProperty(error, "bodyRejected", { value: true, enumerable: true });
   if (detail?.retryable === true) Object.defineProperty(error, "retryable", { value: true, enumerable: true });
   return error;
 }

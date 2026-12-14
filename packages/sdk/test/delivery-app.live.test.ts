@@ -65,6 +65,24 @@ describe("持久收取与发送", () => {
     expect(runtime.delivery.list()).toEqual([]);
   }));
 
+  it("rejects a malformed recipient before publishing any delivery index", () => withStore(async open => {
+    let host!: ReturnType<typeof createNodeHost>;
+    const runtime = await open({ wrap: h => { host = h; } }), entry = await letter(runtime);
+    deliveryOwner(runtime).send(entry, Date.now());
+    await runtime.delivery.flush();
+    const kind = app.appId + "~envelopes";
+    const row = (await host.storage.list({ kind })).records[0]!, key = { kind, id: row.id };
+    const value = JSON.parse(new TextDecoder().decode(await host.storage.readSecure(key)));
+    value.input.to = null; value.input.kind = "inject";
+    await host.storage.commit({ ...key, expectedVersion: row.version, metadata: row.metadata,
+      secureBody: new TextEncoder().encode(JSON.stringify(value)) });
+    deliveryOwner(runtime).send({ ...entry, idempotencyKey: "healthy" }, Date.now());
+    await runtime.delivery.flush();
+    const next = await open();
+    expect(next.delivery.list({ to: entry.to })).toHaveLength(1);
+    expect(next.delivery.list()).toHaveLength(1);
+  }));
+
   it("同盘双开，同键只能提交一次，旧版本不能覆盖已确认的收取", () => withStore(async open => {
     const a = await open(), entry = await letter(a), b = await open();
     await b.sessions.open(entry.from); await b.sessions.open(entry.to);
@@ -364,7 +382,7 @@ it("仅已确认、正确受众、真正的答复满足等待，不被进度通�
   ] });
   await runtime.boards.transition({ ref: board.ref, nodeId: "waiter", to: "running" });
   const { wait } = await runtime.waits.arm({ session: ask.from, by: "app", reason: "actual reply", arrangement: {
-    scope: { board: board.ref.id, node: "waiter", generation: 1 },
+    scope: { kind: "board-step" as const, board: board.ref.id, node: "waiter", generation: 1 },
     on: [{ kind: "envelope", envelope: ask.ref }], mode: "all", until: "success",
     onFailure: "block", onEarlyContinue: "keep", deadlineMs: Date.now() + 1_200_000, autoContinue: false,
   } });
@@ -395,4 +413,117 @@ it("请求已终结后到达的答复保留为迟到事实，重启后不冒充�
   expect(late.history[0]?.late).toBe(true);
   expect(await runtime.delivery.replyTo(sent.ref)).toBeUndefined();
   expect(await (await open()).delivery.replyTo(sent.ref)).toBeUndefined();
+}));
+
+describe("应用选择终态正文保留", () => {
+  it("清理后重开仍能认出原消息、有效答复、迟到和重复键", () => withStore(async open => {
+    const runtime = await open({ delivery: { maxTerminalCount: 0 } });
+    const mail = runtime.delivery;
+    const base = { ...await letter(runtime), attachments: [{ kind: "asset", id: "file", title: "original" }] };
+    const sent = await mail.post(base);
+    const answer = { from: sent.to, to: sent.from, kind: "reply" as const,
+      body: "original answer", inReplyTo: sent.ref, idempotencyKey: "reply" };
+    const reply = await mail.post(answer);
+    await mail.acknowledge({ envelope: reply.ref, recipient: reply.to, action: "complete" });
+    await mail.flush();
+    expect(await mail.replyTo(sent.ref)).toMatchObject({ body: answer.body });
+    expect(mail.get(sent.ref).body).toBe(base.body);
+    await mail.acknowledge({ envelope: sent.ref, recipient: sent.to, action: "complete", detail: { note: "finished" } });
+    const events: string[] = [];
+    mail.subscribe(event => events.push(event.type));
+    await mail.flush();
+    expect(events).toEqual([]);
+    expect(mail.get(sent.ref)).toMatchObject({ payloadReleased: true, state: "completed", body: "", history: [],
+      attachments: [{ kind: "asset", id: "file" }] });
+    expect(mail.get(sent.ref).attachments[0]?.title).toBeUndefined();
+    await runtime.shutdown();
+    const again = (await open()).delivery;
+    expect(await again.post(base)).toMatchObject({ ref: sent.ref, payloadReleased: true, state: "completed", body: "" });
+    await expect(again.post({ ...base, body: "different" })).rejects.toMatchObject({ code: "DELIVERY_CONFLICT" });
+    expect(await again.replyTo(sent.ref)).toMatchObject({ ref: reply.ref, inReplyTo: sent.ref, payloadReleased: true });
+    const late = await again.post({ ...answer, idempotencyKey: "later" });
+    expect(late.history[0]?.late).toBe(true);
+    expect(again.list()).toHaveLength(3);
+    expect((await again.replyTo(sent.ref))?.ref).toEqual(reply.ref);
+  }));
+
+  it("按字节释放超大原件，按数量保留新消息，待确认的不计", () => withStore(async open => {
+    const runtime = await open({ delivery: { maxTerminalCount: 1, maxTerminalBytes: 1024 } });
+    const base = await letter(runtime), mail = runtime.delivery;
+    const queued = await mail.post(base);
+    const post = async (id: string, body: string) => {
+      const sent = await mail.post({ ...base, body, idempotencyKey: id });
+      await mail.withdraw(sent.ref);
+      return sent.ref;
+    };
+    const huge = await post("large", "界".repeat(500));
+    await mail.flush();
+    expect(mail.get(huge).payloadReleased).toBe(true);
+    const first = await post("a", "first"), second = await post("b", "second");
+    await runtime.shutdown();
+    const again = (await open()).delivery;
+    expect(again.get(first).payloadReleased).toBe(true);
+    expect(again.get(second).body).toBe("second");
+    expect(again.get(queued.ref).body).toBe(base.body);
+  }));
+
+  it.each([undefined, -1, 0.25, NaN])("未设置或无效配置不会删除历史 (%s)", value => withStore(async open => {
+    const runtime = await open(value === undefined ? {} : { delivery: { maxTerminalCount: value, maxTerminalBytes: 0 } });
+    const sent = await runtime.delivery.post(await letter(runtime));
+    await runtime.delivery.withdraw(sent.ref);
+    await runtime.shutdown();
+    expect((await open()).delivery.get(sent.ref).body).toBe(sent.body);
+  }));
+
+  it("回收落盘失败可重试，另一写主人的新回执不被覆盖", () => withStore(async open => {
+    let fail = false;
+    const runtime = await open({ delivery: { maxTerminalCount: 0 }, wrap: host => {
+      const commit = host.storage.commit.bind(host.storage);
+      host.storage.commit = async input => {
+        if (fail && input.kind.endsWith("envelopes")) throw new Error("DB busy");
+        return commit(input);
+      };
+    } });
+    const sent = await runtime.delivery.post(await letter(runtime));
+    await runtime.delivery.withdraw(sent.ref);
+    fail = true;
+    await expect(runtime.delivery.flush()).rejects.toThrow("DB busy");
+    expect(runtime.delivery.get(sent.ref).body).toBe(sent.body);
+    fail = false;
+    const other = (await open()).delivery;
+    await other.acknowledge({ envelope: sent.ref, recipient: sent.to, action: "note", detail: { note: "late" } });
+    await expect(runtime.delivery.flush()).rejects.toThrow();
+    expect((await open()).delivery.get(sent.ref).history.at(-1)?.note).toBe("late");
+  }));
+});
+
+it.each([true, false])("排队的注入可直接答，重启不重复 (accept %s)", accepted => withStore(async open => {
+  const runtime = await open({ delivery: { maxTerminalCount: 0 } });
+  const sent = await runtime.delivery.post({ ...await letter(runtime), kind: "inject" });
+  expect(sent.state).toBe("queued");
+  const receipt = await runtime.acceptInjection({ envelope: sent.ref, accepted });
+  expect(runtime.delivery.get(sent.ref).state).toBe(accepted ? "completed" : "rejected");
+  await runtime.shutdown();
+  const next = await open();
+  expect(await next.acceptInjection({ envelope: sent.ref, accepted })).toEqual(receipt);
+  const target = (await next.sessions.open(sent.to))!;
+  expect((await sessionCommands(target).pendingInjections()).map(one => one.text)).toEqual(accepted ? [sent.body] : []);
+}));
+
+it("收取等取时期间另一窗口已撤回，不交出旧信", () => withStore(async open => {
+  const first = await open(), sent = await first.delivery.post(await letter(first));
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let wait = false;
+  const other = await open({ wrap: host => {
+    const clock = host.readClock.bind(host);
+    host.readClock = async () => {
+      if (wait) { wait = false; entered.resolve(); await release.promise; }
+      return clock();
+    };
+  } });
+  wait = true;
+  const reading = other.delivery.receivable(sent.ref, sent.to);
+  await entered.promise;
+  try { await first.delivery.withdraw(sent.ref); } finally { release.resolve(); }
+  expect(await reading).toBeUndefined();
 }));

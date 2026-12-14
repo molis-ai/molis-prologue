@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -16,6 +17,7 @@ import { createRuntime, type Runtime } from "../src/index.js";
  */
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
+import { vi } from "vitest";
 let project: string;
 let store: string;
 
@@ -28,9 +30,9 @@ afterEach(() => {
 });
 
 async function bench(hostOptions: { readonly processOutputWindowBytes?: number } = {}) {
+  const host = createNodeHost({ storageRoot: store, ...hostOptions });
   const runtime: Runtime = await createRuntime({
-    app: APP,
-    host: createNodeHost({ storageRoot: store, ...hostOptions }),
+    app: APP, host,
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
@@ -41,7 +43,7 @@ async function bench(hostOptions: { readonly processOutputWindowBytes?: number }
   });
   const grant = await runtime.workspace.authorize({ path: project });
   const runner = runtime.createSystemToolRunner(grant.ref);
-  return { runtime, grant, runner };
+  return { runtime, grant, runner, host };
 }
 
 /** 直接点一次按钮。**走的是真执行器**，不是自己拼一份。 */
@@ -70,6 +72,44 @@ function alive(pid: number): boolean {
   }
 }
 
+it("真实仓库的只读状态、差异与历史不写索引，也不给普通命令元数据写权限", async () => {
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: project, encoding: "utf8" });
+  git("init", "--quiet", ".");
+  const file = join(project, "note");
+  writeFileSync(file, "original\n");
+  git("add", "note");
+  git("-c", "user.email=sample@example.com", "-c", "user.name=Example", "-c", "commit.gpgSign=false",
+    "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "project opening");
+  writeFileSync(file, "changed\n");
+  const index = join(project, ".git", "index");
+  const before = readFileSync(index);
+  const kit = await bench();
+  try {
+    const inspect = (...argv: string[]) => press(kit, "run-command", { executable: "git", argv });
+    expect(await inspect("status", "--short")).toContain("M note");
+    expect(await inspect("diff", "--", "note")).toContain("+changed");
+    expect(await inspect("log", "-1", "--oneline")).toContain("project opening");
+    const reader = kit.runtime.createMutator({rootRef: kit.grant.ref, mode: "read-only"});
+    for (const {argv, expected} of [
+      { argv: ["status", "--short"], expected: "M note" },
+      { argv: ["log", "-1", "--oneline"], expected: "project opening" },
+      { argv: ["diff", "--", "note"], expected: "+changed" },
+    ]) {
+      const request = reader.prepareCommand({ executable: "git", argv });
+      const receipt = await reader.runCommand(request, await kit.runtime.readClock());
+      expect(receipt.exitCode, receipt.stderr).toEqual(0);
+      expect(receipt.stdout).toContain(expected);
+    }
+    expect(readFileSync(index)).toEqual(before);
+    expect(readFileSync(file, "utf8")).toBe("changed\n");
+    if (kit.runtime.capabilities.sandbox === "present") {
+      const result = await press(kit, "run-command", {executable:"node",
+        argv:["-e","try {require('fs').writeFileSync('.git/blocked','x')} catch {console.log('protected')}"]});
+      expect(result).toContain("protected");
+    }
+  } finally { await kit.runtime.shutdown(); }
+});
+
 describe("起一条不等它做完的命令", () => {
   it("**起完立刻回来，而且给得出句柄**", async () => {
     const kit = await bench();
@@ -90,19 +130,41 @@ describe("起一条不等它做完的命令", () => {
   it("**读得到输出，而且游标续得上**", async () => {
     const kit = await bench();
     const said = await press(kit, "start-command", {
-      executable: "sh",
-      argv: ["-c", "echo one; sleep 1; echo two"],
+      executable: "node",
+      argv: ["-e", `
+        require('fs').writeSync(2, Buffer.from([255]));
+        console.log('first-record');
+        const tick = setInterval(() => {
+          if (!require('fs').existsSync('continue.txt')) return;
+          clearInterval(tick);
+          console.log('next-record');
+          console.error('new-error');
+        }, 10);
+      `],
     });
     const handle = said.split(" ")[1] ?? "";
-    await settle(500);
-    const first = await press(kit, "command-output", { handle });
-    expect(first).toContain("one");
+    let first = "";
+    await vi.waitFor(async () => {
+      first = await press(kit, "command-output", { handle });
+      expect(first).toContain("first-record");
+      expect(first).toContain("stderrCursor 1");
+    }, { timeout: 5000 });
+    writeFileSync(join(project, "continue.txt"), "");
+    expect(first).toContain("first-record");
+    expect(first).toContain("stderrCursor 1");
+    expect(first).toContain("\uFFFD");
     const cursor = Number(/cursor (\d+)/.exec(first)?.[1] ?? "0");
-    await settle(1500);
-    const second = await press(kit, "command-output", { handle, cursor });
+    let second = "";
+    await vi.waitFor(async () => {
+      second = await press(kit, "command-output", { handle, cursor, stderrCursor: 1 });
+      expect(second).toContain("done true");
+    }, { timeout: 5000 });
     // 续取只给新的那一段——**再给一遍旧的，模型会以为它又打印了一次**。
-    expect(second).toContain("two");
-    expect(second).not.toContain("one");
+    expect(second).toContain("next-record");
+    expect(second).toContain("new-error");
+    expect(second).toContain("stderrCursor 11 droppedBytes 0 stderrDroppedBytes 0 done true");
+    expect(second).not.toContain("first-record");
+    expect(second).not.toContain("\uFFFD");
     await kit.runtime.shutdown();
   }, 30_000);
 
@@ -211,6 +273,7 @@ describe("同一个进程来回说话", () => {
 
     await press(kit, "command-stop", { handle });
     await settle(600);
+    await expect(kit.host.readInteractive({ sessionId: handle })).rejects.toMatchObject({ code: "COMMAND_FAILED" });
     expect(alive(pid)).toBe(false);
     await kit.runtime.shutdown();
   }, 30_000);

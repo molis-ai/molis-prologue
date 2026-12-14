@@ -16,7 +16,6 @@ export {
   freezeStart,
   isToolAllowed,
   KNOWN_MODE_NAMES,
-  MEMORY_TASK_TEXT_MAX_CHARS,
   leavePlan,
   resolveModeLimits,
 } from "../core/index.js";

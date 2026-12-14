@@ -23,8 +23,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use prologue_host_tauri::testing::{
     Processes, SpawnOptions, Storage, authorize, authorize_with_id, credential_delete_in_service,
     credential_inspect_in_service, credential_service_for_app, credential_write_in_service,
-    hits_hard_sensitive, is_blocked_env_name, read_text, resolve_for_write,
-    storage_service_for_app,
+    hits_hard_sensitive, is_blocked_env_name, storage_service_for_app,
 };
 use serde_json::json;
 use tauri::WebviewWindowBuilder;
@@ -48,11 +47,19 @@ fn temp_dir(tag: &str) -> PathBuf {
 }
 
 fn harness(app_id: &str) -> (tauri::App<tauri::test::MockRuntime>, ChannelLog) {
+    network_harness(app_id, json!({}))
+}
+
+fn network_harness(
+    app_id: &str,
+    config: serde_json::Value,
+) -> (tauri::App<tauri::test::MockRuntime>, ChannelLog) {
     let commands = [
         "handshake",
         "network_allow",
         "credential_write",
         "credential_delete",
+        "credential_list",
         "credential_inspect",
         "model_network_prepare",
         "model_network_execute",
@@ -61,6 +68,11 @@ fn harness(app_id: &str) -> (tauri::App<tauri::test::MockRuntime>, ChannelLog) {
         "workspace_authorize",
     ];
     let mut context = mock_context(noop_assets());
+    context
+        .config_mut()
+        .plugins
+        .0
+        .insert("prologue-host-tauri".into(), json!({"network":config}));
     context.config_mut().identifier = app_id.to_owned();
     let mut allowed = std::collections::BTreeMap::new();
     for command in commands {
@@ -703,6 +715,7 @@ fn vp0_04_per_app_keychain_isolation() {
 #[cfg(unix)]
 #[test]
 fn vp0_03_dangling_and_escaping_intermediate_symlinks_are_rejected_for_read_and_write() {
+    use prologue_host_tauri::testing::{read_text, resolve_for_write};
     use std::os::unix::fs::symlink;
 
     let root_dir = temp_dir("symlink-root");
@@ -844,7 +857,7 @@ fn hs09_and_vp1_08_foreground_reap_and_close_interactive_pipe_drain() {
     let mut cursor = 0;
     for _ in 0..40 {
         let out = processes
-            .read_interactive("drain-session", cursor, Some(50))
+            .read_interactive("drain-session", cursor, None, Some(50))
             .expect("poll");
         cursor = out.cursor;
         if out.stdout.contains("BEFORE_CLOSE_MARKER") {
@@ -857,7 +870,7 @@ fn hs09_and_vp1_08_foreground_reap_and_close_interactive_pipe_drain() {
         .close_interactive("drain-session")
         .expect("close_interactive");
     let final_out = processes
-        .read_background("drain-session", cursor)
+        .read_background("drain-session", cursor, None)
         .expect("read after close");
     assert!(
         final_out.done,
@@ -869,7 +882,7 @@ fn hs09_and_vp1_08_foreground_reap_and_close_interactive_pipe_drain() {
 
 #[test]
 fn hs20_credential_channel_separation_enforced_on_tauri_host() {
-    let (port, _, stop) = start_loopback(|_req, stream| {
+    let (port, seen, stop) = start_loopback(|_req, stream| {
         write_http(stream, 200, &[("Content-Type", "application/json")], b"{}");
     });
 
@@ -941,6 +954,50 @@ fn hs20_credential_channel_separation_enforced_on_tauri_host() {
     )
     .expect("mcp cred on mcp channel");
 
+    let prepare = |field: &str| {
+        invoke(
+            &win,
+            "model_network_prepare",
+            json!({"request":{
+                "channel":"mcp", "endpoint": format!("http://127.0.0.1:{port}/mcp"),
+                "credentialRef":mcp_cred["ref"], "body":BASE64.encode(b"{}"), "timeoutMs":3000,
+                "authScheme":{"mcpHeader":field}, "extraHeaders":{}
+            }}),
+        )
+    };
+    for name in [
+        "Content-Length",
+        "mcp-session-id",
+        "Host",
+        "Proxy-Authorization",
+        "invalid name",
+    ] {
+        assert_eq!(
+            prepare(name).unwrap_err()["code"],
+            "RUNTIME_OPTIONS_INVALID"
+        );
+    }
+    let handle = prepare("X-Workspace-Login").unwrap();
+    invoke(
+        &win,
+        "model_network_execute",
+        json!({
+            "handle": handle, "onFrame": format!("__CHANNEL__:{FRAME_CHANNEL}"),"withResponse":false
+        }),
+    )
+    .unwrap();
+    {
+        let requests = seen.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert!(!requests[0].headers.contains_key("authorization"));
+        assert!(
+            requests[0]
+                .headers
+                .get("x-workspace-login")
+                .is_some_and(|value| value == "mcp-tok-only")
+        );
+    }
+
     // Cross-channel rejected
     let model_on_mcp = invoke(
         &win,
@@ -975,4 +1032,176 @@ fn hs20_credential_channel_separation_enforced_on_tauri_host() {
     assert_eq!(mcp_on_model["code"], "MODEL_NETWORK_FAILED");
 
     stop.store(true, Ordering::SeqCst);
+}
+
+#[test]
+fn named_host_is_bound_to_the_port_channel_and_call() {
+    let (port, seen, stop) = start_loopback(|_, stream| write_http(stream, 200, &[], b"named"));
+    let (app, events) = network_harness(
+        &format!("prologue.lan.{}", uuid::Uuid::new_v4().as_u128()),
+        json!({"allowedPrivateHosts":["127.0.0.1",format!("127.0.0.1:{port}"),"10.0.0.1","169.254.169.254","100.100.100.200","[fd00:ec2::254]"]}),
+    );
+    let win = window(&app);
+    let allow = |web: bool| {
+        invoke(
+            &win,
+            "network_allow",
+            json!({"model":true,"web":web,"mcp":false,"hook":false,"loopback":false}),
+        )
+        .unwrap()
+    };
+    let prepare = |channel: &str, target: &str, local: bool, private: bool| {
+        invoke(
+            &win,
+            "model_network_prepare",
+            json!({"request":{"channel":channel,"endpoint":format!("http://{target}/ok"),"body":"","timeoutMs":3000,"authScheme":"none",
+            "addressPolicy":{"loopback":local,"privateNetwork":private}}}),
+        )
+    };
+    let execute = |handle: serde_json::Value| {
+        invoke(
+            &win,
+            "model_network_execute",
+            json!({"handle":handle,"onFrame":format!("__CHANNEL__:{FRAME_CHANNEL}"),"withResponse":false}),
+        )
+    };
+    let target = format!("127.0.0.1:{port}");
+    allow(true);
+    assert!(prepare("web", &target, false, true).is_err());
+    for other in [
+        format!("127.0.0.1:{}", port - 1).as_str(),
+        "169.254.169.254",
+        "100.100.100.200",
+        "[fd00:ec2::254]",
+    ] {
+        assert!(prepare("web", other, true, true).is_err());
+    }
+    assert!(prepare("web", "10.0.0.1", true, false).is_err());
+    assert!(prepare("web", "10.0.0.1", false, true).is_ok());
+    let handle = prepare("web", &target, true, false).unwrap();
+    allow(false);
+    assert!(execute(handle).is_err());
+    assert!(seen.lock().unwrap().is_empty());
+    allow(true);
+    for channel in ["web", "model"] {
+        assert_eq!(
+            execute(prepare(channel, &target, true, false).unwrap()).unwrap(),
+            "completed"
+        );
+    }
+    assert_eq!(frames_of(&events), "namednamed");
+    assert_eq!(seen.lock().unwrap().len(), 2);
+    stop.store(true, Ordering::SeqCst);
+}
+
+#[cfg(unix)]
+#[test]
+fn configured_proxy_tunnels_a_pinned_address_and_preserves_the_original_tls_name() {
+    use tokio_rustls::rustls::{
+        ServerConfig, ServerConnection, StreamOwned,
+        pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject},
+    };
+    let dir = temp_dir("tls");
+    let cert = dir.join("endpoint.pem");
+    let key = dir.join("server.key");
+    assert!(
+        std::process::Command::new("openssl")
+            .current_dir(&dir)
+            .args([
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-days",
+                "1",
+                "-subj",
+                "/CN=localhost",
+                "-addext",
+                "subjectAltName=DNS:localhost",
+                "-addext",
+                "basicConstraints=critical,CA:FALSE",
+                "-keyout",
+                "server.key",
+                "-out",
+                "endpoint.pem"
+            ])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    let config = ServerConfig::builder_with_provider(Arc::new(
+        tokio_rustls::rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_no_client_auth()
+    .with_single_cert(
+        vec![CertificateDer::from_pem_file(&cert).unwrap()],
+        PrivateKeyDer::from_pem_file(&key).unwrap(),
+    )
+    .unwrap();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let proxy = listener.local_addr().unwrap();
+    let peer = thread::spawn(move || {
+        let (mut client, _) = listener.accept().unwrap();
+        let head = read_http_request(&mut client).unwrap();
+        let address = head.path.parse::<std::net::SocketAddr>().unwrap();
+        assert!(address.ip().is_loopback());
+        assert_eq!(address.port(), 9443);
+        assert!(!head.headers.contains_key("authorization"));
+        client
+            .write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")
+            .unwrap();
+        let mut tls = StreamOwned::new(ServerConnection::new(Arc::new(config)).unwrap(), client);
+        let mut raw = Vec::new();
+        while !raw.ends_with(b"\r\n\r\n") {
+            let mut byte = [0u8; 1];
+            tls.read_exact(&mut byte).unwrap();
+            raw.push(byte[0]);
+        }
+        assert_eq!(tls.conn.server_name(), Some("localhost"));
+        let sent = String::from_utf8(raw).unwrap().to_lowercase();
+        assert!(sent.starts_with("post /data?seq=1 http/1.1\r\n"));
+        assert!(sent.contains("\r\nhost: localhost:9443\r\n"));
+        assert!(!sent.contains("proxy-authorization"));
+        tls.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\nsecure")
+            .unwrap();
+        tls.flush().unwrap();
+    });
+    let (app, events) = network_harness(
+        &format!("prologue.proxy.{}", uuid::Uuid::new_v4().as_u128()),
+        json!({"proxy":{"url":format!("http://{proxy}")},"extraCaFile":cert}),
+    );
+    let win = window(&app);
+    let hello = invoke(
+        &win,
+        "handshake",
+        json!({"app":{"appId":"prologue.proxy","appVersion":"1"}}),
+    )
+    .unwrap();
+    assert_eq!(
+        hello["manifest"]["enterpriseNetwork"],
+        json!({"proxy":"configured","trust":"bundled+extra"})
+    );
+    invoke(
+        &win,
+        "network_allow",
+        json!({"model":true,"web":true,"mcp":false,"hook":false,"loopback":true}),
+    )
+    .unwrap();
+    let handle=invoke(&win,"model_network_prepare",json!({"request":{"endpoint":"https://localhost:9443/data?seq=1","channel":"model","body":"","authScheme":"none","timeoutMs":5000}})).unwrap();
+    assert_eq!(
+        invoke(
+            &win,
+            "model_network_execute",
+            json!({"handle":handle,"onFrame":format!("__CHANNEL__:{FRAME_CHANNEL}")})
+        )
+        .unwrap(),
+        "completed"
+    );
+    assert_eq!(frames_of(&events), "secure");
+    peer.join().unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
 }

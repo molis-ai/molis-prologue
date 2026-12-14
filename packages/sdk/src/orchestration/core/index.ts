@@ -33,7 +33,6 @@ export {
 } from "./cache-safe-fork.js";
 export {
   SUBAGENT_ROW_SHAPE,
-  SUBAGENT_ROW_VERSION,
   type StoredSubagent,
   type SubagentRowStore,
 } from "./subagent-persistence.js";
@@ -180,11 +179,12 @@ export * from "./subagent-writeback.js";
 export * from "./subagent-authority.js";
 export * from "./envelope-scope.js";
 export * from "./session-tree.js";
+export { queueStorage } from "./queue-storage.js";
 export * from "./run-parking.js";
 export { assertSubagentModel, routeSubagentModel } from "./subagent-model.js";
 
 export { appWaits, type AppWaits } from "./waits.js";
-export { appBackground, type AppBackground } from "./background.js";
+export { appBackground, describeCommandProgress, type AppBackground } from "./background.js";
 export { waitSources, sessionLineage } from "./wait-sources.js";
 export { checkedAgainstParams } from "./external-checks.js";
 export { stepReports, prepareWaitStepCancellation } from "./continuations.js";

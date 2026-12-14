@@ -34,7 +34,10 @@ import {
   type McpSnapshot,
 } from "../src/mcp/core/index.js";
 import { redactMcpText } from "../src/mcp/core/invoke.js";
-import { createNodeMcpAuthPort } from "../src/mcp/plugin/oauth-node.js";
+import { createNodeHost, createNodeMcpAuthPort } from "../src/node.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { openMcpStdio, type McpProcessPort } from "../src/mcp/plugin/stdio.js";
 import { resolveModuleConfig } from "../src/composition/core/config.js";
 import { assembleAudit } from "../src/composition/core/assemble-integrations.js";
@@ -53,7 +56,7 @@ import {
 } from "../src/orchestration/core/index.js";
 import { lookOnce } from "../src/orchestration/core/external-checks.js";
 import { createPatternExecutor } from "../src/host/plugin/pattern-runner.js";
-import { releaseSessionPackBinding } from "../src/scenario-pack/core/index.js";
+import { registerPackRoster, releaseSessionPackBinding } from "../src/scenario-pack/core/index.js";
 import { ScopedStorage } from "../src/runtime/core/index.js";
 import type { EnvelopeRowStore, StoredEnvelope } from "../src/delivery/core/index.js";
 import type { BackgroundOutput, PrologueHost } from "../src/host/core/index.js";
@@ -343,20 +346,15 @@ describe("P0-11: MCP OAuth authorizationEndpoint validation, SSRF, bounded body,
     expect(err.safeMessage.length).toBeLessThan(500);
   });
 
-  it("createNodeMcpAuthPort blocks cloud metadata & private IP token endpoints, bounds response size, and redacts errors", async () => {
-    const port = createNodeMcpAuthPort(
-      {
-        async writeCredential() {
-          return { ref: mintRef("credential", "c1"), version: 1 };
-        },
-        async replaceCredential({ ref }) {
-          return { ref, version: 2 };
-        },
-        async deleteCredential({ ref }) {
-          return { ref, destroyed: true };
-        },
-      },
-      () => 1_000,
+  it("createNodeMcpAuthPort blocks cloud metadata & private IP token endpoints, bounds response size, and redacts errors", async ({ onTestFinished }) => {
+    const storageRoot = mkdtempSync(join(tmpdir(), "prologue-token-"));
+    const host = createNodeHost({ storageRoot });
+    onTestFinished(async () => {
+      await host.closeStorage();
+      rmSync(storageRoot, { recursive: true, force: true });
+    });
+    await host.handshake({ app: { appId: "oauth.fixture", appVersion: "1.0.0" } });
+    const port = createNodeMcpAuthPort(host, () => 1_000,
     );
 
     const common = {
@@ -364,7 +362,7 @@ describe("P0-11: MCP OAuth authorizationEndpoint validation, SSRF, bounded body,
       code: "code",
       codeVerifier: "verifier",
       redirectUri: "http://127.0.0.1:4321/cb",
-      label: "mcp-oauth",
+      label: "mcp-oauth:fixture",
     };
     await expectAsyncErrorCode(
       () => port.exchangeToken({ ...common, tokenEndpoint: "http://169.254.169.254/latest/meta-data" }),
@@ -416,13 +414,7 @@ describe("P0-11: MCP OAuth authorizationEndpoint validation, SSRF, bounded body,
 
       // Guardrail #3: loopback: false blocks loopback unless explicitly listed in allowedPrivateHosts;
       // explicit allowedPrivateHosts permits enterprise/loopback host:port while cloud metadata remains hard-blocked.
-      const noLoopbackPort = createNodeMcpAuthPort(
-        {
-          async writeCredential() { return { ref: mintRef("credential", "c2"), version: 1 }; },
-          async replaceCredential({ ref }) { return { ref, version: 2 }; },
-          async deleteCredential({ ref }) { return { ref, destroyed: true }; },
-        },
-        () => 1_000,
+      const noLoopbackPort = createNodeMcpAuthPort(host, () => 1_000,
         { loopback: false },
       );
       await expectAsyncErrorCode(
@@ -430,13 +422,7 @@ describe("P0-11: MCP OAuth authorizationEndpoint validation, SSRF, bounded body,
         "NETWORK_TARGET_DENIED",
       );
 
-      const allowedPort = createNodeMcpAuthPort(
-        {
-          async writeCredential() { return { ref: mintRef("credential", "c3"), version: 1 }; },
-          async replaceCredential({ ref }) { return { ref, version: 2 }; },
-          async deleteCredential({ ref }) { return { ref, destroyed: true }; },
-        },
-        () => 1_000,
+      const allowedPort = createNodeMcpAuthPort(host, () => 1_000,
         { loopback: false, allowedPrivateHosts: [`127.0.0.1:${portNum}`, "169.254.169.254"] },
       );
       await expectAsyncErrorCode(
@@ -785,7 +771,7 @@ describe("P1-20 & P6-11: taskboard prune/limit, wait settle recovery, and delive
           by: "app",
           reason: "wait for trigger",
           arrangement: {
-            scope: { board: state.ref.id, node: "parent", generation: parentGen },
+            scope: { kind: "board-step" as const, board: state.ref.id, node: "parent", generation: parentGen },
             on: [{ kind: "node", board: state.ref.id, node: "trigger" }],
             mode: "all",
             until: "success",
@@ -911,6 +897,7 @@ describe("P1-21 & P2-01 & P6-04..10 & P7-04..08: stdio MCP, resource-pages, back
     const pendingReads: ((out: BackgroundOutput) => void)[] = [];
     let buffered = "";
     let cursor = 0;
+    let sessionClosed = false;
 
     const pushStdout = (text: string): void => {
       buffered += text;
@@ -919,7 +906,7 @@ describe("P1-21 & P2-01 & P6-04..10 & P7-04..08: stdio MCP, resource-pages, back
         const chunk = buffered;
         buffered = "";
         cursor += chunk.length;
-        waiter({ stdout: chunk, stderr: "", cursor, done: false, exitCode: undefined, truncated: false });
+        waiter({ stdout: chunk, stderr: "", stderrCursor: 0, cursor, done: false, exitCode: undefined, truncated: false });
       }
     };
 
@@ -960,19 +947,21 @@ describe("P1-21 & P2-01 & P6-04..10 & P7-04..08: stdio MCP, resource-pages, back
         }
       },
       readInteractive() {
+        if (sessionClosed) return Promise.resolve({ stdout: "", stderr: "", cursor, stderrCursor: 0, done: true, exitCode: 0, truncated: false });
         if (buffered.length > 0) {
           const chunk = buffered;
           buffered = "";
           cursor += chunk.length;
-          return Promise.resolve({ stdout: chunk, stderr: "", cursor, done: false, exitCode: undefined, truncated: false });
+          return Promise.resolve({ stdout: chunk, stderr: "", stderrCursor: 0, cursor, done: false, exitCode: undefined, truncated: false });
         }
         return new Promise<BackgroundOutput>((resolve) => {
           pendingReads.push(resolve);
         });
       },
       async closeInteractive() {
+        sessionClosed = true;
         while (pendingReads.length > 0) {
-          pendingReads.shift()!({ stdout: "", stderr: "", cursor, done: true, exitCode: 0, truncated: false });
+          pendingReads.shift()!({ stdout: "", stderr: "", stderrCursor: 0, cursor, done: true, exitCode: 0, truncated: false });
         }
       },
     };
@@ -1095,7 +1084,7 @@ describe("P1-21 & P2-01 & P6-04..10 & P7-04..08: stdio MCP, resource-pages, back
         wait: () => waitPromise,
         read: async () => ({
           stdout: "ready12ready23",
-          stderr: "",
+          stderr: "", stderrCursor: 0,
           cursor: 25,
           done: false,
           exitCode: undefined,
@@ -1144,8 +1133,8 @@ describe("P1-21 & P2-01 & P6-04..10 & P7-04..08: stdio MCP, resource-pages, back
         },
       },
       request: {
-        check: { checker: { id: "ci", version: "1" }, params: {} },
-        scope: { board: "b1", node: "n1", generation: 1 },
+        check: { checker: { id: "ci" }, params: {} },
+        scope: { kind: "board-step" as const, board: "b1", node: "n1", generation: 1 },
         wait: { ref: mintRef("wait", "w1"), checkGeneration: 1 },
         attempt: 1,
       },
@@ -1271,7 +1260,7 @@ describe("P1-21 & P2-01 & P6-04..10 & P7-04..08: stdio MCP, resource-pages, back
           patterns: createPatternExecutor(5000),
           host: {
             wait: async () => ({ exitCode: 0, cancelled: false, timedOut: false }),
-            read: async () => ({ stdout: "", stderr: "", cursor: 0, done: true, exitCode: 0, truncated: false }),
+            read: async () => ({ stdout: "", stderr: "", stderrCursor: 0, cursor: 0, done: true, exitCode: 0, truncated: false }),
             cancel: async () => true,
           },
           now: async () => 1_000,
@@ -1447,28 +1436,23 @@ describe("P7-07 / P7-09 / P7-10 / P7-11 / P7-14: plugin, skill, character, scena
     const pack: ScenarioPack = {
       id: "acme.cleanable",
       roster: [{ role: "scout", skills: [], writes: false }],
-      tools: [
-        {
-          registration: {
+    };
+    const registration = {
             name: "acme.probe",
             description: "probe",
             parameters: { type: "object", properties: {}, required: [] },
             effectKind: "read",
             timeoutMs: 1_000,
             idempotent: true,
-          },
-          executor: "acme.exec",
-        },
-      ],
-    };
+          } as const;
     const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       preset: "local-agent",
     });
     try {
-      const s1 = await runtime.sessions.create({ pack, executors: { "acme.exec": async () => "1" } });
-      const s2 = await runtime.sessions.create({ pack, executors: { "acme.exec": async () => "2" } });
+      const s1 = await runtime.sessions.create({ pack, tools: [{ registration, run: async () => "1" }] });
+      const s2 = await runtime.sessions.create({ pack, tools: [{ registration, run: async () => "2" }] });
       const scoutRef = runtime.sessions.rosterOf(s1.ref)!.byRole.get("scout")!;
       expect(runtime.characters.resolve(scoutRef).ref).toEqual(scoutRef);
 
@@ -1481,28 +1465,22 @@ describe("P7-07 / P7-09 / P7-10 / P7-11 / P7-14: plugin, skill, character, scena
       await runtime.shutdown();
     }
 
-    const names = new Set(["exec-a", "exec-b"]);
     const chars = createCharacterRegistry();
-    const refA = chars.create({ id: "p:a", name: "a", role: "a" }).ref;
+    const app = chars.create({ id: "p:a", name: "a", role: "a" });
+    const preset = { id: "p", roster: [{ role: "a", skills: [], writes: false }] };
+    const roster = registerPackRoster({ pack: preset, characters: chars, skillRefOf: () => undefined });
+    const refA = roster.byRole.get("a")!;
     releaseSessionPackBinding({
-      released: {
-        installed: { id: "p", state: "enabled", tools: [], unavailable: [], why: undefined },
-        pack: { id: "p" },
-        executors: new Map([["exec-a", async () => ""]]),
-        roster: { byRole: new Map([["a", refA]]), plannedBy: undefined, planFirst: true, missingSkills: new Map() },
-      },
+      released: { pack: preset, roster },
       remaining: [
         {
-          installed: { id: "q", state: "enabled", tools: [], unavailable: [], why: undefined },
           pack: { id: "q" },
-          executors: new Map([["exec-b", async () => ""]]),
           roster: { byRole: new Map(), plannedBy: undefined, planFirst: true, missingSkills: new Map() },
         },
       ],
-      providedExecutorNames: names,
       characters: chars,
     });
-    expect([...names]).toEqual(["exec-b"]);
+    expect(chars.resolve(app.ref)).toEqual(app);
     expectErrorCode(() => chars.resolve(refA), "CHARACTER_NOT_FOUND");
   });
 });

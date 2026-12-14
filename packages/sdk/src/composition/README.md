@@ -126,7 +126,7 @@ Skill 调用从普通工具的当前可见集合取得父权限，包含当前 S
 - **问卷上界进 `config.tool.questionnaire`**：逐项覆写，缺省 `QUESTIONNAIRE_LIMITS`，装配根把解析好的那一份交给副作用链（开问卷、收答案）、`ask-user` 和开跑时 `agent.askUserReferenceKinds` 的核对（同一份上界）；读回旧的不按当前上界拒（上界调低之后，以前存下的照样读回）。**只读 App / Runtime 这一层**：问卷存储与工具都是 Runtime 级的，场景包 `config` 里写的这一项在 `configWith` 里剥掉、不生效。
 - **`config.source` 真的交给资料源注册表**（原来配了不生效）；`ingestSourceFrom` 递归（列一层读一层，满了同时停列）、整份读、长文件 `chunkText` 切块、按 `maxParallelReads` 有界并发（`OM-C12`）；`.git` 无条件不进；单份读不了计进 `skipped`，根不可用 / 取消 / 关停照实抛、不建更少的一版；读取不记「看过」（`observe: false`）。
 - **探活可取消、可限时**：`probeModel({ signal?, timeoutMs? })`，取消就取消那一次网络调用、抛 `CANCELLED`。
-- **凭据名（`OM-C05`，`credential-names.ts`）**：`runtime.credentials` 每拿到一份 Host 快照就记下标签和引用（只有名字，没有明文）；要凭据的 Skill 调用时按名字挑出记下的那几把，再向 Host `inspectCredential` 核一次，`ready` 的才算配好。Host 合同没有「列出凭据」的口，所以进程重启后要 App 再 `inspect` 或写一次才认得；Node Host 的 `envCredentials` 不经这条路，也不自动认得。
+- Skill 按声明的凭据名查询 Host 当前元数据，Runtime 不缓存名字。空声明无枚举开销。
 - **资源与 MCP**：`parseDocument` 单次读 + 嗅探、未知类型的类文本按 UTF-8 读（`OM-C12`，详见 [resource](../resource/README.md)）；MCP 首调可分页、只有 uri 消失才报错、提示按快照复用、收工具的超时跟 `config.tool.maxTimeoutMs`（`OM-C10`，详见 [mcp](../mcp/README.md)）。
 - **探活（`OM-C11`）**：只带协议认的旋钮、等多久跟 `config.model.timeoutMs`，请求体 / 鉴权 / 额外头由协议 adapter 给。场景包里认不出的技能早已记进 `missingSkills` 跳过、包照常启用；「Runtime 级带分派的执行器」不在这一刀。
 
@@ -166,3 +166,5 @@ App 的模块配置在 createRuntime 第一次异步操作前取得独立声明�
 CompactionModelSessions.create 接受可选 beforeSingleDispatch。Runtime 的临时会话在每次明确的 Session.startRun 派出前经同一 Host 复核，可返回同步检查函数，拒绝不出站。不持久化回调，不替代 Agent 的授权链。官方冷热摘要都在实际派出时重新核对源材料，外部会话适配器也应在出站前执行该检查。
 
 context-pack 可投影当前模型所读历史，不接收或写入持久化覆盖位置和未包装的摘要。只有保留历史顺序、内容、来源与生命周期的视图可继续更新原检查点。改写或精简历史只影响本次 Run。Session 仍是唯一持久化主人。
+
+启动并行读取独立存储种类，资源恢复后再读产物。调度在启动期间保持暂停，依赖方恢复完成后才读等待并核实原条件。并行工作全部结束后才让启动失败返回。

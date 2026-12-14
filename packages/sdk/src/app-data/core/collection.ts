@@ -1,4 +1,4 @@
-import { createPrologueError, redactPublicText, stableStringify, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, redactPublicText, isJsonData, stableStringify, type ExactRef } from "../../kernel/core/index.js";
 import { assertStorageSegment, OWNER_SEPARATOR } from "../../host/core/index.js";
 import { commitCollection } from "./collection-commit.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
@@ -21,24 +21,22 @@ export interface Migrator {
 
 export interface CollectionInput {
   readonly id: string;
-  /** 当前形状版本。**遇到比它新的存量记录就失败，不猜着修。** */
-  readonly shapeVersion: number;
+  /** Optional App migration metadata. It never restricts reads. */
+  readonly shapeVersion?: number;
   readonly sensitivity: CollectionSensitivity;
-  /** 已声明的旧→新矩阵（可跨版本跳）。没声明的路径不会被自动想办法。 */
-  readonly migrators?: readonly Migrator[];
 }
 
 export interface Collection {
   readonly ref: ExactRef<"collection">;
   readonly id: string;
-  readonly shapeVersion: number;
+  readonly shapeVersion?: number;
   readonly sensitivity: CollectionSensitivity;
 }
 
 export interface RecordHeader {
   readonly id: string;
   readonly version: number;
-  readonly shapeVersion: number;
+  readonly shapeVersion?: number;
   /** 能安全进列表的字段。**不含正文，不含密钥。** */
   readonly header: Readonly<Record<string, unknown>>;
   readonly hasSecureBody: boolean;
@@ -70,6 +68,8 @@ export interface WriteInput {
    * 用户手抖点两下），而重发一次创建就成了两行。
    */
   readonly operationId?: string;
+  /** Omit to use the collection default. Pass null to preserve an unlabelled source row. */
+  readonly shapeVersion?: number | null;
   /** `0` 表示「必须还不存在」。其余表示「必须正好是这一版」。 */
   readonly expectedVersion: number;
   readonly header: Readonly<Record<string, unknown>>;
@@ -79,7 +79,7 @@ export interface WriteInput {
 
 export interface AppDataCollection {
   readonly info: Collection;
-  create(input: Omit<WriteInput, "expectedVersion">): Promise<RecordHeader>;
+  create(input: Omit<WriteInput, "expectedVersion">, options?: { readonly signal?: AbortSignal }): Promise<RecordHeader>;
   update(input: WriteInput): Promise<RecordHeader>;
   get(id: string): Promise<RecordHeader | undefined>;
   /** 读加密正文。密钥不可用就失败，不返回半截。 */
@@ -92,51 +92,20 @@ export interface AppDataCollection {
   writeBatch(inputs: readonly WriteInput[]): Promise<readonly RecordHeader[]>;
 }
 
-/**
- * 头的体检：只收能 round-trip 的纯 JSON 元数据。
- *
- * 头是要进列表的，所以敏感正文该进加密体——这是 App 写头时的合同。
- * **SDK 不按字段名猜密钥**：`tokenCount`、`maxTokens`、`sortKey` 都是
- * 正常元数据，按子串拦只会误杀。运行期只拒非 JSON 值和裸字节。
- */
-export function assertHeaderIsSafe(header: Readonly<Record<string, unknown>>): void {
-  const reject = (): never => {
-    throw createPrologueError(
-      "APPDATA_HEADER_UNSAFE",
-      "A header must contain only JSON metadata without raw bytes.",
-    );
-  };
-  const ancestors = new Set<object>();
-  const visit = (value: unknown): void => {
-    if (value === null || typeof value === "string" || typeof value === "boolean") return;
-    if (typeof value === "number" && Number.isFinite(value)) return;
-    if (typeof value !== "object" || value === null) return reject();
-    if (ancestors.has(value)) return reject();
-    const array = Array.isArray(value);
-    if (!array && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) {
-      return reject();
-    }
-    ancestors.add(value);
-    for (const key of Reflect.ownKeys(value)) {
-      if (array && key === "length") continue;
-      if (typeof key !== "string") return reject();
-      const descriptor = Object.getOwnPropertyDescriptor(value, key);
-      if (descriptor === undefined || !("value" in descriptor) || !descriptor.enumerable) return reject();
-      visit(descriptor.value);
-    }
-    ancestors.delete(value);
-  };
-  if (header === null || typeof header !== "object" || Array.isArray(header)) return reject();
-  visit(header);
+/** Capture the App’s data fields once. Class methods and prototypes do not cross the Host boundary. */
+export function snapshotHeader(input: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+  const invalid = (): never => { throw createPrologueError("APPDATA_HEADER_UNSAFE", "A header must contain only JSON metadata without raw bytes."); };
+  if (input === null || typeof input !== "object" || Array.isArray(input)) invalid();
+  let copy: Readonly<Record<string, unknown>>;
+  try { copy = structuredClone(input); } catch { return invalid(); }
+  if (!isJsonData(copy)) invalid();
+  return copy;
 }
 
-/**
- * 落盘那两把键。
- *
- * **只有这一处定义**，改写那一侧（`migrate.ts`）从这儿取。两份的话，
- * 改一处另一处就读不出来了——而这是已经落了盘的数据，读不出来不是
- * 一次报错，是一条记录突然没有形状版本。
- */
+function shapeLabel(value: unknown) {
+  return typeof value === "number" && Number.isSafeInteger(value) ? { shapeVersion: value } : {};
+}
+
 export const SHAPE_KEY = "__shapeVersion";
 export const HEADER_KEY = "__header";
 
@@ -178,17 +147,18 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
 
 /** One admission path for single and batch writes; snapshot validated metadata and body before awaiting I/O. */
 function checkedWrite(entry: Registered, input: WriteInput): WriteInput {
-  assertHeaderIsSafe(input.header);
+  const headerCopy = snapshotHeader(input.header);
   if (entry.input.sensitivity === "header-only" && input.body !== undefined) {
     throw createPrologueError(
       "APPDATA_HEADER_UNSAFE",
       `Collection "${entry.input.id}" is header-only; it has no place to put an encrypted body.`,
     );
   }
-  const headerCopy = structuredClone(input.header);
   const bodyCopy = input.body === undefined ? undefined : new Uint8Array(input.body);
   return {
-    ...input,
+    id: input.id, expectedVersion: input.expectedVersion,
+    ...(input.operationId === undefined ? {} : { operationId: input.operationId }),
+    ...shapeLabel(input.shapeVersion === undefined ? entry.input.shapeVersion : input.shapeVersion),
     header: headerCopy,
     ...(bodyCopy === undefined ? {} : { body: bodyCopy }),
   };
@@ -221,10 +191,8 @@ export function createCollectionRegistry(deps: {
    * 把落盘的 metadata 读成一行。
    *
    * 读不懂就抛——调用方**隔离这一行**，而不是让整张表列不出来。
-   * 比当前版本更新的结构也在这里失败：不认识就不认识，不自动猜着修。
    */
   const toRow = (
-    entry: Registered,
     record: {
       id: string;
       version: number;
@@ -232,18 +200,6 @@ export function createCollectionRegistry(deps: {
       hasSecureBody: boolean;
     },
   ): RecordHeader => {
-    const shapeVersion = record.metadata[SHAPE_KEY];
-    if (typeof shapeVersion !== "number" || !Number.isInteger(shapeVersion)) {
-      throw createPrologueError("APPDATA_ROW_UNREADABLE", "That row has no usable shape version.");
-    }
-    if (shapeVersion > entry.input.shapeVersion) {
-      // 比这套代码认识的还新。**fail closed**——半懂不懂地读写比读不出来更坏。
-      throw createPrologueError(
-        "APPDATA_SHAPE_UNKNOWN",
-        `That row is shape version ${shapeVersion} but this build only knows up to ` +
-          `${entry.input.shapeVersion}; it was not read and not repaired.`,
-      );
-    }
     const header = record.metadata[HEADER_KEY];
     if (header === null || typeof header !== "object" || Array.isArray(header)) {
       throw createPrologueError("APPDATA_ROW_UNREADABLE", "That row's header is not an object.");
@@ -251,7 +207,7 @@ export function createCollectionRegistry(deps: {
     return {
       id: record.id,
       version: record.version,
-      shapeVersion,
+      ...shapeLabel(record.metadata[SHAPE_KEY]),
       header: header as Readonly<Record<string, unknown>>,
       hasSecureBody: record.hasSecureBody,
     };
@@ -275,14 +231,28 @@ export function createCollectionRegistry(deps: {
 
   /** 同 `(collection, operationId)` 串行，消除并发重试竞态双写；批量按排序键依次占道，避免死锁。 */
   const lanes = new Map<string, Promise<void>>();
-  const serially = <T>(key: string, task: () => Promise<T>): Promise<T> => {
-    const run = (lanes.get(key) ?? Promise.resolve()).then(task);
+  const serially = <T>(key: string, task: () => Promise<T>, signal?: AbortSignal): Promise<T> => {
+    const previous = lanes.get(key) ?? Promise.resolve();
+    let abort: (() => void) | undefined;
+    const cancelled = () => createPrologueError("CANCELLED", "The queued collection write was cancelled.");
+    const run = previous.then(() => {
+      if (abort) signal!.removeEventListener("abort", abort);
+      if (signal?.aborted) throw cancelled();
+      return task();
+    });
     const tail = run.then(() => undefined, () => undefined);
     lanes.set(key, tail);
     void tail.then(() => {
       if (lanes.get(key) === tail) lanes.delete(key);
     });
-    return run;
+    // Cancelling a waiter releases its caller, never a preceding writer's turn.
+    if (!signal) return run;
+    const queued = new Promise<never>((_, reject) => {
+      abort = () => reject(cancelled());
+      if (signal.aborted) abort();
+      else signal.addEventListener("abort", abort, { once: true });
+    });
+    return Promise.race([run, queued]);
   };
   const withLanes = <T>(keys: readonly string[], task: () => Promise<T>): Promise<T> => {
     const unique = [...new Set(keys)].sort();
@@ -304,6 +274,7 @@ export function createCollectionRegistry(deps: {
           input.id,
           input.expectedVersion,
           input.header,
+          input.shapeVersion ?? null,
           bodyDigest,
         ]),
       ),
@@ -314,14 +285,14 @@ export function createCollectionRegistry(deps: {
     kind: entry.kind,
     id: input.id,
     expectedVersion: input.expectedVersion,
-    metadata: { [SHAPE_KEY]: entry.input.shapeVersion, [HEADER_KEY]: input.header },
+    metadata: { ...(input.shapeVersion === undefined ? {} : { [SHAPE_KEY]: input.shapeVersion }), [HEADER_KEY]: input.header },
     ...(input.body === undefined ? {} : { secureBody: input.body }),
   });
 
-  const write = async (entry: Registered, rawInput: WriteInput): Promise<RecordHeader> => {
+  const write = async (entry: Registered, rawInput: WriteInput, signal?: AbortSignal): Promise<RecordHeader> => {
     const input = checkedWrite(entry, rawInput);
     try {
-      const commitOne = async (): Promise<RecordHeader> => toRow(entry, (await commitCollection(deps.store, rowInput(entry, input)))[0]!);
+      const commitOne = async (): Promise<RecordHeader> => toRow((await commitCollection(deps.store, rowInput(entry, input), signal))[0]!);
 
       if (input.operationId === undefined) {
         return await commitOne();
@@ -344,7 +315,7 @@ export function createCollectionRegistry(deps: {
         const row = await commitOne();
         remember(opKey, fingerprint, row);
         return row;
-      });
+      }, signal);
     } finally {
       input.body?.fill(0);
     }
@@ -353,7 +324,7 @@ export function createCollectionRegistry(deps: {
   return {
     register({ id, shapeVersion, sensitivity }): Collection {
       const kind = collectionKind(deps.store, id);
-      const input = { id, shapeVersion, sensitivity };
+      const input = { id, ...shapeLabel(shapeVersion), sensitivity };
       if (sensitivity !== "header-only" && sensitivity !== "secure-body") {
         throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A collection needs an explicit sensitivity.");
       }
@@ -363,15 +334,12 @@ export function createCollectionRegistry(deps: {
           `Collection "${input.id}" is already registered.`,
         );
       }
-      if (!Number.isInteger(input.shapeVersion) || input.shapeVersion < 1) {
-        throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A shape version must be a positive integer.");
-      }
       const entry: Registered = { input, kind, ref: deps.mintRef("collection", input.id) };
       registered.set(input.id, entry);
       return {
         ref: entry.ref,
         id: input.id,
-        shapeVersion: input.shapeVersion,
+        ...shapeLabel(input.shapeVersion),
         sensitivity: input.sensitivity,
       };
     },
@@ -380,7 +348,7 @@ export function createCollectionRegistry(deps: {
       return [...registered.values()].map((entry) => ({
         ref: entry.ref,
         id: entry.input.id,
-        shapeVersion: entry.input.shapeVersion,
+        ...shapeLabel(entry.input.shapeVersion),
         sensitivity: entry.input.sensitivity,
       }));
     },
@@ -391,12 +359,12 @@ export function createCollectionRegistry(deps: {
         info: {
           ref: entry.ref,
           id: entry.input.id,
-          shapeVersion: entry.input.shapeVersion,
+          ...shapeLabel(entry.input.shapeVersion),
           sensitivity: entry.input.sensitivity,
         },
 
-        async create(input): Promise<RecordHeader> {
-          return write(entry, { ...input, expectedVersion: 0 });
+        async create(input, options): Promise<RecordHeader> {
+          return write(entry, { ...input, expectedVersion: 0 }, options?.signal);
         },
 
         async update(input): Promise<RecordHeader> {
@@ -409,7 +377,7 @@ export function createCollectionRegistry(deps: {
             // 墓碑对读者就是「没有」。报「已删」会泄漏它存在过。
             return undefined;
           }
-          return toRow(entry, held);
+          return toRow(held);
         },
 
         async readBody(recordId): Promise<Uint8Array> {
@@ -425,7 +393,7 @@ export function createCollectionRegistry(deps: {
           return {
             id: record.id,
             version: record.version,
-            shapeVersion: entry.input.shapeVersion,
+            ...shapeLabel(entry.input.shapeVersion),
             header: {},
             hasSecureBody: false,
           };
@@ -443,14 +411,14 @@ export function createCollectionRegistry(deps: {
             ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
           });
           const rows: RecordHeader[] = [];
-          const quarantined: QuarantinedRow[] = [];
+          const quarantined: QuarantinedRow[] = (page.damaged ?? []).map(id => ({ id, why: "Unreadable stored envelope." }));
           for (const record of page.records) {
             if (record.tombstoned) {
               // 墓碑默认不进列表。
               continue;
             }
             try {
-              rows.push(toRow(entry, record));
+              rows.push(toRow(record));
             } catch (error) {
               // **一行读不懂不该让整张表列不出来。**记下来，放到一边。
               quarantined.push({
@@ -535,7 +503,7 @@ export function createCollectionRegistry(deps: {
                 }
               }
 
-              const committedRows = (await commitCollection(deps.store, toCommit.map(item => rowInput(entry, item.input)))).map(record => toRow(entry, record));
+              const committedRows = (await commitCollection(deps.store, toCommit.map(item => rowInput(entry, item.input)))).map(record => toRow(record));
 
               for (let at = 0; at < toCommit.length; at += 1) {
                 const item = toCommit[at]!;

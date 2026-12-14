@@ -64,7 +64,6 @@ export function wireToolRunner(
     | "sessionTreeEdges"
     | "sessionLinks"
     | "ledgerFailures"
-    | "credentialNames"
     | "continuations"
   >,
   launch: Pick<
@@ -75,7 +74,6 @@ export function wireToolRunner(
     | "runTool"
     | "startInput"
     | "history"
-    | "installed"
     | "dynamicTools"
     | "config"
     | "skillSnapshot"
@@ -105,7 +103,7 @@ export function wireToolRunner(
     background, waits, lineageOf, characters, sessionDeps, sharedSystemToolDeps, ledgerFailures,
   } = scope;
   const {
-    rootRef, session, start, runTool, history, installed, dynamicTools, config,
+    rootRef, session, start, runTool, history, dynamicTools, config,
     skillSnapshot, frozenWorkspaces, frozen, lineageDepth, mutator, ceilingTools, available,
     splitSpecs, promptMessages, packFor, assembledContext, splitPack, control,
     evidence, todo, invoker, dispatchChild,
@@ -171,7 +169,7 @@ export function wireToolRunner(
     const at = await clockMs();
     const { deadlineInMs, ...rest } = arrangement;
     const result = await waits.arm({ session: session.ref, ...(runCells.currentRunId === undefined ? {} : { run: mintRef("run", runCells.currentRunId) }), reason, by: "agent",
-      arrangement: { ...rest, scope: { board: binding.board, node: binding.node, generation: binding.generation },
+      arrangement: { ...rest, scope: { kind: "board-step", board: binding.board, node: binding.node, generation: binding.generation },
         ...(deadlineInMs === undefined ? {} : { deadlineMs: at + Math.min(deadlineInMs, config.waits.maxDeadlineMs) }),
         autoContinue: config.waits.autoContinue } }, at, config.waits);
     return result.already ? { already: result.wait } : { parked: result.wait };
@@ -239,6 +237,7 @@ export function wireToolRunner(
         mcpConnections: frozen.mcpConnections,
         observation: config.tool.observation,
         surfaceLimits: config.tool.surface,
+        imageLimits: config.model.images,
         uiLimits: config["ui-control"],
         maxImageBytes: config.tool.maxImageBytes ?? Infinity,
         intakeLimits: config.resource.intake,
@@ -272,9 +271,7 @@ export function wireToolRunner(
           const task = background.get(handle);
           return task !== undefined && sameLineage(session.ref.id).has(task.session.id) ? task : undefined;
         },
-        wait: (request) => background.waitForAgent(session.ref.id, { ids: request.handles, until: request.until, timeoutMs: request.timeoutMs,
-          ...(request.match === undefined ? {} : { match: request.match }), ...(request.cursor === undefined ? {} : { cursor: request.cursor }),
-          ...(request.signal === undefined ? {} : { signal: request.signal }) }),
+        wait: ({ handles, ...options }) => background.waitForAgent(session.ref.id, { ...options, ids: handles, ...(config.background.maxWaitOutputChars !== undefined && { maxWaitOutputChars: config.background.maxWaitOutputChars }) }),
         stop: (handle) => background.stop(handle),
       },
       waits: {
@@ -605,7 +602,11 @@ export function wireToolRunner(
         parentTools: authorizedToolNames,
         hostTools: () => available,
         // 要凭据的技能：名字经 `runtime.credentials` 认得、Host 现在说 `ready` 的才算配好（只有名字，没有值）。
-        credentialsReady: (names) => scope.credentialNames.ready(names),
+        credentialsReady: async (names) => {
+          const snapshots = await scope.input.host.listCredentials();
+          const ready = new Set(snapshots.filter((one) => one.state === "ready").map((one) => one.label));
+          return names.filter((name) => ready.has(name));
+        },
         frozen,
         config,
         /*
@@ -623,17 +624,7 @@ export function wireToolRunner(
       }),
     });
 
-  /**
-   * 这一轮谁来跑工具。**四级依次让位。**
-   *
-   * 这一次给的 → Runtime 装的 → 这条会话装的包 → 内置的。前两级
-   * 是「全包」：App 显式换掉执行器，就该由它答所有名字，包工具也
-   * 不例外——它是最终装配者。
-   *
-   * 包那一级只认自己声明的那几个名字，别的原样交给内置。它**不是
-   * 第二条链**：调用照旧从 `invoker.invoke` 进来，过同一道门、记
-   * 同一本账，这里换的只是「最后谁干活」。
-   */
+  // Run override, Runtime executor, session-local tool, then the built-in runner.
   /*
    * 「谁把副作用交给主人」由调用器的登记说（`subjectOf`）：只有内置执行器答这一跑的工具时，装配根才给
    * 闭集里有主人的那几样带上它（见 `agent-run-collaborators.ts`）。换执行器换的是「怎么执行」，不是
@@ -650,31 +641,10 @@ export function wireToolRunner(
     if (runtimeToolRunner !== undefined) return runtimeToolRunner(callInput);
     const dynamic = dynamicByName.get(callInput.registration.name);
     if (dynamic !== undefined) return dynamic.run(callInput);
-    const contributed = installed?.pack.tools?.find(
-      (one) => one.registration.name === callInput.registration.name,
-    );
-    if (installed === undefined || contributed === undefined) {
-      const current = runSignal.current;
-      if (!current || current === callInput.signal) return builtinRunner(callInput);
-      const signal = callInput.signal ? AbortSignal.any([current, callInput.signal]) : current;
-      return builtinRunner({ ...callInput, signal });
-    }
-    const runner = installed.executors.get(contributed.executor);
-    if (runner === undefined) {
-      /*
-       * 声明了执行器、这一条会话开跑时这份冻住的集合里没有。
-       * **报不可用，而不是「没这个名字」**——名字是包声明的，它
-       * 确实存在，只是这条会话没人干活。
-       *
-       * 不回全局表里再查一次：那张表若还握着回调，另一条会话后
-       * 绑的同名执行器会串到已经开跑的这一次里。
-       */
-      throw createPrologueError(
-        "TOOL_UNAVAILABLE",
-        `The "${callInput.registration.name}" tool needs the "${contributed.executor}" executor, which this session did not provide.`,
-      );
-    }
-    return runner(callInput);
+    const current = runSignal.current;
+    if (!current || current === callInput.signal) return builtinRunner(callInput);
+    const signal = callInput.signal ? AbortSignal.any([current, callInput.signal]) : current;
+    return builtinRunner({ ...callInput, signal });
   };
   const executor: ToolRunner = handOff;
 

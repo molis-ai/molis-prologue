@@ -19,6 +19,8 @@ pub struct NetworkAllowance {
     pub hook: bool,
     /// 本机回环要显式打开。开了才允许 loopback 地址，也才允许对回环用明文。
     pub loopback: bool,
+    /// Calculated for a single URL. Never accepted from the IPC caller.
+    pub named_lan: bool,
 }
 
 impl NetworkAllowance {
@@ -68,6 +70,46 @@ fn normalized(ip: IpAddr) -> IpAddr {
     }
 }
 
+/// Trusted configuration is matched against the URL, never a DNS alias.
+pub(crate) fn listed(url: &Url, hosts: &[String], require_port: bool) -> bool {
+    let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) else {
+        return false;
+    };
+    let authority = format!("{host}:{port}");
+    hosts.iter().map(|s| s.trim()).any(|s| {
+        authority.eq_ignore_ascii_case(s) || (!require_port && host.eq_ignore_ascii_case(s))
+    })
+}
+
+impl NetworkAllowance {
+    pub(crate) fn at_url(
+        mut self,
+        url: &Url,
+        hosts: &[String],
+        local: bool,
+        private: bool,
+    ) -> Self {
+        let loopback = is_loopback_url(url);
+        let named = listed(url, hosts, loopback);
+        self.loopback = local && loopback && (self.loopback || named);
+        self.named_lan = private && named && !loopback;
+        self
+    }
+}
+
+fn lan(ip: IpAddr) -> bool {
+    match normalized(ip) {
+        IpAddr::V4(v) => {
+            let [a, b, _, _] = v.octets();
+            (v.is_private() || (a == 100 && (64..=127).contains(&b)))
+                && v.octets() != [100, 100, 100, 200]
+        }
+        IpAddr::V6(v) => {
+            v.is_unique_local() && v.segments() != [0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x254]
+        }
+    }
+}
+
 fn check_ip(ip: IpAddr, allowance: &NetworkAllowance) -> Result<(), HostError> {
     let ip = normalized(ip);
     if ip.is_loopback() {
@@ -76,6 +118,9 @@ fn check_ip(ip: IpAddr, allowance: &NetworkAllowance) -> Result<(), HostError> {
         } else {
             Err(denied("Loopback egress is off by default."))
         };
+    }
+    if allowance.named_lan && lan(ip) {
+        return Ok(());
     }
     let private = match ip {
         IpAddr::V4(ip) => {
@@ -130,9 +175,12 @@ fn checked_addresses(
     }
     for address in &addresses {
         check_ip(address.ip(), allowance)?;
-        if plaintext_http && !normalized(address.ip()).is_loopback() {
+        if plaintext_http
+            && !normalized(address.ip()).is_loopback()
+            && !(allowance.named_lan && lan(address.ip()))
+        {
             return Err(denied(
-                "Plaintext http targets must resolve exclusively to loopback addresses.",
+                "Plaintext HTTP requires authorized loopback or named LAN addresses.",
             ));
         }
     }
@@ -208,11 +256,17 @@ pub fn check_target(raw: &str, allowance: &NetworkAllowance) -> Result<CheckedTa
     };
 
     if url.scheme() != "https" {
-        // 带着凭证的明文 HTTP 一律不行。唯一例外是显式放行的本机回环：
-        // 本地模型服务通常没有证书，而流量不出这台机器。
-        if !(url.scheme() == "http" && loopback && allowance.loopback) {
+        let local = loopback && allowance.loopback;
+        let private = allowance.named_lan
+            && match url.host() {
+                Some(Host::Ipv4(ip)) => lan(ip.into()),
+                Some(Host::Ipv6(ip)) => lan(ip.into()),
+                Some(Host::Domain(_)) => true,
+                None => false,
+            };
+        if !(url.scheme() == "http" && (local || private)) {
             return Err(denied(
-                "Requests must use https; plaintext http is only allowed to explicitly enabled loopback.",
+                "Plaintext HTTP requires authorized loopback or named LAN addresses.",
             ));
         }
     }
@@ -315,6 +369,30 @@ mod tests {
     }
 
     #[test]
+    fn named_lan_requires_every_resolved_address_and_the_requested_port() {
+        let url = Url::parse("http://docs.example:8111/").unwrap();
+        let allow = NetworkAllowance {
+            loopback: true,
+            ..Default::default()
+        };
+        let named = allow.at_url(&url, &["docs.example:8111".into()], true, true);
+        assert!(check_target(url.as_str(), &named).is_ok());
+        let addr = "10.0.0.7:8111".parse().unwrap();
+        assert!(checked_addresses(vec![addr], &named, true).is_ok());
+        for other in [
+            "127.0.0.1:8111",
+            "169.254.169.254:8111",
+            "100.100.100.200:8111",
+            "[fd00:ec2::254]:8111",
+            "1.1.1.1:8111",
+        ] {
+            assert!(checked_addresses(vec![addr, other.parse().unwrap()], &named, true).is_err());
+        }
+        let other = allow.at_url(&url, &["docs.example:8112".into()], true, true);
+        assert!(check_target(url.as_str(), &other).is_err());
+    }
+
+    #[test]
     fn web_channel_never_takes_the_loopback_allowance() {
         let allowance = NetworkAllowance {
             model: true,
@@ -322,6 +400,7 @@ mod tests {
             mcp: false,
             hook: false,
             loopback: true,
+            named_lan: false,
         };
         assert!(
             check_target(

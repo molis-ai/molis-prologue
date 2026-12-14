@@ -2,7 +2,7 @@ import { isTerminal } from "./taskboard-contract.js";
 import {
   createPrologueError
 } from "../../kernel/core/index.js";
-import { ATTEMPT_KEY_CHARS, boundedNote, describeAssignee, type Held, type NodeAttempt, type NodeReport, type RunBoard, type TaskNode } from './taskboard-contract.js';
+import { boundedNote, describeAssignee, type Held, type NodeAttempt, type NodeReport, type RunBoard, type TaskNode } from './taskboard-contract.js';
 import { checkScope, handedOff, indexRun, insertSteps, moveTo, view } from './taskboard-graph.js';
 import type { BoardRepository } from './taskboard-repository.js';
 export class BoardAttempts {
@@ -49,8 +49,8 @@ export class BoardAttempts {
       }
       let node: TaskNode = found;
       const { session, run, origin, requestKey, reservation } = input.attempt;
-      if (requestKey.length < 1 || requestKey.length > ATTEMPT_KEY_CHARS) {
-        throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", `An attempt needs a request key of 1 to ${String(ATTEMPT_KEY_CHARS)} characters; nothing changed.`);
+      if (typeof requestKey !== "string" || !requestKey || (reservation !== undefined && (typeof reservation !== "string" || !reservation))) {
+        throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", "Attempt keys and reservation references must be nonempty strings.");
       }
       const replay = node.attempts.find((one) => one.requestKey === requestKey);
       if (replay !== undefined) {
@@ -111,8 +111,8 @@ export class BoardAttempts {
         startedAtMs: input.atMs,
       };
       const all = [...node.attempts, attempt];
-      // 有界：保留第一次和最近的几次。被裁掉的尝试，Run 索引仍留着。
-      const kept = all.length > limits.maxAttemptsPerNode ? [all[0] as NodeAttempt, ...all.slice(-(limits.maxAttemptsPerNode - 1))] : all;
+      const keep = limits.maxAttemptsPerNode;
+      const kept = all.length <= keep ? all : keep === 1 ? [attempt] : [all[0]!, ...all.slice(1 - keep)];
       held.nodes.set(node.id, { ...node, attempts: kept });
       // A continuation that reopened this step has now started: there is nothing left to put back.
       held.resumed.delete(node.id);
@@ -227,8 +227,8 @@ export class BoardAttempts {
       if (attempt === undefined) {
         throw createPrologueError("TASKBOARD_NOT_FOUND", `"${node.id}" has no attempt "${input.attemptId}".`);
       }
-      if (input.reservation.length < 1 || input.reservation.length > ATTEMPT_KEY_CHARS) {
-        throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", `A reservation is 1 to ${String(ATTEMPT_KEY_CHARS)} characters; nothing changed.`);
+      if (typeof input.reservation !== "string" || !input.reservation) {
+        throw createPrologueError("TASKBOARD_PROPOSAL_INVALID", "A reservation must be a nonempty string.");
       }
       if (attempt.reservation === input.reservation) {
         return view(held);

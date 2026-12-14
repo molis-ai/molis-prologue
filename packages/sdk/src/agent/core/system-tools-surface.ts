@@ -256,9 +256,12 @@ export function surfaceTools(tool: ToolContext) {
         const kind = observationKind(args.kind);
         let seen;
         try {
-          const nowMs = (await input.now()).wallTimeMs;
+          const now = await input.now();
           assertCurrent?.();
-          seen = await surfaces.control.observe({ targetRef, kind, nowMs, ...(cancelled === undefined ? {} : { cancelled }) });
+          seen = await surfaces.control.observe({
+            targetRef, kind, now, nowMs: now.wallTimeMs, clockMs: async () => (await input.now()).wallTimeMs,
+            ...(gate && { gate }), ...(cancelled && { cancelled }),
+          });
         } catch (error) {
           // **拒绝按理由说清楚，一个字节都没拿。** 别的错误照原样。
           const refusal = surfaceRefusalOf(error);

@@ -1,3 +1,4 @@
+import { DatabaseSync } from "node:sqlite";
 import { createNodeHost } from "../src/node.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -294,6 +295,34 @@ describe("集合升级", () => {
     await runtime.shutdown();
   });
 
+  it.each([null, undefined])("迁移器抛 %s 隔离一行，重启后只扫描未处理行", async (reason) => {
+    const seeded = await seedV1();
+    await seeded.shutdown();
+    const start = async () => {
+      const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: store }) });
+      runtime.collections.register({ id: "projects", shapeVersion: 2, sensitivity: "header-only" });
+      return runtime;
+    };
+    const runtime = await start();
+    const input = { collectionId: "projects", targetVersion: 2, batchSize: 1,
+      migrators: [{ ...toV2, migrate(header: Readonly<Record<string, unknown>>) {
+        if (header.name === "p0") throw reason;
+        return toV2.migrate(header);
+      } }],
+    };
+    expect((await runtime.migrate({ ...input, batchSize: 0 })).migrated).toEqual([]);
+    const first = await runtime.migrate(input);
+    expect(first).toMatchObject({ quarantined: [{ id: "p0" }], migrated: ["p1"], stoppedAtSafePoint: true });
+    expect(first.cursor).toBeTruthy();
+    await runtime.shutdown();
+    const next = await start();
+    const second = await next.migrate({ ...input, cursor: first.cursor! });
+    expect(second).toMatchObject({ migrated: ["p2"], alreadyCurrent: [], quarantined: [], stoppedAtSafePoint: false });
+    expect(second.cursor).toBeUndefined();
+    expect(await next.collections.open("projects").get("p2")).toMatchObject({ shapeVersion: 2, header: { name: "p2", archived: false } });
+    await next.shutdown();
+  });
+
   it("坏行隔离，别的行照升，列表也照列", async () => {
     const seeded = await seedV1();
     await seeded.shutdown();
@@ -337,7 +366,28 @@ describe("集合升级", () => {
     await runtime.shutdown();
   });
 
-  it("不认识的结构版本 fail closed，不自动修", async () => {
+  it("未声明编号也能保存可枚举业务字段，坏封套单独报告", async () => {
+    const rt = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: store }) });
+    try {
+      rt.collections.register({ id: "letters", sensitivity: "header-only" });
+      const table = rt.collections.open("letters");
+      class Point { x = 3; distance() { return this.x; } }
+      const point = new Point();
+      const first = table.create({ id: "p1", header: { point } });
+      point.x = 9;
+      await first;
+      await table.create({ id: "p2", header: { nested: { x: 2 } } });
+      const db = new DatabaseSync(join(store, "records.sqlite"));
+      try {
+        expect(db.prepare("UPDATE records SET envelope=? WHERE kind=? AND id=?").run(Buffer.from("{}"), APP.appId + "~app.letters", "p2").changes).toBe(1);
+      } finally { db.close(); }
+      const page = await table.list();
+      expect(page.rows).toEqual([{ id: "p1", version: 1, header: { point: { x: 3 } }, hasSecureBody: false }]);
+      expect(page.quarantined.map(row => row.id)).toEqual(["p2"]);
+    } finally { await rt.shutdown(); }
+  });
+
+  it("较新编号的记录可读取，不自动改写或降级", async () => {
     // 用 v2 写下去，再用只认识 v1 的代码打开——相当于代码退了版本。
     const newer = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: store }) });
     newer.collections.register({ id: "projects", shapeVersion: 2, sensitivity: "header-only" });
@@ -346,14 +396,12 @@ describe("集合升级", () => {
 
     const older = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: store }) });
     older.collections.register({ id: "projects", shapeVersion: 1, sensitivity: "header-only" });
-    // 单条读：明确失败，**不半懂不懂地读出来**。
-    expect((await failure(() => older.collections.open("projects").get("p1"))).code).toBe(
-      "APPDATA_SHAPE_UNKNOWN",
-    );
-    // 列表：隔离那一行，说得出为什么。
-    const page = await older.collections.open("projects").list();
-    expect(page.rows).toEqual([]);
-    expect(page.quarantined[0]?.why).toContain("only knows up to 1");
+    const projects = older.collections.open("projects");
+    const original = await projects.get("p1");
+    expect(original).toMatchObject({ version: 1, shapeVersion: 2, header: { name: "x", archived: false } });
+    expect(await projects.list()).toMatchObject({ rows: [original], quarantined: [] });
+    await expect(projects.update({ id: "p1", expectedVersion: 2, header: {} })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+    expect(await projects.get("p1")).toEqual(original);
     await older.shutdown();
   });
 

@@ -543,3 +543,141 @@ it("a human retry after uncertain clock recovery replaces the missing clock and 
   expect(await wakeAt(second, resolved.dueAtMs)).toEqual({ runs: 1, done: 1 });
   expect(calls).toBe(2);
 });
+
+it("isolates a damaged queue entry without freeing its key or blocking unrelated work", async () => {
+  const host = createNodeHost({ storageRoot: directory }), first = await open(host);
+  const session = await first.sessions.create();
+  const bad = input(session, "bad"), good = input(session, "good");
+  await first.queue.enqueue(bad);
+  const kind = app.appId + "~queued-tasks";
+  const original = (await host.storage.list({ kind })).records[0]!;
+  await first.queue.enqueue(good);
+  const key = { kind, id: original.id };
+  await host.storage.commit({ ...key, expectedVersion: original.version, metadata: original.metadata, secureBody: Uint8Array.of(1) });
+  await close(first);
+  const ran: string[] = [];
+  const next = await open(createNodeHost({ storageRoot: directory }), async task => { ran.push(task.key); });
+  expect(next.ledgerFailures.some(item => item.kind === "stored-row-skipped")).toBe(true);
+  await expect(next.queue.enqueue(bad)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+  await next.queue.enqueue(input(session, "fresh"));
+  await wakeAt(next, Number.MAX_SAFE_INTEGER);
+  expect(ran.sort()).toEqual(["fresh", "good"]);
+});
+
+it("two already open runtimes cannot both dispatch the same due queue item", async () => {
+  const host = () => createNodeHost({ storageRoot: directory });
+  const ran: string[] = [], run = async (task: { key: string }) => { ran.push(task.key); };
+  const a = await open(host(), run);
+  const session = await a.sessions.create();
+  const one = await a.queue.enqueue(input(session, "once"));
+  const b = await open(host(), run);
+  expect(b.queue.find("once")?.ref).toEqual(one.ref);
+  await Promise.allSettled([a, b].map(runtime => wakeAt(runtime, Number.MAX_SAFE_INTEGER)));
+  expect(ran).toEqual(["once"]);
+  expect((await open(host())).queue.find("once")?.state).toBe("done");
+});
+
+it("a lost start cannot adopt the competing writer's running reservation", async () => {
+  const mine = withoutObservations(createNodeHost({ storageRoot: directory }));
+  const ran: string[] = [];
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  wrapStorage(mine, { commit: async (request, commit) => {
+    if (queued(request)?.state === "running") { await entered.promise; throw new Error("no receipt"); }
+    return commit(request);
+  } });
+  const a = await open(mine, async () => { ran.push("wrong"); });
+  const session = await a.sessions.create();
+  await a.queue.enqueue(input(session, "contest"));
+  const b = await open(createNodeHost({ storageRoot: directory }), async () => {
+    ran.push("winner"); entered.resolve(); await release.promise;
+  });
+  const other = wakeAt(b, Number.MAX_SAFE_INTEGER);
+  try {
+    await entered.promise;
+    await Promise.allSettled([wakeAt(a, Number.MAX_SAFE_INTEGER)]);
+    expect(ran).toEqual(["winner"]);
+  } finally { release.resolve(); await other; }
+  expect((await open(createNodeHost({ storageRoot: directory }))).queue.find("contest")?.state).toBe("done");
+});
+
+it("a failed reservation cannot overwrite a concurrent cancellation", async () => {
+  const host = withoutObservations(createNodeHost({ storageRoot: directory }));
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let ran = 0;
+  wrapStorage(host, { commit: async (request, commit) => {
+    if (queued(request)?.state === "running") {
+      entered.resolve(); await release.promise; throw new Error("no reservation reply");
+    }
+    return commit(request);
+  } });
+  const a = await open(host, async () => { ran++; });
+  const one = await a.queue.enqueue({ ...input(await a.sessions.create(), "no-replay"), maxAttempts: 3 });
+  const b = await open(createNodeHost({ storageRoot: directory }));
+  const work = wakeAt(a, one.dueAtMs);
+  await entered.promise;
+  try { expect((await b.queue.cancel(one.ref)).state).toBe("cancelled"); }
+  finally { release.resolve(); await Promise.allSettled([work]); }
+  const next = await open(createNodeHost({ storageRoot: directory }), async () => { ran++; });
+  expect(next.queue.get(one.ref)?.state).toBe("cancelled");
+  await wakeAt(next, Number.MAX_SAFE_INTEGER);
+  expect(ran).toBe(0);
+});
+
+it("入队回执、列表、单查和回调都不能改写任务归属", async () => {
+  const observed: string[] = [];
+  const host = createNodeHost({ storageRoot: directory });
+  const runtime = await open(host, async task => {
+    observed.push(task.sessionRef.id);
+    Object.assign(task.sessionRef, { id: "different" });
+    Object.assign(task.ref, { id: "different" });
+  });
+  const session = await runtime.sessions.create(), owner = session.ref.id;
+  const receipt = await runtime.queue.enqueue(input(session, "immutable"));
+  const ref = { ...receipt.ref };
+  for (const copy of [receipt, runtime.queue.list()[0]!, runtime.queue.find("immutable")!, runtime.queue.get(ref)!]) {
+    Object.assign(copy.sessionRef, { id: "edited" });
+    Object.assign(copy.ref, { id: "edited" });
+    Object.assign(copy.work.payload, { instruction: "edited" });
+    expect(runtime.queue.find("immutable")).toMatchObject({ ref, sessionRef: { id: owner }, work: { payload: { instruction: "original" } } });
+  }
+  await wakeAt(runtime, Number.MAX_SAFE_INTEGER);
+  expect(observed).toEqual([owner]);
+  await runtime.shutdown();
+  const again = await open(createNodeHost({ storageRoot: directory }));
+  expect(again.queue.find("immutable")).toMatchObject({ ref, state: "done", sessionRef: { id: owner } });
+});
+
+it.each([new Map([["x", 1]]), new Date(0), NaN])("有损载荷不进入可重启队列 %s", async value => {
+  const runtime = await open(createNodeHost({ storageRoot: directory }));
+  const request = input(await runtime.sessions.create(), "lossy");
+  await expect(runtime.queue.enqueue({ ...request, work: { kind: request.work.kind, payload: { value } } }))
+    .rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+  expect(runtime.queue.list()).toEqual([]);
+  await runtime.shutdown();
+  expect((await open(createNodeHost({ storageRoot: directory }))).queue.list()).toEqual([]);
+});
+
+it("入队前拒绝不能写进回执的会话编号，已有同类坏行独立隔离且原键仍占用", async () => {
+  const host = createNodeHost({ storageRoot: directory });
+  const first = await open(host);
+  const session = await first.sessions.create();
+  const invalid = { ...input(session, "invalid"), sessionRef: { ...session.ref, id: "bad id" } };
+  await expect(first.queue.enqueue(invalid)).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+  const kind = app.appId + "~queued-tasks";
+  expect((await host.storage.list({ kind })).records).toHaveLength(0);
+  const original = input(session, "damaged-id");
+  await first.queue.enqueue(original);
+  const row = (await host.storage.list({ kind })).records[0]!;
+  const key = { kind, id: row.id };
+  const value = JSON.parse(new TextDecoder().decode(await host.storage.readSecure(key))) as StoredTask;
+  await first.queue.enqueue(input(session, "valid"));
+  await host.storage.commit({ ...key, expectedVersion: row.version, metadata: row.metadata,
+    secureBody: new TextEncoder().encode(JSON.stringify({ ...value, sessionId: "bad id" })) });
+  await close(first);
+  const ran: string[] = [];
+  const next = await open(createNodeHost({ storageRoot: directory }), async task => { ran.push(task.key); });
+  expect(next.ledgerFailures.some(item => item.kind === "stored-row-skipped")).toBe(true);
+  await expect(next.queue.enqueue(original)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+  await wakeAt(next, Number.MAX_SAFE_INTEGER);
+  expect(ran).toEqual(["valid"]);
+});

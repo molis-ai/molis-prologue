@@ -96,7 +96,7 @@ export function transferSessionState(
     const finish = lifecycle.begin(id);
     try {
       const book = await readInputBook(store, id);
-      if (book.unreadable?.length) throw broken();
+      if (book.incomplete) throw broken();
       const sessionSuccessor = mintRef("session", deps.newId());
       const next = sessionSuccessor.id;
       const objective = source.objective;
@@ -115,11 +115,10 @@ export function transferSessionState(
         { kind: SESSION_KIND, id: next, expectedVersion: 0, secureBody: secureBodyFor(next), metadata: encodeMetadata(successor) },
       ];
       const queued = book.records.filter(one => one.state === "queued");
-      if (queued.length) {
-        writes.push(inputBookCommit(id, book, { carry: book.carry, records: book.records.filter(one => one.state !== "queued") }));
-      }
+      // Even the first input can race this handoff in another Runtime.
+      writes.push(...inputBookCommit(id, book, { carry: book.carry, records: book.records.filter(one => one.state !== "queued") }).writes);
       if (queued.length || book.carry !== EMPTY_INPUT_BOOK.carry) {
-        writes.push(inputBookCommit(next, EMPTY_INPUT_BOOK, { carry: book.carry, records: queued }));
+        writes.push(...inputBookCommit(next, EMPTY_INPUT_BOOK, { carry: book.carry, records: queued }).writes);
       }
       let lost: { error: unknown } | undefined;
       await transfer(sessionSuccessor, async (additions, beforeDispatch) => {

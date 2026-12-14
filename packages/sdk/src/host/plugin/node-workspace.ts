@@ -20,7 +20,7 @@ import { promisify } from "node:util";
 import { createHash, randomBytes } from "node:crypto";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { armBoundedTimeout, createPrologueError, hitsHardSensitive, mintRef, type ExactRef } from "../../kernel/core/index.js";
-import { normalizeRelativePath, protectedPathError, protectedSegmentOf, type PathAccess } from "../core/workspace-path.js";
+import { windowsFileSegment, normalizeRelativePath, protectedPathError, protectedSegmentOf, type PathAccess } from "../core/workspace-path.js";
 import type { WorkspaceEntry, WorkspaceGrant } from "../core/contract.js";
 
 /** 流式算摘要时一次从句柄读多少。只是读的步子，不是上限。 */
@@ -256,6 +256,9 @@ export class NodeWorkspace {
       return root;
     }
     const segments = normalized.split("/");
+    if (process.platform === "win32" && !segments.every(windowsFileSegment)) {
+      throw createPrologueError("ROOT_PATH_DENIED", "That path does not name an ordinary workspace file.");
+    }
     const joined = resolve(root, ...segments);
     let cur = root;
     for (let i = 0; i < segments.length; i += 1) {
@@ -470,6 +473,8 @@ export function watchRoot(input: {
   const pending = new Map<string, { count: number; disarm: () => void }>();
   let closed = false;
 
+  const rootName = basename(input.absolute);
+  let sameNameChild = existsSync(join(input.absolute, rootName));
   let watcher: FSWatcher;
   try {
     watcher = watch(input.absolute, { recursive: true });
@@ -504,9 +509,15 @@ export function watchRoot(input: {
      * basename 的事件。原样发出去的话，上层会收到一条指向根外面的
      * 「相对路径」——而它本来就不是根里的路径。
      */
-    if (relative === basename(input.absolute) || relative === "" || relative === ".") {
-      return;
+    if (relative === "" || relative === ".") return;
+    if (relative === rootName) {
+      const present = existsSync(join(input.absolute, relative));
+      if (!present && !sameNameChild) return;
+      sameNameChild = present;
     }
+    try {
+      if (normalizeRelativePath(relative, "read") !== relative.replaceAll("\\", "/")) return;
+    } catch { return; }
     if (input.hostDirs !== undefined && input.hostDirs.length > 0) {
       const key = comparableKey(join(input.absolute, relative));
       if (input.hostDirs.some((dir) => inside(comparableKey(dir), key))) return;

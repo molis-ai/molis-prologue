@@ -1,8 +1,8 @@
 import { createWakeTimer, createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { stripUndeclaredArgs } from "../../tool/core/index.js";
 import { createWaitObservations, judgeObserved } from "./wait-observations.js";
-import { WAIT_ROW_VERSION, WAIT_ROW_SHAPE, readStoredWait, type createWaitRetention } from "./wait-retention.js";
-import type { BackgroundTask } from "./background.js";
+import { WAIT_ROW_SHAPE, readStoredWait, type createWaitRetention } from "./wait-retention.js";
+import { describeCommandProgress, type CommandProgress, type CommandObservation, type BackgroundTask } from "./background.js";
 import type { BoardScope, NodeState, WaitSettlement } from "./taskboard.js";
 import {
   checkNote, clampSchedule, DEFAULT_EXTERNAL_LIMITS, lookOnce, nextDelay, validateExternal,
@@ -28,10 +28,10 @@ export type WaitCondition =
   | { readonly kind: "envelope"; readonly envelope: ExactRef<"envelope"> }
   /**
    * A background command exits (`exit`), or prints a line matching `match` when given (`output`): on stdout from `cursor`, or
-   * on stderr from `errCursor`. Registered with a `cursor` and no `errCursor`, the wait records where stderr stood then, so
+   * on stderr from `stderrCursor`. Registered with a `cursor` and no `stderrCursor`, the wait records where stderr stood then, so
    * what it already held does not count as new.
    */
-  | { readonly kind: "command"; readonly task: string; readonly until: "exit" | "output"; readonly match?: string; readonly cursor?: number; readonly errCursor?: number }
+  | { readonly kind: "command"; readonly task: string; readonly until: "exit" | "output"; readonly match?: string; readonly cursor?: number; readonly stderrCursor?: number }
   /**
    * A question asked of the person is answered, or an effect's approval is decided: allowed is satisfied; denied (or adjusted)
    * fails; answered "later" still waits, on the approval that replaced it.
@@ -40,22 +40,23 @@ export type WaitCondition =
   /** Something outside the Runtime, looked at by a checker the App registered, on a bounded schedule and never by a model. */
   | { readonly kind: "external"; readonly check: ExternalCheck };
 
-/** What a step waits for, as registered. Frozen: changing it is cancelling and registering again. */
-export interface WaitArrangement {
-  /** The step it hangs on, at the generation of the run that registered it. */
-  readonly scope: { readonly board: string } & BoardScope;
+interface StepWaitScope extends BoardScope { readonly kind: "board-step"; readonly board: string }
+interface SessionWaitScope { readonly kind: "session"; readonly session: ExactRef<"session"> }
+
+interface WaitSettings {
+  readonly scope: StepWaitScope | SessionWaitScope;
   readonly on: readonly WaitCondition[];
   readonly mode: "all" | "any";
   /** Wait for success, or for every condition to settle (succeeded or failed alike). */
   readonly until: "success" | "settled";
   /** When the group fails: hand it to a person (the step is blocked), or go on to deal with the failure. */
-  readonly onFailure: "block" | "continue";
+  readonly onFailure?: "block" | "continue";
   /** When the person goes on before it is over: the steps it waits on keep running, or are cancelled with it. */
-  readonly onEarlyContinue: "keep" | "cancel";
+  readonly onEarlyContinue?: "keep" | "cancel";
   /** Optional absolute wall-clock time in milliseconds. Omit to wait without a deadline. */
   readonly deadlineMs?: number;
   /** May the step go on by itself once satisfied; when not, it stops at eligible for a person. The App can force it off. */
-  readonly autoContinue: boolean;
+  readonly autoContinue?: boolean;
   /**
    * What follows the wait. `continue` (the default): the step's continuation, as above. `end-step`: the App's wait on a step
    * nobody runs (a job the App watches): no continuation is written, and the wait's end is the step's (satisfied → succeeded,
@@ -65,12 +66,21 @@ export interface WaitArrangement {
   readonly afterwards?: "continue" | "end-step";
 }
 
+/** Only a board step owns a continuation. Session observation emits one settled event. */
+export type WaitArrangement = WaitSettings & (
+  | { readonly scope: StepWaitScope; readonly onFailure: "block" | "continue";
+      readonly onEarlyContinue: "keep" | "cancel"; readonly autoContinue: boolean }
+  | { readonly scope: SessionWaitScope; readonly onFailure?: never; readonly onEarlyContinue?: never;
+      readonly autoContinue?: false; readonly afterwards?: never }
+);
+
 export type ObservationStatus = "pending" | "satisfied" | "failed" | "unknown";
 
 export interface ConditionObservation {
   readonly status: ObservationStatus;
   readonly atMs: number;
   /** Structured owner fact. Consumers must not infer it from the display note. */
+  readonly output?: CommandProgress;
   readonly fact?: "command-output" | "command-exit" | "command-interrupted" | "node-needs-reconciliation";
   /** When the owner's fact itself happened (the step ended, the reply came, the command exited, the answer was given). */
   readonly factAtMs?: number;
@@ -83,7 +93,7 @@ export interface ConditionObservation {
 
 export type WaitState = "waiting" | "satisfied" | "failed" | "expired" | "cancelled" | "needs-reconciliation";
 
-export interface HeldWait extends WaitArrangement {
+export interface HeldWait extends WaitSettings {
   readonly ref: ExactRef<"wait">;
   /** The session that goes on once the wait is over. */
   readonly session: ExactRef<"session">;
@@ -115,8 +125,8 @@ export type WaitEvent = { readonly type: "armed" | "observed" | "settled"; reado
 /** Where the registry looks at what it waits on. All reads; nothing here changes them. */
 export interface WaitSources {
   command(id: string): BackgroundTask | undefined;
-  /** New output since `cursor` (stdout) and `errCursor` (stderr; the start when not given). `errCursor`: where stderr ends now. */
-  commandOutput(id: string, cursor: number, match?: RegExp, errCursor?: number, signal?: AbortSignal): Promise<{ readonly text: string; readonly cursor: number; readonly matched?: string; readonly errCursor?: number } | undefined>;
+  /** New output since `cursor` (stdout) and `stderrCursor` (stderr; the start when not given). `stderrCursor`: where stderr ends now. */
+  commandOutput(id: string, cursor: number, match?: RegExp, stderrCursor?: number, signal?: AbortSignal): Promise<CommandObservation | undefined>;
   envelope(id: string, nowMs?: number): { readonly state: string; readonly from: string; readonly to: string } | undefined;
   /** The first answer to an envelope. */
   replyTo(id: string, nowMs: number): WaitAnswer | undefined | Promise<WaitAnswer | undefined>;
@@ -142,7 +152,7 @@ export interface WaitSources {
 
 /** The board's side of a wait: arming the step's continuation (or, for a wait that ends its step, only its reference), and settling it once the wait is over. */
 export interface WaitBoard {
-  arm(input: { readonly scope: WaitArrangement["scope"]; readonly wait: ExactRef<"wait">; readonly target: ExactRef<"session">; readonly auto: boolean; readonly ends?: true }): Promise<unknown>;
+  arm(input: { readonly scope: StepWaitScope; readonly wait: ExactRef<"wait">; readonly target: ExactRef<"session">; readonly auto: boolean; readonly ends?: true }): Promise<unknown>;
   /** A step the wait was waiting on, cancelled because the person went on early with `onEarlyContinue: "cancel"`. */
   prepareStepCancellation(input: { readonly board: string; readonly node: string }): (() => Promise<unknown>) | undefined;
   settle(input: { readonly board: string; readonly node: string; readonly wait: ExactRef<"wait">; readonly outcome: WaitSettlement;
@@ -176,12 +186,14 @@ export interface CheckLane {
   enqueue(job: { readonly key: string; readonly session: ExactRef<"session">; readonly dueAtMs: number; readonly wait: string; readonly generation: number }): Promise<void>;
 }
 
+type ObservationAccess = { readonly active: true; readonly lastArchive?: number };
 export interface StoredWait extends Omit<HeldWait, "ref"> {
+  readonly lastArchive?: number;
   readonly id: string;
 }
 
 export interface WaitRowStore {
-  put(input: { readonly scope: { readonly kind: "global" }; readonly id: string; readonly version: number; readonly shape: number; readonly value: StoredWait; readonly expectedAt?: number; readonly beforeCommit?: () => Promise<void | (() => void)> }): Promise<{ readonly at: number }>;
+  put(input: { readonly scope: { readonly kind: "global" }; readonly id: string; readonly shape: number; readonly value: StoredWait; readonly expectedAt?: number; readonly beforeCommit?: () => Promise<void | (() => void)> }): Promise<{ readonly at: number }>;
   list(scope: { readonly kind: "global" }): Promise<readonly { readonly at: number; readonly value: StoredWait }[]>;
 }
 
@@ -251,7 +263,8 @@ export interface WaitRegistry {
    */
   runCheck(job: { readonly wait: string; readonly generation: number; readonly dueAtMs?: number }): Promise<void>;
   subscribe(listener: (event: WaitEvent) => void): () => void;
-  hydrate(): Promise<void>;
+  hydrate(onUnreadable?: () => void, missingBoards?: ReadonlySet<string>): Promise<void>;
+  unreadable?(id: string): boolean;
   /** Close the timer. */
   close(): void;
 }
@@ -293,11 +306,11 @@ export function describeWait(wait: HeldWait): string {
     ? `step ${condition.node} of board ${condition.board}${condition.asks === undefined ? "" : " (or a question it asks)"}`
     : condition.kind === "envelope" ? `the answer to envelope ${condition.envelope.id}`
     : condition.kind === "command" ? `background command ${condition.task} (${condition.until === "exit" ? "exit" : "output"})`
-    : condition.kind === "external" ? `${condition.check.source === undefined ? "external check" : `${condition.check.source.kind} ${condition.check.source.id}`} (${condition.check.checker.id}@${condition.check.checker.version})`
+    : condition.kind === "external" ? `${condition.check.source === undefined ? "external check" : `${condition.check.source.kind} ${condition.check.source.id}`} (${condition.check.checker.id})`
     : `question ${condition.pending.id}`;
   return [`wait ${wait.ref.id}: ${wait.state}`, ...wait.on.map((condition, index) => {
     const seen = wait.observations[index];
-    return `- ${name(condition)}: ${seen?.status ?? "pending"}${seen?.note === undefined ? "" : ` (${seen.note})`}`;
+    return `- ${name(condition)}: ${seen?.status ?? "pending"}${seen?.output ? " " + describeCommandProgress(seen.output) : ""}${seen?.note === undefined ? "" : ` (${seen.note})`}`;
   })].join("\n");
 }
 
@@ -334,9 +347,9 @@ interface WaitRegistryInput {
   readonly checkLane?: CheckLane;
 }
 interface WaitSessionAccess {
-  authorize(ref: ExactRef<"session">): Promise<() => void>;
+  authorize(ref: ExactRef<"session">, need?: ObservationAccess): Promise<() => void>;
   present(ref: ExactRef<"session">): Promise<boolean>;
-  effect<T>(ref: ExactRef<"session">, work: (current: () => void) => Promise<T>, need?: { readonly active: true }): Promise<T>;
+  effect<T>(ref: ExactRef<"session">, work: (current: () => void, lastArchive?: number) => Promise<T>, need?: ObservationAccess | { readonly retire: true }): Promise<T>;
 }
 interface WaitRecovery {
   readonly wasRunCancelled: (session: string, run: string) => Promise<boolean>;
@@ -362,13 +375,18 @@ function heldExternal(condition: Extract<WaitCondition, { kind: "external" }>, c
 /** A caller supplied only stdout. Stderr begins at the same instant this wait is registered. */
 function needsStderrAnchor(condition: WaitCondition): boolean {
   return condition.kind === "command" && condition.until === "output" &&
-    condition.cursor !== undefined && condition.errCursor === undefined;
+    condition.cursor !== undefined && condition.stderrCursor === undefined;
 }
 
 export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitRecovery) {
   const limits = input.limits ?? DEFAULT_WAIT_LIMITS;
   const held = new Map<string, HeldWait>(), listeners = new Set<(event: WaitEvent) => void>(), inFlight = new Map<string, AbortController>();
-  const versions = new Map<string, number>();
+  const unavailableRows = new Set<string | undefined>();
+  const versions = new Map<string, { readonly at: number; readonly lastArchive?: number }>();
+  const admissionOf = (wait: Pick<HeldWait, "ref" | "scope">): ObservationAccess | undefined => {
+    if (wait.scope.kind !== "session") return undefined;
+    return { active: true, lastArchive: versions.get(wait.ref.id)?.lastArchive ?? 0 };
+  };
   const active = new Map<string, HeldWait>();
   const remember = (wait: HeldWait) => {
     held.set(wait.ref.id, wait);
@@ -408,31 +426,44 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
       try { listener(event); } catch { /* a listener's failure is its own */ }
     }
   };
-  const keep = async (wait: HeldWait, type: WaitEvent["type"], current: () => void): Promise<HeldWait> => {
+  const keep = async (wait: HeldWait, type: WaitEvent["type"], current: () => void, lastArchive?: number): Promise<HeldWait> => {
     current(); const frozen = freezeWait(wait);
     if (input.store !== undefined) {
       const { ref, ...rest } = frozen;
-      const expectedAt = type === "armed" ? 0 : versions.get(ref.id) ?? 0;
-      const value = { id: ref.id, ...rest };
+      const prior = versions.get(ref.id);
+      const expectedAt = type === "armed" ? 0 : prior?.at ?? 0;
+      const period = frozen.scope.kind === "session" ? { lastArchive: lastArchive ?? prior?.lastArchive ?? 0 } : {};
+      const value = { id: ref.id, ...rest, ...period };
       let started = false;
       try {
-        const written = await input.store.put({ scope, id: ref.id, version: WAIT_ROW_VERSION, shape: WAIT_ROW_SHAPE, value,
+        const written = await input.store.put({ scope, id: ref.id, shape: WAIT_ROW_SHAPE, value,
           expectedAt, beforeCommit: async () => { current(); started = true; return current; } });
-        versions.set(ref.id, written.at);
+        versions.set(ref.id, { at: written.at, ...period });
       } catch (error) {
         // Only a lost acknowledgement of exactly this write can take its place. Never issue the write twice.
         if (!started || !await recovery?.retention.confirms(value, expectedAt)) throw error;
-        versions.set(ref.id, expectedAt + 1);
+        versions.set(ref.id, { at: expectedAt + 1, ...period });
       }
     }
-    current(); remember(frozen);
-    announce({ type, wait: frozen });
+    // A Session transition can invalidate further work, never a receipt already committed.
+    // Remember the row for cleanup and publish its terminal event before checking for more work.
+    if (frozen.scope.kind === "board-step") current();
+    remember(frozen);
+    if (!closed && (type === "settled" || frozen.scope.kind === "board-step")) announce({ type, wait: frozen });
+    if (frozen.scope.kind === "session") current();
     return frozen;
   };
-  const effect = <T>(wait: Pick<HeldWait, "session">, work: (current: () => void) => Promise<T>, need?: { readonly active: true }): Promise<T> => {
-    const guarded = (current: () => void) => work(() => { current(); if (closed) throw createPrologueError("RUNTIME_NOT_READY", "The wait registry is closed."); });
-    return recovery === undefined ? guarded(() => undefined) : recovery.access.effect(wait.session, guarded, need);
+  const effect = <T>(wait: Pick<HeldWait, "session"> | HeldWait, work: (current: () => void, lastArchive?: number) => Promise<T>,
+    need?: ObservationAccess | { readonly retire: true }): Promise<T> => {
+    const guarded = (current: () => void, lastArchive?: number) => work(() => {
+      current();
+      if (closed) throw createPrologueError("RUNTIME_NOT_READY", "The wait registry is closed.");
+    }, lastArchive);
+    return recovery === undefined ? guarded(() => undefined) :
+      recovery.access.effect(wait.session, guarded, need ?? ("ref" in wait ? admissionOf(wait) : undefined));
   };
+  const stillHeld = (wait: HeldWait) => wait.scope.kind === "session" ||
+    input.sources.holds(wait.scope.board, wait.scope.node, wait.ref.id);
   const shutdown = new AbortController();
   const { validate, sessionOf, pathBack, assess, interrupt } = createWaitObservations(input, active, shutdown.signal);
   const enqueueBoardSettle = (
@@ -459,6 +490,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
     current: () => void,
     reason?: { readonly code: string },
   ): Promise<void> => {
+    if (ended.scope.kind === "session") return;
     current();
     try {
       await input.board.settle({
@@ -466,7 +498,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
         node: ended.scope.node,
         wait: ended.ref,
         outcome,
-        onFailure: ended.onFailure,
+        onFailure: ended.onFailure!,
         atMs,
         ...(reason === undefined ? {} : { reason }),
       });
@@ -480,7 +512,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
           board: ended.scope.board,
           node: ended.scope.node,
           waitRef: ended.ref,
-          onFailure: ended.onFailure,
+          onFailure: ended.onFailure!,
           session: ended.session,
           outcome,
           atMs,
@@ -566,14 +598,24 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
   const registry: WaitRegistry = {
     async arm(submitted, at, admission = limits) {
       const request = structuredClone(submitted);
-      return inTurn(() => effect(request, async current => {
+      return inTurn(() => effect(request, async (current, lastArchive) => {
         const nowMs = at ?? await input.now();
         current();
         const arrangement = request.arrangement;
-        const { scope: { board, node, generation }, mode, until, onFailure, onEarlyContinue, autoContinue, afterwards } = arrangement;
-        if (!["all", "any"].includes(mode) || !["success", "settled"].includes(until)
-          || !["block", "continue"].includes(onFailure) || !["keep", "cancel"].includes(onEarlyContinue)
-          || typeof autoContinue !== "boolean" || !Array.isArray(arrangement.on)) invalid("A wait needs a valid arrangement.");
+        const { scope: target, mode, until, onFailure, onEarlyContinue, autoContinue, afterwards } = arrangement;
+        const observe = target?.kind === "session";
+        if (!["all", "any"].includes(mode) || !["success", "settled"].includes(until) || !Array.isArray(arrangement.on)) {
+          invalid("A wait needs a valid arrangement.");
+        }
+        if (observe) {
+          if (request.by !== "app" || request.run || request.runEnded || target.session?.kind !== "session" ||
+            target.session.id !== request.session.id || target.session.revision !== request.session.revision ||
+            (autoContinue !== undefined && autoContinue !== false) || onFailure !== undefined ||
+            onEarlyContinue !== undefined || afterwards !== undefined) invalid("A Session observation cannot continue or control a step.");
+        } else if (target?.kind !== "board-step" || !onFailure || !["block", "continue"].includes(onFailure) ||
+          !onEarlyContinue || !["keep", "cancel"].includes(onEarlyContinue) || typeof autoContinue !== "boolean") {
+          invalid("A step wait needs a board scope and continuation settings.");
+        }
         if (arrangement.on.length < 1) invalid("A wait names what it waits for.");
         if (arrangement.on.length > admission.maxConditions) invalid(`A step waits on at most ${String(admission.maxConditions)} things at once.`);
         // A run's wait rests only on its own session's work and its lineage's; the App's own call (trusted) is not limited.
@@ -597,7 +639,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
         if (typeof reason !== "string" || !reason.trim()) invalid("Say what the step waits for.");
         if (reason.length > admission.maxReasonChars) invalid(`A wait's reason is at most ${String(admission.maxReasonChars)} characters.`);
         // Waiting on a session that (through others, perhaps) waits on this one would never end: refused, with the circle.
-        for (const condition of arrangement.on) {
+        if (!observe) for (const condition of arrangement.on) {
           const target = sessionOf(condition);
           if (target === undefined || target === request.session.id) continue;
           const circle = pathBack(target, request.session.id);
@@ -608,7 +650,10 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
         }
         const external = on.some((condition) => condition.kind === "external");
         const wait: HeldWait = {
-          scope: { board, node, generation }, mode, until, onFailure, onEarlyContinue, autoContinue, on,
+          scope: observe ? { kind: "session", session: request.session } :
+            { kind: "board-step", board: target.board, node: target.node, generation: target.generation },
+          mode, until, on,
+          ...(!observe && { onFailure: onFailure!, onEarlyContinue: onEarlyContinue!, autoContinue: autoContinue! }),
           ...(afterwards === undefined ? {} : { afterwards }), ...(deadlineMs === undefined ? {} : { deadlineMs }),
           ref: mintRef("wait", input.newId()), session: request.session,
           ...(external ? { checks: { generation: 1, planned: 0, ...(Number.isFinite(maxNoteChars) && { maxNoteChars }), progress: on.map((condition) => condition.kind === "external"
@@ -617,7 +662,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
           observations: arrangement.on.map(() => ({ status: "pending" as const, atMs: nowMs })), createdAtMs: nowMs,
         };
         const { ref, ...value } = wait;
-        readStoredWait({ id: ref.id, version: WAIT_ROW_VERSION, shape: WAIT_ROW_SHAPE, value: { id: ref.id, ...value } });
+        readStoredWait({ id: ref.id, shape: WAIT_ROW_SHAPE, value: { id: ref.id, ...value } });
         if (request.by === "app" && request.run && !input.ownsRun?.(request.session.id, request.run.id)) {
           invalid("The originating Run is not active in this Session.");
         }
@@ -631,14 +676,14 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
         }
         // ① the board: the step's wait reference and an armed continuation (refused when the step already waits); for a wait
         // that ends its step, the reference only.
-        current(); await input.board.arm({ scope: wait.scope, wait: wait.ref, target: request.session, auto: arrangement.autoContinue, ...(ends ? { ends: true as const } : {}) });
+        current(); if (wait.scope.kind === "board-step") await input.board.arm({ scope: wait.scope, wait: wait.ref, target: request.session, auto: autoContinue!, ...(ends ? { ends: true as const } : {}) });
         // ② the wait itself. A write that does not land undoes ①, so nothing is left armed on a wait that does not exist.
         let armed: HeldWait;
         try {
           const initial = anchored ? { ...wait, on: anchored.on, observations: anchored.observations } : wait;
-          armed = await keep(initial, "armed", current);
+          armed = await keep(initial, "armed", current, lastArchive);
         } catch (error) {
-          current(); await input.board.settle({ board: arrangement.scope.board, node: arrangement.scope.node, wait: wait.ref, outcome: "cancelled", onFailure: arrangement.onFailure,
+          current(); if (!observe) await input.board.settle({ board: target.board, node: target.node, wait: wait.ref, outcome: "cancelled", onFailure: onFailure!,
             reason: { code: "WAIT_NOT_WRITTEN" } });
           throw error;
         }
@@ -667,7 +712,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
 
     hasWaitingSession(session) {
       for (const item of active.values()) {
-        if (item.session.id === session) return true;
+        if (item.scope.kind === "board-step" && item.session.id === session) return true;
       }
       return false;
     },
@@ -675,7 +720,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
       const source = filter?.states?.length === 1 && filter.states[0] === "waiting" ? active : held;
       return [...source.values()]
         .filter((wait) => (filter?.session === undefined || wait.session.id === filter.session)
-          && (filter?.board === undefined || wait.scope.board === filter.board) && (filter?.node === undefined || wait.scope.node === filter.node)
+          && (filter?.board === undefined || wait.scope.kind === "board-step" && wait.scope.board === filter.board) && (filter?.node === undefined || wait.scope.kind === "board-step" && wait.scope.node === filter.node)
           && (filter?.states === undefined || filter.states.includes(wait.state)))
         .sort((a, b) => a.createdAtMs - b.createdAtMs);
     },
@@ -687,10 +732,11 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
     cancel(id, nowMs, note) {
       interrupt(id);
       // Observations stay as they were: stopping is never counted as satisfied.
-      return inTurn(() => { const wait = open(id); return effect(wait, current => settle(wait, "cancelled", wait.observations, nowMs, current, note)); });
+      return inTurn(() => { const wait = open(id); return effect(wait, current => settle(wait, "cancelled", wait.observations, nowMs, current, note), wait.scope.kind === "session" ? { retire: true } : undefined); });
     },
 
-    continueEarly(id, nowMs, note) {
+    async continueEarly(id, nowMs, note) {
+      if (active.get(id)?.scope.kind === "session") invalid("A Session observation has no continuation.");
       interrupt(id);
       return inTurn(async () => {
         const wait = open(id);
@@ -738,13 +784,13 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
     async runCheck(job) {
       const first = active.get(job.wait);
       if (!first || first.checks?.generation !== job.generation || inFlight.has(job.wait)) return;
-      const admitted = recovery === undefined ? () => undefined : await recovery.access.authorize(first.session);
+      const admitted = recovery === undefined ? () => undefined : await recovery.access.authorize(first.session, admissionOf(first));
       const startedAt = Math.max(await input.now(), job.dueAtMs ?? -Infinity);
       admitted();
       const wait = active.get(job.wait);
       const checks = wait?.checks;
       if (closed || !wait || checks?.generation !== job.generation || inFlight.has(job.wait)) return;
-      if (!input.sources.holds(wait.scope.board, wait.scope.node, job.wait)
+      if (!stillHeld(wait)
         || (wait.deadlineMs !== undefined && startedAt > wait.deadlineMs)) return;
       const maxNoteChars = checks.maxNoteChars ?? Infinity;
       const due = wait.on.flatMap((condition, index) => {
@@ -767,7 +813,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
           const now = await input.now();
           // Counts for nothing: the wait ended or moved on to another generation, the step no longer holds it, or past the deadline.
           if (current === undefined || current.state !== "waiting" || current.checks?.generation !== job.generation || controller.signal.aborted) return;
-          if (!input.sources.holds(current.scope.board, current.scope.node, current.ref.id) || (current.deadlineMs !== undefined && now > current.deadlineMs)) {
+          if (!stillHeld(current) || (current.deadlineMs !== undefined && now > current.deadlineMs)) {
             controller.abort();
             return;
           }
@@ -813,7 +859,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
           try {
             look = denied ? { ...denied, stop: denied.checkerError! } : await lookOnce({
               maxNoteChars, checkers: input.checkers!, signal: controller.signal, nowMs: input.now, timeoutMs: check.schedule!.timeoutMs!,
-              request: { check, scope: { board: wait.scope.board, node: wait.scope.node, generation: wait.scope.generation },
+              request: { check, scope: wait.scope,
                 wait: { ref: wait.ref, checkGeneration: checks.generation }, attempt },
             });
           } catch (error) {
@@ -840,17 +886,34 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
       return () => { listeners.delete(listener); };
     },
 
-    async hydrate() {
+    unreadable: id => unavailableRows.has(id) || unavailableRows.has(undefined),
+    async hydrate(onUnreadable, missingBoards) {
+      const skip = (id: string | undefined) => { unavailableRows.add(id); onUnreadable?.(); };
       if (input.store === undefined) return;
-      const rows = recovery === undefined ? await input.store.list(scope) : await recovery.retention.read();
+      const rows = recovery === undefined ? await input.store.list(scope) : await recovery.retention.read(skip);
       const nowMs = await input.now();
       for (const { value: row, at } of rows) {
-        const { id, ...rest } = row;
+        const { id, lastArchive, ...rest } = row;
+        if (missingBoards && ((rest.scope.kind === "board-step" && missingBoards.has(rest.scope.board)) ||
+            rest.on.some(condition => condition.kind === "node" && missingBoards.has(condition.board)))) {
+          skip(id);
+          continue;
+        }
         if (recovery !== undefined && !await recovery.access.present(rest.session)) continue;
-        versions.set(id, at);
+        versions.set(id, { at, ...(lastArchive !== undefined && { lastArchive }) });
         const wait: HeldWait = { ref: mintRef("wait", id), ...rest };
         // Honour a committed stop before making this row available to queued checks.
         // Boot reconciles the board from the terminal row after all waits have been read.
+        if (recovery && wait.state === "waiting" && wait.scope.kind === "session") {
+          try {
+            const current = await recovery.access.authorize(wait.session, admissionOf(wait));
+            current();
+          } catch (error) {
+            if (!isPrologueError(error) || error.code !== "SESSION_NOT_ACTIVE") throw error;
+            await effect(wait, current => settle(wait, "cancelled", wait.observations, nowMs, current), { retire: true });
+            continue;
+          }
+        }
         if (wait.state === "waiting" && wait.run !== undefined && await recovery?.wasRunCancelled(wait.session.id, wait.run.id)) {
           await effect(wait, current => keep({ ...wait, state: "cancelled", settledAtMs: nowMs, note: RUN_STOPPED_NOTE }, "settled", current));
         } else {
@@ -933,7 +996,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
           delete job.again;
           const nowMs = wait.deadlineMs === undefined ? requested : Math.max(requested, await input.now());
           if (closed || active.get(id) !== wait) continue;
-          const holds = () => input.sources.holds(wait.scope.board, wait.scope.node, id);
+          const holds = () => stillHeld(wait);
           const seen = holds() ? await assess(wait, nowMs) : undefined;
           if (closed || active.get(id) !== wait) continue;
           await inTurn(async () => {

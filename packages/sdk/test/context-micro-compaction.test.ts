@@ -174,9 +174,10 @@ async function saveThenReads() {
   const pack: ScenarioPack = { id: "app-records", needs: { hostCapabilities: [] },
     permissions: { tools: ["save"], network: [], paths: [] }, memory: { scope: "session", write: "deny" },
     roster: [{ role: "assistant", skills: [], writes: true }], planning: { plannedBy: "assistant", planFirst: false }, config: {},
-    tools: [{ executor: "save", registration: { name: "save", description: "save a record",
+    };
+    const registration = { name: "save", description: "save a record",
       parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
-      effectKind: "external_send" as const, timeoutMs: 5000 } }] };
+      effectKind: "external_send" as const, timeoutMs: 5000 } as const;
   const turns = [callTool("s1", "save", JSON.stringify({ id: "r-42" })), ...Array.from({ length: 7 }, (_, i) => readCall(`c${i + 1}`)), says("done")];
   const runtime = await createRuntime({
     app: APP,
@@ -191,7 +192,7 @@ async function saveThenReads() {
   const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
   const seen: ModelEvent[] = [];
   const { run } = await runtime.startAgentRun({
-    session: await runtime.sessions.create({ pack, executors: { save } }),
+    session: await runtime.sessions.create({ pack, tools: [{ registration, run: save }] }),
     rootRef: grant.ref,
     start: {
       protocol: "openai-compatible",

@@ -349,3 +349,78 @@ describe("标签与隐私", () => {
     );
   });
 });
+
+it("目录页只读取一次，隔离坏行，不重开每条会话", async () => {
+  const host = createNodeHost({ storageRoot: root });
+  const get = host.storage.get.bind(host.storage);
+  let reads = 0;
+  host.storage.get = async request => {
+    if (request.kind.endsWith("~sessions")) reads++;
+    return get(request);
+  };
+  const runtime = await createRuntime({ app: APP, host });
+  try {
+    const good = await runtime.sessions.create(), broken = await runtime.sessions.create();
+    await good.updateMetadata({ tags: ["work"], title: "right" });
+    reads = 0;
+    expect((await runtime.sessions.list()).sessions).toHaveLength(2);
+    const openingReads = reads;
+    const address = { kind: APP.appId + "~sessions", id: broken.ref.id };
+    const row = (await get(address))!;
+    await host.storage.commit({ ...address, expectedVersion: row.version, metadata: { state: "active", meta: { tags: 45 } } });
+    expect((await runtime.sessions.list({ tags: ["work"] })).sessions.map(item => item.ref)).toEqual([good.ref]);
+    expect((await runtime.sessions.list()).sessions.map(item => item.ref)).toEqual([good.ref]);
+    await expect(runtime.sessions.open(broken.ref)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    expect(openingReads).toBe(0);
+  } finally { await runtime.shutdown(); }
+});
+
+it("Host 取页后且列表交付前清掉的会话不能从旧页重现", async () => {
+  const host = createNodeHost({ storageRoot: root });
+  const list = host.storage.list.bind(host.storage);
+  const read = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  let pause = false;
+  host.storage.list = async req => {
+    const page = await list(req);
+    if (pause && req.kind.endsWith("~sessions")) { pause = false; read.resolve(); await resume.promise; }
+    return page;
+  };
+  const runtime = await createRuntime({ app: APP, host });
+  try {
+    const target = await runtime.sessions.create(), retained = await runtime.sessions.create();
+    const preview = await target.previewPurge();
+    pause = true;
+    const listing = runtime.sessions.list();
+    await read.promise;
+    try { await target.purge(preview); } finally { resume.resolve(); }
+    expect((await listing).sessions.map(item => item.ref)).toEqual([retained.ref]);
+  } finally { await runtime.shutdown(); }
+});
+
+it("稀疏标签小页批量取目录，坏引用单行隔离，连续匹配逐页读全", async () => {
+  const host = createNodeHost({ storageRoot: root });
+  const list = host.storage.list.bind(host.storage);
+  let reads = 0;
+  host.storage.list = request => {
+    if (request.kind.endsWith("~sessions")) reads++;
+    return list(request);
+  };
+  const runtime = await createRuntime({ app: APP, host });
+  try {
+    const kind = APP.appId + "~sessions";
+    const ids = Array.from({ length: 120 }, (_, i) => "a" + String(i).padStart(3, "0"));
+    await host.storage.commitBatch([...ids, "a~b"].map(id => ({ kind, id, expectedVersion: 0,
+      metadata: { state: "active", meta: { tags: id >= "a117" ? ["needle"] : [], favorite: false } } })));
+    reads = 0;
+    const result: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await runtime.sessions.list({ tags: ["needle"], limit: 1, ...(cursor && { cursor }) });
+      expect(page.sessions.length).toBeLessThanOrEqual(1);
+      result.push(...page.sessions.map(item => item.ref.id));
+      cursor = page.cursor;
+    } while (cursor);
+    expect(result).toEqual(ids.slice(-3));
+    expect(reads).toBeLessThan(20);
+  } finally { await runtime.shutdown(); }
+});

@@ -18,6 +18,7 @@ import {
   decidePromptCache,
   decideRetry,
   dispatchedUsage,
+  Utf8ByteCounter,
   mergeUsageSnapshot,
   paramsForTarget,
   prepareWire,
@@ -433,7 +434,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
     for (let attempt = 1; ; attempt += 1) {
       let handle: ModelNetworkHandle | undefined;
       /** 这一次收到过多少字节。**收到过就不许重发也不许换目标**。 */
-      let frameBytes = 0;
+      const frames = new Utf8ByteCounter();
       state.generationInterrupted = false;
       let outcome: "completed" | "cancelled" | undefined;
       turnState.reportedUsage = undefined;
@@ -456,7 +457,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
         if (handle === undefined || recorded) return;
         recorded = true;
         confirmDispatch();
-        const raw = dispatchedUsage(turnState.reportedUsage, ready.body.byteLength, frameBytes);
+        const raw = dispatchedUsage(turnState.reportedUsage, ready.body.byteLength, frames.bytes);
         const atMs = await input.run.now().then(now => now.wallTimeMs, () => undefined);
         const receipt = input.run.usage.record(raw, atMs, target);
         budget.record(receipt);
@@ -509,14 +510,14 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
               };
             } }),
             onFrame: (chunk) => {
-              if (chunk.length && !frameBytes) confirmDispatch();
-              frameBytes += chunk.length;
+              if (chunk.length && !frames.bytes) confirmDispatch();
+              frames.push(chunk);
               ready.parser.push(chunk);
               abortLiveGeneration();
             },
           });
           ready.parser.finish(outcome);
-          if (outcome === "completed" || frameBytes > 0 || (await input.wire.host.inspectModelNetwork(handle)).dispatched) {
+          if (outcome === "completed" || frames.bytes > 0 || (await input.wire.host.inspectModelNetwork(handle)).dispatched) {
             state.lastSent = preparedSending;
             state.lastDispatch = previous;
             await recordUsage();
@@ -540,12 +541,12 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
         state.repeatNote = undefined; // 带着重复提醒的那次请求发成了：提醒只给这一次。
         break targets;
       } catch (error) {
-        if (frameBytes > 0 && (runCancelled() || state.generationInterrupted || needsReconcile())) {
+        if (frames.bytes > 0 && (runCancelled() || state.generationInterrupted || needsReconcile())) {
           ready.parser.finish("cancelled");
         }
-        const signal = await readRetrySignal(input.wire.host, handle, frameBytes);
+        const signal = await readRetrySignal(input.wire.host, handle, frames.bytes);
         // Settle this handle once before any retry, fallback, overflow recovery or terminal path.
-        if (frameBytes > 0 || signal?.dispatched) {
+        if (frames.bytes > 0 || signal?.dispatched) {
           state.lastSent = preparedSending;
           state.lastDispatch = previous;
           await recordUsage();

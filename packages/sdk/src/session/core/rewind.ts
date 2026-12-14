@@ -95,6 +95,23 @@ export interface RewindWorkspacePort {
   ): Promise<{ readonly restored: readonly string[] }>;
 }
 
+// Current file changes may be overridden. The original restored by *each*
+// step, including intermediate versions of a repeated path, cannot change.
+type PlannedStep = RewindPlan["checkpoints"][number];
+const originals = new WeakMap<PlannedStep, {
+  sessionId: string | undefined;
+  runId: string | undefined;
+  files: readonly Pick<RewindPreview["files"][number], "path" | "restored">[];
+}>();
+
+function sameOriginal(step: PlannedStep, preview: RewindPreview): boolean {
+  const target = originals.get(step);
+  return target !== undefined && preview.checkpointId === step.checkpointId
+    && target.sessionId === preview.sessionId && target.runId === preview.runId
+    && target.files.length === preview.files.length
+    && target.files.every(({ path, restored }, i) => path === preview.files[i]!.path && restored === preview.files[i]!.restored);
+}
+
 /** 这一本账里已经撤回的 steer 编号：撤回的从未进入视野，也不能作为回退锚点。 */
 function withdrawnSteerIds(events: readonly ModelEvent[]): ReadonlySet<string> {
   const withdrawn = new Set<string>();
@@ -172,6 +189,7 @@ export async function planRewind(input: {
   }
 
   const view: ModelMessage[] = [];
+  const expected = new Map<string, { runId: string; path: string }>();
   let droppedMessages = 0;
   for (const [index, slice] of input.ledgers.entries()) {
     const withdrawn = index === at ? targetWithdrawn : withdrawnSteerIds(slice.events);
@@ -190,6 +208,11 @@ export async function planRewind(input: {
       // 目标那一条**留着**：人要回到「说这句话的那一刻」，
       // 而那一刻这句话已经说出口了。
       const isAfter = index > at || (index === at && seq > input.target.seq);
+      if (isAfter && scope === "conversation-and-files" && event.type === "turn-changes") {
+        for (const change of event.changes) {
+          expected.set(change.checkpointId, { runId: slice.run.id, path: change.path });
+        }
+      }
       if (event.type === "text-delta") {
         if (pendingAssistant.length > 0 && pendingDropped !== isAfter) {
           flushAssistant();
@@ -289,6 +312,15 @@ export async function planRewind(input: {
     }
   }
   const listed = await workspace.checkpoints(input.sessionId);
+  // The Host can omit a missing or damaged row on cold open. Its absence
+  // must not silently turn a recorded file edit into a conversation-only rewind.
+  for (const row of listed) {
+    const change = expected.get(row.checkpointId);
+    if (change && change.runId === row.runId && row.paths.includes(change.path)) expected.delete(row.checkpointId);
+  }
+  if (expected.size !== 0) {
+    throw createPrologueError("CHECKPOINT_NOT_FOUND", "A recorded change has no matching checkpoint for this workspace and session.");
+  }
   // 合同说 `listCheckpoints` 早的在前，所以倒过来就是新的在前。
   const since = listed
     .filter((one) => {
@@ -314,7 +346,13 @@ export async function planRewind(input: {
      * 而它自己完全看不出这件事。只回对话要人显式选 `conversation-only`。
      */
     const preview = await workspace.previewRewind(one.checkpointId);
-    checkpoints.push(Object.freeze({ checkpointId: one.checkpointId, fingerprint: preview.fingerprint }));
+    if (preview.checkpointId !== one.checkpointId || preview.runId !== one.runId || preview.sessionId !== input.sessionId) {
+      throw createPrologueError("CHECKPOINT_STALE", "The checkpoint no longer belongs to the listed run and session.");
+    }
+    const step = Object.freeze({ checkpointId: one.checkpointId, fingerprint: preview.fingerprint });
+    originals.set(step, { sessionId: preview.sessionId, runId: preview.runId,
+      files: preview.files.map(({ path, restored }) => ({ path, restored })) });
+    checkpoints.push(step);
     for (const file of preview.files) {
       const held = restored.get(file.path);
       restored.set(file.path, {
@@ -380,15 +418,15 @@ export async function applyRewind(input: {
      * 改盘**，第一个应用完，后面那几个的指纹必然对不上——那时报「外面
      * 改过了」纯属自己吓自己，而且会停在一个回了一半的工作区上。
      */
-    if (input.force !== true) {
-      for (const one of input.plan.checkpoints) {
-        const now = await workspace.previewRewind(one.checkpointId);
-        if (now.fingerprint !== one.fingerprint) {
-          throw createPrologueError(
-            "CHECKPOINT_STALE",
-            "The files changed since that rewind was previewed; nothing was written. Preview again.",
-          );
-        }
+    for (const one of input.plan.checkpoints) {
+      const now = await workspace.previewRewind(one.checkpointId);
+      const changed = now.fingerprint !== one.fingerprint;
+      const unverified = originals.has(one) ? !sameOriginal(one, now) : changed;
+      if (unverified || (changed && input.force !== true)) {
+        throw createPrologueError(
+          "CHECKPOINT_STALE",
+          "The files changed since that rewind was previewed; nothing was written. Preview again.",
+        );
       }
     }
     for (const one of input.plan.checkpoints) {

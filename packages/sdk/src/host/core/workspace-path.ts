@@ -39,6 +39,13 @@ export function protectedPathError(segment: string, access: PathAccess) {
   );
 }
 
+/** Win32 device aliases, streams and ignored suffixes cannot name ordinary workspace files. */
+export function windowsFileSegment(segment: string): boolean {
+  const stem = segment.split(".", 1)[0]!.trimEnd();
+  return !/[<>:"|?*\u0000-\u001f]|[. ]$/.test(segment)
+    && !/^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³])$/i.test(stem);
+}
+
 export function normalizeRelativePath(relative: string | undefined, access: PathAccess = "write"): string {
   const raw = (relative ?? ".").trim() === "" ? "." : (relative ?? ".").trim();
   if (raw.startsWith("/") || raw.startsWith("\\") || (raw.length >= 2 && raw[1] === ":")) {

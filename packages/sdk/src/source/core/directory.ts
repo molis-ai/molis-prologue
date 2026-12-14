@@ -29,7 +29,7 @@ export async function ingestDirectory(input: {
   const { reader, ref, limits, top, sources, definition } = input;
   const { assertCurrent } = beginSourceRead(sources, ref, "local-directory");
   const width = limits.maxParallelReads ?? DEFAULT_SOURCE_INGEST_PARALLEL;
-  const maxDirectories = limits.maxDirectories ?? DEFAULT_SOURCE_LIMITS.maxChunks;
+  const maxDirectories = limits.maxDirectories ?? DEFAULT_SOURCE_LIMITS.maxDirectories ?? Infinity;
   const includes = definition.include?.map(globToRegExp);
   const excludes = definition.exclude?.map(globToRegExp) ?? [];
   const checkLive = (): void => {
@@ -61,7 +61,11 @@ export async function ingestDirectory(input: {
     throw createPrologueError("SOURCE_INGEST_DENIED", "The requested directory is excluded from this source.");
   }
   const dirs = [top];
-  for (let next = 0; next < dirs.length && chunks.length <= limits.maxChunks; next++) {
+  for (let next = 0; next < dirs.length; next++) {
+    if (chunks.length >= limits.maxChunks || next >= maxDirectories) {
+      truncated = true;
+      break;
+    }
     checkLive();
     let listed: Awaited<ReturnType<typeof reader.list>>;
     try {
@@ -93,8 +97,9 @@ export async function ingestDirectory(input: {
     let stopped = false;
     const worker = async (): Promise<void> => {
       try {
-        // 多收一块就够 `build` 判出 `truncated`，不必把剩下的文件都读完。
-        while (!stopped && cursor < files.length && taken <= limits.maxChunks) {
+        // Each in-flight file reserves one chunk until its actual size is known.
+        while (!stopped && cursor < files.length && taken < limits.maxChunks) {
+          taken++;
           checkLive();
           const index = cursor++;
           const path = files[index]!;
@@ -107,8 +112,9 @@ export async function ingestDirectory(input: {
               : takeChunks(text, path, limits, limits.maxChunks - chunks.length + 1)
                 .map((chunk, i) => ({ ...chunk, id: id + "#" + i }));
             perFile[index] = pieces;
-            taken += pieces.length;
+            taken += pieces.length - 1;
           } catch (error) {
+            taken--;
             await rootStillThere(error);
             const code = (error as { code?: unknown } | undefined)?.code;
             skip(code === "WORKSPACE_NOT_TEXT" ? "binary" : code === "WORKSPACE_TOO_LARGE" ? "too-large" : "unreadable");
@@ -119,9 +125,10 @@ export async function ingestDirectory(input: {
         throw error;
       }
     };
-    const readers = Math.min(width, files.length, limits.maxChunks - chunks.length + 1);
+    const readers = Math.min(width, files.length, limits.maxChunks - chunks.length);
     await Promise.all(Array.from({ length: readers }, worker));
     checkLive();
+    if (cursor < files.length) truncated = true;
     for (const one of perFile) {
       if (!one) continue;
       for (const chunk of one) {

@@ -18,7 +18,7 @@
 
 ## 状态与转换
 
-1. **登记。** Session 在调用时固定原文和各条关闭条件，保留首尾空白。仅空白、无效条件或超出 `config.session.maxObjectiveConditions`（默认 8）拒绝。原文完整交给本会话的存储，不能成功保存时必须明确失败。返回和重启回读均以 `description` 给出原文，不允许改写嵌套条件。仅当超过 `config.session.maxObjectiveChars`（默认 500 个码点）时附带 `descriptionPreview: { text, truncated: true }`。只想显示有限长度的消费方用 `objective.descriptionPreview?.text ?? objective.description`，不以预览决定目标。
+1. **登记。** Session 在调用时固定原文和各条关闭条件，保留首尾空白。仅空白、无效条件或超出 App 显式设定的 `config.session.maxObjectiveConditions`拒绝。原文完整交给本会话的存储，不能成功保存时必须明确失败。返回和重启回读均以 `description` 给出原文，不允许改写嵌套条件。仅当超过 `config.session.maxObjectiveChars`（默认 500 个码点）时附带 `descriptionPreview: { text, truncated: true }`。只想显示有限长度的消费方用 `objective.descriptionPreview?.text ?? objective.description`，不以预览决定目标。
 2. **活着。** 每一轮结束时检查：条件成立就关，不成立就继续。
 3. **按证据关。** 关闭条件只能引用真实回执（见 `observability/evidence`），不能引用模型的自述。
 4. **反复卡死要放行。** 连续若干轮没有任何进展就停下来交给人，**不能无限烧预算**。

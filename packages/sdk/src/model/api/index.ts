@@ -130,6 +130,9 @@ export type {
   TranscribeInput,
   TranscriptDefaults,
   TranscriptReceipt,
+  TypeSafeAdapter,
+  TypeSafeRequest,
+  TypeSafeOutcome,
   TypeSafeInput,
   TypeSafeSurface,
 } from "../core/index.js";

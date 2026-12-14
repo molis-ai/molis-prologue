@@ -654,6 +654,13 @@ function decode(bytes: Uint8Array): unknown {
   }
 }
 
+function decodePolicyRow(record: StorageRecord, bytes: Uint8Array | undefined,
+  parse: (body: unknown, meta: Record<string, unknown>, id: string) => unknown) {
+  try { return parse(bytes && decode(bytes), record.metadata as Record<string, unknown>, record.id); }
+  catch { return undefined; }
+  finally { bytes?.fill(0); }
+}
+
 function pendingMeta(_id: string, held: HeldPending): Record<string, unknown> {
   return {
     format: PENDING_FORMAT,
@@ -932,7 +939,7 @@ export function createStoredPolicy(
           /*
            * 正文读不出分两种：这一条坏了（解不开、认证对不上），和这一处读不了（存储不可用、钥匙暂时拿不到）。后一种不是
            * 哪一条的事——把健康的记录标成坏行会让它整棵树停写，App 清掉时还会墓碑一条好记录——按整种读不出交回。钥匙解不开
-           * （坏密文和拿不到钥匙是同一个码）先在这一次里重读一遍；仍解不开的，有别的正文解开了就是这几条坏了（单条坏行，可清）；
+           * 先在这一次里重读一遍。只有 Host 明确指出认证失败且同类有可读正文，才单独隔离。
            * 一条都没解开（包括只有这一条）就分不清，整本按读不出算，但这几条照样带编号列出来：App 清掉它们就是出口。
            */
           let opened = 0;
@@ -946,7 +953,7 @@ export function createStoredPolicy(
                 if (isPrologueError(error) && error.code === "STORAGE_RECONCILE_REQUIRED") return "damaged";
                 if (!isPrologueError(error) || error.code !== "STORAGE_ENCRYPTION_UNAVAILABLE") return { issue: error };
                 firstKeyError ??= error;
-                if (attempt >= 1) return "refused";
+                if (attempt >= 1) return error.bodyRejected ? "refused" : { issue: error };
               }
             }
           };
@@ -970,20 +977,7 @@ export function createStoredPolicy(
               opened += 1;
               bytes = read;
             }
-            let body: unknown;
-            try {
-              body = bytes === undefined ? undefined : decode(bytes);
-            } catch {
-              skip(one);
-              continue;
-            }
-            let parsed: unknown;
-            try {
-              parsed = parse(body, one.metadata as Record<string, unknown>, one.id);
-            } catch {
-              skip(one);
-              continue;
-            }
+            const parsed = decodePolicyRow(one, bytes, parse);
             if (parsed === undefined) {
               skip(one);
               continue;
@@ -1024,6 +1018,21 @@ export function createStoredPolicy(
           await storage.purge({ kind, id: row.id });
         } else {
           if (!storage.remove) throw createPrologueError("STORAGE_UNAVAILABLE", "The Host cannot remove that version.");
+          const key = { kind, id: row.id };
+          const current = await storage.get(key);
+          if (current && !current.tombstoned) {
+            if (current.version !== row.version) throw createPrologueError("STORAGE_CONFLICT", "The record changed before it could be cleared.");
+            let bytes: Uint8Array | undefined;
+            try {
+              if (current.hasSecureBody) bytes = await storage.readSecure(key);
+            } catch (error) {
+              if (!isPrologueError(error) || !(error.code === "STORAGE_ENCRYPTION_UNAVAILABLE" && error.bodyRejected ||
+                  error.code === "STORAGE_RECONCILE_REQUIRED" || error.code === "STORAGE_NOT_FOUND")) throw error;
+            }
+            const parse = row.kind === "effect" ? parseStoredEffect : pendingFromRecord;
+            const readable = decodePolicyRow(current, bytes, parse);
+            if (readable !== undefined) throw createPrologueError("STORAGE_CONFLICT", "The stored record is readable again. Reopen to recover it.");
+          }
           try {
             await storage.remove({ kind, id: row.id, expectedVersion: row.version });
           } catch (error) {

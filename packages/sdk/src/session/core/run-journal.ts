@@ -492,14 +492,17 @@ export function runBlockFence(sessionId: string, runId: string, nextBlock: numbe
  */
 export async function discardRunBlocks(store: ScopedStorage, sessionId: string, runId: string): Promise<void> {
   const prefix = `${sessionId}.${runId}.`;
+  const matches = (id: string) => id.startsWith(prefix) && /^\d+$/u.test(id.slice(prefix.length));
   const ids: string[] = [];
-  await forEachRecord(store, RUN_BLOCK_KIND, (record) => {
+  await forEachRecord(store, RUN_BLOCK_KIND, record => {
+    if (!matches(record.id)) return;
     const block = blockOf(record);
-    const mine = block === undefined
-      ? record.id.startsWith(prefix) && /^\d+$/u.test(record.id.slice(prefix.length))
-      : block.sessionId === sessionId && block.runId === runId;
-    if (mine) ids.push(record.id);
-  });
+    if (!block || (block.sessionId === sessionId && block.runId === runId)) ids.push(record.id);
+  }, id => { if (matches(id)) ids.push(id); });
+  if (!ids.length) return;
+  const owner = await store.get({ kind: RUN_KIND, id: runRecordId(sessionId, runId) });
+  if (owner && !owner.tombstoned)
+    throw createPrologueError("SESSION_HISTORY_UNAVAILABLE", "The run changed while its progress was being inspected.");
   for (const id of ids) await store.discard({ kind: RUN_BLOCK_KIND, id });
 }
 
@@ -530,6 +533,25 @@ export async function readRunProgress(store: ScopedStorage, sessionId: string, r
   return read.events;
 }
 
+export function terminalWrite(input: {
+  readonly sessionId: string;
+  readonly runId: string;
+  readonly events: readonly ModelEvent[];
+  readonly state: TerminalRunState;
+}, expectedVersion = 0, startedAtMs?: number): StorageCommitInput {
+  const resources = eventResourceIds(input.events);
+  return {
+    kind: RUN_KIND, id: runRecordId(input.sessionId, input.runId), expectedVersion,
+    metadata: asMetadata({
+      sessionId: input.sessionId, runId: input.runId,
+      ...(startedAtMs === undefined ? {} : { startedAtMs }),
+      state: input.state, through: input.events.length,
+      ...(resources.length === 0 ? {} : { resources }),
+    }),
+    secureBody: encodeEvents(input.events),
+  };
+}
+
 /**
  * 终态更新同一条记录。
  *
@@ -543,48 +565,25 @@ export async function persistRunTerminal(input: {
   readonly events: readonly ModelEvent[];
   readonly state: TerminalRunState;
   readonly mode: "update" | "adopt";
-}): Promise<void> {
+  readonly returned?: readonly StorageCommitInput[];
+  readonly directory: StorageCommitInput;
+}): Promise<boolean> {
   const id = runRecordId(input.sessionId, input.runId);
   const current = await input.store.get({ kind: RUN_KIND, id });
-  const resources = eventResourceIds(input.events);
-  if (input.mode === "update") {
-    if (current === undefined || current.tombstoned) {
-      return;
-    }
-    const previous = readPersistedRun(current.metadata);
-    if (previous === undefined || !isUnfinishedRun(previous)) {
-      return;
-    }
-    await input.store.commit({
-      kind: RUN_KIND,
-      id,
-      expectedVersion: current.version,
-      metadata: asMetadata({
-        sessionId: input.sessionId,
-        runId: input.runId,
-        ...(previous.startedAtMs === undefined ? {} : { startedAtMs: previous.startedAtMs }),
-        state: input.state, through: input.events.length,
-        ...(resources.length === 0 ? {} : { resources }),
-      }),
-      secureBody: encodeEvents(input.events),
-    });
-    return;
+  if (current?.tombstoned) return false;
+  const previous = input.mode === "update" && current ? readPersistedRun(current.metadata) : undefined;
+  if (input.mode === "update" && (!previous || !isUnfinishedRun(previous))) return false;
+  const terminal = terminalWrite(input, current?.version, previous?.startedAtMs);
+  try {
+    await input.store.commitBatch([...(input.returned ?? []), terminal, input.directory]);
+  } catch (error) {
+    if (isPrologueError(error) && error.code === "STORAGE_CONFLICT") throw error;
+    // A terminal CAS uniquely identifies this transaction. Later input edits are legitimate.
+    if (!await readCommittedRecord(input.store, terminal).catch(() => undefined)) throw error;
+    const directory = await input.store.get({ kind: SESSION_KIND, id: input.sessionId });
+    if (!directory || directory.tombstoned || !readPersisted(directory)?.runs?.includes(input.runId)) throw error;
   }
-  if (current !== undefined && current.tombstoned) {
-    return;
-  }
-  await input.store.commit({
-    kind: RUN_KIND,
-    id,
-    expectedVersion: current?.version ?? 0,
-    metadata: asMetadata({
-      sessionId: input.sessionId,
-      runId: input.runId,
-      state: input.state, through: input.events.length,
-      ...(resources.length === 0 ? {} : { resources }),
-    }),
-    secureBody: encodeEvents(input.events),
-  });
+  return true;
 }
 
 /** 一条读不出的 Run 记录：盘上的编号，和元数据里还读得出的会话 / 跑编号。 */

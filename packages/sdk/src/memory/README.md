@@ -168,7 +168,7 @@ Runtime 的 `contextTokenCounter` 为实现注入；每个 Run 固定同一计�
 
 `memory-extractor` 的候选形成沿 [S2 有信号形成短合同](../../../../docs/slices/memory-strategy.md#s2-有信号形成一次提取固定槽位与持久候选)：App 决定触发、固定目标槽位和来源引用，SDK 复核权限并解析完整原件，一次提取后逐槽委托现役 propose。无信号零来源/模型读取；模型只能产草稿，不能批准或扩大分类/范围。形成上限由 `config.memory.formation` 配置；草稿条数（`maxDrafts`）、单条草稿字数（`maxDraftChars`）与证据引文字数（`maxQuoteChars` / `config.memory.limits.maxEvidenceText`）不设 SDK 业务默认值，由调用方按需声明（不声明时仅受槽位数与 `contentLimits` L5 内容边界约束），原件身份、秘密、当前授权和取消门不可配置掉。每条草稿独立校验：一条格式错、引文对不上或含秘密只把该槽报 `rejected`，合法兄弟照常落候选，整体结果为 `partial`；来源原件只解析一次供所有槽共享，各目标仍逐个复核；引文按空白与全半角归一后比对。重放只保证固定槽位，额外模型调用如实计量；候选 TTL 和用户选择归 App。相关旧记忆/候选的 canonical context 接入、语义质量和 assisted 仍须后续闭环，不以本片替代。
 
-App 可通过 `AgentStartInput.memory.facts` 传入可信 plugins / objectKinds / goals，复用 MemoryCallerContext 的字段与有界校验。Run 在首个 await 前深快照并计入幂等指纹；模型查询不能改写，子任务只继承父冻结范围并继续服从自身角色，当前授权仍在使用前核验。恢复只沿既有配方回执，详见 [Run 适用事实合同](../../../../docs/slices/memory-strategy.md#s3run-的可信适用事实)。
+App 可通过 `AgentStartInput.memory.facts` 传入可信 tags，复用 MemoryCallerContext 的字段与有界校验。Run 在首个 await 前深快照并计入幂等指纹；模型查询不能改写，子任务只继承父冻结范围并继续服从自身角色，当前授权仍在使用前核验。恢复只沿既有配方回执，详见 [Run 适用事实合同](../../../../docs/slices/memory-strategy.md#s3run-的可信适用事实)。
 
 
 ## 策略晋升与撤销记录
@@ -205,11 +205,8 @@ App 在矩阵 `read.fallback` 配置 `false` 或 `{ algorithm: "keyword", on: ["
 
 Memory 拥有候选、读取窗口、最终 canonical/当前授权和成本，Context 仍拥有 Run 共享 token 与派发门。主策略通过已有插件替换；触发集合由 App 配置，用户选择留在 App UI。`attempts` 保留实际方法和失败，命中 `by` 表示实际检索方式；未知 usage 不补零、不把检索成功当成实际注入。详见[备用短合同](../../../../docs/slices/memory-strategy.md#s3-c4显式-keyword-备用)。
 
-普通 list 可在 Host 每次重读完整字节后，按其有界 opaque 认证证明复用同一 MemoryRecords 仍持有的原深冻结 canonical；assertRestorable、删除哨兵、并发新 Held、所有 SDK 规则/时间/Session/遗忘保持。证明失效或淘汰走严格冷读，不能让缺失/错误返回旧值。`MemoryAuthority.readInput` 已删除：App 收到的请求总是冻结的封闭形状，不含条目数据。不可配掉安全边界，不新增用户设置；详见[暖读合同](../../../../docs/slices/memory-strategy.md#受限暖读复用与只读授权输入合同2026-11-07用户批准本地实现)。
 
-并发纯读可直接采用同一主人已恢复、匹配本次有效 opaque proof/at/scope/owner 的当前 Held，并经 assertRestorable；不以对象被另一读者重建为由误报业务冲突，也不覆盖该新 Held。无有效证明的 Host/容量禁用冷路径保持原严格恢复与删除哨兵，不用 undefined 充当认证证明。
 
-每次 list 固定实际送往 Host 的 Held/proof 配对；当前仍为该 Held 时，另一查询淘汰缓存后重新认证相同字节、更新未来查询的 proof，不使本次已认证结果误报冲突。同一存储版本（`at`）即同一行：冷读到同版本时保留原 Held，不再逐字段 `stableStringify` 比较；真实变化换值或拒绝。
 
 `runtime.memory.listScopes` 读取固定的多个 scope 的完整获准集合，返回前对整个集合做当前授权；`memory.modelOrigin` 只改模型看到的来源标签，不改存储来源与版本。
 
@@ -224,3 +221,28 @@ Memory 拥有候选、读取窗口、最终 canonical/当前授权和成本，Co
 App 通过 `memory.get(ref, { scope, owner })`、`getMany` 和 `candidates.get` 重新定位持久记录。已知引用仍可直接读。写操作可传 `identity: { scope, owner }`，身份只做定位。按范围读取使用 `list`、`listScopes` 或 `page`。应用不调用内部预载。`toContextItems` 只投影授权材料和来源，注入职责仍由 Context 和 Run 拥有。
 
 候选仅交出形成、提议、读取、采纳、晋升、合并和拒绝。`merge({ ref, scope, owner }, target, by, options)` 同时核对候选、目标和授权，以一次条件写结算，返回正式记录及其引用、状态、版本。`reject({ ref, scope, owner }, options)` 用删除门处理仍为候选的那一版，不会删掉已采纳条目。未定结果以原 operationId 查询或复验，不另起决定。
+
+### 适用标签
+
+`facts.tags` 和 `appliesWhen.tags` 同为 `Readonly<Record<string, readonly string[]>>`。例如图书馆可以用 `{ branch: ["north"], collection: ["reference"] }`，音频工具可以用 `{ channel: ["voice"] }`。跨维取交集，同维取并集。由 App 构造稳定的复合标识。授权、时间与作用域独立判断。查询不能伪造或扩张事实。
+
+创建记忆策略只需 taxonomy 和 matrix 等实际策略值。策略、分类、开场和召回结果取消人为版本字段。分页和预览依据实际调用者，操作时复查当前授权。具体条目的乐观并发版本、来源身份、策略晋升时决定者与决策修订号仍需传递。
+
+### 写入边界和内容预算
+
+应用、插件和导入的原始数据在进入队列之前取值，拒绝访问器和非 JSON 数据。自有命令直接进入授权与条件提交，业务身份对比使用同一份规范输入。合并、恢复、提炼等拼装出的新内容须经过密钥检查与内容预算。取消、撤权和版本冲突仍由提交者复核。
+应用通过记忆的内容预算与分类策略、引文选项设置自身限制。移除 `MEMORY_META_LIMITS` 和独立的停用原因长度限制。结构化字段仍须符合类型，不再单独限制来源字符数、分类项数或证据条数。
+
+导入时，MemoryStore.contentLimits 只读报告目标的生效内容预算。包中每条记录按这份预算单独检查，短记录不能给超额记录借用空间。重开后查看历史不会因当前写入策略变化而丢失旧记录，重新采纳、恢复或激活时检查现行策略。
+
+每次列表通过 Registry 读取当前作用域、当前版本的完整行。Host 缓存只存密文封套，所有正文走同一认证读取，消费后清零。存储修订号未变时 Memory 保留不可变业务对象。读取不能复活已删除条目或覆盖并发新值。清除预览按单页观察，不对多页作快照承诺，操作前再核对行身份、授权和修订号。
+
+删除预览按实际页边界前进。损坏封套使所属范围预览或无法判定归属的会话预览返回 `partial`，问题不携带地址。`exhausted` 只表示最后一页。
+
+应用可直接 `memory.removeScope({ scope, owner, operationId })`。需要展示影响时先 previewScope 再传 fingerprint。每次执行复核权限，Runtime 为首次决定加密保存原始引用与版本。不保留原文，重试不能扩大到之后的新增条目。移除仍是逐条 remove，部分完成时原操作可续做。物理清除使用 purge 的原合同。纯内存绑定的操作仅在本实例内有效。
+
+独立 createMemoryStore 使用持久库时由 MemoryRowStore.scopeDecisions 原子保存首次选择，同号不同意图须拒绝。未提供此口可照旧先预览、带指纹提交。重启遇到已物理清除的原条目，需用同一作用域、同一引用的后续清除记录核实。缺行本身不代表成功。
+
+管理分页、跨作用域列表和清除预览的读取在交付前复核选中行的会话代次与已观察到的版本，跨页期间清除或修改不能交出旧记录。同一查询只向应用取得一次范围授权。
+
+显式选择 createLocalMemoryAuthority() 后，可只给 config.memory.budgets 或 limits，例如预算 maxItems 为 1 时每次召回最多一条。应用自带授权不隐式启用本机分类。Agent 场景、消费者标识与直接绑定使用同一分类规则。

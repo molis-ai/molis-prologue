@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createRuntime,
   type ModelEvent,
-  type PackParameterBranches,
+  type DynamicTool,
   type Runtime,
   type ScenarioPack,
   type Session,
@@ -55,21 +55,16 @@ function pack(id = "acme-gateway"): ScenarioPack {
     roster: [{ role: "planner", skills: [], writes: false }],
     planning: { plannedBy: "planner", planFirst: true },
     config: {},
-    tools: [
-      {
-        registration: {
+  };
+}
+const registration = {
           name: "acme-lookup",
           description: "Look one thing up by its id.",
           parameters: LOOKUP_PARAMETERS,
           effectKind: "read",
           timeoutMs: 1_000,
           idempotent: true,
-        },
-        executor: "acme.lookup",
-      },
-    ],
-  };
-}
+        } as const;
 
 async function bench(deferBeyond?: number) {
   const turns: { readonly frames: readonly string[] }[] = [];
@@ -125,9 +120,9 @@ const lookupIn = (request: readonly SentTool[]) => request.find((one) => one.nam
 const inputOf = (request: readonly SentTool[]) =>
   (lookupIn(request)?.input_schema?.properties as Record<string, unknown> | undefined)?.input;
 
-function executors(seen: Readonly<Record<string, unknown>>[], also?: () => void): Record<string, ToolRunner> {
+function lookup(seen: Readonly<Record<string, unknown>>[], also?: () => void): DynamicTool {
   return {
-    "acme.lookup": async (input) => {
+    registration, run: async (input) => {
       seen.push(input.args);
       also?.();
       return "looked up";
@@ -139,9 +134,9 @@ describe("会话给自己包里的工具参数加分支", () => {
   it("**只这一条会话的声明多了分支**：同一个包的另一条会话照登记时那一份", async () => {
     const kit = await bench();
     kit.turns.push(done, done);
-    const branches: PackParameterBranches = () => ({ input: [ORDER_BRANCH] });
-    const typed = await kit.runtime.sessions.create({ pack: pack(), executors: executors([]), parameterBranches: branches });
-    const plain = await kit.runtime.sessions.create({ pack: pack(), executors: executors([]) });
+    const branches: DynamicTool["parameterBranches"] = () => ({ input: [ORDER_BRANCH] });
+    const typed = await kit.runtime.sessions.create({ pack: pack(), tools: [{ ...lookup([]), parameterBranches: branches }] });
+    const plain = await kit.runtime.sessions.create({ pack: pack(), tools: [lookup([])] });
 
     const one = await run(kit, typed);
     expect(inputOf(one.requests[0] ?? [])).toEqual({ description: GENERIC_INPUT.description, anyOf: [ORDER_BRANCH, GENERIC_INPUT] });
@@ -163,8 +158,9 @@ describe("会话给自己包里的工具参数加分支", () => {
     const session = await kit.runtime.sessions.create({
       pack: pack(),
       // 工具跑完才知道这一样长什么样：像 App 的「找过之后才声明」。
-      executors: executors([], () => known.push(ORDER_BRANCH)),
-      parameterBranches: () => ({ input: known }),
+      tools: [{ ...lookup([], () => known.push(ORDER_BRANCH)),
+        parameterBranches: () => ({ input: known }),
+      }],
     });
     const { events, requests } = await run(kit, session);
     expect(events.at(-1)?.type).toBe("completed");
@@ -187,8 +183,9 @@ describe("会话给自己包里的工具参数加分支", () => {
     const seen: Readonly<Record<string, unknown>>[] = [];
     const session = await kit.runtime.sessions.create({
       pack: pack(),
-      executors: executors(seen),
-      parameterBranches: () => ({ input: [ORDER_BRANCH] }),
+      tools: [{ ...lookup(seen),
+        parameterBranches: () => ({ input: [ORDER_BRANCH] }),
+      }],
     });
     const { events } = await run(kit, session);
     expect(seen).toEqual([{ thing: "else.read@1", input: "plain text" }]);
@@ -212,11 +209,12 @@ describe("会话给自己包里的工具参数加分支", () => {
     const asked: string[] = [];
     const session = await kit.runtime.sessions.create({
       pack: pack(),
-      executors: executors([]),
-      parameterBranches: (tool) => {
-        asked.push(tool);
+      tools: [{ ...lookup([]),
+        parameterBranches: () => {
+        asked.push(registration.name);
         return undefined;
       },
+      }],
     });
     const { requests } = await run(kit, session);
     expect(new Set(asked)).toEqual(new Set(["acme-lookup"]));
@@ -231,8 +229,9 @@ describe("会话给自己包里的工具参数加分支", () => {
     kit.turns.push(done);
     const wrong = await kit.runtime.sessions.create({
       pack: pack(),
-      executors: executors([]),
-      parameterBranches: () => ({ payload: [ORDER_BRANCH] }),
+      tools: [{ ...lookup([]),
+        parameterBranches: () => ({ payload: [ORDER_BRANCH] }),
+      }],
     });
     const refused = await run(kit, wrong).then(
       () => undefined,
@@ -247,8 +246,9 @@ describe("会话给自己包里的工具参数加分支", () => {
     let broken = false;
     const later = await kit.runtime.sessions.create({
       pack: pack(),
-      executors: executors([], () => (broken = true)),
-      parameterBranches: () => (broken ? { payload: [ORDER_BRANCH] } : undefined),
+      tools: [{ ...lookup([], () => (broken = true)),
+        parameterBranches: () => (broken ? { payload: [ORDER_BRANCH] } : undefined),
+      }],
     });
     const { events, requests } = await run(kit, later);
     const last = events.at(-1) as { type: string; error?: { code?: string } } | undefined;
@@ -264,8 +264,9 @@ describe("会话给自己包里的工具参数加分支", () => {
     kit.turns.push(call("f1", "find-tools", { query: "lookup" }), done);
     const session = await kit.runtime.sessions.create({
       pack: pack(),
-      executors: executors([]),
-      parameterBranches: () => ({ input: [ORDER_BRANCH] }),
+      tools: [{ ...lookup([]),
+        parameterBranches: () => ({ input: [ORDER_BRANCH] }),
+      }],
     });
     const { events, requests } = await run(kit, session);
     expect(lookupIn(requests[0] ?? [])).toBeUndefined();

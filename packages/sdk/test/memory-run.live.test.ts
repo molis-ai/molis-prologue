@@ -14,7 +14,6 @@ import {
 } from "../src/index.js";
 import { createNodeHost, type NodeHostOptions } from "../src/node.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
-import { MEMORY_TASK_TEXT_MAX_CHARS } from "../src/agent/api/index.js";
 import { withoutObservations } from "./support/node-host.js";
 import { bound } from "./support/bound.js";
 import { isModelEvent } from "../src/model/core/index.js";
@@ -247,7 +246,7 @@ describe("memory-run-composition", () => {
     });
   }
   type PayloadLimits = { maxItems?: number; maxChars?: number };
-  async function fixture(options: { gate?: "grant" | "version" | "cancel"; appBudget?: number; residentBudget?: number;
+  async function fixture(options: { consumer?: string; gate?: "grant" | "version" | "cancel"; appBudget?: number; residentBudget?: number;
     appLimits?: PayloadLimits; residentLimits?: PayloadLimits; taskLimits?: PayloadLimits; hideFromPack?: boolean } = {}) {
     const home = mkdtempSync(join(tmpdir(), "memory-run-composition-"));
     mkdirSync(join(home, "project"));
@@ -262,7 +261,7 @@ describe("memory-run-composition", () => {
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address(); if (address === null || typeof address === "string") throw new Error("No local endpoint");
-    const configured = memoryFixture(APP.appId, [OWNER], ["write", "read"]);
+    const configured = memoryFixture(APP.appId, [OWNER], ["write", "read"], options.consumer);
     const policy: MemoryPolicyConfig = { ...configured.config.memory,
       taxonomy: { ...configured.config.memory.taxonomy, kinds: { values: ["resident", "task", "shared"].map((id) => ({ id, label: id })), default: "shared" } },
       budgets: { budgetTokens: options.appBudget ?? 4096, ...options.appLimits },
@@ -312,14 +311,14 @@ describe("memory-run-composition", () => {
       start: (memory: AgentStartInput["memory"] = { resident: [reference(entries[0]!), reference(entries[2]!)], task: true }) => runtime.startAgentRun({ session, rootRef: root.ref,
         start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat`, credentialRef, model: "local-script", messages: [{ role: "user", text: "amber conventions" }] },
         agent: { idempotencyKey: `composition-${++next}`, mode: "plan", characterRef: character.ref,
-          memory: { recall: true, consumer: "test-agent", currentScene: "coding", scopes: [OWNER], budgetChars: 2000, budgetTokens: 4096, ...memory } },
+          memory: { recall: true, consumer: options.consumer ?? "test-agent", currentScene: "coding", scopes: [OWNER], budgetChars: 2000, budgetTokens: 4096, ...memory } },
       }),
       async close() { held.release(); await runtime.shutdown(); server.closeAllConnections(); await new Promise<void>((resolve) => server.close(() => resolve())); rmSync(home, { recursive: true, force: true }); },
     };
   }
 
-  it("combines distinct read modes with one duplicate-free actual request and real retrieval receipts", async () => {
-    const f = await fixture();
+  it.each(["test-agent", "test-agent".repeat(16)])("combines distinct read modes with actual request and exact consumer", async consumer => {
+    const f = await fixture({ consumer });
     try {
       const result = await settled((await f.start()).run);
       expect(result.terminal.type).toBe("completed"); expect(f.requests).toHaveLength(1);
@@ -369,12 +368,11 @@ describe("memory-run-composition", () => {
     } finally { await f.close(); }
   }, 20_000);
 
-  it("freezes the new recipe and rejects ambiguous identities or mixed legacy selectors before reading", async () => {
+  it("combines opening sources but rejects ambiguous identities before reading", async () => {
     const f = await fixture();
     try {
       const one = reference(f.entries[0]!);
       for (const memory of [
-        { resident: [one], pinned: [one.ref] }, { task: true, readMode: "explicit" as const },
         { resident: [one, { ...one, version: 2 }] }, { resident: [one, { ...one, owner: "other" }] },
         { readMode: "explicit" as const, skip: true },
       ]) await expect(f.start(memory)).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
@@ -475,12 +473,27 @@ describe("memory-run-composition", () => {
     } finally { await f.close(); }
   }, 20_000);
 
+  it("preserves long search text, accepts App-selected scope and point lists, and respects a zero budget", async () => {
+    const f = await fixture();
+    try {
+      const entry = f.entries[0]!;
+      const scopes = Array.from({length: 11}, () => OWNER);
+      const pinned = Array.from({length: 60}, () => f.entries[2]!.ref);
+      const result = await settled((await f.start({ scopes,pinned,task:true,taskText:"-".repeat(5500)+" amber",budgetChars:0 })).run);
+      expect(result.terminal.type).toBe("completed");
+      expect(sentMemory(f.requests[0]!)).toEqual([]);
+      const next = await settled((await f.start({resident:[reference(entry)],task:true,taskText:"-".repeat(5500)+" amber",budgetChars:60000})).run);
+      expect(next.terminal.type).toBe("completed");
+      expect(sentMemory(f.requests[1]!).map(one=>one.text)).toContain("amber task convention");
+    }finally{await f.close();}
+  });
+
   it("rejects task text that is malformed or that no opening recall would use, before any Memory IO", async () => {
     const f = await fixture();
     try {
       const one = reference(f.entries[0]!);
       for (const memory of [
-        { task: true, taskText: "" }, { task: true, taskText: "   " }, { task: true, taskText: "x".repeat(MEMORY_TASK_TEXT_MAX_CHARS + 1) },
+        { task: true, taskText: "" }, { task: true, taskText: "   " },
         { task: true, taskText: 7 as never }, { resident: [one], taskText: "amber" }, { resident: [one], task: false, taskText: "amber" },
         { task: true, skip: true, taskText: "amber" }, { readMode: "explicit" as const, pinned: [one.ref], taskText: "amber" },
       ]) await expect(f.start(memory)).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
@@ -506,7 +519,7 @@ describe("memory-run-expand", () => {
       ? [JSON.parse(content.slice(content.indexOf("\n") + 1))].filter((one) => one.source === "memory-recall").map((one) => one.text as string) : []);
   }
 
-  async function fixture(options: { budget?: number; maxItems?: number; maxChars?: number; recall?: boolean; rounds?: number; compact?: boolean; holdPrepare?: boolean; addressAfterCompaction?: boolean; excerpts?: boolean; omittedRace?: boolean; capped?: boolean } = {}) {
+  async function fixture(options: { budget?: number; maxItems?: number; maxChars?: number; recall?: boolean; rounds?: number; compact?: boolean; holdPrepare?: boolean; addressAfterCompaction?: boolean; excerpts?: boolean; omittedRace?: boolean; capped?: boolean; longOpening?: boolean } = {}) {
     const home = mkdtempSync(join(tmpdir(), "memory-expand-"));
     const requests: Wire[] = [], receipts: AgentMemoryExpansionReceipt[] = [];
     const compacted: string[] = [];
@@ -566,7 +579,7 @@ describe("memory-run-expand", () => {
       contextTokenCounter: { basis: "conservative-estimate", count: (text) => { onCount(text); return { tokens: text.length, basis: "conservative-estimate" }; } },
       rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
     });
-    const entries = await Promise.all([options.omittedRace ? "Alpha never-admitted convention. ".repeat(15) : "Alpha saved convention", "Beta saved preference", "Gamma saved decision"].map((text, index) => runtime.memory.write({ ...OWNER, text, origin: options.capped ? "restricted-author-" + index : "person" })));
+    const entries = await Promise.all([options.omittedRace ? "Alpha never-admitted convention. ".repeat(15) : options.longOpening ? "Alpha ".repeat(380) : "Alpha saved convention", "Beta saved preference", "Gamma saved decision"].map((text, index) => runtime.memory.write({ ...OWNER, text, origin: options.capped ? "restricted-author-" + index : "person" })));
     const get = host.storage.get.bind(host.storage);
     host.storage.get = async (request) => { if (request.kind.endsWith("~memories")) reads++; return get(request); };
     let memory!: AgentMemoryControl;
@@ -580,23 +593,22 @@ describe("memory-run-expand", () => {
     const allowedTools = options.compact ? ["recall-approved", "inspect-sample"] : ["recall-approved"];
     const pack: ScenarioPack = { id: "approved-memory", needs: { hostCapabilities: [] }, permissions: { tools: allowedTools, network: [], paths: [] },
       memory: { scope: "session", write: "deny" }, roster: [{ role: "assistant", skills: [], writes: false }], planning: { plannedBy: "assistant", planFirst: false }, config: {},
-      tools: [...(options.compact ? [{ executor: "sample", registration: {
+    };
+    const session = await runtime.sessions.create({ pack,
+      tools: [...(options.compact ? [{ run: async ({ args }: Parameters<ToolRunner>[0]) =>
+        `Independent App observation ${String(args.turn)}: ${"Checked separate project data. ".repeat(50)}`, registration: {
         name: "inspect-sample", description: "Read an independent sample", effectKind: "read" as const,
         timeoutMs: 10_000, idempotent: true as const, startsEarly: false as const, parameters: {
           type: "object", properties: { turn: { type: "integer" } }, required: ["turn"], additionalProperties: false },
-      } }] : []), { executor: "approved-memory", registration: { name: "recall-approved", description: "Ask the App for approved memory references", effectKind: "read", timeoutMs: 10_000, startsEarly: false,
-        parameters: { type: "object", properties: { turn: { type: "integer" }, memoryId: { type: "string" } }, required: ["turn"], additionalProperties: false } } }] };
-    const session = await runtime.sessions.create({ pack, executors: {
-      ...(options.compact && { sample: async ({ args }: Parameters<ToolRunner>[0]) =>
-        `Independent App observation ${String(args.turn)}: ${"Checked separate project data. ".repeat(50)}` }),
-      "approved-memory": execute } });
+      } }] : []), { run: execute, registration: { name: "recall-approved", description: "Ask the App for approved memory references", effectKind: "read", timeoutMs: 10_000, startsEarly: false,
+        parameters: { type: "object", properties: { turn: { type: "integer" }, memoryId: { type: "string" } }, required: ["turn"], additionalProperties: false } } }] });
     const reader = runtime.characters.create({ id: "reader", name: "Reader", role: "Use approved context", tools: allowedTools, memoryPolicy: { recall: options.recall ?? true, write: false } });
     const credentialRef = (await runtime.credentials.write({ label: "local", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
     const start = async (memoryOptions: AgentStartInput["memory"] = { skip: true }) => {
       const started = await runtime.startAgentRun({ session,
         start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat`, credentialRef, model: "local", messages: [{ role: "user", text: "Use the App action, then respond." }] },
         agent: { idempotencyKey: "expand-run", mode: "build", characterRef: reader.ref, toolNames: allowedTools, budget: { maxTurns: 10 },
-          memory: options.recall === false ? { recall: false } : { recall: true, consumer: "test-agent", currentScene: "coding", scopes: [OWNER], budgetChars: 2000, budgetTokens: options.budget ?? 4096, ...memoryOptions } },
+          memory: options.recall === false ? { recall: false } : { recall: true, consumer: "test-agent", currentScene: "coding", scopes: [OWNER], ...(options.longOpening ? {} : { budgetChars: 2000 }), budgetTokens: options.budget ?? 4096, ...memoryOptions } },
         ...(options.capped ? { context: { windowTokens: 8000 } } : {}),
         ...(options.compact ? { context: { compactAboveTokens: 1 }, compactor: async (input) => {
           const { older } = input; compactorInputs.push(JSON.stringify(input));
@@ -619,6 +631,17 @@ describe("memory-run-expand", () => {
       async close() { continuePrepare.release(); continueTool.release(); continueGrant.release(); ready.release(); await runtime.shutdown(); server.closeAllConnections(); await new Promise<void>((resolve) => server.close(() => resolve())); rmSync(home, { recursive: true, force: true }); },
     };
   }
+
+  it("keeps the app character budget when expanding after a long opening", async () => {
+    const f = await fixture({ maxChars: 12000, longOpening: true, budget: 12000 });
+    try {
+      f.setTool(async (_turn, memory) => JSON.stringify(await memory.expand({ references: [reference(f.entries[1]!)] })));
+      const result = await terminal((await f.start({ resident: [reference(f.entries[0]!)] })).run);
+      expect(result.terminal.type).toBe("completed");
+      expect(memoryText(f.requests[0]!)).toContain(f.entries[0]!.text);
+      expect(memoryText(f.requests[1]!)).toContain(f.entries[1]!.text);
+    } finally { await f.close(); }
+  });
 
   it("honours one Run's window choice in both opening and expanded memory without changing stored originals", async () => {
     const f = await fixture({ capped: true });
@@ -972,12 +995,9 @@ describe("memory-run-facts", () => {
   const APP = { appId: "prologue.memory-run-facts", appVersion: "1.0.0" };
   const OWNER = { scope: "project", owner: "facts-project" } as const;
   const OTHER = { scope: "app", owner: APP.appId } as const;
-  const FACTS = {
-    plugins: ["coding"],
-    objectKinds: ["code"],
-    goals: ["ship"],
-    objects: [{ plugin: "molis.goals", kind: "goal", id: "ship" }],
-  };
+  const FACTS = { tags: {
+    mode: ["coding"], format: ["code"], milestone: ["ship"], association: ["issue:ship"],
+  } };
   const settled = (run: Run) => new Promise<ModelEvent>((resolve) => run.subscribe((event) => {
     if (isTerminalEventType(event.type)) resolve(event);
   }));
@@ -989,7 +1009,7 @@ describe("memory-run-facts", () => {
       return value.source === "memory-recall" ? [value.text] : [];
     });
   }
-  async function fixture(dispatch: boolean | "forged" = false, childRecall = true) {
+  async function fixture(dispatch: boolean | "forged" = false, childRecall = true, maxContentChars = 32768) {
     const home = mkdtempSync(join(tmpdir(), "memory-run-facts-")); mkdirSync(join(home, "project"));
     const requests: Wire[] = [], authorizations: MemoryAuthorizationRequest[] = [];
     const server = createServer(async (request, response) => {
@@ -997,7 +1017,7 @@ describe("memory-run-facts", () => {
       const delta = dispatch && requests.length === 1
         ? { tool_calls: [{ index: 0, id: "child-call", type: "function", function: { name: "dispatch-subagent", arguments: JSON.stringify({
           instruction: "amber conventions", idempotencyKey: "child", tools: [], character: "child",
-          ...(dispatch === "forged" ? { memory: { facts: { plugins: ["mail"] } } } : {}),
+          ...(dispatch === "forged" ? { memory: { facts: { tags: { mode: ["mail"] } } } } : {}),
         }) } }] }
         : { content: "finished" };
       response.writeHead(200, { "content-type": "text/event-stream" });
@@ -1008,16 +1028,16 @@ describe("memory-run-facts", () => {
     const configured = memoryFixture(APP.appId, [OWNER, OTHER], ["write", "read"]);
     const open = () => createRuntime({ app: APP, host: createNodeHost({ storageRoot: join(home, "store") }),
       preset: "local-agent", network: { model: true, loopback: true }, posture: { sandbox: "read-only" },
-      rules: [{ source: "user", effect: "allow", match: { what: "tool" } }], config: configured.config,
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" } }], config: { memory: { ...configured.config.memory, limits: { maxContentChars } } },
       memoryAuthority: { ...configured.memoryAuthority, async authorize(request) {
         authorizations.push(request); return configured.memoryAuthority.authorize(request);
       } },
     });
     const runtime = await open();
     for (const [name, appliesWhen] of [
-      ["matching", FACTS], ["wrong-plugin", { plugins: ["mail"] }],
-      ["wrong-object", { objectKinds: ["message"] }], ["wrong-goal", { goals: ["later"] }],
-      ["wrong-associated-object", { objects: [{ plugin: "molis.goals", kind: "goal", id: "other-goal" }] }],
+      ["matching", FACTS], ["wrong-plugin", { tags: { mode: ["mail"] } }],
+      ["wrong-object", { tags: { format: ["message"] } }], ["wrong-goal", { tags: { milestone: ["later"] } }],
+      ["wrong-associated-object", { tags: { association: ["issue:other"] } }],
     ] as const) await runtime.memory.write({ ...OWNER, text: `amber ${name} convention`, origin: "person", meta: { appliesWhen } });
     await runtime.memory.write({ ...OTHER, text: "amber outside parent scope", origin: "person", meta: { appliesWhen: FACTS } });
     const character = runtime.characters.create({ id: "parent", name: "Parent", role: "Read conventions",
@@ -1057,14 +1077,9 @@ describe("memory-run-facts", () => {
   it("snapshots before asynchronous start and persists the same facts in the original start receipt", async () => {
     const f = await fixture();
     try {
-      const facts = {
-        plugins: ["coding"],
-        objectKinds: ["code"],
-        goals: ["ship"],
-        objects: [{ plugin: "molis.goals", kind: "goal", id: "ship" }],
-      };
+      const facts = structuredClone(FACTS);
       const starting = f.start(facts, { key: "frozen-facts" });
-      facts.plugins[0] = "mail"; facts.objectKinds.push("message"); facts.goals[0] = "later"; facts.objects[0]!.id = "mutated";
+      facts.tags.mode[0] = "mail"; facts.tags.format.push("message"); facts.tags.milestone[0] = "later"; facts.tags.association[0] = "mutated";
       await settled((await starting).run);
       expect(memories(f.requests[0]!)).toEqual(["amber matching convention"]);
       const first = await f.runtime.findAgentStart("frozen-facts");
@@ -1081,7 +1096,7 @@ describe("memory-run-facts", () => {
   it("keeps query-supplied facts out of the trusted binding", async () => {
     const f = await fixture();
     try {
-      const memory = f.runtime.bindMemory({ consumer: "test-agent", currentScene: "coding", purpose: "task", facts: { plugins: ["mail"] } }).memory;
+      const memory = f.runtime.bindMemory({ consumer: "test-agent", currentScene: "coding", purpose: "task", facts: { tags: { mode: ["mail"] } } }).memory;
       await expect(memory.recall({ receiptId: "forged-facts", scopes: [OWNER], text: "amber", facts: FACTS } as never)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
       const result = await memory.recall({ receiptId: "real-facts", scopes: [OWNER], text: "amber" });
       expect(result.hits.map((hit) => hit.entry.text)).toEqual(["amber wrong-plugin convention"]);
@@ -1091,13 +1106,8 @@ describe("memory-run-facts", () => {
   it.each([[true, true], [false, true], [true, false]])("children intersect the frozen parent facts and both read ceilings (%s, %s)", async (recall, childRecall) => {
     const f = await fixture(true, childRecall);
     try {
-      const facts = {
-        plugins: ["coding"],
-        objectKinds: ["code"],
-        goals: ["ship"],
-        objects: [{ plugin: "molis.goals", kind: "goal", id: "ship" }],
-      };
-      const started = await f.start(facts, { recall }); facts.plugins[0] = "mail"; facts.objects[0]!.id = "mutated";
+      const facts = structuredClone(FACTS);
+      const started = await f.start(facts, { recall }); facts.tags.mode[0] = "mail"; facts.tags.association[0] = "mutated";
       expect((await settled(started.run)).type).toBe("completed");
       expect(f.requests).toHaveLength(3);
       expect(memories(f.requests[1]!)).toEqual(recall && childRecall ? ["amber matching convention"] : []);
@@ -1108,16 +1118,29 @@ describe("memory-run-facts", () => {
   }, 20_000);
 
 
+  it("uses the declared memory limit for both caller facts and agent starts", async () => {
+    const f = await fixture(false, true, 70000);
+    try {
+      const facts = { tags: { isbn: ["B".repeat(40000)] } };
+      const stored = await f.runtime.memory.write({ ...OWNER, text: "amber catalog", origin: "person", meta: { appliesWhen: facts } });
+      const view = f.runtime.bindMemory({ consumer: "test-agent", currentScene: "coding", purpose: "task", facts });
+      expect((await view.memory.get(stored.ref))?.text).toBe(stored.text);
+      expect((await settled((await f.start(facts)).run)).type).toBe("completed");
+      expect(memories(f.requests[0]!)).toContain(stored.text);
+    } finally { await f.close(); }
+  });
+
   it("rejects malformed, oversized and active facts without invoking getters or serialization hooks", async () => {
     const f = await fixture();
     try {
       let invoked = 0;
-      const accessor = Object.defineProperty({}, "plugins", { enumerable: true, get() { invoked++; return ["coding"]; } });
+      const accessor = Object.defineProperty({}, "tags", { enumerable: true, get() { invoked++; return ["coding"]; } });
       const hook = { toJSON() { invoked++; return FACTS; } };
       const arrayAccessor = Object.defineProperty(["coding"], "0", { enumerable: true, get() { invoked++; return "coding"; } });
-      const invalid = [null, [], { extra: ["value"] }, { extra: undefined }, { plugins: "coding" }, { plugins: [""] }, { plugins: [" "] },
-        { plugins: Array(21).fill("coding") }, { goals: ["g".repeat(201)] },
-        { plugins: Array(20).fill("p".repeat(200)), objectKinds: ["c".repeat(200)] }, accessor, hook, { plugins: arrayAccessor }];
+      const invalid = [null, [], { extra: ["value"] }, { extra: undefined }, { tags: ["coding"] }, { tags: { mode: "coding" } },
+        { tags: { mode: [""] } }, { tags: { " ": ["training"] } }, { tags: { mode: [" "] } },
+        { tags: { mode: Array(5000).fill("coding") } }, { tags: { goal: ["g".repeat(33000)] } },
+        accessor, hook, { tags: { mode: arrayAccessor } }];
       for (const facts of invalid) {
         await expect(f.start(facts as MemoryCallerContext["facts"])).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
         expect(() => f.runtime.bindMemory({ consumer: "test-agent", currentScene: "coding", purpose: "task",
@@ -1152,8 +1175,8 @@ describe("memory-run-facts", () => {
     expect(freeze().fingerprint).toBe(freeze({ facts: undefined }).fingerprint);
     const first = freeze({ facts: FACTS });
     expect(Object.isFrozen(first.memory.facts)).toBe(true);
-    for (const values of Object.values(first.memory.facts!)) expect(Object.isFrozen(values)).toBe(true);
-    expect(first.fingerprint).not.toBe(freeze({ facts: { ...FACTS, goals: ["later"] } }).fingerprint);
+    for (const values of Object.values(first.memory.facts!.tags!)) expect(Object.isFrozen(values)).toBe(true);
+    expect(first.fingerprint).not.toBe(freeze({ facts: { tags: { ...FACTS.tags, milestone: ["later"] } } }).fingerprint);
     let invoked = 0;
     const memory = Object.defineProperty({}, "facts", { enumerable: true, get() { invoked++; return FACTS; } });
     expect(() => freeze(memory)).toThrow(expect.objectContaining({ code: "AGENT_START_INVALID" }));
@@ -1222,16 +1245,15 @@ describe("memory-current-projection", () => {
     const allowedTools = options.compact ? ["edit-memory", "inspect-sample"] : ["edit-memory"];
     const pack: ScenarioPack = { id: "current-memory", needs: { hostCapabilities: [] }, permissions: { tools: allowedTools, network: [], paths: [] },
       memory: { scope: "session", write: "deny" }, roster: [{ role: "assistant", skills: [], writes: false }], planning: { plannedBy: "assistant", planFirst: false }, config: {},
-      tools: [...(options.compact ? [{ executor: "sample", registration: {
+    };
+    const session = await runtime.sessions.create({ pack,
+      tools: [...(options.compact ? [{ run: async ({ args }: Parameters<ToolRunner>[0]) =>
+        `Independent App observation ${String(args.turn)}: ${"Checked separate project data. ".repeat(50)}`, registration: {
         name: "inspect-sample", description: "Read an independent sample", effectKind: "read" as const,
         timeoutMs: 10_000, idempotent: true as const, startsEarly: false as const, parameters: {
           type: "object", properties: { turn: { type: "integer" } }, required: ["turn"], additionalProperties: false },
-      } }] : []), { executor: "app", registration: { name: "edit-memory", description: "Perform a trusted App memory action", effectKind: "read", timeoutMs: 10_000, startsEarly: false,
-        parameters: { type: "object", properties: { turn: { type: "integer" } }, required: ["turn"], additionalProperties: false } } }] };
-    const session = await runtime.sessions.create({ pack, executors: {
-      ...(options.compact && { sample: async ({ args }: Parameters<ToolRunner>[0]) =>
-        `Independent App observation ${String(args.turn)}: ${"Checked separate project data. ".repeat(50)}` }),
-      app: async (call) => { await ready.wait; return onTool((call.args as { turn: number }).turn, memory); } } });
+      } }] : []), { run: async (call) => { await ready.wait; return onTool((call.args as { turn: number }).turn, memory); }, registration: { name: "edit-memory", description: "Perform a trusted App memory action", effectKind: "read", timeoutMs: 10_000, startsEarly: false,
+        parameters: { type: "object", properties: { turn: { type: "integer" } }, required: ["turn"], additionalProperties: false } } }] });
     const reader = runtime.characters.create({ id: "reader", name: "Reader", role: "Use approved context", tools: allowedTools, memoryPolicy: { recall: true, write: false } });
     const credentialRef = (await runtime.credentials.write({ label: "local", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
     return { runtime, entries, requests, compacted, inGrant, continueGrant,

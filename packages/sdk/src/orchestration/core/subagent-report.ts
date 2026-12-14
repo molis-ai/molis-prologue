@@ -212,6 +212,7 @@ export function attemptRecorder<TEntry extends {
   readonly byRef: ReadonlyMap<string, TEntry>;
   readonly save: (entry: TEntry) => Promise<void>;
   readonly refresh: () => void;
+  readonly depthOf: ((session: string) => number | undefined) | undefined;
   readonly ownerOf: (handle: import("./subagent.js").SubagentHandle) => string;
   readonly occupyRoot: (workspace: import("./subagent.js").SubagentHandle["workspace"], owner: string, shared?: boolean) => void;
   readonly releaseOccupied: (workspace: import("./subagent.js").SubagentHandle["workspace"], owner: string) => void;
@@ -228,7 +229,7 @@ export function attemptRecorder<TEntry extends {
       return () => { opening.delete(ref.id); };
     },
     prepareAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: SubagentControls,
-      renewedRoot?: ExactRef<"authorized-root">): AttemptRegistration {
+      renewedRoot?: ExactRef<"authorized-root">, roleRef?: ExactRef<"character">): AttemptRegistration {
       const entry = input.byRef.get(ref.id);
       if (entry === undefined) {
         throw createPrologueError("SUBAGENT_NOT_FOUND", `Subagent "${ref.id}" is not registered.`);
@@ -253,6 +254,7 @@ export function attemptRecorder<TEntry extends {
       entry.handle = snapshotSubagentHandle({
         ...current,
         run,
+        ...(roleRef && { character: roleRef }),
         ...(renewedRoot === undefined ? {} : { root: renewedRoot }),
         attempts: Object.freeze([...(before.attempts ?? [before.run]), run]),
         state: "running" as const,
@@ -267,7 +269,7 @@ export function attemptRecorder<TEntry extends {
       const prepared = entry.handle;
       return {
         pending: entry.persistTail,
-        ...(entry.durable && { row: subagentRow(prepared, undefined, entry.uncertainAtEnd) }),
+        ...(entry.durable && { row: subagentRow(prepared, undefined, entry.uncertainAtEnd, input.depthOf?.(before.session.id)) }),
         assertCurrent() {
           if (entry.handle !== prepared || entry.controls !== controls || entry.abandoned) {
             throw createPrologueError("SUBAGENT_NOT_RUNNING", "The prepared child attempt is no longer current.");
@@ -298,9 +300,11 @@ export function attemptRecorder<TEntry extends {
         },
       };
     },
-    recordContinuationEnd(ref: ExactRef<"subagent">, run: ExactRef<"run">, report: SubagentReport): SubagentHandle | undefined {
+    recordContinuationEnd(ref: ExactRef<"subagent">, run: ExactRef<"run">, report: SubagentReport,
+      authority?: import("./subagent-input.js").SubagentAuthority): SubagentHandle | undefined {
       const entry = input.byRef.get(ref.id);
       if (!entry?.live || entry.abandoned || entry.handle.run.id !== run.id || entry.handle.run.revision !== run.revision) return;
+      if (authority !== undefined) entry.handle = snapshotSubagentHandle({ ...entry.handle, authority });
       recordReport(entry, report);
       entry.live = false;
       input.refresh();

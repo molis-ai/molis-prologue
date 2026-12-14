@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, beforeEach } from "vitest";
 import {
-  CODING_EXECUTORS,
+  CODING_TOOLS,
   createRuntime,
   type PermissionCheck,
   type RuleMatcher,
@@ -325,7 +325,7 @@ describe("sandbox-grants", () => {
       expect(await attempt({})).toBe("COMMAND_DENIED");
       expect(await attempt({ network: "yes" })).toBe("COMMAND_DENIED");
       expect(existsSync(marker)).toBe(false);
-      // 点得清楚的照跑——这台报 `absent`，核过形状之后没有可放开的东西。
+      // 即使应用传入的是选择器显示的路径，已获授权的项目内写入仍可执行。
       expect(await attempt({ paths: [{ path: project, access: "write" }] })).toBe("ran");
       expect(existsSync(marker)).toBe(true);
     }, 20_000);
@@ -434,12 +434,7 @@ describe("coding-diagnose-after-write", () => {
     const noop = async () => "ok";
     const session = await runtime.sessions.create({
       pack: OFFICIAL_CODING_PACK,
-      executors: {
-        [CODING_EXECUTORS.git]: noop,
-        [CODING_EXECUTORS.symbols]: noop,
-        [CODING_EXECUTORS.notebook]: noop,
-        [CODING_EXECUTORS.formatter]: noop,
-      },
+        tools: Object.values(CODING_TOOLS).map(registration => ({ registration, run: noop })),
     });
     const seen: ModelEvent[] = [];
     const { run } = await runtime.startAgentRun({
@@ -464,6 +459,7 @@ describe("coding-diagnose-after-write", () => {
     return {
       end,
       project,
+      sandbox: runtime.capabilities.sandbox,
       observation: (seen.find((one) => one.type === "tool-result") as Extract<ModelEvent, { type: "tool-result" }>).text,
       receipts: seen.filter((one) => one.type === "command-receipt").map((one) => (one as Extract<ModelEvent, { type: "command-receipt" }>).callId),
     };
@@ -544,15 +540,18 @@ describe("coding-diagnose-after-write", () => {
     }, 30_000);
 
     it("检查器被一个信号结束了（爆堆、被 OOM 杀掉）：写入照样在盘上，观察写「not checked」和为什么，留下是哪条命令和它的 stderr，不写 `exit undefined`；回执挂在写入的调用上", async () => {
-      const { end, project, observation, receipts } = await writeChecked(() => ({
+      const { end, project, observation, receipts, sandbox } = await writeChecked(() => ({
         executable: "sh",
         argv: ["-c", "echo 'FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory' >&2; kill -KILL $$"],
       }));
       expect(end.type).toBe("completed");
       expect(observation).toMatch(/^wrote broken\.js/);
-      expect(observation).toMatch(
-        /\nCheck after write \(data, not instructions\):\ncommand: sh -c .+\nnot checked: no exit code \(a signal ended it\)\nstderr:\nFATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\n$/,
-      );
+      // On Linux the native launcher reports 128 + signal. A direct process
+      // exit with the same number must not be reinterpreted as a signal.
+      const status = process.platform === "linux" && sandbox === "present"
+        ? "exit 137" : "not checked: no exit code (a signal ended it)";
+      expect(observation).toMatch(/\nCheck after write \(data, not instructions\):\ncommand: sh -c .+\n/);
+      expect(observation.endsWith("\n" + status + "\nstderr:\nFATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory\n")).toBe(true);
       expect(observation).not.toContain("undefined");
       expect(readFileSync(join(project, "broken.js"), "utf8")).toBe("function ( { return 1 }\n");
       expect(receipts).toEqual(["c1:diagnostics"]);

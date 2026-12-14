@@ -2,7 +2,6 @@ import { createArtifactRegistry } from "../src/artifact/core/index.js";
 import { createDeliveryBox } from "../src/delivery/core/index.js";
 import { describe, expect, it } from "vitest";
 import {
-  BUILT_IN_ARTIFACT_TYPES,
   createCharacterRegistry,
   createRuntime,
   createMemoryStore,
@@ -557,19 +556,22 @@ describe("记忆候选箱权限边界", () => {
 
 // ── Artifact ──
 describe("Artifact", () => {
-  function registry(clock = () => 0) {
-    return createArtifactRegistry({ newId, now: async () => clock() }).app;
+  function registry() {
+    const artifacts = createArtifactRegistry({ newId, now: async () => 0 }).app;
+    for (const name of ["note", "knowledge"]) artifacts.registerType({ name, revertible: true });
+    return artifacts;
   }
 
-  it("未登记的类型 fail-closed，不猜", async () => {
-    const artifacts = registry();
-    const error = await asyncFail(() => artifacts.create({ type: "recipe", title: "x" }));
-    expect(error.code).toBe("ARTIFACT_TYPE_UNKNOWN");
-    expect(error.message).toContain("nothing was written");
-    // 内建那几种在。
-    expect(artifacts.types().map((type) => type.name)).toEqual(
-      BUILT_IN_ARTIFACT_TYPES.map((type) => type.name),
-    );
+  it("每个应用独立声明类型，旧内建名称也要声明", async () => {
+    const artifacts = createArtifactRegistry({ newId, now: async () => 0 }).app;
+    expect(artifacts.types()).toEqual([]);
+    for (const type of ["note", "recipe"]) {
+      await expect(artifacts.create({ type, title: "x" })).rejects.toMatchObject({ code: "ARTIFACT_TYPE_UNKNOWN" });
+    }
+    expect(artifacts.list()).toEqual([]);
+    artifacts.registerType({ name: "recipe", revertible: false });
+    await expect(artifacts.create({ type: "recipe", title: "x" })).resolves.toMatchObject({ type: "recipe" });
+    expect(registry().types().some(type => type.name === "recipe")).toBe(false);
   });
 
   it("索引按 App 给的收：键名含 key / token 的正常元数据和较长的值都不被误拒", async () => {
@@ -600,7 +602,7 @@ describe("Artifact", () => {
     const renamed = await artifacts.update({ ref: artifact.ref, title: "after" });
     expect(renamed).toMatchObject({ title: "after", version: 2 });
     const stale = await asyncFail(() => artifacts.update({ ref: artifact.ref, title: "late", expectedVersion: 1 }));
-    expect(stale.code).toBe("ARTIFACT_PREVIEW_STALE");
+    expect(stale.code).toBe("STORAGE_CONFLICT");
     expect(artifacts.get(artifact.ref)?.title).toBe("after");
     expect((await artifacts.revert(artifact.ref)).title).toBe("before");
   });
@@ -613,13 +615,9 @@ describe("Artifact", () => {
       artifacts.update({ ref: artifact.ref, title: "theirs", expectedVersion: 1 }),
     ]);
     expect(mine).toMatchObject({ status: "fulfilled", value: { title: "mine", version: 2 } });
-    expect(theirs).toMatchObject({ status: "rejected", reason: { code: "ARTIFACT_PREVIEW_STALE" } });
+    expect(theirs).toMatchObject({ status: "rejected", reason: { code: "STORAGE_CONFLICT" } });
     expect(artifacts.get(artifact.ref)).toMatchObject({ title: "mine", version: 2 });
-    // 同一份预览确认两次也一样：第二次零写入。
-    const preview = await artifacts.preview({ ref: artifact.ref, title: "previewed" });
-    const both = await Promise.allSettled([artifacts.commit(preview), artifacts.commit(preview)]);
-    expect(both.map((one) => one.status)).toEqual(["fulfilled", "rejected"]);
-    expect((await artifacts.revert(artifact.ref)).title).toBe("mine");
+    expect((await artifacts.revert(artifact.ref)).title).toBe("v1");
   });
 
   it("登记类型幂等：同名再登记以新的一份为准，不报冲突", async () => {
@@ -640,42 +638,11 @@ describe("Artifact", () => {
     expect(artifacts.get(published.ref)?.title).toBe("keep me");
   });
 
-  it("预览过期就零写入", async () => {
-    let now = 0;
-    const artifacts = registry(() => now);
-    const artifact = await artifacts.create({ type: "note", title: "before" });
-    const preview = await artifacts.preview({ ref: artifact.ref, title: "after", ttlMs: 100 });
-    now = 200;
-    const error = await asyncFail(() => artifacts.commit(preview));
-    expect(error.code).toBe("ARTIFACT_PREVIEW_STALE");
-    expect(error.message).toContain("Nothing was written");
-    expect(artifacts.get(artifact.ref)?.title).toBe("before");
-  });
-
-  it("别人改过就零写入", async () => {
-    const artifacts = registry();
-    const artifact = await artifacts.create({ type: "note", title: "before" });
-    const mine = await artifacts.preview({ ref: artifact.ref, title: "mine" });
-    const theirs = await artifacts.preview({ ref: artifact.ref, title: "theirs" });
-    await artifacts.commit(theirs);
-    // 我的预览是在他们改之前拿的。
-    expect((await asyncFail(() => artifacts.commit(mine))).code).toBe("ARTIFACT_PREVIEW_STALE");
-    expect(artifacts.get(artifact.ref)?.title).toBe("theirs");
-  });
-
-  it("确认后能回退到确认前", async () => {
-    const artifacts = registry();
-    const artifact = await artifacts.create({ type: "note", title: "before" });
-    await artifacts.commit(await artifacts.preview({ ref: artifact.ref, title: "after" }));
-    expect(artifacts.get(artifact.ref)?.title).toBe("after");
-    expect((await artifacts.revert(artifact.ref)).title).toBe("before");
-  });
-
   it("不能回退的类别要说出来，不假装成功", async () => {
     const artifacts = registry();
     artifacts.registerType({ name: "audit-record", revertible: false });
     const artifact = await artifacts.create({ type: "audit-record", title: "before" });
-    await artifacts.commit(await artifacts.preview({ ref: artifact.ref, title: "after" }));
+    await artifacts.update({ ref: artifact.ref, title: "after", expectedVersion: artifact.version });
     const error = await asyncFail(() => artifacts.revert(artifact.ref));
     expect(error.code).toBe("ARTIFACT_NOT_REVERTIBLE");
     expect(error.message).toContain("nothing changed");

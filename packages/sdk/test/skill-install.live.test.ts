@@ -62,7 +62,7 @@ it.each(["", ".", "./skills/x", "skills/x/", "skills/x", "deep"])(
     } finally { await runtime.shutdown(); }
   });
 
-async function ready(stagingDir = "staged"): Promise<{
+async function ready(stagingDir = "staged", workingRoot = work): Promise<{
   readonly runtime: Runtime;
   readonly fetch: ReturnType<typeof createGitSkillFetcher>;
 }> {
@@ -73,7 +73,7 @@ async function ready(stagingDir = "staged"): Promise<{
     preset: "local-agent",
     posture: { sandbox: "workspace-write" },
   });
-  const grant = await runtime.workspace.authorize({ path: work });
+  const grant = await runtime.workspace.authorize({ path: workingRoot });
   return {
     runtime,
     fetch: createGitSkillFetcher({ port: host, workRoot: grant.ref, stagingDir, egress: EGRESS }),
@@ -143,6 +143,19 @@ describe("从一个真仓库把 Skill 装进来", () => {
         .rejects.toMatchObject({ code: "SKILL_PACKAGE_TOO_LARGE" });
     } finally { await runtime.shutdown(); }
   });
+
+  it("同一授权根作为本机来源，只有专用暂存目录接收检出", async () => {
+    const { runtime, fetch } = await ready(".stage", origin);
+    try {
+      const copy = await fetch({kind:"git",repository:origin,commit}, {maxFiles:200,maxBytes:1_000_000});
+      expect(copy.files.map(file => file.path)).toEqual(["commit/SKILL.md"]);
+      expect(git(origin, "rev-parse", "HEAD")).toBe(commit);
+      expect(git(origin, "status", "--short", "--untracked-files=no")).toBe("");
+      expect(git(join(origin, ".stage"),"rev-parse","HEAD")).toBe(commit);
+    } finally {
+      await runtime.shutdown();
+    }
+  },60_000);
 
   it("**按那一次提交取回来,正文一字不差**", async () => {
     const { runtime, fetch } = await ready();

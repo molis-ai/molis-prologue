@@ -312,7 +312,7 @@ interface CollaborationHost {
 | 待答问题 | `{ id, revision }`；Effect-policy 拥有 | 只在等待条件里（`kind: "pending"`） | 题目、回答、过期、重开——由 Pending 主人结算；`pending.about?: InputRef` 归输入回执第四刀 |
 | App 对象（操作卡、成果、作业） | App 自己的键；App 拥有 | 不进图；结果可以作为 `results` 里的 `{ kind: "app" }` 引用（经 App 的引用解析器认过） | 卡的状态、执行、撤销、失效 |
 
-- **输入引用的上限。** `origins` 与一次报告的 `inputs` 各最多 `config.orchestration.board.maxInputRefs` 条（默认 `MAX_BOARD_INPUT_REFS` = 8；同一节点累计的 `origins` 同一上限，113-7 `OM-O05` 进配置）；超出时整次拒绝（`TASKBOARD_PROPOSAL_INVALID`），图零变化，不截断、不挑前几条。
+- 输入引用和任务板额度按 [Orchestration 合同](../../packages/sdk/src/orchestration/README.md)。默认保留完整来源、进展与尝试，应用给出输入条数后超出时整次拒绝。下方历史记录的默认数值已退役。
 - **推出来的关系：** 任何带 Run 的东西（问题的 `origin.run`、App 记下的操作卡所属 Run、动作调用编号）都能经「这个 Run 是哪个节点的哪次尝试」挂回节点。Runtime 给 `boards.attemptOf(run)` → `{ board, node, attempt, generation } | undefined`，读的是编排维护的 Run → 尝试索引（不随尝试列表裁剪丢失，跟节点同生命周期）。App 用它投影，不在图上另存一份。
 - 操作卡不是等待条件：一个节点需要人做决定，用 `ask-user`（待答问题），不用卡来阻塞；卡执行不给任何节点或 Run 加权限。
 - 本刀冻结 `InputRef` 的形状和 `origins` / `report.inputs` 两个字段；谁把它们写进去（`board-plan` / `board-revise` / `addNode` 的 `forInputs`、`board-report` 的 `inputs`、`acknowledge-inputs` 的 `board-node` / `todo` / `pending` 目标、`pending.about`）是 [输入回执](input-handling.md) 第四刀，沿这里的形状实现。

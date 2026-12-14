@@ -154,7 +154,7 @@ describe("分支摘要真正生成", () => {
         const session = await runtime.sessions.create({ pack: {
           id: "notes", permissions: { tools: [], network: [], paths: [] },
           memory: { scope: "session", write: "deny" }, needs: { hostCapabilities: [] },
-          roster: [], planning: { plannedBy: "planner", planFirst: false }, tools: [],
+          roster: [], planning: { plannedBy: "planner", planFirst: false },
           config: { session: { branchSummaryChars: 2 } },
         } });
         const { receipt } = await session.fork({ inheritance: "none", summary: "🏀a🧭b末" });

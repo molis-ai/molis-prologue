@@ -574,4 +574,7 @@ it("bounds command IPC previews, detaches late channels and permits calls withou
   invoke.mockResolvedValueOnce(receipt);
   await host.runCommand({ ...request, timeoutMs: Infinity });
   expect(JSON.parse(JSON.stringify(invoke.mock.calls.at(-1)![1])).timeoutMs).toBe(Number.MAX_SAFE_INTEGER);
+  invoke.mockResolvedValueOnce({commandId:"continuing"});
+  await host.startBackgroundCommand({...request, timeoutMs:Infinity});
+  expect(JSON.parse(JSON.stringify(invoke.mock.calls.at(-1)![1])).timeoutMs).toBe(Number.MAX_SAFE_INTEGER);
 });

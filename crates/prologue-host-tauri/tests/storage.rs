@@ -266,21 +266,23 @@ fn a_failed_batch_leaves_nothing_behind() {
     let error = store
         .commit_batch(vec![
             // 这一条合法，会先落盘。
-            (
-                "notes".into(),
-                "existing".into(),
-                1,
-                serde_json::json!({"text": "CHANGED"}),
-                None,
-            ),
+            prologue_host_contract::StorageBatchItem {
+                kind: "notes".into(),
+                id: "existing".into(),
+                expected_version: 1,
+                metadata: serde_json::json!({"text": "CHANGED"}),
+                secure_body: None,
+                batch_action: None,
+            },
             // 这一条版本对不上，批次在这里断。
-            (
-                "notes".into(),
-                "other".into(),
-                7,
-                serde_json::json!({"text": "never"}),
-                None,
-            ),
+            prologue_host_contract::StorageBatchItem {
+                kind: "notes".into(),
+                id: "other".into(),
+                expected_version: 7,
+                metadata: serde_json::json!({"text": "never"}),
+                secure_body: None,
+                batch_action: None,
+            },
         ])
         .expect_err("the batch must fail");
     assert_eq!(error.code(), "STORAGE_CONFLICT");
@@ -303,20 +305,22 @@ fn a_whole_batch_commits_together() {
     let store = test_storage(&dir);
     let written = store
         .commit_batch(vec![
-            (
-                "notes".into(),
-                "a".into(),
-                0,
-                serde_json::json!({"n": 1}),
-                None,
-            ),
-            (
-                "notes".into(),
-                "b".into(),
-                0,
-                serde_json::json!({"n": 2}),
-                None,
-            ),
+            prologue_host_contract::StorageBatchItem {
+                kind: "notes".into(),
+                id: "a".into(),
+                expected_version: 0,
+                metadata: serde_json::json!({"n": 1}),
+                secure_body: None,
+                batch_action: None,
+            },
+            prologue_host_contract::StorageBatchItem {
+                kind: "notes".into(),
+                id: "b".into(),
+                expected_version: 0,
+                metadata: serde_json::json!({"n": 2}),
+                secure_body: None,
+                batch_action: None,
+            },
         ])
         .expect("batch");
     assert_eq!(written.len(), 2);

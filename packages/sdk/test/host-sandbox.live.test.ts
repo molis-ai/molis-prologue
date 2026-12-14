@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createRuntime,
   type PrologueError,
@@ -33,15 +33,45 @@ async function asyncFailure(run: () => Promise<unknown>): Promise<PrologueError>
 // 真实 Host 证据：真实磁盘、真实符号链接。
 // 分册明写「Mock 不能单独证明隔离」，所以这些只能在这里验。
 describe("真实 Node Host 的解析后不再重解析", () => {
-  it("能力表把沙箱报成 absent——我们确实没有 OS 级隔离", async () => {
-    const runtime = await createRuntime({ app: APP, host: testNodeHost() });
-    expect(runtime.capabilities.sandbox).toBe("absent");
-    // require 它就该失败，而不是先建出 Runtime 再发现没有。
-    const error = await asyncFailure(() =>
-      createRuntime({ app: APP, host: testNodeHost(), require: ["sandbox"] }),
-    );
-    expect(error.code).toBe("HOST_CAPABILITY_MISSING");
-    await runtime.shutdown();
+  it.runIf(process.platform === "darwin")("运行系统 Python 编译器并返回实际语法诊断", async () => {
+    const host = testNodeHost();
+    const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" } });
+    try {
+      const root = await runtime.workspace.authorize({ path: project });
+      const compile = () => host.runCommand({ rootRef: root.ref, cwd: ".", executable: "python3", timeoutMs: 10000,
+        envAllowlist: ["PATH"], argv: ["-m", "py_compile", "sample.py"] });
+      writeFileSync(join(project, "sample.py"), "def broken(:\n");
+      const failure = await compile();
+      expect(failure.exitCode).not.toBe(0);
+      expect(failure.stderr).toContain("SyntaxError");
+      writeFileSync(join(project, "sample.py"), "value = 1\n");
+      const success = await compile();
+      expect(success.exitCode, success.stderr).toBe(0);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("能力表与直接调用执行边界一致", async () => {
+    const host = testNodeHost();
+    const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" } });
+    try {
+      const root = await runtime.workspace.authorize({ path: project });
+      const request = { rootRef: root.ref, executable: "node", cwd: ".", envAllowlist: ["PATH"], timeoutMs: 10000,
+        argv: ["-e", "require('node:fs').writeFileSync('out','done')"] };
+      if (runtime.capabilities.sandbox === "present") {
+        expect((await host.runCommand(request)).exitCode).toBe(0);
+        expect(readFileSync(join(project, "out"), "utf8")).toBe("done");
+      } else {
+        await expect(host.runCommand(request)).rejects.toMatchObject({ code: "HOST_CAPABILITY_MISSING" });
+        expect(() => readFileSync(join(project, "out"))).toThrow();
+        const second = testNodeHost({ sandboxUnavailable: "user-approved" });
+        const resumed = await createRuntime({ app: APP, host: second, preset: "local-agent", posture: { sandbox: "workspace-write" } });
+        try {
+          const again = await resumed.workspace.authorize({ path: project });
+          expect((await second.runCommand({ ...request, rootRef: again.ref })).exitCode).toBe(0);
+          expect(readFileSync(join(project, "out"), "utf8")).toBe("done");
+        } finally { await resumed.shutdown(); }
+      }
+    } finally { await runtime.shutdown(); }
   });
 
   it("读过的文件被换成指向系统文件的链接后，同一条相对路径必须失败", async () => {
@@ -195,4 +225,125 @@ describe("真实 Node Host 的解析后不再重解析", () => {
       rmSync(project, { recursive: true, force: true });
     }
   });
+});
+
+it.runIf(process.platform === "win32")("Windows 关闭已知情放行的 Job 后，后代不留迟到写入", async () => {
+  const base = project;
+  const work = join(base, "project");
+  mkdirSync(work);
+  const companion = process.env.PROLOGUE_WINDOWS_JOB_PATH;
+  const host = createNodeHost({
+    storageRoot: join(base, "state"),
+    sandboxUnavailable: "user-approved",
+    ...(companion && { windowsJobPath: companion }),
+  });
+  const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" } });
+  try {
+    expect(runtime.capabilities.sandbox).toBe("absent");
+    const rootRef = (await host.authorizeRoot({path:work})).ref;
+    const childProgram = "const fs=require('node:fs');fs.writeFileSync('started','1');setTimeout(()=>fs.writeFileSync('late','1'),900)";
+    const command = {rootRef,executable:"node",cwd:".",envAllowlist:["PATH","SystemRoot"],timeoutMs:10000,argv:["-e",
+      "require('node:child_process').spawn(process.execPath,['-e',"+JSON.stringify(childProgram)+"], {stdio:'inherit'})"]};
+    const missing={...command,executable:"prologue-fixture-does-not-exist.exe",argv:[]};
+    await expect(host.runCommand(missing)).rejects.toMatchObject({code:"COMMAND_FAILED"});
+    await expect(host.startBackgroundCommand(missing)).rejects.toMatchObject({code:"COMMAND_FAILED"});
+    await expect(host.openInteractive(missing)).rejects.toMatchObject({code:"COMMAND_FAILED"});
+    const failed=await host.runCommand({...command,argv:["-e","process.stderr.write(Buffer.from([1,65]));process.exitCode=1"]});
+    expect(failed.exitCode).toBe(1);
+    expect(failed.stderr).toBe(String.fromCharCode(1)+"A");
+    const bg = await host.startBackgroundCommand(command);
+    await vi.waitFor(()=>expect(readFileSync(join(work,"started"),"utf8")).toBe("1"),{timeout:5000,interval:20});
+    expect(await host.cancelCommand(bg.commandId)).toBe(true);
+    expect(await host.waitBackgroundCommand(bg.commandId)).toMatchObject({cancelled:true});
+    await new Promise(r=>setTimeout(r,1000));
+    expect(()=>readFileSync(join(work,"late"))).toThrow();
+  } finally {
+    await runtime.shutdown();
+  }
+});
+
+it.runIf(process.platform === "darwin" || process.platform === "linux")("命令只经当次 CONNECT 访问已选主机，撤回后新派出拒绝且不影响无网命令", async () => {
+  const { createServer } = await import("node:net");
+  let contacts=0;
+  const endpoint=createServer(socket => { contacts++; socket.end("synthetic"); });
+  await new Promise<void>(resolve => endpoint.listen(0,"127.0.0.1",resolve));
+  const address=endpoint.address();
+  if (!address || typeof address==="string") throw new Error("missing local test listener");
+  const target="127.0.0.1:"+address.port;
+  const another="localhost:"+address.port;
+  let allowed = [target];
+  const host=createNodeHost({storageRoot:join(project,"state"),
+    network:{commandHosts:()=>allowed, allowedPrivateHosts:[target, another],env:{}}});
+  const runtime=await createRuntime({app:APP,host,preset:"local-agent",posture:{sandbox:"workspace-write"}});
+  try {
+    const work=join(project,"authorized");mkdirSync(work);
+    const {ref:rootRef}=await runtime.workspace.authorize({path:work});
+    const script = [
+      "if (!process.env.HTTPS_PROXY) { console.log('offline'); process.exit(0); }",
+      "const proxy=new URL(process.env.HTTPS_PROXY);",
+      "const req=require('node:http').request({hostname:proxy.hostname,port:proxy.port,method:'CONNECT',path:process.argv[1]});",
+      "req.on('connect',(reply,socket,head)=>{console.log(reply.statusCode);process.stdout.write(head);socket.pipe(process.stdout)})",
+      "req.on('error',()=>{console.log('offline')});req.end()",
+    ].join("\n");
+    const plan={rootRef,executable:"node",argv:["-e",script,target],envAllowlist:["PATH"],timeoutMs:6000,cwd:"."};
+    expect((await host.runCommand(plan)).stdout.trim()).toBe("offline");
+    const online={...plan,grants:{network:true}};
+    const received=await host.runCommand(online);
+    expect(received.stdout.trim(), received.stderr).toBe("200\nsynthetic");
+    expect(contacts).toBe(1);
+    const denied=await host.runCommand({...online,argv:["-e",script,another]});
+    expect(denied.stdout.trim()).toBe("403");
+    const bg=await host.startBackgroundCommand(online);
+    expect((await host.waitBackgroundCommand(bg.commandId)).stdout.trim()).toBe("200\nsynthetic");
+    allowed=[];
+    await expect(host.runCommand(online)).rejects.toMatchObject({code:"COMMAND_DENIED"});
+    expect(contacts).toBe(2);
+    expect((await host.runCommand(plan)).stdout.trim()).toBe("offline");
+  } finally {
+    endpoint.close();
+    await runtime.shutdown();
+  }
+});
+
+it.runIf(process.platform === "darwin" || process.platform === "linux")("受控系统代理只接收已解析的 Fake-IP，DNS 变化和取消后没有新连接", async () => {
+  const { createServer } = await import("node:http");
+  const tunnels: string[] = [];
+  const upstream = createServer();
+  const disconnected = Promise.withResolvers<void>();
+  upstream.on("connect", (req, socket) => {
+    tunnels.push(req.url ?? "");
+    socket.on("error",()=>socket.destroy());
+    socket.on("end",()=>{socket.end();disconnected.resolve()});
+    socket.write("HTTP/1.1 200 Connection Established\r\n\r\nfixture");
+  });
+  await new Promise<void>(resolve => upstream.listen(0, "127.0.0.1", resolve));
+  const address=upstream.address();
+  if (!address||typeof address==="string") throw new Error("missing proxy listener");
+  let answers = ["198.18.10.10"];
+  const host=createNodeHost({storageRoot:join(project,"state"),
+    network:{commandHosts:["packages.example:443"],env:{HTTPS_PROXY:"http://127.0.0.1:"+address.port}},
+    resolveHost: async () => answers,
+  });
+  const runtime=await createRuntime({app:APP,host,preset:"local-agent",posture:{sandbox:"workspace-write"}});
+  try {
+    const work=join(project,"allowed");mkdirSync(work);
+    const {ref:rootRef}=await runtime.workspace.authorize({path:work});
+    const script = [
+      "const proxy = new URL(process.env.HTTPS_PROXY);",
+      "const req=require('node:http').request({hostname:proxy.hostname,port:proxy.port,method:'CONNECT',path:'packages.example:443'});",
+      "req.on('connect',(reply,socket,head)=>{console.log(reply.statusCode);process.stdout.write(head);socket.pipe(process.stdout)});req.end();",
+    ].join("\n");
+    const plan = { rootRef, executable:"node", argv:["-e",script],envAllowlist:["PATH"],cwd:".",timeoutMs:5000,grants:{network:true} };
+    const job = await host.startBackgroundCommand(plan);
+    await vi.waitFor(async()=>expect((await host.readBackgroundOutput({commandId:job.commandId,cursor:0})).stdout).toContain("fixture"),{timeout:4000});
+    expect(await host.cancelCommand(job.commandId)).toBe(true);
+    expect((await host.waitBackgroundCommand(job.commandId)).cancelled).toBe(true);
+    await disconnected.promise;
+    answers = ["198.18.10.10","169.254.169.254"];
+    expect((await host.runCommand(plan)).stdout.trim()).toBe("403");
+    expect(tunnels).toEqual(["198.18.10.10:443"]);
+  }finally{
+    upstream.close();
+    await runtime.shutdown();
+  }
 });

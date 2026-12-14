@@ -81,7 +81,7 @@ export interface ObjectiveLimits {
   readonly maxConditions: number;
 }
 
-export const DEFAULT_OBJECTIVE_LIMITS: ObjectiveLimits = Object.freeze({ maxChars: 500, maxConditions: 8 });
+export const DEFAULT_OBJECTIVE_LIMITS: ObjectiveLimits = Object.freeze({ maxChars: 500, maxConditions: Number.MAX_SAFE_INTEGER });
 /** 默认卡到几轮就交给人。**不能无限烧预算。** */
 export const DEFAULT_MAX_STALLED_TURNS = 3;
 

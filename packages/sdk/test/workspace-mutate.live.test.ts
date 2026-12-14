@@ -873,11 +873,11 @@ describe("真实 Host 上的命令", () => {
     } finally { await runtime.shutdown(); }
   });
 
-  it("W-05：不给 timeoutMs 的命令默认 120 秒，`config.workspace.commandTimeoutMs` 改得了", async () => {
+  it("W-05：命令没有默认业务时限，`config.workspace.commandTimeoutMs` 改得了", async () => {
     const { runtime, root } = await ready();
     try {
       const plan = runtime.createMutator({ rootRef: root.ref, mode: "build" }).prepareCommand({ executable: "node", argv: ["-v"] });
-      expect(plan.timeoutMs).toBe(120_000);
+      expect(plan.timeoutMs).toBe(Number.MAX_SAFE_INTEGER);
     } finally { await runtime.shutdown(); }
     const configured = await createRuntime({
       app: APP,
@@ -1127,5 +1127,49 @@ it.each(["find", "literal", "regex"])("目录或文件在途时 %s 可先结束�
   } finally {
     resume.resolve();
     await runtime.shutdown();
+  }
+});
+
+it.runIf(process.platform === "darwin")("Host 明确启用后仅获批的命令能访问工作区外的普通文件", async () => {
+  const work = join(project, "allowed");
+  mkdirSync(work);
+  for (const enabled of [false, true]) {
+    const host = createNodeHost({ storageRoot: store, allowCommandEscalation: enabled });
+    const runtime = await createRuntime({app: APP, host, preset: "local-agent",
+      posture: {sandbox: "workspace-write"}, rules: ALLOW_WRITES });
+    try {
+      const root = await runtime.workspace.authorize({path:work});
+      const mutator = runtime.createMutator({rootRef:root.ref,mode:"build"});
+      const request = {executable:"cat",argv:["../a.ts"],escalate:true};
+      const now = await runtime.readClock();
+      if (!enabled) {
+        expect(() => mutator.prepareCommand(request)).toThrowError(expect.objectContaining({code:"HOST_CAPABILITY_MISSING"}));
+        expect(await runtime.restorePendings()).toEqual([]);
+        await expect(host.runCommand({...request,rootRef:root.ref,cwd:".",envAllowlist:["PATH"],timeoutMs:5000}))
+          .rejects.toMatchObject({code:"HOST_CAPABILITY_MISSING"});
+        continue;
+      }
+      const stopped = mutator.prepareCommand(request);
+      await expect(mutator.runCommand(stopped, now, {
+        awaitApproval: async effect => runtime.effects.cancel(effect.ref),
+      })).rejects.toMatchObject({code:"CANCELLED"});
+      // A redelivery of the cancelled operation must never become a new dispatch.
+      await expect(mutator.runCommand(mutator.prepareCommand(request), await runtime.readClock()))
+        .rejects.toMatchObject({code:"CANCELLED"});
+      let approvals = 0;
+      const plan = mutator.prepareCommand({...request, operationKey:"explicit-new-read"});
+      const result = await mutator.runCommand(plan, await runtime.readClock(), {
+        awaitApproval: async effect => {
+          approvals++;
+          expect(effect.decision.reason).toBe("sandbox-escalation");
+          await runtime.effects.answer(effect.pending!.ref, {kind:"effect-approval",answer:"allow"});
+          return runtime.effects.get(effect.ref)!;
+        },
+      });
+      expect(approvals).toBe(1);
+      expect(result.stdout).toBe(onDisk());
+      const normal = mutator.prepareCommand({...request,escalate:false});
+      expect((await mutator.runCommand(normal, await runtime.readClock())).exitCode).not.toBe(0);
+    } finally {await runtime.shutdown();}
   }
 });

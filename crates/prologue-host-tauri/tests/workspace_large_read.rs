@@ -100,7 +100,11 @@ fn node_modules_and_git_head_are_readable_but_the_rest_of_git_is_not() {
     fs::write(dir.join(".git/HEAD"), "ref: refs/heads/main\n").expect("head");
     fs::write(dir.join(".git/config"), "[core]\n").expect("config");
     fs::write(dir.join(".git/objects/ab/cdef"), "blob").expect("object");
-    std::os::unix::fs::symlink(dir.join(".git/config"), dir.join("sub/.git/HEAD")).expect("link");
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink as symlink_file;
+    #[cfg(windows)]
+    use std::os::windows::fs::symlink_file;
+    symlink_file(dir.join(".git/config"), dir.join("sub/.git/HEAD")).expect("link");
     let roots = Mutex::new(HashMap::new());
     let grant = authorize(dir.to_string_lossy().into_owned(), &roots).expect("authorize");
     for path in ["node_modules/pkg/index.d.ts", ".git/HEAD"] {

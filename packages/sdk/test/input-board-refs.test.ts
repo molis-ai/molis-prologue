@@ -88,7 +88,7 @@ function waitTerminal(run: Run, seen: ModelEvent[]): Promise<ModelEvent> {
   });
 }
 
-async function boot(host: PrologueHost, tool: { readonly inputWaitTtlMs?: number } = {}) {
+async function boot(host: PrologueHost, tool: { readonly inputWaitTtlMs?: number } = {}, maxInputRefs?: number) {
   const runtime = await openForInspection({
     app: APP,
     host,
@@ -96,7 +96,7 @@ async function boot(host: PrologueHost, tool: { readonly inputWaitTtlMs?: number
     network: { model: true },
     posture: { sandbox: "workspace-write" },
     rules: [ALLOW_TOOLS],
-    config: { tool },
+    config: { tool, ...(maxInputRefs && { orchestration: { board: { maxInputRefs } } }) },
   });
   const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
   const grant = await runtime.workspace.authorize({ path: "/project" });
@@ -288,7 +288,7 @@ describe("板工具：forInputs 与 inputs 经引擎盖章写进图", () => {
         use("plan-unread", "board-plan", { nodes: [{ id: "p", title: "p", onFailure: "block-for-human", forInputs: ["steer-nope"] }] }),
       );
     });
-    const { runtime, session, start } = await boot(host);
+    const { runtime, session, start } = await boot(host, {}, 8);
     try {
       const { held, collaboration } = await boardFor(runtime, session, [node("a")]);
       boardId = held.ref.id;

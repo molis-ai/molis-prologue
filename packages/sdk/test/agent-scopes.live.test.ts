@@ -1,3 +1,4 @@
+import { CODING_TOOLS } from "../src/index.js";
 import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
@@ -89,7 +90,7 @@ it("without rootRef only what lives on a root is refused before the network: pat
 it("without rootRef the official coding pack still starts: its file tools are unavailable and its own tools stay", async () => {
   const f = await fixture((_body, response) => say(response));
   try {
-    const packed = await f.runtime.sessions.create({ pack: OFFICIAL_CODING_PACK, executors: Object.fromEntries((OFFICIAL_CODING_PACK.tools ?? []).map(tool => [tool.executor, async () => "unused"])) });
+    const packed = await f.runtime.sessions.create({ pack: OFFICIAL_CODING_PACK, tools: Object.values(CODING_TOOLS).map(registration => ({ registration, run: async () => "unused" })) });
     const started = await f.runtime.startAgentRun({ session: packed, start: f.start("packed"), agent: { idempotencyKey: "packed", mode: "build" } });
     expect((await end(started.run)).at(-1)?.type).toBe("completed");
     const offered: string[] = (f.requests[0].tools ?? []).map((one: any) => one.function.name);
@@ -234,9 +235,10 @@ it("two simultaneous granted Sessions retain separate pack executors and effect 
     const pack: ScenarioPack = { id: "builder", permissions: { tools: ["builder.checks"], network: [], paths: [] },
       memory: { scope: "session", write: "deny" }, needs: { hostCapabilities: [] }, roster: [{ role: "builder", skills: [], writes: true }],
       planning: { plannedBy: "builder", planFirst: false }, config: {},
-      tools: [{ executor: "checks", registration: { name: "builder.checks", description: "Run builder checks", parameters: { type: "object", properties: {}, additionalProperties: false }, effectKind: "local_write", timeoutMs: 1000, idempotent: true } }] };
+    };
+    const registration = { name: "builder.checks", description: "Run builder checks", parameters: { type: "object", properties: {}, additionalProperties: false }, effectKind: "local_write", timeoutMs: 1000, idempotent: true } as const;
     const calls: string[] = [];
-    const sessions = await Promise.all(["a", "b"].map(name => f.runtime.sessions.create({ pack, executors: { checks: async () => { calls.push(name); return `checked ${name}`; } } })));
+    const sessions = await Promise.all(["a", "b"].map(name => f.runtime.sessions.create({ pack, tools: [{ registration, run: async () => { calls.push(name); return `checked ${name}`; } }] })));
     const roots = await Promise.all([f.root("a"), f.root("b")]);
     const started = await Promise.all(sessions.map((session, index) => f.runtime.startAgentRun({ session, rootRef: roots[index]!.grant.ref, grants: { toolNames: ["builder.checks"], paths: ["."] }, start: f.start(`plugin${index}`), agent: { idempotencyKey: `plugin${index}`, mode: "build", toolNames: ["builder.checks"] } })));
     const results = await Promise.all(started.map(item => end(item.run)));

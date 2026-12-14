@@ -251,6 +251,8 @@ export function sessionRecovery(input: {
     },
     async close(session: ExactRef<"session">, run: ExactRef<"run">, expectedVersion: number): Promise<SessionRecoveryReport> {
       input.assertReady();
+      session = { ...session };
+      run = { ...run };
       // 版本 `0` 只给读不出、没有版本的那一条（`unreadable` 里报的就是 0）。
       if (run.kind !== "run" || run.revision !== 1 || !Number.isSafeInteger(expectedVersion) || expectedVersion < 0) {
         throw createPrologueError("RUN_NOT_REPLAYABLE", "An exact run reference and inspected version are required.");
@@ -266,10 +268,8 @@ export function sessionRecovery(input: {
           return report(session);
         }
         const before = first.report.runs.find(item => item.ref.id === run.id);
-        // 版本 0 只给读不出的那一条。它既不在 `unreadable` 也不在 `runs`：上一次已删掉，按已清处理，再做一次什么都不变。
-        // 还读得出的那一跑不认 0（它有自己的版本），照实拒。
-        if (expectedVersion === 0) {
-          if (before === undefined) return first.report;
+        // A missing record can still own progress blocks after an interrupted cleanup.
+        if (expectedVersion === 0 && before) {
           throw createPrologueError("RUN_NOT_REPLAYABLE", "An exact run reference and inspected version are required.");
         }
         if (before && (!before.canClose || before.version !== expectedVersion)) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "Recovery is blocked or its inspection is stale; inspect the run again.");

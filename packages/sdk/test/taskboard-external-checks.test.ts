@@ -1,3 +1,4 @@
+type BoardArrangement = Extract<WaitArrangement, { scope: { kind: "board-step" } }>;
 import { describe, expect, it } from "vitest";
 import { createRuntime, type ModelEvent, type PrologueHost, type Run, type Runtime } from "../src/index.js";
 import {
@@ -29,7 +30,7 @@ function checkerWorld(options: { readOnly?: boolean; takes?: (params: JsonValue)
   const asked: CheckRequest[] = [];
   const signals: AbortSignal[] = [];
   const checkers: ConditionCheckers = {
-    describe: (id, version) => (id === "file" && version === "1"
+    describe: (id) => (id === "file"
       ? { readOnly: options.readOnly ?? true, checkParams: options.takes ?? ((params) => (typeof (params as { path?: unknown } | null)?.path === "string" ? undefined : "needs a path")) }
       : undefined),
     check: async (request, signal) => {
@@ -67,9 +68,9 @@ function registryWorld(checkers?: ConditionCheckers, options: { maxParamsChars?:
     },
   });
   const external = (params: JsonValue = { path: "/tmp/ready" }, schedule?: Partial<CheckSchedule>): WaitCondition =>
-    ({ kind: "external", check: { checker: { id: "file", version: "1" }, params, source: { kind: "file", id: "ready" }, ...(schedule === undefined ? {} : { schedule }) } });
-  const arrangement = (on: WaitCondition[], extra: Partial<WaitArrangement> = {}): WaitArrangement => ({
-    scope: { board: "p", node: "step", generation: 1 }, on, mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep",
+    ({ kind: "external", check: { checker: { id: "file" }, params, source: { kind: "file", id: "ready" }, ...(schedule === undefined ? {} : { schedule }) } });
+  const arrangement = (on: WaitCondition[], extra: Partial<BoardArrangement> = {}): BoardArrangement => ({
+    scope: { kind: "board-step" as const, board: "p", node: "step", generation: 1 }, on, mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep",
     deadlineMs: clock + 60_000, autoContinue: true, ...extra,
   });
   return {
@@ -116,7 +117,7 @@ describe("登记外部条件：检查器在、版本对、只读、参数合规�
     const checker = checkerWorld();
     const describe = checker.checkers.describe;
     let calls = 0;
-    const world = registryWorld({ ...checker.checkers, describe: (id, v) => { calls++; return describe(id, v); } });
+    const world = registryWorld({ ...checker.checkers, describe: id => { calls++; return describe(id); } });
     const waits = world.make();
     const request = { session: me, reason: "状态", arrangement: world.arrangement([world.external()]) };
     const external = { ...LIMITS.external, maxParamsChars: 4, maxNoteChars: 0, minFirstMs: 320, maxTimeoutMs: 20 };
@@ -136,13 +137,13 @@ describe("登记外部条件：检查器在、版本对、只读、参数合规�
     } finally { restored.close(); }
   });
 
-  it("没有检查器口、没登记的检查器、版本不对、不是只读、参数不合、参数太长，各自被拒，板上不留一步", async () => {
+  it("没有检查器口、没登记的检查器、带 @ 的另一标识、不是只读、参数不合、参数太长，各自被拒，板上不留一步", async () => {
     const cases: [ConditionCheckers | undefined, WaitCondition, string][] = [];
     const plain = checkerWorld();
     const base = registryWorld();
     cases.push([undefined, base.external(), "WAIT_CONDITION_INVALID"]);
-    cases.push([plain.checkers, { kind: "external", check: { checker: { id: "nope", version: "1" }, params: { path: "x" } } }, "WAIT_CHECKER_UNKNOWN"]);
-    cases.push([plain.checkers, { kind: "external", check: { checker: { id: "file", version: "2" }, params: { path: "x" } } }, "WAIT_CHECKER_UNKNOWN"]);
+    cases.push([plain.checkers, { kind: "external", check: { checker: { id: "nope" }, params: { path: "x" } } }, "WAIT_CHECKER_UNKNOWN"]);
+    cases.push([plain.checkers, { kind: "external", check: { checker: { id: "file@2" }, params: { path: "x" } } }, "WAIT_CHECKER_UNKNOWN"]);
     cases.push([checkerWorld({ readOnly: false }).checkers, base.external(), "WAIT_CONDITION_INVALID"]);
     cases.push([plain.checkers, base.external({ nopath: true }), "WAIT_CONDITION_INVALID"]);
     cases.push([plain.checkers, base.external({ path: "x".repeat(5_000) }), "WAIT_CONDITION_INVALID"]);
@@ -171,7 +172,7 @@ describe("检查的节奏：首查、退避、上限都由 App 夹住；一个�
     }
     expect(due).toEqual([200, 400, 800, 1_000, 1_000]);
     expect(checker.asked.map((one) => one.attempt)).toEqual([1, 2, 3, 4, 5]);
-    expect(checker.asked[0]).toMatchObject({ scope: { board: "p", node: "step", generation: 1 }, wait: { ref: armed.wait.ref, checkGeneration: 1 } });
+    expect(checker.asked[0]).toMatchObject({ scope: { kind: "board-step" as const, board: "p", node: "step", generation: 1 }, wait: { ref: armed.wait.ref, checkGeneration: 1 } });
     expect(waits.get(armed.wait.ref.id)?.state).toBe("waiting");
     waits.close();
   });
@@ -193,7 +194,7 @@ describe("检查的节奏：首查、退避、上限都由 App 夹住；一个�
 });
 
 describe("四态：检查器说了算，出错是 unknown 并写明；被 App 拒绝或一连串 unknown 就停查交人", () => {
-  const lookOnce = async (answers: (CheckerResult | "throw" | "hang")[], extra: Partial<WaitArrangement> = {}) => {
+  const lookOnce = async (answers: (CheckerResult | "throw" | "hang")[], extra: Partial<BoardArrangement> = {}) => {
     const checker = checkerWorld();
     checker.answers.push(...answers);
     const world = registryWorld(checker.checkers);
@@ -254,7 +255,7 @@ describe("四态：检查器说了算，出错是 unknown 并写明；被 App �
       ]);
       const first = await waits.arm({ session: me, reason: "混合", arrangement }, world.at());
       const other = await waits.arm({ session: me, reason: "独立", arrangement: world.arrangement([world.external()], {
-        scope: { board: "p", node: "other", generation: 1 },
+        scope: { kind: "board-step" as const, board: "p", node: "other", generation: 1 },
       }) }, world.at());
       world.tick(100);
       const running = waits.runCheck({ wait: first.wait.ref.id, generation: 1 });
@@ -473,7 +474,7 @@ async function until(what: () => boolean, label: string, ms = 5_000): Promise<vo
 describe("Runtime：检查走自己的一道，等的时候一次模型都不调；App 的队列不收 Runtime 的种类", () => {
   it("模型用 board-wait 等外部条件、让出；检查器几次 pending 期间模型请求增量为 0；满足后恰好一轮接续", async () => {
     const { host, bodies } = countedHost((nth) => [
-      calls("t1", "board-wait", { on: [{ kind: "external", checker: "file@1", params: { path: "/build/ready" } }], reason: "构建产物出来" }),
+      calls("t1", "board-wait", { on: [{ kind: "external", checker: "file", params: { path: "/build/ready" } }], reason: "构建产物出来" }),
       says("waiting for the build"),
       says("the build is ready; going on"),
     ][nth]);
@@ -485,7 +486,7 @@ describe("Runtime：检查走自己的一道，等的时候一次模型都不调
       rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
       config: { waits: { external: { minFirstMs: 20, maxIntervalMs: 40 } } },
       conditionCheckers: {
-        describe: (id, version) => (id === "file" && version === "1" ? { readOnly: true, checkParams: () => undefined } : undefined),
+        describe: (id) => (id === "file" ? { readOnly: true, checkParams: () => undefined } : undefined),
         check: async () => { looks.push(ready ? "ready" : "not yet"); return ready ? { status: "satisfied" } : { status: "pending" }; },
       },
       collaborationHost: {
@@ -536,11 +537,11 @@ describe("Runtime：检查走自己的一道，等的时候一次模型都不调
 describe("检查器说出参数形状：board-wait 照它写类型，登记时先按它核", () => {
   /** Two checkers that each say what they take, as an App lists them. */
   const shaped = (looked: string[]): ConditionCheckers => ({
-    list: () => [{ id: "file", version: "1" }, { id: "job", version: "2" }],
-    describe: (id, version) => id === "file" && version === "1"
+    list: () => [{ id: "file" }, { id: "job" }],
+    describe: (id) => id === "file"
       ? { readOnly: true, params: { type: "object", properties: { path: { type: "string" }, non_empty: { type: "boolean" } }, required: ["path"], additionalProperties: false },
         checkParams: () => { looked.push("file"); return undefined; } }
-      : id === "job" && version === "2"
+      : id === "job"
         ? { readOnly: true, params: { type: "object", properties: { status: { type: "array", items: { type: "string" } } }, required: ["status"], additionalProperties: false },
           checkParams: () => { looked.push("job"); return undefined; } }
         : undefined,
@@ -563,14 +564,14 @@ describe("检查器说出参数形状：board-wait 照它写类型，登记时�
   const paramsOf = (body: string) => (JSON.parse(body) as { tools: { function: { name: string; parameters: { properties: { on: { items: { properties: { params: Record<string, unknown> } } } } } } }[] })
     .tools.find((one) => one.function.name === "board-wait")?.function.parameters.properties.on.items.properties.params;
 
-  it("board-wait 的 params 是各检查器的 schema，一项一个、标题写 id@version；都是对象时外层也写 object", async () => {
+  it("board-wait 的 params 是各检查器的 schema，一项一个、标题写完整 id；都是对象时外层也写 object", async () => {
     const { host, bodies } = countedHost((nth) => [says("nothing to wait for")][nth]);
     const runtime = await open(host, shaped([]));
     try {
       expect((await step(runtime)).type).toBe("completed");
       const params = paramsOf(bodies[0]!);
       expect(params?.["type"]).toBe("object");
-      expect((params?.["anyOf"] as { title: string }[]).map((one) => one.title)).toEqual(["file@1", "job@2"]);
+      expect((params?.["anyOf"] as { title: string }[]).map((one) => one.title)).toEqual(["file", "job"]);
       expect((params?.["anyOf"] as Array<{ properties?: Record<string, unknown> }>)[1]?.properties?.status).toEqual({
         type: "array",
         items: { type: "string" },
@@ -583,7 +584,7 @@ describe("检查器说出参数形状：board-wait 照它写类型，登记时�
   it("不合 schema 的参数在登记时就被拒、说出哪一项，检查器自己的规则不看，也不等；合了才轮到它", async () => {
     const looked: string[] = [];
     const { host, bodies } = countedHost((nth) => [
-      calls("t1", "board-wait", { on: [{ kind: "external", checker: "job@2", params: { status: { item: "done" } } }], reason: "等作业" }),
+      calls("t1", "board-wait", { on: [{ kind: "external", checker: "job", params: { status: { item: "done" } } }], reason: "等作业" }),
       says("refused; stopping"),
     ][nth]);
     const runtime = await open(host, shaped(looked));
@@ -609,8 +610,8 @@ describe("检查器说出参数形状：board-wait 照它写类型，登记时�
     }
     const odd = shaped([]);
     const counted = countedHost((nth) => [says("nothing to wait for")][nth]);
-    const lenient = await open(counted.host, { ...odd, describe: (id, version) => {
-      const one = odd.describe(id, version);
+    const lenient = await open(counted.host, { ...odd, describe: (id) => {
+      const one = odd.describe(id);
       return one && { ...one, params: { type: "string", pattern: "^/" } };
     } });
     try {
@@ -630,8 +631,8 @@ describe("检查器参数和工具参数同一条白名单：闭合 schema 只�
     ] as const) {
       const checker = checkerWorld();
       const describe = checker.checkers.describe;
-      const checkers: ConditionCheckers = { ...checker.checkers, describe: (id, version) => {
-        const one = describe(id, version);
+      const checkers: ConditionCheckers = { ...checker.checkers, describe: (id) => {
+        const one = describe(id);
         return one && { ...one, params: { type: "object", properties: { path: { type: "string" } }, ...(additionalProperties === undefined ? {} : { additionalProperties }) } };
       } };
       const world = registryWorld(checkers);

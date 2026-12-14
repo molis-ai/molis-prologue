@@ -14,7 +14,7 @@ import { admitGrantTools } from "./agent-run-recipe.js";
 import { freezeSessionPackBinding } from "../../scenario-pack/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { assertAssembled, assertSlotReady } from "../../runtime/core/index.js";
-import { mergeDynamicTools, overlayFrozenToolCatalog } from "../../tool/core/index.js";
+import { mergeDynamicTools, assertDynamicNames } from "../../tool/core/index.js";
 import type { AgentLaunch } from "./agent-run-launch.js";
 import { freezeQueuedChoice } from "../../agent/core/index.js";
 import { checkCollaboration, freezeCollaboration } from "../../orchestration/core/index.js";
@@ -64,7 +64,7 @@ export function admitAgentStart(
   | "collaboration"
   | "grants"
   | "installed"
-  | "dynamicTools"
+  | "dynamicTools" | "sessionTools"
   | "runSystemTools"
 > {
   const {
@@ -157,11 +157,12 @@ export function admitAgentStart(
   }
 
   const installed = freezeSessionPackBinding(sessionPacks.get(session.ref.id));
-  const dynamicTools = mergeDynamicTools(sessionDynamicTools.get(session.ref.id), startInput.tools);
-  if (dynamicTools.length > 0) overlayFrozenToolCatalog(tools.freeze(), dynamicTools.map((one) => one.registration));
+  const sessionTools = sessionDynamicTools.get(session.ref.id) ?? [];
+  const dynamicTools = mergeDynamicTools(sessionTools, startInput.tools);
+  if (dynamicTools.length > 0) assertDynamicNames(tools.freeze(), dynamicTools.map((one) => one.registration));
 
   const runSystemTools = applyToolReadiness(applyRootReadiness(systemTools, rootRef), { images, webSearch, speech });
-  return { rootRef, session, start: structuredClone(start), agent, runTool, beforeCompaction, runCompactor, input_context, history, readOpening, queuedChoice, subagentOptions, collaboration, grants: admitGrantTools(grants, tools, dynamicTools), installed, dynamicTools, runSystemTools };
+  return { rootRef, session, start: structuredClone(start), agent, runTool, beforeCompaction, runCompactor, input_context, history, readOpening, queuedChoice, subagentOptions, collaboration, grants: admitGrantTools(grants, tools, dynamicTools), installed, sessionTools, dynamicTools, runSystemTools };
 }
 
 /** History mode, caller-original access and the new task are one admission decision. */

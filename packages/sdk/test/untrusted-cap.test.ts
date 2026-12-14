@@ -49,7 +49,7 @@ async function longInjection(config?: { readonly context: { readonly maxUntruste
   cleanup.push(() => runtime.shutdown());
   const credentialRef = (await runtime.credentials.write({ label: "test", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
   const session = mutation?.packed ? await runtime.sessions.create({
-    pack: { ...OFFICIAL_CODING_PACK, needs: { hostCapabilities: [] }, tools: [], config: {} },
+    pack: { ...OFFICIAL_CODING_PACK, needs: { hostCapabilities: [] }, config: {} },
   }) : undefined;
   const target = await bound(runtime, session), from = await runtime.sessions.create();
   const letter = `Long notice ${"y".repeat(15_000 - 12)}`;

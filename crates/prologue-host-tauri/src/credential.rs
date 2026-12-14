@@ -11,6 +11,7 @@
 //! 装配（`init*`）只用产品名，测试名只经 `testing` 和单元测试用。
 
 use sha2::{Digest, Sha256};
+use std::path::Path;
 use std::sync::Mutex;
 
 use uuid::Uuid;
@@ -61,7 +62,7 @@ pub mod test_keychain {
         secret: Vec<u8>,
         lock: &Mutex<()>,
     ) -> Result<CredentialSnapshot, HostError> {
-        super::credential_write(super::TEST_SERVICE, label, secret, lock)
+        super::credential_write(super::TEST_SERVICE, label, secret, lock, None)
     }
 
     pub fn credential_replace(
@@ -87,11 +88,76 @@ pub mod test_keychain {
     }
 }
 
+// 索引只登记本 Host 生成的随机 id。标签与版本始终以钥匙串内的同一份值为准。
+fn index_error() -> HostError {
+    HostError::new("STORAGE_UNAVAILABLE", "Credential metadata is unavailable.")
+}
+
+fn open_index(path: &Path) -> Result<rusqlite::Connection, HostError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|_| index_error())?;
+    }
+    let db = rusqlite::Connection::open(path).map_err(|_| index_error())?;
+    db.execute_batch("CREATE TABLE IF NOT EXISTS credentials (service TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY(service, id))")
+        .map_err(|_| index_error())?;
+    Ok(db)
+}
+
+pub(crate) fn forget(path: &Path, service: &str, id: &str) -> Result<(), HostError> {
+    open_index(path)?
+        .execute(
+            "DELETE FROM credentials WHERE service = ? AND id = ?",
+            [service, id],
+        )
+        .map_err(|_| index_error())?;
+    Ok(())
+}
+
+pub(crate) fn credential_list(
+    path: &Path,
+    service: &str,
+    lock: &Mutex<()>,
+) -> Result<Vec<CredentialSnapshot>, HostError> {
+    let _serial = lock.lock().map_err(|_| index_error())?;
+    let db = open_index(path)?;
+    let mut query = db
+        .prepare("SELECT id FROM credentials WHERE service = ? ORDER BY rowid")
+        .map_err(|_| index_error())?;
+    let ids = query
+        .query_map([service], |row| row.get::<_, String>(0))
+        .map_err(|_| index_error())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| index_error())?;
+    let mut snapshots = Vec::with_capacity(ids.len());
+    for id in ids {
+        let entry = keyring::Entry::new(service, &id).map_err(|_| index_error())?;
+        let stored = match entry.get_password() {
+            Ok(raw) => Zeroizing::new(raw),
+            // 已删除或登记后写入中断。不能在枚举时清理，另一个实例可能仍在写入。
+            Err(keyring::Error::NoEntry) => continue,
+            Err(_) => return Err(index_error()),
+        };
+        let item = decode_secret(&stored).ok_or_else(index_error)?;
+        snapshots.push(CredentialSnapshot {
+            credential_ref: ExactRef {
+                kind: "credential".into(),
+                id,
+                revision: 1,
+            },
+            label: item.label,
+            version: item.version,
+            state: "ready".into(),
+        });
+    }
+    Ok(snapshots)
+}
+
 pub(crate) fn credential_write(
     service: &str,
     label: String,
     secret: impl Into<Zeroizing<Vec<u8>>>,
     lock: &Mutex<()>,
+    index: Option<&Path>,
 ) -> Result<CredentialSnapshot, HostError> {
     // 入口即交由 Zeroizing 托管：无论参数校验失败、锁中毒还是写钥匙串失败，离开作用域都自动清零。
     let secret = secret.into();
@@ -127,6 +193,15 @@ pub(crate) fn credential_write(
         ));
     }
 
+    // 先登记，写入成功后即使进程在回执前中断也找得到。登记失败不写秘密。
+    if let Some(path) = index {
+        open_index(path)?
+            .execute(
+                "INSERT INTO credentials(service, id) VALUES (?, ?)",
+                [service, &id],
+            )
+            .map_err(|_| index_error())?;
+    }
     store(&entry, 1, &label, key)?;
     Ok(CredentialSnapshot {
         credential_ref: ExactRef {
@@ -400,6 +475,7 @@ mod tests {
             "inspect".to_string(),
             b"sk-inspect".to_vec(),
             &lock,
+            None,
         )
         .expect("真实钥匙串写入");
         let _written = Planted(written.credential_ref.id.clone());

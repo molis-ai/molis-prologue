@@ -10,12 +10,9 @@ import { assertReady } from "./runtime-support.js";
 import {
   type McpPromptSpec,
   type McpSnapshot,
-  type McpToolSpec,
-  clampListPages,
+  listToolsOn,
   combineMcpSignals,
   listDeclared,
-  listToolsRequest,
-  readToolList,
   readMcpPrompt,
   readMcpResource,
   toolRegistrationsFrom,
@@ -43,6 +40,7 @@ export async function runtimeConnectMcp(
   if (mcpShutdown.signal.aborted) {
     throw createPrologueError("RUNTIME_NOT_READY", "Runtime is not ready.");
   }
+  if (signal?.aborted) throw createPrologueError("CANCELLED", "MCP connection was cancelled before starting.");
   const current = mcp.list().find((one) => one.ref.id === ref.id);
   if (current?.health === "connected") {
     mcp.disconnect(ref);
@@ -72,7 +70,7 @@ export async function runtimeConnectMcp(
           ? await openMcpStdio({
               port: {
                 openInteractive: (request) =>
-                  input.host.openInteractive({ ...request, rootRef: transport.rootRef }),
+                  input.host.openInteractive(request),
                 writeInteractive: (held) => input.host.writeInteractive(held),
                 readInteractive: (held) =>
                   input.host.readInteractive({
@@ -93,10 +91,7 @@ export async function runtimeConnectMcp(
               },
               ...(combined === undefined ? {} : { signal: combined }),
               /*
-               * 对方反过来问人的那条路。**只有 stdio 有**：HTTP 那一侧是
-               * 「发一次、读一段回来」，没有一条能把答复送回去的路，硬接
-               * 只能假装答过——所以那一支在类型上就没有这个字段。
-               *
+               * stdio 和 HTTP 都可转交对方的问题。
                * 没给就不给：这一层会明着回一句拒绝，而不是沉默——对方那
                * 一笔在等回答，不答它会一直等到自己超时。
                */
@@ -125,21 +120,12 @@ export async function runtimeConnectMcp(
           "That MCP handshake finished after the connection was revoked.",
         );
       }
-      return {
-        protocolMajor: connection.protocolMajor,
-        tools: session.tools,
-        /*
-         * 资源和提示**按对方声明的列出来**。
-         *
-         * 三个控制面分开报，App 才说得清这个服务能干什么；拿不到
-         * 名字就无从去读——`readMcpResource` 通不通是另一回事。
-         * 判据是 `capabilities` 里有没有那个键，只有 `listDeclared`
-         * 那一份，两条管子和两个握手包装共用它。
-         */
-        ...(await listDeclared({ session, capabilities: session.capabilities })),
-      };
-    });
-    if (!mcpLifecycle.bind(ref.id, attempt.epoch)) {
+      const declared = await listDeclared({
+        session, capabilities: session.capabilities, ...(combined && { control: { signal: combined } }),
+      });
+      return { protocolMajor: connection.protocolMajor, tools: session.tools, ...declared };
+    }, combined);
+    if (combined?.aborted || !mcpLifecycle.bind(ref.id, attempt.epoch)) {
       mcp.disconnect(ref);
       throw createPrologueError(
         "MCP_NOT_CONNECTED",
@@ -164,7 +150,6 @@ export async function runtimeRefreshMcp(
   assertReady(cells);
   const session = liveMcp(ref.id);
   const combined = combineMcpSignals(signal, mcpShutdown.signal);
-  const control = combined ? { signal: combined } : undefined;
   const current = (): void => {
     if (combined?.aborted) throw createPrologueError("CANCELLED", "That MCP discovery was cancelled; no snapshot was kept.");
     if (registeredMcp(ref).health !== "connected" || liveMcp(ref.id) !== session) {
@@ -172,32 +157,18 @@ export async function runtimeRefreshMcp(
     }
   };
   current();
-  return mcp.connect(ref, async (connection) => {
-    const tools: McpToolSpec[] = [];
-    if (session.capabilities.tools) {
-      const maxPages = clampListPages((session as { readonly maxListPages?: number }).maxListPages);
-      const seenCursors = new Set<string>();
-      let cursor: string | undefined;
-      for (let page = 0; page < maxPages; page += 1) {
-        current();
-        const one = readToolList(
-          await session.request((id) => listToolsRequest(id, cursor), control),
-          session.trustReadOnlyHint === true,
-        );
-        tools.push(...one.tools);
-        if (one.nextCursor === undefined || seenCursors.has(one.nextCursor)) break;
-        seenCursors.add(one.nextCursor);
-        cursor = one.nextCursor;
-      }
-    }
+  return mcp.connect(ref, async (connection, discovery) => {
+    const control = discovery ? { signal: discovery } : undefined;
+    const reader = {
+      ...(session.maxListPages !== undefined && { maxListPages: session.maxListPages }),
+      request: (...args: Parameters<typeof session.request>) => { current(); return session.request(...args); },
+    };
+    const listed = await listToolsOn(reader, session.capabilities, session.trustReadOnlyHint === true, control);
+    const declared = await listDeclared({ session: { ...reader, ...listed }, capabilities: session.capabilities,
+      ...(control && { control }) });
     current();
-    const declared = await listDeclared({
-      session: { request: (build) => { current(); return session.request(build, control); } },
-      capabilities: session.capabilities,
-    });
-    current();
-    return { protocolMajor: connection.protocolMajor, tools: Object.freeze(tools), ...declared };
-  });
+    return { protocolMajor: connection.protocolMajor, tools: listed.tools, ...declared };
+  }, combined);
 }
 
 export async function runtimeReadMcpResource(

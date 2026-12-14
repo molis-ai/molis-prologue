@@ -24,7 +24,7 @@ async function rig(options: { driver?: UiSurface; ask?: boolean; host?: ReturnTy
   const host = options.host ?? createMemoryHost(), driver = options.driver ?? surface();
   const runtime = await openForInspection({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" },
     rules: [{ source: "user", effect: "allow", match: { what: "surface", action: "observe" } },
-      ...(["pointer", "app", "text", "key"] as const).map(action => ({ source: "user" as const, effect: options.ask ? "ask" as const : "allow" as const, match: { what: "surface" as const, action } }))],
+      ...(["navigate", "pointer", "app", "text", "key"] as const).map(action => ({ source: "user" as const, effect: options.ask ? "ask" as const : "allow" as const, match: { what: "surface" as const, action } }))],
     ...(options.redact ? { surfaces: { redactScreenshot: options.redact } } : {}),
   });
   shutdowns.push(() => runtime.shutdown());
@@ -469,4 +469,21 @@ describe("UID-06/08: approval tails respect the original shutdown boundary", () 
     expect(kit.control.reviewTarget(records[0]!.ref)).toBeUndefined();
     await expect(kit.control.perform({ effectRef: records[0]!.ref, nowMs: 2 })).rejects.toMatchObject({ code: "UI_ACTION_INVALID" });
   });
+});
+
+it("同一观察的不同翻页目标有独立动作，相同目标复用且回执不含查询与片段", async () => {
+  const urls: string[] = [];
+  const kit = await rig({ driver: surface({ async perform(action, expected) {
+    expected.assertCurrent();
+    if (action.what === "navigate") urls.push(action.url);
+  } }) });
+  const observed = await kit.observe();
+  const prepare = (suffix: string) => kit.control.prepare({ observationRef: observed.ref, now: kit.now, nowMs: 1,
+    action: { what: "navigate", url: "https://example.com/orders" + suffix } });
+  const one = await prepare("?page=1"), two = await prepare("?page=2"), section = await prepare("?page=2#line");
+  expect(new Set([one, two, section].map(p => p.effect.ref.id)).size).toBe(3);
+  expect((await prepare("?page=2")).effect.ref).toEqual(two.effect.ref);
+  expect(JSON.stringify(section.effect)).not.toMatch(/page=|#line/);
+  await kit.control.perform({ effectRef: two.effect.ref, nowMs: 2 });
+  expect(urls).toEqual(["https://example.com/orders?page=2"]);
 });

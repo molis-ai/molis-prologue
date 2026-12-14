@@ -7,6 +7,7 @@
  * 许可签发的那一刻就抓住钥匙的值：之后的替换或删除影响不到这一次，飞行中的请求不会中途换钥匙。
  */
 
+import { awaitDispatchGuard } from "./node-dispatch-guard.js";
 import type { OutboundTransport } from "./node-outbound.js";
 import {
   createPrologueError,
@@ -18,6 +19,7 @@ import {
   assertResolvedAddressesArePublic,
   CHANNELS_NEEDING_CREDENTIAL,
   channelAllowance,
+  checkedScheme,
   checkNetworkTarget,
   checkRedirectTarget,
   isNamedHost,
@@ -285,17 +287,6 @@ function dispatchDenied(error: unknown): PrologueError {
   return createPrologueError("EFFECT_NOT_AUTHORIZED", `The App refused this network dispatch before sending: ${mapped.safeMessage}`);
 }
 
-async function awaitDispatchGuard<T>(run: () => T | Promise<T>, signal: AbortSignal): Promise<T> {
-  signal.throwIfAborted();
-  const work = run();
-  let abort: (() => void) | undefined;
-  let result: T;
-  try { result = await Promise.race([work, new Promise<never>((_resolve, reject) => { abort = () => reject(signal.reason); signal.addEventListener("abort", abort, { once: true }); })]); }
-  finally { if (abort) signal.removeEventListener("abort", abort); }
-  signal.throwIfAborted();
-  return result;
-}
-
 /** All asynchronous App guards finish before the same-send synchronous authorization fence. */
 async function authorizeDispatch(options: NetworkDispatchOptions, channel: string,
   beforeDispatch: Parameters<ModelNetworkPort["executeModelNetwork"]>[0]["beforeDispatch"], signal: AbortSignal) {
@@ -366,7 +357,7 @@ function imageRedirectTarget(
 /** Host-only request headers: the caller's content type and this permit's authentication value. */
 function requestHeaders(
   extraHeaders: Readonly<Record<string, string>>,
-  authScheme: string,
+  authScheme: ModelNetworkPrepareInput["authScheme"],
   secret: string,
   omitDefaultContentType: boolean,
 ): Headers {
@@ -387,7 +378,10 @@ function requestHeaders(
   if (!headers.has("content-type") && !omitDefaultContentType) {
     headers.set("content-type", "application/json");
   }
-  if (authScheme === "x-api-key") {
+  if (typeof authScheme !== "string") {
+    try { headers.set(authScheme.mcpHeader, secret); }
+    catch { throw createPrologueError("MODEL_NETWORK_FAILED", "Invalid MCP credential value."); }
+  } else if (authScheme === "x-api-key") {
     headers.set("x-api-key", secret);
   } else if (authScheme === "x-goog-api-key") {
     headers.set("x-goog-api-key", secret);
@@ -436,6 +430,7 @@ export class NodeNetwork {
   }
 
   async prepare(input: ModelNetworkPrepareInput): Promise<ModelNetworkHandle> {
+    const authScheme = checkedScheme(input);
     sweepExpiredPermits(this.useTokens, this.calls, this.deps.clock().monotonicMs);
     if (!isChannelAllowed(this.allowance, input.channel)) {
       throw createPrologueError(
@@ -484,6 +479,7 @@ export class NodeNetwork {
      * 把它算进必须带钥匙那一类**，而新通道该不该带钥匙是要当场想清楚
      * 的事，不该由一个否定式替它决定。
      */
+    let secret = "";
     if (input.credentialRef === undefined) {
       if (CHANNELS_NEEDING_CREDENTIAL.includes(input.channel) && !(input.authScheme === "none" && (download || localNoAuth || lanNoAuth))) {
         throw createPrologueError(
@@ -492,11 +488,12 @@ export class NodeNetwork {
         );
       }
     } else {
-      const held = this.deps.credentials.get(input.credentialRef.id);
+      const held = await this.deps.credentials.get(input.credentialRef.id);
       if (held === undefined) {
         throw createPrologueError("MODEL_NETWORK_FAILED", "Unknown credential.");
       }
       // HS-20：MCP 凭据与模型凭据分槽，严禁跨通道互用。
+      secret = held.secret;
       const mcpCred = isMcpCredentialLabel(held.label);
       if (input.channel === "mcp" && !mcpCred) {
         throw createPrologueError(
@@ -518,10 +515,7 @@ export class NodeNetwork {
       credentialId: input.credentialRef?.id ?? "",
       // 值在这一刻抓住，之后的替换或删除都影响不到这一次。
       // 没钥匙的那一次是空串——下面派出时它走 `none`，一个头也不加。
-      secret:
-        input.credentialRef === undefined
-          ? ""
-          : (this.deps.credentials.get(input.credentialRef.id) as { secret: string }).secret,
+      secret,
       expiresAtMs: this.deps.clock().monotonicMs + USE_TOKEN_TTL_MS,
     });
     const id = `call-${this.nextCall++}`;
@@ -534,7 +528,7 @@ export class NodeNetwork {
       timeoutMs: input.timeoutMs,
       connectTimeoutMs: input.connectTimeoutMs ?? input.timeoutMs,
       idleTimeoutMs: input.idleTimeoutMs ?? input.timeoutMs,
-      authScheme: input.authScheme,
+      authScheme,
       extraHeaders: { ...(input.extraHeaders ?? {}) },
       method,
       ...(addressPolicy === undefined ? {} : { addressPolicy }),
@@ -668,6 +662,7 @@ export class NodeNetwork {
         response = await this.deps.outbound
           .send(target.url, {
             method: record.method,
+            authenticated: record.authScheme !== "none",
             headers,
             ...(record.method === "GET" ? {} : { body }),
             ...(resolvedAddresses === undefined ? {} : { resolvedAddresses }),

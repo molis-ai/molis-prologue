@@ -741,3 +741,22 @@ describe("读不进对账（R4-06 追加）", () => {
     }
   });
 });
+
+it("holds only related writes for an App operation identified by Run alone", async () => {
+  const { runtime, now } = await ready();
+  const chain = effectOwner(runtime);
+  const start = (run: string, key: string) => chain.prepare({ ...propose(key), origin: { run } }, now);
+  let writes = 0;
+  const apply = { recheck: () => true, run: async () => { writes++; } };
+  try {
+    const first = await start("one", "first");
+    await expect(chain.dispatch(first.ref, { recheck: () => true, run: async () => { throw uncertain(); } })).rejects.toBeDefined();
+    const next = await start("one", "next");
+    await expect(chain.dispatch(next.ref, apply)).rejects.toMatchObject({ code: "EFFECT_PAUSED_FOR_RECONCILE" });
+    expect(writes).toBe(0);
+    await chain.dispatch((await start("other", "separate")).ref, apply);
+    await runtime.effects.reconcile(first.ref, { kind: "known-not-happened", why: "verified" });
+    await chain.dispatch((await start("one", "next")).ref, apply);
+    expect(writes).toBe(2);
+  } finally { await runtime.shutdown(); }
+});

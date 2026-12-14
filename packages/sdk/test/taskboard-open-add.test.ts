@@ -266,7 +266,7 @@ describe("每格单独一行（T5）", () => {
   it("别的形状（整板一行的旧格式，有键没键都一样）读回来时不认、不迁移，那一行删掉", async () => {
     const disk = memoryRows();
     for (const [id, key] of [["old", undefined], ["keyed", "keyed"]] as const) {
-      disk.rows.set(id, { at: 1, version: 1, value: { id, version: 3, nodes: [], ...(key === undefined ? {} : { key }) } as unknown as StoredBoardRow });
+      disk.rows.set(id, { at: 1, value: { id, version: 3, nodes: [], ...(key === undefined ? {} : { key }) } as unknown as StoredBoardRow });
     }
     const boards = createRunBoard(() => "new", disk.store);
     await boards.hydrate();
@@ -302,8 +302,8 @@ describe("每格单独一行（T5）", () => {
     const boards = createRunBoard(() => "b1", disk.store);
     const board = await opened(boards, [step("a")]);
     const cell = disk.rows.get("b1.1")!;
-    disk.rows.set("b1.9", { at: 1, version: 1, value: { ...(cell.value as StoredBoardCell), cell: 9 } });
-    disk.rows.set("gone.1", { at: 1, version: 1, value: { ...(cell.value as StoredBoardCell), board: "gone" } });
+    disk.rows.set("b1.9", { at: 1, value: { ...(cell.value as StoredBoardCell), cell: 9 } });
+    disk.rows.set("gone.1", { at: 1, value: { ...(cell.value as StoredBoardCell), board: "gone" } });
     const reread = createRunBoard(() => "unused", disk.store);
     await reread.hydrate();
     expect(reread.get(board.ref)).toEqual(board);

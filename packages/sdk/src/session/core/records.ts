@@ -1,4 +1,5 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import type { SessionPage, SessionSummary, SessionDeps } from "./session.js";
+import { createPrologueError, isWireIdentifier, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { decodeMetadata, encodeMetadata, isPlainRecord, isStringArray, type StorageRecord } from "../../host/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
 import { isStoredObjective, type StoredObjective } from "./objective.js";
@@ -64,6 +65,7 @@ export interface ParkedStep {
 export interface Persisted {
   /** A handoff is linear. Both links are written in the same Host transaction. */
   readonly sessionSuccessor?: { readonly id: string; readonly request: string };
+  readonly lastArchive?: number;
   readonly handoffPredecessor?: string;
   readonly state: "active" | "archived" | "purged";
   /** 这条 Session 上已终态的 Run，按发生顺序。分叉锚点按它选。 */
@@ -148,6 +150,7 @@ const isMeta = (value: unknown): boolean =>
 export function isPersisted(value: unknown): value is Persisted {
   return (
     isPlainRecord(value) &&
+    (value.lastArchive === undefined || (typeof value.lastArchive === "number" && Number.isSafeInteger(value.lastArchive) && value.lastArchive > 0)) &&
     (value.state === "active" || value.state === "archived" || value.state === "purged") &&
     (value.handoffPredecessor === undefined || typeof value.handoffPredecessor === "string") &&
     (value.sessionSuccessor === undefined || (value.state === "archived" && isPlainRecord(value.sessionSuccessor) &&
@@ -167,6 +170,56 @@ export function isPersisted(value: unknown): value is Persisted {
  */
 export function readPersisted(record: StorageRecord | undefined): Persisted | undefined {
   return record === undefined ? undefined : decodeMetadata(record, isPersisted, "session");
+}
+
+/** One projection from the directory page. Opening each Session would fetch the same metadata again. */
+export async function listSessions(deps: Pick<SessionDeps, "store" | "lifecycle">, query: {
+  readonly limit?: number;
+  readonly cursor?: string;
+  readonly tags?: readonly string[];
+  readonly favorite?: boolean;
+}): Promise<SessionPage> {
+  const { favorite, limit = 50 } = query;
+  const want = Math.floor(limit);
+  const sessions: SessionSummary[] = [];
+  let cursor = query.cursor;
+  if (!(want > 0)) return { sessions, cursor };
+  const requested = [...new Set(query.tags)];
+  const read = deps.lifecycle.directoryRead();
+  try {
+    const filtered = requested.length > 0 || favorite !== undefined;
+    let width: number | undefined = want;
+    do {
+      const page = await deps.store.list({
+        kind: SESSION_KIND, ...(width === undefined ? {} : { limit: width }), ...(cursor !== undefined && { cursor }),
+      });
+      const start = sessions.length;
+      let through = 0;
+      for (const [index, { id, tombstoned, metadata }] of page.records.entries()) {
+        if (tombstoned || !isWireIdentifier(id) || !isPersisted(metadata) || metadata.state === "purged" || !read.current(id)) continue;
+        const tags = metadata.meta?.tags ?? [], starred = metadata.meta?.favorite ?? false;
+        if (favorite !== undefined && favorite !== starred) continue;
+        if (requested.length === 1 && !tags.includes(requested[0]!)) continue;
+        if (requested.length > 1) {
+          const present = new Set(tags);
+          if (!requested.every(tag => present.has(tag))) continue;
+        }
+        sessions.push({ ref: mintRef("session", id), state: metadata.state, runs: metadata.runs?.length ?? 0,
+          tags: [...tags], favorite: starred, title: metadata.meta?.title });
+        if (sessions.length === want) through = index + 1;
+        if (sessions.length > want) break;
+      }
+      // Host cursors are opaque. Narrow the read before crossing a page boundary with more matches.
+      if (sessions.length > want) {
+        sessions.length = start;
+        width = through;
+        continue;
+      }
+      cursor = page.cursor;
+      width = sessions.length === start ? undefined : want - sessions.length;
+    } while (cursor !== undefined && sessions.length < want && filtered);
+    return { sessions: sessions.filter(one => read.current(one.ref.id)), cursor };
+  } finally { read.close(); }
 }
 
 /** 这条会话记着的场景包身份。没记、记坏了都是 `undefined`。 */
@@ -205,11 +258,15 @@ export async function recordSessionPack(store: ScopedStorage, sessionId: string,
 }
 
 /** Internal canonical lifecycle projection; ordinary open still hides permanently ended Sessions. */
-export async function readSessionState(store: Pick<ScopedStorage, "get">, ref: ExactRef<"session">, forEffect = false): Promise<Persisted["state"] | undefined> {
+export async function readSessionLifetime(store: Pick<ScopedStorage, "get">, ref: ExactRef<"session">, forEffect = false) {
   const record = await store.get({ kind: SESSION_KIND, id: ref.id });
   const persisted = readPersisted(record);
-  if (forEffect && persisted?.sessionSuccessor) return undefined;
-  return record?.tombstoned ? "purged" : persisted?.state;
+  if (!persisted || (forEffect && persisted.sessionSuccessor)) return undefined;
+  return { state: record?.tombstoned ? "purged" as const : persisted.state, lastArchive: persisted.lastArchive ?? 0 };
+}
+
+export async function readSessionState(store: Pick<ScopedStorage, "get">, ref: ExactRef<"session">, forEffect = false): Promise<Persisted["state"] | undefined> {
+  return (await readSessionLifetime(store, ref, forEffect))?.state;
 }
 
 export function secureBodyFor(id: string): Uint8Array {
@@ -282,11 +339,21 @@ export async function writeEntries(
   entries: readonly SessionEntry[],
   expectedVersion: number | undefined,
 ): Promise<void> {
-  await store.commit({
+  await store.commit(entriesWrite(sessionId, entries, expectedVersion));
+}
+
+export function entriesWrite(sessionId: string, entries: readonly SessionEntry[], expectedVersion = 0) {
+  return {
     kind: ENTRIES_KIND,
     id: sessionId,
-    expectedVersion: expectedVersion ?? 0,
+    expectedVersion,
     metadata: { sessionId, count: entries.length },
     secureBody: new TextEncoder().encode(JSON.stringify(entries)),
-  });
+  };
+}
+
+/** Pin the Session read by the input owner without mutating the Session itself. */
+export function compareSession(owner: StorageRecord) {
+  return { kind: SESSION_KIND, id: owner.id, expectedVersion: owner.version, batchAction: "compare" as const,
+    metadata: owner.metadata, secureBody: secureBodyFor(owner.id) };
 }

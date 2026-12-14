@@ -82,7 +82,6 @@ export {
 } from "./plugin/api/index.js";
 export {
   OFFICIAL_RESEARCH_PACK,
-  resolvePackConfig,
 } from "./scenario-pack/api/index.js";
 export {
   EXPORT_FORMAT_VERSION,

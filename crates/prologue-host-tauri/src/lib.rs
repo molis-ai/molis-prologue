@@ -1,9 +1,13 @@
 //! 桌面 Host：握手、钥匙串写密钥、OpenAI-compatible HTTP 流。
 
+mod command_isolation;
+mod intake;
 mod lease;
+mod log;
 mod mutation;
 mod processes;
 mod sandbox;
+mod watch;
 
 #[cfg(feature = "testing")]
 #[doc(hidden)]
@@ -48,6 +52,16 @@ pub mod testing {
         crate::credential::scoped_service(crate::credential::TEST_SERVICE, app_identifier)
     }
 
+    /// Remove only the test application's storage key.
+    pub fn cleanup_test_storage(app_identifier: &str) {
+        crate::storage::Storage::open_scoped(
+            std::path::PathBuf::new(),
+            storage_service_for_app(app_identifier),
+            crate::storage::scoped_key_id(app_identifier),
+        )
+        .forget_key();
+    }
+
     pub fn storage_service_for_app(app_identifier: &str) -> String {
         crate::storage::scoped_service(crate::storage::TEST_SERVICE, app_identifier)
     }
@@ -58,7 +72,7 @@ pub mod testing {
         secret: Vec<u8>,
         lock: &std::sync::Mutex<()>,
     ) -> Result<crate::CredentialSnapshot, crate::HostError> {
-        crate::credential::credential_write(service, label, secret, lock)
+        crate::credential::credential_write(service, label, secret, lock, None)
     }
 
     pub fn credential_delete_in_service(
@@ -116,10 +130,12 @@ impl Keychain {
     };
 }
 
+mod command_network;
 mod credential;
 mod dispatch;
 mod network_calls;
 mod network_guard;
+mod outbound;
 mod storage;
 
 use std::collections::HashMap;
@@ -128,14 +144,13 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use prologue_host_contract::{
-    AppIdentity, CertificateTrust, ClockReading, CredentialDestruction, CredentialSnapshot,
-    EgressProxy, EnterpriseNetworkDeclaration, ExactRef, HandshakeReceipt, HostCapabilityManifest,
-    HostCapabilityState, HostCapabilityTable, HostError, HostErrorDetail,
-    MAX_RESPONSE_CONTENT_TYPE_CHARS, MAX_RESPONSE_SESSION_ID_CHARS, ModelAuthScheme,
-    ModelNetworkHandle, ModelNetworkInspect, ModelNetworkMethod, ModelNetworkPrepareReceipt,
-    ModelNetworkPrepareRequest, ModelNetworkResponseInfo, NetworkChannel,
-    PROVIDER_REJECTION_READ_BYTES, ProtocolVersion, ProviderReason, REASON_READ_STATUSES,
-    StorageBatchItem, classify_provider_rejection,
+    AppIdentity, ClockReading, CredentialDestruction, CredentialSnapshot, ExactRef,
+    HandshakeReceipt, HostCapabilityManifest, HostCapabilityState, HostCapabilityTable, HostError,
+    HostErrorDetail, MAX_RESPONSE_CONTENT_TYPE_CHARS, MAX_RESPONSE_SESSION_ID_CHARS,
+    ModelAuthScheme, ModelNetworkHandle, ModelNetworkInspect, ModelNetworkMethod,
+    ModelNetworkPrepareReceipt, ModelNetworkPrepareRequest, ModelNetworkResponseInfo,
+    NetworkChannel, PROVIDER_REJECTION_READ_BYTES, ProtocolVersion, ProviderReason,
+    REASON_READ_STATUSES, StorageBatchItem, classify_provider_rejection,
 };
 
 mod workspace;
@@ -154,12 +169,14 @@ use crate::storage::{Storage, StorageListPage, StorageRecord};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use futures_util::StreamExt;
-use reqwest::Method;
-use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
+use http_body_util::BodyExt;
+use hyper::Method;
+use hyper::body::Body as _;
+use hyper::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
 use tauri::ipc::Channel;
 use tauri::plugin::{Builder, TauriPlugin};
 use tauri::{AppHandle, Manager, Runtime, State};
-use tokio::sync::watch;
+use tokio::sync::watch as signal;
 use uuid::Uuid;
 pub use workspace::WorkspaceGrant;
 use zeroize::Zeroizing;
@@ -171,6 +188,8 @@ struct HostState {
     /// 单调钟的原点。进程活着期间只增不减。
     started_at: Instant,
     /// App 声明的出网放行。默认全拒，不落盘。
+    allowed_private_hosts: Vec<String>,
+    outbound: Arc<outbound::Outbound>,
     network: Mutex<NetworkAllowance>,
     /// 本机原子存储。写入串行，避免两条命令同时改同一条记录。
     store: Mutex<Storage>,
@@ -183,6 +202,10 @@ struct HostState {
     credential_write: Arc<Mutex<()>>,
     /// 凭据所在的钥匙串服务名，装配时按受信任的 App identifier 派生（`V-P0-04`）。
     credential_service: Arc<str>,
+    watches: Mutex<HashMap<String, watch::Subscription>>,
+    intake: Arc<intake::Intake>,
+    logs: PathBuf,
+    credential_index: PathBuf,
     /// 派出许可与回执的发号器。单调，不复用。
     next_dispatch: Mutex<u64>,
     /// 出网调用与一次性许可簿：到头立刻释放请求体与未用许可，只留有界终态元数据。
@@ -294,13 +317,26 @@ pub fn init_granted<R: Runtime>(tiers: &[&str]) -> HostPlugin<R> {
     assemble(GrantedTiers::from_names(tiers), Keychain::PRODUCT)
 }
 
+#[derive(Default, Clone, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct HostNetworkConfig {
+    allowed_private_hosts: Vec<String>,
+    command_hosts: Vec<String>,
+    extra_ca_file: Option<String>,
+    proxy: Option<outbound::ProxyConfig>,
+}
+
 /// App 在 `tauri.conf.json` 的 `plugins["prologue-host-tauri"]` 下能调的几样。没写就全按缺省。
 ///
-/// **读这一节从不失败**：写错了类型、多写了键、整节不是对象，都按缺省起来，不让一处配置笔误拖垮整个插件。
-#[derive(Debug, Default)]
+/// 显式网络配置错误必须报告，不能悄悄直连。其他可选项忽略无效值。
+#[derive(Default)]
 pub struct HostPluginConfig {
     /// `processOutputWindowBytes`：后台命令、交互进程每一路输出最多留多少字节，只留最新的（`HP-27`）。
-    /// 任何 JSON 数都收，夹紧到 4 KiB..64 MiB；不是数按缺省 4 MiB。
+    /// 任何 JSON 数都收，按字符宽度和跨语言整数范围规范；不是数按缺省 4 MiB。
+    network: HostNetworkConfig,
+    allow_command_escalation: bool,
+    finished_background_count: Option<usize>,
+    finished_background_bytes: Option<usize>,
     process_output_window_bytes: Option<f64>,
     foreground_output_bytes: Option<usize>,
 }
@@ -309,8 +345,27 @@ impl<'de> serde::Deserialize<'de> for HostPluginConfig {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = serde_json::Value::deserialize(deserializer).unwrap_or_default();
         Ok(Self {
+            network: value
+                .get("network")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|_| serde::de::Error::custom("Invalid network configuration."))?
+                .unwrap_or_default(),
+            allow_command_escalation: value
+                .get("allowCommandEscalation")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false),
             foreground_output_bytes: value
                 .get("foregroundOutputBytes")
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|n| usize::try_from(n).ok()),
+            finished_background_count: value
+                .get("finishedBackgroundCount")
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|n| usize::try_from(n).ok()),
+            finished_background_bytes: value
+                .get("finishedBackgroundBytes")
                 .and_then(serde_json::Value::as_u64)
                 .and_then(|n| usize::try_from(n).ok()),
             process_output_window_bytes: value
@@ -329,6 +384,18 @@ fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> HostPlugin<
             handshake,
             read_clock,
             network_allow,
+            log_open,
+            log_append,
+            log_read,
+            workspace_watch,
+            workspace_unwatch,
+            intake_open,
+            intake_stage,
+            intake_publish,
+            intake_read,
+            intake_discard,
+            intake_destroy,
+            intake_hold,
             storage_get,
             storage_list,
             sandbox_declare,
@@ -345,6 +412,7 @@ fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> HostPlugin<
             dispatch_settle,
             credential_replace,
             credential_delete,
+            credential_list,
             credential_inspect,
             model_network_prepare,
             model_network_execute,
@@ -385,6 +453,7 @@ fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> HostPlugin<
             let sandbox = Arc::new(Mutex::new("read-only".to_string()));
             // 存储、检查点、租约都在这下面：只有 Host 一个写主人，工作区经任何一份根都碰不到。
             let store_dir = store_root(app)?;
+            let credential_index = store_dir.join("credential-index.sqlite");
             workspace::guard_host_dir(store_dir.clone());
             // V-P0-04：按受信任的 Tauri `app.config().identifier` 派生本 App 专属钥匙串命名空间，
             // 避免同一台机器上多个消费 App 共用全局存储密钥与凭据槽。
@@ -395,23 +464,50 @@ fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> HostPlugin<
                 keychain.credential,
                 app_identifier,
             ));
+            let routes = api
+                .config()
+                .as_ref()
+                .map(|cfg| cfg.network.clone())
+                .unwrap_or_default();
+            let outbound = Arc::new(outbound::Outbound::new(&routes)?);
+            let command_network = command_network::CommandNetwork::new(&routes, outbound.clone());
             app.manage(HostState {
                 grants,
+                watches: Mutex::default(),
+                intake: Arc::new(intake::Intake::new(store_dir.clone())),
+                logs: store_dir.join("logs"),
                 host_instance_id: Uuid::new_v4().to_string(),
                 calls: Mutex::new(NetworkCalls::new()),
                 roots: Arc::clone(&roots),
                 started_at: Instant::now(),
+                allowed_private_hosts: routes.allowed_private_hosts,
+                outbound,
                 network: Mutex::new(NetworkAllowance::default()),
                 store: Mutex::new(Storage::open_scoped(
-                    store_dir,
+                    store_dir.clone(),
                     storage_service,
                     storage_key_id,
                 )),
                 mutation: Mutation::with_checkpoint_dir(Some(checkpoint_root(app)?)),
                 processes: Arc::new(
                     Processes::with_roots(roots)
-                        .with_sandbox(Arc::clone(&sandbox))
+                        .with_network(command_network)
+                        .with_sandbox(
+                            Arc::clone(&sandbox),
+                            store_dir,
+                            api.config()
+                                .as_ref()
+                                .is_some_and(|cfg| cfg.allow_command_escalation),
+                        )
                         .with_output_window(window)
+                        .with_finished_retention(
+                            api.config()
+                                .as_ref()
+                                .and_then(|cfg| cfg.finished_background_bytes),
+                            api.config()
+                                .as_ref()
+                                .and_then(|cfg| cfg.finished_background_count),
+                        )
                         .with_foreground_output_bytes(
                             api.config()
                                 .as_ref()
@@ -420,6 +516,7 @@ fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> HostPlugin<
                 ),
                 credential_write: Arc::new(Mutex::new(())),
                 credential_service,
+                credential_index,
                 next_dispatch: Mutex::new(1),
                 sandbox,
                 leases: Arc::new(crate::lease::LeaseStore::open(lease_root(app)?)?),
@@ -450,14 +547,21 @@ fn handshake(app: AppIdentity, state: State<'_, HostState>) -> Result<HandshakeR
             protocol: ProtocolVersion::current(),
             host_instance_id: state.host_instance_id.clone(),
             platform: current_platform().to_string(),
-            // 诚实声明。钥匙串和网络这台 Host 真的做了；耐久存储和 OS 级
-            // 隔离还没有实现，报 Absent，不让上层把「沙箱」当成已有。
+            command_escalation: state
+                .processes
+                .isolation
+                .as_ref()
+                .is_some_and(|host| host.command_escalation()),
             capabilities: HostCapabilityTable {
                 secrets: HostCapabilityState::Present,
                 network: HostCapabilityState::Present,
                 clock: HostCapabilityState::Present,
                 storage: HostCapabilityState::Present,
-                sandbox: HostCapabilityState::Absent,
+                sandbox: state
+                    .processes
+                    .isolation
+                    .as_ref()
+                    .map_or(HostCapabilityState::Absent, |i| i.capability()),
                 workspace_read: HostCapabilityState::Present,
                 /*
                  * **照这次构建真的授予的那几档报。**
@@ -469,16 +573,9 @@ fn handshake(app: AppIdentity, state: State<'_, HostState>) -> Result<HandshakeR
                 workspace_write: GrantedTiers::state(state.grants.workspace_write),
                 workspace_command: GrantedTiers::state(state.grants.workspace_command),
                 // 桌面原生吸入还没做。不写成有。
-                resource_intake: HostCapabilityState::Absent,
+                resource_intake: HostCapabilityState::Present,
             },
-            /*
-             * 照真实的样子报：reqwest（rustls，webpki 内置根），**显式不走代理**——交给代理的话，
-             * 代理会自己再解析一遍目标名，钉住的地址就不算数了，逐址 SSRF 核验在那条路上钉不住。
-             */
-            enterprise_network: Some(EnterpriseNetworkDeclaration {
-                proxy: EgressProxy::None,
-                trust: CertificateTrust::Bundled,
-            }),
+            enterprise_network: Some(state.outbound.declaration),
             // 托管在桌面壳里的进程跟着窗口一起没。
             detached: false,
         },
@@ -520,6 +617,7 @@ fn network_allow(
         mcp,
         hook,
         loopback,
+        named_lan: false,
     };
     Ok(())
 }
@@ -545,6 +643,102 @@ fn reject_reserved_storage_kind(kind: &str) -> Result<(), HostError> {
         ));
     }
     Ok(())
+}
+
+#[tauri::command]
+async fn intake_open(
+    root_ref: ExactRef,
+    path: String,
+    max_bytes: Option<u64>,
+    state: State<'_, HostState>,
+) -> Result<serde_json::Value, HostError> {
+    let root = workspace::root_path(&root_ref, &state.roots)?;
+    let owner = Arc::clone(&state.intake);
+    tauri::async_runtime::spawn_blocking(move || owner.open(root, path, max_bytes))
+        .await
+        .map_err(|_| intake::denied())?
+}
+
+#[tauri::command]
+async fn intake_stage(
+    source: ExactRef,
+    stage_id: String,
+    state: State<'_, HostState>,
+) -> Result<serde_json::Value, HostError> {
+    let owner = Arc::clone(&state.intake);
+    tauri::async_runtime::spawn_blocking(move || owner.stage(source, stage_id))
+        .await
+        .map_err(|_| intake::denied())?
+}
+
+#[tauri::command]
+fn intake_publish(stage_ids: Vec<String>, state: State<'_, HostState>) -> Result<(), HostError> {
+    state.intake.publish(stage_ids)
+}
+
+#[tauri::command]
+fn intake_read(
+    stage_id: String,
+    offset: u64,
+    length: u64,
+    state: State<'_, HostState>,
+) -> Result<serde_json::Value, HostError> {
+    state.intake.read(&stage_id, offset, length)
+}
+
+#[tauri::command]
+fn intake_discard(
+    stage_ids: Vec<String>,
+    sources: Option<Vec<ExactRef>>,
+    state: State<'_, HostState>,
+) -> Result<(), HostError> {
+    state.intake.retire(stage_ids, sources, false).map(|_| ())
+}
+
+#[tauri::command]
+fn intake_destroy(
+    stage_ids: Vec<String>,
+    sources: Option<Vec<ExactRef>>,
+    state: State<'_, HostState>,
+) -> Result<serde_json::Value, HostError> {
+    state.intake.retire(stage_ids, sources, true)
+}
+
+#[tauri::command]
+async fn intake_hold(
+    stage_id: String,
+    body: String,
+    state: State<'_, HostState>,
+) -> Result<serde_json::Value, HostError> {
+    let owner = Arc::clone(&state.intake);
+    tauri::async_runtime::spawn_blocking(move || owner.hold(stage_id, body))
+        .await
+        .map_err(|_| intake::denied())?
+}
+
+#[tauri::command]
+fn log_open(name: String, state: State<'_, HostState>) -> Result<u64, HostError> {
+    log::end(&state.logs, &name)
+}
+
+#[tauri::command]
+fn log_append(
+    name: String,
+    body: String,
+    max_record_bytes: Option<u64>,
+    state: State<'_, HostState>,
+) -> Result<serde_json::Value, HostError> {
+    log::append(&state.logs, &name, body, max_record_bytes)
+}
+
+#[tauri::command]
+fn log_read(
+    name: String,
+    at: u64,
+    max_bytes: u64,
+    state: State<'_, HostState>,
+) -> Result<serde_json::Value, HostError> {
+    log::read(&state.logs, &name, at, max_bytes)
 }
 
 #[tauri::command]
@@ -574,10 +768,17 @@ fn storage_commit(
     id: String,
     expected_version: u64,
     metadata: serde_json::Value,
-    secure_body: Option<Vec<u8>>,
+    secure_body: Option<String>,
     state: State<'_, HostState>,
 ) -> Result<StorageRecord, HostError> {
     reject_reserved_storage_kind(&kind)?;
+    let secure_body = secure_body
+        .map(|body| {
+            BASE64
+                .decode(body)
+                .map_err(|_| HostError::new("STORAGE_KEY_INVALID", "Invalid storage bytes."))
+        })
+        .transpose()?;
     with_store(&state, |store| {
         store.commit(&kind, &id, expected_version, metadata, secure_body)
     })
@@ -615,22 +816,7 @@ fn storage_commit_batch(
     for one in &items {
         reject_reserved_storage_kind(&one.kind)?;
     }
-    with_store(&state, |store| {
-        store.commit_batch(
-            items
-                .iter()
-                .map(|one| {
-                    (
-                        one.kind.clone(),
-                        one.id.clone(),
-                        one.expected_version,
-                        one.metadata.clone(),
-                        one.secure_body.clone(),
-                    )
-                })
-                .collect(),
-        )
-    })
+    with_store(&state, |store| store.commit_batch(items))
 }
 
 #[tauri::command]
@@ -661,9 +847,9 @@ fn storage_read_secure(
     kind: String,
     id: String,
     state: State<'_, HostState>,
-) -> Result<Vec<u8>, HostError> {
+) -> Result<tauri::ipc::Response, HostError> {
     reject_reserved_storage_kind(&kind)?;
-    with_store(&state, |store| store.read_secure(&kind, &id))
+    with_store(&state, |store| store.read_secure(&kind, &id)).map(tauri::ipc::Response::new)
 }
 
 #[tauri::command]
@@ -790,7 +976,7 @@ fn workspace_rewind(
     clippy::too_many_arguments,
     reason = "Mirrors the existing Host wire operation; grouping would change its contract"
 )]
-fn workspace_start_background(
+async fn workspace_start_background(
     root_ref: ExactRef,
     executable: String,
     argv: Vec<String>,
@@ -801,6 +987,8 @@ fn workspace_start_background(
     timeout_ms: u64,
     command_id: Option<String>,
     grants: Option<CommandGrants>,
+    checkout: Option<processes::Checkout>,
+    escalate: Option<bool>,
     state: State<'_, HostState>,
 ) -> Result<serde_json::Value, HostError> {
     // 后台没有超时那一档：它就是「不等」。参数留着是为了和前台同形，
@@ -810,20 +998,30 @@ fn workspace_start_background(
     drop(crate::sandbox::write_access(&state.sandbox)?);
     let dir = crate::workspace::resolve_for_write(&root_ref, &cwd, &state.roots)?;
     let id = command_id.unwrap_or_else(|| format!("bg-{}", uuid::Uuid::new_v4()));
+    let processes = Arc::clone(&state.processes);
+    let dispatch = processes.reserve(Some(&id))?;
     let options = SpawnOptions {
-        stdin,
+        root: Some(workspace::root_path(&root_ref, &state.roots)?),
+        checkout,
+        escalate: escalate.unwrap_or(false),
         env_without_userinfo: env_without_userinfo.unwrap_or_default(),
+        stdin,
         progress: None,
     };
-    let held = state.processes.start_background_with_grants(
-        &executable,
-        &argv,
-        &dir,
-        &env_allowlist,
-        &id,
-        grants.as_ref(),
-        &options,
-    )?;
+    let held = tauri::async_runtime::spawn_blocking(move || {
+        processes.spawn_background(
+            &executable,
+            &argv,
+            &dir,
+            &env_allowlist,
+            dispatch,
+            grants.as_ref(),
+            &options,
+            false,
+        )
+    })
+    .await
+    .map_err(|_| HostError::new("COMMAND_FAILED", "The command task did not finish."))??;
     Ok(serde_json::json!({ "commandId": held }))
 }
 
@@ -832,12 +1030,15 @@ fn workspace_start_background(
 async fn workspace_read_background(
     command_id: String,
     cursor: usize,
+    stderr_cursor: Option<usize>,
     state: State<'_, HostState>,
 ) -> Result<BackgroundOutput, HostError> {
     let processes = Arc::clone(&state.processes);
-    tauri::async_runtime::spawn_blocking(move || processes.read_background(&command_id, cursor))
-        .await
-        .map_err(|_| HostError::new("COMMAND_FAILED", "The background read task did not finish."))?
+    tauri::async_runtime::spawn_blocking(move || {
+        processes.read_background(&command_id, cursor, stderr_cursor)
+    })
+    .await
+    .map_err(|_| HostError::new("COMMAND_FAILED", "The background read task did not finish."))?
 }
 
 #[tauri::command]
@@ -856,8 +1057,9 @@ async fn workspace_wait_background(
     clippy::too_many_arguments,
     reason = "Mirrors the existing Host wire operation; grouping would change its contract"
 )]
-fn workspace_open_interactive(
-    root_ref: ExactRef,
+async fn workspace_open_interactive(
+    root_ref: Option<ExactRef>,
+    temporary_directory: Option<bool>,
     executable: String,
     argv: Vec<String>,
     cwd: String,
@@ -865,20 +1067,58 @@ fn workspace_open_interactive(
     env_without_userinfo: Option<Vec<String>>,
     command_id: Option<String>,
     grants: Option<CommandGrants>,
+    checkout: Option<processes::Checkout>,
+    escalate: Option<bool>,
     state: State<'_, HostState>,
 ) -> Result<serde_json::Value, HostError> {
     drop(crate::sandbox::write_access(&state.sandbox)?);
-    let dir = crate::workspace::resolve_for_write(&root_ref, &cwd, &state.roots)?;
     let id = command_id.unwrap_or_else(|| format!("pty-{}", uuid::Uuid::new_v4()));
-    let held = state.processes.open_interactive_with_grants(
-        &executable,
-        &argv,
-        &dir,
-        &env_allowlist,
-        &id,
-        grants.as_ref(),
-        &env_without_userinfo.unwrap_or_default(),
-    )?;
+    let processes = Arc::clone(&state.processes);
+    let mut dispatch = processes.reserve(Some(&id))?;
+    let (root, dir) = match (root_ref, temporary_directory.unwrap_or(false)) {
+        (Some(root), false) => (
+            workspace::root_path(&root, &state.roots)?,
+            workspace::resolve_for_write(&root, &cwd, &state.roots)?,
+        ),
+        (None, true)
+            if cwd == "."
+                && !executable.contains(['/', '\\'])
+                && checkout.is_none()
+                && !escalate.unwrap_or(false)
+                && grants.is_none() =>
+        {
+            let dir = dispatch.empty_directory()?;
+            (dir.clone(), dir)
+        }
+        _ => {
+            return Err(HostError::new(
+                "COMMAND_DENIED",
+                "This command needs an authorized workspace.",
+            ));
+        }
+    };
+    let options = SpawnOptions {
+        root: Some(root),
+        checkout,
+        escalate: escalate.unwrap_or(false),
+        env_without_userinfo: env_without_userinfo.unwrap_or_default(),
+        stdin: None,
+        progress: None,
+    };
+    let held = tauri::async_runtime::spawn_blocking(move || {
+        processes.spawn_background(
+            &executable,
+            &argv,
+            &dir,
+            &env_allowlist,
+            dispatch,
+            grants.as_ref(),
+            &options,
+            true,
+        )
+    })
+    .await
+    .map_err(|_| HostError::new("COMMAND_FAILED", "The command task did not finish."))??;
     Ok(serde_json::json!({ "sessionId": held }))
 }
 
@@ -896,12 +1136,13 @@ fn workspace_write_interactive(
 async fn workspace_read_interactive(
     session_id: String,
     cursor: usize,
+    stderr_cursor: Option<usize>,
     wait_ms: Option<u64>,
     state: State<'_, HostState>,
 ) -> Result<BackgroundOutput, HostError> {
     let processes = Arc::clone(&state.processes);
     tauri::async_runtime::spawn_blocking(move || {
-        processes.read_interactive(&session_id, cursor, wait_ms)
+        processes.read_interactive(&session_id, cursor, stderr_cursor, wait_ms)
     })
     .await
     .map_err(|_| {
@@ -1031,13 +1272,19 @@ async fn workspace_run_command<R: Runtime>(
     timeout_ms: u64,
     command_id: Option<String>,
     grants: Option<CommandGrants>,
+    checkout: Option<processes::Checkout>,
+    escalate: Option<bool>,
     on_progress: Option<tauri::ipc::JavaScriptChannelId>,
     state: State<'_, HostState>,
 ) -> Result<CommandReceipt, HostError> {
     drop(crate::sandbox::write_access(&state.sandbox)?);
     let dir = crate::workspace::resolve_for_write(&root_ref, &cwd, &state.roots)?;
     let processes = Arc::clone(&state.processes);
+    let dispatch = processes.reserve(command_id.as_deref())?;
     let options = SpawnOptions {
+        root: Some(workspace::root_path(&root_ref, &state.roots)?),
+        checkout,
+        escalate: escalate.unwrap_or(false),
         progress: on_progress.map(|id| {
             let channel: Channel<CommandProgress> = id.channel_on(webview);
             Arc::new(move |snapshot| {
@@ -1048,13 +1295,13 @@ async fn workspace_run_command<R: Runtime>(
         env_without_userinfo: env_without_userinfo.unwrap_or_default(),
     };
     tauri::async_runtime::spawn_blocking(move || {
-        processes.run_command(
+        processes.run_reserved(
             &executable,
             &argv,
             &dir,
             &env_allowlist,
             timeout_ms,
-            command_id.as_deref(),
+            dispatch,
             grants.as_ref(),
             &options,
         )
@@ -1146,8 +1393,9 @@ async fn credential_write(
     let secret = Zeroizing::new(secret);
     let service = Arc::clone(&state.credential_service);
     let lock = Arc::clone(&state.credential_write);
+    let index = state.credential_index.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        credential::credential_write(&service, label, secret, &lock)
+        credential::credential_write(&service, label, secret, &lock, Some(&index))
     })
     .await
     .map_err(|_| {
@@ -1168,8 +1416,19 @@ async fn credential_replace(
     let secret = Zeroizing::new(secret);
     let service = Arc::clone(&state.credential_service);
     let lock = Arc::clone(&state.credential_write);
+    let index = state.credential_index.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        credential::credential_replace(&service, credential_ref, secret, expected_version, &lock)
+        let result = credential::credential_replace(
+            &service,
+            credential_ref,
+            secret,
+            expected_version,
+            &lock,
+        )?;
+        if result.state == "missing" {
+            credential::forget(&index, &service, &result.credential_ref.id)?;
+        }
+        Ok(result)
     })
     .await
     .map_err(|_| {
@@ -1187,8 +1446,11 @@ async fn credential_delete(
 ) -> Result<CredentialDestruction, HostError> {
     let service = Arc::clone(&state.credential_service);
     let lock = Arc::clone(&state.credential_write);
+    let index = state.credential_index.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        credential::credential_delete(&service, credential_ref, &lock)
+        let result = credential::credential_delete(&service, credential_ref, &lock)?;
+        credential::forget(&index, &service, &result.credential_ref.id)?;
+        Ok(result)
     })
     .await
     .map_err(|_| {
@@ -1197,6 +1459,20 @@ async fn credential_delete(
             "The credential delete task did not finish.",
         )
     })?
+}
+
+#[tauri::command]
+async fn credential_list(
+    state: State<'_, HostState>,
+) -> Result<Vec<CredentialSnapshot>, HostError> {
+    let service = Arc::clone(&state.credential_service);
+    let lock = Arc::clone(&state.credential_write);
+    let index = state.credential_index.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        credential::credential_list(&index, &service, &lock)
+    })
+    .await
+    .map_err(|_| HostError::new("STORAGE_UNAVAILABLE", "Credential metadata is unavailable."))?
 }
 
 #[tauri::command]
@@ -1241,6 +1517,7 @@ async fn model_network_prepare(
         endpoint,
         credential_ref,
         method,
+        attachments,
         body,
         timeout_ms,
         connect_timeout_ms,
@@ -1250,6 +1527,38 @@ async fn model_network_prepare(
         max_response_bytes,
         image_download_of,
     } = request;
+    if let ModelAuthScheme::McpHeader(name) = &auth_scheme {
+        let lower = name.to_ascii_lowercase();
+        if channel != NetworkChannel::Mcp
+            || credential_ref.is_none()
+            || HeaderName::from_bytes(name.as_bytes()).is_err()
+            || lower.starts_with("proxy-")
+            || lower.starts_with("content-")
+            || matches!(
+                lower.as_str(),
+                "mcp-session-id"
+                    | "mcp-protocol-version"
+                    | "host"
+                    | "accept"
+                    | "connection"
+                    | "cookie"
+                    | "transfer-encoding"
+                    | "upgrade"
+                    | "te"
+                    | "trailer"
+                    | "expect"
+                    | "keep-alive"
+            )
+            || extra_headers
+                .keys()
+                .any(|entry| entry.eq_ignore_ascii_case(name))
+        {
+            return Err(HostError::new(
+                "RUNTIME_OPTIONS_INVALID",
+                "Invalid MCP credential header.",
+            ));
+        }
+    }
     let allowance = *state
         .network
         .lock()
@@ -1265,7 +1574,9 @@ async fn model_network_prepare(
     }
     // 网页通道不吃回环开关（113-7 R4-01）：地址闸按关着算。
     let mut allowance = allowance.for_channel(channel);
-    // Native Host always denies LAN targets. A caller can additionally exclude loopback.
+    let private_allowed = address_policy
+        .as_ref()
+        .is_none_or(|policy| policy.private_network);
     let call_loopback = address_policy.as_ref().is_none_or(|policy| policy.loopback);
     allowance.loopback &= call_loopback;
     let method = method.unwrap_or(ModelNetworkMethod::Post);
@@ -1333,7 +1644,12 @@ async fn model_network_prepare(
         )
     })?;
     let wanted_loopback = is_loopback_url(&wanted);
-    // 本机模型（回环上的无密码 Ollama / LM Studio）不用钥匙。桌面 Host 不认点名的局域网主机。
+    let allowance = allowance.at_url(
+        &wanted,
+        &state.allowed_private_hosts,
+        call_loopback,
+        private_allowed,
+    );
     let local_no_auth = allowance.loopback && wanted_loopback && credential_ref.is_none();
     let same_origin =
         download_origin.as_deref() == Some(wanted.origin().ascii_serialization().as_str());
@@ -1351,7 +1667,7 @@ async fn model_network_prepare(
     if channel == NetworkChannel::Model {
         let keyless_allowed = credential_ref.is_none()
             && auth_scheme == ModelAuthScheme::None
-            && (download_origin.is_some() || local_no_auth);
+            && (download_origin.is_some() || local_no_auth || allowance.named_lan);
         let keyed = credential_ref.is_some() && auth_scheme != ModelAuthScheme::None;
         if !keyless_allowed && !keyed {
             return Err(HostError::new(
@@ -1431,7 +1747,7 @@ async fn model_network_prepare(
     let use_token_id = format!("use-{}", Uuid::new_v4());
     let now_ms = state.started_at.elapsed().as_secs_f64() * 1000.0;
     let id = format!("call-{}", Uuid::new_v4());
-    let (cancel, _) = watch::channel(false);
+    let (cancel, _) = signal::channel(false);
     let mut calls = state
         .calls
         .lock()
@@ -1442,6 +1758,7 @@ async fn model_network_prepare(
             endpoint: target.url.to_string(),
             credential_origin: target.origin,
             use_token_id: use_token_id.clone(),
+            attachments,
             body,
             connect_timeout_ms: connect_timeout_ms.unwrap_or(timeout_ms).max(1),
             idle_timeout_ms: idle_timeout_ms.unwrap_or(timeout_ms).max(1),
@@ -1451,6 +1768,7 @@ async fn model_network_prepare(
             channel,
             max_response_bytes,
             image_download: download_origin.is_some(),
+            private_allowed,
             loopback_allowed: if download_origin.is_some() {
                 target_allowance.loopback
             } else {
@@ -1559,6 +1877,7 @@ async fn model_network_execute(
         endpoint,
         credential_origin,
         secret,
+        attachments,
         body,
         connect_timeout_ms,
         idle_timeout_ms,
@@ -1569,6 +1888,7 @@ async fn model_network_execute(
         max_response_bytes,
         image_download,
         loopback_allowed,
+        private_allowed,
         mut cancel_rx,
     } = *live;
 
@@ -1622,18 +1942,36 @@ async fn model_network_execute(
         current.loopback &= loopback_allowed;
         // 每一跳的地址闸口径。改图下载只许回到准备时核过的那一个回环来源（原模型来源），
         // **按来源判，不按名字**：同一台机器上别的端口、解析到 127.0.0.1 的别的名字都不是它。
-        let allowance_for = |origin: &str| {
-            if image_download {
-                image_hop_allowance(current, loopback_allowed, &credential_origin, origin)
+        let allowance_for = |url:&url::Url| {
+            let origin=url.origin().ascii_serialization();
+            let hop=if image_download {
+                image_hop_allowance(current,loopback_allowed && current.loopback,&credential_origin,&origin)
             } else {
                 current
-            }
+            };
+            let named=if image_download && origin!=credential_origin {
+                &[][..]
+            }else{
+                &state.allowed_private_hosts
+            };
+            hop.at_url(url,named,loopback_allowed,private_allowed)
         };
 
         /*
          * **连接和空闲分开计时。** 连接表管发出到拿到最终响应头（含各跳重定向），**拿到头就撤**；
          * 之后只有空闲表，每收到一块重新计——停了才算挂了，收得慢不算。
          */
+        let body = if attachments.is_empty() {body} else {
+            let owner=Arc::clone(&state.intake);
+            let cancel=cancel_rx.clone();
+            let assembled=tauri::async_runtime::spawn_blocking(move || owner.splice(body,attachments,||*cancel.borrow())).await.map_err(|_|intake::denied())?;
+            if *cancel_rx.borrow() {
+                set_status(&state,&handle.id,"cancelled")?;
+                return finish_network(&on_frame,"cancelled");
+            }
+            assembled?
+        };
+        let body=hyper::body::Bytes::from(body);
         let connect_deadline =
             Instant::now().checked_add(Duration::from_millis(connect_timeout_ms));
         let connect_timeout = || {
@@ -1651,14 +1989,14 @@ async fn model_network_execute(
                 .ok_or_else(connect_timeout),
         };
         let mut target: CheckedTarget =
-            check_target(&endpoint, &allowance_for(&credential_origin))?;
+            check_target(&endpoint, &allowance_for(&url::Url::parse(&endpoint).map_err(|_|HostError::new("NETWORK_TARGET_DENIED","Invalid URL."))?))?;
         let mut hop = 0usize;
-        let response = loop {
+        let (response,_connection) = loop {
             if *cancel_rx.borrow() {
                 set_status(&state, &handle.id, "cancelled")?;
                 return finish_network(&on_frame, "cancelled");
             }
-            let allowance = allowance_for(&target.origin);
+            let allowance = allowance_for(&target.url);
             let addresses = tokio::select! {
                 _ = wait_cancel(&mut cancel_rx) => {
                     set_status(&state, &handle.id, "cancelled")?;
@@ -1667,53 +2005,45 @@ async fn model_network_execute(
                 resolved = tokio::time::timeout(connect_remaining()?, crate::network_guard::resolve_target(&target, &allowance)) =>
                     resolved.map_err(|_| connect_timeout())??,
             };
-            let client = reqwest::Client::builder()
-                .no_proxy()
-                .resolve_to_addrs(target.url.host_str().expect("checked host"), &addresses)
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-                .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Could not start HTTP client."))?;
-            if *cancel_rx.borrow() {
-                set_status(&state, &handle.id, "cancelled")?;
-                return finish_network(&on_frame, "cancelled");
-            }
-            let remaining = connect_remaining()?;
-            mark_dispatched(&state, &handle.id)?;
-            let attempt = tokio::select! {
-                _ = wait_cancel(&mut cancel_rx) => {
-                    set_status(&state, &handle.id, "cancelled")?;
-                    return finish_network(&on_frame, "cancelled");
+            let prepare=state.outbound.prepare(&target.url,&addresses,http_method.clone(),headers.clone(),body.clone());
+            let request=tokio::select!{
+                _=wait_cancel(&mut cancel_rx)=>{
+                    set_status(&state,&handle.id,"cancelled")?;
+                    return finish_network(&on_frame,"cancelled");
                 }
-                response = tokio::time::timeout(remaining, client
-                    .request(http_method.clone(), target.url.clone())
-                    .headers(headers.clone())
-                    .body(body.clone())
-                    .send()) => {
-                    match response {
-                        Err(_) => return Err(connect_timeout()),
-                        Ok(Err(error)) => {
-                            // 首跳建连即被内核明确拒绝（ECONNREFUSED）：请求从未离境，与 Node Host 一致标记未派出且可重发。
-                            if hop == 0 && is_connection_refused(&error) {
-                                set_dispatched(&state, &handle.id, false)?;
-                                set_retry(
-                                    &state,
-                                    &handle.id,
-                                    RetryVerdict {
-                                        retryable: true,
-                                        retry_after_ms: None,
-                                        unanswered: false,
-                                    },
-                                )?;
+                prepared=tokio::time::timeout(connect_remaining()?,prepare)=>{
+                    match prepared.map_err(|_|connect_timeout())?{
+                        Ok(request)=>request,
+                        Err(error)=>{
+                            if hop==0 && error.kind()==std::io::ErrorKind::ConnectionRefused{
+                                set_retry(&state,&handle.id,RetryVerdict{retryable:true,retry_after_ms:None,unanswered:false})?;
                             }
-                            return Err(HostError::new("MODEL_NETWORK_FAILED", "The model request failed."));
+                            return Err(HostError::new("MODEL_NETWORK_FAILED","The connection failed."));
                         }
-                        Ok(Ok(reply)) => reply,
                     }
                 }
             };
+            if *cancel_rx.borrow(){
+                set_status(&state,&handle.id,"cancelled")?;
+                return finish_network(&on_frame,"cancelled");
+            }
+            let remaining=connect_remaining()?;
+            let active=*state.network.lock().map_err(|_|HostError::new("MODEL_NETWORK_FAILED","Host state is poisoned."))?;
+            if !active.allows(channel) || (allowance.loopback && !active.loopback && !network_guard::listed(&target.url,&state.allowed_private_hosts,true)){
+                return Err(HostError::new("NETWORK_CHANNEL_DENIED","Network authorization was withdrawn."));
+            }
+            mark_dispatched(&state,&handle.id)?;
+            let (attempt,connection)=tokio::select!{
+                _=wait_cancel(&mut cancel_rx)=>{
+                    set_status(&state,&handle.id,"cancelled")?;
+                    return finish_network(&on_frame,"cancelled");
+                }
+                sent=tokio::time::timeout(remaining,request.send())=>sent.map_err(|_|connect_timeout())?
+                    .map_err(|_|HostError::new("MODEL_NETWORK_FAILED","The model request failed."))?,
+            };
 
             if !attempt.status().is_redirection() {
-                break attempt;
+                break (attempt,connection);
             }
             if channel == NetworkChannel::Mcp
                 && method == ModelNetworkMethod::Post
@@ -1723,7 +2053,7 @@ async fn model_network_execute(
                             .starts_with("application/x-www-form-urlencoded")
                 })
             {
-                break attempt;
+                break (attempt,connection);
             }
             if hop >= MAX_REDIRECTS {
                 return Err(HostError::new(
@@ -1733,7 +2063,7 @@ async fn model_network_execute(
             }
             let location = attempt
                 .headers()
-                .get(reqwest::header::LOCATION)
+                .get(hyper::header::LOCATION)
                 .and_then(|value| value.to_str().ok())
                 .ok_or_else(|| {
                     HostError::new(
@@ -1744,16 +2074,12 @@ async fn model_network_execute(
                 .to_string();
             // 带钥匙的那一次换来源就在这里失败，认证头不会送到新来源去。改图下载一个头都不带，
             // 可以换到图床，但每一跳照样过地址闸（https；回环只许原模型来源那一个）。
-            let next_origin = target
-                .url
-                .join(&location)
-                .map(|next| next.origin().ascii_serialization())
-                .unwrap_or_default();
+            let next = target.url.join(&location).map_err(|_|HostError::new("NETWORK_TARGET_DENIED","Invalid redirect URL."))?;
             target = check_redirect(
                 &location,
                 &target,
                 (!image_download).then_some(credential_origin.as_str()),
-                &allowance_for(&next_origin),
+                &allowance_for(&next),
             )?;
             hop += 1;
         };
@@ -1777,11 +2103,11 @@ async fn model_network_execute(
                 status.as_u16(),
                 response
                     .headers()
-                    .get(reqwest::header::RETRY_AFTER)
+                    .get(hyper::header::RETRY_AFTER)
                     .and_then(|value| value.to_str().ok()),
             )
         });
-        if let (Some(limit), Some(declared)) = (max_response_bytes, response.content_length())
+        if let (Some(limit), Some(declared)) = (max_response_bytes, response.body().size_hint().exact())
             && declared > limit
         {
             return Err(HostError::new(
@@ -1822,7 +2148,7 @@ async fn model_network_execute(
         }
 
         let mut decoder = Utf8Stream::new();
-        let mut stream = response.bytes_stream();
+        let mut stream = response.into_body().into_data_stream();
         let mut received: u64 = 0;
         loop {
             let next = tokio::select! {
@@ -1925,36 +2251,19 @@ enum RejectionOutcome {
     Cancelled,
 }
 
-/// 判断是否确定在建连阶段就被内核 `ECONNREFUSED` 拒掉（一字节请求都未发出）。
-fn is_connection_refused(error: &reqwest::Error) -> bool {
-    if !error.is_connect() {
-        return false;
-    }
-    let mut current: Option<&(dyn std::error::Error + 'static)> = std::error::Error::source(error);
-    while let Some(source) = current {
-        if let Some(io_err) = source.downcast_ref::<std::io::Error>()
-            && io_err.kind() == std::io::ErrorKind::ConnectionRefused
-        {
-            return true;
-        }
-        current = source.source();
-    }
-    false
-}
-
 /// 不交给调用方处理的非 2xx：可归类的读至多 4 KiB 在本机归类，其余直接丢掉正文。
 /// 交出去的错误只带状态码、闭集标签和对方说的「能不能再发」——**对方原文不出这个函数**。
 async fn provider_rejection(
-    response: reqwest::Response,
+    response: outbound::Response,
     idle: Duration,
     idle_error: impl Fn() -> HostError,
-    cancel_rx: &mut watch::Receiver<bool>,
+    cancel_rx: &mut signal::Receiver<bool>,
 ) -> RejectionOutcome {
     let status = response.status().as_u16();
     let mut provider_reason = None;
     if REASON_READ_STATUSES.contains(&status) {
         let mut said: Vec<u8> = Vec::new();
-        let mut stream = response.bytes_stream();
+        let mut stream = response.into_body().into_data_stream();
         while said.len() < PROVIDER_REJECTION_READ_BYTES {
             let next = tokio::select! {
                 _ = wait_cancel(cancel_rx) => return RejectionOutcome::Cancelled,
@@ -1983,7 +2292,7 @@ async fn provider_rejection(
         .with_detail(HostErrorDetail {
             status: Some(status),
             provider_reason,
-            retryable: false,
+            ..Default::default()
         }),
     )
 }
@@ -2028,6 +2337,11 @@ fn apply_auth_header(
         ModelAuthScheme::None => return Ok(()),
         ModelAuthScheme::XApiKey => Some(HeaderName::from_static("x-api-key")),
         ModelAuthScheme::XGoogApiKey => Some(HeaderName::from_static("x-goog-api-key")),
+        ModelAuthScheme::McpHeader(name) => {
+            Some(HeaderName::from_bytes(name.as_bytes()).map_err(|_| {
+                HostError::new("RUNTIME_OPTIONS_INVALID", "Invalid MCP credential header.")
+            })?)
+        }
         ModelAuthScheme::Bearer => None,
     };
     if let Some(name) = name {
@@ -2100,15 +2414,11 @@ fn set_retry(state: &HostState, id: &str, verdict: RetryVerdict) -> Result<(), H
 }
 
 fn mark_dispatched(state: &HostState, id: &str) -> Result<(), HostError> {
-    set_dispatched(state, id, true)
-}
-
-fn set_dispatched(state: &HostState, id: &str, dispatched: bool) -> Result<(), HostError> {
     let mut calls = state
         .calls
         .lock()
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
-    calls.set_dispatched(id, dispatched);
+    calls.set_dispatched(id, true);
     Ok(())
 }
 
@@ -2136,7 +2446,7 @@ fn bounded_header(
 }
 
 fn read_response_info(
-    response: &reqwest::Response,
+    response: &outbound::Response,
     network_channel: NetworkChannel,
 ) -> Result<ModelNetworkResponseInfo, HostError> {
     Ok(ModelNetworkResponseInfo {
@@ -2214,7 +2524,7 @@ fn decode_utf8_prefix(buf: &mut Vec<u8>, finish: bool) -> String {
     }
 }
 
-async fn wait_cancel(rx: &mut watch::Receiver<bool>) {
+async fn wait_cancel(rx: &mut signal::Receiver<bool>) {
     loop {
         if *rx.borrow() {
             return;
@@ -2223,6 +2533,42 @@ async fn wait_cancel(rx: &mut watch::Receiver<bool>) {
             return;
         }
     }
+}
+
+/// Native App decision for an authorized directory. Applies immediately to
+/// subsequent dispatches and narrows new connections on active commands.
+pub fn set_command_hosts<R: Runtime>(
+    app: &AppHandle<R>,
+    root_ref: &ExactRef,
+    hosts: Vec<String>,
+) -> Result<(), HostError> {
+    let state = app
+        .try_state::<HostState>()
+        .ok_or_else(|| HostError::new("HOST_TRANSPORT_UNAVAILABLE", "Missing Host."))?;
+    let root = workspace::root_path(root_ref, &state.roots)?;
+    state.processes.network.replace(root, hosts)
+}
+
+/// Native-only. Record the user's informed decision for subsequent commands
+/// when OS isolation is missing. This cannot turn off working isolation.
+pub fn set_sandbox_unavailable_consent<R: Runtime>(
+    app: &AppHandle<R>,
+    approved: bool,
+) -> Result<(), HostError> {
+    let state = app.try_state::<HostState>().ok_or_else(|| {
+        HostError::new(
+            "HOST_TRANSPORT_UNAVAILABLE",
+            "The desktop Host is not installed in this app.",
+        )
+    })?;
+    let isolation = state.processes.isolation.as_ref().ok_or_else(|| {
+        HostError::new(
+            "HOST_CAPABILITY_MISSING",
+            "Command isolation has not been initialized.",
+        )
+    })?;
+    isolation.set_consent(approved);
+    Ok(())
 }
 
 /// 给受信任消费 App 原生代码的公开授权入口。
@@ -2257,6 +2603,34 @@ fn workspace_authorize(
     state: State<'_, HostState>,
 ) -> Result<workspace::WorkspaceGrant, HostError> {
     workspace::authorize_with_id(path, id.as_deref(), &state.roots)
+}
+
+#[tauri::command]
+fn workspace_watch(
+    root_ref: ExactRef,
+    on_change: Channel<serde_json::Value>,
+    state: State<'_, HostState>,
+) -> Result<String, HostError> {
+    let root = workspace::root_path(&root_ref, &state.roots)?;
+    let id = Uuid::new_v4().to_string();
+    let watch = watch::subscribe(root, on_change)?;
+    state
+        .watches
+        .lock()
+        .map_err(|_| watch::unavailable())?
+        .insert(id.clone(), watch);
+    Ok(id)
+}
+
+#[tauri::command]
+fn workspace_unwatch(watch_id: String, state: State<'_, HostState>) -> Result<(), HostError> {
+    let watch = state
+        .watches
+        .lock()
+        .map_err(|_| watch::unavailable())?
+        .remove(&watch_id);
+    drop(watch);
+    Ok(())
 }
 
 #[tauri::command]
@@ -2359,6 +2733,7 @@ mod credential_to_network {
                 format!("prologue-test-{}", Uuid::new_v4()),
                 secret.as_bytes().to_vec(),
                 &lock,
+                None,
             )
             .expect("synthetic credential_write must succeed on the real keychain");
             Self {
@@ -2511,6 +2886,10 @@ mod plugin_config {
     #[test]
     fn any_json_number_is_clamped_and_nothing_fails_the_parse() {
         use serde_json::json;
+        assert_eq!(
+            window(json!({ "processOutputWindowBytes": 134217728 })),
+            134217728
+        );
         assert_eq!(window(json!({ "processOutputWindowBytes": 65536 })), 65536);
         assert_eq!(
             window(json!({ "processOutputWindowBytes": -1 })),

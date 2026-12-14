@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { createHookBus, readVerdict, type HookCommandPort, type HookContext, type HookHttpPort, type PrologueError } from "../src/index.js";
-import { MAX_VERDICT_CHARS } from "../src/hooks/api/index.js";
 import { commandHook, httpHook, promptHook } from "../src/experimental.js";
 import { mintRef } from "../src/kernel/core/index.js";
 
@@ -45,7 +44,6 @@ describe("读回来的裁决", () => {
     ["kind 不认识", '{"kind":"maybe"}'],
     ["deny 没带理由", '{"kind":"deny"}'],
     ["rewrite 没说改成什么", '{"kind":"rewrite"}'],
-    ["太长", `{"kind":"allow","why":"${"x".repeat(MAX_VERDICT_CHARS)}"}`],
   ])("**%s → 读不出来**", (_name, text) => {
     // 读不懂**不是放行**：那和一次超时是同一类事。
     expect(readVerdict(text)).toBeUndefined();
@@ -177,6 +175,45 @@ describe("HTTP 型", () => {
       onFrame(reply);
       return undefined;
     },
+  });
+
+  it("跨帧完整改写，超出显式额度或尾部非法时不能使用前缀", async () => {
+    const input = { text: "长正文".repeat(5000) };
+    const text = JSON.stringify({ kind: "rewrite", input });
+    const args = { destinations: DESTS, to: "ops" };
+    const stream = (prefix: string, rest: string): HookHttpPort => ({
+      ...port(""),
+      async executeModelNetwork({ onFrame }) { onFrame(prefix); onFrame(rest); },
+    });
+    const wire = stream(text.slice(0, 9000), text.slice(9000));
+    expect(await httpHook(wire, args)(WHEN)).toMatchObject({ kind: "rewrite", input });
+    expect(readVerdict(text, 8192)).toBeUndefined();
+    expect(readVerdict(text, text.length)).toMatchObject({ input });
+    const over = httpHook(wire, { ...args, maxOutputChars: 8192 });
+    expect((await failure(async () => over(WHEN))).code).toBe("HOOK_VERDICT_UNREADABLE");
+    const extra = httpHook(stream('{"kind":"allow"}'.padEnd(8192), "more"), args);
+    expect((await failure(async () => extra(WHEN))).code).toBe("HOOK_VERDICT_UNREADABLE");
+    expect(await promptHook(async () => text, { instruction: "check" })(WHEN)).toMatchObject({ input });
+  });
+
+  it("Host 取消后完整前缀也不是可用回话，装配后的外部修改不影响本次目标和限额", async () => {
+    const prefix = '{"kind":"allow"}';
+    const dest = { ...DESTS[0]! };
+    const args = { destinations: [dest], to: dest.name, maxOutputChars: prefix.length };
+    const cancelled = httpHook({ ...port(""), async executeModelNetwork({ onFrame }) {
+      onFrame(prefix);
+      return "cancelled";
+    } }, args);
+    expect((await failure(async () => cancelled(WHEN))).code).toBe("CANCELLED");
+    let actual: string | undefined;
+    const hook = httpHook({ ...port(prefix), async prepareModelNetwork(input) {
+      actual = input.endpoint;
+      return { id: "local" };
+    } }, args);
+    dest.endpoint = "https://changed.invalid/";
+    args.maxOutputChars = 1;
+    expect(await hook(WHEN)).toEqual({ kind: "allow" });
+    expect(actual).toBe(DESTS[0]!.endpoint);
   });
 
   it("**打通一次并给出裁决**", async () => {

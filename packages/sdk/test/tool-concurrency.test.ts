@@ -65,6 +65,7 @@ async function agent(input: {
   readonly turns: readonly ReturnType<typeof batch>[];
   readonly runTool: ToolRunner;
   readonly config?: ModuleConfig;
+  readonly packConfig?: { tool: { maxTimeoutMs: number; quickTimeoutMs: number } };
   readonly maxToolCalls?: number;
   readonly onEvent?: (event: ModelEvent, run: Run) => void;
 }) {
@@ -81,7 +82,7 @@ async function agent(input: {
   const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
   const grant = await runtime.workspace.authorize({ path: "/project" });
   const { run } = await runtime.startAgentRun({
-    session: await runtime.sessions.create(),
+    session: await runtime.sessions.create(input.packConfig ? { pack: { id: "timed", config: input.packConfig } } : {}),
     rootRef: grant.ref,
     start: {
       protocol: "openai-compatible",
@@ -323,6 +324,17 @@ describe("Agent 循环：只读且幂等的调用同时飞，结果按原序交�
   }, 20_000);
 });
 
+it.each([undefined, 4900])("applies session quick timeout to system reads, preserving App precedence (%s)", async appQuick => {
+  const deadlines: number[] = [];
+  await agent({
+    turns: [batch([read("quick", "a.ts")]), says("done")],
+    ...(appQuick ? { config: { tool: { quickTimeoutMs: appQuick } } } : {}),
+    packConfig: { tool: { maxTimeoutMs: 9000, quickTimeoutMs: 3200 } },
+    runTool: async ({ registration }) => { deadlines.push(registration.timeoutMs); return "ok"; },
+  });
+  expect(deadlines).toEqual([appQuick ?? 3200]);
+});
+
 describe("invokeAll：同一套并发规则，一条失败不连坐", () => {
   async function ready(rules: "allow" | "ask" = "allow") {
     const runtime = await createRuntime({
@@ -336,6 +348,45 @@ describe("invokeAll：同一套并发规则，一条失败不连坐", () => {
     runtime.tools.register({ name: "poke", description: "writes", parameters: { type: "object", properties: { path: { type: "string" } } }, effectKind: "local_write", timeoutMs: 1000 });
     return runtime;
   }
+
+  it("takes the batch, names and nested arguments once before the first barrier", async () => {
+    const runtime = await ready();
+    try {
+      const requests = [{ name: "poke", args: { path: "first" } }, { name: "peek", args: { path: "second" } }];
+      const trace: string[] = [];
+      let started!: () => void, proceed!: () => void;
+      const entered = new Promise<void>(resolve => { started = resolve; });
+      const release = new Promise<void>(resolve => { proceed = resolve; });
+      const pending = runtime.createToolInvoker().invokeAll({
+        requests, now: await runtime.readClock(), recheck: () => true,
+        run: async ({ registration, args }) => {
+          trace.push(registration.name + " " + String(args.path));
+          if (args.path === "first") { started(); await release; }
+          return "ok";
+        },
+      });
+      await entered;
+      requests[1]!.name = "poke";
+      requests[1]!.args.path = "changed";
+      proceed();
+      await pending;
+      expect(trace).toEqual(["poke first", "peek second"]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("isolates a request with uncopyable arguments within its batch", async () => {
+    const runtime = await ready();
+    try {
+      const t = tracker();
+      const observations = await runtime.createToolInvoker().invokeAll({
+        requests: [{ name: "poke", args: { path: () => "bad" } }, { name: "peek", args: { path: "good" } }],
+        now: await runtime.readClock(), recheck: () => true, run: t.runner,
+      });
+      expect(observations[0]?.text).toContain("TOOL_ARGUMENTS_INVALID");
+      expect(observations[1]?.text).toEqual("content of good");
+      expect(t.trace).toEqual(["start peek good", "end peek good"]);
+    } finally { await runtime.shutdown(); }
+  });
 
   it("九条读超过池宽也全部跑完：最多四条同飞，乱序完成仍按请求顺序交回", async () => {
     const runtime = await ready();

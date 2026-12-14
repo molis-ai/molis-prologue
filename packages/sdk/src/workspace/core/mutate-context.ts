@@ -6,7 +6,7 @@
  */
 
 import { createPathQueue } from "./patch.js";
-import { createPrologueError, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
+import { operationDigest, createPrologueError, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
 import {
   freezeOrigin,
   type Effect,
@@ -138,9 +138,7 @@ export function createGateRunner(effects: Pick<EffectChain, "cancel">): GateRunn
 
 /** An approval covers the original write or command. A short display fingerprint cannot bind its content. */
 export async function workspaceOperationKey(input: object): Promise<string> {
-  const data = new TextEncoder().encode(JSON.stringify(input));
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
-  return "workspace-" + Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+  return "workspace-" + await operationDigest(input);
 }
 
 export function createMutatorContext(input: WorkspaceMutatorInput): MutatorContext {

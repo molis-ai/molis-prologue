@@ -1,4 +1,4 @@
-import { memoryDataFields, snapshotMemoryContent } from "./content.js";
+import { checkMemoryContent, readControlEnvelope, readMemoryInput } from "./content.js";
 import { createPrologueError, isPrologueError, stableStringify, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import { memoryAccessTarget, type MemoryAccess, type MemoryGrant } from "./access.js";
 import { MemoryMutations, type MemoryCommand } from "./memory-mutations.js";
@@ -125,11 +125,11 @@ function validateMutation(command: MemoryBatchMutation, access: MemoryAccess): v
     case "update": plain(command, ["kind", "change"]); plain(command.change, ["text", "origin", "meta"]); assertMemoryChange(command.change, undefined, metaLimits); break;
     case "setMeta": plain(command, ["kind", "meta"]); assertMemoryMeta(command.meta, metaLimits); break;
     case "disable": plain(command, ["kind", "reason"]);
-      if (command.reason !== undefined && (typeof command.reason !== "string" || command.reason.trim().length > 200)) invalid("A disable reason, when given, is text of at most 200 characters."); break;
+      if (command.reason !== undefined && typeof command.reason !== "string") invalid("A disable reason, when given, must be text."); break;
     case "restore":
       plain(command, ["kind", "version", "note"]);
       if (!Number.isSafeInteger(command.version) || command.version < 1
-        || (command.note !== undefined && (!text(command.note) || command.note.length > 200))) {
+        || (command.note !== undefined && !text(command.note))) {
         invalid("A memory restore needs a positive target version.");
       }
       break;
@@ -201,6 +201,7 @@ export class MemoryManagement {
     checkMemoryCancellation(signal);
     let cost = zeroCost(), scanned = 0, exhausted = false;
     const selected: Held[] = [];
+    const checks: (() => void)[] = [];
     while (!exhausted && selected.length < limit && scanned < scanLimit) {
       checkMemoryCancellation(signal);
       const pageLimit = Math.min(1000, limit - selected.length, scanLimit - scanned);
@@ -223,11 +224,14 @@ export class MemoryManagement {
         const held = this.records.held.get(row.id)!;
         if (this.matches(held, filter, filterAtMs)) matched.push(held);
       }
-      const allowed = await this.access.checkEach(matched.map((held) => this.request(held)), grant);
+      const allowed = await this.access.checkEach(matched.map((held) => this.request(held)), grant, check => checks.push(check));
       selected.push(...matched.filter((_, at) => allowed[at] !== undefined));
     }
+    checkMemoryCancellation(signal);
     const stopped = exhausted ? "end" : selected.length >= limit ? "limit" : "scan-limit";
     grant.assertCurrent();
+    for (const check of checks) check();
+    this.records.assertCurrent(selected.map(({ entry }) => ({ id: entry.ref.id, version: entry.version, tombstoned: entry.tombstoned })));
     return freezeMemoryValue({ items: selected.map((held) => held.entry), exhausted, stopped,
       total: suppliedCursor === undefined && exhausted ? { kind: "exact", value: selected.length } : { kind: "unknown" },
       scanned, cost,
@@ -238,12 +242,12 @@ export class MemoryManagement {
     owner(input.scope, input.owner);
     if (!Array.isArray(input.items) || input.items.length > this.access.management.limits.maxBatchItems) invalid("That memory batch exceeds its configured size.");
     const seen = new Set<string>();
-    const items = snapshotMemoryContent(input.items, { ...this.access.contentLimits,
+    const items = readMemoryInput(input.items, { ...this.access.contentLimits,
       maxContentChars: this.access.contentLimits.maxContentChars * this.access.management.limits.maxBatchItems,
       maxContentNodes: this.access.contentLimits.maxContentNodes * this.access.management.limits.maxBatchItems,
       maxContentDepth: this.access.contentLimits.maxContentDepth + 1 });
     for (const item of items) {
-      snapshotMemoryContent(item, this.access.contentLimits);
+      checkMemoryContent(item, this.access.contentLimits);
       plain(item, ["ref", "expectedVersion", "operationId", "mutation"]);
       plain(item.ref, ["kind", "id", "revision"]);
       validateExactRef(item.ref, "memory");
@@ -260,8 +264,8 @@ export class MemoryManagement {
 
   async preview(input: MemoryPreviewInput): Promise<MemoryBatchPreview> {
     this.access.assertManagement();
-    input = memoryDataFields(input, this.access.contentLimits.maxContentNodes);
-    snapshotMemoryContent({ scope: input.scope, owner: input.owner }, this.access.contentLimits);
+    input = readControlEnvelope(input, this.access.contentLimits.maxContentNodes);
+    readMemoryInput({ scope: input.scope, owner: input.owner }, this.access.contentLimits);
     plain(input, ["scope", "owner", "items", "signal"]);
     const { scope, owner: ownerId, signal } = input;
     const items = this.items(input), selected: Held[] = [];
@@ -280,9 +284,9 @@ export class MemoryManagement {
 
   async mutateBatch(input: { readonly preview: MemoryBatchPreview; readonly signal?: AbortSignal }): Promise<MemoryBatchResult> {
     this.access.assertManagement();
-    input = memoryDataFields(input, this.access.contentLimits.maxContentNodes);
-    const fixedPreview = memoryDataFields(input.preview, this.access.contentLimits.maxContentNodes);
-    snapshotMemoryContent({ version: fixedPreview.version, binding: fixedPreview.binding, scope: fixedPreview.scope, owner: fixedPreview.owner }, this.access.contentLimits);
+    input = readControlEnvelope(input, this.access.contentLimits.maxContentNodes);
+    const fixedPreview = readControlEnvelope(input.preview, this.access.contentLimits.maxContentNodes);
+    readMemoryInput({ version: fixedPreview.version, binding: fixedPreview.binding, scope: fixedPreview.scope, owner: fixedPreview.owner }, this.access.contentLimits);
     input = { ...input, preview: fixedPreview };
     plain(input, ["preview", "signal"]); plain(input.preview, ["version", "binding", "scope", "owner", "items"]);
     const { scope, owner: ownerId } = input.preview;

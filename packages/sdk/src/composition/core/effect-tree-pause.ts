@@ -58,7 +58,7 @@ export interface EffectTreePause {
    * 不停；投递那两样只在是内置的、还是 `local_write` 那一档时不停（App 另登记一个更严档位的同名工具，就是外部写，照停）。
    * 不给动作问的是「能不能派新的孩子」。
    */
-  pausedNotice(session: string, action?: PausedAction): string | undefined;
+  pausedNotice(session: string | undefined, action?: PausedAction, runId?: string): string | undefined;
   /** 一跑开始驱动时登记，终态时（回来的那个函数）去掉。 */
   watchRun(runId: string, run: WatchedRun): () => void;
   /** 效果链上可能出现了新的未知写：对还没报过的那几笔，往它们那棵树里正在跑的 Run 上发 `effect-unknown`。 */
@@ -95,21 +95,47 @@ export function createEffectTreePause(input: {
   const unknownWrites = (): readonly Effect[] => input.effects.openEffects().filter((one) => one.proposal.kind !== "read");
   const liveIn = (tree: ReadonlySet<string>): readonly [string, WatchedRun][] => [...runs.entries()].filter(([, one]) => tree.has(one.session));
 
+  const confirmed = (session: string | undefined, detail: string) => {
+    const view = sessionTreeView(input.edges);
+    const tree = session === undefined ? undefined : view.descendants(view.root(session));
+    for (const [runId, run] of runs) {
+      const known = tree?.has(run.session);
+      if (!known && session !== undefined && !view.unplaced(session) && !view.unplaced(run.session)) continue;
+      const text = known ? detail : "A previously uncertain operation was confirmed completed. Please do not redo it.";
+      notes.set(runId, [...(notes.get(runId) ?? []), text]);
+    }
+  };
+
   return {
-    pausedNotice(session, action) {
+    pausedNotice(session, action, runId) {
       if (action !== undefined && exempt(action)) return undefined;
       const writes = unknownWrites();
       const ledgerLost = input.effects.effectRecoveryIssue !== undefined;
       const unreadable = ledgerLost ? [] : (input.effects.unreadableRecords?.() ?? []).filter(one => one.unknownOutcome);
       if (!writes.length && !unreadable.length && !ledgerLost) return undefined;
+      if (session === undefined) {
+        // No inferred relationship between distinct App operations. Exact repeats are checked by the Effect owner.
+        if (ledgerLost || (runId !== undefined && writes.some(one => one.proposal.origin?.run === runId)) ||
+            unreadable.some(row => row.session === undefined && (!row.run || row.run === runId))) {
+          return "A related operation has no verified outcome. Inspect recovery and reconcile it before writing again.";
+        }
+        return undefined;
+      }
       // 说不清挂在哪儿的一端可能在任何树。无来源的独立 App 写与损坏到来源不明的记录不同。
       const view = sessionTreeView(input.edges);
-      const tree = view.unplaced(session) ? undefined : view.descendants(view.root(session));
-      const related = (id: string) => !tree || tree.has(id) || view.unplaced(id);
-      const open = writes.filter(one => one.proposal.origin?.session !== undefined && related(one.proposal.origin.session)).map(describe);
+      const tree = view.descendants(view.root(session));
+      const related = (id: string) => view.unplaced(session) || tree.has(id) || view.unplaced(id);
+      const hidden = "a related operation with an unknown outcome";
+      const open: string[] = [];
+      for (const one of writes) {
+        const owner = one.proposal.origin?.session;
+        if (owner !== undefined && related(owner)) open.push(tree.has(owner) ? describe(one) : `effect ${one.ref.id}`);
+      }
       if (ledgerLost) open.push("the operation ledger (it could not be read)");
       for (const record of unreadable) {
-        if (record.session === undefined || related(record.session)) open.push(`effect ${record.id} (its stored record could not be read)`);
+        if (record.session === undefined || related(record.session)) {
+          open.push(record.session && tree.has(record.session) ? `effect ${record.id} (its stored record could not be read)` : hidden);
+        }
       }
       if (open.length === 0) return undefined;
       return `Writes and new subagents in this session tree are paused until the App reconciles ${open.join("; ")}. ` +
@@ -160,18 +186,11 @@ export function createEffectTreePause(input: {
       const session = effect.proposal.origin?.session;
       if (effect.confirmedBy === undefined || session === undefined) return;
       const text = `${describe(effect)} was confirmed completed by the person; do not redo it.`;
-      const view = sessionTreeView(input.edges);
-      for (const [runId] of liveIn(view.descendants(view.root(session)))) notes.set(runId, [...(notes.get(runId) ?? []), text]);
+      confirmed(session, text);
     },
 
     settledUnreadable(record) {
-      const text = `effect ${record.id} (its stored record could not be read) was confirmed completed by the person; do not redo it.`;
-      const view = sessionTreeView(input.edges);
-      const tree = record.session === undefined ? undefined : view.descendants(view.root(record.session));
-      for (const [runId, run] of runs) {
-        if (tree !== undefined && !tree.has(run.session)) continue;
-        notes.set(runId, [...(notes.get(runId) ?? []), text]);
-      }
+      confirmed(record.session, `effect ${record.id} (its stored record could not be read) was confirmed completed by the person. Please do not redo it.`);
     },
 
     takeNotes(runId) {

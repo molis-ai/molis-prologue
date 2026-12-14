@@ -1,10 +1,11 @@
 import { createServer } from "node:http";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
-import { createRuntime, type Runtime } from "../src/index.js";
+import { httpHandshake } from "../src/experimental.js";
+import { createMcpRegistry, createRuntime, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 
 const fixture = join(dirname(fileURLToPath(import.meta.url)), "fixtures/mcp-refresh-server.mjs");
@@ -13,11 +14,12 @@ const shape = (name: string, key = "text") => ({ name, description: name,
 const before = { tools: [shape("echo"), shape("obsolete"), shape("slow")], resource: "fixture://before", prompt: "before" };
 const after = { tools: [shape("echo", "message"), shape("added"), shape("slow")], resource: "fixture://after", prompt: "after" };
 async function ready(home: string) {
-  const runtime = await createRuntime({ app: { appId: "prologue.refresh", appVersion: "0.1.0" }, host: createNodeHost({ storageRoot: join(home, "store") }),
+  const host = createNodeHost({ storageRoot: join(home, "store") });
+  const runtime = await createRuntime({ app: { appId: "prologue.refresh", appVersion: "0.1.0" }, host,
     preset: "local-agent", network: { mcp: true, loopback: true }, posture: { sandbox: "workspace-write" },
     rules: [{ source: "user", effect: "allow", kinds: ["exec", "external_send"] }] });
   const root = await runtime.workspace.authorize({ path: home });
-  return { runtime, root };
+  return { runtime, root, host };
 }
 // Polls the real condition; only the test timeout bounds it, so a slow machine waits longer instead of failing.
 async function until(predicate: () => boolean) {
@@ -26,12 +28,13 @@ async function until(predicate: () => boolean) {
 
 it("REFRESH-01 REFRESH-02: stdio discovery changes all control planes without restarting or interrupting a dispatched call", async () => {
   const home = mkdtempSync(join(tmpdir(), "mcp-refresh-"));
+  copyFileSync(fixture, join(home, "server.mjs"));
   const state = join(home, "state.json"), log = join(home, "log.jsonl"), hold = join(home, "hold");
   writeFileSync(state, JSON.stringify(before)); writeFileSync(log, ""); writeFileSync(hold, "hold");
   const { runtime, root } = await ready(home);
   try {
     const connection = runtime.mcp.add({ id: "live", transport: "stdio", label: "Live", protocolMajor: 1 });
-    await runtime.connectMcp({ ref: connection.ref, transport: { kind: "stdio", rootRef: root.ref, executable: "node", argv: [fixture, state, log, hold], requestTimeoutMs: 5000 } });
+    await runtime.connectMcp({ ref: connection.ref, transport: { kind: "stdio", rootRef: root.ref, executable: "node", argv: ["server.mjs", state, log, hold], requestTimeoutMs: 5000 } });
     runtime.adoptMcpTools(connection.ref);
     const old = runtime.createToolInvoker();
     const invoke = async (invoker: ReturnType<Runtime["createToolInvoker"]>, name: string, args: Record<string, unknown>) => invoker.invoke({
@@ -104,4 +107,75 @@ it("REFRESH-01 REFRESH-03: HTTP refresh is atomic, cancellable and cannot revive
     expect(() => runtime.mcp.snapshotOf(connection.ref)).toThrow();
     expect(initializations).toBe(1); expect(calls).toBe(0);
   } finally { release?.(); server.closeAllConnections(); server.close(); await runtime.shutdown(); rmSync(home, { recursive: true, force: true }); }
+}, 30_000);
+
+it.each(["cancel", "low", "disable", "one", "all"] as const)("MCP 首连和刷新共享取消与三类清单页数策略 %s", async mode => {
+  const home = mkdtempSync(join(tmpdir(), "mcp-pages-"));
+  const { runtime, host } = await ready(home);
+  const stop = new AbortController();
+  const low = mode === "low" || mode === "disable";
+  const registry = low ? createMcpRegistry() : runtime.mcp;
+  const { ref } = registry.add({ id: "pages", transport: "http", label: "pages", protocolMajor: 1 });
+  let opened = false;
+  const hold = Promise.withResolvers<void>();
+  const counts = { tools: 0, resources: 0, prompts: 0 };
+  const server = createServer(async (request, response) => {
+    if (request.method === "DELETE") { response.writeHead(204).end(); return; }
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    const { id, method, params } = JSON.parse(Buffer.concat(chunks).toString());
+    if (id === undefined) { response.writeHead(202).end(); return; }
+    const n = Number(params?.cursor ?? 1);
+    let result: Record<string, unknown>;
+    if (method === "initialize") result = { protocolVersion: params.protocolVersion, serverInfo: { name: "pages", version: "1" },
+      capabilities: { tools: {}, resources: {}, prompts: {} } };
+    else {
+      if (method === "tools/list") { counts.tools++; result = { tools: [shape("tool" + n)] }; }
+      else if (method === "resources/list") {
+        counts.resources++;
+        if (mode === "cancel") { stop.abort(); await hold.promise; }
+        if (mode === "low") stop.abort();
+        if (mode === "disable") registry.setEnabled(ref, false);
+        result = { resources: [{ uri: "fixture://resource" + n, name: "r" + n }] };
+      } else { counts.prompts++; result = { prompts: [{ name: "prompt" + n }] }; }
+      if (mode !== "cancel" && !low && n < 101) result.nextCursor = String(n + 1);
+    }
+    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id, result }));
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = server.address(); if (!address || typeof address === "string") throw Error("missing port");
+    if (low) {
+      const session = registry.connect(ref, httpHandshake({
+        port: host, spec: { endpoint: "http://127.0.0.1:" + address.port + "/mcp" }, clientName: "test",
+        onOpen() { opened = true; },
+      }), stop.signal);
+      await expect(session).rejects.toMatchObject({ code: mode === "disable" ? "MCP_NOT_CONNECTED" : "CANCELLED" });
+      expect(opened).toBe(false);
+      expect(counts).toEqual({ tools: 1, resources: 1, prompts: 0 });
+      expect(() => registry.snapshotOf(ref)).toThrow();
+      return;
+    }
+    const pending = runtime.connectMcp({ ref, signal: stop.signal, transport: { kind: "http",
+      endpoint: "http://127.0.0.1:" + address.port + "/mcp", ...(mode === "one" && { maxListPages: 1 }) } });
+    if (mode === "cancel") {
+      await expect(pending).rejects.toMatchObject({ code: "CANCELLED" });
+      expect(counts).toEqual({ tools: 1, resources: 1, prompts: 0 });
+      expect(() => runtime.mcp.snapshotOf(ref)).toThrow();
+      expect(runtime.mcp.list()[0]?.health).not.toBe("connected");
+      return;
+    }
+    const length = mode === "one" ? 1 : 101;
+    for (const snapshot of [await pending, await runtime.refreshMcp({ ref })]) {
+      expect(snapshot.tools.map(item => item.name).at(-1)).toBe("tool" + length);
+      expect(snapshot.resources.at(-1)).toBe("fixture://resource" + length);
+      expect(snapshot.prompts.at(-1)).toBe("prompt" + length);
+      expect(snapshot.truncated).toEqual(mode === "one" ? ["tools", "resources", "prompts"] : undefined);
+    }
+    expect(counts).toEqual({ tools: length * 2, resources: length * 2, prompts: length * 2 });
+  } finally {
+    hold.resolve();
+    server.closeAllConnections(); server.close();
+    await runtime.shutdown(); rmSync(home, { recursive: true, force: true });
+  }
 }, 30_000);

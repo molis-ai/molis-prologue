@@ -149,6 +149,9 @@ it("删除中断，单独拿叶子预览不能越过整链决定。按原决定�
   const item = preview.handoffChain![1]!;
   await expect(reopened.sessions.purge({ ...item, destroysKey: true })).rejects.toMatchObject({ code: "SESSION_PURGE_PREVIEW_STALE" });
   expect(reopened.boards.get(mine.ref).nodes[0]!.assignee).toEqual(c);
+  const recovered = await reopened.sessions.purge(item.sessionRef);
+  expect(recovered.preview).toEqual({ ...preview, sessionRef: item.sessionRef, atVersion: item.atVersion });
+  expect(await reopened.sessions.purge(item.sessionRef)).toEqual(recovered);
   const result = await reopened.sessions.purge(preview);
   expect(() => reopened.boards.get(mine.ref)).toThrow();
   expect(await reopened.sessions.purge(preview)).toEqual(result);
@@ -194,4 +197,33 @@ it("handoff finishes an accepted direct injection once, leaves undecided mail al
     const next = (await again.sessions.open(result.sessionSuccessor))!;
     expect(await sessionCommands(next).pendingInjections()).toMatchObject([{ text: "accepted", from: from.ref }]);
   } finally { await again.shutdown(); }
+});
+
+it.each(["handoff", "purge", "archive"])("cannot append the first input after another Runtime finishes %s", async mode => {
+  dir = mkdtempSync(join(tmpdir(), "prologue-input-handoff-"));
+  const host = createNodeHost({ storageRoot: dir });
+  let hold = false;
+  const blocked = Promise.withResolvers<void>(), go = Promise.withResolvers<void>();
+  const a = await createRuntime({ app, host, preset: "local-agent", storageGuard: {
+    async beforeWrite({ entries }) {
+      if (hold && entries.some(e => e.kind === "inputs")) {
+        blocked.resolve();
+        await go.promise;
+      }
+    },
+  } });
+  const b = await open(createNodeHost({ storageRoot: dir }));
+  try {
+    const source = await a.sessions.create();
+    const other = (await b.sessions.open(source.ref))!;
+    hold = true;
+    const result = source.queueInput({ text: "late" }).catch((e: { code: string }) => e.code);
+    await blocked.promise;
+    if (mode === "handoff") await b.handoffSession({ from: source.ref, boards: "assigned", idempotencyKey: "adopt" });
+    else if (mode === "archive") await other.archive();
+    else await other.purge(await other.previewPurge());
+    go.resolve();
+    expect(await result).toBe("STORAGE_CONFLICT");
+    expect((await host.storage.list({ kind: app.appId + "~inputs." + source.ref.id, limit: 10 })).records).toEqual([]);
+  } finally { go.resolve(); await Promise.all([a.shutdown(), b.shutdown()]); }
 });

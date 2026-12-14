@@ -35,11 +35,8 @@ function grantsSuffix(grants: SandboxGrants | undefined): string {
 }
 
 const DEFAULT_ENV_ALLOWLIST = ["PATH", "HOME", "LANG", "TZ"] as const;
-/**
- * 调用方不给 `timeoutMs` 时一条命令跑多久（`config.workspace.commandTimeoutMs` 的默认值）。构建、装依赖、跑测试
- * 常常过一分钟，所以默认两分钟（`W-05`）；模型的 `run-command` 不走这里，它跟这次调用的期限。
- */
-export const DEFAULT_COMMAND_TIMEOUT_MS = 120_000;
+/** No business deadline unless the caller supplies one. Use the existing serializable duration representation. */
+export const DEFAULT_COMMAND_TIMEOUT_MS = Number.MAX_SAFE_INTEGER;
 
 /**
  * **命令与进程：准备 → 过门 → 派出，前台、后台、交互进程，以及取消和收场。**
@@ -130,6 +127,9 @@ export function attachCommandMutations(
     if (state) state.reason ??= "cancelled";
     input.effects.forget(interactiveWriteMatcher(sessionId));
     await input.host.closeInteractive(sessionId);
+    // The workspace relinquishes this handle. Consume the Host's retained final read
+    // unless an outstanding reader already collected it.
+    await input.host.readInteractive({ sessionId, waitMs: 0 }).catch(() => undefined);
     if (sessions.delete(sessionId)) releaseHold(sessionId);
   };
   const stoppedBeforeDispatch = (commandId: string): boolean =>
@@ -284,6 +284,9 @@ export function attachCommandMutations(
        * 第一道边界：App 或模型给的原始输入在这里核形状、正规化——一起给时形状照样核。
        */
       const normalized = grants === undefined ? undefined : normalizeSandboxGrants(grants);
+      if (escalate === true && !input.commandEscalation) {
+        throw createPrologueError("HOST_CAPABILITY_MISSING", "The Host has not enabled commands outside this workspace.");
+      }
       const named = escalate === true ? undefined : normalized;
       const trustedKey =
         typeof operationKey === "string" && operationKey.trim() !== "" ? operationKey : undefined;
@@ -384,8 +387,10 @@ export function attachCommandMutations(
       });
     },
 
-    async readInteractive(sessionId, cursor): Promise<BackgroundOutput> {
+    async readInteractive(sessionId, cursor, stderrCursor, waitMs): Promise<BackgroundOutput> {
       return input.host.readInteractive({
+        ...(waitMs === undefined ? {} : { waitMs }),
+        ...(stderrCursor === undefined ? {} : { stderrCursor }),
         sessionId,
         ...(cursor === undefined ? {} : { cursor }),
       });
@@ -393,8 +398,9 @@ export function attachCommandMutations(
 
     closeInteractive,
 
-    async backgroundOutput(commandId, cursor): Promise<BackgroundOutput> {
+    async backgroundOutput(commandId, cursor, stderrCursor): Promise<BackgroundOutput> {
       return input.host.readBackgroundOutput({
+        ...(stderrCursor === undefined ? {} : { stderrCursor }),
         commandId,
         ...(cursor === undefined ? {} : { cursor }),
       });

@@ -37,6 +37,7 @@ export function createWorkspaceMutator(input: WorkspaceMutatorInput): WorkspaceM
     limits: input.limits,
     canWrite: input.canWrite,
     publishReview: (review) => input.publishReview(review),
+    sessionRewind: input.sessionRewind === true,
     reviewMaxBytes: input.reviewMaxBytes,
     signal: context.cancellation.signal,
     gated: (proposal, now, gate) => gated(proposal, now, context.gates.gateFor(gate, () => context.cancellation.signal.aborted)),

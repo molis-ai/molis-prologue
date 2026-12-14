@@ -65,6 +65,21 @@ export function attemptReport(sessionRef: ExactRef<"session">, maxChars: number,
   };
 }
 
+/** The registration key must identify the same child before any parent index or run projection sees it. */
+export function canRestoreSubagent(id: string, value: unknown): boolean {
+  const row = value as StoredSubagent;
+  if (!row || id !== row.id || typeof row.key !== "string" || typeof row.parent !== "string" ||
+      !["running", "completed", "failed", "cancelled"].includes(row.state) ||
+      (row.depth !== undefined && (!Number.isSafeInteger(row.depth) || row.depth < 1)) ||
+      (row.tools !== undefined && (!Array.isArray(row.tools) || row.tools.some(tool => typeof tool !== "string"))) ||
+      (row.attempts !== undefined && (!Array.isArray(row.attempts) ||
+        row.attempts.some(attempt => typeof attempt?.id !== "string" || !Number.isSafeInteger(attempt.revision))))) return false;
+  if (row.packRole !== undefined && (!row.characterId || typeof row.packRole?.packId !== "string" ||
+    !row.packRole.packId || typeof row.packRole.role !== "string" || !row.packRole.role)) return false;
+  try { handleFrom(row, "reconcile-required"); return true; }
+  catch { return false; }
+}
+
 function handleFrom(row: StoredSubagent, state: SubagentState): SubagentHandle {
   return Object.freeze({
     ref: mintRef("subagent", row.id),
@@ -82,6 +97,7 @@ function handleFrom(row: StoredSubagent, state: SubagentState): SubagentHandle {
     ...(row.attempts === undefined ? {} : { attempts: Object.freeze(row.attempts.map((one) => mintRef("run", one.id, one.revision))) }),
     ...(row.envelope === undefined ? {} : { envelope: Object.freeze({ ...row.envelope, network: { ...row.envelope.network } }) }),
     ...(row.authority === undefined ? {} : { authority: Object.freeze({ ...row.authority, board: Object.freeze({ ...row.authority.board }) }) }),
+    ...(row.packRole && { packRole: Object.freeze({ ...row.packRole }) }),
     ...(row.characterId === undefined
       ? {}
       : {
@@ -240,7 +256,7 @@ export async function recoverSubagents(input: {
   readonly noteDepth?: (sessionId: string, depth: number) => void;
 }): Promise<void> {
   if (input.noteDepth) {
-    const parents = new Map(input.rows.map(row => [row.sessionId, row.parentSessionId]));
+    const parents = new Map(input.rows.map(row => [row.sessionId, row]));
     const depths = new Map<string, number>();
     for (const { sessionId } of input.rows) {
       if (!depths.has(sessionId)) {
@@ -257,10 +273,14 @@ export async function recoverSubagents(input: {
           }
           visited.set(id, path.length);
           path.push(id);
-          id = parents.get(id)!;
+          id = parents.get(id)!.parentSessionId;
         }
         let depth = depths.get(id) ?? 0;
-        while (path.length) depths.set(path.pop()!, ++depth);
+        while (path.length) {
+          const child = path.pop()!;
+          depth = Math.max(depth + 1, parents.get(child)!.depth ?? 0);
+          depths.set(child, depth);
+        }
       }
       input.noteDepth(sessionId, depths.get(sessionId)!);
     }

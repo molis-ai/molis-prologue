@@ -1,3 +1,4 @@
+type BoardArrangement = Extract<WaitArrangement, { scope: { kind: "board-step" } }>;
 import { sessionCommands } from "../src/session/core/index.js";
 import { openForInspection as createRuntime, waitOwner } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
@@ -241,8 +242,8 @@ describe("登记表这一侧：提前继续、步骤不再持有的等待、交�
         holds: (_b, _n, wait) => holds(wait),
       },
     });
-    const arrangement = (on: string[], extra: Partial<WaitArrangement> = {}): WaitArrangement => ({
-      scope: { board: "p", node: "step", generation: 1 }, on: on.map((node) => ({ kind: "node" as const, board: "p", node })), mode: "all", until: "success",
+    const arrangement = (on: string[], extra: Partial<BoardArrangement> = {}): BoardArrangement => ({
+      scope: { kind: "board-step" as const, board: "p", node: "step", generation: 1 }, on: on.map((node) => ({ kind: "node" as const, board: "p", node })), mode: "all", until: "success",
       onFailure: "block", onEarlyContinue: "keep", deadlineMs: 6_000, autoContinue: true, ...extra,
     });
     return { waits, board, arrangement };
@@ -756,7 +757,7 @@ describe("接续在 Runtime 里：交给活着的跑，或请 App 起跑", () =>
     await w.runtime.boards.add({ ref, expectedVersion: w.runtime.boards.get(ref).version, nodes: [{ id: "写 测试", title: "写测试", ...NODE, assignee: w.session.ref }]});
     await w.runtime.boards.transition({ ref, nodeId: "写 测试", to: "running" });
     const armed = await w.runtime.waits.arm({ session: w.session.ref, by: "app", reason: "c 做完", arrangement: {
-      scope: { board: ref.id, node: "写 测试", generation: 1 }, on: [{ kind: "node", board: ref.id, node: "c" }], mode: "all", until: "success",
+      scope: { kind: "board-step" as const, board: ref.id, node: "写 测试", generation: 1 }, on: [{ kind: "node", board: ref.id, node: "c" }], mode: "all", until: "success",
       onFailure: "block", onEarlyContinue: "keep", deadlineMs: (await w.runtime.readClock()).wallTimeMs + 60_000, autoContinue: true } });
     await w.runtime.boards.transition({ ref, nodeId: "写 测试", to: "waiting" });
     await w.runtime.waits.continueEarly(armed.wait.ref.id);
@@ -778,7 +779,7 @@ describe("接续在 Runtime 里：交给活着的跑，或请 App 起跑", () =>
     const w = await world(host);
     await w.runtime.boards.transition({ ref: w.board.ref, nodeId: "root", to: "running" });
     const armed = await w.runtime.waits.arm({ session: w.session.ref, by: "app", reason: "c 做完", arrangement: {
-      scope: { board: w.board.ref.id, node: "root", generation: 1 }, on: [{ kind: "node", board: w.board.ref.id, node: "c" }], mode: "all", until: "success",
+      scope: { kind: "board-step" as const, board: w.board.ref.id, node: "root", generation: 1 }, on: [{ kind: "node", board: w.board.ref.id, node: "c" }], mode: "all", until: "success",
       onFailure: "block", onEarlyContinue: "cancel", deadlineMs: (await w.runtime.readClock()).wallTimeMs + 60_000, autoContinue: true } });
     await w.runtime.boards.transition({ ref: w.board.ref, nodeId: "root", to: "waiting" });
     const went = await w.runtime.waits.continueEarly(armed.wait.ref.id, "enough");
@@ -795,7 +796,7 @@ describe("接续在 Runtime 里：交给活着的跑，或请 App 起跑", () =>
     try {
       await w.runtime.boards.transition({ ref, nodeId: "root", to: "running" });
       const armed = await w.runtime.waits.arm({ session: w.session.ref, by: "app", reason: "hold", arrangement: {
-        scope: { board: ref.id, node: "root", generation: 1 }, on: [{ kind: "node", board: ref.id, node: "c" }],
+        scope: { kind: "board-step" as const, board: ref.id, node: "root", generation: 1 }, on: [{ kind: "node", board: ref.id, node: "c" }],
         mode: "all", until: "success", onFailure: "block", onEarlyContinue: "cancel", autoContinue: false,
         deadlineMs: (await w.runtime.readClock()).wallTimeMs + 60_000 } });
       await w.runtime.boards.transition({ ref, nodeId: "root", to: "waiting" });
@@ -826,7 +827,7 @@ describe("接续在 Runtime 里：交给活着的跑，或请 App 起跑", () =>
     const w = await world(host);
     await w.runtime.boards.transition({ ref: w.board.ref, nodeId: "root", to: "running" });
     const armed = await w.runtime.waits.arm({ session: w.session.ref, by: "app", reason: "c 做完", arrangement: {
-      scope: { board: w.board.ref.id, node: "root", generation: 1 }, on: [{ kind: "node", board: w.board.ref.id, node: "c" }], mode: "all", until: "success",
+      scope: { kind: "board-step" as const, board: w.board.ref.id, node: "root", generation: 1 }, on: [{ kind: "node", board: w.board.ref.id, node: "c" }], mode: "all", until: "success",
       onFailure: "block", onEarlyContinue: "keep", deadlineMs: (await w.runtime.readClock()).wallTimeMs + 60_000, autoContinue: true } });
     await w.runtime.boards.handOver({ ref: w.board.ref, nodeId: "root", from: w.session.ref, to: mintRef("session", "someone-else"), note: "taken over", atMs: 1 });
     expect([w.step().continuation?.state, w.step().continuation?.reason?.code, w.step().wait]).toEqual(["cancelled", "STEP_GENERATION_CHANGED", undefined]);
@@ -1212,7 +1213,7 @@ describe("等一步时也听它问的问题（asks）：问了就算这一项有
         holds: () => true,
       },
     });
-    const arrangement = (on: WaitArrangement["on"]): WaitArrangement => ({ scope: { board: "p", node: "step", generation: 1 }, on, mode: "any", until: "settled",
+    const arrangement = (on: WaitArrangement["on"]): BoardArrangement => ({ scope: { kind: "board-step" as const, board: "p", node: "step", generation: 1 }, on, mode: "any", until: "settled",
       onFailure: "continue", onEarlyContinue: "keep", deadlineMs: 6_000, autoContinue: true });
     return { waits, asked, nodes, arrangement };
   };
@@ -1256,7 +1257,7 @@ describe("等一步时也听它问的问题（asks）：问了就算这一项有
       sources: { command: (): BackgroundTask | undefined => undefined, commandOutput: async () => undefined, envelope: () => undefined, replyTo: () => undefined,
         node: () => ({ state: "succeeded", holder: "child", endedAtMs: 990 }), pending: () => undefined, holds: () => true },
     });
-    const arrangement: WaitArrangement = { scope: { board: "p", node: "step", generation: 1 }, on: [{ kind: "node", board: "p", node: "x", asks: {} }],
+    const arrangement: WaitArrangement = { scope: { kind: "board-step" as const, board: "p", node: "step", generation: 1 }, on: [{ kind: "node", board: "p", node: "x", asks: {} }],
       mode: "any", until: "settled", onFailure: "continue", onEarlyContinue: "keep", deadlineMs: 6_000, autoContinue: true };
     const ended = await waits.arm({ session: me, reason: "x", arrangement, runEnded: true }, 1_000);
     const yielded = await waits.arm({ session: me, reason: "x", arrangement: { ...arrangement, scope: { ...arrangement.scope, node: "other" } } }, 1_000);

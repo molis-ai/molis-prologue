@@ -35,3 +35,7 @@ App 的 Goal/Milestone、无界面 Host 进程本身、投递状态机、Artifac
 ## 同名但不是本模块的概念
 
 周期执行和单次执行共用本机队列。Agent 的 plan 模式见 Agent。
+
+### 会话观察
+
+消费 App 观察同一会话的工作时，不必创建任务板。等待使用 [编排合同](../../../../packages/sdk/src/orchestration/README.md) 的 session 范围，结束只发 settled。自动接续和子代理仍在 board-step 上。归档、交接和清除后，迟到观察不能触发工作。

@@ -196,6 +196,19 @@ describe.each(["model", "agent"] as const)("%s actual usage settlement", path =>
     } finally { await never.runtime.shutdown(); }
   });
 
+  it("counts UTF-8 bytes even when a surrogate pair spans frames", async () => {
+    const text = frame({ type: "content_block_delta", delta: { type: "text_delta", text: "多字节🎇".repeat(9) } });
+    const last = frame({ type: "message_delta", delta: { stop_reason: "end_turn" } });
+    const frames = text.split("").concat(last, STOP);
+    const estimated = Math.ceil(Buffer.byteLength(text + last + STOP, "utf8") / 3);
+    const { runtime, execute } = await setup(path, { frames });
+    try {
+      const events = await observe(await execute());
+      expect(events.at(-1)?.type).toBe("completed");
+      expect(finals(events)[0]?.receipt.output).toEqual({ source: "estimated", tokens: estimated });
+    } finally { await runtime.shutdown(); }
+  });
+
   it("a cost-only frame preserves byte estimates and cannot bypass the token ceiling", async () => {
     const last = frame({ type: "message_delta", delta: { stop_reason: "end_turn" },
       usage: { cost: { amount: 1, currency: "USD" } } });

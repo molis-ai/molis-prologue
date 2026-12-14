@@ -12,8 +12,8 @@ import type { HookVerdict } from "./bus.js";
 
 const KINDS = ["allow", "ask", "deny", "rewrite", "later"] as const;
 
-/** 一段回复最长读多少。**有界**——对面可以往回灌任意长的东西。 */
-export const MAX_VERDICT_CHARS = 8_192;
+/** Optional application bound. The receiving Host owns transport capacity. */
+export const MAX_VERDICT_CHARS = Infinity;
 
 /**
  * 整段裹在一对 Markdown 代码围栏里（```json … ``` 或 ``` … ```）就剥掉围栏。
@@ -25,11 +25,9 @@ function unfence(text: string): string {
   return fenced === null ? text : (fenced[1] ?? "").trim();
 }
 
-export function readVerdict(text: string): HookVerdict | undefined {
+export function readVerdict(text: string, maxChars = MAX_VERDICT_CHARS): HookVerdict | undefined {
+  if (!(text.length <= maxChars)) return undefined;
   const whole = text.trim();
-  if (whole.length > MAX_VERDICT_CHARS) {
-    return undefined;
-  }
   const trimmed = unfence(whole);
   if (trimmed.length === 0) {
     return undefined;

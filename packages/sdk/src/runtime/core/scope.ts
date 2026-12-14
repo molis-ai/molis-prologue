@@ -76,10 +76,6 @@ class ScopedStorageView {
         ...(source.readSecureMany === undefined ? {} : {
           readSecureMany: (ids: readonly string[]) => source.readSecureMany!(ids.map(id => this.own(id, "id"))),
         }),
-        ...(source.readAuthenticatedMany === undefined ? {} : {
-          readAuthenticatedMany: (requests: readonly { readonly id: string; readonly proof?: object }[]) =>
-            source.readAuthenticatedMany!(requests.map(one => ({ ...one, id: this.own(one.id, "id") }))),
-        }),
         refresh: async ids => wrap(await source.refresh(ids.map(id => this.own(id, "id"))), { source, view }) };
       return Object.freeze(view);
     };
@@ -88,7 +84,7 @@ class ScopedStorageView {
       capture: async ids => wrap(await reader.capture(ids.map(id => this.own(id, "id")))),
       page: async input => { const page = await reader.page(input); return { ...page, observation: wrap(page.observation) }; },
       ...(reader.pagePrefix === undefined ? {} : {
-        pagePrefix: async (input: { readonly prefix: string; readonly limit: number; readonly cursor?: string; readonly retainAuthentication?: true }) => {
+        pagePrefix: async (input: { readonly prefix: string; readonly limit: number; readonly cursor?: string }) => {
           const page = await reader.pagePrefix!({ ...input, prefix: this.own(input.prefix, "id") });
           return { ...page, observation: wrap(page.observation) };
         },
@@ -120,6 +116,7 @@ class ScopedStorageView {
 export type StorageWriteOperation = "commit" | "commitBatch" | "remove" | "purge" | "discard";
 
 export interface StorageWriteEntry {
+  readonly batchAction?: StorageCommitInput["batchAction"];
   readonly kind: StorageKind;
   readonly id: string;
 }
@@ -231,7 +228,7 @@ export class ScopedStorage extends ScopedStorageView {
     if (guard === undefined) return send();
     const context: StorageWriteContext = Object.freeze({
       operation,
-      entries: Object.freeze(entries.map((entry) => Object.freeze({ kind: entry.kind, id: entry.id }))),
+      entries: Object.freeze(entries.map((entry) => Object.freeze({ ...entry }))),
     });
     const cleanup = guard.onWriteStart?.(context);
     const onSettled = cleanup === undefined ? undefined : () => {
@@ -272,6 +269,7 @@ export class ScopedStorage extends ScopedStorageView {
   }
 
   async commit(input: StorageCommitInput, check?: WriteCheck): Promise<StorageRecord> {
+    if (input.batchAction) return (await this.commitBatch([input], check))[0]!;
     if (typeof check === "function") return (await this.commitBatch([input], check))[0]!;
     const kind = this.scoped(input.kind);
     const id = this.own(input.id, "id");
@@ -294,7 +292,7 @@ export class ScopedStorage extends ScopedStorageView {
     const entries: StorageWriteEntry[] = [];
     const scoped = inputs.map((input) => {
       const id = this.own(input.id, "id");
-      entries.push({ kind: input.kind, id });
+      entries.push({ kind: input.kind, id, ...(input.batchAction && { batchAction: input.batchAction }) });
       return { ...input, kind: this.scoped(input.kind), id };
     });
     const guarded = this.writer.commitGuarded?.bind(this.writer);

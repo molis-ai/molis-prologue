@@ -31,7 +31,7 @@
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
 
-开场记忆由可信 App 在 `AgentStartInput.memory` 选择：`resident` 给具体范围、引用及可选版本，`task: true` 同时启用任务召回；出现任一字段时 task 缺省 false，不能与旧 `pinned/readMode` 混用。角色和 Run 的 `recall` 总开关仍是上限（不绑角色时与没写偏好的角色同一条：App 给了 `consumer` + `currentScene` 就读，永不写，113-7 `A-04`），`skip: true` 使本次自动开场零读取；显式回忆保持独立的旧入口。`filter: { namespace }` 是这一跑的范围单（一个值、`null` 或名单）：开场三条召回路与 `started.memory.expand` 都按它筛，名单外的常驻引用静默拿不到（与 `pinned` 不对称：`pinned` 走点名读、不经召回，所以两者同给开跑即 `AGENT_START_INVALID`），空名单一条都不读；派出的孩子原样继承，续跑不给名单沿用派发时的、给了只能是子集（否则 `SUBAGENT_ESCALATION`）。所有来源共用完整包装 token 预算，最终派发按每条记忆原有的读取模式一次性核验当前授权。用户选择留在 App UI，自定义 pack/loop 不能绕过上述门。见 [开场组合短合同](../../../../docs/slices/memory-strategy.md#s3-c2a同一-run-的开场读取组合)；运行中展开沿本页 C2b 合同，准备阶段取消沿既有 `startAgentRun` 合同，不以 Run 创建后的取消测试替代它。
+开场记忆由可信 App 在 `AgentStartInput.memory` 选择：`resident` 给具体范围、引用及可选版本，`task: true` 同时启用任务召回；常驻、点名和文本查询可组合，提供引用时默认不再搜索文本。readMode 选择点名和文本的读取意图，驻留独立复验。角色和 Run 的 `recall` 总开关仍是上限（不绑角色时与没写偏好的角色同一条：App 给了 `consumer` + `currentScene` 就读，永不写，113-7 `A-04`），`skip: true` 使本次自动开场零读取；显式回忆保持独立的旧入口。`filter: { namespace }` 是这一跑的范围单（一个值、`null` 或名单）：开场三条召回路与 `started.memory.expand` 都按它筛，名单外的常驻引用静默拿不到（与 `pinned` 不对称：`pinned` 走点名读、不经召回，所以两者同给开跑即 `AGENT_START_INVALID`），空名单一条都不读；派出的孩子原样继承，续跑不给名单沿用派发时的、给了只能是子集（否则 `SUBAGENT_ESCALATION`）。所有来源共用完整包装 token 预算，最终派发按每条记忆原有的读取模式一次性核验当前授权。用户选择留在 App UI，自定义 pack/loop 不能绕过上述门。见 [开场组合短合同](../../../../docs/slices/memory-strategy.md#s3-c2a同一-run-的开场读取组合)；运行中展开沿本页 C2b 合同，准备阶段取消沿既有 `startAgentRun` 合同，不以 Run 创建后的取消测试替代它。
 
 ## 指令归属
 
@@ -238,3 +238,7 @@ await-subagents 区分历史回报与当前未知写。系统执行器等待和�
 普通生成实际携带材料时，收到首个非空帧即确认接续和被动命令退出，无帧时依实际派发回执。仅准备、给摘要器、换掉整条观察或没有下一轮均不代替派发。派发确认随当前历史存活，不进协议或持久化。
 
 App 或场景包通过 config.agent.reply 调整每次 Run 的空回复额外尝试次数 maxResamples（有限，默认 2）与单次回答有效续写次数 maxContinuations（默认 8，Infinity 取消单独的续写次数限制）。0 表示该项不再发起额外请求。持续空回复按 MODEL_OUTPUT_TRUNCATED 失败，既有用量与正文保留。session-stop 是否放行始终由 Hook 决定，未放行仍占用原轮次。
+
+开场查询 taskText 保留全文，省略时读取本轮开场消息。明确的 budgetChars、budgetTokens 可为零，不指定时由读取策略与当前上下文计算。不对点名条数、空间个数或查询长度另设业务上限。停用 recall 不会因为给了标签而开启读取。
+
+board-wait 将模型给出的 checker 原样作为 App 声明的 id，参数校验和只读授权仍由编排模块执行。

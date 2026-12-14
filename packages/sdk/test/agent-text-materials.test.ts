@@ -241,6 +241,7 @@ describe("Agent 固定文本资料", () => {
   it("旧 Artifact 标题行为保持，正文仍走固定文本资料", async () => {
     const ctx = await ready();
     const ref = publish(ctx.runtime, BODY);
+    ctx.runtime.artifacts.registerType({ name: "note", revertible: true });
     const artifact = await ctx.runtime.artifacts.create({ type: "note", title: "Shelf title only" });
     const { pack } = await start(ctx, {
       idempotencyKey: "t-art",
@@ -483,7 +484,6 @@ describe("Agent 固定文本资料", () => {
       pack: {
         ...OFFICIAL_CODING_PACK,
         needs: { hostCapabilities: [] },
-        tools: [],
         config: { ...OFFICIAL_CODING_PACK.config, resource: { intake: { maxItemsPerBatch: 40 } } },
       },
     });

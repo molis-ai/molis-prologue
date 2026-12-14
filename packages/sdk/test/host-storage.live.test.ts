@@ -1,3 +1,4 @@
+import { MemoryStorage } from "../src/testing/api/index.js";
 import { createNodeHost } from "../src/node.js";
 import { NodeRecords, storageFailure } from "../src/host/plugin/node-records.js";
 import { NodeStorage } from "../src/host/plugin/node-storage.js";
@@ -396,4 +397,19 @@ describe("开库失败与坏行", () => {
     expect(observed.damaged).toEqual(["b"]);
     expect((await observed.refresh(["a", "b"])).damaged).toEqual(["b"]);
   });
+});
+
+it.each(["node", "memory"])("uses one CAS semantics for a single indexed operation and its batch (%s)", async kind => {
+  const host = createNodeHost({ storageRoot: root });
+  const storage = kind === "node" ? host.storage : new MemoryStorage();
+  try {
+    const key = { kind: "items", id: "row" };
+    const saved = await storage.commit({ ...key, expectedVersion: 0, metadata: { n: 3 } });
+    const input = { ...key, expectedVersion: saved.version, metadata: {} };
+    expect(await storage.commit({ ...input, batchAction: "compare" })).toEqual(saved);
+    await expect(storage.commitBatch([{ ...input, batchAction: "discard" }, input])).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+    expect(await storage.get(key)).toEqual(saved);
+    expect(await storage.commit({ ...input, batchAction: "discard" })).toEqual(saved);
+    expect(await storage.get(key)).toBeUndefined();
+  } finally { await host.closeStorage(); }
 });

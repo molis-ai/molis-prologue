@@ -36,7 +36,7 @@ const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
 async function ready(
   script: { readonly frames: readonly string[] },
   imageAdapters?: readonly ImageAdapter[],
-  images?: { readonly maxImageBytes?: number },
+  images?: { readonly maxImageBytes?: number; readonly maxImages?: number },
 ) {
   const host = createMemoryHost({ network: { model: true }, script });
   const runtime: Runtime = await createRuntime({
@@ -204,6 +204,33 @@ describe("改图和生成走同一条路", () => {
     await kit.runtime.shutdown();
   });
 
+  it("空项不占用张数，超额的行也不解码", async () => {
+    const kit = await ready(answer([{}, { b64_json: b64(PNG), revised_prompt: "chosen" }, { b64_json: "-" }]), undefined, { maxImages: 1 });
+    try {
+      const receipt = await kit.runtime.images.generate({ ...shot(), credentialRef: kit.cred.ref });
+      expect(receipt.images).toHaveLength(1);
+      expect(receipt.revisedPrompt).toBe("chosen");
+    } finally { await kit.runtime.shutdown(); }
+  });
+
+  it("改图的 WebP 资源保留文件扩展名、类型和内容", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const host = createMemoryHost({ network: { model: true }, script: answer([{ b64_json: b64(PNG) }]) }, probe);
+    const runtime = await createRuntime({ app: APP, host, network: { model: true } });
+    try {
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new Uint8Array([1]) } });
+      const bytes = Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA", "base64");
+      const staged = runtime.resources.stage({ mediaKind: "binary", byteLength: bytes.length, label: "webp" });
+      staged.write(bytes);
+      await runtime.images.generate({ ...shot(), from: [staged.publish().ref], credentialRef: cred.ref });
+      const form = await new Response(probe.bodyBytes, { headers: { "content-type": probe.extraHeaders!["content-type"]! } }).formData();
+      const file = form.get("image[]") as File;
+      expect(file.name).toBe("image.webp");
+      expect(file.type).toBe("image/webp");
+      expect(Buffer.from(await file.arrayBuffer())).toEqual(bytes);
+    } finally { await runtime.shutdown(); }
+  });
+
   it("**内置那条线改图发的是真 multipart，不是把字节塞进 JSON**", async () => {
     /*
      * 官方的改图端点收的就是 multipart/form-data。第一版我把字节按
@@ -273,12 +300,15 @@ describe("改图和生成走同一条路", () => {
       label: "in",
     });
     staged.write(PNG);
-    await runtime.images.generate({
+    const formInput = {
       ...shot({ prompt: "make it night", size: "1024x1024" }),
-      n: 2,
-      from: [staged.publish().ref],
-      credentialRef: cred.ref,
-    });
+      n: 2, from: [staged.publish().ref], credentialRef: cred.ref,
+    };
+    const submitted = runtime.images.generate(formInput);
+    formInput.prompt = "late edit";
+    formInput.n = 0;
+    formInput.from.length = 0;
+    await submitted;
 
     const type = probe.extraHeaders?.["content-type"] ?? "";
     /*
@@ -420,7 +450,7 @@ describe("闭集里的那个按钮", () => {
     ],
   });
 
-  async function bench() {
+  async function bench(maxImages?: number) {
     const turns: { readonly frames: readonly string[] }[] = [];
     const host = createMemoryHost({ network: { model: true }, script: { turns } });
     const runtime = await createRuntime({
@@ -428,6 +458,7 @@ describe("闭集里的那个按钮", () => {
       host,
       network: { model: true },
       preset: "local-agent",
+      ...(maxImages !== undefined && { config: { model: { images: { maxImages } } } }),
       posture: { sandbox: "workspace-write" },
       rules: [
         { source: "user", effect: "allow", match: { what: "tool" } },
@@ -442,9 +473,11 @@ describe("闭集里的那个按钮", () => {
     return { runtime, turns, cred, grant };
   }
 
-  async function runOnce(kit: Awaited<ReturnType<typeof bench>>): Promise<readonly string[]> {
+  async function runOnce(kit: Awaited<ReturnType<typeof bench>>, packLimit?: number): Promise<readonly string[]> {
     const { run } = await kit.runtime.startAgentRun({
-      session: await kit.runtime.sessions.create(),
+      session: await kit.runtime.sessions.create(packLimit === undefined ? {} : {
+        pack: { id: "image.test", config: { model: { images: { maxImages: packLimit } } } },
+      }),
       rootRef: kit.grant.ref,
       start: {
         protocol: "anthropic-compatible",
@@ -468,6 +501,24 @@ describe("闭集里的那个按钮", () => {
     });
     return results;
   }
+
+  it.each([undefined, 2])("场景出图不串会话，应用张数优先 %s", async maxImages => {
+    const kit = await bench(maxImages);
+    try {
+      const defaults = { protocol: "openai-images", endpoint: "https://api.openai.com/v1/images/generations",
+        model: "custom-image", credentialRef: kit.cred.ref };
+      kit.runtime.images.useDefaults(defaults);
+      const response = { frames: [JSON.stringify({ data: Array.from({ length: 11 }, () => ({ b64_json: b64(PNG) })) })] };
+      for (const count of [1, 3]) {
+        kit.turns.push(call("t1", "generate-image", { prompt: "harbour" }), response, say("done"));
+        const lines = (await runOnce(kit, count))[0]!.split("\n");
+        expect(lines[0]).toEqual(String(maxImages ?? count) + " image(s) made.");
+        expect(lines.filter(line => line.includes(": resource "))).toHaveLength(maxImages ?? count);
+      }
+      kit.turns.push(response);
+      expect((await kit.runtime.images.generate({ ...defaults, prompt: "mountains" })).images).toHaveLength(maxImages ?? 11);
+    } finally { await kit.runtime.shutdown(); }
+  });
 
   it("**模型点得到，回的是引用不是字节**", async () => {
     const kit = await bench();

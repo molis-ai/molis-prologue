@@ -1,3 +1,4 @@
+import type { WaitArrangement } from "./waits.js";
 import { validateAgainst, type JsonSchema } from "../../model/core/index.js";
 import { armBoundedTimeout, awaitWhileActive, createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 
@@ -18,8 +19,8 @@ export interface CheckSchedule {
 }
 
 export interface ExternalCheck {
-  /** A checker the App registered, at this version. */
-  readonly checker: { readonly id: string; readonly version: string };
+  /** An opaque id from the current App declaration. */
+  readonly checker: { readonly id: string };
   /** Checked against any App budget and by the checker's own rule when the wait is registered. */
   readonly params: JsonValue;
   /** The thing it looks at, as the App names it. */
@@ -45,7 +46,7 @@ export interface CheckerDescriptor {
 export interface CheckRequest {
   readonly check: ExternalCheck;
   /** The step that waits, at its generation: the App checks, every time, that this may still be looked at for it. */
-  readonly scope: { readonly board: string; readonly node: string; readonly generation: number };
+  readonly scope: WaitArrangement["scope"];
   readonly wait: { readonly ref: ExactRef<"wait">; readonly checkGeneration: number };
   /** Which look this is, from 1. */
   readonly attempt: number;
@@ -62,9 +63,9 @@ export interface CheckerResult {
 
 /** The App's checkers: given to `createRuntime`. Without them a wait cannot rest on anything external. */
 export interface ConditionCheckers {
-  describe(id: string, version: string): CheckerDescriptor | undefined;
-  /** The checkers a model may name, at their versions, so `board-wait` can show each one's parameters. Without it it shows none. */
-  list?(): readonly { readonly id: string; readonly version: string }[];
+  describe(id: string): CheckerDescriptor | undefined;
+  /** The checkers a model may name, so `board-wait` can show each one's parameters. Without it it shows none. */
+  list?(): readonly { readonly id: string }[];
   check(request: CheckRequest, signal: AbortSignal): Promise<CheckerResult>;
 }
 
@@ -125,16 +126,16 @@ export function nextDelay(schedule: CheckSchedule, attempt: number): number {
   return Math.min(schedule.maxIntervalMs, schedule.firstMs * 2 ** Math.min(attempt, 30));
 }
 
-/** Registering: the checker is there, at that version, read-only, and takes these parameters. */
+/** Registering: the checker is there, read-only, and takes these parameters. */
 export function validateExternal(check: ExternalCheck, checkers: ConditionCheckers | undefined, limits: ExternalLimits): CheckerDescriptor {
   if (checkers === undefined) invalid("This Runtime has no checkers; a wait cannot rest on anything external.");
-  const { id, version } = check.checker ?? {};
-  if (typeof id !== "string" || typeof version !== "string" || id.length < 1 || version.length < 1) invalid("An external condition names a checker by id and version.");
+  const { id } = check.checker ?? {};
+  if (typeof id !== "string" || id.length < 1) invalid("An external condition names a checker by id.");
   let descriptor: CheckerDescriptor | undefined;
-  try { descriptor = checkers?.describe(id, version); }
+  try { descriptor = checkers?.describe(id); }
   catch { return invalid("The checker could not provide its current declaration."); }
-  if (descriptor === undefined) throw createPrologueError("WAIT_CHECKER_UNKNOWN", `There is no checker ${id}@${version}.`);
-  if (descriptor.readOnly !== true) invalid(`Checker ${id}@${version} is not read-only; a wait rests only on checkers that just look.`);
+  if (descriptor === undefined) throw createPrologueError("WAIT_CHECKER_UNKNOWN", `There is no checker ${id}.`);
+  if (descriptor.readOnly !== true) invalid(`Checker ${id} is not read-only; a wait rests only on checkers that just look.`);
   let text: string | undefined;
   try { text = JSON.stringify(check.params); } catch { text = undefined; }
   if (text === undefined) invalid("A checker's parameters are plain data.");
@@ -142,7 +143,7 @@ export function validateExternal(check: ExternalCheck, checkers: ConditionChecke
   let why: string | undefined;
   try { why = descriptor.checkParams(check.params); }
   catch { return invalid("The checker could not validate the parameters."); }
-  if (why !== undefined) invalid(`Checker ${id}@${version} does not take these parameters: ${checkNote(String(why), limits.maxNoteChars)}`);
+  if (why !== undefined) invalid(`Checker ${id} does not take these parameters: ${checkNote(String(why), limits.maxNoteChars)}`);
   return descriptor;
 }
 
@@ -206,8 +207,8 @@ export async function lookOnce(input: {
  */
 export function checkedAgainstParams(checkers: ConditionCheckers): ConditionCheckers {
   return {
-    describe: (id, version) => {
-      const descriptor = checkers.describe(id, version);
+    describe: (id) => {
+      const descriptor = checkers.describe(id);
       const schema = descriptor?.params;
       if (descriptor === undefined || schema === undefined) return descriptor;
       return {

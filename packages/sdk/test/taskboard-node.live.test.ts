@@ -1,11 +1,11 @@
 import { createRegistryStore } from "../src/runtime/core/index.js";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { readFile } from "node:fs/promises";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createRuntime, type ModelEvent, type Runtime, type InputRef } from "../src/index.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { collectRun, createRuntime, type PermissionCheck, type ModelEvent, type Runtime, type InputRef } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { ScopedStorage } from "../src/runtime/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
@@ -30,18 +30,83 @@ describe("agent-collaboration", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  it.each([false, true])("首次开板已落盘后丢回执，核对读取失败 %s，同键重试和重启都只有一张", async readAlsoFails => {
+    const host = createNodeHost({ storageRoot: root });
+    const commit = host.storage.commitBatch.bind(host.storage);
+    const observe = host.storage.observations!.bind(host.storage);
+    let lose = true, miss = false;
+    host.storage.commitBatch = async (rows, ...rest) => {
+      const result = await commit(rows, ...rest);
+      if (lose && rows.some(row => row.kind.endsWith("~taskboards"))) {
+        lose = false;
+        miss = readAlsoFails;
+        throw new Error("reply lost");
+      }
+      return result;
+    };
+    host.storage.observations = kind => {
+      if (miss && kind.endsWith("~taskboards")) { miss = false; throw new Error("read interrupted"); }
+      return observe(kind);
+    };
+    const runtime = await createRuntime({ app: APP, host });
+    let id: string;
+    try {
+      const first = runtime.boards.open({ key: "same", keepFinished: 4 });
+      const next = runtime.boards.open({ key: "same" });
+      if (readAlsoFails) await expect(first).rejects.toThrow();
+      else expect((await first).ref).toEqual((await next).ref);
+      id = (await next).ref.id;
+      expect(lose).toBe(false);
+      expect(miss).toBe(false);
+      const rows = createRegistryStore<unknown>({ store: new ScopedStorage(host.storage, runtime.identity), kind: "taskboards" });
+      expect((await rows.list({ kind: "global" })).map(row => row.id)).toEqual([id]);
+    } finally { await runtime.shutdown(); }
+    const reopened = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    try { expect((await reopened.boards.open({ key: "same" })).ref.id).toBe(id); }
+    finally { await reopened.shutdown(); }
+  });
+
+  it("应用未给额度时保留长键、超过两百步、完整来源与报告，重启仍可按原键读取", async () => {
+    const key = "工作/".repeat(300), note = "进展".repeat(3000);
+    const origins = Array.from({ length: 40 }, (_, i) => ({ session: key, input: key + i }));
+    origins.push({ session: "a\0b", input: "c" }, { session: "a", input: "b\0c" });
+    const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    try {
+      let board = await boardOf(first.boards, { key, nodes: Array.from({ length: 220 }, (_, i) => ({
+        id: String(i), title: String(i), ...NODE, ...(i === 0 && { origins }),
+      })) });
+      for (let i = 0; i < 22; i++) board = await first.boards.report({
+        ref: board.ref, expectedVersion: board.version, nodeId: "0", by: undefined, atMs: i, note, inputs: origins,
+      });
+    } finally { await first.shutdown(); }
+    const next = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    try {
+      const board = await next.boards.open({ key });
+      expect(board.nodes).toHaveLength(220);
+      const node = board.nodes[0]!;
+      expect(node.origins).toEqual(origins);
+      expect(node.reports).toHaveLength(22);
+      expect(node.reports[0]).toMatchObject({ note, inputs: origins });
+    } finally { await next.shutdown(); }
+  });
+
   function say(response: ServerResponse, text: string): void {
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.end(`data: ${JSON.stringify({ model: "m", choices: [{ delta: { content: text } }], usage: { prompt_tokens: 7, completion_tokens: 3 } })}\n\ndata: [DONE]\n\n`);
   }
 
-  async function modelServer() {
+  async function modelServer(calls: readonly [name: string, args: object][] = []) {
     const requests: unknown[] = [];
     const server = createServer(async (request, response) => {
       let raw = "";
       for await (const chunk of request) raw += chunk;
       requests.push(JSON.parse(raw));
-      say(response, "done");
+      const call = calls[requests.length - 1];
+      if (!call) return say(response, "done");
+      const [name, args] = call;
+      const delta = { tool_calls: [{ index: 0, id: "c" + requests.length, function: { name, arguments: JSON.stringify(args) } }] };
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.end("data: " + JSON.stringify({ choices: [{ delta, finish_reason: "tool_calls" }] }) + "\n\ndata: [DONE]\n\n");
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();
@@ -56,10 +121,10 @@ describe("agent-collaboration", () => {
     };
   }
 
-  async function open(): Promise<Runtime> {
+  async function open(storageRoot = root): Promise<Runtime> {
     return createRuntime({
       app: APP,
-      host: createNodeHost({ storageRoot: root }),
+      host: createNodeHost({ storageRoot }),
       preset: "local-agent",
       network: { model: true, loopback: true },
       posture: { sandbox: "workspace-write" },
@@ -89,6 +154,99 @@ describe("agent-collaboration", () => {
     }
     return { run, last: events.at(-1)?.type };
   }
+
+
+  it("T4 denied mutations leave the board and subtree unchanged on disk, T6 records one completed start", async () => {
+    const read = { board: "" };
+    const model = await modelServer([
+      ["board-open", { node: "ready" }],
+      ["dispatch-subagent", { instruction: "do it", idempotencyKey: "child" }],
+      ["board-plan", { nodes: [{ id: "more", title: "more", ...NODE }] }],
+      ["board-read", read],
+    ]);
+    const host = createNodeHost({ storageRoot: join(root, "store") });
+    const commit = host.storage.commit.bind(host.storage), starts: unknown[] = [];
+    host.storage.commit = async row => {
+      const result = await commit(row);
+      if (row.kind.endsWith("~idempotency")) starts.push(result.metadata);
+      return result;
+    };
+    const first = await createRuntime({ app: APP, host, network: { model: true, loopback: true }, preset: "local-agent",
+      posture: { sandbox: "workspace-write" }, rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+      boardAccess: (_who, _board, action) => action !== "write" });
+    try {
+      const board = await boardOf(first.boards, { nodes: [{ id: "ready", title: "ready", ...NODE }] });
+      read.board = board.ref.id;
+      const credential = await first.credentials.write({ label: "test", secret: { plaintext: new TextEncoder().encode("fixture") } });
+      const project = join(root, "project");
+      mkdirSync(project);
+      const grant = await first.workspace.authorize({ path: project });
+      const session = await first.sessions.create();
+      const { run } = await first.startAgentRun({ session, rootRef: grant.ref, collaboration: { board: board.ref.id },
+        start: { protocol: "openai-compatible", endpoint: model.endpoint, model: "m", credentialRef: credential.ref,
+          messages: [{ role: "user", text: "Work on the board" }] }, agent: { mode: "build", idempotencyKey: "one" } });
+      await collectRun(run, { maxEvents: 200, maxTextChars: 4000, signal: AbortSignal.timeout(10000) });
+      const results = (await session.replay(run.ref)).filter(e => e.type === "tool-result");
+      expect(results.map(e => e.name)).toEqual(["board-open", "dispatch-subagent", "board-plan", "board-read"]);
+      for (const result of results.slice(0, 3)) expect(result.text).toContain("TASKBOARD_ACCESS_DENIED");
+      expect(results[3]?.text).toContain("ready");
+      expect(starts).toMatchObject([{ state: "completed" }]);
+      expect(model.requests).toHaveLength(5);
+      await first.shutdown();
+      const reopened = await open(join(root, "store"));
+      try {
+        expect(reopened.boards.get(board.ref)).toEqual(board);
+        expect(reopened.subagents.list()).toHaveLength(0);
+        const recovered = await reopened.sessions.open(session.ref);
+        expect((await recovered!.replay(run.ref)).filter(e => e.type === "tool-result")).toEqual(results);
+      } finally { await reopened.shutdown(); }
+    } finally {
+      await first.shutdown();
+      await model.close();
+    }
+  });
+
+  it("T6 a reopened fork without its own identity asks before writing, the parent still uses App identity", async () => {
+    const project = join(root, "files");
+    mkdirSync(project);
+    const path = join(project, "note.txt");
+    writeFileSync(path, "before");
+    const first = await open(join(root, "store"));
+    const parent = await first.sessions.create();
+    const { session: fork } = await parent.fork({ inheritance: "none" });
+    await first.shutdown();
+    const calls: [string, object][] = [["read", { path: "note.txt" }], ["write", { path: "note.txt", text: "after" }]];
+    const model = await modelServer([...calls, ...calls]);
+    const checks: PermissionCheck[] = [];
+    const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: join(root, "store") }), preset: "local-agent",
+      network: { model: true, loopback: true }, posture: { sandbox: "workspace-write" },
+      permissions: { identity: { scope: "space", principal: "person" }, port: {
+        check: request => { checks.push(request); return undefined; },
+        recordGrant: () => ({ grantId: "g" }), onRevoked: () => () => undefined,
+      } } });
+    try {
+      const credential = await runtime.credentials.write({ label: "test", secret: { plaintext: new TextEncoder().encode("fixture") } });
+      const grant = await runtime.workspace.authorize({ path: project });
+      const start = async (ref: typeof parent.ref) => {
+        const session = await runtime.sessions.open(ref);
+        const { run } = await runtime.startAgentRun({ session: session!, rootRef: grant.ref,
+          start: { protocol: "openai-compatible", endpoint: model.endpoint, model: "m", credentialRef: credential.ref,
+            messages: [{ role: "user", text: "update" }] }, agent: { mode: "build", idempotencyKey: ref.id, toolNames: ["read", "write"] } });
+        return run;
+      };
+      const child = await start(fork.ref);
+      await vi.waitFor(async () => expect((await runtime.restorePendings()).some(one => one.origin?.run === child.ref.id)).toBe(true));
+      expect(checks).toEqual([]);
+      await child.cancel();
+      expect(readFileSync(path, "utf8")).toBe("before");
+      const plain = await start(parent.ref);
+      await collectRun(plain, { maxEvents: 200, maxTextChars: 4000, signal: AbortSignal.timeout(10000) });
+      expect([...new Set(checks.map(one => one.identity.principal))]).toEqual(["person"]);
+      expect(checks.every(one => one.origin?.run === plain.ref.id)).toBe(true);
+      expect(readFileSync(path, "utf8")).toBe("after");
+      expect(model.requests).toHaveLength(5);
+    } finally { await runtime.shutdown(); await model.close(); }
+  }, 20000);
 
   describe("COLLAB-05 绑定的跑落在真盘上：尝试、代次、Run 索引重开后原样读回，并能接着开下一跑（真实 Node Host）", () => {
     it("跑完收场的尝试在新 Runtime 里一模一样；同一节点用新键再开一跑，尝试累加、代次不变", async () => {
@@ -203,7 +361,7 @@ describe("taskboard-generation", () => {
       const rowsOf = () => createRegistryStore<unknown>({ store: new ScopedStorage(createNodeHost({ storageRoot: root }).storage, seed.identity), kind: "taskboards" });
       try {
         const rows = rowsOf();
-        await rows.put({ scope: { kind: "global" }, id: "old-board", version: 1, shape: 1, value: {
+        await rows.put({ scope: { kind: "global" }, id: "old-board", shape: 1, value: {
           id: "old-board", key: "old-board", version: 3,
           nodes: [{ id: "x", title: "x", dependsOn: [], parent: undefined, onFailure: "block-for-human", state: "ready", assignee: undefined, reports: [],
             generation: 1, attempts: [] }],
@@ -226,6 +384,61 @@ describe("taskboard-generation", () => {
       expect((await rowsOf().list({ kind: "global" })).map((row) => row.id)).not.toContain("old-board");
     }, 30_000);
 
+    it("损坏的板头编号不会影响同盘好板，两次重开都保留待修行", async () => {
+      const seed = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+      const good = await seed.boards.open({ key: "healthy" });
+      await seed.shutdown();
+      const scope = { kind: "global" } as const;
+      const host = createNodeHost({ storageRoot: root });
+      const store = createRegistryStore<Record<string, unknown>>({ store: new ScopedStorage(host.storage, seed.identity), kind: "taskboards" });
+      const original = (await store.list(scope))[0]!;
+      await store.put({ scope, id: "_bad", shape: original.shape, value: { ...original.value, id: "_bad", key: "broken" } });
+      for (let i = 0; i < 2; i++) {
+        const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+        try {
+          expect(runtime.boards.refs()).toEqual([good.ref]);
+          expect((await runtime.boards.open({ key: "healthy" })).ref).toEqual(good.ref);
+          expect(runtime.ledgerFailures).toEqual([expect.objectContaining({ kind: "stored-row-skipped" })]);
+          expect((await store.list(scope)).map(r => r.id)).toContain("_bad");
+        } finally { await runtime.shutdown(); }
+      }
+    });
+
+    it.each(["body", "identity", "cells", "cell"])("retains healthy cells across two restarts with a damaged %s", async mode => {
+      const host = createNodeHost({ storageRoot: root });
+      const seed = await createRuntime({ app: APP, host });
+      const good = (await boardOf(seed.boards, { key: "intact", nodes: [{ id: "g", title: "good", ...NODE }] })).ref;
+      const bad = (await boardOf(seed.boards, { key: "to-fix", nodes: [{ id: "x", title: "keep", ...NODE }] })).ref;
+      await seed.shutdown();
+      const storage = createNodeHost({ storageRoot: root }).storage;
+      const scope = { kind: "global" } as const;
+      const store = createRegistryStore<Record<string, unknown>>({ store: new ScopedStorage(storage, seed.identity), kind: "taskboards" });
+      const id = mode === "cell" ? bad.id + ".1" : bad.id;
+      const original = (await store.get(scope, id))!;
+      const change = { scope, id, shape: original.shape, expectedAt: original.at };
+      if (mode === "body") {
+        const key = { kind: APP.appId + "~taskboards", id: "global." + id };
+        const meta = (await storage.get(key))!;
+        await storage.commit({ ...key, expectedVersion: meta.version, metadata: meta.metadata, secureBody: new Uint8Array([1]) });
+      } else {
+        const damage = mode === "identity" ? { id: good.id } : mode === "cells" ? { cells: null } : { node: null };
+        await store.put({ ...change, value: { ...original.value, ...damage } });
+      }
+      for (const repaired of [false, false, true]) {
+        if (repaired) await store.put({ ...change, expectedAt: original.at + 1, value: original.value });
+        const next = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+        try {
+          expect(next.boards.get(good).nodes.map(node => node.title)).toEqual(["good"]);
+          if (!repaired) {
+            expect(next.boards.refs().map(ref => ref.id)).not.toContain(bad.id);
+            expect(next.ledgerFailures.some(entry => entry.kind === "stored-row-skipped")).toBe(true);
+          } else {
+            expect(next.boards.get(bad).nodes.map(node => node.title)).toEqual(["keep"]);
+          }
+        } finally { await next.shutdown(); }
+      }
+    });
+
     it("一张板的格缺了行：Runtime 照常起来，好板读回，坏板不读回、行原样留在盘上、记一条 stored-row-skipped，同一个键再开是新板；再重开一样（T5）", async () => {
       const seed = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
       const rowsOf = () => createRegistryStore<{ readonly kind?: string }>({ store: new ScopedStorage(createNodeHost({ storageRoot: root }).storage, seed.identity), kind: "taskboards" });
@@ -239,7 +452,7 @@ describe("taskboard-generation", () => {
       }
       // 存储被外部改坏：坏板列着的第一格那一行没了。
       const lost = (await rowsOf().list({ kind: "global" })).find((row) => row.id === `${bad}.1`)!;
-      await rowsOf().purge({ kind: "global" }, lost.id, lost.version, { expectedAt: lost.at });
+      await rowsOf().purge({ kind: "global" }, lost.id, { expectedAt: lost.at });
       const onDisk = async () => (await rowsOf().list({ kind: "global" })).map((row) => row.id).filter((id) => id.startsWith(bad)).sort();
       expect(await onDisk()).toEqual([bad, `${bad}.2`]);
 
@@ -282,7 +495,7 @@ describe("taskboard-input-refs", () => {
 
   describe("节点的 origins 与进展的 inputs 落盘，重开后原样读回（真实 Node Host）", () => {
     it("origins、report.inputs 在新 Runtime 打开同一块盘后一模一样；被拒的 9 条没有留下任何东西", async () => {
-      const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+      const first = await createRuntime({ app: APP, config: { orchestration: { board: { maxInputRefs: 8 } } }, host: createNodeHost({ storageRoot: root }) });
       const session = mintRef("session", "s-1");
       let board = await boardOf(first.boards, { keepFinished: 4, nodes: [
         { id: "plan", title: "plan", dependsOn: [], onFailure: "block-for-human", assignee: session, origins: [ref(1), ref(2)] },
@@ -299,7 +512,7 @@ describe("taskboard-input-refs", () => {
       const written = first.boards.get(board.ref);
       await first.shutdown();
 
-      const second = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+      const second = await createRuntime({ app: APP, config: { orchestration: { board: { maxInputRefs: 8 } } }, host: createNodeHost({ storageRoot: root }) });
       try {
         const back = second.boards.get(board.ref);
         expect(back.version).toBe(written.version);
@@ -383,7 +596,7 @@ describe("taskboard-external-checks", () => {
       return full.startsWith(root + sep) ? full : undefined;
     };
     return {
-      describe: (id, version) => (id === "file" && version === "1" ? {
+      describe: (id) => (id === "file" ? {
         readOnly: true,
         checkParams: (params: JsonValue) => {
           const one = params as { path?: unknown; contains?: unknown } | null;
@@ -424,8 +637,8 @@ describe("taskboard-external-checks", () => {
       const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [{ id: "p", title: "waits on a file", dependsOn: [], onFailure: "block-for-human", assignee: me }] });
       await runtime.boards.transition({ ref: board.ref, nodeId: "p", to: "running" });
       const { wait } = await runtime.waits.arm({ session: me, by: "app", reason: "the build writes READY", arrangement: {
-        scope: { board: board.ref.id, node: "p", generation: 1 },
-        on: [{ kind: "external", check: { checker: { id: "file", version: "1" }, params: { path: "status.txt", contains: "READY" }, source: { kind: "file", id: "status.txt" } } }],
+        scope: { kind: "board-step" as const, board: board.ref.id, node: "p", generation: 1 },
+        on: [{ kind: "external", check: { checker: { id: "file" }, params: { path: "status.txt", contains: "READY" }, source: { kind: "file", id: "status.txt" } } }],
         mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep", deadlineMs: Date.now() + 60_000, autoContinue: true } });
       await runtime.boards.transition({ ref: board.ref, nodeId: "p", to: "waiting" });
       for (const deadline = Date.now() + 5_000; looked.length < 2;) {

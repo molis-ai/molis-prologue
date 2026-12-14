@@ -47,11 +47,11 @@ tauri::Builder::default().plugin(prologue_host_tauri::init!())
 
 插件自己的 `build.rs` 核 `permissions/default.toml`：这两档都在、默认档不夹带它们的任何一条 `allow-*` 权限，对不上就构建失败（默认档里直接套某一档的标识，这里不核）。
 
-这里只是「报得准」。真正挡人的是 Tauri ACL 和 Host 自己的复核——多报一档不会多放行一条命令。声明能力表**不是一个把没实现的东西说成有的口**：`sandbox` 和 `resource.intake` 照旧是 `absent`。
+这里只是「报得准」。真正挡人的是 Tauri ACL 和 Host 自己的复核——多报一档不会多放行一条命令。声明能力表**不是一个把没实现的东西说成有的口**：sandbox 由原生启动探测决定，resource.intake 仍缺失。
 
 ## 出网（与 Node Host 同一份合同）
 
-- **通道**：`model` / `web` / `mcp` / `hook` 各自要放行（`network_allow` 收齐四条再加 `loopback`），钩子往外发和别的通道走同一道地址闸：回环要 App 放行了 `loopback` 才到得了，私网、云元数据 `169.254.169.254` 一律拒，名字解析出来的每个地址逐个核，重定向逐跳复核。
+- **通道**：`model` / `web` / `mcp` / `hook` 各自要放行（`network_allow` 收齐四条再加 `loopback`），钩子往外发和别的通道走同一道地址闸：回环由 App 明确授权。原生插件的 `network.allowedPrivateHosts` 可以指定内网主机或精确的回环主机和端口，单次 addressPolicy 只能收紧，云元数据一律拒，名字解析出来的每个地址逐个核，重定向逐跳复核。
 - **准备请求是一份结构**（`prologue_host_contract::ModelNetworkPrepareRequest`），正文是 base64；`workspace_read_bytes` 的字节同样 base64。
 - **本机模型不带钥匙**：模型通道 `authScheme: "none"`、不给 `credentialRef`，只许打显式放行了的回环（无密码 Ollama / LM Studio）。桌面 Host 还没有点名局域网主机这一项（Node Host 的 `allowedPrivateHosts`）。
 - **`maxResponseBytes` / `imageDownloadOf`**：声明的和收到的正文都不许超过上限；改图下载只 GET 一次已完成模型调用返回的那张图，不带钥匙、正文和头，重定向可以换到图床，但每一跳和第一跳过同一道地址闸：https；回环只许准备时核过的那一个原模型来源（**按来源判**，别的端口、解析到回环的别的名字都不行）；局域网主机一律拒（桌面 Host 还没有点名这一项）。
@@ -64,3 +64,15 @@ tauri::Builder::default().plugin(prologue_host_tauri::init!())
 公开 `authorize_workspace` 供受信任 App 的 Rust 代码在确认用户已授权后调用；与 workspace_authorize IPC 共用同一根登记实现和当前插件状态，返回公开 WorkspaceGrant，不暴露路径或 HostState。未安装插件/目录不可用明确失败。它不替 App 判断用户是否授权，App 必须先核验；不得把它接成不受限的插件业务入口。行为与验收见 [补充合同](../../docs/slices/host-grant-adoption.md)。
 
 存储 CAS 的版本检查与落盘由逐记录独占写声明覆盖，跨进程仍只有一个写主人。声明崩溃遗留不自动抢占，返回 STORAGE_CONFLICT 并交回对账；读口可检查已提交记录。
+
+### 命令隔离与用户决定
+
+工作目录与根由同一次授权解析，命令仍经 Processes 派出。macOS 由 Seatbelt 执行，规则在编译时从 SDK 同源配置嵌入。首次构建需要完整源码树。运行时不依赖 SDK 源文件。握手报告缺少系统隔离时，只有受信原生代码可以在取得用户同意后调用 `set_sandbox_unavailable_consent(app, true)?`。传 false 撤回，下一次派出前生效。支持隔离时该选择不生效。命令执行权限和审批仍独立生效。
+
+原生插件设置 `allowCommandEscalation: true` 明确启用工作区外单条命令。仍由原审批链逐笔授权，缺省关闭。同意缺失隔离的风险不会自动打开它。
+
+### 命令联网
+
+原生配置 `network.commandHosts` 只收主机或主机和端口。调用 `set_command_hosts(app, root_ref, hosts)` 在本机替换特定授权目录的名单，空名单拒绝。已运行的授权不扩张。用 `network.allowedPrivateHosts` 额外授权内网主机或特定回环端口。Rust 端不接收模型提供的名单。Linux 使用时，随应用将本 crate 的 `prologue-connect-relay` 安装在主程序同目录。只有申请联网才需要它。
+
+原生网络选项与 Node 对齐。`network.proxy` 含 `url` 与可选 `noProxy`，只接 HTTP 代理。`network.extraCaFile` 为 PEM 根证书文件。未指定时读取进程的代理与证书环境变量。系统代理不接回环或带认证的明文请求。错误的显式设置会在装配时拒绝。握手仅提供来源分类。TLS 使用原始主机名，代理连接目标用已核准的数字地址。命令仅获得自己的回环代理地址。

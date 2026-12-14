@@ -480,6 +480,36 @@ describe("session-app-entries", () => {
     createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
 
   describe("App 自有条目（真实 Node Host、真实磁盘）", () => {
+    it("keeps all imported app notes, long data and every objective condition unless the App chose a budget", async () => {
+      const first = await node();
+      const body = "source-原文".repeat(16384);
+      const conditions = Array.from({ length: 13 }, (_, i) => ({
+        kind: "checks-passed" as const, executable: "node", argv: ["test-" + String(i)],
+      }));
+      const session = await first.sessions.create();
+      const ref = session.ref;
+      let other: typeof ref;
+      try {
+        await session.appendEntry({ key: "note", data: body });
+        await session.setObjective({ description: "Verify every part", conditions });
+        const exported = await session.exportPackage();
+        const entries = Array.from({ length: 2003 }, (_, i) => ({ atMs: i, seq: i + 1, key: "item", data: i }));
+        const imported = await first.sessions.import({ ...exported, entries });
+        expect((await imported.appendEntry({ key: "end", data: "last" })).seq).toBe(2004);
+        other = imported.ref;
+      } finally { await first.shutdown(); }
+      const second = await node();
+      try {
+        const saved = await second.sessions.open(ref);
+        expect((await saved!.entries())[0]?.data).toBe(body);
+        expect((await saved!.objective())?.conditions).toEqual(conditions);
+        const items = await (await second.sessions.open(other))!.entries();
+        expect(items).toHaveLength(2004);
+        expect(items[0]).toMatchObject({ data: 0, seq: 1 });
+        expect(items.at(-1)).toMatchObject({ data: "last", seq: 2004 });
+      } finally { await second.shutdown(); }
+    });
+
     it("记一条 → 关 Runtime → 换一个 Runtime 重开：条目还在，序号和时刻不变", async () => {
       const first = await node();
       const session = await first.sessions.create();

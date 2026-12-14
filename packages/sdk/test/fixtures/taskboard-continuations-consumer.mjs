@@ -43,7 +43,7 @@ try {
   const arm = async (node, on) => {
     await runtime.boards.transition({ ref, nodeId: node, to: "running" });
     const { wait } = await runtime.waits.arm({ session: me, by: "app", reason: `${on} done`, arrangement: {
-      scope: { board: ref.id, node, generation: 1 }, on: [{ kind: "node", board: ref.id, node: on }], mode: "all", until: "success",
+      scope: { kind: "board-step", board: ref.id, node, generation: 1 }, on: [{ kind: "node", board: ref.id, node: on }], mode: "all", until: "success",
       onFailure: "block", onEarlyContinue: "keep", deadlineMs: Date.now() + 60_000, autoContinue: true } });
     await runtime.boards.transition({ ref, nodeId: node, to: "waiting" });
     return wait;

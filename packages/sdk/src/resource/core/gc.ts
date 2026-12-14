@@ -65,6 +65,7 @@ interface Tracked {
   readonly ref: ExactRef<"resource">;
   state: ResourceLifeState;
   expiresAtMs: number | undefined;
+  transient?: boolean;
   leases?: Map<string, number>;
 }
 
@@ -150,6 +151,10 @@ export function createManagedLifecycle(allocateOwner: () => string = newInstance
         if (entry === undefined) {
           continue;
         }
+        if (entry.transient) {
+          purged.push(entry.ref);
+          continue;
+        }
         const state = stateAt(entry, input.nowMs);
         /*
          * 只有过期的和孤儿才是回收对象。还活着的一律不碰。
@@ -181,6 +186,11 @@ export function createManagedLifecycle(allocateOwner: () => string = newInstance
         purged.push(entry.ref);
       }
 
+      // A failed Host purge rejects this entire receipt. Unreported discards
+      // must still be visible to the next successful collection.
+      for (const ref of purged) {
+        if (tracked.get(ref.id)?.transient) tracked.delete(ref.id);
+      }
       return { purged, heldByLease };
     };
     const result = collectTail.then(run, run);
@@ -222,6 +232,7 @@ export function createManagedLifecycle(allocateOwner: () => string = newInstance
       if (held.state === "purged" || held.state === "live") {
         return;
       }
+      delete held.transient;
       held.state = "orphan";
     },
 
@@ -312,5 +323,9 @@ export function createManagedLifecycle(allocateOwner: () => string = newInstance
     },
   });
 
-  return { life, collect };
+  // A stage removed before durable dispatch has no index, lineage or chunk on the Host.
+  const discardUnpublished = (ref: ExactRef<"resource">) => {
+    tracked.set(ref.id, { ref, state: "orphan", expiresAtMs: undefined, transient: true });
+  };
+  return { life, collect, discardUnpublished };
 }

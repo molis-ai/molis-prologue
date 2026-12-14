@@ -32,7 +32,7 @@ import { OPENAI_IMAGES } from "../src/model/plugin/openai-images.js";
 import { BUILT_IN_ADAPTERS } from "../src/model/plugin/registry.js";
 import { buildMultipart } from "../src/model/plugin/multipart.js";
 import { createStoredPublishedResources } from "../src/resource/core/index.js";
-import { ScopedStorage } from "../src/runtime/core/index.js";
+import { createPrivateResults, ScopedStorage } from "../src/runtime/core/index.js";
 import { createSessionLifecycle, searchSessions, startRun } from "../src/session/core/index.js";
 import { entryData } from "../src/session/core/entries.js";
 import { deserializeEvents, serializeEvents } from "../src/session/core/export.js";
@@ -146,12 +146,12 @@ describe("P0-15: function execute idempotency scope, validation order, and bound
         return { ok: true as const };
       },
     };
-    const alpha = registry.register({ id: "fn-alpha", version: 1, label: "alpha", validators });
-    const beta = registry.register({ id: "fn-beta", version: 1, label: "beta", validators });
+    const alpha = registry.register({ id: "fn-alpha", label: "alpha", validators });
+    const beta = registry.register({ id: "fn-beta", label: "beta", validators });
 
     let calls = 0;
     const engine = createFunctionEngine({
-      registry,
+      registry, results: createPrivateResults(scoped(), "function-attempt"), now: async () => Date.now(), onSkipped: () => {},
       call: async ({ text }) => {
         calls += 1;
         return {
@@ -503,7 +503,8 @@ describe("P1-05 & P3-10: ResourceStore revoke/expireAt/publishDurable/openStaged
       () => `res-${(next += 1)}`,
       undefined,
       {
-        load: async () => undefined,
+        load: async () => [],
+        onSkipped: () => undefined,
         save: async (snapshot) => {
           savedSnapshots.push(snapshot);
         },
@@ -520,7 +521,7 @@ describe("P1-05 & P3-10: ResourceStore revoke/expireAt/publishDurable/openStaged
     expect(store.lifeOf(h1.ref, 0)?.state).toBe("purged");
     expect(syncFailure(() => store.assertUsable(h1.ref, 0)).code).toBe("RESOURCE_NOT_PUBLISHED");
     expect(syncFailure(() => store.expireAt(h1.ref, 9999)).code).toBe("RESOURCE_NOT_PUBLISHED");
-    expect(savedSnapshots.at(-1)).toEqual({ edges: [], originals: [], expiries: [] });
+    expect(savedSnapshots.at(-1)).toEqual([{ id: h1.ref.id }]);
 
     // Orphan discarded stage cannot be revived by expireAt.
     const orphan = store.stage({ mediaKind: "text", byteLength: 2, label: "orphan" });
@@ -1124,13 +1125,13 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
       storage: {
         get: (input) => inner.get(input),
         list: (input) => inner.list(input),
-        commit: async (input) => {
-          if (input.kind.endsWith(`~${RUN_KIND}`) && input.id.includes(".run-fail-")) {
+        commit: input => inner.commit(input),
+        commitBatch: async inputs => {
+          if (inputs.some(input => input.kind.endsWith("~" + RUN_KIND) && input.id.includes(".run-fail-"))) {
             throw createPrologueError("STORAGE_UNAVAILABLE", "forced commit failure");
           }
-          return inner.commit(input);
+          return inner.commitBatch(inputs);
         },
-        commitBatch: (inputs) => inner.commitBatch(inputs),
         remove: (input) => inner.remove(input),
         purge: (input) => inner.purge(input),
         discard: async (input) => {
@@ -1343,7 +1344,6 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
     let allowBeta = true;
     const alpha = registry.register({
       id: "fn-a",
-      version: 1,
       label: "alpha",
       validators: {
         validateInput: () => ({ ok: true }),
@@ -1352,7 +1352,6 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
     });
     const beta = registry.register({
       id: "fn-b",
-      version: 1,
       label: "beta",
       validators: {
         validateInput: () => ({ ok: true }),
@@ -1363,7 +1362,7 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
     let failCall = false;
     let callSeq = 0;
     const engine = createFunctionEngine({
-      registry,
+      registry, results: createPrivateResults(scoped(), "function-attempt"), now: async () => Date.now(), onSkipped: () => {},
       call: async ({ text }) => {
         callSeq += 1;
         if (failCall) {
@@ -1399,29 +1398,15 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
     expect(replayed.output).toEqual({ from: "alpha" });
     expect(replayed.replayed).toBe(true);
 
-    // Hydrate > 1024 entries whose receipt.idempotencyKey is missing: oldest key must be evicted from byKey without leaking.
-    const loaded = Array.from({ length: 1026 }, (_, i) => ({
-      idempotencyKey: `hyd-${i}`,
-      contractVersion: 1,
-      inputFingerprint: JSON.stringify({ i }),
-      receipt: {
-        runRef: mintRef("run", `hr-${i}`),
-        contractRef: alpha.ref,
-        contractVersion: 1,
-        output: { i },
-        replayed: false,
-      },
-    }));
-    const hydratedEngine = createFunctionEngine({
-      registry,
-      attempts: { load: async () => loaded, save: async () => undefined },
-      call: async () => {
-        throw new Error("should not call");
-      },
-    });
-    await hydratedEngine.hydrate();
-    expect((await failure(() => hydratedEngine.replay("hyd-0"))).code).toBe("FUNCTION_RUN_NOT_REPLAYABLE");
-    expect((await hydratedEngine.replay("hyd-1025")).output).toEqual({ i: 1025 });
+    // No process-local cap may make the first successful key billable again.
+    failCall = false;
+    for (let i = 0; i < 1026; i++) await engine.run({ ...common, contractRef: alpha.ref, input: { i }, idempotencyKey: "hyd-" + i });
+    const before = callSeq;
+    const longAgo = await engine.run({ ...common, contractRef: alpha.ref, input: { i: 0 }, idempotencyKey: "hyd-0" });
+    expect(longAgo.replayed).toBe(true);
+    expect(callSeq).toBe(before);
+    expect((await engine.replay("hyd-0")).runRef).toEqual(longAgo.runRef);
+    expect((await engine.replay("hyd-1025")).output).not.toEqual(longAgo.output);
   });
 
   it("#6: planRewind preserves pre-steer same-turn edits and treats seq=0 carriedOpening / post-injected opening as opening targets", async () => {
@@ -1534,7 +1519,8 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
       () => `r7b-${(idSeq += 1)}`,
       undefined,
       {
-        load: async () => undefined,
+        load: async () => [],
+        onSkipped: () => undefined,
         save: async (snap) => {
           saved.push(snap);
         },
@@ -1568,7 +1554,7 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
     expect(collected.purged.map((one) => one.id)).toEqual([hbRef.id]);
     expect(store2.lifeOf(hbRef, 0)?.state).toBe("purged");
     await store2.settle();
-    expect(saved.at(-1)).toEqual({ edges: [], originals: [], expiries: [] });
+    expect(saved.at(-1)).toEqual([{ id: hbRef.id }]);
 
     // 7.3: hydrate() skips blocked refs across originals, edges, and expiries without throwing RESOURCE_NOT_PUBLISHED.
     const parentRef = mintRef("resource", "orig-revoked");
@@ -1578,17 +1564,12 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
       () => "unused",
       undefined,
       {
-        load: async () => ({
-          originals: [parentRef.id],
-          edges: [
-            { parent: parentRef, child: childRef, kind: "preview" },
-            { parent: parentRef, child: blockedChildRef, kind: "output" },
-          ],
-          expiries: [
-            { id: parentRef.id, atMs: 100 },
-            { id: childRef.id, atMs: 200 },
-          ],
-        }),
+        load: async () => [
+          { id: parentRef.id, link: "original", expiresAtMs: 100 },
+          { id: childRef.id, link: { parent: parentRef, child: childRef, kind: "preview" }, expiresAtMs: 200 },
+          { id: blockedChildRef.id, link: { parent: parentRef, child: blockedChildRef, kind: "output" } },
+        ],
+        onSkipped: () => undefined,
         save: async () => undefined,
       },
     );

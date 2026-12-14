@@ -492,10 +492,10 @@ describe("真实 Host 存储闸口", () => {
               return target.get(input);
             };
           }
-          if (key === "discard") {
-            return async (input: Parameters<typeof actual.storage.discard>[0]) => {
+          if (key === "purge") {
+            return async (input: Parameters<typeof actual.storage.purge>[0]) => {
               if (input.kind.endsWith("~runs")) damaged.delete(input.id);
-              return target.discard(input);
+              return target.purge(input);
             };
           }
           const value = Reflect.get(target, key) as unknown;
@@ -532,6 +532,15 @@ describe("真实 Host 存储闸口", () => {
       expect(inspected.runs).toEqual([]);
       expect(inspected.unreadable).toEqual([{ ref: expect.objectContaining({ id: run.id }), version: 0, why: expect.any(String), blockers: [], canClose: true }]);
       // 出口：按查看到的版本删掉；之后不再列、不再挡，再做一次什么都不变。
+      // Another process repairs the record between the damaged read and the Host transaction.
+      const id = child.ref.id + "." + run.id;
+      const address = { kind: APP.appId + "~runs", id };
+      await actual.storage.commit({ ...address, expectedVersion: 0, metadata: { repaired: true }, secureBody: new Uint8Array([17]) });
+      await expect(second.sessions.recoverRun(child.ref, inspected.unreadable![0]!.ref, 0)).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+      expect(await actual.storage.readSecure(address)).toEqual(new Uint8Array([17]));
+      await actual.storage.remove({ ...address, expectedVersion: 1 });
+      await actual.storage.purge(address);
+      damaged.add(id);
       const after = await second.sessions.recoverRun(child.ref, inspected.unreadable![0]!.ref, 0);
       expect(after.unreadable).toBeUndefined();
       expect(damaged.size).toBe(0);
@@ -929,3 +938,37 @@ it("archived unfinished progress survives reopening and cannot escape a concurre
     expect((await second.sessions.open(other.ref))?.state).toBe("active");
   } finally { release(); await reading; await second.shutdown(); }
 }, 20_000);
+
+it.each([0, 1])("finishes abandoned progress cleanup after restart for inspected version %i", async version => {
+  root = mkdtempSync(join(tmpdir(), "run-orphans-"));
+  const host = createNodeHost({ storageRoot: root });
+  const rt = await createRuntime({ app: APP, host });
+  const session = (await rt.sessions.create()).ref;
+  const run = { kind: "run", revision: 1, id: "torn" } as const;
+  const key = { kind: APP.appId + "~runs", id: session.id + "." + run.id };
+  const kind = APP.appId + "~run-blocks";
+  const block = (id: string, runId: string) => host.storage.commit({ kind, id, expectedVersion: 0,
+    metadata: { sessionId: session.id, runId, from: 0, to: 1 }, secureBody: new TextEncoder().encode("private progress") });
+  await block(key.id + ".0", run.id);
+  await block(key.id + ".x.0", "torn.x");
+  await block(key.id + ".unrelated.0", run.id);
+  if (version === 1) {
+    await host.storage.commit({ ...key, metadata: {}, expectedVersion: 0 });
+    const discard = host.storage.discard.bind(host.storage);
+    host.storage.discard = async request => {
+      if (request.kind === kind) throw new Error("interrupted during cleanup");
+      return discard(request);
+    };
+    await expect(rt.sessions.recoverRun(session, run, version)).rejects.toThrow("interrupted during cleanup");
+  }
+  await rt.shutdown();
+  const fresh = createNodeHost({ storageRoot: root });
+  const next = await createRuntime({ app: APP, host: fresh });
+  try {
+    await next.sessions.recoverRun(session, run, version);
+    expect(await fresh.storage.get({ kind, id: key.id + ".0" })).toBeUndefined();
+    expect((await fresh.storage.get({ kind, id: key.id + ".x.0" }))?.hasSecureBody).toBe(true);
+    expect((await fresh.storage.get({ kind, id: key.id + ".unrelated.0" }))?.hasSecureBody).toBe(true);
+    await next.sessions.recoverRun(session, run, version);
+  } finally { await next.shutdown(); }
+});

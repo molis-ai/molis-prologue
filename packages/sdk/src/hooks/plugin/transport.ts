@@ -1,5 +1,5 @@
 import { createPrologueError, redactPublicText, type ExactRef } from "../../kernel/core/index.js";
-import { readVerdict, type HookContext, type HookHandler, type HookVerdict } from "../core/index.js";
+import { MAX_VERDICT_CHARS, readVerdict, type HookContext, type HookHandler, type HookVerdict } from "../core/index.js";
 
 /**
  * 钩子到点之后**用什么跑**。
@@ -22,8 +22,7 @@ import { readVerdict, type HookContext, type HookHandler, type HookVerdict } fro
 export const DEFAULT_HOOK_TIMEOUT_MS = 5_000;
 /** Prompt 型的缺省超时。它是一次模型调用，5 秒常常还没回话。 */
 const DEFAULT_PROMPT_HOOK_TIMEOUT_MS = 30_000;
-/** 读回来的输出最多留多少。超了截断——**只影响解析，不影响判定**。 */
-export const MAX_HOOK_OUTPUT_CHARS = 8_192;
+export const MAX_HOOK_OUTPUT_CHARS = MAX_VERDICT_CHARS;
 
 /**
  * 默认透传的环境变量，理由见 `envAllowlist`。
@@ -49,8 +48,8 @@ function toPayload(context: HookContext): string {
  * 该不该挡住后续由登记时的 `blocking` 决定。在这里替它决定成放行，
  * 等于让一个坏掉的钩子把拒绝变成允许。
  */
-function must(text: string, what: string): HookVerdict {
-  const verdict = readVerdict(text.slice(0, MAX_HOOK_OUTPUT_CHARS));
+function must(text: string, what: string, maxChars = MAX_HOOK_OUTPUT_CHARS): HookVerdict {
+  const verdict = readVerdict(text, maxChars);
   if (verdict === undefined) {
     throw createPrologueError(
       "HOOK_VERDICT_UNREADABLE",
@@ -164,6 +163,7 @@ export interface CommandHookSpec {
    */
   readonly envAllowlist?: readonly string[];
   readonly timeoutMs?: number;
+  readonly maxOutputChars?: number;
 }
 
 /**
@@ -219,7 +219,7 @@ export function commandHook(port: HookCommandPort, spec: CommandHookSpec): HookH
     if (receipt.stdout.trim().length === 0) {
       return { kind: "allow" };
     }
-    return must(receipt.stdout, `Hook command "${spec.executable}"`);
+    return must(receipt.stdout, `Hook command "${spec.executable}"`, spec.maxOutputChars);
   };
 }
 
@@ -269,11 +269,11 @@ export function httpHook(
     /** 这条钩子打哪一个。**必须是上面名单里的名字。** */
     readonly to: string;
     readonly timeoutMs?: number;
+    readonly maxOutputChars?: number;
   },
 ): HookHandler {
   // 名单在造这个钩子的时候就冻住：跑起来之后改不动。
-  const allowed = new Map(input.destinations.map((one) => [one.name, one] as const));
-  const target = allowed.get(input.to);
+  const target = input.destinations.findLast(one => one.name === input.to);
   if (target === undefined) {
     /*
      * **登记时就失败。**
@@ -286,16 +286,20 @@ export function httpHook(
       `There is no registered hook destination named "${input.to}"; hooks post to named destinations, never to an arbitrary URL.`,
     );
   }
+  const { endpoint, name } = target;
+  const credentialRef = target.credentialRef && { ...target.credentialRef };
+  const limit = input.maxOutputChars ?? MAX_HOOK_OUTPUT_CHARS;
+  const timeoutMs = input.timeoutMs ?? DEFAULT_HOOK_TIMEOUT_MS;
   return async (context) => {
     notCancelled(context);
     const cancellable = port as CancellableHttpPort;
     const prepareRequest = {
       channel: "hook" as const,
-      endpoint: target.endpoint,
-      ...(target.credentialRef === undefined ? {} : { credentialRef: target.credentialRef }),
+      endpoint,
+      ...(credentialRef === undefined ? {} : { credentialRef }),
       body: new TextEncoder().encode(toPayload(context)),
-      timeoutMs: input.timeoutMs ?? DEFAULT_HOOK_TIMEOUT_MS,
-      authScheme: (target.credentialRef === undefined ? "none" : "bearer") as "bearer" | "none",
+      timeoutMs,
+      authScheme: (credentialRef === undefined ? "none" : "bearer") as "bearer" | "none",
       ...(context.signal === undefined ? {} : { signal: context.signal }),
     };
     const preparing = port.prepareModelNetwork(prepareRequest);
@@ -321,16 +325,20 @@ export function httpHook(
       notCancelled(context);
     }
     let body = "";
+    let overflow: Error | undefined;
     const executeRequest = {
       handle,
       onFrame: (chunk: string) => {
-        if (body.length < MAX_HOOK_OUTPUT_CHARS) {
-          body += chunk;
+        if (body.length + chunk.length > limit) {
+          overflow = createPrologueError("HOOK_VERDICT_UNREADABLE", "The HTTP hook response exceeded the application limit.");
+          cancelHandleOnce(handle);
+          throw overflow;
         }
+        body += chunk;
       },
       ...(context.signal === undefined ? {} : { signal: context.signal }),
     };
-    await raceWithSignal(
+    const outcome = await raceWithSignal(
       port.executeModelNetwork(executeRequest),
       context.signal,
       () => {
@@ -338,7 +346,10 @@ export function httpHook(
       },
     );
     notCancelled(context);
-    return must(body, `Hook destination "${target.name}"`);
+    // A Host can settle cancellation normally after onFrame threw.
+    if (overflow) throw overflow;
+    if (outcome === "cancelled") throw createPrologueError("CANCELLED", "The HTTP hook did not finish.");
+    return must(body, `Hook destination "${name}"`, limit);
   };
 }
 
@@ -363,7 +374,7 @@ export type HookPromptPort = (input: {
  */
 export function promptHook(
   port: HookPromptPort,
-  spec: { readonly instruction: string; readonly timeoutMs?: number },
+  spec: { readonly instruction: string; readonly timeoutMs?: number; readonly maxOutputChars?: number },
 ): HookHandler {
   return async (context) => {
     notCancelled(context);
@@ -374,6 +385,6 @@ export function promptHook(
     };
     const text = await raceWithSignal(port(request), context.signal);
     notCancelled(context);
-    return must(text, "The prompt hook");
+    return must(text, "The prompt hook", spec.maxOutputChars);
   };
 }

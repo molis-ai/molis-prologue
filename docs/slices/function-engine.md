@@ -56,7 +56,7 @@ functions.run({ ref, input, idempotencyKey, ...模型配置 })
 
 ## 证据
 
-**13 条**（`test/function-engine.live.test.ts`）：
+**13 条**（`test/function-engine.test.ts`）：
 
 - 没挂校验器时执行不可用，**而且和「没登记」分成两个错**——修法不一样。
 - 同一版本登记两次是冲突；新版本是**另一份**约定。

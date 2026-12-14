@@ -1,6 +1,6 @@
 import { createPrologueError, stableStringify, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import { checkMemoryCancellation, memoryRegistryScope, type MemoryPurgeOptions, type MemoryRowStore } from "./memory-record.js";
-import { memoryDataFields, snapshotMemoryContent } from "./content.js";
+import { readMemoryInput } from "./content.js";
 import type { MemoryAccess, MemoryAccessRequest, MemoryGrant } from "./access.js";
 
 export interface MemorySessionPurgeSelection {
@@ -27,7 +27,7 @@ export function assertSessionPurgeSelection(selection: MemorySessionPurgeSelecti
 export function normalizePurgePage<T extends { readonly cursor?: string; readonly limit?: number; readonly signal?: AbortSignal }>(
   request: T, access: MemoryAccess, fields: readonly string[], identity: (input: T) => unknown) {
   access.assertManagement();
-  const input = snapshotMemoryContent(memoryDataFields(request, fields.length), access.contentLimits, { signal: true }) as T;
+  const input = readMemoryInput(request, access.contentLimits, { signal: true }) as T;
   if (Object.keys(input).some(key => !fields.includes(key))) invalidPurgeSelection();
   const query = stableStringify({ selection: identity(input), binding: access.management.binding });
   const limit = input.limit ?? access.management.limits.maxPageItems;
@@ -73,7 +73,7 @@ export async function prepareSessionPurge(access: MemoryAccess, store: Pick<Memo
   const grant = await access.authorize({ operation: "delete", scopes: [{ scope: options.identity!.scope, owner: options.identity!.owner }],
     refs: [ref], purgeSelection: options.selection });
   if (store?.inspectIdentity === undefined) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Session purge requires canonical identity inspection.");
-  const identity = await store.inspectIdentity(memoryRegistryScope(options.identity!.scope, options.identity!.owner), ref.id, 1);
+  const identity = await store.inspectIdentity(memoryRegistryScope(options.identity!.scope, options.identity!.owner), ref.id);
   grant.assertCurrent(); checkMemoryCancellation(options.signal);
   if (identity === undefined) throw createPrologueError("STORAGE_NOT_FOUND", "No original exists at that identity.");
   const assertCurrent = () => { grant.assertCurrent(); checkMemoryCancellation(options.signal); };

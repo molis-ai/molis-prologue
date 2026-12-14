@@ -1,7 +1,7 @@
 import {
   sniffMediaType, createPrologueError, isPrologueError, mintRef, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import { canPageText, renderObservationPage, type ObservationAccess, type ObservationGrant } from "./observation-pages.js";
-import { isPlainRecord } from "../../host/core/index.js";
+import type { LineageLink, LineageRow, ResourcePersistence } from "./stored-lineage.js";
 import {
   createManagedLifecycle,
   markLifecyclePurged,
@@ -178,54 +178,6 @@ export interface HostBackedRef {
   readonly mediaType: string;
 }
 
-/**
- * 血缘与生命期的落盘口。
- *
- * **只落「已发布的边」和「保留窗口」这两样。**
- * 租约**不落**——需求要求「重启后租约必须重新申明」：一个上次进程里
- * 持着租约的 Run 已经不在了，把它的租约读回来等于让资源永远清不掉。
- */
-interface ResourcePersistence {
-  load(): Promise<LineageSnapshot | undefined>;
-  save(state: LineageSnapshot, stopWaiting: AbortSignal): Promise<void>;
-  /**
-   * 读回时有一条记录用不了、被单独跳过（形状坏、成环、自己指自己）。
-   * **只说跳过了什么样的一条，不带 id**；Runtime 照常建起来。
-   */
-  onSkipped?(detail: string): void;
-}
-
-/** 落盘的血缘与保留窗口：已发布的边、原件、各自的到期时间。 */
-export interface LineageSnapshot {
-  readonly edges: readonly LineageEdge[];
-  readonly originals: readonly string[];
-  readonly expiries: readonly { readonly id: string; readonly atMs: number }[];
-}
-
-const isResourceRef = (value: unknown): boolean =>
-  isPlainRecord(value) &&
-  value.kind === "resource" &&
-  typeof value.id === "string" &&
-  value.revision === 1;
-
-/**
- * 读回来的血缘是不是这个形状：三张表都是数组。
- *
- * **只看外形，不逐条看。** 逐条的形状在 `hydrate` 里一条一条判、坏的那一条单独跳过——
- * 在这里判的话，一条坏边会让整张图读不回来，连带建 Runtime 失败。
- */
-export function isLineageSnapshot(value: unknown): value is LineageSnapshot {
-  return (
-    isPlainRecord(value) &&
-    Array.isArray(value.edges) &&
-    Array.isArray(value.originals) &&
-    Array.isArray(value.expiries)
-  );
-}
-
-const isLineageEdge = (value: unknown): value is LineageEdge =>
-  isPlainRecord(value) && isResourceRef(value.child) && isResourceRef(value.parent) && (value.kind === "preview" || value.kind === "output");
-
 export interface ResourceStore {
   stage(declaration: ResourceDeclaration): ResourceStage;
   /**
@@ -391,55 +343,46 @@ export function createManagedResourceStore(
   // 从这张表里 `.bytes` 一把拿走整份。
   const hostBacked = new Map<string, HostBacked>();
   const lineage: LineageGraph = createLineageGraph();
-  // 落盘用的账。**只记已发布的边和保留窗口**，不记租约。
-  const originals: string[] = [];
-  const edges: LineageEdge[] = [];
+  // Durable handles already own their direct source. Keep only links without a handle.
+  const links = new Map<string, LineageLink>();
   const expiries = new Map<string, number>();
-
-  /**
-   * 把整份账落盘。
-   *
-   * **写入串行，且只写最后那一份。** 第一版是「每次改都 fire-and-forget
-   * 存一次」——两次发布挨得近时，两个 `save` 同时在飞，各自读到同一个
-   * 版本号，后一个撞 CAS 冲突被静默丢掉。于是盘上少了一条边，而在这个
-   * 进程里一切看着都正常，只有重启之后才发现血缘断了。
-   *
-   * 所以：一个写者 + 一个「还脏着」的标记。合并写掉的中间态无所谓——
-   * 我们存的是整份快照，不是增量。
-   */
+  const changed = new Set<string>();
   let writing: Promise<void> | undefined;
-  let dirty = false;
   let stopWaiting: AbortController | undefined;
+  let conflict = false;
+  const rowFor = (id: string): LineageRow => {
+    const link = links.get(id), expiresAtMs = expiries.get(id);
+    return { id, ...(link === undefined ? {} : { link }), ...(expiresAtMs === undefined ? {} : { expiresAtMs }) };
+  };
 
-  const flush = (): void => {
-    if (persistence === undefined) {
-      return;
-    }
-    dirty = true;
-    if (writing !== undefined) {
-      return;
-    }
+  // A write owns its batch until acknowledged. Mutations arriving meanwhile belong
+  // to the next batch, including changes to the very same resource.
+  const flush = (id?: string): void => {
+    if (!persistence) return;
+    if (id !== undefined) changed.add(id);
+    if (writing || !changed.size) return;
     const control = new AbortController();
     stopWaiting = control;
     const pump = async (): Promise<void> => {
-      while (dirty) {
-        dirty = false;
+      while (changed.size) {
+        const changes = Array.from(changed, rowFor);
+        changed.clear();
         try {
-          await persistence.save({
-            edges: [...edges],
-            originals: [...originals],
-            expiries: [...expiries].map(([id, atMs]) => ({ id, atMs })),
-          }, control.signal);
-        } catch {
-          // Keep the complete latest snapshot retryable. A failed shutdown must not silently lose it.
-          dirty = true;
+          const stale = await persistence.save(changes, control.signal);
+          if (stale) {
+            conflict = true;
+            for (const row of changes) if (!stale.has(row.id)) changed.add(row.id);
+          }
+        }
+        catch {
+          for (const row of changes) changed.add(row.id);
           break;
         }
       }
       writing = undefined;
       stopWaiting = undefined;
     };
-    writing = pump();
+    writing = Promise.resolve().then(pump);
   };
 
   /** 等落盘落完。测试和关机用——**不是让业务代码等 I/O 的口子**。 */
@@ -447,11 +390,15 @@ export function createManagedResourceStore(
     // Only interrupt a pre-existing authorization. An explicit retry must be able
     // to await its own asynchronous authorization. The Host fences any new dispatch.
     if (options?.shutdown) stopWaiting?.abort();
-    if (dirty && !writing) flush();
+    if (changed.size && !writing) flush();
     while (writing || collecting) await (collecting ?? writing);
-    if (dirty) throw createPrologueError("STORAGE_UNAVAILABLE", "Resource lineage was not saved. Retry shutdown to save it.");
+    if (conflict) {
+      conflict = false;
+      throw createPrologueError("STORAGE_CONFLICT", "A newer resource lineage prevented saving a stale change.");
+    }
+    if (changed.size) throw createPrologueError("STORAGE_UNAVAILABLE", "Resource lineage was not saved. Retry shutdown to save it.");
   };
-  const { life, collect } = createManagedLifecycle();
+  const { life, collect, discardUnpublished } = createManagedLifecycle();
   // 还没发布的派生边先记在这里。**未发布的派生不进血缘图。**
   const pendingParent = new Map<string, { parent: ExactRef<"resource">; kind: DerivationKind }>();
   let publishedBytes = 0;
@@ -509,15 +456,7 @@ export function createManagedResourceStore(
    * （父母找不到，走出来是 `originDeleted`）。
    */
   const dropFromSnapshot = (id: string): void => {
-    const atOriginal = originals.indexOf(id);
-    if (atOriginal >= 0) {
-      originals.splice(atOriginal, 1);
-    }
-    for (let at = edges.length - 1; at >= 0; at -= 1) {
-      if (edges[at]?.child.id === id) {
-        edges.splice(at, 1);
-      }
-    }
+    links.delete(id);
     reclaimable.delete(id);
     expiries.delete(id);
   };
@@ -555,14 +494,14 @@ export function createManagedResourceStore(
     const from = pendingParent.get(ref.id);
     if (from === undefined) {
       lineage.recordOriginal(ref);
-      if (bytes !== undefined) originals.push(ref.id);
+      if (bytes !== undefined) links.set(ref.id, "original");
     } else {
       const edge = { child: ref, parent: from.parent, kind: from.kind };
       lineage.recordDerived(edge);
-      if (bytes !== undefined) edges.push(edge);
+      if (bytes !== undefined) links.set(ref.id, edge);
       pendingParent.delete(ref.id);
     }
-    if (bytes !== undefined) flush();
+    if (bytes !== undefined) flush(ref.id);
     life.track(ref);
     if (bytes !== undefined) {
       publishedBytes += handle.byteLength;
@@ -611,7 +550,7 @@ export function createManagedResourceStore(
       markLifecyclePurged(life, ref);
       release(ref.id);
       dropFromSnapshot(ref.id);
-      flush();
+      flush(ref.id);
     }).finally(() => { revoking.delete(ref.id); });
     revoking.set(ref.id, work);
     return work;
@@ -678,8 +617,7 @@ export function createManagedResourceStore(
           "Publishing this resource would pass the total capacity limit.",
         );
       }
-      const open = [...staged.values()].filter((entry) => !entry.published).length;
-      if (open >= limits.maxOpenStages) {
+      if (staged.size >= limits.maxOpenStages) {
         throw createPrologueError(
           "RESOURCE_LIMIT_EXCEEDED",
           `Only ${limits.maxOpenStages} staged resources may be open at once.`,
@@ -692,7 +630,7 @@ export function createManagedResourceStore(
       if (declared) scheduleCollection();
 
       const assertWritable = (): void => {
-        if (entry.published || entry.persisting || blocked.has(ref.id)) {
+        if (staged.get(ref.id) !== entry || entry.persisting || blocked.has(ref.id)) {
           throw createPrologueError("RESOURCE_NOT_PUBLISHED", "This resource was already published.");
         }
       };
@@ -755,12 +693,6 @@ export function createManagedResourceStore(
               "Persistent publication needs a published-resource store; this Runtime does not have one.",
             );
           }
-          if (blocked.has(ref.id)) {
-            throw createPrologueError(
-              "RESOURCE_NOT_PUBLISHED",
-              "That resource was discarded or revoked; it cannot be published.",
-            );
-          }
           const bytes = assembleBytes(entry);
           assertFits(bytes.byteLength);
           const handle: ResourceHandle = {
@@ -820,16 +752,16 @@ export function createManagedResourceStore(
           }
         },
         discard(): void {
-          if (entry.published || blocked.has(ref.id)) {
-            return;
-          }
-          blocked.add(ref.id);
+          if (staged.get(ref.id) !== entry || blocked.has(ref.id)) return;
           entry.parts.length = 0;
           staged.delete(ref.id);
-          // 放弃的派生不留边。
           pendingParent.delete(ref.id);
-          // 取消或崩溃留下的是孤儿：读不出来，且可以被回收。
-          life.markOrphan(ref);
+          if (outstandingPublication(ref.id)) {
+            blocked.add(ref.id);
+            life.markOrphan(ref);
+          } else {
+            discardUnpublished(ref);
+          }
         },
       };
     },
@@ -881,7 +813,8 @@ export function createManagedResourceStore(
       for (const held of fresh) {
         held.published = true;
         lineage.recordOriginal(held.handle.ref);
-        originals.push(held.handle.ref.id);
+        links.set(held.handle.ref.id, "original");
+        if (persistence) changed.add(held.handle.ref.id);
         life.track(held.handle.ref);
       }
       publishedBytes += bytes;
@@ -984,14 +917,14 @@ export function createManagedResourceStore(
       expiries.set(ref.id, atMs);
       if (published.has(ref.id) || hostBacked.has(ref.id)) reclaimable.add(ref.id);
       scheduleCollection();
-      flush();
+      flush(ref.id);
     },
 
     settle,
 
     async hydrate(): Promise<void> {
       const known = new Set<string>();
-      let pending: LineageEdge[] = [];
+      const pending: LineageEdge[] = [];
       if (publishedRecords !== undefined) {
         for (const { handle, from } of await publishedRecords.listHandles(persistence?.onSkipped)) {
           if (storedPublished.has(handle.ref.id) || blocked.has(handle.ref.id)) {
@@ -1005,102 +938,56 @@ export function createManagedResourceStore(
           life.track(handle.ref);
         }
       }
-      const held = await persistence?.load() ?? { originals: [], edges: [], expiries: [] };
-      /*
-       * **一条一条读，坏的那一条单独跳过。** 一条坏边让 `createRuntime` 整个失败的话，
-       * 用户手里所有资源都打不开了——为的只是其中一条记录。跳过的每一条报给
-       * `onSkipped`（不带 id），读完把清理过的账落一次盘。
-       */
-      let cleaned = false;
-      const skip = (detail: string): void => {
-        cleaned = true;
-        persistence?.onSkipped?.(detail);
+      const skip = (id: string, detail: string) => {
+        persistence?.onSkipped(detail);
+        if (links.delete(id)) changed.add(id);
       };
-      // 顺序有讲究：**先原件再派生**。`recordDerived` 要父母已经在图里。
-      for (const id of held.originals as readonly unknown[]) {
-        if (typeof id !== "string") {
-          skip("an unreadable original in the resource lineage was skipped");
-          continue;
-        }
-        if (blocked.has(id) || storedPublished.has(id) || known.has(id)) continue;
-        let ref: ExactRef<"resource">;
-        try { ref = mintRef("resource", id); }
-        catch { skip("an invalid original was skipped"); continue; }
-        lineage.recordOriginal(ref);
-        known.add(id);
-        originals.push(id);
-        life.track(ref);
+      const loaded = await persistence?.load() ?? [];
+      for (const { id, link, expiresAtMs } of loaded) {
+        if (blocked.has(id)) continue;
+        if (!link && expiresAtMs === undefined) { changed.add(id); continue; }
+        if (storedPublished.has(id) || !link) continue;
+        links.set(id, link);
+        if (link === "original") {
+          const ref = mintRef("resource", id);
+          lineage.recordOriginal(ref);
+          known.add(id);
+          life.track(ref);
+        } else pending.push(link);
       }
-      for (const edge of held.edges as readonly unknown[]) {
-        if (isLineageEdge(edge)) {
-          if (!blocked.has(edge.child.id) && !storedPublished.has(edge.child.id)) pending.push(edge);
-        } else {
-          skip("an unreadable lineage edge was skipped");
-        }
-      }
-      const record = (edge: LineageEdge): void => {
-        if (blocked.has(edge.child.id)) {
-          return;
-        }
-        try {
-          lineage.recordDerived(edge);
-        } catch {
-          skip("a lineage edge that points at itself was skipped");
-          return;
-        }
-        if (!storedPublished.has(edge.child.id)) edges.push(edge);
-        known.add(edge.child.id);
-        life.track(edge.child);
-      };
-      // 派生的派生：父母那条边可能排在后面，所以一轮一轮记，直到记不动为止。
-      const settleEdges = (): void => {
-        for (let progressed = true; progressed; ) {
-          progressed = false;
-          const waiting: LineageEdge[] = [];
-          for (const edge of pending) {
-            if (known.has(edge.parent.id)) {
-              record(edge);
-              progressed = true;
-            } else {
-              waiting.push(edge);
-            }
-          }
-          pending = waiting;
-        }
-      };
-      settleEdges();
-      /*
-       * 父母哪儿都找不到：原件已经撤掉、回收掉（撤销时故意留下这条边），或者盘上那一份
-       * 没落全。**孩子照样当派生用**——父母记成一个已撤的空位，从孩子往上走停在那里，
-       * 报 `originDeleted`；它永远装不成原件。这不是坏记录，不报跳过。
-       */
-      const waitingChildren = new Set(pending.map((edge) => edge.child.id));
+
+      // Walk each edge once, independent of persistence order. A missing parent
+      // is an unavailable ancestor, never permission to reclassify its child.
+      const children = new Map<string, LineageEdge[]>();
+      const waiting = new Set(pending.map(edge => edge.child.id));
       for (const edge of pending) {
-        if (!known.has(edge.parent.id) && !waitingChildren.has(edge.parent.id)) {
+        const parent = edge.parent.id;
+        let list = children.get(parent);
+        if (!list) { list = []; children.set(parent, list); }
+        list.push(edge);
+        if (!known.has(parent) && !waiting.has(parent)) {
           lineage.recordOriginal(edge.parent);
           lineage.revoke(edge.parent);
-          known.add(edge.parent.id);
+          known.add(parent);
         }
       }
-      settleEdges();
-      // 还剩下的只可能是成环的：环里没有一条走得到头，单独跳过。
-      for (let at = 0; at < pending.length; at += 1) {
-        skip("a lineage edge in a cycle was skipped");
-      }
-      for (const one of held.expiries as readonly unknown[]) {
-        if (!isPlainRecord(one) || typeof one.id !== "string" || typeof one.atMs !== "number") {
-          skip("an unreadable resource retention window was skipped");
-          continue;
+      for (const parent of known) {
+        for (const edge of children.get(parent) ?? []) {
+          if (blocked.has(edge.child.id)) continue;
+          lineage.recordDerived(edge);
+          known.add(edge.child.id);
+          waiting.delete(edge.child.id);
+          life.track(edge.child);
         }
-        if (blocked.has(one.id)) {
-          continue;
-        }
-        life.track(mintRef("resource", one.id), { expiresAtMs: one.atMs });
-        expiries.set(one.id, one.atMs);
       }
-      if (cleaned) {
-        flush();
+      for (const id of waiting) skip(id, "A cyclic resource lineage edge was skipped.");
+      for (const { id, expiresAtMs } of loaded) {
+        if (expiresAtMs === undefined || blocked.has(id) || waiting.has(id)) continue;
+        if (!known.has(id)) { changed.add(id); continue; }
+        life.track(mintRef("resource", id), { expiresAtMs });
+        expiries.set(id, expiresAtMs);
       }
+      flush();
     },
 
     lease(input): Lease {

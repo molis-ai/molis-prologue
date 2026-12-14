@@ -17,7 +17,6 @@ import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/ap
 
 describe("memory-policy", () => {
   const taxonomy = (): MemoryTaxonomy => ({
-    version: 3,
     scenes: { values: [{ id: "build", label: "Build" }, { id: "desk", label: "Desk" }, { id: "shared", label: "Shared" }] },
     kinds: { values: [{ id: "fact", label: "Fact" }, { id: "preference", label: "Preference" }, { id: "retired", label: "Retired", enabled: false }] },
     lifecycles: { values: [
@@ -30,7 +29,7 @@ describe("memory-policy", () => {
       { id: "region", label: "Region", cardinality: "one", values: [{ id: "east", label: "East" }, { id: "west", label: "West" }] },
     ],
   });
-  const config = (changes: Partial<MemoryPolicyConfig> = {}): MemoryPolicyConfig => ({ version: 7, taxonomy: taxonomy(), matrix: { default: {} }, ...changes });
+  const config = (changes: Partial<MemoryPolicyConfig> = {}): MemoryPolicyConfig => ({ taxonomy: taxonomy(), matrix: { default: {} }, ...changes });
   // Complete capabilities exercise policy algebra; they do not claim a Runtime has those executors.
   const capabilities: MemoryPolicyAssembly = { appId: "test.app", recallAlgorithms: ["keyword", "lexical", "semantic"] };
   const currentReader: MemoryPolicyAssembly = { appId: "test.app", recallAlgorithms: ["keyword"] };
@@ -134,7 +133,7 @@ describe("memory-policy", () => {
       const policy = compile();
       const value = { kind: "fact", classification: { scenes: ["build", "desk"], lifecycle: "durable", extra: { channels: ["mail", "chat"], region: "east" } } };
       expect(policy.validateClassification(value)).toEqual(value);
-      expect(policy.taxonomy.version).toBe(3);
+      expect(policy.taxonomy.scenes.values.map(v => v.id)).toContain("build");
       expect(() => policy.validateClassification({ kind: "fact", classification: { ...value.classification, extra: { channels: "mail" } } })).toThrowError(expect.objectContaining({ code: "MEMORY_META_INVALID" }));
       expect(() => policy.validateClassification({ kind: "fact", classification: { ...value.classification, extra: { region: ["east", "west"] } } })).toThrow(/cardinality/);
       expect(() => policy.validateClassification({ kind: "fact", classification: { ...value.classification, extra: { undeclared: "mail" } } })).toThrow(/extra/);
@@ -150,7 +149,7 @@ describe("memory-policy", () => {
       expectInvalid(() => compile(config({ limits: { maxExtraDimensions: 0 } })), /extra/);
       expectInvalid(() => compile(config({ limits: { maxValuesPerDimension: 1 } })), /values/);
       expectInvalid(() => compile(config({ matrix: { rows: [{ id: "one", selector: { kinds: ["undeclared"] } }] } })), /kinds/);
-      expectInvalid(() => compile(config({ taxonomy: { ...taxonomy(), version: 0 } })), /version/);
+      expectInvalid(() => compile(config({ taxonomy: { ...taxonomy(), version: 0 } as MemoryTaxonomy })), /taxonomy/);
     });
 
     it("uses declared defaults only on new writes; disabled and unclassified legacy data remain manageable", () => {

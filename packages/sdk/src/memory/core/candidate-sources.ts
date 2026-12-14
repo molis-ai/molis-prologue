@@ -1,6 +1,6 @@
 import { createPrologueError, stableStringify } from "../../kernel/core/index.js";
 import type { MemoryAccess, MemoryAccessTarget, MemoryCallerContext } from "./access.js";
-import { snapshotMemoryContent } from "./content.js";
+import { readMemoryInput } from "./content.js";
 import { freezeMemoryValue, type MemoryScope } from "./memory-record.js";
 
 /** App-owned event identity. A new job, chunk or version is not a new event. */
@@ -82,7 +82,7 @@ export class CandidateSources {
     if (this.port === undefined || !this.appId.trim()) {
       throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Source-bound memory candidates need a trusted source Port.");
     }
-    const data = snapshotMemoryContent({ appId: this.appId, context: this.access.context!, target }, this.access.contentLimits);
+    const data = readMemoryInput({ appId: this.appId, context: this.access.context!, target }, this.access.contentLimits);
     return { ...freezeMemoryValue(data), ...(signal === undefined ? {} : { signal }) };
   }
   async resolve(target: MemoryAccessTarget, refs: readonly MemorySourceRef[], signal?: AbortSignal): Promise<readonly MemorySourceIdentity[]> {
@@ -92,8 +92,8 @@ export class CandidateSources {
   async materials(target: MemoryAccessTarget, refs: readonly MemorySourceRef[], signal?: AbortSignal): Promise<readonly MemorySourceSnapshot[]> {
     assertMemorySourceRefs(refs);
     const request = this.request(target, signal);
-    const snapshots = snapshotMemoryContent(await sourceWait(() => this.port!.resolve({ ...request,
-      refs: freezeMemoryValue(snapshotMemoryContent(refs, this.access.contentLimits)) }), signal), this.access.contentLimits);
+    const snapshots = readMemoryInput(await sourceWait(() => this.port!.resolve({ ...request,
+      refs: freezeMemoryValue(readMemoryInput(refs, this.access.contentLimits)) }), signal), this.access.contentLimits);
     if (!Array.isArray(snapshots) || snapshots.length !== refs.length) invalid();
     const identities = snapshots.map((source) => {
       if (source === null || typeof source !== "object" || typeof source.text !== "string" || !source.text.trim()) invalid();
@@ -109,7 +109,7 @@ export class CandidateSources {
   async check(target: MemoryAccessTarget, identities: readonly MemorySourceIdentity[] | undefined, signal?: AbortSignal): Promise<void> {
     if (identities === undefined) return;
     const request = this.request(target, signal);
-    const fixed = freezeMemoryValue(snapshotMemoryContent(identities, this.access.contentLimits));
+    const fixed = freezeMemoryValue(readMemoryInput(identities, this.access.contentLimits));
     assertMemorySourceIdentities(fixed);
     if (await sourceWait(() => this.port!.check({ ...request, identities: fixed }), signal) !== true) invalid();
   }

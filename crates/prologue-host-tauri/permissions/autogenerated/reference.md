@@ -11,6 +11,19 @@ Handshake, clock, declared egress, write-only credentials, encrypted local stora
 - `allow-credential-replace`
 - `allow-credential-delete`
 - `allow-credential-inspect`
+- `allow-credential-list`
+- `allow-log-open`
+- `allow-log-append`
+- `allow-log-read`
+- `allow-workspace-watch`
+- `allow-workspace-unwatch`
+- `allow-intake-open`
+- `allow-intake-stage`
+- `allow-intake-publish`
+- `allow-intake-read`
+- `allow-intake-discard`
+- `allow-intake-destroy`
+- `allow-intake-hold`
 - `allow-storage-get`
 - `allow-storage-list`
 - `allow-sandbox-declare`
@@ -90,6 +103,32 @@ Enables the credential_inspect command without any pre-configured scope.
 <td>
 
 Denies the credential_inspect command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-credential-list`
+
+</td>
+<td>
+
+Enables the credential_list command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-credential-list`
+
+</td>
+<td>
+
+Denies the credential_list command without any pre-configured scope.
 
 </td>
 </tr>
@@ -279,6 +318,188 @@ Denies the handshake command without any pre-configured scope.
 <tr>
 <td>
 
+`prologue-host-tauri:allow-intake-destroy`
+
+</td>
+<td>
+
+Enables the intake_destroy command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-intake-destroy`
+
+</td>
+<td>
+
+Denies the intake_destroy command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-intake-discard`
+
+</td>
+<td>
+
+Enables the intake_discard command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-intake-discard`
+
+</td>
+<td>
+
+Denies the intake_discard command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-intake-hold`
+
+</td>
+<td>
+
+Enables the intake_hold command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-intake-hold`
+
+</td>
+<td>
+
+Denies the intake_hold command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-intake-open`
+
+</td>
+<td>
+
+Enables the intake_open command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-intake-open`
+
+</td>
+<td>
+
+Denies the intake_open command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-intake-publish`
+
+</td>
+<td>
+
+Enables the intake_publish command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-intake-publish`
+
+</td>
+<td>
+
+Denies the intake_publish command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-intake-read`
+
+</td>
+<td>
+
+Enables the intake_read command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-intake-read`
+
+</td>
+<td>
+
+Denies the intake_read command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-intake-stage`
+
+</td>
+<td>
+
+Enables the intake_stage command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-intake-stage`
+
+</td>
+<td>
+
+Denies the intake_stage command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `prologue-host-tauri:allow-lease-acquire`
 
 </td>
@@ -428,6 +649,84 @@ Enables the lease_wait_cancel command without any pre-configured scope.
 <td>
 
 Denies the lease_wait_cancel command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-log-append`
+
+</td>
+<td>
+
+Enables the log_append command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-log-append`
+
+</td>
+<td>
+
+Denies the log_append command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-log-open`
+
+</td>
+<td>
+
+Enables the log_open command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-log-open`
+
+</td>
+<td>
+
+Denies the log_open command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-log-read`
+
+</td>
+<td>
+
+Enables the log_read command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-log-read`
+
+</td>
+<td>
+
+Denies the log_read command without any pre-configured scope.
 
 </td>
 </tr>
@@ -1241,6 +1540,32 @@ Denies the workspace_start_background command without any pre-configured scope.
 <tr>
 <td>
 
+`prologue-host-tauri:allow-workspace-unwatch`
+
+</td>
+<td>
+
+Enables the workspace_unwatch command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-workspace-unwatch`
+
+</td>
+<td>
+
+Denies the workspace_unwatch command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
 `prologue-host-tauri:allow-workspace-wait-background`
 
 </td>
@@ -1260,6 +1585,32 @@ Enables the workspace_wait_background command without any pre-configured scope.
 <td>
 
 Denies the workspace_wait_background command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:allow-workspace-watch`
+
+</td>
+<td>
+
+Enables the workspace_watch command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`prologue-host-tauri:deny-workspace-watch`
+
+</td>
+<td>
+
+Denies the workspace_watch command without any pre-configured scope.
 
 </td>
 </tr>

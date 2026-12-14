@@ -158,6 +158,7 @@ function oldStore(record: { kind: string; id: string; metadata: Record<string, u
   return {
     get: async (key: { kind: string; id: string }) =>
       key.kind === record.kind && key.id === record.id ? { ...record, version: 1, tombstoned: false } : undefined,
+    list: async () => ({ records: [{ id: "i1", version: 1, hasSecureBody: true, metadata: { order: 1 } }] }),
     readSecure: async () => new TextEncoder().encode(body),
   } as never;
 }
@@ -182,11 +183,9 @@ describe("旧账里的熔断终态照常读", () => {
   });
 
   it("会话排队里记着「上一跑熔断结束」的那条照常读", async () => {
-    const book = JSON.stringify({
-      formatVersion: 2,
-      inputRecords: [{ id: "i1", state: "queued", text: "next", source: "person", atMs: 2, from: { run: "r1", applied: false, endedBy: { state: "circuit-tripped" } } }],
-    });
-    const read = await readInputBook(oldStore({ kind: "inputs", id: "s1", metadata: { sessionId: "s1", carry: "ask" } }, book), "s1");
+    const book = JSON.stringify({ id: "i1", state: "queued", text: "next", source: "person", atMs: 2,
+      from: { run: "r1", applied: false, endedBy: { state: "circuit-tripped" } } });
+    const read = await readInputBook(oldStore({ kind: "inputs", id: "s1", metadata: { sessionId: "s1", carry: "ask", sequence: 1 } }, book), "s1");
     expect(read.records[0]).toMatchObject({ from: { endedBy: { state: "failed" } } });
   });
 

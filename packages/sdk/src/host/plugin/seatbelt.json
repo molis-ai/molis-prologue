@@ -1,0 +1,49 @@
+{
+  "connect": "(allow network-outbound (remote ip \"localhost:{PORT}\"))",
+  "base": [
+    "(version 1)",
+    "(deny default)",
+    "(deny file-test-existence)",
+    "(import \"system.sb\")",
+    "(allow file-read-metadata file-test-existence (path-ancestors (param \"ROOT\")) (path-ancestors (param \"EXECUTABLE\")))",
+    "(allow process-exec process-fork)",
+    "(allow signal (target self))",
+    "(allow sysctl-read)",
+    "(allow file-read-metadata file-test-existence (vnode-type DIRECTORY))",
+    "(allow file-read* file-test-existence file-map-executable (subpath \"/bin\") (subpath \"/usr/bin\") (subpath \"/sbin\") (subpath \"/usr/sbin\") (literal (param \"EXECUTABLE\")))",
+    "(allow file-read* file-test-existence file-write* (literal \"/dev/null\") (literal \"/dev/tty\") (subpath \"/dev/fd\"))",
+    "(allow file-read* file-test-existence (literal \"/dev/urandom\") (literal \"/dev/random\"))",
+    "(allow file-read* file-test-existence file-map-executable file-write* (subpath (param \"ROOT\")))",
+    "(allow file-read-metadata file-test-existence (path-ancestors \"/Library/Developer/CommandLineTools\") (literal \"/private/var/select/developer_dir\") (literal \"/var/select/developer_dir\") (literal \"/private/var/db/xcode_select_link\") (literal \"/var/db/xcode_select_link\"))",
+    "(allow file-read* file-test-existence (literal \"/private/var/select/sh\"))",
+    "(allow file-read* file-test-existence file-map-executable (subpath \"/Library/Developer/CommandLineTools\") (subpath \"/opt/homebrew/Cellar\") (subpath \"/usr/local/Cellar\") (subpath \"/usr/local/lib\"))",
+    "(allow file-read* file-test-existence (subpath \"/opt/homebrew/opt\") (subpath \"/usr/local/opt\") (subpath \"/opt/homebrew/bin\") (subpath \"/usr/local/bin\"))",
+    "(allow file-read* file-test-existence (literal \"/opt/homebrew/etc/gitconfig\") (literal \"/usr/local/etc/gitconfig\") (literal \"/private/etc/gitconfig\") (subpath \"/opt/homebrew/share/git-core\") (subpath \"/usr/local/share/git-core\"))"
+  ],
+  "outsideWorkspace": [
+    "(allow file-read* file-test-existence file-write* file-map-executable (subpath \"/\"))"
+  ],
+  "boundary": [
+    "(deny network*)",
+    "(deny file-write* (regex #\"/[nN][oO][dD][eE]_[mM][oO][dD][uU][lL][eE][sS](/|$)\"))",
+    "(deny file-read* file-test-existence file-write* (regex #\"/(\\.[aA][wW][sS]|\\.[sS][sS][hH]|\\.[nN][pP][mM][rR][cC]|\\.[nN][eE][tT][rR][cC]|\\.[gG][iI][tT]-[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS]|\\.[pP][yY][pP][iI][rR][cC]|\\.[pP][gG][pP][aA][sS][sS]|[iI][dD]_[rR][sS][aA]|[iI][dD]_[eE][dD]25519|[iI][dD]_[eE][cC][dD][sS][aA]|[iI][dD]_[dD][sS][aA]|[^/]*\\.([eE][nN][vV]|[pP]12|[pP][fF][xX]))(/|$)\"))",
+    "(deny file-read* file-test-existence file-write* (require-all (regex #\"/\\.[eE][nN][vV]\\.\") (require-not (regex #\"/\\.[eE][nN][vV]\\.[^/]*([eE][xX][aA][mM][pP][lL][eE]|[tT][eE][mM][pP][lL][aA][tT][eE]|[sS][aA][mM][pP][lL][eE])$\"))))",
+    "(deny file-read* file-test-existence file-write* (require-all (regex #\"/[^/]*\\.[pP][eE][mM](/|$)\") (require-not (regex #\"/([cC][eE][rR][tT]|[cC][aA]|[cC][hH][aA][iI][nN]|[fF][uU][lL][lL][cC][hH][aA][iI][nN]|[^/]*[pP][uU][bB][^/]*)\\.[pP][eE][mM]$\"))))",
+    "(deny file-read* file-test-existence file-write* (subpath (param \"STORE\")))"
+  ],
+  "repository": [
+    "(deny file-write* (regex #\"/\\.[gG][iI][tT](/|$)\"))",
+    "(deny file-read* file-test-existence (require-all (regex #\"/\\.[gG][iI][tT](/|$)\") (require-not (regex #\"/\\.[gG][iI][tT]/[hH][eE][aA][dD]$\"))))"
+  ],
+  "diagnostic": [
+    "(deny file-write* (regex #\"/\\.[gG][iI][tT](/|$)\"))",
+    "(deny file-read* file-test-existence (require-all (regex #\"/\\.[gG][iI][tT](/|$)\") (require-not (regex #\"/\\.[gG][iI][tT]/[hH][eE][aA][dD]$\")) (require-not (subpath (param \"METADATA\")))))",
+    "(deny file-write* (subpath (param \"ROOT\")))"
+  ],
+  "checkout": [
+    "(allow file-read-metadata file-test-existence (path-ancestors (param \"SOURCE\")))",
+    "(deny file-write* (require-all (regex #\"/\\.[gG][iI][tT](/|$)\") (require-not (subpath (param \"METADATA\")))))",
+    "(deny file-read* file-test-existence (require-all (regex #\"/\\.[gG][iI][tT](/|$)\") (require-not (regex #\"/\\.[gG][iI][tT]/[hH][eE][aA][dD]$\")) (require-not (subpath (param \"METADATA\"))) (require-not (subpath (param \"SOURCE\")))))",
+    "(allow file-read* file-test-existence (subpath (param \"SOURCE\")))"
+  ]
+}

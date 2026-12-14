@@ -86,3 +86,7 @@ await runtime.startAgentRun({ ...request, agent: { ...request.agent, skillNames:
 安装用 installSkill({ ..., limits: { maxBytes } }) 可只指定 UTF-8 字节预算，maxFiles 同理。不传则不设业务上限。SkillFetcher 仍收到数字，未选的维度为 Infinity。授权目录与敏感路径保护始终有效，目录深度不作为授权判断。
 
 installSkill({ ..., signal }) 把可选取消信号传到 fetch(source, limits, signal) 和 commit(pack, signal)。同一 installed 对象与 id 只允许一个在途安装。真实存储写主人须在提交点复核取消和目标不存在并原子创建，提交成功照实回执。
+
+App 选择安装源和工作区下的专用暂存目录。检出通过 SkillFetchPort 的同一条 Host 命令链执行。临时 Git 元数据仅供此次检出，不能写项目仓库，不能作为 Skill 文件返回。未经授权的仓库、取消、启动失败均不触发第二条执行路径。
+
+脚本与配方各自预检并固定输入，按原权限求交。两者共用 tool 的串行执行器、步骤间取消、超时前回执、普通失败停止和已核实的未知写传播。脚本的循环、表达式与显式预算仍由脚本解释。配方保持静态，不引入循环或新执行后端。

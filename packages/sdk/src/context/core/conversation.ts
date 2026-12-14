@@ -147,16 +147,6 @@ function dataMessage(
   };
 }
 
-function answeredCallIds(entries: readonly HistoryFact[]): ReadonlySet<string> {
-  const ids = new Set<string>();
-  for (const entry of entries) {
-    if (entry.kind === "tool-result") {
-      ids.add(entry.callId);
-    }
-  }
-  return ids;
-}
-
 /** 装配层交来的一轮，压成进包的历史条目。旧聚合字段不入模。 */
 export const DISCOVERY_OBSERVATION = "Use the current tool declarations for available matches and their exact parameters.";
 
@@ -179,7 +169,8 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
     const origin = `run:${turn.runRef.id}`;
     let batch = -1;
     let protect = false;
-    const waiting = new Map<string, string>();
+    const waiting = new Map<string, { name: string; callId: string; count: number }>();
+    const keyOf = (entry: { name: string; callId: string }) => JSON.stringify([entry.name, entry.callId]);
     const scopedScripts = new Set<string>();
     function finishRound() {
       if (batch < 0) return;
@@ -187,12 +178,10 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
       for (let i = batch; i < out.length; i += 1) {
         out[i] = { ...out[i]!, toolRound, ...((protect || waiting.size) && { preserve: true }) };
       }
-      waiting.clear();
       scopedScripts.clear();
       protect = false;
       batch = -1;
     }
-    const answered = answeredCallIds(turn.entries);
     /** 没被读到、带进来的：它们自己那条说明已经说清了，`steer-applied` 不再另起一条。 */
     const quiet = new Set<string>();
     for (const entry of turn.entries) {
@@ -237,7 +226,9 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
       }
       if (entry.kind === "tool-call") {
         if (batch < 0) batch = out.length;
-        if (waiting.has(entry.callId)) protect = true;
+        const key = keyOf(entry);
+        const prior = waiting.get(key);
+        if (prior) protect = true;
         if (entry.name === "run-script") {
           const steps = entry.input.steps;
           if (!Array.isArray(steps) || steps.some(step => !step || typeof step !== "object" ||
@@ -245,7 +236,7 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
             scopedScripts.add(entry.callId);
           }
         }
-        waiting.set(entry.callId, entry.name);
+        waiting.set(key, { name: entry.name, callId: entry.callId, count: (prior?.count ?? 0) + 1 });
         out.push(
           { ...dataMessage(origin, "context-data", {
             kind: "tool-call",
@@ -256,14 +247,16 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
         );
         continue;
       }
+      const key = keyOf(entry);
+      const pending = waiting.get(key);
       if (batch < 0) batch = out.length;
       // Older Session packages do not carry provenance flags. Built-in Skill
       // results are scoped to the original Run regardless of their event version.
       const skillBound = entry.skillBound || entry.name === "invoke-skill" || entry.name === "read-skill" || entry.name === "find-skills" ||
         (!entry.observationIds?.length && (entry.name === "read-resource" || entry.name === "grep-resource" ||
-          (entry.name === "run-script" && (scopedScripts.has(entry.callId) || !waiting.has(entry.callId)))));
-      if (waiting.get(entry.callId) !== entry.name || entry.outcome !== "returned" || !entry.rereadable) protect = true;
-      waiting.delete(entry.callId);
+          (entry.name === "run-script" && (scopedScripts.has(entry.callId) || !pending))));
+      if (!pending || entry.outcome !== "returned" || !entry.rereadable) protect = true;
+      if (pending && --pending.count === 0) waiting.delete(key);
       out.push(
         dataMessage(origin, "tool-result", {
           kind: "tool-result",
@@ -294,20 +287,15 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
       }
     }
     finishRound();
-    for (const entry of turn.entries) {
-      if (entry.kind !== "tool-call" || answered.has(entry.callId)) {
-        continue;
+    for (const { name, callId, count } of waiting.values()) {
+      for (let i = 0; i < count; i++) {
+        out.push({
+          ...dataMessage(origin, "tool-result", {
+            kind: "tool-result", name, callId, recorded: false, text: NO_RECORDED_TOOL_RESULT,
+          }),
+          preserve: true,
+        });
       }
-      out.push({
-        ...dataMessage(origin, "tool-result", {
-          kind: "tool-result",
-          name: entry.name,
-          callId: entry.callId,
-          recorded: false,
-          text: NO_RECORDED_TOOL_RESULT,
-        }),
-        preserve: true,
-      });
     }
     out.push(
       dataMessage(origin, "runtime", {

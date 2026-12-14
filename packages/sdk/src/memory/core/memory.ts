@@ -1,22 +1,20 @@
 import { MemoryPurgePreview, type MemoryPurgePreviewInput, type MemoryPurgePreviewPage } from "./purge-preview.js";
 import { freezeMemoryRecaller } from "./recall-plugin.js";
 import type { MemoryRecaller } from "./recaller.js";
-import {
-createPrologueError,
-type ExactRef
-} from "../../kernel/core/index.js";
+import type { ExactRef } from "../../kernel/core/index.js";
 import { bindCandidates, freezeMemoryPromotion, type CandidateBox, type MemoryPromotionPolicy } from "./candidates.js";
 import type { MemorySourcePort } from "./candidate-sources.js";
 import type { MemoryExtractor } from "./formation.js";
 import { MemoryMutations } from "./memory-mutations.js";
 import { MemoryReads, type MemoryReadSnapshot } from "./memory-read.js";
+import { ScopeRemovals } from "./scope-removal.js";
+export type { MemoryScopeDecisions, ScopeSelection } from "./memory-record.js";
 import { MemoryRecords } from "./memory-storage.js";
-import { memoryDataFields, snapshotMemoryContent } from "./content.js";
+import { readMemoryInput, type MemoryContentLimits } from "./content.js";
 import { MemoryManagement, type MemoryPageQuery, type MemoryPage, type MemoryPreviewInput,
   type MemoryBatchPreview, type MemoryBatchResult } from "./management.js";
 
 import {
-checkMemoryCancellation,
 decodeMemoryRow,
 restoreMemoryRecord,
 type MemoryChange,type MemoryRecord,type MemoryHistory,type MemoryInput,type MemoryMeta,type MemoryMutationOptions,type MemoryPurgeOptions,
@@ -25,7 +23,7 @@ type MemoryRestoreOptions,type MemoryRowStore,type MemoryScope
 export {
 appendMemoryRevision,assertMemoryMeta,assertMemoryMutation,checkMemoryCancellation,historyFromHeld,revisionFromRecord,
 type MemoryApproval,type MemoryChange,type MemoryRecord,type MemoryStatus,type MemoryHistory,type MemoryInput,type MemoryMeta,
-type MemoryMutationOptions,type MemoryObjectRef,type MemoryPurgeOptions,type MemoryRestoreOptions,type MemoryRevision,type MemoryRowStore,type MemoryScope,type MemoryStoredRow,type StoredMemory,
+type MemoryMutationOptions,type MemoryPurgeOptions,type MemoryRestoreOptions,type MemoryRevision,type MemoryRowStore,type MemoryScope,type MemoryStoredRow,type StoredMemory,
 type MemoryBusinessKey,type MemoryAppendInput,type MemoryKeyCreateInput,type MemoryKeyReplaceInput
 } from "./memory-record.js";
 
@@ -102,6 +100,8 @@ export interface ScopePreview {
 }
 
 export interface MemoryStore {
+  /** Effective per-entry budget for package preflight. The write owner always enforces its own policy. */
+  readonly contentLimits?: MemoryContentLimits;
   page(query: MemoryPageQuery): Promise<MemoryPage>;
   preview(input: MemoryPreviewInput): Promise<MemoryBatchPreview>;
   mutateBatch(input: { readonly preview: MemoryBatchPreview; readonly signal?: AbortSignal }): Promise<MemoryBatchResult>;
@@ -134,22 +134,13 @@ export interface MemoryStore {
    * 由 Context 按不可信来源打标——这个模块不碰信任等级。
    */
   toContextItems(result: MemoryContextSelection, budgetChars: number): Promise<readonly MemoryContextItem[]>;
-  /**
-   * 按范围删除，第一步：**先看见**。
-   *
-   * 不预览就删的话，人点下去那一刻不知道自己删掉的是三条还是三千条。
-   */
+  /** Optional read-only view of the records affected by a scope removal. */
   previewScope(query: { readonly scope: MemoryScope; readonly owner: string }): Promise<ScopePreview>;
-  /**
-   * 按范围删除，第二步：**照着刚才那一份确认**。
-   *
-   * 指纹对不上就拒绝——中间又写进来几条的话，那次确认批的不是他
-   * 看见的那一份。每条按其预览版本提交；中途失败不回滚已提交项。
-   */
+  /** A supplied fingerprint binds the first decision. Retry with the original operation ID. */
   removeScope(input: {
     readonly scope: MemoryScope;
     readonly owner: string;
-    readonly fingerprint: string;
+    readonly fingerprint?: string;
     readonly operationId: string;
     readonly signal?: AbortSignal;
   }): Promise<readonly ExactRef<"memory">[]>;
@@ -204,6 +195,7 @@ export function createMemoryStore(input: MemoryStoreInput & { readonly binding?:
 
 export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwner {
   const recaller = freezeMemoryRecaller(input.recaller), promotion = freezeMemoryPromotion(input.promotion);
+  const removals = new ScopeRemovals(input.store?.scopeDecisions);
   const records = new MemoryRecords({ ...input, ...(recaller === undefined ? {} : { recaller }), ...(promotion === undefined ? {} : { promotion }) });
   return {
     bindCandidates: (access = CLOSED_MEMORY_ACCESS) => bindCandidates(records, access),
@@ -221,6 +213,7 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
     const writes = new MemoryMutations(records, access, "save");
     const management = new MemoryManagement(records, access, writes);
     const store: MemoryStore = {
+      contentLimits: access.contentLimits,
       page: async (query) => management.page(query),
       preview: async (request) => management.preview(request),
       mutateBatch: async (request) => management.mutateBatch(request),
@@ -232,7 +225,7 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
       listScopes: async (query) => reads.listScopes(query),
       update: async (ref, change, options) => writes.enqueue(ref, { kind: "update", change }, options),
       restore: async (ref, options) => {
-        const fixed = snapshotMemoryContent(options, access.contentLimits, { signal: true });
+        const fixed = readMemoryInput(options, access.contentLimits, { signal: true });
         return writes.enqueue(ref, {
           kind: "restore",
           version: fixed?.version as number,
@@ -248,32 +241,7 @@ export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwne
       previewScope: async (query) => reads.previewScope(query),
       recall: async (query) => reads.recall(query),
       toContextItems: async (result, budget) => reads.toContextItems(result, budget),
-    async removeScope(request): Promise<readonly ExactRef<"memory">[]> {
-      const { scope, owner, fingerprint, operationId, signal } = snapshotMemoryContent(
-        memoryDataFields(request, access.contentLimits.maxContentNodes), access.contentLimits, { signal: true },
-      );
-      if (typeof operationId !== "string" || !operationId.trim()) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A scope removal needs an operation ID.");
-      checkMemoryCancellation(signal);
-      const preview = await store.previewScope({ scope, owner });
-      if (preview.fingerprint !== fingerprint) {
-        /*
-         * **范围变了就拒绝。**
-         *
-         * 中间又写进来几条的话，那次确认批的不是他看见的那一份——而
-         * 这一步删的是一整批，看错一次的代价比一条大得多。
-         */
-        throw createPrologueError(
-          "MEMORY_SCOPE_CHANGED",
-          "That scope changed since it was previewed; nothing was removed. Preview it again.",
-        );
-      }
-      // 固定预览中的每条版本；中途失败保留已提交的删除，不宣称整批原子。
-      const removed: ExactRef<"memory">[] = [];
-      for (const one of preview.entries) {
-        removed.push((await store.remove(one.ref, { expectedVersion: one.version, operationId: `${operationId}:${one.ref.id}`, ...(signal === undefined ? {} : { signal }) })).ref);
-      }
-      return Object.freeze(removed);
-    },
+      removeScope: async (request) => removals.run(request, records, reads, access),
     };
     return store;
   } };

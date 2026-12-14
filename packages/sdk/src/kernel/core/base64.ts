@@ -45,3 +45,20 @@ export function bytesToLatin1(bytes: Uint8Array): string {
   }
   return out;
 }
+
+/** Avoid expanding arbitrary bytes to JS numbers or a binary JS string on older WebViews. */
+export function encodeBase64(bytes: Uint8Array): string {
+  const native = (bytes as Uint8Array & { toBase64?: () => string }).toBase64;
+  if (native) return native.call(bytes);
+  const digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  const ascii = new Uint8Array(Math.ceil(bytes.length / 3) * 4);
+  for (let i = 0, to = 0; i < bytes.length; i += 3) {
+    const n = (bytes[i]! << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0);
+    ascii[to++] = digits.charCodeAt(n >>> 18);
+    ascii[to++] = digits.charCodeAt((n >>> 12) & 63);
+    ascii[to++] = digits.charCodeAt((n >>> 6) & 63);
+    ascii[to++] = digits.charCodeAt(n & 63);
+  }
+  if (bytes.length % 3) ascii.fill(61, ascii.length - (3 - bytes.length % 3));
+  return new TextDecoder().decode(ascii);
+}

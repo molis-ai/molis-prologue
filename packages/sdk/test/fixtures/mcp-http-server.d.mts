@@ -8,6 +8,9 @@ export type McpHttpServerOptions = {
   readonly holdOpenMs?: number;
   readonly expireAfter?: boolean;
   readonly serverName?: string;
+  readonly pulseMs?: number;
+  readonly pauseMs?: number;
+  readonly endDelay?: number;
   readonly slowMs?: number;
   readonly notifyFirst?: boolean;
   readonly protocolVersion?: string;
@@ -18,6 +21,7 @@ export type McpHttpServerSeen = {
   readonly accept: Array<string | undefined>;
   readonly versions: Array<string | string[] | undefined>;
   readonly sessions: Array<string | string[] | undefined>;
+  readonly login: boolean[];
   readonly auth: Array<string | undefined>;
   readonly httpMethods: string[];
   readonly cancelledIds: number[];

@@ -149,3 +149,5 @@ if (checked.ok) {
 派出超时和明确需要对账的错误共用同一判断。进程清场据此判断是否还可能存在子进程。普通启动被拒保持失败，未知写不重放。
 
 提交前用 validateQuestionnaireAnswer(pending.questions, answers)。应用配置的答案预算随冻结问题进入同一条存储记录。开题后更改配置不改变这次等待，模型 schema 不新增 maxOtherChars 或 maxReferenceChars。
+
+无 Session 的应用派出按明确 Run 与原操作核对，未知写不阻止可区分的独立请求。恢复记录清除前重新读取，已恢复的活记录不能当坏行清掉，Host 原派出标记仍生效。归属不明时在途 Run 只收到不含其他会话详情的核销提示。

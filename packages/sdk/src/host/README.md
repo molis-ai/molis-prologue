@@ -1,6 +1,6 @@
 # host
 
-范围查询后继：观察读口可选前缀分页仅缩小候选地址区间，游标绑定root/完整kind/前缀/用途，保留原页界与全部字节、owner和AEAD检查。原完整分页、capture/refresh及恢复不改；同一观察内复用已验证封套时，其内部引用不暴露给调用方，不保留解密明文或跨查询缓存。无新配置/连接/格式，Host不支持时继续原路径；见[范围与解码合同](../../../../docs/slices/memory-strategy.md#范围查询与观察内解码复用2026-11-06用户批准本地后继)。
+范围查询后继：观察读口可选前缀分页仅缩小候选地址区间，游标绑定root/完整kind/前缀/用途，保留原页界与全部字节、owner和AEAD检查。原完整分页、capture/refresh及恢复不改；同一观察内复用已验证封套时，其内部引用不暴露给调用方，不保留解密明文，Node 跨查询只缓存密文封套并逐次重新认证。无新配置/连接/格式，Host不支持时继续原路径；见[范围与解码合同](../../../../docs/slices/memory-strategy.md#范围查询与观察内解码复用2026-11-06用户批准本地后继)。
 
 原生凭据消费边界：版本化钥匙串的解码归 Native credential 模块；网络只在 Host 内使用解码后的认证值，不把存储格式传到协议头。无新增公开读密钥口。合同见 [原生凭据到网络](../../../../docs/slices/host-credential-network.md)。
 
@@ -24,8 +24,8 @@ Model 预检可使用 Host 的纯回环主机判断窄口，但不能因此获�
 
 - **槽（可换执行逻辑）：** `host`——原生能力：存储、网络、命令、时钟、沙箱。
   - **可用性：** `host` ✅ 已建（`createRuntime({ host })`）。其余已建 Runtime 槽的完整状态表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。Node Host 同时提供 `beforeNetworkDispatch` 与 `beforeCommandDispatch` 两个消费方派发前复核窄口（只收紧，不绕过沙箱档位与硬拒绝）。
-- **可配（`config.<模块>`）：** `network` 放行、超时两张表（连接 / 空闲；`timeoutMs` 是二者缺省值，不是整条流的总时长）。吸入上限归 `config.resource.intake`，不在这一层；企业网络（代理 / 额外 CA）是 **Host 的选项**（`createNodeHost({ network })`），不是 Runtime 的 `config`——它描述这台机器；没显式给 `proxy` / `extraCaFile` 时 Node Host 在建 Host 那一刻读一次环境（`HTTPS_PROXY` / 小写 `http_proxy` / `ALL_PROXY` / `NO_PROXY`、`NODE_EXTRA_CA_CERTS` / `SSL_CERT_FILE`，来源可用 `network.env` 换掉或给 `{}` 关掉）。 租约排队的跨进程复核间隔也是 Host 的选项（`createNodeHost({ leaseWaitPollMs })`，默认 50ms）；补丁等不等、等多久归 `config.workspace.leaseWaitMs`。后台命令、交互进程每一路输出的**滑动窗口**也是 Host 的选项（Node `createNodeHost({ processOutputWindowBytes })`，Tauri `tauri.conf.json` 的 `plugins["prologue-host-tauri"].processOutputWindowBytes`；缺省与夹紧范围 4 MiB / 4 KiB..64 MiB 在 `core/process-io.ts`，Rust 同名常量在 `prologue-host-contract`，两边对账）：只留最新字节、从不反压子进程，读慢了丢掉的字节数写在 `BackgroundOutput.droppedBytes` / `stderrDroppedBytes`（`HP-27`）。已经结束的后台命令，输出合起来最多留 `FINISHED_BACKGROUND_OUTPUT_WINDOWS`（8）扇窗口，超了从最早结束的那一条起放掉（再读报 `COMMAND_FAILED`、说明输出已放掉，已经在等它的 `waitBackgroundCommand` 照样拿到回执）。交互进程的读放掉游标之前的 stdout 和交出去过的 stderr；`readInteractive({ waitMs })` 在 Host 那侧等到有新输出、退出、关掉或到点（`HP-15`）。`CommandRequest.stdin` 整段写进子进程随即关掉（前台、后台；命令型钩子的载荷走这里）；`CommandRequest.envWithoutUserinfo` 点名的变量值里只要有 `@` 就不给子进程，判据在 Host（两台同一条）。这些是原 3.0 的合同：老壳会悄悄丢掉 `stdin` 和 `envWithoutUserinfo`，所以握手就拒。前台命令默认完整返回两路文本，内存随输出增长。App 可在上述 Node 或 Tauri Host 配置中指定 `foregroundOutputBytes`，按每路解码后 UTF-8 字节分别计，零表示不保留输出。仅超出时留头尾和省略说明，额度不足以容纳说明时返回空串。任一流有省略，`truncated` 均为真。持续输出可选后台窗口。
-- **不可配（硬边界）：** 密钥不进 JavaScript、授权根由 Host 强制解析、派出权威只能 Host 回答；命令的点名扩权（`CommandRequest.grants`，`core/sandbox-grants.ts`）由 Host 执行前再核一遍，报 `sandbox: absent` 的 Host 照跑但**不假装放开了什么**。
+- **可配（`config.<模块>`）：** `network` 放行、超时两张表（连接 / 空闲；`timeoutMs` 是二者缺省值，不是整条流的总时长）。吸入上限归 `config.resource.intake`，不在这一层；企业网络（代理 / 额外 CA）是 **Host 的选项**（`createNodeHost({ network })`），不是 Runtime 的 `config`——它描述这台机器；没显式给 `proxy` / `extraCaFile` 时 Node Host 在建 Host 那一刻读一次环境（`HTTPS_PROXY` / 小写 `http_proxy` / `ALL_PROXY` / `NO_PROXY`、`NODE_EXTRA_CA_CERTS` / `SSL_CERT_FILE`，来源可用 `network.env` 换掉或给 `{}` 关掉）。 租约排队的跨进程复核间隔也是 Host 的选项（`createNodeHost({ leaseWaitPollMs })`，默认 50ms）；补丁等不等、等多久归 `config.workspace.leaseWaitMs`。后台命令、交互进程每一路输出的**滑动窗口**也是 Host 的选项（Node `createNodeHost({ processOutputWindowBytes })`，Tauri `tauri.conf.json` 的 `plugins["prologue-host-tauri"].processOutputWindowBytes`；缺省 4 MiB，可指定从一个 UTF-8 标量宽度到 JS 安全整数的窗口；已结束进程保留量由 Host 提供 finishedBackgroundBytes、finishedBackgroundCount，省略沿用八窗与 256 条的清理默认，最新一笔始终保留。定义 在 `core/process-io.ts`，Rust 同名常量在 `prologue-host-contract`，两边对账）：只留最新字节、从不反压子进程，读慢了丢掉的字节数写在 `BackgroundOutput.droppedBytes` / `stderrDroppedBytes`（`HP-27`）。已经结束的后台命令，输出合起来最多留 `FINISHED_BACKGROUND_OUTPUT_WINDOWS`（8）扇窗口，超了从最早结束的那一条起放掉（再读报 `COMMAND_FAILED`、说明输出已放掉，已经在等它的 `waitBackgroundCommand` 照样拿到回执）。交互进程的读放掉游标之前的 stdout 和交出去过的 stderr；`readInteractive({ waitMs })` 在 Host 那侧等到有新输出、退出、关掉或到点（`HP-15`）。`CommandRequest.stdin` 整段写进子进程随即关掉（前台、后台；命令型钩子的载荷走这里）；`CommandRequest.envWithoutUserinfo` 点名的变量值里只要有 `@` 就不给子进程，判据在 Host（两台同一条）。这些是原 3.0 的合同：老壳会悄悄丢掉 `stdin` 和 `envWithoutUserinfo`，所以握手就拒。前台命令默认完整返回两路文本，内存随输出增长。App 可在上述 Node 或 Tauri Host 配置中指定 `foregroundOutputBytes`，按每路解码后 UTF-8 字节分别计，零表示不保留输出。仅超出时留头尾和省略说明，额度不足以容纳说明时返回空串。任一流有省略，`truncated` 均为真。持续输出可选后台窗口。
+- **不可配（硬边界）：** 密钥不进 JavaScript、授权根由 Host 强制解析、派出权威只能 Host 回答；命令的点名扩权（`CommandRequest.grants`，`core/sandbox-grants.ts`）由 Host 执行前再核一遍，缺少系统隔离时按下文知情同意约定处理。
   - **Node Host 的边界要读准。** 它是同一进程内的开发 / headless Host：密钥只留在 Host 自己的闭包里，SDK 的域代码拿不到明文；但同进程代码、调试器和内存转储能拿到它，它不是钥匙串级隔离。`secrets: present` 的意思是「这把 Host 能收引用、能注入」，不是「它满足原生 Host 的密钥隔离」。生产桌面路径用 Tauri Host；Node Host 的真实磁盘 / 进程证据可以证明存储和命令语义，**不能**拿来证明「密钥不进 JavaScript」。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
@@ -99,12 +99,12 @@ For optional network response metadata, supplying `onResponse` opts into status 
 - **线路。** 显式 `network.proxy` / `network.extraCaFile` 各自盖过环境；没给时用建 Host 时读到的环境代理（https 目标 `https_proxy` / `HTTPS_PROXY`，http 目标**只认小写** `http_proxy`——大写 `HTTP_PROXY` 可被 httpoxy 注入，不认；`all_proxy` 兜底；`NO_PROXY` 逗号分隔、`*.corp` 当 `.corp`、IPv6 去方括号比）。环境代理（`system`）另有两条不接：回环目标（名字或地址闸解析出的地址是回环），和带认证头的明文请求（钥匙不交给环境变量指定的代理明文转手）；App 显式配的代理不受这两条限制。交给代理的是地址闸**钉住的地址**（CONNECT `ip:port`、明文绝对 URL 指向该地址），SNI、证书核对与 `Host` 头仍按目标名——代理不再自己解析目标名。**CA**：Node 自己已信任启动时的 `NODE_EXTRA_CA_CERTS`（以及 `--use-system-ca`），不为它换信任表；只有显式 `extraCaFile`、环境 `SSL_CERT_FILE`、或与进程启动时不同的 `network.env.NODE_EXTRA_CA_CERTS` 才建一张显式 `ca` 表，底子是 Node 默认信任库（`getCACertificates("default")`），只加不换。环境里不认的代理形态或读不到的 CA 文件按没配处理，握手清单照实报（显式 `configured` / 环境 `system` / `none`，`bundled+extra` / `bundled`）。**代理只是一条线路**：地址闸、DNS 逐址核验（含元数据 `169.254.169.254` 与私网硬拒）、逐跳重定向复核与跨源剥认证头都对目标本身做，走不走代理一样。
 - **已知限制（不改）**：只能经代理出网、本机 DNS 解析不出外部名字的企业网络里，请求会因「解析不出来」失败（`NETWORK_RESOLVE_FAILED`，和地址闸按策略拒的 `NETWORK_TARGET_DENIED` 分开报：前者可以再试）——SSRF 的 DNS 逐址核验不为代理放过。
 - **局域网主机要 App 点名**（`D-19`）：`createNodeHost({ network: { allowedPrivateHosts } })` 里点了名的主机（主机名或 IP 字面量，精确匹配）可以解析到 RFC 1918 / CGNAT / IPv6 唯一本地段、可以走明文 HTTP，模型通道连它可以不带钥匙（自建 Ollama / vLLM）。默认空，私网一律拒。点了名也到不了云元数据 `169.254.169.254` 和其它链路本地、未指定、组播地址；回环归 `allowNetwork({ loopback })`，或连同端口点名回环主机本身（任何通道都认，见下一条「网页通道不吃回环开关」）；条目带端口时只认那个端口；不是回环名的条目解析到回环一律拒；落在局域网段里的已知云元数据地址（`100.100.100.200`、`fd00:ec2::254`）同样点不开；写坏的条目（带协议、路径或通配）不报错，只是对不上任何目标；重定向逐跳照核，跳到没点名的主机私网照旧拒。Tauri 侧还没有这一项（那边不带钥匙的模型调用只许打回环）。
-- **网页通道不吃回环开关**（113-7 R4-01）：`allowNetwork({ loopback })` 是整台 Runtime 的（App 为本机模型 / MCP 开），`web` 通道（`fetch-page`、网页摄入、网页搜索）的地址闸、DNS 逐址核验与逐跳重定向一律按关着算（`channelAllowance`，Node / Memory / Tauri 同义）：http 与 https 到回环、私网、链路本地、云元数据都拒，唯一例外是 App 点了名的主机：局域网主机，或**连同端口**点名的回环主机（`allowedPrivateHosts: ["127.0.0.1:8888"]`，自建 SearXNG / 本机文档服务；不带端口的回环条目不算，同一台主机没点名的端口、重定向到没点名的端口照旧拒）。名单只来自 App 配置。Memory Host 收同一份名单（`createMemoryHost({ allowedPrivateHosts })`）；Tauri Host 还没有名单（`D-19`）。`model` / `mcp` 通道照旧。
+- **网页通道不吃回环开关**（113-7 R4-01）：`allowNetwork({ loopback })` 是整台 Runtime 的（App 为本机模型 / MCP 开），`web` 通道（`fetch-page`、网页摄入、网页搜索）的地址闸、DNS 逐址核验与逐跳重定向一律按关着算（`channelAllowance`，Node / Memory / Tauri 同义）：http 与 https 到回环、私网、链路本地、云元数据都拒，唯一例外是 App 点了名的主机：局域网主机，或**连同端口**点名的回环主机（`allowedPrivateHosts: ["127.0.0.1:8888"]`，自建 SearXNG / 本机文档服务；不带端口的回环条目不算，同一台主机没点名的端口、重定向到没点名的端口照旧拒）。名单只来自 App 配置。Memory Host 收同一份名单（`createMemoryHost({ allowedPrivateHosts })`）；Tauri 从原生插件配置 `network.allowedPrivateHosts` 读取相同格式的名单，逐跳与请求范围求交。`model` / `mcp` 通道照旧。
 - **方法**：`web` / `mcp` 通道可以 `GET`（Node 与 Tauri 同义）；模型通道的 `GET` 只留给改图下载。对方明说可以再发的状态码是 408 / 429 / 500 / 502 / 503 / 504 / 529（两台 Host 同一张表，`Retry-After` 读秒数或 HTTP 日期）。点了名的主机只有解析出的**每个地址都在局域网段**时才走明文。
 - **计时。** `connectTimeoutMs` 管发出到拿到最终响应头（含重定向各跳），**拿到头就撤**；之后只有 `idleTimeoutMs`（块与块之间的静默）。没有整条流的总时长表；`timeoutMs` 是两者的缺省值。连接表到点报 `MODEL_NETWORK_FAILED`，按已派出、不可重发算。
 - **首包前断流。** 模型通道收到 2xx 响应头、一个字节都没到就被重置或提前收尾（拒绝的正文断了不算）（且不是取消或空闲表掐的）：**默认** `retryable: true` 并标 `unanswered: true`，错误是带 `retryable: true` 的 `MODEL_NETWORK_FAILED`。响应头前断线仍要 `createNodeHost({ retryUnansweredModelCalls: true })` 才同样处理。两种都归重试策略里「没回答」那一档的小上限（`defaults.retry.maxUnansweredAttempts`，默认一共 2 次）；用完就停，失败照样带 `retryable` 让 App 给手动重试。对方可能已收下计费，每次补发都有双重计费风险。收到过字节的一律 `retryable: false`，不拼两段回答。
 - **拒绝归类。** 不传 `onResponse` 的非 2xx 一律 `cancel()` 正文；400 / 401 / 403 / 404 / 413 / 422 / 429 先读至多 4 KiB，在本机归进闭集 `providerReason`（`context-overflow` / `quota-exceeded` / `model-not-found` / `param-unsupported` / `auth-invalid`，归不上就没有），错误只带状态码和这个标签，对方原文不进 `safeMessage`、事件或日志；429 命中 `quota-exceeded` 时置 `retryable: false` 不再盲目重试。流里的错误帧由协议解析器用同一个归类（`classifyProviderRejection`）。Agent 循环凭 `providerReason: "context-overflow"` 触发溢出压缩。
-- **Tauri 已对称**：连接表拿到头就撤、空闲表、首包前断流可重试、重试字段、拒绝归类（Rust 本机归类、错误信封只带有界标签）、`maxResponseBytes` / 改图下载、钩子通道。**仍不对称**：Tauri 显式不走代理、只认内置根（握手照实报 `none` / `bundled`），也没有点名局域网主机。
+- **Tauri 已对称**：连接表拿到头就撤、空闲表、首包前断流可重试、重试字段、拒绝归类（Rust 本机归类、错误信封只带有界标签）、`maxResponseBytes` / 改图下载、钩子通道。原生插件 network.proxy 接受 url 与 noProxy，network.extraCaFile 添加 PEM 信任根。缺省读取环境，握手标明交通路径和实际信任来源。
 - **改图下载的重定向**（两台 Host）：不带钥匙和头，可以换来源（图床、CDN），但每一跳和第一跳过同一道地址闸、DNS 逐址核验：https；回环只许准备时核过的那一个原模型来源（**按来源判**，别的端口、解析到回环的别的名字都不行）；云元数据一律拒。App 点名的局域网主机在 Node 上照常放行、只走 https（和第一跳同一条：明文只许回到那一个回环来源），Tauri 侧还没有点名这一项，一律拒。
 
 
@@ -132,7 +132,7 @@ Node Host 对每个 kind 都提供 `observations(kind)`：一次捕获完整封�
 
 `NodeHost.closeStorage()` 只关闭该 Host 的存储连接（幂等），不是通用 Host 销毁或 `Runtime.shutdown`；其余 Host 服务照常。App 先停止所有共享 Runtime 和 App I/O 再关；关闭后的存储不再复用。
 
-列表的有界暖读证明只归同一活 Host 的密钥保管期：每次真实读全封套，完整 kind/id/字节一致且此前成功认证才可复用。Host 不保存正文；字节变化、缺失、关闭或新实例让旧证明失效。**写只让写到的那一条 `(kind, id)` 失效**，同库其它条目保持命中（`B-22`）。容量只影响冷暖读取，不影响权限；Host 可不提供该可选能力，原严格路径保留。
+Node 只在成功认证后缓存该 Host 的密文封套。每次读取均核对当前 WAL 字节，重新执行 AEAD 认证，失败清零。写入、删除、关闭或完整字节变化使对应缓存失效。Host 不在缓存保留明文或密钥。自定义 Host 通过 readSecureMany 或 readSecure 提供完整正文，不再接受跨请求令牌。
 
 可选 `NodeHostOptions.observationCache` 由 Host 装配者设 maxEntries/maxBytes，默认 1024 条、16 MiB 完整封套字节；任一为 0 禁用保留，容量淘汰只转冷读，命中时提升至队尾按 LRU 淘汰。maxBytes 是保留序列化字节的预算，不声称等于 JavaScript 堆内存。无新增 Runtime 槽或终端用户设置。
 
@@ -152,7 +152,7 @@ Node Host 与静态检查共用程序名分类，按不区分大小写的基名�
 
 经过 CONNECT 等待后，Node 会重新取得 SDK 请求的最后派出检查，使用新的 Host 时刻，保留 App 已返回的同步授权检查。建过隧道仍记已发生的连接，失权后不再发送目标正文。Tauri 在取得 IPC 连接后再请求最后授权。
 
-本窗口使用 Host 协议 4.0。旧原生壳不处理文本选区和命令进度，握手拒绝混装。SDK 与原生端成对构建、验证和回退。自定义 Host 应支持整读和显式字节条件，可通过 `range` 返回与全文摘要同源的选区。
+B 使用 Host 协议 4.0。C 统一升级到 5.0。旧原生壳不处理文本选区和命令进度，握手拒绝混装。SDK 与原生端成对构建、验证和回退。自定义 Host 应支持整读和显式字节条件，可通过 `range` 返回与全文摘要同源的选区。
 
 保留打开来源的 Host 须在 HostIntake.discard 收到 sources 时释放尚未暂存的条目，重复归还无动作。Node 的打开来源只持有文件信息，不持有文件描述符。
 
@@ -174,3 +174,71 @@ const result = await reader.search({ query: "needle", path: ".", signal });
 ```
 
 自定义 Host 在文件或缺失路径上调用 `listDir` 应返回 `ROOT_NOT_FOUND`，工作区再按文件读取以区分两者。
+
+### 本机命令隔离
+
+能力表 sandbox 来自实际启动探测。Node 在 macOS 对命令使用 Seatbelt，批准、工作目录、环境和取消仍走原命令链。能力不可用时只允许已有知情同意的 App 在装配 Host 时传 `sandboxUnavailable: "user-approved"`，默认拒命令，报告 HOST_CAPABILITY_MISSING。该选择对有隔离能力的主机无效，不能作为审批。App 持有同意、撤回与是否重建 Host 的决定。
+
+Git 诊断只读当前授权工作区的仓库信息，不授予写入项目元数据。受信检出适配器通过 CommandRequest.checkout 点名根下的专用暂存目录与 App 选择的本机仓库。该参数不进入模型工具或通用 CommandPlan，普通请求不取得暂存授权。只读系统工具依赖归操作系统适配器。
+
+Rust/Tauri 与 Node 在 macOS 共用 Seatbelt 策略。在 Linux x64、arm64 上共用 Bubblewrap 参数和由 scripts/linux-seccomp.c 生成的过滤器。只挂载系统工具、执行入口和授权的工作区或额外路径，工作区以外的临时目录不与主机共享。探测实际执行并确认成功，缺少系统工具、内核能力或用户命名空间时照实报告缺失。当前只有 macOS 支持显式启用按次扩大至整个工作区外。Linux 仍可按次点名额外路径。缺失时，受信原生 App 可调用 `set_sandbox_unavailable_consent(app, approved)` 更新知情同意。每次新建原生 Host 默认未同意。WebView 无此授权写口，已安装的系统隔离不受影响。
+
+### 按次扩大工作区范围
+
+用户确认由本机 Host 决定是否提供这个入口。Node 装配选项和 Tauri 原生插件配置均为 `allowCommandEscalation: true`。只在系统隔离已可用且显式启用时握手报告 `commandEscalation: true`。未启用请求 `escalate: true` 在准备阶段返回 HOST_CAPABILITY_MISSING，无待审批和派出。已开启仍须通过原有精确审批链，范围和命令身份进入指纹，普通授权不能代替。Host 独立核对开关，只给该次执行扩大文件访问。默认断网、敏感路径、Host 存储、受保护的可执行文件、撤权、取消和终态规则照旧。优先用 grants 表达只需特定路径的场景。缺失隔离的知情同意是另一个决定。
+
+命令在进入异步准备前登记身份。Linux 目录枚举在 Node 通过异步目录读取、Tauri 通过原生阻塞池完成，派出前再次检查取消和权限。Node 保留 App 同步撤权检查与实际派出之间的同步边界。Linux 原生启动器在信号终止时给出数字退出状态，普通相同数字退出不推断为信号。
+
+检查点顺序归 Host 串行写入位置。软时钟可能重复或倒退，takenAtMs 仅表示时间，listCheckpoints 按实际保存顺序返回。两端将次序留在原检查点行内，重开时恢复，损坏行单独跳过。按当前零迁移约定，缺少次序的旧测试行不会被猜测排序或用于回退。
+
+本机技能检出仅在实际取源、登记远端和检出时给出来源。Linux 将该来源只读挂载，实际检出只写已创建的专用暂存目录。同根来源不覆盖该目录的写权限。
+
+Windows 文件名规则由本机执行端按路径段判断，设备、替代数据流、被吞掉的尾点和空格不作为普通文件。原生租约沿用同一份 guard 文件及独占锁，Windows 打开时拒绝重解析点。平台编译与 Windows 操作验收分列。
+
+### Windows 命令生命周期
+
+在 Windows 上使用工作区命令时，随应用构建和安装同一个原生进程管理程序。用 cargo build --manifest-path crates/Cargo.toml --release -p prologue-host-tauri --bin prologue-command-job 生成 prologue-command-job.exe。Tauri 把该文件与可信主程序放在一起，Node 可随 SDK 的 dist/host/plugin/ 安装，或通过 createNodeHost 的 windowsJobPath 指明受信安装目录下的绝对路径。不要从项目路径或模型请求取启动程序。其他系统和只调模型的应用无需该文件。
+
+进程管理只负责 Job Object 生命周期，不能声称具备文件或网络隔离。Windows 报告 sandbox 缺失，原有 D-28 知情授权仍然必要。启动程序先加入自己的 Job 再原样派出命令。关闭、取消、超时或 Host 退出会结束它并回收子进程。启动程序未安装或系统无法建立 Job 时不执行用户命令。
+
+### 命令联网
+
+Node 创建 Host 时用 network.commandHosts 给出精确域名或域名和端口，可传按授权根读当前名单的函数。DEVELOPMENT_PACKAGE_HOSTS 从 @prologue/sdk/node 导出，仅在 App 显式展开后生效。授权根和域名清单由 App 决定，模型请求只表达 grants.network。沿用原有审批。工作区命令默认无网，不开监听。获准命令只连当次 CONNECT 代理，目标解析和企业代理线路复用 Host。退出、取消、启动失败和超时关闭监听与连接。Host 动态清单变化可即时拒绝新的连接，不扩张已有授权。
+
+Linux 只向获准命令的独立网络命名空间挂载当次 Unix 套接字。在命名空间内提供回环转接，实际解析和外连由 Host 负责。断网不启动转接。
+
+Tauri 沿用 network.commandHosts。受信任原生 App 可按已授权目录调用 set_command_hosts 替换名单，首次派出与后续新连接都受约束。Linux 联网需同目录安装 prologue-connect-relay。
+
+在等待 App 异步命令检查时，取消立即归还原命令身份；后到的许可或拒绝不能覆盖取消，也不能影响同名的新请求。
+
+批量提交中的 batchAction=compare要求现存、未作废且版本匹配的行。返回原记录，忽略写入载荷，不更新版本、正文和时间。条件失败时整批冲突。自定义 Host 在同一事务核准，不能拆成事务前读取。单条更新仍用 commit。
+
+StorageCommitInput.batchAction 在批量事务内执行，单条 commit 指定动作也按一条批次处理，省略时仍写入。自定义 Host 和两端内置 Host 同样实现 compare 与 discard，两者都以未作废的当前版本为条件并返回原行，后者只用于与索引同一事务退出的分项，事务失败不删除。Session 主记录及 Effect 仍先墓碑再清除。App 的 storageGuard 可以在 entries 上区分动作。
+
+Node 对字节完全相同的已认证封套复用密文的二进制表示。每次仍按当前密钥和地址执行 AES-GCM。返回给读取方的字节没有共享切片，逐条清零；中途失败由 Host 清零先前结果。缓存大小由调用方设置，零关闭。
+
+存储正文无法认证时仍返回 STORAGE_ENCRYPTION_UNAVAILABLE。Node 与原生 Host 只有在取得密钥且正文自身未能解码或通过认证时才附 bodyRejected。缺此标记的密钥故障不得用来判定记录损坏。整类均未能认证时也须先检查本机密钥。
+
+### 凭据列表
+
+Host 5.0 的 `listCredentials()` 与 `runtime.credentials.list()` 只返回本应用当前的引用、原始标签、状态与版本。Node 含本次 Host 环境装配，Tauri 从私有 id 索引逐把核实钥匙串，读取失败不伪报空表。单项 `inspect` 的显示标签不能改名。App 选择 Host 和配置界面，密钥、隔离与轮换检查归 Host。
+
+Node OAuth 在 Host 的应用专属私有存储中用一份 AEAD 正文和同一个版本保存访问与刷新材料。刷新前先按版本取走刷新权，普通网络许可只取访问值，使用已有通道检查。销毁一次撤销整份，不开放单独覆盖一半。普通手动凭据和环境装配仍只活在本 Host 实例。应用控制回调、网络配置和授权，用户控制登录登出。
+
+MCP HTTP 的 `credentialHeader` 配 `credentialRef` 使用。省略名字时仍用 Bearer，指定例如 `X-Workspace-Login` 时 Host 注入完整头值，调用方只提供名字和引用。Host 5.0 通过 `authScheme: { mcpHeader: name }` 接收，限定 MCP 通道，不允许覆盖路由、定界、代理和 MCP 会话字段，轮换和重新连接按原引用核验。
+
+独立 stdio MCP 省略 `rootRef`，经原 `openInteractive` 传 `rootRef: null`。Host 为本次进程建空临时目录并负责回收，工作目录为 `.`，沿用命令授权、隔离与环境控制。App 的 `beforeCommandDispatch` 相应处理空根。项目内脚本、目录、额外授权仍须显式工作区。
+
+后台输出的 cursor / stderrCursor 是两路原始字节的下一位置，滑窗丢失分开报告。交互调用传 stderrCursor 时只释放已确认前缀，省略时维持一次性交付。Host 在 UTF-8 字符未完整时保留尾巴，退出后交付最后字节。
+
+### 物理日志
+
+Node 与 Tauri 的 `openLog({ name, maxRecordBytes? })` 仅在 Host 私有目录追加。配额由调用方选择，省略时不附加单条上限。`read({at, maxBytes})` 返回可继续的原始字节位置和完整记录，`partialTail` 表示本窗尾行尚未完整，`more` 表示窗后仍有字节。关闭后需重新打开。
+
+Tauri 的 `resource.intake` 使用默认读能力中的原生命令，沿用 Node 的 open、stage、publish、read、discard、destroy 和 holdBytes。应用按同一 Host 管理临时引用。工作区观察从原生目录监听经 Channel 到 `runtime.workspace.watch`，关闭后停止派发。
+
+同一 Host 协议 5 的原生存储写和批写将 `secureBody` 编成 Base64，读取通过二进制 Response 返回。`HostStorage` 仍收发 Uint8Array。需与对应 Tauri 插件一起采用，不另设旧协议回退。
+
+macOS 系统编译工具启动时需要读取系统开发工具选择器的链接元数据。Node 与 Rust 用同一份系统工具规则；选择器不授予其目标目录的读写权限。
+
+HP-24 持久检查点复用原文件。Host 创建不读取历史快照，首次列举或需要分配新次序时加载有效行的元数据和路径。首次建索引仍须检查原行，坏行跳过。预览与恢复重新取得本条，磁盘正文用完即释放，已丢失的原件不凭进程副本恢复。内存 Host 的唯一副本仍由其自身保管。

@@ -5,10 +5,8 @@ import { ScopedStorage } from "../src/runtime/core/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const MEMORY_POLICY = {
-  version: 1,
   preset: "manual" as const,
   taxonomy: {
-    version: 1,
     scenes: { values: [{ id: "coding", label: "Coding" }], default: ["coding"] },
     kinds: { values: [{ id: "habit", label: "Habit" }], default: "habit" },
     lifecycles: { values: [{ id: "lasting", label: "Lasting", retention: "persistent" as const }], default: "lasting" },
@@ -138,6 +136,7 @@ describe("开始时的精确覆盖", () => {
     const gone = ctx.runtime.sources.register({ id: "gone", kind: "web-page", label: "Gone" });
     ctx.runtime.sources.build({ ref: gone.ref, chunks: [{ id: "g1", text: "old", origin: "gone#1" }] });
     ctx.runtime.sources.revoke(gone.ref);
+    ctx.runtime.artifacts.registerType({ name: "note", revertible: true });
     const artifact = await ctx.runtime.artifacts.create({ type: "note", title: "Shelf" });
     await start(ctx, { idempotencyKey: "omitted", mode: "plan" });
     expect((await ctx.runtime.findAgentStart("omitted"))?.mount).toEqual({ sources: [], artifacts: [] });
@@ -176,6 +175,7 @@ describe("开始时的精确覆盖", () => {
     expect(first.control.frozen.mount).toEqual({ sources: ["notes"], artifacts: [] });
     const later = ctx.runtime.sources.register({ id: "later", kind: "web-page", label: "Later" });
     ctx.runtime.sources.build({ ref: later.ref, chunks: [{ id: "l1", text: "later", origin: "later#1" }] });
+    ctx.runtime.artifacts.registerType({ name: "note", revertible: true });
     await ctx.runtime.artifacts.create({ type: "note", title: "Later" });
     const again = await start(ctx, { idempotencyKey: "k-all", mode: "plan", mount: { sources: "all", artifacts: "all" } });
     expect(again.control.frozen.mount).toEqual({ sources: ["notes"], artifacts: [] });
@@ -423,6 +423,15 @@ describe("开跑解析写坏了与旧版留下的 pending（T6 一笔写）", ()
 });
 
 describe("按键找回那次解析", () => {
+  it.each(["a".repeat(110), "a".repeat(111), "b".repeat(128), "b".repeat(129), "abc~1"])("原键跨越存储边界也能找回 (%s)", async key => {
+    const ctx = await ready();
+    await start(ctx, { idempotencyKey: key, mode: "plan" });
+    const found = await ctx.runtime.findAgentStart(key);
+    expect(found?.limits.mode).toBe("read-only");
+    expect((await ctx.runtime.inspectIdempotent({ command: "agent-start", key })).state).toBe("completed");
+    await expect(start(ctx, { idempotencyKey: key, mode: "build" })).rejects.toMatchObject({ code: "RUNTIME_IDEMPOTENCY_CONFLICT" });
+  });
+
   it("提交过的查得到，没提交过的是 `undefined`", async () => {
     const ctx = await ready();
     // 一次「查不到」和一次「查到一份空的」在排查时是两件完全不同的事。

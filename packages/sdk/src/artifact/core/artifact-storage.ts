@@ -8,22 +8,21 @@ import type { Artifact, ArtifactState } from "./artifact.js";
  * `runtime/registry-store`，这里只声明用得着的读写、版本和清除。
  */
 type ArtifactScope = { readonly kind: "global" };
-type SavedRow = { readonly id: string; readonly at: number; readonly version: number; readonly shape: number; readonly value: StoredArtifact };
+type SavedRow = { readonly id: string; readonly at: number; readonly shape: number; readonly value: StoredArtifact };
 export interface ArtifactRowStore {
   put(input: {
     readonly scope: ArtifactScope;
     readonly id: string;
-    readonly version: number;
     readonly shape: number;
     readonly value: StoredArtifact;
     readonly expectedAt: number;
     readonly beforeCommit: () => Promise<() => void>;
     readonly afterAuthorization: () => Promise<void>;
   }): Promise<{ readonly at: number }>;
-  list(scope: ArtifactScope): Promise<readonly SavedRow[]>;
-  get(scope: ArtifactScope, id: string, version: number): Promise<SavedRow | undefined>;
-  identity(scope: ArtifactScope, id: string, version: number): Promise<{ readonly at: number; readonly tombstoned: boolean } | undefined>;
-  purge(scope: ArtifactScope, id: string, version: number, options: {
+  list(scope: ArtifactScope, options?: { readonly onUnreadable: () => void }): Promise<readonly SavedRow[]>;
+  get(scope: ArtifactScope, id: string): Promise<SavedRow | undefined>;
+  identity(scope: ArtifactScope, id: string): Promise<{ readonly at: number; readonly tombstoned: boolean } | undefined>;
+  purge(scope: ArtifactScope, id: string, options: {
     readonly expectedAt: number;
     readonly beforeCommit: () => Promise<() => void>;
   }): Promise<void>;
@@ -107,7 +106,7 @@ function isValidStoredArtifact(value: unknown): value is StoredArtifact {
 
 const scope = { kind: "global" } as const;
 const SHAPE = 1;
-const ROW_VERSION = 1;
+
 
 function encode({ artifact, previous }: Held): StoredArtifact {
   return {
@@ -120,7 +119,7 @@ function encode({ artifact, previous }: Held): StoredArtifact {
 
 function decode(row: SavedRow): Held | undefined {
   const one = row.value;
-  if (row.version !== ROW_VERSION || row.shape !== SHAPE || !isValidStoredArtifact(one) || row.id !== one.id) return;
+  if (row.shape !== SHAPE || !isValidStoredArtifact(one) || row.id !== one.id) return;
   const body = (id?: string) => id === undefined ? undefined : Object.freeze(mintRef("resource", id));
   const artifact: Artifact = Object.freeze({
     ref: Object.freeze(mintRef("artifact", one.id)),
@@ -150,7 +149,7 @@ export function artifactStorage(store: ArtifactRowStore, skipped?: () => void) {
   return {
     async load(): Promise<Map<string, Held>> {
       const rows = new Map<string, Held>();
-      for (const row of await store.list(scope)) {
+      for (const row of await store.list(scope, { onUnreadable: () => skipped?.() })) {
         try {
           const entry = decode(row);
           if (entry) { rows.set(row.id, entry); continue; }
@@ -166,14 +165,14 @@ export function artifactStorage(store: ArtifactRowStore, skipped?: () => void) {
       let dispatched = false;
       try {
         const receipt = await store.put({
-          scope, id, version: ROW_VERSION, shape: SHAPE, value, expectedAt: next.at,
+          scope, id, shape: SHAPE, value, expectedAt: next.at,
           afterAuthorization: checks.afterAuthorization,
           beforeCommit: async () => () => { checks.current(); dispatched = true; },
         });
         return receipt.at;
       } catch (error) {
         if (!dispatched || isPrologueError(error) && error.code === "STORAGE_CONFLICT") throw error;
-        const saved = await store.get(scope, id, ROW_VERSION).catch(() => reconcile(id));
+        const saved = await store.get(scope, id).catch(() => reconcile(id));
         if (!saved && next.at === 0 || saved?.at === next.at) throw error;
         if (saved?.at === next.at + 1 && saved.id === id && saved.shape === SHAPE &&
           stableStringify(saved.value) === stableStringify(value)) return saved.at;
@@ -185,12 +184,12 @@ export function artifactStorage(store: ArtifactRowStore, skipped?: () => void) {
       assertKnown(id);
       let dispatched = false;
       try {
-        await store.purge(scope, id, ROW_VERSION, {
+        await store.purge(scope, id, {
           expectedAt: entry.at, beforeCommit: async () => () => { ready(); dispatched = true; },
         });
       } catch (error) {
         if (!dispatched || isPrologueError(error) && error.code === "STORAGE_CONFLICT") throw error;
-        const identity = await store.identity(scope, id, ROW_VERSION).catch(() => reconcile(id));
+        const identity = await store.identity(scope, id).catch(() => reconcile(id));
         if (!identity) return;
         if (identity.at === entry.at) throw error;
         return reconcile(id);
@@ -198,7 +197,7 @@ export function artifactStorage(store: ArtifactRowStore, skipped?: () => void) {
     },
     async requireRelated(refs: Artifact["related"]): Promise<void> {
       for (const ref of refs) {
-        const row = await store.get(scope, ref.id, ROW_VERSION);
+        const row = await store.get(scope, ref.id);
         if (!row || row.id !== row.value?.id || !isValidStoredArtifact(row.value)) {
           throw createPrologueError("ARTIFACT_NOT_FOUND", "That related artifact is no longer available.");
         }

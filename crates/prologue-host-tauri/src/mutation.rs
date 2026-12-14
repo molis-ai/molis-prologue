@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -180,16 +180,53 @@ struct Checkpoint {
     run_id: Option<String>,
     #[serde(default)]
     taken_at_ms: u64,
+    sequence: std::num::NonZeroU64,
+}
+
+struct IndexedCheckpoint {
+    directory_identity: Option<String>,
+    sequence: u64,
+    summary: CheckpointSummary,
+    // Only a non-durable Host keeps the original in memory.
+    resident: Option<Checkpoint>,
+}
+
+impl IndexedCheckpoint {
+    fn new(one: Checkpoint, resident: bool) -> Self {
+        Self {
+            directory_identity: one.directory_identity.clone(),
+            sequence: one.sequence.get(),
+            summary: CheckpointSummary {
+                checkpoint_id: one.id.clone(),
+                session_id: one.session_id.clone(),
+                run_id: one.run_id.clone(),
+                paths: one.before.iter().map(|(path, _)| path.clone()).collect(),
+                taken_at_ms: one.taken_at_ms,
+            },
+            resident: resident.then_some(one),
+        }
+    }
+}
+
+#[derive(Default)]
+struct CheckpointIndex {
+    entries: HashMap<String, IndexedCheckpoint>,
+    loaded: bool,
+    latest: u64,
+}
+
+impl CheckpointIndex {
+    fn next_sequence(&mut self) -> Result<std::num::NonZeroU64, HostError> {
+        self.latest = self.latest.checked_add(1).ok_or_else(apply_failed)?;
+        std::num::NonZeroU64::new(self.latest).ok_or_else(apply_failed)
+    }
 }
 
 pub struct Mutation {
-    checkpoints: Mutex<HashMap<String, Checkpoint>>,
-    /// 检查点索引落在哪。**重启之后还在**——不落盘的话「上次那笔写入
-    /// 对应哪个检查点」在重启后就永远答不上来，而那正是人最想回退的时候。
     checkpoint_dir: Option<PathBuf>,
-    /// 同一工作区的写入串行。按解析后的真实路径排队——两个名字指向
-    /// 同一文件也要排成一次一个，否则并发写会互相盖掉。
-    write_lock: Mutex<()>,
+    // One write guard also covers roots with overlapping paths. Direct
+    // preview/rewind can acquire it without populating the directory index.
+    checkpoints: Mutex<CheckpointIndex>,
 }
 
 fn apply_failed() -> HostError {
@@ -211,51 +248,120 @@ impl Mutation {
     }
 
     pub fn with_checkpoint_dir(checkpoint_dir: Option<PathBuf>) -> Self {
-        let mut held = HashMap::new();
-        // 重启后把索引读回来。**读不动的那一份跳过**——不因为一份坏了
-        // 就把别的也丢掉。
-        if let Some(dir) = checkpoint_dir.as_ref()
-            && let Ok(entries) = fs::read_dir(dir)
-        {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.extension().and_then(|one| one.to_str()) != Some("json") {
-                    continue;
-                }
-                if let Ok(text) = fs::read_to_string(&path)
-                    && let Ok(checkpoint) = serde_json::from_str::<Checkpoint>(&text)
-                {
-                    held.insert(checkpoint.id.clone(), checkpoint);
-                }
-            }
-        }
         Self {
-            checkpoints: Mutex::new(held),
             checkpoint_dir,
-            write_lock: Mutex::new(()),
+            checkpoints: Mutex::default(),
         }
     }
 
+    fn read_record(dir: &Path, id: &str) -> Option<Checkpoint> {
+        if !id.starts_with("cp-")
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        {
+            return None;
+        }
+        let bytes = inspect_regular_bytes(&dir.join(format!("{id}.json"))).ok()??;
+        let record: Checkpoint = serde_json::from_slice(&bytes).ok()?;
+        if record.id != id
+            || record
+                .directory_identity
+                .as_deref()
+                .is_none_or(str::is_empty)
+            || record.before.is_empty()
+        {
+            return None;
+        }
+        for (i, (path, snapshot)) in record.before.iter().enumerate() {
+            if path.is_empty() || record.before[..i].iter().any(|(prev, _)| prev == path) {
+                return None;
+            }
+            if let Some(BeforeSnapshot::Bytes { base64 }) = snapshot {
+                BASE64.decode(base64).ok()?;
+            }
+        }
+        Some(record)
+    }
+
+    fn lock(&self) -> Result<MutexGuard<'_, CheckpointIndex>, HostError> {
+        self.checkpoints.lock().map_err(|_| apply_failed())
+    }
+
+    fn index(&self) -> Result<MutexGuard<'_, CheckpointIndex>, HostError> {
+        let mut index = self.lock()?;
+        if index.loaded {
+            return Ok(index);
+        }
+        let mut held = HashMap::new();
+        let mut latest = 0;
+        if let Some(dir) = self.checkpoint_dir.as_ref()
+            && dir.try_exists().map_err(|_| apply_failed())?
+        {
+            for entry in fs::read_dir(dir).map_err(|_| apply_failed())? {
+                let path = entry.map_err(|_| apply_failed())?.path();
+                if path.extension().and_then(|one| one.to_str()) == Some("json")
+                    && let Some(id) = path.file_stem().and_then(|one| one.to_str())
+                    && let Some(checkpoint) = Self::read_record(dir, id)
+                {
+                    latest = latest.max(checkpoint.sequence.get());
+                    held.insert(id.to_string(), IndexedCheckpoint::new(checkpoint, false));
+                }
+            }
+        }
+        *index = CheckpointIndex {
+            entries: held,
+            latest,
+            loaded: true,
+        };
+        Ok(index)
+    }
+
+    fn checkpoint(
+        &self,
+        index: &CheckpointIndex,
+        id: &str,
+        identity: &str,
+    ) -> Result<Checkpoint, HostError> {
+        let record = match &self.checkpoint_dir {
+            Some(dir) => Self::read_record(dir, id),
+            None => index
+                .entries
+                .get(id)
+                .and_then(|entry| entry.resident.clone()),
+        };
+        record
+            .filter(|one| one.directory_identity.as_deref() == Some(identity))
+            .ok_or_else(|| {
+                HostError::new(
+                    "CHECKPOINT_NOT_FOUND",
+                    "That checkpoint is not available for this authorized root.",
+                )
+            })
+    }
+
     /// 记一个检查点，顺带落盘。
-    fn remember(&self, checkpoint: Checkpoint) -> Result<(), HostError> {
+    fn remember(
+        &self,
+        index: &mut CheckpointIndex,
+        checkpoint: Checkpoint,
+    ) -> Result<(), HostError> {
         if let Some(dir) = self.checkpoint_dir.as_ref() {
             fs::create_dir_all(dir).map_err(|_| apply_failed())?;
             let text = serde_json::to_string(&checkpoint).map_err(|_| apply_failed())?;
             fs::write(dir.join(format!("{}.json", checkpoint.id)), text)
                 .map_err(|_| apply_failed())?;
         }
-        self.checkpoints
-            .lock()
-            .map_err(|_| apply_failed())?
-            .insert(checkpoint.id.clone(), checkpoint);
+        index.entries.insert(
+            checkpoint.id.clone(),
+            IndexedCheckpoint::new(checkpoint, self.checkpoint_dir.is_none()),
+        );
         Ok(())
     }
 
     /// 写入/重命名/删除失败时撤掉刚刚预记的检查点，避免在内存和磁盘留下幽灵检查点。
-    fn forget(&self, checkpoint_id: &str) {
-        if let Ok(mut held) = self.checkpoints.lock() {
-            held.remove(checkpoint_id);
-        }
+    fn forget(&self, index: &mut CheckpointIndex, checkpoint_id: &str) {
+        index.entries.remove(checkpoint_id);
         if let Some(dir) = self.checkpoint_dir.as_ref() {
             let _ = fs::remove_file(dir.join(format!("{checkpoint_id}.json")));
         }
@@ -267,23 +373,18 @@ impl Mutation {
         session_id: Option<&str>,
     ) -> Result<Vec<CheckpointSummary>, HostError> {
         let identity = directory_identity(root)?;
-        let held = self.checkpoints.lock().map_err(|_| apply_failed())?;
-        let mut out: Vec<CheckpointSummary> = held
+        let held = self.index()?;
+        let mut matching: Vec<_> = held
+            .entries
             .values()
             .filter(|one| one.directory_identity.as_deref() == Some(identity.as_str()))
-            .filter(|one| session_id.is_none() || one.session_id.as_deref() == session_id)
-            .map(|one| CheckpointSummary {
-                checkpoint_id: one.id.clone(),
-                session_id: one.session_id.clone(),
-                run_id: one.run_id.clone(),
-                paths: one.before.iter().map(|(path, _)| path.clone()).collect(),
-                taken_at_ms: one.taken_at_ms,
-            })
+            .filter(|one| session_id.is_none() || one.summary.session_id.as_deref() == session_id)
             .collect();
-        // **早的在前**，见合同。倒着排的话，一次要回好几个检查点的
-        // 回退会按相反的顺序落盘，最后停在中间某一版上。
-        out.sort_by_key(|left| left.taken_at_ms);
-        Ok(out)
+        matching.sort_unstable_by_key(|one| one.sequence);
+        Ok(matching
+            .into_iter()
+            .map(|one| one.summary.clone())
+            .collect())
     }
 
     /// 只给集成测试的便捷入口（`testing` 特性）。
@@ -310,18 +411,7 @@ impl Mutation {
         resolve: impl Fn(&str) -> Result<PathBuf, HostError>,
     ) -> Result<RewindPreview, HostError> {
         let identity = directory_identity(root)?;
-        let held = self.checkpoints.lock().map_err(|_| apply_failed())?;
-        let checkpoint = held
-            .get(checkpoint_id)
-            .filter(|one| one.directory_identity.as_deref() == Some(identity.as_str()))
-            .cloned()
-            .ok_or_else(|| {
-                HostError::new(
-                    "CHECKPOINT_NOT_FOUND",
-                    "That checkpoint is not available for this authorized root.",
-                )
-            })?;
-        drop(held);
+        let checkpoint = self.checkpoint(&*self.lock()?, checkpoint_id, &identity)?;
         if let Some(wanted) = options.session_id.as_deref()
             && checkpoint.session_id.as_deref() != Some(wanted)
         {
@@ -498,10 +588,7 @@ impl Mutation {
         session_id: Option<&str>,
         run_id: Option<&str>,
     ) -> Result<PatchReceipt, HostError> {
-        let _serial = self
-            .write_lock
-            .lock()
-            .map_err(|_| HostError::new("PATCH_APPLY_FAILED", "Host state is poisoned."))?;
+        let mut index = self.index()?;
 
         let current = Self::read_patch_current(absolute)?;
         let unchanged = if base_exists {
@@ -525,20 +612,25 @@ impl Mutation {
 
         // 先打检查点再写。回执要能指到它；若写盘失败则立即撤掉检查点不留幽灵记录。
         let checkpoint_id = format!("cp-{}", uuid::Uuid::new_v4());
-        self.remember(Checkpoint {
-            id: checkpoint_id.clone(),
-            root_id: String::new(),
-            directory_identity: Some(directory_identity(root)?),
-            before: vec![(path.to_string(), current.map(BeforeSnapshot::Text))],
-            session_id: session_id.map(str::to_string),
-            run_id: run_id.map(str::to_string),
-            taken_at_ms: now_ms(),
-        })?;
+        let sequence = index.next_sequence()?;
+        self.remember(
+            &mut index,
+            Checkpoint {
+                sequence,
+                id: checkpoint_id.clone(),
+                root_id: String::new(),
+                directory_identity: Some(directory_identity(root)?),
+                before: vec![(path.to_string(), current.map(BeforeSnapshot::Text))],
+                session_id: session_id.map(str::to_string),
+                run_id: run_id.map(str::to_string),
+                taken_at_ms: now_ms(),
+            },
+        )?;
 
         let byte_length = match Self::write_bytes(absolute, next_text.as_bytes()) {
             Ok(len) => len,
             Err(error) => {
-                self.forget(&checkpoint_id);
+                self.forget(&mut index, &checkpoint_id);
                 return Err(error);
             }
         };
@@ -564,7 +656,7 @@ impl Mutation {
         session_id: Option<&str>,
         run_id: Option<&str>,
     ) -> Result<PathChangeReceipt, HostError> {
-        let _serial = self.write_lock.lock().map_err(|_| apply_failed())?;
+        let mut index = self.index()?;
 
         let Some(current) = inspect_regular_bytes(absolute)? else {
             return Err(HostError::new(
@@ -593,18 +685,23 @@ impl Mutation {
         }
 
         let checkpoint_id = format!("cp-{}", uuid::Uuid::new_v4());
-        self.remember(Checkpoint {
-            id: checkpoint_id.clone(),
-            root_id: String::new(),
-            directory_identity: Some(directory_identity(root)?),
-            before,
-            // **归属跟着这一笔走。** 原来这里硬写 `None`，于是一次删
-            // 文件打的检查点谁也不属于——按 Session 列不到、回退也回
-            // 不了它，而删掉的文件恰恰是最该回得来的。
-            session_id: session_id.map(str::to_string),
-            run_id: run_id.map(str::to_string),
-            taken_at_ms: now_ms(),
-        })?;
+        let sequence = index.next_sequence()?;
+        self.remember(
+            &mut index,
+            Checkpoint {
+                sequence,
+                id: checkpoint_id.clone(),
+                root_id: String::new(),
+                directory_identity: Some(directory_identity(root)?),
+                before,
+                // **归属跟着这一笔走。** 原来这里硬写 `None`，于是一次删
+                // 文件打的检查点谁也不属于——按 Session 列不到、回退也回
+                // 不了它，而删掉的文件恰恰是最该回得来的。
+                session_id: session_id.map(str::to_string),
+                run_id: run_id.map(str::to_string),
+                taken_at_ms: now_ms(),
+            },
+        )?;
 
         let moved = match to {
             Some((target_absolute, _)) => (|| {
@@ -616,7 +713,7 @@ impl Mutation {
             None => std::fs::remove_file(absolute).map_err(|_| apply_failed()),
         };
         if let Err(error) = moved {
-            self.forget(&checkpoint_id);
+            self.forget(&mut index, &checkpoint_id);
             return Err(error);
         }
 
@@ -648,20 +745,8 @@ impl Mutation {
         resolve: impl Fn(&str) -> Result<PathBuf, HostError>,
     ) -> Result<RewindReceipt, HostError> {
         let identity = directory_identity(root)?;
-        let _serial = self.write_lock.lock().map_err(|_| apply_failed())?;
-
-        let held = self.checkpoints.lock().map_err(|_| apply_failed())?;
-        let checkpoint = held
-            .get(checkpoint_id)
-            .filter(|one| one.directory_identity.as_deref() == Some(identity.as_str()))
-            .cloned();
-        drop(held);
-        let Some(checkpoint) = checkpoint else {
-            return Err(HostError::new(
-                "CHECKPOINT_NOT_FOUND",
-                "That checkpoint is not available for this authorized root.",
-            ));
-        };
+        let index = self.lock()?;
+        let checkpoint = self.checkpoint(&index, checkpoint_id, &identity)?;
         if let Some(wanted) = session_id
             && checkpoint.session_id.as_deref() != Some(wanted)
         {
@@ -671,11 +756,11 @@ impl Mutation {
             ));
         }
 
-        let mut planned: Vec<(String, PathBuf, Option<BeforeSnapshot>)> = Vec::new();
+        let mut planned = Vec::with_capacity(checkpoint.before.len());
         for (path, before) in &checkpoint.before {
             let absolute = resolve(path)?;
             inspect_regular_bytes(&absolute)?;
-            planned.push((path.clone(), absolute, before.clone()));
+            planned.push((path, absolute, before));
         }
         if let Some(expected) = expect_preview {
             let now = Self::preview_from_checkpoint(
@@ -684,7 +769,7 @@ impl Mutation {
                 |path| {
                     planned
                         .iter()
-                        .find(|(one, _, _)| one == path)
+                        .find(|(one, _, _)| *one == path)
                         .map(|(_, absolute, _)| absolute.clone())
                         .ok_or_else(|| {
                             HostError::new(
@@ -728,13 +813,13 @@ impl Mutation {
                 return Err(error);
             }
             started = true;
-            restored.push(path);
+            restored.push(path.clone());
         }
         Ok(RewindReceipt { restored })
     }
 }
 
-/// 墙钟毫秒。检查点按它排序。
+/// 展示时间，检查点按持久化序号排序。
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

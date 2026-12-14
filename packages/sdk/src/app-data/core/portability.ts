@@ -1,4 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
 import type { AppDataCollection } from "./collection.js";
 
 /**
@@ -12,22 +12,19 @@ export const EXPORT_SCHEMA_VERSION = 1;
 export interface ExportedRow {
   readonly id: string;
   readonly header: Readonly<Record<string, unknown>>;
-  /** 这一行的形状版本。导入时按它判认不认得。 */
-  readonly shapeVersion: number;
+  /** 应用附带的迁移标记。 */
+  readonly shapeVersion?: number;
 }
 
 export interface CollectionExport {
   /** 写包时盖的版本戳。读包不按它拒：缺核心字段才拒，认不得的键忽略。 */
   readonly schemaVersion: number;
   readonly collectionId: string;
-  readonly shapeVersion: number;
+  readonly shapeVersion?: number;
   readonly rows: readonly ExportedRow[];
   /** 因为有界而没导出的行数。**说出来**，不是悄悄截断。 */
   readonly omitted: number;
 }
-
-/** 一份包最多几行。 */
-export const MAX_EXPORT_ROWS = 10_000;
 
 /**
  * 头里不许出现的引用种类。
@@ -38,25 +35,23 @@ export const MAX_EXPORT_ROWS = 10_000;
  */
 const NEVER_EXPORTED = ["credential", "authorized-root"] as const;
 
-const MAX_STRIP_DEPTH = 64;
-
 function isLocalRef(value: unknown): boolean {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
   const kind = (value as { kind?: unknown }).kind;
   return typeof kind === "string" && (NEVER_EXPORTED as readonly string[]).includes(kind);
 }
 
-function stripNestedValue(value: unknown, ancestors: WeakSet<object>, depth: number): unknown {
+function stripNestedValue(value: unknown, ancestors: WeakSet<object>): unknown {
   if (value === null || typeof value !== "object") return value;
   if (isLocalRef(value)) return undefined;
-  if (depth >= MAX_STRIP_DEPTH || ancestors.has(value)) return undefined;
+  if (ancestors.has(value)) return undefined;
   if (Array.isArray(value)) {
     ancestors.add(value);
     try {
       const out: unknown[] = [];
       for (const item of value) {
         if (isLocalRef(item)) continue;
-        const cleaned = stripNestedValue(item, ancestors, depth + 1);
+        const cleaned = stripNestedValue(item, ancestors);
         if (cleaned !== undefined || item === undefined) out.push(cleaned);
       }
       return Object.freeze(out);
@@ -69,7 +64,7 @@ function stripNestedValue(value: unknown, ancestors: WeakSet<object>, depth: num
     const out: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value)) {
       if (isLocalRef(item)) continue;
-      const cleaned = stripNestedValue(item, ancestors, depth + 1);
+      const cleaned = stripNestedValue(item, ancestors);
       if (cleaned !== undefined) {
         Object.defineProperty(out, key, {
           value: cleaned,
@@ -85,14 +80,14 @@ function stripNestedValue(value: unknown, ancestors: WeakSet<object>, depth: num
   }
 }
 
-/** 递归把一行头里（含根对象、嵌套对象与数组）带着的本机绑定引用剔掉，带环与深度护栏。 */
+/** 递归把一行头里（含根对象、嵌套对象与数组）带着的本机绑定引用剔掉，保留全部可表示的层级。 */
 function stripLocalRefs(
   header: Readonly<Record<string, unknown>>,
 ): Readonly<Record<string, unknown>> {
   if (isLocalRef(header)) {
     return Object.freeze({});
   }
-  const cleaned = stripNestedValue(header, new WeakSet<object>(), 0);
+  const cleaned = stripNestedValue(header, new WeakSet<object>());
   if (cleaned === null || typeof cleaned !== "object" || Array.isArray(cleaned)) {
     return Object.freeze({});
   }
@@ -109,7 +104,7 @@ export async function exportCollection(input: {
   readonly collection: AppDataCollection;
   readonly maxRows?: number;
 }): Promise<CollectionExport> {
-  const cap = input.maxRows ?? MAX_EXPORT_ROWS;
+  const cap = input.maxRows ?? Infinity;
   const rows: ExportedRow[] = [];
   let omitted = 0;
   let cursor: string | undefined;
@@ -131,7 +126,7 @@ export async function exportCollection(input: {
       rows.push({
         id: record.id,
         header: stripLocalRefs(record.header),
-        shapeVersion: record.shapeVersion,
+        ...(record.shapeVersion === undefined ? {} : { shapeVersion: record.shapeVersion }),
       });
     }
     if (page.cursor === undefined) {
@@ -143,13 +138,15 @@ export async function exportCollection(input: {
   return Object.freeze({
     schemaVersion: EXPORT_SCHEMA_VERSION,
     collectionId: input.collection.info.id,
-    shapeVersion: input.collection.info.shapeVersion,
+    ...(input.collection.info.shapeVersion === undefined ? {} : { shapeVersion: input.collection.info.shapeVersion }),
     rows: Object.freeze(rows),
     omitted,
   });
 }
 
 export interface ImportReceipt {
+  /** First row that prevented further dispatch. An unknown result needs reconciliation. */
+  readonly stopped?: { readonly index: number; readonly id: string; readonly code: string };
   /** 落地了几行。 */
   readonly written: number;
   /** 拒掉的那些，**带路径**——不然人不知道该改哪一条。 */
@@ -169,6 +166,8 @@ export interface ImportReceipt {
 export async function importCollection(input: {
   readonly collection: AppDataCollection;
   readonly held: CollectionExport;
+  /** Stops waiting for a turn or application authorization. Dispatched writes still settle. */
+  readonly signal?: AbortSignal;
   /** 幂等前缀。同一份包重放两次落地的是同一批。 */
   readonly operationPrefix: string;
 }): Promise<ImportReceipt> {
@@ -189,30 +188,40 @@ export async function importCollection(input: {
 
   const rejected: { id: string; why: string }[] = [];
   let written = 0;
-  for (const row of input.held.rows as readonly (ExportedRow | null)[]) {
-    if (row === null || typeof row !== "object") {
-      // 一条坏行只跳过这一条，别的照常落地。
-      rejected.push({ id: "", why: "row is not an object" });
-      continue;
+  const { signal, collection, operationPrefix } = input;
+  const rows = signal?.aborted ? input.held.rows : Array.from(input.held.rows, (row: ExportedRow) => {
+    if (!row || typeof row !== "object") return undefined;
+    const id = typeof row.id === "string" ? row.id : "";
+    try {
+      return { id, header: structuredClone(row.header), shapeVersion: row.shapeVersion };
+    } catch {
+      return { id, header: undefined };
     }
-    if (row.shapeVersion !== input.collection.info.shapeVersion) {
-      // **只拒这一条。** 形状对不上的行落进去会带着错的字段。
-      rejected.push({
-        id: row.id,
-        why: `row is shape ${row.shapeVersion}, collection is ${input.collection.info.shapeVersion}`,
-      });
+  });
+  for (const [index, row] of rows.entries()) {
+    const id = typeof row?.id === "string" ? row.id : "";
+    const stop = (code: string) => Object.freeze({ written, rejected: Object.freeze(rejected), stopped: { index, id, code } });
+    if (signal?.aborted) return stop("CANCELLED");
+    if (!row || row.header === undefined) {
+      // 一条坏行只跳过这一条，别的照常落地。
+      rejected.push({ id, why: row ? "unreadable header" : "row is not an object" });
       continue;
     }
     try {
-      // 走集合自己的写入口：**不绕过形状校验**，也拿到它的幂等。
-      await input.collection.create({
+      await collection.create({
         id: row.id,
         header: row.header,
-        operationId: `${input.operationPrefix}:${row.id}`,
-      });
+        shapeVersion: row.shapeVersion ?? null,
+        operationId: operationPrefix + ":" + row.id,
+      }, signal && { signal });
       written += 1;
     } catch (error) {
-      rejected.push({ id: row.id, why: (error as { safeMessage?: string }).safeMessage ?? "write failed" });
+      if (!isPrologueError(error)) throw error;
+      if (error.code === "STORAGE_RECONCILE_REQUIRED") return stop(error.code);
+      if (signal?.aborted) return stop("CANCELLED");
+      if (!["STORAGE_CONFLICT", "STORAGE_KEY_INVALID", "APPDATA_HEADER_UNSAFE", "APPDATA_COLLECTION_CONFLICT"].includes(error.code))
+        return stop(error.code);
+      rejected.push({ id, why: error.safeMessage });
     }
   }
   return Object.freeze({ written, rejected: Object.freeze(rejected) });

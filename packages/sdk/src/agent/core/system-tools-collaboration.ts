@@ -737,15 +737,14 @@ export function collaborationTools(tool: ToolContext) {
         if (one.kind === "command") {
           if (one.match !== undefined) parsePattern(one.match, "TOOL_ARGUMENTS_INVALID");
           return { kind: "command", task: field("task"), until: choice(one.until, ["exit", "output"] as const, "exit", `on[${String(index)}].until`),
+            ...(typeof one.cursor === "number" && { cursor: one.cursor }),
+            ...(typeof one.stderrCursor === "number" && { stderrCursor: one.stderrCursor }),
             ...(typeof one.match === "string" ? { match: one.match } : {}) };
         }
         if (one.kind === "pending") return { kind: "pending", pending: { id: field("pending"), revision: 1 } };
         if (one.kind === "external") {
           // The app's checker, at the app's pace: the model names it and what to look at, never how often.
-          const named = field("checker");
-          const at = named.lastIndexOf("@");
-          if (at < 1 || at === named.length - 1) throw createPrologueError("TOOL_ARGUMENTS_INVALID", `on[${String(index)}].checker is id@version.`);
-          return { kind: "external", check: { checker: { id: named.slice(0, at), version: named.slice(at + 1) }, params: (one.params ?? null) as JsonValue } };
+          return { kind: "external", check: { checker: { id: field("checker") }, params: (one.params ?? null) as JsonValue } };
         }
         throw createPrologueError("TOOL_ARGUMENTS_INVALID", `on[${String(index)}] is a node, an envelope, a command, a pending question or an external check.`);
       });

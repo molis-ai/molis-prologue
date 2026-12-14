@@ -75,10 +75,8 @@ interface Subscriber {
   backfilling: boolean;
 }
 
-/** 一次读多少字节。一条比它长的时候按倍数放大再读，直到 `MAX_READ_BYTES`。 */
+/** Initial read window. The Host reports whether the line continues past it. */
 const READ_BYTES = 256 * 1024;
-/** 单次读的上限（防 OOM）。一条连这么大都装不下，就当它是写到一半的尾巴。 */
-const MAX_READ_BYTES = 64 * 1024 * 1024;
 /** 每隔多少条记一个「序号 → 字节偏移」的跳点。翻页时从最近的跳点读起，不从字节 0 扫。 */
 const SKIP_EVERY = 128;
 /** 稀疏跳点上界（`L5` 防 OOM）：超界时步长翻倍压缩，保持全段均匀分布。 */
@@ -193,8 +191,8 @@ export function createEventLog(input: {
     for (;;) {
       const slice = await input.log.read({ at, maxBytes: want });
       if (slice.bytes.byteLength === 0) {
-        if (slice.partialTail && want < MAX_READ_BYTES) {
-          want = Math.min(want * 4, MAX_READ_BYTES);
+        if (slice.partialTail && slice.more) {
+          want *= 4;
           continue;
         }
         return;

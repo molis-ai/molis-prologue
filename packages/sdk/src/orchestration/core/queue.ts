@@ -1,5 +1,5 @@
 import { checkQueueIdentity, createQueueAdmission, sameQueueTask, validTask } from "./queue-admission.js";
-import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, mintRef, isWireIdentifier, type ExactRef } from "../../kernel/core/index.js";
 
 /**
  * 把一次执行排进本机队列，到点唤醒。
@@ -112,15 +112,14 @@ export interface TaskRowStore {
   put(input: {
     readonly scope: { readonly kind: "global" };
     readonly id: string;
-    readonly version: number;
     readonly shape: number;
     readonly value: StoredTask;
     readonly expectedAt?: number;
     readonly signal?: AbortSignal;
     readonly beforeCommit?: NonNullable<QueueEnqueueOptions["beforeCommit"]>;
   }): Promise<unknown>;
-  get(scope: { readonly kind: "global" }, id: string, version: number): Promise<{ readonly value: StoredTask; readonly shape: number } | undefined>;
-  list(scope: { readonly kind: "global" }): Promise<readonly { readonly value: StoredTask }[]>;
+  get(scope: { readonly kind: "global" }, id: string): Promise<{ readonly value: StoredTask; readonly shape: number } | undefined>;
+  list(scope: { readonly kind: "global" }, onUnreadable?: () => void): Promise<readonly { readonly value: StoredTask }[]>;
 }
 
 export interface QueueDeps {
@@ -202,7 +201,7 @@ export interface RunQueue {
   /** 能不能说「关窗口仍在跑」。 */
   claim(): BackgroundClaim;
   /** 从盘上把队列读回来。**在装配根里叫一次。** */
-  hydrate(): Promise<void>;
+  hydrate(onUnreadable?: () => void): Promise<void>;
 }
 
 export interface LocalQueue extends Pick<RunQueue, "enqueue" | "get" | "find" | "list" | "cancel" | "runDue" | "claim"> {
@@ -248,14 +247,6 @@ export function createLocalQueue(deps: QueueDeps): RunQueue {
   const scope = { kind: "global" } as const;
   /** 这一版代码认的行形状。 */
   const SHAPE = 1;
-  /**
-   * 落盘那一行的版本号。**恒等于 1。**
-   *
-   * 存储那一层的「版本」是形状指纹，不是「这条改了几次」。拿重试次数
-   * 之类的计数去当它，一条重试过三次的任务会在盘上留下四条记录，而
-   * `list` 按记录 id 的**字典序**回来——读回来落定的是哪一条全看运气。
-   */
-  const ROW_VERSION = 1;
   let alarm: { cancel(): void } | undefined;
   let detached = false;
   let suspended = deps.deferWake ?? false;
@@ -270,7 +261,7 @@ export function createLocalQueue(deps: QueueDeps): RunQueue {
   };
   const retryDelayMs = retryBackoff(deps.retry);
 
-  const view = (one: Held): QueuedTask => ({ ...one, work: structuredClone(one.work) });
+  const view = (one: Held): QueuedTask => structuredClone(one);
   const fromRow = ({ id, sessionId, ...data }: StoredTask): Held => ({
     ...data, ref: mintRef("queued-task", id), sessionRef: mintRef("session", sessionId),
   });
@@ -280,10 +271,16 @@ export function createLocalQueue(deps: QueueDeps): RunQueue {
     const { ref, sessionRef, ...data } = one;
     const value: StoredTask = { ...data, id: ref.id, sessionId: sessionRef.id };
     try {
-      await store.put({ scope, id: ref.id, version: ROW_VERSION, shape: SHAPE, value });
+      await store.put({ scope, id: ref.id, shape: SHAPE, value });
     } catch (error) {
+      // The same transition written by a different owner is not our lost acknowledgement.
+      if (isPrologueError(error) && error.code === "STORAGE_CONFLICT") {
+        const entry = held.get(ref.id);
+        if (entry) entry.state = "reconcile-required";
+        throw error;
+      }
       // A lost acknowledgement must never let a cancelled task run or a finished one be sent twice.
-      const row = await store.get(scope, ref.id, ROW_VERSION).catch(() => undefined);
+      const row = await store.get(scope, ref.id).catch(() => undefined);
       if (!row || row.shape !== SHAPE || !validTask(row.value) || !sameQueueTask(row.value, value)) {
         const entry = held.get(ref.id);
         if (entry) entry.state = "reconcile-required";
@@ -493,6 +490,11 @@ export function createLocalQueue(deps: QueueDeps): RunQueue {
 
   const queue: RunQueue = {
     enqueue(input, options): Promise<QueuedTask> {
+      const sessionRef = { ...input.sessionRef };
+      if (sessionRef.kind !== "session" || sessionRef.revision !== 1 || !isWireIdentifier(sessionRef.id)) {
+        return Promise.reject(createPrologueError("RUNTIME_OPTIONS_INVALID", "Queued work needs an exact Session reference."));
+      }
+      input = { ...input, sessionRef };
       const already = byKey.get(input.key);
       if (already === undefined) return admit(input, options);
       const accepted = held.get(already)!;
@@ -649,11 +651,11 @@ export function createLocalQueue(deps: QueueDeps): RunQueue {
       };
     },
 
-    async hydrate(): Promise<void> {
+    async hydrate(onUnreadable?: () => void): Promise<void> {
       if (deps.store === undefined) {
         return;
       }
-      for (const row of await deps.store.list(scope)) {
+      for (const row of await deps.store.list(scope, onUnreadable)) {
         if (!validTask(row.value)) throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "A queued task cannot be recovered.");
         const one = fromRow(row.value);
         if (one.state === "running") {

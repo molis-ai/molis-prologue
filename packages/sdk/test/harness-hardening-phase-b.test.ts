@@ -1,6 +1,6 @@
 import { effectOwner, openForInspection, resourceOwner } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
-import { createToolCatalog, freezeRules, intoWaves, pathSegments, readExport, resolvePosture, type AuditEntry, type ClockReading, type ModelEvent, type PrologueError, type ToolCallRequest, type ToolRegistration, type UiSurface } from "../src/index.js";
+import { createToolCatalog, freezeRules, pathSegments, readExport, resolvePosture, type AuditEntry, type ClockReading, type ModelEvent, type PrologueError, type ToolRegistration, type UiSurface } from "../src/index.js";
 import { createUiControl } from "../src/experimental.js";
 import { alwaysDenies, evaluate } from "../src/effect-policy/core/index.js";
 import { buildAnthropicCompatibleBody } from "../src/model/plugin/anthropic-compatible.js";
@@ -64,7 +64,7 @@ describe("Phase B Harness Hardening Regression Suite", () => {
         label: "k",
         secret: { plaintext: new TextEncoder().encode("sk-test-key") },
       });
-      const contract = runtime.functions.register({ id: "double-check", version: 1, label: "Double check" });
+      const contract = runtime.functions.register({ id: "double-check", label: "Double check" });
       runtime.functions.attach(contract.ref, {
         validateInput: (input) =>
           typeof (input as { x?: unknown })?.x === "number" ? { ok: true } : { ok: false, why: "x must be a number" },
@@ -272,8 +272,8 @@ describe("Phase B Harness Hardening Regression Suite", () => {
     }
   });
 
-  it("B2: tool intoWaves isolates '*' & cross-tool path locks, validates schema types (leaving enums to handlers), and cancels safe-read", async () => {
-    const reg = (name: string, lockOn: readonly string[]): ToolRegistration => ({
+  it("B2: validates schema types, leaves enums to handlers and cancels safe reads", async () => {
+    const reg = (name: string): ToolRegistration => ({
       name,
       description: name,
       parameters: {
@@ -286,25 +286,11 @@ describe("Phase B Harness Hardening Regression Suite", () => {
       },
       effectKind: "read",
       timeoutMs: 5_000,
-      lockOn,
     });
-    const map = new Map<string, ToolRegistration>([
-      ["write", reg("write", ["path"])],
-      ["edit", reg("edit", ["path"])],
-      ["runner", reg("runner", ["*"])],
-    ]);
-    const reqs: ToolCallRequest[] = [
-      { name: "write", args: { path: "src/a.ts" } },
-      { name: "edit", args: { path: "src/a.ts" } },
-      { name: "runner", args: {} },
-    ];
-    const waves = intoWaves(reqs, (name) => map.get(name));
-    expect(waves.map((w) => w.map((r) => r.name))).toEqual([["write"], ["edit"], ["runner"]]);
-
     const runtime = await openForInspection({ app: APP, host: createMemoryHost() });
     try {
       const catalog = createToolCatalog();
-      catalog.register(reg("typed-read", []));
+      catalog.register(reg("typed-read"));
       const invoker = createToolInvoker({
         catalog: catalog.freeze(),
         effects: effectOwner(runtime),

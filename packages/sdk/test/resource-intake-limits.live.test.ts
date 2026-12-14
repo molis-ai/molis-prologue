@@ -267,6 +267,7 @@ it.each(["staged", "published"] as const)("only removes the abandoned source if 
     await expect(storage.stage({ source: b!.ref, stageId })).rejects.toMatchObject({ code: "RESOURCE_INTAKE_DENIED" });
     await storage.discard({ stageIds, sources: [b!.ref] });
     expect(await storage.destroy({ stageIds, sources: [b!.ref] })).toEqual({ destroyed: [] });
+    if (existing === "published") await storage.discard({ stageIds });
     if (existing === "staged") await storage.publish({ stageIds });
     const read = await storage.read({ stageId, offset: 0, length: 4 });
     expect(new TextDecoder().decode(read.bytes)).toBe("aaaa");

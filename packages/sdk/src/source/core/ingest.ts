@@ -19,7 +19,7 @@ export interface IngestLimits {
   readonly maxChunks: number;
 }
 
-export const DEFAULT_INGEST_LIMITS: IngestLimits = { maxChunkChars: 2_000, maxChunks: 500 };
+export const DEFAULT_INGEST_LIMITS: IngestLimits = { maxChunkChars: 2_000, maxChunks: Infinity };
 
 /**
  * 把一段正文切成块。
@@ -146,7 +146,8 @@ async function ingestItems(input: Parameters<typeof ingest>[0], target: ReturnTy
   });
 
   for (const [at, item] of input.items.entries()) {
-    if (truncated) {
+    if (truncated || chunks.length >= limits.maxChunks) {
+      truncated = true;
       // 装满了。后面那几份不再读——读了也进不来。
       break;
     }

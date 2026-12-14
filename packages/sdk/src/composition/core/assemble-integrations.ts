@@ -6,8 +6,7 @@
 
 import type { RuntimeScope } from "./runtime-scope.js";
 import { assertReady, pushLedgerFailure } from "./runtime-support.js";
-import { createTypeSafeSurface } from "../../model/core/index.js";
-import { TYPESAFE_SYSTEMONE } from "../../model/plugin/typesafe-systemone.js";
+import { createTypeSafeSurface, DEFAULT_MODEL_TIMEOUT_MS } from "../../model/core/index.js";
 import { createImageSurface } from "../../model/core/index.js";
 import { createWebSearchSurface } from "../../source/core/index.js";
 import { createSpeechSurface } from "../../model/core/index.js";
@@ -367,6 +366,7 @@ export function assembleModelSurfaces(
     RuntimeScope,
     | "cells"
     | "effects"
+    | "typeSafeAdapter"
     | "imageAdapters"
     | "input"
     | "modelResponses"
@@ -384,7 +384,8 @@ export function assembleModelSurfaces(
     transcriptAdapters, webSearchAdapters, usage, modelResponses,
   } = scope;
 
-  const typesafe = createTypeSafeSurface({ responses: modelResponses, adapter: TYPESAFE_SYSTEMONE, usage,
+  const typesafe = createTypeSafeSurface({ responses: modelResponses, selectAdapter: scope.typeSafeAdapter, usage,
+    timeoutMs: runtimeConfig.model.timeoutMs ?? DEFAULT_MODEL_TIMEOUT_MS,
     assertReady: () => assertReady(cells), maxResponseBytes: runtimeConfig.model.maxStructuredResponseBytes });
   const modelResources = {
     inspect: (ref: ExactRef<"resource">) => resources.inspect(ref),

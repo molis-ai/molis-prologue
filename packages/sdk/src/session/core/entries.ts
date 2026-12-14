@@ -50,7 +50,7 @@ export interface EntryLimits {
   readonly maxEntryBytes: number;
 }
 
-export const DEFAULT_ENTRY_LIMITS: EntryLimits = Object.freeze({ maxEntries: 2000, maxEntryBytes: 4096 });
+export const DEFAULT_ENTRY_LIMITS: EntryLimits = Object.freeze({ maxEntries: Number.MAX_SAFE_INTEGER, maxEntryBytes: Number.MAX_SAFE_INTEGER });
 
 /**
  * A configured count or size used as a bound: at least 1, whole; `Infinity` stays unbounded; a value that is not
@@ -152,13 +152,15 @@ export function plainJson(value: unknown, where: string, depth: number, seen: Se
 export function entryData(input: SessionEntryInput, limits: EntryLimits): EntryValue {
   assertEntryKey(input.key);
   const data = plainJson(input.data, "data", 0, new Set());
-  const bytes = new TextEncoder().encode(JSON.stringify(data)).byteLength;
   const maxEntryBytes = boundLimit(limits.maxEntryBytes, DEFAULT_ENTRY_LIMITS.maxEntryBytes);
-  if (bytes > maxEntryBytes) {
-    throw createPrologueError(
-      "SESSION_ENTRY_INVALID",
-      `An entry's data may not exceed ${maxEntryBytes} bytes; this one is ${bytes}.`,
-    );
+  if (maxEntryBytes < Number.MAX_SAFE_INTEGER) {
+    const bytes = new TextEncoder().encode(JSON.stringify(data)).byteLength;
+    if (bytes > maxEntryBytes) {
+      throw createPrologueError(
+        "SESSION_ENTRY_INVALID",
+        `An entry's data may not exceed ${maxEntryBytes} bytes; this one is ${bytes}.`,
+      );
+    }
   }
   if (input.about !== undefined) {
     const run = input.about.run as { kind?: unknown; id?: unknown; revision?: unknown } | undefined;
@@ -172,7 +174,6 @@ export function entryData(input: SessionEntryInput, limits: EntryLimits): EntryV
   return data;
 }
 
-/** 先进先出：超过 `maxEntries` 丢最老的。序号不复用——新条目接着最后一条往上数。 */
 /** Validate and own the annotation before entering the session's serialized writes. */
 export function snapshotEntry(input: SessionEntryInput, limits: EntryLimits): SessionEntryInput {
   const { key, data, about } = input;
@@ -182,6 +183,7 @@ export function snapshotEntry(input: SessionEntryInput, limits: EntryLimits): Se
   return { ...snapshot, data: entryData(snapshot, limits) };
 }
 
+/** 仅 App 显式要求时淘汰最老条目，序号不复用。 */
 export function retainEntries(entries: readonly SessionEntry[], limits: EntryLimits): readonly SessionEntry[] {
   const maxEntries = boundLimit(limits.maxEntries, DEFAULT_ENTRY_LIMITS.maxEntries);
   return entries.length > maxEntries ? entries.slice(entries.length - maxEntries) : entries;

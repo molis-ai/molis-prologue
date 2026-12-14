@@ -1,5 +1,5 @@
 import { createPrologueError, isPrologueError, type PrologueError } from "../../kernel/core/index.js";
-import { decodeMetadata, encodeMetadata, isPlainRecord, type StorageRecord } from "../../host/core/index.js";
+import { isStorageSegment, OWNER_SEPARATOR, decodeMetadata, encodeMetadata, isPlainRecord, type StorageRecord } from "../../host/core/index.js";
 import type { ScopedStorage } from "./scope.js";
 
 const LEDGER_KIND = "idempotency";
@@ -117,23 +117,44 @@ export function assertAppCommand(command: string): void {
   }
 }
 
-function entryId(command: string, key: string): string {
-  return `v2.${command.length}.${command}.${key}`;
+async function ledgerAddress(command: string, key: string) {
+  const name = `v2.${command.length}.${command}.${key}`;
+  const id = isStorageSegment(name) && !name.includes(OWNER_SEPARATOR) ? name : await privateRowAddress([command, key]);
+  return { kind: LEDGER_KIND, id };
 }
 
-async function readEntry(store: ScopedStorage, input: { readonly command: string; readonly key: string }): Promise<{
+type ResultAddress = { readonly kind: string; readonly id: string };
+
+async function openResult(store: ScopedStorage, address: ResultAddress, expected: StorageRecord): Promise<LedgerEntry> {
+  const bytes = await store.readSecure(address);
+  try {
+    const after = await store.get(address);
+    if (!after || after.tombstoned || expected.version !== after.version)
+      throw createPrologueError("STORAGE_CONFLICT", "The saved result changed during the read.");
+    let value: unknown;
+    try { value = JSON.parse(new TextDecoder().decode(bytes)); } catch { value = undefined; }
+    if (!isLedgerEntry(value) || value.state !== "completed")
+      throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The saved result was not readable.");
+    return value;
+  } finally { bytes.fill(0); }
+}
+
+async function readEntry(store: ScopedStorage, input: { readonly command: string; readonly key: string }, encrypted?: ResultAddress): Promise<{
+  readonly address: ResultAddress;
   readonly held: StorageRecord | undefined;
   readonly entry: LedgerEntry | undefined;
 }> {
-  const held = await store.get({ kind: LEDGER_KIND, id: entryId(input.command, input.key) });
+  const { command, key } = input;
+  const address = encrypted ?? await ledgerAddress(command, key);
+  const held = await store.get(address);
   if (held === undefined || held.tombstoned) {
-    return { held, entry: undefined };
+    return { address, held, entry: undefined };
   }
-  const entry = decodeMetadata(held, isLedgerEntry, "idempotency ledger");
-  if (entry.command !== input.command || entry.key !== input.key) {
+  const entry = encrypted ? await openResult(store, encrypted, held) : decodeMetadata(held, isLedgerEntry, "idempotency ledger");
+  if (entry.command !== command || entry.key !== key) {
     throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "This stored command identity cannot be verified; nothing was replayed or dispatched.");
   }
-  return { held, entry };
+  return { address, held, entry };
 }
 
 export async function runIdempotent<T>(
@@ -146,8 +167,8 @@ export async function runIdempotent<T>(
   },
   run: () => Promise<T>,
 ): Promise<IdempotentOutcome<T>> {
-  const id = entryId(input.command, input.key);
-  const { held, entry } = await readEntry(store, input);
+  input = { command: input.command, key: input.key, fingerprint: input.fingerprint };
+  const { address: { id }, held, entry } = await readEntry(store, input);
 
   if (entry !== undefined) {
     if (entry.fingerprint !== input.fingerprint) {
@@ -209,7 +230,10 @@ export async function recordIdempotent<T>(
     readonly fingerprint: string;
   },
   value: T,
+  encrypted?: ResultAddress,
+  guard?: { beforeDispatch(): void; readonly stopWaiting?: AbortSignal },
 ): Promise<IdempotentOutcome<T>> {
+  input = { command: input.command, key: input.key, fingerprint: input.fingerprint };
   const settledBy = (entry: LedgerEntry): IdempotentOutcome<T> => {
     if (entry.fingerprint !== input.fingerprint) {
       throw createPrologueError(
@@ -219,23 +243,30 @@ export async function recordIdempotent<T>(
     }
     return { value: completedOutcome(entry) as T, replayed: true };
   };
-  const { held, entry } = await readEntry(store, input);
+  const { address, held, entry } = await readEntry(store, input, encrypted);
   if (entry !== undefined) return settledBy(entry);
+  const completed: LedgerEntry = { command: input.command, key: input.key, fingerprint: input.fingerprint, state: "completed", outcome: value };
+  let dispatched = false;
+  const body = encrypted ? new TextEncoder().encode(JSON.stringify(completed)) : undefined;
   try {
     await store.commit({
-      kind: LEDGER_KIND,
-      id: entryId(input.command, input.key),
+      ...address,
       expectedVersion: held?.version ?? 0,
-      metadata: encodeMetadata({ command: input.command, key: input.key, fingerprint: input.fingerprint, state: "completed", outcome: value } satisfies LedgerEntry),
-    });
+      metadata: body ? {} : encodeMetadata(completed),
+      ...(body && { secureBody: body }),
+    }, encrypted ? {
+      ...(guard ?? { observeOnly: true as const }),
+      beforeDispatch() { guard?.beforeDispatch(); dispatched = true; },
+    } : undefined);
     return { value, replayed: false };
   } catch (error) {
-    if (!isPrologueError(error) || error.code !== "STORAGE_CONFLICT") throw error;
-    // 同一个键另一笔先写进去了：按它回放或冲突。
-    const again = await readEntry(store, input);
+    // A lost encrypted commit reply can also be settled by reading the stored winner.
+    // Never substitute a replay for a failure at the application write guard.
+    if (!dispatched && (encrypted || !isPrologueError(error) || error.code !== "STORAGE_CONFLICT")) throw error;
+    const again = await readEntry(store, input, encrypted);
     if (again.entry === undefined) throw error;
     return settledBy(again.entry);
-  }
+  } finally { body?.fill(0); }
 }
 
 /**
@@ -280,21 +311,49 @@ export async function releaseIdempotent(
   input: { readonly command: string; readonly key: string },
   options: { readonly keepCompleted?: boolean } = {},
 ): Promise<void> {
-  const id = entryId(input.command, input.key);
-  if (running.get(store)?.has(id) === true) {
-    throw createPrologueError(
-      "RUNTIME_IDEMPOTENCY_CONFLICT",
-      "This command key is still running in this Runtime; it was not released.",
-    );
-  }
+  const { command, key } = input;
+  const { id } = await ledgerAddress(command, key);
+  const assertIdle = () => {
+    if (running.get(store)?.has(id)) {
+      throw createPrologueError("RUNTIME_IDEMPOTENCY_CONFLICT", "This command key is still running in this Runtime; it was not released.");
+    }
+  };
+  assertIdle();
   const held = await store.get({ kind: LEDGER_KIND, id });
+  assertIdle();
   if (held === undefined || held.tombstoned) return;
   if (options.keepCompleted === true && isLedgerEntry(held.metadata) && held.metadata.state === "completed"
-    && held.metadata.command === input.command && held.metadata.key === input.key) {
+    && held.metadata.command === command && held.metadata.key === key) {
     throw createPrologueError(
       "RUNTIME_OPTIONS_INVALID",
-      `The "${input.command}" command ledger belongs to the SDK; only a pending or unreadable key can be released.`,
+      `The "${command}" command ledger belongs to the SDK; only a pending or unreadable key can be released.`,
     );
   }
   await store.remove({ kind: LEDGER_KIND, id, expectedVersion: held.version });
+}
+
+/** Bounded address within a storage kind. The body still owns the actual identity. */
+export async function privateRowAddress(key: string | readonly string[]) {
+  const bytes = new TextEncoder().encode(JSON.stringify(key));
+  try {
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+    return Array.from(hash, byte => byte.toString(16).padStart(2, "0")).join("");
+  } finally { bytes.fill(0); }
+}
+
+export function createPrivateResults<T>(store: ScopedStorage, kind: string) {
+  const address = async (command: string, key: string) => ({ kind, id: await privateRowAddress([command, key]) });
+  return {
+    async get(command: string, key: string) {
+      const target = await address(command, key);
+      const { entry, held } = await readEntry(store, { command, key }, target);
+      if (!entry || !held) return undefined;
+      return { fingerprint: entry.fingerprint, value: completedOutcome(entry) as T,
+        discard: () => store.remove({ ...target, expectedVersion: held.version }) };
+    },
+    async record(command: string, key: string, fingerprint: string, value: T,
+      guard?: { beforeDispatch(): void; readonly stopWaiting?: AbortSignal }) {
+      return recordIdempotent(store, { command, key, fingerprint }, value, await address(command, key), guard);
+    },
+  };
 }

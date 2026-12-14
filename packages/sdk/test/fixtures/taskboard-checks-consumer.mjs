@@ -17,7 +17,7 @@ const runtime = await createRuntime({
   network: { model: true },
   config: { waits: { external: { minFirstMs: 20, maxIntervalMs: 60 } } },
   conditionCheckers: {
-    describe: (id, version) => (id === "build" && version === "1"
+    describe: (id) => (id === "build"
       ? { readOnly: true, checkParams: (params) => (typeof params?.job === "string" ? undefined : "names the build job") } : undefined),
     check: async ({ attempt }) => {
       looks.push(attempt);
@@ -36,13 +36,13 @@ try {
   const board = await boardIn(runtime.boards, { keepFinished: 5, nodes: [{ id: "p", title: "waits on the build", dependsOn: [], onFailure: "block-for-human", assignee: me }] });
   await runtime.boards.transition({ ref: board.ref, nodeId: "p", to: "running" });
   const arrangement = (checker) => ({
-    scope: { board: board.ref.id, node: "p", generation: 1 },
+    scope: { kind: "board-step", board: board.ref.id, node: "p", generation: 1 },
     on: [{ kind: "external", check: { checker, params: { job: "nightly" } } }],
     mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep", deadlineMs: Date.now() + 60_000, autoContinue: true,
   });
-  await assert.rejects(runtime.waits.arm({ session: me, by: "app", reason: "the build", arrangement: arrangement({ id: "build", version: "9" }) }),
+  await assert.rejects(runtime.waits.arm({ session: me, by: "app", reason: "the build", arrangement: arrangement({ id: "build@9" }) }),
     (error) => error.code === "WAIT_CHECKER_UNKNOWN");
-  const { wait } = await runtime.waits.arm({ session: me, by: "app", reason: "the build", arrangement: arrangement({ id: "build", version: "1" }) });
+  const { wait } = await runtime.waits.arm({ session: me, by: "app", reason: "the build", arrangement: arrangement({ id: "build" }) });
   await runtime.boards.transition({ ref: board.ref, nodeId: "p", to: "waiting" });
   await until(() => looks.length >= 2, "two looks");
   assert.equal(runtime.waits.get(wait.ref.id).state, "waiting");

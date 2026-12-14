@@ -1,5 +1,5 @@
 import { effectOwner, openForInspection } from "./support/storage-inspection.js";
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,6 +22,7 @@ let store: string;
 
 beforeEach(() => {
   project = mkdtempSync(join(tmpdir(), "elw-proj-"));
+  copyFileSync(SERVER, join(project, "server.mjs"));
   store = mkdtempSync(join(tmpdir(), "elw-store-"));
 });
 afterEach(() => {
@@ -50,7 +51,7 @@ async function connected(answer: "accept" | "decline" | "none"): Promise<{
   const asked: ElicitRequest[] = [];
   const session = await openMcpStdio({
     port: host,
-    spec: { rootRef: grant.ref, executable: "node", argv: [SERVER] },
+    spec: { rootRef: grant.ref, executable: "node", argv: ["server.mjs"] },
     clientName: "prologue-test",
     now: async () => Date.now(),
     ...(answer === "none"
@@ -109,7 +110,7 @@ async function connectedRuntime(
       kind: "stdio",
       rootRef: grant.ref,
       executable: "node",
-      argv: [SERVER],
+      argv: ["server.mjs"],
       ...(onElicit === undefined ? {} : { onElicit }),
     },
   });

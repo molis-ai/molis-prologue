@@ -70,7 +70,6 @@ BudgetLedger
 buildExport
 buildReminders
 BUILT_IN_ADAPTERS
-BUILT_IN_ARTIFACT_TYPES
 BUILT_IN_IMAGE_ADAPTERS
 BUILT_IN_SPEECH_ADAPTERS
 BUILT_IN_TRANSCRIPT_ADAPTERS
@@ -116,7 +115,7 @@ CodeScript
 CodeStep
 CodeToolRunner
 CodeValue
-CODING_EXECUTORS
+CODING_TOOLS
 CollaborationHost
 Collection
 CollectionExport
@@ -175,8 +174,6 @@ createBudgetLedger
 createCharacterRegistry
 createConservativeCounter
 createEvidenceLedger
-createFunctionEngine
-createFunctionRegistry
 createGitSkillFetcher
 createHookBus
 createIgnoreRules
@@ -187,7 +184,6 @@ createMcpRegistry
 createMemoryStore
 createNotifier
 createObservationLog
-createPackRegistry
 createPrologueError
 createRunBudget
 createRuntime
@@ -342,12 +338,8 @@ freezeRules
 freezeStart
 FrozenCharacter
 FrozenStart
-FunctionAttempt
-FunctionAttemptStore
-FunctionCaller
 FunctionContract
 FunctionContractInput
-FunctionEngine
 FunctionReceipt
 FunctionRegistry
 FunctionRunInput
@@ -430,7 +422,6 @@ InputRef
 InspectLimits
 InstallDeps
 InstalledIndex
-InstalledPack
 InstalledPlugin
 InstalledSkill
 InstallLimits
@@ -445,7 +436,6 @@ IntakeItem
 IntakeLimits
 InterruptedRun
 intersectPermissions
-intoWaves
 isAfterWriteCheckOperationKey
 isCommandAllowed
 isContextOverflow
@@ -513,9 +503,7 @@ McpToolSpec
 McpTransport
 measureMemoryMessages
 MEMORY_EXPORT_VERSION
-MEMORY_META_LIMITS
 MEMORY_ROW_SHAPE
-MEMORY_TASK_TEXT_MAX_CHARS
 MemoryAccessTarget
 MemoryAppendInput
 MemoryApproval
@@ -562,7 +550,6 @@ MemoryMessageProjection
 MemoryMeta
 MemoryModelOrigin
 MemoryMutationOptions
-MemoryObjectRef
 MemoryOperation
 MemoryPackage
 MemoryPage
@@ -605,6 +592,7 @@ MemoryRevision
 MemoryRowStore
 MemoryScanCost
 MemoryScope
+MemoryScopeDecisions
 MemoryScopedPurgePreviewInput
 MemorySessionPurgePreviewInput
 MemorySessionPurgeSelection
@@ -647,7 +635,6 @@ ModuleConfig
 MutationDeps
 MutationEffect
 MutationEstimate
-MutationPreview
 MutationProposal
 MutationReceipt
 MutationRequest
@@ -697,16 +684,11 @@ outcomeUnknown
 OwnerScope
 PackageSource
 packContext
-PackDeps
 PackMemory
 PackNeeds
-PackParameterBranches
-PackRegistry
 PackResolution
 PackResolver
 PackRoster
-PackState
-PackTool
 ParsedDocument
 parseDocument
 ParseLimits
@@ -842,7 +824,7 @@ repairArguments
 RepeatKind
 RepeatNoticeLimits
 ReplayOutcome
-RESEARCH_EXECUTORS
+RESEARCH_TOOLS
 resolveApprovalPolicy
 ResolveCheck
 ResolvedConfig
@@ -911,6 +893,7 @@ ScheduleRun
 SchemaSnapshot
 SchemaViolation
 ScopePreview
+ScopeSelection
 screenInbound
 ScreeningReason
 ScreenshotPolicy
@@ -1079,7 +1062,10 @@ TranscriptReceipt
 TranscriptRequest
 TranscriptSegment
 trustFor
+TypeSafeAdapter
 TypeSafeInput
+TypeSafeOutcome
+TypeSafeRequest
 TypeSafeSurface
 UiAction
 UiActPicture
@@ -1203,7 +1189,6 @@ promptHook
 readCard
 readQueryBlock
 REDACTED_PATH
-resolvePackConfig
 ROW_DATA_SOURCE_LABEL
 runMutation
 shouldCompact
@@ -1216,7 +1201,7 @@ CommandDispatchContext
 CommandDispatchGuard
 createNodeHost
 createNodeMcpAuthPort
-McpOAuthCredentialPort
+DEVELOPMENT_PACKAGE_HOSTS
 NodeHost
 NodeHostOptions
 NodeMcpAuthOptions
@@ -1956,6 +1941,7 @@ export interface AgentStartInput {
 
 agent/core/start-input.d.ts :: freezeStart
 export declare function freezeStart(input: {
+    readonly memoryLimits?: Parameters<typeof freezeMemoryFacts>[1];
     readonly start: AgentStartInput;
     readonly posture: Posture;
     readonly assembled: ModeCapabilities;
@@ -2042,8 +2028,6 @@ export interface FrozenStart {
         readonly taskText?: string;
         readonly skip?: boolean;
         readonly addressable?: boolean;
-        readonly policyVersion?: number;
-        readonly taxonomyVersion?: number;
         readonly recall: boolean;
         readonly write: boolean;
         readonly pinned?: readonly ExactRef<"memory">[];
@@ -2075,9 +2059,6 @@ export interface FrozenStart {
 
 agent/core/start-input.d.ts :: isToolAllowed
 export declare function isToolAllowed(frozen: FrozenStart, name: string): boolean;
-
-agent/core/start-input.d.ts :: MEMORY_TASK_TEXT_MAX_CHARS
-MEMORY_TASK_TEXT_MAX_CHARS = 2000
 
 agent/core/subagent-workspaces.d.ts :: SubagentRunOptions
 export interface SubagentRunOptions {
@@ -2232,6 +2213,9 @@ export interface SystemToolInput {
             readonly until: "exit" | "output";
             readonly match?: RegExp;
             readonly cursor?: number;
+            readonly stderrCursor?: number;
+            readonly cursors?: Readonly<Record<string, number>>;
+            readonly stderrCursors?: Readonly<Record<string, number>>;
             readonly timeoutMs: number;
             readonly signal?: AbortSignal;
         }): Promise<BackgroundWaitOutcome>;
@@ -2245,7 +2229,7 @@ export interface SystemToolInput {
         } | {
             readonly already: HeldWait;
         }>;
-        arm(arrangement: Pick<WaitArrangement, "on" | "mode" | "until" | "onFailure" | "onEarlyContinue"> & {
+        arm(arrangement: Required<Pick<WaitArrangement, "on" | "mode" | "until" | "onFailure" | "onEarlyContinue">> & {
             readonly deadlineInMs?: number;
         }, reason: string): Promise<{
             readonly parked: HeldWait;
@@ -2551,7 +2535,9 @@ export interface TermGuardrailInput {
 app-data/core/collection.d.ts :: AppDataCollection
 export interface AppDataCollection {
     readonly info: Collection;
-    create(input: Omit<WriteInput, "expectedVersion">): Promise<RecordHeader>;
+    create(input: Omit<WriteInput, "expectedVersion">, options?: {
+        readonly signal?: AbortSignal;
+    }): Promise<RecordHeader>;
     update(input: WriteInput): Promise<RecordHeader>;
     get(id: string): Promise<RecordHeader | undefined>;
     readBody(id: string): Promise<Uint8Array>;
@@ -2571,16 +2557,15 @@ app-data/core/collection.d.ts :: Collection
 export interface Collection {
     readonly ref: ExactRef<"collection">;
     readonly id: string;
-    readonly shapeVersion: number;
+    readonly shapeVersion?: number;
     readonly sensitivity: CollectionSensitivity;
 }
 
 app-data/core/collection.d.ts :: CollectionInput
 export interface CollectionInput {
     readonly id: string;
-    readonly shapeVersion: number;
+    readonly shapeVersion?: number;
     readonly sensitivity: CollectionSensitivity;
-    readonly migrators?: readonly Migrator[];
 }
 
 app-data/core/collection.d.ts :: CollectionRegistry
@@ -2617,7 +2602,7 @@ app-data/core/collection.d.ts :: RecordHeader
 export interface RecordHeader {
     readonly id: string;
     readonly version: number;
-    readonly shapeVersion: number;
+    readonly shapeVersion?: number;
     readonly header: Readonly<Record<string, unknown>>;
     readonly hasSecureBody: boolean;
 }
@@ -2626,6 +2611,7 @@ app-data/core/collection.d.ts :: WriteInput
 export interface WriteInput {
     readonly id: string;
     readonly operationId?: string;
+    readonly shapeVersion?: number | null;
     readonly expectedVersion: number;
     readonly header: Readonly<Record<string, unknown>>;
     readonly body?: Uint8Array;
@@ -2642,13 +2628,14 @@ export interface MigrateReceipt {
         readonly why: string;
     }[];
     readonly stoppedAtSafePoint: boolean;
+    readonly cursor?: string;
 }
 
 app-data/core/portability.d.ts :: CollectionExport
 export interface CollectionExport {
     readonly schemaVersion: number;
     readonly collectionId: string;
-    readonly shapeVersion: number;
+    readonly shapeVersion?: number;
     readonly rows: readonly ExportedRow[];
     readonly omitted: number;
 }
@@ -2666,18 +2653,24 @@ app-data/core/portability.d.ts :: ExportedRow
 export interface ExportedRow {
     readonly id: string;
     readonly header: Readonly<Record<string, unknown>>;
-    readonly shapeVersion: number;
+    readonly shapeVersion?: number;
 }
 
 app-data/core/portability.d.ts :: importCollection
 export declare function importCollection(input: {
     readonly collection: AppDataCollection;
     readonly held: CollectionExport;
+    readonly signal?: AbortSignal;
     readonly operationPrefix: string;
 }): Promise<ImportReceipt>;
 
 app-data/core/portability.d.ts :: ImportReceipt
 export interface ImportReceipt {
+    readonly stopped?: {
+        readonly index: number;
+        readonly id: string;
+        readonly code: string;
+    };
     readonly written: number;
     readonly rejected: readonly {
         readonly id: string;
@@ -2728,13 +2721,6 @@ export interface ArtifactRegistry {
         readonly bodyRef?: ExactRef<"resource">;
         readonly expectedVersion?: number;
     }): Promise<Artifact>;
-    preview(input: {
-        readonly ref: ExactRef<"artifact">;
-        readonly title?: string;
-        readonly bodyRef?: ExactRef<"resource">;
-        readonly ttlMs?: number;
-    }): Promise<MutationPreview>;
-    commit(preview: MutationPreview): Promise<Artifact>;
     revert(ref: ExactRef<"artifact">): Promise<Artifact>;
 }
 
@@ -2745,24 +2731,6 @@ artifact/core/artifact.d.ts :: ArtifactType
 export interface ArtifactType {
     readonly name: string;
     readonly revertible: boolean;
-}
-
-artifact/core/artifact.d.ts :: BUILT_IN_ARTIFACT_TYPES
-BUILT_IN_ARTIFACT_TYPES: readonly ArtifactType[]
-
-artifact/core/artifact.d.ts :: MutationPreview
-export interface MutationPreview {
-    readonly ref: ExactRef<"artifact">;
-    readonly before: {
-        readonly title: string;
-        readonly bodyRef: string | undefined;
-    };
-    readonly after: {
-        readonly title: string;
-        readonly bodyRef: string | undefined;
-    };
-    readonly atVersion: number;
-    readonly expiresAtMs: number;
 }
 
 character/core/profile.d.ts :: BindingChecks
@@ -3113,6 +3081,7 @@ export interface CreateRuntimeInput {
     readonly audit?: AuditSink;
     readonly extractor?: Extractor;
     readonly imageAdapters?: readonly ImageAdapter[];
+    readonly typeSafeAdapters?: readonly TypeSafeAdapter[];
     readonly webSearchAdapters?: readonly WebSearchAdapter[];
     readonly speechAdapters?: readonly SpeechAdapter[];
     readonly transcriptAdapters?: readonly TranscriptAdapter[];
@@ -3171,7 +3140,9 @@ export interface Runtime {
         readonly ref: ExactRef<"mcp-connection">;
         readonly transport: ({
             readonly kind: "stdio";
-            readonly onElicit?: (request: ElicitRequest) => Promise<ElicitReply>;
+            readonly onElicit?: (request: ElicitRequest, call: {
+                readonly signal: AbortSignal;
+            }) => Promise<ElicitReply>;
         } & StdioServerSpec) | ({
             readonly kind: "http";
         } & HttpServerSpec);
@@ -3270,6 +3241,7 @@ export interface Runtime {
         readonly targetVersion: number;
         readonly migrators: readonly Migrator[];
         readonly batchSize?: number;
+        readonly cursor?: string;
     }): Promise<MigrateReceipt>;
     readonly functions: FunctionRegistry;
     readonly runFunction: FunctionEngine["run"];
@@ -3390,6 +3362,7 @@ export interface Runtime {
     }): Promise<void>;
     readClock(): Promise<ClockReading>;
     readonly credentials: {
+        list(): Promise<readonly CredentialSnapshot[]>;
         write(input: CredentialWriteInput): Promise<CredentialSnapshot>;
         replace(input: CredentialReplaceInput): Promise<CredentialSnapshot>;
         destroy(ref: ExactRef<"credential">): Promise<CredentialDestruction>;
@@ -3401,7 +3374,7 @@ export interface Runtime {
         readonly boards?: readonly ExactRef<"task-board">[] | "assigned";
     }): Promise<import("../../session/core/index.js").SessionHandoff>;
     readonly sessions: {
-        purge(preview: PurgePreview): Promise<SessionPurgeReceipt>;
+        purge(target: PurgePreview | ExactRef<"session">): Promise<SessionPurgeReceipt>;
         previewPurgeMany(refs: readonly ExactRef<"session">[]): Promise<readonly PurgePreview[]>;
         purgeMany(previews: readonly PurgePreview[]): Promise<readonly SessionPurgeReceipt[]>;
         inspectRecovery(session: ExactRef<"session">): Promise<SessionRecoveryReport>;
@@ -3411,14 +3384,10 @@ export interface Runtime {
             readonly beforeSingleDispatch?: () => Promise<void | (() => void)>;
             readonly ephemeral?: boolean;
             readonly pack?: ScenarioPack;
-            readonly executors?: Readonly<Record<string, ToolRunner>>;
-            readonly parameterBranches?: PackParameterBranches;
             readonly tools?: readonly DynamicTool[];
         }): Promise<Session>;
         open(ref: ExactRef<"session">, options?: {
             readonly pack?: ScenarioPack;
-            readonly executors?: Readonly<Record<string, ToolRunner>>;
-            readonly parameterBranches?: PackParameterBranches;
             readonly tools?: readonly DynamicTool[];
         }): Promise<Session | undefined>;
         list(input?: {
@@ -4234,7 +4203,7 @@ export interface QueryRequest {
     readonly fingerprint?: string;
     readonly statement: string;
     readonly params: readonly QueryValue[];
-    readonly limits?: QueryLimits;
+    readonly limits?: Partial<QueryLimits>;
     readonly cancelled?: () => boolean;
 }
 
@@ -4472,7 +4441,7 @@ export interface DeliveryBox {
         readonly to?: ExactRef<"session">;
     }): readonly Envelope[];
     subscribe(listener: (event: EnvelopeEvent) => void): () => void;
-    hydrate(): Promise<void>;
+    hydrate(onUnreadable?: () => void): Promise<void>;
     flush(): Promise<void>;
 }
 
@@ -4485,10 +4454,13 @@ export interface DeliveryLimits {
     readonly notify: "off" | "failures" | "always";
     readonly maxAttachments?: number;
     readonly maxPeopleBodyChars?: number;
+    readonly maxTerminalCount?: number;
+    readonly maxTerminalBytes?: number;
 }
 
 delivery/core/envelope.d.ts :: Envelope
 export interface Envelope {
+    readonly payloadReleased?: true;
     readonly ref: ExactRef<"envelope">;
     readonly to: ExactRef<"session">;
     readonly from: ExactRef<"session">;
@@ -5357,14 +5329,10 @@ export interface PolicySnapshotStore {
 effect-policy/core/surface-scope.d.ts :: DESKTOP_NO_APP_SCOPE
 DESKTOP_NO_APP_SCOPE = "desktop:no-app"
 
-function/core/contract.d.ts :: createFunctionRegistry
-export declare function createFunctionRegistry(): FunctionRegistry;
-
 function/core/contract.d.ts :: FunctionContract
 export interface FunctionContract {
     readonly ref: ExactRef<"function-contract">;
     readonly id: string;
-    readonly version: number;
     readonly label: string;
     readonly attached: boolean;
 }
@@ -5372,7 +5340,6 @@ export interface FunctionContract {
 function/core/contract.d.ts :: FunctionContractInput
 export interface FunctionContractInput {
     readonly id: string;
-    readonly version: number;
     readonly label: string;
     readonly validators?: FunctionValidators;
 }
@@ -5400,54 +5367,16 @@ export type ValidationResult = {
     readonly why: string;
 };
 
-function/core/execute.d.ts :: createFunctionEngine
-export declare function createFunctionEngine(deps: {
-    readonly registry: FunctionRegistry;
-    readonly call: FunctionCaller;
-    readonly attempts?: FunctionAttemptStore;
-}): FunctionEngine;
-
-function/core/execute.d.ts :: FunctionAttempt
-export interface FunctionAttempt {
-    readonly idempotencyKey: string;
-    readonly contractVersion: number;
-    readonly inputFingerprint: string;
-    readonly receipt: FunctionReceipt;
-}
-
-function/core/execute.d.ts :: FunctionAttemptStore
-export interface FunctionAttemptStore {
-    load(): Promise<readonly FunctionAttempt[]>;
-    save(attempt: FunctionAttempt): Promise<void>;
-}
-
-function/core/execute.d.ts :: FunctionCaller
-export type FunctionCaller = (input: {
-    readonly protocol: ModelProtocol;
-    readonly endpoint: string;
-    readonly model: string;
-    readonly credentialRef: ExactRef<"credential">;
-    readonly text: string;
-    readonly params?: ModelParams;
-    readonly timeoutMs?: number;
-}) => Promise<{
-    readonly runRef: ExactRef<"run">;
-    readonly text: string;
-    readonly terminal: ModelEvent;
-}>;
-
 function/core/execute.d.ts :: FunctionEngine
 export interface FunctionEngine {
     run(input: FunctionRunInput): Promise<FunctionReceipt>;
-    hydrate(): Promise<void>;
-    replay(idempotencyKey: string): Promise<FunctionReceipt>;
+    replay(idempotencyKey: string, contractRef?: ExactRef<"function-contract">): Promise<FunctionReceipt>;
 }
 
 function/core/execute.d.ts :: FunctionReceipt
 export interface FunctionReceipt {
     readonly runRef: ExactRef<"run">;
     readonly contractRef: ExactRef<"function-contract">;
-    readonly contractVersion: number;
     readonly idempotencyKey?: string;
     readonly output: unknown;
     readonly replayed: boolean;
@@ -5488,6 +5417,7 @@ export interface HookBus {
 
 hooks/core/bus.d.ts :: HookBusOptions
 export interface HookBusOptions {
+    readonly maxDetachedBacklogPerSession?: number;
     readonly onDetachedTrouble?: (trouble: DetachedHookTrouble) => void;
 }
 
@@ -5560,10 +5490,10 @@ hooks/core/bus.d.ts :: OBSERVE_ONLY_EVENTS
 OBSERVE_ONLY_EVENTS: readonly HookEvent[]
 
 hooks/core/verdict-text.d.ts :: MAX_VERDICT_CHARS
-MAX_VERDICT_CHARS = 8192
+MAX_VERDICT_CHARS: number
 
 hooks/core/verdict-text.d.ts :: readVerdict
-export declare function readVerdict(text: string): HookVerdict | undefined;
+export declare function readVerdict(text: string, maxChars?: number): HookVerdict | undefined;
 
 hooks/plugin/observer-scope.d.ts :: createHookBus
 export declare function createHookBus(options?: HookBusOptions): HookBus;
@@ -5579,6 +5509,7 @@ export interface CommandHookSpec {
     readonly cwd?: string;
     readonly envAllowlist?: readonly string[];
     readonly timeoutMs?: number;
+    readonly maxOutputChars?: number;
 }
 
 hooks/plugin/transport.d.ts :: DEFAULT_HOOK_TIMEOUT_MS
@@ -5640,12 +5571,14 @@ export declare function httpHook(port: HookHttpPort, input: {
     readonly destinations: readonly HookDestination[];
     readonly to: string;
     readonly timeoutMs?: number;
+    readonly maxOutputChars?: number;
 }): HookHandler;
 
 hooks/plugin/transport.d.ts :: promptHook
 export declare function promptHook(port: HookPromptPort, spec: {
     readonly instruction: string;
     readonly timeoutMs?: number;
+    readonly maxOutputChars?: number;
 }): HookHandler;
 
 host/core/contract.d.ts :: AttachmentSubstitution
@@ -5659,6 +5592,7 @@ export interface BackgroundOutput {
     readonly stdout: string;
     readonly stderr: string;
     readonly cursor: number;
+    readonly stderrCursor: number;
     readonly done: boolean;
     readonly exitCode: number | undefined;
     readonly truncated: boolean;
@@ -5693,6 +5627,11 @@ export interface CommandReceipt {
 
 host/core/contract.d.ts :: CommandRequest
 export interface CommandRequest {
+    readonly escalate?: boolean;
+    readonly checkout?: {
+        readonly directory: string;
+        readonly localSource?: string;
+    };
     readonly rootRef: ExactRef<"authorized-root">;
     readonly executable: string;
     readonly argv: readonly string[];
@@ -5796,6 +5735,7 @@ export interface HostCapabilityManifest {
     }>;
     readonly hostInstanceId: string;
     readonly platform: "macos" | "windows" | "linux" | "unknown";
+    readonly commandEscalation?: boolean;
     readonly capabilities: HostCapabilityTable;
     readonly enterpriseNetwork?: EnterpriseNetworkDeclaration;
     readonly detached: boolean;
@@ -5878,7 +5818,9 @@ export interface IntakeSource {
 }
 
 host/core/contract.d.ts :: InteractiveRequest
-export type InteractiveRequest = Omit<CommandRequest, "stdin">;
+export type InteractiveRequest = Omit<CommandRequest, "stdin" | "rootRef"> & {
+    readonly rootRef: CommandRequest["rootRef"] | null;
+};
 
 host/core/contract.d.ts :: Lease
 export interface Lease {
@@ -5915,6 +5857,7 @@ host/core/contract.d.ts :: LogSlice
 export interface LogSlice {
     readonly bytes: Uint8Array;
     readonly next: number;
+    readonly more?: boolean;
     readonly partialTail: boolean;
 }
 
@@ -5971,7 +5914,9 @@ export interface ModelNetworkPrepareInput {
     readonly timeoutMs: number;
     readonly connectTimeoutMs?: number;
     readonly idleTimeoutMs?: number;
-    readonly authScheme: ModelAuthScheme;
+    readonly authScheme: ModelAuthScheme | {
+        readonly mcpHeader: string;
+    };
     readonly extraHeaders?: Readonly<Record<string, string>>;
     readonly attachments?: readonly AttachmentSubstitution[];
 }
@@ -6023,6 +5968,7 @@ export interface PrologueHost {
     deleteCredential(input: {
         readonly ref: ExactRef<"credential">;
     }): Promise<CredentialDestruction>;
+    listCredentials(): Promise<readonly CredentialSnapshot[]>;
     inspectCredential(input: {
         readonly ref: ExactRef<"credential">;
         readonly label: string;
@@ -6104,6 +6050,7 @@ export interface PrologueHost {
     readBackgroundOutput(input: {
         readonly commandId: string;
         readonly cursor?: number;
+        readonly stderrCursor?: number;
     }): Promise<BackgroundOutput>;
     waitBackgroundCommand(commandId: string): Promise<CommandReceipt>;
     openInteractive(request: InteractiveRequest): Promise<{
@@ -6116,11 +6063,13 @@ export interface PrologueHost {
     readInteractive(input: {
         readonly sessionId: string;
         readonly cursor?: number;
+        readonly stderrCursor?: number;
         readonly waitMs?: number;
     }): Promise<BackgroundOutput>;
     closeInteractive(sessionId: string): Promise<void>;
     openLog(input: {
         readonly name: string;
+        readonly maxRecordBytes?: number;
     }): Promise<LogHandle>;
     acquireLease(input: {
         readonly resource: string;
@@ -6198,6 +6147,9 @@ export interface WorkspaceWatch {
     close(): Promise<void>;
 }
 
+host/core/network-guard.d.ts :: checkedScheme
+export declare function checkedScheme(input: ModelNetworkPrepareInput): ModelNetworkPrepareInput["authScheme"];
+
 host/core/network-guard.d.ts :: NetworkAddressPolicy
 export interface NetworkAddressPolicy {
     readonly loopback: boolean;
@@ -6270,6 +6222,7 @@ export interface StorageCommitInput {
     readonly kind: StorageKind;
     readonly id: string;
     readonly expectedVersion: ExpectedVersion;
+    readonly batchAction?: "compare" | "discard";
     readonly metadata: Readonly<Record<string, unknown>>;
     readonly secureBody?: Uint8Array;
 }
@@ -6304,13 +6257,6 @@ export interface StorageObservation {
     };
     readSecure(id: string): Uint8Array;
     readSecureMany?(ids: readonly string[]): readonly Uint8Array[];
-    readAuthenticatedMany?(requests: readonly {
-        readonly id: string;
-        readonly proof?: object;
-    }[]): readonly {
-        readonly proof?: object;
-        readonly body?: Uint8Array;
-    }[];
     refresh(ids: readonly string[]): Promise<StorageObservation>;
 }
 
@@ -6321,7 +6267,6 @@ export interface StorageObservationReader {
     page(input: {
         readonly limit: number;
         readonly cursor?: string;
-        readonly retainAuthentication?: true;
     }): Promise<{
         readonly observation: StorageObservation;
         readonly cursor?: string;
@@ -6332,7 +6277,6 @@ export interface StorageObservationReader {
         readonly prefix: string;
         readonly limit: number;
         readonly cursor?: string;
-        readonly retainAuthentication?: true;
     }): ReturnType<StorageObservationReader["page"]>;
 }
 
@@ -6377,6 +6321,21 @@ export interface WorkspaceTextRequest {
     readonly previewBytes?: number;
 }
 
+host/plugin/node-command-network.d.ts :: DEVELOPMENT_PACKAGE_HOSTS
+DEVELOPMENT_PACKAGE_HOSTS: readonly [
+    "registry.npmjs.org",
+    "pypi.org",
+    "files.pythonhosted.org",
+    "index.crates.io",
+    "static.crates.io",
+    "crates.io",
+    "proxy.golang.org",
+    "sum.golang.org",
+    "github.com",
+    "codeload.github.com",
+    "objects.githubusercontent.com"
+]
+
 host/plugin/node-network.d.ts :: NetworkDispatchOptions
 export interface NetworkDispatchOptions {
     readonly beforeNetworkDispatch?: () => void | (() => void) | Promise<void | (() => void)>;
@@ -6386,6 +6345,7 @@ export interface NetworkDispatchOptions {
 
 host/plugin/node-outbound.d.ts :: NodeNetworkOptions
 export interface NodeNetworkOptions {
+    readonly commandHosts?: readonly string[] | ((root: ExactRef<"authorized-root">) => readonly string[]);
     readonly proxy?: Readonly<{
         readonly url: string;
         readonly noProxy?: readonly string[];
@@ -6397,9 +6357,10 @@ export interface NodeNetworkOptions {
 
 host/plugin/node.d.ts :: CommandDispatchContext
 export interface CommandDispatchContext {
+    readonly escalate?: boolean;
     readonly kind: "run" | "background" | "interactive";
     readonly commandId?: string;
-    readonly rootRef: ExactRef<"authorized-root">;
+    readonly rootRef: ExactRef<"authorized-root"> | null;
     readonly executable: string;
     readonly argv: readonly string[];
     readonly cwd: string;
@@ -6424,6 +6385,9 @@ export interface NodeHost extends PrologueHost {
 
 host/plugin/node.d.ts :: NodeHostOptions
 export interface NodeHostOptions extends NetworkDispatchOptions {
+    readonly sandboxUnavailable?: "user-approved";
+    readonly allowCommandEscalation?: boolean;
+    readonly windowsJobPath?: string;
     readonly beforeCommandDispatch?: CommandDispatchGuard;
     readonly observationCache?: {
         readonly maxEntries: number;
@@ -6437,6 +6401,8 @@ export interface NodeHostOptions extends NetworkDispatchOptions {
     readonly resolveHost?: (hostname: string) => Promise<readonly string[]>;
     readonly network?: NodeNetworkOptions;
     readonly leaseWaitPollMs?: number;
+    readonly finishedBackgroundBytes?: number;
+    readonly finishedBackgroundCount?: number;
     readonly processOutputWindowBytes?: number;
     readonly foregroundOutputBytes?: number;
 }
@@ -6451,13 +6417,14 @@ export interface ClockReading {
 }
 
 kernel/core/error-codes.d.ts :: PrologueErrorCode
-export type PrologueErrorCode = "RUNTIME_OPTIONS_INVALID" | "RUNTIME_NOT_READY" | "RUNTIME_IDEMPOTENCY_CONFLICT" | "RUNTIME_MODULE_UNAVAILABLE" | "HOST_TRANSPORT_UNAVAILABLE" | "HOST_RESPONSE_INVALID" | "HOST_PROTOCOL_MISMATCH" | "HOST_CAPABILITY_MISSING" | "CREDENTIAL_WRITE_FAILED" | "CREDENTIAL_USE_TOKEN_SPENT" | "CREDENTIAL_USE_TOKEN_EXPIRED" | "MODEL_PROTOCOL_UNSUPPORTED" | "MODEL_PARAM_UNSUPPORTED" | "MODEL_REQUEST_INVALID" | "MODEL_RESPONSE_INVALID" | "MODEL_PURPOSE_AMBIGUOUS" | "MODEL_NOT_FOUND" | "MODEL_REFUSED" | "MODEL_OUTPUT_TRUNCATED" | "MODEL_STRUCTURED_INVALID" | "MODEL_STRUCTURED_UNSUPPORTED" | "MODEL_HTTP_ERROR" | "MODEL_NETWORK_FAILED" | "NETWORK_TARGET_DENIED" | "NETWORK_CHANNEL_DENIED" | "NETWORK_RESOLVE_FAILED" | "NETWORK_CREDENTIAL_ORIGIN_MISMATCH" | "STORAGE_KEY_INVALID" | "STORAGE_CONFLICT" | "STORAGE_ENCRYPTION_UNAVAILABLE" | "STORAGE_QUOTA_EXCEEDED" | "STORAGE_RECONCILE_REQUIRED" | "LEASE_HELD" | "LEASE_LOST" | "LEASE_WAIT_TIMEOUT" | "STORAGE_UNAVAILABLE" | "REGISTRY_VERSION_RETIRED" | "REGISTRY_SHAPE_AHEAD" | "STORAGE_NOT_FOUND" | "RUN_NOT_RUNNING" | "AGENT_BUDGET_EXCEEDED" | "GUARDRAIL_FAILED" | "GUARDRAIL_NOT_FOUND" | "AGENT_CONTROL_INVALID" | "AGENT_INPUT_NOT_READ" | "AGENT_TOOL_NOT_ALLOWED" | "AGENT_START_WIDENS_ACCESS" | "AGENT_START_INVALID" | "AGENT_MODE_UNAVAILABLE" | "AGENT_MODE_UNKNOWN" | "SESSION_NOT_ACTIVE" | "SESSION_METADATA_INVALID" | "SESSION_ENTRY_INVALID" | "SESSION_INPUT_INVALID" | "SESSION_INPUT_NOT_QUEUED" | "SESSION_INPUT_QUEUE_FULL" | "QUEUE_KIND_RESERVED" | "SESSION_OBJECTIVE_INVALID" | "SESSION_OBJECTIVE_STALLED" | "SESSION_REWIND_TARGET_INVALID" | "SESSION_SEARCH_QUERY_INVALID" | "SESSION_PURGE_PREVIEW_STALE" | "SESSION_LEDGER_COMMIT_FAILED" | "SESSION_HISTORY_UNAVAILABLE" | "SESSION_RUN_PARKED" | "SESSION_RECOVERY_BUSY" | "SESSION_HANDOFF_BUSY" | "SESSION_RUN_ACTIVE" | "RUN_INTERRUPTED" | "RUN_NOT_REPLAYABLE" | "RESOURCE_DECLARATION_INVALID" | "EFFECT_RECONCILE_REQUIRED" | "EFFECT_PAUSED_FOR_RECONCILE" | "EFFECT_ALREADY_DISPATCHED" | "EFFECT_NOT_AUTHORIZED" | "EFFECT_ORIGIN_INVALID" | "PENDING_EXPIRED" | "PENDING_ALREADY_SETTLED" | "PENDING_KIND_MISMATCH" | "POLICY_SNAPSHOT_NOT_FOUND" | "POLICY_DENIED" | "POLICY_RULE_INVALID" | "RESOURCE_PARSER_UNAVAILABLE" | "RESOURCE_PARSE_FAILED" | "RESOURCE_LIMIT_EXCEEDED" | "RESOURCE_CAPACITY_FULL" | "RESOURCE_NOT_PUBLISHED" | "RESOURCE_INTAKE_DENIED" | "RESOURCE_BATCH_FAILED" | "RESOURCE_HOST_BACKED" | "RESOURCE_LINEAGE_MISMATCH" | "RESOURCE_LINEAGE_BROKEN" | "RESOURCE_EXPIRED" | "FUNCTION_CONTRACT_NOT_FOUND" | "FUNCTION_CONTRACT_NOT_ATTACHED" | "FUNCTION_CONTRACT_CONFLICT" | "FUNCTION_INPUT_INVALID" | "FUNCTION_OUTPUT_INVALID" | "FUNCTION_IDEMPOTENCY_CONFLICT" | "FUNCTION_RUN_FAILED" | "FUNCTION_RUN_NOT_REPLAYABLE" | "OBSERVABILITY_CURSOR_INVALID" | "APPDATA_COLLECTION_NOT_FOUND" | "APPDATA_COLLECTION_CONFLICT" | "APPDATA_HEADER_UNSAFE" | "APPDATA_ROW_UNREADABLE" | "APPDATA_SHAPE_UNKNOWN" | "APPDATA_IMPORT_UNSUPPORTED" | "APPDATA_MIGRATION_INVALID" | "SESSION_FORK_INVALID" | "SESSION_EXPORT_INVALID" | "CONTEXT_COMPACTION_INVALID" | "MODEL_PROMPT_CACHE_UNAVAILABLE" | "MODEL_BUDGET_EXCEEDED" | "FIXTURE_NOT_USABLE" | "HOOK_REGISTRATION_CONFLICT" | "HOOK_TIMED_OUT" | "HOOK_DEFERRED" | "SKILL_NOT_FOUND" | "SKILL_BODY_MISSING" | "SKILL_MANIFEST_INVALID" | "SKILL_RESOURCE_PATH_INVALID" | "SKILL_RESOURCE_NOT_FOUND" | "SKILL_PARAMETERS_INVALID" | "SKILL_FINGERPRINT_CHANGED" | "SKILL_CREDENTIAL_MISSING" | "SKILL_SOURCE_INVALID" | "SKILL_ALREADY_INSTALLED" | "SKILL_PACKAGE_TOO_LARGE" | "SKILL_FETCH_FAILED" | "RECIPE_INVALID" | "RECIPE_TOOL_NOT_ALLOWED" | "RECIPE_NO_EXPANSION" | "HOOK_TRANSPORT_FAILED" | "HOOK_VERDICT_UNREADABLE" | "HOOK_DESTINATION_UNKNOWN" | "MCP_CALL_FAILED" | "MCP_NOT_CONNECTED" | "MCP_PROTOCOL_UNSUPPORTED" | "MCP_NOT_REATTACHED" | "MCP_CAPABILITY_UNSUPPORTED" | "MCP_RESOURCE_TOO_LARGE" | "MCP_PROMPT_ARGUMENTS_INVALID" | "MCP_ELICIT_INVALID" | "MCP_ELICIT_UNSUPPORTED" | "MCP_AUTH_REDIRECT_DENIED" | "MCP_AUTH_STATE_MISMATCH" | "MCP_AUTH_FAILED" | "CODE_MODE_INVALID" | "CODE_MODE_TOOL_NOT_ALLOWED" | "CODE_MODE_RESULT_TOO_LARGE" | "SUBAGENT_NOT_FOUND" | "SUBAGENT_NOT_RUNNING" | "SUBAGENT_STILL_RUNNING" | "SUBAGENT_LIMIT_EXCEEDED" | "SUBAGENT_ESCALATION" | "SUBAGENT_ROOT_OCCUPIED" | "HANDOFF_TARGET_UNAVAILABLE" | "HANDOFF_FILTER_INVALID" | "CARD_NOT_FOUND" | "NOTIFY_SINK_UNTYPED" | "TASKBOARD_NOT_FOUND" | "TASKBOARD_PROPOSAL_INVALID" | "TASKBOARD_STALE_GENERATION" | "TASKBOARD_CONTINUATION_CONFLICT" | "TASKBOARD_NOT_BOUND" | "TASKBOARD_DISPATCH_REFUSED" | "TASKBOARD_CONFLICT" | "TASKBOARD_NOT_ASSIGNED" | "TASKBOARD_ACCESS_DENIED" | "DELIVERY_NOT_FOUND" | "DELIVERY_SCOPE_REFUSED" | "DELIVERY_RECIPIENT_INVALID" | "DELIVERY_CONFLICT" | "DELIVERY_LIMIT_EXCEEDED" | "CHARACTER_NOT_FOUND" | "MEMORY_NOT_FOUND" | "MEMORY_SCOPE_CHANGED" | "MEMORY_META_INVALID" | "MEMORY_EXPORT_TOO_LARGE" | "MEMORY_PACKAGE_UNREADABLE" | "MEMORY_SCOPE_DENIED" | "MEMORY_NOT_ACCEPTED" | "MEMORY_CANDIDATE_EXPIRED" | "MEMORY_PROMOTION_HELD" | "MEMORY_REVISION_PRUNED" | "ARTIFACT_INPUT_INVALID" | "ARTIFACT_TYPE_UNKNOWN" | "ARTIFACT_NOT_FOUND" | "ARTIFACT_PREVIEW_STALE" | "ARTIFACT_NOT_REVERTIBLE" | "SOURCE_NOT_FOUND" | "SOURCE_INGEST_DENIED" | "SOURCE_INDEX_NOT_READY" | "SOURCE_REVISION_REVOKED" | "SOURCE_CURSOR_STALE" | "SOURCE_LIMIT_EXCEEDED" | "SOURCE_EXTRACT_FAILED" | "SOURCE_EXTRACT_EMPTY" | "SOURCE_SEARCH_UNSUPPORTED" | "SOURCE_SEARCH_INVALID" | "SOURCE_SEARCH_FAILED" | "DATA_SOURCE_NOT_FOUND" | "DATA_SOURCE_CAPABILITY_MISSING" | "DATA_SOURCE_INSPECT_FAILED" | "DATA_SOURCE_SCHEMA_DRIFTED" | "DATA_SOURCE_STATEMENT_INVALID" | "DATA_SOURCE_CURSOR_INVALID" | "DATA_SOURCE_MUTATE_FAILED" | "UI_TARGET_UNAVAILABLE" | "UI_OBSERVATION_STALE" | "UI_OBSERVATION_DENIED" | "UI_ACTION_INVALID" | "UI_SCOPE_INVALID" | "UI_ACTION_DENIED" | "UI_SURFACE_REFUSED" | "PLUGIN_MANIFEST_INVALID" | "PLUGIN_INSTALL_FAILED" | "SCENARIO_PACK_INVALID" | "CANCELLED" | "ROOT_PATH_DENIED" | "ROOT_PATH_PROTECTED" | "ROOT_COPY_INVALID" | "ROOT_NOT_FOUND" | "WORKSPACE_IS_DIRECTORY" | "WORKSPACE_TOO_LARGE" | "WORKSPACE_NOT_TRUSTED" | "WORKSPACE_NOT_OBSERVED" | "WORKSPACE_NOT_TEXT" | "WORKSPACE_PATH_HIDDEN" | "WORKSPACE_WATCH_UNAVAILABLE" | "WORKSPACE_READ_FAILED" | "WORKSPACE_SECRET_DETECTED" | "CHECKPOINT_STALE" | "CHECKPOINT_NOT_FOUND" | "COMMAND_FAILED" | "COMMAND_DENIED" | "PATCH_APPLY_FAILED" | "PATCH_BASE_CHANGED" | "TOOL_UNKNOWN" | "CONTEXT_PROJECT_UNTRUSTED" | "CONTEXT_BUDGET_EXCEEDED" | "CONTEXT_IGNORE_INVALID" | "CONTEXT_SOURCE_MISSING" | "TOOL_OBSERVATION_LATE" | "TOOL_PARALLEL_LIMIT" | "BACKGROUND_LIMIT" | "WAIT_CYCLE" | "WAIT_ALREADY_ARMED" | "WAIT_CONDITION_INVALID" | "WAIT_CHECKER_UNKNOWN" | "TOOL_ARGUMENTS_INVALID" | "TOOL_TIMEOUT" | "TOOL_UNAVAILABLE" | "TOOL_REGISTRATION_INVALID" | "TOOL_FAILED";
+export type PrologueErrorCode = "RUNTIME_OPTIONS_INVALID" | "RUNTIME_NOT_READY" | "RUNTIME_IDEMPOTENCY_CONFLICT" | "RUNTIME_MODULE_UNAVAILABLE" | "HOST_TRANSPORT_UNAVAILABLE" | "HOST_RESPONSE_INVALID" | "HOST_PROTOCOL_MISMATCH" | "HOST_CAPABILITY_MISSING" | "CREDENTIAL_WRITE_FAILED" | "CREDENTIAL_USE_TOKEN_SPENT" | "CREDENTIAL_USE_TOKEN_EXPIRED" | "MODEL_PROTOCOL_UNSUPPORTED" | "MODEL_PARAM_UNSUPPORTED" | "MODEL_REQUEST_INVALID" | "MODEL_RESPONSE_INVALID" | "MODEL_PURPOSE_AMBIGUOUS" | "MODEL_NOT_FOUND" | "MODEL_REFUSED" | "MODEL_OUTPUT_TRUNCATED" | "MODEL_STRUCTURED_INVALID" | "MODEL_STRUCTURED_UNSUPPORTED" | "MODEL_HTTP_ERROR" | "MODEL_NETWORK_FAILED" | "NETWORK_TARGET_DENIED" | "NETWORK_CHANNEL_DENIED" | "NETWORK_RESOLVE_FAILED" | "NETWORK_CREDENTIAL_ORIGIN_MISMATCH" | "STORAGE_KEY_INVALID" | "STORAGE_CONFLICT" | "STORAGE_ENCRYPTION_UNAVAILABLE" | "STORAGE_QUOTA_EXCEEDED" | "STORAGE_RECONCILE_REQUIRED" | "LEASE_HELD" | "LEASE_LOST" | "LEASE_WAIT_TIMEOUT" | "STORAGE_UNAVAILABLE" | "REGISTRY_VERSION_RETIRED" | "REGISTRY_SHAPE_AHEAD" | "STORAGE_NOT_FOUND" | "RUN_NOT_RUNNING" | "AGENT_BUDGET_EXCEEDED" | "GUARDRAIL_FAILED" | "GUARDRAIL_NOT_FOUND" | "AGENT_CONTROL_INVALID" | "AGENT_INPUT_NOT_READ" | "AGENT_TOOL_NOT_ALLOWED" | "AGENT_START_WIDENS_ACCESS" | "AGENT_START_INVALID" | "AGENT_MODE_UNAVAILABLE" | "AGENT_MODE_UNKNOWN" | "SESSION_NOT_ACTIVE" | "SESSION_METADATA_INVALID" | "SESSION_ENTRY_INVALID" | "SESSION_INPUT_INVALID" | "SESSION_INPUT_NOT_QUEUED" | "SESSION_INPUT_QUEUE_FULL" | "QUEUE_KIND_RESERVED" | "SESSION_OBJECTIVE_INVALID" | "SESSION_OBJECTIVE_STALLED" | "SESSION_REWIND_TARGET_INVALID" | "SESSION_SEARCH_QUERY_INVALID" | "SESSION_PURGE_PREVIEW_STALE" | "SESSION_LEDGER_COMMIT_FAILED" | "SESSION_HISTORY_UNAVAILABLE" | "SESSION_RUN_PARKED" | "SESSION_RECOVERY_BUSY" | "SESSION_HANDOFF_BUSY" | "SESSION_RUN_ACTIVE" | "RUN_INTERRUPTED" | "RUN_NOT_REPLAYABLE" | "RESOURCE_DECLARATION_INVALID" | "EFFECT_RECONCILE_REQUIRED" | "EFFECT_PAUSED_FOR_RECONCILE" | "EFFECT_ALREADY_DISPATCHED" | "EFFECT_NOT_AUTHORIZED" | "EFFECT_ORIGIN_INVALID" | "PENDING_EXPIRED" | "PENDING_ALREADY_SETTLED" | "PENDING_KIND_MISMATCH" | "POLICY_SNAPSHOT_NOT_FOUND" | "POLICY_DENIED" | "POLICY_RULE_INVALID" | "RESOURCE_PARSER_UNAVAILABLE" | "RESOURCE_PARSE_FAILED" | "RESOURCE_LIMIT_EXCEEDED" | "RESOURCE_CAPACITY_FULL" | "RESOURCE_NOT_PUBLISHED" | "RESOURCE_INTAKE_DENIED" | "RESOURCE_BATCH_FAILED" | "RESOURCE_HOST_BACKED" | "RESOURCE_LINEAGE_MISMATCH" | "RESOURCE_LINEAGE_BROKEN" | "RESOURCE_EXPIRED" | "FUNCTION_CONTRACT_NOT_FOUND" | "FUNCTION_CONTRACT_NOT_ATTACHED" | "FUNCTION_INPUT_INVALID" | "FUNCTION_OUTPUT_INVALID" | "FUNCTION_IDEMPOTENCY_CONFLICT" | "FUNCTION_RUN_FAILED" | "FUNCTION_RUN_NOT_REPLAYABLE" | "OBSERVABILITY_CURSOR_INVALID" | "APPDATA_COLLECTION_NOT_FOUND" | "APPDATA_COLLECTION_CONFLICT" | "APPDATA_HEADER_UNSAFE" | "APPDATA_ROW_UNREADABLE" | "APPDATA_IMPORT_UNSUPPORTED" | "APPDATA_MIGRATION_INVALID" | "SESSION_FORK_INVALID" | "SESSION_EXPORT_INVALID" | "CONTEXT_COMPACTION_INVALID" | "MODEL_PROMPT_CACHE_UNAVAILABLE" | "MODEL_BUDGET_EXCEEDED" | "FIXTURE_NOT_USABLE" | "HOOK_REGISTRATION_CONFLICT" | "HOOK_TIMED_OUT" | "HOOK_DEFERRED" | "SKILL_NOT_FOUND" | "SKILL_BODY_MISSING" | "SKILL_MANIFEST_INVALID" | "SKILL_RESOURCE_PATH_INVALID" | "SKILL_RESOURCE_NOT_FOUND" | "SKILL_PARAMETERS_INVALID" | "SKILL_FINGERPRINT_CHANGED" | "SKILL_CREDENTIAL_MISSING" | "SKILL_SOURCE_INVALID" | "SKILL_ALREADY_INSTALLED" | "SKILL_PACKAGE_TOO_LARGE" | "SKILL_FETCH_FAILED" | "RECIPE_INVALID" | "RECIPE_TOOL_NOT_ALLOWED" | "HOOK_TRANSPORT_FAILED" | "HOOK_VERDICT_UNREADABLE" | "HOOK_DESTINATION_UNKNOWN" | "MCP_CALL_FAILED" | "MCP_NOT_CONNECTED" | "MCP_PROTOCOL_UNSUPPORTED" | "MCP_NOT_REATTACHED" | "MCP_CAPABILITY_UNSUPPORTED" | "MCP_RESOURCE_TOO_LARGE" | "MCP_PROMPT_ARGUMENTS_INVALID" | "MCP_ELICIT_INVALID" | "MCP_ELICIT_UNSUPPORTED" | "MCP_AUTH_REDIRECT_DENIED" | "MCP_AUTH_STATE_MISMATCH" | "MCP_AUTH_FAILED" | "CODE_MODE_INVALID" | "CODE_MODE_TOOL_NOT_ALLOWED" | "SUBAGENT_NOT_FOUND" | "SUBAGENT_NOT_RUNNING" | "SUBAGENT_STILL_RUNNING" | "SUBAGENT_LIMIT_EXCEEDED" | "SUBAGENT_ESCALATION" | "SUBAGENT_ROOT_OCCUPIED" | "HANDOFF_TARGET_UNAVAILABLE" | "HANDOFF_FILTER_INVALID" | "CARD_NOT_FOUND" | "NOTIFY_SINK_UNTYPED" | "TASKBOARD_NOT_FOUND" | "TASKBOARD_PROPOSAL_INVALID" | "TASKBOARD_STALE_GENERATION" | "TASKBOARD_CONTINUATION_CONFLICT" | "TASKBOARD_NOT_BOUND" | "TASKBOARD_DISPATCH_REFUSED" | "TASKBOARD_CONFLICT" | "TASKBOARD_NOT_ASSIGNED" | "TASKBOARD_ACCESS_DENIED" | "DELIVERY_NOT_FOUND" | "DELIVERY_SCOPE_REFUSED" | "DELIVERY_RECIPIENT_INVALID" | "DELIVERY_CONFLICT" | "DELIVERY_LIMIT_EXCEEDED" | "CHARACTER_NOT_FOUND" | "MEMORY_NOT_FOUND" | "MEMORY_SCOPE_CHANGED" | "MEMORY_META_INVALID" | "MEMORY_EXPORT_TOO_LARGE" | "MEMORY_PACKAGE_UNREADABLE" | "MEMORY_SCOPE_DENIED" | "MEMORY_NOT_ACCEPTED" | "MEMORY_CANDIDATE_EXPIRED" | "MEMORY_PROMOTION_HELD" | "MEMORY_REVISION_PRUNED" | "ARTIFACT_INPUT_INVALID" | "ARTIFACT_TYPE_UNKNOWN" | "ARTIFACT_NOT_FOUND" | "ARTIFACT_NOT_REVERTIBLE" | "SOURCE_NOT_FOUND" | "SOURCE_INGEST_DENIED" | "SOURCE_INDEX_NOT_READY" | "SOURCE_REVISION_REVOKED" | "SOURCE_CURSOR_STALE" | "SOURCE_EXTRACT_FAILED" | "SOURCE_EXTRACT_EMPTY" | "SOURCE_SEARCH_UNSUPPORTED" | "SOURCE_SEARCH_INVALID" | "SOURCE_SEARCH_FAILED" | "DATA_SOURCE_NOT_FOUND" | "DATA_SOURCE_CAPABILITY_MISSING" | "DATA_SOURCE_INSPECT_FAILED" | "DATA_SOURCE_SCHEMA_DRIFTED" | "DATA_SOURCE_STATEMENT_INVALID" | "DATA_SOURCE_CURSOR_INVALID" | "DATA_SOURCE_MUTATE_FAILED" | "UI_TARGET_UNAVAILABLE" | "UI_OBSERVATION_STALE" | "UI_OBSERVATION_DENIED" | "UI_ACTION_INVALID" | "UI_SCOPE_INVALID" | "UI_ACTION_DENIED" | "UI_SURFACE_REFUSED" | "PLUGIN_MANIFEST_INVALID" | "PLUGIN_INSTALL_FAILED" | "SCENARIO_PACK_INVALID" | "CANCELLED" | "ROOT_PATH_DENIED" | "ROOT_PATH_PROTECTED" | "ROOT_COPY_INVALID" | "ROOT_NOT_FOUND" | "WORKSPACE_IS_DIRECTORY" | "WORKSPACE_TOO_LARGE" | "WORKSPACE_NOT_TRUSTED" | "WORKSPACE_NOT_OBSERVED" | "WORKSPACE_NOT_TEXT" | "WORKSPACE_PATH_HIDDEN" | "WORKSPACE_WATCH_UNAVAILABLE" | "WORKSPACE_READ_FAILED" | "WORKSPACE_SECRET_DETECTED" | "CHECKPOINT_STALE" | "CHECKPOINT_NOT_FOUND" | "COMMAND_FAILED" | "COMMAND_DENIED" | "PATCH_APPLY_FAILED" | "PATCH_BASE_CHANGED" | "TOOL_UNKNOWN" | "CONTEXT_PROJECT_UNTRUSTED" | "CONTEXT_BUDGET_EXCEEDED" | "CONTEXT_IGNORE_INVALID" | "CONTEXT_SOURCE_MISSING" | "TOOL_OBSERVATION_LATE" | "BACKGROUND_LIMIT" | "WAIT_CYCLE" | "WAIT_ALREADY_ARMED" | "WAIT_CONDITION_INVALID" | "WAIT_CHECKER_UNKNOWN" | "TOOL_ARGUMENTS_INVALID" | "TOOL_TIMEOUT" | "TOOL_UNAVAILABLE" | "TOOL_REGISTRATION_INVALID" | "TOOL_FAILED";
 
 kernel/core/error.d.ts :: createPrologueError
 export declare function createPrologueError(code: PrologueErrorCode, safeMessage: string, detail?: {
     readonly status?: number;
     readonly providerReason?: ProviderReason;
     readonly retryable?: boolean;
+    readonly bodyRejected?: boolean;
 }): PrologueError;
 
 kernel/core/error.d.ts :: isPrologueError
@@ -6471,6 +6438,7 @@ export interface PrologueError extends Error {
     readonly safeMessage: string;
     readonly status?: number;
     readonly providerReason?: ProviderReason;
+    readonly bodyRejected?: true;
     readonly retryable?: true;
 }
 
@@ -6606,6 +6574,7 @@ export interface McpAuthPort {
     randomToken(): string;
     sha256Base64Url(text: string): string;
     exchangeToken(input: {
+        readonly previousRef?: ExactRef<"credential">;
         readonly tokenEndpoint: string;
         readonly clientId: string;
         readonly code: string;
@@ -6617,6 +6586,7 @@ export interface McpAuthPort {
         readonly expiresAtMs: number | undefined;
     }>;
     refreshToken(input: {
+        readonly connectionId?: string;
         readonly tokenEndpoint: string;
         readonly clientId: string;
         readonly ref: ExactRef<"credential">;
@@ -6635,6 +6605,7 @@ export type McpAuthState = "none" | "authorizing" | "ready" | "expired";
 mcp/core/auth.d.ts :: McpAuthStore
 export interface McpAuthStore {
     authorize(input: {
+        readonly previousRef?: ExactRef<"credential">;
         readonly request: Omit<AuthorizationRequest, "randomToken" | "sha256Base64Url">;
         readonly tokenEndpoint: string;
         readonly open: (authorizeUrl: string) => void | Promise<void>;
@@ -6642,6 +6613,7 @@ export interface McpAuthStore {
     }): Promise<McpAuthHolding>;
     get(connectionId: string): McpAuthHolding | undefined;
     refresh(input: {
+        readonly ref?: ExactRef<"credential">;
         readonly connectionId: string;
         readonly tokenEndpoint: string;
         readonly clientId: string;
@@ -6683,7 +6655,7 @@ export interface McpConnectionInput {
 }
 
 mcp/core/connection.d.ts :: McpHandshake
-export type McpHandshake = (connection: McpConnection) => Promise<{
+export type McpHandshake = (connection: McpConnection, signal?: AbortSignal) => Promise<{
     readonly protocolMajor: number;
     readonly tools: readonly McpToolSpec[];
     readonly resources: readonly string[];
@@ -6695,7 +6667,7 @@ mcp/core/connection.d.ts :: McpHealth
 export type McpHealth = "connected" | "disconnected" | "unavailable" | "not-reattached";
 
 mcp/core/connection.d.ts :: McpListName
-export type McpListName = "resources" | "prompts";
+export type McpListName = "tools" | "resources" | "prompts";
 
 mcp/core/connection.d.ts :: McpRegistry
 export interface McpRegistry {
@@ -6703,7 +6675,7 @@ export interface McpRegistry {
     remove(ref: ExactRef<"mcp-connection">): void;
     setEnabled(ref: ExactRef<"mcp-connection">, enabled: boolean): McpConnection;
     list(): readonly McpConnection[];
-    connect(ref: ExactRef<"mcp-connection">, handshake: McpHandshake): Promise<McpSnapshot>;
+    connect(ref: ExactRef<"mcp-connection">, handshake: McpHandshake, signal?: AbortSignal): Promise<McpSnapshot>;
     disconnect(ref: ExactRef<"mcp-connection">): void;
     snapshotOf(ref: ExactRef<"mcp-connection">): McpSnapshot;
 }
@@ -6849,6 +6821,8 @@ mcp/core/lifecycle.d.ts :: McpLiveSession
 export interface McpLiveSession {
     request(build: (id: number) => JsonRpcRequest, control?: McpRequestControl): Promise<Readonly<Record<string, unknown>>>;
     close(): Promise<void>;
+    readonly maxListPages?: number;
+    readonly toolsTruncated?: boolean;
     readonly tools: readonly McpToolSpec[];
     readonly capabilities: McpCapabilities;
     readonly serverName: string;
@@ -7030,7 +7004,10 @@ mcp/plugin/http.d.ts :: HttpServerSpec
 export interface HttpServerSpec {
     readonly endpoint: string;
     readonly credentialRef?: ExactRef<"credential">;
+    readonly credentialHeader?: string;
     readonly requestTimeoutMs?: number;
+    readonly connectTimeoutMs?: number;
+    readonly idleTimeoutMs?: number;
     readonly trustReadOnlyHint?: boolean;
     readonly maxListPages?: number;
     readonly guard?: McpRequestGuard;
@@ -7047,8 +7024,11 @@ export interface McpHttpPort {
         readonly credentialRef?: ExactRef<"credential">;
         readonly body: Uint8Array;
         readonly timeoutMs: number;
+        readonly connectTimeoutMs?: number;
         readonly idleTimeoutMs?: number;
-        readonly authScheme: "bearer" | "none";
+        readonly authScheme: "bearer" | "none" | {
+            readonly mcpHeader: string;
+        };
         readonly extraHeaders?: Readonly<Record<string, string>>;
         readonly method?: "POST" | "DELETE";
     }): Promise<{
@@ -7077,6 +7057,7 @@ export interface McpHttpSession {
     request(build: (id: number) => JsonRpcRequest, control?: McpRequestControl): Promise<Readonly<Record<string, unknown>>>;
     close(): Promise<void>;
     readonly tools: readonly McpToolSpec[];
+    readonly toolsTruncated?: boolean;
     readonly serverName: string;
     readonly capabilities: McpCapabilities;
     readonly maxListPages: number;
@@ -7091,38 +7072,6 @@ export declare function openMcpHttp(input: {
     readonly signal?: AbortSignal;
     readonly onInvalidated?: () => void;
 }): Promise<McpHttpSession>;
-
-mcp/plugin/oauth-node.d.ts :: createNodeMcpAuthPort
-export declare function createNodeMcpAuthPort(credentials: McpOAuthCredentialPort, now: () => number, options?: NodeMcpAuthOptions): McpAuthPort;
-
-mcp/plugin/oauth-node.d.ts :: McpOAuthCredentialPort
-export interface McpOAuthCredentialPort {
-    writeCredential(input: {
-        readonly label: string;
-        readonly secret: {
-            plaintext: Uint8Array;
-        };
-    }): Promise<{
-        readonly ref: ExactRef<"credential">;
-        readonly version: number;
-    }>;
-    replaceCredential(input: {
-        readonly ref: ExactRef<"credential">;
-        readonly secret: {
-            plaintext: Uint8Array;
-        };
-        readonly expectedVersion?: number;
-    }): Promise<{
-        readonly ref: ExactRef<"credential">;
-        readonly version: number;
-    }>;
-    deleteCredential(input: {
-        readonly ref: ExactRef<"credential">;
-    }): Promise<{
-        readonly ref: ExactRef<"credential">;
-        readonly destroyed: true;
-    }>;
-}
 
 mcp/plugin/oauth-node.d.ts :: NodeMcpAuthOptions
 export interface NodeMcpAuthOptions {
@@ -7166,7 +7115,7 @@ DEFAULT_MCP_REQUEST_TIMEOUT_MS = 30000
 mcp/plugin/stdio.d.ts :: McpProcessPort
 export interface McpProcessPort {
     openInteractive(request: {
-        readonly rootRef: ExactRef<"authorized-root">;
+        readonly rootRef: ExactRef<"authorized-root"> | null;
         readonly executable: string;
         readonly argv: readonly string[];
         readonly cwd: string;
@@ -7201,6 +7150,7 @@ export interface McpStdioSession {
     request(build: (id: number) => JsonRpcRequest, control?: McpRequestControl): Promise<Readonly<Record<string, unknown>>>;
     close(): Promise<void>;
     readonly tools: readonly McpToolSpec[];
+    readonly toolsTruncated?: boolean;
     readonly serverName: string;
     readonly capabilities: McpCapabilities;
     readonly maxListPages: number;
@@ -7213,7 +7163,9 @@ export declare function openMcpStdio(input: {
     readonly spec: StdioServerSpec;
     readonly clientName: string;
     readonly now: () => Promise<number>;
-    readonly onElicit?: (request: ElicitRequest) => Promise<ElicitReply>;
+    readonly onElicit?: (request: ElicitRequest, call: {
+        readonly signal: AbortSignal;
+    }) => Promise<ElicitReply>;
     readonly signal?: AbortSignal;
     readonly onClosed?: () => void;
 }): Promise<McpStdioSession>;
@@ -7229,7 +7181,7 @@ export declare function stdioHandshake(input: {
 
 mcp/plugin/stdio.d.ts :: StdioServerSpec
 export interface StdioServerSpec {
-    readonly rootRef: ExactRef<"authorized-root">;
+    readonly rootRef?: ExactRef<"authorized-root">;
     readonly executable: string;
     readonly argv?: readonly string[];
     readonly cwd?: string;
@@ -7248,6 +7200,9 @@ export interface StdioServerSpec {
 
 memory/core/access.d.ts :: createLocalMemoryAuthority
 export declare function createLocalMemoryAuthority(defaultContext?: MemoryCallerContext): MemoryAuthority;
+
+memory/core/access.d.ts :: freezeMemoryFacts
+export declare function freezeMemoryFacts(value: MemoryCallerContext["facts"], limits?: Partial<MemoryContentLimits> | null): MemoryCallerContext["facts"];
 
 memory/core/access.d.ts :: LOCAL_MEMORY_CONSUMER
 LOCAL_MEMORY_CONSUMER = "local-user"
@@ -7312,10 +7267,7 @@ export interface MemoryCallerContext {
     readonly purpose: "management" | "task";
     readonly sessionRef?: ExactRef<"session">;
     readonly facts?: Readonly<{
-        plugins?: readonly string[];
-        objectKinds?: readonly string[];
-        objects?: readonly MemoryObjectRef[];
-        goals?: readonly string[];
+        tags?: Readonly<Record<string, readonly string[]>>;
     }>;
 }
 
@@ -7474,9 +7426,7 @@ export interface ExportedMemory {
 }
 
 memory/core/export.d.ts :: ExportedMemoryMeta
-export type ExportedMemoryMeta = Omit<MemoryMeta, "sessionRef" | "appliesWhen"> & {
-    readonly appliesWhen?: Omit<NonNullable<MemoryMeta["appliesWhen"]>, "goals">;
-};
+export type ExportedMemoryMeta = Omit<MemoryMeta, "sessionRef">;
 
 memory/core/export.d.ts :: ExportedMemoryState
 export type ExportedMemoryState = {
@@ -7826,20 +7776,10 @@ export interface RecallResult {
     readonly hits: readonly RecallHit[];
     readonly vectorised: boolean;
     readonly segmentation: "given" | "cjk-bigram";
-    readonly policyVersion?: number;
-    readonly taxonomyVersion?: number;
     readonly cost: MemoryRecallCost;
     readonly stopped: "end" | "algorithm-stop" | "scan-limit" | "candidate-limit" | "item-limit" | "char-limit" | "not-started" | "interrupted";
     readonly errorCode?: string;
 }
-
-memory/core/memory-record.d.ts :: MEMORY_META_LIMITS
-MEMORY_META_LIMITS: Readonly<{
-    maxJsonChars: 4096;
-    maxEvidence: 6;
-    maxListItems: 20;
-    maxShortText: 200;
-}>
 
 memory/core/memory-record.d.ts :: MEMORY_ROW_SHAPE
 MEMORY_ROW_SHAPE = 2
@@ -7963,10 +7903,7 @@ export interface MemoryMeta {
     readonly source?: string;
     readonly basis?: "explicit" | "repeated" | "inferred";
     readonly appliesWhen?: {
-        readonly plugins?: readonly string[];
-        readonly objectKinds?: readonly string[];
-        readonly objects?: readonly MemoryObjectRef[];
-        readonly goals?: readonly string[];
+        readonly tags?: Readonly<Record<string, readonly string[]>>;
         readonly task?: string;
         readonly fromMs?: number;
         readonly untilMs?: number;
@@ -7992,13 +7929,6 @@ export interface MemoryMutationOptions {
     readonly operationId: string;
     readonly note?: string;
     readonly signal?: AbortSignal;
-}
-
-memory/core/memory-record.d.ts :: MemoryObjectRef
-export interface MemoryObjectRef {
-    readonly plugin: string;
-    readonly kind: string;
-    readonly id: string;
 }
 
 memory/core/memory-record.d.ts :: MemoryPurgeOptions
@@ -8058,6 +7988,7 @@ export interface MemoryRevision {
 
 memory/core/memory-record.d.ts :: MemoryRowStore
 export interface MemoryRowStore {
+    readonly scopeDecisions?: MemoryScopeDecisions;
     assertReadable?(): void;
     readonly observations?: import("../../runtime/core/index.js").RegistryStore<unknown>["observations"];
     readonly scanIdentities?: import("../../runtime/core/index.js").RegistryStore<unknown>["scanIdentities"];
@@ -8065,7 +7996,7 @@ export interface MemoryRowStore {
     identity?(scope: {
         readonly kind: "owner";
         readonly id: string;
-    }, id: string, version: number): Promise<{
+    }, id: string): Promise<{
         readonly at: number;
         readonly tombstoned: boolean;
     } | undefined>;
@@ -8077,6 +8008,7 @@ export interface MemoryRowStore {
         readonly cursor?: string;
         readonly signal?: AbortSignal;
     }): Promise<{
+        readonly damaged?: readonly string[];
         readonly observation?: import("../../runtime/core/index.js").RegistryObservation<unknown>;
         readonly rows: readonly MemoryStoredRow[];
         readonly cursor?: string;
@@ -8097,7 +8029,6 @@ export interface MemoryRowStore {
             readonly id: string;
         };
         readonly id: string;
-        readonly version: number;
         readonly shape: number;
         readonly value: StoredMemory;
         readonly expectedAt: number;
@@ -8112,7 +8043,6 @@ export interface MemoryRowStore {
             readonly id: string;
         };
         readonly id: string;
-        readonly version: number;
         readonly shape: number;
         readonly value: StoredMemory;
         readonly expectedAt: number;
@@ -8125,7 +8055,7 @@ export interface MemoryRowStore {
     read?(scope: {
         readonly kind: "owner";
         readonly id: string;
-    }, id: string, version: number, options?: {
+    }, id: string, options?: {
         readonly signal?: AbortSignal;
     }): Promise<{
         readonly row: MemoryStoredRow | undefined;
@@ -8137,7 +8067,7 @@ export interface MemoryRowStore {
     get(scope: {
         readonly kind: "owner";
         readonly id: string;
-    }, id: string, version: number): Promise<MemoryStoredRow | undefined>;
+    }, id: string): Promise<MemoryStoredRow | undefined>;
     list(scope: {
         readonly kind: "owner";
         readonly id: string;
@@ -8145,7 +8075,7 @@ export interface MemoryRowStore {
     purge(scope: {
         readonly kind: "owner";
         readonly id: string;
-    }, id: string, version: number, options: {
+    }, id: string, options: {
         readonly retainIdentity: true;
         readonly expectedAt: number;
         readonly signal?: AbortSignal;
@@ -8155,6 +8085,21 @@ export interface MemoryRowStore {
 
 memory/core/memory-record.d.ts :: MemoryScope
 export type MemoryScope = "user" | "app" | "character" | "session" | "project";
+
+memory/core/memory-record.d.ts :: MemoryScopeDecisions
+export interface MemoryScopeDecisions {
+    get(scope: string, operation: string): Promise<{
+        readonly fingerprint: string;
+        readonly value: ScopeSelection;
+    } | undefined>;
+    record(scope: string, operation: string, fingerprint: string, value: ScopeSelection, guard: {
+        beforeDispatch(): void;
+        readonly stopWaiting?: AbortSignal;
+    }): Promise<{
+        readonly value: ScopeSelection;
+        readonly replayed: boolean;
+    }>;
+}
 
 memory/core/memory-record.d.ts :: MemoryStatus
 export type MemoryStatus = "candidate" | "active" | "disabled";
@@ -8166,6 +8111,12 @@ export interface MemoryStoredRow {
     readonly shape: number;
     readonly at: number;
 }
+
+memory/core/memory-record.d.ts :: ScopeSelection
+export type ScopeSelection = readonly {
+    readonly ref: ExactRef<"memory">;
+    readonly version: number;
+}[];
 
 memory/core/memory-record.d.ts :: StoredMemory
 export interface StoredMemory {
@@ -8258,6 +8209,7 @@ export interface MemoryStandaloneBinding {
 
 memory/core/memory.d.ts :: MemoryStore
 export interface MemoryStore {
+    readonly contentLimits?: MemoryContentLimits;
     page(query: MemoryPageQuery): Promise<MemoryPage>;
     preview(input: MemoryPreviewInput): Promise<MemoryBatchPreview>;
     mutateBatch(input: {
@@ -8290,7 +8242,7 @@ export interface MemoryStore {
     removeScope(input: {
         readonly scope: MemoryScope;
         readonly owner: string;
-        readonly fingerprint: string;
+        readonly fingerprint?: string;
         readonly operationId: string;
         readonly signal?: AbortSignal;
     }): Promise<readonly ExactRef<"memory">[]>;
@@ -8385,7 +8337,6 @@ export interface MemoryPolicyBudgets {
 
 memory/core/policy.d.ts :: MemoryPolicyConfig
 export interface MemoryPolicyConfig {
-    readonly version: number;
     readonly keyDomains?: readonly string[];
     readonly formation?: Partial<MemoryFormationLimits>;
     readonly taxonomy: MemoryTaxonomy;
@@ -8469,7 +8420,6 @@ export type MemoryRetentionMode = "session" | "expiry" | "persistent";
 
 memory/core/policy.d.ts :: MemoryTaxonomy
 export interface MemoryTaxonomy {
-    readonly version: number;
     readonly scenes: Omit<MemoryCategory, "default"> & {
         readonly default?: readonly string[];
     };
@@ -8598,7 +8548,9 @@ model/core/adapter.d.ts :: ALL_KNOBS
 ALL_KNOBS: readonly ModelKnob[]
 
 model/core/adapter.d.ts :: createAdapterRegistry
-export declare function createAdapterRegistry(adapters: readonly ProtocolAdapter[]): SelectAdapter;
+export declare function createAdapterRegistry<T extends {
+    readonly protocol: string;
+}>(adapters: readonly T[], kind?: string): (protocol: string) => T;
 
 model/core/adapter.d.ts :: ModelKnob
 export type ModelKnob = "temperature" | "maxOutputTokens" | "toolChoice" | "parallelToolCalls" | "structuredOutput" | "thinking" | "reasoningEffort" | "reasoningReplay" | "reasoningSummary" | "compactThresholdTokens" | "includeUsage";
@@ -9656,7 +9608,7 @@ export type WireMessage = Readonly<{
 
 model/core/typesafe-surface.d.ts :: TypeSafeInput
 export interface TypeSafeInput extends TypeSafeRequest {
-    readonly protocol: "typesafe";
+    readonly protocol: string;
     readonly endpoint: string;
     readonly credentialRef?: ExactRef<"credential">;
     readonly auth?: "none";
@@ -9667,6 +9619,13 @@ export interface TypeSafeInput extends TypeSafeRequest {
 model/core/typesafe-surface.d.ts :: TypeSafeSurface
 export interface TypeSafeSurface {
     evaluate(input: TypeSafeInput): Promise<TypeSafeOutcome>;
+}
+
+model/core/typesafe.d.ts :: TypeSafeAdapter
+export interface TypeSafeAdapter {
+    readonly protocol: string;
+    buildBody(input: TypeSafeRequest): Uint8Array;
+    readOutcome(body: string, reportUsage?: (receipt: import("./usage.js").UsageReceipt) => void): TypeSafeOutcome;
 }
 
 model/core/typesafe.d.ts :: TypeSafeOutcome
@@ -9796,6 +9755,9 @@ export declare function isSupportedProtocol(protocol: string): boolean;
 
 model/plugin/registry.d.ts :: listBuiltInProtocols
 export declare function listBuiltInProtocols(): readonly ProtocolCapabilities[];
+
+node.d.ts :: createNodeMcpAuthPort
+export declare function createNodeMcpAuthPort(host: NodeHost, now: () => number, options?: NodeMcpAuthOptions): McpAuthPort;
 
 observability/core/audit.d.ts :: AuditEntry
 export interface AuditEntry {
@@ -10134,20 +10096,18 @@ export interface BackgroundRegistry {
         readonly ids: readonly string[];
         readonly until: "exit" | "output";
         readonly match?: RegExp;
+        readonly maxWaitOutputChars?: number;
+        readonly stderrCursors?: Readonly<Record<string, number>>;
+        readonly stderrCursor?: number;
         readonly cursors?: Readonly<Record<string, number>>;
         readonly cursor?: number;
         readonly timeoutMs: number;
         readonly signal?: AbortSignal;
     }): Promise<BackgroundWaitOutcome>;
-    peek(id: string, cursor: number, match?: RegExp, errCursor?: number, signal?: AbortSignal): Promise<{
-        readonly text: string;
-        readonly cursor: number;
-        readonly matched?: string;
-        readonly errCursor?: number;
-    } | undefined>;
+    peek(id: string, cursor: number, match?: RegExp, stderrCursor?: number, signal?: AbortSignal): Promise<CommandObservation | undefined>;
     stop(id: string): Promise<boolean>;
     subscribe(listener: (event: BackgroundEvent) => void): () => void;
-    hydrate(nowMs: number): Promise<void>;
+    hydrate(nowMs: number, onUnreadable?: () => void): Promise<void>;
     close(nowMs: number): readonly string[];
     flush(): Promise<void>;
 }
@@ -10171,15 +10131,25 @@ orchestration/core/background.d.ts :: BackgroundWaitOutcome
 export interface BackgroundWaitOutcome {
     readonly changed: readonly {
         readonly task: BackgroundTask;
-        readonly output?: {
-            readonly text: string;
-            readonly cursor: number;
-            readonly matched?: string;
-            readonly errCursor?: number;
-        };
+        readonly output?: CommandObservation;
     }[];
     readonly timedOut: boolean;
     readonly interrupted: boolean;
+}
+
+orchestration/core/background.d.ts :: CommandObservation
+export type CommandObservation = CommandProgress & {
+    readonly text: string;
+    readonly matched?: string;
+};
+
+orchestration/core/background.d.ts :: CommandProgress
+export interface CommandProgress {
+    readonly cursor: number;
+    readonly stderrCursor: number;
+    readonly done: boolean;
+    readonly droppedBytes?: number;
+    readonly stderrDroppedBytes?: number;
 }
 
 orchestration/core/background.d.ts :: DEFAULT_BACKGROUND_LIMITS
@@ -10326,11 +10296,7 @@ export interface CheckProgress {
 orchestration/core/external-checks.d.ts :: CheckRequest
 export interface CheckRequest {
     readonly check: ExternalCheck;
-    readonly scope: {
-        readonly board: string;
-        readonly node: string;
-        readonly generation: number;
-    };
+    readonly scope: WaitArrangement["scope"];
     readonly wait: {
         readonly ref: ExactRef<"wait">;
         readonly checkGeneration: number;
@@ -10348,10 +10314,9 @@ export interface CheckSchedule {
 
 orchestration/core/external-checks.d.ts :: ConditionCheckers
 export interface ConditionCheckers {
-    describe(id: string, version: string): CheckerDescriptor | undefined;
+    describe(id: string): CheckerDescriptor | undefined;
     list?(): readonly {
         readonly id: string;
-        readonly version: string;
     }[];
     check(request: CheckRequest, signal: AbortSignal): Promise<CheckerResult>;
 }
@@ -10363,7 +10328,6 @@ orchestration/core/external-checks.d.ts :: ExternalCheck
 export interface ExternalCheck {
     readonly checker: {
         readonly id: string;
-        readonly version: string;
     };
     readonly params: JsonValue;
     readonly source?: {
@@ -10478,7 +10442,7 @@ export interface RunQueue {
     settleStarts(): Promise<void>;
     detachTimers(): void;
     claim(): BackgroundClaim;
-    hydrate(): Promise<void>;
+    hydrate(onUnreadable?: () => void): Promise<void>;
 }
 
 orchestration/core/schedule.d.ts :: DEFAULT_SCHEDULE_LIMITS
@@ -10645,6 +10609,10 @@ export interface SubagentHandle {
     readonly session: ExactRef<"session">;
     readonly run: ExactRef<"run">;
     readonly character?: ExactRef<"character">;
+    readonly packRole?: Readonly<{
+        packId: string;
+        role: string;
+    }>;
     readonly workspace?: SubagentWorkspaceBinding;
     readonly tools?: readonly string[];
     readonly root?: ExactRef<"authorized-root">;
@@ -10729,7 +10697,7 @@ orchestration/core/taskboard-contract.d.ts :: AttemptState
 export type AttemptState = "dispatching" | "running" | "settled" | "refused" | "needs-reconciliation";
 
 orchestration/core/taskboard-contract.d.ts :: BOARD_KEY_CHARS
-BOARD_KEY_CHARS = 200
+BOARD_KEY_CHARS: number
 
 orchestration/core/taskboard-contract.d.ts :: BoardAssignee
 export type BoardAssignee = ExactRef<"character"> | ExactRef<"session"> | HumanPrincipal;
@@ -10858,7 +10826,7 @@ export interface HumanPrincipal {
 }
 
 orchestration/core/taskboard-contract.d.ts :: MAX_BOARD_INPUT_REFS
-MAX_BOARD_INPUT_REFS = 8
+MAX_BOARD_INPUT_REFS: number
 
 orchestration/core/taskboard-contract.d.ts :: NodeAttempt
 export interface NodeAttempt {
@@ -11125,6 +11093,7 @@ orchestration/core/waits.d.ts :: ConditionObservation
 export interface ConditionObservation {
     readonly status: ObservationStatus;
     readonly atMs: number;
+    readonly output?: CommandProgress;
     readonly fact?: "command-output" | "command-exit" | "command-interrupted" | "node-needs-reconciliation";
     readonly factAtMs?: number;
     readonly source?: {
@@ -11141,7 +11110,7 @@ orchestration/core/waits.d.ts :: DEFAULT_WAIT_LIMITS
 DEFAULT_WAIT_LIMITS: WaitLimits
 
 orchestration/core/waits.d.ts :: HeldWait
-export interface HeldWait extends WaitArrangement {
+export interface HeldWait extends WaitSettings {
     readonly ref: ExactRef<"wait">;
     readonly session: ExactRef<"session">;
     readonly run?: ExactRef<"run">;
@@ -11164,20 +11133,31 @@ export interface HeldWait extends WaitArrangement {
 orchestration/core/waits.d.ts :: ObservationStatus
 export type ObservationStatus = "pending" | "satisfied" | "failed" | "unknown";
 
+orchestration/core/waits.d.ts :: SessionWaitScope
+interface SessionWaitScope {
+    readonly kind: "session";
+    readonly session: ExactRef<"session">;
+}
+
+orchestration/core/waits.d.ts :: StepWaitScope
+interface StepWaitScope extends BoardScope {
+    readonly kind: "board-step";
+    readonly board: string;
+}
+
 orchestration/core/waits.d.ts :: WaitArrangement
-export interface WaitArrangement {
-    readonly scope: {
-        readonly board: string;
-    } & BoardScope;
-    readonly on: readonly WaitCondition[];
-    readonly mode: "all" | "any";
-    readonly until: "success" | "settled";
+export type WaitArrangement = WaitSettings & ({
+    readonly scope: StepWaitScope;
     readonly onFailure: "block" | "continue";
     readonly onEarlyContinue: "keep" | "cancel";
-    readonly deadlineMs?: number;
     readonly autoContinue: boolean;
-    readonly afterwards?: "continue" | "end-step";
-}
+} | {
+    readonly scope: SessionWaitScope;
+    readonly onFailure?: never;
+    readonly onEarlyContinue?: never;
+    readonly autoContinue?: false;
+    readonly afterwards?: never;
+});
 
 orchestration/core/waits.d.ts :: WaitCondition
 export type WaitCondition = {
@@ -11196,7 +11176,7 @@ export type WaitCondition = {
     readonly until: "exit" | "output";
     readonly match?: string;
     readonly cursor?: number;
-    readonly errCursor?: number;
+    readonly stderrCursor?: number;
 } | {
     readonly kind: "pending";
     readonly pending: {
@@ -11255,8 +11235,22 @@ export interface WaitRegistry {
         readonly dueAtMs?: number;
     }): Promise<void>;
     subscribe(listener: (event: WaitEvent) => void): () => void;
-    hydrate(): Promise<void>;
+    hydrate(onUnreadable?: () => void, missingBoards?: ReadonlySet<string>): Promise<void>;
+    unreadable?(id: string): boolean;
     close(): void;
+}
+
+orchestration/core/waits.d.ts :: WaitSettings
+interface WaitSettings {
+    readonly scope: StepWaitScope | SessionWaitScope;
+    readonly on: readonly WaitCondition[];
+    readonly mode: "all" | "any";
+    readonly until: "success" | "settled";
+    readonly onFailure?: "block" | "continue";
+    readonly onEarlyContinue?: "keep" | "cancel";
+    readonly deadlineMs?: number;
+    readonly autoContinue?: boolean;
+    readonly afterwards?: "continue" | "end-step";
 }
 
 orchestration/core/waits.d.ts :: WaitState
@@ -11299,7 +11293,7 @@ export interface InstallRequest {
 }
 
 plugin/core/install.d.ts :: InstallState
-export type InstallState = "installed" | "enabled" | "disabled" | "uninstalled";
+export type InstallState = "installed" | "enabled" | "disabled" | "withdrawal-pending" | "uninstalled";
 
 plugin/core/install.d.ts :: PluginInstaller
 export interface PluginInstaller {
@@ -11747,15 +11741,39 @@ export declare function createSeededRandom(seed: number): RandomSource;
 runtime/core/random.d.ts :: createSystemRandom
 export declare function createSystemRandom(): RandomSource;
 
+runtime/core/registry-store.d.ts :: registryIdentity
+declare function registryIdentity(record: StorageRecord): {
+    valid: true;
+    cleared: true;
+    scope?: never;
+    id?: never;
+    shape?: never;
+    state?: never;
+    at?: never;
+    tombstoned?: never;
+} | {
+    valid: false;
+    cleared?: never;
+    scope?: never;
+    id?: never;
+    shape?: never;
+    state?: never;
+    at?: never;
+    tombstoned?: never;
+} | {
+    valid: true;
+    cleared: false;
+    scope: string;
+    id: string;
+    shape: number;
+    state: RegistryRowState;
+    at: number;
+    tombstoned: false;
+};
+
 runtime/core/registry-store.d.ts :: RegistryObservation
 export interface RegistryObservation<T> {
     readonly rows: readonly RegistryRow<T>[];
-    readonly authenticated?: readonly {
-        readonly id: string;
-        readonly at: number;
-        readonly proof?: object;
-        readonly row?: RegistryRow<T>;
-    }[];
     readonly ids: readonly string[];
     readonly cost: Pick<RegistryScanCost, "metadataReads" | "bodyReads">;
     refresh(ids: readonly string[]): Promise<RegistryObservation<T>>;
@@ -11765,7 +11783,6 @@ runtime/core/registry-store.d.ts :: RegistryRow
 export interface RegistryRow<T> {
     readonly id: string;
     readonly at: number;
-    readonly version: number;
     readonly state: RegistryRowState;
     readonly shape: number;
     readonly value: T;
@@ -11812,12 +11829,11 @@ runtime/core/registry-store.d.ts :: RegistryStore
 export interface RegistryStore<T> {
     assertReadable?(): void;
     observations?(scope: RegistryScope): {
-        list(reuse?: ReadonlyMap<string, object>): Promise<readonly RegistryObservation<T>[]>;
+        list(): Promise<readonly RegistryObservation<T>[]>;
     };
     put(input: {
         readonly scope: RegistryScope;
         readonly id: string;
-        readonly version: number;
         readonly shape: number;
         readonly value: T;
         readonly expectedAt?: number;
@@ -11828,7 +11844,6 @@ export interface RegistryStore<T> {
     putBatch(rows: readonly {
         readonly scope: RegistryScope;
         readonly id: string;
-        readonly version: number;
         readonly shape: number;
         readonly value: T;
         readonly expectedAt: number;
@@ -11836,20 +11851,22 @@ export interface RegistryStore<T> {
         readonly signal?: AbortSignal;
         readonly beforeCommit?: () => Promise<void | (() => void)>;
     }): Promise<readonly RegistryWriteReceipt[]>;
-    get(scope: RegistryScope, id: string, version: number): Promise<RegistryRow<T> | undefined>;
-    identity(scope: RegistryScope, id: string, version: number): Promise<{
+    get(scope: RegistryScope, id: string): Promise<RegistryRow<T> | undefined>;
+    identity(scope: RegistryScope, id: string): Promise<{
         readonly at: number;
         readonly tombstoned: boolean;
     } | undefined>;
     inspectIdentity: RegistryStore<T>["identity"];
-    read(scope: RegistryScope, id: string, version: number, options?: {
+    read(scope: RegistryScope, id: string, options?: {
         readonly signal?: AbortSignal;
     }): Promise<{
         readonly row: RegistryRow<T> | undefined;
         readonly cost: Pick<RegistryScanCost, "metadataReads" | "bodyReads">;
     }>;
     list(scope: RegistryScope, options?: {
-        readonly onUnreadable?: (rowId: string | undefined, recordId: string) => void;
+        readonly followUpdatedRow?: boolean;
+        readonly reportAllRejected?: boolean;
+        readonly onUnreadable?: (rowId: string | undefined, recordId: string, at: number | "damaged") => void;
     }): Promise<readonly RegistryRow<T>[]>;
     scan(scope: RegistryScope, query: {
         readonly limit: number;
@@ -11865,6 +11882,7 @@ export interface RegistryStore<T> {
         readonly limit: number;
         readonly cursor?: string;
         readonly signal?: AbortSignal;
+        readonly inspect?: (identity: ReturnType<typeof registryIdentity>) => Promise<void>;
     }): Promise<{
         readonly records: readonly ({
             readonly valid: false;
@@ -11876,7 +11894,6 @@ export interface RegistryStore<T> {
             readonly cleared: false;
             readonly scope: string;
             readonly id: string;
-            readonly version: number;
             readonly shape: number;
             readonly at: number;
             readonly state: RegistryRowState;
@@ -11884,10 +11901,11 @@ export interface RegistryStore<T> {
         })[];
         readonly exhausted: boolean;
         readonly cursor?: string;
-        verify(): Promise<void>;
     }>;
-    retire(scope: RegistryScope, id: string, version: number): Promise<void>;
-    purge(scope: RegistryScope, id: string, version: number, options?: {
+    retire(scope: RegistryScope, id: string): Promise<void>;
+    purge(scope: RegistryScope, id: string, options?: {
+        readonly unreadableAt?: number | "damaged";
+        readonly isReadable?: (value: unknown) => boolean;
         readonly retainIdentity?: boolean;
         readonly expectedAt?: number;
         readonly signal?: AbortSignal;
@@ -11906,7 +11924,6 @@ export interface RegistryStore<T> {
 runtime/core/registry-store.d.ts :: RegistryWriteReceipt
 export interface RegistryWriteReceipt {
     readonly id: string;
-    readonly version: number;
     readonly at: number;
 }
 
@@ -11924,6 +11941,7 @@ export interface StorageWriteContext {
 
 runtime/core/scope.d.ts :: StorageWriteEntry
 export interface StorageWriteEntry {
+    readonly batchAction?: StorageCommitInput["batchAction"];
     readonly kind: StorageKind;
     readonly id: string;
 }
@@ -11984,25 +12002,6 @@ export type SlotName = (typeof SLOT_NAMES)[number];
 runtime/core/slots.d.ts :: SlotState
 export type SlotState = "ready" | "disabled" | "unavailable";
 
-scenario-pack/core/pack.d.ts :: createPackRegistry
-export declare function createPackRegistry(deps: PackDeps): PackRegistry;
-
-scenario-pack/core/pack.d.ts :: InstalledPack
-export interface InstalledPack {
-    readonly id: string;
-    readonly state: PackState;
-    readonly tools: readonly string[];
-    readonly unavailable: readonly string[];
-    readonly why: string | undefined;
-}
-
-scenario-pack/core/pack.d.ts :: PackDeps
-export interface PackDeps {
-    readonly catalog: ToolCatalog;
-    readonly hostCapabilities: () => readonly string[];
-    readonly executors: () => readonly string[];
-}
-
 scenario-pack/core/pack.d.ts :: PackMemory
 export interface PackMemory {
     readonly scope: MemoryScope;
@@ -12014,38 +12013,11 @@ export interface PackNeeds {
     readonly hostCapabilities: readonly string[];
 }
 
-scenario-pack/core/pack.d.ts :: PackRegistry
-export interface PackRegistry {
-    prepare(pack: ScenarioPack): InstalledPack;
-    enable(id: string): InstalledPack;
-    disable(id: string): InstalledPack;
-    uninstall(id: string): InstalledPack;
-    get(id: string): InstalledPack | undefined;
-    list(): readonly InstalledPack[];
-    roster(): readonly RosterSlot[];
-    planning(): PlanningProfile | undefined;
-    packConfig(): Readonly<Record<string, Readonly<Record<string, unknown>>>>;
-}
-
-scenario-pack/core/pack.d.ts :: PackState
-export type PackState = "prepared" | "enabled" | "disabled" | "uninstalled";
-
-scenario-pack/core/pack.d.ts :: PackTool
-export type PackTool = ContributedTool;
-
 scenario-pack/core/pack.d.ts :: PlanningProfile
 export interface PlanningProfile {
     readonly plannedBy?: string;
     readonly planFirst?: boolean;
 }
-
-scenario-pack/core/pack.d.ts :: resolvePackConfig
-export declare function resolvePackConfig(input: {
-    readonly moduleDefault: Readonly<Record<string, unknown>>;
-    readonly pack?: Readonly<Record<string, unknown>>;
-    readonly app?: Readonly<Record<string, unknown>>;
-    readonly floor?: Readonly<Record<string, unknown>>;
-}): Readonly<Record<string, unknown>>;
 
 scenario-pack/core/pack.d.ts :: RosterSlot
 export interface RosterSlot {
@@ -12066,7 +12038,6 @@ export interface ScenarioPack {
     readonly roster?: readonly RosterSlot[];
     readonly planning?: PlanningProfile;
     readonly config?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
-    readonly tools?: readonly PackTool[];
     readonly skills?: readonly string[];
     readonly rules?: readonly {
         readonly effect: "deny" | "ask";
@@ -12078,14 +12049,10 @@ export interface ScenarioPack {
 scenario-pack/core/pack.d.ts :: validatePack
 export declare function validatePack(pack: ScenarioPack): void;
 
-scenario-pack/core/session-bindings.d.ts :: PackParameterBranches
-export type PackParameterBranches = (tool: string) => Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>> | undefined;
-
 scenario-pack/core/session-bindings.d.ts :: PackResolution
 export interface PackResolution {
     readonly pack: ScenarioPack;
-    readonly executors?: Readonly<Record<string, ToolRunner>>;
-    readonly parameterBranches?: PackParameterBranches;
+    readonly tools?: readonly DynamicTool[];
 }
 
 scenario-pack/core/session-bindings.d.ts :: PackResolver
@@ -12099,12 +12066,12 @@ export interface PackRoster {
     readonly missingSkills: ReadonlyMap<string, readonly string[]>;
 }
 
-scenario-pack/plugin/official.d.ts :: CODING_EXECUTORS
-CODING_EXECUTORS: {
-    readonly git: "coding.git-probe";
-    readonly symbols: "coding.symbol-index";
-    readonly notebook: "coding.notebook-edit";
-    readonly formatter: "coding.formatter";
+scenario-pack/plugin/official.d.ts :: CODING_TOOLS
+CODING_TOOLS: {
+    readonly git: ToolRegistration;
+    readonly symbols: ToolRegistration;
+    readonly notebook: ToolRegistration;
+    readonly formatter: ToolRegistration;
 }
 
 scenario-pack/plugin/official.d.ts :: OFFICIAL_CODING_PACK
@@ -12113,9 +12080,9 @@ OFFICIAL_CODING_PACK: ScenarioPack
 scenario-pack/plugin/official.d.ts :: OFFICIAL_RESEARCH_PACK
 OFFICIAL_RESEARCH_PACK: ScenarioPack
 
-scenario-pack/plugin/official.d.ts :: RESEARCH_EXECUTORS
-RESEARCH_EXECUTORS: {
-    readonly extract: "research.page-extract";
+scenario-pack/plugin/official.d.ts :: RESEARCH_TOOLS
+RESEARCH_TOOLS: {
+    readonly extract: ToolRegistration;
 }
 
 session/core/collect-run.d.ts :: collectRun
@@ -12806,7 +12773,10 @@ export interface Session extends SessionInputs {
     metadata(): Promise<SessionMetadata>;
     updateMetadata(patch: SessionMetadataPatch): Promise<SessionMetadata>;
     previewPurge(): Promise<PurgePreview>;
-    purge(preview: PurgePreview): Promise<void>;
+    purge(...args: [
+    ] | [
+        preview: PurgePreview
+    ]): Promise<void>;
     deleteIfEmpty(): Promise<boolean>;
 }
 
@@ -12936,7 +12906,7 @@ export interface SkillRegistry {
         readonly entries: readonly SkillCatalogEntry[];
         readonly fingerprint: string;
     };
-    snapshot(): SkillRegistry;
+    snapshot(ids?: readonly string[]): SkillRegistry;
     read(input: {
         readonly ref: ExactRef<"skill">;
         readonly part: SkillPart;
@@ -13200,6 +13170,7 @@ export declare function createGitSkillFetcher(input: {
 skill/plugin/git.d.ts :: SkillFetchPort
 export interface SkillFetchPort {
     runCommand(request: {
+        readonly checkout?: NonNullable<CommandRequest["checkout"]>;
         readonly rootRef: ExactRef<"authorized-root">;
         readonly executable: string;
         readonly argv: readonly string[];
@@ -13507,6 +13478,7 @@ export interface SourceRegistry {
     search(input: {
         readonly ref: ExactRef<"source">;
         readonly query: string;
+        readonly chunkIds?: readonly string[];
         readonly limit?: number;
         readonly cursor?: string;
     }): SearchResult;
@@ -13556,7 +13528,7 @@ export interface MemoryHostOptions {
 
 testing/api/memory-host.d.ts :: MemoryHostPrepareProbe
 export interface MemoryHostPrepareProbe {
-    authScheme?: string;
+    authScheme?: ReturnType<typeof checkedScheme>;
     toolsInBody?: boolean;
     bodyText?: string;
     bodyBytes?: Uint8Array;
@@ -13597,6 +13569,8 @@ export interface VirtualClock {
 
 testing/api/memory-storage.d.ts :: MemoryStorage
 export declare class MemoryStorage implements HostStorage {
+    private readonly now;
+    constructor(now?: () => number);
     private readonly kinds;
     private readonly cursors;
     private bucket;
@@ -13727,7 +13701,6 @@ export interface ToolRegistration {
     readonly subjectOf?: (args: Readonly<Record<string, unknown>>) => PolicySubject | undefined;
     readonly timeoutMs: number;
     readonly idempotent?: boolean;
-    readonly lockOn?: readonly string[];
     readonly startsEarly?: false;
 }
 
@@ -13887,9 +13860,6 @@ export interface InputQuestionClosed {
     readonly state: "settled" | "expired" | "cancelled";
     readonly about?: import("../../effect-policy/core/index.js").PendingAbout;
 }
-
-tool/core/invoke.d.ts :: intoWaves
-export declare function intoWaves(requests: readonly ToolCallRequest[], lookup: (name: string) => ToolRegistration | undefined): readonly (readonly ToolCallRequest[])[];
 
 tool/core/invoke.d.ts :: ToolAbort
 export interface ToolAbort {
@@ -14413,7 +14383,7 @@ export interface WorkspaceMutator {
     }): Promise<{
         readonly commandId: string;
     }>;
-    backgroundOutput(commandId: string, cursor?: number): Promise<BackgroundOutput>;
+    backgroundOutput(commandId: string, cursor?: number, stderrCursor?: number): Promise<BackgroundOutput>;
     waitBackground(commandId: string): Promise<CommandReceipt>;
     openInteractive(plan: CommandPlan, now: ClockReading, options?: {
         readonly gate?: EffectGate;
@@ -14426,7 +14396,7 @@ export interface WorkspaceMutator {
     }, now: ClockReading, options?: {
         readonly gate?: EffectGate;
     }): Promise<void>;
-    readInteractive(sessionId: string, cursor?: number): Promise<BackgroundOutput>;
+    readInteractive(sessionId: string, cursor?: number, stderrCursor?: number, waitMs?: number): Promise<BackgroundOutput>;
     closeInteractive(sessionId: string): Promise<void>;
     reapBackground(): Promise<readonly string[]>;
     changePath(input: {
@@ -14556,6 +14526,7 @@ export interface WorkspaceMatch {
 
 workspace/core/root.d.ts :: WorkspaceOwner
 export interface WorkspaceOwner extends Workspace {
+    closeWatches(): Promise<void>;
     observedOn(ref: ExactRef<"authorized-root">): ObservationLog;
     reader(ref: ExactRef<"authorized-root">, ignore: IgnoreRules, options?: {
         readonly observe?: boolean;

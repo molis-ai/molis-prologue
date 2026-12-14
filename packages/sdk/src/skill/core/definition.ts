@@ -189,7 +189,7 @@ export interface SkillRegistry {
    * 之后的登记、覆盖、注销和对原对象的修改都碰不到这份。进行中的
    * Run 握的是派出时这一份，不是活的登记表。
    */
-  snapshot(): SkillRegistry;
+  snapshot(ids?: readonly string[]): SkillRegistry;
   /**
    * 读一段：正文，或某一份参考/脚本。
    *
@@ -362,8 +362,14 @@ function registryWith(byId: Map<string, Skill>): SkillRegistry {
       return readSkillPart(input.ref, byId.get(input.ref.id), input.part);
     },
 
-    snapshot(): SkillRegistry {
-      return registryWith(new Map(byId));
+    snapshot(ids?: readonly string[]): SkillRegistry {
+      if (ids === undefined) return registryWith(new Map(byId));
+      const visible = new Map<string, Skill>();
+      for (const id of ids) {
+        const skill = byId.get(id);
+        if (skill) visible.set(id, skill);
+      }
+      return registryWith(visible);
     },
   };
 }

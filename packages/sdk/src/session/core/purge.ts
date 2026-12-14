@@ -1,8 +1,8 @@
 import { CHECKPOINT_KIND } from "./checkpoint.js";
-import { assertStorageSegment, encodeMetadata, type StorageRecord } from "../../host/core/index.js";
-import { createPrologueError, isPrologueError, mintRef } from "../../kernel/core/index.js";
+import { assertStorageSegment, encodeMetadata, listAllOfKind, type StorageRecord } from "../../host/core/index.js";
+import { createPrologueError, isPrologueError, mintRef, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import type { ScopedStorageReader } from "../../runtime/core/index.js";
-import { INPUTS_KIND } from "./input-queue.js";
+import { INPUTS_KIND, inputRowsKind } from "./input-queue.js";
 import { ENTRIES_KIND, readPersisted, SESSION_KIND } from "./records.js";
 import { listSessionRunRecords, purgeSessionRunRecords, readPersistedRun, scanSessionRuns, type SessionRunScan } from "./run-journal.js";
 import type { PurgePreview, SessionDeps } from "./session.js";
@@ -203,9 +203,34 @@ export async function previewSessionPurges(store: ScopedStorageReader, ids: read
 type PurgeDeps = Pick<SessionDeps, "onSessionTransition" | "store" | "handoffPurge" | "lifecycle" | "assertMutable" | "purgeOrchestrationRecords" | "onPurge"
   | "reviewResourcesOf" | "purgeResources">;
 
+/** A direct retry can name any member. Only the root holds the full accepted handoff decision. */
+async function directDecision(deps: PurgeDeps, ref: ExactRef<"session">): Promise<PurgePreview> {
+  const { id, revision } = validateExactRef(ref, "session");
+  if (revision !== 1) throw stale();
+  try {
+    return await previewSessionPurge(deps.store, id, deps.reviewResourcesOf, deps.handoffPurge);
+  } catch (error) {
+    if (!isPrologueError(error) || error.code !== "SESSION_NOT_ACTIVE") throw error;
+  }
+  const accepted = async (member: string) => {
+    const record = await deps.store.get({ kind: SESSION_KIND, id: member });
+    if (!record || record.tombstoned) throw reconcile();
+    return readPurgeDecision(record);
+  };
+  const own = await accepted(id);
+  if (!own.chainRoot) return own.preview;
+  const root = own.chainRoot === id ? own : await accepted(own.chainRoot);
+  const chain = root.preview.handoffChain;
+  if (!chain || chain[0]?.sessionRef.id !== own.chainRoot || root.chainRoot !== own.chainRoot ||
+      !chain.some(member => member.sessionRef.id === id)) throw reconcile();
+  return snapshotPurgePreview({ ...root.preview, sessionRef: own.preview.sessionRef, atVersion: own.preview.atVersion });
+}
+
 /** Session owns the original decision, irreversible barrier, child cleanup and terminal receipt. */
-export async function purgeSession(deps: PurgeDeps, submitted: PurgePreview): Promise<SessionPurgeReceipt> {
-  return (await runPurge(deps, [submitted], false))![0]!;
+export async function purgeSession(deps: PurgeDeps, submitted: PurgePreview | ExactRef<"session">): Promise<SessionPurgeReceipt> {
+  const preview = submitted && "kind" in submitted && !("sessionRef" in submitted)
+    ? await directDecision(deps, submitted) : submitted as PurgePreview;
+  return (await runPurge(deps, [preview], false))![0]!;
 }
 
 /**
@@ -228,6 +253,7 @@ export async function purgeSessionIfEmpty(deps: PurgeDeps, preview: PurgePreview
 async function holdsNothing(store: ScopedStorageReader, record: StorageRecord): Promise<boolean> {
   const held = readPersisted(record);
   if ((held?.runs?.length ?? 0) > 0 || (held?.injected?.length ?? 0) > 0) return false;
+  if ((await store.list({ kind: inputRowsKind(record.id), limit: 1 })).records.length) return false;
   if ((await listSessionRunRecords(store, record.id)).some(one => !one.tombstoned)) return false;
   for (const kind of [ENTRIES_KIND, INPUTS_KIND, CHECKPOINT_KIND]) {
     const child = await store.get({ kind, id: record.id });
@@ -407,10 +433,22 @@ async function cleanSession(deps: PurgeDeps, scan: SessionRunScan, id: string): 
   for (const run of runs.keys()) for (const holder of scan.holders.get(run) ?? []) if (holder !== id) others.add(holder);
   const live = new Set<string>();
   for (const holder of others) if (await stillHolding(deps.store, holder)) live.add(holder);
-  const sharedRun = (run: string) => [...scan.holders.get(run) ?? []].some(holder => live.has(holder));
+  const temporary = deps.lifecycle.ephemeralRuns();
+  const sharedRun = (run: string) => temporary.has(run) || [...scan.holders.get(run) ?? []].some(holder => live.has(holder));
   const revoke = revocable(id, runs, sharedRun, deps.reviewResourcesOf);
   if (revoke.length > 0) await deps.purgeResources?.(revoke, current);
   await purgeSessionRunRecords(deps.store, scan, id, current);
+  const partition = inputRowsKind(id);
+  const items = await listAllOfKind(deps.store, partition, () => {
+    throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "A damaged input row remains in the Session.");
+  });
+  for (const item of items) {
+    const key = { kind: partition, id: item.id };
+    current();
+    if (!item.tombstoned) await deps.store.remove({ ...key, expectedVersion: item.version });
+    current();
+    await deps.store.purge(key);
+  }
   for (const kind of [ENTRIES_KIND, INPUTS_KIND, CHECKPOINT_KIND]) {
     const child = await deps.store.get({ kind, id });
     if (!child) continue;
@@ -431,9 +469,15 @@ async function stillHolding(store: ScopedStorageReader, id: string): Promise<boo
  * Ephemeral state stays with its original Session handle; only its child effects share the existing lane.
  * 持久回执和会话是不是临时的无关：临时会话清掉时同样撤它握着的资源，别的还没清的临时会话（分叉的子会话）也握着的那几跑留下。
  */
-export async function purgeEphemeralSession(deps: Pick<SessionDeps, "onSessionTransition" | "lifecycle" | "assertMutable" | "purgeOrchestrationRecords" | "onPurge"
+export interface EphemeralPurge {
+  readonly runs: () => ReadonlyMap<string, readonly string[]>;
+  readonly markPurged: () => boolean;
+  decision?: PurgeRecord;
+}
+
+export async function purgeEphemeralSession(deps: Pick<SessionDeps, "onSessionTransition" | "store" | "lifecycle" | "assertMutable" | "purgeOrchestrationRecords" | "onPurge"
   | "reviewResourcesOf" | "purgeResources">,
-  preview: PurgePreview, version: number, held: { readonly runs: () => ReadonlyMap<string, readonly string[]>; readonly markPurged: () => boolean },
+  preview: PurgePreview, version: number, held: EphemeralPurge,
   admit?: () => boolean): Promise<boolean> {
   const id = preview.sessionRef.id;
   // As above: a conditional purge begins its transition only after its condition holds, inside the lane.
@@ -442,19 +486,37 @@ export async function purgeEphemeralSession(deps: Pick<SessionDeps, "onSessionTr
   try {
     if (preview.atVersion !== version || preview.destroysKey) throw stale();
     return await deps.lifecycle.serialize(id, async () => {
-      if (admit !== undefined && !admit()) return false;
-      finish ??= deps.lifecycle.begin(id);
       deps.assertMutable?.();
-      // 先把自己标成「正在清」再看别人：两条同时清时后看的那条看得见先标的，至少有一条撤掉共用的那几份。
-      const leaving = deps.lifecycle.leaveEphemeral(id);
-      try {
-        const revoke = revocable(id, held.runs(), run => leaving.elsewhere.has(run), deps.reviewResourcesOf);
-        if (revoke.length > 0) await deps.purgeResources?.(revoke, () => deps.assertMutable?.());
-        deps.assertMutable?.();
-      } catch (error) { leaving.stay(); throw error; }
-      ended = held.markPurged();
+      if (held.decision) {
+        if (!samePreview(preview, held.decision.preview)) throw stale();
+        if (held.decision.phase === "complete") return true;
+      } else {
+        if (admit !== undefined && !admit()) return false;
+        const runs = held.runs();
+        const resources = heldResourceCount(id, runs, deps.reviewResourcesOf);
+        if (admit !== undefined && (runs.size || resources)) return false;
+        if (preview.runs !== runs.size || preview.resources !== resources) throw stale();
+        finish ??= deps.lifecycle.begin(id);
+        // Leave the sharing set first, so overlapping removals cannot both keep the same resource.
+        const leaving = deps.lifecycle.leaveEphemeral(id);
+        try {
+          for (const peer of leaving.peers ?? []) {
+            const record = await deps.store.get({ kind: SESSION_KIND, id: peer });
+            const directory = record && !record.tombstoned ? readPersisted(record) : undefined;
+            if (directory && directory.state !== "purged") {
+              for (const run of directory.runs ?? []) if (runs.has(run)) leaving.elsewhere.add(run);
+            }
+          }
+          const revoke = revocable(id, runs, run => leaving.elsewhere.has(run), deps.reviewResourcesOf);
+          if (revoke.length > 0) await deps.purgeResources?.(revoke, () => deps.assertMutable?.());
+          deps.assertMutable?.();
+        } catch (error) { leaving.stay(); throw error; }
+        ended = held.markPurged();
+        held.decision = { preview, phase: "cleaning" };
+      }
       await deps.purgeOrchestrationRecords?.(preview.sessionRef, () => deps.assertMutable?.());
       deps.onPurge?.(id);
+      held.decision = { preview, phase: "complete" };
       return true;
     });
   } finally {

@@ -1,9 +1,11 @@
+import { httpHandshake } from "../src/experimental.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
 import {
+  createMcpRegistry,
   createRuntime,
   openMcpHttp,
   type McpHttpPort,
@@ -73,6 +75,21 @@ const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
   );
 
 describe("真的连上一个 HTTP MCP 服务", () => {
+  it("HTTP 目录响应无效时不交接，关闭已分配的会话", async () => {
+    const { port: net } = await ready();
+    const { port, seen } = await fixture({ session: true, resourcesOnly: true });
+    const registry = createMcpRegistry();
+    const { ref } = registry.add({ id: "list", label: "Catalog", protocolMajor: 1, transport: "http" });
+    let opened = false;
+    await expect(registry.connect(ref, httpHandshake({ port: net, spec: { endpoint: "http://127.0.0.1:" + port + "/mcp" },
+      clientName: "test", onOpen: () => { opened = true; } }))).rejects.toMatchObject({ code: "MCP_PROTOCOL_UNSUPPORTED" });
+    expect(seen.methods).toContain("resources/list");
+    expect(opened).toBe(false);
+    expect(seen.issuedSessions).toHaveLength(1);
+    expect(seen.deleteSession).toBe(seen.issuedSessions[0]);
+    expect(() => registry.snapshotOf(ref)).toThrow();
+  });
+
   it("只有资料的 HTTP 服务不请求工具目录，仍可读取资料", async () => {
     const { port: net } = await ready();
     const { port, seen } = await fixture({ resourcesOnly: true });
@@ -378,6 +395,52 @@ describe("真的连上一个 HTTP MCP 服务", () => {
     expect(seen.issuedSessions[1]).not.toBe(firstSession);
   }, 40_000);
 
+  it("sends a custom credential only through the Host and rechecks it on reconnect", async () => {
+    const { host, runtime } = await ready();
+    const { port, seen } = await fixture();
+    const { ref } = await runtime.credentials.write({ label: "mcp:service",
+      secret: { plaintext: new TextEncoder().encode("fixture-value") } });
+    const spec = { endpoint: `http://127.0.0.1:${port}/mcp`, credentialRef: ref, credentialHeader: "X-Workspace-Login" };
+    const open = (credentialHeader: string) => openMcpHttp({ port: host, spec: { ...spec, credentialHeader }, clientName: "test" });
+    for (const field of ["host", "Content-Length", "mcp-session-id", "invalid name", "Proxy-Authorization"]) {
+      await expect(open(field)).rejects.toBeDefined();
+    }
+    expect(seen.login).toEqual([]);
+    const connection = await open(spec.credentialHeader);
+    await connection.close();
+    expect(seen.login.length).toBeGreaterThan(1);
+    expect(seen.login.every(Boolean)).toBe(true);
+    expect(seen.auth.every(item => item === undefined)).toBe(true);
+    await runtime.credentials.destroy(ref);
+    const sent = seen.login.length;
+    await expect(open(spec.credentialHeader)).rejects.toBeDefined();
+    expect(seen.login).toHaveLength(sent);
+  });
+
+  it.each(["connect", "stream", "idle"] as const)("honors the %s phase independently of total duration", async phase => {
+    const { port: net } = await ready();
+    const { port, seen } = await fixture({ pulseMs: 70, pauseMs: phase === "idle" ? 850 : 0, slowMs: 900 });
+    const session = await openMcpHttp({
+      port: net,
+      spec: { endpoint: `http://127.0.0.1:${port}/mcp`,
+        requestTimeoutMs: phase === "stream" ? 230 : 4_000,
+        connectTimeoutMs: phase === "connect" ? 220 : 2_000, idleTimeoutMs: 245 },
+      clientName: "prologue-test",
+    });
+    try {
+      const call = () => session.request(id => ({
+        jsonrpc: "2.0", id, method: "tools/call",
+        params: { name: phase === "connect" ? "slow" : "pulses", arguments: {} },
+      }));
+      if (phase === "stream") {
+        expect(await call()).toMatchObject({ content: [{ text: "stream finished" }] });
+        expect(seen.cancelledIds).toEqual([]);
+      } else {
+        await expect(call()).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+      }
+    } finally { await session.close(); }
+  });
+
   it("超时发出 cancelled 通知并走 Host cancel，迟到完成不改未知", async () => {
     const { port: net } = await ready();
     const { port, seen } = await fixture({ slowMs: 1200 });
@@ -673,4 +736,53 @@ describe("HTTP 问人那段不算进调用期限", () => {
       await session.close();
     }
   }, 30_000);
+});
+
+it("uses the application's idle timeout for DELETE even with a questionnaire configured", async () => {
+  const { port: net } = await ready();
+  const { port, seen } = await fixture({ session: true, endDelay: 1700 });
+  const session = await openMcpHttp({ port: net,
+    spec: { endpoint: `http://127.0.0.1:${port}/mcp`, idleTimeoutMs: 180, onElicit: async () => ({ action: "decline" }) },
+    clientName: "app" });
+  const start = performance.now();
+  await session.close();
+  expect(seen.deleteSession).toBeDefined();
+  expect(performance.now() - start).toBeLessThan(1200);
+});
+
+it("cancels an answer while its request guard is still preparing", async () => {
+  const { port: net } = await ready();
+  const { port, seen } = await fixture();
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const session = await openMcpHttp({ port: net, clientName: "app", spec: {
+    endpoint: `http://127.0.0.1:${port}/mcp`, onElicit: async () => ({ action: "decline" }),
+    guard: { async authorizeRequest(request) {
+      if (request.method === "elicitation/create") { entered.resolve(); await release.promise; }
+    } },
+  } });
+  const stop = new AbortController();
+  try {
+    const going = failure(() => session.request(id => ({ jsonrpc: "2.0", id, method: "tools/call",
+      params: { name: "ask", arguments: {} } }), { signal: stop.signal }));
+    await entered.promise;
+    stop.abort();
+    expect((await going).code).toBe("EFFECT_RECONCILE_REQUIRED");
+    release.resolve();
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(seen.elicitReplies).toEqual([]);
+  } finally { release.resolve(); await session.close(); }
+});
+
+it("applies the idle budget to a cancellation notice even when questions are enabled", async () => {
+  const { port: net } = await ready();
+  const { port, seen } = await fixture({ slowMs: 1800, endDelay: 1700 });
+  const session = await openMcpHttp({ port: net, spec: { endpoint: "http://127.0.0.1:" + port + "/mcp",
+    connectTimeoutMs: 200, idleTimeoutMs: 180, onElicit: async () => ({ action: "decline" }) }, clientName: "app" });
+  try {
+    const start = performance.now();
+    await expect(session.request(id => ({ jsonrpc: "2.0", id, method: "tools/call",
+      params: { name: "slow", arguments: {} } }))).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+    expect(seen.cancelledIds).toHaveLength(1);
+    expect(performance.now() - start).toBeLessThan(1200);
+  } finally { await session.close(); }
 });

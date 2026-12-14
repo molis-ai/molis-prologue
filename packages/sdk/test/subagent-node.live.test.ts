@@ -1582,7 +1582,9 @@ describe("subagent-uncertain-effects", () => {
   const sayFrames = (text: string) => [`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: text } }] })}\n`, "data: [DONE]\n"];
   const script = (name: string) => `import { appendFileSync } from "node:fs";\nappendFileSync("ran.log", "${name}\\n");\n`;
 
-  it.each([false, true])("child's command outcome unknown → parent's write paused → person confirms it happened → parent writes again in the same Run, command not re-run (report interrupted %s)", async lost => {
+  it.each(["same run", "report interrupted", "restart before reconciliation"])("child command outcome unknown pauses parent writes until reconciliation (%s)", async scenario => {
+    const lost = scenario === "report interrupted";
+    const restart = scenario === "restart before reconciliation";
     const home = mkdtempSync(join(tmpdir(), "paused-tree-live-"));
     const project = join(home, "project");
     mkdirSync(project);
@@ -1592,6 +1594,7 @@ describe("subagent-uncertain-effects", () => {
       parent: [
         callFrames("dispatch-a", "dispatch-subagent", { instruction: "CHILD-A: send once", tools: ["run-command"], idempotencyKey: "a", maxTurns: 2 }),
         callFrames("parent-write", "run-command", { executable: "node", argv: ["parent.mjs"] }),
+        ...(restart ? [sayFrames("Will wait"), callFrames("retry-before", "run-command", { executable: "node", argv: ["parent.mjs"] })] : []),
         callFrames("parent-after", "run-command", { executable: "node", argv: ["after.mjs"] }),
         sayFrames("Parent done"),
       ],
@@ -1615,7 +1618,7 @@ describe("subagent-uncertain-effects", () => {
         const who = (parsed.messages ?? []).some((one) => one.role === "user" && JSON.stringify(one.content).includes("CHILD-A:")) ? "a" : "parent";
         const nth = counters[who];
         counters[who] += 1;
-        if (who === "parent" && nth === 2) await reconciled;
+        if (who === "parent" && nth === (restart ? 4 : 2)) await reconciled;
         const frames = scripts[who][nth];
         if (frames === undefined) throw createPrologueError("MODEL_NETWORK_FAILED", `no scripted turn ${nth} for ${who}`);
         for (const frame of frames) exec.onFrame(frame);
@@ -1634,11 +1637,12 @@ describe("subagent-uncertain-effects", () => {
       if (row.kind.endsWith("~envelopes")) throw new Error("report not saved");
       return commit(row);
     };
-    const runtime = await createRuntime({ app: { appId: "paused-tree-live", appVersion: "1.0.0" }, host, preset: "local-agent",
+    const open = (host: PrologueHost) => createRuntime({ app: { appId: "paused-tree-live", appVersion: "1.0.0" }, host, preset: "local-agent",
       network: { model: true }, posture: { sandbox: "workspace-write" }, rules: [
         { source: "user", effect: "allow", match: { what: "command" } },
         { source: "user", effect: "allow", match: { what: "tool" } },
       ] });
+    let runtime = await open(host);
     try {
       const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
       const root = await runtime.workspace.authorize({ path: project });
@@ -1660,6 +1664,36 @@ describe("subagent-uncertain-effects", () => {
       }
       const unknown = runtime.effects.openEffects()[0]!;
       expect(events.find((event) => event.type === "effect-unknown")).toMatchObject({ effectRef: unknown.ref, rootSession: { id: session.ref.id } });
+      if (restart) {
+        expect((await ended).type).toBe("completed");
+        const child = runtime.subagents.list()[0]!;
+        await runtime.shutdown();
+        runtime = await open({ ...createNodeHost({ storageRoot: join(home, "store") }),
+          prepareModelNetwork: host.prepareModelNetwork, executeModelNetwork: host.executeModelNetwork, cancelModelNetwork: host.cancelModelNetwork });
+        expect(runtime.subagents.get(child.ref)?.state).toBe("reconcile-required");
+        expect((await runtime.effects.readRecovery()).effects).toContainEqual(expect.objectContaining({
+          ref: unknown.ref, state: "reconcile-required",
+        }));
+        const reopened = (await runtime.sessions.open(session.ref))!;
+        const freshRoot = await runtime.workspace.authorize({ path: project });
+        const second = await runtime.startAgentRun({ ...(await bound(runtime, reopened)), rootRef: freshRoot.ref,
+          agent: { idempotencyKey: "after-restart", mode: "build", budget: { maxTurns: 10 } },
+          start: { protocol: "openai-compatible", endpoint: "https://example.com/v1/chat/completions", model: "fixture",
+            credentialRef: credential.ref, messages: [{ role: "user", text: "continue" }] } });
+        const finish = new Promise<ModelEvent>(resolve => second.run.subscribe(event => {
+          events.push(event);
+          if (isTerminalEventType(event.type)) resolve(event);
+        }));
+        await vi.waitFor(() => expect(resultOf("retry-before")).toMatchObject({ errorCode: "EFFECT_PAUSED_FOR_RECONCILE" }), { timeout: 5000 });
+        expect(ran()).toEqual(["a"]);
+        await runtime.effects.reconcile(unknown.ref, { kind: "person-confirmed-happened", why: "checked the log" });
+        confirmed();
+        expect((await finish).type).toBe("completed");
+        expect(resultOf("parent-after")).toMatchObject({ outcome: "returned" });
+        expect(runtime.effects.openEffects()).toHaveLength(0);
+        expect(ran()).toEqual(["a", "after"]);
+        return;
+      }
       expect(await runtime.effects.reconcile(unknown.ref, { kind: "person-confirmed-happened", why: "the person saw it" }))
         .toMatchObject({ state: "completed", confirmedBy: { by: "person", why: "the person saw it" } });
       // The real fence on disk now says done.
@@ -1687,6 +1721,7 @@ describe("subagent-uncertain-effects", () => {
         } finally { await reopened.shutdown(); }
       }
     } finally {
+      confirmed();
       await runtime.shutdown();
       rmSync(home, { recursive: true, force: true });
     }
@@ -2477,7 +2512,8 @@ describe("subagent-user-input", () => {
     const release = Promise.withResolvers<void>();
     const commitBatch = host.storage.commitBatch.bind(host.storage);
     host.storage.commitBatch = async input => {
-      const consuming = input.some(one => one.kind.endsWith("sessions") && Array.isArray(one.metadata.injected) && one.metadata.injected.length === 0);
+      const consuming = input.some(one => one.kind.endsWith("~run-blocks"))
+        && input.some(one => one.kind.endsWith("~sessions") && one.id === parent.session.ref.id && Array.isArray(one.metadata.injected) && one.metadata.injected.length === 0);
       if (consuming && (outcome === "lost-ack" || outcome === "unconfirmed")) {
         const id = input.find(one => one.kind.endsWith("~run-blocks"))!.id;
         await commitBatch(input);
@@ -2506,7 +2542,14 @@ describe("subagent-user-input", () => {
     expect(last).not.toContain("private child input");
     if (outcome === "unconfirmed") {
       await vi.waitFor(() => expect(runtime.ledgerFailures.some(row => row.code === "STORAGE_RECONCILE_REQUIRED")).toBe(true));
+      expect(await sessionCommands(parent.session).pendingInjections()).toHaveLength(0);
       observed.control.stop("cancelled");
+      // Wait for both independent messages produced by cancellation: the child report and the board continuation.
+      await vi.waitFor(async () => expect(await sessionCommands(parent.session).pendingInjections()).toHaveLength(2));
+      const expected = await sessionCommands(parent.session).pendingInjections();
+      const posts = expected.map(p => runtime.delivery.list({ to: parent.session.ref }).find(row => row.ref.id === p.envelope.id)!);
+      expect(posts.filter(post => post.attachments.some(a => a.kind === "subagent-result" && a.id === child.run!.id))).toHaveLength(1);
+      expect(posts.filter(post => post.from.id === parent.session.ref.id && !post.attachments.length)).toHaveLength(1);
       await runtime.shutdown();
       const restarted = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: join(home, "store") }), preset: "local-agent" });
       close.push(() => restarted.shutdown());
@@ -2518,7 +2561,9 @@ describe("subagent-user-input", () => {
       const saved = (await reopened.replay(second.run.ref)).filter(row => row.type === "prompt" && row.injection);
       expect(saved).toHaveLength(12);
       for (const receipt of receipts) expect(saved.filter(row => row.type === "prompt" && row.text.includes(receipt.inputId))).toHaveLength(1);
-      expect(await sessionCommands(reopened).pendingInjections()).toHaveLength(0);
+      const pending = await sessionCommands(reopened).pendingInjections();
+      expect(pending).toEqual(expected);
+      for (const row of pending) expect(saved.some(one => one.type === "prompt" && one.injection?.id === row.envelope.id)).toBe(false);
       expect(current).toBe(1);
       return;
     }

@@ -1627,26 +1627,21 @@ describe("subagent-depth", () => {
       await runtime.shutdown();
     });
 
-    it("不能做存储地址的派出键当场被拒，不等审查或落盘，换个合法键就能派", async () => {
-      const { host } = routedHost({
-        scripts: {
-          parent: [
-            dispatch({ instruction: "bad-key", idempotencyKey: "写 README/第二份", tools: [] }),
-            dispatch({ instruction: "good-key", idempotencyKey: "readme-2", tools: [] }),
-            says("parent-done"),
-          ],
-          "good-key": [says("child-done")],
-        },
-      });
+    it("跨语言长键仍可派活，原键重发不重复派出", async () => {
+      const key = "写 README/第二份" + "文".repeat(132);
+      const { host } = routedHost({ scripts: {
+        parent: [dispatch({ instruction: "long-key", idempotencyKey: key, tools: [] }),
+          dispatch({ instruction: "long-key", idempotencyKey: key, tools: [] }), says("parent-done")],
+        "long-key": [says("child-done")],
+      } });
       const runtime = await bootRuntime({ host, maxDepth: 1, maxConcurrent: 2 });
-      const { events, toolResults } = await runParent({ runtime, task: "go", parentKey: "key-root", toolNames: ["dispatch-subagent"] });
-      expect(events.at(-1)?.type).toBe("completed");
-      expect(toolResults[0]).toContain("TOOL_ARGUMENTS_INVALID");
-      expect(toolResults[0]).toContain("1–48 letters, digits, dots, dashes or underscores");
-      expect(toolResults.some((one) => one.includes("STORAGE_KEY_INVALID"))).toBe(false);
-      expect(runtime.subagents.list()).toHaveLength(1);
-      expect(runtime.subagents.list()[0]?.key).toContain("readme-2");
-      await runtime.shutdown();
+      try {
+        const { events, toolResults } = await runParent({ runtime, task: "go", parentKey: "key-root", toolNames: ["dispatch-subagent"] });
+        expect(events.at(-1)?.type).toBe("completed");
+        expect(toolResults.join(" ")).not.toMatch(/TOOL_ARGUMENTS_INVALID|STORAGE_KEY_INVALID/);
+        expect(runtime.subagents.list()).toHaveLength(1);
+        expect(runtime.subagents.list()[0]?.key).toContain(key);
+      } finally { await runtime.shutdown(); }
     });
   });
 

@@ -314,7 +314,7 @@ describe("重开对账：板上的接续与盘上的等待对不上时，按等�
       runtime.boards.transition({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId, to });
     const scope = (node: string) => ({ node, generation: 1 });
     const arrangement = (node: string, on: string) => ({
-      scope: { board: ref.id, ...scope(node) }, on: [{ kind: "node" as const, board: ref.id, node: on }], mode: "all" as const, until: "success" as const,
+      scope: { kind: "board-step" as const, board: ref.id, ...scope(node) }, on: [{ kind: "node" as const, board: ref.id, node: on }], mode: "all" as const, until: "success" as const,
       onFailure: "block" as const, onEarlyContinue: "keep" as const, autoContinue: true,
     });
     try {
@@ -360,7 +360,7 @@ describe("等副作用审批（113-7 OM-O09）：批准满足、拒绝按 onFail
     const board = await boardOf(runtime.boards, { nodes: [{ id: "waiter", title: "waiter", ...NODE, assignee: owner.ref }] });
     await runtime.boards.transition({ ref: board.ref, nodeId: "waiter", to: "running" });
     const armed = await runtime.waits.arm({ session: owner.ref, by: "app", reason: "等人批准写 a.ts", arrangement: {
-      scope: { board: board.ref.id, node: "waiter", generation: 1 }, on: [{ kind: "pending", pending: { id: approval.ref.id, revision: 1 } }],
+      scope: { kind: "board-step" as const, board: board.ref.id, node: "waiter", generation: 1 }, on: [{ kind: "pending", pending: { id: approval.ref.id, revision: 1 } }],
       mode: "all", until: "success", onFailure, onEarlyContinue: "keep", deadlineMs: (await runtime.readClock()).wallTimeMs + 600_000, autoContinue: false,
     } });
     expect(armed.wait.state).toBe("waiting");

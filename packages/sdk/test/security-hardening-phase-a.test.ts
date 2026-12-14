@@ -348,15 +348,16 @@ describe("Phase A security & data-integrity regressions", () => {
     const reg = createRegistryStore<{ secret: string }>({ store: scoped, kind: "reg" });
     const scopeA = { kind: "project" as const, id: "a.b" };
     const scopeB = { kind: "project" as const, id: "a" };
-    await reg.put({ scope: scopeA, id: "foo", version: 1, shape: 1, value: { secret: "from-A" } });
+    await reg.put({ scope: scopeA, id: "foo", shape: 1, value: { secret: "from-A" } });
 
-    expect(await reg.get(scopeB, "b.foo", 1)).toBeUndefined();
-    expect(await reg.identity(scopeB, "b.foo", 1)).toBeUndefined();
-    await expect(
-      reg.put({ scope: scopeB, id: "b.foo", version: 1, shape: 1, value: { secret: "hijack" } }),
-    ).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-    await expect(reg.retire(scopeB, "b.foo", 1)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-    await expect(reg.purge(scopeB, "b.foo", 1)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    expect(await reg.get(scopeB, "b.foo")).toBeUndefined();
+    expect(await reg.identity(scopeB, "b.foo")).toBeUndefined();
+    await reg.put({ scope: scopeB, id: "b.foo", shape: 1, value: { secret: "from-B" } });
+    expect((await reg.get(scopeB, "b.foo"))?.value.secret).toBe("from-B");
+    await reg.retire(scopeB, "b.foo");
+    await reg.purge(scopeB, "b.foo");
+    expect(await reg.get(scopeB, "b.foo")).toBeUndefined();
+    expect(await reg.get(scopeA, "foo")).toMatchObject({ at: 1, state: "active", value: { secret: "from-A" } });
   });
 
   it("Runtime.readClock does not pollute lastClock on backward jump", async () => {

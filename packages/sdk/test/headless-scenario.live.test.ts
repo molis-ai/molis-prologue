@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, type Runtime, type ModelEvent, type PrologueError } from "../src/index.js";
+import { createRuntime, type Runtime, type ModelEvent } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 
 /**
@@ -163,11 +163,11 @@ describe("✅ 无界面：没有窗口的消费者跑完一次 Agent，拿到终
     const c = spawnChild(temp, "run-once", model.port);
 
     const ready = await c.event("ready");
-    // 握手回执照实：没有窗口，所以没有原生选择器；脱离前台是真的；沙箱不宣称。
+    // 握手回执照实：没有窗口，所以没有原生选择器；脱离前台是真的，隔离按实际探测。
     expect(ready["detached"]).toBe(true);
     const capabilities = ready["capabilities"] as Record<string, string>;
     expect(capabilities["resource.intake"]).toBe("present");
-    expect(capabilities["sandbox"]).toBe("absent");
+    expect(["present", "absent"]).toContain(capabilities["sandbox"]);
     expect(capabilities["workspace.read"]).toBe("present");
 
     const done = await c.event("done");
@@ -189,16 +189,19 @@ describe("✅ 无界面：没有窗口的消费者跑完一次 Agent，拿到终
     expect(readFileSync(join(temp, "receipts.jsonl"), "utf8")).not.toContain(KEY);
   }, 40_000);
 
-  it("**能力不足就创建失败，不降级，模型一次没调；不拿无界面去宣称桌面沙箱**", async () => {
+  it("无窗口场景按真实命令隔离能力建 Runtime，不触发模型", async () => {
     const temp = scratch();
     const model = await startModel();
     const host = createNodeHost({ detached: true, storageRoot: join(temp, "store"), allowedRoots: [join(temp, "project")] });
-    const failed = async (require: "sandbox"[]) =>
-      createRuntime({ app: APP, host, preset: "local-agent", require }).then(
-        () => undefined,
-        (error: unknown) => error as PrologueError,
-      );
-    expect((await failed(["sandbox"]))?.code).toBe("HOST_CAPABILITY_MISSING");
+    const present = (await host.handshake({ app: APP })).manifest.capabilities.sandbox === "present";
+    const creating = createRuntime({ app: APP, host, preset: "local-agent", require: ["sandbox"] });
+    if (present) {
+      const runtime = await creating;
+      expect(runtime.capabilities.sandbox).toBe("present");
+      await runtime.shutdown();
+    } else {
+      await expect(creating).rejects.toMatchObject({ code: "HOST_CAPABILITY_MISSING" });
+    }
     expect(model.requests).toHaveLength(0);
   }, 30_000);
 });

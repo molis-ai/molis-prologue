@@ -1,3 +1,4 @@
+import type { DynamicTool } from "../src/index.js";
 import { constants } from "node:buffer";
 import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it, vi } from "vitest";
@@ -5,7 +6,7 @@ import { DEFAULT_MODULE_CONFIG } from "../src/composition/core/config.js";
 import {
   checkAfterWriteCommand,
   afterWriteCheckReceiptKey,
-  CODING_EXECUTORS,
+  CODING_TOOLS,
   createIgnoreRules,
   createSystemToolRunner,
   isAfterWriteCheckOperationKey,
@@ -58,10 +59,12 @@ async function startWrite(input: {
   readonly answer?: unknown;
   readonly diagnostics?: ResolveCheck | "missing";
   readonly pack?: ScenarioPack | null;
+  readonly extraTool?: DynamicTool;
   readonly rules?: readonly PolicyRule[];
   readonly setup?: (runtime: Runtime, root: ExactRef<"authorized-root">) => void;
   readonly commands?: Readonly<Record<string, Partial<CommandReceipt>>>;
   /** 进程在 Host 那边跑多久（假钟上的毫秒）。 */
+  readonly timeouts?: {quickTimeoutMs?: number; maxTimeoutMs?: number; commandTimeoutMs?: number};
   readonly runsForMs?: number;
   /** 进程一直跑，直到 Host 收到取消它的那一下。 */
   readonly runsUntilCancelled?: boolean;
@@ -77,12 +80,7 @@ async function startWrite(input: {
   // 执行器每次被问时拿到的整份入参。
   const inputs: WriteCheckContext[] = [];
   let answered = false;
-  const executors: Record<string, ToolRunner> = {
-    [CODING_EXECUTORS.git]: async () => "git ran",
-    [CODING_EXECUTORS.symbols]: async () => "symbols ran",
-    [CODING_EXECUTORS.notebook]: async () => "notebook ran",
-    [CODING_EXECUTORS.formatter]: async () => "formatter ran",
-  };
+    const tools = Object.entries(CODING_TOOLS).map(([label, registration]) => ({ registration, run: async () => label + " ran" }));
   const resolveCheck: ResolveCheck | undefined = input.diagnostics === "missing" ? undefined :
     input.diagnostics ?? (async one => {
       inputs.push(one);
@@ -152,12 +150,17 @@ async function startWrite(input: {
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
+    ...(input.timeouts && {config:{
+      tool:{...(input.timeouts.maxTimeoutMs && {maxTimeoutMs:input.timeouts.maxTimeoutMs}),
+        ...(input.timeouts.quickTimeoutMs && {quickTimeoutMs:input.timeouts.quickTimeoutMs})},
+      ...(input.timeouts.commandTimeoutMs && {workspace:{commandTimeoutMs:input.timeouts.commandTimeoutMs}}),
+    }}),
     rules: [...(input.rules ?? ALLOW_ALL)],
   });
   const grant = await runtime.workspace.authorize({ path: "/project" });
   const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
   input.setup?.(runtime, grant.ref);
-  const session = await runtime.sessions.create(input.pack === null ? {} : { pack: input.pack ?? OFFICIAL_CODING_PACK, executors });
+  const session = await runtime.sessions.create(input.pack === null ? {} : { pack: input.pack ?? OFFICIAL_CODING_PACK, tools: input.extraTool ? [...tools, input.extraTool] : tools });
   const seen: ModelEvent[] = [];
   const { run, evidence } = await runtime.startAgentRun({
     ...(resolveCheck && { resolveCheck }), session,
@@ -250,7 +253,7 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
     expect(end.type).toBe("completed");
     expect(asked).toEqual([{ path: "src/new.ts" }]);
     expect(processes).toHaveLength(1);
-    expect(processes[0]).toMatchObject({ executable: NODE, argv: ["--check", "src/new.ts"], cwd: ".", timeoutMs: 120_000 });
+    expect(processes[0]).toMatchObject({ executable: NODE, argv: ["--check", "src/new.ts"], cwd: ".", timeoutMs: Number.MAX_SAFE_INTEGER });
     expect(Object.keys(processes[0] ?? {})).not.toContain("grants");
     expect(Object.keys(processes[0] ?? {})).not.toContain("escalate");
     const text = observation();
@@ -277,10 +280,11 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
 
   it("多余的键忽略、一样都不带过去；时限超过上界夹到上界（113-7 A-10）", async () => {
     const { runtime, processes, receipts } = await runWrite({
+      timeouts:{maxTimeoutMs:180_000},
       answer: { note: "extra top-level key", executable: NODE, argv: ["--check", "src/new.ts"], grants: { network: true }, escalate: true, envAllowlist: ["EXTRA_CHECK_VAR"], timeoutMs: 10_000_000 },
     });
     expect(processes).toHaveLength(1);
-    expect(processes[0]).toMatchObject({ executable: NODE, argv: ["--check", "src/new.ts"], timeoutMs: DEFAULT_MODULE_CONFIG.tool.maxTimeoutMs });
+    expect(processes[0]).toMatchObject({ executable: NODE, argv: ["--check", "src/new.ts"], timeoutMs: 180_000 });
     for (const key of ["grants", "escalate"]) expect(Object.keys(processes[0] ?? {})).not.toContain(key);
     expect((processes[0] as { envAllowlist?: readonly string[] }).envAllowlist ?? []).not.toContain("EXTRA_CHECK_VAR");
     expect(receipts()).toHaveLength(1);
@@ -432,6 +436,7 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
 
   it("超时：写入照样成功，观察写「not checked」，跑过的那一笔有一张回执", async () => {
     const { runtime, end, processes, observation, receipts, onDisk } = await runWrite({
+      timeouts:{commandTimeoutMs:120_000},
       commands: { [NODE]: { timedOut: true, stdout: "partial" } },
     });
     expect(end.type).toBe("completed");
@@ -461,7 +466,7 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
   it("检查跑得比写入登记的时限（30 秒）还长：写入照样成功，检查的事实照样回来——检查不在写入的期限里", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      const started = await startWrite({ runsForMs: 31_000 });
+      const started = await startWrite({ runsForMs: 31_000, timeouts:{quickTimeoutMs:30_000} });
       let end: ModelEvent | undefined;
       void started.ended.then((event) => { end = event; });
       // 先等检查命令真的到了 Host，再拨假钟：慢机器上写入和问执行器那几步还没走完时，
@@ -485,6 +490,7 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
     try {
       let signal: AbortSignal | undefined;
       const started = await startWrite({
+        timeouts: {quickTimeoutMs:30_000},
         diagnostics: (call) => {
           signal = call.signal;
           return new Promise<never>(() => undefined);
@@ -582,11 +588,9 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
   });
 
   it("场景包的自定义工具不能借过去的标记获得写入后的自动调用", async () => {
-    const shadow = { ...OFFICIAL_CODING_PACK, id: "example.shadow", tools: [
-      { registration: { name: "example.diagnostics", effectKind: "exec" as const, parameters: { type: "object" },
-        description: "ordinary tool", timeoutMs: 5000 }, executor: CODING_EXECUTORS.git, afterWriteCheck: true },
-    ] };
-    const { runtime, end, inputs, processes, observation } = await runWrite({ pack: shadow });
+    const extraTool = { registration: { name: "example.diagnostics", effectKind: "exec" as const, parameters: { type: "object" },
+      description: "ordinary tool", timeoutMs: 5000 }, run: async () => "ordinary", afterWriteCheck: true };
+    const { runtime, end, inputs, processes, observation } = await runWrite({ extraTool });
     expect(end.type).toBe("completed");
     expect(inputs).toHaveLength(1);
     expect(processes.map(request => request.executable)).toEqual(["node"]);

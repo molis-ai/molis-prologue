@@ -319,6 +319,18 @@
           "markdownDescription": "Denies the credential_inspect command without any pre-configured scope."
         },
         {
+          "description": "Enables the credential_list command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-credential-list",
+          "markdownDescription": "Enables the credential_list command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the credential_list command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-credential-list",
+          "markdownDescription": "Denies the credential_list command without any pre-configured scope."
+        },
+        {
           "description": "Enables the credential_replace command without any pre-configured scope.",
           "type": "string",
           "const": "allow-credential-replace",
@@ -403,6 +415,90 @@
           "markdownDescription": "Denies the handshake command without any pre-configured scope."
         },
         {
+          "description": "Enables the intake_destroy command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-intake-destroy",
+          "markdownDescription": "Enables the intake_destroy command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the intake_destroy command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-intake-destroy",
+          "markdownDescription": "Denies the intake_destroy command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the intake_discard command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-intake-discard",
+          "markdownDescription": "Enables the intake_discard command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the intake_discard command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-intake-discard",
+          "markdownDescription": "Denies the intake_discard command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the intake_hold command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-intake-hold",
+          "markdownDescription": "Enables the intake_hold command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the intake_hold command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-intake-hold",
+          "markdownDescription": "Denies the intake_hold command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the intake_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-intake-open",
+          "markdownDescription": "Enables the intake_open command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the intake_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-intake-open",
+          "markdownDescription": "Denies the intake_open command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the intake_publish command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-intake-publish",
+          "markdownDescription": "Enables the intake_publish command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the intake_publish command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-intake-publish",
+          "markdownDescription": "Denies the intake_publish command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the intake_read command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-intake-read",
+          "markdownDescription": "Enables the intake_read command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the intake_read command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-intake-read",
+          "markdownDescription": "Denies the intake_read command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the intake_stage command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-intake-stage",
+          "markdownDescription": "Enables the intake_stage command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the intake_stage command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-intake-stage",
+          "markdownDescription": "Denies the intake_stage command without any pre-configured scope."
+        },
+        {
           "description": "Enables the lease_acquire command without any pre-configured scope.",
           "type": "string",
           "const": "allow-lease-acquire",
@@ -473,6 +569,42 @@
           "type": "string",
           "const": "deny-lease-wait-cancel",
           "markdownDescription": "Denies the lease_wait_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the log_append command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-log-append",
+          "markdownDescription": "Enables the log_append command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the log_append command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-log-append",
+          "markdownDescription": "Denies the log_append command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the log_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-log-open",
+          "markdownDescription": "Enables the log_open command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the log_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-log-open",
+          "markdownDescription": "Denies the log_open command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the log_read command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-log-read",
+          "markdownDescription": "Enables the log_read command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the log_read command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-log-read",
+          "markdownDescription": "Denies the log_read command without any pre-configured scope."
         },
         {
           "description": "Enables the model_network_cancel command without any pre-configured scope.",
@@ -847,6 +979,18 @@
           "markdownDescription": "Denies the workspace_start_background command without any pre-configured scope."
         },
         {
+          "description": "Enables the workspace_unwatch command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-workspace-unwatch",
+          "markdownDescription": "Enables the workspace_unwatch command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workspace_unwatch command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workspace-unwatch",
+          "markdownDescription": "Denies the workspace_unwatch command without any pre-configured scope."
+        },
+        {
           "description": "Enables the workspace_wait_background command without any pre-configured scope.",
           "type": "string",
           "const": "allow-workspace-wait-background",
@@ -857,6 +1001,18 @@
           "type": "string",
           "const": "deny-workspace-wait-background",
           "markdownDescription": "Denies the workspace_wait_background command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the workspace_watch command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-workspace-watch",
+          "markdownDescription": "Enables the workspace_watch command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workspace_watch command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workspace-watch",
+          "markdownDescription": "Denies the workspace_watch command without any pre-configured scope."
         },
         {
           "description": "Enables the workspace_write_interactive command without any pre-configured scope.",
@@ -871,10 +1027,10 @@
           "markdownDescription": "Denies the workspace_write_interactive command without any pre-configured scope."
         },
         {
-          "description": "Handshake, clock, declared egress, write-only credentials, encrypted local storage, and reads inside an authorized root. Mutating files and running commands are NOT included; add \"workspace-write\" or \"workspace-command\" for those.\n\n#### This default permission set includes:\n\n- `allow-handshake`\n- `allow-read-clock`\n- `allow-network-allow`\n- `allow-credential-write`\n- `allow-credential-replace`\n- `allow-credential-delete`\n- `allow-credential-inspect`\n- `allow-storage-get`\n- `allow-storage-list`\n- `allow-sandbox-declare`\n- `allow-dispatch-open`\n- `allow-dispatch-close`\n- `allow-dispatch-inspect`\n- `allow-dispatch-settle`\n- `allow-storage-commit`\n- `allow-storage-commit-batch`\n- `allow-storage-remove`\n- `allow-storage-purge`\n- `allow-storage-discard`\n- `allow-storage-read-secure`\n- `allow-model-network-prepare`\n- `allow-model-network-execute`\n- `allow-model-network-cancel`\n- `allow-model-network-inspect`\n- `allow-workspace-authorize`\n- `allow-workspace-list`\n- `allow-workspace-read`\n- `allow-workspace-read-bytes`",
+          "description": "Handshake, clock, declared egress, write-only credentials, encrypted local storage, and reads inside an authorized root. Mutating files and running commands are NOT included; add \"workspace-write\" or \"workspace-command\" for those.\n\n#### This default permission set includes:\n\n- `allow-handshake`\n- `allow-read-clock`\n- `allow-network-allow`\n- `allow-credential-write`\n- `allow-credential-replace`\n- `allow-credential-delete`\n- `allow-credential-inspect`\n- `allow-credential-list`\n- `allow-log-open`\n- `allow-log-append`\n- `allow-log-read`\n- `allow-workspace-watch`\n- `allow-workspace-unwatch`\n- `allow-intake-open`\n- `allow-intake-stage`\n- `allow-intake-publish`\n- `allow-intake-read`\n- `allow-intake-discard`\n- `allow-intake-destroy`\n- `allow-intake-hold`\n- `allow-storage-get`\n- `allow-storage-list`\n- `allow-sandbox-declare`\n- `allow-dispatch-open`\n- `allow-dispatch-close`\n- `allow-dispatch-inspect`\n- `allow-dispatch-settle`\n- `allow-storage-commit`\n- `allow-storage-commit-batch`\n- `allow-storage-remove`\n- `allow-storage-purge`\n- `allow-storage-discard`\n- `allow-storage-read-secure`\n- `allow-model-network-prepare`\n- `allow-model-network-execute`\n- `allow-model-network-cancel`\n- `allow-model-network-inspect`\n- `allow-workspace-authorize`\n- `allow-workspace-list`\n- `allow-workspace-read`\n- `allow-workspace-read-bytes`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Handshake, clock, declared egress, write-only credentials, encrypted local storage, and reads inside an authorized root. Mutating files and running commands are NOT included; add \"workspace-write\" or \"workspace-command\" for those.\n\n#### This default permission set includes:\n\n- `allow-handshake`\n- `allow-read-clock`\n- `allow-network-allow`\n- `allow-credential-write`\n- `allow-credential-replace`\n- `allow-credential-delete`\n- `allow-credential-inspect`\n- `allow-storage-get`\n- `allow-storage-list`\n- `allow-sandbox-declare`\n- `allow-dispatch-open`\n- `allow-dispatch-close`\n- `allow-dispatch-inspect`\n- `allow-dispatch-settle`\n- `allow-storage-commit`\n- `allow-storage-commit-batch`\n- `allow-storage-remove`\n- `allow-storage-purge`\n- `allow-storage-discard`\n- `allow-storage-read-secure`\n- `allow-model-network-prepare`\n- `allow-model-network-execute`\n- `allow-model-network-cancel`\n- `allow-model-network-inspect`\n- `allow-workspace-authorize`\n- `allow-workspace-list`\n- `allow-workspace-read`\n- `allow-workspace-read-bytes`"
+          "markdownDescription": "Handshake, clock, declared egress, write-only credentials, encrypted local storage, and reads inside an authorized root. Mutating files and running commands are NOT included; add \"workspace-write\" or \"workspace-command\" for those.\n\n#### This default permission set includes:\n\n- `allow-handshake`\n- `allow-read-clock`\n- `allow-network-allow`\n- `allow-credential-write`\n- `allow-credential-replace`\n- `allow-credential-delete`\n- `allow-credential-inspect`\n- `allow-credential-list`\n- `allow-log-open`\n- `allow-log-append`\n- `allow-log-read`\n- `allow-workspace-watch`\n- `allow-workspace-unwatch`\n- `allow-intake-open`\n- `allow-intake-stage`\n- `allow-intake-publish`\n- `allow-intake-read`\n- `allow-intake-discard`\n- `allow-intake-destroy`\n- `allow-intake-hold`\n- `allow-storage-get`\n- `allow-storage-list`\n- `allow-sandbox-declare`\n- `allow-dispatch-open`\n- `allow-dispatch-close`\n- `allow-dispatch-inspect`\n- `allow-dispatch-settle`\n- `allow-storage-commit`\n- `allow-storage-commit-batch`\n- `allow-storage-remove`\n- `allow-storage-purge`\n- `allow-storage-discard`\n- `allow-storage-read-secure`\n- `allow-model-network-prepare`\n- `allow-model-network-execute`\n- `allow-model-network-cancel`\n- `allow-model-network-inspect`\n- `allow-workspace-authorize`\n- `allow-workspace-list`\n- `allow-workspace-read`\n- `allow-workspace-read-bytes`"
         },
         {
           "description": "Apply patches, delete or move paths inside an authorized root, rewind to a checkpoint, and take, wait for, or release the matching workspace lease.\n#### This permission set includes:\n\n- `allow-workspace-apply-patch`\n- `allow-workspace-change-path`\n- `allow-workspace-list-checkpoints`\n- `allow-workspace-preview-rewind`\n- `allow-workspace-rewind`\n- `allow-lease-acquire`\n- `allow-lease-wait`\n- `allow-lease-wait-cancel`\n- `allow-lease-release`",

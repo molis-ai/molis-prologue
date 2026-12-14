@@ -1,4 +1,3 @@
-export { intoWaves } from "../core/index.js";
 export {
   createToolCatalog,
   createToolInvoker,

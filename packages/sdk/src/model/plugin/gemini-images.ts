@@ -7,8 +7,17 @@ export const GEMINI_IMAGES: ImageAdapter = {
   buildBody({ request, from, mask }) {
     if (from.length || mask) throw createPrologueError("MODEL_REQUEST_INVALID", "This Gemini adapter currently supports text-to-image requests only.");
     return { bytes: new TextEncoder().encode(JSON.stringify({
-      contents: [{ role: "user", parts: [{ text: request.prompt }] }],
-      generationConfig: { responseModalities: ["TEXT", "IMAGE"], ...(request.aspectRatio ? { imageConfig: { aspectRatio: request.aspectRatio } } : {}) },
+      // candidateCount requests separate responses. Express the desired images in one user turn.
+      contents: [{ role: "user", parts: [
+        { text: request.prompt },
+        ...(request.n === undefined ? [] : [{ text: "Requested number of images: " + request.n }]),
+        ...(request.size === undefined ? [] : [{ text: "Requested dimensions in pixels: " + request.size }]),
+      ] }],
+      generationConfig: {
+        responseModalities: ["TEXT", "IMAGE"],
+        ...(request.aspectRatio ? { imageConfig: { aspectRatio: request.aspectRatio } } : {}),
+        ...(request.seed !== undefined && { seed: request.seed }),
+      },
     })) };
   },
   readOutcome(raw, limits = DEFAULT_IMAGE_LIMITS, reportUsage) {

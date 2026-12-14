@@ -132,6 +132,7 @@ describe("subagent-uncertain-effects", () => {
    * line. A child's task carries `CHILD-A:` / `CHILD-B:`, the unrelated session's `OTHER-TASK`. `hold` pins who goes when.
    */
   async function pausedTree(input: {
+    readonly configuredDepth?: number;
     readonly script: Readonly<Record<Who, readonly (readonly string[])[]>>;
     readonly hold?: (who: Who, nth: number) => Promise<void> | undefined;
     /** Which command files dispatch without a reliable receipt. */
@@ -189,6 +190,7 @@ describe("subagent-uncertain-effects", () => {
     Object.assign(host, input.host?.(inner) ?? {});
     const boot = async () => {
       const runtime = await openForInspection({ app: { appId: "paused-tree", appVersion: "1.0.0" }, host, preset: "local-agent",
+        ...(input.configuredDepth && { config: { orchestration: { subagent: { maxDepth: input.configuredDepth } } } }),
         network: { model: true }, posture: { sandbox: "workspace-write" }, rules: [
           ...(input.askCommands === true ? [] : [{ source: "user" as const, effect: "allow" as const, match: { what: "command" as const } }]),
           { source: "user", effect: "allow", match: { what: "tool" } },
@@ -622,6 +624,21 @@ describe("subagent-uncertain-effects", () => {
       expect(reads).toBe(0);
     });
 
+    it.each(["lost", "root"])("notifies only related live runs when %s is unplaced, with no cross-tree id", missing => {
+      const edges = Object.assign(() => [], { unplaced: () => new Set([missing]) });
+      const pause = createEffectTreePause({ effects: { openEffects: () => [] }, edges });
+      for (const session of ["root", "lost", "other"]) pause.watchRun(session, { session, emit: () => {} });
+      const end = pause.watchRun("ended", { session: "lost", emit: () => {} });
+      end();
+      pause.settledUnreadable({ kind: "effect", id: "private-id", session: "root", unknownOutcome: true });
+      expect(pause.takeNotes("root").join()).toContain("private-id");
+      const note = pause.takeNotes("lost").join();
+      expect(note).toContain("do not redo");
+      expect(note).not.toContain("private-id");
+      expect(pause.takeNotes("other")).toHaveLength(missing === "root" ? 1 : 0);
+      expect(pause.takeNotes("ended")).toHaveLength(0);
+    });
+
     it("a session whose place in the tree cannot be read is paused by an unknown write anywhere, both ways round (R4-10 review)", () => {
       const write = { ref: mintRef("effect", "w1"), state: "reconcile-required", decision: { outcome: "allow", reason: "rule-allow" }, pending: undefined, preparedAtMs: 0,
         proposal: { kind: "exec", subject: { what: "command", executable: "node" }, summary: "node a.mjs", inputFingerprint: "fp-w", origin: { session: "elsewhere" } } } as unknown as Effect;
@@ -894,7 +911,7 @@ describe("subagent-uncertain-effects", () => {
                 return async (input: Parameters<PrologueHost["storage"]["readSecure"]>[0]) => {
                   // A torn ciphertext fails the same way every time (the Host cannot tell it from a missing key).
                   if (input.kind.endsWith("~effects") && input.id === torn) {
-                    throw createPrologueError("STORAGE_ENCRYPTION_UNAVAILABLE", "The encrypted body did not authenticate against the Host key.");
+                    throw createPrologueError("STORAGE_ENCRYPTION_UNAVAILABLE", "The encrypted body did not authenticate against the Host key.", { bodyRejected: true });
                   }
                   return target.readSecure(input);
                 };
@@ -926,6 +943,11 @@ describe("subagent-uncertain-effects", () => {
           { kind: "effect", id: unknown!.ref.id, session: session.ref.id, run: expect.any(String), unknownOutcome: true, whole: true },
         ]);
         await expect(t.runtime.effects.resolveUnreadable(unknown!.ref)).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+        torn = undefined;
+        await expect(t.runtime.effects.resolveUnreadable(unknown!.ref, { kind: "known-not-happened", why: "checked by hand" }))
+          .rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+        expect(t.runtime.effects.unreadableRecords()).toHaveLength(1);
+        torn = unknown!.ref.id;
         await t.runtime.effects.resolveUnreadable(unknown!.ref, { kind: "known-not-happened", why: "checked by hand" });
         // Cleared: the ledger is readable again in this process; other trees write.
         expect(t.runtime.effects.unreadableRecords()).toEqual([]);
@@ -1201,6 +1223,42 @@ describe("subagent-uncertain-effects", () => {
       } finally { await t.runtime.shutdown(); }
     }, 20_000);
 
+    it.each(["version", "readable"])("does not clear a repaired subagent registry row after %s changes", async mode => {
+      let inner!: PrologueHost, refuse = false;
+      const t = await pausedTree({
+        unknown: [], host: given => {
+          inner = given;
+          return { storage: new Proxy(given.storage, { get(target, name) {
+            if (name === "readSecure") return async (input: Parameters<typeof target.readSecure>[0]) => {
+              if (refuse && input.kind.endsWith("~subagents")) throw createPrologueError("STORAGE_ENCRYPTION_UNAVAILABLE", "cannot authenticate", { bodyRejected: true });
+              return target.readSecure(input);
+            };
+            const value = Reflect.get(target, name);
+            return typeof value === "function" ? value.bind(target) : value;
+          } }) };
+        },
+        script: { parent: [callFrames("child", "dispatch-subagent", { instruction: "CHILD-A: inspect", tools: [], idempotencyKey: "child" }), sayFrames("Done")],
+          a: [sayFrames("Done")], b: [], other: [] },
+      });
+      try {
+        await (await t.startIn(await t.runtime.sessions.create(), "PARENT-TASK: delegate", "parent")).ended;
+        await t.runtime.shutdown();
+        const kind = "paused-tree~subagents";
+        const [row] = (await inner.storage.list({ kind })).records;
+        const key = { kind, id: row!.id }, good = await inner.storage.readSecure(key);
+        if (mode === "version") await inner.storage.commit({ ...key, expectedVersion: row!.version, metadata: row!.metadata, secureBody: Uint8Array.of(1) });
+        else refuse = true;
+        await t.crash();
+        expect(t.runtime.subagents.unreadable?.()).toHaveLength(1);
+        refuse = false;
+        if (mode === "version") await inner.storage.commit({ ...key, expectedVersion: row!.version + 1, metadata: row!.metadata, secureBody: good });
+        await expect(t.runtime.subagents.clearUnreadable!(key.id)).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+        expect(await inner.storage.readSecure(key)).toEqual(good);
+        await t.restart();
+        expect(t.runtime.subagents.list()).toHaveLength(1);
+      } finally { await t.runtime.shutdown(); }
+    });
+
     it("a subagent row that cannot be read tightens instead of dropping the edge, is listed with an exit, and the store being unavailable still refuses to open (R4-10 review round 2, M3)", async () => {
       let inner!: PrologueHost;
       let failSubagents = false;
@@ -1272,7 +1330,7 @@ describe("subagent-uncertain-effects", () => {
     it("a lost child's own child still holds an unknown write: clearing the lost row is refused by the tree root, and passes after reconcile (R4-10 review round 3, M-A)", async () => {
       let inner!: PrologueHost;
       const t = await pausedTree({
-        unknown: ["a.mjs"],
+        unknown: ["a.mjs"], configuredDepth: 2,
         host: (given) => { inner = given; return {}; },
         script: {
           parent: [
@@ -1281,7 +1339,7 @@ describe("subagent-uncertain-effects", () => {
           ],
           a: [callFrames("dispatch-g", "dispatch-subagent", { instruction: "CHILD-B: execute once", tools: ["run-command"], idempotencyKey: "g", maxTurns: 2 }), sayFrames("Middle done")],
           b: [callFrames("g-write", "run-command", commandArgs("a.mjs"))],
-          other: [],
+          other: [callFrames("too-deep", "dispatch-subagent", { instruction: "CHILD-B: deeper", tools: [], idempotencyKey: "deeper" }), sayFrames("Done")],
         },
       });
       try {
@@ -1308,6 +1366,11 @@ describe("subagent-uncertain-effects", () => {
         await t.runtime.effects.reconcile(unknown!.ref, { kind: "known-not-happened", why: "checked by hand" });
         await t.runtime.subagents.clearUnreadable!(row!.id);
         expect(t.runtime.subagents.unreadable?.()).toEqual([]);
+        await t.restart();
+        const third = await t.startIn((await t.runtime.sessions.open(grand.session))!, "OTHER-TASK: delegate", "new");
+        await third.ended;
+        expect(resultOf(third.events, "too-deep")).toMatchObject({ errorCode: "SUBAGENT_LIMIT_EXCEEDED" });
+        expect(t.runtime.subagents.list()).toHaveLength(1);
       } finally { await t.runtime.shutdown(); }
     }, 20_000);
   });

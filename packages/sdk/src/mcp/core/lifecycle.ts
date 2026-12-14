@@ -108,6 +108,8 @@ export interface McpLiveSession {
     control?: McpRequestControl,
   ): Promise<Readonly<Record<string, unknown>>>;
   close(): Promise<void>;
+  readonly maxListPages?: number;
+  readonly toolsTruncated?: boolean;
   readonly tools: readonly McpToolSpec[];
   readonly capabilities: McpCapabilities;
   readonly serverName: string;

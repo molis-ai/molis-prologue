@@ -64,7 +64,7 @@ function fakeServer(input: {
       }
     },
     async readInteractive({ cursor = 0 }) {
-      return { stdout: out.slice(cursor), stderr: "", cursor: out.length, done: false, exitCode: undefined, truncated: false };
+      return { stdout: out.slice(cursor), stderr: "", stderrCursor: 0, cursor: out.length, done: false, exitCode: undefined, truncated: false };
     },
     async closeInteractive() {},
   };
@@ -280,7 +280,7 @@ describe("输出中间断过（Host 窗口滑走了字节）", () => {
   type Slice = Awaited<ReturnType<McpProcessPort["readInteractive"]>>;
   const slice = (stdout: string, gap?: number): Slice => ({
     stdout,
-    stderr: "",
+    stderr: "", stderrCursor: 0,
     cursor: 1_000_000,
     done: false,
     exitCode: undefined,
@@ -438,8 +438,9 @@ describe("资源与提示清单按 nextCursor 拉完", () => {
         return { resources: [{ uri: `a://${calls}` }], nextCursor: `c${calls}` };
       },
     };
-    const capped = await listResourcesOn(endless, { signal: stop.signal });
-    expect(calls).toBe(DEFAULT_MCP_LIST_MAX_PAGES);
+    const capped = await listResourcesOn({ ...endless, maxListPages: 100 }, { signal: stop.signal });
+    expect(calls).toBe(100);
+    expect(DEFAULT_MCP_LIST_MAX_PAGES).toBe(Infinity);
     expect(capped.truncated).toBe(true);
     expect(seen.every((one) => one === stop.signal)).toBe(true);
     calls = 0;
@@ -447,7 +448,13 @@ describe("资源与提示清单按 nextCursor 拉完", () => {
     expect(small.resources).toHaveLength(3);
     expect(small.truncated).toBe(true);
     expect(clampListPages(0)).toBe(1);
-    expect(clampListPages(1e9)).toBe(10_000);
+    expect(clampListPages(1e9)).toBe(1e9);
+    expect(clampListPages(Number.POSITIVE_INFINITY)).toBe(DEFAULT_MCP_LIST_MAX_PAGES);
+    calls = 0;
+    const chosen = await listResourcesOn({ ...endless, maxListPages: clampListPages(10_001) });
+    expect(chosen.truncated).toBe(true);
+    expect(chosen.resources.at(-1)?.uri).toBe("a://10001");
+    expect(calls).toBe(10_001);
     expect(clampListPages(undefined)).toBe(DEFAULT_MCP_LIST_MAX_PAGES);
   });
 

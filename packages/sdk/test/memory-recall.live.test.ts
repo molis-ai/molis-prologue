@@ -20,7 +20,7 @@ describe("memory-bounded-recall", () => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   });
   function policy(): MemoryPolicyConfig {
-    return { version: 4, preset: "manual", taxonomy: { version: 2,
+    return { preset: "manual", taxonomy: {
       scenes: { values: [{ id: "coding", label: "Coding" }], default: ["coding"] },
       kinds: { values: [{ id: "fact", label: "Fact" }, { id: "habit", label: "Habit" }], default: "fact" },
       lifecycles: { values: [{ id: "lasting", label: "Lasting", retention: "persistent" }], default: "lasting" },
@@ -63,7 +63,7 @@ describe("memory-bounded-recall", () => {
       const list = host.storage.list.bind(host.storage), limits: (number | undefined)[] = [];
       host.storage.list = async (request) => { limits.push(request.limit); return list(request); };
       const result = await task().recall(query({ scopes: [A, B], limits: { maxScanned: 5 } }));
-      expect(result).toMatchObject({ receiptId: "recall-1", policyVersion: 4, taxonomyVersion: 2, stopped: "scan-limit" });
+      expect(result).toMatchObject({ receiptId: "recall-1", stopped: "scan-limit" });
       expect(result.cost).toMatchObject({ directoryEntries: 0, directoryEnumerations: 0, directoryTraversal: "bounded", recordsScanned: 5, complete: true });
       // Each returned body is read from storage once: no second canonical read before return.
       expect(result.cost.bodyReads).toBeGreaterThanOrEqual(result.hits.length);
@@ -108,14 +108,31 @@ describe("memory-bounded-recall", () => {
       expect(scans).toBe(1);
     });
 
+    it("matches App dimensions before ranking, without per-tag item counts or cross-owner grants", async () => {
+      const f = await setup();
+      const branch = Array.from({length: 137}, (_, n) => "desk-" + n);
+      const tags = { branch, collection: ["reference", "research"] };
+      const library = await f.runtime.memory.write({ ...A, text: "alpha library", origin: "person", meta: { appliesWhen: { tags } } });
+      const studio = await f.runtime.memory.write({ ...A, text: "alpha studio", origin: "person", meta: { appliesWhen: { tags: { channel: ["voice"] } } } });
+      await f.runtime.memory.write({ ...B, text: "alpha private", origin: "person", meta: { appliesWhen: { tags } } });
+      const values = { branch: ["desk-136"], collection: ["research"] };
+      const reader = f.task({tags: values});
+      values.branch.length = 0;
+      expect((await reader.recall(query({ text: "alpha" }))).hits.map(h => h.entry.ref)).toEqual([library.ref]);
+      expect((await f.task({tags: { channel: ["voice"] }}).recall(query({ text: "alpha" }))).hits.map(h => h.entry.ref)).toEqual([studio.ref]);
+      expect((await f.task({tags: { branch }}).recall(query({ text: "alpha" }))).hits).toEqual([]);
+      f.grants.query=false;
+      await expect(reader.recall(query({text:"alpha"}))).rejects.toMatchObject({code:"MEMORY_SCOPE_DENIED"});
+    });
+
     it("filters structured applicability before ranking, but natural-language task is a relevance hint", async () => {
       let seen: readonly string[] = [];
       const cfg = policy();
       const fixture = await setup({ policy: { ...cfg, matrix: { default: { ...cfg.matrix.default, read: { modes: ["task"], algorithm: "vector" } } } },
         vector: (_query, entries) => { seen = entries.map((entry) => entry.text); return entries.map((entry) => ({ entry, score: 1, by: "vector" })); } });
-      await fixture.runtime.memory.write({ ...A, text: "fits facts", origin: "person", meta: { appliesWhen: { plugins: ["coding"], goals: ["ship"], objectKinds: ["code"], task: "a natural-language hint, not exact input" } } });
-      await fixture.runtime.memory.write({ ...A, text: "wrong plugin", origin: "person", meta: { appliesWhen: { plugins: ["mail"] } } });
-      const result = await fixture.task({ plugins: ["coding"], goals: ["ship"], objectKinds: ["code"] }).recall(query({ text: "different wording" }));
+      await fixture.runtime.memory.write({ ...A, text: "fits facts", origin: "person", meta: { appliesWhen: { tags: { mode: ["coding"], milestone: ["ship"], format: ["code"] }, task: "a natural-language hint, not exact input" } } });
+      await fixture.runtime.memory.write({ ...A, text: "wrong plugin", origin: "person", meta: { appliesWhen: { tags: { mode: ["mail"] } } } });
+      const result = await fixture.task({ tags: { mode: ["coding"], milestone: ["ship"], format: ["code"] } }).recall(query({ text: "different wording" }));
       expect(seen).toEqual(["fits facts"]); expect(result.hits.map((hit) => hit.entry.text)).toEqual(seen);
       expect((await fixture.task().recall(query())).hits).toEqual([]);
     });
@@ -316,7 +333,7 @@ describe("memory-indexed-recall", () => {
       ...(options.agent ? { preset: "local-agent" as const, network: { model: true, loopback: true }, posture: { sandbox: "read-only" as const } } : {}),
       ...(options.recaller === undefined ? {} : { slots: { "memory-recaller": { impl: options.recaller } } }),
       contextTokenCounter: { basis: "conservative-estimate", count: text => ({ tokens: text.length, basis: "conservative-estimate" }) },
-      config: { memory: { version: 1, preset: "manual", taxonomy: { version: 1,
+      config: { memory: { preset: "manual", taxonomy: {
         scenes: { values: [{ id: "coding", label: "Coding" }], default: ["coding"] },
         kinds: { values: [{ id: "fact", label: "Fact" }, { id: "habit", label: "Habit" }, { id: "native", label: "Native" }], default: "fact" },
         lifecycles: { values: [{ id: "lasting", label: "Lasting", retention: "persistent" }], default: "lasting" },
@@ -524,7 +541,7 @@ describe("memory-recaller", () => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   });
   function policy(): MemoryPolicyConfig {
-    return { version: 1, preset: "manual", taxonomy: { version: 1,
+    return { preset: "manual", taxonomy: {
       scenes: { values: [{ id: "coding", label: "Coding" }], default: ["coding"] },
       kinds: { values: [{ id: "fact", label: "Fact" }], default: "fact" },
       lifecycles: { values: [{ id: "lasting", label: "Lasting", retention: "persistent" }], default: "lasting" },
@@ -1022,7 +1039,7 @@ describe("memory-reference-recall", () => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   });
   function policy(): MemoryPolicyConfig {
-    return { version: 4, preset: "manual", taxonomy: { version: 2,
+    return { preset: "manual", taxonomy: {
       scenes: { values: [{ id: "coding", label: "Coding" }], default: ["coding"] },
       kinds: { values: [{ id: "fact", label: "Fact" }, { id: "habit", label: "Habit" }], default: "fact" },
       lifecycles: { values: [{ id: "lasting", label: "Lasting", retention: "persistent" }], default: "lasting" },

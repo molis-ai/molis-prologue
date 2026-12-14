@@ -155,8 +155,8 @@ describe("Session 生命周期表：闲置即放", () => {
       roster: [{ role: "planner", skills: [], writes: false }],
       planning: { plannedBy: "planner", planFirst: true },
       config: {},
-      tools: [
-        {
+    });
+    const sessionTool = (id: string, run: ToolRunner): DynamicTool => ({
           registration: {
             name: `tool-${id}`,
             description: "temp tool",
@@ -165,16 +165,14 @@ describe("Session 生命周期表：闲置即放", () => {
             timeoutMs: 1_000,
             idempotent: true,
           },
-          executor: "exec",
-        },
-      ],
+      run,
     });
     try {
       // 1) 持久化会话：purge 后从 knownSessions / sessionPacks / sessionDynamicTools 移除。
       const sender = await runtime.sessions.create();
       const durable = await runtime.sessions.create({
         pack: makePack("durable-pack"),
-        executors: { exec: async () => ({ text: "ok" }) },
+        tools: [sessionTool("durable-pack", async () => ({ text: "ok" }))],
       });
       expect(runtime.sessions.rosterOf(durable.ref)).toBeDefined();
       const preview = await durable.previewPurge();
@@ -208,8 +206,7 @@ describe("Session 生命周期表：闲置即放", () => {
         const ephem = await runtime.sessions.create({
           ephemeral: true,
           pack: makePack("ephem-pack"),
-          executors: { exec },
-          tools: [dyn],
+          tools: [sessionTool("ephem-pack", exec), dyn],
         });
         return {
           ephem,

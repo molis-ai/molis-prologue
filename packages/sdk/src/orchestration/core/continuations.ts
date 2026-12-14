@@ -78,7 +78,7 @@ export function createContinuationDriver(deps: {
   readonly boards: RunBoard;
   /** The target session takes a new turn now (active, not archived or gone); the check it returns fails once that changes. */
   readonly authorizeSession?: (ref: ExactRef<"session">) => Promise<() => void>;
-  readonly waits: Pick<WaitRegistry, "get">;
+  readonly waits: Pick<WaitRegistry, "get" | "unreadable">;
   /** 起跑前置：把材料提交给下一轮，同键只放一次；失败原样阻止接续，不能当成缺省材料继续。 */
   readonly material: (session: ExactRef<"session">, key: string, text: string, from?: ExactRef<"session">, attachments?: readonly EnvelopeAttachment[], source?: StartStep["scope"] & { readonly continuationId: string }) => Promise<void>;
   /**
@@ -214,7 +214,8 @@ export function createContinuationDriver(deps: {
   const pushOnce = async (board: string, node: string): Promise<void> => {
     const step = stepOf(board, node);
     const continuation = step?.continuation;
-    if (step === undefined || continuation === undefined || continuation.state !== "eligible") return;
+    if (step === undefined || continuation === undefined || continuation.state !== "eligible" ||
+        deps.waits.unreadable?.(continuation.wait.ref.id)) return;
     const ref = mintRef("task-board", board);
     const current = await deps.authorizeSession?.(continuation.target.session) ?? (() => undefined);
     current();
@@ -306,6 +307,9 @@ export function createContinuationDriver(deps: {
       const step = stepOf(binding.board, binding.node);
       const continuation = step?.continuation;
       if (continuation === undefined || continuation.requestKey !== key) return undefined;
+      if (deps.waits.unreadable?.(continuation.wait.ref.id)) {
+        throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The original wait for this continuation is unavailable.");
+      }
       if (continuation.target.session.id !== session.id && (continuation.state === "claimed" || continuation.state === "eligible")) {
         throw createPrologueError("TASKBOARD_CONTINUATION_CONFLICT", `"${binding.node}"'s continuation goes on in session ${continuation.target.session.id}, not this one.`);
       }
@@ -344,7 +348,7 @@ export function createContinuationDriver(deps: {
       for (const ref of boards.refs()) {
         for (const node of boards.get(ref).nodes) {
           const continuation = node.continuation;
-          if (continuation?.state !== "claimed") continue;
+          if (continuation?.state !== "claimed" || deps.waits.unreadable?.(continuation.wait.ref.id)) continue;
           const via = continuation.claim?.mode === "start" ? continuation.claim.via : undefined;
           const source = via ? stepOf(via.board, via.node) : node;
           const started = continuation.claim?.mode === "start"

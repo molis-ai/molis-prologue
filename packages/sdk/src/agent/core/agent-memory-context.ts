@@ -78,7 +78,7 @@ function emptyResident(receiptId: string): MemorySelection {
       retrieval: { receiptId, outcome: "none" } } };
 }
 
-/** Preserve the old recipe; new sources deliberately use the bounded reference path. */
+/** All selected sources pass through the same admission and live authority checks. */
 async function selectOpeningMemory(input: MemorySelectionInput): Promise<readonly MemorySelection[]> {
   const { memory: recipe } = input.frozen;
   if (recipe.skip === true) return [{ receiptId: input.receiptId, readMode: "task", hits: [],
@@ -91,28 +91,32 @@ async function selectOpeningMemory(input: MemorySelectionInput): Promise<readonl
   // The App's task text, when given, replaces the opening messages as the query; it never widens scopes.
   const queryFrom: QueryFrom = recipe.taskText === undefined ? "messages" : "app";
   const text = recipe.taskText ?? input.messages.map((message) => message.text).join(" ");
-  if (recipe.resident !== undefined || recipe.task !== undefined) {
-    const selections: MemorySelection[] = [];
-    const residentReceipt = `${input.receiptId}:resident`;
-    if (recipe.resident?.length === 0) selections.push(emptyResident(residentReceipt));
-    else if (recipe.resident !== undefined) selections.push(recalled(await memory.recall({
-      receiptId: residentReceipt, scopes, references: recipe.resident, readMode: "resident", ...filter,
+  const selections: MemorySelection[] = [];
+  if (recipe.resident !== undefined) {
+    const receiptId = `${input.receiptId}:resident`;
+    selections.push(recipe.resident.length === 0 ? emptyResident(receiptId) : recalled(await memory.recall({
+      receiptId, scopes, references: recipe.resident, readMode: "resident", ...filter,
     })));
-    if (recipe.task === true) selections.push(recalled(await memory.recall({
-      receiptId: `${input.receiptId}:task`, scopes, text, readMode: "task", ...filter,
-    }), queryFrom));
-    return selections;
   }
   const readMode = recipe.readMode ?? "task";
-  if (recipe.pinned === undefined) return [recalled(await memory.recall({ receiptId: input.receiptId, scopes, text, readMode, ...filter }), queryFrom)];
-  const hits: RecallHit[] = [], unavailable: string[] = [];
-  for (const ref of recipe.pinned) {
-    const entry = await memory.get(ref, { readMode });
-    if (entry === undefined) unavailable.push(ref.id);
-    else hits.push({ entry, score: 1, by: "reference" });
+  if (recipe.pinned !== undefined) {
+    const hits: RecallHit[] = [], unavailable: string[] = [];
+    const records = recipe.pinned.length ? await memory.getMany(recipe.pinned, { readMode }) : [];
+    const byId = new Map(records.map(entry => [entry.ref.id, entry]));
+    for (const ref of recipe.pinned) {
+      const entry = byId.get(ref.id);
+      if (!entry || (recipe.filter && !recipe.filter.namespace.includes(entry.meta.namespace ?? null))
+        || (recipe.scopes && !scopes.some(scope => scope.scope === entry.scope && scope.owner === entry.owner))) unavailable.push(ref.id);
+      else hits.push({ entry, score: 1, by: "reference" });
+    }
+    selections.push({ receiptId: input.receiptId, readMode, hits,
+      choice: { method: "pinned", segmentation: "given", injected: [], omitted: [], unavailable } });
   }
-  return [{ receiptId: input.receiptId, readMode, hits,
-    choice: { method: "pinned", segmentation: "given", injected: [], omitted: [], unavailable } }];
+  if (recipe.task ?? (recipe.resident === undefined && recipe.pinned === undefined)) {
+    const receiptId = recipe.task === undefined ? input.receiptId : `${input.receiptId}:task`;
+    selections.push(recalled(await memory.recall({receiptId, scopes, text, readMode, ...filter}),queryFrom));
+  }
+  return selections;
 }
 
 /** Only the model projection changes. Canonical reads always keep their authorization snapshot. */
@@ -141,7 +145,7 @@ export async function chooseMemory(input: MemorySelectionInput): Promise<Selecte
   })));
   // The owner intersects every selected policy before allocating any source's payload.
   // An empty/skip selection must not perform canonical rereads.
-  const packed = requested.length === 0 ? [] : await input.memory.contextItems(requested, input.frozen.memory.budgetChars ?? 2000);
+  const packed = requested.length === 0 ? [] : await input.memory.contextItems(requested, input.frozen.memory.budgetChars ?? Number.MAX_SAFE_INTEGER);
   const byId = new Map(packed.map((entry) => [entry.ref.id, entry]));
   const snapshots = input.memory.captureReads(requested.filter((one) => byId.has(one.ref.id)));
   let budgetTokens = input.frozen.memory.budgetTokens ?? Number.MAX_SAFE_INTEGER;

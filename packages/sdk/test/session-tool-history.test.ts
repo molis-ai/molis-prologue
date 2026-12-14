@@ -457,6 +457,31 @@ describe("续聊携带真实工具事实", () => {
     expect((await failure(() => reader.read({ path: "secret.ts" }))).code).toBe("ROOT_NOT_FOUND");
   });
 
+  it("前一次同编号结果、先到的无关结果不能遮住后来缺失的回执", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const { runtime, credentialRef, grant, session } = await ready([openaiSays("TOKEN-NEXT")], probe);
+    try {
+      const driven = await sessionCommands(session).startRun(startOf(credentialRef, "TOKEN-REPEAT"), async ({ emit }) => {
+        const call = { id: "again", name: "read", input: { path: "a.ts" } };
+        emit({ type: "tool-call", call });
+        emit({ type: "tool-result", callId: "again", name: "read", text: "previous" });
+        emit({ type: "tool-result", callId: "early", name: "read", text: "before request" });
+        emit({ type: "tool-call", call });
+        emit({ type: "tool-call", call: { ...call, id: "early" } });
+        emit({ type: "tool-call", call: { ...call, id: "early" } });
+        emit({ type: "tool-result", callId: "early", name: "read", text: "only once" });
+        emit({ type: "completed" });
+      });
+      await terminal(driven);
+      const next = await runtime.startAgentRun({ session, rootRef: grant.ref, start: startOf(credentialRef, "TOKEN-NEXT"),
+        agent: { idempotencyKey: "hist-repeat", mode: "plan" }, history: "session" });
+      expect((await terminal(next.run)).type).toBe("completed");
+      const results = historicalFacts(probe.bodies?.[0]).map(one => one.fact).filter(fact => fact.kind === "tool-result");
+      expect(results.filter(fact => fact.recorded === false).map(fact => fact.callId)).toEqual(["again", "early"]);
+      expect(results.map(fact => fact.text)).toContain("only once");
+    } finally { await runtime.shutdown(); }
+  });
+
   it("调用未返回时只说明没有已记录结果，不编造成败", async () => {
     const probe: MemoryHostPrepareProbe = {};
     const { runtime, credentialRef, grant, session } = await ready([openaiSays("TOKEN-NEXT")], probe);

@@ -1,6 +1,7 @@
-import { armBoundedTimeout, createPrologueError, redactPublicText } from "../../kernel/core/index.js";
+import { createPrologueError } from "../../kernel/core/index.js";
 import { clipHeadTail } from "./head-tail.js";
-import { type StepOutput, receiptText, rethrowStepInterruption, runWithStepReceipts } from "./step-failure.js";
+import type { StepOutput } from "./step-failure.js";
+import { runToolSequence, StepStop as Stopped } from "./step-sequence.js";
 
 /**
  * 在一个**有界解释器**里跑一小段编排脚本。
@@ -197,19 +198,6 @@ export type CodeToolRunner = (input: {
   readonly args: Readonly<Record<string, unknown>>;
 }) => Promise<string>;
 
-class Stopped extends Error {
-  constructor(
-    readonly stepId: string,
-    readonly why: string,
-    readonly kind: "failed" | "cancelled",
-  ) {
-    super(why);
-  }
-}
-
-// Scheduling cadence only. On a sustained list walk this gives pending UI
-// and Host cancellation events a turn without a timer on every iteration.
-const stepsPerYield = 4096;
 const outsideLoop = Symbol("outside a script iteration");
 
 function resolve(
@@ -260,6 +248,23 @@ function resolve(
     active.delete(value);
   }
   throw new Stopped(stepId, `Step "${stepId}" has a value this interpreter does not know.`, "failed");
+}
+
+/** Expand only the next visit. A loop may depend on the last real result, and may never be entered. */
+function* visitScript(steps: readonly CodeStep[], results: ReadonlyMap<string, unknown>) {
+  const stack = [{ steps, items: [outsideLoop] as readonly unknown[], iteration: 0, next: 0 }];
+  while (stack.length) {
+    const frame = stack[stack.length - 1]!;
+    if (frame.iteration === frame.items.length) { stack.pop(); continue; }
+    if (frame.next === frame.steps.length) { frame.iteration++; frame.next = 0; continue; }
+    const step = frame.steps[frame.next++]!;
+    const item = frame.items[frame.iteration];
+    yield { id: step.id, step, item };
+    if ("call" in step) continue;
+    const over = resolve(step.forEach, results, item, step.id);
+    if (!Array.isArray(over)) throw new Stopped(step.id, `Step "${step.id}" loops over something that is not a list.`, "failed");
+    stack.push({ steps: step.body, items: over, iteration: 0, next: 0 });
+  }
 }
 
 async function readScriptTime(now: () => Promise<number>, signal: AbortSignal | undefined): Promise<number> {
@@ -316,109 +321,49 @@ export async function runScopedCodeScript(input: Omit<Parameters<typeof runCodeS
   if (Number.isFinite(limits.maxMs) && typeof clock !== "function") {
     throw createPrologueError("CODE_MODE_INVALID", "Provide a monotonic clock for an explicit maxMs budget.");
   }
-  const checkCancellation = (id: string) => {
-    if (signal?.aborted || cancelled?.() === true) throw new Stopped(id, "cancelled before this step", "cancelled");
-  };
+  const results = new Map<string, unknown>();
   let startedAt: number | undefined;
   let previous: number | undefined;
-  const calls: CodeCallReceipt[] = [];
-  const results = new Map<string, unknown>();
-  let last: unknown;
-
-  let sinceYield = 0;
-  const walk = async (steps: readonly CodeStep[], item: unknown): Promise<void> => {
-    for (const step of steps) {
-      if ((signal || cancelled) && ++sinceYield >= stepsPerYield) {
-        sinceYield = 0;
-        await new Promise<void>(resume => armBoundedTimeout(0, resume, { keepAlive: true }));
+  const { calls, stop } = await runToolSequence({
+    steps: visitScript(plan.steps, results), signal, cancelled,
+    ...(clock && { beforeStep: async (id: string, check: () => void) => {
+      if (startedAt === undefined) {
+        startedAt = limits.maxMs === 0 ? 0 : await readScriptTime(clock, signal);
+        check();
+        previous = startedAt;
       }
-      checkCancellation(step.id);
-      if (clock) {
-        if (startedAt === undefined) {
-          startedAt = limits.maxMs === 0 ? 0 : await readScriptTime(clock, signal);
-          checkCancellation(step.id);
-          previous = startedAt;
-        }
-        const at = limits.maxMs === 0 || !Number.isFinite(startedAt) ? startedAt : await readScriptTime(clock, signal);
-        checkCancellation(step.id);
-        if (!Number.isFinite(at) || at < (previous ?? startedAt)) {
-          throw new Stopped(step.id, "The monotonic clock could not verify the script deadline.", "failed");
-        }
-        previous = at;
-        if (at - startedAt >= limits.maxMs) {
-          throw new Stopped(step.id, `The script reached its ${limits.maxMs}ms deadline.`, "failed");
-        }
+      const at = limits.maxMs === 0 || !Number.isFinite(startedAt) ? startedAt : await readScriptTime(clock, signal);
+      check();
+      if (!Number.isFinite(at) || at < (previous ?? startedAt)) {
+        throw new Stopped(id, "The monotonic clock could not verify the script deadline.", "failed");
       }
-      if (!("call" in step)) {
-        const over = resolve(step.forEach, results, item, step.id);
-        if (!Array.isArray(over)) {
-          throw new Stopped(step.id, `Step "${step.id}" loops over something that is not a list.`, "failed");
-        }
-        for (const one of over) {
-          await walk(step.body, one);
-        }
-        continue;
-      }
-      if (calls.length >= limits.maxCalls) {
-        /*
-         * **超步数停下,已执行的不回滚也不重放。**
-         *
-         * 已经调过的那几次是真副作用；抹掉账不会把它们抹掉，重放会
-         * 把它们再做一遍。
-         */
-        throw new Stopped(step.id, `The script tried more than ${limits.maxCalls} calls.`, "failed");
-      }
-      // **每一步临跑前再核一次名单。** 准备时那一遍查的是清单。
+      previous = at;
+      if (at - startedAt >= limits.maxMs) throw new Stopped(id, `The script reached its ${limits.maxMs}ms deadline.`, "failed");
+    } }),
+    prepare({ step, item }, count) {
+      if (!("call" in step)) return;
+      if (count >= limits.maxCalls) throw new Stopped(step.id, `The script tried more than ${limits.maxCalls} calls.`, "failed");
       if (declared.calls.get(step.id)?.call !== step.call) {
         throw new Stopped(step.id, `This run does not allow changing the tool of step "${step.id}" after preflight.`, "failed");
       }
       const args = Object.fromEntries(Object.entries(step.args).map(
         ([key, one]) => [key, resolve(one, results, item, step.id)],
       ));
-      let output: StepOutput;
-      try {
-        output = await run({ tool: step.call, args: structuredClone(args) });
-      } catch (error) {
-        rethrowStepInterruption(error, calls);
-        const message = redactPublicText(error instanceof Error ? error.message : String(error));
-        // **失败的那一次也留回执**：它真的发生过。
-        calls.push({
-          stepId: step.id,
-          tool: step.call,
-          state: "failed",
-          text: message,
-        });
-        throw new Stopped(step.id, message, "failed");
-      }
-      const receipt = receiptText(output);
-      const { text } = receipt;
-      calls.push({ stepId: step.id, tool: step.call, state: "succeeded", ...receipt });
-      results.set(step.id, text);
-      last = text;
-    }
-  };
-
+      return { id: step.id, tool: step.call, args: structuredClone(args) };
+    },
+    run: ({ tool, args }) => run({ tool, args }),
+    completed: (id, text) => results.set(id, text),
+  });
   let value: unknown;
   try {
-    await runWithStepReceipts(signal, () => calls, () => walk(plan.steps, outsideLoop));
-    value =
-      plan.result === undefined
-        ? last
-        : resolve(plan.result, results, outsideLoop, "result");
+    if (stop) throw stop;
+    value = plan.result === undefined ? calls.at(-1)?.text : resolve(plan.result, results, outsideLoop, "result");
   } catch (error) {
-    if (error instanceof Stopped) {
-      return Object.freeze({
-        state: error.kind,
-        calls: Object.freeze(calls),
-        result: undefined,
-        stoppedAt: error.stepId,
-        why: error.why,
-      });
-    }
-    throw error;
+    if (!(error instanceof Stopped)) throw error;
+    return Object.freeze({ state: error.kind, calls, result: undefined, stoppedAt: error.stepId, why: error.why });
   }
 
-  const completed = Object.freeze({ state: "succeeded" as const, calls: Object.freeze(calls), result: value });
+  const completed = Object.freeze({ state: "succeeded" as const, calls, result: value });
   if (maxResultChars === Infinity) return completed;
   let text: string;
   try { text = typeof value === "string" ? value : JSON.stringify(value ?? null); }

@@ -26,6 +26,7 @@ export async function runtimeShutdown(
     | "subagentRegistry"
     | "sessionTreeEdges"
     | "queue"
+    | "workspace"
     | "patterns"
     | "modelResponses"
     | "settleDetachedSurfaces"
@@ -53,7 +54,7 @@ export async function runtimeShutdown(
   } = scope;
 
   if (cells.shutdownPromise !== undefined) return cells.shutdownPromise;
-  if (cells.state === "stopped") return { cancelled: 0, reconcileRequired: 0 };
+  if (cells.state === "stopped") { await scope.workspace.closeWatches(); return { cancelled: 0, reconcileRequired: 0 }; }
   // 同步立起关机守卫：关机窗口期间及关机失败后，非 shutdown() 业务调用立刻被 assertReady 拒绝，绝不把已拆子系统当 "ready" 使用。
   cells.stopping = true;
   queue.detachTimers();
@@ -62,6 +63,7 @@ export async function runtimeShutdown(
   const shutdownWork = (async (): Promise<ShutdownReceipt> => {
     try {
       // Signal bounded calls before the first wait. A provider reply cannot publish during queue shutdown.
+      const watches = scope.workspace.closeWatches().then(() => undefined, (error: unknown) => ({ error }));
       await Promise.all([scope.patterns.close(), modelResponses.close(), queue.settleStarts(), checkLane.settleStarts()]);
       const parked = await parkWaitingRuns({
         live, liveRuns: scope.liveRuns, runSeals: scope.runSeals, effects, subagents: subagentRegistry,
@@ -94,8 +96,14 @@ export async function runtimeShutdown(
       try {
         for (const run of [...live]) {
           try {
-            if (run.state === "prepared") { await run.cancel(); cancelled += 1; }
-            else if (run.state === "running") { await run.cancel(); reconcileRequired += 1; }
+            const state = run.state;
+            if (state === "prepared" || state === "running") {
+              // Terminal publication removes the live entry during cancel.
+              const dispatch = scope.liveRuns.get(run.ref.id)?.singleDispatched;
+              await run.cancel();
+              if (dispatch ? dispatch() : state === "running") reconcileRequired += 1;
+              else cancelled += 1;
+            }
             // 这一跑随关机结束：它留下的等待与已批未派的那几笔要在存储封闭前关上（终态订阅那一下不等它落盘）。
             await effects.endRun(run.ref);
           } catch (error) {
@@ -128,6 +136,8 @@ export async function runtimeShutdown(
       } finally {
         if (cells.state === "stopped") scope.store.close();
       }
+      const watchFailure = await watches;
+      if (watchFailure !== undefined) throw watchFailure.error;
       if (surfaceFailure !== undefined) throw surfaceFailure.error;
       if (cancelFailure !== undefined) throw cancelFailure.error;
       return { cancelled, reconcileRequired };

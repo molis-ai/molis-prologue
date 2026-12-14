@@ -77,8 +77,6 @@ export interface RecallResult {
   readonly hits: readonly RecallHit[];
   readonly vectorised: boolean;
   readonly segmentation: "given" | "cjk-bigram";
-  readonly policyVersion?: number;
-  readonly taxonomyVersion?: number;
   readonly cost: MemoryRecallCost;
   readonly stopped: "end" | "algorithm-stop" | "scan-limit" | "candidate-limit" | "item-limit" | "char-limit" | "not-started" | "interrupted";
   readonly errorCode?: string;
@@ -176,19 +174,17 @@ export class MemoryRecall {
     const query = normalizeRecall(input), readMode = query.readMode ?? "task";
     const base = { receiptId: query.receiptId, readMode, vectorised: false,
       segmentation: query.keywords === undefined && query.text !== undefined ? "cjk-bigram" as const : "given" as const };
-    let versions: { policyVersion?: number; taxonomyVersion?: number } = {};
     let window: RecallWindow | undefined, reader: RecallReader | undefined;
     let cost = emptyRecallCost();
     const attempts: MemoryRecallAttempt[] = [];
     const result = (outcome: RecallResult["outcome"], hits: readonly RecallHit[] = [], stopped: RecallResult["stopped"] = "not-started", errorCode?: string): RecallResult =>
-      Object.freeze({ ...base, ...versions, outcome, attempts: Object.freeze(attempts.map(attempt => Object.freeze({ ...attempt }))), hits: Object.freeze(hits), vectorised: this.vectorised,
+      Object.freeze({ ...base, outcome, attempts: Object.freeze(attempts.map(attempt => Object.freeze({ ...attempt }))), hits: Object.freeze(hits), vectorised: this.vectorised,
         stopped, cost: Object.freeze({ ...(reader?.cost ?? cost), elapsedMs: window?.elapsedMs ?? 0 }), ...(errorCode === undefined ? {} : { errorCode }) });
     try {
       this.access.assertAvailable();
       // Nowhere to look (no scopes, or an empty reference list): none, with zero I/O and no App question.
       if (query.scopes.length === 0 || query.references?.length === 0) return result("none", [], "end");
       const plan = this.access.readPlan(query.filter ?? {}, readMode);
-      versions = { policyVersion: plan.policyVersion, taxonomyVersion: plan.taxonomyVersion };
       if (this.records.input.monotonicNow === undefined) return result("unavailable", [], "not-started", "RUNTIME_MODULE_UNAVAILABLE");
       const limits = Object.fromEntries(Object.entries(plan.budgets).map(([key, value]) => [key, Math.min(value, query.limits?.[key as keyof MemoryRecallLimits] ?? value)])) as MemoryRecallLimits;
       // Zero policy budgets mean a closed reader, not an immediate timeout for a denied recipe.

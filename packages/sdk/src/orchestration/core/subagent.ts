@@ -257,6 +257,8 @@ export interface SubagentHandle {
    * 引用的话，外面看到的是三个长得一样的子运行。
    */
   readonly character?: ExactRef<"character">;
+  /** The role selected from the inherited preset. Its local character id may change on restart. */
+  readonly packRole?: Readonly<{ packId: string; role: string }>;
   /**
    * 这一次绑的已分配目录。没选就是沿用父根，这里没有。
    *
@@ -403,6 +405,7 @@ export interface SubagentRegistry {
       readonly run: ExactRef<"run">;
       /** 冻成功的那份角色。**绑定失败根本走不到这里**，所以它是准的。 */
       readonly character?: ExactRef<"character">;
+      readonly packRole?: SubagentHandle["packRole"];
       readonly controls: SubagentControls;
     }>,
   ): Promise<SubagentHandle>;
@@ -431,6 +434,7 @@ export interface SubagentRegistry {
   recoverTerminal(handle: SubagentHandle, report: SubagentReport): boolean;
   /** 关系 / 终态该落的都落下。关机时等它。 */
   flush(): Promise<void>;
+  trackSettlement(work: Promise<void>): void;
   hasRunningChild(parentRun: string): boolean;
   /** A child has its own session. A supplied run must be its current attempt. */
   linkForSession(session: string, run?: string): SubagentLink | undefined;
@@ -446,9 +450,9 @@ export interface SubagentRegistry {
    * 追加一项。旧的 Run 与它的结果原样留着——续跑不是覆盖。
    */
   claimContinuation(ref: ExactRef<"subagent">): () => void;
-  prepareAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: SubagentControls, renewedRoot?: ExactRef<"authorized-root">): AttemptRegistration;
+  prepareAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: SubagentControls, renewedRoot?: ExactRef<"authorized-root">, roleRef?: ExactRef<"character">): AttemptRegistration;
   /** 续跑那一跑走到终态：记下这一次的结果，登记表回到终态。 */
-  recordContinuationEnd(ref: ExactRef<"subagent">, run: ExactRef<"run">, report: SubagentReport): SubagentHandle | undefined;
+  recordContinuationEnd(ref: ExactRef<"subagent">, run: ExactRef<"run">, report: SubagentReport, authority?: SubagentAuthority): SubagentHandle | undefined;
   /**
    * 子任务在板上那一步挪到了新的一代（续跑重开或交还、起跑被拒后交还，113-7 G2）：记下它现在的位置，
    * 下一次核权威看的是这一代。只改这一项，不动状态和尝试。
@@ -586,6 +590,7 @@ export function createSubagentRegistry(input: {
    */
   readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
   /** 不给就是不落盘——那时它和以前一样是个纯内存表。 */
+  readonly depthOf?: (session: string) => number | undefined;
   readonly store?: SubagentRowStore;
   /** 落盘失败时叫一声。**不吞**——吞了就等于重启后登记表是空的，没人知道。 */
   readonly onPersistFailure?: (error: unknown) => void;
@@ -610,7 +615,7 @@ export function createSubagentRegistry(input: {
    * 占着的根。**先预占再 await make**：两个请求交错时只有能共存的那几个真正进子 Run。键是真实 root id，不是展示 id 或幂等前缀。
    */
   const occupied = new Map<string, Map<string, boolean>>();
-  const { queueSave, flush } = createSubagentPersistence(input);
+  const { queueSave, trackSettlement, flush } = createSubagentPersistence(input);
   const events = createSubagentEventBus();
   /*
    * 登记表里的事实变了、却没有公开事件可发的那几处（派出落盘失败撤回刚放进去的一条、续跑落盘失败回滚）：只叫醒正在
@@ -754,7 +759,7 @@ export function createSubagentRegistry(input: {
   };
 
   return {
-    ...attemptRecorder({ byRef, save: async (entry: Entry) => { if (entry.durable && !entry.abandoned) await queueSave(entry); }, refresh: refreshCurrentProjection, ownerOf: handleIdentityKey, occupyRoot, releaseOccupied, emit: events.emit, rolledBack: nudgeWaiters }),
+    ...attemptRecorder({ byRef, depthOf: input.depthOf, save: async (entry: Entry) => { if (entry.durable && !entry.abandoned) await queueSave(entry); }, refresh: refreshCurrentProjection, ownerOf: handleIdentityKey, occupyRoot, releaseOccupied, emit: events.emit, rolledBack: nudgeWaiters }),
     subscribe: events.subscribe,
     known(input): boolean {
       const scoped = identityKey(input.parentSession, input.parentRun, input.key);
@@ -787,6 +792,7 @@ export function createSubagentRegistry(input: {
       return true;
     },
 
+    trackSettlement,
     flush,
 
     async claim(
@@ -863,6 +869,7 @@ export function createSubagentRegistry(input: {
             parentRun,
             session: made.session,
             run: made.run,
+            ...(made.packRole && { packRole: made.packRole }),
             ...(made.character === undefined ? {} : { character: made.character }),
             ...(made.controls.authority === undefined ? {} : { authority: made.controls.authority() }),
             ...(boundWorkspace === undefined ? {} : { workspace: boundWorkspace }),
@@ -954,7 +961,7 @@ export function createSubagentRegistry(input: {
       };
       assertCurrent();
       return {
-        rows: changed.flatMap(({ entry, next }) => entry.durable ? [subagentRow(next, entry.report, entry.uncertainAtEnd)] : []),
+        rows: changed.flatMap(({ entry, next }) => entry.durable ? [subagentRow(next, entry.report, entry.uncertainAtEnd, input.depthOf?.(entry.handle.session.id))] : []),
         assertCurrent,
         apply() {
           for (const { entry, previous, next } of changed) {

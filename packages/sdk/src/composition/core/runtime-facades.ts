@@ -21,7 +21,7 @@ import type {
 import { openSession } from "../../session/core/index.js";
 import { refreshClosedSubagentRuns, unknownWritesCheck } from "../../orchestration/core/index.js";
 import { createSystemToolRunner } from "../../agent/core/index.js";
-import { applyToolReadiness } from "./system-tool-readiness.js";
+import { applyToolReadiness, reachableToolNames } from "./system-tool-readiness.js";
 import type { ToolRunner } from "../../tool/core/index.js";
 
 /**
@@ -49,8 +49,6 @@ export function runtimeSessions(scope: Pick<
     | "activePackBindings"
     | "sessionDynamicTools"
     | "tools"
-    | "providedExecutorNames"
-    | "packs"
     | "skills"
     | "subagentStore"
     | "subagentRegistry"
@@ -71,7 +69,7 @@ export function runtimeSessions(scope: Pick<
   >): Runtime["sessions"] {
   const {
     input, assembled, runtimeConfig, cells, report, store, effects, systemTools, images, webSearch, speech, sessionPacks, sessionDynamicTools, tools,
-    providedExecutorNames, packs, skills, subagentStore, subagentRegistry, knownSessions, liveRuns,
+    skills, subagentStore, subagentRegistry, knownSessions, liveRuns,
     recoveringSessions, startingSessions, characters, sessionDeps, rewindMutator, ledgersOf,
   } = scope;
 
@@ -102,34 +100,18 @@ export function runtimeSessions(scope: Pick<
     ledgersOf,
     rewindMutator,
     readClock: () => input.host.readClock(),
-    packs,
     characters,
-    /*
-     * 技能名 → 精确引用。**按名字在当前目录里找那一份。**
-     *
-     * 目录按可用工具过滤，所以「这台 Runtime 上跑不起来的技能」在这
-     * 一步认不出来（回 `undefined`）。场景包那边把认不出的非必需技能
-     * 记进 `missingSkills` 跳过，包照常启用——不因为少一份技能整个不开。
-     */
-    skillRefOf: (name) => {
-      // 系统闭集里可用的 + 目录里登记着的（插件 / 包 / MCP）：要插件或 MCP 工具的技能也认得出。
-      const available = [
-        ...applyToolReadiness(systemTools, { images, webSearch, speech })
-          .filter((tool) => tool.available)
-          .map((tool) => tool.name),
-        ...tools.list().map((entry) => entry.name),
-      ];
-      const found = skills
-        .catalog({ capabilities: available })
-        .entries.find((entry) => entry.id === name);
-      return found?.ref;
+    skillRefs: (pack, dynamic) => {
+      const capabilities = reachableToolNames(applyToolReadiness(systemTools, { images, webSearch, speech }), tools, dynamic);
+      const ids = [...new Set(pack.roster?.flatMap(slot => slot.skills))];
+      const entries = skills.catalog({ capabilities, ids: pack.skills ? ids.filter(id => pack.skills!.includes(id)) : ids }).entries;
+      return new Map(entries.map(entry => [entry.id, entry.ref]));
     },
-    providedExecutorNames,
     sessionPacks,
     pinnedPackBindings: scope.pinnedPackBindings,
     activePackBindings: scope.activePackBindings,
     sessionDynamicTools,
-    toolLimits: tools.limits,
+    tools,
     ...(input.packResolver === undefined ? {} : { packResolver: input.packResolver }),
     notePackRestoreFailed: (detail, code) => {
       const entry = pushLedgerFailure(scope.ledgerFailures, { kind: "pack-restore-failed", detail, ...(code === undefined ? {} : { code }) });
@@ -138,47 +120,38 @@ export function runtimeSessions(scope: Pick<
   });
 }
 
-/**
- * 凭据那一族。**写、换时 Host 回的快照顺手记下名字**（`credentialNames`：只有标签和引用；`inspect` 只补认不得的），要凭据的 Skill
- * 才说得出「`github` 配好了没有」——明文从来不经过这里。
- */
-export function runtimeCredentials(scope: Pick<RuntimeScope, "input" | "cells" | "credentialNames">): Runtime["credentials"] {
-  const { input, cells, credentialNames } = scope;
-  const noted = (snapshot: CredentialSnapshot): CredentialSnapshot => {
-    credentialNames.note(snapshot);
-    return snapshot;
-  };
-
+/** 凭据与标签由 Host 单独拥有。 */
+export function runtimeCredentials(scope: Pick<RuntimeScope, "input" | "cells">): Runtime["credentials"] {
+  const { input, cells } = scope;
   return {
+    async list() {
+      assertReady(cells);
+      return input.host.listCredentials();
+    },
     async write(
       writeInput: CredentialWriteInput,
     ): Promise<CredentialSnapshot> {
       assertReady(cells);
-      return noted(await input.host.writeCredential(writeInput));
+      return input.host.writeCredential(writeInput);
     },
     async replace(
       replaceInput: CredentialReplaceInput,
     ): Promise<CredentialSnapshot> {
       assertReady(cells);
-      return noted(await input.host.replaceCredential(replaceInput));
+      return input.host.replaceCredential(replaceInput);
     },
     async destroy(
       ref: ExactRef<"credential">,
     ): Promise<CredentialDestruction> {
       assertReady(cells);
-      const destroyed = await input.host.deleteCredential({ ref });
-      credentialNames.forget(ref);
-      return destroyed;
+      return input.host.deleteCredential({ ref });
     },
     async inspect(
       ref: ExactRef<"credential">,
       label: string,
     ): Promise<CredentialSnapshot> {
       assertReady(cells);
-      const snapshot = await input.host.inspectCredential({ ref, label });
-      // 回来的标签是这里传进去的：只补认不得的，不改写、换时记下的那个。
-      credentialNames.learn(snapshot);
-      return snapshot;
+      return input.host.inspectCredential({ ref, label });
     },
   };
 }

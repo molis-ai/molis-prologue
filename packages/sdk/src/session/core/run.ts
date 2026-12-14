@@ -19,6 +19,7 @@ import {
   assertModelEndpoint,
   decidePromptCache,
   dispatchedUsage,
+  Utf8ByteCounter,
   mergeUsageSnapshot,
   prepareWire,
   systemZoneOf,
@@ -191,6 +192,7 @@ interface RunStartInput {
   /** **只要出网那四个方法加读钟。** 见 `ModelNetworkPort` / `ClockPort`。 */
   /** Bound only on a private one-shot Session, never supplied through startRun. */
   summary?: { readonly transcript: readonly import("../../model/core/index.js").WireMessage[]; readonly listedTools: readonly string[]; readonly parentThrough: number };
+  readonly onSingleDispatch?: () => void;
   readonly beforeSingleDispatch?: () => Promise<void | (() => void)>;
   host: ModelNetworkPort & ClockPort;
   start: StartRunInput;
@@ -663,15 +665,16 @@ export function startRun(input: RunStartInput): Run {
       return;
     }
     let handle: ModelNetworkHandle | undefined;
-    let frameBytes = 0;
+    const frames = new Utf8ByteCounter();
     let recorded = false;
     let authorized = false;
     const dispatched = async (call: ModelNetworkHandle) =>
-      frameBytes > 0 || ((await input.host.inspectModelNetwork(call).catch(() => undefined))?.dispatched ?? authorized);
+      frames.bytes > 0 || ((await input.host.inspectModelNetwork(call).catch(() => undefined))?.dispatched ?? authorized);
     const recordUsage = async (): Promise<void> => {
       if (handle === undefined || recorded) return;
       recorded = true;
-      let receipt = dispatchedUsage(reportedUsage, wired.body.byteLength, frameBytes);
+      input.onSingleDispatch?.();
+      let receipt = dispatchedUsage(reportedUsage, wired.body.byteLength, frames.bytes);
       let wallTimeMs: number | undefined;
       try {
         wallTimeMs = (await input.host.readClock()).wallTimeMs;
@@ -724,7 +727,7 @@ export function startRun(input: RunStartInput): Run {
           };
         },
         onFrame: (chunk) => {
-          frameBytes += chunk.length;
+          frames.push(chunk);
           wired.parser.push(chunk);
         },
       });

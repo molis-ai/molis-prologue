@@ -65,7 +65,7 @@ function home() {
   return { dir, storageRoot: join(dir, "store"), project: join(dir, "project") };
 }
 
-async function openRuntime(storageRoot: string, options: { readonly onPark?: () => Promise<void>; readonly beforeModelDispatch?: () => Promise<void>; readonly ttlMs?: number; readonly maxOtherChars?: number; readonly mandatoryOnly?: boolean; readonly app?: typeof APP; readonly storageGuard?: Parameters<typeof openForInspection>[0]["storageGuard"] } = {}) {
+async function openRuntime(storageRoot: string, options: { readonly pendingUnavailable?: () => boolean; readonly onPark?: () => Promise<void>; readonly beforeModelDispatch?: () => Promise<void>; readonly ttlMs?: number; readonly maxOtherChars?: number; readonly mandatoryOnly?: boolean; readonly app?: typeof APP; readonly storageGuard?: Parameters<typeof openForInspection>[0]["storageGuard"] } = {}) {
   const actual = createNodeHost({ storageRoot, ...(options.beforeModelDispatch && { beforeModelDispatch: options.beforeModelDispatch }) });
   const probe = { writes: 0, loseAnswerReceipt: false, log: [] as string[][], failBatch: false as false | "before" | "partway" };
   const storage = actual.storage;
@@ -75,6 +75,10 @@ async function openRuntime(storageRoot: string, options: { readonly onPark?: () 
       const value = Reflect.get(target, name, target) as unknown;
       if (typeof value !== "function") return value;
       const bound = (value as (...args: unknown[]) => unknown).bind(target);
+      if (name === "readSecure" && options.pendingUnavailable) return async (input: { kind: string }) => {
+        if (input.kind.endsWith("~pendings") && options.pendingUnavailable?.()) throw new Error("pending storage temporarily unavailable");
+        return bound(input);
+      };
       if (options.mandatoryOnly && name === "commitGuarded") return undefined;
       if (name === "commitGuarded") {
         return async (records: readonly { kind: string }[], current: () => void) => {
@@ -99,8 +103,14 @@ async function openRuntime(storageRoot: string, options: { readonly onPark?: () 
         if (name === "commitBatch" && probe.failBatch !== false && (args[0] as readonly unknown[]).length > 1) {
           const mode = probe.failBatch;
           probe.failBatch = false;
-          // "partway": the process dies after the batch's first write, as an in-order Host can between its writes.
-          if (mode === "partway") await target.commit((args[0] as Parameters<typeof target.commit>[0][])[0]!);
+          // Seed the complete queue mutation without the terminal. The original queue now spans rows and a header.
+          if (mode === "partway") {
+            const rows = (args[0] as Parameters<typeof target.commitBatch>[0]).filter(row =>
+              row.kind.endsWith("~inputs") || row.kind.includes("~inputs."));
+            expect(rows.some(row => row.kind.endsWith("~inputs"))).toBe(true);
+            expect(rows.some(row => row.kind.includes("~inputs."))).toBe(true);
+            await target.commitBatch(rows);
+          }
           throw new Error("injected: the process went down during this write");
         }
         return bound(...args);
@@ -856,3 +866,24 @@ it("a lost Host receipt after writing a live answer resumes the waiter once", as
   expect(model.bodies).toHaveLength(2);
   expect(model.bodies[1]).toContain(ANSWER);
 }, 30_000);
+
+it("keeps the original board attempt parked across a temporary question read failure", async () => {
+  const parked = await askThenShutDown({ onBoard: true });
+  let failing = true;
+  const next = await openRuntime(parked.storageRoot, { pendingUnavailable: () => failing });
+  const step = () => releaseStep(next.runtime, parked.board!);
+  try {
+    expect(step().state).toBe("running");
+    expect(step().attempts[0]?.state).toBe("running");
+    await expect(start(next.runtime, parked.model.endpoint, parked.project, parked.session, "during")).rejects.toThrow();
+    failing = false;
+    await expect(start(next.runtime, parked.model.endpoint, parked.project, parked.session, "after")).rejects.toMatchObject({ code: "SESSION_RUN_PARKED" });
+    expect(step().state).toBe("running");
+    expect(parked.model.bodies).toHaveLength(1);
+  } finally { await next.shutdown(); }
+  const reopened = await openRuntime(parked.storageRoot);
+  try {
+    expect((await parkedView(reopened.runtime, parked.session, parked.run))?.canAnswer).toBe(true);
+    expect(releaseStep(reopened.runtime, parked.board!).state).toBe("running");
+  } finally { await reopened.shutdown(); }
+});

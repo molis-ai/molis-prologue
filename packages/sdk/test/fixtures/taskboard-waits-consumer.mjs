@@ -20,7 +20,7 @@ const HOUR = 60 * 60 * 1000;
 const step = (runtime, ref, id) => runtime.boards.get(ref).nodes.find((node) => node.id === id);
 const move = (runtime, ref, nodeId, to) => runtime.boards.transition({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId, to });
 const arrangement = (ref, on) => ({
-  scope: { board: ref.id, node: "p", generation: 1 }, on, mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep",
+  scope: { kind: "board-step", board: ref.id, node: "p", generation: 1 }, on, mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep",
   deadlineMs: Date.now() + HOUR, autoContinue: true,
 });
 

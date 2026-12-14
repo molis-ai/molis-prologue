@@ -69,6 +69,18 @@ export async function releaseParkedRun(
   input.parked.byRun.delete(run.id);
 }
 
+/** A read gap or a different origin never proves that the original wait ended. */
+export async function parkedQuestionState(effects: EffectChain, runId: string, one: { session: string; pending: string }) {
+  const ref = mintRef("pending", one.pending);
+  const question = (await effects.pendings.readSettlement(ref))?.pending;
+  if (question === undefined || question.ref.id !== ref.id || question.ref.revision !== ref.revision ||
+      question.origin?.session !== one.session || question.origin.run !== runId ||
+      (question.kind !== "text" && question.kind !== "questionnaire")) {
+    throw createPrologueError("SESSION_HISTORY_UNAVAILABLE", "The original parked question could not be verified.");
+  }
+  return question.state;
+}
+
 /**
  * 这条会话能不能开新的一跑。没有停放的跑时同步返回 `undefined`（不多一次等待）；有就先按 Host 的钟把过期的题定死，再看：
  * 题还开着是 `SESSION_RUN_PARKED`；已回答、还没交出（补做还没跑完）是 `SESSION_RECOVERY_BUSY`。拒绝时什么都没写。
@@ -90,7 +102,7 @@ export function parkedRunCheck(
     const ended: string[] = [];
     for (const [runId, one] of mine) {
       // From disk as well as memory: an answer taken before a restart is not back in memory.
-      const state = (await input.effects.pendings.readSettlement(mintRef("pending", one.pending)))?.pending.state;
+      const state = await parkedQuestionState(input.effects, runId, one);
       if (state === "open") {
         throw createPrologueError("SESSION_RUN_PARKED", "This session has a run parked on an unanswered question; answer it or close that run before starting another.");
       }

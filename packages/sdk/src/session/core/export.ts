@@ -9,7 +9,7 @@ import {
 import { assertStorageSegment } from "../../host/core/index.js";
 import { currentEvents, isModelEvent, type ModelEvent } from "../../model/core/index.js";
 import { isTerminalEventType } from "./run.js";
-import { entryData, isPlainJsonObject, type EntryLimits, type SessionEntry } from "./entries.js";
+import { DEFAULT_ENTRY_LIMITS, entryData, isPlainJsonObject, type EntryLimits, type SessionEntry } from "./entries.js";
 
 /** 写包和事件账时盖的格式戳。读回来不按它拒：核心内容缺失或损坏才拒。 */
 export const EXPORT_FORMAT_VERSION = 2;
@@ -230,7 +230,7 @@ export function buildExport(input: {
  * 不按格式戳拒，认不得的键忽略（旧包上的 `digest` 也一样）；缺核心内容、账不以唯一终态结尾才是**失败**——
  * 半懂不懂地导进去，会让人以为拿回了一份完整的会话。重排键序、重新格式化的包照常读。
  */
-export function readExport(value: unknown, limits: EntryLimits = { maxEntries: Number.MAX_SAFE_INTEGER, maxEntryBytes: Number.MAX_SAFE_INTEGER }): SessionExport {
+export function readExport(value: unknown, limits: EntryLimits = DEFAULT_ENTRY_LIMITS): SessionExport {
   try {
     return validateExport(structuredClone(value), limits);
   } catch (error) {

@@ -13,7 +13,8 @@ function scan({ sources, flags, text, limit, excerpt, tail }: PatternJob): Patte
       const match = re.exec(value);
       if (!match) continue;
       const preview = excerpt === 0 ? "" : value.length <= excerpt ? value
-        : tail ? "…" + value.slice(-excerpt) : value.slice(0, excerpt) + "…";
+        : tail ? "…" + value.slice(value.length - excerpt + (/[\udc00-\udfff]/.test(value[value.length - excerpt]!) ? 1 : 0))
+          : value.slice(0, excerpt - (/[\ud800-\udbff]/.test(value[excerpt - 1]!) ? 1 : 0)) + "…";
       matches.push({ line, pattern, offset: start + match.index, width: match[0].length, text: preview });
       if (matches.length >= limit) return matches;
       break;

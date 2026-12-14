@@ -114,7 +114,7 @@ export interface AgentStartInput {
     /** Trusted App facts, frozen for this Run; never supplied by a model query. */
     readonly facts?: MemoryCallerContext["facts"];
     readonly readMode?: "explicit" | "task";
-    /** New opening recipe: exact resident references, then optional task retrieval. */
+    /** Exact resident references; combined with point reads and optional task retrieval. */
     readonly resident?: readonly MemoryRecallReference[];
     readonly task?: boolean;
     /**
@@ -122,7 +122,7 @@ export interface AgentStartInput {
      *
      * 「照上次那个格式」这类短话几乎没有可匹配的词，而 App 手上有这件事的标题、当前对象、已选的引用。
      * 给了就用它代替开场消息去召回，事件里的 `retrieval.queryFrom` 记 `app`。**只影响找哪几条，
-     * 不扩大范围或权限**；有界（{@link MEMORY_TASK_TEXT_MAX_CHARS}），只在这一跑真会按文本召回时才收。
+     * 不扩大范围或权限**；只在这一跑真会按文本召回时才收。
      */
     readonly taskText?: string;
     /** Skip all automatic opening memory, without changing explicit recollection. */
@@ -136,7 +136,7 @@ export interface AgentStartInput {
     /**
      * 这一跑只读哪些 namespace 的记忆（`null` 指没有 namespace 的条目）。**只收窄**：开场召回（常驻、任务、单一
      * `readMode`）与跑中按引用展开都按它筛，派出的孩子原样继承，续跑只能再收窄。名单外的条目和不存在一样：
-     * 常驻引用点到它时静默拿不到，不报错。空名单一条都不读。不能和 `pinned` 同给（`AGENT_START_INVALID`）。
+     * 常驻引用点到它时静默拿不到，不报错。空名单一条都不读。点名读取也服从同一名单。
      */
     readonly filter?: { readonly namespace: string | null | readonly (string | null)[] };
     readonly budgetChars?: number;
@@ -147,12 +147,6 @@ export interface AgentStartInput {
    * 名字直接失败（`GUARDRAIL_NOT_FOUND`）：App 以为在核的一条检查其实不在。 */
   readonly guardrailNames?: readonly string[];
 }
-
-/**
- * App 给的开场召回文本最多多长。这是输入的界，不是策略：召回按它切词、逐条比，界放开就是让一次开场
- * 的计算量跟着调用方走。
- */
-export const MEMORY_TASK_TEXT_MAX_CHARS = 2000;
 
 /** 这一跑读记忆的范围单，冻成名单形状：条目的 namespace（没有就是 `null`）在名单里才读。 */
 export interface FrozenMemoryFilter { readonly namespace: readonly (string | null)[] }
@@ -174,11 +168,11 @@ export function freezeMemoryFilter(filter: NonNullable<NonNullable<AgentStartInp
   return Object.freeze({ namespace: Object.freeze([...new Set(values as readonly (string | null)[])]) });
 }
 
-function snapshotFacts(memory: NonNullable<AgentStartInput["memory"]>): MemoryCallerContext["facts"] {
+function snapshotFacts(memory: NonNullable<AgentStartInput["memory"]>, limits: Parameters<typeof freezeMemoryFacts>[1]): MemoryCallerContext["facts"] {
   const facts = Object.getOwnPropertyDescriptor(memory, "facts");
   if (!facts) return undefined;
   if (!("value" in facts) || !facts.enumerable) throw createPrologueError("AGENT_START_INVALID", "memory.facts must be plain data.");
-  try { return freezeMemoryFacts(facts.value as MemoryCallerContext["facts"]); }
+  try { return freezeMemoryFacts(facts.value as MemoryCallerContext["facts"], limits); }
   catch { throw createPrologueError("AGENT_START_INVALID", "memory.facts must contain bounded applicability identifiers."); }
 }
 
@@ -186,13 +180,13 @@ function snapshotFacts(memory: NonNullable<AgentStartInput["memory"]>): MemoryCa
 export function snapshotAgentRequest(input: AgentStartInput): AgentStartInput {
   const { memory, ...options } = input;
   if (!memory) return structuredClone(input);
-  const facts = snapshotFacts(memory);
+  const facts = snapshotFacts(memory, null);
   const { facts: _facts, ...recipe } = memory;
   return { ...structuredClone(options), memory: { ...structuredClone(recipe), ...(facts && { facts }) } };
 }
 
 /** 记忆怎么挑，冻进这一次的事实（和指纹）。形状不对直接失败，不静默丢。 */
-function freezeMemoryChoice(memory: AgentStartInput["memory"]): {
+function freezeMemoryChoice(memory: AgentStartInput["memory"], limits: Parameters<typeof freezeMemoryFacts>[1]): {
   readonly consumer?: string;
   readonly currentScene?: string;
   readonly facts?: MemoryCallerContext["facts"];
@@ -210,12 +204,9 @@ function freezeMemoryChoice(memory: AgentStartInput["memory"]): {
 } {
   if (memory === undefined) return {};
   const out: { consumer?: string; currentScene?: string; facts?: MemoryCallerContext["facts"]; readMode?: "explicit" | "task"; resident?: readonly MemoryRecallReference[]; task?: boolean; taskText?: string; skip?: boolean; addressable?: boolean; pinned?: readonly ExactRef<"memory">[]; scopes?: readonly { scope: MemoryScope; owner: string }[]; filter?: FrozenMemoryFilter; budgetChars?: number; budgetTokens?: number } = {};
-  const facts = snapshotFacts(memory);
+  const facts = snapshotFacts(memory, limits);
   if (facts !== undefined) out.facts = facts;
-  const composed = memory.resident !== undefined || memory.task !== undefined;
-  if (composed && (memory.pinned !== undefined || memory.readMode !== undefined)) {
-    throw createPrologueError("AGENT_START_INVALID", "A composed memory recipe cannot also use pinned or readMode.");
-  }
+  const search = memory.task ?? (memory.resident === undefined && memory.pinned === undefined);
   for (const flag of ["task", "skip", "addressable"] as const) {
     if (memory[flag] !== undefined) {
       if (typeof memory[flag] !== "boolean") throw createPrologueError("AGENT_START_INVALID", `memory.${flag} must be boolean.`);
@@ -227,19 +218,18 @@ function freezeMemoryChoice(memory: AgentStartInput["memory"]): {
   }
   if (memory.resident !== undefined) out.resident = freezeResidentReferences(memory.resident);
   if (memory.taskText !== undefined) {
-    if (typeof memory.taskText !== "string" || !memory.taskText.trim() || memory.taskText.length > MEMORY_TASK_TEXT_MAX_CHARS) {
-      throw createPrologueError("AGENT_START_INVALID", `memory.taskText is non-empty text of at most ${MEMORY_TASK_TEXT_MAX_CHARS} characters.`);
+    if (typeof memory.taskText !== "string" || !memory.taskText.trim()) {
+      throw createPrologueError("AGENT_START_INVALID", "memory.taskText needs nonempty text.");
     }
-    // 给了却用不上（跳过、点名、组合里不做任务召回）就是配方写错了，不静默丢。
-    if (memory.skip === true || memory.pinned !== undefined || (composed && memory.task !== true)) {
+    if (memory.skip === true || !search) {
       throw createPrologueError("AGENT_START_INVALID", "memory.taskText needs an opening recall that searches by text.");
     }
     out.taskText = memory.taskText;
   }
   if (memory.consumer !== undefined || memory.currentScene !== undefined) {
-    if (typeof memory.consumer !== "string" || !memory.consumer.trim() || memory.consumer.length > 128
-      || typeof memory.currentScene !== "string" || !memory.currentScene.trim() || memory.currentScene.length > 128) {
-      throw createPrologueError("AGENT_START_INVALID", "Memory reads need a bounded consumer and current scene from the App.");
+    if (typeof memory.consumer !== "string" || !memory.consumer.trim()
+      || typeof memory.currentScene !== "string" || !memory.currentScene.trim()) {
+      throw createPrologueError("AGENT_START_INVALID", "Memory reads need a nonempty consumer and current scene from the App.");
     }
     out.consumer = memory.consumer;
     out.currentScene = memory.currentScene;
@@ -249,21 +239,19 @@ function freezeMemoryChoice(memory: AgentStartInput["memory"]): {
     out.readMode = memory.readMode;
   }
   if (memory.pinned !== undefined) {
-    if (!Array.isArray(memory.pinned) || memory.pinned.length > 50 || memory.pinned.some((ref) => ref?.kind !== "memory" || typeof ref.id !== "string" || !ref.id)) {
-      throw createPrologueError("AGENT_START_INVALID", "memory.pinned takes at most 50 exact memory references.");
+    if (!Array.isArray(memory.pinned) || memory.pinned.some((ref) => ref?.kind !== "memory" || typeof ref.id !== "string" || !ref.id)) {
+      throw createPrologueError("AGENT_START_INVALID", "memory.pinned takes exact memory references.");
     }
-    out.pinned = Object.freeze(memory.pinned.map((ref) => ({ ...ref })));
+    out.pinned = Object.freeze(memory.pinned.map(ref => Object.freeze(validateExactRef(ref, "memory"))));
   }
   if (memory.scopes !== undefined) {
     const allowed: readonly MemoryScope[] = ["user", "app", "character", "session", "project"];
-    if (!Array.isArray(memory.scopes) || memory.scopes.length > 8 || memory.scopes.some((one) => !allowed.includes(one?.scope) || typeof one.owner !== "string" || !one.owner)) {
-      throw createPrologueError("AGENT_START_INVALID", "memory.scopes takes at most 8 scope and owner pairs.");
+    if (!Array.isArray(memory.scopes) || memory.scopes.some((one) => !allowed.includes(one?.scope) || typeof one.owner !== "string" || !one.owner)) {
+      throw createPrologueError("AGENT_START_INVALID", "memory.scopes takes scope and owner pairs.");
     }
     out.scopes = Object.freeze(memory.scopes.map((one) => Object.freeze({ scope: one.scope, owner: one.owner })));
   }
   if (memory.filter !== undefined) {
-    // 点名是 App 自己挑的那几条，再给一张范围单就是配方自相矛盾：开跑就拒，不替它判哪个算数。
-    if (memory.pinned !== undefined) throw createPrologueError("AGENT_START_INVALID", "memory.filter cannot be combined with memory.pinned.");
     out.filter = freezeMemoryFilter(memory.filter);
   }
   if (memory.budgetTokens !== undefined) {
@@ -273,8 +261,8 @@ function freezeMemoryChoice(memory: AgentStartInput["memory"]): {
     out.budgetTokens = memory.budgetTokens;
   }
   if (memory.budgetChars !== undefined) {
-    if (!Number.isSafeInteger(memory.budgetChars) || memory.budgetChars < 100 || memory.budgetChars > 20_000) {
-      throw createPrologueError("AGENT_START_INVALID", "memory.budgetChars is between 100 and 20000.");
+    if (!Number.isSafeInteger(memory.budgetChars) || memory.budgetChars < 0) {
+      throw createPrologueError("AGENT_START_INVALID", "memory.budgetChars must be a nonnegative safe integer.");
     }
     out.budgetChars = memory.budgetChars;
   }
@@ -399,7 +387,7 @@ export interface FrozenStart {
     /** Trusted App facts, frozen for this Run; never supplied by a model query. */
     readonly facts?: MemoryCallerContext["facts"];
     readonly readMode?: "explicit" | "task";
-    /** New opening recipe: exact resident references, then optional task retrieval. */
+    /** Exact resident references; combined with point reads and optional task retrieval. */
     readonly resident?: readonly MemoryRecallReference[];
     readonly task?: boolean;
     /** App 给的开场召回文本；只有给了才出现，旧开始指纹不变。 */
@@ -408,8 +396,6 @@ export interface FrozenStart {
     readonly skip?: boolean;
     /** Show canonical identity with memory data and retain that entry during this Run. Defaults to false. */
     readonly addressable?: boolean;
-    readonly policyVersion?: number;
-    readonly taxonomyVersion?: number;
     readonly recall: boolean;
     readonly write: boolean;
     readonly pinned?: readonly ExactRef<"memory">[];
@@ -531,6 +517,7 @@ function intersectNetwork(wanted: NetworkAllowance | undefined, ceiling: Network
  * 转向、续跑都只能在这个范围里走。
  */
 export function freezeStart(input: {
+  readonly memoryLimits?: Parameters<typeof freezeMemoryFacts>[1];
   readonly start: AgentStartInput;
   readonly posture: Posture;
   readonly assembled: ModeCapabilities;
@@ -685,7 +672,7 @@ export function freezeStart(input: {
   };
 
   // 点名要哪几条、查哪几格，也是“读记忆”：档案不读的执行者，点名同样是扩权。
-  const memoryChoice = freezeMemoryChoice(start.memory);
+  const memoryChoice = freezeMemoryChoice(start.memory, input.memoryLimits);
   if ((memoryChoice.pinned !== undefined || memoryChoice.scopes !== undefined || memoryChoice.resident !== undefined || memoryChoice.task === true) && !memoryCeiling.recall) {
     throw createPrologueError("AGENT_START_WIDENS_ACCESS", "Start input named memories to recall, which this executor never does.");
   }

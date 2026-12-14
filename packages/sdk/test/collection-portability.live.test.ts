@@ -17,7 +17,7 @@ afterEach(() => rmSync(store, { recursive: true, force: true }));
 async function ready(shapeVersion = 1): Promise<Runtime> {
   const runtime = await createRuntime({
     app: APP,
-    host: createNodeHost({ storageRoot: mkdtempSync(join(tmpdir(), "port-")) }),
+    host: createNodeHost({ storageRoot: mkdtempSync(join(store, "port-")) }),
     preset: "local-agent",
     network: { model: true },
   });
@@ -80,6 +80,19 @@ describe("导入", () => {
     await notes.create({ id: "n2", header: { title: "two" } });
     return exportCollection({ collection: notes });
   }
+
+  it("导入锁定未写的行，单行无法复制也能继续", async () => {
+    const runtime = await ready();
+    const notes = runtime.collections.open("notes");
+    const row = { id: "n2", header: { nested: { title: "two" } } };
+    const rows = [{ id: "n1", header: { title: "one" } }, { id: "bad", header: { invalid: () => 0 } }, row];
+    const importing = importCollection({ collection: notes, operationPrefix: "snapshot", held: { ...await packOf(), rows } });
+    row.header.nested.title = "late";
+    rows.pop();
+    expect(await importing).toMatchObject({ written: 2, rejected: [{ id: "bad" }] });
+    expect((await notes.get("n2"))?.header).toEqual({ nested: { title: "two" } });
+    await runtime.shutdown();
+  });
 
   it("导出再导入，内容对得上", async () => {
     const held = await packOf();
@@ -155,15 +168,129 @@ describe("导入", () => {
     const base = await packOf();
     const held: CollectionExport = {
       ...base,
-      rows: [base.rows[0] as never, { id: "old", header: { title: "stale" }, shapeVersion: 0 }],
+      rows: [base.rows[0] as never, { id: "old", header: { title: "stale" }, shapeVersion: 0 }, { id: "broken", header: [] as never }],
     };
     const target = await ready();
     const notes = target.collections.open("notes");
     const receipt = await importCollection({ collection: notes, held, operationPrefix: "i-2" });
-    expect(receipt.written).toBe(1);
-    expect(receipt.rejected.map((one) => one.id)).toEqual(["old"]);
-    expect(receipt.rejected[0]?.why).toContain("shape 0");
+    expect(receipt.written).toBe(2);
+    expect(receipt.rejected.map((one) => one.id)).toEqual(["broken"]);
+    expect(await notes.get("old")).toMatchObject({ shapeVersion: 0, header: { title: "stale" } });
     // 好的那一条照常落地。
     expect(await notes.get("n1")).toBeDefined();
   });
+});
+
+it("exports beyond 10000 on disk and applies only the supplied row budget", async () => {
+  const rt = await ready();
+  try {
+    const collection = rt.collections.open("notes");
+    const count = 10001;
+    for (let i = 0; i < count; i += 100) {
+      await collection.writeBatch(Array.from({ length: Math.min(100, count - i) }, (_, k) => ({
+        id: "n" + String(i + k).padStart(5, "0"), expectedVersion: 0, header: { position: i + k },
+      })));
+    }
+    const all = await exportCollection({ collection });
+    expect(all.omitted).toBe(0);
+    expect(all.rows.map(row => row.header.position)).toEqual(Array.from({ length: count }, (_, i) => i));
+    expect(await exportCollection({ collection, maxRows: 0 })).toMatchObject({ rows: [], omitted: count });
+  } finally { await rt.shutdown(); }
+}, 30000);
+
+it("retains 75 nested levels and an absent shape label through export and import", async () => {
+  const a = await ready(), b = await ready(4);
+  try {
+    let tree: Record<string, unknown> = { keep: "last", hidden: { kind: "credential", id: "local" } };
+    for (let i = 0; i < 75; i++) tree = { child: tree };
+    const from = a.collections.open("notes"), to = b.collections.open("notes");
+    await from.create({ id: "deep", header: tree });
+    const held = await exportCollection({ collection: from });
+    const unlabelled = { id: "other", header: { title: "source" } };
+    await importCollection({ collection: to, held: { ...held, rows: [...held.rows, unlabelled] }, operationPrefix: "test" });
+    expect((await to.get("other"))?.shapeVersion).toBeUndefined();
+    let value = (await to.get("deep"))!.header;
+    for (let i = 0; i < 75; i++) value = value.child as Record<string, unknown>;
+    expect(value).toEqual({ keep: "last" });
+  } finally { await a.shutdown(); await b.shutdown(); }
+});
+
+it("does not accept array properties that disappear in JSON", async () => {
+  const rt = await ready(), notes = rt.collections.open("notes");
+  try {
+    const header = { values: Object.assign([1, 2], { label: "lost" }) };
+    await expect(notes.create({ id: "a", header })).rejects.toMatchObject({ code: "APPDATA_HEADER_UNSAFE" });
+    await expect(notes.writeBatch([{ id: "b", header, expectedVersion: 0 }])).rejects.toMatchObject({ code: "APPDATA_HEADER_UNSAFE" });
+    expect((await notes.list()).rows).toEqual([]);
+  } finally { await rt.shutdown(); }
+});
+
+it.each(["cancel", "unknown", "guard"])("stops dispatch at the second row on %s", async mode => {
+  const controller = new AbortController(), hold = Promise.withResolvers<void>();
+  const root = mkdtempSync(join(store, "import-"));
+  const host = createNodeHost({ storageRoot: root });
+  const rt = await createRuntime({ app: APP, host, storageGuard: { beforeWrite({ entries }) {
+    if (mode === "guard" && entries.some(row => row.id === "b")) throw new Error("application failure");
+    if (mode === "cancel" && entries.some(row => row.id === "b")) {
+      controller.abort();
+      return hold.promise;
+    }
+  } } });
+  rt.collections.register({ id: "notes", sensitivity: "header-only" });
+  const commit = host.storage.commit.bind(host.storage), read = host.storage.get.bind(host.storage);
+  let lost = false;
+  host.storage.commit = async request => {
+    const result = await commit(request);
+    if (mode === "unknown" && request.id === "b") { lost = true; throw new Error("lost"); }
+    return result;
+  };
+  host.storage.get = async request => {
+    if (lost && request.id === "b") throw new Error("read back failed");
+    return read(request);
+  };
+  try {
+    const rows = ["a","b","c"].map(id => ({ id, header: { value: id } }));
+    const result = await importCollection({ collection: rt.collections.open("notes"), operationPrefix: mode, signal: controller.signal,
+      held: { schemaVersion: 1, collectionId: "notes", rows, omitted: 0 } });
+    expect(result).toMatchObject({ written: 1, rejected: [], stopped: { index: 1, id: "b",
+      code: mode === "cancel" ? "CANCELLED" : mode === "guard" ? "STORAGE_UNAVAILABLE" : "STORAGE_RECONCILE_REQUIRED" } });
+  } finally { hold.resolve(); await rt.shutdown(); }
+  const again = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+  try {
+    again.collections.register({ id: "notes", sensitivity: "header-only" });
+    const page = await again.collections.open("notes").list();
+    expect(page.rows.map(row => row.id)).toEqual(mode !== "unknown" ? ["a"] : ["a", "b"]);
+  } finally { await again.shutdown(); }
+});
+
+it("stops a queued same-key import independently of the active writer", async () => {
+  const gate = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
+  const controller = new AbortController();
+  let attempts = 0;
+  const rt = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: store }), storageGuard: {
+    beforeWrite({ entries }) {
+      if (entries.some(e => e.id === "queued")) { attempts++; entered.resolve(); return gate.promise; }
+    },
+  } });
+  rt.collections.register({ id: "notes", sensitivity: "header-only" });
+  const collection = rt.collections.open("notes");
+  const input = { collection, operationPrefix: "same", held: {
+    schemaVersion: 1 as const, collectionId: "notes", omitted: 0, rows: [{ id: "queued", header: { mode: "test" } }],
+  } };
+  const first = importCollection(input);
+  try {
+    await entered.promise;
+    const waiting = importCollection({ ...input, signal: controller.signal });
+    await new Promise(resolve => setTimeout(resolve, 30));
+    controller.abort();
+    const settled = await Promise.race([waiting, new Promise(resolve => setTimeout(() => resolve("blocked"), 500))]);
+    expect(settled).toMatchObject({ written: 0, stopped: { index: 0, id: "queued", code: "CANCELLED" } });
+    expect(await collection.get("queued")).toBeUndefined();
+  } finally {
+    gate.resolve();
+    expect(await first).toMatchObject({ written: 1 });
+    expect((await collection.get("queued"))?.version).toBe(1);
+    expect(attempts).toBe(1);
+    await rt.shutdown();
+  }
 });

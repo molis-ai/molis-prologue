@@ -103,6 +103,7 @@ async function run(options: {
   readonly triggerRatio?: number;
   readonly toolNames?: readonly string[];
   readonly fileText?: string;
+  readonly toolTimeout?: number;
   /** 先提交这么多轮继承历史，再开压缩这一跑。 */
   readonly seed?: number;
   /** 从第几次 execute 起报溢出（含种子轮）。`only` 时只炸这一次。 */
@@ -182,7 +183,9 @@ async function run(options: {
     secret: { plaintext: new TextEncoder().encode("sk-x") },
   });
   const grant = await runtime.workspace.authorize({ path: "/project" });
-  const session = await runtime.sessions.create();
+  const session = await runtime.sessions.create(options.toolTimeout === undefined ? {} : {
+    pack: { id: "timed", config: { tool: { maxTimeoutMs: options.toolTimeout } } },
+  });
   if (seed > 0) {
     await seedHistory(runtime, session, cred, grant, seed);
   }
@@ -310,7 +313,7 @@ describe("超预算就先压一次", () => {
       const probe: MemoryHostPrepareProbe = {};
       let asked = 0;
       const seen = await run({
-        fileText: "n".repeat(40000), turns: [READS, says("done")], windowTokens: 5000,
+        toolTimeout: 8000, fileText: "n".repeat(40000), turns: [READS, says("done")], windowTokens: 5000,
         toolNames: allow ? ["read", "read-resource"] : ["read"], probe,
         compactor: async () => { asked += 1; return "wrong"; },
       });
@@ -421,7 +424,7 @@ describe("超预算就先压一次", () => {
     const seen = await run({
       seed: SEED,
       messages: [{ role: "user", text: "p".repeat(80000) }],
-      fileText: "n".repeat(40000),
+      toolTimeout: 8000, fileText: "n".repeat(40000),
       inlineBytes: 80_000, // No offloaded reference is available, so the final round must fit verbatim.
       turns: [READS, says("must not dispatch")],
       aboveTokens: 20000,

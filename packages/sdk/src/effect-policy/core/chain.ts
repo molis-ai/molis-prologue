@@ -2,7 +2,7 @@ import { assertMatchingCachedProposal, assertSynchronousPreparation, createEffec
 import type { DispatchPermit, DispatchProof, DispatchReceipt, SandboxGrants } from "../../host/core/index.js";
 import {
   armBoundedTimeout,
-  createPrologueError,
+  operationDigest, createPrologueError,
   mintRef,
   type ClockReading,
   type ExactRef,
@@ -405,9 +405,7 @@ export interface Held {
 /** One storage address per App request, even when two owners first submit concurrently.
  * The key is only an address. Reuse still compares the complete proposal in the ledger. */
 async function appOperationId(fingerprint: string): Promise<string> {
-  const bytes = new TextEncoder().encode(JSON.stringify(fingerprint));
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return "app-" + Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+  return "app-" + await operationDigest(fingerprint);
 }
 
 /** 收下一份提案：归属过 `freezeOrigin` 的判据（不合规就 `EFFECT_ORIGIN_INVALID`），空归属不留。 */

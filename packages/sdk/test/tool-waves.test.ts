@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   createRuntime,
   createToolCatalog,
-  intoWaves,
   type ToolCallRequest,
   type ToolRegistration,
 } from "../src/index.js";
@@ -14,81 +13,17 @@ const BASE: ToolRegistration = {
   parameters: { type: "object", properties: {}, additionalProperties: true },
   effectKind: "local_write",
   timeoutMs: 1000,
-  lockOn: ["path"],
 };
 
 const CATALOG = new Map<string, ToolRegistration>([
   ["writer", BASE],
-  ["reader", { ...BASE, name: "reader", effectKind: "read", idempotent: true, lockOn: [] }],
-  ["runner", { ...BASE, name: "runner", effectKind: "external_send", lockOn: ["*"] }],
+  ["reader", { ...BASE, name: "reader", effectKind: "read", idempotent: true }],
+  ["runner", { ...BASE, name: "runner", effectKind: "external_send" }],
 ]);
-const lookup = (name: string) => CATALOG.get(name);
 
 const ask = (name: string, args: Record<string, unknown> = {}): ToolCallRequest => ({ name, args });
 
-function shape(waves: readonly (readonly ToolCallRequest[])[]): readonly string[][] {
-  return waves.map((wave) => wave.map((one) => `${one.name}:${String(one.args.path ?? "")}`));
-}
-
-/**
- * 同一把锁的两个调用**不能同波**。
- *
- * 单一写主人是笼子，不是调度器的偏好——写同一个文件的两个调用一起
- * 飞出去，谁后写谁赢就成了运气。
- */
-describe("按锁键切波", () => {
-  it("写不同文件可以同波", () => {
-    const waves = intoWaves([ask("writer", { path: "a" }), ask("writer", { path: "b" })], lookup);
-    expect(shape(waves)).toEqual([["writer:a", "writer:b"]]);
-  });
-
-  it("写同一个文件必须分波", () => {
-    const waves = intoWaves([ask("writer", { path: "a" }), ask("writer", { path: "a" })], lookup);
-    expect(shape(waves)).toEqual([["writer:a"], ["writer:a"]]);
-  });
-
-  it("不锁的一律进第一波", () => {
-    const waves = intoWaves(
-      [ask("writer", { path: "a" }), ask("reader", { path: "a" }), ask("writer", { path: "a" })],
-      lookup,
-    );
-    // 读不锁，所以它和第一个写同波；第二个写撞锁，排到第二波。
-    expect(shape(waves)).toEqual([["writer:a", "reader:a"], ["writer:a"]]);
-  });
-
-  it("锁整个工作区的不和别的锁同波", () => {
-    const waves = intoWaves(
-      [ask("runner"), ask("writer", { path: "a" }), ask("runner")],
-      lookup,
-    );
-    // `*` 锁整个工作区，不与任何其他锁同波。
-    expect(waves).toHaveLength(3);
-    expect(waves[0]?.map((one) => one.name)).toEqual(["runner"]);
-    expect(waves[1]?.map((one) => one.name)).toEqual(["writer"]);
-    expect(waves[2]?.map((one) => one.name)).toEqual(["runner"]);
-  });
-
-  it("排开的顺序是模型请求的顺序，不是我们挑的", () => {
-    const waves = intoWaves(
-      [ask("writer", { path: "x" }), ask("writer", { path: "x" }), ask("writer", { path: "x" })],
-      lookup,
-    );
-    expect(waves.map((w) => w.length)).toEqual([1, 1, 1]);
-  });
-
-  it("目录里没有的按不锁算——**不猜它锁什么**", () => {
-    const waves = intoWaves([ask("unknown"), ask("unknown")], lookup);
-    expect(waves).toHaveLength(1);
-  });
-});
-
-/**
- * **`invokeAll` 一条失败不连坐**（113-7 `T-04`）。
- *
- * 写是独占的屏障、按原序一个个跑；一条普通失败只是那一条的失败观察，后面的照跑。
- * 结果未知（要对账）之后才不再开新的写——见 `tool-concurrency.test.ts`。
- */
-describe("一条失败不连坐", () => {
+describe("批量工具按读写语义执行", () => {
   async function ready() {
     const runtime = await createRuntime({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
@@ -103,8 +38,34 @@ describe("一条失败不连坐", () => {
     }
     return runtime;
   }
+  it("waits for both in-flight reads before the next write, even across paths", async () => {
+    const runtime = await ready();
+    try {
+      let release!: () => void, entered!: () => void;
+      const barrier = new Promise<void>(resolve => { release = resolve; });
+      const both = new Promise<void>(resolve => { entered = resolve; });
+      const began: string[] = [];
+      const done = runtime.createToolInvoker().invokeAll({
+        requests: [ask("reader", { path: "a" }), ask("reader", { path: "b" }),
+          ask("writer", { path: "c" }), ask("runner"), ask("reader", { path: "d" })],
+        run: async ({ args, registration }) => {
+          const name = registration.name + String(args.path ?? "");
+          began.push(name);
+          if (began.length === 2) entered();
+          if (name === "readera" || name === "readerb") await barrier;
+          return name;
+        },
+        recheck: () => true, now: await runtime.readClock(),
+      });
+      await both;
+      expect([...began].sort()).toEqual(["readera", "readerb"]);
+      release();
+      expect((await done).map(item => item.text)).toEqual(["readera", "readerb", "writerc", "runner", "readerd"]);
+      expect(began.slice(2)).toEqual(["writerc", "runner", "readerd"]);
+    } finally { await runtime.shutdown(); }
+  });
 
-  it("同波里一个挂了，另一个的结果照样带回来", async () => {
+  it("一个调用失败，另一个的结果照样带回来", async () => {
     const runtime = await ready();
     const invoker = runtime.createToolInvoker();
     const observed = await invoker.invokeAll({
@@ -124,7 +85,7 @@ describe("一条失败不连坐", () => {
     expect(observed[1]?.text).toContain("b did fine");
   });
 
-  it("一条失败不连坐：同一把锁的写按原序一个个跑完，各自交回自己的结果", async () => {
+  it("一条失败不连坐：同一文件的写按原序一个个跑完，各自交回自己的结果", async () => {
     const runtime = await ready();
     const invoker = runtime.createToolInvoker();
     const ran: string[] = [];

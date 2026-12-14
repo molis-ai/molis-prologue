@@ -23,7 +23,7 @@ export function receiptText(output: StepOutput) {
   return typeof output === "string" ? { text: output } : { text: output.scopedText, [scoped]: true as const };
 }
 
-interface StepReceipt {
+export interface StepReceipt {
   readonly stepId: string;
   readonly tool: string;
   readonly text: string;
@@ -39,7 +39,7 @@ export function rethrowStepInterruption(error: unknown, prior: readonly StepRece
   throw withPriorSteps(mapped, prior, verified);
 }
 
-function withPriorSteps(mapped: PrologueError, prior: readonly StepReceipt[], verified: boolean): PrologueError {
+export function withPriorSteps(mapped: PrologueError, prior: readonly StepReceipt[], verified: boolean): PrologueError {
   // Later calls can use earlier output as input. Preserve their outcome even when no preview is safe.
   let protectedInput = false;
   const summary = prior.map(step => {

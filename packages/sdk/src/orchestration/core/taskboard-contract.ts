@@ -10,11 +10,9 @@ import type { InputRef } from "../../session/core/index.js";
  * （`config.orchestration.board.maxInputRefs` 可改）。超出时整次拒绝（`TASKBOARD_PROPOSAL_INVALID`），图一个字节不动，
  * 不截断、不挑前几条——挑哪几条是调用方的判断，图替它挑了就丢了出处。
  */
-export const MAX_BOARD_INPUT_REFS = 8;
-const INPUT_REF_FIELD_CHARS = 200;
-export const ATTEMPT_KEY_CHARS = 200;
+export const MAX_BOARD_INPUT_REFS = Infinity;
 /**
- * 外面给的输入引用，收成规整的一份：形状对（两个非空、有界的字符串）、去重、不超上限（`max`）。
+ * 外面给的输入引用，收成规整的一份：形状对（两个非空的字符串）、去重、不超上限（`max`）。
  * 多余的键丢掉，只留 `session` 和 `input`。`already` 是节点上已有的，合并后的总数才与上限比。
  */
 export function inputRefs(
@@ -24,19 +22,18 @@ export function inputRefs(
   max: number = MAX_BOARD_INPUT_REFS,
 ): readonly InputRef[] {
   const kept: InputRef[] = [...already];
-  const known = new Set(kept.map((one) => `${one.session}\u0000${one.input}`));
+  const known = new Set(kept.map((one) => JSON.stringify([one.session, one.input])));
   for (const one of given ?? []) {
     const ref = one as { session?: unknown; input?: unknown } | null;
     const session = ref?.session;
     const input = ref?.input;
-    if (typeof session !== "string" || typeof input !== "string" || session.length < 1 || input.length < 1
-      || session.length > INPUT_REF_FIELD_CHARS || input.length > INPUT_REF_FIELD_CHARS) {
+    if (typeof session !== "string" || typeof input !== "string" || !session || !input) {
       throw createPrologueError(
         "TASKBOARD_PROPOSAL_INVALID",
-        `${where} has an input reference that is not a { session, input } pair of short, non-empty strings; nothing changed.`,
+        `${where} has an input reference that is not a { session, input } pair of non-empty strings; nothing changed.`,
       );
     }
-    const key = `${session}\u0000${input}`;
+    const key = JSON.stringify([session, input]);
     if (known.has(key)) continue;
     known.add(key);
     kept.push({ session, input });
@@ -237,7 +234,7 @@ export interface StepPointer {
 
 /** Opening a board by the caller's key. A board means whatever the caller makes of it; the SDK knows no granularity. */
 export interface BoardOpening {
-  /** The same key opens the same board, across restarts. 1 to `BOARD_KEY_CHARS` characters. */
+  /** Any nonempty key opens the same board across restarts, in full. */
   readonly key: string;
   /**
    * How many finished steps the board keeps: the most recent ones, plus any an unfinished step still depends on or
@@ -248,11 +245,11 @@ export interface BoardOpening {
 }
 
 
-export const BOARD_KEY_CHARS = 200;
+export const BOARD_KEY_CHARS = Infinity;
 
 
 /**
- * 节点上的一条进展。**有界。**
+ * 节点上的一条进展。默认全文，应用可以显式配置保留策略。
  *
  * 它是「另一个角色读得到别人干到哪」的唯一来源——只有终态的话，一个
  * 正在跑的节点在别人眼里和没开工没有区别。
@@ -308,7 +305,7 @@ export interface TaskNode {
    * 旧持有者的报告都靠它被拒。同一个持有者接着开下一轮不加。
    */
   readonly generation: number;
-  /** 执行尝试，早的在前。有界：保留第一次和最近的几次（`BoardLimits.maxAttemptsPerNode`）。 */
+  /** 执行尝试按时间顺序完整保留。显式限制一条时留最新，多条时留第一次和最近几次。 */
   readonly attempts: readonly NodeAttempt[];
   /**
    * 这一步最后一次被改时整张板的版本（P2k，按节点判冲突）。带版本的改图只看这次碰到的那几步：它们没有在给的版本之后
@@ -413,12 +410,7 @@ export interface TaskBoard {
 export interface BoardLimits {
   /** 一张图最多几个节点：加节点（`add`）按它。**超预算整次拒绝。** */
   readonly maxNodes: number;
-  /**
-   * 一个节点上留多少条进展。**满了丢最早的那条。**
-   *
-   * 不设上限的话，一个跑了两百轮的节点会把整段过程堆在执行真相上，
-   * 而这张图是要被读、被落盘、被别的角色翻页看的。
-   */
+  /** 应用设置时保留最近若干条进展。 */
   readonly maxReportsPerNode: number;
   /**
    * 一条进展（含交接、重试的说明）留多长。**超了截断**：留前面那段、以 `…` 收尾，读的人看得出后面还有；
@@ -433,10 +425,10 @@ export interface BoardLimits {
 
 
 export const DEFAULT_BOARD_LIMITS: BoardLimits = {
-  maxNodes: 200,
-  maxReportsPerNode: 20,
-  maxReportChars: 4_000,
-  maxAttemptsPerNode: 10,
+  maxNodes: Infinity,
+  maxReportsPerNode: Infinity,
+  maxReportChars: Infinity,
+  maxAttemptsPerNode: Infinity,
   maxInputRefs: MAX_BOARD_INPUT_REFS,
 };
 /**
@@ -456,18 +448,21 @@ export function boundedNote(note: string, maxChars: number): string {
  * 完整合同在 `runtime/`（`RegistryStore`），从这里 import 回去会成环（§3.6）。装配根把真的那一份传进来。
  */
 export interface BoardRowStore {
+  /** Reload one competing board on settlement conflict. */
+  get?(scope: { readonly kind: "global" }, id: string): Promise<{ readonly id: string; readonly at: number; readonly shape?: number; readonly value: StoredBoardRow } | undefined>;
   putBatch(rows: readonly {
     readonly scope: { readonly kind: "global" };
     readonly id: string;
-    readonly version: number;
+
     readonly shape: number;
     readonly value: StoredBoardRow;
     /** 这一行此刻在存储里的版本；`0` 是「还没有这一行」。 */
     readonly expectedAt: number;
   }[]): Promise<readonly { readonly at: number }[]>;
   /** 这个范围里的每一行。别的形状（旧的整板一行）也会列出来：读回时删掉它，删要带它自己的 `version`。 */
-  list(scope: { readonly kind: "global" }): Promise<readonly { readonly id: string; readonly version: number; readonly at: number; readonly value: StoredBoardRow }[]>;
-  purge(scope: { readonly kind: "global" }, id: string, version: number, options: { readonly expectedAt: number }): Promise<void>;
+  list(scope: { readonly kind: "global" }, options?: { readonly onUnreadable: (id?: string) => void }):
+    Promise<readonly { readonly id: string; readonly at: number; readonly shape?: number; readonly value: StoredBoardRow }[]>;
+  purge(scope: { readonly kind: "global" }, id: string, options: { readonly expectedAt: number }): Promise<void>;
 }
 
 
@@ -524,7 +519,7 @@ export interface RunEntry {
 export interface TaskBoardStore {
   /**
    * Open the board for a key: the same key gives the same board (across restarts), a new key a new, empty board.
-   * Refused: `TASKBOARD_PROPOSAL_INVALID` (key empty or over `BOARD_KEY_CHARS`; `keepFinished` not 0 to
+   * Refused: `TASKBOARD_PROPOSAL_INVALID` (key empty; `keepFinished` not 0 to
    * `maxNodes - 1`).
    *
    * `limits` 不给就用这张表建时拿到的那份（装配根给的是 `config.orchestration.board`）。
@@ -776,7 +771,7 @@ export interface RunBoard extends TaskBoardStore {
    * 把落盘的那份读回来。**重启后先调它。** 板头列着、盘上却没有（或对不上）的格：那张板不读进来、不补空格，行原样留在盘上，
    * 它的键空着（再开是一张新板）；告诉 `onUnreadable` 是哪张板、缺哪一格，别的板照常读回。
    */
-  hydrate(onUnreadable?: (unreadable: { readonly board: string; readonly cell: number }) => void): Promise<void>;
+  hydrate(onUnreadable?: (unreadable: { readonly board: string; readonly cell?: number } | undefined) => void): Promise<void>;
   /**
    * 给节点开一次执行尝试（状态 `dispatching`），带稳定的请求键。
    *

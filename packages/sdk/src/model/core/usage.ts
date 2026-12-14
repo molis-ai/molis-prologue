@@ -91,6 +91,22 @@ export function unknownUsage(): UsageReceipt {
   };
 }
 
+/** UTF-8 size of the concatenation. A pending high surrogate costs three bytes
+ * as a replacement character until a low surrogate completes the four-byte pair. */
+export class Utf8ByteCounter {
+  bytes = 0;
+  private high = false;
+
+  push(text: string): void {
+    for (let i = 0; i < text.length; i++) {
+      const code = text.charCodeAt(i);
+      const paired = this.high && code >= 0xdc00 && code <= 0xdfff;
+      this.bytes += code <= 0x7f || paired ? 1 : code <= 0x7ff ? 2 : 3;
+      this.high = code >= 0xd800 && code <= 0xdbff;
+    }
+  }
+}
+
 /** A dispatched attempt without any returned bytes does not establish zero generated tokens. */
 export function dispatchedUsage(reported: UsageReceipt | undefined, inputBytes: number, frameBytes: number): UsageReceipt {
   if (reported && [reported.input, reported.output, reported.cacheRead, reported.cacheWrite, reported.total].some(c => c && c.source !== "unknown")) {

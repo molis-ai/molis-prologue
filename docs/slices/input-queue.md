@@ -124,7 +124,7 @@ App → startAgentRun({ queued })
 - 会话的 `ConversationFact` / `ConversationUserMessage` 的 user 条目加 `unread?: true`、`carried?`。
 - Context `historyFromTurns`：没读到的那几条换成 `{ kind: "input-unread", steerId }` 的说明，不带正文、不带它的 `steer-applied` 说明；带进来的那几条读到后以原文入模，跟一条 `input-carried` 说明。原来的 `steer-application-unconfirmed` 说明被它取代（「收下但没放进上下文」是「没读到」的子集）。
 - 唤醒续跑显式 `queued: "leave"`。
-- 终态：没读到的先入队再写终态；重启收口与终态、目录同一批里入队；开跑时将准备记录、注入消费与带走排队同一批提交。清除会话一并清掉输入记录。
+- 终态：未读回队和终态在同一笔中提交；重启收口与终态、目录同一批里入队；开跑时将准备记录、注入消费与带走排队同一批提交。清除会话一并清掉输入记录。
 - 错误码 `SESSION_INPUT_INVALID`、`SESSION_INPUT_NOT_QUEUED`、`SESSION_INPUT_QUEUE_FULL`。
 - 配置 `config.session.maxQueuedInputs`、`maxInputRecords`。
 

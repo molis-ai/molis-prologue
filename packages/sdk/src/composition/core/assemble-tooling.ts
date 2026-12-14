@@ -28,8 +28,8 @@ import { readAgentMode, resolveModeLimits } from "../../agent/core/index.js";
 import { taskBoardSurface } from "./surfaces.js";
 import { narrowerSandbox } from "../../agent/core/index.js";
 import {
-  type FrozenToolView, type SystemToolAvailability, type ToolInvoker, type ToolRegistration,
-  createToolInvoker, gatedByBroker, overlayFrozenToolCatalog, scopeFrozenToolCatalog,
+  type SystemToolAvailability, type ToolInvoker, type ToolRegistration,
+  createToolInvoker, gatedByBroker, overlayFrozenToolCatalog,
   windowPictureMediaType,
 } from "../../tool/core/index.js";
 import { beginIntake } from "../../resource/core/index.js";
@@ -219,7 +219,7 @@ export function assembleToolDeps(
        * 反的那一版会让模型盖掉 provider、端点和钥匙，而那等于把选 provider
        * 和选钥匙的权力交给提示词。
        */
-      return images.generate({ ...wanted, ...held }, at.toolUsage?.(callId));
+      return images.generate({ ...wanted, ...held }, at.toolUsage?.(callId), at.imageLimits);
     },
     /**
      * 模型那条路的网页搜索。**和 `runtime.webSearch` 是同一家 adapter**。
@@ -371,12 +371,11 @@ export function assembleToolDeps(
    * @param runSystemTools 这一跑看到的闭集（没有根时工作区那几样标不可用）。**不给就用 Runtime 那份。**
    */
   const buildInvoker = (
-    tool: Pick<typeof runtimeConfig.tool, "observation" | "maxParallel" | "maxImageBytes"> = runtimeConfig.tool,
+    tool: Pick<typeof runtimeConfig.tool, "observation" | "maxParallel" | "maxImageBytes" | "maxTimeoutMs" | "quickTimeoutMs"> = runtimeConfig.tool,
     origin?: () => EffectOrigin | undefined,
     scopedEffects: EffectChain = effects,
     dynamicTools?: readonly ToolRegistration[],
     byOwner = false,
-    runTools: FrozenToolView = {},
     runSystemTools: readonly SystemToolAvailability[] = systemTools,
     observationScope?: Omit<ToolObservationScope, "now">,
   ): ToolInvoker =>
@@ -409,12 +408,14 @@ export function assembleToolDeps(
        * 每次建调用器都拍一份新快照，所以一次 Run 从头到尾用的是它开跑
        * 那一刻的定义；登记表后来怎么改，都改不动正在跑的这一次。
        */
-      catalog: overlayFrozenToolCatalog(scopeFrozenToolCatalog(tools.freeze(), runTools), dynamicTools ?? []),
+      catalog: overlayFrozenToolCatalog(tools.freeze(), dynamicTools ?? []),
       effects: scopedEffects,
       ...(observationScope && { observationScope: { ...observationScope, now: async () => (await scope.runtime.readClock()).wallTimeMs } }),
       prepareCapacity: scope.prepareCapacity,
       resources,
       maxImageBytes: tool.maxImageBytes ?? Infinity,
+      maxTimeoutMs: tool.maxTimeoutMs,
+      quickTimeoutMs: tool.quickTimeoutMs,
       observation: tool.observation,
       ...(tool.maxParallel === undefined ? {} : { maxParallel: tool.maxParallel }),
       allowed: byOwner ? runSystemTools : gatedByBroker(runSystemTools),
@@ -508,6 +509,7 @@ export function assembleMutation(
     | "input"
     | "posture"
     | "random"
+    | "receipt"
     | "resources"
     | "runtime"
     | "runtimeConfig"
@@ -535,7 +537,7 @@ export function assembleMutation(
     rootRef: ExactRef<"authorized-root">,
     sessionId: string,
   ): RewindWorkspacePort =>
-    scope.runtime.createMutator({ rootRef, mode: "build", sessionId });
+    makeMutator({ rootRef, mode: "build", sessionId }, effects, undefined, true);
 
   /** 一条会话所有已终态的账，**按发生顺序**。回退按它排。 */
   const ledgersOf = async (
@@ -556,7 +558,7 @@ export function assembleMutation(
       runId,
       sandbox: sandboxCeiling,
     }: Parameters<Runtime["createMutator"]>[0], scopedEffects: EffectChain = effects,
-      onFileReceipt?: Parameters<typeof createWorkspaceMutator>[0]["onFileReceipt"]): WorkspaceMutator => {
+      onFileReceipt?: Parameters<typeof createWorkspaceMutator>[0]["onFileReceipt"], sessionRewind = false): WorkspaceMutator => {
       assertReady(cells);
       assertAssembled(assembled, "workspace", "Changing files in a project");
       const root = workspace.get(rootRef);
@@ -579,6 +581,7 @@ export function assembleMutation(
       return createWorkspaceMutator({
         ...(onFileReceipt && { onFileReceipt }),
         host: input.host,
+        commandEscalation: scope.receipt.manifest.commandEscalation === true,
         root,
         effects: scopedEffects,
         limits,
@@ -587,6 +590,7 @@ export function assembleMutation(
           cells.nextId += 1;
           return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
         },
+        sessionRewind,
         reviewMaxBytes: runtimeConfig.resource.publish.maxBytes,
         secrets: secretScanner,
         assertActive: () => assertReady(cells),

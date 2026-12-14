@@ -6,10 +6,11 @@
  */
 
 import type { RuntimeScope } from "./runtime-scope.js";
+import { registryRecordId } from "../../runtime/core/index.js";
 import { pushLedgerFailure } from "./runtime-support.js";
-import { assertClockAdvanced, mintRef, redactPublicText } from "../../kernel/core/index.js";
+import { assertClockAdvanced, redactPublicText } from "../../kernel/core/index.js";
 import { openSession, listUnfinishedRuns, runRecordId } from "../../session/core/index.js";
-import { recoverSubagents } from "../../orchestration/core/index.js";
+import { parkedQuestionState, recoverSubagents, canRestoreSubagent } from "../../orchestration/core/index.js";
 import { recoverSubagentMessages } from "./subagent-message-recovery.js";
 import { recoverAttempts, unknownWritesCheck } from "../../orchestration/core/index.js";
 
@@ -20,39 +21,36 @@ import { recoverAttempts, unknownWritesCheck } from "../../orchestration/core/in
  * **不读就等于每次重启都是空的**。这一相是异步的，而且**顺序有意义**：后台命令要先于
  * 等待读回，等待检查要在读回之后，子任务恢复要在 Session 依赖就位之后。
  */
-export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "functionEngine" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "subagentRowsUnreadable" | "sessionLinks" | "sessionTreeEdges" | "subagentLineage" | "knownSessions" | "waits" | "queueWaitBoardSettle" | "continuations" | "checkLane" | "parkedRuns" | "runPermissions">): Promise<void> {
+export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" | "background" | "boards" | "cells" | "clockMs" | "delivery" | "effects" | "input" | "ledgerFailures" | "queue" | "resources" | "runtimeConfig" | "sessionDeps" | "store" | "subagentRegistry" | "subagentStore" | "subagentRowsUnreadable" | "sessionLinks" | "sessionTreeEdges" | "subagentLineage" | "knownSessions" | "waits" | "queueWaitBoardSettle" | "continuations" | "checkLane" | "parkedRuns" | "runPermissions">): Promise<void> {
   const {
     input, runtimeConfig, cells, store, resources, effects, subagentStore, subagentRegistry,
-    boards, queue, delivery, clockMs, background, waits, artifacts, functionEngine, sessionDeps, ledgerFailures, continuations, checkLane, parkedRuns,
+    boards, queue, delivery, clockMs, background, waits, artifacts, sessionDeps, ledgerFailures, continuations, checkLane, parkedRuns,
   } = scope;
 
   const skipped = (detail: string): void => {
     pushLedgerFailure(ledgerFailures, { kind: "stored-row-skipped", detail });
   };
-  // 把已发布的血缘和保留窗口读回来。**不读就等于每次重启血缘都是空的**
-  // ——一份预览会因为「找不到父母」被判成断链，明明它的原件还在。
-  // 这几本账一本接一本读：并起来读时，后面读回等待撞上过「读的时候那一行变了」，原因查清之前不并。
-  await resources.hydrate();
-  // 函数结果缓存读回来：带键成功过的，重启后同键同内容照样回放。读不出的那一条跳过（只是缓存）。
-  await functionEngine.hydrate();
-  await artifacts.hydrate();
-  // 一张板的格缺了行：那张板不读回、行留在盘上，别的板照常；同一个键再开是一张新板。
-  await boards.hydrate((one) => skipped(`stored task board ${one.board} lists step row ${String(one.cell)}, ` +
-    "which is not stored; the board was not restored and its rows are left as they are. Opening its key again makes a new board"));
-  await delivery.hydrate();
-  // Commands recorded running by the process that is gone are cut off; waits are read back here and looked at once the
-  // questions they may rest on are back too (below).
-  await background.hydrate(await clockMs());
-  // The check lane first: a look it had in flight is void once the waits read back move their looks to a new generation.
-  await checkLane.hydrate();
-  await waits.hydrate();
-  /*
-   * **队列也读回来。** 不读的话，「重启恢复队列」就只是一句注释——
-   * 排在盘上的那几条会安静地永远不跑，而 App 那边显示它们还排着。
-   */
-  await queue.hydrate();
-  // 派出过的孩子会话在 App 权限口里是谁：续跑与恢复按它认，重启不改成 Runtime 级身份。
-  await scope.runPermissions?.hydrate();
+  const unreadableBoards = new Set<string>();
+  const readBoards = boards.hydrate(one => {
+    if (one) unreadableBoards.add(one.board);
+    skipped(one?.cell === undefined
+      ? "An unreadable task board row was skipped. The stored rows were retained."
+      : `stored task board ${one.board} lists step row ${String(one.cell)}, ` +
+        "which is not stored; the board was not restored and its rows are left as they are. Opening its key again makes a new board");
+  });
+  // Each owner has its own storage kind. A rejected branch must not outlive startup or race shutdown.
+  // Both queues are still suspended. Waiting reads and rearming depend on all their sources being ready.
+  const restored = await Promise.allSettled([
+    resources.hydrate().then(() => artifacts.hydrate()),
+    readBoards,
+    delivery.hydrate(() => skipped("An unreadable delivery was skipped. Its storage address remains reserved.")),
+    clockMs().then(now => background.hydrate(now, () => skipped("An unreadable background task was skipped."))),
+    checkLane.hydrate(() => skipped("An unreadable queued wait check was skipped. Its key remains reserved.")),
+    queue.hydrate(() => skipped("An unreadable queued task was skipped. Its key remains reserved.")),
+    scope.runPermissions?.hydrate(),
+  ]);
+  for (const result of restored) if (result.status === "rejected") throw result.reason;
+  await waits.hydrate(() => skipped("An unreadable wait or its board was skipped. Its original step remains attached."), unreadableBoards);
   await effects.hydrate(
     assertClockAdvanced(cells.lastClock, (cells.lastClock = await input.host.readClock())),
   );
@@ -70,7 +68,9 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
   for (const ref of boards.refs()) {
     for (const node of boards.get(ref).nodes) {
       if (node.wait === undefined || (node.continuation?.state !== "armed" && node.wait.ends !== true)) continue;
-      const wait = waits.get(node.wait.ref.id);
+      const linked = waits.get(node.wait.ref.id);
+      if (!linked && waits.unreadable?.(node.wait.ref.id)) continue;
+      const wait = linked?.scope.kind === "board-step" && linked.scope.board === ref.id && linked.scope.node === node.id ? linked : undefined;
       if (wait?.state === "waiting") continue;
       const outcome = wait === undefined ? "cancelled" : wait.continued === true ? "continued" : wait.state;
       const onFailure = wait?.onFailure ?? "block";
@@ -143,13 +143,16 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
    * 子任务那本账逐行读：一行正文坏了不让建 Runtime 失败，那一行留痕、不装回（它的孩子不在登记表里，它的会话与跑照常按
    * 上面那几道规矩收）。整本列不出来照旧失败。
    */
-  const subagentRows = (await subagentStore.list({ kind: "global" }, {
-    onUnreadable: (rowId, recordId) => {
-      scope.subagentRowsUnreadable.set(recordId, rowId);
-      skipped(`the stored subagent ${rowId ?? recordId} could not be read; it was not restored. Unknown writes count in every session ` +
-        "tree and sessions without a known parent run under a child's sandbox ceiling until the App clears it (runtime.subagents.clearUnreadable)");
-    },
-  })).map((row) => row.value);
+  const skipRegistration = (id: string | undefined, record: string, at: number | "damaged") => {
+    scope.subagentRowsUnreadable.set(record, { id, at });
+    skipped("A stored subagent could not be restored. Its parent is unknown. Inspect runtime.subagents.unreadable before clearing.");
+  };
+  const global = { kind: "global" } as const;
+  const subagentRows = [];
+  for (const row of await subagentStore.list(global, { reportAllRejected: true, onUnreadable: skipRegistration })) {
+    if (canRestoreSubagent(row.id, row.value)) subagentRows.push(row.value);
+    else skipRegistration(row.id, registryRecordId(global, row.id), row.at);
+  }
   if (damagedRecords.size > 0) {
     for (const row of subagentRows) if (damagedRecords.has(runRecordId(row.runSessionId ?? row.sessionId, row.runId))) damagedRuns.push(row.runId);
     for (const ref of boards.refs()) {
@@ -166,20 +169,16 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
   // be listed) refuses every start instead; one unreadable record does not.
   if (unfinished === "unknown") parkedRuns.unknown = true;
   else for (const one of unfinished) if (one.parkedOn !== undefined) parkedRuns.byRun.set(one.runId, { session: one.sessionId, pending: one.parkedOn });
-  // A parked run whose question expired or was cancelled while nobody was here waits on nothing: it is let go here, so the
-  // attempt recovery below closes its step as it does a crash orphan's. Only a question still open, or answered and not yet
-  // handed over (the handle's first inspect hands it over and settles the attempt), keeps its run parked. A question whose
-  // record cannot be read lets its run go the same way (noted), instead of failing the whole start.
+  // Release an attempt only on an observed terminal decision about the original question.
   if (parkedRuns.byRun.size > 0) {
     await effects.pendings.sweep(assertClockAdvanced(cells.lastClock, (cells.lastClock = await input.host.readClock())));
-    for (const [runId, one] of [...parkedRuns.byRun]) {
-      let state: string | undefined;
+    for (const [runId, one] of parkedRuns.byRun) {
       try {
-        state = (await effects.pendings.readSettlement(mintRef("pending", one.pending)))?.pending.state;
+        const state = await parkedQuestionState(effects, runId, one);
+        if (state === "expired" || state === "cancelled") parkedRuns.byRun.delete(runId);
       } catch {
-        skipped(`the question run ${runId} was parked on (pending ${one.pending}) could not be read; the run is no longer held parked`);
+        skipped(`the question for run ${runId} could not be verified. The run remains parked.`);
       }
-      if (state !== "open" && state !== "settled") parkedRuns.byRun.delete(runId);
     }
   }
   // 模型新建的会话挂在谁底下：读回来之后，停写和同一作用域照旧按建它的那棵树认。坏了的那一行留痕，那条会话的未知写算进
@@ -195,7 +194,7 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
     effectsReadable,
     parkedRunIds: new Set(parkedRuns.byRun.keys()),
     maxSummaryChars: runtimeConfig.orchestration.maxReportSummaryChars,
-    // Depth lives only in the process that dispatched; rebuild it from the persisted parent chain so a continuation after
+    // Keep the known depth even if an intermediate registration is missing; rebuild it from the persisted parent chain so a continuation after
     // restart keeps the sandbox ceiling and the maxDepth accounting it had at dispatch time.
     noteDepth: (sessionId, depth) => scope.subagentLineage.set(sessionId, depth),
   });

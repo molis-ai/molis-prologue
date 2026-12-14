@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,6 +30,7 @@ let store: string;
 
 beforeEach(() => {
   project = mkdtempSync(join(tmpdir(), "mcpr-proj-"));
+  copyFileSync(SERVER, join(project, "server.mjs"));
   store = mkdtempSync(join(tmpdir(), "mcpr-store-"));
 });
 afterEach(() => {
@@ -58,7 +59,7 @@ async function connected(bare = false, resourcesOnly = false): Promise<{
     spec: {
       rootRef: grant.ref,
       executable: "node",
-      argv: [SERVER, ...(resourcesOnly ? ["--resources-only"] : [])],
+      argv: ["server.mjs", ...(resourcesOnly ? ["--resources-only"] : [])],
       ...(bare ? { envAllowlist: ["PATH", "MCP_FAKE_BARE"] } : {}),
     },
     clientName: "prologue-test",
@@ -456,7 +457,7 @@ describe("装配好的 Runtime 上读得到", () => {
         kind: "stdio",
         rootRef: grant.ref,
         executable: "node",
-        argv: [SERVER],
+        argv: ["server.mjs"],
         ...(bare ? { envAllowlist: ["PATH", "MCP_FAKE_BARE"] } : {}),
       },
     });

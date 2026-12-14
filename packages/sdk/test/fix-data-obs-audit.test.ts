@@ -596,6 +596,7 @@ describe("P1-22: artifact / memory / app-data portability 修复", () => {
 
     // 候选改过再晋升 -> previous 清空，revert 绝不能把 published 退回 candidate
     putDelayMs = 0;
+    reg.registerType({ name: "note", revertible: true });
     const cand = await reg.harvest({ type: "note", title: "v1", origin: "run-1" });
     await reg.update({ ref: cand.ref, title: "v2" });
     const pub = await reg.promote(cand.ref);
@@ -1849,8 +1850,8 @@ describe("R2 精修回归：observability / data-source / memory / app-data / ui
       rmSync(dir, { recursive: true, force: true });
     }
 
-    // #13: ingest 与 SourceRegistry.build 防 NaN 上限退化为无界
-    const sources = createSourceRegistry();
+    // The consumer chooses 500. An invalid per-call value cannot replace the registered limit.
+    const sources = createSourceRegistry(undefined, { maxChunks: 500, maxChunkChars: 4000 });
     const src = sources.register({ id: "nan-src", kind: "web-page", label: "NaN Test" });
     const receipt = await ingest({
       registry: sources,
@@ -1860,6 +1861,13 @@ describe("R2 精修回归：observability / data-source / memory / app-data / ui
     });
     expect(receipt.truncated).toBe(true);
     expect(receipt.build.chunks).toHaveLength(500);
+    const unrestricted = createSourceRegistry();
+    const other = unrestricted.register({ id: "no-limit", kind: "web-page", label: "All" });
+    const complete = await ingest({ registry: unrestricted, ref: other.ref,
+      items: Array.from({ length: 505 }, (_, i) => ({ origin: String(i), read: async () => "part " + i })) });
+    expect(complete.truncated).toBeUndefined();
+    expect(complete.build.chunks).toHaveLength(505);
+    expect(unrestricted.search({ ref: other.ref, query: "504" }).hits).toHaveLength(1);
 
     const built = sources.build({
       ref: src.ref,

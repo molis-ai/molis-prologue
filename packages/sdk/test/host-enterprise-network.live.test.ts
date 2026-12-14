@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer, request as httpRequest, type Server } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { connect as netConnect } from "node:net";
@@ -35,15 +35,15 @@ afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-function listen(server: Server): Promise<number> {
+function listen(server: Server, address = "127.0.0.1"): Promise<number> {
   servers.push(server);
   return new Promise((resolve) => {
-    server.listen(0, "127.0.0.1", () => resolve((server.address() as { port: number }).port));
+    server.listen(0, address, () => resolve((server.address() as { port: number }).port));
   });
 }
 
 /** 一台本机 HTTP 代理：明文走绝对 URL 转发，加密走 CONNECT 隧道。两种都记下来。 */
-async function proxy(onTunnel?: () => void): Promise<{ port: number; absolute: string[]; tunnels: string[]; tunnelPorts: number[] }> {
+async function proxy(onTunnel?: () => void, address?: string): Promise<{ port: number; absolute: string[]; tunnels: string[]; tunnelPorts: number[] }> {
   const absolute: string[] = [];
   const tunnels: string[] = [];
   /** 每条隧道在代理这一侧对目标开的本地端口——目标看到的对端端口必须是它，请求才算真走了隧道。 */
@@ -75,7 +75,7 @@ async function proxy(onTunnel?: () => void): Promise<{ port: number; absolute: s
     });
     upstream.on("error", () => socket.destroy());
   });
-  return { port: await listen(server), absolute, tunnels, tunnelPorts };
+  return { port: await listen(server,address), absolute, tunnels, tunnelPorts };
 }
 
 /** 目标服务：记下每次请求带了什么头，回一帧就收。 */
@@ -376,6 +376,23 @@ describe("企业网络只经 Host（真实本机代理、真实 HTTPS、现签�
   it("环境里不认的代理形态、读不到的 CA 文件：不拖垮建 Host，照实报 none / bundled", async () => {
     const host = nodeHost({ env: { HTTPS_PROXY: "socks5://127.0.0.1:1080", NODE_EXTRA_CA_CERTS: join(certDir, "missing.pem") } });
     expect((await host.handshake({ app: APP })).manifest.enterpriseNetwork).toEqual({ proxy: "none", trust: "bundled" });
+  });
+
+  it("真实 IPv6 代理可访问固定的 IPv4 本机目标",async ()=>{
+    const p=await proxy(undefined,"::1");
+    const t=await target(false);
+    const host=nodeHost({proxy:{url:`http://[::1]:${p.port}`}});
+    expect((await send(host,`http://127.0.0.1:${t.port}/exact`)).join("")).toContain("[DONE]");
+    expect(p.absolute).toEqual([`http://127.0.0.1:${t.port}/exact`]);
+    expect(t.seen[0]?.hadKey).toBe(true);
+  });
+  it("可读空文件和非证书不能被当作额外信任根",async ()=>{
+    for(const text of ["","ordinary non-certificate text"]){
+      const file=join(certDir,"empty.pem");
+      writeFileSync(file,text);
+      expect(()=>nodeHost({extraCaFile:file})).toThrow(/CA/);
+      expect((await nodeHost({env:{SSL_CERT_FILE:file}}).handshake({app:APP})).manifest.enterpriseNetwork?.trust).toBe("bundled");
+    }
   });
 
   it("不支持的代理形态、读不到的 CA：建 Host 就失败，不静默直连", () => {

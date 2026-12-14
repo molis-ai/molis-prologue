@@ -15,11 +15,8 @@
  */
 export const DEFAULT_PROCESS_OUTPUT_WINDOW_BYTES = 4 * 1024 * 1024;
 
-/**
- * 窗口夹紧到的范围。下限让一行输出、一个完整字符装得下；上限是内存地板（`L5`）：
- * 每一路输出各占一份，一台 Host 上可以同时开着许多个进程。
- */
-export const PROCESS_OUTPUT_WINDOW_RANGE = { min: 4 * 1024, max: 64 * 1024 * 1024 } as const;
+/** One complete UTF-8 scalar through the largest exact cross-Host byte position. */
+export const PROCESS_OUTPUT_WINDOW_RANGE = { min: 4, max: Number.MAX_SAFE_INTEGER } as const;
 
 /**
  * 已经结束的后台命令，输出合起来最多留几扇窗口那么多（`L5`）：超了从最早结束的那一条起放掉，放掉的再读报

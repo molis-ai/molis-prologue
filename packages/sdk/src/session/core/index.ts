@@ -1,5 +1,5 @@
 export type { SessionOpeningRead, SessionOpeningReader, SessionOpeningOmission } from "./opening.js";
-export { readSessionState, readSessionPackId, recordSessionPack, runRecordId } from "./records.js";
+export { listSessions, readSessionState, readSessionPackId, recordSessionPack, runRecordId } from "./records.js";
 export { previewSessionPurges, purgeSession, purgeSessions, snapshotPurgePreview, type SessionPurgeReceipt } from "./purge.js";
 export { createSessionLifecycle } from "./lifecycle.js";
 export {

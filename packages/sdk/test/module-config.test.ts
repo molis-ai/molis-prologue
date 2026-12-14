@@ -33,21 +33,25 @@ it("an invalid parse budget does not erase lower-layer byte and text limits", ()
     .toEqual({ maxChars: 2, maxBytes: 0 });
 });
 
-it("standalone and Runtime tools share the 180-second default ceiling; over it is clamped, not refused", async () => {
+it("standalone and Runtime tools keep long declared durations unless the app requests a deadline", async () => {
   const catalog = createToolCatalog();
   const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent" });
   const entry = { name: "deadline-check", description: "Check default ceiling", parameters: { type: "object" },
     effectKind: "read" as const, timeoutMs: 180_000, idempotent: true };
   try {
-    expect(catalog.limits.maxTimeoutMs).toBe(180_000);
-    expect(runtime.tools.limits.maxTimeoutMs).toBe(180_000);
+    expect(catalog.limits.maxTimeoutMs).toBe(Number.MAX_SAFE_INTEGER);
+    expect(runtime.tools.limits.maxTimeoutMs).toBe(Number.MAX_SAFE_INTEGER);
     for (const tools of [catalog, runtime.tools]) {
       expect(tools.register(entry).timeoutMs).toBe(180_000);
-      expect(tools.register({ ...entry, name: "overlong", timeoutMs: 180_001 }).timeoutMs).toBe(180_000);
+      expect(tools.register({ ...entry, name: "overlong", timeoutMs: 180_001 }).timeoutMs).toBe(180_001);
     }
-    // The Runtime records the clamp as a development diagnostic; the business result is unchanged.
-    expect(runtime.ledgerFailures.filter((one) => one.kind === "tool-timeout-clamped").map((one) => one.detail))
-      .toEqual(['Tool "overlong" asked for a 180001 ms timeout; it runs with the Runtime ceiling of 180000 ms.']);
+    expect(runtime.ledgerFailures.filter(one => one.kind === "tool-timeout-clamped")).toEqual([]);
+    const limited = await createRuntime({app:APP,host:createMemoryHost(),preset:"local-agent",config:{tool:{maxTimeoutMs:180_000}}});
+    try {
+      expect(limited.tools.register({...entry,name:"overlong",timeoutMs:180_001}).timeoutMs).toBe(180_000);
+      expect(limited.ledgerFailures.filter(one => one.kind === "tool-timeout-clamped").map(one => one.detail))
+        .toEqual(['Tool "overlong" asked for a 180001 ms timeout; it runs with the Runtime ceiling of 180000 ms.']);
+    } finally { await limited.shutdown(); }
   } finally { await runtime.shutdown(); }
 });
 
@@ -63,14 +67,14 @@ it("system tools come in two timeout tiers: long-running ones follow the ceiling
     config: { tool: { maxTimeoutMs: 10_000 } } });
   try {
     for (const name of LONG) {
-      expect(timeoutOf(plain)(name), name).toBe(180_000);
+      expect(timeoutOf(plain)(name), name).toBe(Number.MAX_SAFE_INTEGER);
       expect(timeoutOf(tuned)(name), name).toBe(600_000);
       expect(timeoutOf(lowered)(name), name).toBe(10_000);
     }
     const quick = plain.systemTools.map((one) => one.name).filter((name) => !LONG.includes(name));
     expect(quick).toEqual(expect.arrayContaining(["list", "read", "write", "edit", "ask-user", "board-wait", "session-wait"]));
     for (const name of quick) {
-      expect(timeoutOf(plain)(name), name).toBe(30_000);
+      expect(timeoutOf(plain)(name), name).toBe(Number.MAX_SAFE_INTEGER);
       expect(timeoutOf(tuned)(name), name).toBe(45_000);
       // The quick tier never sits above the ceiling.
       expect(timeoutOf(lowered)(name), name).toBe(10_000);
@@ -389,10 +393,10 @@ describe("113-7 R4-09：数值写坏了夹紧并记开发期诊断，不拒装�
     } finally { await runtime.shutdown(); }
   });
 
-  it("资料源上界与摄入并发：缺省 4000 / 5000 / 4，保留应用声明的读取并发", () => {
-    expect(resolveModuleConfig().source).toEqual({ maxChunkChars: 4000, maxChunks: 5000, maxDirectories: 5000, maxParallelReads: 4, maxMountedHits: 3 });
+  it("资料源上界与摄入并发：缺省不限制块数和目录数，保留应用声明的读取并发", () => {
+    expect(resolveModuleConfig().source).toEqual({ maxChunkChars: 4000, maxChunks: Infinity, maxDirectories: Infinity, maxParallelReads: 4, maxMountedHits: 3 });
     expect(resolveModuleConfig({ source: { maxParallelReads: 1000, maxChunks: 0 } }).source)
-      .toEqual({ maxChunkChars: 4000, maxChunks: 1, maxDirectories: 5000, maxParallelReads: 1000, maxMountedHits: 3 });
+      .toEqual({ maxChunkChars: 4000, maxChunks: 0, maxDirectories: Infinity, maxParallelReads: 1000, maxMountedHits: 3 });
     const pack = { source: { maxMountedHits: 12 } };
     expect(resolveModuleConfig(pack, { source: { maxChunks: 8 } }).source.maxMountedHits).toBe(12);
     expect(resolveModuleConfig(pack, { source: { maxMountedHits: Infinity } }).source.maxMountedHits).toBe(Infinity);
@@ -406,8 +410,8 @@ describe("113-7 R4-09：数值写坏了夹紧并记开发期诊断，不拒装�
     expect(resolveModuleConfig({ skill: { maxSummaryChars: 0 } }).skill.maxSummaryChars).toBe(1);
   });
 
-  it("原来拒装配的计数上限（会话原文、记忆修订数）也改成夹紧；夹过的都记一条开发期诊断", async () => {
-    expect(resolveModuleConfig({ session: { maxInputOriginalChars: 0 } }).session.maxInputOriginalChars).toBe(1);
+  it("会话原文保留显式零，修订数非整数按配置约定处理，夹过的都记开发期诊断", async () => {
+    expect(resolveModuleConfig({ session: { maxInputOriginalChars: 0 } }).session.maxInputOriginalChars).toBe(0);
     expect(resolveModuleConfig({ memory: { maxRevisionsPerEntry: 2.7 } }).memory.maxRevisionsPerEntry).toBe(2);
     const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent",
       config: { source: { maxParallelReads: 500, maxChunks: 300 }, skill: { maxSummaryChars: -1 }, memory: { maxRevisionsPerEntry: 0 } } });

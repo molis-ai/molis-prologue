@@ -328,7 +328,7 @@ export interface SystemToolInput {
     started(handle: string, summary: string, release?: () => void): Promise<void>;
     /** A command this session, a session above it, or a subagent below it started. */
     find(handle: string): BackgroundTask | undefined;
-    wait(input: { readonly handles: readonly string[]; readonly until: "exit" | "output"; readonly match?: RegExp; readonly cursor?: number; readonly timeoutMs: number; readonly signal?: AbortSignal }): Promise<BackgroundWaitOutcome>;
+    wait(input: { readonly handles: readonly string[]; readonly until: "exit" | "output"; readonly match?: RegExp; readonly cursor?: number; readonly stderrCursor?: number; readonly cursors?: Readonly<Record<string, number>>; readonly stderrCursors?: Readonly<Record<string, number>>; readonly timeoutMs: number; readonly signal?: AbortSignal }): Promise<BackgroundWaitOutcome>;
     stop(handle: string): Promise<boolean>;
   };
   /** A wait on the run's own step, its run over (docs/slices/taskboard-collaboration.md, 等待). Not given: nothing can wait. */
@@ -343,7 +343,7 @@ export interface SystemToolInput {
      */
     park(on: readonly WaitCondition[], reason: string): Promise<{ readonly parked: HeldWait } | { readonly already: HeldWait }>;
     /** `board-wait`: the whole arrangement, the deadline as a number of milliseconds from now. */
-    arm(arrangement: Pick<WaitArrangement, "on" | "mode" | "until" | "onFailure" | "onEarlyContinue"> & { readonly deadlineInMs?: number }, reason: string):
+    arm(arrangement: Required<Pick<WaitArrangement, "on" | "mode" | "until" | "onFailure" | "onEarlyContinue">> & { readonly deadlineInMs?: number }, reason: string):
       Promise<{ readonly parked: HeldWait } | { readonly already: HeldWait }>;
     /** End this run after the current tool batch (`dispatch-subagent` with `yield`, once its wait is registered). */
     yieldTo(child: ExactRef<"subagent">): void;

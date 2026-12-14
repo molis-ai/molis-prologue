@@ -1,6 +1,6 @@
 import { fileByteLimit, validateTextWindow, type WorkspaceTextFile, type WorkspaceTextRequest } from "../core/workspace-text.js";
 import {
-  bytesToLatin1,
+  encodeBase64,
   createPrologueError,
   decodeBase64,
   takeSecretBytes,
@@ -10,13 +10,15 @@ import {
   type ClockReading,
 } from "../../kernel/core/index.js";
 import {
+  logPolicy,
   commandDurationMs,
   HOST_CAPABILITIES,
   HOST_PROTOCOL_MAJOR,
   normalizeSandboxGrants,
 } from "../core/index.js";
-import type { NetworkAllowance } from "../core/index.js";
+import type { HostIntake, IntakeReceipt, NetworkAllowance } from "../core/index.js";
 import { progressSink } from "../core/index.js";
+import { normalizeRelativePath } from "../core/workspace-path.js";
 import { TauriStorage } from "./tauri-storage.js";
 import { call, ipc } from "./tauri-ipc.js";
 import { createTauriModelDispatch } from "./tauri-model-network.js";
@@ -49,11 +51,14 @@ import type {
 } from "../core/index.js";
 
 export function createTauriHost(): PrologueHost {
-  return {
+  const host: PrologueHost = {
     storage: new TauriStorage(call),
     async handshake(input: HostHandshakeRequest): Promise<HostHandshakeReceipt> {
       const raw = await call("handshake", { app: input.app });
-      return readHandshake(raw);
+      const receipt = readHandshake(raw);
+      if (receipt.manifest.capabilities["resource.intake"] === "present") Object.assign(host, { intake: nativeIntake() });
+      else Reflect.deleteProperty(host, "intake");
+      return receipt;
     },
     async readClock(): Promise<ClockReading> {
       const raw = await call("read_clock", {});
@@ -106,6 +111,11 @@ export function createTauriHost(): PrologueHost {
         loopback: next.loopback === true,
       });
     },
+    async listCredentials(): Promise<readonly CredentialSnapshot[]> {
+      const raw = await call("credential_list", {});
+      if (!Array.isArray(raw)) throw createPrologueError("HOST_RESPONSE_INVALID", "Host credential list was invalid.");
+      return raw.map(readCredential);
+    },
     async inspectCredential(input): Promise<CredentialSnapshot> {
       const raw = await call("credential_inspect", {
         credentialRef: input.ref,
@@ -114,11 +124,8 @@ export function createTauriHost(): PrologueHost {
       return readCredential(raw);
     },
     async prepareModelNetwork(input: ModelNetworkPrepareInput): Promise<ModelNetworkHandle> {
-      if (input.attachments !== undefined && input.attachments.length > 0) {
-        throw createPrologueError(
-          "HOST_CAPABILITY_MISSING",
-          "This host does not support native attachment splicing yet; nothing was sent.",
-        );
+      if (input.attachments?.length && !host.intake) {
+        throw createPrologueError("HOST_CAPABILITY_MISSING", "Native attachments require a Host advertising intake.");
       }
       // 一份结构过线，和 Rust 的 `ModelNetworkPrepareRequest` 一一对应。没给的字段 JSON 里就没有，Rust 读成 `None`。
       const { addressPolicy } = input;
@@ -128,7 +135,8 @@ export function createTauriHost(): PrologueHost {
         credentialRef: input.credentialRef,
         method: input.method ?? "POST",
         // **base64**：这条 IPC 是 JSON 的，数字数组是字节数的四倍多。
-        body: btoa(bytesToLatin1(input.body)),
+        ...(input.attachments?.length && { attachments: input.attachments.map(({ stageId, placeholder }) => ({ stageId, placeholder })) }),
+        body: encodeBase64(input.body),
         timeoutMs: input.timeoutMs,
         connectTimeoutMs: input.connectTimeoutMs,
         idleTimeoutMs: input.idleTimeoutMs,
@@ -242,9 +250,11 @@ export function createTauriHost(): PrologueHost {
         envAllowlist: [...request.envAllowlist],
         envWithoutUserinfo: [...(request.envWithoutUserinfo ?? [])],
         stdin: request.stdin ?? null,
-        timeoutMs: request.timeoutMs,
+        timeoutMs: commandDurationMs(request.timeoutMs),
         commandId: request.commandId ?? null,
         grants: request.grants === undefined ? null : normalizeSandboxGrants(request.grants),
+        escalate: request.escalate === true,
+        checkout: request.checkout ?? null,
       });
       if (typeof raw !== "object" || raw === null || typeof (raw as { commandId?: unknown }).commandId !== "string") {
         throw createPrologueError("HOST_RESPONSE_INVALID", "Background handle was invalid.");
@@ -255,6 +265,7 @@ export function createTauriHost(): PrologueHost {
       const raw = await call("workspace_read_background", {
         commandId: input.commandId,
         cursor: wireCursor(input.cursor),
+        stderrCursor: input.stderrCursor === undefined ? null : wireCursor(input.stderrCursor),
       });
       return readBackgroundOutput(raw, "Background");
     },
@@ -347,38 +358,76 @@ export function createTauriHost(): PrologueHost {
       const raw = await call("lease_list", {});
       return readLeaseRecords(raw);
     },
-    async openLog(input) {
-      /*
-       * **还没接。** 物理日志要几条 Rust 命令（打开、追加、按偏移读），
-       * 而那几条要落到 Tauri 的应用数据目录里。接它是另一件事。
-       *
-       * 这里**明确报不可用**，不给一个写进内存、重启就没的假日志——
-       * 那和「写下去了」在观感上一模一样，而恢复正是靠它。
-       */
-      void input;
-      throw createPrologueError(
-        "STORAGE_UNAVAILABLE",
-        "This host does not have an append-only log wired yet.",
-      );
+    async openLog({ name, maxRecordBytes }) {
+      const check = logPolicy({ name, ...(maxRecordBytes !== undefined && { maxRecordBytes }) });
+      const end = await call("log_open", { name });
+      const invalid = () => createPrologueError("HOST_RESPONSE_INVALID", "Invalid native log receipt.");
+      if (typeof end !== "number" || !Number.isSafeInteger(end) || end < 0) throw invalid();
+      let closed = false;
+      let writes = Promise.resolve();
+      const ready = () => { if (closed) throw createPrologueError("STORAGE_UNAVAILABLE", "That log handle is closed."); };
+      return {
+        name, end,
+        async append(bytes) {
+          ready();
+          check(bytes);
+          const size = bytes.length;
+          const body = encodeBase64(bytes);
+          const next = writes.then(async () => {
+            const raw = await call("log_append", { name, body, maxRecordBytes }) as { at: number; end: number };
+            if (!Number.isSafeInteger(raw?.at) || raw.at < 0 || raw.end !== raw.at + size + 1) throw invalid();
+            return { at: raw.at, end: raw.end };
+          });
+          writes = next.then(() => undefined, () => undefined);
+          return next;
+        },
+        async read({ at, maxBytes }) {
+          ready();
+          if (!Number.isSafeInteger(at) || at < 0 || !Number.isSafeInteger(maxBytes) || maxBytes < 0)
+            throw createPrologueError("STORAGE_KEY_INVALID", "Invalid log position or window.");
+          const raw = await call("log_read", { name, at, maxBytes }) as { bytes: string; next: number; more: boolean; partialTail: boolean };
+          if (typeof raw?.bytes !== "string" || typeof raw.more !== "boolean" || typeof raw.partialTail !== "boolean") throw invalid();
+          const bytes = decodeBase64(raw.bytes);
+          if (bytes.length > maxBytes || raw.next !== at + bytes.length || (bytes.length && bytes.at(-1) !== 10)) throw invalid();
+          return { bytes, next: raw.next, partialTail: raw.partialTail, more: raw.more };
+        },
+        async close() { closed = true; await writes; },
+      };
     },
-    async watchWorkspace(input) {
-      /*
-       * **还没接。**
-       *
-       * 监视要一条从 Rust 往 WebView 推事件的通道（Tauri 的事件系统），
-       * 而 `call` 是一问一答的形状，推不回来。接它是另一件事。
-       *
-       * 这里**明确报不可用**，不是给一个永远不发事件的订阅——后者和
-       * 「没人动过」在观感上一模一样。
-       */
-      void input;
-      throw createPrologueError(
-        "WORKSPACE_WATCH_UNAVAILABLE",
-        "This host does not have a change-event channel wired yet.",
-      );
+    async watchWorkspace({ rootRef, onChange }) {
+      const channel = new (await ipc()).Channel();
+      let closed = false;
+      channel.onmessage = message => {
+        if (closed || !message || typeof message !== "object") return;
+        const { path, kind, coalesced } = message as Record<string, unknown>;
+        if (typeof path !== "string" || path === "." || (kind !== "changed" && kind !== "removed" && kind !== "added") ||
+            typeof coalesced !== "number" || !Number.isSafeInteger(coalesced) || coalesced < 0) return;
+        try {
+          if (normalizeRelativePath(path, "read") !== path) return;
+        } catch { return; }
+        onChange({ path, kind, coalesced });
+      };
+      let watchId: unknown;
+      try {
+        watchId = await call("workspace_watch", { rootRef, onChange: channel });
+        if (typeof watchId !== "string" || !watchId) throw createPrologueError("HOST_RESPONSE_INVALID", "Expected a workspace subscription.");
+      } catch (error) {
+        closed = true;
+        channel.onmessage = () => {};
+        throw error;
+      }
+      let closing: Promise<void> | undefined;
+      return {
+        close() {
+          closed = true;
+          channel.onmessage = () => {};
+          return closing ??= call("workspace_unwatch", { watchId }).then(() => {}, error => { closing = undefined; throw error; });
+        },
+      };
     },
     async openInteractive(request) {
       const raw = await call("workspace_open_interactive", {
+        temporaryDirectory: request.rootRef === null,
         rootRef: request.rootRef,
         executable: request.executable,
         argv: [...request.argv],
@@ -387,6 +436,8 @@ export function createTauriHost(): PrologueHost {
         envWithoutUserinfo: [...(request.envWithoutUserinfo ?? [])],
         commandId: request.commandId ?? null,
         grants: request.grants === undefined ? null : normalizeSandboxGrants(request.grants),
+        escalate: request.escalate === true,
+        checkout: request.checkout ?? null,
       });
       if (typeof raw !== "object" || raw === null || typeof (raw as { sessionId?: unknown }).sessionId !== "string") {
         throw createPrologueError("HOST_RESPONSE_INVALID", "Interactive handle was invalid.");
@@ -403,6 +454,7 @@ export function createTauriHost(): PrologueHost {
       const raw = await call("workspace_read_interactive", {
         sessionId: input.sessionId,
         cursor: wireCursor(input.cursor),
+        stderrCursor: input.stderrCursor === undefined ? null : wireCursor(input.stderrCursor),
         // 原生那侧等：有新输出、进程结束、关掉或到点就回。不给就立刻回。
         waitMs: input.waitMs === undefined || !(input.waitMs > 0) ? null : Math.min(Math.floor(input.waitMs), Number.MAX_SAFE_INTEGER),
       });
@@ -496,6 +548,8 @@ export function createTauriHost(): PrologueHost {
           commandId: request.commandId ?? null,
           // 点名的声明跟着过线；先经同套正规化核验，Rust 侧再核，报 `absent` 的它也不假装放开了什么。
           grants: request.grants === undefined ? null : normalizeSandboxGrants(request.grants),
+          escalate: request.escalate === true,
+          checkout: request.checkout ?? null,
         });
         return readCommandReceipt(raw);
       } finally {
@@ -519,6 +573,42 @@ export function createTauriHost(): PrologueHost {
         length: input.length,
       });
       return readBytesResult(raw);
+    },
+  };
+  return host;
+}
+
+function nativeIntake(): HostIntake {
+  const invalid = () => createPrologueError("HOST_RESPONSE_INVALID", "Invalid native intake receipt.");
+  function receipt(raw: unknown): IntakeReceipt {
+    const row = raw as IntakeReceipt;
+    if (!Number.isSafeInteger(row?.byteLength) || row.byteLength < 0 ||
+        typeof row.digest !== "string" || !/^[a-f0-9]{64}$/.test(row.digest) || typeof row.mediaType !== "string") throw invalid();
+    return { byteLength: row.byteLength, digest: row.digest, mediaType: row.mediaType };
+  }
+  return {
+    async open({ rootRef, path, maxBytes }) {
+      if (maxBytes !== Infinity && (!Number.isSafeInteger(maxBytes) || maxBytes < 0)) throw createPrologueError("RESOURCE_LIMIT_EXCEEDED", "Invalid file size limit.");
+      const raw = await call("intake_open", { rootRef, path, maxBytes: maxBytes === Infinity ? null : maxBytes });
+      return { ...receipt(raw), ref: validateExactRef((raw as { ref: unknown }).ref, "intake-source") };
+    },
+    async stage({ source, stageId }) { return receipt(await call("intake_stage", { source, stageId })); },
+    async publish({ stageIds }) { await call("intake_publish", { stageIds }); },
+    async discard({ stageIds, sources }) { await call("intake_discard", { stageIds, sources }); },
+    async destroy({ stageIds, sources }) {
+      const raw = await call("intake_destroy", { stageIds, sources }) as { destroyed: string[] };
+      if (!Array.isArray(raw?.destroyed) || !raw.destroyed.every(id => typeof id === "string" && stageIds.includes(id))) throw invalid();
+      return { destroyed: raw.destroyed };
+    },
+    async read({ stageId, offset, length }) {
+      const raw = await call("intake_read", { stageId, offset, length }) as { bytes: string; done: boolean };
+      if (typeof raw?.bytes !== "string" || typeof raw.done !== "boolean") throw invalid();
+      const bytes = decodeBase64(raw.bytes);
+      if (bytes.length > length) throw invalid();
+      return { bytes, done: raw.done };
+    },
+    async holdBytes({ stageId, bytes }) {
+      return receipt(await call("intake_hold", { stageId, body: encodeBase64(bytes) }));
     },
   };
 }
@@ -680,6 +770,7 @@ function readManifest(raw: unknown): HostHandshakeReceipt["manifest"] {
     protocol: { major: protocol.major, minor: protocol.minor },
     hostInstanceId: value.hostInstanceId,
     platform,
+    ...(value.commandEscalation === true && { commandEscalation: true }),
     capabilities: readCapabilityTable(value.capabilities),
     // 原生那侧自己报出网怎么走、信谁（它最清楚）。读不出来就没有，不替它猜。
     ...(enterpriseNetwork === undefined ? {} : { enterpriseNetwork }),
@@ -1008,6 +1099,7 @@ function readBackgroundOutput(raw: unknown, label: "Background" | "Interactive")
     stdout?: unknown;
     stderr?: unknown;
     cursor?: unknown;
+    stderrCursor?: unknown;
     done?: unknown;
     exitCode?: unknown;
     truncated?: unknown;
@@ -1018,8 +1110,11 @@ function readBackgroundOutput(raw: unknown, label: "Background" | "Interactive")
     typeof row.stdout !== "string" ||
     typeof row.stderr !== "string" ||
     typeof row.cursor !== "number" ||
-    !Number.isFinite(row.cursor) ||
+    !Number.isSafeInteger(row.cursor) ||
     row.cursor < 0 ||
+    typeof row.stderrCursor !== "number" ||
+    !Number.isSafeInteger(row.stderrCursor) ||
+    row.stderrCursor < 0 ||
     typeof row.done !== "boolean" ||
     typeof row.truncated !== "boolean"
   ) {
@@ -1046,6 +1141,7 @@ function readBackgroundOutput(raw: unknown, label: "Background" | "Interactive")
     stdout: row.stdout,
     stderr: row.stderr,
     cursor: row.cursor,
+    stderrCursor: row.stderrCursor,
     done: row.done,
     exitCode: typeof row.exitCode === "number" ? row.exitCode : undefined,
     truncated: row.truncated,

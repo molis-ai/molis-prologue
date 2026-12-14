@@ -3,12 +3,13 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { createRuntime, TAVILY, type CreateRuntimeInput, type ModelEvent } from "../src/index.js";
+import { createRuntime, OPENAI_IMAGES, TAVILY, type CreateRuntimeInput, type ModelEvent } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 const png = Buffer.from([137,80,78,71,13,10,26,10]);
 const app = { appId: "prologue.bounded-inference", appVersion: "1.0.0" };
 type Handler = (request: IncomingMessage, response: ServerResponse, body: Record<string, unknown>) => void;
-async function fixture(handler: Handler, config?: CreateRuntimeInput["config"], beforeModelDispatch?: () => Promise<void>, allowSearch = false, observe?: (host: ReturnType<typeof createNodeHost>) => void) {
+async function fixture(handler: Handler, config?: CreateRuntimeInput["config"], beforeModelDispatch?: () => Promise<void>, allowSearch = false, observe?: (host: ReturnType<typeof createNodeHost>) => void,
+  adapters?: Pick<CreateRuntimeInput, "typeSafeAdapters" | "slots" | "imageAdapters">) {
   const home = mkdtempSync(join(tmpdir(), "prologue-bounded-"));
   const seen: { url: string; headers: IncomingMessage["headers"]; body: Record<string, unknown> }[] = [];
   const server = createServer(async (request, response) => {
@@ -24,12 +25,57 @@ async function fixture(handler: Handler, config?: CreateRuntimeInput["config"], 
   const runtime = await createRuntime({ app, host, preset: "local-agent", posture: { sandbox: "workspace-write" },
     rules: [{ source: "user", effect: "allow", match: { what: "tool" } },
       { source: "user", effect: "allow", kinds: ["exec", "external_send"] }], network: { model: true, web: allowSearch, loopback: true }, ...(config ? { config } : {}),
+    ...adapters,
     webSearchAdapters: [{ ...TAVILY, protocol: "get-query", method: "GET", authScheme: "none",
       buildBody: ({ request }) => ({ bytes: new Uint8Array(), query: { q: request.query } }) }] });
   const credentialRef = (await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("synthetic-key") } })).ref;
   return { runtime, host, seen, origin, credentialRef, async close() { await runtime.shutdown(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); rmSync(home, { recursive: true, force: true }); } };
 }
 const json = (response: ServerResponse, body: unknown) => { response.writeHead(200, { "content-type": "application/json" }); response.end(JSON.stringify(body)); };
+
+it.each(["openai-images", "local-images"])("explicitly accepting no images avoids dispatch for %s", async protocol => {
+  const f = await fixture((_, response) => json(response, { data: [{ b64_json: png.toString("base64") }] }),
+    { model: { images: { maxImages: 0 } } }, undefined, false, undefined, {
+      imageAdapters: [{ ...OPENAI_IMAGES, protocol: "local-images", readOutcome: () => ({
+        images: [{ bytes: png, mediaType: "image/png" }], revisedPrompt: undefined,
+        spend: { amount: undefined, currency: undefined, tokens: undefined },
+      }) }],
+    });
+  try {
+    await expect(f.runtime.images.generate({ protocol, endpoint: f.origin + "/images", model: "image", prompt: "draw", credentialRef: f.credentialRef }))
+      .rejects.toMatchObject({ code: "MODEL_REQUEST_INVALID" });
+    expect(f.seen).toHaveLength(0);
+  } finally { await f.close(); }
+});
+
+it("the application receipt size leaves the requested count intact", async () => {
+  const f = await fixture((_, response) => json(response, { data: Array(3).fill({ b64_json: png.toString("base64") }) }),
+    { model: { images: { maxImages: 1 } } });
+  try {
+    const result = await f.runtime.images.generate({ protocol: "openai-images", endpoint: f.origin + "/images", n: 3,
+      model: "image", prompt: "draw", credentialRef: f.credentialRef });
+    expect(f.seen[0]!.body.n).toBe(3);
+    expect(result.images).toHaveLength(1);
+    expect((await f.runtime.resources.readChunk(result.images[0]!, 0)).bytes).toEqual(new Uint8Array(png));
+  } finally { await f.close(); }
+});
+
+it("Gemini receives the requested image count in one user message, even when it returns fewer images", async () => {
+  const f = await fixture((_, response) => json(response, { candidates: [{ content: { parts: [{
+    inlineData: { data: png.toString("base64"), mimeType: "image/png" },
+  }] } }] }));
+  try {
+    const result = await f.runtime.images.generate({ protocol: "gemini", endpoint: f.origin + "/images",
+      model: "image", prompt: "  white sails  ", n: 3, size: "800x600", aspectRatio: "4:3", seed: 0, credentialRef: f.credentialRef });
+    expect(f.seen).toHaveLength(1);
+    expect(f.seen[0]!.body).toEqual({
+      contents: [{ role: "user", parts: [{ text: "  white sails  " }, { text: expect.stringContaining("3") }, { text: expect.stringContaining("800x600") }] }],
+      generationConfig: { responseModalities: ["TEXT", "IMAGE"], imageConfig: { aspectRatio: "4:3" }, seed: 0 },
+    });
+    expect(result.images).toHaveLength(1);
+    expect((await f.runtime.resources.readChunk(result.images[0]!, 0)).bytes).toEqual(new Uint8Array(png));
+  } finally { await f.close(); }
+});
 
 it("OpenAI image bytes and Gemini native parts use one Runtime with real Host auth and resource receipts", async () => {
   const f = await fixture((request, response) => request.url === "/openai"
@@ -498,4 +544,38 @@ it("does not fetch a generated URL after its original was withdrawn", async () =
     expect(f.runtime.usage.spentTokens).toBe(5);
     expect(f.runtime.resources.publishedBytes).toBe(0);
   } finally { await f.close(); }
+});
+
+it("selects a custom native question adapter and a replacement by protocol, without exposing credentials", async () => {
+  const seen: string[][] = [];
+  const adapter = (protocol: string): import("../src/index.js").TypeSafeAdapter => ({
+    protocol,
+    buildBody(input) {
+      seen.push(Object.keys(input).sort());
+      return new TextEncoder().encode(JSON.stringify({ route: protocol, subject: input.state, items: Object.keys(input.questions) }));
+    },
+    readOutcome(raw) { return { answers: { status: JSON.parse(raw).result } }; },
+  });
+  const f = await fixture((_req, res, body) => json(res, { result: body.route }), undefined, undefined, false, undefined,
+    { typeSafeAdapters: [adapter("survey"), adapter("typesafe")] });
+  const input = { endpoint: f.origin + "/form", credentialRef: f.credentialRef, model: "sample", state: "draft", questions: { ready: {} } };
+  try {
+    for (const protocol of ["survey", "typesafe"]) {
+      expect(await f.runtime.typesafe.evaluate({ ...input, protocol })).toEqual({ answers: { status: protocol } });
+      expect(f.seen.at(-1)!.body).toEqual({ route: protocol, subject: "draft", items: ["ready"] });
+    }
+    await expect(f.runtime.typesafe.evaluate({ ...input, protocol: "absent" })).rejects.toMatchObject({ code: "MODEL_PROTOCOL_UNSUPPORTED" });
+    expect(f.seen).toHaveLength(2);
+    expect(seen).toEqual([["model", "questions", "state"], ["model", "questions", "state"]]);
+  } finally { await f.close(); }
+  const off = await fixture((_req, res) => json(res, {}), undefined, undefined, false, undefined,
+    { typeSafeAdapters: [adapter("survey")], slots: { "model-protocol": { implementation: "off", version: "1", disabled: true } } });
+  try {
+    for (const protocol of ["survey", "typesafe"]) {
+      await expect(off.runtime.typesafe.evaluate({ ...input, protocol, credentialRef: off.credentialRef, endpoint: off.origin + "/form" }))
+        .rejects.toMatchObject({ code: "RUNTIME_MODULE_UNAVAILABLE" });
+    }
+    expect(off.seen).toHaveLength(0);
+    expect(seen).toHaveLength(2);
+  } finally { await off.close(); }
 });

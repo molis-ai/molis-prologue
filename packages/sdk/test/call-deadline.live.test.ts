@@ -97,8 +97,9 @@ describe("等待不比自己的调用期限活得久", () => {
   }
 
   async function bench(): Promise<Runtime> {
-    // 默认天花板：等待那一档的调用期限就是 180 秒。
-    return openForInspection({ app: APP, host: createMemoryHost(), preset: "local-agent", network: { model: true } });
+    // This application gives waits three minutes. Its deadline still takes precedence.
+    return openForInspection({ app: APP, host: createMemoryHost(), preset: "local-agent", network: { model: true },
+      config: { tool: { maxTimeoutMs: 180_000 } } });
   }
 
   function runnerWith(runtime: Runtime, extra: Partial<Parameters<typeof createSystemToolRunner>[0]>) {

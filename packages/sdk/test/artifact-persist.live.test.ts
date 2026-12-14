@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
 import {
-  createRuntime,
+  createRuntime as openRuntime,
   isPrologueError,
   type Runtime,
 } from "../src/index.js";
@@ -23,6 +23,12 @@ beforeEach(() => {
 afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
+
+async function createRuntime(options: Parameters<typeof openRuntime>[0]): Promise<Runtime> {
+  const runtime = await openRuntime(options);
+  runtime.artifacts.registerType({ name: "note", revertible: true });
+  return runtime;
+}
 
 const ready = (app = APP): Promise<Runtime> =>
   createRuntime({ app, host: createNodeHost({ storageRoot: root }), preset: "local-agent" });
@@ -132,9 +138,7 @@ describe("资产登记表跨进程还在", () => {
      */
     const first = await ready();
     const one = await first.artifacts.create({ type: "note", title: "before" });
-    await first.artifacts.commit(
-      await first.artifacts.preview({ ref: one.ref, title: "after" }),
-    );
+    await first.artifacts.update({ ref: one.ref, title: "after" });
     await first.shutdown();
 
     const second = await ready();
@@ -149,9 +153,7 @@ describe("资产登记表跨进程还在", () => {
   it("**回退过之后没有第二次可退的**", async () => {
     const first = await ready();
     const one = await first.artifacts.create({ type: "note", title: "before" });
-    await first.artifacts.commit(
-      await first.artifacts.preview({ ref: one.ref, title: "after" }),
-    );
+    await first.artifacts.update({ ref: one.ref, title: "after" });
     await first.artifacts.revert(one.ref);
     await first.shutdown();
 
@@ -191,9 +193,7 @@ describe("资产登记表跨进程还在", () => {
     try {
       const one = await runtime.artifacts.create({ type: "note", title: "v1" });
       for (const title of ["v2", "v3", "v4"]) {
-        await runtime.artifacts.commit(
-          await runtime.artifacts.preview({ ref: one.ref, title }),
-        );
+        await runtime.artifacts.update({ ref: one.ref, title });
       }
       const rows = await rowsOn(runtime, host);
       expect(rows).toHaveLength(1);
@@ -269,7 +269,7 @@ describe("artifact authority and real storage", () => {
     } finally { await reopened.shutdown(); }
   });
 
-  it("neither changing an update after submission nor copying or changing a preview alters the command", async () => {
+  it("updates retain the submitted reference and title and reject an obsolete revision", async () => {
     const rt = await ready(), api = rt.artifacts;
     try {
       const one = await api.create({ type: "note", title: "first" });
@@ -280,29 +280,20 @@ describe("artifact authority and real storage", () => {
       request.title = "late";
       expect(await update).toMatchObject({ ref: one.ref, title: "approved" });
       expect(api.get(two.ref)?.title).toBe("second");
-      const preview = await api.preview({ ref: one.ref, title: "unchanged" });
-      await expect(api.commit({ ...preview })).rejects.toMatchObject({ code: "ARTIFACT_PREVIEW_STALE" });
-      Reflect.set(preview.after, "title", "another");
-      expect((await api.commit(preview)).title).toBe("unchanged");
-      await expect(api.commit(preview)).rejects.toMatchObject({ code: "ARTIFACT_PREVIEW_STALE" });
+      await expect(api.update({ ref: one.ref, title: "late", expectedVersion: one.version })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+      expect(api.get(one.ref)?.title).toBe("approved");
     } finally { await rt.shutdown(); }
     await expect(api.create({ type: "note", title: "closed" })).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
   });
 
-  it("expiry and resource withdrawal during application authorization prevent the write", async () => {
+  it("resource withdrawal during application authorization prevents the write", async () => {
     const host = createNodeHost({ storageRoot: root });
-    const clock = host.readClock.bind(host);
-    let offset = 0;
-    host.readClock = async () => { const now = await clock(); return { ...now, wallTimeMs: now.wallTimeMs + offset }; };
     let guard: (() => Promise<void>) | undefined;
     const runtime = await createRuntime({ app: APP, host, storageGuard: { async beforeWrite({ entries }) {
       if (entries.some(one => one.kind === "artifacts")) await guard?.();
     } } });
     try {
       const api = runtime.artifacts, item = await api.create({ type: "note", title: "before" });
-      const preview = await api.preview({ ref: item.ref, title: "late", ttlMs: 30_000 });
-      guard = async () => { offset += 100_000; };
-      await expect(api.commit(preview)).rejects.toMatchObject({ code: "ARTIFACT_PREVIEW_STALE" });
       const stage = runtime.resources.stage({ label: "body", mediaKind: "text" });
       stage.write(new TextEncoder().encode("body"));
       const body = await stage.publishDurable();
@@ -340,15 +331,15 @@ it.each([true, false])("lost artifact receipt never duplicates a change, readabl
     } };
   };
   try {
-    const preview = await api.preview({ ref: one.ref, title: "accepted" });
-    const outcome = api.commit(preview);
+    const command = { ref: one.ref, title: "accepted", expectedVersion: one.version };
+    const outcome = api.update(command);
     if (readable) {
       await expect(outcome).resolves.toMatchObject({ title: "accepted", version: 2 });
-      await expect(api.commit(preview)).rejects.toMatchObject({ code: "ARTIFACT_PREVIEW_STALE" });
+      await expect(api.update(command)).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
     } else {
       await expect(outcome).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
       inDoubt = false;
-      await expect(api.commit(preview)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+      await expect(api.update(command)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
     }
     expect(unavailable).toBe(readable ? 0 : 1);
     expect(writes).toBe(1);
@@ -360,7 +351,7 @@ it.each([true, false])("lost artifact receipt never duplicates a change, readabl
   } finally { await reopened.shutdown(); }
 });
 
-it("only one Runtime can own a preview and late authorization cannot write after shutdown", async () => {
+it("late authorization cannot write after shutdown", async () => {
   const entered = Promise.withResolvers<void>(), gate = Promise.withResolvers<void>();
   const host = createNodeHost({ storageRoot: root });
   let delay = false;
@@ -368,12 +359,12 @@ it("only one Runtime can own a preview and late authorization cannot write after
     if (delay && entries.some(one => one.kind === "artifacts")) { entered.resolve(); await gate.promise; }
   } } });
   const one = await a.artifacts.create({ type: "note", title: "keep" });
-  const preview = await a.artifacts.preview({ ref: one.ref, title: "never" });
+  const command = { ref: one.ref, title: "never", expectedVersion: one.version };
   const b = await ready();
   try {
-    await expect(b.artifacts.commit(preview)).rejects.toMatchObject({ code: "ARTIFACT_PREVIEW_STALE" });
+    await expect(b.artifacts.update({ ...command, expectedVersion: 0 })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
     delay = true;
-    const pending = a.artifacts.commit(preview);
+    const pending = a.artifacts.update(command);
     await entered.promise;
     await a.shutdown();
     gate.resolve();
@@ -415,8 +406,7 @@ it("deleting a candidate never locks a related title, and unchanged historical r
   await a.shutdown();
   const b = await ready();
   try {
-    const preview = await b.artifacts.preview({ ref: official.ref, title: "three" });
-    expect((await b.artifacts.commit(preview)).title).toBe("three");
+    expect((await b.artifacts.update({ ref: official.ref, title: "three", expectedVersion: 2 })).title).toBe("three");
     expect((await b.artifacts.revert(official.ref)).title).toBe("two");
     await expect(b.resources.readChunk(body.ref, 0, 1)).rejects.toMatchObject({ code: "RESOURCE_NOT_PUBLISHED" });
     await expect(b.artifacts.update({ ref: official.ref, bodyRef: body.ref })).rejects.toMatchObject({ code: "RESOURCE_NOT_PUBLISHED" });

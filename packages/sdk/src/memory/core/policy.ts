@@ -26,7 +26,6 @@ export interface MemoryCategory {
   readonly default?: string;
 }
 export interface MemoryTaxonomy {
-  readonly version: number;
   readonly scenes: Omit<MemoryCategory, "default"> & { readonly default?: readonly string[] };
   readonly kinds: MemoryCategory;
   readonly lifecycles: Omit<MemoryCategory, "values"> & {
@@ -113,7 +112,6 @@ export interface MemoryPolicyLimits extends MemoryContentLimits {
   readonly maxEvidenceText?: number;
 }
 export interface MemoryPolicyConfig {
-  readonly version: number;
   readonly keyDomains?: readonly string[];
   readonly formation?: Partial<MemoryFormationLimits>;
   readonly taxonomy: MemoryTaxonomy;
@@ -134,8 +132,6 @@ export interface MemoryPolicyContext extends ClassifiedMemory {
 }
 export interface ResolvedMemoryPolicy {
   readonly appId: string;
-  readonly policyVersion: number;
-  readonly taxonomyVersion: number;
   readonly matchedRows: readonly string[];
   readonly usedDefault: boolean;
   readonly actions: readonly MemoryPolicyAction[];
@@ -147,10 +143,9 @@ export interface ResolvedMemoryPolicy {
 }
 /** Read-only permission for an existing row without inventing its class or retention. */
 export type ResolvedMemoryReadPolicy = Pick<ResolvedMemoryPolicy,
-  "appId" | "policyVersion" | "taxonomyVersion" | "matchedRows" | "usedDefault" | "read" | "budgets">;
+  "appId" | "matchedRows" | "usedDefault" | "read" | "budgets">;
 export interface CompiledMemoryPolicy {
   readonly appId: string;
-  readonly version: number;
   readonly taxonomy: MemoryTaxonomy;
   readonly contentLimits: MemoryContentLimits;
   readonly formationLimits: MemoryFormationLimits;
@@ -170,8 +165,6 @@ export interface MemoryReadPlan {
   readonly algorithms: readonly string[];
   /** Conservative permission for additional scans; each obtained candidate still needs its own grant. */
   readonly fallbacks: readonly Readonly<{ algorithm: string; on: readonly ("unavailable" | "failed")[] }>[];
-  readonly policyVersion: number;
-  readonly taxonomyVersion: number;
   readonly available: boolean;
   readonly budgets: Pick<MemoryPolicyBudgets, "maxScanned" | "maxCandidates" | "maxItems" | "maxChars" | "timeoutMs">;
 }
@@ -183,7 +176,8 @@ export const DEFAULT_MEMORY_POLICY_BUDGETS: MemoryPolicyBudgets = Object.freeze(
 });
 export const DEFAULT_MEMORY_POLICY_LIMITS: MemoryPolicyLimits = Object.freeze({
   ...DEFAULT_MEMORY_CONTENT_LIMITS,
-  maxExtraDimensions: 8, maxValuesPerDimension: 128, maxValuesPerMemory: 20, maxRows: 128,
+  maxExtraDimensions: Number.MAX_SAFE_INTEGER, maxValuesPerDimension: Number.MAX_SAFE_INTEGER,
+  maxValuesPerMemory: Number.MAX_SAFE_INTEGER, maxRows: Number.MAX_SAFE_INTEGER,
   maxPageItems: 100, maxScanRecords: 1000, maxBatchItems: 100, maxRevisionsPerEntry: DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, maxKeywords: DEFAULT_MEMORY_MAX_KEYWORDS,
 });
 export const DEFAULT_MEMORY_PRESET: MemoryPreset = "manual";
@@ -192,7 +186,6 @@ export const DEFAULT_MEMORY_POLICY_CONFIG = Object.freeze({
 });
 /** Out-of-the-box taxonomy for an App that brings none: one scene, one kind and one persistent lifecycle. */
 export const DEFAULT_MEMORY_TAXONOMY: MemoryTaxonomy = Object.freeze({
-  version: 1,
   scenes: Object.freeze({ values: Object.freeze([Object.freeze({ id: "general", label: "General" })]), default: Object.freeze(["general"]) }),
   kinds: Object.freeze({ values: Object.freeze([Object.freeze({ id: "note", label: "Note" })]), default: "note" }),
   lifecycles: Object.freeze({ values: Object.freeze([Object.freeze({ id: "long-term", label: "Long term", retention: "persistent" as const })]), default: "long-term" }),
@@ -234,10 +227,10 @@ function object(value: unknown, keys: readonly string[], where: string): void {
     || Object.keys(value).some((key) => !keys.includes(key))) invalid(where);
 }
 function id(value: unknown, where: string): asserts value is string {
-  if (typeof value !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(value)) invalid(where);
+  if (typeof value !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/.test(value)) invalid(where);
 }
 function label(value: unknown, where: string): void {
-  if (typeof value !== "string" || value.trim().length === 0 || value.length > 200) invalid(where);
+  if (typeof value !== "string" || value.trim().length === 0) invalid(where);
 }
 function integer(value: unknown, where: string, min = 0): asserts value is number {
   if (!Number.isSafeInteger(value) || (value as number) < min) invalid(where);
@@ -377,8 +370,7 @@ function optionalCap(value: unknown, where: string): number | undefined {
 
 /** Validate the App vocabulary and every declared recipe before freezing their shared definition. */
 function definePolicy(input: MemoryPolicyConfig, assembly: MemoryPolicyAssembly): PolicyDefinition {
-  object(input, ["version", "taxonomy", "preset", "matrix", "budgets", "limits", "keyDomains", "formation"], "config");
-  integer(input.version, "version", 1);
+  object(input, ["taxonomy", "preset", "matrix", "budgets", "limits", "keyDomains", "formation"], "config");
   if (input.preset !== undefined && !Object.hasOwn(PRESETS, input.preset)) invalid("preset");
   const formation: Partial<MemoryFormationLimits> = {};
   if (input.formation !== undefined) {
@@ -407,11 +399,10 @@ function definePolicy(input: MemoryPolicyConfig, assembly: MemoryPolicyAssembly)
   }
   if (input.keyDomains !== undefined) list(input.keyDomains, "keyDomains", limits.maxValuesPerDimension);
   const taxonomy = input.taxonomy;
-  object(taxonomy, ["version", "scenes", "kinds", "lifecycles", "extra"], "taxonomy");
-  integer(taxonomy.version, "taxonomy.version", 1);
+  object(taxonomy, ["scenes", "kinds", "lifecycles", "extra"], "taxonomy");
   const dimensions = taxonomy.extra ?? [];
   if (!Array.isArray(dimensions) || dimensions.length > limits.maxExtraDimensions) invalid("taxonomy.extra");
-  const names = new Set(["scenes", "kind", "kinds", "type", "lifecycle", "lifecycles", "extra", "version"]);
+  const names = new Set(["scenes", "kind", "kinds", "type", "lifecycle", "lifecycles", "extra"]);
   for (const dimension of dimensions) {
     object(dimension, ["id", "label", "values", "default", "cardinality"], "taxonomy.extra dimension");
     id(dimension.id, "dimension.id");
@@ -589,7 +580,7 @@ function planRead(matrix: CompiledMatrix, context: Parameters<CompiledMemoryPoli
     }));
     return on.length === 0 ? [] : [{ algorithm, on }];
   });
-  return copy({ policyVersion: config.version, taxonomyVersion: config.taxonomy.version, available, budgets, algorithms, fallbacks });
+  return copy({  available, budgets, algorithms, fallbacks });
 }
 
 /** Compile row interactions once; request resolution never depends on table order. */
@@ -714,7 +705,7 @@ function resolvePolicy(matrix: CompiledMatrix, context: MemoryPolicyContext, res
   const modes = preset !== "off" && enabled && actions.includes("read") && matchesFilter(result.read?.visible, value) ? result.read?.modes ?? [] : [];
   if (!matchesFilter(result.write?.classes, value, true)) actions = actions.filter((action) => action === "read");
   return copy({
-    appId, policyVersion: config.version, taxonomyVersion: config.taxonomy.version,
+    appId,
     matchedRows: matches.map(({ row }) => row.id).sort(), usedDefault: matches.length === 0 && config.matrix.default !== undefined,
     actions, formation: actions.includes("write") ? result.formation ?? [] : [],
     read: { modes, fallback: result.read?.fallback ?? false, ...(result.read?.algorithm === undefined ? {} : { algorithm: result.read.algorithm }), visible: result.read?.visible ?? {} },
@@ -742,7 +733,7 @@ function resolveUnclassifiedRead(matrix: CompiledMatrix, context: Parameters<Com
   // A missing classification reads under the same explicit/task modes; resident still needs a classified row.
   const modes = (result.read?.modes ?? []).filter((mode) => mode !== "resident");
   if (modes.length === 0) return undefined;
-  return copy({ appId, policyVersion: config.version, taxonomyVersion: config.taxonomy.version,
+  return copy({ appId,
     matchedRows: matches.map(({ row }) => row.id).sort(), usedDefault: matches.length === 0,
     read: { modes, fallback: result.read?.fallback ?? false, ...(result.read?.algorithm === undefined ? {} : { algorithm: result.read.algorithm }),
       visible: result.read?.visible?.kinds === undefined ? {} : { kinds: result.read.visible.kinds } }, budgets: result.budgets ?? {} });
@@ -754,7 +745,6 @@ export function compileMemoryPolicy(input: MemoryPolicyConfig, requestedAssembly
   const matrix = compileMatrix(definition, assembly);
   return Object.freeze({
     appId: assembly.appId,
-    version: definition.config.version,
     taxonomy: definition.config.taxonomy,
     contentLimits: Object.freeze({ maxContentChars: definition.limits.maxContentChars,
       maxContentDepth: definition.limits.maxContentDepth, maxContentNodes: definition.limits.maxContentNodes }),

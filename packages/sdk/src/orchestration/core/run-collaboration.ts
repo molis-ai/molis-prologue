@@ -415,7 +415,7 @@ export async function armBackgroundWake(input: {
     session, run: input.run, by: "agent", runEnded: true,
     reason: generatedWaitReason(said, input.limits.maxReasonChars),
     arrangement: {
-      scope: { board: binding.board, node: binding.node, generation: binding.generation },
+      scope: { kind: "board-step", board: binding.board, node: binding.node, generation: binding.generation },
       on, mode: "any", until: "settled", onFailure: "continue", onEarlyContinue: "keep",
       autoContinue: input.limits.autoContinue,
     },

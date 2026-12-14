@@ -25,6 +25,7 @@ import {
   createWaitRetention,
   type StoredWait,
   createLocalQueue,
+  queueStorage,
   createRunBoard,
 } from "../../orchestration/core/index.js";
 
@@ -85,7 +86,7 @@ export function assembleSubagents(
    * registry holds its row, and its lineage (who it may read Session memory from) must already name its parent.
    */
   const subagentParents = new Map<string, string>();
-  const subagentRowsUnreadable = new Map<string, string | undefined>();
+  const subagentRowsUnreadable: RuntimeScope["subagentRowsUnreadable"] = new Map();
   const subagentStore = createRegistryStore<StoredSubagent>({ store, kind: "subagents" });
   /**
    * 已经派出去的那几个子运行。**一台 Runtime 一本**——同一个父
@@ -107,6 +108,7 @@ export function assembleSubagents(
         const disarm = armBoundedTimeout(ms, resolve, { keepAlive: true });
         signal?.addEventListener("abort", () => { disarm(); resolve(); }, { once: true });
       }),
+    depthOf: session => subagentLineage.get(session),
     store: subagentStore,
     unknownWriteSessions: () => unknownWriteSessions(effects, sessionTreeEdges),
     // 模型新建的那一种边（下面那张表）：和板上、停写同一份会话树。
@@ -144,8 +146,8 @@ export function assembleSubagents(
   scope.dispatchHold.current = (effect) => {
     const session = effect.proposal.origin?.session;
     const subject = effect.proposal.subject;
-    return session === undefined ? undefined
-      : effectTreePause.pausedNotice(session, { name: subject.what === "tool" ? subject.name : subject.what, kind: effect.proposal.kind });
+    return effectTreePause.pausedNotice(session,
+      { name: subject.what === "tool" ? subject.name : subject.what, kind: effect.proposal.kind }, effect.proposal.origin?.run);
   };
   const originalReconcile = effects.reconcile.bind(effects);
   const originalDispatch = effects.dispatch.bind(effects);
@@ -226,7 +228,7 @@ export function assembleSessionState(
     | "input"
     | "random"
     | "receipt"
-    | "store" | "sessionPacks" | "activePackBindings" | "providedExecutorNames" | "runtime" | "sessionDynamicTools" | "subagentLineage" | "subagentParents" | "runPermissions"
+    | "store" | "sessionPacks" | "activePackBindings" | "runtime" | "sessionDynamicTools" | "subagentLineage" | "subagentParents" | "runPermissions"
     | "runtimeConfig"
   >,
 ): Pick<
@@ -260,7 +262,6 @@ export function assembleSessionState(
         releaseSessionPackBinding({
           released: releasedPack,
           remaining: scope.activePackBindings(),
-          providedExecutorNames: scope.providedExecutorNames,
           characters: scope.runtime.characters,
         });
       }
@@ -319,7 +320,7 @@ export function assembleSessionState(
     },
     arm: armBoundedTimeout,
     // **跨重启还在**是这一册的完成门，所以它落盘，理由同任务图。
-    store: createRegistryStore<StoredTask>({ store, kind: "queued-tasks" }),
+    store: queueStorage(createRegistryStore<StoredTask>({ store, kind: "queued-tasks" })),
   });
   /**
    * 浏览器与桌面控制。**不落盘**：一台开着的浏览器跨不过重启，把它的
@@ -450,7 +451,7 @@ export function assembleDeliveryAndWaits(
   const background = createBackgroundRegistry({
     host: {
       wait: (id) => input.host.waitBackgroundCommand(id),
-      read: (id, cursor) => input.host.readBackgroundOutput({ commandId: id, ...(cursor === undefined ? {} : { cursor }) }),
+      read: (id, cursor, stderrCursor) => input.host.readBackgroundOutput({ commandId: id, ...(stderrCursor === undefined ? {} : { stderrCursor }), ...(cursor === undefined ? {} : { cursor }) }),
       cancel: (id) => input.host.cancelCommand(id),
     },
     now: clockMs,
@@ -475,7 +476,7 @@ export function assembleDeliveryAndWaits(
       if (typeof wait === "string" && typeof generation === "number") await waits.runCheck({ wait, generation, dueAtMs: task.dueAtMs });
     },
     arm: armBoundedTimeout,
-    store: createRegistryStore<StoredTask>({ store, kind: "wait-checks" }),
+    store: queueStorage(createRegistryStore<StoredTask>({ store, kind: "wait-checks" })),
   });
   /** Steps waiting for a group of things — commands, answers, other steps, questions — with their runs over. */
   const waitStore = createRegistryStore<StoredWait>({ store, kind: "waits" });

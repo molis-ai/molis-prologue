@@ -520,7 +520,7 @@ export async function driveAgentRun(
  * 父亲被取消时孩子一起停。**挂在事件上而不是包一层 `cancel`**：取消也可能从别处来。
  */
 export function watchAgentRun(
-  scope: Pick<RuntimeScope, "exporter" | "exportAudit" | "subagentRegistry" | "liveRuns" | "boards" | "ledgerFailures" | "runtime" | "continuations" | "waits" | "pinnedPackBindings" | "activePackBindings" | "providedExecutorNames" | "characters">,
+  scope: Pick<RuntimeScope, "exporter" | "exportAudit" | "subagentRegistry" | "liveRuns" | "boards" | "ledgerFailures" | "runtime" | "continuations" | "waits" | "pinnedPackBindings" | "activePackBindings" | "characters">,
   launch: Pick<
     AgentLaunch,
     | "lineageDepth"
@@ -547,7 +547,6 @@ export function watchAgentRun(
     releaseSessionPackBinding({
       released: launch.installed,
       remaining: scope.activePackBindings(),
-      providedExecutorNames: scope.providedExecutorNames,
       characters: scope.characters,
     });
   };

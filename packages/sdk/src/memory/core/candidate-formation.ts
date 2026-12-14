@@ -1,8 +1,8 @@
 import { createPrologueError, isPrologueError, mintRef, stableStringify } from "../../kernel/core/index.js";
 import { memoryAccessTarget, type MemoryAccess, type MemoryAccessRequest, type MemoryAccessTarget } from "./access.js";
 import { CandidateSources, assertMemorySourceRefs, candidateCreationId, type MemorySourceSnapshot } from "./candidate-sources.js";
-import { snapshotMemoryContent } from "./content.js";
-import { assertCandidateIntent, assertMemoryMeta, freezeMemoryValue, MEMORY_META_LIMITS, type MemoryMutationOptions, type MemoryRecord } from "./memory-record.js";
+import { readMemoryInput, checkMemoryContent } from "./content.js";
+import { assertCandidateIntent, assertMemoryMeta, freezeMemoryValue, type MemoryMutationOptions, type MemoryRecord } from "./memory-record.js";
 import type { MemoryRecords } from "./memory-storage.js";
 import { RecallWindow } from "./recall-reader.js";
 import type { CandidateBox, ProposalResult } from "./candidates.js";
@@ -18,7 +18,7 @@ const errorCode = (error: unknown): string => isPrologueError(error) ? error.cod
 const proposalOperation = (operationId: string, slotId: string): string => stableStringify(["memory-formation", operationId, slotId]);
 
 function normalize(input: MemoryFormationInput, access: MemoryAccess): MemoryFormationInput {
-  const fixed = snapshotMemoryContent(input, access.contentLimits, { signal: true });
+  const fixed = readMemoryInput(input, access.contentLimits, { signal: true });
   plain(fixed, ["operationId", "trigger", "sources", "slots", "signal"]);
   if (!text(fixed.operationId) || !["none", "explicit", "run-end", "session-end", "app-scheduled"].includes(fixed.trigger)) invalid();
   if (fixed.trigger === "none") return fixed;
@@ -57,7 +57,7 @@ function prepareDraft(draft: MemoryExtractionDraft, input: MemoryFormationInput,
   plain(draft, ["slotId", "text", "evidence", "appliesWhen", "suggestedBasis"]);
   const slot = input.slots!.find((one) => one.id === draft.slotId)!;
   if (!text(draft.text) || (access.formationLimits.maxDraftChars !== undefined && draft.text.length > access.formationLimits.maxDraftChars)
-    || !Array.isArray(draft.evidence) || draft.evidence.length === 0 || draft.evidence.length > MEMORY_META_LIMITS.maxEvidence) invalid();
+    || !Array.isArray(draft.evidence) || draft.evidence.length === 0) invalid();
   assertCandidateIntent(draft);
   if (draft.appliesWhen !== undefined) {
     plain(draft.appliesWhen, ["task"]);
@@ -82,7 +82,7 @@ function prepareDraft(draft: MemoryExtractionDraft, input: MemoryFormationInput,
     sources: ordered.map(({ eventId, version }) => ({ eventId, version })),
     ...(slot.replacement === undefined ? {} : { replacement: slot.replacement }),
     ...(draft.suggestedBasis === undefined ? {} : { suggestedBasis: draft.suggestedBasis }) };
-  snapshotMemoryContent(prepared, access.contentLimits);
+  checkMemoryContent(prepared, access.contentLimits);
   return { slotId: slot.id, input: prepared };
 }
 
@@ -101,7 +101,7 @@ function prepareDrafts(value: unknown, input: MemoryFormationInput, materials: r
     if (used.has(declared)) return { slotId: declared, code: "MEMORY_NOT_ACCEPTED" };
     used.add(declared);
     if (access.formationLimits.maxDrafts !== undefined && index >= access.formationLimits.maxDrafts) return { slotId: declared, code: "MEMORY_NOT_ACCEPTED" };
-    try { return prepareDraft(snapshotMemoryContent(draft, access.contentLimits) as MemoryExtractionDraft, input, materials, access); }
+    try { return prepareDraft(draft as MemoryExtractionDraft, input, materials, access); }
     catch (error) { return { slotId: declared, code: errorCode(error) }; }
   });
 }
@@ -180,7 +180,7 @@ export class CandidateFormation {
       const raw = await window.run(() => extractor.extract({ operationId: input.operationId, trigger: input.trigger as Exclude<typeof input.trigger, "none">,
         sources: materials, slots: input.slots!, limits: this.access.formationLimits, signal: window.signal }));
       // Read provider-reported use even when a later draft/content check rejects the batch.
-      const output = snapshotMemoryContent(raw, this.access.contentLimits, { scanSecrets: false });
+      const output = readMemoryInput(raw, this.access.contentLimits, { scanSecrets: false });
       plain(output, ["drafts", "usage"]); usage = extractionUsage(output.usage);
       const drafts = prepareDrafts(output.drafts, input, materials, this.access);
       for (const draft of drafts) if ("code" in draft) items.push({ slotId: draft.slotId, outcome: "rejected", code: draft.code });

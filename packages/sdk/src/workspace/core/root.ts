@@ -399,8 +399,9 @@ function normalize(path: string): string {
 }
 
 export function appWorkspace(owner: WorkspaceOwner): Workspace {
+  const { closeWatches: _closeWatches, ...surface } = owner;
   const view: Workspace = {
-    ...owner,
+    ...surface,
     reader: (ref, ignore, options) => owner.reader(ref, ignore, options?.observe === false ? { observe: false } : undefined),
     observedOn: ref => Object.freeze({ seen: owner.observedOn(ref).seen }),
   };
@@ -408,6 +409,7 @@ export function appWorkspace(owner: WorkspaceOwner): Workspace {
 }
 
 export interface WorkspaceOwner extends Workspace {
+  closeWatches(): Promise<void>;
   observedOn(ref: ExactRef<"authorized-root">): ObservationLog;
   reader(ref: ExactRef<"authorized-root">, ignore: IgnoreRules, options?: {
     readonly observe?: boolean;
@@ -501,7 +503,16 @@ export function createWorkspace(input: {
     return root;
   };
 
+  const watches = new Set<WorkspaceWatch>();
+  let stopped = false;
   return {
+    async closeWatches() {
+      stopped = true;
+      const results = await Promise.allSettled(Array.from(watches, watch => watch.close()));
+      const failed = results.find(result => result.status === "rejected");
+      if (failed) throw failed.reason;
+    },
+
     async authorize({ path, id, posture, copyOf, trusted }): Promise<AuthorizedRoot> {
       // 副本先核血缘和天花板：核不过，Host 那一次授权都不发。
       const lineage = resolveCopy(copyOf, posture);
@@ -559,16 +570,30 @@ export function createWorkspace(input: {
         ...(input.defaultIgnored === undefined ? {} : { ignored: input.defaultIgnored }),
         patterns: entry.root.ignoreLines,
       });
-      return input.host.watchWorkspace({
+      const unavailable = () => createPrologueError("RUNTIME_NOT_READY", "Workspace observation has stopped.");
+      if (stopped) throw unavailable();
+      let active = true;
+      const pending = input.host.watchWorkspace({
         rootRef: ref,
-        onChange: (event) => {
-          // 被忽略的不发。发了的话，一次 `npm install` 会刷出几万条
-          // 事件，而其中没有一条是人真正改的。
-          if (ignore.isVisible(event.path)) {
-            onChange(event);
-          }
+        onChange(event) {
+          if (active && !stopped && ignore.isVisible(event.path)) onChange(event);
         },
       });
+      let closing: Promise<void> | undefined;
+      const watch: WorkspaceWatch = {
+        close() {
+          active = false;
+          return closing ??= pending.then(handle => handle.close(), () => {}).then(
+            () => { watches.delete(watch); },
+            error => { closing = undefined; throw error; },
+          );
+        },
+      };
+      watches.add(watch);
+      try { await pending; }
+      catch (error) { watches.delete(watch); throw error; }
+      if (!active || stopped) { await watch.close(); throw unavailable(); }
+      return watch;
     },
 
     ignoreFor(ref: ExactRef<"authorized-root">): IgnoreRules {

@@ -17,7 +17,7 @@ import {
   type MemoryMeta,
   type MemoryPolicyLimits,
 } from "../src/index.js";
-import { importMemories } from "../src/experimental.js";
+import { exportMemories, importMemories } from "../src/experimental.js";
 import { createNodeHost } from "../src/node.js";
 import { withoutObservations, storeSnapshot } from "./support/node-host.js";
 import { createHash } from "node:crypto";
@@ -594,7 +594,7 @@ describe("memory-append-identity", () => {
       const first = await ready(), request = write(SHORT, "short-op"), entry = await first.runtime.memory.write(request);
       expect(entry.ref.id).toBe("once.user.5.alice.short-op");
       expect((await hostRows(first.runtime).list({ kind: "memories" })).records[0]!.id)
-        .toBe("owner.user-alice.once.user.5.alice.short-op.v1");
+        .toBe("g.owner.user-alice.once.user.5.alice.short-op");
       const edited = await first.runtime.memory.update(entry.ref, { text: "A later correction" }, { expectedVersion: 1, operationId: "edit" });
       const reopened = await ready(first.root);
       expect(await reopened.runtime.memory.write(request)).toEqual(edited);
@@ -815,7 +815,7 @@ describe("memory-edit-replay", () => {
         { ...request, meta: { ...request.meta, kind: "convention" } },
         { ...request, meta: { ...request.meta, namespace: "other" } },
         { ...request, meta: { ...request.meta, approvedBy: { by: "policy" as const, policy: "different-decision", version: 1 } } },
-        { ...request, meta: { ...request.meta, appliesWhen: { goals: ["different-goal"] } } },
+        { ...request, meta: { ...request.meta, appliesWhen: { tags: { milestone: ["different-goal"] } } } },
         { ...request, options: { ...request.options, expectedVersion: 2 } },
       ]) await expect(edit(runtime.memory, method, altered)).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
       await expect(edit(runtime.memory, method === "setMeta" ? "update" : "setMeta", request))
@@ -1059,7 +1059,7 @@ describe("memory-content-gate", () => {
         () => runtime.memoryCandidates.promote(candidate.ref, { policy: SECRET, version: 1 }, condition()),
         () => runtime.memoryCandidates.promote(candidate.ref, { policy: "policy", version: 1 }, condition(), { meta: { source: SECRET } }),
         () => runtime.memoryCandidates.merge(candidate, { ref: entry.ref, expectedVersion: 1,
-          change: { text: "Use bun", meta: { ...entry.meta, appliesWhen: { goals: [SECRET] } } } }, { by: "person" }, condition()),
+          change: { text: "Use bun", meta: { ...entry.meta, appliesWhen: { tags: { milestone: [SECRET] } } } } }, { by: "person" }, condition()),
         () => runtime.memory.remove(candidate.ref, condition(SECRET)),
       ]) await zeroWrite(root, action);
       expect(await runtime.memoryCandidates.get(candidate.ref)).toEqual(candidate);
@@ -1107,7 +1107,9 @@ describe("memory-content-gate", () => {
         { enumerable: true, get() { invoked++; return "close"; } }) as ReturnType<typeof condition>;
       const actions = [
         () => runtime.memory.remove(candidate.ref, closingOptions),
-        () => runtime.memory.remove(candidate.ref, closingOptions),
+        () => runtime.memoryCandidates.reject(candidate, closingOptions),
+        () => runtime.memoryCandidates.merge(candidate, { ref: entry.ref, expectedVersion: 1,
+          change: { text: "safe" } }, { by: "person" }, closingOptions),
         () => runtime.memory.write({ ...clean(), meta: trap }),
         () => runtime.memory.setMeta(entry.ref, hook, condition()),
         () => runtime.memory.update(entry.ref, { text: "safe", meta: trap }, condition()),
@@ -1140,7 +1142,43 @@ describe("memory-content-gate", () => {
       await zeroWrite(root, () => runtime.memory.write({ ...clean(), text: "\ud800".repeat(6000) }));
     });
 
-    it("honors configured content bounds independently of recall budgets and retains the metadata limit", async () => {
+    it("round-trips a single large memory, with no borrowing from a second entry", async () => {
+      const wide = { maxContentChars: 70000 };
+      const from = await ready(wide), into = await ready(wide);
+      const text = "墨".repeat(40000);
+      await from.runtime.memory.write({ ...clean(), text });
+      const bundle = await exportMemories({ store: from.runtime.memory, scopes: [OWNER], ownerMapping: { [OWNER.owner]: OWNER.owner } });
+      expect(bundle.entries).toHaveLength(1);
+      expect((await importMemories({ store: into.runtime.memory, pack: bundle, operationId: "large" })).written).toBe(1);
+      expect((await into.runtime.memory.list(OWNER))[0]?.text).toBe(text);
+      const strict = await ready();
+      await zeroWrite(strict.root, () => importMemories({ store: strict.runtime.memory,
+        pack: { ...bundle, entries: [clean(), ...bundle.entries] }, operationId: "pair" }));
+    });
+    it("uses current quote limits on acceptance and preserves historical reads", async () => {
+      const first = await ready();
+      const candidate = await first.runtime.memoryCandidates.propose({ ...clean(), meta: { evidence: [{ kind: "said", text: "q".repeat(201) }] } },
+        { expectedVersion: 0, operationId: "proposal" });
+      await first.runtime.shutdown();
+      const { runtime } = await ready({ maxEvidenceText: 200 }, first.root);
+      const options = { ...condition("decide"), identity: OWNER };
+      await expect(runtime.memoryCandidates.accept(candidate.ref, options)).rejects.toMatchObject({ code: "MEMORY_META_INVALID" });
+      const entry = await runtime.memoryCandidates.accept(candidate.ref, options, { meta: { ...candidate.meta, evidence: [{ kind: "said", text: "short" }] } });
+      expect(entry.meta.evidence?.[0]?.text).toBe("short");
+      expect((await runtime.memory.history(entry.ref))?.revisions[0]?.meta.evidence?.[0]?.text).toHaveLength(201);
+    });
+
+    it("uses the same content allowance for creation, editing and disabling", async () => {
+      const { runtime } = await ready({ maxContentChars: 600 });
+      const text = "X".repeat(300);
+      const entry = await runtime.memory.write({ ...clean(), text });
+      const changed = await runtime.memory.update(entry.ref, { text }, condition());
+      const stopped = await runtime.memory.disable(entry.ref, "review", { expectedVersion: changed.version, operationId: "stop" });
+      expect(stopped.status).toBe("disabled");
+      expect(stopped.text).toBe(text);
+    });
+
+    it("honors configured content bounds for the entire record without a second metadata cap", async () => {
       const strict = await ready({ maxContentChars: 600, maxContentDepth: 8, maxContentNodes: 50 });
       await strict.runtime.memory.write(clean());
       await zeroWrite(strict.root, () => strict.runtime.memory.write({ ...clean(), text: "a".repeat(601) }));
@@ -1149,10 +1187,15 @@ describe("memory-content-gate", () => {
       const large = await roomy.runtime.memory.write({ ...clean(), text: "a".repeat(40000) });
       expect(large.text.length).toBe(40000);
       await zeroWrite(roomy.root, () => roomy.runtime.memory.write({ ...clean(), text: SECRET }));
+      const evidence = Array.from({ length: 28 }, () => ({ kind: "quote", text: "a".repeat(200), ref: "b".repeat(201) }));
+      const updated = await roomy.runtime.memory.setMeta(large.ref, { ...large.meta, evidence,
+        source: "c".repeat(401) }, condition());
+      expect((await roomy.runtime.memory.get(large.ref))?.meta.evidence).toEqual(evidence);
+      expect(updated.meta.source).toHaveLength(401);
       const before = disk(roomy.root);
-      await expect(roomy.runtime.memory.setMeta(large.ref, { ...large.meta,
-        evidence: Array.from({ length: 6 }, () => ({ kind: "quote", text: "a".repeat(200), ref: "b".repeat(200) })),
-        appliesWhen: { goals: Array(20).fill("c".repeat(200)) } }, condition())).rejects.toMatchObject({ code: "MEMORY_META_INVALID" });
+      await expect(roomy.runtime.memory.setMeta(large.ref, { ...updated.meta,
+        appliesWhen: { tags: { milestone: ["c".repeat(32000)] } } }, { expectedVersion: updated.version, operationId: "merged" }))
+        .rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
       expect(disk(roomy.root)).toEqual(before);
     });
 
@@ -1526,12 +1569,12 @@ describe("memory-state-lifecycle", () => {
       const { runtime, host } = await ready(), entry = await runtime.memory.write(input());
       const commit = host.storage.commit.bind(host.storage); let writes = 0;
       host.storage.commit = async (request) => { writes += 1; return commit(request); };
-      await expect(runtime.memory.disable(entry.ref, "x".repeat(201), condition(entry, "invalid"))).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
+      await expect(runtime.memory.disable(entry.ref, "x".repeat(32769), condition(entry, "invalid"))).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
       expect(writes).toBe(0);
       expect(await runtime.memory.get(entry.ref)).toEqual(entry);
-      const disabled = await runtime.memory.disable(entry.ref, "x".repeat(200), condition(entry, "valid"));
+      const disabled = await runtime.memory.disable(entry.ref, "x".repeat(2001), condition(entry, "valid"));
       expect(Object.isFrozen(disabled.disabled)).toBe(true);
-      expect(disabled.disabled?.reason).toHaveLength(200);
+      expect(disabled.disabled?.reason).toHaveLength(2001);
     });
 
     it.each(["cancel", "revoke"] as const)("rechecks %s after asynchronous Registry preparation and before dispatch", async (failure) => {

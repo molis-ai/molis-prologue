@@ -39,16 +39,11 @@ export type BackgroundEvent =
 /** What the Host already offers for a background command. */
 export interface BackgroundHost {
   wait(commandId: string): Promise<{ readonly exitCode: number | undefined; readonly cancelled: boolean; readonly timedOut: boolean }>;
-  read(commandId: string, cursor?: number): Promise<{
+  read(commandId: string, cursor?: number, stderrCursor?: number): Promise<CommandProgress & {
     readonly stdout: string;
     readonly stderr: string;
-    readonly cursor: number;
-    readonly done: boolean;
     readonly exitCode: number | undefined;
     readonly truncated: boolean;
-    /** Bytes of stderr that slid out of the Host's window before this read; with it a stderr position stays exact. */
-    readonly droppedBytes?: number;
-    readonly stderrDroppedBytes?: number;
   }>;
   cancel(commandId: string): Promise<boolean>;
 }
@@ -92,15 +87,35 @@ export interface BackgroundRowStore {
   put(input: {
     readonly scope: { readonly kind: "global" };
     readonly id: string;
-    readonly version: number;
     readonly shape: number;
     readonly value: StoredBackgroundTask;
   }): Promise<unknown>;
-  list(scope: { readonly kind: "global" }): Promise<readonly { readonly value: StoredBackgroundTask }[]>;
+  list(scope: { readonly kind: "global" }, options?: { readonly onUnreadable: () => void }):
+    Promise<readonly { readonly id?: string; readonly value: StoredBackgroundTask }[]>;
 }
 
 function combine(stdout: string, stderr: string): string {
   return stdout && stderr && !stdout.endsWith("\n") ? stdout + "\n" + stderr : stdout + stderr;
+}
+
+/** Next raw byte offsets and bytes skipped since this reader's requested positions. */
+export interface CommandProgress {
+  readonly cursor: number;
+  readonly stderrCursor: number;
+  readonly done: boolean;
+  readonly droppedBytes?: number;
+  readonly stderrDroppedBytes?: number;
+}
+
+export type CommandObservation = CommandProgress & { readonly text: string; readonly matched?: string };
+
+export function commandProgress(read: CommandProgress): CommandProgress {
+  const { cursor, stderrCursor, done, droppedBytes = 0, stderrDroppedBytes = 0 } = read;
+  return { cursor, stderrCursor, done, droppedBytes, stderrDroppedBytes };
+}
+
+export function describeCommandProgress(read: CommandProgress): string {
+  return `cursor ${read.cursor} stderrCursor ${read.stderrCursor} droppedBytes ${read.droppedBytes ?? 0} stderrDroppedBytes ${read.stderrDroppedBytes ?? 0} done ${read.done}`;
 }
 
 /** What one or more commands did while an agent waited on them. */
@@ -108,7 +123,7 @@ export interface BackgroundWaitOutcome {
   readonly changed: readonly {
     readonly task: BackgroundTask;
     /** New output since the cursor it was waited from (bounded), when waiting for output. */
-    readonly output?: { readonly text: string; readonly cursor: number; readonly matched?: string; readonly errCursor?: number };
+    readonly output?: CommandObservation;
   }[];
   readonly timedOut: boolean;
   /** The wait itself was stopped (the run was stopped or paused). */
@@ -145,25 +160,24 @@ export interface BackgroundRegistry {
     readonly ids: readonly string[];
     readonly until: "exit" | "output";
     readonly match?: RegExp;
-    /**
-     * Where to look for new output from, per command, or for all; the start when not given. stderr has no cursor of its own
-     * from the Host: given a stdout cursor, stderr counts from the moment of the call (what it held before is old); without
-     * one, from the start too.
-     */
+    /** Positions for one or all commands. With only stdout supplied, anchor stderr on the first look. */
+    readonly maxWaitOutputChars?: number;
+    readonly stderrCursors?: Readonly<Record<string, number>>;
+    readonly stderrCursor?: number;
     readonly cursors?: Readonly<Record<string, number>>;
     readonly cursor?: number;
     readonly timeoutMs: number;
     readonly signal?: AbortSignal;
   }): Promise<BackgroundWaitOutcome>;
   /**
-   * New output of a command since `cursor` (stdout) and `errCursor` (a stderr position an earlier look handed back; the start
-   * when not given), whether it matches, for whoever checks without waiting. `errCursor` comes back for the next look.
+   * New output of a command since `cursor` (stdout) and `stderrCursor` (a stderr position an earlier look handed back; the start
+   * when not given), whether it matches, for whoever checks without waiting. `stderrCursor` comes back for the next look.
    */
-  peek(id: string, cursor: number, match?: RegExp, errCursor?: number, signal?: AbortSignal): Promise<{ readonly text: string; readonly cursor: number; readonly matched?: string; readonly errCursor?: number } | undefined>;
+  peek(id: string, cursor: number, match?: RegExp, stderrCursor?: number, signal?: AbortSignal): Promise<CommandObservation | undefined>;
   stop(id: string): Promise<boolean>;
   subscribe(listener: (event: BackgroundEvent) => void): () => void;
   /** Commands recorded as running by a process that is gone are cut off; how they ended is not known. */
-  hydrate(nowMs: number): Promise<void>;
+  hydrate(nowMs: number, onUnreadable?: () => void): Promise<void>;
   /**
    * The Runtime is closing: commands still running are cut off (recorded as interrupted), and their ids are handed
    * back so the Host can stop them; whatever they do after this is not an ending.
@@ -184,7 +198,6 @@ export function createBackgroundRegistry(input: {
 }): BackgroundRegistry {
   const maxPerSession = atLeastOne(input.limits?.maxPerSession, DEFAULT_BACKGROUND_LIMITS.maxPerSession);
   const maxOutputChars = atLeastOne(input.limits?.maxWaitOutputChars, DEFAULT_WAIT_OUTPUT_CHARS);
-  const encoder = new TextEncoder(), decoder = new TextDecoder();
   const held = new Map<string, BackgroundTask>();
   const unread = new Map<string, Map<string, BackgroundTask>>();
   const occupied = new Map<string, number>();
@@ -222,7 +235,7 @@ export function createBackgroundRegistry(input: {
     if (store === undefined) return;
     const batch = currentBatch;
     const id = task.id;
-    const op = writeTail.then(() => store.put({ scope, id, version: 1, shape: 1, value: { ...task } })).then(
+    const op = writeTail.then(() => store.put({ scope, id, shape: 1, value: { ...task } })).then(
       () => undefined,
       (error: unknown) => {
         if (!batch.failed) {
@@ -258,23 +271,17 @@ export function createBackgroundRegistry(input: {
     keep(ended);
     announce({ type: "ended", task: ended });
   };
-  /**
-   * stdout from its cursor, and stderr after `errFrom`: a position in bytes from the start of the command's stderr, counted
-   * across what slid out of the Host's window, so it does not drift when the window moves. Hands back where stderr ends.
-   */
-  const newText = (read: { stdout: string; stderr: string; stderrDroppedBytes?: number }, errFrom: number) => {
-    const bytes = encoder.encode(read.stderr);
-    const dropped = read.stderrDroppedBytes ?? 0;
-    const err = decoder.decode(bytes.subarray(Math.min(bytes.length, Math.max(0, errFrom - dropped))));
-    return { text: combine(read.stdout, err), err, errCursor: dropped + bytes.length };
+  const bounded = (text: string, limit = maxOutputChars): string => {
+    if (text.length <= limit) return text;
+    const start = text.length - limit;
+    return "…" + text.slice(start + (/[\udc00-\udfff]/.test(text[start]!) ? 1 : 0));
   };
-  const bounded = (text: string): string => text.length > maxOutputChars ? `…${text.slice(-maxOutputChars)}` : text;
-  const matchIn = async (text: string, match: RegExp | undefined, signal: AbortSignal): Promise<string | undefined> => {
+  const matchIn = async (text: string, match: RegExp | undefined, signal: AbortSignal, limit = maxOutputChars): Promise<string | undefined> => {
     if (!text) return undefined;
     if (!match) return "";
     const scan = input.patterns.open([match.source], signal, match.flags);
     try {
-      const [first] = await scan.match(text, 1, maxOutputChars, true);
+      const [first] = await scan.match(text, 1, Math.min(limit, text.length), true);
       return first?.text;
     } finally {
       await scan.close();
@@ -341,6 +348,7 @@ export function createBackgroundRegistry(input: {
 
     async wait(submitted) {
       const { signal, ...data } = submitted;
+      const limit = atLeastOne(data.maxWaitOutputChars, maxOutputChars);
       const request = { ...structuredClone(data), signal };
       if (request.ids.length < 1) throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Name at least one background command to wait on.");
       if (request.match !== undefined && !(request.match instanceof RegExp)) {
@@ -399,37 +407,37 @@ export function createBackgroundRegistry(input: {
         function observe(id: string): () => void {
           const from = request.cursors?.[id] ?? request.cursor;
           let cursor = from ?? 0;
-          let errCursor = 0;
-          let markStderr = from !== undefined;
+          let stderrCursor = request.stderrCursors?.[id] ?? request.stderrCursor ?? (from === undefined ? 0 : Number.MAX_SAFE_INTEGER);
           let busy = false;
+          let droppedBytes = 0, stderrDroppedBytes = 0;
           let stdoutTail = "", stderrTail = "";
           async function poll(): Promise<void> {
             while (!settled) {
               const wasRunning = held.get(id)!.state === "running";
               let read: Awaited<ReturnType<BackgroundHost["read"]>> | undefined;
-              try { read = await scanInput(input.host.read(id, cursor), active); }
+              try { read = await scanInput(input.host.read(id, cursor, stderrCursor), active); }
               catch { checkScan(active); } // A command that is still running can be checked again.
               if (settled) return;
               if (read) {
-                // With an explicit stdout cursor only, the first read pins the start of stderr.
-                const fresh = newText(read, markStderr ? Number.MAX_SAFE_INTEGER : errCursor);
-                markStderr = false;
-                let text = fresh.text;
+                droppedBytes += read.droppedBytes ?? 0;
+                stderrDroppedBytes += read.stderrDroppedBytes ?? 0;
+                const fresh = combine(read.stdout, read.stderr);
+                let text = fresh;
                 if (request.match && text) {
                   if (read.droppedBytes) stdoutTail = "";
-                  if ((read.stderrDroppedBytes ?? 0) > errCursor) stderrTail = "";
+                  if (read.stderrDroppedBytes) stderrTail = "";
                   const out = read.stdout ? stdoutTail + read.stdout : "";
-                  const err = fresh.err ? stderrTail + fresh.err : "";
+                  const err = read.stderr ? stderrTail + read.stderr : "";
                   if (out) stdoutTail = out.slice(out.lastIndexOf("\n") + 1);
                   if (err) stderrTail = err.slice(err.lastIndexOf("\n") + 1);
                   text = combine(out, err);
                 }
                 cursor = read.cursor;
-                errCursor = fresh.errCursor;
-                const matched = await matchIn(text, request.match, active);
+                stderrCursor = read.stderrCursor;
+                const matched = await matchIn(text, request.match, active, limit);
                 if (settled) return;
                 if (matched !== undefined) {
-                  const output = { text: bounded(fresh.text), cursor, errCursor, ...(request.match === undefined ? {} : { matched }) };
+                  const output = { text: bounded(fresh, limit), cursor, stderrCursor, done: read.done, droppedBytes, stderrDroppedBytes, ...(request.match === undefined ? {} : { matched }) };
                   finish({ changed: [{ task: held.get(id)!, output }], timedOut: false, interrupted: false });
                   return;
                 }
@@ -437,7 +445,7 @@ export function createBackgroundRegistry(input: {
               const task = held.get(id)!;
               if (task.state !== "running") {
                 if (wasRunning && !read?.done) continue;
-                finish({ changed: [{ task }], timedOut: false, interrupted: false });
+                finish({ changed: [{ task, ...(read && { output: { cursor, stderrCursor, done: read.done, droppedBytes, stderrDroppedBytes, text: bounded(combine(read.stdout, read.stderr), limit) } }) }], timedOut: false, interrupted: false });
               } else {
                 busy = false;
                 arm(BACKGROUND_OUTPUT_POLL_MS, look);
@@ -474,7 +482,7 @@ export function createBackgroundRegistry(input: {
       });
     },
 
-    async peek(id, cursor, match, errCursor, signal) {
+    async peek(id, cursor, match, stderrCursor, signal) {
       if (match !== undefined && !(match instanceof RegExp)) {
         throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Expected a regular expression.");
       }
@@ -482,10 +490,10 @@ export function createBackgroundRegistry(input: {
       checkScan(active);
       if (!held.has(id)) return undefined;
       let read;
-      try { read = await scanInput(input.host.read(id, cursor), active); } catch { checkScan(active); return undefined; }
-      const fresh = newText(read, errCursor ?? 0);
-      const matched = await matchIn(fresh.text, match, active);
-      return { text: bounded(fresh.text), cursor: read.cursor, errCursor: fresh.errCursor, ...(matched === undefined ? {} : { matched }) };
+      try { read = await scanInput(input.host.read(id, cursor, stderrCursor), active); } catch { checkScan(active); return undefined; }
+      const text = combine(read.stdout, read.stderr);
+      const matched = await matchIn(text, match, active);
+      return { text: bounded(text), ...commandProgress(read), ...(matched === undefined ? {} : { matched }) };
     },
 
     async stop(id) {
@@ -500,10 +508,17 @@ export function createBackgroundRegistry(input: {
       return () => { listeners.delete(listener); };
     },
 
-    async hydrate(nowMs) {
+    async hydrate(nowMs, onUnreadable) {
       if (input.store === undefined) return;
-      for (const row of await input.store.list(scope)) {
+      for (const row of await input.store.list(scope, { onUnreadable: () => onUnreadable?.() })) {
         const value = row.value;
+        if (!value || typeof value.id !== "string" || (row.id !== undefined && row.id !== value.id) ||
+            value.session?.kind !== "session" || typeof value.session.id !== "string" ||
+            (value.run !== undefined && (value.run?.kind !== "run" || typeof value.run.id !== "string")) ||
+            !["running", "succeeded", "failed", "stopped", "interrupted"].includes(value.state)) {
+          onUnreadable?.();
+          continue;
+        }
         // The process that ran it went with the one that recorded it running.
         const task: BackgroundTask = Object.freeze({ ...value, session: Object.freeze({ ...value.session }),
           ...(value.run ? { run: Object.freeze({ ...value.run }) } : {}),

@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   createRuntime,
-  DEFAULT_BOARD_LIMITS,
   type ExactRef,
   type ModelEvent,
   type PolicyRule,
@@ -71,7 +70,7 @@ interface Bench {
  * @param rules 这台 Runtime 的规则。默认放行工具那一类；给空数组就是
  * **一条规则都没有**，于是每一次调用都撞默认拒绝。
  */
-async function bench(rules: readonly PolicyRule[] = [ALLOW_TOOLS]): Promise<Bench> {
+async function bench(rules: readonly PolicyRule[] = [ALLOW_TOOLS], maxReportChars?: number): Promise<Bench> {
   const turns: { readonly frames: readonly string[] }[] = [];
   const host = createMemoryHost({
     network: { model: true },
@@ -79,6 +78,7 @@ async function bench(rules: readonly PolicyRule[] = [ALLOW_TOOLS]): Promise<Benc
     script: { turns },
   });
   const runtime = await createRuntime({
+    ...(maxReportChars && { config: { orchestration: { board: { maxReportChars } } } }),
     app: APP,
     host,
     network: { model: true },
@@ -546,7 +546,7 @@ describe("模型手上那块任务图", () => {
   });
 
   it("**一条进展超长截断、以 … 收尾**，进展和顺带的状态照样落下", async () => {
-    const it_ = await bench();
+    const it_ = await bench(undefined, 4000);
     const shared = await blank(it_.runtime);
     it_.stage([
       call("c1", "board-plan", { board: shared, nodes: twoSteps("worker") }),
@@ -554,7 +554,7 @@ describe("模型手上那块任务图", () => {
     ]);
     const board = boardIdIn((await it_.run(it_.characters.planner)).join("\n"));
     it_.stage([
-      call("c2", "board-report", { board, version: PLANNED + 2, node: "read", note: "x".repeat(DEFAULT_BOARD_LIMITS.maxReportChars + 1), state: "blocked" }),
+      call("c2", "board-report", { board, version: PLANNED + 2, node: "read", note: "x".repeat(4000 + 1), state: "blocked" }),
       say("tried"),
     ]);
     const said = (await it_.run(it_.characters.worker, await it_.on(board, "read"))).join("\n");
@@ -562,7 +562,7 @@ describe("模型手上那块任务图", () => {
     const held = it_.runtime.boards.get(mintRef("task-board", board));
     const read = held.nodes.find((node) => node.id === "read");
     expect(read?.state).toBe("blocked");
-    expect(read?.reports.at(-1)?.note).toHaveLength(DEFAULT_BOARD_LIMITS.maxReportChars);
+    expect(read?.reports.at(-1)?.note).toHaveLength(4000);
     expect(read?.reports.at(-1)?.note.endsWith("…")).toBe(true);
     await it_.runtime.shutdown();
   });

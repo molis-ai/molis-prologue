@@ -1,5 +1,5 @@
 import { createPrologueError,fingerprintText,validateExactRef,type ExactRef } from "../../kernel/core/index.js";
-import { memoryAccessTarget,type MemoryAccess,type MemoryAccessTarget } from "./access.js";
+import { memoryAccessTarget,type MemoryAccess,type MemoryAccessTarget,type MemoryGrant } from "./access.js";
 import {
 type MemoryRecord,
 type MemoryHistory,
@@ -7,7 +7,7 @@ type MemoryScope,checkMemoryCancellation,freezeMemoryValue,historyFromHeld
 } from "./memory-record.js";
 import { MemoryRecords, type Held } from "./memory-storage.js";
 import type { MemoryContextItem,MemoryHistoryOptions,MemoryListScopesInput,MemoryReadOptions,RecallQuery,ScopePreview } from "./memory.js";
-import { memoryDataFields, snapshotMemoryContent } from "./content.js";
+import { readMemoryInput } from "./content.js";
 import type { MemoryReadMode } from "./policy.js";
 import { MemoryRecall, type MemoryContextSelection } from "./memory-recall.js";
 
@@ -24,7 +24,7 @@ export interface MemoryReadSnapshot {
 export async function readReferences(records: MemoryRecords, access: MemoryAccess, refs: readonly ExactRef<"memory">[],
   options: MemoryHistoryOptions & MemoryReadOptions, purpose: "formal" | "management") {
   const formal = purpose === "formal";
-  const fixed = snapshotMemoryContent(memoryDataFields(options, formal ? 4 : 3), access.contentLimits, { signal: true });
+  const fixed = readMemoryInput(options, access.contentLimits, { signal: true });
   const { scope, owner, signal, readMode = "task" } = fixed;
   if (Object.keys(fixed).some(key => !["scope", "owner", "signal"].includes(key) && !(formal && key === "readMode"))
     || !["task", "explicit", "resident"].includes(readMode)
@@ -36,7 +36,7 @@ export async function readReferences(records: MemoryRecords, access: MemoryAcces
   checkMemoryCancellation(signal);
   const requested = new Map<string, ExactRef<"memory">>();
   for (const value of refs) {
-    const ref = validateExactRef(snapshotMemoryContent(value, access.contentLimits), "memory");
+    const ref = validateExactRef(readMemoryInput(value, access.contentLimits), "memory");
     if (ref.revision !== 1) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory read needs its canonical reference.");
     requested.set(ref.id, ref);
   }
@@ -86,7 +86,7 @@ export class MemoryReads {
     await this.access.check({ action: "manage-read", target: memoryAccessTarget(found.entry) }, grant);
     current();
     this.records.assertCurrent([{ id: found.entry.ref.id, version: found.entry.version }]);
-    return historyFromHeld(found, { contentLimits: this.access.contentLimits, ...(this.access.maxEvidenceText === undefined ? {} : { maxEvidenceText: this.access.maxEvidenceText }) });
+    return historyFromHeld(found);
   }
 
   /** Internal Run use: one current grant decision for every carried read intent. */
@@ -157,20 +157,27 @@ export class MemoryReads {
 
   /** One App decision for the scopes, then each stored entry once; SDK rules drop a refused entry alone. */
   private async readScopes(scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[], readMode: MemoryReadMode,
-    signal?: AbortSignal, onBehalfOfWrite = false, withCandidates = false): Promise<readonly MemoryRecord[]> {
-    const grant = await this.access.authorize({ operation: this.access.readAction, scopes });
+    signal?: AbortSignal, onBehalfOfWrite = false, withCandidates = false, given?: MemoryGrant): Promise<readonly MemoryRecord[]> {
+    const grant = given ?? await this.access.authorize({ operation: this.access.readAction, scopes });
     checkMemoryCancellation(signal);
     const entries: MemoryRecord[] = [];
     const live = withCandidates ? (entry: MemoryRecord) => !entry.tombstoned : isFormal;
     for (const scope of scopes) {
       const batches = await this.records.captureList(scope);
-      if (batches !== undefined) entries.push(...batches.flatMap((batch) => [...batch.held.values()].map((one) => one.entry).filter(live)));
-      else { await this.records.hydrate([scope]); entries.push(...this.records.recordsFor(scope.scope, scope.owner).filter(live)); }
+      if (batches !== undefined) {
+        for (const batch of batches) for (const { entry } of batch.held.values()) if (live(entry)) entries.push(entry);
+      }
+      else {
+        await this.records.hydrate([scope]);
+        for (const entry of this.records.recordsFor(scope.scope, scope.owner)) if (live(entry)) entries.push(entry);
+      }
       checkMemoryCancellation(signal);
     }
     const allowed = await this.access.checkEach(entries.map((entry) => ({ ...this.request(entry, readMode), ...(onBehalfOfWrite ? { onBehalfOfWrite } : {}) })), grant);
     checkMemoryCancellation(signal);
-    return Object.freeze(entries.filter((_, at) => allowed[at] !== undefined));
+    const selected = entries.filter((_, at) => allowed[at] !== undefined);
+    this.records.assertCurrent(selected.map(entry => ({ id: entry.ref.id, version: entry.version })));
+    return Object.freeze(selected);
   }
 
   async list(query: { readonly scope: MemoryScope; readonly owner: string } & MemoryReadOptions): Promise<readonly MemoryRecord[]> {
@@ -181,7 +188,7 @@ export class MemoryReads {
 
   async listScopes(query: MemoryListScopesInput): Promise<readonly MemoryRecord[]> {
     this.access.assertAvailable();
-    const fixed = snapshotMemoryContent(memoryDataFields(query, this.access.contentLimits.maxContentNodes), this.access.contentLimits, { signal: true, scanSecrets: false }) as {
+    const fixed = readMemoryInput(query, this.access.contentLimits, { signal: true, scanSecrets: false }) as {
       readonly scopes?: unknown; readonly signal?: AbortSignal; readonly readMode?: MemoryReadMode;
     } & Readonly<Record<string, unknown>>;
     const { signal, readMode = "task" } = fixed;
@@ -202,11 +209,11 @@ export class MemoryReads {
     return this.readScopes(scopes, readMode, signal);
   }
 
-  async previewScope({ scope, owner }: { readonly scope: MemoryScope; readonly owner: string }): Promise<ScopePreview> {
+  async previewScope({ scope, owner }: { readonly scope: MemoryScope; readonly owner: string }, grant?: MemoryGrant, signal?: AbortSignal): Promise<ScopePreview> {
     this.access.assertManagement();
     // A deletion preview is the first step of a scope removal: read restrictions never hide what it will remove, and it
     // covers pending candidates too, so clearing a scope leaves nothing behind.
-    const entries = await this.readScopes([{ scope, owner }], "task", undefined, true, true);
+    const entries = await this.readScopes([{ scope, owner }], "task", signal, true, true, grant);
     /*
      * 指纹认的是**这一刻范围里有哪几条**。
      *

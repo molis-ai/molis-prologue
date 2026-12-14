@@ -123,7 +123,7 @@ describe("R2 #1: command conditions & wait observations", () => {
     const stored: StoredWait = {
       id: waitId,
       session: mintRef("session", "s1"),
-      scope: { board: "b1", node: "n1", generation: 1 },
+      scope: { kind: "board-step" as const, board: "b1", node: "n1", generation: 1 },
       on: [{ kind: "command", task: "cmd-1", until: "output", match: "(unclosed" }],
       mode: "all",
       until: "success",
@@ -161,7 +161,7 @@ describe("R2 #1: command conditions & wait observations", () => {
           startedAtMs: 1_000,
           truncated: false,
         }),
-        commandOutput: async () => ({ text: "should never be called", cursor: 10, matched: "should never be called" }),
+        commandOutput: async () => ({ text: "should never be called", cursor: 10, stderrCursor: 0, done: false, matched: "should never be called" }),
         envelope: () => undefined,
         replyTo: () => undefined,
         node: () => undefined,
@@ -481,7 +481,7 @@ describe("R2 #4: waits backoff/permanent-conflict, continueEarly cancelStep, blo
           session: mintRef("session", "s1"),
           reason: "wait for child",
           arrangement: {
-            scope: { board: state.ref.id, node: "parent", generation: parentGen },
+            scope: { kind: "board-step" as const, board: state.ref.id, node: "parent", generation: parentGen },
             on: [{ kind: "node", board: state.ref.id, node: "child" }],
             mode: "all",
             until: "success",
@@ -567,7 +567,7 @@ describe("R2 #4: waits backoff/permanent-conflict, continueEarly cancelStep, blo
         by: "app",
         reason: "wait on step-b",
         arrangement: {
-          scope: { board: boardState.ref.id, node: "step-a", generation: stepAGen },
+          scope: { kind: "board-step" as const, board: boardState.ref.id, node: "step-a", generation: stepAGen },
           on: [{ kind: "node", board: boardState.ref.id, node: "step-b" }],
           mode: "all",
           until: "success",
@@ -759,28 +759,21 @@ describe("R2 #6 & #12: audit exporter drain, monotonic bounded ledgerFailures, a
 
 describe("R2 #7: scenario-pack in-flight create, live run pinning, and failed same-id rebind rollback", () => {
   it("protects in-flight sessions.create, preserves live run pack characters across rebind, and restores previous character on failed rebind", async () => {
-    const packTools: NonNullable<ScenarioPack["tools"]> = [
-      {
-        registration: {
+    const registration = {
           name: "acme.tool",
           description: "tool",
           parameters: { type: "object", properties: {}, required: [] },
           effectKind: "read",
           timeoutMs: 1_000,
           idempotent: true,
-        },
-        executor: "acme.exec",
-      },
-    ];
+        } as const;
     const packV1: ScenarioPack = {
       id: "acme.r2",
       roster: [{ role: "worker", skills: [], writes: false }],
-      tools: packTools,
     };
     const packV2SameId: ScenarioPack = {
       id: "acme.r2",
       roster: [{ role: "worker", skills: [], writes: true }],
-      tools: packTools,
     };
     const otherPack: ScenarioPack = {
       id: "acme.other",
@@ -835,10 +828,10 @@ describe("R2 #7: scenario-pack in-flight create, live run pinning, and failed sa
       network: { model: true },
     });
     try {
-      const s1 = await runtime.sessions.create({ pack: packV1, executors: { "acme.exec": async () => "1" } });
+      const s1 = await runtime.sessions.create({ pack: packV1, tools: [{ registration, run: async () => "1" }] });
       const workerRef = runtime.sessions.rosterOf(s1.ref)!.byRole.get("worker")!;
       createHeld = true;
-      const creatingS2 = runtime.sessions.create({ pack: packV1, executors: { "acme.exec": async () => "2" } });
+      const creatingS2 = runtime.sessions.create({ pack: packV1, tools: [{ registration, run: async () => "2" }] });
       await Promise.resolve();
       await runtime.sessions.purge(await s1.previewPurge());
       expect(runtime.characters.resolve(workerRef).ref).toEqual(workerRef);
@@ -848,7 +841,7 @@ describe("R2 #7: scenario-pack in-flight create, live run pinning, and failed sa
       expect(runtime.characters.resolve(workerRef).input.role).toContain("reads only");
       const s3 = await runtime.sessions.create({ pack: otherPack });
       failNextSessionCommit = true;
-      await expect(runtime.sessions.open(s3.ref, { pack: packV2SameId, executors: { "acme.exec": async () => "v2" } })).rejects.toThrow();
+      await expect(runtime.sessions.open(s3.ref, { pack: packV2SameId, tools: [{ registration, run: async () => "v2" }] })).rejects.toThrow();
       // Failed same-pack-id bind on s3 must restore s2's previous packV1 character definition ("reads only"), not leave packV2SameId ("may change files")!
       expect(runtime.characters.resolve(workerRef).input.role).toContain("reads only");
 
@@ -890,6 +883,7 @@ describe("R2 #8: MCP stdio per-request elicitation isolation and clock error res
     const sentFrames: unknown[] = [];
     let buffered = "";
     let cursor = 0;
+    let sessionClosed = false;
 
     const pushRead = (out: Partial<BackgroundOutput>): void => {
       const stdout = out.stdout ?? "";
@@ -898,7 +892,7 @@ describe("R2 #8: MCP stdio per-request elicitation isolation and clock error res
         const payload = buffered + stdout;
         buffered = "";
         cursor += payload.length;
-        waiter({ stdout: payload, stderr: "", cursor, done: out.done ?? false, exitCode: out.exitCode, truncated: false });
+        waiter({ stdout: payload, stderr: "", stderrCursor: 0, cursor, done: out.done ?? false, exitCode: out.exitCode, truncated: false });
       } else {
         buffered += stdout;
       }
@@ -919,17 +913,19 @@ describe("R2 #8: MCP stdio per-request elicitation isolation and clock error res
         }
       },
       async readInteractive() {
+        if (sessionClosed) return Promise.resolve({ stdout: "", stderr: "", cursor, stderrCursor: 0, done: true, exitCode: 0, truncated: false });
         if (buffered.length > 0) {
           const chunk = buffered;
           buffered = "";
           cursor += chunk.length;
-          return { stdout: chunk, stderr: "", cursor, done: false, exitCode: undefined, truncated: false };
+          return { stdout: chunk, stderr: "", stderrCursor: 0, cursor, done: false, exitCode: undefined, truncated: false };
         }
         return new Promise<BackgroundOutput>((resolve) => pendingReads.push(resolve));
       },
       async closeInteractive() {
+        sessionClosed = true;
         while (pendingReads.length > 0) {
-          pendingReads.shift()!({ stdout: "", stderr: "", cursor, done: true, exitCode: 0, truncated: false });
+          pendingReads.shift()!({ stdout: "", stderr: "", stderrCursor: 0, cursor, done: true, exitCode: 0, truncated: false });
         }
       },
     };
@@ -1240,8 +1236,8 @@ describe("R2 Cross-module A (#34 #4) & B (#35 #3)", () => {
         preset: "typed-function",
         network: { model: true },
       });
-      const cA = first.functions.register({ id: "contract-a", version: 1, label: "Contract A" });
-      const cB = first.functions.register({ id: "contract-b", version: 1, label: "Contract B" });
+      const cA = first.functions.register({ id: "contract-a", label: "Contract A" });
+      const cB = first.functions.register({ id: "contract-b", label: "Contract B" });
       first.functions.attach(cA.ref, passThrough);
       first.functions.attach(cB.ref, passThrough);
       const cred = (await first.credentials.write({ label: "k", secret: { plaintext: SECRET_BYTES } })).ref;
@@ -1272,8 +1268,8 @@ describe("R2 Cross-module A (#34 #4) & B (#35 #3)", () => {
         network: { model: true },
       });
       try {
-        const sA = second.functions.register({ id: "contract-a", version: 1, label: "Contract A" });
-        const sB = second.functions.register({ id: "contract-b", version: 1, label: "Contract B" });
+        const sA = second.functions.register({ id: "contract-a", label: "Contract A" });
+        const sB = second.functions.register({ id: "contract-b", label: "Contract B" });
         second.functions.attach(sA.ref, passThrough);
         second.functions.attach(sB.ref, passThrough);
         const rA = await second.runFunction({ contractRef: cA.ref, idempotencyKey: "same-key", input: { q: "1" }, credentialRef: cred, ...wire });

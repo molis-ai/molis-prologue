@@ -1,9 +1,11 @@
 import type { ObservationSource } from "../../resource/core/index.js";
 import {
+  awaitWhileActive,
   createPrologueError,
   errorFromUnknown,
   isPrologueError,
   sniffMediaType,
+  stableStringify,
   type ClockReading,
   type ExactRef,
 } from "../../kernel/core/index.js";
@@ -30,7 +32,7 @@ import {
 import { captureHookObserver, type HookBus } from "../../hooks/core/index.js";
 import type { ResourceStore } from "../../resource/core/index.js";
 import { validateDynamicToolRegistrations, type FrozenToolCatalog, type ToolCatalogLimits, type ToolRegistration } from "./catalog.js";
-import { WORKSPACE_TOOL_NAMES, type SystemToolAvailability } from "./system.js";
+import { QUICK_SYSTEM_TOOLS, WORKSPACE_TOOL_NAMES, type SystemToolAvailability } from "./system.js";
 import { concurrencySegments, runsConcurrently, toolPoolWidth } from "./concurrency.js";
 import { clipHeadTail } from "./head-tail.js";
 
@@ -117,9 +119,7 @@ export interface ToolCallRequest {
   /**
    * 幂等钥匙。**非幂等工具（`idempotent` 不为 `true`）认它**；不给就按这次工具调用的编号认。
    *
-   * 同一把钥匙再来一次，回的是**原回执**——不重跑，也不报
-   * 「已经派出过了」。那句报错是给「同一笔被重试」用的，不是给
-   * 「调用方明说这是同一次」用的。
+   * 相同内容不重跑，实际内容改变则报告 RUNTIME_IDEMPOTENCY_CONFLICT。
    */
   readonly idempotencyKey?: string;
 }
@@ -265,13 +265,13 @@ export interface ToolRunner {
 
 /**
  * Ephemeral Session- or Run-scoped tool binding. Lives only on the Session or Run that declares it — never
- * pollutes the process-global `ToolCatalog` or `PackRegistry` — and runs through the exact same `ToolInvoker`,
+ * pollutes the process-global `ToolCatalog` — and runs through the exact same `ToolInvoker`,
  * `HookBus`, and `EffectChain` cage.
  */
 export interface DynamicTool {
   readonly registration: ToolRegistration;
   readonly run: ToolRunner;
-  /** Optional per-turn JSON Schema branches for declared properties (same contract as `PackParameterBranches`). */
+  /** Optional per-turn JSON Schema branches for declared properties. */
   readonly parameterBranches?: () => Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>> | undefined;
 }
 
@@ -391,8 +391,10 @@ function restrictionAfterHooks(floor: PolicyDecision, hooked: PolicyOutcome): Po
   return hooked === floor.outcome ? tightening(floor) : hooked;
 }
 
-/** One storage segment, short enough to sit after the parent run's key. */
-const IDEMPOTENCY_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/;
+function snapshotCall(request: ToolCallRequest): ToolCallRequest {
+  try { return { ...request, args: structuredClone(request.args) }; }
+  catch { throw createPrologueError("TOOL_ARGUMENTS_INVALID", "The tool arguments could not be copied."); }
+}
 
 /**
  * A system tool that works in this run's workspace and does not declare `workspace` refuses a call that names one:
@@ -440,6 +442,8 @@ export function createToolInvoker(input: {
    * 所以它是配置，不是模块里的一个写死的数。
    */
   readonly observation: ObservationLimits;
+  readonly maxTimeoutMs?: number;
+  readonly quickTimeoutMs?: number;
   readonly maxImageBytes?: number;
   /**
    * 每次调用的一次性号。**没有钥匙的非幂等调用靠它区分两次调用。**
@@ -497,8 +501,9 @@ export function createToolInvoker(input: {
     const useCatalog =
       catalogEntry !== undefined &&
       (systemReg === undefined || isStrictlyTighterEffect(catalogEntry.effectKind, systemReg.effectKind));
-    const registration = useCatalog ? catalogEntry : systemReg;
-    return registration === undefined ? undefined : { registration, isSystem: !useCatalog };
+    const entry = useCatalog ? catalogEntry : systemReg;
+    if (!entry) return undefined;
+    return { registration: entry, isSystem: !useCatalog };
   };
 
   const resolve = (request: ToolCallRequest): { registration: ToolRegistration; isSystem: boolean } => {
@@ -522,7 +527,13 @@ export function createToolInvoker(input: {
       }
       throw createPrologueError("TOOL_UNKNOWN", `There is no tool named "${request.name}".`);
     }
-    return found;
+    // Observation bindings keep the original catalog identity. Only the call carries its effective deadline.
+    const { registration, isSystem } = found;
+    const ceiling = isSystem && QUICK_SYSTEM_TOOLS.has(registration.name)
+      ? input.quickTimeoutMs ?? input.maxTimeoutMs : input.maxTimeoutMs;
+    return ceiling !== undefined && registration.timeoutMs > ceiling
+      ? { registration: { ...registration, timeoutMs: ceiling }, isSystem }
+      : found;
   };
 
   /** Strip what a closed schema does not declare, then check what it does. Returns the arguments the executor gets. */
@@ -536,18 +547,6 @@ export function createToolInvoker(input: {
           `The "${registration.name}" tool requires "${name}".`,
         );
       }
-    }
-    /*
-     * **幂等键会成为存储地址的一段。** 不合法的键若放过去，要等到落盘才被拒——那时人已经批准了这次
-     * 调用，得到的却是一次失败。在进审查之前就拒，模型当场改一个键重来。
-     */
-    const key = args.idempotencyKey;
-    const properties = (registration.parameters as { properties?: Record<string, unknown> }).properties;
-    if (typeof key === "string" && properties !== undefined && "idempotencyKey" in properties && !IDEMPOTENCY_KEY.test(key)) {
-      throw createPrologueError(
-        "TOOL_ARGUMENTS_INVALID",
-        `The "${registration.name}" tool needs an idempotencyKey of 1–48 letters, digits, dots, dashes or underscores, starting with a letter or digit.`,
-      );
     }
     checkDeclaredPropertyTypes(registration.name, registration.parameters, args, { checkEnum: false });
     return args;
@@ -728,7 +727,7 @@ export function createToolInvoker(input: {
     return withObservationSources(result, original ? [...sources, { resource: original.id }] : sources);
   };
 
-  const replayed = new Map<string, ToolObservation>();
+  const replayed = new Map<string, { fingerprint: string; result: Promise<ToolObservation> }>();
 
   /**
    * 派出之后的钩子。**成功或失败都响。**
@@ -864,7 +863,23 @@ export function createToolInvoker(input: {
           ...(onAwaitingInput === undefined ? {} : { onQuestion: onAwaitingInput }),
           ...(onAwaitingInputClosed === undefined ? {} : { onQuestionClosed: onAwaitingInputClosed }),
           ...(signal === undefined ? {} : { signal }),
-        }, run);
+        }, isSystem && registration.name === "surface-observe" ? call => {
+          // The surface owner asks about the concrete target. The tool runner owns the Run wait and timeout.
+          const restrict = input.effects.restriction({
+            kind: "read", subject: { what: "tool", name: registration.name, input: JSON.stringify(args) },
+            summary: registration.name, inputFingerprint: registration.name, ...(runOrigin && { origin: runOrigin }),
+          });
+          const gate: EffectGate = {
+            ...(restrict && { restrict }),
+            ...(runOrigin && { origin: runOrigin }),
+            ...(onAwaiting && { awaitApproval: async (effect: Effect, at: ClockReading) => {
+              onAwaiting(effect);
+              const settled = input.effects.whenSettled(effect.ref, at, signal);
+              return call.waitForInput ? call.waitForInput(settled) : settled;
+            } }),
+          };
+          return run({ ...call, gate });
+        } : run);
         assertOpen();
         observed = await finishObservation(registration, produced, signal);
         assertOpen();
@@ -909,13 +924,14 @@ export function createToolInvoker(input: {
     }
 
     /*
-     * 幂等回放**按声明**分（见 `replayKeyFor`），并在 `tool-before` 钩子改写完参数后求键与查表：
+     * 幂等回放**按声明**分（见 `replay identity`），并在 `tool-before` 钩子改写完参数后求键与查表：
      * 既不让缓存绕过钩子拒绝/改写，也保证改写后的参数与效果指纹一致。
      */
     const runId = input.origin?.()?.run;
     const runOnce = trackedRunner(run, assertCanStart);
 
     const proposalFor = (args: Readonly<Record<string, unknown>>): EffectProposal => {
+      const serialized = stableStringify(args);
       // 谁在要。**每次现取**：这一轮之前接管过的话，要的是新那个人。
       const origin = originNow();
       return {
@@ -924,7 +940,7 @@ export function createToolInvoker(input: {
         subject: {
           what: "tool",
           name: registration.name,
-          input: JSON.stringify(Object.fromEntries(Object.entries(args).sort())),
+          input: serialized,
         },
         summary: `${registration.name} with ${Object.keys(args).sort().join(", ") || "no arguments"}`,
         ...(origin === undefined ? {} : { origin }),
@@ -941,7 +957,7 @@ export function createToolInvoker(input: {
          * 是「这是不是同一笔」。
          */
         inputFingerprint:
-          `${registration.name}:${JSON.stringify(Object.entries(args).sort())}` +
+          `${registration.name}:${serialized}` +
           discriminator,
       };
     };
@@ -1038,194 +1054,213 @@ export function createToolInvoker(input: {
       restrict = ownerGated ? stricter(hookRestrict, toolRestrict) : hookRestrict;
     }
 
-    assertOpen();
-    const replayKey = replayKeyFor(registration, request, args, runId);
-    if (replayKey !== undefined) {
-      const held = replayed.get(replayKey);
-      if (held !== undefined) {
-        // **回原回执**，不重跑。报「已经派出过了」是给「同一笔被重试」
-        // 用的，不是给「调用方明说这是同一次」用的。
-        return held;
+    assertCanStart();
+    const replayable = registration.idempotent === true || callKey !== undefined;
+    const fingerprint = replayable ? stableStringify(args) : "";
+    const key = !replayable ? undefined : JSON.stringify([
+      registration.name, registration.idempotent === true ? ["input", fingerprint] : ["call", callKey],
+    ]);
+    const prior = key === undefined ? undefined : replayed.get(key);
+    if (prior) {
+      if (prior.fingerprint !== fingerprint) {
+        throw createPrologueError("RUNTIME_IDEMPOTENCY_CONFLICT", "This call key already identifies a different tool operation.");
+      }
+      try {
+        return await awaitWhileActive(prior.result, signal);
+      } finally {
+        assertCanStart();
       }
     }
 
-    /*
-     * **登记的超时真的掐死这一次**，但**等人的那一段不算**。
-     *
-     * 登记的 `timeoutMs` 说的是「这一下要跑多久」，不是「人要想多久」。不停表的话，
-     * 主人在里面等人批的那几样，每一次都会在人点头之前先超时。
-     */
-    const abort = createToolAbort();
-    const deadline = toolDeadline(registration.timeoutMs, registration.name, (reason) => abort.fire(reason), { startPaused: true });
-    /*
-     * **这一跑被取消（含撤权停跑）时同样通知真正动手的那一位**，不等期限到了才知道：App 自带的执行器靠 `abort`
-     * 或传进去的 `signal` 自己停下。停不停、怎么停仍归它；迟到的结果照旧进不了已结束的 Run。
-     */
-    const waitForInput = async <T>(work: Promise<T>): Promise<T> => {
-      const armed = deadline.pause();
-      try {
-        return await work;
-      } finally {
-        if (armed) deadline.resume();
-      }
+    const remember = (value: ToolObservation) => {
+      if (key !== undefined && !closed) replayed.set(key, { fingerprint, result: Promise.resolve(value) });
     };
+    const execute = async (): Promise<ToolObservation> => {
+      assertCanStart();
 
-    /** 停下来等人：发事件、停表、等它落定。 */
-    const waitForApproval = async (waiting: Effect, at: ClockReading): Promise<Effect> => {
       /*
-       * **引擎在这里停住。**
+       * **登记的超时真的掐死这一次**，但**等人的那一段不算**。
        *
-       * 不等的话，`dispatch` 会因为「还没授权」抛错，而循环会把它当成
-       * 一次工具失败喂回模型——人还没点，模型已经收到「你的工具挂了」
-       * 并接着往下干。那不是「等人」，那是把询问当成了拒绝。
+       * 登记的 `timeoutMs` 说的是「这一下要跑多久」，不是「人要想多久」。不停表的话，
+       * 主人在里面等人批的那几样，每一次都会在人点头之前先超时。
        */
-      onAwaiting?.(waiting);
-      const armed = deadline.pause();
-      let settled: Effect;
-      try {
-        settled = await input.effects.whenSettled(waiting.ref, at, signal);
-      } finally {
-        if (armed) deadline.resume();
-      }
-      // 等人的那一段里树可能停了写：批了也不派——派出那一刻效果链自己的 `dispatchHold` 撤掉它。
-      return settled;
-    };
-
-    let body: ToolProduct = "";
-    let collectResult: (() => Promise<string>) | undefined;
-    const afterDispatch = (collect: () => Promise<string>): void => { collectResult = collect; };
-    let preparedEffect: Effect | undefined;
-    let writeTracker: ReturnType<typeof observeDispatchedWrites> | undefined;
-    const hasUnknownWrite = (): boolean => {
-      if (ownerGated) return writeTracker?.hasUnknownOutcome() === true;
-      const latest = preparedEffect === undefined ? undefined : input.effects.get(preparedEffect.ref);
-      return latest !== undefined && latest.proposal.kind !== "read" &&
-        (latest.state === "dispatching" || latest.state === "reconcile-required");
-    };
-    const onRunAbort = (): void => {
-      if (signal?.reason instanceof ToolTimeout) {
-        checkTimeoutWrite(signal.reason, hasUnknownWrite);
-        deadline.expire(signal.reason);
-      } else {
-        void abort.fire();
-      }
-    };
-    signal?.addEventListener("abort", onRunAbort, { once: true });
-    if (signal?.aborted === true) onRunAbort();
-    try {
-      if (ownerGated) {
-        /*
-         * 主人准备那一笔，本块只递这几件**只有它知道**的事：谁在要、
-         * 本块那一层想不想收得更紧、以及该问人时怎么停下来等
-         * （停哪条循环是本块的事，链不认识循环）。
-         *
-         * 登记的超时是「这一下要跑多久」，不是审批期限。不塞进 gate；
-         * 不给期限的审批永不过期，主人仍可显式写有限的 `approvalTtlMs`。
-         */
-        const origin = originNow();
-        writeTracker = observeDispatchedWrites(input.effects, (entryOrigin) => {
-          if (origin === undefined) {
-            return entryOrigin?.run === undefined && entryOrigin?.toolCall === undefined;
-          }
-          if (origin.run !== undefined && entryOrigin?.run !== origin.run) {
-            return false;
-          }
-          if (
-            origin.toolCall !== undefined &&
-            entryOrigin?.toolCall !== undefined &&
-            entryOrigin.toolCall !== origin.toolCall
-          ) {
-            return false;
-          }
-          return true;
-        });
-        const gate: EffectGate = {
-          ...(restrict === undefined ? {} : { restrict }),
-          ...(origin === undefined ? {} : { origin }),
-          ...(onAwaiting === undefined ? {} : { awaitApproval: waitForApproval }),
-        };
-        deadline.resume();
+      const abort = createToolAbort();
+      const deadline = toolDeadline(registration.timeoutMs, registration.name, (reason) => abort.fire(reason), { startPaused: true });
+      /*
+       * **这一跑被取消（含撤权停跑）时同样通知真正动手的那一位**，不等期限到了才知道：App 自带的执行器靠 `abort`
+       * 或传进去的 `signal` 自己停下。停不停、怎么停仍归它；迟到的结果照旧进不了已结束的 Run。
+       */
+      const waitForInput = async <T>(work: Promise<T>): Promise<T> => {
+        const armed = deadline.pause();
         try {
-          body = await deadline.race(runOnce({ registration, args, gate, abort, waitForInput, afterDispatch, ...(request.callId === undefined ? {} : { callId: request.callId }),
-            ...(signal === undefined ? {} : { signal }) }));
+          return await work;
         } finally {
-          deadline.clear();
+          if (armed) deadline.resume();
         }
-        writeTracker.dispose();
-        assertOpen();
-      } else {
-        assertCanStart();
-        let effect = await input.effects.prepare(proposalFor(args), now, restrict);
-        preparedEffect = effect;
-        assertOpen();
-        if (effect.state === "awaiting-approval" && onAwaiting !== undefined) {
-          effect = await waitForApproval(effect, now);
+      };
+
+      /** 停下来等人：发事件、停表、等它落定。 */
+      const waitForApproval = async (waiting: Effect, at: ClockReading): Promise<Effect> => {
+        /*
+         * **引擎在这里停住。**
+         *
+         * 不等的话，`dispatch` 会因为「还没授权」抛错，而循环会把它当成
+         * 一次工具失败喂回模型——人还没点，模型已经收到「你的工具挂了」
+         * 并接着往下干。那不是「等人」，那是把询问当成了拒绝。
+         */
+        onAwaiting?.(waiting);
+        const armed = deadline.pause();
+        let settled: Effect;
+        try {
+          settled = await input.effects.whenSettled(waiting.ref, at, signal);
+        } finally {
+          if (armed) deadline.resume();
+        }
+        // 等人的那一段里树可能停了写：批了也不派——派出那一刻效果链自己的 `dispatchHold` 撤掉它。
+        return settled;
+      };
+
+      let body: ToolProduct = "";
+      let collectResult: (() => Promise<string>) | undefined;
+      const afterDispatch = (collect: () => Promise<string>): void => { collectResult = collect; };
+      let preparedEffect: Effect | undefined;
+      let writeTracker: ReturnType<typeof observeDispatchedWrites> | undefined;
+      const hasUnknownWrite = (): boolean => {
+        if (ownerGated) return writeTracker?.hasUnknownOutcome() === true;
+        const latest = preparedEffect === undefined ? undefined : input.effects.get(preparedEffect.ref);
+        return latest !== undefined && latest.proposal.kind !== "read" &&
+          (latest.state === "dispatching" || latest.state === "reconcile-required");
+      };
+      const onRunAbort = (): void => {
+        if (signal?.reason instanceof ToolTimeout) {
+          checkTimeoutWrite(signal.reason, hasUnknownWrite);
+          deadline.expire(signal.reason);
+        } else {
+          void abort.fire();
+        }
+      };
+      signal?.addEventListener("abort", onRunAbort, { once: true });
+      if (signal?.aborted === true) onRunAbort();
+      try {
+        if (ownerGated) {
+          /*
+           * 主人准备那一笔，本块只递这几件**只有它知道**的事：谁在要、
+           * 本块那一层想不想收得更紧、以及该问人时怎么停下来等
+           * （停哪条循环是本块的事，链不认识循环）。
+           *
+           * 登记的超时是「这一下要跑多久」，不是审批期限。不塞进 gate；
+           * 不给期限的审批永不过期，主人仍可显式写有限的 `approvalTtlMs`。
+           */
+          const origin = originNow();
+          writeTracker = observeDispatchedWrites(input.effects, (entryOrigin) => {
+            if (origin === undefined) {
+              return entryOrigin?.run === undefined && entryOrigin?.toolCall === undefined;
+            }
+            if (origin.run !== undefined && entryOrigin?.run !== origin.run) {
+              return false;
+            }
+            if (
+              origin.toolCall !== undefined &&
+              entryOrigin?.toolCall !== undefined &&
+              entryOrigin.toolCall !== origin.toolCall
+            ) {
+              return false;
+            }
+            return true;
+          });
+          const gate: EffectGate = {
+            ...(restrict === undefined ? {} : { restrict }),
+            ...(origin === undefined ? {} : { origin }),
+            ...(onAwaiting === undefined ? {} : { awaitApproval: waitForApproval }),
+          };
+          deadline.resume();
+          try {
+            body = await deadline.race(runOnce({ registration, args, gate, abort, waitForInput, afterDispatch, ...(request.callId === undefined ? {} : { callId: request.callId }),
+              ...(signal === undefined ? {} : { signal }) }));
+          } finally {
+            deadline.clear();
+          }
+          writeTracker.dispose();
+          assertOpen();
+        } else {
+          assertCanStart();
+          let effect = await input.effects.prepare(proposalFor(args), now, restrict);
           preparedEffect = effect;
           assertOpen();
+          if (effect.state === "awaiting-approval" && onAwaiting !== undefined) {
+            effect = await waitForApproval(effect, now);
+            preparedEffect = effect;
+            assertOpen();
+          }
+          await input.effects.dispatch(effect.ref, {
+            recheck,
+            timeoutMs: registration.timeoutMs,
+            run: async () => {
+              deadline.resume();
+              try {
+                body = await deadline.race(runOnce({ registration, args, abort, waitForInput, afterDispatch, ...(effect.proposal.origin === undefined ? {} : { origin: effect.proposal.origin }), ...(request.callId === undefined ? {} : { callId: request.callId }),
+                  ...(signal === undefined ? {} : { signal }) })); // 归属只作关联（leave-plan 的等待由此认得出哪一跑）
+              } finally {
+                deadline.clear();
+              }
+            },
+          });
+          assertOpen();
         }
-        await input.effects.dispatch(effect.ref, {
-          recheck,
-          timeoutMs: registration.timeoutMs,
-          run: async () => {
-            deadline.resume();
-            try {
-              body = await deadline.race(runOnce({ registration, args, abort, waitForInput, afterDispatch, ...(effect.proposal.origin === undefined ? {} : { origin: effect.proposal.origin }), ...(request.callId === undefined ? {} : { callId: request.callId }),
-                ...(signal === undefined ? {} : { signal }) })); // 归属只作关联（leave-plan 的等待由此认得出哪一跑）
-            } finally {
-              deadline.clear();
-            }
-          },
-        });
-        assertOpen();
-      }
-      // Dispatch has its own durable receipt now. Waiting for the already
-      // running child is observation, not another side effect or dispatch lease.
-      if (collectResult !== undefined) {
-        assertOpen();
+        // Dispatch has its own durable receipt now. Waiting for the already
+        // running child is observation, not another side effect or dispatch lease.
+        if (collectResult !== undefined) {
+          assertOpen();
+          deadline.clear();
+          body = await collectResult();
+          assertOpen();
+        }
+      } catch (error) {
+        const failure = hasUnknownWrite() ? verifiedUnknownWrite(error) : error;
+        /*
+         * 叫到执行器之后的失败也是终态，也要记：不记的话，同一把钥匙再来一次会真的再跑一遍——而调用方
+         * 明说的是「这是同一次」。派出之前的失败（被拒、复核不过、取消）以及 Run 结束后迟到抛出的 `TOOL_OBSERVATION_LATE` 不记。
+         */
+        const isLate = isPrologueError(error) && error.code === "TOOL_OBSERVATION_LATE";
+        // A runner with its own gate can still reject input, path or authority before its first dispatch.
+        const executed = !isLate && runOnce.reached() && (!ownerGated || writeTracker?.dispatched());
+        if (executed) remember(failedObservation(request, failure));
+        // **成功或失败之后钩子必响。** 只在成功那条路上响，等于让
+        // 「记一笔审计」这类钩子在出错时静默丢掉。Run 已关闭时不再触发迟到钩子。
+        if (executed && (!signal?.aborted || signal.reason instanceof ToolTimeout)) {
+          await fireAfter(registration, args, originNow(), errorFromUnknown(failure));
+        }
+        throw failure;
+      } finally {
+        writeTracker?.dispose();
         deadline.clear();
-        body = await collectResult();
-        assertOpen();
+        signal?.removeEventListener("abort", onRunAbort);
       }
-    } catch (error) {
-      const failure = hasUnknownWrite() ? verifiedUnknownWrite(error) : error;
-      /*
-       * 叫到执行器之后的失败也是终态，也要记：不记的话，同一把钥匙再来一次会真的再跑一遍——而调用方
-       * 明说的是「这是同一次」。派出之前的失败（被拒、复核不过、取消）以及 Run 结束后迟到抛出的 `TOOL_OBSERVATION_LATE` 不记。
-       */
-      const isLate = isPrologueError(error) && error.code === "TOOL_OBSERVATION_LATE";
-      // A runner with its own gate can still reject input, path or authority before its first dispatch.
-      const executed = !isLate && runOnce.reached() && (!ownerGated || writeTracker?.dispatched());
-      if (executed && replayKey !== undefined) {
-        replayed.set(replayKey, failedObservation(request, failure));
-      }
-      // **成功或失败之后钩子必响。** 只在成功那条路上响，等于让
-      // 「记一笔审计」这类钩子在出错时静默丢掉。Run 已关闭时不再触发迟到钩子。
-      if (executed && (!signal?.aborted || signal.reason instanceof ToolTimeout)) {
-        await fireAfter(registration, args, originNow(), errorFromUnknown(failure));
-      }
-      throw failure;
-    } finally {
-      writeTracker?.dispose();
-      deadline.clear();
-      signal?.removeEventListener("abort", onRunAbort);
-    }
-    assertOpen();
-    let observed: ToolObservation;
-    try {
-      observed = await finishObservation(registration, body, signal);
       assertOpen();
-    } catch (error) {
-      // The external action has already returned. An observation failure must not execute it a second time.
-      if (!closed && replayKey !== undefined) replayed.set(replayKey, failedObservation(request, error));
-      if (!signal?.aborted) await fireAfter(registration, args, originNow(), errorFromUnknown(error));
-      throw error;
+      let observed: ToolObservation;
+      try {
+        observed = await finishObservation(registration, body, signal);
+        assertOpen();
+      } catch (error) {
+        // The external action has already returned. An observation failure must not execute it a second time.
+        remember(failedObservation(request, error));
+        if (!signal?.aborted) await fireAfter(registration, args, originNow(), errorFromUnknown(error));
+        throw error;
+      }
+      remember(observed);
+      await fireAfter(registration, args, originNow());
+      assertOpen();
+      return observed;
+    };
+    if (key === undefined) return execute();
+    // Publish the reservation before any approval callback or other reentrant work.
+    const result = Promise.resolve().then(execute);
+    replayed.set(key, { fingerprint, result });
+    try {
+      return await result;
+    } finally {
+      if (replayed.get(key)?.result === result) replayed.delete(key);
     }
-    if (replayKey !== undefined) {
-      replayed.set(replayKey, observed);
-    }
-    await fireAfter(registration, args, originNow());
-    assertOpen();
-    return observed;
   };
 
   /** 和 `resolve` 同一条找法：闭集不可用不落到目录；目录只在无闭集同名或副作用更严时覆写。 */
@@ -1236,7 +1271,7 @@ export function createToolInvoker(input: {
     maxParallel: width,
 
     async invoke({ request, run, recheck, recheckInput, now, onAwaiting, onAwaitingInput, onAwaitingInputClosed, signal }): Promise<ToolObservation> {
-      return one(request, run, recheck, now, onAwaiting, onAwaitingInput, signal, recheckInput, onAwaitingInputClosed);
+      return one(snapshotCall(request), run, recheck, now, onAwaiting, onAwaitingInput, signal, recheckInput, onAwaitingInputClosed);
     },
 
     registrationOf,
@@ -1250,7 +1285,16 @@ export function createToolInvoker(input: {
 
     async invokeAll({ requests, run, recheck, recheckInput, now, signal, onAwaiting, onAwaitingInput, onAwaitingInputClosed }): Promise<readonly ToolObservation[]> {
       const observed: ToolObservation[] = new Array<ToolObservation>(requests.length);
-      const segments = concurrencySegments(requests, (request) => runsConcurrently(registrationOf(request.name)));
+      // A later barrier must use the same arguments and tool kind that we admitted before the first await.
+      const invalid = new Set<number>();
+      const batch = requests.map((call, index) => {
+        try { return snapshotCall(call); }
+        catch {
+          invalid.add(index);
+          return { ...call, args: {} };
+        }
+      });
+      const segments = concurrencySegments(batch, (request) => runsConcurrently(registrationOf(request.name)));
       /**
        * 一笔结果未知（`EFFECT_RECONCILE_REQUIRED`）之后不再开新的屏障——和 Agent 循环停在对账同一个道理：真未知不自动往下做
        * （底线 #3）。只读且幂等的照常（不改世界）。普通失败仍不连坐。读不进效果链的对账，读（`read`）抛这个码照普通失败处理。
@@ -1276,6 +1320,7 @@ export function createToolInvoker(input: {
               continue;
             }
             try {
+              if (invalid.has(index)) throw createPrologueError("TOOL_ARGUMENTS_INVALID", "The tool arguments could not be copied.");
               const value = await one(item, run, recheck, now, onAwaiting, onAwaitingInput, signal, recheckInput, onAwaitingInputClosed);
               // 在飞的只读，取消之后回来的结果丢掉；写的回执照收（它已经发生了）。
               observed[index] = concurrent && aborted()
@@ -1300,64 +1345,6 @@ export function createToolInvoker(input: {
       closed = true;
     },
   };
-}
-
-function lockKeyOf(
-  request: ToolCallRequest,
-  registration: ToolRegistration | undefined,
-): string | undefined {
-  const on = registration?.lockOn;
-  if (on === undefined || on.length < 1) {
-    return undefined;
-  }
-  if (on.includes("*")) {
-    return "*";
-  }
-  if (on.length === 1 && on[0] === "path") {
-    return `path:${JSON.stringify(request.args.path ?? null)}`;
-  }
-  return `${request.name}:${JSON.stringify(on.map((key) => request.args[key] ?? null))}`;
-}
-
-/**
- * 按登记的 `lockOn` 把一批调用切成锁波：同一把锁的两条不同波，`*` 独占一波。纯函数，留给自己排批的 App 用。
- *
- * 内置调用器（`invokeAll`、Agent 循环）**不按它排**：它们只让只读且幂等的调用同时飞，写一律是独占的屏障
- * （`runsConcurrently`），所以同一把锁的两笔写本来就不会一起飞。
- */
-export function intoWaves(
-  requests: readonly ToolCallRequest[],
-  lookup: (name: string) => ToolRegistration | undefined,
-): readonly (readonly ToolCallRequest[])[] {
-  const waves: ToolCallRequest[][] = [];
-  const locks: Set<string>[] = [];
-  for (const request of requests) {
-    const key = lockKeyOf(request, lookup(request.name));
-    if (key === undefined) {
-      let at = waves.findIndex((_, index) => !(locks[index] as Set<string>).has("*"));
-      if (at < 0) {
-        at = waves.length;
-        waves.push([]);
-        locks.push(new Set());
-      }
-      (waves[at] as ToolCallRequest[]).push(request);
-      continue;
-    }
-    let at = waves.findIndex((wave, index) => {
-      const held = locks[index] as Set<string>;
-      if (held.has("*")) return false;
-      if (key === "*") return wave.length === 0;
-      return !held.has(key);
-    });
-    if (at < 0) {
-      at = waves.length;
-      waves.push([]);
-      locks.push(new Set());
-    }
-    (waves[at] as ToolCallRequest[]).push(request);
-    (locks[at] as Set<string>).add(key);
-  }
-  return waves;
 }
 
 /** 这一次飞出去了但挂了。**观察里说清是哪一类失败**，不含密钥。 */
@@ -1388,29 +1375,10 @@ function interruptedObservation(request: ToolCallRequest, text: string): ToolObs
  * 少了哪一样就没有钥匙、每次都是新的一笔；一次 Run 之外的调用器（没有归属）因此从不推钥匙。
  */
 function idempotencyKeyOf(request: ToolCallRequest, run: string | undefined): string | undefined {
-  if (request.idempotencyKey !== undefined) return request.idempotencyKey;
+  if (request.idempotencyKey !== undefined) return JSON.stringify(["app", request.idempotencyKey]);
   if (!request.callId || !request.modelCallId || run === undefined) return undefined;
-  return `call:${run}:${request.modelCallId}:${request.callId}`;
+  return JSON.stringify(["call", run, request.modelCallId, request.callId]);
 }
-
-/**
- * 这次调用的回放键（`undefined` = 不回放）：`idempotent: true` 按参数；其余按钥匙，同一次调用重来回原回执。
- * 失败只在叫到执行器之后才记成回执（`trackedRunner`）：被拒、被取消、还在等人的不回放，幂等的也一样——重跑它是白拿的。
- */
-function replayKeyFor(
-  registration: ToolRegistration,
-  request: ToolCallRequest,
-  args: Readonly<Record<string, unknown>>,
-  run: string | undefined,
-): string | undefined {
-  const argsFingerprint = JSON.stringify(Object.entries(args).sort());
-  if (registration.idempotent === true) {
-    return `${registration.name}:${argsFingerprint}`;
-  }
-  const key = idempotencyKeyOf(request, run);
-  return key === undefined ? undefined : `${registration.name}:${argsFingerprint}:key:${key}`;
-}
-
 /** 包一层执行器，记下它到底被叫到了没有。 */
 function trackedRunner(run: ToolRunner, assertCanStart: () => void): ToolRunner & { readonly reached: () => boolean } {
   let reached = false;

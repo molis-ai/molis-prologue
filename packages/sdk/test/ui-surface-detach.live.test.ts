@@ -220,7 +220,7 @@ describe("UID-03: original Pending and dispatch settle", () => {
     const resume = latch();
     let block = true;
     vi.spyOn(kit.host.storage, "commitBatch").mockImplementation(async (records) => {
-      if (block) { block = false; entered.release(); await resume.wait; }
+      if (block && records.some(row => row.kind.endsWith("~effects"))) { block = false; entered.release(); await resume.wait; }
       return original(records);
     });
     const onAwaiting = vi.fn((effect: Effect) => Promise.resolve(effect));
@@ -517,7 +517,7 @@ describe("UID-02 / UID-04: real Node commit fence and recovery", () => {
     let loseResponse = true;
     vi.spyOn(kit.host.storage, "commitBatch").mockImplementation(async (records) => {
       const stored = await commit(records);
-      if (loseResponse) {
+      if (loseResponse && records.some(row => row.kind.endsWith("~effects"))) {
         loseResponse = false;
         entered.release();
         await resume.wait;

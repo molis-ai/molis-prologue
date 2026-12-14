@@ -786,3 +786,78 @@ describe("贡献真的出现在各模块（不是只叫了一次登记口）", (
     expect(kit.installer.get(PLUGIN_ID)?.state).toBe("installed");
   });
 });
+
+describe("部分撤下和热更新", () => {
+  const enabled = { id: PLUGIN_ID, executors: ["acme.engine"] };
+  it.each(["sync", "async"])("撤下 %s 失败 后续域继续，清理成功才能删除", async (mode) => {
+    const tool = ledger();
+    let blocked = true;
+    const visible = new Set<string>();
+    const { installer } = bench({ registrars: [{
+      domain: "skill",
+      admit: async bound => { visible.add(bound.manifest.id); },
+      withdraw(id) {
+        if (blocked && mode === "sync") throw new Error("busy");
+        if (blocked) return Promise.reject(new Error("busy"));
+        visible.delete(id);
+        return Promise.resolve();
+      },
+    }, registrar({ domain: "tool", ledger: tool })] });
+    await installer.install({ source: SOURCE });
+    await installer.enable(enabled);
+    await expect(installer.uninstall(PLUGIN_ID)).rejects.toMatchObject({ code: "PLUGIN_INSTALL_FAILED" });
+    expect(visible.has(PLUGIN_ID)).toBe(true);
+    expect(tool.withdrawn).toEqual(["tool:" + PLUGIN_ID]);
+    expect(installer.get(PLUGIN_ID)).toMatchObject({ state: "withdrawal-pending", bound: undefined });
+    await expect(installer.enable(enabled)).rejects.toMatchObject({ code: "PLUGIN_INSTALL_FAILED" });
+    await expect(installer.install({ source: SOURCE })).rejects.toMatchObject({ code: "PLUGIN_INSTALL_FAILED" });
+    expect(await installer.rehydrate({ enabled: [enabled] })).toEqual([]);
+    expect(tool.admitted).toHaveLength(1);
+    blocked = false;
+    expect((await installer.uninstall(PLUGIN_ID)).state).toBe("uninstalled");
+    expect(visible.size).toBe(0);
+    expect(installer.get(PLUGIN_ID)).toBeUndefined();
+  });
+
+  it.each(["withdraw", "admit"])("热更新在 %s 取消，不留下新贡献", async (stage) => {
+    let manifest = MANIFEST;
+    let stopped = false;
+    let active: string | undefined;
+    const { installer } = bench({ manifest: () => manifest, registrars: [{
+      domain: "tool",
+      async admit(bound) {
+        active = bound.manifest.name;
+        if (active === "new" && stage === "admit") stopped = true;
+      },
+      async withdraw() {
+        active = undefined;
+        if (stage === "withdraw") stopped = true;
+      },
+    }] });
+    await installer.install({ source: SOURCE });
+    await installer.enable(enabled);
+    manifest = { ...MANIFEST, name: "new" };
+    await expect(installer.install({ source: SOURCE, cancelled: () => stopped })).rejects.toMatchObject({ code: "CANCELLED" });
+    expect(active).toBeUndefined();
+    expect(installer.get(PLUGIN_ID)?.state).toBe("disabled");
+    expect((await installer.enable(enabled)).bound?.manifest.name).toBe("Notes");
+    expect(active).toBe("Notes");
+  });
+
+  it("取包时的摘要、清单和启用时的执行器不受调用者后续修改", async () => {
+    const manifest = { ...MANIFEST };
+    const source = { ...SOURCE, digest: "requested" };
+    const { installer } = bench({ manifest: () => manifest, digest: "requested" });
+    const pending = installer.install({ source });
+    source.digest = "later";
+    await pending;
+    manifest.name = "renamed";
+    const executors = ["acme.engine"];
+    const enabling = installer.enable({ id: PLUGIN_ID, executors });
+    executors.pop();
+    const result = await enabling;
+    expect(result.bound).toMatchObject({ tools: ["notes.search"], manifest: { name: "Notes" } });
+    Object.assign(result.bound!.manifest, { name: "edited" });
+    expect(installer.get(PLUGIN_ID)?.bound?.manifest.name).toBe("Notes");
+  });
+});

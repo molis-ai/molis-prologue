@@ -25,7 +25,7 @@ import {
 } from "../../memory/core/index.js";
 import { createSourceOwner } from "../../source/core/index.js";
 import { freezeSessionPackBinding, releaseSessionPackBinding } from "../../scenario-pack/core/index.js";
-import { mintRef, createPrologueError, isPrologueError, fingerprintText, type ExactRef } from "../../kernel/core/index.js";
+import { mintRef, createPrologueError, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { assertCapability, assertSlotReady, createRegistryStore, slotImpl } from "../../runtime/core/index.js";
 import { collectConfigClampDiagnostics, modelDefaultsFor, resolveModuleConfig, type ModuleConfig, type ResolvedConfig } from "./config.js";
 import { freezeReferenceKinds, QUESTIONNAIRE_LIMITS, type QuestionnaireLimits } from "../../effect-policy/core/index.js";
@@ -40,35 +40,9 @@ import {
 } from "../../session/core/index.js";
 import type { ModelEvent, ResourceBinding } from "../../model/core/index.js";
 import { createCollectionRegistry } from "../../app-data/core/index.js";
-import { createFunctionRegistry, createFunctionEngine, isFunctionAttempt, type FunctionAttempt } from "../../function/core/index.js";
-import { encodeMetadata } from "../../host/core/index.js";
+import { createFunctionRegistry, createFunctionEngine, type FunctionAttempt } from "../../function/core/index.js";
+import { createPrivateResults } from "../../runtime/core/index.js";
 import { parkedRunCheck, unknownWritesCheck } from "../../orchestration/core/index.js";
-
-/**
- * Paginate every non-tombstoned cached function result so recovery never drops records past page 1.
- * A row that does not read as a cached result is skipped on its own: it is only a cache, so losing it
- * means that key runs again, never that the Runtime fails to open.
- */
-async function loadAllFunctionAttempts(store: RuntimeScope["store"], onSkipped: () => void): Promise<readonly FunctionAttempt[]> {
-  const out: FunctionAttempt[] = [];
-  const seenCursors = new Set<string>();
-  let cursor: string | undefined;
-  for (;;) {
-    const page = await store.list(cursor === undefined ? { kind: "function-attempt" } : { kind: "function-attempt", cursor });
-    for (const one of page.records) {
-      if (one.tombstoned) continue;
-      if (isFunctionAttempt(one.metadata)) out.push(one.metadata);
-      else onSkipped();
-    }
-    if (page.cursor === undefined) break;
-    if (seenCursors.has(page.cursor)) {
-      throw createPrologueError("HOST_RESPONSE_INVALID", "Function attempt pagination cursor did not advance.");
-    }
-    seenCursors.add(page.cursor);
-    cursor = page.cursor;
-  }
-  return out;
-}
 
 /** Bind all Memory views to the same owners; identity and Session state remain Runtime-owned. */
 type MemoryDomainScope = Pick<RuntimeScope, "input" | "identity" | "runtimeConfig" | "domainId" | "store" | "runtime" | "assembly" | "cells" | "report">;
@@ -94,16 +68,15 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
   const authority = input.memoryAuthority, local = isLocalMemoryAuthority(authority);
   const compile = (config: typeof runtimeConfig.memory) => {
     const { modelOrigin: _modelOrigin, maxRevisionsPerEntry, ...policyConfig } = config;
-    if (policyConfig.taxonomy === undefined && (policyConfig.version !== undefined || policyConfig.matrix !== undefined
-      || policyConfig.budgets !== undefined || policyConfig.limits !== undefined || policyConfig.keyDomains !== undefined || policyConfig.formation !== undefined
+    if (policyConfig.taxonomy === undefined && (policyConfig.matrix !== undefined
+      || (!local && (policyConfig.budgets !== undefined || policyConfig.limits !== undefined)) || policyConfig.keyDomains !== undefined || policyConfig.formation !== undefined
       || (policyConfig.preset !== undefined && !["manual", "off"].includes(policyConfig.preset)))) {
-      throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Memory policy needs an App taxonomy and versioned matrix.");
+      throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Memory policy needs an App taxonomy and matrix.");
     }
     if (policyConfig.taxonomy === undefined && !local) return undefined;
     // The opt-in local default reads explicit and task memory (OM-M03); the manual preset itself is unchanged.
     const recipe: MemoryPolicyConfig = policyConfig.taxonomy === undefined
-      ? { version: 1, taxonomy: DEFAULT_MEMORY_TAXONOMY, matrix: { default: { read: { modes: ["explicit", "task"] } } },
-        ...(policyConfig.preset === undefined ? {} : { preset: policyConfig.preset }) }
+      ? { ...policyConfig, taxonomy: DEFAULT_MEMORY_TAXONOMY, matrix: { default: { read: { modes: ["explicit", "task"] } } } }
       : policyConfig as MemoryPolicyConfig;
     return compileMemoryPolicy({ ...recipe, limits: { maxRevisionsPerEntry, ...recipe.limits } }, {
       appId: identity.app.appId,
@@ -181,7 +154,7 @@ export function assembleDomains(
     | "runSeals"
     | "resources"
     | "selectAdapter"
-    | "sessionPacks" | "activePackBindings" | "providedExecutorNames" | "sessionDynamicTools" | "knownSessions" | "subagentLineage" | "subagentParents"
+    | "sessionPacks" | "activePackBindings" | "sessionDynamicTools" | "knownSessions" | "subagentLineage" | "subagentParents"
     | "startingSessions"
     | "usage"
   > & MemoryDomainScope,
@@ -243,32 +216,11 @@ export function assembleDomains(
   const functionEngine = createFunctionEngine({
     registry: functions,
     /** 带键成功的结果落盘，重启之后同键同内容照样回放、不再打模型。 */
-    attempts: {
-      load: () => loadAllFunctionAttempts(store, () => {
-        // 跳过要看得见：记一笔诊断（不带键，键是 App 的数据）。
-        const entry = pushLedgerFailure(ledgerFailures, {
-          kind: "stored-row-skipped",
-          detail: "an unreadable function result cache row was skipped; that key runs again",
-        });
-        try {
-          recordAudit(entry);
-        } catch {
-          // 审计挂了不改变业务结果。
-        }
-      }),
-      async save(attempt) {
-        const id = `fn-${fingerprintText(`${attempt.receipt.contractRef.id}\0${attempt.idempotencyKey}`)}`;
-        const held = await store.get({
-          kind: "function-attempt",
-          id,
-        });
-        await store.commit({
-          kind: "function-attempt",
-          id,
-          expectedVersion: held?.version ?? 0,
-          metadata: encodeMetadata(attempt),
-        });
-      },
+    results: createPrivateResults<FunctionAttempt>(store, "function-attempt"),
+    now: () => scope.clockMs(),
+    onSkipped() {
+      const entry = pushLedgerFailure(ledgerFailures, { kind: "stored-row-skipped", detail: "An unreadable function result could not be replayed." });
+      try { recordAudit(entry); } catch { /* Audit cannot change the read outcome. */ }
     },
     call: async (call) => {
       assertSlotReady(scope.assembly, "model-protocol", "Running a function");
@@ -367,7 +319,6 @@ export function assembleDomains(
       releaseSessionPackBinding({
         released: releasedPack,
         remaining: scope.activePackBindings(),
-        providedExecutorNames: scope.providedExecutorNames,
         characters,
       });
       scope.sessionDynamicTools.delete(id);
@@ -447,7 +398,12 @@ export function assembleDomains(
      * 从事件账最后那一条读收场：Run 自己的状态机不外露，而账上那一条
      * 正是它写的——两处各判一次的话，判据会有两份。
      */
-    onSessionTransition(session: string, event: "session-start" | "session-end") {
+    async onSessionTransition(session: string, event: "session-start" | "session-end") {
+      if (event === "session-end") {
+        for (const wait of scope.waits.list({ session, states: ["waiting"] })) {
+          if (wait.scope.kind === "session") await scope.waits.cancel(wait.ref.id, await scope.clockMs());
+        }
+      }
       return observe({ event, origin: { session }, input: { session } });
     },
     onRunSettled: (settled: {

@@ -85,7 +85,7 @@ const GATES: readonly Gate[] = [
   },
   {
     methods: ["writeCredential", "replaceCredential", "deleteCredential"],
-    files: ["composition/core/runtime-facades.ts", "mcp/plugin/oauth-node.ts"],
+    files: ["composition/core/runtime-facades.ts"],
     why: "凭据由 App 经 `runtime.credentials` 驱动，明文进 Host、不回 JavaScript。",
   },
 ];

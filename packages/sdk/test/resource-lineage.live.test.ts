@@ -425,28 +425,14 @@ describe("血缘跨重启", () => {
     const open = () => openForInspection({ app: APP, host: createNodeHost({ storageRoot: store }) });
     const ref = (id: string) => ({ kind: "resource", id, revision: 1 });
     const first = await open();
-    const held = await hostRows(first).get({ kind: "lineage", id: "graph" });
-    await hostRows(first).commit({
-      kind: "lineage",
-      id: "graph",
-      expectedVersion: held?.version ?? 0,
-      metadata: {
-        originals: ["o1", 5],
-        edges: [
-          // 孙子排在儿子前面：一轮一轮记，顺序不要紧。
-          { child: ref("g1"), parent: ref("c1"), kind: "preview" },
-          { child: ref("c1"), parent: ref("o1"), kind: "preview" },
-          // 父母哪儿都找不到：孩子照样当派生用。
-          { child: ref("c2"), parent: ref("ghost"), kind: "output" },
-          // 自己指自己、坏形状、两条互指成环：这四条单独跳过。
-          { child: ref("c3"), parent: ref("c3"), kind: "preview" },
-          { child: "not-a-ref" },
-          { child: ref("c4"), parent: ref("c5"), kind: "preview" },
-          { child: ref("c5"), parent: ref("c4"), kind: "preview" },
-        ],
-        expiries: [{ id: "o1", atMs: 8_000_000_000_000 }, { id: 7 }],
-      },
-    });
+    const derived = (parent: string) => ({ role: "derived", parent, kind: "preview" });
+    await hostRows(first).commitBatch(Object.entries({
+      o1: { role: "original", expiresAtMs: 8_000_000_000_000 },
+      invalid: { role: 5 }, g1: derived("c1"), c1: derived("o1"),
+      c2: { ...derived("ghost"), kind: "output" }, c3: derived("c3"),
+      bad: { role: "derived", parent: false }, c4: derived("c5"), c5: derived("c4"),
+      brokenDeadline: { role: "retention", expiresAtMs: "bad" },
+    }).map(([id, metadata]) => ({ kind: "lineage", id, expectedVersion: 0, metadata })));
     await first.shutdown();
 
     const second = await open();

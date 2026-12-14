@@ -1,3 +1,4 @@
+import { runScopedRecipe } from "../src/skill/core/index.js";
 import { describe, expect, it } from "vitest";
 import { createRuntime, type DynamicTool, type ModelEvent, type PolicyRule, type Runtime } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
@@ -195,6 +196,7 @@ describe("不许扩张", () => {
     );
     expect(error.code).toBe("RECIPE_TOOL_NOT_ALLOWED");
     expect(error.message).toContain('"convert"');
+    expect(error.message).toContain("prior steps already ran and were not undone: a (list-dir): a");
     // 换过工具的那一步**一次都没跑**。
     expect(ran).toEqual(["a"]);
   });
@@ -354,9 +356,7 @@ async function run(options: {
   /** 开跑前拿 `k` 那把的引用、换个名字 `inspect` 一次。 */
   readonly inspectAs?: string;
 }): Promise<readonly ModelEvent[]> {
-  const runtime: Runtime = await createRuntime({
-    app: APP,
-    host: createMemoryHost({
+  const host = createMemoryHost({
       script: {
         turns: [
           calls("invoke-skill", { skill: "batch", mode: options.mode ?? "inline" }),
@@ -364,7 +364,10 @@ async function run(options: {
         ],
       },
       files: { "a.ts": "一\n", "b.ts": "二\n" },
-    } as never),
+    } as never);
+  const runtime: Runtime = await createRuntime({
+    app: APP,
+    host,
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
@@ -383,7 +386,7 @@ async function run(options: {
     ...(options.requiresCapabilities === undefined ? {} : { requiresCapabilities: [...options.requiresCapabilities] }),
     ...(options.needsCredentials === undefined ? {} : { needsCredentials: [...options.needsCredentials] }),
   });
-  const cred = await runtime.credentials.write({
+  const cred = await host.writeCredential({
     label: "k",
     secret: { plaintext: new TextEncoder().encode("sk-x-recipe-secret") },
   });
@@ -720,4 +723,23 @@ describe("登记时就查配方", () => {
       await runtime.shutdown();
     }
   }, 40_000);
+});
+
+it("stops an aborted recipe between tools and keeps the completed operation exactly once", async () => {
+  const controller = new AbortController();
+  const calls: string[] = [];
+  const result = await runScopedRecipe({
+    recipe: { steps: ["first", "second", "third"].map(id => ({ id, tool: "deliver", args: { id } })) },
+    allowed: ["deliver"],
+    run: async step => {
+      calls.push(step.id);
+      controller.abort();
+      return "delivered";
+    },
+  }, controller.signal);
+  expect(calls).toEqual(["first"]);
+  expect(result).toEqual({ state: "cancelled", stoppedAt: "second", steps: [
+    { state: "succeeded", stepId: "first", text: "delivered" },
+    { state: "cancelled", stepId: "second" },
+  ] });
 });

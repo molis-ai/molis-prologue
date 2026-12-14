@@ -211,6 +211,11 @@ describe("终态分包", () => {
    *   · `testing/` 复用 host 的真实路径规则——测试笼子和生产笼子必须是
    *     **同一份规则**（§3.5.3），抄一份才是错的。
    */
+  it("数据工作台和安装由消费方接线，装配根不直接依赖这两个领域", () => {
+    expect(importEdges().filter(edge => moduleOf(edge.from) === "composition"
+      && ["data-source", "plugin"].includes(moduleOf(edge.to)))).toEqual([]);
+  });
+
   it("跨模块只从对方的 barrel 进，不绕过去直取内部文件", () => {
     const offenders: string[] = [];
     for (const edge of importEdges()) {

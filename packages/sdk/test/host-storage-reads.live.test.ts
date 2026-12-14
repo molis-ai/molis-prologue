@@ -1,3 +1,4 @@
+import { EnvelopeCache } from "../src/host/plugin/node-storage-observations.js";
 import { hostRows, openForInspection } from "./support/storage-inspection.js";
 import { type RegistryScope } from "../src/runtime/core/index.js";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -140,116 +141,46 @@ describe("host-indexed-storage", () => {
       await expect(first.observation.refresh(["owner.alice2.outside.v1"])).rejects.toMatchObject({ code: "STORAGE_KEY_INVALID" });
     });
 
-    it("only successful authentication yields an opaque cross-query proof, never warm plaintext", async () => {
-      const { host } = await opened(); await put(host, "a", "retained-private");
-      const reader = host.storage.observations!(KINDS[0])!;
-      const page = () => reader.pagePrefix!({ prefix: "a", limit: 1, retainAuthentication: true });
-      const observed = (await page()).observation;
-      const cold = observed.readAuthenticatedMany!([{ id: "a", proof: {} }]);
-      expect(new TextDecoder().decode(cold[0]!.body)).toBe("retained-private");
-      const proof = cold[0]!.proof!; expect(Object.keys(proof)).toEqual([]); cold[0]!.body!.fill(0);
-      const warm = (await page()).observation.readAuthenticatedMany!([{ id: "a", proof }]);
-      expect(warm).toEqual([{ proof }]); expect(JSON.stringify(warm)).not.toContain("retained-private");
-      // A caller-created lookalike token cannot suppress authentication/body decoding.
-      const forged = (await page()).observation.readAuthenticatedMany!([{ id: "a", proof: { ...proof } }]);
-      expect(new TextDecoder().decode(forged[0]!.body)).toBe("retained-private"); forged[0]!.body!.fill(0);
-      const ordinary = (await reader.page({ limit: 1 })).observation;
-      expect(ordinary.readAuthenticatedMany).toBeUndefined();
-      const plain = ordinary.readSecure("a"); expect(new TextDecoder().decode(plain)).toBe("retained-private"); plain.fill(0);
-    });
-
-    it("authenticated proofs are bounded by entries and serialized bytes, with zero disabling reuse", async () => {
-      for (const observationCache of [{ maxEntries: 1, maxBytes: 4096 }, { maxEntries: 10, maxBytes: 1 }, { maxEntries: 0, maxBytes: 4096 }]) {
-        const root = fresh(), host = createNodeHost({ storageRoot: root, observationCache });
-        const runtime = await openForInspection({ app: APP, host }); runtimes.add(runtime);
-        try {
-          await put(host, "a", "private-a"); await put(host, "b", "private-b");
-          const reader = host.storage.observations!(KINDS[0])!;
-          const read = async (id: string, proof?: object) => {
-            const observed = (await reader.pagePrefix!({ prefix: id, limit: 1, retainAuthentication: true })).observation;
-            if (observationCache.maxEntries === 0) { expect(observed.readAuthenticatedMany).toBeUndefined(); return { body: observed.readSecure(id) }; }
-            return observed.readAuthenticatedMany!([{ id, ...(proof === undefined ? {} : { proof }) }])[0]!;
-          };
-          const a = await read("a"), b = await read("b"); a.body!.fill(0); b.body!.fill(0);
-          const again = await read("a", "proof" in a ? a.proof : undefined);
-          expect(new TextDecoder().decode(again.body)).toBe("private-a"); again.body!.fill(0);
-          if (observationCache.maxBytes === 1) expect(again).not.toHaveProperty("proof");
-        } finally { await runtime.shutdown(); await host.closeStorage(); }
+    it("retains only complete envelopes and evicts by bytes, recency, write and WAL changes", () => {
+      const envelope = { version: 1, updatedAtMs: 1, metadata: {}, tombstoned: false };
+      for (const maxEntries of [0, 2, 5]) {
+        const cache = new EnvelopeCache({ maxEntries, maxBytes: 4 });
+        const add = (id: string) => cache.retain("notes", id, { bytes: Buffer.from(id), envelope });
+        const get = (id: string) => cache.find("notes", id, Buffer.from(id))?.envelope;
+        add("aa"); add("bb");
+        if (maxEntries === 0) { expect(get("aa")).toBeUndefined(); continue; }
+        expect(get("aa")).toBe(envelope);
+        add("cc");
+        expect(get("bb")).toBeUndefined(); expect(get("aa")).toBe(envelope);
+        cache.forget("notes", "cc");
+        expect(get("cc")).toBeUndefined(); expect(get("aa")).toBe(envelope);
+        expect(cache.find("notes", "aa", Buffer.from("ab"))).toBeUndefined();
+        expect(get("aa")).toBeUndefined();
+        add("longer"); expect(get("longer")).toBeUndefined();
       }
     });
 
-    it("authenticated observation cache evicts least-recently-used entry (LRU) instead of FIFO", async () => {
-      const root = fresh();
-      const host = createNodeHost({
-        storageRoot: root,
-        observationCache: { maxEntries: 2, maxBytes: 16_384 },
-      });
-      const runtime = await openForInspection({ app: APP, host });
-      runtimes.add(runtime);
-      try {
-        await put(host, "a", "private-a");
-        await put(host, "b", "private-b");
-        await put(host, "c", "private-c");
-        const reader = host.storage.observations!(KINDS[0])!;
-        const read = async (id: string, proof?: object) => {
-          const observed = (await reader.pagePrefix!({ prefix: id, limit: 1, retainAuthentication: true })).observation;
-          return observed.readAuthenticatedMany!([{ id, ...(proof === undefined ? {} : { proof }) }])[0]!;
-        };
-        // Populate cache with [a, b].
-        const coldA = await read("a");
-        const proofA = coldA.proof!;
-        coldA.body!.fill(0);
-        const coldB = await read("b");
-        const proofB = coldB.proof!;
-        coldB.body!.fill(0);
-        // Access "a" with its proof -> warm hit promotes "a" to tail ([b, a]).
-        const warmA = await read("a", proofA);
-        expect(warmA).toEqual({ proof: proofA });
-        // Load "c" -> capacity 2 evicts LRU head "b" (NOT "a"), leaving [a, c].
-        const coldC = await read("c");
-        coldC.body!.fill(0);
-        // "a" must still be a warm hit (no body re-decoded).
-        const stillWarmA = await read("a", proofA);
-        expect(stillWarmA).toEqual({ proof: proofA });
-        // "b" was evicted, so passing proofB must cold-read and return decoded body.
-        const evictedB = await read("b", proofB);
-        expect(new TextDecoder().decode(evictedB.body)).toBe("private-b");
-        evictedB.body!.fill(0);
-      } finally {
-        await runtime.shutdown();
-        await host.closeStorage();
-      }
-    });
-
-    it("B-22: a write forgets only the record it wrote; every other proof stays warm", async () => {
-      const { host } = await opened(); await put(host, "a", "private-a"); await put(host, "b", "private-b");
-      const reader = host.storage.observations!(KINDS[0])!;
-      const read = async (id: string, proof?: object) => {
-        const observed = (await reader.pagePrefix!({ prefix: id, limit: 1, retainAuthentication: true })).observation;
-        return observed.readAuthenticatedMany!([{ id, ...(proof === undefined ? {} : { proof }) }])[0]!;
-      };
-      const coldA = await read("a"), coldB = await read("b"); coldA.body!.fill(0); coldB.body!.fill(0);
-      await host.storage.commit({ kind: KINDS[0], id: "a", expectedVersion: 1, metadata: {}, secureBody: bytes("next-a") });
-      // The other record in the same store is still a warm hit: no body was decoded again.
-      expect(await read("b", coldB.proof!)).toEqual({ proof: coldB.proof });
-      // The written record re-authenticates its new bytes.
-      const changed = await read("a", coldA.proof!);
-      expect(new TextDecoder().decode(changed.body)).toBe("next-a"); changed.body!.fill(0);
-    });
-
-    it("proofs never cross Apps and a purged record has nothing to read", async () => {
+    it("authenticates fresh bodies across writes and Apps and never returns a removed record", async () => {
       const { host } = await opened(); await put(host, "a", "first-private");
       const kind = "indexed.other~memories"; await put(host, "a", "other-private", kind);
-      const observe = async (which: string) => (await host.storage.observations!(which)!.pagePrefix!({ prefix: "a", limit: 1, retainAuthentication: true })).observation;
-      const cold = (await observe(KINDS[0])).readAuthenticatedMany!([{ id: "a" }])[0]!, proof = cold.proof!; cold.body!.fill(0);
-      const foreign = (await observe(kind)).readAuthenticatedMany!([{ id: "a", proof }])[0]!;
-      expect(new TextDecoder().decode(foreign.body)).toBe("other-private"); foreign.body!.fill(0);
+      const observe = async (which: string) => (await host.storage.observations!(which)!.pagePrefix!({ prefix: "a", limit: 1 })).observation;
+      const read = async (which: string) => {
+        const page = await observe(which);
+        expect(JSON.stringify(page)).not.toContain("private");
+        const body = page.readSecureMany!(["a"])[0]!;
+        try { return new TextDecoder().decode(body); } finally { body.fill(0); }
+      };
+      expect(await read(KINDS[0])).toBe("first-private");
+      expect(await read(kind)).toBe("other-private");
+      await host.storage.commit({ kind, id: "a", expectedVersion: 1, metadata: {}, secureBody: bytes("new-private") });
+      expect(await read(kind)).toBe("new-private");
+      expect(await read(KINDS[0])).toBe("first-private");
       const before = await observe(KINDS[0]);
       await host.storage.remove({ kind: KINDS[0], id: "a", expectedVersion: 1 });
       await host.storage.purge({ kind: KINDS[0], id: "a" });
       const missing = await before.refresh(["a"]);
       expect(missing.records).toEqual([undefined]);
-      expect(() => missing.readAuthenticatedMany!([{ id: "a", proof }])).toThrow(expect.objectContaining({ code: "STORAGE_NOT_FOUND" }));
+      expect(() => missing.readSecureMany!(["a"])).toThrow(expect.objectContaining({ code: "STORAGE_NOT_FOUND" }));
     });
   });
 });
@@ -409,20 +340,20 @@ describe("storage-metadata", () => {
     it("坏的行：读、改（put / retire）都明确失败；说不清自己属于哪个作用域的记录不在任何人的视野里", async () => {
       const { runtime } = await ready();
       const rows = createRegistryStore<{ readonly title: string }>({ store: hostRows(runtime), kind: "testrows" });
-      await rows.put({ scope: GLOBAL, id: "a", version: 1, shape: 1, value: { title: "A" } });
-      await rows.put({ scope: GLOBAL, id: "b", version: 1, shape: 1, value: { title: "B" } });
+      await rows.put({ scope: GLOBAL, id: "a", shape: 1, value: { title: "A" } });
+      await rows.put({ scope: GLOBAL, id: "b", shape: 1, value: { title: "B" } });
       expect((await rows.list(GLOBAL)).map((one) => one.id).sort()).toEqual(["a", "b"]);
 
       // b 说它属于 global，但别的字段坏了：属于这个作用域而形状坏了，要明确失败。
-      await overwrite(hostRows(runtime), "testrows", registryRecordId(GLOBAL, "b", 1), { scope: "global", rowId: "b", version: "1", state: "active", shape: 1 });
-      expect((await failure(() => rows.get(GLOBAL, "b", 1))).code).toBe(RECONCILE);
+      await overwrite(hostRows(runtime), "testrows", registryRecordId(GLOBAL, "b"), { scope: "global", rowId: "b", state: "active", shape: "1" });
+      expect((await failure(() => rows.get(GLOBAL, "b"))).code).toBe(RECONCILE);
       expect((await failure(() => rows.list(GLOBAL))).code).toBe(RECONCILE);
-      expect((await failure(() => rows.retire(GLOBAL, "b", 1))).code).toBe(RECONCILE);
-      expect((await failure(() => rows.put({ scope: GLOBAL, id: "b", version: 1, shape: 1, value: { title: "B2" } }))).code).toBe(RECONCILE);
+      expect((await failure(() => rows.retire(GLOBAL, "b"))).code).toBe(RECONCILE);
+      expect((await failure(() => rows.put({ scope: GLOBAL, id: "b", shape: 1, value: { title: "B2" } }))).code).toBe(RECONCILE);
 
       // b 连作用域都说不清：它不属于别的作用域的任何一个读者，别的作用域照常。
-      await overwrite(hostRows(runtime), "testrows", registryRecordId(GLOBAL, "b", 1), { junk: true });
-      await rows.put({ scope: SESSION, id: "c", version: 1, shape: 1, value: { title: "C" } });
+      await overwrite(hostRows(runtime), "testrows", registryRecordId(GLOBAL, "b"), { junk: true });
+      await rows.put({ scope: SESSION, id: "c", shape: 1, value: { title: "C" } });
       expect((await rows.list(SESSION)).map((one) => one.id)).toEqual(["c"]);
       expect((await rows.list(GLOBAL)).map((one) => one.id)).toEqual(["a"]);
     }, 30_000);
@@ -464,14 +395,16 @@ describe("storage-metadata", () => {
       await reopened.shutdown();
     }, 30_000);
 
-    it("血缘图坏了：建 Runtime 失败，说的是「血缘图损坏」而不是一个 TypeError", async () => {
+    it("血缘行独立恢复，坏行在审计可见，未损坏的原件仍可追溯", async () => {
       const { runtime } = await ready();
-      // 还没发布过资源时血缘图这条记录可能不存在：有就换成坏的，没有就直接写一条坏的。
-      const held = await hostRows(runtime).get({ kind: "lineage", id: "graph" });
-      await hostRows(runtime).commit({ kind: "lineage", id: "graph", expectedVersion: held?.version ?? 0, metadata: { edges: "nope" } });
-      const error = await failure(() => openForInspection({ app: APP, host: createNodeHost({ storageRoot: root }) }));
-      expect(error.code).toBe(RECONCILE);
-      expect(error.safeMessage).toContain("lineage graph");
+      await hostRows(runtime).commitBatch([
+        { kind: "lineage", id: "item", expectedVersion: 0, metadata: { role: "original" } },
+        { kind: "lineage", id: "damaged", expectedVersion: 0, metadata: { role: "derived" } },
+      ]);
+      const reopened = await openForInspection({ app: APP, host: createNodeHost({ storageRoot: root }) });
+      expect(reopened.ledgerFailures.filter(entry => entry.kind === "stored-row-skipped")).toHaveLength(1);
+      expect((await reopened.resources.lineageOf({ kind: "resource", id: "item", revision: 1 })).rootedInOriginal).toBe(true);
+      await reopened.shutdown();
     }, 30_000);
 
     it("权限快照：形状对的取得回来，坏的明确失败（不是一份空快照）", async () => {
