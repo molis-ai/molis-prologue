@@ -10,18 +10,22 @@ const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
 // Real OS isolation only: what the App lets every command use beyond its workspace (toolchains to read and run, caches to
 // read and write), the command's own temporary directory, and the person's Git configuration. Mocks cannot show isolation.
-let scratch: string, project: string, home: string, savedHome: string | undefined;
+let scratch: string, project: string, home: string, savedHome: string | undefined, savedTmp: string | undefined;
 
 beforeEach(() => {
   scratch = realpathSync(mkdtempSync(join(tmpdir(), "prologue-command-dirs-")));
   project = join(scratch, "project"); home = join(scratch, "home");
-  mkdirSync(project); mkdirSync(home);
-  savedHome = process.env.HOME;
+  mkdirSync(project); mkdirSync(home); mkdirSync(join(scratch, "tmp"));
+  savedHome = process.env.HOME; savedTmp = process.env.TMPDIR;
   process.env.HOME = home;
+  // Command temporary directories are counted below: other files' commands run in parallel, so this file has a system
+  // temporary directory of its own.
+  process.env.TMPDIR = join(scratch, "tmp");
 });
 
 afterEach(() => {
   if (savedHome === undefined) delete process.env.HOME; else process.env.HOME = savedHome;
+  if (savedTmp === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = savedTmp;
   rmSync(scratch, { recursive: true, force: true });
 });
 
@@ -106,7 +110,9 @@ describe("命令可用的工作区外目录：工具目录、缓存、各自的�
     writeFileSync(join(home, ".config", "git", "credentials"), "https://user:secret@example.com\n");
     await withHost({}, async (run, present) => {
       if (!present) return;
-      const name = await run("git", ["config", "--global", "--get", "user.name"]);
+      // GIT_DIR skips repository discovery: an ordinary command is refused even a lookup under any .git, and newer Git stops at
+      // that refusal before it reads the global configuration this checks.
+      const name = await run("sh", ["-c", "GIT_DIR=/nonexistent git config --global --get user.name"]);
       expect(name.stdout.trim(), name.stderr).toBe("Probe Person");
       for (const file of [join(home, ".git-credentials"), join(home, ".config", "git", "credentials")]) {
         const credentials = await run("sh", ["-c", `cat "${file}" && echo leaked`]);

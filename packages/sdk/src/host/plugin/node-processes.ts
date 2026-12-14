@@ -456,7 +456,8 @@ export class NodeProcesses {
       if (request.rootRef === null) scratch = mkdtempDisposableSync(resolve(realpathSync(tmpdir()), "prologue-mcp-"));
       const prepared = this.commandTarget(request, pending.signal, scratch?.path);
       const command = prepared instanceof Promise ? await prepared : prepared;
-      const target = scratch ? { ...command, releaseDirectory: () => { command.releaseDirectory?.(); scratch!.remove(); } } : command;
+      const owned = scratch;
+      const target = owned ? { ...command, releaseDirectory: () => { command.releaseDirectory?.(); owned.remove(); } } : command;
       try {
         target.endpoint?.activate();
         this.assertAllowed?.();
