@@ -1,3 +1,4 @@
+import { createReminderFeed } from "../src/context/core/index.js";
 import { describe, expect, it } from "vitest";
 import {
   buildReminders,
@@ -179,4 +180,18 @@ describe("附在观察后面", () => {
     expect(block?.used).toHaveLength(2);
     expect(block?.dropped).toBe(0);
   });
+});
+
+it("诊断优先，技能发现时保留未展示的技能，后台终态只报告一次", () => {
+  let fresh = true;
+  const append = createReminderFeed({
+    diagnostics: () => fresh ? ["check"] : [],
+    skills: () => fresh ? ["skill"] : [],
+    background: () => fresh ? ["done"] : [],
+  }, { ...DEFAULT_REMINDER_LIMITS, maxCount: 1 });
+  expect(append("first", true)).toContain("[diagnostic] check");
+  fresh = false;
+  expect(append("discover", false)).toContain("[background] done");
+  expect(append("later", true)).toContain("[skill] skill");
+  expect(append("end", true)).toBe("end");
 });

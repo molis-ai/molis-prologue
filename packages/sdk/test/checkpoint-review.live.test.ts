@@ -1,3 +1,4 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import {
   chmodSync,
   existsSync,
@@ -9,12 +10,12 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
 import {
-  createRuntime,
   type ExactRef,
   type PolicyRule,
   type PrologueError,
@@ -63,7 +64,7 @@ async function ready(
   options: { maxBytes?: number; host?: ReturnType<typeof createNodeHost> } = {},
 ) {
   const host = options.host ?? createNodeHost({ storageRoot: store });
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host,
     preset: "local-agent",
@@ -124,11 +125,7 @@ function approveGate(runtime: Runtime, now: Awaited<ReturnType<Runtime["readCloc
       if (effect.pending === undefined) {
         throw new Error("missing pending");
       }
-      await runtime.effects.pendings.answer(
-        effect.pending.ref,
-        { kind: "effect-approval", answer: "allow" },
-        now,
-      );
+      await runtime.effects.answer(effect.pending.ref, { kind: "effect-approval", answer: "allow" });
       return runtime.effects.get(effect.ref)!;
     },
   };
@@ -165,11 +162,7 @@ describe("能完整审查并正确批准的检查点回退", () => {
         if (effect.pending === undefined) {
           throw new Error("missing pending");
         }
-        await runtime.effects.pendings.answer(
-          effect.pending.ref,
-          { kind: "effect-approval", answer: "allow" },
-          now,
-        );
+        await runtime.effects.answer(effect.pending.ref, { kind: "effect-approval", answer: "allow" });
         return runtime.effects.get(effect.ref)!;
       },
     });
@@ -192,11 +185,7 @@ describe("能完整审查并正确批准的检查点回退", () => {
           if (effect.pending === undefined) {
             throw new Error("missing pending");
           }
-          await denied.runtime.effects.pendings.answer(
-            effect.pending.ref,
-            { kind: "effect-approval", answer: "deny" },
-            denied.now,
-          );
+          await denied.runtime.effects.answer(effect.pending.ref, { kind: "effect-approval", answer: "deny" });
           return denied.runtime.effects.get(effect.ref)!;
         },
       }),
@@ -232,7 +221,7 @@ describe("能完整审查并正确批准的检查点回退", () => {
       expireMutator.rewind(expireId, expired.now, expirePreview.fingerprint, {
         approvalTtlMs: 1,
         awaitApproval: async (effect, at) =>
-          expired.runtime.effects.whenSettled(effect.ref, {
+          effectOwner(expired.runtime).whenSettled(effect.ref, {
             wallTimeMs: at.wallTimeMs + 20,
             monotonicMs: at.monotonicMs + 20,
           }),
@@ -264,6 +253,8 @@ describe("能完整审查并正确批准的检查点回退", () => {
     await missingMutator.applyPatch(missingPlan, missing.now);
     const missingId = (await missingMutator.checkpoints())[0]!.checkpointId;
     const missingError = await failure(() => missingMutator.rewind(missingId, missing.now));
+    await expect(missingMutator.rewind(missingId, missing.now, undefined, undefined, undefined, "digest"))
+      .rejects.toMatchObject({ code: "WORKSPACE_READ_FAILED" });
     expect(missingError.code).toBe("WORKSPACE_READ_FAILED");
     expect(onDisk()).toBe(NEW);
     await missing.runtime.shutdown();
@@ -351,11 +342,7 @@ describe("能完整审查并正确批准的检查点回退", () => {
         if (effect.pending === undefined) {
           throw new Error("missing pending");
         }
-        await runtime.effects.pendings.answer(
-          effect.pending.ref,
-          { kind: "effect-approval", answer: "allow" },
-          now,
-        );
+        await runtime.effects.answer(effect.pending.ref, { kind: "effect-approval", answer: "allow" });
         return runtime.effects.get(effect.ref)!;
       },
     });
@@ -413,11 +400,7 @@ describe("能完整审查并正确批准的检查点回退", () => {
     if (pending?.effectRef === undefined) {
       throw new Error("rewind pending was not restored");
     }
-    await runtime.effects.pendings.answer(
-      pending.ref,
-      { kind: "effect-approval", answer: "allow" },
-      now,
-    );
+    await runtime.effects.answer(pending.ref, { kind: "effect-approval", answer: "allow" });
     const settled = runtime.effects.get(pending.effectRef);
     if (settled === undefined) {
       throw new Error("authorized rewind effect was missing");
@@ -599,11 +582,7 @@ describe("能完整审查并正确批准的检查点回退", () => {
           if (effect.pending === undefined) {
             throw new Error("missing pending");
           }
-          await runtime.effects.pendings.answer(
-            effect.pending.ref,
-            { kind: "effect-approval", answer: "deny" },
-            now,
-          );
+          await runtime.effects.answer(effect.pending.ref, { kind: "effect-approval", answer: "deny" });
           return runtime.effects.get(effect.ref)!;
         },
       }),
@@ -653,11 +632,7 @@ describe("能完整审查并正确批准的检查点回退", () => {
             if (effect.pending === undefined) {
               throw new Error("missing pending");
             }
-            await runtime.effects.pendings.answer(
-              effect.pending.ref,
-              { kind: "effect-approval", answer: "deny" },
-              now,
-            );
+            await runtime.effects.answer(effect.pending.ref, { kind: "effect-approval", answer: "deny" });
             return runtime.effects.get(effect.ref)!;
           },
         },
@@ -739,7 +714,7 @@ describe("能完整审查并正确批准的检查点回退", () => {
             expect(review.operationKey).toBe("attempt-expire");
             expect(review.sessionId).toBe(session.ref.id);
             expect(review.runId).toBeUndefined();
-            return runtime.effects.whenSettled(effect.ref, {
+            return effectOwner(runtime).whenSettled(effect.ref, {
               wallTimeMs: at.wallTimeMs + 20,
               monotonicMs: at.monotonicMs + 20,
             });
@@ -795,11 +770,7 @@ describe("能完整审查并正确批准的检查点回退", () => {
           if (effect.pending === undefined) {
             throw new Error("missing pending");
           }
-          await runtime.effects.pendings.answer(
-            effect.pending.ref,
-            { kind: "effect-approval", answer: "allow" },
-            now,
-          );
+          await runtime.effects.answer(effect.pending.ref, { kind: "effect-approval", answer: "allow" });
           return runtime.effects.get(effect.ref)!;
         },
       },
@@ -834,5 +805,145 @@ describe("能完整审查并正确批准的检查点回退", () => {
     expect(onDisk()).toBe(NEW);
     expect(runtime.effects.get(receipt.effectRef)?.state).toBe("completed");
     await runtime.shutdown();
+  });
+});
+
+describe("explicit byte review", () => {
+  it.each([
+    ["binary", Buffer.from([0, 255, 9, 0, 43])],
+    ["large", Buffer.from("many".repeat(65_536))],
+    ["bom", Buffer.from([0xef, 0xbb, 0xbf, 0x78, 0x0a])],
+  ] as const)("restores exact %s bytes across restart, after a real approval", async (kind, bytes) => {
+    const path = "input.data";
+    const file = join(project, path);
+    writeFileSync(file, bytes);
+    const initial = await ready();
+    const mutator = initial.runtime.createMutator({ mode: "build", rootRef: initial.root.ref, sessionId: "test" });
+    const { checkpointId } = await mutator.changePath({ path }, initial.now);
+    expect(existsSync(file)).toBe(false);
+    await initial.runtime.shutdown();
+    await initial.host.closeStorage();
+
+    const { runtime, root, now } = await ready(ASK, { maxBytes: 4096 });
+    try {
+      const live = runtime.createMutator({ mode: "build", rootRef: root.ref, sessionId: "test" });
+      const seen = await live.previewRewind(checkpointId);
+      expect(seen.files[0]!.byteLengths).toEqual({ current: null, restored: bytes.length });
+      const expected = createHash("sha256").update(bytes).digest("hex");
+      expect(seen.files[0]!.restored).toBe(expected);
+      if (kind !== "bom") {
+        await expect(live.rewind(checkpointId, now, seen.fingerprint)).rejects.toMatchObject({
+          code: kind === "binary" ? "WORKSPACE_NOT_TEXT" : "WORKSPACE_TOO_LARGE",
+        });
+      }
+      let reviewed = false;
+      const receipt = await live.rewind(checkpointId, now, seen.fingerprint, {
+        awaitApproval: async effect => {
+          const payload = JSON.parse(await publishedText(runtime, effect.proposal.reviewRef!));
+          expect(payload).toMatchObject({ kind: "workspace-rewind", version: 2, format: "sha256",
+            previewFingerprint: seen.fingerprint, operationKey: "return-original", sessionId: "test" });
+          expect(payload.files).toEqual([{ path, current: { exists: false },
+            restored: { exists: true, digest: expected, byteLength: bytes.length } }]);
+          expect(existsSync(file)).toBe(false);
+          reviewed = true;
+          return approveGate(runtime, now).awaitApproval(effect);
+        },
+      }, "return-original", "digest");
+      expect(reviewed).toBe(true);
+      expect(receipt.restored).toEqual([path]);
+      expect(readFileSync(file).equals(bytes)).toBe(true);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("keeps the UTF-8 BOM through patch approval, checkpoint persistence and text rewind", async () => {
+    const bytes = Buffer.from([0xef, 0xbb, 0xbf, 0x78, 0x0a]);
+    const path = join(project, "a.ts");
+    writeFileSync(path, bytes);
+    const original = await ready(ASK);
+    const first = original.runtime.createMutator({ mode: "build", rootRef: original.root.ref });
+    const patch = await first.preparePatch({ path: "a.ts", nextText: NEW });
+    expect(patch.baseText).toBe(bytes.toString("utf8"));
+    await first.applyPatch(patch, original.now, approveGate(original.runtime, original.now));
+    const { checkpointId } = (await first.checkpoints())[0]!;
+    await original.runtime.shutdown();
+    await original.host.closeStorage();
+    const { runtime, root, now } = await ready(ASK);
+    try {
+      const live = runtime.createMutator({ mode: "build", rootRef: root.ref });
+      const preview = await live.previewRewind(checkpointId);
+      expect(preview.files[0]?.byteLengths?.restored).toBe(5);
+      expect(preview.files[0]?.restored).toBe(createHash("sha256").update(bytes).digest("hex"));
+      await live.rewind(checkpointId, now, preview.fingerprint, approveGate(runtime, now));
+      expect(readFileSync(path)).toEqual(bytes);
+
+      const changed = await live.preparePatch({ path: "a.ts", nextText: "latest" });
+      await expect(live.applyPatch(changed, now, {
+        awaitApproval: async effect => {
+          writeFileSync(path, bytes.subarray(3));
+          return approveGate(runtime, now).awaitApproval(effect);
+        },
+      })).rejects.toMatchObject({ code: "PATCH_BASE_CHANGED" });
+      expect(readFileSync(path)).toEqual(bytes.subarray(3));
+    } finally { await runtime.shutdown(); }
+  });
+
+  it.each(["digest", "text"] as const)("takes both move leases before %s rewind and releases partial acquisitions", async mode => {
+    const { runtime, root, now, host } = await ready();
+    try {
+      const live = runtime.createMutator({ mode: "build", rootRef: root.ref });
+      const { checkpointId: id } = await live.changePath({ path: "a.ts", to: "b.ts" }, now);
+      const preview = await live.previewRewind(id);
+      const acquire = (path: string) => host.acquireLease({ resource: `patch:${root.leaseKey}:${path}`, ttlMs: 30_000 });
+      for (const name of ["b.ts", "a.ts"]) {
+        const taken = await acquire(name);
+        try {
+          await expect(live.rewind(id, now, preview.fingerprint, undefined, "return", mode))
+            .rejects.toMatchObject({ code: "LEASE_HELD" });
+          expect(existsSync(join(project, "a.ts"))).toBe(false);
+          expect(onDisk("b.ts")).toBe(OLD);
+          const other = await acquire(name === "a.ts" ? "b.ts" : "a.ts");
+          await host.releaseLease(other.id);
+        } finally { await host.releaseLease(taken.id); }
+      }
+      await live.rewind(id, now, preview.fingerprint, undefined, "return", mode);
+      expect(onDisk()).toBe(OLD);
+      expect(existsSync(join(project, "b.ts"))).toBe(false);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("does not erase a successful rewind receipt when releasing a lease fails", async () => {
+    const original = createNodeHost({ storageRoot: store });
+    let loseAcknowledgement = false;
+    const host = { ...original, async releaseLease(id: string) {
+      await original.releaseLease(id);
+      if (loseAcknowledgement) throw new Error("release acknowledgement lost");
+    } };
+    const { runtime, root, now } = await ready(ALLOW, { host });
+    try {
+      const live = runtime.createMutator({ mode: "build", rootRef: root.ref });
+      const { checkpointId } = await live.changePath({ path: "a.ts" }, now);
+      const seen = await live.previewRewind(checkpointId);
+      loseAcknowledgement = true;
+      const result = await live.rewind(checkpointId, now, seen.fingerprint);
+      expect(result).toMatchObject({ restored: ["a.ts"], leaseReleaseFailed: true });
+      expect(runtime.effects.get(result.effectRef)?.state).toBe("completed");
+      expect(onDisk()).toBe(OLD);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("rechecks an absent path after approval, even when replaced by a zero-byte file", async () => {
+    const { runtime, root, now } = await ready(ASK);
+    try {
+      const live = runtime.createMutator({ mode: "build", rootRef: root.ref });
+      const { checkpointId } = await live.changePath({ path: "a.ts" }, now, { gate: approveGate(runtime, now) });
+      const seen = await live.previewRewind(checkpointId);
+      await expect(live.rewind(checkpointId, now, seen.fingerprint, {
+        awaitApproval: async effect => {
+          writeFileSync(join(project, "a.ts"), "");
+          return approveGate(runtime, now).awaitApproval(effect);
+        },
+      }, undefined, "digest")).rejects.toMatchObject({ code: "CHECKPOINT_STALE" });
+      expect(onDisk()).toBe("");
+    } finally { await runtime.shutdown(); }
   });
 });

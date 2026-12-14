@@ -121,7 +121,6 @@ function codingExecutors(
     [CODING_EXECUTORS.symbols]: note(CODING_EXECUTORS.symbols),
     [CODING_EXECUTORS.notebook]: note(CODING_EXECUTORS.notebook),
     [CODING_EXECUTORS.formatter]: note(CODING_EXECUTORS.formatter),
-    [CODING_EXECUTORS.diagnostics]: note(CODING_EXECUTORS.diagnostics),
   };
 }
 
@@ -275,7 +274,7 @@ describe("相同 pack：两条 Session 各自的执行器，交错也不串", ()
         pack: OFFICIAL_CODING_PACK,
         executors: codingExecutors("B", ran),
       });
-      expect(runtime.tools.listWithState()).toHaveLength(5);
+      expect(runtime.tools.listWithState()).toHaveLength(4);
       await runOnce(runtime, sessionA, "status-a");
       await runOnce(runtime, sessionB, "status-b");
       expect(ran).toEqual(["A:coding.git-status", "B:coding.git-status"]);
@@ -633,7 +632,7 @@ describe("失败不破坏已装绑定，也不泄漏会话", () => {
         executors: codingExecutors("B", ran),
       });
       expect((await runtime.sessions.list()).sessions).toHaveLength(2);
-      expect(runtime.tools.list()).toHaveLength(5);
+      expect(runtime.tools.list()).toHaveLength(4);
       await runOnce(runtime, sessionA, "go");
       expect(ran).toEqual(["A:coding.git-status"]);
     } finally {
@@ -861,11 +860,7 @@ describe("裸 Session、审批链、内置工具", () => {
         },
       );
       expect(executed).toBe(0);
-      await runtime.effects.pendings.answer(
-        pending.pendingRef,
-        { kind: "effect-approval", answer: "deny" },
-        await runtime.readClock(),
-      );
+      await runtime.effects.answer(pending.pendingRef, { kind: "effect-approval", answer: "deny" });
       await waitFor(
         () => seen.some((one) => one.type === "completed" || one.type === "failed" || one.type === "cancelled"),
         "run after denial",

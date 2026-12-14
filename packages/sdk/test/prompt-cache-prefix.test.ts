@@ -618,16 +618,12 @@ describe("start.attachments 永久锚定在原始用户任务消息（零前缀�
           seen.push(event);
           if (!injected && event.type === "tool-result") {
             injected = true;
-            const nowMs = 1_700_000_000_000;
-            const sent = runtime.delivery.send({
+            void runtime.delivery.inject({
               from: sender.ref,
               to: session.ref,
-              kind: "inject",
               body: "MID-RUN-INJECTED-NOTE",
               idempotencyKey: "inj-1",
-            }, nowMs);
-            runtime.delivery.markDelivered(sent.ref, nowMs);
-            void runtime.acceptInjection({ envelope: sent.ref, accepted: true });
+            });
           }
           if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
             resolve();

@@ -1,4 +1,4 @@
-import type { ExactRef } from "../../kernel/core/index.js";
+import { armBoundedTimeout, type ExactRef } from "../../kernel/core/index.js";
 import type { MemoryMeta, MemoryRecord, MemoryScope } from "./memory-record.js";
 import type { MemoryFormationTrigger } from "./policy.js";
 import type { MemorySourceRef, MemorySourceSnapshot } from "./candidate-sources.js";
@@ -35,6 +35,18 @@ export interface MemoryFormationInput {
   readonly slots?: readonly MemoryFormationSlot[];
   readonly signal?: AbortSignal;
 }
+/** The App chooses source events, never the model. Temporary grants and tactics
+ * are single-use material. Only explicit reusable sources reach formation. */
+export type BeforeCompaction = (input: {
+  readonly session: ExactRef<"session">;
+  readonly run: ExactRef<"run">;
+  readonly signal: AbortSignal;
+}) => Promise<void | {
+  readonly operationId: string;
+  readonly sources: readonly { readonly ref: MemorySourceRef; readonly reuse: "cross-task" | "once" }[];
+  readonly slots: readonly MemoryFormationSlot[];
+}>;
+
 export interface MemoryExtractionDraft {
   readonly slotId: string;
   readonly text: string;
@@ -73,4 +85,34 @@ export interface MemoryFormationResult {
   /** Calls count SDK extractor invocations, not Provider attempts. */
   readonly extraction: { readonly calls: number; readonly usage?: MemoryExtractionUsage };
   readonly code?: string;
+}
+
+/** A missed candidate can be offered again by its source owner. Never stall the Run
+ * or hand out an ambient writer. A late selector cannot dispatch extraction. */
+export async function prepareCompactionMemory(
+  step: { readonly timeoutMs: number; readonly select: BeforeCompaction; readonly session: ExactRef<"session">;
+    readonly run: ExactRef<"run">; readonly form: (request: MemoryFormationInput) => Promise<MemoryFormationResult> },
+  parent: AbortSignal,
+): Promise<MemoryFormationResult["outcome"]> {
+  const timer = new AbortController();
+  const signal = AbortSignal.any([parent, timer.signal]);
+  const clear = armBoundedTimeout(step.timeoutMs, () => timer.abort(), { keepAlive: true });
+  let stop!: () => void;
+  const closed = new Promise<"cancelled" | "timeout">(resolve => {
+    stop = () => resolve(parent.aborted ? "cancelled" : "timeout");
+    signal.addEventListener("abort", stop, { once: true });
+    if (signal.aborted) stop();
+  });
+  const work = async () => {
+    if (signal.aborted) return "cancelled" as const;
+    const selected = await step.select({ session: step.session, run: step.run, signal });
+    if (!selected || signal.aborted) return "skipped" as const;
+    const sources = selected.sources.filter(one => one.reuse === "cross-task").map(one => one.ref);
+    if (sources.length === 0) return "skipped" as const;
+    const result = await step.form({ operationId: selected.operationId, trigger: "app-scheduled", sources, slots: selected.slots, signal });
+    return result.outcome;
+  };
+  try { return await Promise.race([closed, work()]); }
+  catch { return "failed"; }
+  finally { clear(); signal.removeEventListener("abort", stop); }
 }

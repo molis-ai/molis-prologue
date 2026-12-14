@@ -1,5 +1,6 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
-import { createRuntime, freezeRules, narrowestMatch, type ObservationKind, type PrologueError, type SurfaceKind, type UiAction, type UiControl, type UiSurface, redactSurfaceError } from "../src/index.js";
+import { freezeRules, narrowestMatch, type ObservationKind, type PrologueError, type SurfaceKind, type UiAction, type UiControl, type UiSurface, redactSurfaceError } from "../src/index.js";
 import { assertScope } from "../src/ui-control/core/index.js";
 import { createUiControl } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
@@ -68,7 +69,7 @@ async function ready(over: Partial<{
   redactScreenshot: (bytes: Uint8Array) => Promise<Uint8Array>;
   limits: { observationTtlMs: number; maxObservationBytes: number };
 }> = {}) {
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host: createMemoryHost(),
     // **同一条门**：这一册只把动作递进去，不另开一条。
@@ -76,7 +77,7 @@ async function ready(over: Partial<{
   });
   let ids = 0;
   const control: UiControl = createUiControl({
-    chain: runtime.effects,
+    chain: effectOwner(runtime),
     store: runtime.resources,
     newId: () => `u-${(ids += 1)}`,
     ...(over.limits === undefined ? {} : { limits: over.limits }),
@@ -355,14 +356,14 @@ describe("观察旧了就不得再点", () => {
 describe("过门：动作仍然是副作用", () => {
   it("**拒绝界面动作的策略下动作次数为零**", async () => {
     const seen = screen();
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       rules: [{ source: "user", effect: "deny", kinds: ["external_send"], match: { what: "surface" } }],
     });
     let ids = 0;
     const control = createUiControl({
-      chain: runtime.effects,
+      chain: effectOwner(runtime),
       store: runtime.resources,
       newId: () => `u-${(ids += 1)}`,
     });
@@ -383,14 +384,14 @@ describe("过门：动作仍然是副作用", () => {
   });
 
   it("**等一下也过门**——显式规则拦得住它，不留一个能绕行的动作种类", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       rules: [{ source: "user", effect: "deny", match: { what: "surface", action: "wait" } }],
     });
     let ids = 0;
     const control = createUiControl({
-      chain: runtime.effects,
+      chain: effectOwner(runtime),
       store: runtime.resources,
       newId: () => `u-${(ids += 1)}`,
     });
@@ -413,7 +414,7 @@ describe("过门：动作仍然是副作用", () => {
      * `ask-all` 档下本机改动默认要问，只读那条规则替它免不掉。
      */
     const seen = screen();
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       approvalPolicy: { tier: "ask-all" },
@@ -423,7 +424,7 @@ describe("过门：动作仍然是副作用", () => {
     });
     let ids = 0;
     const control = createUiControl({
-      chain: runtime.effects,
+      chain: effectOwner(runtime),
       store: runtime.resources,
       newId: () => `u-${(ids += 1)}`,
     });
@@ -675,7 +676,7 @@ describe("动作本身不成立就不准备", () => {
 
   it("**别处准备的那一笔派不出去**", async () => {
     const kit = await ready();
-    const stray = await kit.runtime.effects.prepare(
+    const stray = await effectOwner(kit.runtime).prepare(
       {
         kind: "local_write",
         subject: { what: "other", label: "ui:browser:pointer" },
@@ -795,19 +796,19 @@ describe("崩溃且结果未知不自动重放", () => {
 describe("按这一家、按这个应用挑目标", () => {
   /** 只放行指定 scope 的那一条规则；`ask-all` 档下其余本机改动落到默认询问。 */
   async function withRules(
-    rules: Parameters<typeof createRuntime>[0]["rules"],
+    rules: Parameters<typeof openForInspection>[0]["rules"],
     over: Parameters<typeof surface>[0] = {},
   ) {
     const seen = screen();
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       approvalPolicy: { tier: "ask-all" },
-      rules: rules as NonNullable<Parameters<typeof createRuntime>[0]["rules"]>,
+      rules: rules as NonNullable<Parameters<typeof openForInspection>[0]["rules"]>,
     });
     let ids = 0;
     const control = createUiControl({
-      chain: runtime.effects,
+      chain: effectOwner(runtime),
       store: runtime.resources,
       newId: () => `u-${(ids += 1)}`,
     });
@@ -817,7 +818,7 @@ describe("按这一家、按这个应用挑目标", () => {
 
   async function outcomeOn(
     scope: string,
-    match: NonNullable<Parameters<typeof createRuntime>[0]["rules"]>[number]["match"],
+    match: NonNullable<Parameters<typeof openForInspection>[0]["rules"]>[number]["match"],
     over: Parameters<typeof surface>[0] = {},
   ) {
     const kit = await withRules(
@@ -931,9 +932,9 @@ describe("按这一家、按这个应用挑目标", () => {
   });
 
   it("**每一家问一次**：第一次点要问，记住之后同一家的点击、打字不再问，换一家照样问；悬停、滚动从来不问", async () => {
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost() });
     let ids = 0;
-    const control = createUiControl({ chain: runtime.effects, store: runtime.resources, newId: () => `site-${(ids += 1)}` });
+    const control = createUiControl({ chain: effectOwner(runtime), store: runtime.resources, newId: () => `site-${(ids += 1)}` });
     let origin = "https://github.com";
     const target = control.attach(surface({ identity: () => origin, scope: () => origin }));
     const act = async (action: UiAction) => {
@@ -944,11 +945,7 @@ describe("按这一家、按这个应用挑目标", () => {
     expect(first.decision).toMatchObject({ outcome: "ask", reason: "external-default" });
     expect((await act({ what: "hover", x: 1, y: 1 })).decision.outcome).toBe("allow");
     expect((await act({ what: "scroll", x: 1, y: 1, dx: 0, dy: 40 })).decision.outcome).toBe("allow");
-    await runtime.effects.pendings.answer(
-      first.effect.pending!.ref,
-      { kind: "effect-approval", answer: "allow", remember: { scope: "session" } },
-      await runtime.readClock(),
-    );
+    await runtime.effects.answer(first.effect.pending!.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "session" } });
     expect((await act(CLICK)).decision).toMatchObject({ outcome: "allow", reason: "standing-approval" });
     const typed = new TextEncoder().encode("hi");
     const stage = runtime.resources.stage({ mediaKind: "text", byteLength: typed.byteLength, label: "typed text" });
@@ -962,9 +959,9 @@ describe("按这一家、按这个应用挑目标", () => {
 
   /** 一台挂好的浏览器界面：`act` 每次现看一眼再准备，`allow` 点允许并记在这一会话。 */
   async function siteKit(start: string) {
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost() });
     let ids = 0;
-    const control = createUiControl({ chain: runtime.effects, store: runtime.resources, newId: () => `kit-${(ids += 1)}` });
+    const control = createUiControl({ chain: effectOwner(runtime), store: runtime.resources, newId: () => `kit-${(ids += 1)}` });
     let origin = start;
     const target = control.attach(surface({ identity: () => origin, scope: () => origin }));
     const act = async (action: UiAction) => {
@@ -972,7 +969,7 @@ describe("按这一家、按这个应用挑目标", () => {
       return control.prepare({ observationRef: observation.ref, action, now: await runtime.readClock(), nowMs: 0 });
     };
     const allow = async (proposal: Awaited<ReturnType<typeof act>>) =>
-      runtime.effects.pendings.answer(proposal.effect.pending!.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "session" } }, await runtime.readClock());
+      runtime.effects.answer(proposal.effect.pending!.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "session" } });
     return { runtime, act, allow, move: (next: string) => { origin = next; } };
   }
 
@@ -999,13 +996,13 @@ describe("按这一家、按这个应用挑目标", () => {
   });
 
   it("**跳页目的地和规则同一个归一化**：`https://bank.example./` 躲不过写给 `https://bank.example` 的拒绝", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       rules: [{ source: "user", effect: "deny", match: { what: "surface", surface: "browser", scope: "https://bank.example" } }],
     });
     let ids = 0;
-    const control = createUiControl({ chain: runtime.effects, store: runtime.resources, newId: () => `dot-${(ids += 1)}` });
+    const control = createUiControl({ chain: effectOwner(runtime), store: runtime.resources, newId: () => `dot-${(ids += 1)}` });
     const target = control.attach(surface({ identity: () => "https://github.com", scope: () => "https://github.com" }));
     const observation = await control.observe({ targetRef: target.ref, kind: "dom", nowMs: 0 });
     const proposal = await control.prepare({ observationRef: observation.ref, action: { what: "navigate", url: "https://bank.example./login" }, now: await runtime.readClock(), nowMs: 0 });
@@ -1103,14 +1100,14 @@ describe("驱动报的 scope 得是粗粒度的那一个", () => {
 describe("往外传文件是一种说得出口的动作", () => {
   it("**上传归 `external_send`，一条「本机随便改」的规则放不过去**", async () => {
     const seen = screen();
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       rules: [{ source: "user", effect: "allow", match: { what: "surface", action: "pointer" } }],
     });
     let ids = 0;
     const control = createUiControl({
-      chain: runtime.effects,
+      chain: effectOwner(runtime),
       store: runtime.resources,
       newId: () => `u-${(ids += 1)}`,
     });
@@ -1223,7 +1220,7 @@ describe("判过之后这一家就不许再换", () => {
 
 describe("跨源导航收紧：不让已批站点给未授权目标免审批放行", () => {
   it("同源直放、从空白页跳走照样过它那边的询问规则、未授权或显式 ask 目标必须待批、deny 目标直接拒绝", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       posture: { sandbox: "workspace-write" },
@@ -1236,7 +1233,7 @@ describe("跨源导航收紧：不让已批站点给未授权目标免审批放�
     });
     let ids = 0;
     const control = createUiControl({
-      chain: runtime.effects,
+      chain: effectOwner(runtime),
       store: runtime.resources,
       newId: () => `nav-${(ids += 1)}`,
     });
@@ -1308,7 +1305,7 @@ describe("跨源导航收紧：不让已批站点给未授权目标免审批放�
   });
 
   it("没人批过的源站导航到显式要问的目标源：照样要问，不被任何一边放行带过去", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       posture: { sandbox: "workspace-write" },
@@ -1318,7 +1315,7 @@ describe("跨源导航收紧：不让已批站点给未授权目标免审批放�
     });
     let ids = 0;
     const control = createUiControl({
-      chain: runtime.effects,
+      chain: effectOwner(runtime),
       store: runtime.resources,
       newId: () => `nav-mono-${(ids += 1)}`,
     });

@@ -7,7 +7,7 @@ import { isTerminalRunState, type Run } from "../../session/core/index.js";
 /** Last synchronous fence after receipt preparation, before recording any direct/peer input. */
 export function assertChildInputAuthority(boards: RunBoard, registry: SubagentRegistry, session: string, run: string | undefined, assertCurrent?: () => void): void {
   assertCurrent?.();
-  const child = registry.list().find(one => one.session.id === session && one.run.id === run);
+  const child = run === undefined ? undefined : registry.linkForSession(session, run);
   if (child !== undefined) assertSubagentAuthority(boards, child, registry);
 }
 

@@ -1,4 +1,5 @@
-import type { ExactRef } from "../../kernel/core/index.js";
+import { parseSkillMarkdown, type SkillMetadata } from "./markdown.js";
+import { isPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { IgnoreRules } from "../../context/core/index.js";
 
 /**
@@ -12,14 +13,17 @@ export interface SkillCandidate {
   readonly name: string;
   /** 一句说明。**有界**——目录里不放正文。 */
   readonly summary: string;
+  readonly metadata?: SkillMetadata;
 }
 
 export interface DiscoveryIndex {
   readonly candidates: readonly SkillCandidate[];
+  readonly problems?: readonly { readonly path: string; readonly code: "invalid-header" | "duplicate-name" | "unreadable" }[];
 }
 
 /** 读一个目录。**只读**——`payload` 一次也不跑。 */
 export type DirectoryReader = (path: string) => Promise<readonly { readonly path: string; readonly text: string }[]>;
+type SkillFile = Awaited<ReturnType<DirectoryReader>>[number];
 
 /** 约定目录。App 可以配，但默认就是这几个。 */
 export const DEFAULT_SKILL_DIRS: readonly string[] = [".prologue/skills", "skills"];
@@ -39,7 +43,7 @@ export const DEFAULT_SKILL_DIRS: readonly string[] = [".prologue/skills", "skill
 export const DEFAULT_SKILL_SUMMARY_CHARS = 8_000;
 
 export async function discoverSkills(input: {
-  readonly read: DirectoryReader;
+  readonly read: DirectoryReader | ((path: string) => AsyncIterable<SkillFile>);
   readonly dirs?: readonly string[];
   readonly ignore?: IgnoreRules;
   /**
@@ -49,38 +53,52 @@ export async function discoverSkills(input: {
   readonly maxSummaryChars: number;
 }): Promise<DiscoveryIndex> {
   const candidates: SkillCandidate[] = [];
+  const problems: NonNullable<DiscoveryIndex["problems"]>[number][] = [];
   const seen = new Set<string>();
 
-  for (const dir of input.dirs ?? DEFAULT_SKILL_DIRS) {
-    let files: readonly { path: string; text: string }[];
+  function index(file: SkillFile): void {
+    const { path } = file;
+    if (!/(?:^|\/)SKILL\.md$/i.test(path) || seen.has(path) || (input.ignore && !input.ignore.isVisible(path))) return;
+    seen.add(path);
+    let parsed: ReturnType<typeof parseSkillMarkdown>;
     try {
-      files = await input.read(dir);
+      parsed = parseSkillMarkdown(file.text);
     } catch {
-      // 目录不存在不是错。约定目录本来就可能没有。
-      continue;
+      problems.push({ path, code: "invalid-header" });
+      return;
     }
-    for (const file of files) {
-      // 遵守忽略规则。被忽略的依赖目录里那些 SKILL.md 不该出现。
-      if (input.ignore !== undefined && !input.ignore.isVisible(file.path)) {
-        continue;
+    const { metadata, body } = parsed;
+    const summary = metadata.summary ?? metadata.description ?? firstLine(body);
+    const bounded = summary.slice(0, input.maxSummaryChars);
+    // Sliced strings can retain the entire SKILL.md in V8. Copy only the index.
+    candidates.push(structuredClone({
+      path,
+      name: metadata.id ?? nameFrom(path),
+      summary: /[\uD800-\uDBFF]$/.test(bounded) ? bounded.slice(0, -1) : bounded,
+      ...(Object.keys(metadata).length > 0 && { metadata }),
+    }));
+  }
+
+  for (const dir of [...(input.dirs ?? DEFAULT_SKILL_DIRS)]) {
+    try {
+      const files = await input.read(dir);
+      for await (const file of files) index(file);
+    } catch (error) {
+      if (isPrologueError(error)) {
+        if (error.code !== "ROOT_NOT_FOUND") throw error;
+      } else {
+        problems.push({ path: dir, code: "unreadable" });
       }
-      if (!/(?:^|\/)SKILL\.md$/i.test(file.path)) {
-        continue;
-      }
-      if (seen.has(file.path)) {
-        continue;
-      }
-      seen.add(file.path);
-      candidates.push({
-        path: file.path,
-        name: nameFrom(file.path),
-        summary: summaryFrom(file.text, input.maxSummaryChars),
-      });
     }
   }
 
   candidates.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  return { candidates };
+  const names = new Map<string, number>();
+  for (const { name } of candidates) names.set(name, (names.get(name) ?? 0) + 1);
+  for (const { name, path } of candidates) {
+    if (names.get(name)! > 1) problems.push({ path, code: "duplicate-name" });
+  }
+  return { candidates, ...(problems.length > 0 && { problems }) };
 }
 
 function nameFrom(path: string): string {
@@ -88,50 +106,11 @@ function nameFrom(path: string): string {
   return parts.at(-2) ?? parts.at(-1) ?? path;
 }
 
-/**
- * 从正文里取第一行当说明，**截断**。
- *
- * 整篇正文要看的时候经资源引用给，不整包灌进消息。
- */
-function summaryFrom(text: string, maxSummaryChars: number): string {
-  const cleaned = text.startsWith("\uFEFF") ? text.slice(1) : text;
-  const lines = cleaned.split(/\r?\n/);
-  let start = 0;
-  // Skip YAML Frontmatter (`---` ... `---` / `...`) so standard SKILL.md files do not yield `"---"`.
-  if (lines[0]?.trim() === "---") {
-    let close = -1;
-    let fmDescription: string | undefined;
-    for (let i = 1; i < lines.length; i += 1) {
-      const rawLine = lines[i]!;
-      const trimmed = rawLine.trim();
-      if (trimmed === "---" || trimmed === "...") {
-        close = i;
-        break;
-      }
-      if (fmDescription === undefined) {
-        // 仅匹配顶层（无前导缩进）的 `description:`，不误抓 `metadata:\n  description:` 等嵌套字段。
-        const match = /^description\s*:\s*(.+)$/.exec(rawLine);
-        if (match !== null) {
-          const raw = match[1]!.trim();
-          if (!/^[|>][-+]?$/.test(raw)) {
-            const unquoted = raw.replace(/^(['"])(.*)\1$/, "$2").trim();
-            if (unquoted.length > 0) fmDescription = unquoted;
-          }
-        }
-      }
-    }
-    if (close >= 0) {
-      if (fmDescription !== undefined) return fmDescription.slice(0, maxSummaryChars);
-      start = close + 1;
-    }
-  }
-  for (let i = start; i < lines.length; i += 1) {
-    const trimmed = lines[i]!.replace(/^#+\s*/, "").trim();
-    if (trimmed.length > 0) {
-      return trimmed.slice(0, maxSummaryChars);
-    }
-  }
-  return "";
+function firstLine(body: string): string {
+  const first = /\S/u.exec(body);
+  if (!first) return "";
+  const end = body.indexOf("\n", first.index);
+  return body.slice(first.index, end === -1 ? undefined : end).replace(/^#+\s*/u, "").trim();
 }
 
 /**

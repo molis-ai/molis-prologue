@@ -1,6 +1,6 @@
 # Wave 1 审查加固后交接与后续路线（含独立复查轮）
 
-- **状态**：`handoff`（Wave 1 PR `#242` 已于 2026-12-08 合入 `main` `8993ecd15`；**下一会话首件事：执行 §3 Phase 0 独立冷启动复查轮**，再按用户拍板推进后续阶段）
+- **状态** `handoff`。保留下文 12 月 8 日快照。#244 已实施首轮复查加固，#245–248 也已合入。现行状态与余项见[执行队列](requirement-order.md)。
 - **依据事实源**：[`AGENTS.md`](../../AGENTS.md)、[`architecture.md`](../product/architecture.md)、[`harness-optimization-plan.md`](./harness-optimization-plan.md)、[`not-done.md`](./slimming-batch-113-work-swap/not-done.md)
 
 ---

@@ -1,10 +1,15 @@
-import type { ToolRunner } from "../../tool/core/index.js";
+import { SYSTEM_TOOL_NAMES, type SystemToolName, type ToolRunner } from "../../tool/core/index.js";
 import { createToolContext, type SystemToolInput } from "./system-tools-context.js";
 import { workspaceTools } from "./system-tools-workspace.js";
 import { agentTools } from "./system-tools-agent.js";
 import { collaborationTools } from "./system-tools-collaboration.js";
 import { outwardTools } from "./system-tools-outward.js";
 import { surfaceTools } from "./system-tools-surface.js";
+
+const systemNames = new Set<string>(SYSTEM_TOOL_NAMES);
+function isSystemName(name: string): name is SystemToolName {
+  return systemNames.has(name);
+}
 
 /**
  * 系统工具闭集的**默认执行器**。
@@ -27,7 +32,9 @@ export function createSystemToolRunner(input: SystemToolInput): ToolRunner {
   const surface = surfaceTools(tool);
 
   const run: ToolRunner = async (call) => {
-    switch (call.registration.name) {
+    const name = call.registration.name;
+    if (!isSystemName(name)) return outward.callMcpTool(call);
+    switch (name) {
       case "list":
         return workspace.list(call);
       case "search":
@@ -36,6 +43,8 @@ export function createSystemToolRunner(input: SystemToolInput): ToolRunner {
         return workspace.read(call);
       case "write":
         return workspace.write(call);
+      case "apply_patch":
+        return workspace.editFiles(call);
       case "edit":
         return workspace.edit(call);
       case "run-command":
@@ -102,6 +111,9 @@ export function createSystemToolRunner(input: SystemToolInput): ToolRunner {
         return agent.sleep(call);
       case "context-remaining":
         return agent.contextRemaining();
+      case "read-resource":
+      case "grep-resource":
+        return agent.observation(call);
       case "find-tools":
         return agent.findTools(call);
       case "web-search":
@@ -115,7 +127,7 @@ export function createSystemToolRunner(input: SystemToolInput): ToolRunner {
       case "surface-act":
         return surface.operate(call);
       default:
-        return outward.callMcpTool(call);
+        return name satisfies never;
     }
   };
 

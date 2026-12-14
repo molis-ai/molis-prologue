@@ -1,5 +1,6 @@
 // Producer for streamed-progress.live: real Node storage, a block write that never returns (the crash point between
 // "pushed" and "saved"), then the parent SIGKILLs this process.
+import { sessionCommands } from "../../dist/session/core/index.js";
 import { createRuntime } from "../../dist/index.js";
 import { createNodeHost } from "../../dist/node.js";
 import { createMemoryHost } from "../../dist/testing/api/index.js";
@@ -64,7 +65,7 @@ const observed = [];
 const earlyBoundary = [];
 let pushedUnsaved;
 const reached = new Promise((resolve) => { pushedUnsaved = resolve; });
-const run = await session.startRun({
+const run = await sessionCommands(session).startRun({
   protocol: "openai-compatible",
   endpoint: "https://example.com/v1/chat/completions",
   model: "local-script",

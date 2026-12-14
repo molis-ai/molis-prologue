@@ -1,7 +1,7 @@
 import { createPrologueError, mintRef } from "../../kernel/core/index.js";
 import { SurfaceState, type Held } from "./control-state.js";
 import { observeSurface, prepareSurface, performSurface } from "./control-operations.js";
-import type { UiControl, UiControlDeps, UiTarget } from "./surface.js";
+import type { UiControl, UiControlDeps, UiLimits, UiTarget } from "./surface.js";
 
 export {
   assertScope,
@@ -36,7 +36,7 @@ export function createUiControl(deps: UiControlDeps): UiControl {
 }
 
 /** Composition-only drain; retired targets are deliberately absent from the public catalog. */
-export function createUiControlOwner(deps: UiControlDeps): { readonly control: UiControl; readonly settleDetached: () => Promise<void>; readonly guard: SurfaceState["guard"] } {
+export function createUiControlOwner(deps: UiControlDeps, resourceMaxBytes?: number): { readonly control: UiControl; readonly forTools: (limits: UiLimits) => UiControl; readonly settleDetached: () => Promise<void>; readonly guard: SurfaceState["guard"] } {
   const state = new SurfaceState(deps.chain);
   const { targets, observations, retiring, view, targetOf, closeDriver } = state;
   const control: UiControl = {
@@ -59,7 +59,7 @@ export function createUiControlOwner(deps: UiControlDeps): { readonly control: U
     },
     list: () => Object.freeze([...targets.values()].map(view)),
     reviewTarget: state.reviewTarget,
-    observe: (input) => observeSurface(state, deps, input),
+    observe: (input) => observeSurface(state, deps, input, resourceMaxBytes),
     prepare: (input) => prepareSurface(state, deps, input),
     perform: (input) => performSurface(state, deps, input),
     async close(ref): Promise<UiTarget> {
@@ -75,5 +75,14 @@ export function createUiControlOwner(deps: UiControlDeps): { readonly control: U
       return state.detach(target);
     },
   };
-  return { control, settleDetached: state.settleDetached, guard: state.guard };
+  function forTools(limits: UiLimits): UiControl {
+    if (limits === deps.limits) return control;
+    const scoped = { ...deps, limits };
+    return {
+      ...control,
+      observe: input => observeSurface(state, scoped, input, resourceMaxBytes),
+      prepare: input => prepareSurface(state, scoped, input),
+    };
+  }
+  return { control, forTools, settleDetached: state.settleDetached, guard: state.guard };
 }

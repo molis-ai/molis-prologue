@@ -295,3 +295,74 @@ describe("用量明细查询", () => {
     expect(runtime.usageEntries({ sinceMs: cutoff + 10_000 })).toEqual([]);
   }, 20_000);
 });
+
+describe("usage tariffs", () => {
+  const target = { protocol: "openai-compatible", model: "mine", endpoint: "https://example.org/proxy/path?param=hidden" };
+  const usd = { currency: "USD", input: 1, output: 2 };
+  const prompt = readReportedUsage({ prompt_tokens: 50, completion_tokens: 10 })!;
+  it("prices only the necessary counts and stores a stable value", () => {
+    const ledger = createUsageLedger(undefined, (identity) => {
+      expect(identity).toEqual({ protocol: target.protocol, model: "mine", origin: "https://example.org" });
+      return usd;
+    });
+    const before = { ...prompt, input: { ...prompt.input } };
+    ledger.record(before, 2, target);
+    before.input.tokens = 0;
+    const entry = ledger.entries()[0]!;
+    expect(entry.receipt.cost).toEqual({ amount: 70 / 1_000_000, currency: "USD", source: "estimated" });
+    expect(entry.receipt.input.tokens).toBe(50);
+    expect(Reflect.set(entry.receipt.cost, "amount", 9)).toBe(false);
+    expect(Reflect.set(entry, "atMs", 0)).toBe(false);
+    expect(ledger.entries({ sinceMs: 1 })[0]?.receipt.cost.amount).toBe(70 / 1_000_000);
+    expect(ledger.budget.spentTokens).toBe(60);
+  });
+
+  it("calculates decimal rates without accumulated drift, including scientific notation", () => {
+    const usage = readReportedUsage({ prompt_tokens: 7, completion_tokens: 1 })!;
+    const ledger = createUsageLedger(undefined, () => ({ ...usd, input: 0.1, output: 0.2 }));
+    ledger.record(usage, 10, target);
+    expect(ledger.entries()[0]?.receipt.cost.amount).toBe(0.0000009);
+    const tiny = createUsageLedger(undefined, () => ({ ...usd, input: 1e-8, output: 2e-8 }));
+    tiny.record(usage, 11, target);
+    expect(tiny.entries()[0]?.receipt.cost.amount).toBe(9e-14);
+  });
+
+  it("keeps missing, invalid and conflicting pricing unknown and accepts a declared zero price", () => {
+    for (const price of [() => undefined, () => { throw Error("private app detail"); },
+      () => ({ ...usd, input: -1 }), () => ({ ...usd, cacheWrite: 3 }),
+      () => ({ ...usd, cacheRead: 0.1 }), () => ({ ...usd, currency: "" }), () => ({ ...usd, output: Infinity })]) {
+      const ledger = createUsageLedger(undefined, price);
+      ledger.record(prompt, 10, target);
+      expect(ledger.entries()[0]?.receipt.cost).toEqual({ source: "unknown", amount: undefined, currency: undefined });
+      expect(ledger.budget.spentTokens).toBe(60);
+    }
+    const invalid = readReportedUsage({ prompt_tokens: 3, completion_tokens: 1, prompt_tokens_details: { cached_tokens: 9 } })!;
+    const ledger = createUsageLedger(undefined, () => usd);
+    ledger.record(invalid, 11, target);
+    expect(ledger.entries()[0]?.receipt.cost.source).toBe("unknown");
+    const free = createUsageLedger(undefined, () => ({ ...usd, input: 0, output: 0 }));
+    free.record(prompt, 12, target);
+    expect(free.entries()[0]?.receipt.cost).toEqual({ source: "estimated", currency: "USD", amount: 0 });
+  });
+});
+
+it("a reported currency cannot carry a URL, path or unbounded text into a charge", () => {
+  for (const currency of ["https://service.invalid/sensitive", "/private/documents", "X".repeat(2000), "sk-" + "a".repeat(28), "name\u0000suffix"]) {
+    const receipt = readReportedUsage({ total_tokens: 5, cost: { currency, amount: 7 } });
+    expect(receipt?.cost.source).toBe("unknown");
+  }
+  expect(readReportedUsage({ cost: { amount: 3, currency: "EUR" } })?.cost.amount).toBe(3);
+});
+
+it.each(["usd", "credits", "unit-per-job.v2", "API_CREDITS"])("keeps reported billing unit %s intact", currency => {
+  const receipt = readReportedUsage({ total_tokens: 5, cost: { currency, amount: 7 } });
+  expect(receipt?.cost).toEqual({ source: "reported", currency, amount: 7 });
+});
+
+it("an unavailable price function leaves a usable unpriced ledger", () => {
+  const ledger = createUsageLedger(50, 4 as never);
+  const raw = readReportedUsage({ input_tokens: 2, output_tokens: 1 })!;
+  ledger.record(raw, 100, { protocol: "p", model: "m", endpoint: "https://model.example" });
+  expect(ledger.entries()[0]?.receipt.cost.source).toBe("unknown");
+  expect(ledger.budget.spentTokens).toBe(3);
+});

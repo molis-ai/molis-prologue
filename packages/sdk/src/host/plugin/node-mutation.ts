@@ -14,7 +14,7 @@ import {
   openSync,
   renameSync,
   rmSync,
-  writeSync,
+  writeFileSync,
 } from "node:fs";
 import { dirname } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
@@ -76,7 +76,7 @@ export class NodeMutation {
       return undefined;
     }
     try {
-      return new TextDecoder("utf-8", { fatal: true }).decode(inspected.bytes);
+      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(inspected.bytes);
     } catch {
       throw createPrologueError(
         "WORKSPACE_READ_FAILED",
@@ -107,7 +107,7 @@ export class NodeMutation {
       const handle = openSync(temp, "wx", mode ?? 0o666);
       try {
         if (mode !== undefined) fchmodSync(handle, mode);
-        writeSync(handle, bytes);
+        writeFileSync(handle, bytes);
         fsyncSync(handle);
       } finally {
         closeSync(handle);

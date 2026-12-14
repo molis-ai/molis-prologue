@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { driveBoard, readyNodes, type BoardEvent, type NodeProposal, type PrologueError, type TaskBoard, type TaskNode } from "../src/index.js";
-import { MAX_BOARD_PAGE } from "../src/orchestration/core/index.js";
 import { createPrologueError } from "../src/kernel/core/index.js";
 import { boardOf, memoryRows } from "./support/boards.js";
 import { createRunBoard, type RunBoard } from "../src/orchestration/core/taskboard.js";
@@ -688,23 +687,40 @@ describe("分页", () => {
     })),
   };
 
-  it("**一页有上界,游标接得上**", async () => {
+  it("默认页长，游标接得上", async () => {
     const boards = store();
     const board = await boardOf(boards, many);
     const first = boards.page({ ref: board.ref });
-    expect(first.nodes).toHaveLength(MAX_BOARD_PAGE);
-    expect(first.cursor).toBe(`n${MAX_BOARD_PAGE - 1}`);
+    expect(first.nodes).toHaveLength(50);
+    expect(first.cursor).toBe("n49");
     const second = boards.page({ ref: board.ref, cursor: first.cursor as string });
-    expect(second.nodes[0]?.id).toBe(`n${MAX_BOARD_PAGE}`);
+    expect(second.nodes[0]?.id).toBe("n50");
     // 两页之间不重不漏。
     const ids = new Set([...first.nodes, ...second.nodes].map((one) => one.id));
-    expect(ids.size).toBe(MAX_BOARD_PAGE * 2);
+    expect(ids.size).toBe(50 * 2);
   });
 
-  it("**要多大都不超上界**", async () => {
+  it.each([80, 999, Infinity])("显式页长 %s 由调用方选择", async limit => {
     const boards = store();
     const board = await boardOf(boards, many);
-    expect(boards.page({ ref: board.ref, limit: 999 }).nodes).toHaveLength(MAX_BOARD_PAGE);
+    const page = boards.page({ ref: board.ref, limit });
+    expect(page.nodes).toHaveLength(Math.min(120, limit));
+    expect(page.cursor).toBe(limit === 80 ? "n79" : undefined);
+    expect(page.version).toBe(board.version);
+  });
+
+  it("游标节点离开筛选状态时从原顺序继续", async () => {
+    const boards = store();
+    const board = await boardOf(boards, many);
+    const ref = board.ref;
+    const first = boards.page({ ref, state: "ready", limit: 2 });
+    expect(first.cursor).toBe("n1");
+    const changed = await boards.transition({ ref, expectedVersion: board.version, nodeId: "n1", to: "running" });
+    const next = boards.page({ ref, state: "ready", limit: 2, cursor: first.cursor! });
+    expect(next.nodes.map(node => node.id)).toEqual(["n2", "n3"]);
+    expect(next.cursor).toBe("n3");
+    expect(next.version).toBe(changed.version);
+    expect(() => boards.page({ ref, cursor: "gone" })).toThrow(expect.objectContaining({ code: "TASKBOARD_CONFLICT" }));
   });
 
   it("**按状态分页**", async () => {

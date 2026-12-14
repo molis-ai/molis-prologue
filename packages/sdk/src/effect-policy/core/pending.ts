@@ -25,6 +25,8 @@ import {
   type TextAnswer,
   QUESTIONNAIRE_LIMITS,
 } from "./pending-state.js";
+import { pendingReadDamaged } from "./stored-policy.js";
+import { PolicyOrigins } from "./stored-policy-metadata.js";
 import type { StoredPolicy } from "./stored-policy.js";
 import type { QuestionnaireLimits } from "./questionnaire.js";
 import {
@@ -134,7 +136,7 @@ export interface PendingLedger {
    * 的等待，那是这一册明确禁的。过期判定仍走 Host 时钟——读回来的
    * 那一刻就按当前读数扫一遍。
    */
-  restore(now: ClockReading): Promise<readonly Pending[]>;
+  restore(now: ClockReading, session?: string): Promise<readonly Pending[]>;
   /** 落盘失败往哪报。**不吞**——吞了重启后等待悄悄不见而没人知道。 */
   onStoreFailure(sink: (id: string, error: unknown) => void): void;
 }
@@ -143,8 +145,9 @@ interface PendingLedgerInternals {
   readonly public: PendingLedger;
   peek(id: string): HeldPending | undefined;
   install(id: string, held: HeldPending): void;
-  drop(id: string): void;
-  ids(): readonly string[];
+  ids(session?: string): readonly string[];
+  readonly history: Pick<PolicyOrigins, "origin" | "forget">;
+  remember(id: string, entry: HeldPending): void;
   persist(input: { readonly upsert: readonly { readonly id: string; readonly held: HeldPending }[] }): Promise<void>;
   notifyFailure(id: string, error: unknown): void;
   notifyCommitted(id: string): void;
@@ -164,6 +167,13 @@ export function createPendingBook(
   questionnaireLimits?: QuestionnaireLimits,
 ): PendingLedgerInternals {
   const held = new Map<string, HeldPending>();
+  const origins = new PolicyOrigins();
+  const remember = (id: string, entry: HeldPending): void => origins.add(id, entry.origin);
+  const install = (id: string, entry: HeldPending): void => {
+    if (!held.has(id)) remember(id, entry);
+    held.set(id, entry);
+  };
+  const ids = (session?: string): readonly string[] => session === undefined ? [...held.keys()] : origins.ids(session);
   const waits = createPendingWaiters();
   let onStoreFailure: ((id: string, error: unknown) => void) | undefined;
   let writes = Promise.resolve();
@@ -178,13 +188,16 @@ export function createPendingBook(
     return run;
   };
 
-  const persist = async (upsert: readonly { readonly id: string; readonly held: HeldPending }[]): Promise<void> => {
-    if (store === undefined || upsert.length === 0) {
-      return;
-    }
+  const persist = async (upsert: readonly { readonly id: string; readonly held: HeldPending }[], check?: () => void): Promise<void> => {
+    check?.();
+    if (store === undefined || upsert.length === 0) return;
+    let refused = false;
     try {
-      await store.commit({ pendings: upsert.map((one) => ({ id: one.id, held: one.held })) });
+      await store.commit({ pendings: upsert.map((one) => ({ id: one.id, held: one.held })),
+        ...(check && { beforeCommit: () => { try { check(); } catch (error) { refused = true; throw error; } } }),
+      });
     } catch (error) {
+      if (refused) throw error;
       for (const one of upsert) {
         onStoreFailure?.(one.id, error);
       }
@@ -204,10 +217,12 @@ export function createPendingBook(
     return back;
   };
 
-  const sweepNow = async (now: ClockReading): Promise<readonly Pending[]> => {
+  const sweepNow = async (now: ClockReading, session?: string): Promise<readonly Pending[]> => {
     const expired: Pending[] = [];
     const upsert: { id: string; held: HeldPending }[] = [];
-    for (const [id, entry] of held) {
+    for (const id of ids(session)) {
+      const entry = held.get(id);
+      if (!entry) continue;
       const next = expireHeldIfDue(entry, now);
       if (entry.state === "open" && next.state === "expired") {
         upsert.push({ id, held: next });
@@ -217,7 +232,7 @@ export function createPendingBook(
     if (upsert.length > 0) {
       await persist(upsert);
       for (const one of upsert) {
-        held.set(one.id, one.held);
+        install(one.id, one.held);
         waits.notify(one.id, one.held);
       }
       changed();
@@ -227,7 +242,7 @@ export function createPendingBook(
 
   const persistTerminal = async (id: string, next: HeldPending): Promise<void> => {
     await persist([{ id, held: next }]);
-    held.set(id, next);
+    install(id, next);
     waits.notify(id, next);
     changed();
   };
@@ -245,7 +260,7 @@ export function createPendingBook(
       const entry = createHeldPending(request, now, questionnaireLimits);
       return enqueue(async () => {
         await persist([{ id, held: entry }]);
-        held.set(id, entry);
+        install(id, entry);
         changed();
         return view(id, entry);
       });
@@ -256,16 +271,27 @@ export function createPendingBook(
       return entry === undefined ? undefined : view(ref.id, entry);
     },
 
-    async readByOrigin(origin) {
+    async readByOrigin({ session, run }) {
+      if (typeof session !== "string" || !session || typeof run !== "string" || !run) {
+        throw createPrologueError("EFFECT_ORIGIN_INVALID", "A Session and Run are required for this lookup.");
+      }
       return enqueue(async () => {
+        const selected = origins.ids(session, run);
         const candidates = new Map<string, HeldPending>();
         if (store) {
-          const loaded = await store.loadAll();
+          const loaded = await store.loadAll({ observeOnly: true, select: { effects: [], pendings: selected } });
           if (loaded.pendingIssue) throw loaded.pendingIssue;
+          if (loaded.unreadable?.some(one => one.kind === "pending")) {
+            throw pendingReadDamaged();
+          }
           for (const item of loaded.pendings) candidates.set(item.id, item.held);
         }
-        for (const [id, item] of held) candidates.set(id, item);
-        return Object.freeze([...candidates].filter(([, item]) => item.origin?.session === origin.session && item.origin.run === origin.run)
+        for (const id of selected) {
+          const item = held.get(id);
+          // Current process deadlines and expiry come from revival, not the previous clock.
+          if (item) candidates.set(id, item);
+        }
+        return Object.freeze([...candidates].filter(([, item]) => item.origin?.session === session && item.origin.run === run)
           .map(([id, item]) => view(id, item)));
       });
     },
@@ -318,17 +344,16 @@ export function createPendingBook(
           await persistTerminal(ref.id, due);
           throw createPrologueError("PENDING_EXPIRED", "This pending is expired; answering it changes nothing.");
         }
-        const answered = answerHeldPending(entry, answer, now, newId, questionnaireLimits);
-        assertBeforeAnswer(options);
+        const answered = answerHeldPending(entry, answer, now, newId);
         const upsert = [{ id: ref.id, held: answered.held }];
         if (answered.reopened !== undefined) {
           upsert.push({ id: answered.reopened.id, held: answered.reopened.held });
         }
-        await persist(upsert);
-        held.set(ref.id, answered.held);
+        await persist(upsert, options?.assertBeforeAnswer && (() => assertBeforeAnswer(options)));
+        install(ref.id, answered.held);
         waits.notify(ref.id, answered.held);
         if (answered.reopened !== undefined) {
-          held.set(answered.reopened.id, answered.reopened.held);
+          install(answered.reopened.id, answered.reopened.held);
         }
         changed();
         return {
@@ -366,7 +391,14 @@ export function createPendingBook(
     },
 
     subscribe,
-    openOf: (session: string): readonly Pending[] => openOfSession(held, session),
+    openOf(session) {
+      const items: Pending[] = [];
+      for (const id of origins.ids(session)) {
+        const entry = held.get(id);
+        if (entry?.state === "open") items.push(viewPending(id, entry));
+      }
+      return Object.freeze(items.sort((a, b) => a.preparedAtMs - b.preparedAtMs));
+    },
 
     endLiveWaits(options): Promise<void> {
       return enqueue(async () => {
@@ -388,9 +420,9 @@ export function createPendingBook(
       });
     },
 
-    async restore(now: ClockReading): Promise<readonly Pending[]> {
+    async restore(now: ClockReading, session?: string): Promise<readonly Pending[]> {
       if (store === undefined) {
-        return Object.freeze(openOnes());
+        return session === undefined ? Object.freeze(openOnes()) : publicLedger.openOf(session);
       }
       return enqueue(async () => {
         const loaded = await store.loadAll();
@@ -400,12 +432,13 @@ export function createPendingBook(
         for (const one of loaded.pendings) {
           const revived = reviveHeldPending(one.held, now);
           if (revived.status === "ended") {
+            remember(one.id, revived.held);
             continue;
           }
-          held.set(one.id, revived.held);
+          install(one.id, revived.held);
         }
-        await sweepNow(now);
-        return Object.freeze(openOnes());
+        await sweepNow(now, session);
+        return session === undefined ? Object.freeze(openOnes()) : publicLedger.openOf(session);
       });
     },
 
@@ -421,9 +454,8 @@ export function createPendingBook(
   return {
     public: publicLedger,
     peek: (id) => held.get(id),
-    install(id, entry) { held.set(id, entry); changed(); },
-    drop(id) { held.delete(id); changed(); },
-    ids: () => [...held.keys()],
+    install(id, entry) { install(id, entry); changed(); },
+    ids, remember, history: origins,
     persist(input) {
       return persist(input.upsert);
     },
@@ -459,10 +491,4 @@ function changeSignal(): { readonly changed: () => void; readonly subscribe: (li
       return () => { listeners.delete(listener); };
     },
   };
-}
-
-/** A session's open waits, in the order they were prepared. */
-function openOfSession(held: ReadonlyMap<string, HeldPending>, session: string): readonly Pending[] {
-  return Object.freeze([...held].filter(([, entry]) => entry.state === "open" && entry.origin?.session === session)
-    .map(([id, entry]) => viewPending(id, entry)).sort((a, b) => a.preparedAtMs - b.preparedAtMs));
 }

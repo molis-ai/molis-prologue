@@ -12,9 +12,8 @@ export type {
   QueuedInputReceipt,
   SettledInput,
 } from "../core/input-queue.js";
-export type { Run, RunDriver, RunState, TerminalRunState } from "../core/run.js";
+export type { Run, RunState, TerminalRunState } from "../core/run.js";
 export type {
-  Injection,
   InjectionReceipt,
   PurgePreview,
   Session,
@@ -44,7 +43,6 @@ export {
   type SessionExport,
 } from "../core/index.js";
 export {
-  SESSION_SEARCH_MAX_SESSIONS,
   type SessionSearchHit,
   type SessionSearchQuery,
   type SessionSearchReport,
@@ -69,6 +67,7 @@ export {
   DEFAULT_MAX_STALLED_TURNS,
   DEFAULT_OBJECTIVE_LIMITS,
   type ObjectiveLimits,
+  type ObjectiveCheck, type ObjectiveVerification,
   type ObjectiveCondition,
   type ObjectiveInput,
   type ObjectiveState,

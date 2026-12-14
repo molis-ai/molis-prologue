@@ -475,20 +475,23 @@ export function settleRunInputs(
  * 停放在一道题上的那一跑，回答交进会话排队：人说的，带着那一跑的身份（`from`），像一跑留下没读到的那几条一样不占
  * App 直排的名额。以题号为键：同一道题交几次都只有这一条（补做、重复交都靠它），已经离开队列的也不再进来。
  */
+export const answerInputId = (pendingId: string): string => `answer.${pendingId}`;
+
 export function queueParkedAnswer(
   records: readonly InputRecord[],
   answer: { readonly inputId: string; readonly pendingId: string; readonly runId: string; readonly text: string; readonly atMs: number },
   limits: InputQueueLimits,
 ): readonly InputRecord[] | undefined {
-  const key = `answer.${answer.pendingId}`;
-  if (firstByKey(records).has(key)) return undefined;
+  const key = answerInputId(answer.pendingId);
+  if (records.some(record => record.id === answer.inputId)) return undefined;
+  // A caller-supplied key is not the identity of an SDK-issued answer.
+  const keyed = !firstByKey(records).has(key);
   const record: Queued = {
     id: answer.inputId,
     state: "queued",
     text: answer.text,
     source: "person",
-    key,
-    fingerprint: inputFingerprint(answer.text, "person", undefined),
+    ...(keyed && { key, fingerprint: inputFingerprint(answer.text, "person", undefined) }),
     atMs: answer.atMs,
     acceptedAtMs: answer.atMs,
     from: { run: answer.runId, applied: false, endedBy: { state: "failed", code: "RUN_INTERRUPTED" } },
@@ -559,4 +562,15 @@ export function inputQueueView(book: InputBook): InputQueueView {
     }
   }
   return Object.freeze({ carry: book.carry, queued: Object.freeze(queued), settled: Object.freeze(settled) });
+}
+
+/** A queued answer is the sole state that can start a Run. The original input remains its identity. */
+export function answerDisposition(inputId: string, place: SessionInputLocation | undefined, needsRecovery: boolean):
+  { readonly status: "withdrawn" | "recovery-required"; readonly inputId: string } |
+  { readonly status: "already-answered"; readonly carriedBy?: ExactRef<"run"> } | undefined {
+  if (place?.state === "withdrawn") return { status: "withdrawn", inputId };
+  if (place?.state === "run") return { status: "already-answered", carriedBy: place.run };
+  if (!place) return needsRecovery ? { status: "recovery-required", inputId } : { status: "already-answered" };
+  // Its id is fixed by the original pending. from.run describes the latest (possibly cancelled) carrier.
+  return undefined;
 }

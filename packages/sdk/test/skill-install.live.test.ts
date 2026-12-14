@@ -47,6 +47,21 @@ afterEach(() => {
   for (const dir of [origin, work, store]) rmSync(dir, { recursive: true, force: true });
 });
 
+it.each(["", ".", "./skills/x", "skills/x/", "skills/x", "deep"])(
+  "fetches exact package paths from the authorized directory %s", async raw => {
+    const path = raw === "deep" ? "skills/x" : raw;
+    const nested = raw === "deep" ? "a/b/c/d/e/f/g/h/i/j" : "nested";
+    const source = join(work, path);
+    mkdirSync(join(source, nested), { recursive: true });
+    writeFileSync(join(source, "SKILL.md"), "body");
+    writeFileSync(join(source, nested, "note.txt"), "content");
+    const { runtime, fetch } = await ready();
+    try {
+      const pack = await fetch({ kind: "directory", path }, { maxFiles: 2, maxBytes: 11 });
+      expect(pack.files).toEqual([{ path: "SKILL.md", text: "body" }, { path: nested + "/note.txt", text: "content" }]);
+    } finally { await runtime.shutdown(); }
+  });
+
 async function ready(stagingDir = "staged"): Promise<{
   readonly runtime: Runtime;
   readonly fetch: ReturnType<typeof createGitSkillFetcher>;
@@ -74,6 +89,61 @@ const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
   );
 
 describe("从一个真仓库把 Skill 装进来", () => {
+  it("releases a cancelled waiter promptly without handing out an active staging directory", async () => {
+    const host = createNodeHost({ storageRoot: store });
+    const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" } });
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    try {
+      const grant = await runtime.workspace.authorize({ path: work });
+      let commands = 0;
+      const fetch = createGitSkillFetcher({ workRoot: grant.ref, stagingDir: "staged", egress: EGRESS,
+        port: {
+          listDir: req => host.listDir(req), readFile: req => host.readFile(req),
+          runCommand: async request => {
+            if (++commands === 1) { entered.resolve(); await release.promise; }
+            return host.runCommand(request);
+          },
+        } });
+      const source = { kind: "git" as const, repository: origin, commit, subdirectory: "commit" };
+      const limits = { maxFiles: 10, maxBytes: 10000 };
+      const first = fetch(source, limits);
+      await entered.promise;
+      const cancel = new AbortController();
+      const waiting = failure(() => fetch(source, limits, cancel.signal));
+      await new Promise<void>(resolve => setImmediate(resolve));
+      const third = fetch(source, limits);
+      cancel.abort();
+      const outcome = await Promise.race([waiting.then(error => error.code), new Promise<"blocked">(resolve => setImmediate(() => resolve("blocked")))]);
+      const whileActive = commands;
+      release.resolve();
+      const [a, b] = await Promise.all([first, third]);
+      expect(outcome).toBe("CANCELLED");
+      expect(whileActive).toBe(1);
+      expect(a.files[0]?.path).toBe("SKILL.md");
+      expect(b.files).toEqual(a.files);
+    } finally { release.resolve(); await runtime.shutdown(); }
+  });
+
+  it.each([true, false])("keeps local packages independent of prior Git staging (success %s)", async success => {
+    const { runtime, fetch } = await ready("./staged/");
+    try {
+      writeFileSync(join(work, "SKILL.md"), "local");
+      mkdirSync(join(work, "staged-notes"));
+      writeFileSync(join(work, "staged-notes", "note.md"), "own");
+      const gitJob = fetch({ kind: "git", repository: origin, commit, subdirectory: "commit" },
+        { maxFiles: success ? 1 : 0, maxBytes: 10000 });
+      if (success) expect((await gitJob).files[0]?.path).toBe("SKILL.md");
+      else await expect(gitJob).rejects.toMatchObject({ code: "SKILL_PACKAGE_TOO_LARGE" });
+      const limits = { maxFiles: 10, maxBytes: 10000 };
+      expect((await fetch({ kind: "directory", path: "." }, limits)).files).toEqual([
+        { path: "SKILL.md", text: "local" }, { path: "staged-notes/note.md", text: "own" },
+      ]);
+      await expect(fetch({ kind: "directory", path: "./staged/commit" }, limits)).rejects.toMatchObject({ code: "SKILL_FETCH_FAILED" });
+      await expect(fetch({ kind: "directory", path: "." }, { maxFiles: 2, maxBytes: 7 }))
+        .rejects.toMatchObject({ code: "SKILL_PACKAGE_TOO_LARGE" });
+    } finally { await runtime.shutdown(); }
+  });
+
   it("**按那一次提交取回来,正文一字不差**", async () => {
     const { runtime, fetch } = await ready();
     try {

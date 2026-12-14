@@ -190,6 +190,18 @@ describe("Skill 正文占位替换", () => {
 });
 
 describe("Skill 真正执行", () => {
+  it("find-skills searches declaration summaries and presents hints without loading the body", async () => {
+    const runtime = await ready([calls("find-skills", { query: "primary-nebula" }), says("done")], {
+      skills: [{ ...COMMIT, summary: "primary-nebula", argumentHint: "give data", connectorCategories: ["calendar"],
+        nativeOnlyReason: "requires camera", body: "METHOD-BODY" }],
+    });
+    try {
+      const listing = resultOf(await run(runtime));
+      for (const word of ["primary-nebula", "give data", "requires camera", "calendar"]) expect(listing).toContain(word);
+      expect(listing).not.toContain("METHOD-BODY");
+    } finally { await runtime.shutdown(); }
+  });
+
   it("**inline：填好的正文真的回到模型手里**", async () => {
     /*
      * 这是这一册的完成判据之一。以前这里只回一句「prepared with

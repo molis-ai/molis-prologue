@@ -1,3 +1,4 @@
+import { sessionCommands } from "../src/session/core/index.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -101,7 +102,7 @@ describe("非终态事件账不可按完成导入", () => {
       require: ["storage"],
     });
     const session = await runtime.sessions.create();
-    const error = await failure(() => session.adoptRun(mintRef("run", "r9"), [PROMPT]));
+    const error = await failure(() => sessionCommands(session).adoptRun(mintRef("run", "r9"), [PROMPT]));
     expect(error.code).toBe("RUN_NOT_REPLAYABLE");
     await runtime.shutdown();
   });
@@ -113,7 +114,7 @@ describe("非终态事件账不可按完成导入", () => {
       require: ["storage"],
     });
     const before = await first.sessions.create();
-    await before.adoptRun(mintRef("run", "r1"), [PROMPT, DONE]);
+    await sessionCommands(before).adoptRun(mintRef("run", "r1"), [PROMPT, DONE]);
     const pack = await before.exportPackage();
     await first.shutdown();
 
@@ -126,6 +127,40 @@ describe("非终态事件账不可按完成导入", () => {
     const after = await second.sessions.import(pack);
     expect((await after.replay(mintRef("run", "r1"))).at(-1)?.type).toBe("cancelled");
     await second.shutdown();
+  });
+
+  it("导入及分叉的开始观察器可回读继承历史，写入失败无通知", async () => {
+    const host = createNodeHost({ storageRoot: store });
+    let fail = false;
+    const storage = new Proxy(host.storage, { get(target, key) {
+      const value = Reflect.get(target, key);
+      if (typeof value !== "function") return value;
+      if (!["commit", "commitGuarded", "commitBatch"].includes(String(key))) return value.bind(target);
+      return async (...args: unknown[]) => {
+        const rows = Array.isArray(args[0]) ? args[0] : [args[0]];
+        if (fail && rows.some(row => row.kind.endsWith("~runs"))) throw new Error("interrupted adoption");
+        return value.apply(target, args);
+      };
+    } });
+    const runtime = await createRuntime({ app: APP, host: { ...host, storage }, preset: "local-agent" });
+    try {
+      const events: unknown[] = [];
+      runtime.hooks.register({ id: "ready", event: "session-start", blocking: true, async handler(context) {
+        const id = context.origin!.session!;
+        const opened = (await runtime.sessions.open(mintRef("session", id)))!;
+        events.push([id, (await opened.exportPackage()).runs.map(run => run.events)]);
+        return { kind: "allow" };
+      } });
+      const clean = buildExport({ sessionId: "origin", runs: [{ runId: "r1", events: [PROMPT, DONE] }] });
+      const imported = await runtime.sessions.import(clean);
+      expect(events).toEqual([[imported.ref.id, [[PROMPT, DONE]]]]);
+      const { session: child } = await imported.fork({ inheritance: "all" });
+      expect(events[1]).toEqual([child.ref.id, [[PROMPT, DONE]]]);
+      fail = true;
+      await expect(runtime.sessions.import(clean)).rejects.toThrow();
+      await expect(imported.fork({ inheritance: "all" })).rejects.toThrow();
+      expect(events).toHaveLength(2);
+    } finally { await runtime.shutdown(); }
   });
 
   it("终态结尾的包：照常导入、可回放", async () => {

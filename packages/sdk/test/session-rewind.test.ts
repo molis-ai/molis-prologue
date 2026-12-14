@@ -443,3 +443,16 @@ describe("按消息回退", () => {
     expect(await onDisk(runtime, rootRef, "a.ts")).toBe("一\n");
   }, 40_000);
 });
+
+it("refuses a previously issued rewind after another handle archives, before mutating files", async () => {
+  const { runtime, rootRef, session } = await ready([reads("a.ts"), writes("a.ts", "kept\n"), says("ok")]);
+  try {
+    await turn(runtime, session, rootRef, "keep this content");
+    const plan = await runtime.sessions.previewRewind({ session, rootRef, to: await firstPrompt(session) });
+    expect(plan.files.map(f => f.path)).toEqual(["a.ts"]);
+    await (await runtime.sessions.open(session.ref))!.archive();
+    await expect(runtime.sessions.rewind({ session, rootRef, plan, force: true })).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
+    expect(await onDisk(runtime, rootRef, "a.ts")).toBe("kept\n");
+    expect(await session.rewinds()).toEqual([]);
+  } finally { await runtime.shutdown(); }
+});

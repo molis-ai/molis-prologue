@@ -26,3 +26,31 @@ export function exitOutcome(receipt: {
   if (receipt.timedOut === true) return "timed-out";
   return receipt.exitCode === undefined ? `none (${NO_EXIT_CODE})` : String(receipt.exitCode);
 }
+
+export interface CommandResult {
+  readonly outcome: string;
+  readonly receipt: { readonly stdout: string; readonly stderr: string; readonly truncated: boolean };
+  readonly omitStdout?: boolean;
+  readonly suffix?: string;
+}
+
+/** 只在最终拼接时处理引擎容量。无论几份检查，优先交付写入事实、结局和存盘提示。 */
+export function commandObservation(parts: readonly (string | CommandResult)[]): string {
+  const render = (includeOutput: boolean) => parts.map(part => {
+    if (typeof part === "string") return part;
+    const { receipt, omitStdout, outcome, suffix } = part;
+    return [
+      outcome,
+      receipt.truncated && "[Host output truncated]",
+      !includeOutput && (receipt.stderr || (!omitStdout && receipt.stdout)) && "[Output exceeds the host string capacity]",
+      includeOutput && !omitStdout && receipt.stdout && `stdout:\n${receipt.stdout}`,
+      includeOutput && receipt.stderr && `stderr:\n${receipt.stderr}`,
+    ].filter(Boolean).join("\n") + (suffix ?? "");
+  }).join("\n");
+  try {
+    return render(true);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return render(false);
+  }
+}

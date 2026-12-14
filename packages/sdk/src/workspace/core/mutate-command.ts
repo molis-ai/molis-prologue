@@ -2,18 +2,32 @@
  * **命令与进程的实现。** 合同见 `mutate-contract.ts`，共用底座见 `mutate-context.ts`。
  */
 
-import { createPrologueError, fingerprintJson, mintRef } from "../../kernel/core/index.js";
+import { createPrologueError, fingerprintJson, mintRef, type ClockReading } from "../../kernel/core/index.js";
 import {
+  commandDurationMs,
   describeSandboxGrants,
+  commandProgressRelay,
   normalizeSandboxGrants,
   type BackgroundOutput,
+  type PatchReceipt,
   type CommandReceipt,
   type SandboxGrants,
 } from "../../host/core/index.js";
-import type { MutatorContext } from "./mutate-context.js";
-import type { EffectChain, RuleMatcher } from "../../effect-policy/core/index.js";
-import { assertNamedCommand, readOnlyArgv, type CommandPlan, type WorkspaceCommandReceipt, type WorkspaceMutator } from "./mutate-contract.js";
+import { workspaceOperationKey, type MutatorContext } from "./mutate-context.js";
+import { dispatchOutcomeUnknown, type CommandExecutionMode, type EffectChain, type EffectGate, type RuleMatcher } from "../../effect-policy/core/index.js";
+import { assertNamedCommand, readOnlyArgv, type CommandPlan, type WorkspaceCommandProgress, type WorkspaceCommandReceipt, type WorkspaceMutator } from "./mutate-contract.js";
 import { WORKSPACE_COMMAND_KIND } from "./resource-kinds.js";
+
+// Only the write handler associates an applied receipt. Neither public command input nor a review key can set it.
+const writeForCheck = new WeakMap<CommandPlan, PatchReceipt>();
+export function prepareWriteCheck(
+  writer: WorkspaceMutator, receipt: PatchReceipt,
+  command: Pick<CommandPlan, "executable" | "argv" | "cwd" | "timeoutMs" | "operationKey">,
+): CommandPlan {
+  const plan = writer.prepareCommand(command);
+  writeForCheck.set(plan, receipt);
+  return plan;
+}
 
 /** 提案摘要里那一句「外加什么」。没点名就什么都不加。 */
 function grantsSuffix(grants: SandboxGrants | undefined): string {
@@ -34,6 +48,11 @@ export const DEFAULT_COMMAND_TIMEOUT_MS = 120_000;
  * 前台命令的停止原因、正在等人的那一笔、还活着的后台命令和交互进程，记在这一簇自己的状态里；
  * 取消状态（`cancellation`）和补丁共用。
  */
+/** A literal executable token, including a relative workspace script where the caller permits one. */
+export function isCommandToken(value: unknown): value is string {
+  return typeof value === "string" && value !== "" && !/[\0\s;&|><$`]/.test(value);
+}
+
 export function attachCommandMutations(
   context: MutatorContext,
 ): Pick<
@@ -62,7 +81,8 @@ export function attachCommandMutations(
    */
   const started = new Set<string>();
   /** 这一份 mutator 开过、还没关的交互进程。Run 结束时一起关掉。 */
-  const sessions = new Set<string>();
+  type StopState = { reason?: "cancelled" | "timed-out" };
+  const sessions = new Map<string, StopState>();
   /**
    * 还活着的后台命令与交互进程各自登记在放行它们的那一笔上：App 撤了那一笔所靠的授权，就停下它们（`stopOnRevoke`）。
    * 进程收掉时退订。
@@ -70,7 +90,6 @@ export function attachCommandMutations(
   const revocationHolds = new Map<string, () => void>();
   const holdUntilRevoked = (effect: Parameters<EffectChain["stopOnRevoke"]>[0], id: string, stop: () => Promise<unknown>): void => {
     revocationHolds.set(id, input.effects.stopOnRevoke(effect, () => {
-      revocationHolds.delete(id);
       void stop().catch(() => undefined);
     }));
   };
@@ -79,7 +98,7 @@ export function attachCommandMutations(
     revocationHolds.delete(id);
   };
   /** 正在等人或正在派出的前台命令。取消按它通知 Host。 */
-  const inflight = new Set<string>();
+  const inflight = new Map<string, number>();
   /**
    * 这一笔前台操作第一次已接受的停止原因。
    *
@@ -87,47 +106,156 @@ export function attachCommandMutations(
    * `cancelCommand`，Host 只看得见「收到了取消」。第一次留下，迟到的
    * 改不掉；已经正常完成的回执不会因为事后通知被改成停止。
    */
-  const MAX_STOP_INTENTS = 4096;
-  const stopIntent = new Map<string, "cancelled" | "timed-out">();
-  /** 派出前即被取消的命令号：与活跃 `stopIntent` 分开记，既防重放跑出进程，又不挤占仍在运行的交互/后台停止意图槽位。 */
-  const cancelledBeforeDispatch = new Set<string>();
-  const rememberStop = (commandId: string, reason: "cancelled" | "timed-out"): void => {
-    if (!stopIntent.has(commandId)) {
-      stopIntent.set(commandId, reason);
-      while (stopIntent.size > MAX_STOP_INTENTS) {
-        const oldest = stopIntent.keys().next().value;
-        if (oldest === undefined) break;
-        stopIntent.delete(oldest);
-      }
-    }
-  };
-  const rememberPreCancelled = (commandId: string): void => {
-    cancelledBeforeDispatch.delete(commandId);
-    cancelledBeforeDispatch.add(commandId);
-    while (cancelledBeforeDispatch.size > MAX_STOP_INTENTS) {
-      const oldest = cancelledBeforeDispatch.values().next().value;
-      if (oldest === undefined) break;
-      cancelledBeforeDispatch.delete(oldest);
-    }
+  // A reachable plan can still be submitted. A live interactive session may
+  // outlast its plan. Both retain the same first stop without owning one another.
+  const commands = new Map<string, StopState>();
+  const forgetPlan = new FinalizationRegistry<string>(id => { commands.delete(id); });
+  const rememberStop = (id: string, reason: "cancelled" | "timed-out"): void => {
+    const state = commands.get(id) ?? sessions.get(id);
+    if (state) state.reason ??= reason;
   };
   const requestCancel = async (
     commandId: string,
     reason: "cancelled" | "timed-out",
   ): Promise<boolean> => {
     rememberStop(commandId, reason);
+    if (revocationHolds.has(commandId) && !sessions.has(commandId)) started.add(commandId);
+    const stopped = await input.host.cancelCommand(commandId);
     started.delete(commandId);
-    releaseHold(commandId);
-    return input.host.cancelCommand(commandId);
+    if (!sessions.has(commandId)) releaseHold(commandId);
+    return stopped;
+  };
+  const closeInteractive = async (sessionId: string): Promise<void> => {
+    const state = sessions.get(sessionId);
+    if (state) state.reason ??= "cancelled";
+    input.effects.forget(interactiveWriteMatcher(sessionId));
+    await input.host.closeInteractive(sessionId);
+    if (sessions.delete(sessionId)) releaseHold(sessionId);
   };
   const stoppedBeforeDispatch = (commandId: string): boolean =>
-    cancellation.aborted || stopIntent.has(commandId) || cancelledBeforeDispatch.has(commandId);
+    cancellation.signal.aborted || commands.get(commandId)?.reason !== undefined;
   const notDispatchedError = () =>
     createPrologueError(
       "CANCELLED",
-      cancellation.aborted
+      cancellation.signal.aborted
         ? "This run was cancelled; the command was not dispatched."
         : "This command was stopped before it was dispatched.",
     );
+
+  // Execution mode changes what the user sees and approves. Keep the same discriminator for both.
+  const modes = new WeakMap<CommandPlan, CommandExecutionMode>();
+  const authorizeCommand = async (plan: CommandPlan, now: ClockReading, mode: CommandExecutionMode, gate?: EffectGate) => {
+    if (modes.has(plan) && modes.get(plan) !== mode) {
+      throw createPrologueError("EFFECT_NOT_AUTHORIZED", "Prepare a separate command for this execution mode.");
+    }
+    modes.set(plan, mode);
+    const stopped = () => stoppedBeforeDispatch(plan.commandId);
+    if (stopped()) throw notDispatchedError();
+    const { fingerprint: _display, commandId: _handle, ...operation } = plan;
+    const written = writeForCheck.get(plan);
+    if (written) {
+      if (mode !== "foreground" || plan.escalate || plan.grants ||
+          plan.envAllowlist.length !== DEFAULT_ENV_ALLOWLIST.length ||
+          DEFAULT_ENV_ALLOWLIST.some((name, i) => name !== plan.envAllowlist[i])) {
+        throw createPrologueError("EFFECT_NOT_AUTHORIZED", "A write check must use the standard foreground command environment.");
+      }
+      context.assertPrepared(written, "applied");
+    }
+    const scope = written ? { afterWrite: { rootRef, path: written.path, cwd: plan.cwd, timeoutMs: plan.timeoutMs } } : {};
+    const inputFingerprint = await workspaceOperationKey({ root: rootRef, run: runIdNow(), mode, operation, ...scope });
+    const background = mode === "background" || mode === "outliving";
+    const suffix = mode === "interactive" ? " (interactive session)"
+      : mode === "outliving" ? " (in the background, survives the run)" : background ? " (in the background)" : "";
+    const effect = await gated(
+      {
+        kind: "exec",
+        subject: { what: "command", executable: plan.executable, argv: plan.argv, executionMode: mode, ...scope },
+        ...(plan.escalate === true ? { escalation: true as const } : {}),
+        ...(plan.grants === undefined ? {} : { grants: plan.grants }),
+        summary: `${plan.executable} ${plan.argv.join(" ")}`.trim() +
+          (plan.escalate === true ? " (outside the sandbox)" : "") + grantsSuffix(plan.grants) + suffix,
+        inputFingerprint,
+      },
+      now,
+      gates.gateFor(gate, stopped),
+      () => input.publishReview(Object.freeze({
+        kind: WORKSPACE_COMMAND_KIND,
+        version: 1,
+        rootRef,
+        executable: plan.executable,
+        argv: plan.argv,
+        cwd: plan.cwd,
+        envAllowlist: plan.envAllowlist,
+        timeoutMs: plan.timeoutMs,
+        escalate: plan.escalate === true,
+        ...(plan.grants === undefined ? {} : { grants: plan.grants }),
+        ...(background && { background: true as const }),
+        ...(mode === "outliving" && { outlivesRun: true as const }),
+        ...(mode === "interactive" && { interactive: true as const }),
+        ...(plan.operationKey === undefined ? {} : { operationKey: plan.operationKey }),
+      })),
+      () => {
+        context.assertPrepared(plan, "command");
+        if (stopped()) throw notDispatchedError();
+      },
+    );
+    if (stopped() || effect.state === "cancelled") {
+      if (effect.state === "awaiting-approval" || effect.state === "authorized") await input.effects.cancel(effect.ref);
+      throw notDispatchedError();
+    }
+    return effect;
+  };
+
+  // The caller cannot clean up a handle that has not yet been delivered. Keep
+  // ownership across Host launch, the dispatch receipt, and its durable commit.
+  const launchProcess = async (
+    plan: CommandPlan, now: ClockReading, mode: Exclude<CommandExecutionMode, "foreground">, gate?: EffectGate,
+  ): Promise<string> => {
+    context.assertPrepared(plan, "command");
+    const effect = await authorizeCommand(plan, now, mode, gate);
+    let handle: string | undefined;
+    const register = (id: string) => {
+      if (mode === "interactive") sessions.set(id, commands.get(plan.commandId)!);
+      else started.add(id);
+    };
+    const stop = (id: string) => mode === "interactive" ? closeInteractive(id) : requestCancel(id, "cancelled");
+    try {
+      await input.effects.dispatch(effect.ref, {
+        recheck: () => input.limits.mayRunCommands && !stoppedBeforeDispatch(plan.commandId),
+        run: async () => {
+          if (stoppedBeforeDispatch(plan.commandId)) throw notDispatchedError();
+          context.assertPrepared(plan, "command");
+          try {
+            handle = mode === "interactive"
+              ? (await input.host.openInteractive({ rootRef, ...plan })).sessionId
+              : (await input.host.startBackgroundCommand({ rootRef, ...plan })).commandId;
+          } catch (error) {
+            if (dispatchOutcomeUnknown(error)) {
+              // The preassigned cancellation id is usable even without a returned handle.
+              register(plan.commandId);
+              await stop(plan.commandId).catch(() => undefined);
+            }
+            throw error;
+          }
+          register(handle);
+          const id = handle;
+          holdUntilRevoked(effect.ref, id, () => stop(id));
+        },
+      });
+      if (handle === undefined) throw createPrologueError("COMMAND_FAILED", "No process handle was returned.");
+      if (stoppedBeforeDispatch(plan.commandId)) {
+        throw createPrologueError("CANCELLED", "The process was stopped before handoff.");
+      }
+      if (mode === "interactive") coverInteractiveWrites(input.effects, handle, runIdNow());
+      if (mode === "outliving") started.delete(handle);
+      return handle;
+    } catch (error) {
+      // An unconfirmed stop remains registered for reapBackground. Preserve the
+      // dispatch failure, especially when the effect requires reconciliation.
+      if (handle !== undefined) await stop(handle).catch(() => undefined);
+      throw error;
+    }
+  };
 
   return {
     prepareCommand({ executable, argv, cwd, envAllowlist, timeoutMs, escalate, grants, operationKey }): CommandPlan {
@@ -144,7 +272,7 @@ export function attachCommandMutations(
       assertNamedCommand(input.limits, [executable, ...(argv ?? [])].join(" "));
       argv = readOnlyArgv(input.limits, executable, argv ?? []);
       // 一段 shell 字符串会被拆成「可执行文件」加参数——那正是要挡住的。
-      if (/[\s;&|><$`]/.test(executable)) {
+      if (!isCommandToken(executable)) {
         throw createPrologueError(
           "COMMAND_DENIED",
           "A command must be a bare executable name plus argv, not a shell string.",
@@ -164,7 +292,7 @@ export function attachCommandMutations(
         argv: Object.freeze([...(argv ?? [])]),
         cwd: cwd ?? input.root.workingDirectory,
         envAllowlist: Object.freeze([...(envAllowlist ?? DEFAULT_ENV_ALLOWLIST)]),
-        timeoutMs: timeoutMs ?? input.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS,
+        timeoutMs: commandDurationMs(timeoutMs ?? input.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS),
         // 进指纹：沙箱内外是**两笔**，不是同一笔换了个开关。
         ...(escalate === true ? { escalate: true as const } : {}),
         // 同理：点了名的也是另一笔——人批的是「外加这几样」。
@@ -183,23 +311,14 @@ export function attachCommandMutations(
        */
       const commandId = `cmd-${input.newId()}`;
       const runNow = runIdNow();
-      return Object.freeze({
+      const prepared = context.prepared({
         ...plan,
         commandId,
-        fingerprint: fingerprintJson({
-          kind: "command",
-          root: rootRef.id,
-          ...(runNow === undefined ? {} : { run: runNow }),
-          ...(trustedKey === undefined ? {} : { operation: trustedKey }),
-          executable: plan.executable,
-          argv: plan.argv,
-          cwd: plan.cwd,
-          envAllowlist: plan.envAllowlist,
-          timeoutMs: plan.timeoutMs,
-          ...(plan.escalate === true ? { escalate: true } : {}),
-          ...(plan.grants === undefined ? {} : { grants: plan.grants }),
-        }),
-      });
+        fingerprint: fingerprintJson({ root: rootRef, run: runNow, plan }),
+      }, runNow, "command");
+      commands.set(commandId, {});
+      forgetPlan.register(prepared, commandId);
+      return prepared;
     },
 
     async cancelCommand(commandId, reason): Promise<boolean> {
@@ -207,116 +326,21 @@ export function attachCommandMutations(
     },
 
     async abortForeground(): Promise<void> {
-      cancellation.aborted = true;
-      cancellation.controller.abort();
+      cancellation.abort();
       // 先记下原因再等 Host：和工具期限交错时，第一次接受的留下。
-      for (const id of inflight) {
+      for (const id of inflight.keys()) {
         rememberStop(id, "cancelled");
       }
       await gates.cancelAwaiting();
-      await Promise.all([...inflight].map((id) => requestCancel(id, "cancelled")));
+      await Promise.all([...inflight.keys()].map((id) => requestCancel(id, "cancelled")));
     },
 
     async startBackground(plan, now, options): Promise<{ commandId: string }> {
-      /*
-       * Reviewed like any command: the person sees exactly what will run, and that it keeps running — the review says
-       * it is a background command, and whether it outlives this run.
-       */
-      const reviewRef = await input.publishReview(
-        Object.freeze({
-          kind: WORKSPACE_COMMAND_KIND,
-          version: 1,
-          rootRef,
-          executable: plan.executable,
-          argv: plan.argv,
-          cwd: plan.cwd,
-          envAllowlist: plan.envAllowlist,
-          timeoutMs: plan.timeoutMs,
-          escalate: plan.escalate === true,
-          ...(plan.grants === undefined ? {} : { grants: plan.grants }),
-          background: true,
-          ...(options?.outlive === true ? { outlivesRun: true } : {}),
-          ...(plan.operationKey === undefined ? {} : { operationKey: plan.operationKey }),
-        }),
-      );
-      const effect = await gated(
-        {
-          kind: "exec",
-          subject: { what: "command", executable: plan.executable, argv: plan.argv },
-          ...(plan.escalate === true ? { escalation: true as const } : {}),
-          ...(plan.grants === undefined ? {} : { grants: plan.grants }),
-          // 摘要里说清是后台——人批的是「让它在后台一直跑」，那和
-          // 「跑一下就完」不是同一件事。
-          summary:
-            `${plan.executable} ${plan.argv.join(" ")}`.trim() + grantsSuffix(plan.grants) + " (in the background)",
-          inputFingerprint: plan.fingerprint,
-          reviewRef,
-        },
-        now,
-        gates.gateFor(options?.gate, () => stoppedBeforeDispatch(plan.commandId)),
-      );
-      if (stoppedBeforeDispatch(plan.commandId) || effect.state === "cancelled") {
-        if (effect.state === "awaiting-approval") await input.effects.cancel(effect.ref);
-        throw notDispatchedError();
-      }
-      let handle: { commandId: string } | undefined;
-      await input.effects.dispatch(effect.ref, {
-        recheck: () => input.limits.mayRunCommands && !stoppedBeforeDispatch(plan.commandId),
-        run: async () => {
-          if (stoppedBeforeDispatch(plan.commandId)) throw notDispatchedError();
-          handle = await input.host.startBackgroundCommand({ rootRef, ...plan });
-        },
-      });
-      if (handle === undefined) {
-        throw createPrologueError("COMMAND_FAILED", "That background command produced no handle.");
-      }
-      if (options?.outlive !== true) started.add(handle.commandId);
-      const { commandId } = handle;
-      holdUntilRevoked(effect.ref, commandId, () => requestCancel(commandId, "cancelled"));
-      return handle;
+      return { commandId: await launchProcess(plan, now, options?.outlive ? "outliving" : "background", options?.gate) };
     },
 
     async openInteractive(plan, now, options): Promise<{ sessionId: string }> {
-      const origin = boundOrigin(options?.gate);
-      const effect = await gated(
-        {
-          kind: "exec",
-          subject: { what: "command", executable: plan.executable, argv: plan.argv },
-          ...(plan.escalate === true ? { escalation: true as const } : {}),
-          ...(plan.grants === undefined ? {} : { grants: plan.grants }),
-          summary:
-            `${plan.executable} ${plan.argv.join(" ")}`.trim() + grantsSuffix(plan.grants) + " (interactive session)",
-          inputFingerprint: plan.fingerprint,
-          ...(origin === undefined ? {} : { origin }),
-        },
-        now,
-        gates.gateFor(options?.gate, () => stoppedBeforeDispatch(plan.commandId)),
-      );
-      if (stoppedBeforeDispatch(plan.commandId) || effect.state === "cancelled") {
-        if (effect.state === "awaiting-approval") await input.effects.cancel(effect.ref);
-        throw notDispatchedError();
-      }
-      let handle: { sessionId: string } | undefined;
-      await input.effects.dispatch(effect.ref, {
-        recheck: () => input.limits.mayRunCommands && !stoppedBeforeDispatch(plan.commandId),
-        run: async () => {
-          if (stoppedBeforeDispatch(plan.commandId)) throw notDispatchedError();
-          handle = await input.host.openInteractive({ rootRef, ...plan });
-        },
-      });
-      if (handle === undefined) {
-        throw createPrologueError("COMMAND_FAILED", "That interactive session produced no handle.");
-      }
-      sessions.add(handle.sessionId);
-      coverInteractiveWrites(input.effects, handle.sessionId, runIdNow());
-      const { sessionId } = handle;
-      holdUntilRevoked(effect.ref, sessionId, async () => {
-        sessions.delete(sessionId);
-        stopIntent.delete(sessionId);
-        input.effects.forget(interactiveWriteMatcher(sessionId));
-        await input.host.closeInteractive(sessionId);
-      });
-      return handle;
+      return { sessionId: await launchProcess(plan, now, "interactive", options?.gate) };
     },
 
     async writeInteractive({ sessionId, text }, now, options): Promise<void> {
@@ -324,7 +348,9 @@ export function attachCommandMutations(
        * **每一次写仍然送进链**（取消、撤权、地板、显式拒绝照样拦得住），写什么进提案摘要，人看得见。
        * 开进程时那一道门已经批过往这个会话里写（见 `openInteractive`），所以默认不再逐行问。
        */
-      const stopped = (): boolean => cancellation.aborted || stopIntent.has(sessionId);
+      const state = sessions.get(sessionId);
+      const stopped = (): boolean => cancellation.signal.aborted || state?.reason !== undefined;
+      if (stopped()) throw notDispatchedError();
       const origin = boundOrigin(options?.gate);
       const runNow = runIdNow();
       const effect = await gated(
@@ -365,13 +391,7 @@ export function attachCommandMutations(
       });
     },
 
-    async closeInteractive(sessionId): Promise<void> {
-      sessions.delete(sessionId);
-      stopIntent.delete(sessionId);
-      releaseHold(sessionId);
-      input.effects.forget(interactiveWriteMatcher(sessionId));
-      await input.host.closeInteractive(sessionId);
-    },
+    closeInteractive,
 
     async backgroundOutput(commandId, cursor): Promise<BackgroundOutput> {
       return input.host.readBackgroundOutput({
@@ -383,80 +403,45 @@ export function attachCommandMutations(
     async waitBackground(commandId): Promise<CommandReceipt> {
       const receipt = await input.host.waitBackgroundCommand(commandId);
       started.delete(commandId);
-      stopIntent.delete(commandId);
       releaseHold(commandId);
       return receipt;
     },
 
     async reapBackground(): Promise<readonly string[]> {
+      const results = await Promise.allSettled([
+        ...[...sessions.keys()].map(async id => { await closeInteractive(id); return id; }),
+        ...[...started].map(async id => (await requestCancel(id, "cancelled")) ? id : undefined),
+      ]);
       const killed: string[] = [];
-      // 交互进程和后台命令一起收：两样都是「还活着的子进程」。
-      for (const sessionId of [...sessions]) {
-        await input.host.closeInteractive(sessionId);
-        sessions.delete(sessionId);
-        stopIntent.delete(sessionId);
-        releaseHold(sessionId);
-        input.effects.forget(interactiveWriteMatcher(sessionId));
-        killed.push(sessionId);
-      }
-      for (const commandId of [...started]) {
-        if (await input.host.cancelCommand(commandId)) {
-          killed.push(commandId);
+      for (const result of results) {
+        if (result.status === "rejected") {
+          throw createPrologueError("COMMAND_FAILED", "Process cleanup is not confirmed. Only unconfirmed handles require cleanup.");
         }
-        started.delete(commandId);
-        stopIntent.delete(commandId);
-        releaseHold(commandId);
+        if (result.value !== undefined) killed.push(result.value);
       }
       return Object.freeze(killed);
     },
 
-    async runCommand(plan, now, gate): Promise<WorkspaceCommandReceipt> {
-      inflight.add(plan.commandId);
-      let dispatched = false;
+    async runCommand(plan, now, gate, onProgress): Promise<WorkspaceCommandReceipt> {
+      context.assertPrepared(plan, "command");
+      // A rejected concurrent retry must not remove the live dispatch from abortForeground.
+      inflight.set(plan.commandId, (inflight.get(plan.commandId) ?? 0) + 1);
+      let dispatched = false, authorized = false;
+      let bytes: number | undefined;
+      const report = (phase: WorkspaceCommandProgress["phase"], tail?: readonly string[]): void => {
+        if (!onProgress) return;
+        try {
+          onProgress({ commandId: plan.commandId, phase, ...(bytes !== undefined && { bytes }), ...(tail?.length && { tail }) });
+        } catch { /* A presentation listener cannot change approval, dispatch or outcome. */ }
+      };
+      const relay = onProgress && commandProgressRelay(sample => {
+        bytes = sample.bytes;
+        report("running", bytes ? sample.tail : undefined);
+      }, () => !stoppedBeforeDispatch(plan.commandId));
       try {
-        if (stoppedBeforeDispatch(plan.commandId)) {
-          throw notDispatchedError();
-        }
-        const reviewRef = await input.publishReview(
-          Object.freeze({
-            kind: WORKSPACE_COMMAND_KIND,
-            version: 1,
-            rootRef,
-            executable: plan.executable,
-            argv: plan.argv,
-            cwd: plan.cwd,
-            envAllowlist: plan.envAllowlist,
-            timeoutMs: plan.timeoutMs,
-            escalate: plan.escalate === true,
-            ...(plan.grants === undefined ? {} : { grants: plan.grants }),
-            ...(plan.operationKey === undefined ? {} : { operationKey: plan.operationKey }),
-          }),
-        );
-        const wrappedGate = gates.gateFor(gate, () => stoppedBeforeDispatch(plan.commandId));
-        const effect = await gated(
-          {
-            kind: "exec",
-            subject: { what: "command", executable: plan.executable, argv: plan.argv },
-            // 逃出沙箱的一律再问。见 `PolicyTarget.escalation`。
-            ...(plan.escalate === true ? { escalation: true as const } : {}),
-            // 沙箱内点名多要的也再问。见 `PolicyTarget.grants`。
-            ...(plan.grants === undefined ? {} : { grants: plan.grants }),
-            summary:
-              `${plan.executable} ${plan.argv.join(" ")}`.trim() +
-              (plan.escalate === true ? " (outside the sandbox)" : "") +
-              grantsSuffix(plan.grants),
-            inputFingerprint: plan.fingerprint,
-            reviewRef,
-          },
-          now,
-          wrappedGate,
-        );
-        if (stoppedBeforeDispatch(plan.commandId) || effect.state === "cancelled") {
-          if (effect.state === "awaiting-approval") {
-            await input.effects.cancel(effect.ref);
-          }
-          throw notDispatchedError();
-        }
+        const effect = await authorizeCommand(plan, now, "foreground", gate);
+        authorized = effect.state === "authorized";
+        if (authorized) report("authorized");
         let receipt: CommandReceipt | undefined;
         await input.effects.dispatch(effect.ref, {
           recheck: () => input.limits.mayRunCommands,
@@ -466,13 +451,16 @@ export function attachCommandMutations(
               throw notDispatchedError();
             }
             dispatched = true;
-            receipt = await input.host.runCommand({ rootRef, ...plan });
+            report("dispatched");
+            if (stoppedBeforeDispatch(plan.commandId)) throw notDispatchedError();
+            context.assertPrepared(plan, "command");
+            receipt = await input.host.runCommand({ rootRef, ...plan }, relay?.push);
           },
         });
         if (receipt === undefined) {
           throw createPrologueError("COMMAND_FAILED", "The command produced no receipt.");
         }
-        const reason = stopIntent.get(plan.commandId);
+        const reason = commands.get(plan.commandId)?.reason;
         return Object.freeze({
           ...receipt,
           commandId: plan.commandId,
@@ -480,11 +468,11 @@ export function attachCommandMutations(
           ...(receipt.cancelled && reason !== undefined ? { stopReason: reason } : {}),
         });
       } finally {
-        inflight.delete(plan.commandId);
-        if (!dispatched && !cancellation.aborted && stopIntent.has(plan.commandId)) {
-          rememberPreCancelled(plan.commandId);
-        }
-        stopIntent.delete(plan.commandId);
+        relay?.finish();
+        if (authorized || dispatched) report("finished");
+        const remaining = inflight.get(plan.commandId)! - 1;
+        if (remaining) inflight.set(plan.commandId, remaining);
+        else inflight.delete(plan.commandId);
       }
     }
   };

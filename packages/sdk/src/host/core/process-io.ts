@@ -43,3 +43,25 @@ export function clampProcessOutputWindow(bytes: number | undefined): number {
 export function carriesUserinfo(value: string): boolean {
   return value.includes("@");
 }
+
+/** 在所有姿态下都拒的可执行文件。危险档也关不掉。 */
+const NEVER_RUN = ["mkfs", "dd", "shutdown", "reboot", "sudo", "su", "chown"];
+
+/**
+ * 只动**授权根里**的路径才放行的那几个（`D-20`）：每一个路径操作数都得落在根里、不是根本身、
+ * 不碰受保护的元数据。越界删照旧拒——这是工作区里的 `rm`，不是整台机器的。
+ */
+const ROOT_BOUND = ["rm", "rmdir", "chmod"];
+
+const stemOf = (executable: string): string => executable.replace(/\.(?:exe|cmd|bat)$/i, "").toLowerCase();
+
+/** Shared lexical classification. The Host separately checks the resolved target and operands. */
+export function commandProgram(name: string) {
+  const stem = stemOf(name);
+  return { stem, denied: NEVER_RUN.includes(stem), rootBound: ROOT_BOUND.includes(stem) };
+}
+
+/** 直接命令、检查器配置和 IPC 共用整毫秒的可表示范围。Infinity 不得落成 JSON null。 */
+export function commandDurationMs(ms: number): number {
+  return ms > Number.MAX_SAFE_INTEGER ? Number.MAX_SAFE_INTEGER : ms;
+}

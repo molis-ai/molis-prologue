@@ -9,7 +9,8 @@ import { releaseParkedRun, runningAttemptOf, type ParkedRuns, type UnknownWrites
 import { formatAskUserAnswer } from "../../agent/core/index.js";
 
 /** What the next run reads: the question as the model wrote it and the answer as `ask-user` would have returned it, as data. */
-function answerInput(question: Pending, settled: PendingSettlement): string {
+function answerInput(settled: PendingSettlement): string {
+  const question = settled.pending;
   return [
     `This answers the question you asked in this session's previous run (question ${question.ref.id}). That run was interrupted while it waited and was not resumed.`,
     "Your question and the person's answer, as data:",
@@ -26,7 +27,7 @@ const finished = (state: string): boolean => state === "succeeded" || state === 
 /**
  * 效果账里读不出的那一处挡不挡这条会话这一跑的收口。整种读不出（没有编号）挡每一跑；单条坏行只挡它自己那条会话（那一跑，
  * 或说不出是哪一跑时整条会话），说不出归属的效果坏行挡每一跑（可能是任何一条会话的未知写）。别的会话里的坏行不挡这里
- * （113-7 R4-10）。挡住的那一条由 App `effects.clearUnreadable` 清掉之后放行。
+ * （113-7 R4-10）。挡住的那一条由 App `effects.resolveUnreadable` 清掉之后放行。
  */
 function ledgerGapBlocks(item: EffectRecoveryReport["unavailable"][number], session: string, run: string): boolean {
   if (item.id === undefined) return true;
@@ -66,7 +67,6 @@ export function sessionRecovery(input: {
   /** 这条会话现在的状态；没有这条会话是 `undefined`。回答停放的题时现查。 */
   readonly sessionState: (session: ExactRef<"session">) => Promise<SessionState | undefined>;
   readonly captureSession: (session: ExactRef<"session">) => () => boolean;
-  readonly pending: () => Promise<readonly Pending[]>;
   readonly readClock: () => Promise<ClockReading>;
   readonly recovering: Set<string>;
   /** Publish confirmed terminal child reports while the original Session recovery lock is held. */
@@ -87,13 +87,14 @@ export function sessionRecovery(input: {
    * 查看一次，连同查看时读到的效果账与等待一起交回：收口那一步拿它们接着用，不再各读一遍（113-7 `OM-C18`）。
    */
   const inspectOnce = async (session: ExactRef<"session">): Promise<{
+    readonly handovers: ReadonlyMap<string, PendingSettlement>;
     readonly report: SessionRecoveryReport; readonly ledger: EffectRecoveryReport; readonly pending: readonly Pending[];
   }> => {
     input.assertReady();
     const current = input.captureSession(session);
     const { runs, unreadable } = await interruptedRuns(input.store, session);
-    const ledger = await input.effects.readRecovery();
-    const pending = await input.pending();
+    const pending = await input.effects.pendings.restore(await input.readClock(), session.id);
+    const ledger = await input.effects.readRecovery({ session: session.id });
     const live = input.liveSession(session.id);
     // 这一跑名下挡着收口的：读不全的账、还活着的执行者、结果未知的那几笔。读得出与读不出的 Run 记录同一套。
     const inspectRun = async (runId: string) => {
@@ -111,14 +112,34 @@ export function sessionRecovery(input: {
       }
       return { waits, blockers, operations };
     };
+    const handovers = new Map<string, PendingSettlement>();
     const views = await Promise.all(runs.map(async (run): Promise<RunRecoveryView> => {
       const { waits, blockers, operations } = await inspectRun(run.ref.id);
-      const asked = (await input.effects.pendings.readByOrigin({ session: session.id, run: run.ref.id }))
-        .filter(item => item.kind === "text" || item.kind === "questionnaire");
+      const gap = ledger.unavailable.some(item => item.kind === "pending" && ledgerGapBlocks(item, session.id, run.ref.id));
+      let asked: readonly Pending[] = [];
+      if (!gap) {
+        try {
+          asked = (await input.effects.pendings.readByOrigin({ session: session.id, run: run.ref.id }))
+            .filter(item => item.kind === "text" || item.kind === "questionnaire");
+        } catch {
+          blockers.push("The original questions could not be read. Inspect recovery before closing this Run.");
+        }
+      }
       // The parked question, once answered, stays listed until it is handed over, marked answered.
       const questions = asked.filter(item => item.state !== "settled" || item.ref.id === run.parked?.pending.id).map(item => ({
         ref: item.ref, kind: item.kind, prompt: item.why, ...(item.state === "settled" ? { answered: true as const } : {}) }));
-      const parkedOpen = asked.some(item => item.ref.id === run.parked?.pending.id && item.state === "open");
+      const original = asked.find(item => item.ref.id === run.parked?.pending.id && item.ref.revision === run.parked.pending.revision);
+      if (run.parked && !original && !gap) blockers.push("The original question is missing or belongs to a different Run. No answer was handed over.");
+      if (original?.state === "settled") {
+        const reply = await input.effects.pendings.readSettlement(original.ref).catch(() => undefined);
+        if (reply && !reply.unavailable && reply.pending.state === "settled" && reply.pending.kind === original.kind &&
+            reply.pending.origin?.session === session.id && reply.pending.origin.run === run.ref.id) {
+          handovers.set(run.ref.id, reply);
+        } else {
+          blockers.push("The original answer cannot be recovered. The Run must stay open.");
+        }
+      }
+      const parkedOpen = original?.state === "open";
       return { ...run, live, operations, questions, waiting: waits.length, blockers,
         canClose: blockers.length === 0, canAnswer: parkedOpen && blockers.length === 0 };
     }));
@@ -129,7 +150,7 @@ export function sessionRecovery(input: {
     if (await input.sessionState(session) !== "active" || !current()) {
       throw createPrologueError("SESSION_NOT_ACTIVE", "This Session changed while recovery was being inspected.");
     }
-    return { report: { session, runs: views, ...(unreadableViews.length === 0 ? {} : { unreadable: unreadableViews }) }, ledger, pending };
+    return { handovers, report: { session, runs: views, ...(unreadableViews.length === 0 ? {} : { unreadable: unreadableViews }) }, ledger, pending };
   };
   const report = async (session: ExactRef<"session">): Promise<SessionRecoveryReport> => (await inspectOnce(session)).report;
 
@@ -138,14 +159,19 @@ export function sessionRecovery(input: {
    * 会话排队，所以同一道题做几次都只有一条。然后收掉它绑着的那次尝试；App 的下一跑照常在那一步上开新的尝试。
    */
   const deliver = async (session: ExactRef<"session">, view: RunRecoveryView, settled: PendingSettlement): Promise<void> => {
-    const question = await input.effects.pendings.read(settled.pending.ref);
-    if (question === undefined) throw createPrologueError("PENDING_ALREADY_SETTLED", "The parked question cannot be read; nothing was handed over.");
+    // Use the question and answer from one observation. Never join two reads by id alone.
+    const question = settled.pending;
+    if (view.parked?.pending.id !== question.ref.id || view.parked.pending.revision !== question.ref.revision ||
+        question.origin?.session !== session.id || question.origin.run !== view.ref.id ||
+        (question.kind !== "text" && question.kind !== "questionnaire") || question.state !== "settled" || settled.unavailable) {
+      throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "The original question and answer do not match this Run.");
+    }
     const atMs = (await input.readClock()).wallTimeMs;
     await closeInterruptedRun({ store: input.store, session, run: view.ref, expectedVersion: view.version,
       onGap: (error) => input.onLedgerFailure?.(view.ref, error),
       ...(input.inputLimits === undefined ? {} : { inputLimits: input.inputLimits }),
       atMs, operations: view.operations, questions: view.questions,
-      answered: { pending: settled.pending.ref.id, text: answerInput(question, settled) } });
+      answered: { pending: settled.pending.ref.id, text: answerInput(settled) } });
     const held = runningAttemptOf(input.boards, view.ref);
     if (held !== undefined) await input.boards.settleAttempt({ ref: held.ref, nodeId: held.node.id, attemptId: held.attempt.id, state: "settled", atMs });
     input.parked.byRun.delete(view.ref.id);
@@ -155,17 +181,17 @@ export function sessionRecovery(input: {
    * 这条会话里的停放跑，按题此刻的样子收尾：已回答、还没交出的交出去；题过期或被取消的，板上按崩溃那样收账、不再挡着
    * （`releaseParkedRun`）。查看（重开时宿主也查看一次）、回答时都走这里；题还开着的不动。
    */
-  const repair = async (session: ExactRef<"session">): Promise<void> => {
+  const repair = async (session: ExactRef<"session">): Promise<SessionRecoveryReport | undefined> => {
+    const { report: snapshot, handovers } = await inspectOnce(session);
+    if (!snapshot.runs.some(view => view.parked !== undefined)) return snapshot;
     const now = await input.readClock();
-    await input.effects.pendings.sweep(now);
-    for (const view of (await report(session)).runs) {
-      if (view.parked === undefined) continue;
-      const settled = await input.effects.pendings.readSettlement(view.parked.pending);
-      if (settled?.pending.state !== "open" && settled?.pending.state !== "settled") {
+    for (const view of snapshot.runs) {
+      if (view.parked === undefined || view.blockers.length > 0 || view.canAnswer) continue;
+      const settled = handovers.get(view.ref.id);
+      if (!settled) {
         await releaseParkedRun({ boards: input.boards, parked: input.parked, atMs: now.wallTimeMs, unknownWrites: input.unknownWrites }, view.ref);
         continue;
       }
-      if (view.blockers.length > 0 || settled.pending.state !== "settled" || settled.unavailable === true) continue;
       try {
         await deliver(session, view, settled);
       } catch (error) {
@@ -218,8 +244,10 @@ export function sessionRecovery(input: {
   return {
     async inspect(session: ExactRef<"session">): Promise<SessionRecoveryReport> {
       input.assertReady();
-      if (!busy(session)) await exclusive(session, () => repair(session));
-      return report(session);
+      if (busy(session)) return report(session);
+      const current = input.captureSession(session);
+      const snapshot = await exclusive(session, () => repair(session));
+      return snapshot && current() && !busy(session) ? snapshot : report(session);
     },
     async close(session: ExactRef<"session">, run: ExactRef<"run">, expectedVersion: number): Promise<SessionRecoveryReport> {
       input.assertReady();
@@ -247,8 +275,8 @@ export function sessionRecovery(input: {
         if (before && (!before.canClose || before.version !== expectedVersion)) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "Recovery is blocked or its inspection is stale; inspect the run again.");
         if (before?.parked !== undefined) {
           // An answered parked question is handed over, not dropped: closing such a run is its repair.
-          const settled = await input.effects.pendings.readSettlement(before.parked.pending);
-          if (settled?.pending.state === "settled" && settled.unavailable !== true) {
+          const settled = first.handovers.get(run.id);
+          if (settled) {
             await deliver(session, before, settled);
             return report(session);
           }

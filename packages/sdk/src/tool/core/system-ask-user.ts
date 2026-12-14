@@ -5,7 +5,7 @@
  */
 import { QUESTION_ID_PATTERN, type PendingQuestionType } from "../../effect-policy/core/index.js";
 
-export const TYPED_ASK_USER_DESCRIPTION =
+const TYPED_ASK_USER_DESCRIPTION =
   "Ask the person a bounded question and wait for the answer. To collect what one task needs, " +
   "ask the questions together in one call; ask only what changes the result.";
 
@@ -26,32 +26,21 @@ function refKindsParameter(kinds: readonly Readonly<{ kind: string; title: strin
       description: `reference only. Which kinds of object: ${kinds.map((one) => `${one.kind} (${one.title})`).join(", ")}.` };
 }
 
-/**
- * 这一跑自己的种类名单写进 `ask-user` 的参数：只换 `refKinds` 那一项，别的原样。
- * 参数里没有 `refKinds`（App 没开对象引用题）就原样返回——名单不会凭空加出题型。
- */
-export function askUserParametersForKinds(
-  parameters: Readonly<Record<string, unknown>>,
-  kinds: readonly Readonly<{ kind: string; title: string }>[],
-): Readonly<Record<string, unknown>> {
-  const questions = (parameters["properties"] as Record<string, unknown> | undefined)?.["questions"] as Record<string, unknown> | undefined;
-  const items = questions?.["items"] as Record<string, unknown> | undefined;
-  const properties = items?.["properties"] as Record<string, unknown> | undefined;
-  if (questions === undefined || items === undefined || properties === undefined || properties["refKinds"] === undefined) {
-    return parameters;
-  }
-  return Object.freeze({
-    ...parameters,
-    properties: { ...(parameters["properties"] as Record<string, unknown>),
-      questions: { ...questions, items: { ...items, properties: { ...properties, refKinds: refKindsParameter(kinds) } } } },
-  });
+export const DEFAULT_ALLOW_MODEL_TEXT_LIMIT = true;
+
+export function askUserDeclaration(
+  types: readonly PendingQuestionType[],
+  kinds: readonly Readonly<{ kind: string; title: string }>[] | undefined,
+  allowModelTextLimit = DEFAULT_ALLOW_MODEL_TEXT_LIMIT,
+) {
+  return { description: TYPED_ASK_USER_DESCRIPTION, parameters: Object.freeze(typedAskUserParameters(types, kinds, allowModelTextLimit)) };
 }
 
 /**
  * 带类型的 `ask-user` 参数。只列 App 声明过的题型和它们用得上的约束——
  * 模型看不见的题型它就不会用，用了也会当场失败（见 `parseAskUserQuestions`）。
  */
-export function typedAskUserParameters(types: readonly PendingQuestionType[], kinds: readonly Readonly<{ kind: string; title: string }>[] | undefined): Record<string, unknown> {
+function typedAskUserParameters(types: readonly PendingQuestionType[], kinds: readonly Readonly<{ kind: string; title: string }>[] | undefined, allowModelTextLimit: boolean): Record<string, unknown> {
   const has = (type: PendingQuestionType): boolean => types.includes(type);
   const properties: Record<string, unknown> = {
     prompt: { type: "string", description: "The question to show." },
@@ -85,7 +74,7 @@ export function typedAskUserParameters(types: readonly PendingQuestionType[], ki
   }
   if (has("text")) {
     properties.multiline = { type: "boolean", description: "text only. Allow line breaks." };
-    properties.maxLength = { type: "integer", description: "text only. Optional maximum length of this answer." };
+    if (allowModelTextLimit) properties.maxLength = { type: "integer", description: "text only. Optional maximum length of this answer." };
   }
   if (has("number") || has("date") || has("datetime")) {
     properties.min = { type: "string", description: "Lowest allowed answer, written like an answer." };

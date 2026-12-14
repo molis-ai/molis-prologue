@@ -1,7 +1,8 @@
+import { effectOwner, openForInspection, resourceOwner } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
-import { CODING_EXECUTORS, createPackRegistry, createRuntime, createToolCatalog, OFFICIAL_CODING_PACK, RESEARCH_EXECUTORS, validatePack, type PackRegistry, type PolicyRule, type PrologueError, type ToolRegistration, type ScenarioPack, type ToolCatalog } from "../src/index.js";
+import { CODING_EXECUTORS, createPackRegistry, createToolCatalog, OFFICIAL_CODING_PACK, RESEARCH_EXECUTORS, validatePack, type PackRegistry, type PolicyRule, type PrologueError, type ToolRegistration, type ScenarioPack, type ToolCatalog } from "../src/index.js";
 import { OFFICIAL_RESEARCH_PACK, resolvePackConfig } from "../src/experimental.js";
-import { createToolInvoker } from "../src/tool/core/index.js";
+import { createToolInvoker, runsConcurrently } from "../src/tool/core/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 
 const ALL_CODING = Object.values(CODING_EXECUTORS);
@@ -80,14 +81,6 @@ describe("包形状：只拦守笼子的那几样", () => {
     ).not.toThrow();
   });
 
-  it("**一个包标了两样写后检查 → 拒**——一次写入只问一个执行器，问哪一个说不清", () => {
-    const check = OFFICIAL_CODING_PACK.tools!.find((one) => one.afterWriteCheck === true)!;
-    const other = { ...check, registration: { ...check.registration, name: "acme.check-again" } };
-    const error = fail(() => validatePack(pack({ tools: [check, other] })));
-    expect(error.code).toBe("SCENARIO_PACK_INVALID");
-    expect(error.safeMessage).toContain(`"${check.registration.name}", "acme.check-again"`);
-    expect(error.safeMessage).toContain("at most one after-write check");
-  });
 });
 
 describe("来源只是出处，权限不用抄", () => {
@@ -136,18 +129,6 @@ describe("来源只是出处，权限不用抄", () => {
 });
 
 describe("包不能关掉硬边界", () => {
-  it.each(["local_write", "exec", "external_send", "destructive"] as const)(
-    "**写后检查标在 %s 的工具上 → 拒**——SDK 每次写入后直接调它，不过审批",
-    (effectKind) => {
-      const check = OFFICIAL_CODING_PACK.tools!.find((one) => one.afterWriteCheck === true)!;
-      const publish = { ...check, registration: { ...check.registration, name: "acme.publish", effectKind } };
-      const error = fail(() => validatePack(pack({ tools: [publish] })));
-      expect(error.code).toBe("SCENARIO_PACK_INVALID");
-      expect(error.safeMessage).toContain('"acme.publish"');
-      expect(error.safeMessage).toContain("must be read");
-    },
-  );
-
   it.each(["fetch-page", "run-command", "write"])("**贡献的工具占系统工具的名字 %s → 拒**——哪怕标成只读", (name) => {
     const error = fail(() =>
       validatePack(
@@ -269,7 +250,6 @@ describe("官方编码包那四样：点得了名，也真跑得起来", () => {
     "coding.find-symbol",
     "coding.edit-notebook-cell",
     "coding.format-after-write",
-    "coding.diagnose-after-write",
   ];
 
   it("**四样都进了同一本目录,而且都可调**", () => {
@@ -298,13 +278,14 @@ describe("官方编码包那四样：点得了名，也真跑得起来", () => {
     expect(git?.registration.description).toContain("never writes");
   });
 
-  it("**改 notebook 和格式化都会过门,而且按文件上锁**", () => {
+  it("**改 notebook 和格式化都经写入审查且按顺序执行**", () => {
     for (const name of ["coding.edit-notebook-cell", "coding.format-after-write"]) {
       const one = OFFICIAL_CODING_PACK.tools!.find((tool) => tool.registration.name === name);
       // 不是 `safe-read`：它们真的改盘上的文件。
       expect(one?.registration.effectKind, name).toBe("local_write");
       // 同一个文件必须分波，否则两次改会互相盖掉。
-      expect(one?.registration.lockOn, name).toEqual(["path"]);
+      expect(runsConcurrently(one?.registration), name).toBe(false);
+      expect(one?.registration.lockOn).toBeUndefined();
     }
   });
 
@@ -328,7 +309,6 @@ const NAMES = [
   "coding.find-symbol",
   "coding.edit-notebook-cell",
   "coding.format-after-write",
-  "coding.diagnose-after-write",
 ] as const;
 /** Advertised OpenAI-compatible names. Independent of production encoding. */
 const WIRE = {
@@ -336,7 +316,6 @@ const WIRE = {
   "coding.find-symbol": "coding_find-symbol",
   "coding.edit-notebook-cell": "coding_edit-notebook-cell",
   "coding.format-after-write": "coding_format-after-write",
-  "coding.diagnose-after-write": "coding_diagnose-after-write",
   "acme.talk-a-lot": "acme_talk-a-lot",
 } as const;
 
@@ -346,12 +325,11 @@ describe("那四样真的跑得起来，而且停掉之后不是「不存在」"
     "coding.find-symbol": { symbol: "createRuntime" },
     "coding.edit-notebook-cell": { path: "a.ipynb", cellId: "c1", source: "print(1)" },
     "coding.format-after-write": { path: "a.ts" },
-    "coding.diagnose-after-write": { path: "a.ts" },
   };
 
   /** 装一台真 Runtime、一本真目录、一个真调用器，把包启用进去。 */
   async function wired(over: { readonly rules?: readonly PolicyRule[] } = {}) {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       // 包贡献的工具照样过门；这里明写放行，好让「跑起来」这件事看得见。
@@ -376,8 +354,8 @@ describe("那四样真的跑得起来，而且停掉之后不是「不存在」"
     return createToolInvoker({
       // **冻住的那一份**，就是这一次 Run 用的那本。
       catalog: kit.catalog.freeze(),
-      effects: kit.runtime.effects,
-      resources: kit.runtime.resources,
+      effects: effectOwner(kit.runtime),
+      resources: resourceOwner(kit.runtime),
       // 包贡献的不在系统闭集里，所以这份名单是空的——它们走目录那条路。
       allowed: [],
       observation: { maxLines: 50, maxBytes: 2_000 },
@@ -516,8 +494,8 @@ describe("执行器缺了：报不可用，不从目录里消失", () => {
     kit.registry.prepare(OFFICIAL_CODING_PACK);
     const on = kit.registry.enable("prologue.coding");
     expect(on.tools).toEqual([]);
-    expect(on.unavailable).toHaveLength(5);
-    expect(kit.catalog.listWithState()).toHaveLength(5);
+    expect(on.unavailable).toHaveLength(4);
+    expect(kit.catalog.listWithState()).toHaveLength(4);
   });
 });
 
@@ -550,8 +528,8 @@ describe("停用与卸载", () => {
     const off = kit.registry.disable("prologue.coding");
     expect(off.state).toBe("disabled");
     expect(off.tools).toEqual([]);
-    expect(off.unavailable).toHaveLength(5);
-    expect(kit.catalog.listWithState()).toHaveLength(5);
+    expect(off.unavailable).toHaveLength(4);
+    expect(kit.catalog.listWithState()).toHaveLength(4);
     expect(kit.catalog.listWithState().every((one) => one.state === "disabled")).toBe(true);
     // 舰队也跟着不生效了。
     expect(kit.registry.roster()).toEqual([]);
@@ -564,10 +542,10 @@ describe("停用与卸载", () => {
     kit.registry.disable("prologue.coding");
     const again = kit.registry.enable("prologue.coding");
     expect(again.state).toBe("enabled");
-    expect(again.tools).toHaveLength(5);
-    expect(kit.catalog.list()).toHaveLength(5);
+    expect(again.tools).toHaveLength(4);
+    expect(kit.catalog.list()).toHaveLength(4);
     // 还是那四条，不是新的四条。
-    expect(kit.catalog.listWithState()).toHaveLength(5);
+    expect(kit.catalog.listWithState()).toHaveLength(4);
   });
 
   it("**没启用过就卸载 → 目录里没有要退役的东西**", () => {
@@ -586,12 +564,12 @@ describe("停用与卸载", () => {
       executors: () => executors,
     });
     registry.prepare(OFFICIAL_CODING_PACK);
-    expect(registry.enable("prologue.coding").tools).toHaveLength(5);
+    expect(registry.enable("prologue.coding").tools).toHaveLength(4);
     registry.disable("prologue.coding");
     executors = ALL_CODING.filter((one) => one !== CODING_EXECUTORS.formatter);
     const again = registry.enable("prologue.coding");
     expect(again.unavailable).toEqual(["coding.format-after-write"]);
-    expect(again.tools).toHaveLength(4);
+    expect(again.tools).toHaveLength(3);
   });
 
   it("**卸载就是从目录里拿掉,名字空出来,同一个包随时能重装**", () => {
@@ -603,7 +581,7 @@ describe("停用与卸载", () => {
     expect(kit.registry.get("prologue.coding")).toBeUndefined();
     // 没有永久墓碑：同一个包再装一次就回来了。
     kit.registry.prepare(OFFICIAL_CODING_PACK);
-    expect(kit.registry.enable("prologue.coding").tools).toHaveLength(5);
+    expect(kit.registry.enable("prologue.coding").tools).toHaveLength(4);
   });
 });
 
@@ -639,13 +617,12 @@ describe("从公开入口装进一条会话", () => {
       [CODING_EXECUTORS.symbols]: note("symbols"),
       [CODING_EXECUTORS.notebook]: note("notebook"),
       [CODING_EXECUTORS.formatter]: note("formatter"),
-      [CODING_EXECUTORS.diagnostics]: note("diagnostics"),
     };
   }
 
   it("**装上就点得到,而且真跑到那个执行器**", async () => {
     const ran: { name: string; args: Readonly<Record<string, unknown>> }[] = [];
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: codingHost({
         script: {
@@ -710,7 +687,7 @@ describe("从公开入口装进一条会话", () => {
      * 拦不拦得住只能由开跑那一刻的求交决定。
      */
     const ran: { name: string; args: Readonly<Record<string, unknown>> }[] = [];
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: codingHost({
         script: {
@@ -796,7 +773,7 @@ describe("从公开入口装进一条会话", () => {
      * 那份请求体，后者看调用结果。
      */
     const probe: MemoryHostPrepareProbe = {};
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(
         {
@@ -851,7 +828,7 @@ describe("从公开入口装进一条会话", () => {
 
   it("**Host 缺能力就在建 Session 那一刻失败**,不等跑起来才炸", async () => {
     // 默认那份 Host：`workspace.write` / `workspace.command` 都是 `absent`。
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent" });
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost(), preset: "local-agent" });
     const error = await failureAsync(() =>
       runtime.sessions.create({ pack: OFFICIAL_CODING_PACK, executors: codingExecutors([]) }),
     );
@@ -894,10 +871,10 @@ describe("从公开入口装进一条会话", () => {
 
   /** 让模型点一次那个多话的工具，把观察原样交回来。 */
   async function observationWith(input: {
-    readonly config?: Parameters<typeof createRuntime>[0]["config"];
+    readonly config?: Parameters<typeof openForInspection>[0]["config"];
     readonly pack?: ScenarioPack;
   }): Promise<string> {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({
         script: {
@@ -1010,8 +987,8 @@ describe("同一身份再交一份声明：热重载，不冲掉已有登记", (
     kit.registry.enable("prologue.coding");
     const again = kit.registry.prepare(OFFICIAL_CODING_PACK);
     expect(again.state).toBe("enabled");
-    expect(kit.registry.enable("prologue.coding").tools).toHaveLength(5);
-    expect(kit.catalog.listWithState()).toHaveLength(5);
+    expect(kit.registry.enable("prologue.coding").tools).toHaveLength(4);
+    expect(kit.catalog.listWithState()).toHaveLength(4);
   });
 
   it("**同一身份换了内容 → 用最新这份**：改了的原地更新，不再贡献的拿掉，新加的登记进来，状态不变", () => {
@@ -1027,7 +1004,7 @@ describe("同一身份再交一份声明：热重载，不冲掉已有登记", (
     expect(names).toContain("coding.added");
     expect(names).not.toContain(rest[0]!.registration.name);
     expect(kit.catalog.get(first!.registration.name)?.description).toBe("now with more detail");
-    expect(kit.registry.get("prologue.coding")?.tools).toHaveLength(5);
+    expect(kit.registry.get("prologue.coding")?.tools).toHaveLength(4);
   });
 
   it("**停用着的包热重载 → 还是停用着，登记跟上新声明但不可调**", () => {
@@ -1058,7 +1035,7 @@ describe("热重载要么全成要么一样不动", () => {
     expect(error.safeMessage).toContain("rolled back");
     expect(kit.catalog.listWithState().map((one) => [one.registration.name, one.registration.description, one.state])).toEqual(before);
     expect(kit.registry.get("prologue.coding")).toMatchObject({ state: "enabled" });
-    expect(kit.registry.get("prologue.coding")?.tools).toHaveLength(5);
+    expect(kit.registry.get("prologue.coding")?.tools).toHaveLength(4);
     // 声明留在旧那一份：再交一次旧声明是什么都不改的同一包。
     kit.registry.prepare(OFFICIAL_CODING_PACK);
     expect(kit.catalog.listWithState().map((one) => [one.registration.name, one.registration.description, one.state])).toEqual(before);

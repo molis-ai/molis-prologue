@@ -1,8 +1,9 @@
+import { hostRows, openForInspection } from "./support/storage-inspection.js";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createPrologueError, createRuntime, outcomeUnknown, type PrologueHost, type Runtime } from "../src/index.js";
+import { createPrologueError, outcomeUnknown, type PrologueHost, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 
 const APP = { appId: "prologue.idempotency.live", appVersion: "0.1.0" };
@@ -19,7 +20,7 @@ function home() {
   return dir;
 }
 async function ready(dir: string, host: PrologueHost = createNodeHost({ storageRoot: join(dir, "store") })) {
-  const runtime = await createRuntime({ app: APP, host });
+  const runtime = await openForInspection({ app: APP, host });
   runtimes.push(runtime);
   return runtime;
 }
@@ -197,8 +198,8 @@ describe("执行前占用幂等键：真实磁盘", () => {
     const dir = home();
     const runtime = await ready(dir);
     await runtime.idempotent(args, async () => "first");
-    const [record] = (await runtime.store.list({ kind: "idempotency" })).records;
-    await runtime.store.commit({ kind: "idempotency", id: record!.id, expectedVersion: record!.version, metadata: { junk: true } });
+    const [record] = (await hostRows(runtime).list({ kind: "idempotency" })).records;
+    await hostRows(runtime).commit({ kind: "idempotency", id: record!.id, expectedVersion: record!.version, metadata: { junk: true } });
     await expect(runtime.idempotent(args, async () => "second")).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
     await runtime.releaseIdempotent(args);
     expect(await runtime.idempotent(args, async () => "second")).toEqual({ value: "second", replayed: false });

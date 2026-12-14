@@ -5,20 +5,21 @@
  * 各归各的主人——它不是流程，拆开只会把一份清单撕成两半。
  */
 
+import { observationSourcesOf } from "../../tool/core/index.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { pushLedgerFailure } from "./runtime-support.js";
 import { sameSessionTree, sessionTreeDescendants, takeUpStep, type WaitCondition } from "../../orchestration/core/index.js";
-import { isDefaultExecutor, parseCharacterRef } from "../../character/core/index.js";
+import { characterRegistration, isDefaultExecutor, parseCharacterRef } from "../../character/core/index.js";
 import { type ModelEvent } from "../../model/core/index.js";
-import { type ClockReading, type ExactRef, createPrologueError, isPrologueError, mintRef } from "../../kernel/core/index.js";
+import { type ClockReading, createPrologueError, isPrologueError, mintRef } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
 import { HISTORY_FILTER_KINDS, prepareHandoff } from "../../agent/core/index.js";
 import { sessionControlSurface, skillInvoker } from "./surfaces.js";
 import { skillToolsPorts } from "../../agent/core/index.js";
 import { createSystemToolRunner } from "../../agent/core/index.js";
-import type { AfterWriteCheckAbout, TaskBoardSurface } from "../../agent/core/index.js";
+import type { TaskBoardSurface } from "../../agent/core/index.js";
 import { awaitingEventsTo, packToMessages, type AgentControl, type InnerCallScope } from "../../agent/core/index.js";
-import { type ToolInvoker, type ToolRunner, FIND_TOOLS_MAX, findDeferredTools, runScopedCodeScript } from "../../tool/core/index.js";
+import { type StepOutput, type ToolInvoker, type ToolRunner, findDeferredTools, runScopedCodeScript } from "../../tool/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 import { readSessionState } from "../../session/core/index.js";
 
@@ -49,7 +50,6 @@ export function wireToolRunner(
     | "callMcpTool"
     | "subagentRegistry"
     | "knownSessions"
-    | "delivery"
     | "boards"
     | "clockMs"
     | "background"
@@ -73,6 +73,7 @@ export function wireToolRunner(
     | "session"
     | "start"
     | "runTool"
+    | "startInput"
     | "history"
     | "installed"
     | "dynamicTools"
@@ -92,6 +93,7 @@ export function wireToolRunner(
     | "control"
     | "evidence"
     | "todo"
+    | "readObservation"
     | "invoker"
     | "dispatchChild"
   >,
@@ -99,7 +101,7 @@ export function wireToolRunner(
 ): Pick<AgentLaunch, "runSignal" | "executor" | "packed"> {
   const {
     input, posture, runtimeConfig, assembly, resources, effects, workspace, speaks,
-    runtimeToolRunner, mcp, callMcpTool, subagentRegistry, knownSessions, delivery, clockMs,
+    runtimeToolRunner, mcp, callMcpTool, subagentRegistry, knownSessions, clockMs,
     background, waits, lineageOf, characters, sessionDeps, sharedSystemToolDeps, ledgerFailures,
   } = scope;
   const {
@@ -124,7 +126,7 @@ export function wireToolRunner(
       throw createPrologueError("TASKBOARD_NOT_BOUND", "Taking up a step needs a run bound to a task board; nothing changed.");
     }
     if (opening) throw createPrologueError("TASKBOARD_CONFLICT", "Another board-open of this run is still under way; nothing changed.");
-    if (subagentRegistry.list().some((one) => one.parentRun.id === runId && one.state === "running")) {
+    if (subagentRegistry.hasRunningChild(runId)) {
       throw createPrologueError("TASKBOARD_CONFLICT", "A subagent you dispatched is still running; wait for it or stop it before taking up another step. Nothing changed.");
     }
     opening = true;
@@ -134,6 +136,7 @@ export function wireToolRunner(
       opened += 1;
       const cell = await takeUpStep(scope.boards, {
         board,
+        ...(runCells.assertCurrent === undefined ? {} : { assertCurrent: runCells.assertCurrent }),
         held: before,
         who: { session: session.ref, ...(isDefaultExecutor(runCells.character) ? {} : { character: runCells.character.ref }) },
         run,
@@ -154,7 +157,7 @@ export function wireToolRunner(
   const finalReports = new Map<string, string>();
   /** This session's lineage: the sessions above it (`lineageOf`) and the subagents below it. */
   const sameLineage = (id: string): ReadonlySet<string> =>
-    new Set([...lineageOf(id), ...sessionTreeDescendants(id, subagentRegistry.list())]);
+    new Set([...lineageOf(id), ...sessionTreeDescendants(id, subagentRegistry.links())]);
   /** 这一跑授权的全部工具名（`splitSpecs().all`：系统 + 插件 / 包 / MCP + 动态，含延后的），每轮现算；脚本和技能都认它。 */
   const authorizedToolNames = (): readonly string[] => splitSpecs().all.map((one) => one.name);
 
@@ -169,8 +172,8 @@ export function wireToolRunner(
     const { deadlineInMs, ...rest } = arrangement;
     const result = await waits.arm({ session: session.ref, ...(runCells.currentRunId === undefined ? {} : { run: mintRef("run", runCells.currentRunId) }), reason, by: "agent",
       arrangement: { ...rest, scope: { board: binding.board, node: binding.node, generation: binding.generation },
-        ...(deadlineInMs === undefined ? {} : { deadlineMs: at + Math.min(deadlineInMs, runtimeConfig.waits.maxDeadlineMs) }),
-        autoContinue: runtimeConfig.waits.autoContinue } }, at);
+        ...(deadlineInMs === undefined ? {} : { deadlineMs: at + Math.min(deadlineInMs, config.waits.maxDeadlineMs) }),
+        autoContinue: config.waits.autoContinue } }, at, config.waits);
     return result.already ? { already: result.wait } : { parked: result.wait };
   };
 
@@ -183,12 +186,13 @@ export function wireToolRunner(
    */
   const runSignal: { current: AbortSignal | undefined } = { current: undefined };
   const innerStep = innerStepRunner({ invoker, executor: () => executor, control, runSignal,
+    start: now => {
+      if (!runCells.startInnerTool) throw createPrologueError("CANCELLED", "This run is no longer active.");
+      runCells.startInnerTool(now);
+    },
+    handedOff: () => runCells.historyDrop !== undefined,
     emit: (event) => runCells.emitToRun?.(event), now: () => scope.runtime.readClock() });
-  const dynamicChecker = dynamicTools.find((one) => one.afterWriteCheck === true);
-  const declaredChecker = installed?.pack.tools?.find((one) => one.afterWriteCheck === true);
-  const checker = dynamicChecker?.registration ?? (declaredChecker !== undefined &&
-    (runTool !== undefined || runtimeToolRunner !== undefined || installed?.executors.has(declaredChecker.executor) === true)
-    ? declaredChecker.registration : undefined);
+  const { resolveCheck } = launch.startInput;
   /*
    * 没有根时 `rootRef` / `mutator` 都不给：文件与命令工具在调用器门口就报不可用（`applyRootReadiness`），万一走到
    * 这里也是 `TOOL_UNAVAILABLE`（`createToolContext` 的 `noRoot`）；不碰工作区的那些照常答。
@@ -204,6 +208,7 @@ export function wireToolRunner(
   };
   const builtinRunner: ToolRunner = createSystemToolRunner({
       ...sharedSystemToolDeps({
+        toolUsage: id => runCells.toolUsage?.(id),
         rootRef,
         ignore: assembledContext.ignore,
         /*
@@ -215,16 +220,18 @@ export function wireToolRunner(
         session: () => session.ref,
         collaboration: () => runCells.collaboration?.binding,
         openStep,
-        ...(lineageDepth >= 1 && frozen.collaboration?.node !== undefined ? { reach: { board: frozen.collaboration.board, node: frozen.collaboration.node } } : {}),
+        ...(lineageDepth >= 1 && frozen.collaboration?.node !== undefined ? { reach: {
+          board: frozen.collaboration.board, node: frozen.collaboration.node,
+          ...(runCells.assertCurrent === undefined ? {} : { assertCurrent: runCells.assertCurrent }),
+        } } : {}),
         ...(frozen.collaboration === undefined ? {} : { bound: frozen.collaboration.board }),
         sessionPresent,
         // A subagent reads by the reference the model got when dispatching it; a subagent's dispatcher, as such.
         name: (assignee) => {
           if (assignee.kind !== "session") return undefined;
-          const all = subagentRegistry.list();
-          const child = all.find((one) => one.session.id === assignee.id);
+          const child = subagentRegistry.linkForSession(assignee.id);
           if (child !== undefined) return `subagent ${child.ref.id}`;
-          const self = all.find((one) => one.session.id === session.ref.id);
+          const self = subagentRegistry.linkForSession(session.ref.id);
           return self !== undefined && self.parentSession.id === assignee.id ? "the session that dispatched you" : undefined;
         },
         // 板的上界用**这一次**那份：包配得动它。
@@ -232,25 +239,19 @@ export function wireToolRunner(
         mcpConnections: frozen.mcpConnections,
         observation: config.tool.observation,
         surfaceLimits: config.tool.surface,
+        uiLimits: config["ui-control"],
+        maxImageBytes: config.tool.maxImageBytes ?? Infinity,
         intakeLimits: config.resource.intake,
       }),
-      /*
-       * 写后检查。会话的包里有标了 `afterWriteCheck` 的那一样、这条会话也有人答它，才给这个字段；否则零调用、观察里一个字不加。
-       * 执行器只回一条命令：核和跑都在系统工具那边，走命令审查（`after-write-check.ts`）。
-       */
-      ...(checker === undefined
-        ? {}
-        : {
-            afterWrite: {
-              maxTimeoutMs: config.tool.maxTimeoutMs,
-              answerWithinMs: checker.timeoutMs,
-              runSignal: () => runSignal.current,
-              resolve: async (path: string, signal: AbortSignal, afterWriteCheck: AfterWriteCheckAbout): Promise<string> => {
-                const answer = await executor({ registration: checker, args: { path }, signal, afterWriteCheck });
-                return typeof answer === "string" ? answer : answer.text;
-              },
-            },
-          }),
+      ...(resolveCheck && {
+        afterWrite: {
+          resolveCheck,
+          maxTimeoutMs: config.tool.maxTimeoutMs,
+          ...(config.workspace.commandTimeoutMs !== undefined && { commandTimeoutMs: config.workspace.commandTimeoutMs }),
+          answerWithinMs: config.tool.quickTimeoutMs,
+          runSignal: () => runSignal.current,
+        },
+      }),
       limits: frozen.limits,
       todo,
       evidence,
@@ -261,15 +262,17 @@ export function wireToolRunner(
       ...(frozen.collaboration === undefined ? {} : { boundBoard: frozen.collaboration.board }),
       background: {
         outlive: runtimeConfig.background.outliveRun,
-        admit: () => { background.admit(session.ref); },
-        started: async (handle, summary) => {
-          background.started({ id: handle, session: session.ref, ...(runCells.currentRunId === undefined ? {} : { run: mintRef("run", runCells.currentRunId) }), summary }, await clockMs());
+        admit: () => background.admit(session.ref, config.background.maxPerSession),
+        started: async (handle, summary, release) => {
+          const now = await clockMs();
+          release?.();
+          background.started({ id: handle, session: session.ref, ...(runCells.currentRunId === undefined ? {} : { run: mintRef("run", runCells.currentRunId) }), summary }, now);
         },
         find: (handle) => {
           const task = background.get(handle);
           return task !== undefined && sameLineage(session.ref.id).has(task.session.id) ? task : undefined;
         },
-        wait: (request) => background.wait({ ids: request.handles, until: request.until, timeoutMs: request.timeoutMs,
+        wait: (request) => background.waitForAgent(session.ref.id, { ids: request.handles, until: request.until, timeoutMs: request.timeoutMs,
           ...(request.match === undefined ? {} : { match: request.match }), ...(request.cursor === undefined ? {} : { cursor: request.cursor }),
           ...(request.signal === undefined ? {} : { signal: request.signal }) }),
         stop: (handle) => background.stop(handle),
@@ -278,6 +281,7 @@ export function wireToolRunner(
         // Only a top-level run bound to a step yields: a subagent's run is what its parent waits for, and a run bound to no
         // step has no step to wait on (docs/slices/taskboard-collaboration.md, 等待). Both wait inside their runs. Read at the
         // call: the run is bound to its step after this runner is made, before its first request.
+        maxReasonChars: config.waits.maxReasonChars,
         get canPark() { return lineageDepth < 1 && runCells.collaboration?.binding !== undefined; },
         // await-commands park and session-send wait: any of these, until it succeeds; a failure is the step's to handle.
         park: (on, reason) => armStepWait({ on, mode: "any", until: "success", onFailure: "continue", onEarlyContinue: "keep" }, reason),
@@ -288,10 +292,14 @@ export function wireToolRunner(
       ...(frozenWorkspaces?.parentReads
         ? { readRoots: frozenWorkspaces.workspaces.map(({ id, rootRef }) => ({ id, rootRef })) }
         : {}),
+      onCommandProgress(callId, progress) {
+        runCells.emitToRun?.({ type: "command-progress", callId, ...progress });
+      },
       async onCommandReceipt(callId, record) {
-        const bytes = new TextEncoder().encode(JSON.stringify(record));
-        const stage = resources.stage({ mediaKind: "json", byteLength: bytes.byteLength, label: "command-receipt" });
+        let stage: ReturnType<typeof resources.stage> | undefined;
         try {
+          const bytes = new TextEncoder().encode(JSON.stringify(record));
+          stage = resources.stage({ mediaKind: "json", byteLength: bytes.byteLength, label: "command-receipt" });
           const chunk = Math.max(1, config.resource.publish.maxChunkBytes);
           for (let offset = 0; offset < bytes.byteLength; offset += chunk) {
             stage.write(bytes.subarray(offset, Math.min(offset + chunk, bytes.byteLength)));
@@ -299,8 +307,12 @@ export function wireToolRunner(
           const receiptRef = (await stage.publishDurable()).ref;
           runCells.emitToRun?.({ type: "command-receipt", callId, commandId: record.receipt.commandId,
             effectRef: record.receipt.effectRef, receiptRef });
+          await runCells.recordReceipt?.({ kind: "command", effectRef: record.receipt.effectRef,
+            commandId: record.receipt.commandId, receiptRef });
         } catch (error) {
-          stage.discard();
+          stage?.discard();
+          await runCells.recordReceipt?.({ kind: "command", effectRef: record.receipt.effectRef,
+            commandId: record.receipt.commandId });
           // 命令照样交回结果（不锁对账）；这一份附带记录没落下，App 该知道。
           pushLedgerFailure(ledgerFailures, { kind: "ledger-write-failed",
             detail: `The receipt of command ${record.receipt.commandId} (call ${callId}) was not saved; the command ran and its result was returned.`,
@@ -311,6 +323,7 @@ export function wireToolRunner(
       mutator,
       pendings: effects.pendings,
       inputWaitTtlMs: config.tool.inputWaitTtlMs,
+      allowModelTextLimit: config.tool.allowModelTextLimit,
       ...(config.tool.askUserQuestionTypes === undefined ? {} : { askUserQuestionTypes: config.tool.askUserQuestionTypes }),
       // 这一跑带了自己的名单就核这一份，和模型看到的 `refKinds` 是同一份。
       ...(frozen.askUserReferenceKinds !== undefined ? { askUserReferenceKinds: frozen.askUserReferenceKinds }
@@ -351,29 +364,25 @@ export function wireToolRunner(
       // 自节奏休眠落到这一跑的控制面；上限和形状在那儿核。
       sleep: (ms) => control.sleep(ms),
       inputsRead: { session: session.ref.id, has: (steerId) => control.hasRead(steerId) && !runCells.carryDropped.has(steerId) },
-      findTools: (query) => {
+      readLimits: config.workspace.read,
+      readObservation: launch.readObservation,
+      findTools: (query, limit = config.tool.discovery.pageSize) => {
         const { all, split } = splitSpecs();
-        if (split.deferred.length === 0) {
-          return [];
-        }
-        const hits = findDeferredTools({
-          deferred: split.deferred,
-          // **在没分堆之前那一份里找**，而且是**同一次算出来的那一份**
-          // ——`present` 里没有它们，正是因为它们被延后了。
+        return findDeferredTools({
+          deferred: split.deferred.filter(note => !runCells.foundTools.has(note.name)),
           specs: all,
           query,
-          limit: FIND_TOOLS_MAX,
+          limit,
         });
-        // 交出去的形状记进这一跑：之后的请求声明它们（见 `toolSpecs`）。只记头一回交出的，账上不重复。
-        const fresh = hits.map((one) => one.name).filter((name) => !runCells.foundTools.has(name));
-        for (const name of fresh) runCells.foundTools.add(name);
-        if (fresh.length > 0) runCells.emitToRun?.({ type: "tools-found", names: Object.freeze(fresh) });
-        return hits;
+      },
+      onToolsFound: names => {
+        for (const name of names) runCells.foundTools.add(name);
+        runCells.emitToRun?.({ type: "tools-found", names });
       },
       subagents: {
-        readReport: async (ref, offset) => {
+        readReport: async (ref, offset, signal) => {
           if (runCells.currentRunId === undefined) throw createPrologueError("RUN_NOT_RUNNING", "There is no active parent run.");
-          const found = await subagentRegistry.wait({ refs: [mintRef("subagent", ref)], mode: "all", timeoutMs: 0,
+          const found = await subagentRegistry.wait({ refs: [mintRef("subagent", ref)], mode: "all", timeoutMs: 0, ...(signal && { signal }),
             parent: { session: session.ref, run: mintRef("run", runCells.currentRunId) } });
           const child = found.settled[0]?.handle;
           if (!child) throw createPrologueError("TOOL_ARGUMENTS_INVALID", "The child has no confirmed terminal report yet.");
@@ -381,16 +390,20 @@ export function wireToolRunner(
           const attempt = `${child.run.id}@${child.run.revision}`;
           let report = finalReports.get(attempt);
           if (report === undefined) {
-            const childSession = await scope.runtime.sessions.open(child.session);
+            signal?.throwIfAborted();
+            const childSession = await scope.runtime.sessions.open(child.runSession ?? child.session);
+            signal?.throwIfAborted();
             const terminal = childSession && (await childSession.terminalRuns()).find(run => run.id === child.run.id && run.revision === child.run.revision);
             if (!childSession || !terminal) throw createPrologueError("TOOL_UNAVAILABLE", "The original terminal child record is unavailable.");
             // Only the final assistant segment is a report: prior conversation,
             // thought and tool output do not become parent context through this port.
             report = "";
+            signal?.throwIfAborted();
             for (const event of await childSession.replay(terminal)) {
               if (event.type === "tool-call") report = "";
               else if (event.type === "text-delta") report += event.text;
             }
+            signal?.throwIfAborted();
             finalReports.set(attempt, report);
           }
           // Reading past the end is the end of the report, not a mistake.
@@ -413,6 +426,7 @@ export function wireToolRunner(
                     mintRef("subagent", one),
                   ),
                 }),
+            ...(waitInput.signal && { signal: waitInput.signal }),
             mode: waitInput.mode,
             timeoutMs: waitInput.timeoutMs,
             parent: {
@@ -428,10 +442,10 @@ export function wireToolRunner(
               "A parent can only steer a subagent from a running run.",
             );
           }
-          subagentRegistry.steer(mintRef("subagent", ref), text, when, {
+          return subagentRegistry.steer(mintRef("subagent", ref), text, when, {
             session: session.ref,
             run: mintRef("run", runCells.currentRunId),
-          });
+          }, config.orchestration.subagent.maxSteerChars);
         },
       },
       dispatchSubagent: dispatchChild(),
@@ -457,10 +471,14 @@ export function wireToolRunner(
               ) ??
               sessionControlSurface({
                 knownSessions,
-                recipientPresent: sessionPresent,
+                assertCurrent() {
+                  runCells.assertCurrent?.();
+                  if (runSignal.current?.aborted || control.shouldStop() || session.state !== "active") {
+                    throw createPrologueError("CANCELLED", "The run ended before sending the message.");
+                  }
+                },
                 sessionDeps,
                 runtime: scope.runtime,
-                delivery,
                 session,
                 collaboration: () => runCells.collaboration?.binding,
                 boards: scope.boards,
@@ -489,7 +507,7 @@ export function wireToolRunner(
        * 失败**只抛不改**：`character` 那个变量一个字节不动，原
        * 角色接着跑——拒绝接管不是把 Run 弄死。
        */
-      handOff: async ({ character: target, drop, why }) => {
+      handOff: async ({ character: target, drop, why, signal }) => {
         // 格式的主人是 character 模块。派子 Agent 点角色走的是同一份
         // 解析——两处各写一遍就会漂移。
         const to = parseCharacterRef(target);
@@ -510,11 +528,13 @@ export function wireToolRunner(
           }
           return { to: to.id, dropped: [], unchanged: true };
         }
+        const registered = characterRegistration(characters, to);
+        const outgoing = runCells.character;
         const receipt = prepareHandoff({
           from: runCells.character.ref,
           to,
           characters: {
-            usable: (ref: ExactRef<"character">) => characters.list().some((one) => one.ref.id === ref.id),
+            usable: registered,
             freeze: (one: Parameters<typeof characters.freeze>[0]) =>
               characters.freeze(one),
           },
@@ -522,14 +542,8 @@ export function wireToolRunner(
           ceilingSandbox: posture.sandbox,
           filter: { drop: drop as never },
           checks: {
-            skill: (ref) => {
-              try {
-                skillSnapshot.resolve(ref);
-                return true;
-              } catch {
-                return false;
-              }
-            },
+            skill: ref => (!frozen.skillNames || frozen.skillNames.includes(ref.id)) &&
+              skillSnapshot.catalog({ capabilities: ceilingTools, ids: [ref.id] }).entries.length > 0,
             mcp: (ref) => {
               const one = mcp.list().find((each) => each.ref.id === ref.id);
               return one !== undefined && one.enabled;
@@ -540,9 +554,22 @@ export function wireToolRunner(
         });
         // 先把新角色和它的指令重打包成功，再原子切换角色与当前 Prompt；任何失败都不撕裂两者。
         const repacked = await packFor(receipt.frozen);
+        runCells.assertCurrent?.();
+        if (signal?.aborted || runSignal.current?.aborted || control.shouldStop() || session.state !== "active") {
+          throw createPrologueError("CANCELLED", "The run ended before the character could take over.");
+        }
+        if (runCells.character !== outgoing || !registered()) {
+          throw createPrologueError("HANDOFF_TARGET_UNAVAILABLE", "The active or requested character changed during handoff.");
+        }
+        const next = splitPack(repacked.pack);
+        // Compare against the outgoing actor before switching. Carry only
+        // newly visible, revocable data, never the original task or history.
+        const added = next.opening.filter(item => item.skillAccess && !item.skillAccess());
+        runCells.historyDrop = receipt.dropped;
         runCells.character = receipt.frozen;
+        runCells.handoffMaterials = added.filter(item => item.skillAccess?.());
         runCells.currentPrompt = {
-          messages: splitPack(repacked.pack).recipe,
+          messages: next.recipe,
           fingerprint: repacked.pack.fingerprint,
         };
         runCells.emitToRun?.({
@@ -557,12 +584,16 @@ export function wireToolRunner(
       runScript: async ({ script, ...outer }) =>
         runScopedCodeScript({
           script,
+          limits: config.tool.code,
           allowed: authorizedToolNames(), // 含延后只列名字的：模型能直呼的，脚本也点得到。
           run: ({ tool, args }) => innerStep({ name: tool, args }, outer),
           // **单调读数**：墙钟往回跳一下就能让超时的脚本又「没超」。
           now: async () => (await scope.runtime.readClock()).monotonicMs,
         }, outer.signal),
-      ...skillToolsPorts({ skills: skillSnapshot, frozen, capabilities: authorizedToolNames }),
+      ...skillToolsPorts({ skills: skillSnapshot, frozen, capabilities: authorizedToolNames,
+        isTrusted: root => workspace.get(root)?.trusted === true,
+        assertRootTrusted: (ref, what) => workspace.assertTrusted(ref, what) }),
+      onSkillInvoked: event => runCells.emitToRun?.(event),
       invokeSkill: skillInvoker({
         skills: skillSnapshot,
         assertRootTrusted: (ref, what) => workspace.assertTrusted(ref, what),
@@ -612,6 +643,9 @@ export function wireToolRunner(
    * 门口就报不可用，一次也交不到任何执行器手上。
    */
   const handOff: ToolRunner = async (callInput) => {
+    if (runCells.historyDrop !== undefined) {
+      throw createPrologueError("AGENT_TOOL_NOT_ALLOWED", "The previous role already handed off this turn.");
+    }
     if (runTool !== undefined) return runTool(callInput);
     if (runtimeToolRunner !== undefined) return runtimeToolRunner(callInput);
     const dynamic = dynamicByName.get(callInput.registration.name);
@@ -620,7 +654,10 @@ export function wireToolRunner(
       (one) => one.registration.name === callInput.registration.name,
     );
     if (installed === undefined || contributed === undefined) {
-      return builtinRunner(callInput);
+      const current = runSignal.current;
+      if (!current || current === callInput.signal) return builtinRunner(callInput);
+      const signal = callInput.signal ? AbortSignal.any([current, callInput.signal]) : current;
+      return builtinRunner({ ...callInput, signal });
     }
     const runner = installed.executors.get(contributed.executor);
     if (runner === undefined) {
@@ -681,15 +718,18 @@ export function wireToolRunner(
  */
 function innerStepRunner(deps: {
   readonly invoker: ToolInvoker;
+  readonly start: (now: ClockReading) => void;
+  readonly handedOff: () => boolean;
   readonly executor: () => ToolRunner;
   readonly control: Pick<AgentControl, "shouldStop" | "subscribe">;
   readonly runSignal: { readonly current: AbortSignal | undefined };
   readonly emit: (event: ModelEvent) => void;
   readonly now: () => Promise<ClockReading>;
-}): (request: { readonly name: string; readonly args: Readonly<Record<string, unknown>> }, outer: InnerCallScope) => Promise<string> {
+}): (request: { readonly name: string; readonly args: Readonly<Record<string, unknown>> }, outer: InnerCallScope) => Promise<StepOutput> {
   const { control, runSignal } = deps;
   const events = awaitingEventsTo(deps.emit);
   return async (request, outer) => {
+    if (deps.handedOff()) throw createPrologueError("AGENT_TOOL_NOT_ALLOWED", "Only the next role can request another step after a handoff.");
     const stop = new AbortController();
     const sources = [runSignal.current, outer.signal].filter((one): one is AbortSignal => one !== undefined);
     const halt = (): void => { if (!stop.signal.aborted) stop.abort(sources.find((one) => one.aborted)?.reason); };
@@ -701,20 +741,31 @@ function innerStepRunner(deps: {
       if (waited !== undefined || outer.waitForInput === undefined) return;
       void outer.waitForInput(new Promise<void>((resolve) => { waited = resolve; })).catch(() => undefined);
     };
-    const live = (): boolean => !control.shouldStop() && !stop.signal.aborted && runSignal.current?.aborted === false;
+    const live = (): boolean => !deps.handedOff() && !control.shouldStop() && !stop.signal.aborted && runSignal.current?.aborted === false;
     try {
+      const now = await deps.now();
+      if (!live()) throw createPrologueError("CANCELLED", "The run ended before this step could start.");
+      const paused = deps.invoker.pausedFor?.(request.name);
+      if (paused) throw paused;
+      deps.start(now);
+      outer.usedSource?.(request.name);
       const result = await deps.invoker.invoke({
         request,
-        run: deps.executor(),
+        // Only the executor sees the outer correlation. Inner requests keep their own effect and replay identities.
+        run: outer.parentCallId && ["invoke-skill", "run-script", "generate-image", "web-search", "speak", "transcribe"].includes(request.name)
+          ? (call => deps.executor()({ ...call, callId: outer.parentCallId! })) : deps.executor(),
         recheck: live,
         recheckInput: live,
         signal: stop.signal,
         onAwaiting: (effect) => { holdOuter(); events.onAwaiting?.(effect); },
         onAwaitingInput: (question) => { holdOuter(); events.onAwaitingInput?.(question); },
         ...(events.onAwaitingInputClosed === undefined ? {} : { onAwaitingInputClosed: events.onAwaitingInputClosed }),
-        now: await deps.now(),
+        now,
       });
-      return typeof result === "string" ? result : JSON.stringify(result);
+      const origins = observationSourcesOf(result);
+      for (const name of origins) outer.usedSource?.(name);
+      const text = typeof result === "string" ? result : JSON.stringify(result);
+      return origins.some(name => typeof name !== "string") ? { scopedText: text } : text;
     } finally {
       waited?.();
       unwatch();

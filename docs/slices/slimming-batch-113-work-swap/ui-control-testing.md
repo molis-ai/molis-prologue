@@ -8,7 +8,7 @@
 
 ## B. 行为变了
 
-1. **观察缺省新鲜两分钟**（原 10 秒）：`DEFAULT_UI_LIMITS.observationTtlMs` 为 `120_000`。照旧经 `createRuntime({ surfaces: { limits } })` 改；过了新鲜期仍然不准备、不点。
+1. **观察缺省新鲜两分钟**（原 10 秒）：`DEFAULT_UI_LIMITS.observationTtlMs` 为 `120_000`。照旧经 `createRuntime({ config: { "ui-control": { observationTtlMs } } })` 改；过了新鲜期仍然不准备、不点。
 2. **超了字节上限的 PNG 截图整张缩小**（原 `UI_OBSERVATION_DENIED`）：脱敏之后按整数倍取块平均（带透明度的按透明度加权）缩到放得下，脱敏器的遮罩须是不透明覆盖，`Observation.shrunkBy` 写着倍数，图上的坐标乘它才是界面坐标；`surface-observe` 给模型的结果里多一行说明。认不出的格式（JPEG、调色板、16 位、隔行）、解压后字节（含每行过滤字节）超过 256 MiB 的，仍是 `UI_OBSERVATION_DENIED`。文字类观察超界照旧整份失败。
 3. **浏览器上追踪参数不再算换页**：执行前比身份时，http(s) 身份里 `utm_*`、`gclid`、`fbclid`、`msclkid` 这类参数不算差别。片段 `#…` 按原文比（`#inbox`→`#sent` 仍算跳走），别的查询参数、路径变了也仍算跳走，动作次数为零。交给驱动的 `UiExpectedTarget.identity` 仍是原文。
 4. **`createMemorySurface` 换页时身份写在查询串里**（浏览器：`<scope>/?view=<n>`，原 `<scope>#<n>`）。只断言过这个字符串的测试要改。

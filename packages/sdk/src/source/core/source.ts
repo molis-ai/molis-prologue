@@ -1,4 +1,5 @@
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createSystemRandom } from "../../runtime/core/index.js";
+import { assertGlobIsUsable, createPrologueError, mintRef, type ExactRef, type SourceCitation } from "../../kernel/core/index.js";
 
 /**
  * 一份资料来源。
@@ -52,6 +53,8 @@ export interface IndexBuild {
    * 从授权根摄入时**读不了、跳过了**几份文件或几层子目录（二进制、太大、符号链接逃逸、读到一半没了）。
    * 只有 `ingestSourceFrom` 给；别的构建不出现。
    */
+  /** Counts only entries that could not be ingested. Pattern exclusions are intentional. */
+  readonly skippedByReason?: Readonly<Partial<Record<"binary" | "too-large" | "unreadable" | "directory", number>>>;
   readonly skipped?: number;
 }
 
@@ -68,34 +71,25 @@ export interface SearchResult {
   readonly cursor: string | undefined;
 }
 
-/**
- * 一份引用。
- *
- * **钉死 源 + 版本 + 块。** 那一版被撤掉之后，拿它去打包必须在
- * 出网前失败——不能拿旧块继续装。
- */
-export interface SourceCitation {
-  readonly sourceRef: ExactRef<"source">;
-  readonly revision: number;
-  readonly chunkIds: readonly string[];
-}
-
 export interface SourceLimits {
   readonly maxChunkChars: number;
   readonly maxChunks: number;
   /**
    * 从授权目录摄入时（`runtime.ingestSourceFrom`）同时读几份文件。缺省 `DEFAULT_SOURCE_INGEST_PARALLEL`；
-   * 装配根把配的值夹到 `1..MAX_SOURCE_INGEST_PARALLEL`。
+   * 正整数，实际并发还取决于本目录的文件与剩余索引容量。
    */
   readonly maxParallelReads?: number;
+  /** Candidate hits per mounted source before Context packing. Infinity selects every match. */
+  readonly maxMountedHits?: number;
+  /** Includes the starting directory, independent of the number of indexable documents. */
+  readonly maxDirectories?: number;
 }
 
 /** 摄入时同时读几份文件的缺省值。 */
 export const DEFAULT_SOURCE_INGEST_PARALLEL = 4;
-/** 同时读几份的物理顶（`L5`）：再宽也只是多占文件句柄和内存，不会更快。 */
-export const MAX_SOURCE_INGEST_PARALLEL = 64;
 
-export const DEFAULT_SOURCE_LIMITS: SourceLimits = { maxChunkChars: 4000, maxChunks: 5000, maxParallelReads: DEFAULT_SOURCE_INGEST_PARALLEL };
+const DEFAULT_INDEX_SIZE = 5000;
+export const DEFAULT_SOURCE_LIMITS: SourceLimits = { maxChunkChars: 4000, maxChunks: DEFAULT_INDEX_SIZE, maxDirectories: DEFAULT_INDEX_SIZE, maxParallelReads: DEFAULT_SOURCE_INGEST_PARALLEL, maxMountedHits: 3 };
 
 export interface SourceRegistry {
   register(input: SourceInput): Source;
@@ -182,13 +176,12 @@ interface Held {
  * 一块对一句查询的分。查询按空白分成几个词，分数是这块里出现了几成的词（0 到 1）；
  * 空查询给每一块 1 分。整句原样连着出现的，词都在，自然是满分。
  */
-function scoreOf(text: string, query: string): number {
-  const terms = [...new Set(query.toLowerCase().split(/\s+/).filter((one) => one.length > 0))];
-  if (terms.length === 0) {
-    return 1;
-  }
+function scoreOf(text: string, terms: readonly string[]): number {
+  if (!terms.length) return 1;
   const haystack = text.toLowerCase();
-  return terms.filter((term) => haystack.includes(term)).length / terms.length;
+  let matched = 0;
+  for (const term of terms) if (haystack.includes(term)) matched++;
+  return matched / terms.length;
 }
 
 /**
@@ -202,6 +195,30 @@ function pageSize(limit: number | undefined): number {
   return limit === Number.POSITIVE_INFINITY ? limit : Math.max(1, Math.floor(limit));
 }
 
+/** Bind a mounted result to the exact registration and revision. A ready revision
+ * is immutable, so after admission checking one citation per result is sufficient. */
+export function mountedSourceHits(registry: Pick<SourceRegistry, "search">, ref: ExactRef<"source">, query: string, limit: number) {
+  const { sourceRef, revision, hits } = registry.search({ ref, query, limit });
+  return hits.map(({ chunk }) => Object.freeze({
+    text: chunk.text,
+    origin: `${ref.id}#${chunk.origin}`,
+    citation: Object.freeze({ sourceRef, revision, chunkIds: Object.freeze([chunk.id]) }),
+  }));
+}
+
+/** Only the built-in pack can prove which original hits were omitted. */
+export function bindMountedCitations(
+  registry: Pick<SourceRegistry, "assertCitationUsable">,
+  materials: readonly { readonly citation?: SourceCitation }[],
+): (() => void) | undefined {
+  const pinned = new Map<ExactRef<"source">, SourceCitation>();
+  for (const { citation } of materials) {
+    if (citation && !pinned.has(citation.sourceRef)) pinned.set(citation.sourceRef, citation);
+  }
+  if (!pinned.size) return;
+  return () => { for (const citation of pinned.values()) registry.assertCitationUsable(citation); };
+}
+
 export function createSourceRegistry(
   /**
    * 按密钥作废那一份块。**装配根接上**——这一册不认识存储。
@@ -213,7 +230,34 @@ export function createSourceRegistry(
   /** `build` 不带 `limits` 时用的上界。装配根给的是 `config.source`；不给就是 `DEFAULT_SOURCE_LIMITS`。 */
   defaults: SourceLimits = DEFAULT_SOURCE_LIMITS,
 ): SourceRegistry {
+  return createSourceOwner(purgeChunks, defaults).sources;
+}
+
+/** Freeze one authority and one ready version through the read. Publishing the new index is synchronous. */
+export function beginSourceRead(registry: Pick<SourceRegistry, "get">, requested: ExactRef<"source">, kind?: SourceKind) {
+  const ref = Object.freeze({ ...requested });
+  const read = () => {
+    const source = registry.get(ref);
+    if (source.revoked) {
+      throw createPrologueError("SOURCE_NOT_FOUND", "The source is no longer available.");
+    }
+    if (kind && source.kind !== kind) throw createPrologueError("SOURCE_INGEST_DENIED", "The source was registered for a different kind of ingestion.");
+    return source.readyRevision;
+  };
+  const previous = read();
+  return { ref, assertCurrent: () => {
+    if (read() !== previous) throw createPrologueError("SOURCE_REVISION_REVOKED", "The ready index changed during ingestion. The newer version was kept.");
+  } };
+}
+
+function sameRegistration(a: ExactRef<"source">, b: ExactRef<"source">): boolean {
+  return a.kind === b.kind && a.id === b.id && a.revision === b.revision;
+}
+
+export function createSourceOwner(purgeChunks?: (ref: ExactRef<"source">) => Promise<void>, defaults = DEFAULT_SOURCE_LIMITS) {
   const held = new Map<string, Held>();
+  // Registration identity is independent of deterministic model/test seeds. It grants no authority.
+  const registrations = createSystemRandom();
 
   const view = (entry: Held): Source => ({
     ref: entry.ref,
@@ -226,13 +270,13 @@ export function createSourceRegistry(
 
   const entryOf = (ref: ExactRef<"source">): Held => {
     const found = held.get(ref.id);
-    if (found === undefined) {
+    if (!found || !sameRegistration(found.ref, ref)) {
       throw createPrologueError("SOURCE_NOT_FOUND", "That source is not registered.");
     }
     return found;
   };
 
-  return {
+  const sources: SourceRegistry = {
     register(request): Source {
       if (held.has(request.id)) {
         throw createPrologueError("SOURCE_NOT_FOUND", `A source "${request.id}" already exists.`);
@@ -245,9 +289,15 @@ export function createSourceRegistry(
           "A local source needs a Host-issued authorized root reference, not a path.",
         );
       }
+      for (const glob of [...(request.include ?? []), ...(request.exclude ?? [])]) assertGlobIsUsable(glob);
       const entry: Held = {
-        input: request,
-        ref: mintRef("source", request.id),
+        input: Object.freeze({
+          ...request,
+          ...(request.rootRef && { rootRef: Object.freeze({ ...request.rootRef }) }),
+          ...(request.include && { include: Object.freeze([...request.include]) }),
+          ...(request.exclude && { exclude: Object.freeze([...request.exclude]) }),
+        }),
+        ref: Object.freeze(mintRef("source", request.id, 1 + registrations.nextBelow(Number.MAX_SAFE_INTEGER))),
         revisions: new Map(),
         readyRevision: undefined,
         nextRevision: 1,
@@ -312,7 +362,7 @@ export function createSourceRegistry(
           revision.quarantined.push({ id: chunk.id, why: "duplicate chunk id" });
           continue;
         }
-        revision.chunks.set(chunk.id, chunk);
+        revision.chunks.set(chunk.id, Object.freeze({ ...chunk }));
       }
 
       /*
@@ -365,14 +415,14 @@ export function createSourceRegistry(
       const revision = entry.revisions.get(entry.readyRevision) as Revision;
 
       // 游标绑查询和版本。**漂移则重开**——不把两版的结果混成一页。
-      const stamp = `${entry.readyRevision}:${request.query}`;
+      const stamp = JSON.stringify([entry.ref.id, entry.ref.revision, entry.readyRevision, request.query]);
       let from = 0;
       if (request.cursor !== undefined) {
         const at = request.cursor.lastIndexOf("#");
         if (at < 0 || request.cursor.slice(0, at) !== stamp) {
           throw createPrologueError(
             "SOURCE_CURSOR_STALE",
-            "That cursor was taken on a different query or index version; start the search again.",
+            "That cursor was taken on a different source, query or index version; start the search again.",
           );
         }
         const offsetText = request.cursor.slice(at + 1);
@@ -392,12 +442,19 @@ export function createSourceRegistry(
         from = parsedOffset;
       }
 
-      const all = [...revision.chunks.values()]
-        .map((chunk) => ({ chunk, score: scoreOf(chunk.text, request.query) }))
-        .filter((hit) => hit.score > 0)
-        // 稳定排序：同分的保持块的原顺序，翻页才对得上。
-        .sort((a, b) => b.score - a.score);
+      const terms = [...new Set(request.query.toLowerCase().split(/\s+/).filter(Boolean))];
       const limit = pageSize(request.limit);
+      const all: SearchHit[] = [];
+      let perfect = 0;
+      for (const chunk of revision.chunks.values()) {
+        const score = scoreOf(chunk.text, terms);
+        if (!score) continue;
+        if (score === 1) perfect++;
+        all.push({ chunk, score });
+        // Later ties cannot displace a full page of perfect matches. Keep evidence of another page.
+        if (perfect >= from + limit && all.length > from + limit) break;
+      }
+      if (perfect !== all.length) all.sort((a, b) => b.score - a.score);
       const page = all.slice(from, from + limit);
       const next = from + page.length;
 
@@ -424,12 +481,12 @@ export function createSourceRegistry(
        * 这个函数碰不到 `held`——它连改那张表的能力都没有，所以
        * 「拿掉 ≠ 删除」在结构上成立，不是一句注释。
        */
-      return Object.freeze(pack.filter((one) => one.sourceRef.id !== ref.id));
+      return Object.freeze(pack.filter((one) => !sameRegistration(one.sourceRef, ref)));
     },
 
     async purge(ref): Promise<void> {
       const entry = held.get(ref.id);
-      if (entry === undefined) {
+      if (!entry || !sameRegistration(entry.ref, ref)) {
         // 已经不在了。**再删一次不是错误。**
         return;
       }
@@ -449,7 +506,7 @@ export function createSourceRegistry(
 
     assertCitationUsable(citation): void {
       const entry = held.get(citation.sourceRef.id);
-      if (entry === undefined || entry.revoked) {
+      if (!entry || !sameRegistration(entry.ref, citation.sourceRef) || entry.revoked) {
         // **在出网前失败。** 不能拿旧块继续装。
         throw createPrologueError(
           "SOURCE_REVISION_REVOKED",
@@ -473,4 +530,30 @@ export function createSourceRegistry(
       }
     },
   };
+
+  function sourceDirectory(ref: ExactRef<"source">, root: ExactRef<"authorized-root">): SourceInput {
+    const entry = entryOf(ref);
+    const bound = entry.input.rootRef;
+    if (entry.revoked) throw createPrologueError("SOURCE_NOT_FOUND", "That source was revoked.");
+    if (entry.input.kind !== "local-directory" || !bound || bound.kind !== root.kind || root.kind !== "authorized-root" ||
+        bound.id !== root.id || bound.revision !== root.revision) {
+      throw createPrologueError("SOURCE_INGEST_DENIED", "A directory must be ingested through its registered root.");
+    }
+    return entry.input;
+  }
+  /** Resolve only the names requested. "all" selects the ready registrations at this instant. */
+  function selectSources(names: readonly string[] | "all"): Map<string, ExactRef<"source">> {
+    const selected = new Map<string, ExactRef<"source">>();
+    if (names === "all") {
+      for (const [name, entry] of held) if (!entry.revoked && entry.readyRevision !== undefined) selected.set(name, entry.ref);
+    } else {
+      for (const name of names) {
+        const entry = held.get(name);
+        if (entry) selected.set(name, entry.ref);
+      }
+    }
+    return selected;
+  }
+
+  return { sources, sourceDirectory, selectSources };
 }

@@ -1,7 +1,7 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { ResourceStore } from "../../resource/core/index.js";
 
-/** Literal tool input and bounded observation text use the existing resource store. */
+/** Literal tool input and observation text use the existing resource store. */
 export function surfaceToolResources(resources: ResourceStore) {
   return {
     /*
@@ -18,28 +18,27 @@ export function surfaceToolResources(resources: ResourceStore) {
       staged.write(bytes);
       return staged.publish().ref;
     },
-    readText: async (ref: ExactRef<"resource">, maxChars: number) => {
+    readText: async (ref: ExactRef<"resource">, _maxChars: number, assertCurrent?: () => void) => {
       const handle = resources.inspect(ref);
       if (handle === undefined) {
         throw createPrologueError("UI_TARGET_UNAVAILABLE", "That observation's body is no longer readable.");
       }
-      // Enough bytes for maxChars of UTF-8, never the whole of an oversized body.
-      const want = Math.min(handle.byteLength, maxChars * 4);
-      const parts: Uint8Array[] = [];
+      // Decode each authorized chunk once. A UTF-8 scalar may span chunks.
+      const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+      const parts: string[] = [];
       let offset = 0;
-      while (offset < want) {
-        const chunk = await resources.readChunk(ref, offset, Math.min(64 * 1024, want - offset));
-        if (chunk.bytes.byteLength === 0) break;
-        parts.push(chunk.bytes);
+      while (offset < handle.byteLength) {
+        assertCurrent?.();
+        const chunk = await resources.readChunk(ref, offset);
+        assertCurrent?.();
         offset += chunk.bytes.byteLength;
-        if (chunk.done) break;
+        if (!chunk.bytes.length || offset > handle.byteLength || (chunk.done && offset !== handle.byteLength)) {
+          throw createPrologueError("RESOURCE_NOT_PUBLISHED", "The observation body is incomplete.");
+        }
+        parts.push(decoder.decode(chunk.bytes, { stream: true }));
       }
-      const joined = new Uint8Array(offset);
-      let at = 0;
-      for (const part of parts) { joined.set(part, at); at += part.byteLength; }
-      const decoded = new TextDecoder("utf-8", { fatal: false }).decode(joined);
-      const text = decoded.length > maxChars ? decoded.slice(0, maxChars) : decoded;
-      return { text, truncated: decoded.length > maxChars || handle.byteLength > want };
+      parts.push(decoder.decode());
+      return { text: parts.join(""), truncated: false };
     },
   };
 }

@@ -1,5 +1,8 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
+import type { EffectChain } from "../src/effect-policy/core/index.js";
 import { describe, expect, it } from "vitest";
-import { createRuntime, readResultBlock, type ClockReading, type DataSourceDriver, type DataSourceRegistry, type DriverCapabilities, type EffectChain, type ExactRef, type MutationEffect, type MutationEstimate, type MutationRun, type PolicyRule, type PostureInput, type PrologueError, type QueryValue, type ResourceStore, type SqlDialect, type TableShape } from "../src/index.js";
+import type { AppResources } from "../src/index.js";
+import { readResultBlock, type ClockReading, type DataSourceDriver, type DataSourceRegistry, type DriverCapabilities, type ExactRef, type MutationEffect, type MutationEstimate, type MutationRun, type PolicyRule, type PostureInput, type PrologueError, type QueryValue, type SqlDialect, type TableShape } from "../src/index.js";
 import { createDataSourceRegistry, DATA_SOURCE_DEFAULT_RULES, prepareMutation, runMutation } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
@@ -85,8 +88,8 @@ async function ready(over: Partial<{
 }> = {}): Promise<{
   registry: DataSourceRegistry;
   chain: EffectChain;
-  store: ResourceStore;
-  deps: { registry: DataSourceRegistry; chain: EffectChain; store: ResourceStore };
+  store: AppResources;
+  deps: { registry: DataSourceRegistry; chain: EffectChain; store: AppResources };
   source: { readonly ref: ExactRef<"data-source">; readonly id: string };
   fingerprint: string;
   now: ClockReading;
@@ -98,7 +101,7 @@ async function ready(over: Partial<{
    * 侧那个计数器——而「同一批准重试不变成第二次执行」正是要靠落盘的
    * 那一份才成立。
    */
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host: createMemoryHost(),
     rules: over.rules ?? DATA_SOURCE_DEFAULT_RULES,
@@ -117,10 +120,10 @@ async function ready(over: Partial<{
     over.tables === undefined ? base : { ...base, describe: async () => over.tables!() },
   );
   const schema = await registry.inspect({ ref: source.ref });
-  const deps = { registry, chain: runtime.effects, store: runtime.resources };
+  const deps = { registry, chain: effectOwner(runtime), store: runtime.resources };
   return {
     registry,
-    chain: runtime.effects,
+    chain: effectOwner(runtime),
     store: runtime.resources,
     deps,
     source,

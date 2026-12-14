@@ -1,5 +1,6 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it, vi } from "vitest";
-import { createPrologueError, createRuntime, type PrologueError } from "../src/index.js";
+import { createPrologueError, type PrologueError } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -26,9 +27,9 @@ async function failure(run: () => Promise<unknown>): Promise<PrologueError> {
   throw new Error("Expected this to fail.");
 }
 
-async function ready(options: Parameters<typeof createRuntime>[0] extends infer T ? Partial<T> : never = {}) {
+async function ready(options: Parameters<typeof openForInspection>[0] extends infer T ? Partial<T> : never = {}) {
   const host = createMemoryHost();
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host,
     network: { model: true },
@@ -77,7 +78,7 @@ describe("装配预设", () => {
 
   it("不认识的预设创建失败", async () => {
     const error = await failure(() =>
-      createRuntime({ app: APP, host: createMemoryHost(), preset: "everything" as never }),
+      openForInspection({ app: APP, host: createMemoryHost(), preset: "everything" as never }),
     );
     expect(error.code).toBe("RUNTIME_OPTIONS_INVALID");
   });
@@ -86,7 +87,7 @@ describe("装配预设", () => {
 describe("创建与关闭", () => {
   it("创建过程出网和工具次数为零", async () => {
     const host = createMemoryHost();
-    await createRuntime({ app: APP, host, network: { model: true } });
+    await openForInspection({ app: APP, host, network: { model: true } });
     // 握手本身不计数；出网准备、写密钥、授权根都计数。
     // 创建只该握手加设放行，不该碰这些。
     //
@@ -104,7 +105,7 @@ describe("创建与关闭", () => {
      * 把「写密钥不再计数」改进去时，上面那条纹丝不动，就是这么发现的。
      */
     const host = createMemoryHost();
-    const runtime = await createRuntime({ app: APP, host, network: { model: true } });
+    const runtime = await openForInspection({ app: APP, host, network: { model: true } });
     expect(host.commandCount()).toBe(0);
     await runtime.credentials.write({
       label: "k",
@@ -117,7 +118,7 @@ describe("创建与关闭", () => {
   it("关闭时已经派出的 Run 进入对账，不假装没发生", async () => {
     // hang 让请求真停在派出中——这是分册第 5 步最要紧的那种情况。
     const host = createMemoryHost({ script: { hang: true } });
-    const runtime = await createRuntime({ app: APP, host, network: { model: true } });
+    const runtime = await openForInspection({ app: APP, host, network: { model: true } });
     const written = await runtime.credentials.write({
       label: "k",
       secret: { plaintext: new TextEncoder().encode("sk-x") },
@@ -173,7 +174,7 @@ describe("创建与关闭", () => {
     let releaseClock!: () => void;
     const clockEntered = new Promise<void>((resolve) => { enteredClock = resolve; });
     const clockGate = new Promise<void>((resolve) => { releaseClock = resolve; });
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: {
         ...baseHost,
@@ -245,7 +246,7 @@ describe("创建与关闭", () => {
       discard: (input) => baseHost.storage.discard(input),
       readSecure: (input) => baseHost.storage.readSecure(input),
     };
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: { ...baseHost, storage },
       preset: "local-agent",
@@ -257,7 +258,7 @@ describe("创建与关闭", () => {
     });
     const session = await runtime.sessions.create();
     const now = await runtime.readClock();
-    const effects = runtime.effects;
+    const effects = effectOwner(runtime);
     // 属于一跑的等待：那一跑随关机结束，它跟着关（这一步就是要落盘的那一下）。
     const pending = await effects.pendings.open(
       { kind: "text", why: "Need confirmation", origin: { session: session.ref.id, run: "run-1" } },
@@ -288,9 +289,9 @@ describe("创建与关闭", () => {
 
   it("关机不关不属于任何一跑的等待：题在盘上仍开着，重启后照样答得了", async () => {
     const host = createMemoryHost();
-    const first = await createRuntime({ app: APP, host, preset: "local-agent" });
+    const first = await openForInspection({ app: APP, host, preset: "local-agent" });
     const now = await first.readClock();
-    const effects = first.effects;
+    const effects = effectOwner(first);
     const pending = await effects.pendings.open({ kind: "text", why: "Name the release" }, now);
     void effects.pendings.whenSettled(pending.ref, now);
     await vi.waitFor(() => {
@@ -300,11 +301,11 @@ describe("创建与关闭", () => {
     expect(effects.pendings.get(pending.ref)?.state).toBe("open");
     expect(effects.pendings.hasLiveWaiter(pending.ref)).toBe(false);
 
-    const second = await createRuntime({ app: APP, host, preset: "local-agent" });
+    const second = await openForInspection({ app: APP, host, preset: "local-agent" });
     try {
       const back = await second.restorePendings();
       expect(back.map((one) => one.ref.id)).toContain(pending.ref.id);
-      const answered = await second.effects.pendings.answer(pending.ref, { kind: "text", text: "1.0" }, await second.readClock());
+      const answered = await second.effects.answer(pending.ref, { kind: "text", text: "1.0" });
       expect(answered.value).toBe("1.0");
     } finally {
       await second.shutdown();

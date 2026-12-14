@@ -1,5 +1,5 @@
 import type { SandboxGrants } from "../../host/core/index.js";
-import type { EffectKind, PolicyRule, PolicySubject, RuleMatcher } from "./rules.js";
+import type { CommandExecutionMode, WriteCheckScope, EffectKind, PolicyRule, PolicySubject, RuleMatcher } from "./rules.js";
 
 /**
  * App 的统一权限服务接进来的那一个口。**长期授权只存 App 一处**：挂了它，人「以后别再问」的批准经
@@ -27,7 +27,7 @@ export interface PermissionIdentity {
 export type PermissionTarget =
   | { readonly what: "tool"; readonly name: string }
   | { readonly what: "mcp-tool"; readonly serverId: string; readonly toolName: string }
-  | { readonly what: "command"; readonly argv: readonly string[] }
+  | { readonly what: "command"; readonly argv: readonly string[]; readonly executionMode?: CommandExecutionMode; readonly afterWrite?: WriteCheckScope }
   | { readonly what: "path"; readonly rootId?: string; readonly segments: readonly string[] }
   | { readonly what: "network"; readonly origin: { readonly scheme: string; readonly host: string; readonly port?: number } }
   | { readonly what: "surface"; readonly surface: "browser" | "desktop"; readonly site: string; readonly action?: string };

@@ -10,9 +10,6 @@ use std::process::Stdio;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// 前台命令的输出上限（留头留尾）。超了截断并标明，不把整份日志塞回内存。后台和交互走滑动窗口。
-const MAX_OUTPUT_BYTES: usize = 64 * 1024;
-
 /// 直系进程退出后，等它留下的子孙放开组的宽限。是收口的步子，不是业务上限。
 const EXIT_GRACE: Duration = Duration::from_secs(1);
 
@@ -44,8 +41,9 @@ pub struct BackgroundOutput {
 }
 
 /// 起子进程时除了可执行文件、参数、目录和环境名单之外的两样（和 JS 侧 `CommandRequest` 同名字段）。
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct SpawnOptions {
+    pub progress: Option<Arc<dyn Fn(CommandProgress) + Send + Sync>>,
     /// 整段写进子进程的 stdin、随即关掉。交互进程不收它——它的 stdin 是活的。
     pub stdin: Option<String>,
     /// 名单里的这几个，值里带用户名或密码（`http://用户:密码@代理`）时不给。
@@ -311,6 +309,7 @@ pub struct Processes {
     roots: Arc<Mutex<HashMap<String, PathBuf>>>,
     /// 后台 / 交互输出每一路留多少字节（已夹紧，见 `clamp_process_output_window`）。
     output_window: usize,
+    foreground_output_bytes: Option<usize>,
 }
 
 impl Default for Processes {
@@ -325,6 +324,7 @@ impl Default for Processes {
             sandbox: None,
             roots: Arc::default(),
             output_window: DEFAULT_PROCESS_OUTPUT_WINDOW_BYTES,
+            foreground_output_bytes: None,
         }
     }
 }
@@ -348,6 +348,12 @@ impl Processes {
         self.sandbox = Some(sandbox);
         self
     }
+    /// 前台命令每路输出的文本字节预算。未设时保留全文，零只交状态。
+    pub fn with_foreground_output_bytes(mut self, bytes: Option<usize>) -> Self {
+        self.foreground_output_bytes = bytes;
+        self
+    }
+
     /// 后台 / 交互输出每一路留多少字节。按 `clamp_process_output_window` 夹紧后的值给。
     pub fn with_output_window(mut self, bytes: usize) -> Self {
         self.output_window = bytes;
@@ -445,6 +451,7 @@ impl Processes {
         env_without_userinfo: &[String],
     ) -> Result<String, HostError> {
         let options = SpawnOptions {
+            progress: None,
             stdin: None,
             env_without_userinfo: env_without_userinfo.to_vec(),
         };
@@ -1106,17 +1113,37 @@ impl Processes {
 
         let stdout_pipe = child.stdout.take();
         let stderr_pipe = child.stderr.take();
-        let out_buf = Arc::new(Mutex::new(HeadTail::default()));
-        let err_buf = Arc::new(Mutex::new(HeadTail::default()));
+        let progress = options.progress.as_ref().map(|report| {
+            report(CommandProgress::default());
+            Arc::new(Mutex::new(CommandProgress::default()))
+        });
+        let mut notified = 0;
+        let mut sample = || {
+            if let (Some(report), Some(held)) = (&options.progress, &progress) {
+                let frame = held
+                    .lock()
+                    .ok()
+                    .and_then(|p| (p.bytes != notified).then(|| p.clone()));
+                if let Some(frame) = frame {
+                    notified = frame.bytes;
+                    report(frame);
+                }
+            }
+        };
+        let mut sampled_at = Instant::now();
+        let out_buf = Arc::new(Mutex::new(HeadTail::new(self.foreground_output_bytes)));
+        let err_buf = Arc::new(Mutex::new(HeadTail::new(self.foreground_output_bytes)));
         if let Some(pipe) = stdout_pipe {
             let sink = Arc::clone(&out_buf);
-            std::thread::spawn(move || drain_bounded(pipe, sink));
+            let live = progress.clone();
+            std::thread::spawn(move || drain_bounded(pipe, sink, live));
         } else if let Ok(mut held) = out_buf.lock() {
             held.done = true;
         }
         if let Some(pipe) = stderr_pipe {
             let sink = Arc::clone(&err_buf);
-            std::thread::spawn(move || drain_bounded(pipe, sink));
+            let live = progress.clone();
+            std::thread::spawn(move || drain_bounded(pipe, sink, live));
         } else if let Ok(mut held) = err_buf.lock() {
             held.done = true;
         }
@@ -1159,6 +1186,10 @@ impl Processes {
                 }
                 status = None;
                 break;
+            }
+            if progress.is_some() && sampled_at.elapsed() >= Duration::from_millis(200) {
+                sample();
+                sampled_at = Instant::now();
             }
             if !reaped {
                 match child.try_wait() {
@@ -1215,8 +1246,11 @@ impl Processes {
             }
         }
 
-        let out = out_buf.lock().unwrap_or_else(|one| one.into_inner());
-        let err = err_buf.lock().unwrap_or_else(|one| one.into_inner());
+        if !cancelled && !timed_out {
+            sample();
+        }
+        let mut out = out_buf.lock().unwrap_or_else(|one| one.into_inner());
+        let mut err = err_buf.lock().unwrap_or_else(|one| one.into_inner());
         let timed_out = timed_out && !cancelled;
         let (stdout, out_cut) = out.decode();
         let (stderr, err_cut) = err.decode();
@@ -1490,7 +1524,75 @@ fn drain_window(mut pipe: impl Read, sink: &Held, stderr: bool) {
         }
     }
 }
-fn drain_bounded(mut pipe: impl Read, sink: Arc<Mutex<HeadTail>>) {
+/// Host-internal bounded snapshot. The adapter applies the shared public redactor before publication.
+#[derive(Default, Clone, Serialize)]
+pub struct CommandProgress {
+    pub bytes: u64,
+    pub tail: Vec<String>,
+}
+
+#[derive(Default)]
+struct ProgressLine {
+    partial: Vec<u8>,
+    oversized: bool,
+    hidden: bool,
+}
+
+impl CommandProgress {
+    fn push(&mut self, chunk: &[u8], state: &mut ProgressLine) {
+        let ProgressLine {
+            partial,
+            oversized,
+            hidden,
+        } = state;
+        self.bytes += chunk.len() as u64;
+        // Four bytes per UTF-8 scalar plus CR and one overflow sentinel. Each pipe owns its fragment.
+        const MAX_CHARS: usize = 256;
+        const CAP: usize = MAX_CHARS * 4 + 2;
+        for line in chunk.split_inclusive(|b| *b == b'\n') {
+            let body = line.strip_suffix(b"\n").unwrap_or(line);
+            partial.extend_from_slice(body);
+            if body.len() != line.len() || partial.len() >= CAP {
+                let complete = partial.strip_suffix(b"\r").unwrap_or(partial);
+                // Bound before IPC. A marker may already have left the last three lines
+                // by the time the next sample is taken. State belongs to this pipe.
+                let begin = complete.windows(11).rposition(|s| s == b"-----BEGIN ");
+                let end = complete.windows(9).rposition(|s| s == b"-----END ");
+                let show = !*hidden && begin.is_none() && end.is_none();
+                if begin.is_some() || end.is_some() {
+                    *hidden = begin > end;
+                }
+                if body.len() == line.len() {
+                    *oversized = true;
+                    let keep = b"-----BEGIN ".len() - 1;
+                    partial.drain(..partial.len() - keep);
+                    continue;
+                }
+                if show
+                    && !*oversized
+                    && !complete.is_empty()
+                    && let Ok(text) = std::str::from_utf8(complete)
+                    && text.encode_utf16().count() <= MAX_CHARS
+                    && !text.chars().any(char::is_control)
+                {
+                    if self.tail.len() == 3 {
+                        self.tail.remove(0);
+                    }
+                    self.tail.push(text.to_owned());
+                }
+                partial.clear();
+                *oversized = false;
+            }
+        }
+    }
+}
+
+fn drain_bounded(
+    mut pipe: impl Read,
+    sink: Arc<Mutex<HeadTail>>,
+    progress: Option<Arc<Mutex<CommandProgress>>>,
+) {
+    let mut line = ProgressLine::default();
     let mut buffer = [0u8; 8192];
     loop {
         match pipe.read(&mut buffer) {
@@ -1498,6 +1600,11 @@ fn drain_bounded(mut pipe: impl Read, sink: Arc<Mutex<HeadTail>>) {
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => break,
             Ok(n) => {
+                if let Some(progress) = &progress
+                    && let Ok(mut frame) = progress.lock()
+                {
+                    frame.push(&buffer[..n], &mut line);
+                }
                 if let Ok(mut held) = sink.lock() {
                     held.push(&buffer[..n]);
                 }
@@ -1509,60 +1616,84 @@ fn drain_bounded(mut pipe: impl Read, sink: Arc<Mutex<HeadTail>>) {
     }
 }
 
-/// 前台命令的输出：**留头也留尾**（`D-20` / `T-05`，和 Node 侧同一条）。构建和测试的错误多半在
-/// 最后几行；原来只留前 64 KiB，超长时恰好把要看的那段丢了。前一半留开头、后一半留最近的输出，
-/// 中间丢掉的字节数写进正文，两头都切在完整字符上。
+/// D-20。完整回执直接接收管道字节。有显式预算时按解码后的 UTF-8 字节保留头尾。
 #[derive(Debug, Default)]
 struct HeadTail {
+    limit: Option<usize>,
     head: Vec<u8>,
     tail: std::collections::VecDeque<u8>,
+    pending: Vec<u8>,
     omitted: u64,
     done: bool,
 }
 
 impl HeadTail {
-    fn push(&mut self, bytes: &[u8]) {
-        // 两半各一份，中间那行说明的位子先留出来：整份仍不过上限。
-        let half = (MAX_OUTPUT_BYTES - OMISSION_ROOM) / 2;
-        let take = bytes.len().min(half - self.head.len());
-        self.head.extend_from_slice(&bytes[..take]);
-        self.tail.extend(&bytes[take..]);
-        let over = self.tail.len().saturating_sub(half);
-        if over > 0 {
-            self.tail.drain(..over);
-            self.omitted += over as u64;
+    fn new(limit: Option<usize>) -> Self {
+        Self {
+            limit,
+            ..Self::default()
         }
     }
 
-    fn decode(&self) -> (String, bool) {
-        let back: Vec<u8> = self.tail.iter().copied().collect();
-        if self.omitted == 0 {
-            let mut all = self.head.clone();
-            all.extend_from_slice(&back);
-            let text = String::from_utf8_lossy(&all);
-            let (text, cut) = cap_utf8(&text, MAX_OUTPUT_BYTES);
-            return (text, cut);
+    fn push(&mut self, bytes: &[u8]) {
+        let Some(limit) = self.limit else {
+            self.head.extend_from_slice(bytes);
+            return;
+        };
+        let mut pending = std::mem::take(&mut self.pending);
+        pending.extend_from_slice(bytes);
+        let end = complete_end(&pending);
+        self.retain(String::from_utf8_lossy(&pending[..end]).as_bytes(), limit);
+        pending.drain(..end);
+        self.pending = pending;
+    }
+
+    fn retain(&mut self, bytes: &[u8], limit: usize) {
+        let take = bytes.len().min(limit.div_ceil(2) - self.head.len());
+        self.head.extend_from_slice(&bytes[..take]);
+        self.tail.extend(&bytes[take..]);
+        let over = self.tail.len().saturating_sub(limit / 2);
+        self.tail.drain(..over);
+        self.omitted += over as u64;
+    }
+
+    fn decode(&mut self) -> (String, bool) {
+        if let Some(limit) = self.limit {
+            let pending = std::mem::take(&mut self.pending);
+            self.retain(String::from_utf8_lossy(&pending).as_bytes(), limit);
         }
-        // 头去掉末尾不完整的那个字符，尾从下一个字符开头起：那半个字符算进丢掉的字节。
-        let front_end = complete_end(&self.head);
-        let back_start = back
-            .iter()
-            .position(|byte| byte & 0xc0 != 0x80)
-            .unwrap_or(back.len());
-        let dropped = self.omitted + (self.head.len() - front_end) as u64 + back_start as u64;
+        let mut front = std::mem::take(&mut self.head);
+        if self.omitted == 0 {
+            front.extend(self.tail.drain(..));
+            return (
+                String::from_utf8(front)
+                    .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()),
+                false,
+            );
+        }
+        let back = self.tail.make_contiguous();
+        let total = self.omitted + (front.len() + back.len()) as u64;
+        let marker = |n: u64| format!("\n…[{n} bytes of output omitted]…\n");
+        let Some(room) = (front.len() + back.len()).checked_sub(marker(total).len()) else {
+            return (String::new(), true);
+        };
+        let end = complete_end(&front[..room.div_ceil(2)]);
+        let mut start = back.len() - room / 2;
+        while start < back.len() && back[start] & 0xc0 == 0x80 {
+            start += 1;
+        }
+        let dropped = total - (end + back.len() - start) as u64;
         (
             format!(
-                "{}\n…[{dropped} bytes of output omitted]…\n{}",
-                String::from_utf8_lossy(&self.head[..front_end]),
-                String::from_utf8_lossy(&back[back_start..])
+                "{}{}{}",
+                String::from_utf8_lossy(&front[..end]),
+                marker(dropped),
+                String::from_utf8_lossy(&back[start..])
             ),
             true,
         )
     }
 }
-
-/// 留头留尾时中间那行「丢了多少字节」的说明占的位子。
-const OMISSION_ROOM: usize = 64;
 
 /// 去掉末尾不完整的那个 UTF-8 字符后的长度。
 fn complete_end(bytes: &[u8]) -> usize {
@@ -1587,18 +1718,6 @@ fn complete_end(bytes: &[u8]) -> usize {
         };
     }
     bytes.len()
-}
-
-fn cap_utf8(text: &str, max_bytes: usize) -> (String, bool) {
-    let bytes = text.as_bytes();
-    if bytes.len() <= max_bytes {
-        return (text.to_owned(), false);
-    }
-    let mut end = max_bytes;
-    while end > 0 && !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    (text[..end].to_owned(), true)
 }
 
 fn group_alive(pid: u32) -> bool {

@@ -5,9 +5,10 @@
  * 从 `createSystemToolRunner` 的分派里拆出来，函数体原样搬过来，没有改行为。
  */
 
-import { createPrologueError, errorFromUnknown, mintRef } from "../../kernel/core/index.js";
+import { awaitWhileActive, createPrologueError, errorFromUnknown, mintRef } from "../../kernel/core/index.js";
 import {
   describeWait,
+  generatedWaitReason,
   type JsonValue,
   type WaitCondition,
   describeAssignee,
@@ -22,16 +23,12 @@ import {
   type TaskNode,
 } from "../../orchestration/core/index.js";
 import type { InputPointer } from "../../model/core/index.js";
-import { boundedWait, type ToolCall, type ToolContext } from "./system-tools-context.js";
-import { compileSafeMatchPattern } from "./system-tools-workspace.js";
+import { boundedWait, mergeAbort, type ToolCall, type ToolContext } from "./system-tools-context.js";
+import { parsePattern } from "../../kernel/core/index.js";
 
-/**
- * 失败策略。**缺它整张提案被拒**，所以这里不给默认值。
- *
- * 替模型挑一个的话，「这张图会怎么收场」就成了 SDK 悄悄替它决定的事
- * ——而那正是进图时要冻住、之后不许改口的那一栏。
- */
-function failurePolicy(value: unknown): FailurePolicy {
+/** Model planning may omit this field. Opening new work and direct App proposals still require an explicit policy. */
+function failurePolicy(value: unknown, fallback?: FailurePolicy): FailurePolicy {
+  if (value === undefined && fallback) return fallback;
   if (
     value === "fail-dependents" ||
     value === "cancel-dependents" ||
@@ -41,8 +38,7 @@ function failurePolicy(value: unknown): FailurePolicy {
   }
   throw createPrologueError(
     "TOOL_ARGUMENTS_INVALID",
-    '"onFailure" is required and must be "fail-dependents", "cancel-dependents" or "block-for-human": ' +
-      "a plan without it says nothing about what happens to the steps waiting on this one.",
+    '"onFailure" must be "fail-dependents", "cancel-dependents" or "block-for-human".',
   );
 }
 
@@ -199,7 +195,7 @@ export function collaborationTools(tool: ToolContext) {
   const { input, text, exactCharacter } = tool;
 
   return {
-    async dispatchSubagent({ args, afterDispatch }: ToolCall): Promise<string> {
+    async dispatchSubagent({ args, afterDispatch, abort, signal }: ToolCall): Promise<string> {
       if (input.dispatchSubagent === undefined) {
         throw createPrologueError(
           "TOOL_UNAVAILABLE",
@@ -249,10 +245,16 @@ export function collaborationTools(tool: ToolContext) {
            * nothing itself (docs/slices/taskboard-collaboration.md, 接续).
            */
           const instruction = text(args.instruction, "instruction");
-          const waited = await input.waits.arm({
-            on: [{ kind: "node", board: dispatched.step.board, node: dispatched.step.node }],
-            mode: "all", until: "settled", onFailure: "continue", onEarlyContinue: "keep",
-          }, `${who} ${dispatched.handle.ref.id}: ${instruction.length > 300 ? `${instruction.slice(0, 300)}…` : instruction}`);
+          let waited;
+          try {
+            waited = await input.waits.arm({
+              on: [{ kind: "node", board: dispatched.step.board, node: dispatched.step.node }],
+              mode: "all", until: "settled", onFailure: "continue", onEarlyContinue: "keep",
+            }, generatedWaitReason(`${who} ${dispatched.handle.ref.id}: ${instruction}`, input.waits.maxReasonChars));
+          } catch (error) {
+            if (abort?.requested() || signal?.aborted) throw error;
+            return `${who} ${dispatched.handle.ref.id}${where} was dispatched; the wait could not be confirmed (${errorFromUnknown(error).code}). Check this task with await-subagents.`;
+          }
           if ("already" in waited) return `${who} ${dispatched.handle.ref.id}${where} already ended; go on:\n${describeWait(waited.already)}`;
           input.waits.yieldTo(dispatched.handle.ref);
           return `${who} ${dispatched.handle.ref.id}${where} is running; this run yields now, and this step goes on with its result once its step ends (wait ${waited.parked.ref.id})`;
@@ -269,24 +271,41 @@ export function collaborationTools(tool: ToolContext) {
           'The "await-subagents" tool has no executor wired on this Runtime.',
         );
       }
+      // An installed reader may not support cancellation. Its late result must stay with the reader.
+      async function read<T>(start: (signal?: AbortSignal) => Promise<T>): Promise<T> {
+        const stop = mergeAbort(call.abort, call.signal);
+        try {
+          stop.signal?.throwIfAborted();
+          const value = await awaitWhileActive(start(stop.signal), stop.signal);
+          stop.signal?.throwIfAborted();
+          return value;
+        } finally { stop.dispose(); }
+      }
+      const children = input.subagents;
       if (args.reportOffset !== undefined) {
         if (!Number.isSafeInteger(args.reportOffset) || Number(args.reportOffset) < 0 || !Array.isArray(args.refs) || args.refs.length !== 1 || typeof args.refs[0] !== "string") {
           throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Report pagination requires exactly one subagent ref and a nonnegative integer reportOffset.");
         }
-        if (!input.subagents.readReport) throw createPrologueError("TOOL_UNAVAILABLE", "Full subagent report reading is not wired on this Runtime.");
-        const page = await input.subagents.readReport(args.refs[0], Number(args.reportOffset));
+        const reader = children.readReport;
+        if (!reader) throw createPrologueError("TOOL_UNAVAILABLE", "Full subagent report reading is not wired on this Runtime.");
+        const ref = args.refs[0];
+        const page = await read(signal => reader.call(children, ref, Number(args.reportOffset), signal));
         return JSON.stringify({ subagent: args.refs[0], state: page.state, reportOffset: page.offset, totalCharacters: page.total,
           nextReportOffset: page.nextOffset, reportComplete: page.nextOffset === null, text: page.text });
       }
       // 不比这次调用自己的期限活得久：到点是一次普通的「还在跑」，不是工具超时。
       const { waitMs, capped } = boundedWait(typeof args.timeoutMs === "number" ? args.timeoutMs : 0, call);
-      const outcome = await input.subagents.wait({
-        ...(Array.isArray(args.refs)
-          ? { refs: (args.refs as unknown[]).map((one) => String(one)) }
-          : {}),
+      const refs = args.refs;
+      if (refs !== undefined && (!Array.isArray(refs) || !refs.length || !refs.every(ref => typeof ref === "string" && ref.length))) {
+        throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Name one or more subagent refs or omit refs to wait for all children.");
+      }
+      const outcome = await read(signal => children.wait({
+        ...(refs === undefined ? {} : { refs }),
         mode: args.mode === "all" ? "all" : "any",
         timeoutMs: waitMs,
-      });
+        ...(signal && { signal }),
+      }));
+      if (!outcome.settled.length && !outcome.pending.length) return "There are no subagents to wait for in this run.";
       /*
        * **超时不是失败。** 说清谁回来了、谁还在跑就行——把它变成
        * 一次错误的话，模型会以为那几个孩子出事了，而它们只是还没
@@ -294,7 +313,8 @@ export function collaborationTools(tool: ToolContext) {
        */
       return [
         ...outcome.settled.map((one) =>
-          `${describeSubagentReport(one.handle, one.report)}\n[bounded summary, not the full report; read the original final assistant result with await-subagents refs=["${one.handle.ref.id}"] mode="all" timeoutMs=0 reportOffset=0]`,
+          `${describeSubagentReport(one.handle, one.report)}${one.handle.state === "reconcile-required"
+            ? "\n  currently reconcile-required: an unresolved write in this tree must not be repeated." : ""}\n[bounded summary, not the full report; read the original final assistant result with await-subagents refs=["${one.handle.ref.id}"] mode="all" timeoutMs=0 reportOffset=0]`,
         ),
         ...outcome.pending.map((one) => `subagent ${one.ref.id} is still running`),
         outcome.timedOut ? "the wait timed out; the ones above are still running" : "",
@@ -310,16 +330,17 @@ export function collaborationTools(tool: ToolContext) {
           'The "steer-subagent" tool has no executor wired on this Runtime.',
         );
       }
-      input.subagents.steer(
+      const accepted = await input.subagents.steer(
         text(args.ref, "ref"),
         text(args.text, "text"),
         args.when === "now" ? "now" : "next",
       );
-      return args.when === "now"
-        ? "that subagent's current turn was interrupted; it will pick this up next"
-        : "that subagent will pick this up on its next turn";
+      const status = args.when === "now"
+        ? "the subagent accepted the message with an interrupt request"
+        : "the subagent accepted the message for its next boundary";
+      return accepted?.truncated ? status + ". Only a preview fit the configured limit." : status;
     },
-    async session({ registration, args }: ToolCall): Promise<string> {
+    async session({ registration, args, abort, signal }: ToolCall): Promise<string> {
       const orchestration = input.orchestration;
       if (orchestration === undefined) {
         throw createPrologueError(
@@ -386,7 +407,8 @@ export function collaborationTools(tool: ToolContext) {
               }
             }
           }
-          const handedNote = handBoard === undefined ? "" : `\n\nSteps handed over to you on task board ${handBoard}: ${handing.join(", ")}. They are yours now: report on them with board-report.`;
+          const stopped = () => signal?.aborted || abort?.requested();
+          const handedNote = handBoard === undefined ? "" : `\n\nHandoff requested for ${handing.join(", ")} on task board ${handBoard}. Confirm ownership on the board before acting.`;
           // A notice to several sessions: one envelope each, under the same fan-out bound as any other sending.
           if (Array.isArray(args.recipients)) {
             if (args.to !== undefined) throw createPrologueError("TOOL_ARGUMENTS_INVALID", 'Give either "to" or "recipients", not both.');
@@ -396,6 +418,11 @@ export function collaborationTools(tool: ToolContext) {
             const sent: string[] = [];
             let reached = 0;
             for (const [index, one] of recipients.entries()) {
+              if (stopped()) {
+                if (!reached) throw createPrologueError("CANCELLED", "Sending was cancelled before delivery.");
+                sent.push("Sending was cancelled before reaching the remaining recipients.");
+                break;
+              }
               try {
                 const each = await orchestration.send({ to: one, kind: "notice", body: text(args.body, "body"), idempotencyKey: `${text(args.idempotencyKey, "idempotencyKey")}.${String(index)}` });
                 sent.push(`envelope ${each.id} to ${one} is ${each.state}`);
@@ -409,6 +436,7 @@ export function collaborationTools(tool: ToolContext) {
             if (reached < 1) throw createPrologueError("DELIVERY_SCOPE_REFUSED", sent.join("\n"));
             return sent.join("\n");
           }
+          if (stopped()) throw createPrologueError("CANCELLED", "Sending was cancelled before delivery.");
           const receipt = await orchestration.send({
             to: text(args.to, "to"),
             kind: text(args.kind, "kind"),
@@ -417,15 +445,27 @@ export function collaborationTools(tool: ToolContext) {
             ...(typeof args.inReplyTo === "string" ? { inReplyTo: args.inReplyTo } : {}),
             ...(args.wait === true ? { awaitReply: true } : {}),
           });
-          // Waiting for the answer parks this session on it: it is resumed when the answer comes, not asked to look.
-          // The envelope is sent either way; a wait that would close a circle is refused, and the model is told why.
-          let circle: string | undefined;
-          if (args.wait === true && input.waits?.canPark === true) {
-            try {
-              await input.waits.park([{ kind: "envelope", envelope: mintRef("envelope", receipt.id) }], `the answer to envelope ${receipt.id}: ${text(args.body, "body").slice(0, 300)}`);
-            } catch (error) {
-              if ((error as { code?: unknown }).code !== "WAIT_CYCLE") throw error;
-              circle = (error as { message?: string }).message ?? "it is already waiting on this session";
+          // Delivery stands even when the requested follow-up cannot be registered.
+          let waiting = "";
+          if (args.wait === true) {
+            if (stopped() || !input.waits?.canPark) {
+              waiting = "; no wait was registered for this run";
+            } else {
+              try {
+                const outcome = await input.waits.park(
+                  [{ kind: "envelope", envelope: mintRef("envelope", receipt.id) }],
+                  generatedWaitReason(`the answer to envelope ${receipt.id}: ${text(args.body, "body")}`, input.waits.maxReasonChars),
+                );
+                waiting = "already" in outcome
+                  ? `; already decided, go on:\n${describeWait(outcome.already)}`
+                  : `; wait ${outcome.parked.ref.id} registered`;
+                if ("parked" in outcome && !stopped()) waiting += "; wait for the answer and end this turn without doing what depends on it";
+              } catch (error) {
+                const failure = errorFromUnknown(error);
+                waiting = failure.code === "WAIT_CYCLE"
+                  ? `; it was sent, but you cannot wait for its answer: ${failure.safeMessage}`
+                  : `; the wait could not be confirmed (${failure.code}). Check this envelope with session-wait.`;
+              }
             }
           }
           // The steps change hands once the handover is sent; the handover is on each step's record.
@@ -436,6 +476,10 @@ export function collaborationTools(tool: ToolContext) {
           if (handBoard !== undefined && input.board?.handOver !== undefined) {
             recipient = text(args.to, "to");
             for (const step of handing) {
+              if (stopped()) {
+                failedHandover.push(`${step} (cancelled)`);
+                continue;
+              }
               try {
                 await input.board.handOver({ board: handBoard, node: step, to: recipient, note: `handed over with envelope ${receipt.id}` });
                 handed.push(step);
@@ -449,11 +493,7 @@ export function collaborationTools(tool: ToolContext) {
           return `envelope ${receipt.id} is ${receipt.state}` +
             (handed.length > 0 ? `; steps ${handed.join(", ")} are now held by session ${recipient ?? text(args.to, "to")}` : "") +
             (failedHandover.length > 0 ? `; could not transfer steps: ${failedHandover.join(", ")}` : "") +
-            (circle !== undefined
-            ? `; it was sent, but you cannot wait for its answer: ${circle}`
-            : args.wait === true
-            ? "; you asked to wait for the answer: say what you are waiting for and end this turn, without doing what depends on it"
-            : "");
+            waiting;
         }
         case "session-wait": {
           const held = await orchestration.waitOn(text(args.envelope, "envelope"));
@@ -529,7 +569,7 @@ export function collaborationTools(tool: ToolContext) {
                 id: text(node.id, "nodes[].id"),
                 title: text(node.title, "nodes[].title"),
                 dependsOn: ids(node.dependsOn),
-                onFailure: failurePolicy(node.onFailure),
+                onFailure: failurePolicy(node.onFailure, "block-for-human"),
                 ...(typeof node.parent === "string" ? { parent: node.parent } : {}),
                 ...((): { readonly assignee?: BoardAssignee } => {
                   if (typeof node.assignee === "string" && typeof node.session === "string") {
@@ -591,7 +631,7 @@ export function collaborationTools(tool: ToolContext) {
                     id: nodeId,
                     title: text(args.title, "title"),
                     dependsOn: ids(args.dependsOn),
-                    onFailure: failurePolicy(args.onFailure),
+                    onFailure: failurePolicy(args.onFailure, "block-for-human"),
                     ...(typeof args.parent === "string" ? { parent: args.parent } : {}),
                     ...(typeof args.assignee === "string"
                       ? { assignee: exactCharacter(args.assignee) }
@@ -695,7 +735,7 @@ export function collaborationTools(tool: ToolContext) {
         if (one.kind === "node") return { kind: "node", board: field("board"), node: field("node") };
         if (one.kind === "envelope") return { kind: "envelope", envelope: mintRef("envelope", field("envelope")) };
         if (one.kind === "command") {
-          if (typeof one.match === "string") compileSafeMatchPattern(one.match);
+          if (one.match !== undefined) parsePattern(one.match, "TOOL_ARGUMENTS_INVALID");
           return { kind: "command", task: field("task"), until: choice(one.until, ["exit", "output"] as const, "exit", `on[${String(index)}].until`),
             ...(typeof one.match === "string" ? { match: one.match } : {}) };
         }

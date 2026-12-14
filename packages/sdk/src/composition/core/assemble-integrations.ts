@@ -25,7 +25,8 @@ import {
   type McpConnection,
   type McpResourcePort,
 } from "../../mcp/core/index.js";
-import { createHookBus, unavailableHookBus, type DetachedHookTrouble, type HookBus } from "../../hooks/core/index.js";
+import { createHookBus } from "../../hooks/plugin/observer-scope.js";
+import { unavailableHookBus, type DetachedHookTrouble, type HookBus } from "../../hooks/core/index.js";
 import { createUsageLedger } from "../../model/core/index.js";
 import { readAllBytes } from "../../resource/core/index.js";
 import { redactAuditEntry, type AuditEntry, type AuditExporter } from "../../observability/core/index.js";
@@ -127,7 +128,7 @@ export function assembleAudit(
     exportAudit(entry);
   };
   // 跨次预算。**一个 Runtime 一本账**——每条 Session 一本就不叫「跨次」了。
-  const usage = createUsageLedger(runtimeConfig.model.tokenBudget);
+  const usage = createUsageLedger(runtimeConfig.model.tokenBudget, runtimeConfig.model.priceEstimator);
   const drainExports = async (): Promise<void> => {
     while (exportQueue.length > 0 || exportRunning !== undefined) {
       if (exportRunning === undefined) startExportDrain();
@@ -377,7 +378,7 @@ export function assembleModelSurfaces(
     | "usage"
     | "webSearchAdapters"
   >,
-): Pick<RuntimeScope, "typesafe" | "images" | "webSearch" | "speech" | "surfaces" | "settleDetachedSurfaces" | "surfaceGuard"> {
+): Pick<RuntimeScope, "typesafe" | "images" | "webSearch" | "speech" | "surfaces" | "surfaceForTools" | "settleDetachedSurfaces" | "surfaceGuard"> {
   const {
     input, runtimeConfig, cells, random, resources, effects, imageAdapters, speechAdapters,
     transcriptAdapters, webSearchAdapters, usage, modelResponses,
@@ -387,6 +388,7 @@ export function assembleModelSurfaces(
     assertReady: () => assertReady(cells), maxResponseBytes: runtimeConfig.model.maxStructuredResponseBytes });
   const modelResources = {
     inspect: (ref: ExactRef<"resource">) => resources.inspect(ref),
+    assertUsable: (ref: ExactRef<"resource">, atMs: number) => resources.assertUsable(ref, atMs),
     readAllBytes: (ref: ExactRef<"resource">, maxBytes: number) => readAllBytes(resources, ref, maxBytes),
     stage: (decl: { readonly mediaKind: "binary"; readonly byteLength: number; readonly label: string }) => resources.stage(decl),
     stageDerived: (
@@ -434,18 +436,19 @@ export function assembleModelSurfaces(
       cells.nextId += 1;
       return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
     },
-    ...(input.surfaces?.limits === undefined ? {} : { limits: input.surfaces.limits }),
+    limits: runtimeConfig["ui-control"],
     ...(input.surfaces?.screenshots === undefined ? {} : { screenshots: input.surfaces.screenshots }),
     ...(input.surfaces?.redactScreenshot === undefined
       ? {}
       : { redactScreenshot: input.surfaces.redactScreenshot }),
-  });
+  }, runtimeConfig.resource.publish.maxBytes);
   return {
     typesafe,
     images,
     webSearch,
     speech,
     surfaces: surfaceOwner.control,
+    surfaceForTools: surfaceOwner.forTools,
     settleDetachedSurfaces: surfaceOwner.settleDetached,
     surfaceGuard: surfaceOwner.guard,
   };

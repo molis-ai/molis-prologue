@@ -1,3 +1,4 @@
+import { commandSampler } from "./node-command-progress.js";
 /**
  * 命令与进程：前台命令、后台命令、交互进程，以及取消。
  *
@@ -15,16 +16,15 @@ import { armBoundedTimeout, createPrologueError, isPrologueError } from "../../k
 import { commandEnv } from "./node-command-env.js";
 import { completeEnd, OutputWindow, windowText } from "./node-output-window.js";
 import {
+  commandProgram,
   FINISHED_BACKGROUND_OUTPUT_WINDOWS,
   normalizeSandboxGrants,
   type BackgroundOutput,
+  type CommandProgress,
   type CommandReceipt,
   type CommandRequest,
   type InteractiveRequest,
 } from "../core/index.js";
-
-/** 前台命令的输出上限（留头留尾）。超了截断并标明，不把整份日志塞回内存。按**字节**计。后台和交互走滑动窗口。 */
-const MAX_OUTPUT_BYTES = 64 * 1024;
 
 /** 直系进程退出后，等它留下的子孙放开管道的宽限。是收口的步子，不是业务上限。 */
 const EXIT_GRACE_MS = 1_000;
@@ -42,98 +42,90 @@ function groupAlive(pid: number): boolean {
   }
 }
 
-/**
- * 把已解码文本收到 64 KiB 完整字符边界。
- *
- * 非法字节先按标准解码器换成替换符，再按**解码后的 UTF-8 字节**封顶，
- * 避免 0xFF 这类单字节膨胀成三字节替换符后撑破上限。
- */
-function capDecodedUtf8(text: string): { text: string; cut: boolean } {
-  const encoded = Buffer.from(text, "utf8");
-  if (encoded.length <= MAX_OUTPUT_BYTES) {
-    return { text, cut: false };
-  }
-  let end = MAX_OUTPUT_BYTES;
-  while (end > 0 && ((encoded[end] as number) & 0xc0) === 0x80) {
-    end -= 1;
-  }
-  return { text: encoded.subarray(0, end).toString("utf8"), cut: true };
+function outputCapacityExceeded(error: unknown): boolean {
+  return error instanceof RangeError || (error instanceof Error && "code" in error &&
+    (error.code === "ERR_STRING_TOO_LONG" || error.code === "ERR_BUFFER_TOO_LARGE"));
 }
 
-/** 留头留尾时中间那行「丢了多少字节」的说明占的位子。 */
-const OMISSION_ROOM = 64;
-
-/**
- * 前台命令的输出：**留头也留尾**（`D-20` / `T-05`）。
- *
- * 构建和测试的错误多半在最后几行；原来只留前 64 KiB，超长时恰好把要看的那段丢了。现在前一半
- * 留开头、后一半留最近的输出，中间丢掉的字节数写进正文，两头都切在完整字符上。
- */
-function createBoundedOutput(): {
-  push(chunk: Buffer): void;
-  decode(): { text: string; truncated: boolean };
-} {
-  // 两半各一份，中间那行说明的位子先留出来：整份仍不过上限。
-  const half = (MAX_OUTPUT_BYTES - OMISSION_ROOM) / 2;
-  const head: Buffer[] = [];
-  let headBytes = 0;
-  const tail: Buffer[] = [];
-  let tailBytes = 0;
-  let omitted = 0;
+/** 字符串、Buffer 无法再容纳本流时，释放它并继续排空管道，保留另一路和命令结局。 */
+function foregroundOutput(limit?: number) {
+  let sink: ReturnType<typeof collectOutput> | undefined = collectOutput(limit);
   return {
-    push(chunk) {
-      let rest = chunk;
-      if (headBytes < half) {
-        const take = Math.min(half - headBytes, rest.length);
-        head.push(rest.subarray(0, take));
-        headBytes += take;
-        rest = rest.subarray(take);
-      }
-      if (rest.length === 0) return;
-      tail.push(rest);
-      tailBytes += rest.length;
-      while (tailBytes > half) {
-        const first = tail[0] as Buffer;
-        const cut = Math.min(first.length, tailBytes - half);
-        omitted += cut;
-        tailBytes -= cut;
-        if (cut === first.length) tail.shift();
-        else tail[0] = first.subarray(cut);
+    push(bytes: Buffer) {
+      try { sink?.push(bytes); }
+      catch (error) {
+        if (!outputCapacityExceeded(error)) throw error;
+        sink = undefined;
       }
     },
     decode() {
-      const front = Buffer.concat(head, headBytes);
-      const back = Buffer.concat(tail, tailBytes);
-      if (omitted === 0) {
-        const { text, cut } = capDecodedUtf8(Buffer.concat([front, back]).toString("utf8"));
-        return { text, truncated: cut };
+      try {
+        if (sink) return sink.decode();
+      } catch (error) {
+        if (!outputCapacityExceeded(error)) throw error;
+      } finally {
+        sink = undefined;
       }
-      // 头切在字符开头之前，尾从下一个字符开头起：中间那半个字符算进丢掉的字节。
-      const frontEnd = completeEnd(front);
-      let backStart = 0;
-      while (backStart < back.length && ((back[backStart] as number) & 0xc0) === 0x80) backStart += 1;
-      const dropped = omitted + (front.length - frontEnd) + backStart;
-      return {
-        text: `${front.subarray(0, frontEnd).toString("utf8")}\n…[${String(dropped)} bytes of output omitted]…\n${back.subarray(backStart).toString("utf8")}`,
-        truncated: true,
-      };
+      return { text: "", truncated: true };
     },
   };
 }
 
-/** 在所有姿态下都拒的可执行文件。危险档也关不掉。 */
-const NEVER_RUN = ["mkfs", "dd", "shutdown", "reboot", "sudo", "su", "chown"];
+/** 前台回执按解码后的 UTF-8 字节计，只有实际超额才给省略行腾位置（D-20）。 */
+function collectOutput(limit?: number) {
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+  if (limit === undefined || !Number.isSafeInteger(limit) || limit < 0) {
+    let text = "";
+    return {
+      push(chunk: Buffer) { text += decoder.decode(chunk, { stream: true }); },
+      decode() { return { text: text + decoder.decode(), truncated: false }; },
+    };
+  }
 
-/**
- * 只动**授权根里**的路径才放行的那几个（`D-20`）：每一个路径操作数都得落在根里、不是根本身、
- * 不碰受保护的元数据。越界删照旧拒——这是工作区里的 `rm`，不是整台机器的。
- */
-const ROOT_BOUND = ["rm", "rmdir", "chmod"];
+  const headCapacity = Math.ceil(limit / 2);
+  const tailCapacity = limit - headCapacity;
+  const head: Buffer[] = [];
+  const tail: Buffer[] = [];
+  let total = 0;
+  let tailBytes = 0;
+  function retain(text: string) {
+    if (!text) return;
+    const chunk = Buffer.from(text);
+    const take = Math.min(chunk.length, Math.max(0, headCapacity - total));
+    total += chunk.length;
+    if (take) head.push(chunk.subarray(0, take));
+    if (take === chunk.length || !tailCapacity) return;
+    tail.push(chunk.subarray(take));
+    tailBytes += chunk.length - take;
+    while (tailBytes > tailCapacity) {
+      const first = tail[0]!;
+      const cut = Math.min(first.length, tailBytes - tailCapacity);
+      tailBytes -= cut;
+      if (cut === first.length) tail.shift();
+      else tail[0] = first.subarray(cut);
+    }
+  }
+  const marker = (bytes: number) => `\n…[${bytes} bytes of output omitted]…\n`;
+  return {
+    push(chunk: Buffer) { retain(decoder.decode(chunk, { stream: true })); },
+    decode() {
+      retain(decoder.decode());
+      if (total <= limit) return { text: Buffer.concat(head.concat(tail), total).toString(), truncated: false };
+      const room = limit - Buffer.byteLength(marker(total));
+      if (room < 0) return { text: "", truncated: true };
+      const front = Buffer.concat(head).subarray(0, Math.ceil(room / 2));
+      const back = Buffer.concat(tail);
+      const end = completeEnd(front);
+      let start = back.length - Math.floor(room / 2);
+      while (start < back.length && (back[start]! & 0xc0) === 0x80) start++;
+      const omitted = total - end - (back.length - start);
+      return { text: front.toString("utf8", 0, end) + marker(omitted) + back.toString("utf8", start), truncated: true };
+    },
+  };
+}
 
 /** `chmod` 的模式写法（`755`、`u+x`、`go-w,a+r`）。绝对路径和 `..` 永远对不上它。 */
 const CHMOD_MODE = /^(?:[0-7]{1,4}|[ugoa]*(?:[-+=][rwxXstugo]*)+(?:,[ugoa]*(?:[-+=][rwxXstugo]*)+)*)$/;
-
-const stemOf = (executable: string): string => executable.replace(/\.(?:exe|cmd|bat)$/i, "").toLowerCase();
 
 /**
  * 硬拒绝：任何一条起进程的路径都先过这里。
@@ -153,7 +145,7 @@ function assertRunnable(executable: string): void {
     );
   }
   // 按文件名认：`./tools/sudo` 和 `sudo` 是同一个东西。
-  if (NEVER_RUN.includes(stemOf(basename(executable)))) {
+  if (commandProgram(basename(executable)).denied) {
     // 硬拒绝：危险档也关不掉。
     throw createPrologueError(
       "COMMAND_DENIED",
@@ -331,6 +323,7 @@ export class NodeProcesses {
     private readonly resolveScript: (rootId: string, relativePath: string) => string,
     /** 后台 / 交互输出每一路留多少字节（已夹紧，见 `clampProcessOutputWindow`）。 */
     private readonly outputWindowBytes: number,
+    private readonly foregroundOutputBytes?: number,
   ) {
     if (!stopsOnExit) {
       stopsOnExit = true;
@@ -396,12 +389,12 @@ export class NodeProcesses {
     if (executable.includes("/")) {
       executable = this.resolveScript(request.rootRef.id, insideRoot(executable));
     }
-    const stem = stemOf(basename(executable));
+    const { stem, denied, rootBound } = commandProgram(basename(executable));
     // 解析出来的真实文件也按名字认一遍：`./x` 链到根里的 `sudo` 一样拒。
-    if (NEVER_RUN.includes(stem)) {
+    if (denied) {
       throw createPrologueError("COMMAND_DENIED", `Running "${request.executable}" is denied in every posture.`);
     }
-    if (ROOT_BOUND.includes(stem)) {
+    if (rootBound) {
       for (const operand of pathOperands(stem, request.argv)) {
         try {
           // 操作数会被删、被改权限：Host 自己的存储在它下面也拒。
@@ -738,7 +731,7 @@ export class NodeProcesses {
     return true;
   }
 
-  async runCommand(request: CommandRequest): Promise<CommandReceipt> {
+  async runCommand(request: CommandRequest, onProgress?: (progress: CommandProgress) => void): Promise<CommandReceipt> {
     const { executable, cwd } = this.commandTarget(request);
     const commandId = request.commandId;
     const entry: RunningCommand = { pid: undefined, cancelled: false, timedOut: false };
@@ -762,8 +755,9 @@ export class NodeProcesses {
       let exitCode: number | undefined;
       let killWaitStarted = 0;
       let poll: ReturnType<typeof setInterval> | undefined;
-      const stdout = createBoundedOutput();
-      const stderr = createBoundedOutput();
+      const progress = onProgress && commandSampler(onProgress);
+      const stdout = foregroundOutput(this.foregroundOutputBytes);
+      const stderr = foregroundOutput(this.foregroundOutputBytes);
 
       const finish = (receipt: Omit<CommandReceipt, "stdout" | "stderr" | "truncated">): void => {
         if (settled) {
@@ -778,6 +772,7 @@ export class NodeProcesses {
         if (commandId !== undefined) {
           this.untrackRunning(commandId);
         }
+        progress?.finish(!receipt.cancelled && !receipt.timedOut);
         const out = stdout.decode();
         const err = stderr.decode();
         resolve({
@@ -818,8 +813,9 @@ export class NodeProcesses {
         }
       };
 
-      child.stdout?.on("data", (chunk: Buffer) => stdout.push(chunk));
-      child.stderr?.on("data", (chunk: Buffer) => stderr.push(chunk));
+      progress?.started();
+      child.stdout?.on("data", (chunk: Buffer) => { stdout.push(chunk); progress?.add("stdout", chunk); });
+      child.stderr?.on("data", (chunk: Buffer) => { stderr.push(chunk); progress?.add("stderr", chunk); });
 
       const consider = (): void => {
         if (settled) {

@@ -30,7 +30,7 @@ const model = createServer(async (request, response) => {
 await new Promise((resolve) => model.listen(0, "127.0.0.1", resolve));
 const endpoint = `http://127.0.0.1:${String(model.address().port)}/chat`;
 const NODE = { dependsOn: [], onFailure: "block-for-human" };
-const codeOf = (fn) => { try { fn(); } catch (error) { return error.code; } return undefined; };
+const codeOf = async (fn) => { try { await fn(); } catch (error) { return error.code; } return undefined; };
 
 const runtime = await createRuntime({
   app: { appId: "prologue.letters.consumer", appVersion: "1.0.0" },
@@ -51,21 +51,21 @@ try {
     { id: "g", title: "g", ...NODE, parent: "k1", assignee: c.ref },
   ] });
   const place = (from, to) => ({ board: board.ref.id, from, to });
-  const send = (key, extra) => runtime.delivery.send({ to: b.ref, from: a.ref, kind: "request", body: "go", idempotencyKey: key, ...extra }, 0);
+  const send = (key, extra) => runtime.delivery.post({ to: b.ref, from: a.ref, kind: "request", body: "go", idempotencyKey: key, ...extra });
 
   // The App's own path: the place is an optional label, between any two steps; when given it has to hold.
-  send("none", {});
-  send("grand", { to: c.ref, scope: place("p", "g") });
-  assert.equal(codeOf(() => send("wrong-holder", { to: c.ref, scope: place("p", "k1") })), "DELIVERY_SCOPE_REFUSED");
+  await send("none", {});
+  await send("grand", { to: c.ref, scope: place("p", "g") });
+  assert.equal(await codeOf(() => send("wrong-holder", { to: c.ref, scope: place("p", "k1") })), "DELIVERY_SCOPE_REFUSED");
   assert.equal(runtime.delivery.list({ to: b.ref }).length, 1, "only the unlabelled letter reached b");
   assert.equal(runtime.delivery.list({ to: c.ref }).length, 1, "the grandparent's letter reached c; the mislabelled one did not");
-  const asked = send("down", { scope: place("p", "k1") });
+  const asked = await send("down", { scope: place("p", "k1") });
   assert.deepEqual(asked.scope, place("p", "k1"));
-  runtime.delivery.send({ to: a.ref, from: b.ref, kind: "reply", body: "done", idempotencyKey: "up", inReplyTo: asked.ref, scope: place("k1", "p") }, 0);
-  assert.equal(codeOf(() => runtime.delivery.send({ to: a.ref, from: b.ref, kind: "reply", body: "done", idempotencyKey: "fake", inReplyTo: asked.ref, scope: place("k2", "p") }, 0)), "DELIVERY_SCOPE_REFUSED");
+  await runtime.delivery.post({ to: a.ref, from: b.ref, kind: "reply", body: "done", idempotencyKey: "up", inReplyTo: asked.ref, scope: place("k1", "p") });
+  assert.equal(await codeOf(() => runtime.delivery.post({ to: a.ref, from: b.ref, kind: "reply", body: "done", idempotencyKey: "fake", inReplyTo: asked.ref, scope: place("k2", "p") })), "DELIVERY_SCOPE_REFUSED");
   // A status or an injection needs no place; a letter between people never does.
-  runtime.delivery.send({ to: b.ref, from: a.ref, kind: "status", body: "x", idempotencyKey: "st" }, 0);
-  runtime.delivery.send({ to: b.ref, from: a.ref, kind: "request", body: "x", idempotencyKey: "people", audience: "people" }, 0);
+  await runtime.delivery.post({ to: b.ref, from: a.ref, kind: "status", body: "x", idempotencyKey: "st" });
+  await runtime.delivery.post({ to: b.ref, from: a.ref, kind: "request", body: "x", idempotencyKey: "people", audience: "people" });
 
   // A bound run: the model names only the recipient; the place comes from the run's own step.
   const credential = (await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;

@@ -81,7 +81,7 @@ export type QueryOutcome =
 
 export interface QueryDeps {
   readonly registry: DataSourceRegistry;
-  readonly store: ResourceStore;
+  readonly store: Pick<ResourceStore, "stage">;
   readonly newId: () => string;
   readonly now: () => Promise<number>;
 }
@@ -117,7 +117,7 @@ function encodeBlock(block: QueryBlock): Uint8Array {
  * 任务图里从此只有引用**，没有整段正文。
  */
 export function publishBlock(
-  store: ResourceStore,
+  store: Pick<ResourceStore, "stage">,
   label: string,
   block: QueryBlock,
 ): { readonly ref: ExactRef<"resource">; readonly byteLength: number } {
@@ -133,7 +133,7 @@ export function publishBlock(
  * 一块可能大过 `maxChunkBytes`，所以得**循环到 `done`**：只读第一段
  * 的话，读回来的是一份 JSON 前缀，`JSON.parse` 当场就炸。
  */
-export function readResultBlock(store: ResourceStore, ref: ExactRef<"resource">): QueryBlockView {
+export function readResultBlock(store: Pick<ResourceStore, "read">, ref: ExactRef<"resource">): QueryBlockView {
   const parts: Uint8Array[] = [];
   let offset = 0;
   for (;;) {
@@ -317,7 +317,7 @@ export async function runQuery(deps: QueryDeps, request: QueryRequest): Promise<
  * 当时那份结果，列名就是游标上那一份。
  */
 export function readQueryBlock(
-  deps: { readonly store: ResourceStore },
+  deps: { readonly store: Pick<ResourceStore, "read"> },
   cursor: QueryCursor,
   at: number,
 ): QueryBlockView {

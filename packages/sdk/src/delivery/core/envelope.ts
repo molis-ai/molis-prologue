@@ -4,6 +4,7 @@ import {
   mintRef,
   redactSecrets,
   stableStringify,
+  validateExactRef,
   type ExactRef,
 } from "../../kernel/core/index.js";
 
@@ -134,11 +135,13 @@ export type EnvelopeEvent =
 
 /** Where envelopes are kept so they outlive the process: the same row shape the task boards use. */
 export interface EnvelopeRowStore {
+  current?(id: string): Promise<boolean>;
   put(input: {
     readonly scope: { readonly kind: "global" };
     readonly id: string;
     readonly version: number;
     readonly shape: number;
+    readonly assertCurrent?: () => void;
     readonly value: StoredEnvelope;
   }): Promise<unknown>;
   list(scope: { readonly kind: "global" }): Promise<readonly { readonly value: StoredEnvelope }[]>;
@@ -160,6 +163,8 @@ export interface StoredEnvelope {
    * text. Rows written before it existed are compared by their stored content.
    */
   readonly contentDigest?: string;
+  /** The request had already finished when this reply was sent. */
+  readonly lateAnswer?: true;
 }
 
 export interface DeliveryLimits {
@@ -175,20 +180,20 @@ export interface DeliveryLimits {
    * 放在这一族里是因为它归投递那一册；语义和上界都在 `notify`。
    */
   readonly notify: "off" | "failures" | "always";
-  /** A body for people (a delegated task) may be longer than one between agents. */
+  /** Attachment count for a new envelope or one receipt. Omit for no count limit. */
+  readonly maxAttachments?: number;
+  /** Independent of the agent body limit, including when lower. */
   readonly maxPeopleBodyChars?: number;
 }
 
-const DEFAULT_PEOPLE_BODY_CHARS = 64_000;
-
 export const DEFAULT_DELIVERY_LIMITS: DeliveryLimits = {
-  maxBodyChars: 16_000,
+  maxBodyChars: Infinity,
   maxHops: 8,
-  maxFanOut: 32,
+  maxFanOut: Infinity,
   defaultTtlMs: 24 * 60 * 60 * 1000,
   // **默认关**：不问就不发，这一册最要紧的一条。
   notify: "off",
-  maxPeopleBodyChars: DEFAULT_PEOPLE_BODY_CHARS,
+  maxPeopleBodyChars: Infinity,
 };
 
 /**
@@ -199,23 +204,36 @@ function scrub(text: string): string {
   return redactSecrets(text).text;
 }
 
+/** Observers and App reads see only rows already committed. */
+export type DeliveredMailbox = Pick<DeliveryBox, "get" | "inboxOf" | "list" | "subscribe" | "flush">;
+
 export interface DeliveryBox {
-  send(input: EnvelopeInput, nowMs: number): Envelope;
+  /** Each operation observes its own durable result, including a retry that enqueued no new write. */
+  commit(write: () => Envelope): Promise<Envelope>;
+  current(ref: ExactRef<"envelope">): Promise<boolean>;
+  replyTo(ref: ExactRef<"envelope">, nowMs: number): Promise<Envelope | undefined>;
+  factsAt(ref: ExactRef<"envelope">, nowMs?: number): Pick<Envelope, "from" | "to" | "state">;
+  receivable(ref: ExactRef<"envelope">, nowMs: number): Envelope | undefined;
+  /** Internal handoff and repair. Only durable acceptances may be delivered to a Session. */
+  acceptedInjections(recipient: ExactRef<"session">): readonly Envelope[];
+  accepting(recipient: ExactRef<"session">): boolean;
+  readonly mailbox: DeliveredMailbox;
+  send(input: EnvelopeInput, nowMs: number, assertCurrent?: () => void): Envelope;
   /** Trusted recipient accepts this injection at creation; durable handoff to Session must follow. */
-  receiveInjection(input: Omit<EnvelopeInput, "kind">, nowMs: number): Envelope;
+  receiveInjection(input: Omit<EnvelopeInput, "kind">, nowMs: number, assertCurrent?: () => void): Envelope;
   /** 标记送到。**送达不是接受。** */
-  markDelivered(ref: ExactRef<"envelope">, nowMs: number, detail?: EnvelopeDetail): Envelope;
+  markDelivered(ref: ExactRef<"envelope">, nowMs: number, detail?: EnvelopeDetail, assertCurrent?: () => void): Envelope;
   /** 对方接受或拒绝（排队中或已送达都可以直接答）。**接受不是完成。** */
-  respond(ref: ExactRef<"envelope">, accepted: boolean, nowMs: number, detail?: EnvelopeDetail): Envelope;
+  respond(ref: ExactRef<"envelope">, accepted: boolean, nowMs: number, detail?: EnvelopeDetail, assertCurrent?: () => void): Envelope;
   /** 事情真的做完了。排队中、已送达、已接受都可以直接完成；已终态的不行。 */
-  complete(ref: ExactRef<"envelope">, nowMs: number, detail?: EnvelopeDetail): Envelope;
+  complete(ref: ExactRef<"envelope">, nowMs: number, detail?: EnvelopeDetail, assertCurrent?: () => void): Envelope;
   /** 取消。**幂等**：已终态的原样返回，不记、不改。 */
-  cancel(ref: ExactRef<"envelope">, detail?: EnvelopeDetail, nowMs?: number): Envelope;
+  cancel(ref: ExactRef<"envelope">, detail?: EnvelopeDetail, nowMs?: number, assertCurrent?: () => void): Envelope;
   /**
    * Note something on an envelope's history without moving it (work started on it, say). After it ended, the entry is
    * kept as late and changes nothing.
    */
-  record(ref: ExactRef<"envelope">, detail: EnvelopeDetail & { readonly event: string }, nowMs: number): Envelope;
+  record(ref: ExactRef<"envelope">, detail: EnvelopeDetail & { readonly event: string }, nowMs: number, assertCurrent?: () => void): Envelope;
   /**
    * 终态之后来的答复。
    *
@@ -234,9 +252,20 @@ export interface DeliveryBox {
   flush(): Promise<void>;
 }
 
+export interface WaitNoticeSource {
+  readonly board: string;
+  readonly node: string;
+  readonly continuationId: string;
+  readonly generation: number;
+}
+const noticeSources = new WeakMap<DeliveryBox, (id: string) => WaitNoticeSource | undefined>();
+export function waitNoticeSource(box: DeliveryBox, id: string): WaitNoticeSource | undefined {
+  return noticeSources.get(box)?.(id);
+}
+
 interface Held {
   readonly ref: ExactRef<"envelope">;
-  readonly input: EnvelopeInput;
+  readonly input: EnvelopeInput & { readonly waitNotice?: WaitNoticeSource };
   readonly body: string;
   readonly hops: number;
   readonly expiresAtMs: number;
@@ -245,43 +274,45 @@ interface Held {
   lateReplies: string[];
   history: EnvelopeReceipt[];
   /** See `StoredEnvelope.contentDigest`. */
+  readonly lateAnswer?: true;
   readonly contentDigest: string;
 }
 
 /** What the idempotency check compares, fingerprinted from the content as sent (before redaction). */
 function contentDigestOf(request: EnvelopeInput): string {
   return fingerprintText(stableStringify({
-    body: request.body, to: request.to.id, from: request.from.id, kind: request.kind,
-    scope: request.scope ?? null, attachments: request.attachments ?? [],
+    body: request.body, to: request.to, from: request.from, kind: request.kind, audience: request.audience ?? "agents",
+    scope: request.scope ?? null, attachments: request.attachments ?? [], refs: request.refs ?? [],
+    inReplyTo: request.inReplyTo ?? null, awaitReply: request.awaitReply ?? false, by: request.by ?? null,
+    hops: request.hops ?? 0, ttlMs: request.ttlMs ?? null,
   }));
 }
 
-const MAX_ATTACHMENTS = 30;
-const MAX_HISTORY = 100;
-const MAX_NOTE_CHARS = 2000;
-
 const TERMINAL: readonly EnvelopeState[] = ["rejected", "completed", "expired", "cancelled"];
 
-/** Attachments are the App's own references: bounded in number and size, and nothing more is read into them. */
+/** Validate structure both at admission and on restoration. Changed quotas only affect new material. */
 function checkAttachments(attachments: readonly EnvelopeAttachment[]): readonly EnvelopeAttachment[] {
-  if (!Array.isArray(attachments) || attachments.length > MAX_ATTACHMENTS) {
-    throw createPrologueError("DELIVERY_LIMIT_EXCEEDED", `An envelope carries at most ${String(MAX_ATTACHMENTS)} attachments.`);
+  if (!Array.isArray(attachments)) {
+    throw createPrologueError("DELIVERY_LIMIT_EXCEEDED", "Envelope attachments must be a list.");
   }
   return Object.freeze(attachments.map((one) => {
-    if (typeof one?.kind !== "string" || typeof one.id !== "string" || one.kind.length < 1 || one.kind.length > 64 || one.id.length < 1 || one.id.length > 512
-      || (one.version !== undefined && !Number.isSafeInteger(one.version)) || (one.title !== undefined && (typeof one.title !== "string" || one.title.length > 200))
+    if (typeof one?.kind !== "string" || typeof one.id !== "string" || !one.kind.length || !one.id.length
+      || (one.version !== undefined && !Number.isSafeInteger(one.version)) || (one.title !== undefined && typeof one.title !== "string")
       || (one.summary !== undefined && typeof one.summary !== "string")) {
-      throw createPrologueError("DELIVERY_LIMIT_EXCEEDED", "An attachment is a kind, an id, and optionally a version and a short title.");
+      throw createPrologueError("DELIVERY_LIMIT_EXCEEDED", "An attachment is a kind, an id, and optionally a version and a title.");
     }
     return Object.freeze({ kind: one.kind, id: one.id, ...(one.version === undefined ? {} : { version: one.version }), ...(one.title === undefined ? {} : { title: scrub(one.title) }), ...(one.summary === undefined ? {} : { summary: scrub(one.summary) }) });
   }));
 }
 
 function peopleBodyLimit(limits: DeliveryLimits): number {
-  return Math.max(limits.maxBodyChars, limits.maxPeopleBodyChars ?? DEFAULT_PEOPLE_BODY_CHARS);
+  return limits.maxPeopleBodyChars ?? Infinity;
 }
 
-function admitSummaries(attachments: readonly EnvelopeAttachment[], limits: DeliveryLimits, audience?: "people" | "agents"): void {
+function admitAttachments(attachments: readonly EnvelopeAttachment[], limits: DeliveryLimits, audience?: "people" | "agents"): void {
+  if (limits.maxAttachments !== undefined && attachments.length > limits.maxAttachments) {
+    throw createPrologueError("DELIVERY_LIMIT_EXCEEDED", `An envelope carries at most ${String(limits.maxAttachments)} attachments.`);
+  }
   const max = audience === "people" ? peopleBodyLimit(limits) : limits.maxBodyChars;
   let chars = 0;
   for (const one of attachments) {
@@ -310,6 +341,7 @@ function restoredEnvelope(value: StoredEnvelope): Held {
     ...(value.input.attachments ? { attachments: checkAttachments(value.input.attachments) } : {}) }, body: value.body, hops: value.hops,
     expiresAtMs: value.expiresAtMs, sentAtMs: value.sentAtMs ?? 0, state: value.state, lateReplies: [...value.lateReplies],
     history: (value.history ?? []).map(one => ({ ...one, ...(one.attachments ? { attachments: checkAttachments(one.attachments) } : {}) })),
+    ...(value.lateAnswer && { lateAnswer: true as const }),
     contentDigest: value.contentDigest ?? contentDigestOf(value.input) };
 }
 
@@ -317,6 +349,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
   const limits = input.limits ?? DEFAULT_DELIVERY_LIMITS;
   const held = new Map<string, Held>();
   const byKey = new Map<string, string>();
+  const subscribers = new Set<(event: EnvelopeEvent) => void>();
   const listeners = new Set<(event: EnvelopeEvent) => void>();
   const scope = { kind: "global" } as const;
   interface WriteBatch {
@@ -324,14 +357,43 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
     count: number;
     failed: boolean;
     firstError: unknown;
+    /** A retry observes the original send even if a different acknowledgement is pending. */
+    repeatAtMs?: number;
   }
   let writeTail: Promise<void> = Promise.resolve();
   const newBatch = (): WriteBatch => ({ tail: writeTail, count: 0, failed: false, firstError: undefined });
   let currentBatch: WriteBatch = newBatch();
   let inflightFlush: WriteBatch | undefined;
-  const writeSeq = new Map<string, number>();
+  interface Write {
+    readonly batch: WriteBatch;
+    done: Promise<void>;
+    failure?: { readonly error: unknown };
+  }
+  let dedicated: WriteBatch | undefined;
+  const pending = new Map<string, Write>();
   /** 每个信封最近一次已确认落盘的基线快照：写盘失败回滚时始终回到已落盘基线，避免交错双败回退到未落盘内存态。 */
   const persisted = new Map<string, Held>();
+  const accepted = new Map<string, Set<string>>();
+  const replies = new Map<string, Set<string>>();
+  const remember = (entry: Held) => {
+    persisted.set(entry.ref.id, entry);
+    if (entry.input.kind === "inject") {
+      const recipient = entry.input.to.id;
+      if (entry.state === "accepted") {
+        const group = accepted.get(recipient) ?? new Set<string>();
+        group.add(entry.ref.id);
+        accepted.set(recipient, group);
+      } else {
+        const group = accepted.get(recipient);
+        if (group?.delete(entry.ref.id) && !group.size) accepted.delete(recipient);
+      }
+    }
+    if (entry.input.kind !== "reply" || !entry.input.inReplyTo) return;
+    const id = entry.input.inReplyTo.id;
+    const group = replies.get(id) ?? new Set<string>();
+    group.add(entry.ref.id);
+    replies.set(id, group);
+  };
   const cloneHeld = (entry: Held): Held => ({
     ...entry,
     lateReplies: [...entry.lateReplies],
@@ -342,12 +404,12 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
       ? "expired"
       : entry.state;
   const snapshotOf = (entry: Held, state: EnvelopeState = entry.state): Envelope => ({
-    ref: entry.ref,
-    to: entry.input.to,
-    from: entry.input.from,
+    ref: { ...entry.ref },
+    to: { ...entry.input.to },
+    from: { ...entry.input.from },
     kind: entry.input.kind,
     body: entry.body,
-    refs: [...(entry.input.refs ?? [])],
+    refs: (entry.input.refs ?? []).map(ref => ({ ...ref })),
     state,
     hops: entry.hops,
     expiresAtMs: entry.expiresAtMs,
@@ -355,7 +417,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
     attachments: [...(entry.input.attachments ?? [])],
     audience: entry.input.audience ?? "agents",
     history: entry.history.map(one => ({ ...one, ...(one.attachments ? { attachments: [...one.attachments] } : {}) })),
-    ...(entry.input.inReplyTo === undefined ? {} : { inReplyTo: entry.input.inReplyTo }),
+    ...(entry.input.inReplyTo === undefined ? {} : { inReplyTo: { ...entry.input.inReplyTo } }),
     ...(entry.input.awaitReply === true ? { awaitReply: true } : {}),
     sentAtMs: entry.sentAtMs,
     ...(entry.input.scope === undefined ? {} : { scope: { ...entry.input.scope } }),
@@ -366,31 +428,63 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
     }
   };
   /** Changes are kept in the order they happen; `flush` says when, and surfaces a write that failed. */
-  const keep = (entry: Held): void => {
+  const delivered = (entry: Held, sent: boolean): void => {
+    remember(entry);
+    for (const receive of [...subscribers]) {
+      try {
+        receive({ type: sent ? "sent" : "state", envelope: snapshotOf(entry) });
+        if (sent && entry.state === "expired") receive({ type: "state", envelope: snapshotOf(entry) });
+      } catch { /* An observer cannot roll back a committed message. */ }
+    }
+  };
+  // Admission reserves a place immediately. If an earlier write freed a place optimistically,
+  // check its committed outcome in the serial write lane before storing a new letter.
+  const checkFanOut = (records: ReadonlyMap<string, Held>, request: EnvelopeInput, receive: boolean, nowMs: number) => {
+    if (request.audience === "people" || receive || limits.maxFanOut === Infinity) return;
+    let already = 0;
+    for (const entry of records.values()) {
+      if (entry.input.from.id === request.from.id && entry.input.audience !== "people" &&
+          !TERMINAL.includes(effectiveState(entry, nowMs)) && !(entry.state === "accepted" && entry.input.kind === "inject")) already++;
+    }
+    if (already >= limits.maxFanOut) {
+      throw createPrologueError("DELIVERY_LIMIT_EXCEEDED",
+        `That session already has ${already} envelopes open, at the fan-out limit of ${limits.maxFanOut}.`);
+    }
+  };
+  const keep = (entry: Held, sent = false, assertCurrent?: () => void): void => {
     const store = input.store;
-    if (store === undefined) return;
+    if (store === undefined) { assertCurrent?.(); delivered(cloneHeld(entry), sent); return; }
     const id = entry.ref.id;
-    const seq = (writeSeq.get(id) ?? 0) + 1;
-    writeSeq.set(id, seq);
-    const batch = currentBatch;
+    const overlappingSend = sent && pending.size > 0;
+    const previous = pending.get(id);
+    const batch = dedicated ?? currentBatch;
+    const attempt: Write = { batch, done: writeTail };
+    pending.set(id, attempt);
     const intended = cloneHeld(entry);
     const value: StoredEnvelope = { id, input: intended.input, body: intended.body, hops: intended.hops,
       expiresAtMs: intended.expiresAtMs, sentAtMs: intended.sentAtMs, state: intended.state,
       lateReplies: [...intended.lateReplies], history: [...intended.history],
-      contentDigest: intended.contentDigest };
-    const op = writeTail.then(() => store.put({ scope, id, version: 1, shape: 1, value })).then(
+      ...(intended.lateAnswer && { lateAnswer: true as const }), contentDigest: intended.contentDigest };
+    // A separately acknowledged change must not persist a preceding rejected transition.
+    // Within one implicit batch the last full snapshot is still allowed to supersede an intermediate write.
+    const op = writeTail.then(() => {
+      if (previous?.failure && previous.batch !== batch) throw previous.failure.error;
+      if (overlappingSend) checkFanOut(persisted, intended.input, intended.state === "accepted", intended.sentAtMs);
+      return store.put({ scope, id, version: 1, shape: 1, value, ...(assertCurrent && { assertCurrent }) });
+    }).then(
       () => {
-        persisted.set(id, intended);
-        if (writeSeq.get(id) === seq) writeSeq.delete(id);
+        delivered(intended, sent);
+        if (pending.get(id) === attempt) pending.delete(id);
       },
       (error: unknown) => {
+        attempt.failure = { error };
         if (!batch.failed) {
           batch.failed = true;
           batch.firstError = error;
         }
-        // 写盘失败且尚未被更新的写入覆盖时，回滚至最近已落盘基线（首次落盘失败则删除内存记录并清理 writeSeq）。
-        if (writeSeq.get(id) === seq) {
-          writeSeq.delete(id);
+        // 写盘失败且尚未被更新的写入覆盖时，回滚至最近已落盘基线（首次落盘失败则删除内存记录并清理写入记录）。
+        if (pending.get(id) === attempt) {
+          pending.delete(id);
           const baseline = persisted.get(id);
           if (baseline === undefined) {
             held.delete(id);
@@ -405,25 +499,26 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
         }
       },
     );
+    attempt.done = op;
     writeTail = op;
     batch.tail = op;
     batch.count += 1;
   };
   /** Keep and tell of a state change. */
-  const moved = (entry: Held, envelope: Envelope): Envelope => {
-    keep(entry);
+  const moved = (entry: Held, envelope: Envelope, assertCurrent?: () => void): Envelope => {
+    keep(entry, false, assertCurrent);
     announce({ type: "state", envelope });
     return envelope;
   };
 
   const note = (entry: Held, event: string, atMs: number, detail?: EnvelopeDetail, late?: true, next?: EnvelopeState): void => {
     const attachments = detail?.attachments === undefined ? undefined : checkAttachments(detail.attachments);
-    if (attachments) admitSummaries(attachments, limits, entry.input.audience);
+    if (attachments) admitAttachments(attachments, limits, entry.input.audience);
+    const receipt: EnvelopeReceipt = { event: scrub(event), state: next ?? entry.state, atMs, ...(detail?.by === undefined ? {} : { by: scrub(detail.by) }),
+      ...(detail?.note === undefined || detail.note === "" ? {} : { note: scrub(detail.note) }),
+      ...(attachments === undefined ? {} : { attachments }), ...(late ? { late } : {}) };
     if (next !== undefined) entry.state = next;
-    entry.history.push({ event, state: entry.state, atMs, ...(detail?.by === undefined ? {} : { by: scrub(detail.by).slice(0, 200) }),
-      ...(detail?.note === undefined || detail.note === "" ? {} : { note: scrub(detail.note).slice(0, MAX_NOTE_CHARS) }),
-      ...(attachments === undefined ? {} : { attachments }), ...(late ? { late } : {}) });
-    if (entry.history.length > MAX_HISTORY) entry.history.splice(0, entry.history.length - MAX_HISTORY);
+    entry.history.push(receipt);
   };
   const view = (entry: Held, nowMs?: number): Envelope => {
     // 到点就是过期。**用传进来的时刻判**——领域不直取系统钟。
@@ -442,18 +537,19 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
     return snapshot;
   };
 
-  const entryOf = (ref: ExactRef<"envelope">): Held => {
-    const found = held.get(ref.id);
+  const entryOf = (ref: ExactRef<"envelope">, records = held): Held => {
+    const key = validateExactRef(ref, "envelope");
+    const found = key.revision === 1 ? records.get(key.id) : undefined;
     if (found === undefined) {
       throw createPrologueError("DELIVERY_NOT_FOUND", "That envelope does not exist.");
     }
     return found;
   };
 
-  const send = (request: EnvelopeInput, nowMs: number, receive = false): Envelope => {
+  const send = (request: EnvelopeInput, nowMs: number, receive = false, assertCurrent?: () => void): Envelope => {
       // Fingerprint what was asked for before anything is redacted: same key + a different secret is a different envelope.
       const contentDigest = contentDigestOf(request);
-      request = { ...request, body: scrub(request.body),
+      request = { ...structuredClone(request), body: scrub(request.body),
         ...(request.by === undefined ? {} : { by: scrub(request.by) }),
         ...(request.attachments === undefined ? {} : { attachments: checkAttachments(request.attachments) }) };
       // 一、收件人。**发出前拒绝**，不入队再退。
@@ -463,6 +559,15 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
           "That recipient session does not exist, is closed, or is out of reach; nothing was queued.",
         );
       }
+      const admit = () => {
+        assertCurrent?.();
+        // Keep this read pure: checking a failed send may not expire other letters.
+        input.admitScope?.(request, ref => {
+          const found = held.get(ref.id);
+          return found === undefined ? undefined : snapshotOf(found, effectiveState(found, nowMs));
+        });
+      };
+      admit();
       // 二、幂等。同键同内容只一条；内容不同冲突。
       const existing = byKey.get(request.idempotencyKey);
       if (existing !== undefined) {
@@ -473,14 +578,9 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
             "That idempotency key was already used for different content.",
           );
         }
+        if (dedicated) dedicated.repeatAtMs = nowMs;
         return view(previous, nowMs);
       }
-      // 位置。**不合规矩的信不入队**：跨图、越级、伪造身份、伪回信都在这里停，零投递。
-      // 只读视图校验：send() 校验未通过前不对无关信封触发惰性过期写盘或广播副作用。
-      input.admitScope?.(request, (ref) => {
-        const found = held.get(ref.id);
-        return found === undefined ? undefined : snapshotOf(found, effectiveState(found, nowMs));
-      });
       // 三、体积与跳数。
       const forPeople = request.audience === "people";
       const maxBody = forPeople ? peopleBodyLimit(limits) : limits.maxBodyChars;
@@ -490,7 +590,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
           `An envelope body may not exceed ${maxBody} characters; put it in a resource instead.`,
         );
       }
-      if (request.attachments) admitSummaries(request.attachments, limits, request.audience);
+      if (request.attachments) admitAttachments(request.attachments, limits, request.audience);
       const hops = request.hops ?? 0;
       if (hops >= limits.maxHops) {
         // 一封信在两个 Session 之间来回弹，是很容易发生的事。
@@ -499,19 +599,12 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
           `That envelope already made ${hops} hops, at the limit of ${limits.maxHops}.`,
         );
       }
-      // 四、扇出：一个 Session 同时还开着的信（纯只读判定，不提前触发无关信封惰性过期落盘/广播）。
-      // An exchange between people (a delegation) is theirs to pace: it does not use up a session's agent fan-out.
-      const already = forPeople || receive ? 0 : [...held.values()].filter((entry) => entry.input.from.id === request.from.id && entry.input.audience !== "people" &&
-        !TERMINAL.includes(effectiveState(entry, nowMs)) && !(entry.state === "accepted" && entry.input.kind === "inject")).length;
-      if (already >= limits.maxFanOut) {
-        throw createPrologueError(
-          "DELIVERY_LIMIT_EXCEEDED",
-          `That session already has ${already} envelopes open, at the fan-out limit of ${limits.maxFanOut}.`,
-        );
-      }
+      checkFanOut(held, request, receive, nowMs);
       if (request.inReplyTo !== undefined && !held.has(request.inReplyTo.id)) {
         throw createPrologueError("DELIVERY_NOT_FOUND", "The envelope this answers does not exist.");
       }
+      const lateAnswer = request.kind === "reply" && request.inReplyTo !== undefined
+        && TERMINAL.includes(effectiveState(entryOf(request.inReplyTo), nowMs));
       const entry: Held = {
         ref: mintRef("envelope", input.newId()),
         input: request,
@@ -522,9 +615,9 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
         state: "queued",
         lateReplies: [],
         history: [],
-        contentDigest,
+        contentDigest, ...(lateAnswer && { lateAnswer: true as const }),
       };
-      note(entry, "sent", nowMs, { ...(request.by === undefined ? {} : { by: request.by }) });
+      note(entry, "sent", nowMs, { ...(request.by === undefined ? {} : { by: request.by }) }, lateAnswer ? true : undefined);
       if (receive) {
         entry.state = "delivered"; note(entry, "delivered", nowMs);
         entry.state = "accepted"; note(entry, "accepted", nowMs);
@@ -537,7 +630,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
       held.set(entry.ref.id, entry);
       byKey.set(request.idempotencyKey, entry.ref.id);
       const sent = snapshotOf(entry);
-      keep(entry);
+      keep(entry, true, assertCurrent && admit);
       // 始终先发 sent 再发 state:expired（ttlMs <= 0 时不颠倒顺序且仅一次落盘）。
       announce({ type: "sent", envelope: sent });
       if (expiredNow) {
@@ -546,11 +639,89 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
       return sent;
     };
 
-  return {
-    send: (request, now) => send(request, now),
-    receiveInjection: (request, now) => send({ ...request, kind: "inject" }, now, true),
+  const mailboxList: DeliveryBox["list"] = filter => {
+    const to = filter?.to && validateExactRef(filter.to, "session");
+    const from = filter?.from && validateExactRef(filter.from, "session");
+    return [...persisted.values()]
+      .filter(entry => (!to || (to.id === entry.input.to.id && to.revision === entry.input.to.revision)) &&
+        (!from || (from.id === entry.input.from.id && from.revision === entry.input.from.revision)))
+      .sort((a, b) => a.sentAtMs - b.sentAtMs)
+      .map(entry => snapshotOf(entry));
+  };
+  const box: DeliveryBox = {
+    async commit(write) {
+      const batch = newBatch(), outer = dedicated;
+      let result: Envelope;
+      dedicated = batch;
+      try { result = write(); }
+      catch (error) {
+        dedicated = outer;
+        await batch.tail;
+        throw error;
+      }
+      finally { dedicated = outer; }
+      // Capture synchronously: a later write to this or any other letter cannot change this receipt.
+      const attempt = pending.get(result.ref.id);
+      if (attempt) {
+        await attempt.done;
+        if (attempt.failure) {
+          const original = batch.repeatAtMs === undefined ? undefined : persisted.get(result.ref.id);
+          if (original) return snapshotOf(original, effectiveState(original, batch.repeatAtMs));
+          throw attempt.failure.error;
+        }
+        if (batch.failed) throw batch.firstError;
+      }
+      return result;
+    },
+    acceptedInjections(recipient) {
+      return Array.from(accepted.get(recipient.id) ?? [], id => snapshotOf(persisted.get(id)!))
+        .sort((a, b) => a.sentAtMs - b.sentAtMs);
+    },
+    accepting(recipient) {
+      if (accepted.has(recipient.id)) return true;
+      for (const id of pending.keys()) {
+        const entry = held.get(id);
+        if (entry?.input.kind === "inject" && entry.input.to.id === recipient.id && entry.state === "accepted") return true;
+      }
+      return false;
+    },
+    async current(ref) {
+      const entry = entryOf(ref, persisted);
+      return !input.store?.current || await input.store.current(entry.ref.id) && persisted.get(entry.ref.id) === entry;
+    },
+    factsAt(ref, at) {
+      const entry = entryOf(ref, persisted);
+      return { from: { ...entry.input.from }, to: { ...entry.input.to }, state: effectiveState(entry, at) };
+    },
+    async replyTo(ref, at) {
+      const asked = entryOf(ref, persisted);
+      if (asked.input.kind !== "request" || ["cancelled", "rejected", "expired"].includes(asked.state)) return;
+      for (const id of replies.get(asked.ref.id) ?? []) {
+        const reply = persisted.get(id);
+        if (!reply || reply.lateAnswer || reply.input.inReplyTo?.revision !== asked.ref.revision ||
+            reply.input.to.id !== asked.input.from.id || reply.input.from.id !== asked.input.to.id ||
+            (reply.input.audience ?? "agents") !== (asked.input.audience ?? "agents") ||
+            reply.sentAtMs >= asked.expiresAtMs || ["cancelled", "rejected", "expired"].includes(effectiveState(reply, at))) continue;
+        if (await box.current(reply.ref) && await box.current(ref) &&
+            persisted.get(id) === reply && persisted.get(ref.id) === asked) return snapshotOf(reply);
+      }
+      return undefined;
+    },
+    receivable(ref, at) {
+      const entry = entryOf(ref, persisted), state = effectiveState(entry, at);
+      return TERMINAL.includes(state) ? undefined : snapshotOf(entry, state);
+    },
+    mailbox: Object.freeze<DeliveredMailbox>({
+      get: ref => snapshotOf(entryOf(ref, persisted)),
+      inboxOf: session => mailboxList({ to: session }),
+      list: filter => mailboxList(filter),
+      subscribe(listener) { subscribers.add(listener); return () => { subscribers.delete(listener); }; },
+      flush: () => box.flush(),
+    }),
+    send: (request, now, check) => send(request, now, false, check),
+    receiveInjection: (request, now, check) => send({ ...request, kind: "inject" }, now, true, check),
 
-    markDelivered(ref, nowMs, detail): Envelope {
+    markDelivered(ref, nowMs, detail, assertCurrent): Envelope {
       const entry = entryOf(ref);
       const current = view(entry, nowMs);
       if (current.state !== "queued") {
@@ -560,10 +731,10 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
         );
       }
       note(entry, detail?.event ?? "delivered", nowMs, detail, undefined, "delivered");
-      return moved(entry, view(entry, nowMs));
+      return moved(entry, view(entry, nowMs), assertCurrent);
     },
 
-    respond(ref, accepted, nowMs, detail): Envelope {
+    respond(ref, accepted, nowMs, detail, assertCurrent): Envelope {
       const entry = entryOf(ref);
       const current = view(entry, nowMs);
       // A recipient may answer straight from the queue: being told it arrived is not a step it has to wait for.
@@ -575,10 +746,10 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
       }
       // **接受不是完成。** 接受之后事情才开始做。
       note(entry, detail?.event ?? (accepted ? "accepted" : "rejected"), nowMs, detail, undefined, accepted ? "accepted" : "rejected");
-      return moved(entry, view(entry, nowMs));
+      return moved(entry, view(entry, nowMs), assertCurrent);
     },
 
-    complete(ref, nowMs, detail): Envelope {
+    complete(ref, nowMs, detail, assertCurrent): Envelope {
       const entry = entryOf(ref);
       const current = view(entry, nowMs);
       // Work can be done before anyone marked it delivered or accepted; only an ended envelope cannot complete.
@@ -589,23 +760,23 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
         );
       }
       note(entry, detail?.event ?? "completed", nowMs, detail, undefined, "completed");
-      return moved(entry, view(entry, nowMs));
+      return moved(entry, view(entry, nowMs), assertCurrent);
     },
 
-    cancel(ref, detail, nowMs): Envelope {
+    cancel(ref, detail, nowMs, assertCurrent): Envelope {
       const entry = entryOf(ref);
       // Idempotent: an envelope that already ended (including past its TTL) is given back as it is.
       const current = view(entry, nowMs);
       if (TERMINAL.includes(current.state)) return current;
       note(entry, detail?.event ?? "cancelled", nowMs ?? entry.history.at(-1)?.atMs ?? entry.sentAtMs, detail, undefined, "cancelled");
-      return moved(entry, view(entry));
+      return moved(entry, view(entry), assertCurrent);
     },
 
-    record(ref, detail, nowMs): Envelope {
+    record(ref, detail, nowMs, assertCurrent): Envelope {
       const entry = entryOf(ref);
       const late = TERMINAL.includes(view(entry, nowMs).state) ? true : undefined;
       note(entry, detail.event, nowMs, detail, late);
-      return moved(entry, view(entry, nowMs));
+      return moved(entry, view(entry, nowMs), assertCurrent);
     },
 
     recordLate(ref, note): Envelope {
@@ -616,7 +787,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
           "That envelope is still open; answer it instead of recording a late reply.",
         );
       }
-      entry.lateReplies.push(scrub(note).slice(0, 500));
+      entry.lateReplies.push(scrub(note));
       return moved(entry, view(entry));
     },
 
@@ -660,7 +831,7 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
           }
           const restored = restoredEnvelope(value);
           held.set(value.id, restored);
-          persisted.set(value.id, cloneHeld(restored));
+          remember(cloneHeld(restored));
           byKey.set(value.input.idempotencyKey, value.id);
         } catch {
           // 单条损坏信封行隔离跳过，不炸毁其余信封恢复。
@@ -677,9 +848,9 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
       } else if (inflightFlush !== undefined) {
         target = inflightFlush;
       } else {
-        return;
+        return writeTail;
       }
-      const cutoff = target.tail;
+      const cutoff = writeTail;
       try {
         await cutoff;
       } finally {
@@ -690,4 +861,6 @@ export function createDeliveryBox(input: DeliveryBoxDeps): DeliveryBox {
       }
     },
   };
+  noticeSources.set(box, id => held.get(id)?.input.waitNotice);
+  return box;
 }

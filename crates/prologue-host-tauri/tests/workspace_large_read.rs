@@ -1,14 +1,16 @@
-//! 整读仍然有 64 KiB 的上限；行窗和编辑可以明说要读到 2 MiB。按字节读不封顶（`HP-18`），
-//! `node_modules/` 与 `.git/HEAD` 只读放开（`HP-17`）。
+//! File length and display limits are independent from chunked I/O.
 
 use std::collections::HashMap;
 use std::fs;
 use std::sync::Mutex;
 
-use prologue_host_tauri::testing::{authorize, list, read_bytes, read_text, read_text_up_to};
+use prologue_host_tauri::testing::{
+    LineOrigin, TextRange, TextWindow, authorize, list, read_bytes, read_text, read_text_selection,
+    read_text_up_to,
+};
 
 #[test]
-fn a_large_file_reads_only_when_a_larger_limit_is_asked_for() {
+fn only_an_explicit_maximum_rejects_a_large_file() {
     let dir = std::env::temp_dir().join(format!("prologue-rs-large-read-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&dir).expect("temp dir");
     fs::write(
@@ -20,8 +22,11 @@ fn a_large_file_reads_only_when_a_larger_limit_is_asked_for() {
     let grant = authorize(dir.to_string_lossy().into_owned(), &roots).expect("authorize");
 
     assert!(
-        read_text(grant.root_ref.clone(), "big.css".into(), &roots).is_err(),
-        "a plain read keeps the cap"
+        read_text(grant.root_ref.clone(), "big.css".into(), &roots)
+            .expect("whole")
+            .text
+            .ends_with(".tail { color: red; }\n"),
+        "a plain read includes the end"
     );
     let held = read_text_up_to(
         grant.root_ref.clone(),
@@ -31,10 +36,11 @@ fn a_large_file_reads_only_when_a_larger_limit_is_asked_for() {
     )
     .expect("larger read");
     assert!(held.text.ends_with(".tail { color: red; }\n"));
-    // Asking for less than the whole-read cap never lowers it; asking for more than 2 MiB is clamped.
     assert!(read_text_up_to(grant.root_ref.clone(), "big.css".into(), Some(1), &roots).is_err());
     fs::write(dir.join("huge.txt"), "y".repeat(3 * 1024 * 1024)).expect("huge file");
-    assert!(read_text_up_to(grant.root_ref, "huge.txt".into(), Some(u64::MAX), &roots).is_err());
+    let full = read_text_up_to(grant.root_ref, "huge.txt".into(), Some(u64::MAX), &roots)
+        .expect("no hard cap");
+    assert_eq!(full.text.len(), 3 * 1024 * 1024);
     fs::remove_dir_all(&dir).ok();
 }
 
@@ -188,5 +194,116 @@ fn a_file_appended_to_while_it_is_read_ends_at_the_size_measured_on_open() {
         .map(|byte| format!("{byte:02x}"))
         .collect();
     assert_eq!(read.digest, digest);
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn text_media_types_reach_workspace_byte_reads() {
+    let dir = std::env::temp_dir().join(format!("prologue-media-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&dir).unwrap();
+    let roots = Mutex::new(HashMap::new());
+    let grant = authorize(dir.to_string_lossy().into_owned(), &roots).unwrap();
+    for (path, expected) in [
+        ("a.MD", Some("text/markdown")),
+        ("a.markdown", Some("text/markdown")),
+        ("a.JsOn", Some("application/json")),
+        ("file.TXT", Some("text/plain")),
+        ("README", None),
+        ("file.constructor", None),
+    ] {
+        fs::write(dir.join(path), "{}").unwrap();
+        let actual = read_bytes(grant.root_ref.clone(), path.into(), 0, 1024, &roots).unwrap();
+        assert_eq!(actual.media_type.as_deref(), expected, "{path}");
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn line_selection_validates_and_hashes_the_same_large_file() {
+    use sha2::{Digest, Sha256};
+    let dir = std::env::temp_dir().join(format!("prologue-rs-windows-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&dir).unwrap();
+    let roots = Mutex::new(HashMap::new());
+    let root = authorize(dir.to_string_lossy().into_owned(), &roots)
+        .unwrap()
+        .root_ref;
+    let filename = dir.join("large.md");
+    let first = format!("{}📎", "x".repeat(1024 * 1024 - 1));
+    let middle: Vec<_> = (0..3100)
+        .map(|n| format!("{n}.{}\r", "文".repeat(160)))
+        .collect();
+    let file = format!("{first}\n{}\nlast 🎵\n", middle.join("\n"));
+    fs::write(&filename, &file).unwrap();
+    let digest = format!("{:x}", Sha256::digest(file.as_bytes()));
+    let window = |from, skip, take| {
+        read_text_selection(
+            root.clone(),
+            "large.md".into(),
+            None,
+            Some(TextWindow { from, skip, take }),
+            None,
+            &roots,
+        )
+    };
+    let preview = |limit| {
+        read_text_selection(
+            root.clone(),
+            "large.md".into(),
+            None,
+            None,
+            Some(limit),
+            &roots,
+        )
+    };
+    let last = window(LineOrigin::Tail, 0, 1).unwrap();
+    assert_eq!(last.text, "last 🎵");
+    assert_eq!(
+        last.range,
+        Some(TextRange {
+            first_line: 3102,
+            last_line: 3102,
+            partial_first_line: None,
+            total_lines: 3102,
+            truncated: true
+        })
+    );
+    assert_eq!(last.digest, digest);
+    let top = window(LineOrigin::Head, 1, 3000).unwrap();
+    assert_eq!(top.text, middle[..3000].join("\n"));
+    assert_eq!(top.digest, digest);
+    let tail = window(LineOrigin::Tail, 1, 3000).unwrap();
+    assert_eq!(tail.text, middle[100..].join("\n"));
+    assert_eq!(tail.digest, digest);
+    assert_eq!(window(LineOrigin::Head, 0, 1).unwrap().text, first);
+    let cut = preview(1024 * 1024).unwrap();
+    assert_eq!(cut.text, "x".repeat(1024 * 1024 - 1));
+    assert_eq!(cut.range.unwrap().partial_first_line, Some(true));
+    assert_eq!(cut.digest, digest);
+    let head = preview(first.len() as u64 + 8).unwrap();
+    assert_eq!(head.text, first);
+    assert_eq!(head.range.unwrap().total_lines, 3102);
+    assert_eq!(
+        read_text(root.clone(), "large.md".into(), &roots)
+            .unwrap()
+            .text,
+        file
+    );
+    fs::write(&filename, b"ok\nmore\n\xed\xa0").unwrap();
+    let Err(error) = window(LineOrigin::Head, 0, 1) else {
+        panic!("accepted invalid trailing bytes");
+    };
+    assert_eq!(error.code(), "WORKSPACE_NOT_TEXT");
+    fs::write(&filename, b"\nnext\n\n").unwrap();
+    assert_eq!(window(LineOrigin::Tail, 0, 2).unwrap().text, "next\n");
+    assert_eq!(window(LineOrigin::Tail, 4, 2).unwrap().text, "");
+    fs::write(&filename, b"").unwrap();
+    assert_eq!(
+        window(LineOrigin::Head, 0, 2)
+            .unwrap()
+            .range
+            .unwrap()
+            .total_lines,
+        0
+    );
     fs::remove_dir_all(&dir).ok();
 }

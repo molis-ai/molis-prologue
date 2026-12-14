@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, type ModelEvent, type PrologueError } from "../src/index.js";
+import { createRuntime, type Runtime, type ModelEvent, type PrologueError } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 
 /**
@@ -15,10 +15,10 @@ import { createNodeHost } from "../src/node.js";
  * 没有新功能项。消费者是**真实的、没有窗口的 Node 进程**（`fixtures/headless-child.mjs`，读构建出来的
  * `dist`）：一个跑完 Agent 并把终态和回执写进日志，一个往本机队列排任务后退出，另一个之后起来、
  * 从盘上把队列读回来、到点触发；队列里正在跑的那一条被强杀后，重开进对账而不是重跑。
- * 心跳与「能不能宣称关窗口还在跑」在进程内验。对应 `docs/product/requirements/scenarios/headless.md`
+ * 周期任务与「能不能宣称关窗口还在跑」在进程内验。对应 `docs/product/requirements/scenarios/headless.md`
  * 和 `docs/slices/headless-scenario.md`。
  *
- * 这些验的是**无界面形态**，不用它证明桌面沙箱，也不用心跳冒充可脱离前台的队列。
+ * 这些验的是**无界面形态**，不用它证明桌面沙箱，也不用周期任务冒充进程能力。
  */
 
 const APP = { appId: "prologue.headless.live", appVersion: "0.1.0" };
@@ -287,7 +287,7 @@ const terminalOf = (run: { subscribe: (listener: (event: ModelEvent) => void) =>
     });
   });
 
-describe("✅ 无界面：心跳只在进程活着的时候续跑，不冒充队列", () => {
+describe("✅ 无界面：周期队列只在进程存活期间执行", () => {
   it("**进程内存活时按节奏续上原来那条 Session；Runtime 一关，次数为零**", async () => {
     const temp = scratch();
     const model = await startModel();
@@ -298,40 +298,44 @@ describe("✅ 无界面：心跳只在进程活着的时候续跑，不冒充队
       envCredentials: { model: "BEAT_KEY" },
       env: { BEAT_KEY: KEY },
     });
-    const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true, loopback: true } });
-    const session = await runtime.sessions.create();
     const credentialRef = host.envCredentials.get("model");
     if (credentialRef === undefined || credentialRef === "missing") throw new Error("expected a credential reference");
 
     let beats = 0;
     let finished = 0;
-    await runtime.heartbeats.register({
-      sessionRef: session.ref,
-      everyMs: 40,
-      onBeat: async (one) => {
+    const runtime: Runtime = await createRuntime({
+      app: APP, host, preset: "local-agent", network: { model: true, loopback: true },
+      onQueuedWork: async task => {
+        const one = await runtime.sessions.open(task.sessionRef);
+        if (!one) return { outcome: "refused" };
         beats += 1;
         const turn = beats;
         const started = await runtime.startAgentRun({
           session: one,
           start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${model.port}/chat`, credentialRef, model: "scripted", messages: [{ role: "user", text: `beat ${String(turn)}` }] },
-          agent: { idempotencyKey: `beat-${String(turn)}`, toolNames: [] },
+          agent: { idempotencyKey: `${task.ref.id}-${task.occurrence}`, toolNames: [] },
           history: "session",
         });
-        await terminalOf(started.run);
+        const result = await terminalOf(started.run);
+        if (result.type !== "completed") throw new Error("Periodic run did not finish");
         finished += 1;
       },
     });
 
+    const session = await runtime.sessions.create();
+    await runtime.queue.enqueue({ key: "report", sessionRef: session.ref, everyMs: 40,
+      dueAtMs: (await runtime.readClock()).wallTimeMs + 40, work: { kind: "report", payload: {} } });
+
     // 进程活着：它自己按节奏续跑，每一拍都落在原来那一条 Session 上。
     await waitFor(() => (finished >= 2 ? true : undefined), "two beats to finish", 8000);
-    // 心跳拿到的是重新打开的同一条 Session，所以从盘上按引用重新打开来读这条会话。
+    // 周期任务拿到的是重新打开的同一条 Session，所以从盘上按引用重新打开来读这条会话。
     const reopened = (await runtime.sessions.open(session.ref))!;
     expect((await reopened.conversation()).turns.length).toBeGreaterThanOrEqual(2);
-    expect(runtime.heartbeats.list()).toHaveLength(1);
+    expect(runtime.queue.list()).toHaveLength(1);
     // 没有为续跑另开一条会话；第二拍带着第一拍的回答继续。
     expect(JSON.stringify(model.requests[1]?.messages)).toContain("nightly report is ready");
 
-    // Runtime 一关，心跳次数为零。
+    // Runtime 一关，周期任务次数为零。
     await runtime.shutdown();
     await sleep(150);
     const beatsAtClose = beats;
@@ -341,7 +345,7 @@ describe("✅ 无界面：心跳只在进程活着的时候续跑，不冒充队
     expect(model.requests.length).toBe(requestsAtClose);
   }, 30_000);
 
-  it("**心跳不改变「能不能宣称关窗口仍在跑」的回答；只有无界面 Host 说得出「能」**", async () => {
+  it("**周期任务不改变「能不能宣称关窗口仍在跑」的回答；只有无界面 Host 说得出「能」**", async () => {
     const temp = scratch();
     const headless = await createRuntime({
       app: APP,
@@ -360,9 +364,10 @@ describe("✅ 无界面：心跳只在进程活着的时候续跑，不冒充队
       const before = desktop.queue.claim();
       expect(before.survivesWindowClose).toBe(false);
       expect(before.why).toMatch(/headless Host is needed/);
-      // 桌面那台登记一条心跳，回答不变：心跳不是队列。
+      // 桌面那台排一个周期任务，不能改变 Host 进程能力。
       const session = await desktop.sessions.create();
-      await desktop.heartbeats.register({ sessionRef: session.ref, everyMs: 1000, onBeat: async () => undefined });
+      await desktop.queue.enqueue({ key: "periodic", sessionRef: session.ref, everyMs: 1000,
+        work: { kind: "report", payload: {} }, dueAtMs: (await desktop.readClock()).wallTimeMs + 1000 });
       expect(desktop.queue.claim().survivesWindowClose).toBe(false);
     } finally {
       await headless.shutdown();

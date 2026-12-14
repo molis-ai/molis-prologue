@@ -43,6 +43,7 @@ export interface Seen {
 }
 
 export interface Planned {
+  readonly maxObservationBytes: number;
   readonly seen: Seen;
   readonly action: UiAction;
   /** Approval waiting extends freshness, but never waives identity or scope checks. */
@@ -124,10 +125,20 @@ export class SurfaceState {
     const target = ref.kind === "ui-target" ? this.targetOf(ref) : seen?.target;
     if (target === undefined) throw createPrologueError("UI_OBSERVATION_STALE", "There is no such observation.");
     const epoch = seen?.epoch ?? target.epoch;
-    const check = () => this.assertCurrent(target, epoch);
+    const identity = target.ref;
+    // A resource may survive detach. Retain its identity, not the driver and pending actions.
+    const check = this.guardIdentity(identity, epoch);
     check();
     return check;
   };
+
+  private guardIdentity(identity: ExactRef<"ui-target">, epoch: number): () => void {
+    return () => {
+      const current = this.targets.get(identity.id);
+      if (current?.ref !== identity) throw createPrologueError("UI_TARGET_UNAVAILABLE", "That interface target is not attached.");
+      this.assertCurrent(current, epoch);
+    };
+  }
 
   closeDriver = (target: Held): Promise<void> => {
     target.open = false;

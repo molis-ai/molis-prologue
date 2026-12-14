@@ -5,23 +5,73 @@
  * 的线；这里只组合已经冻好的目录与登记，不新增权限。
  */
 
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import type { FrozenCharacter } from "../../character/core/index.js";
+import { contextItem, type ContextItem } from "../../context/core/index.js";
+import { createPrologueError, mintRef, stableStringify, type ExactRef } from "../../kernel/core/index.js";
 import type { FrozenStart } from "./start-input.js";
 import type { SystemToolInput } from "./system-tools-context.js";
 import type { SkillFound, SkillPart, SkillReadResult, SkillRegistry } from "../../skill/core/index.js";
 
+/** Preload, explicit discovery and reminders share the same effective directory. */
+export function visibleSkillCatalog(
+  skills: SkillRegistry, frozen: FrozenStart, capabilities: readonly string[],
+  isTrusted?: (root: ExactRef<"authorized-root">) => boolean,
+) {
+  const { entries } = skills.catalog({ capabilities, ...(frozen.skillNames && { ids: frozen.skillNames }) });
+  return entries.filter(entry => !entry.fromRoot || isTrusted?.(entry.fromRoot));
+}
+
+/** App declarations can be packed as instructions. Source-backed entries
+ * remain Runtime-owned data, so display names cannot grant or lose access. */
+export function createSkillPreload(input: {
+  readonly skills: SkillRegistry;
+  readonly frozen: FrozenStart;
+  readonly capabilities: (actor: FrozenCharacter) => readonly string[];
+  readonly registered: (name: string) => boolean;
+  readonly active: () => FrozenCharacter;
+  readonly trusted: (root: ExactRef<"authorized-root">) => boolean;
+  readonly maxChars: number | undefined;
+}) {
+  const access = new WeakMap<ContextItem, () => boolean>();
+  const visible = new WeakMap<FrozenCharacter, Set<string>>();
+  return {
+    access,
+    project(actor: FrozenCharacter) {
+      const declarations: { origin: string; text: string }[] = [];
+      const materials: ContextItem[] = [];
+      const materialIds = new Set<string>();
+      const catalog = visibleSkillCatalog(input.skills, input.frozen, input.capabilities(actor), input.trusted);
+      for (const { id, shape, label, parameters, fromRoot, requiresCapabilities } of catalog) {
+        const origin = `skill:${id}`;
+        const summary = `skill ${id} (${shape}): ${label}`;
+        const text = parameters === undefined ? summary : `${summary}\nparameters: ${stableStringify(parameters)}`;
+        // Only catalog registrations can be disabled in place. A role change
+        // rebuilds the static declarations from the incoming actor's ceiling.
+        const live = requiresCapabilities?.filter(input.registered) ?? [];
+        if (!fromRoot && !live.length) { declarations.push({ origin, text }); continue; }
+        const item = contextItem({ source: "source-hit", origin, text,
+          ...(input.maxChars !== undefined && { maxChars: input.maxChars }) });
+        materials.push(item);
+        materialIds.add(id);
+        access.set(item, () => (!fromRoot || input.trusted(fromRoot)) &&
+          live.every(input.registered) && visible.get(input.active())?.has(id) === true);
+      }
+      visible.set(actor, materialIds);
+      return { declarations, materials };
+    },
+  };
+}
+
 /** `find-skills`：只交元数据，正文一个字节不带。 */
 export function skillFinder(input: {
+  readonly isTrusted?: (root: ExactRef<"authorized-root">) => boolean;
   readonly skills: SkillRegistry;
   readonly frozen: FrozenStart;
   readonly capabilities: () => readonly string[];
 }): (request: { readonly query?: string; readonly limit?: number }) => Promise<readonly SkillFound[]> {
   return async (request) => {
-    const { entries } = input.skills.catalog({ capabilities: input.capabilities() });
-    const onList = input.frozen.skillNames === undefined
-      ? entries
-      : entries.filter((entry) => (input.frozen.skillNames as readonly string[]).includes(entry.id));
-    const limit = Math.min(32, Math.max(1, Math.trunc(request.limit ?? 8)));
+    const onList = visibleSkillCatalog(input.skills, input.frozen, input.capabilities(), input.isTrusted);
+    const limit = request.limit === undefined ? undefined : Math.max(0, Math.trunc(request.limit));
     const query = request.query?.trim().toLowerCase();
     const words = query === undefined ? [] : query.split(/\s+/).filter((word) => word.length > 0);
     // 命中几个词就排多前；一个都没命中的不列。同分保持目录顺序。
@@ -33,6 +83,10 @@ export function skillFinder(input: {
       found.push({
         score,
         id: entry.id, label: entry.label,
+        ...(entry.summary && { summary: entry.summary }),
+        ...(entry.argumentHint && { argumentHint: entry.argumentHint }),
+        ...(entry.nativeOnlyReason && { nativeOnlyReason: entry.nativeOnlyReason }),
+        ...(entry.connectorCategories && { connectorCategories: entry.connectorCategories }),
         ...(entry.description === undefined ? {} : { description: entry.description }),
         ...(entry.whenToUse === undefined ? {} : { whenToUse: entry.whenToUse }),
         ...(entry.whenNotToUse === undefined ? {} : { whenNotToUse: entry.whenNotToUse }),
@@ -47,12 +101,12 @@ export function skillFinder(input: {
 
 /** 为什么列这一份、命中了几个查询词；`undefined` = 一个词都没命中，不列。 */
 function listingReason(
-  entry: { readonly id: string; readonly label: string; readonly description?: string; readonly whenToUse?: readonly string[]; readonly appliesTo?: readonly string[] },
+  entry: { readonly id: string; readonly label: string; readonly summary?: string; readonly description?: string; readonly whenToUse?: readonly string[]; readonly appliesTo?: readonly string[] },
   words: readonly string[],
   query: string | undefined,
 ): { readonly reason: string; readonly score: number } | undefined {
   if (words.length === 0) return { reason: "no query: every skill this run may use", score: 0 };
-  const haystack = [entry.id, entry.label, entry.description ?? "", ...(entry.whenToUse ?? []), ...(entry.appliesTo ?? [])]
+  const haystack = [entry.id, entry.label, entry.summary ?? "", entry.description ?? "", ...(entry.whenToUse ?? []), ...(entry.appliesTo ?? [])]
     .join(" ").toLowerCase();
   const score = words.filter((word) => haystack.includes(word)).length;
   if (score === 0) return undefined;
@@ -63,18 +117,28 @@ function listingReason(
 }
 
 /** `read-skill`：正文或某一份参考／脚本，按 `id` 读当前那一份。 */
-export function skillReader(input: {
-  readonly skills: SkillRegistry;
-  readonly frozen: FrozenStart;
-}): (request: { readonly skill: string; readonly part?: string }) => Promise<SkillReadResult> {
+export function skillReader(input: Parameters<typeof requireSkill>[0]): (request: { readonly skill: string; readonly part?: string }) => Promise<SkillReadResult> {
   return async (request) => {
     const { ref, id } = parseSkillRef(request.skill);
-    if (input.frozen.skillNames !== undefined && !input.frozen.skillNames.includes(id)) {
-      // A named list is the whole set. An unnamed run may read any skill its Session carries.
-      throw createPrologueError("AGENT_START_WIDENS_ACCESS", `This run may only invoke ${input.frozen.skillNames.join(", ")}; "${id}" is not on its list.`);
-    }
+    requireSkill(input, id);
     return input.skills.read({ ref, part: skillPart(request.part) });
   };
+}
+
+/** A frozen definition never freezes live access to its source. */
+export function requireSkill(input: {
+  readonly skills: SkillRegistry;
+  readonly frozen: FrozenStart;
+  readonly capabilities: () => readonly string[];
+  readonly assertRootTrusted: (ref: ExactRef<"authorized-root">, what: string) => void;
+}, id: string) {
+  if (input.frozen.skillNames && !input.frozen.skillNames.includes(id)) {
+    throw createPrologueError("AGENT_START_WIDENS_ACCESS", `Skill "${id}" is not on this run's list.`);
+  }
+  const entry = input.skills.catalog({ capabilities: input.capabilities(), ids: [id] }).entries[0];
+  if (!entry) throw createPrologueError("SKILL_NOT_FOUND", `Skill "${id}" is not available to this run.`);
+  if (entry.fromRoot) input.assertRootTrusted(entry.fromRoot, `The skill "${id}"`);
+  return entry;
 }
 
 /** 模型给的那个 Skill 名字：就是它的 `id`。认不出来就是没有这份 Skill。 */
@@ -101,10 +165,8 @@ function skillPart(part: string | undefined): SkillPart {
  * 两件工具的执行口。**每一次 Run 都给**：已登记的 Skill 默认可发现、可读；
  * 根无关的轮次也能找、能读——它们不碰目录。
  */
-export function skillToolsPorts(input: {
-  readonly skills: SkillRegistry;
-  readonly frozen: FrozenStart;
-  readonly capabilities: () => readonly string[];
+export function skillToolsPorts(input: Parameters<typeof requireSkill>[0] & {
+  readonly isTrusted: (root: ExactRef<"authorized-root">) => boolean;
 }): Pick<SystemToolInput, "findSkills" | "readSkill"> {
-  return { findSkills: skillFinder(input), readSkill: skillReader({ skills: input.skills, frozen: input.frozen }) };
+  return { findSkills: skillFinder(input), readSkill: skillReader(input) };
 }

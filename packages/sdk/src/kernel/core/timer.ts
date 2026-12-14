@@ -33,3 +33,51 @@ export function armBoundedTimeout(delayMs: number, fire: () => void, options?: {
     clearTimeout(timer);
   };
 }
+
+/** Coalesce relative delays on one physical timer. Elapsed time only compares
+ * timers, never supplies a timestamp for a business decision or a receipt. */
+export function createWakeTimer(wake: () => void): { within(delayMs: number): void; cancel(): void } {
+  let due = Infinity;
+  let disarm: (() => void) | undefined;
+  function cancel(): void {
+    disarm?.();
+    disarm = undefined;
+    due = Infinity;
+  }
+  return {
+    within(delayMs) {
+      const delay = Math.max(0, delayMs);
+      const next = performance.now() + delay;
+      if (next >= due) return;
+      disarm?.();
+      due = next;
+      disarm = armBoundedTimeout(delay, () => {
+        disarm = undefined;
+        due = Infinity;
+        wake();
+      });
+    },
+    cancel,
+  };
+}
+
+/** Stop waiting immediately. If cancellation won, the owner reclaims any late value.
+ * The caller must still check authorization before acting on a delivered value. */
+export function awaitWhileActive<T>(
+  work: Promise<T>, signal?: AbortSignal, releaseLate?: (value: T) => Promise<void>,
+): Promise<T> {
+  if (!signal) return work;
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+    void work.then(value => {
+      signal.removeEventListener("abort", abort);
+      if (signal.aborted) return releaseLate?.(value);
+      resolve(value);
+    }, error => {
+      signal.removeEventListener("abort", abort);
+      reject(error);
+    }).catch(() => {}); // Late cleanup cannot change the cancelled result.
+  });
+}

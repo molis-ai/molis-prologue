@@ -1,5 +1,5 @@
 import { sniffMediaType } from "../../kernel/core/index.js";
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   closeSync,
   existsSync,
@@ -18,9 +18,6 @@ import type { IntakeReceipt, IntakeSource } from "../core/index.js";
 import type { NodeWorkspace } from "./node-workspace.js";
 
 const STAGE_ID = /^[A-Za-z0-9_-]{1,80}$/;
-/** 尚未被 `stage()` 消费的打开来源上限，防止中途失败的批次无限累积。 */
-const MAX_OPEN_SOURCES = 1024;
-
 /** 这个 pid 的进程还在吗。没权限发信号（`EPERM`）也算在。 */
 function processAlive(pid: number): boolean {
   try {
@@ -59,6 +56,16 @@ const NONCE_BYTES = 12;
 const TAG_BYTES = 16;
 const BLOCK_BYTES = NONCE_BYTES + COPY_CHUNK + TAG_BYTES;
 
+/** A filesystem write can complete with fewer bytes than requested. */
+function writeChunk(fd: number, bytes: Uint8Array): void {
+  let offset = 0;
+  while (offset < bytes.byteLength) {
+    const count = writeSync(fd, bytes, offset, bytes.byteLength - offset);
+    if (!count) throw createPrologueError("RESOURCE_INTAKE_DENIED", "The Host could not store the entire chunk.");
+    offset += count;
+  }
+}
+
 interface OpenSource {
   readonly rootId: string;
   readonly path: string;
@@ -78,9 +85,8 @@ interface OpenSource {
  */
 export class NodeIntake {
   private readonly sources = new Map<string, OpenSource>();
-  private readonly staged = new Set<string>();
-  private readonly published = new Set<string>();
-  private nextSource = 1;
+  private readonly staged = new Map<string, string>();
+  private readonly published = new Map<string, string | undefined>();
 
   /**
    * 这一台 Host 自己的暂存目录：`intake/<pid>-<随机>/`。密钥只在进程内存里，进程一退，它留下的暂存
@@ -109,7 +115,8 @@ export class NodeIntake {
 
   private dir(kind: "staged" | "published"): string {
     const path = join(this.instance, kind);
-    mkdirSync(path, { recursive: true, mode: 0o700 });
+    try { mkdirSync(path, { recursive: true, mode: 0o700 }); }
+    catch { throw createPrologueError("RESOURCE_INTAKE_DENIED", "The Host could not prepare resource storage."); }
     return path;
   }
 
@@ -156,11 +163,12 @@ export class NodeIntake {
       key.fill(0);
       this.keys.delete(stageId);
     }
-    this.staged.delete(stageId);
-    this.published.delete(stageId);
     for (const kind of ["staged", "published"] as const) {
       rmSync(this.file(kind, stageId), { force: true });
     }
+    // Keep the reservation if unlink failed, so a later discard can retry safely.
+    this.staged.delete(stageId);
+    this.published.delete(stageId);
     return { destroyed: true };
   }
 
@@ -207,8 +215,7 @@ export class NodeIntake {
       closeSync(opened.handle);
     }
     const digest = hash.digest("hex");
-    const id = `src-${this.nextSource.toString(36)}`;
-    this.nextSource += 1;
+    const id = `src-${randomUUID()}`;
     this.sources.set(id, {
       rootId: input.rootRef.id,
       path: input.path,
@@ -216,11 +223,6 @@ export class NodeIntake {
       digest,
       mediaType,
     });
-    while (this.sources.size > MAX_OPEN_SOURCES) {
-      const oldest = this.sources.keys().next().value;
-      if (oldest === undefined) break;
-      this.sources.delete(oldest);
-    }
     return { ref: mintRef("intake-source", id), byteLength: opened.byteLength, digest, mediaType };
   }
 
@@ -228,7 +230,8 @@ export class NodeIntake {
     readonly source: ExactRef<"intake-source">;
     readonly stageId: string;
   }): Promise<IntakeReceipt> {
-    const held = this.sources.get(input.source.id);
+    const held = input.source.kind === "intake-source" && input.source.revision === 1
+      ? this.sources.get(input.source.id) : undefined;
     if (held === undefined) {
       throw createPrologueError("RESOURCE_INTAKE_DENIED", "That intake source is not open.");
     }
@@ -278,7 +281,7 @@ export class NodeIntake {
         if (got <= 0) break;
         hash.update(buffer.subarray(0, got));
         const sealed = this.seal(key, buffer.subarray(0, got));
-        writeSync(sink, sealed, 0, sealed.byteLength);
+        writeChunk(sink, sealed);
         written += got;
       }
       fsyncSync(sink);
@@ -308,13 +311,13 @@ export class NodeIntake {
     }
     this.sources.delete(input.source.id);
     this.keys.set(input.stageId, key);
-    this.staged.add(input.stageId);
+    this.staged.set(input.stageId, input.source.id);
     return { byteLength: written, digest, mediaType: held.mediaType };
   }
 
   async publish(input: { readonly stageIds: readonly string[] }): Promise<void> {
     for (const stageId of input.stageIds) {
-      if (!this.staged.has(stageId)) {
+      if (!this.staged.has(stageId) || !this.keys.has(stageId)) {
         // 有一份没备齐就整批不发。**不发一半。**
         throw createPrologueError(
           "RESOURCE_BATCH_FAILED",
@@ -343,25 +346,33 @@ export class NodeIntake {
       );
     }
     for (const stageId of input.stageIds) {
+      this.published.set(stageId, this.staged.get(stageId));
       this.staged.delete(stageId);
-      this.published.add(stageId);
     }
   }
 
-  async discard(input: { readonly stageIds: readonly string[] }): Promise<void> {
-    // 丢弃也走同一条销毁路径：**先废密钥**，孤儿不能留下一份还能解的密文。
+  async discard(input: { readonly stageIds: readonly string[]; readonly sources?: readonly ExactRef<"intake-source">[] }): Promise<void> {
+    const abandoned = input.sources && new Set(input.sources
+      .filter(source => source.kind === "intake-source" && source.revision === 1).map(source => source.id));
+    if (abandoned) for (const id of abandoned) this.sources.delete(id);
     for (const stageId of input.stageIds) {
+      if (abandoned && !abandoned.has(this.staged.get(stageId) ?? "")) continue;
       this.destroy_one(stageId);
     }
   }
 
   async destroy(input: {
     readonly stageIds: readonly string[];
+    readonly sources?: readonly ExactRef<"intake-source">[];
   }): Promise<{ readonly destroyed: readonly string[] }> {
+    const destroyed: string[] = [];
     for (const stageId of input.stageIds) {
+      const owner = this.published.get(stageId) ?? this.staged.get(stageId);
+      if (input.sources && !input.sources.some(ref => ref.kind === "intake-source" && ref.revision === 1 && ref.id === owner)) continue;
       this.destroy_one(stageId);
+      destroyed.push(stageId);
     }
-    return { destroyed: [...input.stageIds] };
+    return { destroyed };
   }
 
   async read(input: {
@@ -449,8 +460,8 @@ export class NodeIntake {
       );
     }
     const hash = createHash("sha256");
-    const key = randomBytes(32);
     const target = this.file("published", input.stageId);
+    const key = randomBytes(32);
     const temp = `${target}.partial`;
     let sink: number | undefined;
     const closeSink = (): void => {
@@ -479,7 +490,7 @@ export class NodeIntake {
         const plain = Buffer.from(input.bytes.subarray(written, end));
         hash.update(plain);
         const sealed = this.seal(key, plain);
-        writeSync(sink, sealed, 0, sealed.byteLength);
+        writeChunk(sink, sealed);
         written = end;
       }
       fsyncSync(sink);
@@ -506,7 +517,7 @@ export class NodeIntake {
       );
     }
     this.keys.set(input.stageId, key);
-    this.published.add(input.stageId);
+    this.published.set(input.stageId, undefined);
     return { byteLength: input.bytes.byteLength, digest: hash.digest("hex"), mediaType };
   }
 }

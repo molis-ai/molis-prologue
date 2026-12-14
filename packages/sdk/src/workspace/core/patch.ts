@@ -15,16 +15,20 @@ export interface ObservationLog {
   seen(path: string): string | undefined;
 }
 
+class FileObservations implements ObservationLog {
+  readonly #seen = new Map<string, string>();
+  note = (path: string, digest: string): void => { this.#seen.set(normalize(path), digest); };
+  seen = (path: string): string | undefined => this.#seen.get(normalize(path));
+  get empty(): boolean { return this.#seen.size === 0; }
+}
+
 export function createObservationLog(): ObservationLog {
-  const seen = new Map<string, string>();
-  return {
-    note(path, digest): void {
-      seen.set(normalize(path), digest);
-    },
-    seen(path): string | undefined {
-      return seen.get(normalize(path));
-    },
-  };
+  return new FileObservations();
+}
+
+/** Inspect only the presence of observations, never disclose paths or digests to an admitting caller. */
+export function unobserved(log: ObservationLog): boolean {
+  return log instanceof FileObservations && log.empty;
 }
 
 function normalize(path: string): string {
@@ -43,17 +47,11 @@ export interface Hunk {
 }
 
 /** 一块前后各带几行上下文。 */
-export const HUNK_CONTEXT = 3;
-/** 一次预览最多几块。**有界**——一份改了两百处的预览没人看得完。 */
-export const MAX_HUNKS = 50;
-/** 一块最多几行。 */
-export const MAX_HUNK_LINES = 200;
+const HUNK_CONTEXT = 3;
 
 export interface UnifiedDiff {
   readonly path: string;
   readonly hunks: readonly Hunk[];
-  /** 因为超界而没列出来的块数。**说出来**，不是悄悄截断。 */
-  readonly omittedHunks: number;
   /** 渲染成文本的统一 diff，给人看。 */
   readonly text: string;
 }
@@ -71,10 +69,17 @@ export function unifiedDiff(input: {
 }): UnifiedDiff {
   const a = input.before === "" ? [] : input.before.split("\n");
   const b = input.after === "" ? [] : input.after.split("\n");
-  const ops = diffLines(a, b);
+  // Peel identical edges first. Inserting a line in a large file should not turn
+  // all subsequent lines into edits. Leave the surrounding context in the diff.
+  const common = Math.min(a.length, b.length);
+  let head = 0, tail = 0;
+  while (head < common && a[head] === b[head]) head++;
+  while (tail < common - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  const offset = Math.max(0, head - HUNK_CONTEXT);
+  const skipTail = Math.max(0, tail - HUNK_CONTEXT);
+  const ops = diffLines(a.slice(offset, a.length - skipTail), b.slice(offset, b.length - skipTail));
 
   const hunks: Hunk[] = [];
-  let omitted = 0;
   let at = 0;
   while (at < ops.length) {
     if (ops[at]?.kind === "same") {
@@ -106,21 +111,20 @@ export function unifiedDiff(input: {
     const slice = ops.slice(from, to - tail);
     at = to - tail;
 
-    if (hunks.length >= MAX_HUNKS) {
-      omitted += 1;
-      continue;
-    }
-    const fromLine = slice[0]?.fromLine ?? 1;
-    const toLine = slice[0]?.toLine ?? 1;
-    const lines = slice
-      .slice(0, MAX_HUNK_LINES)
-      .map((op) => (op.kind === "same" ? ` ${op.text}` : op.kind === "del" ? `-${op.text}` : `+${op.text}`));
+    const fromLine = offset + slice[0]!.fromLine;
+    const toLine = offset + slice[0]!.toLine;
+    let fromCount = 0, toCount = 0;
+    const lines = slice.map(op => {
+      if (op.kind !== "add") fromCount++;
+      if (op.kind !== "del") toCount++;
+      return (op.kind === "same" ? " " : op.kind === "del" ? "-" : "+") + op.text;
+    });
     hunks.push(
       Object.freeze({
         fromLine,
-        fromCount: slice.filter((op) => op.kind !== "add").length,
+        fromCount,
         toLine,
-        toCount: slice.filter((op) => op.kind !== "del").length,
+        toCount,
         lines: Object.freeze(lines),
       }),
     );
@@ -135,8 +139,7 @@ export function unifiedDiff(input: {
   return Object.freeze({
     path: input.path,
     hunks: Object.freeze(hunks),
-    omittedHunks: omitted,
-    text: omitted > 0 ? `${text}\n… ${omitted} more hunk(s) not shown` : text,
+    text,
   });
 }
 
@@ -153,27 +156,22 @@ interface Op {
  * 用 LCS 而不是逐行按下标比：插一行会让后面每一行都被算成「改过」，
  * 而实际上只改了一行——那种 diff 人看了会以为整个文件都被重写了。
  *
- * **行数有上界**：LCS 是 O(n·m)，一份十万行的文件会把它变成一次
- * 一百亿步的循环。超了就退回逐行比，并且说清楚。
+ * Only the matching algorithm has a memory threshold. Keep the previous 4000²
+ * work area in a flat 16-bit table (the LCS cannot exceed the shorter side).
+ * Beyond it, linear comparison still includes every addition and deletion.
  */
-const MAX_LCS_LINES = 4000;
-
+const LCS_CELLS = 4000 * 4000;
 function diffLines(a: readonly string[], b: readonly string[]): readonly Op[] {
-  if (a.length > MAX_LCS_LINES || b.length > MAX_LCS_LINES) {
-    return cheapDiff(a, b);
-  }
-  // table[i][j] = a[i..] 和 b[j..] 的最长公共子序列长度。
-  const table: number[][] = Array.from({ length: a.length + 1 }, () =>
-    new Array<number>(b.length + 1).fill(0),
-  );
-  for (let i = a.length - 1; i >= 0; i -= 1) {
-    for (let j = b.length - 1; j >= 0; j -= 1) {
-      const row = table[i] as number[];
-      const next = table[i + 1] as number[];
-      row[j] =
-        a[i] === b[j]
-          ? (next[j + 1] as number) + 1
-          : Math.max(next[j] as number, row[j + 1] as number);
+  const stride = b.length + 1;
+  const cells = (a.length + 1) * stride;
+  if (!a.length || !b.length || cells > LCS_CELLS) return cheapDiff(a, b);
+  const table = new Uint16Array(cells);
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      const index = i * stride + j;
+      table[index] = a[i] === b[j]
+        ? table[index + stride + 1]! + 1
+        : Math.max(table[index + stride]!, table[index + 1]!);
     }
   }
   const ops: Op[] = [];
@@ -186,8 +184,8 @@ function diffLines(a: readonly string[], b: readonly string[]): readonly Op[] {
       j += 1;
       continue;
     }
-    const down = (table[i + 1] as number[])[j] as number;
-    const right = (table[i] as number[])[j + 1] as number;
+    const down = table[(i + 1) * stride + j]!;
+    const right = table[i * stride + j + 1]!;
     if (down >= right) {
       ops.push({ kind: "del", text: a[i] as string, fromLine: i + 1, toLine: j + 1 });
       i += 1;

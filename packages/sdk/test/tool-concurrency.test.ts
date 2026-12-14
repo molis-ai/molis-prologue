@@ -135,10 +135,21 @@ describe("Agent 循环：读抛 EFFECT_RECONCILE_REQUIRED 不停跑（R4-06，�
 
 describe("Agent 循环：只读且幂等的调用同时飞，结果按原序交回", () => {
   it("乱序完成仍按模型给的顺序发事件、写历史；四条同飞，标同一个并发段", async () => {
-    const t = tracker({ "a.ts": 40, "b.ts": 30, "c.ts": 20, "d.ts": 5 });
+    // Wait for all four runners, then release their actual results in reverse order.
+    const paths = ["a.ts", "b.ts", "c.ts", "d.ts"];
+    const gates = paths.map(() => Promise.withResolvers<void>());
+    let arrivals = 0;
+    const t = tracker({}, path => {
+      if (++arrivals === paths.length) gates.at(-1)!.resolve();
+      return gates[paths.indexOf(path)]!.promise;
+    });
     const f = await agent({
       turns: [batch([read("c1", "a.ts"), read("c2", "b.ts"), read("c3", "c.ts"), read("c4", "d.ts")]), says("done")],
-      runTool: t.runner,
+      runTool: async call => {
+        const value = await t.runner(call);
+        gates[paths.indexOf(String(call.args.path)) - 1]?.resolve();
+        return value;
+      },
     });
     expect(f.terminal.type).toBe("completed");
     expect(t.peak.value).toBe(4);
@@ -197,7 +208,8 @@ describe("Agent 循环：只读且幂等的调用同时飞，结果按原序交�
     ]);
     const call = (id: string, name: string, path: string, extra: Record<string, unknown> = {}) =>
       ({ type: "tool-call", call: { id, name, input: { path, ...extra } } });
-    const result = (callId: string, name: string, text: string) => ({ type: "tool-result", callId, name, text, outcome: "returned" });
+    const result = (callId: string, name: string, text: string) => ({ type: "tool-result", callId, name, text,
+      outcome: "returned", ...(name === "read" && { rereadable: true }) });
     const expected = [
       call("c1", "read", "a.ts"), call("c2", "read", "b.ts"), call("w1", "write", "c.ts", { text: "changed\n" }), call("c3", "read", "d.ts"),
       result("c1", "read", "content of a.ts"), result("c2", "read", "content of b.ts"),

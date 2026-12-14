@@ -1,5 +1,6 @@
+import { effectOwner, openForInspection, resourceOwner } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
-import { createRuntime, type ToolRegistration } from "../src/index.js";
+import { type ToolRegistration } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { createToolInvoker } from "../src/tool/core/index.js";
 
@@ -12,7 +13,7 @@ const BASE: ToolRegistration = {
 };
 
 async function ready(idempotent?: boolean) {
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: { appId: "prologue.harness", appVersion: "0.1.0" },
     host: createMemoryHost(),
     preset: "local-agent",
@@ -86,7 +87,7 @@ describe("幂等回放", () => {
   });
 
   it("一次 Run 里没给钥匙就按这次工具调用的编号认：同一次调用重来回原回执，另一次调用照跑", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
       host: createMemoryHost(),
       preset: "local-agent",
@@ -98,8 +99,8 @@ describe("幂等回放", () => {
     let n = 0;
     const invoker = createToolInvoker({
       catalog: runtime.tools.freeze(),
-      effects: runtime.effects,
-      resources: runtime.resources,
+      effects: effectOwner(runtime),
+      resources: resourceOwner(runtime),
       allowed: [],
       observation: { maxLines: 50, maxBytes: 2_000 },
       newNonce: () => `n-${(n += 1)}`,
@@ -125,7 +126,7 @@ describe("幂等回放", () => {
   });
 
   it("非幂等：派出之前的结局（被拒）不记成回执——同一把钥匙再来是重新问副作用链，不是回放一个缓存的失败", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
       host: createMemoryHost(),
       preset: "local-agent",
@@ -164,7 +165,7 @@ describe("幂等回放", () => {
   });
 
   it("`idempotent: true`：派出之前被拒不记成回执——同参数再来回到副作用链上，不回放一条缓存的失败", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
       host: createMemoryHost(),
       preset: "local-agent",
@@ -188,7 +189,7 @@ describe("幂等回放", () => {
   });
 
   it("失败也是终态，也回原回执——不重跑", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
       host: createMemoryHost(),
       preset: "local-agent",
@@ -217,4 +218,25 @@ describe("幂等回放", () => {
     expect(replayed.text).toContain("blew up");
     expect(ran).toBe(1);
   });
+});
+
+it("reports capacity separately and remembers a returned write even when the pool is full", async () => {
+  const runtime = await openForInspection({ app: { appId: "prologue.pool", appVersion: "1.0.0" }, host: createMemoryHost(),
+    preset: "local-agent", posture: { sandbox: "workspace-write" },
+    config: { resource: { publish: { maxTotalBytes: 32 } }, tool: { observation: { maxBytes: 12 } } },
+    rules: [{ source: "user", effect: "allow", match: { what: "tool" } }] });
+  try {
+    runtime.tools.register(BASE);
+    let writes = 0;
+    const invoker = runtime.createToolInvoker();
+    const now = await runtime.readClock();
+    const issue = () => invoker.invoke({ request: { name: "t", args: {}, idempotencyKey: "only-write" },
+      now, recheck: () => true, run: async () => { writes++; return "ok" + "x".repeat(128) + "end"; } });
+    const first = await issue();
+    expect(first).toMatchObject({ storageError: "RESOURCE_CAPACITY_FULL", truncated: true, resourceRef: undefined });
+    expect(first.text).toContain("Do not repeat");
+    expect(first.text).toContain("end");
+    expect(await issue()).toEqual(first);
+    expect(writes).toBe(1);
+  } finally { await runtime.shutdown(); }
 });

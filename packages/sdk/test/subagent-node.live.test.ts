@@ -1,3 +1,4 @@
+import { sessionCommands } from "../src/session/core/index.js";
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, existsSync } from "node:fs";
@@ -32,7 +33,6 @@ import {
   readCall,
   says,
   terminalOf,
-  userHas,
   writeCall,
 } from "./support/subagent-workspaces.js";
 import { withoutObservations } from "./support/node-host.js";
@@ -42,6 +42,15 @@ import { withoutObservations } from "./support/node-host.js";
  * 未知写暂停、写回落盘、停放的问题与用户输入跨进程。
  * 每个顶层 describe 对应合并前的一个文件（或其真实 Host 那一半），名字即原文件名。
  */
+
+// A later user-role message can carry another run's completion note.
+// Select only the original instruction in these synthetic, single-task sessions.
+function initialTask(body: string): string {
+  const { messages } = JSON.parse(body) as { messages: { role: string; content: unknown }[] };
+  const task = messages.find(message => message.role === "user")?.content;
+  if (typeof task !== "string") throw new Error("Missing initial task");
+  return task;
+}
 
 describe("subagent-recovery", () => {
   const APP = { appId: "prologue.subagent-recovery.live", appVersion: "0.1.0" };
@@ -228,30 +237,6 @@ describe("subagent-recovery", () => {
     }, 30_000);
   });
 
-  function userHas(body: string, token: string): boolean {
-    try {
-      const parsed = JSON.parse(body) as { readonly messages?: unknown };
-      if (!Array.isArray(parsed.messages)) {
-        return false;
-      }
-      for (const message of parsed.messages) {
-        if (typeof message !== "object" || message === null) {
-          continue;
-        }
-        if ((message as { role?: unknown }).role !== "user") {
-          continue;
-        }
-        const content = (message as { content?: unknown }).content;
-        if (typeof content === "string" && content.includes(token)) {
-          return true;
-        }
-      }
-      return false;
-    } catch {
-      return false;
-    }
-  }
-
   function mixNodeAndScript(input: {
     readonly storageRoot: string;
     readonly turns: readonly { readonly frames: readonly string[] }[];
@@ -308,10 +293,11 @@ describe("subagent-recovery", () => {
     const innerPrepare = memory.prepareModelNetwork.bind(memory);
     host.prepareModelNetwork = async (request) => {
       const body = new TextDecoder().decode(request.body);
-      if (userHas(body, "fail-first-child")) {
+      const task = initialTask(body);
+      if (task === "fail-first-child") {
         childPrepares.failFirst += 1;
       }
-      if (userHas(body, "child-output-marker") || userHas(body, "fresh-after-fail")) {
+      if (task === "child-output-marker" || task === "fresh-after-fail") {
         childPrepares.count += 1;
       }
       return innerPrepare(request);
@@ -375,26 +361,17 @@ describe("subagent-recovery", () => {
     const innerPrepare = memory.prepareModelNetwork.bind(memory);
     host.prepareModelNetwork = async (request) => {
       const body = new TextDecoder().decode(request.body);
-      const owners = [...queues.keys()];
-      const ranked = [...owners].sort((left, right) => right.length - left.length);
-      let owner = ranked.find((one) => userHas(body, one));
-      if (owner === undefined) {
-        owner = ranked.find((one) => one.startsWith("parent-") || one === "parent") ?? owners[0] ?? "parent";
-      }
+      const owner = initialTask(body);
       const prepared = await innerPrepare(request);
       handleOwner.set(prepared.id, owner);
       return prepared;
     };
     host.executeModelNetwork = async (request) => {
-      const owner = handleOwner.get(request.handle.id) ?? "parent";
+      const owner = handleOwner.get(request.handle.id)!;
       executes.set(owner, (executes.get(owner) ?? 0) + 1);
-      const queue = queues.get(owner);
-      const turn = queue?.shift();
-      const frames = turn?.frames ?? [
-        'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":""}}\n',
-        'data: {"type":"message_stop"}\n',
-      ];
-      for (const frame of frames) {
+      const turn = queues.get(owner)?.shift();
+      if (!turn) throw new Error("No scripted reply for this task");
+      for (const frame of turn.frames) {
         request.onFrame(frame);
       }
       return "completed";
@@ -684,16 +661,12 @@ describe("subagent-recovery", () => {
           },
           agent: { idempotencyKey: "healthy-follow-up", mode: "build" },
         });
-        const followTerminal = await new Promise<ModelEvent>((resolve) => {
-          follow.run.subscribe((event) => {
-            if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
-              resolve(event);
-            }
-          });
-        });
-        expect(followTerminal.type).toBe("completed");
+        const { events } = await terminalOf(follow.run);
+        expect(events.at(-1)?.type).toBe("completed");
+        expect(events).toContainEqual(expect.objectContaining({ type: "text-delta", text: "follow-up-parent-done" }));
         expect(mixed.executes.get("cancelled-child-must-not-run") ?? 0).toBe(0);
-        expect(mixed.executes.get("healthy-follow-up-child") ?? 0).toBeGreaterThan(0);
+        expect(mixed.executes.get("healthy-follow-up-child")).toBe(1);
+        expect(mixed.executes.get("follow-up-task")).toBe(2);
         expect(
           runtime.subagents.list().some((one) => one.key.includes("healthy") && one.state === "completed"),
         ).toBe(true);
@@ -720,13 +693,10 @@ describe("subagent-workspaces", () => {
   function mixNodeModel(input: {
     readonly storageRoot: string;
     readonly scripts: Readonly<Record<string, readonly { readonly frames: readonly string[] }[]>>;
-    readonly holdOnStarted?: boolean;
     readonly failFirstSubagent?: boolean;
   }): {
     readonly host: ReturnType<typeof createNodeHost>;
     readonly prepares: Map<string, number>;
-    readonly held: Promise<void>;
-    readonly release: () => void;
   } {
     const actual = createNodeHost({ storageRoot: input.storageRoot });
     const memory = createMemoryHost({
@@ -738,14 +708,6 @@ describe("subagent-workspaces", () => {
     );
     const handleOwner = new Map<string, string>();
     const prepares = new Map<string, number>();
-    let notifyHeld: () => void = () => undefined;
-    const held = new Promise<void>((resolve) => {
-      notifyHeld = resolve;
-    });
-    let releaseHeld: () => void = () => undefined;
-    const gate = new Promise<void>((resolve) => {
-      releaseHeld = resolve;
-    });
     let firstSubagent = true;
     const originalCommit = actual.storage.commit.bind(actual.storage);
     actual.storage.commit = async (request) => {
@@ -773,36 +735,22 @@ describe("subagent-workspaces", () => {
     const innerPrepare = memory.prepareModelNetwork.bind(memory);
     host.prepareModelNetwork = async (request) => {
       const body = new TextDecoder().decode(request.body);
-      const owners = [...queues.keys()];
-      const ranked = [...owners].sort((left, right) => right.length - left.length);
-      let owner = ranked.find((one) => userHas(body, one));
-      if (owner === undefined) {
-        owner = ranked.find((one) => body.includes(one)) ?? "parent";
-      }
+      const owner = initialTask(body);
       prepares.set(owner, (prepares.get(owner) ?? 0) + 1);
       const prepared = await innerPrepare(request);
       handleOwner.set(prepared.id, owner);
       return prepared;
     };
     host.executeModelNetwork = async (request) => {
-      const owner = handleOwner.get(request.handle.id) ?? "parent";
-      const queue = queues.get(owner);
-      const turn = queue?.shift();
-      const frames = turn?.frames ?? [
-        'data: {"type":"content_block_delta","delta":{"type":"text_delta","text":""}}\n',
-        'data: {"type":"message_stop"}\n',
-      ];
-      for (const frame of frames) {
+      const owner = handleOwner.get(request.handle.id)!;
+      const turn = queues.get(owner)?.shift();
+      if (!turn) throw new Error("No scripted reply for this task");
+      for (const frame of turn.frames) {
         request.onFrame(frame);
       }
       return "completed";
     };
-    void held;
-    void gate;
-    if (input.holdOnStarted === true) {
-      return { host, prepares, held, release: () => releaseHeld() };
-    }
-    return { host, prepares, held, release: () => releaseHeld() };
+    return { host, prepares };
   }
 
   describe("真实 Node Host 上的两个子根、占用和恢复", () => {
@@ -895,11 +843,7 @@ describe("subagent-workspaces", () => {
               run.subscribe((event) => {
                 if (event.type === "awaiting-approval") {
                   void runtime.readClock().then((now) =>
-                    runtime.effects.pendings.answer(
-                      event.pendingRef,
-                      { kind: "effect-approval", answer: "allow" },
-                      now,
-                    ),
+                    runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: "allow" }),
                   );
                 }
               });
@@ -1055,11 +999,7 @@ describe("subagent-workspaces", () => {
                 if (event.type === "awaiting-approval") {
                   writeApprovals += 1;
                   void runtime.readClock().then((now) =>
-                    runtime.effects.pendings.answer(
-                      event.pendingRef,
-                      { kind: "effect-approval", answer: "allow" },
-                      now,
-                    ),
+                    runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: "allow" }),
                   );
                 }
               });
@@ -1267,9 +1207,10 @@ describe("subagent-workspaces", () => {
               idempotencyKey: "ok-second",
               workspace: "writer-a",
             }),
-            says("fresh-after-fail"),
             says("parent-finished"),
           ],
+          "cancel-on-start": [dispatch({ instruction: "blocked-child", tools: [], idempotencyKey: "blocked", workspace: "writer-a" })],
+          "blocked-child": [says("unexpected dispatch")],
           "fail-first-child": [says("fail-first-child")],
           "fresh-after-fail": [says("fresh-after-fail")],
         },
@@ -1309,9 +1250,37 @@ describe("subagent-workspaces", () => {
         expect(events.at(-1)?.type).toBe("completed");
         expect(toolResults.some((one) => one.includes("STORAGE_UNAVAILABLE"))).toBe(true);
         expect(mixed.prepares.get("fail-first-child") ?? 0).toBe(0);
-        expect(mixed.prepares.get("fresh-after-fail") ?? 0).toBeGreaterThan(0);
+        expect(events).toContainEqual(expect.objectContaining({ type: "text-delta", text: "parent-finished" }));
+        expect(mixed.prepares.get("fresh-after-fail")).toBe(1);
+        expect(mixed.prepares.get("parent-task")).toBe(3);
         expect(runtime.subagents.list()).toHaveLength(1);
         expect(runtime.subagents.list()[0]?.key).toContain("ok-second");
+
+        const entering = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const next = await runtime.startAgentRun({
+          ...(await bound(runtime)), rootRef: parent.ref,
+          start: {
+            protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages",
+            model: "primary", credentialRef: cred.ref,
+            messages: [{ role: "user", text: "cancel-on-start" }],
+          },
+          agent: { idempotencyKey: "parent-cancel-on-start", mode: "build" },
+          subagents: {
+            requireWorkspace: true, workspaces: [{ id: "writer-a", rootRef: writerA.ref }],
+            onStarted: async () => { entering.resolve(); await release.promise; },
+          },
+        });
+        const ending = terminalOf(next.run);
+        try {
+          await entering.promise;
+          expect(mixed.prepares.has("blocked-child")).toBe(false);
+          await next.run.cancel();
+          expect((await ending).events.at(-1)?.type).toBe("cancelled");
+        } finally { release.resolve(); }
+        await new Promise(resolve => setImmediate(resolve));
+        expect(mixed.prepares.has("blocked-child")).toBe(false);
+        expect(runtime.subagents.list().find(child => child.key.includes("blocked"))?.state).toBe("cancelled");
       } finally {
         await runtime.shutdown();
       }
@@ -1535,7 +1504,7 @@ describe("subagent-workspaces", () => {
                 if (event.type === "tool-result") childResults.push(event.text);
                 if (event.type === "awaiting-approval") {
                   void runtime.readClock().then((now) =>
-                    runtime.effects.pendings.answer(event.pendingRef, { kind: "effect-approval", answer: "allow" }, now),
+                    runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: "allow" }),
                   );
                 }
               });
@@ -1613,7 +1582,7 @@ describe("subagent-uncertain-effects", () => {
   const sayFrames = (text: string) => [`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: text } }] })}\n`, "data: [DONE]\n"];
   const script = (name: string) => `import { appendFileSync } from "node:fs";\nappendFileSync("ran.log", "${name}\\n");\n`;
 
-  it("child's command outcome unknown → parent's write paused → person confirms it happened → parent writes again in the same Run, command not re-run", async () => {
+  it.each([false, true])("child's command outcome unknown → parent's write paused → person confirms it happened → parent writes again in the same Run, command not re-run (report interrupted %s)", async lost => {
     const home = mkdtempSync(join(tmpdir(), "paused-tree-live-"));
     const project = join(home, "project");
     mkdirSync(project);
@@ -1660,6 +1629,11 @@ describe("subagent-uncertain-effects", () => {
         return receipt;
       },
     };
+    const commit = host.storage.commit.bind(host.storage);
+    if (lost) host.storage.commit = async row => {
+      if (row.kind.endsWith("~envelopes")) throw new Error("report not saved");
+      return commit(row);
+    };
     const runtime = await createRuntime({ app: { appId: "paused-tree-live", appVersion: "1.0.0" }, host, preset: "local-agent",
       network: { model: true }, posture: { sandbox: "workspace-write" }, rules: [
         { source: "user", effect: "allow", match: { what: "command" } },
@@ -1680,6 +1654,10 @@ describe("subagent-uncertain-effects", () => {
       expect(resultOf("parent-write")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
       const ran = () => (existsSync(join(project, "ran.log")) ? readFileSync(join(project, "ran.log"), "utf8").trim().split("\n") : []);
       expect(ran()).toEqual(["a"]);
+      if (lost) {
+        await vi.waitFor(() => expect(runtime.ledgerFailures.some(one => one.kind === "subagent-writeback-failed")).toBe(true));
+        expect(runtime.subagents.list()[0]?.state).toBe("reconcile-required");
+      }
       const unknown = runtime.effects.openEffects()[0]!;
       expect(events.find((event) => event.type === "effect-unknown")).toMatchObject({ effectRef: unknown.ref, rootSession: { id: session.ref.id } });
       expect(await runtime.effects.reconcile(unknown.ref, { kind: "person-confirmed-happened", why: "the person saw it" }))
@@ -1691,6 +1669,23 @@ describe("subagent-uncertain-effects", () => {
       expect(resultOf("parent-after")).toMatchObject({ outcome: "returned" });
       // a.mjs ran once and was not run again; the paused parent.mjs never ran.
       expect(ran()).toEqual(["a", "after"]);
+      if (lost) {
+        const child = runtime.subagents.list()[0]!;
+        expect(runtime.delivery.list({ to: session.ref })).toHaveLength(0);
+        await runtime.shutdown();
+        const reopened = await createRuntime({ app: { appId: "paused-tree-live", appVersion: "1.0.0" },
+          host: createNodeHost({ storageRoot: join(home, "store") }), preset: "local-agent" });
+        try {
+          expect(reopened.subagents.get(child.ref)?.state).toBe(child.state);
+          expect(child.state).not.toBe("reconcile-required");
+          const reports = reopened.delivery.list({ to: session.ref }).filter(one =>
+            one.attachments.some(ref => ref.kind === "subagent-result" && ref.id === child.run.id));
+          expect(reports).toHaveLength(1);
+          expect(reports[0]?.body).toContain("reconcile-required: a write");
+          expect(reopened.effects.openEffects()).toHaveLength(0);
+          expect(ran()).toEqual(["a", "after"]);
+        } finally { await reopened.shutdown(); }
+      }
     } finally {
       await runtime.shutdown();
       rmSync(home, { recursive: true, force: true });
@@ -1829,17 +1824,17 @@ describe("subagent-writeback", () => {
     it.each([false, true])("并发开跑只消费一次注入（跨 Runtime：%s）", async (across) => {
       const { host, bodies } = scriptedNodeHost(temp("wb-consume-"), { parent: [says("one"), says("two")], child: [], woken: [] });
       const { runtime, session, start } = await boot(host);
-      await session.acceptInjected({ envelope: mintRef("envelope", "once"), from: session.ref, text: "ONCE_REPORT" });
+      await sessionCommands(session).acceptInjected({ envelope: mintRef("envelope", "once"), from: session.ref, text: "ONCE_REPORT" });
       const other = across ? await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true } }) : runtime;
       if (across) runtimes.push(other);
       const secondSession = across ? await other.sessions.open(session.ref) : session;
       if (secondSession === undefined) throw new Error("persisted Session must reopen");
       const reached = deferred();
       const release = deferred();
-      const originalCommit = host.storage.commit.bind(host.storage);
+      const originalCommit = host.storage.commitBatch.bind(host.storage);
       let first = true;
-      host.storage.commit = async (input) => {
-        if (first && input.metadata.state === "prepared") {
+      host.storage.commitBatch = async (input) => {
+        if (first && input.some(one => one.metadata.state === "prepared")) {
           first = false;
           reached.resolve();
           await release.promise;
@@ -1859,7 +1854,7 @@ describe("subagent-writeback", () => {
         else expect(result.reason).toMatchObject({ code: across ? "STORAGE_CONFLICT" : "SESSION_RUN_ACTIVE" });
       }
       expect(bodies.filter((one) => one.body.includes("ONCE_REPORT"))).toHaveLength(1);
-      expect(await session.pendingInjections()).toEqual([]);
+      expect(await sessionCommands(session).pendingInjections()).toEqual([]);
       expect((await runtime.sessions.inspectRecovery(session.ref)).runs).toEqual([]);
     });
 
@@ -1930,9 +1925,10 @@ describe("subagent-writeback", () => {
       expect((await terminal(run)).type).toBe("completed");
       parentDone.resolve();
       await waitUntil(() => child !== undefined && runtime.subagents.get(child)?.state === "completed");
-      await waitUntil(() => runtime.ledgerFailures.length > 0 || false, 300).catch(() => undefined);
+      await waitUntil(() => runtime.ledgerFailures.length > 0 || runtime.delivery.list({ to: session.ref })
+        .some(one => one.kind === "inject" && one.from.id === session.ref.id && one.state === "completed"));
       expect(runtime.ledgerFailures).toEqual([]);
-      const injected = await session.pendingInjections();
+      const injected = await sessionCommands(session).pendingInjections();
       // The report once, and the wait's word after it: the step waited on its background child (结果回流).
       expect(injected).toHaveLength(2);
       expect(injected[0]?.text).toContain("subagent completed: CHILD finished later");
@@ -1945,7 +1941,7 @@ describe("subagent-writeback", () => {
       runtimes.push(again);
       const back = await again.sessions.open(session.ref);
       expect(back).toBeDefined();
-      const still = await back!.pendingInjections();
+      const still = await sessionCommands(back!).pendingInjections();
       expect(still).toHaveLength(2);
       expect(still[0]?.text).toContain(`resume: subagent ${child?.id}`);
     }, 40_000);
@@ -1961,10 +1957,10 @@ describe("subagent-writeback", () => {
       const from = session.ref;
       await Promise.all(
         ["e1", "e2", "e3", "e4"].map((id) =>
-          session.acceptInjected({ envelope: { kind: "envelope", id, revision: 0 } as ExactRef<"envelope">, from, text: `letter ${id}` }),
+          sessionCommands(session).acceptInjected({ envelope: { kind: "envelope", id, revision: 0 } as ExactRef<"envelope">, from, text: `letter ${id}` }),
         ),
       );
-      const held = await session.pendingInjections();
+      const held = await sessionCommands(session).pendingInjections();
       expect(held.map((one) => one.envelope.id).sort()).toEqual(["e1", "e2", "e3", "e4"]);
     }, 20_000);
 
@@ -1990,10 +1986,14 @@ describe("subagent-writeback", () => {
       };
       childGate.resolve();
       await waitUntil(() => runtime.ledgerFailures.some((one) => one.kind === "subagent-writeback-failed"));
-      const envelope = runtime.delivery.list({ to: session.ref }).find((one) => one.kind === "inject")!;
+      const injections = () => runtime.delivery.list({ to: session.ref }).filter(one => one.kind === "inject");
+      const envelope = injections().find(one => one.from.id !== session.ref.id)!;
       expect(envelope.state).toBe("accepted");
+      // The failed report and the wait notification have separate commits.
+      await waitUntil(() => injections().some(one => one.from.id === session.ref.id && one.state === "completed"));
+      expect(runtime.delivery.get(envelope.ref).state).toBe("accepted");
       // The report's write failed, so it is not held yet; only the wait's word (the step waited on its child) is.
-      expect((await session.pendingInjections()).map((one) => one.text.includes("the wait on your step is over"))).toEqual([true]);
+      expect((await sessionCommands(session).pendingInjections()).map((one) => one.text.includes("the wait on your step is over"))).toEqual([true]);
 
       const next = await runtime.startAgentRun({
         ...(await bound(runtime, session)), rootRef,
@@ -2003,24 +2003,24 @@ describe("subagent-writeback", () => {
       expect((await terminal(next.run)).type).toBe("completed");
       expect(bodies.find((one) => one.who === "woken")?.body).toContain("CHILD recovered report");
       expect(runtime.delivery.get(envelope.ref).state).toBe("completed");
-      expect(await session.pendingInjections()).toEqual([]);
+      expect(await sessionCommands(session).pendingInjections()).toEqual([]);
       const receipt = await runtime.acceptInjection({ envelope: envelope.ref, accepted: true });
       expect(receipt?.envelope).toEqual(envelope.ref);
-      expect(await session.pendingInjections()).toEqual([]);
+      expect(await sessionCommands(session).pendingInjections()).toEqual([]);
       await runtime.shutdown();
       runtimes.pop();
       const reopened = await createRuntime({ app: APP, host: createNodeHost({ storageRoot }), preset: "local-agent" });
       runtimes.push(reopened);
       expect(await reopened.acceptInjection({ envelope: envelope.ref, accepted: true })).toEqual(receipt);
-      expect(await (await reopened.sessions.open(session.ref))!.pendingInjections()).toEqual([]);
+      expect(await sessionCommands((await reopened.sessions.open(session.ref))!).pendingInjections()).toEqual([]);
     }, 20_000);
 
     it("公开接受失败可原信补交；不合法的开始输入不消费注入", async () => {
       const { host } = scriptedNodeHost(temp("wb-direct-"), { parent: [], child: [], woken: [] });
       const { runtime, session, start } = await boot(host);
       const from = await runtime.sessions.create();
-      const envelope = runtime.delivery.send({ to: session.ref, from: from.ref, kind: "inject", body: "keep this report", idempotencyKey: "direct-recovery" }, Date.now());
-      runtime.delivery.markDelivered(envelope.ref, Date.now());
+      const envelope = await runtime.delivery.post({ to: session.ref, from: from.ref, kind: "inject", body: "keep this report", idempotencyKey: "direct-recovery" });
+      await runtime.delivery.acknowledge({ envelope: envelope.ref, recipient: session.ref, action: "deliver" });
       const commit = host.storage.commit.bind(host.storage);
       let fail = true;
       host.storage.commit = async (input) => {
@@ -2035,7 +2035,7 @@ describe("subagent-writeback", () => {
       await runtime.acceptInjection({ envelope: envelope.ref, accepted: true });
       expect(runtime.delivery.get(envelope.ref).state).toBe("completed");
       await expect(session.startRun({ ...start, protocol: "missing" })).rejects.toBeDefined();
-      expect((await session.pendingInjections()).map((one) => one.text)).toEqual(["keep this report"]);
+      expect((await sessionCommands(session).pendingInjections()).map((one) => one.text)).toEqual(["keep this report"]);
     });
   });
 });
@@ -2068,14 +2068,14 @@ describe("subagent-parked-answer", () => {
     const address = server.address(); if (!address || typeof address === "string") throw new Error("No loopback server");
     let fail: typeof failure | undefined, entered!: () => void, release!: () => void;
     let listGuard: ((root: string) => Promise<void>) | undefined;
-    let prepareGuardedWrite: (() => Promise<void>) | undefined;
+    let prepareGuardedWrite: ((inputs: Parameters<PrologueHost["storage"]["commitBatch"]>[0]) => Promise<void>) | undefined;
     const refreshing = new Promise<void>(resolve => { entered = resolve; }), held = new Promise<void>(resolve => { release = resolve; });
     const open = async () => {
       const host = withoutObservations(createNodeHost({ storageRoot: join(home, "store") }));
       const commitBatch = host.storage.commitBatch.bind(host.storage), commit = host.storage.commit.bind(host.storage), list = host.storage.list.bind(host.storage);
       const storage: PrologueHost["storage"] = new Proxy(host.storage, { get(target, name) {
         if (name === "commitGuarded") return async (inputs: Parameters<NonNullable<PrologueHost["storage"]["commitGuarded"]>>[0], check: () => void) => {
-          await prepareGuardedWrite?.();
+          await prepareGuardedWrite?.(inputs);
           return target.commitGuarded!(inputs, check);
         };
         if (name === "commit") return async (input: Parameters<typeof commit>[0]) => { if (fail === "park-write" && input.metadata?.parked) { fail = undefined; throw new Error("injected parked marker failure"); } return commit(input); };
@@ -2159,13 +2159,17 @@ describe("subagent-parked-answer", () => {
       await expect(runtime.subagents.continue({ ...resume, expected: { ...expected, parent: { ...expected.parent, run: { ...expected.parent.run, revision: 2 } } }, renewedRoot })).rejects.toMatchObject({ code: "SUBAGENT_NOT_FOUND" });
       const { expected: _expected, ...unbound } = resume;
       await expect(runtime.subagents.continue({ ...unbound, renewedRoot })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
+      const trusted = await runtime.workspace.authorize({ path: workspace, posture: "read-only", trusted: true });
+      await expect(runtime.subagents.continue({ ...resume, renewedRoot: { ...renewedRoot, current: trusted.ref } })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
+      const used = await runtime.workspace.authorize({ path: workspace, posture: "read-only" });
+      await runtime.workspace.reader(used.ref, runtime.workspace.ignoreFor(used.ref)).read({ path: "current.txt" });
+      await expect(runtime.subagents.continue({ ...resume, renewedRoot: { ...renewedRoot, current: used.ref } })).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
       const changed = await runtime.workspace.authorize({ path: workspace, posture: "read-only" });
       const probing = Promise.withResolvers<void>(), releaseProbe = Promise.withResolvers<void>();
       listGuard = async root => { if (root === changed.ref.id) { probing.resolve(); await releaseProbe.promise; } };
       const prepare = runtime.subagents.continue({ ...resume, renewedRoot: { ...renewedRoot, current: changed.ref } });
       try {
         await probing.promise;
-        runtime.workspace.setTrusted(changed.ref, false);
         await runtime.workspace.reader(changed.ref, runtime.workspace.ignoreFor(changed.ref)).read({ path: "current.txt" });
       } finally { releaseProbe.resolve(); listGuard = undefined; }
       await expect(prepare).rejects.toMatchObject({ code: "SUBAGENT_ESCALATION" });
@@ -2177,9 +2181,11 @@ describe("subagent-parked-answer", () => {
       const pendingRunsBefore = (await runtime.sessions.inspectRecovery(child.session)).runs;
       for (const hasCarry of [true, false]) {
         const atWrite = Promise.withResolvers<void>(), releaseWrite = Promise.withResolvers<void>();
-        let writes = 0, granted = true;
-        prepareGuardedWrite = async () => {
-          if (++writes === (hasCarry ? 2 : 1)) { atWrite.resolve(); await releaseWrite.promise; }
+        let granted = true;
+        prepareGuardedWrite = async inputs => {
+          if (!inputs.some(input => input.metadata.state === "prepared")) return;
+          expect(inputs.some(input => input.kind.endsWith("~inputs"))).toBe(hasCarry);
+          atWrite.resolve(); await releaseWrite.promise;
         };
         const request = hasCarry ? resume : { ...continuation, queued: "leave" as const, start: { ...continuation.start, messages: [{ role: "user" as const, text: "Continue explicitly." }] } };
         const refusal = expect(runtime.subagents.continue({ ...request, assertBeforeAccept: () => {
@@ -2195,7 +2201,7 @@ describe("subagent-parked-answer", () => {
         expect((await runtime.sessions.inspectRecovery(child.session)).runs).toEqual(pendingRunsBefore);
         expect(requests).toHaveLength(callsBefore);
       }
-      await expect(opened.startRun(continuation.start, undefined, { carry: resume.queued })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+      await expect(sessionCommands(opened).startRun(continuation.start, undefined, { carry: resume.queued })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
       await expect(runtime.subagents.continue({ ...resume, queued: ["foreign-input-id"] })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
       await expect(runtime.subagents.continue({ ...resume, queued: "carry" })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
       await expect(runtime.subagents.continue({ ...resume, queued: [] })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
@@ -2256,7 +2262,26 @@ describe("subagent-user-input", () => {
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     close.push(async () => { for (const response of responses) response.destroy(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); });
     const address = server.address(); if (!address || typeof address === "string") throw new Error("No loopback server");
-    const host = createNodeHost({ storageRoot: home });
+    const node = createNodeHost({ storageRoot: home });
+    let loseConfirmation = false, landed = 0;
+    const storage: PrologueHost["storage"] = new Proxy(node.storage, { get(target, name) {
+      if (name === "commitBatch") return async (batch: Parameters<PrologueHost["storage"]["commitBatch"]>[0]) => {
+        const written = await target.commitBatch(batch);
+        const input = batch.find(item => item.kind.endsWith("~subagents"));
+        if (loseConfirmation && input?.secureBody) {
+          const row = JSON.parse(new TextDecoder().decode(input.secureBody));
+          if (row.state === "running" && row.attempts?.length === 2) {
+            landed++;
+            loseConfirmation = false;
+            throw new Error("lost child registration confirmation after SQLite commit");
+          }
+        }
+        return written;
+      };
+      const value = Reflect.get(target, name, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    } });
+    const host = { ...node, storage };
     const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true, loopback: true },
       rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
     });
@@ -2310,17 +2335,20 @@ describe("subagent-user-input", () => {
       });
       next = result.run; return { child: child.ref, run: next.ref };
     };
+    loseConfirmation = rewrite;
     const original = await runtime.idempotent(command, attempt);
+    expect(landed).toBe(rewrite ? 1 : 0);
     expect(await runtime.idempotent(command, attempt)).toEqual({ ...original, replayed: true });
     await finished(next);
     const nextBody = requests.at(-1)!;
     expect(nextBody).toContain("MODEL_TITLE_MUST_STAY_USER");
     expect(nextBody).toContain("follow-up");
     expect(nextBody).not.toContain("Your task step reference");
-    await vi.waitFor(async () => expect((await parent.session.pendingInjections()).filter(one => one.text.includes(`run ${next.ref.id}`))).toHaveLength(1));
+    await vi.waitFor(async () => expect((await sessionCommands(parent.session).pendingInjections()).filter(one => one.text.includes(`run ${next.ref.id}`))).toHaveLength(1));
     await runtime.shutdown();
     const count = requests.length;
     const program = `
+    import { sessionCommands } from './packages/sdk/dist/session/core/index.js';
     import { createRuntime } from './packages/sdk/dist/index.js';
     import { createNodeHost } from './packages/sdk/dist/node.js';
     const input = JSON.parse(process.argv[1]);
@@ -2332,7 +2360,7 @@ describe("subagent-user-input", () => {
     const replay = await runtime.idempotent(input.command, async () => { throw new Error('duplicate callback'); });
     const child = runtime.subagents.get(input.child);
     const parent = await runtime.sessions.open(input.parent);
-    const injections = await parent.pendingInjections();
+    const injections = await sessionCommands(parent).pendingInjections();
     const parentRuns = await parent.terminalRuns();
     const readsCalls = calls;
     const summaries = runtime.delivery.list({to:parent.ref}).flatMap(envelope => envelope.attachments.filter(one => one.kind === 'subagent-result').map(one => ({run:one.id,summary:one.summary})));
@@ -2387,7 +2415,7 @@ describe("subagent-user-input", () => {
     for (let i = 0; i < 2; i++) {
       const runtime = await open(); close.push(() => runtime.shutdown());
       const parent = (await runtime.sessions.open(producer.parent))!;
-      expect((await parent.pendingInjections()).filter(one => one.text.includes(producer.receipt.inputId))).toHaveLength(1);
+      expect((await sessionCommands(parent).pendingInjections()).filter(one => one.text.includes(producer.receipt.inputId))).toHaveLength(1);
       expect(await parent.terminalRuns()).toHaveLength(1);
       // The paused child did not survive the exit and left no write with an unknown outcome: failed, not reconciliation (OM-O02).
       expect(runtime.subagents.get(producer.child.ref)?.state).toBe("failed");
@@ -2396,7 +2424,7 @@ describe("subagent-user-input", () => {
     expect(calls).toBe(0); expect(requests).toBe(2);
   }, 20_000);
 
-  it.each(["consume", "fail", "cancel", "during-start"])("SAI-07/10: twelve concurrent notices in the current parent Run: %s", async outcome => {
+  it.each(["consume", "fail", "cancel", "during-start", "lost-ack", "unconfirmed"])("SAI-07/10: twelve concurrent notices in the current parent Run: %s", async outcome => {
     const home = mkdtempSync(join(tmpdir(), "prologue-child-current-parent-"));
     close.push(() => rmSync(home, { recursive: true, force: true }));
     writeFileSync(join(home, "note.txt"), "ordinary tool result");
@@ -2441,7 +2469,7 @@ describe("subagent-user-input", () => {
     else await starting;
     const target = { child: child.ref, parent: { session: parent.session.ref, run: first.run.ref }, expectedRun: child.run };
     const receipts = await Promise.all(Array.from({ length: 12 }, (_, i) => runtime.subagents.send({ ...target, key: `message-${i}`, text: `private child input ${i}` })));
-    expect(await parent.session.pendingInjections()).toHaveLength(12);
+    expect(await sessionCommands(parent.session).pendingInjections()).toHaveLength(12);
     packed.resolve();
     const second = await starting;
     const response = await currentReached.promise;
@@ -2450,20 +2478,53 @@ describe("subagent-user-input", () => {
     const commitBatch = host.storage.commitBatch.bind(host.storage);
     host.storage.commitBatch = async input => {
       const consuming = input.some(one => one.kind.endsWith("sessions") && Array.isArray(one.metadata.injected) && one.metadata.injected.length === 0);
+      if (consuming && (outcome === "lost-ack" || outcome === "unconfirmed")) {
+        const id = input.find(one => one.kind.endsWith("~run-blocks"))!.id;
+        await commitBatch(input);
+        if (outcome === "unconfirmed") {
+          const read = host.storage.readSecure.bind(host.storage);
+          host.storage.readSecure = async key => {
+            if (key.id === id) {
+              host.storage.readSecure = read;
+              throw new Error("read temporarily unavailable");
+            }
+            return read(key);
+          };
+        }
+        throw new Error("receipt lost");
+      }
       if (consuming && outcome === "fail") throw new Error("injected atomic consumption failure");
       if (consuming && outcome === "cancel") { entered.resolve(); await release.promise; }
       return commitBatch(input);
     };
     response.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: "read", function: { name: "read", arguments: JSON.stringify({ path: "note.txt" }) } }] } }] })}\n\ndata: [DONE]\n\n`);
     if (outcome === "cancel") { await entered.promise; const stopped = second.run.cancel(); release.resolve(); await stopped; }
-    const consumes = outcome === "consume" || outcome === "during-start";
+    const consumes = outcome === "consume" || outcome === "during-start" || outcome === "lost-ack";
     await vi.waitFor(() => expect(second.run.state).toBe(consumes ? "completed" : outcome === "cancel" ? "cancelled" : "failed"));
     const last = bodies.filter(body => JSON.parse(body).model === "current").at(-1)!;
     for (const receipt of receipts) expect(last.split(receipt.inputId)).toHaveLength(consumes ? 2 : 1);
     expect(last).not.toContain("private child input");
+    if (outcome === "unconfirmed") {
+      await vi.waitFor(() => expect(runtime.ledgerFailures.some(row => row.code === "STORAGE_RECONCILE_REQUIRED")).toBe(true));
+      observed.control.stop("cancelled");
+      await runtime.shutdown();
+      const restarted = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: join(home, "store") }), preset: "local-agent" });
+      close.push(() => restarted.shutdown());
+      const report = await restarted.sessions.inspectRecovery(parent.session.ref);
+      const interrupted = report.runs.find(row => row.ref.id === second.run.ref.id)!;
+      expect(interrupted.canClose).toBe(true);
+      await restarted.sessions.recoverRun(parent.session.ref, second.run.ref, interrupted.version);
+      const reopened = (await restarted.sessions.open(parent.session.ref))!;
+      const saved = (await reopened.replay(second.run.ref)).filter(row => row.type === "prompt" && row.injection);
+      expect(saved).toHaveLength(12);
+      for (const receipt of receipts) expect(saved.filter(row => row.type === "prompt" && row.text.includes(receipt.inputId))).toHaveLength(1);
+      expect(await sessionCommands(reopened).pendingInjections()).toHaveLength(0);
+      expect(current).toBe(1);
+      return;
+    }
     const events = await parent.session.replay(second.run.ref);
     expect(events.filter(event => event.type === "prompt" && event.injection !== undefined)).toHaveLength(outcome === "fail" ? 0 : 12);
-    expect(await parent.session.pendingInjections()).toHaveLength(outcome === "fail" ? 12 : 0);
+    expect(await sessionCommands(parent.session).pendingInjections()).toHaveLength(outcome === "fail" ? 12 : 0);
     expect(runtime.ledgerFailures.filter(one => one.kind === "subagent-writeback-failed")).toEqual([]);
     if (outcome === "fail") {
       host.storage.commitBatch = commitBatch;
@@ -2473,7 +2534,7 @@ describe("subagent-user-input", () => {
       await finished(retry.run);
       const verified = bodies.find(body => JSON.parse(body).model === "verify")!;
       for (const receipt of receipts) expect(verified.split(receipt.inputId)).toHaveLength(2);
-      expect(await parent.session.pendingInjections()).toHaveLength(0);
+      expect(await sessionCommands(parent.session).pendingInjections()).toHaveLength(0);
     }
     observed.control.stop("cancelled");
   }, 20_000);

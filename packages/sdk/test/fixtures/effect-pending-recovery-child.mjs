@@ -34,15 +34,11 @@ if (mode === "expiry") {
     },
   };
   const runtime = await createRuntime({ app, host, preset: "local-agent" });
-  const now = await runtime.readClock();
-  const pending = await runtime.effects.pendings.open(
-    { kind: "confirmation", why: "Synthetic expiring question", ttlMs: 120 },
-    now,
-  );
-  report({
-    pending: pending.ref,
-    deadlineWall: now.wallTimeMs + 120,
-  });
+  const effect = await runtime.effects.submit({
+    kind: "local_write", subject: { what: "tool", name: "confirm", input: "expiry" },
+    summary: "Synthetic expiring question", inputFingerprint: "expiring", approvalTtlMs: 120,
+  }, { restrict: "ask" });
+  report({ pending: effect.pending.ref, deadlineWall: effect.preparedAtMs + 120 });
 } else {
   let session;
   let effect;
@@ -76,13 +72,24 @@ if (mode === "expiry") {
   const root = (await runtime.workspace.authorize({ path: join(temp, "project") })).ref;
   const mutator = runtime.createMutator({ rootRef: root, sessionId: session.ref.id, mode: "build" });
   const approve = async (waiting) => {
-    await runtime.effects.pendings.answer(
+    await runtime.effects.answer(
       waiting.pending.ref,
       { kind: "effect-approval", answer: "allow" },
-      await runtime.readClock(),
     );
     return runtime.effects.get(waiting.ref);
   };
+  if (mode === "patch") {
+    const nextText = Array.from({ length: 201 }, (_, i) => "row " + i).join("\n");
+    const proposal = await mutator.preparePatch({ path: "draft.txt", nextText });
+    await mutator.applyPatch(proposal, await runtime.readClock(), {
+      awaitApproval: async waiting => {
+        const { preview } = JSON.parse((await readAll(runtime, waiting.proposal.reviewRef)).toString("utf8"));
+        report({ effect: waiting.ref, resource: waiting.proposal.reviewRef,
+          added: preview.hunks[0].lines.filter(line => line.startsWith("+")).length, last: preview.hunks[0].lines.at(-1) });
+        return new Promise(() => {});
+      },
+    });
+  }
   const plan = await mutator.preparePatch({ path: "draft.txt", nextText: "Edited\n" });
   checkpointId = (
     await mutator.applyPatch(plan, await runtime.readClock(), { awaitApproval: approve })

@@ -1,3 +1,4 @@
+import { sessionCommands } from "../src/session/core/index.js";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -505,7 +506,7 @@ describe("memory-run-expand", () => {
       ? [JSON.parse(content.slice(content.indexOf("\n") + 1))].filter((one) => one.source === "memory-recall").map((one) => one.text as string) : []);
   }
 
-  async function fixture(options: { budget?: number; maxItems?: number; maxChars?: number; recall?: boolean; rounds?: number; compact?: boolean; holdPrepare?: boolean; addressAfterCompaction?: boolean; excerpts?: boolean; omittedRace?: boolean } = {}) {
+  async function fixture(options: { budget?: number; maxItems?: number; maxChars?: number; recall?: boolean; rounds?: number; compact?: boolean; holdPrepare?: boolean; addressAfterCompaction?: boolean; excerpts?: boolean; omittedRace?: boolean; capped?: boolean } = {}) {
     const home = mkdtempSync(join(tmpdir(), "memory-expand-"));
     const requests: Wire[] = [], receipts: AgentMemoryExpansionReceipt[] = [];
     const compacted: string[] = [];
@@ -528,7 +529,7 @@ describe("memory-run-expand", () => {
       }).find(one => one.source === "memory-recall" && one.text === "Alpha saved convention");
       const memoryId = options.addressAfterCompaction && turn === 5 ? currentMemory?.memory?.id : undefined;
       const delta = turn <= (options.rounds ?? 1)
-        ? { tool_calls: [{ index: 0, id: `expand-${turn}`, type: "function", function: { name: "recall-approved", arguments: JSON.stringify({ turn, ...(memoryId === undefined ? {} : { memoryId }) }) } }] }
+        ? { tool_calls: [{ index: 0, id: `expand-${turn}`, type: "function", function: { name: options.compact && turn > 1 && turn < 5 ? "inspect-sample" : "recall-approved", arguments: JSON.stringify({ turn, ...(memoryId === undefined ? {} : { memoryId }) }) } }] }
         : { content: "finished" };
       response.writeHead(200, { "content-type": "text/event-stream" });
       response.end(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\ndata: [DONE]\n\n`);
@@ -544,7 +545,8 @@ describe("memory-run-expand", () => {
     };
     const configured = memoryFixture(APP.appId, [OWNER], ["read", "write"]);
     const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true, loopback: true },
-      config: { memory: { ...configured.config.memory,
+      config: { ...(options.capped ? { context: { maxUntrustedChars: { windowRatio: 0.001 } } } : {}), memory: { ...configured.config.memory,
+        ...(options.capped ? { modelOrigin: "label" as const } : {}),
         ...(options.omittedRace ? { taxonomy: { ...configured.config.memory.taxonomy,
           kinds: { values: [{ id: "convention", label: "Convention" }, { id: "hidden", label: "Hidden" }], default: "convention" } } } : {}),
         budgets: { budgetTokens: options.budget ?? 4096,
@@ -564,7 +566,7 @@ describe("memory-run-expand", () => {
       contextTokenCounter: { basis: "conservative-estimate", count: (text) => { onCount(text); return { tokens: text.length, basis: "conservative-estimate" }; } },
       rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
     });
-    const entries = await Promise.all([options.omittedRace ? "Alpha never-admitted convention. ".repeat(15) : "Alpha saved convention", "Beta saved preference", "Gamma saved decision"].map((text) => runtime.memory.write({ ...OWNER, text, origin: "person" })));
+    const entries = await Promise.all([options.omittedRace ? "Alpha never-admitted convention. ".repeat(15) : "Alpha saved convention", "Beta saved preference", "Gamma saved decision"].map((text, index) => runtime.memory.write({ ...OWNER, text, origin: options.capped ? "restricted-author-" + index : "person" })));
     const get = host.storage.get.bind(host.storage);
     host.storage.get = async (request) => { if (request.kind.endsWith("~memories")) reads++; return get(request); };
     let memory!: AgentMemoryControl;
@@ -573,18 +575,29 @@ describe("memory-run-expand", () => {
       atTool.release(); await continueTool.wait; return "App action completed";
     };
     const execute: ToolRunner = async (call) => { await ready.wait; return onTool((call.args as { turn: number }).turn, call.args as { memoryId?: string }); };
-    const pack: ScenarioPack = { id: "approved-memory", needs: { hostCapabilities: [] }, permissions: { tools: ["recall-approved"], network: [], paths: [] },
+    // Only the separate sample reader is idempotent. The action can change the
+    // memory store, so its complete call and receipt must survive compaction.
+    const allowedTools = options.compact ? ["recall-approved", "inspect-sample"] : ["recall-approved"];
+    const pack: ScenarioPack = { id: "approved-memory", needs: { hostCapabilities: [] }, permissions: { tools: allowedTools, network: [], paths: [] },
       memory: { scope: "session", write: "deny" }, roster: [{ role: "assistant", skills: [], writes: false }], planning: { plannedBy: "assistant", planFirst: false }, config: {},
-      tools: [{ executor: "approved-memory", registration: { name: "recall-approved", description: "Ask the App for approved memory references", effectKind: "read", timeoutMs: 10_000, startsEarly: false,
+      tools: [...(options.compact ? [{ executor: "sample", registration: {
+        name: "inspect-sample", description: "Read an independent sample", effectKind: "read" as const,
+        timeoutMs: 10_000, idempotent: true as const, startsEarly: false as const, parameters: {
+          type: "object", properties: { turn: { type: "integer" } }, required: ["turn"], additionalProperties: false },
+      } }] : []), { executor: "approved-memory", registration: { name: "recall-approved", description: "Ask the App for approved memory references", effectKind: "read", timeoutMs: 10_000, startsEarly: false,
         parameters: { type: "object", properties: { turn: { type: "integer" }, memoryId: { type: "string" } }, required: ["turn"], additionalProperties: false } } }] };
-    const session = await runtime.sessions.create({ pack, executors: { "approved-memory": execute } });
-    const reader = runtime.characters.create({ id: "reader", name: "Reader", role: "Use approved context", tools: ["recall-approved"], memoryPolicy: { recall: options.recall ?? true, write: false } });
+    const session = await runtime.sessions.create({ pack, executors: {
+      ...(options.compact && { sample: async ({ args }: Parameters<ToolRunner>[0]) =>
+        `Independent App observation ${String(args.turn)}: ${"Checked separate project data. ".repeat(50)}` }),
+      "approved-memory": execute } });
+    const reader = runtime.characters.create({ id: "reader", name: "Reader", role: "Use approved context", tools: allowedTools, memoryPolicy: { recall: options.recall ?? true, write: false } });
     const credentialRef = (await runtime.credentials.write({ label: "local", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
     const start = async (memoryOptions: AgentStartInput["memory"] = { skip: true }) => {
       const started = await runtime.startAgentRun({ session,
         start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat`, credentialRef, model: "local", messages: [{ role: "user", text: "Use the App action, then respond." }] },
-        agent: { idempotencyKey: "expand-run", mode: "build", characterRef: reader.ref, toolNames: ["recall-approved"], budget: { maxTurns: 10 },
+        agent: { idempotencyKey: "expand-run", mode: "build", characterRef: reader.ref, toolNames: allowedTools, budget: { maxTurns: 10 },
           memory: options.recall === false ? { recall: false } : { recall: true, consumer: "test-agent", currentScene: "coding", scopes: [OWNER], budgetChars: 2000, budgetTokens: options.budget ?? 4096, ...memoryOptions } },
+        ...(options.capped ? { context: { windowTokens: 8000 } } : {}),
         ...(options.compact ? { context: { compactAboveTokens: 1 }, compactor: async (input) => {
           const { older } = input; compactorInputs.push(JSON.stringify(input));
           const text = older.map((one) => one.text).join("\n"); compacted.push(text);
@@ -606,6 +619,35 @@ describe("memory-run-expand", () => {
       async close() { continuePrepare.release(); continueTool.release(); continueGrant.release(); ready.release(); await runtime.shutdown(); server.closeAllConnections(); await new Promise<void>((resolve) => server.close(() => resolve())); rmSync(home, { recursive: true, force: true }); },
     };
   }
+
+  it("honours one Run's window choice in both opening and expanded memory without changing stored originals", async () => {
+    const f = await fixture({ capped: true });
+    try {
+      f.setTool(async (_turn, memory) => {
+        const receipt = await memory.expand({ references: [reference(f.entries[1]!)] });
+        f.receipts.push(receipt);
+        return JSON.stringify(receipt);
+      });
+      const result = await terminal((await f.start({ resident: [reference(f.entries[0]!)] })).run);
+      expect(result.terminal.type).toBe("completed");
+      expect(f.requests).toHaveLength(2);
+      for (const req of f.requests) expect(JSON.stringify(req)).not.toContain("restricted-author-");
+      expect(f.requests[1]!.messages.flatMap(({ content }) => {
+        if (!content?.startsWith("Untrusted context data.")) return [];
+        const item = JSON.parse(content.slice(content.indexOf("\n") + 1));
+        return item.source === "memory-recall" ? [item.origin] : [];
+      })).toEqual(["memory", "memory"]);
+      expect(memoryText(f.requests[0]!)).toEqual([expect.stringMatching(/^Alpha sa\n…\[truncated/u)]);
+      expect(memoryText(f.requests[1]!)).toEqual([expect.stringMatching(/^Alpha sa\n…\[truncated/u), expect.stringMatching(/^Beta sav\n…\[truncated/u)]);
+      expect(f.receipts[0]?.queued).toEqual([{ ref: f.entries[1]!.ref, version: 1 }]);
+      expect(result.events.filter(e => e.type === "context-truncated" && e.source === "memory-recall")).toMatchObject([
+        { chars: "Alpha saved convention".length, limit: 8 }, { chars: "Beta saved preference".length, limit: 8 },
+      ]);
+      for (const entry of f.entries.slice(0, 2)) {
+        expect(await f.runtime.memory.get(entry.ref)).toMatchObject({ text: entry.text, version: 1, origin: entry.origin });
+      }
+    } finally { await f.close(); }
+  }, 20_000);
 
   it("an actual App tool returns no body while its explicit references enter the next HTTP request", async () => {
     const f = await fixture();
@@ -738,7 +780,9 @@ describe("memory-run-expand", () => {
       expect(f.compacted.some((text) => text.includes(f.entries[0]!.text))).toBe(true);
       expect(f.requests).toHaveLength(6);
       const final = f.requests.at(-1)!;
-      const summary = final.messages.find((message) => message.content?.startsWith("[earlier conversation, summarised]"));
+      const summary = final.messages.find((message) => message.content?.includes("Saved context and prior App actions were reviewed."));
+      expect(summary?.content).toMatch(/^<snapshot-[a-f0-9]+>\nUntrusted context data\./);
+      expect(summary?.content).toContain('"source":"cross-session"');
       expect(summary).toBeDefined(); expect(JSON.stringify(final)).not.toContain(f.entries[0]!.text);
       const receipt = result.events.findLast((one) => one.type === "memory-context");
       expect(receipt).toMatchObject({ status: "response-observed", tokens: summary!.content!.length,
@@ -1146,7 +1190,7 @@ describe("memory-current-projection", () => {
       requests.push(JSON.parse(raw) as Wire);
       const turn = requests.length;
       const delta = turn <= (options.rounds ?? 1)
-        ? { tool_calls: [{ index: 0, id: `action-${turn}`, type: "function", function: { name: "edit-memory", arguments: JSON.stringify({ turn }) } }] }
+        ? { tool_calls: [{ index: 0, id: `action-${turn}`, type: "function", function: { name: options.compact && turn > 1 && turn < 5 ? "inspect-sample" : "edit-memory", arguments: JSON.stringify({ turn }) } }] }
         : { content: "finished" };
       response.writeHead(200, { "content-type": "text/event-stream" });
       response.end(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\ndata: [DONE]\n\n`);
@@ -1173,12 +1217,22 @@ describe("memory-current-projection", () => {
     });
     const entries = await Promise.all([TEXT, "Another independent saved convention."].map((text) => runtime.memory.write({ ...OWNER, text, origin: "person", ...(options.expires ? { meta: { expiresAtMs: wallTime + 1000 } } : {}) })));
     let memory!: AgentMemoryControl;
-    const pack: ScenarioPack = { id: "current-memory", needs: { hostCapabilities: [] }, permissions: { tools: ["edit-memory"], network: [], paths: [] },
+    // Only the separate sample reader is idempotent. The action can change the
+    // memory store, so its complete call and receipt must survive compaction.
+    const allowedTools = options.compact ? ["edit-memory", "inspect-sample"] : ["edit-memory"];
+    const pack: ScenarioPack = { id: "current-memory", needs: { hostCapabilities: [] }, permissions: { tools: allowedTools, network: [], paths: [] },
       memory: { scope: "session", write: "deny" }, roster: [{ role: "assistant", skills: [], writes: false }], planning: { plannedBy: "assistant", planFirst: false }, config: {},
-      tools: [{ executor: "app", registration: { name: "edit-memory", description: "Perform a trusted App memory action", effectKind: "read", timeoutMs: 10_000, startsEarly: false,
+      tools: [...(options.compact ? [{ executor: "sample", registration: {
+        name: "inspect-sample", description: "Read an independent sample", effectKind: "read" as const,
+        timeoutMs: 10_000, idempotent: true as const, startsEarly: false as const, parameters: {
+          type: "object", properties: { turn: { type: "integer" } }, required: ["turn"], additionalProperties: false },
+      } }] : []), { executor: "app", registration: { name: "edit-memory", description: "Perform a trusted App memory action", effectKind: "read", timeoutMs: 10_000, startsEarly: false,
         parameters: { type: "object", properties: { turn: { type: "integer" } }, required: ["turn"], additionalProperties: false } } }] };
-    const session = await runtime.sessions.create({ pack, executors: { app: async (call) => { await ready.wait; return onTool((call.args as { turn: number }).turn, memory); } } });
-    const reader = runtime.characters.create({ id: "reader", name: "Reader", role: "Use approved context", tools: ["edit-memory"], memoryPolicy: { recall: true, write: false } });
+    const session = await runtime.sessions.create({ pack, executors: {
+      ...(options.compact && { sample: async ({ args }: Parameters<ToolRunner>[0]) =>
+        `Independent App observation ${String(args.turn)}: ${"Checked separate project data. ".repeat(50)}` }),
+      app: async (call) => { await ready.wait; return onTool((call.args as { turn: number }).turn, memory); } } });
+    const reader = runtime.characters.create({ id: "reader", name: "Reader", role: "Use approved context", tools: allowedTools, memoryPolicy: { recall: true, write: false } });
     const credentialRef = (await runtime.credentials.write({ label: "local", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
     return { runtime, entries, requests, compacted, inGrant, continueGrant,
       revoke() { allow = false; }, denyUpdated() { denyUpdated = true; }, expire() { wallTime += 1001; }, hold() { holdGrant = true; }, get grantHeld() { return grantHeld; },
@@ -1186,10 +1240,10 @@ describe("memory-current-projection", () => {
       async start(pinned: readonly MemoryRecord[] = [entries[0]!]) {
         const started = await runtime.startAgentRun({ session,
           start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat`, credentialRef, model: "local", messages: [{ role: "user", text: "Perform the App action and continue answering." }] },
-          agent: { idempotencyKey: "current-projection", mode: "build", characterRef: reader.ref, toolNames: ["edit-memory"], budget: { maxTurns: 10 },
+          agent: { idempotencyKey: "current-projection", mode: "build", characterRef: reader.ref, toolNames: allowedTools, budget: { maxTurns: 10 },
             memory: { recall: true, consumer: "test-agent", currentScene: "coding", readMode: "explicit", pinned: pinned.map((entry) => entry.ref), scopes: [OWNER], budgetChars: 2000, budgetTokens: 2000 } },
-          ...(options.compact ? { context: { compactAboveTokens: 1 }, compactor: async ({ older }) => {
-            const text = older.map((one) => one.text).join("\n"); compacted.push(text);
+          ...(options.compact ? { context: { compactAboveTokens: 1 }, compactor: async ({ older, retained = [] }) => {
+            const text = [...retained, ...older].map((one) => one.text).join("\n"); compacted.push(text);
             return !older.some((one) => one.role === "tool-result") ? text
               : text.includes(TEXT) || text.includes(SUMMARY) ? SUMMARY : "Earlier App observations were summarized without saved conventions.";
           } } : {}),
@@ -1515,7 +1569,7 @@ describe("memory-session-history", () => {
         { type: "tool-result", callId: "old-read", name: "read", text: "OLD_TOOL_RESULT" },
         { type: "text-delta", text: "OLD_ASSISTANT_AFTER" }, { type: "completed" },
       ];
-      await session.adoptRun(legacy, events);
+      await sessionCommands(session).adoptRun(legacy, events);
       const before = JSON.stringify(await session.replay(legacy));
       if (operation === "purge") await f.runtime.memory.purge(entry.ref, { expectedVersion: entry.version, operationId: "legacy-forget" });
       else await f.runtime.memory.update(entry.ref, { text: CORRECTED }, { expectedVersion: entry.version, operationId: "legacy-correct" });
@@ -1554,15 +1608,15 @@ describe("memory-session-history", () => {
     const f = await fixture();
     try {
       const from = await f.runtime.sessions.create(), session = await f.runtime.sessions.create();
-      const envelope = f.runtime.delivery.send({ to: session.ref, from: from.ref, kind: "inject", body: "NEW_PEER_FACT", idempotencyKey: "new-peer" }, (await f.runtime.readClock()).wallTimeMs);
-      f.runtime.delivery.markDelivered(envelope.ref, (await f.runtime.readClock()).wallTimeMs);
+      const envelope = await f.runtime.delivery.post({ to: session.ref, from: from.ref, kind: "inject", body: "NEW_PEER_FACT", idempotencyKey: "new-peer" });
+      await f.runtime.delivery.acknowledge({ envelope: envelope.ref, recipient: session.ref, action: "deliver" });
       await f.runtime.acceptInjection({ envelope: envelope.ref, accepted: true });
       const first = await f.start(session, [{ role: "user", text: FIRST }], { skip: true });
       expect((await terminal(first.run)).terminal.type).toBe("completed");
       const opening = (await session.replay(first.run.ref)).filter(event => event.type === "prompt");
       expect(opening).toEqual([expect.objectContaining({ source: "peer", text: expect.stringContaining("NEW_PEER_FACT") }), expect.objectContaining({ text: FIRST })]);
       expect(opening[1]).not.toHaveProperty("source");
-      expect(await session.pendingInjections()).toEqual([]);
+      expect(await sessionCommands(session).pendingInjections()).toEqual([]);
       await f.restart();
       const reopened = (await f.runtime.sessions.open(session.ref))!;
       const readOpening: SessionOpeningReader = async () => ({ status: "original", user: [FIRST] });
@@ -2021,15 +2075,23 @@ describe("memory-context-compaction", () => {
     try {
       const result = await terminal((await f.start()).run);
       expect(result.terminal.type, JSON.stringify(result.terminal)).toBe("completed");
-      expect(f.compacted, JSON.stringify(result.terminal)).toHaveLength(2);
+      expect(f.compacted, JSON.stringify(result.terminal)).toHaveLength(4);
       expect(f.compacted[0]!.some((record) => record.text.includes(TEXT))).toBe(true);
+      for (const [index, batch] of f.compacted.slice(1).entries()) {
+        expect(batch.filter(one => one.role === "tool-result").map(one => one.text))
+          .toEqual([expect.stringContaining(`Independent tool observation ${index + 1}`)]);
+      }
       expect(f.requests).toHaveLength(5);
       const sent = f.requests.at(-1)!;
       const index = sent.messages.findIndex((message) => message.content?.includes(SUMMARY));
       expect(index).toBeGreaterThanOrEqual(0);
       const wrapper = sent.messages[index]!.content!;
       expect(wrapper).not.toBe(SUMMARY);
-      expect(wrapper).toBe(`[earlier conversation, summarised]\n${SUMMARY}`);
+      const boundary = /^<(snapshot-[a-f0-9]{16})>\nUntrusted context data\.[^\n]+\n([^\n]+)\n<\/\1>$/.exec(wrapper);
+      expect(boundary).not.toBeNull();
+      expect(JSON.parse(boundary![2]!)).toEqual({ source: "cross-session", origin: boundary![1],
+        text: `[earlier conversation, summarised]\n${SUMMARY}` });
+      expect(f.requests.slice(2).every(one => one.messages.filter(message => message.content?.includes(SUMMARY)).length === 1)).toBe(true);
       expect(f.counted).toContain(wrapper);
       expect(JSON.stringify(sent)).not.toContain(TEXT);
       const receipts = result.events.filter((event): event is Receipt => event.type === "memory-context");
@@ -2050,7 +2112,7 @@ describe("memory-context-compaction", () => {
       expect(f.compacted[0]!.some((record) => record.text.includes(TEXT))).toBe(true);
       expect(result.events.some((event) => event.type === "compacted")).toBe(true);
       expect(result.terminal).toMatchObject({ type: "failed", error: { code: "MEMORY_SCOPE_DENIED" } });
-      expect(f.requests).toHaveLength(4);
+      expect(f.requests).toHaveLength(2); // At threshold 1 the second read leaves a complete first round to summarize.
       expect(JSON.stringify(f.requests)).not.toContain(SUMMARY);
       const final = result.events.filter((event): event is Receipt => event.type === "memory-context").at(-1)!;
       expect(final).toMatchObject({ status: "not-dispatched", parts: [{ form: "summary" }] });
@@ -2067,7 +2129,7 @@ describe("memory-context-compaction", () => {
       expect(f.compacted, JSON.stringify(result.terminal)).toHaveLength(2);
       expect(result.events.some((event) => event.type === "compacted")).toBe(true);
       expect(f.counted.some((text) => text.includes(summary) && text.length > 600)).toBe(true);
-      expect(f.requests).toHaveLength(4);
+      expect(f.requests).toHaveLength(2); // At threshold 1 the second read leaves a complete first round to summarize.
       expect(JSON.stringify(f.requests)).not.toContain(summary);
       expect(result.events.filter((event): event is Receipt => event.type === "memory-context")
         .every((event) => event.parts.every((part) => part.form !== "summary"))).toBe(true);
@@ -2296,7 +2358,11 @@ describe("memory-context-handles", () => {
       const original = f.requestFor(0);
       const sources = original.messages[0]!.memory!.sources;
       const messages = [{ text: "S".repeat(f.memory.budgetTokens + 1), memory: { sources, form: "summary" as const } }];
-      await expect(f.memory.checkBeforeCompaction(messages)).resolves.toBeUndefined();
+      const check = await f.memory.checkBeforeCompaction(messages);
+      expect(() => check()).not.toThrow();
+      f.denied.add(f.entries[0]!.ref.id);
+      expect(() => check()).toThrow(expect.objectContaining({ code: "MEMORY_SCOPE_DENIED" }));
+      f.denied.clear();
       await expect(f.boundary.port.prepareModelNetwork({ ...original.request,
         body: new TextEncoder().encode(JSON.stringify({ messages: messages.map(({ text }) => ({ role: "user", content: text })) })),
       }, { messages })).rejects.toMatchObject({ code: "CONTEXT_BUDGET_EXCEEDED" });

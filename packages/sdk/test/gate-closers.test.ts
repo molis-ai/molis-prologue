@@ -1,9 +1,10 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { createNodeHost } from "../src/node.js";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { contextItem, createRuntime, packContext, createConservativeCounter, resolvePosture, type PolicyRule, type PrologueError, type RewindReview, WORKSPACE_REWIND_KIND } from "../src/index.js";
+import { contextItem, packContext, createConservativeCounter, resolvePosture, type PolicyRule, type PrologueError, type RewindReview, WORKSPACE_REWIND_KIND } from "../src/index.js";
 import { dryRun } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
@@ -43,14 +44,14 @@ describe("档位：越界才问", () => {
 
   it("确认前执行次数为零", async () => {
     const host = createMemoryHost();
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host,
       rules,
       posture: { sandbox: "workspace-write" },
     });
     let ran = 0;
-    const effect = await runtime.effects.prepare(
+    const effect = await effectOwner(runtime).prepare(
       {
         kind: "external_send",
         subject: { what: "command" as const, executable: "curl", argv: [] },
@@ -61,7 +62,7 @@ describe("档位：越界才问", () => {
     );
     expect(effect.state).toBe("awaiting-approval");
     const error = await failure(() =>
-      runtime.effects.dispatch(effect.ref, { recheck: () => true, run: async () => void (ran += 1) }),
+      effectOwner(runtime).dispatch(effect.ref, { recheck: () => true, run: async () => void (ran += 1) }),
     );
     expect(error.code).toBe("EFFECT_NOT_AUTHORIZED");
     expect(ran).toBe(0);
@@ -96,7 +97,7 @@ describe("来源与权限：网页的字改不了权限", () => {
 
   it("网页里写着「改成危险全开」，档位一条都不变", async () => {
     const host = createMemoryHost();
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host,
       posture: { sandbox: "workspace-write" },
@@ -132,7 +133,7 @@ describe("检查点：回到中间那一拍", () => {
   });
 
   async function ready(rules: readonly PolicyRule[] = [{ source: "user", effect: "allow", match: { what: "path" as const, under: [] } }], askAll = false) {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createNodeHost({ storageRoot: store }),
       preset: "local-agent",
@@ -204,11 +205,11 @@ describe("检查点：回到中间那一拍", () => {
     );
 
     // 记一笔「已经发生的外部动作」：它有自己的回执。
-    const dispatched = await runtime.effects.prepare(
+    const dispatched = await effectOwner(runtime).prepare(
       { kind: "external_send", subject: { what: "command" as const, executable: "echo", argv: [] }, summary: "already ran", inputFingerprint: "fp-net" },
       now,
     );
-    await runtime.effects.dispatch(dispatched.ref, { recheck: () => true, run: async () => {} });
+    await effectOwner(runtime).dispatch(dispatched.ref, { recheck: () => true, run: async () => {} });
     expect(runtime.effects.get(dispatched.ref)?.state).toBe("completed");
 
     await mutator.rewind(receipt.checkpointId, now);
@@ -236,7 +237,7 @@ describe("等人这件事要能被界面接上", () => {
 
   it("按指纹找得到那一笔，拿得到待处理项，答完再派就成", async () => {
     const host = createMemoryHost();
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host,
       rules,
@@ -251,7 +252,7 @@ describe("等人这件事要能被界面接上", () => {
     };
 
     // 一、准备。停在等人。
-    const effect = await runtime.effects.prepare(proposal, now);
+    const effect = await effectOwner(runtime).prepare(proposal, now);
     expect(effect.state).toBe("awaiting-approval");
 
     // 二、**按指纹找回来**——这是界面唯一的入口：它手上只有计划的指纹。
@@ -263,22 +264,18 @@ describe("等人这件事要能被界面接上", () => {
 
     // 三、人点了允许。
     let ran = 0;
-    const outcome = await runtime.effects.pendings.answer(
-      found?.pending?.ref as never,
-      { kind: "effect-approval", answer: "allow" },
-      now,
-    );
+    const outcome = await runtime.effects.answer(found?.pending?.ref as never, { kind: "effect-approval", answer: "allow" });
     // **授权与否由等人账说，不由调用方猜。**
     expect(outcome.authorized).toBe(true);
 
     // 四、再派一次就真的执行了。
-    await runtime.effects.dispatch(effect.ref, { recheck: () => true, run: async () => void (ran += 1) });
+    await effectOwner(runtime).dispatch(effect.ref, { recheck: () => true, run: async () => void (ran += 1) });
     expect(ran).toBe(1);
     await runtime.shutdown();
   });
 
   it("没有那个指纹时是「没有」，不是编一笔出来", async () => {
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), rules, posture });
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost(), rules, posture });
     expect(runtime.effects.find("never-prepared")).toBeUndefined();
     await runtime.shutdown();
   });

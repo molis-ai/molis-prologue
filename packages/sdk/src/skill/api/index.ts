@@ -6,15 +6,14 @@ export {
   type SkillPart,
   type SkillReadResult,
   type SkillResource,
-  type SkillRouterInput,
-  type SkillRouterResult,
-  type SkillSelection,
   type SkillManifest,
   type SkillRegistry,
   type SkillShape,
 } from "../core/index.js";
 export {
   DEFAULT_SKILL_DIRS,
+  parseSkillMarkdown,
+  type SkillMetadata,
   discoverSkills,
   type DirectoryReader,
   type DiscoveryIndex,
@@ -45,7 +44,6 @@ export {
   type SkillSource,
 } from "../core/index.js";
 export {
-  MAX_RECIPE_STEPS,
   precheckRecipe,
   runRecipe,
   type Recipe,

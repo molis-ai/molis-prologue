@@ -54,19 +54,14 @@ export interface SkillManifest {
    * 自动选用与 `find-skills` 只读元数据，正文要 `read-skill`／`invoke-skill` 才读。
    */
   readonly description?: string;
-  /**
-   * 什么时候该选它。每条一句；命中的那几条就是选择理由的一部分。
-   *
-   * **可解释**：理由要说得出来是哪一条命中的，不能只说「相关度高」。
-   */
+  readonly summary?: string;
+  readonly argumentHint?: string;
+  readonly nativeOnlyReason?: string;
+  readonly connectorCategories?: readonly string[];
+  /** 适用与排除条件供人和模型按原文判断。 */
   readonly whenToUse?: readonly string[];
-  /** 什么时候不该选它。命中一条就不自动选——理由同样写出来。 */
   readonly whenNotToUse?: readonly string[];
-  /**
-   * 适用条件：任务文字里出现、或本轮工具面里有的标签。
-   *
-   * 这是可机读的一层；`whenToUse` 是给人看的一句话，两者可以都给。
-   */
+  /** 应用声明的适用标签。 */
   readonly appliesTo?: readonly string[];
   /**
    * 参考与脚本。**按需读取**，不跟着目录或正文整包进上下文。
@@ -120,6 +115,10 @@ export interface SkillFound {
   readonly id: string;
   readonly label: string;
   readonly description?: string;
+  readonly summary?: string;
+  readonly argumentHint?: string;
+  readonly nativeOnlyReason?: string;
+  readonly connectorCategories?: readonly string[];
   readonly whenToUse?: readonly string[];
   readonly whenNotToUse?: readonly string[];
   readonly appliesTo?: readonly string[];
@@ -141,14 +140,23 @@ export interface SkillReadResult {
 }
 
 export interface SkillCatalogEntry {
+  readonly requiresCapabilities?: readonly string[];
+  /** Declared prerequisites only. No body, resources, or credential values. */
+  readonly fromRoot?: ExactRef<"authorized-root">;
+  readonly needsCredentials?: readonly string[];
+  readonly parameters?: JsonSchema;
   readonly ref: ExactRef<"skill">;
   readonly id: string;
   readonly label: string;
   /** 由清单推出（`shapeOf`）。 */
   readonly shape: SkillShape;
   readonly humanInvocable: boolean;
-  /** 元数据，不是正文：`find-skills` 与选择器只交这些。 */
+  /** 元数据，不是正文：`find-skills` 与目录只交这些。 */
   readonly description?: string;
+  readonly summary?: string;
+  readonly argumentHint?: string;
+  readonly nativeOnlyReason?: string;
+  readonly connectorCategories?: readonly string[];
   readonly whenToUse?: readonly string[];
   readonly whenNotToUse?: readonly string[];
   readonly appliesTo?: readonly string[];
@@ -172,6 +180,8 @@ export interface SkillRegistry {
    */
   catalog(input: {
     readonly capabilities: readonly string[];
+    /** Ask only for these frozen declarations. Empty means none. */
+    readonly ids?: readonly string[];
   }): { readonly entries: readonly SkillCatalogEntry[]; readonly fingerprint: string };
   /**
    * 这一刻所有已登记定义的隔离副本，含嵌套的参数 / 配方 / 工具名单。
@@ -181,14 +191,6 @@ export interface SkillRegistry {
    */
   snapshot(): SkillRegistry;
   /**
-   * 首批自动选用的选择器：**只选 ≤ maxSelected 份，而且说得出理由**。
-   *
-   * 它是**纯函数**：只看目录元数据、任务文字和标签，不调模型、不读正文、
-   * 不产生副作用。选出来的那几份再经 `agent.skillNames` 进这一跑；没选中
-   * 的也给出「为什么没选」，否则界面上的「为什么没选它」无从回答。
-   */
-  router(input: SkillRouterInput): SkillRouterResult;
-  /**
    * 读一段：正文，或某一份参考/脚本。
    *
    * 缺失的那一份、没有正文的 Skill 在这里拒。
@@ -196,178 +198,11 @@ export interface SkillRegistry {
   read(input: { readonly ref: ExactRef<"skill">; readonly part: SkillPart }): SkillReadResult;
 }
 
-export interface SkillRouterInput {
-  /** 这一次要做的事（人或 App 给的任务文字）。 */
-  readonly task: string;
-  /** 本轮能交的能力，和 `catalog` 同一套。 */
-  readonly capabilities: readonly string[];
-  /** 最多选几份。缺省 3，最多 8。 */
-  readonly maxSelected?: number;
-  /** 本轮工具面，按名字参与标签命中。 */
-  readonly tools?: readonly string[];
-}
-
-export interface SkillSelection {
-  readonly ref: ExactRef<"skill">;
-  readonly id: string;
-  readonly label: string;
-  /** 命中的条件原文，按命中顺序。 */
-  readonly matched: readonly string[];
-  /** 一句理由，直接给模型和人看，不含正文。 */
-  readonly reason: string;
-}
-
-export interface SkillRouterResult {
-  readonly maxSelected: number;
-  readonly selected: readonly SkillSelection[];
-  /** 看过的每一份为什么没选。 */
-  readonly passedOver: readonly { readonly id: string; readonly reason: string }[];
-  /** 目录指纹：同一批可选、同样顺序给同一个值。 */
-  readonly fingerprint: string;
-}
-
-/** 选择器最多选几份，以及不点名时的默认。**有界**：短名单不该长成第二个目录。 */
-export const MAX_SELECTED = 8;
-export const DEFAULT_MAX_SELECTED = 3;
-
-/**
- * 一个 `appliesTo` 标签命不命中。
- *
- * ASCII 标签按整词比，避免 "api" 命中 "capital"；非 ASCII（中文等）按
- * 包含比——那些语言没有空格分词。工具名整名比。
- */
-function tagMatches(tag: string, taskText: string, tools: ReadonlySet<string>): boolean {
-  const lowered = tag.toLowerCase();
-  if (tools.has(lowered)) return true;
-  if (/^[\x20-\x7e]+$/.test(lowered)) {
-    return new RegExp(`(^|[^a-z0-9_-])${lowered.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9_-]|$)`).test(taskText);
-  }
-  return taskText.includes(lowered);
-}
-
 /** 目录指纹。同一批可见项、同样顺序，给同样的指纹。 */
 function fingerprintOf(entries: readonly SkillCatalogEntry[]): string {
   return fingerprintText(
     entries.map((entry) => `${entry.id}:${entry.shape}`).join("|"),
   );
-}
-
-function cloneJson<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
-}
-
-/**
- * 嵌套可变字段单独拷开。原 manifest、返回对象、以及它们里面的
- * tools / recipe / parameters 被改掉之后，快照里仍是派出时那一份。
- */
-function cloneManifest(manifest: SkillManifest): SkillManifest {
-  return {
-    id: manifest.id,
-    label: manifest.label,
-    tools: [...manifest.tools],
-    ...(manifest.recipe === undefined
-      ? {}
-      : {
-          recipe: {
-            steps: manifest.recipe.steps.map((step) => ({
-              id: step.id,
-              tool: step.tool,
-              args: cloneJson(step.args),
-            })),
-          },
-        }),
-    ...(manifest.needsCredentials === undefined
-      ? {}
-      : { needsCredentials: [...manifest.needsCredentials] }),
-    ...(manifest.requiresCapabilities === undefined
-      ? {}
-      : { requiresCapabilities: [...manifest.requiresCapabilities] }),
-    ...(manifest.humanInvocable === undefined ? {} : { humanInvocable: manifest.humanInvocable }),
-    ...(manifest.description === undefined ? {} : { description: manifest.description }),
-    ...(manifest.whenToUse === undefined ? {} : { whenToUse: [...manifest.whenToUse] }),
-    ...(manifest.whenNotToUse === undefined ? {} : { whenNotToUse: [...manifest.whenNotToUse] }),
-    ...(manifest.appliesTo === undefined ? {} : { appliesTo: [...manifest.appliesTo] }),
-    ...(manifest.resources === undefined
-      ? {}
-      : {
-          resources: manifest.resources.map((one) => ({
-            path: one.path,
-            ...(one.kind === undefined ? {} : { kind: one.kind }),
-            text: one.text,
-          })),
-        }),
-    ...(manifest.body === undefined ? {} : { body: manifest.body }),
-    ...(manifest.parameters === undefined ? {} : { parameters: cloneJson(manifest.parameters) }),
-    ...(manifest.fromRoot === undefined
-      ? {}
-      : {
-          fromRoot: {
-            kind: manifest.fromRoot.kind,
-            id: manifest.fromRoot.id,
-            revision: manifest.fromRoot.revision,
-          },
-        }),
-  };
-}
-
-
-/**
- * 选择器：**纯函数、有界、说得清理由**。
- *
- * 只看目录元数据、任务文字和工具面，不调模型、不读正文、不产生副作用。
- * 命中了哪几条就是理由；没选的也说得出为什么（`passedOver`）。
- */
-function routeSkills(entries: readonly SkillCatalogEntry[], fingerprint: string, input: SkillRouterInput): SkillRouterResult {
-  const wanted = input.maxSelected;
-  const maxSelected = typeof wanted === "number" && Number.isInteger(wanted)
-    ? Math.min(MAX_SELECTED, Math.max(1, wanted))
-    : DEFAULT_MAX_SELECTED;
-  const taskText = input.task.toLowerCase();
-  const tools = new Set((input.tools ?? []).map((one) => one.toLowerCase()));
-  const scored: { entry: SkillCatalogEntry; matched: string[] }[] = [];
-  const passedOver: { id: string; reason: string }[] = [];
-  for (const entry of entries) {
-    const refused = (entry.whenNotToUse ?? []).filter((phrase) => phrase.trim().length > 1).find((phrase) => taskText.includes(phrase.toLowerCase()));
-    if (refused !== undefined) {
-      passedOver.push({ id: entry.id, reason: `whenNotToUse matched: "${refused}"` });
-      continue;
-    }
-    const matched = matchedConditions(entry, taskText, tools);
-    if (matched.length === 0) {
-      passedOver.push({ id: entry.id, reason: noConditionReason(entry) });
-      continue;
-    }
-    scored.push({ entry, matched });
-  }
-  // 命中多的先选；同分按 id 排，顺序确定，同一个输入永远同一个结果。
-  scored.sort((a, b) => b.matched.length - a.matched.length || (a.entry.ref.id < b.entry.ref.id ? -1 : a.entry.ref.id > b.entry.ref.id ? 1 : 0));
-  const selected: SkillSelection[] = [];
-  for (const one of scored) {
-    if (selected.length >= maxSelected) {
-      passedOver.push({ id: one.entry.id, reason: `over the cap of ${maxSelected}; ${one.matched.length} condition(s) matched` });
-      continue;
-    }
-    selected.push({ ref: one.entry.ref, id: one.entry.id, label: one.entry.label, matched: [...one.matched], reason: one.matched.join("; ") });
-  }
-  return { maxSelected, selected, passedOver, fingerprint };
-}
-
-function matchedConditions(entry: SkillCatalogEntry, taskText: string, tools: ReadonlySet<string>): string[] {
-  const matched: string[] = [];
-  for (const phrase of entry.whenToUse ?? []) {
-    if (phrase.length > 1 && taskText.includes(phrase.toLowerCase())) matched.push(`whenToUse: ${phrase}`);
-  }
-  for (const tag of entry.appliesTo ?? []) {
-    if (tagMatches(tag, taskText, tools)) matched.push(`appliesTo: ${tag}`);
-  }
-  return matched;
-}
-
-function noConditionReason(entry: SkillCatalogEntry): string {
-  const conditions = [...(entry.whenToUse ?? []).map((one) => `whenToUse "${one}"`), ...(entry.appliesTo ?? []).map((one) => `appliesTo "${one}"`)];
-  return conditions.length === 0
-    ? "declares no whenToUse or appliesTo, so it is never auto-selected"
-    : `no condition matched (${conditions.join(", ")})`;
 }
 
 /** 按精确路径读一段：清单里没有的路径就是没有，不做路径拼接。 */
@@ -389,30 +224,32 @@ function readSkillPart(ref: ExactRef<"skill">, skill: Skill | undefined, part: S
   return { ref: skill.ref, id: manifest.id, part, text: found.text };
 }
 
-/**
- * 登记时查：配方形状与**有界的元数据**。
- *
- * 元数据是给目录和选择器看的，所以它得小；正文不在这儿管。
- */
+/** Disk installation additionally checks protected directories. */
+export function isRelativeSkillPath(path: unknown): path is string {
+  return typeof path === "string" && path.trim().length > 0 && !path.includes("\0") &&
+    !path.includes("\\") && path[1] !== ":" &&
+    path.split("/").every(part => part && part !== "." && part !== "..");
+}
+
 function assertSkillManifest(manifest: SkillManifest): void {
-  const boundedOne = (value: unknown, what: string, max: number): void => {
-    if (value !== undefined && (typeof value !== "string" || value.length < 1 || value.length > max)) {
-      throw createPrologueError("SKILL_MANIFEST_INVALID", `${what} must be a non-empty string of at most ${max} characters.`);
+  if (!Array.isArray(manifest.tools) || manifest.tools.some(tool => typeof tool !== "string" || !tool.trim())
+    || (manifest.humanInvocable !== undefined && typeof manifest.humanInvocable !== "boolean")) {
+    throw createPrologueError("SKILL_MANIFEST_INVALID", "A Skill needs a list of tool names and a boolean invocation flag when provided.");
+  }
+  for (const value of [manifest.description, manifest.summary, manifest.argumentHint, manifest.nativeOnlyReason]) {
+    if (value !== undefined && (typeof value !== "string" || !value.trim())) {
+      throw createPrologueError("SKILL_MANIFEST_INVALID", "Skill hints must be non-empty strings.");
     }
-  };
-  const boundedList = (value: unknown, what: string, maxItems: number, max: number): void => {
-    if (value === undefined) return;
-    if (!Array.isArray(value) || value.length > maxItems || value.some((one) => typeof one !== "string" || (one as string).length < 1 || (one as string).length > max)) {
-      throw createPrologueError("SKILL_MANIFEST_INVALID", `${what} must be at most ${maxItems} non-empty strings of at most ${max} characters.`);
+  }
+  for (const field of ["whenToUse", "whenNotToUse", "appliesTo", "connectorCategories", "requiresCapabilities"] as const) {
+    const list = manifest[field];
+    if (list !== undefined && (!Array.isArray(list) || list.some(one => typeof one !== "string" || !one.trim()))) {
+      throw createPrologueError("SKILL_MANIFEST_INVALID", `${field} must be a list of nonempty strings.`);
     }
-  };
-  boundedOne(manifest.description, "description", 2_000);
-  boundedList(manifest.whenToUse, "whenToUse", 16, 500);
-  boundedList(manifest.whenNotToUse, "whenNotToUse", 16, 500);
-  boundedList(manifest.appliesTo, "appliesTo", 32, 64);
+  }
   if (manifest.resources !== undefined) {
-    if (!Array.isArray(manifest.resources) || manifest.resources.length > 64) {
-      throw createPrologueError("SKILL_MANIFEST_INVALID", "resources must be at most 64 entries.");
+    if (!Array.isArray(manifest.resources)) {
+      throw createPrologueError("SKILL_MANIFEST_INVALID", "resources must be a list.");
     }
     const seen = new Set<string>();
     for (const resource of manifest.resources) {
@@ -421,15 +258,14 @@ function assertSkillManifest(manifest: SkillManifest): void {
       }
       const path = resource.path;
       // 路径只能在这一份 Skill 自己的根里：绝对路径与 `..` 都是逃逸。
-      if (typeof path !== "string" || path.length < 1 || path.length > 512 || path.startsWith("/") ||
-        path.split("/").some((piece) => piece === ".." || piece === "." || piece.length === 0)) {
-        throw createPrologueError("SKILL_RESOURCE_PATH_INVALID", `Resource path "${String(path)}" of skill "${manifest.id}" must be relative to the skill and contain no "." or ".." segments.`);
+      if (!isRelativeSkillPath(path)) {
+        throw createPrologueError("SKILL_RESOURCE_PATH_INVALID", "A resource path must be relative to the Skill and contain no empty or dot segments.");
       }
-      if (typeof resource.text !== "string" || resource.text.length > 200_000) {
-        throw createPrologueError("SKILL_MANIFEST_INVALID", `Resource "${path}" must carry text of at most 200000 characters.`);
+      if (typeof resource.text !== "string") {
+        throw createPrologueError("SKILL_MANIFEST_INVALID", "A Skill resource must carry text.");
       }
       if (seen.has(path)) {
-        throw createPrologueError("SKILL_MANIFEST_INVALID", `Resource "${path}" is listed twice.`);
+        throw createPrologueError("SKILL_MANIFEST_INVALID", "A Skill resource path is listed twice.");
       }
       seen.add(path);
     }
@@ -441,12 +277,17 @@ function assertSkillManifest(manifest: SkillManifest): void {
 }
 
 export function createSkillRegistry(): SkillRegistry {
-  const byId = new Map<string, Skill>();
+  return registryWith(new Map());
+}
+
+// Each write replaces an entry. Only a frozen ref escapes the private map directly.
+// A snapshot can therefore share registrations without sharing the mutable directory.
+function registryWith(byId: Map<string, Skill>): SkillRegistry {
 
   const store = (manifest: SkillManifest): Skill => {
     assertSkillManifest(manifest);
     const copy = structuredClone(manifest);
-    const skill: Skill = { ref: mintRef("skill", copy.id), manifest: copy };
+    const skill: Skill = { ref: Object.freeze(mintRef("skill", copy.id)), manifest: copy };
     byId.set(copy.id, skill);
     return structuredClone(skill);
   };
@@ -481,7 +322,9 @@ export function createSkillRegistry(): SkillRegistry {
     catalog(input): { entries: readonly SkillCatalogEntry[]; fingerprint: string } {
       const have = new Set(input.capabilities);
       const entries: SkillCatalogEntry[] = [];
-      for (const skill of byId.values()) {
+      const candidates = input.ids === undefined ? byId.values() : Array.from(new Set(input.ids), id => byId.get(id));
+      for (const skill of candidates) {
+        if (!skill) continue;
         const manifest = skill.manifest;
         // 缺能力的**不进本轮目录**。列出来再说「用不了」等于让模型
         // 反复去试一件做不到的事。
@@ -493,9 +336,17 @@ export function createSkillRegistry(): SkillRegistry {
           ref: skill.ref,
           id: manifest.id,
           label: manifest.label,
+          ...(needed.length && { requiresCapabilities: [...needed] }),
+          ...(manifest.fromRoot && { fromRoot: { ...manifest.fromRoot } }),
+          ...(manifest.needsCredentials && { needsCredentials: [...manifest.needsCredentials] }),
+          ...(manifest.parameters && { parameters: structuredClone(manifest.parameters) }),
           shape: shapeOf(manifest),
           humanInvocable: manifest.humanInvocable !== false,
           tools: [...manifest.tools],
+          ...(manifest.summary === undefined ? {} : { summary: manifest.summary }),
+          ...(manifest.argumentHint === undefined ? {} : { argumentHint: manifest.argumentHint }),
+          ...(manifest.nativeOnlyReason === undefined ? {} : { nativeOnlyReason: manifest.nativeOnlyReason }),
+          ...(manifest.connectorCategories === undefined ? {} : { connectorCategories: [...manifest.connectorCategories] }),
           ...(manifest.description === undefined ? {} : { description: manifest.description }),
           ...(manifest.whenToUse === undefined ? {} : { whenToUse: [...manifest.whenToUse] }),
           ...(manifest.whenNotToUse === undefined ? {} : { whenNotToUse: [...manifest.whenNotToUse] }),
@@ -507,21 +358,12 @@ export function createSkillRegistry(): SkillRegistry {
       return { entries, fingerprint: fingerprintOf(entries) };
     },
 
-    router(input): SkillRouterResult {
-      const { entries, fingerprint } = this.catalog({ capabilities: input.capabilities });
-      return routeSkills(entries, fingerprint, input);
-    },
-
     read(input): SkillReadResult {
       return readSkillPart(input.ref, byId.get(input.ref.id), input.part);
     },
 
     snapshot(): SkillRegistry {
-      const isolated = createSkillRegistry();
-      for (const skill of byId.values()) {
-        isolated.register(cloneManifest(skill.manifest));
-      }
-      return isolated;
+      return registryWith(new Map(byId));
     },
   };
 }

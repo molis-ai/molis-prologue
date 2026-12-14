@@ -1,5 +1,7 @@
+import { freezeObjectiveVerifiers } from "../../agent/core/index.js";
 import type { CreateRuntimeInput, Runtime } from "./runtime.js";
 import { createPrologueError, isPrologueError, mintRef } from "../../kernel/core/index.js";
+import { snapshotModuleConfig } from "./config.js";
 import { assembleOpening } from "./assemble-opening.js";
 import { assembleStorage, assembleCatalogs } from "./assemble-storage.js";
 import { assembleAudit, assembleHooksAndMcp, assembleModelSurfaces } from "./assemble-integrations.js";
@@ -27,6 +29,15 @@ import { pushLedgerFailure } from "./runtime-support.js";
 export async function createRuntime(
   input: CreateRuntimeInput,
 ): Promise<Runtime> {
+  return (await assembleRuntime(input)).runtime;
+}
+
+/** Assemble the owners before handing the application its public view. */
+export async function assembleRuntime(input: CreateRuntimeInput): Promise<RuntimeScope> {
+  input = { ...input,
+    ...(input.config === undefined ? {} : { config: snapshotModuleConfig(input.config) }),
+    ...(input.objectiveVerifiers === undefined ? {} : { objectiveVerifiers: freezeObjectiveVerifiers(input.objectiveVerifiers) }),
+  };
   let published: Runtime | undefined;
   const opening = { input, ...(await assembleOpening(input)), get runtime(): Runtime {
     if (published === undefined) throw createPrologueError("RUNTIME_NOT_READY", "The Runtime handle is not available during assembly.");
@@ -58,7 +69,9 @@ export async function createRuntime(
   // Continuations that became eligible while nobody was here (or were handed back on reopen) go on now that the handle is
   // out: putting the wait's word into a session goes through the handle's own entries.
   void mutation.continuations.resume().catch(() => undefined);
-  return published;
+  mutation.queue.resumeTimers();
+  mutation.checkLane.resumeTimers();
+  return mutation;
 }
 
 /** 每个 scope 名字都由某一相导出——漏一个，下面这行就编译不过。 */

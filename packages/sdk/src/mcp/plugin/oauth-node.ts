@@ -17,7 +17,7 @@ import {
   isNamedHost,
   type ModelNetworkPort,
 } from "../../host/core/index.js";
-import type { McpAuthPort } from "../core/index.js";
+import { assertLoopbackRedirect, type McpAuthPort } from "../core/index.js";
 import { postOAuthFormViaHost } from "./http.js";
 
 /**
@@ -74,7 +74,10 @@ async function listenLoopbackCallback(input: {
   readonly callback: Promise<Readonly<Record<string, string | undefined>>>;
   close(): Promise<void>;
 }> {
-  const url = new URL(input.redirectUri);
+  const url = assertLoopbackRedirect(input.redirectUri);
+  if (url.protocol !== "http:") {
+    throw createPrologueError("MCP_AUTH_REDIRECT_DENIED", "The Node callback listener supports HTTP loopback only. No listener was opened.");
+  }
   const port = url.port === "" ? 0 : Number(url.port);
   const host = url.hostname === "localhost" ? "127.0.0.1" : url.hostname.replace(/^\[|\]$/g, "");
 
@@ -88,8 +91,15 @@ async function listenLoopbackCallback(input: {
   });
 
   const server = createServer((request, response) => {
-    const here = new URL(request.url ?? "/", `http://${host}`);
-    if (here.pathname !== url.pathname) {
+    // The socket binds to an unbracketed IPv6 address. The URL must retain its brackets.
+    let here: URL;
+    try {
+      here = new URL(request.url ?? "/", url);
+    } catch {
+      response.writeHead(400).end();
+      return;
+    }
+    if (here.origin !== url.origin || here.pathname !== url.pathname) {
       response.writeHead(404).end();
       return;
     }

@@ -398,9 +398,58 @@ fn times_out_without_pretending_to_succeed_or_fail() {
 }
 
 #[test]
+fn foreground_keeps_full_text_until_each_stream_exceeds_app_budget() {
+    let dir = temp_dir("foreground");
+    for limit in [None, Some(196608), Some(65536), Some(127), Some(3), Some(0)] {
+        let size = limit.filter(|n| *n >= 65536).unwrap_or(196608);
+        let script = format!(
+            "process.stdout.write('A'.repeat({size}/2)+'MID'+'B'.repeat({size}/2-3));process.stderr.write('HEAD'+'汉'.repeat(60000)+'TAIL');"
+        );
+        let receipt = Processes::new()
+            .with_foreground_output_bytes(limit)
+            .run_command(
+                "node",
+                &["-e".into(), script],
+                &dir,
+                &["PATH".into()],
+                5000,
+                None,
+                None,
+                &SpawnOptions::default(),
+            )
+            .expect("run");
+        assert_eq!(receipt.exit_code, Some(0));
+        let budget = limit.unwrap_or(usize::MAX);
+        if budget >= size {
+            assert!(
+                receipt.stdout
+                    == format!("{}MID{}", "A".repeat(size / 2), "B".repeat(size / 2 - 3))
+            );
+        }
+        assert!(receipt.stdout.len() <= budget && receipt.stderr.len() <= budget);
+        assert_eq!(receipt.truncated, budget < 180008);
+        assert!(!receipt.stderr.contains('\u{fffd}'));
+        if budget >= 180008 {
+            assert!(receipt.stderr == format!("HEAD{}TAIL", "汉".repeat(60000)));
+        } else if budget >= 127 {
+            let (start, rest) = receipt.stderr.split_once("\n…[").expect("start");
+            let (omitted, end) = rest
+                .split_once(" bytes of output omitted]…\n")
+                .expect("end");
+            assert!(start.starts_with("HEAD") && end.ends_with("TAIL"));
+            assert_eq!(
+                start.len() + end.len() + omitted.parse::<usize>().unwrap(),
+                180008
+            );
+        }
+    }
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
 fn drains_stdout_and_stderr_together_and_flags_truncation() {
     let dir = temp_dir("dual");
-    let mutation = Processes::new();
+    let mutation = Processes::new().with_foreground_output_bytes(Some(64 * 1024));
     let script = "process.stdout.write('O'.repeat(512 * 1024)); process.stderr.write('E'.repeat(128 * 1024));";
     let started = std::time::Instant::now();
     let receipt = mutation
@@ -515,7 +564,7 @@ fn timeout_covers_descendants_after_the_parent_exits() {
 #[test]
 fn caps_output_in_bytes_and_keeps_valid_utf8() {
     let dir = temp_dir("utf8");
-    let mutation = Processes::new();
+    let mutation = Processes::new().with_foreground_output_bytes(Some(64 * 1024));
     let script =
         "process.stdout.write('汉'.repeat(40000)); process.stderr.write('界'.repeat(40000));";
     let receipt = mutation
@@ -550,7 +599,7 @@ fn caps_output_in_bytes_and_keeps_valid_utf8() {
 #[test]
 fn caps_decoded_replacement_text_not_just_raw_bytes() {
     let dir = temp_dir("invalid-utf8");
-    let mutation = Processes::new();
+    let mutation = Processes::new().with_foreground_output_bytes(Some(64 * 1024));
     let script = "process.stdout.write(Buffer.alloc(30000, 255)); process.stderr.write(Buffer.alloc(30000, 254));";
     let receipt = mutation
         .run_command(
@@ -679,6 +728,7 @@ fn stdin_is_delivered_and_then_closed() {
             None,
             None,
             &SpawnOptions {
+                progress: None,
                 stdin: Some(payload.clone()),
                 env_without_userinfo: Vec::new(),
             },
@@ -718,6 +768,7 @@ fn stdin_is_delivered_and_then_closed() {
             &["PATH".into()],
             "fed",
             &SpawnOptions {
+                progress: None,
                 stdin: Some("piped in".into()),
                 env_without_userinfo: Vec::new(),
             },
@@ -911,6 +962,7 @@ fn proxy_values_with_userinfo_are_not_passed() {
             None,
             None,
             &SpawnOptions {
+                progress: None,
                 stdin: None,
                 env_without_userinfo: checked.clone(),
             },
@@ -978,6 +1030,7 @@ fn proxy_values_with_userinfo_are_not_passed() {
 
 fn big_stdin() -> SpawnOptions {
     SpawnOptions {
+        progress: None,
         stdin: Some("x".repeat(8 * 1024 * 1024)),
         env_without_userinfo: Vec::new(),
     }
@@ -1200,4 +1253,58 @@ fn half_a_character_is_not_new_output_and_stray_bytes_are_not_dropped() {
     assert_eq!(seen, "\u{fffd}ab");
     processes.close_interactive("stray").unwrap();
     fs::remove_dir_all(dir).ok();
+}
+
+#[cfg(unix)]
+#[test]
+fn foreground_progress_is_bounded_and_counts_split_output_on_both_pipes() {
+    use std::sync::{Arc, Mutex};
+    let dir = temp_dir("progress");
+    let seen = dir.join("seen");
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    let sink = captured.clone();
+    let receipt = Processes::new().run_command(
+        "sh",
+        &["-c".into(), r#"printf '\344\270'; sleep 0.25; printf '\255\n'; i=0; while [ ! -f seen ] && [ "$i" -lt 250 ]; do sleep .02; i=$((i+1)); done; test -f seen || exit 9; printf 'one\ntwo\nthree\nfour\n' >&2"#.into()],
+        &dir, &["PATH".into()], 10000, Some("progress"), None,
+        &SpawnOptions { progress: Some(Arc::new(move |frame| { if frame.tail.iter().any(|one| one == "中") { fs::write(&seen, b"ok").unwrap(); } sink.lock().unwrap().push(frame); })), ..Default::default() },
+    ).expect("process completed");
+    assert_eq!(receipt.exit_code, Some(0));
+    assert_eq!(receipt.stdout, "中\n");
+    let frames = captured.lock().unwrap();
+    assert_eq!(frames.first().unwrap().bytes, 0);
+    assert!(
+        frames
+            .iter()
+            .all(|frame| frame.tail.len() <= 3 && !frame.tail.join("").contains('�'))
+    );
+    assert!(frames.windows(2).all(|w| w[0].bytes < w[1].bytes));
+    let last = frames.last().unwrap();
+    assert_eq!(
+        last.bytes,
+        (receipt.stdout.len() + receipt.stderr.len()) as u64
+    );
+    assert_eq!(last.tail, ["two", "three", "four"]);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn foreground_progress_omits_private_blocks_before_tail_sampling() {
+    use std::sync::{Arc, Mutex};
+    let dir = temp_dir("private-block");
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    let sink = captured.clone();
+    let receipt = Processes::new().run_command(
+        "sh",
+        &["-c".into(), r"printf '%16384s' x; printf '%s\n' '-----BEGIN PRIVATE KEY-----' a b c d sample-hidden-marker; printf 'on-stderr\n' >&2; sleep .4; printf '%s\n' late-hidden-marker '-----END PRIVATE KEY-----' after".into()],
+        &dir, &["PATH".into()], 10000, Some("private"), None,
+        &SpawnOptions { progress: Some(Arc::new(move |frame| sink.lock().unwrap().extend(frame.tail))), ..Default::default() },
+    ).expect("process completed");
+    assert_eq!(receipt.exit_code, Some(0));
+    assert!(receipt.stdout.contains("sample-hidden-marker"));
+    let lines = captured.lock().unwrap();
+    assert!(lines.iter().any(|l| l == "on-stderr"));
+    assert!(lines.iter().any(|l| l == "after"));
+    assert!(!lines.join(" ").contains("hidden-marker"));
+    fs::remove_dir_all(dir).unwrap();
 }

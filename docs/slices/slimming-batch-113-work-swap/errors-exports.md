@@ -57,6 +57,6 @@
 - **`CollaborationHost.admitDispatch` 收到的 `key` 有两条来路**，App 应把它当不透明字符串，不要另加 1–48 位的格式检查：
   1. 模型调 `dispatch-subagent`（含代码模式脚本和技能配方里点名这个工具的那一步，它们走同一道工具调用检查）：先过工具参数检查（1–48 位字母、数字、`.`、`-`、`_`，首位字母或数字，不含冒号），在任何执行器之前。
   2. 技能以 fork 方式运行（`invoke-skill`）：键由 SDK 自己拼成 `skill.<技能 id>.<8 位十六进制>`，不过那道检查；长度会超过 48（技能 id 为 UUID 时约 51 位），字符集随技能 id。
-- 仍会因超限拒绝 App 输入的上限继续导出，App 按它们定界面上的上限，不要另抄一份数字：根入口的 `MAX_BOARD_INPUT_REFS`、`MAX_COMPACTION_SUMMARY_BYTES`、`MAX_ENTRY_KEY_CHARS`、`MAX_READ_LINES`、`MAX_RECIPE_STEPS`、`MAX_STEER_CHARS`、`MAX_VERDICT_CHARS`、`MEMORY_META_LIMITS`、`MEMORY_TASK_TEXT_MAX_CHARS`、`QUESTIONNAIRE_LIMITS`，以及 experimental 的 `SESSION_SEARCH_MAX_SESSIONS`。
+- 仍会因超限拒绝 App 输入的上限继续导出，App 按它们定界面上的上限，不要另抄一份数字：根入口的 `MAX_BOARD_INPUT_REFS`、`MAX_COMPACTION_SUMMARY_BYTES`、`MAX_ENTRY_KEY_CHARS`、`MAX_RECIPE_STEPS`、`MAX_STEER_CHARS`、`MAX_VERDICT_CHARS`、`MEMORY_META_LIMITS`、`MEMORY_TASK_TEXT_MAX_CHARS`、`QUESTIONNAIRE_LIMITS`。B 窗口检索已取消点名数量拒绝，experimental 的 `SESSION_SEARCH_MAX_SESSIONS` 退役，改为可选 `SessionSearchQuery.maxSessions`。
 - 其余有意保留、没删的导出：作为模块配置默认值写进文档的 `DEFAULT_PROBE_MAX_TOKENS`（`config.model.probeMaxTokens`）、`MAX_INSTRUCTION_CHARS`（`config.context.maxInstructionChars`）、`DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY` 与各 `DEFAULT_*_LIMITS`；experimental 里没有内部调用方、作为 App 侧检查写进需求的 `assertFixtureUsable`、`assertSinkTyped`、`assertMayElicit`。
 - `node.ts` 早已导出 `createNodeMcpAuthPort`，本刀不变。

@@ -1,3 +1,4 @@
+import { createPrologueError } from "../../kernel/core/index.js";
 /**
  * **会话树：一条会话挂在哪条会话底下。**
  *
@@ -35,41 +36,61 @@ export type SessionTreeEdgeSource = (() => readonly SessionTreeEdge[]) & {
  * 这条会话（按已知的边找到它的根）是不是落在一棵说不清挂在哪儿的子树里：它的根正是一条读回时坏了那一行的会话，或者有
  * 一行坏到连会话都读不出。是的话，它可能在任何一棵树里。
  */
-export function sessionTreeUnplaced(sessionId: string, source: SessionTreeEdgeSource): boolean {
-  const unplaced = source.unplaced?.();
-  if (unplaced === undefined) return false;
-  return unplaced === "any" || (unplaced.size > 0 && unplaced.has(sessionTreeRoot(sessionId, source())));
+export function sessionTreeView(source: SessionTreeEdgeSource) {
+  let snapshot: readonly SessionTreeEdge[] | undefined;
+  let parents: ReadonlyMap<string, string> | undefined;
+  const edges = () => snapshot ??= source();
+  const root = (id: string) => rootOf(id, parents ??= parentIndex(edges()));
+  const lost = source.unplaced?.();
+  return {
+    root,
+    unplaced: (id: string) => lost === "any" || (lost !== undefined && lost.size > 0 && lost.has(root(id))),
+    descendants: (id: string) => sessionTreeDescendants(id, edges()),
+  };
 }
 
 /** 从这个根往下的全部会话（含根自己）。 */
 export function sessionTreeDescendants(rootSessionId: string, edges: readonly SessionTreeEdge[]): Set<string> {
-  const ids = new Set([rootSessionId]);
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const edge of edges) if (ids.has(edge.parentSession.id) && !ids.has(edge.session.id)) {
-      ids.add(edge.session.id); grew = true;
-    }
+  const children = new Map<string, string[]>();
+  for (const { session, parentSession } of edges) {
+    const existing = children.get(parentSession.id);
+    if (existing) existing.push(session.id);
+    else children.set(parentSession.id, [session.id]);
   }
+  const ids = new Set([rootSessionId]);
+  for (const id of ids) for (const next of children.get(id) ?? []) ids.add(next);
   return ids;
 }
 
 /** 这条会话所在那棵树的根（它不挂在谁底下时就是它自己）。 */
 export function sessionTreeRoot(sessionId: string, edges: readonly SessionTreeEdge[]): string {
-  const seen = new Set([sessionId]);
-  let id = sessionId;
-  let parent = edges.find((one) => one.session.id === id)?.parentSession.id;
+  return rootOf(sessionId, parentIndex(edges));
+}
+
+function parentIndex(edges: readonly SessionTreeEdge[]): ReadonlyMap<string, string> {
+  const parents = new Map<string, string>();
+  for (const { session, parentSession } of edges) {
+    if (!parents.has(session.id)) parents.set(session.id, parentSession.id);
+  }
+  return parents;
+}
+
+function rootOf(id: string, parents: ReadonlyMap<string, string>): string {
+  const seen = new Set([id]);
+  let parent = parents.get(id);
   while (parent !== undefined && !seen.has(parent)) {
     seen.add(parent);
     id = parent;
-    parent = edges.find((one) => one.session.id === id)?.parentSession.id;
+    parent = parents.get(id);
   }
   return id;
 }
 
 /** 两条会话是不是同一棵树（同一个根）。会话本身不带项目字段：这棵树就是结构上的作用域。 */
 export function sameSessionTree(a: string, b: string, edges: readonly SessionTreeEdge[]): boolean {
-  return a === b || sessionTreeRoot(a, edges) === sessionTreeRoot(b, edges);
+  if (a === b) return true;
+  const parents = parentIndex(edges);
+  return rootOf(a, parents) === rootOf(b, parents);
 }
 
 /** 落盘那一行：模型建出来的会话，和建它的会话。只存两个引用。 */
@@ -101,6 +122,11 @@ export interface SessionCreatorLinks {
    * 记下「`creator` 里的模型建了 `session`」。先进本进程（树当场就认它），再落盘；落盘失败把错交回去——模型这时
    * 还没拿到新会话的编号，不会把一条重启后就脱离这棵树的会话当成树里的用。
    */
+  prepareHandoff(from: string, to: string): {
+    readonly rows: readonly Parameters<SessionLinkRowStore["put"]>[0][];
+    assertCurrent(): void;
+    apply(): void;
+  };
   record(session: string, creator: string): Promise<void>;
   /** 现有的全部模型新建边。 */
   edges(): readonly SessionTreeEdge[];
@@ -157,22 +183,37 @@ export function createSessionCreatorLinks(input: { readonly store?: SessionLinkR
   const creators = new Map<string, string>();
   const unplaced = new Set<string>();
   let unplacedAny = false;
-  let edges: readonly SessionTreeEdge[] = [];
-  const rebuild = (): void => {
-    edges = Object.freeze([...creators].map(([session, creator]) =>
-      Object.freeze({ session: Object.freeze({ id: session }), parentSession: Object.freeze({ id: creator }) })));
-  };
+  let edges: readonly SessionTreeEdge[] | undefined;
+  const currentEdges = () => edges ??= Object.freeze(Array.from(creators, ([session, creator]) =>
+    Object.freeze({ session: Object.freeze({ id: session }), parentSession: Object.freeze({ id: creator }) })));
   const set = (session: string, creator: string): void => {
     if (session === creator || creators.has(session)) return;
     creators.set(session, creator);
-    rebuild();
+    edges = undefined;
   };
   return {
+    prepareHandoff(from, to) {
+      const previous = creators.get(from);
+      const rows = [...creators].filter(([, owner]) => owner === from).map(([session]) => ({ session, creator: to }));
+      if (previous) rows.push({ session: to, creator: previous });
+      return {
+        rows: rows.map(value => ({ scope: SCOPE, id: value.session, version: ROW_VERSION, shape: ROW_SHAPE, value })),
+        assertCurrent() {
+          if (creators.get(from) !== previous || rows.some(({ session }) => session !== to && creators.get(session) !== from))
+            throw createPrologueError("SESSION_HANDOFF_BUSY", "A related Session changed during handoff.");
+        },
+        apply() {
+          if (!rows.length) return;
+          for (const { session, creator } of rows) creators.set(session, creator);
+          edges = undefined;
+        },
+      };
+    },
     async record(session, creator) {
       set(session, creator);
       await input.store?.put({ scope: SCOPE, id: session, version: ROW_VERSION, shape: ROW_SHAPE, value: { session, creator } });
     },
-    edges: () => edges,
+    edges: currentEdges,
     unplaced: () => (unplacedAny ? "any" : unplaced),
     async hydrate(onSkipped) {
       if (input.store === undefined) return;
@@ -224,7 +265,7 @@ export function createSessionCreatorLinks(input: { readonly store?: SessionLinkR
         for (const id of [...read.bad, ...read.kept]) if (!rows.has(id) || read.kept.has(id)) unplaced.add(id);
         unplacedAny = read.badAny;
       }
-      rebuild();
+      edges = undefined;
     },
   };
 }

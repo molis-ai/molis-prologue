@@ -52,6 +52,8 @@ async function authorizeTauriDispatch(
     await call("model_network_cancel", { handle: input.handle, failed: true }).catch(() => undefined);
   };
   try {
+    api = await untilAborted(connect(), cancel.signal);
+    if (cancel.signal.aborted) return "cancelled";
     const fence =
       input.beforeDispatch === undefined
         ? undefined
@@ -59,7 +61,6 @@ async function authorizeTauriDispatch(
     if (input.beforeDispatch !== undefined && typeof fence !== "function") {
       throw createPrologueError("HOST_RESPONSE_INVALID", "The final dispatch authorization did not return a fence.");
     }
-    api = await untilAborted(connect(), cancel.signal);
     if (cancel.signal.aborted) return "cancelled";
     const checked: unknown = fence?.();
     if (checked !== null && typeof checked === "object" && "then" in checked && typeof checked.then === "function") {

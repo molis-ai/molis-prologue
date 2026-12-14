@@ -3,8 +3,9 @@ import {
   mintRef,
   type ExactRef,
 } from "../../kernel/core/index.js";
-import { BOARD_KEY_CHARS, DEFAULT_BOARD_LIMITS, MAX_BOARD_INPUT_REFS, type BoardChange, type BoardLimits, type BoardEvent, type BoardRowStore, type Held, type RunEntry, type StoredBoardCell, type StoredBoardHead, type TaskBoard, type RunBoard, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
-import { assertRemovable, draftOf, prune, staleness, stamp, view } from './taskboard-graph.js';
+import { LIVE_CONTINUATION, BOARD_KEY_CHARS, DEFAULT_BOARD_LIMITS, MAX_BOARD_INPUT_REFS, type BoardChange, type BoardLimits, type BoardEvent, type BoardRowStore, type Held, type RunEntry, type StoredBoardCell, type StoredBoardHead, type TaskBoard, type RunBoard, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
+import { BoardSessionUse } from './taskboard-session.js';
+import { assertRemovable, draftOf, prune, snapshotNode, staleness, stamp, view } from './taskboard-graph.js';
 
 /** Owns board state, persistence, CAS and the per-board write lane. */
 export class BoardRepository {
@@ -17,6 +18,7 @@ export class BoardRepository {
     ...given,
     maxInputRefs: given?.maxInputRefs ?? this.limits.maxInputRefs ?? MAX_BOARD_INPUT_REFS,
   });
+  readonly sessions = new BoardSessionUse();
   boards = new Map<string, Held>();
   /** The caller's key → the board it opened. */
   byKey = new Map<string, string>();
@@ -28,7 +30,15 @@ export class BoardRepository {
   save = async (held: Held): Promise<void> => {
     const dropped = prune(held, this.watched?.(held.ref.id));
     const touched = stamp(held);
-    await this.persist(held, touched, dropped);
+    const done = this.sessions.changing(held, touched);
+    try {
+      await this.persist(held, touched, dropped);
+      this.adopt(held, touched, dropped);
+    } finally { done(); }
+  };
+
+  adopt(held: Held, touched: Iterable<string>, dropped: readonly string[]) {
+    this.sessions.update(held, touched, dropped);
     const live = held.source;
     if (live === undefined)
       return;
@@ -61,6 +71,13 @@ export class BoardRepository {
       stored.nextCell += 1;
     }
     if (this.store === undefined) return;
+    const batch = this.prepareRows(held, touched);
+    batch.saved(await this.store.putBatch(batch.rows));
+    for (const row of gone) await this.forget(held.ref.id, row);
+  };
+
+  prepareRows(held: Held, touched: ReadonlySet<string>) {
+    const { stored } = held;
     const runsOf = new Map<string, RunEntry[]>();
     for (const entry of held.runs.values()) if (touched.has(entry.node)) runsOf.set(entry.node, [...(runsOf.get(entry.node) ?? []), entry]);
     const written = [...touched];
@@ -82,13 +99,14 @@ export class BoardRepository {
         },
       };
     });
-    const receipts = await this.store.putBatch([
+    const rows: Parameters<BoardRowStore['putBatch']>[0] = [
       { scope: this.scope, id: head.id, version: this.ROW_VERSION, shape: this.SHAPE, value: head, expectedAt: stored.head },
       ...cells.map(({ at, value }) => ({ scope: this.scope, id: cellRowId(value.board, value.cell), version: this.ROW_VERSION, shape: this.SHAPE, value, expectedAt: at })),
-    ]);
-    stored.head = (receipts[0] as { readonly at: number }).at;
-    cells.forEach(({ value }, at) => stored.cells.set(written[at] as string, { cell: value.cell, at: (receipts[at + 1] as { readonly at: number }).at }));
-    for (const row of gone) await this.forget(held.ref.id, row);
+    ];
+    return { rows, saved(receipts: readonly { readonly at: number }[]) {
+      stored.head = (receipts[0] as { readonly at: number }).at;
+      cells.forEach(({ value }, at) => stored.cells.set(written[at] as string, { cell: value.cell, at: (receipts[at + 1] as { readonly at: number }).at }));
+    } };
   };
   /**
    * 删一格那一行。**删不掉不算这次改动失败**：板头里已经不列它，读回时不认、补删（`hydrate`），它的号也不会再给别的格。
@@ -165,7 +183,7 @@ export class BoardRepository {
       }
       const held: Held = {
         // 引用**重新铸**：存下去的那个是上一个进程铸的。
-        ref: mintRef("task-board", head.id),
+        ref: Object.freeze(mintRef("task-board", head.id)),
         key: head.key,
         version: head.version,
         nodes: new Map(),
@@ -177,7 +195,7 @@ export class BoardRepository {
       };
       for (const { cell, at, value } of listed) {
         const { node, runs, resumed } = value;
-        held.nodes.set(node.id, node);
+        held.nodes.set(node.id, snapshotNode(node));
         held.order.push(node.id);
         held.stored.cells.set(node.id, { cell, at });
         for (const entry of runs ?? []) held.runs.set(entry.run, entry);
@@ -185,6 +203,7 @@ export class BoardRepository {
       }
       for (const run of held.runs.keys())
         this.runOwner.set(run, held.ref.id);
+      this.sessions.update(held, held.order, []);
       this.boards.set(held.ref.id, held);
       this.byKey.set(held.key, held.ref.id);
     }
@@ -217,7 +236,7 @@ export class BoardRepository {
     if (already !== undefined) return view(already);
     const task = (async (): Promise<TaskBoard> => {
       const held: Held = {
-        ref: mintRef("task-board", this.newId()),
+        ref: Object.freeze(mintRef("task-board", this.newId())),
         key,
         version: 1,
         nodes: new Map(),
@@ -239,11 +258,31 @@ export class BoardRepository {
    * 删掉一张板：板头那一行先删（删掉它，板就不在了，读回时它的格没有人认领），再从这个进程里拿掉，最后删它的每一格。
    * 已经不在的照样成功。还有人在干的不删（`assertRemovable`）。
    */
-  remove: TaskBoardStore['remove'] = (ref) => this.serially(ref.id, async () => {
+  private exclusive(held: Held, sessions: ReadonlySet<string>): boolean {
+    if (!held.nodes.size || held.resumed.size || this.watched?.(held.ref.id).size) return false;
+    for (const node of held.nodes.values()) {
+      if (node.assignee?.kind !== "session" || !sessions.has(node.assignee.id) || node.wait ||
+          node.state === "waiting" || node.state === "needs-reconciliation" ||
+          node.continuation && (LIVE_CONTINUATION.includes(node.continuation.state) || node.continuation.state === "needs-reconciliation") ||
+          node.attempts.some(one => !sessions.has(one.session.id) || one.state === "running" || one.state === "dispatching") ||
+          node.reports.some(one => one.app || one.human || one.session && !sessions.has(one.session.id) ||
+            one.handover && [one.handover.from, one.handover.to].some(owner => owner?.kind !== "session" || !sessions.has(owner.id)))) return false;
+    }
+    return true;
+  }
+  exclusiveBoards: RunBoard['exclusiveBoards'] = sessions => [...this.boards.values()]
+    .filter(board => this.exclusive(board, sessions)).map(({ ref, version }) => ({ ref, version }))
+    .sort((a, b) => a.ref.id < b.ref.id ? -1 : a.ref.id > b.ref.id ? 1 : 0);
+  removeExclusive: RunBoard['removeExclusive'] = (sessions, { ref, version }) =>
+    this.removeWhen(ref, held => held.version === version && this.exclusive(held, sessions));
+
+  remove: TaskBoardStore['remove'] = ref => this.removeWhen(ref, () => true);
+  private removeWhen = (ref: ExactRef<"task-board">, eligible: (held: Held) => boolean) => this.serially(ref.id, async () => {
     const held = this.boards.get(ref.id);
-    if (held === undefined) return;
+    if (held === undefined || !eligible(held)) return;
     assertRemovable(held, this.watched?.(held.ref.id));
     await this.store?.purge(this.scope, held.ref.id, this.ROW_VERSION, { expectedAt: held.stored.head });
+    this.sessions.drop(held);
     this.boards.delete(held.ref.id);
     this.byKey.delete(held.key);
     for (const run of held.runs.keys()) this.runOwner.delete(run);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createResourceLifecycle, createResourceStore, type PrologueError } from "../src/index.js";
+import { createResourceLifecycle, createResourceStore } from "../src/resource/core/index.js";
+import { type PrologueError } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 
 function sync(run: () => unknown): PrologueError {
@@ -223,4 +224,36 @@ describe("准备阶段失败也要落终态", () => {
     expect(terminal.error?.code).toBe("MODEL_PROMPT_CACHE_UNAVAILABLE");
     await runtime.shutdown();
   }, 20_000);
+});
+
+it("rejects late leases during physical removal and does not claim success if removal fails", async () => {
+  const life = createResourceLifecycle();
+  const ref = { kind: "resource" as const, id: "purging", revision: 1 };
+  life.track(ref, { expiresAtMs: 2 });
+  const entered = Promise.withResolvers<void>();
+  const released = Promise.withResolvers<void>();
+  const sweep = life.collect({ nowMs: 5, purge: async () => {
+    entered.resolve();
+    await released.promise;
+    throw new Error("storage offline");
+  } });
+  await entered.promise;
+  try {
+    expect(() => life.lease({ ref, holder: "late", expiresAtMs: 10 })).toThrow(expect.objectContaining({ code: "RESOURCE_NOT_PUBLISHED" }));
+  } finally { released.resolve(); }
+  await expect(sweep).rejects.toThrow("storage offline");
+  const renewed = life.lease({ ref, holder: "recovered", expiresAtMs: 15 });
+  expect((await life.collect({ nowMs: 9, purge: () => { throw new Error("leased"); } })).heldByLease).toEqual([ref]);
+  life.release(renewed.id);
+  expect((await life.collect({ nowMs: 10, purge: () => {} })).purged).toEqual([ref]);
+});
+
+it("a caller cannot edit a published observation by mutating a returned block", async () => {
+  const store = createResourceStore(() => "immutable");
+  const stage = store.stage({ label: "text", mediaKind: "text" });
+  stage.write(new Uint8Array([1, 2, 3]));
+  const { ref } = stage.publish();
+  store.read(ref, 0).bytes.fill(5);
+  (await store.readChunk(ref, 0)).bytes.fill(6);
+  expect([...store.read(ref, 0).bytes]).toEqual([1, 2, 3]);
 });

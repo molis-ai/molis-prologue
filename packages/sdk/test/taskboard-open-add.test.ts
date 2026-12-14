@@ -421,11 +421,11 @@ describe("删板（T5）", () => {
     board = await boards.settleWait({ ref: board.ref, nodeId: "a", wait, outcome: "satisfied", onFailure: "block" });
     const eligible = board.nodes[0]!.continuation!;
     expect(eligible.state).toBe("eligible");
-    board = await boards.claimContinuation({ ref: board.ref, nodeId: "a", revision: eligible.revision, claim: { mode: "start" } });
+    board = await boards.claimContinuation({ ref: board.ref, nodeId: "a", continuationId: eligible.ref.id, revision: eligible.revision, claim: { mode: "start" } });
     const claimed = await refused(() => boards.remove(board.ref));
     expect(claimed.code).toBe("TASKBOARD_CONFLICT");
     expect(boards.get(board.ref)).toEqual(board);
-    await boards.releaseContinuation({ ref: board.ref, nodeId: "a", revision: eligible.revision + 1, to: "eligible" });
+    await boards.releaseContinuation({ ref: board.ref, nodeId: "a", continuationId: eligible.ref.id, revision: eligible.revision + 1, to: "eligible" });
     await boards.remove(board.ref);
     expect(boards.refs()).toEqual([]);
   });

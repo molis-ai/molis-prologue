@@ -40,7 +40,6 @@ permissions = [
   "allow-model-network-inspect",
   "allow-workspace-authorize",
   "allow-workspace-list",
-  "allow-workspace-search",
   "allow-workspace-read",
   "allow-workspace-read-bytes",
 ]

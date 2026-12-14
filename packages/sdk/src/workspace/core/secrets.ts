@@ -1,4 +1,4 @@
-import { assertPatternIsSafe } from "./root.js";
+import { parsePattern, checkScan, createPrologueError, type PatternExecutor } from "../../kernel/core/index.js";
 
 /**
  * 写前扫密钥：把 Key 写进仓库的那一笔，在提案之前就停。
@@ -43,6 +43,7 @@ export interface SecretFinding {
 
 export interface SecretScanner {
   /** 这台 Runtime 会拦哪几类。内置的在前，App 配的在后。 */
+  readonly signal?: AbortSignal;
   readonly kinds: readonly string[];
   /**
    * 只扫**这一笔新加的行**：基础里没有、目标里有的。
@@ -51,36 +52,42 @@ export interface SecretScanner {
    * 「这一笔把什么写进去了」。一行原封不动留着的旧密钥不是这一笔的事，
    * 把它改成另一把才是。
    */
-  findInAddedLines(baseText: string, nextText: string): SecretFinding | undefined;
+  findInAddedLines(baseText: string, nextText: string, signal: AbortSignal): Promise<SecretFinding | undefined>;
 }
 
-/**
- * 内置名单 + App 配的额外模式。
- *
- * 额外模式在这里就核（[`assertPatternIsSafe`](./root.ts)）：不合法或会
- * 灾难性回溯的，建 Runtime 那一刻失败，不留到写盘那一刻。
- */
-export function createSecretScanner(extraPatterns: readonly string[] = []): SecretScanner {
-  const extra: SecretPattern[] = extraPatterns.map((source, index) => {
-    assertPatternIsSafe(source);
-    return { kind: `configured-${index + 1}`, pattern: new RegExp(source) };
-  });
-  const all: readonly SecretPattern[] = [...HARD_SECRET_PATTERNS, ...extra];
+/** Validate when assembled, start a worker only if a patch has new lines and extra rules. */
+export function createSecretScanner(extraPatterns: readonly string[] = [], executor?: PatternExecutor): SecretScanner {
+  const sources = [...extraPatterns];
+  sources.forEach(source => parsePattern(source));
+  const extra = sources.map((_, index) => `configured-${index + 1}`);
   return Object.freeze({
-    kinds: Object.freeze(all.map((one) => one.kind)),
-    findInAddedLines(baseText: string, nextText: string): SecretFinding | undefined {
+    ...(executor && { signal: executor.signal }),
+    kinds: Object.freeze([...HARD_SECRET_PATTERNS.map(one => one.kind), ...extra]),
+    async findInAddedLines(baseText: string, nextText: string, signal: AbortSignal): Promise<SecretFinding | undefined> {
+      const active = signal;
+      checkScan(active);
       const baseLines = new Set(baseText.split("\n"));
       const lines = nextText.split("\n");
+      const added: number[] = [];
       for (let index = 0; index < lines.length; index += 1) {
         const line = lines[index] ?? "";
         if (baseLines.has(line)) continue;
-        for (const one of all) {
-          if (one.pattern.test(line)) {
-            return { kind: one.kind, line: index + 1 };
-          }
+        for (const one of HARD_SECRET_PATTERNS) {
+          if (one.pattern.test(line)) return { kind: one.kind, line: index + 1 };
         }
+        if (sources.length) added.push(index);
       }
-      return undefined;
+      if (!added.length) return undefined;
+      if (!executor) throw createPrologueError("TOOL_UNAVAILABLE", "The configured workspace scan is unavailable.");
+      const pattern = executor.open(sources, active);
+      try {
+        const [first] = await pattern.match(added.map(i => lines[i]).join("\n"), 1, 0);
+        if (first) return { kind: extra[first.pattern]!, line: added[first.line - 1]! + 1 };
+        return undefined;
+      } finally {
+        await pattern.close();
+        checkScan(active);
+      }
     },
   });
 }

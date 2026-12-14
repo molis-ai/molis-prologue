@@ -16,8 +16,12 @@ export function withoutObservations<T extends { storage: HostStorage }>(host: T)
     get: (input) => inner.get(input),
     list: (input) => inner.list(input),
     readSecure: (input) => inner.readSecure(input),
-    commit: (input) => inner.commit(input),
-    commitBatch: (inputs) => inner.commitBatch(inputs),
+    // Install observation/fault hooks on the actual writer. A guarded Node commit
+    // reaches these same methods after its final check, including lost receipts.
+    get commit() { return inner.commit.bind(inner); },
+    set commit(write: HostStorage["commit"]) { inner.commit = write; },
+    get commitBatch() { return inner.commitBatch.bind(inner); },
+    set commitBatch(write: HostStorage["commitBatch"]) { inner.commitBatch = write; },
     ...(inner.commitGuarded === undefined ? {} : { commitGuarded: (inputs: Parameters<NonNullable<HostStorage["commitGuarded"]>>[0], assertCurrent: () => void) => inner.commitGuarded!(inputs, assertCurrent) }),
     remove: (input) => inner.remove(input),
     purge: (input) => inner.purge(input),

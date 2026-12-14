@@ -1,7 +1,9 @@
 export {
   BUILT_IN_CHARACTERS,
+  characterRegistration,
   createCharacterRegistry,
   defaultExecutor,
+  freezeCharacter,
   hasMemoryScene,
   isDefaultExecutor,
   memoryPolicyOf,

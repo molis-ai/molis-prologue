@@ -1,5 +1,6 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
-import { createRuntime, type PolicyRule, type PrologueError } from "../src/index.js";
+import { type PolicyRule, type PrologueError } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -12,7 +13,7 @@ const SUBJECT = { what: "path" as const, segments: ["src", "a.ts"] };
  * 打开中的等待必须还在——否则链上那一笔副作用会等一个永远不来的答案。
  */
 async function boot(host: ReturnType<typeof createMemoryHost>, extraRules: readonly PolicyRule[] = []) {
-  return createRuntime({
+  return openForInspection({
     app: APP,
     host,
     rules: [...extraRules, { source: "user", effect: "ask", match: { what: "path", under: ["src"] } }],
@@ -33,7 +34,7 @@ describe("等待跨重启", () => {
   it("打开中的等待重启后还在，而且答得动", async () => {
     const host = createMemoryHost();
     const first = await boot(host);
-    const opened = await first.effects.prepare(propose("fp-1"), await first.readClock());
+    const opened = await effectOwner(first).prepare(propose("fp-1"), await first.readClock());
     expect(opened.pending?.state).toBe("open");
     const pendingRef = opened.pending!.ref;
     await first.shutdown();
@@ -45,11 +46,7 @@ describe("等待跨重启", () => {
     expect(second.effects.pendings.get(pendingRef)?.state).toBe("open");
 
     // 读回来的那一笔真的答得动。
-    const outcome = await second.effects.pendings.answer(
-      pendingRef,
-      { kind: "effect-approval", answer: "allow" },
-      await second.readClock(),
-    );
+    const outcome = await second.effects.answer(pendingRef, { kind: "effect-approval", answer: "allow" });
     expect(outcome.authorized).toBe(true);
   });
 
@@ -57,9 +54,9 @@ describe("等待跨重启", () => {
     const host = createMemoryHost();
     const first = await boot(host);
     const now = await first.readClock();
-    const opened = await first.effects.prepare(propose("fp-1"), now);
+    const opened = await effectOwner(first).prepare(propose("fp-1"), now);
     const pendingRef = opened.pending!.ref;
-    await first.effects.pendings.answer(pendingRef, { kind: "effect-approval", answer: "deny" }, now);
+    await first.effects.answer(pendingRef, { kind: "effect-approval", answer: "deny" });
     await first.shutdown();
 
     const second = await boot(host);
@@ -79,11 +76,7 @@ describe("等待跨重启", () => {
 
     let failure: PrologueError | undefined;
     try {
-      await second.effects.pendings.answer(
-        pendingRef,
-        { kind: "effect-approval", answer: "allow" },
-        await second.readClock(),
-      );
+      await second.effects.answer(pendingRef, { kind: "effect-approval", answer: "allow" });
     } catch (caught) {
       failure = caught as PrologueError;
     }
@@ -93,7 +86,7 @@ describe("等待跨重启", () => {
   it("默认不过期：钟走过 11 分钟再重启，那笔待批仍开着，人答了照样落地", async () => {
     const host = createMemoryHost();
     const first = await boot(host);
-    const opened = await first.effects.prepare(propose("fp-1"), await first.readClock());
+    const opened = await effectOwner(first).prepare(propose("fp-1"), await first.readClock());
     const pendingRef = opened.pending!.ref;
     expect(opened.pending!.expiresAtMs).toBeUndefined();
     await first.shutdown();
@@ -103,11 +96,7 @@ describe("等待跨重启", () => {
     const second = await boot(host);
     const back = await second.restorePendings();
     expect(back.map((one) => one.ref.id)).toContain(pendingRef.id);
-    const outcome = await second.effects.pendings.answer(
-      pendingRef,
-      { kind: "effect-approval", answer: "allow" },
-      await second.readClock(),
-    );
+    const outcome = await second.effects.answer(pendingRef, { kind: "effect-approval", answer: "allow" });
     expect(outcome.authorized).toBe(true);
     expect(second.effects.get(opened.ref)?.state).toBe("authorized");
   });
@@ -115,7 +104,7 @@ describe("等待跨重启", () => {
   it("App 显式给的有限期限仍走 Host 时钟：读回来那一刻就按当前读数定死", async () => {
     const host = createMemoryHost();
     const first = await boot(host);
-    const opened = await first.effects.prepare({ ...propose("fp-1"), approvalTtlMs: 60_000 }, await first.readClock());
+    const opened = await effectOwner(first).prepare({ ...propose("fp-1"), approvalTtlMs: 60_000 }, await first.readClock());
     const pendingRef = opened.pending!.ref;
     const expiresAtMs = opened.pending!.expiresAtMs!;
     await first.shutdown();
@@ -134,12 +123,8 @@ describe("等待跨重启", () => {
     const host = createMemoryHost();
     const first = await boot(host);
     const now = await first.readClock();
-    const opened = await first.effects.prepare(propose("fp-1"), now);
-    const outcome = await first.effects.pendings.answer(
-      opened.pending!.ref,
-      { kind: "effect-approval", answer: "later" },
-      now,
-    );
+    const opened = await effectOwner(first).prepare(propose("fp-1"), now);
+    const outcome = await first.effects.answer(opened.pending!.ref, { kind: "effect-approval", answer: "later" });
     const reopened = outcome.reopened!.ref;
     await first.shutdown();
 
@@ -160,17 +145,9 @@ describe("等待跨重启", () => {
     const host = createMemoryHost();
     const first = await boot(host);
     const now = await first.readClock();
-    const opened = await first.effects.prepare(propose("fp-adjust"), now);
-    const later = await first.effects.pendings.answer(
-      opened.pending!.ref,
-      { kind: "effect-approval", answer: "later" },
-      now,
-    );
-    await first.effects.pendings.answer(
-      later.reopened!.ref,
-      { kind: "effect-approval", answer: "adjust", adjusted: { text: "revised" } },
-      now,
-    );
+    const opened = await effectOwner(first).prepare(propose("fp-adjust"), now);
+    const later = await first.effects.answer(opened.pending!.ref, { kind: "effect-approval", answer: "later" });
+    await first.effects.answer(later.reopened!.ref, { kind: "effect-approval", answer: "adjust", adjusted: { text: "revised" } });
     await first.shutdown();
 
     const second = await boot(host);
@@ -179,7 +156,7 @@ describe("等待跨重启", () => {
     let writes = 0;
     let failure: PrologueError | undefined;
     try {
-      await second.effects.dispatch(opened.ref, { recheck: () => true, run: async () => void (writes += 1) });
+      await effectOwner(second).dispatch(opened.ref, { recheck: () => true, run: async () => void (writes += 1) });
     } catch (caught) {
       failure = caught as PrologueError;
     }
@@ -192,25 +169,25 @@ describe("等待跨重启", () => {
     const first = await boot(host);
     const now = await first.readClock();
     const mine = { session: "s1", run: "r1" };
-    const opened = await first.effects.prepare({ ...propose("fp-approved"), origin: mine }, now);
-    await first.effects.pendings.answer(opened.pending!.ref, { kind: "effect-approval", answer: "allow" }, now);
-    const other = await first.effects.prepare({ ...propose("fp-to-cancel"), origin: mine }, now);
-    await first.effects.pendings.answer(other.pending!.ref, { kind: "effect-approval", answer: "allow" }, now);
+    const opened = await effectOwner(first).prepare({ ...propose("fp-approved"), origin: mine }, now);
+    await first.effects.answer(opened.pending!.ref, { kind: "effect-approval", answer: "allow" });
+    const other = await effectOwner(first).prepare({ ...propose("fp-to-cancel"), origin: mine }, now);
+    await first.effects.answer(other.pending!.ref, { kind: "effect-approval", answer: "allow" });
     await first.shutdown();
 
     const second = await boot(host);
     expect(second.effects.get(opened.ref)?.state).toBe("authorized");
     // 同一跑接着来：不重问，拿到的就是原来那一笔。
-    const again = await second.effects.prepare({ ...propose("fp-approved"), origin: mine }, await second.readClock());
+    const again = await effectOwner(second).prepare({ ...propose("fp-approved"), origin: mine }, await second.readClock());
     expect(again.ref).toEqual(opened.ref);
     expect(again.state).toBe("authorized");
     let writes = 0;
-    const receipt = await second.effects.dispatch(again.ref, { recheck: () => true, run: async () => void (writes += 1) });
+    const receipt = await effectOwner(second).dispatch(again.ref, { recheck: () => true, run: async () => void (writes += 1) });
     expect(receipt).toMatchObject({ state: "completed", dispatches: 1 });
     expect(writes).toBe(1);
     // 人显式取消：从此派不出去。
     expect((await second.effects.cancel(other.ref)).state).toBe("cancelled");
-    await expect(second.effects.dispatch(other.ref, { recheck: () => true, run: async () => void (writes += 1) }))
+    await expect(effectOwner(second).dispatch(other.ref, { recheck: () => true, run: async () => void (writes += 1) }))
       .rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
     expect(writes).toBe(1);
   });
@@ -219,15 +196,15 @@ describe("等待跨重启", () => {
     const host = createMemoryHost();
     const first = await boot(host);
     const now = await first.readClock();
-    const opened = await first.effects.prepare({ ...propose("fp-shared"), origin: { session: "s1", run: "r1" } }, now);
-    await first.effects.pendings.answer(opened.pending!.ref, { kind: "effect-approval", answer: "allow" }, now);
+    const opened = await effectOwner(first).prepare({ ...propose("fp-shared"), origin: { session: "s1", run: "r1" } }, now);
+    await first.effects.answer(opened.pending!.ref, { kind: "effect-approval", answer: "allow" });
     await first.shutdown();
 
     const second = await boot(host);
-    const elsewhere = await second.effects.prepare({ ...propose("fp-shared"), origin: { session: "s2", run: "r9" } }, await second.readClock());
+    const elsewhere = await effectOwner(second).prepare({ ...propose("fp-shared"), origin: { session: "s2", run: "r9" } }, await second.readClock());
     expect(elsewhere.ref).not.toEqual(opened.ref);
     expect(elsewhere.state).toBe("awaiting-approval");
-    const otherRun = await second.effects.prepare({ ...propose("fp-shared"), origin: { session: "s1", run: "r2" } }, await second.readClock());
+    const otherRun = await effectOwner(second).prepare({ ...propose("fp-shared"), origin: { session: "s1", run: "r2" } }, await second.readClock());
     expect(otherRun.state).toBe("awaiting-approval");
   });
 
@@ -236,16 +213,16 @@ describe("等待跨重启", () => {
     const first = await boot(host);
     const now = await first.readClock();
     const mine = { session: "s1", run: "r1" };
-    const opened = await first.effects.prepare({ ...propose("fp-later-denied"), origin: mine }, now);
-    await first.effects.pendings.answer(opened.pending!.ref, { kind: "effect-approval", answer: "allow" }, now);
+    const opened = await effectOwner(first).prepare({ ...propose("fp-later-denied"), origin: mine }, now);
+    await first.effects.answer(opened.pending!.ref, { kind: "effect-approval", answer: "allow" });
     await first.shutdown();
 
     const second = await boot(host, [{ source: "user", effect: "deny", match: { what: "path", under: ["src"] } }]);
-    const again = await second.effects.prepare({ ...propose("fp-later-denied"), origin: mine }, await second.readClock());
+    const again = await effectOwner(second).prepare({ ...propose("fp-later-denied"), origin: mine }, await second.readClock());
     expect(again.ref).toEqual(opened.ref);
     expect(again.state).toBe("denied");
     let writes = 0;
-    await expect(second.effects.dispatch(again.ref, { recheck: () => true, run: async () => void (writes += 1) }))
+    await expect(effectOwner(second).dispatch(again.ref, { recheck: () => true, run: async () => void (writes += 1) }))
       .rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
     expect(writes).toBe(0);
   });
@@ -254,13 +231,13 @@ describe("等待跨重启", () => {
     const host = createMemoryHost();
     const first = await boot(host);
     const now = await first.readClock();
-    const opened = await first.effects.prepare({ ...propose("fp-infinite"), approvalTtlMs: Number.POSITIVE_INFINITY }, now);
+    const opened = await effectOwner(first).prepare({ ...propose("fp-infinite"), approvalTtlMs: Number.POSITIVE_INFINITY }, now);
     expect(opened.proposal.approvalTtlMs).toBeUndefined();
     expect(opened.pending?.expiresAtMs).toBeUndefined();
     await first.shutdown();
 
     const second = await boot(host);
-    expect(second.effects.effectRecoveryIssue).toBeUndefined();
+    expect(effectOwner(second).effectRecoveryIssue).toBeUndefined();
     const recovery = await second.effects.readRecovery();
     expect(recovery.unavailable).toEqual([]);
     expect(recovery.effects.map((one) => one.ref.id)).toContain(opened.ref.id);
@@ -284,7 +261,7 @@ describe("等待跨重启：界面动作", () => {
   };
 
   async function bootUi(host: ReturnType<typeof createMemoryHost>) {
-    return createRuntime({
+    return openForInspection({
       app: APP,
       host,
       rules: [{ source: "user", effect: "ask", match: { what: "surface", scope: "https://bank.example" } }],
@@ -295,7 +272,7 @@ describe("等待跨重启：界面动作", () => {
   it("**在网银上点一下那笔，重启之后还在，而且答得动**", async () => {
     const host = createMemoryHost();
     const first = await bootUi(host);
-    const opened = await first.effects.prepare(
+    const opened = await effectOwner(first).prepare(
       {
         kind: "local_write",
         subject: ON_BANK,
@@ -313,11 +290,7 @@ describe("等待跨重启：界面动作", () => {
     expect(back.map((one) => one.ref.id)).toContain(pendingRef.id);
     // **主体原样读回来**——少一项，人看到的就不是他当初被问的那件事。
     expect(second.effects.get(opened.ref)?.proposal.subject).toEqual(ON_BANK);
-    const outcome = await second.effects.pendings.answer(
-      pendingRef,
-      { kind: "effect-approval", answer: "allow" },
-      await second.readClock(),
-    );
+    const outcome = await second.effects.answer(pendingRef, { kind: "effect-approval", answer: "allow" });
     expect(outcome.authorized).toBe(true);
     await second.shutdown();
   });
@@ -358,7 +331,7 @@ describe("等待跨重启：调用归属（BL-162）", () => {
   it("BL162-01 盖了三项的归属，等待和副作用都原样读回来", async () => {
     const host = createMemoryHost();
     const first = await boot(host);
-    const opened = await first.effects.prepare({ ...propose("fp-stamped"), origin: STAMPED }, await first.readClock());
+    const opened = await effectOwner(first).prepare({ ...propose("fp-stamped"), origin: STAMPED }, await first.readClock());
     expect(opened.pending?.origin).toEqual(STAMPED);
     expect(opened.proposal.origin).toEqual(STAMPED);
     const pendingRef = opened.pending!.ref;
@@ -378,7 +351,7 @@ describe("等待跨重启：调用归属（BL-162）", () => {
     const host = createMemoryHost();
     const first = await boot(host);
     const plain = { session: "session-a", run: "run-a" };
-    const opened = await first.effects.prepare({ ...propose("fp-plain"), origin: plain }, await first.readClock());
+    const opened = await effectOwner(first).prepare({ ...propose("fp-plain"), origin: plain }, await first.readClock());
     const pendingRef = opened.pending!.ref;
     await first.shutdown();
 
@@ -393,10 +366,10 @@ describe("等待跨重启：调用归属（BL-162）", () => {
   it("BL162-03 在、却读不成的那几项，整笔等待算损坏，不悄悄丢掉那一栏", async () => {
     const host = createMemoryHost();
     const first = await boot(host);
-    const opened = await first.effects.prepare({ ...propose("fp-damaged"), origin: STAMPED }, await first.readClock());
+    const opened = await effectOwner(first).prepare({ ...propose("fp-damaged"), origin: STAMPED }, await first.readClock());
     const pendingRef = opened.pending!.ref;
     // 答掉它：已结束的等待不在内存里，`read` 要从 Host 存储上读（打开中的那几笔读的是内存里的）。
-    await first.effects.pendings.answer(pendingRef, { kind: "effect-approval", answer: "allow" }, await first.readClock());
+    await first.effects.answer(pendingRef, { kind: "effect-approval", answer: "allow" });
     await first.shutdown();
 
     const second = await boot(host);
@@ -436,22 +409,22 @@ describe("等待跨重启：调用归属（BL-162）", () => {
     };
     for (const [index, [label, change]] of DAMAGED.entries()) {
       const origin = { ...STAMPED, ...change } as never;
-      await expect(first.effects.prepare({ ...propose(`fp-bad-${String(index)}`), origin }, now), label).rejects.toMatchObject({
+      await expect(effectOwner(first).prepare({ ...propose(`fp-bad-${String(index)}`), origin }, now), label).rejects.toMatchObject({
         code: "EFFECT_ORIGIN_INVALID",
       });
-      await expect(first.effects.pendings.open({ kind: "text", why: "name it", ttlMs: 60_000, origin }, now), label).rejects.toMatchObject({
+      await expect(effectOwner(first).pendings.open({ kind: "text", why: "name it", ttlMs: 60_000, origin }, now), label).rejects.toMatchObject({
         code: "EFFECT_ORIGIN_INVALID",
       });
     }
     // 归属根本不是一个对象，也一样。
-    await expect(first.effects.prepare({ ...propose("fp-bad-shape"), origin: "run-a" as never }, now)).rejects.toMatchObject({
+    await expect(effectOwner(first).prepare({ ...propose("fp-bad-shape"), origin: "run-a" as never }, now)).rejects.toMatchObject({
       code: "EFFECT_ORIGIN_INVALID",
     });
     expect(await stored()).toBe(0);
     // 指纹已经有一笔时也先核归属：不能借一笔已有的效果把读不回来的归属带进门。
-    const good = await first.effects.prepare({ ...propose("fp-good"), origin: STAMPED }, now);
+    const good = await effectOwner(first).prepare({ ...propose("fp-good"), origin: STAMPED }, now);
     await expect(
-      first.effects.prepare({ ...propose("fp-good"), origin: { ...STAMPED, toolCall: "" } as never }, now),
+      effectOwner(first).prepare({ ...propose("fp-good"), origin: { ...STAMPED, toolCall: "" } as never }, now),
     ).rejects.toMatchObject({ code: "EFFECT_ORIGIN_INVALID" });
     await first.shutdown();
 
@@ -480,7 +453,7 @@ describe("等待跨重启：调用归属（BL-162）", () => {
       step: { board: "b".repeat(256), node: "n".repeat(256), generation: 1 },
     };
     // 等于上限：收，而且是原样的。
-    const accepted = await first.effects.prepare({ ...propose("fp-at-limit"), origin: AT_LIMIT }, now);
+    const accepted = await effectOwner(first).prepare({ ...propose("fp-at-limit"), origin: AT_LIMIT }, now);
     expect(accepted.pending?.origin).toEqual(AT_LIMIT);
 
     // 超长：四栏都截到 256 收下，prepare 和开等待都是；截断不劈开代理对。
@@ -496,10 +469,10 @@ describe("等待跨重启：调用归属（BL-162）", () => {
       modelCall: "m".repeat(255),
       step: { board: "b".repeat(256), node: "n".repeat(256), generation: 1 },
     };
-    const over = await first.effects.prepare({ ...propose("fp-over"), origin: OVER }, now);
+    const over = await effectOwner(first).prepare({ ...propose("fp-over"), origin: OVER }, now);
     expect(over.proposal.origin).toEqual(CUT);
     expect(over.pending?.origin).toEqual(CUT);
-    const text = await first.effects.pendings.open({ kind: "text", why: "name it", ttlMs: 60_000, origin: OVER }, now);
+    const text = await effectOwner(first).pendings.open({ kind: "text", why: "name it", ttlMs: 60_000, origin: OVER }, now);
     expect(text.origin).toEqual(CUT);
     await first.shutdown();
 

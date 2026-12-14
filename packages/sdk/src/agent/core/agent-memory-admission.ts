@@ -56,14 +56,14 @@ export class RunMemoryAdmission {
     this.used = admitted.tokens;
     this.initialized = true;
   }
-  admit(items: readonly ContextItem[], snapshots: readonly MemoryReadSnapshot[], budgetTokens: number, beforeCommit: () => void) {
+  admit(items: readonly ContextItem[], snapshots: ReadonlyMap<string, MemoryReadSnapshot>, budgetTokens: number, beforeCommit: () => void) {
     if (this.abort.signal.aborted) throw createPrologueError("AGENT_CONTROL_INVALID", "This Run's memory expansion is closed.");
     const ceiling = Math.min(this.ceiling, budgetTokens);
     if (ceiling < this.used) throw createPrologueError("CONTEXT_BUDGET_EXCEEDED", "The current memory allowance is below this Run's already admitted payload.");
     const selected = fitMemoryItems({ items, counter: this.counter, budgetTokens: ceiling - this.used,
       seen: this.items.map((item) => item.memory!) });
     const selectedSnapshots = selected.items.map((item) => {
-      const snapshot = snapshots.find((one) => one.target.ref.id === item.memory!.ref.id && one.target.version === item.memory!.version && one.readMode === "explicit");
+      const snapshot = snapshots.get(item.memory!.ref.id);
       if (snapshot === undefined) throw createPrologueError("CONTEXT_SOURCE_MISSING", "Memory expansion lacks its canonical identity.");
       return snapshot;
     });
@@ -76,10 +76,11 @@ export class RunMemoryAdmission {
     }
     return selected;
   }
-  take(): readonly AgentOpeningMessage[] {
+  take(onTake: (items: readonly ContextItem[]) => void): readonly AgentOpeningMessage[] {
     if (this.abort.signal.aborted) return [];
     const items = this.pending.splice(0);
     const projected = projectMemoryItems(items, this.items);
+    onTake(items);
     return projected.map((one, index) => ({ role: "user", text: one.text, source: "context-data", preserve: false,
       origin: items[index]!.origin, ...(one.memory === undefined ? {} : { memory: one.memory }) }));
   }

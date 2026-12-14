@@ -1,4 +1,6 @@
 import { createPrologueError, redactPublicText, stableStringify, type ExactRef } from "../../kernel/core/index.js";
+import { assertStorageSegment, OWNER_SEPARATOR } from "../../host/core/index.js";
+import { commitCollection } from "./collection-commit.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 
 /**
@@ -138,7 +140,18 @@ export function assertHeaderIsSafe(header: Readonly<Record<string, unknown>>): v
 export const SHAPE_KEY = "__shapeVersion";
 export const HEADER_KEY = "__header";
 
+/** One mapping for all App-owned rows, including migration and batch operations. */
+export function collectionKind(store: ScopedStorage, id: string): string {
+  if (typeof id !== "string" || id.includes(OWNER_SEPARATOR)) {
+    throw createPrologueError("STORAGE_KEY_INVALID", "A collection needs one safe identifier.");
+  }
+  const kind = `app.${assertStorageSegment(id, "kind")}`;
+  store.assertKind(kind);
+  return kind;
+}
+
 interface Registered {
+  readonly kind: string;
   readonly input: CollectionInput;
   readonly ref: ExactRef<"collection">;
 }
@@ -253,7 +266,7 @@ export function createCollectionRegistry(deps: {
   const operations = new Map<string, { fingerprint: string; result: RecordHeader }>();
   const operationKey = (collectionId: string, operationId: string): string => `${collectionId}\u0000${operationId}`;
   const remember = (key: string, fingerprint: string, result: RecordHeader): void => {
-    operations.set(key, { fingerprint, result });
+    operations.set(key, { fingerprint, result: structuredClone(result) });
     for (const oldest of operations.keys()) {
       if (operations.size <= MAX_REMEMBERED_OPERATIONS) break;
       operations.delete(oldest);
@@ -297,25 +310,18 @@ export function createCollectionRegistry(deps: {
     );
   };
 
+  const rowInput = (entry: Registered, input: WriteInput) => ({
+    kind: entry.kind,
+    id: input.id,
+    expectedVersion: input.expectedVersion,
+    metadata: { [SHAPE_KEY]: entry.input.shapeVersion, [HEADER_KEY]: input.header },
+    ...(input.body === undefined ? {} : { secureBody: input.body }),
+  });
+
   const write = async (entry: Registered, rawInput: WriteInput): Promise<RecordHeader> => {
     const input = checkedWrite(entry, rawInput);
     try {
-      const commitOne = async (): Promise<RecordHeader> => {
-        /*
-         * 写进去的就是**当前形状**：头上盖当前形状版本号。App 写的头按当前形状
-         * 给——盘上那一行原来是什么形状不拦这一笔（旧行可以直接用新形状覆写）。
-         */
-        // 头和加密体**一次提交**。Host 那边加密不可用就整次失败——
-        // 不会留下「头在、正文没有」的悬挂让人以为对象还在。
-        const record = await deps.store.commit({
-          kind: entry.input.id,
-          id: input.id,
-          expectedVersion: input.expectedVersion,
-          metadata: { [SHAPE_KEY]: entry.input.shapeVersion, [HEADER_KEY]: input.header },
-          ...(input.body === undefined ? {} : { secureBody: input.body }),
-        });
-        return toRow(entry, record);
-      };
+      const commitOne = async (): Promise<RecordHeader> => toRow(entry, (await commitCollection(deps.store, rowInput(entry, input)))[0]!);
 
       if (input.operationId === undefined) {
         return await commitOne();
@@ -333,7 +339,7 @@ export function createCollectionRegistry(deps: {
             );
           }
           // 同标识同内容：**回放原结果，落盘次数为零**。
-          return held.result;
+          return structuredClone(held.result);
         }
         const row = await commitOne();
         remember(opKey, fingerprint, row);
@@ -345,7 +351,12 @@ export function createCollectionRegistry(deps: {
   };
 
   return {
-    register(input): Collection {
+    register({ id, shapeVersion, sensitivity }): Collection {
+      const kind = collectionKind(deps.store, id);
+      const input = { id, shapeVersion, sensitivity };
+      if (sensitivity !== "header-only" && sensitivity !== "secure-body") {
+        throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A collection needs an explicit sensitivity.");
+      }
       if (registered.has(input.id)) {
         throw createPrologueError(
           "APPDATA_COLLECTION_CONFLICT",
@@ -355,7 +366,7 @@ export function createCollectionRegistry(deps: {
       if (!Number.isInteger(input.shapeVersion) || input.shapeVersion < 1) {
         throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A shape version must be a positive integer.");
       }
-      const entry: Registered = { input, ref: deps.mintRef("collection", input.id) };
+      const entry: Registered = { input, kind, ref: deps.mintRef("collection", input.id) };
       registered.set(input.id, entry);
       return {
         ref: entry.ref,
@@ -393,7 +404,7 @@ export function createCollectionRegistry(deps: {
         },
 
         async get(recordId): Promise<RecordHeader | undefined> {
-          const held = await deps.store.get({ kind: entry.input.id, id: recordId });
+          const held = await deps.store.get({ kind: entry.kind, id: recordId });
           if (held === undefined || held.tombstoned) {
             // 墓碑对读者就是「没有」。报「已删」会泄漏它存在过。
             return undefined;
@@ -402,12 +413,12 @@ export function createCollectionRegistry(deps: {
         },
 
         async readBody(recordId): Promise<Uint8Array> {
-          return deps.store.readSecure({ kind: entry.input.id, id: recordId });
+          return deps.store.readSecure({ kind: entry.kind, id: recordId });
         },
 
         async remove(input): Promise<RecordHeader> {
           const record = await deps.store.remove({
-            kind: entry.input.id,
+            kind: entry.kind,
             id: input.id,
             expectedVersion: input.expectedVersion,
           });
@@ -421,13 +432,13 @@ export function createCollectionRegistry(deps: {
         },
 
         async purge(recordId): Promise<void> {
-          await deps.store.purge({ kind: entry.input.id, id: recordId });
+          await deps.store.purge({ kind: entry.kind, id: recordId });
         },
 
         async list(input = {}): Promise<ListPage> {
           // 游标就是存储那一层的键集游标（「上一页最后一个 id」）：无关写入不打断翻页。
           const page = await deps.store.list({
-            kind: entry.input.id,
+            kind: entry.kind,
             ...(input.limit === undefined ? {} : { limit: input.limit }),
             ...(input.cursor === undefined ? {} : { cursor: input.cursor }),
           });
@@ -499,7 +510,7 @@ export function createCollectionRegistry(deps: {
                         `Operation "${item.input.operationId}" was already used with different content.`,
                       );
                     }
-                    slots.push({ kind: "replayed", row: held.result });
+                    slots.push({ kind: "replayed", row: structuredClone(held.result) });
                     continue;
                   }
                   const duplicate = seenInBatch.get(item.opKey);
@@ -524,20 +535,7 @@ export function createCollectionRegistry(deps: {
                 }
               }
 
-              const committedRows =
-                toCommit.length === 0
-                  ? []
-                  : (
-                      await deps.store.commitBatch(
-                        toCommit.map(({ input }) => ({
-                          kind: entry.input.id,
-                          id: input.id,
-                          expectedVersion: input.expectedVersion,
-                          metadata: { [SHAPE_KEY]: entry.input.shapeVersion, [HEADER_KEY]: input.header },
-                          ...(input.body === undefined ? {} : { secureBody: input.body }),
-                        })),
-                      )
-                    ).map((record) => toRow(entry, record));
+              const committedRows = (await commitCollection(deps.store, toCommit.map(item => rowInput(entry, item.input)))).map(record => toRow(entry, record));
 
               for (let at = 0; at < toCommit.length; at += 1) {
                 const item = toCommit[at]!;

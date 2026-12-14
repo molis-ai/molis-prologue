@@ -10,7 +10,7 @@ import { createPrologueError } from "../../kernel/core/index.js";
  * 检索时看到什么——那是人的视野，不该由被检索的一方来调。
  */
 export interface SessionMetadata {
-  /** 有界的一组标签。**按加入顺序，不重复。** */
+  /** App 指定的标签。**按加入顺序，不重复。** */
   readonly tags: readonly string[];
   readonly favorite: boolean;
   /** 人写的标题。**引擎不自动生成**——要自动生成是 App 的事。 */
@@ -23,13 +23,6 @@ export interface SessionMetadata {
    */
   readonly privacy: boolean;
 }
-
-/** 一条会话最多挂多少个标签；多出来的按加入顺序留前面这些。 */
-export const MAX_TAGS = 32;
-/** 一个标签最长多少字；超了截断。 */
-export const MAX_TAG_CHARS = 64;
-/** 标题最长多少字；超了截断。 */
-export const MAX_TITLE_CHARS = 200;
 
 /**
  * 控制字符和换行。
@@ -46,42 +39,39 @@ export const EMPTY_METADATA: SessionMetadata = Object.freeze({
   privacy: false,
 });
 
-/** 把一段给人看的字收成一行：控制字符与换行换成空格、去首尾空白、按字符（不拆代理对）截到上限。 */
-function oneLine(value: unknown, what: string, maxChars: number): string {
+/** 把一段给人看的字收成一行：控制字符与换行换成空格、去首尾空白。 */
+function oneLine(value: unknown, what: string): string {
   if (typeof value !== "string") {
     throw createPrologueError("SESSION_METADATA_INVALID", `A ${what} must be text.`);
   }
-  const line = value.replace(CONTROL_RUNS, " ").trim();
-  const chars = Array.from(line);
-  return chars.length > maxChars ? chars.slice(0, maxChars).join("").trimEnd() : line;
+  return value.replace(CONTROL_RUNS, " ").trim();
 }
 
 /**
  * 一个标签收成什么样。
  *
  * **不用寻址片段那套规则**：那一套只认 ASCII，而这个产品的用户会用中文打标签。任何 Unicode 文字都行；
- * 换行收成空格、超长截断。收完是空的（`" "` 在界面上看不见、点不着）返回 `undefined`，由整组丢掉。
+ * 换行收成空格。收完是空的（`" "` 在界面上看不见、点不着）返回 `undefined`，由整组丢掉。
  */
 export function normalizeTag(value: string): string | undefined {
-  const tag = oneLine(value, "tag", MAX_TAG_CHARS);
+  const tag = oneLine(value, "tag");
   return tag.length === 0 ? undefined : tag;
 }
 
-/** 一整组标签：逐个收拢，去重（打两遍是一遍，人手滑不是错误），按加入顺序留前 `MAX_TAGS` 个。 */
+/** 以完整文本去重，按首次加入排序。 */
 export function normalizeTags(values: readonly string[]): readonly string[] {
-  const out: string[] = [];
-  for (const one of values) {
-    const tag = normalizeTag(one);
-    if (tag !== undefined && !out.includes(tag)) out.push(tag);
-    if (out.length === MAX_TAGS) break;
+  const tags = new Set<string>();
+  for (const value of values) {
+    const tag = normalizeTag(value);
+    if (tag !== undefined) tags.add(tag);
   }
-  return Object.freeze(out);
+  return Object.freeze([...tags]);
 }
 
-/** 标题收成一行并截断。空标题就是没有标题——不存空串，空串和「没设过」在界面上长得一样。 */
+/** 标题收成一行。空标题就是没有标题。 */
 export function normalizeTitle(value: string | undefined): string | undefined {
   if (value === undefined) return undefined;
-  const title = oneLine(value, "title", MAX_TITLE_CHARS);
+  const title = oneLine(value, "title");
   return title.length === 0 ? undefined : title;
 }
 
@@ -124,7 +114,7 @@ export function visibleUnderPrivacy<T extends { readonly type: string }>(
   if (!privacy) {
     return event;
   }
-  if (event.type === "reasoning-delta") {
+  if (event.type === "reasoning-delta" || event.type === "tool-generation" || event.type === "command-progress") {
     // 推理过程。**整条不发**——截一半发出去还是发出去了。
     return undefined;
   }
@@ -134,7 +124,7 @@ export function visibleUnderPrivacy<T extends { readonly type: string }>(
      * 不发**；但「来过一个读不懂的帧」这件事要留着——整条吞掉的话，
      * 人就查不出流里到底来过什么。
      */
-    return { ...event, frame: "" } as unknown as T;
+    return Object.freeze({ ...event, frame: "" });
   }
   return event;
 }

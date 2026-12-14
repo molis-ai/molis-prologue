@@ -1,10 +1,11 @@
+import { createRegistryStore } from "../src/runtime/core/index.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { readFile } from "node:fs/promises";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createRuntime, createRegistryStore, type ModelEvent, type Runtime, type InputRef } from "../src/index.js";
+import { createRuntime, type ModelEvent, type Runtime, type InputRef } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { ScopedStorage } from "../src/runtime/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
@@ -425,7 +426,7 @@ describe("taskboard-external-checks", () => {
       const { wait } = await runtime.waits.arm({ session: me, by: "app", reason: "the build writes READY", arrangement: {
         scope: { board: board.ref.id, node: "p", generation: 1 },
         on: [{ kind: "external", check: { checker: { id: "file", version: "1" }, params: { path: "status.txt", contains: "READY" }, source: { kind: "file", id: "status.txt" } } }],
-        mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep", deadlineMs: Date.now() + 60_000, autoContinue: true } }, Date.now());
+        mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep", deadlineMs: Date.now() + 60_000, autoContinue: true } });
       await runtime.boards.transition({ ref: board.ref, nodeId: "p", to: "waiting" });
       for (const deadline = Date.now() + 5_000; looked.length < 2;) {
         if (Date.now() > deadline) throw new Error("the checker never looked");

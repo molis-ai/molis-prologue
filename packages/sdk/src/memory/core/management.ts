@@ -72,7 +72,7 @@ export type MemoryBatchItemResult = {
   | { readonly status: "already-absent" }
   | { readonly status: "conflict"; readonly code: string }
   /** This invocation did not dispatch the item; earlier attempts remain unproven. */
-  | { readonly status: "not-executed"; readonly reason: "cancelled" | "stopped" }
+  | { readonly status: "not-executed"; readonly reason: "cancelled" | "stopped"; readonly code?: string }
   | { readonly status: "unknown"; readonly code: string }
 );
 export interface MemoryBatchResult { readonly results: readonly MemoryBatchItemResult[] }
@@ -316,8 +316,15 @@ export class MemoryManagement {
         else results.push({ ...identity, status: "completed", version: (await this.writes.enqueue(item.ref, item.mutation, condition, held)).version });
       } catch (error) {
         const code = isPrologueError(error) ? error.code : "STORAGE_UNAVAILABLE";
-        if (isUncommittedMemoryMutation(error)) results.push({ ...identity, status: "conflict", code });
-        else { results.push({ ...identity, status: "unknown", code }); stopped = true; }
+        if (!isUncommittedMemoryMutation(error)) {
+          results.push({ ...identity, status: "unknown", code });
+          stopped = true;
+        } else if (code === "STORAGE_CONFLICT") {
+          results.push({ ...identity, status: "conflict", code });
+        } else {
+          results.push({ ...identity, status: "not-executed", reason: code === "CANCELLED" ? "cancelled" : "stopped", code });
+          stopped = true;
+        }
       }
     }
     return freezeMemoryValue({ results });

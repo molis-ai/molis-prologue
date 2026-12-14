@@ -9,8 +9,8 @@
  */
 import { runGuardrails, type GuardrailOutcome } from "./guardrail.js";
 import { createPrologueError, errorFromUnknown } from "../../kernel/core/index.js";
-import { createRunBudget } from "./budget.js";
-import type { AgentLoopInput } from "./loop-contract.js";
+import { budgetForAgent } from "./budget.js";
+import type { AgentLoopInput, PublishCheckpoint } from "./loop-contract.js";
 import { createLoopScope, openTurnState } from "./loop-state.js";
 import { callModel, prepareModelCall } from "./loop-model-call.js";
 import { concludeAnswer, settleReply } from "./loop-reply.js";
@@ -26,9 +26,9 @@ import { runToolCalls } from "./loop-tools.js";
  * 最常见的一种是 Runtime 已经关了而这一跑还在走——那时连读一下钟
  * 都会抛。
  */
-export async function runAgentLoop(input: AgentLoopInput): Promise<void> {
+export async function runAgentLoop(input: AgentLoopInput, publish?: PublishCheckpoint): Promise<void> {
   try {
-    await driveAgentLoop(input);
+    await driveAgentLoop(input, publish);
   } catch (error) {
     input.guards.control.settle("failed");
     input.run.emit({ type: "failed", error: errorFromUnknown(error) });
@@ -40,7 +40,7 @@ export async function runAgentLoop(input: AgentLoopInput): Promise<void> {
  * （没有工具调用）或跑工具。每一步的实现在并列文件里，步与步之间只传两样东西：作用域 `scope`（这一跑的账与规则）
  * 和这一轮自己的状态 `turnState`；各步返回 `TurnStep` 说这一轮接着怎么走。
  */
-async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
+async function driveAgentLoop(input: AgentLoopInput, publish?: PublishCheckpoint): Promise<void> {
   /** 一条护栏绊线就发终态，然后整条循环回来。 */
   const trip = (stage: "input" | "output", outcome: GuardrailOutcome): boolean => {
     if (outcome.kind === "passed") {
@@ -93,25 +93,8 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
    * 和 Runtime 那本分开——一台跑了一整天的 Runtime 不该让这一跑的
    * 第一轮就被拦下，而这一跑跑飞了也不该等到 Runtime 的总账满了才停。
    */
-  const budget = createRunBudget({
-    limits: {
-      maxTurns: input.recipe.frozen.maxTurns,
-      ...(input.recipe.frozen.maxTokens === undefined
-        ? {}
-        : { maxTokens: input.recipe.frozen.maxTokens }),
-      ...(input.recipe.frozen.maxCost === undefined
-        ? {}
-        : { maxCost: input.recipe.frozen.maxCost }),
-      ...(input.recipe.frozen.maxWallClockMs === undefined
-        ? {}
-        : { maxWallClockMs: input.recipe.frozen.maxWallClockMs }),
-      ...(input.recipe.frozen.maxToolCalls === undefined
-        ? {}
-        : { maxToolCalls: input.recipe.frozen.maxToolCalls }),
-    },
-    startedAt: await input.run.now(),
-  });
-  const scope = createLoopScope(input, budget, trip);
+  const budget = input.run.budget ?? budgetForAgent(input.recipe.frozen, await input.run.now()).budget;
+  const scope = createLoopScope(input, budget, trip, publish);
   const { state, earlyStarts, done, concludeHalt, applyModelBoundary, abortLiveGeneration } =
     scope;
   const stopInterruptWatch = input.guards.control.subscribe(abortLiveGeneration);
@@ -120,16 +103,6 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       // 人按了停止就在模型边界收尾。暂停则等到恢复，不写成终态。
       if (!(await applyModelBoundary())) {
         concludeHalt([], false);
-        return;
-      }
-      /*
-       * 让出：上一批工具里把活派给了孩子。**在模型边界收工**，不再开新
-       * 一轮——父亲一边等一边空转正是要避免的事。账上是 `completed`，
-       * 事件上标着让给了谁；叫醒归装配根，孩子一到终态就起续跑。
-       */
-      const yielded = input.guards.control.takeYield();
-      if (yielded.length > 0) {
-        done({ type: "completed", yielded });
         return;
       }
       earlyStarts.clear();
@@ -161,12 +134,20 @@ async function driveAgentLoop(input: AgentLoopInput): Promise<void> {
       if ((await runToolCalls(scope, turnState)) === "end") {
         return;
       }
+      // A completed handoff belongs to the tool batch just settled. No extra turn or
+      // consumption of the next Run's incoming messages is needed, even at the limit.
+      const yielded = input.guards.control.takeYield();
+      if (yielded.length > 0) {
+        await input.run.flushProgress?.();
+        if (!scope.stopIfHalted([], false)) done({ type: "completed", yielded });
+        return;
+      }
     }
-    // 轮次用完：说清用了几轮、怎么放宽。码仍是 `TOOL_FAILED`（改成预算码留待下一批接口变更）。
+    if (scope.stopIfHalted([], false)) return;
     done({
       type: "failed",
       error: createPrologueError(
-        "TOOL_FAILED",
+        "AGENT_BUDGET_EXCEEDED",
         `This run used all ${String(input.recipe.frozen.maxTurns)} of its turns and stopped before another model call; ` +
           "raise budget.maxTurns or config.agent.maxTurns to let it go further.",
       ),

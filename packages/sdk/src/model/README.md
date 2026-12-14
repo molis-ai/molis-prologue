@@ -105,3 +105,53 @@ Agent 的公开事件可附带工具结果 outcome（returned/failed）和安全
 - 工具结果附图时，Anthropic 在对应的 `tool_result.content` 里发送图片。OpenAI 兼容协议先写完同一轮的全部工具消息，随后用一条用户消息按调用编号附图。用户自己上传的图片仍绑定到原始任务消息。
 - **硬边界**：`ModelMessage.zone`（`"static" | "dynamic"`）只区分缓存稳定性，不改变 `trust`（两区均为 `instruction`，守消费 App `S-13`）；只在 `system` 消息上算数（`systemZoneOf`）：认不出的值按静态，`user` / `assistant` 上带的忽略、不进线上请求、不报错（113-7 `A-11`）；`start.attachments` 通过 `attachHere` 永久锚定在原始 `user` 任务消息上，不漂移至尾部数据块、`tool_result` 或 steer；Anthropic `cache_control` 严格 ≤4 断点且默认 `{ type: "ephemeral" }`（禁默认 `ttl: "1h"`），工具表尾项与静态 `system` 块挂断点、动态 `system` 块不挂断点；Anthropic 与 OpenAI 在 `max-tokens` 截断且工具参数 JSON 不可修复时统一报 `MODEL_OUTPUT_TRUNCATED` 并零次发出 `tool-call`（可修复工具参数 JSON 统一走 `repairArguments`）；`UsageLedger` / `RunBudget` 计入 `cacheRead`/`cacheWrite`（OpenAI `promptIncludesCache: true` 时不重复计 `cacheRead`）；出网 JSON 统一走 `stableStringify` 确定性键序序列化。
 - **可装配与可配置**：协议适配器仍经既有 `model-protocol` 槽注入；OpenAI `stream_options.include_usage` 为 opt-in 旋钮（`params.includeUsage` 或 `config.model.includeUsage`），`openai-compatible` 保持 `supportsPromptCache: false` 且不无条件发 `prompt_cache_key`。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。
+
+## Responses 的装配与续接
+
+选择 `protocol: "openai-responses"`，传完整 endpoint。默认使用无状态请求，App 可用 `params.reasoningSummary` 和 `params.compactThresholdTokens` 启用端点支持的能力。结构化走 text.format，调用工具与图片结果通过 call_id 对应。模型协议槽负责线上的编码、完整性与用量解析。模型选择与端点能力归 App，授权与派发归 Host。只有本次运行内同一目标能得到原生续接材料，公开回执不带推理密文。缺终态或参数不全返回失败，无可执行调用。
+
+在要求回传 reasoning_content 的 Chat 兼容端点，App 传 params.reasoningReplay 为 true。显式 false 只丢弃该私有字段。同协议换目标时仍按私有处理，回传仅对本次主目标有效，显式请求不支持的能力会在出网前失败。返回的私有字段只随工具链传递，不按厂商、模型名或地址自动开启。正常公开的推理摘要与正文仍分开。
+
+Messages 原生结构化走 output_config.format，和推理力度共同编码。App 可用 parallelToolCalls 控制 tool_choice.disable_parallel_tool_use。未指定不加该字段，禁用工具时不设置并行。协议兼容网关未实现某项可选能力时，调用方可显式选择 local 或通过模型槽装配只声明支持子集的实现。
+
+工具生成进度属于 ModelEvent 的展示增量，按解析器中的每个调用分别合并。参数累计字节成倍上升时再通知，最后报告实际总量。第三方模型槽按同一事件合同发送已知事实，不能用预览授权。详见协议分册。
+
+### 工具按需声明
+
+协议插件通过 `supportsDeferredTools` 声明原生能力。`ToolSpec.deferLoading` 只由可见注册产生，`tool-result.toolReferences` 由查找结果产生。Messages 按[工具属性](https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-reference)编码 `defer_loading`，尾部断点落在最后一条非延后声明上，引用只取本次声明的延后项。命名映射沿用已有 Port。兼容服务默认不用扩展字段。
+
+Agent 的工具结果可选 rereadable 只根据执行时工具注册的读属性与幂等性记录。Provider 帧不能声明本地重读授权。
+
+WireCache 可按上次请求的 transcript 记录数识别应复用的部分。Anthropic 在消息合组后保留同一前缀的标记，回退、禁缓存和普通模型调用不变。
+
+内置 Agent 提升正文中的结构化调用时，首条 tool-call 的 lifted 给出这次提升在同段助手文本中的 UTF-16 起止偏移（右端不含）。普通协议事件不产生此字段。
+
+公开事件 skill-invoked 供应用按 callId 关联同一工具回执。它只有技能引用、调用方式、来源和状态，不是可执行请求。
+
+## 按实际模型定价
+
+`config.model.priceEstimator` 仅由 App 装配。输入为实际模型、协议与不含路径的源站。每次结算最多查一次，不在流式快照或回放时查价。[用量合同](../../../../docs/product/requirements/kernel/model/usage.md)规定单位、缓存读写与缺价处理。上报优先，价格策略失败不得损坏原调用。
+
+计价以单价的十进制值乘整数用量，中途不舍入。缺失输入时仍计入已知缓存命中下界。
+
+ModelResponses 统一在业务请求前查账、派出前复核、发出后结算。共用调用、取消与时钟，下载图片结果不重复记账。图像可保留只有总数的上报，结构化问答可按实际 token 供价。
+
+业务工具可向当前 Run 归属同一笔真实用量。工具调用 ID 只作关联，Host 请求 ID 唯一标识这次派出。独立 App 不需要组装 Run。
+
+已过 Host 派出检查的付费工具若超时，显式预算在实际派出判定和费用入账期间有效。查明未派出不记账。无上限时不因查账暂停其他请求。
+
+图像、转写和 TypeSafe 协议可在 readOutcome 尾参接收可选用量报告函数，在内容检查前同步交回结构化用量。既有实现不必改，成功时仍可从结果取得用量，不重复记账。内置协议字段见 [OpenAI 图像](https://developers.openai.com/api/reference/resources/images/methods/generate)、[转写](https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create) 和 [Gemini](https://ai.google.dev/api/generate-content)。
+
+Model 统一规范化提取器用量并合计各窗同口径数字。缓存读是否含在输入中随回执说明，总量独立保留，不重复计入分项。
+
+转写与改图的输入引用按本次调用冻结。每次派出前按当前授权和期限核查，派出后撤回不抹掉此次记账，同时停止后续下载、派生和发布。
+
+派出检查不可用时，只有已经通过最后授权的请求才按可能派出计入用量。Host 明确未派出不记，检查失败本身不产生重试许可。
+
+工具参数按完整协议结构接收，跨帧累计长度由本次模型输出决定。SSE 按行消费，网络分块不是消息大小。解析器只保留当前未闭合行，受 Host 实际资源与 JS 字符串容量限制，不能容纳时失败并清理。进度只计新到的 UTF-8 内容，完整快照不重复计数，命令实参不得作程序名展示。损坏与取消均不能用残缺参数发出工具请求。
+
+与工具块关联的错形容器、冲突块或类型不匹配的增量终止该次解析，空输入只在合法帧中成立。仅最终快照给出调用时照常发 started 与 ready。程序无法无歧义识别时省略预览目标。
+
+Chat 只有从索引 0 连续开始的完整前缀能提前派发。迟到或稀疏时等收尾，按协议索引顺序交给同一批工具的读写屏障。
+
+外部协议给出的费用单位使用内核可公开的线协议标识，不按币种表筛选或转换大小写。App 提供的价目表与预算可用自有计费单位，比较原值。费用回执不携带路径、控制字符、凭据或任意协议正文。

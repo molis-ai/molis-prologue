@@ -1,6 +1,6 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
 import {
-  createRuntime,
   validateQuestionnaireAnswer,
   type ModelEvent,
   type PendingQuestion,
@@ -39,9 +39,9 @@ const GOOD = [
   { question: 5, value: [{ kind: "goal", id: "g-1", label: "十月发布" }] },
 ];
 
-async function ledger(host = createMemoryHost()) {
-  const runtime = await createRuntime({ app: APP, host });
-  return { runtime, pendings: runtime.effects.pendings, now: await runtime.readClock() };
+async function ledger(host = createMemoryHost(), questionnaire?: { maxQuestions?: number; maxUnitChars?: number }) {
+  const runtime = await openForInspection({ app: APP, host, ...(questionnaire && { config: { tool: { questionnaire } } }) });
+  return { runtime, pendings: effectOwner(runtime).pendings, now: await runtime.readClock() };
 }
 
 async function failure(run: () => unknown): Promise<PrologueError> {
@@ -54,15 +54,31 @@ async function failure(run: () => unknown): Promise<PrologueError> {
 }
 
 describe("带类型的题：一份问卷里问到完成一件事所需的信息", () => {
-  it("App 配置的文本上限按包含边界校验，超长后仍可在同一题重试", async () => {
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), config: { tool: { questionnaire: { maxTextChars: 4 } } } });
+  it("uses the same long reference kind at declaration and submission with short id and label limits", async () => {
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost(), config: { tool: {
+      questionnaire: { maxRefKindChars: 7, maxReferenceChars: 4 },
+    } } });
     try {
-      const { pendings } = runtime.effects;
+      const opened = await effectOwner(runtime).pendings.open({ kind: "questionnaire", why: "choose", questions: [
+        { index: 0, type: "reference", prompt: "project", refKinds: ["project"], options: [] },
+      ] }, await runtime.readClock());
+      const submit = (kind: string, id: string) => runtime.effects.answer(opened.ref,
+        { kind: "questionnaire", answers: [{ question: 0, value: [{ kind, id, label: "item" }] }] });
+      await expect(submit("other", "p1")).rejects.toMatchObject({ code: "PENDING_KIND_MISMATCH" });
+      await expect(submit("project", "12345")).rejects.toMatchObject({ code: "PENDING_KIND_MISMATCH" });
+      expect((await submit("project", "p1")).picked?.[0]?.value).toEqual([{ kind: "project", id: "p1", label: "item" }]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("App 配置的文本上限按包含边界校验，超长后仍可在同一题重试", async () => {
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost(), config: { tool: { questionnaire: { maxTextChars: 4 } } } });
+    try {
+      const { pendings } = effectOwner(runtime);
       const now = await runtime.readClock();
       const opened = await pendings.open({ kind: "questionnaire", why: "说明", questions: [
         { index: 0, type: "text", prompt: "请用四个字回答", options: [] },
       ] }, now);
-      const submit = (value: string) => pendings.answer(opened.ref, { kind: "questionnaire", answers: [{ question: 0, value }] }, now);
+      const submit = (value: string) => runtime.effects.answer(opened.ref, { kind: "questionnaire", answers: [{ question: 0, value }] });
       await expect(submit("一二三四五")).rejects.toMatchObject({ code: "PENDING_KIND_MISMATCH" });
       expect(pendings.get(opened.ref)?.state).toBe("open");
       expect((await submit("一二三四")).picked?.[0]?.value).toBe("一二三四");
@@ -81,7 +97,7 @@ describe("带类型的题：一份问卷里问到完成一件事所需的信息"
     expect(outcome.authorized).toBe(false);
     expect(outcome.picked).toEqual([
       { question: 0, labels: ["线上"], other: undefined, id: "format" },
-      { question: 1, labels: [], other: undefined, id: "agenda", type: "text", value: "回顾上周发布" },
+      { question: 1, labels: [], other: undefined, id: "agenda", type: "text", value: "  回顾上周发布  " },
       { question: 2, labels: [], other: undefined, id: "minutes", type: "number", value: 45 },
       { question: 3, labels: [], other: undefined, id: "day", type: "date", value: "2026-10-14" },
       { question: 4, labels: [], other: undefined, id: "starts", type: "datetime", value: null },
@@ -151,6 +167,28 @@ describe("带类型的题：一份问卷里问到完成一件事所需的信息"
     // 漏答、重答、答了不存在的题。
     expect(validateQuestionnaireAnswer([choice, { ...text, index: 1 }], [{ question: 0, indexes: [0] }, { question: 0, indexes: [0] }, { question: 7, indexes: [] }])
       .map((p) => [p.question, p.reason])).toEqual([[0, "answered-twice"], [7, "unknown-question"], [1, "unanswered"]]);
+  });
+
+  it("rejects duplicate option indexes before they can select the wrong label", async () => {
+    const { pendings, now, runtime } = await ledger();
+    try {
+      await expect(pendings.open({ kind: "questionnaire", why: "?", ttlMs: 60_000,
+        questions: [{ index: 12, prompt: "?", options: [{ index: 7, label: "A" }, { index: 7, label: "B" }] }],
+      }, now)).rejects.toMatchObject({ code: "PENDING_KIND_MISMATCH" });
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("returns sparse questions in their original order, keeps selected order and distinguishes equal labels", async () => {
+    const { pendings, now, runtime } = await ledger();
+    try {
+      const questions = Array.from({ length: 1024 }, (_, i) => ({ index: i * 5 + 10, prompt: "choose", multiple: true,
+        options: [{ index: 17, label: "A" }, { index: 1, label: String(i) }, { index: 44, label: "A" }] }));
+      const opened = await pendings.open({ kind: "questionnaire", why: "?", questions, ttlMs: 60_000 }, now);
+      const answers = [...questions].reverse().map(question => ({ question: question.index, indexes: [44, 1] }));
+      const { picked } = await runtime.effects.answer(opened.ref, { kind: "questionnaire", answers });
+      expect(picked?.map(pick => [pick.question, pick.indexes, pick.labels])).toEqual(
+        Array.from({ length: 1024 }, (_, i) => [i * 5 + 10, [44, 1], ["A", String(i)]]));
+    } finally { await runtime.shutdown(); }
   });
 
   it("写坏的约束在打开前就被拒：界颠倒、对象题没说种类、重复 id", async () => {
@@ -243,6 +281,37 @@ describe("带类型的题：一份问卷里问到完成一件事所需的信息"
     ]);
   });
 
+  it.each([
+    ["0004-02-29", []],
+    ["0001-02-29", ["bad-date"]],
+    ["0099-12-31", []],
+    ["0100-02-29", ["bad-date"]],
+  ] as const)("checks the four digit calendar year %s as written", (value, expected) => {
+    expect(validateQuestionnaireAnswer([{ index: 0, type: "date", prompt: "?", options: [] }],
+      [{ question: 0, value }]).map(problem => problem.reason)).toEqual(expected);
+  });
+
+  it("checks and preserves fractions within the same millisecond for wall and offset time", async () => {
+    const { pendings, now, runtime } = await ledger();
+    const q = { index: 1, type: "datetime", prompt: "?", options: [],
+      min: "2026-11-14T14:00:00.123456788+08:00", max: "2026-11-14T14:00:00.123456790+08:00" } as const;
+    try {
+      const after = "2026-11-14T06:00:00.123456791Z";
+      const open = (one: PendingQuestion) => pendings.open({ kind: "questionnaire", why: "?", questions: [one], ttlMs: 60_000 }, now);
+      const opened = await open({ ...q, default: after });
+      expect(opened.questions[0]?.default).toBeUndefined();
+      const input = (value: string) => [{ question: 1, value }];
+      const reasons = (value: string) => validateQuestionnaireAnswer(opened.questions, input(value)).map(p => p.reason);
+      expect(reasons("2026-11-14T14:00:00.123456787")).toEqual(["too-early"]);
+      expect(reasons(after)).toEqual(["too-late"]);
+      const submit = (value: string) => runtime.effects.answer(opened.ref, { kind: "questionnaire", answers: input(value) });
+      await expect(submit(after)).rejects.toMatchObject({ code: "PENDING_KIND_MISMATCH" });
+      const value = "2026-11-14T06:00:00.12345679Z";
+      expect((await submit(value)).picked?.[0]?.value).toBe(value);
+      await expect(open({ ...q, min: q.max, max: q.min })).rejects.toMatchObject({ code: "PENDING_KIND_MISMATCH" });
+    } finally { await runtime.shutdown(); }
+  });
+
   it("E-01 日期时间一边带偏移一边不带：按墙钟比、不管偏移；两边都带才按真实时刻比（R4-06 M2）", async () => {
     const { pendings, now } = await ledger();
     const opened = await pendings.open({
@@ -275,7 +344,7 @@ describe("带类型的题：一份问卷里问到完成一件事所需的信息"
   });
 
   it("数字题的单位只用来显示：只有数字题收，一行、有界；答案仍是不带单位的数", async () => {
-    const { pendings, now } = await ledger();
+    const { pendings, now } = await ledger(undefined, { maxUnitChars: 24 });
     const open = (questions: readonly PendingQuestion[]) =>
       failure(() => pendings.open({ kind: "questionnaire", why: "?", questions, ttlMs: 1_000 }, now));
     const number = { index: 0, type: "number", prompt: "多久？", options: [], max: 240 } as const;
@@ -293,20 +362,19 @@ describe("带类型的题：一份问卷里问到完成一件事所需的信息"
     const twelve: PendingQuestion[] = Array.from({ length: 12 }, (_, index) => ({
       index, prompt: `第 ${String(index + 1)} 题？`, options: [{ index: 0, label: "是" }, { index: 1, label: "否" }],
     }));
-    // 缺省 10 题：照旧拒。
-    const plain = await ledger();
+    const plain = await ledger(undefined, { maxQuestions: 10 });
     const refused = await failure(() => plain.pendings.open({ kind: "questionnaire", why: "?", questions: twelve, ttlMs: 60_000 }, plain.now));
     expect(refused.code).toBe("PENDING_KIND_MISMATCH");
     expect(refused.message).toContain("at most 10 questions");
     await plain.runtime.shutdown();
 
     const host = createMemoryHost();
-    const wide = await createRuntime({ app: APP, host, config: { tool: { questionnaire: { maxQuestions: 20 } } } });
-    const opened = await wide.effects.pendings.open({ kind: "questionnaire", why: "长问卷", questions: twelve, ttlMs: 60_000 }, await wide.readClock());
+    const wide = await openForInspection({ app: APP, host, config: { tool: { questionnaire: { maxQuestions: 20 } } } });
+    const opened = await effectOwner(wide).pendings.open({ kind: "questionnaire", why: "长问卷", questions: twelve, ttlMs: 60_000 }, await wide.readClock());
     expect(opened.questions).toHaveLength(12);
     await wide.shutdown();
 
-    const back = await ledger(host);
+    const back = await ledger(host, { maxQuestions: 10 });
     await back.runtime.restorePendings();
     expect(back.pendings.get(opened.ref)?.questions).toHaveLength(12);
     await back.runtime.shutdown();
@@ -334,19 +402,19 @@ describe("带类型的题：一份问卷里问到完成一件事所需的信息"
 });
 
 describe("能力感知：App 声明能渲染的题型", () => {
-  function askUser(runtime: Awaited<ReturnType<typeof createRuntime>>) {
+  function askUser(runtime: Awaited<ReturnType<typeof openForInspection>>) {
     return runtime.systemTools.find((one) => one.name === "ask-user")!.registration;
   }
 
   it("不声明时 ask-user 与原来逐字相同；声明了只列声明过的题型", async () => {
-    const plain = await createRuntime({ app: APP, host: createMemoryHost() });
+    const plain = await openForInspection({ app: APP, host: createMemoryHost() });
     const legacy = askUser(plain).parameters as { properties: { questions: { items: { properties: Record<string, unknown>; required: string[] } } } };
     expect(legacy.properties.questions.items.required).toEqual(["prompt", "options"]);
     expect(Object.keys(legacy.properties.questions.items.properties)).toEqual(["prompt", "options", "multiple", "allowOther"]);
     expect(askUser(plain).description).toBe("Ask the person a bounded question and wait for the answer.");
     await plain.shutdown();
 
-    const typed = await createRuntime({ app: APP, host: createMemoryHost(), config: { tool: { askUserQuestionTypes: ["choice", "date"] } } });
+    const typed = await openForInspection({ app: APP, host: createMemoryHost(), config: { tool: { askUserQuestionTypes: ["choice", "date"] } } });
     const items = (askUser(typed).parameters as { properties: { questions: { items: { properties: Record<string, { enum?: string[] }> } } } })
       .properties.questions.items.properties;
     expect(items.type?.enum).toEqual(["choice", "date"]);
@@ -356,7 +424,7 @@ describe("能力感知：App 声明能渲染的题型", () => {
     expect(Object.keys(items)).not.toContain("unit");
     await typed.shutdown();
 
-    const numbers = await createRuntime({ app: APP, host: createMemoryHost(), config: { tool: { askUserQuestionTypes: ["choice", "number"] } } });
+    const numbers = await openForInspection({ app: APP, host: createMemoryHost(), config: { tool: { askUserQuestionTypes: ["choice", "number"] } } });
     const withNumber = (askUser(numbers).parameters as { properties: { questions: { items: { properties: Record<string, { type?: string }> } } } })
       .properties.questions.items.properties;
     expect(withNumber.unit?.type).toBe("string");
@@ -365,14 +433,14 @@ describe("能力感知：App 声明能渲染的题型", () => {
 
   it("App 列了对象种类：refKinds 只能取这几个名字，说明里写着每类是什么；不列时照旧是任意字符串", async () => {
     const kinds = [{ kind: "goal", title: "目标" }, { kind: "cognia_material", title: "资料" }];
-    const listed = await createRuntime({ app: APP, host: createMemoryHost(), config: { tool: { askUserQuestionTypes: ["choice", "reference"], askUserReferenceKinds: kinds } } });
+    const listed = await openForInspection({ app: APP, host: createMemoryHost(), config: { tool: { askUserQuestionTypes: ["choice", "reference"], askUserReferenceKinds: kinds } } });
     const refKinds = (askUser(listed).parameters as { properties: { questions: { items: { properties: Record<string, { items?: { enum?: string[] }; description?: string }> } } } })
       .properties.questions.items.properties.refKinds!;
     expect(refKinds.items?.enum).toEqual(["goal", "cognia_material"]);
     expect(refKinds.description).toContain("goal (目标), cognia_material (资料)");
     await listed.shutdown();
 
-    const open = await createRuntime({ app: APP, host: createMemoryHost(), config: { tool: { askUserQuestionTypes: ["choice", "reference"] } } });
+    const open = await openForInspection({ app: APP, host: createMemoryHost(), config: { tool: { askUserQuestionTypes: ["choice", "reference"] } } });
     const free = (askUser(open).parameters as { properties: { questions: { items: { properties: Record<string, { items?: { enum?: string[] } }> } } } })
       .properties.questions.items.properties.refKinds!;
     expect(free.items).toEqual({ type: "string" });
@@ -385,7 +453,7 @@ describe("能力感知：App 声明能渲染的题型", () => {
       [{ askUserReferenceKinds: [one] }, ["choice", "reference"]],
       [{ askUserQuestionTypes: ["choice", "date"], askUserReferenceKinds: [one] }, ["choice", "date"]],
     ] as const) {
-      const runtime = await createRuntime({ app: APP, host: createMemoryHost(), config: { tool: tool as never } });
+      const runtime = await openForInspection({ app: APP, host: createMemoryHost(), config: { tool: tool as never } });
       const types_ = (askUser(runtime).parameters as { properties: { questions: { items: { properties: { type: { enum?: string[] } } } } } })
         .properties.questions.items.properties.type.enum;
       expect(types_, JSON.stringify(tool)).toEqual(types);
@@ -400,22 +468,22 @@ describe("能力感知：App 声明能渲染的题型", () => {
       { askUserQuestionTypes: ["choice", "reference"], askUserReferenceKinds: [one, { kind: "goal", title: "又一个" }] },
       { askUserQuestionTypes: ["choice", "reference"], askUserReferenceKinds: [{ kind: "goal", title: " " }] },
       { askUserQuestionTypes: ["choice", "reference"], askUserReferenceKinds: [{ kind: "go\nal", title: "目标" }] },
-      { askUserQuestionTypes: ["choice", "reference"], askUserReferenceKinds: [{ kind: "x".repeat(65), title: "目标" }] },
+      { questionnaire: { maxRefKindChars: 64 }, askUserQuestionTypes: ["choice", "reference"], askUserReferenceKinds: [{ kind: "x".repeat(65), title: "目标" }] },
       { askUserQuestionTypes: ["choice", "reference"], askUserReferenceKinds: [{ kind: "goal" }] },
     ]) {
-      const error = await failure(() => createRuntime({ app: APP, host: createMemoryHost(), config: { tool: tool as never } }));
+      const error = await failure(() => openForInspection({ app: APP, host: createMemoryHost(), config: { tool: tool as never } }));
       expect(error.code, JSON.stringify(tool)).toBe("RUNTIME_OPTIONS_INVALID");
     }
   });
 
   it("名单要含 choice、在闭集里；重复的去重不拒", async () => {
-    const twice = await createRuntime({ app: APP, host: createMemoryHost(), config: { tool: { askUserQuestionTypes: ["choice", "choice", "date"] } } });
+    const twice = await openForInspection({ app: APP, host: createMemoryHost(), config: { tool: { askUserQuestionTypes: ["choice", "choice", "date"] } } });
     expect((askUser(twice).parameters as { properties: { questions: { items: { properties: { type: { enum?: string[] } } } } } })
       .properties.questions.items.properties.type.enum).toEqual(["choice", "date"]);
     await twice.shutdown();
     for (const bad of [["text"], ["choice", "color"]]) {
       const error = await failure(() =>
-        createRuntime({ app: APP, host: createMemoryHost(), config: { tool: { askUserQuestionTypes: bad as never } } }),
+        openForInspection({ app: APP, host: createMemoryHost(), config: { tool: { askUserQuestionTypes: bad as never } } }),
       );
       expect(error.code).toBe("RUNTIME_OPTIONS_INVALID");
     }
@@ -461,7 +529,7 @@ async function run(
     script: { turns: [openaiTool("c1", "ask-user", args), openaiSays("done")] },
     files: { "a.ts": "export const a = 1;\n" },
   });
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host,
     preset: "local-agent",
@@ -507,7 +575,7 @@ describe("Agent 循环里的带类型的题", () => {
       const event = seen.find((event) => event.type === "awaiting-input")!;
       expect(runtime.effects.pendings.get(event.pendingRef)?.questions[0]?.prompt).toBe(prompt);
       const answers = [{ question: 0, value }];
-      await runtime.effects.pendings.answer(event.pendingRef, { kind: "questionnaire", answers }, await runtime.readClock());
+      await runtime.effects.answer(event.pendingRef, { kind: "questionnaire", answers });
       await waitUntil(() => seen.some((event) => event.type === "completed"));
       expect(JSON.parse(result()!).picked[0].value).toBe(value);
     } finally {
@@ -536,10 +604,10 @@ describe("Agent 循环里的带类型的题", () => {
     const clock = await runtime.readClock();
     const early = [{ question: 0, value: "2026-10-01" }, { question: 1, indexes: [0] }];
     expect(validateQuestionnaireAnswer(pending.questions, early).map((p) => p.reason)).toEqual(["too-early"]);
-    await failure(() => runtime.effects.pendings.answer(event.pendingRef, { kind: "questionnaire", answers: early }, clock));
+    await failure(() => runtime.effects.answer(event.pendingRef, { kind: "questionnaire", answers: early }));
     expect(seen.some((one) => one.type === "tool-result")).toBe(false);
 
-    await runtime.effects.pendings.answer(event.pendingRef, { kind: "questionnaire", answers: [{ question: 0, value: "2026-10-13" }, { question: 1, indexes: [0] }] }, clock);
+    await runtime.effects.answer(event.pendingRef, { kind: "questionnaire", answers: [{ question: 0, value: "2026-10-13" }, { question: 1, indexes: [0] }] });
     await waitUntil(() => seen.some((one) => one.type === "completed"));
     expect(JSON.parse(result() ?? "{}")).toEqual({
       kind: "questionnaire",
@@ -563,10 +631,42 @@ describe("Agent 循环里的带类型的题", () => {
     expect(event, result()).toBeDefined();
     const pending = runtime.effects.pendings.get(event!.pendingRef)!;
     expect(pending.questions[0]).toMatchObject({ id: "length", type: "number", max: 240, unit: "分钟" });
-    await runtime.effects.pendings.answer(event!.pendingRef, { kind: "questionnaire", answers: [{ question: 0, value: 25 }] }, await runtime.readClock());
+    await runtime.effects.answer(event!.pendingRef, { kind: "questionnaire", answers: [{ question: 0, value: 25 }] });
     await waitUntil(() => seen.some((one) => one.type === "completed"));
     expect(JSON.parse(result() ?? "{}").picked).toEqual([{ question: 0, labels: [], id: "length", type: "number", value: 25 }]);
     await runtime.shutdown();
+  });
+
+  it.each([
+    { type: "reference", refKinds: ["project"], options: ["A"] },
+    { type: "other", options: ["A"] },
+    { type: null, options: ["A"] },
+    { type: "number", integer: true, min: 0.1, max: 0.9 },
+  ])("rejects unsupported or unsatisfiable questions before waiting %j", async question => {
+    const asked = await run({ why: "?", questions: [{ prompt: "select", ...question }] },
+      question.type === "number" ? ["choice", "number"] : undefined);
+    try {
+      await waitUntil(() => asked.seen.some(event => event.type === "tool-result" || event.type === "awaiting-input"));
+      expect(asked.seen.some(event => event.type === "awaiting-input")).toBe(false);
+      expect(asked.result()).toMatch(/^TOOL_ARGUMENTS_INVALID/);
+    } finally { await asked.runtime.shutdown(); }
+  });
+
+  it.each([
+    { question: { type: "choice", options: [{ text: "first" }, { value: "second" }] }, answer: { indexes: [1] }, value: "second" },
+    { question: { type: "number", integer: true, min: 0.8, max: 1.2 }, answer: { value: 1 }, value: 1 },
+  ])("accepts an available answer when opening %j", async ({ question, answer, value }) => {
+    const asked = await run({ why: "?", questions: [{ prompt: "select", ...question }] },
+      question.type === "number" ? ["choice", "number"] : undefined);
+    try {
+      await waitUntil(() => asked.seen.some(event => event.type === "tool-result" || event.type === "awaiting-input"));
+      const event = asked.seen.find(event => event.type === "awaiting-input");
+      if (!event || !("pendingRef" in event)) throw new Error(asked.result());
+      await asked.runtime.effects.answer(event.pendingRef, { kind: "questionnaire", answers: [{ question: 0, ...answer }] });
+      await waitUntil(() => asked.seen.some(event => event.type === "completed"));
+      const pick = JSON.parse(asked.result() ?? "{}").picked[0];
+      expect(pick.value ?? pick.labels[0]).toBe(value);
+    } finally { await asked.runtime.shutdown(); }
   });
 
   it("模型用了 App 没声明的题型：当场失败并说明能用哪几种，不建等待", async () => {
@@ -597,19 +697,29 @@ describe("Agent 循环里的带类型的题", () => {
     await inside.runtime.shutdown();
   });
 
-  it("模型写了 App 不读的字段：当场失败并点名，不静默丢", async () => {
+  it("strips unknown and irrelevant fields before validating this question's real constraints", async () => {
     const { runtime, seen, result } = await run(
-      { why: "?", questions: [{ prompt: "哪天", type: "date", placeholder: "下周一" }] },
-      ["choice", "date"],
+      { why: "?", questions: [{ prompt: "哪天", type: "date", placeholder: "下周一", options: [42],
+        refKinds: false, maxLength: -1, min: "2026-12-14" }] }, ["choice", "date"],
     );
-    await waitUntil(() => seen.some((one) => one.type === "tool-result"));
-    expect(result()).toContain("fields this app does not read: placeholder");
-    await runtime.shutdown();
+    try {
+      await waitUntil(() => seen.some(e => e.type === "awaiting-input" || e.type === "tool-result"));
+      const event = seen.find(e => e.type === "awaiting-input");
+      expect(event, result()).toBeDefined();
+      expect(runtime.effects.pendings.get(event!.pendingRef)?.questions).toEqual([
+        { index: 0, prompt: "哪天", options: [], type: "date", min: "2026-12-14" },
+      ]);
+      const answer = (value: string) => runtime.effects.answer(event!.pendingRef, { kind: "questionnaire", answers: [{ question: 0, value }] });
+      await expect(answer("2026-12-13")).rejects.toMatchObject({ code: "PENDING_KIND_MISMATCH" });
+      await answer("2026-12-14");
+      await waitUntil(() => seen.some(e => e.type === "completed"));
+      expect(JSON.parse(result()!).picked[0].value).toBe("2026-12-14");
+    } finally { await runtime.shutdown(); }
   });
 
   it("题的 id 照说明写就能问出来，不照说明写就当场失败：说明里写的格式就是校验用的那一个", async () => {
     // What the model is told, read from the tool as the run hands it over.
-    const told = await createRuntime({ app: APP, host: createMemoryHost(), config: { tool: { askUserQuestionTypes: ["choice"] } } });
+    const told = await openForInspection({ app: APP, host: createMemoryHost(), config: { tool: { askUserQuestionTypes: ["choice"] } } });
     const id = (told.systemTools.find((one) => one.name === "ask-user")!.registration.parameters as {
       properties: { questions: { items: { properties: { id: { description: string } } } } };
     }).properties.questions.items.properties.id.description;

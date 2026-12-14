@@ -298,7 +298,7 @@ async function awaitDispatchGuard<T>(run: () => T | Promise<T>, signal: AbortSig
 
 /** All asynchronous App guards finish before the same-send synchronous authorization fence. */
 async function authorizeDispatch(options: NetworkDispatchOptions, channel: string,
-  beforeDispatch: Parameters<ModelNetworkPort["executeModelNetwork"]>[0]["beforeDispatch"], signal: AbortSignal): Promise<() => void> {
+  beforeDispatch: Parameters<ModelNetworkPort["executeModelNetwork"]>[0]["beforeDispatch"], signal: AbortSignal) {
   let appFence: void | (() => void);
   try {
     appFence = options.beforeNetworkDispatch === undefined ? undefined : await awaitDispatchGuard(() => options.beforeNetworkDispatch!(), signal);
@@ -310,9 +310,14 @@ async function authorizeDispatch(options: NetworkDispatchOptions, channel: strin
   }
   signal.throwIfAborted();
   if (appFence !== undefined && typeof appFence !== "function") throw createPrologueError("HOST_RESPONSE_INVALID", "The App dispatch check returned an invalid fence.");
-  const assertCurrent = beforeDispatch === undefined ? undefined : await awaitDispatchGuard(() => beforeDispatch(), signal);
-  if (beforeDispatch !== undefined && typeof assertCurrent !== "function") throw createPrologueError("HOST_RESPONSE_INVALID", "The final dispatch authorization did not return a fence.");
-  return () => {
+  let assertCurrent: (() => void) | undefined;
+  const refresh = async () => {
+    if (!beforeDispatch) return;
+    assertCurrent = await awaitDispatchGuard(beforeDispatch, signal);
+    if (typeof assertCurrent !== "function") throw createPrologueError("HOST_RESPONSE_INVALID", "The final dispatch authorization did not return a fence.");
+  };
+  if (beforeDispatch) await refresh();
+  const check = () => {
     signal.throwIfAborted();
     const checked: unknown = assertCurrent?.();
     if (checked !== null && typeof checked === "object" && "then" in checked && typeof checked.then === "function") {
@@ -331,6 +336,7 @@ async function authorizeDispatch(options: NetworkDispatchOptions, channel: strin
     }
     signal.throwIfAborted();
   };
+  return { check, refresh };
 }
 
 /**
@@ -648,12 +654,12 @@ export class NodeNetwork {
           return "cancelled";
         }
         let dispatchedBeforeSend = record.dispatched;
-        let assertCurrent: () => void;
+        let authority: Awaited<ReturnType<typeof authorizeDispatch>>;
         let resolvedAddresses: readonly string[] | undefined;
         try {
           resolvedAddresses = await assertTargetResolves(target.url, allowanceFor(target.origin), this.deps.resolveHost, this.privateHosts, record.addressPolicy);
-          assertCurrent = await authorizeDispatch(this.options, record.channel, input.beforeDispatch, signal);
-          assertCurrent();
+          authority = await authorizeDispatch(this.options, record.channel, input.beforeDispatch, signal);
+          authority.check();
         } catch (error) {
           if (isCancelled()) return "cancelled";
           setStatus("failed");
@@ -666,9 +672,10 @@ export class NodeNetwork {
             ...(record.method === "GET" ? {} : { body }),
             ...(resolvedAddresses === undefined ? {} : { resolvedAddresses }),
             signal,
+            afterConnect: authority.refresh,
             beforeSend: () => {
               dispatchedBeforeSend = record.dispatched;
-              assertCurrent();
+              authority.check();
               record.dispatched = true;
             },
           })

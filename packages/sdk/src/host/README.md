@@ -24,7 +24,7 @@ Model 预检可使用 Host 的纯回环主机判断窄口，但不能因此获�
 
 - **槽（可换执行逻辑）：** `host`——原生能力：存储、网络、命令、时钟、沙箱。
   - **可用性：** `host` ✅ 已建（`createRuntime({ host })`）。其余已建 Runtime 槽的完整状态表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。Node Host 同时提供 `beforeNetworkDispatch` 与 `beforeCommandDispatch` 两个消费方派发前复核窄口（只收紧，不绕过沙箱档位与硬拒绝）。
-- **可配（`config.<模块>`）：** `network` 放行、超时两张表（连接 / 空闲；`timeoutMs` 是二者缺省值，不是整条流的总时长）。吸入上限归 `config.resource.intake`，不在这一层；企业网络（代理 / 额外 CA）是 **Host 的选项**（`createNodeHost({ network })`），不是 Runtime 的 `config`——它描述这台机器；没显式给 `proxy` / `extraCaFile` 时 Node Host 在建 Host 那一刻读一次环境（`HTTPS_PROXY` / 小写 `http_proxy` / `ALL_PROXY` / `NO_PROXY`、`NODE_EXTRA_CA_CERTS` / `SSL_CERT_FILE`，来源可用 `network.env` 换掉或给 `{}` 关掉）。 租约排队的跨进程复核间隔也是 Host 的选项（`createNodeHost({ leaseWaitPollMs })`，默认 50ms）；补丁等不等、等多久归 `config.workspace.leaseWaitMs`。后台命令、交互进程每一路输出的**滑动窗口**也是 Host 的选项（Node `createNodeHost({ processOutputWindowBytes })`，Tauri `tauri.conf.json` 的 `plugins["prologue-host-tauri"].processOutputWindowBytes`；缺省与夹紧范围 4 MiB / 4 KiB..64 MiB 在 `core/process-io.ts`，Rust 同名常量在 `prologue-host-contract`，两边对账）：只留最新字节、从不反压子进程，读慢了丢掉的字节数写在 `BackgroundOutput.droppedBytes` / `stderrDroppedBytes`（`HP-27`）。已经结束的后台命令，输出合起来最多留 `FINISHED_BACKGROUND_OUTPUT_WINDOWS`（8）扇窗口，超了从最早结束的那一条起放掉（再读报 `COMMAND_FAILED`、说明输出已放掉，已经在等它的 `waitBackgroundCommand` 照样拿到回执）。交互进程的读放掉游标之前的 stdout 和交出去过的 stderr；`readInteractive({ waitMs })` 在 Host 那侧等到有新输出、退出、关掉或到点（`HP-15`）。`CommandRequest.stdin` 整段写进子进程随即关掉（前台、后台；命令型钩子的载荷走这里）；`CommandRequest.envWithoutUserinfo` 点名的变量值里只要有 `@` 就不给子进程，判据在 Host（两台同一条）。这几样让线协议升到 3.0：老壳会悄悄丢掉 `stdin` 和 `envWithoutUserinfo`，所以握手就拒。前台命令的回执仍是留头留尾的 64 KiB。
+- **可配（`config.<模块>`）：** `network` 放行、超时两张表（连接 / 空闲；`timeoutMs` 是二者缺省值，不是整条流的总时长）。吸入上限归 `config.resource.intake`，不在这一层；企业网络（代理 / 额外 CA）是 **Host 的选项**（`createNodeHost({ network })`），不是 Runtime 的 `config`——它描述这台机器；没显式给 `proxy` / `extraCaFile` 时 Node Host 在建 Host 那一刻读一次环境（`HTTPS_PROXY` / 小写 `http_proxy` / `ALL_PROXY` / `NO_PROXY`、`NODE_EXTRA_CA_CERTS` / `SSL_CERT_FILE`，来源可用 `network.env` 换掉或给 `{}` 关掉）。 租约排队的跨进程复核间隔也是 Host 的选项（`createNodeHost({ leaseWaitPollMs })`，默认 50ms）；补丁等不等、等多久归 `config.workspace.leaseWaitMs`。后台命令、交互进程每一路输出的**滑动窗口**也是 Host 的选项（Node `createNodeHost({ processOutputWindowBytes })`，Tauri `tauri.conf.json` 的 `plugins["prologue-host-tauri"].processOutputWindowBytes`；缺省与夹紧范围 4 MiB / 4 KiB..64 MiB 在 `core/process-io.ts`，Rust 同名常量在 `prologue-host-contract`，两边对账）：只留最新字节、从不反压子进程，读慢了丢掉的字节数写在 `BackgroundOutput.droppedBytes` / `stderrDroppedBytes`（`HP-27`）。已经结束的后台命令，输出合起来最多留 `FINISHED_BACKGROUND_OUTPUT_WINDOWS`（8）扇窗口，超了从最早结束的那一条起放掉（再读报 `COMMAND_FAILED`、说明输出已放掉，已经在等它的 `waitBackgroundCommand` 照样拿到回执）。交互进程的读放掉游标之前的 stdout 和交出去过的 stderr；`readInteractive({ waitMs })` 在 Host 那侧等到有新输出、退出、关掉或到点（`HP-15`）。`CommandRequest.stdin` 整段写进子进程随即关掉（前台、后台；命令型钩子的载荷走这里）；`CommandRequest.envWithoutUserinfo` 点名的变量值里只要有 `@` 就不给子进程，判据在 Host（两台同一条）。这些是原 3.0 的合同：老壳会悄悄丢掉 `stdin` 和 `envWithoutUserinfo`，所以握手就拒。前台命令默认完整返回两路文本，内存随输出增长。App 可在上述 Node 或 Tauri Host 配置中指定 `foregroundOutputBytes`，按每路解码后 UTF-8 字节分别计，零表示不保留输出。仅超出时留头尾和省略说明，额度不足以容纳说明时返回空串。任一流有省略，`truncated` 均为真。持续输出可选后台窗口。
 - **不可配（硬边界）：** 密钥不进 JavaScript、授权根由 Host 强制解析、派出权威只能 Host 回答；命令的点名扩权（`CommandRequest.grants`，`core/sandbox-grants.ts`）由 Host 执行前再核一遍，报 `sandbox: absent` 的 Host 照跑但**不假装放开了什么**。
   - **Node Host 的边界要读准。** 它是同一进程内的开发 / headless Host：密钥只留在 Host 自己的闭包里，SDK 的域代码拿不到明文；但同进程代码、调试器和内存转储能拿到它，它不是钥匙串级隔离。`secrets: present` 的意思是「这把 Host 能收引用、能注入」，不是「它满足原生 Host 的密钥隔离」。生产桌面路径用 Tauri Host；Node Host 的真实磁盘 / 进程证据可以证明存储和命令语义，**不能**拿来证明「密钥不进 JavaScript」。
 
@@ -116,7 +116,7 @@ OAuth 令牌端点经 Host 的 MCP 通道派出时，`prepareModelNetwork.addres
 
 - Node 和 Tauri 在按授权根访问文件时都复核授权时保存的规范路径。初次授权允许系统目录别名；同一规范路径重建目录后仍可访问，路径改指别处则拒绝访问。
 - **受保护的元数据按读写分开判。** 写：`.git`、`node_modules` 一律不碰。读另放开 `node_modules/` 里的东西（`.d.ts`、`package.json`）和 `.git/HEAD`；`.git` 里别的（`config`、对象库）连读也不行。`.prologue` 是项目自己的配置（说明、技能），能读能写（`W-02`，Node 与 Tauri 同一条）。**Host 自己的存储目录**（Node 是建 Host 时的 `storageRoot`，默认 `~/.prologue/store/…`；Tauri 是 App 私有数据目录下的 `store`；会话、检查点、租约都在里面）只有 Host 一个写主人：不管它落在哪一份授权根里、叫什么名字，工作区的读、写、命令工作目录、检索都进不去，授权它或它里面的目录也拒（`ROOT_PATH_PROTECTED`）；按真实路径判（macOS、Windows 上不认大小写，Linux 上按原样比），符号链接和大小写变体都绕不过；存储还没建出来时往它里面写也拒。会删、会挪、会改权限的入口（`changePath` 两头，`rm` / `rmdir` / `chmod` 的操作数）对存储的**上级**也拒——删掉 `.prologue` 就删掉了里面整个存储。Node 的工作区监视不发存储里的变动。硬敏感名单（真 `.env`、私钥、`.ssh`、`.aws`……，与 `kernel` 的 `hitsHardSensitive` 同一份判据）在路径规范化阶段、真实路径复核阶段与递归搜索入口同时拦截：新建尚不存在的 `.env`/`.ssh/id_rsa`、移入硬敏感目标，以及点名 `dist/cfg` 链到 `../.env` 均拒（`ROOT_PATH_PROTECTED`，`C-03`），递归搜索同样跳过硬敏感目录与文件。判两次：按写法一次、按真实路径一次（`.git/HEAD` 链到 `.git/config` 照样拒）。递归搜索为了不炸仍跳过 `node_modules` / `.git` / `.prologue` / `dist` / `target`（遍历自保，不是保护）；列举不跳、不封顶、按名字排序（条数归工具观察那一层的配置）。
-- **按字节读不封顶。** `readBytes` 从同一个句柄流式算整份摘要，只留 `[offset, offset+length)` 那一块；块多大由调用方的 `length` 说（它按自己的配置分块），Host 只夹到文件剩下的字节之内。只读到打开那一刻量出来的大小（一直被追加的文件也读得完）；Node 侧块与块之间让出事件循环。整份读文本（`readFile`）仍是默认 64 KiB、最多 2 MiB。
+- **按字节读不封顶。** `readBytes` 从同一个句柄流式算整份摘要，只留 `[offset, offset+length)` 那一块；块多大由调用方的 `length` 说（它按自己的配置分块），Host 只夹到文件剩下的字节之内。只读到打开那一刻量出来的大小（一直被追加的文件也读得完）；Node 侧块与块之间让出事件循环。文本 `readFile` 默认整读，调用方可指定 `maxBytes` 拒绝读入过大文件。行窗或前段展示可由 Host 分块提取，只回请求区间和整份摘要。
 - **派出栅栏收口不看过期。** `closeDispatch` 不再因为许可的 `ttlMs` 过了就拒——工具跑得比许可久是常事，原来那一笔做完了却永远卡在 `unknown`。单调钟不再落盘（重启之后是另一条时间线）；还停在 `unknown` 的一笔手里没有回执可对，`host-receipt` 证明在那里永远无效，只有带理由的「已知没发生」（收成失败）和 App 担保的「人确认已经发生」（`person-confirmed-happened`，收成成功、无回执 id；Node / 内存 / Tauri 三台 Host 同一规矩）收得了口。
 - **租约文件名是资源名的 SHA-256**（恒定 64 字节）：长路径不再撑过文件名上限；资源名写在文件里，列出来原样读回。 Node 为每个资源保留一个 SQLite 互斥文件，短事务串行化租约的取得、续期和释放。连接关闭或进程退出会释放写锁。Tauri 在 Unix 上使用原生文件锁。每种 Host 的进程在共用该 Host 的存储目录时共享租约。
 - **吸入暂存**按 Host 实例分目录（`intake/<pid>-<随机>/`），启动时清掉已经不在的进程留下的（密钥随进程没了，解不开），活着的别的进程的不碰；`holdBytes` 认得出的媒体类型都收。日志同一时刻排着的几条一次写、一次 fsync，再一起回执；没写满（盘满）就整批不发回执，写进去的半截截掉。
@@ -135,3 +135,42 @@ Node Host 对每个 kind 都提供 `observations(kind)`：一次捕获完整封�
 列表的有界暖读证明只归同一活 Host 的密钥保管期：每次真实读全封套，完整 kind/id/字节一致且此前成功认证才可复用。Host 不保存正文；字节变化、缺失、关闭或新实例让旧证明失效。**写只让写到的那一条 `(kind, id)` 失效**，同库其它条目保持命中（`B-22`）。容量只影响冷暖读取，不影响权限；Host 可不提供该可选能力，原严格路径保留。
 
 可选 `NodeHostOptions.observationCache` 由 Host 装配者设 maxEntries/maxBytes，默认 1024 条、16 MiB 完整封套字节；任一为 0 禁用保留，容量淘汰只转冷读，命中时提升至队尾按 LRU 淘汰。maxBytes 是保留序列化字节的预算，不声称等于 JavaScript 堆内存。无新增 Runtime 槽或终端用户设置。
+
+前台 `runCommand(request, onProgress?)` 只在进程启动后由 Host 按总字节上报，Node 与 Tauri 共用输出边界。零字节即已启动，静默不伪造输出。数据样本每 200ms 至多一条，另有启动与收尾；最多三条完整行，过长或未完成的行不发布。订阅者异常不能影响命令。
+
+前台尾行在 Node 与 Rust 各自的标准输出、标准错误管道里先按行处理。多行私密块在取尾行之前就要省略，包括跨采样段，不为截尾缓存原块。自带 Host 须在输出源头保留相同语义。
+
+工作区 readBytes 对 txt、md/markdown、json 按扩展名（忽略大小写）分别给出 text/plain、text/markdown、application/json。类型是提示，解析入口仍检查原始字节。
+
+W-04 回退默认要求正文。App 选用摘要审查后，Host 对已保留的原件及当前文件返回摘要和长度，确认前复核两端。缺失和零字节分别表示，缺少可验证原件时不能承诺恢复。见[工作区合同](../../../../docs/product/requirements/modules/workspace/checkpoint.md)。
+
+### 已提交内容的核对
+
+存储在提交后失去确认，App 记录与应用操作可复用同一个只读检查。版本、元数据、正文和复读的版本全部匹配才确认原写入，任何一项不明都不代为重试。只用已限域存储，Host 仍拥有最终写入与版本比较。
+
+Node Host 与静态检查共用程序名分类，按不区分大小写的基名与可执行后缀判断。对受工作区限制的程序仍由 Host 按实际路径裁决。静态通过不代表 PATH、文件、操作系统能力或审批已经可用。
+
+经过 CONNECT 等待后，Node 会重新取得 SDK 请求的最后派出检查，使用新的 Host 时刻，保留 App 已返回的同步授权检查。建过隧道仍记已发生的连接，失权后不再发送目标正文。Tauri 在取得 IPC 连接后再请求最后授权。
+
+本窗口使用 Host 协议 4.0。旧原生壳不处理文本选区和命令进度，握手拒绝混装。SDK 与原生端成对构建、验证和回退。自定义 Host 应支持整读和显式字节条件，可通过 `range` 返回与全文摘要同源的选区。
+
+保留打开来源的 Host 须在 HostIntake.discard 收到 sources 时释放尚未暂存的条目，重复归还无动作。Node 的打开来源只持有文件信息，不持有文件描述符。
+
+HostIntake.discard 提供 sources 时只允许清理匹配该来源且尚未发布的暂存。未确认的 stage 清理不得误删同名的其他来源。跨 Runtime 共享 Node Host 时暂存身份独立于可重放随机序列。
+
+HostIntake.destroy 也可带 sources，仅确认该来源已不占用对应编号。其他来源后来复用相同编号时不受影响。
+
+Node 暂存目录、分块写入和发布失败沿摄入错误回报。每一块完整落盘后再推进写入位置，不能把短写作为完整图片交付，也不向调用方返回文件系统异常原文。
+
+按需使用 `worker_threads` 或 Web Worker 匹配外部正则。只传模式与待检文字，不传 Host 句柄，写前扫描只返位置。运行时关闭和单次取消均停止相应线程。
+
+### 工作区搜索
+
+Host 协议 4 候选中，旧 `PrologueHost.searchFiles`、`WorkspaceReadPort.searchFiles` 和原生 `workspace_search` 退役。Host 只需为检索提供精确授权根上的 `listDir` 和 `readFile`，包括路径解析和真实文件身份检查。目录与单文件的可读性、忽略范围、结果预算和取消经一条工作区检索链对齐。应用从现有根调用
+
+```ts
+const reader = runtime.workspace.reader(root.ref, runtime.workspace.ignoreFor(root.ref));
+const result = await reader.search({ query: "needle", path: ".", signal });
+```
+
+自定义 Host 在文件或缺失路径上调用 `listDir` 应返回 `ROOT_NOT_FOUND`，工作区再按文件读取以区分两者。

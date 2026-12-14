@@ -49,11 +49,11 @@ export interface ReminderLimits {
   readonly maxCount: number;
 }
 
-export const DEFAULT_REMINDER_LIMITS: ReminderLimits = {
+export const DEFAULT_REMINDER_LIMITS: ReminderLimits = Object.freeze({
   maxCharsPerReminder: 500,
   maxTotalChars: 2_000,
   maxCount: 8,
-};
+});
 
 /**
  * 拼出来的那一段。**空的时候是 `undefined`**，不是一个空字符串——
@@ -78,7 +78,11 @@ function clip(text: string, max: number): { readonly text: string; readonly cut:
    * 一段悄悄截短的诊断看起来和完整的一样，而模型会照着「就这两条」
    * 往下走——真正要紧的那条可能在被切掉的那一半里。
    */
-  return { text: `${text.slice(0, max)}… [truncated]`, cut: true };
+  const suffix = "… [truncated]";
+  if (max < suffix.length) return { text: max > 0 ? "…" : "", cut: true };
+  let end = max - suffix.length;
+  if (end && /[\uD800-\uDBFF]/.test(text.charAt(end - 1))) end--;
+  return { text: text.slice(0, end) + suffix, cut: true };
 }
 
 /**
@@ -107,8 +111,10 @@ export function buildReminders(
       dropped += 1;
       continue;
     }
-    const clipped = clip(one.text, limits.maxCharsPerReminder);
-    const line = `[${one.kind}] ${clipped.text}`;
+    const prefix = `[${one.kind}] `;
+    if (prefix.length >= limits.maxTotalChars) { dropped++; continue; }
+    const clipped = clip(one.text, Math.min(limits.maxCharsPerReminder, limits.maxTotalChars - prefix.length));
+    const line = prefix + clipped.text;
     if (total + line.length > limits.maxTotalChars) {
       /*
        * 总量到顶了。**剩下的整条不放**，不是把最后一条切一半——
@@ -132,6 +138,54 @@ export function buildReminders(
     used: Object.freeze(used),
     dropped,
     truncated,
+  };
+}
+
+export interface RunReminderSources extends ReminderSources {
+  /** The Session owns unread exits. A later explicit wait can acknowledge them between observations. */
+  readonly unreadBackground?: () => readonly { readonly id: string; readonly text: string; readonly acknowledge: () => void }[];
+}
+
+/** Each Run owns the items waiting for space in a later observation. Never persist reminder prose. */
+export function createReminderFeed(sources?: RunReminderSources, limits = DEFAULT_REMINDER_LIMITS) {
+  let pending: Reminder[] = [];
+  const selected = new Set<string>();
+  return (observation: string, includeSkills: boolean, defer?: (acknowledge: () => void) => void): string => {
+    if (!sources || !limits.maxCount || !limits.maxCharsPerReminder || !limits.maxTotalChars) return observation;
+    try {
+      const fresh = collectReminders(includeSkills ? sources : { ...sources, skills: () => [] });
+      for (const item of fresh) pending.push(item);
+      const exits = sources.unreadBackground?.() ?? [];
+      if (!pending.length && !exits.length) return observation;
+      const eligible = pending.filter(item => includeSkills || item.kind !== "skill");
+      const offered = new Map<Reminder, typeof exits[number]>();
+      for (const exit of exits) {
+        if (selected.has(exit.id)) continue;
+        const item: Reminder = { kind: "background", text: exit.text };
+        eligible.push(item);
+        offered.set(item, exit);
+      }
+      const block = buildReminders(eligible, limits);
+      if (!block) return observation;
+      const text = observation + "\n" + block.text;
+      for (const item of block.used) {
+        const exit = offered.get(item);
+        if (!exit) continue;
+        if (!defer) exit.acknowledge();
+        else {
+          selected.add(exit.id);
+          defer(() => {
+            selected.delete(exit.id);
+            exit.acknowledge();
+          });
+        }
+      }
+      const delivered = new Set(block.used);
+      pending = pending.filter(item => !delivered.has(item) && item.kind.length + 3 < limits.maxTotalChars);
+      return text;
+    } catch {
+      return observation;
+    }
   };
 }
 
@@ -190,11 +244,5 @@ export function withReminders(
   sources: ReminderSources,
   limits: ReminderLimits = DEFAULT_REMINDER_LIMITS,
 ): string {
-  try {
-    const block = buildReminders(collectReminders(sources), limits);
-    return block === undefined ? observation : `${observation}\n${block.text}`;
-  } catch {
-    // 提醒是附加物，不是主体。
-    return observation;
-  }
+  return createReminderFeed(sources, limits)(observation, true);
 }

@@ -57,3 +57,11 @@
 ## 新持久正文的销毁完成边界（2026-09-11）
 
 [Review 资源恢复合同](../../../../slices/review-resource-recovery.md) 新增持久正文后，ResourceStore 的 revoke/collect 需返回 Promise，Runtime 的既有异步 collectResources 等待 Resource 主人完成物理销毁。成功后重启不可读回；销毁失败明确失败，有效租约仍阻止回收。只适配真实 I/O 完成边界，不新建第二份租约或回收账。
+
+## 内存池压力
+
+App 通过 `config.resource.publish.collectAtRatio` 设定回收开始的占比，默认 0.8，有效范围为 (0, 1]。Runtime 按 Host 时钟启动原有回收，仅处理内存中明确到期且没有有效租约的资源。内存压力不能改变有效保留期或销毁持久产物。并发清理共用原有队列，超限仍以真实剩余容量回答 `RESOURCE_CAPACITY_FULL`。同步暂存不等 I/O，调用方可等待 `collectResources()` 后再分配，不能为重取回执重做写操作。
+
+声明的暂存预留与已写的未定长暂存占用同一池。水位、内存发布、Host 批量发布算同一预算，暂存转发布不重复扣。显式撤销可在回收中立即隐藏，双方共享同一次物理处理。销毁失败保留重试语义。
+
+应用通过 resources.lease 与 releaseLease 表达占用，通过 expireAt 声明有限的到期时刻。await resources.lifeOf(ref) 和 await runtime.collectResources() 使用 Runtime 的 Host 时钟。状态快照和回收结果不得反向改变生命周期。

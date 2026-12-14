@@ -1,3 +1,5 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
+import { DatabaseSync } from "node:sqlite";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -6,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, type ExactRef, type Runtime } from "../src/index.js";
+import { type ExactRef, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 
 const APP = { appId: "prologue.effect-pending.live", appVersion: "0.1.0" };
@@ -31,7 +33,7 @@ async function stop(child: ChildProcess): Promise<void> {
 
 type ChildRef = { readonly kind: string; readonly id: string; readonly revision: number };
 
-async function fromChild(mode: "pending" | "dispatched" | "completed" | "expiry"): Promise<{
+async function fromChild(mode: "patch" | "pending" | "dispatched" | "completed" | "expiry"): Promise<{
   temp: string;
   before: Record<string, unknown>;
 }> {
@@ -94,7 +96,7 @@ async function recoveredRuntime(temp: string, host = createNodeHost({ storageRoo
       throw new Error("Recovery unexpectedly ran a command");
     },
   };
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host: guarded,
     preset: "local-agent",
@@ -127,7 +129,7 @@ describe("真实进程死后的 Effect/Pending 恢复", () => {
       const pendingRef = before.pending as ExactRef<"pending">;
       const resourceRef = before.resource as ExactRef<"resource">;
       const sessionRef = before.session as ExactRef<"session">;
-      expect((await actual.inspectDispatch({ fingerprint: String(before.fingerprint) })).state).toBe(
+      expect((await actual.inspectDispatch({ fingerprint: APP.appId + "~" + String(before.fingerprint) })).state).toBe(
         "not-dispatched",
       );
       expect(readFileSync(join(temp, "project/draft.txt"), "utf8")).toBe("Edited\n");
@@ -159,7 +161,7 @@ describe("真实进程死后的 Effect/Pending 恢复", () => {
     const { runtime, modelCalls, writeCalls, actual } = await recoveredRuntime(temp);
     try {
       const effectRef = before.effect as ExactRef<"effect">;
-      expect((await actual.inspectDispatch({ fingerprint: String(before.fingerprint) })).state).toBe("unknown");
+      expect((await actual.inspectDispatch({ fingerprint: APP.appId + "~" + String(before.fingerprint) })).state).toBe("unknown");
       expect(readFileSync(join(temp, "project/draft.txt"), "utf8")).toBe("Original\n");
       expect(runtime.effects.get(effectRef)).toMatchObject({
         ref: effectRef,
@@ -172,7 +174,7 @@ describe("真实进程死后的 Effect/Pending 恢复", () => {
       );
       let writes = 0;
       await expect(
-        runtime.effects.dispatch(effectRef, { recheck: () => true, run: async () => void (writes += 1) }),
+        effectOwner(runtime).dispatch(effectRef, { recheck: () => true, run: async () => void (writes += 1) }),
       ).rejects.toMatchObject({ code: "EFFECT_ALREADY_DISPATCHED" });
       expect(writes).toBe(0);
       expect(modelCalls()).toBe(0);
@@ -187,7 +189,7 @@ describe("真实进程死后的 Effect/Pending 恢复", () => {
     const { runtime, modelCalls, writeCalls, actual } = await recoveredRuntime(temp);
     try {
       const effectRef = before.effect as ExactRef<"effect">;
-      expect((await actual.inspectDispatch({ fingerprint: String(before.fingerprint) })).state).toBe("dispatched");
+      expect((await actual.inspectDispatch({ fingerprint: APP.appId + "~" + String(before.fingerprint) })).state).toBe("dispatched");
       expect(readFileSync(join(temp, "project/draft.txt"), "utf8")).toBe("Original\n");
       expect(runtime.effects.get(effectRef)).toMatchObject({ ref: effectRef, state: "completed" });
       const report = await runtime.listOpenWork();
@@ -203,7 +205,7 @@ describe("真实进程死后的 Effect/Pending 恢复", () => {
   it("新进程单调钟起点不同且墙钟已过期时，不得恢复为可回答", async () => {
     const { temp, before } = await fromChild("expiry");
     await delay(Math.max(0, Number(before.deadlineWall) - Date.now()) + 150);
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createNodeHost({ storageRoot: join(temp, "store") }),
       preset: "local-agent",
@@ -226,7 +228,7 @@ async function nodeRuntime(
   host = createNodeHost({ storageRoot: join(temp, "store") }),
   extra?: { readonly maxChunkBytes?: number },
 ) {
-  return createRuntime({
+  return openForInspection({
     app: APP,
     host,
     preset: "local-agent",
@@ -265,6 +267,217 @@ function reviewProposal(
   };
 }
 
+describe("按来源回读，不解密其他会话", () => {
+  it("检查单会话仍使用 Runtime 的时钟保护，不用异常时刻改写期限", async () => {
+    root = mkdtempSync(join(tmpdir(), "origin-clock-"));
+    const host = createNodeHost({ storageRoot: join(root, "store") });
+    const runtime = await nodeRuntime(root, host);
+    const read = host.readClock.bind(host);
+    try {
+      const session = await runtime.sessions.create();
+      const at = await runtime.readClock();
+      const item = await effectOwner(runtime).pendings.open({ kind: "text", why: "Title?", ttlMs: 60_000,
+        origin: { session: session.ref.id, run: "title" } }, at);
+      const key = { kind: APP.appId + "~pendings", id: item.ref.id };
+      const version = (await host.storage.get(key))!.version;
+      host.readClock = async () => ({ ...at, monotonicMs: Infinity });
+      await expect(runtime.sessions.inspectRecovery(session.ref)).rejects.toThrow();
+      expect(runtime.effects.pendings.get(item.ref)?.state).toBe("open");
+      expect((await host.storage.get(key))!.version).toBe(version);
+    } finally { host.readClock = read; await runtime.shutdown(); }
+  });
+
+  it.each(["intact", "lost", "changed-option", "other-shape", "wrong-blank"])("重启核对问卷所属题目及答案类型 %s", async path => {
+    root = mkdtempSync(join(tmpdir(), "saved-questionnaire-"));
+    const first = await nodeRuntime(root);
+    const session = await first.sessions.create();
+    const origin = { session: session.ref.id, run: "confirmation" };
+    const asked = await effectOwner(first).pendings.open({ kind: "questionnaire", why: "Publication",
+      origin, ttlMs: 5000, questions: [
+        { index: 0, id: "format", prompt: "Format", options: [{ index: 0, label: "Book" }, { index: 1, label: "Bulletin" }] },
+        { index: 1, id: "length", type: "number", prompt: "Copies", options: [] },
+        { index: 2, id: "discount", type: "number", prompt: "Discount", required: false, options: [] },
+      ] }, await first.readClock());
+    await first.effects.answer(asked.ref, { kind: "questionnaire", answers: [{ question: 1, value: 17 }, { question: 0, indexes: [0] }] });
+    await first.shutdown();
+    const host = createNodeHost({ storageRoot: join(root, "store") });
+    const key = { kind: APP.appId + "~pendings", id: asked.ref.id };
+    if (path !== "intact") {
+      const record = (await host.storage.get(key))!;
+      const body = JSON.parse(new TextDecoder().decode(await host.storage.readSecure(key))) as { picked: { labels: string[] }[] };
+      if (path === "lost") body.picked.pop();
+      else if (path === "wrong-blank") Reflect.set(body.picked[2]!, "value", []);
+      else if (path === "other-shape") { Reflect.deleteProperty(body, "picked"); Reflect.set(body, "value", "17"); }
+      else body.picked[0]!.labels = ["Not an offered option"];
+      await host.storage.commit({ ...key, expectedVersion: record.version, metadata: record.metadata,
+        secureBody: new TextEncoder().encode(JSON.stringify(body)) });
+    }
+    const reopened = await nodeRuntime(root, host);
+    try {
+      const settled = await effectOwner(reopened).pendings.readSettlement(asked.ref);
+      expect(settled?.pending.state).toBe("settled");
+      if (path === "intact") expect(settled?.picked).toMatchObject([
+        { id: "format", labels: ["Book"] }, { id: "length", value: 17 }, { id: "discount", value: null },
+      ]);
+      else {
+        expect(settled?.unavailable).toBe(true);
+        expect(settled?.picked).toBeUndefined();
+        expect(settled?.value).toBeUndefined();
+      }
+      expect(await reopened.restorePendings()).toEqual([]);
+    } finally { await reopened.shutdown(); }
+  });
+
+  it("已过墙钟期限的等待在重开后按来源查询与原引用一致", async () => {
+    root = mkdtempSync(join(tmpdir(), "origin-expired-"));
+    const first = await nodeRuntime(root);
+    const session = await first.sessions.create();
+    const origin = { session: session.ref.id, run: "one" };
+    const item = await effectOwner(first).pendings.open({ kind: "text", why: "Title?", origin, ttlMs: 5000 }, await first.readClock());
+    await first.shutdown();
+    const host = createNodeHost({ storageRoot: join(root, "store") });
+    const read = host.readClock.bind(host);
+    host.readClock = async () => { const now = await read(); return { ...now, wallTimeMs: now.wallTimeMs + 60000 }; };
+    const second = await nodeRuntime(root, host);
+    try {
+      const current = second.effects.pendings.get(item.ref);
+      expect(current?.state).toBe("expired");
+      expect(await second.effects.pendings.readByOrigin(origin)).toEqual([current]);
+      expect(await second.effects.pendings.read(item.ref)).toEqual(current);
+      expect(await second.restorePendings()).toEqual([]);
+      await expect(second.effects.answer(item.ref, { kind: "text", text: "late" })).rejects.toMatchObject({ code: "PENDING_EXPIRED" });
+    } finally { await second.shutdown(); }
+  });
+
+  it("未获版本的坏信封在清除前被另一连接修复，健康原件保留", async () => {
+    root = mkdtempSync(join(tmpdir(), "repair-before-purge-"));
+    const first = await nodeRuntime(root);
+    const session = await first.sessions.create();
+    const origin = { session: session.ref.id, run: "one" };
+    const item = await effectOwner(first).pendings.open({ kind: "text", why: "Word?", origin, ttlMs: 40_000 }, await first.readClock());
+    await first.effects.answer(item.ref, { kind: "text", text: "Blue" });
+    await first.shutdown();
+    const host = createNodeHost({ storageRoot: join(root, "store") });
+    const runtime = await nodeRuntime(root, host);
+    const db = new DatabaseSync(join(root, "store", "records.sqlite"));
+    try {
+      const key = { kind: APP.appId + "~pendings", id: item.ref.id };
+      const saved = db.prepare("SELECT envelope FROM records WHERE kind=? AND id=?").get(key.kind, key.id)!;
+      const write = db.prepare("UPDATE records SET envelope=? WHERE kind=? AND id=?");
+      write.run(Buffer.from("not a record"), key.kind, key.id);
+      expect((await runtime.effects.readRecovery({ session: origin.session })).unavailable).toMatchObject([{ id: key.id }]);
+      for (const op of ["purge", "discard"] as const) {
+        const commit = host.storage[op].bind(host.storage);
+        host.storage[op] = async input => {
+          if (input.id === key.id) write.run(saved.envelope!, key.kind, key.id);
+          await commit(input);
+        };
+      }
+      await expect(runtime.effects.resolveUnreadable(item.ref)).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+      expect(await runtime.effects.pendings.read(item.ref)).toMatchObject({ state: "settled", why: "Word?" });
+    } finally { db.close(); await runtime.shutdown(); }
+  });
+
+  it("核销重开后才坏的终态问题，来源索引不复活已清除的行", async () => {
+    root = mkdtempSync(join(tmpdir(), "origin-cleared-"));
+    const first = await nodeRuntime(root);
+    const a = await first.sessions.create(), b = await first.sessions.create();
+    const origin = { session: a.ref.id, run: "one" };
+    const item = await effectOwner(first).pendings.open({ kind: "text", why: "Name?", origin, ttlMs: 40_000 }, await first.readClock());
+    await first.effects.answer(item.ref, { kind: "text", text: "Blue" });
+    await first.shutdown();
+    const host = createNodeHost({ storageRoot: join(root, "store") });
+    const runtime = await nodeRuntime(root, host);
+    try {
+      const key = { kind: APP.appId + "~pendings", id: item.ref.id };
+      const prior = (await host.storage.get(key))!;
+      await host.storage.commit({ ...key, expectedVersion: prior.version, metadata: prior.metadata, secureBody: new Uint8Array([1]) });
+      expect((await runtime.effects.readRecovery({ session: a.ref.id })).unavailable).toMatchObject([{ id: item.ref.id, ...origin }]);
+      await expect(runtime.effects.pendings.readByOrigin(origin)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+      expect(await runtime.effects.pendings.readByOrigin({ ...origin, session: b.ref.id })).toEqual([]);
+      await runtime.effects.resolveUnreadable(item.ref);
+      expect((await host.storage.get(key))?.tombstoned).toBe(true);
+      expect((await runtime.effects.readRecovery({ session: a.ref.id })).unavailable).toEqual([]);
+      expect((await runtime.effects.readRecovery({ session: b.ref.id })).unavailable).toEqual([]);
+      expect(await runtime.effects.pendings.readByOrigin(origin)).toEqual([]);
+      expect(runtime.effects.unreadableRecords()).toEqual([]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("正文后来损坏仍报告本会话缺口，另一会话可独立查询，到期检查不跨会话写入", async () => {
+    root = mkdtempSync(join(tmpdir(), "scope-damaged-"));
+    const host = createNodeHost({ storageRoot: join(root, "store") });
+    const runtime = await nodeRuntime(root, host);
+    try {
+      const a = await runtime.sessions.create(), b = await runtime.sessions.create();
+      const at = await runtime.readClock();
+      host.readClock = async () => at;
+      const issue = (session: string) => effectOwner(runtime).pendings.open({
+        kind: "text", why: "Continue?", origin: { session, run: "repeat" }, ttlMs: 100,
+      }, at);
+      const left = await issue(a.ref.id), right = await issue(b.ref.id);
+      const row = { kind: APP.appId + "~pendings", id: right.ref.id };
+      const prior = (await host.storage.get(row))!;
+      host.readClock = async () => ({ wallTimeMs: at.wallTimeMs + 150, monotonicMs: at.monotonicMs + 150 });
+      await runtime.sessions.inspectRecovery(a.ref);
+      expect(runtime.effects.pendings.get(left.ref)?.state).toBe("expired");
+      expect((await host.storage.get(row))!.version).toBe(prior.version);
+      await host.storage.commit({ ...row, metadata: prior.metadata, secureBody: new Uint8Array([1]), expectedVersion: prior.version });
+      expect((await runtime.effects.readRecovery({ session: b.ref.id })).unavailable).toContainEqual(
+        expect.objectContaining({ kind: "pending", id: right.ref.id, session: b.ref.id }));
+      expect((await runtime.effects.readRecovery({ session: a.ref.id })).unavailable).toEqual([]);
+      expect(runtime.effects.unreadableRecords().some(item => item.id === right.ref.id)).toBe(false);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("重启后只读命中的原问题和审批，保留终态且不打开其他来源", async () => {
+    root = mkdtempSync(join(tmpdir(), "policy-origin-"));
+    const host = createNodeHost({ storageRoot: join(root, "store") });
+    const first = await nodeRuntime(root, host);
+    const a = await first.sessions.create(), b = await first.sessions.create();
+    const origin = { session: a.ref.id, run: "first-run" };
+    const owner = effectOwner(first), now = await first.readClock();
+    const question = await owner.pendings.open({ kind: "text", origin, why: "Which chapter?", ttlMs: 90_000 }, now);
+    await first.effects.answer(question.ref, { kind: "text", text: "Seven" });
+    const ask = (session: string, run: string) => owner.prepare({
+      kind: "local_write", subject: { what: "path", segments: ["summary"] }, origin: { session, run },
+      summary: "Write summary", inputFingerprint: session + run,
+    }, now);
+    const current = await ask(a.ref.id, "next-run");
+    const other = await ask(b.ref.id, origin.run);
+    await first.effects.cancel(current.ref);
+    await first.effects.cancel(other.ref);
+    expect((await first.effects.pendings.readByOrigin(origin)).map(item => item.ref)).toEqual([question.ref]);
+    await first.shutdown();
+    const second = await nodeRuntime(root, host);
+    const reads: string[] = [], lists: string[] = [];
+    const secure = host.storage.readSecure.bind(host.storage), list = host.storage.list.bind(host.storage);
+    const tracked = (kind: string) => kind.endsWith("~effects") || kind.endsWith("~pendings");
+    host.storage.readSecure = async input => {
+      if (tracked(input.kind)) reads.push(input.id);
+      return secure(input);
+    };
+    host.storage.list = async input => {
+      if (tracked(input.kind)) lists.push(input.kind);
+      return list(input);
+    };
+    try {
+      expect(await second.effects.pendings.readByOrigin(origin)).toMatchObject([{ ref: question.ref, state: "settled", why: "Which chapter?" }]);
+      expect(reads).toEqual([question.ref.id]);
+      expect(await second.effects.pendings.readByOrigin({ session: b.ref.id, run: "next-run" })).toEqual([]);
+      expect(second.effects.pendings.get(question.ref)).toBeUndefined();
+      expect(reads).toEqual([question.ref.id]);
+      const recovery = await second.effects.readRecovery({ session: a.ref.id });
+      expect(recovery.effects).toMatchObject([{ ref: current.ref, pending: { state: "cancelled" } }]);
+      expect((await second.sessions.inspectRecovery(a.ref)).runs).toEqual([]);
+      expect(reads).not.toContain(other.ref.id);
+      expect(reads).not.toContain(other.pending!.ref.id);
+      expect(lists).toEqual([]);
+      expect((await second.effects.readRecovery()).effects).toHaveLength(2);
+    } finally { await second.shutdown(); }
+  });
+});
+
 describe("可见恢复查询与原正文完整性", () => {
   it("索引仍在但后续分块不可读时，不能批准旧操作；只挡这一笔，不让整本账读不出（R4-10）", async () => {
     const temp = mkdtempSync(join(tmpdir(), "prologue-effect-unread-"));
@@ -273,7 +486,7 @@ describe("可见恢复查询与原正文完整性", () => {
     const first = await nodeRuntime(temp, firstHost, { maxChunkBytes: 8 });
     const session = await first.sessions.create();
     const review = await publishReview(first, "0123456789abcdefghijklmn");
-    const effect = await first.effects.prepare(
+    const effect = await effectOwner(first).prepare(
       reviewProposal(review.ref, "unread-body", { session: session.ref.id }),
       await first.readClock(),
     );
@@ -308,8 +521,7 @@ describe("可见恢复查询与原正文完整性", () => {
         code: "STORAGE_UNAVAILABLE",
       });
       const report = await runtime.listOpenWork();
-      const answer = await runtime.effects.pendings
-        .answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" }, await runtime.readClock())
+      const answer = await runtime.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" })
         .then((value) => ({ value }), (error: unknown) => ({ error }));
       // 缺原审查只挡批准这一笔（批准时现查，拒绝与取消照常）：账照常列得出，这道审批也还在待办里。
       expect({
@@ -321,7 +533,7 @@ describe("可见恢复查询与原正文完整性", () => {
       const opened = await runtime.sessions.open(session.ref);
       expect(opened).toBeDefined();
       expect(opened!.ref).toEqual(session.ref);
-      expect((await actual.inspectDispatch({ fingerprint: "unread-body" })).state).toBe("not-dispatched");
+      expect((await actual.inspectDispatch({ fingerprint: APP.appId + "~" + "unread-body" })).state).toBe("not-dispatched");
       expect(modelCalls()).toBe(0);
       expect(writeCalls()).toBe(0);
     } finally {
@@ -335,7 +547,7 @@ describe("可见恢复查询与原正文完整性", () => {
     const first = await nodeRuntime(temp, createNodeHost({ storageRoot: join(temp, "store") }), { maxChunkBytes: 8 });
     const session = await first.sessions.create();
     const review = await publishReview(first, "0123456789abcdefghijklmn");
-    const effect = await first.effects.prepare(reviewProposal(review.ref, "reread-body", { session: session.ref.id }), await first.readClock());
+    const effect = await effectOwner(first).prepare(reviewProposal(review.ref, "reread-body", { session: session.ref.id }), await first.readClock());
     await first.shutdown();
 
     let chunkReads = 0;
@@ -358,8 +570,7 @@ describe("可见恢复查询与原正文完整性", () => {
       expect(once.unavailable).toEqual([]);
       // Restart reads no review body: it is checked when someone approves.
       expect(chunkReads).toBe(0);
-      const answer = await runtime.effects.pendings
-        .answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" }, await runtime.readClock())
+      const answer = await runtime.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" })
         .then(() => "answered", (error: unknown) => String((error as { code?: string }).code));
       expect(answer).toBe("answered");
       const afterApproval = chunkReads;
@@ -379,12 +590,12 @@ describe("可见恢复查询与原正文完整性", () => {
     const first = await nodeRuntime(temp);
     const session = await first.sessions.create();
     const review = await publishReview(first, "Complete synthetic review: Before -> After");
-    const effect = await first.effects.prepare(
+    const effect = await effectOwner(first).prepare(
       reviewProposal(review.ref, "recover-cancel", { session: session.ref.id }),
       await first.readClock(),
     );
     const pendingRef = effect.pending!.ref;
-    const cancelled = await first.effects.pendings.cancel(pendingRef);
+    const cancelled = await effectOwner(first).pendings.cancel(pendingRef);
     expect(cancelled.state).toBe("cancelled");
     const sameProcess = await first.effects.readRecovery();
     expect(sameProcess.effects).toEqual(
@@ -457,18 +668,14 @@ describe("可见恢复查询与原正文完整性", () => {
       expect(afterMutate?.pending?.origin).toEqual({ session: session.ref.id });
       expect(afterMutate?.pending?.options).toEqual(effect.pending?.options);
       await expect(
-        runtime.effects.pendings.answer(
-          pendingRef,
-          { kind: "effect-approval", answer: "allow" },
-          await runtime.readClock(),
-        ),
+        runtime.effects.answer(pendingRef, { kind: "effect-approval", answer: "allow" }),
       ).rejects.toMatchObject({ code: "PENDING_ALREADY_SETTLED" });
       let writes = 0;
       await expect(
-        runtime.effects.dispatch(effect.ref, { recheck: () => true, run: async () => void (writes += 1) }),
+        effectOwner(runtime).dispatch(effect.ref, { recheck: () => true, run: async () => void (writes += 1) }),
       ).rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
       expect(writes).toBe(0);
-      expect((await actual.inspectDispatch({ fingerprint: "recover-cancel" })).state).toBe("not-dispatched");
+      expect((await actual.inspectDispatch({ fingerprint: APP.appId + "~" + "recover-cancel" })).state).toBe("not-dispatched");
       expect(await firstHostRecord(temp, effect.ref.id)).toEqual(stored);
       expect(modelCalls()).toBe(0);
       expect(writeCalls()).toBe(0);
@@ -483,16 +690,12 @@ describe("可见恢复查询与原正文完整性", () => {
     const first = await nodeRuntime(temp);
     const session = await first.sessions.create();
     const review = await publishReview(first, "Later and expiry recovery review");
-    const laterEffect = await first.effects.prepare(
+    const laterEffect = await effectOwner(first).prepare(
       reviewProposal(review.ref, "recover-later", { session: session.ref.id }),
       await first.readClock(),
     );
-    const later = await first.effects.pendings.answer(
-      laterEffect.pending!.ref,
-      { kind: "effect-approval", answer: "later" },
-      await first.readClock(),
-    );
-    const expired = await first.effects.prepare(
+    const later = await first.effects.answer(laterEffect.pending!.ref, { kind: "effect-approval", answer: "later" });
+    const expired = await effectOwner(first).prepare(
       {
         ...reviewProposal(review.ref, "recover-expiry", { session: session.ref.id, approvalTtlMs: 80 }),
         subject: { what: "path", segments: ["expiry.txt"] },
@@ -528,21 +731,13 @@ describe("可见恢复查询与原正文完整性", () => {
       expect(runtime.effects.pendings.get(laterEffect.pending!.ref)).toBeUndefined();
       expect(runtime.effects.pendings.get(expiredPending)?.state).toBe("expired");
       await expect(
-        runtime.effects.pendings.answer(
-          laterEffect.pending!.ref,
-          { kind: "effect-approval", answer: "allow" },
-          await runtime.readClock(),
-        ),
+        runtime.effects.answer(laterEffect.pending!.ref, { kind: "effect-approval", answer: "allow" }),
       ).rejects.toMatchObject({ code: "PENDING_ALREADY_SETTLED" });
       await expect(
-        runtime.effects.pendings.answer(
-          expiredPending,
-          { kind: "effect-approval", answer: "allow" },
-          await runtime.readClock(),
-        ),
+        runtime.effects.answer(expiredPending, { kind: "effect-approval", answer: "allow" }),
       ).rejects.toMatchObject({ code: "PENDING_EXPIRED" });
-      expect((await actual.inspectDispatch({ fingerprint: "recover-later" })).state).toBe("not-dispatched");
-      expect((await actual.inspectDispatch({ fingerprint: "recover-expiry" })).state).toBe("not-dispatched");
+      expect((await actual.inspectDispatch({ fingerprint: APP.appId + "~" + "recover-later" })).state).toBe("not-dispatched");
+      expect((await actual.inspectDispatch({ fingerprint: APP.appId + "~" + "recover-expiry" })).state).toBe("not-dispatched");
       expect(modelCalls()).toBe(0);
       expect(writeCalls()).toBe(0);
     } finally {
@@ -556,3 +751,21 @@ async function firstHostRecord(temp: string, effectId: string) {
   const held = await host.storage.get({ kind: `${APP.appId}~effects`, id: effectId });
   return held === undefined ? undefined : { version: held.version, tombstoned: held.tombstoned };
 }
+
+it("补丁的第 201 行首次审阅与重启后的审阅一致，始终未获批写入", async () => {
+  const { temp, before } = await fromChild("patch");
+  const { runtime, modelCalls, writeCalls } = await recoveredRuntime(temp);
+  try {
+    const ref = before.resource as ExactRef<"resource">;
+    await runtime.restorePendings();
+    expect(runtime.effects.get(before.effect as ExactRef<"effect">)).toMatchObject({
+      state: "awaiting-approval", proposal: { reviewRef: ref },
+    });
+    const review = await fullReview(runtime, ref);
+    const all = Array.from({ length: 201 }, (_, i) => "+row " + i);
+    expect(review).toMatchObject({ kind: "workspace-patch", preview: { hunks: [{ toCount: 201, lines: ["-Original", "-", ...all] }] } });
+    expect(before).toMatchObject({ added: 201, last: "+row 200" });
+    expect(readFileSync(join(temp, "project/draft.txt"), "utf8")).toBe("Original\n");
+    expect([modelCalls(), writeCalls()]).toEqual([0, 0]);
+  } finally { await runtime.shutdown(); }
+});

@@ -35,7 +35,6 @@ const COMMANDS: &[&str] = &[
     "model_network_inspect",
     "workspace_authorize",
     "workspace_list",
-    "workspace_search",
     "workspace_read",
     "workspace_read_bytes",
     "workspace_apply_patch",

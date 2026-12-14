@@ -1,8 +1,9 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createRuntime, createToolCatalog, type BoundPlugin, type DomainRegistrar, type PackageSource, type PermissionAnswer, type PermissionCoverage, type PermissionIdentity, type PermissionPort, type PluginInstaller, type PluginManifest, type PluginSource, type PrologueError, type ToolCatalog } from "../src/index.js";
+import { createToolCatalog, type BoundPlugin, type DomainRegistrar, type PackageSource, type PermissionAnswer, type PermissionCoverage, type PermissionIdentity, type PermissionPort, type PluginInstaller, type PluginManifest, type PluginSource, type PrologueError, type ToolCatalog } from "../src/index.js";
 import { createPluginInstaller } from "../src/experimental.js";
 import { createNodeHost } from "../src/node.js";
 
@@ -458,7 +459,7 @@ describe("停用与卸载：贡献必须消失", () => {
 
     const boot = async () => {
       const host = createNodeHost({ storageRoot });
-      const runtime = await createRuntime({
+      const runtime = await openForInspection({
         app: { appId: "prologue.harness", appVersion: "0.1.0" },
         host,
         preset: "local-agent",
@@ -515,11 +516,7 @@ describe("停用与卸载：贡献必须消失", () => {
             prompts += 1;
             const pending = effect.pending!;
             void first.runtime.readClock().then((now) =>
-              first.runtime.effects.pendings.answer(
-                pending.ref,
-                { kind: "effect-approval", answer: "allow", remember: { scope: "user" } },
-                now,
-              ),
+              first.runtime.effects.answer(pending.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "user" } }),
             );
           },
         });
@@ -585,7 +582,7 @@ describe("停用与卸载：贡献必须消失", () => {
         expect(runs).toBe(3);
 
         // 三、手动撤销该长期授权：已批未派的效果立即转拒，后续调用不再自动放行、零执行。
-        const prepared = await second.runtime.effects.prepare(
+        const prepared = await effectOwner(second.runtime).prepare(
           {
             kind: "external_send",
             subject: { what: "tool", name: "notes.write", input: '{"body":"pending"}' },
@@ -600,7 +597,7 @@ describe("停用与卸载：贡献必须消失", () => {
         revoke(grantedId);
         // 撤销后对已批未派出的效果立即阻断，零执行。
         const dispatchErr = await failure(() =>
-          second.runtime.effects.dispatch(prepared.ref, {
+          effectOwner(second.runtime).dispatch(prepared.ref, {
             recheck: () => true,
             run: async () => { runs += 1; },
           }),
@@ -619,11 +616,7 @@ describe("停用与卸载：贡献必须消失", () => {
             onAwaiting: (effect) => {
               promptedAfterRevoke += 1;
               void second.runtime.readClock().then((now) =>
-                second.runtime.effects.pendings.answer(
-                  effect.pending!.ref,
-                  { kind: "effect-approval", answer: "deny" },
-                  now,
-                ),
+                second.runtime.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: "deny" }),
               );
             },
           }),

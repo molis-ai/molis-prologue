@@ -1,3 +1,4 @@
+import { sessionCommands } from "../src/session/core/index.js";
 import { describe, expect, it } from "vitest";
 import {
   collectRun,
@@ -121,6 +122,16 @@ describe("单次调用带声明的工具", () => {
       expect(result.toolCalls.map((call) => call.name)).toEqual(["other_tool"]);
     });
 
+    it(`${protocol}：声明必交答案时只有散文原样保留，同时报告缺失`, async () => {
+      const { result } = await oneShot(protocol, textFrames[protocol], {
+        tools: [SUBMIT], params: { toolChoice: "required" },
+      });
+      expect(result.text).toBe("plain");
+      expect(result.state).toBe("failed");
+      expect(result.terminal).toMatchObject({ type: "failed", error: { code: "MODEL_STRUCTURED_INVALID" } });
+      expect(result.toolCalls).toHaveLength(0);
+    });
+
     it(`${protocol}：不带工具的单次调用照旧`, async () => {
       const { result, body } = await oneShot(protocol, textFrames[protocol], {});
       expect(result.state).toBe("completed");
@@ -141,11 +152,12 @@ describe("单次调用带声明的工具", () => {
         protocol: "openai-compatible", endpoint: "https://model.example/v1", model: "m",
         messages: [{ role: "user", text: "hi" }], tools,
       });
+      await expect(session.startRun({ ...start([]), params: { toolChoice: "required" } })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
       await expect(session.startRun(start([SUBMIT, SUBMIT]))).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
       await expect(session.startRun(start([{ ...SUBMIT, parameters: [] as unknown as ToolSpec["parameters"] }])))
         .rejects.toMatchObject({ code: "MODEL_STRUCTURED_UNSUPPORTED" });
       // 带驱动器的不是单次调用：工具不能被静默丢掉。
-      await expect(session.startRun(start([SUBMIT]), async () => undefined)).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+      await expect(sessionCommands(session).startRun(start([SUBMIT]), async () => undefined)).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
       expect(probe.prepareCount ?? 0).toBe(0);
     } finally {
       await runtime.shutdown();

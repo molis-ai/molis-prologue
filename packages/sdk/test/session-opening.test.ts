@@ -1,3 +1,4 @@
+import { sessionCommands } from "../src/session/core/index.js";
 import { expect, it } from "vitest";
 import { buildExport, readExport, createRuntime, type ModelEvent, type SessionOpeningReader } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
@@ -10,7 +11,7 @@ const prompt = (text: string, extra: Partial<Extract<ModelEvent, { type: "prompt
 async function fixture(events: readonly ModelEvent[]) {
   const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent" });
   const session = await runtime.sessions.create();
-  await session.adoptRun(runRef, events);
+  await sessionCommands(session).adoptRun(runRef, events);
   return { runtime, session };
 }
 const original: SessionOpeningReader = async () => ({ status: "original", user: ["caller"] });
@@ -65,7 +66,7 @@ it.each([
   try {
     const session = await runtime.sessions.create();
     const events = [...texts.map(text => prompt(text)), { type: "completed" } as const];
-    await session.adoptRun(runRef, events);
+    await sessionCommands(session).adoptRun(runRef, events);
     const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
     const input = { session, history: "session" as const,
       readOpening: reader as SessionOpeningReader,
@@ -90,7 +91,7 @@ it("sending the same words twice is not ambiguous: the earliest matching opening
   try {
     const session = await runtime.sessions.create();
     const events = [prompt("caller"), prompt("extra"), prompt("caller"), { type: "completed" } as const];
-    await session.adoptRun(runRef, events);
+    await sessionCommands(session).adoptRun(runRef, events);
     const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
     const handle = await runtime.startAgentRun({ session, history: "session" as const, readOpening: original,
       start: { protocol: "openai-compatible", endpoint: "https://example.com", credentialRef: credential.ref, model: "fixture", messages: [{ role: "user" as const, text: "continue" }] },
@@ -117,7 +118,7 @@ it("freezes this invocation's reader and keeps the custom loop's packed history 
     } } } });
   const session = await runtime.sessions.create();
   try {
-    await session.adoptRun(runRef, [prompt("unknown old addition"), prompt("caller"), { type: "completed" }]);
+    await sessionCommands(session).adoptRun(runRef, [prompt("unknown old addition"), prompt("caller"), { type: "completed" }]);
     const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
     const input = { session, history: "session" as const, readOpening: original,
       start: { protocol: "openai-compatible", endpoint: "https://example.com", credentialRef: credential.ref, model: "fixture", messages: [{ role: "user" as const, text: "continue" }] },
@@ -155,7 +156,7 @@ it.each(["replace-reader", "remove-reader", "remove-history", "remove-history-an
       slots: { "agent-loop": { version: "1", impl: async loop => { recipe = JSON.stringify(loop.recipe); loop.run.emit({ type: "completed" }); } } } });
     try {
       const session = await runtime.sessions.create();
-      await session.adoptRun(runRef, [prompt("UNATTRIBUTED_DURING_COLLAB"), prompt("caller"), { type: "text-delta", text: "OLD_REPLY" }, { type: "completed" }]);
+      await sessionCommands(session).adoptRun(runRef, [prompt("UNATTRIBUTED_DURING_COLLAB"), prompt("caller"), { type: "text-delta", text: "OLD_REPLY" }, { type: "completed" }]);
       const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [
         { id: "root", title: "Continue the real step", dependsOn: [], onFailure: "block-for-human", assignee: session.ref },
       ] });

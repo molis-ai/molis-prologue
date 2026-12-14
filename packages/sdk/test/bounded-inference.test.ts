@@ -34,4 +34,5 @@ it("shutdown after response completion but before publication cannot return succ
   const credentialRef = (await runtime.credentials.write({ label: "test", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
   await expect(runtime.images.generate({ ...request, credentialRef })).rejects.toMatchObject({ name: "AbortError" });
   await shutdown;
+  expect(runtime.resources.publishedBytes).toBe(0);
 });

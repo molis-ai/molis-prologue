@@ -1,6 +1,8 @@
-export { intoWaves, MAX_TOOL_IMAGE_BYTES, windowPictureMediaType, type WindowPictureMediaType } from "./invoke.js";
+export { fetchWebPage } from "./web-page.js";
+export { type ToolObservationScope, confirmOnDelivery, forPendingReply, readDeliveryOf, withStoredText, withObservationSources, observationSourcesOf, withContextText, contextTextOf } from "./invoke.js";
+export { intoWaves, windowPictureMediaType, type WindowPictureMediaType } from "./invoke.js";
 export { toolTimeoutReason } from "./invoke-timers.js";
-export { isUnknownWriteError, rethrowStepInterruption, runWithStepReceipts } from "./step-failure.js";
+export { type StepOutput, receiptText, isUnknownWriteError, rethrowStepInterruption, runWithStepReceipts } from "./step-failure.js";
 export { runsConcurrently, toolPoolWidth } from "./concurrency.js";
 export { clipHeadTail } from "./head-tail.js";
 export {
@@ -17,12 +19,13 @@ export {
   type ToolRegistration,
   type SurfaceToolLimits,
 } from "./catalog.js";
-export { askUserParametersForKinds } from "./system-ask-user.js";
+export { askUserDeclaration, DEFAULT_ALLOW_MODEL_TEXT_LIMIT } from "./system-ask-user.js";
 export {
   resolveSystemTools,
   DEFAULT_QUICK_TOOL_TIMEOUT_MS,
   BOARD_TOOL_NAMES,
   BOUND_ONLY_TOOL_NAMES,
+  PLAN_EXPANDING_TOOLS,
   SYSTEM_TOOL_NAMES,
   WORKSPACE_TOOL_NAMES,
   type SystemToolAvailability,
@@ -45,6 +48,8 @@ export {
   type ToolRunner,
 } from "./invoke.js";
 export {
+  DEFAULT_CODE_BUDGET,
+  resolveCodeBudget,
   DEFAULT_CODE_LIMITS,
   prepareCodeScript,
   runCodeScript,
@@ -60,7 +65,8 @@ export {
 } from "./code-mode.js";
 export {
   deferredRoster,
-  FIND_TOOLS_MAX,
+  DEFAULT_DISCOVERY,
+  type DiscoverySettings,
   findDeferredTools,
   splitDeferredTools,
   type DeferredSplit,

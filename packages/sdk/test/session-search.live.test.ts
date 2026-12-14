@@ -4,8 +4,6 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
 import { createRuntime, type ContextCompactor, type ModelEvent, type PrologueError, type Runtime, type Session } from "../src/index.js";
-import { SESSION_SEARCH_MAX_EXCERPT_CHARS } from "../src/session/core/index.js";
-import { SESSION_SEARCH_MAX_SESSIONS } from "../src/session/api/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -218,7 +216,7 @@ describe("会话检索", () => {
     await turn(runtime, session, `${filler}NeedleHere${filler}`);
 
     const hit = (await runtime.sessions.search({ text: "needlehere" })).hits[0];
-    expect(hit?.excerpt.length).toBeLessThanOrEqual(SESSION_SEARCH_MAX_EXCERPT_CHARS + 2);
+    expect(hit?.excerpt.length).toBeLessThanOrEqual(240 + 2);
     // **回给人看的是他当时写下的样子**，不是小写化那一份。
     expect(hit?.excerpt).toContain("NeedleHere");
   }, 20_000);
@@ -427,27 +425,93 @@ describe("会话检索", () => {
     expect(found.scannedSessions).toBe(1);
   }, 20_000);
 
-  it("**会话多过上限就说出来**；点名的那条照样搜得到", async () => {
+  it("扫描范围由查询决定，501 条可以全部扫描或点名，显式缩小的范围会报告", async () => {
     const runtime = await ready();
-    const sessions: Session[] = [];
-    for (let i = 0; i <= SESSION_SEARCH_MAX_SESSIONS; i += 1) sessions.push(await runtime.sessions.create());
-
-    const listed = await runtime.sessions.search({ text: "anything" });
-    expect(listed.truncated).toBe(true);
-    expect(listed.truncatedBy).toBe("sessions");
-    expect(listed.scannedSessions).toBe(SESSION_SEARCH_MAX_SESSIONS);
-
-    const last = sessions.at(-1)!;
-    const named = await runtime.sessions.search({ text: "anything", sessions: [last.ref] });
-    expect(named.truncated).toBe(false);
-    expect(named.scannedSessions).toBe(1);
+    try {
+      const sessions: Session[] = [];
+      for (let i = 0; i < 501; i++) sessions.push(await runtime.sessions.create());
+      const last = sessions.at(-1)!;
+      await turn(runtime, last, "specific-search");
+      const all = await runtime.sessions.search({ text: "specific-search" });
+      expect(all.scannedSessions).toBe(501);
+      expect(all.truncated).toBe(false);
+      expect(all.hits.map(hit => hit.session)).toEqual([last.ref]);
+      const named = sessions.map(item => item.ref);
+      const chosen = await runtime.sessions.search({ text: "specific-search", sessions: named });
+      expect(chosen.scannedSessions).toBe(501);
+      expect(chosen.hits.map(hit => hit.session)).toEqual([last.ref]);
+      const listed = await runtime.sessions.search({ text: "anything", maxSessions: 500 });
+      expect(listed).toMatchObject({ truncated: true, truncatedBy: "sessions", scannedSessions: 500 });
+      const subset = await runtime.sessions.search({ text: "specific-search", sessions: named.slice(-1) });
+      expect(subset).toMatchObject({ truncated: false, scannedSessions: 1 });
+    } finally { await runtime.shutdown(); }
   }, 60_000);
 
-  it("**点名超过上限直接报错**，不悄悄只翻前面那些", async () => {
+  it("完整扫描不夹小命中数和摘录，也接受显式只要位置", async () => {
+    const runtime = await ready({ turns: Array.from({ length: 101 }, () => says("word")) });
+    try {
+      const session = await runtime.sessions.create();
+      const text = "a".repeat(400) + "needle" + "z".repeat(400);
+      for (let i = 0; i < 101; ++i) await turn(runtime, session, text);
+      const found = await runtime.sessions.search({ text: "needle", limit: 101, excerptChars: 600 });
+      expect(found.hits).toHaveLength(101);
+      expect(found.truncated).toBe(false);
+      expect(found.hits[0]?.excerpt).toBe("…" + "a".repeat(297) + "needle" + "z".repeat(297) + "…");
+      const full = await runtime.sessions.search({ text: "needle", limit: Infinity, excerptChars: Infinity });
+      expect(full.hits.at(-1)?.excerpt).toBe(text);
+      expect(await runtime.sessions.search({ text: "needle", limit: 0 }))
+        .toMatchObject({ hits: [], truncatedBy: "hits", scannedSessions: 0 });
+      expect(await runtime.sessions.search({ text: "needle", maxSessions: 0 }))
+        .toMatchObject({ hits: [], truncatedBy: "sessions", scannedSessions: 0 });
+      const locationOnly = await runtime.sessions.search({ text: "needle", limit: 1, excerptChars: 0 });
+      expect(locationOnly.hits.map(hit => hit.excerpt)).toEqual([""]);
+      expect(locationOnly.truncatedBy).toBe("hits");
+    } finally { await runtime.shutdown(); }
+  }, 60_000);
+
+  it.each(["ids", "roles", "caseSensitive", "withToolCalls"])("异步读取期间变更下一次的 %s 不影响本次查询", async mode => {
+    const runtime = await ready({ turns: [says("b"), says("c")] });
+    try {
+      const a = await runtime.sessions.create(), b = await runtime.sessions.create(), c = await runtime.sessions.create();
+      await turn(runtime, b, "Needle B");
+      await turn(runtime, c, "Needle C");
+      const query = { sessions: [a.ref, b.ref], roles: ["prompt" as const], text: "needle", caseSensitive: false, withToolCalls: false };
+      const result = runtime.sessions.search(query);
+      if (mode === "ids") query.sessions[1] = c.ref;
+      else if (mode === "caseSensitive") query.caseSensitive = true;
+      else if (mode === "withToolCalls") query.withToolCalls = true;
+      else query.roles.length = 0;
+      expect((await result).hits.map(hit => hit.session)).toEqual([b.ref]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("最终可见性复核时取消，只交付已复核的命中", async () => {
+    const host = createMemoryHost({ script: { turns: [says("a"), says("b")] }, files: {} });
+    const get = host.storage.get.bind(host.storage);
+    let checking = false, probes = 0;
+    host.storage.get = async input => {
+      const record = await get(input);
+      if (checking && input.kind.endsWith("sessions")) probes++;
+      return record;
+    };
+    const runtime = await createRuntime({ app: APP, host, network: { model: true },
+      preset: "local-agent", posture: { sandbox: "workspace-write" } });
+    try {
+      for (const label of ["A", "B"]) await turn(runtime, await runtime.sessions.create(), "needle " + label);
+      checking = true;
+      const report = await runtime.sessions.search({ text: "needle", limit: Infinity }, { cancelled: () => probes > 0 });
+      expect(report.cancelled).toBe(true);
+      expect(probes).toBe(1);
+      expect(report.hits).toHaveLength(1);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("点名扫描可取消，不先读完整个名单", async () => {
     const runtime = await ready();
-    const tooMany = Array.from({ length: SESSION_SEARCH_MAX_SESSIONS + 1 }, (_, i) => ({ kind: "session" as const, id: `s-${i}`, revision: 1 as const }));
-    expect((await failure(() => runtime.sessions.search({ text: "x", sessions: tooMany as never }))).code).toBe(
-      "SESSION_SEARCH_QUERY_INVALID",
-    );
+    const one = await runtime.sessions.create();
+    try {
+      const report = await runtime.sessions.search({ text: "needle", sessions: [one.ref] }, { cancelled: () => true });
+      expect(report).toMatchObject({ cancelled: true, scannedSessions: 0, hits: [] });
+    } finally { await runtime.shutdown(); }
   });
 });

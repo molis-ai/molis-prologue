@@ -28,6 +28,7 @@ async function failure(run: () => Promise<unknown>): Promise<PrologueError> {
 
 async function ready(input?: {
   readonly files?: Readonly<Record<string, string>>;
+  readonly quickTimeoutMs?: number;
   readonly secretPatterns?: readonly string[];
   readonly script?: MemoryHostScript;
   readonly countWrites?: { writes: number };
@@ -59,7 +60,7 @@ async function ready(input?: {
     rules: [{ source: "user", effect: "allow", kinds: ["local_write"] }],
     ...(input?.secretPatterns === undefined
       ? {}
-      : { config: { workspace: { secretPatterns: input.secretPatterns } } }),
+      : { config: { workspace: { secretPatterns: input.secretPatterns }, ...(input.quickTimeoutMs ? { tool: { quickTimeoutMs: input.quickTimeoutMs } } : {}) } }),
   });
   const grant = await runtime.workspace.authorize({ path: "/project" });
   const reader = runtime.workspace.reader(grant.ref, runtime.workspace.ignoreFor(grant.ref));
@@ -179,7 +180,31 @@ describe("写前扫密钥：App 只能加模式，加不掉内置的", () => {
     await runtime.shutdown();
   });
 
-  it("会灾难性回溯的模式：建 Runtime 就失败，不留到写盘那一刻", async () => {
+  it("写前检查可用重复分组，交回新增行号，检查失败不产生提案", async () => {
+    const { runtime, rootRef } = await ready({ secretPatterns: ["(?:ACME_\\d+)+"] });
+    const mutator = runtime.createMutator({ rootRef, mode: "build" });
+    const result = await failure(() => mutator.preparePatch({ path: "x.ts", nextText: "a\nb\nACME_12ACME_23\n" }));
+    expect(result.code).toBe("WORKSPACE_SECRET_DETECTED");
+    expect(result.message).toMatch(/line 3.*configured-1/);
+    expect(result.message).not.toContain("ACME");
+    await runtime.shutdown();
+  });
+
+  it("扫描超时或准备中取消时不交回待写计划，也不触发写入", async () => {
+    const countWrites = { writes: 0 };
+    const { runtime, rootRef } = await ready({ secretPatterns: ["example"], countWrites, quickTimeoutMs: 1 });
+    const mutator = runtime.createMutator({ rootRef, mode: "build" });
+    const request = { path: "new.ts", nextText: "plain text" };
+    await expect(mutator.preparePatch(request)).rejects.toMatchObject({ code: "TOOL_TIMEOUT" });
+    const stop = new AbortController();
+    const pending = mutator.preparePatch(request, stop.signal);
+    stop.abort();
+    await expect(pending).rejects.toMatchObject({ code: "CANCELLED" });
+    expect(countWrites.writes).toBe(0);
+    await runtime.shutdown();
+  });
+
+  it("语法无效的模式：建 Runtime 就失败，不留到写盘那一刻", async () => {
     const host = createMemoryHost({ files: {} });
     const error = await failure(() =>
       createRuntime({
@@ -187,7 +212,7 @@ describe("写前扫密钥：App 只能加模式，加不掉内置的", () => {
         host,
         preset: "local-agent",
         network: { model: true },
-        config: { workspace: { secretPatterns: ["(a+)+$"] } },
+        config: { workspace: { secretPatterns: ["("] } },
       }),
     );
     expect(error.code).toBe("RUNTIME_OPTIONS_INVALID");

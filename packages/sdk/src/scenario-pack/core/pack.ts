@@ -60,24 +60,7 @@ export interface PackNeeds {
  *
  * 执行器缺了，只是这一样标不可用，整包照常。
  */
-export interface PackTool extends ContributedTool {
-  /**
-   * **这一样是这个包的写后检查**（`composition/core/after-write-check.ts`）。会话装了这个包、也有人答它（这条会话给了
-   * 它的执行器，或这一次 / Runtime 给了整份执行器），每次 `write` / `edit`
-   * 落盘后，SDK 就直接调它的执行器，问这一次该跑哪条检查命令。给执行器的合同：
-   *
-   * - 参数总是 `{ path }`：刚写的那个文件，相对授权根。
-   * - 入参里带着 `afterWriteCheck`（这一次检查的身份，见 `ToolRunner`），就是 SDK 在问；模型直接调这一样时没有它。
-   * - 回 JSON：`{ "command": { executable, argv, cwd?, timeoutMs? } }`（`executable` 是裸名，`cwd` 在授权根里，
-   *   `timeoutMs` 不超过 `config.tool.maxTimeoutMs`，不许带 `grants` / `escalate`），或 `{ "unchecked": "<原因>" }`。
-   *   只解析，不执行：命令由 SDK 核过，再经命令审查去跑；在登记的 `timeoutMs` 里没答，就记成没查。
-   * - 只能是 `effectKind: "read"`：SDK 这一问不过工具那道门（没有策略、审批、Effect、钩子），过审查的只有回来的命令。
-   * - 执行器缺了就是不查。
-   *
-   * 名字由包定。一个包至多标一样；值只有 `true`，别的工具不写这一栏。
-   */
-  readonly afterWriteCheck?: true;
-}
+export type PackTool = ContributedTool;
 
 /**
  * 这一包的记忆能写到哪、能不能写。**只是声明**，不放宽 Runtime 的记忆策略。
@@ -167,7 +150,7 @@ export function resolvePackConfig(input: {
 
 /**
  * 校验一个包。**只拦真正守笼子的那几样**：没有身份、贡献的工具占系统工具的名字、想贡献放行规则、
- * 把写后检查标在会动东西的工具上。别的形状偏差（重名角色、规划者对不上、
+ * 不安全的来源。别的形状偏差（重名角色、规划者对不上、
  * 没写记忆策略）宽容处理，不在运行期拒包。
  */
 export function validatePack(pack: ScenarioPack): void {
@@ -186,14 +169,6 @@ export function validatePack(pack: ScenarioPack): void {
     }
   }
   const tools = pack.tools ?? [];
-  const marked = tools.filter((tool) => tool.afterWriteCheck === true).map((tool) => `"${tool.registration.name}"`);
-  if (marked.length > 1) {
-    // 写后检查一次写入只问一个执行器：标了几样的话，问哪一个说不清。
-    throw createPrologueError(
-      "SCENARIO_PACK_INVALID",
-      `This pack marks ${marked.join(", ")} as after-write checks; a pack contributes at most one after-write check.`,
-    );
-  }
   const twice = tools.map((tool) => tool.registration.name).find((name, at, all) => all.indexOf(name) !== at);
   if (twice !== undefined) {
     /*
@@ -211,18 +186,6 @@ export function validatePack(pack: ScenarioPack): void {
       throw createPrologueError(
         "SCENARIO_PACK_INVALID",
         `"${tool.registration.name}" is a system tool; a pack contributes tools but cannot take that name.`,
-      );
-    }
-    if (tool.afterWriteCheck === true && tool.registration.effectKind !== "read") {
-      /*
-       * **写后检查只能是只读的那一样。**
-       *
-       * 每次写入之后，装配根直接调它的执行器（`agent-run-tool-runner.ts`），不经工具那道门：没有策略、审批、
-       * Effect、钩子，过审查的只有它回来的那条命令。标在一样会动东西的工具上，它就在每次写入之后没人批地动一次。
-       */
-      throw createPrologueError(
-        "SCENARIO_PACK_INVALID",
-        `The tool "${tool.registration.name}" is marked as the after-write check but is ${tool.registration.effectKind}; the after-write check must be read.`,
       );
     }
   }

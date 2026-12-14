@@ -37,6 +37,37 @@ async function start(observe?: ModelRequestObserver, script: { turns?: { frames:
 }
 
 describe("App 看得到一次 Agent 运行发给模型的每一次请求", () => {
+  it.each([
+    ["America/Los_Angeles", "2026-12-12T01:30:00Z", "2026-12-11"],
+    ["America/Los_Angeles", "2026-07-01T07:15:00Z", "2026-07-01"],
+    ["America/Los_Angeles", "2026-07-01T07:45:00Z", "2026-07-01"],
+    ["Asia/Shanghai", "2026-12-11T16:30:00Z", "2026-12-12"],
+    ["unavailable-zone", "2026-12-12T01:30:00Z", "2026-12-12"],
+  ])("uses the local calendar in the dynamic zone for %s at %s", async (timeZone, instant, day) => {
+    const probe: MemoryHostPrepareProbe = {};
+    const base = createMemoryHost({ script: answer }, probe);
+    const runtime = await createRuntime({
+      app: { appId: "date.test", appVersion: "1.0.0" }, preset: "local-agent", network: { model: true },
+      host: { ...base, readClock: async () => ({ ...await base.readClock(), wallTimeMs: Date.parse(instant) }) },
+    });
+    try {
+      const credential = await runtime.credentials.write({ label: "test", secret: { plaintext: new TextEncoder().encode("test-key") } });
+      const session = await runtime.sessions.create();
+      const { run } = await runtime.startAgentRun({ session, context: { timeZone },
+        start: { protocol: "openai-compatible", endpoint: ENDPOINT, model: "test-model", credentialRef: credential.ref,
+          messages: [{ role: "system", text: "stable prefix" }, { role: "user", text: "today" }] },
+        agent: { idempotencyKey: "calendar", mode: "plan", toolNames: [], budget: { maxTurns: 1 } } });
+      expect((await terminal(run)).type).toBe("completed");
+      const body: { messages: { role: string; content: string }[] } = JSON.parse(probe.bodies![0]!);
+      const system = body.messages.filter(message => message.role === "system").map(message => message.content);
+      const zone = timeZone === "unavailable-zone" ? "UTC" : timeZone;
+      const date = "Today's date in " + zone + " is " + day + ".";
+      expect(system).toContain(date);
+      expect(system.indexOf("stable prefix")).toBeGreaterThanOrEqual(0);
+      expect(system.indexOf("stable prefix")).toBeLessThan(system.indexOf(date));
+    } finally { await runtime.shutdown(); }
+  });
+
   it("每个请求结局定下时交一次：发给 Host 的原字节、这一跑与会话、调用号与目标；地址不带用户名密码与查询串", async () => {
     const seen: ModelRequestObserved[] = [];
     const ctx = await start(request => { seen.push(request); });

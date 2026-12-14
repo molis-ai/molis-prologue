@@ -1,4 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { describeSandboxGrants, type SandboxGrants } from "../../host/core/index.js";
 import { hitsHardSensitive } from "../../context/core/index.js";
 import type { Posture } from "./posture.js";
@@ -60,6 +60,14 @@ export function normalizeRule(rule: PolicyRule): PolicyRule {
   const effect = rule.effect as string;
   const kinds = rule.kinds?.map(effectKindOf);
   const mapped: PolicyRule = effect === "deny" || effect === "allow" || effect === "ask" ? rule : { ...rule, effect: "deny" };
+  const match = mapped.match;
+  if (match?.what === "after-write-check") {
+    if (!Array.isArray(match.argv) || match.rootRef?.kind !== "authorized-root") {
+      throw createPrologueError("POLICY_RULE_INVALID", "A write check names an authorized root and the complete argument list.");
+    }
+    return Object.freeze({ ...mapped, ...(kinds && { kinds: Object.freeze(kinds) }),
+      match: Object.freeze({ ...match, rootRef: Object.freeze({ ...match.rootRef }), argv: Object.freeze([...match.argv]) }) });
+  }
   return kinds === undefined ? mapped : { ...mapped, kinds: Object.freeze(kinds) };
 }
 
@@ -80,11 +88,22 @@ export function normalizeRule(rule: PolicyRule): PolicyRule {
  */
 export type SurfaceKind = "browser" | "desktop";
 
+/** Direct commands, run-bound background work, detached work and interactive sessions have distinct approvals. */
+export type CommandExecutionMode = "foreground" | "background" | "outliving" | "interactive";
+
+/** Derived only from a successful write and a foreground command in the same workspace and Run. */
+export interface WriteCheckScope {
+  readonly rootRef: ExactRef<"authorized-root">;
+  readonly path: string;
+  readonly cwd: string;
+  readonly timeoutMs: number;
+}
+
 export type PolicySubject =
   /** 路径**按段**存。段是唯一能挡住 `src` / `src-secrets` 混淆的粒度。 */
   | Readonly<{ what: "path"; segments: readonly string[] }>
   /** 命令**可执行文件与 argv 分开**存。不留「同一条命令行有几种写法」的缝。 */
-  | Readonly<{ what: "command"; executable: string; argv: readonly string[] }>
+  | Readonly<{ what: "command"; executable: string; argv: readonly string[]; executionMode?: CommandExecutionMode; afterWrite?: WriteCheckScope }>
   /** 出网只认 origin（scheme + host + port），不是一截 URL 前缀。 */
   | Readonly<{ what: "network"; origin: string }>
   /** 工具调用：名字加这次的输入。输入用来做 `Tool(内容模式)` 的匹配。 */
@@ -122,7 +141,9 @@ export type RuleMatcher =
    * `executable` 按**基名**比，所以 `rm` 也认得 `/bin/rm`、`/usr/bin/rm`。
    * `argvPrefix` 给了就逐个比 argv 的前几位。
    */
-  | Readonly<{ what: "command"; executable?: string; argvPrefix?: readonly string[] }>
+  | Readonly<{ what: "command"; executable?: string; argvPrefix?: readonly string[]; executionMode?: CommandExecutionMode }>
+  /** Only this exact check. Unaware evaluators cannot mistake it for a command prefix. */
+  | Readonly<WriteCheckScope & { what: "after-write-check"; executable: string; argv: readonly string[] }>
   /** origin **完全相等**才算。前缀比会把 `example.com.evil.com` 放进来。 */
   | Readonly<{ what: "network"; origin?: string }>
   /**
@@ -372,6 +393,15 @@ export function subjectMatches(matcher: RuleMatcher, subject: PolicySubject): bo
     }
     return matcher.anySegment === undefined || subject.segments.includes(matcher.anySegment);
   }
+  if (matcher.what === "after-write-check" && subject.what === "command") {
+    const scope = subject.afterWrite;
+    return scope !== undefined && subject.executionMode === "foreground" &&
+      matcher.rootRef?.kind === "authorized-root" && matcher.rootRef.id === scope.rootRef.id &&
+      matcher.rootRef.revision === scope.rootRef.revision && matcher.path === scope.path &&
+      matcher.cwd === scope.cwd && matcher.timeoutMs === scope.timeoutMs && matcher.executable === subject.executable &&
+      Array.isArray(matcher.argv) && matcher.argv.length === subject.argv.length &&
+      subject.argv.every((arg, index) => arg === matcher.argv[index]);
+  }
   if (matcher.what === "command" && subject.what === "command") {
     if (
       matcher.executable !== undefined &&
@@ -379,6 +409,7 @@ export function subjectMatches(matcher: RuleMatcher, subject: PolicySubject): bo
     ) {
       return false;
     }
+    if (matcher.executionMode !== undefined && matcher.executionMode !== subject.executionMode) return false;
     const prefix = matcher.argvPrefix;
     return (
       prefix === undefined ||
@@ -715,7 +746,9 @@ export function narrowestMatch(subject: PolicySubject, kind?: EffectKind): RuleM
     return { what: "path", under: subject.segments };
   }
   if (subject.what === "command") {
-    return { what: "command", executable: subject.executable, argvPrefix: subject.argv };
+    if (subject.afterWrite) return { what: "after-write-check", ...subject.afterWrite, executable: subject.executable, argv: subject.argv };
+    return { what: "command", executable: subject.executable, argvPrefix: subject.argv,
+      ...(subject.executionMode && { executionMode: subject.executionMode }) };
   }
   if (subject.what === "network") {
     return { what: "network", origin: subject.origin };

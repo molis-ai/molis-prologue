@@ -7,6 +7,7 @@ import { writeFileSync } from "node:fs";
 const [temp, mode] = process.argv.slice(2);
 // "park": the run asks, then a normal shutdown parks it. No keep-alive here: the process must end on its own.
 const withProgress = mode === "progress" || mode === "steer" || mode === "park";
+const withQuestion = withProgress || mode === "question";
 const app = { appId: "prologue.run-recovery.live", appVersion: "0.1.0" };
 const actual = createNodeHost({ storageRoot: join(temp, "store") });
 if (withProgress) writeFileSync(join(temp, "project", "value.txt"), "durable fixture content\n");
@@ -18,9 +19,9 @@ const toolTurn = (text, name, input, id) => ({ frames: [
 const memory = createMemoryHost({
   network: { model: true },
   script:
-    withProgress ? { turns: [
-      toolTurn("Inspecting the file. ", "read", { path: "value.txt" }, "read-before-crash"),
-      toolTurn("The durable content was read. ", "ask-user", { why: "Should tests run?" }, "question-before-crash"),
+    withQuestion ? { turns: [
+      ...(withProgress ? [toolTurn("Inspecting the file. ", "read", { path: "value.txt" }, "read-before-crash")] : []),
+      toolTurn(withProgress ? "The durable content was read. " : "", "ask-user", { why: "Should tests run?" }, "question-before-crash"),
     ] } : mode === "completed"
       ? {
           frames: [
@@ -57,7 +58,7 @@ const runtime = await createRuntime({
   network: { model: true },
   posture: { sandbox: "workspace-write" },
   rules: [{ source: "user", effect: mode === "pending" ? "ask" : "allow", match: { what: "path", under: [] } },
-    ...(withProgress ? [{ source: "user", effect: "allow", match: { what: "tool", name: "ask-user" } }] : [])],
+    ...(withQuestion ? [{ source: "user", effect: "allow", match: { what: "tool", name: "ask-user" } }] : [])],
 });
 const session = await runtime.sessions.create({ ephemeral: mode === "ephemeral" });
 const root = (await runtime.workspace.authorize({ path: join(temp, "project") })).ref;
@@ -78,7 +79,7 @@ const { run, control } = await runtime.startAgentRun({
   agent: { mode: withProgress ? "build" : "plan", idempotencyKey: `recovery-${mode}` },
 });
 let observed;
-if (withProgress) {
+if (withQuestion) {
   observed = [];
   await new Promise((resolve, reject) => {
     // Reaching the question depends on machine load; the parent times what happens after it separately.
@@ -116,10 +117,6 @@ if (["wrote", "pending", "unknown"].includes(mode)) {
     } });
     await reached;
   }
-}
-if (mode === "question") {
-  await runtime.effects.pendings.open({ kind: "text", why: "Should tests run?", ttlMs: 600000,
-    origin: { session: session.ref.id, run: run.ref.id } }, await runtime.readClock());
 }
 let startedAtMs;
 if (mode === "park") {

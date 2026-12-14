@@ -1,3 +1,4 @@
+import type { ObservationSource } from "../../resource/core/index.js";
 /**
  * 系统工具的一族：**Agent 自己回合里用的**——问人、记待办、离开计划、调技能、交接、
  * 跑脚本、看剩余窗口、找工具、睡。
@@ -6,10 +7,12 @@
  */
 
 import { createPrologueError } from "../../kernel/core/index.js";
+import { confirmOnDelivery, withObservationSources, withContextText } from "../../tool/core/index.js";
 import type { CodeScript } from "../../tool/core/index.js";
 import {
   assertQuestionsAreBounded,
   freezeQuestions,
+  questionFields,
   isPendingQuestionType,
   type PendingOption,
   type PendingQuestion,
@@ -19,6 +22,7 @@ import {
 } from "../../effect-policy/core/index.js";
 import type { TodoState } from "./todo.js";
 import { leavePlan } from "./modes.js";
+import { DEFAULT_ALLOW_MODEL_TEXT_LIMIT } from "../../tool/core/index.js";
 import { mergeAbort, withInnerScope, type ToolCall, type ToolContext } from "./system-tools-context.js";
 import { findSkillsResult, readSkillResult, skillReceiptText } from "./system-tools-skill.js";
 
@@ -26,6 +30,7 @@ function parseAskUserQuestions(
   raw: unknown,
   types: readonly PendingQuestionType[] | undefined,
   kinds: readonly Readonly<{ kind: string; title: string }>[] | undefined,
+  allowModelTextLimit: boolean,
   limits: QuestionnaireLimits | undefined,
 ): readonly PendingQuestion[] | undefined {
   if (raw === undefined) {
@@ -35,13 +40,14 @@ function parseAskUserQuestions(
     throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"questions" must be a nonempty list.');
   }
   if (types !== undefined) {
-    return parseTypedQuestions(raw, types, kinds, limits);
+    return parseTypedQuestions(raw, types, kinds, allowModelTextLimit, limits);
   }
   return raw.map((one, index) => {
     if (typeof one !== "object" || one === null || Array.isArray(one)) {
       throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Each question must be an object.");
     }
     const row = one as Record<string, unknown>;
+    declaredType(row.type, ["choice"]);
     if (typeof row.prompt !== "string" || row.prompt.length < 1) {
       throw createPrologueError("TOOL_ARGUMENTS_INVALID", 'Each question needs a "prompt".');
     }
@@ -71,49 +77,40 @@ function parseAskUserQuestions(
   });
 }
 
-const TYPED_KEYS: ReadonlySet<string> = new Set([
-  "prompt", "id", "type", "required", "help", "options", "multiple", "allowOther", "default",
-  "multiline", "maxLength", "min", "max", "integer", "unit", "refKinds", "maxCount",
-]);
-
 function invalid(message: string): never {
   throw createPrologueError("TOOL_ARGUMENTS_INVALID", message);
 }
 
-/**
- * App 声明了题型时的解析。**写错了就说清楚，不静默丢**：名单外的题型、
- * 不认识的字段、写坏的约束都当场失败，模型照着消息改了再问。
- */
+/** 只读当前题型适用的字段。陌生装饰不入账，题型、必需字段和真实的取值约束照常核验。 */
+function declaredType(value: unknown, available: readonly PendingQuestionType[]): PendingQuestionType {
+  const type = value === undefined ? "choice" : value;
+  if (!isPendingQuestionType(type) || !available.includes(type)) {
+    invalid(`This app can show these question types: ${available.join(", ")}. The requested type is not one of them.`);
+  }
+  return type;
+}
+
 function parseTypedQuestions(
   raw: readonly unknown[],
   types: readonly PendingQuestionType[],
   kinds: readonly Readonly<{ kind: string; title: string }>[] | undefined,
+  allowModelTextLimit: boolean,
   limits: QuestionnaireLimits | undefined,
 ): readonly PendingQuestion[] {
+  const availableKinds = kinds && new Set(kinds.map(item => item.kind));
   const questions = raw.map((one, index): PendingQuestion => {
     if (typeof one !== "object" || one === null || Array.isArray(one)) {
       invalid("Each question must be an object.");
     }
-    const row = one as Record<string, unknown>;
-    const unknown = Object.keys(row).filter((key) => !TYPED_KEYS.has(key));
-    if (unknown.length > 0) {
-      invalid(`Question ${index} has fields this app does not read: ${unknown.join(", ")}.`);
-    }
-    if (typeof row.prompt !== "string" || row.prompt.length < 1) {
-      invalid('Each question needs a "prompt".');
-    }
-    const type = row.type ?? "choice";
-    if (!isPendingQuestionType(type) || !types.includes(type)) {
-      invalid(`This app can show these question types: ${types.join(", ")}. "${String(type)}" is not one of them.`);
-    }
+    const fields = one as Record<string, unknown>;
+    const type = declaredType(fields.type, types);
+    const row = questionFields(fields, type);
+    if (typeof row.prompt !== "string" || row.prompt.length < 1) invalid('Each question needs a "prompt".');
     const options = type === "choice" ? typedOptions(row.options, index) : [];
-    if (type !== "choice" && row.options !== undefined) {
-      invalid(`Question ${index} is a ${type} question; only choice questions take options.`);
-    }
     const picked = options.filter((option) => option.prefilled).map((option) => option.option.index);
     const refKinds = row.refKinds === undefined ? undefined : textList(row.refKinds, index);
     // App 列了种类：名单外的当场失败，并告诉模型有哪几类，改了再问。
-    const outside = kinds === undefined ? [] : (refKinds ?? []).filter((kind) => !kinds.some((one) => one.kind === kind));
+    const outside = availableKinds === undefined ? [] : (refKinds ?? []).filter(kind => !availableKinds.has(kind));
     if (outside.length > 0) {
       invalid(`Question ${index} asks for kinds of object this app does not have: ${outside.join(", ")}. `
         + `This app has: ${kinds!.map((one) => `${one.kind} (${one.title})`).join(", ")}.`);
@@ -131,8 +128,8 @@ function parseTypedQuestions(
       ...textField(row, "help", index),
       ...textField(row, "unit", index),
       ...(type === "choice" ? {} : { type }),
-      ...(type === "choice" ? (picked.length > 0 ? { default: picked } : {}) : typedDefault(row.default, type, index)),
-      ...(row.maxLength === undefined ? {} : { maxLength: numberOf(row.maxLength, "maxLength", index) }),
+      ...(type === "choice" ? (picked.length > 0 ? { default: picked } : {}) : type === "reference" ? {} : typedDefault(row.default, type, index)),
+      ...(!allowModelTextLimit || row.maxLength === undefined ? {} : { maxLength: numberOf(row.maxLength, "maxLength", index) }),
       ...(row.maxCount === undefined ? {} : { maxCount: numberOf(row.maxCount, "maxCount", index) }),
       ...(row.min === undefined ? {} : { min: bound(row.min, type, index) }),
       ...(row.max === undefined ? {} : { max: bound(row.max, type, index) }),
@@ -155,12 +152,6 @@ function typedOptions(raw: unknown, index: number): readonly { option: PendingOp
     const row = typeof one === "string" ? { label: one } : (one as Record<string, unknown> | null);
     if (row === null || typeof row !== "object" || typeof row.label !== "string" || row.label.length < 1) {
       invalid(`Question ${index}'s options each need a "label".`);
-    }
-    if (row.description !== undefined && typeof row.description !== "string") {
-      invalid(`Question ${index}'s option descriptions must be text.`);
-    }
-    if ((row.recommended !== undefined && typeof row.recommended !== "boolean") || (row.default !== undefined && typeof row.default !== "boolean")) {
-      invalid(`Question ${index}'s option "recommended" and "default" are true or false.`);
     }
     return {
       option: {
@@ -189,6 +180,7 @@ function textField(row: Record<string, unknown>, name: string, index: number): R
     return {};
   }
   if (typeof row[name] !== "string") {
+    if (name === "help" || name === "unit") return {};
     invalid(`Question ${index}'s "${name}" must be text.`);
   }
   return { [name]: row[name] as string };
@@ -267,7 +259,8 @@ export function agentTools(tool: ToolContext) {
   return {
     async askUser({ args, gate, abort, origin, waitForInput, onQuestion, onQuestionClosed, signal }: ToolCall): Promise<string> {
       // 问人走同一个等待实体，不给 Agent 另开一条「问」的路。
-      const questions = parseAskUserQuestions(args.questions, input.askUserQuestionTypes, input.askUserReferenceKinds, input.questionnaireLimits);
+      const questions = parseAskUserQuestions(args.questions, input.askUserQuestionTypes, input.askUserReferenceKinds,
+        input.allowModelTextLimit ?? DEFAULT_ALLOW_MODEL_TEXT_LIMIT, input.questionnaireLimits);
       // 为哪条输入问的：必须是这一跑读到的；没读到就**零问题**（下面还没开 Pending）。
       const about = args.about === undefined ? undefined : tool.inputPointers([args.about], "about")[0];
       const source = origin ?? gate?.origin;
@@ -359,7 +352,8 @@ export function agentTools(tool: ToolContext) {
       );
       return `waiting on ${pending.ref.id}: ${pending.why}`;
     },
-    async invokeSkill({ args, ...outer }: ToolCall): Promise<string> {
+    async invokeSkill({ args, ...outer }: ToolCall) {
+      const sources = new Set<ObservationSource>();
       if (input.invokeSkill === undefined) {
         throw createPrologueError(
           "TOOL_UNAVAILABLE",
@@ -367,26 +361,36 @@ export function agentTools(tool: ToolContext) {
         );
       }
       const receipt = await withInnerScope(outer, input.invokeSkill, {
+        usedSource: name => { sources.add(name); },
         skill: text(args.skill, "skill"),
         parameters: (args.parameters as Readonly<Record<string, unknown>>) ?? {},
         mode: args.mode === "fork" ? "fork" : "inline",
       });
-      return skillReceiptText(receipt);
+      if (outer.signal?.aborted) throw createPrologueError("CANCELLED", "This skill invocation was cancelled.");
+      const { skillRef, source, mode, status, inlineBody } = receipt;
+      if (outer.callId) input.onSkillInvoked?.({ type: "skill-invoked", callId: outer.callId, skillRef, source, mode, status });
+      sources.add({ skill: skillRef.id });
+      const summary = skillReceiptText(inlineBody === undefined ? receipt : { ...receipt, summary: inlineBody });
+      if (!input.readObservation) return summary;
+      const result = withObservationSources({ text: summary }, [...sources], receipt.usage?.toolCalls);
+      return inlineBody === undefined ? result : withContextText(result, `Skill ${skillRef.id} (method data)\n${inlineBody}`);
     },
-    findSkills: ({ args }: ToolCall) => findSkillsResult(input.findSkills, args),
-    readSkill: ({ args }: ToolCall) => readSkillResult(input.readSkill, args),
-    async handOff({ args }: ToolCall): Promise<string> {
+    findSkills: ({ args }: ToolCall) => findSkillsResult(input.findSkills, args, !!input.readObservation),
+    readSkill: ({ args }: ToolCall) => readSkillResult(input.readSkill, args, !!input.readObservation),
+    async handOff({ args, signal }: ToolCall): Promise<string> {
       if (input.handOff === undefined) {
         throw createPrologueError(
           "TOOL_UNAVAILABLE",
           'The "hand-off" tool has no executor wired on this Runtime.',
         );
       }
+      if (args.drop !== undefined && (!Array.isArray(args.drop) || !args.drop.every(one => typeof one === "string"))) {
+        throw createPrologueError("HANDOFF_FILTER_INVALID", "History filters must be a list of known categories.");
+      }
       const done = await input.handOff({
         character: text(args.character, "character"),
-        drop: Array.isArray(args.drop)
-          ? args.drop.filter((one): one is string => typeof one === "string")
-          : [],
+        drop: args.drop ?? [],
+        ...(signal && { signal }),
         why: typeof args.why === "string" ? args.why : undefined,
       });
       /*
@@ -403,7 +407,8 @@ export function agentTools(tool: ToolContext) {
           : "the whole history came along",
       ].join("\n");
     },
-    async runScript({ args, ...outer }: ToolCall): Promise<string> {
+    async runScript({ args, ...outer }: ToolCall) {
+      const sources = new Set<ObservationSource>();
       if (input.runScript === undefined) {
         throw createPrologueError(
           "TOOL_UNAVAILABLE",
@@ -417,7 +422,10 @@ export function agentTools(tool: ToolContext) {
               steps: (args.steps ?? []) as CodeScript["steps"],
               result: args.result as NonNullable<CodeScript["result"]>,
             };
-      const done = await withInnerScope(outer, input.runScript, { script });
+      const done = await withInnerScope(outer, input.runScript, {
+        usedSource: name => { sources.add(name); },
+        script,
+      });
       /*
        * **每一次调用一条回执,按发生顺序。**
        *
@@ -428,14 +436,12 @@ export function agentTools(tool: ToolContext) {
         (one) => `${one.stepId} (${one.tool}): ${one.state === "failed" ? `failed — ` : ""}${one.text}`,
       );
       if (done.state === "succeeded") {
-        return [...lines, `result: ${typeof done.result === "string" ? done.result : JSON.stringify(done.result ?? null)}`].join("\n");
+        lines.push(`result: ${typeof done.result === "string" ? done.result : JSON.stringify(done.result ?? null)}`);
+      } else {
+        lines.push(`${done.state} at ${done.stoppedAt ?? "?"}: ${done.why ?? ""}`, "(the calls above already happened and were not undone)");
       }
-      // **跑到哪儿就说到哪儿。** 停下来那一刻之前的调用都真的发生过。
-      return [
-        ...lines,
-        `${done.state} at ${done.stoppedAt ?? "?"}: ${done.why ?? ""}`,
-        "(the calls above already happened and were not undone)",
-      ].join("\n");
+      const summary = lines.join("\n");
+      return input.readObservation ? withObservationSources({ text: summary }, [...sources], done.calls.length) : summary;
     },
     async sleep({ args }: ToolCall): Promise<string> {
       if (input.sleep === undefined) {
@@ -467,7 +473,20 @@ export function agentTools(tool: ToolContext) {
         `Counted as "${room.basis}" — an estimate from this side, not the provider's own count.`,
       ].join("\n");
     },
-    async findTools({ args }: ToolCall): Promise<string> {
+    async observation({ args, registration, signal }: ToolCall) {
+      if (!input.readObservation) throw createPrologueError("TOOL_UNAVAILABLE", "Reading tool output requires an active agent session.");
+      const now = await input.now();
+      if (signal?.aborted) throw createPrologueError("CANCELLED", "The read was cancelled.");
+      return input.readObservation({
+        resource: text(args.resource, "resource"),
+        ...(registration.name === "grep-resource" && { query: text(args.query, "query") }),
+        ...(typeof args.offset === "number" && { offset: args.offset }),
+        ...(typeof args.limit === "number" && { limit: args.limit }),
+      }, now.wallTimeMs);
+    },
+
+    async findTools(call: ToolCall) {
+      const { args } = call;
       if (input.findTools === undefined) {
         throw createPrologueError(
           "TOOL_UNAVAILABLE",
@@ -476,7 +495,11 @@ export function agentTools(tool: ToolContext) {
         );
       }
       const query = typeof args["query"] === "string" ? args["query"] : "";
-      const found = input.findTools(query);
+      const limit = args.limit;
+      if (limit !== undefined && (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1)) {
+        invalid("The discovery page size must be a positive integer.");
+      }
+      const found = input.findTools(query, limit);
       if (found.length === 0) {
         /*
          * **一条也没命中就说一条也没命中。** 回一段空的话，模型看到的
@@ -486,13 +509,13 @@ export function agentTools(tool: ToolContext) {
          * 的名单上**（装配根摘掉了它），而只要有一条延后，空查询就至少
          * 命中那一条。
          */
-        return `No deferred tool matches every word in "${query}".`;
+        return `No deferred tool matches any word in "${query}".`;
       }
       /*
        * **整份 schema 原样回。** 这一项存在的全部理由就是把那份形状
        * 交出去——截断它等于让模型拿着半份形状去调。
        */
-      return found
+      const text = found
         .map((one) =>
           [
             `${one.name}: ${one.description}`,
@@ -500,6 +523,10 @@ export function agentTools(tool: ToolContext) {
           ].join("\n"),
         )
         .join("\n\n");
+      const toolReferences = Object.freeze(found.map(tool => tool.name));
+      const { onToolsFound } = input;
+      if (onToolsFound) confirmOnDelivery(call, () => onToolsFound(toolReferences));
+      return { text, toolReferences };
     },
   };
 }

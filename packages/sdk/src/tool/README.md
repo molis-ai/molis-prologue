@@ -26,7 +26,8 @@
 
 - **槽（可换执行逻辑）：** `tool-executor`——工具**怎么**执行；`tool-source`——工具**从哪来**（**闭集里还没有**）。
   - **可用性：** `tool-executor` ✅ 已建（Runtime 级 + Run 级两处，Run 级优先）；`tool-source` 📋 已设计未建。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
-- **可配（`config.<模块>`）：** `config.tool.observation`（默认 200 行 / 32KB；超了留开头一半、结尾一半，中间一行省略说明，全文进资源）、`config.tool.maxParallel`（同一轮只读且幂等的调用最多几个同时飞，默认 `DEFAULT_TOOL_LIMITS.maxParallel` 即 4；小于 1 或不是数按 1 并记 `tool-timeout-clamped`；设 1 即逐个跑）、`config.tool.maxTimeoutMs`（超时天花板，默认 180 秒）、`config.tool.quickTimeoutMs`（系统工具快的那一档，默认 30 秒，不高过天花板；这两档写坏了——不是数、不到 1、带小数——按缺省或取整并记 `tool-timeout-clamped`，不拒装配）、`config.tool.questionnaire`（`ask-user` 与问卷的上界，逐项覆写 `QUESTIONNAIRE_LIMITS`，夹到 `1..1 000 000`；只读 App / Runtime 层，场景包里写的这一项不生效）、`config.tool.deferToolSchemasBeyond`、`config.tool.surface`（界面动作一次打字 / 路径上限，默认 8192 / 1024，内置执行器在 `agent` 模块）。系统工具超时分两档：跑命令、`await-commands` / `await-subagents`、`invoke-skill` / `run-script`、抓网页 / 联网搜、出图 / 说话 / 听写、`surface-act`、列 / 读 MCP 资料跟天花板走，其余用快的那一档；等人的那一段都不计时。工具里自带时限的那几样不比这次调用自己的期限活得久（减一点余量）：`run-command` 交给 Host 的命令时限就是它（命令跑过它时交回 `timed-out` 的回执），`await-commands` / `await-subagents` 等到它就照常交回「还在跑」，再调一次接着等；都不报工具超时。任何一条登记的超时高过天花板就按天花板登记，记一条开发期诊断（`ledgerFailures` 的 `tool-timeout-clamped`），不拒（113-7 `T-01`）。工具名单与绑定支持三级：Runtime 全局目录、Session 级场景包与临时动态工具（`sessions.create({ pack, tools })` / `sessions.open(ref, { pack, tools })`），以及 Run 级临时动态工具覆盖与收窄名单（`startAgentRun({ tools, agent: { toolNames } })`）——动态工具按规范名确定性排序以保持入模工具面稳定，不污染全局目录或包注册表，仍走同一条 `ToolInvoker` / `HookBus` / `EffectChain` 笼子。
+- `fetch-page` 与资料网页摄入只用 Host 的 web 通道发送无凭据 GET，超时沿本次工具期限，取消关闭请求，异步准备时立即停止等待，迟到的句柄由 Host 回收，不会发出请求。失败状态、206 局部响应和无法作为文本读取的页面不会变成观察正文或资料版本。`config.tool.observation` 控制预览，超出时沿资源池容量保存全文。超出两者明确失败。`runtime.ingestWebPage` 复用该通道，使用资料切块约定。
+- **可配（`config.<模块>`）：** `config.tool.observation`（默认 200 行 / 32KB；超了留开头一半、结尾一半，中间一行省略说明，全文进资源）、`config.tool.maxParallel`（同一轮只读且幂等的调用最多几个同时飞，默认 `DEFAULT_TOOL_LIMITS.maxParallel` 即 4；小于 1 或不是数按 1 并记 `tool-timeout-clamped`；设 1 即逐个跑）、`config.tool.maxTimeoutMs`（超时天花板，默认 180 秒）、`config.tool.quickTimeoutMs`（系统工具快的那一档，默认 30 秒，不高过天花板；这两档写坏了——不是数、不到 1、带小数——按缺省或取整并记 `tool-timeout-clamped`，不拒装配）、`config.tool.questionnaire`（`ask-user` 与问卷的上界，逐项覆写 `QUESTIONNAIRE_LIMITS`，按正整数生效，不夹到预设上限；只读 App / Runtime 层，场景包里写的这一项不生效）、`config.tool.deferToolSchemasBeyond`、`config.tool.surface`（界面动作一次打字 / 路径上限，默认不额外限制，内置执行器在 `agent` 模块）。系统工具超时分两档：跑命令、`await-commands` / `await-subagents`、`invoke-skill` / `run-script`、抓网页 / 联网搜、出图 / 说话 / 听写、`surface-act`、列 / 读 MCP 资料跟天花板走，其余用快的那一档；等人的那一段都不计时。工具里自带时限的那几样不比这次调用自己的期限活得久（减一点余量）：`run-command` 交给 Host 的命令时限就是它（命令跑过它时交回 `timed-out` 的回执），`await-commands` / `await-subagents` 等到它就照常交回「还在跑」，再调一次接着等；都不报工具超时。任何一条登记的超时高过天花板就按天花板登记，记一条开发期诊断（`ledgerFailures` 的 `tool-timeout-clamped`），不拒（113-7 `T-01`）。工具名单与绑定支持三级：Runtime 全局目录、Session 级场景包与临时动态工具（`sessions.create({ pack, tools })` / `sessions.open(ref, { pack, tools })`），以及 Run 级临时动态工具覆盖与收窄名单（`startAgentRun({ tools, agent: { toolNames } })`）——动态工具按规范名确定性排序以保持入模工具面稳定，不污染全局目录或包注册表，仍走同一条 `ToolInvoker` / `HookBus` / `EffectChain` 笼子。
 - **不可配（硬边界）：** `SYSTEM_TOOL_NAMES` 系统工具闭集——插件不能移除；`dispatch-subagent` 的 `tools` 可省（省略就承接这一跑授权的全部，点名只收窄，永不比这一跑宽），`network` 只能关；`cacheSafeFork: true` 只留只看不动的 `read` 工具（其余与会改状态的那几样滤掉）、`mode: "plan"`（即 `read-only`）、`sandbox: "read-only"`，出网跟这一跑。
 
 ### 种类与过门（2026-11-29，五档）
@@ -48,7 +49,7 @@
 - 对账只认调用器核实的写：效果账上，这笔写已派出且结果仍然未知。单凭执行器返回的错误码无法证明写过。纯读报 `EFFECT_RECONCILE_REQUIRED` 时，模型收到失败观察，同批后续调用照常执行。脚本和有限配方传递内层写的核实结果，内层步骤或外层编排先超时，都保留此前成功步骤的脱敏回执。外层到期时同时通知正在执行的步骤，核实那笔写的派出状态；未返回的执行器不能拖住对账。
 - `core/head-tail.ts` — **头 + 尾截断**（113-7 `T-05`）。`clipHeadTail(text, { maxLines, maxUnits, unit })`：开头 `ceil(maxLines/2)` 行、结尾 `floor(maxLines/2)` 行；单位（UTF-8 字节或 JS 字符）开头最多一半、结尾最多一半，一头用不完让给另一头；切口不劈开一个字。省略那一行 `…(N lines, M bytes omitted)…`（按字计为 `characters`，单数不加 s）。观察（`invoke.ts`）与 `run-script` 的结果（`code-mode.ts`，超 `maxResultChars` 不再抛 `CODE_MODE_RESULT_TOO_LARGE`，`CodeRun.resultTruncated`）共用。
 - `read-image` 从授权根读取 PNG、JPEG 或 WebP。Host 将文件暂存为资源，`ToolRunner` 可用 `{ text, imageRef }` 交付这张已发布的图片。工具事件保留文字，Agent 在构造下一轮请求时绑定图片引用。见[工作区图片合同](../../../../docs/product/requirements/modules/workspace/root.md)。
-- `core/invoke.ts` 的窗口图：按头几个字节认 PNG / JPEG / WebP（`windowPictureMediaType`），类型交给 Host 暂存并原样带到模型消息 `image.mediaType`；认不出或超过单图上限（4 000 000 字节，L5）不停这一轮，观察第一行明说图没发、为什么，这一步只交字。截图暂存期间关闭调用器或取消当次调用，Host 销毁这次暂存，资源库已发布字节数保持原值。已完成的写操作仍返回内联文字回执。
+- `core/invoke.ts` 的窗口图：按头几个字节认 PNG / JPEG / WebP（`windowPictureMediaType`），类型交给 Host 暂存并原样带到模型消息 `image.mediaType`；认不出或超过 `config.tool.maxImageBytes`（可选，App 优先于场景包，`Infinity` 取消额外上限，仍受实际资源容量约束）不停这一轮，观察第一行明说图没发、为什么，这一步只交字。截图暂存期间关闭调用器或取消当次调用，Host 销毁这次暂存，资源库已发布字节数保持原值。已完成的写操作仍返回内联文字回执。
 - `core/deferral.ts` — **工具按需带 schema**。一份登记进模型时带着完整 JSON Schema，一条几百 token，接三四台 MCP 就有上百条而一轮里真会用的通常两三个。延后的**不是「不存在」**：名字和那一句话照样进，省掉的只有形状。`find-tools` **按得分排**：查询的每个词各自打分（名字正好是它 › 名字里有它 › 说明里有它），一个词都没命中的不回。**闭集不延后**（硬边界，不看配置），搜索入口自己也永远带着形状。**默认关着**，由 `config.tool.deferToolSchemasBeyond` 打开。没有「取过才准调」那道闩——那要一本跨不过重启和分支的账。
 
 ## 旧实现做过什么（行为参考）
@@ -65,3 +66,35 @@
 ## 命令回执消费
 
 ToolCallRequest 与 ToolRunner 可传递可选 callId，关联本轮工具结果；它和 `modelCallId` 一起是非幂等工具默认的回放钥匙（见上），从不授予权限。执行器替换语义不变。
+
+工具到期同步通知取消，监听可以异步收尾。最多再等一次当前登记期限，外层超时会更早结束这段等待。等待结束不替 Host 断言结果，按原 Effect 对账。
+
+调用器关停或信号取消后禁止首次开始调用，包括已通过审批、仍在等待 Host 许可的调用。
+
+### 固定与按需声明
+
+`config.tool.pinnedToolNames` 固定可见形状，不授予权限。`deferToolSchemasBeyond` 打开后同一份注册为名册、查找、校验和执行供数。确认端点支持后可开启 `deferLoading` 对接协议原生按需声明，默认沿用通用声明。搜索结果携带受控名称，执行仍必须经过 ToolInvoker。
+
+`apply_patch` 使用 [Patch 的 files 与 edits 合同](../../../../docs/product/requirements/modules/workspace/patch.md)。批次在读写屏障上独占。每个文件的路径由工作区逐项送入原有副作用链。
+
+大结果进入 Resource 前按已配置的水位检查有无到期内存可收。已执行写操作的正文保存超额、附图容量不足或暂存失败由 `storageError` 表达，保留头尾与幂等结果。
+
+`read-resource` 和 `grep-resource` 在已有调用器里按只读工具求值。仅工具长文本有本次授权下的来源，查找结果中的工具形状不可旁路重取。两者均不要求启动工作区，原结果有工作区绑定时须仍有该授权。
+
+工具观察允许内部执行器附带独立低信任正文，仍过同一门。事件仍按工具观察预算截取，模型上下文由 Agent 按窗口处理。
+
+写后检查由 Agent 在写入确认后通过应用回调解析，动态工具和普通工具的声明、调用均不再携带 `afterWriteCheck`。普通工具不能获得写后检查身份。
+
+### 问卷声明
+
+`config.tool.allowModelTextLimit` 默认 `true`，App 选 `false` 可关闭模型指定的文本长度。该选项只影响模型的 `ask-user`。场景包不能替换 Runtime 的引用种类，题型采用合并后的配置。模型和执行器看到同一次运行的题型、文本约束和引用种类，选择、填写、引用选择器和候选权限属于 App。见 [Pending](../../../../docs/product/requirements/kernel/effect-policy/pending.md)。
+
+读取产生的版本记录随成功观察确认。工具结果未能交付、取消、关闭或未能保留全文时，不确认这次读取。
+
+`config.tool.discovery` 下的 `pageSize` 是未指定 `find-tools.limit` 时的页大小。宽查询可连续翻页。`rosterSize`、`summaryChars` 只影响提示名册，0 隐去对应预览，Infinity 展开。每次只在本次剩余的可见工具内搜索，形状始终从同一登记读取，不能扩大权限。查找串行执行，沿用读取交付确认，未成功交付的页面不会进入发现记录。原生模式静态名册标明初始范围，动态区只放剩余数，其余协议随可见集合刷新名册。
+
+`runCodeScript` 和 `prepareCodeScript` 接受部分 `limits`。例如 `{ maxCalls: 40 }` 只约束执行次数，未声明不另设预算。直调仅在提供 `maxMs` 时需要单调时钟 `now`，可明确要求 `maxResultChars` 的预览。Agent 使用 `config.tool.code` 按需设置调用次数、时长与深度；只在外层 `tool.observation` 生成预览和原文引用。应用可按场景和用户偏好设置，未装配的工具、未批准的副作用、取消与撤权始终由同一执行链处理。
+
+内层已有回执时，编排观察随同写工具沿用资源不足降级，交付步骤数量、未留存原因、勿重做提示和有权限的预览。普通读取失败保持原语义。
+
+系统 `search` 默认按字面。`regex: true` 选择同一个工作区的逐行正则搜索，取消和超时不会交回半份成功结果。

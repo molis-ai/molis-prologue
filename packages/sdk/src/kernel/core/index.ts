@@ -2,11 +2,13 @@ export type { RandomSource } from "./random-port.js";
 export {
   mintRef,
   versionedKey,
+  isWireIdentifier,
   isPackageIdentity,
   validateAppIdentity,
   validateExactRef,
   type AppIdentity,
   type ExactRef,
+  type SourceCitation,
   type OwnerScope,
   type PackageSource,
   type RuntimeIdentity,
@@ -27,7 +29,7 @@ export {
   type ClockReading,
 } from "./clock.js";
 export { takeSecretBytes, zeroize, type SecretIngress } from "./secret.js";
-export { armBoundedTimeout } from "./timer.js";
+export { armBoundedTimeout, awaitWhileActive, createWakeTimer } from "./timer.js";
 export { globToRegExp, assertGlobIsUsable } from "./glob.js";
 export { HARD_SENSITIVE, hitsHardSensitive } from "./hard-sensitive.js";
 export { fingerprintJson, fingerprintText, stableStringify } from "./fingerprint.js";
@@ -40,3 +42,4 @@ export {
   redactRawPaths,
   redactSecrets,
 } from "./redact.js";
+export { parsePattern, checkScan, scanInput, type PatternExecutor, type PatternJob, type PatternMatch } from "./pattern.js";

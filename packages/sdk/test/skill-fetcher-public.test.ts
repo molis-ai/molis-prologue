@@ -89,9 +89,84 @@ describe("公开入口把现有取包器交给消费 App", () => {
   });
 });
 
+it.each([".", "sibling/file", "package/sibling/nested", "package/./file"])(
+  "does not walk out of the listed directory or cycle through %s", async path => {
+    let listed = 0;
+    const fetch = createGitSkillFetcher({
+      workRoot: mintRef("authorized-root", "test"), stagingDir: "staged",
+      egress: { resolveHost: async () => [] },
+      port: {
+        listDir: async () => {
+          if (++listed > 1) throw Error("unexpected descent");
+          return { entries: [{ path, kind: "dir" }] };
+        },
+        readFile: async () => { throw Error("unexpected read"); },
+        runCommand: async () => { throw Error("unexpected execution"); },
+      },
+    });
+    await expect(fetch({ kind: "directory", path: "package" }, { maxFiles: 1, maxBytes: 10 }))
+      .rejects.toMatchObject({ code: "SKILL_FETCH_FAILED" });
+    expect(listed).toBe(1);
+  });
+
+it.each(["directory", "git"] as const)("stops before the next Host operation on %s cancellation", async kind => {
+  const control = new AbortController();
+  const calls: string[] = [];
+  let command: string | undefined;
+  const fetch = createGitSkillFetcher({
+    workRoot: mintRef("authorized-root", "test"), stagingDir: "stage",
+    egress: { resolveHost: async () => [] },
+    port: {
+      listDir: async () => ({ entries: [{ path: "a", kind: "file" }, { path: "b", kind: "file" }] }),
+      readFile: async ({ path }) => { calls.push(path); control.abort(); return { path, text: "ok" }; },
+      runCommand: async request => {
+        calls.push("command"); command = request.commandId; control.abort();
+        return { exitCode: 0, stdout: "", stderr: "", timedOut: false };
+      },
+      cancelCommand: async id => { calls.push(id); return true; },
+    },
+  });
+  const selected = kind === "directory" ? { kind, path: "." } as const : { kind, repository: "local", commit: "main" } as const;
+  await expect(fetch(selected, { maxBytes: 20, maxFiles: 4 }, control.signal))
+    .rejects.toMatchObject({ code: "CANCELLED" });
+  if (kind === "git") expect(command).toBeTruthy();
+  expect(calls).toEqual(kind === "git" ? ["command", command] : ["a"]);
+});
+
+it.each(["missing", "moved", "partial", "remaining"])("keeps file selection and budget through the Host (%s)", async mode => {
+  const reads: unknown[] = [];
+  let lists = 0;
+  const fetch = createGitSkillFetcher({
+    workRoot: mintRef("authorized-root", "test"), stagingDir: "stage",
+    egress: { resolveHost: async () => [] },
+    port: {
+      listDir: async () => {
+        lists++;
+        return { entries: [{ path: "pkg/a", kind: "file" }, { path: "pkg/b", kind: "file" }] };
+      },
+      readFile: async ({ path, maxBytes }) => {
+        reads.push([path, maxBytes]);
+        return { path: mode === "moved" ? "shared/a" : path, text: "中",
+          ...(mode === "partial" && { range: { truncated: true } }) };
+      },
+      runCommand: async () => { throw Error("unexpected execution"); },
+    },
+  });
+  const job = fetch(mode === "missing" ? { kind: "directory" } as never : { kind: "directory", path: "pkg" },
+    { maxFiles: 2, maxBytes: 6 });
+  if (mode === "remaining") {
+    expect((await job).files).toHaveLength(2);
+    expect(reads).toEqual([["pkg/a", 6], ["pkg/b", 3]]);
+  } else {
+    await expect(job).rejects.toMatchObject({ code: mode === "missing" ? "SKILL_MANIFEST_INVALID" : "SKILL_FETCH_FAILED" });
+    expect(lists).toBe(mode === "missing" ? 0 : 1);
+    expect(reads).toHaveLength(mode === "missing" ? 0 : 1);
+  }
+});
+
 describe("git 自己连网，连之前过同一把出网地址闸", () => {
   /** 一个记账的假 Host：只记 git 命令，不真连。 */
-  function bench(resolved: Readonly<Record<string, readonly string[]>> = {}, loopback = false) {
+  function bench(resolved: Readonly<Record<string, readonly string[]>> = {}, loopback = false, stagingDir = "staged") {
     const argvs: (readonly string[])[] = [];
     const resolvedNames: string[] = [];
     const fetch = createGitSkillFetcher({
@@ -104,7 +179,7 @@ describe("git 自己连网，连之前过同一把出网地址闸", () => {
         readFile: async () => ({ path: "", text: "" }),
       },
       workRoot: mintRef("authorized-root", "work"),
-      stagingDir: "staged",
+      stagingDir,
       egress: {
         loopback,
         resolveHost: async (name) => {
@@ -117,8 +192,33 @@ describe("git 自己连网，连之前过同一把出网地址闸", () => {
     });
     const go = (repository: string) =>
       fetch({ kind: "git", repository, commit: "main" }, { maxFiles: 10, maxBytes: 10_000 });
-    return { argvs, resolvedNames, go };
+    return { argvs, resolvedNames, go, fetch };
   }
+
+  it.each(["", ".", "./.", "..", "stage/..", "/outside"])(
+    "never starts Git for an invalid staging path %s", async stagingDir => {
+      const kit = bench({}, false, stagingDir);
+      await expect(kit.go("local")).rejects.toMatchObject({ code: "SKILL_FETCH_FAILED" });
+      expect(kit.argvs).toEqual([]);
+    });
+
+  it("checks direct fetch refs before any command", async () => {
+    const kit = bench();
+    await expect(kit.fetch({ kind: "git", repository: "local", commit: "" }, { maxBytes: 1, maxFiles: 1 }))
+      .rejects.toMatchObject({ code: "SKILL_FETCH_FAILED" });
+    expect(kit.argvs).toEqual([]);
+  });
+
+  it("uses the selected repository and revision throughout asynchronous resolution", async () => {
+    const kit = bench({ "example.com": ["93.184.216.34"] });
+    const repository = "https://example.com/skills";
+    const source = { kind: "git" as const, repository, commit: "first" };
+    const pending = kit.fetch(source, { maxFiles: 1, maxBytes: 1 });
+    source.repository = "other";
+    source.commit = "second";
+    await pending;
+    expect(kit.argvs.find(args => args.includes("fetch"))?.slice(-2)).toEqual([repository, "first"]);
+  });
 
   const refused = async (go: () => Promise<unknown>): Promise<PrologueError> => {
     try {

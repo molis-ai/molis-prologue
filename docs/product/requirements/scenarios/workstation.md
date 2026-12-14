@@ -17,7 +17,7 @@
 
 在 [编码 Agent](./coding-agent.md) 之上：
 
-1. [编排](../engines/orchestration.md) 提供 [任务图](../engines/orchestration/taskboard.md) 和 [长期 Goal](../engines/orchestration/goal.md)；App 的产品 Task 只存引用。子 Agent 见 [子 Agent](../engines/orchestration/subagent.md)。本场景不定义这些状态机。
+1. [编排](../engines/orchestration.md) 提供 [任务图](../engines/orchestration/taskboard.md)。App 自己负责产品目标和验收，Task 只存执行引用。子 Agent 见 [子 Agent](../engines/orchestration/subagent.md)。本场景不定义这些状态机。
 2. [Character](../modules/character.md) 可选；可关掉。
 3. [Memory](../modules/memory.md) 召回进 [Context](../kernel/context.md)，当作不可信数据；默认不静默写。
 4. [Artifact](../modules/artifact.md) 收获默认为候选，确认才发布。

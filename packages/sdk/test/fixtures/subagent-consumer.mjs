@@ -59,18 +59,24 @@ try {
     next = result.run; return { child: child.ref, run: next.ref };
   });
   await finished(next);
-  await until(async () => (await parent.pendingInjections()).some(one => one.text.includes(`run ${next.ref.id}`)));
+  await until(() => runtime.delivery.list({ to: parent.ref }).some(one => one.state === 'completed' &&
+    one.attachments.some(link => link.kind === 'subagent-result' && link.id === next.ref.id)));
   await runtime.shutdown(); const requestCount = requests.length;
   runtime = await open();
   assert.deepEqual(await runtime.inspectIdempotent(command), { state: 'completed', value: original.value });
   assert.deepEqual(await runtime.idempotent(command, async () => { throw new Error('duplicate execution'); }), { ...original, replayed: true });
   assert.deepEqual(runtime.subagents.get(child.ref).attempts, [child.run, next.ref]);
   const restored = await runtime.sessions.open(parent.ref);
-  const notices = await restored.pendingInjections();
-  assert.equal(notices.filter(one => one.text.includes(receipt.inputId)).length, 1);
-  assert.equal(notices.filter(one => one.text.includes(`run ${next.ref.id}`)).length, 1);
   assert.equal((await restored.terminalRuns()).length, 1);
   assert.equal(requests.length, requestCount);
+  const again = (await runtime.credentials.write({ label: 'reopened', secret: { plaintext: new TextEncoder().encode('test-only') } })).ref;
+  const receive = await restored.startRun({ ...start, credentialRef: again, messages: [{ role: 'user', text: 'check child reports' }] });
+  await finished(receive);
+  const notices = (await restored.replay(receive.ref)).filter(e => e.type === 'prompt' && e.source === 'peer');
+  assert.equal(notices.filter(one => one.text.includes(receipt.inputId)).length, 1);
+  assert.equal(notices.filter(one => one.text.includes(`run ${next.ref.id}`)).length, 1);
+  assert.equal(requests.length, requestCount + 1);
+  assert.ok(requests.at(-1).includes(receipt.inputId));
   console.log('Installed SDK: exact child input, same-child continuation, parent reports and request recovery passed.');
 } finally {
   await runtime?.shutdown();

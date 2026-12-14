@@ -244,11 +244,7 @@ async function answer(
   seen: ModelEvent[],
 ): Promise<ModelEvent> {
   const now = await runtime.readClock();
-  await runtime.effects.pendings.answer(
-    event.pendingRef,
-    { kind: "effect-approval", answer: choice },
-    now,
-  );
+  await runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: choice });
   return untilTerminal(seen);
 }
 
@@ -297,11 +293,7 @@ describe("公开系统工具待审补丁预览", () => {
     expect(review.preview.text).toContain("+export const sample = 2;");
 
     const now = await runtime.readClock();
-    await runtime.effects.pendings.answer(
-      event.pendingRef,
-      { kind: "effect-approval", answer: "allow" },
-      now,
-    );
+    await runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: "allow" });
     expect((await untilTerminal(seen)).type).toBe("completed");
     expect((await host.readFile({ rootRef: grant.ref, path: "sample.ts" })).text).toBe(NEW);
     const after = await readReview(runtime, event.effectRef);
@@ -350,11 +342,7 @@ describe("公开系统工具待审补丁预览", () => {
     expect((await host.readFile({ rootRef: grant.ref, path: "sample.ts" })).text).toBe("hand-edited\n");
 
     const now = await runtime.readClock();
-    await runtime.effects.pendings.answer(
-      event.pendingRef,
-      { kind: "effect-approval", answer: "deny" },
-      now,
-    );
+    await runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: "deny" });
     expect((await untilTerminal(seen)).type).toBe("completed");
     expect((await host.readFile({ rootRef: grant.ref, path: "sample.ts" })).text).toBe("hand-edited\n");
     await runtime.shutdown();
@@ -391,11 +379,7 @@ describe("公开系统工具待审补丁预览", () => {
     expect((await runtime.effects.cancel(event.effectRef)).state).toBe("cancelled");
     let settleCode: string | undefined;
     try {
-      await runtime.effects.pendings.answer(
-        event.pendingRef,
-        { kind: "effect-approval", answer: "allow" },
-        await runtime.readClock(),
-      );
+      await runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: "allow" });
     } catch (error) {
       settleCode = (error as { code?: string }).code;
     }
@@ -435,7 +419,7 @@ describe("公开系统工具待审补丁预览", () => {
     const waiting1 = await waitForApproval(first.run);
     const event1 = await waiting1.awaiting;
     const now = await runtime.readClock();
-    await runtime.effects.pendings.answer(event1.pendingRef, { kind: "effect-approval", answer: "deny" }, now);
+    await runtime.effects.answer(event1.pendingRef, { kind: "effect-approval", answer: "deny" });
     expect((await untilTerminal(waiting1.seen)).type).toBe("completed");
     expect((await host.readFile({ rootRef: grant.ref, path: "sample.ts" })).text).toBe(OLD);
 
@@ -452,7 +436,7 @@ describe("公开系统工具待审补丁预览", () => {
     expect(review2.baseText).toBe(OLD);
     expect(review2.nextText).toBe(NEW);
     const now2 = await runtime.readClock();
-    await runtime.effects.pendings.answer(event2.pendingRef, { kind: "effect-approval", answer: "allow" }, now2);
+    await runtime.effects.answer(event2.pendingRef, { kind: "effect-approval", answer: "allow" });
     expect((await untilTerminal(waiting2.seen)).type).toBe("completed");
     expect((await host.readFile({ rootRef: grant.ref, path: "sample.ts" })).text).toBe(NEW);
     await runtime.shutdown();

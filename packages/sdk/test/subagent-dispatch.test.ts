@@ -2,17 +2,15 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createPrologueError,
   createRuntime,
-  createSubagentRegistry,
   isPrologueError,
   type ModelEvent,
   type Runtime,
-  type SubagentControls,
   type SubagentHandle,
   type SubagentReport,
   type SubagentTerminalState,
   type ExactRef,
 } from "../src/index.js";
-import { MAX_STEER_CHARS } from "../src/orchestration/api/index.js";
+import { createSubagentRegistry, type SubagentControls } from "../src/orchestration/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 import { bound } from "./support/bound.js";
@@ -138,6 +136,21 @@ describe("subagent-fleet", () => {
       expect(resultsOf(seen)[0]).toBeDefined();
     }, 30_000);
 
+    it("空名单不能冒充省略目标，省略且没有孩子给出明确结果", async () => {
+      const { runtime, rootRef } = await ready([
+        calls("a", "await-subagents", { mode: "any", timeoutMs: 0, refs: [] }),
+        calls("b", "await-subagents", { mode: "all", timeoutMs: 0 }),
+        says("ok"),
+      ]);
+      try {
+        const { seen, done } = await parent(runtime, rootRef);
+        await done;
+        const results = resultsOf(seen);
+        expect(results[0]).toContain("TOOL_ARGUMENTS_INVALID");
+        expect(results[1]).toContain("no subagents");
+      } finally { await runtime.shutdown(); }
+    });
+
     it("**跟还在跑的孩子说一句**", async () => {
       const { runtime, rootRef } = await ready([
         calls("c1", "dispatch-subagent", {
@@ -234,7 +247,7 @@ describe("subagent-fleet", () => {
               terminal: true,
             });
           },
-          steer: (text: string, interrupt: boolean) => steers.push({ text, interrupt }),
+          steer: (text: string, interrupt: boolean) => { steers.push({ text, interrupt }); },
         },
         finish: (state: SubagentTerminalState) =>
           done({
@@ -648,21 +661,32 @@ describe("subagent-fleet", () => {
       );
     });
 
-    it("话不能是空的；超长截断后照样送到，不整条拒（OM-O03），长度可配", async () => {
+    it("接收异步失败时不能返回已送达", async () => {
+      const registry = registryOn(clock());
+      const one = child();
+      const accepting = Promise.withResolvers<void>();
+      one.controls = { ...one.controls, steer: () => accepting.promise };
+      const handle = await registry.claim(owned("p.a", "p"), make(one));
+      const result = registry.steer(handle.ref, "接下来", "next");
+      const refused = expect(result).rejects.toThrow("input unavailable");
+      accepting.reject(new Error("input unavailable"));
+      await refused;
+    });
+
+    it("话不能是空的，默认完整保留，仅在显式收紧时省略（OM-O03）", async () => {
       const c = clock();
       const registry = registryOn(c);
       const one = child();
       const handle = await registry.claim(owned("p.a", "p"), make(one));
       expect(() => registry.steer(handle.ref, "   ", "next")).toThrow();
-      registry.steer(handle.ref, "长".repeat(MAX_STEER_CHARS + 1), "next");
-      expect(one.steers).toHaveLength(1);
-      expect(one.steers[0]?.text).toHaveLength(MAX_STEER_CHARS);
-      expect(one.steers[0]?.text.endsWith("…")).toBe(true);
+      const long = "  长".repeat(3000) + "   ";
+      expect(await registry.steer(handle.ref, long, "next")).toEqual({ truncated: false });
+      expect(one.steers).toEqual([{ text: long, interrupt: false }]);
 
-      const narrow = createSubagentRegistry({ newId: () => "narrow", now: c.now, sleep: c.sleep, maxSteerChars: 10 });
+      const narrow = createSubagentRegistry({ newId: () => "narrow", now: c.now, sleep: c.sleep });
       const two = child();
       const small = await narrow.claim(owned("q.a", "q"), make(two));
-      narrow.steer(small.ref, "0123456789abcdef", "now");
+      expect(await narrow.steer(small.ref, "0123456789abcdef", "now", undefined, 10)).toEqual({ truncated: true });
       expect(two.steers).toEqual([{ text: "012345678…", interrupt: true }]);
     });
 
@@ -733,8 +757,11 @@ describe("subagent-fleet", () => {
       for (let turn = 0; turn < 20 && registry.list().length === 0; turn += 1) await new Promise((resolve) => setImmediate(resolve));
       expect(registry.list()).toHaveLength(1);
       const waiting = registry.wait({ mode: "all", timeoutMs: 600_000 });
+      const pendingChild = registry.list()[0]!;
+      expect(registry.linkForSession(pendingChild.session.id, pendingChild.run.id)?.ref).toEqual(pendingChild.ref);
       failPut(createPrologueError("STORAGE_UNAVAILABLE", "the row did not land"));
       await expect(claiming).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+      expect(registry.linkForSession(pendingChild.session.id)).toBeUndefined();
       expect(await waiting).toMatchObject({ timedOut: false, settled: [], pending: [] });
       expect(registry.list()).toEqual([]);
     });
@@ -758,13 +785,19 @@ describe("subagent-fleet", () => {
       void promise.catch(() => undefined);
       held = { promise, fail };
       const again = child();
-      const recording = registry.recordAttempt(handle.ref, mintRef("run", "r2"), again.controls);
+      const attempt = registry.prepareAttempt(handle.ref, mintRef("run", "r2"), again.controls);
+      const recording = attempt.pending.then(() => promise).then(() => attempt.accept(again.controls),
+        error => { attempt.decline(false); throw error; });
       void recording.catch(() => undefined);
       // The continuation is live while its row is being saved: a wait now sees it running.
       expect(registry.get(handle.ref)?.state).toBe("running");
       const waiting = registry.wait({ mode: "all", timeoutMs: 600_000 });
+      expect(registry.linkForSession(handle.session.id, "r2")?.ref).toEqual(handle.ref);
+      expect(registry.linkForSession(handle.session.id, handle.run.id)).toBeUndefined();
       held.fail(createPrologueError("STORAGE_UNAVAILABLE", "the continuation row did not land"));
       await expect(recording).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+      expect(registry.linkForSession(handle.session.id, handle.run.id)?.ref).toEqual(handle.ref);
+      expect(registry.linkForSession(handle.session.id, "r2")).toBeUndefined();
       expect(await waiting).toMatchObject({ timedOut: false, pending: [], settled: [{ report: { state: "completed" } }] });
     });
 
@@ -821,6 +854,68 @@ describe("subagent-fleet", () => {
       } finally {
         process.off("unhandledRejection", onUnhandled);
       }
+    });
+
+    it.each(["clock", "sleep"])("取消等待及时收走定时器，不停止孩子或交回迟到结果 %s", async phase => {
+      const entered = Promise.withResolvers<void>();
+      const clockGate = Promise.withResolvers<number>();
+      let sleeping = false, watching = false;
+      const registry = createSubagentRegistry({
+        newId: () => "s",
+        now: async () => {
+          if (!watching || phase !== "clock") return 1;
+          entered.resolve();
+          return clockGate.promise;
+        },
+        sleep: async (_ms, signal) => {
+          sleeping = true;
+          entered.resolve();
+          await new Promise<void>(resolve => signal!.addEventListener("abort", () => { sleeping = false; resolve(); }, { once: true }));
+        },
+      });
+      const one = child();
+      const handle = await registry.claim(owned("p.a", "p"), make(one));
+      const stop = new AbortController();
+      watching = true;
+      const observed = registry.wait({ mode: "all", timeoutMs: 600_000, signal: stop.signal })
+        .then(() => "completed", (error: unknown) => isPrologueError(error) ? error.code : "unexpected");
+      try {
+        await entered.promise;
+        stop.abort();
+        expect(await Promise.race([observed, new Promise<string>(resolve => setImmediate(() => resolve("stuck")))])).toBe("CANCELLED");
+        expect(sleeping).toBe(false);
+        expect(one.cancels).toBe(0);
+        expect(registry.get(handle.ref)?.state).toBe("running");
+      } finally {
+        watching = false;
+        clockGate.resolve(3);
+        one.finish("completed");
+        await observed;
+      }
+    });
+
+    it("等待所有直接孩子或按引用取快照不设八个上限，不查无关的效果账", async () => {
+      let n = 0, scans = 0;
+      const registry = createSubagentRegistry({
+        newId: () => "sub" + ++n, now: async () => 1, sleep: async () => {},
+        unknownWriteSessions: () => { scans++; return new Set<string>(); },
+      });
+      const refs = [];
+      for (let i = 0; i < 13; i++) {
+        const handle = await registry.claim(owned("p." + i, "p"), async () => ({
+          session: mintRef("session", "a" + i), run: mintRef("run", "ar" + i), controls: child().controls,
+        }));
+        refs.push(handle.ref);
+      }
+      await registry.claim(owned("peer.x", "peer"), make(child()));
+      const parent = { session: mintRef("session", "p-s"), run: mintRef("run", "p-r") };
+      scans = 0;
+      for (const choice of [{}, { refs }, { refs: [refs[12]!] }]) {
+        const state = await registry.wait({ parent, mode: "any", timeoutMs: 0, ...choice });
+        expect(state.pending.map(one => one.ref)).toEqual(choice.refs ?? refs);
+        expect(state.timedOut).toBe(true);
+      }
+      expect(scans).toBe(0);
     });
 
     it("省略 refs 的 wait 只等这个父 Run 的直接孩子", async () => {
@@ -1757,7 +1852,7 @@ describe("subagent-depth", () => {
     });
   });
 
-  it("父任务分页读取原子结果，保留结尾、隔离过程文本，读过结尾回空页，拒绝负偏移与其他父运行", async () => {
+  it.each([false, true])("父任务分页原文保留结尾，隔离过程文本及其他父运行，首次读前换手 %s", async handoff => {
     const report = "逐项核对结果。".repeat(600) + "REPORT_END_SENTINEL";
     const page = (offset: number) => ({ frames: [
       `data: ${JSON.stringify({type:"content_block_start",content_block:{type:"tool_use",id:"page-"+offset,name:"await-subagents",input:{refs:["REPORT_CHILD_REF"],mode:"all",timeoutMs:0,reportOffset:offset}}})}\n`,
@@ -1773,14 +1868,23 @@ describe("subagent-depth", () => {
       "child-report": [read,says(report)],
     }});
     let runtime: Runtime;
-    const host = {...routed.host, executeModelNetwork: (input: Parameters<typeof routed.host.executeModelNetwork>[0]) => routed.host.executeModelNetwork({
-      ...input, onFrame: frame => input.onFrame(frame.replaceAll("REPORT_CHILD_REF", runtime.subagents.list()[0]?.ref.id ?? "missing")),
-    })};
+    let moved = false;
+    const host = {...routed.host, executeModelNetwork: async (input: Parameters<typeof routed.host.executeModelNetwork>[0]) => {
+      const child = runtime.subagents.list()[0];
+      if (handoff && !moved && child?.state === "completed") {
+        await runtime.handoffSession({ from: child.session, boards: "assigned", idempotencyKey: "before-page" });
+        moved = true;
+      }
+      return routed.host.executeModelNetwork({
+        ...input, onFrame: frame => input.onFrame(frame.replaceAll("REPORT_CHILD_REF", runtime.subagents.list()[0]?.ref.id ?? "missing")),
+      });
+    }};
     runtime = await bootRuntime({host});
     try {
       const {toolResults,events} = await runParent({runtime,task:"parent",parentKey:"report-owner"});
       expect(events.at(-1)?.type).toBe("completed");
       expect(toolResults[1]).toContain("bounded summary, not the full report");
+      expect(moved).toBe(handoff);
       const pages = toolResults.slice(2,5).map(text => JSON.parse(text));
       expect(pages.map(one => one.text).join("")).toBe(report);
       expect(pages.every(one => one.text.length <= 2000)).toBe(true);
@@ -2213,7 +2317,7 @@ describe("subagent-approval-duration", () => {
         effect.proposal.subject.what === "tool" && effect.proposal.subject.name === "dispatch-subagent");
       expect(dispatches).toHaveLength(0);
       if (decision === "cancel") await started.run.cancel();
-      else await runtime.effects.pendings.answer(ref, { kind: "effect-approval", answer: decision }, await runtime.readClock());
+      else await runtime.effects.answer(ref, { kind: "effect-approval", answer: decision });
       await done;
       expect(JSON.stringify(events)).not.toContain("TOOL_TIMEOUT");
       expect(runtime.subagents.list()).toHaveLength(1);

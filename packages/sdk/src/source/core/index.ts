@@ -1,14 +1,16 @@
+export type { SourceCitation } from "../../kernel/core/index.js";
 export {
+  mountedSourceHits,
+  bindMountedCitations,
+  createSourceOwner,
   createSourceRegistry,
   DEFAULT_SOURCE_LIMITS,
   DEFAULT_SOURCE_INGEST_PARALLEL,
-  MAX_SOURCE_INGEST_PARALLEL,
   type Chunk,
   type IndexBuild,
   type SearchHit,
   type SearchResult,
   type Source,
-  type SourceCitation,
   type SourceInput,
   type SourceKind,
   type SourceLimits,
@@ -27,6 +29,7 @@ export {
 export {
   DEFAULT_EXTRACT_LIMITS,
   extractFromSource,
+  extractWindows,
   type Extraction,
   type ExtractLimits,
   type Extractor,
@@ -44,3 +47,4 @@ export {
   type WebSearchSpend,
 } from "./search.js";
 export * from "./search-surface.js";
+export { ingestDirectory } from "./directory.js";

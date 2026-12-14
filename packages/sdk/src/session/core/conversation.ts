@@ -1,5 +1,5 @@
 import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
-import { inputAcceptedAt, snapshotInputOriginal, type InputOriginal, type ModelEvent } from "../../model/core/index.js";
+import { withoutLiftedCalls, inputAcceptedAt, snapshotInputOriginal, type InputOriginal, type ModelEvent } from "../../model/core/index.js";
 import { projectOpening, type SessionOpeningOmission, type SessionOpeningReader } from "./opening.js";
 import { isTerminalEventType, type TerminalRunState } from "./run.js";
 
@@ -54,6 +54,11 @@ export type ConversationFact =
       readonly input: Readonly<Record<string, unknown>>;
     }
   | {
+      readonly outcome?: "returned" | "failed";
+      readonly errorCode?: string;
+      readonly observationIds?: readonly string[];
+      readonly skillBound?: true;
+      readonly rereadable?: true;
       readonly kind: "tool-result";
       readonly name: string;
       readonly callId: string;
@@ -198,6 +203,20 @@ export function projectConversationTurn(
     }
     if (event.type === "tool-call") {
       flushAssistant();
+      // An accepted steer may have flushed any number of pieces of this reply.
+      // Count only its assistant text, never the user's interleaved messages.
+      if (event.lifted) {
+        let laterChars = 0;
+        for (let i = entries.length - 1; i >= 0 && laterChars < event.lifted.sourceChars; --i) {
+          const piece = entries[i]!;
+          if (piece.kind === "tool-call" || piece.kind === "tool-result") break;
+          if (piece.kind !== "assistant") continue;
+          const text = withoutLiftedCalls(piece.text, event.lifted, laterChars);
+          laterChars += piece.text.length;
+          if (!text) entries.splice(i, 1);
+          else if (text !== piece.text) entries[i] = Object.freeze({ kind: "assistant", text });
+        }
+      }
       entries.push(
         Object.freeze({
           kind: "tool-call",
@@ -212,6 +231,11 @@ export function projectConversationTurn(
       flushAssistant();
       entries.push(
         Object.freeze({
+          ...(event.outcome && { outcome: event.outcome }),
+          ...(event.errorCode && { errorCode: event.errorCode }),
+          ...(event.observationIds && { observationIds: [...event.observationIds] }),
+          ...(event.skillBound && { skillBound: true as const }),
+          ...(event.rereadable && { rereadable: true as const }),
           kind: "tool-result",
           name: event.name,
           callId: event.callId,

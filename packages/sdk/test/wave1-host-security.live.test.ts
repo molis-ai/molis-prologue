@@ -624,13 +624,9 @@ describe("V-P0-05 + RT-NEW-01 (TS-23): fresh root handle + stable durableKey, cr
                   answered.add(pending.ref.id);
                   prompted += 1;
                   void runtime.readClock().then((now) =>
-                    runtime.effects.pendings.answer(
-                      pending.ref,
-                      approveIfAsked
+                    runtime.effects.answer(pending.ref, approveIfAsked
                         ? { kind: "effect-approval", answer: "allow", remember: { scope: "user" } }
-                        : { kind: "effect-approval", answer: "deny" },
-                      now,
-                    ),
+                        : { kind: "effect-approval", answer: "deny" }),
                   );
                 }
               };

@@ -65,7 +65,7 @@ export {
   type HistoryFilterKind,
 } from "../core/index.js";
 export {
-  afterWriteCheckReceiptKey,
+  afterWriteCheckReceiptKey, checkAfterWriteCommand, type CheckCommand, type AfterWriteCommandCheck, type WriteCheckContext, type ResolveCheck,
   assembleAgentContext,
   createSystemToolRunner,
   freezeSubagentWorkspaces,

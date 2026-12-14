@@ -12,6 +12,7 @@ import type { StorageCommitInput } from '../../host/core/index.js';
 export function sessionRunJournal(input: {
   readonly seed: { id: string; ephemeral: boolean }; readonly runRef: ExactRef<'run'>;
   readonly deps: Pick<SessionDeps, 'store' | 'onLedgerFailure' | 'onRunSettled' | 'sealable'>;
+  readonly committed: () => void;
   readonly trackPendingCommit: (runId: string, commit: Promise<void>) => void; readonly progressCommits: Set<Promise<void>>;
   readonly isPurged: () => boolean;
   readonly serialize: <T>(work: () => Promise<T>) => Promise<T>;
@@ -34,40 +35,24 @@ export function sessionRunJournal(input: {
         void commit.then(() => progressCommits.delete(commit), () => progressCommits.delete(commit));
         return commit;
     },
-    onTerminal: (runId, events, runState) => {
-      // 落盘是异步的，而事件是同步发出来的。失败要看得见——
-      // 悄悄吞掉就等于「回放不了但没人知道」。
-      //
-      // **先记下这份提交再发终态给订阅者**：下一轮若立刻读历史，
-      // 必须能等到这一份，而不是看见终态就当已经落盘。
-      // 整本账落下之后这一跑的过程块就都是旧的了：删完再发终态，删不掉的不影响终态（留给清除会话）。
-      const commit = recordTerminal(runId, events, runState, "update").then(() => blocks?.settle());
-      void commit.then(
-        () => {
-          /*
-           * **终态告诉 App。**
-           *
-           * 接在这里而不是在循环里：这一处每次终态**恰好走一遍**——
-           * 取消那条路不经过循环的正常出口，接在循环上会漏掉它。
-           *
-           * 通知发不出去不改 Run 的终态，那一条在通知器自己那侧兜着；
-           * 这里连 `await` 都不用等——等它的话，一个慢落点会把「这一
-           * 跑结束了」这件事拖住。
-           */
-          void deps.onRunSettled?.({
-            // **会话身份从这儿带过去**：装配根那一份 deps 是所有会话
-            // 共用的，它自己认不出这一条是哪一个。
-            sessionRef: mintRef("session", seed.id),
-            runRef: mintRef("run", runId),
-            state: runState,
-            events,
-          });
-        },
-        (error: unknown) => {
-          deps.onLedgerFailure?.(mintRef("run", runId), error);
-        },
-      );
-      return commit;
+    onTerminal: (runId, events, runState, unconfirmed) => {
+      // An unreadable block may own the only copy of an input. Leave the active journal
+      // and any consumed inbox records together for normal recovery.
+      const commit = unconfirmed ? Promise.reject<void>(unconfirmed)
+        : recordTerminal(runId, events, runState, "update").then(() => blocks?.settle());
+      return commit.then(async () => {
+        // The observer may read its own Session. Only publication waits for a blocking observer.
+        input.committed();
+        await deps.onRunSettled?.({
+          sessionRef: mintRef("session", seed.id),
+          runRef: mintRef("run", runId),
+          state: runState,
+          events,
+        });
+      }, (error: unknown) => {
+        deps.onLedgerFailure?.(mintRef("run", runId), error);
+        throw error;
+      });
     }
   };
 }

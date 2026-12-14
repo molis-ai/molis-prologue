@@ -1,8 +1,10 @@
+import { sessionCommands } from "../src/session/core/index.js";
+import { openForInspection as createRuntime, waitOwner } from "./support/storage-inspection.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { createRuntime, type CheckerResult, type ConditionCheckers, type Runtime, type WaitArrangement } from "../src/index.js";
+import { type CheckerResult, type ConditionCheckers, type Runtime, type WaitArrangement } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createNodeHost } from "../src/node.js";
 import { boardOf } from "./support/boards.js";
@@ -51,12 +53,31 @@ async function fixture() {
     autoContinue: true, afterwards: "end-step", ...over,
   });
   const arm = (id = "job-1", over: Partial<WaitArrangement> = {}, by: "app" | "agent" = "app") =>
-    runtime.waits.arm({ session: session.ref, reason: `${id} 结束`, by, arrangement: arrangement(id, over) }, Date.now());
+    by === "agent" ? waitOwner(runtime).arm({ session: session.ref, reason: `${id} 结束`, by, arrangement: arrangement(id, over) }, Date.now()) :
+    runtime.waits.arm({ session: session.ref, reason: `${id} 结束`, by, arrangement: arrangement(id, over) });
   return { get runtime() { return runtime; }, session, board, state, step, arm, arrangement,
     async reopen() { await runtime.shutdown(); runtime = await open(); },
     async close() { await runtime.shutdown(); rmSync(home, { recursive: true, force: true }); },
   };
 }
+
+it("不替应用限制条件数、截止或理由长度，真实 Node 重启保留逐字理由和每个条件", async () => {
+  const f = await fixture();
+  try {
+    const on = Array.from({ length: 13 }, (_, i) => ({
+      kind: "external" as const, check: { checker: { id: "job", version: "1" }, params: { id: String(i) } },
+    }));
+    const deadlineMs = (await f.runtime.readClock()).wallTimeMs + 45 * 86400_000;
+    const reason = "  说明\n" + "全文不截断".repeat(900) + "\n  ";
+    const { wait } = await f.runtime.waits.arm({ session: f.session.ref, reason, arrangement: f.arrangement("job-1", { on, deadlineMs }) });
+    expect(wait).toMatchObject({ state: "waiting", reason, deadlineMs, on });
+    await f.reopen();
+    expect(f.runtime.waits.get(wait.ref.id)).toMatchObject({ state: "waiting", reason, deadlineMs, on });
+    f.state.result = { status: "satisfied" };
+    await until(() => f.step().state === "succeeded", "the step did not finish");
+    expect(f.runtime.waits.get(wait.ref.id)?.observations.map(item => item.status)).toEqual(on.map(() => "satisfied"));
+  } finally { await f.close(); }
+}, 15000);
 
 it("AWE-01: a wait without a deadline survives a Node Host restart and ends its step when the job is done", async () => {
   const f = await fixture();
@@ -68,7 +89,7 @@ it("AWE-01: a wait without a deadline survives a Node Host restart and ends its 
 
     await f.reopen();
     // Check well beyond the usual seven-day limit while the job is still pending.
-    await f.runtime.waits.check(wait.createdAtMs + 30 * 24 * 60 * 60 * 1000);
+    await waitOwner(f.runtime).check(wait.createdAtMs + 30 * 24 * 60 * 60 * 1000);
     expect(f.runtime.waits.get(wait.ref.id)).toMatchObject({ state: "waiting", afterwards: "end-step", checks: { generation: 2 } });
     expect(f.runtime.waits.get(wait.ref.id)).not.toHaveProperty("deadlineMs");
     expect(f.step().wait?.ref).toEqual(wait.ref);
@@ -102,8 +123,8 @@ it("AWE-03: cancelling leaves the step as it was and free to wait again; going o
   const f = await fixture();
   try {
     const first = await f.arm();
-    await expect(f.runtime.waits.continueEarly(first.wait.ref.id, Date.now())).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
-    await f.runtime.waits.cancel(first.wait.ref.id, Date.now(), "换一个作业");
+    await expect(f.runtime.waits.continueEarly(first.wait.ref.id)).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    await f.runtime.waits.cancel(first.wait.ref.id, "换一个作业");
     expect([f.runtime.waits.get(first.wait.ref.id)?.state, f.step().state, f.step().wait, f.step().continuation]).toEqual(["cancelled", "running", undefined, undefined]);
     const second = await f.arm();
     f.state.result = { status: "satisfied" };
@@ -116,14 +137,14 @@ it.each(["cancel", "shutdown"] as const)("a Run stopped by %s ends its own wait 
   const f = await fixture();
   try {
     const credential = await f.runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
-    const run = await f.session.startRun({
+    const run = await sessionCommands(f.session).startRun({
       protocol: "openai-compatible", endpoint: "http://127.0.0.1:1/chat", model: "fixture", credentialRef: credential.ref,
       messages: [{ role: "user", text: "wait" }],
     }, ({ onCancelRequest }) => new Promise<void>(resolve => onCancelRequest(resolve)));
     const independent = await f.arm("job-2");
     const { wait } = await f.runtime.waits.arm({
       session: f.session.ref, run: run.ref, by: "app", reason: "follow up on this Run's job", arrangement: f.arrangement(),
-    }, Date.now());
+    });
     if (how === "cancel") {
       await run.cancel();
       await until(() => f.runtime.waits.get(wait.ref.id)?.state === "cancelled" && !f.step().wait, "the stopped Run kept its wait");

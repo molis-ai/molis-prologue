@@ -18,11 +18,10 @@ import {
   checkLocalStructure,
   assertModelEndpoint,
   decidePromptCache,
-  estimateTokens,
+  dispatchedUsage,
   mergeUsageSnapshot,
   prepareWire,
   systemZoneOf,
-  unknownUsage,
   type ResourceBinding,
   type SelectAdapter,
   type ToolCall,
@@ -35,11 +34,11 @@ import { DEFAULT_MODEL_TIMEOUT_MS } from "../../model/core/index.js";
 import type { RunProgressBlock } from "./run-journal.js";
 
 /**
- * 流式文字：**先推后存**——已推未存的是正在写的那一块，加它之后攒下的流式文字（不加背压）。其余事件都是边界事件
+ * 流式文字和工具生成进度：**先推后存**——已推未存的是正在写的那一块，加它之后攒下的流式文字（不加背压）。其余事件都是边界事件
  * ——App 可能据它行动或记账——存下才推。
  */
-export function isStreamedEvent(event: ModelEvent): event is Extract<ModelEvent, { type: "text-delta" | "reasoning-delta" }> {
-  return event.type === "text-delta" || event.type === "reasoning-delta";
+export function isStreamedEvent(event: ModelEvent): event is Extract<ModelEvent, { type: "text-delta" | "reasoning-delta" | "tool-generation" }> {
+  return event.type === "text-delta" || event.type === "reasoning-delta" || event.type === "tool-generation";
 }
 
 /**
@@ -114,6 +113,9 @@ export function assertRunStartable(input: {
 }): ReturnType<SelectAdapter> {
   const adapter = input.selectAdapter(input.start.protocol);
   assertParamsSupported(adapter, input.start.params ?? {});
+  if (!input.drive && input.start.params?.toolChoice === "required" && !input.start.tools?.length) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A required tool call needs a declared tool.");
+  }
   if (input.start.tools !== undefined) {
     if (input.drive !== undefined) {
       throw createPrologueError(
@@ -149,9 +151,10 @@ export function assertRunAcceptance(check?: () => void): void {
  * 报告当前的出网句柄好让取消能传下去。**拿不到 Run 的内部状态。**
  */
 export type RunDriver = (input: {
+  readonly eventCount: () => number;
   readonly emit: (event: ModelEvent) => void;
   /** 等待已有过程保存并发布，让边界上的干预先于下一步执行。 */
-  readonly flushProgress: () => Promise<void>;
+  readonly flushProgress: (through?: "current") => Promise<void>;
   readonly isCancelled: () => boolean;
   readonly setHandleId: (id: string | undefined) => void;
   /**
@@ -186,6 +189,9 @@ export interface Run {
 
 interface RunStartInput {
   /** **只要出网那四个方法加读钟。** 见 `ModelNetworkPort` / `ClockPort`。 */
+  /** Bound only on a private one-shot Session, never supplied through startRun. */
+  summary?: { readonly transcript: readonly import("../../model/core/index.js").WireMessage[]; readonly listedTools: readonly string[]; readonly parentThrough: number };
+  readonly beforeSingleDispatch?: () => Promise<void | (() => void)>;
   host: ModelNetworkPort & ClockPort;
   start: StartRunInput;
   runRef: ExactRef<"run">;
@@ -199,6 +205,7 @@ interface RunStartInput {
     runId: string,
     events: readonly ModelEvent[],
     state: TerminalRunState,
+    unconfirmed?: PrologueError,
   ) => void | Promise<void>;
   /**
    * Session 存下一块过程（账上 `[from, from + events.length)`）。边界事件存下才发布；流式文字先发布，晚于它存下。
@@ -260,6 +267,31 @@ function terminalCommitFailureEvent(): ModelEvent {
   };
 }
 
+/** The ledger and every observer may share a read-only event, never a mutable producer frame. */
+export function eventSnapshot(event: Extract<ModelEvent, { type: "command-progress" }>): Extract<ModelEvent, { type: "command-progress" }>;
+export function eventSnapshot(event: ModelEvent): ModelEvent;
+export function eventSnapshot(event: ModelEvent): ModelEvent {
+  if (event.type === "failed" || event.type === "compaction-failed") {
+    const failure = event.error;
+    const error = createPrologueError(failure.code, failure.safeMessage, failure);
+    if (failure.subject) Object.defineProperty(error, "subject", {
+      value: Object.freeze({ ...failure.subject }), enumerable: true,
+    });
+    return Object.freeze({ ...event, error: Object.freeze(error) });
+  }
+  // Most streaming events contain only strings and numbers. Never serialize the entire history per delta.
+  if (!Object.values(event).some(value => value !== null && typeof value === "object")) return Object.freeze({ ...event });
+  const result = structuredClone(event);
+  const pending: object[] = [result];
+  while (pending.length) {
+    const item = pending.pop()!;
+    if (Object.isFrozen(item)) continue;
+    Object.freeze(item);
+    for (const value of Object.values(item)) if (value && typeof value === "object") pending.push(value);
+  }
+  return result;
+}
+
 function replayPublishedUnderPrivacy(
   buffer: readonly ModelEvent[],
   getPublished: () => number,
@@ -309,9 +341,7 @@ export function startRun(input: RunStartInput): Run {
    * `assistant` 的那些是调用方带过来的上一轮，已经在上一本账里了
    * ——再记一遍就成了两份。
    */
-  const buffer: ModelEvent[] = input.opening === undefined
-    ? openingEvents(input.start.messages, input.startedAtMs)
-    : [...input.opening];
+  const buffer: ModelEvent[] = (input.opening ?? openingEvents(input.start.messages, input.startedAtMs)).map(eventSnapshot);
   /**
    * 已经对外发布的前缀，**按账序**：事件在账里的下标就是它的序号，进缓冲那一刻定下，现场流和回放逐条相同。
    * 开场 prompt 一开始就能给订阅者；流式文字进账当拍就推；边界事件要等它所在那一块提交成功，
@@ -336,6 +366,8 @@ export function startRun(input: RunStartInput): Run {
   let savedPrefix = buffer.length;
   /** 已推、还没交去存的流式文字有多少字。 */
   let pendingStreamChars = 0;
+  // Control receipts acknowledge their own prefix. An unrelated later block may be slow or fail.
+  const acknowledgements = new Set<{ through: number; resolve: () => void; reject: (error: PrologueError) => void }>();
   let progressFailure: PrologueError | undefined;
   let sealed = false;
   const sealListeners = new Set<() => void>();
@@ -350,15 +382,22 @@ export function startRun(input: RunStartInput): Run {
     };
   };
 
+  // A single replaceable output sample waits behind any unsaved boundary. It is never
+  // appended to the replay buffer, collected in a journal chunk or sent to late subscribers.
+  let liveOutput: Extract<ModelEvent, { type: "command-progress" }> | undefined;
   const reveal = (): void => {
     if (revealing) {
       return;
     }
     revealing = true;
     try {
-      while (published < revealable) {
-        const event = buffer[published];
-        published += 1;
+      while (published < revealable || (liveOutput && published === buffer.length)) {
+        const inLedger = published < revealable;
+        const event = inLedger ? buffer[published++] : liveOutput;
+        if (!inLedger) {
+          liveOutput = undefined;
+          if (cancelRequested || sealed) continue;
+        }
         if (event === undefined) {
           continue;
         }
@@ -412,8 +451,11 @@ export function startRun(input: RunStartInput): Run {
           pendingStreamChars = 0;
           try {
             await input.onProgress!(input.runRef.id, { from, events: buffer.slice(from, end), prefix: () => buffer.slice(0, end) });
-          } catch {
-            progressFailure = createPrologueError("SESSION_LEDGER_COMMIT_FAILED", "Run progress could not be saved during execution. Execution was stopped; only committed history is durable.");
+          } catch (error) {
+            progressFailure = isPrologueError(error) && error.code === "STORAGE_RECONCILE_REQUIRED" ? error
+              : createPrologueError("SESSION_LEDGER_COMMIT_FAILED", "Run progress could not be saved during execution. Execution was stopped; only committed history is durable.");
+            for (const pending of acknowledgements) pending.reject(progressFailure);
+            acknowledgements.clear();
             cancelRequested = true;
             for (const listener of [...cancelListeners]) listener();
             if (handleId !== undefined) void input.host.cancelModelNetwork({ id: handleId }).catch(() => undefined);
@@ -421,6 +463,12 @@ export function startRun(input: RunStartInput): Run {
             throw progressFailure;
           }
           savedPrefix = end;
+          for (const pending of acknowledgements) {
+            if (pending.through <= end) {
+              pending.resolve();
+              acknowledgements.delete(pending);
+            }
+          }
           revealable = Math.max(revealable, end);
           advanceStreamed();
           reveal();
@@ -434,6 +482,15 @@ export function startRun(input: RunStartInput): Run {
     if (sealed || isTerminalRunState(state)) {
       return;
     }
+    if (event.type === "command-progress" && event.phase === "running" && (event.bytes ?? 0) > 0) {
+      if (!cancelRequested) {
+        liveOutput = eventSnapshot(event);
+        reveal();
+      }
+      return;
+    }
+    liveOutput = undefined;
+    if (event.type === "tool-generation" && handleId !== undefined) event = { ...event, modelCallId: handleId };
     let terminal = false;
     if (isTerminalEventType(event.type)) {
       state = event.type;
@@ -441,7 +498,7 @@ export function startRun(input: RunStartInput): Run {
     } else if (state === "prepared") {
       state = "running";
     }
-    buffer.push(event);
+    buffer.push(eventSnapshot(event));
     if (terminal) {
       // 事件账是规范事实。回放读的是它，不是再打一次模型。
       // **账不过隐私筛**：隐私开关管的是谁看得见，不是发生过没有。
@@ -451,19 +508,22 @@ export function startRun(input: RunStartInput): Run {
       terminalPublished = (async () => {
         await progressTail.catch(() => undefined);
         if (progressFailure !== undefined) {
-          discardUncommittedInjections(buffer, savedPrefix);
+          discardUncommittedInputs(buffer, savedPrefix);
           // A fast driver may finish while a progress write is still pending.
           // Its provisional completion cannot turn a failed save into success.
           state = "failed";
-          buffer[buffer.length - 1] = { type: "failed", error: progressFailure };
+          buffer[buffer.length - 1] = eventSnapshot({ type: "failed", error: progressFailure });
           await work.catch(() => undefined);
         }
         try {
-          await input.onTerminal(input.runRef.id, [...buffer], state as TerminalRunState);
+          await input.onTerminal(input.runRef.id, [...buffer], state as TerminalRunState,
+            progressFailure?.code === "STORAGE_RECONCILE_REQUIRED" ? progressFailure : undefined);
         } catch (error) {
           if (!sealed && !(isPrologueError(error) && error.code === "SESSION_NOT_ACTIVE")) {
             state = "failed";
-            buffer[buffer.length - 1] = terminalCommitFailureEvent();
+            if (progressFailure?.code !== "STORAGE_RECONCILE_REQUIRED") {
+              buffer[buffer.length - 1] = eventSnapshot(terminalCommitFailureEvent());
+            }
             revealable = buffer.length;
             reveal();
           }
@@ -486,7 +546,7 @@ export function startRun(input: RunStartInput): Run {
       // 当拍就推，不等盘；攒够一块才交去存，下一条边界事件会把它们一起带走。
       advanceStreamed();
       reveal();
-      pendingStreamChars += event.text.length;
+      pendingStreamChars += event.type === "tool-generation" ? JSON.stringify(event).length : event.text.length;
       if (pendingStreamChars >= STREAMED_BLOCK_CHARS || input.onProgress === undefined) queueProgress();
       return;
     }
@@ -501,9 +561,16 @@ export function startRun(input: RunStartInput): Run {
         await input.drive({
           runRef: input.runRef,
           emit,
-          flushProgress: async () => {
+          eventCount: () => buffer.length,
+          flushProgress: async (through) => {
             // 攒着的流式文字也一起存下：边界上的干预要落在已存的账上。
-            if (savedPrefix < ledgerEnd()) queueProgress();
+            if (progressFailure !== undefined) throw progressFailure;
+            const end = ledgerEnd();
+            if (savedPrefix < end) queueProgress();
+            if (through === "current" && input.onProgress !== undefined && savedPrefix < end) {
+              if (!progressWriting) throw createPrologueError("RUN_NOT_RUNNING", "The run ended before the input could be saved.");
+              return new Promise<void>((resolve, reject) => acknowledgements.add({ through: end, resolve, reject }));
+            }
             // Publication callbacks may append another control event.
             while (progressWriting) await progressTail;
             if (progressFailure !== undefined) throw progressFailure;
@@ -584,8 +651,9 @@ export function startRun(input: RunStartInput): Run {
           messages: input.start.messages,
           params: input.start.params ?? {},
           ...(input.start.tools === undefined ? {} : { tools: input.start.tools }),
+          ...(input.summary && { transcript: input.summary.transcript, listedTools: input.summary.listedTools }),
           attachments: bound.wire,
-          cache: { useCache: cache.useCache },
+          cache: { useCache: cache.useCache, ...(input.summary && { parentThrough: input.summary.parentThrough }) },
         },
         parserEmit,
       );
@@ -597,14 +665,13 @@ export function startRun(input: RunStartInput): Run {
     let handle: ModelNetworkHandle | undefined;
     let frameBytes = 0;
     let recorded = false;
+    let authorized = false;
+    const dispatched = async (call: ModelNetworkHandle) =>
+      frameBytes > 0 || ((await input.host.inspectModelNetwork(call).catch(() => undefined))?.dispatched ?? authorized);
     const recordUsage = async (): Promise<void> => {
       if (handle === undefined || recorded) return;
       recorded = true;
-      const receipt = reportedUsage ?? {
-        ...unknownUsage(),
-        input: estimateTokens(wired.body.byteLength),
-        output: estimateTokens(frameBytes),
-      };
+      let receipt = dispatchedUsage(reportedUsage, wired.body.byteLength, frameBytes);
       let wallTimeMs: number | undefined;
       try {
         wallTimeMs = (await input.host.readClock()).wallTimeMs;
@@ -612,7 +679,7 @@ export function startRun(input: RunStartInput): Run {
         wallTimeMs = undefined;
       }
       try {
-        input.usage.record(receipt, wallTimeMs);
+        receipt = input.usage.record(receipt, wallTimeMs, input.start);
       } catch {
         // 用量记账失败不得吞掉或阻断 Run 终态发射，但也不谎报 usage-recorded。
         return;
@@ -640,6 +707,22 @@ export function startRun(input: RunStartInput): Run {
       state = "running";
       const outcome = await input.host.executeModelNetwork({
         handle,
+        beforeDispatch: async () => {
+          const check = input.beforeSingleDispatch && await input.beforeSingleDispatch();
+          if (check !== undefined && typeof check !== "function") {
+            throw createPrologueError("RUNTIME_OPTIONS_INVALID", "The final dispatch check must be a function.");
+          }
+          return () => {
+            if (cancelRequested || sealed) throw createPrologueError("CANCELLED", "The model call is no longer active.");
+            const result: unknown = check?.();
+            if (result && typeof result === "object" && "then" in result) {
+              void Promise.resolve(result).catch(() => undefined);
+              throw createPrologueError("RUNTIME_OPTIONS_INVALID", "The final dispatch check must be synchronous.");
+            }
+            input.usage.assertCanDispatch();
+            authorized = true;
+          };
+        },
         onFrame: (chunk) => {
           frameBytes += chunk.length;
           wired.parser.push(chunk);
@@ -647,15 +730,12 @@ export function startRun(input: RunStartInput): Run {
       });
       wired.parser.finish(outcome);
       // 取消可能发生在真正派出前；Host 是派出事实的主人。
-      const dispatched = outcome === "completed" || frameBytes > 0
-        || (await input.host.inspectModelNetwork(handle).catch(() => undefined))?.dispatched === true;
-      if (dispatched) {
+      if (outcome === "completed" || await dispatched(handle)) {
         await recordUsage();
       }
     } catch (error) {
       if (handle !== undefined && !recorded) {
-        const inspected = await input.host.inspectModelNetwork(handle).catch(() => undefined);
-        if (frameBytes > 0 || inspected?.dispatched === true) await recordUsage();
+        if (await dispatched(handle)) await recordUsage();
       }
       if (terminalEvent === undefined) {
         if (cancelRequested) wired.parser.finish("cancelled");
@@ -669,7 +749,7 @@ export function startRun(input: RunStartInput): Run {
       }
       // 声明过的工具：调用已经进账，这里只核，不改不丢；对不上就是这次失败。
       if (terminalEvent?.type === "completed" && input.start.tools !== undefined) {
-        try { checkDeclaredToolCalls(toolCalls, input.start.tools); }
+        try { checkDeclaredToolCalls(toolCalls, input.start.tools, input.start.params?.toolChoice === "required"); }
         catch (error) { terminalEvent = { type: "failed", error: errorFromUnknown(error) }; }
       }
       if (terminalEvent !== undefined) {
@@ -726,25 +806,28 @@ export function startRun(input: RunStartInput): Run {
       await terminalPublished?.catch(() => undefined);
     },
   };
-  return run;
+  return Object.freeze(run);
 }
 
-/** A failed atomic inbox consumption remains queued; it must not also appear in terminal history. */
-function discardUncommittedInjections(events: ModelEvent[], savedPrefix: number): void {
+/** A failed injection stays in its inbox. A rejected steer or withdrawal must not take effect at settlement. */
+function discardUncommittedInputs(events: ModelEvent[], savedPrefix: number): void {
   for (let i = events.length - 1; i >= savedPrefix; i--) {
     const event = events[i];
-    if (event?.type === "prompt" && event.injection !== undefined) events.splice(i, 1);
+    if (event?.type === "steer-withdrawn" ||
+        (event?.type === "prompt" && (event.injection !== undefined || (event.steerId !== undefined && !event.carried)))) {
+      events.splice(i, 1);
+    }
   }
 }
 
 
 function mapNetworkError(error: unknown): PrologueError {
   const mapped = errorFromUnknown(error);
-  if (mapped.code === "CANCELLED") {
+  if (mapped.code === "CANCELLED" || mapped.code === "MODEL_BUDGET_EXCEEDED" || mapped.code === "AGENT_BUDGET_EXCEEDED") {
     return mapped;
   }
   // App 在派出前拒绝（`EFFECT_NOT_AUTHORIZED`）：什么都没发出去，不是网络问题。
-  if (mapped.code === "MODEL_HTTP_ERROR" || mapped.code === "MODEL_NETWORK_FAILED" || mapped.code === "EFFECT_NOT_AUTHORIZED") {
+  if (mapped.code === "MODEL_HTTP_ERROR" || mapped.code === "MODEL_NETWORK_FAILED" || mapped.code === "EFFECT_NOT_AUTHORIZED" || mapped.code === "SOURCE_REVISION_REVOKED") {
     return mapped;
   }
   return createPrologueError("MODEL_NETWORK_FAILED", mapped.safeMessage);

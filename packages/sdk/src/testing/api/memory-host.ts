@@ -1,3 +1,4 @@
+import { WorkspaceTextDecoder } from "../../host/core/index.js";
 import {
   mintRef,
   takeSecretBytes,
@@ -37,7 +38,6 @@ import type {
   PrologueHost,
   WorkspaceEntry,
   WorkspaceGrant,
-  WorkspaceMatch,
 } from "../../host/core/index.js";
 
 /**
@@ -766,29 +766,8 @@ export function createMemoryHost(
           entries.set(path, { path, kind });
         }
       }
+      if (prefix !== "." && !entries.size) throw createPrologueError("ROOT_NOT_FOUND", "Directory was not found.");
       return { entries: [...entries.values()] };
-    },
-    async searchFiles(input) {
-      assertRoot(input.rootRef);
-      if (input.query.length < 1) {
-        throw createPrologueError("RUNTIME_OPTIONS_INVALID", "query is required.");
-      }
-      const prefix = normalizeRelativePath(input.path, "read");
-      const matches: WorkspaceMatch[] = [];
-      for (const [filePath, text] of Object.entries(files)) {
-        if (prefix !== "." && filePath !== prefix && !filePath.startsWith(`${prefix}/`)) {
-          continue;
-        }
-        const lines = text.split("\n");
-        for (let index = 0; index < lines.length; index += 1) {
-          const line = lines[index] ?? "";
-          if (!line.includes(input.query)) {
-            continue;
-          }
-          matches.push({ path: filePath, line: index + 1, text: line });
-        }
-      }
-      return { matches };
     },
     async startBackgroundCommand(request) {
       // 这个 Host 的命令**同步跑完**：后台和前台的差别在这里看不出来，
@@ -1236,7 +1215,10 @@ export function createMemoryHost(
        * 后的字节做 SHA-256 正是这个 Host 该给的那条事实。给一个占位串会
        * 让依赖「内容变没变」的测试全都变成假绿。
        */
-      return { path, text, digest: await sha256Hex(new TextEncoder().encode(text)) };
+      const bytes = new TextEncoder().encode(text);
+      const decoder = new WorkspaceTextDecoder(bytes.length, input);
+      decoder.push(bytes);
+      return { path, digest: await sha256Hex(bytes), ...decoder.finish() };
     },
     async readBytes(input) {
       assertRoot(input.rootRef);
@@ -1296,9 +1278,6 @@ function nextFrames(script: MemoryHostScript, turn: number): readonly MemoryHost
 function childOf(prefix: string, filePath: string): string | undefined {
   if (prefix === ".") {
     return filePath;
-  }
-  if (filePath === prefix) {
-    return filePath.slice(filePath.lastIndexOf("/") + 1);
   }
   if (filePath.startsWith(`${prefix}/`)) {
     return filePath.slice(prefix.length + 1);

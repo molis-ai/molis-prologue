@@ -1,3 +1,4 @@
+import type { ProjectedSnapshotPart, SnapshotPart } from "./compaction.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 
 /**
@@ -14,13 +15,49 @@ export type ConversationHistorySource =
   | "assistant"
   | "tool-result"
   | "context-data"
+  | "cross-session"
   | "runtime";
 
 export interface ConversationHistoryMessage {
   readonly role: "user" | "assistant";
   readonly text: string;
   readonly origin: string;
+  /** Projection only. Record boundaries come from events, never rendered text. */
+  readonly toolRound?: string;
+  readonly toolCall?: true;
+  readonly observationIds?: readonly string[];
+  readonly preserve?: boolean;
   readonly source?: ConversationHistorySource;
+}
+
+/** Session-only facts, never supplied by a context-pack implementation. */
+export interface TrackedHistoryMessage extends ConversationHistoryMessage {
+  readonly snapshot?: SnapshotPart;
+  readonly cursor?: { readonly runId: string; readonly through: number | "end" };
+}
+
+/** A pack may transform its own view. Only an unchanged sequence still describes the recorded coverage. */
+export function historyForPack(history: readonly TrackedHistoryMessage[]): readonly ConversationHistoryMessage[] {
+  return Object.freeze(history.map(({ snapshot: _part, cursor: _position, ...message }) => Object.freeze({
+    ...message,
+    ...(message.observationIds && { observationIds: Object.freeze([...message.observationIds]) }),
+  })));
+}
+
+export function keepsHistory(
+  expected: readonly ConversationHistoryMessage[], actual: readonly ConversationHistoryMessage[],
+): boolean {
+  if (expected.length !== actual.length) return false;
+  return expected.every((one, index) => {
+    const next = actual[index];
+    if (one === next) return true;
+    if (!next || one.role !== next.role || one.text !== next.text || one.origin !== next.origin ||
+        one.preserve !== next.preserve || one.source !== next.source ||
+        one.toolRound !== next.toolRound || one.toolCall !== next.toolCall) return false;
+    return one.observationIds === next.observationIds ||
+      (one.observationIds?.length === next.observationIds?.length &&
+        one.observationIds?.every((id, i) => next.observationIds?.[i] === id) === true);
+  });
 }
 
 const HISTORY_ROLES: readonly ConversationHistoryMessage["role"][] = ["user", "assistant"];
@@ -30,6 +67,7 @@ const HISTORY_SOURCES: readonly ConversationHistorySource[] = [
   "assistant",
   "tool-result",
   "context-data",
+  "cross-session",
   "runtime",
 ];
 
@@ -65,6 +103,11 @@ type HistoryFact =
       readonly input: Readonly<Record<string, unknown>>;
     }
   | {
+      readonly outcome?: "returned" | "failed";
+      readonly errorCode?: string;
+      readonly observationIds?: readonly string[];
+      readonly skillBound?: true;
+      readonly rereadable?: true;
       readonly kind: "tool-result";
       readonly name: string;
       readonly callId: string;
@@ -115,16 +158,46 @@ function answeredCallIds(entries: readonly HistoryFact[]): ReadonlySet<string> {
 }
 
 /** 装配层交来的一轮，压成进包的历史条目。旧聚合字段不入模。 */
+export const DISCOVERY_OBSERVATION = "Use the current tool declarations for available matches and their exact parameters.";
+
 export function historyFromTurns(turns: readonly HistoryTurn[]): readonly ConversationHistoryMessage[] {
-  const out: ConversationHistoryMessage[] = [];
+  return historyWithCheckpoint(turns);
+}
+
+export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: {
+  readonly snapshot?: { readonly parts: readonly ProjectedSnapshotPart[];
+    readonly covered: readonly { readonly runId: string; readonly through: number | "end"; readonly keepOpening?: true }[] };
+}): readonly TrackedHistoryMessage[] {
+  const covered = new Map(tracking?.snapshot?.covered.map(entry => [entry.runId, entry]));
+  const out: TrackedHistoryMessage[] = (tracking?.snapshot?.parts ?? []).map(({ part: snapshot, visible }) => ({
+    role: "user", text: visible,
+    origin: "compaction", source: "cross-session", snapshot,
+  }));
   for (const turn of turns) {
+    const start = out.length;
+    let results = 0;
     const origin = `run:${turn.runRef.id}`;
+    let batch = -1;
+    let protect = false;
+    const waiting = new Map<string, string>();
+    const scopedScripts = new Set<string>();
+    function finishRound() {
+      if (batch < 0) return;
+      const toolRound = `${origin}:${batch}`;
+      for (let i = batch; i < out.length; i += 1) {
+        out[i] = { ...out[i]!, toolRound, ...((protect || waiting.size) && { preserve: true }) };
+      }
+      waiting.clear();
+      scopedScripts.clear();
+      protect = false;
+      batch = -1;
+    }
     const answered = answeredCallIds(turn.entries);
     /** 没被读到、带进来的：它们自己那条说明已经说清了，`steer-applied` 不再另起一条。 */
     const quiet = new Set<string>();
     for (const entry of turn.entries) {
       if (entry.kind === "recovery") {
-        out.push(dataMessage(origin, "runtime", { kind: "run-recovery", text: entry.text }));
+        out.push({ ...dataMessage(origin, "runtime", { kind: "run-recovery", text: entry.text }), preserve: true });
         continue;
       }
       if (entry.kind === "user") {
@@ -141,6 +214,7 @@ export function historyFromTurns(turns: readonly HistoryTurn[]): readonly Conver
         out.push(entry.source === undefined
           ? { role: "user", text: entry.text, origin, source: "user" }
           : dataMessage(origin, "context-data", { kind: "input-note", source: entry.source, text: entry.text }));
+        if (tracking && (entry.steerId || entry.carried)) out[out.length - 1] = { ...out[out.length - 1]!, preserve: true };
         if (entry.steerId !== undefined && entry.carried !== undefined) {
           quiet.add(entry.steerId);
           out.push(dataMessage(origin, "runtime", { kind: "input-carried", steerId: entry.steerId }));
@@ -162,23 +236,43 @@ export function historyFromTurns(turns: readonly HistoryTurn[]): readonly Conver
         continue;
       }
       if (entry.kind === "tool-call") {
+        if (batch < 0) batch = out.length;
+        if (waiting.has(entry.callId)) protect = true;
+        if (entry.name === "run-script") {
+          const steps = entry.input.steps;
+          if (!Array.isArray(steps) || steps.some(step => !step || typeof step !== "object" ||
+            ["run-script", "invoke-skill", "read-skill", "find-skills", "read-resource", "grep-resource"].includes(step.call))) {
+            scopedScripts.add(entry.callId);
+          }
+        }
+        waiting.set(entry.callId, entry.name);
         out.push(
-          dataMessage(origin, "context-data", {
+          { ...dataMessage(origin, "context-data", {
             kind: "tool-call",
             name: entry.name,
             callId: entry.callId,
             input: entry.input,
-          }),
+          }), toolCall: true },
         );
         continue;
       }
+      if (batch < 0) batch = out.length;
+      // Older Session packages do not carry provenance flags. Built-in Skill
+      // results are scoped to the original Run regardless of their event version.
+      const skillBound = entry.skillBound || entry.name === "invoke-skill" || entry.name === "read-skill" || entry.name === "find-skills" ||
+        (!entry.observationIds?.length && (entry.name === "read-resource" || entry.name === "grep-resource" ||
+          (entry.name === "run-script" && (scopedScripts.has(entry.callId) || !waiting.has(entry.callId)))));
+      if (waiting.get(entry.callId) !== entry.name || entry.outcome !== "returned" || !entry.rereadable) protect = true;
+      waiting.delete(entry.callId);
       out.push(
         dataMessage(origin, "tool-result", {
           kind: "tool-result",
           name: entry.name,
           callId: entry.callId,
-          text: entry.text,
-          ...(entry.resourceRef === undefined
+          ...(entry.outcome === "failed" && { outcome: entry.outcome, errorCode: entry.errorCode }),
+          text: skillBound ? "[Previous skill use. Consult this run's authorized catalog for the current method.]"
+            : entry.name === "find-tools" ? DISCOVERY_OBSERVATION : entry.text,
+          ...(skillBound || entry.name === "find-tools" || entry.resourceRef === undefined
             ? {}
             : {
                 resourceRef: {
@@ -189,20 +283,31 @@ export function historyFromTurns(turns: readonly HistoryTurn[]): readonly Conver
               }),
         }),
       );
+      const dependencies = [...entry.observationIds ?? [], ...(entry.resourceRef && entry.rereadable ? [entry.resourceRef.id] : [])];
+      if (!skillBound && dependencies.length) {
+        out[out.length - 1] = { ...out[out.length - 1]!, observationIds: dependencies };
+      }
+      results++;
+      if (!waiting.size) {
+        finishRound();
+        if (tracking) out[out.length - 1] = { ...out[out.length - 1]!, cursor: { runId: turn.runRef.id, through: results } };
+      }
     }
+    finishRound();
     for (const entry of turn.entries) {
       if (entry.kind !== "tool-call" || answered.has(entry.callId)) {
         continue;
       }
-      out.push(
-        dataMessage(origin, "tool-result", {
+      out.push({
+        ...dataMessage(origin, "tool-result", {
           kind: "tool-result",
           name: entry.name,
           callId: entry.callId,
           recorded: false,
           text: NO_RECORDED_TOOL_RESULT,
         }),
-      );
+        preserve: true,
+      });
     }
     out.push(
       dataMessage(origin, "runtime", {
@@ -211,6 +316,25 @@ export function historyFromTurns(turns: readonly HistoryTurn[]): readonly Conver
         ...(turn.state === "failed" && turn.errorCode !== undefined ? { code: turn.errorCode } : {}),
       }),
     );
+    if (!tracking) continue;
+    const runId = turn.runRef.id;
+    const end = out.length - 1;
+    out[end] = { ...out[end]!, cursor: { runId, through: "end" }, ...(turn.state !== "completed" && { preserve: true }) };
+    const through = covered.get(runId)?.through;
+    let boundary = through === "end" ? end : -1;
+    for (let i = start; i <= end; i++) {
+      const item = out[i]!;
+      if (typeof through === "number" && item.cursor?.through === through) boundary = i;
+      // Keep live task anchors in a partially summarized Run. Older completed
+      // turns still participate in the normal history compaction policy.
+      if (!item.toolRound && i !== end && (item.source === "runtime" ||
+          (covered.get(runId)?.keepOpening && item.source !== "assistant"))) out[i] = { ...item, preserve: true };
+    }
+    if (boundary >= start) {
+      let at = start;
+      for (let i = start; i <= end; i++) if (i > boundary || out[i]!.preserve) out[at++] = out[i]!;
+      out.length = at;
+    }
   }
   return Object.freeze(out);
 }
@@ -225,14 +349,20 @@ export function historyToOpening(history: readonly ConversationHistoryMessage[])
   readonly role: "user" | "assistant";
   readonly text: string;
   readonly source: ConversationHistorySource;
-  readonly preserve: false;
+  readonly preserve: boolean;
+  readonly toolRound?: string;
+  readonly toolCall?: true;
+  readonly observationIds?: readonly string[];
   readonly origin: string;
 }[] {
   return history.map((message) => ({
     role: message.role,
     text: message.text,
     source: message.source ?? (message.role === "user" ? "user" : "assistant"),
-    preserve: false,
+    preserve: message.preserve === true,
+    ...(message.observationIds && { observationIds: message.observationIds }),
+    ...(message.toolCall && { toolCall: true as const }),
+    ...(message.toolRound && { toolRound: message.toolRound }),
     origin: message.origin,
   }));
 }

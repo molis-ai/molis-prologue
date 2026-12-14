@@ -1,6 +1,6 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
 import {
-  createRuntime,
   freezeRules,
   pathSegments,
   resolveApprovalPolicy,
@@ -79,7 +79,7 @@ describe("名单与 neverPrompt", () => {
   });
 
   it("neverPrompt 可以配在可写沙箱上：两根轴互不牵制", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       posture: { sandbox: "workspace-write" },
@@ -109,7 +109,7 @@ describe("名单与 neverPrompt", () => {
 
 describe("审批配置接在 createRuntime 上", () => {
   it("走的是真的装配根：档位和名单在 Runtime 那条链上生效", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       preset: "local-agent",
@@ -118,7 +118,7 @@ describe("审批配置接在 createRuntime 上", () => {
       approvalPolicy: { tier: "auto", deny: [{ what: "command", executable: "ls" }] },
     });
     const evaluate = (subject: PolicySubject) =>
-      runtime.effects.evaluate({ kind: "exec", subject, summary: "cmd", inputFingerprint: `fp-${JSON.stringify(subject)}` });
+      effectOwner(runtime).evaluate({ kind: "exec", subject, summary: "cmd", inputFingerprint: `fp-${JSON.stringify(subject)}` });
     expect(evaluate(command("echo")).outcome).toBe("allow");
     expect(evaluate(command("ls")).outcome).toBe("deny");
     expect(runtime.approval).toEqual({ tier: "auto", neverPrompt: false });

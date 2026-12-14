@@ -1,6 +1,6 @@
 # 任务板重构（T1–T6）
 
-> 状态：进行中（2026-12-01 用户裁定：按这个方案做，不要特殊化，能力平台化，让整条 AI 执行链路更清楚）。每刀一个 PR，叠在前一刀合入后的 `main` 上。
+> T1–T6 均已合入，T6 见 #229（`bc1ab8622`）。以下是原方案（2026-12-01 用户裁定：按这个方案做，不要特殊化，能力平台化，让整条 AI 执行链路更清楚）。每刀一个 PR，叠在前一刀合入后的 `main` 上。
 
 ## 要解决什么
 
@@ -273,7 +273,7 @@ Work 换包要改的见 [taskboard-cell-rows](./slimming-batch-113-work-swap/tas
 
 **删掉的。** `envelope-scope.ts` 的 `shareBoard`；`wait-observations.ts` 里别的板只认自己树里持有人那一支（`validate` 不再收 `board`）；`takeUpStep` 的依赖预检与先 `add` 的那一笔；`SubagentPlacement.giveStep` 里的 `add` 重试循环与 `passSteps` 交出（交还时的 `passSteps` 留着）；`giveStep` 返回的 `generation`；`validateAddition` 不再导出（并进 `insertSteps`，`add` 与 `beginAttempt` 共用）。
 
-**没做的。** 无。T6（起步加速）与任务板重构无关，另排。
+**没做的。** 无。T6（起步加速）独立合入，见下文。
 
 **验证。** `taskboard-access.test.ts`：规则拒读、拒改、拒等、寄信够不着，零写入、零入队；跨板交办带 `from` 与会话负责人；交接跨板被拒；`assignee` 与 `session` 都给被拒；点名的会话不在、规则不许它改那张板，整组零写入（不给规则时也要会话在）；交接给规则不许改这张板的会话被拒、零入队；规则不许改、许读时 `board-wait` 照样挂得上，不许读就拒；App 的 `add` / `remove` 不问规则；规则不许改自己绑的板时 `board-open`（新的、现成的）、派子任务、`board-plan` 一律拒、零派出；规则抛错按不许算；板存储 `add` / `take` 一笔写（版本只加一、事件同版本、各种拒绝零写入、同键回原来那次）；一跑里 `board-open` 新步骤、派子任务新步骤与点名步骤，步骤和尝试落在同一个板版本。`background-waits.test.ts`：别的板上的步骤规则许就等得、不许就 `TASKBOARD_ACCESS_DENIED`。`agent-collaboration.test.ts`：App 那条路不给规则时别的板上持步骤的够得着、交接只在同一张板、一步不持的够不着。`board-tools.test.ts`：`board-open` 新步骤版本少一次写；依赖没成的说法。去掉规则判断、去掉 `from`、去掉负责人的存在与规则核对、去掉交接的规则核对都会让用例变红。
 

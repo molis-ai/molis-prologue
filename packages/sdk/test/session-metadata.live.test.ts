@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
 import { createRuntime, type ModelEvent, type PrologueError, type Runtime } from "../src/index.js";
-import { MAX_TAGS, MAX_TAG_CHARS, MAX_TITLE_CHARS } from "../src/session/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -71,6 +70,33 @@ describe("标签与隐私", () => {
     );
   });
 
+  it("跨过 2000 条不匹配的记录仍返回可见结果", async () => {
+    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    try {
+      const sessions = [];
+      for (let i = 0; i < 2001; i++) sessions.push(await runtime.sessions.create());
+      const last = sessions.reduce((a, b) => a.ref.id > b.ref.id ? a : b);
+      await last.updateMetadata({ tags: ["needle"] });
+      const page = await runtime.sessions.list({ tags: ["needle"], limit: 50 });
+      expect(page.sessions.map(one => one.ref)).toEqual([last.ref]);
+      expect(page.cursor).toBeUndefined();
+    } finally { await runtime.shutdown(); }
+  }, 30000);
+
+  it("取零条不读走下一条，也不改变游标", async () => {
+    const runtime = await node();
+    try {
+      for (let i = 0; i < 3; i++) await runtime.sessions.create();
+      const all = (await runtime.sessions.list()).sessions;
+      const first = await runtime.sessions.list({ limit: 1 });
+      const empty = await runtime.sessions.list({ cursor: first.cursor!, limit: 0 });
+      expect(empty.sessions).toEqual([]);
+      expect(empty.cursor).toBe(first.cursor);
+      const next = await runtime.sessions.list({ cursor: empty.cursor!, limit: 1 });
+      expect(next.sessions[0]?.ref).toEqual(all[1]!.ref);
+    } finally { await runtime.shutdown(); }
+  });
+
   it("**筛不到就接着往下翻**，不回一个空页加个游标", async () => {
     /*
      * 只筛当前这一页的话，一页里一条都不匹配就会回空的——调用方看到
@@ -112,18 +138,51 @@ describe("标签与隐私", () => {
     expect(held.title).toBe("留着");
   });
 
-  it("标签与标题收拢而不拒：空白丢掉、换行收成空格、太长截断、太多留前面的", async () => {
+  it("标签和标题单行化去空去重，保留超过旧限额的不同原文", async () => {
     const runtime = await node();
     const session = await runtime.sessions.create();
+    const common = "😀".repeat(128);
+    const many = Array.from({ length: 512 }, (_, i) => `t${i}`);
+    const tags = ["工作 紧急", "长".repeat(65), common + "甲", common + "乙", ...many];
+    const title = "标".repeat(201) + "末尾";
     const held = await session.updateMetadata({
-      // 带换行的标签在任何按行画的界面里都能装成两行，所以收成一行。
-      tags: [" ", "工作\n紧急", "长".repeat(MAX_TAG_CHARS + 1), "😀".repeat(MAX_TAG_CHARS + 1), ...Array.from({ length: MAX_TAGS + 1 }, (_, i) => `t${i}`)],
-      title: `第一行\r\n${"标".repeat(MAX_TITLE_CHARS + 1)}`,
+      tags: [" ", "工作\n紧急", ...tags, " t0 "], title: `第一行\r\n${title}`,
     });
-    expect(held.tags).toHaveLength(MAX_TAGS);
-    expect(held.tags.slice(0, 3)).toEqual(["工作 紧急", "长".repeat(MAX_TAG_CHARS), "😀".repeat(MAX_TAG_CHARS)]);
-    expect(held.title).toBe(`第一行 ${"标".repeat(MAX_TITLE_CHARS - 4)}`);
-    expect(Array.from(held.title!)).toHaveLength(MAX_TITLE_CHARS);
+    expect(held.tags).toEqual(tags);
+    expect(held.title).toBe(`第一行 ${title}`);
+    await runtime.shutdown();
+    const second = await node();
+    const reopened = await second.sessions.open(session.ref);
+    expect(await reopened!.metadata()).toEqual(held);
+    const found = await second.sessions.list({ tags: [common + "乙", "t511"] });
+    expect(found.sessions.map(one => one.ref)).toEqual([session.ref]);
+    expect((await second.sessions.list({ tags: [common + "丙"] })).sessions).toHaveLength(0);
+    await second.shutdown();
+  });
+
+  it("筛选跨页不会跳过已经读到但当前页装不下的会话", async () => {
+    const runtime = await node();
+    for (let i = 0; i < 6; i++) await runtime.sessions.create();
+    const all = (await runtime.sessions.list()).sessions;
+    for (const [i, row] of all.entries()) {
+      if (i !== 1) await (await runtime.sessions.open(row.ref))!.updateMetadata({ tags: ["tag"] });
+    }
+    const expected = (await runtime.sessions.list({ tags: ["tag"] })).sessions.map(row => row.ref.id);
+    expect(expected).toHaveLength(5);
+    const ids: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await runtime.sessions.list({ limit: 2, tags: ["tag"], ...(cursor && { cursor }) });
+      ids.push(...page.sessions.map(row => row.ref.id));
+      cursor = page.cursor;
+    } while (cursor);
+    expect(ids).toEqual(expected);
+    await runtime.shutdown();
+  });
+
+  it("空白标题与非法输入仍按原合同处理", async () => {
+    const runtime = await node();
+    const session = await runtime.sessions.create();
     expect((await session.updateMetadata({ title: " \n\t " })).title).toBeUndefined();
     // 落盘的和回给调用方的是同一份。
     expect(await session.metadata()).toEqual(await session.updateMetadata({}));

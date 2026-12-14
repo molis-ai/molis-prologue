@@ -144,17 +144,19 @@ export async function parkWaitingRuns(input: {
     if (children.some(one => descendants.has(one.session.id) && !["completed", "failed", "cancelled"].includes(one.state))) continue;
     if ([...input.liveRuns.entries()].some(([runId, info]) => runId !== run.ref.id && descendants.has(info.session))) continue;
     if (input.background.list({ session: origin.session, running: true }).some((one) => one.run?.id === run.ref.id)) continue;
-    const waits = (await input.effects.pendings.readByOrigin({ session: origin.session, run: run.ref.id }))
-      .filter((one) => one.state === "open" && input.effects.pendings.hasLiveWaiter(one.ref));
-    const only = waits.length === 1 ? waits[0]! : undefined;
-    if (only === undefined || (only.kind !== "text" && only.kind !== "questionnaire")) continue;
-    await seal();
-    input.runSeals.delete(run.ref.id);
-    input.parked.noteSealed(run.ref.id);
-    // The step this run holds, as it stands now: answering later checks the step is still there at this generation.
-    const held = input.boards.attemptOf(run.ref);
-    const step = held === undefined ? undefined : { board: held.board.id, node: held.node, generation: held.generation };
+    let pending: ExactRef<"pending">;
     try {
+      const waits = (await input.effects.pendings.readByOrigin({ session: origin.session, run: run.ref.id }))
+        .filter((one) => one.state === "open" && input.effects.pendings.hasLiveWaiter(one.ref));
+      const only = waits.length === 1 ? waits[0]! : undefined;
+      if (only === undefined || (only.kind !== "text" && only.kind !== "questionnaire")) continue;
+      pending = only.ref;
+      await seal();
+      input.runSeals.delete(run.ref.id);
+      input.parked.noteSealed(run.ref.id);
+      // The step this run holds, as it stands now: answering later checks the step is still there at this generation.
+      const held = input.boards.attemptOf(run.ref);
+      const step = held === undefined ? undefined : { board: held.board.id, node: held.node, generation: held.generation };
       // 已存的过程块读到断口：和事件账落不下去同一种记录（只有起止号），停放照样按读到的前缀做。
       const gap = (error: unknown) => input.ledgerFailures.push({ seq: input.ledgerFailures.length + 1, kind: "ledger-write-failed",
         detail: `run ${run.ref.id}`, ...(isPrologueError(error) ? { code: error.code } : {}) });
@@ -170,8 +172,8 @@ export async function parkWaitingRuns(input: {
     }
     input.live.delete(run);
     input.liveRuns.delete(run.ref.id);
-    input.parked.byRun.set(run.ref.id, { session: origin.session, pending: only.ref.id });
-    parked.push(only.ref);
+    input.parked.byRun.set(run.ref.id, { session: origin.session, pending: pending.id });
+    parked.push(pending);
   }
   return parked;
 }

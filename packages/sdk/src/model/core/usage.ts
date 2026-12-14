@@ -1,4 +1,5 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import type { ModelTarget } from "./types.js";
+import { createPrologueError, hasSecretLike, isWireIdentifier } from "../../kernel/core/index.js";
 
 /**
  * 一个用量数字从哪来。
@@ -15,6 +16,8 @@ export interface TokenCount {
 }
 
 export interface UsageReceipt {
+  /** Aggregate usage when reported, including calls without an input/output breakdown. */
+  readonly total?: TokenCount;
   readonly input: TokenCount;
   readonly output: TokenCount;
   /** 缓存读写。可以是 unknown——不得把未知命中当成已经省了钱。 */
@@ -34,6 +37,36 @@ export interface UsageReceipt {
   readonly promptIncludesCache?: boolean;
 }
 
+/** Currency units per million tokens. Missing tiers use the regular input rate. */
+export interface ModelPrice {
+  readonly currency: string;
+  readonly input: number;
+  readonly output: number;
+  readonly cacheRead?: number;
+  readonly cacheWrite?: number;
+}
+
+/** Resolve a tariff synchronously, without credentials, bodies, paths or query parameters. */
+export type PriceEstimator = (target: {
+  readonly protocol: ModelTarget["protocol"];
+  readonly model: string;
+  readonly origin: string;
+}) => ModelPrice | undefined;
+
+type PriceTarget = Pick<ModelTarget, "protocol" | "model" | "endpoint">;
+
+function nonNegative(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+export function validMoney(value: unknown): value is { amount: number; currency: string } {
+  if (typeof value !== "object" || value === null) return false;
+  const pair = value as { amount?: unknown; currency?: unknown };
+  return nonNegative(pair.amount) && typeof pair.currency === "string" &&
+    pair.currency.length > 0 && !/[\s\p{Cc}\\/]/u.test(pair.currency) && !hasSecretLike(pair.currency);
+}
+
+const unknownCost: UsageReceipt["cost"] = Object.freeze({ source: "unknown", amount: undefined, currency: undefined });
 export const UNKNOWN_COUNT: TokenCount = Object.freeze({ source: "unknown", tokens: undefined });
 
 /**
@@ -54,7 +87,29 @@ export function unknownUsage(): UsageReceipt {
     output: UNKNOWN_COUNT,
     cacheRead: UNKNOWN_COUNT,
     cacheWrite: UNKNOWN_COUNT,
-    cost: { source: "unknown", amount: undefined, currency: undefined },
+    cost: unknownCost,
+  };
+}
+
+/** A dispatched attempt without any returned bytes does not establish zero generated tokens. */
+export function dispatchedUsage(reported: UsageReceipt | undefined, inputBytes: number, frameBytes: number): UsageReceipt {
+  if (reported && [reported.input, reported.output, reported.cacheRead, reported.cacheWrite, reported.total].some(c => c && c.source !== "unknown")) {
+    return reported;
+  }
+  return {
+    ...(reported ?? unknownUsage()),
+    input: estimateTokens(inputBytes),
+    output: frameBytes > 0 ? estimateTokens(frameBytes) : UNKNOWN_COUNT,
+  };
+}
+
+/** Non-language providers can report an amount or a total without disclosing the split. */
+export function reportedSpend(spend: { readonly amount?: number | undefined; readonly currency?: string | undefined; readonly tokens?: number | undefined }): UsageReceipt {
+  return {
+    ...unknownUsage(),
+    ...(spend.tokens !== undefined && Number.isSafeInteger(spend.tokens) && spend.tokens >= 0
+      ? { total: { source: "reported" as const, tokens: spend.tokens } } : {}),
+    ...(validMoney(spend) ? { cost: { source: "reported" as const, amount: spend.amount, currency: spend.currency } } : {}),
   };
 }
 
@@ -65,6 +120,7 @@ export function mergeUsageSnapshot(previous: UsageReceipt | undefined, next: Usa
     after.source === "unknown" || after.tokens === undefined ? before : after;
   const promptIncludesCache = next.promptIncludesCache ?? prior.promptIncludesCache;
   return {
+    ...(prior.total || next.total ? { total: count(prior.total ?? UNKNOWN_COUNT, next.total ?? UNKNOWN_COUNT) } : {}),
     input: count(prior.input, next.input),
     output: count(prior.output, next.output),
     cacheRead: count(prior.cacheRead, next.cacheRead),
@@ -72,6 +128,90 @@ export function mergeUsageSnapshot(previous: UsageReceipt | undefined, next: Usa
     cost: next.cost.source === "unknown" || next.cost.amount === undefined ? prior.cost : next.cost,
     ...(promptIncludesCache === undefined ? {} : { promptIncludesCache }),
   };
+}
+
+/** Token ceilings count physical usage, independent of money or discounts. */
+export function usageTokens(receipt: UsageReceipt): number {
+  const counted = (count: TokenCount) => count.source === "unknown" ? 0 : count.tokens ?? 0;
+  const input = counted(receipt.input), read = counted(receipt.cacheRead);
+  // If only the cached portion was reported, it still establishes a lower bound on the prompt.
+  const known = (receipt.promptIncludesCache ? Math.max(input, read) : input + read) +
+    counted(receipt.output) + counted(receipt.cacheWrite);
+  return Math.max(known, counted(receipt.total ?? UNKNOWN_COUNT));
+}
+
+/** Exact sum of the decimal values supplied by the app/provider, rounded only on return to JS. */
+export class CostSum {
+  private units = 0n;
+  private exponent = 0;
+
+  add(amount: number, quantity = 1): void {
+    if (amount === 0 || quantity === 0) return;
+    const [coefficient, power] = amount.toExponential().split("e");
+    const digits = coefficient!.replace(".", "");
+    const exponent = Number(power) - (digits.length - 1);
+    const common = Math.min(this.exponent, exponent);
+    this.units = this.units * 10n ** BigInt(this.exponent - common) +
+      BigInt(digits) * BigInt(quantity) * 10n ** BigInt(exponent - common);
+    this.exponent = common;
+  }
+
+  amount(): number {
+    return Number(`${this.units}e${this.exponent}`);
+  }
+
+  perMillion(): number {
+    const amount = Number(`${this.units}e${this.exponent - 6}`);
+    return amount === 0 && this.units > 0n ? Number.NaN : amount;
+  }
+}
+
+function pricedCost(receipt: UsageReceipt, target?: PriceTarget, resolve?: PriceEstimator): UsageReceipt["cost"] {
+  if (receipt.cost.source !== "unknown" && validMoney(receipt.cost)) return receipt.cost;
+  if (!target || typeof resolve !== "function") return unknownCost;
+  try {
+    const price = resolve({ model: target.model, protocol: target.protocol, origin: new URL(target.endpoint).origin });
+    if (!price) return unknownCost;
+    const { currency, input, output, cacheRead, cacheWrite } = price;
+    const readPrice = cacheRead === undefined ? input : cacheRead;
+    const writePrice = cacheWrite === undefined ? input : cacheWrite;
+    if (![input, output, readPrice, writePrice].every(nonNegative)) return unknownCost;
+    const read = receipt.cacheRead.tokens;
+    const write = receipt.cacheWrite.tokens;
+    const prompt = receipt.input.tokens;
+    const answer = receipt.output.tokens;
+    // A missing tier doesn't imply a hit. Never apply a discount to unknown quantities.
+    if ((prompt === undefined && input !== 0) || (answer === undefined && output !== 0) ||
+        (read === undefined && cacheRead !== undefined && (receipt.promptIncludesCache ? readPrice !== input : readPrice !== 0)) ||
+        (write === undefined && cacheWrite !== undefined && writePrice !== 0)) return unknownCost;
+    const regular = (prompt ?? 0) - (receipt.promptIncludesCache ? read ?? 0 : 0);
+    if (regular < 0) return unknownCost;
+    const cost = new CostSum();
+    cost.add(input, regular);
+    cost.add(output, answer ?? 0);
+    cost.add(readPrice, read ?? 0);
+    cost.add(writePrice, write ?? 0);
+    const amount = cost.perMillion();
+    return validMoney({ amount, currency }) ? { source: "estimated", amount, currency } : unknownCost;
+  } catch {
+    // A price lookup must never hide an already dispatched call, including cancellation.
+    return unknownCost;
+  }
+}
+
+export function settledUsage(receipt: UsageReceipt, target?: PriceTarget, resolve?: PriceEstimator): UsageReceipt {
+  const count = ({ source, tokens }: TokenCount): TokenCount =>
+    source !== "unknown" && Number.isSafeInteger(tokens) && tokens !== undefined && tokens >= 0
+      ? Object.freeze({ source, tokens }) : UNKNOWN_COUNT;
+  const snapshot = {
+    ...(receipt.total ? { total: count(receipt.total) } : {}),
+    input: count(receipt.input), output: count(receipt.output),
+    cacheRead: count(receipt.cacheRead), cacheWrite: count(receipt.cacheWrite),
+    cost: receipt.cost,
+    ...(receipt.promptIncludesCache === undefined ? {} : { promptIncludesCache: receipt.promptIncludesCache }),
+  };
+  const { source, amount, currency } = pricedCost(snapshot, target, resolve);
+  return Object.freeze({ ...snapshot, cost: Object.freeze({ source, amount, currency }) });
 }
 
 /** 跨次预算。到达上限后**不再发出**。 */
@@ -101,7 +241,7 @@ export const MAX_USAGE_ENTRIES = 500;
 export interface UsageLedger {
   readonly budget: UsageBudget;
   /** 记一次调用的用量。 */
-  record(receipt: UsageReceipt, atMs?: number): void;
+  record(receipt: UsageReceipt, atMs?: number, target?: PriceTarget): UsageReceipt;
   /**
    * 按时间查明细。**有界**，最老的先被挤掉。
    *
@@ -117,19 +257,27 @@ export interface UsageLedger {
   assertCanDispatch(): void;
 }
 
-export function createUsageLedger(limitTokens?: number): UsageLedger {
+// A tool timeout can release its caller before the Host confirms dispatch.
+// Keep this state off the public ledger surface and separate from settled entries.
+const interrupted = new WeakMap<UsageLedger, number>();
+export function holdInterruptedUsage(ledger: UsageLedger): () => void {
+  interrupted.set(ledger, (interrupted.get(ledger) ?? 0) + 1);
+  return () => {
+    const remaining = (interrupted.get(ledger) ?? 1) - 1;
+    if (remaining > 0) interrupted.set(ledger, remaining);
+    else interrupted.delete(ledger);
+  };
+}
+
+export function createUsageLedger(limitTokens?: number, priceEstimator?: PriceEstimator): UsageLedger {
+  if (limitTokens !== undefined && (!Number.isSafeInteger(limitTokens) || limitTokens < 0)) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "model.tokenBudget must be a non-negative integer.");
+  }
   let spentTokens = 0;
   let unknownCalls = 0;
   const log: UsageEntry[] = [];
 
-  const add = (count: TokenCount): void => {
-    if (count.source === "unknown" || count.tokens === undefined) {
-      return;
-    }
-    spentTokens += count.tokens;
-  };
-
-  return {
+  const ledger: UsageLedger = {
     get budget(): UsageBudget {
       return { spentTokens, unknownCalls, limitTokens };
     },
@@ -141,30 +289,22 @@ export function createUsageLedger(limitTokens?: number): UsageLedger {
       );
     },
 
-    record(receipt, atMs): void {
-      log.push({ atMs: atMs ?? 0, receipt });
-      if (log.length > MAX_USAGE_ENTRIES) {
-        // 最老的先挤掉。**说不出「一共花了多少」比记着一份越滚越大的
-        // 明细好**——那份明细迟早把内存吃光，而它本来就不是账本。
-        log.shift();
-      }
-      const anyUnknown = [receipt.input, receipt.output].some((count) => count.source === "unknown");
-      if (anyUnknown) {
-        // **不补零。** 记下「这次不知道花了多少」，让预算说得出自己不确定。
-        unknownCalls += 1;
-      }
-      add(receipt.input);
-      add(receipt.output);
-      // 缓存读写同样消耗额度；OpenAI 线 `prompt_tokens` 已含 `cached_tokens`（`promptIncludesCache: true`），不重复累加 `cacheRead`。
-      if (receipt.promptIncludesCache !== true) {
-        add(receipt.cacheRead);
-      }
-      add(receipt.cacheWrite);
+    record(raw, atMs, target): UsageReceipt {
+      const receipt = settledUsage(raw, target, priceEstimator);
+      log.push(Object.freeze({ atMs: atMs ?? 0, receipt }));
+      if (log.length > MAX_USAGE_ENTRIES) log.shift();
+      if (receipt.total?.tokens === undefined &&
+          (receipt.input.source === "unknown" || receipt.output.source === "unknown")) unknownCalls += 1;
+      spentTokens += usageTokens(receipt);
+      return receipt;
     },
 
     assertCanDispatch(): void {
       if (limitTokens === undefined) {
         return;
+      }
+      if (interrupted.has(ledger)) {
+        throw createPrologueError("MODEL_BUDGET_EXCEEDED", "An interrupted request is still being checked against this runtime's token budget.");
       }
       if (spentTokens >= limitTokens) {
         throw createPrologueError(
@@ -178,6 +318,7 @@ export function createUsageLedger(limitTokens?: number): UsageLedger {
       }
     },
   };
+  return ledger;
 }
 
 /**
@@ -203,6 +344,48 @@ export function addCounts(a: TokenCount, b: TokenCount): TokenCount {
  * 两条协议的字段名不一样，但**形状是同一个**：输入、输出、缓存读、
  * 缓存写。认不出的字段一律不猜——**没报就是未知，不是零**。
  */
+// An aggregate can span adapters with different cache conventions. Include cache
+// reads in both prompts when their conventions differ, never in just one.
+function inclusiveInput(receipt: UsageReceipt): TokenCount {
+  return receipt.promptIncludesCache ? receipt.input : addCounts(receipt.input, receipt.cacheRead);
+}
+
+function physicalTotal(receipt: UsageReceipt): TokenCount {
+  if (receipt.total) return receipt.total;
+  if (receipt.input.source === "unknown" || receipt.output.source === "unknown") return UNKNOWN_COUNT;
+  const estimated = [receipt.input, receipt.output, receipt.cacheRead, receipt.cacheWrite].some(c => c.source === "estimated");
+  return { source: estimated ? "estimated" : "reported", tokens: usageTokens(receipt) };
+}
+
+export class UsageSum {
+  private sum?: UsageReceipt;
+  private readonly cost = new CostSum();
+
+  add(next: UsageReceipt): void {
+    const prior = this.sum;
+    if (next.cost.amount !== undefined) this.cost.add(next.cost.amount);
+    if (!prior) { this.sum = next; return; }
+    const inclusive = prior.promptIncludesCache === true || next.promptIncludesCache === true;
+    const amount = this.cost.amount();
+    const priced = prior.cost.source !== "unknown" && next.cost.source !== "unknown" &&
+      prior.cost.currency === next.cost.currency && Number.isFinite(amount);
+    this.sum = {
+      ...(prior.total || next.total ? { total: addCounts(physicalTotal(prior), physicalTotal(next)) } : {}),
+      input: inclusive ? addCounts(inclusiveInput(prior), inclusiveInput(next)) : addCounts(prior.input, next.input),
+      ...(inclusive && { promptIncludesCache: true }),
+      output: addCounts(prior.output, next.output),
+      cacheRead: addCounts(prior.cacheRead, next.cacheRead),
+      cacheWrite: addCounts(prior.cacheWrite, next.cacheWrite),
+      cost: priced ? {
+        source: prior.cost.source === "reported" && next.cost.source === "reported" ? "reported" : "estimated",
+        amount, currency: prior.cost.currency,
+      } : unknownCost,
+    };
+  }
+
+  receipt(): UsageReceipt { return this.sum ?? unknownUsage(); }
+}
+
 export function readReportedUsage(
   raw: unknown,
   options?: { readonly promptIncludesCache?: boolean },
@@ -216,7 +399,7 @@ export function readReportedUsage(
 
   // OpenAI 兼容线：`prompt_tokens` / `completion_tokens`，
   // 缓存命中在 `prompt_tokens_details.cached_tokens`。
-  const details = held["prompt_tokens_details"] as Record<string, unknown> | undefined;
+  const details = (held["prompt_tokens_details"] ?? held["input_tokens_details"]) as Record<string, unknown> | undefined;
   const openaiIn = num(held["prompt_tokens"]);
   const openaiOut = num(held["completion_tokens"]);
   // Anthropic 兼容线：`input_tokens` / `output_tokens` 加两个缓存字段。
@@ -227,7 +410,11 @@ export function readReportedUsage(
   const output = openaiOut ?? anthropicOut;
   const cacheRead = num(details?.["cached_tokens"]) ?? num(held["cache_read_input_tokens"]);
   const cacheWrite = num(held["cache_creation_input_tokens"]);
-  if (input === undefined && output === undefined && cacheRead === undefined && cacheWrite === undefined) {
+  const total = num(held["total_tokens"]);
+  const money = held["cost"];
+  const cost: UsageReceipt["cost"] = validMoney(money) && isWireIdentifier(money.currency)
+    ? { source: "reported", amount: money.amount, currency: money.currency } : unknownCost;
+  if (input === undefined && output === undefined && cacheRead === undefined && cacheWrite === undefined && total === undefined && cost.source === "unknown") {
     return undefined;
   }
   const counted = (value: number | undefined): TokenCount =>
@@ -236,14 +423,14 @@ export function readReportedUsage(
     options?.promptIncludesCache !== undefined ? options.promptIncludesCache : openaiIn !== undefined;
 
   return {
+    ...(total === undefined ? {} : { total: counted(total) }),
     input: counted(input),
     output: counted(output),
     // **没报就是未知，不是零。** 报成零等于说「这次一个缓存都没命中」，
     // 而实际上我们根本不知道。
     cacheRead: counted(cacheRead),
     cacheWrite: counted(cacheWrite),
-    // 折算不出费用就是未知——不同厂家的价目表不在这里。
-    cost: { source: "unknown", amount: undefined, currency: undefined },
+    cost,
     // Explicit adapter flag takes precedence over wire field-name fallback (`prompt_tokens`); absent means false.
     ...(promptIncludesCache ? { promptIncludesCache: true } : {}),
   };

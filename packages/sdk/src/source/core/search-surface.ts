@@ -1,7 +1,7 @@
 import { armBoundedTimeout, createPrologueError, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { PrologueHost } from "../../host/core/index.js";
-import { createModelResponses, unknownUsage, type ModelResponses, type UsageLedger } from "../../model/core/index.js";
-import { assertWebSearchLimit, assertWebSearchRequest, type SelectWebSearchAdapter, type WebSearchHit, type WebSearchRequest } from "./search.js";
+import { createModelResponses, reportedSpend, type ModelResponses, type UsageAttribution, type UsageLedger } from "../../model/core/index.js";
+import { assertWebSearchLimit, assertWebSearchRequest, type SelectWebSearchAdapter, type WebSearchHit, type WebSearchOutcome, type WebSearchRequest } from "./search.js";
 
 /** 单次网页搜索响应的物理体积护栏（`L5` 防 OOM）。 */
 const DEFAULT_MAX_SEARCH_RESPONSE_BYTES = 10 * 1024 * 1024;
@@ -117,7 +117,7 @@ export function createWebSearchSurface(
     readonly defaultTimeoutMs: number;
     readonly maxResponseBytes?: number;
   },
-): WebSearchSurface {
+) {
   const rawCap = deps.maxResponseBytes;
   const maxResponseBytes =
     rawCap !== undefined && Number.isFinite(rawCap)
@@ -136,7 +136,7 @@ export function createWebSearchSurface(
       return defaults;
     },
 
-    search(input): Promise<WebSearchReceipt> {
+    search(input, run?: UsageAttribution): Promise<WebSearchReceipt> {
       return responses.run(input.signal, async (lifecycle) => {
         deps.assertReady();
         const timeoutMs = input.timeoutMs ?? deps.defaultTimeoutMs;
@@ -153,7 +153,6 @@ export function createWebSearchSurface(
           assertWebSearchRequest(input);
           const limit = assertWebSearchLimit(input, adapter);
           // **出网前先过用量预算门**——预算已经撞顶时，网页搜索同样零出网。
-          deps.usage.assertCanDispatch();
           const { limit: _asked, ...rest } = input;
           const request: WebSearchRequest = limit === undefined ? rest : { ...rest, limit };
 
@@ -162,9 +161,9 @@ export function createWebSearchSurface(
           const endpoint = get && body.query !== undefined ? withQuery(input.endpoint, body.query) : input.endpoint;
           signal.throwIfAborted();
 
-          let raw: string;
+          let outcome: WebSearchOutcome;
           try {
-            const response = await responses.request(
+            outcome = await responses.paid(
               {
                 /*
                  * **`web`，不是 `model`。**
@@ -186,9 +185,12 @@ export function createWebSearchSurface(
                   ...(get || body.contentType === undefined ? {} : { "content-type": body.contentType }),
                 },
               },
-              signal,
+              { signal, usage: deps.usage, run },
+              response => {
+                const value = adapter.readOutcome(new TextDecoder().decode(response.bytes));
+                return { value, receipt: reportedSpend(value.spend) };
+              },
             );
-            raw = new TextDecoder().decode(response.bytes);
           } catch (error) {
             if (isPrologueError(error) && error.code === "MODEL_RESPONSE_INVALID") {
               throw createPrologueError(
@@ -199,30 +201,11 @@ export function createWebSearchSurface(
             throw error;
           }
           signal.throwIfAborted();
-          const outcome = adapter.readOutcome(raw);
-
-          /*
-           * 记一笔。**token 那几项留空，不补零**——按次计费的调用报 0 token
-           * 会让预算那本账把一次真花了钱的调用算成免费。
-           */
-          deps.usage.record({
-            ...unknownUsage(),
-            ...(outcome.spend.amount === undefined && outcome.spend.currency === undefined
-              ? {}
-              : {
-                  cost: {
-                    source: "reported" as const,
-                    amount: outcome.spend.amount,
-                    currency: outcome.spend.currency,
-                  },
-                }),
-          });
-
           return Object.freeze({ hits: outcome.hits, answer: outcome.answer });
         } finally {
           disarm();
         }
       });
     },
-  };
+  } satisfies WebSearchSurface;
 }

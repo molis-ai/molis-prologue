@@ -1,6 +1,6 @@
+import { hostRows, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
 import {
-  createRuntime,
   type ModelEvent,
   type PrologueError,
   type Run,
@@ -54,7 +54,7 @@ async function agentRuntime(
     },
     probe,
   );
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app,
     host,
     preset: "local-agent",
@@ -259,10 +259,10 @@ describe("Session.conversation 投影", () => {
     await session.conversation();
     const [runRef] = await session.terminalRuns();
     const id = `${session.ref.id}.${runRef!.id}`;
-    const record = await runtime.store.get({ kind: "runs", id });
+    const record = await hostRows(runtime).get({ kind: "runs", id });
     expect(record).toBeDefined();
-    await runtime.store.remove({ kind: "runs", id, expectedVersion: record!.version });
-    await runtime.store.purge({ kind: "runs", id });
+    await hostRows(runtime).remove({ kind: "runs", id, expectedVersion: record!.version });
+    await hostRows(runtime).purge({ kind: "runs", id });
     const reopened = await runtime.sessions.open(session.ref);
     expect(reopened).toBeDefined();
     const error = await failure(() => reopened!.conversation());
@@ -271,13 +271,13 @@ describe("Session.conversation 投影", () => {
 
   it("异应用打不开别人的 Session，读不到对话", async () => {
     const host = createMemoryHost({ script: { turns: [says("TOKEN-BETA")] } });
-    const mine = await createRuntime({
+    const mine = await openForInspection({
       app: APP,
       host,
       preset: "local-agent",
       network: { model: true },
     });
-    const theirs = await createRuntime({
+    const theirs = await openForInspection({
       app: OTHER,
       host,
       preset: "local-agent",

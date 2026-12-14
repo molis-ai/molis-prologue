@@ -1,3 +1,4 @@
+import type { WorkspaceTextFile, WorkspaceTextRequest } from "./workspace-text.js";
 import type { NetworkAddressPolicy, NetworkAllowance, NetworkChannel } from "./network-guard.js";
 import type { SandboxGrants } from "./sandbox-grants.js";
 import type { HostStorage } from "./storage-contract.js";
@@ -41,8 +42,9 @@ export interface HostHandshakeRequest {
  * major 3：命令请求带 `stdin` 与 `envWithoutUserinfo`，交互读带 `waitMs`，后台 / 交互输出是滑动窗口
  * （`droppedBytes` / `stderrDroppedBytes`）。老壳（2.x）会悄悄丢掉 `stdin`（只会拦的命令型钩子就成了什么也不做）
  * 和 `envWithoutUserinfo`（带凭据的代理地址交给 MCP 子进程），所以握手就拒。
+ * major 4：按需选择行窗与预览，显式指定整读拒绝条件。旧壳缺省 64 KiB，忽略选区和进度。
  */
-export const HOST_PROTOCOL_MAJOR = 3;
+export const HOST_PROTOCOL_MAJOR = 4;
 export const HOST_PROTOCOL_MINOR = 0;
 
 /**
@@ -316,6 +318,7 @@ export type DispatchState = "not-dispatched" | "dispatched" | "unknown";
 /** 一次性派出许可。用掉就没了，过期作废。 */
 export interface DispatchPermit {
   readonly id: string;
+  /** Opaque Host address, equal to openDispatch's input key. It is not the App's original request key. */
   readonly fingerprint: string;
   readonly expiresAtMs: number;
 }
@@ -359,12 +362,6 @@ export interface WorkspaceGrant {
 export interface WorkspaceEntry {
   readonly path: string;
   readonly kind: "file" | "dir";
-}
-
-export interface WorkspaceMatch {
-  readonly path: string;
-  readonly line: number;
-  readonly text: string;
 }
 
 /** 一次补丁提案。**基础内容要一起交**，Host 应用前拿它核对。 */
@@ -536,6 +533,8 @@ export interface RewindPreview {
     readonly current: string | undefined;
     /** 回退之后会变成的那一版的摘要。当时不存在则 `undefined`（回退＝删掉）。 */
     readonly restored: string | undefined;
+    /** Byte previews with verified originals. null means absent, never “unavailable”. */
+    readonly byteLengths?: { readonly current: number | null; readonly restored: number | null };
     /**
      * 完整两端正文。只在 `includeContents=true` 且未超限时出现。
      * 不存在时 `exists=false` 且 `text` 为空串；已存在空文件是 `exists=true`。
@@ -621,6 +620,12 @@ export interface CommandRequest {
 /** 开交互进程的请求：和命令同形，只是没有一次写完就关的 `stdin`——交互进程的 stdin 是活的。 */
 export type InteractiveRequest = Omit<CommandRequest, "stdin">;
 
+/** A bounded live snapshot. A zero count confirms the process has started. */
+export interface CommandProgress {
+  readonly bytes: number;
+  readonly tail: readonly string[];
+}
+
 export interface CommandReceipt {
   /**
    * 退出码。**这不是「测试通过」的产品结论**，只是执行事实。
@@ -686,8 +691,11 @@ export interface HostIntake {
   }): Promise<IntakeReceipt>;
   /** 整批发布。**要么全部成为正式内容，要么一个都不是。** */
   publish(input: { readonly stageIds: readonly string[] }): Promise<void>;
-  /** 丢弃暂存。取消或崩溃留下的孤儿走这里。**同样先废那一条的密钥。** */
-  discard(input: { readonly stageIds: readonly string[] }): Promise<void>;
+  /** 丢弃已签发但未消费的来源和暂存。带 sources 时只清理来源匹配的未发布暂存。重复丢弃无动作。 */
+  discard(input: {
+    readonly stageIds: readonly string[];
+    readonly sources?: readonly ExactRef<"intake-source">[];
+  }): Promise<void>;
   /**
    * 销毁已发布的内容：**先废这一条的密钥，再删文件**。
    *
@@ -698,6 +706,8 @@ export interface HostIntake {
    */
   destroy(input: {
     readonly stageIds: readonly string[];
+    /** When present, retire only the named sources, even if an id has been reused. */
+    readonly sources?: readonly ExactRef<"intake-source">[];
   }): Promise<{ readonly destroyed: readonly string[] }>;
   /** 分块读回已发布的字节。一次最多 `length`，永远不给整份。 */
   read(input: {
@@ -790,19 +800,7 @@ export interface WorkspaceReadPort {
     readonly rootRef: ExactRef<"authorized-root">;
     readonly path: string;
   }): Promise<{ readonly entries: readonly WorkspaceEntry[] }>;
-  searchFiles(input: {
-    readonly rootRef: ExactRef<"authorized-root">;
-    readonly query: string;
-    readonly path: string;
-  }): Promise<{ readonly matches: readonly WorkspaceMatch[]; readonly truncated?: boolean }>;
-  readFile(input: {
-    readonly rootRef: ExactRef<"authorized-root">;
-    readonly path: string;
-    /**
-     * 整份读的字节上限，默认 64KB，最多 2MB。只在正文不整份进模型上下文时放宽：编辑（只出差异）和取行窗。
-     */
-    readonly maxBytes?: number;
-  }): Promise<{ readonly path: string; readonly text: string; readonly digest: string }>;
+  readFile(input: WorkspaceTextRequest): Promise<WorkspaceTextFile>;
 }
 
 /** 读钟。**只读**——拨钟不是任何域模块的事。 */
@@ -901,11 +899,6 @@ export interface PrologueHost {
     readonly rootRef: ExactRef<"authorized-root">;
     readonly path: string;
   }): Promise<{ readonly entries: readonly WorkspaceEntry[] }>;
-  searchFiles(input: {
-    readonly rootRef: ExactRef<"authorized-root">;
-    readonly query: string;
-    readonly path: string;
-  }): Promise<{ readonly matches: readonly WorkspaceMatch[]; readonly truncated?: boolean }>;
   /**
    * 读一个文件。**摘要和正文出自同一次读取**。
    *
@@ -913,14 +906,7 @@ export interface PrologueHost {
    * 盘上的字节。上层靠它回答「这份内容还是不是刚才那一份」；在 JS 里
    * 重算会经过一次编解码往返，那就不是同一个断言了。
    */
-  readFile(input: {
-    readonly rootRef: ExactRef<"authorized-root">;
-    readonly path: string;
-    /**
-     * 整份读的字节上限，默认 64KB，最多 2MB。只在正文不整份进模型上下文时放宽：编辑（只出差异）和取行窗。
-     */
-    readonly maxBytes?: number;
-  }): Promise<{ readonly path: string; readonly text: string; readonly digest: string }>;
+  readFile(input: WorkspaceTextRequest): Promise<WorkspaceTextFile>;
   /**
    * 按**字节**读授权根里的一份文件。
    *
@@ -1020,7 +1006,7 @@ export interface PrologueHost {
    *
    * 起不来（不在 PATH 上、没有执行权限）报 `COMMAND_FAILED`，**不交回执**：和后台、交互进程同一句。
    */
-  runCommand(request: CommandRequest): Promise<CommandReceipt>;
+  runCommand(request: CommandRequest, onProgress?: (progress: CommandProgress) => void): Promise<CommandReceipt>;
   /**
    * 掐掉一条还在跑的命令。**整棵子进程树一起**。
    *

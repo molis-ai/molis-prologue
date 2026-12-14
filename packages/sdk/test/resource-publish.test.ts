@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createPrologueError } from "../src/kernel/core/index.js";
-import { createResourceStore, type PrologueError } from "../src/index.js";
+import { createResourceStore } from "../src/resource/core/index.js";
+import { type PrologueError } from "../src/index.js";
 import { createStoredPublishedResources } from "../src/resource/core/index.js";
 import { MemoryStorage } from "../src/testing/api/memory-storage.js";
 

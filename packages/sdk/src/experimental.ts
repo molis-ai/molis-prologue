@@ -7,7 +7,6 @@
  */
 export {
   DEFAULT_GUARDRAIL_TIMEOUT_MS,
-  filterHistory,
 } from "./agent/api/index.js";
 export {
   EXPORT_SCHEMA_VERSION,
@@ -88,7 +87,6 @@ export {
 export {
   EXPORT_FORMAT_VERSION,
   REDACTED_PATH,
-  SESSION_SEARCH_MAX_SESSIONS,
 } from "./session/api/index.js";
 export {
   DEFAULT_DANGER_PATTERNS,

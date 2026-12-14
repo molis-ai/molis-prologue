@@ -9,6 +9,12 @@ import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { MCP_TOOL_PREFIX } from "../../mcp/core/index.js";
 import { mergeAbort, type ToolCall, type ToolContext } from "./system-tools-context.js";
 
+async function withCallSignal<T>(call: ToolCall, work: (signal: AbortSignal | undefined) => Promise<T>): Promise<T> {
+  const scoped = mergeAbort(call.abort, call.signal);
+  try { return await work(scoped.signal); }
+  finally { scoped.dispose(); }
+}
+
 /** 这一族的执行体。 */
 export function outwardTools(tool: ToolContext) {
   const { input, text, exactRef } = tool;
@@ -37,14 +43,14 @@ export function outwardTools(tool: ToolContext) {
       }
       return { text: `${shape}; the image is attached to this result.`, imageRef: image.attach };
     },
-    async fetchPage({ args }: ToolCall): Promise<string> {
+    async fetchPage(call: ToolCall): Promise<string> {
       if (input.fetchPage === undefined) {
         throw createPrologueError(
           "TOOL_UNAVAILABLE",
           'The "fetch-page" tool has no executor wired on this Runtime.',
         );
       }
-      const url = text(args.url, "url");
+      const url = text(call.args.url, "url");
       /*
        * 收 `http://` 和 `https://`，**明文放不放交 Host 出网策略**：地址闸（私网、回环、元数据地址、
        * 重定向换来源、明文只给显式放行的回环和点名的局域网主机）在出网那一侧，这里不重复一遍：判据只有一处。
@@ -55,7 +61,7 @@ export function outwardTools(tool: ToolContext) {
           "fetch-page takes an http:// or https:// URL.",
         );
       }
-      const page = await input.fetchPage(url);
+      const page = await withCallSignal(call, signal => input.fetchPage!(url, call.registration.timeoutMs, signal));
       /*
        * 截过就**明说**。
        *
@@ -63,10 +69,11 @@ export function outwardTools(tool: ToolContext) {
        * 按一个不完整的前提往下推。
        */
       return page.truncated
-        ? `${page.text}\n[truncated: the page was longer than this run's observation cap]`
+        ? `${page.text}\n[truncated: the page reader returned only part of this page]`
         : page.text;
     },
-    async generateImage({ args }: ToolCall): Promise<string> {
+    async generateImage(call: ToolCall): Promise<string> {
+      const { args } = call;
       if (input.generateImage === undefined) {
         throw createPrologueError(
           "TOOL_UNAVAILABLE",
@@ -101,7 +108,8 @@ export function outwardTools(tool: ToolContext) {
           }
           return exactRef("resource", one);
         });
-      const made = await input.generateImage({
+      const made = await withCallSignal(call, signal => input.generateImage!({
+        ...(signal && { signal }),
         ...(typeof args.prompt === "string" ? { prompt: args.prompt } : {}),
         ...(typeof args.n === "number" ? { n: args.n } : {}),
         ...((): { size?: `${number}x${number}` } => {
@@ -116,7 +124,7 @@ export function outwardTools(tool: ToolContext) {
         ...(typeof args.mask === "string"
           ? { mask: exactRef("resource", args.mask) }
           : {}),
-      });
+      }, call.callId));
       /*
        * **回引用，不回字节。** 一张图几百 KB，塞进这一轮的消息就等于
        * 把上下文烧掉——而模型对那串 base64 也做不了任何事。
@@ -189,7 +197,8 @@ export function outwardTools(tool: ToolContext) {
       }
       return `${held.text ?? ""}${tail}`;
     },
-    async webSearch({ args, abort, signal }: ToolCall): Promise<string> {
+    async webSearch(call: ToolCall): Promise<string> {
+      const { args } = call;
       if (input.webSearch === undefined) {
         throw createPrologueError(
           "TOOL_UNAVAILABLE",
@@ -222,20 +231,14 @@ export function outwardTools(tool: ToolContext) {
       const query = text(args["query"], "query");
       const includeDomains = domains(args["includeDomains"], "includeDomains");
       const excludeDomains = domains(args["excludeDomains"], "excludeDomains");
-      const scoped = mergeAbort(abort, signal);
-      let found;
-      try {
-        found = await input.webSearch({
-          query,
-          ...(typeof args["limit"] === "number" ? { limit: args["limit"] } : {}),
-          ...(includeDomains === undefined ? {} : { includeDomains }),
-          ...(excludeDomains === undefined ? {} : { excludeDomains }),
-          ...(freshness === undefined ? {} : { freshness: freshness as "day" | "week" | "month" | "year" }),
-          ...(scoped.signal === undefined ? {} : { signal: scoped.signal }),
-        });
-      } finally {
-        scoped.dispose();
-      }
+      const found = await withCallSignal(call, signal => input.webSearch!({
+        query,
+        ...(typeof args["limit"] === "number" ? { limit: args["limit"] } : {}),
+        ...(includeDomains === undefined ? {} : { includeDomains }),
+        ...(excludeDomains === undefined ? {} : { excludeDomains }),
+        ...(freshness === undefined ? {} : { freshness: freshness as "day" | "week" | "month" | "year" }),
+        ...(signal === undefined ? {} : { signal: signal }),
+      }, call.callId));
       if (found.hits.length === 0 && found.answer === undefined) {
         /*
          * **一条也没有就说一条也没有。** 回一个空串的话，模型看到的
@@ -268,39 +271,43 @@ export function outwardTools(tool: ToolContext) {
         ),
       ].join("\n");
     },
-    async speak({ args }: ToolCall): Promise<string> {
+    async speak(call: ToolCall): Promise<string> {
+      const { args } = call;
       if (input.speak === undefined) {
         throw createPrologueError(
           "TOOL_UNAVAILABLE",
           'The "speak" tool has no speech adapter wired on this Runtime.',
         );
       }
-      const made = await input.speak({
+      const made = await withCallSignal(call, signal => input.speak!({
+        ...(signal && { signal }),
         text: text(args["text"], "text"),
         ...(typeof args["voice"] === "string" ? { voice: args["voice"] } : {}),
         ...(typeof args["format"] === "string"
           ? { format: args["format"] as "mp3" | "wav" | "opus" | "aac" | "flac" | "pcm" }
           : {}),
         ...(typeof args["speed"] === "number" ? { speed: args["speed"] } : {}),
-      });
+      }, call.callId));
       /*
        * **回引用，不回字节。** 一段音频几百 KB，塞进这一轮的消息就等于
        * 把上下文烧掉——而模型对那串 base64 也做不了任何事。
        */
       return `audio ${made.audio.id} (${made.mediaType ?? "unknown type"}, ${String(made.byteLength)} bytes)`;
     },
-    async transcribe({ args }: ToolCall): Promise<string> {
+    async transcribe(call: ToolCall): Promise<string> {
+      const { args } = call;
       if (input.transcribe === undefined) {
         throw createPrologueError(
           "TOOL_UNAVAILABLE",
           'The "transcribe" tool has no transcription adapter wired on this Runtime.',
         );
       }
-      const heard = await input.transcribe({
+      const heard = await withCallSignal(call, signal => input.transcribe!({
+        ...(signal && { signal }),
         audio: exactRef("resource", text(args["audio"], "audio")),
         ...(typeof args["language"] === "string" ? { language: args["language"] } : {}),
         ...(typeof args["hint"] === "string" ? { hint: args["hint"] } : {}),
-      });
+      }, call.callId));
       /*
        * 文本直接回：它本来就是要读的东西，而观察那道上限会替它把长的
        * 截住并落成引用。分段和时间不回——模型要它们的场合极少，而它们

@@ -135,12 +135,30 @@ describe("sessions-reach", () => {
       const b = await runtime.sessions.create();
       const c = await runtime.sessions.create();
       allowed = b.ref.id;
-      expect(runtime.delivery.send({ to: b.ref, from: a.ref, kind: "request", body: "hi", idempotencyKey: "a-b" }, 0).state).toBe("queued");
-      expect(() => runtime.delivery.send({ to: c.ref, from: a.ref, kind: "notice", body: "hi", idempotencyKey: "a-c" }, 0))
-        .toThrow(expect.objectContaining({ code: "DELIVERY_SCOPE_REFUSED" }));
+      expect((await runtime.delivery.post({ to: b.ref, from: a.ref, kind: "request", body: "hi", idempotencyKey: "a-b" })).state).toBe("queued");
+      await expect(runtime.delivery.post({ to: c.ref, from: a.ref, kind: "notice", body: "hi", idempotencyKey: "a-c" }))
+        .rejects.toMatchObject(expect.objectContaining({ code: "DELIVERY_SCOPE_REFUSED" }));
       expect(runtime.delivery.list({ to: c.ref })).toHaveLength(0);
     } finally {
       await runtime.shutdown();
     }
   });
+});
+
+it("归档后模型的普通信和注入都不再入队", async () => {
+  const { runtime, turns } = await bench(() => true);
+  try {
+    const sender = await runtime.sessions.create(), target = await runtime.sessions.create();
+    const board = await boardOf(runtime.boards, { nodes: [{ id: "root", title: "sender", ...NODE, assignee: sender.ref }] });
+    await target.archive();
+    turns.push(
+      call("n", "session-send", { to: target.ref.id, kind: "notice", body: "notice", idempotencyKey: "post-archive" }),
+      call("i", "session-inject", { session: target.ref.id, text: "note", idempotencyKey: "inject-archive" }),
+      say("done")
+    );
+    const results = await runOn(runtime, sender, board.ref.id, "archived-target");
+    expect(results).toHaveLength(2);
+    for (const one of results) expect(one).toContain("DELIVERY_RECIPIENT_INVALID");
+    expect(runtime.delivery.list({ to: target.ref })).toEqual([]);
+  } finally { await runtime.shutdown(); }
 });

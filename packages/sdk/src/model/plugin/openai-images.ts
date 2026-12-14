@@ -1,3 +1,4 @@
+import { readReportedUsage } from "../core/usage.js";
 import { DEFAULT_IMAGE_LIMITS } from "../core/image.js";
 import { imageBytes } from "./image-bytes.js";
 import { createPrologueError } from "../../kernel/core/index.js";
@@ -34,9 +35,6 @@ interface ImagesResponse {
     readonly output_tokens?: unknown;
   };
 }
-
-const numberOr = (value: unknown): number | undefined =>
-  typeof value === "number" && Number.isFinite(value) ? value : undefined;
 
 /**
  * 改图那条路的 multipart。
@@ -104,13 +102,15 @@ export const OPENAI_IMAGES: ImageAdapter = {
     return { bytes: new TextEncoder().encode(JSON.stringify(body)) };
   },
 
-  readOutcome(raw, limits = DEFAULT_IMAGE_LIMITS): ImageOutcome {
+  readOutcome(raw, limits = DEFAULT_IMAGE_LIMITS, reportUsage): ImageOutcome {
     let parsed: ImagesResponse;
     try {
       parsed = JSON.parse(raw) as ImagesResponse;
     } catch {
       throw createPrologueError("MODEL_RESPONSE_INVALID", "The image response was not JSON.");
     }
+    const usage = readReportedUsage(parsed?.usage, { promptIncludesCache: true });
+    if (usage) reportUsage?.(usage);
     const rows = Array.isArray(parsed?.data) ? parsed.data.slice(0, limits.maxImages) : [];
     if (rows.length === 0) {
       /*
@@ -136,7 +136,7 @@ export const OPENAI_IMAGES: ImageAdapter = {
         // 这条线不报钱，只偶尔报 token。**不知道就是不知道。**
         amount: undefined,
         currency: undefined,
-        tokens: numberOr(parsed.usage?.total_tokens),
+        tokens: usage?.total?.tokens,
       },
     };
   },

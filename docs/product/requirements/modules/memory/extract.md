@@ -30,7 +30,7 @@
 - extractor 只产出候选草稿，不写库或批准；输入保留有界原文、说话者、否定/引用/时间语境及相关已有记忆/候选。原始最终回复不再作为新配方默认事实入口。
 - 新形成只进入 `memoryCandidates`；当前 `memoryInbox` 自动接线须显式采用或移除，不能保留另一条自动真值通道。旧 API 的删除/采用按同一公开合同变更完成，不默默改变消费者行为。
 - basis 缺失不补 explicit。explicit 核对本人原话或可信显式保存；repeated 依稳定来源事件去重，重试、切块、旧记忆回注不累计；inferred 不会被 SDK 改写成人工/explicit 值；它能否被策略晋升由 App 的 `decide` 判断，SDK 不另设门。
-- propose / accept / promote / settleInto 共同遵守矩阵、角色/场景包约束、来源有效性、候选期限和写门；候选过期后不可接受。接受/晋升保留既有幂等补交语义，不能因换 extractor 再开批准路径。
+- propose / accept / promote / merge 共同遵守矩阵、角色/场景包约束、来源有效性、候选期限和写门；候选过期后不可接受。接受/晋升保留既有幂等补交语义，不能因换 extractor 再开批准路径。
 - 正常 run-end 形成可由 App 既有队列在 Run 成功后继续，有独立作业身份、截止时间与取消信号；不改写已终结 Run。提交前重查来源 Run 取消、形成关闭、撤权、项目/来源遗忘；迟到结果无业务写入。
 - 形成失败不改主任务结果，记录有界失败与实际用量。缺 extractor 或晋升策略时装配不失败，只在调用时明确不可用（零调用、零写入），不降级冒充可用；自动晋升只经 App 的 `decide`，撤销由 App 沿公开 CAS 完成。
 
@@ -74,3 +74,5 @@
 **旧自动提炼管道已收束。** S1 第二片移除 Runtime 的 `memoryInbox` 与最终 assistant 回复自动写入路径；显式旧 `extraction` 装配失败。`memoryPromotion` 现为 `{ policy, version, decide, onPromoted? }`：装配本身不调用 `decide`、不写存储；提炼器只能写候选，只有人 `accept` 或 App 策略 `promote` 才能原子地把候选变为正式记忆（底线 #5）。现役 `memory-auto-promotion.test.ts` / `.live.test.ts` 验证这一点及重启后的手动记忆保留。后续可信 extractor 与受控晋升仍须完成上方首期合同，不能把移除旧入口视为新形成已经可用。
 
 App 晋升策略一次 `decide` 后原子提交，可选 `onPromoted` 只做事后通知、失败不回滚（原两阶段撤销准备/回执已删除，见 [策略晋升短合同](../../../../slices/memory-strategy.md#s2-版本化策略晋升与可恢复撤销记录) 顶部的 2026-11-29 更正）；不恢复旧自动回复链，完整形成/来源清理和消费方产品验收仍按本册完成门。
+
+公开合并使用 `candidates.merge`，以候选的 scope、owner、ref 和两端所见版本定位。原子更新正式条目与候选墓碑，返回授权后的正式记录，来源与批准沿同一写入主链。拒绝使用 `candidates.reject`，仅允许当前候选和同一拒绝的幂等重试。接受与策略晋升保留 `accept` 和 `promote`。

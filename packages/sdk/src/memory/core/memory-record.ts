@@ -120,6 +120,8 @@ export type MemoryInput = MemoryAppendInput | MemoryKeyCreateInput | MemoryKeyRe
 
 /** 修改必须点名看到的领域版本和本次操作；重试沿用两者。 */
 export interface MemoryMutationOptions {
+  /** Where to locate a record after restart. This grants no additional rights. */
+  readonly identity?: { readonly scope: MemoryScope; readonly owner: string };
   readonly expectedVersion: number;
   readonly operationId: string;
   readonly note?: string;
@@ -159,18 +161,6 @@ export interface MemoryHistory {
 /** A fixed deletion locator; it never grants access or changes the observed version. */
 export interface MemoryPurgeOptions extends MemoryMutationOptions {
   readonly selection?: import("./purge-selection.js").MemorySessionPurgeSelection;
-  readonly identity?: { readonly scope: MemoryScope; readonly owner: string };
-}
-
-export function assertMemoryPurge(options: MemoryPurgeOptions): void {
-  assertMemoryMutation(options);
-  const identity = options.identity;
-  if (identity !== undefined && (identity === null || typeof identity !== "object" || Array.isArray(identity)
-    || Object.keys(identity).some(key => !["scope", "owner"].includes(key))
-    || !["user", "app", "project", "session", "character"].includes(identity.scope)
-    || typeof identity.owner !== "string" || !identity.owner.trim())) {
-    throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory deletion needs a complete scope and owner identity.");
-  }
 }
 
 /** 正文、出处与批准信息在同一行提交；不改变条目身份。 */
@@ -362,6 +352,13 @@ export function assertMemoryMutation(options: MemoryMutationOptions): void {
     || typeof options.operationId !== "string" || options.operationId.trim().length === 0
     || (options.note !== undefined && (typeof options.note !== "string" || !options.note.trim() || options.note.length > MEMORY_META_LIMITS.maxShortText))) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory mutation needs its observed version and a nonempty operation ID.");
+  }
+  const identity = options.identity;
+  if (identity !== undefined && (identity === null || typeof identity !== "object" || Array.isArray(identity)
+    || Object.keys(identity).some(key => !["scope", "owner"].includes(key))
+    || !["user", "app", "project", "session", "character"].includes(identity.scope)
+    || typeof identity.owner !== "string" || !identity.owner.trim())) {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory mutation needs a complete scope and owner identity.");
   }
 }
 
@@ -734,6 +731,16 @@ export function assertMemoryChange(change: MemoryChange, previousMeta?: MemoryMe
 }
 
 const confirmedUncommitted = new WeakSet<PrologueError>();
+
+/** Only the domain's own final synchronous refusal proves this dispatch never started. */
+export function refuseMemoryDispatch(error: unknown): never {
+  if (isPrologueError(error) && (error.code === "CANCELLED" || error.code === "MEMORY_SCOPE_DENIED")) {
+    const refusal = createPrologueError(error.code, error.message);
+    confirmedUncommitted.add(refusal);
+    throw refusal;
+  }
+  throw error;
+}
 
 /** 只有下一版明确属于另一操作，旧版本的所有在途 CAS 才已不可能提交。 */
 export function memoryMutationConflict(current: MemoryRecord, last: StoredMemory["lastOperation"], options: MemoryMutationOptions): PrologueError {

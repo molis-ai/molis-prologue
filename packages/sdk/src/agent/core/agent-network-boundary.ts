@@ -11,7 +11,8 @@ type CallStatus = MemoryUse["status"] & ModelRequestObserved["status"];
 /**
  * One model request of an Agent run, handed to the App once its outcome is known (`CreateRuntimeInput.onModelRequest`).
  *
- * The body is the bytes this run handed the Host, copied: attachment bytes are still placeholders, because the Host fills them in at
+ * For private replay requests, body is a JSON omission notice with the original byte length.
+ * Otherwise it is the bytes this run handed the Host, copied. Attachments are still placeholders because the Host fills them in at
  * dispatch, and no credential or header is in it. `status` is the same three outcomes as the run's `memory-context` receipt, and
  * `callId` the same handle id its `usage-recorded` and `memory-context` events carry, so a retry or a fallback target is its own request.
  * Only the loop's own turns: a compaction summary, a one-shot call outside the loop, or the download of an image a reply returned is not
@@ -27,6 +28,7 @@ export interface ModelRequestObserved {
   readonly protocol?: ModelProtocol;
   readonly model?: string;
   readonly body: Uint8Array;
+  readonly bodyRedacted?: true;
   /** How many attachment substitutions the Host fills in at dispatch; their bytes are not in `body`. */
   readonly attachments: number;
   readonly status: "not-dispatched" | "dispatched-or-unknown" | "response-observed";
@@ -55,6 +57,7 @@ interface ObservedRequest {
   readonly attachments: number;
 }
 interface PreparedCall {
+  readonly assertTarget?: () => void;
   readonly handle: ModelNetworkHandle;
   memory?: MemoryMessageMeasurement | undefined;
   /** Held only until the request's outcome is reported; then dropped, so a long run does not keep every body. */
@@ -65,6 +68,7 @@ interface PreparedCall {
   ttftMs?: number;
   durationMs?: number;
   httpStatus?: number;
+  authorized?: boolean;
   started: boolean;
   observed: boolean;
   settled: boolean;
@@ -111,6 +115,7 @@ function reportRequest(call: PreparedCall, status: CallStatus, input: {
     input.observe(Object.freeze({
       runId: input.run.runId, sessionId: input.run.sessionId, callId: call.handle.id, endpoint: request.endpoint,
       ...(request.target === undefined ? {} : { protocol: request.target.protocol, model: request.target.model }),
+      ...(request.observation?.privateState && { bodyRedacted: true as const }),
       body: request.body, attachments: request.attachments, status,
       ...(ttftMs === undefined ? {} : { ttftMs }),
       ...(call.durationMs === undefined ? {} : { durationMs: call.durationMs }),
@@ -157,6 +162,8 @@ async function finishTiming(call: PreparedCall, now: () => Promise<ClockReading>
 
 /** 一次 Run 的模型能力：只给网络窄口，关口后迟到的准备与帧不能重新派出。 */
 export function createAgentNetworkBoundary(input: {
+  readonly assertModel?: (target: { protocol: ModelProtocol; model: string; endpoint: string }) => void;
+  readonly assertBudget?: (now?: ClockReading) => void;
   readonly assertCurrent?: (() => void) | undefined;
   readonly host: ModelNetworkPort;
   readonly now: () => Promise<ClockReading>;
@@ -179,11 +186,12 @@ export function createAgentNetworkBoundary(input: {
     return call;
   };
   const expired = () => createPrologueError("AGENT_BUDGET_EXCEEDED", "This run reached its wall-clock budget; no further work was dispatched.");
-  const assertOpen = async (): Promise<void> => {
+  const assertOpen = async (): Promise<ClockReading | undefined> => {
     assertActive();
     if (input.deadlineMs === undefined) return;
-    const remaining = input.deadlineMs - (await input.now()).monotonicMs;
-    if (remaining <= 0) throw expired();
+    const now = await input.now();
+    if (now.monotonicMs >= input.deadlineMs) throw expired();
+    return now;
   };
   const settle = (call: PreparedCall, dispatched?: boolean): void => {
     if (call.settled) return;
@@ -193,34 +201,42 @@ export function createAgentNetworkBoundary(input: {
     reportRequest(call, status, input);
     call.memory = undefined; call.request = undefined; call.firstTokenPromise = undefined;
   };
+  async function prepare(request: Parameters<AgentModelNetworkPort["prepareModelNetwork"]>[0],
+    context: Parameters<AgentModelNetworkPort["prepareModelNetwork"]>[1], kind: "turn" | "summary") {
+    if (request.channel !== "model") throw createPrologueError("AGENT_CONTROL_INVALID", "An Agent loop's network port only dispatches model requests.");
+    if (request.imageDownloadOf !== undefined) owned(request.imageDownloadOf);
+    if (input.memory !== undefined && context === undefined) {
+      throw createPrologueError("CONTEXT_SOURCE_MISSING", "A memory-enabled model request needs its final message projection.");
+    }
+    // Freeze the measurement before Host/clock awaits; each handle owns its projection.
+    const memory = context === undefined ? undefined : input.memory?.measure(context.messages);
+    // Copied before any await, so what the observer gets is what this run handed the Host.
+    // An image this run's model returned is fetched through the same port; it is not a request to the model.
+    const watched: ObservedRequest | undefined = kind === "summary" || input.observe === undefined || request.imageDownloadOf !== undefined ? undefined : { endpoint: bareEndpoint(request.endpoint),
+      ...(context?.target === undefined ? {} : { target: context.target }),
+      ...(context?.observation === undefined ? {} : { observation: context.observation }),
+      body: context?.observation?.privateState
+        ? new TextEncoder().encode(JSON.stringify({ omitted: "protocol-state", wireBytes: request.body.byteLength }))
+        : request.body.slice(),
+      attachments: request.attachments?.length ?? 0 };
+    await assertOpen();
+    assertActive();
+    const target = input.assertModel && context?.target && { ...context.target, endpoint: request.endpoint };
+    const assertTarget = target && (() => input.assertModel!(target));
+    assertTarget?.();
+    const handle = await input.host.prepareModelNetwork(request);
+    if (closed) {
+      await input.host.cancelModelNetwork(handle);
+      throw createPrologueError("AGENT_CONTROL_INVALID", "This run ended while its model request was being prepared.");
+    }
+    const call: PreparedCall = { handle, ...(assertTarget && { assertTarget }), started: false, observed: false, settled: false, ...(memory === undefined ? {} : { memory }),
+      ...(watched === undefined ? {} : { request: watched }) };
+    handles.set(handle.id, call);
+    reportMemory(call, "prepared", input);
+    return handle;
+  }
   const port = Object.freeze<AgentModelNetworkPort>({
-    async prepareModelNetwork(request, context) {
-      if (request.channel !== "model") throw createPrologueError("AGENT_CONTROL_INVALID", "An Agent loop's network port only dispatches model requests.");
-      if (request.imageDownloadOf !== undefined) owned(request.imageDownloadOf);
-      if (input.memory !== undefined && context === undefined) {
-        throw createPrologueError("CONTEXT_SOURCE_MISSING", "A memory-enabled model request needs its final message projection.");
-      }
-      // Freeze the measurement before Host/clock awaits; each handle owns its projection.
-      const memory = context === undefined ? undefined : input.memory?.measure(context.messages);
-      // Copied before any await, so what the observer gets is what this run handed the Host.
-      // An image this run's model returned is fetched through the same port; it is not a request to the model.
-      const watched: ObservedRequest | undefined = input.observe === undefined || request.imageDownloadOf !== undefined ? undefined : { endpoint: bareEndpoint(request.endpoint),
-        ...(context?.target === undefined ? {} : { target: context.target }),
-        ...(context?.observation === undefined ? {} : { observation: context.observation }),
-        body: request.body.slice(), attachments: request.attachments?.length ?? 0 };
-      await assertOpen();
-      assertActive();
-      const handle = await input.host.prepareModelNetwork(request);
-      if (closed) {
-        await input.host.cancelModelNetwork(handle);
-        throw createPrologueError("AGENT_CONTROL_INVALID", "This run ended while its model request was being prepared.");
-      }
-      const call: PreparedCall = { handle, started: false, observed: false, settled: false, ...(memory === undefined ? {} : { memory }),
-        ...(watched === undefined ? {} : { request: watched }) };
-      handles.set(handle.id, call);
-      reportMemory(call, "prepared", input);
-      return handle;
-    },
+    prepareModelNetwork: (request, context) => prepare(request, context, "turn"),
     async executeModelNetwork(request) {
       const call = owned(request.handle);
       try {
@@ -234,11 +250,11 @@ export function createAgentNetworkBoundary(input: {
         const defaultOkOnData = request.onResponse === undefined;
         const outcome = await input.host.executeModelNetwork({
           ...request,
-          ...(call.memory === undefined && input.assertCurrent === undefined ? {} : { beforeDispatch: async () => {
+          ...(!input.assertBudget && call.memory === undefined && input.assertCurrent === undefined && !call.assertTarget ? {} : { beforeDispatch: async () => {
             await assertOpen();
             const requestedFence = await request.beforeDispatch?.();
             const memoryFence = call.memory === undefined ? undefined : await input.memory?.assertCurrent(call.memory);
-            await assertOpen();
+            const now = await assertOpen();
             return () => {
               assertActive();
               const checked: unknown = requestedFence?.();
@@ -247,7 +263,10 @@ export function createAgentNetworkBoundary(input: {
                 throw createPrologueError("HOST_RESPONSE_INVALID", "The final dispatch fence must complete synchronously.");
               }
               memoryFence?.();
+              call.assertTarget?.();
               assertActive();
+              input.assertBudget?.(now);
+              call.authorized = true;
             };
           } }),
           onFrame: (frame) => { if (!closed) { noteFirstResponse(call, input.now, defaultOkOnData); request.onFrame(frame); } },
@@ -263,15 +282,45 @@ export function createAgentNetworkBoundary(input: {
         if (!closed) {
           await finishTiming(call, input.now);
           const state = await input.host.inspectModelNetwork(call.handle).catch(() => undefined);
-          if (!closed) settle(call, state?.dispatched);
+          if (!closed) settle(call, state?.dispatched ?? call.authorized === true);
         }
       }
     },
     async cancelModelNetwork(handle) { owned(handle); return input.host.cancelModelNetwork(handle); },
-    async inspectModelNetwork(handle) { owned(handle); return input.host.inspectModelNetwork(handle); },
+    async inspectModelNetwork(handle) {
+      const call = owned(handle);
+      try { return await input.host.inspectModelNetwork(handle); }
+      catch (error) {
+        if (!call.authorized) throw error;
+        // Inspect is unavailable. This can cost money, but does not establish a safe retry.
+        return { status: "failed", dispatched: true, retryable: false, retryAfterMs: undefined };
+      }
+    },
   });
   return {
     port, expired,
+    /** Temporary summary Session. Own its handles in the parent, and recheck the
+     * actual sources at the same Host dispatch boundary as a normal model turn. */
+    summary(context: Parameters<AgentModelNetworkPort["prepareModelNetwork"]>[1],
+      assertRunning: () => void, assertSources: () => Promise<void | (() => void)>): ModelNetworkPort {
+      return {
+        prepareModelNetwork(request) {
+          assertRunning();
+          return prepare(request, context, "summary");
+        },
+        async executeModelNetwork(request) {
+          assertRunning();
+          return port.executeModelNetwork({ ...request, beforeDispatch: async () => {
+            const fence = await request.beforeDispatch?.();
+            const current = await assertSources();
+            assertRunning();
+            return () => { current?.(); fence?.(); assertRunning(); };
+          } });
+        },
+        inspectModelNetwork: port.inspectModelNetwork,
+        cancelModelNetwork: port.cancelModelNetwork,
+      };
+    },
     close() {
       if (closed) return;
       closed = true;

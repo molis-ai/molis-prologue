@@ -86,3 +86,7 @@
 ## 换模型
 
 证据（2026-09-30，对照别家 harness 第 4 项）：`agent-model-switch.test.ts` 6 条——暂停在工具回执后的边界换目标，第二次请求是新模型新地址、正文带着第一轮的用户消息与工具回执、账上一条 `model-switched`；后一次盖前一次；冻住的 params 新协议不支持 / 协议没装 / 跑已结束三种零变化；边界前取消作废。真实 Provider 中途切换未跑（无 Key）。合同见 [中途换模型切片](../../../../slices/agent-model-switch.md)。
+
+### 在哪一轮接收输入
+
+在跑的 Agent 用 `control.steer({ text, key, mode: "next-boundary" })` 等下个模型边界，也可指定 `"interrupt"` 立即中断当前生成。同键重送返回原回执，不再次打断。旧 `interrupt: boolean` 与 mode 表达同一选择，若同时给出须相符。实际应用后在下次请求前清除目标停滞次数，撤回、等待与中止不会虚构消费。只给后面的运行用 `session.queueInput({ text, key })`，App 开跑时用 `queued` 指定要带的输入。两条路径共用原文、身份和已读回执。

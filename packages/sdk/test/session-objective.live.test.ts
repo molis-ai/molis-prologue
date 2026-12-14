@@ -169,23 +169,42 @@ describe("会话目标", () => {
     // 不然一次崩溃就等于把它抹平，而那正是「无限烧预算」的入口。
     const root = mkdtempSync(join(tmpdir(), "obj-"));
     try {
-      const first = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+      const disk = createNodeHost({ storageRoot: root });
+      const scripted = createMemoryHost({ script: { turns: [says("first"), says("second")] } });
+      const first = await createRuntime({ app: APP, host: { ...scripted, storage: disk.storage },
+        preset: "local-agent", network: { model: true } });
       const session = await first.sessions.create();
+      const description = "甲".repeat(500) + "别发布";
+      const argv = ["test"];
       const held = await session.setObjective({
-        description: "跑通测试",
-        conditions: [{ kind: "checks-passed", executable: "npm" }],
+        description,
+        conditions: [{ kind: "checks-passed", executable: "npm", argv }],
       });
+      argv[0] = "run";
+      expect(held).toMatchObject({ description, descriptionPreview: { text: "甲".repeat(500), truncated: true } });
       expect(held.maxStalledTurns).toBe(DEFAULT_MAX_STALLED_TURNS);
-      // 装成已经卡过两轮。
-      await session.noteObjective({ ...held, stalledTurns: 2 });
+      const credentialRef = (await first.credentials.write({ label: "test", secret: { plaintext: new TextEncoder().encode("test") } })).ref;
+      const { run } = await first.startAgentRun({ session, agent: { mode: "plan", idempotencyKey: "twice",
+        budget: { maxTurns: 2 } }, start: { protocol: "openai-compatible", model: "local", credentialRef,
+          endpoint: "https://api.example.com/chat", messages: [{ role: "user", text: "Check the project" }] } });
+      const results: string[] = [];
+      await new Promise<void>(resolve => run.subscribe(event => {
+        if (event.type === "objective-checked") results.push(event.status);
+        if (["failed", "cancelled", "completed"].includes(event.type)) resolve();
+      }));
+      expect(results).toEqual(["continue", "continue"]);
       await first.shutdown();
 
       const second = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
       const reopened = await second.sessions.open(session.ref);
       const back = await reopened!.objective();
-      expect(back?.description).toBe("跑通测试");
+      expect(back?.description).toBe(description);
+      expect(back?.descriptionPreview).toEqual(held.descriptionPreview);
+      expect(back?.conditions).toEqual([{ kind: "checks-passed", executable: "npm", argv: ["test"] }]);
+      expect(back?.conditions[0]?.kind === "checks-passed" && Object.isFrozen(back.conditions[0].argv)).toBe(true);
       expect(back?.stalledTurns).toBe(2);
       expect(back?.state).toBe("open");
+      await second.shutdown();
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

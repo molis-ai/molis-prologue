@@ -349,11 +349,7 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
       expect(advertisedToolNames(first)).toEqual(
         expect.arrayContaining(GIT_TOOLS.map((name) => WIRE[name])),
       );
-      await runtime.effects.pendings.answer(
-        pending.pendingRef,
-        { kind: "effect-approval", answer: "allow" },
-        await runtime.readClock(),
-      );
+      await runtime.effects.answer(pending.pendingRef, { kind: "effect-approval", answer: "allow" });
       await waitFor(
         () => seen.some((one) => one.type === "completed" || one.type === "failed" || one.type === "cancelled"),
         "run after allow",
@@ -378,11 +374,7 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
       const seen: ModelEvent[] = [];
       const pending = await waitAwaiting(run, seen);
       expect(ran).toEqual([]);
-      await runtime.effects.pendings.answer(
-        pending.pendingRef,
-        { kind: "effect-approval", answer: "deny" },
-        await runtime.readClock(),
-      );
+      await runtime.effects.answer(pending.pendingRef, { kind: "effect-approval", answer: "deny" });
       await waitFor(
         () => seen.some((one) => one.type === "completed" || one.type === "failed" || one.type === "cancelled"),
         "run after deny",

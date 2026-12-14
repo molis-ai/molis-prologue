@@ -25,11 +25,21 @@ const SHAPE: JsonSchema = {
 const adapterFor = (protocol: string): ProtocolAdapter =>
   BUILT_IN_ADAPTERS.find((one) => one.protocol === protocol) as ProtocolAdapter;
 
+const plainAdapter: ProtocolAdapter = {
+  ...adapterFor("anthropic-compatible"),
+  protocol: "custom-local",
+  supports: [],
+  buildBody(input) {
+    expect(input.params.structured?.mode).toBe("local");
+    return adapterFor("anthropic-compatible").buildBody(input);
+  },
+};
+
 describe("四档结构化", () => {
   it("`native` 在不支持的协议上**发出前失败**", () => {
     // 降级成「在提示里求求它」会让调用方以为拿到的是保证。
     const failed = failure(() =>
-      assertParamsSupported(adapterFor("anthropic-compatible"), {
+      assertParamsSupported(plainAdapter, {
         structured: { mode: "native", schema: SHAPE },
       }),
     );
@@ -66,13 +76,27 @@ describe("四档结构化", () => {
       params: { structured: { mode: "auto", schema: SHAPE } },
     }, () => {});
     expect(new TextDecoder().decode(wire.body)).toContain("json_schema");
-    assertParamsSupported(adapterFor("anthropic-compatible"), { structured: { mode: "auto", schema: SHAPE } });
-    const local = prepareWire(adapterFor("anthropic-compatible"), {
+    assertParamsSupported(plainAdapter, { structured: { mode: "auto", schema: SHAPE } });
+    const local = prepareWire(plainAdapter, {
       model: "m",
       messages: [{ role: "user", text: "hi" }],
       params: { structured: { mode: "auto", schema: SHAPE } },
     }, () => {});
     expect(new TextDecoder().decode(local.body)).not.toContain("bullets");
+  });
+
+  it.each([true, false])("Anthropic combines native format, effort, tools and parallel=%s", parallelToolCalls => {
+    const wire = prepareWire(adapterFor("anthropic-compatible"), {
+      model: "m", messages: [{ role: "user", text: "hi" }],
+      params: { structured: { mode: "auto", schema: SHAPE }, reasoningEffort: "medium", parallelToolCalls, toolChoice: "required" },
+      tools: [{ name: "lookup", description: "read", parameters: { type: "object" } }],
+      cache: { useCache: true },
+    }, () => {});
+    expect(JSON.parse(new TextDecoder().decode(wire.body))).toMatchObject({
+      output_config: { effort: "medium", format: { type: "json_schema", schema: SHAPE } },
+      tool_choice: { type: "any", disable_parallel_tool_use: !parallelToolCalls },
+      tools: [expect.objectContaining({ cache_control: { type: "ephemeral" } })],
+    });
   });
 
   it("`local` 在**哪条协议上都成立**——它不用原生能力", () => {

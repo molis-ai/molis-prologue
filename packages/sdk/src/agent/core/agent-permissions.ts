@@ -75,9 +75,9 @@ export function bindAgentEffects(input: {
   const effects = Object.freeze<EffectChain>({ ...input.effects,
     evaluate: (proposal: EffectProposal) => input.effects.evaluate(sealed(proposal)),
     restriction: (proposal: EffectProposal) => input.effects.restriction(sealed(proposal)),
-    prepare: (proposal, now, restrict, assertCurrent) => assertCurrent === undefined
-      ? input.effects.prepare(sealed(proposal), now, restrict)
-      : input.effects.prepare(sealed(proposal), now, restrict, () => { authority(); return assertCurrent(); }),
+    prepare: (proposal, now, restrict, assertCurrent, review) => input.effects.prepare(
+      sealed(proposal), now, restrict, assertCurrent && (() => { authority(); return assertCurrent(); }), review,
+    ),
     dispatch: (ref, request) => {
       const held = authority();
       const bound = { ...request, recheck: async (effect: Parameters<typeof request.recheck>[0]) => active && await request.recheck(effect) };

@@ -35,7 +35,7 @@ export type BeforeSnapshot = string | { readonly base64: string };
 export function snapshotFromBytes(bytes: Buffer): BeforeSnapshot {
   if (!bytes.includes(0)) {
     try {
-      return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
     } catch {
       // 非 UTF-8，按原始字节保存。
     }
@@ -307,10 +307,12 @@ export class NodeCheckpoints {
         return row;
       }
       const current = inspectRegularBytes(absolute);
+      const restored = before === undefined ? undefined : snapshotToBytes(before);
       const row: RewindPreview["files"][number] = {
         path,
         current: current.exists ? digestBytes(current.bytes) : undefined,
-        restored: before === undefined ? undefined : digestBytes(snapshotToBytes(before)),
+        restored: restored === undefined ? undefined : digestBytes(restored),
+        byteLengths: { current: current.exists ? current.bytes.length : null, restored: restored?.length ?? null },
       };
       return row;
     });
@@ -331,7 +333,7 @@ export class NodeCheckpoints {
       files,
       sessionId: held.sessionId,
       runId: held.runId,
-      fingerprint: hashOf(files.map((one) => `${one.path}:${one.current ?? "-"}`).join("\n")),
+      fingerprint: digestBytes(Buffer.from(JSON.stringify(files.map(one => [one.path, one.current, one.restored])))),
     };
   }
 }
@@ -448,7 +450,7 @@ export function inspectRegularUtf8(absolute: string): { exists: boolean; text: s
     );
   }
   try {
-    return { exists: true, text: new TextDecoder("utf-8", { fatal: true }).decode(inspected.bytes) };
+    return { exists: true, text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(inspected.bytes) };
   } catch {
     throw createPrologueError(
       "WORKSPACE_NOT_TEXT",
@@ -482,9 +484,4 @@ function directoryIdentity(rootPath: string): string {
     throw createPrologueError("ROOT_NOT_FOUND", "Authorized root is not available.");
   }
   return createHash("sha256").update(`${canonical}\0${st.dev}:${st.ino}`).digest("hex");
-}
-
-/** 预览指纹。要的是「变没变」，不是密码学强度。 */
-function hashOf(text: string): string {
-  return createHash("sha256").update(text, "utf8").digest("hex").slice(0, 16);
 }

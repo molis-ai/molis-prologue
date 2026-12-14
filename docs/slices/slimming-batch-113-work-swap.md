@@ -179,7 +179,7 @@ App 若按错误码分支，要改：
 - `StartRunInput.credentialRef` 与 `runtime.probeModel({ credentialRef })` 变为可选。
 
 **#197 [host-contract-b](./slimming-batch-113-work-swap/host-contract-b.md)**
-- Host 线协议升到 `3.0`，原生壳与 SDK 必须同一次发布；自己写 Host 的握手报 `protocol.major: 3`。
+- 当时线协议为 `3.0`。本次候选为 `4.0`，原生壳与 SDK 成对升级。自定义 Host 完成新合同后握手报 `protocol.major: 4`。
 - 命令型钩子的事件正文改从 stdin 读（不再追加成最后一个参数）。
 - `openMcpStdio` / `stdioHandshake` 入参去掉 `sleep`；`McpStdioDiagnostic.reason` 只剩 `"proxy-userinfo"`。
 - 自己包 Host 并转发的：`readInteractive` 递 `waitMs`；`runCommand` / `startBackgroundCommand` / `openInteractive` 递 `stdin`、`envWithoutUserinfo`。

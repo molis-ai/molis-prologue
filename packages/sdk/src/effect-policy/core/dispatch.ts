@@ -19,6 +19,12 @@ function dispatchTtl(timeoutMs: number | undefined): number {
     : DISPATCH_TTL_MS;
 }
 
+/** The execution boundary explicitly reported a possibly completed external operation. */
+export function dispatchOutcomeUnknown(error: unknown): boolean {
+  const code = (error as { readonly code?: unknown } | undefined)?.code;
+  return code === "EFFECT_RECONCILE_REQUIRED" || code === "TOOL_TIMEOUT";
+}
+
 /**
  * 结果说不清时落在哪儿。**只有改外界的那几档才进对账**：一笔读（`read`）没有要对的账——基础设施失败（开派出、
  * 收口、落盘出错，或重启后停在 `dispatching` 说不出结果）一律收成 `failed`，再读一次就是了（底线 #3：纯只读
@@ -29,6 +35,7 @@ function unknownOutcome(entry: Held): "failed" | "reconcile-required" {
 }
 
 interface DispatchState {
+  dispatchKey(fingerprint: string): string;
   load(ref: ExactRef<'effect'>): { id: string; entry: Held };
   view(id: string, entry: Held): Effect;
   held: Map<string, Held>;
@@ -38,7 +45,7 @@ interface DispatchState {
   /** 这一笔所靠的 App 授权是否已被撤销。 */
   isRevoked(entry: Held): boolean;
   /** 动手前最后一道：这一笔所靠的 App 授权在派出途中被撤了就拒，零执行。 */
-  assertGranted(entry: Held): void;
+  assertGranted(id: string, entry: Held): void;
   /** 本笔进入 `dispatching` 后的进程内观测通知（供 ToolInvoker 追踪 ownerGated 写入状态）。 */
   onDispatched?(id: string, entry: Held): void;
   /** 现在不许派的原因（装配根给的 `dispatchHold`）；`undefined` 就是可以派。 */
@@ -77,7 +84,7 @@ export class EffectDispatch {
     }
     try {
       const receipt = await this.authority.inspectDispatch({
-        fingerprint: entry.proposal.inputFingerprint,
+        fingerprint: this.state.dispatchKey(entry.proposal.inputFingerprint),
       });
       return receipt.state === "not-dispatched";
     } catch {
@@ -91,7 +98,7 @@ export class EffectDispatch {
     let receipt: DispatchReceipt;
     try {
       receipt = await this.authority.inspectDispatch({
-        fingerprint: entry.proposal.inputFingerprint,
+        fingerprint: this.state.dispatchKey(entry.proposal.inputFingerprint),
       });
     } catch {
       return { ...entry, state: unknownOutcome(entry) };
@@ -119,7 +126,7 @@ export class EffectDispatch {
     await enqueue(async () => {
       const { id, entry } = load(ref);
       this.rejectUnlessDispatchable(entry);
-      this.state.assertGranted(entry);
+      this.state.assertGranted(id, entry);
       assertScope(id, request);
       if (!stillGood) {
         const failed: Held = { ...entry, state: "failed" };
@@ -177,14 +184,14 @@ export class EffectDispatch {
     let permit: DispatchPermit | undefined;
     try {
       assertScope(id, request);
-      this.state.assertGranted(load(ref).entry);
+      this.state.assertGranted(id, load(ref).entry);
     } catch (error) {
       await rememberResult("failed");
       throw error;
     }
     try {
       permit = await this.authority?.openDispatch({
-        fingerprint: entry.proposal.inputFingerprint,
+        fingerprint: this.state.dispatchKey(entry.proposal.inputFingerprint),
         policyReceipt: id,
         ttlMs: dispatchTtl(timeoutMs),
       });
@@ -195,12 +202,10 @@ export class EffectDispatch {
     }
     try {
       assertScope(id, request);
-      this.state.assertGranted(load(ref).entry);
+      this.state.assertGranted(id, load(ref).entry);
       await run(view(id, load(ref).entry));
     } catch (error) {
-      const code = (error as { code?: unknown } | undefined)?.code;
-      // 非只读副作用在已派出后遭遇工具超时：结果真未知，进入对账且不在 Host 侧错收为 failed（底线 #3）。
-      const unknown = code === "EFFECT_RECONCILE_REQUIRED" || code === "TOOL_TIMEOUT";
+      const unknown = dispatchOutcomeUnknown(error);
       await rememberResult(unknown ? unknownOutcome(entry) : "failed");
       // 收成 `failed` 的（含读的「结果未知」）都在 Host 那边收口成失败，那一行不停在 `unknown`；真未知的写不收，留给对账。
       if (permit !== undefined && (!unknown || unknownOutcome(entry) === "failed")) {
@@ -231,7 +236,9 @@ export class EffectDispatch {
         ok: undefined,
       };
     }
-    return this.authority.inspectDispatch({ fingerprint: entry.proposal.inputFingerprint });
+    const fingerprint = entry.proposal.inputFingerprint;
+    const receipt = await this.authority.inspectDispatch({ fingerprint: this.state.dispatchKey(fingerprint) });
+    return { ...receipt, fingerprint };
   };
   reconcile: EffectChain['reconcile'] = async (ref: ExactRef<"effect">, proof: DispatchProof) => {
     const { load, view, held, enqueue, persist } = this.state;
@@ -252,7 +259,7 @@ export class EffectDispatch {
       ? (byPerson || proof.kind === "known-not-happened"
         ? { state: "not-dispatched" as const, receiptId: undefined, ok: undefined }
         : undefined)
-      : await this.authority.settleDispatch({ fingerprint: entry.proposal.inputFingerprint, proof });
+      : await this.authority.settleDispatch({ fingerprint: this.state.dispatchKey(entry.proposal.inputFingerprint), proof });
     if (settled === undefined || settled.state === "unknown") {
       return view(id, held.get(id) ?? entry);
     }

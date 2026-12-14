@@ -10,6 +10,7 @@ export type {
   DispatchState,
 } from "./contract.js";
 export type {
+  CommandProgress,
   CommandReceipt,
   CommandRequest,
   InteractiveRequest,
@@ -51,7 +52,6 @@ export type {
   PrologueHost,
   WorkspaceEntry,
   WorkspaceGrant,
-  WorkspaceMatch,
 } from "./contract.js";
 export type { AttachmentSubstitution, HostIntake, IntakeReceipt, IntakeSource } from "./contract.js";
 export {
@@ -62,13 +62,15 @@ export {
   patchBaseUnchanged,
 } from "./contract.js";
 export {
+  commandDurationMs,
+  commandProgram,
   carriesUserinfo,
   clampProcessOutputWindow,
   DEFAULT_PROCESS_OUTPUT_WINDOW_BYTES,
   FINISHED_BACKGROUND_OUTPUT_WINDOWS,
   PROCESS_OUTPUT_WINDOW_RANGE,
 } from "./process-io.js";
-export { isSkippedDir, normalizeRelativePath, PROTECTED_SEGMENTS } from "./workspace-path.js";
+export { normalizeRelativePath, PROTECTED_SEGMENTS } from "./workspace-path.js";
 export { describeSandboxGrants, normalizeSandboxGrants } from "./sandbox-grants.js";
 export type { SandboxGrants, SandboxPathGrant } from "./sandbox-grants.js";
 export {
@@ -93,6 +95,7 @@ export {
   assertStorageSegment,
   decodeMetadata,
   encodeMetadata,
+  readCommittedRecord,
   isPlainRecord,
   isStringArray,
   listAllOfKind,
@@ -113,3 +116,6 @@ export {
   MAX_RESPONSE_CONTENT_TYPE_CHARS,
   MAX_RESPONSE_SESSION_ID_CHARS,
 } from "./contract.js";
+
+export { commandProgressRelay, previewLineFilter, progressSink, PREVIEW_CHARS, PREVIEW_INTERVAL_MS, PREVIEW_LINES } from "./command-progress.js";
+export { WorkspaceTextDecoder, selectLines, validateTextWindow, type WorkspaceTextFile, type TextWindow } from "./workspace-text.js";

@@ -1,4 +1,8 @@
+export { appResources, type AppResources } from "./app-resources.js";
 export {
+  exactResource,
+  createManagedResourceStore,
+  collectionRatio,
   createResourceStore,
   DEFAULT_RESOURCE_LIMITS,
   isLineageSnapshot,
@@ -47,9 +51,13 @@ export {
 export {
   parseDocument,
   pickParser,
+  resolveParseLimits,
   DEFAULT_PARSE_LIMITS,
   type DocumentParser,
   type ParsedDocument,
   type ParseLimits,
 } from "./parse.js";
 export { readAllBytes } from "./publish.js";
+export type { ObservationPage, ObservationAccess, ObservationSource } from "./observation-pages.js";
+
+export { parseResourceSource, parseWorkspaceSource } from "./parse-source.js";

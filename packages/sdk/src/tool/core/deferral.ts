@@ -152,31 +152,27 @@ export function findDeferredTools(input: {
   return Object.freeze(scored.slice(0, input.limit).map((one) => one.spec));
 }
 
-/**
- * 一次 `find-tools` 最多回几份规格。
- *
- * 回太多就等于没延后过——那一轮的观察里塞进几十份 schema，和一开始
- * 就全带着是同一笔账。
- */
-export const FIND_TOOLS_MAX = 8;
+/** Presentation defaults only. Search always considers the entire remaining visible catalog. */
+export interface DiscoverySettings {
+  readonly pageSize: number;
+  readonly rosterSize: number;
+  readonly summaryChars: number;
+}
+export const DEFAULT_DISCOVERY: DiscoverySettings = Object.freeze({ pageSize: 8, rosterSize: 60, summaryChars: 160 });
 
-/** 名册最多列几条。再多就只报个数——一份列不完的名册和没有名册一样。 */
-const DEFERRED_ROSTER_MAX = 60;
-
-/**
- * 把延后了的那几条拼成一句话，摆进 `find-tools` 的说明里。
- *
- * **名字和那一句话照样给**，省掉的只有参数形状。模型看不见名字的话，
- * 它连该搜什么都不知道。
- */
 export function deferredRoster(
   deferred: readonly DeferredToolNote[],
+  settings: DiscoverySettings = DEFAULT_DISCOVERY,
+  native = false,
 ): string {
-  const shown = deferred.slice(0, DEFERRED_ROSTER_MAX);
-  const lines = shown.map((one) => `- ${one.name}: ${firstSentence(one.description)}`);
+  const shown = deferred.slice(0, settings.rosterSize);
+  const lines = shown.map(one => settings.summaryChars === 0 ? `- ${one.name}` :
+    `- ${one.name}: ${firstSentence(one.description, settings.summaryChars)}`);
   const rest = deferred.length - shown.length;
   return [
-    `These ${String(deferred.length)} tools are available but their input shapes were left out of this turn:`,
+    native
+      ? `Initial catalog of ${deferred.length} deferred tools. Referenced tools are already loaded and excluded from further searches:`
+      : `These ${String(deferred.length)} tools are available but their input shapes were left out of this turn:`,
     ...lines,
     // 列不下的那些**说出来有多少**，不是悄悄截断：悄悄截断之后模型会
     // 以为它看到的就是全部。
@@ -185,9 +181,13 @@ export function deferredRoster(
 }
 
 /** 取第一句。说明可能很长，而名册上一条只该占一行。 */
-function firstSentence(description: string): string {
+function firstSentence(description: string, chars: number): string {
   const flat = description.replace(/\s+/g, " ").trim();
+  if (!Number.isFinite(chars)) return flat;
   const stop = flat.indexOf(". ");
   const cut = stop < 0 ? flat : flat.slice(0, stop + 1);
-  return cut.length > 160 ? `${cut.slice(0, 157)}...` : cut;
+  if (cut.length <= chars) return cut;
+  let end = chars - 1;
+  if (end > 0 && /[\uD800-\uDBFF]/.test(cut[end - 1]!)) end--;
+  return `${cut.slice(0, end)}…`;
 }

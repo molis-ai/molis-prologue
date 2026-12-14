@@ -105,12 +105,17 @@ describe("Tauri 网络流：单通道双门完成", () => {
     expect(invoke.mock.calls).toEqual([[`${PLUGIN}|model_network_cancel`, { handle: { id: "prepared" }, failed: true }]]);
   });
 
-  it("a cancel while the authorization is still pending returns cancelled, like Node, and sends nothing", async () => {
+  it.each(["immediate", "authorizing"])("a cancel (%s) returns cancelled, like Node, and sends nothing", async when => {
     invoke.mockImplementation(async () => undefined);
     const held = defer<() => void>();
     const fence = vi.fn();
     const host = createTauriHost();
-    const pending = host.executeModelNetwork({ handle: { id: "prepared" }, onFrame() {}, beforeDispatch: () => held.promise });
+    const entered = defer<void>();
+    const pending = host.executeModelNetwork({ handle: { id: "prepared" }, onFrame() {}, beforeDispatch: () => {
+      entered.resolve(undefined);
+      return held.promise;
+    } });
+    if (when === "authorizing") await entered.promise;
     await host.cancelModelNetwork({ id: "prepared" });
     await expect(pending).resolves.toBe("cancelled");
     held.resolve(fence);
@@ -541,4 +546,32 @@ describe("Tauri 网络流：按字节收正文", () => {
     expect(error.code).toBe("HOST_RESPONSE_INVALID");
     expect(error.message).toContain("asked for text");
   });
+});
+
+it("bounds command IPC previews, detaches late channels and permits calls without a subscriber", async ({ onTestFinished }) => {
+  vi.stubGlobal("__TAURI_INTERNALS__", { invoke });
+  onTestFinished(() => { vi.unstubAllGlobals(); });
+  const host = createTauriHost();
+  const request = { rootRef: { kind: "authorized-root" as const, id: "r", revision: 1 },
+    executable: "echo", argv: [], cwd: ".", timeoutMs: 500, envAllowlist: [] };
+  const receipt = { exitCode: 0, stdout: "ok", stderr: "", truncated: false, timedOut: false, cancelled: false };
+  let channel!: FakeChannel;
+  invoke.mockReset().mockImplementationOnce((cmd, args) => {
+    expect(cmd).toBe(PLUGIN + "|workspace_run_command");
+    channel = args.onProgress;
+    channel.emit({ bytes: 0, tail: [] });
+    channel.emit({ bytes: -1, tail: [] });
+    channel.emit({ bytes: 12, tail: ["ok", "a".repeat(300), "bad\nline"] });
+    channel.emit({ bytes: 12, tail: ["duplicate"] });
+    return receipt;
+  }).mockResolvedValueOnce(receipt);
+  const events: unknown[] = [];
+  await expect(host.runCommand(request, event => { events.push(event); throw new Error("observer"); })).resolves.toEqual(receipt);
+  channel.emit({ bytes: 20, tail: ["late"] });
+  expect(events).toEqual([{ bytes: 0, tail: [] }, { bytes: 12, tail: ["ok"] }]);
+  await host.runCommand(request);
+  expect(invoke.mock.calls.at(-1)![1]).toHaveProperty("onProgress", null);
+  invoke.mockResolvedValueOnce(receipt);
+  await host.runCommand({ ...request, timeoutMs: Infinity });
+  expect(JSON.parse(JSON.stringify(invoke.mock.calls.at(-1)![1])).timeoutMs).toBe(Number.MAX_SAFE_INTEGER);
 });

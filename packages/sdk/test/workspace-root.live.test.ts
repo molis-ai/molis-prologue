@@ -221,7 +221,14 @@ describe("真实 Host 上的授权根", () => {
     await refused(() => host.runCommand({ rootRef: root.ref, executable: "ls", argv: [], cwd: "appdata/store", envAllowlist: ["PATH"], timeoutMs: 5_000 }), "cwd");
     await refused(() => host.authorizeRoot({ path: store }), "authorize the store");
     await refused(() => host.authorizeRoot({ path: join(store, "..", "store") }), "authorize the store by another spelling");
-    expect((await host.searchFiles({ rootRef: root.ref, query: "STORE_ONLY_TOKEN", path: "." })).matches).toEqual([]);
+    const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true },
+      posture: { sandbox: "workspace-write" } });
+    try {
+      const adopted = await runtime.workspace.adopt(root);
+      const reader = runtime.workspace.reader(adopted.ref, createIgnoreRules());
+      expect((await reader.search({ query: "STORE_ONLY_TOKEN", includeIgnored: true })).matches).toEqual([]);
+      expect((await reader.search({ query: "sibling" })).matches.map(hit => hit.path)).toEqual(["appdata/other.txt"]);
+    } finally { await runtime.shutdown(); }
     expect(readFileSync(join(store, "probe.txt"), "utf8")).toBe("STORE_ONLY_TOKEN\n");
     expect(() => readFileSync(join(store, "new.txt"))).toThrow();
 

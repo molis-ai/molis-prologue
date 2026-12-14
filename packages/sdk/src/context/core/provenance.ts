@@ -1,4 +1,4 @@
-import { createPrologueError, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
+import { type SourceCitation, createPrologueError, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import { screenInbound, type InboundScreening } from "./screening.js";
 
 /**
@@ -103,6 +103,10 @@ export function contextMemoryReference(input: ContextMemoryReference): ContextMe
 }
 
 export interface ContextItem {
+  /** Mounted search provenance. Does not grant access to the source. */
+  readonly citation?: SourceCitation;
+  /** Accepted cross-session material. For App readback only, never a disclosure grant. */
+  readonly envelope?: ExactRef<"envelope">;
   readonly memory?: ContextMemoryReference;
   readonly source: ContextSource;
   /** 由 `source` 推出来，调用方**不能自己指定**。 */
@@ -128,13 +132,15 @@ export interface ContextItem {
   /** Cache-stability zone for system instructions (`"dynamic"` sits outside the static cache breakpoint while keeping `trust: "instruction"`). */
   readonly zone?: "static" | "dynamic";
   /**
-   * 入站筛选结果。**每条都筛、只标不拦**：结果进回执和 `flagged`，
+   * 入站筛选结果。**仅受信 developer 跳过，其他来源只标不拦**：结果进回执和 `flagged`，
    * 不改信任等级，也不挡进包。
    */
   readonly screening: InboundScreening;
 }
 
 export interface ContextItemInput {
+  /** Accepted cross-session material. For App readback only, never a disclosure grant. */
+  readonly envelope?: ExactRef<"envelope">;
   readonly memory?: ContextMemoryReference;
   readonly source: ContextSource;
   readonly origin: string;
@@ -149,6 +155,9 @@ export interface ContextItemInput {
    */
   readonly maxChars?: number;
 }
+
+// Only App developer instructions bypass advisory screening. A pass confers no authority.
+const developerScreening: InboundScreening = Object.freeze({ verdict: "pass", reasons: Object.freeze([]) });
 
 /**
  * 造一条上下文条目。信任等级由来源**推导**，不接受调用方指定——
@@ -184,6 +193,8 @@ export function contextItem(input: ContextItemInput): ContextItem {
     : input.text;
 
   const item: ContextItem = {
+    ...(input.source === "cross-session" && input.envelope
+      ? { envelope: Object.freeze(validateExactRef(input.envelope, "envelope")) } : {}),
     ...(memory === undefined ? {} : { memory }),
     source: input.source,
     trust,
@@ -197,7 +208,7 @@ export function contextItem(input: ContextItemInput): ContextItem {
     ...(input.zone === "dynamic" && trust === "instruction" && input.source !== "user" ? { zone: "dynamic" as const } : {}),
     // 筛的是**截过之后**那一段：进模型的是哪一段就筛哪一段，否则被切掉
     // 的尾巴会替留下来的那截背锅（或者替它脱罪）。
-    screening: screenInbound(text),
+    screening: input.source === "developer" ? developerScreening : screenInbound(text),
   };
   return Object.freeze(item);
 }
@@ -214,4 +225,21 @@ export function contextItemMessageText(item: Pick<ContextItem, "source" | "trust
       ...(item.memory?.modelIdentity === undefined ? {} : {
         memory: { id: item.memory.ref.id, scope: item.memory.modelIdentity.scope },
       }), text: item.text });
+}
+
+export function boundaryNonce(): string {
+  const bytes = new Uint8Array(8);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, one => one.toString(16).padStart(2, "0")).join("");
+}
+
+/** One immutable, untrusted data envelope per accepted working snapshot. */
+export function workingSnapshotText(text: string): string {
+  const origin = `snapshot-${boundaryNonce()}`;
+  const data = contextItemMessageText({ trust: "data", source: "cross-session", origin, text });
+  return `<${origin}>\n${data.replaceAll("<", "\\u003c")}\n</${origin}>`;
+}
+
+export function wrapGeneratedSummary(summary: string): string {
+  return `[earlier conversation, summarised]\n${summary}`;
 }

@@ -89,11 +89,7 @@ async function approving(input: {
     asked.push(event);
     void (async () => {
       const now = await runtime.readClock();
-      await runtime.effects.pendings.answer(
-        event.pendingRef,
-        { kind: "effect-approval", answer: input.answer ?? "allow", ...(input.remember === true ? { remember: { scope: "session" as const } } : {}) },
-        now,
-      );
+      await runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: input.answer ?? "allow", ...(input.remember === true ? { remember: { scope: "session" as const } } : {}) });
     })();
   });
   await new Promise<void>((resolve) => {
@@ -305,7 +301,7 @@ describe("批准之后那一笔真的落地", () => {
       seen.push(event);
       if (event.type !== "awaiting-approval") return;
       void (async () => {
-        await runtime.effects.pendings.answer(event.pendingRef, { kind: "effect-approval", answer: "deny" }, await runtime.readClock());
+        await runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: "deny" });
       })();
     });
     await new Promise<void>((resolve) => {

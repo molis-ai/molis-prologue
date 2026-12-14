@@ -1,3 +1,4 @@
+import { fileByteLimit, validateTextWindow, type WorkspaceTextFile, type WorkspaceTextRequest } from "../core/workspace-text.js";
 import {
   bytesToLatin1,
   createPrologueError,
@@ -9,11 +10,13 @@ import {
   type ClockReading,
 } from "../../kernel/core/index.js";
 import {
+  commandDurationMs,
   HOST_CAPABILITIES,
   HOST_PROTOCOL_MAJOR,
   normalizeSandboxGrants,
 } from "../core/index.js";
 import type { NetworkAllowance } from "../core/index.js";
+import { progressSink } from "../core/index.js";
 import { TauriStorage } from "./tauri-storage.js";
 import { call, ipc } from "./tauri-ipc.js";
 import { createTauriModelDispatch } from "./tauri-model-network.js";
@@ -229,14 +232,6 @@ export function createTauriHost(): PrologueHost {
     async listDir(input) {
       const raw = await call("workspace_list", { rootRef: input.rootRef, path: input.path });
       return readEntries(raw);
-    },
-    async searchFiles(input) {
-      const raw = await call("workspace_search", {
-        rootRef: input.rootRef,
-        query: input.query,
-        path: input.path,
-      });
-      return readMatches(raw);
     },
     async startBackgroundCommand(request) {
       const raw = await call("workspace_start_background", {
@@ -484,31 +479,37 @@ export function createTauriHost(): PrologueHost {
       }
       return { restored: restored as string[] };
     },
-    async runCommand(request) {
-      const raw = await call("workspace_run_command", {
-        rootRef: request.rootRef,
-        executable: request.executable,
-        argv: [...request.argv],
-        cwd: request.cwd,
-        envAllowlist: [...request.envAllowlist],
-        envWithoutUserinfo: [...(request.envWithoutUserinfo ?? [])],
-        stdin: request.stdin ?? null,
-        timeoutMs: request.timeoutMs,
-        commandId: request.commandId ?? null,
-        // 点名的声明跟着过线；先经同套正规化核验，Rust 侧再核，报 `absent` 的它也不假装放开了什么。
-        grants: request.grants === undefined ? null : normalizeSandboxGrants(request.grants),
-      });
-      return readCommandReceipt(raw);
+    async runCommand(request, onProgress) {
+      const channel = onProgress && new (await ipc()).Channel();
+      if (channel && onProgress) channel.onmessage = progressSink(onProgress);
+      try {
+        const raw = await call("workspace_run_command", {
+          onProgress: channel ?? null,
+          rootRef: request.rootRef,
+          executable: request.executable,
+          argv: [...request.argv],
+          cwd: request.cwd,
+          envAllowlist: [...request.envAllowlist],
+          envWithoutUserinfo: [...(request.envWithoutUserinfo ?? [])],
+          stdin: request.stdin ?? null,
+          timeoutMs: commandDurationMs(request.timeoutMs),
+          commandId: request.commandId ?? null,
+          // 点名的声明跟着过线；先经同套正规化核验，Rust 侧再核，报 `absent` 的它也不假装放开了什么。
+          grants: request.grants === undefined ? null : normalizeSandboxGrants(request.grants),
+        });
+        return readCommandReceipt(raw);
+      } finally {
+        if (channel) channel.onmessage = () => {};
+      }
     },
     async readFile(input) {
-      // An absent or non-finite maxBytes is omitted so Rust reads it as None (the 64 KiB cap);
-      // finite values are sanitized to a nonnegative safe integer matching Rust `u64`.
-      const maxBytes =
-        input.maxBytes === undefined || !Number.isFinite(input.maxBytes)
-          ? undefined
-          : Math.min(Math.max(0, Math.floor(input.maxBytes)), Number.MAX_SAFE_INTEGER);
-      const raw = await call("workspace_read", { rootRef: input.rootRef, path: input.path, maxBytes });
-      return readFileResult(raw);
+      const lines = input.lines && { ...input.lines };
+      if (lines) validateTextWindow(lines);
+      const previewBytes = lines ? undefined : fileByteLimit(input.previewBytes);
+      const raw = await call("workspace_read", {
+        rootRef: input.rootRef, path: input.path, maxBytes: fileByteLimit(input.maxBytes), lines, previewBytes,
+      });
+      return readFileResult(raw, { ...(lines && { lines }), ...(previewBytes !== undefined && { previewBytes }) });
     },
     async readBytes(input) {
       const raw = await call("workspace_read_bytes", {
@@ -561,6 +562,15 @@ function readRewindContentsSide(raw: unknown, label: string): { exists: boolean;
   return { exists: value.exists, text: value.text };
 }
 
+function rewindLengths(input: unknown): NonNullable<RewindPreview["files"][number]["byteLengths"]> {
+  const size = (value: unknown) => {
+    if (value === null || (typeof value === "number" && Number.isSafeInteger(value) && value >= 0)) return value;
+    throw createPrologueError("HOST_RESPONSE_INVALID", "Rewind file length was invalid.");
+  };
+  const row = input as { current?: unknown; restored?: unknown } | null;
+  return { current: size(row?.current), restored: size(row?.restored) };
+}
+
 function readRewindPreviewFile(raw: unknown): RewindPreview["files"][number] {
   if (typeof raw !== "object" || raw === null) {
     throw createPrologueError("HOST_RESPONSE_INVALID", "Rewind preview file was invalid.");
@@ -573,6 +583,7 @@ function readRewindPreviewFile(raw: unknown): RewindPreview["files"][number] {
     path: value.path,
     current: optionalDigest(value.current, "current digest"),
     restored: optionalDigest(value.restored, "restored digest"),
+    ...(value.byteLengths != null && { byteLengths: rewindLengths(value.byteLengths) }),
   };
   if (value.contents === undefined || value.contents === null) {
     return file;
@@ -810,34 +821,7 @@ function readEntries(raw: unknown): { entries: { path: string; kind: "file" | "d
   };
 }
 
-function readMatches(raw: unknown): { matches: { path: string; line: number; text: string }[]; truncated?: boolean } {
-  if (typeof raw !== "object" || raw === null) {
-    throw createPrologueError("HOST_RESPONSE_INVALID", "Search result was not an object.");
-  }
-  const matches = (raw as { matches?: unknown }).matches;
-  // 原生那侧没搜完（命中太多、走得太深、跳过了大文件）就说一声，不让一份不全的结果看起来是全部。
-  const truncated = (raw as { truncated?: unknown }).truncated === true;
-  if (!Array.isArray(matches)) {
-    throw createPrologueError("HOST_RESPONSE_INVALID", "Search result was invalid.");
-  }
-  return {
-    matches: matches.map((match) => {
-      if (typeof match !== "object" || match === null) {
-        throw createPrologueError("HOST_RESPONSE_INVALID", "Search match was invalid.");
-      }
-      const path = (match as { path?: unknown }).path;
-      const line = (match as { line?: unknown }).line;
-      const text = (match as { text?: unknown }).text;
-      if (typeof path !== "string" || typeof line !== "number" || typeof text !== "string") {
-        throw createPrologueError("HOST_RESPONSE_INVALID", "Search match was invalid.");
-      }
-      return { path, line, text };
-    }),
-    ...(truncated ? { truncated } : {}),
-  };
-}
-
-function readFileResult(raw: unknown): { path: string; text: string; digest: string } {
+function readFileResult(raw: unknown, request: Pick<WorkspaceTextRequest, "lines" | "previewBytes">): WorkspaceTextFile {
   if (typeof raw !== "object" || raw === null) {
     throw createPrologueError("HOST_RESPONSE_INVALID", "File read was not an object.");
   }
@@ -856,7 +840,28 @@ function readFileResult(raw: unknown): { path: string; text: string; digest: str
   if (typeof digest !== "string" || digest.length < 1) {
     throw createPrologueError("HOST_RESPONSE_INVALID", "File read had no digest.");
   }
-  return { path, text, digest };
+  const range = (raw as { range?: unknown }).range;
+  return { path, text, digest, ...(range === undefined ? {} : { range: readTextRange(range, request, text) }) };
+}
+
+function readTextRange(raw: unknown, request: Pick<WorkspaceTextRequest, "lines" | "previewBytes">, text: string): NonNullable<WorkspaceTextFile["range"]> {
+  const invalid = () => createPrologueError("HOST_RESPONSE_INVALID", "File read reported an invalid window.");
+  if (typeof raw !== "object" || raw === null) throw invalid();
+  const { firstLine, lastLine, totalLines, truncated, partialFirstLine } = raw as Record<string, unknown>;
+  if (typeof firstLine !== "number" || typeof lastLine !== "number" || typeof totalLines !== "number" ||
+      !Number.isSafeInteger(firstLine) || !Number.isSafeInteger(lastLine) || !Number.isSafeInteger(totalLines) ||
+      firstLine < 1 || lastLine < firstLine - 1 || totalLines < 0 || typeof truncated !== "boolean") throw invalid();
+  const window = request.lines;
+  if (window) {
+    const skip = window.skip ?? 0;
+    const start = window.from === "head" ? skip : Math.max(0, totalLines - skip - window.take);
+    const count = Math.max(0, Math.min(totalLines - skip, window.take));
+    if (firstLine !== start + 1 || lastLine !== start + count || truncated !== (count < totalLines)) throw invalid();
+  } else if (request.previewBytes === undefined || !truncated || firstLine !== 1 || lastLine > totalLines) throw invalid();
+  if (partialFirstLine !== undefined &&
+      (partialFirstLine !== true || window || totalLines < 1 || lastLine !== Number(text.length > 0) || text.includes("\n"))) throw invalid();
+  return { firstLine, lastLine, totalLines, truncated,
+    ...(partialFirstLine === true && { partialFirstLine: true as const }) };
 }
 
 function readHandle(raw: unknown): ModelNetworkHandle {

@@ -31,6 +31,7 @@ import {
   HOST_PROTOCOL_MAJOR,
   isCapabilityPresent,
 } from "../../host/core/index.js";
+import { createPatternExecutor } from "../../host/plugin/pattern-runner.js";
 import { createSecretScanner } from "../../workspace/core/index.js";
 import type { Guardrail } from "../../agent/core/index.js";
 import {
@@ -291,6 +292,7 @@ export async function assembleOpening(
   | "approval"
   | "runtimeConfig"
   | "rules"
+  | "patterns"
   | "secretScanner"
   | "receipt"
   | "guardrails"
@@ -318,7 +320,8 @@ export async function assembleOpening(
    * 写前扫密钥：内置名单 + App 配的额外模式。模式在**这里**核——不合法
    * 或会灾难性回溯的让建 Runtime 失败，不留到写盘那一刻。
    */
-  const secretScanner = createSecretScanner(runtimeConfig.workspace.secretPatterns);
+  const patterns = createPatternExecutor(runtimeConfig.tool.quickTimeoutMs);
+  const secretScanner = createSecretScanner(runtimeConfig.workspace.secretPatterns, patterns);
   if (!Number.isFinite(runtimeConfig.workspace.leaseWaitMs) || runtimeConfig.workspace.leaseWaitMs < 0) {
     throw createPrologueError(
       "RUNTIME_OPTIONS_INVALID",
@@ -384,6 +387,7 @@ export async function assembleOpening(
     approval,
     runtimeConfig,
     rules,
+    patterns,
     secretScanner,
     receipt,
     guardrails,

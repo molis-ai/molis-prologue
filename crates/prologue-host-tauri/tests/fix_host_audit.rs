@@ -115,11 +115,11 @@ fn read_http_request(stream: &mut TcpStream) -> String {
 }
 
 #[test]
-fn p0_01_search_skips_hard_sensitive_and_write_blocks_nonexistent_sensitive() {
+fn p0_01_workspace_read_and_write_enforce_sensitive_boundaries() {
     let app = harness(&[
         "sandbox_declare",
         "workspace_authorize",
-        "workspace_search",
+        "workspace_read",
         "workspace_apply_patch",
         "workspace_change_path",
     ]);
@@ -147,20 +147,28 @@ fn p0_01_search_skips_hard_sensitive_and_write_blocks_nonexistent_sensitive() {
     .expect("authorize");
     let root_ref = grant["ref"].clone();
 
-    let search = invoke(
-        &window,
-        "workspace_search",
-        json!({ "rootRef": root_ref, "query": "NEEDLE", "path": "." }),
-    )
-    .expect("search");
-    let mut paths: Vec<String> = search["matches"]
-        .as_array()
-        .expect("matches")
-        .iter()
-        .map(|one| one["path"].as_str().unwrap().to_string())
-        .collect();
-    paths.sort();
-    assert_eq!(paths, vec![".env.example", "cert.pem", "src/ok.txt"]);
+    for bad in [".env", ".ssh/id_rsa", ".aws/credentials", "private.pem"] {
+        let error = invoke(
+            &window,
+            "workspace_read",
+            json!({ "rootRef": root_ref, "path": bad }),
+        )
+        .expect_err("sensitive file");
+        assert_eq!(error["code"], "ROOT_PATH_PROTECTED", "{bad}");
+    }
+    for (path, text) in [
+        (".env.example", "NEEDLE=from-example\n"),
+        ("cert.pem", "NEEDLE=from-cert\n"),
+        ("src/ok.txt", "NEEDLE=from-ok\n"),
+    ] {
+        let file = invoke(
+            &window,
+            "workspace_read",
+            json!({ "rootRef": root_ref, "path": path }),
+        )
+        .expect("visible text");
+        assert_eq!(file["text"], text);
+    }
 
     // 新建尚不存在的硬敏感文件 / 移入硬敏感路径必须当场被 ROOT_PATH_PROTECTED 拦住。
     invoke(
@@ -925,6 +933,7 @@ fn p2_case_insensitive_env_without_userinfo() {
             None,
             None,
             &SpawnOptions {
+                progress: None,
                 stdin: None,
                 env_without_userinfo: vec![var.to_ascii_lowercase()],
             },

@@ -3,6 +3,7 @@ import {
   createRuntime,
   type ContextCompactor,
   type HookEvent,
+  type HookContext,
   type HookVerdict,
   type ModelEvent,
   type Runtime,
@@ -83,6 +84,71 @@ async function ready(options: {
   }
   return { runtime, fired };
 }
+
+it.each(["app", "role", "policy", "protected", "writable"] as const)("根任务只在最终授权内写入，拒绝不产生执行后钩子 (%s)", async mode => {
+  const write = { frames: ["data: " + JSON.stringify({ choices: [{ index: 0, delta: {
+    tool_calls: [{ index: 0, id: "file", function: { name: "write", arguments: JSON.stringify({ path: mode === "protected" ? "node_modules/cache-note.md" : "fixture.md", text: "saved" }) } }],
+  } }] }) + "\n", "data: [DONE]\n"] };
+  const runtime = await createRuntime({ app: APP, preset: "local-agent", network: { model: true },
+    posture: { sandbox: "workspace-write" }, rules: [{ source: "user", effect: mode === "policy" ? "deny" : "allow", match: { what: "tool" } }],
+    host: createMemoryHost({ network: { model: true }, script: { turns: [write, says("done")] } }) });
+  try {
+    const fired: string[] = [];
+    for (const event of ["tool-after", "tool-failed"] as const) runtime.hooks.register({
+      event, id: event, toolFilter: ["write"], handler() { fired.push(event); return { kind: "allow" }; },
+    });
+    const root = await runtime.workspace.authorize({ path: "/project", posture: "workspace-write", trusted: true });
+    const key = await runtime.credentials.write({ label: "key", secret: { plaintext: new TextEncoder().encode("test-key") } });
+    const role = runtime.characters.create({ id: "review", name: "review", role: "read", posture: { sandbox: "read-only" } });
+    const { run, control } = await runtime.startAgentRun({ session: await runtime.sessions.create(), rootRef: root.ref,
+      agent: { mode: "build", toolNames: ["write"], ...(mode === "app" && { sandbox: "read-only" as const }), ...(mode === "role" && { characterRef: role.ref }) },
+      start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "sample",
+        credentialRef: key.ref, messages: [{ role: "user", text: "write sample" }] } });
+    const results: ModelEvent[] = [];
+    await new Promise<void>(resolve => run.subscribe(event => {
+      if (event.type === "tool-result") results.push(event);
+      if (["completed", "failed", "cancelled"].includes(event.type)) resolve();
+    }));
+    if (mode === "app" || mode === "role") expect(control.frozen.limits.mayMutateFiles).toBe(false);
+    const { entries } = await runtime.workspace.reader(root.ref, runtime.workspace.ignoreFor(root.ref)).list({});
+    expect(results).toHaveLength(1);
+    expect(JSON.stringify(results)).toContain(mode === "writable" ? "wrote" : mode === "policy" ? "EFFECT_NOT_AUTHORIZED" : mode === "protected" ? "ROOT_PATH_PROTECTED" : "COMMAND_DENIED");
+    expect(entries.map(item => item.path)).toEqual(mode === "writable" ? ["fixture.md"] : []);
+    expect(fired).toEqual(mode === "writable" ? ["tool-after"] : []);
+  } finally { await runtime.shutdown(); }
+});
+
+it("已提交失败按会话和 Run 只投一次安全码，重开与回看不重投", async () => {
+  const runtime = await createRuntime({
+    app: APP, preset: "local-agent", network: { model: true },
+    host: createMemoryHost({ network: { model: true }, script: {
+      fail: { code: "MODEL_HTTP_ERROR", message: "private-text", status: 400 },
+      failSignal: { dispatched: true, retryable: false },
+    } }),
+  });
+  try {
+    const session = await runtime.sessions.create();
+    const cred = await runtime.credentials.write({ label: "primary", secret: { plaintext: new TextEncoder().encode("test-primary") } });
+    const seen: HookContext[] = [];
+    runtime.hooks.register({ event: "session-stop-failed", id: "after-error", forSession: session.ref.id, blocking: true,
+      async handler(context) {
+        if ((await session.terminalRuns()).some(ref => ref.id === context.origin?.run)) seen.push(context); return { kind: "deny", why: "cannot rewrite terminal" }; } });
+    const { run } = await runtime.startAgentRun({ ...(await bound(runtime, session)),
+      start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "sample",
+        credentialRef: cred.ref, messages: [{ role: "user", text: "private-input" }] }, agent: { mode: "build" } });
+    const last = await new Promise<ModelEvent>(resolve => run.subscribe(event => {
+      if (["completed", "failed", "cancelled"].includes(event.type)) resolve(event);
+    }));
+    expect(last).toMatchObject({ type: "failed", error: { code: "MODEL_HTTP_ERROR" } });
+    const reopened = (await runtime.sessions.open(session.ref))!;
+    await reopened.conversation();
+    expect(seen).toHaveLength(1);
+    const ids = { session: session.ref.id, run: run.ref.id };
+    expect(seen[0]!.origin).toEqual(ids);
+    expect(seen[0]!.input).toEqual({ ...ids, code: "MODEL_HTTP_ERROR" });
+    expect(JSON.stringify(seen)).not.toContain("private-");
+  } finally { await runtime.shutdown(); }
+});
 
 async function run(runtime: Runtime): Promise<readonly ModelEvent[]> {
   const cred = await runtime.credentials.write({

@@ -1,3 +1,4 @@
+import { fetchWebPage, withStoredText, type ToolObservationScope } from "../../tool/core/index.js";
 /**
  * **工具与写入口的接线。**
  *
@@ -12,13 +13,14 @@ import { assertReady } from "./runtime-support.js";
 import { parseCharacterRef } from "../../character/core/index.js";
 import { createMcpResourcePages, mcpUriStillOffered } from "../../mcp/core/index.js";
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import { assertAssembled } from "../../runtime/core/index.js";
+import { assertAssembled, newInstanceId } from "../../runtime/core/index.js";
 import type { RewindWorkspacePort, Session, LedgerSlice } from "../../session/core/index.js";
 import {
   createWorkspaceMutator,
   WORKSPACE_COMMAND_KIND,
   type CommandReview,
   type PatchReview,
+  type DigestRewindReview,
   type RewindReview,
   type WorkspaceMutator,
 } from "../../workspace/core/index.js";
@@ -27,7 +29,7 @@ import { taskBoardSurface } from "./surfaces.js";
 import { narrowerSandbox } from "../../agent/core/index.js";
 import {
   type FrozenToolView, type SystemToolAvailability, type ToolInvoker, type ToolRegistration,
-  MAX_TOOL_IMAGE_BYTES, createToolInvoker, gatedByBroker, overlayFrozenToolCatalog, scopeFrozenToolCatalog,
+  createToolInvoker, gatedByBroker, overlayFrozenToolCatalog, scopeFrozenToolCatalog,
   windowPictureMediaType,
 } from "../../tool/core/index.js";
 import { beginIntake } from "../../resource/core/index.js";
@@ -48,17 +50,17 @@ export function assembleToolDeps(
     | "characters"
     | "effects"
     | "effectTreePause"
-    | "fetchPageHere"
     | "hooks"
     | "images"
     | "input"
+    | "prepareCapacity"
     | "mcp"
     | "random"
     | "resources"
     | "runtime"
     | "runtimeConfig"
     | "speech"
-    | "surfaces"
+    | "surfaceForTools"
     | "surfaceGuard"
     | "systemTools"
     | "tools"
@@ -68,7 +70,7 @@ export function assembleToolDeps(
 ): Pick<RuntimeScope, "sharedSystemToolDeps" | "buildInvoker"> {
   const {
     input, runtimeConfig, cells, random, resources, effects, workspace, tools, systemTools,
-    fetchPageHere, hooks, mcp, boards, images, webSearch, speech, surfaces, characters,
+    hooks, mcp, boards, images, webSearch, speech, surfaceForTools, characters,
   } = scope;
 
   /**
@@ -97,6 +99,7 @@ export function assembleToolDeps(
     };
     return ({
     workspace,
+    ...(at.rootRef && { noteRead: workspace.observedOn(at.rootRef).note }),
     rootRef: at.rootRef,
     /**
      * MCP 那一侧的资料和提示模板。**只念快照，不再连一次。**
@@ -196,7 +199,7 @@ export function assembleToolDeps(
      *
      * 没设默认配置就是这一项不可用：工具仍在闭集里，调用时照实报。
      */
-    generateImage: async (wanted: Omit<Parameters<typeof images.generate>[0], "protocol" | "endpoint" | "credentialRef" | "model">) => {
+    generateImage: async (wanted: Omit<Parameters<typeof images.generate>[0], "protocol" | "endpoint" | "credentialRef" | "model">, callId?: string) => {
       const held = images.defaults();
       if (held === undefined) {
         throw createPrologueError(
@@ -216,14 +219,14 @@ export function assembleToolDeps(
        * 反的那一版会让模型盖掉 provider、端点和钥匙，而那等于把选 provider
        * 和选钥匙的权力交给提示词。
        */
-      return images.generate({ ...wanted, ...held });
+      return images.generate({ ...wanted, ...held }, at.toolUsage?.(callId));
     },
     /**
      * 模型那条路的网页搜索。**和 `runtime.webSearch` 是同一家 adapter**。
      *
      * 没设默认配置就是这一项不可用：工具仍在闭集里，调用时照实报。
      */
-    webSearch: async (wanted: Omit<Parameters<typeof webSearch.search>[0], "protocol" | "endpoint" | "credentialRef">) => {
+    webSearch: async (wanted: Omit<Parameters<typeof webSearch.search>[0], "protocol" | "endpoint" | "credentialRef">, callId?: string) => {
       const held = webSearch.defaults();
       if (held === undefined) {
         throw createPrologueError(
@@ -236,14 +239,14 @@ export function assembleToolDeps(
       const signal = wanted.signal && held.signal
         ? AbortSignal.any([wanted.signal, held.signal])
         : wanted.signal ?? held.signal;
-      return webSearch.search({ ...wanted, ...held, ...(signal === undefined ? {} : { signal }) });
+      return webSearch.search({ ...wanted, ...held, ...(signal === undefined ? {} : { signal }) }, at.toolUsage?.(callId));
     },
     /**
      * 模型那条路的说话与听写。**和 `runtime.speech` 是同一份 adapter。**
      *
      * 两样各自判各自的默认：只设了听写的构建，`speak` 仍照实报不可用。
      */
-    speak: async (wanted: { readonly text: string; readonly voice?: string; readonly format?: "mp3" | "wav" | "opus" | "aac" | "flac" | "pcm"; readonly speed?: number }) => {
+    speak: async (wanted: { readonly text: string; readonly voice?: string; readonly format?: "mp3" | "wav" | "opus" | "aac" | "flac" | "pcm"; readonly speed?: number }, callId?: string) => {
       const held = speech.speechDefaults();
       if (held === undefined) {
         throw createPrologueError(
@@ -252,9 +255,9 @@ export function assembleToolDeps(
         );
       }
       // `held` 在后面：模型不该盖得掉 provider、端点和钥匙。理由同出图。
-      return speech.speak({ ...wanted, ...held });
+      return speech.speak({ ...wanted, ...held }, at.toolUsage?.(callId));
     },
-    transcribe: async (wanted: { readonly audio: ExactRef<"resource">; readonly language?: string; readonly hint?: string }) => {
+    transcribe: async (wanted: { readonly audio: ExactRef<"resource">; readonly language?: string; readonly hint?: string }, callId?: string) => {
       const held = speech.transcriptDefaults();
       if (held === undefined) {
         throw createPrologueError(
@@ -262,9 +265,15 @@ export function assembleToolDeps(
           'Transcribing needs this Runtime\'s transcription defaults; call runtime.speech.useTranscriptDefaults first.',
         );
       }
-      return speech.transcribe({ ...wanted, ...held });
+      return speech.transcribe({ ...wanted, ...held }, at.toolUsage?.(callId));
     },
-    surfaces: { control: surfaces, guard: scope.surfaceGuard, ...surfaceToolResources(resources), limits: at.surfaceLimits ?? runtimeConfig.tool.surface },
+    surfaces: {
+      control: surfaceForTools(at.uiLimits ?? runtimeConfig["ui-control"]),
+      guard: scope.surfaceGuard,
+      ...surfaceToolResources(resources),
+      ...(at.uiLimits && { storedText: withStoredText }),
+      limits: at.surfaceLimits ?? runtimeConfig.tool.surface,
+    },
     ignore: at.ignore,
     now: () => scope.runtime.readClock(),
     /*
@@ -275,7 +284,11 @@ export function assembleToolDeps(
      *
      * 出网放行没开 `web` 的话，`prepareModelNetwork` 自己就拒了。
      */
-    fetchPage: fetchPageHere,
+    fetchPage: (url, timeoutMs = runtimeConfig.tool.maxTimeoutMs, signal) => {
+      const pool = runtimeConfig.resource.publish;
+      const inline = (at.observation ?? runtimeConfig.tool.observation).maxBytes;
+      return fetchWebPage(input.host, url, { maxBytes: Math.max(inline, Math.min(pool.maxBytes, pool.maxTotalBytes)) }, timeoutMs, signal);
+    },
 
     readImage: async (path: string, checkCall?: () => void) => {
       const rootRef = at.rootRef;
@@ -287,14 +300,12 @@ export function assembleToolDeps(
       assertActive();
       const limits = at.intakeLimits;
       // One read-image call takes in exactly one file, so both intake byte limits apply to it.
-      const maxImageBytes = Math.min(MAX_TOOL_IMAGE_BYTES, limits.maxItemBytes, limits.maxBatchBytes);
+      const maxImageBytes = Math.min(at.maxImageBytes ?? Infinity, limits.maxItemBytes, limits.maxBatchBytes);
       if (input.host.intake !== undefined) {
         const batch = beginIntake({
+          prepareCapacity: scope.prepareCapacity,
           intake: input.host.intake, store: resources, rootRef, assertActive,
-          newId: () => {
-            cells.nextId += 1;
-            return `image-${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
-          },
+          newId: () => `image-${newInstanceId()}`,
           // The Host checks this at open, before hashing or copying the file.
           limits: { ...limits, maxItemBytes: maxImageBytes },
           resourceLimits: runtimeConfig.resource.publish,
@@ -360,13 +371,14 @@ export function assembleToolDeps(
    * @param runSystemTools 这一跑看到的闭集（没有根时工作区那几样标不可用）。**不给就用 Runtime 那份。**
    */
   const buildInvoker = (
-    tool: Pick<typeof runtimeConfig.tool, "observation" | "maxParallel"> = runtimeConfig.tool,
+    tool: Pick<typeof runtimeConfig.tool, "observation" | "maxParallel" | "maxImageBytes"> = runtimeConfig.tool,
     origin?: () => EffectOrigin | undefined,
     scopedEffects: EffectChain = effects,
     dynamicTools?: readonly ToolRegistration[],
     byOwner = false,
     runTools: FrozenToolView = {},
     runSystemTools: readonly SystemToolAvailability[] = systemTools,
+    observationScope?: Omit<ToolObservationScope, "now">,
   ): ToolInvoker =>
     createToolInvoker({
       ...(origin === undefined ? {} : { origin }),
@@ -399,7 +411,10 @@ export function assembleToolDeps(
        */
       catalog: overlayFrozenToolCatalog(scopeFrozenToolCatalog(tools.freeze(), runTools), dynamicTools ?? []),
       effects: scopedEffects,
+      ...(observationScope && { observationScope: { ...observationScope, now: async () => (await scope.runtime.readClock()).wallTimeMs } }),
+      prepareCapacity: scope.prepareCapacity,
       resources,
+      maxImageBytes: tool.maxImageBytes ?? Infinity,
       observation: tool.observation,
       ...(tool.maxParallel === undefined ? {} : { maxParallel: tool.maxParallel }),
       allowed: byOwner ? runSystemTools : gatedByBroker(runSystemTools),
@@ -430,20 +445,20 @@ function assertToolImageType(mediaType: string | undefined): asserts mediaType i
 }
 
 async function holdWindowPictureBytes(
-  scope: Pick<RuntimeScope, "input" | "cells" | "random" | "resources">,
+  scope: Pick<RuntimeScope, "input" | "resources">,
   bytes: Uint8Array,
   /** 调用器按头几个字节认出来的类型（PNG / JPEG / WebP）。Host 暂存那条路由 Host 自己再认一遍。 */
   mediaType: string,
   assertOpen: () => void,
 ): Promise<ExactRef<"resource">> {
-  scope.cells.nextId += 1;
-  const stageId = `window-${scope.cells.nextId.toString(36)}-${scope.random.nextBelow(0xffffff).toString(36)}`;
+  const stageId = `window-${newInstanceId()}`;
   const intake = scope.input.host.intake;
   if (intake !== undefined) {
     const receipt = await intake.holdBytes({ stageId, bytes });
+    let ref: ExactRef<"resource"> | undefined;
     try {
       assertOpen();
-      const ref = scope.resources.adoptHostBytes(
+      ref = scope.resources.adoptHostBytes(
         {
           stageId,
           byteLength: receipt.byteLength,
@@ -457,7 +472,8 @@ async function holdWindowPictureBytes(
       scope.resources.publishHostBytes(ref);
       return ref;
     } catch (error) {
-      await intake.destroy({ stageIds: [stageId] });
+      if (ref) await scope.resources.revoke(ref);
+      else await intake.destroy({ stageIds: [stageId] });
       throw error;
     }
   }
@@ -469,8 +485,13 @@ async function holdWindowPictureBytes(
     },
     async () => undefined,
   );
-  scope.resources.publishHostBytes(ref);
-  return ref;
+  try {
+    scope.resources.publishHostBytes(ref);
+    return ref;
+  } catch (error) {
+    await scope.resources.revoke(ref);
+    throw error;
+  }
 }
 
 /**
@@ -534,7 +555,8 @@ export function assembleMutation(
       sessionId,
       runId,
       sandbox: sandboxCeiling,
-    }: Parameters<Runtime["createMutator"]>[0], scopedEffects: EffectChain = effects): WorkspaceMutator => {
+    }: Parameters<Runtime["createMutator"]>[0], scopedEffects: EffectChain = effects,
+      onFileReceipt?: Parameters<typeof createWorkspaceMutator>[0]["onFileReceipt"]): WorkspaceMutator => {
       assertReady(cells);
       assertAssembled(assembled, "workspace", "Changing files in a project");
       const root = workspace.get(rootRef);
@@ -555,6 +577,7 @@ export function assembleMutation(
         assembled,
       });
       return createWorkspaceMutator({
+        ...(onFileReceipt && { onFileReceipt }),
         host: input.host,
         root,
         effects: scopedEffects,
@@ -566,9 +589,12 @@ export function assembleMutation(
         },
         reviewMaxBytes: runtimeConfig.resource.publish.maxBytes,
         secrets: secretScanner,
+        assertActive: () => assertReady(cells),
+        retainAllowedReviews: runtimeConfig.workspace.retainAllowedReviews === true,
         leaseWaitMs: runtimeConfig.workspace.leaseWaitMs,
         ...(runtimeConfig.workspace.commandTimeoutMs === undefined ? {} : { commandTimeoutMs: runtimeConfig.workspace.commandTimeoutMs }),
-        publishReview: async (review: PatchReview | CommandReview | RewindReview) => {
+        discardReview: ref => resources.revoke(ref),
+        publishReview: async (review: PatchReview | CommandReview | RewindReview | DigestRewindReview) => {
           const bytes = new TextEncoder().encode(JSON.stringify(review));
           const stage = resources.stage({
             mediaKind: "json",

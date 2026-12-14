@@ -48,7 +48,7 @@ export {
   type MemoryPackage,
   type RedactionNote,
 } from "./export.js";
-export { type CandidateBox } from "./candidates.js";
+export { type CandidateBox, type CandidateAddress, type CandidateMergeTarget } from "./candidates.js";
 export { createMemoryStoreOwner, type MemoryStoreOwner } from "./memory.js";
 export type { MemorySourceRef, MemorySourceIdentity, MemorySourceSnapshot, MemorySourceRequest, MemorySourcePort } from "./candidate-sources.js";
 export { createMemoryAccess, createLocalMemoryAuthority, isLocalMemoryAuthority, freezeMemoryFacts, LOCAL_MEMORY_CONSUMER, type MemoryAccess, type MemoryCallerContext, type MemoryAuthority,
@@ -62,7 +62,7 @@ export { type MemoryManagementFilter, type MemoryPageQuery, type MemoryPage, typ
 export type { MemoryRecaller, MemoryRecallReader, MemoryRecallerResult, MemoryRecallerUsage } from "./recaller.js";
 export { freezeMemoryRecaller } from "./recall-plugin.js";
 
-export { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryExtractor, type MemoryFormationSlot, type MemoryFormationLimits, type MemoryFormationInput, type MemoryFormationItem, type MemoryFormationResult, type MemoryExtractionDraft, type MemoryExtractionUsage } from "./formation.js";
+export { prepareCompactionMemory, DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryExtractor, type MemoryFormationSlot, type MemoryFormationLimits, type BeforeCompaction, type MemoryFormationInput, type MemoryFormationItem, type MemoryFormationResult, type MemoryExtractionDraft, type MemoryExtractionUsage } from "./formation.js";
 
 export { type MemoryPromotionPolicy, type MemoryPromotionIdentity, type MemoryPromotionRequest, type MemoryPromoted } from "./candidates.js";
 

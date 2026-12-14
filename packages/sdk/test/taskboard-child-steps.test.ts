@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, type DispatchAdmission, type ModelEvent } from "../src/index.js";
-import { assertSubagentAuthority } from "../src/orchestration/core/index.js";
+import { assertSubagentAuthority, assertChildInputAuthority, createSubagentRegistry } from "../src/orchestration/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 import { boardOf } from "./support/boards.js";
@@ -136,7 +136,38 @@ describe("孩子的权威根（T3b）", () => {
     ref: mintRef("subagent", "c"), session: mintRef("session", "child"), run: mintRef("run", "child-run"),
     parentSession: mintRef("session", "parent"), parentRun: mintRef("run", "parent-run"), authority,
   }) as never;
-  const none = { list: () => [] };
+  const none = { linkForSession: () => undefined };
+
+  it("checks only the exact child attempt, including a recovered handle and its successor", async () => {
+    let inspected = 0;
+    const registry = createSubagentRegistry({ newId: () => "child", now: async () => 0, sleep: async () => {},
+      unknownWriteSessions: () => { inspected++; return new Set(); } });
+    const boards = createRunBoard(() => "board");
+    const child = mintRef("session", "child");
+    const board = await boardOf(boards, { nodes: [{ id: "k1", title: "k1", ...NODE, assignee: child }] });
+    for (let index = 0; index < 20; ++index) {
+      const id = index === 0 ? "child" : "other-" + index;
+      const session = mintRef("session", id);
+      registry.restore({ handle: { ref: mintRef("subagent", "sub-" + id), parent: "p", key: "p." + id,
+        parentSession: mintRef("session", "parent"), parentRun: mintRef("run", "parent-run"), session, run: mintRef("run", "run-" + id),
+        startedAtMs: 1, state: "completed", authority: { board: board.ref, node: "k1", generation: 1, fromBoard: true } },
+        report: { state: "completed", sessionRef: session, summary: "done", refs: [], terminal: true } });
+    }
+    inspected = 0;
+    assertChildInputAuthority(boards, registry, "child", "run-child");
+    assertChildInputAuthority(boards, registry, "other-1", "run-child");
+    expect(() => assertChildInputAuthority(boards, registry, "other-1", "run-other-1")).toThrow();
+    expect(inspected).toBe(0);
+    const successor = mintRef("session", "new-child");
+    const transfer = await registry.prepareHandoff("child", successor, []);
+    expect(registry.linkForSession("new-child")).toBeUndefined();
+    expect(registry.linkForSession("child", "run-child")?.ref.id).toBe("sub-child");
+    transfer.apply();
+    expect(registry.linkForSession("child")).toBeUndefined();
+    expect(registry.linkForSession("new-child", "run-child")?.ref.id).toBe("sub-child");
+    expect(registry.linkForSession("new-child", "other")).toBeUndefined();
+    expect(() => assertChildInputAuthority(boards, registry, "new-child", "run-child")).toThrow();
+  });
 
   it("从板派出的：父那一跑没有尝试也核得过——板在、孩子那一步还归它、代次没变；换了手、代次变了照拒", async () => {
     let n = 0;

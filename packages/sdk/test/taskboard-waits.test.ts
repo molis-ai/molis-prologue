@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { type NodeProposal } from "../src/orchestration/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { boardOf, memoryRows } from "./support/boards.js";
+import { createSubagentRegistry } from "../src/orchestration/core/subagent.js";
+import { prepareWaitStepCancellation } from "../src/orchestration/core/continuations.js";
 import { createRunBoard } from "../src/orchestration/core/taskboard.js";
 import type { BoardRowStore } from "../src/orchestration/core/taskboard-contract.js";
 
@@ -22,6 +24,42 @@ async function running(boards: ReturnType<typeof store>, nodes: readonly NodePro
   return board;
 }
 const step = (boards: ReturnType<typeof store>, ref: ReturnType<typeof mintRef<"task-board">>, id = "a") => boards.get(ref).nodes.find((one) => one.id === id)!;
+
+it.each(["matched", "replaced", "different step"])("early continuation targets only the recorded live Run (%s)", async mode => {
+  const boards = store();
+  let board = await boardOf(boards, { keepFinished: 5, nodes: [{ id: "a", title: "a", ...NODE, assignee: me }] });
+  const original = mintRef("run", "running");
+  board = await boards.beginAttempt({ ref: board.ref, expectedVersion: board.version, nodeId: "a",
+    attempt: { session: me, requestKey: "k", run: original }, atMs: 1 });
+  board = await boards.transition({ ref: board.ref, nodeId: "a", to: "running" });
+  const registry = createSubagentRegistry({ newId: () => "id", now: async () => 0, sleep: async () => {} });
+  const child = mintRef("subagent", "kid"), cancelled: string[] = [];
+  const report = { state: "completed" as const, sessionRef: me, summary: "done", refs: [], terminal: true as const };
+  registry.restore({ handle: { ref: child, session: me, parent: "p", key: "k", parentSession: mintRef("session", "p"),
+    parentRun: mintRef("run", "parent"), run: mintRef("run", "first"), state: "completed", startedAtMs: 0 }, report });
+  const start = (run: typeof original) => {
+    const controls = { cancel: async () => { cancelled.push(run.id); }, steer() {}, settled: new Promise<typeof report>(() => {}) };
+    registry.prepareAttempt(child, run, controls).accept(controls);
+  };
+  const later = mintRef("run", "other");
+  start(mode === "different step" ? later : original);
+  const entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  const pending = prepareWaitStepCancellation({ get: boards.get, transition: async input => {
+    const result = await boards.transition(input);
+    entered.resolve();
+    await resume.promise;
+    return result;
+  } }, registry, { board: board.ref.id, node: "a" })!();
+  await entered.promise;
+  if (mode === "replaced") {
+    registry.recordContinuationEnd(child, original, report);
+    start(later);
+  }
+  resume.resolve();
+  await pending;
+  expect(step(boards, board.ref).state).toBe("cancelled");
+  expect(cancelled).toEqual(mode === "matched" ? [original.id] : []);
+});
 
 describe("步骤上的等待与接续：登记时 armed，等待落定后由它推出去", () => {
   it("登记：只在 running 的步骤上、代次对得上、一次一个；写下 wait 引用与 armed 的接续", async () => {

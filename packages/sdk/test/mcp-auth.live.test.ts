@@ -237,7 +237,19 @@ describe("state 校验", () => {
 });
 
 describe("走一次真的:回环回调 + 真令牌端点", () => {
-  it("**回调地址写 :0 也投得进来**：端口先起好，授权地址按真端口拼", async () => {
+  it("Node does not start a plaintext listener for an HTTPS callback", async () => {
+    const runtime = await ready();
+    try {
+      const auth = createMcpAuthStore(portFor(runtime));
+      const browser = loopbackBrowser();
+      await expect(auth.authorize({ request: requestOn("https://127.0.0.1:0/cb"), tokenEndpoint, open: browser.open }))
+        .rejects.toMatchObject({ code: "MCP_AUTH_REDIRECT_DENIED" });
+      expect(browser.opened).toHaveLength(0);
+      expect(exchanges).toHaveLength(0);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it.each(["127.0.0.1", "[::1]"])("real HTTP callback for %s uses the actual listener port", async host => {
     /*
      * 原先授权地址在端口起来之前就拼好了：写 `:0` 时内核挑的真端口不在跳转链接里，
      * 浏览器回调投到 `:0`，永远到不了。现在先起端口再拼地址。
@@ -247,14 +259,14 @@ describe("走一次真的:回环回调 + 真令牌端点", () => {
       const auth = createMcpAuthStore(portFor(runtime));
       const browser = loopbackBrowser();
       const holding = await auth.authorize({
-        request: requestOn("http://127.0.0.1:0/cb"),
+        request: requestOn("http://" + host + ":0/cb"),
         tokenEndpoint,
         callbackTimeoutMs: 8_000,
         open: browser.open,
       });
       expect(holding.state).toBe("ready");
       const redirect = new URL(browser.opened[0]!.searchParams.get("redirect_uri")!);
-      expect(redirect.hostname).toBe("127.0.0.1");
+      expect(redirect.hostname).toBe(host);
       expect(Number(redirect.port)).toBeGreaterThan(0);
       // 换令牌那一记带的回调地址和跳转链接里的是同一个。
       expect(exchanges[0]).toContain(`redirect_uri=${encodeURIComponent(redirect.toString())}`);

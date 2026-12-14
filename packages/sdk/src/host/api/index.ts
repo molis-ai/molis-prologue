@@ -5,6 +5,7 @@ export type {
   DispatchState,
 } from "../core/index.js";
 export type {
+  CommandProgress,
   CommandReceipt,
   CredentialSnapshot,
   CredentialWriteInput,

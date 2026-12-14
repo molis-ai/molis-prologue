@@ -1,4 +1,5 @@
-import { armBoundedTimeout, createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { validateAgainst, type JsonSchema } from "../../model/core/index.js";
+import { armBoundedTimeout, awaitWhileActive, createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 
 /**
  * A wait on something outside the Runtime, looked at by a checker the App registered (docs/slices/taskboard-collaboration.md,
@@ -19,7 +20,7 @@ export interface CheckSchedule {
 export interface ExternalCheck {
   /** A checker the App registered, at this version. */
   readonly checker: { readonly id: string; readonly version: string };
-  /** Bounded, and checked by the checker's own rule when the wait is registered. */
+  /** Checked against any App budget and by the checker's own rule when the wait is registered. */
   readonly params: JsonValue;
   /** The thing it looks at, as the App names it. */
   readonly source?: { readonly kind: string; readonly id: string; readonly version?: string };
@@ -67,13 +68,16 @@ export interface ConditionCheckers {
   check(request: CheckRequest, signal: AbortSignal): Promise<CheckerResult>;
 }
 
-/** The App's bounds on every external schedule (`config.orchestration.waits.external`). */
+/** The App's bounds on every external schedule (`config.waits.external`). */
 export interface ExternalLimits {
   readonly minFirstMs: number;
   readonly maxIntervalMs: number;
   readonly maxTimeoutMs: number;
   readonly maxErrors: number;
+  /** JSON length, no implicit size rejection. */
   readonly maxParamsChars: number;
+  /** Display text only. Infinity keeps the complete note. Identifiers are always exact. */
+  readonly maxNoteChars?: number;
 }
 
 export const DEFAULT_EXTERNAL_LIMITS: ExternalLimits = Object.freeze({
@@ -81,7 +85,8 @@ export const DEFAULT_EXTERNAL_LIMITS: ExternalLimits = Object.freeze({
   maxIntervalMs: 60 * 60 * 1000,
   maxTimeoutMs: 30_000,
   maxErrors: 5,
-  maxParamsChars: 4_000,
+  maxParamsChars: Infinity,
+  maxNoteChars: 400,
 });
 
 /** Where one external condition's looking stands. */
@@ -96,9 +101,13 @@ export interface CheckProgress {
 }
 
 const invalid = (message: string): never => { throw createPrologueError("WAIT_CONDITION_INVALID", message); };
-const MAX_NOTE_CHARS = 400;
-const MAX_REF_CHARS = 200;
-const bounded = (text: string, max = MAX_NOTE_CHARS): string => text.length > max ? `${text.slice(0, max - 1)}…` : text;
+export function checkNote(text: string, max = DEFAULT_EXTERNAL_LIMITS.maxNoteChars!): string {
+  if (text.length <= max) return text;
+  if (max <= 0) return "";
+  const end = max - 1;
+  const last = text.charCodeAt(end - 1);
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? end - 1 : end) + "…";
+}
 
 /** A schedule within the App's bounds; what the caller left out takes the bound. */
 export function clampSchedule(schedule: Partial<CheckSchedule> | undefined, limits: ExternalLimits): CheckSchedule {
@@ -117,19 +126,24 @@ export function nextDelay(schedule: CheckSchedule, attempt: number): number {
 }
 
 /** Registering: the checker is there, at that version, read-only, and takes these parameters. */
-export function validateExternal(check: ExternalCheck, checkers: ConditionCheckers | undefined, limits: ExternalLimits): void {
+export function validateExternal(check: ExternalCheck, checkers: ConditionCheckers | undefined, limits: ExternalLimits): CheckerDescriptor {
   if (checkers === undefined) invalid("This Runtime has no checkers; a wait cannot rest on anything external.");
   const { id, version } = check.checker ?? {};
   if (typeof id !== "string" || typeof version !== "string" || id.length < 1 || version.length < 1) invalid("An external condition names a checker by id and version.");
-  const descriptor = checkers?.describe(id, version);
+  let descriptor: CheckerDescriptor | undefined;
+  try { descriptor = checkers?.describe(id, version); }
+  catch { return invalid("The checker could not provide its current declaration."); }
   if (descriptor === undefined) throw createPrologueError("WAIT_CHECKER_UNKNOWN", `There is no checker ${id}@${version}.`);
   if (descriptor.readOnly !== true) invalid(`Checker ${id}@${version} is not read-only; a wait rests only on checkers that just look.`);
   let text: string | undefined;
   try { text = JSON.stringify(check.params); } catch { text = undefined; }
   if (text === undefined) invalid("A checker's parameters are plain data.");
   if ((text as string).length > limits.maxParamsChars) invalid(`A checker's parameters are at most ${String(limits.maxParamsChars)} characters.`);
-  const why = descriptor.checkParams(check.params);
-  if (why !== undefined) invalid(`Checker ${id}@${version} does not take these parameters: ${bounded(String(why))}`);
+  let why: string | undefined;
+  try { why = descriptor.checkParams(check.params); }
+  catch { return invalid("The checker could not validate the parameters."); }
+  if (why !== undefined) invalid(`Checker ${id}@${version} does not take these parameters: ${checkNote(String(why), limits.maxNoteChars)}`);
+  return descriptor;
 }
 
 /**
@@ -141,61 +155,72 @@ export async function lookOnce(input: {
   readonly request: CheckRequest;
   readonly timeoutMs: number;
   readonly signal: AbortSignal;
+  readonly maxNoteChars?: number | undefined;
   readonly nowMs: () => Promise<number>;
 }): Promise<{ readonly status: CheckerResult["status"]; readonly atMs: number; readonly factAtMs?: number; readonly source?: { readonly ref?: string; readonly version?: string };
   readonly note?: string; readonly checkerError?: { readonly code: string }; readonly stop?: { readonly code: string } }> {
-  const timeoutMs = input.timeoutMs;
   const local = new AbortController();
-  const onOuterAbort = (): void => { local.abort(input.signal.reason); };
-  if (input.signal.aborted) {
-    local.abort(input.signal.reason);
-  } else {
-    input.signal.addEventListener("abort", onOuterAbort, { once: true });
-  }
-  let disarm: (() => void) | undefined;
-  const timedOut = new Promise<"timeout">((resolve) => {
-    disarm = armBoundedTimeout(timeoutMs, () => {
-      // 先结算 timeout 再中止局部信号，确保超时归类为 CHECKER_TIMEOUT 同时立刻停止后台检查器。
-      resolve("timeout");
-      local.abort();
-    });
-  });
+  const signal = AbortSignal.any([input.signal, local.signal]);
+  signal.throwIfAborted();
+  const disarm = armBoundedTimeout(input.timeoutMs, () => local.abort());
   let raw: unknown;
+  let failed = false;
   try {
-    const checkPromise = Promise.resolve().then(() => input.checkers.check(input.request, local.signal));
-    checkPromise.catch(() => undefined);
-    raw = await Promise.race([checkPromise, timedOut]);
-  } catch (error) {
-    raw = { thrown: error };
-  } finally {
-    disarm?.();
-    input.signal.removeEventListener("abort", onOuterAbort);
-  }
-  const atMs = await input.nowMs();
-  const unknown = (code: string, note: string) => ({ status: "unknown" as const, atMs, note: bounded(note), checkerError: { code } });
-  if (raw === "timeout") return unknown("CHECKER_TIMEOUT", `the checker took longer than ${String(timeoutMs)} ms`);
-  if (raw !== null && typeof raw === "object" && "thrown" in raw) {
-    const thrown = (raw as { thrown: unknown }).thrown;
-    return unknown("CHECKER_FAILED", `the checker failed: ${thrown instanceof Error ? thrown.message : String(thrown)}`);
-  }
+    raw = await awaitWhileActive(input.checkers.check(input.request, signal), signal);
+  } catch {
+    failed = true;
+  } finally { disarm(); }
+  input.signal.throwIfAborted();
+  const atMs = await awaitWhileActive(input.nowMs(), input.signal);
+  const unknown = (code: string, note: string) => ({
+    status: "unknown" as const, atMs, note: checkNote(note, input.maxNoteChars), checkerError: { code },
+  });
+  if (local.signal.aborted) return unknown("CHECKER_TIMEOUT", `the checker took longer than ${String(input.timeoutMs)} ms`);
+  if (failed) return unknown("CHECKER_FAILED", "The read-only checker failed.");
   const result = raw as Partial<CheckerResult> | null | undefined;
   const refused = result?.refused;
   if (refused !== undefined) {
-    const code = typeof refused.code === "string" && refused.code.length > 0 ? bounded(refused.code, 64) : "CHECKER_REFUSED";
+    const code = typeof refused?.code === "string" && refused.code.length > 0 ? refused.code : "CHECKER_REFUSED";
     return { ...unknown(code, "the App no longer lets this be looked at"), stop: { code } };
   }
   const status = result?.status;
   if (status !== "pending" && status !== "satisfied" && status !== "failed" && status !== "unknown") return unknown("CHECKER_INVALID", "the checker's answer is not one of pending, satisfied, failed, unknown");
   const factAtMs = typeof result?.factAtMs === "number" && Number.isFinite(result.factAtMs) ? result.factAtMs : undefined;
-  const source = result?.source === undefined ? undefined : {
-    ...(typeof result.source.ref === "string" ? { ref: bounded(result.source.ref, MAX_REF_CHARS) } : {}),
-    ...(typeof result.source.version === "string" ? { version: bounded(result.source.version, MAX_REF_CHARS) } : {}),
+  const source = result?.source == null ? undefined : {
+    ...(typeof result.source.ref === "string" ? { ref: result.source.ref } : {}),
+    ...(typeof result.source.version === "string" ? { version: result.source.version } : {}),
   };
   return {
     status, atMs,
     ...(factAtMs === undefined ? {} : { factAtMs }),
     ...(source === undefined ? {} : { source }),
-    ...(typeof result?.note === "string" ? { note: bounded(result.note) } : {}),
+    ...(typeof result?.note === "string" ? { note: checkNote(result.note, input.maxNoteChars) } : {}),
     ...(status === "unknown" ? { checkerError: { code: "CHECKER_UNKNOWN" } } : {}),
+  };
+}
+
+/**
+ * 登记等待时先按检查器自己给的 schema 核参数（宽容：认不得的关键字不管），对上了才轮到它自己的规则。
+ *
+ * 逐项转给 App 的那一份，不展开它：App 的检查器可能是一个类的实例，展开会丢掉原型上的方法。
+ */
+export function checkedAgainstParams(checkers: ConditionCheckers): ConditionCheckers {
+  return {
+    describe: (id, version) => {
+      const descriptor = checkers.describe(id, version);
+      const schema = descriptor?.params;
+      if (descriptor === undefined || schema === undefined) return descriptor;
+      return {
+        readOnly: descriptor.readOnly,
+        params: schema,
+        checkParams: (params) => {
+          const bad = validateAgainst(params, schema as JsonSchema);
+          if (bad.length > 0) return bad.slice(0, 3).map((one) => `${one.path}: ${one.why}`).join("; ");
+          return descriptor.checkParams(params);
+        },
+      };
+    },
+    ...(checkers.list === undefined ? {} : { list: () => checkers.list?.() ?? [] }),
+    check: (request, signal) => checkers.check(request, signal),
   };
 }

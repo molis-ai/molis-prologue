@@ -1,3 +1,5 @@
+import { hostRows, openForInspection } from "./support/storage-inspection.js";
+import { type RegistryScope } from "../src/runtime/core/index.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -5,7 +7,7 @@ import { afterEach, describe, expect, it, beforeEach } from "vitest";
 import { createNodeHost } from "../src/node.js";
 import { MemoryStorage } from "../src/testing/api/index.js";
 import { decodeMetadata, isPlainRecord, type HostStorage } from "../src/host/core/index.js";
-import { createRuntime, type Runtime, type PrologueError, type RegistryScope } from "../src/index.js";
+import { type Runtime, type PrologueError } from "../src/index.js";
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import {
@@ -71,7 +73,7 @@ describe("host-indexed-storage", () => {
   const bytes = (text: string) => new TextEncoder().encode(text);
   async function opened(root = fresh()) {
     const host = createNodeHost({ storageRoot: root });
-    const runtime = await createRuntime({ app: APP, host });
+    const runtime = await openForInspection({ app: APP, host });
     runtimes.add(runtime);
     return { host, runtime, root };
   }
@@ -159,7 +161,7 @@ describe("host-indexed-storage", () => {
     it("authenticated proofs are bounded by entries and serialized bytes, with zero disabling reuse", async () => {
       for (const observationCache of [{ maxEntries: 1, maxBytes: 4096 }, { maxEntries: 10, maxBytes: 1 }, { maxEntries: 0, maxBytes: 4096 }]) {
         const root = fresh(), host = createNodeHost({ storageRoot: root, observationCache });
-        const runtime = await createRuntime({ app: APP, host }); runtimes.add(runtime);
+        const runtime = await openForInspection({ app: APP, host }); runtimes.add(runtime);
         try {
           await put(host, "a", "private-a"); await put(host, "b", "private-b");
           const reader = host.storage.observations!(KINDS[0])!;
@@ -182,7 +184,7 @@ describe("host-indexed-storage", () => {
         storageRoot: root,
         observationCache: { maxEntries: 2, maxBytes: 16_384 },
       });
-      const runtime = await createRuntime({ app: APP, host });
+      const runtime = await openForInspection({ app: APP, host });
       runtimes.add(runtime);
       try {
         await put(host, "a", "private-a");
@@ -282,7 +284,7 @@ describe("storage-metadata", () => {
 
   async function ready(): Promise<{ readonly host: ReturnType<typeof createNodeHost>; readonly runtime: Runtime }> {
     const host = createNodeHost({ storageRoot: root });
-    return { host, runtime: await createRuntime({ app: APP, host }) };
+    return { host, runtime: await openForInspection({ app: APP, host }) };
   }
 
   /** 把一条已有记录的 metadata 整个换掉（CAS 对着当前版本），加密体照旧。 */
@@ -315,13 +317,13 @@ describe("storage-metadata", () => {
       const { runtime } = await ready();
       const session = await runtime.sessions.create();
       // 旧账：只有 state。多出的字段：以后某一版才会有。
-      await overwrite(runtime.store, "sessions", session.ref.id, { state: "active", futureField: { keep: "me" } });
+      await overwrite(hostRows(runtime), "sessions", session.ref.id, { state: "active", futureField: { keep: "me" } });
 
       const reopened = await runtime.sessions.open(session.ref);
       expect(reopened).toBeDefined();
       await reopened?.updateMetadata({ tags: ["a"] });
 
-      const after = await runtime.store.get({ kind: "sessions", id: session.ref.id });
+      const after = await hostRows(runtime).get({ kind: "sessions", id: session.ref.id });
       expect(after?.metadata).toMatchObject({ state: "active", futureField: { keep: "me" }, meta: { tags: ["a"] } });
     }, 30_000);
 
@@ -338,7 +340,7 @@ describe("storage-metadata", () => {
       it(`坏记录（${label}）：打开明确失败，不带 id 或路径`, async () => {
         const { runtime } = await ready();
         const session = await runtime.sessions.create();
-        await overwrite(runtime.store, "sessions", session.ref.id, metadata);
+        await overwrite(hostRows(runtime), "sessions", session.ref.id, metadata);
 
         const error = await failure(() => runtime.sessions.open(session.ref));
         expect(error.code).toBe(RECONCILE);
@@ -349,12 +351,12 @@ describe("storage-metadata", () => {
     it("一条开着的会话在盘上被写坏之后，再写明确失败，且不把坏内容整份带走再提交", async () => {
       const { runtime } = await ready();
       const session = await runtime.sessions.create();
-      await overwrite(runtime.store, "sessions", session.ref.id, { state: "active", runs: 7 });
+      await overwrite(hostRows(runtime), "sessions", session.ref.id, { state: "active", runs: 7 });
 
       const error = await failure(() => session.updateMetadata({ favorite: true }));
       expect(error.code).toBe(RECONCILE);
       // 坏的那份原样还在盘上：没有被「合并」成一份看起来正常的新记录。
-      const after = await runtime.store.get({ kind: "sessions", id: session.ref.id });
+      const after = await hostRows(runtime).get({ kind: "sessions", id: session.ref.id });
       expect(after?.metadata).toEqual({ state: "active", runs: 7 });
     }, 30_000);
 
@@ -362,7 +364,7 @@ describe("storage-metadata", () => {
       const { runtime } = await ready();
       const good = await runtime.sessions.create();
       const bad = await runtime.sessions.create();
-      await overwrite(runtime.store, "sessions", bad.ref.id, { state: "active", runs: 7 });
+      await overwrite(hostRows(runtime), "sessions", bad.ref.id, { state: "active", runs: 7 });
 
       const report = await runtime.sessions.search({ text: "anything" });
       expect(report.cancelled).toBe(false);
@@ -375,7 +377,7 @@ describe("storage-metadata", () => {
   describe("幂等账", () => {
     it("好的条目照常回放；坏的条目明确失败（不是被当成「同键不同内容」的冲突）", async () => {
       const { runtime } = await ready();
-      const store = runtime.store;
+      const store = hostRows(runtime);
       const input = { command: "demo", key: "k1", fingerprint: "fp-1" };
       const first = await runIdempotent(store, input, async () => "value");
       expect(first).toMatchObject({ value: "value", replayed: false });
@@ -395,8 +397,8 @@ describe("storage-metadata", () => {
     it("结果是 undefined 的条目（落盘就没有 outcome）仍然是好的", async () => {
       const { runtime } = await ready();
       const input = { command: "demo", key: "k2", fingerprint: "fp-2" };
-      await runIdempotent(runtime.store, input, async () => undefined);
-      expect(await runIdempotent(runtime.store, input, async () => "other")).toMatchObject({ value: undefined, replayed: true });
+      await runIdempotent(hostRows(runtime), input, async () => undefined);
+      expect(await runIdempotent(hostRows(runtime), input, async () => "other")).toMatchObject({ value: undefined, replayed: true });
     }, 30_000);
   });
 
@@ -406,20 +408,20 @@ describe("storage-metadata", () => {
 
     it("坏的行：读、改（put / retire）都明确失败；说不清自己属于哪个作用域的记录不在任何人的视野里", async () => {
       const { runtime } = await ready();
-      const rows = createRegistryStore<{ readonly title: string }>({ store: runtime.store, kind: "testrows" });
+      const rows = createRegistryStore<{ readonly title: string }>({ store: hostRows(runtime), kind: "testrows" });
       await rows.put({ scope: GLOBAL, id: "a", version: 1, shape: 1, value: { title: "A" } });
       await rows.put({ scope: GLOBAL, id: "b", version: 1, shape: 1, value: { title: "B" } });
       expect((await rows.list(GLOBAL)).map((one) => one.id).sort()).toEqual(["a", "b"]);
 
       // b 说它属于 global，但别的字段坏了：属于这个作用域而形状坏了，要明确失败。
-      await overwrite(runtime.store, "testrows", registryRecordId(GLOBAL, "b", 1), { scope: "global", rowId: "b", version: "1", state: "active", shape: 1 });
+      await overwrite(hostRows(runtime), "testrows", registryRecordId(GLOBAL, "b", 1), { scope: "global", rowId: "b", version: "1", state: "active", shape: 1 });
       expect((await failure(() => rows.get(GLOBAL, "b", 1))).code).toBe(RECONCILE);
       expect((await failure(() => rows.list(GLOBAL))).code).toBe(RECONCILE);
       expect((await failure(() => rows.retire(GLOBAL, "b", 1))).code).toBe(RECONCILE);
       expect((await failure(() => rows.put({ scope: GLOBAL, id: "b", version: 1, shape: 1, value: { title: "B2" } }))).code).toBe(RECONCILE);
 
       // b 连作用域都说不清：它不属于别的作用域的任何一个读者，别的作用域照常。
-      await overwrite(runtime.store, "testrows", registryRecordId(GLOBAL, "b", 1), { junk: true });
+      await overwrite(hostRows(runtime), "testrows", registryRecordId(GLOBAL, "b", 1), { junk: true });
       await rows.put({ scope: SESSION, id: "c", version: 1, shape: 1, value: { title: "C" } });
       expect((await rows.list(SESSION)).map((one) => one.id)).toEqual(["c"]);
       expect((await rows.list(GLOBAL)).map((one) => one.id)).toEqual(["a"]);
@@ -455,8 +457,8 @@ describe("storage-metadata", () => {
   describe("重启时读回来的几样：坏了就明确失败，不当成「没有」", () => {
     it("函数结果缓存里有坏记录：只跳过那一条，建 Runtime 照常（它只是缓存）", async () => {
       const { runtime } = await ready();
-      await runtime.store.commit({ kind: "function-attempt", id: "k-1", expectedVersion: 0, metadata: { idempotencyKey: "k-1", phase: "half-way" } });
-      const reopened = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }), preset: "typed-function" });
+      await hostRows(runtime).commit({ kind: "function-attempt", id: "k-1", expectedVersion: 0, metadata: { idempotencyKey: "k-1", phase: "half-way" } });
+      const reopened = await openForInspection({ app: APP, host: createNodeHost({ storageRoot: root }), preset: "typed-function" });
       expect(reopened.state).toBe("ready");
       expect((await failure(() => reopened.replayFunction("k-1"))).code).toBe("FUNCTION_RUN_NOT_REPLAYABLE");
       await reopened.shutdown();
@@ -465,9 +467,9 @@ describe("storage-metadata", () => {
     it("血缘图坏了：建 Runtime 失败，说的是「血缘图损坏」而不是一个 TypeError", async () => {
       const { runtime } = await ready();
       // 还没发布过资源时血缘图这条记录可能不存在：有就换成坏的，没有就直接写一条坏的。
-      const held = await runtime.store.get({ kind: "lineage", id: "graph" });
-      await runtime.store.commit({ kind: "lineage", id: "graph", expectedVersion: held?.version ?? 0, metadata: { edges: "nope" } });
-      const error = await failure(() => createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) }));
+      const held = await hostRows(runtime).get({ kind: "lineage", id: "graph" });
+      await hostRows(runtime).commit({ kind: "lineage", id: "graph", expectedVersion: held?.version ?? 0, metadata: { edges: "nope" } });
+      const error = await failure(() => openForInspection({ app: APP, host: createNodeHost({ storageRoot: root }) }));
       expect(error.code).toBe(RECONCILE);
       expect(error.safeMessage).toContain("lineage graph");
     }, 30_000);
@@ -481,10 +483,10 @@ describe("storage-metadata", () => {
         fingerprint: "abc12345",
         takenAtMs: 1,
       };
-      await runtime.store.commit({ kind: "policy-snapshot", id: "abc12345", expectedVersion: 0, metadata: snapshot });
+      await hostRows(runtime).commit({ kind: "policy-snapshot", id: "abc12345", expectedVersion: 0, metadata: snapshot });
       expect(await runtime.loadPolicySnapshot("abc12345")).toMatchObject({ fingerprint: "abc12345" });
 
-      await runtime.store.commit({ kind: "policy-snapshot", id: "bad00000", expectedVersion: 0, metadata: { ...snapshot, rules: "x", fingerprint: "bad00000" } });
+      await hostRows(runtime).commit({ kind: "policy-snapshot", id: "bad00000", expectedVersion: 0, metadata: { ...snapshot, rules: "x", fingerprint: "bad00000" } });
       const error = await failure(() => runtime.loadPolicySnapshot("bad00000"));
       expect(error.code).toBe(RECONCILE);
       safe(error, "bad00000");

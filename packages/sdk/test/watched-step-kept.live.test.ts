@@ -40,7 +40,7 @@ async function fixture() {
       on: [{ kind: "node", board: cells.ref.id, node: watched }],
       mode: "all", until: "success", onFailure: "continue", onEarlyContinue: "keep", deadlineMs: Date.now() + 60_000, autoContinue: false,
     };
-    return (await runtime.waits.arm({ session: session.ref, reason: `${watched} 完成`, by: "app", arrangement }, Date.now())).wait;
+    return (await runtime.waits.arm({ session: session.ref, reason: `${watched} 完成`, by: "app", arrangement })).wait;
   };
   return { runtime, cells, ids, arm, async close() { await runtime.shutdown(); rmSync(home, { recursive: true, force: true }); } };
 }
@@ -105,7 +105,7 @@ async function queued() {
     scope: { board: conversation.ref.id, node: "turn", generation: turn().generation },
     on: [{ kind: "node", board: project.ref.id, node: "cell" }],
     mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep", deadlineMs: Date.now() + 60_000, autoContinue: true,
-  } }, Date.now());
+  } });
   await runtime.boards.transition({ ref: conversation.ref, nodeId: "turn", to: "waiting" });
   return {
     wait, turn, get runtime() { return runtime; },

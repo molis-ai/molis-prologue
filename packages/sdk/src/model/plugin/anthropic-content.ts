@@ -1,3 +1,4 @@
+import { createPrologueError } from "../../kernel/core/index.js";
 import { sameJsonValue } from "../core/adapter.js";
 import type { NativeContentBlock, StopReason, ToolCall } from "../core/types.js";
 
@@ -6,6 +7,7 @@ export interface CollectedAnthropicTool {
   readonly name: string;
   json: string;
   readonly stopped: boolean;
+  readonly receivedDelta: boolean;
 }
 
 /**
@@ -16,7 +18,7 @@ export interface CollectedAnthropicTool {
  * 可重放的完整响应。
  */
 type AnthropicContentCollector = {
-  observe(parsed: unknown): "tool" | "signature" | "other";
+  observe(parsed: unknown): "tool" | "signature" | "other" | "invalid-tool";
   /** 坏 JSON、未知帧：公开事件仍可走，原生续接不能当完整。 */
   noteInvalid(): void;
   /** 按出现顺序的 tool_use 块。`stopped` 为真的那一块已经收完整——可以在流还没结束时就发出去。 */
@@ -55,7 +57,7 @@ function appendToolDelta(tool: ToolUseBlock, partial: string): void {
   }
 }
 
-export function createAnthropicContentCollector(): AnthropicContentCollector {
+export function createAnthropicContentCollector(progress: (tool: CollectedAnthropicTool, args: string) => void): AnthropicContentCollector {
   const blocks = new Map<number, OpenBlock>();
   const order: number[] = [];
   const tools: ToolUseBlock[] = [];
@@ -66,10 +68,21 @@ export function createAnthropicContentCollector(): AnthropicContentCollector {
 
   function explicitIndex(parsed: unknown): number | undefined {
     const raw = (parsed as { index?: unknown }).index;
-    if (typeof raw === "number" && Number.isInteger(raw) && raw >= 0) {
+    if (typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0) {
       return raw;
     }
     return undefined;
+  }
+
+  function targetOf(index: number | undefined): OpenBlock | undefined {
+    if (index !== undefined) return blocks.get(index);
+    let only: OpenBlock | undefined;
+    for (const block of blocks.values()) {
+      if (block.stopped) continue;
+      if (only) return undefined;
+      only = block;
+    }
+    return only;
   }
 
   function openOf(index: number | undefined, kind: OpenBlock["kind"]): OpenBlock | undefined {
@@ -83,7 +96,7 @@ export function createAnthropicContentCollector(): AnthropicContentCollector {
     return held;
   }
 
-  function observe(parsed: unknown): "tool" | "signature" | "other" {
+  function observe(parsed: unknown): "tool" | "signature" | "other" | "invalid-tool" {
     if (closed) {
       return "other";
     }
@@ -96,17 +109,27 @@ export function createAnthropicContentCollector(): AnthropicContentCollector {
       sawMessageStop = true;
       return "other";
     }
+    const explicit = explicitIndex(parsed);
+    const invalidIndex = (parsed as { index?: unknown }).index !== undefined && explicit === undefined;
     if (type === "content_block_start") {
       if (sawMessageStop) {
         broken = true;
       }
       const started = startBlock((parsed as { content_block?: unknown }).content_block);
-      const index = explicitIndex(parsed);
-      if (index === undefined || blocks.has(index)) {
-        broken = true;
-        if (started.kind === "tool_use") {
-          tools.push(started);
+      // Missing indices on a serial gateway cannot be used for signed replay.
+      // Give each unindexed block its own local key, never a provider index.
+      const index = explicit ?? -(order.length + 1);
+      if (explicit === undefined) broken = true;
+      if (blocks.get(index)?.kind === "tool_use") return "invalid-tool";
+      if (started.kind === "tool_use") {
+        if (invalidIndex || sawMessageStop || blocks.has(index)) {
+          return "invalid-tool";
         }
+        tools.push(started);
+        progress(started, started.json === "{}" ? "" : started.json);
+      }
+      if (blocks.has(index)) {
+        broken = true;
         return started.kind === "tool_use" ? "tool" : "other";
       }
       blocks.set(index, started);
@@ -116,19 +139,16 @@ export function createAnthropicContentCollector(): AnthropicContentCollector {
         return "other";
       }
       if (started.kind === "tool_use") {
-        tools.push(started);
         return "tool";
       }
       return "other";
     }
     if (type === "content_block_delta") {
       const delta = (parsed as { delta?: unknown }).delta;
-      if (typeof delta !== "object" || delta === null) {
-        broken = true;
-        return "other";
-      }
-      const index = explicitIndex(parsed);
-      const kind = (delta as { type?: unknown }).type;
+      const target = targetOf(explicit);
+      const kind = (delta as { type?: unknown } | null)?.type;
+      if (target?.kind === "tool_use" && kind !== "input_json_delta") return "invalid-tool";
+      const index = explicit;
       if (kind === "thinking_delta") {
         const thinking = (delta as { thinking?: unknown }).thinking;
         const held = openOf(index, "thinking");
@@ -162,26 +182,23 @@ export function createAnthropicContentCollector(): AnthropicContentCollector {
       }
       if (kind === "input_json_delta") {
         const partial = (delta as { partial_json?: unknown }).partial_json;
-        const held = openOf(index, "tool_use");
-        const tool =
-          held?.kind === "tool_use" ? held : tools.length > 0 ? tools[tools.length - 1] : undefined;
-        if (held === undefined || held.kind !== "tool_use") {
-          broken = true;
-        }
-        if (typeof partial === "string" && tool !== undefined) {
-          appendToolDelta(tool, partial);
-        }
+        const tool = target;
+        if (invalidIndex || tool?.kind !== "tool_use" || tool.stopped || typeof partial !== "string" || sawMessageStop) return "invalid-tool";
+        if (!tool.receivedDelta && tool.json && tool.json !== "{}") return "invalid-tool";
+        appendToolDelta(tool, partial);
+        progress(tool, partial);
         return "tool";
       }
-      if (kind !== undefined) {
-        broken = true;
-      }
+      // An unassigned damaged delta may belong to any pending tool. Do
+      // not let the empty opening placeholders become zero-argument calls.
+      if (!target && tools.some(tool => !tool.stopped)) return "invalid-tool";
+      broken = true;
       return "other";
     }
     if (type === "content_block_stop") {
-      const index = explicitIndex(parsed);
-      const held = index === undefined ? undefined : blocks.get(index);
-      if (index === undefined || held === undefined || held.stopped) {
+      const held = targetOf(explicit);
+      if (invalidIndex || !held || held.stopped) {
+        if (tools.some(tool => !tool.stopped)) return "invalid-tool";
         broken = true;
         return "other";
       }
@@ -258,6 +275,8 @@ export function nativeBlockToAnthropic(block: NativeContentBlock): Record<string
       return { type: "text", text: block.text };
     case "tool_use":
       return { type: "tool_use", id: block.id, name: block.name, input: block.input };
+    default:
+      throw createPrologueError("MODEL_REQUEST_INVALID", "Incompatible protocol state for this message.");
   }
 }
 

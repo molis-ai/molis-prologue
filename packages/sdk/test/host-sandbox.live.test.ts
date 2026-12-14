@@ -75,7 +75,8 @@ describe("真实 Node Host 的解析后不再重解析", () => {
     const host = testNodeHost();
     const runtime = await createRuntime({ app: APP, host, require: ["workspace.read"], preset: "local-agent" });
     const grant = await runtime.workspace.authorize({ path: project });
-    const error = await asyncFailure(() => host.readFile({ rootRef: grant.ref, path: "big.txt" }));
+    expect((await host.readFile({ rootRef: grant.ref, path: "big.txt" })).text).toBe("x".repeat(70 * 1024));
+    const error = await asyncFailure(() => host.readFile({ rootRef: grant.ref, path: "big.txt", maxBytes: 64 * 1024 }));
     expect(error.code).toBe("WORKSPACE_TOO_LARGE");
     expect(error.safeMessage).toContain("line window");
     // 上限说得出来。

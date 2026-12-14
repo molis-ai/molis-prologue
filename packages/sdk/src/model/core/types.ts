@@ -3,15 +3,15 @@ import type { ExactRef } from "../../kernel/core/index.js";
 /**
  * 一条协议线的名字。
  *
- * 内置两条，但**这不是闭集**：第二家 App 一定会要另一种 Provider，
+ * 内置三条，但**这不是闭集**：第二家 App 一定会要另一种 Provider，
  * 而 §3.7 举的第一个可插例子就是模型协议 Adapter。名字闭死的话，
  * 自带 adapter 的 App 连把协议名传进来都做不到。
  *
- * `(string & {})` 是为了保住内置那两个的自动补全，同时放开别的名字。
+ * `(string & {})` 是为了保住内置名字的自动补全，同时放开别的名字。
  * **放开名字不等于放开能力**：一个没有 adapter 的协议在发出前失败，
  * 目录那边也报 `unknown` 而不是 `ready`。
  */
-export type ModelProtocol = "openai-compatible" | "anthropic-compatible" | (string & {});
+export type ModelProtocol = "openai-compatible" | "anthropic-compatible" | "openai-responses" | (string & {});
 
 /** 钥匙怎么放进请求。**和 Host 合同同一个类型**：`none` 是这一次没有钥匙（回环或 App 点名的局域网主机上的本机模型）。 */
 export type { ModelAuthScheme } from "../../host/core/index.js";
@@ -50,6 +50,29 @@ export interface ModelMessage {
   readonly zone?: SystemZone;
 }
 
+/** Offsets refer to the reply that was lifted, never to user input or a rendered prompt. */
+export interface LiftedRanges {
+  readonly sourceChars: number;
+  readonly ranges: readonly { readonly start: number; readonly end: number }[];
+}
+
+export function withoutLiftedCalls(text: string, lifted: LiftedRanges, laterChars = 0): string {
+  // A steer can split one assistant reply into several unrelated ledger entries.
+  const base = text.length + laterChars - lifted.sourceChars;
+  if (!Number.isSafeInteger(base) || !Array.isArray(lifted.ranges)) return text;
+  const chunks: string[] = [];
+  let cursor = 0;
+  for (const span of lifted.ranges) {
+    if (!Number.isSafeInteger(span?.start) || !Number.isSafeInteger(span?.end) ||
+      span.start < 0 || span.end <= span.start || span.end > lifted.sourceChars) return text;
+    const end = Math.min(text.length, base + span.end);
+    if (end <= cursor || base + span.start >= text.length) continue;
+    chunks.push(text.slice(cursor, Math.max(cursor, base + span.start)));
+    cursor = end;
+  }
+  return chunks.join("") + text.slice(cursor);
+}
+
 export interface ToolCall {
   readonly id: string;
   readonly name: string;
@@ -57,6 +80,7 @@ export interface ToolCall {
 }
 
 export interface ToolSpec {
+  readonly deferLoading?: true;
   readonly name: string;
   readonly description: string;
   readonly parameters: Readonly<Record<string, unknown>>;
@@ -69,6 +93,9 @@ export interface ToolSpec {
  */
 export type NativeContentBlock =
   | Readonly<{ type: "thinking"; thinking: string; signature: string }>
+  | Readonly<{ type: "reasoning_content"; content: string }>
+  | Readonly<{ type: "reasoning"; encrypted_content: string; summary: readonly { readonly type: "summary_text"; readonly text: string }[] }>
+  | Readonly<{ type: "compaction"; encrypted_content: string }>
   | Readonly<{ type: "redacted_thinking"; data: string }>
   | Readonly<{ type: "text"; text: string }>
   | Readonly<{
@@ -100,6 +127,7 @@ export type WireMessage =
     }>
   | Readonly<{
       kind: "tool-result";
+      toolReferences?: readonly string[];
       callId: string;
       name: string;
       text: string;
@@ -237,7 +265,13 @@ export type ModelEvent =
    * **没有推理就是没有**，不造一段假的。
    */
   | Readonly<{ type: "reasoning-delta"; text: string }>
-  | Readonly<{ type: "tool-call"; call: ToolCall }>
+  /** Display only. Group by modelCallId + index. Only tool-call can start a tool. */
+  | Readonly<{ type: "tool-generation"; phase: "started" | "receiving" | "ready" | "discarded";
+      index: number; modelCallId?: string; callId?: string; name: string; bytes: number; target?: string }>
+  /** An accepted Skill returned. Link to tool-result by callId; contains no method text or arguments. */
+  | Readonly<{ type: "skill-invoked"; callId: string; skillRef: import("../../kernel/core/index.js").ExactRef<"skill">;
+      mode: "inline" | "fork"; source: "model" | "person" | "derived"; status: "succeeded" | "failed" }>
+  | Readonly<{ type: "tool-call"; call: ToolCall; lifted?: LiftedRanges }>
   /**
    * 一次工具观察。
    *
@@ -247,6 +281,12 @@ export type ModelEvent =
    */
   | Readonly<{
       type: "tool-result";
+      /** Source IDs of a page or derived observation. IDs do not confer access. */
+      observationIds?: readonly string[];
+      /** This preview depends on this Run's Skill authorization. */
+      skillBound?: true;
+      /** Positive only for a successful, idempotent read in the active registration. */
+      rereadable?: true;
       /** Missing in older events; do not infer success from text. */
       outcome?: "returned" | "failed";
       errorCode?: string;
@@ -271,6 +311,9 @@ export type ModelEvent =
    * 东西算进结果），也不默默扔掉（那会让人查不出流里到底来过什么）。
    */
   | Readonly<{ type: "unknown"; frame: string }>
+  /** Live foreground process observation. Only the receipt describes the outcome. */
+  | Readonly<{ type: "command-progress"; callId: string; commandId: string;
+      phase: "authorized" | "dispatched" | "running" | "finished"; bytes?: number; tail?: readonly string[] }>
   /** Real command receipt stored before emission; output remains in Resource. */
   | Readonly<{
       type: "command-receipt";
@@ -406,7 +449,7 @@ export type ModelEvent =
       type: "inbound-flagged";
       /** 哪一类内容——工具名、来源种类。 */
       kind: string;
-      /** 出处引用：哪个调用、哪一页。 */
+      /** 工具调用 ID 或启动时 context:序号，对应本次 pack.items 的下标。 */
       origin: string;
       /** 哪几条规则响了。 */
       rules: readonly string[];
@@ -505,7 +548,7 @@ export type ModelEvent =
       changes: readonly Readonly<{ path: string; byteLength: number; digest: string; checkpointId: string }>[];
     }>
   /** 原用量账已记下这次调用；位于 Run 终态之前，可直接回放，不能再次记账。 */
-  | Readonly<{ type: "usage-recorded"; callId: string; receipt: import("./usage.js").UsageReceipt }>
+  | Readonly<{ type: "usage-recorded"; callId: string; toolCallId?: string; receipt: import("./usage.js").UsageReceipt }>
   /**
    * 同一条会话换了角色。
    *
@@ -600,7 +643,7 @@ export type ModelEvent =
         outcome: "completed" | "failed" | "not-dispatched" | "unknown" }[] }>
 
   /** 开始把模型看见的旧段收成摘要。正文不进事件。 */
-  | Readonly<{ type: "compaction-started" }>
+  | Readonly<{ type: "compaction-started"; preparation?: "skipped" | "completed" | "partial" | "failed" | "cancelled" | "timeout" | "unavailable" }>
   /** Attribution of a call already charged by the same Runtime, not another bill. */
   | Readonly<{ type: "compaction-usage-recorded"; callId: string; receipt: import("./usage.js").UsageReceipt }>
   | Readonly<{ type: "compaction-skipped"; usageRecorded?: boolean }>
@@ -609,6 +652,7 @@ export type ModelEvent =
       error: import("../../kernel/core/index.js").PrologueError;
     }>
   | Readonly<{ type: "compaction-cancelled" }>
+  | Readonly<{ type: "objective-checked"; status: "park" | "stalled" | "continue" | "met" }>
   | Readonly<{ type: "compacted"; replaced: number; usageRecorded?: boolean }>
   | Readonly<{
       type: "completed";

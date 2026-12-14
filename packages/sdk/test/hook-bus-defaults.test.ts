@@ -25,7 +25,7 @@ describe("事后观测点默认不等、不挡（D-52）", () => {
     expect(outcome.notes).toEqual([{ id: "slow", kind: "detached" }]);
   });
 
-  it.each(["tool-after", "tool-failed", "session-start", "session-end", "subagent-end"] as const)(
+  it.each(["tool-after", "tool-failed", "session-start", "session-end", "session-stop-failed", "subagent-end"] as const)(
     "**%s 上挂掉的钩子不把这一次变成拒绝**",
     async (event) => {
       const bus = createHookBus();

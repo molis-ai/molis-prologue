@@ -411,3 +411,154 @@ describe("集合升级", () => {
     await runtime.shutdown();
   });
 });
+
+it("same-name application data, migration, and purge never address Session records", async () => {
+  const root = mkdtempSync(join(tmpdir(), "isolated-collection-"));
+  const start = () => createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+  let runtime: Runtime | undefined;
+  try {
+    runtime = await start();
+    const session = await runtime.sessions.create();
+    await session.setObjective({ description: "keep this session", conditions: [{ kind: "changed-files" }] });
+    const id = session.ref.id;
+    const registration: { id: string; sensitivity: "header-only" | "secure-body"; shapeVersion: number } =
+      { id: "sessions", shapeVersion: 1, sensitivity: "secure-body" };
+    runtime.collections.register(registration);
+    registration.id = "effects"; registration.shapeVersion = 9; registration.sensitivity = "header-only";
+    const records = runtime.collections.open("sessions");
+    expect((await records.list()).rows).toEqual([]);
+    expect(await records.get(id)).toBeUndefined();
+    const body = new Uint8Array([4, 7, 9]);
+    await records.writeBatch([{ id, expectedVersion: 0, header: { title: "app" }, body },
+      { id: "other", expectedVersion: 0, header: { title: "separate" } }]);
+    const saved = await records.get(id);
+    expect(saved).toMatchObject({ shapeVersion: 1, version: 1, header: { title: "app" } });
+    const migrated = await runtime.migrate({ collectionId: "sessions", targetVersion: 2,
+      migrators: [{ from: 1, to: 2, migrate: header => ({ ...header, migrated: true }) }] });
+    expect([...migrated.migrated].sort()).toEqual([id, "other"].sort());
+    expect(migrated.quarantined).toEqual([]);
+    await runtime.shutdown();
+    runtime = await start();
+    runtime.collections.register({ id: "sessions", shapeVersion: 2, sensitivity: "secure-body" });
+    const again = runtime.collections.open("sessions");
+    expect((await again.get(id))?.header).toEqual({ title: "app", migrated: true });
+    expect(await again.readBody(id)).toEqual(body);
+    await again.remove({ id, expectedVersion: 2 });
+    await again.purge(id);
+    expect(await again.get(id)).toBeUndefined();
+    await runtime.shutdown();
+    runtime = await start();
+    const live = await runtime.sessions.open(session.ref);
+    expect((await live?.objective())?.description).toBe("keep this session");
+  } finally {
+    await runtime?.shutdown();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("keeps sensitivity and operation receipts independent of mutable callers", async () => {
+  const root = mkdtempSync(join(tmpdir(), "receipt-snapshot-"));
+  const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+  try {
+    const registration: { id: string; sensitivity: "header-only" | "secure-body"; shapeVersion: number } =
+      { id: "notes", sensitivity: "header-only", shapeVersion: 1 };
+    runtime.collections.register(registration);
+    registration.sensitivity = "secure-body";
+    const notes = runtime.collections.open("notes");
+    await expect(notes.create({ id: "n1", header: {}, body: new Uint8Array([7]) })).rejects.toMatchObject({ code: "APPDATA_HEADER_UNSAFE" });
+    const input = { id: "n1", operationId: "one", header: { tags: ["a"] } };
+    const created = await notes.create(input);
+    (created.header.tags as string[]).push("edited");
+    const repeated = await notes.create(input);
+    expect(repeated.header).toEqual({ tags: ["a"] });
+    (repeated.header.tags as string[]).push("edited");
+    expect((await notes.writeBatch([{ ...input, expectedVersion: 0 }]))[0]?.header).toEqual({ tags: ["a"] });
+    expect((await notes.get("n1"))?.version).toBe(1);
+  } finally {
+    await runtime.shutdown();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("confirms lost acknowledgements, including encrypted bodies and every member of a batch, without replay", async () => {
+  const root = mkdtempSync(join(tmpdir(), "collection-confirm-"));
+  const host = createNodeHost({ storageRoot: root });
+  const runtime = await createRuntime({ app: APP, host });
+  try {
+    runtime.collections.register({ id: "items", shapeVersion: 1, sensitivity: "secure-body" });
+    const records = runtime.collections.open("items");
+    const commit = host.storage.commit.bind(host.storage), batch = host.storage.commitBatch.bind(host.storage);
+    let calls = 0;
+    host.storage.commit = async row => {
+      const result = await commit(row);
+      if (row.kind.endsWith("~app.items")) { calls++; throw new Error("lost acknowledgement"); }
+      return result;
+    };
+    host.storage.commitBatch = async rows => {
+      const result = await batch(rows);
+      if (rows[0]?.kind.endsWith("~app.items")) { calls++; throw new Error("lost batch acknowledgement"); }
+      return result;
+    };
+    const one = { id: "one", operationId: "one", header: { owner: "shop" }, body: new Uint8Array([1, 3, 7]) };
+    const saved = await records.create(one);
+    expect(saved.version).toBe(1);
+    expect(await records.create(one)).toEqual(saved);
+    const items = [{ ...one, id: "two", operationId: "two", expectedVersion: 0 },
+      { id: "three", operationId: "three", expectedVersion: 0, header: { owner: "other" } }];
+    const initial = await records.writeBatch(items);
+    expect(initial.map(row => [row.id, row.version])).toEqual([["two", 1], ["three", 1]]);
+    expect(await records.writeBatch(items)).toEqual(initial);
+    expect(await records.readBody("two")).toEqual(one.body);
+    expect(calls).toBe(2);
+    await expect(records.create({ id: one.id, header: one.header, body: one.body })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+    const actualRead = host.storage.readSecure.bind(host.storage);
+    host.storage.readSecure = async input => input.id === "four" ? new Uint8Array([1, 3, 0]) : actualRead(input);
+    await expect(records.writeBatch([{ ...one, id: "four", operationId: "four", expectedVersion: 0 },
+      { ...one, id: "five", operationId: "five", expectedVersion: 0 }])).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    expect(calls).toBe(3);
+    expect((await records.get("five"))?.version).toBe(1);
+  } finally {
+    await runtime.shutdown();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("checks the complete storage address before publishing a collection, and snapshots migration across I/O", async () => {
+  const root = mkdtempSync(join(tmpdir(), "collection-migration-"));
+  const host = createNodeHost({ storageRoot: root });
+  const runtime = await createRuntime({ app: APP, host });
+  try {
+    const oversized = "a".repeat(128);
+    expect(() => runtime.collections.register({ id: oversized, shapeVersion: 1, sensitivity: "secure-body" })).toThrow();
+    expect(runtime.collections.list()).toHaveLength(0);
+    await expect(runtime.migrate({ collectionId: oversized, targetVersion: 1, migrators: [] })).rejects.toMatchObject({ code: "STORAGE_KEY_INVALID" });
+    runtime.collections.register({ id: "dates", shapeVersion: 1, sensitivity: "secure-body" });
+    await runtime.collections.open("dates").create({ id: "day", header: {}, body: new Uint8Array([1]) });
+    const list = host.storage.list.bind(host.storage), read = host.storage.readSecure.bind(host.storage);
+    const listing = Promise.withResolvers<void>(), go = Promise.withResolvers<void>();
+    const reading = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+    host.storage.list = async query => {
+      if (query.kind.endsWith("~app.dates")) { listing.resolve(); await go.promise; }
+      return list(query);
+    };
+    host.storage.readSecure = async query => {
+      if (query.id === "day") { reading.resolve(); await finish.promise; }
+      return read(query);
+    };
+    const result = { tag: ["initial"] };
+    const step = { from: 1, to: 2, migrate: () => result };
+    const active = runtime.migrate({ collectionId: "dates", targetVersion: 2, migrators: [step] });
+    await listing.promise; step.migrate = () => ({ tag: ["late function"] }); go.resolve();
+    await reading.promise; result.tag.push("late output"); finish.resolve();
+    expect((await active).migrated).toEqual(["day"]);
+    await runtime.shutdown();
+    const next = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
+    try {
+      next.collections.register({ id: "dates", shapeVersion: 2, sensitivity: "secure-body" });
+      expect((await next.collections.open("dates").get("day"))?.header).toEqual({ tag: ["initial"] });
+    } finally { await next.shutdown(); }
+  } finally {
+    if (runtime.state !== "stopped") await runtime.shutdown();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

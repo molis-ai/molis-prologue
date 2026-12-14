@@ -1,6 +1,7 @@
 import { createPrologueError } from "../../kernel/core/index.js";
-import { addCounts, type UsageReceipt } from "../../model/core/index.js";
-import type { SourceCitation, SourceRegistry } from "./source.js";
+import { UsageSum, settledUsage, type UsageReceipt } from "../../model/core/index.js";
+import type { SourceCitation } from "../../kernel/core/index.js";
+import type { SourceRegistry } from "./source.js";
 
 /**
  * 用**一个小模型按这次的提示**从一份已摄入的资料里抽出答案。
@@ -101,27 +102,6 @@ function windowsOf(texts: readonly string[], maxSourceChars: number): readonly s
  * 两次调用的用量相加。token 那几项用 `model/` 那一份 `addCounts`（有一边不知道，和就不知道）；
  * 这里只多管费用（同币种、都有数才加）和 `promptIncludesCache`（两边都是才是）。
  */
-function addUsage(a: UsageReceipt, b: UsageReceipt): UsageReceipt {
-  const sameCurrency =
-    a.cost.amount !== undefined && b.cost.amount !== undefined && a.cost.currency === b.cost.currency &&
-    a.cost.source !== "unknown" && b.cost.source !== "unknown";
-  const promptIncludesCache = a.promptIncludesCache === true && b.promptIncludesCache === true;
-  return {
-    input: addCounts(a.input, b.input),
-    output: addCounts(a.output, b.output),
-    cacheRead: addCounts(a.cacheRead, b.cacheRead),
-    cacheWrite: addCounts(a.cacheWrite, b.cacheWrite),
-    cost: sameCurrency
-      ? {
-          source: a.cost.source === "reported" && b.cost.source === "reported" ? "reported" : "estimated",
-          amount: (a.cost.amount ?? 0) + (b.cost.amount ?? 0),
-          currency: a.cost.currency,
-        }
-      : { source: "unknown", amount: undefined, currency: undefined },
-    ...(promptIncludesCache ? { promptIncludesCache } : {}),
-  };
-}
-
 /**
  * 抽一次。
  *
@@ -134,7 +114,7 @@ export async function extractFromSource(input: {
   /** 这次问什么。 */
   readonly prompt: string;
   readonly extract: Extractor;
-  /** 把这一次的花销记进这次 Run。**不记就是免费的**，而它不是。 */
+  /** 通知这一窗的实际花销。忽略回调的返回值，异步记账完成后才允许抽下一窗。 */
   readonly noteUsage: (receipt: UsageReceipt) => void;
   readonly limits?: ExtractLimits;
   /** 每一段喂模型之前问一次。**一次调用发出去就不切断。** */
@@ -145,6 +125,19 @@ export async function extractFromSource(input: {
    * 不能等全部发完才知道。
    */
   readonly beforeWindow?: () => void;
+}): Promise<Extraction> {
+  return extractWindows({
+    ...input,
+    settle: async raw => {
+      const receipt = settledUsage(raw);
+      await input.noteUsage(receipt);
+      return receipt;
+    },
+  });
+}
+
+export async function extractWindows(input: Omit<Parameters<typeof extractFromSource>[0], "noteUsage"> & {
+  readonly settle: (receipt: UsageReceipt) => Promise<UsageReceipt>;
 }): Promise<Extraction> {
   const limits = input.limits ?? DEFAULT_EXTRACT_LIMITS;
   /*
@@ -201,7 +194,7 @@ export async function extractFromSource(input: {
    * 引用点名的块，披露量没变；每段各记一次账。
    */
   const answers: string[] = [];
-  let usage: UsageReceipt | undefined;
+  const usage = new UsageSum();
   for (const text of windowsOf(texts, limits.maxSourceChars)) {
     if (input.cancelled?.() === true) {
       throw createPrologueError("SOURCE_EXTRACT_FAILED", "That extraction was cancelled.");
@@ -219,8 +212,7 @@ export async function extractFromSource(input: {
      * 哪怕这一段抽不到——那一次调用真的发生过，token 真的花掉了。
      * 只在成功时记的话，一串失败的抽取在账上等于免费。
      */
-    input.noteUsage(answered.usage);
-    usage = usage === undefined ? answered.usage : addUsage(usage, answered.usage);
+    usage.add(await input.settle(answered.usage));
     if (answered.text.trim().length > 0) {
       answers.push(answered.text);
     }
@@ -254,7 +246,7 @@ export async function extractFromSource(input: {
     text,
     // **出处原样带回**：抽的是哪一版的哪几块，说得出来。
     citation: input.citation,
-    usage: usage as UsageReceipt,
+    usage: usage.receipt(),
     ...(truncated ? { truncated: true } : {}),
   };
 }

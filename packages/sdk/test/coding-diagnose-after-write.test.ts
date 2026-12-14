@@ -1,10 +1,12 @@
+import { constants } from "node:buffer";
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_MODULE_CONFIG } from "../src/composition/core/config.js";
 import {
+  checkAfterWriteCommand,
   afterWriteCheckReceiptKey,
   CODING_EXECUTORS,
   createIgnoreRules,
-  createRuntime,
   createSystemToolRunner,
   isAfterWriteCheckOperationKey,
   isTerminalEventType,
@@ -20,6 +22,8 @@ import {
   type Runtime,
   type ToolRegistration,
   type ToolRunner,
+  type ResolveCheck,
+  type WriteCheckContext,
   WORKSPACE_COMMAND_KIND,
   WORKSPACE_COMMAND_RECEIPT_KIND,
   WORKSPACE_REWIND_KIND,
@@ -45,25 +49,17 @@ const ASK_COMMANDS: readonly PolicyRule[] = [
   { source: "user", effect: "ask", kinds: ["exec", "external_send"] },
 ];
 const NODE = "node";
-const NODE_CHECK = { command: { executable: NODE, argv: ["--check", "src/new.ts"] } };
+const NODE_CHECK = { executable: NODE, argv: ["--check", "src/new.ts"] };
 
 type CommandRequest = Parameters<PrologueHost["runCommand"]>[0];
-type ExecInput = Parameters<ToolRunner>[0];
-type Exec = (input: ExecInput) => Promise<string>;
-
-/** 编码包去掉写后检查那一样：会话的包没声明它。 */
-const PACK_WITHOUT_CHECK: ScenarioPack = {
-  ...OFFICIAL_CODING_PACK,
-  id: "test.coding-without-check",
-  tools: (OFFICIAL_CODING_PACK.tools ?? []).filter((one) => one.registration.name !== "coding.diagnose-after-write"),
-};
 
 async function startWrite(input: {
   /** 执行器的回答（JSON 前的样子），或一个自己写的执行器；`"missing"` 是这条会话不给。 */
   readonly answer?: unknown;
-  readonly diagnostics?: Exec | "missing";
-  readonly pack?: ScenarioPack;
+  readonly diagnostics?: ResolveCheck | "missing";
+  readonly pack?: ScenarioPack | null;
   readonly rules?: readonly PolicyRule[];
+  readonly setup?: (runtime: Runtime, root: ExactRef<"authorized-root">) => void;
   readonly commands?: Readonly<Record<string, Partial<CommandReceipt>>>;
   /** 进程在 Host 那边跑多久（假钟上的毫秒）。 */
   readonly runsForMs?: number;
@@ -79,24 +75,22 @@ async function startWrite(input: {
 }) {
   const asked: Readonly<Record<string, unknown>>[] = [];
   // 执行器每次被问时拿到的整份入参。
-  const inputs: ExecInput[] = [];
+  const inputs: WriteCheckContext[] = [];
   let answered = false;
-  const executors: Record<string, Exec> = {
+  const executors: Record<string, ToolRunner> = {
     [CODING_EXECUTORS.git]: async () => "git ran",
     [CODING_EXECUTORS.symbols]: async () => "symbols ran",
     [CODING_EXECUTORS.notebook]: async () => "notebook ran",
     [CODING_EXECUTORS.formatter]: async () => "formatter ran",
   };
-  if (input.diagnostics !== "missing") {
-    executors[CODING_EXECUTORS.diagnostics] =
-      input.diagnostics ??
-      (async (one) => {
-        inputs.push(one);
-        asked.push(one.args);
-        answered = true;
-        return JSON.stringify(input.answer ?? NODE_CHECK);
-      });
-  }
+  const resolveCheck: ResolveCheck | undefined = input.diagnostics === "missing" ? undefined :
+    input.diagnostics ?? (async one => {
+      inputs.push(one);
+      asked.push({ path: one.path });
+      answered = true;
+      // Exercise the untyped JavaScript boundary too.
+      return input.answer === undefined ? NODE_CHECK : input.answer as Awaited<ReturnType<ResolveCheck>>;
+    });
   const host = createMemoryHost({
     capabilities: { "workspace.write": "present", "workspace.command": "present" },
     files: { "a.ts": "export const a = 1;\n" },
@@ -152,7 +146,7 @@ async function startWrite(input: {
     if (input.runsForMs !== undefined) await new Promise((resolve) => setTimeout(resolve, input.runsForMs));
     return realRun(request);
   };
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host,
     preset: "local-agent",
@@ -162,10 +156,11 @@ async function startWrite(input: {
   });
   const grant = await runtime.workspace.authorize({ path: "/project" });
   const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
-  const session = await runtime.sessions.create({ pack: input.pack ?? OFFICIAL_CODING_PACK, executors });
+  input.setup?.(runtime, grant.ref);
+  const session = await runtime.sessions.create(input.pack === null ? {} : { pack: input.pack ?? OFFICIAL_CODING_PACK, executors });
   const seen: ModelEvent[] = [];
   const { run, evidence } = await runtime.startAgentRun({
-    session,
+    ...(resolveCheck && { resolveCheck }), session,
     rootRef: grant.ref,
     start: {
       protocol: "openai-compatible",
@@ -227,8 +222,8 @@ async function runWrite(input: Parameters<typeof startWrite>[0]) {
 }
 
 describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑", () => {
-  it("会话的包没声明这一样：执行器零调用，进程零次，写入观察里一个字都不加", async () => {
-    const { runtime, end, asked, processes, observation, receipts } = await runWrite({ pack: PACK_WITHOUT_CHECK });
+  it("不装场景包，也没给回调，零执行和零回执", async () => {
+    const { runtime, end, asked, processes, observation, receipts } = await runWrite({ pack: null, diagnostics: "missing" });
     expect(end.type).toBe("completed");
     expect(asked).toEqual([]);
     expect(processes).toEqual([]);
@@ -239,7 +234,7 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
     await runtime.shutdown();
   });
 
-  it("声明了、这条会话却没给执行器（可选缝）：包照样绑上，零进程，写入观察里一个字都不加", async () => {
+  it("装官方包也不会自动得到检查，零进程，观察不变", async () => {
     const { runtime, end, processes, observation, evidence } = await runWrite({ diagnostics: "missing" });
     expect(end.type).toBe("completed");
     expect(processes).toEqual([]);
@@ -273,7 +268,7 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
 
   it("执行器给的时限和目录照着用：时限进 Host，目录在授权根里", async () => {
     const { runtime, processes } = await runWrite({
-      answer: { command: { executable: NODE, argv: ["--check", "new.ts"], cwd: "./src", timeoutMs: 5_000 } },
+      answer: { executable: NODE, argv: ["--check", "new.ts"], cwd: "./src", timeoutMs: 5_000 },
     });
     expect(processes).toHaveLength(1);
     expect(processes[0]).toMatchObject({ cwd: "src", timeoutMs: 5_000 });
@@ -282,7 +277,7 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
 
   it("多余的键忽略、一样都不带过去；时限超过上界夹到上界（113-7 A-10）", async () => {
     const { runtime, processes, receipts } = await runWrite({
-      answer: { note: "extra top-level key", command: { executable: NODE, argv: ["--check", "src/new.ts"], grants: { network: true }, escalate: true, envAllowlist: ["EXTRA_CHECK_VAR"], timeoutMs: 10_000_000 } },
+      answer: { note: "extra top-level key", executable: NODE, argv: ["--check", "src/new.ts"], grants: { network: true }, escalate: true, envAllowlist: ["EXTRA_CHECK_VAR"], timeoutMs: 10_000_000 },
     });
     expect(processes).toHaveLength(1);
     expect(processes[0]).toMatchObject({ executable: NODE, argv: ["--check", "src/new.ts"], timeoutMs: DEFAULT_MODULE_CONFIG.tool.maxTimeoutMs });
@@ -293,6 +288,9 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
   });
 
   const REFUSED: readonly { readonly why: string; readonly command: Readonly<Record<string, unknown>>; readonly says: string }[] = [
+    { why: "Host 禁用的命令", command: { executable: "sUdO.ExE", argv: [] }, says: "COMMAND_DENIED" },
+    { why: "受保护的目录", command: { executable: NODE, argv: [], cwd: "src/.GiT/work" }, says: "protected metadata" },
+    { why: "空字节参数", command: { executable: NODE, argv: ["a\0b"] }, says: "argv" },
     { why: "shell 字符串", command: { executable: `${NODE}; rm -rf .`, argv: [] }, says: "COMMAND_DENIED" },
     { why: "目录出了授权根（..）", command: { executable: NODE, argv: [], cwd: "../outside" }, says: "outside the authorized root" },
     { why: "目录是绝对路径", command: { executable: NODE, argv: [], cwd: "/etc" }, says: "outside the authorized root" },
@@ -303,7 +301,7 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
   ];
   for (const one of REFUSED) {
     it(`拒绝（${one.why}）：在审查和进程之前停下，零进程、零审查、零回执，写入与盘上内容照旧`, async () => {
-      const { runtime, end, seen, processes, observation, receipts, onDisk, evidence } = await runWrite({ answer: { command: one.command } });
+      const { runtime, end, seen, processes, observation, receipts, onDisk, evidence } = await runWrite({ answer: one.command });
       expect(end.type).toBe("completed");
       expect(processes).toEqual([]);
       expect(seen.some((event) => event.type === "awaiting-approval")).toBe(false);
@@ -324,7 +322,7 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
     expect(await started.onDisk()).toBe(WRITTEN);
     expect(started.processes).toEqual([]);
     expect(started.runtime.effects.get(awaiting.effectRef)?.proposal.summary).toBe(`${NODE} --check src/new.ts`);
-    await started.runtime.effects.pendings.answer(awaiting.pendingRef, { kind: "effect-approval", answer: "deny" }, await started.runtime.readClock());
+    await started.runtime.effects.answer(awaiting.pendingRef, { kind: "effect-approval", answer: "deny" });
     const end = await started.ended;
     expect(end.type).toBe("completed");
     expect(started.processes).toEqual([]);
@@ -340,7 +338,7 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
     const started = await startWrite({ rules: ASK_COMMANDS });
     const awaiting = (await started.until("awaiting-approval")) as Extract<ModelEvent, { type: "awaiting-approval" }>;
     expect(started.processes).toEqual([]);
-    await started.runtime.effects.pendings.answer(awaiting.pendingRef, { kind: "effect-approval", answer: "allow" }, await started.runtime.readClock());
+    await started.runtime.effects.answer(awaiting.pendingRef, { kind: "effect-approval", answer: "allow" });
     const end = await started.ended;
     expect(end.type).toBe("completed");
     expect(started.processes).toHaveLength(1);
@@ -381,12 +379,12 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
   });
 
   it("Run 在执行器解析时停下：执行器拿到的信号已经响了，回来的命令不跑——零审查、零进程、零检查回执", async () => {
-    let answer!: (text: string) => void;
+    let answer!: (value: typeof NODE_CHECK) => void;
     let signal: AbortSignal | undefined;
     const started = await startWrite({
       diagnostics: async (call) => {
-        signal = (call as { readonly signal?: AbortSignal }).signal;
-        return new Promise<string>((resolve) => { answer = resolve; });
+        signal = call.signal;
+        return new Promise<typeof NODE_CHECK>((resolve) => { answer = resolve; });
       },
     });
     await vi.waitFor(() => expect(answer).toBeTypeOf("function"));
@@ -394,7 +392,7 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
     await started.run.cancel();
     expect(signal?.aborted).toBe(true);
     // 执行器不理信号、照样答了一条命令：它迟到的回答不再起进程。
-    answer(JSON.stringify(NODE_CHECK));
+    answer(NODE_CHECK);
     const end = await started.ended;
     expect(end.type).toBe("cancelled");
     expect(started.seen.some((one) => one.type === "awaiting-approval")).toBe(false);
@@ -488,8 +486,8 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
       let signal: AbortSignal | undefined;
       const started = await startWrite({
         diagnostics: (call) => {
-          signal = (call as { readonly signal?: AbortSignal }).signal;
-          return new Promise<string>(() => undefined);
+          signal = call.signal;
+          return new Promise<never>(() => undefined);
         },
       });
       let end: ModelEvent | undefined;
@@ -529,17 +527,17 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
         processes.push(request);
         return realRun(request);
       };
-      const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" }, rules: [...ALLOW_ALL] });
+      const runtime = await openForInspection({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" }, rules: [...ALLOW_ALL] });
       const grant = await runtime.workspace.authorize({ path: "/project" });
       const runner = createSystemToolRunner({
         workspace: runtime.workspace,
         rootRef: grant.ref,
         mutator: runtime.createMutator({ rootRef: grant.ref, mode: "build" }),
-        pendings: runtime.effects.pendings,
+        pendings: effectOwner(runtime).pendings,
         ignore: createIgnoreRules(),
         now: () => runtime.readClock(),
         limits: resolveModeLimits({ mode: "read-only", posture: { sandbox: "workspace-write", network: false }, assembled: { workspace: true }, diagnosticCommands }),
-        afterWrite: { resolve: async () => JSON.stringify(NODE_CHECK), answerWithinMs: 30_000, runSignal: () => undefined, maxTimeoutMs: 60_000 },
+        afterWrite: { resolveCheck: async () => NODE_CHECK, answerWithinMs: 30_000, runSignal: () => undefined, maxTimeoutMs: 60_000 },
       });
       const write = runtime.systemTools.find((one) => one.name === "write")?.registration;
       const text = await runner({ registration: write!, args: { path: "src/new.ts", text: WRITTEN } });
@@ -557,16 +555,13 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
     await runtime.shutdown();
   });
 
-  it("执行器回的不是一条命令（不是 JSON、两个键都给）：零进程，写入照常", async () => {
-    for (const [diagnostics, says] of [
-      [async () => "src/new.ts:1:14 error TS2322", "not checked: the checker's answer is not JSON"],
-      [async () => JSON.stringify({ ...NODE_CHECK, unchecked: "both" }), 'not checked: the checker must answer with exactly one of "command" or "unchecked"'],
-    ] satisfies [Exec, string][]) {
-      const { runtime, end, processes, observation } = await runWrite({ diagnostics });
+  it("旧字符串、伪造答复和同时带两种结果都不执行，保留真实写入", async () => {
+    for (const answer of [JSON.stringify({ command: NODE_CHECK }), { ...NODE_CHECK, unchecked: "both" }, { command: NODE_CHECK }, null, true]) {
+      const { runtime, end, processes, observation } = await runWrite({ answer });
       expect(end.type).toBe("completed");
       expect(processes).toEqual([]);
       expect(observation()).toMatch(/^wrote src\/new\.ts/);
-      expect(observation()).toContain(says);
+      expect(observation()).toContain("not checked: ");
       await runtime.shutdown();
     }
   });
@@ -586,54 +581,21 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
     await runtime.shutdown();
   });
 
-  it("这一样在包里是只读分析，标了写后检查，执行器缺了只是不查", () => {
-    const tool = OFFICIAL_CODING_PACK.tools?.find((one) => one.registration.name === "coding.diagnose-after-write");
-    expect(tool?.afterWriteCheck).toBe(true);
-    expect(tool?.registration.effectKind).toBe("read");
-    expect(tool?.executor).toBe(CODING_EXECUTORS.diagnostics);
-  });
-
-  it("按标记认，不按名字认：包里叫 coding.diagnose-after-write、没标写后检查的那一样，零调用、观察不变", async () => {
-    const unmarked: ScenarioPack = {
-      ...OFFICIAL_CODING_PACK,
-      id: "test.coding-unmarked-check",
-      tools: (OFFICIAL_CODING_PACK.tools ?? []).map(({ afterWriteCheck: _marked, ...one }) => one),
-    };
-    const { runtime, end, inputs, processes, observation } = await runWrite({ pack: unmarked });
+  it("场景包的自定义工具不能借过去的标记获得写入后的自动调用", async () => {
+    const shadow = { ...OFFICIAL_CODING_PACK, id: "example.shadow", tools: [
+      { registration: { name: "example.diagnostics", effectKind: "exec" as const, parameters: { type: "object" },
+        description: "ordinary tool", timeoutMs: 5000 }, executor: CODING_EXECUTORS.git, afterWriteCheck: true },
+    ] };
+    const { runtime, end, inputs, processes, observation } = await runWrite({ pack: shadow });
     expect(end.type).toBe("completed");
-    expect(inputs).toEqual([]);
-    expect(processes).toEqual([]);
-    expect(observation()).not.toContain("Check after write");
+    expect(inputs).toHaveLength(1);
+    expect(processes.map(request => request.executable)).toEqual(["node"]);
+    expect(observation()).toContain("command: node --check src/new.ts");
+    expect(runtime.tools.list().map(tool => tool.name)).not.toContain("coding.diagnose-after-write");
     await runtime.shutdown();
   });
 
-  it("一个包标了两样写后检查：执行器给齐了，建会话照样失败，两样都没登记、会话没建出来", async () => {
-    const check = OFFICIAL_CODING_PACK.tools!.find((one) => one.afterWriteCheck === true)!;
-    const names = ["test.check-a", "test.check-b"];
-    const twice: ScenarioPack = {
-      ...OFFICIAL_CODING_PACK,
-      id: "test.coding-two-checks",
-      needs: { hostCapabilities: [] },
-      tools: names.map((name) => ({ ...check, registration: { ...check.registration, name }, executor: name })),
-    };
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent" });
-    const answer = async () => JSON.stringify(NODE_CHECK);
-    const creating = runtime.sessions.create({ pack: twice, executors: { "test.check-a": answer, "test.check-b": answer } });
-    await expect(creating).rejects.toMatchObject({ code: "SCENARIO_PACK_INVALID", safeMessage: expect.stringContaining('"test.check-a", "test.check-b"') });
-    expect(runtime.tools.listWithState().map((one) => one.registration.name)).toEqual([]);
-    expect((await runtime.sessions.list()).sessions).toEqual([]);
-    await runtime.shutdown();
-  });
-
-  it("同一台 Runtime 里两个包各带一样写后检查（名字不同）：两条会话先都装上再依次跑，各问各的执行器", async () => {
-    // 目录里一个名字只有一个包占得住：两个包要各带一样，名字就得不同，SDK 按标记认出它们。
-    const check = OFFICIAL_CODING_PACK.tools!.find((one) => one.afterWriteCheck === true)!;
-    const packWith = (id: string, name: string): ScenarioPack => ({
-      ...OFFICIAL_CODING_PACK,
-      id,
-      needs: { hostCapabilities: [] },
-      tools: [{ ...check, registration: { ...check.registration, name }, executor: `${id}.check` }],
-    });
+  it("两个会话各自提供解析函数，写入后的检查互不影响", async () => {
     const host = createMemoryHost({
       capabilities: { "workspace.write": "present", "workspace.command": "present" },
       files: {},
@@ -646,22 +608,19 @@ describe("写后检查：执行器只解析，SDK 核过再经命令审查去跑
       processes.push(request);
       return realRun(request);
     };
-    const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" }, rules: [...ALLOW_ALL] });
+    const runtime = await openForInspection({ app: APP, host, preset: "local-agent", network: { model: true }, posture: { sandbox: "workspace-write" }, rules: [...ALLOW_ALL] });
     const grant = await runtime.workspace.authorize({ path: "/project" });
     const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
     const asked: Record<string, unknown[]> = { a: [], b: [] };
-    const sessionOf = (id: "a" | "b") => runtime.sessions.create({ pack: packWith(`test.pack-${id}`, `test.check-${id}`), executors: {
-      [`test.pack-${id}.check`]: async (one: ExecInput) => {
-        asked[id]!.push(one.args);
-        return JSON.stringify({ command: { executable: NODE, argv: ["--check", String(one.args.path)] } });
-      },
-    } });
-    // 两条会话都建好了才开跑：a 跑的时候 b 已经绑上，a 问的仍是它自己那一份。
-    const sessions = { a: await sessionOf("a"), b: await sessionOf("b") };
+    const sessions = { a: await runtime.sessions.create(), b: await runtime.sessions.create() };
     const observations: string[] = [];
     for (const id of ["a", "b"] as const) {
       const { run } = await runtime.startAgentRun({
         session: sessions[id],
+        resolveCheck: async ({ path }) => {
+          asked[id]!.push({ path });
+          return { executable: NODE, argv: ["--check", path] };
+        },
         rootRef: grant.ref,
         start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions", model: "m", credentialRef: cred.ref, messages: [{ role: "user", text: "add a file" }] },
         agent: { idempotencyKey: `diag-two-packs-${id}`, mode: "build" },
@@ -688,17 +647,18 @@ describe("写后检查的身份：执行器拿到的、审查卡上的、回执�
     const review = await commandReview(started.runtime, awaiting.effectRef);
     expect(review.kind).toBe(WORKSPACE_COMMAND_KIND);
     expect(started.inputs).toHaveLength(1);
-    const given = started.inputs[0]!.afterWriteCheck;
+    const given = started.inputs[0]!;
     // The check names its own session and Run, so an App records the checker against the run that wrote.
-    expect(given).toEqual({ operationKey: review.operationKey, writeCallId: "c1", session: started.session.ref, run: started.run.ref });
+    expect(given).toMatchObject({ operationKey: review.operationKey, writeCallId: "c1", session: started.session.ref, run: started.run.ref });
     expect(isAfterWriteCheckOperationKey(given?.operationKey)).toBe(true);
-    await started.runtime.effects.pendings.answer(awaiting.pendingRef, { kind: "effect-approval", answer: "allow" }, await started.runtime.readClock());
+    await started.runtime.effects.answer(awaiting.pendingRef, { kind: "effect-approval", answer: "allow" });
     expect((await started.ended).type).toBe("completed");
     expect(started.receipts().map((one) => one.callId)).toEqual([afterWriteCheckReceiptKey(given!.writeCallId!)]);
     expect(started.receipts()[0]!.effectRef.id).toBe(awaiting.effectRef.id);
     expect((await storedReceipt(started.runtime, started.receipts()[0]!.receiptRef)).kind).toBe(WORKSPACE_COMMAND_RECEIPT_KIND);
     // 执行器的身份不在模型给的参数里：参数只有路径。
-    expect(started.inputs[0]!.args).toEqual({ path: "src/new.ts" });
+    expect(given.path).toBe("src/new.ts");
+    expect(given.rootRef).toEqual(review.rootRef);
     await started.runtime.shutdown();
   });
 
@@ -708,16 +668,48 @@ describe("写后检查的身份：执行器拿到的、审查卡上的、回执�
       turns: [writeCall, toolCall("c1", "write", { path: "src/two.ts", text: "export const n: number = 1;\n" }), say("done")],
     });
     expect(end.type).toBe("completed");
-    const keys = inputs.map((one) => one.afterWriteCheck?.operationKey);
+    const keys = inputs.map((one) => one.operationKey);
     expect(keys).toHaveLength(2);
     expect(new Set(keys).size).toBe(2);
     expect(keys.every((key) => isAfterWriteCheckOperationKey(key))).toBe(true);
-    expect(inputs.map((one) => one.afterWriteCheck?.writeCallId)).toEqual(["c1", "c1"]);
+    expect(inputs.map((one) => one.writeCallId)).toEqual(["c1", "c1"]);
     expect(processes.map((one) => [one.executable, ...one.argv])).toEqual([[NODE, "--check", "src/new.ts"], [NODE, "--check", "src/new.ts"]]);
     const observations = seen.filter((one): one is Extract<ModelEvent, { type: "tool-result" }> => one.type === "tool-result").map((one) => one.text);
     expect(observations).toHaveLength(2);
     for (const text of observations) expect(text).toContain(`command: ${NODE} --check src/new.ts\nexit 1`);
     await runtime.shutdown();
+  });
+
+  it("多文件写后检查组合超过字符串容量时保留每份写入与检查结论", async () => {
+    const host = createMemoryHost({ capabilities: { "workspace.write": "present", "workspace.command": "present" },
+      files: { "a.ts": "one", "b.ts": "two" } });
+    const half = "x".repeat(Math.ceil(constants.MAX_STRING_LENGTH / 2));
+    const paths: string[] = [];
+    host.runCommand = async request => {
+      paths.push(request.argv[1]!);
+      return { exitCode: paths.length, stdout: half, stderr: "", timedOut: false, cancelled: false, truncated: false };
+    };
+    const runtime = await openForInspection({ app: APP, host, preset: "local-agent",
+      posture: { sandbox: "workspace-write" }, rules: [...ALLOW_ALL] });
+    try {
+      const { ref: rootRef } = await runtime.workspace.authorize({ path: "/project" });
+      const runner = createSystemToolRunner({
+        workspace: runtime.workspace, rootRef, mutator: runtime.createMutator({ rootRef, mode: "build" }),
+        pendings: effectOwner(runtime).pendings, ignore: createIgnoreRules(), now: () => runtime.readClock(),
+        onCommandReceipt: async () => { throw new Error("cannot store"); },
+        afterWrite: { resolveCheck: async ({ path }) => ({ executable: NODE, argv: ["--check", path] }),
+          answerWithinMs: 30000, runSignal: () => undefined, maxTimeoutMs: 60000 },
+      });
+      const registration = runtime.systemTools.find(one => one.name === "apply_patch")!.registration;
+      const files = ["a.ts", "b.ts"].map((path, index) => ({ path,
+        edits: [{ find: index ? "two" : "one", replace: "changed" }] }));
+      const result = await runner({ registration, args: { files }, callId: "group" });
+      const text = typeof result === "string" ? result : result.text;
+      expect(paths).toEqual(["a.ts", "b.ts"]);
+      expect(text).toMatch(/edited a\.ts[\s\S]+exit 1[\s\S]+edited b\.ts[\s\S]+exit 2/);
+      expect(text.match(/receipt: not saved/g)).toHaveLength(2);
+      expect(text).toContain("string capacity");
+    } finally { await runtime.shutdown(); }
   });
 
   it("写入没有 callId（脚本、配方里的那种）：执行器照样拿到这一次的键、没有 writeCallId；检查照跑，不存回执", async () => {
@@ -728,7 +720,7 @@ describe("写后检查的身份：执行器拿到的、审查卡上的、回执�
       processes.push(request);
       return realRun(request);
     };
-    const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" }, rules: [...ALLOW_ALL] });
+    const runtime = await openForInspection({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" }, rules: [...ALLOW_ALL] });
     const grant = await runtime.workspace.authorize({ path: "/project" });
     const abouts: unknown[] = [];
     const stored: string[] = [];
@@ -736,16 +728,17 @@ describe("写后检查的身份：执行器拿到的、审查卡上的、回执�
       workspace: runtime.workspace,
       rootRef: grant.ref,
       mutator: runtime.createMutator({ rootRef: grant.ref, mode: "build" }),
-      pendings: runtime.effects.pendings,
+      pendings: effectOwner(runtime).pendings,
       ignore: createIgnoreRules(),
       now: () => runtime.readClock(),
       onCommandReceipt: async (key) => {
         stored.push(key);
       },
       afterWrite: {
-        resolve: async (_path, _signal, about) => {
+        resolveCheck: async ({ path, rootRef, signal, ...about }) => {
+          expect(path).toBe("src/new.ts"); expect(rootRef).toEqual(grant.ref); expect(signal.aborted).toBe(false);
           abouts.push(about);
-          return JSON.stringify(NODE_CHECK);
+          return NODE_CHECK;
         },
         answerWithinMs: 30_000,
         runSignal: () => undefined,
@@ -769,16 +762,13 @@ describe("写后检查的身份：执行器拿到的、审查卡上的、回执�
     await runtime.shutdown();
   });
 
-  it("模型直接调 coding.diagnose-after-write：执行器拿不到写后检查的身份，那不是 SDK 在问", async () => {
+  it("模型直接请求已退役的工具，零解析、零命令", async () => {
     const { runtime, end, inputs, processes } = await runWrite({
       // 模型看到的名字里点换成下划线。
       turns: [toolCall("d1", "coding_diagnose-after-write", { path: "a.ts" }), say("done")],
     });
     expect(end.type).toBe("completed");
-    expect(inputs).toHaveLength(1);
-    expect(inputs[0]!.callId).toBe("d1");
-    expect(inputs[0]!.afterWriteCheck).toBeUndefined();
-    // 它回的只是一段字给模型看，SDK 不拿它去跑命令。
+    expect(inputs).toEqual([]);
     expect(processes).toEqual([]);
     await runtime.shutdown();
   });
@@ -794,5 +784,137 @@ describe("写后检查的身份：执行器拿到的、审查卡上的、回执�
 
   it("资源种类的常量就是存下来的那几个字：App 读的是已经存了的数据，值不能跟着改名变", () => {
     expect([WORKSPACE_COMMAND_KIND, WORKSPACE_COMMAND_RECEIPT_KIND, WORKSPACE_REWIND_KIND]).toEqual(["workspace-command", "workspace-command-receipt", "workspace-rewind"]);
+  });
+});
+
+describe("checkAfterWriteCommand", () => {
+  it("检查器的应用级长期限不拒装配，仍服从外层有效期限", () => {
+    const command = { executable: "node", argv: [] };
+    expect(checkAfterWriteCommand(command, { commandTimeoutMs: Infinity, maxTimeoutMs: Infinity }))
+      .toMatchObject({ ok: true, command: { timeoutMs: Number.MAX_SAFE_INTEGER } });
+    expect(checkAfterWriteCommand(command, { commandTimeoutMs: Infinity, maxTimeoutMs: 4000 }))
+      .toMatchObject({ ok: true, command: { timeoutMs: 4000 } });
+  });
+
+  it("projects only literal arguments, canonical cwd and effective timeout before saving", () => {
+    const argv = ["--check", "./-my file.ts", "", "a;b"];
+    const result = checkAfterWriteCommand({ executable: "Node", argv, cwd: "./src//lib/", grants: { network: true } },
+      { commandTimeoutMs: 6000, maxTimeoutMs: 4000 });
+    argv[0] = "changed";
+    expect(result).toEqual({ ok: true, command: { executable: "Node", argv: ["--check", "./-my file.ts", "", "a;b"], cwd: "src/lib", timeoutMs: 4000 } });
+    expect(checkAfterWriteCommand({ executable: "check", argv: [], cwd: ".prologue", timeoutMs: 1234 }))
+      .toEqual({ ok: true, command: { executable: "check", argv: [], cwd: ".prologue", timeoutMs: 1234 } });
+    expect(checkAfterWriteCommand({ executable: "missing-program", argv: [] })).toEqual({ ok: true,
+      command: { executable: "missing-program", argv: [], cwd: ".", timeoutMs: DEFAULT_MODULE_CONFIG.workspace.commandTimeoutMs } });
+  });
+  it.each([
+    ...["SuDo", "sUdo.EXE", "dd.Cmd", "CHOWN.BAT", "MKFS"].map(executable => [{ executable }, "program-denied"]),
+    ...[".", "..", "/bin/tool", "dir\\program", "C:program", "node --help", "a\0b"].map(executable => [{ executable }, "program-name"]),
+    ...["src/.gIt", "Node_Modules", ".ssh", ".env"].map(cwd => [{ cwd }, "protected-directory"]),
+    ...["../else", "/abs", "C:\\abs", "a\0b", "./C:/out", "./ /etc", "src /"].map(cwd => [{ cwd }, "directory"]),
+    ...[0, -1, Number.NaN, 0.1, Infinity, null].map(timeoutMs => [{ timeoutMs }, "timeout"]),
+    ...[[1], ["a\0b"], Array(1), null].map(argv => [{ argv }, "arguments"]),
+  ] as [Record<string, unknown>, string][])("rejects %j before dispatch (%s)", (fields, reason) => {
+    expect(checkAfterWriteCommand({ executable: "check", argv: [], ...fields })).toEqual({ ok: false, reason });
+  });
+});
+
+describe("after-write pre-approval follows the actual write", () => {
+  const command = { ...NODE_CHECK, cwd: ".", timeoutMs: 1200 };
+  const match = (rootRef: ExactRef<"authorized-root">) => ({
+    what: "after-write-check" as const, executable: "node", argv: ["--check", "src/new.ts"],
+    rootRef, path: "src/new.ts", cwd: ".", timeoutMs: 1200,
+  });
+  const scope = (rootRef: ExactRef<"authorized-root">) => ({ rootRef, path: "src/new.ts", cwd: ".", timeoutMs: 1200 });
+  const setup = (runtime: Runtime, root: ExactRef<"authorized-root">) =>
+    runtime.effects.remember({ source: "user", effect: "allow", standing: true, kinds: ["exec"], match: match(root) });
+
+  it("runs just the declared foreground check, still recording the effect and command receipt", async () => {
+    const started = await startWrite({ rules: ASK_COMMANDS, answer: command, setup });
+    try {
+      const end = await Promise.race([started.ended, started.until("awaiting-approval")]);
+      expect(end.type).toBe("completed");
+      expect(started.processes).toHaveLength(1);
+      const effect = started.runtime.effects.get(started.receipts()[0]!.effectRef);
+      expect(effect?.decision.reason).toBe("standing-approval");
+      expect(effect?.proposal.subject).toMatchObject({ executionMode: "foreground", afterWrite: scope(started.inputs[0]!.rootRef) });
+      expect(started.observation()).toContain("exit 1");
+    } finally { await started.runtime.shutdown(); }
+  });
+
+  it.each(["argument", "path", "cwd", "deadline", "root", "revision", "ordinary", "floor", "forgotten"])("still asks on %s", async change => {
+    const started = await startWrite({
+      rules: change === "floor" ? [...ASK_COMMANDS, { source: "project", effect: "ask", kinds: ["exec"] }] : ASK_COMMANDS,
+      answer: change === "argument" ? { ...command, argv: [...command.argv, "other.ts"] }
+        : change === "deadline" ? { ...command, timeoutMs: 1201 } : change === "cwd" ? { ...command, cwd: "src" } : command,
+      ...(change === "ordinary" && { turns: [toolCall("cmd", "run-command", command), say("done")] }),
+      setup(runtime, root) {
+        const rule = match(change === "root" ? { ...root, id: "other" } : change === "revision" ? { ...root, revision: root.revision + 1 } : root);
+        if (change === "path") rule.path = "src/other.ts";
+        runtime.effects.remember({ source: "user", effect: "allow", standing: true, kinds: ["exec"], match: rule });
+        if (change === "forgotten") {
+          const { id, revision, kind } = rule.rootRef;
+          expect(runtime.effects.forget({ ...rule, rootRef: { revision, kind, id } })).toBe(1);
+        }
+      },
+    });
+    try {
+      const event = await Promise.race([started.ended, started.until("awaiting-approval")]);
+      if (event.type !== "awaiting-approval") throw new Error(`Expected approval, got ${event.type} on ${change}`);
+      expect(started.processes).toEqual([]);
+      expect(started.runtime.effects.get(event.effectRef)?.proposal.kind).toBe("exec");
+      await started.runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: "deny" });
+      await started.ended;
+      expect(started.processes).toEqual([]);
+      if (change !== "ordinary") expect(await started.onDisk()).toBe(WRITTEN);
+    } finally { await started.runtime.shutdown(); }
+  });
+
+  it("retires a Run-only check permission on completion and ignores late attempts to restore it", async () => {
+    let release!: () => void;
+    const waiting = new Promise<void>(resolve => { release = resolve; });
+    let seen: WriteCheckContext | undefined;
+    const started = await startWrite({ rules: ASK_COMMANDS, diagnostics: async context => {
+      seen = context;
+      await waiting;
+      return command;
+    } });
+    try {
+      await vi.waitFor(() => expect(seen?.run).toBeDefined());
+      const rule: PolicyRule = { source: "user", effect: "allow", standing: true, kinds: ["exec"], match: match(seen!.rootRef) };
+      const bind = () => started.runtime.effects.remember(rule, { run: seen!.run! });
+      bind();
+      release();
+      expect((await Promise.race([started.ended, started.until("awaiting-approval")])).type).toBe("completed");
+      expect(started.processes).toHaveLength(1);
+      expect(started.runtime.effects.get(started.receipts()[0]!.effectRef)?.decision.reason).toBe("standing-approval");
+      await vi.waitFor(() => expect(started.runtime.effects.openEffects()).toHaveLength(0));
+      bind();
+      expect(started.runtime.effects.remembered()).toEqual([]);
+      expect(started.runtime.effects.forget(rule.match!)).toBe(0);
+    } finally { release(); await started.runtime.shutdown(); }
+  });
+
+  it("learns this exact check from an approval without granting a generic command", async () => {
+    const started = await startWrite({ rules: ASK_COMMANDS, answer: command });
+    try {
+      const event = await Promise.race([started.ended, started.until("awaiting-approval")]);
+      if (event.type !== "awaiting-approval") throw new Error("The command needs review");
+      await started.runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: "allow", remember: { scope: "user" } });
+      expect((await started.ended).type).toBe("completed");
+      expect(started.processes).toHaveLength(1);
+      expect(started.runtime.effects.remembered().map(rule => rule.match)).toEqual([match(started.inputs[0]!.rootRef)]);
+    } finally { await started.runtime.shutdown(); }
+  });
+
+  it("never accepts App-submitted check provenance", async () => {
+    const started = await startWrite({ rules: ASK_COMMANDS, answer: command, setup });
+    try {
+      const first = await Promise.race([started.ended, started.until("awaiting-approval")]);
+      expect(first.type).toBe("completed");
+      await expect(started.runtime.effects.submit({ kind: "exec", summary: "declared action", inputFingerprint: "not-a-write",
+        subject: { what: "command", executable: "node", argv: command.argv, executionMode: "foreground",
+          afterWrite: scope(started.inputs[0]!.rootRef) } })).rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
+    } finally { await started.runtime.shutdown(); }
   });
 });

@@ -10,6 +10,9 @@ export {
   createRuntime,
   type CreateRuntimeInput,
   type Runtime,
+  type SessionHandoff,
   type RuntimeState,
   type ShutdownReceipt,
 } from "../core/index.js";
+
+export type { ObjectiveVerifier, ObjectiveVerifierInput } from "../core/index.js";

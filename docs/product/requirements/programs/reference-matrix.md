@@ -326,7 +326,7 @@
 | Function | 有类型暂停/回放；定义变了时间旅行失败 |
 | Agent | 续跑不必假用户消息；plan/build/ask/debug；转向 vs 排队；完成后通知 |
 | 任务图 / Goal | 离开计划专用门；图是执行真相；任务计划器只出提案、只吃已确认叶子 |
-| 子 Agent | 权限只收窄；独立上下文；分叉历史档；不是第二 Runtime；等待一批最多 8 个 |
+| 子 Agent | 权限只收窄；独立上下文；分叉历史档；不是第二 Runtime；等待本轮派出的一个或多个孩子 |
 | Host | 钥匙串只写不读；刷新串行；OS 沙箱落地；能力真相；确认 UX 不能冒充隔离；代理与证书不进 JS |
 | 工作区 / 检查点 | 七件套落地；写入队列按真实路径；文本补丁不改二进制；危险元数据只读；回滚排除命令/外部/符号链接 |
 | Tool | 目录≠执行；输出截断；`execute` 不是门 |
@@ -404,7 +404,7 @@
 | 截断必须标明；网页抓取惰性有界 | [工具调用](../modules/tool/invoke.md) |
 | 写入排队按解析后真实路径 | [补丁](../modules/workspace/patch.md) |
 | 无界面稍后只是挂起询问，不是允许 | [等人](../kernel/effect-policy/pending.md) |
-| 等待一批最多 8 个；超时为零立刻快照；全部结束只是反复等任意一个；游标仍是 Session | [子 Agent](../engines/orchestration/subagent.md) |
+| 等待本轮派出的一个或多个孩子；超时为零立刻快照；全部结束只是反复等任意一个；游标仍是 Session | [子 Agent](../engines/orchestration/subagent.md) |
 | 任务计划器只出提案、只吃已确认 Goal 叶子、不能创建或改写 Goal、图自己比较交换 | [任务图](../engines/orchestration/taskboard.md) |
 | 测试可注入可重复随机数 | [能力是否可用](../kernel/runtime/capability.md) |
 | 资料定时拉取消费本机队列，不另建调度器 | [资料摄入](../modules/source/ingest.md) / [本地后台队列](../engines/orchestration/queue.md) |

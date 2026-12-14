@@ -43,6 +43,12 @@ pub struct RewindFileSides {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RewindByteLengths {
+    pub current: Option<usize>,
+    pub restored: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RewindFile {
     pub path: String,
@@ -50,6 +56,8 @@ pub struct RewindFile {
     pub current: Option<String>,
     /// 回退之后会变成的那一版的摘要。当时不存在则 `None`（回退＝删掉）。
     pub restored: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub byte_lengths: Option<RewindByteLengths>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub contents: Option<RewindFileSides>,
 }
@@ -355,6 +363,7 @@ impl Mutation {
                     path: path.clone(),
                     current: current.as_deref().map(|one| hex_digest(one.as_bytes())),
                     restored: before.as_ref().map(BeforeSnapshot::digest).transpose()?,
+                    byte_lengths: None,
                     contents: Some(RewindFileSides {
                         current: RewindFileContents {
                             exists: current.is_some(),
@@ -368,10 +377,15 @@ impl Mutation {
                 });
             } else {
                 let current = inspect_regular_bytes(&absolute)?;
+                let restored = before.as_ref().map(BeforeSnapshot::to_bytes).transpose()?;
                 files.push(RewindFile {
                     path: path.clone(),
                     current: current.as_deref().map(hex_digest),
-                    restored: before.as_ref().map(BeforeSnapshot::digest).transpose()?,
+                    restored: restored.as_deref().map(hex_digest),
+                    byte_lengths: Some(RewindByteLengths {
+                        current: current.as_ref().map(Vec::len),
+                        restored: restored.as_ref().map(Vec::len),
+                    }),
                     contents: None,
                 });
             }
@@ -399,15 +413,15 @@ impl Mutation {
                 ));
             }
         }
-        let joined = files
+        let sides = files
             .iter()
-            .map(|one| format!("{}:{}", one.path, one.current.as_deref().unwrap_or("-")))
-            .collect::<Vec<_>>()
-            .join("\n");
+            .map(|one| (&one.path, &one.current, &one.restored))
+            .collect::<Vec<_>>();
+        let joined = serde_json::to_vec(&sides).map_err(|_| apply_failed())?;
         Ok(RewindPreview {
             checkpoint_id: checkpoint.id.clone(),
             files,
-            fingerprint: hex_digest(joined.as_bytes())[..16].to_string(),
+            fingerprint: hex_digest(&joined),
             session_id: checkpoint.session_id.clone(),
             run_id: checkpoint.run_id.clone(),
         })

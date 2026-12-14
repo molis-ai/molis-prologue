@@ -35,7 +35,9 @@ pub const MAX_RESPONSE_SESSION_ID_CHARS: usize = 4096;
 /// 3：命令请求带 `stdin` 与 `envWithoutUserinfo`，交互读带 `waitMs`，后台 / 交互输出是滑动窗口
 /// （`droppedBytes` / `stderrDroppedBytes`）。老壳会悄悄丢掉 `stdin`（只会拦的命令型钩子变成什么也不做）
 /// 和 `envWithoutUserinfo`（带凭据的代理地址交给子进程），所以握手就拒。
-pub const HOST_PROTOCOL_MAJOR: u32 = 3;
+///
+/// 4：工作区支持文本选区和显式字节条件。3.x 会忽略选区及进度，缺省 64 KiB。
+pub const HOST_PROTOCOL_MAJOR: u32 = 4;
 /// minor 只给「多报几样、老的一侧照样读得懂」的变化。
 pub const HOST_PROTOCOL_MINOR: u32 = 0;
 

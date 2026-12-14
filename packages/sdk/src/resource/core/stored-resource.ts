@@ -1,4 +1,5 @@
-import { createPrologueError, mintRef } from "../../kernel/core/index.js";
+import type { LineageEdge } from "./lineage.js";
+import { createPrologueError, mintRef, isPrologueError, stableStringify } from "../../kernel/core/index.js";
 import {
   listAllOfKind,
   type HostStorage,
@@ -9,18 +10,20 @@ import type { ResourceChunk, ResourceHandle, ResourceMediaKind } from "./publish
 /**
  * 已发布资源的落盘口。
  *
- * **只服务已发布的正文和句柄。** 暂存块、租约、血缘图都不走这里。
+ * 已发布的正文、句柄与直接来源原子写入。暂存块、租约和到期策略独立。
  * 加密和原子提交是 Host 的事；这里只规定记录怎么切、什么叫提交成功。
  */
+type StoredHandle = { readonly handle: ResourceHandle; readonly from: Pick<LineageEdge, "kind" | "parent"> | undefined };
+
 export interface PublishedResourceStore {
-  save(input: { readonly handle: ResourceHandle; readonly bytes: Uint8Array }): Promise<void>;
+  save(input: StoredHandle & { readonly bytes: Uint8Array }, beforeDispatch: () => void): Promise<void>;
   readChunk(input: {
     readonly id: string;
     readonly offset: number;
     readonly length: number;
     readonly maxChunkBytes: number;
   }): Promise<ResourceChunk>;
-  listHandles(): Promise<readonly ResourceHandle[]>;
+  listHandles(onSkipped?: (detail: string) => void): Promise<readonly StoredHandle[]>;
   destroy(id: string): Promise<void>;
 }
 
@@ -54,7 +57,7 @@ function asMediaKind(value: unknown): ResourceMediaKind | undefined {
 }
 
 function asNatural(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
 function parseMeta(metadata: Readonly<Record<string, unknown>>): StoredMeta | undefined {
@@ -69,8 +72,7 @@ function parseMeta(metadata: Readonly<Record<string, unknown>>): StoredMeta | un
     chunkCount === undefined ||
     chunkSize === undefined ||
     typeof metadata.label !== "string" ||
-    revision === undefined ||
-    revision < 1
+    revision !== 1
   ) {
     return undefined;
   }
@@ -126,13 +128,16 @@ async function destroyRecord(
  * 读只取当前这一块，不把整份装回 Runtime。
  */
 export function createStoredPublishedResources(
-  storage: Pick<HostStorage, "get" | "list" | "commitBatch" | "remove" | "purge" | "readSecure" | "discard">,
+  storage: Pick<HostStorage, "get" | "list" | "remove" | "purge" | "readSecure" | "discard"> & {
+    commitBatch(inputs: readonly StorageCommitInput[], active?: { readonly beforeDispatch: () => void }): ReturnType<HostStorage["commitBatch"]>;
+  },
   chunkSize: number,
+  assertActive?: () => void,
 ): PublishedResourceStore {
   const size = Math.max(1, chunkSize);
 
   return {
-    async save(input): Promise<void> {
+    async save(input, beforeDispatch): Promise<void> {
       const { handle, bytes } = input;
       if (bytes.byteLength !== handle.byteLength) {
         throw createPrologueError(
@@ -162,11 +167,35 @@ export function createStoredPublishedResources(
           label: handle.label,
           revision: handle.ref.revision,
           chunkCount: chunks.length,
+          ...(input.from === undefined ? { source: "original" } : { source: input.from.kind, parentId: input.from.parent.id }),
           chunkSize: size,
           ...(handle.mediaType === undefined ? {} : { mediaType: handle.mediaType }),
         },
       });
-      await storage.commitBatch(records);
+      let dispatched = false;
+      try {
+        const check = () => {
+          assertActive?.();
+          beforeDispatch();
+          dispatched = true;
+        };
+        if (!assertActive) check();
+        await storage.commitBatch(records, assertActive && { beforeDispatch: check });
+      } catch (error) {
+        if (!dispatched || isPrologueError(error) && error.code === "STORAGE_CONFLICT") throw error;
+        // A failed acknowledgement can follow an atomic commit. Never repeat the write. Verify the whole
+        // payload only on this exceptional path, and never infer success from the index alone.
+        const uncertain = () => createPrologueError("STORAGE_RECONCILE_REQUIRED",
+          "The stored resource could not be confirmed. Check the original reference before publishing again.");
+        const id = handle.ref.id;
+        const held = await storage.get({ kind: INDEX_KIND, id }).catch(() => { throw uncertain(); });
+        if (!held || held.tombstoned) throw error;
+        if (held.version !== 1 || stableStringify(held.metadata) !== stableStringify(records[records.length - 1]!.metadata)) throw uncertain();
+        for (const [index, expected] of chunks.entries()) {
+          const body = await storage.readSecure({ kind: CHUNK_KIND, id: chunkId(id, index) }).catch(() => { throw uncertain(); });
+          if (body.byteLength !== expected.byteLength || !body.every((byte, i) => byte === expected[i])) throw uncertain();
+        }
+      }
     },
 
     async readChunk(input): Promise<ResourceChunk> {
@@ -225,17 +254,28 @@ export function createStoredPublishedResources(
       };
     },
 
-    async listHandles(): Promise<readonly ResourceHandle[]> {
-      const handles: ResourceHandle[] = [];
+    async listHandles(onSkipped?: (detail: string) => void): Promise<readonly StoredHandle[]> {
+      const handles: StoredHandle[] = [];
       for (const record of await listAllOfKind(storage, INDEX_KIND)) {
         if (record.tombstoned) {
           continue;
         }
         const meta = parseMeta(record.metadata);
-        if (meta === undefined) {
-          continue;
-        }
-        handles.push(handleOf(record.id, meta));
+        const { source, parentId } = record.metadata;
+        try {
+          if (meta) {
+            const handle = handleOf(record.id, meta);
+            if (source === "original" && parentId === undefined) {
+              handles.push({ handle, from: undefined });
+              continue;
+            }
+            if ((source === "preview" || source === "output") && typeof parentId === "string" && parentId !== record.id) {
+              handles.push({ handle, from: { kind: source, parent: mintRef("resource", parentId) } });
+              continue;
+            }
+          }
+        } catch { /* malformed stored references are isolated along with invalid metadata */ }
+        onSkipped?.("an unreadable publication or its source was skipped");
       }
       return handles;
     },

@@ -20,7 +20,9 @@
 
 问卷这一段（题型、冻结、上界、逐题校验与取值）在 `core/questionnaire.ts`：带类型的题（文本、数字、日期、日期时间、对象引用）、必填、预填、选项说明与推荐，以及公开的纯函数 `validateQuestionnaireAnswer`——App 提交前用它逐题标错，`answer` 用同一把尺做最终判定。合同见 [AskUser 带类型的题](../../../../docs/slices/ask-user-fields.md)。
 
-文本题答案默认不限长。App 可用 `config.tool.questionnaire.maxTextChars` 设上限，有单题 `maxLength` 时可以进一步收紧；预填和提交按同一上限校验。
+首答在提交前复核运行仍接收、App 授权仍有效。纯问答已提交而 Host 回执丢失时只精确确认同一笔记录，未确认不重写。已答重送以冻结题目和答案为准，不受新运行的长度配置影响。命中同名选项时 `QuestionnairePick.indexes` 保留对应的冻结编号，确保不会把改选当成同一答案。
+
+问卷默认不按题数、选项、说明、引用种类或字段长度限制收题和答题。单选、题型、有效标识符与权限仍须满足。App 可用 `config.tool.questionnaire.maxTextChars` 设上限，有单题 `maxLength` 时可以进一步收紧；预填和提交按同一上限校验。
 
 问卷宽容收题（113-7 `E-01`）：题的 `id` 是一段字母、数字、`_`、`-`（`QUESTION_ID_PATTERN`，`dueDate`、`yaml-lib` 都收，同组唯一）；选择题「其他」**默认开**，只有显式 `allowOther: false` 才关，冻住的选择题总带着 `allowOther`（没写的冻成 `true`）；别的题型的字段（文本题上的 `min`、数字题上的 `allowOther`、非选择题的 `options`……）和交不上的预填冻结时丢掉，不拒整组；选填题（`required: false`）不答就是留空，取值（`picked`）按题序给、没答的在自己的位置上补成空选 / `null`；日期时间题收不带时区偏移的本地时刻（`2026-03-01T09:30`，浏览器 `datetime-local` 的写法）：两边都带偏移才按真实时刻比，有一边不带就按写出来的墙钟比、不管偏移，和机器时区无关。MCP 征求的枚举与是 / 否转出的选择题冻成 `allowOther: false`（对方要的是封闭集合）。仍当场拒的：界颠倒、对象题没说种类、重复或不成形的 `id`、超过 `QUESTIONNAIRE_LIMITS` 的题数 / 选项数 / 字数。
 
@@ -41,7 +43,7 @@
 ## 可配与可换
 
 - **槽（可换执行逻辑）：** **不设槽。** 副作用单链是笼子本身，换掉就没有门了。
-- **可配（`config.<模块>`）：** `rules`、`approvalPolicy`（`tier: "ask-all" | "ask-external" | "auto"`，默认 `ask-external`，外加可选 `allow` / `deny` 名单与 `neverPrompt`）、`posture`（沙箱档位与开不开网）——规则可配，门不可换。问卷能问的题型由 App 在 `config.tool.askUserQuestionTypes` 声明（它渲染得了哪些），对象引用题能要的种类由 App 在 `config.tool.askUserReferenceKinds` 列出，开跑时的 `agent.askUserReferenceKinds` 可以换掉这一跑的那一份；列了种类、而哪一层都没写题型时按 `["choice", "reference"]`（显式写了题型就照它的，不替它补），题型名单重复的去重（113-7 `OM-C13`）。问卷上界（几题、几个选项、几个字……）由 `config.tool.questionnaire` 逐项覆写（只读 App / Runtime 层，场景包里写的不生效），缺省就是 `QUESTIONNAIRE_LIMITS`，写坏的夹到 `1..1 000 000` 并记开发期诊断；上界调低之后，按原来的上界落盘的那一笔照样读回（R4-09）。题型闭集不可配。
+- **可配（`config.<模块>`）：** `rules`、`approvalPolicy`（`tier: "ask-all" | "ask-external" | "auto"`，默认 `ask-external`，外加可选 `allow` / `deny` 名单与 `neverPrompt`）、`posture`（沙箱档位与开不开网）——规则可配，门不可换。问卷能问的题型由 App 在 `config.tool.askUserQuestionTypes` 声明（它渲染得了哪些），对象引用题能要的种类由 App 在 `config.tool.askUserReferenceKinds` 列出，开跑时的 `agent.askUserReferenceKinds` 可以换掉这一跑的那一份；列了种类、而哪一层都没写题型时按 `["choice", "reference"]`（显式写了题型就照它的，不替它补），题型名单重复的去重（113-7 `OM-C13`）。问卷上界（几题、几个选项、几个字……）由 `config.tool.questionnaire` 逐项覆写（只读 App / Runtime 层，场景包里写的不生效），缺省就是 `QUESTIONNAIRE_LIMITS`，写坏的按正整数生效，不夹到预设上限 并记开发期诊断；上界调低之后，按原来的上界落盘的那一笔照样读回（R4-09）。题型闭集不可配。
 - **不可配（硬边界）：** 求值顺序（安全地板：硬拒绝表、带 `floor` 的拒绝、组织和项目的拒绝 → 其余显式拒绝 → 人批过的（`standing`，地板询问免不掉）→ 逃出沙箱 / 点名多要 → 显式询问 → 显式允许 → 没人提到时按种类走默认）、硬拒绝分类表、`neverPrompt` 只把询问变拒绝、逃出沙箱与沙箱内点名多要（档位里没有的）必再问一次，除非有一条批过**那种能力**的批准：写回时从逃出沙箱的那一笔带上 `escalation`、从点名的那一笔带上 `grants`（同一路径或其下、写盖读、出网盖出网），沙箱里批过的不替人批沙箱外。没有任何规则提到时：读和本机写同域默认放行（`reason: "scope-default"`、`via: "scope_default"`；`ask-all` 档下本机写问），跑命令跟审批档（`tier-default`，只有 `auto` 放行），往外送和破坏默认问（`external-default`）。不再有 `default-deny`。
 
 - **App 的统一权限服务（`PermissionPort`，第 2 层实现注入，不是槽）：** `createRuntime({ permissions: { port, identity, deriveIdentity? } })`。挂了它，长期授权只存 App：人「允许（长期有效）」时链把 `applyRemember` 算出的同一条覆盖范围（`match` / `kinds` / `escalation` / `grants`）经 `recordGrant` 交给 App（`origin: "explicit_grant"`），交回的 `grantId` 记在这一笔上（`Effect.grantId`）；`RememberedRules` 不再记，`remembered()` 不含它。「仅允许本次」与 `remember(rule, { run })` 不经 Port；App 自己调的 `remember(rule)`（不绑一轮）是 App 交给这台 Runtime 的规则，照旧记在这里。`recordGrant` 抛错或 reject：这一笔照做，记一条 `permission-record-failed`，不重试。求值时 `evaluate` 过了安全地板才同步问一次 `check`（不 await），回答在各自那一档生效——`deny` 在显式拒绝那一档（`reason: "rule-deny"`，`why` / `detail` 原样带回，`detail` 不落盘）、`candidates` 逐条按「人批过的」判（`matches` + `approvalCovers`，地板询问时同样免不掉；第一条盖得住的放行，带它的 `via` 与 `grantId`；都盖不住往下落）、`ask` / 直接 `allow` 在显式询问 / 显式允许那一档。直接 `allow` 盖不住逃出沙箱、档位外的点名和上传（`surface` 的 `upload`，落到默认档去问）。`check` 抛错按 App 回了 `ask` 处理（`neverPrompt` 下即拒），记一条 `permission-check-failed`。回 `undefined` 完全等于没挂。身份：提案**准备那一刻**按 `origin.run` 查装配根登记的这一跑身份与授权根（`startAgentRun({ identity })`，不给用 Runtime 级那一份；子代理 / 分叉用 `deriveIdentity(父, { kind, session })`，不给沿用父级——孩子的身份在派出时当场认下、按孩子会话在后台落盘（不挡孩子起跑；写坏记 `permission-record-failed`，关机等它写完），续跑认它，重启后的恢复认落盘那一份；哪条会话算孩子只看会话树上的父亲——分叉建孩子会话的那一笔里就写下，App 自己分叉的也算；有父亲、开跑没给 `identity`、又没有记下的身份时说不出是谁，绝不顶替成 Runtime 级身份），定在这一笔上随它落盘（`StoredEffectRecord.permission`），之后的 `check` / `recordGrant` 只读它；没有 `origin.run` 的用 Runtime 级身份；有 `origin.run` 却查不到的（以及落盘时没带身份的旧记录，零迁移）不问 App、按 `ask` 处理，「记住」退化为只批一次并记 `permission-record-failed`。`origin` 只用来查表与诊断。目标按种类给结构化字段（工具、MCP 工具拆 `serverId` / `toolName`、命令 argv、路径带这一跑的授权根 id（原样转交）——不在任何一跑里或那一跑没有根时不给 `rootId`：这样的路径不进长期授权（不调 `recordGrant`，「记住」退化为只批一次并记 `permission-record-failed`；候选在 SDK 一侧判为盖不住；App 的 `deny` / `ask` / 直接 `allow` 照常）、出网拆 scheme / host / port、界面的 `action` 只在上传与 `destructive` 时给）；数据源改写（`other`）没有目标，App 对它没有意见。审批结果 `PendingOutcome.lifespan`：批准时带 `permanent`（带了 `remember` 且交给了 App / 记进了 Runtime）或 `once`（没带 `remember`，或「记住」退化为只批一次）。**撤销**：装配根在 `createRuntime` 时订阅 `onRevoked` 一次、`shutdown` 退订，只有它触发撤销。每笔 Effect 记着它靠的 `grantId`（盖得住的候选，或「记住」后 App 交回的那条），随 Effect 落盘（`StoredEffectRecord.grantId`），重启后照样找得到。撤某个 `grantId` 走同一条写入道：已批未派的改成 `denied`（`reason: "rule-deny"`），派出时被拒、零执行；撤销落在 Host 开派出名额途中的，动手前那道复核拒掉、零执行；`dispatching` 的经它所在那一跑的 `run.cancel()`（原有取消路径：掐前台命令、关网络、停子任务）停下，迟到的结果不再推动那一跑；App 自己派出、没有一跑可取消的记一条 `permission-revoke-failed`；撤过的 `grantId` 之后即使 App 的缓存还交回，也盖不住新的一笔；复用一笔靠某条授权批下、未派出的 Effect 时，此刻求值不再落在同一条授权上（例如 SDK 没在跑时 App 撤了它）就按此刻的结论重新过门；`stopOnRevoke(ref, stop)` 登记的跨时间的那一类（工作区的后台命令与交互进程）叫停。「已拒」没落上盘：本进程照样拒，记一条 `permission-revoke-failed`。放宽、重启、撤别的授权都零中断；排队、停泊等待、子代理续跑到点时重新过门（App 不再交回撤掉的那条），不另登记。
@@ -103,3 +105,47 @@ The Runtime may bind trusted App tool/root grants privately to one Session/Run/a
 - 交互进程开起来时那一道门也盖住之后往这个会话里写：开进程成功后链上记一条只属于这一跑、只认这一个会话（`stdin` + 会话号）的人批过的允许；地板与显式拒绝照样盖得过它。
 
 副作用链保留唯一状态和持久化入口；`remembered-rules.ts` 管批准规则的 Run 生命周期，`pending-effects.ts` 管关联 Pending 与 Effect 的原子结算，`dispatch.ts` 管 Host 派出、回执和对账（派出许可的有效期跟着 `dispatch({ timeoutMs })` 走、再加 30 秒缓冲，不给按一分钟，只是给 Host 的提示——Host 收口不看过期；派出之后**已知的结果**——做完、明确失败——落盘写不下去就再写一次（第一次撞上 `STORAGE_CONFLICT` 先重读一次盘上那一笔：仍是本进程写下的 `dispatching`、派出次数相同才按新版本重写，别的 Runtime 已收口或记录已删就不覆盖、不重建），仍不行就经装配根记一笔 `ledger-write-failed`，内存里照样是那个结果、不伪造成对账，抛出的是这一下自己的错而不是存储错；盘上留着 `dispatching`，重启时按 Host 派出栅栏重新分类。结果真未知的写照旧进对账，113-7 `E-03`；**读不进对账**：`read` 种类的一笔在开派出、收口、落盘出错或重启后停在 `dispatching` 说不出结果时一律收成 `failed`，并在 Host 那边收口成失败、那一行不停在 `unknown`——底线 #3「纯只读绝不推进对账态」），`surface-scope.ts` 管界面 scope 的形状核与归一化（驱动报的、插件清单声明的、规则里写的三处共用）。拆分不增加派出入口或独立写链。
+
+会话目标复用已经派发的真实写入及完成回执。派发不等于成功，未知结果仍归对账。只向调用者提供引用与种类。
+
+### 应用提交与执行口
+
+受信 App 用 `runtime.effects.submit` 提交自有操作，`answer` 回答待决，`waitForDecision` 等待决定。App 的执行回调只可派出应用自己提交的操作。SDK 保留引擎来源与 Run 权限、时钟、重放、过期和终态释放。`pendings` 只给读取与订阅。领域拥有唯一账本，装配根仅提供时钟和 Runtime 存活检查。详见[受信应用操作](../../../../docs/product/requirements/kernel/effect-policy/chain.md#受信应用操作)。应用负责调用前复核、业务操作与长期偏好，人在应用内决策，Host 负责最终回执。没有变更运行期限和权限模式。
+
+`resolveUnreadable` 仅核销已报告的不可读记录。结果未知的写要求人确认已发生或已查明未发生。只读恢复不能改变已观察的写版本。关机后原待批记录仍可重开，旧句柄的等待以 `RUNTIME_NOT_READY` 结束。请求键确定应用操作的存储地址，提交前后仍核实完整输入和当前政策。多台同时写入同一份目录时，冲突方重新打开最新版本，不按旧快照覆盖。
+
+Runtime 使用握手确定的应用标识隔开 Host 的派发记录。相同请求键在另一应用的执行、检查、核销互不影响，公开回执仍带原键。版本号与进程号不参与分区，重启继续查原记录。
+
+派发地址改变对应 Effect 存储格式 2。发布前零迁移，升级和回退分别使用隔离数据目录。遇到之前的格式会报告不可读，旧版在途写保持需人工对账，不能把新地址无记录当作未发生。
+
+### 用原会话和执行编号回读
+
+按两级来源在当前 Runtime 的已恢复记录与已提交操作中查找。`effects.pendings.readByOrigin({ session, run })` 返回该次执行的原问题，包括已结束的，`effects.readRecovery({ session })` 只查看所选会话及无法确定归属的风险，省略参数查看全量。索引只含编号，按原存储口查验正文，不能恢复回答资格或覆盖新版本。运行中需观察另一进程新建的记录时，按单一写主人约定重开 Runtime。
+
+不可读操作有版本时用原版本核销。信封本身已损坏且无版本时，Host 必须在同一事务内确认仍损坏才可清理。已被其他主人修复的记录不能删除。
+
+原生工作区提案可携带内部审阅发布口，操作账按本次准备的最终决定调用。应当等待的提案在审阅落定前不可见，拒绝或复用不发布。App 接口仍只接收已存在的资源引用，不接收发布函数。
+
+命令执行方式随 PolicySubject、PermissionTarget、最窄 RuleMatcher 和落盘审批保存。显式省略方式的常驻规则保持跨方式。等待审阅发布时不持有操作账写队列，同一操作复用提交，返回时重新检查授权与当前策略。拒绝或取消释放已确认未挂接的材料，丢失提交确认时核对整批原记录。
+
+运行中问答与停放后的重送共享题主和答案判断。按原题型、所属会话与运行、已落选择比较，文字答案保持原文。已落盘的回答不因重送被另一份答案替换。
+
+### 预先同意某一项写后检查
+
+App 通过 `effects.remember` 或权限服务声明[精确匹配](../../../../docs/product/requirements/kernel/effect-policy/rules.md)。只对 SDK 从实际落盘回执派生的前台命令有效。检查不扩展同一程序的普通命令权限，App 提案不得自报 `afterWrite`。运行中撤销仍走原权限服务，持久效果及审批记录保留匹配所需事实。授权时长由 App 与用户决定。
+
+例如应用已经取得用户对一项检查的同意，可以用以下命令登记。`rootRef` 来自本次工作区授权。临时同意可用 `remember` 的 `{ run }` 选项或权限服务的候选授权。换回旧 SDK 前，停用相应声明并回到逐次审批。
+
+```ts
+const checked = checkAfterWriteCommand({ executable: "node", argv: ["--check", "src/index.js"], cwd: ".", timeoutMs: 10_000 })
+if (checked.ok) {
+  runtime.effects.remember({
+    source: "user", standing: true, effect: "allow", kinds: ["exec"],
+    match: { what: "after-write-check", rootRef, path: "src/index.js", ...checked.command }
+  })
+}
+```
+
+派出超时和明确需要对账的错误共用同一判断。进程清场据此判断是否还可能存在子进程。普通启动被拒保持失败，未知写不重放。
+
+提交前用 validateQuestionnaireAnswer(pending.questions, answers)。应用配置的答案预算随冻结问题进入同一条存储记录。开题后更改配置不改变这次等待，模型 schema 不新增 maxOtherChars 或 maxReferenceChars。

@@ -476,11 +476,7 @@ describe("subagent-workspaces", () => {
               if (event.type === "awaiting-approval") {
                 writeApprovals += 1;
                 void runtime.readClock().then((now) =>
-                  runtime.effects.pendings.answer(
-                    event.pendingRef,
-                    { kind: "effect-approval", answer: "allow" },
-                    now,
-                  ),
+                  runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: "allow" }),
                 );
               }
             });
