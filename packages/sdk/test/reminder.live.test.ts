@@ -363,7 +363,7 @@ describe("写完文件之后，检查器报的那几条", () => {
 });
 
 describe("真进程被一个信号结束了（真实 Node Host）", () => {
-  it("**提醒和工具结果说同一句话**：`exit none (a signal ended it)`，不写 `exited unknown`", async () => {
+  it("提醒和工具结果都保留 Host 实际交回的退出状态", async () => {
     const project = mkdtempSync(join(tmpdir(), "rm-signal-"));
     const store = mkdtempSync(join(tmpdir(), "rm-signal-store-"));
     const node = createNodeHost({ storageRoot: store });
@@ -424,10 +424,13 @@ describe("真进程被一个信号结束了（真实 Node Host）", () => {
         });
       });
       const result = seen.find((one) => one.type === "tool-result") as Extract<ModelEvent, { type: "tool-result" }>;
-      expect(result.text).toBe("exit none (a signal ended it)");
+      const numeric = process.platform === "linux" && runtime.capabilities.sandbox === "present";
+      expect(result.text).toBe(numeric ? "exit 137" : "exit none (a signal ended it)");
       expect(sent).toHaveLength(2);
       expect(sent[1]).toContain("[diagnostic]");
-      expect(sent[1]).toContain(String.raw`\"status\":\"exit none (a signal ended it)\",\"exitCode\":null`);
+      expect(sent[1]).toContain(numeric
+        ? String.raw`\"status\":\"exit 137\",\"exitCode\":137`
+        : String.raw`\"status\":\"exit none (a signal ended it)\",\"exitCode\":null`);
       expect(sent[1]).not.toContain("exited");
       expect(sent[1]).not.toContain("unknown");
     } finally {

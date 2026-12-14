@@ -465,7 +465,7 @@ writeFileSync('after-stop.txt', '1');
     await runtime.shutdown();
   }, 15_000);
 
-  it("工具超时会停掉真实命令；双流按字节截断；父进程退出后超时仍覆盖子孙", async () => {
+  it("工具超时会停掉真实命令，双流按字节截断，父进程退出或超时后子孙都不能继续写入", async () => {
     writeFileSync(
       join(project, "late.mjs"),
       `import { writeFileSync } from 'node:fs';
@@ -613,11 +613,23 @@ writeFileSync('late.txt', '1');
       `import { spawn } from 'node:child_process';
 const child = spawn(process.execPath, ['-e', "setTimeout(()=>require('fs').writeFileSync('late-child.txt','1'),800); setTimeout(()=>process.exit(0),1200);"], { stdio: 'inherit' });
 child.unref();
+if (process.argv[2] === "hold") setTimeout(() => {}, 1200);
 `,
     );
+    // Linux 隔离进程组随入口退出直接收回。其余 Host 等待继承管道的后代，仍需超时收回。
+    const reapsOnExit = process.platform === "linux" && runtime.capabilities.sandbox === "present";
+    if (reapsOnExit) {
+      const completed = await mutator.runCommand(
+        mutator.prepareCommand({ executable: "node", argv: ["parent.mjs"] }),
+        await runtime.readClock(),
+      );
+      expect(completed).toMatchObject({ timedOut: false, cancelled: false, exitCode: 0 });
+    }
     const started = Date.now();
     const orphan = await mutator.runCommand(
-      mutator.prepareCommand({ executable: "node", argv: ["parent.mjs"], timeoutMs: 150 }),
+      mutator.prepareCommand({
+        executable: "node", argv: reapsOnExit ? ["parent.mjs", "hold"] : ["parent.mjs"], timeoutMs: 150,
+      }),
       await runtime.readClock(),
     );
     expect(orphan.timedOut).toBe(true);

@@ -4,7 +4,9 @@
  *
  * 先 initialized 再 list。取消通知按 id 记。慢调用可选择遵守或忽略取消。
  */
-import { appendFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { appendFileSync, openSync } from "node:fs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback = undefined) => {
@@ -32,7 +34,12 @@ function say(value) {
   process.stdout.write(`${JSON.stringify(value)}\n`);
 }
 
-log({ event: "start" });
+if (process.platform === "linux" && LOG !== undefined) {
+  // Keep this descriptor open until the server exits. Each connection owns its log.
+  const fd = openSync(LOG, "a");
+  execFileSync("flock", ["-n", "3"], { stdio: ["ignore", "ignore", "ignore", fd] });
+}
+log({ event: "start", instance: randomUUID() });
 
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (chunk) => {

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { fixtureIsAlive } from "./support/process-lifetime.js";
 import { createNodeHost } from "../src/node.js";
 import {
   createRuntime,
@@ -49,6 +50,7 @@ function temp(prefix: string): string {
 type LogEvent = {
   readonly event: string;
   readonly pid?: number;
+  readonly instance?: string;
   readonly id?: number;
   readonly name?: string;
   readonly requestId?: number;
@@ -85,14 +87,10 @@ async function waitFor(
   }
 }
 
-async function waitUntilDead(pid: number, ms = 5_000): Promise<void> {
+async function waitUntilDead(pid: number, log: string, ms = 5_000): Promise<void> {
   const started = Date.now();
   for (;;) {
-    try {
-      process.kill(pid, 0);
-    } catch {
-      return;
-    }
+    if (!fixtureIsAlive(pid, log)) return;
     if (Date.now() - started > ms) {
       throw new Error(`pid ${pid} is still alive`);
     }
@@ -193,15 +191,12 @@ function hostWithInteractiveGates(
   };
 }
 
-async function stillPending(promise: Promise<unknown>): Promise<boolean> {
-  const tag = await Promise.race([
-    promise.then(
-      () => "settled" as const,
-      () => "settled" as const,
-    ),
-    Promise.resolve("pending" as const),
-  ]);
-  return tag === "pending";
+/** Track both outcomes from the start, including rejection before the gate opens. */
+function trackPending(promise: Promise<unknown>): () => boolean {
+  let pending = true;
+  const settled = () => { pending = false; };
+  void promise.then(settled, settled);
+  return () => pending;
 }
 
 const calls = (name: string, args: unknown, id = "c1") => [
@@ -307,10 +302,10 @@ describe("MCP 连接与请求生命周期", () => {
     const events = await waitFor(log, (held) => held.some((one) => one.event === "start"));
     const pid = events[0]?.pid;
     expect(pid).toBeTypeOf("number");
-
+    expect(fixtureIsAlive(pid as number, log)).toBe(true);
     await runtime.disconnectMcp(connection.ref);
     expect(runtime.mcp.list().find((one) => one.id === "life")?.health).toBe("disconnected");
-    await waitUntilDead(pid as number);
+    await waitUntilDead(pid as number, log);
 
     const failed = await failure(async () =>
       invoker.invoke({
@@ -335,11 +330,12 @@ describe("MCP 连接与请求生命周期", () => {
     runtime.adoptMcpTools(b.connection.ref);
     const startedA = await waitFor(logA, (held) => held.some((one) => one.event === "start"));
     const startedB = await waitFor(logB, (held) => held.some((one) => one.event === "start"));
-
+    expect(fixtureIsAlive(startedA[0]!.pid as number, logA)).toBe(true);
+    expect(fixtureIsAlive(startedB[0]!.pid as number, logB)).toBe(true);
     runtime.mcp.setEnabled(a.connection.ref, false);
     runtime.mcp.remove(b.connection.ref);
-    await waitUntilDead(startedA[0]!.pid as number);
-    await waitUntilDead(startedB[0]!.pid as number);
+    await waitUntilDead(startedA[0]!.pid as number, logA);
+    await waitUntilDead(startedB[0]!.pid as number, logB);
 
     const invoker = runtime.createToolInvoker();
     expect(
@@ -412,7 +408,7 @@ describe("MCP 连接与请求生命周期", () => {
     const failed = await failure(() => connecting);
     expect(["MCP_NOT_CONNECTED", "CANCELLED"]).toContain(failed.code);
     expect(runtime.mcp.list().find((one) => one.id === "late")?.health).not.toBe("connected");
-    await waitUntilDead(started[0]!.pid as number);
+    await waitUntilDead(started[0]!.pid as number, log);
   }, 40_000);
 
   it("connectMcp 的 signal 取消握手并收回进程", async () => {
@@ -440,7 +436,7 @@ describe("MCP 连接与请求生命周期", () => {
     abort.abort();
     const failed = await failure(() => connecting);
     expect(failed.code).toBe("CANCELLED");
-    await waitUntilDead(started[0]!.pid as number);
+    await waitUntilDead(started[0]!.pid as number, log);
   }, 40_000);
 
   it("shutdown 收回已连接和握手在途的进程", async () => {
@@ -480,8 +476,8 @@ describe("MCP 连接与请求生命周期", () => {
       await waitFor(pendingLog, (held) => held.some((one) => one.event === "start"))
     )[0]!.pid as number;
     await runtime.shutdown();
-    await waitUntilDead(livePid);
-    await waitUntilDead(pendingPid);
+    await waitUntilDead(livePid, liveLog);
+    await waitUntilDead(pendingPid, pendingLog);
     await ignored;
     expect(live.connection.id).toBe("live");
   }, 40_000);
@@ -853,7 +849,7 @@ describe("MCP 连接与请求生命周期", () => {
     const sawClose = new Promise<void>((resolve) => {
       enteredClose = resolve;
     });
-    let gateClose = true;
+    let gateClose = false;
     const { host } = hostWithInteractiveGates(store, {
       beforeClose: async () => {
         if (!gateClose) {
@@ -872,6 +868,7 @@ describe("MCP 连接与请求生命周期", () => {
     const pid1 = started[0]!.pid as number;
 
     writeFileSync(log2, "");
+    gateClose = true;
     const reconnecting = runtime.connectMcp({
       ref: first.connection.ref,
       transport: {
@@ -881,23 +878,32 @@ describe("MCP 连接与请求生命周期", () => {
         argv: ["server.mjs", "--log", log2],
       },
     });
-    await sawClose;
-    const heldUntil = Date.now() + 150;
-    while (Date.now() < heldUntil) {
-      expect(await stillPending(reconnecting)).toBe(true);
-      expect(readLog(log2).some((one) => one.event === "start")).toBe(false);
-      expect(runtime.mcp.list().find((one) => one.id === "again")?.health).not.toBe("connected");
-      expect(() => process.kill(pid1, 0)).not.toThrow();
-      await new Promise((resolve) => setTimeout(resolve, 10));
+    const reconnectPending = trackPending(reconnecting);
+    try {
+      await Promise.race([sawClose, reconnecting]);
+      const heldUntil = Date.now() + 150;
+      while (Date.now() < heldUntil) {
+        expect(reconnectPending()).toBe(true);
+        expect(readLog(log2).some((one) => one.event === "start")).toBe(false);
+        expect(runtime.mcp.list().find((one) => one.id === "again")?.health).not.toBe("connected");
+        expect(fixtureIsAlive(pid1, log1)).toBe(true);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    } finally {
+      gateClose = false;
+      releaseClose();
     }
-
-    releaseClose();
     const snapshot = await reconnecting;
+    expect(reconnectPending()).toBe(false);
     expect(runtime.mcp.list().find((one) => one.id === "again")?.health).toBe("connected");
     const started2 = await waitFor(log2, (held) => held.some((one) => one.event === "start"));
     const pid2 = started2[0]!.pid as number;
-    expect(pid2).not.toBe(pid1);
-    await waitUntilDead(pid1);
+    expect(started[0]!.instance).toBeTypeOf("string");
+    expect(started2[0]!.instance).toBeTypeOf("string");
+    expect(started2[0]!.instance).not.toBe(started[0]!.instance);
+    if (process.platform !== "linux") expect(pid2).not.toBe(pid1);
+    expect(fixtureIsAlive(pid2, log2)).toBe(true);
+    await waitUntilDead(pid1, log1);
     runtime.adoptMcpTools(first.connection.ref);
     const later = await runtime.createToolInvoker().invoke({
       request: { name: "mcp:again/echo", args: { text: "after-reconnect" } },
@@ -955,26 +961,26 @@ describe("MCP 连接与请求生命周期", () => {
     });
     const ignored = connecting.catch(() => undefined);
     const sessionId = await sawOpen;
-    const pid = (await waitFor(log, (held) => held.some((one) => one.event === "start")))[0]!
-      .pid as number;
-    const shutting = runtime.shutdown();
-    let shutdownSettled = false;
-    void shutting.finally(() => {
-      shutdownSettled = true;
-    });
-    const heldUntil = Date.now() + 150;
-    while (Date.now() < heldUntil) {
-      expect(shutdownSettled).toBe(false);
-      expect(await stillPending(shutting)).toBe(true);
-      const slice = await node.readInteractive({ sessionId });
-      expect(slice.done).toBe(false);
-      expect(() => process.kill(pid, 0)).not.toThrow();
-      await new Promise((resolve) => setTimeout(resolve, 10));
+    let pid: number;
+    let shutting: ReturnType<Runtime["shutdown"]>;
+    try {
+      pid = (await waitFor(log, (held) => held.some((one) => one.event === "start")))[0]!
+        .pid as number;
+      shutting = runtime.shutdown();
+      const shutdownPending = trackPending(shutting);
+      const heldUntil = Date.now() + 150;
+      while (Date.now() < heldUntil) {
+        expect(shutdownPending()).toBe(true);
+        const slice = await node.readInteractive({ sessionId });
+        expect(slice.done).toBe(false);
+        expect(fixtureIsAlive(pid, log)).toBe(true);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    } finally {
+      releaseOpen();
     }
-
-    releaseOpen();
     await shutting;
-    await waitUntilDead(pid);
+    await waitUntilDead(pid, log);
     await ignored;
     await expect(node.readInteractive({ sessionId })).rejects.toMatchObject({ code: "COMMAND_FAILED" });
   }, 40_000);
@@ -1405,26 +1411,21 @@ describe("MCP 连接与请求生命周期", () => {
       recheck: () => true,
       now: await runtime.readClock(),
     });
-    let settled = false;
-    void invoked.then(
-      () => {
-        settled = true;
-      },
-      () => {
-        settled = true;
-      },
-    );
-    await waitFor(log, (held) => held.some((one) => one.event === "call" && one.name === "slow"));
-    await sawCancel;
-    const heldUntil = Date.now() + 40;
-    while (Date.now() < heldUntil) {
-      expect(settled).toBe(false);
-      expect(await stillPending(invoked)).toBe(true);
-      expect(readLog(log).some((one) => one.event === "cancelled")).toBe(false);
-      await new Promise((resolve) => setTimeout(resolve, 5));
+    const invocationPending = trackPending(invoked);
+    try {
+      await waitFor(log, (held) => held.some((one) => one.event === "call" && one.name === "slow"));
+      await Promise.race([sawCancel, invoked]);
+      const heldUntil = Date.now() + 40;
+      while (Date.now() < heldUntil) {
+        expect(invocationPending()).toBe(true);
+        expect(readLog(log).some((one) => one.event === "cancelled")).toBe(false);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    } finally {
+      releaseWrite();
     }
-    releaseWrite();
     const failed = await failure(() => invoked);
+    expect(invocationPending()).toBe(false);
     expect(failed.code).toBe("EFFECT_RECONCILE_REQUIRED");
     expect(failed.safeMessage).toContain("300ms");
     const cancelled = await waitFor(log, (held) => held.some((one) => one.event === "cancelled"));
