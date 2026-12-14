@@ -15,6 +15,7 @@ export function publicApi(root = resolve('packages/sdk/dist'), entryNames = defa
   const program = ts.createProgram(entryNames.map(name => resolve(root, name)), { moduleResolution: ts.ModuleResolutionKind.NodeNext, module: ts.ModuleKind.NodeNext, skipLibCheck: true });
   const checker = program.getTypeChecker();
   const printer = ts.createPrinter({ removeComments: true, newLine: ts.NewLineKind.LineFeed });
+  const normalizedRoot = root.replaceAll('\\', '/').replace(/\/+$/, '') + '/';
   const seen = new Set(); const declarations = new Map(); const exports = [];
   function visitSymbol(symbol) {
     if (!symbol) return;
@@ -23,10 +24,11 @@ export function publicApi(root = resolve('packages/sdk/dist'), entryNames = defa
     seen.add(symbol);
     for (const node of symbol.declarations ?? []) {
       const file = node.getSourceFile();
-      if (!file.fileName.startsWith(root + '/') || !file.isDeclarationFile) continue;
+      if (!file.fileName.replaceAll('\\', '/').startsWith(normalizedRoot) || !file.isDeclarationFile) continue;
       if (!(ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isClassDeclaration(node) || ts.isFunctionDeclaration(node) || ts.isVariableDeclaration(node) || ts.isEnumDeclaration(node))) continue;
-      const key = `${relative(root, file.fileName)}:${node.pos}`;
-      declarations.set(key, { name: `${relative(root, file.fileName)} :: ${symbol.name}`, text: printer.printNode(ts.EmitHint.Unspecified, node, file) });
+      const rel = relative(root, file.fileName).replaceAll('\\', '/');
+      const key = `${rel}:${node.pos}`;
+      declarations.set(key, { name: `${rel} :: ${symbol.name}`, text: printer.printNode(ts.EmitHint.Unspecified, node, file) });
       function walk(child) {
         if (ts.isIdentifier(child)) visitSymbol(checker.getSymbolAtLocation(child));
         ts.forEachChild(child, walk);

@@ -49,6 +49,7 @@ function childReportCollector(result: Promise<SubagentReport>, run: ExactRef<"ru
 export function subagentDispatcher(deps: {
   readonly subagents: ReturnType<typeof createSubagentTracker>;
   readonly registry: SubagentRegistry;
+  readonly workspace?: Pick<Runtime["workspace"], "get">;
   /** 这一次父 Run。深度和归属都由引擎写，模型填不进来。 */
   readonly parentRun: () => ExactRef<"run">;
   /** 不得新派出时抛明确「未派出」的普通错误，不向父 Effect 扔 uncertain。 */
@@ -179,7 +180,7 @@ export function subagentDispatcher(deps: {
       rootRef,
       requested: request.workspace,
       workspaces: deps.workspaces,
-      workspace: runtime.workspace,
+      workspace: deps.workspace ?? { get: (ref) => runtime.workspace.get(ref) },
       parentSandbox: frozen.sandbox,
     });
     const { childRootRef, claimedWorkspace } = placed;
@@ -430,7 +431,13 @@ export function subagentDispatcher(deps: {
           childCancel = () => childRun.run.cancel();
           // The generation the child's attempt opened on: the step's own, once it was added or handed over with it.
           const { generation } = binding;
-          assertCurrent();
+          try {
+            assertCurrent();
+          } catch (error) {
+            await childRun.run.cancel().catch(() => undefined);
+            await abandon(error);
+            throw error;
+          }
           // Dispatched holding no step: the root of the child's authority is the board this run is bound to.
           // Holding a step: record the parent step & generation so a later board-open on the parent does not re-root this child.
           let authority: SubagentAuthority = Object.freeze({ board: plan.ref, node: step.node, generation,

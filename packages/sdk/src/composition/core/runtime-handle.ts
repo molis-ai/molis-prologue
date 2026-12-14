@@ -77,7 +77,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
   const waitView = appWaits(waits, () => scope.clockMs(), () => assertReady(cells));
   const resourceView = appResources(resources, () => scope.clockMs(), () => assertReady(cells));
   const jobs = appBackground(background, () => assertReady(cells));
-  const appFacing = appBoards(boards);
+  const appFacing = appBoards(boards, () => assertReady(cells));
   const subagentsFacade = runtimeSubagents(scope);
 
   const runtime: Runtime = {
@@ -122,6 +122,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     },
 
     get boards() {
+      assertReady(cells);
       assertSlotReady(assembly, "collaboration", "Using task boards");
       return appFacing;
     },

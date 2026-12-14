@@ -632,12 +632,20 @@ export function freezeStart(input: {
     profile.sandbox === undefined
       ? input.posture.sandbox
       : strictest(input.posture.sandbox, profile.sandbox);
-  if (start.sandbox !== undefined && SANDBOX_RANK[start.sandbox] > SANDBOX_RANK[ceilingSandbox]) {
-    throw createPrologueError(
-      "AGENT_START_WIDENS_ACCESS",
-      `Start input asked for the "${start.sandbox}" sandbox; this run never had more than ` +
-        `"${ceilingSandbox}".`,
-    );
+  if (start.sandbox !== undefined) {
+    if (!Object.hasOwn(SANDBOX_RANK, start.sandbox)) {
+      throw createPrologueError(
+        "AGENT_START_INVALID",
+        `Unknown sandbox posture "${String(start.sandbox)}".`,
+      );
+    }
+    if (SANDBOX_RANK[start.sandbox] > SANDBOX_RANK[ceilingSandbox]) {
+      throw createPrologueError(
+        "AGENT_START_WIDENS_ACCESS",
+        `Start input asked for the "${start.sandbox}" sandbox; this run never had more than ` +
+          `"${ceilingSandbox}".`,
+      );
+    }
   }
   const sandbox = start.sandbox ?? ceilingSandbox;
 

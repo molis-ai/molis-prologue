@@ -112,7 +112,9 @@ export async function prepareCompactionMemory(
     const result = await step.form({ operationId: selected.operationId, trigger: "app-scheduled", sources, slots: selected.slots, signal });
     return result.outcome;
   };
-  try { return await Promise.race([closed, work()]); }
+  const pending = work();
+  void pending.catch(() => undefined);
+  try { return await Promise.race([closed, pending]); }
   catch { return "failed"; }
   finally { clear(); signal.removeEventListener("abort", stop); }
 }

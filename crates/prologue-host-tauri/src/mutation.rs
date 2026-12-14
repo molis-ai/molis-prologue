@@ -340,16 +340,21 @@ impl Mutation {
             })
     }
 
-    /// 记一个检查点，顺带落盘。
+    /// 记一个检查点，顺带原子落盘。
     fn remember(
         &self,
         index: &mut CheckpointIndex,
         checkpoint: Checkpoint,
     ) -> Result<(), HostError> {
         if let Some(dir) = self.checkpoint_dir.as_ref() {
+            use std::io::Write;
             fs::create_dir_all(dir).map_err(|_| apply_failed())?;
             let text = serde_json::to_string(&checkpoint).map_err(|_| apply_failed())?;
-            fs::write(dir.join(format!("{}.json", checkpoint.id)), text)
+            let mut temp = tempfile::NamedTempFile::new_in(dir).map_err(|_| apply_failed())?;
+            temp.write_all(text.as_bytes())
+                .map_err(|_| apply_failed())?;
+            temp.as_file().sync_all().map_err(|_| apply_failed())?;
+            temp.persist(dir.join(format!("{}.json", checkpoint.id)))
                 .map_err(|_| apply_failed())?;
         }
         index.entries.insert(
@@ -935,7 +940,41 @@ fn directory_identity(root: &Path) -> Result<String, HostError> {
             format!("{}\0{}:{}", canonical.display(), meta.dev(), meta.ino()).as_bytes(),
         ))
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Storage::FileSystem::{
+            BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, GetFileInformationByHandle,
+        };
+        let _ = meta;
+        let dir = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(&canonical)
+            .map_err(|_| HostError::new("ROOT_NOT_FOUND", "Authorized root is not available."))?;
+        let mut info = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::zeroed();
+        // SAFETY: `dir` is a live directory handle and `info` points to valid writable storage.
+        let ok = unsafe { GetFileInformationByHandle(dir.as_raw_handle(), info.as_mut_ptr()) };
+        if ok == 0 {
+            return Err(HostError::new(
+                "ROOT_NOT_FOUND",
+                "Authorized root is not available.",
+            ));
+        }
+        // SAFETY: `GetFileInformationByHandle` succeeded and initialized `info`.
+        let info = unsafe { info.assume_init() };
+        let file_index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+        Ok(hex_digest(
+            format!(
+                "{}\0{}:{file_index}",
+                canonical.display(),
+                info.dwVolumeSerialNumber
+            )
+            .as_bytes(),
+        ))
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = meta;
         Err(HostError::new(

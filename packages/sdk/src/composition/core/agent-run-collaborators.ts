@@ -340,6 +340,7 @@ export function wireRunCollaborators(
       startChild,
       subagents: runSubagents,
       registry: subagentRegistry,
+      workspace: scope.workspace,
       parentRun: () => {
         if (runCells.currentRunId === undefined) {
           throw createPrologueError(

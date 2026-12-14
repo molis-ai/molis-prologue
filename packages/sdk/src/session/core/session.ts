@@ -602,13 +602,13 @@ function makeSession(
         injected: held?.injected ?? [],
         ...patch,
         ...(patch.state === "archived" && held?.state !== "archived" && { lastArchive: current.version + 1 }),
-        ...(patch.objective && { objective: { ...patch.objective, changedAt: current.version } }),
+        ...(patch.objective && { objective: { ...patch.objective, changedAt: current.version + 1 } }),
       } satisfies Persisted),
       // 状态变更保留加密体；只有清除才作废它。
       secureBody: secureBodyFor(seed.id),
     }, beforeDispatch && { beforeDispatch });
     version = record.version;
-    if (patch.objective) objectives.note(patch.objective.state === "open", version, current.version);
+    if (patch.objective) objectives.note(patch.objective.state === "open", version, version);
   };
 
   /** 更新会话状态；持久实例经唯一写链提交。 */

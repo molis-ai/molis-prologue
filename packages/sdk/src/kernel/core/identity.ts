@@ -1,3 +1,5 @@
+import { createPrologueError, type PrologueError } from "./error.js";
+
 export interface AppIdentity {
   readonly appId: string;
   readonly appVersion: string;
@@ -108,8 +110,6 @@ export function mintRef<K extends string>(kind: K, id: string, revision = 1): Ex
   return { kind, id, revision };
 }
 
-function invalid(field: string): Error {
-  const error = new Error(`Invalid ${field}`) as Error & { code: string };
-  error.code = "RUNTIME_OPTIONS_INVALID";
-  return error;
+function invalid(field: string): PrologueError {
+  return createPrologueError("RUNTIME_OPTIONS_INVALID", `Invalid ${field}`);
 }

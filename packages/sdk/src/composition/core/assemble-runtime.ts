@@ -44,34 +44,53 @@ export async function assembleRuntime(input: CreateRuntimeInput): Promise<Runtim
     return published;
   } };
   // Object.assign 的返回交集逐相扩宽；每个阶段只能消费前面已构造的成员。
-  const storage = Object.assign(opening, assembleStorage(opening));
-  const catalogs = Object.assign(storage, assembleCatalogs(storage));
-  const audit = Object.assign(catalogs, assembleAudit(catalogs));
-  const integrations = Object.assign(audit, assembleHooksAndMcp(audit));
-  const subagents = Object.assign(integrations, assembleSubagents(integrations));
-  const sessions = Object.assign(subagents, assembleSessionState(subagents));
-  const models = Object.assign(sessions, assembleModelSurfaces(sessions));
-  const delivery = Object.assign(models, assembleDeliveryAndWaits(models));
-  const domains = Object.assign(delivery, assembleDomains(delivery));
-  await restoreDurableState(domains);
-  const tools = Object.assign(domains, assembleToolDeps(domains));
-  const mutation = Object.assign(tools, assembleMutation(tools));
-  published = buildRuntimeHandle(mutation);
-  // A parked question answered just before a crash (settled, not yet handed over) is handed over before the handle is out;
-  // a failure there is recorded and tried again by the next inspect or answer, and the session refuses new runs meanwhile.
-  for (const session of new Set([...mutation.parkedRuns.byRun.values()].map((one) => one.session))) {
-    await published.sessions.inspectRecovery(mintRef("session", session)).catch((error: unknown) => {
-      pushLedgerFailure(mutation.ledgerFailures, { kind: "run-park-delivery-failed",
-        detail: `session ${session}: its parked runs could not be looked at on reopen; the next inspect or answer tries again`,
-        ...(isPrologueError(error) ? { code: error.code } : {}) });
-    });
+  let storage: ReturnType<typeof assembleStorage> | undefined;
+  let integrations: ReturnType<typeof assembleHooksAndMcp> | undefined;
+  let sessionState: ReturnType<typeof assembleSessionState> | undefined;
+  let delivery: ReturnType<typeof assembleDeliveryAndWaits> | undefined;
+  try {
+    const s = Object.assign(opening, (storage = assembleStorage(opening)));
+    const catalogs = Object.assign(s, assembleCatalogs(s));
+    const audit = Object.assign(catalogs, assembleAudit(catalogs));
+    const i = Object.assign(audit, (integrations = assembleHooksAndMcp(audit)));
+    const subagents = Object.assign(i, assembleSubagents(i));
+    const sessions = Object.assign(subagents, (sessionState = assembleSessionState(subagents)));
+    const models = Object.assign(sessions, assembleModelSurfaces(sessions));
+    const d = Object.assign(models, (delivery = assembleDeliveryAndWaits(models)));
+    const domains = Object.assign(d, assembleDomains(d));
+    await restoreDurableState(domains);
+    const tools = Object.assign(domains, assembleToolDeps(domains));
+    const mutation = Object.assign(tools, assembleMutation(tools));
+    published = buildRuntimeHandle(mutation);
+    // A parked question answered just before a crash (settled, not yet handed over) is handed over before the handle is out;
+    // a failure there is recorded and tried again by the next inspect or answer, and the session refuses new runs meanwhile.
+    for (const session of new Set([...mutation.parkedRuns.byRun.values()].map((one) => one.session))) {
+      await published.sessions.inspectRecovery(mintRef("session", session)).catch((error: unknown) => {
+        pushLedgerFailure(mutation.ledgerFailures, { kind: "run-park-delivery-failed",
+          detail: `session ${session}: its parked runs could not be looked at on reopen; the next inspect or answer tries again`,
+          ...(isPrologueError(error) ? { code: error.code } : {}) });
+      });
+    }
+    // Continuations that became eligible while nobody was here (or were handed back on reopen) go on now that the handle is
+    // out: putting the wait's word into a session goes through the handle's own entries.
+    void mutation.continuations.resume().catch(() => undefined);
+    mutation.queue.resumeTimers();
+    mutation.checkLane.resumeTimers();
+    return mutation;
+  } catch (error) {
+    opening.cells.state = "failed";
+    try { sessionState?.queue.detachTimers(); } catch { /* ignore rollback error */ }
+    try { delivery?.checkLane.detachTimers(); } catch { /* ignore rollback error */ }
+    try { delivery?.waits.close(); } catch { /* ignore rollback error */ }
+    try { delivery?.continuations.close(); } catch { /* ignore rollback error */ }
+    try { delivery?.detachSubscriptions(); } catch { /* ignore rollback error */ }
+    try { storage?.runPermissions?.close(); } catch { /* ignore rollback error */ }
+    try { if (integrations && !integrations.mcpShutdown.signal.aborted) integrations.mcpShutdown.abort(); } catch { /* ignore rollback error */ }
+    await sessionState?.modelResponses.close().catch(() => undefined);
+    await opening.patterns.close().catch(() => undefined);
+    try { storage?.store.close(); } catch { /* ignore rollback error */ }
+    throw error;
   }
-  // Continuations that became eligible while nobody was here (or were handed back on reopen) go on now that the handle is
-  // out: putting the wait's word into a session goes through the handle's own entries.
-  void mutation.continuations.resume().catch(() => undefined);
-  mutation.queue.resumeTimers();
-  mutation.checkLane.resumeTimers();
-  return mutation;
 }
 
 /** 每个 scope 名字都由某一相导出——漏一个，下面这行就编译不过。 */

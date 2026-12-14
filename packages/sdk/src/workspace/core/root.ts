@@ -96,7 +96,8 @@ export function assertWorkspaceWritable(input: {
       `The "${input.limits.mode}" mode may not change files.`,
     );
   }
-  if (!input.canWrite(path) || isReadOnlyMetadata(path) || hitsHardSensitive(path)) {
+  const clean = normalize(path);
+  if (!input.canWrite(clean) || isReadOnlyMetadata(clean) || hitsHardSensitive(clean)) {
     throw createPrologueError(
       "ROOT_PATH_PROTECTED",
       "That path is read-only on this authorized root.",
@@ -389,7 +390,7 @@ function normalize(path: string): string {
   if (trimmed === "" || trimmed === ".") {
     return ".";
   }
-  if (trimmed.startsWith("/") || trimmed.split("/").includes("..")) {
+  if (trimmed.startsWith("/") || /^[A-Za-z]:/.test(trimmed) || trimmed.split("/").includes("..")) {
     throw createPrologueError(
       "ROOT_PATH_DENIED",
       "A working directory must be a relative path inside the authorized root.",
@@ -688,7 +689,12 @@ export function createWorkspace(input: {
         return false;
       }
       // 危险元数据与硬敏感凭据文件默认只读，哪怕档位是可写甚至危险全开（C-03）。
-      const clean = normalize(relativePath);
+      let clean: string;
+      try {
+        clean = normalize(relativePath);
+      } catch {
+        return false;
+      }
       return !isReadOnlyMetadata(clean) && !hitsHardSensitive(clean);
     },
   };

@@ -16,6 +16,8 @@ const DEFAULT_PARTS = ['ts', 'consumer', 'docs', 'rust'];
 const PARTS = [...DEFAULT_PARTS, 'host-cage'];
 const HOST_CAGE = [
   'host-command-path.test.ts',
+  'command-buttons.live.test.ts',
+  'host-sandbox.live.test.ts',
   'workspace-root.live.test.ts',
   'workspace-symlink-cwd.live.test.ts',
   'workspace-ignore.live.test.ts',

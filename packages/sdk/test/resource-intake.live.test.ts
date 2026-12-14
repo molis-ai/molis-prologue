@@ -264,6 +264,29 @@ describe("真实本机吸入", () => {
     }
     expect(Buffer.concat(parts.map((p) => Buffer.from(p))).equals(big)).toBe(true);
   });
+
+  it("holdBytes 按 4096 字节窗口识别 WebM、带 XML 头的 SVG 与 DOCX，与 open/stage 一致", async () => {
+    const host = createNodeHost({ storageRoot: store });
+    const intake = host.intake!;
+    const svg = new TextEncoder().encode(
+      '<?xml version="1.0" encoding="UTF-8"?>\n<!-- header --><svg xmlns="http://www.w3.org/2000/svg"/>',
+    );
+    const svgReceipt = await intake.holdBytes({ stageId: "hold-svg", bytes: svg });
+    expect(svgReceipt.mediaType).toBe("image/svg+xml");
+
+    const webm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(24, 0x9f), Buffer.from("webm")]);
+    const webmReceipt = await intake.holdBytes({ stageId: "hold-webm", bytes: webm });
+    expect(webmReceipt.mediaType).toBe("video/webm");
+
+    const docx = Buffer.concat([Buffer.from("PK\x03\x04"), Buffer.alloc(26, 0), Buffer.from("word/document.xml")]);
+    const docxReceipt = await intake.holdBytes({ stageId: "hold-docx", bytes: docx });
+    expect(docxReceipt.mediaType).toBe("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+
+    const unknown = await failure(() =>
+      intake.holdBytes({ stageId: "hold-bad", bytes: new TextEncoder().encode("plain text") }),
+    );
+    expect(unknown.code).toBe("RESOURCE_PARSE_FAILED");
+  });
 });
 
 describe("没挂上这个能力时", () => {

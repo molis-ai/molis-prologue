@@ -1,23 +1,38 @@
 // tsc does not remove files emitted for deleted or renamed modules.
-// Only remove complete, regular output pairs after a successful compilation.
-import { existsSync, lstatSync, readdirSync, unlinkSync } from 'node:fs';
+// Remove orphaned JS / declaration / sourcemap outputs and now-empty subdirectories.
+import { existsSync, lstatSync, readdirSync, rmdirSync, unlinkSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const sdk = fileURLToPath(new URL('../packages/sdk/', import.meta.url));
-const dist = resolve(sdk, 'dist');
-if (!lstatSync(dist).isDirectory()) throw new Error('Expected a local SDK output directory');
-
-function prune(output, source) {
-  const entries = readdirSync(output, { withFileTypes: true });
-  const files = new Set(entries.filter(entry => entry.isFile()).map(entry => entry.name));
-  for (const entry of entries) {
-    if (entry.isDirectory()) prune(join(output, entry.name), join(source, entry.name));
-    if (!entry.isFile() || !entry.name.endsWith('.js')) continue;
-    const stem = entry.name.slice(0, -3);
-    if (!files.has(stem + '.d.ts') || existsSync(join(source, stem + '.ts'))) continue;
-    unlinkSync(join(output, entry.name));
-    unlinkSync(join(output, stem + '.d.ts'));
+function sourceStem(fileName) {
+  for (const suffix of ['.d.ts.map', '.js.map', '.d.ts', '.js']) {
+    if (fileName.endsWith(suffix)) return fileName.slice(0, -suffix.length);
   }
+  return undefined;
 }
-prune(dist, join(sdk, 'src'));
+
+export function pruneSdkOutput(output, source, isRoot = true) {
+  for (const entry of readdirSync(output, { withFileTypes: true })) {
+    const childOut = join(output, entry.name);
+    const childSrc = join(source, entry.name);
+    if (entry.isDirectory()) {
+      pruneSdkOutput(childOut, childSrc, false);
+      continue;
+    }
+    if (!entry.isFile()) continue;
+    const stem = sourceStem(entry.name);
+    if (stem !== undefined) {
+      if (!existsSync(join(source, stem + '.ts'))) unlinkSync(childOut);
+    } else if (entry.name.endsWith('.json') && !existsSync(childSrc)) {
+      unlinkSync(childOut);
+    }
+  }
+  if (!isRoot && readdirSync(output).length === 0) rmdirSync(output);
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const sdk = fileURLToPath(new URL('../packages/sdk/', import.meta.url));
+  const dist = resolve(sdk, 'dist');
+  if (!lstatSync(dist).isDirectory()) throw new Error('Expected a local SDK output directory');
+  pruneSdkOutput(dist, join(sdk, 'src'));
+}

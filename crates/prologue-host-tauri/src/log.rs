@@ -11,7 +11,7 @@ use std::{
 fn invalid() -> HostError {
     HostError::new("STORAGE_KEY_INVALID", "Invalid log name or position.")
 }
-fn open(root: &Path, name: &str, write: bool) -> Result<File, HostError> {
+fn validate_name(name: &str) -> Result<(), HostError> {
     if !name
         .as_bytes()
         .first()
@@ -23,28 +23,53 @@ fn open(root: &Path, name: &str, write: bool) -> Result<File, HostError> {
     {
         return Err(invalid());
     }
-    fs::create_dir_all(root).map_err(io_error)?;
-    let path = root.join(format!("{name}.log"));
-    if path.is_symlink() || root.is_symlink() {
+    Ok(())
+}
+
+fn open(root: &Path, name: &str, write: bool) -> Result<Option<File>, HostError> {
+    validate_name(name)?;
+    if root.is_symlink() {
         return Err(invalid());
     }
-    let file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(path)
-        .map_err(io_error)?;
+    if write {
+        fs::create_dir_all(root).map_err(io_error)?;
+    } else if !root.exists() {
+        return Ok(None);
+    }
+    let path = root.join(format!("{name}.log"));
+    if path.is_symlink() {
+        return Err(invalid());
+    }
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    if write {
+        opts.write(true).create(true).truncate(false);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW);
+    }
+    let file = match opts.open(&path) {
+        Ok(file) => file,
+        Err(err) if !write && err.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        #[cfg(unix)]
+        Err(err) if err.raw_os_error() == Some(libc::ELOOP) => return Err(invalid()),
+        Err(err) => return Err(io_error(err)),
+    };
     if write {
         file.lock()
     } else {
         file.lock_shared()
     }
     .map_err(io_error)?;
-    Ok(file)
+    Ok(Some(file))
 }
 pub fn end(root: &Path, name: &str) -> Result<u64, HostError> {
-    last_record(&mut open(root, name, false)?).map_err(io_error)
+    let Some(mut file) = open(root, name, false)? else {
+        return Ok(0);
+    };
+    last_record(&mut file).map_err(io_error)
 }
 fn last_record(file: &mut File) -> std::io::Result<u64> {
     let mut end = file.metadata()?.len();
@@ -74,7 +99,7 @@ pub fn append(
             "The log record exceeds the requested quota.",
         ));
     }
-    let mut file = open(root, name, true)?;
+    let mut file = open(root, name, true)?.ok_or_else(invalid)?;
     let at = last_record(&mut file).map_err(io_error)?;
     file.set_len(at).map_err(io_error)?;
     file.seek(SeekFrom::Start(at)).map_err(io_error)?;
@@ -93,7 +118,12 @@ pub fn append(
     Ok(json!({"at":at,"end":at+bytes.len() as u64+1}))
 }
 pub fn read(root: &Path, name: &str, at: u64, max_bytes: u64) -> Result<Value, HostError> {
-    let mut file = open(root, name, false)?;
+    let Some(mut file) = open(root, name, false)? else {
+        if at != 0 {
+            return Err(invalid());
+        }
+        return Ok(json!({"bytes":"","next":0,"partialTail":false,"more":false}));
+    };
     let len = file.metadata().map_err(io_error)?.len();
     let remaining = len.checked_sub(at).ok_or_else(invalid)?;
     let take = remaining.min(max_bytes);
@@ -104,4 +134,45 @@ pub fn read(root: &Path, name: &str, at: u64, max_bytes: u64) -> Result<Value, H
     Ok(
         json!({"bytes":STANDARD.encode(&bytes[..complete]),"next":at+complete as u64,"partialTail":complete<bytes.len(),"more":take<remaining}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_only_open_and_read_do_not_create_missing_log_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("logs");
+        assert_eq!(end(&dir, "audit").unwrap(), 0);
+        let slice = read(&dir, "audit", 0, 1024).unwrap();
+        assert_eq!(slice["bytes"], "");
+        assert_eq!(slice["next"], 0);
+        assert!(!dir.exists());
+        assert_eq!(
+            read(&dir, "audit", 1, 1024).unwrap_err().code(),
+            "STORAGE_KEY_INVALID"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_log_file_is_rejected() {
+        let temp = tempfile::tempdir().unwrap();
+        let target = temp.path().join("outside.txt");
+        fs::write(&target, "hello\n").unwrap();
+        let dir = temp.path().join("logs");
+        fs::create_dir_all(&dir).unwrap();
+        std::os::unix::fs::symlink(&target, dir.join("audit.log")).unwrap();
+        assert_eq!(
+            append(&dir, "audit", STANDARD.encode(b"line"), None)
+                .unwrap_err()
+                .code(),
+            "STORAGE_KEY_INVALID"
+        );
+        assert_eq!(
+            end(&dir, "audit").unwrap_err().code(),
+            "STORAGE_KEY_INVALID"
+        );
+    }
 }

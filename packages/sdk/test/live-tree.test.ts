@@ -171,9 +171,9 @@ describe("终态分包", () => {
       }
     }
 
-    // 传递扫描 tauri.ts 全部本地依赖闭包，确保不引入任何 node:* 内置模块（含间接传递依赖）。
+    // 传递扫描 WebView 侧入口（index.ts / experimental.ts / tauri.ts）全部本地依赖闭包，确保不引入任何 node:* 内置模块。
     const visited = new Set<string>();
-    const queue = [join(SRC, "tauri.ts")];
+    const queue = ["index.ts", "experimental.ts", "tauri.ts"].map((file) => join(SRC, file));
     const nodeBuiltins: string[] = [];
     while (queue.length > 0) {
       const current = queue.pop()!;
@@ -191,7 +191,7 @@ describe("终态分包", () => {
         }
       }
     }
-    expect(nodeBuiltins, "桌面子入口 tauri.ts 的传递依赖不得引入 node:* 内置模块").toEqual([]);
+    expect(nodeBuiltins, "WebView 入口（index.ts / experimental.ts / tauri.ts）的传递依赖不得引入 node:* 内置模块").toEqual([]);
   });
 
   /*

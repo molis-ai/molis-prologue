@@ -279,7 +279,7 @@ impl Intake {
     }
     pub fn hold(&self, id: String, body: String) -> Result<Value, HostError> {
         let data = Zeroizing::new(STANDARD.decode(body).map_err(|_| denied())?);
-        if id.is_empty() || media(&data[..data.len().min(16)]) == "application/octet-stream" {
+        if id.is_empty() || media(&data[..data.len().min(4096)]) == "application/octet-stream" {
             return Err(HostError::new(
                 "RESOURCE_PARSE_FAILED",
                 "Unknown media type.",
@@ -453,4 +453,34 @@ fn attachment_assembly_releases_each_block_and_checks_cancellation() {
         false
     });
     assert!(changed.is_err());
+}
+
+#[test]
+fn hold_sniffs_beyond_first_16_bytes_for_webm_xml_svg_and_docx() {
+    let temp = tempfile::tempdir().unwrap();
+    let store = Intake::new(temp.path().to_owned());
+
+    let svg = b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- comment --><svg xmlns=\"http://www.w3.org/2000/svg\"/>";
+    let svg_receipt = store.hold("svg".into(), STANDARD.encode(svg)).unwrap();
+    assert_eq!(svg_receipt["mediaType"], "image/svg+xml");
+
+    let mut webm = vec![0x1a, 0x45, 0xdf, 0xa3];
+    webm.extend_from_slice(&[0x9f; 24]);
+    webm.extend_from_slice(b"webm");
+    let webm_receipt = store.hold("webm".into(), STANDARD.encode(&webm)).unwrap();
+    assert_eq!(webm_receipt["mediaType"], "video/webm");
+
+    let mut docx = b"PK\x03\x04".to_vec();
+    docx.extend_from_slice(&[0u8; 26]);
+    docx.extend_from_slice(b"word/document.xml");
+    let docx_receipt = store.hold("docx".into(), STANDARD.encode(&docx)).unwrap();
+    assert_eq!(
+        docx_receipt["mediaType"],
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    );
+
+    let unknown = store
+        .hold("raw".into(), STANDARD.encode(b"plain text"))
+        .unwrap_err();
+    assert_eq!(unknown.code(), "RESOURCE_PARSE_FAILED");
 }

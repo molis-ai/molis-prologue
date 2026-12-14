@@ -497,16 +497,37 @@ export function workspaceTools(tool: ToolContext) {
       const handles = Array.isArray(args.handles) ? (args.handles as unknown[]).map(String) : [];
       if (handles.length < 1) throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"handles" names at least one background command.');
       for (const handle of handles) startedKind(started, handle, input.background);
+      const validCursor = (value: unknown, field: string): number | undefined => {
+        if (value === undefined) return undefined;
+        if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+          throw createPrologueError("TOOL_ARGUMENTS_INVALID", `"${field}" must be a non-negative safe integer.`);
+        }
+        return value;
+      };
+      const topCursor = validCursor(args.cursor, "cursor");
+      const topStderrCursor = validCursor(args.stderrCursor, "stderrCursor");
       const cursors: Record<string, number> = Object.create(null);
       const stderrCursors: Record<string, number> = Object.create(null);
       for (const handle of handles) {
-        if (typeof args.cursor === "number") cursors[handle] = args.cursor;
-        if (typeof args.stderrCursor === "number") stderrCursors[handle] = args.stderrCursor;
+        if (topCursor !== undefined) cursors[handle] = topCursor;
+        if (topStderrCursor !== undefined) stderrCursors[handle] = topStderrCursor;
       }
-      if (Array.isArray(args.positions)) {
-        for (const { handle, cursor, stderrCursor } of args.positions) {
-          if (cursor !== undefined) cursors[handle] = cursor;
-          if (stderrCursor !== undefined) stderrCursors[handle] = stderrCursor;
+      if (args.positions !== undefined) {
+        if (!Array.isArray(args.positions)) {
+          throw createPrologueError("TOOL_ARGUMENTS_INVALID", '"positions" must be a list of { handle, cursor?, stderrCursor? } objects.');
+        }
+        for (const item of args.positions as unknown[]) {
+          if (item === null || typeof item !== "object" || Array.isArray(item)) {
+            throw createPrologueError("TOOL_ARGUMENTS_INVALID", 'Each entry in "positions" must be an object with a non-empty string "handle".');
+          }
+          const entry = item as Record<string, unknown>;
+          if (typeof entry.handle !== "string" || entry.handle.length < 1) {
+            throw createPrologueError("TOOL_ARGUMENTS_INVALID", 'Each entry in "positions" must specify a non-empty string "handle".');
+          }
+          const c = validCursor(entry.cursor, "positions.cursor");
+          const sc = validCursor(entry.stderrCursor, "positions.stderrCursor");
+          if (c !== undefined) cursors[entry.handle] = c;
+          if (sc !== undefined) stderrCursors[entry.handle] = sc;
         }
       }
       const until = args.until === "output" ? "output" : "exit";

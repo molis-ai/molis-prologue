@@ -250,7 +250,7 @@ export function createAgentNetworkBoundary(input: {
         const defaultOkOnData = request.onResponse === undefined;
         const outcome = await input.host.executeModelNetwork({
           ...request,
-          ...(!input.assertBudget && call.memory === undefined && input.assertCurrent === undefined && !call.assertTarget ? {} : { beforeDispatch: async () => {
+          ...(!input.assertBudget && call.memory === undefined && input.assertCurrent === undefined && !call.assertTarget && request.beforeDispatch === undefined && input.deadlineMs === undefined ? {} : { beforeDispatch: async () => {
             await assertOpen();
             const requestedFence = await request.beforeDispatch?.();
             const memoryFence = call.memory === undefined ? undefined : await input.memory?.assertCurrent(call.memory);

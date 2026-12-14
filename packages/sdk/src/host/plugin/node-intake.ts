@@ -1,4 +1,4 @@
-import { sniffMediaType } from "../../kernel/core/index.js";
+import { MEDIA_SNIFF_BYTES, sniffMediaType } from "../../kernel/core/index.js";
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   closeSync,
@@ -452,8 +452,8 @@ export class NodeIntake {
         "This step's window picture could not be held, so nothing was sent.",
       );
     }
-    // 认得出的媒体类型都收（`HP-25`）：驱动交 JPEG、WebP 一样是一张合法的图，原来只认 PNG。认不出就不猜。
-    const mediaType = sniffMediaType(input.bytes.subarray(0, 16));
+    // 认得出的媒体类型都收（`HP-25`）：驱动交 JPEG、WebP、WebM、SVG 一样合法，与 open/stage 用同一 4096 字节窗口。
+    const mediaType = sniffMediaType(input.bytes.subarray(0, MEDIA_SNIFF_BYTES));
     if (mediaType === undefined) {
       throw createPrologueError(
         "RESOURCE_PARSE_FAILED",

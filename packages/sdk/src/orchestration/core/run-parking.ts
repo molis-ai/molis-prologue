@@ -140,7 +140,19 @@ export async function parkWaitingRuns(input: {
   readonly store: ScopedStorage;
   readonly parked: ParkedRuns;
   readonly ledgerFailures: AuditEntry[];
+  readonly noteLedgerFailure?: (entry: Omit<AuditEntry, "seq">) => void;
 }): Promise<readonly ExactRef<"pending">[]> {
+  const noteFailure = (entry: Omit<AuditEntry, "seq">): void => {
+    if (input.noteLedgerFailure !== undefined) {
+      input.noteLedgerFailure(entry);
+      return;
+    }
+    const lastSeq = input.ledgerFailures.at(-1)?.seq ?? 0;
+    input.ledgerFailures.push({ ...entry, seq: lastSeq + 1 });
+    if (input.ledgerFailures.length > 256) {
+      input.ledgerFailures.splice(0, input.ledgerFailures.length - 256);
+    }
+  };
   const children = input.subagents.list();
   const edges: SessionTreeEdgeSource = input.sessionTreeEdges ?? (() => children);
   const hasUnknownWrites = unknownWritesCheck(input.effects, edges);
@@ -170,12 +182,11 @@ export async function parkWaitingRuns(input: {
       const held = input.boards.attemptOf(run.ref);
       const step = held === undefined ? undefined : { board: held.board.id, node: held.node, generation: held.generation };
       // 已存的过程块读到断口：和事件账落不下去同一种记录（只有起止号），停放照样按读到的前缀做。
-      const gap = (error: unknown) => input.ledgerFailures.push({ seq: input.ledgerFailures.length + 1, kind: "ledger-write-failed",
+      const gap = (error: unknown) => noteFailure({ kind: "ledger-write-failed",
         detail: `run ${run.ref.id}`, ...(isPrologueError(error) ? { code: error.code } : {}) });
       if (!(await parkRunRecord(input.store, origin.session, run.ref.id, only.ref.id, step, gap))) continue;
     } catch (error) {
-      input.ledgerFailures.push({
-        seq: input.ledgerFailures.length + 1,
+      noteFailure({
         kind: "run-park-failed",
         detail: `run ${run.ref.id} could not be parked on its question; the question ends as it would without parking`,
         ...(isPrologueError(error) ? { code: error.code } : {}),

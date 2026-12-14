@@ -32,7 +32,7 @@ export { armBoundedTimeout, awaitWhileActive, createWakeTimer } from "./timer.js
 export { globToRegExp, assertGlobIsUsable } from "./glob.js";
 export { HARD_SENSITIVE, hitsHardSensitive } from "./hard-sensitive.js";
 export { operationDigest, fingerprintJson, fingerprintText, isJsonData, stableStringify } from "./fingerprint.js";
-export { sniffMediaType } from "./media-type.js";
+export { MEDIA_SNIFF_BYTES, sniffMediaType } from "./media-type.js";
 export { bytesToLatin1, decodeBase64, encodeBase64 } from "./base64.js";
 export {
   hasRawPath,

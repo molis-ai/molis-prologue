@@ -259,6 +259,15 @@ async function changePathMutation(
     if (effect.state === "awaiting-approval" || effect.state === "authorized") await input.effects.cancel(effect.ref);
     throw createPrologueError("CANCELLED", "This run was cancelled; the path change was not dispatched.");
   }
+  if (effect.state === "denied" || effect.state === "awaiting-approval") {
+    throw createPrologueError(
+      "EFFECT_NOT_AUTHORIZED",
+      `This effect is ${effect.state}; only an authorized effect may be dispatched.` +
+        (effect.state === "denied"
+          ? ` Policy blocked it: ${effect.decision.why ?? `the decision was "${effect.decision.reason}"`}`
+          : ""),
+    );
+  }
   let receipt: PathChangeReceipt | undefined;
   const paths = to === undefined ? [path] : [path, to];
   const leaseReleaseFailed = await context.withPaths(paths, cancellation.signal, effect.ref, async () => {

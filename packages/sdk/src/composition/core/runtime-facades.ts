@@ -19,7 +19,7 @@ import type {
   CredentialDestruction,
 } from "../../host/core/index.js";
 import { openSession } from "../../session/core/index.js";
-import { refreshClosedSubagentRuns, unknownWritesCheck } from "../../orchestration/core/index.js";
+import { canRestoreSubagent, refreshClosedSubagentRuns, unknownWritesCheck } from "../../orchestration/core/index.js";
 import { createSystemToolRunner } from "../../agent/core/index.js";
 import { applyToolReadiness, reachableToolNames } from "./system-tool-readiness.js";
 import type { ToolRunner } from "../../tool/core/index.js";
@@ -84,7 +84,10 @@ export function runtimeSessions(scope: Pick<
       onLedgerFailure: (run, error) => sessionDeps().onLedgerFailure?.(run, error),
       inputLimits: { maxQueued: runtimeConfig.session.maxQueuedInputs, maxRecords: runtimeConfig.session.maxInputRecords },
       refreshClosedRuns: async session => {
-        await refreshClosedSubagentRuns({ rows: (await subagentStore.list({ kind: "global" })).map(row => row.value),
+        const rows = (await subagentStore.list({ kind: "global" }, { reportAllRejected: true, onUnreadable: () => undefined }))
+          .filter(row => canRestoreSubagent(row.id, row.value))
+          .map(row => row.value);
+        await refreshClosedSubagentRuns({ rows,
           registry: subagentRegistry, openSession: ref => openSession(sessionDeps(), ref),
           maxSummaryChars: runtimeConfig.orchestration.maxReportSummaryChars, sessionId: session.id });
         subagentRegistry.refreshCurrentProjection();

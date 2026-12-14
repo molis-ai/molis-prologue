@@ -1,4 +1,4 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, stableStringify, type ExactRef } from "../../kernel/core/index.js";
 import { hasMemoryScene, memoryPolicyOf, type Character } from "../../character/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
 import { intersectPermissions, readOnlyForkTools, type EffectivePermissions, type SubagentEnvelope,
@@ -246,7 +246,87 @@ function narrowKinds(recorded: readonly Readonly<{ kind: string; title: string }
  * off, never on, and never writes. Budget and mounts may be set for the new attempt (the App's call; the child's own start
  * clamps mounts to what is enabled). Guardrails and the working directory stay as dispatched.
  */
-export function narrowAgent(input: AgentStartInput, handle: { readonly tools?: readonly string[]; readonly envelope?: SubagentEnvelope; readonly character?: ExactRef<"character"> }, profile?: Character): AgentStartInput {
+function narrowMemory(
+  dispatched: NonNullable<AgentStartInput["memory"]>,
+  asked: NonNullable<AgentStartInput["memory"]>,
+  appId?: string,
+): NonNullable<AgentStartInput["memory"]> {
+  if ((asked.recall === true && !dispatched.recall) || asked.write === true) {
+    throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot read or write memory beyond what the dispatch did.");
+  }
+  const recall = dispatched.recall === true && asked.recall !== false;
+  if (!recall) {
+    return {
+      ...(dispatched.consumer === undefined ? {} : { consumer: dispatched.consumer, currentScene: dispatched.currentScene! }),
+      ...(dispatched.facts === undefined ? {} : { facts: dispatched.facts }),
+      recall: false,
+      write: false,
+    };
+  }
+  if (dispatched.consumer === undefined) {
+    if (asked.consumer !== undefined || asked.currentScene !== undefined) {
+      throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot add a memory scene that the dispatch did not have.");
+    }
+  } else if (
+    (asked.consumer !== undefined && asked.consumer !== dispatched.consumer)
+    || (asked.currentScene !== undefined && asked.currentScene !== dispatched.currentScene)
+  ) {
+    throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot change the memory consumer or scene it was dispatched with.");
+  }
+  if (asked.facts !== undefined && (dispatched.facts === undefined || stableStringify(asked.facts) !== stableStringify(dispatched.facts))) {
+    throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot change the memory applicability facts it was dispatched with.");
+  }
+  if (asked.readMode === "explicit" && dispatched.readMode !== "explicit") {
+    throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot widen memory readMode beyond what the dispatch allowed.");
+  }
+  const dispatchedSearched = dispatched.task ?? (dispatched.resident === undefined && dispatched.pinned === undefined);
+  if (asked.task === true && !dispatchedSearched) {
+    throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot enable task memory search beyond what the dispatch allowed.");
+  }
+  let scopes = dispatched.scopes;
+  if (asked.scopes !== undefined) {
+    const allowedScopes = dispatched.scopes ?? (appId === undefined ? [] : [{ scope: "app" as const, owner: appId }]);
+    const widerScope = asked.scopes.some((one) => !allowedScopes.some((held) => held.scope === one.scope && held.owner === one.owner));
+    if (widerScope) {
+      throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot read memory scopes beyond what the dispatch allowed.");
+    }
+    scopes = asked.scopes;
+  }
+  let resident = dispatched.resident;
+  if (asked.resident !== undefined) {
+    const held = dispatched.resident;
+    if (held === undefined || asked.resident.some((one) => !held.some((item) =>
+      item.ref.id === one.ref.id && item.ref.revision === one.ref.revision
+      && (item.version === undefined || item.version === one.version)))) {
+      throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot read resident memory references beyond what the dispatch allowed.");
+    }
+    resident = asked.resident;
+  }
+  let pinned = dispatched.pinned;
+  if (asked.pinned !== undefined) {
+    const held = dispatched.pinned;
+    if (held === undefined || asked.pinned.some((one) => !held.some((item) => item.id === one.id && item.revision === one.revision))) {
+      throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot read pinned memory references beyond what the dispatch allowed.");
+    }
+    pinned = asked.pinned;
+  }
+  const filter = continuedMemoryFilter(dispatched.filter as FrozenMemoryFilter | undefined, asked.filter);
+  return {
+    ...asked,
+    ...(dispatched.consumer === undefined ? {} : { consumer: dispatched.consumer, currentScene: dispatched.currentScene! }),
+    ...(dispatched.facts === undefined ? {} : { facts: dispatched.facts }),
+    ...(scopes === undefined ? {} : { scopes }),
+    ...(resident === undefined ? {} : { resident }),
+    ...(pinned === undefined ? {} : { pinned }),
+    ...(asked.readMode === undefined && dispatched.readMode !== undefined ? { readMode: dispatched.readMode } : {}),
+    ...(asked.task === undefined && dispatched.task !== undefined ? { task: dispatched.task } : {}),
+    recall: true,
+    write: false,
+    ...(filter === undefined ? {} : { filter }),
+  };
+}
+
+export function narrowAgent(input: AgentStartInput, handle: { readonly tools?: readonly string[]; readonly envelope?: SubagentEnvelope; readonly character?: ExactRef<"character"> }, profile?: Character, appId?: string): AgentStartInput {
   const envelope = handle.envelope;
   if (handle.tools === undefined || envelope === undefined) {
     throw createPrologueError(
@@ -287,15 +367,12 @@ export function narrowAgent(input: AgentStartInput, handle: { readonly tools?: r
   const previous = envelope.memory ?? { recall: false, write: false };
   const inherited = previous as NonNullable<AgentStartInput["memory"]>;
   const mayRecall = !profile || memoryPolicyOf(profile.input, hasMemoryScene(input.memory ?? inherited)).recall;
-  const dispatched = mayRecall ? previous : { recall: false, write: false as const };
+  const dispatched = (mayRecall ? previous : { recall: false, write: false as const }) as NonNullable<AgentStartInput["memory"]>;
   const roleSandbox = profile?.input.posture?.sandbox;
   const recordedSandbox = envelope.sandbox as AgentStartInput["sandbox"];
   const inheritedSandbox = !recordedSandbox || !roleSandbox ? recordedSandbox : narrowerSandbox(recordedSandbox, roleSandbox);
   const grantedTools = stepTools.filter(name => asked.includes(name));
-  if (input.memory !== undefined && ((input.memory.recall === true && !dispatched.recall) || input.memory.write === true)) {
-    throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot read or write memory beyond what the dispatch did.");
-  }
-  const filter = continuedMemoryFilter(dispatched.filter as FrozenMemoryFilter | undefined, input.memory?.filter);
+  const memory = input.memory === undefined ? dispatched : narrowMemory(dispatched, input.memory, appId);
   const kinds = input.askUserReferenceKinds;
   if (kinds !== undefined && !narrowKinds(envelope.askUserReferenceKinds, kinds)) {
     throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot widen the kinds of objects this subagent may ask about.");
@@ -308,9 +385,7 @@ export function narrowAgent(input: AgentStartInput, handle: { readonly tools?: r
   return {
     ...input,
     // Kept as dispatched unless narrowed; a subagent never writes memory.
-    memory: input.memory === undefined
-      ? dispatched as NonNullable<AgentStartInput["memory"]>
-      : { ...input.memory, recall: dispatched.recall && input.memory.recall !== false, write: false, ...(filter === undefined ? {} : { filter }) },
+    memory,
     toolNames: childRoleTools(asked, profile?.input.tools, grantedTools),
     grantedTools,
     mode,

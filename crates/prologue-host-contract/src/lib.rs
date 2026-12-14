@@ -141,7 +141,7 @@ pub struct HostCapabilityTable {
     pub workspace_write: HostCapabilityState,
     #[serde(rename = "workspace.command")]
     pub workspace_command: HostCapabilityState,
-    /// 本机大文件吸入。桌面原生实现还没做——诚实报 `absent`。
+    /// 本机大文件吸入（由 Host 实态回报 `present` / `absent`）。
     #[serde(rename = "resource.intake")]
     pub resource_intake: HostCapabilityState,
 }

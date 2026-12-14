@@ -102,7 +102,7 @@ export async function continueSubagent(input: {
     }
     const character = role ?? handle.character;
     const profile = character && input.runtime.characters.resolve(character);
-    const agent = narrowAgent(requestedAgent, role ? { ...handle, character: role } : handle, profile);
+    const agent = narrowAgent(requestedAgent, role ? { ...handle, character: role } : handle, profile, input.runtime.identity.app.appId);
     const start = routeSubagentModel(input.runtime.models, requestedStart,
       (agent.toolNames?.length ?? 0) > 0, profile?.input.model);
     const assertDispatch = renewal === undefined ? assertCurrent : () => {

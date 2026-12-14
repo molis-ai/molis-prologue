@@ -77,6 +77,7 @@ pub mod test_keychain {
             secret,
             expected_version,
             lock,
+            None,
         )
     }
 
@@ -84,7 +85,7 @@ pub mod test_keychain {
         credential_ref: ExactRef,
         lock: &Mutex<()>,
     ) -> Result<CredentialDestruction, HostError> {
-        super::credential_delete(super::TEST_SERVICE, credential_ref, lock)
+        super::credential_delete(super::TEST_SERVICE, credential_ref, lock, None)
     }
 }
 
@@ -98,12 +99,15 @@ fn open_index(path: &Path) -> Result<rusqlite::Connection, HostError> {
         std::fs::create_dir_all(parent).map_err(|_| index_error())?;
     }
     let db = rusqlite::Connection::open(path).map_err(|_| index_error())?;
+    db.busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(|_| index_error())?;
+    let _ = db.pragma_update(None, "journal_mode", "WAL");
     db.execute_batch("CREATE TABLE IF NOT EXISTS credentials (service TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY(service, id))")
         .map_err(|_| index_error())?;
     Ok(db)
 }
 
-pub(crate) fn forget(path: &Path, service: &str, id: &str) -> Result<(), HostError> {
+fn forget_in_index(path: &Path, service: &str, id: &str) -> Result<(), HostError> {
     open_index(path)?
         .execute(
             "DELETE FROM credentials WHERE service = ? AND id = ?",
@@ -137,7 +141,10 @@ pub(crate) fn credential_list(
             Err(keyring::Error::NoEntry) => continue,
             Err(_) => return Err(index_error()),
         };
-        let item = decode_secret(&stored).ok_or_else(index_error)?;
+        let Some(item) = decode_secret(&stored) else {
+            // 单条损坏记录隔离跳过，与 `inspect` 的 "missing" 语义一致，不拖垮整个枚举。
+            continue;
+        };
         snapshots.push(CredentialSnapshot {
             credential_ref: ExactRef {
                 kind: "credential".into(),
@@ -313,6 +320,7 @@ pub(crate) fn credential_replace(
     secret: impl Into<Zeroizing<Vec<u8>>>,
     expected_version: Option<u64>,
     lock: &Mutex<()>,
+    index: Option<&Path>,
 ) -> Result<CredentialSnapshot, HostError> {
     let secret = secret.into();
     if credential_ref.kind != "credential" {
@@ -365,6 +373,9 @@ pub(crate) fn credential_replace(
         entry.delete_credential().map_err(|_| {
             HostError::new("CREDENTIAL_WRITE_FAILED", "Could not clear credential.")
         })?;
+        if let Some(path) = index {
+            forget_in_index(path, service, &credential_ref.id)?;
+        }
         return Ok(CredentialSnapshot {
             credential_ref,
             label,
@@ -385,6 +396,7 @@ pub(crate) fn credential_delete(
     service: &str,
     credential_ref: ExactRef,
     lock: &Mutex<()>,
+    index: Option<&Path>,
 ) -> Result<CredentialDestruction, HostError> {
     if credential_ref.kind != "credential" {
         return Err(HostError::new(
@@ -399,10 +411,15 @@ pub(crate) fn credential_delete(
         .map_err(|_| HostError::new("CREDENTIAL_WRITE_FAILED", "Keyring is unavailable."))?;
     match entry.delete_credential() {
         // 本来就没有也算毁了——目标状态是「材料不在」，那已经成立。
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(CredentialDestruction {
-            credential_ref,
-            destroyed: true,
-        }),
+        Ok(()) | Err(keyring::Error::NoEntry) => {
+            if let Some(path) = index {
+                forget_in_index(path, service, &credential_ref.id)?;
+            }
+            Ok(CredentialDestruction {
+                credential_ref,
+                destroyed: true,
+            })
+        }
         Err(_) => Err(HostError::new(
             "CREDENTIAL_WRITE_FAILED",
             "Could not destroy the key material.",
@@ -492,5 +509,48 @@ mod tests {
 
         let absent = format!("cred-{}", Uuid::new_v4());
         assert_eq!(inspect(TEST_SERVICE, &absent), ("missing", 0));
+    }
+
+    #[test]
+    fn credential_list_isolates_corrupt_entry_and_delete_updates_index_under_lock() {
+        let temp = tempfile::tempdir().unwrap();
+        let index = temp.path().join("credential-index.sqlite");
+        let lock = Mutex::new(());
+        let good = credential_write(
+            TEST_SERVICE,
+            "valid".to_string(),
+            b"sk-valid".to_vec(),
+            &lock,
+            Some(&index),
+        )
+        .expect("真实钥匙串写入");
+        let _good = Planted(good.credential_ref.id.clone());
+
+        let corrupt_id = format!("cred-{}", Uuid::new_v4());
+        let _corrupt = Planted(corrupt_id.clone());
+        keyring::Entry::new(TEST_SERVICE, &corrupt_id)
+            .and_then(|entry| entry.set_password("not-a-valid-header"))
+            .expect("真实钥匙串写入");
+        super::open_index(&index)
+            .unwrap()
+            .execute(
+                "INSERT INTO credentials(service, id) VALUES (?, ?)",
+                [TEST_SERVICE, corrupt_id.as_str()],
+            )
+            .unwrap();
+
+        let listed = super::credential_list(&index, TEST_SERVICE, &lock).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].credential_ref.id, good.credential_ref.id);
+
+        super::credential_delete(
+            TEST_SERVICE,
+            good.credential_ref.clone(),
+            &lock,
+            Some(&index),
+        )
+        .unwrap();
+        let after = super::credential_list(&index, TEST_SERVICE, &lock).unwrap();
+        assert!(after.is_empty());
     }
 }

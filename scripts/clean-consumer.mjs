@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
+import ts from 'typescript';
 
 const PACKAGE_ROOT = resolve('packages/sdk');
 const DIST = join(PACKAGE_ROOT, 'dist');
@@ -21,18 +22,21 @@ if (pkg.peerDependenciesMeta?.['@tauri-apps/api']?.optional !== true) fail('@tau
 
 // 二、产物：WebView 侧入口（根 / experimental / tauri）的传递 import 图不碰 `node:`；产物不指回源码树。
 if (!existsSync(join(DIST, 'index.js'))) fail('packages/sdk/dist is missing; run pnpm build first');
+const importsOf = (file) => ts.preProcessFile(readFileSync(file, 'utf8'), true, true).importedFiles.map(one => one.fileName);
 const graph = (entry) => {
   const seen = new Set();
   const walk = (file) => {
     if (seen.has(file) || !existsSync(file)) return;
     seen.add(file);
-    for (const match of readFileSync(file, 'utf8').matchAll(/from\s+"(\.[^"]+)"/g)) walk(join(dirname(file), match[1]));
+    for (const specifier of importsOf(file)) {
+      if (specifier.startsWith('.')) walk(resolve(dirname(file), specifier));
+    }
   };
   walk(join(DIST, entry));
   return seen;
 };
 for (const entry of ['index.js', 'experimental.js', 'tauri.js']) {
-  const offenders = [...graph(entry)].filter(file => /from\s+"node:/.test(readFileSync(file, 'utf8')));
+  const offenders = [...graph(entry)].filter(file => importsOf(file).some(specifier => specifier.startsWith('node:')));
   if (offenders.length) fail(`${entry} pulls node: builtins via ${offenders.map(file => relative(PACKAGE_ROOT, file)).join(', ')}`);
 }
 if (!existsSync(join(DIST, 'node.js'))) fail('dist/node.js is missing');
@@ -112,7 +116,9 @@ try {
   if (!archive) fail('pnpm pack produced no archive');
   writeFileSync(join(root, 'package.json'), JSON.stringify({ private: true, type: 'module', dependencies: { '@prologue/sdk': `file:./${archive}` } }));
   execFileSync('pnpm', ['install', '--offline', '--ignore-scripts'], { cwd: root, stdio: 'pipe' });
-  if (existsSync(join(root, 'node_modules', '@tauri-apps', 'api'))) fail('a clean Node install must not pull in @tauri-apps/api');
+  const pnpmStore = join(root, 'node_modules', '.pnpm');
+  const installedTauriInPnpm = existsSync(pnpmStore) && readdirSync(pnpmStore).some(name => name.startsWith('@tauri-apps+api@'));
+  if (existsSync(join(root, 'node_modules', '@tauri-apps', 'api')) || installedTauriInPnpm) fail('a clean Node install must not pull in @tauri-apps/api');
   writeFileSync(join(root, 'by-name.mjs'), BY_NAME);
   copyFileSync('packages/sdk/test/fixtures/quality-consumer.mjs', join(root, 'consumer.mjs'));
   copyFileSync('packages/sdk/test/fixtures/subagent-consumer.mjs', join(root, 'subagent-consumer.mjs'));

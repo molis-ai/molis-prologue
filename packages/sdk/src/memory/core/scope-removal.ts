@@ -46,6 +46,7 @@ export class ScopeRemovals {
     const prior = this.decisions ? await this.decisions.get(command, operationId) : this.local.get(key);
     read.assertCurrent();
     checkMemoryCancellation(signal);
+    let replayed = prior !== undefined;
     let selection: ScopeSelection;
     if (prior) {
       if (prior.fingerprint !== intent) changed();
@@ -70,11 +71,17 @@ export class ScopeRemovals {
             if (isPrologueError(error) && error.code === "RUNTIME_IDEMPOTENCY_CONFLICT") changed();
             throw error;
           });
-        if (result.replayed) selection = checked(result.value);
+        if (result.replayed) {
+          replayed = true;
+          selection = checked(result.value);
+        }
       } else {
         const held = this.local.get(key);
         if (held && held.fingerprint !== intent) changed();
-        if (held) selection = held.value;
+        if (held) {
+          replayed = true;
+          selection = held.value;
+        }
         else this.local.set(key, { fingerprint: intent, value: selection });
       }
     }
@@ -87,7 +94,7 @@ export class ScopeRemovals {
           operationId: `${operationId}:${ref.id}`, ...(signal && { signal }) });
         removed.push(row.ref);
       } catch (error) {
-        if (!prior || !isPrologueError(error) || error.code !== "MEMORY_NOT_FOUND") throw error;
+        if (!replayed || !isPrologueError(error) || error.code !== "MEMORY_NOT_FOUND") throw error;
         const rows = records.input.store;
         const identity = await (rows?.inspectIdentity ?? rows?.identity)?.call(rows, records.scopeOf(scope, owner), ref.id);
         current();

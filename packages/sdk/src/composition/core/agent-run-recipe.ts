@@ -50,7 +50,7 @@ function screenToolNames(ledger: AuditEntry[], available: readonly string[], kno
   const ignored = [...new Set([...(startNames ?? []).filter((name) => !available.includes(name)),
     ...[...(profileNames ?? []), ...(grantNames ?? [])].filter((name) => !known.includes(name) || offRoot(name))])].sort();
   if (ignored.length > 0) {
-    ledger.push({ seq: ledger.length + 1, kind: "tool-names-ignored", detail: `Tools this run cannot use were left out: ${ignored.join(", ")}.` });
+    pushLedgerFailure(ledger, { kind: "tool-names-ignored", detail: `Tools this run cannot use were left out: ${ignored.join(", ")}.` });
   }
 }
 
@@ -69,11 +69,11 @@ function screenSkillNames(agent: AgentLaunch["agent"], rootRef: AgentLaunch["roo
   const rootOnly = missing.filter((name) => withRoot.has(name));
   const unknown = missing.filter((name) => !withRoot.has(name));
   if (rootOnly.length > 0) {
-    ledger.push({ seq: ledger.length + 1, kind: "tool-names-ignored",
+    pushLedgerFailure(ledger, { kind: "tool-names-ignored",
       detail: `Skills that need a workspace tool were left out (this run has no authorized root): ${[...rootOnly].sort().join(", ")}.` });
   }
   if (unknown.length > 0) {
-    ledger.push({ seq: ledger.length + 1, kind: "tool-names-ignored", detail: `Skills this run cannot use were left out: ${[...unknown].sort().join(", ")}.` });
+    pushLedgerFailure(ledger, { kind: "tool-names-ignored", detail: `Skills this run cannot use were left out: ${[...unknown].sort().join(", ")}.` });
   }
 }
 
@@ -93,7 +93,7 @@ function availableMount(
     }
     dropped.push(ref.id);
   }
-  if (dropped.length) ledger.push({ seq: ledger.length + 1, kind: "mount-sources-dropped",
+  if (dropped.length) pushLedgerFailure(ledger, { kind: "mount-sources-dropped",
     detail: `Mounted sources that can no longer be searched were left out: ${dropped.sort().join(", ")}.` });
   return { mountedSourceRefs: Object.freeze(kept), names: Object.freeze(kept.map(ref => ref.id)) };
 }

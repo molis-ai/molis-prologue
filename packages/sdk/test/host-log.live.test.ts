@@ -164,4 +164,47 @@ describe("物理日志跨重启（真实盘）", () => {
       }
     }
   });
+
+  it("非法 maxBytes（负数 / NaN / 非整数）报 STORAGE_KEY_INVALID，不静默返回空片", async () => {
+    const host = createNodeHost({ storageRoot: store });
+    const log = await host.openLog({ name: "bounds" });
+    await log.append(text("hello"));
+    for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY, 1.5]) {
+      expect((await failure(() => log.read({ at: 0, maxBytes: bad }))).code).toBe(
+        "STORAGE_KEY_INVALID",
+      );
+    }
+  });
+
+  it("跨进程 SQLite 写锁竞争时等待而非立刻 SQLITE_BUSY", async () => {
+    const { spawn } = await import("node:child_process");
+    const host = createNodeHost({ storageRoot: store });
+    const log = await host.openLog({ name: "contended" });
+    await log.append(text("seed"));
+    const mutexPath = join(store, "logs", "contended.log.mutex.sqlite");
+    const holder = spawn(
+      process.execPath,
+      [
+        "-e",
+        "const { DatabaseSync } = require('node:sqlite'); const db = new DatabaseSync(process.argv[1], { allowExtension: false, timeout: 5000 }); db.exec('BEGIN IMMEDIATE'); console.log('LOCKED'); setTimeout(() => { db.exec('COMMIT'); db.close(); }, 150);",
+        mutexPath,
+      ],
+      { stdio: ["ignore", "pipe", "inherit"] },
+    );
+    try {
+      await new Promise<void>((resolve, reject) => {
+        holder.once("error", reject);
+        holder.stdout.on("data", (chunk: Buffer) => {
+          if (chunk.toString("utf8").includes("LOCKED")) resolve();
+        });
+      });
+      const receipt = await log.append(text("after-lock"));
+      expect(receipt.at).toBe(5);
+    } finally {
+      await new Promise<void>((resolve) => {
+        if (holder.exitCode !== null) resolve();
+        else holder.once("close", () => resolve());
+      });
+    }
+  });
 });

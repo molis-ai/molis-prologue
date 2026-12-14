@@ -1,4 +1,4 @@
-import { armBoundedTimeout, createPrologueError, isPrologueError } from "../../kernel/core/index.js";
+import { armBoundedTimeout, createPrologueError, isPrologueError, redactPublicText } from "../../kernel/core/index.js";
 import type { EffectOrigin, PolicyDecision, PolicyOutcome } from "../../effect-policy/core/index.js";
 
 /**
@@ -287,9 +287,9 @@ function isValidVerdict(value: unknown): value is HookVerdict {
 
 function errorWhy(error: unknown): string {
   if (typeof error === "object" && error !== null && typeof (error as { message?: unknown }).message === "string") {
-    return (error as { message: string }).message;
+    return redactPublicText((error as { message: string }).message);
   }
-  return typeof error === "string" && error.length > 0 ? error : "hook failed";
+  return typeof error === "string" && error.length > 0 ? redactPublicText(error) : "hook failed";
 }
 
 interface FoldState {
@@ -430,7 +430,7 @@ export function assembleHookBus(options: HookBusOptions, scope: ObserverScope): 
     const work = Promise.resolve(scope.run(depth + 1, () => registration.handler(handlerContext)));
     const raw: unknown = await withTimeout(work, timeoutOf(registration), registration.id);
     if (!isValidVerdict(raw)) {
-      throw new Error(`Hook "${registration.id}" returned an invalid verdict.`);
+      throw createPrologueError("HOOK_VERDICT_UNREADABLE", `Hook "${registration.id}" returned an invalid verdict.`);
     }
     return raw;
   };

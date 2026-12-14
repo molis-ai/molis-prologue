@@ -37,6 +37,7 @@ export async function runtimeShutdown(
     | "checkLane"
     | "liveRuns"
     | "runSeals"
+    | "runTeardowns"
     | "store"
     | "parkedRuns"
     | "ledgerFailures"
@@ -69,6 +70,7 @@ export async function runtimeShutdown(
         live, liveRuns: scope.liveRuns, runSeals: scope.runSeals, effects, subagents: subagentRegistry,
         sessionTreeEdges: scope.sessionTreeEdges, background,
         boards: scope.boards, store: scope.store, parked: scope.parkedRuns, ledgerFailures: scope.ledgerFailures,
+        noteLedgerFailure: (entry) => pushLedgerFailure(scope.ledgerFailures, entry),
       });
       waits.close();
       // 后台钩子：不再起新的，排着的丢掉，在跑的发取消并限时等完——关机之后不该再有钩子去起进程或出网。
@@ -113,8 +115,14 @@ export async function runtimeShutdown(
         live.clear();
         // A retryable save failure keeps the storage open, but cannot leave a live Run behind.
         await resources.settle({ shutdown: true });
+        while (scope.runTeardowns.size > 0) {
+          await Promise.allSettled([...scope.runTeardowns]);
+        }
         cells.state = "stopped";
         await Promise.resolve();
+        while (scope.runTeardowns.size > 0) {
+          await Promise.allSettled([...scope.runTeardowns]);
+        }
         await subagentRegistry.flush();
         await scope.runPermissions?.flush();
         const noteShutdownFlushFailure = (what: string, error: unknown): void => {

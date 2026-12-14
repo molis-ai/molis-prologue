@@ -475,7 +475,14 @@ export function startRun(input: RunStartInput): Run {
           advanceStreamed();
           reveal();
         }
-      } finally { progressWriting = false; }
+      } finally {
+        progressWriting = false;
+        if (acknowledgements.size > 0) {
+          const failure = progressFailure ?? createPrologueError("RUN_NOT_RUNNING", "The run ended before the input could be saved.");
+          for (const pending of acknowledgements) pending.reject(failure);
+          acknowledgements.clear();
+        }
+      }
     })();
     void progressTail.catch(() => undefined);
   };
@@ -570,7 +577,7 @@ export function startRun(input: RunStartInput): Run {
             const end = ledgerEnd();
             if (savedPrefix < end) queueProgress();
             if (through === "current" && input.onProgress !== undefined && savedPrefix < end) {
-              if (!progressWriting) throw createPrologueError("RUN_NOT_RUNNING", "The run ended before the input could be saved.");
+              if (!progressWriting || requestedPrefix < end) throw createPrologueError("RUN_NOT_RUNNING", "The run ended before the input could be saved.");
               return new Promise<void>((resolve, reject) => acknowledgements.add({ through: end, resolve, reject }));
             }
             // Publication callbacks may append another control event.

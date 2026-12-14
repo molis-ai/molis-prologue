@@ -97,7 +97,11 @@ pub(super) fn launch(
             return Err(denied());
         }
         for (i, grant) in named.paths.iter().enumerate() {
-            let path = permitted_path(Path::new(&grant.path), store)?;
+            let path = permitted_grant_path(
+                Path::new(&grant.path),
+                store,
+                grant.access == GrantAccess::Write,
+            )?;
             let key = format!("EXTRA_{i}");
             allow_alias(
                 &mut launcher,

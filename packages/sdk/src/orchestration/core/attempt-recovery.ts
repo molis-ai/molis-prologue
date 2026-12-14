@@ -33,7 +33,7 @@
  */
 
 import type { AuditEntry } from "../../observability/core/index.js";
-import { isPrologueError } from "../../kernel/core/index.js";
+import { isPrologueError, redactPublicText } from "../../kernel/core/index.js";
 import type { ExactRef } from "../../kernel/core/index.js";
 import type { Effect, EffectProposal, UnreadableRecord } from "../../effect-policy/core/index.js";
 import { sessionTreeView, type SessionTreeEdgeSource } from "./session-tree.js";
@@ -106,6 +106,19 @@ interface AttemptRecoveryInput {
   readonly subagents?: Pick<SubagentRegistry, "linkForSession" | "recordAuthority">;
   readonly nowMs: number;
   readonly ledgerFailures: AuditEntry[];
+  readonly noteLedgerFailure?: (entry: Omit<AuditEntry, "seq">) => void;
+}
+
+function recordFailure(input: Pick<AttemptRecoveryInput, "ledgerFailures" | "noteLedgerFailure">, entry: Omit<AuditEntry, "seq">): void {
+  if (input.noteLedgerFailure !== undefined) {
+    input.noteLedgerFailure(entry);
+    return;
+  }
+  const lastSeq = input.ledgerFailures.at(-1)?.seq ?? 0;
+  input.ledgerFailures.push({ ...entry, seq: lastSeq + 1 });
+  if (input.ledgerFailures.length > 256) {
+    input.ledgerFailures.splice(0, input.ledgerFailures.length - 256);
+  }
 }
 
 const finished = (state: TaskNode["state"]): boolean => state === "succeeded" || state === "failed" || state === "cancelled";
@@ -221,8 +234,7 @@ async function recoverBoard(input: AttemptRecoveryInput, ref: ExactRef<"task-boa
         } else if (seen.run === undefined || input.parkedRunIds?.has(seen.run.id) === true) {
           continue;
         } else if (unfinishedRunIds === "unknown") {
-          input.ledgerFailures.push({
-            seq: input.ledgerFailures.length + 1,
+          recordFailure(input, {
             kind: "collaboration-attempt-failed",
             detail: `attempt ${seen.id} on "${start.id}": the runs that have not ended could not be read, so it was left as it was`,
             code: "RECOVERY_UNKNOWN",
@@ -233,10 +245,9 @@ async function recoverBoard(input: AttemptRecoveryInput, ref: ExactRef<"task-boa
           await closeEndedAttempt(boards, ref, start.id, seen, nowMs, input.unknownWrites, input.subagents);
         }
       } catch (error) {
-        input.ledgerFailures.push({
-          seq: input.ledgerFailures.length + 1,
+        recordFailure(input, {
           kind: "collaboration-attempt-failed",
-          detail: `attempt ${seen.id} on "${start.id}": ${(error as Error | undefined)?.message ?? "unknown reason"}`,
+          detail: `attempt ${seen.id} on "${start.id}": ${redactPublicText((error as Error | undefined)?.message ?? "unknown reason")}`,
           ...(isPrologueError(error) ? { code: error.code } : {}),
         });
       }
@@ -259,10 +270,9 @@ async function restoreUnstartedResumes(input: AttemptRecoveryInput): Promise<voi
         input.subagents?.recordAuthority(child.ref, { ...child.authority, generation });
       }
     } catch (error) {
-      input.ledgerFailures.push({
-        seq: input.ledgerFailures.length + 1,
+      recordFailure(input, {
         kind: "collaboration-attempt-failed",
-        detail: `the continuation that took "${nodeId}" never started and it could not be put back: ${(error as Error | undefined)?.message ?? "unknown reason"}`,
+        detail: `the continuation that took "${nodeId}" never started and it could not be put back: ${redactPublicText((error as Error | undefined)?.message ?? "unknown reason")}`,
         ...(isPrologueError(error) ? { code: error.code } : {}),
       });
     }

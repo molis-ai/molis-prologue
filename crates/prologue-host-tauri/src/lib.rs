@@ -80,7 +80,7 @@ pub mod testing {
         credential_ref: crate::ExactRef,
         lock: &std::sync::Mutex<()>,
     ) -> Result<crate::CredentialDestruction, crate::HostError> {
-        crate::credential::credential_delete(service, credential_ref, lock)
+        crate::credential::credential_delete(service, credential_ref, lock, None)
     }
 
     pub fn credential_inspect_in_service(service: &str, id: &str) -> (&'static str, u64) {
@@ -572,7 +572,7 @@ fn handshake(app: AppIdentity, state: State<'_, HostState>) -> Result<HandshakeR
                  */
                 workspace_write: GrantedTiers::state(state.grants.workspace_write),
                 workspace_command: GrantedTiers::state(state.grants.workspace_command),
-                // 桌面原生吸入还没做。不写成有。
+                // 桌面原生大文件吸入已由 `intake` 模块提供。
                 resource_intake: HostCapabilityState::Present,
             },
             enterprise_network: Some(state.outbound.declaration),
@@ -987,7 +987,6 @@ async fn workspace_start_background(
     timeout_ms: u64,
     command_id: Option<String>,
     grants: Option<CommandGrants>,
-    checkout: Option<processes::Checkout>,
     escalate: Option<bool>,
     state: State<'_, HostState>,
 ) -> Result<serde_json::Value, HostError> {
@@ -1002,7 +1001,7 @@ async fn workspace_start_background(
     let dispatch = processes.reserve(Some(&id))?;
     let options = SpawnOptions {
         root: Some(workspace::root_path(&root_ref, &state.roots)?),
-        checkout,
+        checkout: None,
         escalate: escalate.unwrap_or(false),
         env_without_userinfo: env_without_userinfo.unwrap_or_default(),
         stdin,
@@ -1067,7 +1066,6 @@ async fn workspace_open_interactive(
     env_without_userinfo: Option<Vec<String>>,
     command_id: Option<String>,
     grants: Option<CommandGrants>,
-    checkout: Option<processes::Checkout>,
     escalate: Option<bool>,
     state: State<'_, HostState>,
 ) -> Result<serde_json::Value, HostError> {
@@ -1083,7 +1081,6 @@ async fn workspace_open_interactive(
         (None, true)
             if cwd == "."
                 && !executable.contains(['/', '\\'])
-                && checkout.is_none()
                 && !escalate.unwrap_or(false)
                 && grants.is_none() =>
         {
@@ -1099,7 +1096,7 @@ async fn workspace_open_interactive(
     };
     let options = SpawnOptions {
         root: Some(root),
-        checkout,
+        checkout: None,
         escalate: escalate.unwrap_or(false),
         env_without_userinfo: env_without_userinfo.unwrap_or_default(),
         stdin: None,
@@ -1418,17 +1415,14 @@ async fn credential_replace(
     let lock = Arc::clone(&state.credential_write);
     let index = state.credential_index.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let result = credential::credential_replace(
+        credential::credential_replace(
             &service,
             credential_ref,
             secret,
             expected_version,
             &lock,
-        )?;
-        if result.state == "missing" {
-            credential::forget(&index, &service, &result.credential_ref.id)?;
-        }
-        Ok(result)
+            Some(&index),
+        )
     })
     .await
     .map_err(|_| {
@@ -1448,9 +1442,7 @@ async fn credential_delete(
     let lock = Arc::clone(&state.credential_write);
     let index = state.credential_index.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let result = credential::credential_delete(&service, credential_ref, &lock)?;
-        credential::forget(&index, &service, &result.credential_ref.id)?;
-        Ok(result)
+        credential::credential_delete(&service, credential_ref, &lock, Some(&index))
     })
     .await
     .map_err(|_| {
@@ -2749,6 +2741,7 @@ mod credential_to_network {
                 secret.as_bytes().to_vec(),
                 Some(expected_version),
                 &self.lock,
+                None,
             )
             .expect("synthetic credential_replace must succeed");
         }
@@ -2758,6 +2751,7 @@ mod credential_to_network {
                 credential::TEST_SERVICE,
                 self.credential_ref.clone(),
                 &self.lock,
+                None,
             )
             .expect("synthetic credential_delete must succeed");
         }
@@ -2779,6 +2773,7 @@ mod credential_to_network {
                 credential::TEST_SERVICE,
                 self.credential_ref.clone(),
                 &self.lock,
+                None,
             );
         }
     }
