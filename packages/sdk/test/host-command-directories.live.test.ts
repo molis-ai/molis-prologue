@@ -110,14 +110,31 @@ describe("命令可用的工作区外目录：工具目录、缓存、各自的�
     writeFileSync(join(home, ".config", "git", "credentials"), "https://user:secret@example.com\n");
     await withHost({}, async (run, present) => {
       if (!present) return;
-      // GIT_DIR skips repository discovery: an ordinary command is refused even a lookup under any .git, and newer Git stops at
-      // that refusal before it reads the global configuration this checks.
-      const name = await run("sh", ["-c", "GIT_DIR=/nonexistent git config --global --get user.name"]);
+      // Repository discovery looks for a .git in the workspace first: seeing it is absent lets Git go on to the global configuration.
+      const name = await run("git", ["config", "--global", "--get", "user.name"]);
       expect(name.stdout.trim(), name.stderr).toBe("Probe Person");
       for (const file of [join(home, ".git-credentials"), join(home, ".config", "git", "credentials")]) {
         const credentials = await run("sh", ["-c", `cat "${file}" && echo leaked`]);
         expect(credentials.stdout, file).not.toContain("leaked");
       }
+    });
+  });
+
+  it.runIf(process.platform === "darwin" || process.platform === "linux")("普通命令看得到 .git 在不在，看不到里面；Git 在仓库里只是找不到仓库", async () => {
+    mkdirSync(join(project, ".git", "objects"), { recursive: true });
+    writeFileSync(join(project, ".git", "HEAD"), "ref: refs/heads/main\n");
+    writeFileSync(join(project, ".git", "config"), "[remote]\n\turl = https://user:secret@example.com\n");
+    await withHost({}, async (run, present) => {
+      if (!present) return;
+      const seen = await run("sh", ["-c", "test -e .git && echo present; cat .git/HEAD"]);
+      expect(seen.stdout).toContain("present");
+      expect(seen.stdout).toContain("refs/heads/main");
+      const inside = await run("sh", ["-c", "cat .git/config && echo leaked; ls .git && echo listed"]);
+      expect(inside.stdout).not.toContain("leaked");
+      expect(inside.stdout).not.toContain("listed");
+      const git = await run("git", ["rev-parse", "--is-inside-work-tree"]);
+      expect(git.exitCode).not.toBe(0);
+      expect(git.stderr).toContain("not a git repository");
     });
   });
 

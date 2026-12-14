@@ -37,17 +37,20 @@
   ],
   "repository": [
     "(deny file-write* (regex #\"/\\.[gG][iI][tT](/|$)\"))",
-    "(deny file-read* file-test-existence (require-all (regex #\"/\\.[gG][iI][tT](/|$)\") (require-not (regex #\"/\\.[gG][iI][tT]/[hH][eE][aA][dD]$\"))))"
+    "(deny file-read* file-test-existence (require-all (regex #\"/\\.[gG][iI][tT]/\") (require-not (regex #\"/\\.[gG][iI][tT]/[hH][eE][aA][dD]$\"))))",
+    "(deny file-read-data file-read-xattr (regex #\"/\\.[gG][iI][tT]$\"))"
   ],
   "diagnostic": [
     "(deny file-write* (regex #\"/\\.[gG][iI][tT](/|$)\"))",
-    "(deny file-read* file-test-existence (require-all (regex #\"/\\.[gG][iI][tT](/|$)\") (require-not (regex #\"/\\.[gG][iI][tT]/[hH][eE][aA][dD]$\")) (require-not (subpath (param \"METADATA\")))))",
+    "(deny file-read* file-test-existence (require-all (regex #\"/\\.[gG][iI][tT]/\") (require-not (regex #\"/\\.[gG][iI][tT]/[hH][eE][aA][dD]$\")) (require-not (subpath (param \"METADATA\")))))",
+    "(deny file-read-data file-read-xattr (require-all (regex #\"/\\.[gG][iI][tT]$\") (require-not (subpath (param \"METADATA\")))))",
     "(deny file-write* (subpath (param \"ROOT\")))"
   ],
   "checkout": [
     "(allow file-read-metadata file-test-existence (path-ancestors (param \"SOURCE\")))",
     "(deny file-write* (require-all (regex #\"/\\.[gG][iI][tT](/|$)\") (require-not (subpath (param \"METADATA\")))))",
-    "(deny file-read* file-test-existence (require-all (regex #\"/\\.[gG][iI][tT](/|$)\") (require-not (regex #\"/\\.[gG][iI][tT]/[hH][eE][aA][dD]$\")) (require-not (subpath (param \"METADATA\"))) (require-not (subpath (param \"SOURCE\")))))",
+    "(deny file-read* file-test-existence (require-all (regex #\"/\\.[gG][iI][tT]/\") (require-not (regex #\"/\\.[gG][iI][tT]/[hH][eE][aA][dD]$\")) (require-not (subpath (param \"METADATA\"))) (require-not (subpath (param \"SOURCE\")))))",
+    "(deny file-read-data file-read-xattr (require-all (regex #\"/\\.[gG][iI][tT]$\") (require-not (subpath (param \"METADATA\"))) (require-not (subpath (param \"SOURCE\")))))",
     "(allow file-read* file-test-existence (subpath (param \"SOURCE\")))"
   ]
 }
