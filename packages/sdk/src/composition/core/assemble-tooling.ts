@@ -17,6 +17,7 @@ import { assertAssembled, newInstanceId } from "../../runtime/core/index.js";
 import type { RewindWorkspacePort, Session, LedgerSlice } from "../../session/core/index.js";
 import {
   createWorkspaceMutator,
+  workspacePath,
   WORKSPACE_COMMAND_KIND,
   type CommandReview,
   type PatchReview,
@@ -49,6 +50,7 @@ export function assembleToolDeps(
     | "cells"
     | "characters"
     | "effects"
+    | "ownerDeliveryEffects"
     | "effectTreePause"
     | "hooks"
     | "images"
@@ -298,6 +300,9 @@ export function assembleToolDeps(
         checkCall?.();
       };
       assertActive();
+      const root = workspace.get(rootRef);
+      if (root === undefined) throw createPrologueError("ROOT_NOT_FOUND", "The workspace is no longer available.");
+      const resolvedPath = workspacePath(root.workingDirectory, path);
       const limits = at.intakeLimits;
       // One read-image call takes in exactly one file, so both intake byte limits apply to it.
       const maxImageBytes = Math.min(at.maxImageBytes ?? Infinity, limits.maxItemBytes, limits.maxBatchBytes);
@@ -311,7 +316,7 @@ export function assembleToolDeps(
           resourceLimits: runtimeConfig.resource.publish,
         });
         try {
-          const item = await batch.add(path);
+          const item = await batch.add(resolvedPath);
           assertToolImageType(item.mediaType);
           await batch.publish();
           return { ref: item.ref.id, mediaType: item.mediaType, byteLength: item.byteLength, attach: item.ref };
@@ -322,7 +327,7 @@ export function assembleToolDeps(
       }
 
       // A Host without intake can still serve bounded reads from the original file.
-      const head = await input.host.readBytes({ rootRef, path, offset: 0, length: 1 });
+      const head = await input.host.readBytes({ rootRef, path: resolvedPath, offset: 0, length: 1 });
       assertActive();
       assertToolImageType(head.mediaType);
       if (head.totalBytes > maxImageBytes) {
@@ -331,16 +336,16 @@ export function assembleToolDeps(
       const ref = resources.adoptHostBytes(
         {
           // 字节在 Host 里，这里只记它在哪、多大、是什么。
-          stageId: `image:${rootRef.id}:${path}`,
+          stageId: `image:${rootRef.id}:${resolvedPath}`,
           byteLength: head.totalBytes,
           digest: head.digest,
-          label: path,
+          label: resolvedPath,
           mediaType: head.mediaType,
         },
         async (offset: number, length: number) => {
           const part = await input.host.readBytes({
             rootRef,
-            path,
+            path: resolvedPath,
             offset,
             length,
           });
@@ -409,7 +414,18 @@ export function assembleToolDeps(
        * 那一刻的定义；登记表后来怎么改，都改不动正在跑的这一次。
        */
       catalog: overlayFrozenToolCatalog(tools.freeze(), dynamicTools ?? []),
-      effects: scopedEffects,
+      effects: !byOwner ? scopedEffects : Object.freeze<EffectChain>({
+        ...scopedEffects,
+        async dispatch(ref, request) {
+          const current = scopedEffects.get(ref);
+          const isOwnerDelivery = current !== undefined && current.proposal.executor !== "app" &&
+            current.proposal.kind === "local_write" && current.proposal.subject.what === "tool" &&
+            (current.proposal.subject.name === "session-send" || current.proposal.subject.name === "session-inject");
+          if (isOwnerDelivery) scope.ownerDeliveryEffects.add(ref.id);
+          try { return await scopedEffects.dispatch(ref, request); }
+          finally { if (isOwnerDelivery) scope.ownerDeliveryEffects.delete(ref.id); }
+        },
+      }),
       ...(observationScope && { observationScope: { ...observationScope, now: async () => (await scope.runtime.readClock()).wallTimeMs } }),
       prepareCapacity: scope.prepareCapacity,
       resources,

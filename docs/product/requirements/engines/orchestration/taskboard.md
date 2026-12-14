@@ -162,11 +162,14 @@
 - **App 自己报进展走同一个入口**（`report({ app: true })`）：谁名下的步骤都报得上，进展上记作 App 报的。模型的板工具不带它。
 - **谁报的由引擎填，不收提案方给的名字。** 收了的话任何一跑都能冒充任何角色，「只报得了自己名下的」就是一句空话。没绑档案的那一跑是「没有人」，不编一个。
 
+## 统一协作与跨板规则
+
+- **统一协作（`必须`）**：Agent 之间的派发、交接、通信、等待与接续均绑定任务板上的节点，未绑定的跑零派出、零投递、零等待；节点拥有单调递增的执行代次（`generation`）与有界执行尝试（`NodeAttempt`），旧代次零变化；派出遵循四步协议（校验代次与权限 → 询问可选 `collaborationHost` 复核 → 落盘尝试记录 → 真正启动子 Run），崩溃恢复按子树未知写核对决定进 `blocked` 还是 `needs-reconciliation`；等待是节点上的条件组（`all` / `any`，等成功或等落定，支持 `conditionCheckers` 外部检查器，可选截止时间，省略时跨重启继续等），每个条件观察为 `pending` / `satisfied` / `failed` / `unknown` 四态，检查失败只能记 `unknown`；接续是节点上的唯一记录，同一请求键只起一次，且按「放下（`put down`）」语义允许父步骤明确放弃失败子步骤而不阻塞整板。
+- **绑定分级与跨板访问**：一跑可只绑板（在跑中途领取步骤）或绑具体步骤，同一时刻仅持一步；跨板读改、派发、交接与跨板等待先经 `boardAccess` 判定（拒绝报 `TASKBOARD_ACCESS_DENIED`、零写入），App 自身调用 `runtime.boards` 不受模型侧 `boardAccess` 限制。
+
 ## 还缺什么
 
-按 [`function-review`](../../../../function-reivew/missing.md) 逐条对照补上。标 `必须` 的会**改变本册的完成门**；标 `应有` 的不进完成门。判据和名单见 [`placement.md`](../../../../function-reivew/placement.md)。
-
-- `必须`（2026-10-12，消费 App 的统一协作）：Agent 之间的派发、交接、通信、等待与接续都绑定图上的节点，没有绑定的跑零派出、零投递、零等待；节点有执行代次与有界的执行尝试，旧代次零变化；等待是节点上的条件组（`all` / `any`，等成功或等落定，可选截止时间，省略时跨重启继续等），每个条件的观察是 `pending` / `satisfied` / `failed` / `unknown` 四态，检查失败只能是 `unknown`；接续是节点上的唯一记录，同一请求键只起一次。合同见 [`taskboard-collaboration.md`](../../../../slices/taskboard-collaboration.md)。
+当前没有未补的 `必须`。
 
 ### 同一会话合并唤醒
 

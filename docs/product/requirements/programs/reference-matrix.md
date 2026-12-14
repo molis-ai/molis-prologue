@@ -26,29 +26,29 @@
 7. 市场产品只借鉴引擎能力，不复制 UI、品牌工作流、IM 壳或专有云。
 8. 本轮沙箱检出是当前 HEAD 的浅克隆，用来核对行为；旧文档里的冻结 commit 只作历史对照，不覆盖本表路径。
 
-## 本轮检出
+## 参考来源与许可边界
 
-沙箱根目录：`prologue/.checkpoint-tmp/ref-checkout/`（已被忽略，不进版本库）。
+参考仓仅在开发机隔离目录按需只读对照（**不进版本库、不进运行时依赖**）。下表记录核对过的基准 commit 与许可边界：
 
-| 参考 | 读法 | 路径 | 本轮 commit | 许可 |
+| 参考 | 读法 | 来源形态 | 基准 commit | 许可 |
 |---|---|---|---|---|
-| Pi v2 | 本地冻结仓 | `/Users/yijunwang/code/reference/pi` | `5cd93f6` | MIT |
-| qm | 本地仓 | `/Users/yijunwang/code/reference/qm` | `568252b`（旧文档曾冻 `7f2c916`） | MIT |
-| CodePilot | 净室，不读实现 | `/Users/yijunwang/reference/CodePilot` | `73a7f880` | BUSL-1.1，2029-03-16 后转 Apache-2.0 |
-| Apache Maka | 沙箱浅克隆 | `ref-checkout/maka` | `6c632b1`（旧文档曾冻 `8801edc`） | Apache-2.0，Incubating，含 NOTICE/DISCLAIMER |
-| OpenAI Codex | 沙箱浅克隆 | `ref-checkout/codex` | `eb10d91` | Apache-2.0 |
-| OpenCode | 沙箱浅克隆 | `ref-checkout/opencode` | `69c172e` | MIT |
-| Claude Code | 沙箱浅克隆（文档/示例） | `ref-checkout/claude-code` | `aef74af` | Anthropic 商业条款；**不拷源码** |
-| OpenAI Agents JS | 沙箱浅克隆 | `ref-checkout/openai-agents-js` | `8e862b3` | MIT |
-| Vercel AI SDK | 沙箱浅克隆 | `ref-checkout/vercel-ai` | `8a09c78` | Apache-2.0 |
-| LangGraph JS | 沙箱浅克隆 | `ref-checkout/langgraphjs` | `dd287b4` | MIT |
-| Mastra | 沙箱浅克隆 | `ref-checkout/mastra` | `f4af10ca` | 主体 Apache-2.0；`ee/` 另有许可，不读不拷 |
-| OpenClaw | 沙箱浅克隆 | `ref-checkout/openclaw` | `b517dc77` | MIT |
-| Apodex | 本地检出（两仓：harness 与 frontier agent） | `/Users/yijunwang/reference/apodex-agent-harness`、`…/apodex-frontier-agent` | `7cc9e3b` / `1233828` | Apache-2.0 |
-| Cline | 本地检出 | `/Users/yijunwang/reference/cline` | `5de79a7` | Apache-2.0 |
-| Cherry Studio | 本地检出 | `/Users/yijunwang/reference/cherry-studio` | `bfa8ba8` | GPL；**只读行为，不拷源码** |
-| DeerFlow | 本地检出 | `/Users/yijunwang/reference/deer-flow` | `83cb676` | MIT |
-| Hermes Agent | 本轮浅克隆未完成 | 官方文档 + 旧市场快照 | — | 仓库声明 MIT；本轮无完整源码审计 |
+| Pi v2 | 只读源码对照 | 本地只读仓（`pi`） | `5cd93f6` | MIT |
+| qm | 只读源码对照 | 本地只读仓（`qm`） | `568252b`（历史曾冻 `7f2c916`） | MIT |
+| CodePilot | 净室，不读实现 | 净室行为文档（`CodePilot`） | `73a7f880` | BUSL-1.1，2029-03-16 后转 Apache-2.0 |
+| Apache Maka | 浅克隆只读对照 | `maka` | `6c632b1`（历史曾冻 `8801edc`） | Apache-2.0，Incubating，含 NOTICE/DISCLAIMER |
+| OpenAI Codex | 浅克隆只读对照 | `codex` | `eb10d91` | Apache-2.0 |
+| OpenCode | 浅克隆只读对照 | `opencode` | `69c172e` | MIT |
+| Claude Code | 浅克隆（文档/示例） | `claude-code` | `aef74af` | Anthropic 商业条款；**不拷源码** |
+| OpenAI Agents JS | 浅克隆只读对照 | `openai-agents-js` | `8e862b3` | MIT |
+| Vercel AI SDK | 浅克隆只读对照 | `vercel-ai` | `8a09c78` | Apache-2.0 |
+| LangGraph JS | 浅克隆只读对照 | `langgraphjs` | `dd287b4` | MIT |
+| Mastra | 浅克隆只读对照 | `mastra` | `f4af10ca` | 主体 Apache-2.0；`ee/` 另有许可，不读不拷 |
+| OpenClaw | 浅克隆只读对照 | `openclaw` | `b517dc77` | MIT |
+| Apodex | 只读源码对照（harness 与 frontier agent） | `apodex-agent-harness` / `apodex-frontier-agent` | `7cc9e3b` / `1233828` | Apache-2.0 |
+| Cline | 只读源码对照 | `cline` | `5de79a7` | Apache-2.0 |
+| Cherry Studio | 仅读行为，不拷源码 | `cherry-studio` | `bfa8ba8` | GPL；**只读行为，不拷源码** |
+| DeerFlow | 只读源码对照 | `deer-flow` | `83cb676` | MIT |
+| Hermes Agent | 仅文档级对照 | 官方文档 + 市场快照 | — | 仓库声明 MIT；无完整源码审计 |
 | Grok Build / Cursor | 无开源引擎可拉 | 产品文档级 | — | 只学引擎语义，不拷产品壳 |
 
 ## 按参考系
@@ -278,7 +278,7 @@
 
 ### Apodex / Cline / Cherry Studio / DeerFlow（本轮只作证据源，未做学 / 不学）
 
-这四家在 [`docs/function-reivew`](../../../function-reivew/) 里当过对照证据，但**一直没进这张矩阵**——表上十四家，磁盘上二十三个检出，而 `function-reivew/README.md` 自报用了十七家。差的就是这几个。
+这四家在早期功能复查中曾作为对照样本，但此前未进入本矩阵。
 
 **先把它们记上，而不是先编几条「学」出来。** 这张表的契约是「每一条『学』都能指到唯一主人分册」；没读过就往上写，等于把这张表变成愿望清单，而那正是它要挡的东西。本轮为 Computer Use 查过一遍：这四家都**没有**可学的界面控制实现（Apodex 那两仓里 `screenshot` 只出现在读 PDF 和 TUI 演示里），所以 Computer Use 这一段的唯一参考系是 Codex。
 

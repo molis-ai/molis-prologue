@@ -14,8 +14,9 @@
 
 另有程序，不是产品场景：
 
-- [`programs/migration.md`](./programs/migration.md)：怎么从旧 SDK 迁走。
-- [`programs/reference-matrix.md`](./programs/reference-matrix.md)：向谁学了什么、不学什么、写在哪一份分册。不是第二份功能清单。
+- [`programs/extension-seams.md`](./programs/extension-seams.md)：SDK 扩展缝清单（12 槽、构造参数与模块窄口）。
+- [`programs/migration.md`](./programs/migration.md)：怎么从旧 SDK 迁走（附 [`programs/migration-ledger.md`](./programs/migration-ledger.md) Nexus 处置账）。
+- [`programs/reference-matrix.md`](./programs/reference-matrix.md)：向谁学了什么、不学什么、许可边界与写在哪一份分册。不是第二份功能清单。
 
 ## 三档：必须 / 应有 / 以后
 

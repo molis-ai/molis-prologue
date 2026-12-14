@@ -318,10 +318,10 @@ const BLUEPRINTS: readonly Blueprint[] = [
           path: { type: "string" },
           edits: { type: "array", minItems: 1, items: {
             type: "object", properties: { find: { type: "string", minLength: 1 }, replace: { type: "string" } },
-            required: ["find", "replace"], additionalProperties: false,
+            required: ["find", "replace"],
           } },
         },
-        required: ["path", "edits"], additionalProperties: false,
+        required: ["path", "edits"],
       } } },
       required: ["files"],
     },

@@ -43,7 +43,7 @@ export interface PausedAction {
 /** 这一下现在照常：只读的、或是内置投递那两样本来那一档。 */
 function exempt(action: PausedAction): boolean {
   return action.kind === "read" ||
-    (DELIVERY_TOOLS.has(action.name) && action.kind === "local_write" && action.system !== false);
+    (DELIVERY_TOOLS.has(action.name) && action.kind === "local_write" && action.system === true);
 }
 
 /** 这一跑在树上的出口：往它的事件账发事件。 */

@@ -15,14 +15,14 @@
 ## 可配与可换
 
 - **槽（可换执行逻辑）：** **不另设槽。** 补丁怎么应用、命令怎么跑，缝在 `host` 上。
-  - **可用性：** `host` ✅ 已建。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
+  - **可用性：** `host` ✅ 已建（经 `createRuntime({ host })` 注入）。完整槽位状态表见 [architecture.md §16.2](../../../../docs/product/architecture.md#162-插件槽形态与当前落地状态)。
 - **可配（`config.<模块>`）：** 受控命令名单、脚本上限、`config.workspace.secretPatterns`（写前扫密钥的额外模式，只能加）、`config.workspace.leaseWaitMs`（补丁租约被别的窗口占着时最多等多久，默认 0 = 立刻报 `LEASE_HELD`；等到之后 Host 仍核基础内容，不覆盖）、`config.workspace.commandTimeoutMs`（调用方不给 `timeoutMs` 的命令跑多久，默认不设业务截止。明确给 `Infinity` 按最长可精确存储的整毫秒处理。模型的 `run-command` 跟调用期限）、`config.workspace.read`（`maxFindPaths` / `maxFindDirs` 只管按名找，`maxSearchFiles` / `maxSearchMatches` 只管内容搜索，默认不设数量限制，`maxSearchExcerptChars` 默认在命中附近展示 200 个 UTF-16 码元，Infinity 交整行，`wholeReadBytes` 不取行窗的整份读交多少字节、默认不截，显式配置超了交前段并标 `truncated`）。不是正数的配置按下层的值，不拒装配。
 - **App / 用户可调：** `authorize` / `adopt` 收 `trusted?: boolean`——App 在自己的界面问过人就在授权时直接信任，不给照旧不信任；读者的 `list` / `search` / `find` 收 `includeIgnored`。
 - **宽松处（`W-01` ～ `W-07`）：** 点名读不过忽略规则（只拒硬敏感）；`.prologue` / `.claude` / `.husky` 按档位可写；行窗跟随调用方 take，不额外夹紧；无变化的补丁不报错（`preparePatch` 交回没有改动块的计划，模型的 `write` / `edit` 答「没变」、不送进链）；授权根上的忽略文件坏行只跳过那一行。
 - `reader.search({query, regex: true, signal})` 与应用追加的写前扫描共用可中止的执行口。按 Runtime 的 `config.tool.quickTimeoutMs` 控制一次匹配。Node 与 Web Worker 两种实现随环境选择，失败或超时终止本次检查，不把未扫描的补丁当作已通过。用户可选项归应用，普通查询按字面。
 - **不可配（硬边界）：** 授权根外一律失败（`..`、绝对路径、符号链接逃逸由 Host 拦）；硬敏感（真 `.env`、私钥、`.ssh`、`.aws`……）点名、`includeIgnored` 都读不到；`.git`（含 hooks、config、对象库）与 `node_modules` 即使档位可写也只读（`READ_ONLY_METADATA`，与 Host 的 `PROTECTED_SEGMENTS` 同一份）；Host 自己的存储目录落在根里时整块进不去（Host 判，单一写主人）；用户模式只能在独立线程匹配；单一写主人；写前扫密钥的内置名单（`HARD_SECRET_PATTERNS`）关不掉、减不掉；命令的 `escalate` 与 `grants` 都进指纹（带了的是另一笔，一起给时按出沙箱那一笔算）；隔离副本（`copyOf`）的档位不得宽于原根，回写原根不绕队列与基础核对。写后检查由 [Agent](../agent/README.md) 的 `resolveCheck` 按 Run 选择。只有落盘后才解析，检查与保存分开授权，执行和取消走同一条命令链。外层脚本或技能截止时，解析停止、迟到回答丢弃、在途检查按命令编号停止。
 
-判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
+判据见 [architecture.md §16.5](../../../../docs/product/architecture.md#165-每个模块开工前必答四问写入模块-readme可配与可换与短合同)。**换一个场景这个数会不会变？会变就该配。**
 
 ## 落点
 
@@ -48,15 +48,15 @@
 
 `workspace.authorize` 每次返回独立的授权句柄。同一物理目录可以同时有只读和可写两份授权。`durableKey` 用于持久路径权限，可由 App 指定；Host 从规范根路径派生 `leaseKey`，同目录的补丁、删除和移动以它和相对路径申请写入租约。App 跨入口交接授权时传递完整的 Host 回执。
 
-`workspace.adopt(grant, options?)` 只接 Host 签发的不透明授权；先由同一 Host 核验可用，再复用 authorize 的忽略规则、档位、工作目录和未信任初始化。失败不登记，输入副本固定。原生消费入口与完成门见 [补充合同](../../../../docs/slices/host-grant-adoption.md)。不新增阈值或默认授权。
+`workspace.adopt(grant, options?)` 只接 Host 签发的不透明授权；先由同一 Host 核验可用，再复用 `authorize` 的忽略规则、档位、工作目录和未信任初始化。失败不登记，输入副本固定。桌面原生授权入口见 [`docs/embedding-desktop.md`](../../../../docs/embedding-desktop.md)。不新增阈值或默认授权。
 
 ## Checkpoint ownership across Host restarts
 
-Current authorization and durable directory identity have separate lifetimes. The Host privately binds checkpoints to the canonical directory and its filesystem identity, and checks current authorization on every access. Reauthorization may recover the same directory; reused grant ids, another directory, replacement directories and legacy records without durable identity cannot grant access. Private identity never appears in public receipts or events. Native assembly stores checkpoints under the current App private data directory. See the bounded [contract](../../../../docs/slices/checkpoint-ownership.md).
+Current authorization and durable directory identity have separate lifetimes (`WorkspaceGrant.ref` vs `durableKey`). The Host privately binds checkpoints to the canonical directory and its filesystem identity, and checks current authorization on every access. Reauthorization may recover the same directory; reused grant ids, another directory, replacement directories and legacy records without durable identity cannot grant access. Private identity never appears in public receipts or events. Native assembly stores checkpoints under the current App private data directory.
 
 ## 受控检查点回退合同
 
-检查点的可审查确认使用既有 Host 预览的可选有界完整内容，由 workspace 发布不可变 RewindReview 资源并进入唯一 Effect/Pending。绑定 Session 的 mutator 不得读写其他 Session 的检查点；批准绑定当前根、检查点、实际范围和预览正文。Host 在写入串行区内完成全体路径预检与基线复验；读失败不是不存在，未知/部分执行进入既有需对账语义。可配置上限来自现有 resource 配置，不新增槽或恢复账。接口、边界与验收见 [本次合同](../../../../docs/slices/checkpoint-review.md)。
+检查点的可审查确认使用既有 Host 预览的可选有界完整内容，由 `workspace` 发布不可变 `RewindReview`（或 `DigestRewindReview`）资源并进入唯一 Effect/Pending。绑定 Session 的 mutator 不得读写其他 Session 的检查点；批准绑定当前根、检查点、实际范围和预览正文。Host 在写入串行区内完成全体路径预检与基线复验；读失败不是不存在，未知/部分执行进入既有需对账语义。可配置上限来自现有 `resource` 配置，不新增槽或恢复账。详细需求见 [检查点](../../../../docs/product/requirements/modules/workspace/checkpoint.md)。
 
 ## 命令回执消费
 

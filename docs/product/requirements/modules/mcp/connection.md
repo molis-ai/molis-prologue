@@ -61,7 +61,6 @@
 
 证据都是**真东西**：stdio 起一个真的 MCP 服务端子进程（`test/fixtures/mcp-server.mjs`）走真管道；HTTP 起一个真的回环 HTTP 服务端，穿真出网闸。注入一个握手函数只能证明状态机，证明不了「连得上」。
 
-
 MCP HTTP 与 Host 对齐，连接阶段使用 `connectTimeoutMs`，响应头后每个新数据块重置 `idleTimeoutMs`。未给的项目沿用 `requestTimeoutMs`，应用可以分别指定。持续流动没有总耗时硬停。问人期间保留已有等待语义，取消或撤权优先，未知工具写入不重放。
 
 MCP HTTP 的 `credentialHeader` 配 `credentialRef` 使用。省略名字时仍用 Bearer，指定例如 `X-Workspace-Login` 时 Host 注入完整头值，调用方只提供名字和引用。Host 5.0 通过 `authScheme: { mcpHeader: name }` 接收，限定 MCP 通道，不允许覆盖路由、定界、代理和 MCP 会话字段，轮换和重新连接按原引用核验。

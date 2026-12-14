@@ -83,7 +83,26 @@ const APP_FACE = [
  * 从主流程那一面收窄出 App 那一面：新的对象，只有 `TaskBoardStore` 的方法——主流程那几个在运行时就不在上面，
  * 不只是类型上看不见。
  */
-export function appBoards(run: RunBoard): TaskBoardStore {
-  const face: Pick<RunBoard, (typeof APP_FACE)[number]> = Object.fromEntries(APP_FACE.map((name) => [name, run[name]])) as Pick<RunBoard, (typeof APP_FACE)[number]>;
-  return face;
+export function appBoards(run: RunBoard, ready?: () => void): TaskBoardStore {
+  const face: TaskBoardStore = {
+    open(input) { ready?.(); return run.open(input); },
+    add(input) { ready?.(); return run.add(input); },
+    rewire(input) { ready?.(); return run.rewire(input); },
+    reassign(input) { ready?.(); return run.reassign(input); },
+    handOver(input) { ready?.(); return run.handOver(input); },
+    retry(input) { ready?.(); return run.retry(input); },
+    abandon(input) { ready?.(); return run.abandon(input); },
+    cancelBoard(input) { ready?.(); return run.cancelBoard(input); },
+    remove(input) { ready?.(); return run.remove(input); },
+    report(input) { ready?.(); return run.report(input); },
+    transition(input) { ready?.(); return run.transition(input); },
+    get: run.get,
+    assignedTo: run.assignedTo,
+    refs: run.refs,
+    attemptOf: run.attemptOf,
+    page: run.page,
+    subscribe: run.subscribe,
+  };
+  void APP_FACE;
+  return Object.freeze(face);
 }

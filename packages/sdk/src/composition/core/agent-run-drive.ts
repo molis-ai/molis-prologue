@@ -10,7 +10,7 @@ import { prepareCompactionMemory } from "../../memory/core/index.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { pushLedgerFailure } from "./runtime-support.js";
 import { createAuditProjection } from "../../observability/core/index.js";
-import { armBoundedTimeout, createPrologueError, isPrologueError } from "../../kernel/core/index.js";
+import { armBoundedTimeout, createPrologueError, isPrologueError, redactPublicText } from "../../kernel/core/index.js";
 import { slotImpl } from "../../runtime/core/index.js";
 import { createAgentNetworkBoundary } from "../../agent/core/index.js";
 import { sessionCommands, createSession, isTerminalEventType, isTerminalRunState, type RunDriver } from "../../session/core/index.js";
@@ -520,7 +520,7 @@ export async function driveAgentRun(
  * 父亲被取消时孩子一起停。**挂在事件上而不是包一层 `cancel`**：取消也可能从别处来。
  */
 export function watchAgentRun(
-  scope: Pick<RuntimeScope, "exporter" | "exportAudit" | "subagentRegistry" | "liveRuns" | "boards" | "ledgerFailures" | "runtime" | "continuations" | "waits" | "pinnedPackBindings" | "activePackBindings" | "characters">,
+  scope: Pick<RuntimeScope, "exporter" | "exportAudit" | "subagentRegistry" | "liveRuns" | "boards" | "ledgerFailures" | "runtime" | "clockMs" | "runTeardowns" | "continuations" | "waits" | "pinnedPackBindings" | "activePackBindings" | "characters">,
   launch: Pick<
     AgentLaunch,
     | "lineageDepth"
@@ -609,32 +609,43 @@ export function watchAgentRun(
        */
       const cell = runCells.collaboration;
       if (cell !== undefined) {
-        void (async () => {
+        const teardown = (async () => {
           // Background subagents still running when the step's run completes wake the step when one ends or asks.
           if (event.type === "completed" && launch.lineageDepth < 1) {
             try {
               await armBackgroundWake({ boards, waits: scope.waits, subagents: subagentRegistry, session: session.ref, run: run.ref, binding: cell.binding,
-                nowMs: (await scope.runtime.readClock()).wallTimeMs, reminded: remindedSubagents, limits: launch.config.waits });
+                nowMs: await scope.clockMs(), reminded: remindedSubagents, limits: launch.config.waits });
             } catch (failure) {
               pushLedgerFailure(ledgerFailures, {
                 kind: "collaboration-attempt-failed",
-                detail: `background wake on "${cell.binding.node}": ${(failure as Error | undefined)?.message ?? "unknown reason"}`,
+                detail: `background wake on "${cell.binding.node}": ${redactPublicText((failure as Error | undefined)?.message ?? "unknown reason")}`,
                 ...(isPrologueError(failure) ? { code: failure.code } : {}),
               });
             }
           }
           try {
-            await settleCollaborationAttempt(boards, cell, event.type === "completed" ? "completed" : event.type === "cancelled" ? "cancelled" : "failed", (await scope.runtime.readClock()).wallTimeMs);
+            await settleCollaborationAttempt(boards, cell, event.type === "completed" ? "completed" : event.type === "cancelled" ? "cancelled" : "failed", await scope.clockMs());
           } catch (failure) {
             pushLedgerFailure(ledgerFailures, {
               kind: "collaboration-attempt-failed",
-              detail: `attempt ${cell.attempt}: ${(failure as Error | undefined)?.message ?? "unknown reason"}`,
+              detail: `attempt ${cell.attempt}: ${redactPublicText((failure as Error | undefined)?.message ?? "unknown reason")}`,
               ...(isPrologueError(failure) ? { code: failure.code } : {}),
             });
           }
           // What this run did not take from its step's continuation goes on without it (its step waits by now).
-          await scope.continuations.leave(run.ref.id);
-        })();
+          try {
+            await scope.continuations.leave(run.ref.id);
+          } catch (failure) {
+            pushLedgerFailure(ledgerFailures, {
+              kind: "collaboration-attempt-failed",
+              detail: `continuation leave for ${run.ref.id}: ${redactPublicText((failure as Error | undefined)?.message ?? "unknown reason")}`,
+              ...(isPrologueError(failure) ? { code: failure.code } : {}),
+            });
+          }
+        })().finally(() => {
+          scope.runTeardowns.delete(teardown);
+        });
+        scope.runTeardowns.add(teardown);
       }
     }
   });

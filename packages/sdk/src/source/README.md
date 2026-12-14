@@ -21,7 +21,9 @@
 - **可配（`config.<模块>`）：** `config.source`：切块字数（`maxChunkChars`，默认 4000）、可选总块数与目录数（`maxChunks`、`maxDirectories`，缺省不设额度）、从授权目录摄入时同时读几份（`maxParallelReads`，默认 `DEFAULT_SOURCE_INGEST_PARALLEL` = 4，可指定正整数或 `Infinity`；按实际文件与剩余块数调度）；写坏的夹紧并记开发期诊断。这份上界由装配根交给 `createSourceRegistry(purge, defaults)` 当缺省（113-7 R4-09：原来配了不生效），单次 `build` 带的 `limits` 仍盖它。`runtime.ingestSourceFrom` 连子目录一并摄入（守忽略规则、按层列一层读一层，块数满了同时停列停读；`.git` 无条件不进），整份读、长过 `maxChunkChars` 的用 `chunkText` 切成 `路径#n`，不长的一份一块、块号就是路径（113-7 `OM-C12`）。读不了的单个文件 / 子目录跳过、计进 `IndexBuild.skipped`；根不可用、取消（`signal`）、Runtime 关了照实抛，不建一版更少的（R4-09）。摄入读文件不替模型记「看过」。
 - **不可配：** 由上层笼子约束（网页摄入与搜索走 `web` 通道过 Host 的 SSRF 闸；撤掉 / 删掉的源引用在出网前失败），本模块无独有硬边界。
 
-判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
+判据见 [architecture.md §16.5](../../../../docs/product/architecture.md#165-每个模块开工前必答四问写入模块-readme可配与可换与短合同)。**换一个场景这个数会不会变？会变就该配。**
+
+**已知边界**：从目录摄入（`ingestSourceFrom`）切分长文件时以 `#n` 拼接块标识（文件名本身含 `#` 时需避免冲突），默认目录遍历上限为 `Infinity`，大型目录树请通过 `config.source.maxDirectories` 显式设界。
 
 ## 落点
 

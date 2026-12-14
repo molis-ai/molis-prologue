@@ -19,6 +19,7 @@
 - [工具目录](./tool/catalog.md)
 - [工具调用](./tool/invoke.md)
 - [系统工具闭集](./tool/system.md)
+- [工具按需带形状](./tool/deferral.md)：大量工具延后声明、按需查找加载，不撑爆首轮上下文
 - [Code mode](./tool/code-mode.md)：有界解释器里编排已批准的工具
 
 ## 不拥有

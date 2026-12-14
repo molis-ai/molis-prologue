@@ -36,20 +36,48 @@ tauri::Builder::default()
 ```
 
 加密存储落在 App 数据目录下的一个 `records.sqlite`（WAL），和 Node Host 同一个模型；插件自带
-SQLite（`rusqlite` 的 `bundled`），不需要系统装库。存储主密钥在钥匙串里，插件第一次用到时取一次、
-缓存在 Rust 进程内存里，从不交给 WebView。0.1.0-rc 之前的本机存储不迁移：
-旧的 `records/<kind>/<id>.json` 目录既不读也不动。
+SQLite（`rusqlite` 的 `bundled`），不需要系统装库。存储主密钥与凭据均按受信任的 Tauri `app.config().identifier` 派生独立钥匙串命名空间，插件第一次用到时取一次、缓存在 Rust 进程内存里，从不交给 WebView。
 
-插件读 `tauri.conf.json` 里 `plugins["prologue-host-tauri"]` 这一节（不写就全按缺省）。目前只有一项：
-`processOutputWindowBytes`——后台命令、交互进程（含 stdio MCP）每一路输出最多留多少字节，只留最新的，
-缺省 4 MiB，夹紧到 4 KiB..64 MiB；子进程从不因为没人读而卡住，读慢了丢掉的字节数写在
-`droppedBytes` / `stderrDroppedBytes` 里。这一节读不出来（写错类型、不是对象）时按缺省起来，从不让插件起不来；
-任何 JSON 数都收、夹紧。`init!()` / `init_granted` 返回的插件类型是
-`prologue_host_tauri::HostPlugin<R>`。
+**Host 协议 5.0 成对升级。** 当前 `@prologue/sdk` 与 `prologue-host-tauri` 统一使用 Host 协议 5.0（握手强验 `HOST_PROTOCOL_MAJOR`；混装旧主版本在握手报 `HOST_PROTOCOL_MISMATCH`）。
+
+插件读 `tauri.conf.json` 里 `plugins["prologue-host-tauri"]` 这一节（不写就全按缺省）。共 6 项配置：
+
+- `network`：原生出网与命令联网配置（与 Node Host 对齐）：
+  - `proxy`：`{ url, noProxy? }`，仅收 HTTP 代理；省略时自动读进程环境代理（系统代理不接回环或带认证的明文请求）。
+  - `extraCaFile`：额外 PEM 根证书路径；省略时读 `NODE_EXTRA_CA_CERTS` / `SSL_CERT_FILE`。
+  - `allowedPrivateHosts`：显式放行的内网主机或精确回环主机与端口（云元数据 `169.254.169.254` 永远拦截）。
+  - `commandHosts`：命令联网白名单（仅主机或 `host:port`；Rust 端不接收模型提供的名单）。
+- `allowCommandEscalation`（`boolean`，默认 `false`）：是否在支持 OS 隔离的 macOS 上启用逐条审批的工作区外命令升级。
+- `processOutputWindowBytes`：后台命令与交互进程（含 stdio MCP）每一路输出最多留多少字节，缺省 4 MiB，夹紧到 `4 B..Number.MAX_SAFE_INTEGER`（`4..9_007_199_254_740_991`）；不反压子进程，读慢丢弃的字节数写在 `droppedBytes` / `stderrDroppedBytes`。
+- `foregroundOutputBytes`：前台命令单路 UTF-8 字节上限（省略则完整返回，0 不保留输出）。
+- `finishedBackgroundBytes` / `finishedBackgroundCount`：已结束后台命令输出保留量（默认 8 扇窗口 / 256 条，最新一笔始终保留）。
+
+`init!()` / `init_granted` 返回的插件类型是 `prologue_host_tauri::HostPlugin<R>`；配置非法（如显式 `network` 语法错）在装配期拒绝，不会静默降级。
 
 ```json
-{ "plugins": { "prologue-host-tauri": { "processOutputWindowBytes": 8388608 } } }
+{
+  "plugins": {
+    "prologue-host-tauri": {
+      "processOutputWindowBytes": 8388608,
+      "allowCommandEscalation": false,
+      "network": {
+        "allowedPrivateHosts": ["127.0.0.1:11434"],
+        "commandHosts": ["registry.npmjs.org:443"]
+      }
+    }
+  }
+}
 ```
+
+### 原生 Rust 侧辅助入口与伴随二进制
+
+- **受信任原生 Rust 入口**：
+  - `prologue_host_tauri::authorize_workspace(app, path)`：App 确认用户已授权后在 Rust 侧直接签发 `WorkspaceGrant`（与 `workspace_authorize` IPC 共用同一根表）。
+  - `prologue_host_tauri::set_sandbox_unavailable_consent(app, approved)`：仅在握手报 `sandbox: "absent"` 且取得用户知情同意后调用；传 `false` 撤回，下一次派出前生效；支持隔离时该开关无效。
+  - `prologue_host_tauri::set_command_hosts(app, root_ref, hosts)`：按授权目录替换命令联网白名单（空名单拒绝，不扩张已运行授权）。
+- **平台伴随二进制**（位于 `crates/prologue-host-tauri/src/bin/`）：
+  - **Linux 命令联网**：使用 `commandHosts` 时，将 `prologue-connect-relay` 与主程序装在同一目录（在命令私有网络命名空间内通过宿主机 Unix socket 转发受控 HTTP CONNECT）。
+  - **Windows 进程生命周期**：在 Windows 上获得用户知情同意无沙箱跑命令时，需同目录安装 `prologue-command-job.exe`（通过 Job Object 管控子进程树生命周期；它不是文件/网络沙箱）。
 
 ## 二、在 capabilities 里放行
 
@@ -64,18 +92,20 @@ SQLite（`rusqlite` 的 `bundled`），不需要系统装库。存储主密钥�
 }
 ```
 
-`default` 那一档是**最小的**：握手、看钟、按声明出网、写入凭证（只进不
-出）、加密落盘、读授权根里的文件。
+`default` 那一档是**最小的**：握手、看钟、按声明出网、凭据管理（只进不出及安全元数据枚举）、加密落盘、私有物理日志、工作区监听、原生资源吸入（`resource.intake`）以及读授权根里的文件。
 
-**要改文件或跑命令，显式再加一档：**
+**要改文件、跑命令或独立操作跨进程租约，显式再加对应档：**
 
 ```json
 "permissions": [
   "prologue-host-tauri:default",
   "prologue-host-tauri:workspace-write",
-  "prologue-host-tauri:workspace-command"
+  "prologue-host-tauri:workspace-command",
+  "prologue-host-tauri:leases"
 ]
 ```
+
+（`workspace-write` 已包含写路径所需的租约获取/等待/释放；仅独立管理租约元数据时另加 `leases` 档。）
 
 分档不是为了好看：改文件和跑命令的后果和读文件不一样，不该跟着「装上这个
 插件」一起获得。**你放行了什么，用户就可能遇到什么。**
@@ -112,17 +142,19 @@ const runtime = await createRuntime({
 **App 身份只由握手派生。** 你传的 `app` 是身份声明，隔离是 Host 那边做的
 ——不是你自己说「我是谁」就算。
 
-### 三个入口
+### 五个公开入口
 
 | 入口 | 给谁 | 带 Node 内建模块吗 |
 |---|---|---|
-| `@prologue/sdk` | 所有人。核心 + 契约，**不含任何 Host 实现** | 不带 |
-| `@prologue/sdk/tauri` | 桌面 WebView | 不带 |
-| `@prologue/sdk/node` | Node 侧（脚本、CI、服务端） | 带，**它就是给 Node 的** |
+| `@prologue/sdk` | 所有人。稳定核心 + 契约，**不含任何 Host 实现** | 不带 |
+| `@prologue/sdk/tauri` | 桌面 WebView（`createTauriHost` 与 Host 合同类型） | 不带 |
+| `@prologue/sdk/node` | Node 侧（脚本、CI、headless 服务：`createNodeHost`、`createNodeMcpAuthPort`、`DEVELOPMENT_PACKAGE_HOSTS`） | 带，**它就是给 Node 的** |
+| `@prologue/sdk/testing` | 测试替身（`createMemoryHost` 等，不具备原生安全） | 不带 |
+| `@prologue/sdk/experimental` | 试验性积木，无稳定性承诺 | 不带 |
 
 拆开的理由很实际：Host 实现不该让每个消费者都替所有 Host 付代价。把
 Node Host 放在根入口里，任何浏览器侧打包都会冒出一串「`node:fs` 已被
-externalize」的警告，让人以为哪里配错了——而它其实只是死重量。
+externalize」的警告，让人以为哪里配错了——而它其实只是死重量（`scripts/clean-consumer.mjs` 与 `live-tree.test.ts` 机械保证根入口、`./experimental` 与 `./tauri` 传递闭包零 `node:` 引用）。
 
 ## 四、几件容易做错的事
 
@@ -134,10 +166,11 @@ externalize」的警告，让人以为哪里配错了——而它其实只是死
 **授权根。** 每一次 `workspace.authorize()` 各自成立，**额外目录不会并进
 原来那个根**。用户选了两个文件夹就是两个根，档位各自绑在自己那份根上。
 
-**能力四态。** `runtime.capabilities` 里 `present` 才算有。`absent`、
-`unavailable`、`undetermined` 一律按缺处理——桌面 Host 现在诚实地把
-`sandbox` 报成 `absent`（我们没有 OS 级隔离），把 `resource.intake` 报成
-`absent`（桌面原生吸入还没做）。**按缺处理，不要按有写代码。**
+**能力四态与 OS 命令隔离。** `runtime.capabilities` 里只有 `present` 算有，`absent` / `unavailable` / `undetermined` 一律按缺处理：
+- `resource.intake`：桌面 Host 已实现并报 `present`（随 `default` 权限档开放）。
+- `sandbox`：启动时按当前平台真探——macOS（Seatbelt）与 Linux（`/usr/bin/bwrap` + seccomp BPF，x86_64/aarch64）可用时报 `present`；Windows 或缺少 `bwrap`/受限环境报 `absent`。报 `absent` 时未授权的裸命令会在进程创建前直接报 `HOST_CAPABILITY_MISSING`；App 必须向用户提示风险并在取得明确知情同意后调用原生 `set_sandbox_unavailable_consent(app, true)` 才能运行无沙箱命令（且该选择永不满足 `require: ["sandbox"]`）。
+- `workspace.write` / `workspace.command`：严格按 `capabilities/` 授予档位诚实上报。
+- `manifest.enterpriseNetwork`：按 `network.proxy` / `extraCaFile` 及系统环境诚实上报，不硬编码直连。
 
 **审批。** 需要人点的东西以「待处理实体」出现在 `runtime.effects.pendings`
 上。四种形态（文本 / 单选 / 确认 / 副作用批准），四种答法（允许 / 调整 /

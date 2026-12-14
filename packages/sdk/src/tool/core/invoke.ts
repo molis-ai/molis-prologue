@@ -4,6 +4,7 @@ import {
   createPrologueError,
   errorFromUnknown,
   isPrologueError,
+  redactPublicText,
   sniffMediaType,
   stableStringify,
   type ClockReading,
@@ -838,7 +839,8 @@ export function createToolInvoker(input: {
         if (hooked.outcome === "later") throw createPrologueError("HOOK_DEFERRED", `A hook deferred "${registration.name}"; nothing was run.`);
         if (hooked.outcome !== "allow") {
           const note = hooked.notes.find(note => note.kind === "deny" || note.kind === "failed" || note.kind === "ask");
-          throw createPrologueError("EFFECT_NOT_AUTHORIZED", `Hook blocked "${registration.name}": ${note?.why ?? "This call requires authorization unavailable on the read-only path"}. Nothing was run.`);
+          const why = note?.why === undefined ? "This call requires authorization unavailable on the read-only path" : redactPublicText(note.why);
+          throw createPrologueError("EFFECT_NOT_AUTHORIZED", `Hook blocked "${registration.name}": ${why}. Nothing was run.`);
         }
         if (hooked.rewritten !== undefined) {
           args = checkArgs(registration, hooked.rewritten as Readonly<Record<string, unknown>>, isSystem);
@@ -1025,11 +1027,10 @@ export function createToolInvoker(input: {
          */
         const note = hooked.notes.find((one) => one.kind === "deny" || one.kind === "failed");
         const blocker = note === undefined || note.id === "policy" ? "Policy" : `Hook "${note.id}"`;
+        const why = note?.why !== undefined ? redactPublicText(note.why) : (floor.why ?? `the decision was "${floor.reason}"`);
         throw createPrologueError(
           "EFFECT_NOT_AUTHORIZED",
-          `${blocker} blocked "${registration.name}": ` +
-            (note?.why ?? floor.why ?? `the decision was "${floor.reason}"`) +
-            ". Nothing was executed.",
+          `${blocker} blocked "${registration.name}": ${why}. Nothing was executed.`,
         );
       }
       if (hooked.outcome === "later") {
@@ -1180,7 +1181,6 @@ export function createToolInvoker(input: {
           } finally {
             deadline.clear();
           }
-          writeTracker.dispose();
           assertOpen();
         } else {
           assertCanStart();

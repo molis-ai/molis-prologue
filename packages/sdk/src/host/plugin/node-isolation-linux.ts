@@ -24,6 +24,10 @@ export function linuxAvailable(): boolean {
 
 const denied = () => createPrologueError("COMMAND_DENIED", "The requested command scope is unavailable.");
 const within = (path: string, base: string): boolean => path === base || path.startsWith(base + "/");
+const hasPathSegment = (path: string, segment: string): boolean => {
+  const needle = segment.toLowerCase();
+  return path.split("/").some((part) => part.toLowerCase() === needle);
+};
 
 interface Mount {
   readonly path: string;
@@ -80,7 +84,7 @@ export async function linuxLaunch(
   try {
     for (const grant of grants?.paths ?? []) {
       const path = realpathSync(grant.path);
-      if (within(path, store) || hitsHardSensitive(path)) throw denied();
+      if (within(path, store) || hitsHardSensitive(path) || hasPathSegment(path, ".git") || (grant.access === "write" && hasPathSegment(path, "node_modules"))) throw denied();
       mounts.push({path,write: grant.access === "write"});
     }
     if (repo?.source && repo.source !== repo.metadata) {

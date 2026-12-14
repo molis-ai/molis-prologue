@@ -448,6 +448,10 @@ export function attachCommandMutations(
         const effect = await authorizeCommand(plan, now, "foreground", gate);
         authorized = effect.state === "authorized";
         if (authorized) report("authorized");
+        if (stoppedBeforeDispatch(plan.commandId)) {
+          if (effect.state === "awaiting-approval" || effect.state === "authorized") await input.effects.cancel(effect.ref);
+          throw notDispatchedError();
+        }
         let receipt: CommandReceipt | undefined;
         await input.effects.dispatch(effect.ref, {
           recheck: () => input.limits.mayRunCommands,

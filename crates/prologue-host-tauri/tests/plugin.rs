@@ -1328,7 +1328,37 @@ fn same_root_git_source_remains_read_only_except_for_staging() {
     )
     .unwrap();
     let root = invoke(&window, "workspace_authorize", json!({"path":dir})).unwrap();
-    let git = |argv: serde_json::Value| {
+    let safe_prefix: &[&str] = &[
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "core.symlinks=false",
+        "-c",
+        "submodule.recurse=false",
+        "-c",
+        "filter.lfs.smudge=",
+        "-c",
+        "filter.lfs.process=",
+        "-c",
+        "filter.lfs.required=false",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.https.allow=always",
+        "-c",
+        "protocol.ssh.allow=always",
+        "-c",
+        "protocol.file.allow=user",
+        "-c",
+        "credential.helper=",
+        "-c",
+        "core.sshCommand=ssh",
+        "-c",
+        "http.followRedirects=false",
+    ];
+    let git_raw = |argv: Vec<String>| {
         invoke(
             &window,
             "workspace_run_command",
@@ -1338,15 +1368,25 @@ fn same_root_git_source_remains_read_only_except_for_staging() {
             }),
         )
     };
-    let init = git(json!(["init", "--quiet"]));
+    let git = |tail: &[&str]| {
+        let mut argv: Vec<String> = safe_prefix.iter().map(|s| (*s).to_string()).collect();
+        argv.extend(tail.iter().map(|s| (*s).to_string()));
+        git_raw(argv)
+    };
+    let init = git(&["init", "--quiet"]);
     if matches!(&init,Err(err) if err["code"]=="HOST_CAPABILITY_MISSING") {
         assert!(std::env::var_os("PROLOGUE_REQUIRE_LINUX_SANDBOX").is_none());
     } else {
+        assert_eq!(
+            git_raw(vec!["init".into(), "--quiet".into()]).unwrap_err()["code"],
+            "COMMAND_DENIED"
+        );
         assert_eq!(init.unwrap()["exitCode"], 0);
         assert!(stage.join(".git/HEAD").is_file());
-        assert_eq!(git(json!(["ls-remote", "--", dir])).unwrap()["exitCode"], 0);
+        let dir_str = dir.to_string_lossy().into_owned();
+        assert_eq!(git(&["ls-remote", "--", &dir_str]).unwrap()["exitCode"], 0);
         assert_ne!(
-            git(json!(["init", "--quiet", "--", "../other"])).unwrap()["exitCode"],
+            git(&["init", "--quiet", "--", "../other"]).unwrap()["exitCode"],
             0
         );
         assert!(!dir.join("other").exists());

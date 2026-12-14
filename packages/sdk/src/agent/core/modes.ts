@@ -109,12 +109,13 @@ export function resolveModeLimits(input: {
   }
 
   const sandbox = input.posture.sandbox;
+  const writable = sandbox === "workspace-write" || sandbox === "danger-full-access";
   return Object.freeze({
     mode: "build",
     mayLeavePlan: false,
     diagnosticCommands: undefined,
-    mayMutateFiles: sandbox !== "read-only" && input.assembled.workspace,
-    mayRunCommands: sandbox !== "read-only" && input.assembled.workspace,
+    mayMutateFiles: writable && input.assembled.workspace,
+    mayRunCommands: writable && input.assembled.workspace,
     mayToolEgress: input.posture.network,
     sandbox,
   });

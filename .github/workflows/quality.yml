@@ -26,8 +26,11 @@ jobs:
               - 'crates/**'
               - 'rust-toolchain.toml'
               - 'scripts/quality.mjs'
+              - 'scripts/linux-seccomp.c'
               - '.github/workflows/quality.yml'
               - 'packages/sdk/src/host/plugin/tauri*.ts'
+              - 'packages/sdk/src/host/plugin/seatbelt.json'
+              - 'packages/sdk/src/host/plugin/linux-isolation.json'
               - 'packages/sdk/src/host/core/**'
 
   # Always runs. One process for ts + consumer + docs so the SDK is built once.

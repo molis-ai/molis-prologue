@@ -118,9 +118,10 @@ pub(super) fn launch(scope: &Scope<'_>, endpoint: Option<&Endpoint>) -> Result<C
             return Err(denied());
         }
         for grant in &named.paths {
+            let write = grant.access == GrantAccess::Write;
             mounts.push((
-                permitted_path(Path::new(&grant.path), scope.store)?,
-                grant.access == GrantAccess::Write,
+                permitted_grant_path(Path::new(&grant.path), scope.store, write)?,
+                write,
             ));
         }
     }

@@ -100,6 +100,9 @@ export function transferSessionState(
       const sessionSuccessor = mintRef("session", deps.newId());
       const next = sessionSuccessor.id;
       const objective = source.objective;
+      const carriedObjective = objective && (objective.state === "open" || objective.state === "stalled")
+        ? (({ changedAt: _predecessorVersion, ...rest }) => rest)(objective)
+        : undefined;
       // Move only accepted, unread input. The original envelope and acknowledgment remain with their recipient.
       const injected = source.injected?.filter(one => deps.canCarryInjection?.(next, one.envelope) !== false);
       const successor: Persisted = {
@@ -107,7 +110,7 @@ export function transferSessionState(
         ...(injected?.length && { injected, injectionReceipts: injected.map(one => ({ envelope: one.envelope, beforeRun: 1 })) }),
         ...(source.pack && { pack: source.pack }),
         ...(source.meta?.privacy !== undefined && { meta: { privacy: source.meta.privacy } }),
-        ...((objective?.state === "open" || objective?.state === "stalled") && { objective }),
+        ...(carriedObjective && { objective: carriedObjective }),
       };
       const writes: StorageCommitInput[] = [
         { kind: SESSION_KIND, id, expectedVersion: record.version, secureBody: secureBodyFor(id),

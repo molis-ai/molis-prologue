@@ -159,7 +159,8 @@ async function askChecker(
     giveUp(`the checker did not answer within ${check.answerWithinMs} ms`),
   );
   try {
-    const answering = check.resolveCheck(Object.freeze({ ...context, signal: asking.signal }));
+    const answering = Promise.resolve().then(() => check.resolveCheck(Object.freeze({ ...context, signal: asking.signal })));
+    void answering.catch(() => undefined);
     const answer = await Promise.race([answering, givenUp]);
     return why === undefined ? readCheckAnswer(answer, check) : { unchecked: why };
   } catch (error) {
@@ -231,6 +232,7 @@ export async function checkAfterWrite(
       signal?.removeEventListener("abort", stop);
     }
   } catch (error) {
+    if (isPrologueError(error) && error.code === "EFFECT_RECONCILE_REQUIRED") throw error;
     return notChecked(isPrologueError(error) ? `${error.code}: ${error.safeMessage}` : "the command failed");
   }
   // 回执挂在写入那次调用上。**一次写入只有这一张**：每次写入只走到这里一次。

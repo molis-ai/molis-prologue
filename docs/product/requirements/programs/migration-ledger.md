@@ -23,11 +23,11 @@ Nexus 作为产品已经退役，但退役的是**界面和产品主人**，不�
 | 会话 | 留下 | `packages/sdk/src/session/core/index.ts` | 跨进程还在、可导出可检索，形状没变。 |
 | 任务图 | 留下 | `packages/sdk/src/orchestration/core/taskboard.ts` | 整张成功或整张为零；失败策略进图时冻住。 |
 | 角色 | 留下 | `packages/sdk/src/character/core/index.ts` | 实体仍是 Character；场景包的舰队只是给它分槽。 |
-| 计划 | 留下 | `packages/sdk/src/orchestration/core/planner.ts` | 计划器**只出提案**，碰不到图、Run 和 Agent。 |
+| 计划 | 删除 | — | **零消费方且已被替代。** 独立 `TargetPlanner`/`TaskPlanner`（原 `orchestration/core/planner.ts`）已于 2026-12-01 删除且明确不再恢复；执行步骤规划走[任务图](../engines/orchestration/taskboard.md)（`board-plan`/`board-revise`），业务目标树归消费 App。 |
 | 干预 | 留下 | `packages/sdk/src/orchestration/core/subagent.ts` | 等、掐、转向都在；派出去之后仍说得上话。 |
 | 上下文 | 留下 | `packages/sdk/src/context/core/index.ts` | 出处和信任级是这一层的，不由调用方自己填。 |
 | 结果 | 留下 | `packages/sdk/src/resource/core/index.ts` | 大正文只给引用；血缘和保留窗口跟着落盘。 |
-| 收获 | 重塑 | `packages/sdk/src/memory/core/memory.ts` | 旧版「收获」把「记下来」和「算完成」混在一起。现在分开：记忆归记忆，「算不算做到」归 Goal 验收——`accept` 只收「验收怎么说」，不收「图跑完了没有」。 |
+| 收获 | 重塑 | `packages/sdk/src/memory/core/memory.ts` | 旧版「收获」把「记下来」和「算完成」混在一起。现在分开：记忆归记忆，「算不算做到」归消费 App 验收与单会话[目标](../kernel/session/objective.md)（`SessionObjective`）；固定 Goal 注册表已退役。 |
 | 等人 | 留下 | `packages/sdk/src/effect-policy/core/pending.ts` | 落盘的等待账；重启之后「有一笔写在等你点」还在。 |
 | 回调用 | 留下 | `packages/sdk/src/hooks/core/bus.ts` | 钩子只能**加严**：它返回允许只是一条 `runtime` 来源的 allow，落在最后一档。 |
 | 隐私 | 留下 | `packages/sdk/src/host/core/contract.ts` | 密钥只进不出这条硬边界在握手合同里；没有「读回明文」的口。 |

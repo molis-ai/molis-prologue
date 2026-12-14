@@ -242,6 +242,9 @@ export function createTauriHost(): PrologueHost {
       return readEntries(raw);
     },
     async startBackgroundCommand(request) {
+      if (request.checkout !== undefined) {
+        throw createPrologueError("COMMAND_DENIED", "Checkout scopes are only available to foreground commands.");
+      }
       const raw = await call("workspace_start_background", {
         rootRef: request.rootRef,
         executable: request.executable,
@@ -254,7 +257,6 @@ export function createTauriHost(): PrologueHost {
         commandId: request.commandId ?? null,
         grants: request.grants === undefined ? null : normalizeSandboxGrants(request.grants),
         escalate: request.escalate === true,
-        checkout: request.checkout ?? null,
       });
       if (typeof raw !== "object" || raw === null || typeof (raw as { commandId?: unknown }).commandId !== "string") {
         throw createPrologueError("HOST_RESPONSE_INVALID", "Background handle was invalid.");
@@ -426,6 +428,9 @@ export function createTauriHost(): PrologueHost {
       };
     },
     async openInteractive(request) {
+      if (request.checkout !== undefined) {
+        throw createPrologueError("COMMAND_DENIED", "Checkout scopes are only available to foreground commands.");
+      }
       const raw = await call("workspace_open_interactive", {
         temporaryDirectory: request.rootRef === null,
         rootRef: request.rootRef,
@@ -437,7 +442,6 @@ export function createTauriHost(): PrologueHost {
         commandId: request.commandId ?? null,
         grants: request.grants === undefined ? null : normalizeSandboxGrants(request.grants),
         escalate: request.escalate === true,
-        checkout: request.checkout ?? null,
       });
       if (typeof raw !== "object" || raw === null || typeof (raw as { sessionId?: unknown }).sessionId !== "string") {
         throw createPrologueError("HOST_RESPONSE_INVALID", "Interactive handle was invalid.");

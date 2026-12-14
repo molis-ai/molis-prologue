@@ -142,11 +142,14 @@ fn bypasses(host: &str, entry: &str) -> bool {
     } else {
         name
     };
-    name == "*"
-        || host == name
-        || host
-            .strip_suffix(name.trim_start_matches('.'))
-            .is_some_and(|s| s.ends_with('.'))
+    if name == "*" {
+        return true;
+    }
+    let suffix = name.trim_start_matches('.');
+    if suffix.is_empty() {
+        return false;
+    }
+    host == name || host.strip_suffix(suffix).is_some_and(|s| s.ends_with('.'))
 }
 
 pub struct Outbound {
@@ -191,6 +194,8 @@ impl Outbound {
             let excluded = read(&["no_proxy", "NO_PROXY"])
                 .unwrap_or_default()
                 .split(',')
+                .map(str::trim)
+                .filter(|entry| !entry.is_empty())
                 .map(str::to_owned)
                 .collect();
             (http, https, excluded, source)
@@ -395,6 +400,41 @@ mod tests {
                 ..Default::default()
             })
             .is_err()
+        );
+    }
+
+    #[test]
+    fn empty_or_unset_no_proxy_never_bypasses_trailing_dot_fqdns() {
+        let settings = HostNetworkConfig::default();
+        let unset = Outbound::from_env(&settings, |key| match key {
+            "HTTPS_PROXY" => Some("127.0.0.1:4444".into()),
+            _ => None,
+        })
+        .unwrap();
+        let trailing_comma = Outbound::from_env(&settings, |key| match key {
+            "HTTPS_PROXY" => Some("127.0.0.1:4444".into()),
+            "NO_PROXY" => Some("internal.example, , .,".into()),
+            _ => None,
+        })
+        .unwrap();
+        let pinned = "198.18.0.11:443".parse().unwrap();
+        let fqdn = Url::parse("https://api.example.com.").unwrap();
+        assert_eq!(
+            unset.route(&fqdn, pinned, false).map(|p| p.port),
+            Some(4444)
+        );
+        assert_eq!(
+            trailing_comma.route(&fqdn, pinned, false).map(|p| p.port),
+            Some(4444)
+        );
+        assert!(
+            trailing_comma
+                .route(
+                    &Url::parse("https://internal.example").unwrap(),
+                    pinned,
+                    false
+                )
+                .is_none()
         );
     }
 }

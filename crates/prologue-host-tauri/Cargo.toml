@@ -40,7 +40,7 @@ uuid = { version = "1.18.1", features = ["v4"] }
 zeroize = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 [features]
 # 只给本 crate 的集成测试：`testing` 模块（测试钥匙串服务名下的装配与窄入口）。

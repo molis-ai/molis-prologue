@@ -328,6 +328,7 @@ type AgentStartScope = Pick<
     | "lineageOf"
     | "continuations"
     | "characters"
+    | "runTeardowns"
     | "artifacts"
     | "selectSources"
     | "sources"

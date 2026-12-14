@@ -162,11 +162,12 @@ pub(crate) struct Endpoint {
 impl Endpoint {
     pub fn activate(&mut self) -> Result<(), HostError> {
         let current = self.scope.network.current(&self.scope.root)?;
+        let matches = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
         if !self
             .scope
             .initial
             .iter()
-            .any(|entry| current.contains(entry))
+            .any(|entry| current.iter().any(|now| matches(entry, now)))
         {
             return Err(denied());
         }
@@ -265,4 +266,27 @@ async fn connect<T: AsyncRead + Unpin>(
         .map_err(|_| denied())?;
     check()?;
     Ok(remote)
+}
+
+#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn endpoint_activate_matches_hosts_case_insensitively_and_trimmed() {
+        let outbound = Arc::new(Outbound::new(&HostNetworkConfig::default()).unwrap());
+        let network = CommandNetwork::new(
+            &HostNetworkConfig {
+                command_hosts: vec!["GitHub.com".into()],
+                ..Default::default()
+            },
+            outbound,
+        );
+        let root = PathBuf::from("/tmp/prologue-net-case");
+        let mut endpoint = network.open(&root).unwrap();
+        network
+            .replace(root.clone(), vec![" github.com ".into()])
+            .unwrap();
+        assert!(endpoint.activate().is_ok());
+    }
 }

@@ -208,12 +208,18 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     // copy of a schema nor authority to send it after the tool has been withdrawn.
     const observation = toolReferences ? DISCOVERY_OBSERVATION : material ?? text;
     const receipts: (() => void)[] = [];
+    let pushed: (typeof history)[number] | undefined;
+    const stillPending = (): boolean =>
+      pushed !== undefined && pushed[dispatchReceipt]?.acknowledge !== undefined && history.includes(pushed);
     const reminded = needsReconcile() || runCancelled() ? observation :
-      scope.remind(observation, call.name !== "find-skills", acknowledge => receipts.push(acknowledge));
+      scope.remind(observation, call.name !== "find-skills", acknowledge => {
+        receipts.push(acknowledge);
+        return stillPending;
+      });
     // **下一轮的模型前缀里只留有界的那一截。** 整份在资源里，事件账
     // 指得过去；把它整份灌回去，两三次工具调用就能把窗口吃光。
     if (offloaded && (again || skillAccess)) dependencies = [...dependencies, offloaded.id];
-    history.push({ ...toolResultRecord({
+    pushed = { ...toolResultRecord({
       callId: call.id,
       name: call.name,
       text: reminded,
@@ -227,7 +233,8 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       ...(skillAccess && { skillAccess }),
       ...(receipts.length && { [dispatchReceipt]: { acknowledge() { for (const accept of receipts) accept(); } } }),
       ...(reminded !== observation && { reminderStart: observation.length }),
-      ...(dependencies.length && { observationIds: dependencies }) });
+      ...(dependencies.length && { observationIds: dependencies }) };
+    history.push(pushed);
     // Independent from preview limits. Prefer the entire method. Only fall back to
     // a live paged reference when the actual model window can't fit that method.
     if (material && offloaded && history.at(-1)?.resourceRef && scope.visibleTokens() > scope.windowTokens) {

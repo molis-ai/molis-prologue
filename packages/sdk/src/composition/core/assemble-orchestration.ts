@@ -57,6 +57,7 @@ export function assembleSubagents(
     | "recordAudit"
     | "store"
     | "dispatchHold"
+    | "ownerDeliveryEffects"
     | "runtimeConfig"
   >,
 ): Pick<
@@ -147,7 +148,8 @@ export function assembleSubagents(
     const session = effect.proposal.origin?.session;
     const subject = effect.proposal.subject;
     return effectTreePause.pausedNotice(session,
-      { name: subject.what === "tool" ? subject.name : subject.what, kind: effect.proposal.kind }, effect.proposal.origin?.run);
+      { name: subject.what === "tool" ? subject.name : subject.what, kind: effect.proposal.kind,
+        system: scope.ownerDeliveryEffects.has(effect.ref.id) }, effect.proposal.origin?.run);
   };
   const originalReconcile = effects.reconcile.bind(effects);
   const originalDispatch = effects.dispatch.bind(effects);
@@ -473,7 +475,17 @@ export function assembleDeliveryAndWaits(
     detached: () => receipt.manifest.detached,
     runner: async (task) => {
       const { wait, generation } = task.work.payload as { wait?: unknown; generation?: unknown };
-      if (typeof wait === "string" && typeof generation === "number") await waits.runCheck({ wait, generation, dueAtMs: task.dueAtMs });
+      if (typeof wait !== "string" || typeof generation !== "number") return;
+      try {
+        await waits.runCheck({ wait, generation, dueAtMs: task.dueAtMs });
+      } catch (error) {
+        const code = isPrologueError(error) ? error.code : undefined;
+        if (code === "CANCELLED" || code === "RUNTIME_NOT_READY" || code === "SESSION_NOT_ACTIVE" ||
+            code === "TASKBOARD_NOT_FOUND" || code === "TASKBOARD_CONFLICT") {
+          return { outcome: "skip" };
+        }
+        return { outcome: "retry" };
+      }
     },
     arm: armBoundedTimeout,
     store: queueStorage(createRegistryStore<StoredTask>({ store, kind: "wait-checks" })),
@@ -504,7 +516,7 @@ export function assembleDeliveryAndWaits(
     ...(input.conditionCheckers === undefined ? {} : { checkers: checkedAgainstParams(input.conditionCheckers) }),
     checkLane: {
       enqueue: async ({ key, session, dueAtMs, wait, generation }) => {
-        await checkLane.enqueue({ key, sessionRef: session, work: { kind: WAIT_CHECK_KIND, payload: { wait, generation } }, dueAtMs, maxAttempts: 1 });
+        await checkLane.enqueue({ key, sessionRef: session, work: { kind: WAIT_CHECK_KIND, payload: { wait, generation } }, dueAtMs, maxAttempts: Number.MAX_SAFE_INTEGER });
       },
     },
     newId: domainId,

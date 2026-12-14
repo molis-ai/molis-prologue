@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, realpathSync, statSync } from "node:fs";
+import { accessSync, constants, lstatSync, realpathSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { createPrologueError, hitsHardSensitive } from "../../kernel/core/index.js";
@@ -39,6 +39,42 @@ export interface RepositoryAccess {
   readonly source?: string;
 }
 
+function hasPathSegment(path: string, segment: string): boolean {
+  const needle = segment.toLowerCase();
+  return path.split(/[\\/]/).some((part) => part.toLowerCase() === needle);
+}
+
+function resolveCheckoutDirectory(root: string, rawDirectory: string): string {
+  const directory = normalizeRelativePath(rawDirectory);
+  if (directory === "." || hitsHardSensitive(directory) || hasPathSegment(directory, ".git")) {
+    throw createPrologueError("COMMAND_DENIED", "A checkout needs its own directory.");
+  }
+  let current = root;
+  for (const segment of directory.split("/")) {
+    const next = join(current, segment);
+    const stat = lstatSync(next, { throwIfNoEntry: false });
+    if (stat?.isSymbolicLink()) {
+      throw createPrologueError("COMMAND_DENIED", "A checkout needs its own directory.");
+    }
+    if (stat !== undefined) {
+      let resolved: string;
+      try { resolved = realpathSync(next); }
+      catch { throw createPrologueError("COMMAND_DENIED", "A checkout needs its own directory."); }
+      if (resolved !== root && !resolved.startsWith(root + "/")) {
+        throw createPrologueError("COMMAND_DENIED", "A checkout needs its own directory.");
+      }
+      if (hitsHardSensitive(resolved) || hasPathSegment(resolved, ".git")) {
+        throw createPrologueError("COMMAND_DENIED", "A checkout needs its own directory.");
+      }
+      current = resolved;
+    } else {
+      current = next;
+    }
+  }
+  if (current === root) throw createPrologueError("COMMAND_DENIED", "A checkout needs its own directory.");
+  return current;
+}
+
 function repositoryAccess(root: string, store: string, request: Omit<CommandRequest, "rootRef">): RepositoryAccess | undefined {
   if (request.executable !== "git") return undefined;
   const scope = request.checkout;
@@ -49,15 +85,17 @@ function repositoryAccess(root: string, store: string, request: Omit<CommandRequ
     return commands.includes(argv[0] ?? "")
       ? { metadata: join(root, ".git"), diagnosticArgv: argv } : undefined;
   }
-  const directory = normalizeRelativePath(scope.directory);
-  if (directory === ".") throw createPrologueError("COMMAND_DENIED", "A checkout needs its own directory.");
-  const metadata = join(root, directory, ".git");
+  if (!gitDiagnostic.checkoutPrefix.every((value, i) => request.argv[i] === value)) {
+    throw createPrologueError("COMMAND_DENIED", "Checkout commands must include the required safe Git flags.");
+  }
+  const dir = resolveCheckoutDirectory(root, scope.directory);
+  const metadata = join(dir, ".git");
   if (scope.localSource === undefined) return { metadata, source: metadata };
   try {
     const path = scope.localSource;
-    const absolute = path.startsWith("file:") ? fileURLToPath(path) : resolve(root, directory, path);
+    const absolute = path.startsWith("file:") ? fileURLToPath(path) : resolve(dir, path);
     const source = realpathSync(absolute);
-    if (hitsHardSensitive(source) || source === "/" || source === store || source.startsWith(store + "/") || !statSync(source).isDirectory()) throw new Error();
+    if (hitsHardSensitive(source) || hasPathSegment(source, ".git") || source === "/" || source === store || source.startsWith(store + "/") || !statSync(source).isDirectory()) throw new Error();
     return { metadata, source };
   } catch {
     throw createPrologueError("COMMAND_DENIED", "The selected repository is not available.");
@@ -81,7 +119,7 @@ function seatbelt(root: string, store: string, command: Launch, target: string, 
     let path: string;
     try { path = realpathSync(item.path); }
     catch { throw createPrologueError("COMMAND_DENIED", "The requested path grant is unavailable."); }
-    if (hitsHardSensitive(path) || path === store || path.startsWith(store + "/")) {
+    if (hitsHardSensitive(path) || hasPathSegment(path, ".git") || (item.access === "write" && hasPathSegment(path, "node_modules")) || path === store || path.startsWith(store + "/")) {
       throw createPrologueError("COMMAND_DENIED", "The requested path is protected.");
     }
     const name = `EXTRA_${index}`;
@@ -133,8 +171,13 @@ export class CommandIsolation {
     if (request.escalate === true && !this.commandEscalation) {
       throw createPrologueError("HOST_CAPABILITY_MISSING", "The Host has not enabled commands outside this workspace.");
     }
-    if (grants?.network && (!this.network || this.capability !== "present")) {
-      throw createPrologueError("COMMAND_DENIED", "No outbound command network is configured.");
+    if (grants?.network) {
+      if (this.capability !== "present") {
+        throw createPrologueError("HOST_CAPABILITY_MISSING", "Network grants require command isolation.");
+      }
+      if (!this.network) {
+        throw createPrologueError("COMMAND_DENIED", "No outbound command network is configured.");
+      }
     }
     if (this.capability === "absent") {
       if (process.platform === "win32" && this.consent === "user-approved") {

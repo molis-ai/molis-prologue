@@ -212,6 +212,8 @@ export function assembleStorage(
   | "documentParsers"
   | "policySnapshots"
   | "dispatchHold"
+  | "ownerDeliveryEffects"
+  | "runTeardowns"
   | "effectScopes"
   | "effects"
   | "runPermissions"
@@ -256,6 +258,8 @@ export function assembleStorage(
   const effectScopes = new WeakMap<object, import("../../effect-policy/core/index.js").EffectScopeAuthority>();
   const runPermissions = createRunPermissions(input.permissions, ledgerFailures, live, store);
   const dispatchHold: RuntimeScope["dispatchHold"] = { current: undefined };
+  const ownerDeliveryEffects = new Set<string>();
+  const runTeardowns = new Set<Promise<void>>();
   const effects = createEffectChain({
     store: policyStore,
     scopeAuthority: effectScopes,
@@ -312,6 +316,8 @@ export function assembleStorage(
     documentParsers,
     policySnapshots,
     dispatchHold,
+    ownerDeliveryEffects,
+    runTeardowns,
     effectScopes,
     effects,
     runPermissions,

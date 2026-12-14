@@ -422,6 +422,9 @@ export class NodeProcesses {
       ...(request.checkout && { checkout: { ...request.checkout } }),
       ...(request.grants && { grants: normalizeSandboxGrants(request.grants) }),
     };
+    if (request.checkout !== undefined && kind !== "run") {
+      throw createPrologueError("COMMAND_DENIED", "Checkout scopes are only available to foreground commands.");
+    }
     if (request.rootRef === null && (kind !== "interactive" || request.cwd !== "." || request.grants ||
         request.checkout || request.escalate || /[\\/]/.test(request.executable) || commandProgram(request.executable).rootBound)) {
       throw createPrologueError("COMMAND_DENIED", "This command needs a workspace.");

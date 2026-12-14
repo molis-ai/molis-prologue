@@ -225,6 +225,8 @@ export interface RuntimeScope {
   readonly policySnapshots: RuntimePolicySnapshots;
   /** 效果链派出前最后一道「现在不许派」：会话树停写在 `assembleSubagents` 里接上。 */
   readonly dispatchHold: { current: ((effect: Effect) => string | undefined) | undefined };
+  readonly ownerDeliveryEffects: Set<string>;
+  readonly runTeardowns: Set<Promise<void>>;
   readonly effectScopes: WeakMap<object, EffectScopeAuthority>;
   readonly effects: EffectChain;
   /** App 权限口的接线：每一跑的身份登记。没挂口就没有。 */

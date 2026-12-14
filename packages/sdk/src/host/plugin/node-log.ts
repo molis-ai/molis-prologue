@@ -33,7 +33,7 @@ async function writeBatch(path: string, joined: Buffer): Promise<number> {
   let lock: DatabaseSync | undefined;
   try {
     if (previous) await previous;
-    lock = new DatabaseSync(path + ".mutex.sqlite", { allowExtension: false });
+    lock = new DatabaseSync(path + ".mutex.sqlite", { allowExtension: false, timeout: 5_000 });
     lock.exec("BEGIN IMMEDIATE");
     const handle = await open(path, "a+");
     try {
@@ -155,7 +155,10 @@ export async function openNodeLog(input: {
           `Offset ${at} is outside this log, which is ${size} bytes.`,
         );
       }
-      const take = Math.max(0, Math.min(maxBytes, size - at));
+      if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
+        throw createPrologueError("STORAGE_KEY_INVALID", "Invalid log read window.");
+      }
+      const take = Math.min(maxBytes, size - at);
       const buffer = Buffer.alloc(take);
       if (take > 0) {
         const fd = openSync(path, "r");

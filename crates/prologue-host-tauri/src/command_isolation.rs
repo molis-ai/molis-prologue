@@ -154,6 +154,8 @@ mod platform {
     #[derive(serde::Deserialize)]
     struct GitDiagnostic {
         prefix: Vec<String>,
+        #[serde(rename = "checkoutPrefix")]
+        checkout_prefix: Vec<String>,
         commands: Vec<String>,
     }
     static GIT: LazyLock<GitDiagnostic> = LazyLock::new(|| {
@@ -170,6 +172,16 @@ mod platform {
         )
     }
 
+    fn has_segment(path: &Path, needle: &str) -> bool {
+        path.components().any(|component| {
+            matches!(
+                component,
+                std::path::Component::Normal(name)
+                    if name.to_string_lossy().eq_ignore_ascii_case(needle)
+            )
+        })
+    }
+
     fn permitted_path(path: &Path, store: &Path) -> Result<PathBuf, HostError> {
         let real = path.canonicalize().map_err(|_| denied())?;
         if real.starts_with(store)
@@ -181,6 +193,14 @@ mod platform {
                     .collect::<Vec<_>>(),
             )
         {
+            return Err(denied());
+        }
+        Ok(real)
+    }
+
+    fn permitted_grant_path(path: &Path, store: &Path, write: bool) -> Result<PathBuf, HostError> {
+        let real = permitted_path(path, store)?;
+        if has_segment(&real, ".git") || (write && has_segment(&real, "node_modules")) {
             return Err(denied());
         }
         Ok(real)
@@ -207,7 +227,28 @@ mod platform {
                     HostError::new("COMMAND_FAILED", "That executable could not be started.")
                 })?
         };
-        let file = permitted_path(&path, store)?;
+        let file = match path.canonicalize() {
+            Ok(real) => {
+                if real.starts_with(store)
+                    || workspace::hits_hard_sensitive(
+                        &real
+                            .to_str()
+                            .ok_or_else(denied)?
+                            .split('/')
+                            .collect::<Vec<_>>(),
+                    )
+                {
+                    return Err(denied());
+                }
+                real
+            }
+            Err(_) => {
+                return Err(HostError::new(
+                    "COMMAND_FAILED",
+                    "That executable could not be started.",
+                ));
+            }
+        };
         if never_run(
             file.file_name()
                 .and_then(OsStr::to_str)
@@ -256,7 +297,13 @@ mod platform {
         let source;
         let metadata;
         let (meta, origin) = if git && let Some(checkout) = &options.checkout {
-            if file.starts_with(root) {
+            if file.starts_with(root)
+                || !args
+                    .iter()
+                    .take(GIT.checkout_prefix.len())
+                    .copied()
+                    .eq(GIT.checkout_prefix.iter().map(OsStr::new))
+            {
                 return Err(denied());
             }
             let dir = workspace::resolve_inside_for_write(root, &checkout.directory)?;
@@ -276,7 +323,8 @@ mod platform {
                         dir.join(name)
                     };
                     let source = permitted_path(&path, &store)?;
-                    if !source.is_dir() || source.parent().is_none() {
+                    if !source.is_dir() || source.parent().is_none() || has_segment(&source, ".git")
+                    {
                         return Err(denied());
                     }
                     source
@@ -407,6 +455,156 @@ mod tests {
         assert_eq!(
             attempt(&host).unwrap_err().code(),
             "HOST_CAPABILITY_MISSING"
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn grants_reject_git_and_writable_node_modules_and_missing_absolute_exe_fails_as_command_failed()
+     {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("work");
+        let outside_git = temp.path().join("other/.git");
+        let outside_nm = temp.path().join("other/node_modules");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&outside_git).unwrap();
+        std::fs::create_dir_all(&outside_nm).unwrap();
+        let store = temp.path().join("store");
+        std::fs::create_dir_all(&store).unwrap();
+        let host = CommandIsolation::new(store, false);
+        if !host.ready {
+            return;
+        }
+        let options = SpawnOptions {
+            root: Some(root.canonicalize().unwrap()),
+            ..Default::default()
+        };
+
+        let missing_abs = Command::new(temp.path().join("does-not-exist-bin"));
+        assert_eq!(
+            host.prepare(missing_abs, &options, None, None)
+                .unwrap_err()
+                .code(),
+            "COMMAND_FAILED"
+        );
+
+        let git_grant = CommandGrants {
+            paths: vec![crate::processes::PathGrant {
+                path: outside_git.to_string_lossy().into_owned(),
+                access: crate::processes::GrantAccess::Read,
+            }],
+            network: false,
+        };
+        let mut cmd = Command::new("/usr/bin/true");
+        cmd.env_clear();
+        assert_eq!(
+            host.prepare(cmd, &options, Some(&git_grant), None)
+                .unwrap_err()
+                .code(),
+            "COMMAND_DENIED"
+        );
+
+        let nm_write_grant = CommandGrants {
+            paths: vec![crate::processes::PathGrant {
+                path: outside_nm.to_string_lossy().into_owned(),
+                access: crate::processes::GrantAccess::Write,
+            }],
+            network: false,
+        };
+        let mut cmd = Command::new("/usr/bin/true");
+        cmd.env_clear();
+        assert_eq!(
+            host.prepare(cmd, &options, Some(&nm_write_grant), None)
+                .unwrap_err()
+                .code(),
+            "COMMAND_DENIED"
+        );
+
+        let unsafe_checkout = SpawnOptions {
+            root: Some(root.canonicalize().unwrap()),
+            checkout: Some(crate::processes::Checkout {
+                directory: ".stage".into(),
+                local_source: None,
+            }),
+            ..Default::default()
+        };
+        let mut git_cmd = Command::new("git");
+        git_cmd
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .args(["status"]);
+        assert_eq!(
+            host.prepare(git_cmd, &unsafe_checkout, None, None)
+                .unwrap_err()
+                .code(),
+            "COMMAND_DENIED"
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn seatbelt_blocks_non_dotted_env_suffix_and_allows_stock_git_diagnostics() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("repo");
+        let store = temp.path().join("store");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&store).unwrap();
+        std::fs::write(root.join(".env.prod_sample"), "SECRET=1\n").unwrap();
+        std::fs::write(root.join(".env.example"), "PUBLIC=1\n").unwrap();
+        assert!(
+            Command::new("/usr/bin/git")
+                .args(["init", "--quiet", "."])
+                .current_dir(&root)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let host = CommandIsolation::new(store, false);
+        let canonical_root = root.canonicalize().unwrap();
+        let options = SpawnOptions {
+            root: Some(canonical_root.clone()),
+            ..Default::default()
+        };
+
+        let mut cat_secret = Command::new("/bin/cat");
+        cat_secret
+            .env_clear()
+            .arg(canonical_root.join(".env.prod_sample"));
+        let denied = host
+            .prepare(cat_secret, &options, None, None)
+            .unwrap()
+            .current_dir(&canonical_root)
+            .output()
+            .unwrap();
+        assert!(!denied.status.success());
+
+        let mut cat_example = Command::new("/bin/cat");
+        cat_example
+            .env_clear()
+            .arg(canonical_root.join(".env.example"));
+        let allowed = host
+            .prepare(cat_example, &options, None, None)
+            .unwrap()
+            .current_dir(&canonical_root)
+            .output()
+            .unwrap();
+        assert!(allowed.status.success());
+        assert_eq!(String::from_utf8(allowed.stdout).unwrap(), "PUBLIC=1\n");
+
+        let mut git = Command::new("git");
+        git.env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .args(["status", "--short"]);
+        let diag = host
+            .prepare(git, &options, None, None)
+            .unwrap()
+            .current_dir(&canonical_root)
+            .output()
+            .unwrap();
+        assert!(
+            diag.status.success(),
+            "stock git failed: {}",
+            String::from_utf8_lossy(&diag.stderr)
         );
     }
 }

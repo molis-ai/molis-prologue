@@ -445,8 +445,13 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
         // Only the dispatched target counts. A summary, dropped record, compacted observation or
         // a handle cancelled before dispatch cannot consume the Session's unread notices.
         for (const [index, record] of sentHistory.entries()) {
+          if (record.kind === "tool-result" && history[index] !== record) {
+            const original = history[index]?.[dispatchReceipt];
+            if (original?.acknowledge) delete original.acknowledge;
+            continue;
+          }
           const receipt = record[dispatchReceipt];
-          if (!receipt?.acknowledge || (record.kind === "tool-result" && history[index] !== record)) continue;
+          if (!receipt?.acknowledge) continue;
           const acknowledge = receipt.acknowledge;
           delete receipt.acknowledge;
           acknowledge();

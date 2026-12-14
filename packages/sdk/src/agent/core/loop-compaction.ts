@@ -217,11 +217,16 @@ export function createCompactOnce(parts: {
     };
     const work = Promise.resolve()
       .then(async () => {
+        if (settled !== undefined || halted()) return;
         try {
-          if (settled !== undefined || halted()) return;
           input.run.assertCurrent?.();
-          const preparation = await input.guards.beforeCompaction?.(signal);
-          if (settled !== undefined || halted()) return;
+        } catch (error) {
+          accessDenied = true;
+          throw error;
+        }
+        const preparation = await input.guards.beforeCompaction?.(signal);
+        if (settled !== undefined || halted()) return;
+        try {
           input.run.emit({ type: "compaction-started", ...(preparation && { preparation }) });
           await assertSources();
         } catch (error) {

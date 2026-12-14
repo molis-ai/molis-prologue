@@ -10,7 +10,7 @@
 - 依赖：Session 或明确作用域、Resource、Host 存储。
 - 被谁组合：Agent、Character、工作台、场景包。
 
-2026-10-22 的 Molis Work 消费前置扩展采用 [记忆策略首期短合同](../../../slices/memory-strategy.md)。本模块继续拥有唯一正式写口、候选决定与召回执行；App 拥有分类词典、场景/使用方配方、形成信号和界面。分类不改变 scope/owner、namespace 或授权。此项是已确认设计，尚未实现或验收；写入与召回、提炼按新的完成门重新验收。
+本模块拥有唯一正式写口、候选决定与召回执行；App 拥有分类词典、场景/使用方配方、形成信号和界面。分类不改变 scope/owner、namespace 或授权。
 
 ## 这是什么
 

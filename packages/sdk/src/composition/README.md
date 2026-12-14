@@ -16,13 +16,13 @@
 
 ## 可配与可换
 
-可信子输入与继续沿原 Session 输入/Runtime 幂等/投递主人；精确父子、预期 Run、SDK 签发的任务代次及未知结果不重放是硬边界。无新槽或阈值；App 提供已授权用户输入及请求键，终端用户交互仍归 App。见[本片合同](../../../../docs/slices/subagent-user-input.md)。
+可信子输入与继续沿原 Session 输入/Runtime 幂等/投递主人；精确父子、预期 Run、SDK 签发的任务代次及未知结果不重放是硬边界。无新槽或阈值；App 提供已授权用户输入及请求键，终端用户交互仍归 App。
 
 - **槽（可换执行逻辑）：** 装配根本身不是槽。
 - **可配（`config.<模块>`）：** 预设、姿态、规则、权限模式、按模块分组的 `config`。
 - **不可配（硬边界）：** 硬边界名单 `HARD_BOUNDARIES` 不能当槽名传进来。
 
-判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
+判据见 [architecture.md §16.5](../../../../docs/product/architecture.md#165-每个模块开工前必答四问写入模块-readme可配与可换与短合同)。**换一个场景这个数会不会变？会变就该配。**
 
 ## 装配与调用链
 
@@ -48,7 +48,7 @@
 
 工具装配保留一份显式依赖清单，目标裁判、待办、技能调用和子任务都有各自的状态主人；不把清单再切成转发层。EffectChain 的准备、策略、审批、执行、回执保持同一状态机，TaskBoard 的依赖与任务转换保持同一任务主人。行数用于发现热点，是否拆分以独立职责和生命周期为准。
 
-稳定规则以模块 Contract 和架构为准。本轮维护边界见[质量修复合同](../../../../docs/slices/runtime-quality-repair.md)。
+稳定规则以各模块 Contract 和 [`docs/product/architecture.md`](../../../../docs/product/architecture.md) 为准。
 
 ## 落点
 
@@ -67,18 +67,18 @@
 功能定义只在需求分册里。本文件不复述功能清单，也不记进度。
 
 
-Skill 调用从普通工具的当前可见集合取得父权限，包含当前 Session/App 贡献工具，并跟随角色接管收紧；不另建工具目录。见 [消费修复合同](../../../../docs/slices/skill-contributed-tools.md)。
+Skill 调用从普通工具的当前可见集合取得父权限，包含当前 Session/App 贡献工具，并跟随角色接管收紧；不另建工具目录。
 
 
 ## 子任务独立目录接入合同
 
-本 Run 显式冻结可分配的已授权子目录，模型只能选择标识；同一根不并发交给两个孩子。受信应用在子执行前接上真实 Run 的观察与审批，不能替换执行链。目录来源随原父子关系恢复，未知副作用不重放。详见 [消费合同](../../../../docs/slices/subagent-workspaces.md)。
+本 Run 显式冻结可分配的已授权子目录，模型只能选择标识；同一根不并发交给两个会写的孩子（只读可共享）。受信应用在子执行前接上真实 Run 的观察与审批，不能替换执行链。目录来源随原父子关系恢复，未知副作用不重放。
 
 ## 续聊执行事实装配
 
-显式会话续聊消费 Session 的有序事实投影，经 Context 数据来源与预算进入同一 Agent opening。旧聚合文字不重复加入，新 Run 只记新 prompt，历史工具不重派。见 [消费修复合同](../../../../docs/slices/session-tool-history.md)。
+显式会话续聊消费 Session 的有序事实投影，经 Context 数据来源与预算进入同一 Agent opening。旧聚合文字不重复加入，新 Run 只记新 prompt，历史工具不重派。
 
-固定资料消费补充（2026-09-16）：按 [资料合同](../../../../docs/slices/agent-text-materials.md) 的线路修复，Context负责数据条目的显式JSON来源包装及预算，composition两个入模入口复用同一表示；原pack正文不变，资料不能伪装成裸用户授权。
+固定资料消费：Context 负责数据条目的显式 JSON 来源包装及预算，`composition` 两个入模入口复用同一表示；原 pack 正文不变，资料不能伪装成裸用户授权。
 
 ## 命令回执消费
 
@@ -92,17 +92,17 @@ Skill 调用从普通工具的当前可见集合取得父权限，包含当前 S
 
 `board-wait` 和自动等后台子任务的唤醒默认持续等待。Run 正常让出后等待继续，Run 被显式停止时由登记表取消其仍开着的等待。
 
-`board-wait` 仍须绑定当前持有节点的顶层 Run；未绑定时隐藏并拒绝执行。**一次 Run 的等待（`by: "agent"`，含后台叫醒）只能落在自己会话、它的上级与它派出的全部子任务的东西上**（`WaitSources.related`，由 `assemble-orchestration.ts` 按子任务登记表算），以及自己那块板上的步骤；别的会话的后台命令、请求、问题、别的板上别人持有的步骤一律按「不存在」报 `WAIT_CONDITION_INVALID`，登记时就拒、一次都不看（C-11）。App 自己调 `runtime.waits.arm` 不受此限。外部检查器的只读复核、持久化、取消与接续归现有编排主人，不授予工作目录或 shell 能力。见[业务等待合同](../../../../docs/slices/app-tools-waits.md)。
+`board-wait` 仍须绑定当前持有节点的顶层 Run；未绑定时隐藏并拒绝执行。**一次 Run 的等待（`by: "agent"`，含后台叫醒）只能落在自己会话、它的上级与它派出的全部子任务的东西上**（`WaitSources.related`，由 `assemble-orchestration.ts` 按子任务登记表算），以及自己那块板上的步骤；别的会话的后台命令、请求、问题、别的板上别人持有的步骤一律按「不存在」报 `WAIT_CONDITION_INVALID`，登记时就拒、一次都不看。App 自己调 `runtime.waits.arm` 不受此限。外部检查器的只读复核、持久化、取消与接续归现有编排主人，不授予工作目录或 shell 能力。
 
 子任务装配在 `core/subagent-dispatch.ts` 连接原登记、启动屏障和取消；终态订阅、回报和交还在 `subagent-completion.ts`。任务图放置规则通过 orchestration 的窄口调用，装配不持有第二份任务图。
 
-停放子问题的答案交付与原子任务终态投影同步，恢复补做不自启 Run；只读取原终态，迟到恢复不得覆盖新尝试。合同与验收见[子用户输入](../../../../docs/slices/subagent-user-input.md#停放的子问题回答后可继续2026-11-17实施中)。
+停放子问题的答案交付与原子任务终态投影同步，恢复补做不自启 Run；只读取原终态，迟到恢复不得覆盖新尝试。
 
 `Runtime.subagents.continue` 的返回值包含该次新 Run 已冻结的 `policy`，与 `startAgentRun` 相同；消费 App 用此原引用标记审批来源，并可经 `loadPolicySnapshot(policy.ref.id)` 读回。它不改变权限，也不采用父 Run 的策略。
 
-子开场保留唯一 user 委派原文；SDK 板操作协议独立 system（子代理 `heldStepNote` 落入 Dynamic `system` 区），不混入模型生成的标题。Context 将 system 作为 developer 必需项，Run 开场和出网同取 prompt-submit 后输入；显式续聊（`history: "session"`）从历史中不重放旧 Run 的 system 协议、Session 账仍只记录本轮新 `user`，但保留本轮调用方传入的 Static/Dynamic `system` 进入 `packContext` 以维持跨轮 KV-Cache 前缀一致。见[子输入合同](../../../../docs/slices/subagent-user-input.md#子开场的委派与执行协议分开2026-11-17实施中)。
+子开场保留唯一 user 委派原文；SDK 板操作协议独立 system（子代理 `heldStepNote` 落入 Dynamic `system` 区），不混入模型生成的标题。Context 将 system 作为 developer 必需项，Run 开场和出网同取 prompt-submit 后输入；显式续聊（`history: "session"`）从历史中不重放旧 Run 的 system 协议、Session 账仍只记录本轮新 `user`，但保留本轮调用方传入的 Static/Dynamic `system` 进入 `packContext` 以维持跨轮 KV-Cache 前缀一致。
 
-## 窗口 A/B 装配边界（`dynamicInstructions`、`includeUsage` 与 `cacheSafeFork`）
+## 装配边界（`dynamicInstructions`、`includeUsage` 与 `cacheSafeFork`）
 
 - **有根没根都一样的 `dynamicInstructions`**：`context.dynamicInstructions` 不论这一跑有没有 `rootRef` 都进入 Dynamic `system` 区（保留 `trust: "instruction"`）。
 - **按目标协议解析 `config.model.includeUsage`**：单次 Run 通过 `modelDefaultsFor` 按协议能力下发；Agent 循环在每次目标请求前按当前命中的 target 协议判定，支持跨协议 fallback 与中途 `switchModel` 而不误发或漏发。
@@ -110,15 +110,15 @@ Skill 调用从普通工具的当前可见集合取得父权限，包含当前 S
 - **一跑里的装配杂项（113-7 R4-13）**：
   - 换了 `agent-loop` 槽的循环也能带记忆（`OM-C02`）：开 Run 时不再因「记忆 + 自定义循环」拒跑，召回的记忆照样以数据进它拿到的配方。
   - `await-subagents` 分页读孩子的完整回报（`OM-C09`）：同一个终态尝试在这一跑里只回放一次，之后的页直接读已取出的那段；`reportOffset` 读过结尾回空页（`reportComplete: true`），负数仍拒。
-  - 权限快照（`OM-C14`）：同一指纹本进程只落一次盘，之后零读零写；临时会话的快照不落盘、本进程里 `loadPolicySnapshot` 照样取得回。首字前其余几次串行写与 `onSteer` 刷盘合并仍未做，记在 [113-7 未做清单](../../../../docs/slices/slimming-batch-113-work-swap/not-done.md)。
+  - 权限快照：同一指纹本进程只落一次盘，之后零读零写；临时会话的快照不落盘、本进程里 `loadPolicySnapshot` 照样取得回。**已知性能边界**：首字前其余几次串行写与 `onSteer` 逐次刷盘及内部 8 KiB 块/合并阈值暂未合并，见 [`docs/slices/requirement-order.md`](../../../../docs/slices/requirement-order.md)「性能取舍」。
   - 子代理结果未知（`OM-C15`）：只把那个孩子标成 `reconcile-required`，父 Run 照常跑完；孩子收场那一刻子树里有未知写时，它的回报另带 `reconcileRequired`（快照，自己的收场原因照旧），同一会话的下一次开跑照常（写停住，见下一条），什么都不自动重做。
-  - 一笔未知，整棵树停写（113-7 H1，`effect-tree-pause.ts`）：一棵会话树（按树根认：那条会话、它的祖先、祖先派出的其他孩子，以及树里的模型经 `session-create` / `session-fork` 建出来的会话——它们挂在建它的会话底下，边由 `orchestration/core/session-tree.ts` 记、和子任务登记同一个存储、重启读回，装配根把两种边合成 `sessionTreeEdges` 交给停写、投递作用域与模型的会话面，113-7 R5；App 自己建 / 直接分叉的会话各是一棵树的根）里有一笔结果未知的写（派出去了、没有结果；明确失败、执行前被拒的不算；只认效果链上真正结果未知的那几笔（`reconcile-required`，重启时按 Host 派出栅栏重新分类），而且不认读（`read` 种类的一笔效果链本来就收成 `failed`、不进对账，这里再按种类滤一道兜底）；一个崩掉、没有回报却也没有未知写的孩子不让树停）时，树里每条会话的改写类调用（`read` 之外）与新派出（含模型的 `session-fork`：从这棵树里分叉、或分叉这棵树里的会话，113-7 R5）都停在门口，报 `EFFECT_PAUSED_FOR_RECONCILE`：执行器零调用、不吃工具次数、不把 Run 推进失败或对账态，重复撞上只得到常规的重复提醒；读、提问、会话之间的投递（`session-send` 的回信 / 通知 / 请求与 `session-inject`：只写进投递队列，不是外部写；只认内置执行器答的、`local_write` 那一档的这两样——App 另登记的更严同名工具或 App 自己的执行器答它时算外部写，照停）与给人的最后一段话照常。出现时往树里每一条正在跑的 Run 发 `effect-unknown`（`effectRef`、`session`、`rootSession`、`effectKind`、`summary`）；没有 Run 在跑时没人收到它，App 按 `effects.readRecovery()` 看。人批完、派出之前再查一次，那时树已停写的那一笔撤成 `cancelled`、什么都不派。说给模型的话只带工具名（或动作类别）与副作用档，不带参数或命令行。App 经 `runtime.effects.reconcile` 收口之后同一跑里当场恢复，不重启、不重派；别的会话树不受影响。人确认已经发生（`person-confirmed-happened`）收口后，树里正在跑的 Run 在下一次工具结果后面读到一句确定性提醒「人确认已经做完，别再做」（只进给模型的那一份、不落账，落盘出错不会弄失败那一跑）。同键重派仍回原孩子。权威的那一道在效果链派出前（写链里、落 `dispatching` 之前，`createEffectChain({ dispatchHold })`）：钩子跑得慢、等人批、排队等文件租约之后才派的那一笔，都在那里撤成 `cancelled`、Host 那边一行都不开；工具调用器门口那一道只是提前停（不进执行器、不吃次数）。停写只管这一棵会话树：同一张任务图上、却不在这棵树里的会话（图上的同伴）不停，停着的会话照样能给它们发信（方案 A 的范围）。树里有未知写时同一会话照常开跑（113-7 R5，原来开跑这一刻报 `EFFECT_RECONCILE_REQUIRED`）：新的一跑读、提问、回答照常，改写与新派出同样停在上面那两道门；一条没人派出的会话自成一棵树，它自己留下的未知写同样只停它的写、不挡它的下一次开跑。人在这条会话里还能问「刚才到底怎么了」。孩子并发 / 深度上限按这一跑的配置链（App › 场景包 › 模块默认）生效，不再和 Runtime 那份取小。
+  - 一笔未知，整棵树停写（113-7 H1，`effect-tree-pause.ts`）：一棵会话树（按树根认：那条会话、它的祖先、祖先派出的其他孩子，以及树里的模型经 `session-create` / `session-fork` 建出来的会话——它们挂在建它的会话底下，边由 `orchestration/core/session-tree.ts` 记、和子任务登记同一个存储、重启读回，装配根把两种边合成 `sessionTreeEdges` 交给停写、投递作用域与模型的会话面，113-7 R5；App 自己建 / 直接分叉的会话各是一棵树的根）里有一笔结果未知的写（派出去了、没有结果；明确失败、执行前被拒的不算；只认效果链上真正结果未知的那几笔（`reconcile-required`，重启时按 Host 派出栅栏重新分类），而且不认读（`read` 种类的一笔效果链本来就收成 `failed`、不进对账，这里再按种类滤一道兜底）；一个崩掉、没有回报却也没有未知写的孩子不让树停）时，树里每条会话的改写类调用（`read` 之外）与新派出（含模型的 `session-fork`：从这棵树里分叉、或分叉这棵树里的会话，113-7 R5）都停在门口，报 `EFFECT_PAUSED_FOR_RECONCILE`：执行器零调用、不吃工具次数、不把 Run 推进失败或对账态，重复撞上只得到常规的重复提醒；读、提问、会话之间的投递（`session-send` 的回信 / 通知 / 请求与 `session-inject`：只写进投递队列，不是外部写；只认内置执行器答的、`local_write` 那一档的这两样——App 另登记的更严同名工具或 App 自己的执行器答它时算外部写，照停）与给人的最后一段话照常。出现时往树里每一条正在跑的 Run 发 `effect-unknown`（`effectRef`、`session`、`rootSession`、`effectKind`、`summary`）；没有 Run 在跑时没人收到它，App 按 `effects.readRecovery()` 看。人批完、派出之前再查一次，那时树已停写的那一笔撤成 `cancelled`、什么都不派。说给模型的话只带工具名（或动作类别）与副作用档，不带参数或命令行。App 经 `runtime.effects.reconcile` 收口之后同一跑里当场恢复，不重启、不重派；别的会话树不受影响。人确认已经发生（`person-confirmed-happened`）收口后，树里正在跑的 Run 在下一次工具结果后面读到一句确定性提醒「人确认已经做完，别再做」（只进给模型的那一份、不落账，落盘出错不会弄失败那一跑）。同键重派仍回原孩子。权威的那一道在效果链派出前（写链里、落 `dispatching` 之前，`createEffectChain({ dispatchHold })`）：钩子跑得慢、等人批、排队等文件租约之后才派的那一笔，都在那里撤成 `cancelled`、Host 那边一行都不开；工具调用器门口那一道只是提前停（不进执行器、不吃次数）。停写只管这一棵会话树：同一张任务图上、却不在这棵树里的会话（图上的同伴）不停，停着的会话照样能给它们发信（方案 A 的范围）。树里有未知写时同一会话照常开跑（113-7 R5，原来开跑这一刻报 `EFFECT_RECONCILE_REQUIRED`）：新的一跑读、提问、回答照常，改写与新派出同样停在上面那两道门；一条没人派出的会话自成一棵树，它自己留下的未知写同样只停它的写、不挡它的下一次开跑。人在这条会话里还能问「刚才到底怎么了」。孩子并发 / 深度上限属 Runtime 级治理，按 `App › 模块默认` 生效（场景包中的同名字段在装配时由 `stripRuntimeOnlyFromPack` 剥离）。
   - 坏行隔离，不整机拒跑（113-7 R4-10，`S-02` / `E-04` / `OM-C17` / `OM-C18`）：重启读回时单条读不出的 Run 记录、效果 / 等待记录、会话树的边各自跳过，记一条 `stored-row-skipped`（`runtime.ledgerFailures`），Runtime 照常打开。读不出的 Run 记录按「没结束」算（孩子与板上的尝试按被截断收，`listOpenWork` 单独列出；信封整个读不出的按盘上编号 `<会话>.<跑>` 对上板上的尝试与子任务行），`inspectRecovery` 把它单列在 `unreadable`，没有拦截时 `recoverRun` 墓碑掉它；子任务登记表一行自己坏了也单独跳过、不装回，这时每一笔未知写算进每一棵树、没有已知父边的会话按孩子挂沙箱天花板，App 经 `runtime.subagents.unreadable()` / `clearUnreadable(record)` 收口（任何一笔未知写所在会话的树根说不清时拒、先对账——丢了记录的孩子底下孙子的未知写也算；源级错误照旧让建 Runtime 失败）；读不出、可能是未知写的效果记录（`effects.unreadableRecords()`，`unknownOutcome`）按未知写停它所在的会话树（说不出归属的停每一棵），子任务投影与板上的尝试按有未知写收，`listOpenWork` 把它列进 `effect`，App 经 `effects.clearUnreadable(ref, proof)` 收口（审计记 `effect-reconciled`）；整本效果账读不出时每一棵树都停写；正文读不了是存储的事时按整本读不出算；钥匙解不开先在同一次里重读，仍解不开而别的正文解开了是单条坏行，一条都没解开时整本按读不出、这几条照样带编号列出并带 `whole: true`（可能是健康记录，先修钥匙 / 重启，确认是真坏再清），清掉它们整本当场放行；运行期 `readRecovery` 一时读不通的那一条若在这台 Runtime 手里活着，不改判，`clearUnreadable` 对活着的记录照实拒（`STORAGE_CONFLICT`），按「人确认已经发生」清掉时给那棵树里正在跑的 Run 留一句别再做一遍。挂在哪儿说不清的会话（`unplaced`）两头都算：停写时它自己那棵树也算进每一笔未知写。开跑不再因效果账读不全报 `EFFECT_RECONCILE_REQUIRED`（读、提问、回答照常，改写与新派出停在那两道门）。会话树一行读不出时那条会话（读不出是哪条时为全部）记为 `unplaced`，它的未知写算进每一棵树（停写与 `unknownWritesCheck`；作用域不认它）；清除会话时逐行读、坏行不拦清除，清完按盘上此刻的样子复位 `unplaced`。子任务投影里，整本效果账读不出、说不出归属的坏行、会话树整张读不出时有未知写，每个孩子都投影成 `reconcile-required`（和板上那一道一致）。停放那道题读不出时那一跑不再按停放挡着。`recoverRun` 的查看 / 收口只被本会话（或说不出归属的效果）坏行与整类读不出挡住，收口复用查看那一次读到的账，只有真取消 / 收口了什么才再看一次。孩子历史在恢复时有界地一起读（同时最多 8 条），按原顺序登记；几本账的读回仍一本接一本。
   - 批准时核原 Review（`OM-C16`）：每次只查元数据，整份按块读通只在本进程第一次，读通的引用记下不再重读；读不通的照旧拒批准。模型寄出的每一种信（含 `inject` / `status` / `cancel-request`）先过同一棵会话树或经任务板够得着那一关（`boardsReach`，App 的板规则 `boardAccess`，T4），回信只回原发件人（C-11）；过了才把本进程还没打开、但盘上在（没清除）的收件会话认下，投递没成就撤回，不必先 `open()`；别的应用的、打错的、已清除的照旧收不到。事件一来复查等待：没有在等的就不查，一阵事件只排一次。
   - 开跑带排队输入：Session 只带走此刻还排着的那几条并在驱动器开跑前交回（`onCarried`），开场按真正带走的那几条打；途中被撤回的那一句不进模型、不算读到，开跑也不再失败。
   - 取消一跑（含撤权停跑）时，正在执行的那一下工具的 `abort` 立刻响，`signal` 也一起交给执行器——App 的 `runTool` 不必等到期限才知道；停不停归执行器，终态之后交回的结果照旧进不了 Run；内置 `run-command` 这样停下记 `cancelled`，不记 `timed-out`。
   - 后台钩子（`D-52`）挂了、超时了或说了 `deny`，Runtime 内置总线记一条 `hook-detached-failed` 进 `ledgerFailures` 与 audit sink / exporter（只有钩子 id、触发点和结果码），同一种按第 1、2、4、8……次抽样记（新的 `seq` 与数字 `count`），业务结果不变。
-- **子代理默认承接（113-7 `XC-P01`～`XC-P08`）**：Agent `subagent-policy.ts` 的 `childEnvelope` 以父亲这一跑授权的全部工具（`splitSpecs().all`：系统、插件、场景包、动态、MCP，含延后的）为上界；请求不点名就全拿，点名只收窄。`subagent-dispatch.ts` 再把父亲冻住的资料与资产挂载（固定文本资料不带）、技能 / MCP / 护栏名单、执行器覆盖（`runTool`）与受信授权（`grants`：工具以孩子那份为限，路径授权只在同一个根上）交给孩子；同一个根的孩子（含普通子代理）承接 `projectTrusted` / `homeInstructions` / `nestedRules`。场景包与动态工具无论父亲有没有根都绑到孩子会话上。`board-plan` / `board-revise` 留在派发者手里；只读分叉再去掉标了 `read` 却会改状态的几样（停命令、写板、建会话 / 分叉、派子任务、转向、接管、离开计划）。孩子的记忆配方显式定下并记进登记（`envelope.memory`）：带角色的孩子父亲读且角色读才读；不带角色的孩子是助理分身（113-7 `A-04`），父亲读就读，配方照抄父亲那份（场景、格子、点名、事实、预算），永不写。续跑（`subagent-continuation.ts`）落在孩子原来那一步上：先 `boards.resume` 把那一步交回孩子（新一代），再像任何绑板的跑一样开尝试、绑定，板上的开始键带上代次（`<key>#g<代次>`，同键再续仍是新尝试）；起跑被拒或这一跑没报完，经与派出共用的 `handBackStep` 交还派出方，登记表随之记下那一步的新位置（`recordAuthority`），终态等交还落定后才落（113-7 G2）。续跑可以为新一跑重设预算与挂载；记忆不给就照派出时那份、给了只能收窄（孩子不写记忆）；工具 / 出网 / 模式 / 沙箱 / 问题种类仍只收窄；续租目录不再因根标了受信而拒。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。
+- **子代理默认承接（113-7 `XC-P01`～`XC-P08`）**：Agent `subagent-policy.ts` 的 `childEnvelope` 以父亲这一跑授权的全部工具（`splitSpecs().all`：系统、插件、场景包、动态、MCP，含延后的）为上界；请求不点名就全拿，点名只收窄。`subagent-dispatch.ts` 再把父亲冻住的资料与资产挂载（固定文本资料不带）、技能 / MCP / 护栏名单、执行器覆盖（`runTool`）与受信授权（`grants`：工具以孩子那份为限，路径授权只在同一个根上）交给孩子；同一个根的孩子（含普通子代理）承接 `projectTrusted` / `homeInstructions` / `nestedRules`。场景包与动态工具无论父亲有没有根都绑到孩子会话上。`board-plan` / `board-revise` 留在派发者手里；只读分叉再去掉标了 `read` 却会改状态的几样（停命令、写板、建会话 / 分叉、派子任务、转向、接管、离开计划）。孩子的记忆配方显式定下并记进登记（`envelope.memory`）：带角色的孩子父亲读且角色读才读；不带角色的孩子是助理分身（113-7 `A-04`），父亲读就读，配方照抄父亲那份（场景、格子、点名、事实、预算），永不写。续跑（`subagent-continuation.ts`）落在孩子原来那一步上：先 `boards.resume` 把那一步交回孩子（新一代），再像任何绑板的跑一样开尝试、绑定，板上的开始键带上代次（`<key>#g<代次>`，同键再续仍是新尝试）；起跑被拒或这一跑没报完，经与派出共用的 `handBackStep` 交还派出方，登记表随之记下那一步的新位置（`recordAuthority`），终态等交还落定后才落（113-7 G2）。续跑可以为新一跑重设预算与挂载；记忆不给就照派出时那份、给了只能收窄（孩子不写记忆）；工具 / 出网 / 模式 / 沙箱 / 问题种类仍只收窄；续租目录不再因根标了受信而拒。
 
 ## 装配：资源 / MCP / 探活 / 配置（113-7 R4-09）
 

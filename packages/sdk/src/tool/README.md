@@ -14,7 +14,7 @@
 
 工具拿不到无限 Host 能力。`execute` 回调不是安全门。写入类工具的真正写入发生在过门之后。
 
-原问题等待、持久答案、独立Run输入事件与取消/重启的现役消费合同见 [AskUser](../../../../docs/slices/ask-user.md)。该合同不把UI或第二套等待状态搬入模块。
+原问题等待、持久答案、独立 Run 输入事件与取消/重启的消费合同见 [`effect-policy/README.md`](../effect-policy/README.md) 与 [等人](../../../../docs/product/requirements/kernel/effect-policy/pending.md)。该合同不把 UI 或第二套等待状态搬入模块；工具执行期限不吞掉用户回答时间。注意：`ask-user` 的 `refKinds` 声明随 Runtime 配置冻进 schema，而场景包覆盖在调用期复核。
 
 `board-wait` 的 `deadlineMinutes` 可省略。模型只在需要限时时传入分钟数。
 
@@ -22,10 +22,10 @@
 
 ## 可配与可换
 
-同步子任务在关系提交后先收口原派出 Effect，再由执行器 afterDispatch 收取原结果；Host 许可不跨越子任务执行与人工等待。子 Run 仍拥有预算、审批和取消，无新阈值或权限。见[同步子任务等待合同](../../../../docs/slices/model-facing-gaps.md)。
+同步子任务在关系提交后先收口原派出 Effect，再由执行器 `afterDispatch` 收取原结果；Host 许可不跨越子任务执行与人工等待。子 Run 仍拥有预算、审批和取消，无新阈值或权限。
 
-- **槽（可换执行逻辑）：** `tool-executor`——工具**怎么**执行；`tool-source`——工具**从哪来**（**闭集里还没有**）。
-  - **可用性：** `tool-executor` ✅ 已建（Runtime 级 + Run 级两处，Run 级优先）；`tool-source` 📋 已设计未建。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
+- **槽（可换执行逻辑）：** `tool-executor`——工具**怎么**执行（Runtime 级默认 + `startAgentRun({ runTool })` 按次覆盖）。
+  - **可用性：** `tool-executor` ✅ 已建（`slots["tool-executor"].impl` 收一份 `ToolRunner`）。完整槽位状态表见 [architecture.md §16.2](../../../../docs/product/architecture.md#162-插件槽形态与当前落地状态)。
 - `fetch-page` 与资料网页摄入只用 Host 的 web 通道发送无凭据 GET，超时沿本次工具期限，取消关闭请求，异步准备时立即停止等待，迟到的句柄由 Host 回收，不会发出请求。失败状态、206 局部响应和无法作为文本读取的页面不会变成观察正文或资料版本。`config.tool.observation` 控制预览，超出时沿资源池容量保存全文。超出两者明确失败。`runtime.ingestWebPage` 复用该通道，使用资料切块约定。
 - **可配（`config.<模块>`）：** `config.tool.observation`（默认 200 行 / 32KB；超了留开头一半、结尾一半，中间一行省略说明，全文进资源）、`config.tool.maxParallel`（同一轮只读且幂等的调用最多几个同时飞，默认 `DEFAULT_TOOL_LIMITS.maxParallel` 即 4；小于 1 或不是数按 1 并记 `tool-timeout-clamped`；设 1 即逐个跑）、`config.tool.maxTimeoutMs`（超时天花板，默认不设业务截止）、`config.tool.quickTimeoutMs`（系统工具快的那一档，默认跟随长档，不高过天花板；这两档写坏了——不是数、不到 1、带小数——按缺省或取整并记 `tool-timeout-clamped`，不拒装配）、`config.tool.questionnaire`（`ask-user` 与问卷的上界，逐项覆写 `QUESTIONNAIRE_LIMITS`，按正整数生效，不夹到预设上限；只读 App / Runtime 层，场景包里写的这一项不生效）、`config.tool.deferToolSchemasBeyond`、`config.tool.surface`（界面动作一次打字 / 路径上限，默认不额外限制，内置执行器在 `agent` 模块）。系统工具超时分两档：跑命令、`await-commands` / `await-subagents`、`invoke-skill` / `run-script`、抓网页 / 联网搜、出图 / 说话 / 听写、`surface-act`、列 / 读 MCP 资料跟天花板走，其余用快的那一档；等人的那一段都不计时。工具里自带时限的那几样不比这次调用自己的期限活得久（减一点余量）：`run-command` 交给 Host 的命令时限就是它（命令跑过它时交回 `timed-out` 的回执），`await-commands` / `await-subagents` 等到它就照常交回「还在跑」，再调一次接着等；都不报工具超时。任何一条登记的超时高过天花板就按天花板登记，记一条开发期诊断（`ledgerFailures` 的 `tool-timeout-clamped`），不拒（113-7 `T-01`）。工具名单与绑定支持三级：Runtime 全局目录、Session 级场景包与临时动态工具（`sessions.create({ pack, tools })` / `sessions.open(ref, { pack, tools })`），以及 Run 级临时动态工具覆盖与收窄名单（`startAgentRun({ tools, agent: { toolNames } })`）——动态工具按规范名确定性排序以保持入模工具面稳定，不污染全局目录或包注册表，仍走同一条 `ToolInvoker` / `HookBus` / `EffectChain` 笼子。
 - **不可配（硬边界）：** `SYSTEM_TOOL_NAMES` 系统工具闭集——插件不能移除；`dispatch-subagent` 的 `tools` 可省（省略就承接这一跑授权的全部，点名只收窄，永不比这一跑宽），`network` 只能关；`cacheSafeFork: true` 只留只看不动的 `read` 工具（其余与会改状态的那几样滤掉）、`mode: "plan"`（即 `read-only`）、`sandbox: "read-only"`，出网跟这一跑。
@@ -36,7 +36,7 @@
 - `read` 那一档不造 Effect：显式拒绝与 App 的数据作用域钩子照样拦得住，开跑前复核这一跑还在不在（`recheckInput`，没给就不复核），提问停表等回答、派活在超时之外收结果。编排壳零外层弹窗，壳里每一步真正动手的叶子各自从调用器进来、各过一次门。只有同参同果的只读（`read` 且 `idempotent: true`）才同时飞（流里提前开跑、流后并发段）、才算「再调一次就拿得回」。
 - `ToolRegistration.subjectOf?(args)` 取代旧的 `gate: "broker" | "owner"`、`ToolRunner.ownedTools` 与 `asksUser`：带它的登记由副作用的主人（工作区、界面）把这一笔送进链，调用器只递加严、归属和等人的办法；钩子看到的地板是 `subjectOf(args)` 认出来的那条路径 / 那条命令的结论。闭集里的 `write` / `edit` / `run-command` / `start-command` / `command-input` / `surface-act` 带它，但**只有这一跑的工具真由内置执行器去做时**装配根才保留它；App 自带执行器或公开的 `createToolInvoker()` 那一侧调用器拿到的是去掉 `subjectOf` 的登记（`gatedByBroker`），门留在调用器这一层按工具名过——换执行器换的是怎么执行，不是要不要过门。
 
-判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
+判据见 [architecture.md §16.5](../../../../docs/product/architecture.md#165-每个模块开工前必答四问写入模块-readme可配与可换与短合同)。**换一个场景这个数会不会变？会变就该配。**
 
 ## 落点
 

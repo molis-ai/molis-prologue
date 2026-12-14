@@ -24,6 +24,8 @@ App 选定协议、服务地址和模型名。Prologue 把请求变成该协议�
 - [备选链](./model/fallback.md)：默认关；换目标就是新尝试、新回执
 - [结构化输出](./model/structured-output.md)：不要 / 必须原生 / 本地校验三档
 - [限流与重试](./model/retry.md)：服从 `Retry-After`；已派出未知绝不自动重发
+- [出图](./model/image.md)：与语言模型平级的独立图像协议 adapter（生成 / 改图 / 局部重绘，字节只进资源库）
+- [说话与听写](./model/speech.md)：与语言模型平级的独立合成与听写 adapter（按字节收音频、不进事件账）
 
 ## 不拥有
 

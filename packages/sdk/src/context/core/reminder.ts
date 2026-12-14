@@ -149,8 +149,8 @@ export interface RunReminderSources extends ReminderSources {
 /** Each Run owns the items waiting for space in a later observation. Never persist reminder prose. */
 export function createReminderFeed(sources?: RunReminderSources, limits = DEFAULT_REMINDER_LIMITS) {
   let pending: Reminder[] = [];
-  const selected = new Set<string>();
-  return (observation: string, includeSkills: boolean, defer?: (acknowledge: () => void) => void): string => {
+  const selected = new Map<string, () => boolean>();
+  return (observation: string, includeSkills: boolean, defer?: (acknowledge: () => void) => (() => boolean) | void): string => {
     if (!sources || !limits.maxCount || !limits.maxCharsPerReminder || !limits.maxTotalChars) return observation;
     try {
       const fresh = collectReminders(includeSkills ? sources : { ...sources, skills: () => [] });
@@ -160,7 +160,11 @@ export function createReminderFeed(sources?: RunReminderSources, limits = DEFAUL
       const eligible = pending.filter(item => includeSkills || item.kind !== "skill");
       const offered = new Map<Reminder, typeof exits[number]>();
       for (const exit of exits) {
-        if (selected.has(exit.id)) continue;
+        const active = selected.get(exit.id);
+        if (active !== undefined) {
+          if (active()) continue;
+          selected.delete(exit.id);
+        }
         const item: Reminder = { kind: "background", text: exit.text };
         eligible.push(item);
         offered.set(item, exit);
@@ -173,11 +177,11 @@ export function createReminderFeed(sources?: RunReminderSources, limits = DEFAUL
         if (!exit) continue;
         if (!defer) exit.acknowledge();
         else {
-          selected.add(exit.id);
-          defer(() => {
+          const stillPending = defer(() => {
             selected.delete(exit.id);
             exit.acknowledge();
           });
+          selected.set(exit.id, typeof stillPending === "function" ? stillPending : () => true);
         }
       }
       const delivered = new Set(block.used);

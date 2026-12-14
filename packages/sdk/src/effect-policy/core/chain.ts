@@ -988,12 +988,10 @@ export function createEffectChain(input: {
     refreshStored: async (id, dispatches) => (await input.store?.refreshEffectVersion?.(id, dispatches)) === true,
     isRevoked: (entry) => entry.grantId !== undefined && revoked.has(entry.grantId),
     assertGranted: (id, entry) => {
-      if (entry.proposal.executor === "app" || entry.proposal.kind === "local_write" || entry.proposal.kind === "exec") {
-        const current = decide(entry.proposal, entry.permission, effectScopes.get(id));
-        if (current.outcome === "deny" || (entry.decision.outcome === "allow" && current.outcome !== "allow")
-          || (entry.proposal.executor === "app" && entry.grantId !== undefined && current.grantId !== entry.grantId)) {
-          throw createPrologueError("EFFECT_NOT_AUTHORIZED", "The current policy no longer permits this operation.");
-        }
+      const current = decide(entry.proposal, entry.permission, effectScopes.get(id));
+      if (current.outcome === "deny" || (entry.decision.outcome === "allow" && current.outcome !== "allow")
+        || (entry.proposal.executor === "app" && entry.grantId !== undefined && current.grantId !== entry.grantId)) {
+        throw createPrologueError("EFFECT_NOT_AUTHORIZED", "The current policy no longer permits this operation.");
       }
       if (entry.grantId !== undefined && revoked.has(entry.grantId)) {
         throw createPrologueError("EFFECT_NOT_AUTHORIZED", "The App revoked the grant this effect relied on; nothing was executed.");

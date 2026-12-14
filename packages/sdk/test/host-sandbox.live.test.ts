@@ -347,3 +347,103 @@ it.runIf(process.platform === "darwin" || process.platform === "linux")("受控�
     await runtime.shutdown();
   }
 });
+
+it.runIf(process.platform === "darwin" || process.platform === "linux")("隔离策略拦截非点号 .env 变体、外部 .git / 可写 node_modules 授权，并收紧 checkout 边界", async () => {
+  const { symlinkSync } = await import("node:fs");
+  const work = join(project, "cage");
+  const outsideRepoGit = join(project, "outside-repo", ".git");
+  const outsideNm = join(project, "outside-pkg", "node_modules");
+  const outsideTarget = join(project, "outside-stage");
+  mkdirSync(work, { recursive: true });
+  mkdirSync(outsideRepoGit, { recursive: true });
+  mkdirSync(outsideNm, { recursive: true });
+  mkdirSync(outsideTarget, { recursive: true });
+  writeFileSync(join(work, ".env.prod_sample"), "SECRET_VALUE=1\n");
+  writeFileSync(join(work, ".env.example"), "PUBLIC_VALUE=1\n");
+  symlinkSync(outsideTarget, join(work, "link-stage"));
+
+  const host = createNodeHost({ storageRoot: join(project, "state") });
+  const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" } });
+  try {
+    if (runtime.capabilities.sandbox !== "present") return;
+    const { ref: rootRef } = await runtime.workspace.authorize({ path: work });
+    const readAttempt = await host.runCommand({
+      rootRef,
+      executable: "node",
+      argv: ["-e", "const fs=require('node:fs');let s='denied';try{s=fs.readFileSync('.env.prod_sample','utf8').trim()}catch{}console.log(JSON.stringify([s,fs.readFileSync('.env.example','utf8').trim()]))"],
+      cwd: ".",
+      envAllowlist: ["PATH"],
+      timeoutMs: 5000,
+    });
+    expect(readAttempt.exitCode).toBe(0);
+    expect(JSON.parse(readAttempt.stdout)).toEqual(["denied", "PUBLIC_VALUE=1"]);
+
+    await expect(host.runCommand({
+      rootRef,
+      executable: "node",
+      argv: ["-e", "console.log(1)"],
+      cwd: ".",
+      envAllowlist: ["PATH"],
+      timeoutMs: 5000,
+      grants: { paths: [{ path: outsideRepoGit, access: "read" }] },
+    })).rejects.toMatchObject({ code: "COMMAND_DENIED" });
+
+    await expect(host.runCommand({
+      rootRef,
+      executable: "node",
+      argv: ["-e", "console.log(1)"],
+      cwd: ".",
+      envAllowlist: ["PATH"],
+      timeoutMs: 5000,
+      grants: { paths: [{ path: outsideNm, access: "write" }] },
+    })).rejects.toMatchObject({ code: "COMMAND_DENIED" });
+
+    await expect(host.startBackgroundCommand({
+      rootRef,
+      executable: "git",
+      argv: ["status"],
+      cwd: ".",
+      envAllowlist: ["PATH"],
+      timeoutMs: 5000,
+      checkout: { directory: ".stage" },
+    })).rejects.toMatchObject({ code: "COMMAND_DENIED" });
+
+    await expect(host.runCommand({
+      rootRef,
+      executable: "git",
+      argv: ["status"],
+      cwd: ".",
+      envAllowlist: ["PATH"],
+      timeoutMs: 5000,
+      checkout: { directory: ".stage" },
+    })).rejects.toMatchObject({ code: "COMMAND_DENIED" });
+
+    await expect(host.runCommand({
+      rootRef,
+      executable: "git",
+      argv: [
+        "-c", "core.hooksPath=/dev/null",
+        "-c", "core.fsmonitor=false",
+        "-c", "core.symlinks=false",
+        "-c", "submodule.recurse=false",
+        "-c", "filter.lfs.smudge=",
+        "-c", "filter.lfs.process=",
+        "-c", "filter.lfs.required=false",
+        "-c", "protocol.allow=never",
+        "-c", "protocol.https.allow=always",
+        "-c", "protocol.ssh.allow=always",
+        "-c", "protocol.file.allow=user",
+        "-c", "credential.helper=",
+        "-c", "core.sshCommand=ssh",
+        "-c", "http.followRedirects=false",
+        "status",
+      ],
+      cwd: ".",
+      envAllowlist: ["PATH"],
+      timeoutMs: 5000,
+      checkout: { directory: "link-stage" },
+    })).rejects.toMatchObject({ code: "COMMAND_DENIED" });
+  } finally {
+    await runtime.shutdown();
+  }
+});

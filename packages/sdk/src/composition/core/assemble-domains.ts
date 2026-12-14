@@ -25,7 +25,7 @@ import {
 } from "../../memory/core/index.js";
 import { createSourceOwner } from "../../source/core/index.js";
 import { freezeSessionPackBinding, releaseSessionPackBinding } from "../../scenario-pack/core/index.js";
-import { mintRef, createPrologueError, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { mintRef, createPrologueError, isPrologueError, redactPublicText, type ExactRef } from "../../kernel/core/index.js";
 import { assertCapability, assertSlotReady, createRegistryStore, slotImpl } from "../../runtime/core/index.js";
 import { collectConfigClampDiagnostics, modelDefaultsFor, resolveModuleConfig, type ModuleConfig, type ResolvedConfig } from "./config.js";
 import { freezeReferenceKinds, QUESTIONNAIRE_LIMITS, type QuestionnaireLimits } from "../../effect-policy/core/index.js";
@@ -401,7 +401,17 @@ export function assembleDomains(
     async onSessionTransition(session: string, event: "session-start" | "session-end") {
       if (event === "session-end") {
         for (const wait of scope.waits.list({ session, states: ["waiting"] })) {
-          if (wait.scope.kind === "session") await scope.waits.cancel(wait.ref.id, await scope.clockMs());
+          if (wait.scope.kind !== "session") continue;
+          try {
+            await scope.waits.cancel(wait.ref.id, await scope.clockMs());
+          } catch (error) {
+            if (isPrologueError(error) && error.code === "TASKBOARD_CONFLICT") continue;
+            pushLedgerFailure(scope.ledgerFailures, {
+              kind: "collaboration-attempt-failed",
+              detail: `session-end wait cancel ${wait.ref.id}: ${redactPublicText((error as Error | undefined)?.message ?? "unknown reason")}`,
+              ...(isPrologueError(error) ? { code: error.code } : {}),
+            });
+          }
         }
       }
       return observe({ event, origin: { session }, input: { session } });
