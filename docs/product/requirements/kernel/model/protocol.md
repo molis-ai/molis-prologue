@@ -57,15 +57,17 @@
 
 原有那几条之外：两条协议上**推理与正文分开发**（含从正文里拆出 `<think>`）、**一帧带几样就读几样**、认不出的帧发 `unknown` 且有界、终态带停止原因且没报时是 `unknown`、**拒答与内容过滤是 `failed` 而不是 `completed`**。
 
-
-
 ## Tool identity across protocols
 
-Provider-compatible names are translated only at the selected protocol boundary. Public tool identities and persisted history remain canonical. Translated declarations, historical calls and decoded responses must agree within one request, without collisions or broader tool permissions. An App-supplied protocol adapter owns its own wire naming. The current consumer repair is specified in [the implementation contract](../../../../slices/mcp-model-wire.md).
+Provider-compatible names are translated only at the selected protocol boundary. Public tool identities and persisted history remain canonical. Translated declarations, historical calls and decoded responses must agree within one request, without collisions or broader tool permissions. An App-supplied protocol adapter owns its own wire naming.
 
 ## 同目标原生响应续接
 
-支持思考续接的协议须保留已结束响应的 thinking/text/tool_use 原生块顺序与签名，经 Model 窄口用于同一 Run 的后续工具轮次；不得通过普通正文或 unknown 事件搬运签名。换目标时旧思考不作为新协议原生内容。该需求与公开 reasoning-delta 呈现分开，跨 Run 不声称恢复未保存的签名。见 [补充合同](../../../../slices/model-native-continuation.md)。
+支持思考续接的协议须保留已结束响应的 thinking/text/tool_use 原生块顺序与签名，经 Model 窄口用于同一 Run 的后续工具轮次；不得通过普通正文或 unknown 事件搬运签名。换目标时旧思考不作为新协议原生内容。该需求与公开 reasoning-delta 呈现分开，跨 Run 不声称恢复未保存的签名。
+
+## 附件顺序与无前缀碰撞占位串
+
+一次调用携带多张图片或附件时，`openai-compatible` 与 `anthropic-compatible` 请求体适配器必须保持调用方给定的原始顺序，按序一次性置于对应用户消息正文之前（不得逐张前置导致整组倒序）。附件占位串使用带终止分隔符的无前缀碰撞格式（`PROLOGUE-ATTACHMENT-<nonce>-<index>-END`），确保一次调用携带 11 张及以上附件时序号互不为前缀；Host 拼接替换前仍校验每个占位串恰好出现一次，重复或缺失即以 `MODEL_NETWORK_FAILED` 在出网前拒发、零字节出网。
 
 工具名还原**一条到了就翻**：名字能还原成规范名（本次声明的、历史里出现过的、只列了名字的），这一条立刻按规范名发出（循环因此能让不改世界的读在流还没结束时就开跑）；还原不了的照原名发出。**这里不拦**（2026-11-29，113-7 `HP-03`）：这一次请求摆没摆出这个名字由 [Agent 循环](../../engines/agent/loop.md) 判，不在的只回一条失败的工具结果，同一批里合法的照跑。单次 Model 调用把模型点的名字原样交给调用方。
 

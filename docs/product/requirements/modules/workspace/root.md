@@ -67,13 +67,10 @@
 
 ## 还缺什么
 
-按 [`function-review`](../../../../function-reivew/missing.md) 逐条对照补上。标 `必须` 的会**改变本册的完成门**；标 `应有` 的不进完成门。判据和名单见 [`placement.md`](../../../../function-reivew/placement.md)。
-
 当前没有未补的 `必须`。
-
 
 ## 原生宿主已有授权的接入
 
-受信任消费 App 可以在原生侧通过公开 Host 入口签发目录授权，再把不透明 WorkspaceGrant 交给 workspace 的 adopt 入口。Host 必须能核验该根，域侧与 authorize 共用忽略规则和档位登记，不接收裸路径、不绕过来源核验，不默认信任。具体消费补充合同见 [host-grant-adoption](../../../../slices/host-grant-adoption.md)。完成门补充：真实 Host 签发后可读取，伪造/跨 Host/旧进程引用不能登记，真实桌面消费路径无需向 WebView 传目录路径。
+受信任消费 App 可以在原生侧通过公开 Host 入口签发目录授权，再把不透明 WorkspaceGrant 交给 workspace 的 adopt 入口。Host 必须能核验该根，域侧与 authorize 共用忽略规则和档位登记，不接收裸路径、不绕过来源核验，不默认信任。完成门补充：真实 Host 签发后可读取，伪造/跨 Host/旧进程引用不能登记，真实桌面消费路径无需向 WebView 传目录路径。
 
 选区未完整覆盖第一行时，`window.partialFirstLine` 为真。没有完整字符时范围为空，模型可从第 1 行再读。`read` 仅提供起始行时取至文件末尾，观察与全文回读仍按本轮配置。

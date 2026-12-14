@@ -15,11 +15,11 @@
 ## 可配与可换
 
 - **槽（可换执行逻辑）：** `hook-transport`——钩子往哪投：进程内、子进程、HTTP。**✅ 已建**（收一份 `HookBus`）。
-  - **可用性：** `hook-transport` ✅ 已建（`slots["hook-transport"].impl` 收一份 `HookBus`）。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
+  - **可用性：** `hook-transport` ✅ 已建（`slots["hook-transport"].impl` 收一份 `HookBus`）。完整槽位状态表见 [architecture.md §16.2](../../../../docs/product/architecture.md#162-插件槽形态与当前落地状态)。
 - **可配（登记时逐条给）：** 挂哪个时机；`timeoutMs`（缺省 30 秒，长等待分段计时，Infinity 不设总线截止时间）；`forSession` 钉一条会话；`toolFilter` 只给点名的工具；`blocking`（门前那几个点缺省挡，事后那几个点缺省不等不挡）；`register(…, { replace: true })` 热替换同 id 那一条。命令型钩子的环境名单、超时由 `commandHook` 的 spec 给。
 - **不可配（硬边界）：** 钩子**只能加严**，返回允许盖不过硬拒绝。
 
-判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
+判据见 [architecture.md §16.5](../../../../docs/product/architecture.md#165-每个模块开工前必答四问写入模块-readme可配与可换与短合同)。**换一个场景这个数会不会变？会变就该配。**
 
 ## 落点
 

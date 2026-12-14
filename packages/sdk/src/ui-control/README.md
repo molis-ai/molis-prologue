@@ -25,7 +25,7 @@
 
 **观察与动作已完成**（第 19 段）：`core/control.ts` 装配目标入口，`surface.ts` 维护合同与动作校验，`control-operations.ts` 依次观察、准备和执行，`control-state.ts` 维护同一套目标索引与关闭/释放。事实仍只归此 owner，不另建审批链。
 
-目标的最终释放由同一 owner 提供 `detach`，原 `close` 仍保留关闭项；取消原待审、在途准备及派发检查的合同见[界面目标的最终释放](../../../../docs/slices/ui-surface-detach.md)。生命周期边界不可配置掉，不增加插件槽或第二套审批。
+目标的最终释放由同一 owner 提供 `detach`（原 `close` 仍保留关闭项，不删除历史 `Effect`/`Pending`/`Resource` 事实；`shutdown` 封口新的 `attach`/`detach` 同时保留未 `detach` 的 `closed` 行）。取消原待审、在途准备及派发检查均通过 `prepare(..., assertCurrent)` 同步提交围栏落实（围栏抛错或返回 Promise/thenable 时均在 `Host.commitBatch` 之前拒收；未知准备失败标记阻断同指纹重复提交）。生命周期边界不可配置掉，不增加插件槽或第二套审批。
 
 **接在装配根上，公开入口是 `runtime.surfaces`**，闭集里有 `surface-list` / `surface-observe` / `surface-act` 三样给模型用。这一步是一次明写的决定（`reachability.test.ts` 上那条断言逼出来的）：**「对谁动手」归策略管，而规则表住在 Runtime 上**——接线留给场景，等于每个场景各接一条副作用链。挪上来的是接线，不是驱动。
 
@@ -57,7 +57,7 @@
 
 An attaching owner may supply synchronous `UiSurface.assertCurrent()` for its original round authority. The existing target/epoch fences invoke it before new observations, proposals and dispatch, including the EffectChain's final storage check. Promise-returning guards are refused. Composition retains that exact target guard for the system tool's typed-resource publication and observation-body delivery. A failed check denies the operation without implicitly closing or detaching the target; explicit lifecycle calls still own cleanup.
 
-Original observation identity/scope now travels in `UiExpectedTarget` through observe, assess and perform. Drivers must compare it and keep its synchronous check through their final read/input boundary. Trusted approval adapters use `reviewTarget(exactEffectRef)` to find the original pending plan, not the latest focused target. Single-call cancellation belongs to that observe or prepared plan; it is never global surface state. See UID-05–08 in the [surface contract](../../../../docs/slices/ui-surface-detach.md).
+Original observation identity/scope travels in a frozen `UiExpectedTarget` through `observe`, `assess`, and `perform` (carrying original identity/scope plus a synchronous target/epoch/cancellation check). Drivers must compare it and carry the synchronous check through their awaits and final native read/input boundary; `app-switch` invalidates prior observations and allocates a new epoch only for its own dispatch. Trusted approval adapters use `reviewTarget(exactEffectRef)` to locate the original pending plan (rejecting wrong kind/revision, non-awaiting, cancelled, stale, detached, and shutdown plans; its guard remains valid after acceptance for the original plan only). Single-call `cancelled` predicates belong to that `observe` or prepared plan (ORed with `perform`'s predicate; invalid predicates fail closed) and are never global surface state. First accepted preparation fixes the internal effect ref/plan before cleanup/approval waits; shutdown seals new approval-tail cancellations and drains already-accepted ones without waiting on external callbacks.
 
 观察的字节数由 App 或场景指定，默认不叠加 4 MiB 拒绝。资源库约束照常适用。工具和直调共享目标、观察、动作与审批，每次准备冻结自己的附图预算。截图策略及脱敏器仍属于应用。
 

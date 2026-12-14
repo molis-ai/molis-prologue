@@ -16,7 +16,7 @@
 
 ## 状态与转换
 
-1. **准备。** executable + argv + cwd + 允许的环境变量 + 超时。拒绝 shell 字符串。可再带 `escalate`（跑在沙箱外）或 `grants`（沙箱内点名再要路径 / 网络，见[沙箱落地](../host/sandbox.md)），都进指纹——带了的是另一笔；两样一起给时按出沙箱那一笔算（出沙箱已经盖住点名，`W-05`）。不给超时按 `config.workspace.commandTimeoutMs`（默认不设业务截止）。App 配置或直接调用给 `Infinity` 时，与工具层相同，在准备前换成 `Number.MAX_SAFE_INTEGER` 毫秒以便持久化和传输。保存的检查器声明仍用正整数。模型的 `run-command` 跟这次调用的期限。
+1. **准备。** executable + argv + cwd + 允许的环境变量 + 超时。拒绝 shell 字符串。**工作目录软链越根硬拦**：Node 与 Tauri 两侧在准备命令 `cwd` 时均先解析真实路径（`realpath`）并核验仍在授权根内，根内符号链接指向根外一律报 `ROOT_PATH_DENIED`、零派生进程、零落盘；根内真实目录、尚待创建的安全深路径与 `"."` 仍放行。可再带 `escalate`（跑在沙箱外）或 `grants`（沙箱内点名再要路径 / 网络，见[沙箱落地](../host/sandbox.md)），都进指纹——带了的是另一笔；两样一起给时按出沙箱那一笔算（出沙箱已经盖住点名，`W-05`）。不给超时按 `config.workspace.commandTimeoutMs`（默认不设业务截止）。App 配置或直接调用给 `Infinity` 时，与工具层相同，在准备前换成 `Number.MAX_SAFE_INTEGER` 毫秒以便持久化和传输。保存的检查器声明仍用正整数。模型的 `run-command` 跟这次调用的期限。
 2. **过门。** 计划态禁止。危险命令硬拒绝。
 3. **执行。** Host 跑。前台默认完整交付，应用可设每流字节额度。超额或宿主无法表示全文时须说明省略并保留执行结果，区分 stdout/stderr、退出码、取消、超时。
 4. **回执。** 不冒充测试结论。
@@ -44,7 +44,7 @@
 
 **超时和取消都把整棵子进程树杀掉。** 每条命令自己一个进程组，掐的是**组**不是那一个进程——只杀直接子进程的话，`npm test` 被杀了它拉起来的 vitest 还在跑、还在占端口、还在写文件，「已经停了」就成了一句假话。组已经自己退干净了不算错误。
 
-**Command identity and cancellation.** The command cancellation handle is available during preparation, before any receipt returns. It is separate from the approved operation identity. Fingerprints bind the authorized root, the actual Run when present, and the trusted invocation identity. Re-dispatching the same prepared operation remains at most once; an explicitly new command invocation, including the same check after a fix in the same Run, is a new operation and needs a new approval. Provider tool-call ids are not globally unique operation ids. Direct callers may supply a stable operation key; omitting it retains content idempotency within the actual root/Run. See the current [consumer regression contract](../../../../slices/command-control.md).
+**Command identity and cancellation.** The command cancellation handle is available during preparation, before any receipt returns. It is separate from the approved operation identity. Fingerprints bind the authorized root, the actual Run when present, and the trusted invocation identity. Re-dispatching the same prepared operation remains at most once; an explicitly new command invocation, including the same check after a fix in the same Run, is a new operation and needs a new approval. Provider tool-call ids are not globally unique operation ids. Direct callers may supply a stable operation key; omitting it retains content idempotency within the actual root/Run.
 
 已经跑完的掐不动，返回 `false`。**那不是失败**，是「没有可掐的」。
 
@@ -66,8 +66,6 @@
 `run-command` 多一个 `grants` 参数：模型说得出「这一笔还要读哪条绝对路径 / 要出网」，人对着这句话点头，Host 只放开点名的那几处——**它不是出沙箱的口子**。形状在准备入口核第一道（相对路径、空声明都是 `COMMAND_DENIED`，零准备），Host 执行前再核一道。只接 `run-command`；后台与交互会话走同一条准备入口，本册暂不给模型那两个按钮点名。
 
 ## 还缺什么
-
-按 [`function-review`](../../../../function-reivew/missing.md) 逐条对照补上。标 `必须` 的会**改变本册的完成门**；标 `应有` 的不进完成门。判据和名单见 [`placement.md`](../../../../function-reivew/placement.md)。
 
 当前没有未补的 `必须`。
 

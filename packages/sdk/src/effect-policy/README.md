@@ -12,13 +12,13 @@
 
 不自己碰磁盘、进程或网络（Host 执行），不拥有 Diff 内容或命令语义（工作区拥有）。模型出网不在这条链上。
 
-持久准备、关联审批与恢复的接口合同见 [Effect/Pending 恢复合同](../../../../docs/slices/effect-pending-recovery.md)。Pending 和 Effect 各自拥有状态，联合变化由模块内窄口一次提交；存储只承载类型化快照，composition 只装配。
+Pending 和 Effect 各自拥有状态，关联审批的联合变化经模块内窄口一次原子提交（不额外单独重写 `authorized` 布尔）；存储只承载类型化快照，`composition` 只装配。`PendingLedger.read(ref)` 可读原作用域内的已终态问题记录（不重新放入 open 集合，不赋予回答资格）。
 
-准备可携带原调用的同步提交检查，在原写队列和 Host 提交前拒绝已失效的来源；它只收紧本次准备、不持久化、不授予权限。首个消费者与证据见[界面目标的最终释放](../../../../docs/slices/ui-surface-detach.md)。
+准备可携带原调用的同步提交检查 `assertCurrent`，在原写队列和 `Host.commitBatch` 提交前拒绝已失效来源（抛错或返回 Promise/thenable 一律拒收）；它只收紧本次准备、不持久化、不授予权限。未知准备结果的私有失败标记阻断同指纹重复提交。
 
-原问题等待、持久答案、独立Run输入事件与取消/重启的现役消费合同见 [AskUser](../../../../docs/slices/ask-user.md)。该合同不把UI或第二套等待状态搬入模块。
+**AskUser 与问答等待合同**：`ask-user` 打开原 Pending 后由 Agent 发独立 `awaiting-input` 事件（不借用 `awaiting-approval` 或虚构 Effect），普通问题答复的 `authorized` 始终为 `false`（绝不进入 Effect 批准通道）；问答默认无期限（`Infinity`），工具执行期限不吞掉用户回答时间；事件订阅与等待注册处理「处理器内立即回答」的真实交错且不丢答案，答案持久化在原 Pending 记录中，详细需求见 [等人](../../../../docs/product/requirements/kernel/effect-policy/pending.md)。
 
-问卷这一段（题型、冻结、上界、逐题校验与取值）在 `core/questionnaire.ts`：带类型的题（文本、数字、日期、日期时间、对象引用）、必填、预填、选项说明与推荐，以及公开的纯函数 `validateQuestionnaireAnswer`——App 提交前用它逐题标错，`answer` 用同一把尺做最终判定。合同见 [AskUser 带类型的题](../../../../docs/slices/ask-user-fields.md)。
+问卷这一段（题型、冻结、上界、逐题校验与取值）在 `core/questionnaire.ts`：带类型的题（文本、数字、日期、日期时间、对象引用）、必填、预填、选项说明与推荐，以及公开纯函数 `validateQuestionnaireAnswer`——App 提交前用它逐题标错，`answer` 用同一把尺做最终判定。
 
 首答在提交前复核运行仍接收、App 授权仍有效。纯问答已提交而 Host 回执丢失时只精确确认同一笔记录，未确认不重写。已答重送以冻结题目和答案为准，不受新运行的长度配置影响。命中同名选项时 `QuestionnairePick.indexes` 保留对应的冻结编号，确保不会把改选当成同一答案。
 
@@ -34,11 +34,11 @@
 
 **坏行隔离（113-7 R4-10）。** 启动读回时一条效果或等待记录读不出（信封、正文或形状坏了），或和别的记录对不上（还开着的审批题批的那一笔没了；已过期的不列），就单独跳过，别的照常读回；正文读不了是这一处的事（存储不可用）时按整种读不出交回，不把健康的记录逐条标坏；钥匙解不开（坏密文与拿不到钥匙同一个码）先在同一次里重读，仍解不开而别的正文解开了就是这几条坏了，一条都没解开时整种按读不出、这几条带编号列出，`UnreadableRecord.whole: true`（分不清坏密文和钥匙不在，可能是健康记录：App 先修钥匙 / 重启，确认是真坏再清，清掉即墓碑、钥匙回来也读不回），都清掉之后整种当场放行；不再让整类来源读不出（`effectRecoveryIssue` / `pendingRecoveryIssue` 只在整种列不出来时才有）。跳过的那几条在 `unreadableRecords()` 里（编号与元数据里还读得出的会话 / 跑），`readRecovery().unavailable` 里带 `id` / `session` / `run` 列出，启动之后才坏掉的也从那时起记着（这台 Runtime 手里活着的那几条除外：手里那一份就是真值）。元数据读得出、记着已了结、没派出过或是读的，`unknownOutcome: false`；其余（包括元数据读不出）一律按「可能是一笔已派出、结果未知的写」算（底线 #3：读不出不等于没发生）：`get` 与同指纹的 `find`（只对 `unknownOutcome` 的那几条）报 `STORAGE_RECONCILE_REQUIRED`，不当成没有。出口是 `clearUnreadable(ref, proof?)`：可能是未知写的那一条要 App 担保的证明（`known-not-happened` / `person-confirmed-happened`，Host 回执在这里核不了，报 `EFFECT_RECONCILE_REQUIRED`），别的不要证明；从盘上墓碑那一条，挂着的停写与对账随之解除；不是坏行就什么都不做；这台 Runtime 手里活着的记录照实拒（`STORAGE_CONFLICT`），不墓碑它。等审批、原审查却读不出的那一笔照样装回来，批准那一下照旧拒（`rejectIfReviewUnavailable`），不再让整本账读不出；原审查启动时不读，批准时才现查。等它的审批题没了的那一笔收成拒，不再报整类来源读不出。
 
-`PendingLedger.answer(ref, answer, now, { assertBeforeAnswer })` 的 `assertBeforeAnswer` 是写入前的最后一道同步核对：在临界区里、落盘正前方调用，抛错或返回 Promise 都什么都不写。`PendingLedger.readSettlement(ref)` 精确读取一笔等待和它落定时交给执行者的那份结果（含重启前落定的），不装回、不写盘。`endLiveWaits({ park })` 关机时处理本进程里有活等待者的题：只有属于某一跑（`origin.run`）且未被 `park` 点名的那几道随那一跑结束而取消；`park` 点名的和不属于任何一跑的，等待者被摘下（不唤醒、清掉期限定时器与取消监听），题在盘上仍开着——前者留给停放的跑（[停放的跑](../../../../docs/slices/ask-user-parked-restart.md)），后者重启后照样答得了。关机随后取消的那几跑再各走一次 `endRun`，没有活等待者的那几道也一并关上。
+`PendingLedger.answer(ref, answer, now, { assertBeforeAnswer })` 的 `assertBeforeAnswer` 是写入前的最后一道同步核对：在临界区里、落盘正前方调用，抛错或返回 Promise 都什么都不写。`PendingLedger.readSettlement(ref)` 精确读取一笔等待和它落定时交给执行者的那份结果（含重启前落定的），不装回、不写盘。`endLiveWaits({ park })` 关机时处理本进程里有活等待者的题：只有属于某一跑（`origin.run`）且未被 `park` 点名的那几道随那一跑结束而取消；`park` 点名的和不属于任何一跑的，等待者被摘下（不唤醒、清掉期限定时器与取消监听），题在盘上仍开着——前者留给停放的跑重启后经 `answerAndContinue` / `answerInterrupted` 接续，后者重启后照样答得了。关机随后取消的那几跑再各走一次 `endRun`，没有活等待者的那几道也一并关上。
 
 **等待默认永不过期。** `PendingRequest.ttlMs`、`EffectProposal.approvalTtlMs`/`EffectGate.approvalTtlMs` 不给（或不是有限数）就没有期限，`Pending.expiresAtMs` 那一栏也不在：等待只因回答、显式拒绝、取消或所属那一跑结束而关闭，SDK 不替人设倒计时。只有 App 显式给的有限值才计时，到点按 `expired` 收口（审批记成拒绝），持久记录照旧带墙钟期限、跨重启只换算剩余时间。重启不取消已批未派的 Effect：它保持 `authorized`，同一会话同一跑再 `prepare` 同一指纹拿到的就是原来那一笔、只派一次；那一跑结束（`endRun`）或 App `cancel` 才收回。不是有限数的期限（`Infinity`、`NaN`）按没有期限收下，不落成 JSON 的 `null`。结果真未知的写照旧进对账，不自动重放。
 
-原 Effect 的 `whenSettled(ref, now, signal?)` 消费 Run 取消信号，在未派出时由本模块持久取消并唤醒等待；结论、期限和监听仍归原等待主人。关闭及批准/停止交错见 [待审关闭合同](../../../../docs/slices/effect-wait-shutdown.md)。
+原 Effect 的 `whenSettled(ref, now, signal?)` 消费 Run 取消信号，在未派出时由本模块持久取消并唤醒等待；结论、期限和监听仍归原等待主人，关闭与批准/停止交错按单链提交序裁决。
 
 ## 可配与可换
 
@@ -48,7 +48,7 @@
 
 - **App 的统一权限服务（`PermissionPort`，第 2 层实现注入，不是槽）：** `createRuntime({ permissions: { port, identity, deriveIdentity? } })`。挂了它，长期授权只存 App：人「允许（长期有效）」时链把 `applyRemember` 算出的同一条覆盖范围（`match` / `kinds` / `escalation` / `grants`）经 `recordGrant` 交给 App（`origin: "explicit_grant"`），交回的 `grantId` 记在这一笔上（`Effect.grantId`）；`RememberedRules` 不再记，`remembered()` 不含它。「仅允许本次」与 `remember(rule, { run })` 不经 Port；App 自己调的 `remember(rule)`（不绑一轮）是 App 交给这台 Runtime 的规则，照旧记在这里。`recordGrant` 抛错或 reject：这一笔照做，记一条 `permission-record-failed`，不重试。求值时 `evaluate` 过了安全地板才同步问一次 `check`（不 await），回答在各自那一档生效——`deny` 在显式拒绝那一档（`reason: "rule-deny"`，`why` / `detail` 原样带回，`detail` 不落盘）、`candidates` 逐条按「人批过的」判（`matches` + `approvalCovers`，地板询问时同样免不掉；第一条盖得住的放行，带它的 `via` 与 `grantId`；都盖不住往下落）、`ask` / 直接 `allow` 在显式询问 / 显式允许那一档。直接 `allow` 盖不住逃出沙箱、档位外的点名和上传（`surface` 的 `upload`，落到默认档去问）。`check` 抛错按 App 回了 `ask` 处理（`neverPrompt` 下即拒），记一条 `permission-check-failed`。回 `undefined` 完全等于没挂。身份：提案**准备那一刻**按 `origin.run` 查装配根登记的这一跑身份与授权根（`startAgentRun({ identity })`，不给用 Runtime 级那一份；子代理 / 分叉用 `deriveIdentity(父, { kind, session })`，不给沿用父级——孩子的身份在派出时当场认下、按孩子会话在后台落盘（不挡孩子起跑；写坏记 `permission-record-failed`，关机等它写完），续跑认它，重启后的恢复认落盘那一份；哪条会话算孩子只看会话树上的父亲——分叉建孩子会话的那一笔里就写下，App 自己分叉的也算；有父亲、开跑没给 `identity`、又没有记下的身份时说不出是谁，绝不顶替成 Runtime 级身份），定在这一笔上随它落盘（`StoredEffectRecord.permission`），之后的 `check` / `recordGrant` 只读它；没有 `origin.run` 的用 Runtime 级身份；有 `origin.run` 却查不到的（以及落盘时没带身份的旧记录，零迁移）不问 App、按 `ask` 处理，「记住」退化为只批一次并记 `permission-record-failed`。`origin` 只用来查表与诊断。目标按种类给结构化字段（工具、MCP 工具拆 `serverId` / `toolName`、命令 argv、路径带这一跑的授权根 id（原样转交）——不在任何一跑里或那一跑没有根时不给 `rootId`：这样的路径不进长期授权（不调 `recordGrant`，「记住」退化为只批一次并记 `permission-record-failed`；候选在 SDK 一侧判为盖不住；App 的 `deny` / `ask` / 直接 `allow` 照常）、出网拆 scheme / host / port、界面的 `action` 只在上传与 `destructive` 时给）；数据源改写（`other`）没有目标，App 对它没有意见。审批结果 `PendingOutcome.lifespan`：批准时带 `permanent`（带了 `remember` 且交给了 App / 记进了 Runtime）或 `once`（没带 `remember`，或「记住」退化为只批一次）。**撤销**：装配根在 `createRuntime` 时订阅 `onRevoked` 一次、`shutdown` 退订，只有它触发撤销。每笔 Effect 记着它靠的 `grantId`（盖得住的候选，或「记住」后 App 交回的那条），随 Effect 落盘（`StoredEffectRecord.grantId`），重启后照样找得到。撤某个 `grantId` 走同一条写入道：已批未派的改成 `denied`（`reason: "rule-deny"`），派出时被拒、零执行；撤销落在 Host 开派出名额途中的，动手前那道复核拒掉、零执行；`dispatching` 的经它所在那一跑的 `run.cancel()`（原有取消路径：掐前台命令、关网络、停子任务）停下，迟到的结果不再推动那一跑；App 自己派出、没有一跑可取消的记一条 `permission-revoke-failed`；撤过的 `grantId` 之后即使 App 的缓存还交回，也盖不住新的一笔；复用一笔靠某条授权批下、未派出的 Effect 时，此刻求值不再落在同一条授权上（例如 SDK 没在跑时 App 撤了它）就按此刻的结论重新过门；`stopOnRevoke(ref, stop)` 登记的跨时间的那一类（工作区的后台命令与交互进程）叫停。「已拒」没落上盘：本进程照样拒，记一条 `permission-revoke-failed`。放宽、重启、撤别的授权都零中断；排队、停泊等待、子代理续跑到点时重新过门（App 不再交回撤掉的那条），不另登记。
 
-判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
+判据见 [architecture.md §16.5](../../../../docs/product/architecture.md#165-每个模块开工前必答四问写入模块-readme可配与可换与短合同)。**换一个场景这个数会不会变？会变就该配。**
 
 ## 落点
 
@@ -75,9 +75,9 @@ The Runtime may bind trusted App tool/root grants privately to one Session/Run/a
 
 `reconcile(ref, proof)` 只收口、不再做。`DispatchProof` 三种：`host-receipt`（Host 回执）、`known-not-happened`（`why` 可选，收成 `failed`）、`person-confirmed-happened`（人确认已经发生，`why` 可选，收成 `completed`、没有 Host 回执，`Effect.confirmedBy: { by: "person", why? }` 记下来源并随这一笔落盘）。人是不是真人由给出它的 App 担保。只有这份证明真把它收了口才记 `confirmedBy`；Host 那边没有这一行时也照人说的收成 `completed`。模型与工具没有通向它的入口。每次 `reconcile` 在审计里记一笔 `effect-reconciled`（哪一笔、哪种证明、收成了什么）。装配根在收口之后刷新子任务投影、解开整棵会话树的停写（见 composition README「一跑里的装配杂项」）。
 
-### 只活一轮的常驻批准（2026-10-09）
+### 只活一轮的常驻批准
 
-`remember(rule, { run })` 把一条人批过的规则绑到一次 Run 上：只认 `origin.run` 正好是那一次的提案；不落盘、不进 `remembered()`；那一轮到终态由装配根 `releaseRun(run)` 扔掉（「只这一轮」本来就是这个意思；记住的长期批准不受结轮影响），对已经结束的 Run 它什么都不做；`forget` 照样收得回。
+`remember(rule, { run })` 把一条人批过的规则绑到一次 Run 上：只认 `origin.run` 正好是那一次的提案；不落盘、不进 `remembered()`；**不随子代理派出传递给子 Run**（长期授权由 App 权限服务承接）；那一轮到终态由装配根 `releaseRun(run)` 扔掉（「只这一轮」本来就是这个意思；记住的长期批准不受结轮影响），对已经结束的 Run 它什么都不做；`forget` 照样收得回。
 
 `endRun(run)` 是那一轮的收场：装配根在每次 Run 走到终态时叫（关机时对它取消的那几跑等它落盘），关掉那一轮留下还开着的等待（不论有没有活的等待者——离开计划的确认、脚本或配方步骤留下的审批都算，关联的未派出审批跟着取消），并取消它已批未派的 Effect；之后晚到的回答什么都不授权。已派出、结果未知的不动，照旧进对账。按指纹接着用一笔已有 Effect 只在同一会话、同一跑里，而且重新按此刻的规则求值：此刻说拒就拒，旧批准不再算数。需求见[等人](../../../../docs/product/requirements/kernel/effect-policy/pending.md)的「本轮以后都准」。
 
@@ -93,7 +93,7 @@ The Runtime may bind trusted App tool/root grants privately to one Session/Run/a
 
 ### 归属上的三项关联（BL-162）
 
-`EffectOrigin` 在 `session / run / character` 之外有三项**可选的**：`toolCall`（模型回复里的 tool call id）、`modelCall`（产生这次调用的那一次模型调用，值就是同一跑里的 `usage-recorded.callId`）、`step`（`{ board, node, generation }`：准备那一刻这一跑绑着的那一步——**只认绑定节点**，它在 `running`、代次还是这一跑开尝试时的那一代才有；后代不看，子任务那一步由子 Run 自己盖）。引擎那几条路由引擎盖：来自循环手里的事实（请求上的 `callId`、这一轮的模型调用编号、任务图此刻的状态），不读工具参数、不按时间先后推；App 经 `effects.prepare` 和 `gate.origin` 给的照收（在 `freezeOrigin` 的判据之内）。**三项只作关联，不作授权**，也都**不进指纹**，所以同一指纹的第二次提案拿到已有的那笔、归属仍是第一个提案人的。收和读同一个判据（`freezeOrigin`）：在却不合规的栏进门就拒（`EFFECT_ORIGIN_INVALID`，零写入）；落盘跟着等待和效果走，读回来这一栏在、却读不成，整条记录算损坏，不在才是没有。**编号超长截断**：`toolCall`、`modelCall`、`step.board`、`step.node` 各自非空，超过 `ORIGIN_STAMP_CHARS`（256，和 SDK 里引用 id 的上限一致）个字符的截到那么长再收（不劈开代理对），是同一个取法（`originStamp`）的一部分——服务商或 Host 给的 id 不归我们管，却会写进每笔副作用的账；引擎盖章、App 经 `effects.prepare` / `gate.origin` 给的、从盘上读回的都走它，超长不拒、不挡工具（113-7 `E-06`）。空串、不是字符串的仍按不合规拒。读板时只认「板不在」（`TASKBOARD_NOT_FOUND`）：那种情况只是不盖 `step`，别的错误照常抛出，不吞。子 Run 的写带子 Run 自己的编号，不映射回父亲；脚本、配方里的步骤没有 `callId`，也就没有这三项。详见 [`docs/slices/call-attribution.md`](../../../../docs/slices/call-attribution.md)。
+`EffectOrigin` 在 `session / run / character` 之外有三项**可选的**：`toolCall`（模型回复里的 tool call id）、`modelCall`（产生这次调用的那一次模型调用，值就是同一跑里的 `usage-recorded.callId`）、`step`（`{ board, node, generation }`：准备那一刻这一跑绑着的那一步——**只认绑定节点**，它在 `running`、代次还是这一跑开尝试时的那一代才有；后代不看，子任务那一步由子 Run 自己盖）。引擎那几条路由引擎盖：来自循环手里的事实（请求上的 `callId`、这一轮的模型调用编号、任务图此刻的状态），不读工具参数、不按时间先后推；App 经 `effects.prepare` 和 `gate.origin` 给的照收（在 `freezeOrigin` 的判据之内）。**三项只作关联，不作授权**，也都**不进指纹**，所以同一指纹的第二次提案拿到已有的那笔、归属仍是第一个提案人的。收和读同一个判据（`freezeOrigin`）：在却不合规的栏进门就拒（`EFFECT_ORIGIN_INVALID`，零写入）；落盘跟着等待和效果走，读回来这一栏在、却读不成，整条记录算损坏，不在才是没有。**编号超长截断**：`toolCall`、`modelCall`、`step.board`、`step.node` 各自非空，超过 `ORIGIN_STAMP_CHARS`（256，和 SDK 里引用 id 的上限一致）个字符的截到那么长再收（不劈开代理对），是同一个取法（`originStamp`）的一部分——服务商或 Host 给的 id 不归我们管，却会写进每笔副作用的账；引擎盖章、App 经 `effects.prepare` / `gate.origin` 给的、从盘上读回的都走它，超长不拒、不挡工具。空串、不是字符串的仍按不合规拒。读板时只认「板不在」（`TASKBOARD_NOT_FOUND`）：那种情况只是不盖 `step`，别的错误照常抛出，不吞。子 Run 的写带子 Run 自己的编号，不映射回父亲；脚本、配方里的步骤没有 `callId`，也就没有这三项。
 
 ### 种类、规则与结论的词汇（2026-11-29，五档）
 

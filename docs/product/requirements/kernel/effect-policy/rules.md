@@ -62,15 +62,12 @@
 
 ## 还缺什么
 
-按 [`function-review`](../../../../function-reivew/missing.md) 逐条对照补上。标 `必须` 的会**改变本册的完成门**；标 `应有` 的不进完成门。判据和名单见 [`placement.md`](../../../../function-reivew/placement.md)。
-
 当前没有未补的 `必须`。
 
 以下是 `应有`，**不属于完成门**：
 - （已落地）读、本机写、命令、往外送分开的默认策略，仍是同一套求值器，见上面的「默认那一档」。
 
-
-2026-09-12 consumer contract: a tool matcher may constrain the canonical name by a nonempty literal namePrefix, conjunctively with exact name and inputGlob. This scopes dynamic tool namespaces such as mcp: without weakening ask/deny precedence or affecting path/network matching. See [the bounded correction](../../../../slices/tool-policy-prefix.md).
+2026-09-12 consumer contract: a tool matcher may constrain the canonical name by a nonempty literal namePrefix, conjunctively with exact name and inputGlob. This scopes dynamic tool namespaces such as mcp: without weakening ask/deny precedence or affecting path/network matching.
 
 常驻命令规则未指定方式时覆盖全部方式。由一次审批自动推导的最小匹配还要保留前台、后台、脱离本次 Run 的后台或交互方式。授权端要么记下这一维度，要么保留单次批准，不能暗中扩大为全模式。
 

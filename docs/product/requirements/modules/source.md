@@ -20,6 +20,7 @@
 - [索引](./source/index.md)
 - [搜索与引用](./source/search.md)
 - [按提示抽取](./source/extract.md)：小模型抽答案，不把整页塞给主模型
+- [网页搜索](./source/web-search.md)：按关键词搜索公开网页的独立 adapter，统一走 Host 出网门
 
 ## 不拥有
 

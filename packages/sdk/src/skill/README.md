@@ -34,7 +34,7 @@
 - **不可配（硬边界）：** 技能改不掉工具闭集；权限岛 = 清单 ∩ 父亲 ∩ Host，只收窄（温和求交，不报错）；schema 声明了 `properties` 时只填声明过的参数名；取包每条 git 命令都带 `SAFE_GIT_FLAGS`（`core.hooksPath=/dev/null`、子模块与 LFS 过滤器关闭、`protocol.allow=never` 只开 https / ssh / 人点名的本地路径、凭据助手清空、`core.sshCommand=ssh`），环境只透传 `PATH` 与代理变量——不给 `HOME` / `XDG_CONFIG_HOME`（用户级 git 配置进不来），也不给任何 `GIT_*`；Host 还会按硬名单剥掉 `SSH_AUTH_SOCK`、`LD_*` / `DYLD_*`、`NODE_OPTIONS`、`GITHUB_*` 与各种 `*_TOKEN`。**私有 Skill 仓库只能走 HTTPS（凭据由 App 提供），不支持 SSH agent 认证**；认证失败时错误消息会这样说。git 自己连网、不经 Host 出网通道，所以 `createGitSkillFetcher({ egress })` 在起 git 之前用 Host 那同一把地址判断（`assertResolvedAddressesArePublic`）核主机：私网、链路本地、云元数据拒，回环跟 App 给 Host 的回环开关走，名字解析出的所有地址都核；拒了就是 `NETWORK_TARGET_DENIED`，git 一次都不起。重定向关闭（`http.followRedirects=false`）。DNS 重绑定在这条路上钉不住（git 会自己再解析一次）。**本机 git 来源（绝对 / 相对路径、`file://`）由 git 直接读，不过 Host 的路径闸**：只收 App 自己选定的本机路径，绝不转发从不可信处拿到的本机路径（目录列表、场景包声明、模型输出）；要按授权根读，用 `kind: "directory"`。
 - **用户可调：** 谁能改哪份 Skill 归消费 App 的权限层（Work 的 `asset:edit:skill:<id>`），SDK 不设版本锁。
 
-判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
+判据见 [architecture.md §16.5](../../../../docs/product/architecture.md#165-每个模块开工前必答四问写入模块-readme可配与可换与短合同)。**换一个场景这个数会不会变？会变就该配。**
 
 ## 落点
 
@@ -47,7 +47,7 @@
 - `core/invoke.ts` — 准备意图 + 接受前复验指纹。**权限岛温和求交，只收窄**：清单里有、这一跑没有的工具就是不给；缺密钥在准备阶段就说，**不到对话里去要**——「配好了没有」按凭据**名字**答：Runtime 记下经 `runtime.credentials` 写入 / 替换 / 查看过的标签，用到时再向 Host `inspectCredential` 核一次状态，明文从不经过 JS（113-7 `OM-C05`；Host 没有列凭据的口，重启后要 App 再 `inspect` 或写一次才认得）。有配方的技能点了 `fork` 也就地跑完（回执 `mode: "inline"`），不再报 `RECIPE_NO_EXPANSION`。`fillSkillBody` 字符串原样填、其余按 JSON；有 schema 先校验、只认声明过的名字为占位；无 schema 也收参数，但只进 `$ARGUMENTS`。回执带 `contentFingerprint`，说清跑的是哪一份内容。
 - 有限配方在某一步取消、或已派出的写结果未知时停止，错误保留原码，带上前面成功步骤的编号、工具名与脱敏回执摘要；仅已核实的未知写进入对账。
 - `core/install.ts` — 装包：来源说明符只守注入；扫描命中进安装结果的 `warnings`，不拒装。
-- `plugin/git.ts` — 默认取包器，经 `SkillFetchPort` 读取或派出所需 Host 操作；包公开 factory/type 的补充合同见 [skill-fetcher-entry.md](../../../../docs/slices/skill-fetcher-entry.md)。
+- `plugin/git.ts` — 默认取包器，经 `SkillFetchPort` 读取或派出所需 Host 操作（保留 `SAFE_GIT_FLAGS` 禁自动钩子）。
 
 ## 旧实现做过什么（行为参考）
 
@@ -60,7 +60,7 @@
 功能定义只在需求分册里。本文件不复述功能清单，也不记进度。
 
 
-Skill 权限岛同样支持本 Run 已装配的 App/场景包工具；仍受原 Run、角色、Session 可见性及实际策略约束。交互式 recipe ask 与直接 Run.cancel 等待 pending 的既有缺口未在本次扩大修复，见 [合同与验收](../../../../docs/slices/skill-contributed-tools.md)。
+Skill 权限岛同样支持本 Run 已装配的 App/场景包工具；仍受原 Run、角色、Session 可见性及实际策略约束。交互式 recipe `ask` 与直接 `Run.cancel` 等待 pending 仍按现有工具调用器边界处理。
 
 工具结果回读只承认原始注册。每次注册或更新产生新的不可变引用，快照独立持有目录，按当前角色清单和所需工具复核。注销、换装、移出清单均不能继续读取旧结果。
 

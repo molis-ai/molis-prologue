@@ -6,17 +6,18 @@
 
 ## 写入与进程的职责
 
-`Mutation` 只拥有文件修改、检查点及回退；`Processes` 只拥有命令派出、前台/后台/交互进程、输出与取消。Host 命令入口先解析授权根，再调用对应主人，不增加第二套 SDK 副作用链。stdout/stderr 同时排空且各保留至多 64 KiB；多字节跨块与截断不产生坏字符，非法字节游标明确失败。进程及管道结束后才发布 done/退出码；取消仍杀进程组，已结束的取消返回 false。
+`Mutation` 只拥有文件修改、检查点及回退；`Processes` 只拥有命令派出、前台/后台/交互进程、输出与取消。Host 命令入口先解析授权根，再调用对应主人，不增加第二套 SDK 副作用链。stdout/stderr 同时排空：前台命令默认完整保留输出（可由 `foregroundOutputBytes` 配置单路 UTF-8 字节上限），后台与交互进程默认按 `processOutputWindowBytes`（缺省 4 MiB，夹紧到 `4 B..Number.MAX_SAFE_INTEGER`）滑窗保留最新字节；多字节跨块与截断不产生坏字符，非法字节游标明确失败。进程及管道结束后才发布 done/退出码；取消仍杀进程组，已结束的取消返回 false。
 
-## 现有能力
+## 现有能力（Host 协议 5.0）
 
-- **握手与身份。** 报出这台 Host 真有的能力；缺必需能力就失败，不降级成「先用着」。**报的是这次构建真的授予的那几档**——见下面「能力表照实报」。
-- **只写凭证。** API Key 进钥匙串，JS 读不回来。出网前由本层注入 `Authorization: Bearer` 或 `x-api-key`。
-- **模型发网。** 准备、执行、取消、查询四条命令，流式字节回给 JS 解析。
-- **授权根内文件操作。** 用户点名一棵目录后签发不透明根引用，列举、搜索、读取、补丁、移动与回退都经同一授权根检查，挡住 `..` 与符号链接逃逸。进程退出授权失效。
-- **进程与存储。** 前台、后台及交互进程共用输出与取消规则；本地存储支持 CAS、批次和安全正文。写文件与进程需要 App 的相应 ACL/能力声明，且 read-only 档位默认拒绝；不提供 OS 沙箱。
+- **握手与身份。** 报出这台 Host 真有的能力；缺必需能力就失败，不降级成「先用着」。**报的是这次构建真的授予的那几档**（见「能力表照实报」），并按当前平台真探 `sandbox`、按出网装配真报 `enterpriseNetwork`。
+- **只写凭证与安全枚举。** API Key 与 OAuth 凭据进系统钥匙串（按受信任 Tauri `app.config().identifier` 派生独立服务名，见 `V-P0-04`），JS 读不回来。出网前由本层注入 `Authorization: Bearer`、`x-api-key` 或 MCP 通道允许的 `authScheme: { mcpHeader }`；`credential_list` / `credential_inspect` 仅回引用、原始标签、状态与版本。
+- **受控出网与单通道流。** 准备、执行、取消、查询四条命令，流式字节经单一 Tauri `Channel` 按序送回 JS（`{ type: "response" | "chunk" | "finished" }`）；JS 仅在 `invoke` 返回与有序 `finished` 标记双双到达且一致后才结案，`invoke` 拒错立即收口，零 sleep 宽限启发式。
+- **授权根内文件操作与监听。** 用户点名一棵目录后签发不透明根引用（`WorkspaceGrant.ref` 与持久化 `durableKey` 分离），列举、读取（含行窗选区与扩展名 MIME 提示）、补丁、路径变更、检查点回退与目录监听（`workspace_watch`/`workspace_unwatch`）均经同一授权根检查，挡住 `..` 与符号链接逃逸；内容检索统一由 SDK 侧经 `listDir`/`readFile` 完成，不设原生 `workspace_search` IPC。进程退出授权失效。
+- **原生资源吸入与私有物理日志。** `resource.intake`（`intake_open/stage/publish/read/discard/destroy/hold`）与仅限 Host 私有目录的追加日志（`log_open/append/read`）随默认档开放，握手 `resource.intake` 报 `present`。
+- **进程、OS 隔离与加密存储。** 前台、后台及交互进程（支持 `rootRef: null` 独立 stdio MCP）共用输出窗口、双字节游标（`cursor`/`stderrCursor`）与取消规则；本地存储统一单库 SQLite WAL（按 `app.config().identifier` 隔离主密钥、规范 AEAD AAD `prologue-record-v1\0${kind}\0${id}\0${version}`、`Zeroizing` 清零、SQLite `BEGIN IMMEDIATE` 写锁串行化 CAS 与 `batchAction: "compare" | "discard"`）。写文件与命令需相应 ACL 档位，且受当前沙箱档位门禁约束：**同步文件写持沙箱档位锁至落盘；进程入口仅持锁至 spawn/输入完成（不让长命令阻塞收紧档位，收紧档位不代替取消已运行进程）**。
 
-网络目标按解析后的 IP 检查，包括 IPv6 与 IPv4 映射地址；每一跳 DNS 的所有候选必须通过，HTTP 客户端固定使用该次结果，不能再次解析或经环境代理绕过。解析服从取消和总超时。对应 SYS-16/17 的范围与验证见 [本次短合同](../../docs/slices/system-review-fixes.md)。
+网络目标按解析后的 IP 检查，包括 IPv6 与 IPv4 映射地址；每一跳 DNS 的所有候选必须通过，HTTP 客户端固定使用该次结果，不能再次解析或经环境代理绕过；解析服从取消和总超时。完整安全不变量矩阵见 [`SECURITY-INVARIANTS.md`](../../docs/development/SECURITY-INVARIANTS.md)。
 
 ## 能力表照实报：构建期从 `capabilities/` 推出来
 
@@ -47,27 +48,30 @@ tauri::Builder::default().plugin(prologue_host_tauri::init!())
 
 插件自己的 `build.rs` 核 `permissions/default.toml`：这两档都在、默认档不夹带它们的任何一条 `allow-*` 权限，对不上就构建失败（默认档里直接套某一档的标识，这里不核）。
 
-这里只是「报得准」。真正挡人的是 Tauri ACL 和 Host 自己的复核——多报一档不会多放行一条命令。声明能力表**不是一个把没实现的东西说成有的口**：sandbox 由原生启动探测决定，resource.intake 仍缺失。
+这里只是「报得准」。真正挡人的是 Tauri ACL 和 Host 自己的复核——多报一档不会多放行一条命令。声明能力表**不是一个把没实现的东西说成有的口**：`sandbox` 由启动时真实 OS 隔离探测决定（macOS Seatbelt / Linux `bwrap`+seccomp 可用时报 `present`，其余报 `absent`），`resource.intake` 已实现并报 `present`。
 
 ## 出网（与 Node Host 同一份合同）
 
-- **通道**：`model` / `web` / `mcp` / `hook` 各自要放行（`network_allow` 收齐四条再加 `loopback`），钩子往外发和别的通道走同一道地址闸：回环由 App 明确授权。原生插件的 `network.allowedPrivateHosts` 可以指定内网主机或精确的回环主机和端口，单次 addressPolicy 只能收紧，云元数据一律拒，名字解析出来的每个地址逐个核，重定向逐跳复核。
-- **准备请求是一份结构**（`prologue_host_contract::ModelNetworkPrepareRequest`），正文是 base64；`workspace_read_bytes` 的字节同样 base64。
-- **本机模型不带钥匙**：模型通道 `authScheme: "none"`、不给 `credentialRef`，只许打显式放行了的回环（无密码 Ollama / LM Studio）。桌面 Host 还没有点名局域网主机这一项（Node Host 的 `allowedPrivateHosts`）。
-- **`maxResponseBytes` / `imageDownloadOf`**：声明的和收到的正文都不许超过上限；改图下载只 GET 一次已完成模型调用返回的那张图，不带钥匙、正文和头，重定向可以换到图床，但每一跳和第一跳过同一道地址闸：https；回环只许准备时核过的那一个原模型来源（**按来源判**，别的端口、解析到回环的别的名字都不行）；局域网主机一律拒（桌面 Host 还没有点名这一项）。
+- **通道**：`model` / `web` / `mcp` / `hook` 各自要放行（`network_allow` 收齐四条再加 `loopback`），钩子往外发和别的通道走同一道地址闸：回环由 App 明确授权。原生插件的 `network.allowedPrivateHosts` 可指定允许的内网主机或精确的回环主机和端口，单次 `addressPolicy` 只能收紧，云元数据 `169.254.169.254` 一律拒，名字解析出来的每个地址逐个核，重定向逐跳复核。
+- **准备请求是一份结构**（`prologue_host_contract::ModelNetworkPrepareRequest`），正文与 `workspace_read_bytes` 及存储 `secureBody` 写路径统一走 Base64（`storage_read_secure` 走二进制 Response）。
+- **本机模型不带钥匙**：模型通道 `authScheme: "none"`、不给 `credentialRef`，允许打显式放行的回环或 `network.allowedPrivateHosts` 中允许的内网主机（无密码 Ollama / LM Studio / 局域网模型服务）。
+- **`maxResponseBytes` / `imageDownloadOf`**：声明的和收到的正文都不许超过上限；改图下载只 GET 一次已完成模型调用返回的那张图，不带钥匙、正文和头，重定向可换图床，但每一跳和第一跳过同一道地址闸（https、或准备时核过的同一原模型回环来源、或 `network.allowedPrivateHosts` 允许的内网目标，云元数据永禁）。
 - **计时**：`connectTimeoutMs` 管发出到拿到最终响应头（含重定向各跳），拿到头就撤；之后只有 `idleTimeoutMs`（块与块之间的静默）。
 - **重发与拒绝**：408 / 429 / 500 / 502 / 503 / 504 / 529 记 `retryable` 并读 `Retry-After`（秒或 HTTP 日期）；收了 2xx 的头、一个字节没到就断，记 `retryable` + `unanswered`（拒绝的正文断了不算）；吐出过字节的绝不重发。不交给调用方的 400 / 413 / 422 读至多 4 KiB，在 Rust 里归进闭集 `providerReason`，错误信封只带 `status` / `providerReason` / `retryable`，对方原文不出 Host。
-- **握手**照实报 `enterpriseNetwork: { proxy: "none", trust: "bundled" }`（显式不走代理，只认 webpki 内置根）和 `detached: false`（跟着窗口一起没）。
+- **握手**照实报 `enterpriseNetwork`（按 `network.proxy` / `extraCaFile` 及系统环境解析结果输出，非硬编码直连）和 `detached: false`（跟着窗口一起没）。
 
 ## 消费 App 原生授权入口
 
-公开 `authorize_workspace` 供受信任 App 的 Rust 代码在确认用户已授权后调用；与 workspace_authorize IPC 共用同一根登记实现和当前插件状态，返回公开 WorkspaceGrant，不暴露路径或 HostState。未安装插件/目录不可用明确失败。它不替 App 判断用户是否授权，App 必须先核验；不得把它接成不受限的插件业务入口。行为与验收见 [补充合同](../../docs/slices/host-grant-adoption.md)。
+公开 `authorize_workspace` 供受信任 App 的 Rust 代码在确认用户已授权后调用；与 `workspace_authorize` IPC 共用同一根登记实现和当前插件状态，返回公开 `WorkspaceGrant`，不暴露路径或 `HostState`。未安装插件/目录不可用明确失败。它不替 App 判断用户是否授权，App 必须先核验；不得把它接成不受限的插件业务入口。接线说明见 [`docs/embedding-desktop.md`](../../docs/embedding-desktop.md)。
 
-存储 CAS 的版本检查与落盘由逐记录独占写声明覆盖，跨进程仍只有一个写主人。声明崩溃遗留不自动抢占，返回 STORAGE_CONFLICT 并交回对账；读口可检查已提交记录。
+存储 CAS 的版本检查与落盘由单库 SQLite WAL（长连接、`BEGIN IMMEDIATE` 写锁、`BUSY_TIMEOUT = 5s`）串行化，跨进程仍只有一个写主人；进程在事务中途崩溃由 SQLite 自动回滚，无遗留写声明。`STORAGE_CONFLICT` 严格保留给 CAS 版本不匹配，锁等待超时返回 `STORAGE_UNAVAILABLE`（可重试），仅提交阶段失败才入对账；读口可检查已提交记录。
 
-### 命令隔离与用户决定
+### 命令隔离、路径硬边界与用户决定
 
-工作目录与根由同一次授权解析，命令仍经 Processes 派出。macOS 由 Seatbelt 执行，规则在编译时从 SDK 同源配置嵌入。首次构建需要完整源码树。运行时不依赖 SDK 源文件。握手报告缺少系统隔离时，只有受信原生代码可以在取得用户同意后调用 `set_sandbox_unavailable_consent(app, true)?`。传 false 撤回，下一次派出前生效。支持隔离时该选择不生效。命令执行权限和审批仍独立生效。
+工作目录与根由同一次授权解析，命令仍经 `Processes` 派出：
+- **工作目录与 `PATH` 硬约束**：命令准备先对 `cwd` 做 `realpath` 复核（符号链接指向授权根外一律报 `ROOT_PATH_DENIED`、零进程启动）；启动前从 `PATH` 中丢弃 `.`、空项与相对路径条目（仅保留绝对路径条目，如 `$HOME` 工具链或 `.venv/bin` 照常保留；无剩余绝对项时不注入 `PATH`），并硬拦 `LD_*`/`DYLD_*`/`NODE_OPTIONS`/`RUBYOPT`/`PERL5OPT`。
+- **多平台隔离实现**：macOS 由 Seatbelt 执行（规则在编译时从 `packages/sdk/src/host/plugin/seatbelt.json` 嵌入）；Linux（x86_64/aarch64）由 `/usr/bin/bwrap` + seccomp BPF 执行（从 `linux-isolation.json` 嵌入，首次构建需完整源码树，运行时不依赖 SDK 源文件）；Windows 无 OS 沙箱，无隔离同意模式下经同目录 `prologue-command-job.exe` 以 Job Object 托管子进程树生命周期。
+- **缺失隔离知情选择**：握手报告 `sandbox: "absent"` 时，未授权启动直接报 `HOST_CAPABILITY_MISSING`；仅受信任原生代码可在取得用户知情同意后调用 `set_sandbox_unavailable_consent(app, true)?`（传 `false` 撤回，下一次派出前生效；支持隔离时该选择不生效）。命令执行权限与审批仍独立生效。
 
 原生插件设置 `allowCommandEscalation: true` 明确启用工作区外单条命令。仍由原审批链逐笔授权，缺省关闭。同意缺失隔离的风险不会自动打开它。
 

@@ -46,9 +46,6 @@
 
 ## 还缺什么
 
-按 [`function-review`](../../../../function-reivew/missing.md) 逐条对照补上。标 `必须` 的会**改变本册的完成门**；标 `应有` 的不进完成门。判据和名单见 [`placement.md`](../../../../function-reivew/placement.md)。
-
 当前没有未补的 `必须`。
-
 
 按需回放只读取有权限的当前应用。带键成功结果使用加密存储，回放不启动模型。可用 `runtime.replayFunction(key, contract.ref)` 精确指定。省略引用时在已登记合同中取最近成功的一次。结果不再带 contractVersion，身份取 contractRef。损坏行仅影响对应键。

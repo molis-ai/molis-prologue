@@ -49,14 +49,11 @@
 
 ## 还缺什么
 
-按 [`function-review`](../../../../function-reivew/missing.md) 逐条对照补上。标 `必须` 的会**改变本册的完成门**；标 `应有` 的不进完成门。判据和名单见 [`placement.md`](../../../../function-reivew/placement.md)。
-
 当前没有未补的 `必须`。
-
 
 ## 新持久正文的销毁完成边界（2026-09-11）
 
-[Review 资源恢复合同](../../../../slices/review-resource-recovery.md) 新增持久正文后，ResourceStore 的 revoke/collect 需返回 Promise，Runtime 的既有异步 collectResources 等待 Resource 主人完成物理销毁。成功后重启不可读回；销毁失败明确失败，有效租约仍阻止回收。只适配真实 I/O 完成边界，不新建第二份租约或回收账。
+引入持久正文后，ResourceStore 的 revoke/collect 需返回 Promise，Runtime 的既有异步 collectResources 等待 Resource 主人完成物理销毁。成功后重启不可读回；销毁失败明确失败，有效租约仍阻止回收。只适配真实 I/O 完成边界，不新建第二份租约或回收账。
 
 ## 内存池压力
 

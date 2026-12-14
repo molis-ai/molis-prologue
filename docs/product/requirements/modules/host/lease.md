@@ -50,7 +50,7 @@
 
 两个进程抢同一个资源名，只有一个拿到；持有者过期后另一个才拿得到；崩溃的进程留下的租约能被列出来并在到期后自动失效。
 
-**排队等待已做（2026-09-30，[`host-lease-queue`](../../../../slices/host-lease-queue.md)）。** `waitLease({ resource, ttlMs, timeoutMs, signal? })`：票落在 Host（Node `<stem>.waiters/<票>.wait`、Tauri 同一 guard 锁下的同名目录、内存 Host 进程内），先来先得；`acquireLease` 让位给登记在前的票（`LEASE_HELD`，消息说明有人在等）；`timeoutMs` 到报 `LEASE_WAIT_TIMEOUT`，`signal` 取消报 `CANCELLED`，两种都撤票；崩溃的等待者的票到期即失效。别的进程放开这件事从本进程看不见，Host 按固定间隔复核（Node `createNodeHost({ leaseWaitPollMs })`，默认 50ms），同一进程里放开的立刻叫醒；**等待者自己不轮询 `acquireLease`**。补丁那一侧由 `config.workspace.leaseWaitMs`（默认 0 = 不等）决定等不等；等到之后 Host 仍核基础内容，另一个窗口真改过报 `PATCH_BASE_CHANGED`——排队解决的是瞬时撞上，不是合并冲突。真实证据：`host-lease-queue.live.test.ts`（几个 Node Host 共用一个落盘位置）、`cargo test -p prologue-host-tauri`（两个 `LeaseStore` 排队 + 真实第二进程等到放开才拿到）。
+**排队等待已实现。** `waitLease({ resource, ttlMs, timeoutMs, signal? })`：票落在 Host（Node `<stem>.waiters/<票>.wait`、Tauri 同一 guard 锁下的同名目录、内存 Host 进程内），先来先得；`acquireLease` 让位给登记在前的票（`LEASE_HELD`，消息说明有人在等）；`timeoutMs` 到报 `LEASE_WAIT_TIMEOUT`，`signal` 取消报 `CANCELLED`，两种都撤票；崩溃的等待者的票到期即失效。别的进程放开这件事从本进程看不见，Host 按固定间隔复核（Node `createNodeHost({ leaseWaitPollMs })`，默认 50ms），同一进程里放开的立刻叫醒；**等待者自己不轮询 `acquireLease`**。补丁那一侧由 `config.workspace.leaseWaitMs`（默认 0 = 不等）决定等不等；等到之后 Host 仍核基础内容，另一个窗口真改过报 `PATCH_BASE_CHANGED`——排队解决的是瞬时撞上，不是合并冲突。真实证据：`host-lease-queue.live.test.ts`（几个 Node Host 共用一个落盘位置）、`cargo test -p prologue-host-tauri`（两个 `LeaseStore` 排队 + 真实第二进程等到放开才拿到）。
 
 ## 应有
 

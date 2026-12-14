@@ -39,7 +39,7 @@
 
 **不属于完成门**（README 三档规则 1、2）。原来这几条混在上面的编号步骤里，会被读成流程的一环。
 
-- **应有。** 旁路、汇总。真并行时文件冲突回工作区队列。（工人认领租约、插入动作、协作策略的零消费者实现已于 113-7 整删，见 [瘦身合同](../../../../slices/slimming-batch-113.md)。）
+- **应有。** 旁路、汇总。真并行时文件冲突回工作区队列。（工人认领租约、插入动作、协作策略的零消费者实现已整删。）
 
 ## 派出、列出、取消
 
@@ -109,7 +109,7 @@
 
 - **看**是只读的，没有副作用，也没有权限问题——都是这台 Runtime 自己的事。
 - **掐**和取消父亲同级：App 本来就能取消一次 Run，取消其中一个孩子不比那个更危险。而人看着一个跑飞的子任务却停不掉它，是这一层最难解释的状态。取消**往下传**，也不把已经发生的外部动作假装撤销。
-- **可信用户输入**（2026-11-16 用户授权的合同增量）：`Runtime.subagents.send` 绑定精确父 Session/Run、child、预期子 Run 和请求键，走原输入 owner 与回执。没有原件时是 person，有受信 App 原件时为 app 并保留原件；模型 `steer-subagent` 仍为 peer。普通发送不启动、不答题、不批准，沿[本片合同](../../../../slices/subagent-user-input.md)。派发/自然交回签发的 authority 代次必须仍成立；缺凭据只读，不猜补。
+- **可信用户输入**（2026-11-16 用户授权的合同增量）：`Runtime.subagents.send` 绑定精确父 Session/Run、child、预期子 Run 和请求键，走原输入 owner 与回执。没有原件时是 person，有受信 App 原件时为 app 并保留原件；模型 `steer-subagent` 仍为 peer。普通发送不启动、不答题、不批准，严格沿原输入 owner 与回执语义执行。派发/自然交回签发的 authority 代次必须仍成立；缺凭据只读，不猜补。
 
 **登记表是 Runtime 级的**，一台 Runtime 一本；幂等身份由精确父 Session、父 Run 和该父任务的子键共同确定。同一父运行的重试返回原把手，不同父运行可以使用相同子键。App list/get 是受信任的全局观察入口；模型侧等待、转向和父取消必须按精确父 Session/Run 隔离，显示用的点号键不构成权限。
 
@@ -133,7 +133,7 @@ App 那边**不必等 Run 结束就看得出谁在跑**：三个孩子派出去�
 
 ## 还缺什么
 
-2026-09-13 已按 [深度与恢复合同](../../../../slices/subagent-depth-recovery.md) 验收并集成消费方复现的回退修复：真实深度、跨 Runtime 父子恢复、精确父 Session/Run 隔离、关系持久提交前零子执行，以及提交失败/父取消的收尾。公开 SDK 独立行为与真实 Node Host 跨进程恢复通过；消费 App 的界面与真实 Tauri/Provider 验收归消费方合同。
+深度与恢复边界（已验收）：真实深度、跨 Runtime 父子恢复、精确父 Session/Run 隔离、关系持久提交前零子执行，以及提交失败/父取消的收尾。公开 SDK 独立行为与真实 Node Host 跨进程恢复通过；消费 App 的界面与真实 Tauri/Provider 验收归消费方合同。
 
 补齐的那几条，以及补的时候定下的边界：
 
@@ -149,12 +149,11 @@ App 那边**不必等 Run 结束就看得出谁在跑**：三个孩子派出去�
 
 **后台完成回灌**（2026-09-30 落地，2026-11-16 扩展到每次接续）：子任务到终态后，结果沿原 Delivery 与父 Session 写入口回到父会话，不必父亲记得去 `await-subagents`。`describeSubagentReport` 给出 `state[ code]: summary` 和 `resume: subagent … session … run …`，失败也保留可续跑引用。每个子任务的每次 Run 分别去重；可信用户干预另按原 InputRef 通知。注入首次保存即 accepted，Session 收下后完成投递，不受未接收信封的 TTL 或 fan-out 限制。父会话当前 Run 在下一个模型边界消费；没有活 Run 时留给下一轮，不伪造回合。Run 进度和 Session 消费在同一次存储提交中确认，启动快照外的迟到注入留给后续边界，提交失败的注入不混入终态历史。写回失败进审计（`subagent-writeback-failed`），重启沿原子 Run、输入及信封恢复，不重派任务。
 
-**父会话让出**（2026-09-30 落地）：`dispatch-subagent { yield: true }`（隐含后台）——派完这一批工具，父跑在**下一个模型边界**以 `completed` 收工，事件上带 `yielded`，不一边等一边空转。孩子一到终态，**Runtime 叫醒父亲**：在同一条父 Session 上以同一份配方起一次续跑（`history: "session"`，另一个幂等键），孩子的回报就是那一轮的用户任务；App 经 `startAgentRun({ subagents: { onWake } })` 拿到被叫醒的那一跑，登记表把手上的 `wake` 写着 `started` 和那一跑的引用。**叫不醒不丢**：Session 没了、需对账、父跑不是让出收的工（被取消 / 失败）→ `wake` 记 `skipped` / `failed`，回报照进下一轮上下文。叫醒复用同一个 `startAgentRun`，不另开第二条循环；不跨重启（新进程里没有在跑的孩子），重启后靠的是写进 Session 的回报。**续跑可以归 App**（2026-10-09，[`subagent-yield-app-wake.md`](../../../../slices/subagent-yield-app-wake.md)）：给了 `subagents.onYieldSettled`，Runtime 不自己起续跑——报告照常写进父 Session 下一轮（落盘），把手 `wake` 记 `handed`，再告诉 App 谁回来了；App 经自己的开跑（授权、记录、预算、审查）起那一跑。写回失败不告诉它。
-
+**父会话让出**（2026-09-30 落地）：`dispatch-subagent { yield: true }`（隐含后台）——派完这一批工具，父跑在**下一个模型边界**以 `completed` 收工，事件上带 `yielded`，不一边等一边空转。孩子一到终态，**Runtime 叫醒父亲**：在同一条父 Session 上以同一份配方起一次续跑（`history: "session"`，另一个幂等键），孩子的回报就是那一轮的用户任务；App 经 `startAgentRun({ subagents: { onWake } })` 拿到被叫醒的那一跑，登记表把手上的 `wake` 写着 `started` 和那一跑的引用。**叫不醒不丢**：Session 没了、需对账、父跑不是让出收的工（被取消 / 失败）→ `wake` 记 `skipped` / `failed`，回报照进下一轮上下文。叫醒复用同一个 `startAgentRun`，不另开第二条循环；不跨重启（新进程里没有在跑的孩子），重启后靠的是写进 Session 的回报。**续跑可以归 App**：给了 `subagents.onYieldSettled`，Runtime 不自己起续跑——报告照常写进父 Session 下一轮（落盘），把手 `wake` 记 `handed`，再告诉 App 谁回来了；App 经自己的开跑（授权、记录、预算、审查）起那一跑。写回失败不告诉它。
 
 ## 消费方独立目录接入
 
-2026-09-13 消费 App 多 writer 消费需要将已授权目录显式分配给子任务，并在子执行前接入原 Review。按 [独立目录合同](../../../../slices/subagent-workspaces.md) 实施。集合属于父 Run 冻结权限上限，模型不提供根或路径；权限只收窄、同根只读的孩子可以并发（会写的独占，113-7 `OM-O03`）、重启不重派。目录创建与 Git 整合仍归消费 App/Host。此段尚未验收，不表示新场景完成。
+多 writer 场景可将已授权目录显式分配给子任务，并在子执行前接入原 Review。集合属于父 Run 冻结权限上限，模型不提供根或路径；权限只收窄、同根只读的孩子可以并发（会写的独占，113-7 `OM-O03`）、重启不重派。目录创建与 Git 整合仍归消费 App/Host。此段尚未验收，不表示新场景完成。
 
 首次开跑和后续接续均只持有本次派发时的原格与上级代次。下钻不丢原格身份。换手后再交还同一会话也不得复活旧 Run。
 

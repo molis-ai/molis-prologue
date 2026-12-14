@@ -68,10 +68,7 @@
 
 ## 还缺什么
 
-按 [`function-review`](../../../../function-reivew/missing.md) 逐条对照补上。标 `必须` 的会**改变本册的完成门**；标 `应有` 的不进完成门。判据和名单见 [`placement.md`](../../../../function-reivew/placement.md)。
-
 当前没有未补的 `必须`。
-
 
 前台操作在 Host 许可返回后、文件写入前仍响应取消，已开许可与租约必须收口。
 

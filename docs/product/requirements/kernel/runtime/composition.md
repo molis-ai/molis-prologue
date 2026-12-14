@@ -86,10 +86,10 @@
 
 现在只有一样：**模型调用的退避策略**（`defaults.retry`：最多试三次、退避有界；App 可以整份覆盖）。它只管模型这一层，工具和命令的重试归副作用链。这是 **Runtime 的默认，不是某个 Character 的人格**——档案换了不该动退避，Runtime 换了默认也不该改写角色设定。
 
-**已经删掉的四样**（2026-10-01，见 [`architecture-hygiene`](../../../../slices/architecture-hygiene.md) K1）：同一 Session 的并发上限、子任务默认模型、子任务默认推理力度、打断说明。它们只在这里写过，代码里从来没有读者，留着等于对 App 说了一句不会兑现的话。它们本来想回答的问题，各有出处：
+**已经删掉的四样**（架构防腐 K1）：同一 Session 的并发上限、子任务默认模型、子任务默认推理力度、打断说明。它们只在这里写过，代码里从来没有读者，留着等于对 App 说了一句不会兑现的话。它们本来想回答的问题，各有出处：
 
 - **同一 Session 同时跑多少？** 不设并行模型调用上限。改世界的写路径本来就串行（见 [Session 生命周期](../session/lifecycle.md)）；想限制模型调用的并行度，由 App 自己串行发起。子任务（子 Agent）另有自己的深度与并发上限：`config.orchestration.subagent`（默认深度 3、并发 8）。
-- **推理力度的默认档？** `config.model.reasoningEffort`。配了而这台 Runtime 装的 adapter 不支持，第一次调用发出前就失败，不静默丢掉（见 [model-reasoning-effort](../../../../slices/model-reasoning-effort.md)）。
+- **推理力度的默认档？** `config.model.reasoningEffort`。配了而这台 Runtime 装的 adapter 不支持，第一次调用发出前就失败，不静默丢掉。
 - **子任务默认用哪个模型、打断时给模型看什么？** 没有 Runtime 级默认。要做，先在这里立项，再接上读者。
 
 ## 怎样才算这块可用（补充）

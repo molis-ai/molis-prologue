@@ -61,10 +61,9 @@
 
 原有那几条之外：**流卡住时按空闲表收口**（没有总时长表可等）；**慢但一直在说话的流不被掐**；推理与未知帧在 Agent 循环那条路上也转发得出来，且**都不进正文**。
 
-
 ## 显式思考参数
 
-调用方可显式选择已装协议支持的 thinking 档位；未设置不发字段，协议不支持则在派出前失败，不能静默忽略。SDK 不按 Provider 品牌启用默认，不将思考设置当作原生结构化输出保证。见 [补充合同](../../../../slices/model-native-continuation.md)。
+调用方可显式选择已装协议支持的 thinking 档位；未设置不发字段，协议不支持则在派出前失败，不能静默忽略。SDK 不按 Provider 品牌启用默认，不将思考设置当作原生结构化输出保证。
 
 ## 推理力度
 
@@ -81,4 +80,4 @@
 
 Host 对 400 / 413 / 422 读至多 4 KiB，在本机归进闭集 `providerReason`（`context-overflow` / `quota-exceeded` / `model-not-found` / `param-unsupported` / `auth-invalid`），随后 `cancel()` 正文；错误只带状态码和标签，原文不进消息、事件或日志。流里的错误帧同一套归类。`context-overflow` 就是 Agent 循环「压一次再续」的触发判据。
 
-证据：`model-reasoning-effort.test.ts` 15 条（两条线的翻译、闭集、不支持零出网、Runtime / 场景包 / 显式三层谁盖谁）；`model-node.live.test.ts` 2 条（真实 Node Host、本机 HTTP，字段原样到达）。MiniMax 侧接受 `output_config.effort` 未在本机验（无 Key）。合同见 [推理力度切片](../../../../slices/model-reasoning-effort.md)。
+证据：`model-reasoning-effort.test.ts` 15 条（两条线的翻译、闭集、不支持零出网、Runtime / 场景包 / 显式三层谁盖谁）；`model-node.live.test.ts` 2 条（真实 Node Host、本机 HTTP，字段原样到达）。MiniMax 侧接受 `output_config.effort` 未在本机验（无 Key）。

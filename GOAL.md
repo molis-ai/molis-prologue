@@ -77,12 +77,14 @@ Prologue 是可嵌入 App 的无 UI AI Client / Agent Runtime SDK。
 
 | 事实 | 唯一来源 |
 |---|---|
-| 产品范围、长期能力与非目标 | `docs/product/requirements.md` 与 `docs/product/requirements/` |
-| 稳定架构、依赖方向与安全边界 | `docs/product/architecture.md` |
-| 推进顺序、当前做哪一项、做到哪了 | `docs/slices/requirement-order.md` |
+| 全仓文档路由、门禁与所有权总索引 | [`docs/SSOT-MATRIX.md`](./docs/SSOT-MATRIX.md) |
+| 产品范围、长期能力与非目标 | [`docs/product/requirements.md`](./docs/product/requirements.md) 与 `docs/product/requirements/` |
+| 稳定架构、依赖方向、槽位与配置细则 | [`docs/product/architecture.md`](./docs/product/architecture.md) |
+| 开发流程、防腐红线与可验证安全不变量 | `docs/development/`（`DEVELOPMENT.md` / `CODE-QUALITY-AND-ANTICORRUPTION.md` / `SECURITY-INVARIANTS.md`） |
+| 推进顺序、当前做哪一项、做到哪了 | [`docs/slices/requirement-order.md`](./docs/slices/requirement-order.md) |
 | 某一项算不算做完 | 该项需求分册里的「怎样才算这块可用」 |
-| 当前这一刀的技术合同 | `docs/slices/` 下唯一标记为 active 的切片 |
-| 怎样干活、如何判断、什么不许做 | `AGENTS.md` |
+| 当前这一刀的技术合同 | `docs/slices/` 下标记为 active 的切片（已完成切片退役至 Git 历史） |
+| 怎样干活、如何判断、什么不许做 | [`AGENTS.md`](./AGENTS.md) |
 | 最终结果、主线、完成证据下限、工程边界 | 本文件 |
 | 实际完成情况 | 现役代码，以及真实 Host 上跑过的证据 |
 

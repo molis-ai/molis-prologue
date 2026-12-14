@@ -51,24 +51,30 @@ Agent 的 `usage-recorded` 也包含已派出的模型工具用量，`callId` �
 
 外接图像、转写与 TypeSafe Adapter 如果要让业务校验失败的响应保留已报用量，可在 readOutcome 接收可选尾参 reportUsage，一次 JSON 解码后先调用 reportUsage?.(receipt) 再检查内容。旧实现可继续按成功结果提供用量。
 
-用 `config: { context: { maxUntrustedChars: { windowRatio: 0.25 } } }` 选择单条外来正文预算，实际大小随 `startAgentRun` 的 `context.windowTokens` 变化。保留原固定数字和不设置的用法。需查看原始跨会话信件时，从 `pack.items` 或 `pack.omitted` 取得 `item.envelope` 后调用 `runtime.delivery.get(item.envelope)`。默认保留正文。应用启用终态回收且 payloadReleased 为 true 时只剩信件元数据和引用，无法从空正文还原原信。
+## 上下文预算、工作区读取与观察
 
-工作区整读默认保留全文。App 可指定 `config.workspace.read.wholeReadBytes`，超出时返回前段与总行数。显式传入 `Infinity` 可移除场景包指定的截点。模型的工具观察上限仍另算，行窗读取才显示行号。
+用 `config: { context: { maxUntrustedChars: { windowRatio: 0.25 } } }` 选择单条外来正文预算，实际大小随 `startAgentRun` 的 `context.windowTokens` 变化。保留原固定数字和默认不截（省略 / `Infinity`）的用法。需查看原始跨会话信件时，从 `pack.items` 或 `pack.omitted` 取得 `item.envelope` 后调用 `runtime.delivery.get(item.envelope)`；应用启用终态回收且 `payloadReleased` 为 `true` 时只剩元数据与引用。
 
-行窗 `await reader.read({path, lines:{from:'tail', take:3000}})` 按请求取末尾 3000 行，返回实际行号与整份摘要。原 `MAX_READ_LINES` 已移除。自定义 Host 可以用同一 `readFile` 实现分块取窗，返回 `range`，仅支持全文的 Host 则由 SDK 对全文取窗。
+工作区整读默认保留全文。App 可指定 `config.workspace.read.wholeReadBytes`，超出时返回前段与总行数；显式传入 `Infinity` 可移除场景包指定的截点。模型的工具观察上限仍另算，行窗读取才显示行号。
 
-如需整文件覆写，请先 `await reader.read({ path })`，确认全文与磁盘摘要。`runtime.workspace.observedOn(rootRef).seen(path)` 可查询已读版本，原人工登记 `note` 已从运行中工作区移除。项目说明不会替用户或模型确认读过。
+行窗 `await reader.read({ path, lines: { from: "tail", take: 3000 } })` 按请求取末尾 3000 行，返回实际行号与整份摘要（不设 `MAX_READ_LINES` 固定顶）。自定义 Host 可用同一 `readFile` 实现分块取窗并返回 `range`，仅支持全文的 Host 由 SDK 对全文取窗。
 
-**Host 采用**　当前 SDK 使用协议 5.0。B 窗口使用 4.0。SDK 与原生壳成对升级和回退，旧主版本混装在握手返回 HOST_PROTOCOL_MISMATCH。
+如需整文件覆写，先 `await reader.read({ path })` 确认全文与磁盘摘要。`runtime.workspace.observedOn(rootRef).seen(path)` 可只读查询已读版本，项目说明不会替用户或模型确认读过。
 
-后台命令用 backgroundOutput(commandId, cursor, stderrCursor)，交互进程用 readInteractive(sessionId, cursor, stderrCursor, waitMs)。将两路返回的字节位置分别传回，检查 droppedBytes 和 stderrDroppedBytes。交互读取省略 stderrCursor 时错误流只交付一次。
+## Host 协议 5.0、进程双游标与吸入
 
-`discoverSkills({ dirs, maxSummaryChars, async *read(dir) { yield { path: dir + '/SKILL.md', text: await load(dir) } } })` 逐份产出目录。已有返回文件数组的异步读取器继续适用。扫描不执行 Skill。
+当前 SDK 与原生 Host 统一使用 **Host 协议 5.0**。SDK 与原生壳成对升级和回退，旧主版本混装在握手返回 `HOST_PROTOCOL_MISMATCH`。
 
-直接使用 HostIntake 时，open 返回的 source 若未成功 stage，请调用 `await intake.discard({ stageIds: [], sources: [source.ref] })`。通过 runtime.beginIntake 加入文件会自动处理。自定义 Host 在 discard 内同时处理可选的 sources。
+后台命令用 `backgroundOutput(commandId, cursor, stderrCursor)`，交互进程用 `readInteractive(sessionId, cursor, stderrCursor, waitMs)`。将两路返回的字节位置分别传回，并检查 `droppedBytes` 与 `stderrDroppedBytes`。交互读取省略 `stderrCursor` 时错误流只交付一次。
 
-不再导出 MAX_COMPACTION_SUMMARY_BYTES。消费方可直接提交自然语言工作快照，SDK 校验真实缩短和上下文窗口。确有单独预算时，设置 config.context.compaction.maxSummaryBytes。自定义摘要器从请求的 maxSummaryBytes 读取可选声明，不要复制常量或自行截断原文。
+`discoverSkills({ dirs, maxSummaryChars, async *read(dir) { yield { path: dir + "/SKILL.md", text: await load(dir) }; } })` 逐份产出目录，已有返回文件数组的异步读取器继续适用；扫描不执行 Skill。
 
-CompactionModelRun 的取消与用量按终态收尾，不按秒数猜。使用 runtime.sessions 无附加要求。外部实现应在发完用量后发终态，确认已封口且不会再发终态时可给只读 sealed，取消完成时为 true 才按封口处理。取消失败时不能提交部分摘要。
+直接使用 `HostIntake` 时，`open` 返回的 source 若未成功 `stage`，调用 `await intake.discard({ stageIds: [], sources: [source.ref] })`；经 `runtime.beginIntake` 加入文件会自动处理。自定义 Host 在 `discard` 内同时处理可选的 `sources`。
 
-createSameModelCompactor 的冷请求没有独立默认字数、块数或尝试次数。可选 maxInputChars 按系统文字、换行和用户材料合计 UTF-16 码元。Agent 同时交入真实窗口计量，复用前缀仍由父请求核账。超出预算或 Provider 报明确窗口溢出则按完整码点逐段送入，保留来源和前次工作快照。已成功部分不因后续溢出重跑。连分隔符、前次快照和一个码点也放不下时保留原文并报告失败。分块可能发生多次收费调用，每次都应服从调用方的预算与取消。
+## 上下文压缩与同模型压缩器
+
+SDK 不再对摘要设内置字数顶（已移除 `MAX_COMPACTION_SUMMARY_BYTES`），消费方可直接提交自然语言工作快照，SDK 校验真实缩短和上下文窗口。确有单独预算时设置 `config.context.compaction.maxSummaryBytes`；自定义摘要器从请求的 `maxSummaryBytes` 读取可选声明，不自行复制常量或截断原文。
+
+`CompactionModelRun` 的取消与用量按终态收尾，不按秒数猜。使用 `runtime.sessions` 无附加要求；外部实现应在发完用量后发终态，确认已封口且不会再发终态时提供只读 `sealed`，取消完成为 `true` 才按封口处理；取消失败不得提交部分摘要。
+
+`createSameModelCompactor` 的冷请求没有独立默认字数、块数或尝试次数。可选 `maxInputChars` 按系统文字、换行和用户材料合计 UTF-16 码元；Agent 同时交入真实窗口计量，复用前缀仍由父请求核账。超出预算或 Provider 报明确窗口溢出时按完整码点逐段送入，保留来源和前次工作快照，已成功部分不因后续溢出重跑；连分隔符、前次快照和一个码点也放不下时保留原文并报告失败。分块可能发生多次收费调用，每次均服从调用方的预算与取消。

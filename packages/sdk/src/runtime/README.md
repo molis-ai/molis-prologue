@@ -1,6 +1,6 @@
 # runtime
 
-范围查询后继：普通观察list可请求Host候选地址前缀分页；ScopedStorage仍绑定App kind并校验输入，Registry仍逐条核exact scope/header/地址与正文。不支持时沿原全量筛选；scan/scanValidated、管理分页与恢复不变。前缀不是权限，也不出具范围外健康证明；无新App/用户选项，见[范围与解码合同](../../../../docs/slices/memory-strategy.md#范围查询与观察内解码复用2026-11-06用户批准本地后继)。
+范围查询后继：普通观察 `list` 可请求 Host 候选地址前缀分页；`ScopedStorage` 仍绑定 App kind 并校验输入，`Registry` 仍逐条核 exact scope/header/地址与正文。不支持时沿原全量筛选；`scan`/`scanValidated`、管理分页与恢复不变。前缀不是权限，也不出具范围外健康证明；无新 App/用户选项。
 
 > 层：内核层 · 终态分包的一员，不可增删改名
 > 需求主人：[`docs/product/requirements/kernel/runtime/`](../../../../docs/product/requirements/kernel/runtime.md)
@@ -24,13 +24,13 @@ Registry 的有界 `scan` 按已知 scope 返回行，无法归属的索引不�
 
 ## 可配与可换
 
-原命令查询只读同一幂等账，明确区分未提交、结果未知与完成；未知结果不重放不可配置。无新槽或阈值；App 定请求身份和结果格式。见[可信子输入合同](../../../../docs/slices/subagent-user-input.md)。
+原命令查询只读同一幂等账，明确区分未提交、结果未知与完成；未知结果不重放不可配置。无新槽或阈值；App 定请求身份和结果格式。
 
 - **槽（可换执行逻辑）：** 槽的**闭集与状态**归本模块；实现归各自模块。
 - **可配（`config.<模块>`）：** `defaults`、`slots` 声明。
 - **不可配（硬边界）：** `HARD_BOUNDARIES`（副作用链、等人、Host 强制、单一写主人）不是槽，拿它当槽名装配当场失败。Host 由 `createRuntime({ host })` 注入，不在 `SLOT_NAMES` 里。
 
-判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
+判据见 [architecture.md §16.5](../../../../docs/product/architecture.md#165-每个模块开工前必答四问写入模块-readme可配与可换与短合同)。**换一个场景这个数会不会变？会变就该配。**
 
 ## 落点
 
@@ -56,7 +56,7 @@ scanIdentities 的内部返回值携带本次有界页的 verify：在最终授�
 
 每次列表在 ScopedStorage 核对 App，再由 Registry 核对归属与版本。每次独立查询都要取已认证的正文，完成后清零。仅在同一次观察内刷新未变化的行时可复用该次解码的值。
 
-Registry 先校验本页 header/地址与 scope，仅将未复用的合法目标身份交给观察的可选同步 `readSecureMany`；foreign 不解密。ScopedStorage 保留 App 地址校验并仅透传 Host 实际具备的批读能力；缺能力仍逐项走原 readSecure。批读成功后所有正文在同一 finally 清零，包括后项 JSON 解码失败的未消费字节。无等待、外部回调或跨观察复用，不缓存授权；原完整字节 refresh 和正文成本保持。硬边界不可配、Host 可换、无新增 App/用户选项，见[同步批次合同](../../../../docs/slices/memory-strategy.md#同步读取批次安全合同2026-11-06用户批准本地实现)。
+Registry 先校验本页 header/地址与 scope，仅将未复用的合法目标身份交给观察的可选同步 `readSecureMany`；foreign 不解密。ScopedStorage 保留 App 地址校验并仅透传 Host 实际具备的批读能力；缺能力仍逐项走原 `readSecure`。批读成功后所有正文在同一 finally 清零，包括后项 JSON 解码失败的未消费字节。无等待、外部回调或跨观察复用，不缓存授权；原完整字节 refresh 和正文成本保持。硬边界不可配、Host 可换、无新增 App/用户选项。
 
 ### 写入前最后一次检查
 

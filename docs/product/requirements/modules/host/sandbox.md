@@ -70,7 +70,6 @@
 
 原有那几条之外：**Host 处在只读档时，绕开 JS 直接调写入口仍被它自己拒掉，且盘上一个字节没动**；**一次都不声明时停在最严的默认**；**点名扩权：一条放行的命令一旦点名要根外路径就问人，点头之后真进程真的读到了它，Host 收到的和人看到的一字不差；绕开 JS 直接给 Host 一份坏声明零进程**（`workspace-node.live.test.ts`）；**`PATH` 里有 `.`、空项、相对项时，根里同名的可执行文件不会被跑到，绝对项照常找；注入类、密钥类与 `SSH_AUTH_SOCK` 点了名也拿不到**（`host-command-path.test.ts`、`crates/prologue-host-tauri/tests/command_path.rs`）；**硬拒绝名单与越界删在前台、后台、交互三条路上都拒，文件留着；根里的 `rm` / 本地脚本照常跑**（`host-command-hard-deny.test.ts`、`crates/prologue-host-tauri/tests/command_path.rs`）。
 
-
 ## 操作系统命令隔离与缺失时的选择（D-28）
 
 Host 在握手时按本机实际启动结果报告隔离能力。支持时前台、后台及交互进程使用同一路径，工作区默认断网，允许授权工作目录及已声明的路径，Host 存储始终不可给子进程。授权根、硬拒与审批照常生效。探测失败不妨碍建 Runtime 和普通读写，但未获知情授权不得执行外部命令。App 展示风险并取得用户同意后，可在新 Node Host 装配时提供 `sandboxUnavailable: "user-approved"`。这一声明只在能力缺失时有意义，不会改变能力表，也不能满足 `require: ["sandbox"]` 或关闭已提供的隔离。启动失败不再次执行。

@@ -55,13 +55,11 @@
 
 开跑、查验与找回都接收原始非空键。寻址片段叠加命令名后超过存储编码限制或包含保留符时，由账本统一转成定长地址。
 
-对象引用题能要哪几类对象也可以在开跑时给（`askUserReferenceKinds`），换掉 Runtime 那一份，子任务沿用；它和别的覆盖不同，不是在 Runtime 名单里再收窄，因为同一台 Runtime 上不同项目的种类本来就不一样。它不放宽任何核对：答案的种类仍须在题上（见 [名单跟着这一跑走](../../../../slices/ask-user-run-reference-kinds.md)）。
+对象引用题能要哪几类对象也可以在开跑时给（`askUserReferenceKinds`），换掉 Runtime 那一份，子任务沿用；它和别的覆盖不同，不是在 Runtime 名单里再收窄，因为同一台 Runtime 上不同项目的种类本来就不一样。它不放宽任何核对：答案的种类仍须在题上。
 
 开始时指定的工具名单之外调用为零，只有一个例外：这一轮延后了工具时的 `find-tools`。它只交出这一轮本来就调得动的那几个的形状，不放宽什么（见 [工具按需带形状](../../modules/tool/deferral.md)「搜索入口跟着延后走」）。不绑 Character 也能跑。想靠开始输入扩大网络触达会失败。
 
 ## 还缺什么
-
-按 [`function-review`](../../../../function-reivew/missing.md) 逐条对照补上。标 `必须` 的会**改变本册的完成门**；标 `应有` 的不进完成门。判据和名单见 [`placement.md`](../../../../function-reivew/placement.md)。
 
 当前没有未补的 `必须`。
 

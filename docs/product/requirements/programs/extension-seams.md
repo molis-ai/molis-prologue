@@ -5,9 +5,9 @@
 
 ## 为什么要有这张表
 
-[AGENTS.md §3.7](../../../../AGENTS.md) 把可插拔分成四层。层次说清楚了，但**具体有哪几个口子**散在二十来个文件里——想接一个新东西的人得先读完那二十来个文件才知道有没有现成的口。
+[`AGENTS.md` §7](../../../../AGENTS.md) 与 [`architecture.md` §16](../../architecture.md#16-限制前移细则sdk-插件槽三级装配与配置链) 把可插拔分成四层。层次说清楚了，但**具体有哪几个口子**散在二十来个文件里——想接一个新东西的人得先读完那二十来个文件才知道有没有现成的口。
 
-散着还有第二个问题：新加一个口子的人不会记得回来登记，于是这张表会慢慢和现实脱节。所以**新加或改动口子的那一刀要同步改这张表**（随代码同步重写文档，[AGENTS.md §3.5.1](../../../../AGENTS.md)）；不再用扫注释和表格字数的测试核它（`D-59`）。
+散着还有第二个问题：新加一个口子的人不会记得回来登记，于是这张表会慢慢和现实脱节。所以**新加或改动口子的那一刀要同步改这张表**（随代码同步重写文档，见 [`AGENTS.md` §6](../../../../AGENTS.md)）；不再用扫注释和表格字数的测试核它（`D-59`）。
 
 ## 三层口子
 
@@ -43,8 +43,17 @@
 | `onModelRequest` | Agent 运行每一次模型请求在结局定下时交给 App：交给 Host 的原字节（附件仍是占位）、这一跑与会话、调用号（同 `usage-recorded`）、目标与结局 | 不复制请求体，什么都不交；只覆盖循环自己的轮次：压缩摘要、循环外的单次调用、下载回复里的图片不在内；准备阶段就被 Host 拒绝或这一跑关掉的请求没有调用号，也不交；地址只交协议、主机与路径 |
 | `onQueuedWork` | 后台队列到点跑什么 | 到点是一次**明确失败**，不是静默不跑 |
 | `vectorRecall` | 向量召回后端 | 退关键词，**回执如实说没向量化** |
-| `surfaces` | 浏览器/桌面控制的截图策略、脱敏器和上限 | 用默认：截图**脱敏**，而脱敏器没装就是截图**明确不可用** |
+| `surfaces` | 浏览器/桌面控制的截图策略与脱敏器（相关上限位于 `config["ui-control"]`） | 用默认：截图**脱敏**，而脱敏器没装就是截图**明确不可用** |
 | `imageAdapters` | 出图的协议实现（同名的覆盖内置那份） | 只有内置那条 OpenAI 兼容线；点名别的协议**明确不可用**，不悄悄换一条线 |
+| `typeSafeAdapters` | 原生结构化问答协议实现（供 `runtime.typesafe.evaluate`） | 仅保留内置协议；点名未装配协议**明确不可用** |
+| `webSearchAdapters` | 公开网页搜索协议实现 | 无网页搜索后端；调用**明确不可用** |
+| `speechAdapters` / `transcriptAdapters` | 文字转语音 / 语音转文字协议实现（各自独立登记） | 缺哪张表即那一样**明确不可用**，另一样照常 |
+| `packResolver` | 重启后按 `packId` 还原会话场景包与执行器 | 重开会话照常打开，不带场景包 |
+| `contextTokenCounter` | 上下文打包、压缩与单次记忆预算共用的 token 计数器 | 用内置字符估算 |
+| `memoryPromotion` / `memoryAuthority` / `memorySources` | 消费方记忆晋升策略、实时授权矩阵与可信源原文端口 | 未提供则对应提炼/晋升/授权读取不可用或零写入，不自行批准 |
+| `collaborationHost` / `boardAccess` / `sessionsReach` / `conditionCheckers` | 派发前应用复核、任务板访问规则、跨会话投递可达判定与外部等待条件检查器 | `collaborationHost`/`boardAccess` 不给则仅执行 Runtime 自身核对；`sessionsReach` 不给则仅同会话树可达；未注册检查器的外部条件不可观察 |
+| `objectiveVerifiers` | 会话目标（`SessionObjective`）只读完成判定器表 | 未声明判定器时仅按内置回执与停滞信号判断 |
+| `permissions` / `storageGuard` | 统一长期权限服务极薄回调（`check`/`recordGrant`/`onRevoked`）与存储写前同步授权栅栏 | 仅保留 Runtime/Host 自身边界，不附加消费方持久化授权或写前复核 |
 
 ### 三、模块窄口：那一册自己收
 
@@ -57,7 +66,6 @@
 | `redactScreenshot` | `packages/sdk/src/ui-control/core/control.ts` | 截图脱敏器 | 截图**明确不可用**（默认脱敏），不是悄悄给原图 |
 | `QueueDeps.runner` | `packages/sdk/src/orchestration/core/queue.ts` | 后台任务到点跑什么 | 到点明确失败 |
 | `InstallDeps.fetch` | `packages/sdk/src/plugin/core/install.ts` | 去取一包（**只把字节拿回来，不许执行包里任何东西**） | 取不回来就装不上，而且**零执行 payload** |
-| `InstallDeps.scan` | `packages/sdk/src/plugin/core/install.ts` | 内容扫描（**可选**） | 不扫；摘要那一关照样过 |
 | `DomainRegistrar` | `packages/sdk/src/plugin/core/install.ts` | 各域真正的运行时登记表（`admit` / `withdraw`；不是权限层，停用卸载不撤授权） | 那一域收不到贡献 |
 | `PackTool.executor` | `packages/sdk/src/scenario-pack/core/pack.ts` | 场景包贡献的工具的执行器 | 那一样**留在目录里但报不可用** |
 | `ModelAdapter` | `packages/sdk/src/model/core/adapter.ts` | 一份协议 adapter（也是 `model-protocol` 那一槽收的东西） | 那个协议不可用 |
@@ -69,6 +77,8 @@
 | `StorageGuard` | `packages/sdk/src/composition/core/runtime.ts` | 消费方存储写入前的同步授权栅栏与在途写观察（`createRuntime({ storageGuard })`） | 仅保留 Runtime/Host 自身存储边界，不附加消费方写前检查 |
 | `DynamicTool` | `packages/sdk/src/tool/core/invoke.ts` | Session/Run 级临时动态工具（`sessions.create({ tools })` / `startAgentRun({ tools })`） | 不注入临时工具，仍仅可见系统工具与目录已登记工具 |
 | `CommandDispatchGuard` | `packages/sdk/src/host/plugin/node.ts` | Node Host 进程派生前的消费方复核栅栏（`createNodeHost({ beforeCommandDispatch })`） | 仅保留 Host 沙箱档位与硬拒绝名单，不附加消费方派发复核 |
+| `beforeNetworkDispatch` | `packages/sdk/src/host/plugin/node-network.ts` | Node Host 出网前的消费方复核回调（`createNodeHost({ beforeNetworkDispatch })`，可返回同步来源 fence） | 仅保留 Host 网络与凭据政策，不附加消费方出网复核 |
+| `ResolveCheck` | `packages/sdk/src/agent/core/after-write-check.ts` | 每 Run 写后检查命令解析器（`startAgentRun({ resolveCheck })`） | 不执行写后检查命令，零自动检查 |
 | `McpRequestGuard` | `packages/sdk/src/mcp/core/lifecycle.ts` | MCP stdio/HTTP 逐请求同步授权与派发/响应复核（`spec.guard`） | 仅保留 Host 网络/进程门与 MCP 协议校验，不附加消费方逐请求复核 |
 
 ## 一条贯穿全篇的规矩

@@ -14,11 +14,11 @@
 
 不持有密钥（Host 在最后边界注入），不拥有 Run 状态，不做协议探测或失败换格式。
 
-目录登记和 Run 启动使用相同的端点形状合同：HTTPS 或本机回环 HTTP。Host 的回环主机判断经模块窄口复用，登记通过不授予网络权限；真实调用仍由 Host 逐跳检查。见 [回环端点合同](../../../../docs/slices/model-loopback.md)。
+目录登记和 Run 启动使用相同的端点形状合同：HTTPS 或本机回环 HTTP。Host 的回环主机判断经模块窄口复用，登记通过不授予网络权限；真实调用仍由 Host 逐跳检查（127 前缀域名不是回环 IP）。
 
 公开协议缝使用的 `ToolSpec`、`WireMessage` 与 `ProtocolAdapter` 一同经模块 API 和 SDK 根入口提供类型；消费者无需深导入才能声明规范工具和消息。它们是已有协议合同的命名类型，不是原始 Provider 帧读取入口。
 
-有输入身份的 app prompt 可保留 `original:{text,source:"person"}`，仅作原件投影；普通 opening 和 peer 不可伪造原件身份。输入身份主人统一校验、固定与指纹化该字段；模型协议仍只消费外层正文，原件不另加到请求。来源声明不等于授权。持久格式与导入由 Session 负责，见[混合补充合同](../../../../docs/slices/input-queue.md#混合补充的本人原件)。
+有输入身份的 app prompt 可保留 `original: { text, source: "person" }`，仅作原件投影；普通 opening 和 peer 不可伪造原件身份。输入身份主人统一校验、固定与指纹化该字段；模型协议仍只消费外层正文，原件不另加到请求。来源声明不等于授权；持久格式与导入由 [`session`](../session/README.md) 负责。
 
 ## 可配与可换
 
@@ -32,14 +32,14 @@
 
 `decodeJsonOutput` 只解码 JSON 语法；围栏容忍由调用方显式选择。它返回可区分的成功/失败，不能代替 schema 或领域校验。Function 和 Model 使用同一格式解码入口，外部领域校验继续由 Function validators 或消费 App 执行。
 
-普通 Session Run 在发布 completed 前执行所声明的结构校验；失败保持本次已发生的用量，终态为 failed，不自动纠正或重试。schema 档位与约束由 App 按次传入，领域有效性不属于 Model。详见 [有界结果合同](../../../../docs/slices/bounded-run-results.md)。
+普通 Session Run 在发布 `completed` 前执行所声明的结构校验；失败保持本次已发生的用量，终态为 `failed`，不自动纠正或重试。schema 档位与约束由 App 按次传入，领域有效性不属于 Model。
 
 - **槽（可换执行逻辑）：** `model-protocol`——协议翻译：请求体与流解析。内置实现在 `plugin/`。
-  - **可用性：** `model-protocol` ✅ 已建（`slots["model-protocol"].impl`，自带的盖掉同名内置）。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
-- **可配（`config.<模块>`）：** `defaults.retry`（含 `maxUnansweredAttempts`：连接断时一个回答字节都没收到的那一类一共最多发几次，默认 2、不超过 `maxAttempts`；对方可能已计费，所以取小）、超时三档、`config.model.timeoutMs`（每次调用默认等多久，默认 180 秒，「连上」与「帧间静默」两张表的缺省、不是整条流总时长；Agent 循环里同一目标的自动重发只在这段时间里开始，所以一个目标最坏不到 2 倍这个数才报错；按次显式给的 `timeoutMs` 盖它）、`config.model.tokenBudget`、`config.model.reasoningEffort`（推理力度默认档，显式 `params.reasoningEffort` 盖它）、`config.model.includeUsage`（opt-in 流式用量上报默认开关，按实际命中协议能力生效，显式 `params.includeUsage` 盖它）、`config.model.probeMaxTokens`（连通探测的输出上限，默认 `DEFAULT_PROBE_MAX_TOKENS` = 16；协议 adapter 的 `supports` 里没有 `maxOutputTokens` 时探测不带它。探测的请求体、鉴权方式、额外头都由这条协议装上的 adapter 给，等多久跟真调用同一张表 `config.model.timeoutMs`，App 自带的 Gemini / Ollama 那类线照样探得通，113-7 `OM-C11`）、`config.model.maxOutputTokens`（每次调用默认的输出上限，按次显式给的盖它；都没给时 Anthropic 线发 4096、OpenAI 兼容线不发）、`config.model.images`（出图收几张、单张多大，改图的输入图同一单张上限）、备选链。合成语音收多大跟 `config.resource.publish.maxBytes` 走。一次请求的体积、一次念多少字、一次出几张不在 SDK 卡，归对方。
-- **不可配（硬边界）：** 旋钮闭集：协议不支持调用方显式给的哪个就在发出前失败，不静默降级（默认档不带给不认它的协议，不算降级）；双协议在 `max-tokens` 截断且工具参数 JSON 不可修复时统一以 `MODEL_OUTPUT_TRUNCATED` 失败并零次发出 `tool-call`（可修复的工具参数 JSON 在双协议上统一经 `repairArguments` 解析）。
+  - **可用性：** `model-protocol` ✅ 已建（`slots["model-protocol"].impl`，自带的盖掉同名内置）。完整槽位状态表见 [architecture.md §16.2](../../../../docs/product/architecture.md#162-插件槽形态与当前落地状态)。
+- **可配（`config.<模块>`）：** `defaults.retry`（含 `maxUnansweredAttempts`：连接断时一个回答字节都没收到的那一类一共最多发几次，默认 2、不超过 `maxAttempts`；对方可能已计费，所以取小）、超时三档、`config.model.timeoutMs`（每次调用默认等多久，默认 180 秒，「连上」与「帧间静默」两张表的缺省、不是整条流总时长；Agent 循环里同一目标的自动重发只在这段时间里开始，所以一个目标最坏不到 2 倍这个数才报错；按次显式给的 `timeoutMs` 盖它）、`config.model.tokenBudget`、`config.model.reasoningEffort`（推理力度默认档，显式 `params.reasoningEffort` 盖它）、`config.model.includeUsage`（opt-in 流式用量上报默认开关，按实际命中协议能力生效，显式 `params.includeUsage` 盖它）、`config.model.probeMaxTokens`（连通探测的输出上限，默认 `DEFAULT_PROBE_MAX_TOKENS` = 16；协议 adapter 的 `supports` 里没有 `maxOutputTokens` 时探测不带它。探测的请求体、鉴权方式、额外头都由这条协议装上的 adapter 给，等多久跟真调用同一张表 `config.model.timeoutMs`，App 自带的 Gemini / Ollama 那类线照样探得通）、`config.model.maxOutputTokens`（每次调用默认的输出上限，按次显式给的盖它；都没给时 Anthropic 线发 4096、OpenAI 兼容线不发）、`config.model.images`（出图收几张、单张多大，改图的输入图同一单张上限）、备选链。合成语音收多大跟 `config.resource.publish.maxBytes` 走。一次请求的体积、一次念多少字、一次出几张不在 SDK 卡，归对方。
+- **不可配（硬边界）：** 旋钮闭集：协议不支持调用方显式给的哪个就在发出前失败，不静默降级（默认档不带给不认它的协议，不算降级）；双协议在 `max-tokens` 截断且工具参数 JSON 不可修复时统一以 `MODEL_OUTPUT_TRUNCATED` 失败并零次发出 `tool-call`（可修复的工具参数 JSON 在双协议上统一经 `repairArguments` 解析）；**多图顺序与无前缀碰撞占位符**：`openai-compatible` 与 `anthropic-compatible` 将图片写入用户消息时整体保持调用方顺序（一次 `unshift(...images)`，绝不逐项反转），`bindAttachments` 使用带结尾定界的 `PROLOGUE-ATTACHMENT-<nonce>-<index>-END` 格式，杜绝 ≥11 张图时索引 `1` 命中 `10..19` 导致 `spliceAttachments` 报 `MODEL_NETWORK_FAILED`。
 
-判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
+判据见 [architecture.md §16.5](../../../../docs/product/architecture.md#165-每个模块开工前必答四问写入模块-readme可配与可换与短合同)。**换一个场景这个数会不会变？会变就该配。**
 
 ## 落点
 
@@ -80,13 +80,13 @@
 
 Canonical tool names belong to the SDK tool catalog and remain in permission checks, effects and session events. A protocol adapter may supply a per-request `mapToolNames` mapping. `prepareWire` uses that same mapping for declarations, canonical history and decoded model calls; only tools advertised in the current request may be returned as calls: the ones it declares, and the deferred ones it lists by name without their shape (`listedTools`, the names in `find-tools`' description), which are accepted under their canonical name as well. Built-in adapters opt into their Provider's portable naming format; replacing an adapter under the same protocol name does not opt the replacement in. Name maps are transient protocol data, never another catalog or persisted identity.
 
-This extends the existing model-protocol slot, without a new slot or App naming setting. Tool identity, permission intersection and the existing execution chain remain hard boundaries. Exact scope, validation and current implementation status are in [the wire-name contract](../../../../docs/slices/mcp-model-wire.md).
+This extends the existing `model-protocol` slot, without a new slot or App naming setting. Tool identity, permission intersection and the existing execution chain remain hard boundaries.
 
 ## 显式思考与原生续接
 
 ModelParams 的 thinking 是显式闭集参数（`adaptive` / `disabled` / `{ type: "enabled", budgetTokens }`）；协议未声明支持或预算不是正整数则发出前失败。`anthropic-compatible` 收到给定预算时发 `{ type: "enabled", budget_tokens }`：预算不低于协议下限 1024；给了 `maxOutputTokens` 就**不越过它**——预算不够小就压到 `maxOutputTokens - 1`，只有 `maxOutputTokens` 本身不超过 1024 时才把 `max_tokens` 提到 1025 这一最小合法值；没给就是预算 + 默认上限。始终 `max_tokens > budget_tokens`；开了思考（`enabled` / `adaptive`）时剥掉对方不认的 `temperature`。
 
-原生响应块通过可选的类型化解析器窄口仅供同 Run 续接，保留原顺序与签名，不能写成普通正文或公开 unknown 帧；换目标不能冒充该目标原生内容。具体边界见 [消费修复合同](../../../../docs/slices/model-native-continuation.md)。
+原生响应块通过可选的类型化解析器窄口仅供同 Run 续接，保留原顺序与签名，不能写成普通正文或公开 unknown 帧；换目标不能冒充该目标原生内容。
 
 ## 推理模型族与拒绝归类
 
@@ -98,13 +98,13 @@ ModelParams 的 thinking 是显式闭集参数（`adaptive` / `disabled` / `{ ty
 
 ## 命令回执消费
 
-Agent 的公开事件可附带工具结果 outcome（returned/failed）和安全 errorCode；字段缺失的旧记录不证明成功。command-receipt 只携带 callId、commandId、effectRef 与固定 Resource 引用，正文不进入事件。语义见 [命令回执消费合同](../../../../docs/slices/command-receipt-consumption.md)。
+Agent 的公开事件可附带工具结果 `outcome`（`returned` / `failed`）和安全 `errorCode`；字段缺失的旧记录不证明成功。`command-receipt` 只携带 `callId`、`commandId`、`effectRef` 与固定 Resource 引用，正文不进入事件。
 
-## Prompt KV-Cache、Two-Zone `system` 与确定性序列化（窗口 A/B）
+## Prompt KV-Cache、Two-Zone `system` 与确定性序列化
 
 - 工具结果附图时，Anthropic 在对应的 `tool_result.content` 里发送图片。OpenAI 兼容协议先写完同一轮的全部工具消息，随后用一条用户消息按调用编号附图。用户自己上传的图片仍绑定到原始任务消息。
-- **硬边界**：`ModelMessage.zone`（`"static" | "dynamic"`）只区分缓存稳定性，不改变 `trust`（两区均为 `instruction`，守消费 App `S-13`）；只在 `system` 消息上算数（`systemZoneOf`）：认不出的值按静态，`user` / `assistant` 上带的忽略、不进线上请求、不报错（113-7 `A-11`）；`start.attachments` 通过 `attachHere` 永久锚定在原始 `user` 任务消息上，不漂移至尾部数据块、`tool_result` 或 steer；Anthropic `cache_control` 严格 ≤4 断点且默认 `{ type: "ephemeral" }`（禁默认 `ttl: "1h"`），工具表尾项与静态 `system` 块挂断点、动态 `system` 块不挂断点；Anthropic 与 OpenAI 在 `max-tokens` 截断且工具参数 JSON 不可修复时统一报 `MODEL_OUTPUT_TRUNCATED` 并零次发出 `tool-call`（可修复工具参数 JSON 统一走 `repairArguments`）；`UsageLedger` / `RunBudget` 计入 `cacheRead`/`cacheWrite`（OpenAI `promptIncludesCache: true` 时不重复计 `cacheRead`）；出网 JSON 统一走 `stableStringify` 确定性键序序列化。
-- **可装配与可配置**：协议适配器仍经既有 `model-protocol` 槽注入；OpenAI `stream_options.include_usage` 为 opt-in 旋钮（`params.includeUsage` 或 `config.model.includeUsage`），`openai-compatible` 保持 `supportsPromptCache: false` 且不无条件发 `prompt_cache_key`。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。
+- **硬边界**：`ModelMessage.zone`（`"static" | "dynamic"`）只区分缓存稳定性，不改变 `trust`（两区均为 `instruction`）；只在 `system` 消息上算数（`systemZoneOf`）：认不出的值按静态，`user` / `assistant` 上带的忽略、不进线上请求、不报错；`start.attachments` 通过 `attachHere` 永久锚定在原始 `user` 任务消息上，不漂移至尾部数据块、`tool_result` 或 steer；Anthropic `cache_control` 严格 ≤4 断点且默认 `{ type: "ephemeral" }`（禁默认 `ttl: "1h"`），工具表尾项与静态 `system` 块挂断点、动态 `system` 块不挂断点；Anthropic 与 OpenAI 在 `max-tokens` 截断且工具参数 JSON 不可修复时统一报 `MODEL_OUTPUT_TRUNCATED` 并零次发出 `tool-call`（可修复工具参数 JSON 统一走 `repairArguments`）；`UsageLedger` / `RunBudget` 计入 `cacheRead`/`cacheWrite`（OpenAI `promptIncludesCache: true` 时不重复计 `cacheRead`）；出网 JSON 统一走 `stableStringify` 确定性键序序列化。
+- **可装配与可配置**：协议适配器仍经既有 `model-protocol` 槽注入；OpenAI `stream_options.include_usage` 为 opt-in 旋钮（`params.includeUsage` 或 `config.model.includeUsage`），`openai-compatible` 保持 `supportsPromptCache: false` 且不无条件发 `prompt_cache_key`。完整协议需求见 [`docs/product/requirements/kernel/model/prompt-cache.md`](../../../../docs/product/requirements/kernel/model/prompt-cache.md)。
 
 ## Responses 的装配与续接
 

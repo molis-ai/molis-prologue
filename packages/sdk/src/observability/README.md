@@ -20,7 +20,7 @@
 - **可配（调用处给）：** 事件账订阅缓冲 `createEventLog({ maxBuffer })`（缺省 4 096）；卡片手上带多少 `emitCard({ limits })`（缺省 50 条、8 192 字，超了全量进引用、留预览）；审计投影内存窗 `createAuditProjection(sink, { maxEntries })`（缺省 1 000，每条照样交给 sink）。卡片类型开放，App 和插件可发自己的类型。
 - **不可配（硬边界）：** 出门前脱敏。
 
-判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
+判据见 [architecture.md §16.5](../../../../docs/product/architecture.md#165-每个模块开工前必答四问写入模块-readme可配与可换与短合同)。**换一个场景这个数会不会变？会变就该配。**
 
 ## 落点
 
@@ -41,7 +41,7 @@
 
 ## 打开操作的持久来源合同
 
-Run 类通过 Session 的只读未结束记录口与当前活动来源合并，等待与未知副作用仍各由自己的主人提供。三类错误独立报告，查询不回写状态、不自动执行。具体持久 Run 接线见 [Run 恢复合同](../../../../docs/slices/run-recovery.md)；Effect/Pending 的跨进程部分不由此冒充完成。
+Run 类通过 Session 的只读未结束记录口与当前活动来源合并，等待与未知副作用仍各由自己的主人提供。三类错误独立报告，查询不回写状态、不自动执行。具体持久 Run 恢复合同见 [`session/README.md`](../session/README.md)；Effect/Pending 的跨进程部分不由此冒充完成。
 
 存储守卫的写后清理失败只在 Runtime 审计中记录类别和安全提示。原提交回执或失败原因仍按 Host 与授权边界返回。
 

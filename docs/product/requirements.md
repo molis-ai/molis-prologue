@@ -10,7 +10,7 @@
 - 当前做哪一项、按什么顺序、做到哪了，只看 [`../slices/requirement-order.md`](../slices/requirement-order.md)。那是全量需求的标准执行顺序和唯一开发队列。
 - 每一项算不算做完，只看该项分册自己的「怎样才算这块可用」。队列不复述完成门。
 - 产品最终结果、端到端验证里程碑和工程边界看根目录 `GOAL.md`。
-- 调用链和安全边界看 `architecture.md`。眼前这一刀看 `docs/slices/` 里标记为 active 的切片。
+- 调用链和安全边界看 [`architecture.md`](./architecture.md)，全仓文档路由看 [`../SSOT-MATRIX.md`](../SSOT-MATRIX.md)。眼前这一刀看 `docs/slices/` 里标记为 active 的切片。
 - 向谁学了什么、不学什么，看 [`requirements/programs/reference-matrix.md`](./requirements/programs/reference-matrix.md)；那份矩阵不是第二份功能清单。
 
 分册约定见 [`requirements/README.md`](./requirements/README.md)。
@@ -130,7 +130,9 @@ Host            密钥、网络、文件、命令、存储、沙箱（电脑上�
 
 ### 程序
 
+- [扩展缝总表](./requirements/programs/extension-seams.md)
 - [迁移约束](./requirements/programs/migration.md)
+- [迁移台账](./requirements/programs/migration-ledger.md)
 - [参考实现与需求矩阵](./requirements/programs/reference-matrix.md)
 
 ## 7. 目标

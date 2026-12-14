@@ -22,7 +22,7 @@
 - [心跳退役说明](./orchestration/heartbeat.md)
 - [本地后台队列与定时](./orchestration/queue.md)：可脱离前台的本机队列；资料定时拉取也走这里
 - [模型可见编排入口](./orchestration/control-surface.md)：薄包装，不建第二主人
-- [计划器](./orchestration/planner.md)：只出提案，不确认会改世界的变更（实现已于 2026-12-01 删除，要用时重做）
+- [计划器退役说明](./orchestration/planner.md)
 
 ## 不拥有
 
