@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { accessSync, constants, lstatSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, isAbsolute, join, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { createPrologueError, hitsHardSensitive } from "../../kernel/core/index.js";
 import { commandProgram, gitDiagnostic, normalizeRelativePath, type CommandRequest, type SandboxGrants } from "../core/index.js";
 import type { CommandEndpoint, CommandNetwork } from "./node-command-network.js";
@@ -161,6 +161,12 @@ function seatbelt(root: string, store: string, command: Launch, target: string, 
     rules.push(`(allow file-test-existence (subpath (param "${key}")))`);
   }
   allowAlias("ROOT_ALIAS", root);
+  // Git looks for a repository in each directory above the workspace: it may see whether a .git is there, never inside it.
+  for (let index = 0, dir = dirname(root); ; index++, dir = dirname(dir)) {
+    argv.push("-D", `ABOVE_GIT_${index}=${join(dir, ".git")}`);
+    rules.push(`(allow file-read-metadata file-test-existence (literal (param "ABOVE_GIT_${index}")))`);
+    if (dir === dirname(dir)) break;
+  }
   for (const [index, item] of (grants?.paths ?? []).entries()) {
     let path: string;
     try { path = realpathSync(item.path); }

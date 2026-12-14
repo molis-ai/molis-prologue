@@ -129,9 +129,10 @@ describe("命令可用的工作区外目录：工具目录、缓存、各自的�
       const seen = await run("sh", ["-c", "test -e .git && echo present; cat .git/HEAD"]);
       expect(seen.stdout).toContain("present");
       expect(seen.stdout).toContain("refs/heads/main");
-      const inside = await run("sh", ["-c", "cat .git/config && echo leaked; ls .git && echo listed"]);
+      // macOS refuses the listing; Linux lists the HEAD-only layer over it. Neither shows what is inside.
+      const inside = await run("sh", ["-c", "cat .git/config && echo leaked; ls .git"]);
       expect(inside.stdout).not.toContain("leaked");
-      expect(inside.stdout).not.toContain("listed");
+      expect(inside.stdout).not.toMatch(/config|objects/);
       const git = await run("git", ["rev-parse", "--is-inside-work-tree"]);
       expect(git.exitCode).not.toBe(0);
       expect(git.stderr).toContain("not a git repository");
