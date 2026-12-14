@@ -63,7 +63,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     ledgerFailures, store, random, resources, policySnapshots, effects, workspace, tools,
     systemTools, models, usage, hooks, skills, mcpLifecycle, mcp,
     boards, queue, typesafe, images, webSearch, speech, surfaces,
-    background, waits, characters, memory, bindMemory, memoryCandidates, artifacts, sources,
+    background, waits, characters, currentMemory, bindMemory, artifacts, sources,
     collections, functions, functionEngine, buildInvoker, makeMutator,
   } = scope;
   // App 拿到的板只有 App 那一面：主流程那 14 个方法不在这个对象上。
@@ -149,11 +149,15 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     },
 
     get memory() {
-      return memory;
+      return currentMemory().memory;
     },
 
     get memoryCandidates() {
-      return memoryCandidates;
+      return currentMemory().candidates;
+    },
+    replaceMemoryConfig(config) {
+      assertReady(cells);
+      scope.replaceMemoryConfig(config);
     },
     bindMemory,
 

@@ -27,7 +27,7 @@ import { createSourceOwner } from "../../source/core/index.js";
 import { freezeSessionPackBinding, releaseSessionPackBinding } from "../../scenario-pack/core/index.js";
 import { mintRef, createPrologueError, isPrologueError, redactPublicText, type ExactRef } from "../../kernel/core/index.js";
 import { assertCapability, assertSlotReady, createRegistryStore, slotImpl } from "../../runtime/core/index.js";
-import { collectConfigClampDiagnostics, modelDefaultsFor, resolveModuleConfig, type ModuleConfig, type ResolvedConfig } from "./config.js";
+import { collectConfigClampDiagnostics, modelDefaultsFor, resolveModuleConfig, snapshotModuleConfig, type ModuleConfig, type ResolvedConfig } from "./config.js";
 import { freezeReferenceKinds, QUESTIONNAIRE_LIMITS, type QuestionnaireLimits } from "../../effect-policy/core/index.js";
 import {
   createSession,
@@ -83,8 +83,12 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
       recallAlgorithms: ["keyword", ...(input.vectorRecall === undefined ? [] : ["vector"]), ...(recaller === undefined ? [] : [recaller.algorithm])],
     });
   };
-  const bind = (context: MemoryCallerContext | undefined, config: typeof runtimeConfig.memory, sessionLineage?: readonly string[]) => {
-    const policy = compile(config);
+  const bind = (
+    context: MemoryCallerContext | undefined,
+    config: typeof runtimeConfig.memory,
+    policy: ReturnType<typeof compile>,
+    sessionLineage?: readonly string[],
+  ) => {
     const access = createMemoryAccess({
       appId: identity.app.appId, now, maxRevisionsPerEntry: config.maxRevisionsPerEntry,
       ...(context === undefined ? {} : { context }),
@@ -99,19 +103,27 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
     });
     return Object.freeze({ memory: memoryOwner.bind(access), candidates: memoryOwner.bindCandidates(access), access });
   };
-  // The opt-in local user manages their own memory in the taxonomy's first default scene unless it named a context.
-  const scenes = local ? compile(runtimeConfig.memory)!.taxonomy.scenes : undefined;
-  const runtimeContext: MemoryCallerContext | undefined = authority?.defaultContext ?? (scenes === undefined ? undefined
-    : { consumer: LOCAL_MEMORY_CONSUMER, currentScene: scenes.default?.[0] ?? scenes.values[0]!.id, purpose: "management" });
-  const { memory, candidates: memoryCandidates } = bind(runtimeContext, runtimeConfig.memory);
+  const prepare = (appConfig: ModuleConfig | undefined, resolved: ResolvedConfig) => {
+    const policy = compile(resolved.memory);
+    const scenes = local ? policy!.taxonomy.scenes : undefined;
+    const context: MemoryCallerContext | undefined = authority?.defaultContext ?? (scenes === undefined ? undefined
+      : { consumer: LOCAL_MEMORY_CONSUMER, currentScene: scenes.default?.[0] ?? scenes.values[0]!.id, purpose: "management" });
+    const { memory, candidates } = bind(context, resolved.memory, policy);
+    return { appConfig, resolved, policy, memory, candidates };
+  };
+  let current = prepare(input.config, runtimeConfig);
+  const replaceMemoryConfig = (memory: NonNullable<ModuleConfig["memory"]>) => {
+    const appConfig = { ...input.config, ...snapshotModuleConfig({ memory }) };
+    current = prepare(appConfig, resolveModuleConfig(appConfig));
+  };
   const bindMemory = (context: MemoryCallerContext) => {
-    const { memory, candidates, access } = bind(context, runtimeConfig.memory);
+    const { memory, candidates, access } = bind(context, current.resolved.memory, current.policy);
     return Object.freeze({ memory, candidates,
       previewPurge: (request: MemoryPurgePreviewInput) => memoryOwner.previewPurge(request, access),
     });
   };
   const bindRunMemory = (context: MemoryCallerContext, config: typeof runtimeConfig.memory, sessionLineage?: readonly string[]) => {
-    const { memory, access, candidates } = bind(context, config, sessionLineage);
+    const { memory, access, candidates } = bind(context, config, compile(config), sessionLineage);
     return Object.freeze({ memory, formCandidates: candidates.form.bind(candidates),
       checkReads: (entries: Parameters<typeof memoryOwner.checkReads>[1]) => memoryOwner.checkReads(access, entries),
       captureReads: memoryOwner.captureReads,
@@ -119,7 +131,7 @@ function assembleMemory(scope: MemoryDomainScope, lifecycle: ReturnType<typeof c
       contextItems: (entries: Parameters<typeof memoryOwner.contextItems>[1], budgetChars: number) => memoryOwner.contextItems(access, entries, budgetChars),
     });
   };
-  return { memory, memoryCandidates, bindMemory, bindRunMemory, assertMemoryVersions: memoryOwner.assertCurrent };
+  return { currentMemory: () => current, replaceMemoryConfig, bindMemory, bindRunMemory, assertMemoryVersions: memoryOwner.assertCurrent };
 }
 
 /**
@@ -161,11 +173,11 @@ export function assembleDomains(
 ): Pick<
   RuntimeScope,
   | "characters"
-  | "memory"
+  | "currentMemory"
+  | "replaceMemoryConfig"
   | "bindMemory"
   | "bindRunMemory"
   | "assertMemoryVersions"
-  | "memoryCandidates"
   | "artifacts"
   | "selectSources"
   | "sourceDirectory"
@@ -281,14 +293,15 @@ export function assembleDomains(
     }
   };
   const configWith = (installed: ReturnType<typeof freezeSessionPackBinding>) => {
-    if (installed === undefined) return runtimeConfig;
+    const current = memoryDomain.currentMemory();
+    if (installed === undefined) return current.resolved;
     const rawPack = installed.pack.config as unknown as ModuleConfig | undefined;
     const { sanitized, ignoredKeys } = stripRuntimeOnlyFromPack(
       rawPack,
-      runtimeConfig.tool.questionnaire ?? QUESTIONNAIRE_LIMITS,
+      current.resolved.tool.questionnaire ?? QUESTIONNAIRE_LIMITS,
     );
     const packOnly = resolveModuleConfig(sanitized);
-    const resolved = resolveModuleConfig(sanitized, input.config);
+    const resolved = resolveModuleConfig(sanitized, current.appConfig);
     if (ignoredKeys.length > 0) {
       notePackDiagnostic(
         installed.pack.id,

@@ -375,11 +375,11 @@ export interface RuntimeScope {
 
   // ── assembleDomains
   readonly characters: CharacterRegistry;
-  readonly memory: MemoryStore;
+  readonly currentMemory: () => { readonly memory: MemoryStore; readonly candidates: CandidateBox };
+  readonly replaceMemoryConfig: Runtime["replaceMemoryConfig"];
   readonly bindMemory: Runtime["bindMemory"];
   readonly bindRunMemory: (context: MemoryCallerContext, config: ResolvedConfig["memory"], sessionLineage?: readonly string[]) => RunMemoryBinding;
   readonly assertMemoryVersions: (entries: readonly { readonly id: string; readonly version: number }[]) => void;
-  readonly memoryCandidates: CandidateBox;
   readonly artifacts: ManagedArtifacts;
   readonly selectSources: ReturnType<typeof import("../../source/core/index.js").createSourceOwner>["selectSources"];
   readonly sourceDirectory: ReturnType<typeof import("../../source/core/index.js").createSourceOwner>["sourceDirectory"];
