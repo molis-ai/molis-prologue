@@ -753,14 +753,18 @@ export function startRun(input: RunStartInput): Run {
       }
     } finally {
       handleId = undefined;
+      // 停在输出上限的回答没写完：下面的核对对不上，是上限截断，不是答错，照 `MODEL_OUTPUT_TRUNCATED` 报，已写出的正文和调用照留。
+      const checkFailed = (error: unknown): ModelEvent => terminalEvent?.type === "completed" && terminalEvent.stopReason === "max-tokens"
+        ? { type: "failed", error: createPrologueError("MODEL_OUTPUT_TRUNCATED", "The model stopped at its output limit before the answer was complete.") }
+        : { type: "failed", error: errorFromUnknown(error) };
       if (terminalEvent?.type === "completed" && input.start.params?.structured?.schema && input.start.params.structured.mode !== "none") {
         try { checkLocalStructure(structuredText, input.start.params.structured.schema); }
-        catch (error) { terminalEvent = { type: "failed", error: errorFromUnknown(error) }; }
+        catch (error) { terminalEvent = checkFailed(error); }
       }
       // 声明过的工具：调用已经进账，这里只核，不改不丢；对不上就是这次失败。
       if (terminalEvent?.type === "completed" && input.start.tools !== undefined) {
         try { checkDeclaredToolCalls(toolCalls, input.start.tools, input.start.params?.toolChoice === "required"); }
-        catch (error) { terminalEvent = { type: "failed", error: errorFromUnknown(error) }; }
+        catch (error) { terminalEvent = checkFailed(error); }
       }
       if (terminalEvent !== undefined) {
         emit(terminalEvent);
