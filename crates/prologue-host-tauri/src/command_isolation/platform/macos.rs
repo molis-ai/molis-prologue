@@ -103,6 +103,14 @@ pub(super) fn launch(
     parameter(&mut launcher, "HOME", &home)?;
     let mut rules = PROFILE.base.clone();
     allow_alias(&mut launcher, &mut rules, "ROOT_ALIAS", root, None)?;
+    // Git looks for a repository in each directory above the workspace: it may see whether a .git is there, never inside it.
+    for (i, dir) in root.ancestors().skip(1).enumerate() {
+        let key = format!("ABOVE_GIT_{i}");
+        parameter(&mut launcher, &key, &dir.join(".git"))?;
+        rules.push(format!(
+            "(allow file-read-metadata file-test-existence (literal (param \"{key}\")))"
+        ));
+    }
     if let Some(named) = grants {
         if named.network != endpoint.is_some() {
             return Err(denied());
