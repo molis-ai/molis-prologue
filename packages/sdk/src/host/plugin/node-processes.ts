@@ -283,7 +283,6 @@ function stopOnSignal(signal: (typeof TERMINATING_SIGNALS)[number]): void {
 type ProcessRequest = InteractiveRequest & { readonly stdin?: string };
 
 interface LaunchTarget extends Launch {
-  readonly releaseDirectory?: () => void;
   readonly startup?: PromiseWithResolvers<boolean>;
   readonly cwd: string;
   readonly env: Record<string, string>;
@@ -323,6 +322,7 @@ function spawnChild(
       windowsHide: true,
     });
   } catch {
+    target.releaseDirectory?.();
     return undefined;
   }
   if (target.releaseDirectory) child.once("close", target.releaseDirectory);
@@ -452,7 +452,7 @@ export class NodeProcesses {
       if (request.rootRef === null) scratch = mkdtempDisposableSync(resolve(realpathSync(tmpdir()), "prologue-mcp-"));
       const prepared = this.commandTarget(request, pending.signal, scratch?.path);
       const command = prepared instanceof Promise ? await prepared : prepared;
-      const target = scratch ? { ...command, releaseDirectory: scratch.remove.bind(scratch) } : command;
+      const target = scratch ? { ...command, releaseDirectory: () => { command.releaseDirectory?.(); scratch!.remove(); } } : command;
       try {
         target.endpoint?.activate();
         this.assertAllowed?.();

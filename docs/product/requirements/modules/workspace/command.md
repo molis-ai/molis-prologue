@@ -94,6 +94,10 @@ Node 与 Rust 的两路输出均使用字节滑窗。调用 backgroundOutput(com
 
 同意某项路径或网络请求不代表已同意在缺失操作系统隔离时执行。Host 握手和缺失时的授权见[隔离合同](../host/sandbox.md)。
 
+### 工具目录、缓存与各自的临时目录
+
+隔离的命令除了授权的工作区，还能用三样东西。**工具目录**（`commandToolchains`）：App 声明的、每条命令都能读能运行但写不了的目录，例如版本管理器装的语言运行时前缀；缺省没有。**缓存目录**（`commandCaches`）：App 声明的、每条命令都能读写的包管理器缓存；缺省没有。两者只收实际存在的绝对目录，不能是 `/`、主目录本身、Host 存储、`.git` 或受保护路径，缓存还不能在 `node_modules` 里；不合规的在装配期拒绝。**各自的临时目录**：每条隔离的命令有一个只属于它的可写临时目录，设进 `TMPDIR` / `TMP` / `TEMP`，进程结束即删；macOS 自带的 `mktemp`、`xcrun` 不认 `TMPDIR`，仍写不了系统临时目录。另外，本人的 Git 配置（`~/.gitconfig`、`~/.config/git`）与系统 SSL 配置和证书（`/etc/ssl`）默认只读可见。这些目录里的受保护文件照旧拦截，另拦 cargo 的 `credentials`／`credentials.toml`。
+
 ### 按次扩大工作区范围
 
 用户确认由本机 Host 决定是否提供这个入口。Node 装配选项和 Tauri 原生插件配置均为 `allowCommandEscalation: true`。只在系统隔离已可用且显式启用时握手报告 `commandEscalation: true`。未启用请求 `escalate: true` 在准备阶段返回 HOST_CAPABILITY_MISSING，无待审批和派出。已开启仍须通过原有精确审批链，范围和命令身份进入指纹，普通授权不能代替。Host 独立核对开关，只给该次执行扩大文件访问。默认断网、敏感路径、Host 存储、受保护的可执行文件、撤权、取消和终态规则照旧。优先用 grants 表达只需特定路径的场景。缺失隔离的知情同意是另一个决定。

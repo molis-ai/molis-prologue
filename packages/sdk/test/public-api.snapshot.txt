@@ -6387,6 +6387,8 @@ host/plugin/node.d.ts :: NodeHostOptions
 export interface NodeHostOptions extends NetworkDispatchOptions {
     readonly sandboxUnavailable?: "user-approved";
     readonly allowCommandEscalation?: boolean;
+    readonly commandToolchains?: readonly string[];
+    readonly commandCaches?: readonly string[];
     readonly windowsJobPath?: string;
     readonly beforeCommandDispatch?: CommandDispatchGuard;
     readonly observationCache?: {

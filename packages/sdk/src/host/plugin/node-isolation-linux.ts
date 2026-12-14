@@ -1,12 +1,12 @@
 import { spawnSync } from "node:child_process";
 import { readdir } from "node:fs/promises";
 import { lstatSync, realpathSync } from "node:fs";
-import { availableParallelism } from "node:os";
+import { availableParallelism, homedir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, extname, join } from "node:path";
 import { createPrologueError, hitsHardSensitive } from "../../kernel/core/index.js";
 import type { SandboxGrants } from "../core/index.js";
-import type { Launch, RepositoryAccess } from "./node-isolation.js";
+import type { CommandDirectories, Launch, RepositoryAccess } from "./node-isolation.js";
 import linux from "./linux-isolation.json" with { type: "json" };
 
 // Bubblewrap consumes the already compiled filter from its own descriptor.
@@ -28,6 +28,9 @@ const hasPathSegment = (path: string, segment: string): boolean => {
   const needle = segment.toLowerCase();
   return path.split("/").some((part) => part.toLowerCase() === needle);
 };
+
+/** Cargo's registry token file, wherever a mounted tree holds it. */
+const cargoCredentials = (path: string): boolean => /\/\.cargo\/credentials(\.toml)?$/i.test(path);
 
 interface Mount {
   readonly path: string;
@@ -56,7 +59,7 @@ async function protections(
         const name = item.name.toLowerCase();
         const git = name === ".git";
         if (git && (path === repo?.metadata || (repo?.source && path === join(repo.source, ".git")))) continue;
-        if (git || path === store || hitsHardSensitive(item.name)) {
+        if (git || path === store || hitsHardSensitive(item.name) || cargoCredentials(path)) {
           if (item.isDirectory()) {
             args.push("--tmpfs", path);
             if (git) {
@@ -78,10 +81,20 @@ async function protections(
 export async function linuxLaunch(
   root: string, cwd: string, store: string, command: Launch, target: string,
   signal: AbortSignal, grants?: SandboxGrants, repo?: RepositoryAccess,
+  directories: CommandDirectories = { toolchains: [], caches: [] }, temp?: string,
 ): Promise<Launch> {
   const mounts: Mount[] = [{ path: root, write: !repo?.diagnosticArgv }];
   const args = [...linux.base];
+  // The person's Git configuration, read-only, as on macOS. Credentials and keys are never in these paths.
+  let home: string | undefined;
+  try { home = realpathSync(homedir()); } catch { home = undefined; }
+  if (home && home !== "/") for (const path of [join(home, ".gitconfig"), join(home, ".config", "git")]) args.push("--ro-bind-try", path, path);
   try {
+    // The App's toolchains (read and run) and caches (read and write), and this command's own temporary directory; protected
+    // entries inside them are masked like the workspace's.
+    for (const path of directories.toolchains) mounts.push({ path, write: false });
+    for (const path of directories.caches) mounts.push({ path, write: true });
+    if (temp) mounts.push({ path: temp, write: true });
     for (const grant of grants?.paths ?? []) {
       const path = realpathSync(grant.path);
       if (within(path, store) || hitsHardSensitive(path) || hasPathSegment(path, ".git") || (grant.access === "write" && hasPathSegment(path, "node_modules"))) throw denied();

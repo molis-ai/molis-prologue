@@ -62,6 +62,18 @@ pub(in crate::command_isolation) fn available() -> bool {
         })
 }
 
+/// Cargo's registry token file, wherever a mounted tree holds it.
+fn cargo_credentials(path: &Path) -> bool {
+    let mut parts = path
+        .iter()
+        .rev()
+        .map(|part| part.to_string_lossy().to_lowercase());
+    matches!(
+        parts.next().as_deref(),
+        Some("credentials" | "credentials.toml")
+    ) && parts.next().as_deref() == Some(".cargo")
+}
+
 fn protect(launcher: &mut Command, mount: &Path, scope: &Scope<'_>) -> Result<(), HostError> {
     if !mount.is_dir() {
         return Ok(());
@@ -86,7 +98,11 @@ fn protect(launcher: &mut Command, mount: &Path, scope: &Scope<'_>) -> Result<()
             {
                 continue;
             }
-            if git || path == scope.store || workspace::hits_hard_sensitive(&[&name]) {
+            if git
+                || path == scope.store
+                || workspace::hits_hard_sensitive(&[&name])
+                || cargo_credentials(&path)
+            {
                 if ty.is_dir() {
                     launcher.arg("--tmpfs").arg(&path);
                     if git {
@@ -112,7 +128,23 @@ fn protect(launcher: &mut Command, mount: &Path, scope: &Scope<'_>) -> Result<()
 
 pub(super) fn launch(scope: &Scope<'_>, endpoint: Option<&Endpoint>) -> Result<Command, HostError> {
     let mut launcher = command()?;
+    // The person's Git configuration, read-only, as on macOS. Credentials and keys are never in these paths.
+    if let Some(home) =
+        std::env::var_os("HOME").and_then(|home| Path::new(&home).canonicalize().ok())
+        && home.parent().is_some()
+    {
+        for path in [home.join(".gitconfig"), home.join(".config").join("git")] {
+            launcher.arg("--ro-bind-try").arg(&path).arg(&path);
+        }
+    }
     let mut mounts = vec![(scope.root.to_path_buf(), !scope.diagnostic)];
+    // The App's toolchains (read and run) and caches (read and write), and this command's own temporary directory;
+    // protected entries inside them are masked like the workspace's.
+    mounts.extend(scope.toolchains.iter().map(|path| (path.clone(), false)));
+    mounts.extend(scope.caches.iter().map(|path| (path.clone(), true)));
+    if let Some(temp) = scope.temp {
+        mounts.push((temp.to_path_buf(), true));
+    }
     if let Some(named) = scope.grants {
         if named.network != endpoint.is_some() {
             return Err(denied());

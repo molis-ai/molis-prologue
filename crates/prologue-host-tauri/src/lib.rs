@@ -335,6 +335,9 @@ pub struct HostPluginConfig {
     /// 任何 JSON 数都收，按字符宽度和跨语言整数范围规范；不是数按缺省 4 MiB。
     network: HostNetworkConfig,
     allow_command_escalation: bool,
+    /// `commandToolchains` / `commandCaches`：每条命令可读可跑的工具目录、可读可写的缓存目录（与 Node Host 同名选项同一套规则，缺省都没有）。
+    command_toolchains: Vec<PathBuf>,
+    command_caches: Vec<PathBuf>,
     finished_background_count: Option<usize>,
     finished_background_bytes: Option<usize>,
     process_output_window_bytes: Option<f64>,
@@ -356,6 +359,10 @@ impl<'de> serde::Deserialize<'de> for HostPluginConfig {
                 .get("allowCommandEscalation")
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false),
+            command_toolchains: directories(&value, "commandToolchains")
+                .map_err(serde::de::Error::custom)?,
+            command_caches: directories(&value, "commandCaches")
+                .map_err(serde::de::Error::custom)?,
             foreground_output_bytes: value
                 .get("foregroundOutputBytes")
                 .and_then(serde_json::Value::as_u64)
@@ -373,6 +380,25 @@ impl<'de> serde::Deserialize<'de> for HostPluginConfig {
                 .and_then(serde_json::Value::as_f64),
         })
     }
+}
+
+/// 显式给了就必须是绝对路径的字符串数组；不给就是没有。目录存在与边界在插件启动时再核。
+fn directories(value: &serde_json::Value, key: &str) -> Result<Vec<PathBuf>, String> {
+    let Some(given) = value.get(key) else {
+        return Ok(Vec::new());
+    };
+    let invalid = || format!("Invalid {key} configuration.");
+    given
+        .as_array()
+        .ok_or_else(invalid)?
+        .iter()
+        .map(|item| {
+            item.as_str()
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .ok_or_else(invalid)
+        })
+        .collect()
 }
 
 /// 这台 Host 的插件：[`init`]、[`init_granted`]、[`init!`] 给的就是它。配置见 [`HostPluginConfig`]。
@@ -471,6 +497,16 @@ fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> HostPlugin<
                 .unwrap_or_default();
             let outbound = Arc::new(outbound::Outbound::new(&routes)?);
             let command_network = command_network::CommandNetwork::new(&routes, outbound.clone());
+            // Checked here, before anything runs: a directory that is missing or crosses a boundary refuses the plugin.
+            let command_directories = command_isolation::CommandDirectories::validated(
+                api.config()
+                    .as_ref()
+                    .map_or(&[][..], |cfg| &cfg.command_toolchains),
+                api.config()
+                    .as_ref()
+                    .map_or(&[][..], |cfg| &cfg.command_caches),
+                &store_dir,
+            )?;
             app.manage(HostState {
                 grants,
                 watches: Mutex::default(),
@@ -498,6 +534,7 @@ fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> HostPlugin<
                             api.config()
                                 .as_ref()
                                 .is_some_and(|cfg| cfg.allow_command_escalation),
+                            command_directories,
                         )
                         .with_output_window(window)
                         .with_finished_retention(

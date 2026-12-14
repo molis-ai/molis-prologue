@@ -18,6 +18,9 @@
     "(allow file-read* file-test-existence (literal \"/private/var/select/sh\"))",
     "(allow file-read* file-test-existence file-map-executable (subpath \"/Library/Developer/CommandLineTools\") (subpath \"/Applications/Xcode.app/Contents/Developer\") (subpath \"/opt/homebrew/Cellar\") (subpath \"/usr/local/Cellar\") (subpath \"/usr/local/lib\"))",
     "(allow file-read* file-test-existence (subpath \"/opt/homebrew/opt\") (subpath \"/usr/local/opt\") (subpath \"/opt/homebrew/bin\") (subpath \"/usr/local/bin\"))",
+    "(allow file-read* file-test-existence (subpath \"/private/etc/ssl\") (subpath \"/etc/ssl\"))",
+    "(allow file-read-metadata file-test-existence (path-ancestors (string-append (param \"HOME\") \"/.config/git\")))",
+    "(allow file-read* file-test-existence (literal (string-append (param \"HOME\") \"/.gitconfig\")) (subpath (string-append (param \"HOME\") \"/.config/git\")))",
     "(allow file-read* file-test-existence (literal \"/opt/homebrew/etc/gitconfig\") (literal \"/usr/local/etc/gitconfig\") (literal \"/etc/gitconfig\") (literal \"/private/etc/gitconfig\") (literal \"/etc/gitattributes\") (literal \"/private/etc/gitattributes\") (subpath \"/opt/homebrew/share/git-core\") (subpath \"/usr/local/share/git-core\"))"
   ],
   "outsideWorkspace": [
@@ -29,6 +32,7 @@
     "(deny file-read* file-test-existence file-write* (regex #\"/(\\.[aA][wW][sS]|\\.[sS][sS][hH]|\\.[nN][pP][mM][rR][cC]|\\.[nN][eE][tT][rR][cC]|\\.[gG][iI][tT]-[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS]|\\.[pP][yY][pP][iI][rR][cC]|\\.[pP][gG][pP][aA][sS][sS]|[iI][dD]_[rR][sS][aA]|[iI][dD]_[eE][dD]25519|[iI][dD]_[eE][cC][dD][sS][aA]|[iI][dD]_[dD][sS][aA]|[^/]*\\.([eE][nN][vV]|[pP]12|[pP][fF][xX]))(/|$)\"))",
     "(deny file-read* file-test-existence file-write* (require-all (regex #\"/\\.[eE][nN][vV]\\.\") (require-not (regex #\"/\\.[eE][nN][vV](\\.[^/]*)?\\.([eE][xX][aA][mM][pP][lL][eE]|[tT][eE][mM][pP][lL][aA][tT][eE]|[sS][aA][mM][pP][lL][eE])$\"))))",
     "(deny file-read* file-test-existence file-write* (require-all (regex #\"/[^/]*\\.[pP][eE][mM](/|$)\") (require-not (regex #\"/([cC][eE][rR][tT]|[cC][aA]|[cC][hH][aA][iI][nN]|[fF][uU][lL][lL][cC][hH][aA][iI][nN]|[^/]*[pP][uU][bB][^/]*)\\.[pP][eE][mM]$\"))))",
+    "(deny file-read* file-test-existence file-write* (regex #\"/\\.[cC][aA][rR][gG][oO]/[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS](\\.[tT][oO][mM][lL])?$\"))",
     "(deny file-read* file-test-existence file-write* (subpath (param \"STORE\")))"
   ],
   "repository": [
