@@ -12,7 +12,7 @@ use uuid::Uuid;
 const PROTECTED_SEGMENTS: [&str; 2] = [".git", "node_modules"];
 
 /// 硬敏感名单。必须和 JS 侧 `kernel/core/hard-sensitive.ts` 的 `HARD_SENSITIVE` 一致（`C-03`）。
-const HARD_SENSITIVE: [&str; 15] = [
+pub(crate) const HARD_SENSITIVE: [&str; 23] = [
     ".env",
     ".npmrc",
     ".netrc",
@@ -28,11 +28,32 @@ const HARD_SENSITIVE: [&str; 15] = [
     ".pfx",
     ".aws",
     ".ssh",
+    ".config/gcloud",
+    ".azure",
+    ".gnupg",
+    ".vault-token",
+    ".terraform.d",
+    ".config/git/credentials",
+    ".cargo/credentials",
+    ".cargo/credentials.toml",
 ];
 
 /// 这条路径有没有一段撞在硬敏感名单上。和 JS 侧 `hitsHardSensitive` 同一条判据：`.env.<环境>` 算、模板
 /// （`.example` / `.sample` / `.template`）不算；`.pem` 算，公认的公开证书名和名字带 `pub` 的不算。
 pub(crate) fn hits_hard_sensitive(parts: &[&str]) -> bool {
+    if parts.len() > 1 {
+        for name in HARD_SENSITIVE.iter().filter(|name| name.contains('/')) {
+            let matches = |window: &[&str]| {
+                window
+                    .iter()
+                    .zip(name.split('/'))
+                    .all(|(part, expected)| part.eq_ignore_ascii_case(expected))
+            };
+            if parts.windows(name.split('/').count()).any(matches) {
+                return true;
+            }
+        }
+    }
     parts.iter().any(|raw| {
         let part = raw.to_lowercase();
         if part.starts_with(".env.") {

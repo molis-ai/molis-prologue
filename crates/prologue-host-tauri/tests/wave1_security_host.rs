@@ -531,6 +531,15 @@ fn ts03_hits_hard_sensitive_full_matrix() {
         &["bundle.p12"],
         &["cert.pfx"],
         &[".aws", "credentials"],
+        &["home", ".config", "gcloud", "credentials.db"],
+        &[".CONFIG", "GCLOUD"],
+        &[".azure", "accessTokens.json"],
+        &[".gnupg", "private-keys-v1.d", "key"],
+        &[".vault-token"],
+        &[".terraform.d", "credentials.tfrc.json"],
+        &[".config", "git", "credentials"],
+        &[".cargo", "credentials"],
+        &[".cargo", "credentials.toml"],
         &[".ssh", "config"],
     ] {
         assert!(
@@ -548,6 +557,9 @@ fn ts03_hits_hard_sensitive_full_matrix() {
         &["fullchain.pem"],
         &["id_rsa.pub"],
         &["server_pub.pem"],
+        &[".config", "git", "config"],
+        &["src", "gcloud", "index.ts"],
+        &[".config", "gcloud-tools"],
         &["src", "main.rs"],
     ] {
         assert!(

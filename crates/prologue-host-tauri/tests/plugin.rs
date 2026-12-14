@@ -1201,7 +1201,7 @@ fn sys17_read_only_refuses_files_processes_and_interactive_input_without_effects
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
-fn workspace_processes_are_confined_to_the_approved_directory() {
+fn workspace_processes_read_outside_but_write_only_in_the_approved_directory() {
     let base = std::env::temp_dir().join(format!("prologue-native-{}", uuid::Uuid::new_v4()));
     let dir = base.join("approved");
     std::fs::create_dir_all(&dir).unwrap();
@@ -1275,7 +1275,7 @@ fn workspace_processes_are_confined_to_the_approved_directory() {
         invoke(&window, "workspace_close_interactive", started).unwrap();
     }
     assert!(!dir.join("private-marker").exists());
-    let expected = json!(["local", true, null, false]);
+    let expected = json!(["local", true, "outside", false]);
     assert_eq!(
         read(invoke(&window, "workspace_run_command", request.clone()).unwrap()),
         expected
@@ -1297,7 +1297,7 @@ fn workspace_processes_are_confined_to_the_approved_directory() {
     request["grants"] = json!({"paths":[{"path":base.join("other"),"access":"read"}]});
     assert_eq!(
         read(invoke(&window, "workspace_run_command", request).unwrap()),
-        json!(["local", true, "outside", false])
+        expected
     );
     assert_eq!(std::fs::read_to_string(dir.join("result")).unwrap(), "ok");
     assert!(!base.join("unwanted").exists());
@@ -1420,10 +1420,10 @@ fn native_configuration_controls_individually_approved_workspace_expansion() {
         .unwrap();
         assert_eq!(handshake["manifest"]["commandEscalation"], enabled);
         let root = invoke(&window, "workspace_authorize", json!({"path":dir})).unwrap();
-        let mut command = json!({"rootRef":root["ref"],"executable":"cat","envAllowlist":["PATH"],"argv":["../other"],"cwd":".","timeoutMs":5000,"escalate":true});
+        let mut command = json!({"rootRef":root["ref"],"executable":"node","envAllowlist":["PATH"],"argv":["-e","require('node:fs').appendFileSync('../other','!')"],"cwd":".","timeoutMs":5000,"escalate":true});
         let result = invoke(&window, "workspace_run_command", command.clone());
         if enabled {
-            assert_eq!(result.unwrap()["stdout"], "chosen");
+            assert_eq!(result.unwrap()["exitCode"], 0);
         } else {
             assert_eq!(result.unwrap_err()["code"], "HOST_CAPABILITY_MISSING");
         }
@@ -1431,6 +1431,10 @@ fn native_configuration_controls_individually_approved_workspace_expansion() {
         assert_ne!(
             invoke(&window, "workspace_run_command", command).unwrap()["exitCode"],
             0
+        );
+        assert_eq!(
+            std::fs::read_to_string(base.join("other")).unwrap(),
+            if enabled { "chosen!" } else { "chosen" }
         );
         prologue_host_tauri::set_sandbox_unavailable_consent(app.handle(), false).unwrap();
         cleanup_app_data(&app);

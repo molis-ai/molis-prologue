@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { accessSync, constants, lstatSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { createPrologueError, hitsHardSensitive } from "../../kernel/core/index.js";
 import { commandProgram, gitDiagnostic, normalizeRelativePath, type CommandRequest, type SandboxGrants } from "../core/index.js";
 import type { CommandEndpoint, CommandNetwork } from "./node-command-network.js";
@@ -11,48 +11,28 @@ import profile from "./seatbelt.json" with { type: "json" };
 
 const SEATBELT = "/usr/bin/sandbox-exec";
 
-/** The real home directory, or a directory that holds nothing when there is none. Read-only configuration rules are relative to it. */
-function realHome(): string {
-  try { const home = realpathSync(homedir()); return home === "/" ? "/var/empty" : home; } catch { return "/var/empty"; }
-}
-
-/**
- * The App's toolchain (read and run) and cache (read and write) directories, as each command may use them: real, existing
- * directories, never `/`, the home directory or anything holding it, the Host's store or anything holding it, a `.git` tree or a
- * protected path. A cache is never in a `node_modules` tree and never holds the person's Git configuration; a toolchain and a
- * cache never overlap, so nothing read-only becomes writable. Checked once, when the Host is built.
- */
-export function commandDirectories(toolchains: readonly string[] | undefined, caches: readonly string[] | undefined, store: string): CommandDirectories {
+/** Check the App's writable command caches once, when the Host is built. */
+export function commandCaches(paths: readonly string[] | undefined, store: string): readonly string[] {
+  if (paths === undefined) return [];
+  const invalid = () => createPrologueError("RUNTIME_OPTIONS_INVALID",
+    "commandCaches takes existing absolute directories, never /, the home directory or above it, the Host's store, a .git or node_modules tree, the person's Git configuration or a protected path.");
+  if (!Array.isArray(paths)) throw invalid();
   let home: string | undefined, storeReal: string;
   try { home = realpathSync(homedir()); } catch { home = undefined; }
   try { storeReal = realpathSync(store); } catch { storeReal = resolve(store); }
   const within = (path: string, base: string) => path === base || path.startsWith(base + "/");
-  const check = (paths: readonly string[] | undefined, write: boolean): readonly string[] => {
-    if (paths === undefined) return Object.freeze([]);
-    if (!Array.isArray(paths)) throw invalidDirectories();
-    const out: string[] = [];
-    for (const raw of paths) {
-      if (typeof raw !== "string" || !isAbsolute(raw)) throw invalidDirectories();
-      let real: string;
-      try { real = realpathSync(raw); } catch { throw invalidDirectories(); }
-      if (real === "/" || (home !== undefined && within(home, real)) || within(real, storeReal) || within(storeReal, real)
-        || hitsHardSensitive(real) || hasPathSegment(real, ".git") || !statSync(real).isDirectory()) throw invalidDirectories();
-      if (write && (hasPathSegment(real, "node_modules")
-        || (home !== undefined && (within(join(home, ".gitconfig"), real) || within(join(home, ".config", "git"), real))))) throw invalidDirectories();
-      if (!out.includes(real)) out.push(real);
-    }
-    return Object.freeze(out);
-  };
-  const read = check(toolchains, false), written = check(caches, true);
-  if (read.some(tool => written.some(cache => within(tool, cache) || within(cache, tool)))) throw invalidDirectories();
-  return Object.freeze({ toolchains: read, caches: written });
+  const caches = new Set<string>();
+  for (const raw of paths) {
+    if (typeof raw !== "string" || !isAbsolute(raw)) throw invalid();
+    let real: string;
+    try { real = realpathSync(raw); } catch { throw invalid(); }
+    if (real === "/" || within(real, storeReal) || within(storeReal, real) || hitsHardSensitive(real)
+      || hasPathSegment(real, ".git") || hasPathSegment(real, "node_modules") || !statSync(real).isDirectory()
+      || (home !== undefined && (within(home, real) || within(join(home, ".gitconfig"), real) || within(join(home, ".config", "git"), real)))) throw invalid();
+    caches.add(real);
+  }
+  return Object.freeze([...caches]);
 }
-const invalidDirectories = () => createPrologueError("RUNTIME_OPTIONS_INVALID",
-  "commandToolchains and commandCaches take existing absolute directories, never /, the home directory or above it, the Host's store, a .git or node_modules tree, the person's Git configuration or a protected path, and never overlapping each other.");
-
-/** What the App lets every command use beyond its workspace: toolchains to read and run, caches to read and write. */
-export interface CommandDirectories { readonly toolchains: readonly string[]; readonly caches: readonly string[] }
-const NO_DIRECTORIES: CommandDirectories = Object.freeze({ toolchains: Object.freeze([]), caches: Object.freeze([]) });
 
 export interface Launch {
   readonly endpoint?: CommandEndpoint;
@@ -148,25 +128,14 @@ function repositoryAccess(root: string, store: string, request: Omit<CommandRequ
   }
 }
 
-function seatbelt(root: string, store: string, command: Launch, target: string, grants?: SandboxGrants, repo?: RepositoryAccess, escalate = false, endpoint?: CommandEndpoint, directories: CommandDirectories = NO_DIRECTORIES, temp?: string): Launch {
-  const argv = ["-D", "ROOT=" + root, "-D", "STORE=" + store, "-D", "EXECUTABLE=" + target, "-D", "HOME=" + realHome()];
+function seatbelt(root: string, store: string, command: Launch, grants?: SandboxGrants, repo?: RepositoryAccess, escalate = false, endpoint?: CommandEndpoint, caches: readonly string[] = [], temp?: string): Launch {
+  const argv = ["-D", "ROOT=" + root, "-D", "STORE=" + store];
   const rules: string[] = [...profile.base];
-  // macOS checks file-test-existence on the requested spelling, before it
-  // checks content access on the resolved file. Only expose verified aliases.
-  function allowAlias(key: string, canonical: string, original?: string): void {
-    const candidate = original ?? (canonical.startsWith("/private/") ? canonical.slice("/private".length) : canonical);
-    if (candidate === canonical) return;
-    try { if (realpathSync(candidate) !== canonical) return; } catch { return; }
-    argv.push("-D", key + "=" + candidate);
-    rules.push(`(allow file-test-existence (subpath (param "${key}")))`);
-  }
-  allowAlias("ROOT_ALIAS", root);
-  // Git looks for a repository in each directory above the workspace: it may see whether a .git is there, never inside it.
-  for (let index = 0, dir = dirname(root); ; index++, dir = dirname(dir)) {
-    argv.push("-D", `ABOVE_GIT_${index}=${join(dir, ".git")}`);
-    rules.push(`(allow file-read-metadata file-test-existence (literal (param "ABOVE_GIT_${index}")))`);
-    if (dir === dirname(dir)) break;
-  }
+  // The base profile already permits ordinary reads and execution. Paths are data, never profile text.
+  const writable = (name: string, path: string) => {
+    argv.push("-D", name + "=" + path);
+    rules.push(`(allow file-write* (subpath (param "${name}")))`);
+  };
   for (const [index, item] of (grants?.paths ?? []).entries()) {
     let path: string;
     try { path = realpathSync(item.path); }
@@ -174,23 +143,10 @@ function seatbelt(root: string, store: string, command: Launch, target: string, 
     if (hitsHardSensitive(path) || hasPathSegment(path, ".git") || (item.access === "write" && hasPathSegment(path, "node_modules")) || path === store || path.startsWith(store + "/")) {
       throw createPrologueError("COMMAND_DENIED", "The requested path is protected.");
     }
-    const name = `EXTRA_${index}`;
-    allowAlias(name + "_ALIAS", path, item.path);
-    argv.push("-D", name + "=" + path);
-    // Only Host-generated names enter the profile. OS paths are always data.
-    const rights = item.access === "write" ? "file-read* file-test-existence file-write*" : "file-read* file-test-existence";
-    rules.push(`(allow ${rights} (subpath (param "${name}")))`);
+    if (item.access === "write") writable(`EXTRA_${index}`, path);
   }
-  // The App's toolchains (read and run) and caches (read and write). Protected names inside them stay denied (boundary, below).
-  const directory = (name: string, path: string, rights: string) => {
-    allowAlias(name + "_ALIAS", path);
-    argv.push("-D", name + "=" + path);
-    rules.push(`(allow file-read-metadata file-test-existence (path-ancestors (param "${name}")))`, `(allow ${rights} (subpath (param "${name}")))`);
-  };
-  for (const [index, path] of directories.toolchains.entries()) directory(`TOOLCHAIN_${index}`, path, "file-read* file-test-existence file-map-executable");
-  for (const [index, path] of directories.caches.entries()) directory(`CACHE_${index}`, path, "file-read* file-test-existence file-write*");
-  // This command's own temporary directory, removed when it ends.
-  if (temp) directory("TEMP", temp, "file-read* file-test-existence file-write* file-map-executable");
+  for (const [index, path] of caches.entries()) writable(`CACHE_${index}`, path);
+  if (temp) writable("TEMP", temp);
   if (escalate) rules.push(...profile.outsideWorkspace);
   if (repo) {
     argv.push("-D", "METADATA=" + repo.metadata);
@@ -210,7 +166,7 @@ function available(): boolean {
   if (process.platform === "linux") return linuxAvailable();
   if (process.platform !== "darwin") return false;
   if (seatbeltReady) return true;
-  const probe = seatbelt("/var/empty", "/var/empty", { executable: "/usr/bin/true", argv: [] }, "/usr/bin/true");
+  const probe = seatbelt("/var/empty", "/var/empty", { executable: "/usr/bin/true", argv: [] });
   const result = spawnSync(probe.executable, probe.argv, { env: {}, cwd: "/", stdio: "ignore" });
   seatbeltReady = result.status === 0;
   return seatbeltReady;
@@ -218,7 +174,7 @@ function available(): boolean {
 
 export class CommandIsolation {
   constructor(private readonly store: string, private readonly consent?: "user-approved", private readonly enabled = false, private readonly windowsJobPath?: string, private readonly network?: CommandNetwork,
-    private readonly directories: CommandDirectories = NO_DIRECTORIES) {}
+    private readonly caches: readonly string[] = []) {}
 
   get commandEscalation(): boolean {
     return this.enabled && process.platform === "darwin" && this.capability === "present";
@@ -257,10 +213,10 @@ export class CommandIsolation {
     let target: string;
     try { target = realpathSync(executable); }
     catch { throw createPrologueError("COMMAND_FAILED", "That executable could not be started."); }
-    if (commandProgram(target.slice(target.lastIndexOf("/") + 1)).denied || hitsHardSensitive(target)) {
+    const store = realpathSync(this.store);
+    if (commandProgram(target.slice(target.lastIndexOf("/") + 1)).denied || hitsHardSensitive(target) || target === store || target.startsWith(store + "/")) {
       throw createPrologueError("COMMAND_DENIED", "The executable is protected.");
     }
-    const store = realpathSync(this.store);
     const repo = repositoryAccess(root, store, request);
     if (repo && target.startsWith(root + "/")) {
       throw createPrologueError("COMMAND_DENIED", "Repository operations require an installed Git.");
@@ -298,8 +254,8 @@ export class CommandIsolation {
       for (const key of ["TMPDIR", "TMP", "TEMP"]) env[key] = temp;
       const withTemp = (launched: Launch): Launch => ({ ...launched, releaseDirectory });
       try {
-        if (process.platform === "linux") return linuxLaunch(root, cwd, store, command, target, signal, grants, repo, this.directories, temp).then(withTemp, error => { releaseDirectory(); throw error; });
-        return withTemp(seatbelt(root, store, command, target, grants, repo, request.escalate === true, endpoint, this.directories, temp));
+        if (process.platform === "linux") return linuxLaunch(root, cwd, store, command, signal, grants, repo, this.caches, temp).then(withTemp, error => { releaseDirectory(); throw error; });
+        return withTemp(seatbelt(root, store, command, grants, repo, request.escalate === true, endpoint, this.caches, temp));
       } catch (error) { releaseDirectory(); throw error; }
     };
     if (!grants?.network) return launch();

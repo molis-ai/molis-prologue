@@ -1,12 +1,12 @@
 import { spawnSync } from "node:child_process";
 import { readdir } from "node:fs/promises";
 import { lstatSync, realpathSync } from "node:fs";
-import { availableParallelism, homedir } from "node:os";
+import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
-import { dirname, extname, join } from "node:path";
-import { createPrologueError, hitsHardSensitive } from "../../kernel/core/index.js";
+import { basename, dirname, extname, join } from "node:path";
+import { createPrologueError, HARD_SENSITIVE, hitsHardSensitive } from "../../kernel/core/index.js";
 import type { SandboxGrants } from "../core/index.js";
-import type { CommandDirectories, Launch, RepositoryAccess } from "./node-isolation.js";
+import type { Launch, RepositoryAccess } from "./node-isolation.js";
 import linux from "./linux-isolation.json" with { type: "json" };
 
 // Bubblewrap consumes the already compiled filter from its own descriptor.
@@ -29,40 +29,42 @@ const hasPathSegment = (path: string, segment: string): boolean => {
   return path.split("/").some((part) => part.toLowerCase() === needle);
 };
 
-/** Cargo's registry token file, wherever a mounted tree holds it. */
-const cargoCredentials = (path: string): boolean => /\/\.cargo\/credentials(\.toml)?$/i.test(path);
-
 interface Mount {
   readonly path: string;
   readonly write: boolean;
 }
 
-// Bind only explicitly selected trees. Keep symlinks inside the namespace.
-// Do not decode any file contents or chase links while locating protected entries.
+// Only these names need their parent segments checked. A denied ancestor is never traversed.
+const nested = new Set(HARD_SENSITIVE.filter(name => name.includes("/")).map(name => basename(name)));
+
+// Bubblewrap masks concrete paths. Walk the visible disk once, after binding writable trees, without following links
+// or reading file contents. Private system mounts replace the corresponding host trees.
 async function protections(
-  args: string[], root: string, store: string, signal: AbortSignal, repo?: RepositoryAccess, depth = Infinity,
+  args: string[], mounts: readonly Mount[], store: string, signal: AbortSignal, repo?: RepositoryAccess,
 ): Promise<void> {
-  if (!lstatSync(root).isDirectory()) return;
-  // An App-declared toolchain or cache holds whole package trees: only its top levels are walked, where a token or a
-  // repository sits (`.cargo/credentials.toml`, a `.git`). The workspace and named grants are walked whole.
-  const levels = new Map<string, number>([[root, 0]]);
-  const pending = [root];
-  // Read independent directories concurrently, with work in flight proportional
-  // to the CPU allocation. Every entry is still visited, including dependencies.
+  const pending = ["/", ...mounts.map(m => m.path).filter(path => linux.privateMounts.some(base => within(path, base)) && lstatSync(path).isDirectory())];
   const parallelism = availableParallelism();
   while (pending.length) {
     signal.throwIfAborted();
-    const batch = pending.splice(-parallelism);
-    const entries = await Promise.all(batch.map(dir => readdir(dir, { withFileTypes: true })));
-    for (const [index, children] of entries.entries()) {
-      const current = batch[index]!;
-      for (const item of children) {
+    await Promise.all(pending.splice(-parallelism).map(async dir => {
+      let entries;
+      try { entries = await readdir(dir, { withFileTypes: true }); }
+      catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "ENOENT") return;
+        if (code !== "EACCES" && code !== "EPERM") throw error;
+        // No reliable list of sensitive children, even if the directory permits searches.
+        args.push("--tmpfs", dir, "--remount-ro", dir);
+        return;
+      }
+      for (const item of entries) {
         if (item.isSymbolicLink()) continue;
-        const path = join(current, item.name);
         const name = item.name.toLowerCase();
+        const path = dir === "/" ? "/" + item.name : dir + "/" + item.name;
+        if (dir === "/" && linux.privateMounts.includes(path)) continue;
         const git = name === ".git";
         if (git && (path === repo?.metadata || (repo?.source && path === join(repo.source, ".git")))) continue;
-        if (git || path === store || hitsHardSensitive(item.name) || cargoCredentials(path)) {
+        if (git || path === store || item.isSocket() || hitsHardSensitive(nested.has(name) ? path : name)) {
           if (item.isDirectory()) {
             args.push("--tmpfs", path);
             if (git) {
@@ -74,34 +76,22 @@ async function protections(
           continue;
         }
         if (!item.isDirectory()) continue;
-        if (name === "node_modules") args.push("--ro-bind", path, path);
-        const level = (levels.get(current) ?? 0) + 1;
-        if (level >= depth) continue;
-        levels.set(path, level);
+        if (name === "node_modules" && mounts.some(m => m.write && within(path, m.path))) args.push("--ro-bind", path, path);
         pending.push(path);
       }
-    }
+    }));
   }
 }
 
 export async function linuxLaunch(
-  root: string, cwd: string, store: string, command: Launch, target: string,
+  root: string, cwd: string, store: string, command: Launch,
   signal: AbortSignal, grants?: SandboxGrants, repo?: RepositoryAccess,
-  directories: CommandDirectories = { toolchains: [], caches: [] }, temp?: string,
+  caches: readonly string[] = [], temp?: string,
 ): Promise<Launch> {
   const mounts: Mount[] = [{ path: root, write: !repo?.diagnosticArgv }];
   const args = [...linux.base];
-  // The person's Git configuration, read-only, as on macOS. Credentials and keys are never in these paths.
-  let home: string | undefined;
-  try { home = realpathSync(homedir()); } catch { home = undefined; }
-  if (home && home !== "/") for (const path of [join(home, ".gitconfig"), ...["config", "ignore", "attributes"].map(name => join(home!, ".config", "git", name))]) {
-    args.push("--ro-bind-try", path, path);
-  }
   try {
-    // The App's toolchains (read and run) and caches (read and write), and this command's own temporary directory; protected
-    // entries inside them are masked like the workspace's.
-    for (const path of directories.toolchains) mounts.push({ path, write: false });
-    for (const path of directories.caches) mounts.push({ path, write: true });
+    for (const path of caches) mounts.push({ path, write: true });
     if (temp) mounts.push({ path: temp, write: true });
     for (const grant of grants?.paths ?? []) {
       const path = realpathSync(grant.path);
@@ -115,18 +105,12 @@ export async function linuxLaunch(
       if (repo.source !== root) mounts.push({path:repo.source,write:false});
       mounts.push({path:stage,write:true});
     }
-    if (within(target, store)) throw denied();
     mounts.sort((a,b) => a.path.length - b.path.length);
     for (const { path, write } of mounts) {
       if (path === "/" || within(path,store)) throw denied();
       args.push(write ? "--bind" : "--ro-bind", path, path);
     }
-    const covered = (path: string) => linux.system.some(base => within(path, base)) || mounts.some(m => within(path,m.path));
-    if (!covered(command.executable)) args.push("--ro-bind", target, command.executable);
-    const declared = new Set([...directories.toolchains, ...directories.caches]);
-    for (const [index, { path }] of mounts.entries()) {
-      if (!mounts.slice(0,index).some(parent => within(path,parent.path))) await protections(args, path, store, signal, repo, declared.has(path) ? 2 : Infinity);
-    }
+    await protections(args, mounts, store, signal, repo);
   } catch {
     signal.throwIfAborted();
     throw denied();

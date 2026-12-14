@@ -26,31 +26,6 @@ fn parameter(launcher: &mut Command, key: &str, path: &Path) -> Result<(), HostE
     Ok(())
 }
 
-fn allow_alias(
-    launcher: &mut Command,
-    rules: &mut Vec<String>,
-    key: &str,
-    canonical: &Path,
-    original: Option<&Path>,
-) -> Result<(), HostError> {
-    let system_alias = canonical
-        .strip_prefix("/private")
-        .ok()
-        .map(|relative| Path::new("/").join(relative));
-    if let Some(alias) = original.or(system_alias.as_deref())
-        && alias != canonical
-        && alias
-            .canonicalize()
-            .is_ok_and(|resolved| resolved == canonical)
-    {
-        parameter(launcher, key, alias)?;
-        rules.push(format!(
-            "(allow file-test-existence (subpath (param \"{key}\")))"
-        ));
-    }
-    Ok(())
-}
-
 pub(in crate::command_isolation) fn available() -> bool {
     let empty = Path::new("/var/empty");
     prepare(
@@ -60,7 +35,7 @@ pub(in crate::command_isolation) fn available() -> bool {
         &SpawnOptions::default(),
         None,
         None,
-        &CommandDirectories::default(),
+        &[],
         None,
     )
     .is_ok_and(|mut cmd| {
@@ -81,10 +56,8 @@ pub(super) fn launch(
     let Scope {
         root,
         store,
-        toolchains,
         caches,
         temp,
-        file,
         entry,
         grants,
         metadata,
@@ -94,23 +67,13 @@ pub(super) fn launch(
     launcher.env_clear();
     parameter(&mut launcher, "ROOT", root)?;
     parameter(&mut launcher, "STORE", store)?;
-    parameter(&mut launcher, "EXECUTABLE", file)?;
-    // The person's read-only configuration (Git) is named relative to the real home directory.
-    let home = std::env::var_os("HOME")
-        .and_then(|home| Path::new(&home).canonicalize().ok())
-        .filter(|home| home.parent().is_some())
-        .unwrap_or_else(|| Path::new("/var/empty").to_path_buf());
-    parameter(&mut launcher, "HOME", &home)?;
     let mut rules = PROFILE.base.clone();
-    allow_alias(&mut launcher, &mut rules, "ROOT_ALIAS", root, None)?;
-    // Git looks for a repository in each directory above the workspace: it may see whether a .git is there, never inside it.
-    for (i, dir) in root.ancestors().skip(1).enumerate() {
-        let key = format!("ABOVE_GIT_{i}");
-        parameter(&mut launcher, &key, &dir.join(".git"))?;
-        rules.push(format!(
-            "(allow file-read-metadata file-test-existence (literal (param \"{key}\")))"
-        ));
-    }
+    // Ordinary reads and execution are already in the base profile.
+    let mut writable = |key: &str, path: &Path| -> Result<(), HostError> {
+        parameter(&mut launcher, key, path)?;
+        rules.push(format!("(allow file-write* (subpath (param \"{key}\")))"));
+        Ok(())
+    };
     if let Some(named) = grants {
         if named.network != endpoint.is_some() {
             return Err(denied());
@@ -121,60 +84,16 @@ pub(super) fn launch(
                 store,
                 grant.access == GrantAccess::Write,
             )?;
-            let key = format!("EXTRA_{i}");
-            allow_alias(
-                &mut launcher,
-                &mut rules,
-                &format!("{key}_ALIAS"),
-                &path,
-                Some(Path::new(&grant.path)),
-            )?;
-            parameter(&mut launcher, &key, &path)?;
-            let rights = if grant.access == GrantAccess::Write {
-                "file-read* file-test-existence file-write*"
-            } else {
-                "file-read* file-test-existence"
-            };
-            rules.push(format!("(allow {rights} (subpath (param \"{key}\")))"));
+            if grant.access == GrantAccess::Write {
+                writable(&format!("EXTRA_{i}"), &path)?;
+            }
         }
     }
-    // The App's toolchains (read and run) and caches (read and write), and this command's own temporary directory.
-    // Protected names inside them stay denied by the boundary below.
-    let mut directory = |key: String, path: &Path, rights: &str| -> Result<(), HostError> {
-        allow_alias(
-            &mut launcher,
-            &mut rules,
-            &format!("{key}_ALIAS"),
-            path,
-            None,
-        )?;
-        parameter(&mut launcher, &key, path)?;
-        rules.push(format!(
-            "(allow file-read-metadata file-test-existence (path-ancestors (param \"{key}\")))"
-        ));
-        rules.push(format!("(allow {rights} (subpath (param \"{key}\")))"));
-        Ok(())
-    };
-    for (i, path) in toolchains.iter().enumerate() {
-        directory(
-            format!("TOOLCHAIN_{i}"),
-            path,
-            "file-read* file-test-existence file-map-executable",
-        )?;
-    }
     for (i, path) in caches.iter().enumerate() {
-        directory(
-            format!("CACHE_{i}"),
-            path,
-            "file-read* file-test-existence file-write*",
-        )?;
+        writable(&format!("CACHE_{i}"), path)?;
     }
     if let Some(path) = temp {
-        directory(
-            "TEMP".to_owned(),
-            path,
-            "file-read* file-test-existence file-write* file-map-executable",
-        )?;
+        writable("TEMP", path)?;
     }
     if escalate {
         rules.extend_from_slice(&PROFILE.outside_workspace);

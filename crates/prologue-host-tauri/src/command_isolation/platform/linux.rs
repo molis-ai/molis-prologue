@@ -4,15 +4,17 @@ use super::*;
 use base64::Engine;
 use std::io::Write;
 use std::os::fd::AsRawFd;
+use std::os::unix::fs::FileTypeExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 
 #[derive(serde::Deserialize)]
 struct Linux {
     base: Vec<String>,
+    #[serde(rename = "privateMounts")]
+    private_mounts: Vec<PathBuf>,
     seal: Vec<String>,
     seccomp: String,
-    system: Vec<PathBuf>,
 }
 
 static POLICY: LazyLock<Linux> = LazyLock::new(|| {
@@ -62,38 +64,64 @@ pub(in crate::command_isolation) fn available() -> bool {
         })
 }
 
-/// Cargo's registry token file, wherever a mounted tree holds it.
-fn cargo_credentials(path: &Path) -> bool {
-    let mut parts = path
-        .iter()
-        .rev()
-        .map(|part| part.to_string_lossy().to_lowercase());
-    matches!(
-        parts.next().as_deref(),
-        Some("credentials" | "credentials.toml")
-    ) && parts.next().as_deref() == Some(".cargo")
+// Denied ancestors are never traversed. Only multi-part rules need the parent names.
+fn sensitive_entry(path: &Path, name: &str) -> bool {
+    static NESTED: LazyLock<Vec<&str>> = LazyLock::new(|| {
+        workspace::HARD_SENSITIVE
+            .iter()
+            .filter_map(|rule| rule.rsplit_once('/').map(|(_, end)| end))
+            .collect()
+    });
+    if NESTED.iter().any(|end| name.eq_ignore_ascii_case(end)) {
+        workspace::hits_hard_sensitive(&path.to_string_lossy().split('/').collect::<Vec<_>>())
+    } else {
+        workspace::hits_hard_sensitive(&[name])
+    }
 }
 
-/// `depth`: how many levels below the mount are looked at. An App-declared toolchain or cache holds whole package trees, so
-/// only its top levels are walked, where a token or a repository sits; the workspace and named grants are walked whole.
+/// Bubblewrap masks concrete paths. Visit visible disk entries once without following links or reading file contents.
+/// Private system mounts replace the corresponding host trees.
 fn protect(
     launcher: &mut Command,
-    mount: &Path,
+    mounts: &[(PathBuf, bool)],
     scope: &Scope<'_>,
-    depth: usize,
 ) -> Result<(), HostError> {
-    if !mount.is_dir() {
-        return Ok(());
+    let root = Path::new("/");
+    let mut pending = vec![root.to_path_buf()];
+    for (path, _) in mounts {
+        if POLICY
+            .private_mounts
+            .iter()
+            .any(|dir| path.starts_with(dir))
+            && path.is_dir()
+        {
+            pending.push(path.clone());
+        }
     }
-    let mut pending = vec![(mount.to_path_buf(), 0usize)];
-    while let Some((dir, level)) = pending.pop() {
-        for item in std::fs::read_dir(&dir).map_err(|_| denied())? {
+    while let Some(dir) = pending.pop() {
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                launcher
+                    .arg("--tmpfs")
+                    .arg(&dir)
+                    .arg("--remount-ro")
+                    .arg(&dir);
+                continue;
+            }
+            Err(_) => return Err(denied()),
+        };
+        for item in entries {
             let item = item.map_err(|_| denied())?;
             let ty = item.file_type().map_err(|_| denied())?;
             if ty.is_symlink() {
                 continue;
             }
             let path = item.path();
+            if dir == root && POLICY.private_mounts.contains(&path) {
+                continue;
+            }
             let name = item.file_name();
             let name = name.to_string_lossy();
             let git = name.eq_ignore_ascii_case(".git");
@@ -105,11 +133,7 @@ fn protect(
             {
                 continue;
             }
-            if git
-                || path == scope.store
-                || workspace::hits_hard_sensitive(&[&name])
-                || cargo_credentials(&path)
-            {
+            if git || path == scope.store || ty.is_socket() || sensitive_entry(&path, &name) {
                 if ty.is_dir() {
                     launcher.arg("--tmpfs").arg(&path);
                     if git {
@@ -123,12 +147,14 @@ fn protect(
                     launcher.args(["--ro-bind", "/dev/null"]).arg(&path);
                 }
             } else if ty.is_dir() {
-                if name.eq_ignore_ascii_case("node_modules") {
+                if name.eq_ignore_ascii_case("node_modules")
+                    && mounts
+                        .iter()
+                        .any(|(base, write)| *write && path.starts_with(base))
+                {
                     launcher.arg("--ro-bind").arg(&path).arg(&path);
                 }
-                if level + 1 < depth {
-                    pending.push((path, level + 1));
-                }
+                pending.push(path);
             }
         }
     }
@@ -137,25 +163,7 @@ fn protect(
 
 pub(super) fn launch(scope: &Scope<'_>, endpoint: Option<&Endpoint>) -> Result<Command, HostError> {
     let mut launcher = command()?;
-    // The person's Git configuration, read-only, as on macOS. Credentials and keys are never in these paths.
-    if let Some(home) =
-        std::env::var_os("HOME").and_then(|home| Path::new(&home).canonicalize().ok())
-        && home.parent().is_some()
-    {
-        let git = home.join(".config").join("git");
-        for path in [
-            home.join(".gitconfig"),
-            git.join("config"),
-            git.join("ignore"),
-            git.join("attributes"),
-        ] {
-            launcher.arg("--ro-bind-try").arg(&path).arg(&path);
-        }
-    }
     let mut mounts = vec![(scope.root.to_path_buf(), !scope.diagnostic)];
-    // The App's toolchains (read and run) and caches (read and write), and this command's own temporary directory;
-    // protected entries inside them are masked like the workspace's.
-    mounts.extend(scope.toolchains.iter().map(|path| (path.clone(), false)));
     mounts.extend(scope.caches.iter().map(|path| (path.clone(), true)));
     if let Some(temp) = scope.temp {
         mounts.push((temp.to_path_buf(), true));
@@ -199,25 +207,7 @@ pub(super) fn launch(scope: &Scope<'_>, endpoint: Option<&Endpoint>) -> Result<C
             .arg(path)
             .arg(path);
     }
-    if !POLICY
-        .system
-        .iter()
-        .chain(mounts.iter().map(|(path, _)| path))
-        .any(|p| scope.entry.starts_with(p))
-    {
-        launcher.arg("--ro-bind").arg(scope.file).arg(scope.entry);
-    }
-    for (i, (path, _)) in mounts.iter().enumerate() {
-        if !mounts[..i].iter().any(|(p, _)| path.starts_with(p)) {
-            let declared = scope.toolchains.contains(path) || scope.caches.contains(path);
-            protect(
-                &mut launcher,
-                path,
-                scope,
-                if declared { 2 } else { usize::MAX },
-            )?;
-        }
-    }
+    protect(&mut launcher, &mounts, scope)?;
     if let Some(endpoint) = endpoint {
         let exe = std::env::current_exe().map_err(|_| denied())?;
         let helper = exe.with_file_name("prologue-connect-relay");
