@@ -20,6 +20,7 @@
 
 - **槽（可换执行逻辑）：** 装配根本身不是槽。
 - **可配（`config.<模块>`）：** 预设、姿态、规则、权限模式、按模块分组的 `config`。
+- **运行中替换记忆配置。** App 调 `runtime.replaceMemoryConfig(config)`，传入和 `createRuntime` 的 `config.memory` 一样的完整数据。装配根在 `assembleMemory` 里先取快照、解析并编译，成功才换掉这一层，失败抛 `RUNTIME_OPTIONS_INVALID` 并保留原配置。重新取 `runtime.memory`、`runtime.memoryCandidates` 或调用 `runtime.bindMemory(context)` 即用新策略，仍共用原来的写主人。显式本机授权未指定上下文时，默认场景随新分类重算。已有 Session 再开 Run 也按 App 显式配置 › 场景包 › 模块默认求解，已开跑的 Run 保留原策略。
 - **不可配（硬边界）：** 硬边界名单 `HARD_BOUNDARIES` 不能当槽名传进来。
 
 判据见 [architecture.md §16.5](../../../../docs/product/architecture.md#165-每个模块开工前必答四问写入模块-readme可配与可换与短合同)。**换一个场景这个数会不会变？会变就该配。**

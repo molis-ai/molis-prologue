@@ -424,6 +424,11 @@ export interface Runtime {
   };
   /** 运行知识。**默认不悄悄记**——提炼默认关，接受要人点。 */
   readonly memory: MemoryStore;
+  /**
+   * Replace the App's memory configuration: the same `config.memory` layer `createRuntime` takes, checked the same way.
+   * Later `bindMemory` views, `memory`, `memoryCandidates` and Runs started afterwards use it; a Run already started keeps the policy it froze.
+   */
+  replaceMemoryConfig(config: NonNullable<ModuleConfig["memory"]>): void;
   /** 可信 App 绑定场景与用途；所有视图共享同一写主人。 */
   bindMemory(context: MemoryCallerContext): {
     readonly memory: MemoryStore;

@@ -3195,6 +3195,7 @@ export interface Runtime {
         }>;
     };
     readonly memory: MemoryStore;
+    replaceMemoryConfig(config: NonNullable<ModuleConfig["memory"]>): void;
     bindMemory(context: MemoryCallerContext): {
         readonly memory: MemoryStore;
         readonly candidates: CandidateBox;
