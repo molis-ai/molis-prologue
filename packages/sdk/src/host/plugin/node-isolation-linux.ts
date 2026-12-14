@@ -40,9 +40,12 @@ interface Mount {
 // Bind only explicitly selected trees. Keep symlinks inside the namespace.
 // Do not decode any file contents or chase links while locating protected entries.
 async function protections(
-  args: string[], root: string, store: string, signal: AbortSignal, repo?: RepositoryAccess,
+  args: string[], root: string, store: string, signal: AbortSignal, repo?: RepositoryAccess, depth = Infinity,
 ): Promise<void> {
   if (!lstatSync(root).isDirectory()) return;
+  // An App-declared toolchain or cache holds whole package trees: only its top levels are walked, where a token or a
+  // repository sits (`.cargo/credentials.toml`, a `.git`). The workspace and named grants are walked whole.
+  const levels = new Map<string, number>([[root, 0]]);
   const pending = [root];
   // Read independent directories concurrently, with work in flight proportional
   // to the CPU allocation. Every entry is still visited, including dependencies.
@@ -72,6 +75,9 @@ async function protections(
         }
         if (!item.isDirectory()) continue;
         if (name === "node_modules") args.push("--ro-bind", path, path);
+        const level = (levels.get(current) ?? 0) + 1;
+        if (level >= depth) continue;
+        levels.set(path, level);
         pending.push(path);
       }
     }
@@ -88,7 +94,9 @@ export async function linuxLaunch(
   // The person's Git configuration, read-only, as on macOS. Credentials and keys are never in these paths.
   let home: string | undefined;
   try { home = realpathSync(homedir()); } catch { home = undefined; }
-  if (home && home !== "/") for (const path of [join(home, ".gitconfig"), join(home, ".config", "git")]) args.push("--ro-bind-try", path, path);
+  if (home && home !== "/") for (const path of [join(home, ".gitconfig"), ...["config", "ignore", "attributes"].map(name => join(home!, ".config", "git", name))]) {
+    args.push("--ro-bind-try", path, path);
+  }
   try {
     // The App's toolchains (read and run) and caches (read and write), and this command's own temporary directory; protected
     // entries inside them are masked like the workspace's.
@@ -115,8 +123,9 @@ export async function linuxLaunch(
     }
     const covered = (path: string) => linux.system.some(base => within(path, base)) || mounts.some(m => within(path,m.path));
     if (!covered(command.executable)) args.push("--ro-bind", target, command.executable);
+    const declared = new Set([...directories.toolchains, ...directories.caches]);
     for (const [index, { path }] of mounts.entries()) {
-      if (!mounts.slice(0,index).some(parent => within(path,parent.path))) await protections(args, path, store, signal, repo);
+      if (!mounts.slice(0,index).some(parent => within(path,parent.path))) await protections(args, path, store, signal, repo, declared.has(path) ? 2 : Infinity);
     }
   } catch {
     signal.throwIfAborted();

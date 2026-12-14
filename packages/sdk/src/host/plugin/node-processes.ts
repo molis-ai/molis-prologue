@@ -325,7 +325,11 @@ function spawnChild(
     target.releaseDirectory?.();
     return undefined;
   }
-  if (target.releaseDirectory) child.once("close", target.releaseDirectory);
+  if (target.releaseDirectory) {
+    // `close` may not follow a launch that failed asynchronously; `error` covers that one. Removal is idempotent.
+    child.once("close", target.releaseDirectory);
+    child.once("error", target.releaseDirectory);
+  }
   if (target.endpoint) {
     child.once("error", target.endpoint.close);
     child.once("close", target.endpoint.close);
@@ -480,6 +484,8 @@ export class NodeProcesses {
         return result;
       } catch (error) {
         target.endpoint?.close();
+        // Nothing runs on it now: the command's own temporary directory goes too (idempotent if the child already took it).
+        target.releaseDirectory?.();
         throw error;
       }
     } finally {

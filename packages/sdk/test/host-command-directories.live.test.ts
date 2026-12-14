@@ -91,6 +91,8 @@ describe("命令可用的工作区外目录：工具目录、缓存、各自的�
       const ran = await run("sh", ["-c", `echo x > "$TMPDIR/probe" && cat "$TMPDIR/probe" && echo "$TMPDIR"`], ["TMPDIR"]);
       expect(ran.exitCode, ran.stderr).toBe(0);
       expect(ran.stdout).toContain("prologue-command-");
+      const shared = await run("sh", ["-c", `echo x > /tmp/prologue-shared-probe-${process.pid} && echo wrote`]);
+      expect(shared.stdout, "the system temporary directory outside the command's own stays closed").not.toContain("wrote");
       const after = readdirSync(realpathSync(tmpdir())).filter(name => name.startsWith("prologue-command-")).length;
       expect(after, "the command's temporary directory is removed once it ends").toBe(before);
     });
@@ -101,12 +103,15 @@ describe("命令可用的工作区外目录：工具目录、缓存、各自的�
     mkdirSync(join(home, ".config", "git"), { recursive: true });
     writeFileSync(join(home, ".config", "git", "ignore"), "*.tmp\n");
     writeFileSync(join(home, ".git-credentials"), "https://user:secret@example.com\n");
+    writeFileSync(join(home, ".config", "git", "credentials"), "https://user:secret@example.com\n");
     await withHost({}, async (run, present) => {
       if (!present) return;
       const name = await run("git", ["config", "--global", "--get", "user.name"]);
       expect(name.stdout.trim(), name.stderr).toBe("Probe Person");
-      const credentials = await run("sh", ["-c", `cat "${join(home, ".git-credentials")}" && echo leaked`]);
-      expect(credentials.stdout).not.toContain("leaked");
+      for (const file of [join(home, ".git-credentials"), join(home, ".config", "git", "credentials")]) {
+        const credentials = await run("sh", ["-c", `cat "${file}" && echo leaked`]);
+        expect(credentials.stdout, file).not.toContain("leaked");
+      }
     });
   });
 
@@ -119,5 +124,23 @@ describe("命令可用的工作区外目录：工具目录、缓存、各自的�
     const modules = join(scratch, "node_modules"); mkdirSync(modules);
     expect(make({ commandCaches: [modules] })).toBe("RUNTIME_OPTIONS_INVALID");
     expect(make({ commandToolchains: [modules] })).toBeUndefined();
+    expect(make({ commandToolchains: [scratch] }), "nothing holding the home directory").toBe("RUNTIME_OPTIONS_INVALID");
+    expect(make({ commandToolchains: "/usr/local" as never })).toBe("RUNTIME_OPTIONS_INVALID");
+    const tools = join(scratch, "tools"); mkdirSync(join(tools, "cache"), { recursive: true });
+    expect(make({ commandToolchains: [tools], commandCaches: [join(tools, "cache")] }), "a cache never overlaps a toolchain").toBe("RUNTIME_OPTIONS_INVALID");
+    expect(make({ commandToolchains: [tools, tools] }), "duplicates are one directory").toBeUndefined();
+    mkdirSync(join(home, ".config", "git"), { recursive: true });
+    expect(make({ commandCaches: [join(home, ".config")] }), "a cache never holds the person's Git configuration").toBe("RUNTIME_OPTIONS_INVALID");
+  });
+
+  it.runIf(process.platform === "darwin" || process.platform === "linux")("命令没起来也不留下临时目录", async () => {
+    const count = () => readdirSync(realpathSync(tmpdir())).filter(name => name.startsWith("prologue-command-")).length;
+    // The App's last check before the process starts refuses it, after the Host has prepared the launch.
+    await withHost({ beforeCommandDispatch: () => () => { throw new Error("revoked"); } }, async (run, present) => {
+      if (!present) return;
+      const before = count();
+      await expect(run("sh", ["-c", "true"])).rejects.toThrow();
+      expect(count(), "a refused command leaves no temporary directory").toBe(before);
+    });
   });
 });

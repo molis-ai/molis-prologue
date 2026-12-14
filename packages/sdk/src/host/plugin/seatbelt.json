@@ -20,7 +20,7 @@
     "(allow file-read* file-test-existence (subpath \"/opt/homebrew/opt\") (subpath \"/usr/local/opt\") (subpath \"/opt/homebrew/bin\") (subpath \"/usr/local/bin\"))",
     "(allow file-read* file-test-existence (subpath \"/private/etc/ssl\") (subpath \"/etc/ssl\"))",
     "(allow file-read-metadata file-test-existence (path-ancestors (string-append (param \"HOME\") \"/.config/git\")))",
-    "(allow file-read* file-test-existence (literal (string-append (param \"HOME\") \"/.gitconfig\")) (subpath (string-append (param \"HOME\") \"/.config/git\")))",
+    "(allow file-read* file-test-existence (literal (string-append (param \"HOME\") \"/.gitconfig\")) (literal (string-append (param \"HOME\") \"/.config/git/config\")) (literal (string-append (param \"HOME\") \"/.config/git/ignore\")) (literal (string-append (param \"HOME\") \"/.config/git/attributes\")))",
     "(allow file-read* file-test-existence (literal \"/opt/homebrew/etc/gitconfig\") (literal \"/usr/local/etc/gitconfig\") (literal \"/etc/gitconfig\") (literal \"/private/etc/gitconfig\") (literal \"/etc/gitattributes\") (literal \"/private/etc/gitattributes\") (subpath \"/opt/homebrew/share/git-core\") (subpath \"/usr/local/share/git-core\"))"
   ],
   "outsideWorkspace": [

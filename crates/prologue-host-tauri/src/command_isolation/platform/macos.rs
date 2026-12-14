@@ -98,6 +98,7 @@ pub(super) fn launch(
     // The person's read-only configuration (Git) is named relative to the real home directory.
     let home = std::env::var_os("HOME")
         .and_then(|home| Path::new(&home).canonicalize().ok())
+        .filter(|home| home.parent().is_some())
         .unwrap_or_else(|| Path::new("/var/empty").to_path_buf());
     parameter(&mut launcher, "HOME", &home)?;
     let mut rules = PROFILE.base.clone();

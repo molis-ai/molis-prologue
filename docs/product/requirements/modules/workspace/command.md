@@ -96,7 +96,7 @@ Node 与 Rust 的两路输出均使用字节滑窗。调用 backgroundOutput(com
 
 ### 工具目录、缓存与各自的临时目录
 
-隔离的命令除了授权的工作区，还能用三样东西。**工具目录**（`commandToolchains`）：App 声明的、每条命令都能读能运行但写不了的目录，例如版本管理器装的语言运行时前缀；缺省没有。**缓存目录**（`commandCaches`）：App 声明的、每条命令都能读写的包管理器缓存；缺省没有。两者只收实际存在的绝对目录，不能是 `/`、主目录本身、Host 存储、`.git` 或受保护路径，缓存还不能在 `node_modules` 里；不合规的在装配期拒绝。**各自的临时目录**：每条隔离的命令有一个只属于它的可写临时目录，设进 `TMPDIR` / `TMP` / `TEMP`，进程结束即删；macOS 自带的 `mktemp`、`xcrun` 不认 `TMPDIR`，仍写不了系统临时目录。另外，本人的 Git 配置（`~/.gitconfig`、`~/.config/git`）与系统 SSL 配置和证书（`/etc/ssl`）默认只读可见。这些目录里的受保护文件照旧拦截，另拦 cargo 的 `credentials`／`credentials.toml`。
+隔离的命令除了授权的工作区，还能用三样东西。**工具目录**（`commandToolchains`）：App 声明的、每条命令都能读能运行但写不了的目录，例如版本管理器装的语言运行时前缀；缺省没有。**缓存目录**（`commandCaches`）：App 声明的、每条命令都能读写的包管理器缓存；缺省没有。两者只收实际存在的绝对目录，不能是 `/`、主目录或它的上级、Host 存储、`.git` 或受保护路径；缓存还不能在 `node_modules` 里、不能包住本人的 Git 配置；工具目录与缓存目录不能互相包含；不合规的在装配期拒绝。**各自的临时目录**：每条隔离的命令有一个只属于它的可写临时目录，设进 `TMPDIR` / `TMP` / `TEMP`，进程结束即删；macOS 自带的 `mktemp`、`xcrun` 不认 `TMPDIR`，仍写不了系统临时目录。另外，本人的 Git 配置（`~/.gitconfig` 与 `~/.config/git` 下的 `config`、`ignore`、`attributes`，不含那里的 `credentials`）与系统 SSL 配置和证书（`/etc/ssl`）默认只读可见。这些目录里的受保护文件照旧拦截，另拦 cargo 的 `credentials`／`credentials.toml`（只认名为 `.cargo` 的目录，`CARGO_HOME` 另放的要自己别声明它）。Linux 上声明的目录只查前两层的受保护项，避免每条命令遍历整个包缓存。
 
 ### 按次扩大工作区范围
 

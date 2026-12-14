@@ -13,33 +13,42 @@ const SEATBELT = "/usr/bin/sandbox-exec";
 
 /** The real home directory, or a directory that holds nothing when there is none. Read-only configuration rules are relative to it. */
 function realHome(): string {
-  try { return realpathSync(homedir()); } catch { return "/var/empty"; }
+  try { const home = realpathSync(homedir()); return home === "/" ? "/var/empty" : home; } catch { return "/var/empty"; }
 }
 
 /**
- * The App's toolchain (read and run) or cache (read and write) directories, as each command may use them: real, existing
- * directories, never `/`, the home directory itself, the Host's store, a `.git` tree or a protected path; a cache never in a
- * `node_modules` tree. Checked once, when the Host is built.
+ * The App's toolchain (read and run) and cache (read and write) directories, as each command may use them: real, existing
+ * directories, never `/`, the home directory or anything holding it, the Host's store or anything holding it, a `.git` tree or a
+ * protected path. A cache is never in a `node_modules` tree and never holds the person's Git configuration; a toolchain and a
+ * cache never overlap, so nothing read-only becomes writable. Checked once, when the Host is built.
  */
-export function commandDirectories(paths: readonly string[] | undefined, store: string, write = false): readonly string[] {
-  if (paths === undefined) return Object.freeze([]);
-  if (!Array.isArray(paths)) throw invalidToolchains();
+export function commandDirectories(toolchains: readonly string[] | undefined, caches: readonly string[] | undefined, store: string): CommandDirectories {
   let home: string | undefined, storeReal: string;
   try { home = realpathSync(homedir()); } catch { home = undefined; }
   try { storeReal = realpathSync(store); } catch { storeReal = resolve(store); }
-  const out: string[] = [];
-  for (const raw of paths) {
-    if (typeof raw !== "string" || !isAbsolute(raw)) throw invalidToolchains();
-    let real: string;
-    try { real = realpathSync(raw); } catch { throw invalidToolchains(); }
-    if (real === "/" || real === home || real === storeReal || real.startsWith(storeReal + "/") || storeReal.startsWith(real + "/")
-      || hitsHardSensitive(real) || hasPathSegment(real, ".git") || (write && hasPathSegment(real, "node_modules")) || !statSync(real).isDirectory()) throw invalidToolchains();
-    if (!out.includes(real)) out.push(real);
-  }
-  return Object.freeze(out);
+  const within = (path: string, base: string) => path === base || path.startsWith(base + "/");
+  const check = (paths: readonly string[] | undefined, write: boolean): readonly string[] => {
+    if (paths === undefined) return Object.freeze([]);
+    if (!Array.isArray(paths)) throw invalidDirectories();
+    const out: string[] = [];
+    for (const raw of paths) {
+      if (typeof raw !== "string" || !isAbsolute(raw)) throw invalidDirectories();
+      let real: string;
+      try { real = realpathSync(raw); } catch { throw invalidDirectories(); }
+      if (real === "/" || (home !== undefined && within(home, real)) || within(real, storeReal) || within(storeReal, real)
+        || hitsHardSensitive(real) || hasPathSegment(real, ".git") || !statSync(real).isDirectory()) throw invalidDirectories();
+      if (write && (hasPathSegment(real, "node_modules")
+        || (home !== undefined && (within(join(home, ".gitconfig"), real) || within(join(home, ".config", "git"), real))))) throw invalidDirectories();
+      if (!out.includes(real)) out.push(real);
+    }
+    return Object.freeze(out);
+  };
+  const read = check(toolchains, false), written = check(caches, true);
+  if (read.some(tool => written.some(cache => within(tool, cache) || within(cache, tool)))) throw invalidDirectories();
+  return Object.freeze({ toolchains: read, caches: written });
 }
-const invalidToolchains = () => createPrologueError("RUNTIME_OPTIONS_INVALID",
-  "commandToolchains and commandCaches take existing absolute directories, never /, the home directory, the Host's store, a .git or node_modules tree or a protected path.");
+const invalidDirectories = () => createPrologueError("RUNTIME_OPTIONS_INVALID",
+  "commandToolchains and commandCaches take existing absolute directories, never /, the home directory or above it, the Host's store, a .git or node_modules tree, the person's Git configuration or a protected path, and never overlapping each other.");
 
 /** What the App lets every command use beyond its workspace: toolchains to read and run, caches to read and write. */
 export interface CommandDirectories { readonly toolchains: readonly string[]; readonly caches: readonly string[] }
@@ -276,6 +285,10 @@ export class CommandIsolation {
       // Every isolated command gets a temporary directory of its own: writable, named in TMPDIR, and removed once it ends.
       const temp = mkdtempSync(join(realpathSync(tmpdir()), "prologue-command-"));
       const releaseDirectory = () => rmSync(temp, { recursive: true, force: true });
+      if (temp.startsWith(store + "/")) {
+        releaseDirectory();
+        throw createPrologueError("COMMAND_DENIED", "The Host's store holds the system temporary directory; keep the store elsewhere to run commands.");
+      }
       for (const key of ["TMPDIR", "TMP", "TEMP"]) env[key] = temp;
       const withTemp = (launched: Launch): Launch => ({ ...launched, releaseDirectory });
       try {

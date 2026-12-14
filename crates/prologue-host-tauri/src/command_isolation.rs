@@ -37,7 +37,7 @@ impl CommandDirectories {
                 let invalid = || {
                     HostError::new(
                         "RUNTIME_OPTIONS_INVALID",
-                        "commandToolchains and commandCaches take existing absolute directories, never /, the home directory, the Host's store, a .git or node_modules tree or a protected path.",
+                        "commandToolchains and commandCaches take existing absolute directories, never /, the home directory or above it, the Host's store, a .git or node_modules tree, the person's Git configuration or a protected path, and never overlapping each other.",
                     )
                 };
                 if !raw.is_absolute() {
@@ -47,7 +47,12 @@ impl CommandDirectories {
                 let parts: Vec<&str> = real.to_str().ok_or_else(invalid)?.split('/').collect();
                 let segment = |name: &str| parts.iter().any(|part| part.eq_ignore_ascii_case(name));
                 if real.parent().is_none()
-                    || home.as_deref() == Some(real.as_path())
+                    || home.as_deref().is_some_and(|home| home.starts_with(&real))
+                    || (write
+                        && home.as_deref().is_some_and(|home| {
+                            home.join(".gitconfig").starts_with(&real)
+                                || home.join(".config").join("git").starts_with(&real)
+                        }))
                     || real.starts_with(&store)
                     || store.starts_with(&real)
                     || crate::workspace::hits_hard_sensitive(&parts)
@@ -63,10 +68,19 @@ impl CommandDirectories {
             }
             Ok(out)
         };
-        Ok(Self {
-            toolchains: check(toolchains, false)?,
-            caches: check(caches, true)?,
-        })
+        let toolchains = check(toolchains, false)?;
+        let caches = check(caches, true)?;
+        if toolchains.iter().any(|tool| {
+            caches
+                .iter()
+                .any(|cache| tool.starts_with(cache) || cache.starts_with(tool))
+        }) {
+            return Err(HostError::new(
+                "RUNTIME_OPTIONS_INVALID",
+                "A command toolchain and a command cache must not overlap.",
+            ));
+        }
+        Ok(Self { toolchains, caches })
     }
 }
 
@@ -527,35 +541,53 @@ mod tests {
         let scratch = tempfile::tempdir().expect("scratch");
         let store = scratch.path().join("store");
         let tools = scratch.path().join("tools");
+        let nested = tools.join("cache");
         let modules = scratch.path().join("node_modules");
-        for dir in [&store, &tools, &modules] {
+        for dir in [&store, &nested, &modules] {
             std::fs::create_dir_all(dir).expect("dir");
         }
         let check = |toolchains: &[PathBuf], caches: &[PathBuf]| {
             CommandDirectories::validated(toolchains, caches, &store)
         };
-        assert!(check(&[tools.clone()], &[]).is_ok());
+        let one = std::slice::from_ref;
+        assert!(check(one(&tools), &[]).is_ok());
         assert!(
-            check(&[modules.clone()], &[]).is_ok(),
+            check(one(&modules), &[]).is_ok(),
             "a toolchain may live in node_modules"
         );
-        for refused in [
+        let refused = [
             PathBuf::from("/"),
             PathBuf::from("relative"),
             scratch.path().join("missing"),
             store.clone(),
-        ] {
-            assert!(check(&[refused.clone()], &[]).is_err(), "{refused:?}");
+        ];
+        for path in &refused {
+            assert!(check(one(path), &[]).is_err(), "{path:?}");
         }
         assert!(
-            check(&[], &[modules]).is_err(),
+            check(&[], one(&modules)).is_err(),
             "a cache is never written in node_modules"
         );
-        if let Some(home) = std::env::var_os("HOME") {
+        assert!(
+            check(one(&tools), one(&nested)).is_err(),
+            "a toolchain and a cache never overlap"
+        );
+        assert!(
+            check(&[tools.clone(), tools.clone()], &[])
+                .is_ok_and(|dirs| dirs.toolchains.len() == 1),
+            "duplicates are one directory"
+        );
+        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
             assert!(
-                check(&[PathBuf::from(home)], &[]).is_err(),
+                check(one(&home), &[]).is_err(),
                 "never the home directory itself"
             );
+            if let Some(parent) = home.parent() {
+                assert!(
+                    check(&[parent.to_path_buf()], &[]).is_err(),
+                    "never anything holding the home directory"
+                );
+            }
         }
     }
 

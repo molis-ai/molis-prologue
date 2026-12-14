@@ -74,12 +74,19 @@ fn cargo_credentials(path: &Path) -> bool {
     ) && parts.next().as_deref() == Some(".cargo")
 }
 
-fn protect(launcher: &mut Command, mount: &Path, scope: &Scope<'_>) -> Result<(), HostError> {
+/// `depth`: how many levels below the mount are looked at. An App-declared toolchain or cache holds whole package trees, so
+/// only its top levels are walked, where a token or a repository sits; the workspace and named grants are walked whole.
+fn protect(
+    launcher: &mut Command,
+    mount: &Path,
+    scope: &Scope<'_>,
+    depth: usize,
+) -> Result<(), HostError> {
     if !mount.is_dir() {
         return Ok(());
     }
-    let mut pending = vec![mount.to_path_buf()];
-    while let Some(dir) = pending.pop() {
+    let mut pending = vec![(mount.to_path_buf(), 0usize)];
+    while let Some((dir, level)) = pending.pop() {
         for item in std::fs::read_dir(&dir).map_err(|_| denied())? {
             let item = item.map_err(|_| denied())?;
             let ty = item.file_type().map_err(|_| denied())?;
@@ -119,7 +126,9 @@ fn protect(launcher: &mut Command, mount: &Path, scope: &Scope<'_>) -> Result<()
                 if name.eq_ignore_ascii_case("node_modules") {
                     launcher.arg("--ro-bind").arg(&path).arg(&path);
                 }
-                pending.push(path);
+                if level + 1 < depth {
+                    pending.push((path, level + 1));
+                }
             }
         }
     }
@@ -133,7 +142,13 @@ pub(super) fn launch(scope: &Scope<'_>, endpoint: Option<&Endpoint>) -> Result<C
         std::env::var_os("HOME").and_then(|home| Path::new(&home).canonicalize().ok())
         && home.parent().is_some()
     {
-        for path in [home.join(".gitconfig"), home.join(".config").join("git")] {
+        let git = home.join(".config").join("git");
+        for path in [
+            home.join(".gitconfig"),
+            git.join("config"),
+            git.join("ignore"),
+            git.join("attributes"),
+        ] {
             launcher.arg("--ro-bind-try").arg(&path).arg(&path);
         }
     }
@@ -194,7 +209,13 @@ pub(super) fn launch(scope: &Scope<'_>, endpoint: Option<&Endpoint>) -> Result<C
     }
     for (i, (path, _)) in mounts.iter().enumerate() {
         if !mounts[..i].iter().any(|(p, _)| path.starts_with(p)) {
-            protect(&mut launcher, path, scope)?;
+            let declared = scope.toolchains.contains(path) || scope.caches.contains(path);
+            protect(
+                &mut launcher,
+                path,
+                scope,
+                if declared { 2 } else { usize::MAX },
+            )?;
         }
     }
     if let Some(endpoint) = endpoint {
