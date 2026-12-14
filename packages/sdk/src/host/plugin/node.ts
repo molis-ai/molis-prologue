@@ -1,5 +1,5 @@
 import { CommandNetwork } from "./node-command-network.js";
-import { CommandIsolation } from "./node-isolation.js";
+import { CommandIsolation, commandDirectories } from "./node-isolation.js";
 import { createOutboundTransport, type NodeNetworkOptions } from "./node-outbound.js";
 import { lookup as dnsLookup } from "node:dns/promises";
 import {
@@ -69,6 +69,20 @@ export interface NodeHostOptions extends NetworkDispatchOptions {
   readonly sandboxUnavailable?: "user-approved";
   /** Opt into separately approved commands outside the workspace on a supported Host. */
   readonly allowCommandEscalation?: boolean;
+  /**
+   * Directories every command may read and run, never write: the toolchains the person installed outside the system
+   * locations (a version manager's prefix, say). The App decides; none by default. Existing absolute directories, never
+   * `/`, the home directory or anything holding it, the Host's store, a `.git` tree or a protected path; refused when the Host
+   * is built. Protected files inside them stay denied; Cargo's token is recognised only under a directory named `.cargo`.
+   */
+  readonly commandToolchains?: readonly string[];
+  /**
+   * Directories every command may read and write: the package managers' caches (npm, pip, cargo and the like). The App
+   * decides; none by default. The same rules as `commandToolchains`, never in a `node_modules` tree, never holding the
+   * person's Git configuration, and never overlapping a toolchain. Each command also gets a temporary directory of its own
+   * (`TMPDIR`), whatever this says.
+   */
+  readonly commandCaches?: readonly string[];
   /** Absolute path of the trusted prologue-command-job.exe installed with the Windows app.
    * Omit when installed alongside the Node Host module. Does not grant permission to run. */
   readonly windowsJobPath?: string;
@@ -278,6 +292,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
   const isolation = new CommandIsolation(
     storageRoot, options.sandboxUnavailable, options.allowCommandEscalation === true, options.windowsJobPath,
     commandHosts ? new CommandNetwork(commandHosts, privateHosts, resolveHost, outbound) : undefined,
+    commandDirectories(options.commandToolchains, options.commandCaches, storageRoot),
   );
   const processes = new NodeProcesses(
     resolveForWrite,

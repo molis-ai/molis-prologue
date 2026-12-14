@@ -283,7 +283,6 @@ function stopOnSignal(signal: (typeof TERMINATING_SIGNALS)[number]): void {
 type ProcessRequest = InteractiveRequest & { readonly stdin?: string };
 
 interface LaunchTarget extends Launch {
-  readonly releaseDirectory?: () => void;
   readonly startup?: PromiseWithResolvers<boolean>;
   readonly cwd: string;
   readonly env: Record<string, string>;
@@ -323,9 +322,14 @@ function spawnChild(
       windowsHide: true,
     });
   } catch {
+    target.releaseDirectory?.();
     return undefined;
   }
-  if (target.releaseDirectory) child.once("close", target.releaseDirectory);
+  if (target.releaseDirectory) {
+    // `close` may not follow a launch that failed asynchronously; `error` covers that one. Removal is idempotent.
+    child.once("close", target.releaseDirectory);
+    child.once("error", target.releaseDirectory);
+  }
   if (target.endpoint) {
     child.once("error", target.endpoint.close);
     child.once("close", target.endpoint.close);
@@ -452,7 +456,8 @@ export class NodeProcesses {
       if (request.rootRef === null) scratch = mkdtempDisposableSync(resolve(realpathSync(tmpdir()), "prologue-mcp-"));
       const prepared = this.commandTarget(request, pending.signal, scratch?.path);
       const command = prepared instanceof Promise ? await prepared : prepared;
-      const target = scratch ? { ...command, releaseDirectory: scratch.remove.bind(scratch) } : command;
+      const owned = scratch;
+      const target = owned ? { ...command, releaseDirectory: () => { command.releaseDirectory?.(); owned.remove(); } } : command;
       try {
         target.endpoint?.activate();
         this.assertAllowed?.();
@@ -480,6 +485,8 @@ export class NodeProcesses {
         return result;
       } catch (error) {
         target.endpoint?.close();
+        // Nothing runs on it now: the command's own temporary directory goes too (idempotent if the child already took it).
+        target.releaseDirectory?.();
         throw error;
       }
     } finally {

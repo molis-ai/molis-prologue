@@ -74,7 +74,7 @@
 
 Host 在握手时按本机实际启动结果报告隔离能力。支持时前台、后台及交互进程使用同一路径，工作区默认断网，允许授权工作目录及已声明的路径，Host 存储始终不可给子进程。授权根、硬拒与审批照常生效。探测失败不妨碍建 Runtime 和普通读写，但未获知情授权不得执行外部命令。App 展示风险并取得用户同意后，可在新 Node Host 装配时提供 `sandboxUnavailable: "user-approved"`。这一声明只在能力缺失时有意义，不会改变能力表，也不能满足 `require: ["sandbox"]` 或关闭已提供的隔离。启动失败不再次执行。
 
-Rust/Tauri 与 Node 在 macOS 共用 Seatbelt 策略。在 Linux x64、arm64 上共用 Bubblewrap 参数和由 scripts/linux-seccomp.c 生成的过滤器。只挂载系统工具、执行入口和授权的工作区或额外路径，工作区以外的临时目录不与主机共享。探测实际执行并确认成功，缺少系统工具、内核能力或用户命名空间时照实报告缺失。当前只有 macOS 支持显式启用按次扩大至整个工作区外。Linux 仍可按次点名额外路径。缺失时，受信原生 App 可调用 `set_sandbox_unavailable_consent(app, approved)` 更新知情同意。每次新建原生 Host 默认未同意。WebView 无此授权写口，已安装的系统隔离不受影响。
+Rust/Tauri 与 Node 在 macOS 共用 Seatbelt 策略。在 Linux x64、arm64 上共用 Bubblewrap 参数和由 scripts/linux-seccomp.c 生成的过滤器。只挂载系统工具、执行入口、授权的工作区或额外路径，以及 App 声明的工具与缓存目录和这条命令自己的临时目录。探测实际执行并确认成功，缺少系统工具、内核能力或用户命名空间时照实报告缺失。当前只有 macOS 支持显式启用按次扩大至整个工作区外。Linux 仍可按次点名额外路径。缺失时，受信原生 App 可调用 `set_sandbox_unavailable_consent(app, approved)` 更新知情同意。每次新建原生 Host 默认未同意。WebView 无此授权写口，已安装的系统隔离不受影响。
 
 前台、后台和交互在直系进程退出但同进程组仍运行时保留取消通路。取消或关闭时停止同组工作，未取消的后台子进程沿用 HP-23 的收尾宽限。已回收的主进程号不用于单独发信号。
 

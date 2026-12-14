@@ -328,6 +328,8 @@ struct RunningEntry {
 /// queuing a blocking task) to spawn failure or the last output read.
 pub(crate) struct Dispatch {
     temporary: Option<tempfile::TempDir>,
+    /// The isolated command's own temporary directory (`TMPDIR`), removed with this dispatch.
+    command_temp: Option<tempfile::TempDir>,
     #[cfg(windows)]
     managed: bool,
     id: Option<String>,
@@ -342,6 +344,17 @@ impl Dispatch {
             .map_err(|_| process_failed())?;
         let path = dir.path().canonicalize().map_err(|_| process_failed())?;
         self.temporary = Some(dir);
+        Ok(path)
+    }
+
+    /// A temporary directory of the command's own, writable inside its sandbox and removed with this dispatch.
+    fn command_temporary(&mut self) -> Result<PathBuf, HostError> {
+        let dir = tempfile::Builder::new()
+            .prefix("prologue-command-")
+            .tempdir()
+            .map_err(|_| process_failed())?;
+        let path = dir.path().canonicalize().map_err(|_| process_failed())?;
+        self.command_temp = Some(dir);
         Ok(path)
     }
 
@@ -514,10 +527,12 @@ impl Processes {
         sandbox: Arc<Mutex<String>>,
         store: PathBuf,
         allow_command_escalation: bool,
+        directories: crate::command_isolation::CommandDirectories,
     ) -> Self {
         self.isolation = Some(crate::command_isolation::CommandIsolation::new(
             store,
             allow_command_escalation,
+            directories,
         ));
         self.sandbox = Some(sandbox);
         self
@@ -580,6 +595,7 @@ impl Processes {
         }
         Ok(Dispatch {
             temporary: None,
+            command_temp: None,
             #[cfg(windows)]
             managed: self.isolation.is_some(),
             id: id.map(str::to_owned),
@@ -658,6 +674,7 @@ impl Processes {
         } else {
             options.stdin.as_deref()
         };
+        let temp = self.command_temp(&mut dispatch)?;
         let (mut command, mut network) = self.configured_command(
             &executable,
             argv,
@@ -666,6 +683,7 @@ impl Processes {
             grants,
             options,
             interactive || feed.is_some(),
+            temp.as_deref(),
         )?;
         let command_id = dispatch.id.as_deref().ok_or_else(process_failed)?;
         let access = self.write_access()?;
@@ -1016,6 +1034,21 @@ impl Processes {
 
     /// 起一个子进程的写法：**前台、后台、交互共用这一处**。不经 shell（argv 直接交给内核）、自己一个进程组、
     /// 环境从空起按名单拼。`piped_stdin`：交互进程，或这一笔带了一段 stdin。
+    /// The isolated command's own temporary directory, when the Host isolates commands; none otherwise.
+    fn command_temp(&self, dispatch: &mut Dispatch) -> Result<Option<PathBuf>, HostError> {
+        let isolated = self.isolation.as_ref().is_some_and(|isolation| {
+            matches!(
+                isolation.capability(),
+                prologue_host_contract::HostCapabilityState::Present
+            )
+        });
+        if isolated {
+            dispatch.command_temporary().map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
     #[expect(
         clippy::too_many_arguments,
         reason = "The two launch modes share workspace, command, grant, and stdio preparation"
@@ -1029,6 +1062,7 @@ impl Processes {
         grants: Option<&CommandGrants>,
         options: &SpawnOptions,
         piped_stdin: bool,
+        temp: Option<&Path>,
     ) -> Result<(std::process::Command, Option<Endpoint>), HostError> {
         let mut command = std::process::Command::new(executable);
         command.args(argv).env_clear();
@@ -1069,7 +1103,12 @@ impl Processes {
                 let root = options.root.as_deref().ok_or_else(process_failed)?;
                 network = Some(self.network.open(root)?);
             }
-            command = isolation.prepare(command, options, grants, network.as_ref())?;
+            if let Some(temp) = temp {
+                for key in ["TMPDIR", "TMP", "TEMP"] {
+                    command.env(key, temp);
+                }
+            }
+            command = isolation.prepare(command, options, grants, network.as_ref(), temp)?;
         }
         command
             .current_dir(cwd)
@@ -1285,6 +1324,7 @@ impl Processes {
         }
 
         let feed = options.stdin.as_deref();
+        let temp = self.command_temp(&mut dispatch)?;
         let (mut command, mut network) = self.configured_command(
             &executable,
             argv,
@@ -1293,6 +1333,7 @@ impl Processes {
             grants,
             options,
             feed.is_some(),
+            temp.as_deref(),
         )?;
 
         let access = self.write_access()?;

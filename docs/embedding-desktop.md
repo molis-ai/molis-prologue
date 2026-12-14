@@ -40,7 +40,7 @@ SQLite（`rusqlite` 的 `bundled`），不需要系统装库。存储主密钥�
 
 **Host 协议 5.0 成对升级。** 当前 `@prologue/sdk` 与 `prologue-host-tauri` 统一使用 Host 协议 5.0（握手强验 `HOST_PROTOCOL_MAJOR`；混装旧主版本在握手报 `HOST_PROTOCOL_MISMATCH`）。
 
-插件读 `tauri.conf.json` 里 `plugins["prologue-host-tauri"]` 这一节（不写就全按缺省）。共 6 项配置：
+插件读 `tauri.conf.json` 里 `plugins["prologue-host-tauri"]` 这一节（不写就全按缺省）。共 8 项配置：
 
 - `network`：原生出网与命令联网配置（与 Node Host 对齐）：
   - `proxy`：`{ url, noProxy? }`，仅收 HTTP 代理；省略时自动读进程环境代理（系统代理不接回环或带认证的明文请求）。
@@ -48,6 +48,7 @@ SQLite（`rusqlite` 的 `bundled`），不需要系统装库。存储主密钥�
   - `allowedPrivateHosts`：显式放行的内网主机或精确回环主机与端口（云元数据 `169.254.169.254` 永远拦截）。
   - `commandHosts`：命令联网白名单（仅主机或 `host:port`；Rust 端不接收模型提供的名单）。
 - `allowCommandEscalation`（`boolean`，默认 `false`）：是否在支持 OS 隔离的 macOS 上启用逐条审批的工作区外命令升级。
+- `commandToolchains` / `commandCaches`（绝对路径数组，默认都没有）：每条隔离的命令可读可运行的工具目录、可读写的缓存目录，与 Node Host 同名选项同一套规则，插件启动时核对，不合规即拒绝；每条命令另有自己的临时目录（`TMPDIR`），结束即删。
 - `processOutputWindowBytes`：后台命令与交互进程（含 stdio MCP）每一路输出最多留多少字节，缺省 4 MiB，夹紧到 `4 B..Number.MAX_SAFE_INTEGER`（`4..9_007_199_254_740_991`）；不反压子进程，读慢丢弃的字节数写在 `droppedBytes` / `stderrDroppedBytes`。
 - `foregroundOutputBytes`：前台命令单路 UTF-8 字节上限（省略则完整返回，0 不保留输出）。
 - `finishedBackgroundBytes` / `finishedBackgroundCount`：已结束后台命令输出保留量（默认 8 扇窗口 / 256 条，最新一笔始终保留）。

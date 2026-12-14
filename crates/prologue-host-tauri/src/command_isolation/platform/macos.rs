@@ -60,6 +60,8 @@ pub(in crate::command_isolation) fn available() -> bool {
         &SpawnOptions::default(),
         None,
         None,
+        &CommandDirectories::default(),
+        None,
     )
     .is_ok_and(|mut cmd| {
         cmd.current_dir("/")
@@ -79,6 +81,9 @@ pub(super) fn launch(
     let Scope {
         root,
         store,
+        toolchains,
+        caches,
+        temp,
         file,
         entry,
         grants,
@@ -90,6 +95,12 @@ pub(super) fn launch(
     parameter(&mut launcher, "ROOT", root)?;
     parameter(&mut launcher, "STORE", store)?;
     parameter(&mut launcher, "EXECUTABLE", file)?;
+    // The person's read-only configuration (Git) is named relative to the real home directory.
+    let home = std::env::var_os("HOME")
+        .and_then(|home| Path::new(&home).canonicalize().ok())
+        .filter(|home| home.parent().is_some())
+        .unwrap_or_else(|| Path::new("/var/empty").to_path_buf());
+    parameter(&mut launcher, "HOME", &home)?;
     let mut rules = PROFILE.base.clone();
     allow_alias(&mut launcher, &mut rules, "ROOT_ALIAS", root, None)?;
     if let Some(named) = grants {
@@ -118,6 +129,44 @@ pub(super) fn launch(
             };
             rules.push(format!("(allow {rights} (subpath (param \"{key}\")))"));
         }
+    }
+    // The App's toolchains (read and run) and caches (read and write), and this command's own temporary directory.
+    // Protected names inside them stay denied by the boundary below.
+    let mut directory = |key: String, path: &Path, rights: &str| -> Result<(), HostError> {
+        allow_alias(
+            &mut launcher,
+            &mut rules,
+            &format!("{key}_ALIAS"),
+            path,
+            None,
+        )?;
+        parameter(&mut launcher, &key, path)?;
+        rules.push(format!(
+            "(allow file-read-metadata file-test-existence (path-ancestors (param \"{key}\")))"
+        ));
+        rules.push(format!("(allow {rights} (subpath (param \"{key}\")))"));
+        Ok(())
+    };
+    for (i, path) in toolchains.iter().enumerate() {
+        directory(
+            format!("TOOLCHAIN_{i}"),
+            path,
+            "file-read* file-test-existence file-map-executable",
+        )?;
+    }
+    for (i, path) in caches.iter().enumerate() {
+        directory(
+            format!("CACHE_{i}"),
+            path,
+            "file-read* file-test-existence file-write*",
+        )?;
+    }
+    if let Some(path) = temp {
+        directory(
+            "TEMP".to_owned(),
+            path,
+            "file-read* file-test-existence file-write* file-map-executable",
+        )?;
     }
     if escalate {
         rules.extend_from_slice(&PROFILE.outside_workspace);

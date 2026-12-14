@@ -10,15 +10,90 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub(crate) struct CommandIsolation {
     store: PathBuf,
     allow_command_escalation: bool,
+    directories: CommandDirectories,
     ready: bool,
     approved_if_missing: AtomicBool,
 }
 
+/// What the App lets every isolated command use beyond its workspace: toolchains to read and run, caches to read and
+/// write (`commandToolchains` / `commandCaches`). The same rules as the Node Host's options, checked when the plugin starts.
+#[derive(Default)]
+pub(crate) struct CommandDirectories {
+    pub(crate) toolchains: Vec<PathBuf>,
+    pub(crate) caches: Vec<PathBuf>,
+}
+
+impl CommandDirectories {
+    pub(crate) fn validated(
+        toolchains: &[PathBuf],
+        caches: &[PathBuf],
+        store: &Path,
+    ) -> Result<Self, HostError> {
+        let home = std::env::var_os("HOME").and_then(|home| Path::new(&home).canonicalize().ok());
+        let store = store.canonicalize().unwrap_or_else(|_| store.to_path_buf());
+        let check = |paths: &[PathBuf], write: bool| -> Result<Vec<PathBuf>, HostError> {
+            let mut out: Vec<PathBuf> = Vec::new();
+            for raw in paths {
+                let invalid = || {
+                    HostError::new(
+                        "RUNTIME_OPTIONS_INVALID",
+                        "commandToolchains and commandCaches take existing absolute directories, never /, the home directory or above it, the Host's store, a .git or node_modules tree, the person's Git configuration or a protected path, and never overlapping each other.",
+                    )
+                };
+                if !raw.is_absolute() {
+                    return Err(invalid());
+                }
+                let real = raw.canonicalize().map_err(|_| invalid())?;
+                let parts: Vec<&str> = real.to_str().ok_or_else(invalid)?.split('/').collect();
+                let segment = |name: &str| parts.iter().any(|part| part.eq_ignore_ascii_case(name));
+                if real.parent().is_none()
+                    || home.as_deref().is_some_and(|home| home.starts_with(&real))
+                    || (write
+                        && home.as_deref().is_some_and(|home| {
+                            home.join(".gitconfig").starts_with(&real)
+                                || home.join(".config").join("git").starts_with(&real)
+                        }))
+                    || real.starts_with(&store)
+                    || store.starts_with(&real)
+                    || crate::workspace::hits_hard_sensitive(&parts)
+                    || segment(".git")
+                    || (write && segment("node_modules"))
+                    || !real.is_dir()
+                {
+                    return Err(invalid());
+                }
+                if !out.contains(&real) {
+                    out.push(real);
+                }
+            }
+            Ok(out)
+        };
+        let toolchains = check(toolchains, false)?;
+        let caches = check(caches, true)?;
+        if toolchains.iter().any(|tool| {
+            caches
+                .iter()
+                .any(|cache| tool.starts_with(cache) || cache.starts_with(tool))
+        }) {
+            return Err(HostError::new(
+                "RUNTIME_OPTIONS_INVALID",
+                "A command toolchain and a command cache must not overlap.",
+            ));
+        }
+        Ok(Self { toolchains, caches })
+    }
+}
+
 impl CommandIsolation {
-    pub(crate) fn new(store: PathBuf, allow_command_escalation: bool) -> Self {
+    pub(crate) fn new(
+        store: PathBuf,
+        allow_command_escalation: bool,
+        directories: CommandDirectories,
+    ) -> Self {
         Self {
             store,
             allow_command_escalation,
+            directories,
             ready: platform::available(),
             approved_if_missing: AtomicBool::new(false),
         }
@@ -42,6 +117,7 @@ impl CommandIsolation {
         options: &SpawnOptions,
         grants: Option<&CommandGrants>,
         endpoint: Option<&Endpoint>,
+        temp: Option<&Path>,
     ) -> Result<Command, HostError> {
         if options.escalate && !self.command_escalation() {
             return Err(HostError::new(
@@ -64,7 +140,16 @@ impl CommandIsolation {
                 "The command needs an authorized workspace.",
             )
         })?;
-        platform::prepare(command, root, &self.store, options, grants, endpoint)
+        platform::prepare(
+            command,
+            root,
+            &self.store,
+            options,
+            grants,
+            endpoint,
+            &self.directories,
+            temp,
+        )
     }
 }
 
@@ -106,6 +191,10 @@ mod platform {
     pub(super) fn available() -> bool {
         false
     }
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "The same signature as the isolated platforms"
+    )]
     pub(super) fn prepare(
         _: Command,
         _: &Path,
@@ -113,6 +202,8 @@ mod platform {
         _: &SpawnOptions,
         _: Option<&CommandGrants>,
         _: Option<&Endpoint>,
+        _: &CommandDirectories,
+        _: Option<&Path>,
     ) -> Result<Command, HostError> {
         Err(missing())
     }
@@ -141,6 +232,10 @@ mod platform {
     struct Scope<'a> {
         root: &'a Path,
         store: &'a Path,
+        /// The App's toolchains (read and run), caches (read and write), and this command's own temporary directory.
+        toolchains: &'a [PathBuf],
+        caches: &'a [PathBuf],
+        temp: Option<&'a Path>,
         entry: &'a Path,
         file: &'a Path,
         grants: Option<&'a CommandGrants>,
@@ -265,6 +360,10 @@ mod platform {
         Ok((entry, file))
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Scope, grants, network, directories and the temporary directory are one launch"
+    )]
     pub(super) fn prepare(
         command: Command,
         root: &Path,
@@ -272,6 +371,8 @@ mod platform {
         options: &SpawnOptions,
         grants: Option<&CommandGrants>,
         endpoint: Option<&Endpoint>,
+        directories: &CommandDirectories,
+        temp: Option<&Path>,
     ) -> Result<Command, HostError> {
         let store = store.canonicalize().map_err(|_| denied())?;
         let (entry, file) = executable(&command, &store)?;
@@ -352,6 +453,9 @@ mod platform {
         let scope = Scope {
             root,
             store: &store,
+            toolchains: &directories.toolchains,
+            caches: &directories.caches,
+            temp,
             entry: &entry,
             file: &file,
             grants,
@@ -408,7 +512,11 @@ mod tests {
         let script = root.join("multi");
         std::fs::write(&script, "#!/bin/sh\necho \"${0##*/}\"\n").unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let host = CommandIsolation::new(PathBuf::from("/var/empty"), false);
+        let host = CommandIsolation::new(
+            PathBuf::from("/var/empty"),
+            false,
+            CommandDirectories::default(),
+        );
         let options = SpawnOptions {
             root: Some(root.canonicalize().unwrap()),
             ..Default::default()
@@ -418,7 +526,7 @@ mod tests {
             let mut command = Command::new(alias);
             command.env_clear().env("PATH", &root);
             let result = host
-                .prepare(command, &options, None, None)
+                .prepare(command, &options, None, None, None)
                 .unwrap()
                 .current_dir(&root)
                 .output()
@@ -429,16 +537,78 @@ mod tests {
     }
 
     #[test]
+    fn command_directories_take_only_existing_absolute_directories_inside_the_boundaries() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let store = scratch.path().join("store");
+        let tools = scratch.path().join("tools");
+        let nested = tools.join("cache");
+        let modules = scratch.path().join("node_modules");
+        for dir in [&store, &nested, &modules] {
+            std::fs::create_dir_all(dir).expect("dir");
+        }
+        let check = |toolchains: &[PathBuf], caches: &[PathBuf]| {
+            CommandDirectories::validated(toolchains, caches, &store)
+        };
+        let one = std::slice::from_ref;
+        assert!(check(one(&tools), &[]).is_ok());
+        assert!(
+            check(one(&modules), &[]).is_ok(),
+            "a toolchain may live in node_modules"
+        );
+        let refused = [
+            PathBuf::from("/"),
+            PathBuf::from("relative"),
+            scratch.path().join("missing"),
+            store.clone(),
+        ];
+        for path in &refused {
+            assert!(check(one(path), &[]).is_err(), "{path:?}");
+        }
+        assert!(
+            check(&[], one(&modules)).is_err(),
+            "a cache is never written in node_modules"
+        );
+        assert!(
+            check(one(&tools), one(&nested)).is_err(),
+            "a toolchain and a cache never overlap"
+        );
+        assert!(
+            check(&[tools.clone(), tools.clone()], &[])
+                .is_ok_and(|dirs| dirs.toolchains.len() == 1),
+            "duplicates are one directory"
+        );
+        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+            assert!(
+                check(one(&home), &[]).is_err(),
+                "never the home directory itself"
+            );
+            if let Some(parent) = home.parent() {
+                assert!(
+                    check(&[parent.to_path_buf()], &[]).is_err(),
+                    "never anything holding the home directory"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn an_unavailable_host_needs_consent_for_each_dispatch_until_revoked() {
         let store = std::env::temp_dir();
         let init = || CommandIsolation {
             store: store.clone(),
             allow_command_escalation: true,
+            directories: CommandDirectories::default(),
             ready: false,
             approved_if_missing: AtomicBool::new(false),
         };
         let attempt = |host: &CommandIsolation| {
-            host.prepare(Command::new("echo"), &SpawnOptions::default(), None, None)
+            host.prepare(
+                Command::new("echo"),
+                &SpawnOptions::default(),
+                None,
+                None,
+                None,
+            )
         };
         let host = init();
         assert_eq!(
@@ -471,7 +641,7 @@ mod tests {
         std::fs::create_dir_all(&outside_nm).unwrap();
         let store = temp.path().join("store");
         std::fs::create_dir_all(&store).unwrap();
-        let host = CommandIsolation::new(store, false);
+        let host = CommandIsolation::new(store, false, CommandDirectories::default());
         if !host.ready {
             return;
         }
@@ -482,7 +652,7 @@ mod tests {
 
         let missing_abs = Command::new(temp.path().join("does-not-exist-bin"));
         assert_eq!(
-            host.prepare(missing_abs, &options, None, None)
+            host.prepare(missing_abs, &options, None, None, None)
                 .unwrap_err()
                 .code(),
             "COMMAND_FAILED"
@@ -498,7 +668,7 @@ mod tests {
         let mut cmd = Command::new("/usr/bin/true");
         cmd.env_clear();
         assert_eq!(
-            host.prepare(cmd, &options, Some(&git_grant), None)
+            host.prepare(cmd, &options, Some(&git_grant), None, None)
                 .unwrap_err()
                 .code(),
             "COMMAND_DENIED"
@@ -514,7 +684,7 @@ mod tests {
         let mut cmd = Command::new("/usr/bin/true");
         cmd.env_clear();
         assert_eq!(
-            host.prepare(cmd, &options, Some(&nm_write_grant), None)
+            host.prepare(cmd, &options, Some(&nm_write_grant), None, None)
                 .unwrap_err()
                 .code(),
             "COMMAND_DENIED"
@@ -534,7 +704,7 @@ mod tests {
             .env("PATH", "/usr/bin:/bin")
             .args(["status"]);
         assert_eq!(
-            host.prepare(git_cmd, &unsafe_checkout, None, None)
+            host.prepare(git_cmd, &unsafe_checkout, None, None, None)
                 .unwrap_err()
                 .code(),
             "COMMAND_DENIED"
@@ -559,7 +729,7 @@ mod tests {
                 .unwrap()
                 .success()
         );
-        let host = CommandIsolation::new(store, false);
+        let host = CommandIsolation::new(store, false, CommandDirectories::default());
         let canonical_root = root.canonicalize().unwrap();
         let options = SpawnOptions {
             root: Some(canonical_root.clone()),
@@ -571,7 +741,7 @@ mod tests {
             .env_clear()
             .arg(canonical_root.join(".env.prod_sample"));
         let denied = host
-            .prepare(cat_secret, &options, None, None)
+            .prepare(cat_secret, &options, None, None, None)
             .unwrap()
             .current_dir(&canonical_root)
             .output()
@@ -583,7 +753,7 @@ mod tests {
             .env_clear()
             .arg(canonical_root.join(".env.example"));
         let allowed = host
-            .prepare(cat_example, &options, None, None)
+            .prepare(cat_example, &options, None, None, None)
             .unwrap()
             .current_dir(&canonical_root)
             .output()
@@ -596,7 +766,7 @@ mod tests {
             .env("PATH", "/usr/bin:/bin")
             .args(["status", "--short"]);
         let diag = host
-            .prepare(git, &options, None, None)
+            .prepare(git, &options, None, None, None)
             .unwrap()
             .current_dir(&canonical_root)
             .output()

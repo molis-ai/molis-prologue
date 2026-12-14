@@ -181,7 +181,11 @@ const result = await reader.search({ query: "needle", path: ".", signal });
 
 Git 诊断只读当前授权工作区的仓库信息，不授予写入项目元数据。受信检出适配器通过 CommandRequest.checkout 点名根下的专用暂存目录与 App 选择的本机仓库。该参数不进入模型工具或通用 CommandPlan，普通请求不取得暂存授权。只读系统工具依赖归操作系统适配器。
 
-Rust/Tauri 与 Node 在 macOS 共用 Seatbelt 策略。在 Linux x64、arm64 上共用 Bubblewrap 参数和由 scripts/linux-seccomp.c 生成的过滤器。只挂载系统工具、执行入口和授权的工作区或额外路径，工作区以外的临时目录不与主机共享。探测实际执行并确认成功，缺少系统工具、内核能力或用户命名空间时照实报告缺失。当前只有 macOS 支持显式启用按次扩大至整个工作区外。Linux 仍可按次点名额外路径。缺失时，受信原生 App 可调用 `set_sandbox_unavailable_consent(app, approved)` 更新知情同意。每次新建原生 Host 默认未同意。WebView 无此授权写口，已安装的系统隔离不受影响。
+Rust/Tauri 与 Node 在 macOS 共用 Seatbelt 策略。在 Linux x64、arm64 上共用 Bubblewrap 参数和由 scripts/linux-seccomp.c 生成的过滤器。只挂载系统工具、执行入口、授权的工作区或额外路径，以及 App 声明的工具与缓存目录和这条命令自己的临时目录。探测实际执行并确认成功，缺少系统工具、内核能力或用户命名空间时照实报告缺失。当前只有 macOS 支持显式启用按次扩大至整个工作区外。Linux 仍可按次点名额外路径。缺失时，受信原生 App 可调用 `set_sandbox_unavailable_consent(app, approved)` 更新知情同意。每次新建原生 Host 默认未同意。WebView 无此授权写口，已安装的系统隔离不受影响。
+
+### 工具目录、缓存与各自的临时目录
+
+隔离的命令除了授权的工作区，还能用三样东西。**工具目录**（`commandToolchains`）：App 声明的、每条命令都能读能运行但写不了的目录，例如版本管理器装的语言运行时前缀；缺省没有。**缓存目录**（`commandCaches`）：App 声明的、每条命令都能读写的包管理器缓存；缺省没有。两者只收实际存在的绝对目录，不能是 `/`、主目录或它的上级、Host 存储、`.git` 或受保护路径；缓存还不能在 `node_modules` 里、不能包住本人的 Git 配置；工具目录与缓存目录不能互相包含；不合规的在装配期拒绝。**各自的临时目录**：每条隔离的命令有一个只属于它的可写临时目录，设进 `TMPDIR` / `TMP` / `TEMP`，进程结束即删；macOS 自带的 `mktemp`、`xcrun` 不认 `TMPDIR`，仍写不了系统临时目录。另外，本人的 Git 配置（`~/.gitconfig` 与 `~/.config/git` 下的 `config`、`ignore`、`attributes`，不含那里的 `credentials`）与系统 SSL 配置和证书（`/etc/ssl`）默认只读可见。这些目录里的受保护文件照旧拦截，另拦 cargo 的 `credentials`／`credentials.toml`（只认名为 `.cargo` 的目录，`CARGO_HOME` 另放的要自己别声明它）。Linux 上声明的目录只查前两层的受保护项，避免每条命令遍历整个包缓存。
 
 ### 按次扩大工作区范围
 

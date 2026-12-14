@@ -62,12 +62,31 @@ pub(in crate::command_isolation) fn available() -> bool {
         })
 }
 
-fn protect(launcher: &mut Command, mount: &Path, scope: &Scope<'_>) -> Result<(), HostError> {
+/// Cargo's registry token file, wherever a mounted tree holds it.
+fn cargo_credentials(path: &Path) -> bool {
+    let mut parts = path
+        .iter()
+        .rev()
+        .map(|part| part.to_string_lossy().to_lowercase());
+    matches!(
+        parts.next().as_deref(),
+        Some("credentials" | "credentials.toml")
+    ) && parts.next().as_deref() == Some(".cargo")
+}
+
+/// `depth`: how many levels below the mount are looked at. An App-declared toolchain or cache holds whole package trees, so
+/// only its top levels are walked, where a token or a repository sits; the workspace and named grants are walked whole.
+fn protect(
+    launcher: &mut Command,
+    mount: &Path,
+    scope: &Scope<'_>,
+    depth: usize,
+) -> Result<(), HostError> {
     if !mount.is_dir() {
         return Ok(());
     }
-    let mut pending = vec![mount.to_path_buf()];
-    while let Some(dir) = pending.pop() {
+    let mut pending = vec![(mount.to_path_buf(), 0usize)];
+    while let Some((dir, level)) = pending.pop() {
         for item in std::fs::read_dir(&dir).map_err(|_| denied())? {
             let item = item.map_err(|_| denied())?;
             let ty = item.file_type().map_err(|_| denied())?;
@@ -86,7 +105,11 @@ fn protect(launcher: &mut Command, mount: &Path, scope: &Scope<'_>) -> Result<()
             {
                 continue;
             }
-            if git || path == scope.store || workspace::hits_hard_sensitive(&[&name]) {
+            if git
+                || path == scope.store
+                || workspace::hits_hard_sensitive(&[&name])
+                || cargo_credentials(&path)
+            {
                 if ty.is_dir() {
                     launcher.arg("--tmpfs").arg(&path);
                     if git {
@@ -103,7 +126,9 @@ fn protect(launcher: &mut Command, mount: &Path, scope: &Scope<'_>) -> Result<()
                 if name.eq_ignore_ascii_case("node_modules") {
                     launcher.arg("--ro-bind").arg(&path).arg(&path);
                 }
-                pending.push(path);
+                if level + 1 < depth {
+                    pending.push((path, level + 1));
+                }
             }
         }
     }
@@ -112,7 +137,29 @@ fn protect(launcher: &mut Command, mount: &Path, scope: &Scope<'_>) -> Result<()
 
 pub(super) fn launch(scope: &Scope<'_>, endpoint: Option<&Endpoint>) -> Result<Command, HostError> {
     let mut launcher = command()?;
+    // The person's Git configuration, read-only, as on macOS. Credentials and keys are never in these paths.
+    if let Some(home) =
+        std::env::var_os("HOME").and_then(|home| Path::new(&home).canonicalize().ok())
+        && home.parent().is_some()
+    {
+        let git = home.join(".config").join("git");
+        for path in [
+            home.join(".gitconfig"),
+            git.join("config"),
+            git.join("ignore"),
+            git.join("attributes"),
+        ] {
+            launcher.arg("--ro-bind-try").arg(&path).arg(&path);
+        }
+    }
     let mut mounts = vec![(scope.root.to_path_buf(), !scope.diagnostic)];
+    // The App's toolchains (read and run) and caches (read and write), and this command's own temporary directory;
+    // protected entries inside them are masked like the workspace's.
+    mounts.extend(scope.toolchains.iter().map(|path| (path.clone(), false)));
+    mounts.extend(scope.caches.iter().map(|path| (path.clone(), true)));
+    if let Some(temp) = scope.temp {
+        mounts.push((temp.to_path_buf(), true));
+    }
     if let Some(named) = scope.grants {
         if named.network != endpoint.is_some() {
             return Err(denied());
@@ -162,7 +209,13 @@ pub(super) fn launch(scope: &Scope<'_>, endpoint: Option<&Endpoint>) -> Result<C
     }
     for (i, (path, _)) in mounts.iter().enumerate() {
         if !mounts[..i].iter().any(|(p, _)| path.starts_with(p)) {
-            protect(&mut launcher, path, scope)?;
+            let declared = scope.toolchains.contains(path) || scope.caches.contains(path);
+            protect(
+                &mut launcher,
+                path,
+                scope,
+                if declared { 2 } else { usize::MAX },
+            )?;
         }
     }
     if let Some(endpoint) = endpoint {

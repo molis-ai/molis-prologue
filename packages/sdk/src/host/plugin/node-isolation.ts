@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, lstatSync, realpathSync, statSync } from "node:fs";
+import { accessSync, constants, lstatSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { homedir, tmpdir } from "node:os";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { createPrologueError, hitsHardSensitive } from "../../kernel/core/index.js";
 import { commandProgram, gitDiagnostic, normalizeRelativePath, type CommandRequest, type SandboxGrants } from "../core/index.js";
@@ -10,8 +11,53 @@ import profile from "./seatbelt.json" with { type: "json" };
 
 const SEATBELT = "/usr/bin/sandbox-exec";
 
+/** The real home directory, or a directory that holds nothing when there is none. Read-only configuration rules are relative to it. */
+function realHome(): string {
+  try { const home = realpathSync(homedir()); return home === "/" ? "/var/empty" : home; } catch { return "/var/empty"; }
+}
+
+/**
+ * The App's toolchain (read and run) and cache (read and write) directories, as each command may use them: real, existing
+ * directories, never `/`, the home directory or anything holding it, the Host's store or anything holding it, a `.git` tree or a
+ * protected path. A cache is never in a `node_modules` tree and never holds the person's Git configuration; a toolchain and a
+ * cache never overlap, so nothing read-only becomes writable. Checked once, when the Host is built.
+ */
+export function commandDirectories(toolchains: readonly string[] | undefined, caches: readonly string[] | undefined, store: string): CommandDirectories {
+  let home: string | undefined, storeReal: string;
+  try { home = realpathSync(homedir()); } catch { home = undefined; }
+  try { storeReal = realpathSync(store); } catch { storeReal = resolve(store); }
+  const within = (path: string, base: string) => path === base || path.startsWith(base + "/");
+  const check = (paths: readonly string[] | undefined, write: boolean): readonly string[] => {
+    if (paths === undefined) return Object.freeze([]);
+    if (!Array.isArray(paths)) throw invalidDirectories();
+    const out: string[] = [];
+    for (const raw of paths) {
+      if (typeof raw !== "string" || !isAbsolute(raw)) throw invalidDirectories();
+      let real: string;
+      try { real = realpathSync(raw); } catch { throw invalidDirectories(); }
+      if (real === "/" || (home !== undefined && within(home, real)) || within(real, storeReal) || within(storeReal, real)
+        || hitsHardSensitive(real) || hasPathSegment(real, ".git") || !statSync(real).isDirectory()) throw invalidDirectories();
+      if (write && (hasPathSegment(real, "node_modules")
+        || (home !== undefined && (within(join(home, ".gitconfig"), real) || within(join(home, ".config", "git"), real))))) throw invalidDirectories();
+      if (!out.includes(real)) out.push(real);
+    }
+    return Object.freeze(out);
+  };
+  const read = check(toolchains, false), written = check(caches, true);
+  if (read.some(tool => written.some(cache => within(tool, cache) || within(cache, tool)))) throw invalidDirectories();
+  return Object.freeze({ toolchains: read, caches: written });
+}
+const invalidDirectories = () => createPrologueError("RUNTIME_OPTIONS_INVALID",
+  "commandToolchains and commandCaches take existing absolute directories, never /, the home directory or above it, the Host's store, a .git or node_modules tree, the person's Git configuration or a protected path, and never overlapping each other.");
+
+/** What the App lets every command use beyond its workspace: toolchains to read and run, caches to read and write. */
+export interface CommandDirectories { readonly toolchains: readonly string[]; readonly caches: readonly string[] }
+const NO_DIRECTORIES: CommandDirectories = Object.freeze({ toolchains: Object.freeze([]), caches: Object.freeze([]) });
+
 export interface Launch {
   readonly endpoint?: CommandEndpoint;
+  /** Removes what the Host made for this one command (its private temporary directory) once the process has ended. */
+  readonly releaseDirectory?: () => void;
   readonly seccomp?: Uint8Array;
   readonly executable: string;
   readonly argv: readonly string[];
@@ -102,8 +148,8 @@ function repositoryAccess(root: string, store: string, request: Omit<CommandRequ
   }
 }
 
-function seatbelt(root: string, store: string, command: Launch, target: string, grants?: SandboxGrants, repo?: RepositoryAccess, escalate = false, endpoint?: CommandEndpoint): Launch {
-  const argv = ["-D", "ROOT=" + root, "-D", "STORE=" + store, "-D", "EXECUTABLE=" + target];
+function seatbelt(root: string, store: string, command: Launch, target: string, grants?: SandboxGrants, repo?: RepositoryAccess, escalate = false, endpoint?: CommandEndpoint, directories: CommandDirectories = NO_DIRECTORIES, temp?: string): Launch {
+  const argv = ["-D", "ROOT=" + root, "-D", "STORE=" + store, "-D", "EXECUTABLE=" + target, "-D", "HOME=" + realHome()];
   const rules: string[] = [...profile.base];
   // macOS checks file-test-existence on the requested spelling, before it
   // checks content access on the resolved file. Only expose verified aliases.
@@ -129,6 +175,16 @@ function seatbelt(root: string, store: string, command: Launch, target: string, 
     const rights = item.access === "write" ? "file-read* file-test-existence file-write*" : "file-read* file-test-existence";
     rules.push(`(allow ${rights} (subpath (param "${name}")))`);
   }
+  // The App's toolchains (read and run) and caches (read and write). Protected names inside them stay denied (boundary, below).
+  const directory = (name: string, path: string, rights: string) => {
+    allowAlias(name + "_ALIAS", path);
+    argv.push("-D", name + "=" + path);
+    rules.push(`(allow file-read-metadata file-test-existence (path-ancestors (param "${name}")))`, `(allow ${rights} (subpath (param "${name}")))`);
+  };
+  for (const [index, path] of directories.toolchains.entries()) directory(`TOOLCHAIN_${index}`, path, "file-read* file-test-existence file-map-executable");
+  for (const [index, path] of directories.caches.entries()) directory(`CACHE_${index}`, path, "file-read* file-test-existence file-write*");
+  // This command's own temporary directory, removed when it ends.
+  if (temp) directory("TEMP", temp, "file-read* file-test-existence file-write* file-map-executable");
   if (escalate) rules.push(...profile.outsideWorkspace);
   if (repo) {
     argv.push("-D", "METADATA=" + repo.metadata);
@@ -155,7 +211,8 @@ function available(): boolean {
 }
 
 export class CommandIsolation {
-  constructor(private readonly store: string, private readonly consent?: "user-approved", private readonly enabled = false, private readonly windowsJobPath?: string, private readonly network?: CommandNetwork) {}
+  constructor(private readonly store: string, private readonly consent?: "user-approved", private readonly enabled = false, private readonly windowsJobPath?: string, private readonly network?: CommandNetwork,
+    private readonly directories: CommandDirectories = NO_DIRECTORIES) {}
 
   get commandEscalation(): boolean {
     return this.enabled && process.platform === "darwin" && this.capability === "present";
@@ -225,8 +282,19 @@ export class CommandIsolation {
         }
       }
       const command = { executable, argv, ...(endpoint && {endpoint}) };
-      if (process.platform === "linux") return linuxLaunch(root, cwd, store, command, target, signal, grants, repo);
-      return seatbelt(root, store, command, target, grants, repo, request.escalate === true, endpoint);
+      // Every isolated command gets a temporary directory of its own: writable, named in TMPDIR, and removed once it ends.
+      const temp = mkdtempSync(join(realpathSync(tmpdir()), "prologue-command-"));
+      const releaseDirectory = () => rmSync(temp, { recursive: true, force: true });
+      if (temp.startsWith(store + "/")) {
+        releaseDirectory();
+        throw createPrologueError("COMMAND_DENIED", "The Host's store holds the system temporary directory; keep the store elsewhere to run commands.");
+      }
+      for (const key of ["TMPDIR", "TMP", "TEMP"]) env[key] = temp;
+      const withTemp = (launched: Launch): Launch => ({ ...launched, releaseDirectory });
+      try {
+        if (process.platform === "linux") return linuxLaunch(root, cwd, store, command, target, signal, grants, repo, this.directories, temp).then(withTemp, error => { releaseDirectory(); throw error; });
+        return withTemp(seatbelt(root, store, command, target, grants, repo, request.escalate === true, endpoint, this.directories, temp));
+      } catch (error) { releaseDirectory(); throw error; }
     };
     if (!grants?.network) return launch();
     if (!request.rootRef) throw createPrologueError("COMMAND_DENIED", "This grant requires a workspace.");
