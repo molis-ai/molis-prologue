@@ -3,6 +3,39 @@ import { createPrologueError, type PrologueError } from "../../kernel/core/index
 import { systemZoneOf } from "../core/adapter.js";
 import type { ModelMessage, WireMessage } from "../core/types.js";
 
+/** Transport chunk boundaries have no meaning in SSE. Search only the new
+ * chunk for separators. Clear the old tail before invoking parser callbacks. */
+export function createSseLines(
+  consume: (line: string) => void, closed: () => boolean, fail: (error: PrologueError) => void,
+) {
+  let tail = "";
+  function take() {
+    const line = tail;
+    tail = "";
+    if (line && !closed()) consume(line);
+  }
+  return {
+    push(chunk: string) {
+      let start = 0;
+      while (start < chunk.length && !closed()) {
+        const end = chunk.indexOf("\n", start);
+        try {
+          tail += chunk.slice(start, end < 0 ? undefined : end);
+        } catch (error) {
+          if (!(error instanceof RangeError)) throw error;
+          tail = "";
+          return fail(createPrologueError("MODEL_RESPONSE_INVALID", "The runtime could not hold the next SSE line."));
+        }
+        if (end < 0) return;
+        take();
+        start = end + 1;
+      }
+    },
+    finish: take,
+    discard() { tail = ""; },
+  };
+}
+
 /** Lift simple `ModelMessage[]` into `WireMessage[]`, keeping a system message's Two-Zone `zone` and ignoring it elsewhere. */
 export function textTranscript(messages: readonly ModelMessage[]): WireMessage[] {
   return messages.map((message) => {

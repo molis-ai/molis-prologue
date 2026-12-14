@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { createRuntime, buildExport, isTerminalEventType } from '@prologue/sdk';
+import { createIgnoreRules, createRuntime, buildExport, isTerminalEventType } from '@prologue/sdk';
 import { createNodeHost } from '@prologue/sdk/node';
 const requests = [];
 const server = createServer(async (request, response) => {
@@ -30,8 +30,8 @@ const memoryAuthority = {
       : request.context.consumer === 'reader' && request.action === 'read') }),
 };
 const memoryPolicy = {
-  version: 1, preset: 'manual', keyDomains: ['preference'],
-  taxonomy: { version: 1,
+  preset: 'manual', keyDomains: ['preference'],
+  taxonomy: {
     scenes: { values: [{ id: 'review', label: 'Review' }], default: ['review'] },
     kinds: { values: [{ id: 'note', label: 'Note' }], default: 'note' },
     lifecycles: { values: [{ id: 'durable', label: 'Durable', retention: 'persistent' }], default: 'durable' },
@@ -90,7 +90,7 @@ try {
     { expectedVersion: 0, operationId: 'installed-correction-candidate' });
   const target = { ref: memory.ref, expectedVersion: 1, change: { text: 'after' } };
   const decision = { operationId: 'installed-correction', expectedVersion: candidate.version };
-  assert.equal((await runtime.memoryCandidates.settleInto(candidate.ref, target, { by: 'person' }, decision)).version, 2);
+  assert.equal((await runtime.memoryCandidates.merge(candidate, target, { by: 'person' }, decision)).version, 2);
   await runtime.shutdown();
   await assert.rejects(session.appendEntry({ key: 'late', data: null }), { code: 'RUNTIME_NOT_READY' });
   await assert.rejects(session.archive(), { code: 'RUNTIME_NOT_READY' });
@@ -99,8 +99,8 @@ try {
   assert.equal(restored.state, 'active');
   assert.deepEqual(await restored.entries(), []);
   assert.ok(JSON.stringify(await restored.conversation()).includes('packaged answer'));
-  await runtime.memory.hydrate([owner]);
-  assert.equal((await runtime.memoryCandidates.settleInto(candidate.ref, target, { by: 'person' }, decision)).version, 2);
+  await runtime.memory.listScopes({ scopes: [owner] });
+  assert.equal((await runtime.memoryCandidates.merge(candidate, target, { by: 'person' }, decision)).version, 2);
   assert.equal((await runtime.memory.get(memory.ref)).text, 'after');
   assert.deepEqual((await runtime.memory.get(memory.ref)).meta.classification, { scenes: ['review'], lifecycle: 'durable' });
   const task = runtime.bindMemory({ consumer: 'reader', currentScene: 'review', purpose: 'task' }).memory;
@@ -112,6 +112,10 @@ try {
   const project = join(process.cwd(), 'project');
   mkdirSync(project);
   const root = await runtime.workspace.authorize({ path: project, posture: 'read-only' });
+  writeFileSync(join(project, 'worker.txt'), 'one\npart23part45\n');
+  const fileReader = runtime.workspace.reader(root.ref, createIgnoreRules({ ignored: [] }));
+  const foundByWorker = await fileReader.search({ path: 'worker.txt', query: '^(?:part\\d+)+$', regex: true });
+  assert.deepEqual(foundByWorker.matches, [{ path: 'worker.txt', line: 2, text: 'part23part45' }]);
   const memoryCredential = await runtime.credentials.write({ label: 'memory-loopback', secret: { plaintext: new TextEncoder().encode('synthetic') } });
   for (const budgetTokens of [6, 1024]) {
     const result = await runtime.startAgentRun({ session: await runtime.sessions.create(), rootRef: root.ref,
@@ -141,7 +145,7 @@ try {
   await runtime.memory.remove(memory.ref, { operationId: 'forget', expectedVersion: 2 });
   await runtime.shutdown();
   runtime = await open();
-  await runtime.memory.hydrate([owner]);
+  await runtime.memory.listScopes({ scopes: [owner] });
   assert.equal(await runtime.memory.get(memory.ref), undefined);
   assert.deepEqual((await runtime.memory.recall({ receiptId: "quality-consumer-recall-2", scopes: [owner], readMode: 'explicit' })).hits, []);
   const keyInput = { ...owner, mode: 'reject', key: { domain: 'preference', key: 'language' },
@@ -236,7 +240,7 @@ try {
     for (const [at, action] of ['disable'].entries()) stopped.push(await expiryRuntime.memory[action](
       expiring[at].ref, 'expired', { expectedVersion: expiring[at].version, operationId: `installed-expired-${action}` }));
     await expiryRuntime.shutdown(); expiryRuntime = await openExpiry();
-    await expiryRuntime.memory.hydrate([owner]);
+    await expiryRuntime.memory.listScopes({ scopes: [owner] });
     for (const [at, action] of ['disable'].entries()) {
       const entry = stopped[at];
       assert.deepEqual(await expiryRuntime.memory.get(entry.ref), entry);
@@ -260,6 +264,7 @@ try {
   await checkInstalledFormation();
   await checkInstalledPolicyPromotion();
   await checkInstalledSessionWaitRetention();
+  await checkInstalledAppDecision();
   await checkInstalledQueueAdmission();
   await checkInstalledOpeningAndDispatch();
   console.log('Installed SDK: existing boundaries, queue admission, caller opening projection and final transport dispatch receipts passed.');
@@ -314,7 +319,7 @@ async function checkInstalledFormation() {
     assert.equal(replacement.suggestedBasis, 'explicit'); assert.equal(replacement.meta.basis, undefined);
     assert.equal(replacement.meta.appliesWhen.task, 'repository work');
     await assert.rejects(formed.memoryCandidates.accept(replacement.ref, { expectedVersion: 1, operationId: 'wrong-create' }), { code: 'MEMORY_NOT_ACCEPTED' });
-    const updated = await formed.memoryCandidates.settleInto(replacement.ref, { ...replacement.replacement,
+    const updated = await formed.memoryCandidates.merge(replacement, { ...replacement.replacement,
       change: { text: replacement.text, meta: replacement.meta } }, { by: 'person' }, { expectedVersion: 1, operationId: 'apply-fixed' });
     assert.deepEqual(updated.ref, previous.ref); assert.equal(updated.version, 2); assert.equal(updated.text, 'Use pnpm');
     current = false;
@@ -354,7 +359,7 @@ async function checkInstalledCandidateSources() {
     writeFileSync(marker, 'true');
     await sourceRuntime.shutdown();
     sourceRuntime = await reopen();
-    await sourceRuntime.memory.hydrate([owner]);
+    await sourceRuntime.memory.listScopes({ scopes: [owner] });
     assert.deepEqual(await sourceRuntime.memoryCandidates.accept(candidate.ref, decision), entry);
     // One record: the accepted candidate is the active memory and keeps its source identities.
     assert.deepEqual(entry.ref, candidate.ref);
@@ -392,7 +397,7 @@ async function checkInstalledCandidateReconciliation() {
     const discarded = await one.memory.remove(candidate.ref, cancel);
     assert.equal(discarded.tombstoned, true);
     await one.shutdown(); one = await reopen();
-    await one.memory.hydrate([owner]);
+    await one.memory.listScopes({ scopes: [owner] });
     assert.deepEqual(await one.memory.remove(candidate.ref, cancel), discarded);
     await one.memory.purge(candidate.ref, { expectedVersion: discarded.version, operationId: 'installed-decision-purge' });
     current = true;
@@ -570,14 +575,15 @@ async function checkInstalledRunComposition() {
     const pack = { id: 'installed-expand',
       needs: { hostCapabilities: [] }, permissions: { tools: ['expand-approved'], network: [], paths: [] },
       memory: { scope: 'session', write: 'deny' }, roster: [{ role: 'assistant', skills: [], writes: false }], planning: { plannedBy: 'assistant', planFirst: false }, config: {},
-      tools: [{ executor: 'approved', registration: { name: 'expand-approved', description: 'Read App-approved references',
+    };
+    const registration = { name: 'expand-approved', description: 'Read App-approved references',
         effectKind: 'read', timeoutMs: 10000, startsEarly: false,
-        parameters: { type: 'object', properties: {}, additionalProperties: false } } }] };
-    const session = await composed.sessions.create({ pack, executors: { approved: async () => {
+        parameters: { type: 'object', properties: {}, additionalProperties: false } };
+    const session = await composed.sessions.create({ pack, tools: [{ registration, run: async () => {
       await ready.promise;
       expansion = await memory.expand({ references: [{ ...owner, ref: task.ref, version: task.version }] });
       return JSON.stringify(expansion);
-    } } });
+    } }] });
     const expandingReader = composed.characters.create({ id: 'expanding-reader', name: 'Reader', role: 'Read approved references', tools: ['expand-approved'], memoryPolicy: { recall: true, write: false } });
     const before = requests.length;
     const expanded = await composed.startAgentRun({ session, workspace: 'app',
@@ -599,10 +605,10 @@ async function checkInstalledRunComposition() {
     assert.equal(events.filter(event => event.type === 'memory-context').at(-1).tokens, injected[0].content.length);
     assert.equal((await expanded.memory.expand({ references: [{ ...owner, ref: task.ref }] })).outcome, 'cancelled');
     // The same installed loop can retire canonical context after a real App tool changes it.
-    const retiringSession = await composed.sessions.create({ pack, executors: { approved: async () => {
+    const retiringSession = await composed.sessions.create({ pack, tools: [{ registration, run: async () => {
       await composed.memory.disable(task.ref, 'person opted out', { expectedVersion: task.version, operationId: 'installed-retire-context' });
       return 'App preference applied';
-    } } });
+    } }] });
     const retirementStart = requests.length;
     const retiring = await composed.startAgentRun({ session: retiringSession, workspace: 'app',
       start: { protocol: 'openai-compatible', endpoint: `http://127.0.0.1:${server.address().port}/chat`, model: 'scripted-expand',
@@ -653,13 +659,15 @@ async function checkInstalledPolicyPromotion() {
     derivation: 'original', occurredAtMs: 1, text: 'For this project I prefer pnpm.' };
   let current = true, calls = 0, callbackFailure; const promotedEvents = [];
   const privateFailure = () => { throw Object.assign(new Error('private-promotion-callback'), { code: 'CANCELLED', safeMessage: 'private-promotion-callback' }); };
+  let promotionHost;
   const openPromotion = () => createRuntime({ app: { appId: 'quality.consumer', appVersion: '1.0.0' },
-    host: createNodeHost({ storageRoot: join(process.cwd(), 'promotion-store') }), memoryAuthority: promotionAuthority,
+    host: (promotionHost = createNodeHost({ storageRoot: join(process.cwd(), 'promotion-store') })), memoryAuthority: promotionAuthority,
     config: { memory: { ...memoryPolicy, preset: 'assisted', matrix: { default: { ...memoryPolicy.matrix.default,
       actions: memoryPolicy.matrix.default.actions, write: { approval: 'person-or-policy' } } } } },
     memorySources: { resolve: async () => current ? [original] : [], check: async () => current },
     memoryPromotion: { policy: 'installed-preference', version: 1,
-      decide: request => { calls += 1; if (callbackFailure === 'decide') privateFailure(); assert.deepEqual(request.sources, [original]); return 'promote'; },
+      // Compare all source data, including nested speaker and text. The memory decoder uses null prototypes.
+      decide: request => { calls += 1; if (callbackFailure === 'decide') privateFailure(); assert.deepEqual(structuredClone(request.sources), [original]); return 'promote'; },
       onPromoted: event => { promotedEvents.push(event); throw new Error('App history interrupted'); },
     } });
   let promoted = await openPromotion();
@@ -679,17 +687,17 @@ async function checkInstalledPolicyPromotion() {
     assert.equal(calls, 2); assert.equal(entry.version, 2); assert.equal(entry.status, 'active'); assert.deepEqual(entry.ref, candidate.ref); assert.equal(entry.owner, owner.owner);
     assert.deepEqual(entry.meta.approvedBy, { by: 'policy', ...policy });
     await new Promise(resolve => setTimeout(resolve, 0));
-    assert.deepEqual(promotedEvents.map(event => event.entry), [{ ref: entry.ref, version: 2 }]);
+    assert.deepEqual(structuredClone(promotedEvents.map(event => event.entry)), [{ ref: entry.ref, version: 2 }]);
     await promoted.shutdown(); current = false; promoted = await openPromotion();
-    await promoted.memory.hydrate([owner]);
-    assert.deepEqual(await promoted.memoryCandidates.promote(candidate.ref, policy, condition), entry);
+    assert.deepEqual(await promoted.memoryCandidates.promote(candidate.ref, policy, { ...condition, identity: owner }), entry);
     assert.equal(calls, 2);
-    const rows = (await promoted.store.list({ kind: 'memories' })).records;
+    assert.deepEqual(await promoted.memory.list(owner), [entry]);
+    const rows = (await promotionHost.storage.list({ kind: 'quality.consumer~memories' })).records;
     assert.equal(rows.length, 1); assert.ok(rows[0].id.length <= 128);
     assert.equal(await promoted.memoryCandidates.get(candidate.ref), undefined);
     await promoted.memory.remove(entry.ref, { expectedVersion: entry.version, operationId: 'installed-undo' });
-    await promoted.shutdown(); promoted = await openPromotion(); await promoted.memory.hydrate([owner]);
-    assert.equal(await promoted.memory.get(entry.ref), undefined);
+    await promoted.shutdown(); promoted = await openPromotion();
+    assert.equal(await promoted.memory.get(entry.ref, owner), undefined);
   } finally { await promoted.shutdown(); }
 }
 
@@ -705,9 +713,9 @@ async function checkInstalledSessionWaitRetention() {
     ] });
     await one.boards.transition({ ref: board.ref, nodeId: 'waiting', to: 'running' });
     const { wait } = await one.waits.arm({ session: session.ref, by: 'app', reason: 'installed private wait', arrangement: {
-      scope: { board: board.ref.id, node: 'waiting', generation: 1 }, on: [{ kind: 'node', board: board.ref.id, node: 'blocker' }],
+      scope: { kind: "board-step", board: board.ref.id, node: 'waiting', generation: 1 }, on: [{ kind: 'node', board: board.ref.id, node: 'blocker' }],
       mode: 'all', until: 'success', onFailure: 'block', onEarlyContinue: 'keep', deadlineMs: Date.now() + 60000, autoContinue: false,
-    } }, Date.now());
+    } });
     const preview = await session.previewPurge();
     await one.shutdown(); one = undefined;
     one = await createRuntime({ app, host: createNodeHost({ storageRoot }) });
@@ -721,6 +729,33 @@ async function checkInstalledSessionWaitRetention() {
   } finally { await one?.shutdown(); }
 }
 
+
+async function checkInstalledAppDecision() {
+  const open = () => createRuntime({ app: { appId: 'quality.app-action', appVersion: '1.0.0' },
+    host: createNodeHost({ storageRoot: join(process.cwd(), 'action-store') }), preset: 'local-agent',
+    posture: { sandbox: 'workspace-write' }, rules: [{ source: 'user', effect: 'ask', match: { what: 'path', under: [] } }] });
+  const request = { kind: 'local_write', subject: { what: 'path', segments: ['notes.txt'] }, summary: 'Save notes', inputFingerprint: 'save-notes' };
+  const output = join(process.cwd(), 'notes.txt');
+  let current = await open(), writes = 0;
+  const decision = { kind: 'effect-approval', answer: 'allow' };
+  const save = { recheck: () => true, run: async () => { writes++; writeFileSync(output, 'approved'); } };
+  try {
+    const action = await current.effects.submit(request);
+    const waiting = current.effects.waitForDecision(action.ref);
+    await current.effects.answer(action.pending.ref, decision);
+    assert.equal((await waiting).state, 'authorized');
+    await current.effects.dispatch(action.ref, save);
+    assert.equal(readFileSync(output, 'utf8'), 'approved');
+    await current.shutdown();
+    current = await open();
+    const replay = await current.effects.submit(request);
+    assert.deepEqual(replay.ref, action.ref);
+    assert.equal(replay.state, 'completed');
+    await assert.rejects(current.effects.dispatch(replay.ref, save), { code: 'EFFECT_ALREADY_DISPATCHED' });
+    assert.equal(writes, 1);
+    console.log('Installed SDK: App decision and exactly one file write across restart passed.');
+  } finally { await current.shutdown(); }
+}
 
 async function checkInstalledQueueAdmission() {
   const open = () => createRuntime({ app: { appId: 'quality.queue', appVersion: '1.0.0' }, host: createNodeHost({ storageRoot: join(process.cwd(), 'queue-store') }) });
@@ -745,10 +780,11 @@ async function checkInstalledOpeningAndDispatch() {
   const one = await createRuntime({ app: { appId: 'quality.opening', appVersion: '1.0.0' }, host,
     preset: 'local-agent', network: { model: true, loopback: true } });
   try {
-    const session = await one.sessions.create(), legacy = { kind: 'run', id: 'old-opening', revision: 1 };
+    const legacy = { kind: 'run', id: 'old-opening', revision: 1 };
     const events = [{ type: 'prompt', role: 'user', text: 'unattributed old material', atMs: 1 },
       { type: 'prompt', role: 'user', text: 'original caller', atMs: 1 }, { type: 'completed' }];
-    await session.adoptRun(legacy, events);
+    const session = await one.sessions.import({ sessionId: 'prior', runs: [{ runId: legacy.id, events }] });
+    for (const key of ['adoptRun','adoptEntries','noteRewound','acceptInjected','pendingInjections']) assert.equal(key in session, false);
     const credential = await one.credentials.write({ label: 'opening-loopback', secret: { plaintext: new TextEncoder().encode('synthetic') } });
     const endpoint = `http://127.0.0.1:${server.address().port}/opening`;
     const started = await one.startAgentRun({ session, workspace: 'none', history: 'session', readOpening: async input => {

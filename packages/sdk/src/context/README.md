@@ -17,7 +17,7 @@
 ## 可配与可换
 
 - **槽（可换执行逻辑）：** `context-pack`——这一轮装什么进上下文；`context-compaction`——满了怎么压。
-  - **可用性：** `context-pack` ✅ 已建（收一份 `ContextPack` 打包器）；`context-compaction` ✅ 已建（收一份 `ContextCompactor`，已接到 Agent 循环与分支摘要，SDK 不自动装摘要器——没挂就报 `unavailable`，超预算时明确失败而非静默丢历史）。**可选官方默认件**（`D-46`）：`createSameModelCompactor({ sessions: () => runtime.sessions, target })`（`plugin/same-model-compactor.ts`）——每次摘要开一条临时会话、对 App 点名的同一个模型跑一跑（钥匙只以 `credentialRef` 出现，Runtime 照记用量）。`target` 可以给函数，每次摘要现取（装槽时钥匙引用还没写、或中途换了模型都跟得上）。旧段按数据交过去：每次调用一个随机边界标签，记录正文与属性（角色、来源、出处）里的 `<` `&` `"` 先中和，正文造不出能闭合的假记录或假「当前请求」；边界与信任规则（「用户要求」只认 `source="user"` 的记录）总会附在系统提示后，`prompt` 只换「怎么写」那一段。那一跑的用量经 `reportUsage` 归到父 Run；`signal` 一到就取消那一跑、抛 `CANCELLED`（原因在 `cause`）；失败原样抛、说空抛 `CONTEXT_COMPACTION_INVALID`，交给 `continueWhenCompactionFails` 决定去留；攒到上限就取消那一跑，按已收文字经 `clampGeneratedSummary`（`core/compaction.ts`，与循环核的同一条上限：包装后不超 `MAX_COMPACTION_SUMMARY_BYTES`）夹紧并标明。不装行为不变。整张槽状态表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
+  - **可用性：** `context-pack` ✅ 已建（收一份 `ContextPack` 打包器）；`context-compaction` ✅ 已建（收一份 `ContextCompactor`，已接到 Agent 循环与分支摘要，SDK 不自动装摘要器——没挂就报 `unavailable`，超预算时明确失败而非静默丢历史）。**可选官方默认件**（`D-46`）：`createSameModelCompactor({ sessions: () => runtime.sessions, target })`（`plugin/same-model-compactor.ts`）——每次摘要开一条临时会话、对 App 点名的同一个模型跑一跑（钥匙只以 `credentialRef` 出现，Runtime 照记用量）。`target` 可以给函数，每次摘要现取（装槽时钥匙引用还没写、或中途换了模型都跟得上）。旧段按数据交过去：每次调用一个随机边界标签，记录正文与属性（角色、来源、出处）里的 `<` `&` `"` 先中和，正文造不出能闭合的假记录或假「当前请求」；边界与信任规则（「用户要求」只认 `source="user"` 的记录）总会附在系统提示后，`prompt` 只换「怎么写」那一段。那一跑的用量经 `reportUsage` 归到父 Run；`signal` 一到就取消那一跑、抛 `CANCELLED`（原因在 `cause`）；失败原样抛、说空抛 `CONTEXT_COMPACTION_INVALID`，交给 `continueWhenCompactionFails` 决定去留；攒到上限就取消那一跑，按已收文字经 `clampGeneratedSummary`（`core/compaction.ts`，只在 App 明确声明时约束包装后的 maxSummaryBytes）夹紧并标明。不装行为不变。整张槽状态表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
 - **可配（`config.<模块>`）：** `config.context.instructionNames`（默认 `AGENTS.md` / `CLAUDE.md` / `.prologue/instructions.md`，按相对路径后缀匹配）、`config.context.maxInstructionChars`（单份说明上限，默认 `MAX_INSTRUCTION_CHARS = 100_000`）、`config.context.maxUntrustedChars`（单条不可信数据上限，**没有默认值**：不声明不截；声明了 `contextItem({ maxChars })` 按它截、留带数的痕、记 `cut`，Agent 开跑时为每条截过又进了包的数据发 `context-truncated`；写坏的值按没给算并记开发期诊断（带收到的原值）——写错了等于没设上限，没有兜底的数；`Infinity` 明说不截）、`config.context.ignored`、预算档、`config.context.microCompaction`（旧工具观察收成短标记：`keepRecentTurns` 最近几轮全文、`minBytes` 多小的不收、`stepTurns` 默认 4 按批推进切点保前缀缓存稳定，设 1 恢复逐轮滚动；改世界那一笔的回执不收，见 `MicroCompactible.rereadable`）。 数据条目的截点保留完整 Unicode 码点。上限为 1 时，首个码点若占两个 UTF-16 单元就整对保留。
 - **不可配（硬边界）：** `HARD_SENSITIVE` 硬敏感名单——配掉就没有笼子。判据（`hitsHardSensitive`）住在 `kernel`，忽略规则、`effect-policy` 的硬拒绝表和 Host 按真实路径的复核共用这一份（Tauri Host 有对账的 Rust 版）。名单和判据都从包入口导出：App 要在自己那一侧先判一条路径（例如凭据路径提示）时直接用它们，不另抄一份。
 
@@ -46,7 +46,7 @@
 
 ## 压缩原文与来源合同
 
-ContextCompactor 的来源输入、原文摘录选择校验、预算和兼容 string 返回见 [压缩保留合同](../../../../docs/slices/compaction-retention.md)。来源由 Runtime/Agent 赋予，摘要器只能选择已提供的原文；本 Run 已提交摘录不可在后续压缩中静默删除。摘录先逐字、再按空白宽松归一定位，坏的单条跳过；压缩不扫摘要正文找系统工具名（2026-11-29，`C-01`）。
+ContextCompactor 的来源输入、原文摘录选择校验、预算和兼容 string 返回见 [压缩保留合同](../../../../docs/slices/compaction-retention.md)。来源由 Runtime/Agent 赋予，摘要器只能选择已提供的原文；旧摘录交给本次融合，成功后被新快照替换。摘录先逐字、再按空白宽松归一定位，坏的单条跳过；压缩不扫摘要正文找系统工具名（2026-11-29，`C-01`）。
 
 ## 历史工具数据合同
 
@@ -74,5 +74,47 @@ canonical `ContextMemoryReference.modelIdentity?: { scope }` 由 Runtime 从授�
 
 ## Two-Zone `system` 与阶梯微压缩（窗口 B）
 
-- **硬边界**：`ContextItem.zone: "dynamic"` 仅作用于系统指令（`trust === "instruction" && source !== "user"`），不改变 `trust` 也不绕过入站注入筛查；认不出的 `zone` 在 `contextItem` 里按静态读、不报错，开跑入口与协议线路同一口径（`user` / `assistant` 上的 `zone` 忽略，见 [Agent README](../agent/README.md)）；打包排序为静态 `developer` → 静态 `project-instructions` → 动态 `system` → `user` → `data`。`microCompactObservations` 在切点收起旧工具观察时同步过期并剥离旧 `imageRef`，防止历史截图每轮重发。
+- **硬边界**：`ContextItem.zone: "dynamic"` 仅作用于系统指令（`trust === "instruction" && source !== "user"`），不改变 `trust`，仅 `developer` 来源免入站筛查；认不出的 `zone` 在 `contextItem` 里按静态读、不报错，开跑入口与协议线路同一口径（`user` / `assistant` 上的 `zone` 忽略，见 [Agent README](../agent/README.md)）；打包排序为静态 `developer` → 静态 `project-instructions` → 动态 `system` → `user` → `data`。`microCompactObservations` 在切点收起旧工具观察时同步过期并剥离旧 `imageRef`，防止历史截图每轮重发。
 - **App 可配置**：`config.context.microCompaction` 新增 `stepTurns`（`DEFAULT_MICRO_COMPACTION.stepTurns = 4`，按批推进切点保 KV-Cache 前缀稳定；设 `1` 恢复逐轮滚动）；`AgentContextOptions.dynamicInstructions` 供 App 显式注入动态系统区指令。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。
+
+重放查找工具记录时，历史只提示按当前声明取形状，不再送出旧清单、旧参数或对应资源引用。原始事件不受影响。
+
+`config.context.compaction.triggerRatio`、`keepTailRatio` 控制触发和尾窗。默认 0.75、0.18，显式 token 阈值优先。工作快照按普通数据回灌，约定见[压缩](../../../../docs/product/requirements/kernel/context/compaction.md)。
+
+压缩前可选步骤受 config.context.compaction.beforeCompactionTimeoutMs 控制，超时中止该步骤，摘要继续。其余见[压缩](../../../../docs/product/requirements/kernel/context/compaction.md)。
+
+官方与第三方压缩器同样可选用 summarizeWithPrefix。由父 Run 校验、发出和核算，返回纯文本。未适用时才按 App 已装配的冷摘要处理。
+
+摘要能力只在当前回调期间有效。压缩器需等待请求和用量结算，异步准备后可用 assertSources 复核材料。内置协议在上次实际消息或工具声明变化时改用冷摘要。引用在等待期间撤销则本次不提交。
+
+`config.context.maxUntrustedChars` 接受原固定数值或 `{ windowRatio: 0.25 }` 这类 App 选择。比例按 Run 窗口和本地保守估算折成字符上限，正文不拆代理对，整包预算另算。信件在条目上提供 envelope 用于原文回读。
+
+固定文本整段筛查先于切分，跨段命中仍在起始段保留一次规则提示。摘录限于段内。
+
+工作快照按实际请求窗口和缩短条件校验。只在 App 设置 config.context.compaction.maxSummaryBytes 时附加 UTF-8 包装预算，压缩器请求与恢复同用该声明。
+
+压缩来源保留合法引用，App 或场景可声明 config.context.compaction.maxOriginChars，按 UTF-16 码元计。超出时整条省略来源标签，原材料不动。0 隐去所有标签，Infinity 清除长度限制。绝对路径、越根、伪造标签始终不能进入来源。分支与工作快照用同一来源规则。
+
+落盘分别记录生成摘要和逐字摘录，保存经过过滤的摘录来源，不存临时分隔符。重开以新分隔符包装为数据，按实际模型可见字节累计。恢复失败或新预算不允许时舍弃全部投影及其覆盖进度，按原对话构建。公开 historyFromTurns 只收原会话轮次，覆盖进度仅供运行时使用。
+
+流式摘要的显式字节限额按最终数据包装、JSON 与小于号转义计，跨片代理对合并计量。超额请求取消仍结算已报用量。真实失败不得作为摘要提交。
+
+CompactionModelRun 的取消与用量按终态收尾，不按秒数猜。使用 runtime.sessions 无附加要求。外部实现应在发完用量后发终态，确认已封口且不会再发终态时可给只读 sealed，取消完成时为 true 才按封口处理。取消失败时不能提交部分摘要。
+
+分支摘要生成结果受显式 maxSummaryBytes 约束，手写不会调用压缩器，分支默认不另限 2000 字。
+
+createSameModelCompactor 的冷请求没有独立默认字数、块数或尝试次数。可选 maxInputChars 按系统文字、换行和用户材料合计 UTF-16 码元。Agent 同时交入真实窗口计量，复用前缀仍由父请求核账。超出预算或 Provider 报明确窗口溢出则按完整码点逐段送入，保留来源和前次工作快照。已成功部分不因后续溢出重跑。连分隔符、前次快照和一个码点也放不下时保留原文并报告失败。分块可能发生多次收费调用，每次都应服从调用方的预算与取消。
+
+CompactionModelSessions.create 接受可选 beforeSingleDispatch。Runtime 的临时会话在每次明确的 Session.startRun 派出前经同一 Host 复核，可返回同步检查函数，拒绝不出站。不持久化回调，不替代 Agent 的授权链。官方冷热摘要都在实际派出时重新核对源材料，外部会话适配器也应在出站前执行该检查。
+
+滚动生成先合并上一份快照，再送入后来发生的记录，最后送入当前用户约束。每个新片段按当次实际包装重新估计容量，短记录标签开销不得永久缩小后续分块。协议确认的窗口溢出才改变本轮 Provider 试探额度。
+
+context-pack 可投影当前模型所读历史，不接收或写入持久化覆盖位置和未包装的摘要。只有保留历史顺序、内容、来源与生命周期的视图可继续更新原检查点。改写或精简历史只影响本次 Run。Session 仍是唯一持久化主人。
+
+Provider 一次窗口错误只为未送出的片段调整试探大小。后续快照所占空间发生变化时按实际输入重算，失败的二分中点没有决定权。
+
+挂载的资料命中用 `ContextItem.citation` 携带来源登记、索引版和块，只供核对出处，不能据此扩大权限。资料保持数据级，是否仍然有效由来源模块裁定。
+
+`config.context.reminders` 冻结到 Run。`maxCount`、`maxCharsPerReminder`、`maxTotalChars` 分别控制单次提醒的条数、每条正文与所有条目（含分类前缀）的长度，默认沿用 `DEFAULT_REMINDER_LIMITS`，不计算外层标记和省略提示。0 关闭提醒，`Infinity` 移除该项预算。诊断与技能提示在同一 Run 内分次展示，未展示的命令退出留在所属 Session 供下次展示或显式等待，不污染工具回执，发现技能时不重复附技能提醒。
+
+同一跑可在后续轮复用 callId。每条工具回执只抵消一条此前同名、同编号的请求，未匹配的一次仍按缺回执保留，不能采信早先同编号的结果。

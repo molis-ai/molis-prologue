@@ -95,6 +95,23 @@ export interface RewindWorkspacePort {
   ): Promise<{ readonly restored: readonly string[] }>;
 }
 
+// Current file changes may be overridden. The original restored by *each*
+// step, including intermediate versions of a repeated path, cannot change.
+type PlannedStep = RewindPlan["checkpoints"][number];
+const originals = new WeakMap<PlannedStep, {
+  sessionId: string | undefined;
+  runId: string | undefined;
+  files: readonly Pick<RewindPreview["files"][number], "path" | "restored">[];
+}>();
+
+function sameOriginal(step: PlannedStep, preview: RewindPreview): boolean {
+  const target = originals.get(step);
+  return target !== undefined && preview.checkpointId === step.checkpointId
+    && target.sessionId === preview.sessionId && target.runId === preview.runId
+    && target.files.length === preview.files.length
+    && target.files.every(({ path, restored }, i) => path === preview.files[i]!.path && restored === preview.files[i]!.restored);
+}
+
 /** 这一本账里已经撤回的 steer 编号：撤回的从未进入视野，也不能作为回退锚点。 */
 function withdrawnSteerIds(events: readonly ModelEvent[]): ReadonlySet<string> {
   const withdrawn = new Set<string>();
@@ -112,6 +129,22 @@ function withdrawnSteerIds(events: readonly ModelEvent[]): ReadonlySet<string> {
  * 先说清将从视野里拿掉几轮、工作区将恢复哪些文件——人是照着这一份
  * 按的确认。
  */
+export function createRewindPlans() {
+  const issued = new WeakMap<RewindPlan, { readonly session: string; readonly root?: string }>();
+  return {
+    issue(plan: RewindPlan, session: string, root?: string): RewindPlan {
+      issued.set(plan, { session, ...(root === undefined ? {} : { root }) });
+      return plan;
+    },
+    check(plan: RewindPlan, session: string, root?: string) {
+      const original = issued.get(plan);
+      if (!original || original.session !== session || (plan.checkpoints.length && original.root !== root)) {
+        throw createPrologueError("SESSION_REWIND_TARGET_INVALID", "Use the original preview from this Session and authorized root.");
+      }
+    },
+  };
+}
+
 export async function planRewind(input: {
   /** 这条会话所有已终态的账，**按发生顺序**。 */
   readonly ledgers: readonly LedgerSlice[];
@@ -122,6 +155,10 @@ export async function planRewind(input: {
   /** `conversation-and-files` 时必须给；`conversation-only` 不碰工作区。 */
   readonly workspace?: RewindWorkspacePort;
 }): Promise<RewindPlan> {
+  if (input.target.run.kind !== "run" || input.target.run.revision !== 1 || !Number.isSafeInteger(input.target.seq) || input.target.seq < 0) {
+    throw createPrologueError("SESSION_REWIND_TARGET_INVALID", "Use an exact Run and message position.");
+  }
+  const target = Object.freeze({ run: Object.freeze({ ...input.target.run }), seq: input.target.seq });
   const scope = input.scope ?? "conversation-and-files";
   const at = input.ledgers.findIndex((one) => one.run.id === input.target.run.id);
   if (at < 0) {
@@ -152,6 +189,7 @@ export async function planRewind(input: {
   }
 
   const view: ModelMessage[] = [];
+  const expected = new Map<string, { runId: string; path: string }>();
   let droppedMessages = 0;
   for (const [index, slice] of input.ledgers.entries()) {
     const withdrawn = index === at ? targetWithdrawn : withdrawnSteerIds(slice.events);
@@ -162,7 +200,7 @@ export async function planRewind(input: {
       if (pendingDropped) {
         droppedMessages += 1;
       } else {
-        view.push({ role: "assistant", text: pendingAssistant });
+        view.push(Object.freeze({ role: "assistant", text: pendingAssistant }));
       }
       pendingAssistant = "";
     };
@@ -170,6 +208,11 @@ export async function planRewind(input: {
       // 目标那一条**留着**：人要回到「说这句话的那一刻」，
       // 而那一刻这句话已经说出口了。
       const isAfter = index > at || (index === at && seq > input.target.seq);
+      if (isAfter && scope === "conversation-and-files" && event.type === "turn-changes") {
+        for (const change of event.changes) {
+          expected.set(change.checkpointId, { runId: slice.run.id, path: change.path });
+        }
+      }
       if (event.type === "text-delta") {
         if (pendingAssistant.length > 0 && pendingDropped !== isAfter) {
           flushAssistant();
@@ -186,7 +229,7 @@ export async function planRewind(input: {
         if (isAfter) {
           droppedMessages += 1;
         } else {
-          view.push({ role: event.role, text: event.text });
+          view.push(Object.freeze({ role: event.role, text: event.text }));
         }
         continue;
       }
@@ -219,7 +262,7 @@ export async function planRewind(input: {
    */
   if (scope === "conversation-only") {
     return Object.freeze({
-      target: input.target,
+      target,
       scope,
       atMs: anchor.atMs,
       droppedMessages,
@@ -269,6 +312,15 @@ export async function planRewind(input: {
     }
   }
   const listed = await workspace.checkpoints(input.sessionId);
+  // The Host can omit a missing or damaged row on cold open. Its absence
+  // must not silently turn a recorded file edit into a conversation-only rewind.
+  for (const row of listed) {
+    const change = expected.get(row.checkpointId);
+    if (change && change.runId === row.runId && row.paths.includes(change.path)) expected.delete(row.checkpointId);
+  }
+  if (expected.size !== 0) {
+    throw createPrologueError("CHECKPOINT_NOT_FOUND", "A recorded change has no matching checkpoint for this workspace and session.");
+  }
   // 合同说 `listCheckpoints` 早的在前，所以倒过来就是新的在前。
   const since = listed
     .filter((one) => {
@@ -294,7 +346,13 @@ export async function planRewind(input: {
      * 而它自己完全看不出这件事。只回对话要人显式选 `conversation-only`。
      */
     const preview = await workspace.previewRewind(one.checkpointId);
-    checkpoints.push({ checkpointId: one.checkpointId, fingerprint: preview.fingerprint });
+    if (preview.checkpointId !== one.checkpointId || preview.runId !== one.runId || preview.sessionId !== input.sessionId) {
+      throw createPrologueError("CHECKPOINT_STALE", "The checkpoint no longer belongs to the listed run and session.");
+    }
+    const step = Object.freeze({ checkpointId: one.checkpointId, fingerprint: preview.fingerprint });
+    originals.set(step, { sessionId: preview.sessionId, runId: preview.runId,
+      files: preview.files.map(({ path, restored }) => ({ path, restored })) });
+    checkpoints.push(step);
     for (const file of preview.files) {
       const held = restored.get(file.path);
       restored.set(file.path, {
@@ -307,7 +365,7 @@ export async function planRewind(input: {
   }
 
   return Object.freeze({
-    target: input.target,
+    target,
     scope,
     atMs: anchor.atMs,
     droppedMessages,
@@ -360,15 +418,15 @@ export async function applyRewind(input: {
      * 改盘**，第一个应用完，后面那几个的指纹必然对不上——那时报「外面
      * 改过了」纯属自己吓自己，而且会停在一个回了一半的工作区上。
      */
-    if (input.force !== true) {
-      for (const one of input.plan.checkpoints) {
-        const now = await workspace.previewRewind(one.checkpointId);
-        if (now.fingerprint !== one.fingerprint) {
-          throw createPrologueError(
-            "CHECKPOINT_STALE",
-            "The files changed since that rewind was previewed; nothing was written. Preview again.",
-          );
-        }
+    for (const one of input.plan.checkpoints) {
+      const now = await workspace.previewRewind(one.checkpointId);
+      const changed = now.fingerprint !== one.fingerprint;
+      const unverified = originals.has(one) ? !sameOriginal(one, now) : changed;
+      if (unverified || (changed && input.force !== true)) {
+        throw createPrologueError(
+          "CHECKPOINT_STALE",
+          "The files changed since that rewind was previewed; nothing was written. Preview again.",
+        );
       }
     }
     for (const one of input.plan.checkpoints) {

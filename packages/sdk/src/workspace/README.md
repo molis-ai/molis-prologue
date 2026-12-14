@@ -16,10 +16,11 @@
 
 - **槽（可换执行逻辑）：** **不另设槽。** 补丁怎么应用、命令怎么跑，缝在 `host` 上。
   - **可用性：** `host` ✅ 已建。**别读成「今天就能换」**——判据和整张表见 [AGENTS.md §3.7.1](../../../../AGENTS.md)。
-- **可配（`config.<模块>`）：** 受控命令名单、脚本上限、`config.workspace.secretPatterns`（写前扫密钥的额外模式，只能加）、`config.workspace.leaseWaitMs`（补丁租约被别的窗口占着时最多等多久，默认 0 = 立刻报 `LEASE_HELD`；等到之后 Host 仍核基础内容，不覆盖）、`config.workspace.commandTimeoutMs`（调用方不给 `timeoutMs` 的命令跑多久，默认 120 秒；模型的 `run-command` 跟调用期限）、`config.workspace.read`（`maxFindPaths` / `maxFindDirs` / `maxSearchFiles` 默认各 5000，`maxSearchMatches` 默认 100，`wholeReadBytes` 不取行窗的整份读交多少字节、默认 64 KiB，超了交前段并标 `truncated`）。不是正数的配置按下层的值，不拒装配。
+- **可配（`config.<模块>`）：** 受控命令名单、脚本上限、`config.workspace.secretPatterns`（写前扫密钥的额外模式，只能加）、`config.workspace.leaseWaitMs`（补丁租约被别的窗口占着时最多等多久，默认 0 = 立刻报 `LEASE_HELD`；等到之后 Host 仍核基础内容，不覆盖）、`config.workspace.commandTimeoutMs`（调用方不给 `timeoutMs` 的命令跑多久，默认不设业务截止。明确给 `Infinity` 按最长可精确存储的整毫秒处理。模型的 `run-command` 跟调用期限）、`config.workspace.read`（`maxFindPaths` / `maxFindDirs` 只管按名找，`maxSearchFiles` / `maxSearchMatches` 只管内容搜索，默认不设数量限制，`maxSearchExcerptChars` 默认在命中附近展示 200 个 UTF-16 码元，Infinity 交整行，`wholeReadBytes` 不取行窗的整份读交多少字节、默认不截，显式配置超了交前段并标 `truncated`）。不是正数的配置按下层的值，不拒装配。
 - **App / 用户可调：** `authorize` / `adopt` 收 `trusted?: boolean`——App 在自己的界面问过人就在授权时直接信任，不给照旧不信任；读者的 `list` / `search` / `find` 收 `includeIgnored`。
-- **宽松处（`W-01` ～ `W-07`，`W-07` 的检索正则放宽撤回）：** 点名读不过忽略规则（只拒硬敏感）；`.prologue` / `.claude` / `.husky` 按档位可写；行窗超 2000 行夹紧；无变化的补丁不报错（`preparePatch` 交回没有改动块的计划，模型的 `write` / `edit` 答「没变」、不送进链）；授权根上的忽略文件坏行只跳过那一行。
-- **不可配（硬边界）：** 授权根外一律失败（`..`、绝对路径、符号链接逃逸由 Host 拦）；硬敏感（真 `.env`、私钥、`.ssh`、`.aws`……）点名、`includeIgnored` 都读不到；`.git`（含 hooks、config、对象库）与 `node_modules` 即使档位可写也只读（`READ_ONLY_METADATA`，与 Host 的 `PROTECTED_SEGMENTS` 同一份）；Host 自己的存储目录落在根里时整块进不去（Host 判，单一写主人）；正则检索拒「带量词的分组外面又套一个量词」（`L5`，判据不变）；单一写主人；写前扫密钥的内置名单（`HARD_SECRET_PATTERNS`）关不掉、减不掉；命令的 `escalate` 与 `grants` 都进指纹（带了的是另一笔，一起给时按出沙箱那一笔算）；隔离副本（`copyOf`）的档位不得宽于原根，回写原根不绕队列与基础核对。写后检查没有开关：会话的包里有一样标了 `afterWriteCheck`（名字由包定，官方编码包的是 `coding.diagnose-after-write`；只能是 `read`，一个包至多一样）、这条会话给了它的执行器才查；执行器只回一条命令，SDK 核过（不许 `grants` / `escalate`、可执行文件是裸名、目录在授权根里）再经命令审查跑。
+- **宽松处（`W-01` ～ `W-07`）：** 点名读不过忽略规则（只拒硬敏感）；`.prologue` / `.claude` / `.husky` 按档位可写；行窗跟随调用方 take，不额外夹紧；无变化的补丁不报错（`preparePatch` 交回没有改动块的计划，模型的 `write` / `edit` 答「没变」、不送进链）；授权根上的忽略文件坏行只跳过那一行。
+- `reader.search({query, regex: true, signal})` 与应用追加的写前扫描共用可中止的执行口。按 Runtime 的 `config.tool.quickTimeoutMs` 控制一次匹配。Node 与 Web Worker 两种实现随环境选择，失败或超时终止本次检查，不把未扫描的补丁当作已通过。用户可选项归应用，普通查询按字面。
+- **不可配（硬边界）：** 授权根外一律失败（`..`、绝对路径、符号链接逃逸由 Host 拦）；硬敏感（真 `.env`、私钥、`.ssh`、`.aws`……）点名、`includeIgnored` 都读不到；`.git`（含 hooks、config、对象库）与 `node_modules` 即使档位可写也只读（`READ_ONLY_METADATA`，与 Host 的 `PROTECTED_SEGMENTS` 同一份）；Host 自己的存储目录落在根里时整块进不去（Host 判，单一写主人）；用户模式只能在独立线程匹配；单一写主人；写前扫密钥的内置名单（`HARD_SECRET_PATTERNS`）关不掉、减不掉；命令的 `escalate` 与 `grants` 都进指纹（带了的是另一笔，一起给时按出沙箱那一笔算）；隔离副本（`copyOf`）的档位不得宽于原根，回写原根不绕队列与基础核对。写后检查由 [Agent](../agent/README.md) 的 `resolveCheck` 按 Run 选择。只有落盘后才解析，检查与保存分开授权，执行和取消走同一条命令链。外层脚本或技能截止时，解析停止、迟到回答丢弃、在途检查按命令编号停止。
 
 判据见 [AGENTS.md §3.7](../../../../AGENTS.md)。**换一个场景这个数会不会变？会变就该配。**
 
@@ -60,3 +61,55 @@ Current authorization and durable directory identity have separate lifetimes. Th
 ## 命令回执消费
 
 命令持久消费文档 workspace-command-receipt v1 保存授权根、executable、argv 和原 WorkspaceCommandReceipt。执行事实仍由 Host 返回；消费方不能从模型文字还原退出码。
+
+补丁、路径和检查点回退使用同一前台取消信号，等审批或 Host 许可时被叫停的操作不得进入文件写入口。
+
+`apply_patch` 与 `edit` 共用精确定位和提案。先核对全部基础、边界与敏感行，按文件过门，已确认的写入单独保留，未知效果不重做。`applyPatch` 支持更严格的单次取消信号，不影响其他写入。
+
+独立预检使用 `preparePatch({ path, edits })` 对同次 Host 读取的原文定位，不给随后的整份写入授予已读版本。`nextText` 仍执行原有已读检查。目录在工具调用开始时取得，授权与落盘始终用同一条根相对路径。写入已确认、租约释放未确认时在回执标 `leaseReleaseFailed`，本批停止，禁止重复提交。
+
+`runCommand` 的可选进度回调观察已授权、已派出、Host 确认运行、结束。状态观察不授予权限、不中断派出，尾行不替代退出码，停用后的结果不重放。
+
+目录摄入可以显式用 `list({ fromRoot: true })` 跟随已经列到的根内路径，与 `read` 使用同一语义。只改变相对路径的起点，忽略规则、敏感过滤和 Host 检查不变。
+
+工作区向上游合并前台输出样本，适用于自带 Host。生命周期不合并，最新累计数在有效结束前刷出，取消或撤权后直接丢弃排队样本。
+
+W-04 回退默认要求正文。App 选用摘要审查后，Host 对已保留的原件及当前文件返回摘要和长度，确认前复核两端。缺失和零字节分别表示，缺少可验证原件时不能承诺恢复。见[工作区合同](../../../../docs/product/requirements/modules/workspace/checkpoint.md)。
+
+补丁、移动、删除和回退共用排列路径、等待和释放的规则。审批在租约之前，写入前 Host 仍要检查基线。释放失败不覆盖写入回执。
+
+内部变更器仅在 Host 给出真实文件或命令回执后，按需通知运行编排有关标识。任务归属和索引归编排模块。通用变更器不开放索引写口，不改变原执行、撤销或审批规则。
+
+### 免审批修改的审阅材料
+
+只接受同一写入器在本次执行中完成核验的原计划。补丁准备先扫新增行，访问 `plan.preview` 才计算显示差异，不生成持久资源。策略要求等人时保存完整审查快照，原请求再次到达复用原件。App 如果明确要保留直接放行的补丁和命令审阅，设置 `config.workspace.retainAllowedReviews: true`。默认不保留，拒绝不发布。文件回执、检查点和命令回执不依赖这些快照。交互、后台及是否随 Run 结束是批准内容，不能借同参数前台命令的授权。
+
+工作区授权的读取观察仅归该授予。接续换根时从原观察账判断是否已有读取依据，不能把其他运行的已读结果借给新尝试。原授权中的普通读取和写前观察合同保持不变。
+
+命令准备和写后检查的命令名形状共用 workspace 的静态判定。一般命令可按合同运行工作区相对脚本，写后检查只接收裸名。命令行不能代替分离的程序名和参数。
+
+写后检查由同一工作区把本次写入回执绑定到前台命令计划。身份只在当前实例和当前 Run 可用。`operationKey` 只作关联，不代表审批。实际命令仍受[效果策略](../effect-policy/README.md)和 Host 复核。
+
+观察记录只归工作区。直接整读成功或读工具成功交付可访问全文才登记，`observedOn` 仅可查询。项目说明、发现与跨根读取不给写权限。运行中的 reader 使用本次解析后的配置。
+
+Mutator 将首次停止原因与准备的命令计划绑定。只要原计划仍可被交回就不能按数量遗忘取消，回收无引用的计划不改变任何仍可见的状态。Host 最终停止进程。
+
+前台取消按仍在途的调用登记，同一计划的重复请求退出不能解除原调用的取消绑定。共享停止原因的交互句柄和原计划独立释放。
+
+后台停止和交互关闭在 Host 确认后解除收场登记。Host 未完成时仍可经 reapBackground 再收，期间已请求关闭的交互进程不接受输入。
+
+后台及交互进程自 Host 发出句柄到 App 收到期间，清场仍归 Mutator。派出收尾失败也要停止进程，错误按原 Effect 事实报告，不能自动再派一次。
+
+Host 启动回执未知时，同一调用的 commandId 是清场依据。清场不消除 Effect 的未知状态。明确拒绝及未派出的重试不会取消原进程。
+
+`read-image` 按当前摄入配置和可选的 `config.tool.maxImageBytes` 读取一张已授权图片，Host 识别实际类型，资源池核容量。不因超过旧的四百万字节而拒绝。需要旧额度的应用可明确设置 `config: { tool: { maxImageBytes: 4_000_000 } }`。
+
+字面和正则检索按同一套目录与权限规则，先判可见再计入预算。未读完或确有多余命中时报告 `truncated`。通过 `reader.read({ path: hit.path, fromRoot: true, lines: { from: "head", skip: hit.line - 1, take: 1 } })` 回读整行。应用可传 `signal` 取消，关闭 Runtime 也会停止检索。
+
+公开 `unifiedDiff`、`preparePatch` 与持久化审阅同源，保留所有增删行及所有块。`UnifiedDiff.omittedHunks` 已退役，应用可按完整 `hunks` 选择展示范围。相同首尾只保留标准三行上下文，差异区域匹配表沿用原工作量阈值，超过时改用线性比较，内容不截断。
+
+申请工作区外的命令只在 Host 明确提供能力时接受准备，沿用原命令审批和原有回执，详见[执行合同](../../../../docs/product/requirements/modules/workspace/command.md)。
+
+工作区观察归当前 Runtime。关闭订阅或执行 shutdown 时同步停止向 App 交付，等待挂起的订阅释放。只对仍在授权根内的相对路径按场景过滤。重开后需重新订阅。
+
+Session 文件回退先逐项预检文字审查材料和应用的单份发布预算，再动盘。force 可忽略当前内容变化，不能换掉每条原件的来源、路径或恢复摘要。预检不预占全局资源，不保证运行中外部故障或撤权后整批原子完成。

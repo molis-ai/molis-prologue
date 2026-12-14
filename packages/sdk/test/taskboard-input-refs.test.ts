@@ -10,7 +10,7 @@ const many = (count: number, from = 1): InputRef[] => Array.from({ length: count
 
 function store() {
   let n = 0;
-  return createRunBoard(() => `b${String(++n)}`);
+  return createRunBoard(() => `b${String(++n)}`, undefined, { maxInputRefs: 8 });
 }
 
 const NODE = { dependsOn: [], onFailure: "block-for-human" as const };
@@ -45,7 +45,7 @@ describe("输入引用挂在任务图的节点与进展上，只指向、不复�
       { input: "steer-1" },
       { session: "", input: "steer-1" },
       { session: "s-1", input: 7 },
-      { session: "s".repeat(201), input: "steer-1" },
+      { session: "s", input: "" },
       null,
     ];
     for (const one of bad) {
@@ -61,8 +61,8 @@ describe("输入引用挂在任务图的节点与进展上，只指向、不复�
     expect(boards.get(held.ref).nodes.map((one) => one.id)).toEqual(["a"]);
   });
 
-  it("上限是 8 条：刚好 8 条收下；9 条整次拒绝，不截断、不挑前几条", async () => {
-    expect(MAX_BOARD_INPUT_REFS).toBe(8);
+  it("应用配置上限为 8 条：刚好 8 条收下；9 条整次拒绝，不截断、不挑前几条", async () => {
+    expect(MAX_BOARD_INPUT_REFS).toBe(Infinity);
     const boards = store();
     const eight = await boardOf(boards, { nodes: [{ id: "a", title: "a", ...NODE, origins: many(8) }] });
     expect(eight.nodes[0]?.origins).toHaveLength(8);

@@ -1,8 +1,14 @@
 //! 真实两个进程争同一份租约。子进程走生产 `LeaseStore`，不是另一套实现。
 
-use std::fs::{self, OpenOptions};
+use std::cell::Cell;
+use std::fs;
+#[cfg(unix)]
+use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+#[cfg(unix)]
+use std::process::Child;
+use std::process::{Command, Stdio};
+use std::sync::mpsc::sync_channel;
 use std::thread;
 use std::time::Duration;
 
@@ -83,10 +89,17 @@ fn run_worker(op: &str) -> Result<(), i32> {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(5_000.0);
-            if let Ok(ready) = std::env::var(READY) {
-                let _ = fs::write(ready, b"ready");
-            }
-            match store.wait(&resource, ttl, timeout, &|| false) {
+            let ready = std::env::var(READY).ok();
+            let checks = Cell::new(0);
+            match store.wait(&resource, ttl, timeout, &|| {
+                checks.set(checks.get() + 1);
+                if checks.get() == 2
+                    && let Some(path) = &ready
+                {
+                    fs::write(path, b"waiting").expect("ready");
+                }
+                false
+            }) {
                 Ok(lease) => write_ok(&out, serde_json::to_value(lease).unwrap()),
                 Err(err) => Err(write_fail(&out, err.code(), err.to_string())),
             }
@@ -384,8 +397,10 @@ fn opaque_names_stay_distinct_across_unicode_and_case() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 struct Reap(Option<Child>);
 
+#[cfg(unix)]
 impl Drop for Reap {
     fn drop(&mut self) {
         if let Some(mut child) = self.0.take() {
@@ -405,6 +420,7 @@ fn wait_exists(path: &Path) -> bool {
     false
 }
 
+#[cfg(unix)]
 fn existing_guard(dir: &Path) -> PathBuf {
     let mut guards: Vec<PathBuf> = fs::read_dir(dir)
         .expect("list")
@@ -531,18 +547,24 @@ fn waiter_gets_the_lease_only_after_release() {
     let holder = LeaseStore::open(dir.clone()).expect("holder");
     let held = holder.acquire("patch:/q.ts", 60_000.0).expect("held");
     let waiter_dir = dir.clone();
-    let started = std::time::Instant::now();
+    let (waiting, ready) = sync_channel(0);
     let waiter = thread::spawn(move || {
         let store = LeaseStore::open(waiter_dir).expect("waiter");
-        store.wait("patch:/q.ts", 60_000.0, 5_000.0, &|| false)
+        let checks = Cell::new(0);
+        store.wait("patch:/q.ts", 60_000.0, 5_000.0, &|| {
+            checks.set(checks.get() + 1);
+            // 第二次复核证明第一次确实没拿到。
+            if checks.get() == 2 {
+                waiting.send(()).expect("waiting");
+            }
+            false
+        })
     });
-    thread::sleep(Duration::from_millis(200));
+    ready.recv_timeout(Duration::from_secs(5)).expect("blocked");
     holder.release(&held.id).expect("release");
     let got = waiter.join().expect("join").expect("waited lease");
     assert_eq!(got.resource, "patch:/q.ts");
     assert_ne!(got.id, held.id);
-    // 放开之前拿不到：等待的时间至少覆盖了持有的那 200ms。
-    assert!(started.elapsed() >= Duration::from_millis(200));
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -569,17 +591,29 @@ fn acquire_does_not_jump_a_queued_waiter() {
     let holder = LeaseStore::open(dir.clone()).expect("holder");
     let held = holder.acquire("patch:/b.ts", 60_000.0).expect("held");
     let waiter_dir = dir.clone();
+    let (queued, ready) = sync_channel(0);
+    let (resume, proceed) = sync_channel(0);
     let waiter = thread::spawn(move || {
         let store = LeaseStore::open(waiter_dir).expect("waiter");
-        store.wait("patch:/b.ts", 60_000.0, 5_000.0, &|| false)
+        let first = Cell::new(true);
+        store.wait("patch:/b.ts", 60_000.0, 5_000.0, &|| {
+            // 已落票，锁也已放开。把第一次复核留到后来者申请之后。
+            if first.replace(false) {
+                queued.send(()).expect("queued");
+                proceed
+                    .recv_timeout(Duration::from_secs(5))
+                    .expect("resume");
+            }
+            false
+        })
     });
-    thread::sleep(Duration::from_millis(120));
+    ready.recv_timeout(Duration::from_secs(5)).expect("ticket");
     holder.release(&held.id).expect("release");
     // 刚放开、队首还没复核到——后来者直接申请也拿不到，说的是「有人在等」。
     let barger = LeaseStore::open(dir.clone()).expect("barger");
-    let err = barger
-        .acquire("patch:/b.ts", 60_000.0)
-        .expect_err("queued ahead");
+    let attempt = barger.acquire("patch:/b.ts", 60_000.0);
+    resume.send(()).expect("resume");
+    let err = attempt.expect_err("queued ahead");
     assert_eq!(err.code(), "LEASE_HELD");
     assert!(err.to_string().contains("queued ahead"), "{err}");
     let got = waiter.join().expect("join").expect("waiter wins");
@@ -592,17 +626,17 @@ fn cancel_withdraws_the_ticket() {
     let dir = temp_dir("queue-cancel");
     let holder = LeaseStore::open(dir.clone()).expect("holder");
     let held = holder.acquire("patch:/c.ts", 60_000.0).expect("held");
-    let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let check = std::sync::Arc::clone(&flag);
+    let (cancel, cancelled) = sync_channel(0);
     let waiter_dir = dir.clone();
     let waiter = thread::spawn(move || {
         let store = LeaseStore::open(waiter_dir).expect("waiter");
         store.wait("patch:/c.ts", 60_000.0, 5_000.0, &|| {
-            check.load(std::sync::atomic::Ordering::SeqCst)
+            cancelled
+                .recv_timeout(Duration::from_secs(5))
+                .expect("cancel")
         })
     });
-    thread::sleep(Duration::from_millis(120));
-    flag.store(true, std::sync::atomic::Ordering::SeqCst);
+    cancel.send(true).expect("waiting");
     let err = waiter.join().expect("join").expect_err("cancelled");
     assert_eq!(err.code(), "CANCELLED");
     holder.release(&held.id).expect("release");
@@ -628,7 +662,6 @@ fn another_process_waits_its_turn() {
         .env(READY, &ready);
     let child = child.spawn().expect("child");
     assert!(wait_exists(&ready), "child never started waiting");
-    thread::sleep(Duration::from_millis(250));
     assert!(
         !out.exists(),
         "the child must not get the lease while it is held"

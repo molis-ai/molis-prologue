@@ -51,6 +51,19 @@ export const prune = (held: Held, watched: ReadonlySet<string> = new Set()): rea
   }
   return [...drop];
 };
+export function snapshotNode(node: TaskNode): TaskNode {
+  // Share unchanged cells. Clone just the changed cell before freezing it, so
+  // a caller still owns their nested proposal and cannot mutate board state.
+  const copy = structuredClone(node);
+  const seal = (value: unknown): void => {
+    if (!value || typeof value !== "object" || Object.isFrozen(value)) return;
+    Object.freeze(value);
+    for (const child of Object.values(value)) seal(child);
+  };
+  seal(copy);
+  return copy;
+}
+
 /**
  * 这次改动动了哪几格，返回它们。和草稿的来处比、按对象身份：改一格就换掉那一格的对象，所以没有哪一处要另外标脏。
  * 一格算动了：步骤本身换了、绑在它上面的 Run 增减了、它的续跑记录变了。步骤换了的记下这一版（`changedAt`）。
@@ -64,7 +77,7 @@ export const stamp = (held: Held): ReadonlySet<string> => {
   for (const id of held.order) {
     const node = held.nodes.get(id) as TaskNode;
     const changed = before?.nodes.get(id) !== node;
-    if (changed && node.changedAt !== held.version) held.nodes.set(id, { ...node, changedAt: held.version });
+    if (changed) held.nodes.set(id, snapshotNode({ ...node, changedAt: held.version }));
     if (changed || before?.resumed.get(id) !== held.resumed.get(id)) touched.add(id);
   }
   // A step pruned in this change has no row to write, only one to delete.
@@ -73,7 +86,7 @@ export const stamp = (held: Held): ReadonlySet<string> => {
 };
 export const view = (held: Held): TaskBoard => {
   const nodes = held.order.map((id) => held.nodes.get(id) as TaskNode);
-  return { ref: held.ref, key: held.key, version: held.version, nodes };
+  return Object.freeze({ ref: held.ref, key: held.key, version: held.version, nodes: Object.freeze(nodes) });
 };
 export const staleness = (held: Held, expectedVersion: number | undefined, touched: readonly string[] | undefined): void => {
   if (expectedVersion === undefined || held.version === expectedVersion) return;
@@ -113,8 +126,17 @@ export const assertRemovable = (held: Held, watched: ReadonlySet<string> = new S
           : undefined;
   if (why !== undefined) throw createPrologueError("TASKBOARD_CONFLICT", `That board cannot be removed: ${why}. Nothing changed.`);
 };
+/** Keep the dispatcher's original authority when the Run moves to another step.
+ * Only in-process writes carry this check. It runs inside the board's write lane. */
+class DelegatedScope implements BoardScope {
+  constructor(readonly node: string, readonly generation: number, readonly assertCurrent: () => void) {}
+}
+export function scopeForRun(scope: BoardScope, assertCurrent?: () => void): BoardScope {
+  return assertCurrent === undefined ? scope : new DelegatedScope(scope.node, scope.generation, assertCurrent);
+}
 export const checkScope = (held: Held, at: BoardScope | undefined): void => {
   if (at === undefined) return;
+  if (at instanceof DelegatedScope) at.assertCurrent();
   const node = held.nodes.get(at.node);
   if (node === undefined || node.generation !== at.generation) {
     throw createPrologueError(
@@ -126,11 +148,11 @@ export const checkScope = (held: Held, at: BoardScope | undefined): void => {
 export const indexRun = (held: Held, run: ExactRef<"run">, nodeId: string, attempt: NodeAttempt): void => {
   held.runs.set(run.id, { run: run.id, node: nodeId, attempt: attempt.id, generation: attempt.generation });
 };
-export const continuationAt = (held: Held, nodeId: string, revision: number, state: ContinuationState): TaskNode => {
+export const continuationAt = (held: Held, nodeId: string, continuationId: string, revision: number, state: ContinuationState): TaskNode => {
   const node = held.nodes.get(nodeId);
   if (node === undefined) throw createPrologueError("TASKBOARD_NOT_FOUND", `That board has no node "${nodeId}".`);
   const continuation = node.continuation;
-  if (continuation === undefined || continuation.state !== state || continuation.revision !== revision) {
+  if (continuation === undefined || continuation.ref.id !== continuationId || continuation.state !== state || continuation.revision !== revision) {
     throw createPrologueError("TASKBOARD_CONTINUATION_CONFLICT",
       continuation === undefined ? `"${nodeId}" has no continuation.`
         : `"${nodeId}"'s continuation is ${continuation.state} at revision ${String(continuation.revision)}, not ${state} at ${String(revision)}; nothing changed.`);

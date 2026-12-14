@@ -1,25 +1,17 @@
 export {
-  createPackRegistry,
-  resolvePackConfig,
   validatePack,
-  type InstalledPack,
-  type PackDeps,
   type PackMemory,
   type PackNeeds,
-  type PackRegistry,
-  type PackState,
-  type PackTool,
   type PlanningProfile,
   type RosterSlot,
   type ScenarioPack,
-  type PackParameterBranches,
   type PackResolution,
   type PackResolver,
   type PackRoster,
 } from "../core/index.js";
 export {
-  CODING_EXECUTORS,
+  CODING_TOOLS,
   OFFICIAL_CODING_PACK,
   OFFICIAL_RESEARCH_PACK,
-  RESEARCH_EXECUTORS,
+  RESEARCH_TOOLS,
 } from "../plugin/official.js";

@@ -188,13 +188,7 @@ describe("真跑一轮：归属真的填上了", () => {
       secret: { plaintext: new TextEncoder().encode("sk-x") },
     });
     const grant = await runtime.workspace.authorize({ path: "/project" });
-    /*
-     * **用一个会过门的工具，不用 `list`。**
-     *
-     * `safe-read` 那一档在 `invoke.ts` 里**早退**——不过副作用链，也就
-     * 不到钩子那一步。所以拿只读工具测这一条，测的是「钩子没响」，
-     * 而不是「归属没填」。`list` / `read` / `update-todo` 都在那一档里。
-     */
+    // A root write exercises both hook attribution and the owner approval chain.
     turns.push(call("t1", "write", { path: "note.md", text: "hello" }), say("done"));
     const session = await runtime.sessions.create();
     const { run } = await runtime.startAgentRun({

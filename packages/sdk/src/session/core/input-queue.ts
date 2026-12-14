@@ -1,5 +1,5 @@
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
-import { decodeMetadata, isPlainRecord, type StorageCommitInput } from "../../host/core/index.js";
+import { decodeMetadata, isPlainRecord, listAllOfKind, type StorageCommitInput, type StorageRecord } from "../../host/core/index.js";
 import { inputFingerprint, snapshotInput, snapshotInputOriginal, validInputOriginal, DEFAULT_INPUT_ORIGINAL_CHARS, type InputOriginal, type ModelEvent, type SteerSource } from "../../model/core/index.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
 import { projectInputReceipts } from "./input-receipts.js";
@@ -119,7 +119,7 @@ export interface InputQueueLimits {
   readonly maxOriginalChars?: number;
 }
 
-export const DEFAULT_INPUT_QUEUE_LIMITS: InputQueueLimits = Object.freeze({ maxQueued: 100, maxRecords: 1000, maxOriginalChars: DEFAULT_INPUT_ORIGINAL_CHARS });
+export const DEFAULT_INPUT_QUEUE_LIMITS: InputQueueLimits = Object.freeze({ maxQueued: Number.MAX_SAFE_INTEGER, maxRecords: Number.MAX_SAFE_INTEGER, maxOriginalChars: DEFAULT_INPUT_ORIGINAL_CHARS });
 
 type EndedBy = NonNullable<QueuedInput["from"]>["endedBy"];
 
@@ -158,13 +158,16 @@ export type InputRecord =
 
 type Queued = Extract<InputRecord, { state: "queued" }>;
 
+interface InputPosition { readonly order: number; readonly version: number }
+
 /** 一条会话的输入记录，连同读到它时的版本（还没有记录就是 `undefined`）。 */
 export interface InputBook {
   readonly carry: QueuedInputCarry;
   readonly records: readonly InputRecord[];
   readonly version: number | undefined;
-  /** 读不懂的那几行，原样留着：不参与排队与去重，写回时照抄，不因为别的一行坏了丢掉。 */
-  readonly unreadable?: readonly unknown[];
+  readonly incomplete?: boolean;
+  readonly sequence?: number;
+  readonly rows?: ReadonlyMap<string, InputPosition>;
 }
 
 export const EMPTY_INPUT_BOOK: InputBook = Object.freeze({ carry: "ask", records: Object.freeze([]), version: undefined });
@@ -206,57 +209,100 @@ function isRecord(value: unknown): value is InputRecord {
   }
 }
 
-const isInputsMetadata = (value: unknown): value is { readonly sessionId: string; readonly carry: QueuedInputCarry } =>
-  isPlainRecord(value) && typeof value.sessionId === "string" && (value.carry === "ask" || value.carry === "auto");
+const isInputsMetadata = (value: unknown): value is { sessionId: string; carry: QueuedInputCarry; sequence: number } =>
+  isPlainRecord(value) && typeof value.sessionId === "string" && (value.carry === "ask" || value.carry === "auto")
+  && Number.isSafeInteger(value.sequence) && (value.sequence as number) >= 0;
 
-/**
- * 读一条会话的输入记录。没有就是空的那一份。整份读不出来是**损坏**，明确失败；单独坏了的几行隔离开，
- * 其余照常排队、去重、带走。
- */
-export async function readInputBook(store: ScopedStorage, sessionId: string): Promise<InputBook> {
-  const record = await store.get({ kind: INPUTS_KIND, id: sessionId });
-  if (record === undefined || record.tombstoned) {
-    return { ...EMPTY_INPUT_BOOK, version: record?.version };
-  }
-  const meta = decodeMetadata(record, isInputsMetadata, "session input");
-  const bytes = await store.readSecure({ kind: INPUTS_KIND, id: sessionId });
-  let parsed: unknown;
+export const inputRowsKind = (sessionId: string) => "inputs." + sessionId;
+
+function decodeInput(id: string, bytes: Uint8Array): InputRecord | undefined {
   try {
-    parsed = JSON.parse(new TextDecoder().decode(bytes));
-  } finally {
-    bytes.fill(0);
-  }
-  const rows = isPlainRecord(parsed) ? parsed.inputRecords : undefined;
-  if (!Array.isArray(rows)) {
-    throw createPrologueError(
-      "STORAGE_RECONCILE_REQUIRED",
-      "A stored session input record is damaged and cannot be read as one; it needs to be reconciled by hand.",
-    );
-  }
+    const value: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    if (isRecord(value) && value.id === id) return value;
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  } finally { bytes.fill(0); }
+}
+
+export async function locateStoredInput(store: ScopedStorage, sessionId: string, inputId: string) {
+  if (!isSegment(inputId) || inputId.includes("~")) return undefined;
+  const key = { kind: inputRowsKind(sessionId), id: inputId };
+  const row = await store.get(key);
+  if (!row || row.tombstoned || !row.hasSecureBody) return undefined;
+  return locationOf(decodeInput(inputId, await store.readSecure(key)), inputId);
+}
+
+/** Header CAS covers the full batch, including reordering and removals. */
+export async function readInputBook(store: ScopedStorage, sessionId: string, previous?: InputBook): Promise<InputBook> {
+  const header = { kind: INPUTS_KIND, id: sessionId };
+  const record = await store.get(header);
+  if (!record || record.tombstoned) return { ...EMPTY_INPUT_BOOK, version: record?.version };
+  if (previous?.version === record.version) return previous;
+  const meta = decodeMetadata(record, isInputsMetadata, "session input");
+  if (meta.sessionId !== sessionId) throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The input queue belongs to another Session.");
+  const kind = inputRowsKind(sessionId), rows = new Map<string, InputPosition>();
   const records: InputRecord[] = [];
-  const unreadable: unknown[] = [];
-  for (const row of rows as unknown[]) {
-    if (isRecord(row)) records.push(row);
-    else unreadable.push(row);
-  }
-  return { carry: meta.carry, records, version: record.version, ...(unreadable.length === 0 ? {} : { unreadable }) };
-}
-
-/** 整份写回，按读到时（`read`）的版本 CAS；读不懂的行照抄回去。明文只有身份、设置和条数。 */
-export function inputBookCommit(
-  sessionId: string,
-  read: Pick<InputBook, "version" | "unreadable">,
-  next: { readonly carry: QueuedInputCarry; readonly records: readonly InputRecord[] },
-): StorageCommitInput {
-  return {
-    kind: INPUTS_KIND,
-    id: sessionId,
-    expectedVersion: read.version ?? 0,
-    metadata: { sessionId, carry: next.carry, queued: next.records.filter((one) => one.state === "queued").length },
-    secureBody: new TextEncoder().encode(JSON.stringify({ formatVersion: 2, inputRecords: [...next.records, ...(read.unreadable ?? [])] })),
+  let incomplete = false;
+  const active = (row: StorageRecord) => {
+    if (row.tombstoned) return false;
+    if (!row.hasSecureBody) incomplete = true;
+    return row.hasSecureBody;
   };
+  const add = (row: StorageRecord, bytes: Uint8Array) => {
+    const value = decodeInput(row.id, bytes), order = row.metadata.order;
+    if (!value || typeof order !== "number" || !Number.isSafeInteger(order) || order <= 0 || order > meta.sequence) { incomplete = true; return; }
+    records.push(value);
+    rows.set(row.id, { order, version: row.version });
+  };
+  const observed = store.observations?.(kind);
+  if (observed) {
+    let cursor: string | undefined;
+    do {
+      const page = await observed.page({ limit: 200, ...(cursor === undefined ? {} : { cursor }) });
+      if (page.damaged?.length || page.observation.damaged?.length) incomplete = true;
+      for (const row of page.observation.records) {
+        if (row && active(row)) add(row, page.observation.readSecure(row.id));
+      }
+      if (page.cursor !== undefined && page.cursor === cursor) throw createPrologueError("HOST_RESPONSE_INVALID", "Session input paging did not advance.");
+      cursor = page.cursor;
+    } while (cursor !== undefined);
+  } else {
+    for (const row of await listAllOfKind(store, kind, () => { incomplete = true; })) {
+      if (active(row)) add(row, await store.readSecure({ kind, id: row.id }));
+    }
+  }
+  if ((await store.get(header))?.version !== record.version) {
+    throw createPrologueError("STORAGE_CONFLICT", "The input queue changed during this read.");
+  }
+  records.sort((a, b) => rows.get(a.id)!.order - rows.get(b.id)!.order);
+  return { carry: meta.carry, records, rows, incomplete, sequence: meta.sequence, version: record.version };
 }
 
+/** Every new or moved row goes to the end. A receipt refresh keeps the existing position. */
+export function inputBookCommit(sessionId: string, read: InputBook,
+  next: Pick<InputBook, "carry" | "records">) {
+  const before = new Map(read.records.map(row => [row.id, row]));
+  const kind = inputRowsKind(sessionId), rows = new Map<string, InputPosition>();
+  let sequence = read.sequence ?? 0, queued = 0;
+  const writes: StorageCommitInput[] = [];
+  for (const item of next.records) {
+    if (item.state === "queued") queued++;
+    const prior = before.get(item.id), position = read.rows?.get(item.id);
+    before.delete(item.id);
+    if (position && item === prior) { rows.set(item.id, position); continue; }
+    const order = position && item.state === prior?.state ? position.order : ++sequence;
+    const expectedVersion = position?.version ?? 0;
+    rows.set(item.id, { order, version: expectedVersion + 1 });
+    writes.push({ kind, id: item.id, expectedVersion, metadata: { order }, secureBody: new TextEncoder().encode(JSON.stringify(item)) });
+  }
+  for (const id of before.keys()) {
+    const expectedVersion = read.rows!.get(id)!.version;
+    writes.push({ kind, id, expectedVersion, batchAction: "discard", metadata: {} });
+  }
+  const expectedVersion = read.version ?? 0;
+  writes.push({ kind: INPUTS_KIND, id: sessionId, expectedVersion, metadata: { sessionId, carry: next.carry, queued, sequence } });
+  return { writes, book: { ...next, rows, sequence, version: expectedVersion + 1 } };
+}
 /** 校验并复制交来的一句。在第一次 `await` 之前调：调用方事后改自己的对象，改不了这一条。 */
 export function assertQueueInput(input: QueuedInputRequest, maxOriginalChars = DEFAULT_INPUT_ORIGINAL_CHARS): QueuedInputRequest & { readonly source: SteerSource } {
   return snapshotInput(input, "SESSION_INPUT_INVALID", maxOriginalChars);
@@ -475,20 +521,23 @@ export function settleRunInputs(
  * 停放在一道题上的那一跑，回答交进会话排队：人说的，带着那一跑的身份（`from`），像一跑留下没读到的那几条一样不占
  * App 直排的名额。以题号为键：同一道题交几次都只有这一条（补做、重复交都靠它），已经离开队列的也不再进来。
  */
+export const answerInputId = (pendingId: string): string => `answer.${pendingId}`;
+
 export function queueParkedAnswer(
   records: readonly InputRecord[],
   answer: { readonly inputId: string; readonly pendingId: string; readonly runId: string; readonly text: string; readonly atMs: number },
   limits: InputQueueLimits,
 ): readonly InputRecord[] | undefined {
-  const key = `answer.${answer.pendingId}`;
-  if (firstByKey(records).has(key)) return undefined;
+  const key = answerInputId(answer.pendingId);
+  if (records.some(record => record.id === answer.inputId)) return undefined;
+  // A caller-supplied key is not the identity of an SDK-issued answer.
+  const keyed = !firstByKey(records).has(key);
   const record: Queued = {
     id: answer.inputId,
     state: "queued",
     text: answer.text,
     source: "person",
-    key,
-    fingerprint: inputFingerprint(answer.text, "person", undefined),
+    ...(keyed && { key, fingerprint: inputFingerprint(answer.text, "person", undefined) }),
     atMs: answer.atMs,
     acceptedAtMs: answer.atMs,
     from: { run: answer.runId, applied: false, endedBy: { state: "failed", code: "RUN_INTERRUPTED" } },
@@ -536,7 +585,10 @@ function queuedView(record: Queued): QueuedInput {
 
 /** A missing/trimmed record stays unknown; Run receipts remain the owner of delivered input content and status. */
 export function locateInput(book: InputBook, inputId: string): SessionInputLocation | undefined {
-  const record = book.records.find(one => one.id === inputId);
+  return locationOf(book.records.find(one => one.id === inputId), inputId);
+}
+
+function locationOf(record: InputRecord | undefined, inputId: string): SessionInputLocation | undefined {
   if (record === undefined) return undefined;
   if (record.state === "queued") return Object.freeze({ state: "queued", input: queuedView(record) });
   if (record.state === "withdrawn") return Object.freeze({ state: "withdrawn", inputId });
@@ -559,4 +611,15 @@ export function inputQueueView(book: InputBook): InputQueueView {
     }
   }
   return Object.freeze({ carry: book.carry, queued: Object.freeze(queued), settled: Object.freeze(settled) });
+}
+
+/** A queued answer is the sole state that can start a Run. The original input remains its identity. */
+export function answerDisposition(inputId: string, place: SessionInputLocation | undefined, needsRecovery: boolean):
+  { readonly status: "withdrawn" | "recovery-required"; readonly inputId: string } |
+  { readonly status: "already-answered"; readonly carriedBy?: ExactRef<"run"> } | undefined {
+  if (place?.state === "withdrawn") return { status: "withdrawn", inputId };
+  if (place?.state === "run") return { status: "already-answered", carriedBy: place.run };
+  if (!place) return needsRecovery ? { status: "recovery-required", inputId } : { status: "already-answered" };
+  // Its id is fixed by the original pending. from.run describes the latest (possibly cancelled) carrier.
+  return undefined;
 }

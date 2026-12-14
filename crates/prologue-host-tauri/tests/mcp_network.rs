@@ -23,6 +23,8 @@ fn harness() -> (tauri::App<tauri::test::MockRuntime>, ChannelLog) {
         "handshake",
         "network_allow",
         "model_network_prepare",
+        "intake_hold",
+        "intake_destroy",
         "model_network_execute",
         "model_network_cancel",
         "model_network_inspect",
@@ -119,6 +121,7 @@ fn ready(window: &tauri::WebviewWindow<tauri::test::MockRuntime>) {
 struct SeenRequest {
     method: String,
     path: String,
+    body: Vec<u8>,
     authorization: Option<String>,
 }
 
@@ -168,6 +171,7 @@ fn read_request(stream: &mut TcpStream) -> Option<(SeenRequest, Vec<u8>)> {
                 SeenRequest {
                     method,
                     path,
+                    body: Vec::new(),
                     authorization: headers.get("authorization").cloned(),
                 },
                 body,
@@ -202,7 +206,8 @@ fn start_loopback(
             match listener.accept() {
                 Ok((mut stream, _)) => {
                     stream.set_nonblocking(false).ok();
-                    if let Some((request, _body)) = read_request(&mut stream) {
+                    if let Some((mut request, body)) = read_request(&mut stream) {
+                        request.body = body;
                         seen_thread.lock().expect("seen").push(request.clone());
                         handler(&request, &mut stream);
                     }
@@ -815,6 +820,43 @@ fn hook_channel_passes_the_same_address_gate() {
     assert_eq!(inspect(&window, id)["dispatched"], false);
     stop.store(true, Ordering::SeqCst);
     assert!(seen.lock().unwrap().is_empty());
+}
+
+#[test]
+fn native_intake_splices_at_dispatch_and_checks_retirement() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use tauri::Manager;
+    let (port, seen, stop) = start_loopback(|_, stream| {
+        write_http(stream, 200, &[("Content-Type", "text/plain")], b"ok")
+    });
+    let (app, _events) = harness();
+    let window = window(&app);
+    ready(&window);
+    allow(&window, json!({"model":true,"loopback":true}));
+    let picture = STANDARD.encode([&b"\x89PNG\r\n\x1a\n"[..], &[45u8; 131072]].concat());
+    invoke(
+        &window,
+        "intake_hold",
+        json!({"stageId":"frame","body":picture}),
+    )
+    .unwrap();
+    let prepare = |text: &str| {
+        prepare_keyless_model(&window,&format!("http://127.0.0.1:{port}/model"),
+        json!({"body":STANDARD.encode(text),"attachments":[{"stageId":"frame","placeholder":"__pic__"}]})).unwrap()
+    };
+    let send = |handle: &serde_json::Value| {
+        execute_network(&window, handle["id"].as_str().unwrap(), false)
+    };
+    assert!(send(&prepare("__pic__ __pic__")).is_err());
+    assert_eq!(send(&prepare("frame=__pic__!")).unwrap(), "completed");
+    let late = prepare("__pic__");
+    invoke(&window, "intake_destroy", json!({"stageIds":["frame"]})).unwrap();
+    assert!(send(&late).is_err());
+    stop.store(true, Ordering::SeqCst);
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert!(seen[0].body == format!("frame={picture}!").as_bytes());
+    let _ = std::fs::remove_dir_all(app.path().app_data_dir().unwrap());
 }
 
 #[test]

@@ -1,6 +1,6 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
 import {
-  createRuntime,
   isTerminalEventType,
   type ModelEvent,
   type PrologueHost,
@@ -80,7 +80,7 @@ async function boot(input: {
     readonly registration: { readonly name: string };
   }) => Promise<string>;
 }) {
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host: input.host,
     preset: "local-agent",
@@ -280,7 +280,7 @@ describe("未知副作用：读抛这个码照普通失败；写的未知让同 
   it("读抛 EFFECT_RECONCILE_REQUIRED 不算未知副作用：照普通失败交回模型、原码照给，这一跑照常跑完、不进对账（R4-06，底线 #3；写的未知止步见 node 版）", async () => {
     const probe: MemoryHostPrepareProbe = {};
     const names: string[] = [];
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(
         { script: { turns: [TOOL_CALL, says("both reads failed")] }, files: { "a.ts": "1\n" } },
@@ -336,7 +336,7 @@ describe("未知副作用：读抛这个码照普通失败；写的未知让同 
       ],
     });
     const write = (id: string) => call(id, "write", { path: "src/a.ts", text: "2\n" });
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({
         files: { "src/a.ts": "1\n" },
@@ -364,7 +364,7 @@ describe("未知副作用：读抛这个码照普通失败；写的未知让同 
     const blocked = await runtime.sessions.create();
     const other = await runtime.sessions.create();
     const now = await runtime.readClock();
-    const effect = await runtime.effects.prepare(
+    const effect = await effectOwner(runtime).prepare(
       {
         kind: "local_write",
         subject: { what: "path", segments: ["src", "a.ts"] },
@@ -375,7 +375,7 @@ describe("未知副作用：读抛这个码照普通失败；写的未知让同 
       now,
     );
     try {
-      await runtime.effects.dispatch(effect.ref, {
+      await effectOwner(runtime).dispatch(effect.ref, {
         recheck: () => true,
         run: async () => {
           const error = new Error("maybe wrote") as Error & { code: string };

@@ -1,3 +1,4 @@
+import { createAdapterRegistry } from "./adapter.js";
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { ModelAuthScheme } from "./types.js";
 
@@ -161,53 +162,22 @@ export interface TranscriptAdapter {
     readonly audio: AudioPayload;
   }): SpeechBody;
   /** 从响应正文里解出文本。**解不出来要抛**；对方明说的空串（静音）照收。 */
-  readOutcome(body: string): TranscriptOutcome;
+  readOutcome(body: string, reportUsage?: (receipt: import("./usage.js").UsageReceipt) => void): TranscriptOutcome;
 }
 
 export type SelectSpeechAdapter = (protocol: string) => SpeechAdapter;
 export type SelectTranscriptAdapter = (protocol: string) => TranscriptAdapter;
 
-function registry<T extends { readonly protocol: string }>(
-  adapters: readonly T[],
-  what: string,
-): (protocol: string) => T {
-  const byProtocol = new Map<string, T>();
-  for (const adapter of adapters) {
-    if (byProtocol.has(adapter.protocol)) {
-      // 两份实现抢同一个协议名，取到哪份要看装配顺序——那是不确定的。
-      throw createPrologueError(
-        "MODEL_PROTOCOL_UNSUPPORTED",
-        `Two ${what} adapters both claim the protocol "${adapter.protocol}".`,
-      );
-    }
-    byProtocol.set(adapter.protocol, adapter);
-  }
-  return (protocol) => {
-    const held = byProtocol.get(protocol);
-    if (held === undefined) {
-      /*
-       * **没登记就是没有这个能力**，不是「先用别的顶一下」。静默回落会
-       * 让 App 以为自己接上了，而实际发出去的是另一条线。
-       */
-      throw createPrologueError(
-        "MODEL_PROTOCOL_UNSUPPORTED",
-        `No ${what} adapter is assembled for the protocol "${protocol}".`,
-      );
-    }
-    return held;
-  };
-}
-
 export function createSpeechAdapterRegistry(
   adapters: readonly SpeechAdapter[],
 ): SelectSpeechAdapter {
-  return registry(adapters, "speech");
+  return createAdapterRegistry(adapters, "speech");
 }
 
 export function createTranscriptAdapterRegistry(
   adapters: readonly TranscriptAdapter[],
 ): SelectTranscriptAdapter {
-  return registry(adapters, "transcription");
+  return createAdapterRegistry(adapters, "transcription");
 }
 
 /**

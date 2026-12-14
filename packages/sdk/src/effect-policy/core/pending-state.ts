@@ -496,7 +496,6 @@ export function answerHeldPending(
   answer: PendingAnswer,
   now: ClockReading,
   newId: () => string,
-  limits: QuestionnaireLimits = QUESTIONNAIRE_LIMITS,
 ): AnsweredPending {
   const current = expireHeldIfDue(entry, now);
   if (current.state !== "open") {
@@ -512,6 +511,10 @@ export function answerHeldPending(
     );
   }
 
+  if ((answer.kind === "text" && typeof answer.text !== "string") ||
+      (answer.kind === "confirmation" && typeof answer.yes !== "boolean")) {
+    throw createPrologueError("PENDING_KIND_MISMATCH", "The value does not match the original question.");
+  }
   if (answer.kind === "text") {
     return {
       held: settle(current, { value: answer.text }),
@@ -541,7 +544,7 @@ export function answerHeldPending(
     };
   }
   if (answer.kind === "questionnaire") {
-    const picked = pickAnswers(current.questions, answer.answers, limits);
+    const picked = pickAnswers(current.questions, answer.answers);
     return {
       held: settle(current, { picked }),
       outcome: { authorized: false, picked },

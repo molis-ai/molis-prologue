@@ -16,7 +16,7 @@ export type HookEvent =
   /**
    * 一次 Run **正要自然收工**：模型这一轮只写了回答、没有调用工具，目标判断也放行了。
    *
-   * `deny` 表示「还不能停」：理由作为运行时提示放回历史，循环接着跑（一次 Run 最多挡两次）。
+   * `deny` 表示「还不能停」：理由作为运行时提示放回历史，循环在原 Run 预算内继续，每次自然收尾都重新询问。
    * 载荷是 `{ session, run, text }`，`text` 是这次要收工的整段回答。
    */
   | "session-stop"
@@ -57,6 +57,10 @@ export type HookEvent =
  * 子 Agent 起停两个点：那时该发生的已经发生了，`rewrite` 无处可去。
  */
 export const OBSERVE_ONLY_EVENTS: readonly HookEvent[] = [
+  "tool-failed",
+  "session-start",
+  "session-end",
+  "session-stop-failed",
   "compaction-before",
   "compaction-after",
   "subagent-start",
@@ -78,6 +82,7 @@ const DETACHED_BY_DEFAULT: readonly HookEvent[] = [
   "tool-failed",
   "session-start",
   "session-end",
+  "session-stop-failed",
   "subagent-end",
 ];
 
@@ -111,6 +116,8 @@ export type HookVerdict =
 
 export interface HookContext {
   readonly event: HookEvent;
+  /** One failed invocation, shared by tool-after(false) and tool-failed, including outside a Run. */
+  readonly invocationId?: string;
   readonly toolName?: string;
   readonly input?: unknown;
   /**
@@ -143,7 +150,7 @@ export interface HookRegistration {
   readonly id: string;
   readonly event: HookEvent;
   readonly handler: HookHandler;
-  /** 超时。**超时按失败算**，不按放行算。缺省 30 秒；超过 JS 定时器上限的夹到上限。 */
+  /** 超时。**超时按失败算**，不按放行算。缺省 30 秒；长等待分段计时，Infinity 不设总线截止时间。 */
   readonly timeoutMs?: number;
   /**
    * **只给这一条会话使。** 不给就是这台 Runtime 上都使。
@@ -172,7 +179,7 @@ export interface HookRegistration {
    * 最不能有的行为（见下面 `catch` 那一段）。想要「只记录」的通知型钩子明着写 `blocking: false`：那是一次有意
    * 的放松，该看得见。
    *
-   * **事后那几个点默认不挡也不等**（`tool-after`、`tool-failed`、`session-start`、`session-end`、`subagent-end`，
+   * **事后那几个点默认不挡也不等**（`tool-after`、`tool-failed`、`session-start`、`session-end`、`session-stop-failed`、`subagent-end`，
    * `D-52`）：在后台跑，挂了只是它自己挂了。要它等、要它失败按挡住算，明写 `blocking: true`。
    */
   readonly blocking?: boolean;
@@ -233,8 +240,6 @@ export interface HookBus {
  * 30 秒：Prompt 型钩子是一次模型调用，5 秒常常还没回话就被当成失败。真挂住的仍然会被掐掉、按失败算。
  */
 const DEFAULT_TIMEOUT_MS = 30_000;
-/** JS 定时器能等的最长毫秒数（32 位有符号）。超过的会被当成 1 毫秒立刻触发——所以夹到这里。 */
-const MAX_TIMER_MS = 2_147_483_647;
 
 /** 处置的严厉程度。**只能往严的方向合并。** */
 const SEVERITY: Readonly<Record<string, number>> = { allow: 0, ask: 1, deny: 2 };
@@ -245,11 +250,6 @@ function stricter(a: PolicyOutcome, b: PolicyOutcome): PolicyOutcome {
 
 /** 同步重入最多几层。**栈深护栏**：一个在处理器里同步再触发自己的钩子不该把栈打爆。 */
 const MAX_REENTRANCY_DEPTH = 8;
-/**
- * **同一条会话**同时在跑的触发最多几个。递归护栏：一个处理器异步地再触发自己，每一层都等着下一层，这里把那
- * 条链截住。按会话计——别的会话忙不该让这一条会话的工具被挡（`PL-19`）。说不出会话的那几次共用一格。
- */
-const MAX_INFLIGHT_FIRES_PER_SESSION = 64;
 /**
  * **同一条会话**排在后台（排着 + 在跑）的事后钩子最多几个。防 OOM：一条慢钩子跟不上工具调用的速度时，积压不
  * 能无限长。满了这一次不排、在回执里记 `skipped`；和递归护栏分开计，**积压再多也不挡任何门前的调用**。
@@ -348,8 +348,7 @@ function matches(registration: HookRegistration, context: HookContext): boolean 
 
 function timeoutOf(registration: HookRegistration): number {
   const asked = registration.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  if (asked === Number.POSITIVE_INFINITY) return MAX_TIMER_MS;
-  return Number.isFinite(asked) ? Math.min(Math.max(1, Math.floor(asked)), MAX_TIMER_MS) : DEFAULT_TIMEOUT_MS;
+  return asked === Infinity ? Infinity : Number.isFinite(asked) ? Math.max(1, Math.floor(asked)) : DEFAULT_TIMEOUT_MS;
 }
 
 /**
@@ -365,28 +364,46 @@ export interface DetachedHookTrouble {
   readonly code?: string;
 }
 
+/** A transport can throw synchronously too. A recorded outcome can never be undone by an observer. */
+type Observation = HookContext & {
+  event: "tool-after" | "tool-failed" | "session-start" | "session-end" | "session-stop-failed";
+};
+
+/** Execution-local, with no session content. Only the default transport needs this scope. */
+export interface ObserverScope {
+  current(): number;
+  captureStack(): number;
+  run<T>(depth: number, action: () => T): T;
+  close(): void;
+}
+const observerScope = Symbol("observer-scope");
+interface ScopedBus extends HookBus { readonly [observerScope]?: ObserverScope }
+
+export function captureHookObserver(bus: ScopedBus): (context: Observation) => Promise<void> {
+  const scope = bus[observerScope];
+  // Native async contexts follow the initiating call, even when the handle is retained or reopened.
+  const parent = scope?.captureStack() ?? 0;
+  return async context => {
+    try {
+      const fire = () => bus.fire(context, { outcome: "allow", reason: "rule-allow" });
+      await (scope && parent > scope.current() ? scope.run(parent, fire) : fire());
+    } catch { /* Best effort. Detached handler failures are reported by the bus. */ }
+  };
+}
+
 export interface HookBusOptions {
+  /** Maximum number of queued or running background jobs in one session. */
+  readonly maxDetachedBacklogPerSession?: number;
   /**
    * 后台钩子没好好收场时叫一声（装配根把它记进审计）。**它自己抛错不影响任何东西**；总线关闭之后的不再报。
    */
   readonly onDetachedTrouble?: (trouble: DetachedHookTrouble) => void;
 }
 
-export function createHookBus(options: HookBusOptions = {}): HookBus {
+export function assembleHookBus(options: HookBusOptions, scope: ObserverScope): ScopedBus {
   const byEvent = new Map<HookEvent, HookRegistration[]>();
   const byId = new Map<string, HookRegistration>();
-  let syncDepth = 0;
-  /** 每条会话在跑几个触发。说不出会话的记在 `""` 那一格。 */
-  const inFlight = new Map<string, number>();
-
-  const hold = (key: string): void => {
-    inFlight.set(key, (inFlight.get(key) ?? 0) + 1);
-  };
-  const release = (key: string): void => {
-    const left = (inFlight.get(key) ?? 1) - 1;
-    if (left <= 0) inFlight.delete(key);
-    else inFlight.set(key, left);
-  };
+  const maxBacklog = options.maxDetachedBacklogPerSession ?? MAX_DETACHED_BACKLOG_PER_SESSION;
 
   const remove = (id: string): void => {
     const held = byId.get(id);
@@ -404,19 +421,13 @@ export function createHookBus(options: HookBusOptions = {}): HookBus {
   };
 
   /** 叫一个处理器、等它回话（有界）、读成一个裁决。**超时、抛错、回了读不懂的都抛出去。** */
-  const runOne = async (registration: HookRegistration, context: HookContext, input: unknown): Promise<HookVerdict> => {
+  const runOne = async (registration: HookRegistration, context: HookContext, input: unknown, depth: number): Promise<HookVerdict> => {
     const handlerContext: HookContext = {
       ...context,
       input: cloneForHook(input),
       ...(context.origin === undefined ? {} : { origin: cloneForHook(context.origin) }),
     };
-    let work: Promise<HookVerdict>;
-    syncDepth += 1;
-    try {
-      work = Promise.resolve(registration.handler(handlerContext));
-    } finally {
-      syncDepth -= 1;
-    }
+    const work = Promise.resolve(scope.run(depth + 1, () => registration.handler(handlerContext)));
     const raw: unknown = await withTimeout(work, timeoutOf(registration), registration.id);
     if (!isValidVerdict(raw)) {
       throw new Error(`Hook "${registration.id}" returned an invalid verdict.`);
@@ -430,14 +441,9 @@ export function createHookBus(options: HookBusOptions = {}): HookBus {
    * **每条钩子在每条会话上一条队**（`lanes`）：同一条钩子看到的事件按发生顺序一个接一个，记日志、记审计的钩子不会
    * 先看到第二次调用再看到第一次；不同钩子、不同会话互不等。每一条照样有超时；说什么、挂没挂都不回到处置里。
    *
-   * **积压按会话计**（`backlog`），和门前那道递归护栏（`inFlight`）分开：后台再忙也不挡任何门前的调用。
+   * 后台积压按会话计，独立于处理器重入深度。
    *
-   * **一层套一层的链也要截得住。** 一条事后钩子在自己里面又去调工具（经公开的调用器，不在任何一跑里），那一下的
-   * 事后点又会叫到它——总线不等后台，原来靠「每层都占着一格」的截法在这里失效。这里按**代**截：一次说不出属于
-   * 哪一跑的触发，若此刻后台正有钩子在跑，就记成那里最深一代的下一代；到了 `MAX_REENTRANCY_DEPTH` 代就不再排，
-   * 回执里记 `skipped`。一跑里模型发起的调用不按这条算（它们的轮数归 Agent 的上限管）；代数会在后台空下来时
-   * 归零。代价是：App 在一跑之外连续直调工具、又正好撞上一条一直没跑完的慢钩子时，也可能被算成一层套一层而跳过
-   * 那条钩子——记在回执里，不挡调用本身。
+   * 观察器调工具或再开 Run，按活跃的处理器代际截断。包括异步的 blocking 处理器。同一总线上独立运行的观察器互不相干。
    */
   interface DetachedJob {
     readonly registration: HookRegistration;
@@ -451,7 +457,6 @@ export function createHookBus(options: HookBusOptions = {}): HookBus {
   }
   const lanes = new Map<string, Lane>();
   const backlog = new Map<string, number>();
-  const runningJobs = new Set<DetachedJob>();
   const closing = new AbortController();
 
   const settleJob = (job: DetachedJob): void => {
@@ -471,10 +476,9 @@ export function createHookBus(options: HookBusOptions = {}): HookBus {
 
   const drain = async (key: string, lane: Lane): Promise<void> => {
     for (let job = lane.pending.shift(); job !== undefined; job = lane.pending.shift()) {
-      runningJobs.add(job);
       try {
         if (!closing.signal.aborted) {
-          const verdict = await runOne(job.registration, { ...job.context, signal: closing.signal }, job.context.input);
+          const verdict = await runOne(job.registration, { ...job.context, signal: closing.signal }, job.context.input, job.generation);
           if (verdict.kind === "deny") report(job, "denied");
         }
       } catch (error) {
@@ -482,20 +486,11 @@ export function createHookBus(options: HookBusOptions = {}): HookBus {
         const code = isPrologueError(error) ? error.code : undefined;
         report(job, code === "HOOK_TIMED_OUT" ? "timed-out" : "failed", code);
       } finally {
-        runningJobs.delete(job);
         settleJob(job);
       }
     }
     lane.draining = undefined;
     lanes.delete(key);
-  };
-
-  /** 这一次触发若排进后台，算第几代。见上面那一段。 */
-  const generationOf = (context: HookContext): number => {
-    if (context.origin?.run !== undefined) return 0;
-    let deepest = -1;
-    for (const job of runningJobs) deepest = Math.max(deepest, job.generation);
-    return deepest + 1;
   };
 
   /** 排一条进后台。排不进就回为什么。 */
@@ -506,7 +501,7 @@ export function createHookBus(options: HookBusOptions = {}): HookBus {
     }
     const bucket = context.origin?.session ?? "";
     const queued = backlog.get(bucket) ?? 0;
-    if (queued >= MAX_DETACHED_BACKLOG_PER_SESSION) {
+    if (queued >= maxBacklog) {
       return "Too many background hooks are queued for this session; this one was skipped.";
     }
     backlog.set(bucket, queued + 1);
@@ -519,6 +514,7 @@ export function createHookBus(options: HookBusOptions = {}): HookBus {
   };
 
   return {
+    [observerScope]: scope,
     register(registration, options): void {
       const existing = byId.get(registration.id);
       if (existing !== undefined && options?.replace !== true) {
@@ -582,10 +578,10 @@ export function createHookBus(options: HookBusOptions = {}): HookBus {
       const inline = detachable ? registrations.filter((one) => one.blocking === true) : registrations;
 
       let ran = 0;
+      const generation = scope.current();
       if (detached.length > 0) {
         // 排队那一刻拷一份：调用方之后再改它手里那份，后台看到的仍是发生时的样子。
         const snapshot: HookContext = { ...context, input: cloneForHook(context.input) };
-        const generation = generationOf(context);
         for (const one of detached) {
           const skipped = enqueue(one, snapshot, generation);
           if (skipped === undefined) {
@@ -600,14 +596,13 @@ export function createHookBus(options: HookBusOptions = {}): HookBus {
         return { outcome: floor.outcome, rewritten: undefined, invalidatesApproval: false, ran, notes };
       }
 
-      const key = context.origin?.session ?? "";
-      if (syncDepth >= MAX_REENTRANCY_DEPTH || (inFlight.get(key) ?? 0) >= MAX_INFLIGHT_FIRES_PER_SESSION) {
+      if (generation >= MAX_REENTRANCY_DEPTH) {
         return {
           outcome: "deny",
           rewritten: undefined,
           invalidatesApproval: false,
           ran,
-          notes: [...notes, { id: "hook-bus", kind: "failed", why: "Hook reentrancy limit exceeded for this session." }],
+          notes: [...notes, { id: "hook-bus", kind: "failed", why: "Hook reentrancy limit exceeded for this call chain." }],
         };
       }
 
@@ -618,36 +613,31 @@ export function createHookBus(options: HookBusOptions = {}): HookBus {
         later: false,
         input: context.input,
       };
-      hold(key);
-      try {
-        for (const registration of inline) {
-          ran += 1;
-          let verdict: HookVerdict;
-          try {
-            verdict = await runOne(registration, context, state.input);
-          } catch (error) {
-            // **超时或出错按失败算，不按放行算。** 一个挂掉的钩子把拒绝
-            // 变成允许，是这块最不能有的行为。
-            notes.push({
-              id: registration.id,
-              kind: "failed",
-              why: errorWhy(error),
-            });
-            if (registration.blocking !== false) {
-              state.outcome = stricter(state.outcome, "deny");
-            }
-            continue;
-          }
-
+      for (const registration of inline) {
+        ran += 1;
+        let verdict: HookVerdict;
+        try {
+          verdict = await runOne(registration, context, state.input, generation);
+        } catch (error) {
+          // **超时或出错按失败算，不按放行算。** 一个挂掉的钩子把拒绝
+          // 变成允许，是这块最不能有的行为。
           notes.push({
             id: registration.id,
-            kind: verdict.kind,
-            ...(verdict.kind === "deny" || verdict.why !== undefined ? { why: verdict.why } : {}),
+            kind: "failed",
+            why: errorWhy(error),
           });
-          applyVerdict(context.event, verdict, state);
+          if (registration.blocking !== false) {
+            state.outcome = stricter(state.outcome, "deny");
+          }
+          continue;
         }
-      } finally {
-        release(key);
+
+        notes.push({
+          id: registration.id,
+          kind: verdict.kind,
+          ...(verdict.kind === "deny" || verdict.why !== undefined ? { why: verdict.why } : {}),
+        });
+        applyVerdict(context.event, verdict, state);
       }
 
       return {
@@ -664,6 +654,7 @@ export function createHookBus(options: HookBusOptions = {}): HookBus {
     async close(options): Promise<void> {
       if (!closing.signal.aborted) {
         closing.abort();
+        scope.close();
         // 排着没跑的不再跑；在跑的拿到已掐的 `signal`。
         for (const lane of lanes.values()) {
           for (const job of lane.pending.splice(0)) settleJob(job);
@@ -671,7 +662,7 @@ export function createHookBus(options: HookBusOptions = {}): HookBus {
       }
       const draining = [...lanes.values()].map((lane) => lane.draining).filter((one) => one !== undefined);
       if (draining.length === 0) return;
-      const waitMs = Math.min(Math.max(0, options?.waitMs ?? DEFAULT_CLOSE_WAIT_MS), MAX_TIMER_MS);
+      const waitMs = Math.max(0, options?.waitMs ?? DEFAULT_CLOSE_WAIT_MS);
       const allDraining = Promise.all(draining);
       allDraining.catch(() => undefined);
       let disarm: (() => void) | undefined;

@@ -1,9 +1,10 @@
+import { hostRows, openForInspection, effectOwner } from "./support/storage-inspection.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
-import { createRuntime, type ExactRef, type ModelEvent, type PrologueHost, type Runtime, type Session } from "../src/index.js";
+import { type ExactRef, type ModelEvent, type PrologueHost, type Runtime, type Session } from "../src/index.js";
 
 /*
  * 存盘内容不占资源共用上限（真实 Node Host、真实磁盘）。
@@ -30,7 +31,7 @@ afterEach(() => {
 const fill = (n: number, seed: number) => Uint8Array.from({ length: n }, (_, i) => (i * 31 + seed) % 251);
 
 async function open(publish: Record<string, number> = {}, host: PrologueHost = createNodeHost({ storageRoot: store })) {
-  return createRuntime({ app: APP, host, require: ["storage"], config: { resource: { publish } } });
+  return openForInspection({ app: APP, host, require: ["storage"], config: { resource: { publish } } });
 }
 
 async function durable(runtime: Runtime, bytes: Uint8Array, label = "review"): Promise<ResourceRef> {
@@ -57,8 +58,8 @@ async function gone(runtime: Runtime, ref: ResourceRef): Promise<void> {
 
 /** 盘上这一份的索引和分块记录。 */
 async function onDisk(runtime: Runtime, ref: ResourceRef): Promise<number> {
-  const index = await runtime.store.get({ kind: "published-resource", id: ref.id });
-  const chunks = (await runtime.store.list({ kind: "published-resource-chunk" })).records.filter((one) => one.id.startsWith(ref.id));
+  const index = await hostRows(runtime).get({ kind: "published-resource", id: ref.id });
+  const chunks = (await hostRows(runtime).list({ kind: "published-resource-chunk" })).records.filter((one) => one.id.startsWith(ref.id));
   return (index === undefined ? 0 : 1) + chunks.length;
 }
 
@@ -91,9 +92,9 @@ describe("DOP-01～04 存盘的不挤内存池", () => {
     try {
       await durable(runtime, fill(16 * KIB, 1));
       await durable(runtime, fill(16 * KIB, 2));
-      const before = (await runtime.store.list({ kind: "published-resource" })).records.length;
+      const before = (await hostRows(runtime).list({ kind: "published-resource" })).records.length;
       await expect(durable(runtime, fill(16 * KIB, 3))).rejects.toMatchObject({ code: "RESOURCE_CAPACITY_FULL" });
-      expect((await runtime.store.list({ kind: "published-resource" })).records).toHaveLength(before);
+      expect((await hostRows(runtime).list({ kind: "published-resource" })).records).toHaveLength(before);
       expect(runtime.resources.storedBytes).toBe(32 * KIB);
     } finally { await runtime.shutdown(); }
 
@@ -104,9 +105,9 @@ describe("DOP-01～04 存盘的不挤内存池", () => {
       const outcomes = await Promise.allSettled([durable(racing, fill(24 * KIB, 4)), durable(racing, fill(24 * KIB, 5))]);
       expect(outcomes.filter((one) => one.status === "fulfilled")).toHaveLength(1);
       expect(outcomes.find((one) => one.status === "rejected")).toMatchObject({ reason: { code: "RESOURCE_CAPACITY_FULL" } });
-      expect((await racing.store.list({ kind: "published-resource" })).records).toHaveLength(1);
+      expect((await hostRows(racing).list({ kind: "published-resource" })).records).toHaveLength(1);
       const kept = (outcomes.find((one) => one.status === "fulfilled") as PromiseFulfilledResult<ResourceRef>).value;
-      expect((await racing.store.list({ kind: "published-resource-chunk" })).records.every((one) => one.id.startsWith(kept.id))).toBe(true);
+      expect((await hostRows(racing).list({ kind: "published-resource-chunk" })).records.every((one) => one.id.startsWith(kept.id))).toBe(true);
       expect(racing.resources.storedBytes).toBe(24 * KIB);
     } finally { await racing.shutdown(); }
   });
@@ -178,7 +179,8 @@ function agentTurns(tag: string) {
 
 async function agentRuntime(turns: readonly { readonly frames: readonly string[] }[], host: PrologueHost = createNodeHost({ storageRoot: store })) {
   writeFileSync(join(project, "ok.mjs"), "console.log('ok');");
-  const runtime = await createRuntime({ app: APP, host: scripted(host, turns), preset: "local-agent", network: { model: true },
+  const runtime = await openForInspection({ app: APP, host: scripted(host, turns), preset: "local-agent", network: { model: true },
+    config: { workspace: { retainAllowedReviews: true } },
     posture: { sandbox: "workspace-write" }, rules: [{ source: "user", effect: "allow", kinds: ["exec", "local_write", "external_send"] }] });
   const credentialRef = (await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } })).ref;
   const rootRef = (await runtime.workspace.authorize({ path: project })).ref;
@@ -200,10 +202,10 @@ async function runOnce(agent: Agent, session: Session, key: string): Promise<{ r
   }));
   expect(seen.at(-1)?.type).toBe("completed");
   const receipt = seen.find((event): event is Extract<ModelEvent, { type: "command-receipt" }> => event.type === "command-receipt")!;
-  const reviews = agent.runtime.effects.reviewsOf({ session: session.ref.id, runs: new Set([run.ref.id]) })
+  const reviews = effectOwner(agent.runtime).reviewsOf({ session: session.ref.id, runs: new Set([run.ref.id]) })
     .filter((one) => one.run === run.ref.id);
   expect(reviews).toHaveLength(2);
-  const held = [receipt.receiptRef, ...reviews.map((one) => agent.runtime.resources.inspect({ kind: "resource", id: one.id } as ResourceRef)!.ref)];
+  const held = [receipt.receiptRef, ...reviews.map((one) => agent.runtime.resources.inspect({ kind: "resource", id: one.id, revision: 1 })!.ref)];
   for (const ref of held) expect((await readAll(agent.runtime, ref)).byteLength).toBeGreaterThan(0);
   return { run: run.ref, held };
 }
@@ -253,6 +255,26 @@ describe("DOP-05 清会话撤掉自己名下的回执和审阅", () => {
     } finally { await agent.runtime.shutdown(); }
   });
 
+  it.each(["temporary", "persisted", "together"])("临时会话导入持久会话后，清到最后一份才撤回执与审阅（%s）", async order => {
+    const agent = await agentRuntime(agentTurns("mixed"));
+    try {
+      const a = await agent.runtime.sessions.create({ ephemeral: true });
+      const { held } = await runOnce(agent, a, "mixed");
+      const b = await agent.runtime.sessions.import(await a.exportPackage());
+      const [first, last] = order === "persisted" ? [b, a] : [a, b];
+      const [one, two] = await Promise.all([first.previewPurge(), last.previewPurge()]);
+      expect([one.resources, two.resources]).toEqual([3, 3]);
+      if (order === "together") {
+        await Promise.all([first.purge(one), last.purge(two)]);
+      } else {
+        await first.purge(one);
+        for (const ref of held) expect((await readAll(agent.runtime, ref)).byteLength).toBeGreaterThan(0);
+        await last.purge(two);
+      }
+      for (const ref of held) { await gone(agent.runtime, ref); expect(await onDisk(agent.runtime, ref)).toBe(0); }
+    } finally { await agent.runtime.shutdown(); }
+  });
+
   it.each([false, true])("fork 后父子会话同时清（临时会话：%s）：共用的那一跑也撤掉，不两边都留", async (ephemeral) => {
     const agent = await agentRuntime([...agentTurns("p1"), ...agentTurns("p2")]);
     try {
@@ -291,9 +313,9 @@ describe("DOP-05 清会话撤掉自己名下的回执和审阅", () => {
       const session = await agent.runtime.sessions.create();
       const { held } = await runOnce(agent, session, "d");
       const preview = await session.previewPurge();
-      const before = await agent.runtime.store.get({ kind: "sessions", id: session.ref.id });
+      const before = await hostRows(agent.runtime).get({ kind: "sessions", id: session.ref.id });
       await expect(agent.runtime.sessions.purgeMany([preview, preview])).rejects.toMatchObject({ code: "SESSION_PURGE_PREVIEW_STALE" });
-      expect(await agent.runtime.store.get({ kind: "sessions", id: session.ref.id })).toEqual(before);
+      expect(await hostRows(agent.runtime).get({ kind: "sessions", id: session.ref.id })).toEqual(before);
       for (const ref of held) expect((await readAll(agent.runtime, ref)).byteLength).toBeGreaterThan(0);
       // 去掉重复的那条，同一份预览照常清得掉。
       expect((await agent.runtime.sessions.purgeMany([preview]))[0]!.state).toBe("purged");
@@ -309,13 +331,13 @@ describe("DOP-05 清会话撤掉自己名下的回执和审阅", () => {
       const previews = await agent.runtime.sessions.previewPurgeMany([fresh.ref, outdated.ref]);
       // 预览之后第二条又变过，它的预览就过期了。过期的放在后面：先核完一整批再落屏障，第一条也不能先被清。
       await outdated.archive();
-      const before = await agent.runtime.store.get({ kind: "sessions", id: fresh.ref.id });
-      const runs = (await agent.runtime.store.list({ kind: "runs" })).records;
+      const before = await hostRows(agent.runtime).get({ kind: "sessions", id: fresh.ref.id });
+      const runs = (await hostRows(agent.runtime).list({ kind: "runs" })).records;
       const stored = agent.runtime.resources.storedBytes;
       await expect(agent.runtime.sessions.purgeMany(previews)).rejects.toMatchObject({ code: "SESSION_PURGE_PREVIEW_STALE" });
-      expect(await agent.runtime.store.get({ kind: "sessions", id: fresh.ref.id })).toEqual(before);
+      expect(await hostRows(agent.runtime).get({ kind: "sessions", id: fresh.ref.id })).toEqual(before);
       expect(await agent.runtime.sessions.open(fresh.ref)).toBeDefined();
-      expect((await agent.runtime.store.list({ kind: "runs" })).records).toEqual(runs);
+      expect((await hostRows(agent.runtime).list({ kind: "runs" })).records).toEqual(runs);
       expect(agent.runtime.resources.storedBytes).toBe(stored);
       for (const ref of [...kept, ...alsoKept]) expect((await readAll(agent.runtime, ref)).byteLength).toBeGreaterThan(0);
       // 第一条的预览没过期，单独再交照常清得掉。
@@ -340,7 +362,7 @@ describe("DOP-06 清到一半失败再续", () => {
         return purge(input);
       };
       await expect(agent.runtime.sessions.purge(preview)).rejects.toThrow("injected destroy failure");
-      expect((await agent.runtime.store.get({ kind: "sessions", id: session.ref.id }))?.metadata).toMatchObject({ state: "purged", purge: { phase: "cleaning" } });
+      expect((await hostRows(agent.runtime).get({ kind: "sessions", id: session.ref.id }))?.metadata).toMatchObject({ state: "purged", purge: { phase: "cleaning" } });
       const receipt = await agent.runtime.sessions.purge(preview);
       expect(receipt).toEqual({ state: "purged", preview, version: preview.atVersion + 2 });
       for (const ref of held) { await gone(agent.runtime, ref); expect(await onDisk(agent.runtime, ref)).toBe(0); }
@@ -366,7 +388,7 @@ describe("DOP-06 清到一半失败再续", () => {
       };
       await expect(agent.runtime.sessions.purge(preview)).rejects.toThrow("injected crash before run records go");
       for (const ref of held) await gone(agent.runtime, ref);
-      expect((await agent.runtime.store.list({ kind: "runs" })).records.length).toBeGreaterThan(0);
+      expect((await hostRows(agent.runtime).list({ kind: "runs" })).records.length).toBeGreaterThan(0);
     } finally { await agent.runtime.shutdown(); }
 
     const second = await open();
@@ -374,7 +396,7 @@ describe("DOP-06 清到一半失败再续", () => {
       const receipt = await second.sessions.purge(preview);
       expect(receipt).toEqual({ state: "purged", preview, version: preview.atVersion + 2 });
       expect(receipt.preview.resources).toBe(3);
-      expect((await second.store.list({ kind: "runs" })).records).toEqual([]);
+      expect((await hostRows(second).list({ kind: "runs" })).records).toEqual([]);
       for (const ref of held) { await gone(second, ref); expect(await onDisk(second, ref)).toBe(0); }
       expect(await second.sessions.open(sessionRef)).toBeUndefined();
       expect(await second.sessions.purge(preview)).toEqual(receipt);

@@ -1,6 +1,6 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
-import { createRuntime, type PendingQuestion, type PrologueError } from "../src/index.js";
-import { QUESTIONNAIRE_LIMITS } from "../src/effect-policy/api/index.js";
+import { type PendingQuestion, type PrologueError } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -27,9 +27,10 @@ const QUESTIONS: readonly PendingQuestion[] = [
   },
 ];
 
-async function ledger() {
-  const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
-  return { runtime, pendings: runtime.effects.pendings, now: await runtime.readClock() };
+async function ledger(questionnaire?: { maxQuestions?: number; maxOtherChars?: number }) {
+  const runtime = await openForInspection({ app: APP, host: createMemoryHost(),
+    ...(questionnaire && { config: { tool: { questionnaire } } }) });
+  return { runtime, pendings: effectOwner(runtime).pendings, now: await runtime.readClock() };
 }
 
 async function failure(run: () => unknown): Promise<PrologueError> {
@@ -205,8 +206,8 @@ describe("结构化多选题", () => {
     expect(error.message).toContain('does not accept an "other"');
   });
 
-  it("「其他」也有长度上限", async () => {
-    const { pendings, now } = await ledger();
+  it("App 指定的其他答案长度生效", async () => {
+    const { pendings, now } = await ledger({ maxOtherChars: 500 });
     const opened = await pendings.open(
       { kind: "questionnaire", why: "w", questions: QUESTIONS, ttlMs: 60_000 },
       now,
@@ -218,7 +219,7 @@ describe("结构化多选题", () => {
           kind: "questionnaire",
           answers: [
             { question: 1, indexes: [1] },
-            { question: 2, indexes: [1], other: "x".repeat(QUESTIONNAIRE_LIMITS.maxOtherChars + 1) },
+            { question: 2, indexes: [1], other: "x".repeat(501) },
           ],
         },
         now,
@@ -227,10 +228,26 @@ describe("结构化多选题", () => {
     expect(error.message).toContain("may not exceed");
   });
 
-  it("题目要有界：一次甩五百道题不算在问人", async () => {
-    const { pendings, now } = await ledger();
+  it("keeps an App's complete large questionnaire and answers by default", async () => {
+    const { runtime, pendings, now } = await ledger();
+    try {
+      const options = Array.from({ length: 25 }, (_, index) => ({ index, label: "opt" + index, description: "o".repeat(310) }));
+      const questions: PendingQuestion[] = Array.from({ length: 24 }, (_, index) => ({
+        index, id: "id".repeat(40) + index, prompt: "p", help: "h".repeat(510), options, allowOther: true, multiple: true,
+      }));
+      const all = await pendings.open({ kind: "questionnaire", why: "all", questions, ttlMs: 60000 }, now);
+      const answers = questions.map(({ index }) => ({ question: index, indexes: [24], other: "z".repeat(510) }));
+      const result = await runtime.effects.answer(all.ref, { kind: "questionnaire", answers });
+      expect(result.picked).toHaveLength(24);
+      expect(result.picked?.at(-1)).toMatchObject({ other: answers.at(-1)?.other, question: 23 });
+      expect(all.questions.at(-1)?.options.at(-1)).toEqual(options.at(-1));
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("App 选定题数后，多一题就拒绝", async () => {
+    const { pendings, now } = await ledger({ maxQuestions: 10 });
     const many: PendingQuestion[] = Array.from(
-      { length: QUESTIONNAIRE_LIMITS.maxQuestions + 1 },
+      { length: 11 },
       (_, i) => ({ index: i + 1, prompt: "p", options: [{ index: 1, label: "a" }] }),
     );
     const error = await failure(() =>

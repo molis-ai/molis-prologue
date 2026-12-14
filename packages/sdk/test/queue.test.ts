@@ -1,13 +1,15 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import {
   createLocalQueue,
-  createRuntime,
-  type LocalQueue,
-  type PrologueError,
-  type QueueDeps,
-  type QueuedTask,
   type StoredTask,
   type TaskRowStore,
+  type QueueDeps,
+  type RunQueue as LocalQueue,
+} from "../src/orchestration/core/index.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  type PrologueError,
+  type QueuedTask,
 } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { armBoundedTimeout } from "../src/kernel/core/index.js";
@@ -44,7 +46,8 @@ interface Bench {
 
 function bench(over: Partial<{
   detached: boolean;
-  runner: (task: QueuedTask, signal: AbortSignal) => Promise<void>;
+  now: QueueDeps["now"];
+  runner: QueueDeps["runner"];
   store: TaskRowStore;
 }> = {}): Bench {
   const ran: QueuedTask[] = [];
@@ -53,7 +56,7 @@ function bench(over: Partial<{
   let ids = 0;
   const deps: QueueDeps = {
     newId: () => `q-${(ids += 1)}`,
-    now: async () => clock.wallTimeMs,
+    now: over.now ?? (async () => clock.wallTimeMs),
     detached: () => over.detached ?? false,
     runner:
       over.runner ??
@@ -172,7 +175,7 @@ describe("有限次失败重试：只在明确失败时", () => {
     const { queue } = bench({
       runner: async () => {
         tries += 1;
-        throw new Error("the backend was down");
+        return { outcome: "retry" };
       },
     });
     const one = await queue.enqueue(ask({ maxAttempts: 3 }));
@@ -192,7 +195,7 @@ describe("有限次失败重试：只在明确失败时", () => {
     const { queue, armed } = bench({
       runner: async () => {
         tries += 1;
-        throw new Error("the backend was down");
+        return { outcome: "retry" };
       },
     });
     const one = await queue.enqueue(ask({ maxAttempts: 4 }));
@@ -218,7 +221,7 @@ describe("有限次失败重试：只在明确失败时", () => {
       newId: () => "q-1",
       now: async () => NOW,
       detached: () => false,
-      runner: async (task) => { ran.push(task); throw new Error("down"); },
+      runner: async (task) => { ran.push(task); return { outcome: "retry" }; },
       arm: (delayMs) => { armed.push({ delayMs }); return () => undefined; },
       retry: { firstDelayMs: 10, factor: 10, maxDelayMs: 500 },
     });
@@ -237,7 +240,7 @@ describe("有限次失败重试：只在明确失败时", () => {
     const { queue, armed } = bench({
       runner: async (task) => {
         if (task.key === "slow") await slow;
-        else throw new Error("down");
+        else return { outcome: "retry" };
       },
     });
     await queue.enqueue(ask({ key: "slow", dueAtMs: NOW + 1_000 }));
@@ -259,7 +262,7 @@ describe("有限次失败重试：只在明确失败时", () => {
         return NOW;
       },
       detached: () => false,
-      runner: async () => { clockBroken = true; throw new Error("down"); },
+      runner: async () => { clockBroken = true; return { outcome: "retry" }; },
       arm: () => () => undefined,
       retry: { firstDelayMs: Number.NaN, factor: -2, maxDelayMs: Number.POSITIVE_INFINITY },
     });
@@ -303,7 +306,8 @@ describe("有限次失败重试：只在明确失败时", () => {
     });
     const one = await queue.enqueue(ask({ maxAttempts: 1 }));
     await queue.tick(NOW + 1_000);
-    expect(queue.get(one.ref)?.lastFailure).toContain("backend was down");
+    expect(queue.get(one.ref)?.lastFailure).toBe("QUEUE_RUNNER_FAILED");
+    expect(JSON.stringify(queue.get(one.ref))).not.toContain("backend was down");
   });
 
   it("**结果未知的那一笔永远不自动再派**", async () => {
@@ -465,6 +469,34 @@ describe("对账出口：人裁定再排一次或作罢，从不自动再派", (
     return { ...b, one, tries: () => tries };
   };
 
+  it.each([NaN, Infinity, -Infinity])("人工重排时钟 %s 不能污染已有闹钟，待对账仍可恢复", async bad => {
+    const { queue, one, armed, clock, tries } = await stuck();
+    const other = await queue.enqueue(ask({ key: "other", dueAtMs: NOW + 500 }));
+    clock.wallTimeMs = bad;
+    await expect(queue.resolveReconcile(one.ref, "retry")).rejects.toMatchObject({ code: "HOST_RESPONSE_INVALID" });
+    expect(queue.get(one.ref)?.state).toBe("reconcile-required");
+    expect(armed.at(-1)?.delayMs).toBe(500);
+    await expect(queue.tick(bad)).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+    expect(tries()).toBe(1);
+    clock.wallTimeMs = NOW + 500;
+    await queue.tick(clock.wallTimeMs);
+    expect(queue.get(other.ref)?.state).toBe("done");
+    expect(await queue.resolveReconcile(one.ref, "retry")).toMatchObject({ state: "queued", dueAtMs: NOW + 500 });
+  });
+
+  it("首次发布与恢复拒绝非有限时钟，不挂无限或立即唤醒的闹钟", async () => {
+    const disk = rows();
+    const first = bench({ store: disk, now: async () => -Infinity });
+    await expect(first.queue.enqueue(ask())).rejects.toMatchObject({ code: "HOST_RESPONSE_INVALID" });
+    expect(first.armed).toHaveLength(0);
+    const again = bench({ store: disk, now: async () => NaN });
+    await expect(again.queue.hydrate()).rejects.toMatchObject({ code: "HOST_RESPONSE_INVALID" });
+    expect(again.armed).toHaveLength(0);
+    const recovered = bench({ store: disk });
+    await recovered.queue.hydrate();
+    expect(recovered.armed.at(-1)?.delayMs).toBe(1_000);
+  });
+
   it("**retry：人选了才再排一次**，立刻到点、照常过执行器", async () => {
     const { queue, one, tries, armed, clock } = await stuck();
     clock.wallTimeMs = NOW + 5_000;
@@ -488,8 +520,9 @@ describe("对账出口：人裁定再排一次或作罢，从不自动再派", (
     const one = await queue.enqueue(ask());
     const refused = await failure(() => queue.resolveReconcile(one.ref, "cancel"));
     expect([refused.code, refused.message]).toEqual(["RUNTIME_OPTIONS_INVALID", expect.stringContaining("queued")]);
-    // 排着的再叫一次「再排」：已经是那个结果，原样回。
-    expect((await queue.resolveReconcile(one.ref, "retry")).state).toBe("queued");
+    // No attempt has even run. This cannot be a replay of a genuine reconciliation.
+    await expect(queue.resolveReconcile(one.ref, "retry")).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+    expect(queue.get(one.ref)).toMatchObject({ state: "queued", runs: 0, attempts: 0, dueAtMs: one.dueAtMs });
     await queue.tick(NOW + 1_000);
     expect((await failure(() => queue.resolveReconcile(one.ref, "retry"))).code).toBe("RUNTIME_OPTIONS_INVALID");
     expect((await failure(() => queue.resolveReconcile(one.ref, "cancel"))).code).toBe("RUNTIME_OPTIONS_INVALID");
@@ -535,7 +568,7 @@ describe("并发与竞态：叫停、裁定、落盘失败都不被吞", () => {
 
   it("**明确失败、正在读钟排退避时叫停**：记 cancelled，不再跑", async () => {
     let tries = 0;
-    const { queue, gate } = gated(async () => { tries += 1; throw new Error("boom"); });
+    const { queue, gate } = gated(async () => { tries += 1; return { outcome: "retry" }; });
     const one = await queue.enqueue(ask({ maxAttempts: 5 }));
     // The next clock read is the one the failure makes to place its retry: hold it there.
     const held = gate();
@@ -593,7 +626,7 @@ describe("并发与竞态：叫停、裁定、落盘失败都不被吞", () => {
     await queue.resolveReconcile(one.ref, "retry");
     failPuts = true;
     await queue.tick(NOW + 1_000).catch(() => undefined);
-    expect(queue.get(one.ref)).toMatchObject({ state: "queued", runs: 1, attempts: 1, lastFailure: "disk full" });
+    expect(queue.get(one.ref)).toMatchObject({ state: "queued", runs: 1, attempts: 1, lastFailure: "QUEUE_START_NOT_SAVED" });
     expect(tries).toBe(1);
     failPuts = false;
     expect((await queue.cancel(one.ref)).state).toBe("cancelled");
@@ -804,6 +837,107 @@ describe("重启恢复队列", () => {
 });
 
 describe("定时器：只排最近的一次", () => {
+  const drain = () => new Promise<void>(resolve => setImmediate(resolve));
+
+  it.each([0, 2, 10, 30])("逾期 %i 天后，按唤醒时刻处理全部到期项并安排下一项", async days => {
+    const { queue, armed, ran } = bench();
+    await queue.enqueue(ask({ key: "a", dueAtMs: NOW - days * 86_400_000 }));
+    await queue.enqueue(ask({ key: "b", dueAtMs: NOW }));
+    await queue.enqueue(ask({ key: "next", dueAtMs: FAR }));
+    armed.at(-1)!.fire();
+    await drain();
+    expect(ran.map(task => task.key)).toEqual(["a", "b"]);
+    expect(armed.at(-1)?.delayMs).toBe(FAR - NOW);
+  });
+
+  it("回拨只重挂，已替换的回调不派发，拆除时在途的读钟不会复活定时器", async () => {
+    const { queue, armed, ran, clock } = bench();
+    await queue.enqueue(ask());
+    clock.wallTimeMs = NOW - 500;
+    armed.at(-1)!.fire();
+    await drain();
+    expect(armed.at(-1)?.delayMs).toBe(1_500);
+    expect(ran).toEqual([]);
+    const stale = armed.at(-1)!;
+    await queue.enqueue(ask({ key: "b", dueAtMs: FAR }));
+    clock.wallTimeMs = FAR;
+    stale.fire();
+    await drain();
+    expect(ran).toEqual([]);
+    armed.at(-1)!.fire();
+    queue.detachTimers();
+    await drain();
+    expect(ran).toEqual([]);
+  });
+
+  it("读钟失败只退避，不提前派发，恢复后只跑一次", async () => {
+    let broken = false;
+    const { queue, armed, ran } = bench({ now: async () => {
+      if (broken) throw new Error("clock");
+      return NOW;
+    } });
+    await queue.enqueue(ask({ dueAtMs: NOW }));
+    broken = true;
+    armed.at(-1)!.fire();
+    await drain();
+    expect(ran).toEqual([]);
+    expect(armed.at(-1)?.delayMs).toBeGreaterThan(0);
+    broken = false;
+    armed.at(-1)!.fire();
+    await drain();
+    expect(ran).toHaveLength(1);
+  });
+
+  it("退避期间落盘已耗时，下一次按剩余时长触发，查询结果和执行器均改不了下轮工作", async () => {
+    const store = rows(), seen: unknown[] = [];
+    const { queue, armed, clock } = bench({ store: { ...store, async put(input) {
+      if (input.value.state === "queued" && input.value.attempts === 1) clock.wallTimeMs += 300;
+      await store.put(input);
+    } }, runner: async task => {
+      seen.push(task.work.payload.scope);
+      Object.assign(task.work.payload, { scope: "changed by runner" });
+      if (seen.length === 1) return { outcome: "retry" };
+    } });
+    const first = await queue.enqueue(ask({ dueAtMs: NOW }));
+    Object.assign(first.work.payload, { scope: "changed by caller" });
+    await queue.tick(NOW);
+    expect(armed.at(-1)?.delayMs).toBe(700);
+    clock.wallTimeMs += 700;
+    armed.at(-1)!.fire();
+    await drain();
+    expect(seen).toEqual(["orders", "orders"]);
+    expect(store.seen.get(first.ref.id)?.work).toEqual(WORK);
+  });
+
+  it("取消待落盘不忙等，若保存失败仍自动唤醒", async () => {
+    const store = rows(), gate = Promise.withResolvers<void>();
+    const { queue, armed, ran } = bench({ store: { ...store, async put(input) {
+      if (input.value.state === "cancelled") return gate.promise;
+      await store.put(input);
+    } } });
+    const task = await queue.enqueue(ask({ dueAtMs: NOW }));
+    const cancel = queue.cancel(task.ref);
+    const before = armed.length;
+    armed.at(-1)!.fire();
+    await drain();
+    expect(ran).toEqual([]);
+    expect(armed).toHaveLength(before);
+    gate.reject(new Error("save failed"));
+    await expect(cancel).rejects.toThrow("save failed");
+    expect(armed).toHaveLength(before + 1);
+    armed.at(-1)!.fire();
+    await drain();
+    expect(ran).toHaveLength(1);
+  });
+
+  it("不成数的到期时间不能破坏其他闹钟", async () => {
+    const { queue, armed } = bench();
+    await queue.enqueue(ask());
+    await expect(queue.enqueue(ask({ key: "bad", dueAtMs: NaN }))).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+    expect(queue.list()).toHaveLength(1);
+    expect(armed.at(-1)?.delayMs).toBe(1_000);
+  });
+
   it("**按最近那条排**", async () => {
     const { queue, armed } = bench();
     await queue.enqueue(ask({ key: "far", dueAtMs: NOW + 9_000 }));
@@ -857,7 +991,7 @@ describe("超过 32 位定时器上限的延时分段挂接", () => {
 
   it("**装配好的 Runtime 上排在 30 天后的任务不会马上跑**", async () => {
     const ran: QueuedTask[] = [];
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), onQueuedWork: async (task) => { ran.push(task); } });
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost(), onQueuedWork: async (task) => { ran.push(task); } });
     try {
       const session = await runtime.sessions.create();
       const now = (await runtime.readClock()).wallTimeMs;
@@ -874,7 +1008,7 @@ describe("超过 32 位定时器上限的延时分段挂接", () => {
 describe("接在装配好的 Runtime 上", () => {
   it("**排一条、到点、真的开了一次,而且留下回执**", async () => {
     const ran: QueuedTask[] = [];
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       onQueuedWork: async (task) => {
@@ -887,9 +1021,9 @@ describe("接在装配好的 Runtime 上", () => {
       sessionRef: session.ref,
       work: WORK,
       // **排到很远以后**：这一组要手推 `tick`，真定时器插一脚就不确定了。
-      dueAtMs: FAR,
+      dueAtMs: 0,
     });
-    const receipt = await runtime.queue.tick(Number.MAX_SAFE_INTEGER);
+    const receipt = await runtime.queue.runDue();
     expect(receipt.runs).toBe(1);
     expect(ran).toHaveLength(1);
     expect(runtime.queue.get(one.ref)?.state).toBe("done");
@@ -899,7 +1033,7 @@ describe("接在装配好的 Runtime 上", () => {
   it("**叫停 runtime.queue 上正在跑的那一条：onQueuedWork 收到 abort**，停下后记 cancelled", async () => {
     let started!: (signal: AbortSignal) => void;
     const running = new Promise<AbortSignal>((resolve) => { started = resolve; });
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       onQueuedWork: (_task, signal) => {
@@ -910,8 +1044,8 @@ describe("接在装配好的 Runtime 上", () => {
       },
     });
     const session = await runtime.sessions.create();
-    const one = await runtime.queue.enqueue({ key: "nightly", sessionRef: session.ref, work: WORK, dueAtMs: FAR, maxAttempts: 3 });
-    const ticking = runtime.queue.tick(Number.MAX_SAFE_INTEGER);
+    const one = await runtime.queue.enqueue({ key: "nightly", sessionRef: session.ref, work: WORK, dueAtMs: 0, maxAttempts: 3 });
+    const ticking = runtime.queue.runDue();
     const signal = await running;
     expect(signal.aborted).toBe(false);
     expect((await runtime.queue.cancel(one.ref)).state).toBe("running");
@@ -922,41 +1056,41 @@ describe("接在装配好的 Runtime 上", () => {
   });
 
   it("**没挂执行器 → 到点是一次明确失败**,不是静默不跑", async () => {
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost() });
     const session = await runtime.sessions.create();
     const one = await runtime.queue.enqueue({
       key: "nightly",
       sessionRef: session.ref,
       work: WORK,
       // **排到很远以后**：这一组要手推 `tick`，真定时器插一脚就不确定了。
-      dueAtMs: FAR,
+      dueAtMs: 0,
       maxAttempts: 1,
     });
-    await runtime.queue.tick(Number.MAX_SAFE_INTEGER);
+    await runtime.queue.runDue();
     expect(runtime.queue.get(one.ref)?.state).toBe("failed");
-    expect(runtime.queue.get(one.ref)?.lastFailure).toContain("runner");
+    expect(runtime.queue.get(one.ref)?.lastFailure).toBe("RUNTIME_OPTIONS_INVALID");
     await runtime.shutdown();
   });
 
   it("**内存 Host 上不许说关窗口仍在跑**", async () => {
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost() });
     expect(runtime.queue.claim().survivesWindowClose).toBe(false);
     await runtime.shutdown();
   });
 
   it("**Host 说它脱得开前台,才说得出那句话**", async () => {
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost({ detached: true }) });
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost({ detached: true }) });
     expect(runtime.queue.claim().survivesWindowClose).toBe(true);
     await runtime.shutdown();
   });
 
   it("**触发之后仍走副作用链：要批准的还是要批准**", async () => {
     let outcome: string | undefined;
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       onQueuedWork: async () => {
-        const effect = await runtime.effects.prepare(
+        const effect = await effectOwner(runtime).prepare(
           {
             kind: "external_send",
             subject: { what: "other", label: "queue:probe" },
@@ -969,15 +1103,15 @@ describe("接在装配好的 Runtime 上", () => {
       },
     });
     const session = await runtime.sessions.create();
-    await runtime.queue.enqueue({ key: "n", sessionRef: session.ref, work: WORK, dueAtMs: FAR });
-    await runtime.queue.tick(Number.MAX_SAFE_INTEGER);
+    await runtime.queue.enqueue({ key: "n", sessionRef: session.ref, work: WORK, dueAtMs: 0 });
+    await runtime.queue.runDue();
     // 无人值守**不得把「要批准」当成已经批准**。
     expect(outcome).not.toBe("authorized");
     await runtime.shutdown();
   });
 
   it("**关掉 Runtime 之后够不着队列**", async () => {
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost() });
     await runtime.shutdown();
     expect(() => runtime.queue.list()).toThrow();
   });
@@ -1029,4 +1163,87 @@ it("无store的最终检查不能返回Promise，迟到拒绝不会成为未处�
   await expect(queue.enqueue(ask(), { beforeCommit: async () => async () => { throw new Error("late refusal"); } }))
     .rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
   await queue.tick(NOW + 5000); expect(ran).toEqual([]); expect(queue.list()).toEqual([]);
+});
+
+describe("排程的处置、作用域及周期", () => {
+  it.each(["POLICY_DENIED", "EFFECT_NOT_AUTHORIZED", "CANCELLED", "REJECTED", "RETRY", "UNKNOWN", "SKIP"] as const)(
+    "执行器只用明确回执授权自动重试，%s", async kind => {
+    const { queue } = bench({ runner: async () => {
+      if (kind === "REJECTED") return { outcome: "refused" };
+      if (kind === "RETRY") return { outcome: "retry" };
+      if (kind === "UNKNOWN") return { outcome: "reconcile-required" };
+      if (kind === "SKIP") return { outcome: "skip" };
+      throw Object.assign(new Error("raw task diagnostic"), { code: kind });
+    } });
+    const item = await queue.enqueue(ask({ maxAttempts: 2 }));
+    await queue.tick(NOW + 1000);
+    await queue.tick(NOW + 100_000);
+    const end = queue.get(item.ref)!;
+    expect(end.state).toBe(kind === "UNKNOWN" ? "reconcile-required" : kind === "SKIP" ? "done" : "failed");
+    expect(end.runs).toBe(kind === "RETRY" ? 2 : 1);
+    expect(JSON.stringify(end)).not.toContain("raw task diagnostic");
+  });
+
+  it("同键不能读另一个会话、种类和周期，重复调用者的取消不替换首次提交", async () => {
+    const { queue } = bench();
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const first = queue.enqueue(ask(), { beforeCommit: async () => { entered.resolve(); await release.promise; } });
+    await entered.promise;
+    const variants = [
+      { ...ask(), sessionRef: { ...SESSION, id: "other" } },
+      { ...ask(), work: { ...WORK, kind: "other" } }, { ...ask(), everyMs: 1_000 },
+    ];
+    for (const variant of variants) await expect(queue.enqueue(variant)).rejects.toMatchObject({ code: "RUNTIME_IDEMPOTENCY_CONFLICT" });
+    await expect(queue.enqueue(ask(), { signal: AbortSignal.abort() })).rejects.toMatchObject({ code: "CANCELLED" });
+    release.resolve();
+    const saved = await first;
+    for (const variant of variants) await expect(queue.enqueue(variant)).rejects.toMatchObject({ code: "RUNTIME_IDEMPOTENCY_CONFLICT" });
+    expect(await queue.enqueue(ask({ dueAtMs: NOW + 3000 }))).toEqual(saved);
+  });
+
+  it("周期执行不重叠，取消成功收场的那一期后不再派出", async () => {
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const { queue } = bench({ runner: async () => { entered.resolve(); await release.promise; } });
+    const item = await queue.enqueue({ ...ask(), everyMs: 100 });
+    const tick = queue.tick(NOW + 1_000);
+    await entered.promise;
+    expect(await queue.tick(NOW + 90_000)).toEqual({ runs: 0, done: 0 });
+    await queue.cancel(item.ref);
+    release.resolve();
+    expect(await tick).toEqual({ runs: 1, done: 1 });
+    expect(await queue.tick(NOW + 180_000)).toEqual({ runs: 0, done: 0 });
+    expect(queue.get(item.ref)).toMatchObject({ state: "done", runs: 1, occurrence: 1 });
+  });
+
+  it("间隔与尝试次数拒绝非有限、负数、零及小数", async () => {
+    const { queue } = bench();
+    for (const field of ["everyMs", "maxAttempts"]) for (const bad of [Infinity, NaN, -2, 0, 0.1])
+      await expect(queue.enqueue({ ...ask(), [field]: bad })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+    expect(queue.list()).toEqual([]);
+  });
+});
+
+it.each(["cancel", "enqueue", "due"])("a late %s clock reading cannot postpone work armed by a newer reading", async action => {
+  let time = NOW, hold = false;
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const { queue, armed, ran } = bench({ now: async () => {
+    const when = time;
+    if (hold) { hold = false; entered.resolve(); await release.promise; }
+    return when;
+  } });
+  const later = ask({ key: "later", dueAtMs: NOW + 200_000 });
+  const first = action === "cancel" ? await queue.enqueue(later) : undefined;
+  hold = true;
+  const a = first ? queue.cancel(first.ref) : action === "due" ? queue.runDue() : queue.enqueue(later);
+  await entered.promise;
+  time = NOW + 100_000;
+  await queue.enqueue(ask({ key: "due", dueAtMs: time }));
+  expect(armed.at(-1)?.delayMs).toBe(0);
+  release.resolve(); await a;
+  if (ran.length === 0) {
+    expect(armed.at(-1)?.delayMs).toBe(0);
+    armed.at(-1)!.fire();
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  expect(ran.map(one => one.key)).toEqual(["due"]);
 });

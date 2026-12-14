@@ -6,6 +6,7 @@
  * `loop-reply.ts`、跑工具 `loop-tools.ts`。
  */
 
+import type { ReplyLimits } from "./loop-reply.js";
 import type { Guardrail, GuardrailErrorPolicy } from "./guardrail.js";
 import type { ClockReading, RandomSource } from "../../kernel/core/index.js";
 import type { ModelNetworkPort } from "../../host/core/index.js";
@@ -24,7 +25,8 @@ import type {
   MemoryMessageProjection, ContextMemoryReference,
   TokenCounter,
   MicroCompactionLimits,
-  ReminderSources,
+  RunReminderSources,
+  ReminderLimits,
 } from "../../context/core/index.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
 import type { ToolInvoker, ToolRunner } from "../../tool/core/index.js";
@@ -34,6 +36,7 @@ import type { AgentControl } from "./control.js";
 import type { AgentOpeningMessage } from "./compaction-history.js";
 
 export interface ModelRequestObservationContext {
+  readonly privateState?: true;
   readonly prefixHash: string;
   readonly toolsHash: string;
   readonly promptIncludesCache?: boolean;
@@ -65,6 +68,17 @@ export interface AgentLoopInput {
   /** 往哪儿发：出网口、协议线、退避、抖动源。 */
   readonly wire: {
     /** **只要出网那四个方法。** 见 `ModelNetworkPort`。 */
+    /** Internal ephemeral summary through the same Session/Run and scoped network binding. */
+    readonly startSummary?: (input: {
+      readonly start: StartRunInput;
+      readonly transcript: readonly import("../../model/core/index.js").WireMessage[];
+      readonly listedTools: readonly string[];
+      readonly parentThrough: number;
+      readonly assertSources: () => Promise<void | (() => void)>;
+      readonly messages: readonly MemoryMessageProjection[];
+      readonly observation: ModelRequestObservationContext;
+      readonly signal: AbortSignal;
+    }) => Promise<import("../../context/core/index.js").CompactionModelRun>;
     readonly host: AgentModelNetworkPort;
     /**
      * 协议线怎么挑。**传的是挑法不是挑好的那一条**——备选链可以跨
@@ -89,7 +103,7 @@ export interface AgentLoopInput {
      * 冻结配置干活，而「旧角色的配置不再生效」这件事只有在这里现取
      * 才成立——定死一份的话，换完角色模型手上还是旧那套名单。
      */
-    readonly toolSpecs: () => readonly ToolSpec[];
+    readonly toolSpecs: (references?: () => ReadonlySet<string>) => readonly ToolSpec[];
     /**
      * 这一轮**只列了名字**的延后工具（名字在 `find-tools` 的说明里）。请求不带它们的形状，模型照名字直接调照收，
      * 参数仍按真 schema 核。同样每一轮现取。不给就是没有。
@@ -97,6 +111,10 @@ export interface AgentLoopInput {
     readonly listedToolNames?: () => readonly string[];
     /** Optional session/runtime default for `params.includeUsage`, applied per target only when its adapter declares `"includeUsage"` support and `start.params?.includeUsage` is omitted. */
     readonly defaultIncludeUsage?: boolean;
+    /** Unstarted calls from the old reply cannot run as the incoming role. */
+    readonly handoffPending?: boolean;
+    /** Consume successful role changes before sending or compacting any history for the new role. */
+    readonly takeHistoryFilter?: () => readonly import("./handoff.js").HistoryFilterKind[];
     /**
      * 这一轮的**前缀**：打好的包和它的指纹。
      *
@@ -130,7 +148,7 @@ export interface AgentLoopInput {
     readonly opening: readonly AgentOpeningMessage[];
     /** Runtime-owned authorized data, drained once at the next model boundary. */
     readonly takeMemory?: () => readonly AgentOpeningMessage[];
-    /** Accepted child updates, committed to this Run before they enter the next model request. */
+    /** Accepted child updates and newly visible handoff materials, consumed once at a model boundary. */
     readonly receiveInjections?: () => Promise<readonly AgentOpeningMessage[]>;
     /**
      * 上一次真的送上线的那份前缀指纹。压缩产出的 `CompactionReceipt`
@@ -142,6 +160,10 @@ export interface AgentLoopInput {
   /** 活谁干：工具那道门、执行器、附件解析。 */
   readonly work: {
     /** 工具调用器。核对、过门、观察有界都在它那边。 */
+    /** Capture this actor and the live permissions for material contributed by Skill tools. */
+    readonly bindSkillAccess?: (names: readonly string[], tool: string) => () => boolean;
+    readonly canUseObservation?: (id: string, nowMs: number) => boolean;
+    readonly canReadObservation?: (id: string, nowMs: number) => boolean;
     readonly invoker: ToolInvoker;
     /** 真正干活的执行器——**插件缝**，App 可以整个换掉。 */
     readonly runTool: ToolRunner;
@@ -155,7 +177,8 @@ export interface AgentLoopInput {
      * **不给就一条都不附**——不造一个「默认提醒源」：那样的话，
      * 一个没接提醒的 App 会莫名其妙看见一段谁也没写的话。
      */
-    readonly reminders?: ReminderSources;
+    readonly reminders?: RunReminderSources;
+    readonly reminderLimits?: ReminderLimits;
   };
   /** 谁在拦：人的控制、护栏。 */
   readonly guards: {
@@ -169,19 +192,24 @@ export interface AgentLoopInput {
     /** 护栏自己挂了按哪边算。**默认保守：算绊停。** */
     readonly guardrailOnError: GuardrailErrorPolicy;
     /** 重复提醒的三个阈值。只提醒，不停 Run。不给用模块默认。 */
+    readonly reply?: ReplyLimits;
     readonly repeatNotice?: RepeatNoticeLimits;
     /**
      * 把旧段收成摘要的那个人。**没装就压不了**——那时超预算是一次
      * 明确的失败，不是悄悄丢掉一半历史。
      */
+    readonly beforeCompaction?: (signal: AbortSignal) => Promise<import("../../memory/core/index.js").MemoryFormationResult["outcome"]>;
     readonly compactor?: ContextCompactor;
     /** The same counter used for this Run's Context and final memory messages. */
     readonly tokenCounter?: TokenCounter;
     /** Recheck current memory access before exposing older/retained text to the compactor. */
-    readonly checkMemory?: (messages: readonly MemoryMessageProjection[]) => Promise<void>;
+    readonly checkMemory?: (messages: readonly MemoryMessageProjection[]) => Promise<void | (() => void)>;
     /** Retire only known stale projections before model preparation or compaction. */
     readonly refreshMemory?: (messages: readonly MemoryMessageProjection[], signal?: AbortSignal) => Promise<readonly ContextMemoryReference[]>;
     /** 估出来的 token 数过了这个就先压一次。 */
+    readonly maxOriginChars?: number;
+    readonly maxSummaryBytes?: number;
+    readonly keepTailRatio?: number;
     readonly compactAboveTokens?: number;
     /** 提前压失败时，窗口还放得下就接着跑，再攒一个 `compactAboveTokens` 后再压（默认）；`false` 时当场失败。 */
     readonly continueWhenCompactionFails?: boolean;
@@ -225,6 +253,7 @@ export interface AgentLoopInput {
     readonly fireStop?: (answer: { readonly text: string }) => Promise<{ readonly blocked: boolean; readonly why: string | undefined }>;
     readonly objective?: {
       check(): Promise<{
+        readonly parked?: boolean;
         readonly mayFinish: boolean;
         readonly missing: readonly string[];
         readonly giveUp: boolean;
@@ -244,13 +273,16 @@ export interface AgentLoopInput {
   /** 结果往哪儿走：发事件、问取消、记句柄、读钟、记账。 */
   readonly run: {
     readonly emit: (event: ModelEvent) => void;
-    /** Runtime 装配的持久发布边界；直接临时循环可不提供。 */
     readonly flushProgress?: () => Promise<void>;
     readonly isCancelled: () => boolean;
     readonly setHandleId: (id: string | undefined) => void;
     readonly now: () => Promise<ClockReading>;
+    /** Recheck the owner's live authority before using a temporary session or applying its result. */
+    readonly assertCurrent?: () => void;
     /** 跨次预算。**每一轮都要问**，不是开始时问一次。 */
     readonly usage: UsageLedger;
+    /** Runtime-provided Run budget shared with paid tools. Direct loops can omit it. */
+    readonly budget?: import("./budget.js").RunBudget;
     /**
      * 本 Run 的取消信号。Runtime 真实装配始终提供；旧的直接 loop
      * 调用方仍兼容。复用 `RunDriver.onCancelRequest` 的立即通知。
@@ -265,4 +297,11 @@ export interface AgentLoopInput {
  * 换掉它换的是「一轮怎么编排」——轮次、观察屏障、停止转向。换不掉的
  * 是笼子：副作用单链、系统工具闭集、护栏不许被绕过。
  */
+/** Only the validated replacement may be offered to the Session writer. */
+export type PublishCheckpoint = (next: {
+  readonly volatile: boolean;
+  readonly parts: readonly import("../../context/core/index.js").SnapshotPart[];
+  readonly covered: readonly { readonly runId?: string; readonly through: number | "end" }[];
+}, assertActive: () => void) => Promise<void>;
+
 export type AgentLoop = (input: AgentLoopInput) => Promise<void>;

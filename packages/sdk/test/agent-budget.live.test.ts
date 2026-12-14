@@ -45,7 +45,8 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-async function fixture(plan: (n: number, response: ServerResponse, onClose: (fn: () => void) => void) => void, clockReplyLagMs = 0) {
+async function fixture(plan: (n: number, response: ServerResponse, onClose: (fn: () => void) => void) => void, clockReplyLagMs = 0, priceEstimator?: import("../src/index.js").PriceEstimator,
+    shared?: { limit: number; holdFirst: () => Promise<void> }) {
   const home = mkdtempSync(join(tmpdir(), "prologue-budget-live-"));
   dirs.push(home);
   mkdirSync(join(home, "project"));
@@ -70,6 +71,15 @@ async function fixture(plan: (n: number, response: ServerResponse, onClose: (fn:
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
   const host = createNodeHost({ storageRoot: join(home, "store") });
+  if (shared) {
+    const execute = host.executeModelNetwork.bind(host);
+    let first = true;
+    host.executeModelNetwork = request => execute({ ...request, beforeDispatch: async () => {
+      const check = await request.beforeDispatch?.();
+      if (first) { first = false; await shared.holdFirst(); }
+      return () => check?.();
+    } });
+  }
   if (clockReplyLagMs > 0) {
     const commit = host.storage.commit.bind(host.storage);
     const readClock = host.readClock.bind(host);
@@ -91,6 +101,7 @@ async function fixture(plan: (n: number, response: ServerResponse, onClose: (fn:
     app: APP,
     host,
     preset: "local-agent",
+    config: { model: { ...(priceEstimator && { priceEstimator }), ...(shared && { tokenBudget: shared.limit }) } },
     network: { model: true, loopback: true },
     posture: { sandbox: "read-only" },
   });
@@ -108,7 +119,15 @@ async function fixture(plan: (n: number, response: ServerResponse, onClose: (fn:
     started.run.subscribe((event) => events.push(event));
     return { ...started, events };
   };
-  return { run, requests: () => requests, dropped: () => dropped };
+  const single = async () => {
+    const session = await runtime.sessions.create();
+    const run = await session.startRun({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat`,
+      credentialRef, model: "scripted", messages: [{ role: "user", text: "one" }] });
+    const events: ModelEvent[] = [];
+    run.subscribe(e => events.push(e));
+    return { run, events };
+  };
+  return { run, single, runtime, requests: () => requests, dropped: () => dropped };
 }
 
 const failedWith = (events: ModelEvent[]) => {
@@ -148,6 +167,112 @@ describe("✅ 这一跑自己的账：真实 Host 上被真的拦下", () => {
     expect(r.events.filter(isTerminal)).toHaveLength(1);
   });
 
+  const say = (response: ServerResponse) => {
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    response.end('data: {"usage":{"prompt_tokens":4,"completion_tokens":1},"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n');
+  };
+
+  it.each(["model", "agent"])("%s 在最后一道预算检查前另一个会话刚好用完额度，服务端只收到一发", async path => {
+    let holding = false;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const f = await fixture((_n, response) => say(response), 0, undefined, {
+      limit: 5, holdFirst: () => { holding = true; return gate; },
+    });
+    try {
+      const slow = await (path === "model" ? f.single() : f.run({}));
+      await waitFor(() => holding || undefined, "first request fenced");
+      const fast = await f.single();
+      expect((await waitFor(() => fast.events.find(isTerminal), "another call spent the budget")).type).toBe("completed");
+      expect(f.runtime.usage.spentTokens).toBe(5);
+      release();
+      await waitFor(() => slow.events.find(isTerminal), "budget refusal");
+      expect(f.requests()).toBe(1);
+      expect(failedWith(slow.events)).toBe("MODEL_BUDGET_EXCEEDED");
+      expect(slow.events.filter(e => e.type === "usage-recorded" || e.type === "retry-waiting")).toEqual([]);
+      expect(f.runtime.usageEntries()).toHaveLength(1);
+    } finally { release(); }
+  });
+
+  it.each([false, true])("同目标重试必须先结算已发的失败，限制费用 %s", async capped => {
+    const f = await fixture((n, response) => {
+      if (n === 0) {
+        response.writeHead(503, { "retry-after": "0" });
+        response.end("temporarily unavailable");
+      } else say(response);
+    });
+    const r = await f.run(capped ? { maxCost: { amount: 1, currency: "USD" } } : {});
+    await waitFor(() => r.events.find(isTerminal), "retry termination");
+    expect(f.requests()).toBe(capped ? 1 : 2);
+    const recorded = r.events.filter(e => e.type === "usage-recorded");
+    expect(recorded).toHaveLength(f.requests());
+    expect(new Set(recorded.map(e => e.callId)).size).toBe(f.requests());
+    expect(recorded[0]?.receipt.output.source).toBe("unknown");
+    expect(recorded[0]?.receipt.cost.source).toBe("unknown");
+    expect(f.runtime.usageEntries().map(e => e.receipt)).toEqual(recorded.map(e => e.receipt));
+    expect(failedWith(r.events)).toBe(capped ? "AGENT_BUDGET_EXCEEDED" : "completed");
+    if (!capped) expect(recorded[1]?.receipt.output.tokens).toBe(1);
+  });
+
+  it("honors the reported custom billing unit before another paid dispatch", async () => {
+    const currency = "credits-v2";
+    const f = await fixture((n, response) => callRead(response, n, {
+      prompt_tokens: 1, completion_tokens: 1, cost: { amount: 0.1, currency },
+    }), 0, () => ({ currency, input: 0, output: 0 }));
+    const r = await f.run({ maxTurns: 5, maxCost: { amount: 0.2, currency } });
+    await waitFor(() => r.events.find(isTerminal), "two reported debits");
+    expect(failedWith(r.events)).toBe("AGENT_BUDGET_EXCEEDED");
+    expect(f.requests()).toBe(2);
+    expect(f.runtime.usageEntries().map(entry => entry.receipt.cost)).toEqual([
+      { source: "reported", amount: 0.1, currency }, { source: "reported", amount: 0.1, currency },
+    ]);
+  });
+
+  it("十笔各 0.1 到达 1，费用只准派出十次", async () => {
+    const f = await fixture((n, response) => callRead(response, n, {
+      prompt_tokens: 1, completion_tokens: 1, cost: { amount: 0.1, currency: "USD" },
+    }));
+    const r = await f.run({ maxTurns: 12, maxCost: { amount: 1, currency: "USD" } });
+    await waitFor(() => r.events.find(isTerminal), "ten debits");
+    expect(failedWith(r.events)).toBe("AGENT_BUDGET_EXCEEDED");
+    expect(f.requests()).toBe(10);
+    expect(f.runtime.usageEntries().map(e => e.receipt.cost.amount)).toEqual(Array(10).fill(0.1));
+  });
+
+  it("只报命中数时保留输入未知，两本账都计入命中下界", async () => {
+    const f = await fixture((n, response) => callRead(response, n, {
+      completion_tokens: 2, prompt_tokens_details: { cached_tokens: 100 },
+    }));
+    const r = await f.run({ maxTurns: 3, maxTokens: 100 });
+    await waitFor(() => r.events.find(isTerminal), "partial prompt");
+    expect(f.requests()).toBe(1);
+    expect(failedWith(r.events)).toBe("AGENT_BUDGET_EXCEEDED");
+    expect(f.runtime.usage).toMatchObject({ spentTokens: 102, unknownCalls: 1 });
+    expect(f.runtime.usageEntries()[0]?.receipt.input.source).toBe("unknown");
+  });
+
+  it("按包含缓存的输入折算，两次已到上限，不能再多派一次", async () => {
+    const f = await fixture((n, response) => callRead(response, n, {
+      prompt_tokens: 80, completion_tokens: 10, prompt_tokens_details: { cached_tokens: 60 },
+    }), 0, () => ({ currency: "CNY", input: 2, output: 3, cacheRead: 0.5 }));
+    const r = await f.run({ maxTurns: 4, maxCost: { amount: 0.0002, currency: "CNY" } });
+    await waitFor(() => r.events.find(isTerminal), "cost budget termination");
+    expect(f.requests()).toBe(2);
+    expect(failedWith(r.events)).toBe("AGENT_BUDGET_EXCEEDED");
+    expect(r.events.filter(e => e.type === "usage-recorded").map(e => e.receipt.cost)).toEqual([
+      { source: "estimated", currency: "CNY", amount: 0.0001 },
+      { source: "estimated", currency: "CNY", amount: 0.0001 },
+    ]);
+  });
+
+  it("不合法的费用上限在开跑前拒绝", async () => {
+    const f = await fixture((_n, response) => response.end());
+    for (const maxCost of [{ amount: Number.NaN, currency: "USD" }, { amount: 1, currency: " " }, { amount: -1, currency: "USD" }]) {
+      await expect(f.run({ maxCost })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
+    }
+    expect(f.requests()).toBe(0);
+  });
+
   it("费用未知且设置了费用上限：第一笔如实记账，第二次派出前失败", async () => {
     const f = await fixture((n, response) => callRead(response, n, { prompt_tokens: 1, completion_tokens: 1 }));
     const r = await f.run({ maxTurns: 5, maxCost: { amount: 0.01, currency: "USD" } });
@@ -166,14 +291,25 @@ describe("✅ 这一跑自己的账：真实 Host 上被真的拦下", () => {
     expect(f.requests()).toBe(1);
   });
 
+  it("轮次刚好用完时仍交回最后答案", async () => {
+    const f = await fixture((_n, response) => {
+      response.writeHead(200, { "content-type": "text/event-stream" });
+      response.end('data: {"choices":[{"delta":{"content":"ready"}}]}\n\ndata: [DONE]\n\n');
+    });
+    const r = await f.run({ maxTurns: 1 });
+    expect(await waitFor(() => r.events.find(isTerminal), "last answer")).toMatchObject({ type: "completed" });
+    expect(r.events).toContainEqual(expect.objectContaining({ type: "text-delta", text: "ready" }));
+    expect(f.requests()).toBe(1);
+  });
+
   it("**轮次：到上限就停，之后零请求**", async () => {
     const f = await fixture((n, response) => callRead(response, n, { prompt_tokens: 1, completion_tokens: 1 }));
     const r = await f.run({ maxTurns: 2 });
     await waitFor(() => r.events.find(isTerminal), "the run to end");
-    // 轮次用完：码仍是 `TOOL_FAILED`（改成预算码留待下一批接口变更），话里说清用了几轮。
     const end = r.events.find(isTerminal);
     expect(end?.type).toBe("failed");
-    expect(failedWith(r.events)).toBe("TOOL_FAILED");
+    expect(failedWith(r.events)).toBe("AGENT_BUDGET_EXCEEDED");
+    expect(r.events.filter((event) => event.type === "tool-result")).toHaveLength(2);
     expect(end?.type === "failed" ? end.error.message : "").toMatch(/used all 2 of its turns/);
     expect(f.requests()).toBe(2);
     await sleep(200);

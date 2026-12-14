@@ -1,6 +1,7 @@
 import { createPrologueError, redactPublicText } from "../../kernel/core/index.js";
+import { commitCollection } from "./collection-commit.js";
 import type { ScopedStorage } from "../../runtime/core/index.js";
-import { assertHeaderIsSafe, HEADER_KEY, SHAPE_KEY, type Migrator } from "./collection.js";
+import { snapshotHeader, collectionKind, HEADER_KEY, SHAPE_KEY, type Migrator } from "./collection.js";
 
 /** 一次升级跑完之后说得清发生了什么。 */
 export interface MigrateReceipt {
@@ -17,6 +18,7 @@ export interface MigrateReceipt {
    * 再叫一次接着做——**不是「一半新一半旧还说成功」**。
    */
   readonly stoppedAtSafePoint: boolean;
+  readonly cursor?: string;
 }
 
 
@@ -37,14 +39,18 @@ export async function migrateCollection(input: {
   readonly migrators: readonly Migrator[];
   /** 一批最多搬多少行。搬完这批就停在安全点，剩下的下次接着。 */
   readonly batchSize?: number;
+  readonly cursor?: string;
 }): Promise<MigrateReceipt> {
+  input = { ...input };
+  const kind = collectionKind(input.store, input.collectionId);
   /*
    * 起点 → 从这儿出发的那几步。允许 `n → n+k` 跨版本跳：App 写一个 `1 → 3`
    * 就不必为了凑数补一个空的 `2`。只往前走——往回或原地的迁移器在 App 自己
    * 那份声明里就是错的，当场说出来。
    */
   const steps = new Map<number, Migrator[]>();
-  for (const migrator of input.migrators) {
+  for (const step of input.migrators) {
+    const migrator = { from: step.from, to: step.to, migrate: step.migrate.bind(step) };
     if (!Number.isInteger(migrator.from) || !Number.isInteger(migrator.to) || migrator.to <= migrator.from) {
       throw createPrologueError(
         "APPDATA_MIGRATION_INVALID",
@@ -84,23 +90,23 @@ export async function migrateCollection(input: {
   const migrated: string[] = [];
   const alreadyCurrent: string[] = [];
   const quarantined: { id: string; why: string }[] = [];
-  const budget = input.batchSize ?? 200;
-  let stoppedAtSafePoint = false;
+  const budget = input.batchSize ?? Infinity;
+  if (budget !== Infinity && (!Number.isSafeInteger(budget) || budget < 0)) {
+    throw createPrologueError("APPDATA_MIGRATION_INVALID", "A batch size must be a nonnegative integer.");
+  }
 
-  let cursor: string | undefined;
-  outer: for (;;) {
+  let cursor = input.cursor;
+  let stoppedAtSafePoint = budget === 0;
+  while (!stoppedAtSafePoint) {
     const page = await input.store.list({
-      kind: input.collectionId,
+      kind,
+      ...(Number.isFinite(budget) && { limit: budget - migrated.length }),
       ...(cursor === undefined ? {} : { cursor }),
     });
+    for (const id of page.damaged ?? []) quarantined.push({ id, why: "Unreadable stored envelope." });
     for (const record of page.records) {
       if (record.tombstoned) {
         continue;
-      }
-      if (migrated.length >= budget) {
-        // 停在声明过的安全点：**已搬的都完整落盘了**，没搬的还是旧版本。
-        stoppedAtSafePoint = true;
-        break outer;
       }
       const from = record.metadata[SHAPE_KEY];
       if (typeof from !== "number" || !Number.isInteger(from)) {
@@ -130,11 +136,11 @@ export async function migrateCollection(input: {
       let broke: string | undefined = path === undefined ? `no declared migrator path from version ${from}` : undefined;
       for (const step of path ?? []) {
         try {
-          shape = step.migrate(shape);
-          assertHeaderIsSafe(shape);
+          shape = snapshotHeader(step.migrate(shape));
         } catch (error) {
           // 迁移器自己抛了。**这一行隔离，别的行照常升。**
-          broke = `migrator ${step.from} to ${step.to} failed: ${redactPublicText((error as { message?: string }).message ?? "unknown")}`;
+          const detail = error instanceof Error && typeof error.message === "string" ? redactPublicText(error.message) : "unknown";
+          broke = `migrator ${step.from} to ${step.to} failed: ${detail}`;
           break;
         }
       }
@@ -146,7 +152,7 @@ export async function migrateCollection(input: {
       let secureBody: Uint8Array | undefined;
       if (record.hasSecureBody) {
         try {
-          secureBody = await input.store.readSecure({ kind: input.collectionId, id: record.id });
+          secureBody = await input.store.readSecure({ kind, id: record.id });
         } catch (error) {
           const reason =
             typeof error === "object" && error !== null && typeof (error as { message?: unknown }).message === "string"
@@ -158,8 +164,8 @@ export async function migrateCollection(input: {
       }
 
       try {
-        await input.store.commit({
-          kind: input.collectionId,
+        await commitCollection(input.store, {
+          kind,
           id: record.id,
           expectedVersion: record.version,
           metadata: { [SHAPE_KEY]: input.targetVersion, [HEADER_KEY]: shape },
@@ -174,6 +180,7 @@ export async function migrateCollection(input: {
       break;
     }
     cursor = page.cursor;
+    stoppedAtSafePoint = migrated.length >= budget;
   }
 
   return {
@@ -183,5 +190,6 @@ export async function migrateCollection(input: {
     alreadyCurrent,
     quarantined,
     stoppedAtSafePoint,
+    ...(stoppedAtSafePoint && cursor !== undefined && { cursor }),
   };
 }

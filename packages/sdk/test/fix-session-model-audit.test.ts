@@ -1,11 +1,11 @@
+import { sessionCommands } from "../src/session/core/index.js";
 import vm from "node:vm";
 import { describe, expect, it } from "vitest";
+import { createResourceLifecycle, createResourceStore } from "../src/resource/core/index.js";
 import {
   buildExport,
   collectRun,
   createPrologueError,
-  createResourceLifecycle,
-  createResourceStore,
   createRuntime,
   parseDocument,
   planRewind,
@@ -32,7 +32,7 @@ import { OPENAI_IMAGES } from "../src/model/plugin/openai-images.js";
 import { BUILT_IN_ADAPTERS } from "../src/model/plugin/registry.js";
 import { buildMultipart } from "../src/model/plugin/multipart.js";
 import { createStoredPublishedResources } from "../src/resource/core/index.js";
-import { ScopedStorage } from "../src/runtime/core/index.js";
+import { createPrivateResults, ScopedStorage } from "../src/runtime/core/index.js";
 import { createSessionLifecycle, searchSessions, startRun } from "../src/session/core/index.js";
 import { entryData } from "../src/session/core/entries.js";
 import { deserializeEvents, serializeEvents } from "../src/session/core/export.js";
@@ -146,12 +146,12 @@ describe("P0-15: function execute idempotency scope, validation order, and bound
         return { ok: true as const };
       },
     };
-    const alpha = registry.register({ id: "fn-alpha", version: 1, label: "alpha", validators });
-    const beta = registry.register({ id: "fn-beta", version: 1, label: "beta", validators });
+    const alpha = registry.register({ id: "fn-alpha", label: "alpha", validators });
+    const beta = registry.register({ id: "fn-beta", label: "beta", validators });
 
     let calls = 0;
     const engine = createFunctionEngine({
-      registry,
+      registry, results: createPrivateResults(scoped(), "function-attempt"), now: async () => Date.now(), onSkipped: () => {},
       call: async ({ text }) => {
         calls += 1;
         return {
@@ -453,14 +453,14 @@ describe("P1-04: Session serialized RMW updates & refresh() synchronization acro
 
       // Concurrent noteRewound calls must retain every record.
       await Promise.all([
-        a.noteRewound({ runId: "r1", seq: 0, atMs: 10, restored: ["a.ts"] }),
-        b.noteRewound({ runId: "r2", seq: 0, atMs: 20, restored: ["b.ts"] }),
+        sessionCommands(a).rewind(10, async () => ({ target: { run: { kind: "run", id: "r1", revision: 1 }, seq: 0 }, restored: ["a.ts"], view: [] })),
+        sessionCommands(b).rewind(20, async () => ({ target: { run: { kind: "run", id: "r2", revision: 1 }, seq: 0 }, restored: ["b.ts"], view: [] })),
       ]);
       const rewinds = await a.rewinds();
       expect(rewinds.map((one) => one.runId).sort()).toEqual(["r1", "r2"]);
 
       // Handle A adopts a run and enables privacy; Handle B must observe both via refresh().
-      await a.adoptRun(mintRef("run", "r-synced"), [
+      await sessionCommands(a).adoptRun(mintRef("run", "r-synced"), [
         { type: "prompt", role: "user", text: "hi", atMs: 1 },
         { type: "text-delta", text: "ok" },
         { type: "completed" },
@@ -503,7 +503,8 @@ describe("P1-05 & P3-10: ResourceStore revoke/expireAt/publishDurable/openStaged
       () => `res-${(next += 1)}`,
       undefined,
       {
-        load: async () => undefined,
+        load: async () => [],
+        onSkipped: () => undefined,
         save: async (snapshot) => {
           savedSnapshots.push(snapshot);
         },
@@ -520,7 +521,7 @@ describe("P1-05 & P3-10: ResourceStore revoke/expireAt/publishDurable/openStaged
     expect(store.lifeOf(h1.ref, 0)?.state).toBe("purged");
     expect(syncFailure(() => store.assertUsable(h1.ref, 0)).code).toBe("RESOURCE_NOT_PUBLISHED");
     expect(syncFailure(() => store.expireAt(h1.ref, 9999)).code).toBe("RESOURCE_NOT_PUBLISHED");
-    expect(savedSnapshots.at(-1)).toEqual({ edges: [], originals: [], expiries: [] });
+    expect(savedSnapshots.at(-1)).toEqual([{ id: h1.ref.id }]);
 
     // Orphan discarded stage cannot be revived by expireAt.
     const orphan = store.stage({ mediaKind: "text", byteLength: 2, label: "orphan" });
@@ -643,6 +644,7 @@ describe("P1-16: bounded timeout in model-response & image-surface", () => {
     const surface = createImageSurface({
       responses,
       resources: {
+        assertUsable: (ref, atMs) => resourceStore.assertUsable(ref, atMs),
         readAllBytes: async () => new Uint8Array(0),
         stage: (spec) => resourceStore.stage(spec),
         revoke: (ref) => resourceStore.revoke(ref),
@@ -768,12 +770,12 @@ describe("P1-17: planRewind delta merging / steer-withdrawn / mid-run checkpoint
       const parent = await runtime.sessions.create();
       const r1 = mintRef("run", "r1");
       const r2 = mintRef("run", "r2");
-      await parent.adoptRun(r1, [
+      await sessionCommands(parent).adoptRun(r1, [
         { type: "prompt", role: "user", text: "first question", atMs: 1 },
         { type: "text-delta", text: "first answer" },
         { type: "completed" },
       ]);
-      await parent.adoptRun(r2, [
+      await sessionCommands(parent).adoptRun(r2, [
         { type: "prompt", role: "user", text: "FUTURE SECRET QUESTION", atMs: 2 },
         { type: "text-delta", text: "FUTURE SECRET ANSWER" },
         { type: "completed" },
@@ -1055,19 +1057,19 @@ describe("P3-09, P3-10, P3-11: entries, search, export, multipart/speech/repair,
       const durable = await runtime.sessions.create();
       const resA = mintRef("resource", "res-a");
       const resB = mintRef("resource", "res-b");
-      await durable.adoptRun(mintRef("run", "r1"), [
+      await sessionCommands(durable).adoptRun(mintRef("run", "r1"), [
         { type: "tool-result", callId: "c1", name: "read", text: "ok", resourceRef: resA },
         { type: "command-receipt", callId: "c-cmd", commandId: "cmd-1", effectRef: mintRef("effect", "e1"), receiptRef: resB },
         { type: "completed" },
       ]);
-      await durable.adoptRun(mintRef("run", "r2"), [
+      await sessionCommands(durable).adoptRun(mintRef("run", "r2"), [
         { type: "tool-result", callId: "c2", name: "read", text: "ok", resourceRef: resA },
         { type: "completed" },
       ]);
       expect((await durable.previewPurge()).resources).toBe(2);
 
       const ephemeral = await runtime.sessions.create({ ephemeral: true });
-      await ephemeral.adoptRun(mintRef("run", "e1"), [
+      await sessionCommands(ephemeral).adoptRun(mintRef("run", "e1"), [
         { type: "tool-result", callId: "c1", name: "read", text: "ok", resourceRef: resA },
         { type: "completed" },
       ]);
@@ -1123,13 +1125,13 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
       storage: {
         get: (input) => inner.get(input),
         list: (input) => inner.list(input),
-        commit: async (input) => {
-          if (input.kind.endsWith(`~${RUN_KIND}`) && input.id.includes(".run-fail-")) {
+        commit: input => inner.commit(input),
+        commitBatch: async inputs => {
+          if (inputs.some(input => input.kind.endsWith("~" + RUN_KIND) && input.id.includes(".run-fail-"))) {
             throw createPrologueError("STORAGE_UNAVAILABLE", "forced commit failure");
           }
-          return inner.commit(input);
+          return inner.commitBatch(inputs);
         },
-        commitBatch: (inputs) => inner.commitBatch(inputs),
         remove: (input) => inner.remove(input),
         purge: (input) => inner.purge(input),
         discard: async (input) => {
@@ -1159,7 +1161,7 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
       // in `blocks.settle()` (outside `serialize`). All 66 reject immediately while slowRun stays in `inFlightCommits`.
       for (let i = 0; i < 66; i += 1) {
         await expect(
-          session.adoptRun(mintRef("run", `run-fail-${i}`), [{ type: "completed" }]),
+          sessionCommands(session).adoptRun(mintRef("run", `run-fail-${i}`), [{ type: "completed" }]),
         ).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
       }
 
@@ -1342,7 +1344,6 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
     let allowBeta = true;
     const alpha = registry.register({
       id: "fn-a",
-      version: 1,
       label: "alpha",
       validators: {
         validateInput: () => ({ ok: true }),
@@ -1351,7 +1352,6 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
     });
     const beta = registry.register({
       id: "fn-b",
-      version: 1,
       label: "beta",
       validators: {
         validateInput: () => ({ ok: true }),
@@ -1362,7 +1362,7 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
     let failCall = false;
     let callSeq = 0;
     const engine = createFunctionEngine({
-      registry,
+      registry, results: createPrivateResults(scoped(), "function-attempt"), now: async () => Date.now(), onSkipped: () => {},
       call: async ({ text }) => {
         callSeq += 1;
         if (failCall) {
@@ -1398,29 +1398,15 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
     expect(replayed.output).toEqual({ from: "alpha" });
     expect(replayed.replayed).toBe(true);
 
-    // Hydrate > 1024 entries whose receipt.idempotencyKey is missing: oldest key must be evicted from byKey without leaking.
-    const loaded = Array.from({ length: 1026 }, (_, i) => ({
-      idempotencyKey: `hyd-${i}`,
-      contractVersion: 1,
-      inputFingerprint: JSON.stringify({ i }),
-      receipt: {
-        runRef: mintRef("run", `hr-${i}`),
-        contractRef: alpha.ref,
-        contractVersion: 1,
-        output: { i },
-        replayed: false,
-      },
-    }));
-    const hydratedEngine = createFunctionEngine({
-      registry,
-      attempts: { load: async () => loaded, save: async () => undefined },
-      call: async () => {
-        throw new Error("should not call");
-      },
-    });
-    await hydratedEngine.hydrate();
-    expect((await failure(() => hydratedEngine.replay("hyd-0"))).code).toBe("FUNCTION_RUN_NOT_REPLAYABLE");
-    expect((await hydratedEngine.replay("hyd-1025")).output).toEqual({ i: 1025 });
+    // No process-local cap may make the first successful key billable again.
+    failCall = false;
+    for (let i = 0; i < 1026; i++) await engine.run({ ...common, contractRef: alpha.ref, input: { i }, idempotencyKey: "hyd-" + i });
+    const before = callSeq;
+    const longAgo = await engine.run({ ...common, contractRef: alpha.ref, input: { i: 0 }, idempotencyKey: "hyd-0" });
+    expect(longAgo.replayed).toBe(true);
+    expect(callSeq).toBe(before);
+    expect((await engine.replay("hyd-0")).runRef).toEqual(longAgo.runRef);
+    expect((await engine.replay("hyd-1025")).output).not.toEqual(longAgo.output);
   });
 
   it("#6: planRewind preserves pre-steer same-turn edits and treats seq=0 carriedOpening / post-injected opening as opening targets", async () => {
@@ -1533,7 +1519,8 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
       () => `r7b-${(idSeq += 1)}`,
       undefined,
       {
-        load: async () => undefined,
+        load: async () => [],
+        onSkipped: () => undefined,
         save: async (snap) => {
           saved.push(snap);
         },
@@ -1567,7 +1554,7 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
     expect(collected.purged.map((one) => one.id)).toEqual([hbRef.id]);
     expect(store2.lifeOf(hbRef, 0)?.state).toBe("purged");
     await store2.settle();
-    expect(saved.at(-1)).toEqual({ edges: [], originals: [], expiries: [] });
+    expect(saved.at(-1)).toEqual([{ id: hbRef.id }]);
 
     // 7.3: hydrate() skips blocked refs across originals, edges, and expiries without throwing RESOURCE_NOT_PUBLISHED.
     const parentRef = mintRef("resource", "orig-revoked");
@@ -1577,17 +1564,12 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
       () => "unused",
       undefined,
       {
-        load: async () => ({
-          originals: [parentRef.id],
-          edges: [
-            { parent: parentRef, child: childRef, kind: "preview" },
-            { parent: parentRef, child: blockedChildRef, kind: "output" },
-          ],
-          expiries: [
-            { id: parentRef.id, atMs: 100 },
-            { id: childRef.id, atMs: 200 },
-          ],
-        }),
+        load: async () => [
+          { id: parentRef.id, link: "original", expiresAtMs: 100 },
+          { id: childRef.id, link: { parent: parentRef, child: childRef, kind: "preview" }, expiresAtMs: 200 },
+          { id: blockedChildRef.id, link: { parent: parentRef, child: blockedChildRef, kind: "output" } },
+        ],
+        onSkipped: () => undefined,
         save: async () => undefined,
       },
     );
@@ -1619,7 +1601,7 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
     });
     try {
       const parent = await runtime.sessions.create();
-      await parent.adoptRun(mintRef("run", "r1"), [
+      await sessionCommands(parent).adoptRun(mintRef("run", "r1"), [
         { type: "prompt", role: "user", text: "initial task", atMs: 1 },
         { type: "text-delta", text: "before steer" },
         { type: "prompt", role: "user", text: "applied steer", atMs: 2, steerId: "st-applied" },
@@ -1631,7 +1613,7 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
         { type: "prompt", role: "user", text: "never applied", atMs: 4, steerId: "st-never" },
         { type: "completed" },
       ]);
-      await parent.adoptRun(mintRef("run", "r2"), [
+      await sessionCommands(parent).adoptRun(mintRef("run", "r2"), [
         // Cumulative opening repeats "initial task" plus carried steer with steer-applied.
         { type: "prompt", role: "user", text: "initial task", atMs: 10 },
         { type: "prompt", role: "user", text: "carried steer", atMs: 10, steerId: "st-carried", carried: { from: "r1" } },
@@ -1654,7 +1636,7 @@ describe("Round-2 core review fixes (#1-#12 & minor)", () => {
     const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
     try {
       const session = await runtime.sessions.create();
-      await session.adoptRun(mintRef("run", "r1"), [
+      await sessionCommands(session).adoptRun(mintRef("run", "r1"), [
         { type: "prompt", role: "user", text: "find needle here", atMs: 1 },
         { type: "completed" },
       ]);

@@ -46,7 +46,40 @@ export interface RewindReview {
 }
 
 /** 工作区按检查点回退之后的公开回执：恢复路径加上真实 Effect。 */
+type RewindDigestSide =
+  | { readonly exists: false }
+  | { readonly exists: true; readonly byteLength: number; readonly digest: string };
+
+/** Explicit byte review only. No text is fabricated for a binary or over-limit file. */
+export interface DigestRewindReview extends Omit<RewindReview, "version" | "files"> {
+  readonly version: 2;
+  readonly format: "sha256";
+  readonly files: readonly {
+    readonly path: string;
+    readonly current: RewindDigestSide;
+    readonly restored: RewindDigestSide;
+  }[];
+}
+
+function digestSide(length: number | null | undefined, digest: string | undefined): RewindDigestSide {
+  if (length === null && digest === undefined) return Object.freeze({ exists: false });
+  if (typeof length === "number" && Number.isSafeInteger(length) && length >= 0 &&
+      typeof digest === "string" && /^[a-f0-9]{64}$/.test(digest)) {
+    return Object.freeze({ exists: true, byteLength: length, digest });
+  }
+  throw createPrologueError("WORKSPACE_READ_FAILED", "The host cannot verify both sides of this rewind; nothing was written.");
+}
+
+function digestFiles(preview: RewindPreview): DigestRewindReview["files"] {
+  return Object.freeze(preview.files.map(file => Object.freeze({
+    path: file.path,
+    current: digestSide(file.byteLengths?.current, file.current),
+    restored: digestSide(file.byteLengths?.restored, file.restored),
+  })));
+}
+
 export interface WorkspaceRewindReceipt {
+  readonly leaseReleaseFailed?: true;
   readonly restored: readonly string[];
   readonly effectRef: ExactRef<"effect">;
 }
@@ -93,6 +126,8 @@ function reviewableFiles(preview: RewindPreview): RewindReview["files"] {
 }
 
 export function attachCheckpointMutations(input: {
+  readonly withPaths: import("./mutate-context.js").MutatorContext["withPaths"];
+  readonly signal: AbortSignal;
   readonly host: PrologueHost;
   readonly rootRef: ExactRef<"authorized-root">;
   readonly effects: EffectChain;
@@ -100,7 +135,8 @@ export function attachCheckpointMutations(input: {
   readonly canWrite: (relativePath: string) => boolean;
   readonly sessionId?: string;
   readonly runId?: () => string | undefined;
-  readonly publishReview: (review: RewindReview) => Promise<ExactRef<"resource">>;
+  readonly publishReview: (review: RewindReview | DigestRewindReview) => Promise<ExactRef<"resource">>;
+  readonly sessionRewind: boolean;
   readonly reviewMaxBytes: number;
   readonly gated: (
     proposal: EffectProposal,
@@ -116,10 +152,30 @@ export function attachCheckpointMutations(input: {
     expectPreview?: string,
     gate?: EffectGate,
     operationKey?: string,
+    /** Defaults to full text. Digest mode requires a version 2 review consumer. */
+    reviewMode?: "text" | "digest",
   ): Promise<WorkspaceRewindReceipt>;
 } {
   const rootRef = input.rootRef;
+  const assertActive = (): void => {
+    if (input.signal.aborted) throw createPrologueError("CANCELLED", "This run was cancelled; nothing was restored.");
+  };
   const boundSession = input.sessionId;
+  // Each Session preview and confirmation owns a fresh mutator. Earlier
+  // checkpoints in the same batch see the preceding restore as their current
+  // side. Retain only those encoded sizes, never the contents.
+  const restoredSizes = input.sessionRewind ? new Map<string, number>() : undefined;
+  const readPreview = (checkpointId: string, text: boolean) => input.host.previewRewind({
+    rootRef, checkpointId,
+    ...(text && { includeContents: true, maxBytes: input.reviewMaxBytes }),
+    ...(boundSession === undefined ? {} : { sessionId: boundSession }),
+  });
+  const reviewHeader = (preview: RewindPreview, operationKey?: string) => ({
+    kind: WORKSPACE_REWIND_KIND, rootRef, checkpointId: preview.checkpointId,
+    sessionId: preview.sessionId, runId: preview.runId, previewFingerprint: preview.fingerprint,
+    ...(operationKey === undefined ? {} : { operationKey }),
+  } as const);
+
 
 
   return {
@@ -132,14 +188,27 @@ export function attachCheckpointMutations(input: {
     },
 
     async previewRewind(checkpointId) {
-      return input.host.previewRewind({
-        rootRef,
-        checkpointId,
-        ...(boundSession === undefined ? {} : { sessionId: boundSession }),
-      });
+      const preview = await readPreview(checkpointId, restoredSizes !== undefined);
+      if (!restoredSizes) return preview;
+      const files = reviewableFiles(preview);
+      const encodedSize = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
+      let size = encodedSize({ ...reviewHeader(preview), version: 1, files });
+      for (const file of files) {
+        const prior = restoredSizes.get(file.path);
+        if (prior !== undefined) size += prior - encodedSize(file.current);
+        restoredSizes.set(file.path, encodedSize(file.restored));
+      }
+      if (size > input.reviewMaxBytes) {
+        throw createPrologueError("RESOURCE_LIMIT_EXCEEDED", "A rewind review exceeds the resource budget. No files were changed.");
+      }
+      return { ...preview, files: preview.files.map(({ path, current, restored }) => ({ path, current, restored })) };
     },
 
-    async rewind(checkpointId, now, expectPreview, gate, operationKey) {
+    async rewind(checkpointId, now, expectPreview, gate, operationKey, reviewMode = "text") {
+      assertActive();
+      if (reviewMode !== "text" && reviewMode !== "digest") {
+        throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A rewind review must request text or digests.");
+      }
       if (operationKey === "") {
         throw createPrologueError(
           "RUNTIME_OPTIONS_INVALID",
@@ -152,35 +221,24 @@ export function attachCheckpointMutations(input: {
           `The "${input.limits.mode}" mode may not change files.`,
         );
       }
-      const preview = await input.host.previewRewind({
-        rootRef,
-        checkpointId,
-        includeContents: true,
-        maxBytes: input.reviewMaxBytes,
-        ...(boundSession === undefined ? {} : { sessionId: boundSession }),
-      });
+      const preview = await readPreview(checkpointId, reviewMode === "text");
       if (expectPreview !== undefined && preview.fingerprint !== expectPreview) {
         throw createPrologueError(
           "CHECKPOINT_STALE",
           "The files changed since that rewind was previewed; nothing was written. Preview again.",
         );
       }
-      const files = reviewableFiles(preview);
-      for (const file of files) {
-        assertWorkspaceWritable(input, file.path);
+      if (preview.checkpointId !== checkpointId || !preview.files.length ||
+          (boundSession !== undefined && preview.sessionId !== boundSession) || !preview.fingerprint) {
+        throw createPrologueError("WORKSPACE_READ_FAILED", "The host returned an incomplete or unrelated rewind preview.");
       }
+      for (const file of preview.files) assertWorkspaceWritable(input, file.path);
       const runNow = input.runId?.();
-      const review: RewindReview = Object.freeze({
-        kind: WORKSPACE_REWIND_KIND,
-        version: 1,
-        rootRef,
-        checkpointId,
-        sessionId: preview.sessionId,
-        runId: preview.runId,
-        previewFingerprint: preview.fingerprint,
-        files,
-        ...(operationKey === undefined ? {} : { operationKey }),
-      });
+      const common = reviewHeader(preview, operationKey);
+      const review: RewindReview | DigestRewindReview = reviewMode === "digest"
+        ? Object.freeze({ ...common, version: 2, format: "sha256", files: digestFiles(preview) })
+        : Object.freeze({ ...common, version: 1, files: reviewableFiles(preview) });
+      const { files } = review;
       const reviewRef = await input.publishReview(review);
       const inputFingerprint = fingerprintJson({
         kind: "rewind",
@@ -190,11 +248,8 @@ export function attachCheckpointMutations(input: {
         originSession: preview.sessionId ?? null,
         originRun: preview.runId ?? null,
         preview: preview.fingerprint,
-        files: files.map((file) => ({
-          path: file.path,
-          current: file.current,
-          restored: file.restored,
-        })),
+        version: review.version,
+        files,
         ...(runNow === undefined ? {} : { run: runNow }),
         ...(operationKey === undefined ? {} : { operationKey }),
       });
@@ -236,6 +291,7 @@ export function attachCheckpointMutations(input: {
                     },
                   }),
             };
+      assertActive();
       const effect = await input.gated(
         {
           kind: "local_write",
@@ -257,23 +313,31 @@ export function attachCheckpointMutations(input: {
           "This rewind is denied by the current gate or policy; nothing was written.",
         );
       }
+      if (input.signal.aborted && (effect.state === "awaiting-approval" || effect.state === "authorized")) await input.effects.cancel(effect.ref);
+      assertActive();
       let restored: readonly string[] = [];
-      await input.effects.dispatch(effect.ref, {
-        recheck: () =>
-          input.limits.mayMutateFiles &&
-          files.every((file) => input.canWrite(file.path) && !isReadOnlyMetadata(file.path)),
-        run: async () => {
-          restored = (
-            await input.host.rewindToCheckpoint({
-              rootRef,
-              checkpointId,
-              expectPreview: preview.fingerprint,
-              ...(boundSession === undefined ? {} : { sessionId: boundSession }),
-            })
-          ).restored;
-        },
+      if (effect.state === "awaiting-approval" || effect.state === "denied" || effect.state === "cancelled") {
+        throw createPrologueError("EFFECT_NOT_AUTHORIZED", "This rewind is not authorized.");
+      }
+      const leaseReleaseFailed = await input.withPaths(files.map(file => file.path), input.signal, effect.ref, async () => {
+        await input.effects.dispatch(effect.ref, {
+          recheck: () =>
+            !input.signal.aborted && input.limits.mayMutateFiles &&
+            files.every((file) => input.canWrite(file.path) && !isReadOnlyMetadata(file.path)),
+          run: async () => {
+            assertActive();
+            restored = (
+              await input.host.rewindToCheckpoint({
+                rootRef,
+                checkpointId,
+                expectPreview: preview.fingerprint,
+                ...(boundSession === undefined ? {} : { sessionId: boundSession }),
+              })
+            ).restored;
+          },
+        });
       });
-      return Object.freeze({ restored, effectRef: effect.ref });
+      return Object.freeze({ restored, effectRef: effect.ref, ...(leaseReleaseFailed && { leaseReleaseFailed: true as const }) });
     },
   };
 }

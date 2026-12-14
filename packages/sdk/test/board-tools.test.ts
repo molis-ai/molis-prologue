@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   createRuntime,
-  DEFAULT_BOARD_LIMITS,
   type ExactRef,
   type ModelEvent,
   type PolicyRule,
@@ -71,7 +70,7 @@ interface Bench {
  * @param rules 这台 Runtime 的规则。默认放行工具那一类；给空数组就是
  * **一条规则都没有**，于是每一次调用都撞默认拒绝。
  */
-async function bench(rules: readonly PolicyRule[] = [ALLOW_TOOLS]): Promise<Bench> {
+async function bench(rules: readonly PolicyRule[] = [ALLOW_TOOLS], maxReportChars?: number): Promise<Bench> {
   const turns: { readonly frames: readonly string[] }[] = [];
   const host = createMemoryHost({
     network: { model: true },
@@ -79,6 +78,7 @@ async function bench(rules: readonly PolicyRule[] = [ALLOW_TOOLS]): Promise<Benc
     script: { turns },
   });
   const runtime = await createRuntime({
+    ...(maxReportChars && { config: { orchestration: { board: { maxReportChars } } } }),
     app: APP,
     host,
     network: { model: true },
@@ -546,7 +546,7 @@ describe("模型手上那块任务图", () => {
   });
 
   it("**一条进展超长截断、以 … 收尾**，进展和顺带的状态照样落下", async () => {
-    const it_ = await bench();
+    const it_ = await bench(undefined, 4000);
     const shared = await blank(it_.runtime);
     it_.stage([
       call("c1", "board-plan", { board: shared, nodes: twoSteps("worker") }),
@@ -554,7 +554,7 @@ describe("模型手上那块任务图", () => {
     ]);
     const board = boardIdIn((await it_.run(it_.characters.planner)).join("\n"));
     it_.stage([
-      call("c2", "board-report", { board, version: PLANNED + 2, node: "read", note: "x".repeat(DEFAULT_BOARD_LIMITS.maxReportChars + 1), state: "blocked" }),
+      call("c2", "board-report", { board, version: PLANNED + 2, node: "read", note: "x".repeat(4000 + 1), state: "blocked" }),
       say("tried"),
     ]);
     const said = (await it_.run(it_.characters.worker, await it_.on(board, "read"))).join("\n");
@@ -562,25 +562,49 @@ describe("模型手上那块任务图", () => {
     const held = it_.runtime.boards.get(mintRef("task-board", board));
     const read = held.nodes.find((node) => node.id === "read");
     expect(read?.state).toBe("blocked");
-    expect(read?.reports.at(-1)?.note).toHaveLength(DEFAULT_BOARD_LIMITS.maxReportChars);
+    expect(read?.reports.at(-1)?.note).toHaveLength(4000);
     expect(read?.reports.at(-1)?.note.endsWith("…")).toBe(true);
     await it_.runtime.shutdown();
   });
 
-  it("**缺失败策略整张拒绝**，一个节点都不写", async () => {
-    const it_ = await bench();
-    it_.stage([
-      call("c1", "board-plan", { nodes: [{ id: "read", title: "read it" }] }),
-      say("tried"),
-    ]);
-    const denied = (await it_.run(it_.characters.planner)).join("\n");
-    /*
-     * 替它挑一个默认的话，「这张图会怎么收场」就成了 SDK 悄悄替它
-     * 决定的事——而那正是进图时要冻住、之后不许改口的那一栏。
-     */
-    expect(denied).toContain('"onFailure" is required');
-    expect(denied).not.toContain("at version");
-    await it_.runtime.shutdown();
+  it("uses block-for-human only for omitted policy on planning and adding a revision", async () => {
+    const b = await bench();
+    try {
+      const board = await blank(b.runtime);
+      b.stage([
+        call("c1", "board-plan", { board, nodes: [
+          { id: "read", title: "read it" },
+          { id: "fix", title: "fix", dependsOn: ["read"], onFailure: "cancel-dependents" },
+        ] }),
+        call("c2", "board-revise", { board, version: PLANNED, change: "add", node: "test", title: "test", dependsOn: ["fix"] }),
+        say("planned"),
+      ]);
+      await b.run(b.characters.planner);
+      const held = b.runtime.boards.get(mintRef("task-board", board));
+      expect(held.version).toBe(PLANNED + 1);
+      expect(held.nodes.map(n => [n.id, n.onFailure])).toEqual([
+        ["read", "block-for-human"], ["fix", "cancel-dependents"], ["test", "block-for-human"],
+      ]);
+    } finally { await b.runtime.shutdown(); }
+  });
+
+  it("rejects an invalid policy for the whole group and still requires board-open to be explicit", async () => {
+    const b = await bench();
+    try {
+      const board = await blank(b.runtime);
+      b.stage([
+        call("c1", "board-plan", { board, nodes: [
+          { id: "read", title: "read it" }, { id: "fix", title: "fix", onFailure: "go-on" },
+        ] }),
+        call("c2", "board-revise", { board, version: 1, change: "add", node: "test", title: "test", onFailure: null }),
+        call("c3", "board-open", { id: "extra", title: "not a plan" }),
+        say("done"),
+      ]);
+      const results = await b.run(b.characters.planner);
+      expect(results).toHaveLength(3);
+      for (const output of results) expect(output).toContain("onFailure");
+      expect(b.runtime.boards.get(mintRef("task-board", board))).toMatchObject({ nodes: [], version: 1 });
+    } finally { await b.runtime.shutdown(); }
   });
 
   it("**放下自己那一步底下失败的步骤**（abandon）：那一步报得成成功；别处的、别的板上的被拒，板不动", async () => {

@@ -78,35 +78,36 @@ export class MemoryPurgePreview {
     checkMemoryCancellation(input.signal);
     if (this.store?.scanIdentities === undefined || this.store.inspectIdentity === undefined)
       throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Session purge preview requires canonical registry inspection.");
-    const page = await this.store.scanIdentities({ limit, ...(cursor === undefined ? {} : { cursor }), ...(input.signal === undefined ? {} : { signal: input.signal }) });
-    checkMemoryCancellation(input.signal);
+    const store = this.store;
     const results: Result[] = [], issues: { code: string }[] = [];
-    for (const identity of page.records) {
-      checkMemoryCancellation(input.signal);
-      if (identity.valid && identity.cleared) continue;
-      if (!identity.valid || identity.version !== 1 || identity.state !== "active" || !identity.scope.startsWith("owner.")) {
-        issues.push({ code: "STORAGE_RECONCILE_REQUIRED" }); continue;
-      }
-      // This is the canonical registry address, not a guessed business owner or project.
-      const address = { kind: "owner" as const, id: identity.scope.slice("owner.".length) };
-      const row = await this.store.get(address, identity.id, 1);
-      checkMemoryCancellation(input.signal);
-      if (row === undefined || row.at !== identity.at) throw createPrologueError("STORAGE_CONFLICT", "A Session purge scan changed.");
-      let decoded: DecodedPurgeRow;
-      try {
-        const raw = row.value as { scope?: MemoryScope; owner?: string } | undefined;
-        if (!raw || !["user", "app", "project", "session", "character"].includes(raw.scope!) || typeof raw.owner !== "string" || !raw.owner.trim()
-          || `owner.${memoryRegistryScope(raw.scope!, raw.owner).id}` !== identity.scope)
-          throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The canonical memory address and row identity disagree.");
-        decoded = this.decode(row, { scope: raw.scope!, owner: raw.owner });
-      } catch (error) {
-        if (!isPrologueError(error) || !["MEMORY_NOT_ACCEPTED", "MEMORY_META_INVALID", "REGISTRY_SHAPE_AHEAD", "STORAGE_RECONCILE_REQUIRED"].includes(error.code)) throw error;
-        issues.push({ code: error.code }); continue;
-      }
-      if (decoded.target.sessionRef?.id !== input.selection.sessionRef.id) continue;
-      results.push(await this.inspect(decoded, input, grant));
-    }
-    await page.verify();
+    const page = await this.store.scanIdentities({ limit, ...(cursor === undefined ? {} : { cursor }),
+      ...(input.signal === undefined ? {} : { signal: input.signal }),
+      inspect: async identity => {
+        checkMemoryCancellation(input.signal);
+        if (identity.valid && identity.cleared) return;
+        if (!identity.valid || identity.state !== "active" || !identity.scope.startsWith("owner.")) {
+          issues.push({ code: "STORAGE_RECONCILE_REQUIRED" }); return;
+        }
+        // This is the canonical registry address, not a guessed business owner or project.
+        const address = { kind: "owner" as const, id: identity.scope.slice("owner.".length) };
+        const row = await store.get(address, identity.id);
+        checkMemoryCancellation(input.signal);
+        if (row === undefined || row.at !== identity.at) throw createPrologueError("STORAGE_CONFLICT", "A Session purge scan changed.");
+        let decoded: DecodedPurgeRow;
+        try {
+          const raw = row.value as { scope?: MemoryScope; owner?: string } | undefined;
+          if (!raw || !["user", "app", "project", "session", "character"].includes(raw.scope!) || typeof raw.owner !== "string" || !raw.owner.trim()
+            || `owner.${memoryRegistryScope(raw.scope!, raw.owner).id}` !== identity.scope)
+            throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The canonical memory address and row identity disagree.");
+          decoded = this.decode(row, { scope: raw.scope!, owner: raw.owner });
+        } catch (error) {
+          if (!isPrologueError(error) || !["MEMORY_NOT_ACCEPTED", "MEMORY_META_INVALID", "REGISTRY_SHAPE_AHEAD", "STORAGE_RECONCILE_REQUIRED"].includes(error.code)) throw error;
+          issues.push({ code: error.code }); return;
+        }
+        if (decoded.target.sessionRef?.id !== input.selection.sessionRef.id) return;
+        results.push(await this.inspect(decoded, input, grant));
+      },
+    });
     grant.assertCurrent(); for (const result of results) result.assertSession(); checkMemoryCancellation(input.signal);
     return freezeMemoryValue({ outcome: issues.length ? "partial" : "completed", items: results.map(result => result.item), issues,
       exhausted: page.exhausted, ...(page.cursor === undefined ? {} : { cursor: fixed.continuation(page.cursor) }) });
@@ -121,6 +122,7 @@ export class MemoryPurgePreview {
       checkMemoryCancellation(input.signal);
       const { page } = await scanMemoryPage({ scan: this.store?.scanValidated?.bind(this.store) }, fixed);
       checkMemoryCancellation(input.signal);
+      if (page.damaged?.length) issues.push({ code: "STORAGE_RECONCILE_REQUIRED" });
       for (const row of page.rows) {
         let decoded: DecodedPurgeRow;
         try { decoded = this.decode(row, input); } catch (error) {

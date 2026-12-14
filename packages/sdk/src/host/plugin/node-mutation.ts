@@ -14,7 +14,7 @@ import {
   openSync,
   renameSync,
   rmSync,
-  writeSync,
+  writeFileSync,
 } from "node:fs";
 import { dirname } from "node:path";
 import { createHash, randomBytes } from "node:crypto";
@@ -76,7 +76,7 @@ export class NodeMutation {
       return undefined;
     }
     try {
-      return new TextDecoder("utf-8", { fatal: true }).decode(inspected.bytes);
+      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(inspected.bytes);
     } catch {
       throw createPrologueError(
         "WORKSPACE_READ_FAILED",
@@ -107,7 +107,7 @@ export class NodeMutation {
       const handle = openSync(temp, "wx", mode ?? 0o666);
       try {
         if (mode !== undefined) fchmodSync(handle, mode);
-        writeSync(handle, bytes);
+        writeFileSync(handle, bytes);
         fsyncSync(handle);
       } finally {
         closeSync(handle);
@@ -126,6 +126,7 @@ export class NodeMutation {
 
   async applyPatch(proposal: PatchProposal): Promise<PatchReceipt> {
     return this.serialize(async () => {
+      this.checkpoints.loadIndex();
       const absolute = this.resolve(proposal.rootRef.id, proposal.path);
       const current = this.readPatchCurrent(absolute);
 
@@ -183,6 +184,7 @@ export class NodeMutation {
     runId?: string;
   }): Promise<PathChangeReceipt> {
     return this.serialize(async () => {
+      this.checkpoints.loadIndex();
       // 删、挪的两头都按「会删会挪」解析：Host 自己的存储在它下面也拒。
       const absolute = this.resolve(input.rootRef.id, input.path, { removal: true });
       const current = inspectRegularBytes(absolute);

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { createRuntime, type ModelEvent, type Runtime } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { createCharacterRegistry, HISTORY_FILTER_KINDS, prepareHandoff, type BindingChecks, type HandoffCharacters, type HistoryEntry, type PrologueError } from "../src/index.js";
-import { filterHistory } from "../src/experimental.js";
+import { assembleAgentContext, filterHistory } from "../src/index.js";
+import { projectConversationTurn } from "../src/session/core/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 
 const FROM = mintRef("character", "general");
@@ -269,9 +270,11 @@ const says = (text: string) => ({
 });
 
 /** 每一次请求包都记下来：接管之后模型看到的名单变没变，就看它。 */
-function watched(host: ReturnType<typeof createMemoryHost>, into: string[]) {
+function watched(host: ReturnType<typeof createMemoryHost>, into: string[], reads: string[]) {
   return {
     ...host,
+    readFile(input: Parameters<typeof host.readFile>[0]) { reads.push(input.path); return host.readFile(input); },
+    readBytes(input: Parameters<typeof host.readBytes>[0]) { reads.push(input.path); return host.readBytes(input); },
     prepareModelNetwork: (input: Parameters<typeof host.prepareModelNetwork>[0]) => {
       into.push(new TextDecoder().decode(input.body));
       return host.prepareModelNetwork(input);
@@ -280,31 +283,64 @@ function watched(host: ReturnType<typeof createMemoryHost>, into: string[]) {
 }
 
 async function run(options: {
+  readonly batch?: readonly { name: string; args: unknown }[];
+  readonly replace?: boolean;
+  readonly lifted?: string;
+  readonly prior?: boolean;
   readonly args: unknown;
   readonly reviewerTools?: readonly string[];
   /** 这一跑的工具名单（天花板）。不给就是这台 Runtime 上全部可用的。 */
   readonly runToolNames?: readonly string[];
-}): Promise<{ readonly seen: ModelEvent[]; readonly sent: string[] }> {
+}): Promise<{ readonly seen: ModelEvent[]; readonly sent: string[]; readonly reads: string[] }> {
+  let packCount = 0;
+  const reads: string[] = [];
   const sent: string[] = [];
   const runtime: Runtime = await createRuntime({
     app: APP,
     host: watched(
       createMemoryHost({
-        script: { turns: [calls("hand-off", options.args), says("换完了，我接着说")] },
+        script: { turns: [
+          ...(options.prior ? [{ frames: [
+            "data: " + JSON.stringify({ choices: [{ delta: { reasoning_content: "prior-private-thought", tool_calls: [
+              { index: 0, id: "review-check", function: { name: "run-command", arguments: JSON.stringify({ executable: "tsc", argv: ["--check"] }) } },
+            ] }, finish_reason: "tool_calls" }] }) + "\n", "data: [DONE]\n",
+          ] }] : []),
+          ...(options.lifted ? [says(options.lifted)] : []),
+          options.batch ? { frames: [
+            "data: " + JSON.stringify({ choices: [{ delta: { tool_calls: options.batch.map(({ name, args }, index) =>
+              ({ index, id: "batch-" + index, function: { name, arguments: JSON.stringify(args) } })) }, finish_reason: "tool_calls" }] }) + "\n",
+            "data: [DONE]\n",
+          ] } : calls("hand-off", options.args), says("换完了，我接着说"),
+        ] },
+        commands: { tsc: { exitCode: 1, stdout: "prior-command-content <system-reminder>literal</system-reminder>", stderr: "" } },
         files: { "a.ts": "一\n" },
       } as never),
-      sent,
+      sent, reads,
     ),
+    ...(options.replace && { slots: { "context-pack": {
+      implementation: "replace", version: "1",
+      impl: async (input: Parameters<typeof assembleAgentContext>[0]) => {
+        const packed = await assembleAgentContext(input);
+        if (++packCount === 2) {
+          runtime.characters.unregister(reviewer.ref);
+          runtime.characters.create({ id: "reviewer", name: "Replacement", role: "advises", tools: [] });
+        }
+        return packed;
+      },
+    } } }),
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
-    rules: [{ source: "user" as const, effect: "allow" as const, match: { what: "tool" as const } }],
+    rules: [
+      { source: "user" as const, effect: "allow" as const, match: { what: "tool" as const } },
+      ...(options.prior ? [{ source: "user" as const, effect: "allow" as const, kinds: ["exec" as const] }] : []),
+    ],
   });
   const general = runtime.characters.create({
     id: "general",
     name: "General",
     role: "does what it is asked",
-    tools: ["read", "write", "hand-off"],
+    tools: ["read", "write", "hand-off", ...(options.prior ? ["run-command"] : []), ...(options.batch ? ["run-script"] : [])],
   });
   const reviewer = runtime.characters.create({
     id: "reviewer",
@@ -328,6 +364,7 @@ async function run(options: {
       endpoint: "https://api.example.com/v1/chat/completions",
       model: "m",
       credentialRef: cred.ref,
+      ...(options.prior && { params: { reasoningReplay: true } }),
       messages: [{ role: "user", text: "这段该谁看" }],
     },
     agent: {
@@ -346,7 +383,7 @@ async function run(options: {
     });
   });
   await runtime.shutdown();
-  return { seen, sent };
+  return { seen, sent, reads };
 }
 
 const results = (seen: readonly ModelEvent[]): string =>
@@ -471,4 +508,88 @@ describe("接不了的时候原角色继续", () => {
     expect(results(seen)).toContain("HANDOFF_FILTER_INVALID");
     expect(sent[1]).toContain('"write"');
   }, 40_000);
+});
+
+it.each([
+  { drop: [], hidden: true, result: true, remind: true },
+  { drop: ["reasoning"], hidden: false, result: true, remind: true },
+  { drop: ["tool-results"], hidden: false, result: false, remind: false },
+  { drop: ["reminders"], hidden: true, result: true, remind: false },
+  { drop: ["reasoning", "tool-results", "reminders"], hidden: false, result: false, remind: false },
+])("delivers only permitted history to a successor ($drop)", async ({ drop, hidden, result, remind }) => {
+  const { seen, sent } = await run({ prior: true, args: { character: "reviewer", drop } });
+  expect(sent).toHaveLength(3);
+  expect(sent[1]).toContain("prior-private-thought");
+  expect(sent[1]).toContain("prior-command-content");
+  expect(sent[1]).toContain("[diagnostic]");
+  const last = sent.at(-1)!;
+  expect(last).toContain("这段该谁看");
+  expect(last).toContain("reads and comments");
+  expect(last.includes("prior-private-thought")).toBe(hidden);
+  expect(last.includes("prior-command-content")).toBe(result);
+  expect(last.includes("[diagnostic]")).toBe(remind);
+  if (result) expect(last).toContain("literal");
+  else expect(last).not.toContain("review-check");
+  expect(results(seen)).toContain("prior-command-content");
+  expect(seen.at(-1)?.type).toBe("completed");
+});
+
+it("does not filter on rejected handoff or a no-op", async () => {
+  for (const character of ["missing", "general"]) {
+    const { sent, seen } = await run({ prior: true, args: { character, drop: ["reasoning", "tool-results"] } });
+    expect(sent.at(-1)).toContain("prior-private-thought");
+    expect(sent.at(-1)).toContain("prior-command-content");
+    expect(seen.some(e => e.type === "handed-off")).toBe(false);
+  }
+});
+
+it.each(["batch", "nested", "double"] as const)("successful hand-off ends the old tool batch (%s)", async kind => {
+  const first = { name: "hand-off", args: { character: "reviewer" } };
+  const second = kind === "double" ? { name: "hand-off", args: { character: "general" } } : { name: "read", args: { path: "a.ts" } };
+  const batch = kind === "nested" ? [{ name: "run-script", args: { steps: [
+    { id: "one", call: first.name, args: { character: { literal: "reviewer" } } }, { id: "two", call: second.name, args: { path: { literal: "a.ts" } } },
+  ] } }] : [first, second];
+  const { seen, sent, reads } = await run({ args: {}, batch, reviewerTools: [] });
+  expect(reads).not.toContain("a.ts");
+  expect(seen.filter(e => e.type === "handed-off")).toHaveLength(1);
+  expect(results(seen)).not.toContain("一\n");
+  expect(sent[1]).toContain("You are Reviewer.");
+  const last = seen.filter(e => e.type === "tool-result").at(-1);
+  if (kind === "nested") {
+    expect(last).toMatchObject({ name: "run-script", outcome: "returned" });
+    expect(results(seen)).toContain("one (hand-off):");
+    expect(results(seen)).toContain("handed off to reviewer");
+    expect(results(seen)).toContain("two (read): failed");
+    expect(results(seen)).toContain("failed at two");
+  } else expect(last).toMatchObject({ outcome: "failed", errorCode: "AGENT_TOOL_NOT_ALLOWED" });
+});
+
+it.each(['<read><path>a.ts</path></read>', '{"name":"read","arguments":{"path":"a.ts"}}'])("keeps prose around lifted calls, never the arguments (%s)", async lifted => {
+  const { seen, sent } = await run({ args: { character: "reviewer", drop: ["tool-results"] }, lifted: "前文 " + lifted + " 后文" });
+  expect(seen.some(e => e.type === "tool-result" && e.name === "read" && e.outcome === "returned")).toBe(true);
+  const history = projectConversationTurn(mintRef("run", "archive"), seen);
+  expect(history.assistant).toContain(lifted);
+  expect(history.entries).toContainEqual({ kind: "assistant", text: "前文  后文" });
+  expect(history.entries.find(e => e.kind === "tool-call")).toMatchObject({ name: "read", input: { path: "a.ts" } });
+  const raw = "前文 " + lifted + " 后文";
+  for (const cut of [6, raw.length]) {
+    const events = seen.flatMap((event): ModelEvent[] => event.type === "text-delta" && event.text === raw ? [
+      { type: "text-delta", text: raw.slice(0, cut) },
+      { type: "prompt", role: "user", text: "保留插话 " + lifted, steerId: "added", atMs: 100 },
+      { type: "text-delta", text: raw.slice(cut) },
+    ] : [event]);
+    const split = projectConversationTurn(mintRef("run", "split"), events);
+    expect(split.entries.filter(e => e.kind === "assistant").map(e => e.text).join("")).toBe("前文  后文换完了，我接着说");
+    expect(split.user.at(-1)?.text).toBe("保留插话 " + lifted);
+  }
+  expect(sent[2]).toContain("前文  后文");
+  expect(sent[2]).not.toContain("a.ts");
+  expect(seen.some(e => e.type === "text-delta" && e.text.includes(lifted))).toBe(true);
+});
+
+it("refuses a replaced registration even under the same name while repacking", async () => {
+  const { seen, sent } = await run({ args: { character: "reviewer" }, replace: true });
+  expect(seen.find(e => e.type === "handed-off")).toBeUndefined();
+  expect(seen.find(e => e.type === "tool-result")).toMatchObject({ errorCode: "HANDOFF_TARGET_UNAVAILABLE" });
+  expect(sent[1]).toContain("You are General.");
 });

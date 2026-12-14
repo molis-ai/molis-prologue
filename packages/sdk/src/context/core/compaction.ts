@@ -1,6 +1,6 @@
 import type { UsageReceipt } from "../../model/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
-import { contextItem, type ContextItem } from "./provenance.js";
+import { contextItem, workingSnapshotText, wrapGeneratedSummary, type ContextItem } from "./provenance.js";
 import { packContext, type ContextPack } from "./pack.js";
 import type { TokenCounter } from "./budget.js";
 
@@ -143,10 +143,8 @@ export function assertInvariantsHeld(pack: ContextPack, invariants: CompactionIn
   }
 }
 
-/** 成功摘要 / 已提交摘录的模型可见正文合计上限。超了整次拒绝。 */
-export const MAX_COMPACTION_SUMMARY_BYTES = 64 * 1024;
-
 /** 每次请求前的窗口默认。`compactAboveTokens` 只是触发点，不是这个数。 */
+export const DEFAULT_WORKING_WINDOW = Object.freeze({ triggerRatio: 0.75, keepTailRatio: 0.18, beforeCompactionTimeoutMs: 5000 });
 export const DEFAULT_CONTEXT_WINDOW_TOKENS = 120_000;
 
 /**
@@ -155,13 +153,10 @@ export const DEFAULT_CONTEXT_WINDOW_TOKENS = 120_000;
  * 和打包那一侧的 `ContextSource` 不是同一套：这里只回答「这段在压缩
  * 里算谁的」，不回答「进包时算指令还是数据」。
  */
-export type ContextCompactionSource =
-  | "user"
-  | "assistant"
-  | "tool-result"
-  | "generated-summary"
-  | "context-data"
-  | "runtime";
+const COMPACTION_SOURCES = [
+  "user", "assistant", "tool-result", "generated-summary", "cross-session", "context-data", "runtime",
+] as const;
+export type ContextCompactionSource = (typeof COMPACTION_SOURCES)[number];
 
 /**
  * 交给摘要器的一条。`role` / `text` 沿现役；`source` / `origin` 由运行时
@@ -181,7 +176,7 @@ export interface ContextCompactionExcerpt {
 }
 
 /**
- * 摘要器的返回。string 沿现役非空 / 64KiB 路径；excerpts 走原文选择。
+ * 摘要器的返回。string 必须非空，按实际窗口和显式预算核算；excerpts 走原文选择。
  * 显式 `{ excerpts: [] }` 是一次有效选择：这次没有新增保留原文。
  * 它不等于缺失结果、空 string，也不是「必须已有 retained」。
  * 两种都不是「把对象当字符串用」。
@@ -205,7 +200,7 @@ export interface ValidatedCompactionExcerpt {
  * **压不了**——那时超预算是一次明确的失败，不是悄悄丢掉一半历史。
  *
  * 只消费 `older` 的现役实现仍可被调用。`instructions` / `retained` 只
- * 帮助选择，不属于可改写的旧段。
+ * 提供当前指示与上次选择，成功提交后只留新快照。
  */
 export type ContextCompactor = (input: {
   /** 要收起来的那一段，按顺序。只含切点前真正可被替换的记录。 */
@@ -215,10 +210,23 @@ export type ContextCompactor = (input: {
    * 实现仍可被调用，分支摘要调用保持原样。
    */
   readonly signal?: AbortSignal;
+  /** Measure a cold summary request against the caller's actual token window. */
+  readonly fitsWindow?: (system: string, user: string) => boolean;
+  /** Optional App allowance for the final escaped and wrapped snapshot. */
+  readonly maxSummaryBytes?: number;
   /** 本 Run 当前用户原话与已生效 steer，按原顺序。 */
   readonly instructions?: readonly string[];
-  /** 本 Run 已经提交、不可再改写的摘录。 */
+  /** 上一次提交的快照或摘录，供本次融合替换。 */
   readonly retained?: readonly ContextCompactionRecord[];
+  /** Recheck the source permissions after async preparation, immediately before sending material. */
+  readonly assertSources?: () => Promise<void | (() => void)>;
+  /** One same-target text-only request. Undefined means that the prefix is unsuitable.
+   * Uses the parent Runtime ledger and reports attribution itself. */
+  readonly summarizeWithPrefix?: (request: {
+    readonly target: import("../../model/core/index.js").ModelTarget;
+    readonly instruction: string;
+    readonly timeoutMs?: number;
+  }) => Promise<string | undefined>;
   /** Forward finalized calls already charged by the same Runtime; await persistence.
    * This attributes to the parent Run only, never charges the Runtime again. */
   readonly reportUsage?: (entry: { readonly callId: string; readonly receipt: UsageReceipt }) => Promise<void>;
@@ -373,9 +381,41 @@ export function wrapRetainedExcerpt(record: {
   return `[retained ${source}]\n${record.text}`;
 }
 
-export function wrapGeneratedSummary(summary: string): string {
-  return `[earlier conversation, summarised]\n${summary}`;
+/** Only the raw part is durable. A fresh data boundary belongs to the current opening. */
+export type SnapshotPart =
+  | { readonly kind: "summary"; readonly text: string }
+  | { readonly kind: "excerpt"; readonly source: ContextCompactionSource; readonly origin?: string; readonly text: string };
+export interface ProjectedSnapshotPart {
+  readonly part: SnapshotPart;
+  readonly visible: string;
 }
+
+export function projectSnapshotPart(part: SnapshotPart): ProjectedSnapshotPart {
+  const data = part.kind === "summary" ? wrapGeneratedSummary(part.text) : wrapRetainedExcerpt(part);
+  return { part, visible: workingSnapshotText(data) };
+}
+
+/** Storage can be stale or damaged. Invalid parts invalidate their coverage as well. */
+export function restoreSnapshotParts(parts: unknown, maxBytes?: number): readonly ProjectedSnapshotPart[] | undefined {
+  if (!Array.isArray(parts)) return undefined;
+  const restored: ProjectedSnapshotPart[] = [];
+  let bytes = 0;
+  for (const raw of parts) {
+    if (!raw || typeof raw !== "object" || typeof raw.text !== "string" || !raw.text.trim()) return undefined;
+    let part: SnapshotPart;
+    if (raw.kind === "summary") part = { kind: "summary", text: raw.text };
+    else if (raw.kind === "excerpt" && COMPACTION_SOURCES.includes(raw.source) &&
+        (raw.origin === undefined || (typeof raw.origin === "string" && boundedCompactionOrigin(raw.origin) !== undefined))) {
+      part = { kind: "excerpt", text: raw.text, source: raw.source, ...(raw.origin !== undefined && { origin: raw.origin }) };
+    } else return undefined;
+    const projection = projectSnapshotPart(part);
+    if (maxBytes !== undefined && (bytes += utf8ByteLength(projection.visible)) > maxBytes) return undefined;
+    restored.push(projection);
+  }
+  return restored;
+}
+
+export { boundaryNonce, workingSnapshotText, wrapGeneratedSummary } from "./provenance.js";
 
 export function utf8ByteLength(text: string): number {
   return new TextEncoder().encode(text).byteLength;
@@ -383,24 +423,35 @@ export function utf8ByteLength(text: string): number {
 
 const SUMMARY_TRUNCATED_MARK = "\n…[summary truncated]";
 
-/**
- * 把一份生成的摘要夹到**包装之后**仍不超 `MAX_COMPACTION_SUMMARY_BYTES`——循环核的正是
- * `wrapGeneratedSummary(summary)` 的字节数，这里是那条上限的同一个真相。没超就原样交回；
- * 超了按字符切（不切开一个字），末尾标明截过。
- */
-export function clampGeneratedSummary(summary: string): string {
-  const overhead = utf8ByteLength(wrapGeneratedSummary(""));
-  if (overhead + utf8ByteLength(summary) <= MAX_COMPACTION_SUMMARY_BYTES) return summary;
-  const room = MAX_COMPACTION_SUMMARY_BYTES - overhead - utf8ByteLength(SUMMARY_TRUNCATED_MARK);
-  const encoder = new TextEncoder();
+/** Escaping in workingSnapshotText after JSON serialization. The nonce has a fixed wire width. */
+export function summaryRoom(maxBytes: number): number {
+  return maxBytes - utf8ByteLength(workingSnapshotText(wrapGeneratedSummary("")));
+}
+
+export function summaryPrefix(text: string, room: number): { bytes: number; end: number } {
   let bytes = 0;
-  let cut = 0;
-  for (const char of summary) {
-    const size = encoder.encode(char).byteLength;
+  let end = 0;
+  for (const char of text) {
+    const code = char.codePointAt(0)!;
+    const size = code === 60 ? 6
+      : code === 34 || code === 92 ? 2
+      : code < 32 ? (code === 8 || code === 9 || code === 10 || code === 12 || code === 13 ? 2 : 6)
+      : code < 128 ? 1 : code < 2048 ? 2
+      : code >= 0xd800 && code <= 0xdfff ? 6 : code < 65536 ? 3 : 4;
     if (bytes + size > room) break;
     bytes += size;
-    cut += char.length;
+    end += char.length;
   }
+  return { bytes, end };
+}
+
+/** Count the actual escaped, nonce-delimited model data. Never split a code point. */
+export function clampGeneratedSummary(summary: string, maxBytes?: number): string {
+  if (maxBytes === undefined) return summary;
+  const room = summaryRoom(maxBytes);
+  if (summaryPrefix(summary, room).end === summary.length) return summary;
+  const { end: cut } = summaryPrefix(summary, room - summaryPrefix(SUMMARY_TRUNCATED_MARK, Infinity).bytes);
+  if (!summary.slice(0, cut).trim()) compactionInvalid("The configured summary allowance cannot fit a marked summary.");
   return `${summary.slice(0, cut)}${SUMMARY_TRUNCATED_MARK}`;
 }
 
@@ -410,8 +461,8 @@ export function clampGeneratedSummary(summary: string): string {
  * `名字:` 或 `@` 后面哪一段），以及会顶破 `[retained …]` 那一行的空白和括号，
  * 一律省略——不改原文、不编一个「看起来像出处」的替代值。
  */
-export function boundedCompactionOrigin(origin: string | undefined): string | undefined {
-  if (origin === undefined || origin.length < 1 || origin.length > 80) {
+export function boundedCompactionOrigin(origin: string | undefined, maxChars?: number): string | undefined {
+  if (origin === undefined || origin.length < 1 || (maxChars !== undefined && origin.length > maxChars)) {
     return undefined;
   }
   if (!/^[\p{L}\p{M}\p{N}._:@\-/\\]+$/u.test(origin)) {
@@ -546,6 +597,12 @@ export interface MicroCompactible {
   readonly rereadable?: boolean;
   /** 旧工具观察附带的窗口图引用：微压缩切过这一轮时同步过期移除，避免每轮重发旧截图。 */
   readonly imageRef?: unknown;
+  readonly failed?: true;
+  readonly resourceRef?: { readonly id: string };
+}
+
+export function observationReference(ref: { readonly id: string }): string {
+  return `[observation compacted: read-resource ${JSON.stringify({ resource: ref.id, offset: 0 })}]`;
 }
 
 function kilobytes(bytes: number): string {
@@ -588,7 +645,7 @@ export function microCompactObservations<T extends MicroCompactible>(
     const text = record.text ?? "";
     const bytes = utf8ByteLength(text);
     const hasImage = record.imageRef !== undefined;
-    if (record.rereadable === false) {
+    if (record.rereadable === false || record.failed) {
       // Preserve non-rereadable mutation receipts verbatim (never tell the model to call it again),
       // but expire any attached old window screenshot so it is not re-sent on every subsequent turn.
       if (!hasImage) return record;
@@ -608,7 +665,7 @@ export function microCompactObservations<T extends MicroCompactible>(
     const { imageRef: _expired, ...rest } = record;
     return {
       ...rest,
-      text: `[observation compacted: ${who} — ${detail}; call it again if you need it]`,
+      text: record.resourceRef ? observationReference(record.resourceRef) : `[observation compacted: ${who} — ${detail}; call it again if you need it]`,
     } as T;
   });
   return changed ? out : records;

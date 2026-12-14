@@ -4,14 +4,14 @@ import { dirname, join } from "node:path";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { assertStorageSegment, type HostStorage, type StorageCommitInput, type StorageListPage, type StorageObservationReader, type StorageRecord } from "../core/storage-contract.js";
 import { DAMAGED, decodeEnvelope, NodeRecords, storageFailure, type RecordsTransaction, type StoredEnvelope } from "./node-records.js";
-import { AuthenticatedEnvelopes, createObservationReader, decryptStoredBody, DEFAULT_OBSERVATION_CACHE, storageRecordAad, toStorageRecord,
+import { EnvelopeCache, createObservationReader, decryptStoredBody, DEFAULT_OBSERVATION_CACHE, storageRecordAad, toStorageRecord,
   type NodeObservationCacheOptions } from "./node-storage-observations.js";
 
 const KEY_FILE = "storage.key";
 const KEY_BYTES = 32;
 
 export interface NodeStorageOptions {
-  /** Authenticated-body reuse across list pages. Either zero disables reuse. */
+  /** Ciphertext envelope reuse across WAL reads. Either zero disables reuse. */
   readonly observationCache?: NodeObservationCacheOptions;
 }
 
@@ -23,11 +23,11 @@ export interface NodeStorageOptions {
  */
 export class NodeStorage implements HostStorage {
   private readonly records: NodeRecords;
-  private readonly cache: AuthenticatedEnvelopes;
+  private readonly cache: EnvelopeCache;
   private key: Buffer | undefined;
 
   constructor(private readonly root: string, options: NodeStorageOptions = {}) {
-    this.cache = new AuthenticatedEnvelopes({ ...(options.observationCache ?? DEFAULT_OBSERVATION_CACHE) });
+    this.cache = new EnvelopeCache({ ...(options.observationCache ?? DEFAULT_OBSERVATION_CACHE) });
     this.records = new NodeRecords(root);
   }
 
@@ -42,7 +42,7 @@ export class NodeStorage implements HostStorage {
   observations(kind: string): StorageObservationReader {
     assertStorageSegment(kind, "kind");
     return createObservationReader(kind, { records: this.records, cache: this.cache,
-      secretKey: () => this.secretKey(), currentKey: () => this.key });
+      secretKey: () => this.secretKey() });
   }
 
   private read(kind: string, id: string): StoredEnvelope | undefined {
@@ -65,11 +65,12 @@ export class NodeStorage implements HostStorage {
   async readSecure(input: { kind: string; id: string }): Promise<Uint8Array> {
     const held = this.read(input.kind, input.id);
     if (held?.secure === undefined) throw createPrologueError("STORAGE_NOT_FOUND", "This record has no encrypted body.");
+    const key = this.secretKey();
     try {
-      return decryptStoredBody(held.secure, this.secretKey(), input.kind, input.id, held.version);
+      return decryptStoredBody(held.secure, key, input.kind, input.id, held.version);
     } catch {
       // 认证标签对不上就是内容被改过、行被调包或密钥不对。不返回半截数据。
-      throw createPrologueError("STORAGE_ENCRYPTION_UNAVAILABLE", "The encrypted body did not authenticate against the Host key.");
+      throw createPrologueError("STORAGE_ENCRYPTION_UNAVAILABLE", "The encrypted body did not authenticate against the Host key.", { bodyRejected: true });
     }
   }
 
@@ -117,9 +118,17 @@ export class NodeStorage implements HostStorage {
     if (new Set(inputs.map(input => `${input.kind}\0${input.id}`)).size !== inputs.length)
       throw createPrologueError("STORAGE_CONFLICT", "A storage batch cannot write the same record twice.");
     // Obtain the key before taking the write lock: minting does file I/O nobody should wait behind.
-    if (inputs.some(input => input.secureBody !== undefined)) this.secretKey();
+    if (inputs.some(input => !input.batchAction && input.secureBody !== undefined)) this.secretKey();
     return this.write(inputs, tx => inputs.map(input => {
-      const envelope = this.envelopeFor(input, tx.read(input.kind, input.id));
+      const held = tx.read(input.kind, input.id);
+      if (input.batchAction) {
+        if (!held || held === DAMAGED || held.tombstoned || held.version !== input.expectedVersion) {
+          throw createPrologueError("STORAGE_CONFLICT", "A required record is missing or has changed.");
+        }
+        if (input.batchAction === "discard") tx.remove(input.kind, input.id);
+        return toStorageRecord(input.kind, input.id, held);
+      }
+      const envelope = this.envelopeFor(input, held);
       tx.write(input.kind, input.id, envelope);
       return toStorageRecord(input.kind, input.id, envelope);
     }));

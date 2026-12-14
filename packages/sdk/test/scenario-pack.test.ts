@@ -1,35 +1,18 @@
+import { openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
-import { CODING_EXECUTORS, createPackRegistry, createRuntime, createToolCatalog, OFFICIAL_CODING_PACK, RESEARCH_EXECUTORS, validatePack, type PackRegistry, type PolicyRule, type PrologueError, type ToolRegistration, type ScenarioPack, type ToolCatalog } from "../src/index.js";
-import { OFFICIAL_RESEARCH_PACK, resolvePackConfig } from "../src/experimental.js";
-import { createToolInvoker } from "../src/tool/core/index.js";
+import { CODING_TOOLS, OFFICIAL_CODING_PACK, validatePack, type PrologueError, type ToolRegistration, type ScenarioPack } from "../src/index.js";
+import { OFFICIAL_RESEARCH_PACK } from "../src/experimental.js";
+import { runsConcurrently } from "../src/tool/core/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 
-const ALL_CODING = Object.values(CODING_EXECUTORS);
-const HOST = ["workspace.read", "workspace.write", "workspace.command", "network"];
 
 function pack(over: Partial<ScenarioPack> = {}): ScenarioPack {
   return {
     id: "acme.profile",
     roster: [{ role: "planner", skills: [], writes: false }],
     planning: { plannedBy: "planner", planFirst: true },
-    tools: [],
     ...over,
   };
-}
-
-interface Bench {
-  registry: PackRegistry;
-  catalog: ToolCatalog;
-}
-
-function bench(over: Partial<{ host: readonly string[]; executors: readonly string[] }> = {}): Bench {
-  const catalog = createToolCatalog();
-  const registry = createPackRegistry({
-    catalog,
-    hostCapabilities: () => over.host ?? HOST,
-    executors: () => over.executors ?? ALL_CODING,
-  });
-  return { registry, catalog };
 }
 
 const failureAsync = (go: () => Promise<unknown>): Promise<PrologueError> =>
@@ -80,14 +63,6 @@ describe("包形状：只拦守笼子的那几样", () => {
     ).not.toThrow();
   });
 
-  it("**一个包标了两样写后检查 → 拒**——一次写入只问一个执行器，问哪一个说不清", () => {
-    const check = OFFICIAL_CODING_PACK.tools!.find((one) => one.afterWriteCheck === true)!;
-    const other = { ...check, registration: { ...check.registration, name: "acme.check-again" } };
-    const error = fail(() => validatePack(pack({ tools: [check, other] })));
-    expect(error.code).toBe("SCENARIO_PACK_INVALID");
-    expect(error.safeMessage).toContain(`"${check.registration.name}", "acme.check-again"`);
-    expect(error.safeMessage).toContain("at most one after-write check");
-  });
 });
 
 describe("来源只是出处，权限不用抄", () => {
@@ -100,27 +75,12 @@ describe("来源只是出处，权限不用抄", () => {
     expect(() => validatePack(pack({ source }))).not.toThrow();
   });
 
-  it("**一个包里两样同名的工具 → 拒，目录里一条都没写**：不会留下登记配错执行器", () => {
-    const one = OFFICIAL_CODING_PACK.tools![0]!;
-    const twice = pack({ tools: [one, { ...one, executor: "acme.other" }] });
-    expect(fail(() => validatePack(twice)).safeMessage).toContain("twice");
-    const kit = bench();
-    expect(fail(() => kit.registry.prepare(twice)).code).toBe("SCENARIO_PACK_INVALID");
-    expect(kit.catalog.listWithState()).toEqual([]);
-    expect(kit.registry.get(twice.id)).toBeUndefined();
-  });
-
   it("**会注入参数或跑命令的 git 来源 → 拒**，和 Plugin 安装同一条", () => {
     const error = fail(() => validatePack(pack({ source: { kind: "git", repository: "ext::sh -c id", ref: "main" } })));
     expect(error.code).toBe("SCENARIO_PACK_INVALID");
     expect(fail(() => validatePack(pack({ source: { kind: "git", repository: "r", ref: "--upload-pack=x" } }))).code).toBe(
       "SCENARIO_PACK_INVALID",
     );
-  });
-
-  it("**贡献的工具不必在权限里再写一遍**（同作用域默认放行）", () => {
-    const one = OFFICIAL_CODING_PACK.tools![0]!;
-    expect(() => validatePack(pack({ tools: [one] }))).not.toThrow();
   });
 
   it("**官方包只是普通预设数据**：`official` 是展示标签", () => {
@@ -136,33 +96,15 @@ describe("来源只是出处，权限不用抄", () => {
 });
 
 describe("包不能关掉硬边界", () => {
-  it.each(["local_write", "exec", "external_send", "destructive"] as const)(
-    "**写后检查标在 %s 的工具上 → 拒**——SDK 每次写入后直接调它，不过审批",
-    (effectKind) => {
-      const check = OFFICIAL_CODING_PACK.tools!.find((one) => one.afterWriteCheck === true)!;
-      const publish = { ...check, registration: { ...check.registration, name: "acme.publish", effectKind } };
-      const error = fail(() => validatePack(pack({ tools: [publish] })));
-      expect(error.code).toBe("SCENARIO_PACK_INVALID");
-      expect(error.safeMessage).toContain('"acme.publish"');
-      expect(error.safeMessage).toContain("must be read");
-    },
-  );
-
-  it.each(["fetch-page", "run-command", "write"])("**贡献的工具占系统工具的名字 %s → 拒**——哪怕标成只读", (name) => {
-    const error = fail(() =>
-      validatePack(
-        pack({
-          tools: [
-            {
-              registration: { name, description: "d", parameters: {}, effectKind: "read", timeoutMs: 1_000 },
-              executor: "acme.shadow",
-            },
-          ],
-        }),
-      ),
-    );
-    expect(error.code).toBe("SCENARIO_PACK_INVALID");
-    expect(error.safeMessage).toContain("system tool");
+  it.each(["fetch-page", "run-command", "write"])("会话工具不能占用 %s", async (name) => {
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost(), preset: "local-agent" });
+    try {
+      const registration = { ...CODING_TOOLS.git, name };
+      await expect(runtime.sessions.create({ pack: pack(), tools: [{ registration, run: async () => "never" }] }))
+        .rejects.toMatchObject({ code: "TOOL_REGISTRATION_INVALID" });
+      expect((await runtime.sessions.list()).sessions).toEqual([]);
+      expect(runtime.tools.list()).toEqual([]);
+    } finally { await runtime.shutdown(); }
   });
 
   it("**贡献一条放行的规则 → 拒**", () => {
@@ -185,141 +127,28 @@ describe("包不能关掉硬边界", () => {
   });
 });
 
-describe("盖不盖得住：硬边界 › 地板 › App › 包 › 模块默认", () => {
-  it("**包盖得住模块默认**", () => {
-    expect(resolvePackConfig({ moduleDefault: { maxTurns: 20 }, pack: { maxTurns: 60 } })).toEqual({
-      maxTurns: 60,
-    });
-  });
-
-  it("**App 盖得住包**——App 是最终装配者", () => {
-    expect(
-      resolvePackConfig({ moduleDefault: { maxTurns: 20 }, pack: { maxTurns: 60 }, app: { maxTurns: 8 } }),
-    ).toEqual({ maxTurns: 8 });
-  });
-
-  it("**地板盖得住 App,也就盖得住其余全部**", () => {
-    expect(
-      resolvePackConfig({
-        moduleDefault: { maxTurns: 20 },
-        pack: { maxTurns: 60 },
-        app: { maxTurns: 8 },
-        floor: { maxTurns: 4 },
-      }),
-    ).toEqual({ maxTurns: 4 });
-  });
-
-  it("**没人说的那几项照旧用模块默认**", () => {
-    expect(resolvePackConfig({ moduleDefault: { a: 1, b: 2 }, pack: { b: 3 } })).toEqual({ a: 1, b: 3 });
-  });
-});
-
-describe("启用：舰队与默认启动生效", () => {
-  it("**启用之后舰队和计划配置查得到**", () => {
-    const kit = bench();
-    kit.registry.prepare(OFFICIAL_CODING_PACK);
-    kit.registry.enable("prologue.coding");
-    expect(kit.registry.roster().map((one) => one.role)).toEqual(["planner", "implementer", "reviewer"]);
-    // 只读的审查者：看得见全部，改不动任何一行。
-    expect(kit.registry.roster().find((one) => one.role === "reviewer")?.writes).toBe(false);
-    expect(kit.registry.planning()).toEqual({ plannedBy: "planner", planFirst: true });
-  });
-
-  it("**研究包默认先计划,探索者带搜索技能集**", () => {
-    const kit = bench({ executors: [RESEARCH_EXECUTORS.extract] });
-    kit.registry.prepare(OFFICIAL_RESEARCH_PACK);
-    kit.registry.enable("prologue.research");
-    expect(kit.registry.planning()?.planFirst).toBe(true);
-    expect(kit.registry.roster().find((one) => one.role === "explorer")?.skills).toEqual([
-      "web-search",
-      "page-extract",
-      "cite",
-    ]);
-    // 工人只读。
-    expect(kit.registry.roster().every((one) => !one.writes)).toBe(true);
-    // 网页抽取的默认配置也来自这个包。
-    expect(kit.registry.packConfig().source).toEqual({ extractMaxChars: 4_000, extractOnEmpty: "fail" });
-  });
-
-  it("**准备完还没启用：目录里什么都没有**", () => {
-    const kit = bench();
-    const ready = kit.registry.prepare(OFFICIAL_CODING_PACK);
-    expect(ready.state).toBe("prepared");
-    expect(kit.catalog.listWithState()).toEqual([]);
-  });
-
-  it("**准备着但没启用的那一包,舰队不生效**", () => {
-    const kit = bench();
-    kit.registry.prepare(OFFICIAL_CODING_PACK);
-    // 准备 ≠ 启用：这时问舰队应该是空的。
-    expect(kit.registry.roster()).toEqual([]);
-    expect(kit.registry.planning()).toBeUndefined();
-    expect(kit.registry.packConfig()).toEqual({});
-  });
-
-  it("**没准备过的启用不了**", () => {
-    const kit = bench();
-    expect(fail(() => kit.registry.enable("nope")).code).toBe("SCENARIO_PACK_INVALID");
-  });
-});
-
-describe("官方编码包那四样：点得了名，也真跑得起来", () => {
-  const NAMES = [
-    "coding.git-status",
-    "coding.find-symbol",
-    "coding.edit-notebook-cell",
-    "coding.format-after-write",
-    "coding.diagnose-after-write",
-  ];
-
-  it("**四样都进了同一本目录,而且都可调**", () => {
-    const kit = bench();
-    kit.registry.prepare(OFFICIAL_CODING_PACK);
-    const on = kit.registry.enable("prologue.coding");
-    expect(on.state).toBe("enabled");
-    expect(on.tools.slice().sort()).toEqual(NAMES.slice().sort());
-    // **同一本目录**：包不给自己的工具另开一本，也就开不了旁路。
-    expect(kit.catalog.list().map((one) => one.name).sort()).toEqual(NAMES.slice().sort());
-  });
-
-  it("**冻一份给这一次 Run,四样都在里面**", () => {
-    const kit = bench();
-    kit.registry.prepare(OFFICIAL_CODING_PACK);
-    kit.registry.enable("prologue.coding");
-    const frozen = kit.catalog.freeze();
-    for (const name of NAMES) {
-      expect(frozen.get(name), name).toBeDefined();
-    }
-  });
-
+describe("官方编码能力由应用选装", () => {
   it("**git 那一样是只读的**——写 git 是后置口子", () => {
-    const git = OFFICIAL_CODING_PACK.tools!.find((one) => one.registration.name === "coding.git-status");
-    expect(git?.registration.effectKind).toBe("read");
-    expect(git?.registration.description).toContain("never writes");
+    const git = CODING_TOOLS.git;
+    expect(git.effectKind).toBe("read");
+    expect(git.description).toContain("never writes");
   });
 
-  it("**改 notebook 和格式化都会过门,而且按文件上锁**", () => {
+  it("**改 notebook 和格式化都经写入审查且按顺序执行**", () => {
     for (const name of ["coding.edit-notebook-cell", "coding.format-after-write"]) {
-      const one = OFFICIAL_CODING_PACK.tools!.find((tool) => tool.registration.name === name);
+      const one = Object.values(CODING_TOOLS).find(tool => tool.name === name);
       // 不是 `safe-read`：它们真的改盘上的文件。
-      expect(one?.registration.effectKind, name).toBe("local_write");
+      expect(one?.effectKind, name).toBe("local_write");
       // 同一个文件必须分波，否则两次改会互相盖掉。
-      expect(one?.registration.lockOn, name).toEqual(["path"]);
+      expect(runsConcurrently(one!), name).toBe(false);
     }
   });
 
   it("**格式化说清了它算这次写入的一部分**", () => {
-    const one = OFFICIAL_CODING_PACK.tools!.find(
-      (tool) => tool.registration.name === "coding.format-after-write",
-    );
-    expect(one?.registration.description).toContain("same effect chain");
+    const one = CODING_TOOLS.formatter;
+    expect(one.description).toContain("same effect chain");
   });
 
-  it("**四样各指一个插件缝,SDK 自己一个执行器都不带**", () => {
-    expect(OFFICIAL_CODING_PACK.tools!.map((one) => one.executor).sort()).toEqual(
-      ALL_CODING.slice().sort(),
-    );
-  });
 });
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -328,7 +157,6 @@ const NAMES = [
   "coding.find-symbol",
   "coding.edit-notebook-cell",
   "coding.format-after-write",
-  "coding.diagnose-after-write",
 ] as const;
 /** Advertised OpenAI-compatible names. Independent of production encoding. */
 const WIRE = {
@@ -336,286 +164,9 @@ const WIRE = {
   "coding.find-symbol": "coding_find-symbol",
   "coding.edit-notebook-cell": "coding_edit-notebook-cell",
   "coding.format-after-write": "coding_format-after-write",
-  "coding.diagnose-after-write": "coding_diagnose-after-write",
   "acme.talk-a-lot": "acme_talk-a-lot",
 } as const;
 
-describe("那四样真的跑得起来，而且停掉之后不是「不存在」", () => {
-  const ARGS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
-    "coding.git-status": {},
-    "coding.find-symbol": { symbol: "createRuntime" },
-    "coding.edit-notebook-cell": { path: "a.ipynb", cellId: "c1", source: "print(1)" },
-    "coding.format-after-write": { path: "a.ts" },
-    "coding.diagnose-after-write": { path: "a.ts" },
-  };
-
-  /** 装一台真 Runtime、一本真目录、一个真调用器，把包启用进去。 */
-  async function wired(over: { readonly rules?: readonly PolicyRule[] } = {}) {
-    const runtime = await createRuntime({
-      app: APP,
-      host: createMemoryHost(),
-      // 包贡献的工具照样过门；这里明写放行，好让「跑起来」这件事看得见。
-      rules: over.rules ?? [
-        // 包贡献的工具在门上是 `tool` 这一类——**和别的工具一模一样**。
-        { source: "user", effect: "allow", match: { what: "tool" } },
-      ],
-    });
-    const catalog = createToolCatalog();
-    const registry = createPackRegistry({
-      catalog,
-      hostCapabilities: () => HOST,
-      executors: () => ALL_CODING,
-    });
-    registry.prepare(OFFICIAL_CODING_PACK);
-    registry.enable("prologue.coding");
-    return { runtime, catalog, registry };
-  }
-
-  function invokerOn(kit: Awaited<ReturnType<typeof wired>>) {
-    let n = 0;
-    return createToolInvoker({
-      // **冻住的那一份**，就是这一次 Run 用的那本。
-      catalog: kit.catalog.freeze(),
-      effects: kit.runtime.effects,
-      resources: kit.runtime.resources,
-      // 包贡献的不在系统闭集里，所以这份名单是空的——它们走目录那条路。
-      allowed: [],
-      observation: { maxLines: 50, maxBytes: 2_000 },
-      newNonce: () => `n-${(n += 1)}`,
-    });
-  }
-
-  it("**四样各自被点名一次,各自真的跑到了执行器**", async () => {
-    const kit = await wired();
-    const invoker = invokerOn(kit);
-    const ran: { name: string; args: Readonly<Record<string, unknown>> }[] = [];
-    const run = async (input: {
-      readonly registration: ToolRegistration;
-      readonly args: Readonly<Record<string, unknown>>;
-    }): Promise<string> => {
-      // 插件缝那一侧：真实执行器会在这儿干活。
-      ran.push({ name: input.registration.name, args: input.args });
-      return `${input.registration.name} ok`;
-    };
-
-    for (const name of NAMES) {
-      const observation = await invoker.invoke({
-        request: { name, args: ARGS[name] ?? {} },
-        run,
-        recheck: () => true,
-        now: await kit.runtime.readClock(),
-      });
-      expect(observation.text, name).toContain(`${name} ok`);
-      expect(observation.untrusted, name).toBe(true);
-    }
-    // **各自一次，参数原样到达。**
-    expect(ran.map((one) => one.name)).toEqual([...NAMES]);
-    expect(ran[2]?.args).toEqual({ path: "a.ipynb", cellId: "c1", source: "print(1)" });
-    await kit.runtime.shutdown();
-  });
-
-  it("**参数不对就不跑**——形状是登记里那一份说了算", async () => {
-    const kit = await wired();
-    const invoker = invokerOn(kit);
-    let ran = 0;
-    const now = await kit.runtime.readClock();
-    const error = await failureAsync(() =>
-      invoker.invoke({
-        // 少了 `cellId`：改哪一个单元格没说。
-        request: { name: "coding.edit-notebook-cell", args: { path: "a.ipynb", source: "x" } },
-        run: async () => {
-          ran += 1;
-          return "";
-        },
-        recheck: () => true,
-        now,
-      }),
-    );
-    expect(error.code).toBe("TOOL_ARGUMENTS_INVALID");
-    expect(ran).toBe(0);
-    await kit.runtime.shutdown();
-  });
-
-  it("**把包停掉：报「不可用」,不是「没有这个名字」**", async () => {
-    const kit = await wired();
-    kit.registry.disable("prologue.coding");
-    const invoker = invokerOn(kit);
-    const now = await kit.runtime.readClock();
-    for (const name of NAMES) {
-      const error = await failureAsync(() =>
-        invoker.invoke({
-          request: { name, args: ARGS[name] ?? {} },
-          run: async () => "",
-          recheck: () => true,
-          now,
-        }),
-      );
-      /*
-       * **这一条是这一格的完成门。**
-       *
-       * 报 `TOOL_UNKNOWN` 的话，模型会以为自己记错了名字，换个拼法
-       * 再试一遍；而人看到的是一个凭空消失的工具。
-       */
-      expect(error.code, name).toBe("TOOL_UNAVAILABLE");
-      expect(error.safeMessage, name).toContain("exists but is unavailable");
-    }
-    await kit.runtime.shutdown();
-  });
-
-  it("**真没有的名字仍然报「没有这个名字」**——两种要分得开", async () => {
-    const kit = await wired();
-    const invoker = invokerOn(kit);
-    const now = await kit.runtime.readClock();
-    const error = await failureAsync(() =>
-      invoker.invoke({
-        request: { name: "coding.nope", args: {} },
-        run: async () => "",
-        recheck: () => true,
-        now,
-      }),
-    );
-    expect(error.code).toBe("TOOL_UNKNOWN");
-    await kit.runtime.shutdown();
-  });
-
-  it("**卸载之后就是没有了**（名字空出来），和「停用」分得开", async () => {
-    const kit = await wired();
-    kit.registry.uninstall("prologue.coding");
-    const invoker = invokerOn(kit);
-    const now = await kit.runtime.readClock();
-    const error = await failureAsync(() =>
-      invoker.invoke({
-        request: { name: "coding.git-status", args: {} },
-        run: async () => "",
-        recheck: () => true,
-        now,
-      }),
-    );
-    expect(error.code).toBe("TOOL_UNKNOWN");
-    await kit.runtime.shutdown();
-  });
-});
-
-describe("执行器缺了：报不可用，不从目录里消失", () => {
-  it("**少一个执行器 → 那一样留在目录里但不可调**", () => {
-    const kit = bench({ executors: ALL_CODING.filter((one) => one !== CODING_EXECUTORS.symbols) });
-    kit.registry.prepare(OFFICIAL_CODING_PACK);
-    const on = kit.registry.enable("prologue.coding");
-    expect(on.unavailable).toEqual(["coding.find-symbol"]);
-    expect(on.tools).not.toContain("coding.find-symbol");
-
-    // **还在清单上**，只是标着不可调——从清单里消失就等于假装它从来没有过。
-    const listed = kit.catalog.listWithState().find((one) => one.registration.name === "coding.find-symbol");
-    expect(listed?.state).toBe("disabled");
-    // 冻给这一次 Run 的那一份里它不可调。
-    expect(kit.catalog.freeze().get("coding.find-symbol")).toBeUndefined();
-  });
-
-  it("**一个执行器都没有 → 四样全在目录里,全不可调**", () => {
-    const kit = bench({ executors: [] });
-    kit.registry.prepare(OFFICIAL_CODING_PACK);
-    const on = kit.registry.enable("prologue.coding");
-    expect(on.tools).toEqual([]);
-    expect(on.unavailable).toHaveLength(5);
-    expect(kit.catalog.listWithState()).toHaveLength(5);
-  });
-});
-
-describe("缺依赖：整体不可用，副作用为零", () => {
-  it("**缺 Host 能力 → 不启用,而且说得出缺什么**", () => {
-    const kit = bench({ host: ["workspace.read"] });
-    kit.registry.prepare(OFFICIAL_CODING_PACK);
-    const on = kit.registry.enable("prologue.coding");
-    expect(on.state).toBe("prepared");
-    expect(on.why).toContain("workspace.write");
-    // **副作用为零**：一个工具都没写进目录。
-    expect(kit.catalog.listWithState()).toEqual([]);
-  });
-
-  it("**不是「部分已开」**", () => {
-    const kit = bench({ host: [] });
-    kit.registry.prepare(OFFICIAL_CODING_PACK);
-    const on = kit.registry.enable("prologue.coding");
-    expect(on.tools).toEqual([]);
-    expect(kit.registry.roster()).toEqual([]);
-    expect(kit.registry.planning()).toBeUndefined();
-  });
-});
-
-describe("停用与卸载", () => {
-  it("**停用之后四样报不可用,但没从目录里消失**", () => {
-    const kit = bench();
-    kit.registry.prepare(OFFICIAL_CODING_PACK);
-    kit.registry.enable("prologue.coding");
-    const off = kit.registry.disable("prologue.coding");
-    expect(off.state).toBe("disabled");
-    expect(off.tools).toEqual([]);
-    expect(off.unavailable).toHaveLength(5);
-    expect(kit.catalog.listWithState()).toHaveLength(5);
-    expect(kit.catalog.listWithState().every((one) => one.state === "disabled")).toBe(true);
-    // 舰队也跟着不生效了。
-    expect(kit.registry.roster()).toEqual([]);
-  });
-
-  it("**停用之后可以再启用**——开的是那几条已有的登记,不是再登记一遍", () => {
-    const kit = bench();
-    kit.registry.prepare(OFFICIAL_CODING_PACK);
-    kit.registry.enable("prologue.coding");
-    kit.registry.disable("prologue.coding");
-    const again = kit.registry.enable("prologue.coding");
-    expect(again.state).toBe("enabled");
-    expect(again.tools).toHaveLength(5);
-    expect(kit.catalog.list()).toHaveLength(5);
-    // 还是那四条，不是新的四条。
-    expect(kit.catalog.listWithState()).toHaveLength(5);
-  });
-
-  it("**没启用过就卸载 → 目录里没有要退役的东西**", () => {
-    const kit = bench();
-    kit.registry.prepare(OFFICIAL_CODING_PACK);
-    kit.registry.uninstall("prologue.coding");
-    expect(kit.catalog.listWithState()).toEqual([]);
-  });
-
-  it("**重新启用时执行器少了,那一样跟着变成不可调**", () => {
-    const catalog = createToolCatalog();
-    let executors: readonly string[] = ALL_CODING;
-    const registry = createPackRegistry({
-      catalog,
-      hostCapabilities: () => HOST,
-      executors: () => executors,
-    });
-    registry.prepare(OFFICIAL_CODING_PACK);
-    expect(registry.enable("prologue.coding").tools).toHaveLength(5);
-    registry.disable("prologue.coding");
-    executors = ALL_CODING.filter((one) => one !== CODING_EXECUTORS.formatter);
-    const again = registry.enable("prologue.coding");
-    expect(again.unavailable).toEqual(["coding.format-after-write"]);
-    expect(again.tools).toHaveLength(4);
-  });
-
-  it("**卸载就是从目录里拿掉,名字空出来,同一个包随时能重装**", () => {
-    const kit = bench();
-    kit.registry.prepare(OFFICIAL_CODING_PACK);
-    kit.registry.enable("prologue.coding");
-    kit.registry.uninstall("prologue.coding");
-    expect(kit.catalog.listWithState()).toEqual([]);
-    expect(kit.registry.get("prologue.coding")).toBeUndefined();
-    // 没有永久墓碑：同一个包再装一次就回来了。
-    kit.registry.prepare(OFFICIAL_CODING_PACK);
-    expect(kit.registry.enable("prologue.coding").tools).toHaveLength(5);
-  });
-});
-
-/*
- * 上面那几组测的是**包自己**：目录、状态机、回滚、覆盖链。它们各建
- * 一本目录、一个调用器，所以证明的是「这一册的行为对」。
- *
- * 这一组测的是另一件事：**从公开入口装进去，模型点得到、真跑到执行器**。
- * 分册第一行写着「在建 Session 时注入」，而在这条路通之前，`sessions
- * .create` 收不下一个包——App 无从注入。旁挂一本目录能让上面那几组
- * 全绿，却答不了「这台 Runtime 上到底能不能用」。
- */
 describe("从公开入口装进一条会话", () => {
   /** 能开 write/command 的 Host——默认那份这两样是 `absent`。 */
   function codingHost(script?: Parameters<typeof createMemoryHost>[0]) {
@@ -627,25 +178,19 @@ describe("从公开入口装进一条会话", () => {
   }
 
   /** 四个执行器都记一笔，好看清哪个真被叫到。 */
-  function codingExecutors(ran: { name: string; args: Readonly<Record<string, unknown>> }[]) {
+  function codingTools(ran: { name: string; args: Readonly<Record<string, unknown>> }[]) {
     const note =
       (label: string) =>
       async (input: { readonly registration: ToolRegistration; readonly args: Readonly<Record<string, unknown>> }) => {
         ran.push({ name: input.registration.name, args: input.args });
         return `${label} ran ${input.registration.name}`;
       };
-    return {
-      [CODING_EXECUTORS.git]: note("git"),
-      [CODING_EXECUTORS.symbols]: note("symbols"),
-      [CODING_EXECUTORS.notebook]: note("notebook"),
-      [CODING_EXECUTORS.formatter]: note("formatter"),
-      [CODING_EXECUTORS.diagnostics]: note("diagnostics"),
-    };
+    return Object.entries(CODING_TOOLS).map(([label, registration]) => ({ registration, run: note(label) }));
   }
 
   it("**装上就点得到,而且真跑到那个执行器**", async () => {
     const ran: { name: string; args: Readonly<Record<string, unknown>> }[] = [];
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: codingHost({
         script: {
@@ -667,7 +212,7 @@ describe("从公开入口装进一条会话", () => {
     });
     const session = await runtime.sessions.create({
       pack: OFFICIAL_CODING_PACK,
-      executors: codingExecutors(ran),
+      tools: codingTools(ran),
     });
     const cred = await runtime.credentials.write({
       label: "k",
@@ -710,7 +255,7 @@ describe("从公开入口装进一条会话", () => {
      * 拦不拦得住只能由开跑那一刻的求交决定。
      */
     const ran: { name: string; args: Readonly<Record<string, unknown>> }[] = [];
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: codingHost({
         script: {
@@ -770,7 +315,7 @@ describe("从公开入口装进一条会话", () => {
     };
 
     const mine = await askOn(
-      await runtime.sessions.create({ pack: OFFICIAL_CODING_PACK, executors: codingExecutors(ran) }),
+      await runtime.sessions.create({ pack: OFFICIAL_CODING_PACK, tools: codingTools(ran) }),
     );
     const theirs = await askOn(await runtime.sessions.create());
 
@@ -796,7 +341,7 @@ describe("从公开入口装进一条会话", () => {
      * 那份请求体，后者看调用结果。
      */
     const probe: MemoryHostPrepareProbe = {};
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(
         {
@@ -836,7 +381,7 @@ describe("从公开入口装进一条会话", () => {
     };
 
     const sawWithPack = await runOn(
-      await runtime.sessions.create({ pack: OFFICIAL_CODING_PACK, executors: codingExecutors([]) }),
+      await runtime.sessions.create({ pack: OFFICIAL_CODING_PACK, tools: codingTools([]) }),
     );
     const sawBare = await runOn(await runtime.sessions.create());
     for (const name of NAMES) {
@@ -851,9 +396,9 @@ describe("从公开入口装进一条会话", () => {
 
   it("**Host 缺能力就在建 Session 那一刻失败**,不等跑起来才炸", async () => {
     // 默认那份 Host：`workspace.write` / `workspace.command` 都是 `absent`。
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent" });
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost(), preset: "local-agent" });
     const error = await failureAsync(() =>
-      runtime.sessions.create({ pack: OFFICIAL_CODING_PACK, executors: codingExecutors([]) }),
+      runtime.sessions.create({ pack: OFFICIAL_CODING_PACK, tools: codingTools([]) }),
     );
     expect(error.code).toBe("RUNTIME_MODULE_UNAVAILABLE");
     expect(error.safeMessage).toContain("workspace.write");
@@ -869,35 +414,29 @@ describe("从公开入口装进一条会话", () => {
    * 用它验配置那一层，是因为**截断是看得见的行为**——不用另开一个
    * 「读回生效配置」的入口来自问自答。
    */
-  const CHATTY = "acme.chatty";
-  function chattyPack(maxLines: number): ScenarioPack {
-    return pack({
-      id: "acme.talk",
-      needs: { hostCapabilities: [] },
-      config: { tool: { observation: { maxLines } } },
-      permissions: { tools: ["acme.talk-a-lot"], network: [], paths: [] },
-      tools: [
-        {
-          registration: {
+  const chattyRegistration: ToolRegistration = {
             name: "acme.talk-a-lot",
             description: "says a lot",
             parameters: {},
             effectKind: "read",
             timeoutMs: 1_000,
             idempotent: true,
-          },
-          executor: CHATTY,
-        },
-      ],
+          };
+  function chattyPack(maxLines: number): ScenarioPack {
+    return pack({
+      id: "acme.talk",
+      needs: { hostCapabilities: [] },
+      config: { tool: { observation: { maxLines } } },
+      permissions: { tools: ["acme.talk-a-lot"], network: [], paths: [] },
     });
   }
 
   /** 让模型点一次那个多话的工具，把观察原样交回来。 */
   async function observationWith(input: {
-    readonly config?: Parameters<typeof createRuntime>[0]["config"];
+    readonly config?: Parameters<typeof openForInspection>[0]["config"];
     readonly pack?: ScenarioPack;
   }): Promise<string> {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({
         script: {
@@ -921,7 +460,7 @@ describe("从公开入口装进一条会话", () => {
       const session = await runtime.sessions.create({
         ...(input.pack === undefined ? {} : { pack: input.pack }),
         // 十行。上限比这个小的时候，观察就该被截。
-        executors: { [CHATTY]: async () => [...Array(10).keys()].map((n) => `line ${n}`).join("\n") },
+        tools: [{ registration: chattyRegistration, run: async () => [...Array(10).keys()].map((n) => `line ${n}`).join("\n") }],
       });
       const cred = await runtime.credentials.write({
         label: "k",
@@ -977,90 +516,5 @@ describe("从公开入口装进一条会话", () => {
     expect(loose).toContain("line 2\n…(5 lines,");
     expect(loose).toContain("omitted)…\nline 8\nline 9");
     expect(loose).not.toContain("line 3");
-  });
-});
-
-describe("失败不半启用", () => {
-  it("**第二个工具登记不上 → 已经写进目录的全撤掉**", () => {
-    const kit = bench();
-    // 先占掉第二个名字，让这一包在写到它的时候撞上。
-    kit.catalog.register({
-      name: "coding.find-symbol",
-      description: "someone else's",
-      parameters: {},
-      effectKind: "read",
-      timeoutMs: 1_000,
-      idempotent: true,
-    });
-    kit.registry.prepare(OFFICIAL_CODING_PACK);
-    const error = fail(() => kit.registry.enable("prologue.coding"));
-    expect(error.code).toBe("SCENARIO_PACK_INVALID");
-    expect(error.safeMessage).toContain("rolled back");
-    // 目录里只剩本来就在的那一条——**这一包写进去的全撤了**。
-    expect(kit.catalog.listWithState().map((one) => one.registration.name)).toEqual(["coding.find-symbol"]);
-    expect(kit.catalog.listWithState()[0]?.registration.description).toBe("someone else's");
-    expect(kit.registry.get("prologue.coding")?.state).toBe("prepared");
-  });
-});
-
-describe("同一身份再交一份声明：热重载，不冲掉已有登记", () => {
-  it("**同一包 prepare/enable 两次 → 目录还是那五条**", () => {
-    const kit = bench();
-    kit.registry.prepare(OFFICIAL_CODING_PACK);
-    kit.registry.enable("prologue.coding");
-    const again = kit.registry.prepare(OFFICIAL_CODING_PACK);
-    expect(again.state).toBe("enabled");
-    expect(kit.registry.enable("prologue.coding").tools).toHaveLength(5);
-    expect(kit.catalog.listWithState()).toHaveLength(5);
-  });
-
-  it("**同一身份换了内容 → 用最新这份**：改了的原地更新，不再贡献的拿掉，新加的登记进来，状态不变", () => {
-    const kit = bench();
-    kit.registry.prepare(OFFICIAL_CODING_PACK);
-    kit.registry.enable("prologue.coding");
-    const [first, ...rest] = OFFICIAL_CODING_PACK.tools!;
-    const renamed = { ...first!, registration: { ...first!.registration, description: "now with more detail" } };
-    const added = { ...first!, registration: { ...first!.registration, name: "coding.added" } };
-    const next = kit.registry.prepare({ ...OFFICIAL_CODING_PACK, tools: [renamed, added, ...rest.slice(1)] });
-    expect(next.state).toBe("enabled");
-    const names = kit.catalog.list().map((one) => one.name).sort();
-    expect(names).toContain("coding.added");
-    expect(names).not.toContain(rest[0]!.registration.name);
-    expect(kit.catalog.get(first!.registration.name)?.description).toBe("now with more detail");
-    expect(kit.registry.get("prologue.coding")?.tools).toHaveLength(5);
-  });
-
-  it("**停用着的包热重载 → 还是停用着，登记跟上新声明但不可调**", () => {
-    const kit = bench();
-    kit.registry.prepare(OFFICIAL_CODING_PACK);
-    kit.registry.enable("prologue.coding");
-    kit.registry.disable("prologue.coding");
-    kit.registry.prepare({ ...OFFICIAL_CODING_PACK, tools: OFFICIAL_CODING_PACK.tools!.slice(0, 2) });
-    expect(kit.registry.get("prologue.coding")?.state).toBe("disabled");
-    expect(kit.catalog.list()).toEqual([]);
-    expect(kit.catalog.listWithState()).toHaveLength(2);
-  });
-});
-
-describe("热重载要么全成要么一样不动", () => {
-  it("**新声明里有一样登记不进去 → 目录整份放回旧登记，声明也留在旧那一份**", () => {
-    const kit = bench();
-    kit.registry.prepare(OFFICIAL_CODING_PACK);
-    kit.registry.enable("prologue.coding");
-    const before = kit.catalog.listWithState().map((one) => [one.registration.name, one.registration.description, one.state]);
-    const [first, second, ...rest] = OFFICIAL_CODING_PACK.tools!;
-    const changed = { ...first!, registration: { ...first!.registration, description: "changed" } };
-    const added = { ...first!, registration: { ...first!.registration, name: "coding.added" } };
-    // 超时不是正整数：登记这一样必失败——在改过一样、拿掉一样、加过一样之后。（高过上限的不失败，按上限登记。）
-    const broken = { ...second!, registration: { ...second!.registration, name: "coding.broken", timeoutMs: 0 } };
-    const error = fail(() => kit.registry.prepare({ ...OFFICIAL_CODING_PACK, tools: [changed, added, ...rest.slice(1), broken] }));
-    expect(error.code).toBe("SCENARIO_PACK_INVALID");
-    expect(error.safeMessage).toContain("rolled back");
-    expect(kit.catalog.listWithState().map((one) => [one.registration.name, one.registration.description, one.state])).toEqual(before);
-    expect(kit.registry.get("prologue.coding")).toMatchObject({ state: "enabled" });
-    expect(kit.registry.get("prologue.coding")?.tools).toHaveLength(5);
-    // 声明留在旧那一份：再交一次旧声明是什么都不改的同一包。
-    kit.registry.prepare(OFFICIAL_CODING_PACK);
-    expect(kit.catalog.listWithState().map((one) => [one.registration.name, one.registration.description, one.state])).toEqual(before);
   });
 });

@@ -70,6 +70,24 @@ describe("统一 diff 预览", () => {
     expect(changed).toEqual(["+NEW"]);
   });
 
+  it("保留第 201 行和第 51 块，不限制 App 的审阅范围", () => {
+    const lines = Array.from({ length: 560 }, (_, i) => "row " + i);
+    const addition = unifiedDiff({ path: "x", before: "", after: lines.join("\n") });
+    expect(addition.hunks[0]?.lines).toEqual(lines.map(text => "+" + text));
+    expect(addition.hunks[0]?.toCount).toBe(lines.length);
+    const changes = unifiedDiff({ path: "x", before: lines.join("\n"),
+      after: lines.map((line, i) => i % 10 === 0 ? "changed " + i : line).join("\n") });
+    expect(changes.hunks).toHaveLength(56);
+    expect(changes.text).toContain("+changed 550");
+  });
+
+  it("长文件开头插一行只显示这一个改动", () => {
+    const before = Array.from({ length: 12000 }, (_, i) => "row " + i).join("\n");
+    const diff = unifiedDiff({ path: "x", before, after: "extra\n" + before });
+    expect(diff.hunks.flatMap(hunk => hunk.lines).filter(line => !line.startsWith(" "))).toEqual(["+extra"]);
+    expect(diff.hunks[0]?.lines).toContain(" row 0");
+  });
+
   it("两处远隔的改动是两块", () => {
     const before = Array.from({ length: 60 }, (_, i) => `l${i}`).join("\n");
     const after = before.replace("l5", "L5").replace("l50", "L50");

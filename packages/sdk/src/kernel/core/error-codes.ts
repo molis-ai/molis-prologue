@@ -54,7 +54,7 @@ export type PrologueErrorCode =
   /** 登记排队等到超时还没轮到。**票已经撤掉**；和 `LEASE_HELD` 一样是「等一等」，只是这次已经等过了。 */
   | "LEASE_WAIT_TIMEOUT"
   | "STORAGE_UNAVAILABLE"
-  /** 复用了一个已经停用的版本号。**版本是形状指纹**——顶着旧号发新定义，会让冻住那一版的 Run 指向别的东西，而它完全看不出来。 */
+  /** 试图覆写已经停用的登记身份。 */
   | "REGISTRY_VERSION_RETIRED"
   /** 这一行比当前构建还新。**不当新行改**：拿旧假设去写一份按新假设存下来的数据，写出来两边都读不对。 */
   | "REGISTRY_SHAPE_AHEAD"
@@ -123,6 +123,7 @@ export type PrologueErrorCode =
   /** 这条会话正在恢复（另一处正在回答或关掉中断的一跑）：稍后再试，什么都没写。 */
   | "SESSION_RECOVERY_BUSY"
   /** 这条会话已经有一跑在跑或正在开：同一会话同时只起一轮，等它结束再开；什么都没写。 */
+  | "SESSION_HANDOFF_BUSY"
   | "SESSION_RUN_ACTIVE"
   | "RUN_INTERRUPTED"
   | "RUN_NOT_REPLAYABLE"
@@ -166,7 +167,6 @@ export type PrologueErrorCode =
   | "RESOURCE_EXPIRED"
   | "FUNCTION_CONTRACT_NOT_FOUND"
   | "FUNCTION_CONTRACT_NOT_ATTACHED"
-  | "FUNCTION_CONTRACT_CONFLICT"
   | "FUNCTION_INPUT_INVALID"
   | "FUNCTION_OUTPUT_INVALID"
   | "FUNCTION_IDEMPOTENCY_CONFLICT"
@@ -177,7 +177,6 @@ export type PrologueErrorCode =
   | "APPDATA_COLLECTION_CONFLICT"
   | "APPDATA_HEADER_UNSAFE"
   | "APPDATA_ROW_UNREADABLE"
-  | "APPDATA_SHAPE_UNKNOWN"
   | "APPDATA_IMPORT_UNSUPPORTED"
   | "APPDATA_MIGRATION_INVALID"
   | "SESSION_FORK_INVALID"
@@ -212,8 +211,6 @@ export type PrologueErrorCode =
   | "RECIPE_INVALID"
   /** 配方点了这次 Run 不开放的工具。**整份拒绝,零执行。** */
   | "RECIPE_TOOL_NOT_ALLOWED"
-  /** 有限配方想扩张：派子 Agent、加步骤、要新工具。 */
-  | "RECIPE_NO_EXPANSION"
   /** 钩子那一头没回来、非零退出、或被闸挡住。**失败,不是放行。** */
   | "HOOK_TRANSPORT_FAILED"
   /** 钩子回了话，但读不成一个裁决。**读不懂也是失败。** */
@@ -251,8 +248,6 @@ export type PrologueErrorCode =
   | "CODE_MODE_INVALID"
   /** 脚本点了这次 Run 不开放的工具。**整段拒绝,零执行。** */
   | "CODE_MODE_TOOL_NOT_ALLOWED"
-  /** 不再产生：结果过长现在头尾截断、照样成功（`CodeRun.resultTruncated`，113-7 `T-05`）。留着只为不改公开联合类型。 */
-  | "CODE_MODE_RESULT_TOO_LARGE"
   | "SUBAGENT_NOT_FOUND"
   | "SUBAGENT_NOT_RUNNING"
   | "SUBAGENT_STILL_RUNNING"
@@ -260,12 +255,6 @@ export type PrologueErrorCode =
   | "SUBAGENT_ESCALATION"
   /** 同一个已分配根被另一个活跃子运行占着。**先预占再 await**，失败不漏占位。 */
   | "SUBAGENT_ROOT_OCCUPIED"
-  | "GOAL_NOT_FOUND"
-  | "GOAL_INVALID"
-  /** 提案本身不合规：空、超界、成环、悬空父节点、编出来的未覆盖项。 */
-  | "PLAN_INVALID"
-  /** 对一个没确认（或不是叶子）的 Goal 要任务图。**连提案都不出。** */
-  | "PLAN_NOT_CONFIRMED"
   /** 接管目标不存在、已停用，或就是当前这个角色。**原角色继续。** */
   | "HANDOFF_TARGET_UNAVAILABLE"
   /** 历史过滤规则不在闭集里。 */
@@ -274,7 +263,6 @@ export type PrologueErrorCode =
   | "CARD_NOT_FOUND"
   /** 通知目的地不是有类型的那种。**不收网址，也不收令牌。** */
   | "NOTIFY_SINK_UNTYPED"
-  | "GOAL_NOT_EXECUTABLE"
   | "TASKBOARD_NOT_FOUND"
   | "TASKBOARD_PROPOSAL_INVALID"
   | "TASKBOARD_STALE_GENERATION"
@@ -321,20 +309,15 @@ export type PrologueErrorCode =
   | "MEMORY_PROMOTION_HELD"
   /** 要恢复的修订版本已滑出保留窗口被裁剪，不能恢复。 */
   | "MEMORY_REVISION_PRUNED"
+  | "ARTIFACT_INPUT_INVALID"
   | "ARTIFACT_TYPE_UNKNOWN"
   | "ARTIFACT_NOT_FOUND"
-  | "ARTIFACT_PREVIEW_STALE"
   | "ARTIFACT_NOT_REVERTIBLE"
   | "SOURCE_NOT_FOUND"
   | "SOURCE_INGEST_DENIED"
   | "SOURCE_INDEX_NOT_READY"
   | "SOURCE_REVISION_REVOKED"
   | "SOURCE_CURSOR_STALE"
-  /**
-   * SDK 已不再报这一条：块数超界改为只收前面那么多、回执标 `truncated`（R4-16）。码留着只为不改
-   * App 那一侧的类型，下一次允许改 App 接口时连根删。
-   */
-  | "SOURCE_LIMIT_EXCEEDED"
   /** 抽取没做成：引用不能用、没提示、一块都没点、没装抽取器、取消。 */
   | "SOURCE_EXTRACT_FAILED"
   /** 抽不到。**明确失败**，不回落成整页注入。 */
@@ -434,8 +417,6 @@ export type PrologueErrorCode =
   | "CONTEXT_IGNORE_INVALID"
   | "CONTEXT_SOURCE_MISSING"
   | "TOOL_OBSERVATION_LATE"
-  /** 不再产生：超过池宽的调用分批跑完（113-7 `T-04`）。留着只为不改公开联合类型。 */
-  | "TOOL_PARALLEL_LIMIT"
   /** A session already runs as many background commands as it may. */
   | "BACKGROUND_LIMIT"
   /** Registering this wait would make steps wait on each other in a circle. */
@@ -520,6 +501,7 @@ export const CODES: ReadonlySet<string> = new Set([
   "SESSION_HISTORY_UNAVAILABLE",
   "SESSION_RUN_PARKED",
   "SESSION_RECOVERY_BUSY",
+  "SESSION_HANDOFF_BUSY",
   "SESSION_RUN_ACTIVE",
   "RUN_INTERRUPTED",
   "RUN_NOT_REPLAYABLE",
@@ -548,7 +530,6 @@ export const CODES: ReadonlySet<string> = new Set([
   "RESOURCE_EXPIRED",
   "FUNCTION_CONTRACT_NOT_FOUND",
   "FUNCTION_CONTRACT_NOT_ATTACHED",
-  "FUNCTION_CONTRACT_CONFLICT",
   "FUNCTION_INPUT_INVALID",
   "FUNCTION_OUTPUT_INVALID",
   "FUNCTION_IDEMPOTENCY_CONFLICT",
@@ -559,7 +540,6 @@ export const CODES: ReadonlySet<string> = new Set([
   "APPDATA_COLLECTION_CONFLICT",
   "APPDATA_HEADER_UNSAFE",
   "APPDATA_ROW_UNREADABLE",
-  "APPDATA_SHAPE_UNKNOWN",
   "APPDATA_IMPORT_UNSUPPORTED",
   "APPDATA_MIGRATION_INVALID",
   "SESSION_FORK_INVALID",
@@ -585,7 +565,6 @@ export const CODES: ReadonlySet<string> = new Set([
   "SKILL_FETCH_FAILED",
   "RECIPE_INVALID",
   "RECIPE_TOOL_NOT_ALLOWED",
-  "RECIPE_NO_EXPANSION",
   "HOOK_TRANSPORT_FAILED",
   "HOOK_VERDICT_UNREADABLE",
   "HOOK_DESTINATION_UNKNOWN",
@@ -603,22 +582,16 @@ export const CODES: ReadonlySet<string> = new Set([
   "MCP_AUTH_FAILED",
   "CODE_MODE_INVALID",
   "CODE_MODE_TOOL_NOT_ALLOWED",
-  "CODE_MODE_RESULT_TOO_LARGE",
   "SUBAGENT_NOT_FOUND",
   "SUBAGENT_NOT_RUNNING",
   "SUBAGENT_STILL_RUNNING",
   "SUBAGENT_LIMIT_EXCEEDED",
   "SUBAGENT_ESCALATION",
   "SUBAGENT_ROOT_OCCUPIED",
-  "GOAL_NOT_FOUND",
-  "GOAL_INVALID",
-  "PLAN_INVALID",
-  "PLAN_NOT_CONFIRMED",
   "HANDOFF_TARGET_UNAVAILABLE",
   "HANDOFF_FILTER_INVALID",
   "CARD_NOT_FOUND",
   "NOTIFY_SINK_UNTYPED",
-  "GOAL_NOT_EXECUTABLE",
   "TASKBOARD_NOT_FOUND",
   "TASKBOARD_PROPOSAL_INVALID",
   "TASKBOARD_STALE_GENERATION",
@@ -644,16 +617,15 @@ export const CODES: ReadonlySet<string> = new Set([
   "MEMORY_CANDIDATE_EXPIRED",
   "MEMORY_PROMOTION_HELD",
   "MEMORY_REVISION_PRUNED",
+  "ARTIFACT_INPUT_INVALID",
   "ARTIFACT_TYPE_UNKNOWN",
   "ARTIFACT_NOT_FOUND",
-  "ARTIFACT_PREVIEW_STALE",
   "ARTIFACT_NOT_REVERTIBLE",
   "SOURCE_NOT_FOUND",
   "SOURCE_INGEST_DENIED",
   "SOURCE_INDEX_NOT_READY",
   "SOURCE_REVISION_REVOKED",
   "SOURCE_CURSOR_STALE",
-  "SOURCE_LIMIT_EXCEEDED",
   "SOURCE_EXTRACT_FAILED",
   "SOURCE_EXTRACT_EMPTY",
   "SOURCE_SEARCH_UNSUPPORTED",
@@ -702,7 +674,6 @@ export const CODES: ReadonlySet<string> = new Set([
   "CONTEXT_IGNORE_INVALID",
   "CONTEXT_SOURCE_MISSING",
   "TOOL_OBSERVATION_LATE",
-  "TOOL_PARALLEL_LIMIT",
   "BACKGROUND_LIMIT",
   "WAIT_CYCLE",
   "WAIT_ALREADY_ARMED",

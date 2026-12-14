@@ -64,7 +64,6 @@ export {
   utf8ByteLength,
   boundedCompactionOrigin,
   DEFAULT_CONTEXT_WINDOW_TOKENS,
-  MAX_COMPACTION_SUMMARY_BYTES,
   type ContextCompactor,
   type ContextCompactionExcerpt,
   type ContextCompactionRecord,

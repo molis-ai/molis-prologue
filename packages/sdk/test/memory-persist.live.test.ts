@@ -1,3 +1,6 @@
+import { createPrivateResults } from "../src/runtime/core/index.js";
+import { createRegistryStore } from "../src/runtime/core/index.js";
+import { hostRows, openForInspection } from "./support/storage-inspection.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 import fs, { mkdtempSync, rmSync, readFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -5,11 +8,19 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNodeHost } from "../src/node.js";
 import {
-  createRegistryStore, createRuntime, createMemoryStore, type PrologueError, type Runtime, type StoredMemory,
-  type MemoryAuthority, type MemoryAuthorizationRequest, type MemoryRecord, type MemoryMeta,
-  type MemorySessionPurgeSelection, type MemoryPurgePreviewItem,
+  createMemoryStore,
+  type PrologueError,
+  type Runtime,
+  type StoredMemory,
+  type ScopeSelection,
+  type MemoryAuthority,
+  type MemoryAuthorizationRequest,
+  type MemoryRecord,
+  type MemoryMeta,
+  type MemorySessionPurgeSelection,
+  type MemoryPurgePreviewItem,
 } from "../src/index.js";
-import { ScopedStorage, type RegistryObservation } from "../src/runtime/core/index.js";
+import { ScopedStorage } from "../src/runtime/core/index.js";
 import { DatabaseSync } from "node:sqlite";
 import { syncBuiltinESMExports } from "node:module";
 import { spawnSync } from "node:child_process";
@@ -31,7 +42,7 @@ describe("memory-persist", () => {
     [...["alice", "bob", "x", "alice@example.com", "a_2fb", "a/b", "王小明", "a_b", "team/alice"].map((owner) => ({ scope: "user" as const, owner })), { scope: "app", owner: "x" }],
     ["write", "read"]);
   const ready = (app = APP): Promise<Runtime> =>
-    createRuntime({ app, config: grants(app.appId).config, memoryAuthority: grants(app.appId).memoryAuthority, host: createNodeHost({ storageRoot: root }), preset: "local-agent" });
+    openForInspection({ app, config: grants(app.appId).config, memoryAuthority: grants(app.appId).memoryAuthority, host: createNodeHost({ storageRoot: root }), preset: "local-agent" });
 
   /**
    * **直接看盘上那几行。**
@@ -82,7 +93,7 @@ describe("memory-persist", () => {
 
       const second = await ready();
       try {
-        await second.memory.hydrate([MINE]);
+        await second.memory.listScopes({ scopes: [MINE] });
         const back = (await second.memory.list(MINE));
         expect(back.map((one) => one.text)).toEqual(["她用 pnpm，不用 npm"]);
         // 出处一起回来了——**注入的东西必须说得出从哪来**。
@@ -100,7 +111,7 @@ describe("memory-persist", () => {
 
       const second = await ready();
       try {
-        await second.memory.hydrate([MINE]);
+        await second.memory.listScopes({ scopes: [MINE] });
         expect((await second.memory.list(MINE)).map((each) => each.text)).toEqual(["新"]);
       } finally {
         await second.shutdown();
@@ -119,7 +130,7 @@ describe("memory-persist", () => {
 
       const second = await ready();
       try {
-        await second.memory.hydrate([MINE]);
+        await second.memory.listScopes({ scopes: [MINE] });
         expect((await second.memory.list(MINE))).toEqual([]);
         // 召回也不命中。
         expect((await second.memory.recall({ receiptId: "memory-persist-recall-1", scopes: [MINE], keywords: ["这件事"] })).hits).toEqual([]);
@@ -136,7 +147,7 @@ describe("memory-persist", () => {
 
       const second = await ready();
       try {
-        await second.memory.hydrate([MINE]);
+        await second.memory.listScopes({ scopes: [MINE] });
         // 每次 list 从点名范围读盘并重新授权，不依赖之前的 hydrate。
         expect((await second.memory.list(MINE)).map((one) => one.text)).toEqual(["alice 的"]);
         expect((await second.memory.list({ scope: "user", owner: "bob" })).map((entry) => entry.text)).toEqual(["bob 的"]);
@@ -159,13 +170,13 @@ describe("memory-persist", () => {
 
       const second = await ready();
       try {
-        await second.memory.hydrate([{ scope: "user", owner: "x" }]);
+        await second.memory.listScopes({ scopes: [{ scope: "user", owner: "x" }] });
         expect((await second.memory.list({ scope: "user", owner: "x" })).map((one) => one.text)).toEqual([
           "user 的",
         ]);
         // 点名另一个范围时独立读盘，不混入 user 范围。
         expect((await second.memory.list({ scope: "app", owner: "x" })).map((entry) => entry.text)).toEqual(["app 的"]);
-        await second.memory.hydrate([{ scope: "app", owner: "x" }]);
+        await second.memory.listScopes({ scopes: [{ scope: "app", owner: "x" }] });
         expect((await second.memory.list({ scope: "app", owner: "x" })).map((one) => one.text)).toEqual([
           "app 的",
         ]);
@@ -180,7 +191,7 @@ describe("memory-persist", () => {
        * 那一步在存储那一侧——所以这一条直接去看盘上还剩几行。
        */
       const host = createNodeHost({ storageRoot: root });
-      const runtime = await createRuntime({ app: APP, config: grants(APP.appId).config, memoryAuthority: grants(APP.appId).memoryAuthority, host, preset: "local-agent" });
+      const runtime = await openForInspection({ app: APP, config: grants(APP.appId).config, memoryAuthority: grants(APP.appId).memoryAuthority, host, preset: "local-agent" });
       try {
         const one = await runtime.memory.write({ ...MINE, text: "彻底忘掉", origin: "chat" });
         await runtime.memory.remove(one.ref, { expectedVersion: 1, operationId: "remove-180" });
@@ -201,7 +212,7 @@ describe("memory-persist", () => {
        * 最后那一条——前面几版的正文全留在盘上，人以为自己删干净了。
        */
       const host = createNodeHost({ storageRoot: root });
-      const runtime = await createRuntime({ app: APP, config: grants(APP.appId).config, memoryAuthority: grants(APP.appId).memoryAuthority, host, preset: "local-agent" });
+      const runtime = await openForInspection({ app: APP, config: grants(APP.appId).config, memoryAuthority: grants(APP.appId).memoryAuthority, host, preset: "local-agent" });
       try {
         const one = await runtime.memory.write({ ...MINE, text: "第一版", origin: "chat" });
         await runtime.memory.update(one.ref, { text: "第二版" }, { expectedVersion: 1, operationId: "update-201" });
@@ -224,7 +235,7 @@ describe("memory-persist", () => {
 
       const theirs = await ready(OTHER);
       try {
-        await theirs.memory.hydrate([MINE]);
+        await theirs.memory.listScopes({ scopes: [MINE] });
         // 越权看起来像**没有**。
         expect((await theirs.memory.list(MINE))).toEqual([]);
       } finally {
@@ -246,7 +257,7 @@ describe("memory-persist", () => {
 
       const second = await ready();
       try {
-        await second.memory.hydrate([{ scope: "user", owner }]);
+        await second.memory.listScopes({ scopes: [{ scope: "user", owner }] });
         expect((await second.memory.list({ scope: "user", owner })).map((one) => one.text)).toEqual([
           "记住了",
         ]);
@@ -262,7 +273,7 @@ describe("memory-persist", () => {
        * 专门挑出来撞的。
        */
       const host = createNodeHost({ storageRoot: root });
-      const runtime = await createRuntime({ app: APP, config: grants(APP.appId).config, memoryAuthority: grants(APP.appId).memoryAuthority, host, preset: "local-agent" });
+      const runtime = await openForInspection({ app: APP, config: grants(APP.appId).config, memoryAuthority: grants(APP.appId).memoryAuthority, host, preset: "local-agent" });
       try {
         await runtime.memory.write({
           scope: "user",
@@ -308,6 +319,129 @@ describe("memory-persist", () => {
         await runtime.shutdown();
       }
     }, 30_000);
+
+    it("never widens an accepted removal to new entries, even after restart", async () => {
+      const request = { ...MINE, operationId: "direct" };
+      const first = await ready();
+      await three(first);
+      const before = (await first.memory.list(MINE)).map(item => item.ref);
+      const removed = await first.memory.removeScope(request);
+      expect(removed).toEqual(before);
+      await first.shutdown();
+      const second = await ready();
+      try {
+        const later = await second.memory.write({ ...MINE, text: "later", origin: "after" });
+        expect(await second.memory.removeScope(request)).toEqual(removed);
+        expect(await second.memory.list(MINE)).toEqual([later]);
+        expect(await second.memory.removeScope({ ...request, operationId: "new decision" })).toEqual([later.ref]);
+      } finally { await second.shutdown(); }
+    });
+
+    it("binds even an empty removal and preserves explicitly confirmed decisions", async () => {
+      const runtime = await ready();
+      try {
+        const request = { ...MINE, operationId: "empty" };
+        expect(await runtime.memory.removeScope(request)).toEqual([]);
+        await three(runtime);
+        expect(await runtime.memory.removeScope(request)).toEqual([]);
+        const preview = await runtime.memory.previewScope(MINE);
+        expect(preview.count).toBe(3);
+        const confirmed = { ...MINE, fingerprint: preview.fingerprint, operationId: "confirmed" };
+        const result = await runtime.memory.removeScope(confirmed);
+        expect(await runtime.memory.removeScope(confirmed)).toEqual(result);
+        await expect(runtime.memory.removeScope({ ...confirmed, fingerprint: "different" })).rejects.toMatchObject({ code: "MEMORY_SCOPE_CHANGED" });
+      } finally { await runtime.shutdown(); }
+    });
+
+    it.each(["interrupt", "cancel", "revoke"])("continues only the original scope after %s on row two", async mode => {
+      const host = createNodeHost({ storageRoot: root });
+      const identity = grants(APP.appId);
+      const controller = new AbortController();
+      const revoked = new AbortController();
+      const runtime = await openForInspection({ app: APP, host, config: identity.config, preset: "local-agent", memoryAuthority: {
+        ...identity.memoryAuthority,
+        authorize: async input => {
+          const decision = await identity.memoryAuthority.authorize(input);
+          return input.operation === "delete" ? { ...decision, revoked: revoked.signal } : decision;
+        },
+      } });
+      await three(runtime);
+      const targets = (await runtime.memory.list(MINE)).map(entry => entry.ref);
+      const commit = host.storage.commit.bind(host.storage);
+      let writes = 0;
+      host.storage.commit = async input => {
+        if (!input.kind.endsWith("~memories")) return commit(input);
+        if (++writes === 2 && mode === "interrupt") throw new Error("stopped at second write");
+        const row = await commit(input);
+        if (writes === 1 && mode === "cancel") controller.abort();
+        if (writes === 1 && mode === "revoke") revoked.abort();
+        return row;
+      };
+      const request = { ...MINE, operationId: "resume" };
+      await expect(runtime.memory.removeScope({ ...request, signal: controller.signal })).rejects.toThrow();
+      expect((await runtime.memory.list(MINE))).toHaveLength(2);
+      await runtime.shutdown();
+      const next = await ready();
+      try {
+        const later = await next.memory.write({ ...MINE, text: "new", origin: "later" });
+        expect(await next.memory.removeScope(request)).toEqual(targets);
+        expect(await next.memory.list(MINE)).toEqual([later]);
+      } finally { await next.shutdown(); }
+    });
+
+    it("reuses the same removal decision from an independently rebuilt persistent store", async () => {
+      const host = createNodeHost({ storageRoot: root });
+      const rt = await openForInspection({ app: APP, host });
+      try {
+        let n = 0;
+        const build = (durable: boolean) => {
+          const scoped = new ScopedStorage(host.storage, rt.identity);
+          const rows = createRegistryStore<StoredMemory>({ store: scoped, kind: "standalone" });
+          return createMemoryStore({ newId: () => "entry-" + (++n), binding: grants(APP.appId).binding, store: { ...rows,
+            ...(durable && { scopeDecisions: createPrivateResults<ScopeSelection>(scoped, "standalone-decisions") }),
+          } });
+        };
+        const request = { ...MINE, operationId: "empty" };
+        expect(await build(true).removeScope(request)).toEqual([]);
+        const more = await build(true).write({ ...MINE, text: "extra", origin: "test" });
+        const next = build(true);
+        expect(await next.removeScope(request)).toEqual([]);
+        expect(await next.list(MINE)).toEqual([more]);
+        const legacy = build(false);
+        await expect(legacy.removeScope(request)).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+        const preview = await legacy.previewScope(MINE);
+        expect(await legacy.removeScope({ ...request, fingerprint: preview.fingerprint })).toEqual([more.ref]);
+      } finally { await rt.shutdown(); }
+    });
+
+    it.each([1, 7])("continues a partial removal after physical purge at domain version %i", async domainVersion => {
+      const host = createNodeHost({ storageRoot: root });
+      const cfg = grants(APP.appId);
+      const rt = await openForInspection({ app: APP, host, config: cfg.config, memoryAuthority: cfg.memoryAuthority });
+      await three(rt);
+      if (domainVersion !== 1) {
+        const rows = createRegistryStore<StoredMemory>({ store: new ScopedStorage(host.storage, rt.identity), kind: "memories" });
+        const scope = { kind: "owner", id: "user-alice" } as const;
+        const [first] = await rows.list(scope);
+        await rows.put({ scope, id: first!.id, expectedAt: first!.at, shape: first!.shape, value: { ...first!.value, version: domainVersion } });
+      }
+      const targets = (await rt.memory.list(MINE)).map(item => item.ref);
+      const request = { ...MINE, operationId: "partial" };
+      const original = host.storage.commit.bind(host.storage);
+      let dispatched = 0;
+      host.storage.commit = async input => {
+        if (input.kind.endsWith("~memories") && ++dispatched === 2) throw new Error("pause");
+        return original(input);
+      };
+      await expect(rt.memory.removeScope(request)).rejects.toThrow();
+      await rt.memory.purge(targets[0]!, { identity: MINE, expectedVersion: domainVersion + 1, operationId: "cleanup" });
+      await rt.shutdown();
+      const next = await ready();
+      try {
+        expect(await next.memory.removeScope(request)).toEqual(targets);
+        expect(await next.memory.list(MINE)).toEqual([]);
+      } finally { await next.shutdown(); }
+    });
 
     it("**确认之后整批墓碑**", async () => {
       const runtime = await ready();
@@ -387,7 +521,7 @@ describe("memory-persist", () => {
 
       const second = await ready();
       try {
-        await second.memory.hydrate([MINE]);
+        await second.memory.listScopes({ scopes: [MINE] });
         expect((await second.memory.list(MINE))).toEqual([]);
       } finally {
         await second.shutdown();
@@ -412,11 +546,11 @@ describe("memory-indexed-storage", () => {
     const config = { memory: { ...fixture.config.memory, budgets: { maxScanned: 200, maxCandidates: 200, maxItems: 8, maxChars: 10000, timeoutMs: 10000 } } };
     const host = createNodeHost({ storageRoot: root,
       ...(observationCache === undefined ? {} : { observationCache }) });
-    const runtime = await createRuntime({ app: APP, host, config, memoryAuthority: authority }); runtimes.add(runtime);
+    const runtime = await openForInspection({ app: APP, host, config, memoryAuthority: authority }); runtimes.add(runtime);
     const memory = runtime.bindMemory({ consumer: "test-agent", currentScene: "coding", purpose: "task" }).memory;
     /** A fresh Runtime over the same store: the cold path after a restart. */
     const reopen = async () => {
-      const again = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }), config, memoryAuthority: authority });
+      const again = await openForInspection({ app: APP, host: createNodeHost({ storageRoot: root }), config, memoryAuthority: authority });
       runtimes.add(again); return again;
     };
     return { root, host, runtime, memory, control, reopen };
@@ -447,25 +581,25 @@ describe("memory-indexed-storage", () => {
       expect(checks).toBe(1); expect(disk(f.root)).toEqual(before);
     });
 
-    it("capacity eviction mixes cold and retained canonical entries without changing list order or values", async () => {
+    it("capacity eviction does not change list order, cleanup or values", async () => {
       const f = await setup({ maxEntries: 2, maxBytes: 65536 });
       for (const text of ["one", "two", "three"]) await write(f, text);
       const first = await f.memory.list(OWNER), bodies: Uint8Array[] = [];
-      const observe = f.host.storage.observations!.bind(f.host.storage); let retained = 0;
+      const observe = f.host.storage.observations!.bind(f.host.storage);
       f.host.storage.observations = kind => {
         const reader = observe(kind); if (reader === undefined) return undefined;
         return { ...reader, pagePrefix: async input => {
           const page = await reader.pagePrefix!(input), source = page.observation;
-          return { ...page, observation: { ...source, readAuthenticatedMany: requests => {
-            const result = source.readAuthenticatedMany!(requests);
-            for (const one of result) { if (one.body !== undefined) bodies.push(one.body); else retained++; }
+          return { ...page, observation: { ...source, readSecureMany: requests => {
+            const result = source.readSecureMany!(requests);
+            bodies.push(...result);
             return result;
           } } };
         } };
       };
       const second = await f.memory.list(OWNER);
       expect(second).toEqual(first);
-      expect(bodies).toHaveLength(1); expect(retained).toBe(2);
+      expect(bodies).toHaveLength(3);
       expect(bodies.every(body => body.every(byte => byte === 0))).toBe(true);
       expect((await f.memory.list(OWNER)).map(entry => entry.ref)).toEqual(first.map(entry => entry.ref));
     });
@@ -482,7 +616,7 @@ describe("memory-indexed-storage", () => {
             const reader = observe(kind); if (reader === undefined) return undefined;
             return { ...reader, pagePrefix: async input => {
               const page = await reader.pagePrefix!(input);
-              if (kind.endsWith("~memories") && input.retainAuthentication && arrived < 2) {
+              if (kind.endsWith("~memories") && arrived < 2) {
                 arrived++; if (arrived === 2) release(); await together;
               }
               return page;
@@ -502,7 +636,7 @@ describe("memory-indexed-storage", () => {
       const f = await setup(), written = await write(f, "canonical-private");
       const first = (await f.memory.list(OWNER))[0]!;
       expect((await f.memory.list(OWNER))[0]).toBe(first);
-      const kind = APP.appId + "~memories", id = `owner.user-alice.${written.ref.id}.v1`;
+      const kind = APP.appId + "~memories", id = `g.owner.user-alice.${written.ref.id}`;
       const db = new DatabaseSync(join(f.root, "records.sqlite"));
       const original = Buffer.from(db.prepare("SELECT envelope FROM records WHERE kind=? AND id=?").get(kind, id)!.envelope as Uint8Array);
       const envelope = JSON.parse(original.toString()); envelope.secure.tag = Buffer.alloc(16, 9).toString("base64");
@@ -516,9 +650,9 @@ describe("memory-indexed-storage", () => {
         const reader = observe(kind); if (reader === undefined) return undefined;
         return { ...reader, pagePrefix: async input => {
           const page = await reader.pagePrefix!(input), source = page.observation;
-          return { ...page, observation: { ...source, readAuthenticatedMany: requests => {
-            const result = source.readAuthenticatedMany!(requests);
-            for (const one of result) if (one.body !== undefined) delivered.push(one.body);
+          return { ...page, observation: { ...source, readSecureMany: requests => {
+            const result = source.readSecureMany!(requests);
+            delivered.push(...result);
             return result;
           } } };
         } };
@@ -538,7 +672,7 @@ describe("memory-indexed-storage", () => {
         const reader = observe(kind); if (reader === undefined) return undefined;
         return { ...reader, pagePrefix: async input => {
           const page = await reader.pagePrefix!(input);
-          if (!arrived && kind.endsWith("~memories") && input.retainAuthentication) {
+          if (!arrived && kind.endsWith("~memories")) {
             arrived = true;
             expect(await f.runtime.memory.get(written.ref)).toEqual(first[0]);
           }
@@ -549,39 +683,24 @@ describe("memory-indexed-storage", () => {
       expect(arrived).toBe(true); expect(result).toEqual(first); expect(result[0]).toBe(first[0]);
     });
 
-    it.each(["list"] as const)("an in-flight %s keeps its submitted Held/proof pair when eviction reauthenticates the same value", async phase => {
+    it("interleaved eviction cannot invalidate a concurrent read of the same revision", async () => {
       const f = await setup({ maxEntries: 1, maxBytes: 65536 });
-      await write(f, "same value across proof rotation");
-      await f.runtime.memory.write({ ...FOREIGN, text: "evicts the other owner's proof", origin: "person" });
+      await write(f, "same value across eviction");
+      await f.runtime.memory.write({ ...FOREIGN, text: "separate owner", origin: "person" });
       const rows = createRegistryStore<StoredMemory>({ store: new ScopedStorage(f.host.storage, f.runtime.identity), kind: "memories" });
-      let armed = false, switched = 0, newest: object | undefined;
+      let armed = false, switched = 0;
       let canonical: MemoryRecord;
-      const interleave = async (source: RegistryObservation<StoredMemory>): Promise<void> => {
-        if (!armed) return;
-        armed = false; switched++;
-        const proof = source.authenticated![0]!.proof;
-        expect(proof).toBeDefined(); expect(source.authenticated![0]!.row).toBeUndefined();
-        expect(source.cost.bodyReads).toBe(0);
-        await memory.list(FOREIGN);
-        const winner = await memory.list(OWNER);
-        expect(winner[0]).toBe(canonical); expect(newest).toBeDefined(); expect(newest).not.toBe(proof);
-      };
       const memory = createMemoryStore({ newId: () => "unused", binding: memoryFixture(APP.appId, [OWNER, FOREIGN], ["read"]).binding,
         store: { ...rows, observations: scope => {
           const reader = rows.observations!(scope);
-          const wrap = (source: RegistryObservation<StoredMemory>): RegistryObservation<StoredMemory> => ({ ...source,
-            refresh: async ids => {
-              const current = await source.refresh(ids);
-              if (scope.kind === "owner" && scope.id === "user-alice") newest = current.authenticated?.[0]?.proof;
-              return wrap(current);
-            } });
-          return { list: async reuse => {
-            const pages = await reader.list(reuse);
-            if (scope.kind === "owner" && scope.id === "user-alice") {
-              newest = pages[0]?.authenticated?.[0]?.proof;
-              if (phase === "list") await interleave(pages[0]!);
+          return { list: async () => {
+            const pages = await reader.list();
+            if (armed && scope.kind === "owner" && scope.id === "user-alice") {
+              armed = false; switched++;
+              expect((await memory.list(FOREIGN))[0]?.text).toBe("separate owner");
+              expect((await memory.list(OWNER))[0]).toBe(canonical);
             }
-            return pages.map(wrap);
+            return pages;
           } };
         } } });
       canonical = (await memory.list(OWNER))[0]!;
@@ -598,7 +717,7 @@ describe("memory-indexed-storage", () => {
         const reader = observations(kind); if (reader === undefined) return undefined;
         return { ...reader, pagePrefix: async input => {
           const page = await reader.pagePrefix!(input);
-          if (!once && kind.endsWith("~memories") && input.retainAuthentication) {
+          if (!once && kind.endsWith("~memories")) {
             once = true;
             await f.runtime.memory.remove(written.ref, { expectedVersion: 1, operationId: "delete-after-discovery" });
           }
@@ -650,7 +769,7 @@ describe("memory-indexed-storage", () => {
           const result = await f.memory.list(OWNER);
           expect(result).toEqual(expected);
           expect(grants).toEqual([[OWNER]]);
-          expect(prefixes).toEqual(prefix ? ["owner.user-alice."] : []);
+          expect(prefixes).toEqual(prefix ? ["g.owner.user-alice."] : []);
           expect(fullPages).toBe(prefix ? 0 : 1);
           // A legitimate long owner could never produce a <=128-character storage address.
           // Its ordinary empty list must retain the previous full-page path, not gain a new prefix rejection.
@@ -687,7 +806,7 @@ describe("memory-indexed-storage", () => {
     it("foreign ciphertext is never authenticated; equal bytes reuse only this query's canonical", async () => {
       const f = await setup(), a = await write(f, "allowed"), foreign = await f.runtime.memory.write({ ...FOREIGN, text: "foreign", origin: "person" });
       const db = new DatabaseSync(join(f.root, "records.sqlite"));
-      const row = db.prepare("SELECT id,envelope FROM records WHERE kind=? AND id LIKE ?").get(APP.appId + "~memories", `%${foreign.ref.id}.v1`)!;
+      const row = db.prepare("SELECT id,envelope FROM records WHERE kind=? AND id LIKE ?").get(APP.appId + "~memories", `%${foreign.ref.id}`)!;
       const envelope = JSON.parse(Buffer.from(row.envelope as Uint8Array).toString());
       envelope.secure.body = "A".repeat(envelope.secure.body.length - 4) + envelope.secure.body.slice(-4);
       db.prepare("UPDATE records SET envelope=? WHERE kind=? AND id=?").run(Buffer.from(JSON.stringify(envelope)), APP.appId + "~memories", row.id as string); db.close();
@@ -765,7 +884,7 @@ describe("memory-purge-preview", () => {
     const memory = { ...fixture.config.memory, limits: { maxPageItems: 3, maxScanRecords: 3 },
       taxonomy: { ...fixture.config.memory.taxonomy, lifecycles: { values: [...fixture.config.memory.taxonomy.lifecycles.values,
         { id: "conversation", label: "Conversation", retention: "session" as const }], default: "long-term" } } };
-    const runtime = await createRuntime({ app: APP, host, config: { memory }, memoryAuthority: {
+    const runtime = await openForInspection({ app: APP, host, config: { memory }, memoryAuthority: {
       ...fixture.memoryAuthority, ...options.authority,
     }, memorySources: { resolve: async request => request.refs.map(ref => ({ ...ref, text: "Private original source",
       speaker: { kind: "person" as const, id: "person" }, derivation: "original" as const, occurredAtMs: 1 })), check: async () => true } });
@@ -807,7 +926,7 @@ describe("memory-purge-preview", () => {
       await f.view.memory.purge(candidate.ref, { identity: OWNER, expectedVersion: 1, operationId: "fixed-candidate" });
       await f.runtime.shutdown(); const reopened = await ready({ root: f.root });
       expect(await reopened.view.previewPurge({ ...OWNER })).toEqual({ outcome: "completed", exhausted: true, items: [], issues: [] });
-      await reopened.runtime.memory.hydrate([OTHER]);
+      await reopened.runtime.memory.listScopes({ scopes: [OTHER] });
       expect((await reopened.runtime.memory.get(other.ref))?.text).toBe("Keep other owner");
     });
 
@@ -861,7 +980,7 @@ describe("memory-purge-preview", () => {
       const good = await f.runtime.memory.write(input("Good original"));
       // These decoder fixtures use the public Store; ordinary Memory writes cannot create an unknown shape or corrupt row.
       for (const [id, shape, value] of [["future", 999, {}], ["broken", 2, { text: "Private damaged body" }]] as const)
-        await f.runtime.store.commit({ kind: "memories", id: `owner.project-project-one.${id}.v1`, expectedVersion: 0,
+        await hostRows(f.runtime).commit({ kind: "memories", id: `p.owner.project-project-one.${id}`, expectedVersion: 0,
           metadata: { scope: "owner.project-project-one", rowId: id, version: 1, state: "active", shape }, secureBody: new TextEncoder().encode(JSON.stringify(value)) });
       let cursor: string | undefined; const codes: string[] = [], refs: string[] = [];
       do {
@@ -880,16 +999,16 @@ describe("memory-purge-preview", () => {
 
     it("finds a strict legacy missing-Session identity without adopting it or disclosing its body", async () => {
       const f = await ready(), ref = { kind: "session" as const, id: "missing-original-session", revision: 1 };
-      const id = "owner.project-project-one.legacy.v1";
+      const id = "p.owner.project-project-one.legacy";
       const value = { id: "legacy", ...OWNER, text: "Private legacy body", origin: "person", tags: [], version: 4, status: "active", tombstoned: false,
         meta: { kind: "convention", sessionRef: ref }, createdAtMs: 1, updatedAtMs: 2 };
-      await f.runtime.store.commit({ kind: "memories", id, expectedVersion: 0,
+      await hostRows(f.runtime).commit({ kind: "memories", id, expectedVersion: 0,
         metadata: { scope: "owner.project-project-one", rowId: "legacy", version: 1, state: "active", shape: 2 }, secureBody: new TextEncoder().encode(JSON.stringify(value)) });
-      const before = await f.runtime.store.get({ kind: "memories", id });
+      const before = await hostRows(f.runtime).get({ kind: "memories", id });
       const page = await f.view.previewPurge({ ...OWNER });
       expect(page.items).toEqual([{ ref: { kind: "memory", id: "legacy", revision: 1 }, expectedVersion: 4,
         identity: OWNER, state: "active", sessionRef: ref }]);
-      expect(await f.runtime.store.get({ kind: "memories", id })).toEqual(before);
+      expect(await hostRows(f.runtime).get({ kind: "memories", id })).toEqual(before);
       expect(JSON.stringify(page)).not.toMatch(/Private|"text":|"origin":/);
     });
 
@@ -897,13 +1016,13 @@ describe("memory-purge-preview", () => {
       const f = await ready(), session = await f.runtime.sessions.create();
       const identity = damage === "ambiguous-scope-key" ? DOTTED : OWNER;
       const entry = await f.runtime.memory.write({ ...input("Retained canonical body"), ...identity });
-      const key = { kind: "memories", id: `owner.project-${identity.owner}.${entry.ref.id}.v1` };
-      const record = (await f.runtime.store.get(key))!, body = await f.runtime.store.readSecure(key);
+      const key = { kind: "memories", id: `${("owner.project-"+identity.owner).length.toString(36)}.owner.project-${identity.owner}.${entry.ref.id}` };
+      const record = (await hostRows(f.runtime).get(key))!, body = await hostRows(f.runtime).readSecure(key);
       const { scope: _scope, ...rest } = record.metadata;
       const metadata = damage === "missing" ? rest : damage === "mismatched" ? { ...rest, scope: "owner.project-project-two" }
         : damage === "invalid-scope-key" ? { ...rest, scope: "owner", rowId: `project-project-one.${entry.ref.id}` }
         : { ...rest, scope: "owner.project-review", rowId: `project.${entry.ref.id}` };
-      await f.runtime.store.commit({ ...key, expectedVersion: record.version, metadata, secureBody: body });
+      await hostRows(f.runtime).commit({ ...key, expectedVersion: record.version, metadata, secureBody: body });
       const read = f.host.storage.readSecure.bind(f.host.storage), commit = f.host.storage.commit.bind(f.host.storage);
       let reads = 0, writes = 0;
       f.host.storage.readSecure = async request => { reads++; return read(request); };
@@ -913,7 +1032,7 @@ describe("memory-purge-preview", () => {
           .rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
       }
       expect([reads, writes]).toEqual([0, 0]);
-      expect(new TextDecoder().decode(await f.runtime.store.readSecure(key))).toContain("Retained canonical body");
+      expect(new TextDecoder().decode(await hostRows(f.runtime).readSecure(key))).toContain("Retained canonical body");
     });
 
     it("cancels a continuation at its original cursor before scanning and freezes input while scope authorization waits", async () => {
@@ -987,7 +1106,7 @@ describe("memory-session-purge", () => {
       lifecycles: { values: [...fixture.config.memory.taxonomy.lifecycles.values,
         { id: "conversation", label: "Conversation", retention: "session" as const }], default: "long-term" },
     } };
-    const runtime = await createRuntime({ app: APP, host, config: { memory }, memoryAuthority: {
+    const runtime = await openForInspection({ app: APP, host, config: { memory }, memoryAuthority: {
       ...fixture.memoryAuthority,
       authorize: async request => { await options.authorize?.(request); return fixture.memoryAuthority.authorize(request); },
     } });
@@ -999,9 +1118,9 @@ describe("memory-session-purge", () => {
   });
   async function stored(runtime: Runtime) {
     const kind = "memories";
-    const records = (await runtime.store.list({ kind })).records;
+    const records = (await hostRows(runtime).list({ kind })).records;
     return Promise.all(records.map(async record => ({ record,
-      value: JSON.parse(new TextDecoder().decode(await runtime.store.readSecure({ kind, id: record.id }))),
+      value: JSON.parse(new TextDecoder().decode(await hostRows(runtime).readSecure({ kind, id: record.id }))),
     })));
   }
 
@@ -1014,7 +1133,7 @@ describe("memory-session-purge", () => {
       await session.archive(); await first.runtime.shutdown();
       const reopened = await ready({ root: first.root });
       const archived = await reopened.runtime.sessions.open(session.ref); expect(archived?.state).toBe("archived");
-      await reopened.runtime.memory.hydrate([OWNER]); await reopened.runtime.memory.hydrate([OWNER]);
+      await reopened.runtime.memory.listScopes({ scopes: [OWNER] }); await reopened.runtime.memory.listScopes({ scopes: [OWNER] });
       expect(await reopened.runtime.memory.get(entry.ref)).toEqual(entry);
       expect(await reopened.runtime.memoryCandidates.get(candidate.ref)).toEqual(candidate);
       expect((await exportMemories({ store: reopened.runtime.memory, scopes: [OWNER], ownerMapping: {} })).entries.map(item => item.text)).toEqual([entry.text]);
@@ -1040,14 +1159,14 @@ describe("memory-session-purge", () => {
       if (phase === "cleaning") await expect(session.purge(preview)).rejects.toThrow("interrupted final Session receipt");
       else await session.purge(preview);
       first.host.storage.commit = commit;
-      expect((await first.runtime.store.get({ kind: "sessions", id: session.ref.id }))?.metadata).toMatchObject({ state: "purged", purge: { phase } });
+      expect((await hostRows(first.runtime).get({ kind: "sessions", id: session.ref.id }))?.metadata).toMatchObject({ state: "purged", purge: { phase } });
       expect(await first.runtime.sessions.open(session.ref)).toBeUndefined();
       await expect(bound.memory.get(entry.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
       await expect(bound.candidates.get(candidate.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
       expect((await stored(first.runtime))[0]!.value).toMatchObject({ version: 1, text: entry.text });
       await first.runtime.shutdown();
       const reopened = await ready({ root: first.root });
-      await reopened.runtime.memory.hydrate([OWNER]); await reopened.runtime.memory.hydrate([OWNER]);
+      await reopened.runtime.memory.listScopes({ scopes: [OWNER] }); await reopened.runtime.memory.listScopes({ scopes: [OWNER] });
       await expect(reopened.runtime.memory.get(entry.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
       await expect(reopened.runtime.memoryCandidates.get(candidate.ref)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
       expect(await reopened.runtime.memory.list(OWNER)).toEqual([]);
@@ -1057,9 +1176,9 @@ describe("memory-session-purge", () => {
       const removed = await reopened.runtime.memory.remove(entry.ref, condition("remove-ended"));
       await reopened.runtime.memory.purge(entry.ref, { expectedVersion: removed.version, operationId: "purge-ended" });
       await reopened.runtime.memory.purge(candidate.ref, condition("purge-candidate"));
-      const record = (await reopened.runtime.store.list({ kind: "memories" })).records[0]!;
+      const record = (await hostRows(reopened.runtime).list({ kind: "memories" })).records[0]!;
       expect(record.tombstoned).toBe(true);
-      await expect(reopened.runtime.store.readSecure({ kind: "memories", id: record.id })).rejects.toBeDefined();
+      await expect(hostRows(reopened.runtime).readSecure({ kind: "memories", id: record.id })).rejects.toBeDefined();
       expect(await reopened.runtime.memoryCandidates.get(candidate.ref)).toBeUndefined();
     });
 
@@ -1079,8 +1198,8 @@ describe("memory-session-purge", () => {
         () => otherView.memory.setMeta(entry.ref, { ...sessionMeta, kind: "convention", sessionRef: other.ref }, condition("change-session")),
         () => bound.candidates.accept(candidate.ref, condition("accept-unbound"), { meta: lastingMeta }),
         () => otherView.candidates.accept(candidate.ref, condition("accept-other-session"), { meta: { ...sessionMeta, kind: "convention", sessionRef: other.ref } }),
-        () => bound.candidates.settleInto(candidate.ref, { ref: plain.ref, expectedVersion: 1, change: { text: "From ended session", meta: lastingMeta } }, { by: "person" }, condition("settle-ended-candidate")),
-        () => bound.candidates.settleInto(plainCandidate.ref, { ref: entry.ref, expectedVersion: 1, change: { text: "Into ended target", meta: lastingMeta } }, { by: "person" }, condition("settle-ended-target")),
+        () => bound.candidates.merge(candidate, { ref: plain.ref, expectedVersion: 1, change: { text: "From ended session", meta: lastingMeta } }, { by: "person" }, condition("settle-ended-candidate")),
+        () => bound.candidates.merge(plainCandidate, { ref: entry.ref, expectedVersion: 1, change: { text: "Into ended target", meta: lastingMeta } }, { by: "person" }, condition("settle-ended-target")),
         () => bound.memory.write({ ...input("New session body"), meta: { ...sessionMeta, sessionRef: session.ref } }),
       ]) await expect(command()).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
       expect(writes).toBe(0);
@@ -1137,7 +1256,7 @@ describe("memory-session-purge-selection", () => {
     const fixture = memoryFixture(APP.appId, [PROJECT, CHARACTER], ["write", "approve", "read"]);
     const host = createNodeHost({ storageRoot: root });
     let revocation = new AbortController();
-    const runtime = await createRuntime({ app: APP, host, config: fixture.config, memoryAuthority: {
+    const runtime = await openForInspection({ app: APP, host, config: fixture.config, memoryAuthority: {
       ...fixture.memoryAuthority, authorize: async request => ({ revoked: revocation.signal,
         allowed: (await fixture.memoryAuthority.authorize(request)).allowed && (await options.authorize?.(request) ?? true) }),
     }, memorySources: { resolve: async request => request.refs.map(ref => ({ ...ref, text: "Private source body", speaker: { kind: "person" as const, id: "person" }, derivation: "original" as const, occurredAtMs: 1 })), check: async () => true } });
@@ -1166,18 +1285,18 @@ describe("memory-session-purge-selection", () => {
 
     it.each(["memory", "memory-candidate", "tombstone"] as const)("finds a historical %s with a noncanonical binding by its Session id, without rewriting it", async kind => {
       const f = await ready(), { selected } = await selection(f.runtime);
-      const key = { kind: "memories", id: "owner.character-historic.hash.owner.legacy.v1" };
+      const key = { kind: "memories", id: "z.owner.character-historic.hash.owner.legacy" };
       const bad = { sessionRef: { kind: "session", id: selected.sessionRef.id } };
       const row = { id: "legacy", ...value("Private legacy"), tags: [], version: 1, createdAtMs: 1,
         status: kind === "memory-candidate" ? "candidate" : "active",
         ...(kind === "tombstone" ? { tombstoned: true, deletedIdentity: bad } : { tombstoned: false, meta: bad }) };
-      await f.runtime.store.commit({ ...key, expectedVersion: 0, metadata: { scope: "owner.character-historic.hash.owner", rowId: "legacy", version: 1, state: "active", shape: 2 }, secureBody: new TextEncoder().encode(JSON.stringify(row)) });
-      const before = await f.runtime.store.get(key), body = await f.runtime.store.readSecure(key);
+      await hostRows(f.runtime).commit({ ...key, expectedVersion: 0, metadata: { scope: "owner.character-historic.hash.owner", rowId: "legacy", version: 1, state: "active", shape: 2 }, secureBody: new TextEncoder().encode(JSON.stringify(row)) });
+      const before = await hostRows(f.runtime).get(key), body = await hostRows(f.runtime).readSecure(key);
       const page = await f.view.previewPurge({ selection: selected });
       // Reads are tolerant (the Host store owns the bytes): the binding is matched by its Session id.
       expect(page).toMatchObject({ outcome: "completed", issues: [] });
       expect(page.items.map(item => item.ref.id)).toEqual(["legacy"]);
-      expect(await f.runtime.store.get(key)).toEqual(before); expect(await f.runtime.store.readSecure(key)).toEqual(body);
+      expect(await hostRows(f.runtime).get(key)).toEqual(before); expect(await hostRows(f.runtime).readSecure(key)).toEqual(body);
     });
 
     it("finds unknown Character-bound originals after Session purge and preserves source-only long-term data", async () => {
@@ -1214,7 +1333,7 @@ describe("memory-session-purge-selection", () => {
         const otherParent = { ...options, selection: { ...selected, operationId: "another-parent" } };
         await expect(reopened.view.memory.purge(item.ref, otherParent)).rejects.toMatchObject({ code: "MEMORY_SCOPE_DENIED" });
       }
-      await reopened.runtime.memory.hydrate([CHARACTER]); await reopened.runtime.memory.hydrate([CHARACTER]);
+      await reopened.runtime.memory.listScopes({ scopes: [CHARACTER] }); await reopened.runtime.memory.listScopes({ scopes: [CHARACTER] });
       expect((await reopened.runtime.memory.get(survivor.ref))?.text).toBe("Keep evidence only");
       expect((await reopened.runtime.memoryCandidates.get(sourceOnly.ref))?.text).toBe("Keep source only");
     });
@@ -1247,7 +1366,7 @@ describe("memory-session-purge-selection", () => {
       const f = await ready(), sessionRef = { kind: "session" as const, id: "missing-session", revision: 1 };
       const selected = { kind: "session" as const, sessionRef, operationId: "original-delete" };
       const row = { id: "legacy", ...CHARACTER, text: "Private legacy", origin: "person", tags: [], version: 4, status: "active", tombstoned: false, meta: { kind: "convention", sessionRef }, createdAtMs: 1, updatedAtMs: 2 };
-      await f.runtime.store.commit({ kind: "memories", id: "owner.character-historic.hash.owner.legacy.v1", expectedVersion: 0,
+      await hostRows(f.runtime).commit({ kind: "memories", id: "z.owner.character-historic.hash.owner.legacy", expectedVersion: 0,
         metadata: { scope: "owner.character-historic.hash.owner", rowId: "legacy", version: 1, state: "active", shape: 2 }, secureBody: new TextEncoder().encode(JSON.stringify(row)) });
       const items = await preview(f.view, selected); expect(items).toHaveLength(1); expect(items[0]?.expectedVersion).toBe(4);
       const ref = { kind: "memory" as const, id: "legacy", revision: 1 }, options = { identity: CHARACTER, selection: selected, expectedVersion: 4, operationId: "child" };
@@ -1258,12 +1377,24 @@ describe("memory-session-purge-selection", () => {
       await expect(f.view.memory.purge(ref, { selection: selected, expectedVersion: 4, operationId: "child" })).rejects.toMatchObject({ code: "MEMORY_NOT_ACCEPTED" });
     });
 
+    it.each(["session", "owner"])("damaged final envelope is partial for %s purge", async mode => {
+      const f = await ready(), { selected } = await selection(f.runtime);
+      await f.view.memory.write(value("Unclassifiable body"));
+      const db = new DatabaseSync(join(f.root, "records.sqlite"));
+      try {
+        expect(db.prepare("UPDATE records SET envelope=? WHERE kind=?").run(Buffer.from("{}"), APP.appId + "~memories").changes).toBe(1);
+      } finally { db.close(); }
+      const page = await f.view.previewPurge(mode === "session" ? { selection: selected } : CHARACTER);
+      expect(page).toMatchObject({ outcome: "partial", exhausted: true, items: [], issues: [{ code: "STORAGE_RECONCILE_REQUIRED" }] });
+      expect(await f.view.previewPurge(PROJECT)).toMatchObject({ outcome: "completed", items: [], issues: [] });
+    });
+
     it.each(["address", "shape", "header"] as const)("does not turn %s damage into empty complete", async damage => {
       const f = await ready(), { selected } = await selection(f.runtime);
-      const key = { kind: "memories", id: "owner.character-historic.hash.owner.broken.v1" };
+      const key = { kind: "memories", id: "z.owner.character-historic.hash.owner.broken" };
       const row = { id: "broken", ...(damage === "address" ? PROJECT : CHARACTER), text: "Private corrupted", origin: "person", tags: [], version: 1,
         status: "active", tombstoned: false, meta: { kind: "convention", sessionRef: selected.sessionRef }, createdAtMs: 1, updatedAtMs: 1 };
-      await f.runtime.store.commit({ ...key, expectedVersion: 0, metadata: { scope: damage === "header" ? "owner.project-other" : "owner.character-historic.hash.owner",
+      await hostRows(f.runtime).commit({ ...key, expectedVersion: 0, metadata: { scope: damage === "header" ? "owner.project-other" : "owner.character-historic.hash.owner",
         rowId: "broken", version: 1, state: "active", shape: damage === "shape" ? 999 : 2 }, secureBody: new TextEncoder().encode(JSON.stringify(row)) });
       const page = await f.view.previewPurge({ selection: selected }); expect(page.outcome).toBe("partial"); expect(page.items).toEqual([]);
       expect(JSON.stringify(page)).not.toContain("Private corrupted");
@@ -1292,7 +1423,7 @@ describe("memory-session-purge-selection", () => {
       if (action === "revoke") f.revoke();
       else if (action === "cancel") abort.abort();
       else {
-        const second = await ready({}, f.root); await second.runtime.memory.hydrate([CHARACTER]);
+        const second = await ready({}, f.root); await second.runtime.memory.listScopes({ scopes: [CHARACTER] });
         await second.runtime.bindMemory({ ...context, sessionRef: session.ref }).memory.update(entry.ref, { text: "Successor survives" }, { expectedVersion: 1, operationId: "successor" });
       }
       release();

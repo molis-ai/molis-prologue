@@ -36,11 +36,11 @@ async function fixture() {
   const root = () => runtime.boards.get(work.ref).nodes.find(node => node.id === "root")!;
   const arm = async (watched: string) => {
     const arrangement: WaitArrangement = {
-      scope: { board: work.ref.id, node: "root", generation: root().generation },
+      scope: { kind: "board-step" as const, board: work.ref.id, node: "root", generation: root().generation },
       on: [{ kind: "node", board: cells.ref.id, node: watched }],
       mode: "all", until: "success", onFailure: "continue", onEarlyContinue: "keep", deadlineMs: Date.now() + 60_000, autoContinue: false,
     };
-    return (await runtime.waits.arm({ session: session.ref, reason: `${watched} 完成`, by: "app", arrangement }, Date.now())).wait;
+    return (await runtime.waits.arm({ session: session.ref, reason: `${watched} 完成`, by: "app", arrangement })).wait;
   };
   return { runtime, cells, ids, arm, async close() { await runtime.shutdown(); rmSync(home, { recursive: true, force: true }); } };
 }
@@ -102,10 +102,10 @@ async function queued() {
   await runtime.boards.transition({ ref: project.ref, nodeId: "cell", to: "running" });
   const turn = () => runtime.boards.get(conversation.ref).nodes.find(node => node.id === "turn")!;
   const { wait } = await runtime.waits.arm({ session: session.ref, reason: "queued", by: "app", arrangement: {
-    scope: { board: conversation.ref.id, node: "turn", generation: turn().generation },
+    scope: { kind: "board-step" as const, board: conversation.ref.id, node: "turn", generation: turn().generation },
     on: [{ kind: "node", board: project.ref.id, node: "cell" }],
     mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep", deadlineMs: Date.now() + 60_000, autoContinue: true,
-  } }, Date.now());
+  } });
   await runtime.boards.transition({ ref: conversation.ref, nodeId: "turn", to: "waiting" });
   return {
     wait, turn, get runtime() { return runtime; },

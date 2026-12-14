@@ -1,5 +1,6 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
-import { createRuntime, createSurfaceRefusal, DESKTOP_NO_APP_SCOPE, surfaceRefusalOf, type EffectProposal, type ModelEvent, type ObservationKind, type PolicyRule, type PrologueError, type Runtime, type SurfaceRefusalReason, type UiAction, type UiAssessment, type UiReadiness, type UiSurface } from "../src/index.js";
+import { createSurfaceRefusal, DESKTOP_NO_APP_SCOPE, surfaceRefusalOf, type EffectProposal, type ModelEvent, type ObservationKind, type PolicyRule, type PrologueError, type Runtime, type SurfaceRefusalReason, type UiAction, type UiAssessment, type UiReadiness, type UiSurface } from "../src/index.js";
 import { assertScope } from "../src/ui-control/core/index.js";
 import { createMemoryHost, createMemorySurface } from "../src/testing/api/index.js";
 import { fixtureSurfaceTarget } from "./fixtures/surface-target.js";
@@ -12,7 +13,7 @@ const KEYCHAIN = "com.apple.keychainaccess";
 const NOW = { wallTimeMs: 0, monotonicMs: 0 };
 
 const ALLOW_SURFACES: readonly PolicyRule[] = [{ source: "user", effect: "allow", match: { what: "surface" } }];
-/** 动作要问，观察（`read`）不问——观察拿不到「问一声」那一档，写成全问就连看都看不了。 */
+/** 这些场景只询问动作，观察审批另测。 */
 const ASK_ACTIONS: PolicyRule = {
   source: "user",
   effect: "ask",
@@ -21,12 +22,12 @@ const ASK_ACTIONS: PolicyRule = {
 };
 
 async function ready(rules: readonly PolicyRule[] = ALLOW_SURFACES, host = createMemoryHost()): Promise<Runtime> {
-  return createRuntime({ app: APP, host, rules });
+  return openForInspection({ app: APP, host, rules });
 }
 
 /** 装了工具那一套的 Runtime：直接拿系统工具的执行器调 `surface-*`，不经模型。 */
 async function withTools(rules: readonly PolicyRule[] = ALLOW_SURFACES) {
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host: createMemoryHost(),
     preset: "local-agent",
@@ -185,7 +186,7 @@ describe("桌面上的有类型动作", () => {
     [{ what: "menu", path: [] }, "menu"],
     [{ what: "menu", path: ["File", "  "] }, "menu"],
     [{ what: "menu", path: ["File\nDelete everything"] }, "menu"],
-    [{ what: "menu", path: ["a", "b", "c", "d", "e", "f", "g", "h", "i"] }, "menu"],
+    [{ what: "menu", path: ["a", "b", "c", "d", "e", "f", "g", "h", "i\0"] }, "menu"],
     [{ what: "pointer", x: 1, y: 1, button: "left", clicks: 0 }, "clicks"],
     [{ what: "app", app: DESKTOP_NO_APP_SCOPE }, "real application"],
   ] as const)("**不成立的动作 %o 当场失败，链上不留一笔**", async (action, said) => {
@@ -271,11 +272,7 @@ describe("应用身份是桌面的 scope，切应用按目标应用判", () => {
     const seen = await runtime.surfaces.observe({ targetRef: target.ref, kind: "window-metadata", nowMs });
     const toA = await runtime.surfaces.prepare({ observationRef: seen.ref, action: { what: "app", app: TEXTEDIT }, now: await runtime.readClock(), nowMs });
     expect(toA.decision.outcome).toBe("ask");
-    await runtime.effects.pendings.answer(
-      toA.effect.pending!.ref,
-      { kind: "effect-approval", answer: "allow", remember: { scope: "user" } },
-      await runtime.readClock(),
-    );
+    await runtime.effects.answer(toA.effect.pending!.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "user" } });
     // 同一次观察上切到 B：**照样要问**。
     const toB = await runtime.surfaces.prepare({ observationRef: seen.ref, action: { what: "app", app: NOTES }, now: await runtime.readClock(), nowMs });
     expect(toB.decision.outcome).toBe("ask");
@@ -615,11 +612,7 @@ describe("做了收不回的动作", () => {
     const nowMs = (await runtime.readClock()).wallTimeMs;
     const seen = await runtime.surfaces.observe({ targetRef: target.ref, kind: "window-metadata", nowMs });
     const draft = await runtime.surfaces.prepare({ observationRef: seen.ref, action: { what: "pointer", x: 10, y: 10, button: "left", clicks: 1 }, now: NOW, nowMs });
-    await runtime.effects.pendings.answer(
-      draft.effect.pending!.ref,
-      { kind: "effect-approval", answer: "allow", remember: { scope: "user" } },
-      await runtime.readClock(),
-    );
+    await runtime.effects.answer(draft.effect.pending!.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "user" } });
     expect(runtime.effects.remembered()[0]?.kinds).toEqual(["external_send"]);
     // 同一个应用里另一处能撤回的点击：不问。
     const other = await runtime.surfaces.prepare({ observationRef: seen.ref, action: { what: "pointer", x: 20, y: 20, button: "left", clicks: 1 }, now: NOW, nowMs });
@@ -637,7 +630,7 @@ describe("做了收不回的动作", () => {
     const nowMs = (await runtime.readClock()).wallTimeMs;
     const seen = await runtime.surfaces.observe({ targetRef: target.ref, kind: "window-metadata", nowMs });
     const send = await runtime.surfaces.prepare({ observationRef: seen.ref, action: { what: "pointer", x: 900, y: 10, button: "left", clicks: 1 }, now: NOW, nowMs });
-    await runtime.effects.pendings.answer(send.effect.pending!.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "user" } }, await runtime.readClock());
+    await runtime.effects.answer(send.effect.pending!.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "user" } });
     expect(runtime.effects.remembered()[0]?.match).toMatchObject({ action: "pointer" });
     // 再看一眼再点：同一次观察上的同一下会复用原来那一笔。
     const fresh = await runtime.surfaces.observe({ targetRef: target.ref, kind: "window-metadata", nowMs });
@@ -655,7 +648,7 @@ describe("做了收不回的动作", () => {
     const nowMs = (await runtime.readClock()).wallTimeMs;
     const seen = await runtime.surfaces.observe({ targetRef: target.ref, kind: "window-metadata", nowMs });
     const send = await runtime.surfaces.prepare({ observationRef: seen.ref, action: { what: "pointer", x: 900, y: 10, button: "left", clicks: 1 }, now: NOW, nowMs });
-    await runtime.effects.pendings.answer(send.effect.pending!.ref, { kind: "effect-approval", answer: "allow" }, await runtime.readClock());
+    await runtime.effects.answer(send.effect.pending!.ref, { kind: "effect-approval", answer: "allow" });
     expect(runtime.effects.remembered()).toEqual([]);
     const fresh = await runtime.surfaces.observe({ targetRef: target.ref, kind: "window-metadata", nowMs });
     const again = await runtime.surfaces.prepare({ observationRef: fresh.ref, action: { what: "pointer", x: 900, y: 10, button: "left", clicks: 1 }, now: NOW, nowMs });
@@ -732,10 +725,10 @@ describe("只活一轮的批准", () => {
     const runtime = await ready([ASK_ACTIONS]);
     const now = await runtime.readClock();
     runtime.effects.remember(IN_TEXTEDIT, { run: run("r1") });
-    expect((await runtime.effects.prepare(click("r1"), now)).decision.reason).toBe("standing-approval");
-    expect((await runtime.effects.prepare(click("r2"), now)).decision.outcome).toBe("ask");
-    expect((await runtime.effects.prepare(click("r2", "s2"), now)).decision.outcome).toBe("ask");
-    expect((await runtime.effects.prepare(click(undefined), now)).decision.outcome).toBe("ask");
+    expect((await effectOwner(runtime).prepare(click("r1"), now)).decision.reason).toBe("standing-approval");
+    expect((await effectOwner(runtime).prepare(click("r2"), now)).decision.outcome).toBe("ask");
+    expect((await effectOwner(runtime).prepare(click("r2", "s2"), now)).decision.outcome).toBe("ask");
+    expect((await effectOwner(runtime).prepare(click(undefined), now)).decision.outcome).toBe("ask");
     await runtime.shutdown();
   });
 
@@ -743,7 +736,7 @@ describe("只活一轮的批准", () => {
     const runtime = await ready([ASK_ACTIONS]);
     const now = await runtime.readClock();
     runtime.effects.remember(IN_TEXTEDIT, { run: run("r1") });
-    expect((await runtime.effects.prepare(click("r1", "s1", "fp-send", "destructive"), now)).decision.outcome).toBe("ask");
+    expect((await effectOwner(runtime).prepare(click("r1", "s1", "fp-send", "destructive"), now)).decision.outcome).toBe("ask");
     await runtime.shutdown();
   });
 
@@ -759,7 +752,7 @@ describe("只活一轮的批准", () => {
     const now = await runtime.readClock();
     runtime.effects.remember(IN_TEXTEDIT, { run: run("r1") });
     expect(runtime.effects.forget({ what: "surface", scope: TEXTEDIT, surface: "desktop" })).toBe(1);
-    expect((await runtime.effects.prepare(click("r1"), now)).decision.outcome).toBe("ask");
+    expect((await effectOwner(runtime).prepare(click("r1"), now)).decision.outcome).toBe("ask");
     await runtime.shutdown();
   });
 
@@ -767,12 +760,12 @@ describe("只活一轮的批准", () => {
     const runtime = await ready([ASK_ACTIONS]);
     const now = await runtime.readClock();
     runtime.effects.remember(IN_TEXTEDIT, { run: run("r1") });
-    expect(runtime.effects.releaseRun(run("r1"))).toBe(1);
-    expect((await runtime.effects.prepare(click("r1"), now)).decision.outcome).toBe("ask");
+    expect(effectOwner(runtime).releaseRun(run("r1"))).toBe(1);
+    expect((await effectOwner(runtime).prepare(click("r1"), now)).decision.outcome).toBe("ask");
     // 已到终态的那一轮：不报错，也什么都不记——同一轮的下一笔照样问。
     expect(() => runtime.effects.remember(IN_TEXTEDIT, { run: run("r1") })).not.toThrow();
-    expect((await runtime.effects.prepare({ ...click("r1"), inputFingerprint: "click-after-end" }, now)).decision.outcome).toBe("ask");
-    expect(runtime.effects.releaseRun(run("r1"))).toBe(0);
+    expect((await effectOwner(runtime).prepare({ ...click("r1"), inputFingerprint: "click-after-end" }, now)).decision.outcome).toBe("ask");
+    expect(effectOwner(runtime).releaseRun(run("r1"))).toBe(0);
     await runtime.shutdown();
   });
 
@@ -780,10 +773,10 @@ describe("只活一轮的批准", () => {
     const host = createMemoryHost();
     const first = await ready([ASK_ACTIONS], host);
     first.effects.remember(IN_TEXTEDIT, { run: run("r1") });
-    expect((await first.effects.prepare(click("r1", "s1", "fp-before"), await first.readClock())).decision.reason).toBe("standing-approval");
+    expect((await effectOwner(first).prepare(click("r1", "s1", "fp-before"), await first.readClock())).decision.reason).toBe("standing-approval");
     await first.shutdown();
     const second = await ready([ASK_ACTIONS], host);
-    expect((await second.effects.prepare(click("r1", "s1", "fp-after"), await second.readClock())).decision.outcome).toBe("ask");
+    expect((await effectOwner(second).prepare(click("r1", "s1", "fp-after"), await second.readClock())).decision.outcome).toBe("ask");
     await second.shutdown();
   });
 
@@ -815,7 +808,7 @@ function say(text: string): { readonly frames: readonly string[] } {
 async function agentBench(rules: readonly PolicyRule[]) {
   const turns: { readonly frames: readonly string[] }[] = [];
   const host = createMemoryHost({ network: { model: true }, script: { turns } });
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host,
     network: { model: true },
@@ -861,6 +854,46 @@ async function agentBench(rules: readonly PolicyRule[]) {
 }
 
 describe("模型这条路", () => {
+  it.each(["menu", "text", "download", "pointer", "app"] as const)("passes the full %s action to the selected driver", async kind => {
+    const { runtime, runner, tool } = await withTools();
+    const title = "window".repeat(50);
+    const menu = Array.from({ length: 12 }, (_, i) => title + i);
+    const text = "page ".repeat(2000);
+    const path = Array.from({ length: 64 }, (_, i) => "directory-name-" + (100 + i));
+    const app = "com.example." + "publisher".repeat(25);
+    const actions = { menu: { menu }, text: { text }, download: { path: path.join("/") }, pointer: { node: title }, app: { app } };
+    const desk = createMemorySurface({ kind: "desktop", scope: TEXTEDIT, apps: [TEXTEDIT, app], menus: [menu] });
+    const target = runtime.surfaces.attach(desk);
+    try {
+      const seen = await runtime.surfaces.observe({ targetRef: target.ref, kind: "window-metadata", nowMs: (await runtime.readClock()).wallTimeMs });
+      const result = await runner({ registration: tool("surface-act"), args: { observation: seen.ref.id, do: kind, ...actions[kind] } });
+      expect(result).toContain("completed");
+      expect(desk.done()).toHaveLength(1);
+      const action = desk.done()[0]!;
+      expect(action.what).toBe(kind);
+      if (action.what === "text") expect(new TextDecoder().decode(runtime.resources.read(action.body, 0).bytes)).toBe(text);
+      if (action.what === "menu") expect(action.path).toEqual(menu);
+      if (action.what === "download") expect(action.to).toEqual(path);
+      if (action.what === "pointer") expect(action.node).toBe(title);
+      if (action.what === "app") expect(await desk.scope()).toBe(app);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("matches a long desktop identity through the last character", async () => {
+    const common = "com.example." + "publisher".repeat(25);
+    const runtime = await ready([...ALLOW_SURFACES, { source: "user", effect: "deny",
+      match: { what: "surface", scope: common + "X", surface: "desktop", action: "observe" } }]);
+    try {
+      const observe = async (suffix: string) => {
+        const driver = createMemorySurface({ kind: "desktop", scope: common + suffix });
+        const target = runtime.surfaces.attach(driver);
+        return runtime.surfaces.observe({ targetRef: target.ref, kind: "window-metadata", nowMs: (await runtime.readClock()).wallTimeMs });
+      };
+      await expect(observe("X")).rejects.toMatchObject({ code: "UI_OBSERVATION_DENIED" });
+      await expect(observe("Y")).resolves.toMatchObject({ kind: "window-metadata" });
+    } finally { await runtime.shutdown(); }
+  });
+
   it("**`surface-act` 收新参数，形状不对当场失败**", async () => {
     const { runtime, runner, tool } = await withTools();
     const desk = createMemorySurface({ kind: "desktop", scope: TEXTEDIT, apps: [TEXTEDIT, NOTES] });
@@ -939,6 +972,35 @@ describe("模型这条路", () => {
     await runtime.shutdown();
   });
 
+  it.each(["allow", "deny", "moved"] as const)("模型观察等待明确批准，拒绝与换页不读内容 %s", async answer => {
+    const kit = await agentBench([{ source: "user", effect: "ask", match: { what: "surface", action: "observe" } }]);
+    try {
+      const desk = createMemorySurface({ kind: "desktop", scope: TEXTEDIT });
+      const target = kit.runtime.surfaces.attach(desk);
+      kit.stage([call("view", "surface-observe", { target: target.ref.id, kind: "window-metadata" }), say("end")]);
+      const before: number[] = [];
+      const { events } = await kit.run(async event => {
+        before.push(desk.looks());
+        if (answer === "moved") desk.goTo("org.example.Other");
+        await kit.runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: answer === "deny" ? "deny" : "allow" });
+      });
+      expect(before).toEqual([0]);
+      expect(desk.looks()).toBe(answer === "allow" ? 1 : 0);
+      expect(events.filter(e => e.type === "tool-result")).toMatchObject([{ outcome: answer === "allow" ? "returned" : "failed" }]);
+    } finally { await kit.runtime.shutdown(); }
+  });
+
+  it("内存驱动在最终读写时核对原身份、范围与取消", async () => {
+    const desk = createMemorySurface({ kind: "browser" });
+    const old = await fixtureSurfaceTarget(desk);
+    desk.goTo();
+    await expect(desk.observe("dom", old)).rejects.toThrow();
+    const moved = await fixtureSurfaceTarget(desk);
+    await expect(desk.perform({ what: "wait", ms: 1 }, { ...moved, scope: "https://other.test" })).rejects.toThrow();
+    await expect(desk.observe("dom", { ...moved, assertCurrent() { throw new Error("cancelled"); } })).rejects.toThrow("cancelled");
+    expect([desk.looks(), desk.acts()]).toEqual([0, 0]);
+  });
+
   it("**模型那一侧，拒绝是一次没成的工具调用**，不是一次成功", async () => {
     const kit = await agentBench(ALLOW_SURFACES);
     const desk = createMemorySurface({ kind: "desktop", scope: TEXTEDIT, readiness: "ready" });
@@ -980,14 +1042,14 @@ describe("模型这条路", () => {
     const one = await kit.run(async (event, runRef) => {
       asked += 1;
       kit.runtime.effects.remember(IN_THIS_APP, { run: runRef });
-      await kit.runtime.effects.pendings.answer(event.pendingRef, { kind: "effect-approval", answer: "allow" }, await kit.runtime.readClock());
+      await kit.runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: "allow" });
     });
     expect(one.events.at(-1)?.type).toBe("completed");
     expect(asked).toBe(1);
     expect(desk.acts()).toBe(2);
 
     // 那一轮结束了：**装配根真的收回了**——按那一轮的来源再来一笔照样问；再绑是安全的空操作。
-    const after = await kit.runtime.effects.prepare(
+    const after = await effectOwner(kit.runtime).prepare(
       {
         kind: "external_send",
         subject: { what: "surface", surface: "desktop", scope: TEXTEDIT, action: "pointer" },
@@ -1006,7 +1068,7 @@ describe("模型这条路", () => {
     let askedAgain = 0;
     const two = await kit.run(async (event) => {
       askedAgain += 1;
-      await kit.runtime.effects.pendings.answer(event.pendingRef, { kind: "effect-approval", answer: "deny" }, await kit.runtime.readClock());
+      await kit.runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: "deny" });
     });
     expect(two.events.at(-1)?.type).toBe("completed");
     expect(askedAgain).toBe(1);

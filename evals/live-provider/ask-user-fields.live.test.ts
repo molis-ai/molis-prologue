@@ -108,7 +108,7 @@ describe.skipIf(KEY === undefined)("真实模型用带类型的 ask-user", { ret
       return { question: one.index, indexes: [0] };
     });
     expect(validateQuestionnaireAnswer(pending.questions, answers)).toEqual([]);
-    await runtime.effects.pendings.answer(event.pendingRef, { kind: "questionnaire", answers }, await runtime.readClock());
+    await runtime.effects.answer(event.pendingRef, { kind: "questionnaire", answers });
     await new Promise<void>((resolve, reject) => {
       const timer = setInterval(() => {
         if (seen.some((one) => one.type === "completed" || one.type === "failed")) {

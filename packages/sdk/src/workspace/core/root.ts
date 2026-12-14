@@ -1,8 +1,10 @@
+import { WorkspaceTextDecoder, selectLines, validateTextWindow, type WorkspaceTextFile, type TextWindow } from "../../host/core/index.js";
 import { createIgnoreRules, hitsHardSensitive, loadIgnoreFiles, type IgnoreRules } from "../../context/core/index.js";
 import { createObservationLog, type ObservationLog } from "./patch.js";
 // 通配转正则住在 kernel：`context` 那边解析嵌套规则也要用同一份，而
 // `workspace` 反过来依赖 `context`——两边各留一份就会各自漂。
-import { globToRegExp } from "../../kernel/core/index.js";
+import type { PatternExecutor } from "../../kernel/core/index.js";
+import { DEFAULT_SEARCH_EXCERPT, workspaceSearch } from "./search.js";
 import type {
   WorkspaceChange,
   WorkspaceGrant,
@@ -10,7 +12,7 @@ import type {
   WorkspaceWatch,
 } from "../../host/core/index.js";
 import { createPrologueError, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
-import type { WorkspaceEntry, WorkspaceMatch } from "../../host/core/index.js";
+import type { WorkspaceEntry } from "../../host/core/index.js";
 import type { SandboxPosture } from "../../effect-policy/core/index.js";
 
 /**
@@ -102,20 +104,24 @@ export function assertWorkspaceWritable(input: {
   }
 }
 
+export interface WorkspaceMatch {
+  readonly path: string;
+  readonly line: number;
+  readonly text: string;
+}
+
 export interface WorkspaceReader {
   list(input: {
     readonly path?: string;
+    readonly fromRoot?: boolean;
     /** 连忽略规则藏起来的也列（`dist/`、`node_modules/`……）。硬敏感照样不列。默认不列。 */
     readonly includeIgnored?: boolean;
   }): Promise<{ readonly entries: readonly WorkspaceEntry[] }>;
   search(input: {
     readonly query: string;
     readonly path?: string;
-    /**
-     * 把 `query` 当**正则**而不是字面量。默认字面量。
-     *
-     * 灾难性回溯的模式会被拒——见 `assertPatternIsSafe`。
-     */
+    /** 按行正则匹配。默认按字面。 */
+    readonly signal?: AbortSignal;
     readonly regex?: boolean;
     /** 连忽略规则藏起来的也搜。硬敏感照样不搜。默认不搜。 */
     readonly includeIgnored?: boolean;
@@ -129,6 +135,7 @@ export interface WorkspaceReader {
    */
   find(input: {
     /** 极小通配：`*` 配一段（不跨斜杠），两个 `*` 跨目录。 */
+    readonly signal?: AbortSignal;
     readonly glob: string;
     readonly path?: string;
     /** 连忽略规则藏起来的也找。硬敏感照样不找。默认不找。 */
@@ -141,7 +148,7 @@ export interface WorkspaceReader {
    * **点名就读得到**：忽略规则只管列举和检索的默认集合，`dist/`、`build/`、`coverage/` 里点名的文件照读（`W-01`）。
    * 只有硬敏感（真 `.env`、私钥、`.ssh`……）点名也读不到。
    *
-   * 不取行窗的整份读超过 `wholeReadBytes`（默认 64 KiB）时交前段、`truncated: true`，带 `totalLines` 和
+   * 整份读默认不截，超过显式 `wholeReadBytes` 时交前段、`truncated: true`，带 `totalLines` 和
    * `window`，不整次失败（`W-03`）。
    */
   read(input: {
@@ -164,7 +171,7 @@ export interface WorkspaceReader {
      * 拒硬敏感，只是不再叠上工作目录那一段。
      */
     readonly fromRoot?: boolean;
-    /** 为编辑读整份：正文只用来生成差异、不进模型上下文，所以可超过 64KB（最多 2MB）。 */
+    /** 为编辑读整份。正文只用来生成差异，跳过应用的展示预览。 */
     readonly forEdit?: boolean;
   }): Promise<WorkspaceRead>;
 }
@@ -176,13 +183,7 @@ export interface WorkspaceReader {
  * 从尾算是刻意支持的：看日志和看报错都是从尾看，而「文件多少行」
  * 调用方事先并不知道。
  */
-export interface LineWindow {
-  readonly from: "head" | "tail";
-  /** 跳过几行再取。默认 0。 */
-  readonly skip?: number;
-  /** 取几行。**必须给**；超过 `MAX_READ_LINES` 按它取并标 `truncated`。 */
-  readonly take: number;
-}
+export type LineWindow = TextWindow;
 
 export interface WorkspaceRead {
   readonly path: string;
@@ -197,13 +198,10 @@ export interface WorkspaceRead {
   /** 取了窗才有：整份一共多少行。 */
   readonly totalLines?: number;
   /** 取了窗才有：这一段是第几行到第几行（从 1 算）。 */
-  readonly window?: { readonly firstLine: number; readonly lastLine: number };
+  readonly window?: { readonly firstLine: number; readonly lastLine: number; readonly partialFirstLine?: true };
   /** 截过就明说。**不说的话模型会把一段当整份读。** */
   readonly truncated: boolean;
 }
-
-/** 一次行窗最多取多少行。要得更多按它取、标 `truncated`，不拒（`W-03`）。 */
-export const MAX_READ_LINES = 2000;
 
 /**
  * 读与检索那一侧的几个上界。装配根按 `config.workspace.read` 发下来，默认见 `DEFAULT_WORKSPACE_READ_LIMITS`。
@@ -214,20 +212,22 @@ export interface WorkspaceReadLimits {
   readonly maxFindPaths: number;
   /** 一次按名字找最多走多少个目录。深目录树上的自保。 */
   readonly maxFindDirs: number;
-  /** 正则检索最多读几份文件（这一档是逐份读的）。 */
+  /** 内容检索最多读几份可见文件。 */
   readonly maxSearchFiles: number;
-  /** 正则检索最多回几条。 */
+  /** 内容检索最多回几条。 */
   readonly maxSearchMatches: number;
+  /** 命中附近展示的 UTF-16 码元数，不含省略号。Infinity 返回整行。 */
+  readonly maxSearchExcerptChars?: number;
   /** 不取行窗的整份读，交出去的正文最多多少字节；超了交前段并标 `truncated`。 */
-  readonly wholeReadBytes: number;
+  readonly wholeReadBytes?: number;
 }
 
 export const DEFAULT_WORKSPACE_READ_LIMITS: WorkspaceReadLimits = Object.freeze({
-  maxFindPaths: 5000,
-  maxFindDirs: 5000,
-  maxSearchFiles: 5000,
-  maxSearchMatches: 100,
-  wholeReadBytes: 64 * 1024,
+  maxFindPaths: Infinity,
+  maxFindDirs: Infinity,
+  maxSearchFiles: Infinity,
+  maxSearchMatches: Infinity,
+  maxSearchExcerptChars: DEFAULT_SEARCH_EXCERPT,
 });
 
 export interface Workspace {
@@ -315,7 +315,7 @@ export interface Workspace {
    * **读和写共用同一本**：读的那一侧记，写的那一侧查。挂在根上而不是
    * 各自持有，是因为两本的话「模型看过这个文件」在写那边永远查不到。
    */
-  observedOn(ref: ExactRef<"authorized-root">): ObservationLog;
+  observedOn(ref: ExactRef<"authorized-root">): Pick<ObservationLog, "seen">;
   /** 这一份根上，这条路径现在能不能写。 */
   canWrite(ref: ExactRef<"authorized-root">, relativePath: string): boolean;
   /**
@@ -378,6 +378,12 @@ function invalidWorkspaceGrant(): never {
   throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Workspace grant is invalid.");
 }
 
+/** Freeze the same root-relative path for reading, authorization and writing. */
+export function workspacePath(base: string, path?: string): string {
+  const rest = path === undefined || path === "" ? "." : normalize(path);
+  return base === "." ? rest : rest === "." ? base : `${base}/${rest}`;
+}
+
 function normalize(path: string): string {
   const trimmed = path.trim().replaceAll("\\", "/").replace(/^(?:\.\/)+/, "").replace(/\/+$/, "");
   if (trimmed === "" || trimmed === ".") {
@@ -390,6 +396,25 @@ function normalize(path: string): string {
     );
   }
   return trimmed;
+}
+
+export function appWorkspace(owner: WorkspaceOwner): Workspace {
+  const { closeWatches: _closeWatches, ...surface } = owner;
+  const view: Workspace = {
+    ...surface,
+    reader: (ref, ignore, options) => owner.reader(ref, ignore, options?.observe === false ? { observe: false } : undefined),
+    observedOn: ref => Object.freeze({ seen: owner.observedOn(ref).seen }),
+  };
+  return Object.freeze(view);
+}
+
+export interface WorkspaceOwner extends Workspace {
+  closeWatches(): Promise<void>;
+  observedOn(ref: ExactRef<"authorized-root">): ObservationLog;
+  reader(ref: ExactRef<"authorized-root">, ignore: IgnoreRules, options?: {
+    readonly observe?: boolean;
+    readonly limits?: WorkspaceReadLimits | undefined;
+  }): WorkspaceReader;
 }
 
 export function createWorkspace(input: {
@@ -405,9 +430,9 @@ export function createWorkspace(input: {
   readonly defaultIgnored?: readonly string[];
   /** 读与检索的上界（`config.workspace.read`）。不给按 `DEFAULT_WORKSPACE_READ_LIMITS`。 */
   readonly readLimits?: WorkspaceReadLimits;
-}): Workspace {
+  readonly patterns: PatternExecutor;
+}): WorkspaceOwner {
   const held = new Map<string, Held>();
-  const limits = input.readLimits ?? DEFAULT_WORKSPACE_READ_LIMITS;
 
   const load = (ref: ExactRef<"authorized-root">): Held => {
     const entry = held.get(ref.id);
@@ -478,7 +503,16 @@ export function createWorkspace(input: {
     return root;
   };
 
+  const watches = new Set<WorkspaceWatch>();
+  let stopped = false;
   return {
+    async closeWatches() {
+      stopped = true;
+      const results = await Promise.allSettled(Array.from(watches, watch => watch.close()));
+      const failed = results.find(result => result.status === "rejected");
+      if (failed) throw failed.reason;
+    },
+
     async authorize({ path, id, posture, copyOf, trusted }): Promise<AuthorizedRoot> {
       // 副本先核血缘和天花板：核不过，Host 那一次授权都不发。
       const lineage = resolveCopy(copyOf, posture);
@@ -536,16 +570,30 @@ export function createWorkspace(input: {
         ...(input.defaultIgnored === undefined ? {} : { ignored: input.defaultIgnored }),
         patterns: entry.root.ignoreLines,
       });
-      return input.host.watchWorkspace({
+      const unavailable = () => createPrologueError("RUNTIME_NOT_READY", "Workspace observation has stopped.");
+      if (stopped) throw unavailable();
+      let active = true;
+      const pending = input.host.watchWorkspace({
         rootRef: ref,
-        onChange: (event) => {
-          // 被忽略的不发。发了的话，一次 `npm install` 会刷出几万条
-          // 事件，而其中没有一条是人真正改的。
-          if (ignore.isVisible(event.path)) {
-            onChange(event);
-          }
+        onChange(event) {
+          if (active && !stopped && ignore.isVisible(event.path)) onChange(event);
         },
       });
+      let closing: Promise<void> | undefined;
+      const watch: WorkspaceWatch = {
+        close() {
+          active = false;
+          return closing ??= pending.then(handle => handle.close(), () => {}).then(
+            () => { watches.delete(watch); },
+            error => { closing = undefined; throw error; },
+          );
+        },
+      };
+      watches.add(watch);
+      try { await pending; }
+      catch (error) { watches.delete(watch); throw error; }
+      if (!active || stopped) { await watch.close(); throw unavailable(); }
+      return watch;
     },
 
     ignoreFor(ref: ExactRef<"authorized-root">): IgnoreRules {
@@ -567,20 +615,16 @@ export function createWorkspace(input: {
     reader(ref, ignore, options): WorkspaceReader {
       const entry = load(ref);
       const observed = entry.observed;
-      const at = (path?: string): string => {
-        const base = entry.root.workingDirectory;
-        const rest = path === undefined || path === "" ? "." : normalize(path);
-        return base === "." ? rest : rest === "." ? base : `${base}/${rest}`;
-      };
-      /** 相对授权根的路径。忽略规则按它判——不按 Host 那侧的绝对路径。 */
+      const limits = options?.limits ?? input.readLimits ?? DEFAULT_WORKSPACE_READ_LIMITS;
+      const at = (path?: string): string => workspacePath(entry.root.workingDirectory, path);
       const rel = (path: string): string => normalize(path);
       /** 默认集合按忽略规则；点了 `includeIgnored` 只剩硬敏感那一档。 */
       const shown = (includeIgnored: boolean | undefined) => (path: string): boolean =>
         includeIgnored === true ? !hitsHardSensitive(path) : ignore.isVisible(path);
 
       return {
-        async list({ path, includeIgnored }) {
-          const listed = await input.host.listDir({ rootRef: ref, path: at(path) });
+        async list({ path, includeIgnored, fromRoot }) {
+          const listed = await input.host.listDir({ rootRef: ref, path: fromRoot ? rel(path ?? ".") : at(path) });
           const visible = shown(includeIgnored);
           return {
             // 默认集合之外的**列表里就不出现**：出现了模型就会去读它。
@@ -588,119 +632,7 @@ export function createWorkspace(input: {
           };
         },
 
-        async search({ query, path, regex, includeIgnored }) {
-          const visible = shown(includeIgnored);
-          if (regex === true) {
-            // **先核模式安不安全**，再拿它去扫每一行。见 `assertPatternIsSafe`。
-            assertPatternIsSafe(query);
-          }
-          if (regex !== true) {
-            const found = await input.host.searchFiles({ rootRef: ref, query, path: at(path) });
-            return { matches: found.matches.filter((one) => visible(rel(one.path))), ...(found.truncated ? { truncated: true } : {}) };
-          }
-          /*
-           * **正则这一档自己扫。**
-           *
-           * Host 那侧是字面量匹配——拿 `mod.*exports` 去问它必然空手
-           * 而归，因为正则里的元字符不是字面量。所以正则档先按名字
-           * 枚举候选，再逐份读、逐行比。
-           *
-           * 慢，但**有界**：文件数、每份的行数、结果条数三处都有上界。
-           */
-          const pattern = new RegExp(query, "s");
-          const candidates = await this.find({
-            glob: "**",
-            ...(path === undefined ? {} : { path }),
-            ...(includeIgnored === true ? { includeIgnored: true } : {}),
-          });
-          const files = [...candidates.paths];
-          // 路径指的是单个文件时，find 只会列目录、找不到候选：这份文件本身就是唯一候选（存根相对路径，与 find 一致）。
-          if (path !== undefined && files.length === 0) {
-            const target = at(path);
-            if (visible(target)) {
-              try {
-                await input.host.readFile({ rootRef: ref, path: target });
-                files.push(target);
-              } catch {
-                // 不是可读的文件（目录、不存在、二进制）：照旧没有候选。
-              }
-            }
-          }
-          const matches: WorkspaceMatch[] = [];
-          for (const where of files.slice(0, limits.maxSearchFiles)) {
-            if (matches.length >= limits.maxSearchMatches) {
-              break;
-            }
-            let held: { readonly text: string };
-            try {
-              // `files` 中的路径已是相对授权根的路径（来自 `find` 或上方 `at(path)`），不可再叠一次 `at()`。
-              held = await input.host.readFile({ rootRef: ref, path: where });
-            } catch {
-              // 读不动的（二进制、太大、没权限）跳过，不整次失败。
-              continue;
-            }
-            const lines = held.text.split("\n");
-            for (let index = 0; index < lines.length; index += 1) {
-              const line = lines[index] as string;
-              if (!pattern.test(line)) {
-                continue;
-              }
-              matches.push({
-                path: where,
-                line: index + 1,
-                // 摘录有界：一行几万字符不该整条进事件。
-                text: line.length > MAX_EXCERPT ? `${line.slice(0, MAX_EXCERPT)}…` : line,
-              });
-              if (matches.length >= limits.maxSearchMatches) {
-                break;
-              }
-            }
-          }
-          const truncated =
-            candidates.truncated || files.length > limits.maxSearchFiles || matches.length >= limits.maxSearchMatches;
-          return { matches, ...(truncated ? { truncated: true } : {}) };
-        },
-
-        async find({ glob, path, includeIgnored }) {
-          const visible = shown(includeIgnored);
-          const pattern = globToRegExp(glob);
-          const paths: string[] = [];
-          const queue = [at(path)];
-          let walked = 0;
-          while (queue.length > 0 && paths.length < limits.maxFindPaths && walked < limits.maxFindDirs) {
-            const atDir = queue.shift() as string;
-            walked += 1;
-            let listed: { readonly entries: readonly WorkspaceEntry[] };
-            try {
-              listed = await input.host.listDir({ rootRef: ref, path: atDir });
-            } catch {
-              // 读不动的目录跳过。**不因为一个目录就整次失败。**
-              continue;
-            }
-            for (const one of listed.entries) {
-              const where = rel(one.path);
-              if (!visible(where)) {
-                // 被忽略的**连走都不走进去**：走进去就是白花一次遍历。
-                continue;
-              }
-              if (one.kind === "dir") {
-                queue.push(one.path);
-                continue;
-              }
-              if (pattern.test(where)) {
-                paths.push(where);
-                if (paths.length >= limits.maxFindPaths) {
-                  break;
-                }
-              }
-            }
-          }
-          return {
-            paths,
-            // 到了上界或者还有没走完的目录，就是没找全——**明说**。
-            truncated: paths.length >= limits.maxFindPaths || queue.length > 0,
-          };
-        },
+        ...workspaceSearch(input.host, ref, input.patterns, limits, at, shown),
 
         async read({ path, lines, fromRoot, forEdit }) {
           const targetPath = fromRoot === true ? rel(path) : at(path);
@@ -715,8 +647,14 @@ export function createWorkspace(input: {
             );
           }
           // `fromRoot` 只是不叠工作目录那一段。规范化、拒 `..`、拒绝对路径、拒硬敏感，一样都没少。
-          // One read of up to 2MB; a plain whole read then hands over at most `wholeReadBytes` of it.
-          const held = await input.host.readFile({ rootRef: ref, path: targetPath, maxBytes: MAX_LARGE_READ });
+          const window = lines === undefined ? undefined : { ...lines };
+          if (window) validateTextWindow(window);
+          const previewBytes = window || forEdit ? undefined : limits.wholeReadBytes;
+          const held = await input.host.readFile({
+            rootRef: ref, path: targetPath,
+            ...(window && { lines: window }),
+            ...(previewBytes !== undefined && { previewBytes }),
+          });
           /*
            * 记下**看到的是哪一版**。
            *
@@ -728,10 +666,10 @@ export function createWorkspace(input: {
            */
           // A look from outside the root (a parent checking a child's workspace) is not this root's own read:
           // it must not stand in for the read that an edit here requires.
-          if (lines !== undefined) {
-            return sliceLines(held, lines);
-          }
-          const whole = forEdit === true ? { ...held, truncated: false } : headOf(held, limits.wholeReadBytes);
+          if (held.range) return asRead(held);
+          // A Host may only supply complete text. Apply the requested selection locally then.
+          if (window) return sliceLines(held, window);
+          const whole = previewBytes === undefined ? asRead(held) : headOf(held, previewBytes);
           // 只交了前段的那次不算看过整份。
           if (!whole.truncated && options?.observe !== false) {
             observed.note(targetPath, held.digest);
@@ -767,114 +705,20 @@ export function sliceLines(
   held: { readonly path: string; readonly text: string; readonly digest: string },
   window: LineWindow,
 ): WorkspaceRead {
-  if (!Number.isInteger(window.take) || window.take < 1) {
-    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A line window needs a positive `take`.");
-  }
-  const skip = window.skip ?? 0;
-  if (!Number.isInteger(skip) || skip < 0) {
-    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A line window's `skip` cannot be negative.");
-  }
-  /*
-   * 超上界**按上界取**，不拒（`W-03`）。取到的那一段由 `window` 说清，没盖住整份就标 `truncated`——
-   * 调用方看得出没拿到它要的那么多，不会把一段当整份读。
-   */
-  const take = Math.min(window.take, MAX_READ_LINES);
-  const lines = textLines(held.text);
-  const total = lines.length;
-
-  const start =
-    window.from === "head"
-      ? skip
-      : // 从尾算：跳过的是**末尾那几行**，取的是它们之前的那一段。
-        Math.max(0, total - skip - take);
-  const end = window.from === "head" ? Math.min(total, skip + take) : Math.max(0, total - skip);
-  const taken = lines.slice(start, end);
-
-  return {
-    path: held.path,
-    text: taken.join("\n"),
-    digest: held.digest,
-    totalLines: total,
-    window: { firstLine: start + 1, lastLine: start + taken.length },
-    // 窗口没盖住整份就是截过了。
-    truncated: taken.length < total,
-  };
+  return asRead({ ...held, ...selectLines(held.text, window) });
 }
 
-/**
- * 按行拆。末尾那个空串不算一行：文本文件通常以换行结尾，`split` 会多给一个空串——把它算成一行的话
- * 「这份文件多少行」会一直比人数的多一。
- */
-function textLines(text: string): readonly string[] {
-  const all = text.split("\n");
-  return all.length > 1 && all[all.length - 1] === "" ? all.slice(0, -1) : all;
+function asRead({ path, text, digest, range }: WorkspaceTextFile): WorkspaceRead {
+  if (!range) return { path, text, digest, truncated: false };
+  const { totalLines, truncated, ...window } = range;
+  return { path, text, digest, totalLines, truncated, window };
 }
 
-/**
- * 不取行窗的整份读：装得下就整份，装不下交**前段**（按整行切，`W-03`），`window` 说是第几行到第几行。
- * 第一行自己就装不下（压缩过的单行文件）时交这一行的前段，切在完整字符上。
- */
-function headOf(
-  held: { readonly path: string; readonly text: string; readonly digest: string },
-  maxBytes: number,
-): WorkspaceRead {
-  const encoder = new TextEncoder();
-  if (encoder.encode(held.text).byteLength <= maxBytes) {
-    return { ...held, truncated: false };
-  }
-  const lines = textLines(held.text);
-  let used = 0;
-  let taken = 0;
-  for (const line of lines) {
-    const size = encoder.encode(line).byteLength + 1;
-    if (used + size > maxBytes) break;
-    used += size;
-    taken += 1;
-  }
-  const text =
-    taken > 0
-      ? lines.slice(0, taken).join("\n")
-      : new TextDecoder().decode(encoder.encode(lines[0] ?? "").subarray(0, maxBytes)).replace(/\uFFFD+$/, "");
-  return {
-    path: held.path,
-    text,
-    digest: held.digest,
-    totalLines: lines.length,
-    window: { firstLine: 1, lastLine: Math.max(1, taken) },
-    truncated: true,
-  };
-}
-
-/** 行窗、编辑与整份读一次从 Host 读的字节上限。 */
-export const MAX_LARGE_READ = 2 * 1024 * 1024;
-/** 一条摘录最多几个字符。一行几万字符不该整条进事件。 */
-const MAX_EXCERPT = 200;
-
-/**
- * 一个模式会不会灾难性回溯。
- *
- * **JS 正则没有超时**，所以某些嵌套量词在一条不长的行上就能把进程
- * 挂死。真正安全的做法是丢进 worker 跑并掐表；在那之前，这里拒掉
- * 已知的灾难形状——**嵌套量词**：一个带量词的分组外面又套一个量词。
- *
- * 这拒不全，但它拒掉的是实际会出事的那几种，而且拒得**明确**：报错
- * 说得出为什么，而不是让人对着一个卡住的进程猜。
- */
-export function assertPatternIsSafe(pattern: string): void {
-  const nested = /\((?:\?[:=!])?[^()]*[*+?}][^()]*\)\s*[*+{]/;
-  if (nested.test(pattern)) {
-    throw createPrologueError(
-      "RUNTIME_OPTIONS_INVALID",
-      "That pattern nests a quantifier inside a quantified group, which can backtrack " +
-        "catastrophically; rewrite it without the nested quantifier.",
-    );
-  }
-  try {
-    new RegExp(pattern);
-  } catch {
-    throw createPrologueError(
-      "RUNTIME_OPTIONS_INVALID",
-      "That pattern is not a valid regular expression.",
-    );
-  }
+function headOf(held: WorkspaceTextFile, previewBytes: number): WorkspaceRead {
+  if (held.text.length * 3 <= previewBytes) return asRead(held);
+  const bytes = new TextEncoder().encode(held.text);
+  if (bytes.byteLength <= previewBytes) return asRead(held);
+  const decoder = new WorkspaceTextDecoder(bytes.byteLength, { previewBytes });
+  decoder.push(bytes);
+  return asRead({ ...held, ...decoder.finish() });
 }

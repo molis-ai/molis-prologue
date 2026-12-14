@@ -18,7 +18,7 @@ fn poll_background(
     let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
     loop {
         let output = mutation
-            .read_background(id, 0)
+            .read_background(id, 0, None)
             .expect("read output without poisoning the owner");
         if output.done || std::time::Instant::now() >= until {
             return output;
@@ -113,6 +113,73 @@ fn background_output_past_the_old_64_kib_cap_keeps_the_newest_bytes() {
 }
 
 #[test]
+fn user_retention_is_respected() {
+    let dir = temp_dir("configured-output");
+    let host = Processes::new()
+        .with_output_window(5)
+        .with_finished_retention(Some(8), Some(4));
+    for id in ["one", "two"] {
+        host.start_background(
+            "python3",
+            &["-c".into(), "print('abcdef')".into()],
+            &dir,
+            &["PATH".into()],
+            id,
+            &SpawnOptions::default(),
+        )
+        .unwrap();
+        let output = poll_background(&host, id);
+        assert_eq!(output.stdout, "cdef\n");
+        assert_eq!(output.dropped_bytes, Some(2));
+    }
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while host.read_background("one", 0, None).is_ok() {
+        assert!(std::time::Instant::now() < until);
+        std::thread::yield_now();
+    }
+    assert!(host.read_background("two", 0, None).is_ok());
+}
+
+#[test]
+fn both_offsets_follow_pipe_bytes_after_invalid_utf8_and_clipping() {
+    let dir = temp_dir("two-offsets");
+    let host = Processes::new().with_output_window(65536);
+    host.start_background(
+        "python3",
+        &[
+            "-c".into(),
+            "import os;os.write(1,b'ok');os.write(2,b'x'*65536+b'\\xff'+bytes([0xe4,0xb8]))".into(),
+        ],
+        &dir,
+        &["PATH".into()],
+        "pipes",
+        &SpawnOptions::default(),
+    )
+    .unwrap();
+    let all = poll_background(&host, "pipes");
+    assert!(all.done);
+    assert_eq!((all.cursor, all.stderr_cursor), (2, 65539));
+    assert_eq!(all.stderr_dropped_bytes, Some(3));
+    let last = host.read_background("pipes", 2, Some(65536)).unwrap();
+    assert!(last.stdout.is_empty());
+    assert_eq!(last.stderr, "��");
+    assert_eq!(last.stderr_cursor, 65539);
+    assert!(
+        host.read_background("pipes", 0, Some(last.stderr_cursor))
+            .unwrap()
+            .stderr
+            .is_empty()
+    );
+    assert_eq!(
+        host.read_background("pipes", 0, Some(65536))
+            .unwrap()
+            .stdout,
+        "ok"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn background_multibyte_limit_and_cursor_never_panic() {
     let dir = temp_dir("background-utf8");
     let mutation = Processes::new().with_output_window(65536);
@@ -138,12 +205,12 @@ fn background_multibyte_limit_and_cursor_never_panic() {
     // 窗口起点切在半个字符上：那半个算丢掉的，交出来的仍然全是完整字符。
     assert_eq!(result.dropped_bytes, Some(66000 - result.stdout.len()));
     // 游标落在早已滑出去、又在字符中间的位置：照读，不报错。
-    let late = mutation.read_background("utf8", 1).unwrap();
+    let late = mutation.read_background("utf8", 1, None).unwrap();
     assert!(late.truncated);
     assert_eq!(late.stdout, result.stdout);
     assert!(
         mutation
-            .read_background("utf8", result.cursor)
+            .read_background("utf8", result.cursor, None)
             .unwrap()
             .stdout
             .is_empty()
@@ -178,11 +245,11 @@ fn a_closed_interactive_session_reads_done_once_and_is_then_gone() {
     processes.close_interactive("closing").expect("close");
     processes.close_interactive("closing").expect("close twice");
     let last = processes
-        .read_background("closing", 0)
+        .read_background("closing", 0, None)
         .expect("read after close");
     assert!(last.done);
     let gone = processes
-        .read_background("closing", last.cursor)
+        .read_background("closing", last.cursor, None)
         .expect_err("observed done, then gone");
     assert_eq!(gone.code(), "COMMAND_FAILED");
     fs::remove_dir_all(dir).ok();
@@ -235,7 +302,7 @@ fn background_exposes_progress_and_cancels_the_process_tree() {
         "import os,subprocess,time; subprocess.Popen(['python3','-c',\"import time; time.sleep(.6); open('late','w').write('escaped')\"]); os.write(1,b'ready'); time.sleep(10)".into()], &dir, &["PATH".into()], "tree", &SpawnOptions::default()).unwrap();
     let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
     loop {
-        let held = processes.read_background("tree", 0).unwrap();
+        let held = processes.read_background("tree", 0, None).unwrap();
         if held.stdout == "ready" {
             assert!(!held.done);
             break;
@@ -267,7 +334,7 @@ fn partial_utf8_waits_for_the_next_chunk_and_keeps_the_cursor() {
         "import os,sys; os.write(1,b'a\\xe6\\xb1'); sys.stdin.readline(); os.write(1,b'\\x89b')".into()], &dir, &["PATH".into()], "chunks", &[]).unwrap();
     let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
     let prefix = loop {
-        let held = processes.read_background("chunks", 0).unwrap();
+        let held = processes.read_background("chunks", 0, None).unwrap();
         if held.stdout == "a" {
             break held;
         }
@@ -281,7 +348,7 @@ fn partial_utf8_waits_for_the_next_chunk_and_keeps_the_cursor() {
     assert!(end.done);
     assert_eq!(
         processes
-            .read_background("chunks", prefix.cursor)
+            .read_background("chunks", prefix.cursor, None)
             .unwrap()
             .stdout,
         "汉b"
@@ -398,9 +465,58 @@ fn times_out_without_pretending_to_succeed_or_fail() {
 }
 
 #[test]
+fn foreground_keeps_full_text_until_each_stream_exceeds_app_budget() {
+    let dir = temp_dir("foreground");
+    for limit in [None, Some(196608), Some(65536), Some(127), Some(3), Some(0)] {
+        let size = limit.filter(|n| *n >= 65536).unwrap_or(196608);
+        let script = format!(
+            "process.stdout.write('A'.repeat({size}/2)+'MID'+'B'.repeat({size}/2-3));process.stderr.write('HEAD'+'汉'.repeat(60000)+'TAIL');"
+        );
+        let receipt = Processes::new()
+            .with_foreground_output_bytes(limit)
+            .run_command(
+                "node",
+                &["-e".into(), script],
+                &dir,
+                &["PATH".into()],
+                5000,
+                None,
+                None,
+                &SpawnOptions::default(),
+            )
+            .expect("run");
+        assert_eq!(receipt.exit_code, Some(0));
+        let budget = limit.unwrap_or(usize::MAX);
+        if budget >= size {
+            assert!(
+                receipt.stdout
+                    == format!("{}MID{}", "A".repeat(size / 2), "B".repeat(size / 2 - 3))
+            );
+        }
+        assert!(receipt.stdout.len() <= budget && receipt.stderr.len() <= budget);
+        assert_eq!(receipt.truncated, budget < 180008);
+        assert!(!receipt.stderr.contains('\u{fffd}'));
+        if budget >= 180008 {
+            assert!(receipt.stderr == format!("HEAD{}TAIL", "汉".repeat(60000)));
+        } else if budget >= 127 {
+            let (start, rest) = receipt.stderr.split_once("\n…[").expect("start");
+            let (omitted, end) = rest
+                .split_once(" bytes of output omitted]…\n")
+                .expect("end");
+            assert!(start.starts_with("HEAD") && end.ends_with("TAIL"));
+            assert_eq!(
+                start.len() + end.len() + omitted.parse::<usize>().unwrap(),
+                180008
+            );
+        }
+    }
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
 fn drains_stdout_and_stderr_together_and_flags_truncation() {
     let dir = temp_dir("dual");
-    let mutation = Processes::new();
+    let mutation = Processes::new().with_foreground_output_bytes(Some(64 * 1024));
     let script = "process.stdout.write('O'.repeat(512 * 1024)); process.stderr.write('E'.repeat(128 * 1024));";
     let started = std::time::Instant::now();
     let receipt = mutation
@@ -515,7 +631,7 @@ fn timeout_covers_descendants_after_the_parent_exits() {
 #[test]
 fn caps_output_in_bytes_and_keeps_valid_utf8() {
     let dir = temp_dir("utf8");
-    let mutation = Processes::new();
+    let mutation = Processes::new().with_foreground_output_bytes(Some(64 * 1024));
     let script =
         "process.stdout.write('汉'.repeat(40000)); process.stderr.write('界'.repeat(40000));";
     let receipt = mutation
@@ -550,7 +666,7 @@ fn caps_output_in_bytes_and_keeps_valid_utf8() {
 #[test]
 fn caps_decoded_replacement_text_not_just_raw_bytes() {
     let dir = temp_dir("invalid-utf8");
-    let mutation = Processes::new();
+    let mutation = Processes::new().with_foreground_output_bytes(Some(64 * 1024));
     let script = "process.stdout.write(Buffer.alloc(30000, 255)); process.stderr.write(Buffer.alloc(30000, 254));";
     let receipt = mutation
         .run_command(
@@ -679,8 +795,10 @@ fn stdin_is_delivered_and_then_closed() {
             None,
             None,
             &SpawnOptions {
+                progress: None,
                 stdin: Some(payload.clone()),
                 env_without_userinfo: Vec::new(),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -718,8 +836,10 @@ fn stdin_is_delivered_and_then_closed() {
             &["PATH".into()],
             "fed",
             &SpawnOptions {
+                progress: None,
                 stdin: Some("piped in".into()),
                 env_without_userinfo: Vec::new(),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -758,7 +878,7 @@ fn a_long_interactive_session_streams_well_past_64_kib() {
         let mut line = String::new();
         while !line.ends_with('\n') {
             let page = processes
-                .read_interactive("long", cursor, Some(5_000))
+                .read_interactive("long", cursor, None, Some(5_000))
                 .unwrap();
             assert!(!page.truncated, "round {round}");
             assert!(!page.done, "round {round}");
@@ -795,7 +915,9 @@ fn wait_ms_returns_on_new_bytes_on_exit_on_close_and_at_the_deadline() {
 
     // 到点：没有输出，等满就回，空手。
     let started = Instant::now();
-    let idle = processes.read_interactive("waiting", 0, Some(300)).unwrap();
+    let idle = processes
+        .read_interactive("waiting", 0, None, Some(300))
+        .unwrap();
     let waited = started.elapsed();
     assert!(idle.stdout.is_empty() && !idle.done);
     assert!(waited >= Duration::from_millis(280), "{waited:?}");
@@ -809,7 +931,7 @@ fn wait_ms_returns_on_new_bytes_on_exit_on_close_and_at_the_deadline() {
             processes.write_interactive("waiting", "ping\n").unwrap();
         });
         let page = processes
-            .read_interactive("waiting", 0, Some(10_000))
+            .read_interactive("waiting", 0, None, Some(10_000))
             .unwrap();
         assert_eq!(page.stdout, "ping\n");
     });
@@ -824,12 +946,12 @@ fn wait_ms_returns_on_new_bytes_on_exit_on_close_and_at_the_deadline() {
             processes.write_interactive("waiting", "bye\n").unwrap();
         });
         let mut page = processes
-            .read_interactive("waiting", cursor, Some(10_000))
+            .read_interactive("waiting", cursor, None, Some(10_000))
             .unwrap();
         let mut seen = page.stdout.clone();
         while !page.done {
             page = processes
-                .read_interactive("waiting", page.cursor, Some(10_000))
+                .read_interactive("waiting", page.cursor, None, Some(10_000))
                 .unwrap();
             seen.push_str(&page.stdout);
         }
@@ -850,7 +972,7 @@ fn wait_ms_returns_on_new_bytes_on_exit_on_close_and_at_the_deadline() {
             processes.close_interactive("closing").unwrap();
         });
         let page = processes
-            .read_interactive("closing", 0, Some(10_000))
+            .read_interactive("closing", 0, None, Some(10_000))
             .unwrap();
         assert!(page.done);
         assert_eq!(page.exit_code, None);
@@ -911,8 +1033,10 @@ fn proxy_values_with_userinfo_are_not_passed() {
             None,
             None,
             &SpawnOptions {
+                progress: None,
                 stdin: None,
                 env_without_userinfo: checked.clone(),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -947,12 +1071,12 @@ fn proxy_values_with_userinfo_are_not_passed() {
         .open_interactive("env", &[], &dir, &names, "proxy-env", &checked)
         .unwrap();
     let mut page = processes
-        .read_interactive("proxy-env", 0, Some(5_000))
+        .read_interactive("proxy-env", 0, None, Some(5_000))
         .unwrap();
     let mut seen = page.stdout.clone();
     while !page.done {
         page = processes
-            .read_interactive("proxy-env", page.cursor, Some(5_000))
+            .read_interactive("proxy-env", page.cursor, None, Some(5_000))
             .unwrap();
         seen.push_str(&page.stdout);
     }
@@ -978,8 +1102,10 @@ fn proxy_values_with_userinfo_are_not_passed() {
 
 fn big_stdin() -> SpawnOptions {
     SpawnOptions {
+        progress: None,
         stdin: Some("x".repeat(8 * 1024 * 1024)),
         env_without_userinfo: Vec::new(),
+        ..Default::default()
     }
 }
 
@@ -1124,25 +1250,27 @@ fn finished_background_output_is_bounded_oldest_first() {
     }
     // 回收在等待线程里，紧跟在「结束」之后：给它一点时间。
     let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
-    while processes.read_background("done-0", 0).is_ok() {
+    while processes.read_background("done-0", 0, None).is_ok() {
         assert!(
             std::time::Instant::now() < until,
             "the oldest is never released"
         );
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    let gone = processes.read_background("done-0", 0).unwrap_err();
+    let gone = processes.read_background("done-0", 0, None).unwrap_err();
     assert_eq!(gone.code(), "COMMAND_FAILED");
     assert!(
         format!("{gone:?}").contains("finished and its output was released"),
         "{gone:?}"
     );
-    let never = processes.read_background("never-started", 0).unwrap_err();
+    let never = processes
+        .read_background("never-started", 0, None)
+        .unwrap_err();
     assert!(
         format!("{never:?}").contains("no background command"),
         "{never:?}"
     );
-    let last = processes.read_background("done-11", 0).unwrap();
+    let last = processes.read_background("done-11", 0, None).unwrap();
     assert!(last.done);
     assert_eq!(last.stdout, "1".repeat(4096));
     fs::remove_dir_all(dir).ok();
@@ -1168,7 +1296,9 @@ fn half_a_character_is_not_new_output_and_stray_bytes_are_not_dropped() {
         .unwrap();
     std::thread::sleep(Duration::from_millis(300));
     let started = Instant::now();
-    let page = processes.read_interactive("half", 0, Some(400)).unwrap();
+    let page = processes
+        .read_interactive("half", 0, None, Some(400))
+        .unwrap();
     assert!(page.stdout.is_empty() && !page.done);
     assert!(
         started.elapsed() >= Duration::from_millis(380),
@@ -1187,12 +1317,14 @@ fn half_a_character_is_not_new_output_and_stray_bytes_are_not_dropped() {
             &[],
         )
         .unwrap();
-    let mut page = processes.read_interactive("stray", 0, Some(5_000)).unwrap();
+    let mut page = processes
+        .read_interactive("stray", 0, None, Some(5_000))
+        .unwrap();
     let mut seen = page.stdout.clone();
     assert_eq!(page.dropped_bytes, None);
     while !page.done {
         page = processes
-            .read_interactive("stray", page.cursor, Some(5_000))
+            .read_interactive("stray", page.cursor, None, Some(5_000))
             .unwrap();
         assert_eq!(page.dropped_bytes, None);
         seen.push_str(&page.stdout);
@@ -1200,4 +1332,88 @@ fn half_a_character_is_not_new_output_and_stray_bytes_are_not_dropped() {
     assert_eq!(seen, "\u{fffd}ab");
     processes.close_interactive("stray").unwrap();
     fs::remove_dir_all(dir).ok();
+}
+
+#[cfg(unix)]
+#[test]
+fn foreground_progress_is_bounded_and_counts_split_output_on_both_pipes() {
+    use std::sync::{Arc, Mutex};
+    let dir = temp_dir("progress");
+    let seen = dir.join("seen");
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    let sink = captured.clone();
+    let receipt = Processes::new().run_command(
+        "sh",
+        &["-c".into(), r#"printf '\344\270'; sleep 0.25; printf '\255\n'; i=0; while [ ! -f seen ] && [ "$i" -lt 250 ]; do sleep .02; i=$((i+1)); done; test -f seen || exit 9; printf 'one\ntwo\nthree\nfour\n' >&2"#.into()],
+        &dir, &["PATH".into()], 10000, Some("progress"), None,
+        &SpawnOptions { progress: Some(Arc::new(move |frame| { if frame.tail.iter().any(|one| one == "中") { fs::write(&seen, b"ok").unwrap(); } sink.lock().unwrap().push(frame); })), ..Default::default() },
+    ).expect("process completed");
+    assert_eq!(receipt.exit_code, Some(0));
+    assert_eq!(receipt.stdout, "中\n");
+    let frames = captured.lock().unwrap();
+    assert_eq!(frames.first().unwrap().bytes, 0);
+    assert!(
+        frames
+            .iter()
+            .all(|frame| frame.tail.len() <= 3 && !frame.tail.join("").contains('�'))
+    );
+    assert!(frames.windows(2).all(|w| w[0].bytes < w[1].bytes));
+    let last = frames.last().unwrap();
+    assert_eq!(
+        last.bytes,
+        (receipt.stdout.len() + receipt.stderr.len()) as u64
+    );
+    assert_eq!(last.tail, ["two", "three", "four"]);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn foreground_progress_omits_private_blocks_before_tail_sampling() {
+    use std::sync::{Arc, Mutex};
+    let dir = temp_dir("private-block");
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    let sink = captured.clone();
+    let receipt = Processes::new().run_command(
+        "sh",
+        &["-c".into(), r"printf '%16384s' x; printf '%s\n' '-----BEGIN PRIVATE KEY-----' a b c d sample-hidden-marker; printf 'on-stderr\n' >&2; sleep .4; printf '%s\n' late-hidden-marker '-----END PRIVATE KEY-----' after".into()],
+        &dir, &["PATH".into()], 10000, Some("private"), None,
+        &SpawnOptions { progress: Some(Arc::new(move |frame| sink.lock().unwrap().extend(frame.tail))), ..Default::default() },
+    ).expect("process completed");
+    assert_eq!(receipt.exit_code, Some(0));
+    assert!(receipt.stdout.contains("sample-hidden-marker"));
+    let lines = captured.lock().unwrap();
+    assert!(lines.iter().any(|l| l == "on-stderr"));
+    assert!(lines.iter().any(|l| l == "after"));
+    assert!(!lines.join(" ").contains("hidden-marker"));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn background_cancellation_after_leader_exit_reaches_the_child() {
+    let dir = temp_dir("post-leader");
+    let processes = Processes::new();
+    let script = "const child=require('node:child_process').spawn(process.execPath,['-e',\"const f=require('node:fs');f.writeFileSync('started','1');setTimeout(()=>f.writeFileSync('late','1'),550);setTimeout(()=>process.exit(0),800)\"], {stdio:'inherit'});child.unref();";
+    let id = processes
+        .start_background(
+            "node",
+            &["-e".into(), script.into()],
+            &dir,
+            &["PATH".into()],
+            "late",
+            &SpawnOptions::default(),
+        )
+        .unwrap();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(4);
+    while !dir.join("started").exists() && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(dir.join("started").exists());
+    let stopped = processes.cancel_command(&id).unwrap();
+    let receipt = processes.wait_background(&id).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(650));
+    assert!(!dir.join("late").exists());
+    assert!(stopped && receipt.cancelled && receipt.exit_code.is_none());
+    assert!(!processes.cancel_command(&id).unwrap());
+    std::fs::remove_dir_all(dir).unwrap();
 }

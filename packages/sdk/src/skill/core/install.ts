@@ -1,3 +1,4 @@
+import { isRelativeSkillPath } from "./definition.js";
 import { createPrologueError, hasSecretLike } from "../../kernel/core/index.js";
 
 /**
@@ -39,15 +40,20 @@ export interface FetchedPackage {
 }
 
 /**
- * 取包。**有界**——超了就失败，不截断。
+ * 取包。超过 App 选定的预算就失败，不截断。
  *
  * 它是个窄 Port：这一册自己**没有取包的能力**，也就没有「取的时候
  * 顺手跑一下」的可能。真去取的那一层在 Host 插件里。
  */
 export type SkillFetcher = (
   source: SkillSource,
-  limits: { readonly maxFiles: number; readonly maxBytes: number },
+  limits: InstallLimits,
+  signal?: AbortSignal,
 ) => Promise<FetchedPackage>;
+
+export function assertInstallActive(signal?: AbortSignal): void {
+  if (signal?.aborted) throw createPrologueError("CANCELLED", "The skill installation was cancelled.");
+}
 
 /** 装出来的东西。**装上不等于启用**——启用是另一步。 */
 export interface InstalledSkill {
@@ -65,7 +71,19 @@ export interface InstallLimits {
   readonly maxBytes: number;
 }
 
-export const DEFAULT_INSTALL_LIMITS: InstallLimits = { maxFiles: 200, maxBytes: 1_000_000 };
+/** Numeric fetcher contract. An omitted dimension has no application limit. */
+export const DEFAULT_INSTALL_LIMITS: InstallLimits = Object.freeze({ maxFiles: Infinity, maxBytes: Infinity });
+
+export function installLimits(input?: Partial<InstallLimits>): InstallLimits {
+  if (input === undefined || input === DEFAULT_INSTALL_LIMITS) return DEFAULT_INSTALL_LIMITS;
+  const { maxFiles = Infinity, maxBytes = Infinity } = input;
+  for (const value of [maxFiles, maxBytes]) {
+    if (value !== Infinity && (!Number.isSafeInteger(value) || value < 0)) {
+      throw createPrologueError("SKILL_SOURCE_INVALID", "Install budgets must be nonnegative whole numbers or Infinity.");
+    }
+  }
+  return Object.freeze({ maxFiles, maxBytes });
+}
 
 /**
  * 一条危险模式。
@@ -124,16 +142,8 @@ const CREDENTIAL_PATTERNS: readonly DangerPattern[] = Object.freeze([
 ]);
 
 function assertSafeRelativeSkillPath(path: string, what: string): void {
-  if (typeof path !== "string" || path.trim().length === 0 || path.includes("\0")) {
-    throw createPrologueError("SKILL_MANIFEST_INVALID", `Invalid ${what}.`);
-  }
-  if (path.startsWith("/") || path.startsWith("\\") || path.includes("\\") || (path.length >= 2 && path[1] === ":")) {
+  if (!isRelativeSkillPath(path) || path.split("/").some(segment => segment.toLowerCase() === ".git")) {
     throw createPrologueError("SKILL_MANIFEST_INVALID", `${what} must be a safe relative path.`);
-  }
-  for (const segment of path.split("/")) {
-    if (segment === "" || segment === "." || segment === ".." || segment.toLowerCase() === ".git") {
-      throw createPrologueError("SKILL_MANIFEST_INVALID", `${what} contains a forbidden path segment.`);
-    }
   }
 }
 
@@ -150,7 +160,8 @@ export function assertSkillSource(source: SkillSource): void {
     }
     return;
   }
-  const repo = source.repository.trim();
+  if (source.kind !== "git") throw createPrologueError("SKILL_SOURCE_INVALID", "Choose a Git or directory source.");
+  const repo = typeof source.repository === "string" ? source.repository.trim() : "";
   if (repo.length === 0 || repo.startsWith("-") || /[\0\r\n]/.test(repo) || /^(?:ext|fd|remote)::/i.test(repo)) {
     throw createPrologueError(
       "SKILL_SOURCE_INVALID",
@@ -164,7 +175,7 @@ export function assertSkillSource(source: SkillSource): void {
   if (typeof ref !== "string" || ref.length === 0 || ref.startsWith("-") || /[\s\0]/.test(ref)) {
     throw createPrologueError(
       "SKILL_SOURCE_INVALID",
-      `"${String(ref)}" is not a usable git ref; give a commit, branch, or tag name.`,
+      "That value is not a usable git ref. Give a commit, branch, or tag name.",
     );
   }
 }
@@ -216,6 +227,43 @@ export interface InstalledIndex {
   has(id: string): boolean;
 }
 
+// Only in-flight work is held here. The storage owner is authoritative
+// for installed names and performs the final atomic create-if-absent.
+const installing = new WeakMap<InstalledIndex, Set<string>>();
+
+function conflict(): never {
+  throw createPrologueError("SKILL_ALREADY_INSTALLED",
+    "That skill is installed or being installed. Installation never overwrites an existing skill.");
+}
+
+function checkedPackage(pack: FetchedPackage, limits: InstallLimits): FetchedPackage {
+  const entries = pack?.files;
+  if (!Array.isArray(entries)) {
+    throw createPrologueError("SKILL_MANIFEST_INVALID", "The fetched package must list its files.");
+  }
+  if (entries.length > limits.maxFiles) {
+    throw createPrologueError("SKILL_PACKAGE_TOO_LARGE", `That package has ${entries.length} files. The limit is ${limits.maxFiles}.`);
+  }
+  const files: FetchedPackage["files"][number][] = [];
+  const encoder = limits.maxBytes === Infinity ? undefined : new TextEncoder();
+  const seen = new Set<string>();
+  let bytes = 0;
+  for (const entry of entries) {
+    const path = entry?.path;
+    const text = entry?.text;
+    assertSafeRelativeSkillPath(path, "skill package file path");
+    if (seen.has(path) || typeof text !== "string") {
+      throw createPrologueError("SKILL_MANIFEST_INVALID", "Each package file must have a unique path and text.");
+    }
+    seen.add(path);
+    if (encoder && (bytes += encoder.encode(text).byteLength) > limits.maxBytes) {
+      throw createPrologueError("SKILL_PACKAGE_TOO_LARGE", `That package is larger than ${limits.maxBytes} bytes.`);
+    }
+    files.push(Object.freeze({ path, text }));
+  }
+  return Object.freeze({ files: Object.freeze(files) });
+}
+
 /**
  * 装。
  *
@@ -229,54 +277,39 @@ export async function installSkill(input: {
   readonly fetch: SkillFetcher;
   readonly installed: InstalledIndex;
   /** 落地。**只有这一步写盘**，前面全是只读判断。 */
-  readonly commit: (pack: FetchedPackage) => Promise<void>;
+  readonly commit: (pack: FetchedPackage, signal?: AbortSignal) => Promise<void>;
+  readonly signal?: AbortSignal;
   readonly patterns?: readonly DangerPattern[];
-  readonly limits?: InstallLimits;
+  readonly limits?: Partial<InstallLimits>;
 }): Promise<InstalledSkill> {
-  assertSafeRelativeSkillPath(input.id, "skill id");
-  assertSkillSource(input.source);
-
-  /*
-   * **冲突在取包之前就查。**
-   *
-   * 同名已经在了就失败，让人先决定——而不是取完、扫完、写了一半才
-   * 发现这个名字被占了。
-   */
-  if (input.installed.has(input.id)) {
-    throw createPrologueError(
-      "SKILL_ALREADY_INSTALLED",
-      `A skill named "${input.id}" is already installed; remove it or pick another name — installing never overwrites.`,
-    );
+  const { id, installed, fetch, commit, patterns, signal } = input;
+  assertInstallActive(signal);
+  const source = Object.freeze({ ...input.source });
+  assertSafeRelativeSkillPath(id, "skill id");
+  assertSkillSource(source);
+  const limits = installLimits(input.limits);
+  const pending = installing.get(installed) ?? new Set<string>();
+  if (pending.has(id) || installed.has(id)) conflict();
+  installing.set(installed, pending);
+  pending.add(id);
+  try {
+    assertInstallActive(signal);
+    const fetched = await fetch(source, limits, signal);
+    assertInstallActive(signal);
+    const pack = checkedPackage(fetched, limits);
+    const warnings = scanPackage(pack, patterns);
+    if (installed.has(id)) conflict();
+    assertInstallActive(signal);
+    await commit(pack, signal);
+    return Object.freeze({
+      id,
+      source,
+      files: Object.freeze(pack.files.map(file => file.path)),
+      enabled: false as const,
+      warnings,
+    });
+  } finally {
+    pending.delete(id);
+    if (!pending.size) installing.delete(installed);
   }
-
-  const limits = input.limits ?? DEFAULT_INSTALL_LIMITS;
-  const pack = await input.fetch(input.source, limits);
-  if (pack.files.length > limits.maxFiles) {
-    throw createPrologueError(
-      "SKILL_PACKAGE_TOO_LARGE",
-      `That package has ${pack.files.length} files; the limit is ${limits.maxFiles}.`,
-    );
-  }
-  const bytes = pack.files.reduce((sum, file) => sum + file.text.length, 0);
-  if (bytes > limits.maxBytes) {
-    throw createPrologueError(
-      "SKILL_PACKAGE_TOO_LARGE",
-      `That package is ${bytes} bytes; the limit is ${limits.maxBytes}.`,
-    );
-  }
-
-  for (const file of pack.files) {
-    assertSafeRelativeSkillPath(file.path, "skill package file path");
-  }
-  const warnings = scanPackage(pack, input.patterns);
-
-  // 到这儿才写盘。**上面任何一步失败,盘上零残留。**
-  await input.commit(pack);
-  return Object.freeze({
-    id: input.id,
-    source: input.source,
-    files: Object.freeze(pack.files.map((file) => file.path)),
-    enabled: false as const,
-    warnings,
-  });
 }

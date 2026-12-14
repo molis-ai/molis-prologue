@@ -1,3 +1,4 @@
+import { commandSampler } from "./node-command-progress.js";
 /**
  * 命令与进程：前台命令、后台命令、交互进程，以及取消。
  *
@@ -8,32 +9,37 @@
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { realpathSync, mkdtempDisposableSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import { armBoundedTimeout, createPrologueError, isPrologueError } from "../../kernel/core/index.js";
+import type { CommandIsolation, Launch } from "./node-isolation.js";
+import { awaitDispatchGuard } from "./node-dispatch-guard.js";
+import type { CommandDispatchContext, CommandDispatchGuard } from "./node.js";
+import { windowsFileSegment } from "../core/workspace-path.js";
 import { commandEnv } from "./node-command-env.js";
 import { completeEnd, OutputWindow, windowText } from "./node-output-window.js";
 import {
+  commandProgram,
   FINISHED_BACKGROUND_OUTPUT_WINDOWS,
   normalizeSandboxGrants,
   type BackgroundOutput,
+  type CommandProgress,
   type CommandReceipt,
   type CommandRequest,
   type InteractiveRequest,
 } from "../core/index.js";
 
-/** 前台命令的输出上限（留头留尾）。超了截断并标明，不把整份日志塞回内存。按**字节**计。后台和交互走滑动窗口。 */
-const MAX_OUTPUT_BYTES = 64 * 1024;
-
 /** 直系进程退出后，等它留下的子孙放开管道的宽限。是收口的步子，不是业务上限。 */
 const EXIT_GRACE_MS = 1_000;
 /** 已结束后台命令的条数上限，避免 0 字节输出的空命令无限堆积。 */
-const MAX_FINISHED_BACKGROUND = 256;
+const DEFAULT_FINISHED_BACKGROUND = 256;
 /** 已释放后台命令 id 的有界记忆上限。 */
 const MAX_RELEASED_BACKGROUND = 1024;
 
 function groupAlive(pid: number): boolean {
+  if (process.platform === "win32") return false; // Job lifetime ends with the companion.
   try {
     process.kill(-pid, 0);
     return true;
@@ -42,98 +48,90 @@ function groupAlive(pid: number): boolean {
   }
 }
 
-/**
- * 把已解码文本收到 64 KiB 完整字符边界。
- *
- * 非法字节先按标准解码器换成替换符，再按**解码后的 UTF-8 字节**封顶，
- * 避免 0xFF 这类单字节膨胀成三字节替换符后撑破上限。
- */
-function capDecodedUtf8(text: string): { text: string; cut: boolean } {
-  const encoded = Buffer.from(text, "utf8");
-  if (encoded.length <= MAX_OUTPUT_BYTES) {
-    return { text, cut: false };
-  }
-  let end = MAX_OUTPUT_BYTES;
-  while (end > 0 && ((encoded[end] as number) & 0xc0) === 0x80) {
-    end -= 1;
-  }
-  return { text: encoded.subarray(0, end).toString("utf8"), cut: true };
+function outputCapacityExceeded(error: unknown): boolean {
+  return error instanceof RangeError || (error instanceof Error && "code" in error &&
+    (error.code === "ERR_STRING_TOO_LONG" || error.code === "ERR_BUFFER_TOO_LARGE"));
 }
 
-/** 留头留尾时中间那行「丢了多少字节」的说明占的位子。 */
-const OMISSION_ROOM = 64;
-
-/**
- * 前台命令的输出：**留头也留尾**（`D-20` / `T-05`）。
- *
- * 构建和测试的错误多半在最后几行；原来只留前 64 KiB，超长时恰好把要看的那段丢了。现在前一半
- * 留开头、后一半留最近的输出，中间丢掉的字节数写进正文，两头都切在完整字符上。
- */
-function createBoundedOutput(): {
-  push(chunk: Buffer): void;
-  decode(): { text: string; truncated: boolean };
-} {
-  // 两半各一份，中间那行说明的位子先留出来：整份仍不过上限。
-  const half = (MAX_OUTPUT_BYTES - OMISSION_ROOM) / 2;
-  const head: Buffer[] = [];
-  let headBytes = 0;
-  const tail: Buffer[] = [];
-  let tailBytes = 0;
-  let omitted = 0;
+/** 字符串、Buffer 无法再容纳本流时，释放它并继续排空管道，保留另一路和命令结局。 */
+function foregroundOutput(limit?: number) {
+  let sink: ReturnType<typeof collectOutput> | undefined = collectOutput(limit);
   return {
-    push(chunk) {
-      let rest = chunk;
-      if (headBytes < half) {
-        const take = Math.min(half - headBytes, rest.length);
-        head.push(rest.subarray(0, take));
-        headBytes += take;
-        rest = rest.subarray(take);
-      }
-      if (rest.length === 0) return;
-      tail.push(rest);
-      tailBytes += rest.length;
-      while (tailBytes > half) {
-        const first = tail[0] as Buffer;
-        const cut = Math.min(first.length, tailBytes - half);
-        omitted += cut;
-        tailBytes -= cut;
-        if (cut === first.length) tail.shift();
-        else tail[0] = first.subarray(cut);
+    push(bytes: Buffer) {
+      try { sink?.push(bytes); }
+      catch (error) {
+        if (!outputCapacityExceeded(error)) throw error;
+        sink = undefined;
       }
     },
     decode() {
-      const front = Buffer.concat(head, headBytes);
-      const back = Buffer.concat(tail, tailBytes);
-      if (omitted === 0) {
-        const { text, cut } = capDecodedUtf8(Buffer.concat([front, back]).toString("utf8"));
-        return { text, truncated: cut };
+      try {
+        if (sink) return sink.decode();
+      } catch (error) {
+        if (!outputCapacityExceeded(error)) throw error;
+      } finally {
+        sink = undefined;
       }
-      // 头切在字符开头之前，尾从下一个字符开头起：中间那半个字符算进丢掉的字节。
-      const frontEnd = completeEnd(front);
-      let backStart = 0;
-      while (backStart < back.length && ((back[backStart] as number) & 0xc0) === 0x80) backStart += 1;
-      const dropped = omitted + (front.length - frontEnd) + backStart;
-      return {
-        text: `${front.subarray(0, frontEnd).toString("utf8")}\n…[${String(dropped)} bytes of output omitted]…\n${back.subarray(backStart).toString("utf8")}`,
-        truncated: true,
-      };
+      return { text: "", truncated: true };
     },
   };
 }
 
-/** 在所有姿态下都拒的可执行文件。危险档也关不掉。 */
-const NEVER_RUN = ["mkfs", "dd", "shutdown", "reboot", "sudo", "su", "chown"];
+/** 前台回执按解码后的 UTF-8 字节计，只有实际超额才给省略行腾位置（D-20）。 */
+function collectOutput(limit?: number) {
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+  if (limit === undefined || !Number.isSafeInteger(limit) || limit < 0) {
+    let text = "";
+    return {
+      push(chunk: Buffer) { text += decoder.decode(chunk, { stream: true }); },
+      decode() { return { text: text + decoder.decode(), truncated: false }; },
+    };
+  }
 
-/**
- * 只动**授权根里**的路径才放行的那几个（`D-20`）：每一个路径操作数都得落在根里、不是根本身、
- * 不碰受保护的元数据。越界删照旧拒——这是工作区里的 `rm`，不是整台机器的。
- */
-const ROOT_BOUND = ["rm", "rmdir", "chmod"];
+  const headCapacity = Math.ceil(limit / 2);
+  const tailCapacity = limit - headCapacity;
+  const head: Buffer[] = [];
+  const tail: Buffer[] = [];
+  let total = 0;
+  let tailBytes = 0;
+  function retain(text: string) {
+    if (!text) return;
+    const chunk = Buffer.from(text);
+    const take = Math.min(chunk.length, Math.max(0, headCapacity - total));
+    total += chunk.length;
+    if (take) head.push(chunk.subarray(0, take));
+    if (take === chunk.length || !tailCapacity) return;
+    tail.push(chunk.subarray(take));
+    tailBytes += chunk.length - take;
+    while (tailBytes > tailCapacity) {
+      const first = tail[0]!;
+      const cut = Math.min(first.length, tailBytes - tailCapacity);
+      tailBytes -= cut;
+      if (cut === first.length) tail.shift();
+      else tail[0] = first.subarray(cut);
+    }
+  }
+  const marker = (bytes: number) => `\n…[${bytes} bytes of output omitted]…\n`;
+  return {
+    push(chunk: Buffer) { retain(decoder.decode(chunk, { stream: true })); },
+    decode() {
+      retain(decoder.decode());
+      if (total <= limit) return { text: Buffer.concat(head.concat(tail), total).toString(), truncated: false };
+      const room = limit - Buffer.byteLength(marker(total));
+      if (room < 0) return { text: "", truncated: true };
+      const front = Buffer.concat(head).subarray(0, Math.ceil(room / 2));
+      const back = Buffer.concat(tail);
+      const end = completeEnd(front);
+      let start = back.length - Math.floor(room / 2);
+      while (start < back.length && (back[start]! & 0xc0) === 0x80) start++;
+      const omitted = total - end - (back.length - start);
+      return { text: front.toString("utf8", 0, end) + marker(omitted) + back.toString("utf8", start), truncated: true };
+    },
+  };
+}
 
 /** `chmod` 的模式写法（`755`、`u+x`、`go-w,a+r`）。绝对路径和 `..` 永远对不上它。 */
 const CHMOD_MODE = /^(?:[0-7]{1,4}|[ugoa]*(?:[-+=][rwxXstugo]*)+(?:,[ugoa]*(?:[-+=][rwxXstugo]*)+)*)$/;
-
-const stemOf = (executable: string): string => executable.replace(/\.(?:exe|cmd|bat)$/i, "").toLowerCase();
 
 /**
  * 硬拒绝：任何一条起进程的路径都先过这里。
@@ -146,14 +144,14 @@ function assertRunnable(executable: string): void {
   if (typeof executable !== "string" || executable.trim() === "") {
     throw createPrologueError("COMMAND_DENIED", "A command needs a bare executable name.");
   }
-  if (executable.includes("\\") || executable.startsWith("/")) {
+  if (executable.includes("\\") || executable.startsWith("/") || (process.platform === "win32" && !windowsFileSegment(basename(executable)))) {
     throw createPrologueError(
       "COMMAND_DENIED",
       "A command is a bare executable name, or a script path relative to its working directory inside the authorized root.",
     );
   }
   // 按文件名认：`./tools/sudo` 和 `sudo` 是同一个东西。
-  if (NEVER_RUN.includes(stemOf(basename(executable)))) {
+  if (commandProgram(basename(executable)).denied) {
     // 硬拒绝：危险档也关不掉。
     throw createPrologueError(
       "COMMAND_DENIED",
@@ -213,15 +211,16 @@ function wakeReaders(held: Background): void {
 }
 
 /** 等到有新输出、进程结束（含关掉、取消）或 `waitMs` 到点。分段定时器：再大的 `waitMs` 也不会提前响。 */
-function waitForOutput(held: Background, waitMs: number): Promise<void> {
+function waitForOutput(held: Background, waitMs: number, ready: () => boolean): Promise<void> {
   return new Promise<void>((resolve) => {
-    const wake = (): void => {
+    const finish = () => {
       held.readers.delete(wake);
       disarm();
       resolve();
     };
+    const wake = () => { if (ready() || held.closed) finish(); };
     held.readers.add(wake);
-    const disarm = armBoundedTimeout(waitMs, wake);
+    const disarm = armBoundedTimeout(waitMs, finish);
   });
 }
 
@@ -238,6 +237,8 @@ interface RunningCommand {
   cancelled: boolean;
   timedOut: boolean;
   onCancel?: () => void;
+  closeNetwork?: () => void;
+  companion?: ChildProcess;
 }
 
 /**
@@ -279,24 +280,62 @@ function stopOnSignal(signal: (typeof TERMINATING_SIGNALS)[number]): void {
  * 名字像密钥的一律不给。`request.stdin` 给了就整段写进去随即关掉（命令型钩子的载荷走这里，不走 argv）；
  * 交互进程的 stdin 开着。`spawn` 当场抛错（argv 或可执行名里带 NUL）算起不来，回 `undefined`。
  */
+type ProcessRequest = InteractiveRequest & { readonly stdin?: string };
+
+interface LaunchTarget extends Launch {
+  readonly releaseDirectory?: () => void;
+  readonly startup?: PromiseWithResolvers<boolean>;
+  readonly cwd: string;
+  readonly env: Record<string, string>;
+}
+
+// The Windows supervisor writes one binary status byte before forwarding
+// the target's stderr. EOF without it means the target never started.
+function receiveStderr(child: ChildProcess, target: LaunchTarget, consume: (bytes: Buffer) => void): () => boolean {
+  let started = !target.startup;
+  child.stderr?.on("data", (chunk: Buffer) => {
+    if (!started && target.startup) {
+      if (chunk[0] !== 1) return;
+      target.startup.resolve(true);
+      started = true;
+      chunk = chunk.subarray(1);
+    }
+    if (chunk.length) consume(chunk);
+  });
+  if (target.startup) child.once("close", () => target.startup!.resolve(false));
+  return () => started;
+}
+
 function spawnChild(
-  executable: string,
-  request: CommandRequest,
-  cwd: string,
+  target: LaunchTarget,
+  request: ProcessRequest,
   keepStdin: boolean,
 ): ChildProcess | undefined {
   const feed = keepStdin ? undefined : request.stdin;
   let child: ChildProcess;
   try {
-    child = spawn(executable, [...request.argv], {
-      cwd,
-      env: commandEnv(request.envAllowlist, request.envWithoutUserinfo),
+    child = spawn(target.executable, target.argv, {
+      cwd: target.cwd,
+      env: target.env,
       shell: false,
-      stdio: [keepStdin || feed !== undefined ? "pipe" : "ignore", "pipe", "pipe"],
-      detached: true,
+      stdio: [keepStdin || feed !== undefined ? "pipe" : "ignore", "pipe", "pipe", ...(target.seccomp ? ["pipe" as const] : [])],
+      detached: process.platform !== "win32",
+      windowsHide: true,
     });
   } catch {
     return undefined;
+  }
+  if (target.releaseDirectory) child.once("close", target.releaseDirectory);
+  if (target.endpoint) {
+    child.once("error", target.endpoint.close);
+    child.once("close", target.endpoint.close);
+  }
+  if (target.seccomp) {
+    const policy = child.stdio[3];
+    if (policy && "end" in policy) {
+      policy.on("error", () => undefined); // Early launcher failure is reported on its own status.
+      policy.end(target.seccomp);
+    }
   }
   if (feed !== undefined) {
     // 子进程不读 stdin 就退出时写会碰上 EPIPE：那不是这一笔的失败。
@@ -314,13 +353,15 @@ export class NodeProcesses {
    * 一个数字。pid 尚未填上时也要占着位子，否则派出临界区的取消会漏掉
    * 刚起来的进程。
    */
+  private readonly preparing = new Map<string, AbortController>();
   private readonly running = new Map<string, RunningCommand>();
   /** 还在后台跑的那些：id → 攒下来的输出和结束状态。 */
   private readonly background = new Map<string, Background>();
   /** 交互进程的 stdin。**开着才写得进去**。 */
   private readonly interactive = new Map<string, ChildProcess["stdin"]>();
   /** 已经结束的后台命令，按结束先后。它们的输出合起来有上限（见 `retire`）。 */
-  private readonly finished: string[] = [];
+  private readonly finished = new Map<string, number>();
+  private finishedBytes = 0;
   /** 因为总量放掉了的那几条：再读时说清「结束了、输出放掉了」，不和「没有这一条」混在一起。只记 id。 */
   private readonly released = new Set<string>();
 
@@ -329,8 +370,14 @@ export class NodeProcesses {
     private readonly resolve: (rootId: string, relativePath: string, options?: { readonly removal?: boolean }) => string,
     /** 读侧的根内解析：本地脚本（`./scripts/test.sh`、`node_modules/.bin/tsc`）按它找、必须已存在。 */
     private readonly resolveScript: (rootId: string, relativePath: string) => string,
+    private readonly isolation: CommandIsolation,
     /** 后台 / 交互输出每一路留多少字节（已夹紧，见 `clampProcessOutputWindow`）。 */
     private readonly outputWindowBytes: number,
+    private readonly foregroundOutputBytes?: number,
+    private readonly assertAllowed?: () => void,
+    private readonly guard?: CommandDispatchGuard,
+    private readonly retainedBytes?: number,
+    private readonly retainedCount?: number,
   ) {
     if (!stopsOnExit) {
       stopsOnExit = true;
@@ -346,6 +393,7 @@ export class NodeProcesses {
   }
 
   private untrackRunning(id: string): void {
+    this.running.get(id)?.closeNetwork?.();
     this.running.delete(id);
     if (this.running.size === 0) {
       LIVE_PROCESSES.delete(this);
@@ -355,8 +403,85 @@ export class NodeProcesses {
   /** Stop every process group still running, at once (process exit or a terminating signal: nothing can be awaited). */
   stopAllNow(): void {
     for (const run of this.running.values()) {
-      if (run.pid === undefined) continue;
-      try { process.kill(-run.pid, "SIGTERM"); } catch { /* already gone */ }
+      if (run.pid === undefined) { run.onCancel?.(); continue; }
+      try { if (run.companion) run.companion.kill(); else process.kill(-run.pid, "SIGTERM"); } catch { /* already gone */ }
+    }
+  }
+
+  private async dispatch<T, R extends ProcessRequest>(
+    kind: CommandDispatchContext["kind"],
+    request: R,
+    spawn: (target: LaunchTarget, snapshot: R) => T | Promise<T>,
+  ): Promise<T> {
+    this.assertAllowed?.();
+    // Keep the command the App reviewed stable across async authorization and OS preparation.
+    request = {
+      ...request, rootRef: request.rootRef === null ? null : { ...request.rootRef }, argv: [...request.argv],
+      envAllowlist: [...request.envAllowlist],
+      ...(request.envWithoutUserinfo && { envWithoutUserinfo: [...request.envWithoutUserinfo] }),
+      ...(request.checkout && { checkout: { ...request.checkout } }),
+      ...(request.grants && { grants: normalizeSandboxGrants(request.grants) }),
+    };
+    if (request.rootRef === null && (kind !== "interactive" || request.cwd !== "." || request.grants ||
+        request.checkout || request.escalate || /[\\/]/.test(request.executable) || commandProgram(request.executable).rootBound)) {
+      throw createPrologueError("COMMAND_DENIED", "This command needs a workspace.");
+    }
+    let scratch: ReturnType<typeof mkdtempDisposableSync> | undefined;
+    const id = request.commandId;
+    const pending = new AbortController();
+    if (id !== undefined) {
+      if (this.preparing.has(id) || this.running.has(id) || this.background.has(id)) {
+        throw createPrologueError("COMMAND_FAILED", "That command identity is already in use.");
+      }
+      this.preparing.set(id, pending);
+    }
+    try {
+      const fence = this.guard && await awaitDispatchGuard(() => this.guard!(Object.freeze({
+        kind,
+        ...(id === undefined ? {} : { commandId: id }),
+        rootRef: request.rootRef,
+        ...(request.escalate === true && { escalate: true }),
+        executable: request.executable,
+        argv: Object.freeze([...request.argv]),
+        cwd: request.cwd,
+      })), pending.signal);
+      pending.signal.throwIfAborted();
+      if (request.rootRef === null) scratch = mkdtempDisposableSync(resolve(realpathSync(tmpdir()), "prologue-mcp-"));
+      const prepared = this.commandTarget(request, pending.signal, scratch?.path);
+      const command = prepared instanceof Promise ? await prepared : prepared;
+      const target = scratch ? { ...command, releaseDirectory: scratch.remove.bind(scratch) } : command;
+      try {
+        target.endpoint?.activate();
+        this.assertAllowed?.();
+        pending.signal.throwIfAborted();
+        if (typeof fence === "function") {
+          const result: unknown = fence();
+          if (result !== undefined) {
+            void Promise.resolve(result).catch(() => undefined);
+            throw createPrologueError("EFFECT_NOT_AUTHORIZED", "A command dispatch fence must complete synchronously.");
+          }
+          pending.signal.throwIfAborted();
+        }
+        // No await between handing over the identity and registering the child.
+        // The first progress callback may synchronously cancel that running child.
+        if (id !== undefined) this.preparing.delete(id);
+        if (process.platform !== "win32") {
+          const result = await spawn(target, request);
+          scratch = undefined; // Child now owns cleanup.
+          return result;
+        }
+        const startup = Promise.withResolvers<boolean>();
+        const [result, started] = await Promise.all([spawn({...target, startup}, request), startup.promise]);
+        scratch = undefined;
+        if (!started) throw createPrologueError("COMMAND_FAILED", "That executable could not be started.");
+        return result;
+      } catch (error) {
+        target.endpoint?.close();
+        throw error;
+      }
+    } finally {
+      scratch?.remove();
+      if (id !== undefined && this.preparing.get(id) === pending) this.preparing.delete(id);
     }
   }
 
@@ -366,10 +491,10 @@ export class NodeProcesses {
    * 本地脚本按工作目录在根里解析成真实路径再起（指到根外的符号链接在这里就拒）；
    * `rm` / `rmdir` / `chmod` 的每一个路径操作数都得落在根里（`D-20`）。
    */
-  private commandTarget(request: CommandRequest): { executable: string; cwd: string } {
+  private commandTarget(request: ProcessRequest, signal: AbortSignal, scratch?: string): LaunchTarget | Promise<LaunchTarget> {
     assertRunnable(request.executable);
-    const cwd = this.resolve(request.rootRef.id, request.cwd);
-    const root = this.resolve(request.rootRef.id, ".");
+    const cwd = scratch ?? this.resolve(request.rootRef!.id, request.cwd);
+    const root = scratch ?? this.resolve(request.rootRef!.id, ".");
     // 操作数按**真实的**工作目录解析：工作目录里有一段是链回根（或更浅处）的符号链接时，
     // 字面上的 `..` 和内核走的 `..` 不是同一个地方。
     let here: string;
@@ -394,18 +519,18 @@ export class NodeProcesses {
     };
     let executable = request.executable;
     if (executable.includes("/")) {
-      executable = this.resolveScript(request.rootRef.id, insideRoot(executable));
+      executable = this.resolveScript(request.rootRef!.id, insideRoot(executable));
     }
-    const stem = stemOf(basename(executable));
+    const { stem, denied, rootBound } = commandProgram(basename(executable));
     // 解析出来的真实文件也按名字认一遍：`./x` 链到根里的 `sudo` 一样拒。
-    if (NEVER_RUN.includes(stem)) {
+    if (denied) {
       throw createPrologueError("COMMAND_DENIED", `Running "${request.executable}" is denied in every posture.`);
     }
-    if (ROOT_BOUND.includes(stem)) {
+    if (rootBound) {
       for (const operand of pathOperands(stem, request.argv)) {
         try {
           // 操作数会被删、被改权限：Host 自己的存储在它下面也拒。
-          this.resolve(request.rootRef.id, insideRoot(operand), { removal: true });
+          this.resolve(request.rootRef!.id, insideRoot(operand), { removal: true });
         } catch (error) {
           throw createPrologueError(
             "COMMAND_DENIED",
@@ -414,30 +539,27 @@ export class NodeProcesses {
         }
       }
     }
-    if (request.grants !== undefined) {
-      /*
-       * 沙箱内点名多要的，Host 这一道再核一遍形状（前台、后台、交互统一经此入口）——
-       * 绕开 JS 直接打这里的也一样。
-       */
-      normalizeSandboxGrants(request.grants);
-    }
-    return { executable, cwd };
+    const grants = request.grants;
+    const env = commandEnv(request.envAllowlist, request.envWithoutUserinfo);
+    const target = this.isolation.prepare(root, here, request, executable, env, signal, grants);
+    const bind = (launch: Launch) => ({ ...launch, cwd: here, env });
+    return target instanceof Promise ? target.then(bind) : bind(target);
   }
 
   /**
    * 后台和交互共用的起法：输出全速抽进两扇滑动窗口，从不反压子进程（`HP-27`）；退出时叫醒等着的。
    *
-   * 返回进程组 pid；起不来是 `undefined`。
+   * 返回有 PID 的进程，Windows 通过其句柄结束 Job。起不来是 `undefined`。
    */
   private spawnFor(
-    request: CommandRequest,
+    target: LaunchTarget,
+    request: ProcessRequest,
     commandId: string,
     held: Background,
     /** 交互进程：拿到它活着的 stdin。 */
     onStdin?: (stdin: ChildProcess["stdin"]) => void,
-  ): number | undefined {
-    const { executable, cwd } = this.commandTarget(request);
-    const child = spawnChild(executable, request, cwd, held.interactive);
+  ): (ChildProcess & {pid: number}) | undefined {
+    const child = spawnChild(target, request, held.interactive);
     if (child === undefined || child.pid === undefined) {
       // `pid === undefined` 时 `spawn` 会在下个 tick 发 `error`；吞掉它并且不挂 `onDone`，避免未启动的命令混进 `finished`。
       child?.on("error", () => undefined);
@@ -445,10 +567,20 @@ export class NodeProcesses {
     }
     onStdin?.(child.stdin);
     child.stdout?.on("data", (chunk: Buffer) => { held.stdout.push(chunk); wakeReaders(held); });
-    child.stderr?.on("data", (chunk: Buffer) => { held.stderr.push(chunk); wakeReaders(held); });
+    const launched = receiveStderr(child, target, chunk => { held.stderr.push(chunk); wakeReaders(held); });
+    const group = child.pid;
+    let finishDrain: (() => void) | undefined;
+    let stopGrace: (() => void) | undefined;
     const onDone = (exitCode: number | undefined): void => {
+      stopGrace?.();
       if (held.done) return;
       this.untrackRunning(commandId);
+      if (!launched()) {
+        this.interactive.delete(commandId);
+        this.background.delete(commandId);
+        settleBackground(held, undefined);
+        return;
+      }
       settleBackground(held, exitCode);
       if (held.interactive) {
         this.interactive.delete(commandId);
@@ -459,14 +591,37 @@ export class NodeProcesses {
         this.retire(commandId);
       }
     };
-    // HS-09：子进程一被回收（`exit`）立即清掉 `pid`，不等管道排空，绝不向已回收/复用的 PID 发信号。
-    child.on("exit", () => {
+    // Parent exit and pipe close are different events. Keep the group cancellable
+    // while inherited streams drain, without retaining a reclaimed process ID.
+    child.once("exit", (code) => {
       const running = this.running.get(commandId);
-      if (running !== undefined) running.pid = undefined;
+      if (!running) return;
+      running.pid = undefined;
+      if (!groupAlive(group)) return;
+      const stopGroup = () => {
+        if (groupAlive(group)) {
+          try { process.kill(-group, "SIGKILL"); } catch { /* The last member exited. */ }
+        }
+      };
+      let streamsClosed = false;
+      finishDrain = () => {
+        streamsClosed = true;
+        if (!groupAlive(group)) onDone(code ?? undefined);
+      };
+      running.onCancel = stopGroup;
+      stopGrace = armBoundedTimeout(EXIT_GRACE_MS, () => {
+        stopGroup();
+        if (!streamsClosed) {
+          child.stdout?.destroy();
+          child.stderr?.destroy();
+        }
+        onDone(code ?? undefined);
+      }, { keepAlive: true });
+      if (running.cancelled) stopGroup();
     });
-    child.on("error", () => onDone(undefined));
-    child.on("close", (code) => onDone(code ?? undefined));
-    return child.pid;
+    child.once("error", () => onDone(undefined));
+    child.once("close", (code) => finishDrain ? finishDrain() : onDone(code ?? undefined));
+    return child as ChildProcess & { pid: number };
   }
 
   /**
@@ -476,16 +631,18 @@ export class NodeProcesses {
    * 最新结束的那一条不放。
    */
   private retire(commandId: string): void {
-    this.finished.push(commandId);
-    const budget = this.outputWindowBytes * FINISHED_BACKGROUND_OUTPUT_WINDOWS;
-    const kept = (id: string): number => {
-      const one = this.background.get(id);
-      return one === undefined ? 0 : one.stdout.retained + one.stderr.retained;
-    };
-    let total = this.finished.reduce((sum, id) => sum + kept(id), 0);
-    while ((total > budget || this.finished.length > MAX_FINISHED_BACKGROUND) && this.finished.length > 1) {
-      const oldest = this.finished.shift() as string;
-      total -= kept(oldest);
+    const item = this.background.get(commandId);
+    if (!item) return;
+    const bytes = item.stdout.retained + item.stderr.retained;
+    this.finished.set(commandId, bytes);
+    this.finishedBytes += bytes;
+    const budget = Number.isSafeInteger(this.retainedBytes) && this.retainedBytes! >= 0
+      ? this.retainedBytes! : this.outputWindowBytes * FINISHED_BACKGROUND_OUTPUT_WINDOWS;
+    const count = Number.isSafeInteger(this.retainedCount) && this.retainedCount! >= 0 ? this.retainedCount! : DEFAULT_FINISHED_BACKGROUND;
+    while ((this.finishedBytes > budget || this.finished.size > count) && this.finished.size > 1) {
+      const [oldest, released] = this.finished.entries().next().value!;
+      this.finishedBytes -= released;
+      this.finished.delete(oldest);
       this.background.delete(oldest);
       this.released.add(oldest);
       while (this.released.size > MAX_RELEASED_BACKGROUND) {
@@ -526,17 +683,18 @@ export class NodeProcesses {
    * 「不等」。输出攒在这一侧，按游标取。
    */
   async startBackground(request: CommandRequest): Promise<{ commandId: string }> {
+    return this.dispatch("background", request, (target, snapshot) => this.spawnBackground(snapshot, target));
+  }
+
+  private spawnBackground(request: CommandRequest, target: LaunchTarget) {
     const commandId = request.commandId ?? `bg-${randomBytes(6).toString("hex")}`;
-    if (this.running.has(commandId) || this.background.has(commandId)) {
-      throw createPrologueError("COMMAND_FAILED", "That command identity is already in use.");
-    }
     const held = this.newBackground(false);
     this.released.delete(commandId);
     this.background.set(commandId, held);
 
-    let started: number | undefined;
+    let started: (ChildProcess & {pid: number}) | undefined;
     try {
-      started = this.spawnFor(request, commandId, held);
+      started = this.spawnFor(target, request, commandId, held);
     } catch (error) {
       // 硬拒绝或起不来：不留一个指向不存在进程的句柄。
       this.background.delete(commandId);
@@ -548,7 +706,7 @@ export class NodeProcesses {
       this.background.delete(commandId);
       throw createPrologueError("COMMAND_FAILED", "That executable could not be started.");
     }
-    this.trackRunning(commandId, { pid: started, cancelled: false, timedOut: false });
+    this.trackRunning(commandId, { pid: started.pid, cancelled: false, timedOut: false, ...(target.endpoint && { closeNetwork: target.endpoint.close }), ...(process.platform === "win32" && { companion: started }) });
     return { commandId };
   }
 
@@ -558,21 +716,24 @@ export class NodeProcesses {
    * 交互进程的读**放掉**确认过的：游标之前的 stdout、交出去过的 stderr（`HP-27`）。给了 `waitMs` 且
    * 游标之后还没有新输出、进程也没结束时，等到有新输出、结束、关掉或到点再读（只对交互进程）。
    */
-  async readBackground(commandId: string, cursor = 0, waitMs?: number): Promise<BackgroundOutput> {
+  async readBackground(commandId: string, cursor = 0, waitMs?: number, stderrCursor?: number): Promise<BackgroundOutput> {
     const held = this.background.get(commandId);
     if (held === undefined) {
       throw this.noSuchBackground(commandId);
     }
+    const errorFrom = () => stderrCursor ?? (held.interactive ? held.stderrMark : 0);
     if (held.interactive) {
-      held.stdout.release(cursor);
-      const fresh = (): boolean =>
-        held.done || held.stdout.readableEnd > cursor || held.stderr.readableEnd > held.stderrMark;
-      if (waitMs !== undefined && waitMs > 0 && !fresh()) await waitForOutput(held, waitMs);
+      const fresh = () => held.done || held.closed === true ||
+        held.stdout.readableEnd > cursor || held.stderr.readableEnd > errorFrom();
+      if (waitMs !== undefined && waitMs > 0 && !fresh()) await waitForOutput(held, waitMs, fresh);
     }
     const out = held.stdout.read(cursor, held.done);
-    // 后台命令每次交出窗口里全部 stderr（读的人可以有好几个）；交互进程只交上次之后来的。
-    const err = held.stderr.read(held.interactive ? held.stderrMark : 0, held.done);
+    const err = held.stderr.read(errorFrom(), held.done);
     if (held.interactive) {
+      held.stdout.release(Math.min(cursor + out.skipped, out.next));
+      if (stderrCursor !== undefined) held.stderr.release(Math.min(stderrCursor + err.skipped, err.next));
+    }
+    if (held.interactive && stderrCursor === undefined) {
       held.stderrMark = err.next;
       held.stderr.release(err.next);
     }
@@ -580,6 +741,7 @@ export class NodeProcesses {
       stdout: out.text,
       stderr: err.text,
       cursor: out.next,
+      stderrCursor: err.next,
       done: held.done,
       exitCode: held.exitCode,
       truncated: out.skipped > 0 || err.skipped > 0,
@@ -625,23 +787,24 @@ export class NodeProcesses {
    * 这里行为不同，这一点在合同上写明了。
    */
   async openInteractive(request: InteractiveRequest): Promise<{ sessionId: string }> {
+    return this.dispatch("interactive", request, (target, snapshot) => this.spawnInteractive(snapshot, target));
+  }
+
+  private spawnInteractive(request: InteractiveRequest, target: LaunchTarget) {
     const sessionId = request.commandId ?? `pty-${randomBytes(6).toString("hex")}`;
-    if (this.running.has(sessionId) || this.background.has(sessionId)) {
-      throw createPrologueError("COMMAND_FAILED", "That command identity is already in use.");
-    }
     const held = this.newBackground(true);
     let stdin: ChildProcess["stdin"] = null;
-    const pid = this.spawnFor(request, sessionId, held, (pipe) => {
+    const started = this.spawnFor(target, request, sessionId, held, (pipe) => {
       stdin = pipe;
       stdin?.on("error", () => {});
     });
-    if (pid === undefined) {
+    if (started === undefined) {
       throw createPrologueError("COMMAND_FAILED", "That interactive process could not be started.");
     }
     this.released.delete(sessionId);
     this.background.set(sessionId, held);
     this.interactive.set(sessionId, stdin);
-    this.trackRunning(sessionId, { pid, cancelled: false, timedOut: false });
+    this.trackRunning(sessionId, { pid: started.pid, cancelled: false, timedOut: false, ...(target.endpoint && { closeNetwork: target.endpoint.close }), ...(process.platform === "win32" && { companion: started }) });
     return { sessionId };
   }
 
@@ -664,19 +827,7 @@ export class NodeProcesses {
 
   async closeInteractive(sessionId: string): Promise<void> {
     // 已经关掉的再关一次**不是错误**。
-    const heldProc = this.running.get(sessionId);
-    if (heldProc !== undefined) {
-      const pid = heldProc.pid;
-      heldProc.pid = undefined;
-      if (pid !== undefined) {
-        try {
-          process.kill(-pid, "SIGKILL");
-        } catch {
-          // 组已经没了。
-        }
-      }
-      this.untrackRunning(sessionId);
-    }
+    if (this.interactive.has(sessionId)) await this.cancelCommand(sessionId);
     this.interactive.get(sessionId)?.destroy();
     this.interactive.delete(sessionId);
     const held = this.background.get(sessionId);
@@ -696,7 +847,10 @@ export class NodeProcesses {
           };
           held.waiters.push(finish);
           const disarm = armBoundedTimeout(EXIT_GRACE_MS, () => {
-            if (!held.done) settleBackground(held, held.exitCode);
+            if (!held.done) {
+              this.untrackRunning(sessionId);
+              settleBackground(held, held.exitCode);
+            }
             finish();
           });
         });
@@ -712,6 +866,12 @@ export class NodeProcesses {
    * 已经跑完的就是跑完了——`false` 不是失败，是「没有可掐的」。
    */
   async cancelCommand(commandId: string): Promise<boolean> {
+    const pending = this.preparing.get(commandId);
+    if (pending) {
+      if (pending.signal.aborted) return false;
+      pending.abort(createPrologueError("CANCELLED", "The command was cancelled before dispatch."));
+      return true;
+    }
     const held = this.running.get(commandId);
     if (held === undefined) {
       return false;
@@ -720,12 +880,13 @@ export class NodeProcesses {
       // 已经掐过、进程也已经不在了。**重复取消无重复动作。**
       return false;
     }
+    held.closeNetwork?.();
     held.cancelled = true;
     const pid = held.pid;
     held.pid = undefined;
     if (pid !== undefined) {
       try {
-        process.kill(-pid, "SIGKILL");
+        if (held.companion) held.companion.kill(); else process.kill(-pid, "SIGKILL");
       } catch {
         // 组已经没了。
       }
@@ -738,16 +899,16 @@ export class NodeProcesses {
     return true;
   }
 
-  async runCommand(request: CommandRequest): Promise<CommandReceipt> {
-    const { executable, cwd } = this.commandTarget(request);
+  async runCommand(request: CommandRequest, onProgress?: (progress: CommandProgress) => void): Promise<CommandReceipt> {
+    return this.dispatch("run", request, (target, snapshot) => this.spawnForeground(snapshot, target, onProgress));
+  }
+
+  private spawnForeground(request: CommandRequest, target: LaunchTarget, onProgress?: (progress: CommandProgress) => void) {
     const commandId = request.commandId;
     const entry: RunningCommand = { pid: undefined, cancelled: false, timedOut: false };
     if (commandId !== undefined) {
-      // 任何仍在 running（含取消清场中）或 background 的同 id 都必须报重复活跃 id，不能静默回 cancelled。
-      if (this.running.has(commandId) || this.background.has(commandId)) {
-        throw createPrologueError("COMMAND_FAILED", "That command identity is already in use.");
-      }
       // **先占位子再 spawn**：取消盖得住「进程刚起来、id 还没登记」那一瞬。
+      if (target.endpoint) entry.closeNetwork = target.endpoint.close;
       this.trackRunning(commandId, entry);
     }
 
@@ -762,8 +923,9 @@ export class NodeProcesses {
       let exitCode: number | undefined;
       let killWaitStarted = 0;
       let poll: ReturnType<typeof setInterval> | undefined;
-      const stdout = createBoundedOutput();
-      const stderr = createBoundedOutput();
+      const progress = onProgress && commandSampler(onProgress);
+      const stdout = foregroundOutput(this.foregroundOutputBytes);
+      const stderr = foregroundOutput(this.foregroundOutputBytes);
 
       const finish = (receipt: Omit<CommandReceipt, "stdout" | "stderr" | "truncated">): void => {
         if (settled) {
@@ -778,6 +940,8 @@ export class NodeProcesses {
         if (commandId !== undefined) {
           this.untrackRunning(commandId);
         }
+        target.endpoint?.close();
+        progress?.finish(!receipt.cancelled && !receipt.timedOut);
         const out = stdout.decode();
         const err = stderr.decode();
         resolve({
@@ -788,7 +952,7 @@ export class NodeProcesses {
         });
       };
 
-      const child = spawnChild(executable, request, cwd, false);
+      const child = spawnChild(target, request, false);
       const pid = child?.pid;
       if (child === undefined || pid === undefined) {
         /*
@@ -804,6 +968,7 @@ export class NodeProcesses {
         return;
       }
       entry.pid = pid;
+      if (process.platform === "win32") entry.companion = child;
       const pgid = pid;
 
       /** 杀整棵树：负 pid 指的是整个进程组。直系已回收且组已空时绝不再发信号（`HS-09`）。 */
@@ -812,14 +977,15 @@ export class NodeProcesses {
           return;
         }
         try {
-          process.kill(-pgid, "SIGKILL");
+          if (entry.companion) entry.companion.kill(); else process.kill(-pgid, "SIGKILL");
         } catch {
           // 组已经没了（自己退干净了）。**不是错误。**
         }
       };
 
-      child.stdout?.on("data", (chunk: Buffer) => stdout.push(chunk));
-      child.stderr?.on("data", (chunk: Buffer) => stderr.push(chunk));
+      progress?.started();
+      child.stdout?.on("data", (chunk: Buffer) => { stdout.push(chunk); progress?.add("stdout", chunk); });
+      receiveStderr(child, target, chunk => { stderr.push(chunk); progress?.add("stderr", chunk); });
 
       const consider = (): void => {
         if (settled) {
@@ -831,7 +997,7 @@ export class NodeProcesses {
           if (killWaitStarted === 0) {
             killWaitStarted = Date.now();
           }
-          if (!groupAlive(pgid) || Date.now() - killWaitStarted > 2_000) {
+          if ((process.platform === "win32" ? childClosed : !groupAlive(pgid)) || Date.now() - killWaitStarted > 2_000) {
             finish({
               exitCode: undefined,
               timedOut,
@@ -863,11 +1029,14 @@ export class NodeProcesses {
         consider();
         if (!settled && poll === undefined) {
           poll = setInterval(consider, 15);
-          poll.unref?.();
+          // A standalone consumer awaiting this receipt still needs this event loop.
         }
       };
 
-      entry.onCancel = checkOrPoll;
+      entry.onCancel = () => {
+        if (reaped) killTree();
+        checkOrPoll();
+      };
 
       /*
        * 命令时限来自请求（模型的 `run-command` 是调用期限，可以配得很大）。原生 `setTimeout` 过了 2^31-1 ms 会在约 1 ms
@@ -877,6 +1046,7 @@ export class NodeProcesses {
         if (settled || entry.cancelled) {
           return;
         }
+        target.endpoint?.close();
         entry.timedOut = true;
         killTree();
         checkOrPoll();

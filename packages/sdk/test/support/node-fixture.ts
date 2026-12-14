@@ -28,8 +28,8 @@ export function useNodeFixture(): { readonly temp: (prefix: string) => string; r
 }
 
 /** A real Node Host (disk, processes) whose model network replays `turns` of SSE frames in order instead of a Provider. */
-export function scriptedNodeHost(storageRoot: string, turns: readonly (readonly string[])[]) {
-  const node = createNodeHost({ storageRoot });
+export function scriptedNodeHost(storageRoot: string, turns: readonly (readonly string[])[], foregroundOutputBytes?: number) {
+  const node = createNodeHost({ storageRoot, ...(foregroundOutputBytes !== undefined && { foregroundOutputBytes }) });
   let next = 0;
   let turn = 0;
   const host: PrologueHost = {

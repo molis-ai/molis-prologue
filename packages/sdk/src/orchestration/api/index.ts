@@ -19,24 +19,11 @@ export {
   type CacheSafeForkPlan,
 } from "../core/index.js";
 export {
-  createGoalRegistry,
-  type AcceptanceCheck,
-  type AcceptanceOutcome,
-  type ExecutionBinding,
-  type Goal,
-  type GoalInput,
-  type GoalRegistry,
-  type GoalState,
-} from "../core/index.js";
-export {
-  createBackgroundRegistry,
   DEFAULT_BACKGROUND_LIMITS,
-  createWaitRegistry,
   DEFAULT_WAIT_LIMITS,
   DEFAULT_EXTERNAL_LIMITS,
   type BackgroundEvent,
   type BackgroundLimits,
-  type BackgroundRegistry,
   type BackgroundTask,
   type BackgroundTaskState,
   type BackgroundWaitOutcome,
@@ -54,7 +41,6 @@ export {
   type WaitCondition,
   type WaitEvent,
   type WaitLimits,
-  type WaitRegistry,
   type WaitState,
 } from "../core/index.js";
 export {
@@ -71,6 +57,7 @@ export {
   type BoardRunStamp,
   type NodeReport,
   type NodeAttempt,
+  type NodeAttemptReceipt,
   type AttemptState,
   type BoardScope,
   type AgentCollaboration,
@@ -94,16 +81,12 @@ export {
   type WaitSettlement,
 } from "../core/index.js";
 export {
-  createSubagentRegistry,
   describeSubagentReport,
-  MAX_STEER_CHARS,
   type SubagentConcurrentSlot,
-  type SubagentControls,
   type SubagentEvent,
   type SubagentHandle,
   type SubagentListener,
   type SubagentParentIdentity,
-  type SubagentRegistry,
   type WaitMode,
   type WaitOutcome,
 } from "../core/index.js";
@@ -118,19 +101,10 @@ export {
   type ScheduleRun,
 } from "../core/index.js";
 export {
-  createHeartbeatRegistry,
-  type Heartbeat,
-  type HeartbeatDeps,
-  type HeartbeatInput,
-  type HeartbeatReceipt,
-  type HeartbeatRegistry,
-  type HeartbeatState,
-} from "../core/index.js";
-export {
-  createLocalQueue,
   type BackgroundClaim,
   type LocalQueue,
-  type QueueDeps,
+  type QueueRetry,
+  type QueueWorkResult,
   type QueueEnqueueOptions,
   type QueueInput,
   type QueueReceipt,
@@ -138,6 +112,6 @@ export {
   type QueuedState,
   type QueuedTask,
   type QueuedWork,
-  type StoredTask,
-  type TaskRowStore,
 } from "../core/index.js";
+
+export type { AppWaits, AppBackground } from "../core/index.js";

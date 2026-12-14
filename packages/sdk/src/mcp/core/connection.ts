@@ -1,3 +1,5 @@
+import { listDeclared, type McpRequester } from "./resources.js";
+import type { McpCapabilities } from "./protocol.js";
 import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 
 /**
@@ -65,8 +67,8 @@ export interface McpToolSpec {
   };
 }
 
-/** 会分页的两张清单。 */
-export type McpListName = "resources" | "prompts";
+/** 会分页的三张清单。 */
+export type McpListName = "tools" | "resources" | "prompts";
 
 /**
  * 握手之后冻住的快照。
@@ -85,7 +87,7 @@ export interface McpSnapshot {
 }
 
 /** 一次握手。由 App 或装配根提供实现——**SDK 不自带传输**。 */
-export type McpHandshake = (connection: McpConnection) => Promise<{
+export type McpHandshake = (connection: McpConnection, signal?: AbortSignal) => Promise<{
   readonly protocolMajor: number;
   readonly tools: readonly McpToolSpec[];
   readonly resources: readonly string[];
@@ -117,7 +119,7 @@ export interface McpRegistry {
    * 握手过程中若被撤销、停用、删除或换成一次更新的连接，迟到的握手
    * **不得把状态改回 connected**。
    */
-  connect(ref: ExactRef<"mcp-connection">, handshake: McpHandshake): Promise<McpSnapshot>;
+  connect(ref: ExactRef<"mcp-connection">, handshake: McpHandshake, signal?: AbortSignal): Promise<McpSnapshot>;
   /** 断线。**快照不能冒充仍活着**——拿快照的人要看得出连接掉了。 */
   disconnect(ref: ExactRef<"mcp-connection">): void;
   /**
@@ -135,11 +137,30 @@ interface Entry {
   enabled: boolean;
   health: McpHealth;
   snapshot: McpSnapshot | undefined;
-  /**
-   * 每一次 connect / 撤销都加一。迟到的握手拿着旧世代回来，不能覆盖
-   * 现在的连接。
-   */
-  connectEpoch: number;
+  /** The current discovery owns its cancellation and publication right. */
+  discovery: AbortController | undefined;
+}
+
+/** Low-level adapters own the transport until discovery and handover both succeed. */
+export function sessionHandshake<Session extends McpRequester & {
+  readonly capabilities: McpCapabilities;
+  readonly tools: readonly McpToolSpec[];
+  readonly toolsTruncated?: boolean;
+  close(): Promise<void>;
+}>(open: (signal?: AbortSignal) => Promise<Session>, onOpen: (session: Session) => void): McpHandshake {
+  return async (connection, signal) => {
+    const session = await open(signal);
+    try {
+      const declared = await listDeclared({ session, capabilities: session.capabilities, ...(signal && { control: { signal } }) });
+      if (signal?.aborted) throw createPrologueError("CANCELLED", "MCP discovery was cancelled before handover.");
+      const snapshot = { protocolMajor: connection.protocolMajor, tools: session.tools, ...declared };
+      onOpen(session);
+      return snapshot;
+    } catch (error) {
+      await session.close().catch(() => undefined);
+      throw error;
+    }
+  };
 }
 
 export function createMcpRegistry(hooks: McpRegistryHooks = {}): McpRegistry {
@@ -164,7 +185,7 @@ export function createMcpRegistry(hooks: McpRegistryHooks = {}): McpRegistry {
   };
 
   const invalidate = (entry: Entry): void => {
-    entry.connectEpoch += 1;
+    entry.discovery?.abort();
     entry.health = entry.input.transport === "in-process" ? "not-reattached" : "disconnected";
     // 快照跟着作废。**不能冒充仍活着。**
     entry.snapshot = undefined;
@@ -184,7 +205,7 @@ export function createMcpRegistry(hooks: McpRegistryHooks = {}): McpRegistry {
         // 而是「没重挂」——两者的修法不一样，报错也该不一样。
         health: input.transport === "in-process" ? "not-reattached" : "disconnected",
         snapshot: undefined,
-        connectEpoch: 0,
+        discovery: undefined,
       };
       entries.set(input.id, entry);
       return shape(entry);
@@ -193,7 +214,7 @@ export function createMcpRegistry(hooks: McpRegistryHooks = {}): McpRegistry {
     remove(ref): void {
       const held = entries.get(ref.id);
       if (held !== undefined) {
-        held.connectEpoch += 1;
+        held.discovery?.abort();
         hooks.onInvalidate?.(held.ref);
       }
       entries.delete(ref.id);
@@ -213,19 +234,34 @@ export function createMcpRegistry(hooks: McpRegistryHooks = {}): McpRegistry {
       return [...entries.values()].map(shape);
     },
 
-    async connect(ref, handshake): Promise<McpSnapshot> {
+    async connect(ref, handshake, signal): Promise<McpSnapshot> {
       const entry = entryOf(ref);
       if (!entry.enabled) {
         throw createPrologueError("MCP_NOT_CONNECTED", `MCP connection "${entry.input.id}" is disabled.`);
       }
-      const epoch = (entry.connectEpoch += 1);
-      const held = await handshake(shape(entry));
-      if (entries.get(ref.id) !== entry || entry.connectEpoch !== epoch || !entry.enabled) {
-        throw createPrologueError(
-          "MCP_NOT_CONNECTED",
-          `Connection "${entry.input.id}" was revoked before the handshake finished; nothing was kept.`,
-        );
+      if (signal?.aborted) throw createPrologueError("CANCELLED", "MCP discovery was cancelled before starting.");
+      const previous = entry.discovery;
+      const discovery = new AbortController();
+      entry.discovery = discovery;
+      previous?.abort();
+      const combined = signal ? AbortSignal.any([signal, discovery.signal]) : discovery.signal;
+      const checkCurrent = () => {
+        if (signal?.aborted) throw createPrologueError("CANCELLED", "MCP discovery was cancelled before publishing.");
+        if (discovery.signal.aborted) {
+          throw createPrologueError("MCP_NOT_CONNECTED", "Connection changed during MCP discovery. No snapshot was published.");
+        }
+      };
+      let held: Awaited<ReturnType<McpHandshake>>;
+      try {
+        checkCurrent();
+        held = await handshake(shape(entry), combined);
+      } catch (error) {
+        checkCurrent();
+        throw error;
+      } finally {
+        if (entry.discovery === discovery) entry.discovery = undefined;
       }
+      checkCurrent();
       if (held.protocolMajor !== entry.input.protocolMajor) {
         // **禁止静默升级。** 对方换了大版本就是另一套语义。
         entry.health = "unavailable";

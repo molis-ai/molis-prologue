@@ -392,10 +392,11 @@ export interface UiLimits {
   readonly maxObservationBytes: number;
 }
 
-export const DEFAULT_UI_LIMITS: UiLimits = {
+export const DEFAULT_UI_LIMITS: UiLimits = Object.freeze({
   observationTtlMs: 120_000,
-  maxObservationBytes: 4 * 1024 * 1024,
-};
+  // The resource store owns capacity. A second size limit only applies when requested.
+  maxObservationBytes: Number.POSITIVE_INFINITY,
+});
 
 /**
  * 截图怎么办。
@@ -407,7 +408,7 @@ export type ScreenshotPolicy = "redact" | "allow-raw";
 
 export interface UiControlDeps {
   readonly chain: EffectChain;
-  readonly store: ResourceStore;
+  readonly store: Pick<ResourceStore, "stage">;
   readonly newId: () => string;
   readonly limits?: UiLimits;
   /** 截图策略。**不给就是脱敏。** */
@@ -643,10 +644,6 @@ export function labelOf(action: UiAction): string {
   }
 }
 
-/** 菜单路径最多几层、每层最多多长。进摘要和指纹的东西不该是一整篇。 */
-const MAX_MENU_DEPTH = 8;
-const MAX_MENU_TITLE_CHARS = 200;
-
 const finite = (...values: readonly number[]): boolean => values.every((one) => typeof one === "number" && Number.isFinite(one));
 
 /**
@@ -692,16 +689,14 @@ export function assertActionShape(action: UiAction, surface: SurfaceKind): void 
       if (
         !Array.isArray(action.path) ||
         action.path.length === 0 ||
-        action.path.length > MAX_MENU_DEPTH ||
         action.path.some(
           (title) =>
             typeof title !== "string" ||
             title.trim().length === 0 ||
-            title.length > MAX_MENU_TITLE_CHARS ||
             /\p{Cc}/u.test(title),
         )
       ) {
-        bad(`A menu choice needs a path of 1 to ${String(MAX_MENU_DEPTH)} nonempty titles of at most ${String(MAX_MENU_TITLE_CHARS)} characters.`);
+        bad("A menu choice needs a path of nonempty titles without control characters.");
       }
       return;
     case "upload":

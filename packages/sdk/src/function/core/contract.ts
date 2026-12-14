@@ -1,4 +1,4 @@
-import { createPrologueError, mintRef, versionedKey, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, mintRef, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 
 /**
  * 一次校验的结果。
@@ -26,8 +26,7 @@ export interface FunctionValidators {
 export interface FunctionContract {
   readonly ref: ExactRef<"function-contract">;
   readonly id: string;
-  /** 形状版本。改形状**只产生新版本**，不改旧的。 */
-  readonly version: number;
+
   /** 人能看的说明。不是提示词。 */
   readonly label: string;
   /** 校验器挂上了没有。**没挂上执行入口就不可用。** */
@@ -36,7 +35,6 @@ export interface FunctionContract {
 
 export interface FunctionContractInput {
   readonly id: string;
-  readonly version: number;
   readonly label: string;
   /**
    * 顺手挂上的校验器。给了就**一步登记加挂上**，拿回的引用直接能跑；
@@ -47,8 +45,7 @@ export interface FunctionContractInput {
 
 export interface FunctionRegistry {
   /**
-   * 登记一份约定。同一 `id` 的同一 `version` 再登记一次就**覆盖**那一份
-   * （热重载）：引用不变，说明换成新的；带了校验器就换上新的，没带就留着原来的。
+   * 同 id 热更新时，引用不变，说明换成新的；带了校验器就换上新的，没带就留着原来的。
    */
   register(input: FunctionContractInput): FunctionContract;
   /**
@@ -65,7 +62,7 @@ export interface FunctionRegistry {
 }
 
 interface Entry {
-  contract: { readonly id: string; readonly version: number; readonly label: string };
+  contract: { readonly id: string; readonly label: string };
   readonly ref: ExactRef<"function-contract">;
   validators: FunctionValidators | undefined;
 }
@@ -79,25 +76,22 @@ function assertValidators(validators: FunctionValidators): void {
   }
 }
 
-/** `id@version` 就是约定的身份。同 id 不同版本是两份约定。 */
 export function createFunctionRegistry(): FunctionRegistry {
   const entries = new Map<string, Entry>();
-  const byRefId = new Map<string, Entry>();
 
   const shape = (entry: Entry): FunctionContract => ({
     ref: entry.ref,
     id: entry.contract.id,
-    version: entry.contract.version,
     label: entry.contract.label,
     attached: entry.validators !== undefined,
   });
 
   const entryOf = (ref: ExactRef<"function-contract">): Entry => {
-    const held = byRefId.get(ref.id);
-    if (held === undefined) {
+    const held = entries.get(validateExactRef(ref, "function-contract").id);
+    if (held === undefined || held.ref.revision !== ref.revision) {
       throw createPrologueError(
         "FUNCTION_CONTRACT_NOT_FOUND",
-        "That function contract version is not registered.",
+        "That function contract is not registered.",
       );
     }
     return held;
@@ -105,29 +99,23 @@ export function createFunctionRegistry(): FunctionRegistry {
 
   return {
     register(input): FunctionContract {
-      if (!Number.isInteger(input.version) || input.version < 1) {
-        throw createPrologueError(
-          "RUNTIME_OPTIONS_INVALID",
-          "A function contract version must be a positive integer.",
-        );
-      }
+      if (typeof input.id !== "string" || !input.id.trim()) throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A function needs an id.");
       if (input.validators !== undefined) assertValidators(input.validators);
-      const key = versionedKey(input.id, input.version);
-      const contract = { id: input.id, version: input.version, label: input.label };
+      const key = input.id;
+      const contract = { id: input.id, label: input.label };
       const held = entries.get(key);
       if (held !== undefined) {
-        // 同一版本再登记：就地覆盖，一张表里始终只有一份，取到哪一份不看顺序。
+        // 同一名称再登记：就地覆盖，一张表里始终只有一份，取到哪一份不看顺序。
         held.contract = contract;
         if (input.validators !== undefined) held.validators = input.validators;
         return shape(held);
       }
       const entry: Entry = {
         contract,
-        ref: mintRef("function-contract", key),
+        ref: Object.freeze(mintRef("function-contract", key)),
         validators: input.validators,
       };
       entries.set(key, entry);
-      byRefId.set(entry.ref.id, entry);
       return shape(entry);
     },
 
@@ -147,7 +135,7 @@ export function createFunctionRegistry(): FunctionRegistry {
         // 分得清「没登记」和「登记了但没挂代码」——两件事的修法不一样。
         throw createPrologueError(
           "FUNCTION_CONTRACT_NOT_ATTACHED",
-          `Contract "${entry.contract.id}" version ${entry.contract.version} has no validators attached; ` +
+          `That function contract has no validators attached; ` +
             "attach them at startup before running it.",
         );
       }

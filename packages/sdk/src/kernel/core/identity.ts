@@ -20,6 +20,18 @@ export interface ExactRef<K extends string> {
   readonly revision: number;
 }
 
+/**
+ * 一份引用。
+ *
+ * **钉死 源 + 版本 + 块。** 那一版被撤掉之后，拿它去打包必须在
+ * 出网前失败——不能拿旧块继续装。
+ */
+export interface SourceCitation {
+  readonly sourceRef: ExactRef<"source">;
+  readonly revision: number;
+  readonly chunkIds: readonly string[];
+}
+
 const APP_ID = /^[a-z0-9]+(?:[._:-][a-z0-9]+)*$/;
 const APP_VERSION = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,255}$/;
@@ -70,12 +82,17 @@ export function validateAppIdentity(input: unknown): AppIdentity {
   return { appId: value.appId, appVersion: value.appVersion };
 }
 
+/** Wire identifiers can be emitted in a public receipt. Never use them for free text. */
+export function isWireIdentifier(value: unknown): value is string {
+  return typeof value === "string" && ID.test(value);
+}
+
 export function validateExactRef<K extends string>(input: unknown, kind: K): ExactRef<K> {
   if (typeof input !== "object" || input === null) {
     throw invalid("ref");
   }
   const value = input as Record<string, unknown>;
-  if (value.kind !== kind || typeof value.id !== "string" || !ID.test(value.id)) {
+  if (value.kind !== kind || !isWireIdentifier(value.id)) {
     throw invalid("ref");
   }
   if (typeof value.revision !== "number" || !Number.isInteger(value.revision) || value.revision < 1) {
@@ -85,20 +102,10 @@ export function validateExactRef<K extends string>(input: unknown, kind: K): Exa
 }
 
 export function mintRef<K extends string>(kind: K, id: string, revision = 1): ExactRef<K> {
-  if (!ID.test(id)) {
+  if (!isWireIdentifier(id)) {
     throw invalid("ref");
   }
   return { kind, id, revision };
-}
-
-/**
- * 「名字 + 版本」拼成的键：`id@version`。
- *
- * 引用的 id 和登记表的键都用这个格式（`mintRef("character", versionedKey(id, version))`）。
- * 它在四个模块里各写过一份；一旦各写各的，改一处忘一处，引用就对不上了。
- */
-export function versionedKey(id: string, version: number): string {
-  return `${id}@${version}`;
 }
 
 function invalid(field: string): Error {

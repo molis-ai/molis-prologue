@@ -401,16 +401,13 @@ describe("显式 history: session 续聊", () => {
     const atTerminalCommit = new Promise<void>((resolve) => {
       entered = resolve;
     });
-    const original = host.storage.commit.bind(host.storage);
-    host.storage.commit = async (input) => {
-      if ((String(input.kind).endsWith("~runs") || input.kind === "runs") && input.secureBody !== undefined) {
-        const parsed = JSON.parse(new TextDecoder().decode(input.secureBody)) as { events?: { type: string }[] };
-        if (parsed.events?.some((event) => event.type === "completed")) {
-          entered();
-          await held;
-        }
+    const original = host.storage.commitBatch.bind(host.storage);
+    host.storage.commitBatch = async inputs => {
+      if (inputs.some(row => row.kind.endsWith("~runs") && row.metadata.state === "completed")) {
+        entered();
+        await held;
       }
-      return original(input);
+      return original(inputs);
     };
     const first = await runtime.startAgentRun({
       session,

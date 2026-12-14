@@ -1,8 +1,9 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { createRuntime, createToolCatalog, type BoundPlugin, type DomainRegistrar, type PackageSource, type PermissionAnswer, type PermissionCoverage, type PermissionIdentity, type PermissionPort, type PluginInstaller, type PluginManifest, type PluginSource, type PrologueError, type ToolCatalog } from "../src/index.js";
+import { createToolCatalog, type BoundPlugin, type DomainRegistrar, type PackageSource, type PermissionAnswer, type PermissionCoverage, type PermissionIdentity, type PermissionPort, type PluginInstaller, type PluginManifest, type PluginSource, type PrologueError, type ToolCatalog } from "../src/index.js";
 import { createPluginInstaller } from "../src/experimental.js";
 import { createNodeHost } from "../src/node.js";
 
@@ -458,7 +459,7 @@ describe("停用与卸载：贡献必须消失", () => {
 
     const boot = async () => {
       const host = createNodeHost({ storageRoot });
-      const runtime = await createRuntime({
+      const runtime = await openForInspection({
         app: { appId: "prologue.harness", appVersion: "0.1.0" },
         host,
         preset: "local-agent",
@@ -515,11 +516,7 @@ describe("停用与卸载：贡献必须消失", () => {
             prompts += 1;
             const pending = effect.pending!;
             void first.runtime.readClock().then((now) =>
-              first.runtime.effects.pendings.answer(
-                pending.ref,
-                { kind: "effect-approval", answer: "allow", remember: { scope: "user" } },
-                now,
-              ),
+              first.runtime.effects.answer(pending.ref, { kind: "effect-approval", answer: "allow", remember: { scope: "user" } }),
             );
           },
         });
@@ -585,7 +582,7 @@ describe("停用与卸载：贡献必须消失", () => {
         expect(runs).toBe(3);
 
         // 三、手动撤销该长期授权：已批未派的效果立即转拒，后续调用不再自动放行、零执行。
-        const prepared = await second.runtime.effects.prepare(
+        const prepared = await effectOwner(second.runtime).prepare(
           {
             kind: "external_send",
             subject: { what: "tool", name: "notes.write", input: '{"body":"pending"}' },
@@ -600,7 +597,7 @@ describe("停用与卸载：贡献必须消失", () => {
         revoke(grantedId);
         // 撤销后对已批未派出的效果立即阻断，零执行。
         const dispatchErr = await failure(() =>
-          second.runtime.effects.dispatch(prepared.ref, {
+          effectOwner(second.runtime).dispatch(prepared.ref, {
             recheck: () => true,
             run: async () => { runs += 1; },
           }),
@@ -619,11 +616,7 @@ describe("停用与卸载：贡献必须消失", () => {
             onAwaiting: (effect) => {
               promptedAfterRevoke += 1;
               void second.runtime.readClock().then((now) =>
-                second.runtime.effects.pendings.answer(
-                  effect.pending!.ref,
-                  { kind: "effect-approval", answer: "deny" },
-                  now,
-                ),
+                second.runtime.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: "deny" }),
               );
             },
           }),
@@ -791,5 +784,80 @@ describe("贡献真的出现在各模块（不是只叫了一次登记口）", (
     // 回滚是真回滚：目录里那一条被标成不可调，没有留一个「半装上」的工具。
     expect(catalog.list()).toEqual([]);
     expect(kit.installer.get(PLUGIN_ID)?.state).toBe("installed");
+  });
+});
+
+describe("部分撤下和热更新", () => {
+  const enabled = { id: PLUGIN_ID, executors: ["acme.engine"] };
+  it.each(["sync", "async"])("撤下 %s 失败 后续域继续，清理成功才能删除", async (mode) => {
+    const tool = ledger();
+    let blocked = true;
+    const visible = new Set<string>();
+    const { installer } = bench({ registrars: [{
+      domain: "skill",
+      admit: async bound => { visible.add(bound.manifest.id); },
+      withdraw(id) {
+        if (blocked && mode === "sync") throw new Error("busy");
+        if (blocked) return Promise.reject(new Error("busy"));
+        visible.delete(id);
+        return Promise.resolve();
+      },
+    }, registrar({ domain: "tool", ledger: tool })] });
+    await installer.install({ source: SOURCE });
+    await installer.enable(enabled);
+    await expect(installer.uninstall(PLUGIN_ID)).rejects.toMatchObject({ code: "PLUGIN_INSTALL_FAILED" });
+    expect(visible.has(PLUGIN_ID)).toBe(true);
+    expect(tool.withdrawn).toEqual(["tool:" + PLUGIN_ID]);
+    expect(installer.get(PLUGIN_ID)).toMatchObject({ state: "withdrawal-pending", bound: undefined });
+    await expect(installer.enable(enabled)).rejects.toMatchObject({ code: "PLUGIN_INSTALL_FAILED" });
+    await expect(installer.install({ source: SOURCE })).rejects.toMatchObject({ code: "PLUGIN_INSTALL_FAILED" });
+    expect(await installer.rehydrate({ enabled: [enabled] })).toEqual([]);
+    expect(tool.admitted).toHaveLength(1);
+    blocked = false;
+    expect((await installer.uninstall(PLUGIN_ID)).state).toBe("uninstalled");
+    expect(visible.size).toBe(0);
+    expect(installer.get(PLUGIN_ID)).toBeUndefined();
+  });
+
+  it.each(["withdraw", "admit"])("热更新在 %s 取消，不留下新贡献", async (stage) => {
+    let manifest = MANIFEST;
+    let stopped = false;
+    let active: string | undefined;
+    const { installer } = bench({ manifest: () => manifest, registrars: [{
+      domain: "tool",
+      async admit(bound) {
+        active = bound.manifest.name;
+        if (active === "new" && stage === "admit") stopped = true;
+      },
+      async withdraw() {
+        active = undefined;
+        if (stage === "withdraw") stopped = true;
+      },
+    }] });
+    await installer.install({ source: SOURCE });
+    await installer.enable(enabled);
+    manifest = { ...MANIFEST, name: "new" };
+    await expect(installer.install({ source: SOURCE, cancelled: () => stopped })).rejects.toMatchObject({ code: "CANCELLED" });
+    expect(active).toBeUndefined();
+    expect(installer.get(PLUGIN_ID)?.state).toBe("disabled");
+    expect((await installer.enable(enabled)).bound?.manifest.name).toBe("Notes");
+    expect(active).toBe("Notes");
+  });
+
+  it("取包时的摘要、清单和启用时的执行器不受调用者后续修改", async () => {
+    const manifest = { ...MANIFEST };
+    const source = { ...SOURCE, digest: "requested" };
+    const { installer } = bench({ manifest: () => manifest, digest: "requested" });
+    const pending = installer.install({ source });
+    source.digest = "later";
+    await pending;
+    manifest.name = "renamed";
+    const executors = ["acme.engine"];
+    const enabling = installer.enable({ id: PLUGIN_ID, executors });
+    executors.pop();
+    const result = await enabling;
+    expect(result.bound).toMatchObject({ tools: ["notes.search"], manifest: { name: "Notes" } });
+    Object.assign(result.bound!.manifest, { name: "edited" });
+    expect(installer.get(PLUGIN_ID)?.bound?.manifest.name).toBe("Notes");
   });
 });

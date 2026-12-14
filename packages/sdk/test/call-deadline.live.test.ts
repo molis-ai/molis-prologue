@@ -1,8 +1,9 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createIgnoreRules, createRuntime, createSystemToolRunner, type Runtime } from "../src/index.js";
+import { createIgnoreRules, createSystemToolRunner, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
@@ -21,7 +22,7 @@ const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const ALLOW = [
   { source: "user", effect: "allow", match: { what: "tool" } },
   { source: "user", effect: "allow", kinds: ["exec", "external_send"] },
-] as NonNullable<Parameters<typeof createRuntime>[0]["rules"]>;
+] as NonNullable<Parameters<typeof openForInspection>[0]["rules"]>;
 
 async function invoke(runtime: Runtime, run: ReturnType<typeof createSystemToolRunner>, name: string, args: Record<string, unknown>): Promise<string> {
   const observation = await runtime.createToolInvoker().invoke({
@@ -53,7 +54,7 @@ describe("run-command：Host 的命令时限跟这次调用的期限走", () => 
       asked.push(request.timeoutMs);
       return runCommand(hostLimitMs === undefined ? request : { ...request, timeoutMs: hostLimitMs });
     };
-    const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true },
+    const runtime = await openForInspection({ app: APP, host, preset: "local-agent", network: { model: true },
       posture: { sandbox: "workspace-write" }, rules: ALLOW, config: { tool: { maxTimeoutMs } } });
     const grant = await runtime.workspace.authorize({ path: project });
     return { runtime, asked, run: runtime.createSystemToolRunner(grant.ref) };
@@ -96,19 +97,44 @@ describe("等待不比自己的调用期限活得久", () => {
   }
 
   async function bench(): Promise<Runtime> {
-    // 默认天花板：等待那一档的调用期限就是 180 秒。
-    return createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent", network: { model: true } });
+    // This application gives waits three minutes. Its deadline still takes precedence.
+    return openForInspection({ app: APP, host: createMemoryHost(), preset: "local-agent", network: { model: true },
+      config: { tool: { maxTimeoutMs: 180_000 } } });
   }
 
   function runnerWith(runtime: Runtime, extra: Partial<Parameters<typeof createSystemToolRunner>[0]>) {
     return createSystemToolRunner({
       workspace: runtime.workspace,
-      pendings: runtime.effects.pendings,
+      pendings: effectOwner(runtime).pendings,
       ignore: createIgnoreRules(),
       now: () => runtime.readClock(),
       ...extra,
     });
   }
+
+  it("长等待和合法长表达式按调用方给的时间交给命令，没再夹到一小时", async () => {
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost(), preset: "local-agent", network: { model: true },
+      config: { tool: { maxTimeoutMs: Number.MAX_SAFE_INTEGER } } });
+    const task = { id: "long", session: mintRef("session", "s"), summary: "build", startedAtMs: 0, state: "running" as const };
+    const seen: [number, string | undefined][] = [];
+    try {
+      const run = runnerWith(runtime, { background: {
+        outlive: true, admit: () => undefined, started: async () => undefined,
+        find: () => task, stop: async () => true,
+        wait: async request => {
+          seen.push([request.timeoutMs, request.match?.source]);
+          return { changed: [], timedOut: true, interrupted: false };
+        },
+      } });
+      const timeoutMs = 7_200_000;
+      const args = { handles: [task.id], until: "output", timeoutMs };
+      await invoke(runtime, run, "await-commands", args);
+      expect(seen).toEqual([[timeoutMs, undefined]]);
+      const match = "build".repeat(80) + "(?:part\\d+)+";
+      await invoke(runtime, run, "await-commands", { ...args, match });
+      expect(seen[1]).toEqual([timeoutMs, match]);
+    } finally { await runtime.shutdown(); }
+  });
 
   it("await-commands：要等的比调用期限长 → 只等到期限前，交回「还在跑」；再调一次接着等", async () => {
     const runtime = await bench();
@@ -141,6 +167,32 @@ describe("等待不比自己的调用期限活得久", () => {
     } finally { await runtime.shutdown(); }
   });
 
+  it.each([true, false])("子任务读取口忽略取消也应当结束交付，分页 %s", async page => {
+    const runtime = await bench();
+    const stop = new AbortController(), started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const block = async () => { started.resolve(); await release.promise; };
+    try {
+      const read = runnerWith(runtime, { subagents: {
+        steer() {},
+        wait: async () => { await block(); return { settled: [], pending: [], timedOut: false }; },
+        readReport: async () => { await block(); return { text: "late", offset: 0, nextOffset: null, total: 4, state: "completed" }; },
+      } });
+      const observed = Promise.withResolvers<string>();
+      const done = invoke(runtime, async call => {
+        try { await read({ ...call, signal: stop.signal }); observed.resolve("delivered"); }
+        catch { observed.resolve("cancelled"); }
+        return "observed";
+      }, "await-subagents", { mode: "all", timeoutMs: 0, refs: ["child"], ...(page && { reportOffset: 0 }) });
+      await started.promise;
+      stop.abort();
+      const first = await Promise.race([observed.promise, new Promise(resolve => setImmediate(() => resolve("still blocked")))]);
+      release.resolve();
+      await done;
+      expect(first).toBe("cancelled");
+      expect(await observed.promise).toBe("cancelled");
+    } finally { release.resolve(); await runtime.shutdown(); }
+  });
+
   it("await-subagents：要等的比调用期限长 → 只等到期限前，交回「还在跑」；再调一次接着等", async () => {
     const runtime = await bench();
     try {
@@ -151,7 +203,7 @@ describe("等待不比自己的调用期限活得久", () => {
       const run = runnerWith(runtime, {
         subagents: {
           wait: async ({ timeoutMs }: { readonly timeoutMs: number }) => child.done(timeoutMs)
-            ? { settled: [{ handle, report }], pending: [], timedOut: false }
+            ? { settled: [{ handle: { ...(handle as object), state: "reconcile-required" }, report }], pending: [], timedOut: false }
             : { settled: [], pending: [handle], timedOut: true },
         } as never,
       });
@@ -162,6 +214,7 @@ describe("等待不比自己的调用期限活得久", () => {
       expect(first).toContain("call await-subagents again to keep waiting");
       const second = await invoke(runtime, run, "await-subagents", { mode: "all", timeoutMs: 3_600_000 });
       expect(second).toContain("subagent succeeded: all done");
+      expect(second).toContain("currently reconcile-required");
       expect(second).not.toContain("still running");
     } finally { await runtime.shutdown(); }
   });

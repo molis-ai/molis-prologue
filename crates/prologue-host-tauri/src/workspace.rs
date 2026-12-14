@@ -139,25 +139,8 @@ fn assert_not_host_dir(canonical: &Path) -> Result<(), HostError> {
     Ok(())
 }
 
-const MAX_SEARCH: usize = 50;
-// A search walks at most this many files. 1024 stopped halfway through a mid-sized repository and still said "no matches".
-const MAX_WALK: usize = 20_000;
-const MAX_READ: usize = 64 * 1024;
 /// 流式算摘要时一次从句柄读多少。只是读的步子，不是上限。
 const STREAM_CHUNK: usize = 1024 * 1024;
-// Files a search reads, separately from a whole read: over 64 KiB used to be skipped silently.
-const MAX_SEARCH_FILE: usize = 2 * 1024 * 1024;
-const EXCERPT: usize = 200;
-
-fn path_hits_hard_sensitive(root: &Path, full: &Path) -> bool {
-    let rel = posix_rel(root, full);
-    if rel.is_empty() || rel == "." {
-        return false;
-    }
-    let parts: Vec<&str> = rel.split('/').filter(|part| !part.is_empty()).collect();
-    hits_hard_sensitive(&parts)
-}
-
 /// 只信句柄，不信路径。`O_NOFOLLOW` 让最后一段是符号链接时直接失败，
 /// 元数据在同一个句柄上读——不再有第二次按路径解析。
 /// 原来是「校验一条路径，再按路径重新读」，两次解析之间最后一段
@@ -218,30 +201,6 @@ fn open_regular_file(target: &Path) -> Result<(fs::File, u64), HostError> {
     Ok((handle, meta.len()))
 }
 
-/// 整份读（文本与搜索）。上限由调用方给；超了说清上限，好让调用方改按行窗读。
-fn read_whole_file(target: &Path, max: usize) -> Result<Vec<u8>, HostError> {
-    use std::io::Read;
-
-    let (mut handle, size) = open_regular_file(target)?;
-    if size as usize > max {
-        // **换行窗或按字节读，不是这份文件坏了。** 上限写进消息里：
-        // 不说的话调用方不知道该切多大，只能一次次试。
-        return Err(HostError::new(
-            "WORKSPACE_TOO_LARGE",
-            format!(
-                "That file is {size} bytes, over the {max}-byte limit for one whole read; \
-                 read a line window or a byte range instead."
-            ),
-        ));
-    }
-
-    let mut bytes = Vec::with_capacity(size as usize);
-    handle
-        .read_to_end(&mut bytes)
-        .map_err(|_| HostError::new("WORKSPACE_READ_FAILED", "Could not read the file."))?;
-    Ok(bytes)
-}
-
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceGrant {
@@ -265,21 +224,9 @@ pub struct WorkspaceList {
 }
 
 #[derive(Serialize)]
-pub struct WorkspaceMatch {
-    pub path: String,
-    pub line: u32,
-    pub text: String,
-}
-
-#[derive(Serialize)]
-pub struct WorkspaceSearch {
-    pub matches: Vec<WorkspaceMatch>,
-    /// The search stopped before covering everything (file or match limit): "no matches" then does not mean absent.
-    pub truncated: bool,
-}
-
-#[derive(Serialize)]
 pub struct WorkspaceFile {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub range: Option<TextRange>,
     pub path: String,
     pub text: String,
     /// 这一次读到的**那些字节**的 SHA-256（小写十六进制）。
@@ -385,7 +332,7 @@ pub fn list(
         .map_err(|_| HostError::new("ROOT_NOT_FOUND", "Directory was not found."))?;
     // **列举不封顶也不替域层跳过目录**（`HP-24` / `HP-17`，和 Node 侧同一条）：原来只给前 256 条、
     // 还悄悄藏掉 `node_modules`，模型据此断定文件不存在。条数交给工具观察那一层按配置收口；
-    // 搜索为了不炸仍跳过那几个目录。按名字排序，同一目录每次列出来一样。
+    // 按名字排序，同一目录每次列出来一样。
     let mut entries = Vec::new();
     for item in read {
         let item = match item {
@@ -407,81 +354,6 @@ pub fn list(
     Ok(WorkspaceList { entries })
 }
 
-pub fn search(
-    root_ref: ExactRef,
-    query: String,
-    path: String,
-    roots: &Mutex<HashMap<String, PathBuf>>,
-) -> Result<WorkspaceSearch, HostError> {
-    if query.is_empty() {
-        return Err(HostError::new(
-            "RUNTIME_OPTIONS_INVALID",
-            "query is required.",
-        ));
-    }
-    let root = root_path(&root_ref, roots)?;
-    let start = resolve_path(&root, &path, Access::Read)?;
-    // A path may name one file as well as a directory: listing a file as a directory fails, and that used to read as
-    // "no matches". A path that does not exist is reported as such, never as an empty search.
-    let is_file = match fs::metadata(&start) {
-        Ok(meta) => meta.is_file(),
-        Err(_) => return Err(HostError::new("ROOT_NOT_FOUND", "Path was not found.")),
-    };
-    let mut matches = Vec::new();
-    let mut skipped_large = 0usize;
-    let mut visit = |file: &Path| {
-        if matches.len() >= MAX_SEARCH {
-            return false;
-        }
-        if path_hits_hard_sensitive(&root, file) {
-            return true;
-        }
-        if fs::metadata(file)
-            .map(|meta| meta.len() as usize > MAX_SEARCH_FILE)
-            .unwrap_or(false)
-        {
-            skipped_large += 1;
-            return true;
-        }
-        let bytes = match read_whole_file(file, MAX_SEARCH_FILE) {
-            Ok(value) => value,
-            Err(_) => return true,
-        };
-        if bytes.contains(&0) {
-            return true;
-        }
-        let text = String::from_utf8_lossy(&bytes);
-        let rel = posix_rel(&root, file);
-        for (index, line) in text.lines().enumerate() {
-            if !line.contains(&query) {
-                continue;
-            }
-            let excerpt = if line.chars().count() > EXCERPT {
-                format!("{}…", line.chars().take(EXCERPT).collect::<String>())
-            } else {
-                line.to_string()
-            };
-            matches.push(WorkspaceMatch {
-                path: rel.clone(),
-                line: (index + 1) as u32,
-                text: excerpt,
-            });
-            if matches.len() >= MAX_SEARCH {
-                return false;
-            }
-        }
-        true
-    };
-    let mut walked = 0;
-    if is_file {
-        visit(&start);
-    } else {
-        walked = walk(&root, &start, 0, &mut visit);
-    }
-    let truncated = matches.len() >= MAX_SEARCH || walked >= MAX_WALK || skipped_large > 0;
-    Ok(WorkspaceSearch { matches, truncated })
-}
-
 /// 一份内容的 SHA-256 十六进制。**读取和写入回执共用这一个**——
 /// 两边算法不一样的话，「还是不是刚才那一份」就没法比。
 pub(crate) fn hex_digest(bytes: &[u8]) -> String {
@@ -501,6 +373,10 @@ pub(crate) fn hex_digest(bytes: &[u8]) -> String {
 ///
 /// **正文不进事件也不进回执**——它经资源引用走，磁盘路径和整份 base64
 /// 都不该出现在模型看得到的地方。
+pub(crate) fn open_intake(root: &Path, path: &str) -> Result<(fs::File, u64), HostError> {
+    open_regular_file(&resolve_path(root, path, Access::Read)?)
+}
+
 pub fn read_bytes(
     root_ref: ExactRef,
     path: String,
@@ -573,6 +449,9 @@ pub fn read_bytes(
 fn media_type_of(path: &std::path::Path) -> Option<String> {
     let ext = path.extension()?.to_str()?.to_ascii_lowercase();
     let known = match ext.as_str() {
+        "txt" => "text/plain",
+        "md" | "markdown" => "text/markdown",
+        "json" => "application/json",
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
         "gif" => "image/gif",
@@ -593,46 +472,234 @@ pub fn read_text(
     read_text_up_to(root_ref, path, None, roots)
 }
 
-/// A line window or an edit may read past the 64 KiB whole-read cap, up to 2 MiB; nothing lowers it below 64 KiB.
+#[derive(Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LineOrigin {
+    Head,
+    Tail,
+}
+
+#[derive(Clone, Copy, serde::Deserialize)]
+pub struct TextWindow {
+    pub from: LineOrigin,
+    #[serde(default)]
+    pub skip: usize,
+    pub take: usize,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TextRange {
+    pub first_line: usize,
+    pub last_line: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub partial_first_line: Option<bool>,
+    pub total_lines: usize,
+    pub truncated: bool,
+}
+
+/// The output range and the hash are derived from the same stream. Keeping an
+/// unrequested line is only necessary in a tail window, until a newer line arrives.
+struct LineSelection {
+    window: TextWindow,
+    lines: std::collections::VecDeque<String>,
+    current: String,
+    total: usize,
+}
+
+impl LineSelection {
+    fn new(window: TextWindow) -> Result<Self, HostError> {
+        if window.take == 0 || window.skip == usize::MAX {
+            return Err(HostError::new(
+                "RUNTIME_OPTIONS_INVALID",
+                "Invalid line window.",
+            ));
+        }
+        Ok(Self {
+            window,
+            lines: Default::default(),
+            current: String::new(),
+            total: 0,
+        })
+    }
+
+    fn push(&mut self, chunk: &str) {
+        let keep = self.window.skip.saturating_add(self.window.take);
+        let tail = matches!(self.window.from, LineOrigin::Tail);
+        for part in chunk.split_inclusive('\n') {
+            let retain = tail || (self.window.skip..keep).contains(&self.total);
+            if retain {
+                self.current
+                    .push_str(part.strip_suffix('\n').unwrap_or(part));
+            }
+            if part.ends_with('\n') {
+                if retain {
+                    if self.lines.len() == keep {
+                        self.lines.pop_front();
+                    }
+                    self.lines.push_back(std::mem::take(&mut self.current));
+                }
+                self.total += 1;
+            }
+        }
+    }
+
+    fn finish(mut self, unterminated: bool) -> (String, Option<TextRange>) {
+        if unterminated {
+            self.push("\n");
+        }
+        let start = match self.window.from {
+            LineOrigin::Head => self.window.skip,
+            LineOrigin::Tail => {
+                let start = self.total - self.lines.len();
+                self.lines
+                    .truncate(self.lines.len().saturating_sub(self.window.skip));
+                start
+            }
+        };
+        let range = TextRange {
+            total_lines: self.total,
+            first_line: start + 1,
+            last_line: start + self.lines.len(),
+            partial_first_line: None,
+            truncated: self.lines.len() < self.total,
+        };
+        (self.lines.make_contiguous().join("\n"), Some(range))
+    }
+}
+
+#[cfg(feature = "testing")]
 pub fn read_text_up_to(
     root_ref: ExactRef,
     path: String,
     max_bytes: Option<u64>,
     roots: &Mutex<HashMap<String, PathBuf>>,
 ) -> Result<WorkspaceFile, HostError> {
+    read_text_selection(root_ref, path, max_bytes, None, None, roots)
+}
+
+pub fn read_text_selection(
+    root_ref: ExactRef,
+    path: String,
+    max_bytes: Option<u64>,
+    lines: Option<TextWindow>,
+    preview_bytes: Option<u64>,
+    roots: &Mutex<HashMap<String, PathBuf>>,
+) -> Result<WorkspaceFile, HostError> {
+    use std::io::Read;
+
     let root = root_path(&root_ref, roots)?;
     let target = resolve_path(&root, &path, Access::Read)?;
-    let max = max_bytes.map_or(MAX_READ, |asked| {
-        (asked.min(MAX_SEARCH_FILE as u64) as usize).max(MAX_READ)
-    });
-    // 类型、大小和正文都从同一个句柄取，不再按路径重新解析。
-    let bytes = read_whole_file(&target, max)?;
-    // **先按字节算摘要**，再解码。顺序反了就变成对解码结果的断言。
-    let digest = hex_digest(&bytes);
-    // **「这不是文本」和「读不了」分开报**：前者调用方该换一条路走
-    // （按资源吸入、或走 read-image），后者是真出了事。
-    //
-    // **两道判据缺一不可**：空字节挡二进制，而它是合法的 UTF-8；解码
-    // 失败挡的是另一头（别的编码、截断的多字节序列），那些里面没有
-    // 空字节。两道都报同一个码——同一种处境不该让调用方做两件事。
+    let (mut handle, size) = open_regular_file(&target)?;
+    if let Some(max) = max_bytes.filter(|max| size > *max) {
+        return Err(HostError::new(
+            "WORKSPACE_TOO_LARGE",
+            format!(
+                "That file is {size} bytes, over the {max}-byte limit for one whole read. Try a line window or byte range."
+            ),
+        ));
+    }
     let not_text = || {
         HostError::new(
             "WORKSPACE_NOT_TEXT",
-            "That file is not text; read it as a resource instead.",
+            "That file is not text. Read it as a resource instead.",
         )
     };
-    if bytes.contains(&0) {
+    let read_error = || HostError::new("WORKSPACE_READ_FAILED", "Could not read the entire file.");
+    let mut selection = lines.map(LineSelection::new).transpose()?;
+    let preview = preview_bytes.filter(|max| *max < size);
+    let mut hasher = Sha256::new();
+    let mut text = String::new();
+    let mut newlines = 0;
+    let mut unterminated = false;
+    let mut scratch = vec![0u8; size.min(STREAM_CHUNK as u64) as usize];
+    let mut offset = 0;
+    let mut carry = 0;
+    while offset < size {
+        let step = (size - offset).min((scratch.len() - carry) as u64) as usize;
+        let got = match handle.read(&mut scratch[carry..carry + step]) {
+            Ok(0) => return Err(read_error()),
+            Ok(n) => n,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err(read_error()),
+        };
+        hasher.update(&scratch[carry..carry + got]);
+        let bytes = &scratch[..carry + got];
+        if bytes.contains(&0) {
+            return Err(not_text());
+        }
+        // Hold only an unfinished UTF-8 sequence across reads. It was already hashed.
+        let valid = match std::str::from_utf8(bytes) {
+            Ok(chunk) => chunk,
+            Err(e) if e.error_len().is_none() => {
+                std::str::from_utf8(&bytes[..e.valid_up_to()]).map_err(|_| not_text())?
+            }
+            Err(_) => return Err(not_text()),
+        };
+        if !valid.is_empty() {
+            unterminated = !valid.ends_with('\n');
+        }
+        if let Some(ref mut window) = selection {
+            window.push(valid);
+        } else {
+            let shown = if let Some(max) = preview {
+                newlines += valid.bytes().filter(|b| *b == b'\n').count();
+                let remaining = max.saturating_sub(offset - carry as u64);
+                &valid[..valid.floor_char_boundary(remaining.min(valid.len() as u64) as usize)]
+            } else {
+                valid
+            };
+            text.try_reserve(shown.len()).map_err(|_| {
+                HostError::new(
+                    "WORKSPACE_TOO_LARGE",
+                    "The selection does not fit in memory. Try a line window.",
+                )
+            })?;
+            text.push_str(shown);
+        }
+        let valid_len = valid.len();
+        carry = bytes.len() - valid_len;
+        if carry > 0 {
+            scratch.copy_within(valid_len..valid_len + carry, 0);
+        }
+        offset += got as u64;
+    }
+    if carry != 0 {
         return Err(not_text());
     }
-    let text = String::from_utf8(bytes).map_err(|_| not_text())?;
+    if handle.metadata().map_err(|_| read_error())?.len() != size {
+        return Err(read_error());
+    }
+    let (text, range) = if let Some(window) = selection {
+        window.finish(unterminated)
+    } else if preview.is_some() {
+        let complete_lines = text.bytes().filter(|b| *b == b'\n').count();
+        let last_line = complete_lines.max(usize::from(!text.is_empty()));
+        if let Some(end) = text.rfind('\n') {
+            text.truncate(end);
+        }
+        (
+            text,
+            Some(TextRange {
+                first_line: 1,
+                last_line,
+                partial_first_line: (complete_lines == 0).then_some(true),
+                total_lines: newlines + usize::from(unterminated),
+                truncated: true,
+            }),
+        )
+    } else {
+        (text, None)
+    };
     Ok(WorkspaceFile {
         path: posix_rel(&root, &target),
         text,
-        digest,
+        range,
+        digest: format!("{:x}", hasher.finalize()),
     })
 }
 
-fn root_path(
+pub(crate) fn root_path(
     root_ref: &ExactRef,
     roots: &Mutex<HashMap<String, PathBuf>>,
 ) -> Result<PathBuf, HostError> {
@@ -886,9 +953,78 @@ fn assert_canonical_unprotected(
     assert_not_host_dir(canonical)
 }
 
+pub(crate) fn change_path(root: &Path, path: &Path) -> Option<String> {
+    let relative = path
+        .strip_prefix(root)
+        .ok()?
+        .to_str()?
+        .replace(std::path::MAIN_SEPARATOR, "/");
+    if relative.is_empty()
+        || relative.contains('\\')
+        || normalize_relative(&relative, Access::Read).ok()? != relative
+    {
+        return None;
+    }
+    let mut current = root.to_path_buf();
+    for part in relative.split('/') {
+        current.push(part);
+        if current.is_symlink() {
+            return None;
+        }
+    }
+    assert_canonical_unprotected(root, path, Access::Read).ok()?;
+    Some(relative)
+}
+
 fn resolve_path(root: &Path, relative: &str, access: Access) -> Result<PathBuf, HostError> {
     let normalized = normalize_relative(relative, access)?;
     walk_components(root, &normalized, access)
+}
+
+pub(crate) fn windows_file_segment(segment: &str) -> bool {
+    if segment.ends_with(['.', ' ']) || segment.chars().any(|c| c < ' ' || r#"<>:"|?*"#.contains(c))
+    {
+        return false;
+    }
+    let stem = segment
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end()
+        .to_ascii_uppercase();
+    !matches!(
+        stem.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+    ) && !stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"))
+        .is_some_and(|n| n.chars().count() == 1 && "123456789¹²³".contains(n))
+}
+
+#[test]
+fn windows_workspace_names_distinguish_devices_and_real_files() {
+    for name in [
+        "a:alternate",
+        "a.",
+        "folder ",
+        "con.txt",
+        "PRN",
+        "COM3",
+        "lpt²",
+        "file?.ts",
+    ] {
+        assert!(!windows_file_segment(name), "{name}");
+    }
+    for name in [
+        "商品.txt",
+        "context",
+        "auxiliary",
+        "COM10",
+        "lpt-sample",
+        "real file",
+    ] {
+        assert!(windows_file_segment(name), "{name}");
+    }
 }
 
 fn normalize_relative(relative: &str, access: Access) -> Result<String, HostError> {
@@ -909,7 +1045,7 @@ fn normalize_relative(relative: &str, access: Access) -> Result<String, HostErro
         if segment.is_empty() || segment == "." {
             continue;
         }
-        if segment == ".." {
+        if segment == ".." || (cfg!(windows) && !windows_file_segment(segment)) {
             return Err(HostError::new(
                 "ROOT_PATH_DENIED",
                 "Path is outside the authorized root.",
@@ -945,68 +1081,10 @@ fn posix_rel(root: &Path, full: &Path) -> String {
         .unwrap_or_default()
 }
 
-fn skipped(name: &str) -> bool {
-    name.eq_ignore_ascii_case(".git")
-        || name.eq_ignore_ascii_case(".prologue")
-        || name.eq_ignore_ascii_case("node_modules")
-        || name.eq_ignore_ascii_case("dist")
-        || name.eq_ignore_ascii_case("target")
-}
-
 fn safe_name(path: &Path) -> String {
     path.file_name()
         .and_then(|value| value.to_str())
         .filter(|value| !value.is_empty() && !value.contains('/') && !value.contains('\\'))
         .unwrap_or("project")
         .to_string()
-}
-
-fn walk(root: &Path, dir: &Path, mut seen: usize, visit: &mut dyn FnMut(&Path) -> bool) -> usize {
-    if seen >= MAX_WALK {
-        return seen;
-    }
-    let read = match fs::read_dir(dir) {
-        Ok(value) => value,
-        Err(_) => return seen,
-    };
-    for item in read {
-        if seen >= MAX_WALK {
-            return seen;
-        }
-        let item = match item {
-            Ok(value) => value,
-            Err(_) => continue,
-        };
-        let name = item.file_name();
-        let name = name.to_string_lossy();
-        if skipped(&name) {
-            continue;
-        }
-        let path = item.path();
-        if path_hits_hard_sensitive(root, &path) {
-            continue;
-        }
-        let meta = match item.file_type() {
-            Ok(value) => value,
-            Err(_) => continue,
-        };
-        if meta.is_dir() {
-            if let Ok(canonical) = fs::canonicalize(&path)
-                && inside(root, &canonical)
-                && !inside_host_dir(&canonical)
-                && !path_hits_hard_sensitive(root, &canonical)
-            {
-                seen = walk(root, &canonical, seen, visit);
-            }
-            continue;
-        }
-        if !meta.is_file() {
-            continue;
-        }
-        seen += 1;
-        if !visit(&path) {
-            return seen;
-        }
-    }
-    seen
 }

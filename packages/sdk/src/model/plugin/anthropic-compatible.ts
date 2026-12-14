@@ -1,5 +1,6 @@
 import { createPrologueError, stableStringify, type PrologueError } from "../../kernel/core/index.js";
 import type { ModelParams } from "../core/adapter.js";
+import { createToolGeneration } from "../core/tool-generation.js";
 import { repairArguments } from "../core/repair.js";
 import { UNKNOWN_FRAME_LIMIT } from "../core/types.js";
 import { readReportedUsage } from "../core/usage.js";
@@ -16,7 +17,7 @@ import {
   nativeBlockToAnthropic,
   type CollectedAnthropicTool,
 } from "./anthropic-content.js";
-import { attachWireImages, createToolCallIdAllocator, providerToolSchema, streamErrorFrame, textTranscript } from "./wire-shared.js";
+import { attachWireImages, createToolCallIdAllocator, providerToolSchema, streamErrorFrame, textTranscript, createSseLines } from "./wire-shared.js";
 
 const TEXT_ENCODER = new TextEncoder();
 const ANTHROPIC_VERSION = "2023-06-01";
@@ -102,7 +103,7 @@ export function buildAnthropicCompatibleBody(input: {
   readonly transcript?: readonly WireMessage[];
   readonly params?: ModelParams;
   readonly attachments?: readonly { readonly placeholder: string; readonly mediaType: string }[];
-  readonly cache?: { readonly useCache: boolean };
+  readonly cache?: { readonly useCache: boolean; readonly parentThrough?: number };
 }): Uint8Array {
   const params = input.params ?? {};
   const transcript = input.transcript ?? textTranscript(input.messages);
@@ -114,7 +115,8 @@ export function buildAnthropicCompatibleBody(input: {
     .filter((message) => message.kind === "text" && message.role === "system" && message.zone === "dynamic")
     .map((message) => message.text)
     .join("\n");
-  const { messages, attachIndex } = anthropicMessages(transcript);
+  const deferred = new Set(input.tools?.filter(tool => tool.deferLoading).map(tool => tool.name));
+  const { messages, attachIndex, cachedThrough } = anthropicMessages(transcript, deferred, input.cache?.parentThrough);
   const payload: Record<string, unknown> = {
     model: input.model,
     max_tokens: params.maxOutputTokens ?? DEFAULT_MAX_TOKENS,
@@ -160,9 +162,13 @@ export function buildAnthropicCompatibleBody(input: {
   } else if (params.thinking !== undefined) {
     payload.thinking = { type: params.thinking };
   }
-  if (params.reasoningEffort !== undefined) {
-    // 2026 年的 Messages API 把力度放在 `output_config` 里，不在 `thinking` 里。
-    payload.output_config = { effort: params.reasoningEffort };
+  const structured = params.structured;
+  const native = structured?.mode === "native" || structured?.mode === "auto";
+  if (params.reasoningEffort !== undefined || native) {
+    payload.output_config = {
+      ...(params.reasoningEffort !== undefined && { effort: params.reasoningEffort }),
+      ...(native && { format: { type: "json_schema", schema: structured.schema } }),
+    };
   }
   attachWireImages(messages, attachIndex, input.attachments, (attachment) => ({
     type: "image",
@@ -170,23 +176,28 @@ export function buildAnthropicCompatibleBody(input: {
   }));
   const hasTools = input.tools !== undefined && input.tools.length > 0;
   // 工具表在缓存前缀最前面、整轮不变：缓存打开时尾项挂一个断点，占四个里的一个。
-  const toolBreakpoints = input.cache?.useCache === true && hasTools ? 1 : 0;
+  const cacheAt = input.cache?.useCache === true ? input.tools?.findLastIndex(tool => !tool.deferLoading) ?? -1 : -1;
+  const toolBreakpoints = cacheAt >= 0 ? 1 : 0;
   if (input.cache?.useCache === true) {
-    applyAnthropicCacheBreakpoints(messages, systemBreakpoints + toolBreakpoints);
+    applyAnthropicCacheBreakpoints(cachedThrough === undefined ? messages : messages.slice(0, cachedThrough), systemBreakpoints + toolBreakpoints);
   }
   if (input.tools !== undefined && hasTools) {
     const tools: Record<string, unknown>[] = input.tools.map((tool) => ({
       name: tool.name,
+      ...(tool.deferLoading && { defer_loading: true }),
       description: tool.description,
       input_schema: providerToolSchema(tool.parameters),
     }));
     if (toolBreakpoints > 0) {
-      tools[tools.length - 1] = { ...tools[tools.length - 1], cache_control: { ...EPHEMERAL_CACHE } };
+      tools[cacheAt] = { ...tools[cacheAt], cache_control: { ...EPHEMERAL_CACHE } };
     }
     payload.tools = tools;
-    if (params.toolChoice !== undefined) {
-      payload.tool_choice =
-        params.toolChoice === "required" ? { type: "any" } : { type: params.toolChoice };
+    if (params.toolChoice !== undefined || params.parallelToolCalls !== undefined) {
+      const type = params.toolChoice === "required" ? "any" : params.toolChoice ?? "auto";
+      payload.tool_choice = {
+        type,
+        ...(type !== "none" && params.parallelToolCalls !== undefined && { disable_parallel_tool_use: !params.parallelToolCalls }),
+      };
     }
   }
   return TEXT_ENCODER.encode(stableStringify(payload));
@@ -196,11 +207,6 @@ export function anthropicExtraHeaders(): Readonly<Record<string, string>> {
   return { "anthropic-version": ANTHROPIC_VERSION };
 }
 
-const MAX_SSE_BUFFER_CHARS = 16 * 1024 * 1024;
-
-function streamBufferExceededError(): PrologueError {
-  return createPrologueError("MODEL_RESPONSE_INVALID", "The model stream exceeded the maximum SSE buffer size.");
-}
 
 function anthropicTerminalEvent(lastStop: StopReason | undefined): ModelEvent {
   if (lastStop === "refusal" || lastStop === "content-filter") {
@@ -221,17 +227,19 @@ export function createAnthropicCompatibleParser(
   emit: (event: ModelEvent) => void,
   options?: { readonly promptIncludesCache?: boolean },
 ): import("../core/types.js").StreamParser {
-  let buffer = "";
+  const lines = createSseLines(consumeLine, () => closed, fail);
   let closed = false;
   const usageOptions = { promptIncludesCache: options?.promptIncludesCache ?? false };
   /** 对方报的停止原因。没报就是 `unknown`——**不默认成 end**。 */
   let lastStop: StopReason | undefined;
   /** 最近一次发出的模型标识，仅对连续重复去重（允许 A -> B -> A 切换照常发出）。 */
   let lastReportedModel: string | undefined;
-  const collector = createAnthropicContentCollector();
+  const generation = createToolGeneration(emit);
+  const collector = createAnthropicContentCollector(generation.update);
   /** 已经发出去的 tool-call，按出现顺序；`complete` 要拿整份对齐原生块。 */
   const flushed: ToolCall[] = [];
   /** `collector.tools()` 里前几块已经发过了。 */
+  let messageStopped = false;
   let emittedTools = 0;
   const toolIds = createToolCallIdAllocator();
 
@@ -247,26 +255,29 @@ export function createAnthropicCompatibleParser(
     }
     for (let at = emittedTools; at < tools.length; at += 1) {
       const tool = tools[at] as (typeof tools)[number];
-      if (!all && (!tool.stopped || isUnparseableToolJson(tool.json))) return;
+      if (!tool.stopped) {
+        if (!all) return;
+        // Some gateways supply the entire input in the opening block. An empty
+        // placeholder or a started stream still needs an explicit completion.
+        if (!messageStopped && lastStop !== "tool-use" && (tool.receivedDelta || !tool.json || tool.json === "{}")) {
+          return fail(createPrologueError("MODEL_RESPONSE_INVALID", "The stream ended inside a tool block."));
+        }
+      }
+      const input = repairArguments(tool.json);
+      if (!tool.name || !input) {
+        if (all) fail(createPrologueError("MODEL_RESPONSE_INVALID", "A tool block ended without complete arguments."));
+        return;
+      }
       emittedTools = at + 1;
-      if (tool.name.length < 1) continue;
       const call = {
         id: toolIds.resolve(tool.id, flushed.length + 1),
         name: tool.name,
-        input: parseArgs(tool.json),
+        input,
       };
+      generation.ready(tool, call);
       flushed.push(call);
       emit({ type: "tool-call", call });
     }
-  }
-
-  function push(chunk: string): void {
-    if (closed) return;
-    buffer += chunk;
-    if (buffer.length > MAX_SSE_BUFFER_CHARS) { fail(streamBufferExceededError()); return; }
-    const parts = buffer.split("\n");
-    buffer = parts.pop() ?? "";
-    for (const line of parts) consumeLine(line);
   }
 
   function consumeLine(line: string): void {
@@ -286,8 +297,10 @@ export function createAnthropicCompatibleParser(
       parsed = JSON.parse(data) as unknown;
     } catch {
       collector.noteInvalid();
+      if (collector.tools().some(tool => !tool.stopped)) return fail(createPrologueError("MODEL_RESPONSE_INVALID", "Invalid frame in tool stream."));
       return;
     }
+    if ((parsed as { type?: unknown } | null)?.type === "message_stop") messageStopped = true;
     const reportedModel = (parsed as { message?: { model?: unknown } } | null)?.message?.model;
     if (
       typeof reportedModel === "string" &&
@@ -298,6 +311,9 @@ export function createAnthropicCompatibleParser(
       emit({ type: "model-reported", model: reportedModel });
     }
     const observed = collector.observe(parsed);
+    if (observed === "invalid-tool") {
+      return fail(createPrologueError("MODEL_RESPONSE_INVALID", "The tool block has no matching open call."));
+    }
     // 刚收完整的工具调用现在就发，不等流结束。
     emitReadyTools(false);
     // **停止原因先记，而且无条件记**——一帧可以同时带内容和停止原因。
@@ -365,21 +381,17 @@ export function createAnthropicCompatibleParser(
     if (closed) {
       return;
     }
-    if (buffer.trim().length > 0) {
-      const tail = buffer;
-      buffer = "";
-      consumeLine(tail);
-      if (closed) {
-        return;
-      }
-    }
-    if (outcome === "completed") {
+    if (outcome === "completed") lines.finish();
+    else lines.discard();
+    if (closed) return;
+    if (outcome === "completed" && lastStop !== "refusal" && lastStop !== "content-filter") {
       if (lastStop === "max-tokens" && hasTruncatedAnthropicTools(collector.tools(), emittedTools)) {
-        collector.fail(); closed = true;
-        emit({ type: "failed", error: createPrologueError("MODEL_OUTPUT_TRUNCATED", "The model stopped at max-tokens while streaming tool arguments; truncated tool calls were not executed.") });
-        return;
+        return fail(createPrologueError("MODEL_OUTPUT_TRUNCATED", "The model stopped before finishing the tool arguments."));
       }
       emitReadyTools(true);
+      if (closed) return;
+    } else {
+      generation.discard();
     }
     collector.complete({ outcome, stopReason: lastStop, flushed });
     closed = true;
@@ -392,18 +404,21 @@ export function createAnthropicCompatibleParser(
   }
 
   function fail(error: PrologueError): void {
+    lines.discard();
     if (closed) {
       return;
     }
     closed = true;
+    generation.discard();
     collector.fail();
     emit({ type: "failed", error });
   }
 
-  return { push, finish, fail, nativeContent: () => collector.nativeContent() };
+  return { push: lines.push, finish, fail, nativeContent: () => collector.nativeContent() };
 }
 
-function anthropicMessages(transcript: readonly WireMessage[]): {
+function anthropicMessages(transcript: readonly WireMessage[], deferred: ReadonlySet<string>, parentThrough?: number): {
+  readonly cachedThrough: number | undefined;
   readonly messages: AnthropicWireMessage[];
   readonly attachIndex: number | undefined;
 } {
@@ -420,7 +435,10 @@ function anthropicMessages(transcript: readonly WireMessage[]): {
     pendingResults = [];
   }
 
-  for (const message of transcript) {
+  let cachedThrough: number | undefined;
+  for (const [index, message] of transcript.entries()) {
+    // A parent boundary can include tool results not yet grouped into their one user message.
+    if (index === parentThrough) cachedThrough = out.length + (pendingResults.length > 0 ? 1 : 0);
     if (message.kind === "text") {
       if (message.role === "system") {
         continue;
@@ -454,6 +472,12 @@ function anthropicMessages(transcript: readonly WireMessage[]): {
       out.push({ role: "assistant", content });
       continue;
     }
+    const matches = message.toolReferences?.filter(name => deferred.has(name));
+    if (matches?.length) {
+      pendingResults.push({ type: "tool_result", tool_use_id: message.callId,
+        content: matches.map(tool_name => ({ type: "tool_reference", tool_name })) });
+      continue;
+    }
     pendingResults.push({
       type: "tool_result",
       tool_use_id: message.callId,
@@ -474,7 +498,7 @@ function anthropicMessages(transcript: readonly WireMessage[]): {
     });
   }
   flushResults();
-  return { messages: out, attachIndex: explicitAttach ?? lastTextUser };
+  return { messages: out, attachIndex: explicitAttach ?? lastTextUser, cachedThrough };
 }
 
 /** 推理增量。Anthropic 线是 `thinking_delta`。 */
@@ -556,14 +580,6 @@ function deltaText(parsed: unknown): string | undefined {
     }
   }
   return undefined;
-}
-
-/**
- * 与 `isUnparseableToolJson` 及 OpenAI 兼容解析器对齐：先经 `repairArguments`
- * 修复围栏、尾随逗号或二次字符串包裹，修不动才退回 `{}` 交工具层按 schema 报缺参。
- */
-function parseArgs(raw: string): Record<string, unknown> {
-  return repairArguments(raw) ?? {};
 }
 
 /** 流里的错误帧和 HTTP 拒绝同一套归类：只交闭集标签，帧原文不进消息。 */

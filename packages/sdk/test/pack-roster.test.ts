@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  CODING_EXECUTORS,
+  CODING_TOOLS,
   createRuntime,
   OFFICIAL_CODING_PACK,
   type ScenarioPack,
@@ -13,12 +13,7 @@ import { registerPackRoster } from "../src/scenario-pack/core/session-bindings.j
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
 const nothing: ToolRunner = async () => "ok";
-const EXECUTORS: Readonly<Record<string, ToolRunner>> = {
-  [CODING_EXECUTORS.git]: nothing,
-  [CODING_EXECUTORS.symbols]: nothing,
-  [CODING_EXECUTORS.notebook]: nothing,
-  [CODING_EXECUTORS.formatter]: nothing,
-};
+const tools = Object.values(CODING_TOOLS).map(registration => ({ registration, run: nothing }));
 
 async function ready() {
   return createRuntime({
@@ -42,7 +37,7 @@ describe("场景包的舰队落成档案", () => {
     const runtime = await ready();
     const session = await runtime.sessions.create({
       pack: OFFICIAL_CODING_PACK,
-      executors: EXECUTORS,
+      tools,
     });
     const roster = runtime.sessions.rosterOf(session.ref);
     expect([...(roster?.byRole.keys() ?? [])]).toEqual(["planner", "implementer", "reviewer"]);
@@ -57,7 +52,7 @@ describe("场景包的舰队落成档案", () => {
     const runtime = await ready();
     const session = await runtime.sessions.create({
       pack: OFFICIAL_CODING_PACK,
-      executors: EXECUTORS,
+      tools,
     });
     const roster = runtime.sessions.rosterOf(session.ref);
     const reviewer = runtime.characters.resolve(roster!.byRole.get("reviewer")!);
@@ -76,7 +71,7 @@ describe("场景包的舰队落成档案", () => {
     const runtime = await ready();
     const session = await runtime.sessions.create({
       pack: OFFICIAL_CODING_PACK,
-      executors: EXECUTORS,
+      tools,
     });
     const roster = runtime.sessions.rosterOf(session.ref);
     const reviewer = runtime.characters.resolve(roster!.byRole.get("reviewer")!);
@@ -95,13 +90,12 @@ describe("场景包的舰队落成档案", () => {
     const other: ScenarioPack = {
       ...OFFICIAL_CODING_PACK,
       id: "acme.other-pack",
-      tools: [],
       needs: { hostCapabilities: [] },
       permissions: { tools: [], network: [], paths: [] },
       roster: [{ role: "planner", skills: [], writes: true }],
       planning: { plannedBy: "planner", planFirst: true },
     };
-    const a = await runtime.sessions.create({ pack: OFFICIAL_CODING_PACK, executors: EXECUTORS });
+    const a = await runtime.sessions.create({ pack: OFFICIAL_CODING_PACK, tools });
     const b = await runtime.sessions.create({ pack: other });
     const one = runtime.sessions.rosterOf(a.ref)!.byRole.get("planner")!;
     const two = runtime.sessions.rosterOf(b.ref)!.byRole.get("planner")!;
@@ -117,7 +111,6 @@ describe("场景包的舰队落成档案", () => {
     const wrong: ScenarioPack = {
       ...OFFICIAL_CODING_PACK,
       id: "acme.bad-plan",
-      tools: [],
       needs: { hostCapabilities: [] },
       roster: [{ role: "worker", skills: [], writes: false }],
       planning: { plannedBy: "nobody", planFirst: true },
@@ -149,7 +142,7 @@ describe("场景包的舰队落成档案", () => {
     const runtime = await ready();
     const session = await runtime.sessions.create({
       pack: OFFICIAL_CODING_PACK,
-      executors: EXECUTORS,
+      tools,
     });
     const roster = runtime.sessions.rosterOf(session.ref);
     expect(roster?.missingSkills.get("implementer")).toEqual(["edit-code", "run-tests"]);
@@ -168,7 +161,7 @@ describe("场景包的舰队落成档案", () => {
     const runtime = await ready();
     const session = await runtime.sessions.create({
       pack: OFFICIAL_CODING_PACK,
-      executors: EXECUTORS,
+      tools,
     });
     const first = runtime.sessions.rosterOf(session.ref)!;
     (first.byRole as Map<string, never>).clear();
@@ -180,7 +173,7 @@ describe("场景包的舰队落成档案", () => {
     const runtime = await ready();
     const session = await runtime.sessions.create({
       pack: OFFICIAL_CODING_PACK,
-      executors: EXECUTORS,
+      tools,
     });
     const roster = runtime.sessions.rosterOf(session.ref)!;
     expect(roster.plannedBy).toEqual(roster.byRole.get("planner"));
@@ -207,7 +200,6 @@ describe("舰队落成那一步自己也站得住", () => {
     const pack: ScenarioPack = {
       ...OFFICIAL_CODING_PACK,
       id: "acme.rebind",
-      tools: [],
       needs: { hostCapabilities: [] },
       permissions: { tools: [], network: [], paths: [] },
       roster: [{ role: "worker", skills: [], writes: false }],
@@ -224,7 +216,8 @@ describe("舰队落成那一步自己也站得住", () => {
       characters: runtime.characters,
       skillRefOf: () => undefined,
     });
-    expect(second.byRole.get("worker")).toEqual(first.byRole.get("worker"));
+    expect(second.byRole.get("worker")).not.toEqual(first.byRole.get("worker"));
+    expect(runtime.characters.resolve(first.byRole.get("worker")!).input.posture?.sandbox).toBe("read-only");
     // **跟着新版本走**：原来只读，现在能写。
     expect(runtime.characters.resolve(second.byRole.get("worker")!).input.posture).toBeUndefined();
     await runtime.shutdown();
@@ -256,7 +249,6 @@ describe("包说的「先不先计划」生效", () => {
   const bare = (id: string, planFirst: boolean): ScenarioPack => ({
     ...OFFICIAL_CODING_PACK,
     id,
-    tools: [],
     needs: { hostCapabilities: [] },
     permissions: { tools: [], network: [], paths: [] },
     roster: [{ role: "worker", skills: [], writes: true }],

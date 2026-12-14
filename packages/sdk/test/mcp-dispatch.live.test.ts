@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,6 +15,7 @@ let store: string;
 
 beforeEach(() => {
   project = mkdtempSync(join(tmpdir(), "mcpd-proj-"));
+  copyFileSync(SERVER, join(project, "server.mjs"));
   store = mkdtempSync(join(tmpdir(), "mcpd-store-"));
 });
 afterEach(() => {
@@ -51,7 +52,7 @@ async function connected(): Promise<{
   });
   await runtime.connectMcp({
     ref: connection.ref,
-    transport: { kind: "stdio", rootRef: grant.ref, executable: "node", argv: [SERVER] },
+    transport: { kind: "stdio", rootRef: grant.ref, executable: "node", argv: ["server.mjs"] },
   });
   const adopted = runtime.adoptMcpTools(connection.ref);
   return { runtime, rootRef: grant.ref, adopted };

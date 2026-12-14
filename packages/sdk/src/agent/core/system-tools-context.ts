@@ -1,3 +1,4 @@
+import type { ObservationSource } from "../../resource/core/index.js";
 /**
  * **系统工具执行器的依赖合同，和各族工具共用的几样东西。**
  *
@@ -10,7 +11,7 @@
 import { createPrologueError, mintRef, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
 import type { UiControl } from "../../ui-control/core/index.js";
 import { toolTimeoutReason, type CodeRun, type CodeScript, type ToolAbort, type ToolRunner } from "../../tool/core/index.js";
-import type { Workspace, WorkspaceMutator, WorkspaceReader } from "../../workspace/core/index.js";
+import type { WorkspaceOwner, WorkspaceReadLimits, WorkspaceMutator, WorkspaceReader } from "../../workspace/core/index.js";
 import type { PendingLedger, PendingQuestionType, QuestionnaireLimits } from "../../effect-policy/core/index.js";
 import type { SkillFound, SkillInvocationMode, SkillReadResult, SkillReceipt, SkillInvocationSource } from "../../skill/core/index.js";
 import type {
@@ -169,7 +170,9 @@ export interface TaskBoardSurface {
 
 /** `createSystemToolRunner` 要的全部依赖。 */
 export interface SystemToolInput {
-  readonly workspace: Workspace;
+  readonly workspace: Pick<WorkspaceOwner, "get" | "reader">;
+  readonly noteRead?: (path: string, digest: string) => void;
+  readonly readLimits?: WorkspaceReadLimits | undefined;
   /**
    * The run's authorized root. Absent for a run started without `rootRef`: every file and command tool then
    * fails as unavailable, and the tools that touch no workspace (asking the person, the todo list, …) still work.
@@ -183,6 +186,7 @@ export interface SystemToolInput {
    */
   readonly inputWaitTtlMs?: number | undefined;
   /** `ask-user` 能问的题型；不给就是原来的纯选择题。见 `config.tool.askUserQuestionTypes`。 */
+  readonly allowModelTextLimit?: boolean;
   readonly askUserQuestionTypes?: readonly PendingQuestionType[];
   /** 对象引用题能要的种类；不给就是任意字符串。见 `config.tool.askUserReferenceKinds`。 */
   readonly askUserReferenceKinds?: readonly Readonly<{ kind: string; title: string }>[];
@@ -217,6 +221,7 @@ export interface SystemToolInput {
    */
   readonly readRoots?: readonly { readonly id: string; readonly rootRef: ExactRef<"authorized-root"> }[];
   /** Persist actual command facts before yielding the tool result. */
+  readonly onCommandProgress?: (callId: string, progress: import("../../workspace/core/index.js").WorkspaceCommandProgress) => void;
   readonly onCommandReceipt?: (callId: string, record: import("../../workspace/core/index.js").WorkspaceCommandRecord) => Promise<void>;
   /**
    * 浏览器与桌面控制。**由装配根提供**——`runtime.surfaces` 就是它。
@@ -233,12 +238,14 @@ export interface SystemToolInput {
     readonly guard?: (ref: ExactRef<"ui-target"> | ExactRef<"observation">) => () => void;
     readonly stageText: (body: string) => Promise<ExactRef<"resource">>;
     /**
-     * 一次文字观察的正文，给模型读的那一份：**有上限，超了明说截了**。
+     * 一次文字观察的正文。由工具观察统一决定模型内联篇幅。
      *
      * 不给的话观察只回引用——而一个拿不到正文的模型只能对着引用猜那一页上有什么，
      * 这一册的「看一眼再动手」就只剩前半句。截图不走这里：字节进不了文本通道。
      */
-    readonly readText?: (ref: ExactRef<"resource">, maxChars: number) => Promise<{ readonly text: string; readonly truncated: boolean }>;
+    readonly readText?: (ref: ExactRef<"resource">, maxChars: number, assertCurrent?: () => void) => Promise<{ readonly text: string; readonly truncated: boolean }>;
+    /** Only the owner of the published original can offer it as a scoped tool result. */
+    readonly storedText?: (text: string, ref: ExactRef<"resource">, check: () => void) => { readonly text: string };
     /** 动作参数的界（`config.tool.surface`）。不给用默认。 */
     readonly limits?: SurfaceToolLimits;
   };
@@ -258,7 +265,8 @@ export interface SystemToolInput {
     readonly aspectRatio?: `${number}:${number}`;
     readonly from?: readonly ExactRef<"resource">[];
     readonly mask?: ExactRef<"resource">;
-  }) => Promise<{
+    readonly signal?: AbortSignal;
+  }, callId?: string) => Promise<{
     readonly images: readonly ExactRef<"resource">[];
     readonly revisedPrompt: string | undefined;
   }>;
@@ -314,16 +322,19 @@ export interface SystemToolInput {
   readonly background?: {
     /** A background command keeps running after this run ends. */
     readonly outlive: boolean;
-    /** Refuse one more when the session already runs as many as it may. */
-    admit(): void;
-    started(handle: string, summary: string): Promise<void>;
+    /** May reserve a place until registration. The returned release must be idempotent. */
+    admit(): void | (() => void);
+    /** Transfer the reservation to the running command synchronously when registering it. */
+    started(handle: string, summary: string, release?: () => void): Promise<void>;
     /** A command this session, a session above it, or a subagent below it started. */
     find(handle: string): BackgroundTask | undefined;
-    wait(input: { readonly handles: readonly string[]; readonly until: "exit" | "output"; readonly match?: RegExp; readonly cursor?: number; readonly timeoutMs: number; readonly signal?: AbortSignal }): Promise<BackgroundWaitOutcome>;
+    wait(input: { readonly handles: readonly string[]; readonly until: "exit" | "output"; readonly match?: RegExp; readonly cursor?: number; readonly stderrCursor?: number; readonly cursors?: Readonly<Record<string, number>>; readonly stderrCursors?: Readonly<Record<string, number>>; readonly timeoutMs: number; readonly signal?: AbortSignal }): Promise<BackgroundWaitOutcome>;
     stop(handle: string): Promise<boolean>;
   };
   /** A wait on the run's own step, its run over (docs/slices/taskboard-collaboration.md, 等待). Not given: nothing can wait. */
   readonly waits?: {
+    /** Application budget for generated labels. Caller-supplied reasons are passed through intact. */
+    readonly maxReasonChars?: number;
     /** Only a top-level run bound to a step yields; a subagent, or a run bound to no step, waits inside its run. */
     readonly canPark: boolean;
     /**
@@ -332,16 +343,17 @@ export interface SystemToolInput {
      */
     park(on: readonly WaitCondition[], reason: string): Promise<{ readonly parked: HeldWait } | { readonly already: HeldWait }>;
     /** `board-wait`: the whole arrangement, the deadline as a number of milliseconds from now. */
-    arm(arrangement: Pick<WaitArrangement, "on" | "mode" | "until" | "onFailure" | "onEarlyContinue"> & { readonly deadlineInMs?: number }, reason: string):
+    arm(arrangement: Required<Pick<WaitArrangement, "on" | "mode" | "until" | "onFailure" | "onEarlyContinue">> & { readonly deadlineInMs?: number }, reason: string):
       Promise<{ readonly parked: HeldWait } | { readonly already: HeldWait }>;
     /** End this run after the current tool batch (`dispatch-subagent` with `yield`, once its wait is registered). */
     yieldTo(child: ExactRef<"subagent">): void;
   };
   /** 等已经派出去的那几个，或者跟其中一个说话。 */
   readonly subagents?: {
-    readReport?(ref: string, offset: number): Promise<{ readonly text: string; readonly offset: number; readonly total: number; readonly nextOffset: number | null; readonly state: string }>;
+    readReport?(ref: string, offset: number, signal?: AbortSignal): Promise<{ readonly text: string; readonly offset: number; readonly total: number; readonly nextOffset: number | null; readonly state: string }>;
     wait(input: {
       readonly refs?: readonly string[];
+      readonly signal?: AbortSignal;
       readonly mode: "any" | "all";
       readonly timeoutMs: number;
     }): Promise<{
@@ -352,7 +364,8 @@ export interface SystemToolInput {
       readonly pending: readonly SubagentHandle[];
       readonly timedOut: boolean;
     }>;
-    steer(ref: string, text: string, when: "now" | "next"): void;
+    /** Return after the child accepts the message. An explicit preview budget may shorten it. */
+    steer(ref: string, text: string, when: "now" | "next"): void | Promise<void | { readonly truncated: boolean }>;
   };
   /** 跑一个 Skill。同上，由装配根提供。 */
   readonly invokeSkill?: (input: {
@@ -363,7 +376,8 @@ export interface SystemToolInput {
     readonly source?: SkillInvocationSource;
     /** 选择器给的原文理由：回执要带得出来（SKL-07）。 */
     readonly selectionReason?: string;
-  } & InnerCallScope) => Promise<SkillReceipt>;
+  } & InnerCallScope) => Promise<SkillReceipt & { readonly inlineBody?: string }>;
+  readonly onSkillInvoked?: (event: Extract<import("../../model/core/index.js").ModelEvent, { type: "skill-invoked" }>) => void;
   /**
    * 只按元数据找 Skill。
    *
@@ -387,6 +401,7 @@ export interface SystemToolInput {
    */
   readonly handOff?: (input: {
     readonly character: string;
+    readonly signal?: AbortSignal;
     readonly drop: readonly string[];
     readonly why: string | undefined;
   }) => Promise<{ readonly to: string; readonly dropped: readonly string[]; readonly unchanged?: true }>;
@@ -417,7 +432,7 @@ export interface SystemToolInput {
    * 没接就是没有——`fetch-page` 报明确不可用，而不是静默返回空。
    */
   readonly fetchPage?: (
-    url: string,
+    url: string, timeoutMs?: number, signal?: AbortSignal,
   ) => Promise<{ readonly text: string; readonly truncated: boolean }>;
   /**
    * 读一张图片，**经资源引用**交出去。
@@ -438,7 +453,7 @@ export interface SystemToolInput {
     readonly includeDomains?: readonly string[];
     readonly excludeDomains?: readonly string[];
     readonly freshness?: "day" | "week" | "month" | "year";
-  }) => Promise<{
+  }, callId?: string) => Promise<{
     readonly hits: readonly {
       readonly title: string;
       readonly url: string;
@@ -458,7 +473,8 @@ export interface SystemToolInput {
     readonly voice?: string;
     readonly format?: "mp3" | "wav" | "opus" | "aac" | "flac" | "pcm";
     readonly speed?: number;
-  }) => Promise<{
+    readonly signal?: AbortSignal;
+  }, callId?: string) => Promise<{
     readonly audio: { readonly id: string };
     readonly byteLength: number;
     readonly mediaType: string | undefined;
@@ -467,23 +483,27 @@ export interface SystemToolInput {
     readonly audio: ExactRef<"resource">;
     readonly language?: string;
     readonly hint?: string;
-  }) => Promise<{
+    readonly signal?: AbortSignal;
+  }, callId?: string) => Promise<{
     readonly text: string;
     readonly ref: { readonly id: string };
     readonly language: string | undefined;
     readonly durationSeconds: number | undefined;
   }>;
+  readonly readObservation?: (page: import("../../resource/core/index.js").ObservationPage, nowMs: number) => { readonly text: string };
   /**
    * 取几份**这一轮被延后了的**工具规格。
    *
    * 没接就是这台 Runtime 一个都没延后——那一项照实报不可用，而不是从
    * 闭集里消失。
    */
-  readonly findTools?: (query: string) => readonly {
+  readonly findTools?: (query: string, limit?: number) => readonly {
     readonly name: string;
     readonly description: string;
     readonly parameters: Readonly<Record<string, unknown>>;
   }[];
+  /** Advance discovery only for an accepted page, including one backed by a resource. */
+  readonly onToolsFound?: (names: readonly string[]) => void;
   /**
    * MCP 那一侧的资料和提示模板。**和工具分开**：工具早就进了目录，
    * 这两样一直只有 App 入口。
@@ -541,22 +561,16 @@ export interface SystemToolInput {
    * `{ session: 这一跑的会话, input }`，没读到的抛 `AGENT_INPUT_NOT_READ`。没接就是这一次不在一条 Run 里跑。
    */
   readonly inputsRead?: { readonly session: string; readonly has: (steerId: string) => boolean };
-  /**
-   * 写后检查：`write` / `edit` 落盘之后问一次「这一份该跑哪条命令」，核过再经命令审查去跑，事实拼进这次写入的
-   * 观察（`after-write-check.ts`）。**不给就不问**：会话的包没声明那一样，或这条会话没给它的执行器。
-   */
+  /** Only after a confirmed write. A missing resolver has no effect on the observation. */
   readonly afterWrite?: Readonly<{
-    /**
-     * 执行器的原话：JSON 的 `{ command }` 或 `{ unchecked }`。核在跑之前，不在这里。`signal` 在这一跑停下、或
-     * 过了 `answerWithinMs` 还没答时响；之后它的回答不再有人用。`about` 是这一次检查的身份，原样递给执行器。
-     */
-    resolve(path: string, signal: AbortSignal, about: AfterWriteCheckAbout): Promise<string>;
-    /** 执行器最多答多久：这一样登记的 `timeoutMs`。检查在写入的期限之外跑，这一段要自己的上界。 */
+    resolveCheck: import("./after-write-check.js").ResolveCheck;
+    /** Deadline for selecting the diagnostic, independent of executing the chosen command. */
     answerWithinMs: number;
     /** 这一跑的取消信号。没有就是这一次不在一条 Run 里。 */
     runSignal(): AbortSignal | undefined;
     /** 检查自带时限的上界（`config.tool.maxTimeoutMs`）。 */
     maxTimeoutMs: number;
+    commandTimeoutMs?: number;
   }>;
   /**
    * 读工作区里的一张图。`attach` 是 Host 已暂存并发布的那份图（PNG / JPEG / WebP，不超过单图上限），
@@ -599,17 +613,19 @@ export type ToolCall = Parameters<ToolRunner>[0];
  * 以及里面一步等人时把外层的期限也停住——人想多久不该算进脚本的运行时间。
  */
 export interface InnerCallScope {
+  /** Correlation only; never use it as a nested request's replay key. */
+  readonly parentCallId?: string;
+  readonly usedSource?: (name: ObservationSource) => void;
   readonly signal?: AbortSignal;
   readonly waitForInput?: <T>(work: Promise<T>) => Promise<T>;
 }
 
-/** 一次写后检查的身份：SDK 问执行器时递给它的那一份（`ToolRunner` 入参的 `afterWriteCheck`）。 */
-export type AfterWriteCheckAbout = NonNullable<ToolCall["afterWriteCheck"]>;
 
 export function createToolContext(input: SystemToolInput): ToolContext {
   // 忽略规则跟着这一次的装配走——**读也要拦**，不只是列表过滤。
   const noRoot = () => createPrologueError("TOOL_UNAVAILABLE", "This run has no authorized workspace; file and command tools are not available here.");
-  const rootReader = input.rootRef === undefined ? undefined : input.workspace.reader(input.rootRef, input.ignore);
+  const readerOptions = { observe: false, limits: input.readLimits };
+  const rootReader = input.rootRef === undefined ? undefined : input.workspace.reader(input.rootRef, input.ignore, readerOptions);
   const ownReader = (): WorkspaceReader => {
     if (rootReader === undefined) throw noRoot();
     return rootReader;
@@ -618,7 +634,7 @@ export function createToolContext(input: SystemToolInput): ToolContext {
     if (input.mutator === undefined) throw noRoot();
     return input.mutator;
   };
-  const readRoots = new Map((input.readRoots ?? []).map((one) => [one.id, input.workspace.reader(one.rootRef, input.ignore, { observe: false })]));
+  const readRoots = new Map((input.readRoots ?? []).map((one) => [one.id, input.workspace.reader(one.rootRef, input.ignore, readerOptions)]));
   /** The reader a read-only tool call names: this run's own root, or one of the roots it may read. */
   const readerFor = (args: Record<string, unknown>): WorkspaceReader => {
     if (args.workspace === undefined) return ownReader();
@@ -694,14 +710,15 @@ export function createToolContext(input: SystemToolInput): ToolContext {
  */
 /** 调一个编排口（脚本 / 技能），把外层这一次调用的停止和期限交给里面每一步（`InnerCallScope`），结束就撤掉。 */
 export async function withInnerScope<I, O>(
-  { abort, signal, waitForInput }: Pick<ToolCall, "abort" | "signal" | "waitForInput">,
+  { abort, signal, waitForInput, callId }: Pick<ToolCall, "abort" | "signal" | "waitForInput" | "callId">,
   port: (request: I & InnerCallScope) => Promise<O>,
-  request: I,
+  request: I & Pick<InnerCallScope, "usedSource">,
 ): Promise<O> {
   const scoped = mergeAbort(abort, signal);
   try {
     return await port({
       ...request,
+      ...(callId && { parentCallId: callId }),
       ...(scoped.signal === undefined ? {} : { signal: scoped.signal }),
       ...(waitForInput === undefined ? {} : { waitForInput }),
     });

@@ -197,11 +197,7 @@ describe("真实 Node Host 上的补丁审查与基线", () => {
         if (effect.pending === undefined) {
           throw new Error("missing pending");
         }
-        await runtime.effects.pendings.answer(
-          effect.pending.ref,
-          { kind: "effect-approval", answer: "allow" },
-          now,
-        );
+        await runtime.effects.answer(effect.pending.ref, { kind: "effect-approval", answer: "allow" });
         return runtime.effects.get(effect.ref)!;
       },
     });
@@ -222,11 +218,7 @@ describe("真实 Node Host 上的补丁审查与基线", () => {
           if (effect.pending === undefined) {
             throw new Error("missing pending");
           }
-          await denied.runtime.effects.pendings.answer(
-            effect.pending.ref,
-            { kind: "effect-approval", answer: "deny" },
-            denied.now,
-          );
+          await denied.runtime.effects.answer(effect.pending.ref, { kind: "effect-approval", answer: "deny" });
           return denied.runtime.effects.get(effect.ref)!;
         },
       }),

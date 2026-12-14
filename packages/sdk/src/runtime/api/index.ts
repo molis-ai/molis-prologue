@@ -6,7 +6,6 @@ export {
   createSystemRandom,
   HARD_BOUNDARIES,
   outcomeUnknown,
-  ScopedStorage,
 } from "../core/index.js";
 export type {
   AssemblyReceipt,
@@ -25,14 +24,4 @@ export type {
   StorageWriteContext,
   StorageWriteEntry,
   StorageWriteOperation,
-} from "../core/index.js";
-export {
-  createRegistryStore,
-  type RegistryRow,
-  type RegistryRowState,
-  type RegistryScope,
-  type RegistryStore,
-  type RegistryWriteReceipt,
-  type RegistryScanPage,
-  type RegistryScanCost,
 } from "../core/index.js";

@@ -18,6 +18,8 @@ import type { SubagentHandle, SubagentRegistry, SubagentReport, SubagentState, S
 import type { ModelEvent } from "../../model/core/index.js";
 import { isTerminalEventType, type Session } from "../../session/core/index.js";
 
+type ChildHistory = Pick<Session, "ref" | "replay">;
+
 /**
  * 把 Session/Run 的终态事件收成子任务回报能持久化的那三种。
  *
@@ -34,50 +36,48 @@ export function subagentReportStateFromEvent(type: string): SubagentTerminalStat
   return "failed";
 }
 
-function lastTerminal(events: readonly ModelEvent[]): SubagentTerminalState | undefined {
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const event = events[index];
-    if (event === undefined) {
-      continue;
-    }
-    const held = subagentReportStateFromEvent(event.type);
-    if (held !== undefined) {
-      return held;
-    }
-  }
-  return undefined;
-}
-
-function historicalReportError(
-  events: readonly ModelEvent[],
-): { readonly code: PrologueErrorCode } | undefined {
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const event = events[index];
-    if (event?.type !== "failed") {
-      continue;
-    }
-    return { code: event.error.code };
-  }
-  return undefined;
-}
-
-
-function boundedSummary(
-  events: readonly ModelEvent[],
-  state: SubagentTerminalState,
-  maxChars: number,
-): string {
+/** The parent's report covers only the last assistant answer. Keep it bounded even for long streaming runs. */
+export function attemptReport(sessionRef: ExactRef<"session">, maxChars: number, uncertain?: () => boolean) {
   let text = "";
-  for (const event of events) {
-    if (event.type === "text-delta") {
-      text += event.text;
-    }
+  let finished = false;
+  function finish(state: SubagentTerminalState, code?: PrologueErrorCode): SubagentReport {
+    finished = true;
+    const summary = text.trimEnd() || `the subagent ended as ${state} without saying anything`;
+    return Object.freeze({
+      sessionRef, state, terminal: true as const, refs: Object.freeze([]), summary: summary.slice(0, maxChars),
+      ...(code === undefined ? {} : { error: Object.freeze({ code }) }),
+      ...(uncertain?.() === true ? { reconcileRequired: true as const } : {}),
+    });
   }
-  const trimmed = text.trim();
-  if (trimmed.length === 0) {
-    return `the subagent ended as ${state} without saying anything`;
-  }
-  return trimmed.slice(0, maxChars);
+  return {
+    finish,
+    observe(event: ModelEvent): SubagentReport | undefined {
+      if (finished) return;
+      if (event.type === "tool-call" || event.type === "steer-applied" || (event.type === "model-response-repair" && event.reason === "stop-held") ||
+          (event.type === "objective-checked" && event.status === "continue")) text = "";
+      if (event.type === "text-delta" && text.length < maxChars) {
+        const delta = text.length ? event.text : event.text.trimStart();
+        text += delta.slice(0, maxChars - text.length);
+      }
+      const state = subagentReportStateFromEvent(event.type);
+      if (state) return finish(state, event.type === "failed" ? event.error.code : undefined);
+    },
+  };
+}
+
+/** The registration key must identify the same child before any parent index or run projection sees it. */
+export function canRestoreSubagent(id: string, value: unknown): boolean {
+  const row = value as StoredSubagent;
+  if (!row || id !== row.id || typeof row.key !== "string" || typeof row.parent !== "string" ||
+      !["running", "completed", "failed", "cancelled"].includes(row.state) ||
+      (row.depth !== undefined && (!Number.isSafeInteger(row.depth) || row.depth < 1)) ||
+      (row.tools !== undefined && (!Array.isArray(row.tools) || row.tools.some(tool => typeof tool !== "string"))) ||
+      (row.attempts !== undefined && (!Array.isArray(row.attempts) ||
+        row.attempts.some(attempt => typeof attempt?.id !== "string" || !Number.isSafeInteger(attempt.revision))))) return false;
+  if (row.packRole !== undefined && (!row.characterId || typeof row.packRole?.packId !== "string" ||
+    !row.packRole.packId || typeof row.packRole.role !== "string" || !row.packRole.role)) return false;
+  try { handleFrom(row, "reconcile-required"); return true; }
+  catch { return false; }
 }
 
 function handleFrom(row: StoredSubagent, state: SubagentState): SubagentHandle {
@@ -87,6 +87,7 @@ function handleFrom(row: StoredSubagent, state: SubagentState): SubagentHandle {
     parent: row.parent,
     parentSession: mintRef("session", row.parentSessionId, row.parentSessionRevision),
     parentRun: mintRef("run", row.parentRunId, row.parentRunRevision),
+    ...(row.runSessionId && { runSession: mintRef("session", row.runSessionId) }),
     session: mintRef("session", row.sessionId, row.sessionRevision),
     run: mintRef("run", row.runId, row.runRevision),
     ...(row.tools === undefined ? {} : { tools: Object.freeze([...row.tools]) }),
@@ -96,6 +97,7 @@ function handleFrom(row: StoredSubagent, state: SubagentState): SubagentHandle {
     ...(row.attempts === undefined ? {} : { attempts: Object.freeze(row.attempts.map((one) => mintRef("run", one.id, one.revision))) }),
     ...(row.envelope === undefined ? {} : { envelope: Object.freeze({ ...row.envelope, network: { ...row.envelope.network } }) }),
     ...(row.authority === undefined ? {} : { authority: Object.freeze({ ...row.authority, board: Object.freeze({ ...row.authority.board }) }) }),
+    ...(row.packRole && { packRole: Object.freeze({ ...row.packRole }) }),
     ...(row.characterId === undefined
       ? {}
       : {
@@ -140,7 +142,7 @@ function recoveredReport(
   return {
     handle: handleFrom(row, state),
     report: {
-      sessionRef: mintRef("session", row.sessionId, row.sessionRevision),
+      sessionRef: mintRef("session", row.runSessionId ?? row.sessionId, row.sessionRevision),
       state,
       summary: summary.slice(0, maxSummaryChars),
       refs: [],
@@ -152,7 +154,7 @@ function recoveredReport(
 
 async function inspectRow(input: {
   readonly row: StoredSubagent;
-  readonly openSession: (ref: ExactRef<"session">) => Promise<Session | undefined>;
+  readonly openSession: (ref: ExactRef<"session">) => Promise<ChildHistory | undefined>;
   readonly unfinishedRunIds: UnfinishedRunIds;
   readonly maxSummaryChars: number;
   /**
@@ -191,9 +193,9 @@ async function inspectRow(input: {
   if (recorded === undefined && unfinishedRunIds !== "unknown" && unfinishedRunIds.has(row.runId)) {
     return interrupted("it was cut off when the process stopped");
   }
-  let child: Session | undefined;
+  let child: ChildHistory | undefined;
   try {
-    child = await input.openSession(mintRef("session", row.sessionId, row.sessionRevision));
+    child = await input.openSession(mintRef("session", row.runSessionId ?? row.sessionId, row.sessionRevision));
   } catch (error) {
     return interrupted("its session could not be opened", isPrologueError(error) ? error.code : "RUN_INTERRUPTED");
   }
@@ -207,20 +209,13 @@ async function inspectRow(input: {
   } catch (error) {
     return interrupted("its history could not be read", isPrologueError(error) ? error.code : "RUN_NOT_REPLAYABLE");
   }
-  const terminal = lastTerminal(events) ?? recorded;
-  if (terminal === undefined) {
-    return interrupted("it was cut off when the process stopped");
+  const summary = attemptReport(child.ref, maxSummaryChars);
+  for (const event of events) {
+    const report = summary.observe(event);
+    if (report) return { handle: handleFrom(row, report.state), report };
   }
-  const error = historicalReportError(events);
-  const report: SubagentReport = {
-    sessionRef: child.ref,
-    state: terminal,
-    summary: boundedSummary(events, terminal, maxSummaryChars),
-    refs: [],
-    terminal: true,
-    ...(error === undefined ? {} : { error }),
-  };
-  return { handle: handleFrom(row, terminal), report };
+  if (recorded === undefined) return interrupted("it was cut off when the process stopped");
+  return { handle: handleFrom(row, recorded), report: summary.finish(recorded) };
 }
 
 /**
@@ -233,7 +228,7 @@ async function inspectRow(input: {
 export async function refreshClosedSubagentRuns(input: {
   readonly rows: readonly StoredSubagent[];
   readonly registry: Pick<SubagentRegistry, "reportOf" | "recoverTerminal">;
-  readonly openSession: (ref: ExactRef<"session">) => Promise<Session | undefined>;
+  readonly openSession: (ref: ExactRef<"session">) => Promise<ChildHistory | undefined>;
   readonly maxSummaryChars: number;
   readonly sessionId: string;
 }): Promise<void> {
@@ -248,7 +243,7 @@ export async function refreshClosedSubagentRuns(input: {
 export async function recoverSubagents(input: {
   readonly rows: readonly StoredSubagent[];
   readonly restore: SubagentRegistry["restore"];
-  readonly openSession: (ref: ExactRef<"session">) => Promise<Session | undefined>;
+  readonly openSession: (ref: ExactRef<"session">) => Promise<ChildHistory | undefined>;
   readonly unfinishedRunIds: UnfinishedRunIds;
   readonly maxSummaryChars: number;
   /**
@@ -260,14 +255,36 @@ export async function recoverSubagents(input: {
   /** Rebuild the in-process lineage depth map for each stored child (child of a child is one deeper). */
   readonly noteDepth?: (sessionId: string, depth: number) => void;
 }): Promise<void> {
-  const byChildSession = new Map(input.rows.map((row) => [row.sessionId, row]));
-  const depthOf = (row: StoredSubagent, seen: ReadonlySet<string>): number => {
-    if (seen.has(row.sessionId)) return 1;
-    const parent = byChildSession.get(row.parentSessionId);
-    return parent === undefined ? 1 : depthOf(parent, new Set([...seen, row.sessionId])) + 1;
-  };
-  for (const row of input.rows) input.noteDepth?.(row.sessionId, depthOf(row, new Set()));
-  // 每个孩子各读各的会话历史，互不依赖：有界地一起读，读完按原顺序登记（登记顺序和以前一样）。一条读不出只影响它自己。
+  if (input.noteDepth) {
+    const parents = new Map(input.rows.map(row => [row.sessionId, row]));
+    const depths = new Map<string, number>();
+    for (const { sessionId } of input.rows) {
+      if (!depths.has(sessionId)) {
+        const path: string[] = [];
+        const visited = new Map<string, number>();
+        let id = sessionId;
+        while (parents.has(id) && !depths.has(id)) {
+          const cycle = visited.get(id);
+          if (cycle !== undefined) {
+            // Preserve the conservative repeated-node depth for every member of a damaged cycle.
+            const depth = path.length - cycle + 1;
+            for (const member of path.splice(cycle)) depths.set(member, depth);
+            break;
+          }
+          visited.set(id, path.length);
+          path.push(id);
+          id = parents.get(id)!.parentSessionId;
+        }
+        let depth = depths.get(id) ?? 0;
+        while (path.length) {
+          const child = path.pop()!;
+          depth = Math.max(depth + 1, parents.get(child)!.depth ?? 0);
+          depths.set(child, depth);
+        }
+      }
+      input.noteDepth(sessionId, depths.get(sessionId)!);
+    }
+  }
   const inspected = await mapBounded(input.rows, RECOVERY_READS, (row) => inspectRow({
     row,
     openSession: input.openSession,
@@ -276,10 +293,13 @@ export async function recoverSubagents(input: {
     settleWithoutTerminal: input.effectsReadable,
     ...(input.parkedRunIds === undefined ? {} : { parkedRunIds: input.parkedRunIds }),
   }));
-  for (const one of inspected) {
+  for (const [index, one] of inspected.entries()) {
+    const uncertainAtEnd = input.rows[index]?.attempts?.flatMap(run => run.reconcileRequired === true ? [run.id] : []) ?? [];
+    const report = one.report && uncertainAtEnd.includes(one.handle.run.id)
+      ? Object.freeze({ ...one.report, reconcileRequired: true as const }) : one.report;
     input.restore({
-      handle: one.handle,
-      ...(one.report === undefined ? {} : { report: one.report }),
+      handle: one.handle, uncertainAtEnd,
+      ...(report === undefined ? {} : { report }),
       live: false,
     });
   }

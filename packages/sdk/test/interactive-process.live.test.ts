@@ -1,9 +1,9 @@
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
-import { createRuntime, type PrologueError, type Runtime } from "../src/index.js";
+import { createRuntime, type PrologueError } from "../src/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 let project: string;
@@ -139,14 +139,19 @@ describe("交互进程", () => {
     const { runtime, mutator } = await ready();
     const plan = mutator.prepareCommand({ executable: "sh", argv: [] });
     const held = await mutator.openInteractive(plan, await runtime.readClock());
-    await mutator.writeInteractive({ sessionId: held.sessionId, text: "exit\n" }, await runtime.readClock());
-    await settle(500);
+    try {
+      await mutator.writeInteractive({ sessionId: held.sessionId, text: "exit 17\n" }, await runtime.readClock());
+      const ended = await mutator.readInteractive(held.sessionId, 0, 0, 5_000);
+      expect(ended).toMatchObject({ done: true, exitCode: 17 });
 
-    const now = await runtime.readClock();
-    const failed = await failure(() =>
-      mutator.writeInteractive({ sessionId: held.sessionId, text: "pwd\n" }, now),
-    );
-    expect(failed.code).toBe("COMMAND_FAILED");
+      const now = await runtime.readClock();
+      const failed = await failure(() =>
+        mutator.writeInteractive({ sessionId: held.sessionId, text: "pwd\n" }, now),
+      );
+      expect(failed.code).toBe("COMMAND_FAILED");
+    } finally {
+      await runtime.shutdown();
+    }
   }, 30_000);
 
   it("Run 结束时一起关掉", async () => {
@@ -188,19 +193,25 @@ describe("交互进程", () => {
     const { runtime, mutator } = await ready();
     const plan = mutator.prepareCommand({ executable: "sh", argv: [] });
     const held = await mutator.openInteractive(plan, await runtime.readClock());
-    await mutator.writeInteractive(
-      { sessionId: held.sessionId, text: "while true; do echo tick >> ticks.txt; sleep 0.1; done\n" },
-      await runtime.readClock(),
-    );
-    await settle(600);
-    expect(existsSync(join(project, "ticks.txt"))).toBe(true);
+    try {
+      const ticks = join(project, "ticks.txt");
+      await mutator.writeInteractive(
+        { sessionId: held.sessionId, text: "while true; do echo tick >> ticks.txt && echo tick; sleep 0.1; done\n" },
+        await runtime.readClock(),
+      );
+      const started = await mutator.readInteractive(held.sessionId, 0, 0, 5_000);
+      expect(started.stdout).toContain("tick");
+      expect(started.done).toBe(false);
+      expect(readFileSync(ticks, "utf8")).toContain("tick");
 
-    await mutator.closeInteractive(held.sessionId);
-    await settle(300);
-    const afterClose = readFileSync(join(project, "ticks.txt"), "utf8").length;
-    await settle(600);
-    // 真的停了：再等半秒也没长。
-    expect(readFileSync(join(project, "ticks.txt"), "utf8").length).toBe(afterClose);
+      await mutator.closeInteractive(held.sessionId);
+      const afterClose = readFileSync(ticks, "utf8");
+      // 从 closeInteractive 返回时开始观察，跨过多轮写入间隔。
+      await settle(600);
+      expect(readFileSync(ticks, "utf8")).toBe(afterClose);
+    } finally {
+      await runtime.shutdown();
+    }
   }, 30_000);
 
   it("没见过的句柄写不进去", async () => {

@@ -7,7 +7,7 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { ContextMemoryReference } from "../../context/core/index.js";
 import type { ModelTarget } from "../../model/core/index.js";
-import { openingToHistory, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
+import { dispatchReceipt, filterRunHistory, openingToHistory, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
 import type { AgentLoopInput } from "./loop-contract.js";
 import type { RepeatWatch } from "./repeat-notice.js";
 
@@ -40,10 +40,15 @@ export function keyFor(
   return same ? { credentialRef: start.credentialRef, withheld: false } : { credentialRef: undefined, withheld: true };
 }
 
+export function switchedTarget(start: ModelTarget, next: ModelTarget): ModelTarget {
+  const { credentialRef } = keyFor(next, start);
+  return { protocol: next.protocol, endpoint: next.endpoint, model: next.model, ...(credentialRef && { credentialRef }) };
+}
+
 /** 造出模型边界那一步：回 `false` 表示该收尾了（已取消、已停止，或暂停期间被取消）。 */
 export function createModelBoundary(parts: {
   readonly input: AgentLoopInput;
-  readonly state: { currentTarget: ModelTarget };
+  readonly state: { currentTarget: ModelTarget; repeatNote: AgentHistoryRecord | undefined };
   readonly history: AgentHistoryRecord[];
   readonly repeats: RepeatWatch;
 }): () => Promise<boolean> {
@@ -87,6 +92,14 @@ export function createModelBoundary(parts: {
     });
   };
   const applyModelBoundary = async (): Promise<boolean> => {
+    const filter = input.recipe.takeHistoryFilter?.();
+    if (filter?.length) {
+      filterRunHistory(history, filter);
+      if (filter.includes("reminders")) {
+        state.repeatNote = undefined;
+        repeats.noteNewInstruction();
+      }
+    }
     await input.run.flushProgress?.();
     for (;;) {
       await input.guards.control.waitForSteers();
@@ -119,13 +132,7 @@ export function createModelBoundary(parts: {
           to: { protocol: switched.protocol, model: switched.model },
         });
         // 换过去的目标没给钥匙：同一个来源才沿用开始时那把（C-02，见 `keyFor`）。
-        const { credentialRef } = keyFor(switched, input.recipe.start);
-        state.currentTarget = {
-          protocol: switched.protocol,
-          endpoint: switched.endpoint,
-          model: switched.model,
-          ...(credentialRef === undefined ? {} : { credentialRef }),
-        };
+        state.currentTarget = switchedTarget(input.recipe.start, switched);
       }
       // Clear interrupt BEFORE final flushProgress so an interrupt/steer/pause arriving during flush is preserved.
       input.guards.control.clearInterrupt();
@@ -146,6 +153,49 @@ export function createModelBoundary(parts: {
 
 
   return applyModelBoundary;
+}
+
+type ObservationScope = {
+  readonly work: Pick<AgentLoopInput["work"], "canUseObservation" | "canReadObservation">;
+  readonly run: Pick<AgentLoopInput["run"], "now">;
+};
+export function observationLoss(input: ObservationScope, record: AgentHistoryRecord, wallTimeMs: number) {
+  if ((record.skillAccess && !record.skillAccess()) ||
+      (input.work.canUseObservation && record.observationIds?.some(id => !input.work.canUseObservation!(id, wallTimeMs)))) {
+    return "content";
+  }
+  if (record.resourceRef && input.work.canReadObservation && !input.work.canReadObservation(record.resourceRef.id, wallTimeMs)) {
+    return "reference";
+  }
+  return undefined;
+}
+
+/** Reuse the page reader's current scope and bindings. No new access or page read. */
+export async function refreshObservations(input: ObservationScope, history: AgentHistoryRecord[]): Promise<boolean> {
+  if (!history.some(record => record.skillAccess || record.resourceRef || record.observationIds)) return false;
+  const { wallTimeMs } = await input.run.now();
+  let changed = false;
+  let kept = 0;
+  for (const record of history) {
+    const lost = observationLoss(input, record, wallTimeMs);
+    if (!lost) {
+      history[kept++] = record;
+      continue;
+    }
+    changed = true;
+    // An independent skill declaration or its derived snapshot has no
+    // paired call on the wire. Removing it leaves the user's task intact.
+    if (record.skillAccess && record.kind === "text" && !record.toolRound && !record.attachHere) continue;
+    const { resourceRef: _gone, skillAccess: _access, observationIds: _sources, snapshot: _snapshot, origin, ...rest } = record;
+    if (lost === "content" || (record.rereadable && !record.failed)) {
+      const { reminderStart: _offset, [dispatchReceipt]: _receipt, ...withdrawn } = rest;
+      history[kept++] = { ...withdrawn, text: "[The full observation is no longer available.]", failed: true, preserve: true };
+    } else {
+      history[kept++] = { ...rest, ...(origin !== undefined && { origin }) };
+    }
+  }
+  history.length = kept;
+  return changed;
 }
 
 /** Remove only SDK-associated history, after the Memory owner checks current permission. Returns true if any entry was removed. */

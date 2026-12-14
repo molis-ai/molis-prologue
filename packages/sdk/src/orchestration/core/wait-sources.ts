@@ -1,0 +1,100 @@
+import type { DeliveryBox } from "../../delivery/core/index.js";
+import type { Effect, EffectChain, Pending } from "../../effect-policy/core/index.js";
+import { mintRef } from "../../kernel/core/index.js";
+import type { BackgroundRegistry } from "./background.js";
+import { boardAllows, type BoardAccess } from "./board-access.js";
+import { sessionTreeDescendants } from "./session-tree.js";
+import type { SubagentRegistry } from "./subagent.js";
+import type { RunBoard } from "./taskboard.js";
+import type { WaitSources } from "./waits.js";
+
+/** Where the wait registry looks at what it waits on: each owner's own read, nothing copied. */
+export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">, delivery: Pick<DeliveryBox, "factsAt" | "replyTo">,
+  boards: Pick<RunBoard, "get">, effects: { get: EffectChain["get"]; pendings: Pick<EffectChain["pendings"], "get" | "openOf"> },
+  subagentRegistry: Pick<SubagentRegistry, "links" | "linkForSession">, parents: ReadonlyMap<string, string>, access: BoardAccess | undefined): WaitSources {
+  return {
+    // A step on another board: the App's board rule says whether this session may read it.
+    readsBoard: (session, board) => boardAllows(access, { session: mintRef("session", session) }, board, "read"),
+    // A run's wait reaches its own session, the ones it descends from, and every subagent below it.
+    related: (session) => {
+      return sessionLineage(subagentRegistry, parents, session, true);
+    },
+    command: (id) => background.get(id),
+    commandOutput: (id, cursor, match, stderrCursor, signal) => background.peek(id, cursor, match, stderrCursor, signal),
+    envelope: (id, at) => {
+      try {
+        const one = delivery.factsAt(mintRef("envelope", id), at);
+        return { state: one.state, from: one.from.id, to: one.to.id };
+      } catch {
+        return undefined;
+      }
+    },
+    replyTo: async (id, at) => {
+      const reply = await delivery.replyTo(mintRef("envelope", id), at);
+      return reply && { id: reply.ref.id, atMs: reply.sentAtMs };
+    },
+    holds: (board, node, wait) => {
+      try {
+        return boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node)?.wait?.ref.id === wait;
+      } catch {
+        return false;
+      }
+    },
+    // A step holder's question: an open one of its session, never an approval (that is the decision of its own effect).
+    question: (board, node) => {
+      let step;
+      try { step = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node); } catch { return undefined; }
+      if (step?.assignee?.kind !== "session") return undefined;
+      const asked = effects.pendings.openOf(step.assignee.id).filter((one) => one.kind !== "effect-approval").sort((a, b) => b.preparedAtMs - a.preparedAtMs)[0];
+      return asked === undefined ? undefined : { id: asked.ref.id, revision: 1, askedAtMs: asked.preparedAtMs };
+    },
+    // A question's state, read from the ledger that owns it. An approval is followed through its effect: "later" settles the
+    // approval it answered and links the effect to a new one, so the effect's current approval is the one that says how it
+    // stands ("later" is not an answer); settled with the effect denied (deny, or adjust) is an answer that gave nothing.
+    pending: (id) => {
+      let question;
+      try { question = effects.pendings.get(mintRef("pending", id)); } catch { return undefined; }
+      if (question === undefined) return undefined;
+      const session = question.origin?.session === undefined ? {} : { session: question.origin.session };
+      if (question.kind !== "effect-approval" || question.effectRef === undefined) return { kind: question.kind, state: question.state, ...session };
+      let effect;
+      try { effect = effects.get(question.effectRef); } catch { return undefined; }
+      const state = approvalWaitState(effect);
+      return state === undefined ? undefined : { kind: question.kind, ...state, ...session };
+    },
+    node: (board, node) => {
+      try {
+        const found = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node);
+        return found === undefined ? undefined : { state: found.state, ...(found.endedAtMs === undefined ? {} : { endedAtMs: found.endedAtMs }),
+          ...(found.assignee?.kind === "session" ? { holder: found.assignee.id } : {}) };
+      } catch {
+        return undefined;
+      }
+    },
+  };
+}
+
+/**
+ * How an approval stands for a wait on it, read from its effect: the effect's current approval (a "later" replaced the one it
+ * answered, so that one is not the answer), and `denied` when it settled with the effect denied (deny, or adjust). An effect,
+ * or a current approval, that cannot be read is neither answered nor unanswered: `undefined` (unknown, said so), never the
+ * original approval.
+ */
+export function approvalWaitState(effect: Pick<Effect, "state" | "pending"> | undefined): { readonly state: Pending["state"]; readonly denied?: true } | undefined {
+  const current = effect?.pending;
+  if (effect === undefined || current === undefined) return undefined;
+  return { state: current.state, ...(current.state === "settled" && effect.state === "denied" ? { denied: true as const } : {}) };
+}
+
+/** The current run can see its ancestors and descendants. Siblings are outside the lineage. */
+export function sessionLineage(registry: Pick<SubagentRegistry, "links" | "linkForSession">, parents: ReadonlyMap<string, string>,
+  sessionId: string, descendants = false): Set<string> {
+  const seen = descendants ? sessionTreeDescendants(sessionId, registry.links()) : new Set([sessionId]);
+  for (let id = sessionId; ;) {
+    const parent = registry.linkForSession(id)?.parentSession.id ?? parents.get(id);
+    if (!parent || seen.has(parent)) break;
+    seen.add(parent);
+    id = parent;
+  }
+  return seen;
+}

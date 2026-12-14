@@ -20,10 +20,10 @@ interface Held {
  * 可以在这里测。
  *
  * 它**不能证明加密，也不能证明跨重启**：正文就摆在内存里，进程一退全没。
- * 所以内存 Host 的能力表把 `storage` 报成 `absent`，
- * `require: ["storage"]` 在它上面会失败。真实落盘证据只由真实 Host 给。
+ * storage 表示支持进程内记录，不能据此推断真实存储。
  */
 export class MemoryStorage implements HostStorage {
+  constructor(private readonly now: () => number = Date.now) {}
   private readonly kinds = new Map<string, Map<string, Held>>();
   /** Local opaque tokens only: this test double makes no encryption/restart claim. */
   private readonly cursors = new Map<string, { kind: string; after: string }>();
@@ -45,7 +45,7 @@ export class MemoryStorage implements HostStorage {
       id,
       version: held.version,
       updatedAtMs: held.updatedAtMs,
-      metadata: held.metadata,
+      metadata: structuredClone(held.metadata),
       hasSecureBody: held.secureBody !== undefined,
       tombstoned: held.tombstoned,
     };
@@ -55,6 +55,12 @@ export class MemoryStorage implements HostStorage {
     const bucket = this.bucket(input.kind);
     const id = assertStorageSegment(input.id, "id");
     const current = bucket.get(id);
+    if (input.batchAction) {
+      if (!current || current.tombstoned || current.version !== input.expectedVersion) {
+        throw createPrologueError("STORAGE_CONFLICT", "A required record is missing or has changed.");
+      }
+      return current;
+    }
     if ((current?.version ?? 0) !== input.expectedVersion) {
       throw createPrologueError(
         "STORAGE_CONFLICT",
@@ -63,8 +69,8 @@ export class MemoryStorage implements HostStorage {
     }
     return {
       version: input.expectedVersion + 1,
-      updatedAtMs: Date.now(),
-      metadata: { ...input.metadata },
+      updatedAtMs: this.now(),
+      metadata: structuredClone(input.metadata),
       tombstoned: false,
       secureBody: input.secureBody === undefined ? undefined : new Uint8Array(input.secureBody),
     };
@@ -96,6 +102,7 @@ export class MemoryStorage implements HostStorage {
   }
 
   async commit(input: StorageCommitInput): Promise<StorageRecord> {
+    if (input.batchAction) return (await this.commitBatch([input]))[0]!;
     const planned = this.plan(input);
     this.bucket(input.kind).set(input.id, planned);
     return this.toRecord(input.kind, input.id, planned);
@@ -103,9 +110,14 @@ export class MemoryStorage implements HostStorage {
 
   async commitBatch(inputs: readonly StorageCommitInput[]): Promise<readonly StorageRecord[]> {
     // 先把整批算完；任何一条冲突就在写之前抛，保证要么全成要么全不成。
+    if (new Set(inputs.map(input => input.kind + "\0" + input.id)).size !== inputs.length) {
+      throw createPrologueError("STORAGE_CONFLICT", "A storage batch cannot write the same record twice.");
+    }
     const planned = inputs.map((input) => ({ input, held: this.plan(input) }));
     return planned.map((step) => {
-      this.bucket(step.input.kind).set(step.input.id, step.held);
+      const bucket = this.bucket(step.input.kind);
+      if (step.input.batchAction === "discard") bucket.delete(step.input.id);
+      else if (!step.input.batchAction) bucket.set(step.input.id, step.held);
       return this.toRecord(step.input.kind, step.input.id, step.held);
     });
   }
@@ -125,7 +137,7 @@ export class MemoryStorage implements HostStorage {
     }
     const tombstone: Held = {
       version: current.version + 1,
-      updatedAtMs: Date.now(),
+      updatedAtMs: this.now(),
       metadata: {},
       tombstoned: true,
       secureBody: undefined,

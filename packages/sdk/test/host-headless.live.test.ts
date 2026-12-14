@@ -128,6 +128,14 @@ describe("凭证从环境进去之后读不回明文", () => {
     const snapshot = await host.inspectCredential({ ref, label: "model" });
     expect(snapshot.state).toBe("ready");
     expect(JSON.stringify(snapshot)).not.toContain(SECRET);
+    const runtime = await createRuntime({ app: APP, host });
+    expect(await runtime.credentials.list()).toEqual([snapshot]);
+    await runtime.credentials.inspect(ref, "not-a-rename");
+    const updated = await host.replaceCredential({ ref, expectedVersion: 1, secret: { plaintext: new TextEncoder().encode(SECRET + "2") } });
+    expect(await runtime.credentials.list()).toEqual([{ ...snapshot, version: 2 }]);
+    expect(updated.version).toBe(2);
+    await host.deleteCredential({ ref });
+    expect(await runtime.credentials.list()).toEqual([]);
     expect(JSON.stringify([...host.envCredentials])).not.toContain(SECRET);
     expect(JSON.stringify(await host.handshake({ app: APP }))).not.toContain(SECRET);
   });

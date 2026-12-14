@@ -1,7 +1,7 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { assertSpeechRequest, type SelectSpeechAdapter, type SelectTranscriptAdapter, type SpeechRequest, type SpeechSpend, type TranscriptFormat, type TranscriptRequest, type TranscriptSegment } from "./speech.js";
-import { unknownUsage, type UsageLedger } from "./usage.js";
-import type { ModelResponses } from "./model-response.js";
+import { reportedSpend, type UsageLedger } from "./usage.js";
+import type { ModelResponses, UsageAttribution } from "./model-response.js";
 
 /** Narrow resource port needed by speech synthesis and transcription (keeps `model` independent of `resource`). */
 export interface SpeechResourceStage {
@@ -10,6 +10,7 @@ export interface SpeechResourceStage {
 }
 export interface SpeechResourcePort {
   inspect(ref: ExactRef<"resource">): { readonly label: string; readonly mediaType?: string | undefined } | undefined;
+  assertUsable(ref: ExactRef<"resource">, atMs: number): void;
   readAllBytes(ref: ExactRef<"resource">, maxBytes: number): Promise<Uint8Array>;
   stage(input: { readonly mediaKind: "binary"; readonly byteLength: number; readonly label: string }): SpeechResourceStage;
   stageDerived(
@@ -47,7 +48,7 @@ export interface TranscriptReceipt {
 
 /**
  * 往哪发、用哪把钥匙。`auth: "none"` 只给本机回环上不要钥匙的服务（Ollama 一类），那时不给 `credentialRef`；
- * 地址和放行由 Host 核。`signal` 取消这一次：出网中的请求由 Host 取消，之后不落资源、不记账。
+ * 地址和放行由 Host 核。`signal` 取消这一次：出网中的请求由 Host 取消，之后不落资源，已经派出的仍记账。
  */
 export interface SpeechTarget {
   readonly protocol: string;
@@ -98,22 +99,6 @@ export interface SpeechSurface {
   transcriptDefaults(): TranscriptDefaults | undefined;
 }
 
-function reportedCost(spend: SpeechSpend): Record<string, unknown> {
-  /*
-   * **token 那几项留空，不补零。** 按字符或者按秒计费的调用报 0 token，
-   * 会让预算那本账把一次真花了钱的调用算成免费。
-   */
-  return spend.amount === undefined && spend.currency === undefined
-    ? {}
-    : {
-        cost: {
-          source: "reported" as const,
-          amount: spend.amount,
-          currency: spend.currency,
-        },
-      };
-}
-
 export function createSpeechSurface(deps: {
   readonly responses: ModelResponses;
   readonly resources: SpeechResourcePort;
@@ -128,18 +113,21 @@ export function createSpeechSurface(deps: {
    * `maxResponseBytes`，而合成原来在那些 Host 上是能用的。
    */
   readonly maxAudioBytes: number;
-}): SpeechSurface {
+}) {
   let speechDefaults: SpeechDefaults | undefined;
   let transcriptDefaults: TranscriptDefaults | undefined;
   /** 同一条出网口：模型通道、钥匙或 `none`、超时、取消都由 `ModelResponses` 与 Host 管。 */
-  const send = (
-    input: SpeechTarget,
+  const send = <T extends { readonly spend: SpeechSpend }>(
+    input: SpeechTarget & { readonly model: string },
     adapter: { readonly authScheme: import("./types.js").ModelAuthScheme; extraHeaders(): Readonly<Record<string, string>> },
     body: { readonly bytes: Uint8Array; readonly contentType?: string },
     signal: AbortSignal,
+    run: UsageAttribution | undefined,
+    read: (body: { bytes: Uint8Array; contentType?: string }, report: (receipt: import("./usage.js").UsageReceipt) => void) => T,
     localMaxBytes?: number,
+    checkInputs?: (atMs: number) => void,
   ) =>
-    deps.responses.request({
+    deps.responses.paid({
       channel: "model",
       endpoint: input.endpoint,
       ...(input.credentialRef === undefined ? {} : { credentialRef: input.credentialRef }),
@@ -150,17 +138,10 @@ export function createSpeechSurface(deps: {
         ...adapter.extraHeaders(),
         ...(body.contentType === undefined ? {} : { "content-type": body.contentType }),
       },
-    }, signal, localMaxBytes);
-  /** 对方回了就记账，哪怕解不出或刚好被取消：一次计了费的调用不能不在账上。 */
-  const settle = <T extends { readonly spend: SpeechSpend }>(read: () => T): T => {
-    let outcome: T | undefined;
-    try {
-      outcome = read();
-      return outcome;
-    } finally {
-      deps.usage.record({ ...unknownUsage(), ...(outcome === undefined ? {} : reportedCost(outcome.spend)) });
-    }
-  };
+    }, { usage: deps.usage, signal, localMaxBytes, run, target: input, checkInputs }, (body, report) => {
+      const value = read(body, report);
+      return { value, receipt: reportedSpend(value.spend) };
+    });
 
   return {
     useSpeechDefaults(next): void {
@@ -174,14 +155,14 @@ export function createSpeechSurface(deps: {
     speechDefaults: () => speechDefaults,
     transcriptDefaults: () => transcriptDefaults,
 
-    speak(input): Promise<SpeechReceipt> {
+    speak(input, run?: UsageAttribution): Promise<SpeechReceipt> {
       return deps.responses.run(input.signal, async (signal) => {
         deps.assertReady();
         const adapter = deps.selectSpeech(input.protocol);
         // **校验在出网之前。** 空文本几家会回一段零长度的音频，而它在调用方那边看起来就是「合成成功了」。
         assertSpeechRequest(input);
-        const response = await send(input, adapter, adapter.buildBody({ request: input }), signal, deps.maxAudioBytes);
-        const outcome = settle(() => adapter.readOutcome({ bytes: response.bytes, contentType: response.contentType }));
+        const outcome = await send(input, adapter, adapter.buildBody({ request: input }), signal, run,
+          response => adapter.readOutcome({ bytes: response.bytes, contentType: response.contentType }), deps.maxAudioBytes);
         signal.throwIfAborted();
 
         /*
@@ -202,11 +183,13 @@ export function createSpeechSurface(deps: {
       });
     },
 
-    transcribe(input): Promise<TranscriptReceipt> {
+    transcribe(input, run?: UsageAttribution): Promise<TranscriptReceipt> {
       return deps.responses.run(input.signal, async (signal) => {
         deps.assertReady();
         const adapter = deps.selectTranscript(input.protocol);
-        const held = deps.resources.inspect(input.audio);
+        const audio = { ...input.audio };
+        const checkInputs = (atMs: number) => deps.resources.assertUsable(audio, atMs);
+        const held = deps.resources.inspect(audio);
         if (held === undefined) {
           throw createPrologueError(
             "RESOURCE_NOT_PUBLISHED",
@@ -219,14 +202,16 @@ export function createSpeechSurface(deps: {
          * 发出去再被拒已经花了一次往返，而那一次往返是要把整段音频推上去
          * 的——这里超界的代价比别处大。
          */
-        const bytes = await deps.resources.readAllBytes(input.audio, adapter.maxAudioBytes);
+        checkInputs(await deps.responses.nowMs());
+        const bytes = await deps.resources.readAllBytes(audio, adapter.maxAudioBytes);
         const body = adapter.buildBody({
           request: input,
           // 类型**按字节嗅出来的那个**，不按登记的时候说的。
           audio: { bytes, mediaType: held.mediaType },
         });
-        const response = await send(input, adapter, body, signal);
-        const outcome = settle(() => adapter.readOutcome(new TextDecoder().decode(response.bytes)));
+        const outcome = await send(input, adapter, body, signal, run,
+          (response, report) => adapter.readOutcome(new TextDecoder().decode(response.bytes), report), undefined, checkInputs);
+        checkInputs(await deps.responses.nowMs());
         signal.throwIfAborted();
 
         /*
@@ -241,7 +226,7 @@ export function createSpeechSurface(deps: {
             byteLength: new TextEncoder().encode(outcome.text).byteLength,
             label: `transcript of ${held.label}`,
           },
-          { parent: input.audio, kind: "output" },
+          { parent: audio, kind: "output" },
         );
         stage.write(new TextEncoder().encode(outcome.text));
         return Object.freeze({
@@ -253,5 +238,5 @@ export function createSpeechSurface(deps: {
         });
       });
     },
-  };
+  } satisfies SpeechSurface;
 }

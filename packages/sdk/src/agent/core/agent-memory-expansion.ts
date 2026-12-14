@@ -1,9 +1,8 @@
 import { createPrologueError, isPrologueError, validateExactRef } from "../../kernel/core/index.js";
-import { contextItem } from "../../context/core/index.js";
 import { DEFAULT_MEMORY_POLICY_BUDGETS, type MemoryModelOrigin, type MemoryRecallReference } from "../../memory/core/index.js";
 import type { AgentMemoryControl, AgentMemoryExpansionReceipt } from "./memory-expansion.js";
 import type { FrozenStart } from "./start-input.js";
-import type { RunMemoryBinding, RunMemoryContext } from "./agent-memory-context.js";
+import { projectMemoryEntry, type RunMemoryBinding, type RunMemoryContext } from "./agent-memory-context.js";
 
 /** Race a read without allowing a late result to commit to this Run's pending context. */
 function whileActive<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -18,6 +17,7 @@ function whileActive<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 
 /** Reads are serialized; only the existing Run context owns admission, history and usage. */
 export function createRunMemoryExpansion(input: {
+  readonly maxUntrustedChars?: number;
   readonly modelOrigin: MemoryModelOrigin;
   readonly binding: RunMemoryBinding | undefined;
   readonly context: RunMemoryContext;
@@ -44,23 +44,25 @@ export function createRunMemoryExpansion(input: {
     if (result.outcome !== "ready") return empty(receiptId, result.outcome === "skip" ? "none" : result.outcome, result.errorCode);
     const previous = admission.requests();
     const next = result.hits.map(({ entry }) => ({ ref: entry.ref, version: entry.version, readMode: "explicit" as const }));
-    const packed = await whileActive(input.binding.contextItems([...previous, ...next], input.frozen.memory.budgetChars ?? 2000), signal);
+    const packed = await whileActive(input.binding.contextItems([...previous, ...next], input.frozen.memory.budgetChars ?? Number.MAX_SAFE_INTEGER), signal);
     assertActive(signal);
     // A tighter new classification cannot silently erase already admitted payload.
-    if (previous.some((one) => !packed.some((item) => item.ref.id === one.ref.id && item.version === one.version))) {
+    const versions = new Map(packed.map(item => [item.ref.id, item.version]));
+    const admitted = new Set(previous.map(one => one.ref.id));
+    if (previous.some(one => versions.get(one.ref.id) !== one.version)) {
       throw createPrologueError("CONTEXT_BUDGET_EXCEEDED", "The current memory payload allowance is below this Run's admitted payload.");
     }
-    const snapshots = input.binding.captureReads(next.filter((one) => packed.some((entry) => entry.ref.id === one.ref.id)));
-    const selected = admission.admit(packed.filter((one) => !previous.some((old) => old.ref.id === one.ref.id)).map((one) => {
-      const snapshot = snapshots.find((read) => read.target.ref.id === one.ref.id
-        && read.target.version === one.version && read.readMode === "explicit");
-      if (snapshot === undefined) throw createPrologueError("CONTEXT_SOURCE_MISSING", "Canonical memory expansion is missing its authorized snapshot.");
-      return contextItem({ source: "memory-recall", text: one.text, origin: one.origin,
-        memory: { receiptId, ref: one.ref, version: one.version,
-          ...(input.frozen.memory.addressable === true ? { modelIdentity: { scope: snapshot.target.scope } } : {}) } });
-    }), snapshots, Math.min(admission.budgetTokens, ...packed.map((one) => one.budgetTokens ?? DEFAULT_MEMORY_POLICY_BUDGETS.budgetTokens)), () => assertActive(signal));
+    const snapshots = new Map(input.binding.captureReads(next.filter(one => versions.has(one.ref.id)))
+      .filter(read => read.readMode === "explicit").map(read => [read.target.ref.id, read]));
+    const budget = packed.reduce((limit, item) => Math.min(limit, item.budgetTokens ?? DEFAULT_MEMORY_POLICY_BUDGETS.budgetTokens), admission.budgetTokens);
+    const selected = admission.admit(packed.filter(one => !admitted.has(one.ref.id)).map((one) => {
+      const snapshot = snapshots.get(one.ref.id);
+      if (snapshot === undefined || snapshot.target.version !== one.version) throw createPrologueError("CONTEXT_SOURCE_MISSING", "Canonical memory expansion is missing its authorized snapshot.");
+      return projectMemoryEntry(input, one, snapshot, receiptId);
+    }), snapshots, budget, () => assertActive(signal));
     const queued = selected.items.map((item) => ({ ref: item.memory!.ref, version: item.memory!.version }));
-    const omitted = next.filter((one) => !queued.some((item) => item.ref.id === one.ref.id)).map(({ ref, version }) => ({ ref, version }));
+    const queuedIds = new Set(queued.map(item => item.ref.id));
+    const omitted = next.filter(one => !queuedIds.has(one.ref.id)).map(({ ref, version }) => ({ ref, version }));
     const receipt = Object.freeze<AgentMemoryExpansionReceipt>({ receiptId, outcome: queued.length > 0 ? "queued" : "none", queued: Object.freeze(queued), omitted: Object.freeze(omitted),
       tokens: selected.tokens, basis: selected.basis, remainingTokens: admission.remainingTokens });
     committed(receipt);

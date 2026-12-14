@@ -1,15 +1,8 @@
-/**
- * Session 拥有的场景包绑定：声明归这条会话，执行器是这条会话自己的
- * 活对象，开跑时再冻一份。
- *
- * 目录登记仍由 `scenario-pack` 做——同一本目录、同一道门。这里不存
- * 回调到盘上，也不为每条会话克隆 Runtime 或发明工具名。
- */
-
-import { createPrologueError, fingerprintText, mintRef, type ExactRef } from "../../kernel/core/index.js";
-import type { CharacterInput, CharacterRegistry } from "../../character/core/index.js";
-import { clonePack, type InstalledPack, type PackRegistry, type ScenarioPack } from "./pack.js";
-import type { ToolRunner } from "../../tool/core/index.js";
+/** Session owns the preset and roster. Tools are bound separately by the session surface. */
+import { createPrologueError, fingerprintText, type ExactRef } from "../../kernel/core/index.js";
+import { bindCharacter, releaseBoundCharacter, type CharacterInput, type CharacterRegistry } from "../../character/core/index.js";
+import { clonePack, validatePack, type ScenarioPack } from "./pack.js";
+import type { DynamicTool } from "../../tool/core/index.js";
 
 /**
  * 这一包的舰队**落成的那几份档案**。
@@ -41,17 +34,6 @@ export interface PackRoster {
 }
 
 /**
- * 这条会话给自己包里某个工具的某个参数**加的分支**：属性名 → 几份 JSON Schema。
- *
- * 每一次组请求时现问一次，因为该加哪几份常常取决于这一跑走到了哪（比如找过了哪几样东西）。
- * 声明出去的是 `anyOf: [...分支, 登记时那一份]`：登记时那一份永远在，顶层的参数名和必填项一个不变，
- * 所以 Tool 那道门照旧按登记核，分支只多告诉模型「这几种写法长什么样」。
- */
-export type PackParameterBranches = (
-  tool: string,
-) => Readonly<Record<string, readonly Readonly<Record<string, unknown>>[]>> | undefined;
-
-/**
  * 重开一条**记着包身份**的会话时，App 按 `packId` 交回那一包和这条会话的执行器。
  *
  * 会话只落盘包身份（`packId`）；声明和执行器是 App 手里的活对象，重启后由它还原。回 `undefined`
@@ -62,23 +44,14 @@ export type PackResolver = (packId: string) =>
   | undefined
   | Promise<PackResolution | undefined>;
 
-/** `PackResolver` 交回的那一份。和 `sessions.open(ref, { pack, executors, parameterBranches })` 同一组东西。 */
 export interface PackResolution {
   readonly pack: ScenarioPack;
-  readonly executors?: Readonly<Record<string, ToolRunner>>;
-  readonly parameterBranches?: PackParameterBranches;
+  readonly tools?: readonly DynamicTool[];
 }
 
-/** 一条会话当前对下一次 Run 生效的包与执行器。 */
 export interface SessionPackBinding {
-  readonly installed: InstalledPack;
   readonly pack: ScenarioPack;
-  readonly executors: ReadonlyMap<string, ToolRunner>;
   readonly roster: PackRoster;
-  /** 和执行器一样是这条会话的活对象，开跑时冻的是这个引用。 */
-  readonly parameterBranches?: PackParameterBranches;
-  /** 本次绑定覆盖掉的既有角色档案定义快照，仅用于同包 ID 换绑/创建失败时的精确回滚。 */
-  readonly previousCharacters?: ReadonlyMap<string, CharacterInput>;
 }
 
 /**
@@ -93,11 +66,14 @@ export interface SessionPackBinding {
  * 所以两样都安全时照原样拼 `包:角色`；否则每个不安全的字符编码成 `@十六进制@`（`@` 自己也编码，
  * 于是编码形一定带 `@`、原样形一定不带，两形撞不上）；太长的落成定长摘要。
  */
-function characterIdFor(pack: ScenarioPack, role: string): string {
+function characterIdFor(pack: ScenarioPack, role: string, writes: boolean, skills: readonly ExactRef<"skill">[]): string {
   const plain = /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(pack.id) && /^[A-Za-z0-9._-]+$/.test(role);
-  const id = plain ? `${pack.id}:${role}` : `pack.${encodeIdPart(pack.id, true)}:${encodeIdPart(role, false)}`;
+  const base = plain ? `${pack.id}:${role}` : `pack.${encodeIdPart(pack.id, true)}:${encodeIdPart(role, false)}`;
+  // A second session may bind the same role with different authority or different resolved skills.
+  const definition = JSON.stringify([writes, skills.map(ref => [ref.id, ref.revision])]);
+  const id = !writes && !skills.length ? base : base + ":" + encodeIdPart(definition, false);
   if (id.length <= MAX_CHARACTER_ID) return id;
-  const whole = `${pack.id}\u0000${role}`;
+  const whole = JSON.stringify([pack.id, role, definition]);
   return `pack@${fingerprintText(whole)}${fingerprintText(`\u0001${whole}`)}${whole.length.toString(16)}`;
 }
 
@@ -125,36 +101,44 @@ export function registerPackRoster(input: {
 }): PackRoster {
   const byRole = new Map<string, ExactRef<"character">>();
   const missingSkills = new Map<string, readonly string[]>();
-  for (const slot of input.pack.roster ?? []) {
-    const skills: ExactRef<"skill">[] = [];
-    const missing: string[] = [];
-    for (const name of slot.skills) {
-      const ref = input.skillRefOf(name);
-      if (ref === undefined) {
-        // 认不出来就是认不出来。**不编一个引用**，也不静默丢掉。
-        missing.push(name);
-        continue;
+  const slots = new Map(input.pack.roster?.map(slot => [slot.role, slot]));
+  const created: ExactRef<"character">[] = [];
+  try {
+    for (const slot of slots.values()) {
+      const skills: ExactRef<"skill">[] = [];
+      const missing: string[] = [];
+      for (const name of slot.skills) {
+        const ref = input.skillRefOf(name);
+        if (ref === undefined) {
+          // 认不出来就是认不出来。**不编一个引用**，也不静默丢掉。
+          missing.push(name);
+          continue;
+        }
+        skills.push(ref);
       }
-      skills.push(ref);
+      if (missing.length > 0) {
+        missingSkills.set(slot.role, Object.freeze([...missing]));
+      }
+      const id = characterIdFor(input.pack, slot.role, slot.writes, skills);
+      const draft: CharacterInput = {
+        id,
+        name: slot.role,
+        // 档案上那句话**要进这一轮的提示**，所以它得说得出这一槽是干什么的。
+        role: `${slot.role} on the ${input.pack.id} pack; ${slot.writes ? "may change files" : "reads only"}.`,
+        ...(skills.length === 0 ? {} : { skills: Object.freeze(skills) }),
+        ...(slot.writes ? {} : { posture: { sandbox: "read-only" as const } }),
+      };
+      let binding = bindCharacter(input.characters, draft);
+      // The preferred id may already belong to the App. Preserve its profile and use a separate stable reference.
+      for (let suffix = 1; binding === undefined; suffix++) {
+        binding = bindCharacter(input.characters, { ...draft, id: "role@" + fingerprintText(id) + ":" + String(suffix) });
+      }
+      if (binding.created) created.push(binding.ref);
+      byRole.set(slot.role, binding.ref);
     }
-    if (missing.length > 0) {
-      missingSkills.set(slot.role, Object.freeze([...missing]));
-    }
-    const id = characterIdFor(input.pack, slot.role);
-    const draft: CharacterInput = {
-      id,
-      name: slot.role,
-      // 档案上那句话**要进这一轮的提示**，所以它得说得出这一槽是干什么的。
-      role: `${slot.role} on the ${input.pack.id} pack; ${slot.writes ? "may change files" : "reads only"}.`,
-      ...(skills.length === 0 ? {} : { skills: Object.freeze(skills) }),
-      ...(slot.writes ? {} : { posture: { sandbox: "read-only" as const } }),
-    };
-    /*
-     * 同一个包绑第二条会话时，档案已经在表上了。`create` 原地覆盖——
-     * 那一份本来就该跟着这一包走，改过 roster 的包不会静默用着旧档案。
-     */
-    const made = input.characters.create(draft);
-    byRole.set(slot.role, made.ref);
+  } catch (error) {
+    for (const ref of created) releaseBoundCharacter(input.characters, ref);
+    throw error;
   }
   const plannerRole = input.pack.planning?.plannedBy;
   const plannedBy = plannerRole === undefined ? undefined : byRole.get(plannerRole);
@@ -162,126 +146,37 @@ export function registerPackRoster(input: {
 }
 
 interface SessionPackBindInput {
-  readonly packs: PackRegistry;
+  readonly hostCapabilities: readonly string[];
   readonly characters: CharacterRegistry;
   readonly skillRefOf: (name: string) => ExactRef<"skill"> | undefined;
-  /** 给目录启用看的名字并集。**不是回调表**，回调只活在各条会话上。 */
-  readonly providedExecutorNames: Set<string>;
   readonly pack: ScenarioPack;
-  /** 省略和显式 `undefined` 都是「这条会话没给执行器」。 */
-  readonly executors?: Readonly<Record<string, ToolRunner>> | undefined;
-  readonly parameterBranches?: PackParameterBranches | undefined;
 }
 
-/** 调用方随后改原对象碰不到这份。 */
-function freezeSessionExecutors(
-  executors: Readonly<Record<string, ToolRunner>> | undefined,
-): ReadonlyMap<string, ToolRunner> {
-  return new Map(Object.entries(executors ?? {}));
-}
-
-/**
- * 让共享目录收下这一包，再把它绑到这一条会话上。
- *
- * **执行器缺哪样，只是那一样不可用**：这条会话没给的执行器，开跑后调那一样报 `TOOL_UNAVAILABLE`，
- * 整包照常绑上。成功才把新名字留在并集里；失败把刚加上的名字撤掉，已有登记不动。
- */
 export function bindSessionPack(input: SessionPackBindInput): SessionPackBinding {
-  const executors = freezeSessionExecutors(input.executors);
-  const added: string[] = [];
-  for (const name of executors.keys()) {
-    if (!input.providedExecutorNames.has(name)) {
-      input.providedExecutorNames.add(name);
-      added.push(name);
-    }
+  validatePack(input.pack);
+  const missing = input.pack.needs?.hostCapabilities.filter(name => !input.hostCapabilities.includes(name));
+  if (missing?.length) {
+    throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", "Missing Host capabilities: " + missing.join(", "));
   }
-  const revertNames = (): void => {
-    for (const name of added) {
-      input.providedExecutorNames.delete(name);
-    }
-  };
-  const previousCharacters = new Map<string, CharacterInput>();
-  const attemptedIds = new Set<string>();
-  const revertCharacters = (): void => {
-    for (const id of attemptedIds) {
-      const prev = previousCharacters.get(id);
-      if (prev !== undefined) {
-        input.characters.create(prev);
-      } else {
-        try {
-          input.characters.unregister(mintRef("character", id));
-        } catch {
-          // already removed or not yet created
-        }
-      }
-    }
-  };
-  try {
-    input.packs.prepare(input.pack);
-    const installed = input.packs.enable(input.pack.id);
-    if (installed.why !== undefined) {
-      throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", installed.why);
-    }
-    const pack = clonePack(input.pack);
-    // 在覆盖登记角色档案前，先快照同 ID 既有档案定义，确保换绑/建会话失败回滚时恢复原档案。
-    for (const slot of pack.roster ?? []) {
-      const id = characterIdFor(pack, slot.role);
-      attemptedIds.add(id);
-      if (previousCharacters.has(id)) continue;
-      try {
-        previousCharacters.set(id, input.characters.resolve(mintRef("character", id)).input);
-      } catch {
-        // 尚无既有档案。
-      }
-    }
-    /*
-     * 舰队落成档案**在启用之后**：启用失败的话，表上不该留下一串指着
-     * 一个没装上的包的角色。
-     */
-    const roster = registerPackRoster({
-      pack,
-      characters: input.characters,
-      skillRefOf: input.skillRefOf,
-    });
-    return {
-      installed, pack, executors, roster,
-      ...(input.parameterBranches === undefined ? {} : { parameterBranches: input.parameterBranches }),
-      ...(previousCharacters.size === 0 ? {} : { previousCharacters }),
-    };
-  } catch (error) {
-    revertCharacters();
-    revertNames();
-    throw error;
-  }
+  const pack = clonePack(input.pack);
+  return { pack, roster: registerPackRoster({ ...input, pack }) };
 }
 
-/**
- * 释放一条会话的场景包绑定：按其余仍绑着的会话（含在飞新建与在跑冻结 Run）重建共享执行器名并集，
- * 把不再被任何剩余绑定引用的舰队档案从角色表摘掉；失败回滚时按 `restoreCharacters` 还原被覆盖的旧档案定义。
- */
+/** Release only roles no longer referenced by another session or active run. */
 export function releaseSessionPackBinding(input: {
   readonly released: SessionPackBinding | undefined;
   readonly remaining: Iterable<SessionPackBinding>;
-  readonly providedExecutorNames: Set<string>;
   readonly characters?: CharacterRegistry;
-  readonly restoreCharacters?: ReadonlyMap<string, CharacterInput>;
 }): void {
   if (input.released === undefined) return;
-  const stillProvided = new Set<string>();
   const stillReferencedCharacters = new Set<string>();
   for (const binding of input.remaining) {
-    for (const name of binding.executors.keys()) stillProvided.add(name);
     for (const ref of binding.roster.byRole.values()) stillReferencedCharacters.add(ref.id);
   }
-  input.providedExecutorNames.clear();
-  for (const name of stillProvided) input.providedExecutorNames.add(name);
   if (input.characters !== undefined) {
     for (const ref of input.released.roster.byRole.values()) {
-      const previous = input.restoreCharacters?.get(ref.id);
-      if (previous !== undefined) {
-        input.characters.create(previous);
-      } else if (!stillReferencedCharacters.has(ref.id)) {
-        input.characters.unregister(ref);
+      if (!stillReferencedCharacters.has(ref.id)) {
+        releaseBoundCharacter(input.characters, ref);
       }
     }
   }
@@ -295,9 +190,7 @@ export function freezeSessionPackBinding(
     return undefined;
   }
   return {
-    installed: binding.installed,
     pack: binding.pack,
-    executors: new Map(binding.executors),
     // 舰队也冻一份：开跑之后换绑碰不到这一次点名的那几位。
     roster: {
       byRole: new Map(binding.roster.byRole),
@@ -305,6 +198,5 @@ export function freezeSessionPackBinding(
       planFirst: binding.roster.planFirst,
       missingSkills: new Map(binding.roster.missingSkills),
     },
-    ...(binding.parameterBranches === undefined ? {} : { parameterBranches: binding.parameterBranches }),
   };
 }

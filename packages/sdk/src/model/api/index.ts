@@ -62,6 +62,8 @@ export type {
   PromptCacheMode,
   PromptCacheState,
   TokenCount,
+  ModelPrice,
+  PriceEstimator,
   UsageBudget,
   UsageLedger,
   UsageReceipt,
@@ -128,6 +130,9 @@ export type {
   TranscribeInput,
   TranscriptDefaults,
   TranscriptReceipt,
+  TypeSafeAdapter,
+  TypeSafeRequest,
+  TypeSafeOutcome,
   TypeSafeInput,
   TypeSafeSurface,
 } from "../core/index.js";

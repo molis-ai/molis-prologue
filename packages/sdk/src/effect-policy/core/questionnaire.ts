@@ -77,6 +77,10 @@ export interface PendingQuestion {
   readonly default?: string | number | readonly number[];
   /** 文本题：可以换行吗。 */
   readonly multiline?: boolean;
+  /** 选择题的其他答案长度，来自开题时的规则。 */
+  readonly maxOtherChars?: number;
+  /** 引用编号和名称各自的长度，来自开题时的规则。 */
+  readonly maxReferenceChars?: number;
   /** 文本题：最多几个字。 */
   readonly maxLength?: number;
   /** 数字题是数；日期与日期时间题是 ISO 8601 字符串。 */
@@ -95,43 +99,28 @@ export interface PendingQuestion {
   readonly maxCount?: number;
 }
 
-/**
- * 一组题的上界的**缺省值**。
- *
- * 有界是这一册的要求（挡「模型一次甩出五百道题」），但界划在哪儿随场景变：App 用
- * `config.tool.questionnaire` 逐项改（见 `resolveQuestionnaireLimits`），不配就是这一份。
- */
+/** The Runtime supplies business limits. Without one, shape and permissions still apply. */
 export const QUESTIONNAIRE_LIMITS = Object.freeze({
-  maxQuestions: 10,
-  maxOptionsPerQuestion: 20,
-  maxOtherChars: 500,
-  maxTextChars: Number.POSITIVE_INFINITY,
-  maxHelpChars: 500,
-  maxOptionDescriptionChars: 300,
-  maxRefKinds: 10,
-  maxRefKindChars: 64,
-  maxReferences: 20,
-  maxUnitChars: 24,
-  /** App 在 `config.tool.askUserReferenceKinds` 里最多列几类对象，每类的中文名（或别的显示名）最长几个字。 */
-  maxAppRefKinds: 100,
-  maxRefKindTitleChars: 64,
-  maxReferenceChars: 200,
+  maxQuestions: Infinity,
+  maxOptionsPerQuestion: Infinity,
+  maxOtherChars: Infinity,
+  maxTextChars: Infinity,
+  maxHelpChars: Infinity,
+  maxOptionDescriptionChars: Infinity,
+  maxRefKinds: Infinity,
+  maxRefKindChars: Infinity,
+  maxReferences: Infinity,
+  maxUnitChars: Infinity,
+  maxAppRefKinds: Infinity,
+  maxRefKindTitleChars: Infinity,
+  maxReferenceChars: Infinity,
 });
 
 /** 一组题的上界。形状就是 `QUESTIONNAIRE_LIMITS`。 */
 export type QuestionnaireLimits = { readonly [K in keyof typeof QUESTIONNAIRE_LIMITS]: number };
 
-/**
- * 逐项上界的物理顶（`L5`）：一份问卷是一屏给人填的东西，上界配到这么大已经不是在挡什么，
- * 再大只会让一次误配把一份巨大的表单塞进存储和界面。超了夹到这里。
- */
-const QUESTIONNAIRE_LIMIT_CEILING = 1_000_000;
-
-/**
- * App 配的上界叠在下层上：每一项给了数就取整、夹到 `1..QUESTIONNAIRE_LIMIT_CEILING`；没给用下层的，
- * 不是数（含 `NaN`）也用下层的。文本答案上限接受其缺省值 `Infinity`，表示不限长。
- * `clamped` 列出被夹过或没收下的那几项，给装配根记开发期诊断。
- */
+/** App-owned budgets. Invalid input retains the lower layer or is
+ * rounded to a positive whole number with a configuration diagnostic. */
 export function resolveQuestionnaireLimits(
   layer: Partial<QuestionnaireLimits> | undefined,
   below: QuestionnaireLimits = QUESTIONNAIRE_LIMITS,
@@ -146,20 +135,12 @@ export function resolveQuestionnaireLimits(
       clamped.push(key);
       continue;
     }
-    const fitted = value === QUESTIONNAIRE_LIMITS[key] ? value : Math.min(QUESTIONNAIRE_LIMIT_CEILING, Math.max(1, Math.floor(value)));
+    const fitted = Math.max(1, Math.floor(value));
     if (fitted !== value) clamped.push(key);
     next[key] = fitted;
   }
   return { limits: Object.freeze(next) as QuestionnaireLimits, clamped: Object.freeze(clamped) };
 }
-
-/**
- * 读回已落盘的题时用的界：**不再按数量与长度拒**。题是按当时生效的上界核过才落盘的；之后 App 调小了上界，
- * 已经开着的那几问也得读得回来、答得完。形状（题号、题型、约束自洽）照核。
- */
-export const UNBOUNDED_QUESTIONNAIRE_LIMITS: QuestionnaireLimits = Object.freeze(
-  Object.fromEntries(Object.keys(QUESTIONNAIRE_LIMITS).map((key) => [key, Number.POSITIVE_INFINITY])),
-) as QuestionnaireLimits;
 
 /** 一组题的答复。**每题恰好答一次**，不接受漏答或重复。 */
 export interface QuestionnaireAnswer {
@@ -180,6 +161,8 @@ export interface QuestionnaireAnswer {
 export interface QuestionnairePick {
   readonly question: number;
   readonly labels: readonly string[];
+  /** Frozen option numbers in label order when labels alone are ambiguous. */
+  readonly indexes?: readonly number[];
   readonly other: string | undefined;
   readonly id?: string;
   /** 非选择题才有。 */
@@ -222,13 +205,13 @@ type Flaw = Readonly<{ reason: QuestionnaireProblemReason; message: string }>;
 
 /**
  * What a question's id must look like: one token of letters, digits, `_` or `-` (so `deadline`, `repeat_count`,
- * `dueDate` and `yaml-lib` all fit), at most 64 characters. The ask-user tool states this same pattern to the model,
+ * `dueDate` and `yaml-lib` all fit). The ask-user tool states this same pattern to the model,
  * so the two cannot drift.
  */
-export const QUESTION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+export const QUESTION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 /** 时区偏移可省：浏览器 `datetime-local` 交上来的就是不带偏移的本地时刻。 */
-const DATETIME_PATTERN = /^((\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?)(Z|[+-]\d{2}:\d{2})?$/;
+const DATETIME_PATTERN = /^((\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2})?)(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})?$/;
 
 /** 不写 `type` 就是选择题。 */
 function questionType(question: PendingQuestion): PendingQuestionType {
@@ -245,7 +228,8 @@ function isRealDate(text: string): boolean {
     return false;
   }
   const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  const date = new Date(Date.UTC(year, month - 1, day));
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
@@ -256,6 +240,7 @@ function isRealDate(text: string): boolean {
 interface Moment {
   readonly wall: number | string;
   readonly at?: number;
+  readonly nanos: number;
 }
 
 function momentOf(type: "date" | "datetime", text: unknown): Moment | undefined {
@@ -263,32 +248,33 @@ function momentOf(type: "date" | "datetime", text: unknown): Moment | undefined 
     return undefined;
   }
   if (type === "date") {
-    return isRealDate(text) ? { wall: text } : undefined;
+    return isRealDate(text) ? { wall: text, nanos: 0 } : undefined;
   }
   const match = DATETIME_PATTERN.exec(text);
   if (match === null || !isRealDate(match[2] ?? "")) {
     return undefined;
   }
-  const wall = Date.parse(`${match[1] ?? ""}Z`);
-  if (!Number.isFinite(wall)) {
-    return undefined;
-  }
-  if (match[3] === undefined) {
-    return { wall };
-  }
-  const at = Date.parse(text);
-  return Number.isFinite(at) ? { wall, at } : undefined;
+  // Only parse through whole seconds. Date.parse rounds/truncates finer fractions differently across hosts.
+  const shown = match[1]!;
+  const fraction = match[3];
+  const nanos = Number((fraction ?? "").padEnd(9, "0"));
+  if (fraction && (!/:\d\d:\d\d$/.test(shown) || (shown.endsWith("T24:00:00") && nanos !== 0))) return undefined;
+  const wall = Date.parse(`${shown}Z`);
+  if (!Number.isFinite(wall)) return undefined;
+  if (match[4] === undefined) return { wall, nanos };
+  const at = Date.parse(shown + match[4]);
+  return Number.isFinite(at) ? { wall, at, nanos } : undefined;
 }
 
 /**
  * 两个日期 / 日期时间谁先。两边都带偏移才按真实时刻比；有一边不带（本地时刻）就按写出来的墙钟比、不管偏移——
  * 不带偏移的那一边说不出是哪个时区，按墙钟比才不会因为一边是东八区就把 17:00 判成越界。
  */
-function momentOrder(a: Moment, b: Moment): number {
-  if (a.at !== undefined && b.at !== undefined) {
-    return a.at - b.at;
+function momentOrder(a: Moment, b: Moment, wallOnly = false): number {
+  if (!wallOnly && a.at !== undefined && b.at !== undefined) {
+    return a.at - b.at || a.nanos - b.nanos;
   }
-  return a.wall < b.wall ? -1 : a.wall > b.wall ? 1 : 0;
+  return a.wall < b.wall ? -1 : a.wall > b.wall ? 1 : a.nanos - b.nanos;
 }
 
 function textLimit(question: PendingQuestion, limits: QuestionnaireLimits): number {
@@ -359,15 +345,16 @@ function referenceFlaw(question: PendingQuestion, value: QuestionnaireValue | un
   if (value.length > most) {
     return { reason: "too-many", message: `Question ${question.index} takes at most ${most} reference(s).` };
   }
+  const allowed = new Set(question.refKinds);
   const seen = new Set<string>();
   for (const one of value as readonly unknown[]) {
     const row = typeof one === "object" && one !== null ? (one as Record<string, unknown>) : undefined;
-    const fields = [row?.kind, row?.id, row?.label];
-    if (fields.some((field) => typeof field !== "string" || field.length < 1 || field.length > limits.maxReferenceChars)) {
+    const kind = row?.kind;
+    if (typeof kind !== "string" || !kind.length || kind.length > limits.maxRefKindChars ||
+        [row?.id, row?.label].some(field => typeof field !== "string" || !field.length || field.length > (question.maxReferenceChars ?? limits.maxReferenceChars))) {
       return { reason: "wrong-shape", message: `Each reference for question ${question.index} needs a kind, an id and a label.` };
     }
-    const kind = row?.kind as string;
-    if (!(question.refKinds ?? []).includes(kind)) {
+    if (!allowed.has(kind)) {
       return { reason: "kind-not-allowed", message: `Question ${question.index} does not take a "${kind}".` };
     }
     const key = `${kind}\u0000${row?.id as string}`;
@@ -390,13 +377,14 @@ function choiceFlaw(question: PendingQuestion, answer: Answer, limits: Questionn
   if (question.multiple !== true && answer.indexes.length > 1) {
     return { reason: "single-select", message: `Question ${question.index} is single-select; it got ${answer.indexes.length} choices.` };
   }
+  const options = new Set(question.options.map(option => option.index));
   const seen = new Set<number>();
   for (const index of answer.indexes) {
     if (seen.has(index)) {
       return { reason: "duplicate", message: `Question ${question.index} picked option ${index} twice.` };
     }
     seen.add(index);
-    if (!question.options.some((each) => each.index === index)) {
+    if (!options.has(index)) {
       return { reason: "unknown-option", message: `Option ${index} is not one of question ${question.index}'s frozen options.` };
     }
   }
@@ -404,11 +392,15 @@ function choiceFlaw(question: PendingQuestion, answer: Answer, limits: Questionn
     if (question.allowOther === false) {
       return { reason: "other-not-allowed", message: `Question ${question.index} does not accept an "other" answer.` };
     }
-    if (answer.other.length > limits.maxOtherChars) {
-      return { reason: "too-long", message: `An "other" answer may not exceed ${limits.maxOtherChars} characters.` };
+    if (typeof answer.other !== "string") {
+      return { reason: "wrong-shape", message: `Question ${question.index} takes text for an "other" answer.` };
+    }
+    const maxOtherChars = question.maxOtherChars ?? limits.maxOtherChars;
+    if (answer.other.length > maxOtherChars) {
+      return { reason: "too-long", message: `An "other" answer may not exceed ${maxOtherChars} characters.` };
     }
   }
-  if (answer.indexes.length < 1 && answer.other === undefined && question.required !== false) {
+  if (question.required !== false && answer.indexes.length < 1 && !answer.other?.trim()) {
     return { reason: "required", message: `Question ${question.index} was left blank.` };
   }
   return undefined;
@@ -450,9 +442,10 @@ export function validateQuestionnaireAnswer(
       message: flaw.message,
     }));
   };
+  const byIndex = new Map(questions.map(question => [question.index, question]));
   const answered = new Set<number>();
   for (const answer of answers) {
-    const question = questions.find((each) => each.index === answer.question);
+    const question = byIndex.get(answer.question);
     if (question === undefined) {
       raise(undefined, answer.question, { reason: "unknown-question", message: `Question ${answer.question} is not one of the frozen questions.` });
       continue;
@@ -496,24 +489,23 @@ export function pickAnswers(
     throw createPrologueError("PENDING_KIND_MISMATCH", first.message);
   }
   // 按题序给：选填题没答的那几道，在各自的位置上补成空选 / `null`。
-  const inOrder = questions.map((question): Answer =>
-    answers.find((answer) => answer.question === question.index)
-      ?? (questionType(question) === "choice"
-        ? { question: question.index, indexes: [] }
-        : { question: question.index, value: null }));
+  const submitted = new Map(answers.map(answer => [answer.question, answer]));
   return Object.freeze(
-    inOrder.map((answer) => {
-      const question = questions.find((each) => each.index === answer.question) as PendingQuestion;
+    questions.map(question => {
+      const answer = submitted.get(question.index);
       const id = question.id === undefined ? {} : { id: question.id };
       if (questionType(question) === "choice") {
-        const labels = (answer.indexes ?? []).map(
-          (index) => (question.options.find((each) => each.index === index) as PendingOption).label,
-        );
-        return Object.freeze({ question: answer.question, labels: Object.freeze(labels), other: answer.other, ...id });
+        const options = new Map(question.options.map(option => [option.index, option.label]));
+        const indexes = answer?.indexes ?? [];
+        const labels = indexes.map(index => options.get(index)!);
+        const selected = new Set(labels);
+        const ambiguous = question.options.filter(option => selected.has(option.label)).length > selected.size;
+        return Object.freeze({ question: question.index, labels: Object.freeze(labels), other: answer?.other, ...id,
+          ...(ambiguous && { indexes: Object.freeze([...indexes]) }) });
       }
-      const value = answer.value as QuestionnaireValue;
+      const value = answer?.value ?? null;
       return Object.freeze({
-        question: answer.question,
+        question: question.index,
         labels: Object.freeze([] as string[]),
         other: undefined,
         ...id,
@@ -524,9 +516,40 @@ export function pickAnswers(
   );
 }
 
+/** Compare the stored projection with its frozen questions. The new Runtime's limits do not change an old answer. */
+export function matchesFrozenQuestions(questions: readonly PendingQuestion[], picks: readonly QuestionnairePick[]): boolean {
+  if (!questions.length || picks.length !== questions.length) return false;
+  return questions.every((question, i) => {
+    const pick = picks[i]!;
+    if (pick.question !== question.index || pick.id !== question.id) return false;
+    const type = questionType(question);
+    if (type === "choice") {
+      if (pick.value !== undefined || pick.type !== undefined) return false;
+      // A repeated label is not an identity. Never infer a selection from its position in a duplicate group.
+      if (pick.indexes && pick.labels.length !== pick.indexes.length) return false;
+      const byIndex = new Map(question.options.map(option => [option.index, option.label]));
+      const byLabel = new Map<string, number | undefined>();
+      for (const option of question.options) byLabel.set(option.label, byLabel.has(option.label) ? undefined : option.index);
+      const indexes: number[] = [];
+      for (const [i, label] of pick.labels.entries()) {
+        const index = pick.indexes ? pick.indexes[i] : byLabel.get(label);
+        if (index === undefined || byIndex.get(index) !== label) return false;
+        indexes.push(index);
+      }
+      return !choiceFlaw(question, { question: pick.question, indexes,
+        ...(pick.other === undefined ? {} : { other: pick.other }) }, QUESTIONNAIRE_LIMITS);
+    }
+    // Input shortcuts for blank fields are persisted only as null by pickAnswers.
+    return pick.type === type && pick.indexes === undefined && pick.labels.length === 0 && pick.other === undefined && pick.value !== undefined &&
+      (pick.value === null || !isBlank(question, pick.value)) &&
+      !typedFlaw(question, { question: pick.question, value: pick.value }, QUESTIONNAIRE_LIMITS);
+  });
+}
+
 function freezeValue(value: QuestionnaireValue): QuestionnaireValue {
   if (!Array.isArray(value)) {
-    return typeof value === "string" ? value.trim() : value;
+    // isBlank has already handled empty text. Preserve the exact input for delivery and replay.
+    return value;
   }
   return Object.freeze(
     (value as readonly PendingReference[]).map((one) => Object.freeze({ kind: one.kind, id: one.id, label: one.label })),
@@ -545,6 +568,10 @@ export function freezeQuestions(
   return Object.freeze(
     (questions ?? []).map((one) => {
       const type = questionType(one);
+      const effective = (field: "maxLength" | "maxCount" | "maxOtherChars" | "maxReferenceChars", budget: number) => {
+        const value = one[field] ?? budget;
+        return fieldApplies(field, type) && Number.isFinite(value) ? { [field]: value } : {};
+      };
       const own = <K extends OwnField>(field: K): Partial<Pick<PendingQuestion, K>> =>
         one[field] === undefined || !fieldApplies(field, type) ? {} : ({ [field]: one[field] } as Partial<Pick<PendingQuestion, K>>);
       return Object.freeze({
@@ -570,13 +597,15 @@ export function freezeQuestions(
           ? {}
           : { default: Array.isArray(one.default) ? Object.freeze([...one.default]) : one.default }),
         ...own("multiline"),
-        ...own("maxLength"),
+        ...effective("maxLength", limits.maxTextChars),
+        ...(one.allowOther !== false && effective("maxOtherChars", limits.maxOtherChars)),
+        ...effective("maxReferenceChars", limits.maxReferenceChars),
         ...own("min"),
         ...own("max"),
         ...own("integer"),
         ...own("unit"),
         ...(one.refKinds === undefined || !fieldApplies("refKinds", type) ? {} : { refKinds: Object.freeze([...one.refKinds]) }),
-        ...own("maxCount"),
+        ...(one.multiple === true && effective("maxCount", limits.maxReferences)),
       });
     }),
   );
@@ -592,6 +621,8 @@ const OWN_FIELDS = Object.freeze({
   multiple: ["choice", "reference"],
   multiline: ["text"],
   maxLength: ["text"],
+  maxOtherChars: ["choice"],
+  maxReferenceChars: ["reference"],
   integer: ["number"],
   unit: ["number"],
   min: ["number", "date", "datetime"],
@@ -606,6 +637,13 @@ function fieldApplies(field: OwnField, type: PendingQuestionType): boolean {
   return (OWN_FIELDS[field] as readonly PendingQuestionType[]).includes(type);
 }
 
+/** Only type-specific constraints are filtered here. The caller reads known fields and validates their values. */
+export function questionFields(raw: Record<string, unknown>, type: PendingQuestionType): Record<string, unknown> {
+  const row = { ...raw };
+  for (const key of Object.keys(OWN_FIELDS) as OwnField[]) if (!fieldApplies(key, type)) delete row[key];
+  return row;
+}
+
 function assertOptions(question: PendingQuestion, type: PendingQuestionType, limits: QuestionnaireLimits): void {
   // 别的题型带来的选项冻结时丢掉，和别的跨题型字段一样。
   if (type !== "choice") {
@@ -617,14 +655,31 @@ function assertOptions(question: PendingQuestion, type: PendingQuestionType, lim
   if (question.options.length > limits.maxOptionsPerQuestion) {
     malformed(`Question ${question.index} may offer at most ${limits.maxOptionsPerQuestion} options.`);
   }
+  const indexes = new Set<number>();
   for (const option of question.options) {
+    if (!Number.isInteger(option.index) || option.index < 0 || indexes.has(option.index)) {
+      malformed(`Question ${question.index} needs unique non-negative integer option indexes.`);
+    }
+    indexes.add(option.index);
     if ((option.description?.length ?? 0) > limits.maxOptionDescriptionChars) {
       malformed(`An option description may not exceed ${limits.maxOptionDescriptionChars} characters.`);
     }
   }
 }
 
+function positiveRange(max: number): string {
+  return Number.isFinite(max) ? `1 to ${max}` : "one or more";
+}
+
 function assertConstraints(question: PendingQuestion, type: PendingQuestionType, limits: QuestionnaireLimits): void {
+  if (type === "choice" && question.maxOtherChars !== undefined &&
+    (question.allowOther === false || !Number.isInteger(question.maxOtherChars) || question.maxOtherChars < 1 || question.maxOtherChars > limits.maxOtherChars)) {
+    malformed(`Question ${question.index} needs an enabled other option and a valid maxOtherChars.`);
+  }
+  if (type === "reference" && question.maxReferenceChars !== undefined &&
+    (!Number.isInteger(question.maxReferenceChars) || question.maxReferenceChars < 1 || question.maxReferenceChars > limits.maxReferenceChars)) {
+    malformed(`Question ${question.index} needs a valid maxReferenceChars.`);
+  }
   if (type === "text" && question.maxLength !== undefined
     && (!Number.isInteger(question.maxLength) || question.maxLength < 1 || question.maxLength > limits.maxTextChars)) {
     const range = Number.isFinite(limits.maxTextChars) ? ` from 1 to ${limits.maxTextChars}` : " of at least 1";
@@ -639,7 +694,7 @@ function assertConstraints(question: PendingQuestion, type: PendingQuestionType,
   }
   if (type === "number" && question.unit !== undefined && (typeof question.unit !== "string"
     || question.unit.trim().length < 1 || question.unit.length > limits.maxUnitChars || /[\r\n]/.test(question.unit))) {
-    malformed(`Question ${question.index}'s unit must be one line of 1 to ${limits.maxUnitChars} characters.`);
+    malformed(`Question ${question.index}'s unit must be one line of ${positiveRange(limits.maxUnitChars)} characters.`);
   }
   if (type === "date" || type === "datetime") {
     for (const bound of [question.min, question.max]) {
@@ -648,14 +703,17 @@ function assertConstraints(question: PendingQuestion, type: PendingQuestionType,
       }
     }
   }
-  if (type === "number" && typeof question.min === "number" && typeof question.max === "number" && question.min > question.max) {
-    malformed(`Question ${question.index}'s min is above its max.`);
+  if (type === "number" && typeof question.min === "number" && typeof question.max === "number") {
+    if (question.min > question.max) malformed(`Question ${question.index}'s min is above its max.`);
+    if (question.integer && Math.ceil(question.min) > Math.floor(question.max)) {
+      malformed(`Question ${question.index}'s range must include an integer.`);
+    }
   }
   if (type === "date" || type === "datetime") {
     const min = momentOf(type, question.min);
     const max = momentOf(type, question.max);
     // 两个界的偏移不一样时，按真实时刻没颠倒、按墙钟却颠倒了：不带偏移的答案按墙钟比，哪个都交不上，也算颠倒。
-    if (min !== undefined && max !== undefined && (momentOrder(min, max) > 0 || min.wall > max.wall)) {
+    if (min !== undefined && max !== undefined && (momentOrder(min, max) > 0 || momentOrder(min, max, true) > 0)) {
       malformed(`Question ${question.index}'s min is above its max.`);
     }
   }
@@ -663,11 +721,11 @@ function assertConstraints(question: PendingQuestion, type: PendingQuestionType,
     const kinds = question.refKinds ?? [];
     if (kinds.length < 1 || kinds.length > limits.maxRefKinds || new Set(kinds).size !== kinds.length
       || kinds.some((kind) => typeof kind !== "string" || kind.length < 1 || kind.length > limits.maxRefKindChars)) {
-      malformed(`Question ${question.index} must name 1 to ${limits.maxRefKinds} distinct kinds of object.`);
+      malformed(`Question ${question.index} must name ${positiveRange(limits.maxRefKinds)} distinct kinds of object.`);
     }
     if (question.maxCount !== undefined && (question.multiple !== true || !Number.isInteger(question.maxCount)
       || question.maxCount < 1 || question.maxCount > limits.maxReferences)) {
-      malformed(`Question ${question.index}'s maxCount needs multiple and must be from 1 to ${limits.maxReferences}.`);
+      malformed(`Question ${question.index}'s maxCount needs multiple and must be from ${positiveRange(limits.maxReferences)}.`);
     }
   }
 }
@@ -699,6 +757,7 @@ export function assertQuestionsAreBounded(
   const seen = new Set<number>();
   const ids = new Set<string>();
   for (const one of questions) {
+    if (!Number.isInteger(one.index) || one.index < 0) malformed("A question index must be a non-negative integer.");
     if (seen.has(one.index)) {
       malformed(`Question ${one.index} appears twice.`);
     }
@@ -708,7 +767,7 @@ export function assertQuestionsAreBounded(
     }
     const type = questionType(one);
     if (one.id !== undefined) {
-      if (!QUESTION_ID_PATTERN.test(one.id) || ids.has(one.id)) {
+      if (typeof one.id !== "string" || !QUESTION_ID_PATTERN.test(one.id) || ids.has(one.id)) {
         malformed(`Question ${one.index}'s id must be unique and match ${QUESTION_ID_PATTERN.source} (like "deadline", "dueDate" or "repeat-count").`);
       }
       ids.add(one.id);
@@ -735,8 +794,9 @@ export function freezeReferenceKinds(
     || !value.every((one) => one !== null && typeof one === "object" && line(one.kind, limits.maxRefKindChars) && line(one.title, limits.maxRefKindTitleChars))
     || new Set(value.map((one) => one.kind)).size !== value.length) {
     throw fail(
-      `must list 1 to ${limits.maxAppRefKinds} distinct kinds, each { kind, title } of one line ` +
-        `(kind at most ${limits.maxRefKindChars} characters, title at most ${limits.maxRefKindTitleChars}).`,
+      `must list ${positiveRange(limits.maxAppRefKinds)} distinct kinds, each { kind, title } nonempty and on one line.` +
+      (Number.isFinite(limits.maxRefKindChars) ? ` Kind limit: ${limits.maxRefKindChars}.` : "") +
+      (Number.isFinite(limits.maxRefKindTitleChars) ? ` Title limit: ${limits.maxRefKindTitleChars}.` : ""),
     );
   }
   return Object.freeze(value.map((one) => Object.freeze({ kind: one.kind, title: one.title })));

@@ -51,6 +51,7 @@ export type InstallState =
   | "installed"
   | "enabled"
   | "disabled"
+  | "withdrawal-pending"
   /** 卸了。**贡献必须已经消失。** */
   | "uninstalled";
 
@@ -156,6 +157,10 @@ export interface PluginInstaller {
 }
 
 export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
+  const registrars = [...deps.registrars];
+  const checkCancellation = (cancelled?: () => boolean) => {
+    if (cancelled?.()) throw createPrologueError("CANCELLED", "Plugin installation was cancelled.");
+  };
   interface Held {
     readonly source: PluginSource;
     readonly validated: ValidatedManifest;
@@ -185,7 +190,7 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
     id,
     source: one.source,
     state: one.state,
-    bound: one.bound,
+    bound: one.bound && structuredClone(one.bound),
   });
 
   const mustHave = (id: string): Held => {
@@ -197,44 +202,45 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
   };
 
   /** 把这一包的运行时注册从**每一域**撤下。回滚、停用、卸载都走它；不碰授权。 */
-  const withdrawEverywhere = async (id: string): Promise<void> => {
-    for (const registrar of deps.registrars) {
-      /*
-       * **一域撤不掉不许挡住别的域。**
-       *
-       * 撤到一半停下来，剩下那几域就永远留着这一包的贡献——而状态表
-       * 上写的是「已停用」。宁可每一域都试一次。
-       */
-      await registrar.withdraw(id).catch(() => undefined);
+  const cleanupError = (id: string) => createPrologueError(
+    "PLUGIN_INSTALL_FAILED", `Some registrations for "${id}" could not be removed. Retry disable or uninstall.`,
+  );
+
+  const withdrawEverywhere = async (id: string, entry: Held): Promise<void> => {
+    entry.bound = undefined;
+    const prior = entry.state;
+    entry.state = "withdrawal-pending";
+    let failed = false;
+    for (const registrar of registrars) {
+      try {
+        await registrar.withdraw(id);
+      } catch {
+        failed = true;
+      }
     }
+    if (failed) throw cleanupError(id);
+    entry.state = prior === "installed" ? "installed" : "disabled";
   };
 
-  const enableUnlocked = async ({ id, executors }: { readonly id: string; readonly executors: readonly string[] }): Promise<InstalledPlugin> => {
+  const enableUnlocked = async (
+    { id, executors }: { readonly id: string; readonly executors: readonly string[] },
+    cancelled?: () => boolean,
+  ): Promise<InstalledPlugin> => {
     const entry = mustHave(id);
+    if (entry.state === "withdrawal-pending") throw cleanupError(id);
     if (entry.state === "enabled") {
       return view(id, entry);
     }
     const bound = bindManifest(entry.validated, executors);
     try {
-      for (const registrar of deps.registrars) {
-        await registrar.admit(bound);
+      for (const registrar of registrars) {
+        checkCancellation(cancelled);
+        await registrar.admit(structuredClone(bound));
       }
+      checkCancellation(cancelled);
     } catch (error) {
-      /*
-       * **整包回滚。**
-       *
-       * 只撤已经收下的那几域是不够的——一个 `admit` 可能在抛出之前
-       * 已经写了一半，所以每一域都撤一遍。撤不掉的那一域不挡住别的。
-       */
-      await withdrawEverywhere(id);
-      /*
-       * **状态不动。**
-       *
-       * 之前写的是「退回 `installed`」——那在原本就是 `installed` 的
-       * 路径上什么也没改，却会把一个 `disabled` 的包在**启用失败之后**
-       * 悄悄提成 `installed`。没成功就是没成功，它该留在原来那一档。
-       * `bound` 也不用清：它只在成功之后才被写上。
-       */
+      await withdrawEverywhere(id, entry);
+      checkCancellation(cancelled);
       throw createPrologueError(
         "PLUGIN_INSTALL_FAILED",
         `Enabling "${id}" failed and every domain was rolled back: ${
@@ -250,16 +256,14 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
 
   const disableUnlocked = async (id: string): Promise<InstalledPlugin> => {
     const entry = mustHave(id);
-    await withdrawEverywhere(id);
+    await withdrawEverywhere(id, entry);
     entry.state = "disabled";
-    // **贡献从这一刻起不算在。**
-    entry.bound = undefined;
     return view(id, entry);
   };
 
   const uninstallUnlocked = async (id: string): Promise<InstalledPlugin> => {
     const entry = mustHave(id);
-    await withdrawEverywhere(id);
+    await withdrawEverywhere(id, entry);
     entry.state = "uninstalled";
     entry.bound = undefined;
     const gone = view(id, entry);
@@ -272,6 +276,7 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
    */
   const installer: PluginInstaller = {
     async install(request): Promise<InstalledPlugin> {
+      request = { ...request, source: Object.freeze({ ...request.source, from: Object.freeze({ ...request.source.from }) }) };
       try {
         // 判在取包之前：会注入参数或跑命令的 git 来源一个字节都不取（见 `assertPackageSource`）。
         assertPackageSource(request.source.from);
@@ -298,25 +303,17 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
       if (request.cancelled?.() === true) {
         throw createPrologueError("CANCELLED", "That install was cancelled; nothing was registered.");
       }
-
-      const validated = validateManifest(fetched.manifest);
+      const validated = validateManifest(structuredClone(fetched.manifest));
       const id = validated.manifest.id;
       return serially(id, async () => {
         if (request.cancelled?.() === true) {
           throw createPrologueError("CANCELLED", "That install was cancelled; nothing was registered.");
         }
         const previous = held.get(id);
-        /*
-         * **同一个 `id` 重装：平滑接上。** 原来启用着的，先把旧贡献从各域撤下，
-         * 换上新清单后按上次那几个执行器重新挂上。长期授权不归这里管，也就不动。
-         */
+        if (previous?.state === "withdrawal-pending") throw cleanupError(id);
         const wasEnabled = previous?.state === "enabled";
         if (wasEnabled) await disableUnlocked(id);
-        /*
-         * 装完是 `installed`，**贡献一个都还没进各域**。
-         *
-         * 分册那句「安装过程不执行包内代码」的另一半就是它：装 ≠ 启用。
-         */
+        checkCancellation(request.cancelled);
         const entry: Held = {
           source: request.source,
           validated,
@@ -327,12 +324,18 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
         held.set(id, entry);
         if (!wasEnabled || previous === undefined) return view(id, entry);
         try {
-          return await enableUnlocked({ id, executors: entry.executors });
+          return await enableUnlocked({ id, executors: entry.executors }, request.cancelled);
         } catch (error) {
-          // 新清单启用不起来：放回原来那一包，按原来那几个执行器重新挂上，再报这一次失败。
+          if (entry.state === "withdrawal-pending") {
+            previous.state = "withdrawal-pending";
+            held.set(id, previous);
+            throw error;
+          }
           held.set(id, previous);
+          checkCancellation(request.cancelled);
           const restored = await enableUnlocked({ id, executors: previous.executors }).then(() => true, () => false);
           if (restored) throw error;
+          if (mustHave(id).state === "withdrawal-pending") throw cleanupError(id);
           // 原来那一版也挂不回去：照实说它现在是停用着的，别让 App 以为旧版本还在跑。
           throw createPrologueError(
             "PLUGIN_INSTALL_FAILED",
@@ -345,7 +348,8 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
     },
 
     enable(input): Promise<InstalledPlugin> {
-      return serially(input.id, () => enableUnlocked(input));
+      const snapshot = { id: input.id, executors: [...input.executors] };
+      return serially(snapshot.id, () => enableUnlocked(snapshot));
     },
 
     disable(id): Promise<InstalledPlugin> {
@@ -367,7 +371,7 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
 
     async rehydrate({ enabled }): Promise<readonly InstalledPlugin[]> {
       const out: InstalledPlugin[] = [];
-      for (const one of enabled) {
+      for (const one of enabled.map(({ id, executors }) => ({ id, executors: [...executors] }))) {
         const restored = await serially(one.id, async () => {
           const entry = held.get(one.id);
           if (entry === undefined) {
@@ -378,9 +382,9 @@ export function createPluginInstaller(deps: InstallDeps): PluginInstaller {
              */
             return undefined;
           }
-          entry.state = "installed";
-          entry.bound = undefined;
+          if (entry.state === "withdrawal-pending") return undefined;
           try {
+            if (entry.state === "enabled") await disableUnlocked(one.id);
             return await enableUnlocked(one);
           } catch {
             // Isolate single-plugin failure so remaining plugins still rehydrate cleanly.

@@ -5,7 +5,8 @@
  * 送一笔进链并在该等人时停在那儿，以及取消状态。各簇（`mutate-patch.ts`、`mutate-command.ts`、`checkpoint.ts`）只读它。
  */
 
-import type { ClockReading, ExactRef } from "../../kernel/core/index.js";
+import { createPathQueue } from "./patch.js";
+import { operationDigest, createPrologueError, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
 import {
   freezeOrigin,
   type Effect,
@@ -15,6 +16,8 @@ import {
   type EffectProposal,
 } from "../../effect-policy/core/index.js";
 import type { WorkspaceMutatorInput } from "./mutate-contract.js";
+
+type MutationBinding = "patch" | "command" | "applied";
 
 /**
  * 补丁、命令、交互进程、检查点**共用**的那几样。
@@ -29,9 +32,59 @@ export interface MutatorContext {
   /** 写盘那一刻这是哪一次 Run。不给就是不属于任何一次。 */
   readonly runIdNow: () => string | undefined;
   readonly boundOrigin: (gate?: EffectGate) => EffectOrigin | undefined;
-  readonly gated: (proposal: EffectProposal, now: ClockReading, gate: EffectGate | undefined) => Promise<Effect>;
+  readonly gated: (proposal: EffectProposal, now: ClockReading, gate: EffectGate | undefined,
+    review?: () => Promise<ExactRef<"resource">>, assertCurrent?: () => void) => Promise<Effect>;
+  readonly prepared: <T extends object>(plan: T, run: string | undefined, kind: MutationBinding) => T;
+  readonly assertPrepared: (plan: object, kind: MutationBinding) => void;
   readonly gates: GateRunner;
-  readonly cancellation: { aborted: boolean; readonly controller: AbortController };
+  readonly withPaths: ReturnType<typeof createPathLeases>;
+  readonly cancellation: AbortController;
+}
+
+// Take the in-memory queues before the Host leases. All writers share the same
+// global ordering for moves and rewinds. Never occupy a lease during approval.
+const PATCH_LEASE_MS = 30_000;
+
+function createPathLeases(input: WorkspaceMutatorInput) {
+  const queue = createPathQueue();
+  const root = input.root.leaseKey ?? input.root.durableKey ?? input.root.ref.id;
+  const timeoutMs = input.leaseWaitMs ?? 0;
+  return async (paths: readonly string[], signal: AbortSignal, ref: ExactRef<"effect">, work: () => Promise<void>): Promise<boolean> => {
+    const ordered = [...new Set(paths)].sort();
+    let releaseFailed = false;
+    const lock = async (index: number): Promise<void> => {
+      if (signal.aborted) throw createPrologueError("CANCELLED", "Cancelled before a workspace write.");
+      if (index < ordered.length) return queue.run(ordered[index]!, () => lock(index + 1));
+      const acquired: string[] = [];
+      try {
+        for (const path of ordered) {
+          if (signal.aborted) throw createPrologueError("CANCELLED", "Cancelled before a workspace write.");
+          const resource = `patch:${root}:${path}`;
+          const lease = timeoutMs > 0
+            ? await input.host.waitLease({ resource, ttlMs: PATCH_LEASE_MS, timeoutMs, signal })
+            : await input.host.acquireLease({ resource, ttlMs: PATCH_LEASE_MS });
+          acquired.push(lease.id);
+        }
+        // A long queue on a later path may have exhausted an earlier lease.
+        if (timeoutMs > 0) {
+          for (const leaseId of acquired.slice(0, -1)) await input.host.renewLease({ leaseId, ttlMs: PATCH_LEASE_MS });
+        }
+        if (signal.aborted) throw createPrologueError("CANCELLED", "Cancelled while waiting for the workspace.");
+        await work();
+      } finally {
+        for (const leaseId of acquired.reverse()) {
+          try { await input.host.releaseLease(leaseId); } catch { releaseFailed = true; }
+        }
+      }
+    };
+    try { await lock(0); }
+    catch (error) {
+      // Ordinary lease contention leaves a proposal reusable. Explicit cancellation closes an unsent approval.
+      if (signal.aborted && input.effects.get(ref)?.state === "authorized") await input.effects.cancel(ref);
+      throw error;
+    }
+    return releaseFailed;
+  };
 }
 
 export interface GateRunner {
@@ -83,6 +136,11 @@ export function createGateRunner(effects: Pick<EffectChain, "cancel">): GateRunn
   };
 }
 
+/** An approval covers the original write or command. A short display fingerprint cannot bind its content. */
+export async function workspaceOperationKey(input: object): Promise<string> {
+  return "workspace-" + await operationDigest(input);
+}
+
 export function createMutatorContext(input: WorkspaceMutatorInput): MutatorContext {
   const rootRef: ExactRef<"authorized-root"> = input.root.ref;
   /** 写盘那一刻这是哪一次 Run。不给就是不属于任何一次。 */
@@ -93,12 +151,30 @@ export function createMutatorContext(input: WorkspaceMutatorInput): MutatorConte
    * Session 与 Run 门没给时用这里的兜底。**不逐栏列举**：归属多一栏，这里不用跟着改；形状由 `freezeOrigin` 核，
    * 不合规就 `EFFECT_ORIGIN_INVALID`。没过门的调用（`changePath`、交互进程）只有兜底那两栏；一栏都没有就是没有。
    */
-  const boundOrigin = (gate?: EffectGate): EffectOrigin | undefined =>
-    freezeOrigin({
-      ...gate?.origin,
-      session: gate?.origin?.session ?? input.sessionId,
-      run: gate?.origin?.run ?? runIdNow(),
-    });
+  const boundOrigin = (gate?: EffectGate): EffectOrigin | undefined => {
+    const given = gate?.origin;
+    const run = runIdNow();
+    if ((run !== undefined && given?.run !== undefined && given.run !== run) ||
+        (input.sessionId !== undefined && given?.session !== undefined && given.session !== input.sessionId)) {
+      throw createPrologueError("EFFECT_NOT_AUTHORIZED", "This operation belongs to another Session or Run.");
+    }
+    return freezeOrigin({ ...given, session: input.sessionId ?? given?.session, run: run ?? given?.run });
+  };
+  const preparedRuns = new WeakMap<object, { run?: string | undefined; kind: MutationBinding }>();
+  function prepared<T extends object>(plan: T, run: string | undefined, kind: MutationBinding): T {
+    preparedRuns.set(plan, { kind, run });
+    return Object.freeze(plan);
+  }
+  const assertPrepared = (plan: object, kind: MutationBinding): void => {
+    input.assertActive?.();
+    const binding = preparedRuns.get(plan);
+    if (binding?.kind !== kind || binding.run !== runIdNow()) {
+      throw createPrologueError("EFFECT_NOT_AUTHORIZED", "Use the original plan from this workspace and Run.");
+    }
+    // 一次落盘至多关联一项检查。同一个回执不能给另一个计划证明身份。
+    if (kind === "applied") preparedRuns.delete(plan);
+  };
+
   /**
    * 送一笔进链，该等人就停在那儿等。
    *
@@ -112,6 +188,8 @@ export function createMutatorContext(input: WorkspaceMutatorInput): MutatorConte
     proposal: EffectProposal,
     now: ClockReading,
     gate: EffectGate | undefined,
+    publish?: () => Promise<ExactRef<"resource">>,
+    assertCurrent?: () => void,
   ): Promise<Effect> => {
     const origin = boundOrigin(gate);
     const effect = await input.effects.prepare(
@@ -122,24 +200,31 @@ export function createMutatorContext(input: WorkspaceMutatorInput): MutatorConte
       },
       now,
       gate?.restrict,
+      assertCurrent,
+      publish && { publish, retainAllowed: input.retainAllowedReviews === true, discard: input.discardReview },
     );
-    return effect.state === "awaiting-approval" && gate?.awaitApproval !== undefined
-      ? await gate.awaitApproval(effect, now)
-      : effect;
+    const validate = async (value: Effect) => {
+      if (value.state === "authorized") {
+        try { assertCurrent?.(); }
+        catch (error) { await input.effects.cancel(value.ref); throw error; }
+      }
+      return value;
+    };
+    if (effect.state !== "awaiting-approval" || !gate?.awaitApproval) return validate(effect);
+    const ref = { ...effect.ref };
+    const result = await gate.awaitApproval(effect, now);
+    const current = input.effects.get(ref);
+    if (result.ref.kind !== ref.kind || result.ref.id !== ref.id || result.ref.revision !== ref.revision ||
+        !current || result.state !== current.state) {
+      throw createPrologueError("EFFECT_NOT_AUTHORIZED", "The decision must refer to the original operation.");
+    }
+    return validate(current);
   };
 
-  const cancellation = {
-    /**
-     * 这一跑已经被取消。之后的前台命令零派出；正在跑的立刻通知 Host。
-     *
-     * 只对这一份 mutator 生效——相邻 Run 各有各的 mutator。
-     */
-    aborted: false,
-    /** 排队等租约的那一段按它取消：票撤掉，不留一份没人要的租约。 */
-    controller: new AbortController(),
-  };
+  // One signal per mutator covers leases, approval and the final handoff to the Host.
+  const cancellation = new AbortController();
   /** 三条路（命令、交互、路径）共用一份等人中的 Effect 集合。 */
   const gates = createGateRunner(input.effects);
 
-  return { input, rootRef, runIdNow, boundOrigin, gated, gates, cancellation };
+  return { input, rootRef, runIdNow, boundOrigin, gated, prepared, assertPrepared, gates, cancellation, withPaths: createPathLeases(input) };
 }

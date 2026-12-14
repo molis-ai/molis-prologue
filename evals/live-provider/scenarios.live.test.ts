@@ -36,7 +36,7 @@ const KEY = loadKey();
 const MINIMAX = {
   protocol: "anthropic-compatible" as const,
   endpoint: "https://api.minimaxi.com/anthropic/v1/messages",
-  model: "MiniMax-M3",
+  model: process.env.MINIMAX_MODEL ?? "MiniMax-M4",
 };
 
 async function failure(run: () => Promise<unknown>): Promise<PrologueError> {
@@ -122,12 +122,20 @@ describe.skipIf(KEY === undefined)("✅ 只调模型", { retry: 1 }, () => {
       credentialRef: await credential(),
       messages: [{ role: "user", text: "Count slowly from one to two hundred, one number per line." }],
     });
-    // 让它真的开始流，再取消。
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    const first = Promise.withResolvers<string>();
+    const end = terminal(run);
+    const terminals = new Set(["cancelled", "completed", "failed"]);
+    run.subscribe(event => {
+      if (event.type === "text-delta" && event.text.length) first.resolve(event.text);
+      if (terminals.has(event.type)) first.resolve("");
+    });
+    expect((await first.promise).length).toBeGreaterThan(0);
     await run.cancel();
-    const end = await terminal(run);
-    expect(end.type).toBe("cancelled");
+    expect((await end).type).toBe("cancelled");
     expect(run.state).toBe("cancelled");
+    const stored = await session.replay(run.ref);
+    expect(stored.some(e => e.type === "text-delta" && e.text.length > 0)).toBe(true);
+    expect(stored.filter(e => terminals.has(e.type)).map(e => e.type)).toEqual(["cancelled"]);
   }, 90_000);
 
   it("一次失败：错误里没有密钥，而且不是「成功但空」", async () => {

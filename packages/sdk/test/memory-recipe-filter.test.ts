@@ -92,15 +92,14 @@ describe("memory-recipe-filter", () => {
     }
   });
 
-  it("配方校验：名单与 pinned 同给、多出别的键、元素不是字符串或 null 都拒，零模型调用；空名单一条都不读", { timeout: 30_000 }, async () => {
-    const { runtime, probe, model, entries } = await setup([says("empty")]);
+  it("名单同时收窄点名读取。额外键、错误元素类型被拒，空名单不读", { timeout: 30_000 }, async () => {
+    const { runtime, probe, model, entries } = await setup([says("empty"), says("selected")]);
     try {
       const { session } = await bound(runtime);
       const start = (filter: unknown, extra: Record<string, unknown> = {}) => runtime.startAgentRun({ session,
         start: { ...model, messages: [{ role: "user", text: ASK }] },
         agent: { idempotencyKey: `bad-${JSON.stringify(filter)}-${Object.keys(extra).join()}`, mode: "build",
           memory: { ...SCENE, scopes: SCOPES, filter: filter as { namespace: string }, ...extra } } });
-      await expect(start({ namespace: ["plug-a"] }, { pinned: [entries.a.ref] })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
       await expect(start({ namespace: ["plug-a"], kinds: ["convention"] })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
       await expect(start({ namespace: [7] })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
       await expect(start({})).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
@@ -108,6 +107,9 @@ describe("memory-recipe-filter", () => {
 
       const { run } = await start({ namespace: [] });
       expect((await terminal(run)).type).toBe("completed");
+      const pinned = await start({namespace:["unrelated"]}, {pinned:[entries.a.ref]});
+      expect((await terminal(pinned.run)).type).toBe("completed");
+      expect(carried(probe.bodies?.[1])).toEqual([]);
       expect(carried(probe.bodies?.[0])).toEqual([]);
     } finally {
       await runtime.shutdown();

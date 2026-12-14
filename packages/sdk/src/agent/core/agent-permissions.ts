@@ -37,7 +37,8 @@ export function freezeAgentGrants(input: AgentRunGrants | undefined): AgentRunGr
 /** A private facade over the same effect ledger. Origin strings cannot create this authority. */
 export function bindAgentEffects(input: {
   readonly effects: EffectChain;
-  readonly grants: AgentRunGrants;
+  readonly grants: AgentRunGrants | undefined;
+  readonly restrictions?: readonly PolicyRule[];
   readonly session: ExactRef<"session">;
   /** Absent for a run without a root: then the grants hold tool names only (admission refuses path grants there). */
   readonly root?: ExactRef<"authorized-root">;
@@ -47,8 +48,9 @@ export function bindAgentEffects(input: {
   let active = true;
   let scope: EffectScopeAuthority | undefined;
   const rules: readonly PolicyRule[] = Object.freeze([
-    ...input.grants.toolNames.map((name): PolicyRule => Object.freeze({ source: "runtime", effect: "allow", standing: true, match: Object.freeze({ what: "tool", name }) })),
-    ...input.grants.paths.map((path): PolicyRule => Object.freeze({ source: "runtime", effect: "allow", standing: true, kinds: Object.freeze(["local_write"] as const), match: Object.freeze({ what: "path", under: Object.freeze([...pathSegments(path)]) }) })),
+    ...(input.restrictions ?? []),
+    ...(input.grants?.toolNames ?? []).map((name): PolicyRule => Object.freeze({ source: "runtime", effect: "allow", standing: true, match: Object.freeze({ what: "tool", name }) })),
+    ...(input.grants?.paths ?? []).map((path): PolicyRule => Object.freeze({ source: "runtime", effect: "allow", standing: true, kinds: Object.freeze(["local_write"] as const), match: Object.freeze({ what: "path", under: Object.freeze([...pathSegments(path)]) }) })),
   ]);
   const authority = (): EffectScopeAuthority => {
     const run = input.runId();
@@ -75,9 +77,9 @@ export function bindAgentEffects(input: {
   const effects = Object.freeze<EffectChain>({ ...input.effects,
     evaluate: (proposal: EffectProposal) => input.effects.evaluate(sealed(proposal)),
     restriction: (proposal: EffectProposal) => input.effects.restriction(sealed(proposal)),
-    prepare: (proposal, now, restrict, assertCurrent) => assertCurrent === undefined
-      ? input.effects.prepare(sealed(proposal), now, restrict)
-      : input.effects.prepare(sealed(proposal), now, restrict, () => { authority(); return assertCurrent(); }),
+    prepare: (proposal, now, restrict, assertCurrent, review) => input.effects.prepare(
+      sealed(proposal), now, restrict, assertCurrent && (() => { authority(); return assertCurrent(); }), review,
+    ),
     dispatch: (ref, request) => {
       const held = authority();
       const bound = { ...request, recheck: async (effect: Parameters<typeof request.recheck>[0]) => active && await request.recheck(effect) };

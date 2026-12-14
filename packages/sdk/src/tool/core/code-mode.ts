@@ -1,6 +1,7 @@
-import { createPrologueError, redactPublicText } from "../../kernel/core/index.js";
+import { createPrologueError } from "../../kernel/core/index.js";
 import { clipHeadTail } from "./head-tail.js";
-import { rethrowStepInterruption, runWithStepReceipts } from "./step-failure.js";
+import type { StepOutput } from "./step-failure.js";
+import { runToolSequence, StepStop as Stopped } from "./step-sequence.js";
 
 /**
  * 在一个**有界解释器**里跑一小段编排脚本。
@@ -54,22 +55,35 @@ export interface CodeScript {
 }
 
 export interface CodeLimits {
-  /** 总共能调几次工具。**这是硬上限**，循环也吃这一份预算。 */
+  /** 调用方选定的总调用次数，循环共用。 */
   readonly maxCalls: number;
-  /** 墙钟。 */
+  /** 步骤间检查的单调耗时。 */
   readonly maxMs: number;
   /** 交回去的那份最多多少字。超了留开头一半、结尾一半，中间一行省略说明（`resultTruncated`）。 */
   readonly maxResultChars: number;
-  /** 嵌套多深。**没有底的嵌套是另一种循环。** */
+  /** 调用方选定的嵌套深度，顶层为一层。 */
   readonly maxDepth: number;
 }
 
-export const DEFAULT_CODE_LIMITS: CodeLimits = {
-  maxCalls: 32,
-  maxMs: 60_000,
-  maxResultChars: 32_768,
-  maxDepth: 3,
-};
+type CodeBudget = Omit<CodeLimits, "maxResultChars">;
+
+export const DEFAULT_CODE_BUDGET: CodeBudget = Object.freeze({ maxCalls: Infinity, maxMs: Infinity, maxDepth: Infinity });
+export const DEFAULT_CODE_LIMITS: CodeLimits = Object.freeze({ ...DEFAULT_CODE_BUDGET, maxResultChars: Infinity });
+
+function budgetValue(value: number | undefined, below: number): number {
+  if (value === Infinity) return value;
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.min(Math.floor(value), Number.MAX_SAFE_INTEGER) : below;
+}
+
+export function resolveCodeBudget(requested?: Partial<CodeBudget>, below = DEFAULT_CODE_BUDGET): CodeBudget {
+  if (requested === undefined) return below;
+  return Object.freeze({
+    maxCalls: budgetValue(requested.maxCalls, below.maxCalls),
+    maxMs: budgetValue(requested.maxMs, below.maxMs),
+    maxDepth: budgetValue(requested.maxDepth, below.maxDepth),
+  });
+}
 
 /** 一次调用的回执。**每一次都独立留一条**，不合并成一句总结。 */
 export interface CodeCallReceipt {
@@ -94,71 +108,69 @@ export interface CodeRun {
   readonly resultTruncated?: boolean;
 }
 
-/** 脚本里点名了哪些工具。**求交靠它。** */
-export function toolsNamedIn(script: CodeScript): readonly string[] {
-  const names = new Set<string>();
-  const walk = (steps: readonly CodeStep[]): void => {
-    for (const step of steps) {
-      if ("call" in step) {
-        names.add(step.call);
-      } else {
-        walk(step.body);
-      }
-    }
-  };
-  walk(script.steps);
-  return Object.freeze([...names]);
-}
-
-function assertShape(steps: readonly CodeStep[], depth: number, limits: CodeLimits, seen: Set<string>): void {
-  if (depth > limits.maxDepth) {
-    throw createPrologueError(
-      "CODE_MODE_INVALID",
-      `That script nests ${depth} levels deep; the limit is ${limits.maxDepth}.`,
-    );
-  }
-  for (const step of steps) {
-    if (typeof step.id !== "string" || step.id.length === 0) {
-      throw createPrologueError("CODE_MODE_INVALID", "Every step needs an id.");
-    }
-    if (seen.has(step.id)) {
-      // 重名会让「停在哪一步」和 `{from}` 各自指向两个地方。
-      throw createPrologueError("CODE_MODE_INVALID", `Two steps share the id "${step.id}".`);
-    }
-    seen.add(step.id);
-    if ("call" in step) {
-      if (typeof step.call !== "string" || step.call.length === 0) {
-        throw createPrologueError("CODE_MODE_INVALID", `Step "${step.id}" names no tool.`);
-      }
-      continue;
-    }
-    if (!Array.isArray(step.body) || step.body.length === 0) {
-      throw createPrologueError("CODE_MODE_INVALID", `Step "${step.id}" loops over nothing.`);
-    }
-    assertShape(step.body, depth + 1, limits, seen);
-  }
-}
-
-/**
- * 准备。**跑之前就把该失败的失败掉。**
- *
- * 求交在这里做：脚本里点名的工具不在这次 Run 的允许集里，整段拒绝，
- * 一次调用都不发。中途才发现的话，前面那几次已经是真副作用了——而
- * 人当初批的是「这一段」，不是它的前半截。
- */
-export function prepareCodeScript(input: {
-  readonly script: CodeScript;
-  /** 这次 Run 真正开放的工具名单。**权限岛**。 */
-  readonly allowed: readonly string[];
-  readonly limits?: CodeLimits;
-}): { readonly tools: readonly string[] } {
-  const limits = input.limits ?? DEFAULT_CODE_LIMITS;
-  if (!Array.isArray(input.script.steps) || input.script.steps.length === 0) {
+/** Read and execution share the same declaration order and shape rules. */
+function inspectScript(script: CodeScript, limits: CodeBudget, source = script) {
+  if (!Array.isArray(script?.steps) || script.steps.length === 0) {
     throw createPrologueError("CODE_MODE_INVALID", "That script has no steps.");
   }
-  assertShape(input.script.steps, 1, limits, new Set());
+  const calls = new Map<string, Extract<CodeStep, { call: string }>>();
+  const names = new Set<string>();
+  const ids = new Set<string>();
+  // Check the captured values. A live reference may only stop a changed call, never add one.
+  const stack = [{ steps: script.steps.values(), originals: source.steps.values() }];
+  while (stack.length) {
+    if (stack.length > limits.maxDepth) {
+      throw createPrologueError("CODE_MODE_INVALID", `That script nests ${stack.length} levels deep; the limit is ${limits.maxDepth}.`);
+    }
+    const frame = stack[stack.length - 1]!;
+    const next = frame.steps.next();
+    if (next.done) { stack.pop(); continue; }
+    const step: CodeStep = next.value;
+    const original: CodeStep | undefined = frame.originals.next().value;
+    if (!step || typeof step !== "object" || typeof step.id !== "string" || !step.id.length) {
+      throw createPrologueError("CODE_MODE_INVALID", "Every step needs an id.");
+    }
+    if (ids.has(step.id)) throw createPrologueError("CODE_MODE_INVALID", `Two steps share the id "${step.id}".`);
+    ids.add(step.id);
+    if ("call" in step) {
+      if (typeof step.call !== "string" || !step.call.length) {
+        throw createPrologueError("CODE_MODE_INVALID", `Step "${step.id}" names no tool.`);
+      }
+      if (typeof step.args !== "object" || !step.args || Array.isArray(step.args)) {
+        throw createPrologueError("CODE_MODE_INVALID", `Step "${step.id}" needs an argument object.`);
+      }
+      if (!original || !("call" in original) || original.call !== step.call) {
+        throw createPrologueError("CODE_MODE_INVALID", "A tool changed during script preparation.");
+      }
+      calls.set(step.id, original);
+      names.add(step.call);
+    } else {
+      if (!Array.isArray(step.body) || !step.body.length || !step.forEach || typeof step.forEach !== "object") {
+        throw createPrologueError("CODE_MODE_INVALID", `Step "${step.id}" loops over nothing.`);
+      }
+      if (!original || !("body" in original) || !Array.isArray(original.body)) {
+        throw createPrologueError("CODE_MODE_INVALID", "A loop changed during script preparation.");
+      }
+      stack.push({ steps: step.body.values(), originals: original.body.values() });
+    }
+  }
+  return { calls, tools: Object.freeze([...names]) };
+}
 
-  const named = toolsNamedIn(input.script);
+export function toolsNamedIn(script: CodeScript): readonly string[] {
+  return inspectScript(script, DEFAULT_CODE_LIMITS).tools;
+}
+
+interface ScriptRequest {
+  readonly script: CodeScript;
+  readonly allowed: readonly string[];
+  readonly limits?: Partial<CodeLimits>;
+}
+
+/** Preflight every referenced tool before the first effect. */
+function approve(input: ScriptRequest, limits: CodeBudget, source?: CodeScript) {
+  const declared = inspectScript(input.script, limits, source);
+  const named = declared.tools;
   const allowed = new Set(input.allowed);
   const missing = named.filter((one) => !allowed.has(one));
   if (missing.length > 0) {
@@ -173,7 +185,11 @@ export function prepareCodeScript(input: {
       `This run does not allow ${missing.map((one) => `"${one}"`).join(", ")}; the whole script was refused and nothing ran.`,
     );
   }
-  return { tools: named };
+  return declared;
+}
+
+export function prepareCodeScript(input: ScriptRequest): { readonly tools: readonly string[] } {
+  return { tools: approve(input, resolveCodeBudget(input.limits)).tools };
 }
 
 /** 跑一次工具。**背后就是这一轮工具调用走的那条链。** */
@@ -182,26 +198,25 @@ export type CodeToolRunner = (input: {
   readonly args: Readonly<Record<string, unknown>>;
 }) => Promise<string>;
 
-class Stopped extends Error {
-  constructor(
-    readonly stepId: string,
-    readonly why: string,
-    readonly kind: "failed" | "cancelled",
-  ) {
-    super(why);
-  }
-}
+const outsideLoop = Symbol("outside a script iteration");
 
 function resolve(
   value: CodeValue,
   results: ReadonlyMap<string, unknown>,
   item: unknown,
   stepId: string,
+  ancestors?: Set<CodeValue>,
 ): unknown {
+  if (!value || typeof value !== "object") {
+    throw new Stopped(stepId, `Step "${stepId}" needs a value expression.`, "failed");
+  }
   if ("literal" in value) {
     return value.literal;
   }
   if ("item" in value) {
+    if (value.item !== true || item === outsideLoop) {
+      throw new Stopped(stepId, `Step "${stepId}" can only use {item:true} in a loop body.`, "failed");
+    }
     return item;
   }
   if ("from" in value) {
@@ -220,17 +235,52 @@ function resolve(
     }
     return results.get(value.from);
   }
-  if ("object" in value) {
-    const out: Record<string, unknown> = {};
-    for (const [key, one] of Object.entries(value.object)) {
-      out[key] = resolve(one, results, item, stepId);
+  const active = ancestors ?? new Set<CodeValue>();
+  if (active.has(value)) throw new Stopped(stepId, `Step "${stepId}" has a circular expression.`, "failed");
+  active.add(value);
+  const nested = (one: CodeValue) => resolve(one, results, item, stepId, active);
+  try {
+    if ("object" in value && value.object && typeof value.object === "object" && !Array.isArray(value.object)) {
+      return Object.fromEntries(Object.entries(value.object).map(([key, one]) => [key, nested(one)]));
     }
-    return out;
-  }
-  if ("list" in value) {
-    return value.list.map((one) => resolve(one, results, item, stepId));
+    if ("list" in value && Array.isArray(value.list)) return value.list.map(nested);
+  } finally {
+    active.delete(value);
   }
   throw new Stopped(stepId, `Step "${stepId}" has a value this interpreter does not know.`, "failed");
+}
+
+/** Expand only the next visit. A loop may depend on the last real result, and may never be entered. */
+function* visitScript(steps: readonly CodeStep[], results: ReadonlyMap<string, unknown>) {
+  const stack = [{ steps, items: [outsideLoop] as readonly unknown[], iteration: 0, next: 0 }];
+  while (stack.length) {
+    const frame = stack[stack.length - 1]!;
+    if (frame.iteration === frame.items.length) { stack.pop(); continue; }
+    if (frame.next === frame.steps.length) { frame.iteration++; frame.next = 0; continue; }
+    const step = frame.steps[frame.next++]!;
+    const item = frame.items[frame.iteration];
+    yield { id: step.id, step, item };
+    if ("call" in step) continue;
+    const over = resolve(step.forEach, results, item, step.id);
+    if (!Array.isArray(over)) throw new Stopped(step.id, `Step "${step.id}" loops over something that is not a list.`, "failed");
+    stack.push({ steps: step.body, items: over, iteration: 0, next: 0 });
+  }
+}
+
+async function readScriptTime(now: () => Promise<number>, signal: AbortSignal | undefined): Promise<number> {
+  let interrupt: (() => void) | undefined;
+  try {
+    if (!signal) return await now();
+    const halted = new Promise<number>(resolve => {
+      interrupt = () => resolve(NaN);
+      signal.addEventListener("abort", interrupt, { once: true });
+    });
+    return await Promise.race([now(), halted]);
+  } catch {
+    return NaN;
+  } finally {
+    if (interrupt) signal?.removeEventListener("abort", interrupt);
+  }
 }
 
 /**
@@ -244,125 +294,93 @@ export async function runCodeScript(input: {
   readonly allowed: readonly string[];
   readonly run: CodeToolRunner;
   /**
-   * 现在几点。**走 Port**——上界要能在测试里拨快。
+   * 只在显式 maxMs 有限时需要。
    *
    * 异步，因为 Host 时钟就是异步的；而且要的是**单调读数**：墙钟会
    * 往回跳（对时、夏令时），跳一下就能让一段超时的脚本又「没超」。
    */
-  readonly now: () => Promise<number>;
+  readonly now?: () => Promise<number>;
   /** 取消。**每次调用之间问一次**——一次调用跑到一半不切断。 */
   readonly cancelled?: () => boolean;
-  readonly limits?: CodeLimits;
+  readonly limits?: Partial<CodeLimits>;
 }): Promise<CodeRun> {
   return runScopedCodeScript(input);
 }
 
-export async function runScopedCodeScript(input: Parameters<typeof runCodeScript>[0], signal?: AbortSignal): Promise<CodeRun> {
-  const limits = input.limits ?? DEFAULT_CODE_LIMITS;
-  prepareCodeScript({ script: input.script, allowed: input.allowed, limits });
-
-  /*
-   * **清单和名单都在这里冻住。**
-   *
-   * 直接读活的数组，跑第一步的时候往里塞一步，那一步就跟着跑了。
-   */
-  const plan = Object.freeze(input.script.steps.map((one) => Object.freeze({ ...one })));
-  const allowed = new Set(input.allowed);
-  const startedAt = await input.now();
-
-  const calls: CodeCallReceipt[] = [];
+export async function runScopedCodeScript(input: Omit<Parameters<typeof runCodeScript>[0], "run"> & {
+  readonly run: (request: Parameters<CodeToolRunner>[0]) => Promise<StepOutput>;
+}, signal?: AbortSignal): Promise<CodeRun> {
+  const limits = resolveCodeBudget(input.limits);
+  const maxResultChars = budgetValue(input.limits?.maxResultChars, DEFAULT_CODE_LIMITS.maxResultChars);
+  const { script, allowed, run, now, cancelled } = input;
+  let plan: CodeScript;
+  try { plan = structuredClone(script); }
+  catch { throw createPrologueError("CODE_MODE_INVALID", "The script could not be captured before execution."); }
+  const declared = approve({ script: plan, allowed }, limits, script);
+  const clock = Number.isFinite(limits.maxMs) ? now : undefined;
+  if (Number.isFinite(limits.maxMs) && typeof clock !== "function") {
+    throw createPrologueError("CODE_MODE_INVALID", "Provide a monotonic clock for an explicit maxMs budget.");
+  }
   const results = new Map<string, unknown>();
-  let last: unknown;
-
-  const walk = async (steps: readonly CodeStep[], item: unknown): Promise<void> => {
-    for (const step of steps) {
-      if (input.cancelled?.() === true) {
-        throw new Stopped(step.id, "cancelled before this step", "cancelled");
+  let startedAt: number | undefined;
+  let previous: number | undefined;
+  const { calls, stop } = await runToolSequence({
+    steps: visitScript(plan.steps, results), signal, cancelled,
+    ...(clock && { beforeStep: async (id: string, check: () => void) => {
+      if (startedAt === undefined) {
+        startedAt = limits.maxMs === 0 ? 0 : await readScriptTime(clock, signal);
+        check();
+        previous = startedAt;
       }
-      if ((await input.now()) - startedAt > limits.maxMs) {
-        throw new Stopped(step.id, `The script ran longer than ${limits.maxMs}ms.`, "failed");
+      const at = limits.maxMs === 0 || !Number.isFinite(startedAt) ? startedAt : await readScriptTime(clock, signal);
+      check();
+      if (!Number.isFinite(at) || at < (previous ?? startedAt)) {
+        throw new Stopped(id, "The monotonic clock could not verify the script deadline.", "failed");
       }
-      if (!("call" in step)) {
-        const over = resolve(step.forEach, results, item, step.id);
-        if (!Array.isArray(over)) {
-          throw new Stopped(step.id, `Step "${step.id}" loops over something that is not a list.`, "failed");
-        }
-        for (const one of over) {
-          await walk(step.body, one);
-        }
-        continue;
+      previous = at;
+      if (at - startedAt >= limits.maxMs) throw new Stopped(id, `The script reached its ${limits.maxMs}ms deadline.`, "failed");
+    } }),
+    prepare({ step, item }, count) {
+      if (!("call" in step)) return;
+      if (count >= limits.maxCalls) throw new Stopped(step.id, `The script tried more than ${limits.maxCalls} calls.`, "failed");
+      if (declared.calls.get(step.id)?.call !== step.call) {
+        throw new Stopped(step.id, `This run does not allow changing the tool of step "${step.id}" after preflight.`, "failed");
       }
-      if (calls.length >= limits.maxCalls) {
-        /*
-         * **超步数停下,已执行的不回滚也不重放。**
-         *
-         * 已经调过的那几次是真副作用；抹掉账不会把它们抹掉，重放会
-         * 把它们再做一遍。
-         */
-        throw new Stopped(step.id, `The script tried more than ${limits.maxCalls} calls.`, "failed");
-      }
-      // **每一步临跑前再核一次名单。** 准备时那一遍查的是清单。
-      if (!allowed.has(step.call)) {
-        throw new Stopped(step.id, `Step "${step.id}" names "${step.call}", which this run does not allow.`, "failed");
-      }
-      const args: Record<string, unknown> = {};
-      for (const [key, one] of Object.entries(step.args)) {
-        args[key] = resolve(one, results, item, step.id);
-      }
-      let text: string;
-      try {
-        text = await input.run({ tool: step.call, args });
-      } catch (error) {
-        rethrowStepInterruption(error, calls);
-        const message = redactPublicText(error instanceof Error ? error.message : String(error));
-        // **失败的那一次也留回执**：它真的发生过。
-        calls.push({
-          stepId: step.id,
-          tool: step.call,
-          state: "failed",
-          text: message,
-        });
-        throw new Stopped(step.id, message, "failed");
-      }
-      calls.push({ stepId: step.id, tool: step.call, state: "succeeded", text });
-      results.set(step.id, text);
-      last = text;
-    }
-  };
-
+      const args = Object.fromEntries(Object.entries(step.args).map(
+        ([key, one]) => [key, resolve(one, results, item, step.id)],
+      ));
+      return { id: step.id, tool: step.call, args: structuredClone(args) };
+    },
+    run: ({ tool, args }) => run({ tool, args }),
+    completed: (id, text) => results.set(id, text),
+  });
   let value: unknown;
   try {
-    await runWithStepReceipts(signal, () => calls, () => walk(plan, undefined));
-    value =
-      input.script.result === undefined
-        ? last
-        : resolve(input.script.result, results, undefined, "result");
+    if (stop) throw stop;
+    value = plan.result === undefined ? calls.at(-1)?.text : resolve(plan.result, results, outsideLoop, "result");
   } catch (error) {
-    if (error instanceof Stopped) {
-      return Object.freeze({
-        state: error.kind,
-        calls: Object.freeze(calls),
-        result: undefined,
-        stoppedAt: error.stepId,
-        why: error.why,
-      });
-    }
-    throw error;
+    if (!(error instanceof Stopped)) throw error;
+    return Object.freeze({ state: error.kind, calls, result: undefined, stoppedAt: error.stepId, why: error.why });
   }
 
-  const text = typeof value === "string" ? value : JSON.stringify(value ?? null);
+  const completed = Object.freeze({ state: "succeeded" as const, calls, result: value });
+  if (maxResultChars === Infinity) return completed;
+  let text: string;
+  try { text = typeof value === "string" ? value : JSON.stringify(value ?? null); }
+  catch {
+    return Object.freeze({ ...completed, result: "Result preview unavailable for this value.", resultTruncated: true });
+  }
   /*
    * **超限截字，不抛错。** 抛错的话前面那几次真副作用的回执跟着丢掉，模型看到「脚本失败了」会照着重做一遍。
    * 截过就明说（省略那一行 + `resultTruncated`）：截过的看起来不能和完整的一样。
    */
-  const clip = clipHeadTail(text, { maxLines: Number.POSITIVE_INFINITY, maxUnits: limits.maxResultChars, unit: "chars" });
+  const clip = clipHeadTail(text, { maxLines: Number.POSITIVE_INFINITY, maxUnits: maxResultChars, unit: "chars" });
   if (clip !== undefined) {
     return Object.freeze({
-      state: "succeeded" as const,
-      calls: Object.freeze(calls),
+      ...completed,
       result: [...(clip.head === "" ? [] : [clip.head]), clip.omission, ...(clip.tail === "" ? [] : [clip.tail])].join("\n"),
       resultTruncated: true,
     });
   }
-  return Object.freeze({ state: "succeeded" as const, calls: Object.freeze(calls), result: value });
+  return completed;
 }

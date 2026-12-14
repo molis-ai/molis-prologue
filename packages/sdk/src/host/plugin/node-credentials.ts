@@ -2,11 +2,12 @@
  * 钥匙串里那几把：只写、替换、销毁、查状态。**没有读回明文的口。**
  *
  * 拥有：凭据表和发号器。不拥有：怎么用——出网时由 `NodeNetwork` 在签发一次性许可的那一刻取走值
- * （`has` / `get` 只在 Host 内部给出网用，不经 `PrologueHost`）。
+ * （`get` 只在 Host 内部给出网用，不经 `PrologueHost`）。
  *
- * 这台 Host 把密钥放在进程内存里，不是系统钥匙串；它的安全等级照实写在握手能力表里。
+ * 普通凭据留在进程内存中，OAuth 成对保存在 Host 私有加密库，不是系统钥匙串；它的安全等级照实写在握手能力表里。
  */
 
+import type { NodeCredentialPairs } from "./node-credential-pairs.js";
 import { createPrologueError, mintRef, takeSecretBytes, zeroize } from "../../kernel/core/index.js";
 import type {
   CredentialReplaceInput,
@@ -33,6 +34,8 @@ export function isMcpCredentialLabel(label: string): boolean {
 }
 
 export class NodeCredentials {
+  constructor(private readonly pairs?: NodeCredentialPairs) {}
+
   /**
    * 钥匙串里那几把。
    *
@@ -96,6 +99,16 @@ export class NodeCredentials {
      * **谁在保证这条性质，要说得出来**，不能靠一段看起来像在排队的代码。
      */
     const run = (async () => {
+      if (this.pairs && id.startsWith("oauth-")) {
+        const bytes = takeSecretBytes(input.secret);
+        try {
+          if (bytes.length) throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Rotate this pair through its OAuth connection.");
+          const pair = await this.pairs.access(id);
+          if (!pair) throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Unknown credential.");
+          await this.pairs.destroy(input.ref, input.expectedVersion ?? pair.version);
+          return { ref: input.ref, state: "missing" as const, label: pair.label, version: pair.version + 1 };
+        } finally { zeroize(bytes); }
+      }
       const held = this.credentials.get(id);
       if (held === undefined) {
         throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Unknown credential.");
@@ -129,28 +142,29 @@ export class NodeCredentials {
     input: Parameters<PrologueHost["deleteCredential"]>[0],
   ): Promise<{ ref: typeof input.ref; destroyed: true }> {
     // 删掉就是删掉。**已经签发的许可不受影响**——它们握着自己那一份。
+    if (input.ref.id.startsWith("oauth-")) await this.pairs?.destroy(input.ref);
     this.credentials.delete(input.ref.id);
     return { ref: input.ref, destroyed: true as const };
+  }
+
+  async list(): Promise<readonly CredentialSnapshot[]> {
+    const rows: CredentialSnapshot[] = Array.from(this.credentials, ([id, { label, version }]) => ({
+      ref: mintRef("credential", id), label, state: "ready" as const, version,
+    }));
+    if (this.pairs) for (const pair of await this.pairs.list()) rows.push(pair);
+    return rows;
   }
 
   async inspect(
     input: Parameters<PrologueHost["inspectCredential"]>[0],
   ): Promise<CredentialSnapshot> {
-    return {
-      ref: input.ref,
-      label: input.label,
-      state: this.credentials.has(input.ref.id) ? "ready" : "missing",
-      version: this.credentials.get(input.ref.id)?.version ?? 0,
-    };
+    const held = await this.get(input.ref.id);
+    return { ref: input.ref, label: input.label, state: held ? "ready" : "missing", version: held?.version ?? 0 };
   }
 
-  /** 出网准备时核「这把钥匙还在不在」。 */
-  has(id: string): boolean {
-    return this.credentials.has(id);
-  }
-
-  /** 出网签发一次性许可时取值。只给 Host 内部的出网用。 */
-  get(id: string): { readonly secret: string; readonly label: string; readonly version: number } | undefined {
+  /** Host-only access when issuing a network permit. */
+  async get(id: string) {
+    if (id.startsWith("oauth-")) return this.pairs?.access(id);
     return this.credentials.get(id);
   }
 }

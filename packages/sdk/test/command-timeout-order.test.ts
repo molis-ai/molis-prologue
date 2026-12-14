@@ -135,7 +135,9 @@ function withGatedCommandReceipt(
         return { status: "completed", dispatched: true, retryable: false, retryAfterMs: undefined };
       },
       async openDispatch(input) {
-        lastFingerprint = input.fingerprint;
+        const prefix = APP.appId + "~";
+        expect(input.fingerprint.startsWith(prefix)).toBe(true);
+        lastFingerprint = input.fingerprint.slice(prefix.length);
         return host.openDispatch(input);
       },
       async closeDispatch(input) {

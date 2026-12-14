@@ -16,7 +16,6 @@ export {
   exportCollection,
   importCollection,
   EXPORT_SCHEMA_VERSION,
-  MAX_EXPORT_ROWS,
   type CollectionExport,
   type ExportedRow,
   type ImportReceipt,

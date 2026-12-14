@@ -1,7 +1,8 @@
+import { sessionCommands } from "../src/session/core/index.js";
+import { createDeliveryBox } from "../src/delivery/core/index.js";
+import { deliveryOwner, openForInspection as createRuntime } from "./support/storage-inspection.js";
 import { describe, expect, it, afterEach, vi } from "vitest";
 import {
-  createRuntime,
-  createDeliveryBox,
   type CollaborationHost,
   type Continuation,
   type ExactRef,
@@ -124,8 +125,8 @@ describe("subagent-writeback", () => {
     }
   }
 
-  async function boot(host: PrologueHost, extra: { readonly collaborationHost?: CollaborationHost; readonly allowTools?: true } = {}) {
-    const { allowTools, ...rest } = extra;
+  async function boot(host: PrologueHost, extra: { readonly collaborationHost?: CollaborationHost; readonly allowTools?: true; readonly reasonBudget?: number } = {}) {
+    const { allowTools, reasonBudget, ...rest } = extra;
     const runtime = await createRuntime({
       app: APP,
       host,
@@ -138,7 +139,7 @@ describe("subagent-writeback", () => {
     });
     const grant = await runtime.workspace.authorize({ path: "/project" });
     const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
-    const session = await runtime.sessions.create();
+    const session = await runtime.sessions.create(reasonBudget === undefined ? {} : { pack: { id: "acme.wake", config: { waits: { maxReasonChars: reasonBudget } } } });
     const start = {
       protocol: "openai-compatible" as const,
       endpoint: "https://api.example.com/v1/chat/completions",
@@ -175,7 +176,7 @@ describe("subagent-writeback", () => {
       expect(last).toContain("subagent completed: CHILD looked around and found nothing");
       expect(last).toContain("resume: subagent");
       // 提醒过的不再写进下一轮：一份结果只回一次。
-      expect(await session.pendingInjections()).toHaveLength(0);
+      expect(await sessionCommands(session).pendingInjections()).toHaveLength(0);
       await runtime.shutdown();
     });
 
@@ -200,7 +201,7 @@ describe("subagent-writeback", () => {
       expect(await terminal(run)).toMatchObject({ type: "completed" });
       await settleTick();
       expect(runtime.ledgerFailures).toEqual([]);
-      const injected = await session.pendingInjections();
+      const injected = await sessionCommands(session).pendingInjections();
       // The report once, and — the step woken by the child it was never told of (结果回流) — the wait's word after it.
       expect(injected).toHaveLength(2);
       expect(injected[0]?.text).toContain("subagent completed: CHILD wrapped up early");
@@ -232,7 +233,7 @@ describe("subagent-writeback", () => {
       // 进的是下一轮上下文，不是事件账。
       await settleTick();
       expect(runtime.ledgerFailures).toEqual([]);
-      const injected = await session.pendingInjections();
+      const injected = await sessionCommands(session).pendingInjections();
       // The report once, and — the step having waited on its background child (结果回流) — the wait's word after it.
       expect(injected).toHaveLength(2);
       expect(injected[0]?.text).toContain("subagent completed: CHILD finished later");
@@ -255,7 +256,7 @@ describe("subagent-writeback", () => {
       expect(woken).toContain("subagent completed: CHILD finished later");
       expect(woken).toContain(`resume: subagent ${child?.id}`);
       // 带走就清掉。
-      expect(await session.pendingInjections()).toHaveLength(0);
+      expect(await sessionCommands(session).pendingInjections()).toHaveLength(0);
       await runtime.shutdown();
     });
 
@@ -263,7 +264,37 @@ describe("subagent-writeback", () => {
     const stepOf = (runtime: Runtime, at: { readonly board: string; readonly node: string }) =>
       runtime.boards.get(mintRef("task-board", at.board)).nodes.find((one) => one.id === at.node)!;
 
-    it("让出：父跑在模型边界收工，它那一步等孩子那一步结束；孩子一结束，App 的起跑口用请求键起跑，那一跑看得见孩子的回报与等待结束；Runtime 自己不起跑", async () => {
+    it("派发成功后等待落盘故障，回报原任务引用并明确等待未确认", async () => {
+      const gate = deferred();
+      const { host, bodies } = routedHost({
+        script: { parent: [dispatchChild({ yield: true }), says("parent done")], child: [says("child done")], woken: [] },
+        hold: who => who === "child" ? gate.promise : undefined,
+      });
+      const commit = host.storage.commit.bind(host.storage);
+      let failed = false;
+      host.storage.commit = async row => {
+        if (!failed && row.kind.endsWith("~waits")) { failed = true; throw new Error("disk busy"); }
+        return commit(row);
+      };
+      const { runtime, rootRef, session, start } = await boot(host);
+      try {
+        const { run } = await runtime.startAgentRun({ ...(await bound(runtime, session)), rootRef, start, agent: { idempotencyKey: "dispatched", mode: "build" } });
+        const results: string[] = [];
+        run.subscribe(e => { if (e.type === "tool-result") results.push(e.text); });
+        const end = await terminal(run);
+        expect(end.type).toBe("completed");
+        expect(failed).toBe(true);
+        expect(runtime.subagents.list()).toHaveLength(1);
+        expect(results[0]).toContain(runtime.subagents.list()[0]!.ref.id);
+        expect(results[0]).toContain("wait could not be confirmed");
+        expect(results[0]).not.toContain("disk busy");
+        gate.resolve();
+        await waitUntil(() => runtime.subagents.list()[0]?.state === "completed");
+        expect(bodies.filter(one => one.who === "child")).toHaveLength(1);
+      } finally { gate.resolve(); await runtime.shutdown(); }
+    });
+
+    it.each([1, 20])("轮次上限 %i，让出：父跑在模型边界收工，它那一步等孩子那一步结束；孩子一结束，App 的起跑口用请求键起跑，那一跑看得见孩子的回报与等待结束；Runtime 自己不起跑", async (maxTurns) => {
       const parentDone = deferred();
       const { host, bodies } = routedHost({
         script: {
@@ -286,10 +317,10 @@ describe("subagent-writeback", () => {
           return { run: next.run.ref };
         },
       };
-      const { runtime, rootRef, session, start } = await boot(host, { collaborationHost });
+      const { runtime, rootRef, session, start } = await boot(host, { collaborationHost, ...(maxTurns === 1 && { reasonBudget: 3 }) });
       app = { runtime, rootRef, start };
       const at = await bound(runtime, session);
-      const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "p3", mode: "build" } });
+      const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "p3", mode: "build", budget: { maxTurns } } });
       const seen: ModelEvent[] = [];
       run.subscribe((event) => seen.push(event));
       const end = await terminal(run);
@@ -300,6 +331,7 @@ describe("subagent-writeback", () => {
       expect(bodies.filter((one) => one.who === "parent")).toHaveLength(1);
       const dispatchText = (seen.find((one) => one.type === "tool-result") as { text: string }).text;
       expect(dispatchText).toContain("this run yields now");
+      if (maxTurns === 1) expect(runtime.waits.list()[0]?.reason.length).toBe(3);
       // The run is over; its step waits on the child's step, with an armed continuation.
       await waitUntil(() => stepOf(runtime, at.collaboration).state === "waiting");
       expect(stepOf(runtime, at.collaboration).continuation?.state).toBe("armed");
@@ -319,7 +351,7 @@ describe("subagent-writeback", () => {
       expect([continuation?.state, continuation?.run?.id]).toEqual(["started", started[0]!.run.ref.id]);
       // The report reached that round once, and nothing waits in the next one.
       expect(wokenBody.split("subagent completed: CHILD result").length - 1).toBe(1);
-      expect(await session.pendingInjections()).toHaveLength(0);
+      expect(await sessionCommands(session).pendingInjections()).toHaveLength(0);
       expect(bodies.filter((one) => one.who === "woken")).toHaveLength(1);
       expect(runtime.ledgerFailures).toEqual([]);
       await runtime.shutdown();
@@ -558,8 +590,8 @@ describe("subagent-writeback", () => {
       expect(runtime.ledgerFailures).toEqual([]);
       expect(bodies.filter((one) => one.who === "woken")).toHaveLength(0);
       // The child's report and the wait's word, each once (they land off the run's path).
-      for (let tries = 0; tries < 80 && (await session.pendingInjections()).length < 2; tries += 1) await settleTick();
-      expect(await session.pendingInjections()).toHaveLength(2);
+      for (let tries = 0; tries < 80 && (await sessionCommands(session).pendingInjections()).length < 2; tries += 1) await settleTick();
+      expect(await sessionCommands(session).pendingInjections()).toHaveLength(2);
       const continuation = stepOf(runtime, at.collaboration).continuation!;
       // The App starts the continuation itself, under its request key; the report reaches that round once.
       const next = await runtime.startAgentRun({ session, collaboration: at.collaboration, rootRef, start: { ...start, messages: [{ role: "user", text: "children are back" }] },
@@ -570,7 +602,7 @@ describe("subagent-writeback", () => {
       expect(carried[0]!.body).toContain("CHILD result: two checks passed");
       expect(carried[0]!.body).toContain("the wait on your step is over");
       expect(carried[0]!.body).toContain("children are back");
-      expect(await session.pendingInjections()).toHaveLength(0);
+      expect(await sessionCommands(session).pendingInjections()).toHaveLength(0);
       const after = stepOf(runtime, at.collaboration).continuation;
       expect([after?.state, after?.run?.id]).toEqual(["started", next.run.ref.id]);
       await runtime.shutdown();
@@ -640,6 +672,26 @@ describe("subagent-writeback", () => {
       return { wb, sent, accepted, failures };
     }
 
+    it("零保留额度下子任务写回只落自己的状态，显式排空才回收其他消息正文", async () => {
+      const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent",
+        config: { delivery: { maxTerminalCount: 0 } } });
+      try {
+        const parent = (await bound(runtime)).session, child = (await bound(runtime)).session;
+        const mail = runtime.delivery;
+        const sent = await mail.post({ from: parent.ref, to: child.ref, kind: "request", body: "outside", idempotencyKey: "outside" });
+        await mail.acknowledge({ envelope: sent.ref, recipient: sent.to, action: "complete" });
+        const delivery = deliveryOwner(runtime);
+        const writer = createSubagentWriteback({ delivery, parentSession: parent.ref, readClock: async () => ({ wallTimeMs: 1 }),
+          acceptInjection: envelope => acceptSessionInjection({ delivery, session: parent, envelope, nowMs: 1 }),
+          onFailure: (_, error) => { throw error; } });
+        await writer.onChildSettled({ ...handleOf(), parentSession: parent.ref, session: child.ref }, { ...report, sessionRef: child.ref });
+        expect((await sessionCommands(parent).pendingInjections()).length).toBe(1);
+        expect(mail.get(sent.ref).body).toBe("outside");
+        await mail.flush();
+        expect(mail.get(sent.ref).payloadReleased).toBe(true);
+      } finally { await runtime.shutdown(); }
+    });
+
     it.each([false, true])("SAI-07: writeback and continuation retain one envelope across restart; continuation first=%s", async continuationFirst => {
       const host = createMemoryHost();
       let runtime = await createRuntime({ app: APP, host, preset: "local-agent" });
@@ -648,17 +700,17 @@ describe("subagent-writeback", () => {
       const original = { ...report, sessionRef: child.ref };
       const payload = subagentResultMaterial(handle, original);
       const senders = (owner: Runtime, target: Session) => {
-        const wb = createSubagentWriteback({ delivery: owner.delivery, parentSession: parent.ref, readClock: async () => ({ wallTimeMs: 1 }),
-          acceptInjection: envelope => acceptSessionInjection({ delivery: owner.delivery, session: target, envelope, nowMs: 1 }),
+        const wb = createSubagentWriteback({ delivery: deliveryOwner(owner), parentSession: parent.ref, readClock: async () => ({ wallTimeMs: 1 }),
+          acceptInjection: envelope => acceptSessionInjection({ delivery: deliveryOwner(owner), session: target, envelope, nowMs: 1 }),
           onFailure: (_, error) => { throw error; } });
-        const material = createContinuationMaterial({ delivery: owner.delivery, sessions: owner.sessions,
+        const material = createContinuationMaterial({ delivery: deliveryOwner(owner), sessions: owner.sessions,
           access: { authorize: async () => () => {}, effect: async (_session, write) => write(() => {}) }, clockMs: async () => 1 });
         return [() => wb.onChildSettled(handle, original), () => material(parent.ref, payload.key, payload.text, payload.from, payload.attachments)];
       };
       const paths = senders(runtime, parent);
       for (const i of continuationFirst ? [1, 0] : [0, 1]) await paths[i]!();
       expect(runtime.delivery.list()).toHaveLength(1);
-      expect((await parent.pendingInjections())).toHaveLength(1);
+      expect((await sessionCommands(parent).pendingInjections())).toHaveLength(1);
       const accepted = runtime.delivery.list()[0]!;
       expect(accepted.attachments).toContainEqual({ kind: "subagent-result", id: "r2", version: 1, summary: "did it" });
       await runtime.shutdown();
@@ -668,7 +720,7 @@ describe("subagent-writeback", () => {
         for (const send of senders(runtime, reopened)) await send();
         expect(runtime.delivery.list()).toHaveLength(1);
         expect(runtime.delivery.get(accepted.ref).attachments).toEqual(accepted.attachments);
-        expect(await reopened.pendingInjections()).toHaveLength(1);
+        expect(await sessionCommands(reopened).pendingInjections()).toHaveLength(1);
       } finally { await runtime.shutdown(); }
     });
 
@@ -1181,9 +1233,8 @@ describe("subagent-continuation-safety", () => {
       const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
       const session = await runtime.sessions.create({ pack: { id: "p", needs: { hostCapabilities: [] },
         permissions: { tools: ["lookup"], network: [], paths: [] }, memory: { scope: "session", write: "deny" }, roster: [{ role: "assistant", skills: [], writes: true }],
-        planning: { plannedBy: "assistant", planFirst: false }, config: {}, tools: [{ executor: "lookup", registration: { name: "lookup", description: "look up",
-          parameters: { type: "object", properties: {}, additionalProperties: false }, effectKind: "read", timeoutMs: 5000 } }] },
-        executors: { lookup: async () => "x" } });
+        planning: { plannedBy: "assistant", planFirst: false }, config: {} }, tools: [{ run: async () => "x", registration: { name: "lookup", description: "look up",
+          parameters: { type: "object", properties: {}, additionalProperties: false }, effectKind: "read", timeoutMs: 5000 } }] });
       const { collaboration } = await bound(runtime, session);
       const { run } = await runtime.startAgentRun({ session, collaboration, start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary", credentialRef: cred.ref, messages: [{ role: "user", text: "go" }] },
         agent: { idempotencyKey: "app-parent", mode: "build", toolNames: ["lookup", "dispatch-subagent"] } });
@@ -1205,15 +1256,20 @@ describe("subagent-user-input", () => {
   ] });
   const finished = async (run: Run) => vi.waitFor(() => expect(["completed", "failed", "cancelled", "tripped"]).toContain(run.state));
 
-  async function pausedChild(ephemeral = false, atInitialClaim?: (runtime: Runtime) => Promise<void>) {
+  async function pausedChild(ephemeral = false, atInitialClaim?: (runtime: Runtime) => Promise<void>, firstAnswer = "child answer") {
     const inner = createMemoryHost({ network: { model: true }, script: { turns: [
       { frames: ['data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"dispatch","name":"dispatch-subagent","input":{"instruction":"child task","idempotencyKey":"child","tools":[],"background":true}}}\n', 'data: {"type":"message_stop"}\n'] },
-      say("parent done"), say("child answer"), say("continued answer"),
+      say("parent done"), say(firstAnswer), say("continued answer"),
     ] } });
     let clockBarrier: (() => Promise<void>) | undefined;
     let commitBarrier: ((request: Parameters<PrologueHost["storage"]["commit"]>[0]) => Promise<void>) | undefined;
     let prepares = 0;
     const commit = inner.storage.commit.bind(inner.storage);
+    const commitBatch = inner.storage.commitBatch.bind(inner.storage);
+    inner.storage.commitBatch = async requests => {
+      for (const request of requests) if (request.kind.endsWith("~subagents")) await commitBarrier?.(request);
+      return commitBatch(requests);
+    };
     inner.storage.commit = async request => { await commitBarrier?.(request); return commit(request); };
     const requests: { sessionId: string; body: string }[] = [];
     const runtime = await createRuntime({ app: { appId: "prologue.subagent-input", appVersion: "0.1.0" },
@@ -1280,16 +1336,16 @@ describe("subagent-user-input", () => {
     expect(checked).toBe(true);
     ctx.commit();
     const receipt = await ctx.runtime.subagents.send({ ...ctx.target, key: "after-claim", text: "now accepted" });
-    expect((await ctx.parent.session.pendingInjections()).map(one => one.text).join("\n")).toContain(receipt.inputId);
+    expect((await sessionCommands(ctx.parent.session).pendingInjections()).map(one => one.text).join("\n")).toContain(receipt.inputId);
   });
 
   it("SAI-07: ephemeral parents receive child input and completion through their original Session", async () => {
     const ctx = await pausedChild(true);
     const receipt = await ctx.runtime.subagents.send({ ...ctx.target, key: "ephemeral-input", text: "child-only instruction" });
-    expect((await ctx.parent.session.pendingInjections()).map(one => one.text).join("\n")).toContain(receipt.inputId);
+    expect((await sessionCommands(ctx.parent.session).pendingInjections()).map(one => one.text).join("\n")).toContain(receipt.inputId);
     ctx.observed.control.resume();
     await finished(ctx.observed.run);
-    await vi.waitFor(async () => expect(await ctx.parent.session.pendingInjections()).toHaveLength(2));
+    await vi.waitFor(async () => expect(await sessionCommands(ctx.parent.session).pendingInjections()).toHaveLength(2));
     const next = await ctx.runtime.startAgentRun({ ...ctx.parent, history: "session",
       start: { ...ctx.model, messages: [{ role: "user", text: "read the child update" }] },
       agent: { idempotencyKey: "ephemeral-parent-next", mode: "build", toolNames: [] },
@@ -1300,7 +1356,7 @@ describe("subagent-user-input", () => {
     expect(body).toContain(receipt.inputId);
     expect(body).toContain("child answer");
     expect(body).not.toContain("child-only instruction");
-    expect(await ctx.parent.session.pendingInjections()).toHaveLength(0);
+    expect(await sessionCommands(ctx.parent.session).pendingInjections()).toHaveLength(0);
     expect(ctx.runtime.ledgerFailures.filter(one => one.kind === "subagent-writeback-failed")).toHaveLength(0);
   });
 
@@ -1318,8 +1374,88 @@ describe("subagent-user-input", () => {
     await ctx.runtime.boards.handOver({ ref: authority.board, nodeId: authority.node, from: ctx.child.session, to: ctx.parent.session.ref, note: "person took this task back", atMs: 1 });
     ctx.clock(); release();
     expect(await outcome).toMatchObject({ code: "TASKBOARD_STALE_GENERATION" });
-    const events = await ctx.observed.childSession.readRunProgress(ctx.child.run);
+    await finished(ctx.observed.run);
+    const events = await ctx.observed.childSession.replay(ctx.child.run);
+    expect(events.at(-1)?.type).toBe("cancelled");
     expect(events.some(event => event.type === "prompt" && event.text === "must not arrive")).toBe(false);
+  });
+
+  it.each(["stop hook", "applied steer"])("a long provisional answer cannot displace the correction after %s", async source => {
+    const ctx = await pausedChild(false, undefined, "REJECTED".repeat(2048));
+    let calls = 0;
+    ctx.runtime.hooks.register({ event: "session-stop", id: "child-check", forSession: ctx.child.session.id, handler: async () => {
+      if (++calls === 1) {
+        if (source === "stop hook") return { kind: "deny" as const, why: "supply the corrected answer" };
+        await ctx.runtime.subagents.send({ ...ctx.target, key: "clarify", text: "supply the corrected answer" });
+      }
+      return { kind: "allow" as const };
+    } });
+    const summaries: string[] = [];
+    ctx.runtime.subagents.subscribe(event => { if (event.type === "settled") summaries.push(event.report.summary); });
+    ctx.observed.control.resume();
+    await finished(ctx.observed.run);
+    await vi.waitFor(() => expect(summaries).toEqual(["continued answer"]));
+    expect(calls).toBe(2);
+    const replayed = await ctx.observed.childSession.replay(ctx.child.run);
+    expect(replayed.some(event => source === "stop hook"
+      ? event.type === "model-response-repair" && event.reason === "stop-held" : event.type === "steer-applied")).toBe(true);
+    await vi.waitFor(async () => {
+      const original = await sessionCommands(ctx.parent.session).pendingInjections();
+      const text = original.find(one => one.text.includes(ctx.child.run.id) && one.text.includes("continued answer"))?.text;
+      expect(text).toContain("continued answer");
+      expect(text).not.toContain("REJECTED");
+    });
+  });
+
+  it("does not publish a rolled-back continuation as a new result or overwrite the previous attempt", async () => {
+    const ctx = await pausedChild();
+    ctx.observed.control.resume();
+    await finished(ctx.observed.run);
+    await vi.waitFor(() => expect(ctx.runtime.subagents.get(ctx.child.ref)?.state).toBe("completed"));
+    await vi.waitFor(async () => expect((await sessionCommands(ctx.parent.session).pendingInjections())
+      .some(report => report.text.includes(ctx.child.run.id))).toBe(true));
+    const deliveries = () => ctx.runtime.delivery.list({ to: ctx.parent.session.ref }).flatMap(envelope =>
+      envelope.attachments.filter(one => one.kind === "subagent-result").map(link => link.id));
+    const events: string[] = [], before = ctx.prepares;
+    ctx.runtime.subagents.subscribe(event => events.push(event.type));
+    const answer = await ctx.observed.childSession.queueInput({ text: "exact recovered answer 281", key: "retained-answer" });
+    const priorRuns = await ctx.observed.childSession.terminalRuns();
+    const request = { child: ctx.child.ref, expected: ctx.target, history: "session" as const, queued: [answer.inputId],
+      start: { ...ctx.model, messages: [{ role: "user" as const, text: "retry the same child" }] },
+      agent: { idempotencyKey: "new-attempt", mode: "build" } };
+    let refused = 0;
+    const during: string[] = [];
+    ctx.commit(async input => {
+      if (!input.kind.endsWith("~subagents") || !input.secureBody) return;
+      const next = JSON.parse(new TextDecoder().decode(input.secureBody));
+      if (next.state !== "running" || refused++) return;
+      const tentative = ctx.runtime.subagents.get(ctx.child.ref)!;
+      await ctx.runtime.subagents.send({ ...ctx.target, expectedRun: tentative.run, key: "provisional", text: "only after registration" })
+        .then(() => during.push("delivered"), error => during.push(error.code));
+      throw createPrologueError("STORAGE_UNAVAILABLE", "registry refused continuation");
+    });
+    await expect(ctx.runtime.subagents.continue(request)).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+    ctx.commit();
+    expect(refused).toBe(1);
+    expect(during).toEqual(["SUBAGENT_NOT_RUNNING"]);
+    expect(ctx.prepares).toBe(before);
+    const kept = ctx.runtime.subagents.get(ctx.child.ref)!;
+    expect(kept.run).toEqual(ctx.child.run);
+    expect(kept.attempts).toEqual([ctx.child.run]);
+    expect(kept.state).toBe("completed");
+    expect(events).toEqual([]);
+    expect(deliveries()).toEqual([ctx.child.run.id]);
+    expect(await ctx.observed.childSession.locateInput(answer.inputId)).toMatchObject({ state: "queued" });
+    expect(await ctx.observed.childSession.terminalRuns()).toEqual(priorRuns);
+    const next = await ctx.runtime.subagents.continue(request);
+    await finished(next.run);
+    await vi.waitFor(() => expect(deliveries()).toEqual([ctx.child.run.id, next.run.ref.id]));
+    expect(await ctx.observed.childSession.locateInput(answer.inputId)).toMatchObject({ state: "run", run: next.run.ref });
+    const body = ctx.requests.at(-1)!.body;
+    expect(body.split("exact recovered answer 281")).toHaveLength(2);
+    expect(body.split("retry the same child")).toHaveLength(2);
+    expect(events).toEqual(["continued", "settled"]);
+    expect(ctx.runtime.subagents.get(ctx.child.ref)?.attempts).toEqual([ctx.child.run, next.run.ref]);
   });
 
   it("SAI-05/07/10: natural handback permits one request-bound continuation and delivers the new attempt's result", async () => {
@@ -1345,7 +1481,7 @@ describe("subagent-user-input", () => {
     await finished(newRun!);
     expect(ctx.runtime.subagents.get(child.ref)?.attempts).toHaveLength(2);
     await vi.waitFor(async () => {
-      const injections = await ctx.parent.session.pendingInjections();
+      const injections = await sessionCommands(ctx.parent.session).pendingInjections();
       expect(injections.filter(one => one.text.includes(`run ${newRun!.ref.id}`))).toHaveLength(1);
     });
     expect(await ctx.parent.session.terminalRuns()).toHaveLength(1);
@@ -1428,8 +1564,12 @@ describe("subagent-user-input", () => {
     await new Promise(resolve => setTimeout(resolve, 25));
     expect(ctx.prepares).toBe(before);
     expect(await ctx.runtime.inspectIdempotent(command)).toEqual({ state: "pending" });
+    const cancel = ctx.runtime.subagents.cancel(ctx.child.ref);
+    await new Promise(resolve => setImmediate(resolve));
     release();
     expect(await outcome).toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+    await cancel;
+    expect(ctx.runtime.subagents.get(ctx.child.ref)).toMatchObject({ run: ctx.child.run, state: "completed" });
     ctx.commit();
     expect(ctx.prepares).toBe(before);
     // 回调抛错放开了键：原命令没有完成，下一次照常执行。
@@ -1466,6 +1606,9 @@ describe("subagent-user-input", () => {
     await ctx.runtime.boards.handOver({ ref: binding.board, nodeId: binding.node, from: ctx.parent.session.ref, to: ctx.child.session, note: "parent taken back", atMs: 6 });
     await ctx.runtime.boards.handOver({ ref: binding.board, nodeId: binding.node, from: ctx.child.session, to: ctx.parent.session.ref, note: "new assignment", atMs: 7 });
     await expect(ctx.runtime.subagents.send({ ...ctx.target, key: "stale-parent", text: "must not arrive" })).rejects.toMatchObject({ code: "TASKBOARD_STALE_GENERATION" });
-    expect((await ctx.observed.childSession.readRunProgress(ctx.child.run)).some(event => event.type === "prompt" && event.steerId !== undefined)).toBe(false);
+    await finished(ctx.observed.run);
+    const events = await ctx.observed.childSession.replay(ctx.child.run);
+    expect(events.at(-1)?.type).toBe("cancelled");
+    expect(events.some(event => event.type === "prompt" && event.steerId !== undefined)).toBe(false);
   });
 });

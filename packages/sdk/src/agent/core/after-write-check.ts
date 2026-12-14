@@ -1,20 +1,21 @@
 /**
  * **写后检查**：`write` / `edit` 落盘之后跑一次 App 的检查命令，事实拼进这次写入的观察。
  *
- * 执行器**只解析不执行**：拿到写入的路径，回一条命令，或一句「不查」的原因。命令在这里再核一遍，然后和
+ * App 的解析函数**只解析不执行**：拿到写入的路径，回一条命令，或一句「不查」的原因。命令在这里再核一遍，然后和
  * `run-command` 走同一份 `workspace-command` 审查、同一条副作用链、同一个回执口。模型给的只有写入的路径；
- * 命令长什么样只由执行器定。
+ * 命令由 App 选择。
  *
  * 它自己不能让写入失败：盘上已经改了，说「没写」是假话。没跑成的一律写「not checked: <原因>」。
  */
 
-import { armBoundedTimeout, isPrologueError } from "../../kernel/core/index.js";
-import { normalizeRelativePath } from "../../host/core/index.js";
+import { armBoundedTimeout, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { commandDurationMs, commandProgram, normalizeRelativePath, type PatchReceipt } from "../../host/core/index.js";
 import { isCommandAllowed } from "./modes.js";
 import type { EffectGate } from "../../effect-policy/core/index.js";
-import { WORKSPACE_COMMAND_RECEIPT_KIND } from "../../workspace/core/index.js";
-import type { AfterWriteCheckAbout, SystemToolInput, ToolCall, ToolContext } from "./system-tools-context.js";
-import { exitOutcome, NO_EXIT_CODE } from "./command-outcome.js";
+import { DEFAULT_TOOL_LIMITS } from "../../tool/core/index.js";
+import { DEFAULT_COMMAND_TIMEOUT_MS, isCommandToken, prepareWriteCheck, WORKSPACE_COMMAND_RECEIPT_KIND } from "../../workspace/core/index.js";
+import type { SystemToolInput, ToolCall, ToolContext } from "./system-tools-context.js";
+import { type CommandResult, exitOutcome, NO_EXIT_CODE } from "./command-outcome.js";
 
 /** 写后检查的 `operationKey` 都是它后面跟一个次序。 */
 const OPERATION_KEY_PREFIX = "after-write-check:";
@@ -22,7 +23,7 @@ const OPERATION_KEY = /^after-write-check:[1-9][0-9]*$/;
 
 /**
  * 一次写后检查的 `operationKey`：这一份执行器里的第几次写后检查。它进命令的指纹，也在审查资源（`workspace-command`）上；
- * 问执行器时原样递给它（`afterWriteCheck.operationKey`）。
+ * 问执行器时原样递给它（`operationKey`）。
  *
  * **按次序数，不用写入的 callId。** 指纹要它在同一跑里每次都不同（同一条命令修完再查是新的一笔），callId 做不到：
  * 脚本（`run-script`）和配方（`invoke-skill`）里的写入没有 callId；模型那一路的 callId 是服务商给的，服务商没给时
@@ -48,75 +49,97 @@ export function afterWriteCheckReceiptKey(writeCallId: string): string {
 /** 这一跑停下了，检查没跑完。 */
 const STOPPED = "stopped (cancelled)";
 
-interface CheckCommand {
+/** Data only. This declaration carries no grants, environment or executable path. */
+export interface CheckCommand {
   readonly executable: string;
   readonly argv: readonly string[];
-  /** 相对授权根，已正规化。 */
-  readonly cwd: string;
+  readonly cwd?: string;
   readonly timeoutMs?: number;
 }
+
+/** The SDK supplies the identity of the write that actually landed. */
+export interface WriteCheckContext {
+  readonly path: string;
+  readonly rootRef: ExactRef<"authorized-root">;
+  readonly session?: ExactRef<"session">;
+  readonly run?: ExactRef<"run">;
+  readonly operationKey: string;
+  readonly writeCallId?: string;
+  readonly signal: AbortSignal;
+}
+
+/** Select one diagnostic or explain why none applies. The Host owns execution. */
+export type ResolveCheck = (context: WriteCheckContext) => Promise<CheckCommand | { readonly unchecked: string }>;
+
+export type AfterWriteCommandCheck =
+  | { readonly ok: true; readonly command: Required<CheckCommand> }
+  | { readonly ok: false; readonly reason: "program-name" | "program-denied" | "arguments" | "directory" | "protected-directory" | "timeout" };
+
+type CheckLimits = { readonly maxTimeoutMs?: number; readonly commandTimeoutMs?: number };
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/**
- * 读执行器的回答。**拒在任何审查和进程之前**：形状不对、可执行文件带路径、目录出了授权根、时限不是正整数，
- * 都写成「没跑」的原因。命令只取 `executable` / `argv` / `cwd` / `timeoutMs` 四样，别的键（`grants`、`escalate`、
- * `envAllowlist`……）忽略、一样都不带过去；时限超过 `config.tool.maxTimeoutMs` 夹到上限。shell 字符串由
- * `prepareCommand` 那一条拦（和 `run-command` 同一条）。
- */
-function readCheckAnswer(text: string, maxTimeoutMs: number): { readonly command: CheckCommand } | { readonly unchecked: string } {
-  let answer: unknown;
-  try {
-    answer = JSON.parse(text);
-  } catch {
-    return { unchecked: "the checker's answer is not JSON" };
+/** No PATH, filesystem or process access. Pass the effective tool maximum and workspace default for this Run. */
+export function checkAfterWriteCommand(input: unknown, limits: CheckLimits = {}): AfterWriteCommandCheck {
+  if (!isRecord(input)) return { ok: false, reason: "program-name" };
+  const { executable, argv, cwd, timeoutMs } = input;
+  if (!isCommandToken(executable) || /[\\/]/.test(executable) || executable === "." || executable === ".." || /^[a-z]:/i.test(executable)) {
+    return { ok: false, reason: "program-name" };
   }
-  if (!isRecord(answer) || ("command" in answer) === ("unchecked" in answer)) {
-    return { unchecked: 'the checker must answer with exactly one of "command" or "unchecked"' };
+  if (commandProgram(executable).denied) return { ok: false, reason: "program-denied" };
+  if (!Array.isArray(argv)) return { ok: false, reason: "arguments" };
+  const args: string[] = [];
+  for (const value of argv) {
+    if (typeof value !== "string" || value.includes("\0")) return { ok: false, reason: "arguments" };
+    args.push(value);
+  }
+  if (cwd !== undefined && (typeof cwd !== "string" || cwd.includes("\0"))) return { ok: false, reason: "directory" };
+  let inside: string;
+  try {
+    inside = normalizeRelativePath(cwd);
+  } catch (error) {
+    return { ok: false, reason: isPrologueError(error) && error.code === "ROOT_PATH_PROTECTED" ? "protected-directory" : "directory" };
+  }
+  const duration = timeoutMs === undefined ? commandDurationMs(limits.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS) : timeoutMs;
+  const maximum = commandDurationMs(limits.maxTimeoutMs ?? DEFAULT_TOOL_LIMITS.maxTimeoutMs);
+  if (typeof duration !== "number" || !Number.isInteger(duration) || duration < 1 || !Number.isInteger(maximum) || maximum < 1) {
+    return { ok: false, reason: "timeout" };
+  }
+  return { ok: true, command: Object.freeze({ executable, argv: Object.freeze(args), cwd: inside, timeoutMs: Math.min(duration, maximum) }) };
+}
+
+const refusal = {
+  "program-name": "COMMAND_DENIED: a check needs a bare executable name",
+  "program-denied": "COMMAND_DENIED: this program is denied in every posture",
+  arguments: "argv must be a list of argument strings",
+  directory: "cwd is outside the authorized root or invalid",
+  "protected-directory": "cwd is protected metadata",
+  timeout: "timeoutMs must be a positive whole number of milliseconds",
+} as const;
+
+function readCheckAnswer(answer: unknown, limits: CheckLimits): { readonly command: Required<CheckCommand> } | { readonly unchecked: string } {
+  if (!isRecord(answer) || ("unchecked" in answer && "executable" in answer)) {
+    return { unchecked: "the checker must return a command or an unchecked reason" };
   }
   if ("unchecked" in answer) {
     return typeof answer.unchecked === "string" && answer.unchecked.trim() !== ""
       ? { unchecked: answer.unchecked.trim() }
       : { unchecked: 'the checker\'s "unchecked" is not a reason' };
   }
-  const refused = (why: string) => ({ unchecked: `refused before review: ${why}` });
-  const command = answer.command;
-  if (!isRecord(command)) return refused('"command" is not an object');
-  const { executable, argv, cwd, timeoutMs } = command;
-  if (typeof executable !== "string" || executable.trim() === "") return refused("no executable");
-  /*
-   * 只认裸名，和 Host 那一道同一条（`node-processes.ts` 不跑任何带路径的可执行文件，`NEVER_RUN` 也按名字认）。
-   * 在这里先拒，带路径的就不会先过一张审查卡、批了再被 Host 拒。相对路径还会按目录解析到模型刚写的文件。
-   */
-  if (/[\\/]/.test(executable)) {
-    return refused("a check names a bare executable (found on the Host's PATH); the Host runs no paths");
-  }
-  if (!Array.isArray(argv) || argv.some((one) => typeof one !== "string")) return refused('"argv" is not a list of strings');
-  if (cwd !== undefined && typeof cwd !== "string") return refused('"cwd" is not a string');
-  let inside: string;
-  try {
-    // 字面上先核一遍；Host 起进程时照旧按真实路径再核。
-    inside = normalizeRelativePath(cwd);
-  } catch (error) {
-    return refused(isPrologueError(error) && error.code === "ROOT_PATH_PROTECTED" ? "cwd is protected metadata" : "cwd is outside the authorized root");
-  }
-  if (timeoutMs !== undefined && (typeof timeoutMs !== "number" || !Number.isInteger(timeoutMs) || timeoutMs < 1)) {
-    return refused("timeoutMs must be a positive whole number of milliseconds");
-  }
-  return { command: { executable, argv, cwd: inside, ...(timeoutMs === undefined ? {} : { timeoutMs: Math.min(timeoutMs, maxTimeoutMs) }) } };
+  const checked = checkAfterWriteCommand(answer, limits);
+  return checked.ok ? checked : { unchecked: `refused before review: ${refusal[checked.reason]}` };
 }
 
 /**
- * 问执行器，等到它答、这一跑停下、或过了它登记的时限，先到的算。后两种把信号递给执行器，它迟到的回答丢掉，
+ * 问执行器，等到它答、这一跑停下、或过了本轮的解析时限，先到的算。后两种把信号递给执行器，它迟到的回答丢掉，
  * 不起进程；这一跑已经停了就不问。
  */
 async function askChecker(
   check: NonNullable<SystemToolInput["afterWrite"]>,
-  path: string,
-  about: AfterWriteCheckAbout,
-): Promise<{ readonly answer: string } | { readonly unchecked: string }> {
-  const run = check.runSignal();
+  context: Omit<WriteCheckContext, "signal">,
+  run: AbortSignal | undefined,
+): Promise<ReturnType<typeof readCheckAnswer>> {
   if (run?.aborted === true) return { unchecked: STOPPED };
   const asking = new AbortController();
   let why: string | undefined;
@@ -136,11 +159,9 @@ async function askChecker(
     giveUp(`the checker did not answer within ${check.answerWithinMs} ms`),
   );
   try {
-    const answering = check.resolve(path, asking.signal, about);
-    // 放弃之后它才失败，也不算没人接的拒绝。
-    answering.catch(() => undefined);
+    const answering = check.resolveCheck(Object.freeze({ ...context, signal: asking.signal }));
     const answer = await Promise.race([answering, givenUp]);
-    return answer === undefined ? { unchecked: why! } : { answer };
+    return why === undefined ? readCheckAnswer(answer, check) : { unchecked: why };
   } catch (error) {
     // 执行器的原话可能带路径或正文，只回码。
     return { unchecked: isPrologueError(error) ? `${error.code}: ${error.safeMessage}` : "the checker's executor failed" };
@@ -162,23 +183,22 @@ async function askChecker(
 export async function checkAfterWrite(
   tool: ToolContext,
   check: NonNullable<SystemToolInput["afterWrite"]>,
-  path: string,
+  written: PatchReceipt,
   call: Pick<ToolCall, "callId" | "gate">,
   operationKey: string,
-): Promise<string> {
+  signal: AbortSignal | undefined,
+): Promise<string | CommandResult> {
   const { input, mutatorOf } = tool;
   const notChecked = (why: string) => `not checked: ${why}`;
   const sessionRef = tool.input.session?.();
   const runRef = tool.input.run?.();
-  const about: AfterWriteCheckAbout = {
-    operationKey,
+  if (!input.rootRef) return notChecked("no workspace");
+  const read = await askChecker(check, {
+    path: written.path, operationKey, rootRef: Object.freeze({ ...input.rootRef }),
     ...(call.callId === undefined ? {} : { writeCallId: call.callId }),
-    ...(sessionRef === undefined ? {} : { session: sessionRef }),
-    ...(runRef === undefined ? {} : { run: runRef }),
-  };
-  const asked = await askChecker(check, path, about);
-  if ("unchecked" in asked) return notChecked(asked.unchecked);
-  const read = readCheckAnswer(asked.answer, check.maxTimeoutMs);
+    ...(sessionRef === undefined ? {} : { session: Object.freeze({ ...sessionRef }) }),
+    ...(runRef === undefined ? {} : { run: Object.freeze({ ...runRef }) }),
+  }, signal);
   if ("unchecked" in read) return notChecked(read.unchecked);
   const { executable, argv, cwd, timeoutMs } = read.command;
   const line = [executable, ...argv].join(" ");
@@ -197,13 +217,19 @@ export async function checkAfterWrite(
   let receipt: Awaited<ReturnType<ReturnType<typeof mutatorOf>["runCommand"]>>;
   try {
     const at = await input.now();
-    /*
-     * 执行器答完之后这一跑才停下：在这里看最后一次。钟要先读——这里到 `runCommand` 把命令记进在途之间不能再有
-     * `await`，之后再停下，由 `abortForeground` 掐在途的那一条。
-     */
-    if (check.runSignal()?.aborted === true) return notChecked(STOPPED);
-    plan = mutatorOf().prepareCommand({ executable, argv, cwd, ...(timeoutMs === undefined ? {} : { timeoutMs }), operationKey });
-    receipt = await mutatorOf().runCommand(plan, at, gate);
+    if (signal?.aborted === true) return notChecked(STOPPED);
+    const writer = mutatorOf();
+    plan = prepareWriteCheck(writer, written, { executable, argv, cwd, timeoutMs, operationKey });
+    const stop = () => {
+      // Run 取消由 abortForeground 接管。仅外层工具到期时，不打断同一跑的其他命令。
+      if (!check.runSignal()?.aborted) void writer.cancelCommand(plan.commandId, "timed-out").catch(() => undefined);
+    };
+    signal?.addEventListener("abort", stop, { once: true });
+    try {
+      receipt = await writer.runCommand(plan, at, gate);
+    } finally {
+      signal?.removeEventListener("abort", stop);
+    }
   } catch (error) {
     return notChecked(isPrologueError(error) ? `${error.code}: ${error.safeMessage}` : "the command failed");
   }
@@ -223,14 +249,13 @@ export async function checkAfterWrite(
   }
   /*
    * 一个信号结束了它（检查器爆堆、被 OOM 杀掉）：没有退出码就没有检查的结论，照实写「没查成」，不写成一个退出码。
-   * 是哪条命令、它的 stderr 照样留下（和有退出码时一样，是 Host 封过顶的那一份）：为什么死往往就写在那里
+   * 是哪条命令、它的 stderr 照样留下（和有退出码时一样，由 Host 按应用配置保留）：为什么死往往就写在那里
    * （`FATAL ERROR: … heap out of memory`）。stdout 不留：没跑完的那一半不是检查的结论。
    */
   const noExitCode = receipt.exitCode === undefined;
-  return [
+  const outcome = [
     `command: ${line}${cwd === "." ? "" : ` (in ${cwd})`}`,
     noExitCode ? notChecked(`no exit code (${NO_EXIT_CODE})`) : `exit ${exitOutcome(receipt)}`,
-    !noExitCode && receipt.stdout && `stdout:\n${receipt.stdout}`,
-    receipt.stderr && `stderr:\n${receipt.stderr}`,
-  ].filter(Boolean).join("\n") + unsaved;
+  ].join("\n");
+  return { outcome, receipt, omitStdout: noExitCode, suffix: unsaved };
 }

@@ -6,7 +6,7 @@
 
 - **底线 #5：只有批准能让候选变成 active。** `propose`（模型 / 提炼器 / App）只产生 `candidate`；`accept`（人）或 `promote`（App 登记的策略 `decide` 返回 `"promote"`）在同一条记录上做一次 CAS：版本 +1、`status: "active"`、写上 `approvedBy`。`update` / `setMeta` / `disable` / `resume` / `restore` / `renew` 对候选一律拒绝；候选只能被批准或删除（`memory.remove` / `memory.purge`）。
 - **状态转换都是对已观察版本的 CAS。** 同一操作重放只确认已提交结果；另一操作在提交后得到 `MEMORY_NOT_ACCEPTED`；跨 Runtime 同时提交时后到者 `STORAGE_CONFLICT`，不覆盖。没有跨表晋升账本、预占或决定封存。
-- **`settleInto` 是一次原子提交。** 目标的修改（写上批准者）与候选的消费（无正文墓碑）进同一个 Host `commitBatch`，两行各自 CAS 自己观察到的存储版本，前面只有一道检查（来源、权限、候选期限、撤权、取消）：两行都落地或都不落地，另一 Runtime 的并发决定使整批冲突、零写入，候选不会被应用两次。存储需提供多行原子提交（Registry `putBatch`），否则 `settleInto` 明确不可用。
+- **`merge` 是一次原子提交。** 正式记录的操作输入同时绑定候选引用和所见版本，第二个同文候选不能复用前一次批准或回执。 目标的修改（写上批准者）与候选的消费（无正文墓碑）进同一个 Host `commitBatch`，两行各自 CAS 自己观察到的存储版本，前面只有一道检查（来源、权限、候选期限、撤权、取消）：两行都落地或都不落地，另一 Runtime 的并发决定使整批冲突、零写入，候选不会被应用两次。存储需提供多行原子提交（Registry `putBatch`），否则 `merge` 明确不可用。
 - **停用只有一种。** 原 paused 并入 `disabled`（`disabled: { reason, atMs }` 只在 `status === "disabled"` 时出现）；`resume` 回到 `active`。
 - **读面。** `memory.get` / `getMany` / `list` / `listScopes` / `recall` / `history` / 默认 `page` 只给批准过的记录；`candidates.get` / `list` 与 `page({ filter: { states: ["candidate"] } })` 给候选。删除预览、恢复检视与 `previewScope` / `removeScope` 包含候选。有界召回读到的候选、停用与墓碑行不计入 `maxScanned`（截止时间仍约束工作量）。批准后的记录不能 `restore` 回它的候选版本。
 - **行形状 2，不迁移旧行。** 旧读者遇到形状 2 的行报 `REGISTRY_SHAPE_AHEAD`，不会把候选当正式记忆读出；本版遇到形状 1 的旧行同样按读不了处理（整范围读取跳过，点名读取报错）。0.1.0-rc 前的本机数据重建。
@@ -21,7 +21,7 @@ App 的记忆许可只有一个回调 `MemoryAuthority.authorize(request) → { 
 - **决定可带只收窄的读限制。** `restrictions` 是可选数组，只用 SDK 策略词汇：每条按 `scopes`（`{ scope, owner }` 名单：只圈这些空间里的条目）、`kinds` / `scenes` / `lifecycles` / `extra`（分类）与 `sources`（`MemoryMeta.source`）圈定条目（列出的维度都要命中；不带 `scopes` 即这次操作涉及的全部空间，所以一次跨个人与项目的召回里两边可以各带各的限制；一个都不列即全部条目；没有分类的条目在分类维度上算命中，没有来源的条目不命中来源清单），`read` 为 `"none"`（不读）或 `"explicit"`（只在点名时读：操作点名了该条，task 读还须 `readMode: "explicit"`）。SDK 冻结这份限制，只用于随它而来的这一次操作（一次 Run 的召回同理），在自己的策略矩阵之上逐条施加，取两者更严的一边：限制给不出矩阵没给的读法，多写的未知键丢掉（只会圈住更多条目）。只作用于面向调用方的读：只有 `read` / `manage-read` 操作的回答里的限制才生效，且只管这次操作自己的读请求；写、批准、删除的回答里带了也忽略，写 / 删除 / 范围清除为自己做的读（修改前读、按键创建的重放查找、`previewScope` 与 `removeScope`、批量修改的 `preview`）一律不收窄，所以暂停、编辑、删除被限制的条目照常成功，清空一个范围也会清掉被限制的条目。范围读（`list` / `listScopes` / `page` / 候选 `list` / `recall` 扫描）跳过被限制的条目；点名读被限制的条目报 `MEMORY_SCOPE_DENIED`。正在跑的 Run 在下一次模型派发前复核已带入的记忆时，被新限制挡住的条目从上下文里退下（记一条 `memory-recalled` 的 `unavailable`），不让整个 Run 失败；真正的撤权或范围拒绝仍照旧让 Run 失败。形状坏的限制（不是数组、有空洞、元素不是对象、`read` 不是这两个值、维度不是字符串数组、`scopes` 不是数组或含未知 scope / 空 owner）按拒绝处理：这次读操作报 `MEMORY_SCOPE_DENIED`，不崩溃，也不再问第二次。App 仍然每次操作只被问一次，仍不逐条判断。App 通常只在 task（`origin: "model"`）读的回答里带限制；管理读要不要带由 App 决定，带了的话管理界面里也会看不到这些条目。
 - **底线 #5：模型永不自批。** `origin: "model"` 的请求只能 read / propose：要 `approve`、正式写入或删除时，SDK 在问 App 之前直接拒绝。App 的回答改变不了这一点。
 - **未装配即不可用；单用户本机记忆须显式选用。** 不传 `memoryAuthority` 时记忆照旧 `RUNTIME_MODULE_UNAVAILABLE`，零调用、零副作用。App 想要单用户本机记忆就显式传 `memoryAuthority: createLocalMemoryAuthority()`：本 App 的操作都属于这一个本机用户；未给 `config.memory.taxonomy` 时只在这时套用 `DEFAULT_MEMORY_TAXONOMY`（一个场景、一个类型、一个长期生命周期，默认配方读 explicit + task），调用上下文为 `{ consumer: LOCAL_MEMORY_CONSUMER, currentScene: 分类默认场景, purpose: "management" }`。App 自带 authority 但不给分类时行为照旧（管理读可用、写入不可用），不套用默认分类。`manual` 预设不变（只读 explicit）。
-- **读一次，信任 Host 存储。** 行解码只核对形状号、行身份/scope/owner 与读取路径用到的字段；业务 key 摘要不再重算，修订历史在 `history` / `restore` 用到时才校验。整范围读取（list、page、recall 扫描、hydrate、候选 hydrate）遇到读不了的单行跳过且不改写它，也不再用该行的旧缓存正文顶替（没有 observations 的 Host 亦然），不连坐整个范围；该行之后能读时自动恢复。点名读取同一行仍明确报错。适用条件或候选关联形状坏的单行同样只在整范围读取里单独跳过。返回前用本 owner 的内存规范缓存做同步栅栏，不做第二次存储读取。
+- **读一次，信任 Host 存储。** 行解码只核对形状号、行身份/scope/owner 与读取路径用到的字段；业务 key 摘要不再重算，修订历史在 `history` / `restore` 用到时才校验。整范围读取（list、page、recall 扫描、候选列表）遇到读不了的单行跳过且不改写它，也不再用该行的旧缓存正文顶替（没有 observations 的 Host 亦然），不连坐整个范围；该行之后能读时自动恢复。点名读取同一行仍明确报错。适用条件或候选关联形状坏的单行同样只在整范围读取里单独跳过。返回前用本 owner 的内存规范缓存做同步栅栏，不做第二次存储读取。
 - **物理成本照实报告。** recall 与 page 的扫描成本不再脱敏成 `unknown`（只有中断的 I/O 仍为 unknown）。
 
 ## Session 清除与 owner 覆盖
@@ -66,7 +66,7 @@ owner coverage 页（`verifyPurgeCoverage`）已删除。实际 purge 带同一 
 
 `list` 先按范围向 App 问一次，再读一次存储并逐条走 SDK 规则；单次调用内只共享已解码的规范条目，不跨调用保存许可。（原「初次许可后持久重读、第二次许可、最终全集许可、最多两轮变化恢复」及给 App 的独立可变副本已随 OM-M01 删除。）
 
-缺分类的 canonical 旧候选由本人明确选择完整分类后，`accept` / `settleInto` 可沿旧身份的管理读许可、新目标接受许可和同一 authority 双身份复核采用；限 management、person 批准、同一个候选 ref，旧 Session 引用不可剥离。已分类但禁用、自动 promote、未知新目标及未知正式 replacement 不获此例外。无新 adopted 标记、状态或写口；细节、工程证据及消费侧验收边界见[本人明确采用短合同](../../../../docs/slices/memory-strategy.md#s2-未分类旧候选的本人明确采用)。
+缺分类的 canonical 旧候选由本人明确选择完整分类后，`accept` / `merge` 可沿旧身份的管理读许可、新目标接受许可和同一 authority 双身份复核采用；限 management、person 批准、同一个候选 ref，旧 Session 引用不可剥离。已分类但禁用、自动 promote、未知新目标及未知正式 replacement 不获此例外。无新 adopted 标记、状态或写口；细节、工程证据及消费侧验收边界见[本人明确采用短合同](../../../../docs/slices/memory-strategy.md#s2-未分类旧候选的本人明确采用)。
 
 动态 App 权限的撤销靠本次决定的 `revoked` 信号：读取交付、写入派发与实际网络使用前同步检查同一次决定，不缓存、不新增授权账本。固定替换候选的 canonical-before 仍由[最终授权短合同](../../../../docs/slices/memory-strategy.md#s2s3-最终授权分类关闭后的候选与网络边界)约束；现有唯一写口、生命周期、来源、版本及取消不可配置掉。
 
@@ -80,7 +80,7 @@ owner coverage 页（`verifyPurgeCoverage`）已删除。实际 purge 带同一 
 
 ## 业务 key
 
-App 声明单值域并通过矩阵分别许可创建与覆盖。write 的 append 保留操作幂等键，reject/replace 使用独立业务 key；同 key 绑定稳定 ref，替换以旧 version/operationId 沿现役唯一写主人和 Host CAS 生效。scope/owner/namespace/domain/key 不可迁移，分类不改变身份；update/setMeta/候选 settleInto 不能绕覆盖门。短摘要只用于满足 Host 寻址长度，完整身份持久核对；删除不复用 key，不新增历史或控制表。具体接口、形状和工程验收见 [业务 key 短合同](../../../../docs/slices/memory-strategy.md#s1-第三片业务-key-的单值创建与条件替换)。
+App 声明单值域并通过矩阵分别许可创建与覆盖。write 的 append 保留操作幂等键，reject/replace 使用独立业务 key；同 key 绑定稳定 ref，替换以旧 version/operationId 沿现役唯一写主人和 Host CAS 生效。scope/owner/namespace/domain/key 不可迁移，分类不改变身份；update/setMeta/候选 merge 不能绕覆盖门。短摘要只用于满足 Host 寻址长度，完整身份持久核对；删除不复用 key，不新增历史或控制表。具体接口、形状和工程验收见 [业务 key 短合同](../../../../docs/slices/memory-strategy.md#s1-第三片业务-key-的单值创建与条件替换)。
 
 ## 落点
 
@@ -114,7 +114,7 @@ Run 开场可将 resident 精确引用与 task 检索组合；全部候选先按
 
 `renew(ref, expiresAtMs, options)` 是管理者对已到期正式条目的明确续期，沿原版本、操作身份和提交授权只改绝对期限，不恢复 disabled、不重建墓碑，不给普通编辑或候选决定续期许可。新期限及当前保留策略、Session 和 grant 仍须成立；重放不重新计算期限。正式 shape 8 保留原 lastOperation 单条恢复身份，旧 reader 拒绝新形状；不新增迁移账本。期限和本人确认归 App，SDK 不提供默认天数或可关闭的授权门；详细边界见 [明确续期短合同](../../../../docs/slices/memory-strategy.md#s1-到期正式记忆的明确续期)。
 
-`page` 按分类、来源、命名空间和状态查询当前获准条目，返回续页游标；实际读取成本缺省隐藏，只有明确诊断许可时才返回；只有一次从头到尾完成的查询才报告 exact 总量。跨页不承诺一致快照，当前文件 Host 仍会枚举整个目录。`preview` 固定选择的 ref、版本、操作和 operationId；`mutateBatch` 沿同一写主人逐项检查并执行，报告冲突、未执行和需对账结果，不把部分成功伪装成原子批量。
+`page` 按分类、来源、命名空间和状态查询当前获准条目，返回续页游标；实际读取成本缺省隐藏，只有明确诊断许可时才返回；只有一次从头到尾完成的查询才报告 exact 总量。跨页不承诺一致快照，当前文件 Host 仍会枚举整个目录。`preview` 固定选择的 ref、版本、操作和 operationId；`mutateBatch` 沿同一写主人逐项检查并执行，报告冲突、未执行和需对账结果，不把部分成功伪装成原子批量。提交前同步复核明确因取消或撤权拒绝时，本项返回 not-executed、reason 与 code，余项停止。已派发而结果不明仍是 unknown，不能拿未派发结论覆盖上次的真实未知。
 
 `page` 在任何 Host 时钟/存储读取前向 App 问一次 `authorize({ operation: "manage-read", scopes: [scope] })`，拒绝时零存储查询；off 不关闭获准管理。逐条只走 SDK 规则（被拒单条跳过），读不了的单行跳过，返回前同步检查本次决定的撤权信号。`scanned`/`cost` 照实报告 Host 的扫描工作量（可能含本 App 其他 owner 的物理记录槽），条目只来自所查范围。见 [管理查询范围短合同](../../../../docs/slices/memory-strategy.md#s1-管理查询范围与成本可见性独立交付)。
 
@@ -157,18 +157,18 @@ Runtime 的 `contextTokenCounter` 为实现注入；每个 Run 固定同一计�
 
 ## 显式离线采用
 
-旧条目绑定的 Session 已 missing/purged 时，管理读及格式采用仍拒绝；现 `memory.purge`（候选同样）可用 `MemoryPurgeOptions.identity: { scope, owner }` 精确定位既存删除决定，在同一删除队列内严格解码旧形状并按原版本/at、当前 delete 许可及 CAS 清除。定位不授予权限，不放宽普通 hydrate/list/get，不返回正文；身份不明墓碑仍不可删。详见[永久清除短合同](../../../../docs/slices/memory-strategy.md#session-永久清除的原决定恢复)。
+旧条目绑定的 Session 已 missing/purged 时，管理读及格式采用仍拒绝；现 `memory.purge`（候选同样）可用 `MemoryPurgeOptions.identity: { scope, owner }` 精确定位既存删除决定，在同一删除队列内严格解码旧形状并按原版本/at、当前 delete 许可及 CAS 清除。定位不授予权限，不放宽普通 list/get，不返回正文；身份不明墓碑仍不可删。详见[永久清除短合同](../../../../docs/slices/memory-strategy.md#session-永久清除的原决定恢复)。
 
-`bindMemory(managementContext).adoptStorage` 为停写后的旧格式采用入口：SDK 保留旧引用、领域版本、正文和已完成候选关联，App 只映射分类并提供当前管理授权。逐行原 at CAS，可从已采用行继续；旧未决 reservation 返回 needs-reconcile，不猜提交事实。已有当前格式不可借此重分类；维护结束后须销毁 Runtime 并重开。它不自动在 hydrate 执行，也不阻止忽略 shape 的任意旧 SDK；消费 App 写入口保护和回退由独立采用合同约束。范围、失败和真实旧包验收见 [离线采用短合同](../../../../docs/slices/memory-strategy.md#显式离线采用保留旧记忆身份与已完成候选)。
+`bindMemory(managementContext).adoptStorage` 为停写后的旧格式采用入口：SDK 保留旧引用、领域版本、正文和已完成候选关联，App 只映射分类并提供当前管理授权。逐行原 at CAS，可从已采用行继续；旧未决 reservation 返回 needs-reconcile，不猜提交事实。已有当前格式不可借此重分类；维护结束后须销毁 Runtime 并重开。它不自动在读取时执行，也不阻止忽略 shape 的任意旧 SDK；消费 App 写入口保护和回退由独立采用合同约束。范围、失败和真实旧包验收见 [离线采用短合同](../../../../docs/slices/memory-strategy.md#显式离线采用保留旧记忆身份与已完成候选)。
 
 离线采用的 `verifyAdoption` 与独立 `authorizeAdoption` 许可已删除；离线句柄打开时向 App 问一次其固定 scopes 的管理读，之后每次检查与删除各自问一次，并始终限在句柄的固定 scopes 与原 Session 选择内。停止旧写主人、完成后销毁维护 Runtime 再重开仍是前提；不增加索引或迁移账。
 ### 有信号的候选形成
 
-形成 slot 可冻结 replacement 的正式 ref/expectedVersion；候选持久保留它，只能沿 settleInto 修改原目标，不能改成创建或追最新版本。草稿 task 只补缺或与 slot 完全相同；candidate 专属 suggestedBasis 不写 meta.basis，inferred 阻止新自动晋升，explicit 仍须独立策略批准。显式 purge 的原正文清理边界不变。字段、兼容与验收见 [形成意图短合同](../../../../docs/slices/memory-strategy.md#s2形成候选的固定替换与保守提示)。
+形成 slot 可冻结 replacement 的正式 ref/expectedVersion；候选持久保留它，只能沿 merge 修改原目标，不能改成创建或追最新版本。草稿 task 只补缺或与 slot 完全相同；candidate 专属 suggestedBasis 不写 meta.basis，inferred 阻止新自动晋升，explicit 仍须独立策略批准。显式 purge 的原正文清理边界不变。字段、兼容与验收见 [形成意图短合同](../../../../docs/slices/memory-strategy.md#s2形成候选的固定替换与保守提示)。
 
 `memory-extractor` 的候选形成沿 [S2 有信号形成短合同](../../../../docs/slices/memory-strategy.md#s2-有信号形成一次提取固定槽位与持久候选)：App 决定触发、固定目标槽位和来源引用，SDK 复核权限并解析完整原件，一次提取后逐槽委托现役 propose。无信号零来源/模型读取；模型只能产草稿，不能批准或扩大分类/范围。形成上限由 `config.memory.formation` 配置；草稿条数（`maxDrafts`）、单条草稿字数（`maxDraftChars`）与证据引文字数（`maxQuoteChars` / `config.memory.limits.maxEvidenceText`）不设 SDK 业务默认值，由调用方按需声明（不声明时仅受槽位数与 `contentLimits` L5 内容边界约束），原件身份、秘密、当前授权和取消门不可配置掉。每条草稿独立校验：一条格式错、引文对不上或含秘密只把该槽报 `rejected`，合法兄弟照常落候选，整体结果为 `partial`；来源原件只解析一次供所有槽共享，各目标仍逐个复核；引文按空白与全半角归一后比对。重放只保证固定槽位，额外模型调用如实计量；候选 TTL 和用户选择归 App。相关旧记忆/候选的 canonical context 接入、语义质量和 assisted 仍须后续闭环，不以本片替代。
 
-App 可通过 `AgentStartInput.memory.facts` 传入可信 plugins / objectKinds / goals，复用 MemoryCallerContext 的字段与有界校验。Run 在首个 await 前深快照并计入幂等指纹；模型查询不能改写，子任务只继承父冻结范围并继续服从自身角色，当前授权仍在使用前核验。恢复只沿既有配方回执，详见 [Run 适用事实合同](../../../../docs/slices/memory-strategy.md#s3run-的可信适用事实)。
+App 可通过 `AgentStartInput.memory.facts` 传入可信 tags，复用 MemoryCallerContext 的字段与有界校验。Run 在首个 await 前深快照并计入幂等指纹；模型查询不能改写，子任务只继承父冻结范围并继续服从自身角色，当前授权仍在使用前核验。恢复只沿既有配方回执，详见 [Run 适用事实合同](../../../../docs/slices/memory-strategy.md#s3run-的可信适用事实)。
 
 
 ## 策略晋升与撤销记录
@@ -205,14 +205,44 @@ App 在矩阵 `read.fallback` 配置 `false` 或 `{ algorithm: "keyword", on: ["
 
 Memory 拥有候选、读取窗口、最终 canonical/当前授权和成本，Context 仍拥有 Run 共享 token 与派发门。主策略通过已有插件替换；触发集合由 App 配置，用户选择留在 App UI。`attempts` 保留实际方法和失败，命中 `by` 表示实际检索方式；未知 usage 不补零、不把检索成功当成实际注入。详见[备用短合同](../../../../docs/slices/memory-strategy.md#s3-c4显式-keyword-备用)。
 
-普通 list 可在 Host 每次重读完整字节后，按其有界 opaque 认证证明复用同一 MemoryRecords 仍持有的原深冻结 canonical；assertRestorable、删除哨兵、并发新 Held、所有 SDK 规则/时间/Session/遗忘保持。证明失效或淘汰走严格冷读，不能让缺失/错误返回旧值。`MemoryAuthority.readInput` 已删除：App 收到的请求总是冻结的封闭形状，不含条目数据。不可配掉安全边界，不新增用户设置；详见[暖读合同](../../../../docs/slices/memory-strategy.md#受限暖读复用与只读授权输入合同2026-11-07用户批准本地实现)。
 
-并发纯读可直接采用同一主人已恢复、匹配本次有效 opaque proof/at/scope/owner 的当前 Held，并经 assertRestorable；不以对象被另一读者重建为由误报业务冲突，也不覆盖该新 Held。无有效证明的 Host/容量禁用冷路径保持原严格恢复与删除哨兵，不用 undefined 充当认证证明。
 
-每次 list 固定实际送往 Host 的 Held/proof 配对；当前仍为该 Held 时，另一查询淘汰缓存后重新认证相同字节、更新未来查询的 proof，不使本次已认证结果误报冲突。同一存储版本（`at`）即同一行：冷读到同版本时保留原 Held，不再逐字段 `stableStringify` 比较；真实变化换值或拒绝。
 
 `runtime.memory.listScopes` 读取固定的多个 scope 的完整获准集合，返回前对整个集合做当前授权；`memory.modelOrigin` 只改模型看到的来源标签，不改存储来源与版本。
 
 ## 单条有界历史、恢复与导出导入 v2
 
 正式记忆记录（shape 9）在单条加密体中维护有界历史快照与 `prunedThroughVersion`，窗口上限由 `config.memory.maxRevisionsPerEntry`（或 `config.memory.limits.maxRevisionsPerEntry`，默认 20）配置。`memory.history` 仅限获准管理读取；`memory.restore`（及批量 `restore`）恢复保留窗口内的指定历史版本并推进领域版本，保留当前 `status`（含 `disabled`），已裁剪版本明确报 `MEMORY_REVISION_PRUNED`，`remove` / `purge` 清空全部历史正文。`MEMORY_EXPORT_VERSION = 2` 导出并导入 `key`、脱敏 `meta`（含通用对象关联 `appliesWhen.objects`，不含 `sessionRef` 与 `goals`）及 `state`，未知版本（含 v1）整包拒绝。详见[本刀短合同](../../../../docs/slices/memory-strategy.md#mem-10--mem-11--mem-19单条有界版本恢复与版本化导出导入-v22026-11-14)。
+
+压缩前候选只接受 App 明示可跨任务复用的事件原件，仍由 app-scheduled 授权、源版本与时效控制。禁止用临时授权或一次性做法代替长期偏好。不会因为触发压缩而引入自动采纳。
+
+### 精确地址与候选决定
+
+App 通过 `memory.get(ref, { scope, owner })`、`getMany` 和 `candidates.get` 重新定位持久记录。已知引用仍可直接读。写操作可传 `identity: { scope, owner }`，身份只做定位。按范围读取使用 `list`、`listScopes` 或 `page`。应用不调用内部预载。`toContextItems` 只投影授权材料和来源，注入职责仍由 Context 和 Run 拥有。
+
+候选仅交出形成、提议、读取、采纳、晋升、合并和拒绝。`merge({ ref, scope, owner }, target, by, options)` 同时核对候选、目标和授权，以一次条件写结算，返回正式记录及其引用、状态、版本。`reject({ ref, scope, owner }, options)` 用删除门处理仍为候选的那一版，不会删掉已采纳条目。未定结果以原 operationId 查询或复验，不另起决定。
+
+### 适用标签
+
+`facts.tags` 和 `appliesWhen.tags` 同为 `Readonly<Record<string, readonly string[]>>`。例如图书馆可以用 `{ branch: ["north"], collection: ["reference"] }`，音频工具可以用 `{ channel: ["voice"] }`。跨维取交集，同维取并集。由 App 构造稳定的复合标识。授权、时间与作用域独立判断。查询不能伪造或扩张事实。
+
+创建记忆策略只需 taxonomy 和 matrix 等实际策略值。策略、分类、开场和召回结果取消人为版本字段。分页和预览依据实际调用者，操作时复查当前授权。具体条目的乐观并发版本、来源身份、策略晋升时决定者与决策修订号仍需传递。
+
+### 写入边界和内容预算
+
+应用、插件和导入的原始数据在进入队列之前取值，拒绝访问器和非 JSON 数据。自有命令直接进入授权与条件提交，业务身份对比使用同一份规范输入。合并、恢复、提炼等拼装出的新内容须经过密钥检查与内容预算。取消、撤权和版本冲突仍由提交者复核。
+应用通过记忆的内容预算与分类策略、引文选项设置自身限制。移除 `MEMORY_META_LIMITS` 和独立的停用原因长度限制。结构化字段仍须符合类型，不再单独限制来源字符数、分类项数或证据条数。
+
+导入时，MemoryStore.contentLimits 只读报告目标的生效内容预算。包中每条记录按这份预算单独检查，短记录不能给超额记录借用空间。重开后查看历史不会因当前写入策略变化而丢失旧记录，重新采纳、恢复或激活时检查现行策略。
+
+每次列表通过 Registry 读取当前作用域、当前版本的完整行。Host 缓存只存密文封套，所有正文走同一认证读取，消费后清零。存储修订号未变时 Memory 保留不可变业务对象。读取不能复活已删除条目或覆盖并发新值。清除预览按单页观察，不对多页作快照承诺，操作前再核对行身份、授权和修订号。
+
+删除预览按实际页边界前进。损坏封套使所属范围预览或无法判定归属的会话预览返回 `partial`，问题不携带地址。`exhausted` 只表示最后一页。
+
+应用可直接 `memory.removeScope({ scope, owner, operationId })`。需要展示影响时先 previewScope 再传 fingerprint。每次执行复核权限，Runtime 为首次决定加密保存原始引用与版本。不保留原文，重试不能扩大到之后的新增条目。移除仍是逐条 remove，部分完成时原操作可续做。物理清除使用 purge 的原合同。纯内存绑定的操作仅在本实例内有效。
+
+独立 createMemoryStore 使用持久库时由 MemoryRowStore.scopeDecisions 原子保存首次选择，同号不同意图须拒绝。未提供此口可照旧先预览、带指纹提交。重启遇到已物理清除的原条目，需用同一作用域、同一引用的后续清除记录核实。缺行本身不代表成功。
+
+管理分页、跨作用域列表和清除预览的读取在交付前复核选中行的会话代次与已观察到的版本，跨页期间清除或修改不能交出旧记录。同一查询只向应用取得一次范围授权。
+
+显式选择 createLocalMemoryAuthority() 后，可只给 config.memory.budgets 或 limits，例如预算 maxItems 为 1 时每次召回最多一条。应用自带授权不隐式启用本机分类。Agent 场景、消费者标识与直接绑定使用同一分类规则。

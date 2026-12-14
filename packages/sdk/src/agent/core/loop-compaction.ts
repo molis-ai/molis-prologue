@@ -10,25 +10,29 @@ import {
   errorFromUnknown,
   type PrologueError,
 } from "../../kernel/core/index.js";
-import type { UsageReceipt, WireMessage } from "../../model/core/index.js";
+import { createConservativeCounter } from "../../context/core/index.js";
+import type { ModelTarget, UsageReceipt, WireMessage } from "../../model/core/index.js";
 import type { RunBudget } from "./budget.js";
 import {
   candidateFromCompactionResult,
+  compactionProjection,
   compactTailCut,
   partitionCompactible,
   toCompactionRecord,
   type AgentHistoryRecord,
 } from "./compaction-history.js";
-import type { AgentLoopInput } from "./loop-contract.js";
-import { refreshMemoryHistory } from "./loop-boundary.js";
+import { prefixSummary } from "./model-dialogue.js";
+import type { AgentLoopInput, PublishCheckpoint } from "./loop-contract.js";
+import { observationLoss, refreshMemoryHistory, refreshObservations } from "./loop-boundary.js";
 
 /**
  * 压一次的结果：`skipped`（没装摘要器、被钩子挡住、没有旧段可压、候选没缩短）、`compacted`、`cancelled`、`failed`。
  *
  * `failed.summaryOnly`：坏的只是**这一份摘要**（摘要器抛错、交回无效或超限的结果），原来的历史照样有效、照样可见。
- * 记忆复核被拒、记忆投影刷新失败不算：那时原来的历史本身就不能再发，谁也不许拿它接着跑（`C-09`）。
+ * 挂载来源撤回、记忆复核被拒、记忆投影刷新失败不算：那时原来的历史本身就不能再发，谁也不许拿它接着跑（`C-09`）。
  */
 export type CompactOnceResult =
+  | { readonly status: "referenced" }
   | { readonly status: "skipped" }
   | { readonly status: "compacted" }
   | { readonly status: "cancelled" }
@@ -66,6 +70,8 @@ async function prepareCompaction(
   history: AgentHistoryRecord[],
   budget: RunBudget,
   needsReconcile: () => boolean,
+  windowTokens: number,
+  overflow: boolean,
   onHistoryRewritten: () => void,
 ) {
   const cancelled = () =>
@@ -76,35 +82,50 @@ async function prepareCompaction(
   const before = await input.guards.fireCompaction?.("before");
   if (before?.blocked === true) return { status: "skipped" } as const;
   try {
+    if (await refreshObservations(input, history)) onHistoryRewritten();
     if (await refreshMemoryHistory(input, history)) onHistoryRewritten();
   } catch (error) {
     return cancelled() ? { status: "cancelled" } as const : { status: "failed", error: errorFromUnknown(error), summaryOnly: false } as const;
   }
-  const cut = compactTailCut(history);
-  if (cut === undefined) return { status: "skipped" } as const;
+  if (cancelled()) return { status: "cancelled" } as const;
+  const projected = compactionProjection(history);
+  // A single large round can have an addressable result but no older rounds.
+  // Publish only the reversible observation projection, never a partial summary.
+  const referenced = projected.some((item, i) => item.text !== history[i]?.text);
+  if (referenced) {
+    for (const [i, item] of projected.entries()) {
+      if (item.text !== history[i]?.text) history[i] = item;
+    }
+    onHistoryRewritten();
+  }
+  const unchanged = { status: referenced ? "referenced" : "skipped" } as const;
+  const cut = compactTailCut(projected, windowTokens, input.guards.keepTailRatio,
+    input.guards.tokenCounter, input.guards.compactAboveTokens, overflow);
+  if (cut === undefined) return unchanged;
   // Preserve complete tool batches and protected records in the current partition.
-  const partitioned = partitionCompactible({ history, cut });
-  if (partitioned.older.length < 1) return { status: "skipped" } as const;
+  const partitioned = partitionCompactible({ history: projected, cut });
+  if (partitioned.older.length < 1) return unchanged;
   if (cancelled()) return { status: "cancelled" } as const;
   input.run.usage.assertCanDispatch();
   budget.assertCanDispatch(await input.run.now());
-  input.run.emit({ type: "compaction-started" });
-  return { status: "ready", cut, partitioned } as const;
+  return { status: "ready", cut, partitioned, projected, unchanged } as const;
 }
 
 /** 造出「压一次」那一步。需要的几样都显式传进来；压缩水位（`compactedContextTokens`）是它和发出前检查共用的一格。 */
 export function createCompactOnce(parts: {
+  readonly publish?: PublishCheckpoint | undefined;
   readonly input: AgentLoopInput;
-  readonly state: { compactedContextTokens: number; compactionEpoch: number };
+  readonly state: { compactedContextTokens: number; compactionEpoch: number; repeatNote: AgentHistoryRecord | undefined;
+    currentTarget: ModelTarget; lastDispatch: import("./model-dialogue.js").PreviousDispatch | undefined };
   readonly history: AgentHistoryRecord[];
   readonly budget: RunBudget;
   readonly windowTokens: number;
   readonly needsReconcile: () => boolean;
   readonly prefix: () => readonly WireMessage[];
   readonly visibleTokens: () => number;
-}): () => Promise<CompactOnceResult> {
+}): (overflow?: boolean) => Promise<CompactOnceResult> {
   const {
-    input, state, history, budget, windowTokens, needsReconcile, prefix, visibleTokens,
+    input, state, history, budget, windowTokens, needsReconcile, prefix, visibleTokens, publish,
   } = parts;
   const compactionUsageCalls = new Set<string>();
   /**
@@ -116,20 +137,22 @@ export function createCompactOnce(parts: {
    * 只有成功、未取消、通过校验且真正缩短可见正文的候选才会原子替换。
    * 失败或取消保留原 history，不再派出模型请求。
    */
-  const compactOnce = async (): Promise<CompactOnceResult> => {
+  const compactOnce = async (overflow = false): Promise<CompactOnceResult> => {
+    const summaryLimit = input.guards.maxSummaryBytes === undefined ? {} : { maxSummaryBytes: input.guards.maxSummaryBytes };
     const compactor = input.guards.compactor;
     if (compactor === undefined) {
       return { status: "skipped" };
     }
-    const prepared = await prepareCompaction(input, history, budget, needsReconcile, () => {
+    const prepared = await prepareCompaction(input, history, budget, needsReconcile, windowTokens, overflow, () => {
       state.compactionEpoch += 1;
     });
     if (prepared.status !== "ready") return prepared;
     const { cut, partitioned } = prepared;
-    const olderView = partitioned.older.map(toCompactionRecord);
-    const retainedView = partitioned.retained.map(toCompactionRecord);
+    const olderView = partitioned.older.map(record => toCompactionRecord(record, input.guards.maxOriginChars));
+    const retainedView = partitioned.retained.map(record => toCompactionRecord(record, input.guards.maxOriginChars));
 
-    const signal = input.run.signal;
+    const local = new AbortController();
+    const signal = input.run.signal ? AbortSignal.any([input.run.signal, local.signal]) : local.signal;
     const halted = () =>
       input.run.isCancelled() ||
       input.guards.control.shouldStop() ||
@@ -145,6 +168,7 @@ export function createCompactOnce(parts: {
     const settle = (next: CompactOnceResult): void => {
       if (settled !== undefined) return;
       settled = next;
+      if (next.status === "cancelled") local.abort();
       wake();
     };
     const onAbort = (): void => settle({ status: "cancelled" });
@@ -157,47 +181,132 @@ export function createCompactOnce(parts: {
     }
     if (halted()) settle({ status: "cancelled" });
 
+    const pass = new AbortController();
+    const passSignal = AbortSignal.any([signal, pass.signal]);
+    const observations = new Set(prepared.projected.flatMap(record => record.observationIds ?? []));
+    const references = prepared.projected.filter(record => record.resourceRef || record.skillAccess || record.observationIds?.length);
+    // Skill-bearing history cannot use prefix replay. Only the records
+    // actually shared with the compactor can contribute to its new summary.
+    // Keep the separate full-history check at dispatch and publication.
+    const summarized = [...partitioned.older, ...partitioned.retained];
+    const skillChecks = [...new Set(summarized.flatMap(record => record.skillAccess ? [record.skillAccess] : []))];
+    const skillAccess = skillChecks.length === 0 ? undefined
+      : skillChecks.length === 1 ? skillChecks[0] : () => skillChecks.every(current => current());
+    const hasReferences = references.length > 0;
+    const memory = summarized.filter(record => record.memory !== undefined);
+    let lostSource = false;
+    const assertSources = async () => {
+      if (passSignal.aborted) throw createPrologueError("CANCELLED", "The summary has ended.");
+      const checkMemory = memory.length ? await input.guards.checkMemory?.(
+        memory.map(({ text, memory }) => ({ text, ...(memory && { memory }) })),
+      ) : undefined;
+      const now = await input.run.now();
+      const current = () => {
+        if (passSignal.aborted || halted()) throw createPrologueError("CANCELLED", "The summary has ended.");
+        input.run.assertCurrent?.();
+        input.run.usage.assertCanDispatch();
+        budget.assertCanDispatch(now);
+        checkMemory?.();
+        if (references.some(record => observationLoss(input, record, now.wallTimeMs))) {
+          lostSource = true;
+          throw createPrologueError("RESOURCE_NOT_PUBLISHED", "An observation was withdrawn during compaction.");
+        }
+      };
+      current();
+      return current;
+    };
     const work = Promise.resolve()
       .then(async () => {
         try {
-          await input.guards.checkMemory?.([...partitioned.older, ...partitioned.retained].map((record) => ({
-            text: record.text, ...(record.memory === undefined ? {} : { memory: record.memory }),
-          })));
+          if (settled !== undefined || halted()) return;
+          input.run.assertCurrent?.();
+          const preparation = await input.guards.beforeCompaction?.(signal);
+          if (settled !== undefined || halted()) return;
+          input.run.emit({ type: "compaction-started", ...(preparation && { preparation }) });
+          await assertSources();
         } catch (error) {
           accessDenied = true;
           throw error;
         }
         if (settled !== undefined || halted()) return;
-        return compactor({
-          older: olderView,
-          reportUsage: usage.report,
-          ...(signal === undefined ? {} : { signal }),
-          ...(partitioned.instructions.length < 1 ? {} : { instructions: partitioned.instructions }),
-          ...(retainedView.length < 1 ? {} : { retained: retainedView }),
+        const counter = input.guards.tokenCounter ?? createConservativeCounter();
+        const request = prefixSummary(input, state, prepared.projected, prefix(), windowTokens, passSignal, usage.report, assertSources);
+        let outstanding: Promise<string | undefined> | undefined;
+        const summarizeWithPrefix: typeof request = request && (args => {
+          if (passSignal.aborted || outstanding) return Promise.resolve(undefined);
+          outstanding = request(args);
+          void outstanding.catch(() => undefined);
+          return outstanding;
         });
+        try {
+          return await compactor({
+            ...(summarizeWithPrefix && { summarizeWithPrefix }),
+            ...summaryLimit,
+            older: olderView,
+            fitsWindow: (system, user) => counter.count(`${system}\n${user}`).tokens <= windowTokens,
+            assertSources,
+            reportUsage: usage.report,
+            signal: passSignal,
+            ...(partitioned.instructions.length < 1 ? {} : { instructions: partitioned.instructions }),
+            ...(retainedView.length < 1 ? {} : { retained: retainedView }),
+          });
+        } finally {
+          // A plugin can return an inline snapshot without awaiting the child it started.
+          // Close the capability first, then wait for that child's actual charges.
+          pass.abort();
+          await outstanding?.catch(() => undefined);
+        }
       })
-      .then((raw) => {
+      .then(async (raw) => {
+        if (lostSource || (hasReferences && await refreshObservations(input, [...prepared.projected]))) {
+          settle({ status: "skipped" });
+          return;
+        }
         if (settled !== undefined) return;
         if (halted()) { settle({ status: "cancelled" }); return; }
+        input.run.assertCurrent?.();
         const built = candidateFromCompactionResult({
-          history,
+          note: state.repeatNote,
+          history: prepared.projected,
           prefix: prefix(),
           cut,
           older: partitioned.older,
           olderIndexes: partitioned.olderIndexes,
           tools: input.recipe.toolSpecs(),
           windowTokens,
+          maxOriginChars: input.guards.maxOriginChars,
+          ...summaryLimit,
           raw,
           counter: input.guards.tokenCounter,
         });
         if (built.kind === "skip") { settle({ status: "skipped" }); return; }
-        candidate = built;
+        const sources = [...observations];
+        if (publish) {
+          const lastCheck = hasReferences ? (await input.run.now()).wallTimeMs : 0;
+          const parts = built.history.flatMap(record => record.snapshot ? [record.snapshot.part] : []);
+          const covered = partitioned.older.flatMap(record => record.cursor ? [record.cursor] : []);
+          await publish({ parts, covered, volatile: hasReferences || memory.length > 0 }, () => {
+            if (input.work.canUseObservation && sources.some(id => !input.work.canUseObservation!(id, lastCheck))) {
+              lostSource = true;
+              throw createPrologueError("RESOURCE_NOT_PUBLISHED", "An observation was withdrawn before the checkpoint commit.");
+            }
+            if (settled || halted()) throw createPrologueError("CANCELLED", "The checkpoint is no longer current.");
+          });
+          if (halted()) { settle({ status: "cancelled" }); return; }
+        }
+        candidate = sources.length || skillAccess
+          ? { ...built, history: built.history.map(record => record.snapshot
+              ? { ...record, ...(sources.length && { observationIds: sources }), ...(skillAccess && { skillAccess }) }
+              : record) }
+          : built;
         settle({ status: "compacted" });
       })
       .catch((error: unknown) => {
         if (settled !== undefined) return;
         if (halted()) { settle({ status: "cancelled" }); return; }
-        settle({ status: "failed", error: errorFromUnknown(error), summaryOnly: !accessDenied });
+        if (lostSource) { settle({ status: "skipped" }); return; }
+        const failure = errorFromUnknown(error);
+        settle({ status: "failed", error: failure, summaryOnly: !accessDenied && failure.code !== "SOURCE_REVISION_REVOKED" });
       });
 
     await gate;
@@ -213,7 +322,7 @@ export function createCompactOnce(parts: {
     if (settled?.status === "skipped") {
       state.compactedContextTokens = visibleTokens();
       input.run.emit({ type: "compaction-skipped", usageRecorded: usage.recorded });
-      return { status: "skipped" };
+      return prepared.unchanged;
     }
     if (settled?.status !== "compacted" || candidate === undefined) {
       const error =
@@ -229,10 +338,12 @@ export function createCompactOnce(parts: {
       return { status: "cancelled" };
     }
 
+    input.run.assertCurrent?.();
     history.length = 0;
     history.push(...candidate.history);
     state.compactionEpoch += 1;
-    state.compactedContextTokens = visibleTokens();
+    const after = visibleTokens();
+    state.compactedContextTokens = after < (input.guards.compactAboveTokens ?? windowTokens) ? 0 : after;
     input.run.emit({ type: "compacted", replaced: candidate.replaced, usageRecorded: usage.recorded });
     await input.guards.fireCompaction?.("after");
     return { status: "compacted" };

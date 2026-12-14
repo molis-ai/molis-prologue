@@ -22,6 +22,8 @@ export type AgentControlState =
 /** 转向：给下一轮加一句话。**不新建 Turn，也不扩权。** */
 export interface SteerInput {
   readonly text: string;
+  /** The current run only. Use session.queueInput to leave an instruction for another run. */
+  readonly mode?: "next-boundary" | "interrupt";
   /**
    * 打断当轮生成。
    *
@@ -251,6 +253,14 @@ export function createAgentControl(
     readonly applied?: readonly string[];
     readonly keys?: ReadonlyMap<string, { readonly inputId: string; readonly fingerprint: string }>;
   },
+): AgentControl {
+  return createRunControl(frozen, hooks, seed);
+}
+
+/** Only the assembly needs the applied target for future children. A queued switch has no such authority. */
+export function createRunControl(
+  frozen: FrozenStart, hooks: Parameters<typeof createAgentControl>[1], seed: Parameters<typeof createAgentControl>[2],
+  onSwitchTaken?: (target: ModelTarget) => void,
 ): AgentControl {
   let state: AgentControlState = "running";
   const steers: { id: string; text: string; source: SteerSource; ready: boolean; interrupt: boolean }[] = [];
@@ -490,6 +500,11 @@ export function createAgentControl(
       // 队列与异步落账共用提交时的值，不保留调用方可变对象。
       assertLive("steered");
       const input = snapshotInput(submitted, "AGENT_CONTROL_INVALID", hooks?.maxInputOriginalChars ?? DEFAULT_INPUT_ORIGINAL_CHARS);
+      const { mode, interrupt: legacy } = input;
+      if ((mode !== undefined && mode !== "next-boundary" && mode !== "interrupt") ||
+          (legacy !== undefined && (typeof legacy !== "boolean" || (mode !== undefined && legacy !== (mode === "interrupt"))))) {
+        throw createPrologueError("AGENT_CONTROL_INVALID", "Choose next-boundary or interrupt. For later runs use session.queueInput.");
+      }
       const { text, source } = input;
       const fingerprint = inputFingerprint(text, source, input.about, input.original);
       if (input.key !== undefined) {
@@ -512,7 +527,7 @@ export function createAgentControl(
       }
       // 只排队，不立刻插进当前轮——当前轮已经冻住了。
       const id = hooks?.newSteerId?.() ?? `steer-${++steerSequence}`;
-      const entry = { id, text, source, ready: hooks?.onSteer === undefined, interrupt: input.interrupt === true };
+      const entry = { id, text, source, ready: hooks?.onSteer === undefined, interrupt: mode === "interrupt" || legacy === true };
       steers.push(entry);
       if (entry.interrupt) {
         interrupt = true;
@@ -601,20 +616,23 @@ export function createAgentControl(
         throw createPrologueError("AGENT_CONTROL_INVALID", "A model switch needs protocol, endpoint and model.");
       }
       // 校验先于排队：不通过就零变化，原目标照跑。
-      await hooks?.onModelSwitch?.(target);
+      const requested = Object.freeze({ protocol: target.protocol, endpoint: target.endpoint, model: target.model,
+        ...(target.credentialRef && { credentialRef: Object.freeze({ ...target.credentialRef }) }) });
+      await hooks?.onModelSwitch?.(requested);
       assertLive("re-targeted");
       const checked: unknown = acceptance?.beforeAccept();
       if (checked && typeof checked === "object" && "then" in checked && typeof checked.then === "function") {
         void Promise.resolve(checked).catch(() => undefined);
         throw createPrologueError("AGENT_CONTROL_INVALID", "A model switch acceptance check must be synchronous.");
       }
-      pendingSwitch = { ...target };
+      pendingSwitch = requested;
       notify();
     },
 
     takeModelSwitch(): ModelTarget | undefined {
       const next = pendingSwitch;
       pendingSwitch = undefined;
+      if (next) onSwitchTaken?.(next);
       return next;
     },
 

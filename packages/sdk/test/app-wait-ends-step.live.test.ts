@@ -1,8 +1,11 @@
+type BoardArrangement = Extract<WaitArrangement, { scope: { kind: "board-step" } }>;
+import { sessionCommands } from "../src/session/core/index.js";
+import { openForInspection as createRuntime, waitOwner } from "./support/storage-inspection.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { createRuntime, type CheckerResult, type ConditionCheckers, type Runtime, type WaitArrangement } from "../src/index.js";
+import { type CheckerResult, type ConditionCheckers, type Runtime, type WaitArrangement } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createNodeHost } from "../src/node.js";
 import { boardOf } from "./support/boards.js";
@@ -27,10 +30,13 @@ async function fixture() {
   const home = mkdtempSync(join(tmpdir(), "prologue-app-wait-ends-"));
   const state = { result: { status: "pending" } as CheckerResult, checks: 0 };
   const conditionCheckers: ConditionCheckers = {
-    describe: (id, version) => id === "job" && version === "1" ? { readOnly: true, checkParams: () => undefined } : undefined,
+    describe: (id) => id === "job" ? { readOnly: true, checkParams: () => undefined } : undefined,
     check: async () => { state.checks++; return state.result; },
   };
-  const open = () => createRuntime({ app: { appId: "prologue.app-wait-ends", appVersion: "1.0.0" }, host: createNodeHost({ storageRoot: join(home, "store") }),
+  let failBoard = false;
+  const open = () => createRuntime({ storageGuard: { beforeWrite({ entries }) {
+    if (failBoard && entries.some(e => e.kind === "taskboards")) { failBoard = false; throw Error("board write interrupted"); }
+  } }, app: { appId: "prologue.app-wait-ends", appVersion: "1.0.0" }, host: createNodeHost({ storageRoot: join(home, "store") }),
     preset: "local-agent", network: { model: true, loopback: true }, conditionCheckers,
     config: { waits: { external: { minFirstMs: 20, maxIntervalMs: 60 } } } });
   let runtime: Runtime = await open();
@@ -43,20 +49,40 @@ async function fixture() {
   for (const id of ["job-1", "job-2", "job-3"]) await runtime.boards.transition({ ref: board.ref, nodeId: id, to: "running" });
   for (const to of ["running", "succeeded"] as const) await runtime.boards.transition({ ref: board.ref, nodeId: "done", to });
   const step = (id = "job-1") => runtime.boards.get(board.ref).nodes.find(node => node.id === id)!;
-  const arrangement = (id = "job-1", over: Partial<WaitArrangement> = {}): WaitArrangement => ({
-    scope: { board: board.ref.id, node: id, generation: step(id).generation },
-    on: [{ kind: "external", check: { checker: { id: "job", version: "1" }, params: { id }, source: { kind: "job", id } } }],
+  const arrangement = (id = "job-1", over: Partial<BoardArrangement> = {}): BoardArrangement => ({
+    scope: { kind: "board-step" as const, board: board.ref.id, node: id, generation: step(id).generation },
+    on: [{ kind: "external", check: { checker: { id: "job" }, params: { id }, source: { kind: "job", id } } }],
     mode: "all", until: "success", onFailure: "continue", onEarlyContinue: "keep",
     // On, to show that nothing goes on from a wait that ends its step even when it may.
     autoContinue: true, afterwards: "end-step", ...over,
   });
-  const arm = (id = "job-1", over: Partial<WaitArrangement> = {}, by: "app" | "agent" = "app") =>
-    runtime.waits.arm({ session: session.ref, reason: `${id} 结束`, by, arrangement: arrangement(id, over) }, Date.now());
+  const arm = (id = "job-1", over: Partial<BoardArrangement> = {}, by: "app" | "agent" = "app") =>
+    by === "agent" ? waitOwner(runtime).arm({ session: session.ref, reason: `${id} 结束`, by, arrangement: arrangement(id, over) }, Date.now()) :
+    runtime.waits.arm({ session: session.ref, reason: `${id} 结束`, by, arrangement: arrangement(id, over) });
   return { get runtime() { return runtime; }, session, board, state, step, arm, arrangement,
+    failNextBoardCommit() { failBoard = true; },
     async reopen() { await runtime.shutdown(); runtime = await open(); },
     async close() { await runtime.shutdown(); rmSync(home, { recursive: true, force: true }); },
   };
 }
+
+it("不替应用限制条件数、截止或理由长度，真实 Node 重启保留逐字理由和每个条件", async () => {
+  const f = await fixture();
+  try {
+    const on = Array.from({ length: 13 }, (_, i) => ({
+      kind: "external" as const, check: { checker: { id: "job" }, params: { id: String(i) } },
+    }));
+    const deadlineMs = (await f.runtime.readClock()).wallTimeMs + 45 * 86400_000;
+    const reason = "  说明\n" + "全文不截断".repeat(900) + "\n  ";
+    const { wait } = await f.runtime.waits.arm({ session: f.session.ref, reason, arrangement: f.arrangement("job-1", { on, deadlineMs }) });
+    expect(wait).toMatchObject({ state: "waiting", reason, deadlineMs, on });
+    await f.reopen();
+    expect(f.runtime.waits.get(wait.ref.id)).toMatchObject({ state: "waiting", reason, deadlineMs, on });
+    f.state.result = { status: "satisfied" };
+    await until(() => f.step().state === "succeeded", "the step did not finish");
+    expect(f.runtime.waits.get(wait.ref.id)?.observations.map(item => item.status)).toEqual(on.map(() => "satisfied"));
+  } finally { await f.close(); }
+}, 15000);
 
 it("AWE-01: a wait without a deadline survives a Node Host restart and ends its step when the job is done", async () => {
   const f = await fixture();
@@ -68,7 +94,7 @@ it("AWE-01: a wait without a deadline survives a Node Host restart and ends its 
 
     await f.reopen();
     // Check well beyond the usual seven-day limit while the job is still pending.
-    await f.runtime.waits.check(wait.createdAtMs + 30 * 24 * 60 * 60 * 1000);
+    await waitOwner(f.runtime).check(wait.createdAtMs + 30 * 24 * 60 * 60 * 1000);
     expect(f.runtime.waits.get(wait.ref.id)).toMatchObject({ state: "waiting", afterwards: "end-step", checks: { generation: 2 } });
     expect(f.runtime.waits.get(wait.ref.id)).not.toHaveProperty("deadlineMs");
     expect(f.step().wait?.ref).toEqual(wait.ref);
@@ -102,8 +128,8 @@ it("AWE-03: cancelling leaves the step as it was and free to wait again; going o
   const f = await fixture();
   try {
     const first = await f.arm();
-    await expect(f.runtime.waits.continueEarly(first.wait.ref.id, Date.now())).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
-    await f.runtime.waits.cancel(first.wait.ref.id, Date.now(), "换一个作业");
+    await expect(f.runtime.waits.continueEarly(first.wait.ref.id)).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    await f.runtime.waits.cancel(first.wait.ref.id, "换一个作业");
     expect([f.runtime.waits.get(first.wait.ref.id)?.state, f.step().state, f.step().wait, f.step().continuation]).toEqual(["cancelled", "running", undefined, undefined]);
     const second = await f.arm();
     f.state.result = { status: "satisfied" };
@@ -116,14 +142,14 @@ it.each(["cancel", "shutdown"] as const)("a Run stopped by %s ends its own wait 
   const f = await fixture();
   try {
     const credential = await f.runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
-    const run = await f.session.startRun({
+    const run = await sessionCommands(f.session).startRun({
       protocol: "openai-compatible", endpoint: "http://127.0.0.1:1/chat", model: "fixture", credentialRef: credential.ref,
       messages: [{ role: "user", text: "wait" }],
     }, ({ onCancelRequest }) => new Promise<void>(resolve => onCancelRequest(resolve)));
     const independent = await f.arm("job-2");
     const { wait } = await f.runtime.waits.arm({
       session: f.session.ref, run: run.ref, by: "app", reason: "follow up on this Run's job", arrangement: f.arrangement(),
-    }, Date.now());
+    });
     if (how === "cancel") {
       await run.cancel();
       await until(() => f.runtime.waits.get(wait.ref.id)?.state === "cancelled" && !f.step().wait, "the stopped Run kept its wait");
@@ -189,10 +215,14 @@ it("AWE-06: a step ended or handed on another way drops the wait; the registry c
 it("AWE-07: on reopen, a wait that ended while the board still held it ends the step; one that is nowhere is only dropped", async () => {
   const f = await fixture();
   try {
-    const { wait } = await f.arm("job-1", { on: [{ kind: "node", board: f.board.ref.id, node: "done" }] });
-    // A crash between the wait's end and the board's: a step still holds the wait that is over.
+    // The real wait commits on job-2. Interrupt its own board commit, leaving the exact binding in place.
+    const stop = f.runtime.waits.subscribe(event => { if (event.type === "settled") f.failNextBoardCommit(); });
+    await expect(f.arm("job-2", { on: [{ kind: "node", board: f.board.ref.id, node: "done" }] })).rejects.toThrow();
+    stop();
+    const wait = f.runtime.waits.list({ board: f.board.ref.id, node: "job-2" })[0]!;
+    expect(wait.state).toBe("satisfied");
+    expect(f.step("job-2").wait?.ref).toEqual(wait.ref);
     const scope = (node: string) => ({ node, generation: f.step(node).generation });
-    await runBoardOf(f.runtime).armWait({ ref: f.board.ref, scope: scope("job-2"), wait: wait.ref, target: f.session.ref, auto: true, ends: true });
     // A crash between the board's write and the wait's: a step holds a wait that was never written.
     await runBoardOf(f.runtime).armWait({ ref: f.board.ref, scope: scope("job-3"), wait: mintRef("wait", "nowhere"), target: f.session.ref, auto: true, ends: true });
     await f.reopen();
@@ -201,3 +231,148 @@ it("AWE-07: on reopen, a wait that ended while the board still held it ends the 
     expect(f.runtime.ledgerFailures).toEqual([]);
   } finally { await f.close(); }
 }, 20_000);
+
+it.each(["satisfy", "archive", "handoff", "cancel", "restart", "purge", "archive-after-commit"])("observes without a board or a new Run (%s)", async action => {
+  const home = mkdtempSync(join(tmpdir(), "prologue-session-observe-"));
+  const arrived = Promise.withResolvers<AbortSignal>(), release = Promise.withResolvers<CheckerResult>();
+  const saved = Promise.withResolvers<void>(), ack = Promise.withResolvers<void>();
+  let delay = false;
+  const events: string[] = [], scopes: unknown[] = [];
+  let checks = 0;
+  const open = async () => {
+    const host = createNodeHost({ storageRoot: home });
+    const commit = host.storage.commit.bind(host.storage);
+    host.storage.commit = async request => {
+      const result = await commit(request);
+      if (delay && request.kind.endsWith("~waits")) { saved.resolve(); await ack.promise; }
+      return result;
+    };
+    const rt = await createRuntime({
+      app: { appId: "prologue.observe", appVersion: "1.0.0" }, host,
+      preset: "local-agent", config: { waits: { external: { minFirstMs: 5 } } },
+      conditionCheckers: {
+        describe: id => id === "print@store" ? { readOnly: true, checkParams: () => undefined } : undefined,
+        async check(request, signal) {
+          checks++;
+          scopes.push(request.scope); arrived.resolve(signal);
+          return release.promise;
+        },
+      },
+    });
+    rt.waits.subscribe(e => events.push(e.type + "/" + e.wait.state));
+    return rt;
+  };
+  let rt = await open();
+  try {
+    const original = await rt.sessions.create(), session = original.ref;
+    const arrangement = {
+      scope: { kind: "session", session }, mode: "all", until: "success",
+      on: [{ kind: "external", check: { checker: { id: "print@store" }, params: {} } }],
+    } as const;
+    const request = { session, arrangement, reason: "printing" };
+    const other = await rt.sessions.create();
+    await expect(rt.waits.arm({ ...request, session: other.ref })).rejects.toMatchObject({ code: "WAIT_CONDITION_INVALID" });
+    await expect(rt.waits.arm({ ...request, arrangement: Object.assign({}, arrangement, { autoContinue: true }) as WaitArrangement }))
+      .rejects.toMatchObject({ code: "WAIT_CONDITION_INVALID" });
+    expect(rt.waits.list()).toEqual([]);
+    const { wait } = await rt.waits.arm(request);
+    expect(rt.waits.list({ session: session.id, states: ["waiting"] }).map(w => w.ref)).toEqual([wait.ref]);
+    expect(rt.waits.list({ board: "any" })).toEqual([]);
+    await expect(rt.waits.continueEarly(wait.ref.id)).rejects.toMatchObject({ code: "WAIT_CONDITION_INVALID" });
+    const signal = await arrived.promise;
+    expect(scopes).toEqual([arrangement.scope]);
+    expect(events).toEqual([]);
+    if (action === "cancel") await rt.waits.cancel(wait.ref.id);
+    if (action === "archive") await original.archive();
+    if (action === "handoff") {
+      const moved = await rt.handoffSession({ from: session, idempotencyKey: "adopt" });
+      expect(rt.waits.list({ session: moved.sessionSuccessor.id })).toEqual([]);
+    }
+    if (action === "purge") await original.purge(await original.previewPurge());
+    if (action === "restart") {
+      await rt.shutdown();
+      rt = await open();
+      await until(() => checks === 2, "check did not restart");
+    }
+    if (action === "archive-after-commit") {
+      delay = true;
+      release.resolve({ status: "satisfied" });
+      await saved.promise;
+      const archiving = original.archive();
+      ack.resolve();
+      await archiving;
+    } else if (action !== "satisfy") expect(signal.aborted).toBe(true);
+    release.resolve({ status: "satisfied" });
+    const expected = action === "restart" || action === "satisfy" || action === "archive-after-commit" ? "satisfied" : "cancelled";
+    if (action !== "purge") await until(() => rt.waits.get(wait.ref.id)?.state === expected, "wait did not settle");
+    expect(events).toEqual(action === "purge" ? [] : ["settled/" + expected]);
+    await rt.shutdown();
+    rt = await open();
+    expect(rt.waits.get(wait.ref.id)?.state).toBe(action === "purge" ? undefined : expected);
+    expect(checks).toBe(action === "restart" ? 2 : 1);
+    expect(rt.boards.refs()).toEqual([]);
+    const restored = await rt.sessions.open(session);
+    if (restored) expect(await restored.terminalRuns()).toEqual([]);
+    expect(rt.subagents.list()).toEqual([]);
+  } finally {
+    ack.resolve(); release.resolve({ status: "pending" });
+    await rt.shutdown();
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 15000);
+
+it.each(["armed", "observed", "other runtime"])("never revives a Session observation after archive and restore (%s)", async pause => {
+  const home = mkdtempSync(join(tmpdir(), "prologue-observe-archive-"));
+  const landed = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  let checks = 0, writes = 0;
+  const open = async (delay = false) => {
+    const host = createNodeHost({ storageRoot: home });
+    if (delay) {
+      const commit = host.storage.commit.bind(host.storage);
+      host.storage.commit = async request => {
+        const saved = await commit(request);
+        if (request.kind.endsWith("~waits") && ++writes === (pause === "observed" ? 2 : 1)) {
+          landed.resolve(); await release.promise;
+        }
+        return saved;
+      };
+    }
+    return createRuntime({
+      app: { appId: "prologue.observe", appVersion: "1.0.0" }, host, preset: "local-agent",
+      conditionCheckers: {
+        describe: () => ({ readOnly: true, checkParams: () => undefined }),
+        async check() { checks++; return { status: "satisfied" }; },
+      },
+    });
+  };
+  let rt = await open(pause !== "other runtime");
+  try {
+    const original = await rt.sessions.create(), session = original.ref;
+    const second = pause === "other runtime" ? await open() : undefined;
+    const arm = rt.waits.arm({ session, reason: "receipt", arrangement: {
+      scope: { kind: "session", session }, mode: "all", until: "success",
+      on: [{ kind: "external", check: { checker: { id: "receipt" }, params: {}, schedule: { firstMs: 60000 } } }],
+    } });
+    if (second) {
+      try {
+        await arm;
+        const handle = (await second.sessions.open(session))!;
+        await handle.archive(); await handle.restore();
+      } finally { await second.shutdown(); }
+    } else {
+      await landed.promise;
+      const archiving = original.archive(), restoring = original.restore();
+      release.resolve();
+      const [result, archived, restored] = await Promise.allSettled([arm, archiving, restoring]);
+      expect(result).toMatchObject({ status: "rejected", reason: { code: "SESSION_NOT_ACTIVE" } });
+      expect(archived.status).toBe("fulfilled");
+      expect(restored.status).toBe("fulfilled");
+    }
+    await rt.shutdown();
+    rt = await open();
+    expect(rt.waits.list({ session: session.id }).map(wait => wait.state)).toEqual(["cancelled"]);
+    expect(checks).toBe(0);
+  } finally {
+    release.resolve(); await rt.shutdown(); rmSync(home, { recursive: true, force: true });
+  }
+}, 15000);

@@ -24,6 +24,10 @@ function frozenGrants(grants: SandboxGrants): SandboxGrants {
   });
 }
 function canonicalMatcher(match: RuleMatcher): Record<string, unknown> {
+  if (match.what === "after-write-check") {
+    const { rootRef, path, cwd, timeoutMs, executable, argv } = match;
+    return { what: match.what, rootRef: [rootRef.kind, rootRef.id, rootRef.revision], path, cwd, timeoutMs, executable, argv };
+  }
   return Object.fromEntries(Object.entries(match as Record<string, unknown>).filter(([, value]) => value !== undefined).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
 }
 /**
@@ -68,7 +72,7 @@ export class RememberedRules {
     if (remember === undefined) {
       return "once";
     }
-    const rule = this.rememberedRule(entry, remember);
+    const rule = normalizeRule(this.rememberedRule(entry, remember));
     const wiring = this.permissions;
     if (wiring === undefined) {
       this.learned.push(rule);

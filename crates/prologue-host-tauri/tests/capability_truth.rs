@@ -329,19 +329,49 @@ fn plain_init_is_the_default_set() {
 }
 
 #[test]
-fn things_this_host_does_not_do_stay_absent() {
+fn grants_do_not_override_sandbox_or_built_in_intake() {
     // 声明能力表这件事**不给 App 一个把没实现的东西说成有的口**。
     let capabilities = Capabilities::granting(&[
         "prologue-host-tauri:workspace-write",
         "prologue-host-tauri:workspace-command",
     ]);
     let receipt = shake(&app_granting(&capabilities));
-    assert_eq!(capability(&receipt, "sandbox"), "absent");
-    assert_eq!(capability(&receipt, "resource.intake"), "absent");
+    let basic = shake(&app_with(prologue_host_tauri::testing::init()));
+    assert_eq!(
+        capability(&receipt, "sandbox"),
+        capability(&basic, "sandbox")
+    );
+    assert_eq!(capability(&receipt, "resource.intake"), "present");
+    assert_eq!(capability(&basic, "resource.intake"), "present");
 }
 
 #[test]
 fn handshake_reports_how_egress_really_goes() {
+    // Never mutate the environment of concurrent tests.
+    if std::env::var_os("PROLOGUE_TEST_EGRESS_ENV").is_none() {
+        for mode in ["direct", "system"] {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child
+                .args(["--exact", "handshake_reports_how_egress_really_goes"])
+                .env("PROLOGUE_TEST_EGRESS_ENV", mode);
+            for name in [
+                "all_proxy",
+                "ALL_PROXY",
+                "http_proxy",
+                "https_proxy",
+                "HTTPS_PROXY",
+                "SSL_CERT_FILE",
+                "NODE_EXTRA_CA_CERTS",
+            ] {
+                child.env_remove(name);
+            }
+            if mode == "system" {
+                child.env("HTTPS_PROXY", "http://127.0.0.1:8443");
+            }
+            assert!(child.status().unwrap().success());
+        }
+        return;
+    }
     let receipt = shake(&app_with(prologue_host_tauri::testing::init()));
     let manifest = &receipt["manifest"];
     assert_eq!(
@@ -354,9 +384,13 @@ fn handshake_reports_how_egress_really_goes() {
     );
     // 托管在桌面壳里：关窗口就没了。
     assert_eq!(manifest["detached"], false);
-    // 显式不走代理，只认内置根。
+    let proxy = if std::env::var("PROLOGUE_TEST_EGRESS_ENV").unwrap() == "system" {
+        "system"
+    } else {
+        "none"
+    };
     assert_eq!(
         manifest["enterpriseNetwork"],
-        json!({ "proxy": "none", "trust": "bundled" })
+        json!({ "proxy": proxy, "trust": "bundled" })
     );
 }

@@ -46,6 +46,11 @@ class ScopedStorageView {
     return checked;
   }
 
+  /** Register only names that the Host can address after applying the owner prefix. */
+  assertKind(kind: StorageKind): void {
+    assertStorageSegment(this.scoped(kind), "kind");
+  }
+
   protected scoped(kind: StorageKind): string {
     return `${this.prefix}${this.own(kind, "kind")}`;
   }
@@ -71,10 +76,6 @@ class ScopedStorageView {
         ...(source.readSecureMany === undefined ? {} : {
           readSecureMany: (ids: readonly string[]) => source.readSecureMany!(ids.map(id => this.own(id, "id"))),
         }),
-        ...(source.readAuthenticatedMany === undefined ? {} : {
-          readAuthenticatedMany: (requests: readonly { readonly id: string; readonly proof?: object }[]) =>
-            source.readAuthenticatedMany!(requests.map(one => ({ ...one, id: this.own(one.id, "id") }))),
-        }),
         refresh: async ids => wrap(await source.refresh(ids.map(id => this.own(id, "id"))), { source, view }) };
       return Object.freeze(view);
     };
@@ -83,7 +84,7 @@ class ScopedStorageView {
       capture: async ids => wrap(await reader.capture(ids.map(id => this.own(id, "id")))),
       page: async input => { const page = await reader.page(input); return { ...page, observation: wrap(page.observation) }; },
       ...(reader.pagePrefix === undefined ? {} : {
-        pagePrefix: async (input: { readonly prefix: string; readonly limit: number; readonly cursor?: string; readonly retainAuthentication?: true }) => {
+        pagePrefix: async (input: { readonly prefix: string; readonly limit: number; readonly cursor?: string }) => {
           const page = await reader.pagePrefix!({ ...input, prefix: this.own(input.prefix, "id") });
           return { ...page, observation: wrap(page.observation) };
         },
@@ -115,6 +116,7 @@ class ScopedStorageView {
 export type StorageWriteOperation = "commit" | "commitBatch" | "remove" | "purge" | "discard";
 
 export interface StorageWriteEntry {
+  readonly batchAction?: StorageCommitInput["batchAction"];
   readonly kind: StorageKind;
   readonly id: string;
 }
@@ -130,7 +132,7 @@ export interface StorageWriteContext {
  * Runtime's internal owner prefix. Can only tighten/observe; never bypasses Runtime closed state or Host checks.
  */
 export interface StorageGuard {
-  /** Synchronous notification when a write begins; optional returned cleanup runs in `finally`. */
+  /** Cleanup observes settlement. Its errors are audited and cannot replace the original receipt or refusal. */
   onWriteStart?(context: StorageWriteContext): (() => void) | void;
   /**
    * Optional pre-write revocation check. May await external state, then return a synchronous read-only fence
@@ -150,11 +152,34 @@ function invokeSyncFence(fence: () => void): void {
   }
 }
 
+/** A bare check requires Host acceptance. A dispatch check also works with a synchronous send to a remote Host. */
+type DispatchCheck = {
+  readonly beforeDispatch: () => void;
+  readonly afterAuthorization?: () => Promise<void>;
+  /** A closing owner may give up an unresolved application guard. Never interrupt a Host commit. */
+  readonly stopWaiting?: AbortSignal;
+  /** An outcome observer alone must not change the Host operation. A real guard still runs inside the Host. */
+  readonly observeOnly?: true;
+};
+type WriteCheck = (() => void) | DispatchCheck;
+
+async function waitForGuard<T>(guard: T | PromiseLike<T>, signal: AbortSignal): Promise<T> {
+  let abort!: () => void;
+  const stopped = new Promise<never>((_, reject) => {
+    abort = () => reject(createPrologueError("STORAGE_UNAVAILABLE", "The write was still awaiting application authorization at shutdown."));
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+  });
+  try { return await Promise.race([guard, stopped]); }
+  finally { signal.removeEventListener("abort", abort); }
+}
+
 export class ScopedStorage extends ScopedStorageView {
   constructor(
     private readonly writer: HostStorage,
     identity: RuntimeIdentity,
     private readonly guard?: StorageGuard,
+    private readonly cleanupFailed?: () => void,
   ) {
     super(writer, identity);
   }
@@ -173,19 +198,49 @@ export class ScopedStorage extends ScopedStorageView {
     entries: readonly StorageWriteEntry[],
     dispatch: (fence?: () => void) => Promise<T>,
     deferFence = false,
+    check?: WriteCheck,
   ): Promise<T> {
     this.assertOpen();
+    const sendCurrent = (app?: () => void): Promise<T> => {
+      this.assertOpen();
+      if (!deferFence && typeof check === "function") {
+        throw createPrologueError("STORAGE_UNAVAILABLE", "This Host does not support guarded storage commits.");
+      }
+      if (app === undefined && (check === undefined || (typeof check === "object" && check.observeOnly))) {
+        check?.beforeDispatch();
+        return dispatch();
+      }
+      const current = () => {
+        this.assertOpen();
+        if (app) invokeSyncFence(app);
+        if (check) invokeSyncFence(typeof check === "function" ? check : check.beforeDispatch);
+        this.assertOpen();
+      };
+      if (deferFence) return dispatch(current);
+      current();
+      return dispatch();
+    };
+    // Time-sensitive domains can sample a Host clock after an asynchronous App
+    // authorization. The synchronous application and domain fences still run last.
+    const send = (app?: () => void): Promise<T> => typeof check === "object" && check.afterAuthorization
+      ? check.afterAuthorization().then(() => sendCurrent(app)) : sendCurrent(app);
     const guard = this.guard;
-    if (guard === undefined) return dispatch();
+    if (guard === undefined) return send();
     const context: StorageWriteContext = Object.freeze({
       operation,
-      entries: Object.freeze(entries.map((entry) => Object.freeze({ kind: entry.kind, id: entry.id }))),
+      entries: Object.freeze(entries.map((entry) => Object.freeze({ ...entry }))),
     });
-    const onSettled = guard.onWriteStart?.(context);
+    const cleanup = guard.onWriteStart?.(context);
+    const onSettled = cleanup === undefined ? undefined : () => {
+      try {
+        const result: unknown = cleanup();
+        if (result !== undefined) void Promise.resolve(result).catch(() => this.cleanupFailed?.());
+      } catch { this.cleanupFailed?.(); }
+    };
     const finish = (work: Promise<T>): Promise<T> =>
       onSettled === undefined ? work : work.finally(() => onSettled());
     if (guard.beforeWrite === undefined) {
-      try { return finish(dispatch()); }
+      try { return finish(send()); }
       catch (error) { onSettled?.(); return Promise.reject(error); }
     }
     let checked: void | (() => void) | Promise<void | (() => void)>;
@@ -196,10 +251,7 @@ export class ScopedStorage extends ScopedStorageView {
       && "then" in checked && typeof (checked as PromiseLike<unknown>).then === "function";
     if (!isThenable) {
       try {
-        this.assertOpen();
-        const fence = typeof checked === "function" ? () => invokeSyncFence(checked as () => void) : undefined;
-        if (!deferFence) fence?.();
-        return finish(dispatch(fence));
+        return finish(send(typeof checked === "function" ? checked as () => void : undefined));
       } catch (error) {
         onSettled?.();
         return Promise.reject(error);
@@ -207,77 +259,63 @@ export class ScopedStorage extends ScopedStorageView {
     }
     return (async () => {
       try {
-        const resolved = await checked;
-        this.assertOpen();
-        const fence = typeof resolved === "function" ? () => invokeSyncFence(resolved) : undefined;
-        if (!deferFence) fence?.();
-        return await dispatch(fence);
+        const stop = typeof check === "object" ? check.stopWaiting : undefined;
+        const resolved = await (stop ? waitForGuard(checked, stop) : checked);
+        return await send(typeof resolved === "function" ? resolved : undefined);
       } finally {
         onSettled?.();
       }
     })();
   }
 
-  async commit(input: StorageCommitInput, assertCurrent?: () => void): Promise<StorageRecord> {
-    if (assertCurrent !== undefined) return (await this.commitBatch([input], assertCurrent))[0]!;
+  async commit(input: StorageCommitInput, check?: WriteCheck): Promise<StorageRecord> {
+    if (input.batchAction) return (await this.commitBatch([input], check))[0]!;
+    if (typeof check === "function") return (await this.commitBatch([input], check))[0]!;
     const kind = this.scoped(input.kind);
     const id = this.own(input.id, "id");
     const scoped = { ...input, kind, id };
-    const hasGuarded = this.writer.commitGuarded !== undefined;
+    const guarded = this.writer.commitGuarded?.bind(this.writer);
     return this.strip(
       await this.write(
         "commit",
         [{ kind: input.kind, id }],
         (fence) =>
-          fence !== undefined && this.writer.commitGuarded !== undefined
-            ? this.writer.commitGuarded([scoped], fence).then((records) => records[0]!)
+          fence && guarded
+            ? guarded([scoped], fence).then((records) => records[0]!)
             : this.writer.commit(scoped),
-        hasGuarded,
+        guarded !== undefined, check,
       ),
     );
   }
 
-  async commitBatch(inputs: readonly StorageCommitInput[], assertCurrent?: () => void): Promise<readonly StorageRecord[]> {
+  async commitBatch(inputs: readonly StorageCommitInput[], check?: WriteCheck): Promise<readonly StorageRecord[]> {
     const entries: StorageWriteEntry[] = [];
     const scoped = inputs.map((input) => {
       const id = this.own(input.id, "id");
-      entries.push({ kind: input.kind, id });
+      entries.push({ kind: input.kind, id, ...(input.batchAction && { batchAction: input.batchAction }) });
       return { ...input, kind: this.scoped(input.kind), id };
     });
-    const hasGuarded = this.writer.commitGuarded !== undefined;
-    const dispatch = (fence?: () => void) => {
-      if (assertCurrent === undefined && fence === undefined) return this.writer.commitBatch(scoped);
-      if (this.writer.commitGuarded === undefined) {
-        if (assertCurrent !== undefined) throw createPrologueError("STORAGE_UNAVAILABLE", "This Host does not support guarded storage commits.");
-        return this.writer.commitBatch(scoped);
-      }
-      const composed =
-        fence === undefined
-          ? assertCurrent!
-          : assertCurrent === undefined
-            ? fence
-            : () => { fence(); assertCurrent(); };
-      return this.writer.commitGuarded(scoped, composed);
-    };
-    return (await this.write("commitBatch", entries, dispatch, hasGuarded)).map((record) => this.strip(record));
+    const guarded = this.writer.commitGuarded?.bind(this.writer);
+    const records = await this.write("commitBatch", entries,
+      fence => fence && guarded ? guarded(scoped, fence) : this.writer.commitBatch(scoped),
+      guarded !== undefined, check);
+    return records.map(record => this.strip(record));
   }
 
-  async remove(input: { kind: StorageKind; id: string; expectedVersion: number }): Promise<StorageRecord> {
+  async remove(input: { kind: StorageKind; id: string; expectedVersion: number }, check?: DispatchCheck): Promise<StorageRecord> {
     const kind = this.scoped(input.kind);
     const id = this.own(input.id, "id");
     return this.strip(
       await this.write("remove", [{ kind: input.kind, id }], () =>
-        this.writer.remove({ ...input, kind, id }),
-      ),
+        this.writer.remove({ ...input, kind, id }), false, check),
     );
   }
 
-  async purge(input: { kind: StorageKind; id: string }): Promise<void> {
+  async purge(input: { kind: StorageKind; id: string }, check?: DispatchCheck): Promise<void> {
     const kind = this.scoped(input.kind);
     const id = this.own(input.id, "id");
     await this.write("purge", [{ kind: input.kind, id }], () =>
-      this.writer.purge({ kind, id }),
-    );
+      this.writer.purge({ kind, id }), false, check);
   }
 
   async discard(input: { kind: StorageKind; id: string }): Promise<void> {

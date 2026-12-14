@@ -361,10 +361,7 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
         basis: "explicit",
         appliesWhen: {
           task: "查看 /Users/alice/work/secret-repo/package.json",
-          plugins: ["coding"],
-          objectKinds: ["repository"],
-          goals: ["g-local-1"],
-          objects: [{ plugin: "molis.goals", kind: "goal", id: "goal-1" }],
+          tags: { mode: ["coding"], format: ["repository"], association: ["issue:1"], location: ["/Users/alice/tmp"] },
         },
         evidence: [{ kind: "quote", ref: "/Users/alice/notes.md", text: "她说用 pnpm" }],
       },
@@ -374,16 +371,16 @@ describe("MEM-11: Export v2 结构化字段、状态、通用对象关联与有�
     const pack = await exportMemories({ store: from, scopes: [MINE], ownerMapping: {} });
     expect(pack.version).toBe(2);
     expect(JSON.stringify(pack)).not.toContain("/Users/alice");
-    expect(JSON.stringify(pack)).not.toContain("g-local-1");
+    expect(pack.entries[0]?.meta?.appliesWhen?.tags?.location).toEqual(["[redacted path]"]);
     expect(pack.entries[0]?.key).toEqual({ domain: "preferences", key: "pkg-mgr" });
-    expect(pack.entries[0]?.meta?.appliesWhen?.objects).toEqual([{ plugin: "molis.goals", kind: "goal", id: "goal-1" }]);
+    expect(pack.entries[0]?.meta?.appliesWhen?.tags?.association).toEqual(["issue:1"]);
     expect(pack.entries[0]?.state).toEqual({ status: "disabled", reason: "依据来自 [redacted path]", atMs: 0 });
 
     const receipt = await importMemories({ operationId: "import-v2", store: into, pack });
     expect(receipt).toMatchObject({ written: 1, skipped: 0, cancelled: false });
     const imported = (await into.list(MINE))[0]!;
     expect(imported.key).toEqual({ domain: "preferences", key: "pkg-mgr" });
-    expect(imported.meta.appliesWhen?.objects).toEqual([{ plugin: "molis.goals", kind: "goal", id: "goal-1" }]);
+    expect(imported.meta.appliesWhen?.tags?.association).toEqual(["issue:1"]);
     expect(imported.meta.sessionRef).toBeUndefined();
     expect(imported.disabled?.reason).toBe("依据来自 [redacted path]");
   });

@@ -109,11 +109,7 @@ describe("循环真的停在等人上", () => {
     const event = await awaiting;
 
     const now = await runtime.readClock();
-    await runtime.effects.pendings.answer(
-      event.pendingRef,
-      { kind: "effect-approval", answer: "allow" },
-      now,
-    );
+    await runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: "allow" });
 
     await new Promise<void>((resolve) => {
       const timer = setInterval(() => {
@@ -134,11 +130,7 @@ describe("循环真的停在等人上", () => {
     const event = await awaiting;
 
     const now = await runtime.readClock();
-    const outcome = await runtime.effects.pendings.answer(
-      event.pendingRef,
-      { kind: "effect-approval", answer: "deny" },
-      now,
-    );
+    const outcome = await runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: "deny" });
     expect(outcome.authorized).toBe(false);
 
     await new Promise<void>((resolve) => {
@@ -163,11 +155,7 @@ describe("循环真的停在等人上", () => {
     const event = await awaiting;
 
     const now = await runtime.readClock();
-    const outcome = await runtime.effects.pendings.answer(
-      event.pendingRef,
-      { kind: "effect-approval", answer: "later" },
-      now,
-    );
+    const outcome = await runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: "later" });
     // 稍后只新开一笔仍打开的等待，动作不授权。
     expect(outcome.authorized).toBe(false);
     expect(outcome.reopened?.state).toBe("open");

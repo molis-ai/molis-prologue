@@ -125,6 +125,7 @@ export class BoardOwnership {
   resume: RunBoard['resume'] = async (input) => {
     const { serially, guard, save, announce, limitsOf } = this.repository;
     return serially(input.ref.id, async () => {
+      input.beforeResume?.();
       const held = guard(input.ref, undefined, [input.nodeId]);
       const node = held.nodes.get(input.nodeId);
       if (node === undefined) {

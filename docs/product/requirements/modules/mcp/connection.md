@@ -47,7 +47,7 @@
 
 **管子是 Host 的，话是 `mcp/core` 说的。** 协议那一层（JSON-RPC 编解码、握手、`tools/list`、`tools/call`）是纯的，全测得动；两条传输只把两头接起来。域代码不碰 `child_process`，也不碰 socket。
 
-**stdio 走 Host 已有的交互进程口**——合同里写明它「走的是管道」，正是 JSON-RPC 要的。**因此它要一份授权根**：起一个本机进程本来就该先有人授权过这台机器上的什么东西。另开一条不过门的起进程路径会好用得多，也正是这套东西不许有的那种路径。**这道门是 Host 的**：授权根、沙箱档位与硬拒绝（`read-only` 档位下起进程被拒 `COMMAND_DENIED`，`workspace-write` 才连得上），**不经 effect 链的审批与回执**——连接是 App 开的装配动作，不是模型发起的副作用；要过 effect 链、留回执的是之后**调用**它暴露的工具（见 [调用](./invoke.md)）。默认透传 `PATH` / `HOME` / `LANG` / `TZ` / `TMPDIR` / `USER`、常用 `XDG_*` 目录与代理变量（`HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` 及小写；代理地址带用户名或密码（值里有 `@` 就算）时那一个不给——判据在 Host（`CommandRequest.envWithoutUserinfo`），读不到进程环境的 Tauri WebView 上也一样；这一侧读得到环境时另记一条不带值的诊断。App 在名单里点名的原样给）——空名单起不来任何服务，那不是「更安全」，是「不可用」。注入类变量（`LD_*`、`DYLD_*`、`NODE_OPTIONS`、`RUBYOPT`、`PERL5OPT`）与 `SSH_AUTH_SOCK` 由 Host 硬拦，写进名单也不给。
+**stdio 走 Host 已有的交互进程口**——合同里写明它「走的是管道」，正是 JSON-RPC 要的。应用可以使用已授权根，或让 Host 为独立服务创建空目录。**这道门是 Host 的**：授权根、沙箱档位与硬拒绝（`read-only` 档位下起进程被拒 `COMMAND_DENIED`，`workspace-write` 才连得上），**不经 effect 链的审批与回执**——连接是 App 开的装配动作，不是模型发起的副作用；要过 effect 链、留回执的是之后**调用**它暴露的工具（见 [调用](./invoke.md)）。默认透传 `PATH` / `HOME` / `LANG` / `TZ` / `TMPDIR` / `USER`、常用 `XDG_*` 目录与代理变量（`HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` 及小写；代理地址带用户名或密码（值里有 `@` 就算）时那一个不给——判据在 Host（`CommandRequest.envWithoutUserinfo`），读不到进程环境的 Tauri WebView 上也一样；这一侧读得到环境时另记一条不带值的诊断。App 在名单里点名的原样给）——空名单起不来任何服务，那不是「更安全」，是「不可用」。注入类变量（`LD_*`、`DYLD_*`、`NODE_OPTIONS`、`RUBYOPT`、`PERL5OPT`）与 `SSH_AUTH_SOCK` 由 Host 硬拦，写进名单也不给。
 
 **HTTP 走同一条出网路径，但是第三条通道。** `NetworkChannel` 加了 `mcp`，**默认关，而且和 `web` 分开**：放行了网页不等于放行了 MCP——前者是读一页公开内容，后者是让一个外部服务往这台机器上挂一批能被模型点名的工具。JS 和 Rust 两侧的闸都认这条通道（Rust 那份注释本来就写着「判据必须和 JS 侧一致」）。
 
@@ -61,3 +61,9 @@
 
 证据都是**真东西**：stdio 起一个真的 MCP 服务端子进程（`test/fixtures/mcp-server.mjs`）走真管道；HTTP 起一个真的回环 HTTP 服务端，穿真出网闸。注入一个握手函数只能证明状态机，证明不了「连得上」。
 
+
+MCP HTTP 与 Host 对齐，连接阶段使用 `connectTimeoutMs`，响应头后每个新数据块重置 `idleTimeoutMs`。未给的项目沿用 `requestTimeoutMs`，应用可以分别指定。持续流动没有总耗时硬停。问人期间保留已有等待语义，取消或撤权优先，未知工具写入不重放。
+
+MCP HTTP 的 `credentialHeader` 配 `credentialRef` 使用。省略名字时仍用 Bearer，指定例如 `X-Workspace-Login` 时 Host 注入完整头值，调用方只提供名字和引用。Host 5.0 通过 `authScheme: { mcpHeader: name }` 接收，限定 MCP 通道，不允许覆盖路由、定界、代理和 MCP 会话字段，轮换和重新连接按原引用核验。
+
+独立 stdio MCP 省略 `rootRef`，经原 `openInteractive` 传 `rootRef: null`。Host 为本次进程建空临时目录并负责回收，工作目录为 `.`，沿用命令授权、隔离与环境控制。App 的 `beforeCommandDispatch` 相应处理空根。项目内脚本、目录、额外授权仍须显式工作区。

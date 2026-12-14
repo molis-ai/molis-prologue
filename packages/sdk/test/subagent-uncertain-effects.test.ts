@@ -1,6 +1,6 @@
+import { hostRows, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
 import {
-  createRuntime,
   createPrologueError,
   isTerminalEventType,
   type ModelEvent,
@@ -13,7 +13,6 @@ import { createMemoryHost } from "../src/testing/api/index.js";
 import { createSubagentRegistry, sessionTreeDescendants, type StoredSubagent } from "../src/orchestration/core/index.js";
 import { createEffectTreePause } from "../src/composition/core/effect-tree-pause.js";
 import { mintRef } from "../src/kernel/core/index.js";
-import type { Session } from "../src/session/core/index.js";
 import { parkWaitingRuns } from "../src/orchestration/core/run-parking.js";
 import { refreshClosedSubagentRuns, recoverSubagents } from "../src/orchestration/core/subagent-recovery.js";
 import { bound } from "./support/bound.js";
@@ -34,7 +33,7 @@ describe("subagent-uncertain-effects", () => {
   async function uncertainTree(turns: readonly Frames[]) {
     const inner = createMemoryHost({ script: { turns: [...turns] } });
     let commands = 0;
-    const runtime = await createRuntime({ app: { appId: "uncertain-child", appVersion: "1.0.0" }, host: {
+    const runtime = await openForInspection({ app: { appId: "uncertain-child", appVersion: "1.0.0" }, host: {
       ...inner,
       runCommand: async () => {
         commands += 1;
@@ -133,6 +132,7 @@ describe("subagent-uncertain-effects", () => {
    * line. A child's task carries `CHILD-A:` / `CHILD-B:`, the unrelated session's `OTHER-TASK`. `hold` pins who goes when.
    */
   async function pausedTree(input: {
+    readonly configuredDepth?: number;
     readonly script: Readonly<Record<Who, readonly (readonly string[])[]>>;
     readonly hold?: (who: Who, nth: number) => Promise<void> | undefined;
     /** Which command files dispatch without a reliable receipt. */
@@ -189,7 +189,8 @@ describe("subagent-uncertain-effects", () => {
     };
     Object.assign(host, input.host?.(inner) ?? {});
     const boot = async () => {
-      const runtime = await createRuntime({ app: { appId: "paused-tree", appVersion: "1.0.0" }, host, preset: "local-agent",
+      const runtime = await openForInspection({ app: { appId: "paused-tree", appVersion: "1.0.0" }, host, preset: "local-agent",
+        ...(input.configuredDepth && { config: { orchestration: { subagent: { maxDepth: input.configuredDepth } } } }),
         network: { model: true }, posture: { sandbox: "workspace-write" }, rules: [
           ...(input.askCommands === true ? [] : [{ source: "user" as const, effect: "allow" as const, match: { what: "command" as const } }]),
           { source: "user", effect: "allow", match: { what: "tool" } },
@@ -540,11 +541,11 @@ describe("subagent-uncertain-effects", () => {
           && pendingOf(parentSession.ref.id) !== undefined);
         const childSession = t.runtime.subagents.list()[0]!.session.id;
         // The child's write is approved first and comes back unknown.
-        await t.runtime.effects.pendings.answer(pendingOf(childSession)!.ref, { kind: "effect-approval", answer: "allow" }, await t.runtime.readClock());
+        await t.runtime.effects.answer(pendingOf(childSession)!.ref, { kind: "effect-approval", answer: "allow" });
         await until(() => t.runtime.effects.openEffects().length === 1);
         // Then the person approves the parent's write, which was waiting all along.
         const parentPending = pendingOf(parentSession.ref.id)!;
-        await t.runtime.effects.pendings.answer(parentPending.ref, { kind: "effect-approval", answer: "allow" }, await t.runtime.readClock());
+        await t.runtime.effects.answer(parentPending.ref, { kind: "effect-approval", answer: "allow" });
         expect((await parent.ended).type).toBe("completed");
         expect(resultOf(parent.events, "parent-write")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
         expect(t.ran).toEqual(["a.mjs"]);
@@ -592,7 +593,7 @@ describe("subagent-uncertain-effects", () => {
     }, 20_000);
 
     it("only a true unknown write pauses the tree: a child with no reliable terminal but no unknown effect does not", () => {
-      const registry = createSubagentRegistry({ newId: () => "new", now: async () => 0, sleep: async () => {}, sessionNeedsReconcile: () => false });
+      const registry = createSubagentRegistry({ newId: () => "new", now: async () => 0, sleep: async () => {} });
       registry.restore({ handle: restored("crashed", "root", "reconcile-required") });
       expect(registry.requiresReconciliation("root")).toBe(true);
       const none = createEffectTreePause({ effects: { openEffects: () => [] }, edges: () => registry.list() });
@@ -612,22 +613,41 @@ describe("subagent-uncertain-effects", () => {
     });
 
     it("an open read never pauses the tree: only non-read unknown effects count (R4-06, floor #3)", () => {
-      const registry = createSubagentRegistry({ newId: () => "new", now: async () => 0, sleep: async () => {}, sessionNeedsReconcile: () => false });
+      const registry = createSubagentRegistry({ newId: () => "new", now: async () => 0, sleep: async () => {} });
       registry.restore({ handle: restored("crashed", "root", "reconcile-required") });
       const read = { ref: mintRef("effect", "r1"), state: "reconcile-required", decision: { outcome: "allow", reason: "rule-allow" }, pending: undefined, preparedAtMs: 0,
         proposal: { kind: "read", subject: { what: "path", segments: ["a.md"] }, summary: "read a.md", inputFingerprint: "fp-r", origin: { session: "crashed" } } } as unknown as Effect;
-      const pause = createEffectTreePause({ effects: { openEffects: () => [read] }, edges: () => registry.list() });
+      let reads = 0;
+      const pause = createEffectTreePause({ effects: { openEffects: () => [read] }, edges: () => { reads++; return registry.links(); } });
       expect(pause.pausedNotice("root", { name: "run-command", kind: "exec" })).toBeUndefined();
       expect(pause.pausedNotice("crashed", { name: "write", kind: "local_write" })).toBeUndefined();
+      expect(reads).toBe(0);
+    });
+
+    it.each(["lost", "root"])("notifies only related live runs when %s is unplaced, with no cross-tree id", missing => {
+      const edges = Object.assign(() => [], { unplaced: () => new Set([missing]) });
+      const pause = createEffectTreePause({ effects: { openEffects: () => [] }, edges });
+      for (const session of ["root", "lost", "other"]) pause.watchRun(session, { session, emit: () => {} });
+      const end = pause.watchRun("ended", { session: "lost", emit: () => {} });
+      end();
+      pause.settledUnreadable({ kind: "effect", id: "private-id", session: "root", unknownOutcome: true });
+      expect(pause.takeNotes("root").join()).toContain("private-id");
+      const note = pause.takeNotes("lost").join();
+      expect(note).toContain("do not redo");
+      expect(note).not.toContain("private-id");
+      expect(pause.takeNotes("other")).toHaveLength(missing === "root" ? 1 : 0);
+      expect(pause.takeNotes("ended")).toHaveLength(0);
     });
 
     it("a session whose place in the tree cannot be read is paused by an unknown write anywhere, both ways round (R4-10 review)", () => {
       const write = { ref: mintRef("effect", "w1"), state: "reconcile-required", decision: { outcome: "allow", reason: "rule-allow" }, pending: undefined, preparedAtMs: 0,
         proposal: { kind: "exec", subject: { what: "command", executable: "node" }, summary: "node a.mjs", inputFingerprint: "fp-w", origin: { session: "elsewhere" } } } as unknown as Effect;
       let unplaced = new Set<string>();
-      const edges = Object.assign(() => [], { unplaced: () => unplaced });
+      let reads = 0;
+      const edges = Object.assign(() => { ++reads; return []; }, { unplaced: () => unplaced });
       const pause = createEffectTreePause({ effects: { openEffects: () => [write] }, edges });
       expect(pause.pausedNotice("lost", { name: "run-command", kind: "exec" })).toBeUndefined();
+      expect(reads).toBe(1);
       // Its own link row is torn: it may hang under the tree that has the unknown write.
       unplaced = new Set(["lost"]);
       expect(pause.pausedNotice("lost", { name: "run-command", kind: "exec" })).toContain("effect w1");
@@ -724,7 +744,7 @@ describe("subagent-uncertain-effects", () => {
         expect(skipped.some((one) => one.includes(`stored effect ${unknown!.ref.id}`))).toBe(true);
         expect(skipped.some((one) => one.includes(`stored run record ${runId}`))).toBe(true);
         // Which one, where, and that it may be an unknown write: on every surface the App reads.
-        expect(t.runtime.effects.unreadableRecords?.()).toEqual([
+        expect(t.runtime.effects.unreadableRecords()).toEqual([
           { kind: "effect", id: unknown!.ref.id, session: session.ref.id, run: first.run.ref.id, unknownOutcome: true },
         ]);
         expect((await t.runtime.effects.readRecovery()).unavailable).toEqual([
@@ -748,19 +768,19 @@ describe("subagent-uncertain-effects", () => {
         expect(resultOf(held.events, "held-write")?.text).toContain("its stored record could not be read");
 
         // The exit: only the App's word clears a row that may be an unknown write.
-        await expect(t.runtime.effects.clearUnreadable!(unknown!.ref)).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
-        await expect(t.runtime.effects.clearUnreadable!(unknown!.ref, { kind: "host-receipt", receiptId: "r" })).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
-        await t.runtime.effects.clearUnreadable!(unknown!.ref, { kind: "known-not-happened", why: "checked by hand" });
+        await expect(t.runtime.effects.resolveUnreadable(unknown!.ref)).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+        await expect(t.runtime.effects.resolveUnreadable(unknown!.ref, { kind: "host-receipt", receiptId: "r" })).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+        await t.runtime.effects.resolveUnreadable(unknown!.ref, { kind: "known-not-happened", why: "checked by hand" });
         // Clearing again changes nothing.
-        await t.runtime.effects.clearUnreadable!(unknown!.ref, { kind: "known-not-happened" });
-        expect(t.runtime.effects.unreadableRecords?.()).toEqual([]);
+        await t.runtime.effects.resolveUnreadable(unknown!.ref, { kind: "known-not-happened" });
+        expect(t.runtime.effects.unreadableRecords()).toEqual([]);
         const after = await t.startIn(reopened, "PARENT-TASK: go on", "after");
         expect((await after.ended).type).toBe("completed");
         expect(resultOf(after.events, "after-clear")).toMatchObject({ outcome: "returned" });
         expect(t.ran).toEqual(["a.mjs", "o.mjs", "p-after.mjs"]);
         // Cleared on disk too: the next restart reads no bad effect row.
         await t.restart();
-        expect(t.runtime.effects.unreadableRecords?.()).toEqual([]);
+        expect(t.runtime.effects.unreadableRecords()).toEqual([]);
         expect((await t.runtime.effects.readRecovery()).unavailable).toEqual([]);
       } finally { await t.runtime.shutdown(); }
     }, 20_000);
@@ -786,14 +806,14 @@ describe("subagent-uncertain-effects", () => {
         const row = (await inner.storage.get({ kind, id: effect!.ref.id }))!;
         await inner.storage.commit({ kind, id: row.id, expectedVersion: row.version, metadata: row.metadata, secureBody: new TextEncoder().encode("{not json") });
         await t.restart();
-        expect(t.runtime.effects.unreadableRecords?.()).toEqual([
+        expect(t.runtime.effects.unreadableRecords()).toEqual([
           expect.objectContaining({ kind: "effect", id: effect!.ref.id, unknownOutcome: false }),
         ]);
         // Not open work (it never went out); clearing it needs no proof.
         expect((await t.runtime.listOpenWork()).items.filter((one) => one.kind === "effect")).toEqual([]);
         void session;
-        await t.runtime.effects.clearUnreadable!(effect!.ref);
-        expect(t.runtime.effects.unreadableRecords?.()).toEqual([]);
+        await t.runtime.effects.resolveUnreadable(effect!.ref);
+        expect(t.runtime.effects.unreadableRecords()).toEqual([]);
       } finally { await t.runtime.shutdown(); }
     }, 20_000);
 
@@ -814,8 +834,8 @@ describe("subagent-uncertain-effects", () => {
         await inner.storage.commit({ kind, id: row.id, expectedVersion: row.version, metadata: row.metadata, secureBody: new TextEncoder().encode("{not json") });
         // The live copy is the truth: no bad row, nothing more paused, and the App cannot tombstone it as one.
         expect((await t.runtime.effects.readRecovery()).unavailable).toEqual([]);
-        expect(t.runtime.effects.unreadableRecords?.()).toEqual([]);
-        await expect(t.runtime.effects.clearUnreadable!(unknown!.ref, { kind: "known-not-happened" })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+        expect(t.runtime.effects.unreadableRecords()).toEqual([]);
+        await expect(t.runtime.effects.resolveUnreadable(unknown!.ref, { kind: "known-not-happened" })).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
         expect(t.runtime.effects.openEffects().map((one) => one.ref.id)).toEqual([unknown!.ref.id]);
         expect((await inner.storage.get({ kind, id: unknown!.ref.id }))?.tombstoned).toBe(false);
       } finally { await t.runtime.shutdown(); }
@@ -859,7 +879,7 @@ describe("subagent-uncertain-effects", () => {
         // The store cannot be read: the whole ledger, no row to blame (or to clear); every tree holds its writes (floor #3).
         failBodies = "unavailable";
         await t.restart();
-        expect(t.runtime.effects.unreadableRecords?.()).toEqual([]);
+        expect(t.runtime.effects.unreadableRecords()).toEqual([]);
         expect((await t.runtime.effects.readRecovery()).unavailable).toEqual([expect.objectContaining({ kind: "effect" })]);
         expect((await t.runtime.effects.readRecovery()).unavailable[0]?.id).toBeUndefined();
         const other = await t.startIn(await t.runtime.sessions.create(), "OTHER-TASK: write", "other-unavailable");
@@ -869,13 +889,13 @@ describe("subagent-uncertain-effects", () => {
         failBodies = "key-once";
         refusedOnce.clear();
         await t.restart();
-        expect(t.runtime.effects.unreadableRecords?.()).toEqual([]);
+        expect(t.runtime.effects.unreadableRecords()).toEqual([]);
         expect((await t.runtime.effects.readRecovery()).unavailable).toEqual([]);
         expect(t.runtime.effects.openEffects().map((one) => one.ref.id)).toEqual([unknown!.ref.id]);
         // The store reads again: the healthy row is back as it was, nothing was tombstoned.
         failBodies = undefined;
         await t.restart();
-        expect(t.runtime.effects.unreadableRecords?.()).toEqual([]);
+        expect(t.runtime.effects.unreadableRecords()).toEqual([]);
         expect(t.runtime.effects.openEffects().map((one) => one.ref.id)).toEqual([unknown!.ref.id]);
       } finally { await t.runtime.shutdown(); }
     }, 20_000);
@@ -891,7 +911,7 @@ describe("subagent-uncertain-effects", () => {
                 return async (input: Parameters<PrologueHost["storage"]["readSecure"]>[0]) => {
                   // A torn ciphertext fails the same way every time (the Host cannot tell it from a missing key).
                   if (input.kind.endsWith("~effects") && input.id === torn) {
-                    throw createPrologueError("STORAGE_ENCRYPTION_UNAVAILABLE", "The encrypted body did not authenticate against the Host key.");
+                    throw createPrologueError("STORAGE_ENCRYPTION_UNAVAILABLE", "The encrypted body did not authenticate against the Host key.", { bodyRejected: true });
                   }
                   return target.readSecure(input);
                 };
@@ -919,13 +939,18 @@ describe("subagent-uncertain-effects", () => {
         expect(resultOf(other.events, "other-write")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
         // ...but the row is named, so the App has a way out. It says it is one of a kind where nothing decrypted: it may be a
         // healthy record whose key is away, so the App fixes the key first and clears only once it is sure (round 3, M-B).
-        expect(t.runtime.effects.unreadableRecords?.()).toEqual([
+        expect(t.runtime.effects.unreadableRecords()).toEqual([
           { kind: "effect", id: unknown!.ref.id, session: session.ref.id, run: expect.any(String), unknownOutcome: true, whole: true },
         ]);
-        await expect(t.runtime.effects.clearUnreadable!(unknown!.ref)).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
-        await t.runtime.effects.clearUnreadable!(unknown!.ref, { kind: "known-not-happened", why: "checked by hand" });
+        await expect(t.runtime.effects.resolveUnreadable(unknown!.ref)).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+        torn = undefined;
+        await expect(t.runtime.effects.resolveUnreadable(unknown!.ref, { kind: "known-not-happened", why: "checked by hand" }))
+          .rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+        expect(t.runtime.effects.unreadableRecords()).toHaveLength(1);
+        torn = unknown!.ref.id;
+        await t.runtime.effects.resolveUnreadable(unknown!.ref, { kind: "known-not-happened", why: "checked by hand" });
         // Cleared: the ledger is readable again in this process; other trees write.
-        expect(t.runtime.effects.unreadableRecords?.()).toEqual([]);
+        expect(t.runtime.effects.unreadableRecords()).toEqual([]);
         expect((await t.runtime.effects.readRecovery()).unavailable).toEqual([]);
         const after = await t.startIn(await t.runtime.sessions.create(), "OTHER-TASK: write", "other-2");
         await after.ended;
@@ -1198,6 +1223,42 @@ describe("subagent-uncertain-effects", () => {
       } finally { await t.runtime.shutdown(); }
     }, 20_000);
 
+    it.each(["version", "readable"])("does not clear a repaired subagent registry row after %s changes", async mode => {
+      let inner!: PrologueHost, refuse = false;
+      const t = await pausedTree({
+        unknown: [], host: given => {
+          inner = given;
+          return { storage: new Proxy(given.storage, { get(target, name) {
+            if (name === "readSecure") return async (input: Parameters<typeof target.readSecure>[0]) => {
+              if (refuse && input.kind.endsWith("~subagents")) throw createPrologueError("STORAGE_ENCRYPTION_UNAVAILABLE", "cannot authenticate", { bodyRejected: true });
+              return target.readSecure(input);
+            };
+            const value = Reflect.get(target, name);
+            return typeof value === "function" ? value.bind(target) : value;
+          } }) };
+        },
+        script: { parent: [callFrames("child", "dispatch-subagent", { instruction: "CHILD-A: inspect", tools: [], idempotencyKey: "child" }), sayFrames("Done")],
+          a: [sayFrames("Done")], b: [], other: [] },
+      });
+      try {
+        await (await t.startIn(await t.runtime.sessions.create(), "PARENT-TASK: delegate", "parent")).ended;
+        await t.runtime.shutdown();
+        const kind = "paused-tree~subagents";
+        const [row] = (await inner.storage.list({ kind })).records;
+        const key = { kind, id: row!.id }, good = await inner.storage.readSecure(key);
+        if (mode === "version") await inner.storage.commit({ ...key, expectedVersion: row!.version, metadata: row!.metadata, secureBody: Uint8Array.of(1) });
+        else refuse = true;
+        await t.crash();
+        expect(t.runtime.subagents.unreadable?.()).toHaveLength(1);
+        refuse = false;
+        if (mode === "version") await inner.storage.commit({ ...key, expectedVersion: row!.version + 1, metadata: row!.metadata, secureBody: good });
+        await expect(t.runtime.subagents.clearUnreadable!(key.id)).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+        expect(await inner.storage.readSecure(key)).toEqual(good);
+        await t.restart();
+        expect(t.runtime.subagents.list()).toHaveLength(1);
+      } finally { await t.runtime.shutdown(); }
+    });
+
     it("a subagent row that cannot be read tightens instead of dropping the edge, is listed with an exit, and the store being unavailable still refuses to open (R4-10 review round 2, M3)", async () => {
       let inner!: PrologueHost;
       let failSubagents = false;
@@ -1269,7 +1330,7 @@ describe("subagent-uncertain-effects", () => {
     it("a lost child's own child still holds an unknown write: clearing the lost row is refused by the tree root, and passes after reconcile (R4-10 review round 3, M-A)", async () => {
       let inner!: PrologueHost;
       const t = await pausedTree({
-        unknown: ["a.mjs"],
+        unknown: ["a.mjs"], configuredDepth: 2,
         host: (given) => { inner = given; return {}; },
         script: {
           parent: [
@@ -1278,7 +1339,7 @@ describe("subagent-uncertain-effects", () => {
           ],
           a: [callFrames("dispatch-g", "dispatch-subagent", { instruction: "CHILD-B: execute once", tools: ["run-command"], idempotencyKey: "g", maxTurns: 2 }), sayFrames("Middle done")],
           b: [callFrames("g-write", "run-command", commandArgs("a.mjs"))],
-          other: [],
+          other: [callFrames("too-deep", "dispatch-subagent", { instruction: "CHILD-B: deeper", tools: [], idempotencyKey: "deeper" }), sayFrames("Done")],
         },
       });
       try {
@@ -1305,13 +1366,18 @@ describe("subagent-uncertain-effects", () => {
         await t.runtime.effects.reconcile(unknown!.ref, { kind: "known-not-happened", why: "checked by hand" });
         await t.runtime.subagents.clearUnreadable!(row!.id);
         expect(t.runtime.subagents.unreadable?.()).toEqual([]);
+        await t.restart();
+        const third = await t.startIn((await t.runtime.sessions.open(grand.session))!, "OTHER-TASK: delegate", "new");
+        await third.ended;
+        expect(resultOf(third.events, "too-deep")).toMatchObject({ errorCode: "SUBAGENT_LIMIT_EXCEEDED" });
+        expect(t.runtime.subagents.list()).toHaveLength(1);
       } finally { await t.runtime.shutdown(); }
     }, 20_000);
   });
 
   describe("purging a session deletes its session-tree links (113-7 R5)", () => {
-    const linkRows = async (runtime: { readonly store: { list(input: { kind: string }): Promise<{ readonly records: readonly unknown[] }> } }) =>
-      (await runtime.store.list({ kind: "session-links" })).records.length;
+    const linkRows = async (runtime: Awaited<ReturnType<typeof openForInspection>>) =>
+      (await hostRows(runtime).list({ kind: "session-links" })).records.length;
 
     it("purging the creator deletes the link rows of the sessions it made: after a restart they are their own trees", async () => {
       const t = await pausedTree({
@@ -1649,7 +1715,7 @@ describe("subagent-uncertain-effects", () => {
 
   describe("restored subtree projection", () => {
     it("keeps the ancestor workspace occupied when a descendant has no reliable terminal even without an open Effect", async () => {
-      const registry = createSubagentRegistry({ newId: () => "new", now: async () => 0, sleep: async () => {}, sessionNeedsReconcile: () => false });
+      const registry = createSubagentRegistry({ newId: () => "new", now: async () => 0, sleep: async () => {} });
       const middle = restored("middle", "root-parent", "completed", true);
       registry.restore({ handle: middle, report: { sessionRef: middle.session, state: "completed", summary: "finished", refs: [], terminal: true } });
       registry.restore({ handle: restored("grand", "middle", "reconcile-required") });
@@ -1661,7 +1727,7 @@ describe("subagent-uncertain-effects", () => {
 
     it("releases current uncertainty after reconciliation while preserving the historical error report", async () => {
       let unknown = true;
-      const registry = createSubagentRegistry({ newId: () => "new", now: async () => 0, sleep: async () => {}, sessionNeedsReconcile: id => id === "child" && unknown });
+      const registry = createSubagentRegistry({ newId: () => "new", now: async () => 0, sleep: async () => {}, unknownWriteSessions: () => new Set(unknown ? ["child"] : []) });
       const child = restored("child", "parent", "failed", true);
       const report: SubagentReport = { sessionRef: child.session, state: "failed", summary: "failed", refs: [], terminal: true, error: { code: "EFFECT_RECONCILE_REQUIRED" } };
       registry.restore({ handle: child, report });
@@ -1730,15 +1796,18 @@ describe("subagent-recovery-projection", () => {
     const waiting = new Promise<void>(resolve => { entered = resolve; });
     const held = new Promise<void>(resolve => { release = resolve; });
     const refresh = refreshClosedSubagentRuns({ rows: [row], registry: owner, sessionId: "child", maxSummaryChars: 100,
-      openSession: async () => ({ ref: child.session, replay: async () => { entered(); await held; return [{ type: "completed", atMs: 1 }]; } }) as unknown as Session });
+      openSession: async () => ({ ref: child.session, replay: async () => { entered(); await held; return [{ type: "completed" }]; } }) });
     await waiting;
     const current = mintRef("run", "new");
-    await owner.recordAttempt(child.ref, current, { settled: new Promise(() => {}), cancel: async () => {}, steer: () => {} });
+    const controls = { settled: new Promise<never>(() => {}), cancel: async () => {}, steer: () => {} };
+    const attempt = owner.prepareAttempt(child.ref, current, controls);
+    await attempt.pending;
+    attempt.accept(controls);
     release(); await refresh;
     expect(owner.get(child.ref)?.run).toEqual(current); expect(owner.reportOf(child.ref)).toBeUndefined();
     owner.restore({ handle: child });
     await refreshClosedSubagentRuns({ rows: [row], registry: owner, sessionId: "child", maxSummaryChars: 100,
-      openSession: async () => ({ ref: child.session, replay: async () => { throw new Error("history unavailable"); } }) as unknown as Session });
+      openSession: async () => ({ ref: child.session, replay: async () => { throw new Error("history unavailable"); } }) });
     expect(owner.get(child.ref)?.state).toBe("reconcile-required"); expect(owner.reportOf(child.ref)).toBeUndefined();
   });
 
@@ -1761,7 +1830,7 @@ describe("subagent-recovery-projection", () => {
     const unknownIn = new Set(["made"]);
     const links: { session: { id: string }; parentSession: { id: string } }[] = [];
     const owner = createSubagentRegistry({ newId: () => "id", now: async () => 0, sleep: async () => {},
-      sessionNeedsReconcile: (id) => unknownIn.has(id), treeEdges: () => links });
+      unknownWriteSessions: () => unknownIn, treeEdges: () => links });
     owner.restore({ handle: { ...child, state: "completed" }, report: { ...report, state: "completed" } });
     // Without the model-created edge the write is in a tree of its own.
     expect(owner.get(child.ref)?.state).toBe("completed");
@@ -1775,28 +1844,105 @@ describe("subagent-recovery-projection", () => {
   });
 });
 
+it("projects one live view of the tree per list and forgets it once the write is resolved", () => {
+  const pending = new Set(["leaf"]);
+  let reads = 0;
+  const registry = createSubagentRegistry({ newId: () => "new", now: async () => 0, sleep: async () => {},
+    unknownWriteSessions: () => pending,
+    treeEdges: () => {
+      ++reads;
+      return [{ session: { id: "leaf" }, parentSession: { id: "nested" } }];
+    } });
+  for (const [sessionId, parent] of [["nested", "left"], ["right", "root"], ["left", "root"]] as const) {
+    const session = mintRef("session", sessionId);
+    registry.restore({ handle: { ref: mintRef("subagent", "sub-" + sessionId), parent, key: parent + "." + sessionId,
+      parentSession: mintRef("session", parent), parentRun: mintRef("run", "run-" + parent), session, run: mintRef("run", "run-" + sessionId),
+      startedAtMs: 1, state: "completed" },
+      report: { state: "completed", sessionRef: session, summary: "done", refs: [], terminal: true } });
+  }
+  reads = 0;
+  expect(registry.list().map(one => one.state)).toEqual(["reconcile-required", "completed", "reconcile-required"]);
+  expect(reads).toBe(1);
+  pending.clear();
+  expect(registry.list().map(one => one.state)).toEqual(["completed", "completed", "completed"]);
+  expect(registry.requiresReconciliation("root")).toBe(false);
+});
+
 describe("subagent-recovery-unknown", () => {
   /** 盘上那一行长什么样。字段名跟着 `StoredSubagent` 走。 */
-  const row = {
+  const row: StoredSubagent = {
     key: "child-1",
-    ref: "sub-1",
+    id: "sub-1",
     parent: "run-parent",
+    parentSessionId: "sess-parent",
+    parentSessionRevision: 1,
+    parentRunId: "run-parent",
+    parentRunRevision: 1,
+    startedAtMs: 1,
     sessionId: "sess-child",
     sessionRevision: 1,
     runId: "run-child",
     runRevision: 1,
     state: "running",
-    instruction: "do one thing",
-  } as unknown as Parameters<typeof recoverSubagents>[0]["rows"][number];
+  };
 
   /** 一条回放得出「跑完了」的子会话。**空集那一路要走到这儿才算数。** */
   const finishedChild = {
     ref: mintRef("session", "sess-child", 1),
-    replay: async () => [
+    replay: async (): Promise<readonly ModelEvent[]> => [
       { type: "text-delta", text: "did it" },
       { type: "completed" },
     ],
   };
+
+  it("restores reverse-ordered chains without querying intermediate trees, then projects the complete tree", async () => {
+    const depths = new Map<string, number>();
+    let views = 0;
+    const owner = createSubagentRegistry({ newId: () => "id", now: async () => 0, sleep: async () => {},
+      unknownWriteSessions: () => { ++views; return new Set(["s300"]); } });
+    const make = (sessionId: string, parentSessionId: string) => ({ ...row, sessionId, parentSessionId,
+      id: "child-" + sessionId, runId: "run-" + sessionId, key: "key-" + sessionId });
+    const chain = Array.from({ length: 300 }, (_, i) => make("s" + (300 - i), "s" + (299 - i)));
+    await recoverSubagents({ rows: [...chain, make("sibling", "s0"), make("a", "b"), make("b", "a"), make("c", "b")],
+      openSession: async ref => ({ ref, replay: finishedChild.replay }), restore: owner.restore,
+      noteDepth: (id, depth) => depths.set(id, depth), effectsReadable: true, maxSummaryChars: 100, unfinishedRunIds: new Set() });
+    expect([depths.get("s1"), depths.get("s120"), depths.get("s300"), depths.get("sibling")]).toEqual([1, 120, 300, 1]);
+    expect([depths.get("a"), depths.get("b"), depths.get("c")]).toEqual([3, 3, 4]);
+    const all = owner.list();
+    expect(all.filter(one => one.state === "reconcile-required")).toHaveLength(300);
+    expect(all.find(one => one.session.id === "sibling")?.state).toBe("completed");
+    expect(views).toBe(1);
+  });
+
+  it("historical unknown-write markers follow only the affected attempts across further resumptions", async () => {
+    const ref = mintRef("subagent", row.id);
+    let stored: StoredSubagent = { ...row, state: "completed", attempts: [{ id: row.runId, revision: 1 }] };
+    const load = async (unknown: boolean) => {
+      const owner = createSubagentRegistry({ newId: () => "id", now: async () => 0, sleep: async () => {},
+        unknownWriteSessions: () => new Set(unknown ? [row.sessionId] : []),
+        store: { list: async () => [{ value: stored }], put: async ({ value }) => { stored = value; } } });
+      await recoverSubagents({ rows: [stored], openSession: async () => finishedChild, restore: owner.restore,
+        effectsReadable: true, maxSummaryChars: 100, unfinishedRunIds: new Set() });
+      return owner;
+    };
+    const old = mintRef("run", row.runId), second = mintRef("run", "second"), last = mintRef("run", "last");
+    const owner = await load(false);
+    const complete = async (run: typeof old, uncertain: boolean) => {
+      const report = { sessionRef: finishedChild.ref, refs: [], summary: "ok", terminal: true as const, state: "completed" as const,
+        ...(uncertain && { reconcileRequired: true as const }) };
+      const controls = { settled: Promise.resolve(report), steer() {}, cancel: async () => {} };
+      owner.prepareAttempt(ref, run, controls).accept(controls);
+      owner.recordContinuationEnd(ref, run, report);
+      await owner.flush();
+    };
+    await complete(second, true);
+    expect((await load(false)).reportOf(ref)?.reconcileRequired).toBe(true);
+    await complete(last, false);
+    const restored = await load(true);
+    expect(restored.get(ref)?.state).toBe("reconcile-required");
+    expect(restored.reportOf(ref)?.reconcileRequired).toBeUndefined();
+    expect([old, second, last].map(run => restored.uncertainAtEnd(ref, run))).toEqual([false, true, false]);
+  });
 
   /**
    * **「那本账读不出来」和「那本账是空的」是两件事。**
@@ -1808,20 +1954,21 @@ describe("subagent-recovery-unknown", () => {
   describe("读不出未完成 Run 那本账时", () => {
     async function recoverWith(
       unfinishedRunIds: ReadonlySet<string> | "unknown",
-      options: { readonly effectsReadable?: boolean; readonly child?: unknown; readonly state?: string; readonly summaries?: string[] } = {},
+      options: { readonly effectsReadable?: boolean; readonly child?: typeof finishedChild | undefined; readonly state?: StoredSubagent["state"]; readonly summaries?: string[] } = {},
     ) {
       const restored: { state: string; error?: string }[] = [];
       await recoverSubagents({
         rows: [{ ...row, state: options.state ?? row.state }],
-        restore: (entry: { handle: { state: string }; report?: { summary: string; error?: { code: string } } }) => {
+        restore: entry => {
           if (entry.report !== undefined) options.summaries?.push(entry.report.summary);
           restored.push({ state: entry.handle.state, ...(entry.report?.error === undefined ? {} : { error: entry.report.error.code }) });
+          return entry.handle;
         },
         openSession: async () => ("child" in options ? options.child : finishedChild),
         unfinishedRunIds,
         effectsReadable: options.effectsReadable ?? true,
         maxSummaryChars: 400,
-      } as unknown as Parameters<typeof recoverSubagents>[0]);
+      });
       return restored;
     }
 

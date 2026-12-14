@@ -4,9 +4,9 @@ import type { MemoryBusinessKey, MemoryInput, MemoryScope } from "./memory-recor
 /** Business identity is immutable; its digest addresses one row, never authorizes it. */
 export function assertBusinessKey(key: MemoryBusinessKey): void {
   if (key === null || typeof key !== "object" || Object.keys(key).some((field) => !["domain", "key"].includes(field))
-    || typeof key.domain !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/.test(key.domain)
-    || typeof key.key !== "string" || !key.key.length || key.key.length > 200) {
-    throw createPrologueError("MEMORY_NOT_ACCEPTED", "A business key needs a declared domain and bounded nonempty key.");
+    || typeof key.domain !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/.test(key.domain)
+    || typeof key.key !== "string" || !key.key.length) {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "A business key needs a declared domain and nonempty key.");
   }
 }
 

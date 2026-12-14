@@ -150,6 +150,8 @@ describe("撤销已发布资源：先作废索引，再 unlink 块", () => {
     const host = createNodeHost({ storageRoot: root });
     crashOnChunkDiscard(host, 2);
     const runtime = await openRuntime(root, { host, maxChunkBytes: 32 });
+    const stage = runtime.resources.stage({ label: "discarded", mediaKind: "binary" });
+    stage.discard();
     const handle = await publishBytes(runtime, new Uint8Array(96));
     const now = await runtime.readClock();
     runtime.resources.expireAt(handle.ref, now.wallTimeMs - 1);
@@ -162,7 +164,8 @@ describe("撤销已发布资源：先作废索引，再 unlink 块", () => {
     expect(storedPieces(root, handle.ref.id).chunks).toHaveLength(2);
 
     const receipt = await runtime.collectResources();
-    expect(receipt.purged.map((one) => one.id)).toContain(handle.ref.id);
+    expect(receipt.purged.map(one => one.id)).toEqual([stage.ref.id, handle.ref.id]);
+    expect((await runtime.collectResources()).purged).toEqual([]);
     expect(storedPieces(root, handle.ref.id)).toEqual({ index: [], chunks: [] });
     await runtime.shutdown();
 

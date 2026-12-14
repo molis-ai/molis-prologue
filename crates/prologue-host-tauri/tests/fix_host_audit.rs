@@ -115,11 +115,11 @@ fn read_http_request(stream: &mut TcpStream) -> String {
 }
 
 #[test]
-fn p0_01_search_skips_hard_sensitive_and_write_blocks_nonexistent_sensitive() {
+fn p0_01_workspace_read_and_write_enforce_sensitive_boundaries() {
     let app = harness(&[
         "sandbox_declare",
         "workspace_authorize",
-        "workspace_search",
+        "workspace_read",
         "workspace_apply_patch",
         "workspace_change_path",
     ]);
@@ -147,20 +147,28 @@ fn p0_01_search_skips_hard_sensitive_and_write_blocks_nonexistent_sensitive() {
     .expect("authorize");
     let root_ref = grant["ref"].clone();
 
-    let search = invoke(
-        &window,
-        "workspace_search",
-        json!({ "rootRef": root_ref, "query": "NEEDLE", "path": "." }),
-    )
-    .expect("search");
-    let mut paths: Vec<String> = search["matches"]
-        .as_array()
-        .expect("matches")
-        .iter()
-        .map(|one| one["path"].as_str().unwrap().to_string())
-        .collect();
-    paths.sort();
-    assert_eq!(paths, vec![".env.example", "cert.pem", "src/ok.txt"]);
+    for bad in [".env", ".ssh/id_rsa", ".aws/credentials", "private.pem"] {
+        let error = invoke(
+            &window,
+            "workspace_read",
+            json!({ "rootRef": root_ref, "path": bad }),
+        )
+        .expect_err("sensitive file");
+        assert_eq!(error["code"], "ROOT_PATH_PROTECTED", "{bad}");
+    }
+    for (path, text) in [
+        (".env.example", "NEEDLE=from-example\n"),
+        ("cert.pem", "NEEDLE=from-cert\n"),
+        ("src/ok.txt", "NEEDLE=from-ok\n"),
+    ] {
+        let file = invoke(
+            &window,
+            "workspace_read",
+            json!({ "rootRef": root_ref, "path": path }),
+        )
+        .expect("visible text");
+        assert_eq!(file["text"], text);
+    }
 
     // 新建尚不存在的硬敏感文件 / 移入硬敏感路径必须当场被 ROOT_PATH_PROTECTED 拦住。
     invoke(
@@ -487,17 +495,16 @@ fn p1_13_econnrefused_marks_dispatched_false_and_retryable_true() {
     )
     .expect("allow");
 
-    // 绑定一个临时端口随即关闭，保证该端口立刻返回 ECONNREFUSED。
-    let port = {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-        listener.local_addr().unwrap().port()
-    };
+    // Keep the listener until preparation completes. A bound but non-listening
+    // port times out on macOS, so close immediately before execution.
+    let reserved = TcpListener::bind("[::1]:0").expect("bind");
+    let port = reserved.local_addr().unwrap().port();
     let prepared = invoke(
         &window,
         "model_network_prepare",
         json!({ "request": {
             "channel": "model",
-            "endpoint": format!("http://127.0.0.1:{port}/v1/responses"),
+            "endpoint": format!("http://[::1]:{port}/v1/responses"),
             "body": "e30=",
             "timeoutMs": 5000,
             "authScheme": "none",
@@ -507,6 +514,7 @@ fn p1_13_econnrefused_marks_dispatched_false_and_retryable_true() {
     .expect("prepare");
     let id = prepared["id"].as_str().unwrap().to_string();
 
+    drop(reserved);
     let err = invoke(
         &window,
         "model_network_execute",
@@ -925,8 +933,10 @@ fn p2_case_insensitive_env_without_userinfo() {
             None,
             None,
             &SpawnOptions {
+                progress: None,
                 stdin: None,
                 env_without_userinfo: vec![var.to_ascii_lowercase()],
+                ..Default::default()
             },
         )
         .expect("run sh");

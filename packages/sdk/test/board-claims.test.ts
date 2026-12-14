@@ -232,7 +232,7 @@ describe("按键开板", () => {
     // The same key, even with another keepFinished, opens the same board and changes nothing.
     expect((await boards.open({ key: "project:1", keepFinished: 7 })).ref.id).toBe(board.ref.id);
     expect(boards.get(board.ref).version).toBe(board.version);
-    for (const bad of [{ key: "x", keepFinished: 9999 }, { key: "" }, { key: "k".repeat(201) }]) {
+    for (const bad of [{ key: "x", keepFinished: -1 }, { key: "" }, { key: "valid", keepFinished: 0.1 }]) {
       const error = await boards.open(bad).then(() => undefined, (failure: unknown) => failure as { code: string });
       expect(error?.code).toBe("TASKBOARD_PROPOSAL_INVALID");
     }

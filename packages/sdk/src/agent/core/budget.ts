@@ -1,5 +1,5 @@
 import { createPrologueError, type ClockReading } from "../../kernel/core/index.js";
-import type { UsageReceipt } from "../../model/core/index.js";
+import { CostSum, usageTokens, validMoney, type UsageReceipt } from "../../model/core/index.js";
 
 /**
  * 这一跑的几个上限。
@@ -71,13 +71,44 @@ export interface RunBudget {
   readonly spent: RunSpend;
 }
 
+export function budgetForAgent(frozen: import("./start-input.js").FrozenStart, startedAt: ClockReading) {
+  return budgetWithPendingCharges({
+    limits: {
+      maxTurns: frozen.maxTurns,
+      ...(frozen.maxTokens === undefined
+        ? {}
+        : { maxTokens: frozen.maxTokens }),
+      ...(frozen.maxCost === undefined
+        ? {}
+        : { maxCost: frozen.maxCost }),
+      ...(frozen.maxWallClockMs === undefined
+        ? {}
+        : { maxWallClockMs: frozen.maxWallClockMs }),
+      ...(frozen.maxToolCalls === undefined
+        ? {}
+        : { maxToolCalls: frozen.maxToolCalls }),
+    },
+    startedAt,
+  });
+}
+
 export function createRunBudget(input: {
   readonly limits: RunLimits;
   readonly startedAt: ClockReading;
 }): RunBudget {
+  return budgetWithPendingCharges(input).budget;
+}
+
+function budgetWithPendingCharges(input: { readonly limits: RunLimits; readonly startedAt: ClockReading }) {
+  let pending = 0;
+  function holdInterrupted() {
+    pending++;
+    let open = true;
+    return () => { if (open) { open = false; pending--; } };
+  }
   let turns = 0;
   let tokens = 0;
-  let cost = 0;
+  const cost = new CostSum();
   let currency: string | undefined;
   let unknownCalls = 0;
   let unknownCostCalls = 0;
@@ -90,9 +121,9 @@ export function createRunBudget(input: {
   let currencyClash = false;
   let toolCalls = 0;
 
-  const spentCost = (): number | undefined => (currencyClash ? undefined : cost);
+  const spentCost = (): number | undefined => (currencyClash || unknownCostCalls > 0 ? undefined : cost.amount());
 
-  return {
+  const budget: RunBudget = {
     get spent(): RunSpend {
       return {
         turns,
@@ -128,37 +159,24 @@ export function createRunBudget(input: {
     },
 
     record(receipt): void {
-      const counts = receipt.promptIncludesCache === true
-        ? [receipt.input, receipt.output, receipt.cacheWrite]
-        : [receipt.input, receipt.output, receipt.cacheRead, receipt.cacheWrite];
-      for (const count of counts) {
-        if (count.source === "unknown" || count.tokens === undefined) {
-          continue;
-        }
-        tokens += count.tokens;
-      }
-      // **未知不补零。** 记下「这次不知道花了多少」，让预算说得出
-      // 自己不确定——补零会让它以为这次白用，于是继续发。
-      const unknownUsage =
-        [receipt.input, receipt.output].some((count) => count.source === "unknown") ||
-        receipt.cost.source === "unknown";
-      if (unknownUsage) {
-        unknownCalls += 1;
-      }
-      if (receipt.cost.source === "unknown" || receipt.cost.amount === undefined || receipt.cost.currency === undefined) {
+      tokens += usageTokens(receipt);
+      const money = receipt.cost;
+      const priced = money.source !== "unknown" && validMoney(money);
+      if (receipt.input.source === "unknown" || receipt.output.source === "unknown" || !priced) unknownCalls += 1;
+      if (!priced) {
         unknownCostCalls += 1;
+        return;
       }
-      if (receipt.cost.source !== "unknown" && receipt.cost.amount !== undefined) {
-        if (currency !== undefined && receipt.cost.currency !== currency) {
-          currencyClash = true;
-        }
-        currency = receipt.cost.currency ?? currency;
-        cost += receipt.cost.amount;
-      }
+      if (currency !== undefined && money.currency !== currency) currencyClash = true;
+      currency = money.currency;
+      cost.add(money.amount);
     },
 
     assertCanDispatch(now): void {
       const { limits } = input;
+      if (pending && (limits.maxCost !== undefined || limits.maxTokens !== undefined)) {
+        throw createPrologueError("AGENT_BUDGET_EXCEEDED", "A tool charge is still being checked against this run's budget.");
+      }
       const elapsedMs = now.monotonicMs - input.startedAt.monotonicMs;
 
       if (turns > limits.maxTurns) {
@@ -213,6 +231,7 @@ export function createRunBudget(input: {
       }
     },
   };
+  return { budget, holdInterrupted };
 }
 
 /**

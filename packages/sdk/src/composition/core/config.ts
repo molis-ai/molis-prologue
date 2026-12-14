@@ -1,17 +1,22 @@
 import { DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, DEFAULT_MEMORY_MODEL_ORIGIN, DEFAULT_MEMORY_PRESET, type MemoryModelOrigin, type MemoryPolicyConfig } from "../../memory/core/index.js";
-import { DEFAULT_INPUT_ORIGINAL_CHARS, DEFAULT_IMAGE_LIMITS, DEFAULT_MODEL_TIMEOUT_MS, DEFAULT_PROBE_MAX_TOKENS, type ImageLimits } from "../../model/core/index.js";
+import { DEFAULT_INPUT_ORIGINAL_CHARS, DEFAULT_IMAGE_LIMITS, DEFAULT_MODEL_TIMEOUT_MS, DEFAULT_PROBE_MAX_TOKENS, type ImageLimits, type PriceEstimator } from "../../model/core/index.js";
 import {
   boundedTurns,
+  DEFAULT_REPLY_LIMITS, type ReplyLimits,
   DEFAULT_REPEAT_NOTICE_LIMITS,
   type RepeatNoticeLimits,
   DEFAULT_DIAGNOSTIC_COMMANDS,
   DEFAULT_TODO_LIMITS,
   type TodoLimits,
 } from "../../agent/core/index.js";
-import { DEFAULT_MICRO_COMPACTION, MAX_INSTRUCTION_CHARS, type MicroCompactionLimits } from "../../context/core/index.js";
+import { DEFAULT_REMINDER_LIMITS, type ReminderLimits, DEFAULT_WORKING_WINDOW, DEFAULT_CONTEXT_WINDOW_TOKENS, DEFAULT_MICRO_COMPACTION, MAX_INSTRUCTION_CHARS, type UntrustedLimit, type MicroCompactionLimits } from "../../context/core/index.js";
+import { DEFAULT_UI_LIMITS, type UiLimits } from "../../ui-control/core/index.js";
 import { DEFAULT_DELIVERY_LIMITS, type DeliveryLimits } from "../../delivery/core/index.js";
 import {
   DEFAULT_BACKGROUND_LIMITS,
+  DEFAULT_QUEUE_RETRY,
+  type QueueRetry,
+  DEFAULT_CONTINUATION_COALESCE_MS,
   DEFAULT_BOARD_LIMITS,
   DEFAULT_SUBAGENT_LIMITS,
   DEFAULT_WAIT_LIMITS,
@@ -23,16 +28,18 @@ import {
 } from "../../orchestration/core/index.js";
 import {
   DEFAULT_INTAKE_LIMITS,
+  resolveParseLimits,
   DEFAULT_PARSE_LIMITS,
+  collectionRatio,
   DEFAULT_RESOURCE_LIMITS,
   type ParseLimits,
   type IntakeLimits,
   type ResourceLimits,
 } from "../../resource/core/index.js";
-import { DEFAULT_SOURCE_INGEST_PARALLEL, DEFAULT_SOURCE_LIMITS, MAX_SOURCE_INGEST_PARALLEL, type SourceLimits } from "../../source/core/index.js";
+import { DEFAULT_SOURCE_INGEST_PARALLEL, DEFAULT_SOURCE_LIMITS, type SourceLimits } from "../../source/core/index.js";
 import { DEFAULT_MAX_SKILL_BODY_CHARS, DEFAULT_SKILL_SUMMARY_CHARS } from "../../skill/core/index.js";
 import { DEFAULT_BRANCH_SUMMARY_CHARS, DEFAULT_ENTRY_LIMITS, DEFAULT_INPUT_QUEUE_LIMITS, DEFAULT_OBJECTIVE_LIMITS } from "../../session/core/index.js";
-import { DEFAULT_QUICK_TOOL_TIMEOUT_MS, DEFAULT_SURFACE_TOOL_LIMITS, DEFAULT_TOOL_LIMITS, toolPoolWidth, type SurfaceToolLimits } from "../../tool/core/index.js";
+import { DEFAULT_CODE_BUDGET, resolveCodeBudget, type CodeLimits, DEFAULT_DISCOVERY, type DiscoverySettings, DEFAULT_ALLOW_MODEL_TEXT_LIMIT, DEFAULT_QUICK_TOOL_TIMEOUT_MS, DEFAULT_SURFACE_TOOL_LIMITS, DEFAULT_TOOL_LIMITS, toolPoolWidth, type SurfaceToolLimits } from "../../tool/core/index.js";
 import type { ModelParamDefaults, ModelProtocol, ReasoningEffort, SelectAdapter } from "../../model/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { DEFAULT_COMMAND_TIMEOUT_MS, DEFAULT_WORKSPACE_READ_LIMITS, type WorkspaceReadLimits } from "../../workspace/core/index.js";
@@ -58,7 +65,7 @@ import {
  */
 export interface ModuleConfig {
   readonly agent?: Readonly<{
-    /** 一次运行最多几轮（默认 20）。写代码要得多，问一句要得少。用完以 `TOOL_FAILED` 收尾，话里说清用了几轮。 */
+    /** 一次运行最多几轮（默认 20）。写代码要得多，问一句要得少。用完且还需下一轮以 `AGENT_BUDGET_EXCEEDED` 收尾，话里说清用了几轮。 */
     maxTurns?: number;
     /**
      * 护栏自己挂了按哪边算。**默认 `trip`（保守）**。
@@ -71,6 +78,8 @@ export interface ModuleConfig {
     diagnosticCommands?: readonly string[];
     /** 一跑最多跑多久。 */
     maxWallClockMs?: number;
+    /** 空回复和有效续写的独立额外尝试预算。 */
+    reply?: Partial<ReplyLimits>;
     /** 重复提醒的阈值：连续多少次给一次提醒（只提醒，不停 Run）。某一类设成 `Infinity` 就不提醒那一类。 */
     repeatNotice?: Partial<RepeatNoticeLimits>;
     /** 一次自节奏休眠最长多久（毫秒）。默认 10 分钟。 */
@@ -79,6 +88,8 @@ export interface ModuleConfig {
     todo?: Partial<TodoLimits>;
   }>;
   readonly context?: Readonly<{
+    /** Tool reminder display per observation. Zero disables reminders, Infinity removes a display limit. */
+    reminders?: Partial<ReminderLimits>;
     /**
      * 项目指令文件叫什么。别家 harness 用别的名字，
      * 写死一份就是要求所有人改成我们的叫法。
@@ -90,21 +101,24 @@ export interface ModuleConfig {
     maxInstructionChars?: number;
     /**
      * 一条不可信内容（网页、工具结果、召回记忆、资料命中、别的会话来的话）最多带多少字进包。
+     * 给数字按字符数，给 { windowRatio } 按本次窗口的这个比例推导单条字符上限。
      * **不给就不截**——SDK 不替 App 定这个数；窗口预算照样管整包放不放得下。
      * 超了截断、文字里留痕，并发一条 `context-truncated` 事件。固定文本资料按它切段，不截。
      * 不是至少 1 的数按没给算（记开发期诊断，带收到的原值）——写错了等于没设，下层也没给就不截，没有兜底的数；`Infinity` 是明说「不截」，盖掉下层给的数。
      */
-    maxUntrustedChars?: number;
+    maxUntrustedChars?: UntrustedLimit;
     /** 估出来的对话 token 数过了这个就先压一次。 */
     compactAboveTokens?: number;
+    /** Dynamic defaults. An absolute threshold in this layer overrides triggerRatio. */
+    compaction?: Readonly<{ maxOriginChars?: number; maxSummaryBytes?: number; triggerRatio?: number; keepTailRatio?: number; beforeCompactionTimeoutMs?: number }>;
     /** 每轮发出前把较旧的工具观察收成短标记：最近几轮全文、多小的不收。 */
     microCompaction?: Partial<MicroCompactionLimits>;
   }>;
   readonly tool?: Readonly<{
     /**
-     * 工具超时的天花板。系统工具里本来就可能跑很久的那一档（跑命令、等待、Skill / 脚本、出网、出图、语音、动界面）
+     * 工具超时的天花板。默认不设业务时限，按可安全传递的整毫秒表示。系统工具里本来就可能跑很久的那一档（跑命令、等待、Skill / 脚本、出网、出图、语音、动界面）
      * 就用它；登记高过它的工具按它登记，记一条开发期诊断（`tool-timeout-clamped`），不拒。
-     * 写坏的值（不是正数、带小数、超过 JS 定时器上限 2 147 483 647）夹紧或按下层的值，记同一条诊断，不拒装配。
+     * 正数按整数毫秒计，最高为 Number.MAX_SAFE_INTEGER（含显式 Infinity），长定时分段。其余按下层值，调整时记诊断。
      */
     maxTimeoutMs?: number;
     /**
@@ -117,6 +131,8 @@ export interface ModuleConfig {
      * 全文进资源。
      */
     observation?: Readonly<{ maxLines?: number; maxBytes?: number }>;
+    /** Optional per-image budget for tool results. Infinity removes this layer's additional limit. */
+    maxImageBytes?: number;
     /**
      * 同一轮里只读且幂等的工具调用最多几个同时飞（默认 `DEFAULT_TOOL_LIMITS.maxParallel`，4）。别的调用一律独占、
      * 按原序。设 1 就是逐个跑。小于 1 或不是数按 1，记一条开发期诊断（`tool-timeout-clamped`）。
@@ -124,6 +140,14 @@ export interface ModuleConfig {
     maxParallel?: number;
     /** 超过这个数就把闭集外的工具**只报名字**，形状等模型来取。 */
     deferToolSchemasBeyond?: number;
+    /** Canonical names. A pin changes the prompt, never who can use the tool. */
+    pinnedToolNames?: readonly string[];
+    /** Enable native tool references only on the selected, capable primary endpoint. */
+    deferLoading?: boolean;
+    /** Optional additional budgets for run-script. Output uses the regular observation policy. */
+    code?: Partial<Omit<CodeLimits, "maxResultChars">>;
+    /** Page defaults and optional roster previews, independent of tool visibility. */
+    discovery?: Partial<DiscoverySettings>;
     /**
      * 普通提问能等多久。开跑冻结。**默认不设**：一直等到人答、取消或这一跑结束。
      * 只有显式配的有限值才计时。模型参数不能改这个数。
@@ -135,6 +159,8 @@ export interface ModuleConfig {
      * 带类型的那份参数，名单外的题型当场失败。开跑冻结；模型参数改不了它。
      */
     askUserQuestionTypes?: readonly PendingQuestionType[];
+    /** Show and accept the model's optional text maxLength. The App ceiling applies independently. */
+    allowModelTextLimit?: boolean;
     /**
      * 对象引用题能要哪几类对象：App 的种类名（`kind`）和给人看的名字（`title`）。配了，`ask-user` 参数里的
      * `refKinds` 只能取这几个名字，说明里写着每类是什么；名单外的种类当场失败，模型照着改了再问。
@@ -144,18 +170,18 @@ export interface ModuleConfig {
     askUserReferenceKinds?: readonly AskUserReferenceKind[];
     /**
      * 问卷的上界：题数、选项数、各段字数（`ask-user` 与 App 开的问卷同一份）。逐项盖缺省 `QUESTIONNAIRE_LIMITS`；
-     * 文本题答案上限 `maxTextChars` 缺省为 `Infinity`，表示不限长。
-     * 不是数的那一项按缺省，小于 1 夹到 1、带小数取整、超过一百万夹到一百万，记一条开发期诊断（`tool-timeout-clamped`）。
+     * 各项缺省为 `Infinity`，表示不代 App 选择数量或长度上限。
+     * 不是数的那一项按缺省，小于 1 夹到 1、带小数取整，记一条开发期诊断（`tool-timeout-clamped`）。
      */
     questionnaire?: Partial<QuestionnaireLimits>;
-    /** 界面动作：一次打字最多多少字（默认 8192）、上传 / 下载路径最长多少字（默认 1024）。 */
+    /** 界面动作可选的输入字数及上传或下载路径长度预算。默认不另设上限。 */
     surface?: Partial<SurfaceToolLimits>;
   }>;
   readonly skill?: Readonly<{
     autoSelect?: boolean;
     /** 技能摘要（目录说明、隔离执行交回的报告摘要）留多长。默认 `DEFAULT_SKILL_SUMMARY_CHARS`（8000）；小于 1 夹到 1。 */
     maxSummaryChars?: number;
-    /** 调用时技能正文最长多少字。 */
+    /** 只在指定时限制模板和填参后的 UTF-16 长度，0 禁止展开。 */
     maxBodyChars?: number;
   }>;
   readonly session?: Readonly<{
@@ -171,13 +197,16 @@ export interface ModuleConfig {
     maxInputRecords?: number;
     /** New app-provided person originals; already accepted records remain readable. */
     maxInputOriginalChars?: number;
-    /** 会话目标：描述最长多少字，超了截断。 */
+    /** 会话目标预览长度（码点），原文完整保存。 */
     maxObjectiveChars?: number;
     /** 会话目标：最多几条关闭条件。 */
     maxObjectiveConditions?: number;
   }>;
   readonly orchestration?: Readonly<{
     /** 子任务报告留多长。 */
+    /** Runtime timer for independent eligible waits on an idle session. Zero dispatches immediately. */
+    queueRetry?: Partial<QueueRetry>;
+    continuationCoalesceMs?: number;
     maxReportSummaryChars?: number;
     /** 派出深度与并发。**默认保守**——递归会把机器打满。 */
     subagent?: Partial<SubagentLimits>;
@@ -193,6 +222,8 @@ export interface ModuleConfig {
     parse?: Partial<ParseLimits>;
   }>;
   /** 同一 App 内两个 Session 之间传话的上界。 */
+  /** Observation freshness and optional byte budget, shared by direct reads and surface tools. */
+  readonly "ui-control"?: Partial<UiLimits>;
   readonly delivery?: Partial<DeliveryLimits>;
   /** Background commands: whether they outlive the run that started them, how many a session may run, and how much new output a wait hands back. */
   readonly background?: Partial<BackgroundLimits>;
@@ -200,7 +231,7 @@ export interface ModuleConfig {
   readonly waits?: Partial<Omit<WaitLimits, "external">> & { readonly external?: Partial<ExternalLimits> };
   /**
    * 资料源切块的上界（`runtime.sources.build` 不带 `limits` 时、`ingestSourceFrom` 切块时都用它），以及从授权目录摄入时
-   * 同时读几份文件（`maxParallelReads`，默认 4，夹到 1..64）。计数小于 1 夹到 1。
+   * 同时读几份文件（`maxParallelReads`，默认 4）。块数或目录数为零时不摄入，块长和并发至少为一。Agent 每源候选量 maxMountedHits 也可设为 Infinity，取全部。
    */
   readonly source?: Partial<SourceLimits>;
   readonly character?: Readonly<{
@@ -216,29 +247,33 @@ export interface ModuleConfig {
   readonly workspace?: Readonly<{
     /**
      * 写前扫密钥的**额外**模式（正则源码）。**只能加，不能减**：内置那
-     * 几条形状配不掉。不合法或会灾难性回溯的模式让 `createRuntime` 失败。
+     * 几条形状配不掉。语法无效的模式让 `createRuntime` 失败。
      */
     secretPatterns?: readonly string[];
+    /** Also persist patch and command review material for direct, approved-by-policy actions. */
+    retainAllowedReviews?: boolean;
     /**
      * 补丁租约被别的窗口占着时最多等多久（毫秒）。**默认 `0`：不等，立刻报 `LEASE_HELD`。**
      * 大于零时登记排队、轮到再写；等到头报 `LEASE_WAIT_TIMEOUT`。等到之后 Host 仍核基础内容，不覆盖。
      */
     leaseWaitMs?: number;
     /**
-     * 调用方不给 `timeoutMs` 时一条命令跑多久（毫秒）。默认 120 秒。模型的 `run-command` 不看它——那一档跟这次
-     * 调用的期限（`config.tool.maxTimeoutMs`）。不是正数就按下层的值。
+     * 调用方不给 `timeoutMs` 时一条命令跑多久（毫秒）。默认不设业务截止。模型的 `run-command` 不看它——那一档跟这次
+     * 调用的期限（`config.tool.maxTimeoutMs`）。Infinity 取最大安全整毫秒，其余非正数按下层的值。
      */
     commandTimeoutMs?: number;
     /**
      * 读与检索的上界：按名字找回多少条 / 走多少个目录、正则检索读多少份 / 回多少条、整份读交多少字节。
-     * 默认 5000 / 5000 / 5000 / 100 / 64 KiB。不是正数就按下层的值。
+     * 默认不限制路径数、目录数、文件数、命中数和整读字节。命中行摘要另配。
      */
     read?: Partial<WorkspaceReadLimits>;
   }>;
   readonly model?: Readonly<{
     images?: Partial<ImageLimits>;
     maxStructuredResponseBytes?: number;
-    /** 一次运行最多花多少 token。不给就是不限。 */
+    /** Runtime 级别供价，每百万 token 的单价。不给则只采信有单位的上报费用。 */
+    priceEstimator?: PriceEstimator;
+    /** Runtime 业务调用最多花多少 token。不给就是不限。 */
     tokenBudget?: number;
     /**
      * 推理力度的默认档。**不给就不发这个字段。**
@@ -267,6 +302,18 @@ export interface ModuleConfig {
 }
 
 /** 解析之后：每一项都有值，模块不必再各自兜底。 */
+/** Keep the App layer distinct from defaults so a Session pack can still supply omitted choices. */
+export function snapshotModuleConfig(config: ModuleConfig): ModuleConfig {
+  const { model, ...declarations } = config;
+  const { priceEstimator, ...modelSettings } = model ?? {};
+  try {
+    const copy = structuredClone({ ...declarations, ...(model === undefined ? {} : { model: modelSettings }) });
+    return priceEstimator === undefined ? copy : { ...copy, model: { ...copy.model, priceEstimator } };
+  } catch {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Module configuration must contain data and supported implementation references.");
+  }
+}
+
 export interface ResolvedConfig {
   readonly agent: Readonly<{
     maxTurns: number;
@@ -276,6 +323,7 @@ export interface ResolvedConfig {
     /** 一跑最多跑多久。轮次和 token 拦不住「一次调用挂住不动」。 */
     maxWallClockMs: number;
     /** 重复提醒的阈值。只提醒，不停 Run。 */
+    reply: ReplyLimits;
     repeatNotice: RepeatNoticeLimits;
     /** 一次自节奏休眠最长多久。睡着也算这一跑的墙钟。 */
     sleep: Readonly<{ maxMs: number }>;
@@ -283,12 +331,13 @@ export interface ResolvedConfig {
     todo: TodoLimits;
   }>;
   readonly context: Readonly<{
+    reminders: ReminderLimits;
     instructionNames: readonly string[];
     ignored: readonly string[];
     /** 一份项目说明最多带多少字。**正文有界**是这一册的要求。 */
     maxInstructionChars: number;
     /** App 声明的单条不可信内容上限。没有就是不截。 */
-    maxUntrustedChars?: number;
+    maxUntrustedChars?: UntrustedLimit;
     /**
      * 估出来的对话 token 数过了这个就先压一次。
      *
@@ -296,6 +345,8 @@ export interface ResolvedConfig {
      * 之前做完。
      */
     compactAboveTokens: number;
+    /** triggerRatio is omitted if an absolute threshold is in effect. */
+    compaction: Readonly<{ maxOriginChars?: number; maxSummaryBytes?: number; triggerRatio?: number; keepTailRatio: number; beforeCompactionTimeoutMs: number }>;
     /** 每轮发出前的旧观察微压缩。见 `context/core/compaction.ts`。 */
     microCompaction: MicroCompactionLimits;
   }>;
@@ -303,6 +354,7 @@ export interface ResolvedConfig {
     maxTimeoutMs: number;
     quickTimeoutMs: number;
     observation: Readonly<{ maxLines: number; maxBytes: number }>;
+    maxImageBytes?: number;
     /**
      * 同时在飞的只读且幂等调用最多几个。`resolveModuleConfig` 总会填上；自己拼一份不带它的配置时按
      * `DEFAULT_TOOL_LIMITS.maxParallel` 算。
@@ -311,6 +363,7 @@ export interface ResolvedConfig {
     /** 普通提问的存活时间。开跑冻结。`undefined` = 不设倒计时。 */
     inputWaitTtlMs: number | undefined;
     /** `ask-user` 能问的题型。`undefined` = App 没声明，用原来的参数。 */
+    allowModelTextLimit: boolean;
     askUserQuestionTypes: readonly PendingQuestionType[] | undefined;
     /** 对象引用题能要的种类。`undefined` = App 没列，`refKinds` 是任意字符串。 */
     askUserReferenceKinds: readonly AskUserReferenceKind[] | undefined;
@@ -325,6 +378,10 @@ export interface ResolvedConfig {
      * 打开它——那时每一轮几万 token 花在没人会调的 schema 上。
      */
     deferToolSchemasBeyond: number | undefined;
+    pinnedToolNames: readonly string[];
+    code: Omit<CodeLimits, "maxResultChars">;
+    discovery: DiscoverySettings;
+    deferLoading: boolean;
     /** 界面动作参数的界。 */
     surface: SurfaceToolLimits;
   }>;
@@ -352,6 +409,8 @@ export interface ResolvedConfig {
     maxObjectiveConditions: number;
   }>;
   readonly orchestration: Readonly<{
+    queueRetry: QueueRetry;
+    continuationCoalesceMs: number;
     maxReportSummaryChars: number;
     subagent: SubagentLimits;
     board: BoardLimits;
@@ -362,6 +421,7 @@ export interface ResolvedConfig {
     /** 文档解析吃进去的字节上限（超了整份失败）与抽出来的文本上限（超了截断并标明）。 */
     parse: ParseLimits;
   }>;
+  readonly "ui-control": UiLimits;
   readonly delivery: DeliveryLimits;
   readonly background: BackgroundLimits;
   readonly waits: WaitLimits;
@@ -370,6 +430,7 @@ export interface ResolvedConfig {
   readonly memory: Readonly<Partial<MemoryPolicyConfig> & { modelOrigin: MemoryModelOrigin; maxRevisionsPerEntry: number }>;
   readonly workspace: Readonly<{
     secretPatterns: readonly string[];
+    retainAllowedReviews?: boolean;
     leaseWaitMs: number;
     /** `resolveModuleConfig` 总会填上；可选只是为了自己拼这份配置的调用方不用跟着改。 */
     commandTimeoutMs?: number;
@@ -377,6 +438,7 @@ export interface ResolvedConfig {
     read?: WorkspaceReadLimits;
   }>;
   readonly model: Readonly<{
+    priceEstimator?: PriceEstimator;
     tokenBudget: number | undefined;
     reasoningEffort: ReasoningEffort | undefined;
     includeUsage: boolean | undefined;
@@ -407,6 +469,7 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     guardrailOnError: "trip" as const,
     diagnosticCommands: Object.freeze([...DEFAULT_DIAGNOSTIC_COMMANDS]),
     maxWallClockMs: 15 * 60 * 1000,
+    reply: DEFAULT_REPLY_LIMITS,
     repeatNotice: DEFAULT_REPEAT_NOTICE_LIMITS,
     sleep: Object.freeze({ maxMs: 10 * 60 * 1000 }),
     todo: DEFAULT_TODO_LIMITS,
@@ -425,7 +488,9 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
       "__pycache__",
     ]),
     maxInstructionChars: MAX_INSTRUCTION_CHARS,
-    compactAboveTokens: 100_000,
+    compactAboveTokens: Math.floor(DEFAULT_CONTEXT_WINDOW_TOKENS * DEFAULT_WORKING_WINDOW.triggerRatio),
+    reminders: DEFAULT_REMINDER_LIMITS,
+    compaction: DEFAULT_WORKING_WINDOW,
     microCompaction: DEFAULT_MICRO_COMPACTION,
   }),
   tool: Object.freeze({
@@ -437,7 +502,12 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     maxParallel: DEFAULT_TOOL_LIMITS.maxParallel,
     // 默认不延后。见上面那段。
     deferToolSchemasBeyond: undefined,
+    pinnedToolNames: Object.freeze([]),
+    code: DEFAULT_CODE_BUDGET,
+    discovery: DEFAULT_DISCOVERY,
+    deferLoading: false,
     inputWaitTtlMs: undefined,
+    allowModelTextLimit: DEFAULT_ALLOW_MODEL_TEXT_LIMIT,
     askUserQuestionTypes: undefined,
     askUserReferenceKinds: undefined,
     // 归 `effect-policy`：问卷的缺省上界只有一个出处。
@@ -459,6 +529,8 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     maxObjectiveConditions: DEFAULT_OBJECTIVE_LIMITS.maxConditions,
   }),
   orchestration: Object.freeze({
+    queueRetry: DEFAULT_QUEUE_RETRY,
+    continuationCoalesceMs: DEFAULT_CONTINUATION_COALESCE_MS,
     maxReportSummaryChars: 2000,
     /*
      * 各模块的默认**仍归各模块**——这里只是把它们收进同一棵树。
@@ -476,6 +548,7 @@ export const DEFAULT_MODULE_CONFIG: ResolvedConfig = Object.freeze({
     parse: DEFAULT_PARSE_LIMITS,
     intake: DEFAULT_INTAKE_LIMITS,
   }),
+  "ui-control": DEFAULT_UI_LIMITS,
   delivery: DEFAULT_DELIVERY_LIMITS,
   background: DEFAULT_BACKGROUND_LIMITS,
   waits: DEFAULT_WAIT_LIMITS,
@@ -536,6 +609,11 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         ...strip(layer.agent),
         maxTurns: boundedTurns(layer.agent?.maxTurns, resolved.agent.maxTurns),
         maxWallClockMs: nonNegativeOr(layer.agent?.maxWallClockMs, resolved.agent.maxWallClockMs),
+        reply: Object.freeze({
+          maxResamples: nonNegativeOr(layer.agent?.reply?.maxResamples, resolved.agent.reply.maxResamples),
+          maxContinuations: layer.agent?.reply?.maxContinuations === Infinity ? Infinity :
+            nonNegativeOr(layer.agent?.reply?.maxContinuations, resolved.agent.reply.maxContinuations),
+        }),
         repeatNotice: Object.freeze({ ...resolved.agent.repeatNotice, ...strip(layer.agent?.repeatNotice) }),
         sleep: Object.freeze({
           maxMs: positiveOr(layer.agent?.sleep?.maxMs, resolved.agent.sleep.maxMs),
@@ -549,16 +627,29 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
         ...withoutUntrustedCap(resolved.context),
         ...strip(withoutUntrustedCap(layer.context ?? {})),
         maxInstructionChars: atLeastOne(layer.context?.maxInstructionChars, resolved.context.maxInstructionChars),
-        compactAboveTokens: positiveOr(layer.context?.compactAboveTokens, resolved.context.compactAboveTokens),
+        reminders: reminderLimits(resolved.context.reminders, layer.context?.reminders),
+        ...workingWindow(resolved.context, layer.context),
         ...untrustedCap(layer.context?.maxUntrustedChars, resolved.context.maxUntrustedChars),
         microCompaction: microCompaction(resolved.context.microCompaction, layer.context?.microCompaction),
       }),
       tool: Object.freeze({
         ...resolved.tool,
         ...toolTimeouts(resolved.tool, layer.tool),
+        maxImageBytes: explicitLimit(layer.tool?.maxImageBytes, resolved.tool.maxImageBytes) ?? Infinity,
         maxParallel: layer.tool?.maxParallel === undefined ? resolved.tool.maxParallel ?? DEFAULT_TOOL_LIMITS.maxParallel : toolPoolWidth(layer.tool.maxParallel).width,
+        pinnedToolNames: Array.isArray(layer.tool?.pinnedToolNames)
+          ? Object.freeze([...new Set(layer.tool.pinnedToolNames)]) : resolved.tool.pinnedToolNames,
+        code: resolveCodeBudget(layer.tool?.code, resolved.tool.code),
+        discovery: layer.tool?.discovery === undefined ? resolved.tool.discovery : Object.freeze({
+          pageSize: explicitLimit(layer.tool.discovery?.pageSize, resolved.tool.discovery.pageSize) ?? Infinity,
+          rosterSize: layer.tool.discovery?.rosterSize === Infinity ? Infinity : nonNegativeOr(layer.tool.discovery?.rosterSize, resolved.tool.discovery.rosterSize),
+          summaryChars: layer.tool.discovery?.summaryChars === Infinity ? Infinity : nonNegativeOr(layer.tool.discovery?.summaryChars, resolved.tool.discovery.summaryChars),
+        }),
+        deferLoading: typeof layer.tool?.deferLoading === "boolean" ? layer.tool.deferLoading : resolved.tool.deferLoading,
         deferToolSchemasBeyond: optionalNonNegativeOr(layer.tool?.deferToolSchemasBeyond, resolved.tool.deferToolSchemasBeyond),
         inputWaitTtlMs: waitTtl(layer.tool?.inputWaitTtlMs, resolved.tool.inputWaitTtlMs),
+        allowModelTextLimit: layer.tool?.allowModelTextLimit === undefined ? resolved.tool.allowModelTextLimit
+          : booleanOption(layer.tool.allowModelTextLimit, "tool.allowModelTextLimit"),
         askUserQuestionTypes: questionTypes(layer.tool?.askUserQuestionTypes) ?? resolved.tool.askUserQuestionTypes,
         askUserReferenceKinds: referenceKinds(layer.tool?.askUserReferenceKinds, finalQuestionnaire) ?? resolved.tool.askUserReferenceKinds,
         questionnaire,
@@ -567,34 +658,39 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
           maxBytes: atLeastOne(layer.tool?.observation?.maxBytes, resolved.tool.observation.maxBytes),
         }),
         surface: Object.freeze({
-          maxTextChars: atLeastOne(layer.tool?.surface?.maxTextChars, resolved.tool.surface.maxTextChars),
-          maxPathChars: atLeastOne(layer.tool?.surface?.maxPathChars, resolved.tool.surface.maxPathChars),
+          maxTextChars: explicitLimit(layer.tool?.surface?.maxTextChars, resolved.tool.surface.maxTextChars) ?? Number.POSITIVE_INFINITY,
+          maxPathChars: explicitLimit(layer.tool?.surface?.maxPathChars, resolved.tool.surface.maxPathChars) ?? Number.POSITIVE_INFINITY,
         }),
       }),
       skill: Object.freeze({ ...resolved.skill, ...strip(layer.skill),
         maxSummaryChars: atLeastOne(layer.skill?.maxSummaryChars, resolved.skill.maxSummaryChars),
-        maxBodyChars: atLeastOne(layer.skill?.maxBodyChars, resolved.skill.maxBodyChars) }),
+        maxBodyChars: layer.skill?.maxBodyChars === Infinity ? Infinity
+          : nonNegativeOr(layer.skill?.maxBodyChars, resolved.skill.maxBodyChars) }),
       session: Object.freeze({ ...resolved.session, ...strip(layer.session),
         branchSummaryChars: atLeastOne(layer.session?.branchSummaryChars, resolved.session.branchSummaryChars),
         maxEntries: atLeastOne(layer.session?.maxEntries, resolved.session.maxEntries),
         maxEntryBytes: atLeastOne(layer.session?.maxEntryBytes, resolved.session.maxEntryBytes),
-        maxQueuedInputs: atLeastOne(layer.session?.maxQueuedInputs, resolved.session.maxQueuedInputs),
-        maxInputRecords: atLeastOne(layer.session?.maxInputRecords, resolved.session.maxInputRecords),
-        maxInputOriginalChars: atLeastOne(layer.session?.maxInputOriginalChars, resolved.session.maxInputOriginalChars),
+        maxQueuedInputs: nonNegativeOr(layer.session?.maxQueuedInputs, resolved.session.maxQueuedInputs),
+        maxInputRecords: nonNegativeOr(layer.session?.maxInputRecords, resolved.session.maxInputRecords),
+        maxInputOriginalChars: nonNegativeOr(layer.session?.maxInputOriginalChars, resolved.session.maxInputOriginalChars),
         maxObjectiveChars: atLeastOne(layer.session?.maxObjectiveChars, resolved.session.maxObjectiveChars),
         maxObjectiveConditions: atLeastOne(layer.session?.maxObjectiveConditions, resolved.session.maxObjectiveConditions) }),
       orchestration: Object.freeze({
         ...resolved.orchestration,
         ...strip(layer.orchestration),
+        queueRetry: Object.freeze({
+          firstDelayMs: atLeastOne(layer.orchestration?.queueRetry?.firstDelayMs, resolved.orchestration.queueRetry.firstDelayMs),
+          factor: atLeastOne(layer.orchestration?.queueRetry?.factor, resolved.orchestration.queueRetry.factor),
+          maxDelayMs: atLeastOne(layer.orchestration?.queueRetry?.maxDelayMs, resolved.orchestration.queueRetry.maxDelayMs),
+        }),
+        continuationCoalesceMs: nonNegativeOr(layer.orchestration?.continuationCoalesceMs, resolved.orchestration.continuationCoalesceMs),
         maxReportSummaryChars: atLeastOne(layer.orchestration?.maxReportSummaryChars, resolved.orchestration.maxReportSummaryChars),
         subagent: Object.freeze({
           ...resolved.orchestration.subagent,
           ...strip(layer.orchestration?.subagent),
           maxDepth: nonNegativeOr(layer.orchestration?.subagent?.maxDepth, resolved.orchestration.subagent.maxDepth),
           maxConcurrent: atLeastOne(layer.orchestration?.subagent?.maxConcurrent, resolved.orchestration.subagent.maxConcurrent),
-          ...(layer.orchestration?.subagent?.maxSteerChars === undefined && resolved.orchestration.subagent.maxSteerChars === undefined
-            ? {}
-            : { maxSteerChars: atLeastOne(layer.orchestration?.subagent?.maxSteerChars, resolved.orchestration.subagent.maxSteerChars ?? 1) }),
+          maxSteerChars: explicitLimit(layer.orchestration?.subagent?.maxSteerChars, resolved.orchestration.subagent.maxSteerChars) ?? Infinity,
         }),
         board: Object.freeze({
           ...resolved.orchestration.board,
@@ -602,23 +698,50 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
           maxNodes: atLeastOne(layer.orchestration?.board?.maxNodes, resolved.orchestration.board.maxNodes),
           maxReportsPerNode: atLeastOne(layer.orchestration?.board?.maxReportsPerNode, resolved.orchestration.board.maxReportsPerNode),
           maxReportChars: atLeastOne(layer.orchestration?.board?.maxReportChars, resolved.orchestration.board.maxReportChars),
+          maxAttemptsPerNode: atLeastOne(layer.orchestration?.board?.maxAttemptsPerNode, resolved.orchestration.board.maxAttemptsPerNode),
           ...(layer.orchestration?.board?.maxInputRefs === undefined && resolved.orchestration.board.maxInputRefs === undefined
             ? {}
             : { maxInputRefs: atLeastOne(layer.orchestration?.board?.maxInputRefs, resolved.orchestration.board.maxInputRefs ?? 1) }),
         }),
       }),
       resource: Object.freeze({
-        parse: Object.freeze({ ...resolved.resource.parse, ...strip(layer.resource?.parse) }),
+        parse: resolveParseLimits(layer.resource?.parse, resolved.resource.parse),
         publish: Object.freeze({
-          ...withoutStoredCap(resolved.resource.publish),
-          ...strip(withoutStoredCap(layer.resource?.publish ?? {})),
+          maxBytes: nonNegativeOr(layer.resource?.publish?.maxBytes, resolved.resource.publish.maxBytes),
+          maxOpenStages: nonNegativeOr(layer.resource?.publish?.maxOpenStages, resolved.resource.publish.maxOpenStages),
+          maxTotalBytes: nonNegativeOr(layer.resource?.publish?.maxTotalBytes, resolved.resource.publish.maxTotalBytes),
+          maxChunkBytes: positiveOr(layer.resource?.publish?.maxChunkBytes, resolved.resource.publish.maxChunkBytes),
+          collectAtRatio: collectionRatio(layer.resource?.publish?.collectAtRatio, resolved.resource.publish.collectAtRatio),
           ...storedCap(layer.resource?.publish?.maxStoredBytes, resolved.resource.publish.maxStoredBytes),
         }),
-        intake: Object.freeze({ ...resolved.resource.intake, ...strip(layer.resource?.intake) }),
+        intake: Object.freeze({
+          maxItemsPerBatch: nonNegativeOr(layer.resource?.intake?.maxItemsPerBatch, resolved.resource.intake.maxItemsPerBatch),
+          maxItemBytes: nonNegativeOr(layer.resource?.intake?.maxItemBytes, resolved.resource.intake.maxItemBytes),
+          maxBatchBytes: nonNegativeOr(layer.resource?.intake?.maxBatchBytes, resolved.resource.intake.maxBatchBytes),
+        }),
       }),
-      delivery: Object.freeze({ ...resolved.delivery, ...strip(layer.delivery) }),
+      "ui-control": layer["ui-control"] === undefined ? resolved["ui-control"] : Object.freeze({
+        observationTtlMs: positiveOr(layer["ui-control"]?.observationTtlMs, resolved["ui-control"].observationTtlMs),
+        maxObservationBytes: explicitLimit(layer["ui-control"]?.maxObservationBytes, resolved["ui-control"].maxObservationBytes) ?? Number.POSITIVE_INFINITY,
+      }),
+      delivery: Object.freeze({ ...resolved.delivery, ...strip(layer.delivery),
+        maxHops: layer.delivery?.maxHops !== undefined && Number.isSafeInteger(layer.delivery.maxHops)
+          && layer.delivery.maxHops >= 0 ? layer.delivery.maxHops : resolved.delivery.maxHops,
+      }),
       background: Object.freeze({ ...resolved.background, ...strip(layer.background) }),
-      waits: Object.freeze({ ...resolved.waits, ...strip(layer.waits), external: Object.freeze({ ...resolved.waits.external, ...strip(layer.waits?.external) }) }),
+      waits: layer.waits === undefined ? resolved.waits : Object.freeze({
+        ...resolved.waits, ...strip(layer.waits),
+        maxDeadlineMs: explicitLimit(layer.waits.maxDeadlineMs, resolved.waits.maxDeadlineMs) ?? Infinity,
+        maxConditions: explicitLimit(layer.waits.maxConditions, resolved.waits.maxConditions) ?? Infinity,
+        maxReasonChars: explicitLimit(layer.waits.maxReasonChars, resolved.waits.maxReasonChars) ?? Infinity,
+        external: Object.freeze({
+          ...resolved.waits.external, ...strip(layer.waits.external),
+          maxParamsChars: layer.waits.external?.maxParamsChars === 0 ? 0 :
+            explicitLimit(layer.waits.external?.maxParamsChars, resolved.waits.external.maxParamsChars) ?? Infinity,
+          maxNoteChars: layer.waits.external?.maxNoteChars === 0 ? 0 :
+            explicitLimit(layer.waits.external?.maxNoteChars, resolved.waits.external.maxNoteChars) ?? Infinity,
+        }),
+      }),
       source: sourceLimits(resolved.source, layer.source),
       character: Object.freeze({ ...resolved.character, ...strip(layer.character) }),
       memory: Object.freeze({ ...resolved.memory, ...strip(layer.memory),
@@ -630,7 +753,7 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
       workspace: Object.freeze({
         ...resolved.workspace,
         ...strip(layer.workspace),
-        commandTimeoutMs: positiveOr(layer.workspace?.commandTimeoutMs, resolved.workspace.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS),
+        commandTimeoutMs: fitTimeout(layer.workspace?.commandTimeoutMs, resolved.workspace.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS),
         read: workspaceReadLimits(resolved.workspace.read ?? DEFAULT_WORKSPACE_READ_LIMITS, layer.workspace?.read),
       }),
       model: Object.freeze({
@@ -744,6 +867,9 @@ export function collectConfigClampDiagnostics(
 ): readonly string[] {
   if (asked === undefined) return [];
   const details: string[] = [];
+  if (asked.model?.priceEstimator !== undefined && typeof asked.model.priceEstimator !== "function") {
+    details.push(`${prefix}.model.priceEstimator is not a function. Requests without a reported price will carry unknown cost.`);
+  }
   const askedQuick = asked.tool?.quickTimeoutMs;
   if (askedQuick !== undefined && Number.isSafeInteger(askedQuick) && askedQuick > applied.tool.quickTimeoutMs) {
     details.push(`${prefix}.tool.quickTimeoutMs asked for a ${String(askedQuick)} ms timeout; it runs with the Runtime ceiling of ${String(applied.tool.quickTimeoutMs)} ms.`);
@@ -764,7 +890,7 @@ export function collectConfigClampDiagnostics(
   }
   const questionnaireClamped = resolveQuestionnaireLimits(asked.tool?.questionnaire).clamped;
   if (questionnaireClamped.length > 0) {
-    details.push(`${prefix}.tool.questionnaire had values that are not whole numbers from 1 to 1000000 (${questionnaireClamped.join(", ")}); they were clamped or left at the default.`);
+    details.push(`${prefix}.tool.questionnaire had values that are not positive whole numbers (${questionnaireClamped.join(", ")}); they were clamped or left at the default.`);
   }
   const counts: readonly [string, unknown, number | undefined][] = [
     ["skill.maxSummaryChars", asked.skill?.maxSummaryChars, applied.skill.maxSummaryChars],
@@ -774,6 +900,9 @@ export function collectConfigClampDiagnostics(
       applied.memory.maxRevisionsPerEntry],
     ["source.maxChunkChars", asked.source?.maxChunkChars, applied.source.maxChunkChars],
     ["source.maxChunks", asked.source?.maxChunks, applied.source.maxChunks],
+    ["source.maxDirectories", asked.source?.maxDirectories, applied.source.maxDirectories],
+    ["tool.maxImageBytes", asked.tool?.maxImageBytes, applied.tool.maxImageBytes],
+    ["source.maxMountedHits", asked.source?.maxMountedHits, applied.source.maxMountedHits],
     ["source.maxParallelReads", asked.source?.maxParallelReads, applied.source.maxParallelReads],
     ["agent.maxTurns", asked.agent?.maxTurns, applied.agent.maxTurns],
     ["agent.maxWallClockMs", asked.agent?.maxWallClockMs, applied.agent.maxWallClockMs],
@@ -784,8 +913,17 @@ export function collectConfigClampDiagnostics(
     ["context.compactAboveTokens", asked.context?.compactAboveTokens, applied.context.compactAboveTokens],
     ["tool.observation.maxLines", asked.tool?.observation?.maxLines, applied.tool.observation.maxLines],
     ["tool.observation.maxBytes", asked.tool?.observation?.maxBytes, applied.tool.observation.maxBytes],
+    ["tool.code.maxCalls", asked.tool?.code?.maxCalls, applied.tool.code.maxCalls],
+    ["tool.code.maxMs", asked.tool?.code?.maxMs, applied.tool.code.maxMs],
+    ["tool.code.maxDepth", asked.tool?.code?.maxDepth, applied.tool.code.maxDepth],
+    ["tool.discovery.pageSize", asked.tool?.discovery?.pageSize, applied.tool.discovery.pageSize],
+    ["tool.discovery.rosterSize", asked.tool?.discovery?.rosterSize, applied.tool.discovery.rosterSize],
+    ["tool.discovery.summaryChars", asked.tool?.discovery?.summaryChars, applied.tool.discovery.summaryChars],
+    ["ui-control.observationTtlMs", asked["ui-control"]?.observationTtlMs, applied["ui-control"].observationTtlMs],
+    ["ui-control.maxObservationBytes", asked["ui-control"]?.maxObservationBytes, applied["ui-control"].maxObservationBytes],
     ["tool.surface.maxTextChars", asked.tool?.surface?.maxTextChars, applied.tool.surface.maxTextChars],
     ["tool.surface.maxPathChars", asked.tool?.surface?.maxPathChars, applied.tool.surface.maxPathChars],
+    ["orchestration.continuationCoalesceMs", asked.orchestration?.continuationCoalesceMs, applied.orchestration.continuationCoalesceMs],
     ["orchestration.maxReportSummaryChars", asked.orchestration?.maxReportSummaryChars, applied.orchestration.maxReportSummaryChars],
     ["orchestration.subagent.maxDepth", asked.orchestration?.subagent?.maxDepth, applied.orchestration.subagent.maxDepth],
     ["orchestration.subagent.maxConcurrent", asked.orchestration?.subagent?.maxConcurrent, applied.orchestration.subagent.maxConcurrent],
@@ -793,6 +931,7 @@ export function collectConfigClampDiagnostics(
     ["orchestration.board.maxNodes", asked.orchestration?.board?.maxNodes, applied.orchestration.board.maxNodes],
     ["orchestration.board.maxReportsPerNode", asked.orchestration?.board?.maxReportsPerNode, applied.orchestration.board.maxReportsPerNode],
     ["orchestration.board.maxReportChars", asked.orchestration?.board?.maxReportChars, applied.orchestration.board.maxReportChars],
+    ["orchestration.board.maxAttemptsPerNode", asked.orchestration?.board?.maxAttemptsPerNode, applied.orchestration.board.maxAttemptsPerNode],
     ["orchestration.board.maxInputRefs", asked.orchestration?.board?.maxInputRefs, applied.orchestration.board.maxInputRefs],
   ];
   for (const [name, value, resolved] of counts) {
@@ -808,6 +947,9 @@ export function collectConfigClampDiagnostics(
     && !(Number.isFinite(askedUntrusted) && askedUntrusted >= 1)) {
     details.push(`${prefix}.context.maxUntrustedChars asked for ${String(askedUntrusted)}; it is not a number of at least 1, so it is ignored and untrusted items are not cut.`);
   }
+  if (askedUntrusted !== undefined && typeof askedUntrusted !== "number" && !windowLimit(askedUntrusted)) {
+    details.push(`${prefix}.context.maxUntrustedChars needs a positive character count or a windowRatio in (0, 1]. The invalid limit is ignored.`);
+  }
   const askedStored = asked.resource?.publish?.maxStoredBytes;
   if (typeof askedStored === "number" && askedStored !== Number.POSITIVE_INFINITY
     && !(Number.isFinite(askedStored) && askedStored >= 1)) {
@@ -817,16 +959,22 @@ export function collectConfigClampDiagnostics(
 }
 
 /** 单条不可信内容上限这一项：从一层里拿掉，好让下面按规则单独叠。 */
-function withoutUntrustedCap<T extends { readonly maxUntrustedChars?: number }>(layer: T): Omit<T, "maxUntrustedChars"> {
+function withoutUntrustedCap<T extends { readonly maxUntrustedChars?: UntrustedLimit }>(layer: T): Omit<T, "maxUntrustedChars"> {
   const { maxUntrustedChars: _cap, ...rest } = layer;
   return rest;
+}
+
+function windowLimit(value: UntrustedLimit | undefined): value is Readonly<{ windowRatio: number }> {
+  return typeof value === "object" && value !== null && typeof value.windowRatio === "number" &&
+    value.windowRatio > 0 && value.windowRatio <= 1;
 }
 
 /**
  * 单条不可信内容上限怎么叠：这一层给了正数就取整用它；给 `Infinity` 是明说不截，下层的数也不要了；
  * 没给或写坏了（不是正数）按下层的。没有默认值——不声明就不截。
  */
-function untrustedCap(asked: number | undefined, below: number | undefined): { readonly maxUntrustedChars?: number } {
+function untrustedCap(asked: UntrustedLimit | undefined, below: UntrustedLimit | undefined): { readonly maxUntrustedChars?: UntrustedLimit } {
+  if (windowLimit(asked)) return { maxUntrustedChars: Object.freeze({ windowRatio: asked.windowRatio }) };
   if (asked === Number.POSITIVE_INFINITY) return {};
   const cap = typeof asked === "number" && Number.isFinite(asked) && asked >= 1
     ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(asked))
@@ -834,32 +982,32 @@ function untrustedCap(asked: number | undefined, below: number | undefined): { r
   return cap === undefined ? {} : { maxUntrustedChars: cap };
 }
 
-/** 存盘累计上限这一项：从一层里拿掉，好让下面按规则单独叠。 */
-function withoutStoredCap<T extends { readonly maxStoredBytes?: number }>(layer: T): Omit<T, "maxStoredBytes"> {
-  const { maxStoredBytes: _cap, ...rest } = layer;
-  return rest;
-}
-
 /**
- * 存盘累计上限怎么叠：这一层给了正数就取整用它；给 `Infinity` 是明说不设，下层的数也不要了；
- * 没给或写坏了（不是至少为 1 的数）按下层的。没有默认值——不声明就只受磁盘本身限制。
+ * 显式上限怎么叠：这一层给了正数就取整用它；给 `Infinity` 是明说不设，下层的数也不要了；
+ * 没给或写坏了（不是至少为 1 的数）按下层的。没有默认值——不声明不主动截断。
  */
-function storedCap(asked: number | undefined, below: number | undefined): { readonly maxStoredBytes?: number } {
-  if (asked === Number.POSITIVE_INFINITY) return {};
-  const cap = typeof asked === "number" && Number.isFinite(asked) && asked >= 1
+function explicitLimit(asked: number | undefined, below: number | undefined): number | undefined {
+  if (asked === Number.POSITIVE_INFINITY) return undefined;
+  return typeof asked === "number" && Number.isFinite(asked) && asked >= 1
     ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(asked))
     : below;
+}
+
+function storedCap(asked: number | undefined, below: number | undefined): { readonly maxStoredBytes?: number } {
+  const cap = explicitLimit(asked, below);
   return cap === undefined ? {} : { maxStoredBytes: cap };
 }
 
 /** 读与检索的上界逐项叠：这一层给了有效正数就用，否则按下层的。 */
 function workspaceReadLimits(below: WorkspaceReadLimits, layer: Partial<WorkspaceReadLimits> | undefined): WorkspaceReadLimits {
+  const wholeReadBytes = explicitLimit(layer?.wholeReadBytes, below.wholeReadBytes);
   return Object.freeze({
-    maxFindPaths: positiveOr(layer?.maxFindPaths, below.maxFindPaths),
-    maxFindDirs: positiveOr(layer?.maxFindDirs, below.maxFindDirs),
-    maxSearchFiles: positiveOr(layer?.maxSearchFiles, below.maxSearchFiles),
-    maxSearchMatches: positiveOr(layer?.maxSearchMatches, below.maxSearchMatches),
-    wholeReadBytes: positiveOr(layer?.wholeReadBytes, below.wholeReadBytes),
+    maxFindPaths: explicitLimit(layer?.maxFindPaths, below.maxFindPaths) ?? Infinity,
+    maxFindDirs: explicitLimit(layer?.maxFindDirs, below.maxFindDirs) ?? Infinity,
+    maxSearchFiles: explicitLimit(layer?.maxSearchFiles, below.maxSearchFiles) ?? Infinity,
+    maxSearchMatches: explicitLimit(layer?.maxSearchMatches, below.maxSearchMatches) ?? Infinity,
+    maxSearchExcerptChars: explicitLimit(layer?.maxSearchExcerptChars, below.maxSearchExcerptChars) ?? Infinity,
+    ...(wholeReadBytes === undefined ? {} : { wholeReadBytes }),
   });
 }
 
@@ -870,11 +1018,11 @@ function atLeastOne(value: number | undefined, below: number): number {
 }
 
 /**
- * 一个配置里的工具超时：不是数或不到 1 毫秒就按下层的值；带小数取整；超过 `Number.MAX_SAFE_INTEGER`（含 `Infinity`）
+ * 配置中的工具或命令超时：不是数或不到 1 毫秒就按下层的值；带小数取整；超过 `Number.MAX_SAFE_INTEGER`（含 `Infinity`）
  * 夹到它。不抛——写坏的一个数不拒装配，装配根按 `input.config` 与解析结果对照记开发期诊断（`tool-timeout-clamped`）。
- * 高过 JS 定时器上限的天花板照旧当「不设上限」（Host 那侧不挂定时器），这里不另夹。
+ * 超过单次 JS 定时器容量时，计时由内核分段完成。
  */
-function fitToolTimeout(value: number | undefined, below: number): number {
+function fitTimeout(value: number | undefined, below: number): number {
   if (typeof value !== "number" || Number.isNaN(value) || value < 1) return below;
   return Math.min(Number.MAX_SAFE_INTEGER, Math.floor(value));
 }
@@ -884,19 +1032,22 @@ function toolTimeouts(
   below: ResolvedConfig["tool"],
   layer: NonNullable<ModuleConfig["tool"]> | undefined,
 ): Pick<ResolvedConfig["tool"], "maxTimeoutMs" | "quickTimeoutMs"> {
-  const maxTimeoutMs = fitToolTimeout(layer?.maxTimeoutMs, below.maxTimeoutMs);
-  const quickTimeoutMs = fitToolTimeout(layer?.quickTimeoutMs, below.quickTimeoutMs);
+  const maxTimeoutMs = fitTimeout(layer?.maxTimeoutMs, below.maxTimeoutMs);
+  const quickTimeoutMs = fitTimeout(layer?.quickTimeoutMs, below.quickTimeoutMs);
   return { maxTimeoutMs, quickTimeoutMs: Math.min(quickTimeoutMs, maxTimeoutMs) };
 }
 
-/** 资料源的上界逐项叠：计数小于 1 夹到 1、取整；同时读几份夹到 `1..MAX_SOURCE_INGEST_PARALLEL`。 */
+/** File reads require positive concurrency and chunk size. Content budgets may be zero. */
 function sourceLimits(below: SourceLimits, layer: Partial<SourceLimits> | undefined): SourceLimits {
   if (layer === undefined) return below;
+  const capacity = (value: number | undefined, fallback: number) =>
+    value === 0 || value === Infinity ? value : atLeastOne(value, fallback);
   return Object.freeze({
     maxChunkChars: atLeastOne(layer.maxChunkChars, below.maxChunkChars),
-    maxChunks: atLeastOne(layer.maxChunks, below.maxChunks),
-    maxParallelReads: Math.min(MAX_SOURCE_INGEST_PARALLEL,
-      atLeastOne(layer.maxParallelReads, below.maxParallelReads ?? DEFAULT_SOURCE_INGEST_PARALLEL)),
+    maxChunks: capacity(layer.maxChunks, below.maxChunks),
+    maxDirectories: capacity(layer.maxDirectories, below.maxDirectories ?? Infinity),
+    maxMountedHits: explicitLimit(layer.maxMountedHits, below.maxMountedHits) ?? Infinity,
+    maxParallelReads: layer.maxParallelReads === Infinity ? Infinity : atLeastOne(layer.maxParallelReads, below.maxParallelReads ?? DEFAULT_SOURCE_INGEST_PARALLEL),
   });
 }
 
@@ -911,6 +1062,34 @@ function memoryModelOrigin(value: unknown): MemoryModelOrigin {
 function booleanOption(value: unknown, name: string): boolean {
   if (typeof value !== "boolean") throw createPrologueError("RUNTIME_OPTIONS_INVALID", `${name} must be a boolean.`);
   return value;
+}
+
+function workingWindow(base: ResolvedConfig["context"], layer: ModuleConfig["context"]) {
+  const requested = layer?.compaction;
+  const fixed = positiveOr(layer?.compactAboveTokens, 0);
+  const ratio = fixed > 0 ? undefined : requested?.triggerRatio ?? base.compaction.triggerRatio;
+  const maxOriginChars = requested?.maxOriginChars ?? base.compaction.maxOriginChars;
+  if (maxOriginChars !== undefined && maxOriginChars !== Infinity &&
+      (!Number.isSafeInteger(maxOriginChars) || maxOriginChars < 0)) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "An origin allowance must be a non-negative integer or Infinity.");
+  }
+  const maxSummaryBytes = requested?.maxSummaryBytes ?? base.compaction.maxSummaryBytes;
+  if (maxSummaryBytes !== undefined && maxSummaryBytes !== Infinity &&
+      (!Number.isSafeInteger(maxSummaryBytes) || maxSummaryBytes < 1)) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A summary byte allowance must be a positive integer or Infinity.");
+  }
+  const keepTailRatio = requested?.keepTailRatio ?? base.compaction.keepTailRatio;
+  if ((ratio !== undefined && (!(ratio > 0 && ratio <= 1) || !Number.isFinite(ratio))) ||
+      !Number.isFinite(keepTailRatio) || keepTailRatio < 0 || keepTailRatio > 1) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Compaction ratios must be between 0 and 1 with a positive trigger.");
+  }
+  return {
+    compactAboveTokens: ratio === undefined ? fixed || base.compactAboveTokens : Math.max(1, Math.floor(DEFAULT_CONTEXT_WINDOW_TOKENS * ratio)),
+    compaction: Object.freeze({ ...(ratio === undefined ? {} : { triggerRatio: ratio }), keepTailRatio,
+      ...(maxOriginChars === undefined || maxOriginChars === Infinity ? {} : { maxOriginChars }),
+      ...(maxSummaryBytes === undefined || maxSummaryBytes === Infinity ? {} : { maxSummaryBytes }),
+      beforeCompactionTimeoutMs: positiveOr(requested?.beforeCompactionTimeoutMs, base.compaction.beforeCompactionTimeoutMs) }),
+  };
 }
 
 function microCompaction(base: MicroCompactionLimits, layer: Partial<MicroCompactionLimits> | undefined): MicroCompactionLimits {
@@ -952,4 +1131,11 @@ export function modelDefaultsFor(
     ...(model.maxOutputTokens !== undefined && supports("maxOutputTokens") ? { maxOutputTokens: model.maxOutputTokens } : {}),
     ...(model.includeUsage !== undefined && supports("includeUsage") ? { includeUsage: model.includeUsage } : {}),
   };
+}
+
+function reminderLimits(base: ReminderLimits, layer?: Partial<ReminderLimits>): ReminderLimits {
+  if (!layer) return base;
+  const value = (key: keyof ReminderLimits) => layer[key] === Infinity ? Infinity : nonNegativeOr(layer[key], base[key]);
+  return Object.freeze({ maxCount: value("maxCount"), maxTotalChars: value("maxTotalChars"),
+    maxCharsPerReminder: value("maxCharsPerReminder") });
 }

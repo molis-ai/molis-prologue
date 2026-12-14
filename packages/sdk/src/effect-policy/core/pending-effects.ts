@@ -22,10 +22,9 @@ import {
   type PendingOutcome
 } from "./pending.js";
 import { RememberedRules } from "./remembered-rules.js";
-import type { QuestionnaireLimits } from "./questionnaire.js";
 interface PendingEffectPort {
   readonly held: Map<string, Held>; readonly book: ReturnType<typeof createPendingBook>;
-  persist(batch: { readonly effects?: readonly { readonly id: string; readonly entry: Held }[]; readonly pendings?: readonly { readonly id: string; readonly held: HeldPending }[] }): Promise<void>;
+  persist(batch: { readonly effects?: readonly { readonly id: string; readonly entry: Held }[]; readonly pendings?: readonly { readonly id: string; readonly held: HeldPending }[] }, current?: () => void): Promise<void>;
   load(ref: ExactRef<'effect'>): { id: string; entry: Held };
   view(id: string, entry: Held): Effect;
   wake(id: string, effect: Effect): void;
@@ -39,7 +38,6 @@ export class PendingEffects {
   constructor(
     private readonly port: PendingEffectPort,
     private readonly newId: () => string,
-    private readonly questionnaireLimits?: QuestionnaireLimits,
   ) { }
   linkedEffect = (pending: HeldPending): { id: string; entry: Held } | undefined => {
     const { held } = this.port;
@@ -69,7 +67,7 @@ export class PendingEffects {
       await this.expireLinked(now);
       throw createPrologueError("PENDING_EXPIRED", "This pending is expired; answering it changes nothing.");
     }
-    const answered = answerHeldPending(entry, answer, now, this.newId, this.questionnaireLimits);
+    const answered = answerHeldPending(entry, answer, now, this.newId);
     const linked = entry.kind === "effect-approval" ? this.linkedEffect(entry) : undefined;
     if (entry.kind === "effect-approval") {
       if (linked === undefined || linked.entry.pendingRef?.id !== ref.id) {
@@ -109,12 +107,10 @@ export class PendingEffects {
     if (answered.reopened !== undefined) {
       pendings.push({ id: answered.reopened.id, held: answered.reopened.held });
     }
-    // The last check, in this critical section with no await before the write it guards.
-    assertBeforeAnswer(options);
     await persist({
       pendings,
       effects: nextEffect === undefined || linked === undefined ? [] : [{ id: linked.id, entry: nextEffect }],
-    });
+    }, options?.assertBeforeAnswer && (() => assertBeforeAnswer(options)));
     book.install(ref.id, answered.held);
     book.notifyCommitted(ref.id);
     if (answered.reopened !== undefined) {
@@ -175,13 +171,13 @@ export class PendingEffects {
     }
     return viewPending(ref.id, next);
   };
-  expireLinked = async (now: ClockReading): Promise<readonly Pending[]> => {
+  expireLinked = async (now: ClockReading, session?: string): Promise<readonly Pending[]> => {
     const { held, book, persist, view, wake } = this.port;
     const expired: Pending[] = [];
     const pendings: { id: string; held: HeldPending }[] = [];
     const effects: { id: string; entry: Held }[] = [];
     const wakes: string[] = [];
-    for (const id of book.ids()) {
+    for (const id of book.ids(session)) {
       const entry = book.peek(id);
       if (entry === undefined) {
         continue;

@@ -61,3 +61,5 @@ App 扩展包的安装合同：清单与安装。注意这不是模块目录里�
 - **这个插件要的秘密。** secret-kind 只有 environment 或 credential-file；status configured / missing / denied / unavailable。**没有「把密钥值写进清单」的字段。**
 
 功能定义只在需求分册里。本文件不复述功能清单，也不记进度。
+
+安装器由 @prologue/sdk/experimental 的 createPluginInstaller 创建。InstallState 增加 `withdrawal-pending`，表示至少一域未确认移除。此时 bound 为空，应用不得分派此插件，修复登记方后重试 disable 或 uninstall 即可。清理仍依次通知各域，withdraw 必须幂等。清理完成前不重挂或替换。热更新撤下旧贡献后取消会保留停用的旧声明，用户可以重新启用。普通更新失败且清理完整时恢复旧版。

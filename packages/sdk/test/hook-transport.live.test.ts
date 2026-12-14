@@ -1,3 +1,4 @@
+import { createServer, type ServerResponse } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -245,4 +246,36 @@ describe("HTTP 型钩子：真的过闸", () => {
     ).toThrow(/never to an arbitrary URL/);
     void mintRef;
   });
+});
+
+it("does not use a valid prefix after the real Host cancels an oversized HTTP reply", async () => {
+  const prefix = '{"kind":"allow"}';
+  let reply: ServerResponse | undefined;
+  const server = createServer((req, res) => {
+    req.resume();
+    reply = res;
+    res.write(prefix);
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("no port");
+  const host = createNodeHost({ storageRoot: store });
+  const runtime = await createRuntime({ app: APP, host, network: { hook: true, loopback: true } });
+  try {
+    const execute = host.executeModelNetwork.bind(host);
+    const frames: string[] = [];
+    host.executeModelNetwork = request => execute({ ...request, onFrame(chunk) {
+      frames.push(chunk);
+      if (frames.join("") === prefix) reply!.end("more");
+      request.onFrame(chunk);
+    } });
+    const hook = httpHook(host, { destinations: [{ name: "local", endpoint: `http://127.0.0.1:${address.port}/hook` }],
+      to: "local", maxOutputChars: prefix.length });
+    await expect(Promise.resolve(hook({ event: "session-end" }))).rejects.toMatchObject({ code: "HOOK_VERDICT_UNREADABLE" });
+    expect(frames.join("")).toBe(prefix + "more");
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    await runtime.shutdown();
+  }
 });

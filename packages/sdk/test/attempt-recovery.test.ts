@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { recoverAttempts, unknownWritesCheck } from "../src/orchestration/core/attempt-recovery.js";
+import { recoverAttempts, unknownWriteSessions, unknownWritesCheck } from "../src/orchestration/core/attempt-recovery.js";
 import { createParkedRuns, releaseParkedRun, type SessionTreeEdge } from "../src/orchestration/core/index.js";
 import type { EffectKind } from "../src/effect-policy/core/index.js";
 import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
@@ -100,6 +100,38 @@ describe("OM-O10 被截断却没有结果未知的写：不进对账，步骤回
 });
 
 describe("底线 #3：子树里有结果未知的写，被截断的那一步照旧进对账，不能重试或改派", () => {
+  it("uses one view of creator links even if the ledger has many writes and one torn branch", () => {
+    const lost = new Set(["other"]);
+    let reads = 0;
+    const edges = Object.assign(() => { ++reads; return [edge("lost", "branch"), edge("branch", "ancestor")]; },
+      { unplaced: () => lost });
+    const ledger = openLedger([{ kind: "external_send", session: "lost", run: "r" }, { kind: "destructive", session: "branch", run: "r2" }]);
+    const check = unknownWritesCheck(ledger, edges);
+    const unrelated = { session: "unrelated", run: "unrelated" };
+    expect(check(unrelated)).toBe(false);
+    expect(reads).toBe(1);
+    expect(unknownWriteSessions(ledger, edges)).toEqual(new Set(["lost", "branch"]));
+    expect(reads).toBe(2);
+    lost.add("ancestor");
+    expect(check(unrelated)).toBe(true);
+    expect(unknownWriteSessions(ledger, edges)).toBe("any");
+    const readOnly = openLedger([{ kind: "read", session: "lost", run: "r" }]);
+    expect(unknownWriteSessions(readOnly, edges)).toEqual(new Set());
+    expect(unknownWritesCheck(readOnly, edges)(unrelated)).toBe(false);
+    lost.clear();
+    expect(check(unrelated)).toBe(false);
+    expect(check({ session: "ancestor", run: "else" })).toBe(true);
+  });
+
+  it("a separate App write is not a lost child write when creator links cannot be listed", () => {
+    const edges = Object.assign(() => [], { unplaced: () => "any" as const });
+    const independent = { openEffects: () => [{ proposal: { kind: "external_send" as const } }], effectRecoveryIssue: undefined };
+    expect(unknownWritesCheck(independent, edges)({ session: "a", run: "r" })).toBe(false);
+    expect(unknownWriteSessions(independent, edges)).toEqual(new Set());
+    expect(unknownWriteSessions(openLedger([{ kind: "external_send", session: "a", run: "r" }]), edges)).toBe("any");
+    expect(unknownWriteSessions(openLedger([], new Error("unreadable")), edges)).toBe("any");
+  });
+
   it("P→C→G：孙辈 G 有一笔在飞的 external_send，C 的尝试与步骤都进 needs-reconciliation、不交还；兄弟会话的未知写不算", async () => {
     const tree = [edge("C", "P"), edge("G", "C"), edge("S", "P")];
     const grandchild = await childStepRunning();

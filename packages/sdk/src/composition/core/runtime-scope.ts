@@ -1,3 +1,4 @@
+import type { ToolObservationScope } from "../../tool/core/index.js";
 /**
  * **装配环境的类型。**
  *
@@ -11,14 +12,13 @@ import type { CreateRuntimeInput, Runtime, RuntimeState, ShutdownReceipt } from 
 import type { ContinuationDriver } from "../../orchestration/core/index.js";
 import type { ParkedRuns } from "../../orchestration/core/index.js";
 import type { SystemToolInput, TaskBoardSurface } from "../../agent/core/index.js";
-import type { CredentialNames } from "./credential-names.js";
 import type { createModelResponses } from "../../model/core/index.js";
-import type { TypeSafeSurface } from "../../model/core/index.js";
-import type { ImageSurface } from "../../model/core/index.js";
-import type { WebSearchSurface } from "../../source/core/index.js";
-import type { SpeechSurface } from "../../model/core/index.js";
+import type { TypeSafeAdapter, TypeSafeSurface } from "../../model/core/index.js";
+import type { createImageSurface } from "../../model/core/index.js";
+import type { createWebSearchSurface } from "../../source/core/index.js";
+import type { createSpeechSurface } from "../../model/core/index.js";
 import type { UiControl } from "../../ui-control/core/index.js";
-import type { ArtifactRegistry } from "../../artifact/core/index.js";
+import type { ManagedArtifacts } from "../../artifact/core/index.js";
 import type { CharacterRegistry } from "../../character/core/index.js";
 import type { DeliveryBox, Notifier } from "../../delivery/core/index.js";
 import type { MemoryStore, MemoryCallerContext, CandidateBox } from "../../memory/core/index.js";
@@ -27,13 +27,12 @@ import type {
   BoardLimits,
   RunBinding,
   StoredSubagent,
-  GoalRegistry,
   RunBoard,
-  LocalQueue,
+  RunQueue,
   BackgroundRegistry,
   WaitRegistry,
   SubagentRegistry,
-  HeartbeatRegistry,
+  SubagentPosts,
 } from "../../orchestration/core/index.js";
 import type { SourceRegistry, SelectWebSearchAdapter } from "../../source/core/index.js";
 import type { IgnoreRules, ContextCompactor } from "../../context/core/index.js";
@@ -79,11 +78,10 @@ import type {
   UsageLedger,
 } from "../../model/core/index.js";
 import type { ResourceStore, DocumentParser, BoundAttachments } from "../../resource/core/index.js";
-import type { Workspace, WorkspaceMutator, SecretScanner } from "../../workspace/core/index.js";
+import type { WorkspaceOwner, WorkspaceMutator, SecretScanner } from "../../workspace/core/index.js";
 import type { Guardrail } from "../../agent/core/index.js";
 import type {
   DynamicTool,
-  FrozenToolView,
   ToolCatalog,
   SystemToolAvailability,
   ToolRegistration,
@@ -103,13 +101,13 @@ import type {
   EffectScopeAuthority,
 } from "../../effect-policy/core/index.js";
 import type { RunPermissions } from "./runtime-permissions.js";
-import type { PackRegistry } from "../../scenario-pack/core/index.js";
 import type { ChildStartBarrier, SessionCreatorLinks, SessionTreeEdgeSource } from "../../orchestration/core/index.js";
 
 /**
  * `sharedSystemToolDeps` 要的那一次 Run 的上下文。
  */
 export interface SharedToolScope {
+  readonly toolUsage?: (callId?: string) => import("../../model/core/index.js").UsageAttribution | undefined;
   /** Absent for a run without a root: its file and command tools then fail as unavailable. */
   readonly rootRef?: ExactRef<"authorized-root"> | undefined;
   readonly ignore: IgnoreRules;
@@ -130,7 +128,7 @@ export interface SharedToolScope {
   /** `board-open` for this run (`takeUpStep`). Not given outside a run. */
   readonly openStep?: TaskBoardSurface["open"];
   /** A subagent's run: the step it was given. Its board writes stay under it. Not given for a top-level run. */
-  readonly reach?: { readonly board: string; readonly node: string };
+  readonly reach?: { readonly board: string; readonly node: string; readonly assertCurrent?: () => void };
   /** The board this run is bound to, holding a step or not. Not given for a run bound to none. */
   readonly bound?: string;
   /** Whether a session the model names (a step's owner, say) exists in this Runtime. Not given: a named session is refused. */
@@ -138,10 +136,13 @@ export interface SharedToolScope {
   /** 板的上界。**不给就用 Runtime 那份**；这条会话装的包配得动它。 */
   readonly boardLimits?: BoardLimits;
   /** 界面动作参数的界。**不给就用 Runtime 那份**；这条会话装的包配得动它。 */
+  readonly imageLimits?: ResolvedConfig["model"]["images"];
+  readonly uiLimits?: ResolvedConfig["ui-control"];
   readonly surfaceLimits?: ResolvedConfig["tool"]["surface"];
   /** Omitted keeps the Runtime scope; explicit lists freeze the Agent selection. */
   readonly mcpConnections?: readonly string[] | undefined;
   readonly observation?: ResolvedConfig["tool"]["observation"];
+  readonly maxImageBytes?: number;
   readonly intakeLimits: ResolvedConfig["resource"]["intake"];
 }
 
@@ -149,6 +150,7 @@ export interface SharedToolScope {
 export type SharedToolDeps = Pick<
   SystemToolInput,
   "workspace"
+  | "noteRead"
   | "rootRef"
   | "mcpResources"
   | "readMcpResource"
@@ -194,6 +196,7 @@ export interface RuntimeScope {
   readonly approval: ApprovalStance;
   readonly runtimeConfig: ResolvedConfig;
   readonly rules: readonly PolicyRule[];
+  readonly patterns: import("../../kernel/core/index.js").PatternExecutor;
   readonly secretScanner: SecretScanner;
   readonly receipt: HostHandshakeReceipt;
   readonly guardrails: readonly Guardrail[];
@@ -211,11 +214,11 @@ export interface RuntimeScope {
 
   // ── assembleStorage
   readonly ledgerFailures: AuditEntry[];
-  /** 经 `runtime.credentials` 认得的凭据名（只有标签和引用）；要用时再问 Host 现在的状态。 */
-  readonly credentialNames: CredentialNames;
   readonly store: ScopedStorage;
   readonly random: RandomSource;
   readonly live: Set<Run>;
+  readonly observations: import("../../resource/core/index.js").ObservationAccess;
+  readonly prepareCapacity: (upcoming: number) => Promise<void> | undefined;
   readonly resources: ResourceStore;
   readonly compactorImpl: ContextCompactor | undefined;
   readonly documentParsers: readonly DocumentParser[];
@@ -226,13 +229,14 @@ export interface RuntimeScope {
   readonly effects: EffectChain;
   /** App 权限口的接线：每一跑的身份登记。没挂口就没有。 */
   readonly runPermissions: RunPermissions | undefined;
-  readonly workspace: Workspace;
+  readonly workspace: WorkspaceOwner;
 
   // ── assembleCatalogs
   readonly tools: ToolCatalog;
   readonly systemTools: readonly SystemToolAvailability[];
   readonly selectAdapter: SelectAdapter;
   readonly speaks: ReadonlySet<string>;
+  readonly typeSafeAdapter: (protocol: string) => TypeSafeAdapter;
   readonly imageAdapters: SelectImageAdapter;
   readonly speechAdapters: SelectSpeechAdapter;
   readonly transcriptAdapters: SelectTranscriptAdapter;
@@ -244,13 +248,7 @@ export interface RuntimeScope {
   /** 当前所有活跃的包绑定（已登记会话 ∪ 在飞新建 / 在跑冻结 Run）。 */
   readonly activePackBindings: () => readonly SessionPackBinding[];
   readonly sessionDynamicTools: Map<string, readonly DynamicTool[]>;
-  readonly providedExecutorNames: Set<string>;
-  readonly packs: PackRegistry;
   readonly models: ModelCatalog;
-  readonly fetchPageHere: (url: string) => Promise<{
-    readonly text: string;
-    readonly truncated: boolean;
-  }>;
   readonly bindAttachmentsHere: (bindings: readonly ResourceBinding[], nowMs: number) => BoundAttachments;
 
   // ── assembleAudit
@@ -296,10 +294,11 @@ export interface RuntimeScope {
    * 收紧（每一笔未知写算进每一棵树），没有派出谱系、也不是模型建的会话按有父级沙箱天花板跑。App 经
    * `runtime.subagents.clearUnreadable` 清掉。
    */
-  readonly subagentRowsUnreadable: Map<string, string | undefined>;
+  readonly subagentRowsUnreadable: Map<string, { id: string | undefined; at: number | "damaged" }>;
   /** 这条会话的派出谱系说不清（有读不出的子任务行，它又没有已知的父边）：开跑时按孩子挂沙箱天花板。 */
   readonly lineageUnknown: (sessionId: string) => boolean;
   readonly childStartBarrier: ChildStartBarrier;
+  readonly subagentPosts: SubagentPosts;
   readonly subagentRegistry: SubagentRegistry;
   /** 模型经 `session-create` / `session-fork` 建出来的会话挂在建它的会话底下（落盘，重启读回）。 */
   readonly sessionLinks: SessionCreatorLinks;
@@ -314,6 +313,7 @@ export interface RuntimeScope {
   // ── assembleSessionState
   readonly knownSessions: Set<string>;
   readonly liveRuns: Map<string, {
+    readonly singleDispatched?: () => boolean;
     session: string;
     startedAtMs: number;
   }>;
@@ -324,28 +324,28 @@ export interface RuntimeScope {
   readonly runSeals: Map<string, () => Promise<void>>;
   readonly startingSessions: Map<string, number>;
   readonly domainId: () => string;
-  readonly goals: GoalRegistry;
   readonly boards: RunBoard;
   /**
    * Which steps on a board a waiting wait watches through a step condition: the board leaves them when it prunes finished
    * steps. The wait registry is built after the boards, so `assembleDeliveryAndWaits` sets `of` once it has one.
    */
   readonly boardWatching: { of: (board: string) => ReadonlySet<string> };
-  readonly heartbeats: HeartbeatRegistry;
-  readonly queue: LocalQueue;
+  readonly queue: RunQueue;
   readonly modelResponses: ReturnType<typeof createModelResponses>;
 
   // ── assembleModelSurfaces
   readonly typesafe: TypeSafeSurface;
-  readonly images: ImageSurface;
-  readonly webSearch: WebSearchSurface;
-  readonly speech: SpeechSurface;
+  readonly images: ReturnType<typeof createImageSurface>;
+  readonly webSearch: ReturnType<typeof createWebSearchSurface>;
+  readonly speech: ReturnType<typeof createSpeechSurface>;
   readonly surfaces: UiControl;
+  readonly surfaceForTools: (limits: ResolvedConfig["ui-control"]) => UiControl;
   readonly settleDetachedSurfaces: () => Promise<void>;
   readonly surfaceGuard: (ref: ExactRef<"ui-target"> | ExactRef<"observation">) => () => void;
 
   // ── assembleDeliveryAndWaits
   readonly notifier: Notifier;
+  readonly deliveryControl: ReturnType<typeof import("../../delivery/core/index.js").createAppDelivery>;
   readonly delivery: DeliveryBox;
   readonly clockMs: () => Promise<number>;
   readonly background: BackgroundRegistry;
@@ -366,10 +366,9 @@ export interface RuntimeScope {
   readonly sessionLifecycle: ReturnType<typeof createSessionLifecycle>;
   readonly purgeOrchestrationRecords: NonNullable<Parameters<typeof createSession>[0]["purgeOrchestrationRecords"]>;
   readonly lineageOf: (sessionId: string) => Set<string>;
-  readonly toldTasks: Set<string>;
   readonly continuations: ContinuationDriver;
   /** The local queue's lane for the wait checks; apart from the App's queue. */
-  readonly checkLane: LocalQueue;
+  readonly checkLane: RunQueue;
   readonly detachSubscriptions: () => void;
 
   // ── assembleDomains
@@ -379,7 +378,9 @@ export interface RuntimeScope {
   readonly bindRunMemory: (context: MemoryCallerContext, config: ResolvedConfig["memory"], sessionLineage?: readonly string[]) => RunMemoryBinding;
   readonly assertMemoryVersions: (entries: readonly { readonly id: string; readonly version: number }[]) => void;
   readonly memoryCandidates: CandidateBox;
-  readonly artifacts: ArtifactRegistry;
+  readonly artifacts: ManagedArtifacts;
+  readonly selectSources: ReturnType<typeof import("../../source/core/index.js").createSourceOwner>["selectSources"];
+  readonly sourceDirectory: ReturnType<typeof import("../../source/core/index.js").createSourceOwner>["sourceDirectory"];
   readonly sources: SourceRegistry;
   readonly collections: CollectionRegistry;
   readonly functions: FunctionRegistry;
@@ -395,11 +396,13 @@ export interface RuntimeScope {
    * 公开的 `createToolInvoker`）就去掉 `subjectOf`，门留在调用器这一层（见 `gatedByBroker`）。`runSystemTools`：这一跑
    * 看到的闭集（没有根时工作区那几样标不可用），不给就是 Runtime 那份。`tool`：这一跑的观察上限与池宽，不给就是 Runtime 那份。
    */
-  readonly buildInvoker: (tool?: Pick<ResolvedConfig["tool"], "observation" | "maxParallel">, origin?: () => EffectOrigin | undefined, scopedEffects?: EffectChain, dynamicTools?: readonly ToolRegistration[], byOwner?: boolean, runTools?: FrozenToolView,
-    runSystemTools?: readonly SystemToolAvailability[]) => ToolInvoker;
+  readonly buildInvoker: (tool?: Pick<ResolvedConfig["tool"], "observation" | "maxParallel" | "maxImageBytes" | "maxTimeoutMs" | "quickTimeoutMs">, origin?: () => EffectOrigin | undefined, scopedEffects?: EffectChain, dynamicTools?: readonly ToolRegistration[], byOwner?: boolean,
+    runSystemTools?: readonly SystemToolAvailability[],
+    observationScope?: Omit<ToolObservationScope, "now">) => ToolInvoker;
 
   // ── assembleMutation
   readonly rewindMutator: (rootRef: ExactRef<"authorized-root">, sessionId: string) => RewindWorkspacePort;
   readonly ledgersOf: (session: Session) => Promise<readonly LedgerSlice[]>;
-  readonly makeMutator: (params: Parameters<Runtime["createMutator"]>[0], scopedEffects?: EffectChain) => WorkspaceMutator;
+  readonly makeMutator: (params: Parameters<Runtime["createMutator"]>[0], scopedEffects?: EffectChain,
+    onFileReceipt?: Parameters<typeof import("../../workspace/core/index.js").createWorkspaceMutator>[0]["onFileReceipt"]) => WorkspaceMutator;
 }

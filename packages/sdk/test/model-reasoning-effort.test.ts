@@ -227,7 +227,6 @@ function effortPack(effort: (typeof REASONING_EFFORTS)[number]): ScenarioPack {
     roster: [{ role: "planner", skills: [], writes: false }],
     planning: { plannedBy: "planner", planFirst: true },
     config: { model: { reasoningEffort: effort } },
-    tools: [],
   };
 }
 
@@ -284,7 +283,7 @@ describe("推理力度：Agent 那条路与场景包那一层", () => {
 
   it("场景包的 config.model.reasoningEffort 作为一层：Agent 那条路拿到它", async () => {
     const { runtime, probe, rootRef, start } = await agentRuntime();
-    const session = await runtime.sessions.create({ pack: effortPack("low"), executors: {} });
+    const session = await runtime.sessions.create({ pack: effortPack("low") });
     const { run } = await runtime.startAgentRun({
       session,
       rootRef,
@@ -299,7 +298,7 @@ describe("推理力度：Agent 那条路与场景包那一层", () => {
 
   it("场景包那一层同样管纯模型调用：装了包的会话直接 startRun 也带默认档", async () => {
     const { runtime, probe, start } = await agentRuntime();
-    const session = await runtime.sessions.create({ pack: effortPack("low"), executors: {} });
+    const session = await runtime.sessions.create({ pack: effortPack("low") });
     const run = await session.startRun(start());
     await waitDone(run);
     const body = JSON.parse(probe.bodyText ?? "{}") as Record<string, unknown>;
@@ -309,7 +308,7 @@ describe("推理力度：Agent 那条路与场景包那一层", () => {
 
   it("App 显式 config 压得住包，包压得住模块默认", async () => {
     const { runtime, probe, rootRef, start } = await agentRuntime({ model: { reasoningEffort: "high" } });
-    const session = await runtime.sessions.create({ pack: effortPack("low"), executors: {} });
+    const session = await runtime.sessions.create({ pack: effortPack("low") });
     const { run } = await runtime.startAgentRun({
       session,
       rootRef,
@@ -324,7 +323,7 @@ describe("推理力度：Agent 那条路与场景包那一层", () => {
 
   it("这一次显式给的，盖过包和 App 两层", async () => {
     const { runtime, probe, rootRef, start } = await agentRuntime({ model: { reasoningEffort: "high" } });
-    const session = await runtime.sessions.create({ pack: effortPack("low"), executors: {} });
+    const session = await runtime.sessions.create({ pack: effortPack("low") });
     const { run } = await runtime.startAgentRun({
       session,
       rootRef,

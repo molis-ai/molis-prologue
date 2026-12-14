@@ -20,7 +20,7 @@ const HOUR = 60 * 60 * 1000;
 const step = (runtime, ref, id) => runtime.boards.get(ref).nodes.find((node) => node.id === id);
 const move = (runtime, ref, nodeId, to) => runtime.boards.transition({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId, to });
 const arrangement = (ref, on) => ({
-  scope: { board: ref.id, node: "p", generation: 1 }, on, mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep",
+  scope: { kind: "board-step", board: ref.id, node: "p", generation: 1 }, on, mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep",
   deadlineMs: Date.now() + HOUR, autoContinue: true,
 });
 
@@ -39,7 +39,7 @@ try {
   await move(runtime, ref, "p", "running");
   await move(runtime, ref, "c", "running");
   const { wait, already } = await runtime.waits.arm({ session: parent, arrangement: arrangement(ref, [{ kind: "node", board: ref.id, node: "c" }]),
-    reason: "the child step's result", by: "app" }, Date.now());
+    reason: "the child step's result", by: "app" });
   assert.equal(already, false);
   assert.equal(wait.state, "waiting");
   waitId = wait.ref.id;
@@ -47,7 +47,7 @@ try {
   assert.equal(p.wait.ref.id, waitId);
   assert.equal(p.continuation.state, "armed");
   // A step has one wait at a time.
-  await assert.rejects(runtime.waits.arm({ session: parent, arrangement: arrangement(ref, [{ kind: "node", board: ref.id, node: "c" }]), reason: "again", by: "app" }, Date.now()),
+  await assert.rejects(runtime.waits.arm({ session: parent, arrangement: arrangement(ref, [{ kind: "node", board: ref.id, node: "c" }]), reason: "again", by: "app" }),
     (error) => error.code === "WAIT_ALREADY_ARMED");
   // The run that registered it is over: the step waits with no live attempt.
   await move(runtime, ref, "p", "waiting");
@@ -61,7 +61,10 @@ try {
   assert.equal(runtime.waits.get(waitId).state, "waiting");
   assert.equal(step(runtime, ref, "p").continuation.state, "armed");
   await move(runtime, ref, "c", "succeeded");
-  await runtime.waits.check(Date.now());
+  const end = Date.now() + 5000;
+  while (step(runtime, ref, "p").continuation?.state !== "eligible" && Date.now() < end) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
   assert.equal(runtime.waits.get(waitId).state, "satisfied");
   const p = step(runtime, ref, "p");
   assert.equal(p.continuation.state, "eligible");
@@ -70,7 +73,7 @@ try {
 
   // Waiting on what is already decided: answered at once; the continuation records that the result came first.
   await move(runtime, ref, "p", "running");
-  const again = await runtime.waits.arm({ session: parent, arrangement: arrangement(ref, [{ kind: "node", board: ref.id, node: "c" }]), reason: "already done", by: "app" }, Date.now());
+  const again = await runtime.waits.arm({ session: parent, arrangement: arrangement(ref, [{ kind: "node", board: ref.id, node: "c" }]), reason: "already done", by: "app" });
   assert.equal(again.already, true);
   assert.equal(again.wait.state, "satisfied");
   assert.equal(step(runtime, ref, "p").continuation.reason.code, "RESULT_FIRST");

@@ -1,3 +1,4 @@
+import { sessionCommands } from "../src/session/core/index.js";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -479,6 +480,36 @@ describe("session-app-entries", () => {
     createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }) });
 
   describe("App 自有条目（真实 Node Host、真实磁盘）", () => {
+    it("keeps all imported app notes, long data and every objective condition unless the App chose a budget", async () => {
+      const first = await node();
+      const body = "source-原文".repeat(16384);
+      const conditions = Array.from({ length: 13 }, (_, i) => ({
+        kind: "checks-passed" as const, executable: "node", argv: ["test-" + String(i)],
+      }));
+      const session = await first.sessions.create();
+      const ref = session.ref;
+      let other: typeof ref;
+      try {
+        await session.appendEntry({ key: "note", data: body });
+        await session.setObjective({ description: "Verify every part", conditions });
+        const exported = await session.exportPackage();
+        const entries = Array.from({ length: 2003 }, (_, i) => ({ atMs: i, seq: i + 1, key: "item", data: i }));
+        const imported = await first.sessions.import({ ...exported, entries });
+        expect((await imported.appendEntry({ key: "end", data: "last" })).seq).toBe(2004);
+        other = imported.ref;
+      } finally { await first.shutdown(); }
+      const second = await node();
+      try {
+        const saved = await second.sessions.open(ref);
+        expect((await saved!.entries())[0]?.data).toBe(body);
+        expect((await saved!.objective())?.conditions).toEqual(conditions);
+        const items = await (await second.sessions.open(other))!.entries();
+        expect(items).toHaveLength(2004);
+        expect(items[0]).toMatchObject({ data: 0, seq: 1 });
+        expect(items.at(-1)).toMatchObject({ data: "last", seq: 2004 });
+      } finally { await second.shutdown(); }
+    });
+
     it("记一条 → 关 Runtime → 换一个 Runtime 重开：条目还在，序号和时刻不变", async () => {
       const first = await node();
       const session = await first.sessions.create();
@@ -558,18 +589,19 @@ describe("session-injection-boundaries", () => {
       agent: { idempotencyKey: "parent", mode: "build", toolNames: ["board-read"] } });
     await entered.promise;
     const receive = async (key: string) => {
-      const envelope = runtime.delivery.receiveInjection({ to: target.session.ref, from: from.ref, body: `Work notice ${key}`, idempotencyKey: key }, Date.now());
-      await runtime.delivery.flush(); await runtime.acceptInjection({ envelope: envelope.ref, accepted: true }); await runtime.delivery.flush(); return envelope;
+      const receipt = await runtime.delivery.inject({ to: target.session.ref, from: from.ref, body: `Work notice ${key}`, idempotencyKey: key });
+      return runtime.delivery.get(receipt.envelope);
     };
     const live = await receive("live"); release.resolve();
     await vi.waitFor(() => expect(launched.run.state).toBe("completed"));
     expect(bodies).toHaveLength(2); expect(bodies[0]).not.toContain(live.body); expect(bodies[1]).toContain(live.body);
-    expect(await target.session.pendingInjections()).toEqual([]);
+    expect(await sessionCommands(target.session).pendingInjections()).toEqual([]);
     const after = await receive("after-parent-end");
     expect(await target.session.terminalRuns()).toHaveLength(1);
     await runtime.shutdown();
     const count = bodies.length;
     const program = `
+    import { sessionCommands } from './packages/sdk/dist/session/core/index.js';
     import { createRuntime } from './packages/sdk/dist/index.js';
     import { createNodeHost } from './packages/sdk/dist/node.js';
     const data = JSON.parse(process.argv[1]);
@@ -577,14 +609,14 @@ describe("session-injection-boundaries", () => {
     host.readClock = async () => ({...await readClock(), wallTimeMs: Date.now() + 7200000});
     const runtime = await createRuntime({app:data.app,host,preset:'local-agent',network:{model:true,loopback:true}});
     const session = await runtime.sessions.open(data.target);
-    const before = {pending:await session.pendingInjections(),runs:await session.terminalRuns()};
+    const before = {pending:await sessionCommands(session).pendingInjections(),runs:await session.terminalRuns()};
     const credentialRef = (await runtime.credentials.write({label:'synthetic-reopened',secret:{plaintext:new TextEncoder().encode('test-only')}})).ref;
     const next = await runtime.startAgentRun({session,collaboration:data.collaboration,workspace:'app',history:'session',
       start:{...data.model,credentialRef,messages:[{role:'user',text:'explicitly continue'}]},agent:{idempotencyKey:'explicit-next',mode:'build',toolNames:[]}});
     while (!['completed','failed','cancelled'].includes(next.run.state)) await new Promise(resolve=>setTimeout(resolve,10));
     const replay = await session.replay(next.run.ref);
     await runtime.acceptInjection({envelope:data.envelope,accepted:true});
-    const after = await session.pendingInjections();
+    const after = await sessionCommands(session).pendingInjections();
     await runtime.shutdown(); process.stdout.write(JSON.stringify({before,after,replay,state:next.run.state}));
   `;
     const reopened = JSON.parse((await promisify(execFile)(process.execPath, ["--input-type=module", "-e", program,

@@ -20,8 +20,17 @@ export {
  * MCP OAuth 在 Node 上的口：回环回调、换 / 刷令牌直接进 Host 凭证入口。令牌明文不出这一层。
  * 交给 `createMcpAuthStore` 用。
  */
-export {
-  createNodeMcpAuthPort,
-  type McpOAuthCredentialPort,
-  type NodeMcpAuthOptions,
-} from "./mcp/plugin/oauth-node.js";
+import { nodeCredentialPairs, type NodeHost } from "./host/plugin/node.js";
+import { nodeMcpAuth, type NodeMcpAuthOptions } from "./mcp/plugin/oauth-node.js";
+import type { McpAuthPort } from "./mcp/api/index.js";
+import { createPrologueError } from "./kernel/api/index.js";
+export type { NodeMcpAuthOptions };
+
+export function createNodeMcpAuthPort(host: NodeHost, now: () => number, options: NodeMcpAuthOptions = {}): McpAuthPort {
+  if (options.host && options.host !== host) {
+    throw createPrologueError("MCP_AUTH_FAILED", "OAuth transport and credentials must use the same Host.");
+  }
+  return nodeMcpAuth(nodeCredentialPairs(host), now, options);
+}
+
+export { DEVELOPMENT_PACKAGE_HOSTS } from "./host/plugin/node-command-network.js";

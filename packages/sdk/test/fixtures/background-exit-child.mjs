@@ -19,8 +19,13 @@ const runtime = await createRuntime({
 });
 const grant = await runtime.workspace.authorize({ path: project });
 const mutator = runtime.createMutator({ rootRef: grant.ref, mode: "build" });
-// Sleeps far past the test's timeout, so a command that was not stopped shows up as a failure, not as a natural exit.
-const plan = mutator.prepareCommand({ executable: "sh", argv: ["-c", "echo $$ > pid; exec sleep 600"] });
+// Only fixture cleanup removes the marker. A leaked command stays observable throughout the test,
+// then exits even on a failed assertion without addressing a PID outside its namespace.
+const lock = process.platform === "linux" ? "flock -n 9 && " : "";
+const plan = mutator.prepareCommand({
+  executable: "sh",
+  argv: ["-c", `exec 9>pid && ${lock}echo $$ >&9 && while test -f pid; do sleep 0.1; done`],
+});
 await mutator.startBackground(plan, await runtime.readClock(), { outlive: true });
 // Ready means the shell ran and wrote its whole pid: `>` creates the file before `echo` writes "<pid>\n" in one write.
 // The wait has no cap of its own; the test's timeout bounds it.

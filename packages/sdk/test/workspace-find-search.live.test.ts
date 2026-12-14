@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { createMemoryHost } from "../src/testing/api/index.js";
 import { testNodeHost } from "./support/node-host.js";
 import { createIgnoreRules, createRuntime, DEFAULT_MODULE_CONFIG, globToRegExp, type PrologueError } from "../src/index.js";
-import { assertPatternIsSafe } from "../src/workspace/core/index.js";
+import { parsePattern } from "../src/kernel/core/index.js";
 
 function project(): string {
   const at = mkdtempSync(join(tmpdir(), "find-"));
@@ -20,10 +21,11 @@ function project(): string {
   return at;
 }
 
-async function reader(ignored = DEFAULT_MODULE_CONFIG.context.ignored) {
+async function reader(ignored = DEFAULT_MODULE_CONFIG.context.ignored, quickTimeoutMs?: number) {
   const runtime = await createRuntime({
     app: { appId: "prologue.harness", appVersion: "0.1.0" },
     host: testNodeHost(),
+    ...(quickTimeoutMs ? { config: { tool: { quickTimeoutMs } } } : {}),
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
@@ -122,6 +124,117 @@ describe("按名字找文件", () => {
   });
 });
 
+describe("工作区检索覆盖同一批可见文件", () => {
+  const modes = [false, true];
+  async function tree(config: Partial<NonNullable<typeof DEFAULT_MODULE_CONFIG.workspace.read>> = {}) {
+    const at = mkdtempSync(join(tmpdir(), "search-tree-"));
+    const host = testNodeHost();
+    const reads: string[] = [];
+    const runtime = await createRuntime({
+      app: { appId: "prologue.harness", appVersion: "0.1.0" },
+      host: { ...host, async readFile(request) { reads.push(request.path); return host.readFile(request); } },
+      preset: "local-agent", network: { model: true }, config: { workspace: { read: config } },
+    });
+    const root = await runtime.workspace.authorize({ path: at });
+    const reader = runtime.workspace.reader(root.ref, createIgnoreRules({ ignored: ["dist", "node_modules", "ignore.txt"] }));
+    reads.length = 0;
+    const close = async () => { await runtime.shutdown(); rmSync(at, { recursive: true, force: true }); };
+    return { at, reads, reader, close };
+  }
+  it.each(modes)("先按应用规则过滤，显式包含忽略项也不进入硬敏感文件，regex=%s", async regex => {
+    const { at, reads, reader, close } = await tree({ maxFindPaths: 1, maxFindDirs: 1, maxSearchMatches: 2 });
+    try {
+      mkdirSync(join(at, "dist"));
+      mkdirSync(join(at, "node_modules"));
+      writeFileSync(join(at, "dist", "a"), "detail");
+      writeFileSync(join(at, "node_modules", "b"), "detail");
+      writeFileSync(join(at, "target"), "visible");
+      writeFileSync(join(at, ".env"), "detail");
+      writeFileSync(join(at, "ignore.txt"), "visible\n".repeat(200));
+      writeFileSync(join(at, "zz"), "visible");
+      const found = await reader.search({ query: "visible", regex });
+      expect(found.matches.map(x => x.path)).toEqual(["target", "zz"]);
+      expect(found.truncated ?? false).toBe(false);
+      expect(reads).toEqual(["target", "zz"]);
+      const all = await reader.search({ query: "detail", regex, includeIgnored: true });
+      expect(all.matches.map(x => x.path)).toEqual(["dist/a", "node_modules/b"]);
+      expect(all.truncated ?? false).toBe(false);
+      expect(reads).not.toContain(".env");
+      expect((await reader.find({ glob: "target" })).truncated).toBe(false);
+    } finally { await close(); }
+  });
+  it.each(modes)("内存 Host 目录与文件身份同 Node，regex=%s", async regex => {
+    const runtime = await createRuntime({ app: { appId: "prologue.harness", appVersion: "0.1.0" },
+      host: createMemoryHost({ files: { "dir/a.ts": "needle" } }), preset: "local-agent", network: { model: true } });
+    try {
+      const root = await runtime.workspace.authorize({ path: "/sandbox" });
+      const reader = runtime.workspace.reader(root.ref, runtime.workspace.ignoreFor(root.ref));
+      for (const path of ["dir/a.ts", "dir", "."]) {
+        expect(await reader.search({ query: "needle", path, regex })).toEqual({ matches: [{ path: "dir/a.ts", text: "needle", line: 1 }] });
+      }
+      await expect(reader.search({ query: "a", path: "gone", regex })).rejects.toMatchObject({ code: "ROOT_NOT_FOUND" });
+    } finally { await runtime.shutdown(); }
+  });
+
+  it.each(["literal", "regex", "names"])("Host 已经返回大量候选后，本轮仍可被事件循环上的取消打断 %s", async kind => {
+    const stop = new AbortController();
+    const host = createMemoryHost({ files: kind === "names"
+      ? Object.fromEntries(Array.from({ length: 12_000 }, (_, n) => [`file-${n}.txt`, "word"]))
+      : { "large.txt": "word\n".repeat(200_000) } });
+    const runtime = await createRuntime({ app: { appId: "prologue.harness", appVersion: "0.1.0" },
+      preset: "local-agent", network: { model: true }, host: {
+        ...host,
+        async listDir(request) {
+          const files = await host.listDir(request);
+          if (kind === "names") setTimeout(() => stop.abort(), 0);
+          return files;
+        },
+        async readFile(request) {
+          const data = await host.readFile(request);
+          if (request.path === "large.txt") setTimeout(() => stop.abort(), 0);
+          return data;
+        },
+      } });
+    try {
+      const root = await runtime.workspace.authorize({ path: "/sandbox" });
+      const reader = runtime.workspace.reader(root.ref, runtime.workspace.ignoreFor(root.ref));
+      const result = kind === "names" ? reader.find({ glob: "*", signal: stop.signal })
+        : reader.search({ query: "word", regex: kind === "regex", signal: stop.signal });
+      await expect(result.then(() => "already completed")).rejects.toMatchObject({ code: "CANCELLED" });
+    } finally { await runtime.shutdown(); }
+  });
+
+  it.each(modes)("单一文件只读一次，长行命中区可见，缺路径有错误，regex=%s", async regex => {
+    const { at, reader, reads, close } = await tree({ maxSearchMatches: 1, maxSearchExcerptChars: 28 });
+    try {
+      writeFileSync(join(at, "story"), "intro\n" + "🦋".repeat(550000) + "actual hit" + "🌺".repeat(50));
+      const found = await reader.search({ query: "actual hit", path: "story", regex });
+      expect(found.matches).toHaveLength(1);
+      expect(found.matches[0]).toMatchObject({ line: 2, path: "story", text: expect.stringContaining("actual hit") });
+      expect(found.truncated ?? false).toBe(false);
+      const text = found.matches[0]!.text;
+      expect(text).toBe(Buffer.from(text).toString());
+      expect(text.length).toBeLessThanOrEqual(30);
+      expect(reads).toEqual(["story"]);
+      await expect(reader.search({ query: "any", path: "absent", regex })).rejects.toMatchObject({ code: "ROOT_NOT_FOUND" });
+    } finally { await close(); }
+  });
+  it.each(modes)("内容不借用 find 的预算，文件与匹配预算独立，regex=%s", async regex => {
+    const { at, reader, reads, close } = await tree({ maxFindPaths: 1, maxSearchFiles: 2, maxSearchMatches: 2, maxSearchExcerptChars: Infinity });
+    try {
+      const line = "X".repeat(400) + "needle";
+      writeFileSync(join(at, "a"), "none");
+      writeFileSync(join(at, "b"), line + "\nneedle");
+      writeFileSync(join(at, "c"), "needle");
+      expect((await reader.find({ glob: "*" })).truncated).toBe(true);
+      const result = await reader.search({ query: "needle", regex });
+      expect(result.matches.map(one => one.text)).toEqual([line, "needle"]);
+      expect(reads).toEqual(["a", "b"]);
+      expect(result.truncated).toBe(true);
+    } finally { await close(); }
+  });
+});
+
 describe("内容正则检索", () => {
   it("按正则搜内容,回路径和行号", async () => {
     const read = await reader();
@@ -149,7 +262,7 @@ describe("内容正则检索", () => {
    * passed the 5 s default. Nothing here claims a speed, so the limit only has to catch a hang.
    */
   const LARGE_TREE_TIMEOUT_MS = 60_000;
-  it("大仓库里走过一千多个文件也照样找到；到了条数上界就说没搜全，不假装找全了", async () => {
+  it("大仓库默认完整搜索；应用显式限制且有更多结果才标截断", async () => {
     const at = mkdtempSync(join(tmpdir(), "search-large-"));
     for (let dir = 0; dir < 30; dir += 1) {
       mkdirSync(join(at, `a${String(dir).padStart(2, "0")}`));
@@ -164,11 +277,22 @@ describe("内容正则检索", () => {
     expect(deep.matches.map((one) => one.path)).toEqual(["zz/target.ts"]);
     expect(deep.truncated ?? false).toBe(false);
     const many = await read.search({ query: "filler" });
-    expect(many.truncated).toBe(true);
+    expect(many.matches).toHaveLength(1500);
+    expect(many.truncated ?? false).toBe(false);
+    const small = await createRuntime({ app: { appId: "prologue.harness", appVersion: "0.1.0" },
+      host: testNodeHost(), preset: "local-agent", network: { model: true }, config: { workspace: { read: { maxSearchMatches: 50 } } } });
+    try {
+      const root = await small.workspace.authorize({ path: at });
+      const first = await small.workspace.reader(root.ref, small.workspace.ignoreFor(root.ref)).search({ query: "filler" });
+      expect(first.matches).toHaveLength(50);
+      expect(first.truncated).toBe(true);
+    } finally { await small.shutdown(); }
     // A file over the whole-read limit is still searched: 76 KB of styles is where the rule lives.
     writeFileSync(join(at, "zz", "styles.ts"), `${"/* padding */\n".repeat(6000)}.coding-tool-state[data-tone=failed] { color: red; }\n`);
     const big = await read.search({ query: "coding-tool-state", path: "zz" });
     expect(big.matches.map((one) => one.path)).toEqual(["zz/styles.ts"]);
+    await runtime.shutdown();
+    rmSync(at, { recursive: true, force: true });
   }, LARGE_TREE_TIMEOUT_MS);
 
   it("不给 `regex` 就是字面量——元字符不当正则", async () => {
@@ -185,22 +309,39 @@ describe("内容正则检索", () => {
     expect(found.matches.map((one) => one.path)).not.toContain("coverage/app.config.ts");
   });
 
-  it("灾难性回溯的模式**在扫之前就拒**", async () => {
+  it("合法分组可重复，按行搜索并交回原行号", async () => {
     const read = await reader();
-    let thrown: PrologueError | undefined;
-    await read.search({ query: "(a+)+b", regex: true }).catch((caught) => {
-      thrown = caught as PrologueError;
+    const found = await read.search({ query: "(?:port\\s*)+=", regex: true, path: "src/index.ts" });
+    expect(found.matches).toEqual([{ path: "src/index.ts", line: 2, text: "const port = 3000;" }]);
+    await expect(read.search({ query: "(", regex: true })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+  });
+
+  it("显式给的极短预算会中止匹配，普通字面检索照常", async () => {
+    const read = await reader(undefined, 1);
+    await expect(read.search({ query: "port", regex: true })).rejects.toMatchObject({ code: "TOOL_TIMEOUT" });
+    expect((await read.search({ query: "const port" })).matches).toHaveLength(2);
+  });
+
+  it("单次取消与 Runtime 关闭均结束检索，不采纳迟到结果", async () => {
+    const runtime = await createRuntime({
+      app: { appId: "prologue.harness", appVersion: "0.1.0" },
+      host: testNodeHost(), preset: "local-agent", network: { model: true },
     });
-    /*
-     * JS 正则没有超时——这种模式在一条不长的行上就能把进程挂死。
-     * 拒得**明确**：报错说得出为什么,而不是让人对着卡住的进程猜。
-     */
-    expect(thrown?.code).toBe("RUNTIME_OPTIONS_INVALID");
-    expect(thrown?.safeMessage).toContain("catastrophically");
+    const grant = await runtime.workspace.authorize({ path: project() });
+    const read = runtime.workspace.reader(grant.ref, createIgnoreRules({ ignored: [] }));
+    const stop = new AbortController();
+    const pending = read.search({ query: "port", regex: true, signal: stop.signal });
+    stop.abort();
+    await expect(pending).rejects.toMatchObject({ code: "CANCELLED" });
+    const closing = read.search({ query: "port", regex: true });
+    const shutdown = runtime.shutdown();
+    await expect(closing).rejects.toMatchObject({ code: "CANCELLED" });
+    await shutdown;
+    await expect(read.search({ query: "port", regex: true })).rejects.toMatchObject({ code: "CANCELLED" });
   });
 
   it("模式本身不合法也在扫之前拒", () => {
-    expect(failure(() => assertPatternIsSafe("(unclosed")).code).toBe("RUNTIME_OPTIONS_INVALID");
+    expect(failure(() => parsePattern("(unclosed")).code).toBe("RUNTIME_OPTIONS_INVALID");
   });
 
   it("摘录有界——一行几万字符不该整条进事件", async () => {
@@ -215,15 +356,12 @@ describe("内容正则检索", () => {
 
   it("正常的量词不误伤", () => {
     for (const fine of ["a+b", "\\d{1,3}", "(foo|bar)+", "^\\s*const\\s+\\w+"]) {
-      expect(() => assertPatternIsSafe(fine)).not.toThrow();
+      expect(() => parsePattern(fine)).not.toThrow();
     }
   });
 
-  /*
-   * 评审过的几种刁钻写法：判据要么拒，要么很快判完、不抛未处理异常。断言写的是判据现在（与 main 逐字一致）的实际行为。
-   */
-  it("刁钻写法：拒或放都很快、不挂死、不抛未处理异常", () => {
-    const refused = [
+  it("不按量词形状预测执行结果，合法模式只做语法预检", () => {
+    const nested = [
       "(\\p{1,})+x",
       "(\\u{1,})+x",
       "\\p{(a+)+x}",
@@ -238,11 +376,8 @@ describe("内容正则检索", () => {
     ];
     const allowed = ["\\p{", "x\\u{", "a\\u{12", "[](]x)"];
     const started = Date.now();
-    for (const pattern of refused) {
-      expect(failure(() => assertPatternIsSafe(pattern)).code, pattern).toBe("RUNTIME_OPTIONS_INVALID");
-    }
-    for (const pattern of allowed) {
-      expect(() => assertPatternIsSafe(pattern), pattern).not.toThrow();
+    for (const pattern of [...nested, ...allowed]) {
+      expect(() => parsePattern(pattern), pattern).not.toThrow();
     }
     // 宽松上限：只防挂死，不比机器快慢。
     expect(Date.now() - started).toBeLessThan(5_000);
@@ -250,9 +385,9 @@ describe("内容正则检索", () => {
 
   it("十万字符的普通输入很快判完", () => {
     const started = Date.now();
-    expect(() => assertPatternIsSafe("a".repeat(100_000))).not.toThrow();
-    expect(() => assertPatternIsSafe("(?:a)".repeat(20_000))).not.toThrow();
-    expect(failure(() => assertPatternIsSafe(`${"(?:a)".repeat(20_000)}(a+)+b`)).code).toBe("RUNTIME_OPTIONS_INVALID");
+    expect(() => parsePattern("a".repeat(100_000))).not.toThrow();
+    expect(() => parsePattern("(?:a)".repeat(20_000))).not.toThrow();
+    expect(() => parsePattern(`${"(?:a)".repeat(20_000)}(a+)+b`)).not.toThrow();
     expect(Date.now() - started).toBeLessThan(5_000);
   });
 });

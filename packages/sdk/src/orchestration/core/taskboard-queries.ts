@@ -1,10 +1,12 @@
 import { isTerminal } from "./taskboard-contract.js";
 import {
-  type ExactRef
+  createPrologueError, type ExactRef
 } from "../../kernel/core/index.js";
-import { MAX_BOARD_PAGE, type RunBoard, type TaskBoardStore, type TaskNode } from './taskboard-contract.js';
+import type { RunBoard, TaskBoardStore, TaskNode } from './taskboard-contract.js';
 import { checkScope, view } from './taskboard-graph.js';
 import type { BoardRepository } from './taskboard-repository.js';
+const DEFAULT_PAGE_SIZE = 50;
+
 export class BoardQueries {
   constructor(private readonly repository: Pick<BoardRepository, 'heldOf' | 'boards' | 'scope' | 'runOwner' | 'listeners'>) { }
   get: TaskBoardStore['get'] = (ref) => {
@@ -19,6 +21,12 @@ export class BoardQueries {
       if (nodes.length > 0) out.push({ ref: held.ref, nodes });
     }
     return out;
+  };
+  canDeliverWait: RunBoard["canDeliverWait"] = (source, session) => {
+    const node = this.repository.boards.get(source.board)?.nodes.get(source.node);
+    const current = node?.continuation;
+    return node?.generation === source.generation && current?.ref.id === source.continuationId &&
+      current.target.session.id === session && current.state !== "cancelled" && node.state !== "cancelled";
   };
   assertScope: RunBoard['assertScope'] = (ref, scope) => {
     const { heldOf, } = this.repository;
@@ -43,19 +51,21 @@ export class BoardQueries {
   page: TaskBoardStore['page'] = ({ ref, state, limit, cursor }) => {
     const { heldOf } = this.repository;
     const held = heldOf(ref);
-    const all = held.order
-      .map((id) => held.nodes.get(id) as TaskNode)
-      .filter((one) => state === undefined || one.state === state);
-    const at = cursor === undefined ? 0 : all.findIndex((one) => one.id === cursor) + 1;
-    const rawLimit = limit ?? MAX_BOARD_PAGE;
-    const size = Math.max(1, Math.min(Number.isFinite(rawLimit) ? Math.floor(rawLimit) : MAX_BOARD_PAGE, MAX_BOARD_PAGE));
-    const page = all.slice(at, at + size);
-    return {
-      nodes: Object.freeze(page),
-      // **拿最后一个的 id 当游标**，不是下标：中间插进一个节点之后，
-      // 下标会让下一页跳过一个或重复一个。
-      cursor: at + size < all.length ? page[page.length - 1]?.id : undefined,
-    };
+    const start = cursor === undefined ? 0 : held.order.indexOf(cursor) + 1;
+    if (cursor !== undefined && !start) {
+      throw createPrologueError("TASKBOARD_CONFLICT", "The page cursor is no longer on this board. Refresh the board.");
+    }
+    const size = limit === undefined || Number.isNaN(limit) ? DEFAULT_PAGE_SIZE : Math.max(1, Math.floor(limit));
+    const nodes: TaskNode[] = [];
+    for (let i = start; i < held.order.length; i++) {
+      const node = held.nodes.get(held.order[i]!)!;
+      if (state !== undefined && node.state !== state) continue;
+      if (nodes.length === size) {
+        return { version: held.version, nodes: Object.freeze(nodes), cursor: nodes.at(-1)!.id };
+      }
+      nodes.push(node);
+    }
+    return { version: held.version, nodes: Object.freeze(nodes), cursor: undefined };
   };
   subscribe: TaskBoardStore['subscribe'] = (listener) => {
     const { listeners } = this.repository;

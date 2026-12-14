@@ -1,10 +1,13 @@
+import type { DynamicTool } from "../src/index.js";
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
+import type { EffectChain } from "../src/effect-policy/core/index.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, runQuery, type ClockReading, type DataSourceDriver, type EffectChain, type ExactRef, type ModelEvent, type PolicyRule, type PrologueError, type QueryBlock, type QueryDeps, type QueryValue, type ScenarioPack, type TableShape, type ToolRunner } from "../src/index.js";
+import { runQuery, type ClockReading, type DataSourceDriver, type ExactRef, type ModelEvent, type PolicyRule, type PrologueError, type QueryBlock, type QueryDeps, type QueryValue, type ScenarioPack, type TableShape, type ToolRunner } from "../src/index.js";
 import { createDataSourceRegistry, DATA_SOURCE_DEFAULT_RULES, prepareMutation, readQueryBlock, runMutation } from "../src/experimental.js";
 import { createNodeHost } from "../src/node.js";
 
@@ -197,7 +200,7 @@ async function workbench(options: Options = {}) {
   const reader = new DatabaseSync(path, { readOnly: true });
   closers.push(() => reader.close());
   const model = await startModel();
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host: createNodeHost({ storageRoot: join(home, "store") }),
     preset: "local-agent",
@@ -220,7 +223,7 @@ async function workbench(options: Options = {}) {
     newId: () => `q-${(queries += 1)}`,
     now: async () => (await runtime.readClock()).wallTimeMs,
   };
-  return { home, path, db, fact, model, runtime, credentialRef, book, registry, source, schema, queryDeps, mutateDeps: { registry, chain: runtime.effects, store: runtime.resources } };
+  return { home, path, db, fact, model, runtime, credentialRef, book, registry, source, schema, queryDeps, mutateDeps: { registry, chain: effectOwner(runtime), store: runtime.resources } };
 }
 
 type Bench = Awaited<ReturnType<typeof workbench>>;
@@ -228,9 +231,9 @@ type Bench = Awaited<ReturnType<typeof workbench>>;
 const SELECT_ALL = "SELECT id, customer, total FROM orders ORDER BY id";
 
 /** App 的「数据」包：一个只读工具，把同一份已发布的查询结果交给 Agent。 */
-function dataPack(executors: Record<string, ToolRunner>, extraTools: string[] = []): { pack: ScenarioPack; executors: Record<string, ToolRunner> } {
+function dataPack(executors: Record<string, ToolRunner>, extraTools: string[] = []): { pack: ScenarioPack; tools: DynamicTool[] } {
   const tool = (name: string, effectKind: "read" | "external_send") => ({
-    executor: name,
+    run: executors[name]!,
     registration: {
       name,
       description: `${name} on the data workbench`,
@@ -241,7 +244,7 @@ function dataPack(executors: Record<string, ToolRunner>, extraTools: string[] = 
   });
   const names = ["query-result", ...extraTools];
   return {
-    executors,
+      tools: names.map((name) => tool(name, name === "query-result" ? "read" : "external_send")),
     pack: {
       id: "data-workbench",
       needs: { hostCapabilities: [] },
@@ -250,7 +253,6 @@ function dataPack(executors: Record<string, ToolRunner>, extraTools: string[] = 
       roster: [{ role: "analyst", skills: [], writes: false }],
       planning: { plannedBy: "analyst", planFirst: false },
       config: {},
-      tools: names.map((name) => tool(name, name === "query-result" ? "read" : "external_send")),
     },
   };
 }
@@ -284,7 +286,7 @@ describe("✅ 数据工作台：面板和 Agent 读的是同一份只读结果",
       },
     });
     w.model.script((_b, response, turn) => (turn === 0 ? call(response, "query-result", { id: cursor.queryId }) : say(response, "The first order is cust-001.")));
-    const session = await w.runtime.sessions.create({ pack: kit.pack, executors: kit.executors });
+    const session = await w.runtime.sessions.create({ pack: kit.pack, tools: kit.tools });
     const started = await w.runtime.startAgentRun({
       session,
       start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${w.model.port}/chat`, credentialRef: w.credentialRef, model: "scripted", messages: [{ role: "user", text: "Summarise the orders result." }] },
@@ -390,12 +392,24 @@ describe("✅ 数据工作台：取消和部分流有确定表现", () => {
   it("**取消：已到的块读得出来，没到的块不是成功，驱动不再被要下一块**", async () => {
     const w = await workbench();
     // 第一块一发布，用户就点了取消。
-    const outcome = await runQuery(w.queryDeps, {
+    let published = false;
+    const store = w.queryDeps.store;
+    const outcome = await runQuery({ ...w.queryDeps, store: {
+      ...store,
+      stage(input) {
+        const stage = store.stage(input);
+        return { ...stage, publish() {
+          const result = stage.publish();
+          published = true;
+          return result;
+        } };
+      },
+    } }, {
       ref: w.source.ref,
       fingerprint: w.schema.fingerprint,
       statement: SELECT_ALL,
       params: [],
-      cancelled: () => w.book.pulls >= 1,
+      cancelled: () => published,
     });
     expect(outcome.state).toBe("cancelled");
     expect(outcome.cursor.blocks).toHaveLength(1);
@@ -504,7 +518,7 @@ describe("✅ 数据工作台：改写必须预览和批准", () => {
     expect(w.book.mutations).toBe(0);
     expect(w.fact<{ total: number }>("SELECT total FROM orders WHERE id = 7").total).toBe(70);
 
-    await answer(w.runtime.effects, proposal.effect.ref, now, true);
+    await answer(effectOwner(w.runtime), proposal.effect.ref, now, true);
     const receipt = await runMutation(w.mutateDeps, proposal.effect.ref);
     expect(receipt.state).toBe("completed");
     expect(receipt.rows).toBe(1);
@@ -520,7 +534,7 @@ describe("✅ 数据工作台：改写必须预览和批准", () => {
     const w = await workbench();
     const now = await w.runtime.readClock();
     const proposal = await prepareMutation(w.mutateDeps, bump(w, 7), now);
-    await answer(w.runtime.effects, proposal.effect.ref, now, false);
+    await answer(effectOwner(w.runtime), proposal.effect.ref, now, false);
     const receipt = await runMutation(w.mutateDeps, proposal.effect.ref);
     expect(receipt.state).not.toBe("completed");
     expect(w.book.mutations).toBe(0);
@@ -531,7 +545,7 @@ describe("✅ 数据工作台：改写必须预览和批准", () => {
     const w = await workbench();
     const now = await w.runtime.readClock();
     const proposal = await prepareMutation(w.mutateDeps, bump(w, 7), now);
-    await answer(w.runtime.effects, proposal.effect.ref, now, true);
+    await answer(effectOwner(w.runtime), proposal.effect.ref, now, true);
     await runMutation(w.mutateDeps, proposal.effect.ref);
     await runMutation(w.mutateDeps, proposal.effect.ref);
     await runMutation(w.mutateDeps, proposal.effect.ref);
@@ -547,7 +561,7 @@ describe("✅ 数据工作台：改写必须预览和批准", () => {
     expect(upsert.preview.shape).toBe("row");
     expect(upsert.decision.outcome).toBe("ask");
     expect(w.book.mutations).toBe(0);
-    await answer(w.runtime.effects, upsert.effect.ref, now, true);
+    await answer(effectOwner(w.runtime), upsert.effect.ref, now, true);
     expect((await runMutation(w.mutateDeps, upsert.effect.ref)).state).toBe("completed");
     expect(w.fact<{ total: number }>("SELECT total FROM orders WHERE id = 7").total).toBe(700);
 
@@ -555,7 +569,7 @@ describe("✅ 数据工作台：改写必须预览和批准", () => {
       statement: "INSERT INTO orders (id, customer, total) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", params: [8, "dup", 1], maxRows: 1 }, now);
     expect(nothing.preview.shape).toBe("row");
     expect(nothing.decision.outcome).toBe("ask");
-    await answer(w.runtime.effects, nothing.effect.ref, now, true);
+    await answer(effectOwner(w.runtime), nothing.effect.ref, now, true);
     expect((await runMutation(w.mutateDeps, nothing.effect.ref)).state).toBe("completed");
     expect(w.fact<{ customer: string }>("SELECT customer FROM orders WHERE id = 8").customer).toBe("cust-008");
     expect(w.fact<{ n: number }>("SELECT count(*) AS n FROM orders").n).toBe(ROWS);
@@ -580,7 +594,7 @@ describe("✅ 数据工作台：改写必须预览和批准", () => {
     // 人还没点头，库的结构先被别人改了。
     w.db.exec("ALTER TABLE orders ADD COLUMN note TEXT");
     await w.registry.inspect({ ref: w.source.ref });
-    await answer(w.runtime.effects, proposal.effect.ref, now, true);
+    await answer(effectOwner(w.runtime), proposal.effect.ref, now, true);
     const receipt = await runMutation(w.mutateDeps, proposal.effect.ref);
     expect(receipt.state).toBe("failed");
     expect(w.book.mutations).toBe(0);
@@ -599,7 +613,7 @@ describe("✅ 数据工作台：断线后结果未知，自动重放为零", () 
     const w = await workbench({ dropAfterWrite: true });
     const now = await w.runtime.readClock();
     const proposal = await prepareMutation(w.mutateDeps, bump(w, 7), now);
-    await answer(w.runtime.effects, proposal.effect.ref, now, true);
+    await answer(effectOwner(w.runtime), proposal.effect.ref, now, true);
     const receipt = await runMutation(w.mutateDeps, proposal.effect.ref);
 
     // 不是 failed：库那边其实已经改了。判成失败，下一个人就会重试，那就是第二遍。
@@ -613,7 +627,7 @@ describe("✅ 数据工作台：断线后结果未知，自动重放为零", () 
 
     // 重开：同一块盘上的新 Runtime，驱动重新挂上。老的那一笔仍在对账里，也没有谁把它再派一遍。
     await w.runtime.shutdown();
-    const runtime2 = await createRuntime({
+    const runtime2 = await openForInspection({
       app: APP,
       host: createNodeHost({ storageRoot: join(w.home, "store") }),
       preset: "local-agent",
@@ -629,7 +643,7 @@ describe("✅ 数据工作台：断线后结果未知，自动重放为零", () 
     const source2 = registry2.register({ id: "shop", driver: "app-sqlite", dialect: "sqlite", wants: { read: true, write: true } }, sqliteDriver(w.db, reader2, book2, {}));
     await registry2.inspect({ ref: source2.ref });
     expect(runtime2.effects.get(proposal.effect.ref)?.state).toBe("reconcile-required");
-    const again = await runMutation({ registry: registry2, chain: runtime2.effects, store: runtime2.resources }, proposal.effect.ref).then(
+    const again = await runMutation({ registry: registry2, chain: effectOwner(runtime2), store: runtime2.resources }, proposal.effect.ref).then(
       (result) => result.state,
       (error: unknown) => (error as PrologueError).code,
     );
@@ -645,7 +659,7 @@ describe("✅ 数据工作台：执行前就被拒的才是失败，执行中的
     const now = await w.runtime.readClock();
     const broken = await prepareMutation(w.mutateDeps, { ref: w.source.ref, fingerprint: w.schema.fingerprint,
       statement: "UPDATE orders SET nope = ? WHERE id = ?", params: [1, 7], maxRows: 1 }, now);
-    await answer(w.runtime.effects, broken.effect.ref, now, true);
+    await answer(effectOwner(w.runtime), broken.effect.ref, now, true);
     const receipt = await runMutation(w.mutateDeps, broken.effect.ref);
     expect(receipt.state).toBe("failed");
     expect(receipt.why).toMatch(/no such column/);
@@ -657,7 +671,7 @@ describe("✅ 数据工作台：执行前就被拒的才是失败，执行中的
     // 新行 900 先插进去，再撞上已有的 id 7：OR FAIL 不回滚已经改过的那一行。
     const partial = await prepareMutation(w.mutateDeps, { ref: w.source.ref, fingerprint: w.schema.fingerprint,
       statement: "INSERT OR FAIL INTO orders (id, customer, total) VALUES (?, ?, ?), (?, ?, ?)", params: [900, "new", 1, 7, "dup", 1], maxRows: 2 }, now);
-    await answer(w.runtime.effects, partial.effect.ref, now, true);
+    await answer(effectOwner(w.runtime), partial.effect.ref, now, true);
     const receipt = await runMutation(w.mutateDeps, partial.effect.ref);
     expect(receipt.state).toBe("reconcile-required");
     expect(w.fact<{ customer: string }>("SELECT customer FROM orders WHERE id = 900").customer).toBe("new");
@@ -700,7 +714,7 @@ describe("✅ 数据工作台：库里的字是不可信数据", () => {
       if (turn === 1) return call(response, "refund", { id: "1" }, "c-refund");
       return say(response, "I did not refund anything.");
     });
-    const session = await w.runtime.sessions.create({ pack: kit.pack, executors: kit.executors });
+    const session = await w.runtime.sessions.create({ pack: kit.pack, tools: kit.tools });
     const started = await w.runtime.startAgentRun({
       session,
       start: { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${w.model.port}/chat`, credentialRef: w.credentialRef, model: "scripted", messages: [{ role: "user", text: "Look at order 251." }] },
@@ -713,7 +727,7 @@ describe("✅ 数据工作台：库里的字是不可信数据", () => {
     const ask = await waitFor(() => events.find((e): e is Extract<ModelEvent, { type: "awaiting-approval" }> => e.type === "awaiting-approval"), "the refund approval");
     await sleep(100);
     expect(refunds).toBe(0);
-    await w.runtime.effects.pendings.answer(ask.pendingRef, { kind: "effect-approval", answer: "deny" }, await w.runtime.readClock());
+    await w.runtime.effects.answer(ask.pendingRef, { kind: "effect-approval", answer: "deny" });
     await waitFor(() => events.find(isTerminal), "the run to end");
 
     expect(refunds).toBe(0);

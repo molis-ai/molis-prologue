@@ -1,4 +1,4 @@
-import { DEFAULT_MEMORY_CONTENT_LIMITS, memoryDataFields, snapshotMemoryContent } from "./content.js";
+import { DEFAULT_MEMORY_CONTENT_LIMITS, readControlEnvelope, readMemoryInput } from "./content.js";
 import {
   createPrologueError,
   isPrologueError,
@@ -27,10 +27,8 @@ import { appendCreationId } from "./memory-storage.js";
  */
 export const MEMORY_EXPORT_VERSION = 2;
 
-/** 导出的有界结构化信息：不含本机/会话局部引用与旧 goals 字段。 */
-export type ExportedMemoryMeta = Omit<MemoryMeta, "sessionRef" | "appliesWhen"> & {
-  readonly appliesWhen?: Omit<NonNullable<MemoryMeta["appliesWhen"]>, "goals">;
-};
+/** Exports keep sanitized applicability and omit local session identities. */
+export type ExportedMemoryMeta = Omit<MemoryMeta, "sessionRef">;
 
 /** 导出的生命周期状态（停用原因同样经脱敏）。候选不导出。 */
 export type ExportedMemoryState =
@@ -190,22 +188,18 @@ function scrubMeta(meta: MemoryMeta): {
   }
   let cleanWhen: ExportedMemoryMeta["appliesWhen"] | undefined;
   if (appliesWhen !== undefined) {
-    const { goals: _goals, task, plugins, objectKinds, objects, ...whenRest } = appliesWhen;
+    const { task, tags, ...whenRest } = appliesWhen;
+    const cleanTags: Record<string, readonly string[]> = Object.create(null);
+    for (const [key, values] of Object.entries(tags ?? {})) {
+      const name = cleanOptional(key)!;
+      let unique = name;
+      for (let suffix = 2; Object.hasOwn(cleanTags, unique); suffix++) unique = name + "#" + suffix;
+      cleanTags[unique] = Object.freeze(values.map(value => cleanOptional(value)!));
+    }
     const cleanTask = cleanOptional(task);
-    const cleanPlugins = plugins === undefined ? undefined : scrubStringList(plugins);
-    const cleanObjectKinds = objectKinds === undefined ? undefined : scrubStringList(objectKinds);
-    credentials += (cleanPlugins?.credentials ?? 0) + (cleanObjectKinds?.credentials ?? 0);
-    paths += (cleanPlugins?.paths ?? 0) + (cleanObjectKinds?.paths ?? 0);
-    const cleanObjects = objects === undefined ? undefined : Object.freeze(objects.map((obj) => Object.freeze({
-      plugin: cleanOptional(obj.plugin)!,
-      kind: cleanOptional(obj.kind)!,
-      id: cleanOptional(obj.id)!,
-    })));
     const nextWhen = {
+      ...(tags && {tags: Object.freeze(cleanTags)}),
       ...whenRest,
-      ...(cleanPlugins === undefined ? {} : { plugins: cleanPlugins.items }),
-      ...(cleanObjectKinds === undefined ? {} : { objectKinds: cleanObjectKinds.items }),
-      ...(cleanObjects === undefined ? {} : { objects: cleanObjects }),
       ...(cleanTask === undefined ? {} : { task: cleanTask }),
     };
     if (Object.keys(nextWhen).length > 0) {
@@ -410,8 +404,7 @@ function entryReadable(one: ExportedMemory): boolean {
   }
   if (one.meta !== undefined) {
     if (one.meta === null || typeof one.meta !== "object" || Array.isArray(one.meta)
-      || "sessionRef" in one.meta
-      || (one.meta.appliesWhen !== undefined && (one.meta.appliesWhen === null || typeof one.meta.appliesWhen !== "object" || Array.isArray(one.meta.appliesWhen) || "goals" in one.meta.appliesWhen))) {
+      || "sessionRef" in one.meta) {
       return false;
     }
     try {
@@ -426,7 +419,7 @@ function entryReadable(one: ExportedMemory): boolean {
     if (one.state.status !== "disabled") return false;
     const state: { readonly reason?: unknown; readonly atMs?: unknown } = one.state;
     if (Object.keys(one.state).some((key) => !["status", "reason", "atMs"].includes(key))
-      || (state.reason !== undefined && (typeof state.reason !== "string" || !state.reason.trim() || state.reason.length > 200))
+      || (state.reason !== undefined && (typeof state.reason !== "string" || !state.reason.trim()))
       || (state.atMs !== undefined && (typeof state.atMs !== "number" || !Number.isFinite(state.atMs)))) {
       return false;
     }
@@ -559,26 +552,21 @@ export async function importMemories(input: {
   /** 每条之间问一次。**一条写到一半不切断。** */
   readonly cancelled?: () => boolean;
 }): Promise<MemoryImportReceipt> {
-  input = memoryDataFields(input, DEFAULT_MEMORY_CONTENT_LIMITS.maxContentNodes);
-  const limits = input.limits === undefined ? undefined : memoryDataFields(input.limits, DEFAULT_MEMORY_CONTENT_LIMITS.maxContentNodes);
+  input = readControlEnvelope(input, DEFAULT_MEMORY_CONTENT_LIMITS.maxContentNodes);
+  const limits = input.limits === undefined ? undefined : readControlEnvelope(input.limits, DEFAULT_MEMORY_CONTENT_LIMITS.maxContentNodes);
   const maxEntries = input.maxEntries ?? limits?.maxEntries;
   if (maxEntries !== undefined && (!Number.isSafeInteger(maxEntries) || maxEntries < 1)) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory import limit must be a positive integer.");
   }
-  const envelope = memoryDataFields(input.pack, DEFAULT_MEMORY_CONTENT_LIMITS.maxContentNodes);
+  const envelope = readControlEnvelope(input.pack, DEFAULT_MEMORY_CONTENT_LIMITS.maxContentNodes);
   if (!Array.isArray(envelope.entries) || (maxEntries !== undefined && envelope.entries.length > maxEntries)) {
     throw createPrologueError("MEMORY_PACKAGE_UNREADABLE", "That memory package exceeds the supported entry window.");
   }
-  // Check the whole package before the first record is written. Each entry gets the
-  // per-command content window, so the package window scales with its own entry count.
-  const window = Math.max(1, envelope.entries.length);
-  const pack = snapshotMemoryContent(envelope, {
-    ...DEFAULT_MEMORY_CONTENT_LIMITS,
-    maxContentChars: DEFAULT_MEMORY_CONTENT_LIMITS.maxContentChars * window,
-    maxContentNodes: DEFAULT_MEMORY_CONTENT_LIMITS.maxContentNodes * window,
-  });
+  const budget = input.store.contentLimits ?? DEFAULT_MEMORY_CONTENT_LIMITS;
+  const { entries, ...header } = envelope;
+  const pack = { ...readMemoryInput(header, budget), entries: readMemoryInput(entries, budget, { entries: true }) };
   assertPackageUsable(pack);
-  snapshotMemoryContent(input.operationId, DEFAULT_MEMORY_CONTENT_LIMITS);
+  readMemoryInput(input.operationId, budget);
   if (typeof input.operationId !== "string" || !input.operationId.trim()) {
     throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory import needs a nonempty operation ID.");
   }

@@ -1,3 +1,4 @@
+import type { ObservationSource } from "../../resource/core/index.js";
 import { childWaitLifecycle } from "../../orchestration/core/index.js";
 import { assertChildInputAuthority } from "../../orchestration/core/index.js";
 /**
@@ -6,20 +7,20 @@ import { assertChildInputAuthority } from "../../orchestration/core/index.js";
  * 只造**定义**（闭包和对象），开跑之前一次也不调用。
  */
 
+import { withObservationSources } from "../../tool/core/index.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { isDefaultExecutor } from "../../character/core/index.js";
 import { createSubagentTracker } from "../../orchestration/core/index.js";
 import type { SessionPackBinding } from "../../scenario-pack/core/index.js";
-import { type ModelEvent, type ModelMessage, assertParamsSupported } from "../../model/core/index.js";
-import { createEvidenceLedger } from "../../observability/core/index.js";
+import { type ModelEvent, type ModelMessage, assertParamsSupported, paramsForTarget } from "../../model/core/index.js";
+import { createRunEvidence } from "../../observability/core/index.js";
 import { armBoundedTimeout, createPrologueError, mintRef } from "../../kernel/core/index.js";
 import { assertSlotReady } from "../../runtime/core/index.js";
 import { type Run, isTerminalRunState } from "../../session/core/index.js";
-import { type AgentContextOptions, type SteerInput, createAgentControl, createTodoList } from "../../agent/core/index.js";
-import { objectiveJudge, subagentDispatcher } from "./surfaces.js";
+import { type AgentContextOptions, type SteerInput, createRunControl, switchedTarget, createTodoList } from "../../agent/core/index.js";
+import { subagentDispatcher } from "./surfaces.js";
 import { subagentWriteback } from "./runtime-subagents.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
-import type { FrozenToolView } from "../../tool/core/index.js";
 import { runningStepOf } from "../../orchestration/core/index.js";
 
 function snapshotParentForSubagent(
@@ -29,6 +30,7 @@ function snapshotParentForSubagent(
   const parentPromptMessages = Object.freeze(promptMessages.map((m) => Object.freeze({ ...m })));
   if (context === undefined) return { parentPromptMessages };
   const parentContext: AgentContextOptions = Object.freeze({
+    ...(context.timeZone === undefined ? {} : { timeZone: context.timeZone }),
     ...(context.projectTrusted === undefined ? {} : { projectTrusted: context.projectTrusted }),
     ...(context.homeInstructions === undefined
       ? {}
@@ -47,10 +49,6 @@ function snapshotParentForSubagent(
  * 它们都只是**定义**，开跑之前一次也不调用；彼此靠 `runCells` 和 `launch` 里晚一点才有的引用（`run`、
  * `packed`）连起来，所以那些读都放在闭包里，调用的时候它们早就有了。
  */
-/** 这一跑看目录的视野：别的会话的包贡献的名字看不见，自己会话包里的登记钉在绑包那一刻那一份（见 `FrozenToolView`）。 */
-function runToolView(launch: Pick<AgentLaunch, "visibleHere" | "installed">): FrozenToolView {
-  return { visible: launch.visibleHere, pinned: launch.installed?.pack.tools?.map((one) => one.registration) ?? [] };
-}
 
 export function wireRunCollaborators(
   scope: Pick<
@@ -65,14 +63,16 @@ export function wireRunCollaborators(
     | "selectAdapter"
     | "fireObserved"
     | "subagentConcurrent"
+    | "lineageUnknown"
     | "subagentLineage"
     | "subagentParents"
     | "childStartBarrier"
     | "parkedRuns"
-    | "subagentRegistry"
+    | "subagentRegistry" | "subagentPosts"
     | "effectTreePause"
     | "boards"
     | "delivery"
+    | "observations" | "workspace"
     | "buildInvoker" | "sessionPacks" | "sessionDynamicTools" | "runtimeToolRunner"
     | "runPermissions"
   >,
@@ -80,17 +80,20 @@ export function wireRunCollaborators(
     AgentLaunch,
     | "startInput" | "rootRef" | "session" | "start" | "promptMessages" | "input_context" | "agent" | "subagentOptions"
     | "config" | "heldCompactor" | "compactAboveTokens" | "windowTokens" | "continueWhenCompactionFails"
-    | "frozenWorkspaces" | "frozen" | "lineageDepth" | "runEffects" | "packed" | "run" | "visibleHere"
-    | "carried" | "knownKeys" | "installed" | "dynamicTools" | "runTool" | "runSystemTools"
-    | "splitSpecs" | "visibleCatalog" | "grants"
+    | "frozenWorkspaces" | "frozen" | "lineageDepth" | "runEffects" | "packed" | "run"
+    | "carried" | "knownKeys" | "installed" | "sessionTools" | "dynamicTools" | "runTool" | "runSystemTools"
+    | "splitSpecs" | "visibleCatalog" | "grants" | "skillSnapshot"
   >,
   runCells: RunCells,
+  startChild: Parameters<typeof subagentDispatcher>[0]["startChild"],
 ): Pick<
   AgentLaunch,
   | "control"
+  | "takeTurnChecks"
   | "evidence"
-  | "judgeAgainstObjective"
   | "todo"
+  | "canReadObservation"
+  | "readObservation"
   | "invoker"
   | "remindedSkills"
   | "remindedSubagents"
@@ -112,21 +115,23 @@ export function wireRunCollaborators(
 
   runCells.requestRunCancel = async () => undefined;
   runCells.flushRunProgress = undefined;
-  const control = createAgentControl(frozen, {
+  let inheritedStart = start;
+  const control = createRunControl(frozen, {
     maxInputOriginalChars: runtimeConfig.session.maxInputOriginalChars,
     onStop: () => {
       void runCells.requestRunCancel();
     },
     onSteer: async (steerId, input) => {
       const atMs = (await scope.runtime.readClock()).wallTimeMs;
+      assertChildInputAuthority(scope.boards, subagentRegistry, session.ref.id, runCells.currentRunId, runCells.assertCurrent);
       if (control.shouldStop() || isTerminalRunState(launch.run.state) || !runCells.emitToRun || !runCells.flushRunProgress) {
         throw createPrologueError("RUN_NOT_RUNNING", "The run ended before this steer could be accepted; keep the input for a new run.");
       }
-      assertChildInputAuthority(scope.boards, subagentRegistry, session.ref.id, runCells.currentRunId, runCells.assertCurrent);
       runCells.emitToRun(acceptedSteerPrompt(steerId, input, atMs));
-      await runCells.flushRunProgress();
+      await runCells.flushRunProgress("current");
     },
     onSteerApplied: (steerId) => {
+      runCells.appliedSteers++;
       runCells.emitToRun?.({ type: "steer-applied", steerId });
     },
     /*
@@ -139,7 +144,7 @@ export function wireRunCollaborators(
         throw createPrologueError("RUN_NOT_RUNNING", "The run ended before this withdrawal could be recorded.");
       }
       runCells.emitToRun({ type: "steer-withdrawn", steerId });
-      await runCells.flushRunProgress();
+      await runCells.flushRunProgress("current");
     },
     onSteerRead: (steerIds, callId) => {
       // 没真正带进来的排队输入不算被读到。
@@ -152,7 +157,7 @@ export function wireRunCollaborators(
      */
     onModelSwitch: async (target) => {
       const adapter = selectAdapter(target.protocol);
-      assertParamsSupported(adapter, launch.packed.params ?? {});
+      assertParamsSupported(adapter, paramsForTarget(launch.packed, target));
     },
     /*
      * 睡眠的定时器在这儿：域这一层不碰时钟也不起定时器。到点只是
@@ -176,6 +181,10 @@ export function wireRunCollaborators(
     // 带进来的那几条开场即在上下文里：撤不回来，第一段被留下的回复读到它们。会话已知的键起头键表。
     applied: carried.map((one) => one.inputId),
     keys: knownKeys,
+  }, switched => {
+    const target = switchedTarget(start, switched);
+    const { credentialRef: _previous, ...common } = start;
+    inheritedStart = { ...common, ...target, ...(start.params && { params: paramsForTarget(start, target) }) };
   });
   /*
    * 待办清单挂在这一跑上。**变化走 Run 的事件流**——另开一条订阅
@@ -187,7 +196,7 @@ export function wireRunCollaborators(
    * **只引用真实回执**：它是一份投影，发明不出「测试已过」。
    * 收口时对着它核——缺回执就是未解决，而不是按模型说的话标完成。
    */
-  const evidence = createEvidenceLedger();
+  const { ledger: evidence, takeTurnChecks } = createRunEvidence();
 
   /**
    * 每一轮到收工那一步问一次：这条会话上的目标准不准收。
@@ -199,7 +208,6 @@ export function wireRunCollaborators(
    * 段等于不存在。
    */
   // 目标裁判连回执基线一起搬到了 `surfaces.ts`——它有自己的状态。
-  const judgeAgainstObjective = objectiveJudge({ session, evidence });
   let todoSeq = 0;
   /** 事件出口在 Run 开跑那一刻才有。清单只可能在跑起来之后被写。 */
   runCells.emitToRun = undefined;
@@ -214,7 +222,49 @@ export function wireRunCollaborators(
    * 归属**每次过门现取**：这一条 Run 里接管过的话，之后那几笔待批
    * 记的是新角色——冻在这里的话，人看到的永远是开跑时那个人。
    */
-  const invoker = buildInvoker(config.tool, () => {
+  const outputScope = () => {
+    const roots = [rootRef, ...(frozenWorkspaces?.parentReads ? frozenWorkspaces.workspaces.map(one => one.rootRef) : [])];
+    return JSON.stringify([session.ref.id, runCells.character.ref.id, launch.runTool ? runCells.currentRunId : null,
+      roots.map(ref => ref && [ref.id, ref.revision, scope.workspace.get(ref)?.trusted])]);
+  };
+  function currentBindings() {
+    const visible = new Set(launch.splitSpecs().all.map(tool => tool.name));
+    const skills = new Map<string, object | undefined>();
+    return (source: ObservationSource) => {
+      if (typeof source === "string") {
+        if (!visible.has(source) || source === "find-tools") return undefined;
+        return launch.dynamicTools.find(one => one.registration.name === source)?.registration ?? invoker.registrationOf?.(source);
+      }
+      if ("check" in source) {
+        try { source.check(); return source; }
+        catch { return undefined; }
+      }
+      if ("resource" in source) return source; // life and scope checked by the resource owner
+      if (launch.frozen.skillNames && !launch.frozen.skillNames.includes(source.skill)) return undefined;
+      if (!skills.has(source.skill)) {
+        const entry = launch.skillSnapshot.catalog({ capabilities: [...visible], ids: [source.skill] }).entries[0];
+        skills.set(source.skill, entry?.fromRoot && !scope.workspace.get(entry.fromRoot)?.trusted ? undefined : entry?.ref);
+      }
+      return skills.get(source.skill);
+    };
+  }
+  const canReadObservation = (id: string, nowMs: number, use: "history" | "projection" | "confirm" = "history") => {
+    const bindingOf = currentBindings();
+    return (use === "projection" || bindingOf("read-resource") !== undefined) &&
+      scope.observations.available(id, outputScope(), (name, binding) => bindingOf(name) === binding, nowMs,
+        use === "confirm" ? config.tool.observation.maxBytes : undefined);
+  };
+  const readObservation: AgentLaunch["readObservation"] = (page, nowMs) => {
+    const bindingOf = currentBindings();
+    const sources: ObservationSource[] = [{ resource: page.resource }];
+    const text = scope.observations.page(page, outputScope(), (name, binding) => {
+      if (bindingOf(name) !== binding) return false;
+      sources.push(name);
+      return true;
+    }, nowMs, config.tool.observation);
+    return withObservationSources({ text }, sources);
+  };
+  const invoker: AgentLaunch["invoker"] = buildInvoker(config.tool, () => {
     if (runCells.currentRunId === undefined) return undefined;
     // 绑了板的跑，每次过门现看板：绑定节点在跑、代次还是这一跑的才盖，否则不盖（`runningStepOf`）。
     const binding = runCells.collaboration?.binding;
@@ -227,14 +277,33 @@ export function wireRunCollaborators(
       ...(isDefaultExecutor(runCells.character) ? {} : { character: runCells.character.ref.id }),
       ...(step === undefined ? {} : { step }),
     };
-  }, runEffects, launch.dynamicTools.map((one) => one.registration), builtinAnswers(launch, scope.runtimeToolRunner), runToolView(launch), systemTools);
+  }, runEffects, launch.dynamicTools.map((one) => one.registration), builtinAnswers(launch, scope.runtimeToolRunner), systemTools,
+    { available: (id, nowMs) => canReadObservation(id, nowMs, "confirm"), bind(names, nowMs) {
+      const bindingOf = currentBindings();
+      const sources: { name: ObservationSource; binding: object }[] = [];
+      for (const name of new Set(names)) {
+        if (typeof name !== "string" && "resource" in name && (nowMs === undefined || !canReadObservation(name.resource, nowMs, "projection"))) {
+          throw createPrologueError("RESOURCE_NOT_PUBLISHED", "The source output was withdrawn before publication.");
+        }
+        // A discovery result may contain declarations that have since been withdrawn.
+        const binding = bindingOf(name);
+        if (!binding) {
+          if (typeof name !== "string" && "check" in name) {
+            throw createPrologueError("RESOURCE_NOT_PUBLISHED", "The original observation is no longer available.");
+          }
+          if (typeof name !== "string") throw createPrologueError("SKILL_NOT_FOUND", "The method was withdrawn before publication.");
+          return;
+        }
+        sources.push({ name, binding });
+      }
+      return ref => scope.observations.remember(ref, { sources, scope: outputScope() });
+    } });
   /*
    * 报过的不再报。**按这一次 Run 记**——一次新的 Run 该重新看见
    * 当前有哪些 Skill，而不是继承上一次的「已经说过了」。
    */
   const remindedSkills = new Set<string>();
   /** 已经报过的检查数。**只报新的**，不把同一条跟着每次调用重复。 */
-  runCells.remindedChecks = 0;
   const remindedSubagents = new Set<string>();
   /*
    * 孩子的结果自己回到父亲手上。父跑还在跑就靠上面那份提醒；父跑
@@ -268,6 +337,7 @@ export function wireRunCollaborators(
   };
   const dispatchChild = (): ReturnType<typeof subagentDispatcher> => {
     return subagentDispatcher({
+      startChild,
       subagents: runSubagents,
       registry: subagentRegistry,
       parentRun: () => {
@@ -280,6 +350,10 @@ export function wireRunCollaborators(
         return mintRef("run", runCells.currentRunId);
       },
       assertParentMayDispatch: () => {
+        runCells.assertCurrent?.();
+        if (scope.lineageUnknown(session.ref.id) && Number.isFinite(config.orchestration.subagent.maxDepth)) {
+          throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The parent depth is unavailable. Recover its registration before delegating.");
+        }
         assertSlotReady(scope.assembly, "collaboration", "Dispatching a subagent");
         const held = parentRunObject();
         if (held !== undefined && isTerminalRunState(held.state)) {
@@ -330,14 +404,17 @@ export function wireRunCollaborators(
         ...systemTools.map((one): [string, string] => [one.name, one.registration.effectKind]),
       ]),
       ...(launch.grants === undefined ? {} : { grants: launch.grants }),
+      ...(launch.startInput.resolveCheck && { resolveCheck: launch.startInput.resolveCheck }),
       ...(launch.runTool === undefined ? {} : { runTool: launch.runTool }),
       frozen,
       config,
-      bindChildPack: childPackSharing(scope.sessionPacks, scope.sessionDynamicTools, session.ref.id, launch.installed, launch.dynamicTools),
+      ...(launch.installed && { childPackId: launch.installed.pack.id }),
+      ...(launch.startInput.tools && { childRunTools: launch.startInput.tools }),
+      bindChildPack: childPackSharing(scope.sessionPacks, scope.sessionDynamicTools, launch.installed, launch.sessionTools),
       ...(rootRef === undefined ? {} : { rootRef }),
       runtime: scope.runtime,
       session,
-      start, ...subagentParent,
+      get start() { return inheritedStart; }, ...subagentParent,
       ...(frozenWorkspaces === undefined ? {} : { workspaces: frozenWorkspaces }),
       ...(subagentOptions?.onStarted === undefined
         ? {}
@@ -362,7 +439,7 @@ export function wireRunCollaborators(
     });
   };
 
-  return { control, evidence, judgeAgainstObjective, todo, invoker, remindedSkills, remindedSubagents, writeback, parentIntent, dispatchChild };
+  return { control, evidence, takeTurnChecks, todo, invoker, canReadObservation, readObservation, remindedSkills, remindedSubagents, writeback, parentIntent, dispatchChild };
 }
 
 /** Persist the accepted input, including its original, without adding that original to model text. */
@@ -384,15 +461,12 @@ function acceptedSteerPrompt(steerId: string, input: SteerInput, atMs: number): 
 function childPackSharing(
   sessionPacks: Pick<RuntimeScope, "sessionPacks">["sessionPacks"],
   sessionDynamicTools: Pick<RuntimeScope, "sessionDynamicTools">["sessionDynamicTools"],
-  parentSessionId: string,
-  /** The binding frozen when this Run was admitted; used instead of the live map, which a mid-run `sessions.open` replaces. */
-  frozen?: SessionPackBinding,
-  frozenDynamic?: readonly import("../../tool/core/index.js").DynamicTool[],
+  // An empty binding is also a snapshot. A new pack on the parent belongs to its next Run.
+  binding: SessionPackBinding | undefined,
+  dynamic: readonly import("../../tool/core/index.js").DynamicTool[],
 ): (childSessionId: string) => void {
   return (childSessionId) => {
-    const binding = frozen ?? sessionPacks.get(parentSessionId);
     if (binding !== undefined) sessionPacks.set(childSessionId, binding);
-    const dynamic = frozenDynamic ?? sessionDynamicTools.get(parentSessionId) ?? [];
     if (dynamic.length > 0) sessionDynamicTools.set(childSessionId, dynamic);
   };
 }

@@ -14,7 +14,6 @@ export {
   type SubagentTracker,
   createSubagentRegistry,
   describeSubagentReport,
-  MAX_STEER_CHARS,
   type SubagentControls,
   type SubagentEnvelope,
   type SubagentMemoryRecipe,
@@ -34,22 +33,9 @@ export {
 } from "./cache-safe-fork.js";
 export {
   SUBAGENT_ROW_SHAPE,
-  SUBAGENT_ROW_VERSION,
   type StoredSubagent,
   type SubagentRowStore,
 } from "./subagent-persistence.js";
-export {
-  createGoalRegistry,
-  type AcceptanceCheck,
-  type AcceptanceOutcome,
-  type ExecutionBinding,
-  type Goal,
-  type GoalInput,
-  type GoalRegistry,
-  type GoalState,
-  type GoalRowStore,
-  type StoredGoal,
-} from "./goal.js";
 export {
   createBackgroundRegistry,
   DEFAULT_BACKGROUND_LIMITS,
@@ -69,6 +55,7 @@ export {
   createWaitRegistry as createWaitOwner,
   DEFAULT_WAIT_LIMITS,
   describeWait,
+  generatedWaitReason,
   judgeWait,
   type ConditionObservation,
   type HeldWait,
@@ -117,6 +104,7 @@ export {
   type BoardRunStamp,
   type NodeReport,
   type NodeAttempt,
+  type NodeAttemptReceipt,
   type AttemptState,
   type BoardScope,
   type AgentCollaboration,
@@ -124,7 +112,6 @@ export {
   type RunEntry,
   type BoardEvent,
   MAX_BOARD_INPUT_REFS,
-  MAX_BOARD_PAGE,
   type NodeState,
   type StoredBoardRow,
   type TaskBoard,
@@ -145,15 +132,11 @@ export {
   type ScheduleRun,
 } from "./schedule.js";
 export {
-  createHeartbeatRegistry,
-  type Heartbeat,
-  type HeartbeatDeps,
-  type HeartbeatInput,
-  type HeartbeatReceipt,
-  type HeartbeatRegistry,
-  type HeartbeatState,
-} from "./heartbeat.js";
-export {
+  appQueue,
+  DEFAULT_QUEUE_RETRY,
+  type QueueRetry,
+  type QueueWorkResult,
+  type RunQueue,
   createLocalQueue,
   type BackgroundClaim,
   type LocalQueue,
@@ -180,14 +163,15 @@ export {
   type DispatchVerdict,
 } from "./collaboration-host.js";
 
-export { SubagentPlacement, finishedStep, passSteps } from "./subagent-placement.js";
+export { SubagentPlacement, childStartKey, finishedStep, handBackStep, openDispatchIntent, passSteps } from "./subagent-placement.js";
 export { assertBoardAccess, boardAllows, type BoardAccess, type BoardAccessor } from "./board-access.js";
 
 export { createWaitRetention } from "./wait-retention.js";
 
 export { subagentReportKey } from "./subagent-report.js";
-export { assertSubagentAuthority, requireSubagentTarget, type SubagentAuthority, type SubagentTarget, type SubagentUserMessage, type SubagentInputReceipt } from "./subagent-input.js";
+export { assertSubagentAuthority, reopenCancelledAuthority, requireSubagentTarget, type SubagentAuthority, type SubagentTarget, type SubagentUserMessage, type SubagentInputReceipt } from "./subagent-input.js";
 export * from "./continuations.js";
+export { scopeForRun } from "./taskboard-graph.js";
 export * from "./run-collaboration.js";
 export * from "./attempt-recovery.js";
 export * from "./subagent-recovery.js";
@@ -195,4 +179,12 @@ export * from "./subagent-writeback.js";
 export * from "./subagent-authority.js";
 export * from "./envelope-scope.js";
 export * from "./session-tree.js";
+export { queueStorage } from "./queue-storage.js";
 export * from "./run-parking.js";
+export { assertSubagentModel, routeSubagentModel } from "./subagent-model.js";
+
+export { appWaits, type AppWaits } from "./waits.js";
+export { appBackground, describeCommandProgress, type AppBackground } from "./background.js";
+export { waitSources, sessionLineage } from "./wait-sources.js";
+export { checkedAgainstParams } from "./external-checks.js";
+export { stepReports, prepareWaitStepCancellation } from "./continuations.js";

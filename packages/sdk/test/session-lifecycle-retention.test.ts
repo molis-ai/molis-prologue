@@ -111,7 +111,7 @@ describe("Session 生命周期表：闲置即放", () => {
     const deps = { host, lifecycle,
       store: new ScopedStorage(host.storage, { app: { appId: "prologue.harness", appVersion: "0.1.0" }, ownerSubjectId: "person", runtimeInstanceId: "retention-test" }),
       assembled: { model: false, typedFunction: false, agent: false, workspace: false },
-      track: unused, branchSummaryChars: 100, entryLimits: { maxEntries: 10, maxEntryBytes: 1000 },
+      track: unused, branchCompaction: () => ({ branchSummaryChars: 100 }), entryLimits: { maxEntries: 10, maxEntryBytes: 1000 },
       newId: () => "ephemeral-retention", selectAdapter: unused, bindAttachments: unused, assertBindable: unused, usage: createUsageLedger() };
     const session = await createSession(deps, { ephemeral: true });
     await collect();
@@ -155,8 +155,8 @@ describe("Session 生命周期表：闲置即放", () => {
       roster: [{ role: "planner", skills: [], writes: false }],
       planning: { plannedBy: "planner", planFirst: true },
       config: {},
-      tools: [
-        {
+    });
+    const sessionTool = (id: string, run: ToolRunner): DynamicTool => ({
           registration: {
             name: `tool-${id}`,
             description: "temp tool",
@@ -165,30 +165,28 @@ describe("Session 生命周期表：闲置即放", () => {
             timeoutMs: 1_000,
             idempotent: true,
           },
-          executor: "exec",
-        },
-      ],
+      run,
     });
     try {
       // 1) 持久化会话：purge 后从 knownSessions / sessionPacks / sessionDynamicTools 移除。
       const sender = await runtime.sessions.create();
       const durable = await runtime.sessions.create({
         pack: makePack("durable-pack"),
-        executors: { exec: async () => ({ text: "ok" }) },
+        tools: [sessionTool("durable-pack", async () => ({ text: "ok" }))],
       });
       expect(runtime.sessions.rosterOf(durable.ref)).toBeDefined();
       const preview = await durable.previewPurge();
       await durable.purge(preview);
       expect(runtime.sessions.rosterOf(durable.ref)).toBeUndefined();
-      expect(() =>
-        runtime.delivery.send({
+      await expect(
+        runtime.delivery.post({
           from: sender.ref,
           to: durable.ref,
           kind: "inject",
           body: "after purge",
           idempotencyKey: "after-purge-1",
-        }, 1_000),
-      ).toThrow(/DELIVERY_RECIPIENT_INVALID|unknown|session/iu);
+        }),
+      ).rejects.toThrow(/DELIVERY_RECIPIENT_INVALID|unknown|session/iu);
 
       // 2) 临时会话：存活期间可接收投递且查得到 roster，不进持久化列表；丢弃句柄并 GC 后闭包与 roster 全被回收。
       const spawnEphemeral = async () => {
@@ -208,8 +206,7 @@ describe("Session 生命周期表：闲置即放", () => {
         const ephem = await runtime.sessions.create({
           ephemeral: true,
           pack: makePack("ephem-pack"),
-          executors: { exec },
-          tools: [dyn],
+          tools: [sessionTool("ephem-pack", exec), dyn],
         });
         return {
           ephem,
@@ -224,13 +221,13 @@ describe("Session 生命周期表：闲置即放", () => {
       const watchedDyn = held.watchedDyn;
       // 存活期间：roster 可见，且 live ephemeral 仍可接收投递。
       expect(runtime.sessions.rosterOf(ephemRef)).toBeDefined();
-      const sent = runtime.delivery.send({
+      const sent = await runtime.delivery.post({
         from: sender.ref,
         to: ephemRef,
         kind: "inject",
         body: "while alive",
         idempotencyKey: "ephem-alive-1",
-      }, 1_000);
+      });
       expect(sent.to).toEqual(ephemRef);
 
       // 丢弃句柄并 GC：onEphemeralReleased 清掉 sessionPacks / sessionDynamicTools，闭包被回收，且不再接受新投递。
@@ -239,15 +236,15 @@ describe("Session 生命周期表：闲置即放", () => {
       expect(watchedExec.deref()).toBeUndefined();
       expect(watchedDyn.deref()).toBeUndefined();
       expect(runtime.sessions.rosterOf(ephemRef)).toBeUndefined();
-      expect(() =>
-        runtime.delivery.send({
+      await expect(
+        runtime.delivery.post({
           from: sender.ref,
           to: ephemRef,
           kind: "inject",
           body: "after gc",
           idempotencyKey: "ephem-gc-1",
-        }, 2_000),
-      ).toThrow();
+        }),
+      ).rejects.toThrow();
     } finally {
       await runtime.shutdown();
     }

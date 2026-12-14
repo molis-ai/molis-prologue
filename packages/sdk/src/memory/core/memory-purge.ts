@@ -1,7 +1,7 @@
 import { createPrologueError, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
-import { snapshotMemoryContent } from "./content.js";
+import { readMemoryInput } from "./content.js";
 import { memoryAccessTarget, type MemoryAccess } from "./access.js";
-import { assertMemoryPurge, checkMemoryCancellation, type MemoryRecord, type MemoryPurgeOptions } from "./memory-record.js";
+import { assertMemoryMutation, checkMemoryCancellation, type MemoryRecord, type MemoryPurgeOptions } from "./memory-record.js";
 import type { MemoryRecords } from "./memory-storage.js";
 import { prepareSessionPurge } from "./purge-selection.js";
 
@@ -12,13 +12,13 @@ export async function purgeMemory(records: MemoryRecords, access: MemoryAccess,
       { readonly status: "completed"; readonly version: number } | { readonly status: "already-absent" }
     > {
       access.assertManagement();
-      ref = validateExactRef(snapshotMemoryContent(ref, access.contentLimits), "memory");
+      ref = validateExactRef(readMemoryInput(ref, access.contentLimits), "memory");
       if (ref.revision !== 1) throw createPrologueError("MEMORY_NOT_ACCEPTED", "A memory purge needs its canonical reference.");
-      options = snapshotMemoryContent(options, access.contentLimits, { signal: true });
-      assertMemoryPurge(options);
+      options = readMemoryInput(options, access.contentLimits, { signal: true });
+      assertMemoryMutation(options);
       options = { ...options };
       return records.enqueueWrite(async () => {
-        assertMemoryPurge(options);
+        assertMemoryMutation(options);
         const selected = await prepareSessionPurge(access, records.input.store, ref, options);
         if (selected.absent) return { status: "already-absent" } as const;
         const current = options.identity === undefined ? await records.reread(ref)
@@ -27,7 +27,7 @@ export async function purgeMemory(records: MemoryRecords, access: MemoryAccess,
         if (current === undefined) {
           // A caller-named identity must hold the original; only an unnamed, already-gone entry is idempotent.
           if (options.identity !== undefined) {
-            const cleared = await records.input.store?.identity?.(records.scopeOf(options.identity.scope, options.identity.owner), ref.id, records.ROW_VERSION);
+            const cleared = await records.input.store?.identity?.(records.scopeOf(options.identity.scope, options.identity.owner), ref.id);
             if (cleared?.tombstoned !== true) throw createPrologueError("STORAGE_NOT_FOUND", "No original exists at that identity.");
           }
           return { status: "already-absent" } as const;
@@ -38,7 +38,7 @@ export async function purgeMemory(records: MemoryRecords, access: MemoryAccess,
         const guard = () => selected.access.checkCurrent([{ action: "delete", target: memoryAccessTarget(entry, committed.deletedIdentity) }]);
         if (records.input.store !== undefined) {
           if (committed.at === undefined) throw createPrologueError("STORAGE_CONFLICT", "That memory lost its persisted version before purge commit.");
-          await records.input.store.purge(records.scopeOf(entry.scope, entry.owner), ref.id, records.ROW_VERSION,
+          await records.input.store.purge(records.scopeOf(entry.scope, entry.owner), ref.id,
             { retainIdentity: true, expectedAt: committed.at, ...(options.signal === undefined ? {} : { signal: options.signal }),
               beforeCommit: guard });
         }

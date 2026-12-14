@@ -5,15 +5,14 @@
  */
 
 import type { AgentControl, AgentOpeningMessage, AgentStartInput, FrozenStart, TodoList } from "../../agent/core/index.js";
-import type { FrozenCharacter } from "../../character/core/index.js";
+import type { Character, FrozenCharacter } from "../../character/core/index.js";
 import type {
   ContextCompactor,
   ContextPack,
   TokenCounter,
-  ConversationHistoryMessage,
   IgnoreRules,
 } from "../../context/core/index.js";
-import type { EffectChain, PolicySnapshot } from "../../effect-policy/core/index.js";
+import type { EffectChain, PolicyRule, PolicySnapshot } from "../../effect-policy/core/index.js";
 import type { ExactRef } from "../../kernel/core/index.js";
 import type {
   ModelEvent,
@@ -25,7 +24,7 @@ import type {
   ResourceBinding,
   StartRunInput,
 } from "../../model/core/index.js";
-import type { EvidenceLedger } from "../../observability/core/index.js";
+import type { CheckEvidence, EvidenceLedger } from "../../observability/core/index.js";
 import type { QueuedInput, Run, Session, SessionOpeningReader, SessionOpeningOmission } from "../../session/core/index.js";
 import type { SkillRegistry } from "../../skill/core/index.js";
 import type {
@@ -71,9 +70,11 @@ export interface AgentLaunch {
   // ── 准入
   readonly rootRef: ExactRef<"authorized-root"> | undefined;
   readonly session: Session;
+  readonly profile: Character | undefined;
   readonly start: StartRunInput;
   readonly agent: AgentStartInput;
   readonly runTool: ToolRunner | undefined;
+  readonly beforeCompaction: AgentLaunch["startInput"]["beforeCompaction"];
   readonly runCompactor: ContextCompactor | undefined;
   readonly input_context: AgentContextOptions | undefined;
   readonly history: "session" | undefined;
@@ -85,6 +86,7 @@ export interface AgentLaunch {
   readonly collaboration: AgentCollaboration | undefined;
   readonly grants: AgentRunGrants | undefined;
   readonly installed: SessionPackBinding | undefined;
+  readonly sessionTools: readonly DynamicTool[];
   readonly dynamicTools: readonly DynamicTool[];
   /** 这一跑看到的系统工具闭集：没有根时工作区文件 / 命令那几样标不可用（`applyRootReadiness`），其余同 Runtime。 */
   readonly runSystemTools: readonly SystemToolAvailability[];
@@ -95,15 +97,15 @@ export interface AgentLaunch {
   readonly compactAboveTokens: number;
   readonly windowTokens: number;
   readonly continueWhenCompactionFails: boolean;
-  readonly visibleHere: (name: string) => boolean;
   /** 这一跑够得着的全部工具名（系统 + 插件 / 包 / MCP + 动态），技能目录与授权核对共用这一份。 */
   readonly available: readonly string[];
+  readonly packRules: readonly PolicyRule[];
   readonly skillSnapshot: SkillRegistry;
   readonly frozenWorkspaces: FrozenSubagentWorkspaces | undefined;
   readonly resolved: FrozenStart;
 
   // ── 幂等提交
-  readonly historyMessages: readonly ConversationHistoryMessage[] | undefined;
+  readonly checkpoint: import("../../session/core/index.js").SessionCheckpoint | undefined;
   readonly omittedOpenings: readonly SessionOpeningOmission[];
   /** 从会话排队里带进这一跑的那几条（开场即在上下文里）。 */
   readonly carried: readonly QueuedInput[];
@@ -126,11 +128,11 @@ export interface AgentLaunch {
   readonly mutator: WorkspaceMutator | undefined;
   readonly visibleCatalog: () => readonly ToolRegistration[];
   readonly ceilingTools: string[];
-  readonly splitSpecs: () => {
+  readonly splitSpecs: (actor?: FrozenCharacter) => {
     readonly all: ToolSpecs;
     readonly split: DeferredSplit;
   };
-  readonly toolSpecs: () => ToolSpecs;
+  readonly toolSpecs: (references?: () => ReadonlySet<string>) => ToolSpecs;
   /** 这一轮只列了名字的延后工具：请求不带它们的形状，模型照名字调用照收。 */
   readonly listedToolNames: () => readonly string[];
 
@@ -146,6 +148,7 @@ export interface AgentLaunch {
   };
   readonly runMemory: RunMemoryBinding | undefined;
   readonly memoryUsed: readonly MemoryChoice[];
+  readonly assertMounted: (() => void) | undefined;
   readonly memoryContext: RunMemoryContext;
   readonly tokenCounter: TokenCounter;
   readonly splitPack: (one: ContextPack) => {
@@ -158,13 +161,11 @@ export interface AgentLaunch {
 
   // ── 协作者
   readonly control: AgentControl;
+  readonly takeTurnChecks: () => readonly CheckEvidence[];
   readonly evidence: EvidenceLedger;
-  readonly judgeAgainstObjective: () => Promise<{
-    readonly mayFinish: boolean;
-    readonly missing: readonly string[];
-    readonly giveUp: boolean;
-  }>;
   readonly todo: TodoList;
+  readonly canReadObservation: (id: string, nowMs: number, use?: "history" | "projection") => boolean;
+  readonly readObservation: (page: import("../../resource/core/index.js").ObservationPage, nowMs: number) => { readonly text: string };
   readonly invoker: ToolInvoker;
   readonly remindedSkills: Set<string>;
   readonly remindedSubagents: Set<string>;
@@ -205,25 +206,29 @@ export interface AgentLaunch {
  *  · `character`：这一次由哪个角色干活，同 Run 接管换的就是它；
  *  · `currentPrompt`：循环每一轮现取的那份配方（接管后重打一包放到这里，内置循环另按 Static `system` 算缓存前缀）；
  *  · `requestRunCancel` / `flushRunProgress` / `emitToRun`：Run 一开跑才有的出口；
- *  · `remindedChecks`：已经报过的检查数，只报新的；
  *  · `foundTools`：`find-tools` 交出过形状的延后工具，之后的请求声明它们；
  *  · `collaboration`：开了尝试之后的绑定位置（见 `agent-run-collaboration.ts`），没绑的跑一直是 `undefined`。
  */
 export interface RunCells {
+  startInnerTool?: (now: import("../../kernel/core/index.js").ClockReading) => void;
+  toolUsage?: (toolCallId?: string) => import("../../model/core/index.js").UsageAttribution;
   readonly assertCurrent?: () => void;
+  handoffMaterials?: readonly AgentOpeningMessage[];
+  historyDrop?: readonly import("../../agent/core/index.js").HistoryFilterKind[];
+  appliedSteers: number;
   currentRunId: string | undefined;
   character: FrozenCharacter;
   currentPrompt: { messages: readonly ModelMessage[]; fingerprint: string };
   requestRunCancel: () => Promise<void>;
-  flushRunProgress: (() => Promise<void>) | undefined;
+  flushRunProgress: ((through?: "current") => Promise<void>) | undefined;
   emitToRun: ((event: ModelEvent) => void) | undefined;
-  remindedChecks: number;
   /**
    * `find-tools` 交出过形状的延后工具：这一跑之后的请求带上它们的 schema。开跑时从接着的那段历史里的
    * `tools-found` 接上，所以重启、回放之后还是同一份。
    */
   foundTools: Set<string>;
   /** 开了尝试之后才有：这一跑绑定的位置和那次尝试。板工具从这里取，不从模型参数读。 */
+  recordReceipt?: (receipt: import("../../orchestration/core/index.js").NodeAttemptReceipt) => Promise<void>;
   collaboration: CollaborationCell | undefined;
   /**
    * 点名要带、Session 开跑那一刻却没带走的排队输入（期间被撤回或被别的一跑带走）。Session 在驱动器开跑前交回；

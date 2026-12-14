@@ -1,21 +1,22 @@
 import { createEffectTreePause } from "./effect-tree-pause.js";
-import { subagentResultMaterial } from "../../orchestration/core/index.js";
+import { sessionLineage, waitSources, checkedAgainstParams, stepReports, prepareWaitStepCancellation } from "../../orchestration/core/index.js";
 /**
  * **编排那一侧：子任务、会话簿记、投递与等待。**
  *
  * 这几张表只记这台 Runtime 的进程内事实，互相之间有依赖，所以顺序固定。
  */
 
-import { admitEnvelopeScope, boardAllows, createSessionCreatorLinks, type BoardAccess, sameSessionTree, type SessionTreeEdgeSource, type StoredSessionLink } from "../../orchestration/core/index.js";
+import { admitEnvelopeScope, assertModelEnvelopeReach, createSessionCreatorLinks, sameSessionTree, type SessionTreeEdgeSource, type StoredSessionLink } from "../../orchestration/core/index.js";
 import type { RuntimeScope } from "./runtime-scope.js";
-import { isRuntimeReady, pushLedgerFailure } from "./runtime-support.js";
+import { pushLedgerFailure } from "./runtime-support.js";
 import { createSessionLifecycle, createSessionChildAccess, wasRunCancelled } from "../../session/core/index.js";
-import { createModelResponses, validateAgainst, type JsonSchema } from "../../model/core/index.js";
-import { createDeliveryBox, createNotifier, type StoredEnvelope } from "../../delivery/core/index.js";
+import { createModelResponses } from "../../model/core/index.js";
+import { assertReady } from "./runtime-support.js";
+import { createAppDelivery, createDeliveryBox, envelopeStorage, createNotifier, type StoredEnvelope } from "../../delivery/core/index.js";
 import {
   type StoredSubagent,
+  unknownWriteSessions,
   createSubagentRegistry,
-  type StoredGoal,
   type StoredBoardRow,
   type StoredTask,
   createBackgroundRegistry,
@@ -23,12 +24,9 @@ import {
   createWaitOwner,
   createWaitRetention,
   type StoredWait,
-  type WaitSources,
-  createGoalRegistry,
-  createHeartbeatRegistry,
   createLocalQueue,
+  queueStorage,
   createRunBoard,
-  type LocalQueue,
 } from "../../orchestration/core/index.js";
 
 /** Queued work kinds the Runtime keeps for itself: the App's queue refuses them. */
@@ -39,10 +37,9 @@ import { createRegistryStore } from "../../runtime/core/index.js";
 import { createChildStartBarrier } from "../../orchestration/core/index.js";
 import { createContinuationDriver } from "../../orchestration/core/index.js";
 import { createContinuationMaterial } from "../../delivery/core/index.js";
-import type { ConditionCheckers } from "../../orchestration/core/index.js";
 import { createParkedRuns } from "../../orchestration/core/index.js";
 import { releaseSessionPackBinding } from "../../scenario-pack/core/index.js";
-import type { Effect, EffectChain, Pending } from "../../effect-policy/core/index.js";
+import type { EffectChain } from "../../effect-policy/core/index.js";
 
 /**
  * 子任务登记：并发名额、谱系深度、落盘账、起始闸，以及登记表本身。
@@ -71,7 +68,7 @@ export function assembleSubagents(
   | "lineageUnknown"
   | "subagentStore"
   | "childStartBarrier"
-  | "subagentRegistry"
+  | "subagentRegistry" | "subagentPosts"
   | "sessionLinks"
   | "sessionTreeEdges"
   | "effectTreePause"
@@ -89,26 +86,13 @@ export function assembleSubagents(
    * registry holds its row, and its lineage (who it may read Session memory from) must already name its parent.
    */
   const subagentParents = new Map<string, string>();
-  const subagentRowsUnreadable = new Map<string, string | undefined>();
+  const subagentRowsUnreadable: RuntimeScope["subagentRowsUnreadable"] = new Map();
   const subagentStore = createRegistryStore<StoredSubagent>({ store, kind: "subagents" });
   /**
    * 已经派出去的那几个子运行。**一台 Runtime 一本**——同一个父
    * Session/Run 下同一个子键只出一个；展示键撞车的两个父亲不共用。
    */
   const childStartBarrier = createChildStartBarrier();
-  // Only an unknown write keeps a child in reconciliation: an unknown read changes nothing outside (floor #3). A stored effect
-  // of this session that could not be read and may be such a write counts as one until the App clears it.
-  //
-  // 说不清的和板上那一道（`unknownWritesCheck`）一样算有：整本效果账读不出、读不出的那一条说不出归属、会话树表整张读不出
-  // 时还开着任何一笔未知写——这几种每一个孩子都按有。会话树里单独坏了一行（`unplaced` 里点了名的会话）要按树根认，登记表
-  // 投影这里拿不到完整的树（取树会回头刷新投影），没有跟上，见未做清单。
-  const sessionNeedsReconcile = (sessionId: string): boolean => {
-    const unreadable = (effects.unreadableRecords?.() ?? []).filter((one) => one.unknownOutcome);
-    const writes = effects.openEffects().filter((one) => one.proposal.kind !== "read");
-    if (effects.effectRecoveryIssue !== undefined || unreadable.some((one) => one.session === undefined)) return true;
-    if (sessionTreeEdges.unplaced?.() === "any" && (writes.length > 0 || unreadable.length > 0)) return true;
-    return writes.some((one) => one.proposal.origin?.session === sessionId) || unreadable.some((one) => one.session === sessionId);
-  };
   const subagentRegistry = createSubagentRegistry({
     newId: () => {
       cells.nextId += 1;
@@ -124,9 +108,9 @@ export function assembleSubagents(
         const disarm = armBoundedTimeout(ms, resolve, { keepAlive: true });
         signal?.addEventListener("abort", () => { disarm(); resolve(); }, { once: true });
       }),
-    maxSteerChars: scope.runtimeConfig.orchestration.subagent.maxSteerChars,
+    depthOf: session => subagentLineage.get(session),
     store: subagentStore,
-    sessionNeedsReconcile,
+    unknownWriteSessions: () => unknownWriteSessions(effects, sessionTreeEdges),
     // 模型新建的那一种边（下面那张表）：和板上、停写同一份会话树。
     treeEdges: () => sessionLinks.edges(),
     onPersistFailure: (error) => {
@@ -146,7 +130,7 @@ export function assembleSubagents(
    * 模型新建的会话挂在建它的会话底下，和子任务登记落在同一个 Host 存储里（重启读回）。会话树的边 = 派出 + 模型新建。
    */
   const sessionLinks = createSessionCreatorLinks({ store: createRegistryStore<StoredSessionLink>({ store, kind: "session-links" }) });
-  const sessionTreeEdges: SessionTreeEdgeSource = Object.assign(() => [...subagentRegistry.list(), ...sessionLinks.edges()], {
+  const sessionTreeEdges: SessionTreeEdgeSource = Object.assign(() => [...subagentRegistry.links(), ...sessionLinks.edges()], {
     // 读回时坏了那一行、不知道挂在谁底下的会话：只给停写与未知写判定收紧用（`session-tree.ts`）。
     // 子任务登记表有读不出的那一行时，那个孩子挂在谁底下不知道：每一条会话都按说不清算。
     unplaced: () => (subagentRowsUnreadable.size > 0 ? "any" : sessionLinks.unplaced()),
@@ -162,8 +146,8 @@ export function assembleSubagents(
   scope.dispatchHold.current = (effect) => {
     const session = effect.proposal.origin?.session;
     const subject = effect.proposal.subject;
-    return session === undefined ? undefined
-      : effectTreePause.pausedNotice(session, { name: subject.what === "tool" ? subject.name : subject.what, kind: effect.proposal.kind });
+    return effectTreePause.pausedNotice(session,
+      { name: subject.what === "tool" ? subject.name : subject.what, kind: effect.proposal.kind }, effect.proposal.origin?.run);
   };
   const originalReconcile = effects.reconcile.bind(effects);
   const originalDispatch = effects.dispatch.bind(effects);
@@ -224,6 +208,7 @@ export function assembleSubagents(
     lineageUnknown,
     subagentStore,
     childStartBarrier,
+    subagentPosts: new Map(),
     subagentRegistry,
     sessionLinks,
     sessionTreeEdges,
@@ -232,7 +217,7 @@ export function assembleSubagents(
 }
 
 /**
- * 会话簿记（知道的、跑着的、恢复中的、正在起的）、Goal、任务板、心跳、本机队列。
+ * 会话簿记（知道的、跑着的、恢复中的、正在起的）、任务板、本机队列。
  *
  * 这几张表只记**这台 Runtime 的进程内事实**；落盘的那部分在 `restoreDurableState` 里读回来。
  */
@@ -240,11 +225,10 @@ export function assembleSessionState(
   scope: Pick<
     RuntimeScope,
     | "cells"
-    | "effects"
     | "input"
     | "random"
     | "receipt"
-    | "store" | "sessionPacks" | "activePackBindings" | "providedExecutorNames" | "runtime" | "sessionDynamicTools" | "subagentLineage" | "subagentParents" | "runPermissions"
+    | "store" | "sessionPacks" | "activePackBindings" | "runtime" | "sessionDynamicTools" | "subagentLineage" | "subagentParents" | "runPermissions"
     | "runtimeConfig"
   >,
 ): Pick<
@@ -257,14 +241,12 @@ export function assembleSessionState(
   | "runSeals"
   | "startingSessions"
   | "domainId"
-  | "goals"
   | "boards"
   | "boardWatching"
-  | "heartbeats"
   | "queue"
   | "modelResponses"
 > {
-  const { input, receipt, cells, store, random, effects } = scope;
+  const { input, receipt, cells, store, random } = scope;
 
   /**
    * 这台 Runtime 上建过或打开过的 Session。
@@ -280,7 +262,6 @@ export function assembleSessionState(
         releaseSessionPackBinding({
           released: releasedPack,
           remaining: scope.activePackBindings(),
-          providedExecutorNames: scope.providedExecutorNames,
           characters: scope.runtime.characters,
         });
       }
@@ -304,17 +285,7 @@ export function assembleSessionState(
   const startingSessions = new Map<string, number>();
   const domainId = () => nextDomainId(cells, random);
   /**
-   * Goal 落盘。
-   *
-   * **跨进程还在**是这一册的完成门：一张只活在内存里的 Goal 表，重启
-   * 之后人昨天定下的目标就没了。装配根在这里把真的那份存储接上去，
-   * `orchestration` 那一侧只认一个窄口（不然两个模块会成环）。
-   */
-  const goals = createGoalRegistry(
-    createRegistryStore<StoredGoal>({ store, kind: "goals" }),
-  );
-  /**
-   * 任务图落盘。**跨进程还在**是这一册的完成门，理由同 Goal。上界是 `config.orchestration.board`：App 直接调板也按它。
+   * 任务图落盘。**跨进程还在**是这一册的完成门。上界是 `config.orchestration.board`：App 直接调板也按它。
    * 裁已结束的步骤时留下还在等的等待盯着的那几步（等待登记在板之后才建，所以经 `boardWatching` 晚一点接上）。
    */
   const boardWatching: RuntimeScope["boardWatching"] = { of: () => new Set() };
@@ -325,32 +296,17 @@ export function assembleSessionState(
     (board) => boardWatching.of(board),
   );
   /**
-   * 进程还在时按节奏续上原会话。
-   *
-   * **三个口都窄**：活没活着只有装配根答得出；「还有几笔结果未知」问
-   * 的是同一条副作用链（不是另开一本账）；定时器由环境给——时钟是
-   * Host 的，这一册两样都不自己造。
-   */
-  const heartbeats = createHeartbeatRegistry({
-    newId: () => {
-      cells.nextId += 1;
-      return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
-    },
-    alive: () => isRuntimeReady(cells),
-    unsettled: () => effects.openEffects().length,
-    // **不拖住进程退出。** 一条五分钟的心跳不该让 CI 多等五分钟。超过 24.85 天的延时分段挂接，不会立刻触发。
-    arm: armBoundedTimeout,
-  });
-  /**
    * 本机后台队列。**跨重启还在**，所以它落盘，而且用**墙钟**——
    * 单调钟一重启就从头开始，「今晚三点」会变成「开机三小时后」。
    */
   const localQueue = createLocalQueue({
+    deferWake: true,
     newId: () => {
       cells.nextId += 1;
       return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
     },
     now: async () => (await input.host.readClock()).wallTimeMs,
+    retry: scope.runtimeConfig.orchestration.queueRetry,
     // **照实说**：这台 Host 在窗口关掉之后还在不在，只有它自己知道。
     detached: () => receipt.manifest.detached,
     runner: async (task, signal) => {
@@ -360,22 +316,12 @@ export function assembleSessionState(
           "This Runtime has no queued-work runner; nothing was run.",
         );
       }
-      await input.onQueuedWork(task, signal);
+      return input.onQueuedWork(task, signal);
     },
     arm: armBoundedTimeout,
     // **跨重启还在**是这一册的完成门，所以它落盘，理由同任务图。
-    store: createRegistryStore<StoredTask>({ store, kind: "queued-tasks" }),
+    store: queueStorage(createRegistryStore<StoredTask>({ store, kind: "queued-tasks" })),
   });
-  // The App's queue takes the App's kinds; the prefix "prologue:" is the Runtime's own (the wait checks run in their own lane).
-  const appQueue: LocalQueue = {
-    ...localQueue,
-    enqueue: (task, options) => {
-      if (task.work.kind.startsWith(RUNTIME_QUEUE_PREFIX)) {
-        return Promise.reject(createPrologueError("QUEUE_KIND_RESERVED", `Queued work kinds starting with "${RUNTIME_QUEUE_PREFIX}" are the Runtime's own.`));
-      }
-      return localQueue.enqueue(task, options);
-    },
-  };
   /**
    * 浏览器与桌面控制。**不落盘**：一台开着的浏览器跨不过重启，把它的
    * 引用写下来，下一个进程读回来的会是一个指向不存在窗口的目标。
@@ -392,11 +338,9 @@ export function assembleSessionState(
     runSeals,
     startingSessions,
     domainId,
-    goals,
     boards,
     boardWatching,
-    heartbeats,
-    queue: appQueue,
+    queue: localQueue,
     modelResponses,
   };
 }
@@ -418,6 +362,7 @@ export function assembleDeliveryAndWaits(
     | "input"
     | "knownSessions"
     | "liveRuns"
+    | "patterns"
     | "recordAudit"
     | "runtimeConfig"
     | "startingSessions"
@@ -437,6 +382,7 @@ export function assembleDeliveryAndWaits(
   RuntimeScope,
   | "checkLane"
   | "notifier"
+  | "deliveryControl"
   | "delivery"
   | "clockMs"
   | "background"
@@ -445,7 +391,6 @@ export function assembleDeliveryAndWaits(
   | "cancelRunWaits"
   | "queueWaitBoardSettle"
   | "lineageOf"
-  | "toldTasks"
   | "continuations"
   | "detachSubscriptions"
 > {
@@ -489,7 +434,7 @@ export function assembleDeliveryAndWaits(
   const delivery = createDeliveryBox({
     newId: domainId,
     // Envelopes outlive the process, like the task boards: a request and the wait on it survive a restart.
-    store: createRegistryStore<StoredEnvelope>({ store, kind: "envelopes" }),
+    store: envelopeStorage(createRegistryStore<StoredEnvelope>({ store, kind: "envelopes" })),
     // 这台 Runtime 上建过或打开过的 Session 才收得到信（模型寄信 / 注入时，盘上在的会话先由 `surfaces.ts` 认下，OM-C16）。
     // **一个从没见过的引用不该收信**——那要么是打错了，要么是别的应用的。
     canReceive: (session) => knownSessions.has(session.id) || (scope.sessionLifecycle.ephemeral(session.id) !== undefined && scope.sessionLifecycle.ephemeral(session.id) !== "purged"),
@@ -506,10 +451,11 @@ export function assembleDeliveryAndWaits(
   const background = createBackgroundRegistry({
     host: {
       wait: (id) => input.host.waitBackgroundCommand(id),
-      read: (id, cursor) => input.host.readBackgroundOutput({ commandId: id, ...(cursor === undefined ? {} : { cursor }) }),
+      read: (id, cursor, stderrCursor) => input.host.readBackgroundOutput({ commandId: id, ...(stderrCursor === undefined ? {} : { stderrCursor }), ...(cursor === undefined ? {} : { cursor }) }),
       cancel: (id) => input.host.cancelCommand(id),
     },
     now: clockMs,
+    patterns: scope.patterns,
     limits: runtimeConfig.background,
     store: createRegistryStore<StoredBackgroundTask>({ store, kind: "background-tasks" }),
   });
@@ -518,6 +464,7 @@ export function assembleDeliveryAndWaits(
    * App's queued work so a slow checker never holds that up. An entry holds the wait, the looks' generation and when it is due.
    */
   const checkLane = createLocalQueue({
+    deferWake: true,
     newId: () => {
       cells.nextId += 1;
       return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
@@ -529,14 +476,30 @@ export function assembleDeliveryAndWaits(
       if (typeof wait === "string" && typeof generation === "number") await waits.runCheck({ wait, generation, dueAtMs: task.dueAtMs });
     },
     arm: armBoundedTimeout,
-    store: createRegistryStore<StoredTask>({ store, kind: "wait-checks" }),
+    store: queueStorage(createRegistryStore<StoredTask>({ store, kind: "wait-checks" })),
   });
   /** Steps waiting for a group of things — commands, answers, other steps, questions — with their runs over. */
   const waitStore = createRegistryStore<StoredWait>({ store, kind: "waits" });
   const sessionAccess = createSessionChildAccess(store, scope.sessionLifecycle, () => {
     if ((cells.state !== "starting" && cells.state !== "ready") || cells.stopping === true || cells.shutdownPromise !== undefined) throw createPrologueError("RUNTIME_NOT_READY", "Runtime is closed.");
   });
+  const deliveryControl = createAppDelivery({
+    box: delivery,
+    now: clockMs,
+    active: () => assertReady(cells),
+    authorize: ref => sessionAccess.authorize(ref, { active: true }),
+    session: async ref => scope.sessionLifecycle.ephemeralHandle(ref.id) ?? scope.runtime.sessions.open(ref),
+    reach(from, to, kind, original) {
+      if (input.sessionsReach || original) {
+        assertModelEnvelopeReach(boards, input.boardAccess, from, to,
+          (a, b) => !input.sessionsReach || a === b || sameSessionTree(a, b, scope.sessionTreeEdges()),
+          original, kind, input.sessionsReach);
+      }
+    },
+  });
   const waitOwner = createWaitOwner({
+    onCommandExitObserved: background.acknowledgeExit,
+    ownsRun: (session, run) => scope.liveRuns.get(run)?.session === session,
     // 登记时先按检查器自己给的 schema 核参数，再轮到它自己的规则。
     ...(input.conditionCheckers === undefined ? {} : { checkers: checkedAgainstParams(input.conditionCheckers) }),
     checkLane: {
@@ -556,50 +519,23 @@ export function assembleDeliveryAndWaits(
         ...(reason === undefined ? {} : { reason }), ...(atMs === undefined ? {} : { atMs }) }),
       // Going on early with onEarlyContinue "cancel": the step ends cancelled, and a subagent still working on it is stopped.
       // The wait's own note says why; the step only records that it ended cancelled.
-      cancelStep: async ({ board, node }) => {
-        const ref = mintRef("task-board", board);
-        const step = boards.get(ref).nodes.find((one) => one.id === node);
-        if (step === undefined || ["succeeded", "failed", "cancelled"].includes(step.state)) return;
-        const holder = step.assignee?.kind === "session" ? step.assignee.id : undefined;
-        await boards.transition({ ref, nodeId: node, to: "cancelled" });
-        const child = holder === undefined ? undefined : subagentRegistry.list().find((one) => one.session.id === holder && one.state === "running");
-        if (child !== undefined) await subagentRegistry.cancel(child.ref).catch(() => undefined);
-      },
+      prepareStepCancellation: at => prepareWaitStepCancellation(boards, subagentRegistry, at),
     },
     sources: waitSources(background, delivery, boards, effects, subagentRegistry, scope.subagentParents, input.boardAccess),
   }, { access: sessionAccess, retention: createWaitRetention(waitStore), wasRunCancelled: (session, run) => wasRunCancelled(store, session, run) });
   const waits = waitOwner.registry;
   // A finished step a waiting wait watches stays on its board until that wait has seen how it ended (`keepFinished` boards).
-  scope.boardWatching.of = (board) => new Set(waits.list({ states: ["waiting"] })
-    .flatMap((wait) => wait.on.flatMap((condition) => condition.kind === "node" && condition.board === board ? [condition.node] : [])));
-  /*
-   * 事件一来就复查等待。**没有在等的就不查**；一阵事件里已经排着一次没开始的，就不再多排一次——排着的那一次开始
-   * 时读的是最新的事实（OM-C16）。按条件精准唤醒要等待那一册自己建索引，这里只省掉空转。
-   */
-  let recheckQueued = false;
-  const recheckWaits = (): void => {
-    if (recheckQueued || waits.list({ states: ["waiting"] }).length === 0) return;
-    recheckQueued = true;
-    void clockMs().then((at) => { recheckQueued = false; return waits.check(at); }, (error: unknown) => { recheckQueued = false; throw error; })
-      .catch(() => undefined);
-  };
+  scope.boardWatching.of = waitOwner.watchedNodes;
+  const recheckWaits = waitOwner.recheck;
   const unsubs: Array<() => void> = [
     background.subscribe((event) => { if (event.type === "ended") recheckWaits(); }),
-    delivery.subscribe(() => { recheckWaits(); }),
+    delivery.mailbox.subscribe(() => { recheckWaits(); }),
     boards.subscribe(() => { recheckWaits(); }),
     effects.pendings.subscribe(() => { recheckWaits(); }),
   ];
   const lineageOf = (id: string) => sessionLineage(subagentRegistry, scope.subagentParents, id);
-  const toldTasks = new Set<string>();
-  unsubs.push(waits.subscribe((event) => {
-    if (event.type !== "settled") return;
-    event.wait.on.forEach((condition, index) => {
-      const seen = event.wait.observations[index]?.status;
-      if (condition.kind === "command" && (seen === "satisfied" || seen === "failed")) toldTasks.add(condition.task);
-    });
-  }));
-  /** Once a step's wait is over, who goes on with it and how (docs/slices/taskboard-collaboration.md, 接续). */
   const continuations = createContinuationDriver({
+    coalesceMs: runtimeConfig.orchestration.continuationCoalesceMs,
     // A continuation starts or feeds a turn: an archived session takes none, so the App is not asked for one.
     authorizeSession: (session) => sessionAccess.authorize(session, { active: true }),
     boards,
@@ -608,23 +544,7 @@ export function assembleDeliveryAndWaits(
     // the session's own write entry (once per key).
     material: createContinuationMaterial({ delivery, sessions: { open: ref => scope.runtime.sessions.open(ref) }, access: sessionAccess, clockMs }),
     // The subagents whose runs worked on a step, once they ended: their reports as the writeback words them, under its key.
-    reportsOf: async (board, node) => {
-      let nodes: ReturnType<typeof boards.get>["nodes"];
-      try {
-        nodes = boards.get(mintRef("task-board", board)).nodes;
-      } catch (error) {
-        if (isPrologueError(error) && error.code === "TASKBOARD_NOT_FOUND") return [];
-        throw error;
-      }
-      const step = nodes.find((one) => one.id === node);
-      const runs = new Set((step?.attempts ?? []).flatMap((one) => (one.run === undefined ? [] : [one.run.id])));
-      const out: ReturnType<typeof subagentResultMaterial>[] = [];
-      for (const child of subagentRegistry.list().filter((one) => runs.has(one.run.id))) {
-        const report = await (subagentRegistry.settledOf(child.ref) ?? Promise.resolve(subagentRegistry.reportOf(child.ref)));
-        if (report !== undefined) out.push(subagentResultMaterial(child, report));
-      }
-      return out;
-    },
+    reportsOf: (board, node) => stepReports(boards, subagentRegistry, board, node),
     ...(input.collaborationHost === undefined ? {} : { host: input.collaborationHost }),
     // A session runs one round at a time: a start is asked for only once it has none going or starting.
     sessionBusy: (session) => scope.startingSessions.has(session) || [...scope.liveRuns.values()].some((run) => run.session === session),
@@ -636,6 +556,7 @@ export function assembleDeliveryAndWaits(
       });
     },
   });
+  unsubs.push(() => continuations.close());
   unsubs.push(boards.subscribe((event) => {
     if (event.type === "wait" && event.state === "eligible") {
       void continuations.push(event.board, event.nodeId).catch((error: unknown) => {
@@ -652,137 +573,12 @@ export function assembleDeliveryAndWaits(
     await scope.runPermissions?.forgetSession(ref.id);
   };
   return {
-    checkLane, notifier, delivery, clockMs, background,
-    waits, cancelRunWaits: waitOwner.cancelRunWaits, queueWaitBoardSettle: waitOwner.queueBoardSettle, purgeOrchestrationRecords, lineageOf, toldTasks, continuations, detachSubscriptions,
+    checkLane, notifier, delivery, deliveryControl, clockMs, background,
+    waits, cancelRunWaits: waitOwner.cancelRunWaits, queueWaitBoardSettle: waitOwner.queueBoardSettle, purgeOrchestrationRecords, lineageOf, continuations, detachSubscriptions,
   };
-}
-
-/** Where the wait registry looks at what it waits on: each owner's own read, nothing copied. */
-function waitSources(background: RuntimeScope["background"], delivery: RuntimeScope["delivery"], boards: RuntimeScope["boards"],
-  effects: RuntimeScope["effects"], subagentRegistry: RuntimeScope["subagentRegistry"], parents: ReadonlyMap<string, string>,
-  access: BoardAccess | undefined): WaitSources {
-  return {
-    // A step on another board: the App's board rule says whether this session may read it.
-    readsBoard: (session, board) => boardAllows(access, { session: mintRef("session", session) }, board, "read"),
-    // A run's wait reaches its own session, the ones it descends from, and every subagent below it.
-    related: (session) => {
-      const children = subagentRegistry.list();
-      const below = new Set([session]);
-      for (let grew = true; grew; ) {
-        grew = false;
-        for (const child of children) {
-          if (below.has(child.parentSession.id) && !below.has(child.session.id)) { below.add(child.session.id); grew = true; }
-        }
-      }
-      return new Set([...sessionLineage(subagentRegistry, parents, session), ...below]);
-    },
-    command: (id) => background.get(id),
-    commandOutput: (id, cursor, match, errCursor) => background.peek(id, cursor, match, errCursor),
-    envelope: (id) => {
-      try {
-        const one = delivery.get(mintRef("envelope", id));
-        return { state: one.state, from: one.from.id, to: one.to.id };
-      } catch {
-        return undefined;
-      }
-    },
-    replyTo: (id) => {
-      let asked;
-      try { asked = delivery.get(mintRef("envelope", id)); } catch { return undefined; }
-      const reply = delivery.list({ to: asked.from }).find((one) => one.inReplyTo?.id === id);
-      return reply === undefined ? undefined : { id: reply.ref.id };
-    },
-    holds: (board, node, wait) => {
-      try {
-        return boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node)?.wait?.ref.id === wait;
-      } catch {
-        return false;
-      }
-    },
-    // A step holder's question: an open one of its session, never an approval (that is the decision of its own effect).
-    question: (board, node) => {
-      let step;
-      try { step = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node); } catch { return undefined; }
-      if (step?.assignee?.kind !== "session") return undefined;
-      const asked = effects.pendings.openOf(step.assignee.id).filter((one) => one.kind !== "effect-approval").sort((a, b) => b.preparedAtMs - a.preparedAtMs)[0];
-      return asked === undefined ? undefined : { id: asked.ref.id, revision: 1, askedAtMs: asked.preparedAtMs };
-    },
-    // A question's state, read from the ledger that owns it. An approval is followed through its effect: "later" settles the
-    // approval it answered and links the effect to a new one, so the effect's current approval is the one that says how it
-    // stands ("later" is not an answer); settled with the effect denied (deny, or adjust) is an answer that gave nothing.
-    pending: (id) => {
-      let question;
-      try { question = effects.pendings.get(mintRef("pending", id)); } catch { return undefined; }
-      if (question === undefined) return undefined;
-      const session = question.origin?.session === undefined ? {} : { session: question.origin.session };
-      if (question.kind !== "effect-approval" || question.effectRef === undefined) return { kind: question.kind, state: question.state, ...session };
-      let effect;
-      try { effect = effects.get(question.effectRef); } catch { return undefined; }
-      const state = approvalWaitState(effect);
-      return state === undefined ? undefined : { kind: question.kind, ...state, ...session };
-    },
-    node: (board, node) => {
-      try {
-        const found = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node);
-        return found === undefined ? undefined : { state: found.state, ...(found.endedAtMs === undefined ? {} : { endedAtMs: found.endedAtMs }),
-          ...(found.assignee?.kind === "session" ? { holder: found.assignee.id } : {}) };
-      } catch {
-        return undefined;
-      }
-    },
-  };
-}
-
-/**
- * How an approval stands for a wait on it, read from its effect: the effect's current approval (a "later" replaced the one it
- * answered, so that one is not the answer), and `denied` when it settled with the effect denied (deny, or adjust). An effect,
- * or a current approval, that cannot be read is neither answered nor unanswered: `undefined` (unknown, said so), never the
- * original approval.
- */
-export function approvalWaitState(effect: Pick<Effect, "state" | "pending"> | undefined): { readonly state: Pending["state"]; readonly denied?: true } | undefined {
-  const current = effect?.pending;
-  if (effect === undefined || current === undefined) return undefined;
-  return { state: current.state, ...(current.state === "settled" && effect.state === "denied" ? { denied: true as const } : {}) };
 }
 
 function nextDomainId(cells: Pick<RuntimeScope["cells"], "nextId">, random: RuntimeScope["random"]): string {
   cells.nextId += 1;
   return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
-}
-
-function sessionLineage(subagentRegistry: RuntimeScope["subagentRegistry"], parents: ReadonlyMap<string, string>, sessionId: string): Set<string> {
-    const seen = new Set([sessionId]);
-    for (let id: string | undefined = sessionId; id !== undefined; ) {
-      const at: string = id;
-      id = subagentRegistry.list().find((one) => one.session.id === at)?.parentSession.id ?? parents.get(at);
-      if (id === undefined || seen.has(id)) break;
-      seen.add(id);
-    }
-    return seen;
-}
-
-/**
- * 登记等待时先按检查器自己给的 schema 核参数（宽容：认不得的关键字不管），对上了才轮到它自己的规则。
- *
- * 逐项转给 App 的那一份，不展开它：App 的检查器可能是一个类的实例，展开会丢掉原型上的方法。
- */
-function checkedAgainstParams(checkers: ConditionCheckers): ConditionCheckers {
-  return {
-    describe: (id, version) => {
-      const descriptor = checkers.describe(id, version);
-      const schema = descriptor?.params;
-      if (descriptor === undefined || schema === undefined) return descriptor;
-      return {
-        readOnly: descriptor.readOnly,
-        params: schema,
-        checkParams: (params) => {
-          const bad = validateAgainst(params, schema as JsonSchema);
-          if (bad.length > 0) return bad.slice(0, 3).map((one) => `${one.path}: ${one.why}`).join("; ");
-          return descriptor.checkParams(params);
-        },
-      };
-    },
-    ...(checkers.list === undefined ? {} : { list: () => checkers.list?.() ?? [] }),
-    check: (request, signal) => checkers.check(request, signal),
-  };
 }

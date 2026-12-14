@@ -1,3 +1,5 @@
+import { CommandNetwork } from "./node-command-network.js";
+import { CommandIsolation } from "./node-isolation.js";
 import { createOutboundTransport, type NodeNetworkOptions } from "./node-outbound.js";
 import { lookup as dnsLookup } from "node:dns/promises";
 import {
@@ -22,6 +24,7 @@ import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative, resolve, isAbsolute, sep } from "node:path";
 import { NodeCheckpoints } from "./node-checkpoints.js";
+import { NodeCredentialPairs } from "./node-credential-pairs.js";
 import { NodeCredentials } from "./node-credentials.js";
 import { NodeDispatchFence } from "./node-dispatch.js";
 import { NodeMutation } from "./node-mutation.js";
@@ -42,9 +45,10 @@ export function readNodeClock(): ClockReading {
 }
 
 export interface CommandDispatchContext {
+  readonly escalate?: boolean;
   readonly kind: "run" | "background" | "interactive";
   readonly commandId?: string;
-  readonly rootRef: ExactRef<"authorized-root">;
+  readonly rootRef: ExactRef<"authorized-root"> | null;
   readonly executable: string;
   readonly argv: readonly string[];
   readonly cwd: string;
@@ -60,9 +64,17 @@ export type CommandDispatchGuard = (
 ) => void | (() => void) | Promise<void | (() => void)>;
 
 export interface NodeHostOptions extends NetworkDispatchOptions {
+  /** Supply only after the user has accepted running without OS isolation on an unsupported Host.
+   * Ignored on supported Hosts. This never satisfies require: ["sandbox"]. */
+  readonly sandboxUnavailable?: "user-approved";
+  /** Opt into separately approved commands outside the workspace on a supported Host. */
+  readonly allowCommandEscalation?: boolean;
+  /** Absolute path of the trusted prologue-command-job.exe installed with the Windows app.
+   * Omit when installed alongside the Node Host module. Does not grant permission to run. */
+  readonly windowsJobPath?: string;
   /** Trusted App revocation check before spawning a foreground, background, or interactive process. */
   readonly beforeCommandDispatch?: CommandDispatchGuard;
-  /** Authenticated-body reuse across storage list pages. Either zero disables reuse.
+  /** Ciphertext envelope cache. Every read authenticates again. Either zero disables caching.
    * Defaults: 1024 entries / 16 MiB of complete serialized envelope bytes. */
   readonly observationCache?: { readonly maxEntries: number; readonly maxBytes: number };
   /**
@@ -110,10 +122,15 @@ export interface NodeHostOptions extends NetworkDispatchOptions {
   readonly leaseWaitPollMs?: number;
   /**
    * 后台命令、交互进程每一路输出（stdout、stderr 各一份）最多留多少字节，只留最新的（`HP-27`）。
-   * 缺省 4 MiB，夹紧到 4 KiB..64 MiB。读得慢于这个量时旧字节滑出去，读的人从 `droppedBytes` 知道丢了多少；
-   * 子进程从不因为没人读而卡住。前台命令（`runCommand`）的回执另有留头留尾的上限，不归它管。
+   * 缺省 4 MiB，最少容纳四字节 UTF-8 字符。读得慢于这个量时旧字节滑出去，读的人从 `droppedBytes` 知道丢了多少；
+   * 子进程从不因为没人读而卡住。前台命令另配。
    */
+  /** 已结束后台命令的保留量。默认合计八窗、256 条，最少保留最新一条。 */
+  readonly finishedBackgroundBytes?: number;
+  readonly finishedBackgroundCount?: number;
   readonly processOutputWindowBytes?: number;
+  /** 前台每流保留的 UTF-8 文本字节。默认全文，零不留正文，超出时尽量保留头尾。 */
+  readonly foregroundOutputBytes?: number;
 }
 
 export interface NodeHost extends PrologueHost {
@@ -124,6 +141,14 @@ export interface NodeHost extends PrologueHost {
   closeStorage(): Promise<void>;
   /** `envCredentials` by label: a credential reference, or `"missing"` when the variable was not set. Never a value. */
   readonly envCredentials: ReadonlyMap<string, ExactRef<"credential"> | "missing">;
+}
+
+// Private association for the package's Node composition root. Never exported by the SDK.
+const credentialStores = new WeakMap<NodeHost, NodeCredentialPairs>();
+export function nodeCredentialPairs(host: NodeHost): NodeCredentialPairs {
+  const pairs = credentialStores.get(host);
+  if (!pairs) throw createPrologueError("MCP_AUTH_FAILED", "Use the Node Host that owns this connection.");
+  return pairs;
 }
 
 /** The Node Host owns the same identity derivation for execution and offline inspection. */
@@ -181,74 +206,9 @@ function adoptEnvCredentials(credentials: NodeCredentials, options: NodeHostOpti
   }
   const variables = new Set(Object.values(options.envCredentials ?? {}).map((name) => name.toUpperCase()));
   /** A command never inherits a credential variable, even when the request names it. */
-  const strip = (request: CommandRequest): CommandRequest => variables.size === 0 ? request
+  const strip = <T extends Pick<CommandRequest, "envAllowlist">>(request: T): T => variables.size === 0 ? request
     : { ...request, envAllowlist: request.envAllowlist.filter((name) => !variables.has(name.toUpperCase())) };
   return { refs, strip };
-}
-
-/** Gate foreground, background, and interactive spawns behind posture + optional App sync fence. */
-function createCommandDispatcher(
-  processes: NodeProcesses,
-  assertCommandAllowed: () => void,
-  guard: CommandDispatchGuard | undefined,
-  strip: (request: CommandRequest) => CommandRequest,
-) {
-  const preparing = new Map<string, { cancelled: boolean }>();
-  const invokeSync = (fence: () => void): void => {
-    const result: unknown = fence();
-    if (result !== undefined) {
-      void Promise.resolve(result).catch(() => undefined);
-      throw createPrologueError("EFFECT_NOT_AUTHORIZED", "A command dispatch fence must complete synchronously.");
-    }
-  };
-  const dispatch = async <T>(
-    kind: CommandDispatchContext["kind"],
-    request: CommandRequest,
-    spawn: () => Promise<T>,
-  ): Promise<T> => {
-    assertCommandAllowed();
-    if (guard === undefined) return spawn();
-    const id = request.commandId;
-    const pending = id === undefined ? undefined : { cancelled: false };
-    if (id !== undefined) {
-      if (preparing.has(id)) {
-        throw createPrologueError("COMMAND_DENIED", "That command is already being prepared for dispatch.");
-      }
-      preparing.set(id, pending!);
-    }
-    try {
-      const fence = await guard(Object.freeze({
-        kind,
-        ...(id === undefined ? {} : { commandId: id }),
-        rootRef: request.rootRef,
-        executable: request.executable,
-        argv: Object.freeze([...request.argv]),
-        cwd: request.cwd,
-      }));
-      assertCommandAllowed();
-      if (pending?.cancelled === true) {
-        throw createPrologueError("CANCELLED", "The command was cancelled before dispatch.");
-      }
-      if (typeof fence === "function") invokeSync(fence);
-      if (id !== undefined && preparing.get(id) === pending) preparing.delete(id);
-      return spawn();
-    } finally {
-      if (id !== undefined && preparing.get(id) === pending) preparing.delete(id);
-    }
-  };
-  return {
-    run: (request: CommandRequest) => dispatch("run", request, () => processes.runCommand(strip(request))),
-    background: (request: CommandRequest) => dispatch("background", request, () => processes.startBackground(strip(request))),
-    interactive: (request: CommandRequest) => dispatch("interactive", request, () => processes.openInteractive(strip(request))),
-    async cancel(commandId: string): Promise<boolean> {
-      const pending = preparing.get(commandId);
-      if (pending !== undefined) {
-        pending.cancelled = true;
-        return true;
-      }
-      return processes.cancelCommand(commandId);
-    },
-  };
 }
 
 export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
@@ -289,10 +249,11 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
     options.resolveHost ??
     (async (hostname: string): Promise<readonly string[]> =>
       (await dnsLookup(hostname, { all: true })).map((one) => one.address));
-  const credentials = new NodeCredentials();
+  const { storageRoot, storage, closeStorage } = createHostStorage(options);
+  const pairs = new NodeCredentialPairs(storageRoot);
+  const credentials = new NodeCredentials(pairs);
   const env = adoptEnvCredentials(credentials, options);
   const assertAllowedRoot = allowedRootsOf(options.allowedRoots);
-  const { storageRoot, storage, closeStorage } = createHostStorage(options);
   // Host 自己的存储（会话、检查点、租约、日志）只有 Host 一个写主人：工作区经任何一份根都碰不到它。
   const workspace = new NodeWorkspace([storageRoot]);
   const intake = new NodeIntake(workspace, storageRoot);
@@ -313,20 +274,30 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
     workspace.resolveForWrite(rootId, relativePath, options);
   // 检查点索引和别的落盘放一起。**重启之后还在**。
   const checkpoints = new NodeCheckpoints(resolveForWrite, join(storageRoot, "checkpoints"));
+  const commandHosts = options.network?.commandHosts;
+  const isolation = new CommandIsolation(
+    storageRoot, options.sandboxUnavailable, options.allowCommandEscalation === true, options.windowsJobPath,
+    commandHosts ? new CommandNetwork(commandHosts, privateHosts, resolveHost, outbound) : undefined,
+  );
   const processes = new NodeProcesses(
     resolveForWrite,
     (rootId, relativePath) => workspace.resolveScript(rootId, relativePath),
+    isolation,
     clampProcessOutputWindow(options.processOutputWindowBytes),
+    options.foregroundOutputBytes,
+    () => assertPostureAllows("command"),
+    options.beforeCommandDispatch,
+    options.finishedBackgroundBytes, options.finishedBackgroundCount,
   );
-  const commands = createCommandDispatcher(processes, () => assertPostureAllows("command"), options.beforeCommandDispatch, env.strip);
   const mutation = new NodeMutation(resolveForWrite, checkpoints);
   const dispatch = new NodeDispatchFence(dispatchStorageOf(storage), readNodeClock);
 
-  return {
+  const host: NodeHost = {
     storage: guardPublicNodeStorage(storage),
-    closeStorage,
+    async closeStorage() { pairs.close(); await closeStorage(); },
     envCredentials: env.refs,
     async handshake(input: { app: AppIdentity }): Promise<HostHandshakeReceipt> {
+      pairs.bind(input.app.appId);
       const hostInstanceId = `host-node-${process.pid}`;
       return {
         ...nodeHostIdentity(input.app.appId),
@@ -335,16 +306,17 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
           schemaVersion: 1,
           protocol: { major: HOST_PROTOCOL_MAJOR, minor: HOST_PROTOCOL_MINOR },
           hostInstanceId,
+          ...(isolation.commandEscalation && { commandEscalation: true }),
           platform: process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux",
           // 诚实声明：这台 Host 只有进程内的东西。密钥在内存里而不是钥匙串，
           // `secrets: present` 只表示「能收引用、能注入」，**不表示钥匙串级隔离**；
-          // 同进程代码读得到这块内存。存储和 OS 隔离确实没有，报 absent。
+          // 同进程代码读得到这块内存。OS 隔离按实际探测结果报告。
           capabilities: {
             secrets: "present",
             network: "present",
             clock: "present",
             storage: "present",
-            sandbox: "absent",
+            sandbox: isolation.capability,
             "workspace.read": "present",
             "workspace.write": "present",
             "workspace.command": "present",
@@ -371,6 +343,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
     writeCredential: (input) => credentials.write(input),
     replaceCredential: (input) => credentials.replace(input),
     deleteCredential: (input) => credentials.destroy(input),
+    listCredentials: () => credentials.list(),
     inspectCredential: (input) => credentials.inspect(input),
     prepareModelNetwork: (input) => network.prepare(input),
     executeModelNetwork: (input) => network.execute(input),
@@ -387,18 +360,15 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
     async listDir(input) {
       return workspace.list(input.rootRef, input.path);
     },
-    async searchFiles(input) {
-      return workspace.search(input.rootRef, input.query, input.path);
-    },
     async readFile(input) {
-      return workspace.read(input.rootRef, input.path, input.maxBytes);
+      return workspace.read(input);
     },
     async readBytes(input) {
       return workspace.readBytes(input.rootRef, input.path, input.offset, input.length);
     },
-    startBackgroundCommand: (request) => commands.background(request),
+    startBackgroundCommand: (request) => processes.startBackground(env.strip(request)),
     async readBackgroundOutput(input) {
-      return processes.readBackground(input.commandId, input.cursor);
+      return processes.readBackground(input.commandId, input.cursor, undefined, input.stderrCursor);
     },
     async waitBackgroundCommand(commandId) {
       return processes.waitBackground(commandId);
@@ -419,7 +389,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
       return leases.list();
     },
     async openLog(input) {
-      return openNodeLog({ directory: join(storageRoot, "logs"), name: input.name });
+      return openNodeLog({ ...input, directory: join(storageRoot, "logs") });
     },
     async watchWorkspace(input) {
       // 忽略规则在**域那一侧**过：Host 不认识规则，它只报「盘上什么
@@ -430,19 +400,19 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
         hostDirs: [storageRoot],
       });
     },
-    openInteractive: (request) => commands.interactive(request),
+    openInteractive: (request) => processes.openInteractive(env.strip(request)),
     async writeInteractive(input) {
       // 往 stdin 写**也是一次副作用**，不能因为进程已经开着就免检。
       assertPostureAllows("command");
       return processes.writeInteractive(input.sessionId, input.text);
     },
     async readInteractive(input) {
-      return processes.readBackground(input.sessionId, input.cursor, input.waitMs);
+      return processes.readBackground(input.sessionId, input.cursor, input.waitMs, input.stderrCursor);
     },
     async closeInteractive(sessionId) {
       return processes.closeInteractive(sessionId);
     },
-    cancelCommand: (commandId) => commands.cancel(commandId),
+    cancelCommand: (commandId) => processes.cancelCommand(commandId),
     async listCheckpoints(input) {
       return checkpoints.listCheckpoints(input.rootRef.id, input.sessionId);
     },
@@ -468,10 +438,12 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
       assertPostureAllows("write");
       return mutation.rewindToCheckpoint(input);
     },
-    runCommand: (request) => commands.run(request),
+    runCommand: (request, report) => processes.runCommand(env.strip(request), report),
     // 字节走 Host 的句柄到句柄搬运，域代码拿不到整份。
     intake,
   };
+  credentialStores.set(host, pairs);
+  return host;
 }
 
 /**

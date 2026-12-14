@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -88,7 +88,7 @@ function say(text: string): { readonly frames: readonly string[] } {
   };
 }
 
-async function agentRun(picture: Uint8Array | undefined, args: Record<string, unknown>) {
+async function agentRun(picture: Uint8Array | undefined, args: Record<string, unknown>, maxImageBytes?: number) {
   const turns: { readonly frames: readonly string[] }[] = [];
   const probe: MemoryHostPrepareProbe = {};
   const host = createMemoryHost({ network: { model: true }, script: { turns } }, probe);
@@ -97,6 +97,7 @@ async function agentRun(picture: Uint8Array | undefined, args: Record<string, un
     host,
     network: { model: true },
     preset: "local-agent",
+    ...(maxImageBytes === undefined ? {} : { config: { tool: { maxImageBytes } } }),
     posture: { sandbox: "workspace-write" },
     surfaces: { screenshots: "allow-raw" },
     rules: [{ source: "user", effect: "allow", match: { what: "tool" } }, ...ALLOW],
@@ -374,9 +375,9 @@ describe("树不够时的一张窗口图", () => {
 
   it.each([
     ["认不出的类型（GIF）", GIF, "not a PNG, JPEG or WebP image"],
-    ["超过单图上限", Uint8Array.from([...PNG, ...new Uint8Array(4_000_000)]), "over the 4000000-byte limit for one picture"],
+    ["超过单图上限", Buffer.concat([PNG, Buffer.alloc(4_000_000)]), "over the 4000000-byte limit for one picture"],
   ] as const)("%s：这一轮不停，只发字，模型和事件账都看得见图没发、为什么", async (_label, bytes, why) => {
-    const run = await agentRun(bytes, { do: "pointer", node: "ax-7" });
+    const run = await agentRun(bytes, { do: "pointer", node: "ax-7" }, 4_000_000);
     expect(run.events.at(-1)?.type).toBe("completed");
     const result = run.events.find((event) => event.type === "tool-result") as Extract<ModelEvent, { type: "tool-result" }>;
     expect(result.outcome).toBe("returned");
@@ -388,6 +389,42 @@ describe("树不够时的一张窗口图", () => {
     expect(second).not.toContain("PROLOGUE-ATTACHMENT-");
     expect(second).not.toContain('"type":"image"');
     await run.runtime.shutdown();
+  });
+
+  it.each(["local_write", "read"] as const)("reports real picture store I/O failure after %s without losing the operation", async effectKind => {
+    const root = mkdtempSync(join(tmpdir(), "prologue-picture-io-"));
+    const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: root }), preset: "local-agent",
+      posture: { sandbox: "workspace-write" }, rules: [{ source: "user", effect: "allow", match: { what: "tool", name: "picture" } }] });
+    try {
+      writeFileSync(join(root, "intake"), "unavailable");
+      const operation = join(root, "operation.txt");
+      runtime.tools.register({ name: "picture", description: "Return one frame", effectKind,
+        parameters: { type: "object", properties: {} }, timeoutMs: 5_000 });
+      const invoker = runtime.createToolInvoker();
+      const now = await runtime.readClock();
+      const before = runtime.resources.publishedBytes;
+      const issue = () => invoker.invoke({ request: { name: "picture", args: {}, idempotencyKey: "frame-one" },
+        now, recheck: () => true, run: async () => {
+          if (effectKind === "local_write") appendFileSync(operation, "done");
+          return { text: "frame receipt", image: PNG };
+        } });
+      if (effectKind === "local_write") {
+        const result = await issue();
+        expect(result.storageError).toBe("RESOURCE_INTAKE_DENIED");
+        expect(result.text).toContain("frame receipt");
+        expect(result.text).toContain("image not attached");
+        expect(result.text).not.toContain(root);
+        expect(result.imageRef).toBeUndefined();
+        expect(await issue()).toEqual(result);
+        expect(readFileSync(operation, "utf8")).toBe("done");
+      } else {
+        await expect(issue()).rejects.toMatchObject({ code: "RESOURCE_INTAKE_DENIED" });
+      }
+      expect(runtime.resources.publishedBytes).toBe(before);
+    } finally {
+      await runtime.shutdown();
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it.each(["close", "cancel-read", "cancel-write"] as const)("%s while Node holds a screenshot destroys it without publishing", async (stop) => {

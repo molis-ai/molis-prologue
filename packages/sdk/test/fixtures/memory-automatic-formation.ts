@@ -11,6 +11,7 @@ export function memoryFixture(
   appId: string,
   scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[],
   actions: readonly MemoryPolicyAction[],
+  consumer = "test-agent",
 ) {
   const context = { consumer: "test-person", currentScene: "coding", purpose: "management" } as const;
   const authorizations: MemoryAuthorizationRequest[] = [];
@@ -21,16 +22,14 @@ export function memoryFixture(
       return { allowed: request.appId === appId && request.context.currentScene === "coding"
         && (request.context.purpose === "management"
           ? request.context.consumer === "test-person"
-          : request.context.consumer === "test-agent" && request.action === "read")
+          : request.context.consumer === consumer && request.action === "read")
         && request.scopes.every((target) => scopes.some((scope) => scope.scope === target.scope && scope.owner === target.owner))
         && actions.includes(request.action) };
     },
   };
   const policy: MemoryPolicyConfig = {
-    version: 1,
     preset: "manual",
     taxonomy: {
-      version: 1,
       scenes: { values: [{ id: "coding", label: "Coding" }], default: ["coding"] },
       kinds: { values: [{ id: "convention", label: "Convention" }], default: "convention" },
       lifecycles: {

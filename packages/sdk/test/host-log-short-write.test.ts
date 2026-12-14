@@ -46,7 +46,7 @@ afterEach(() => {
 describe("日志批量落盘遇到只写进一半", () => {
   it("这一批的追加全部失败、不发回执；写进去的半截截掉，后面的追加不受连累", async () => {
     dir = mkdtempSync(join(tmpdir(), "log-short-"));
-    const log = openNodeLog({ directory: dir, name: "events" });
+    const log = await openNodeLog({ directory: dir, name: "events" });
     await log.append(new TextEncoder().encode("first"));
     shortWrite.on = true;
     const results = await Promise.allSettled([
@@ -54,7 +54,7 @@ describe("日志批量落盘遇到只写进一半", () => {
       log.append(new TextEncoder().encode("third-record")),
     ]);
     expect(results.map((one) => one.status)).toEqual(["rejected", "rejected"]);
-    expect(results[0]).toMatchObject({ reason: { code: "STORAGE_UNAVAILABLE" } });
+    expect(results[0]).toMatchObject({ reason: { code: "STORAGE_QUOTA_EXCEEDED" } });
     shortWrite.on = false;
     const slice = await log.read({ at: 0, maxBytes: 1024 });
     expect(new TextDecoder().decode(slice.bytes)).toBe("first\n");

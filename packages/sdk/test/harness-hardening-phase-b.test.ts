@@ -1,5 +1,6 @@
+import { effectOwner, openForInspection, resourceOwner } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
-import { createGoalRegistry, createHeartbeatRegistry, createRuntime, createToolCatalog, freezeRules, intoWaves, pathSegments, readExport, resolvePosture, type AuditEntry, type ClockReading, type ModelEvent, type PrologueError, type ToolCallRequest, type ToolRegistration, type UiSurface } from "../src/index.js";
+import { createToolCatalog, freezeRules, pathSegments, readExport, resolvePosture, type AuditEntry, type ClockReading, type ModelEvent, type PrologueError, type ToolRegistration, type UiSurface } from "../src/index.js";
 import { createUiControl } from "../src/experimental.js";
 import { alwaysDenies, evaluate } from "../src/effect-policy/core/index.js";
 import { buildAnthropicCompatibleBody } from "../src/model/plugin/anthropic-compatible.js";
@@ -52,7 +53,7 @@ describe("Phase B Harness Hardening Regression Suite", () => {
         return host.prepareModelNetwork(req);
       },
     };
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: wrappedHost,
       preset: "typed-function",
@@ -63,7 +64,7 @@ describe("Phase B Harness Hardening Regression Suite", () => {
         label: "k",
         secret: { plaintext: new TextEncoder().encode("sk-test-key") },
       });
-      const contract = runtime.functions.register({ id: "double-check", version: 1, label: "Double check" });
+      const contract = runtime.functions.register({ id: "double-check", label: "Double check" });
       runtime.functions.attach(contract.ref, {
         validateInput: (input) =>
           typeof (input as { x?: unknown })?.x === "number" ? { ok: true } : { ok: false, why: "x must be a number" },
@@ -108,7 +109,7 @@ describe("Phase B Harness Hardening Regression Suite", () => {
         ],
       },
     });
-    const runtime = await createRuntime({ app: APP, host, network: { model: true } });
+    const runtime = await openForInspection({ app: APP, host, network: { model: true } });
     try {
       const cred = await runtime.credentials.write({
         label: "k",
@@ -249,7 +250,7 @@ describe("Phase B Harness Hardening Regression Suite", () => {
   });
 
   it("B2: session export structurally redacts secrets & paths without JSON syntax crash on quotes", async () => {
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost() });
     try {
       const session = await runtime.sessions.create();
       await session.appendEntry({
@@ -271,8 +272,8 @@ describe("Phase B Harness Hardening Regression Suite", () => {
     }
   });
 
-  it("B2: tool intoWaves isolates '*' & cross-tool path locks, validates schema types (leaving enums to handlers), and cancels safe-read", async () => {
-    const reg = (name: string, lockOn: readonly string[]): ToolRegistration => ({
+  it("B2: validates schema types, leaves enums to handlers and cancels safe reads", async () => {
+    const reg = (name: string): ToolRegistration => ({
       name,
       description: name,
       parameters: {
@@ -285,29 +286,15 @@ describe("Phase B Harness Hardening Regression Suite", () => {
       },
       effectKind: "read",
       timeoutMs: 5_000,
-      lockOn,
     });
-    const map = new Map<string, ToolRegistration>([
-      ["write", reg("write", ["path"])],
-      ["edit", reg("edit", ["path"])],
-      ["runner", reg("runner", ["*"])],
-    ]);
-    const reqs: ToolCallRequest[] = [
-      { name: "write", args: { path: "src/a.ts" } },
-      { name: "edit", args: { path: "src/a.ts" } },
-      { name: "runner", args: {} },
-    ];
-    const waves = intoWaves(reqs, (name) => map.get(name));
-    expect(waves.map((w) => w.map((r) => r.name))).toEqual([["write"], ["edit"], ["runner"]]);
-
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost() });
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost() });
     try {
       const catalog = createToolCatalog();
-      catalog.register(reg("typed-read", []));
+      catalog.register(reg("typed-read"));
       const invoker = createToolInvoker({
         catalog: catalog.freeze(),
-        effects: runtime.effects,
-        resources: runtime.resources,
+        effects: effectOwner(runtime),
+        resources: resourceOwner(runtime),
         allowed: [],
         observation: { maxLines: 50, maxBytes: 4096 },
         newNonce: () => "n1",
@@ -371,7 +358,7 @@ describe("Phase B Harness Hardening Regression Suite", () => {
   });
 
   it("B2: ui-control navigate validates URL scheme/credentials, evaluates destination origin, and strips query from summary", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       posture: { sandbox: "workspace-write" },
@@ -391,7 +378,7 @@ describe("Phase B Harness Hardening Regression Suite", () => {
         close: async () => undefined,
       };
       const ui = createUiControl({
-        chain: runtime.effects,
+        chain: effectOwner(runtime),
         store: runtime.resources,
         newId: (() => { let n = 0; return () => `ui-${++n}`; })(),
       });
@@ -447,54 +434,6 @@ describe("Phase B Harness Hardening Regression Suite", () => {
     }
   });
 
-  it("B2: HeartbeatRegistry.stop re-arms remaining heartbeats and backs off when unsettled effects exist", async () => {
-    const armed: number[] = [];
-    let unsettled = 0;
-    let id = 0;
-    const registry = createHeartbeatRegistry({
-      newId: () => `hb-${++id}`,
-      alive: () => true,
-      unsettled: () => unsettled,
-      arm: (delayMs) => {
-        armed.push(delayMs);
-        return () => undefined;
-      },
-    });
-    const sessionRef = { kind: "session" as const, id: "s1", revision: 1 };
-    const first = registry.register({ sessionRef, everyMs: 100, beat: async () => undefined }, { wallTimeMs: 0, monotonicMs: 0 });
-    registry.register({ sessionRef, everyMs: 500, beat: async () => undefined }, { wallTimeMs: 0, monotonicMs: 0 });
-    armed.length = 0;
-    registry.stop(first.ref);
-    expect(armed).toEqual([500]);
-
-    unsettled = 1;
-    armed.length = 0;
-    const held = await registry.tick(500);
-    expect(held.held).toBe("unsettled-effects");
-    expect(armed[0]).toBeGreaterThanOrEqual(500);
-  });
-
-  it("B2: GoalRegistry.accept rejects draft and void goals", async () => {
-    const goals = createGoalRegistry();
-    const goal = await goals.propose({
-      id: "g1",
-      version: 1,
-      statement: "ship fix",
-      constraints: [],
-      acceptance: [{ id: "a1", statement: "tests pass" }],
-    });
-    await expectErrorCode(
-      () => goals.accept(goal.ref, { goalRef: goal.ref, passed: true, unmet: [] }),
-      "GOAL_NOT_EXECUTABLE",
-    );
-    await goals.confirm(goal.ref);
-    await goals.void(goal.ref);
-    await expectErrorCode(
-      () => goals.accept(goal.ref, { goalRef: goal.ref, passed: true, unmet: [] }),
-      "GOAL_NOT_EXECUTABLE",
-    );
-  });
-
   it("B2: TaskBoard counts a duplicate dependency once in add (113-7 OM-O05) and prune preserves parent of active node", async () => {
     let id = 0;
     const boards = createRunBoard(() => `b-${++id}`);
@@ -520,7 +459,7 @@ describe("Phase B Harness Hardening Regression Suite", () => {
 
   it("B2: runtime.shutdown is idempotent, flushes audit exporter, and gates post-shutdown entrypoints", async () => {
     const exported: AuditEntry[] = [];
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       preset: "local-agent",

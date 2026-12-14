@@ -1,5 +1,6 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
-import { createRuntime, freezePolicy, freezeRules, loadPolicySnapshot, resolvePosture, type PolicyRule, type PolicySnapshot, type PolicySnapshotStore, type PolicySubject, type PolicyTarget, type PrologueError } from "../src/index.js";
+import { freezePolicy, freezeRules, loadPolicySnapshot, resolvePosture, type PolicyRule, type PolicySnapshot, type PolicySnapshotStore, type PolicySubject, type PolicyTarget, type PrologueError } from "../src/index.js";
 import { dryRun } from "../src/experimental.js";
 import { evaluate } from "../src/effect-policy/api/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
@@ -190,7 +191,7 @@ describe("空前缀 fail-closed", () => {
 
   it("createRuntime 冻规则时同样拒掉空前缀", async () => {
     const error = await asyncFailure(() =>
-      createRuntime({
+      openForInspection({
         app: APP,
         host: createMemoryHost(),
         rules: emptyPrefix,
@@ -220,7 +221,7 @@ describe("非字符串前缀 fail-closed", () => {
   it("createRuntime 冻规则时同样拒掉 null 和数字前缀", async () => {
     for (const namePrefix of [null, 1]) {
       const error = await asyncFailure(() =>
-        createRuntime({
+        openForInspection({
           app: APP,
           host: createMemoryHost(),
           rules: jsPrefix(namePrefix),
@@ -235,7 +236,7 @@ describe("非字符串前缀 fail-closed", () => {
 describe("createRuntime 副作用链", () => {
   it("MCP 批准前不执行；invoke-skill 精确允许可派出；无关工具停在待批且次数为零", async () => {
     const host = createMemoryHost();
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host,
       rules: COMBINED,
@@ -245,7 +246,7 @@ describe("createRuntime 副作用链", () => {
     const commandsBefore = host.commandCount();
 
     let mcpRan = 0;
-    const mcpEffect = await runtime.effects.prepare(
+    const mcpEffect = await effectOwner(runtime).prepare(
       {
         kind: "external_send",
         subject: mcpTool,
@@ -257,7 +258,7 @@ describe("createRuntime 副作用链", () => {
     expect(mcpEffect.state).toBe("awaiting-approval");
     expect(mcpEffect.decision.outcome).toBe("ask");
     const mcpDenied = await asyncFailure(() =>
-      runtime.effects.dispatch(mcpEffect.ref, {
+      effectOwner(runtime).dispatch(mcpEffect.ref, {
         recheck: () => true,
         run: async () => {
           mcpRan += 1;
@@ -268,7 +269,7 @@ describe("createRuntime 副作用链", () => {
     expect(mcpRan).toBe(0);
 
     let skillRan = 0;
-    const skillEffect = await runtime.effects.prepare(
+    const skillEffect = await effectOwner(runtime).prepare(
       {
         kind: "external_send",
         subject: invokeSkill,
@@ -279,7 +280,7 @@ describe("createRuntime 副作用链", () => {
     );
     expect(skillEffect.state).toBe("authorized");
     expect(skillEffect.decision.outcome).toBe("allow");
-    const skillReceipt = await runtime.effects.dispatch(skillEffect.ref, {
+    const skillReceipt = await effectOwner(runtime).dispatch(skillEffect.ref, {
       recheck: () => true,
       run: async () => {
         skillRan += 1;
@@ -290,7 +291,7 @@ describe("createRuntime 副作用链", () => {
     expect(skillRan).toBe(1);
 
     let writeRan = 0;
-    const writeEffect = await runtime.effects.prepare(
+    const writeEffect = await effectOwner(runtime).prepare(
       {
         kind: "external_send",
         subject: unrelated,
@@ -302,7 +303,7 @@ describe("createRuntime 副作用链", () => {
     expect(writeEffect.state).toBe("awaiting-approval");
     expect(writeEffect.decision.reason).toBe("external-default");
     await asyncFailure(() =>
-      runtime.effects.dispatch(writeEffect.ref, {
+      effectOwner(runtime).dispatch(writeEffect.ref, {
         recheck: () => true,
         run: async () => {
           writeRan += 1;

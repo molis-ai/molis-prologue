@@ -1,5 +1,6 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import {
+  assertScope, sameIdentity, type UiExpectedTarget,
   createSurfaceRefusal,
   DESKTOP_NO_APP_SCOPE,
   type ObservationKind,
@@ -176,6 +177,14 @@ export function createMemorySurface(script: MemorySurfaceScript = {}): MemorySur
     }
   };
 
+  const identity = () => script.identity ?? `${scope}${kind === "browser" ? "/?view=" : "#"}${String(moves)}`;
+  function check(expected: UiExpectedTarget): void {
+    expected.assertCurrent();
+    if (!sameIdentity(kind, expected.identity, identity()) || expected.scope !== assertScope(kind, scope)) {
+      throw createSurfaceRefusal("outside-target");
+    }
+  }
+
   return {
     kind,
     async identity(): Promise<string> {
@@ -190,7 +199,7 @@ export function createMemorySurface(script: MemorySurfaceScript = {}): MemorySur
        * 浏览器上换页记在查询串里（`?view=N`）：这一册比身份时只放过追踪参数、片段照原文比，查询串里的
        * 换页和真浏览器翻页是同一种差别。
        */
-      return script.identity ?? `${scope}${kind === "browser" ? "/?view=" : "#"}${String(moves)}`;
+      return identity();
     },
     async scope(): Promise<string> {
       return scope;
@@ -206,7 +215,8 @@ export function createMemorySurface(script: MemorySurfaceScript = {}): MemorySur
       const why = script.irreversible?.(action);
       return why === undefined ? { irreversible: false } : { irreversible: true, why };
     },
-    async observe(what: ObservationKind): Promise<Uint8Array> {
+    async observe(what: ObservationKind, expected: UiExpectedTarget): Promise<Uint8Array> {
+      check(expected);
       if (!open) {
         throw createPrologueError("UI_TARGET_UNAVAILABLE", "This memory surface is closed.");
       }
@@ -220,7 +230,8 @@ export function createMemorySurface(script: MemorySurfaceScript = {}): MemorySur
       }
       return script.bytes?.[what] ?? new TextEncoder().encode(PLACEHOLDER[what]);
     },
-    async perform(action: UiAction): Promise<void> {
+    async perform(action: UiAction, expected: UiExpectedTarget): Promise<void> {
+      check(expected);
       if (!open) {
         /*
          * **关掉之后动作次数为零**，在驱动这一侧也成立。

@@ -1,6 +1,7 @@
 import { createPrologueError } from "../../kernel/core/index.js";
-import { addCounts, type UsageReceipt } from "../../model/core/index.js";
-import type { SourceCitation, SourceRegistry } from "./source.js";
+import { UsageSum, settledUsage, type UsageReceipt } from "../../model/core/index.js";
+import type { SourceCitation } from "../../kernel/core/index.js";
+import type { SourceRegistry } from "./source.js";
 
 /**
  * 用**一个小模型按这次的提示**从一份已摄入的资料里抽出答案。
@@ -41,7 +42,7 @@ export interface ExtractLimits {
 }
 
 export const DEFAULT_EXTRACT_LIMITS: ExtractLimits = {
-  maxChars: 2_000,
+  maxChars: Infinity,
   maxSourceChars: 100_000,
 };
 
@@ -101,27 +102,6 @@ function windowsOf(texts: readonly string[], maxSourceChars: number): readonly s
  * 两次调用的用量相加。token 那几项用 `model/` 那一份 `addCounts`（有一边不知道，和就不知道）；
  * 这里只多管费用（同币种、都有数才加）和 `promptIncludesCache`（两边都是才是）。
  */
-function addUsage(a: UsageReceipt, b: UsageReceipt): UsageReceipt {
-  const sameCurrency =
-    a.cost.amount !== undefined && b.cost.amount !== undefined && a.cost.currency === b.cost.currency &&
-    a.cost.source !== "unknown" && b.cost.source !== "unknown";
-  const promptIncludesCache = a.promptIncludesCache === true && b.promptIncludesCache === true;
-  return {
-    input: addCounts(a.input, b.input),
-    output: addCounts(a.output, b.output),
-    cacheRead: addCounts(a.cacheRead, b.cacheRead),
-    cacheWrite: addCounts(a.cacheWrite, b.cacheWrite),
-    cost: sameCurrency
-      ? {
-          source: a.cost.source === "reported" && b.cost.source === "reported" ? "reported" : "estimated",
-          amount: (a.cost.amount ?? 0) + (b.cost.amount ?? 0),
-          currency: a.cost.currency,
-        }
-      : { source: "unknown", amount: undefined, currency: undefined },
-    ...(promptIncludesCache ? { promptIncludesCache } : {}),
-  };
-}
-
 /**
  * 抽一次。
  *
@@ -134,7 +114,7 @@ export async function extractFromSource(input: {
   /** 这次问什么。 */
   readonly prompt: string;
   readonly extract: Extractor;
-  /** 把这一次的花销记进这次 Run。**不记就是免费的**，而它不是。 */
+  /** 通知这一窗的实际花销。忽略回调的返回值，异步记账完成后才允许抽下一窗。 */
   readonly noteUsage: (receipt: UsageReceipt) => void;
   readonly limits?: ExtractLimits;
   /** 每一段喂模型之前问一次。**一次调用发出去就不切断。** */
@@ -146,16 +126,36 @@ export async function extractFromSource(input: {
    */
   readonly beforeWindow?: () => void;
 }): Promise<Extraction> {
-  const limits = input.limits ?? DEFAULT_EXTRACT_LIMITS;
+  const { noteUsage } = input;
+  return extractWindows({
+    ...input,
+    settle: async raw => {
+      const receipt = settledUsage(raw);
+      await noteUsage(receipt);
+      return receipt;
+    },
+  });
+}
+
+export async function extractWindows(input: Omit<Parameters<typeof extractFromSource>[0], "noteUsage"> & {
+  readonly settle: (receipt: UsageReceipt) => Promise<UsageReceipt>;
+}): Promise<Extraction> {
+  const { registry, prompt, extract, cancelled, beforeWindow, settle, citation: requested } = input;
+  const citation: SourceCitation = Object.freeze({
+    sourceRef: Object.freeze({ ...requested.sourceRef }),
+    revision: requested.revision,
+    chunkIds: Object.freeze([...requested.chunkIds]),
+  });
+  const { maxChars, maxSourceChars } = input.limits ?? DEFAULT_EXTRACT_LIMITS;
   /*
    * **引用先核。**
    *
    * 源被撤、版本不是就绪的那一版、块不在里面——那几样在这里失败，
    * 而不是花一次模型调用之后才发现。
    */
-  input.registry.assertCitationUsable(input.citation);
+  registry.assertCitationUsable(citation);
 
-  if (input.prompt.trim().length < 1) {
+  if (prompt.trim().length < 1) {
     /*
      * **没有提示就不是「按提示抽取」。**
      *
@@ -168,18 +168,14 @@ export async function extractFromSource(input: {
     );
   }
 
-  /*
-   * 把引用点名的那几块取出来。
-   *
-   * **取整版再筛**：空查询命中全部块，`limit` 给 `Infinity`。按点名的块数当 `limit` 的话
-   * 拿到的是这一版**最前面**那几块——点的是后面的块时一块都筛不出来。
-   */
-  const found = input.registry.search({
-    ref: input.citation.sourceRef,
+  // Select by id in the source owner. An external registry may still return all hits.
+  const found = registry.search({
+    ref: citation.sourceRef,
     query: "",
+    chunkIds: citation.chunkIds,
     limit: Number.POSITIVE_INFINITY,
   });
-  const wanted = new Set(input.citation.chunkIds);
+  const wanted = new Set(citation.chunkIds);
   const texts = found.hits.filter((one) => wanted.has(one.chunk.id)).map((one) => one.chunk.text);
   if (texts.length === 0) {
     /*
@@ -201,26 +197,30 @@ export async function extractFromSource(input: {
    * 引用点名的块，披露量没变；每段各记一次账。
    */
   const answers: string[] = [];
-  let usage: UsageReceipt | undefined;
-  for (const text of windowsOf(texts, limits.maxSourceChars)) {
-    if (input.cancelled?.() === true) {
+  const usage = new UsageSum();
+  // Chunk membership is immutable within a ready revision. Check its identity again at each dispatch.
+  const revision = Object.freeze({ ...citation, chunkIds: Object.freeze([]) });
+  for (const text of windowsOf(texts, maxSourceChars)) {
+    if (cancelled?.() === true) {
       throw createPrologueError("SOURCE_EXTRACT_FAILED", "That extraction was cancelled.");
     }
     /*
      * **每一段发出前都再核一次引用。** 上一段在飞的时候源可能被撤、被清掉了——撤权之后
      * 一个字都不该再送出去，不能因为「这次抽取开始时它还在」就把后面几段照发。
      */
-    input.registry.assertCitationUsable(input.citation);
-    input.beforeWindow?.();
-    const answered = await input.extract({ prompt: input.prompt, text });
+    if (beforeWindow) {
+      beforeWindow();
+      if (cancelled?.()) throw createPrologueError("SOURCE_EXTRACT_FAILED", "That extraction was cancelled.");
+    }
+    registry.assertCitationUsable(revision);
+    const answered = await extract({ prompt, text });
     /*
      * **花销先记。**
      *
      * 哪怕这一段抽不到——那一次调用真的发生过，token 真的花掉了。
      * 只在成功时记的话，一串失败的抽取在账上等于免费。
      */
-    input.noteUsage(answered.usage);
-    usage = usage === undefined ? answered.usage : addUsage(usage, answered.usage);
+    usage.add(await settle(answered.usage));
     if (answered.text.trim().length > 0) {
       answers.push(answered.text);
     }
@@ -243,8 +243,8 @@ export async function extractFromSource(input: {
    * 抽出来的超界**截到上限、标出来**，不整份扔：那一次调用真的花了钱、答案多半就在
    * 前面；`truncated` 让读的人知道后面还有没给出来的。
    */
-  const truncated = whole.length > limits.maxChars;
-  let text = truncated ? whole.slice(0, Math.max(0, Math.floor(limits.maxChars))) : whole;
+  const truncated = whole.length > maxChars;
+  let text = truncated ? whole.slice(0, Math.max(0, Math.floor(maxChars))) : whole;
   // 截口不落在一个字的半中间（代理对的前一半）。
   if (truncated && /[\uD800-\uDBFF]$/.test(text)) {
     text = text.slice(0, -1);
@@ -253,8 +253,8 @@ export async function extractFromSource(input: {
   return {
     text,
     // **出处原样带回**：抽的是哪一版的哪几块，说得出来。
-    citation: input.citation,
-    usage: usage as UsageReceipt,
+    citation,
+    usage: usage.receipt(),
     ...(truncated ? { truncated: true } : {}),
   };
 }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRuntime, type ModelEvent, type Run } from "../src/index.js";
+import { createRuntime, OFFICIAL_CODING_PACK, type CreateRuntimeInput, type ModelEvent, type Run } from "../src/index.js";
 import { resolveModuleConfig } from "../src/composition/core/config.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { bound } from "./support/bound.js";
@@ -38,25 +38,30 @@ describe("config.context.maxUntrustedChars 怎么叠", () => {
 });
 
 /** 一条从别的会话来、已被接受的长信（信封自己的界是 16000 字），进下一跑的包（`cross-session` 数据）。 */
-async function longInjection(config?: { readonly context: { readonly maxUntrustedChars: number } }) {
+async function longInjection(config?: { readonly context: { readonly maxUntrustedChars: number | { windowRatio: number } } }, windowTokens = 1_000_000, tools?: readonly string[], mutation?: { packed: boolean; change: (settings: { config?: CreateRuntimeInput["config"] }) => void }) {
   const host = createMemoryHost({ network: { model: true }, script: { turns: [say("done")] } });
   const bodies: string[] = [];
-  const runtime = await createRuntime({ app: { appId: "prologue.cap", appVersion: "1.0.0" }, host, preset: "local-agent", network: { model: true },
-    ...(config === undefined ? {} : { config }), onModelRequest: event => bodies.push(new TextDecoder().decode(event.body)) });
+  const options = { app: { appId: "prologue.cap", appVersion: "1.0.0" }, host, preset: "local-agent", network: { model: true },
+    ...(config === undefined ? {} : { config }), onModelRequest: event => bodies.push(new TextDecoder().decode(event.body)) } satisfies CreateRuntimeInput;
+  const assembly = createRuntime(options);
+  mutation?.change(options);
+  const runtime = await assembly;
   cleanup.push(() => runtime.shutdown());
   const credentialRef = (await runtime.credentials.write({ label: "test", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
-  const target = await bound(runtime), from = await runtime.sessions.create();
+  const session = mutation?.packed ? await runtime.sessions.create({
+    pack: { ...OFFICIAL_CODING_PACK, needs: { hostCapabilities: [] }, config: {} },
+  }) : undefined;
+  const target = await bound(runtime, session), from = await runtime.sessions.create();
   const letter = `Long notice ${"y".repeat(15_000 - 12)}`;
-  const envelope = runtime.delivery.receiveInjection({ to: target.session.ref, from: from.ref, body: letter, idempotencyKey: "long" },
-    (await runtime.readClock()).wallTimeMs);
-  await runtime.delivery.flush();
-  await runtime.acceptInjection({ envelope: envelope.ref, accepted: true });
-  const { run } = await runtime.startAgentRun({ ...target, start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages",
-    model: "fixture", credentialRef, messages: [{ role: "user", text: "go" }] }, agent: { idempotencyKey: "go", mode: "plan" },
-    context: { windowTokens: 1_000_000 } });
+  const sent = await runtime.delivery.inject({ to: target.session.ref, from: from.ref, body: letter, idempotencyKey: "long" });
+  const { run, pack } = await runtime.startAgentRun({ ...target, start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages",
+    model: "fixture", credentialRef, messages: [{ role: "user", text: "go" }] }, agent: { idempotencyKey: "go", mode: "plan", ...(tools && { toolNames: tools }) },
+    context: { windowTokens } });
   await terminal(run);
   const events: readonly ModelEvent[] = await target.session.replay(run.ref);
-  return { run, letter, body: bodies[0] ?? "", truncations: events.filter((event) => event.type === "context-truncated") };
+  const item = [...pack.items, ...pack.omitted].find(i => i.source === "cross-session");
+  const original = item?.envelope ? runtime.delivery.get(item.envelope) : undefined;
+  return { run, letter, item, original, sent, last: events.at(-1), body: bodies[0] ?? "", truncations: events.filter((event) => event.type === "context-truncated") };
 }
 
 describe("一跑里超长的不可信数据", () => {
@@ -77,4 +82,58 @@ describe("一跑里超长的不可信数据", () => {
     expect(body).toContain("cut at 5000 characters");
     expect(truncations).toEqual([{ type: "context-truncated", source: "cross-session", chars: 15_000, limit: 5_000 }]);
   });
+});
+
+it("converts the same ratio per actual Run window, retains the accepted letter and its reference", async () => {
+  const config = { context: { maxUntrustedChars: { windowRatio: 0.25 } } };
+  // Reserve room for the actual tool schemas in addition to the external letter.
+  const small = await longInjection(config, 8_000, ["read"]);
+  const large = await longInjection(config, 16_000, ["read"]);
+  for (const [result, cap] of [[small, 2121], [large, 4242]] as const) {
+    expect(result.last?.type === "failed" ? result.last.error.code : result.last?.type).toBe("completed");
+    expect(result.run.state).toBe("completed");
+    expect(result.body).toContain(result.letter.slice(0, cap));
+    expect(result.body).not.toContain(result.letter.slice(0, cap + 1));
+    expect(result.truncations).toEqual([{ type: "context-truncated", source: "cross-session", chars: 15_000, limit: cap }]);
+    expect(result.item?.trust).toBe("data");
+    expect(result.item?.envelope).toEqual(result.sent.envelope);
+    expect(result.original?.body).toBe(result.letter);
+  }
+});
+
+it("invalid ratios do not override a valid lower setting, the chosen ratio is copied", () => {
+  const below = { context: { maxUntrustedChars: 77 } };
+  for (const windowRatio of [0, -2, 1.2, NaN, Infinity]) {
+    expect(resolveModuleConfig(below, { context: { maxUntrustedChars: { windowRatio } } }).context.maxUntrustedChars).toBe(77);
+  }
+  const cap = { windowRatio: 0.6 };
+  const merged = resolveModuleConfig(below, { context: { maxUntrustedChars: cap } });
+  cap.windowRatio = 0.8;
+  expect(merged.context.maxUntrustedChars).toEqual({ windowRatio: 0.6 });
+});
+
+it("reserving a portion for data still enforces the whole request budget including tools", async () => {
+  const result = await longInjection({ context: { maxUntrustedChars: { windowRatio: 0.25 } } }, 8_000);
+  expect(result.last?.type === "failed" ? result.last.error.code : result.last?.type).toBe("CONTEXT_BUDGET_EXCEEDED");
+  expect(result.body).toBe("");
+  expect(result.original?.body).toBe(result.letter);
+});
+
+it.each([true, false])("takes the application declaration before returning control, packed = %s", async packed => {
+  const cap = { windowRatio: 0.25 };
+  const result = await longInjection({ context: { maxUntrustedChars: cap } }, 8000, ["read"],
+    { packed, change() { cap.windowRatio = 0.5; } });
+  expect(result.run.state).toBe("completed");
+  expect(result.item?.cut).toEqual({ chars: result.letter.length, limit: 2121 });
+  expect(result.body).toContain(result.letter.slice(0, 2121));
+  expect(result.body).not.toContain(result.letter.slice(0, 2122));
+});
+
+it("preserves absent settings when the caller reuses the options for a different Runtime", async () => {
+  const result = await longInjection(undefined, 20_000, ["read"], {
+    packed: true, change(options) { options.config = { context: { maxUntrustedChars: 20 } }; },
+  });
+  expect(result.run.state).toBe("completed");
+  expect(result.item?.cut).toBeUndefined();
+  expect(result.body).toContain(result.letter);
 });

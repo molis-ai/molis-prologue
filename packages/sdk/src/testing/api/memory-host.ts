@@ -1,3 +1,4 @@
+import { logPolicy, WorkspaceTextDecoder } from "../../host/core/index.js";
 import {
   mintRef,
   takeSecretBytes,
@@ -13,6 +14,7 @@ import { MemoryStorage } from "./memory-storage.js";
 import { authorizeMemoryDispatch, cancelled, expireMemoryDispatches, type CallRecord, type UseToken } from "../core/memory-network.js";
 import {
   channelAllowance,
+  checkedScheme,
   checkNetworkTarget,
   isNamedHost,
   DENY_ALL,
@@ -35,9 +37,9 @@ import type {
   ModelNetworkHandle,
   ModelNetworkInspect,
   PrologueHost,
+  RewindPreview,
   WorkspaceEntry,
   WorkspaceGrant,
-  WorkspaceMatch,
 } from "../../host/core/index.js";
 
 /**
@@ -146,7 +148,7 @@ const DEFAULT_CAPABILITIES: HostCapabilityTable = {
 };
 
 export interface MemoryHostPrepareProbe {
-  authScheme?: string;
+  authScheme?: ReturnType<typeof checkedScheme>;
   toolsInBody?: boolean;
   /**
    * 最后一次真的送到线上的请求体，**按 UTF-8 解出来的文本**。
@@ -209,15 +211,19 @@ export function createMemoryHost(
   /** 发号器单调——用 size 的话删一把之后新 id 会撞上活着的那把。 */
   let nextCredential = 1;
   const calls = new Map<string, CallRecord>();
-  const files = { ...(options.files ?? {}) };
-  const rootHandles = new Set<string>();
-  const assertRoot = (ref: ExactRef<"authorized-root">): void => {
+  const initial = { ...options.files };
+  type Files = Record<string, string>;
+  const roots = new Map<string, Files>();
+  const rootHandles = new Map<string, Files>();
+  const assertRoot = (ref: ExactRef<"authorized-root">): Files => {
     if (ref.kind !== "authorized-root") {
       throw createPrologueError("RUNTIME_OPTIONS_INVALID", "rootRef is invalid.");
     }
-    if (!rootHandles.has(ref.id) || ref.revision !== 1) {
+    const files = rootHandles.get(ref.id);
+    if (!files || ref.revision !== 1) {
       throw createPrologueError("ROOT_NOT_FOUND", "Authorized root is not available on this Host.");
     }
+    return files;
   };
   let nextCall = 1;
   let nextTurn = 0;
@@ -330,8 +336,8 @@ export function createMemoryHost(
   const checkpoints = new Map<
     string,
     {
-      path: string;
-      before: string | undefined;
+      root: Files;
+      before: ReadonlyMap<string, string | undefined>;
       sessionId: string | undefined;
       runId: string | undefined;
       takenAtMs: number;
@@ -349,7 +355,7 @@ export function createMemoryHost(
 
   return {
     clock,
-    storage: new MemoryStorage(),
+    storage: new MemoryStorage(() => clock.read().wallTimeMs),
     commandCount: () => commandCount,
     async handshake(input: { app: AppIdentity }): Promise<HostHandshakeReceipt> {
       return {
@@ -361,6 +367,7 @@ export function createMemoryHost(
           protocol: options.protocol ?? { major: HOST_PROTOCOL_MAJOR, minor: HOST_PROTOCOL_MINOR },
           hostInstanceId: "host-test",
           platform: "unknown",
+          commandEscalation: true,
           capabilities: { ...DEFAULT_CAPABILITIES, ...(options.capabilities ?? {}) },
           // 内存 Host 跟着测试进程走。**不假称能脱离前台。**
           detached: options.detached ?? false,
@@ -455,6 +462,11 @@ export function createMemoryHost(
       credentials.delete(input.ref.id);
       return { ref: input.ref, destroyed: true as const };
     },
+    async listCredentials(): Promise<readonly CredentialSnapshot[]> {
+      return Array.from(credentials, ([id, { label, version }]) => ({
+        ref: mintRef("credential", id), label, state: "ready" as const, version,
+      }));
+    },
     async inspectCredential(input): Promise<CredentialSnapshot> {
       const held = credentials.get(input.ref.id);
       return {
@@ -511,7 +523,7 @@ export function createMemoryHost(
         );
       }
       checkNetworkTarget(input.endpoint, parent === undefined ? channelAllowance(allowance, input.channel) : { ...allowance, loopback: sameLoopback }, privateHosts, input.addressPolicy);
-      probe.authScheme = input.authScheme;
+      probe.authScheme = checkedScheme(input);
       if (input.extraHeaders !== undefined) {
         probe.extraHeaders = input.extraHeaders;
       }
@@ -741,7 +753,9 @@ export function createMemoryHost(
       const digest = await sha256Hex(new TextEncoder().encode(path));
       const leaseKey = `root-${digest.slice(0, 32)}`;
       const ref = mintRef("authorized-root", `root-${crypto.randomUUID()}`);
-      rootHandles.add(ref.id);
+      const files = roots.get(leaseKey) ?? Object.assign(Object.create(null) as Files, initial);
+      roots.set(leaseKey, files);
+      rootHandles.set(ref.id, files);
       return {
         ref,
         displayName: "fixture",
@@ -750,7 +764,7 @@ export function createMemoryHost(
       };
     },
     async listDir(input) {
-      assertRoot(input.rootRef);
+      const files = assertRoot(input.rootRef);
       const prefix = normalizeRelativePath(input.path, "read");
       const entries = new Map<string, WorkspaceEntry>();
       for (const filePath of Object.keys(files)) {
@@ -766,29 +780,8 @@ export function createMemoryHost(
           entries.set(path, { path, kind });
         }
       }
+      if (prefix !== "." && !entries.size) throw createPrologueError("ROOT_NOT_FOUND", "Directory was not found.");
       return { entries: [...entries.values()] };
-    },
-    async searchFiles(input) {
-      assertRoot(input.rootRef);
-      if (input.query.length < 1) {
-        throw createPrologueError("RUNTIME_OPTIONS_INVALID", "query is required.");
-      }
-      const prefix = normalizeRelativePath(input.path, "read");
-      const matches: WorkspaceMatch[] = [];
-      for (const [filePath, text] of Object.entries(files)) {
-        if (prefix !== "." && filePath !== prefix && !filePath.startsWith(`${prefix}/`)) {
-          continue;
-        }
-        const lines = text.split("\n");
-        for (let index = 0; index < lines.length; index += 1) {
-          const line = lines[index] ?? "";
-          if (!line.includes(input.query)) {
-            continue;
-          }
-          matches.push({ path: filePath, line: index + 1, text: line });
-        }
-      }
-      return { matches };
     },
     async startBackgroundCommand(request) {
       // 这个 Host 的命令**同步跑完**：后台和前台的差别在这里看不出来，
@@ -803,12 +796,17 @@ export function createMemoryHost(
       if (held === undefined) {
         throw createPrologueError("COMMAND_FAILED", "There is no background command by that id.");
       }
-      // 游标是 stdout 的**字节**位置，和真实 Host 一样。
-      const bytes = new TextEncoder().encode(held.stdout);
+      const output = (text: string, cursor?: number) => {
+        const bytes = new TextEncoder().encode(text);
+        return { text: new TextDecoder().decode(bytes.subarray(byteCursor(cursor))), cursor: bytes.length };
+      };
+      const out = output(held.stdout, input.cursor);
+      const err = output(held.stderr, input.stderrCursor);
       return {
-        stdout: new TextDecoder().decode(bytes.subarray(Math.min(byteCursor(input.cursor), bytes.length))),
-        stderr: held.stderr,
-        cursor: bytes.length,
+        stdout: out.text,
+        stderr: err.text,
+        cursor: out.cursor,
+        stderrCursor: err.cursor,
         done: true,
         exitCode: held.exitCode,
         truncated: held.truncated,
@@ -900,6 +898,7 @@ export function createMemoryHost(
       return [...leases.values()].map((one) => ({ ...one, expired: one.expiresAtMs <= nowMs }));
     },
     async openLog(input) {
+      const check = logPolicy(input);
       /*
        * 内存里的一段字节流。**语义和真实 Host 一样**：一条一行，
        * 尾巴没换行就是没写完，越界是错误——不然拿它写的测试证明
@@ -924,6 +923,7 @@ export function createMemoryHost(
           if (closed) {
             throw createPrologueError("STORAGE_UNAVAILABLE", "That log handle is closed.");
           }
+          check(bytes);
           const at = bytesOf().byteLength;
           const line = new Uint8Array(bytes.byteLength + 1);
           line.set(bytes, 0);
@@ -948,7 +948,7 @@ export function createMemoryHost(
           return {
             bytes: slice.subarray(0, complete),
             next: at + complete,
-            partialTail: complete < slice.byteLength,
+            partialTail: complete < slice.byteLength, more: at + slice.byteLength < all.byteLength,
           };
         },
         async close() {
@@ -971,7 +971,7 @@ export function createMemoryHost(
       );
     },
     async openInteractive(request) {
-      assertRoot(request.rootRef);
+      if (request.rootRef !== null) assertRoot(request.rootRef);
       // 这个 Host 里没有真进程。交互会话就是一份**攒着的记录**：
       // 写进去什么原样留着，好让上层验「写有没有过门、留没留回执」。
       const sessionId = request.commandId ?? `pty-${nextCheckpoint++}`;
@@ -1015,6 +1015,7 @@ export function createMemoryHost(
         stdout: new TextDecoder().decode(all.subarray(Math.min(byteCursor(input.cursor), all.length))),
         stderr: "",
         cursor: all.length,
+        stderrCursor: 0,
         done: !held.alive,
         exitCode: held.alive ? undefined : 0,
         truncated: false,
@@ -1034,21 +1035,21 @@ export function createMemoryHost(
       return false;
     },
     async listCheckpoints(input) {
-      assertRoot(input.rootRef);
+      const files = assertRoot(input.rootRef);
       return [...checkpoints.entries()]
-        .filter(([, one]) => input.sessionId === undefined || one.sessionId === input.sessionId)
+        .filter(([, one]) => one.root === files && (input.sessionId === undefined || one.sessionId === input.sessionId))
         .map(([id, one]) => ({
           checkpointId: id,
           sessionId: one.sessionId,
           runId: one.runId,
-          paths: [one.path],
+          paths: [...one.before.keys()],
           takenAtMs: one.takenAtMs,
         }));
     },
     async previewRewind(input) {
-      assertRoot(input.rootRef);
+      const files = assertRoot(input.rootRef);
       const held = checkpoints.get(input.checkpointId);
-      if (held === undefined) {
+      if (!held || held.root !== files) {
         throw createPrologueError(
           "CHECKPOINT_NOT_FOUND",
           "That checkpoint is not available for this authorized root.",
@@ -1070,26 +1071,23 @@ export function createMemoryHost(
           );
         }
       }
-      const current = files[held.path];
-      const digest = async (text: string | undefined) =>
-        text === undefined ? undefined : sha256Hex(new TextEncoder().encode(text));
-      const currentExists = current !== undefined;
-      const restoredExists = held.before !== undefined;
-      const file = {
-        path: held.path,
-        current: await digest(current),
-        restored: await digest(held.before),
-        ...(includeContents
-          ? {
-              contents: {
-                current: { exists: currentExists, text: current ?? "" },
-                restored: { exists: restoredExists, text: held.before ?? "" },
-              },
-            }
-          : {}),
-      };
+      const encoder = new TextEncoder();
+      const preview: RewindPreview["files"] = await Promise.all([...held.before].map(async ([path, before]) => {
+        const current = files[path];
+        const bytes = current === undefined ? undefined : encoder.encode(current);
+        const restored = before === undefined ? undefined : encoder.encode(before);
+        return {
+          path, current: bytes && await sha256Hex(bytes), restored: restored && await sha256Hex(restored),
+          ...(includeContents ? {
+            contents: {
+              current: { exists: current !== undefined, text: current ?? "" },
+              restored: { exists: before !== undefined, text: before ?? "" },
+            },
+          } : { byteLengths: { current: bytes?.byteLength ?? null, restored: restored?.byteLength ?? null } }),
+        };
+      }));
       if (includeContents) {
-        const payload = new TextEncoder().encode(JSON.stringify(file.contents));
+        const payload = encoder.encode(JSON.stringify(preview.map(one => one.contents)));
         if (payload.byteLength > (input.maxBytes as number)) {
           throw createPrologueError(
             "WORKSPACE_TOO_LARGE",
@@ -1099,14 +1097,14 @@ export function createMemoryHost(
       }
       return {
         checkpointId: input.checkpointId,
-        files: [file],
+        files: preview,
         sessionId: held.sessionId,
         runId: held.runId,
-        fingerprint: `${file.path}:${file.current ?? "-"}`,
+        fingerprint: await sha256Hex(encoder.encode(JSON.stringify(preview.map(one => [one.path, one.current, one.restored])))),
       };
     },
     async changePath(input) {
-      assertRoot(input.rootRef);
+      const files = assertRoot(input.rootRef);
       commandCount += 1;
       const path = normalizeRelativePath(input.path);
       const current = files[path];
@@ -1116,25 +1114,25 @@ export function createMemoryHost(
           `"${input.path}" does not exist; nothing was changed.`,
         );
       }
+      const to = input.to === undefined ? undefined : normalizeRelativePath(input.to);
+      const before = new Map<string, string | undefined>([[path, current]]);
+      if (to !== undefined && to !== path) before.set(to, files[to]);
       const id = `cp-${nextCheckpoint++}`;
       checkpoints.set(id, {
-        path,
-        before: current,
-        // 归属跟着这一笔走，和真 Host 同一条：一次删文件打的检查点
-        // 也要属于某个人，否则按 Session 列不到、回退也回不了。
+        root: files,
+        before,
         sessionId: input.sessionId,
         runId: input.runId,
         takenAtMs: clock.read().wallTimeMs,
       });
       delete files[path];
-      const to = input.to === undefined ? undefined : normalizeRelativePath(input.to);
       if (to !== undefined) {
         files[to] = current;
       }
       return { path, to, checkpointId: id };
     },
     async applyPatch(proposal) {
-      assertRoot(proposal.rootRef);
+      const files = assertRoot(proposal.rootRef);
       commandCount += 1;
       const path = normalizeRelativePath(proposal.path);
       const current = files[path];
@@ -1149,8 +1147,8 @@ export function createMemoryHost(
       }
       const id = `cp-${nextCheckpoint++}`;
       checkpoints.set(id, {
-        path,
-        before: current,
+        root: files,
+        before: new Map([[path, current]]),
         sessionId: proposal.sessionId,
         runId: proposal.runId,
         takenAtMs: clock.read().wallTimeMs,
@@ -1166,9 +1164,9 @@ export function createMemoryHost(
       };
     },
     async rewindToCheckpoint(input) {
-      assertRoot(input.rootRef);
+      const files = assertRoot(input.rootRef);
       const held = checkpoints.get(input.checkpointId);
-      if (held === undefined) {
+      if (!held || held.root !== files) {
         throw createPrologueError("CHECKPOINT_NOT_FOUND", "There is no such checkpoint.");
       }
       if (input.sessionId !== undefined && held.sessionId !== input.sessionId) {
@@ -1177,13 +1175,16 @@ export function createMemoryHost(
           "That checkpoint is not available for this session.",
         );
       }
-      if (input.expectPreview !== undefined) {
+      const expected = input.expectPreview;
+      if (expected !== undefined) {
+        // SHA-256 让出执行权。等结果期间另一笔补丁可能已写入。
+        const observed = [...held.before.keys()].map(path => [path, files[path]] as const);
         const now = await this.previewRewind({
           rootRef: input.rootRef,
           checkpointId: input.checkpointId,
           ...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
         });
-        if (now.fingerprint !== input.expectPreview) {
+        if (now.fingerprint !== expected || observed.some(([path, text]) => files[path] !== text)) {
           throw createPrologueError(
             "CHECKPOINT_STALE",
             "The files changed since that rewind was previewed; nothing was written.",
@@ -1191,12 +1192,11 @@ export function createMemoryHost(
         }
       }
       commandCount += 1;
-      if (held.before === undefined) {
-        delete files[held.path];
-      } else {
-        files[held.path] = held.before;
+      for (const [path, before] of held.before) {
+        if (before === undefined) delete files[path];
+        else files[path] = before;
       }
-      return { restored: [held.path] };
+      return { restored: [...held.before.keys()] };
     },
     async runCommand(request) {
       assertRoot(request.rootRef);
@@ -1223,7 +1223,7 @@ export function createMemoryHost(
       };
     },
     async readFile(input) {
-      assertRoot(input.rootRef);
+      const files = assertRoot(input.rootRef);
       const path = normalizeRelativePath(input.path, "read");
       const text = files[path];
       if (text === undefined) {
@@ -1236,10 +1236,13 @@ export function createMemoryHost(
        * 后的字节做 SHA-256 正是这个 Host 该给的那条事实。给一个占位串会
        * 让依赖「内容变没变」的测试全都变成假绿。
        */
-      return { path, text, digest: await sha256Hex(new TextEncoder().encode(text)) };
+      const bytes = new TextEncoder().encode(text);
+      const decoder = new WorkspaceTextDecoder(bytes.length, input);
+      decoder.push(bytes);
+      return { path, digest: await sha256Hex(bytes), ...decoder.finish() };
     },
     async readBytes(input) {
-      assertRoot(input.rootRef);
+      const files = assertRoot(input.rootRef);
       const path = normalizeRelativePath(input.path, "read");
       const text = files[path];
       if (text === undefined) {
@@ -1296,9 +1299,6 @@ function nextFrames(script: MemoryHostScript, turn: number): readonly MemoryHost
 function childOf(prefix: string, filePath: string): string | undefined {
   if (prefix === ".") {
     return filePath;
-  }
-  if (filePath === prefix) {
-    return filePath.slice(filePath.lastIndexOf("/") + 1);
   }
   if (filePath.startsWith(`${prefix}/`)) {
     return filePath.slice(prefix.length + 1);

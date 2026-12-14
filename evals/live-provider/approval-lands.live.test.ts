@@ -113,11 +113,7 @@ describe.skipIf(KEY === undefined)("批准之后真磁盘上真的变了", { ret
     // 点头之前**一个字节都没写**。准备阶段的副作用次数为零。
     expect(existsSync(note)).toBe(false);
 
-    const outcome = await runtime.effects.pendings.answer(
-      asked.pendingRef,
-      { kind: "effect-approval", answer: "allow" },
-      await runtime.readClock(),
-    );
+    const outcome = await runtime.effects.answer(asked.pendingRef, { kind: "effect-approval", answer: "allow" });
     expect(outcome.authorized).toBe(true);
 
     await new Promise<void>((resolve, reject) => {

@@ -36,19 +36,22 @@ describe("真实 Node Host 上的应用身份隔离", () => {
     // 关键：**共用一个 Host 和一个磁盘目录**，隔离只能来自身份。
     const host = createNodeHost({ storageRoot: root });
     const mine = await createRuntime({ app: MINE, host, require: ["storage"] });
+    mine.collections.register({ id: "sessions", shapeVersion: 1, sensitivity: "header-only" });
+    const mineNotes = mine.collections.open("sessions");
     const theirs = await createRuntime({ app: THEIRS, host, require: ["storage"] });
+    theirs.collections.register({ id: "sessions", shapeVersion: 1, sensitivity: "header-only" });
+    const theirsNotes = theirs.collections.open("sessions");
 
-    await mine.store.commit({
-      kind: "sessions",
+    await mineNotes.update({
       id: "s1",
       expectedVersion: 0,
-      metadata: { title: "my private session" },
+      header: { title: "my private session" },
     });
 
     // 邻域看到的是「没有」，不是「不许」——报不许会泄漏存在性。
-    expect(await theirs.store.get({ kind: "sessions", id: "s1" })).toBeUndefined();
-    expect((await theirs.store.list({ kind: "sessions" })).records).toEqual([]);
-    expect((await mine.store.list({ kind: "sessions" })).records).toHaveLength(1);
+    expect(await theirsNotes.get("s1")).toBeUndefined();
+    expect((await theirsNotes.list()).rows).toEqual([]);
+    expect((await mineNotes.list()).rows).toHaveLength(1);
 
     await mine.shutdown();
     await theirs.shutdown();
@@ -57,13 +60,17 @@ describe("真实 Node Host 上的应用身份隔离", () => {
   it("同名记录在磁盘上是两条，互不覆盖", async () => {
     const host = createNodeHost({ storageRoot: root });
     const mine = await createRuntime({ app: MINE, host, require: ["storage"] });
+    mine.collections.register({ id: "notes", shapeVersion: 1, sensitivity: "header-only" });
+    const mineNotes = mine.collections.open("notes");
     const theirs = await createRuntime({ app: THEIRS, host, require: ["storage"] });
+    theirs.collections.register({ id: "notes", shapeVersion: 1, sensitivity: "header-only" });
+    const theirsNotes = theirs.collections.open("notes");
 
-    await mine.store.commit({ kind: "notes", id: "a", expectedVersion: 0, metadata: { who: "mine" } });
-    await theirs.store.commit({ kind: "notes", id: "a", expectedVersion: 0, metadata: { who: "theirs" } });
+    await mineNotes.update({ id: "a", expectedVersion: 0, header: { who: "mine" } });
+    await theirsNotes.update({ id: "a", expectedVersion: 0, header: { who: "theirs" } });
 
-    expect((await mine.store.get({ kind: "notes", id: "a" }))?.metadata).toEqual({ who: "mine" });
-    expect((await theirs.store.get({ kind: "notes", id: "a" }))?.metadata).toEqual({ who: "theirs" });
+    expect((await mineNotes.get("a"))?.header).toEqual({ who: "mine" });
+    expect((await theirsNotes.get("a"))?.header).toEqual({ who: "theirs" });
     await mine.shutdown();
     await theirs.shutdown();
   });
@@ -73,12 +80,7 @@ describe("真实 Node Host 上的应用身份隔离", () => {
     const runtime = await createRuntime({ app: MINE, host, require: ["storage"] });
     // 想用保留分隔符伪造成邻域的 kind——被挡住。
     const error = await failure(() =>
-      runtime.store.commit({
-        kind: "someone.else~notes",
-        id: "a",
-        expectedVersion: 0,
-        metadata: {},
-      }),
+      Promise.resolve(runtime.collections.register({ id: "someone.else~notes", shapeVersion: 1, sensitivity: "header-only" })),
     );
     expect(error.code).toBe("STORAGE_KEY_INVALID");
     await runtime.shutdown();

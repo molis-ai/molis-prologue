@@ -1,3 +1,4 @@
+import { TYPESAFE_SYSTEMONE } from "../../model/plugin/typesafe-systemone.js";
 /**
  * **装配的第二、三相：存储与目录。**
  *
@@ -5,10 +6,9 @@
  */
 
 import type { RuntimeScope } from "./runtime-scope.js";
-import { pushLedgerFailure } from "./runtime-support.js";
+import { assertReady, pushLedgerFailure } from "./runtime-support.js";
 import { createWebSearchAdapterRegistry } from "../../source/core/index.js";
 import type { ContextCompactor } from "../../context/core/index.js";
-import { createPackRegistry } from "../../scenario-pack/core/index.js";
 import type { SessionPackBinding } from "../../scenario-pack/core/index.js";
 import type { AuditEntry } from "../../observability/core/index.js";
 import { createPrologueError, type ExactRef, isPrologueError } from "../../kernel/core/index.js";
@@ -35,9 +35,9 @@ import {
 } from "../../model/core/index.js";
 import {
   type ResourceStore,
-  createResourceStore,
+  createManagedResourceStore,
   createStoredPublishedResources,
-  isLineageSnapshot,
+  createStoredLineage,
   type DocumentParser,
   type BoundAttachments,
   bindAttachments,
@@ -56,7 +56,6 @@ import { decodeMetadata, encodeMetadata } from "../../host/core/index.js";
 import type { ConditionCheckers } from "../../orchestration/core/index.js";
 import type { CheckerParams } from "../../tool/core/index.js";
 import { createRunPermissions } from "./runtime-permissions.js";
-import { createCredentialNames } from "./credential-names.js";
 
 /**
  * 原 Review 是否仍能经 Resource 公开分块读口完整读出。
@@ -196,16 +195,18 @@ export function assembleStorage(
     | "input"
     | "posture"
     | "approval"
+    | "patterns"
     | "rules"
     | "runtimeConfig"
   >,
 ): Pick<
   RuntimeScope,
   | "ledgerFailures"
-  | "credentialNames"
   | "store"
   | "random"
   | "live"
+  | "observations"
+  | "prepareCapacity"
   | "resources"
   | "compactorImpl"
   | "documentParsers"
@@ -220,46 +221,25 @@ export function assembleStorage(
 
   // 没人接的事件账失败。**至少留在这里问得出来**，不彻底消失。
   const ledgerFailures: AuditEntry[] = [];
-  const store = new ScopedStorage(input.host.storage, identity, input.storageGuard);
+  const store = new ScopedStorage(input.host.storage, identity, input.storageGuard, () => {
+    pushLedgerFailure(ledgerFailures, { kind: "storage-guard-cleanup-failed",
+      detail: "The storage observer failed after settlement. The write outcome is unchanged." });
+  });
   const random =
     input.randomSeed === undefined
       ? createSystemRandom()
       : createSeededRandom(input.randomSeed);
   // 关闭时要排空，所以开出去的 Run 都记着。
   const live = new Set<Run>();
-  const resources = createResourceStore(
+  const { store: resources, observations, prepareCapacity } = createManagedResourceStore(
+    async () => (await input.host.readClock()).wallTimeMs,
     () => {
       cells.nextId += 1;
       return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
     },
     runtimeConfig.resource.publish,
-    {
-      /**
-       * 血缘与保留窗口落盘。**元数据即可**——它是一张图，不是正文。
-       * 租约不在里面：需求要求重启后重新申明。
-       */
-      async load() {
-        const held = await store.get({ kind: "lineage", id: "graph" });
-        if (held === undefined || held.tombstoned) {
-          return undefined;
-        }
-        return decodeMetadata(held, isLineageSnapshot, "lineage graph");
-      },
-      async save(state) {
-        const held = await store.get({ kind: "lineage", id: "graph" });
-        await store.commit({
-          kind: "lineage",
-          id: "graph",
-          expectedVersion: held?.version ?? 0,
-          metadata: encodeMetadata(state),
-        });
-      },
-      // 血缘里一条读不了的记录单独跳过、Runtime 照常建起来；跳过要看得见（不带 id）。
-      onSkipped(detail) {
-        pushLedgerFailure(ledgerFailures, { kind: "stored-row-skipped", detail });
-      },
-    },
-    createStoredPublishedResources(store, runtimeConfig.resource.publish.maxChunkBytes),
+    createStoredLineage(store, detail => pushLedgerFailure(ledgerFailures, { kind: "stored-row-skipped", detail })),
+    createStoredPublishedResources(store, runtimeConfig.resource.publish.maxChunkBytes, () => assertReady(cells)),
   );
   /** 装了哪些文档解析器。**没装就是没有**——不给一个假的。 */
   /**
@@ -272,7 +252,7 @@ export function assembleStorage(
   const documentParsers =
     slotImpl<readonly DocumentParser[]>(assembly, input.slots, "document-parser") ?? [];
   const policySnapshots = policySnapshotStore(store);
-  const policyStore = createStoredPolicy(store);
+  const policyStore = createStoredPolicy(store, (records, beforeDispatch) => store.commitBatch(records, { beforeDispatch }));
   const effectScopes = new WeakMap<object, import("../../effect-policy/core/index.js").EffectScopeAuthority>();
   const runPermissions = createRunPermissions(input.permissions, ledgerFailures, live, store);
   const dispatchHold: RuntimeScope["dispatchHold"] = { current: undefined };
@@ -281,6 +261,7 @@ export function assembleStorage(
     scopeAuthority: effectScopes,
     // 派出权威在 Host 那边。**JS 侧的计数器不算已派出。**
     authority: input.host,
+    appId: identity.app.appId,
     newId: () => {
       cells.nextId += 1;
       return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
@@ -314,16 +295,18 @@ export function assembleStorage(
   });
   const workspace = createWorkspace({
     host: input.host,
+    patterns: scope.patterns,
     defaultPosture: posture.sandbox,
     defaultIgnored: runtimeConfig.context.ignored,
     ...(runtimeConfig.workspace.read === undefined ? {} : { readLimits: runtimeConfig.workspace.read }),
   });
   return {
     ledgerFailures,
-    credentialNames: createCredentialNames(input.host),
     store,
     random,
     live,
+    observations,
+    prepareCapacity,
     resources,
     compactorImpl,
     documentParsers,
@@ -374,12 +357,7 @@ function assembleProtocols(
       capabilities: Object.freeze([]),
     };
   }
-  const supplied = extra ?? [];
-  const overridden = new Set(supplied.map((one) => one.protocol));
-  const assembled = [
-    ...supplied,
-    ...BUILT_IN_ADAPTERS.filter((one) => !overridden.has(one.protocol)),
-  ];
+  const assembled = mergeByProtocol(extra, BUILT_IN_ADAPTERS);
   return {
     select: createAdapterRegistry(assembled),
     speaks: new Set(assembled.map((one) => one.protocol)),
@@ -403,7 +381,6 @@ export function assembleCatalogs(
     | "input"
     | "ledgerFailures"
     | "random"
-    | "report"
     | "resources"
     | "runtimeConfig"
   >,
@@ -413,6 +390,7 @@ export function assembleCatalogs(
   | "systemTools"
   | "selectAdapter"
   | "speaks"
+  | "typeSafeAdapter"
   | "imageAdapters"
   | "speechAdapters"
   | "transcriptAdapters"
@@ -422,13 +400,10 @@ export function assembleCatalogs(
   | "pinnedPackBindings"
   | "activePackBindings"
   | "sessionDynamicTools"
-  | "providedExecutorNames"
-  | "packs"
   | "models"
-  | "fetchPageHere"
   | "bindAttachmentsHere"
 > {
-  const { input, assembled, runtimeConfig, assembly, cells, report, random, resources, ledgerFailures } = scope;
+  const { input, assembled, runtimeConfig, assembly, cells, random, resources, ledgerFailures } = scope;
 
   const clamped = (what: string, askedMs: number, appliedMs: number): void => {
     pushLedgerFailure(ledgerFailures, { kind: "tool-timeout-clamped",
@@ -442,6 +417,7 @@ export function assembleCatalogs(
   const systemTools = resolveSystemTools({
     assembled,
     timeouts: { maxTimeoutMs: runtimeConfig.tool.maxTimeoutMs, quickTimeoutMs: runtimeConfig.tool.quickTimeoutMs },
+    allowModelTextLimit: runtimeConfig.tool.allowModelTextLimit,
     ...(runtimeConfig.tool.askUserQuestionTypes === undefined ? {} : { askUserQuestionTypes: runtimeConfig.tool.askUserQuestionTypes }),
     ...(runtimeConfig.tool.askUserReferenceKinds === undefined ? {} : { askUserReferenceKinds: runtimeConfig.tool.askUserReferenceKinds }),
     // 检查器各收什么参数：`board-wait` 的 `params` 照它们写类型。
@@ -460,6 +436,11 @@ export function assembleCatalogs(
    * 计费单位都不同。合成一张表的话，一个只接了出图的 App 会在调语言
    * 模型时拿到一份根本不认识消息的 adapter。
    */
+  const selectQuestions = createAdapterRegistry(mergeByProtocol(input.typeSafeAdapters, [TYPESAFE_SYSTEMONE]), "question");
+  const typeSafeAdapter = (protocol: string) => {
+    assertSlotReady(assembly, "model-protocol", "Using native questions");
+    return selectQuestions(protocol);
+  };
   const imageAdapters = createImageAdapterRegistry(mergeByProtocol(input.imageAdapters, BUILT_IN_IMAGE_ADAPTERS));
   /** 说话和听写**各一张表**：两样常常不是同一家，合成一张就得给只干一样
    * 的那家写两个「调了就抛」的方法。 */
@@ -490,91 +471,12 @@ export function assembleCatalogs(
   const pinnedPackBindings = new Set<SessionPackBinding>();
   const activePackBindings = (): readonly SessionPackBinding[] => [...sessionPacks.values(), ...pinnedPackBindings];
   const sessionDynamicTools = new Map<string, readonly DynamicTool[]>();
-  /**
-   * 目录启用要看的执行器名字。**只是名字**，不是回调。
-   *
-   * 回调活在各条会话的绑定上。这里并起来只为了让共享目录知道「有人
-   * 提供过这些缝」，好把工具标成可调；真正干活的那一份在开跑时冻在
-   * 那个 Run 上。
-   */
-  const providedExecutorNames = new Set<string>();
-  /**
-   * 包注册表。**一台 Runtime 一个**，因为工具目录只有一本。
-   *
-   * 每条会话各开一个的话，两条会话装同一个包时第二次登记会撞「同名
-   * 已存在」——而那不是冲突，那是同一个包。所以「装了哪些包」由这一个
-   * 管，「哪条会话用哪个包、哪一组回调」由上面那张表管。
-   */
-  const packs = createPackRegistry({
-    catalog: tools,
-    // 只有真的有（`present`）那些算。四态里另外三态都不是「能用」。
-    hostCapabilities: () => report.effective,
-    /*
-     * 这一次提供了哪几个执行器**名字**。所有成功绑定过的并起来。
-     *
-     * `enable` 用它判目录里的工具可不可调。并的是名字，不是回调——
-     * 另一条会话给了同名执行器，不算本条已经提供。
-     */
-    executors: () => [...providedExecutorNames],
-  });
-
   const models = createModelCatalog(() => {
     cells.nextId += 1;
     return `${cells.nextId.toString(36)}-${random.nextBelow(0xffffff).toString(36)}`;
   }, speaks, protocols.capabilities);
   // 协议名单在装配根落一次。加一个协议 = 往 `slots["model-protocol"].impl` 里放一份
   // adapter；Session、Run、Agent 循环一行都不用改。
-  /**
-   * 工具调用器**只在这里建**。
-   *
-   * 之前公开入口和 Agent 循环各建一份，接钩子的时候两边都漏了——
-   * 一个必须发生的检查，只有在唯一的构造点上才谈得上「一定接上」。
-   */
-  /**
-   * 抓一页公开网页。**走的是同一条出网路径**，只是通道标成 `web`
-   * ——网页地址闸（回环、私网、链路本地、云元数据一律拒，不吃回环开关；
-   * 明文只给 App 点了名的局域网主机）、重定向逐跳复核，这几条判据在出网那一侧
-   * 只有一份，不在这儿再写一遍。
-   *
-   * 出网放行没开 `web` 的话，`prepareModelNetwork` 自己就拒了。
-   *
-   * 提成一个函数是因为**摄资料也要它**：两处各写一遍的话，其中一处
-   * 的截断上界迟早会和另一处不一样。
-   */
-  const fetchPageHere = async (
-    url: string,
-  ): Promise<{ readonly text: string; readonly truncated: boolean }> => {
-    const handle = await input.host.prepareModelNetwork({
-      channel: "web" as const,
-      endpoint: url,
-      // 公开网页没有钥匙——**不给一把**，也不加任何认证头。
-      body: new Uint8Array(0),
-      timeoutMs: 15_000,
-      connectTimeoutMs: 5_000,
-      authScheme: "none" as const,
-    });
-    const cap = runtimeConfig.tool.observation.maxBytes;
-    let text = "";
-    let truncated = false;
-    await input.host.executeModelNetwork({
-      handle,
-      onFrame: (chunk) => {
-        /*
-         * **每一块之后就截**，不是攒完再截。
-         *
-         * 攒完再截的话，一个两 GB 的页面会先被整个吃进内存——输出看着
-         * 是对的，进程已经没了。正文是对方给的，长度不由我们说了算。
-         *
-         * 峰值因此是 `cap` 加一块，而不是整页。
-         */
-        text += chunk;
-        truncated = truncated || text.length > cap;
-        text = text.slice(0, cap);
-      },
-    });
-    return { text, truncated };
-  };
-
   /**
    * 挂附件时的血缘核对。
    *
@@ -599,6 +501,7 @@ export function assembleCatalogs(
     systemTools,
     selectAdapter,
     speaks,
+    typeSafeAdapter,
     imageAdapters,
     speechAdapters,
     transcriptAdapters,
@@ -608,10 +511,7 @@ export function assembleCatalogs(
     pinnedPackBindings,
     activePackBindings,
     sessionDynamicTools,
-    providedExecutorNames,
-    packs,
     models,
-    fetchPageHere,
     bindAttachmentsHere,
   };
 }
@@ -619,9 +519,9 @@ export function assembleCatalogs(
 /** App 列出的检查器各收什么参数（没列或没给 schema 的不在里面），原样交给 `board-wait` 写类型。 */
 function checkerParamsOf(checkers: ConditionCheckers | undefined): readonly CheckerParams[] {
   const shapes: CheckerParams[] = [];
-  for (const { id, version } of checkers?.list?.() ?? []) {
-    const params = checkers?.describe(id, version)?.params;
-    if (params !== undefined) shapes.push(Object.freeze({ id, version, params }));
+  for (const { id } of checkers?.list?.() ?? []) {
+    const params = checkers?.describe(id)?.params;
+    if (params !== undefined) shapes.push(Object.freeze({ id, params }));
   }
   return Object.freeze(shapes);
 }

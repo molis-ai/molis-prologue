@@ -1,8 +1,9 @@
 import { createNodeHost } from "../../packages/sdk/src/node.js";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, statfsSync, writeFileSync } from "node:fs";
+import { StatementSync } from "node:sqlite";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   createRuntime,
   type PrologueError,
@@ -22,8 +23,13 @@ beforeAll(() => {
     return;
   }
   // ram://4096 个 512 字节扇区 = 2MB。够放几条记录，不够放一个 4MB 的洞。
-  device = execFileSync("hdiutil", ["attach", "-nomount", "ram://4096"]).toString().trim();
+  if (existsSync(MOUNT)) throw new Error("test volume name already in use");
+  const attached = execFileSync("hdiutil", ["attach", "-nomount", "ram://4096"]).toString().trim();
+  if (!/^\/dev\/disk\d+$/.test(attached)) throw new Error("unexpected RAM device");
+  device = attached;
   execFileSync("diskutil", ["eraseVolume", "HFS+", VOLUME, device], { stdio: "ignore" });
+  const { blocks, bsize } = statfsSync(MOUNT);
+  if (blocks * bsize > 4096 * 512) throw new Error("expected an isolated 2 MiB volume");
 }, 60_000);
 
 afterAll(() => {
@@ -31,29 +37,36 @@ afterAll(() => {
     try {
       execFileSync("diskutil", ["eject", device], { stdio: "ignore" });
     } catch {
-      // 弹不掉不该让测试结果变色；ram disk 重启就没了。
+      execFileSync("hdiutil", ["detach", device], { stdio: "ignore" });
     }
   }
 }, 60_000);
 
 describe.skipIf(!CAN_RUN)("真实磁盘满", () => {
-  /*
-   * 每条测试自己把盘填满，跑完要腾回去。
-   *
-   * 不腾的话下一条连目录都建不出来——上一条的判据成了下一条的环境。
-   * 这类相互影响最难查，所以清理放在 `afterEach`，不靠各条自己记得。
-   */
-  afterEach(() => {
-    for (const name of readdirSync(MOUNT)) {
-      if (name.startsWith("fill-") || name.startsWith("bfill-")) {
+  // 只向本次创建的小卷写。除容量耗尽之外的错误必须让测试失败。
+  function fill(): void {
+    let index = 0;
+    for (const size of [64 * 1024, 4096, 512, 1]) {
+      const chunk = Buffer.alloc(size, 0x61);
+      for (;;) {
         try {
-          rmSync(join(MOUNT, name), { force: true });
-        } catch {
-          // 腾不掉不改变判据本身。
+          writeFileSync(join(MOUNT, "fill-" + index), chunk);
+          index++;
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOSPC") throw error;
+          break;
         }
       }
     }
-  });
+    expect(index).toBeGreaterThan(0);
+  }
+
+  function clearFill(): void {
+    for (const name of readdirSync(MOUNT)) {
+      if (name.startsWith("fill-")) rmSync(join(MOUNT, name), { force: true });
+    }
+  }
+  afterEach(clearFill);
 
   it("提交失败给稳定错误，且不损坏已提交的记录", async () => {
     const storageRoot = join(MOUNT, "store");
@@ -63,134 +76,95 @@ describe.skipIf(!CAN_RUN)("真实磁盘满", () => {
       app: APP,
       host,
     });
+    runtime.collections.register({ id: "notes", shapeVersion: 1, sensitivity: "header-only" });
+    const runtimeNotes = runtime.collections.open("notes");
     try {
       // 一、盘还空着时先提交一条，读得回来。
-      const kept = await runtime.store.commit({
-        kind: "notes",
+      const kept = await runtimeNotes.update({
         id: "keep-me",
         expectedVersion: 0,
-        metadata: { text: "this must survive" },
+        header: { text: "this must survive" },
       });
       expect(kept.version).toBe(1);
 
       // 二、把盘真填满。**逐级缩小块**——只用 64KB 会在末尾留下一条缝，
       // 一条几 KB 的记录照样塞得进去，那就没测到磁盘满。
-      let filled = 0;
-      let index = 0;
-      for (const size of [64 * 1024, 4096, 512, 1]) {
-        const chunk = Buffer.alloc(size, 0x61);
-        for (;;) {
-          try {
-            writeFileSync(join(MOUNT, `fill-${index}`), chunk);
-            index += 1;
-            filled += 1;
-          } catch {
-            break;
-          }
-        }
-      }
-      expect(filled).toBeGreaterThan(0);
+      fill();
 
       // 三、这时提交必须**失败**，而且是一个说得出名字的错——
       // 不是随便一个 ENOSPC 冒泡上来。
-      let code: string | undefined;
+      let failure: PrologueError | undefined;
       try {
-        await runtime.store.commit({
-          kind: "notes",
+        await runtimeNotes.update({
           id: "cannot-fit",
           expectedVersion: 0,
-          metadata: { text: "x".repeat(4096) },
+          header: { text: "x".repeat(4096) },
         });
       } catch (error) {
-        code = (error as PrologueError).code;
+        failure = error as PrologueError;
       }
-      expect(code).toBe("STORAGE_QUOTA_EXCEEDED");
+      expect(failure?.code).toBe("STORAGE_QUOTA_EXCEEDED");
 
       // 四、关键的一半：**先前那条还在，而且没被写坏**。
-      // 临时文件加原子改名的意义就在这里——写不下的那次不会波及已提交的。
-      const survivor = await runtime.store.get({ kind: "notes", id: "keep-me" });
+      // SQLite 事务失败不应波及此前已提交的内容。
+      const survivor = await runtimeNotes.get("keep-me");
       expect(survivor?.version).toBe(1);
-      expect(survivor?.metadata).toEqual({ text: "this must survive" });
+      expect(survivor?.header).toEqual({ text: "this must survive" });
 
       // 五、错误里没有路径——App 拿不到数据库在哪。
-      expect(JSON.stringify(survivor)).not.toContain(MOUNT);
+      expect(JSON.stringify(failure)).not.toContain(MOUNT);
+      expect(failure?.message).not.toContain(MOUNT);
     } finally {
       await runtime.shutdown();
       await host.closeStorage();
     }
   }, 120_000);
 
-  /*
-   * 批量提交：**要么全成要么全不成**。
-   *
-   * 关键是让批次**写到一半**才失败——盘一开始就满的话第一条就写不下，
-   * 回滚那条路根本没走到（我第一版就是这样，变异测试照样绿）。
-   * 所以先填满，再腾出一小块：够第一条小记录落盘，不够第二条大的。
-   */
-  it("一批写到一半失败时，已经落盘的那几条被放回原样", async () => {
+  it("批量写入第一条成功后容量耗尽，重开不见半批", async () => {
     const storageRoot = join(MOUNT, "batch-store");
     mkdirSync(storageRoot, { recursive: true });
     const host = createNodeHost({ storageRoot });
     const runtime = await createRuntime({ app: APP, host });
+    runtime.collections.register({ id: "notes", shapeVersion: 1, sensitivity: "header-only" });
+    const runtimeNotes = runtime.collections.open("notes");
     try {
-      await runtime.store.commit({
-        kind: "notes",
-        id: "existing",
-        expectedVersion: 0,
-        metadata: { text: "original" },
+      await runtimeNotes.update({
+        id: "existing", expectedVersion: 0, header: { text: "original" },
       });
-
-      // 填满，同时记下那些 4KB 的块——待会儿腾一个出来。
-      const small: string[] = [];
-      let index = 0;
-      for (const size of [64 * 1024, 4096, 512, 1]) {
-        const chunk = Buffer.alloc(size, 0x62);
-        for (;;) {
-          const name = join(MOUNT, `bfill-${index}`);
-          try {
-            writeFileSync(name, chunk);
-            if (size === 4096) small.push(name);
-            index += 1;
-          } catch {
-            break;
-          }
-        }
-      }
-      // 腾出约 12KB：够几条小记录，不够一条 64KB 的。
-      for (const name of small.slice(0, 3)) {
-        rmSync(name, { force: true });
-      }
-
-      let failed = false;
+      fill();
+      // 只观察真实 SQLite 写调用，保留原实现。WAL 可能到提交时才报容量不足。
+      const writes = vi.spyOn(StatementSync.prototype, "run");
       try {
-        await runtime.store.commitBatch([
-          // 这一条小，落得下。
-          { kind: "notes", id: "existing", expectedVersion: 1, metadata: { text: "CHANGED" } },
-          // 这一条 64KB，落不下——批次在这里断。
-          { kind: "notes", id: "fresh", expectedVersion: 0, metadata: { text: "z".repeat(64 * 1024) } },
-        ]);
-      } catch {
-        failed = true;
+        await expect(runtimeNotes.writeBatch([
+          { id: "existing", expectedVersion: 1, header: { text: "CHANGED" } },
+          { id: "fresh", expectedVersion: 0, header: { text: "z".repeat(64 * 1024) } },
+        ])).rejects.toMatchObject({ code: "STORAGE_QUOTA_EXCEEDED" });
+        const ids = writes.mock.calls.map(args => args[1]);
+        const first = ids.indexOf("existing");
+        expect(first).toBeGreaterThanOrEqual(0);
+        expect(writes.mock.results[first]?.type).toBe("return");
+        expect(ids.indexOf("fresh")).toBeGreaterThan(first);
+      } finally {
+        writes.mockRestore();
       }
-      expect(failed).toBe(true);
-
-      for (let i = 0; i < index; i += 1) {
-        try {
-          rmSync(join(MOUNT, `bfill-${i}`), { force: true });
-        } catch {
-          // 腾不掉不改变判据。
-        }
-      }
-
-      // **第一条被放回原样**——不是批次里那个 CHANGED。没有回滚的话这里会是 CHANGED。
-      const existing = await runtime.store.get({ kind: "notes", id: "existing" });
-      expect(existing?.metadata).toEqual({ text: "original" });
-      expect(existing?.version).toBe(1);
-      // 第二条本来就没写成。
-      expect(await runtime.store.get({ kind: "notes", id: "fresh" })).toBeUndefined();
     } finally {
+      clearFill();
       await runtime.shutdown();
       await host.closeStorage();
+    }
+
+    const nextHost = createNodeHost({ storageRoot });
+    const reopened = await createRuntime({ app: APP, host: nextHost });
+    reopened.collections.register({ id: "notes", shapeVersion: 1, sensitivity: "header-only" });
+    const reopenedNotes = reopened.collections.open("notes");
+    try {
+      const existing = await reopenedNotes.get("existing");
+      expect(existing?.header).toEqual({ text: "original" });
+      expect(existing?.version).toBe(1);
+      expect(await reopenedNotes.get("fresh")).toBeUndefined();
+    } finally {
+      await reopened.shutdown();
+      await nextHost.closeStorage();
     }
   }, 120_000);
 });

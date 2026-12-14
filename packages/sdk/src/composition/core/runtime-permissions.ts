@@ -44,6 +44,7 @@ export interface RunPermissions {
    * 那一份；有父亲却没有记录（App 自己分叉、身份没来得及落盘就断了、父跑当时就说不出是谁）就**说不出是谁**——这一跑的提案按
    * 「问人」处理，「记住」只批一次，绝不拿 Runtime 级身份顶替；没有父亲才用 Runtime 级身份。
    */
+  resolve(start: { readonly identity: PermissionIdentity | undefined; readonly session: string; readonly child: boolean }): PermissionIdentity | undefined;
   bind(run: string, start: {
     readonly identity: PermissionIdentity | undefined;
     readonly rootId: string | undefined;
@@ -115,6 +116,9 @@ export function createRunPermissions(
       });
     }
   };
+  const resolve: RunPermissions["resolve"] = start => start.identity !== undefined
+    ? frozenIdentity(start.identity)
+    : start.child ? children.get(start.session) : runtimeIdentity;
   return {
     wiring: {
       port: given.port,
@@ -144,10 +148,9 @@ export function createRunPermissions(
         }
       },
     },
+    resolve,
     bind: (run, start) => {
-      const identity = start.identity !== undefined
-        ? frozenIdentity(start.identity)
-        : start.child ? children.get(start.session) : runtimeIdentity;
+      const identity = resolve(start);
       runs.set(run, { identity, rootId: start.rootId });
     },
     release: (run) => {
@@ -223,7 +226,9 @@ export function permissionTargetOf(subject: PolicySubject, rootId: string | unde
         : { what: "tool", name: subject.name };
     }
     case "command":
-      return { what: "command", argv: [subject.executable, ...subject.argv] };
+      return { what: "command", argv: [subject.executable, ...subject.argv],
+        ...(subject.executionMode && { executionMode: subject.executionMode }),
+        ...(subject.afterWrite && { afterWrite: { ...subject.afterWrite, rootRef: { ...subject.afterWrite.rootRef } } }) };
     case "path":
       return { what: "path", ...(rootId === undefined ? {} : { rootId }), segments: subject.segments };
     case "network":

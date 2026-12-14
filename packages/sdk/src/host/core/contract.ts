@@ -1,3 +1,4 @@
+import type { WorkspaceTextFile, WorkspaceTextRequest } from "./workspace-text.js";
 import type { NetworkAddressPolicy, NetworkAllowance, NetworkChannel } from "./network-guard.js";
 import type { SandboxGrants } from "./sandbox-grants.js";
 import type { HostStorage } from "./storage-contract.js";
@@ -41,8 +42,10 @@ export interface HostHandshakeRequest {
  * major 3：命令请求带 `stdin` 与 `envWithoutUserinfo`，交互读带 `waitMs`，后台 / 交互输出是滑动窗口
  * （`droppedBytes` / `stderrDroppedBytes`）。老壳（2.x）会悄悄丢掉 `stdin`（只会拦的命令型钩子就成了什么也不做）
  * 和 `envWithoutUserinfo`（带凭据的代理地址交给 MCP 子进程），所以握手就拒。
+ * major 4：按需选择行窗与预览，显式指定整读拒绝条件。旧壳缺省 64 KiB，忽略选区和进度。
+ * major 5：凭据枚举、独立命令字节游标与 Host 对等。
  */
-export const HOST_PROTOCOL_MAJOR = 3;
+export const HOST_PROTOCOL_MAJOR = 5;
 export const HOST_PROTOCOL_MINOR = 0;
 
 /**
@@ -91,6 +94,8 @@ export interface HostCapabilityManifest {
   readonly protocol: Readonly<{ major: number; minor: number }>;
   readonly hostInstanceId: string;
   readonly platform: "macos" | "windows" | "linux" | "unknown";
+  /** The native Host explicitly enables individually approved commands outside the workspace. */
+  readonly commandEscalation?: boolean;
   readonly capabilities: HostCapabilityTable;
   /**
    * 企业网络：代理与信任。两台 Host 都照实报；**读不出来就是 `undefined`**，读的一侧不猜。
@@ -258,13 +263,13 @@ export interface ModelNetworkPrepareInput {
    * 不设总时长表：总超时会掐掉还在吐字的长流，拿到头后只看静默（两台 Host 同一口径）。
    */
   readonly idleTimeoutMs?: number;
-  readonly authScheme: ModelAuthScheme;
+  readonly authScheme: ModelAuthScheme | { readonly mcpHeader: string };
   readonly extraHeaders?: Readonly<Record<string, string>>;
   /**
    * 派出前要替进体里的附件。**Host 侧替换**——把整图 base64 进 JS
    * 再拼进 body，就等于「界面进程不持有整图」那条从没成立过。
    *
-   * 只有报了 `resource.intake: present` 的 Host 才有暂存可替（桌面 Tauri Host 还没有）。
+   * 只有报了 `resource.intake: present` 的 Host 才有暂存可替。
    */
   readonly attachments?: readonly AttachmentSubstitution[];
 }
@@ -316,6 +321,7 @@ export type DispatchState = "not-dispatched" | "dispatched" | "unknown";
 /** 一次性派出许可。用掉就没了，过期作废。 */
 export interface DispatchPermit {
   readonly id: string;
+  /** Opaque Host address, equal to openDispatch's input key. It is not the App's original request key. */
   readonly fingerprint: string;
   readonly expiresAtMs: number;
 }
@@ -359,12 +365,6 @@ export interface WorkspaceGrant {
 export interface WorkspaceEntry {
   readonly path: string;
   readonly kind: "file" | "dir";
-}
-
-export interface WorkspaceMatch {
-  readonly path: string;
-  readonly line: number;
-  readonly text: string;
 }
 
 /** 一次补丁提案。**基础内容要一起交**，Host 应用前拿它核对。 */
@@ -444,12 +444,14 @@ export interface LogSlice {
    * 崩在写一半的那条**不能当成完整记录**——它反序列化出来可能刚好
    * 是个合法对象，而里面少了半截。
    */
+  /** More physical bytes follow this window. */
+  readonly more?: boolean;
   readonly partialTail: boolean;
 }
 
 export interface LogHandle {
   readonly name: string;
-  /** 打开这一刻的末尾偏移。重启后它就是「上次写到哪」。 */
+  /** 打开这一刻最后完整记录的末尾偏移。崩溃残尾不占用下一笔的起点。 */
   readonly end: number;
   /**
    * 追加一段。**同一段日志的追加是串行的**，回这一条的起止偏移。
@@ -487,8 +489,9 @@ export interface WorkspaceWatch {
 export interface BackgroundOutput {
   readonly stdout: string;
   readonly stderr: string;
-  /** 下次从这里续取。 */
+  /** Absolute raw byte positions, excluding an unfinished UTF-8 sequence until EOF. */
   readonly cursor: number;
+  readonly stderrCursor: number;
   /** 进程结束了没有。 */
   readonly done: boolean;
   /** 结束了才有。超时或被掐时是 `undefined`。 */
@@ -536,6 +539,8 @@ export interface RewindPreview {
     readonly current: string | undefined;
     /** 回退之后会变成的那一版的摘要。当时不存在则 `undefined`（回退＝删掉）。 */
     readonly restored: string | undefined;
+    /** Byte previews with verified originals. null means absent, never “unavailable”. */
+    readonly byteLengths?: { readonly current: number | null; readonly restored: number | null };
     /**
      * 完整两端正文。只在 `includeContents=true` 且未超限时出现。
      * 不存在时 `exists=false` 且 `text` 为空串；已存在空文件是 `exists=true`。
@@ -580,6 +585,10 @@ export interface PatchReceipt {
 }
 
 export interface CommandRequest {
+  /** Separately authorized workspace expansion for this command only. */
+  readonly escalate?: boolean;
+  /** Dedicated checkout chosen by the trusted installer, never taken from model tool input. */
+  readonly checkout?: { readonly directory: string; readonly localSource?: string };
   readonly rootRef: ExactRef<"authorized-root">;
   /** 可执行文件名。**不是一段 shell 字符串。** */
   readonly executable: string;
@@ -612,14 +621,23 @@ export interface CommandRequest {
    * 这一笔在沙箱**之内**点名再要的路径或网络。见 `SandboxGrants`。
    *
    * Host 拿到之后**再核一遍**（形状、绝对路径），有 OS 隔离时按声明
-   * 放开点名的那几处、其余照旧；报 `sandbox: absent` 的 Host 照跑，
+   * 放开点名的那几处、其余照旧；报 `sandbox: absent` 的 Host 需有缺失隔离的知情同意，
    * 不假装已隔离。和「跑在沙箱外」不是一回事——那一笔不带这个字段。
    */
   readonly grants?: SandboxGrants;
 }
 
 /** 开交互进程的请求：和命令同形，只是没有一次写完就关的 `stdin`——交互进程的 stdin 是活的。 */
-export type InteractiveRequest = Omit<CommandRequest, "stdin">;
+/** null selects a Host-owned empty directory for an unrooted service. */
+export type InteractiveRequest = Omit<CommandRequest, "stdin" | "rootRef"> & {
+  readonly rootRef: CommandRequest["rootRef"] | null;
+};
+
+/** A bounded live snapshot. A zero count confirms the process has started. */
+export interface CommandProgress {
+  readonly bytes: number;
+  readonly tail: readonly string[];
+}
 
 export interface CommandReceipt {
   /**
@@ -686,8 +704,11 @@ export interface HostIntake {
   }): Promise<IntakeReceipt>;
   /** 整批发布。**要么全部成为正式内容，要么一个都不是。** */
   publish(input: { readonly stageIds: readonly string[] }): Promise<void>;
-  /** 丢弃暂存。取消或崩溃留下的孤儿走这里。**同样先废那一条的密钥。** */
-  discard(input: { readonly stageIds: readonly string[] }): Promise<void>;
+  /** 丢弃已签发但未消费的来源和暂存。带 sources 时只清理来源匹配的未发布暂存。重复丢弃无动作。 */
+  discard(input: {
+    readonly stageIds: readonly string[];
+    readonly sources?: readonly ExactRef<"intake-source">[];
+  }): Promise<void>;
   /**
    * 销毁已发布的内容：**先废这一条的密钥，再删文件**。
    *
@@ -698,6 +719,8 @@ export interface HostIntake {
    */
   destroy(input: {
     readonly stageIds: readonly string[];
+    /** When present, retire only the named sources, even if an id has been reused. */
+    readonly sources?: readonly ExactRef<"intake-source">[];
   }): Promise<{ readonly destroyed: readonly string[] }>;
   /** 分块读回已发布的字节。一次最多 `length`，永远不给整份。 */
   read(input: {
@@ -790,19 +813,7 @@ export interface WorkspaceReadPort {
     readonly rootRef: ExactRef<"authorized-root">;
     readonly path: string;
   }): Promise<{ readonly entries: readonly WorkspaceEntry[] }>;
-  searchFiles(input: {
-    readonly rootRef: ExactRef<"authorized-root">;
-    readonly query: string;
-    readonly path: string;
-  }): Promise<{ readonly matches: readonly WorkspaceMatch[]; readonly truncated?: boolean }>;
-  readFile(input: {
-    readonly rootRef: ExactRef<"authorized-root">;
-    readonly path: string;
-    /**
-     * 整份读的字节上限，默认 64KB，最多 2MB。只在正文不整份进模型上下文时放宽：编辑（只出差异）和取行窗。
-     */
-    readonly maxBytes?: number;
-  }): Promise<{ readonly path: string; readonly text: string; readonly digest: string }>;
+  readFile(input: WorkspaceTextRequest): Promise<WorkspaceTextFile>;
 }
 
 /** 读钟。**只读**——拨钟不是任何域模块的事。 */
@@ -855,6 +866,8 @@ export interface PrologueHost {
    * 和替换一样：**飞行中的许可不受影响**。
    */
   deleteCredential(input: { readonly ref: ExactRef<"credential"> }): Promise<CredentialDestruction>;
+  /** 当前应用的凭据元数据。 */
+  listCredentials(): Promise<readonly CredentialSnapshot[]>;
   /** 查状态，不读明文。 */
   inspectCredential(input: {
     readonly ref: ExactRef<"credential">;
@@ -901,11 +914,6 @@ export interface PrologueHost {
     readonly rootRef: ExactRef<"authorized-root">;
     readonly path: string;
   }): Promise<{ readonly entries: readonly WorkspaceEntry[] }>;
-  searchFiles(input: {
-    readonly rootRef: ExactRef<"authorized-root">;
-    readonly query: string;
-    readonly path: string;
-  }): Promise<{ readonly matches: readonly WorkspaceMatch[]; readonly truncated?: boolean }>;
   /**
    * 读一个文件。**摘要和正文出自同一次读取**。
    *
@@ -913,14 +921,7 @@ export interface PrologueHost {
    * 盘上的字节。上层靠它回答「这份内容还是不是刚才那一份」；在 JS 里
    * 重算会经过一次编解码往返，那就不是同一个断言了。
    */
-  readFile(input: {
-    readonly rootRef: ExactRef<"authorized-root">;
-    readonly path: string;
-    /**
-     * 整份读的字节上限，默认 64KB，最多 2MB。只在正文不整份进模型上下文时放宽：编辑（只出差异）和取行窗。
-     */
-    readonly maxBytes?: number;
-  }): Promise<{ readonly path: string; readonly text: string; readonly digest: string }>;
+  readFile(input: WorkspaceTextRequest): Promise<WorkspaceTextFile>;
   /**
    * 按**字节**读授权根里的一份文件。
    *
@@ -1020,7 +1021,7 @@ export interface PrologueHost {
    *
    * 起不来（不在 PATH 上、没有执行权限）报 `COMMAND_FAILED`，**不交回执**：和后台、交互进程同一句。
    */
-  runCommand(request: CommandRequest): Promise<CommandReceipt>;
+  runCommand(request: CommandRequest, onProgress?: (progress: CommandProgress) => void): Promise<CommandReceipt>;
   /**
    * 掐掉一条还在跑的命令。**整棵子进程树一起**。
    *
@@ -1055,6 +1056,7 @@ export interface PrologueHost {
     readonly commandId: string;
     /** 上次取到哪。不给就从头。 */
     readonly cursor?: number;
+    readonly stderrCursor?: number;
   }): Promise<BackgroundOutput>;
   /** 等它结束。**已经结束的立刻返回**，不是再等一遍。 */
   waitBackgroundCommand(commandId: string): Promise<CommandReceipt>;
@@ -1080,7 +1082,7 @@ export interface PrologueHost {
   /**
    * 读到目前为止的输出。按游标续取。
    *
-   * 游标是 stdout 的**字节**位置。读到哪就把哪之前的放掉；stderr 交出去一次就放掉（`HP-27`）。
+   * 游标是 stdout 的**字节**位置。读到哪就把哪之前的放掉；stderr 有独立游标时亦同，省略时交出去一次就放掉（`HP-27`）。
    * 输出攒在一个只留最新字节的滑动窗口里（大小是 Host 的选项）：读得太慢，窗口外的旧字节就丢了，
    * 丢了多少写在 `droppedBytes` / `stderrDroppedBytes` 里——子进程从不因为没人读而卡住。
    *
@@ -1091,6 +1093,7 @@ export interface PrologueHost {
   readInteractive(input: {
     readonly sessionId: string;
     readonly cursor?: number;
+    readonly stderrCursor?: number;
     readonly waitMs?: number;
   }): Promise<BackgroundOutput>;
   /** 关掉，杀整棵进程树。**已经关掉的再关一次不是错误。** */
@@ -1102,7 +1105,7 @@ export interface PrologueHost {
    * 成一行交给它，它回一个偏移——**换 Host 不该重写事件语义**，
    * 所以这一层只留物理部分。
    */
-  openLog(input: { readonly name: string }): Promise<LogHandle>;
+  openLog(input: { readonly name: string; readonly maxRecordBytes?: number }): Promise<LogHandle>;
   /**
    * 拿一段有期限的**跨进程独占**。
    *

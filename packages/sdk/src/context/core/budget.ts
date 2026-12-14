@@ -28,7 +28,7 @@ export function createConservativeCounter(): TokenCounter {
     count(text: string): TokenCount {
       // 按字节算再留一成余量。CJK 一字多字节，正好偏保守。
       const bytes = new TextEncoder().encode(text).byteLength;
-      const tokens = Math.ceil((bytes / 3.5) * 1.1);
+      const tokens = conservativeTokensForBytes(bytes);
       return { tokens, basis: "conservative-estimate" };
     },
   };
@@ -71,4 +71,22 @@ export function createBudgetLedger(input: {
       return total + input.counter.count(text).tokens <= input.windowTokens;
     },
   };
+}
+
+const BYTES_PER_TOKEN = 3.5;
+const ESTIMATE_MARGIN = 1.1;
+
+/** A UTF-16 code unit uses at most three UTF-8 bytes. A supplementary character uses two units. */
+const MAX_UTF8_PER_UNIT = 3;
+export type UntrustedLimit = number | Readonly<{ windowRatio: number }>;
+
+export function untrustedCharLimit(limit: UntrustedLimit | undefined, windowTokens: number): number | undefined {
+  if (limit === undefined || typeof limit === "number") return limit;
+  const tokens = Math.floor(windowTokens * limit.windowRatio);
+  return Math.max(1, Math.floor(tokens * BYTES_PER_TOKEN / (ESTIMATE_MARGIN * MAX_UTF8_PER_UNIT)));
+}
+
+/** Apply the same local estimate without handing opaque protocol material to a custom counter. */
+export function conservativeTokensForBytes(bytes: number): number {
+  return Math.ceil((bytes / BYTES_PER_TOKEN) * ESTIMATE_MARGIN);
 }

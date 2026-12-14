@@ -35,7 +35,7 @@ const call = (name: string, args: Record<string, unknown>) => ({
   ],
 });
 
-describe("Skill 自动选用：元数据、选择器与按需读取", () => {
+describe("Skill 目录、显式选择与按需读取", () => {
   it("**目录只带元数据，正文要 read 才出来**", () => {
     const registry = createSkillRegistry();
     const skill = registry.register(manifest());
@@ -52,30 +52,21 @@ describe("Skill 自动选用：元数据、选择器与按需读取", () => {
     expect(registry.read({ ref: skill.ref, part: { kind: "resource", path: "refs/checklist.md" } }).text).toBe("CHECKLIST TEXT");
   });
 
-  it("**选择器只选 ≤ maxSelected 份，而且说得出理由**", () => {
+  it("keeps caller selection explicit and intersects it with capability grants", () => {
     const registry = createSkillRegistry();
-    registry.register(manifest({ id: "skills.diff" }));
-    registry.register(manifest({ id: "skills.release", whenToUse: ["cut a release"], appliesTo: ["release"], description: "Cut a release" }));
-    registry.register(manifest({ id: "skills.quiet", whenToUse: ["silence"], appliesTo: ["volume"], description: "Turn it down" }));
-    const picked = registry.router({ task: "clean up the diff before review, then cut a release", capabilities: [], maxSelected: 2 });
-    expect(picked.maxSelected).toBe(2);
-    expect(picked.selected.length).toBe(2);
-    expect(picked.selected.map((one) => one.id)).toEqual(["skills.diff", "skills.release"]);
-    for (const one of picked.selected) {
-      expect(one.reason.length).toBeGreaterThan(0);
-      expect(one.matched.length).toBeGreaterThan(0);
-      expect(JSON.stringify(one)).not.toContain("THE BODY");
-    }
-    // 没命中的那份也说得出来为什么没选。
-    expect(picked.passedOver.some((one) => one.id === "skills.quiet" && one.reason.includes("no condition matched"))).toBe(true);
+    const ids = Array.from({ length: 12 }, (_, i) => "entry-" + i);
+    for (const id of ids) registry.register(manifest({ id, whenNotToUse: ["diff"], appliesTo: ["diff"] }));
+    registry.register(manifest({ id: "other", requiresCapabilities: ["media"] }));
+    const selected = registry.catalog({ capabilities: [], ids: [...ids, "other"] });
+    expect(selected.entries.map(entry => entry.id)).toEqual([...ids].sort());
+    expect(selected.entries.every(entry => entry.whenNotToUse?.[0] === "diff")).toBe(true);
+    expect(registry.catalog({ capabilities: ["media"], ids: [] }).entries).toEqual([]);
+    expect(registry.catalog({ capabilities: ["media"], ids: ["other"] }).entries.map(e => e.id)).toEqual(["other"]);
   });
 
-  it("**whenNotToUse 命中就不选**", () => {
-    const registry = createSkillRegistry();
-    registry.register(manifest());
-    const picked = registry.router({ task: "publish a release of the diff", capabilities: [], maxSelected: 3 });
-    expect(picked.selected).toEqual([]);
-    expect(picked.passedOver[0]?.reason).toContain("whenNotToUse");
+  it.each(["..\\outside", "C:/report.txt", "reference\u0000/hidden"])("keeps resource paths relative (%s)", path => {
+    expect(() => createSkillRegistry().register(manifest({ resources: [{ path, kind: "reference", text: "" }] })))
+      .toThrow(expect.objectContaining({ code: "SKILL_RESOURCE_PATH_INVALID" }));
   });
 
   it("**路径逃逸在登记就被拒，缺失的那一份读不到**", () => {
@@ -90,7 +81,7 @@ describe("Skill 自动选用：元数据、选择器与按需读取", () => {
     expect(codeOf(() => registry.read({ ref: skill.ref, part: { kind: "resource", path: "refs/missing.md" } }))).toBe("SKILL_RESOURCE_NOT_FOUND");
     const noBody = registry.register(manifest({ id: "s2", body: undefined }));
     expect(codeOf(() => registry.read({ ref: noBody.ref, part: { kind: "body" } }))).toBe("SKILL_BODY_MISSING");
-    // 精确版本：同一 id 的另一版没有这一份。
+    // 同一 id 替换后，实时登记不再提供旧参考材料。
     const v2 = registry.register(manifest({ version: 2, resources: [] }));
     expect(codeOf(() => registry.read({ ref: v2.ref, part: { kind: "resource", path: "refs/checklist.md" } }))).toBe("SKILL_RESOURCE_NOT_FOUND");
   });

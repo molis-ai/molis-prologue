@@ -231,7 +231,11 @@ export function checkLocalStructure(
 export function checkDeclaredToolCalls(
   calls: readonly ToolCall[],
   tools: readonly ToolSpec[],
+  required: boolean,
 ): void {
+  if (required && calls.length === 0) {
+    throw createPrologueError("MODEL_STRUCTURED_INVALID", "The response did not include a required tool call.");
+  }
   const declared = new Map(tools.map((tool) => [tool.name, tool.parameters as JsonSchema]));
   const unknown = calls.filter((call) => !declared.has(call.name)).map((call) => call.id);
   if (unknown.length > 0) {

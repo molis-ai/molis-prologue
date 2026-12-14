@@ -12,6 +12,9 @@ export interface TauriIpc {
   Channel: new () => { onmessage: ((message: unknown) => void) | null };
 }
 
+// Execution and immediate cancellation can enter this loader in the same tick.
+// Share only the in-flight import, not the Host, credentials or capability check.
+let loading: Promise<TauriIpc> | undefined;
 export async function ipc(): Promise<TauriIpc> {
   const internals = (globalThis as { __TAURI_INTERNALS__?: { invoke?: unknown } }).__TAURI_INTERNALS__;
   if (internals?.invoke === undefined) {
@@ -20,10 +23,8 @@ export async function ipc(): Promise<TauriIpc> {
       "Tauri Host is not available. This build must run inside the desktop window, not a browser tab.",
     );
   }
-  const mod = (await import("@tauri-apps/api/core")) as {
-    invoke: TauriIpc["invoke"];
-    Channel: TauriIpc["Channel"];
-  };
+  loading ??= import("@tauri-apps/api/core").finally(() => { loading = undefined; });
+  const mod = await loading;
   return { invoke: mod.invoke, Channel: mod.Channel };
 }
 
@@ -46,6 +47,9 @@ const NETWORK_ERROR_CODES: ReadonlySet<string> = new Set(["MODEL_HTTP_ERROR", "M
  */
 export function hostError(raw: unknown): PrologueError {
   const base = errorFromUnknown(raw);
+  if (base.code === "STORAGE_ENCRYPTION_UNAVAILABLE" && typeof raw === "object" && raw !== null &&
+      "bodyRejected" in raw && raw.bodyRejected === true)
+    return createPrologueError(base.code, base.safeMessage, { bodyRejected: true });
   if (base === raw || typeof raw !== "object" || raw === null || !NETWORK_ERROR_CODES.has(base.code)) return base;
   const held = raw as { status?: unknown; providerReason?: unknown; retryable?: unknown };
   const detail = {

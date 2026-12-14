@@ -1,12 +1,12 @@
 export {
   createMemoryStore,
   memoryKeywords,
-  MEMORY_META_LIMITS,
   MEMORY_ROW_SHAPE,
   DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY,
   type MemoryApproval,
   type MemoryMeta,
-  type MemoryObjectRef,
+  type CandidateAddress,
+  type CandidateMergeTarget,
   type CandidateBox,
   type MemorySourceRef, type MemorySourceIdentity, type MemorySourceSnapshot, type MemorySourceRequest, type MemorySourcePort,
   type MemoryRecord,
@@ -22,6 +22,8 @@ export {
   type MemoryHistoryOptions,
   type MemoryStoredRow,
   type MemoryScope,
+  type MemoryScopeDecisions,
+  type ScopeSelection,
   type MemoryRowStore,
   type ScopePreview,
   type StoredMemory,
@@ -62,7 +64,7 @@ export { type MemoryManagementFilter, type MemoryPageQuery, type MemoryPage, typ
 
 export type { MemoryRecaller, MemoryRecallReader, MemoryRecallerResult, MemoryRecallerUsage } from "../core/recaller.js";
 
-export { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryExtractor, type MemoryFormationSlot, type MemoryFormationLimits, type MemoryFormationInput, type MemoryFormationItem, type MemoryFormationResult, type MemoryExtractionDraft, type MemoryExtractionUsage } from "../core/formation.js";
+export { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryExtractor, type MemoryFormationSlot, type MemoryFormationLimits, type BeforeCompaction, type MemoryFormationInput, type MemoryFormationItem, type MemoryFormationResult, type MemoryExtractionDraft, type MemoryExtractionUsage } from "../core/formation.js";
 
 export { type MemoryPromotionPolicy, type MemoryPromotionIdentity, type MemoryPromotionRequest, type MemoryPromoted } from "../core/index.js";
 

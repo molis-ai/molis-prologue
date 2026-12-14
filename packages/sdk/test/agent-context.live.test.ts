@@ -87,6 +87,7 @@ describe("真实项目上的上下文装配", () => {
      */
     const clockItem = pack.items.find((one) => one.origin === "runtime:clock");
     expect(clockItem?.source).toBe("developer");
+    expect(clockItem?.zone).toBe("dynamic");
     await runtime.shutdown();
   });
 

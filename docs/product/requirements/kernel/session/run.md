@@ -66,3 +66,9 @@ Run 和尝试的状态只有 Session 这条线写。Agent 或 Function 请求开
 **跨重启部分（重启后终态可回放、未知结果可查询）要求一个持久化写 owner，持久化进入切片后才适用。** 在那之前，进程退出即视为不可恢复，不得用「重启后重新跑一次」冒充回放。
 
 2026-09-11 持久化补充切片见 [Run 恢复合同](../../../../slices/run-recovery.md)。持久 Session 的执行前记录、同记录终态提交及只读未结束查询在该切片验收；临时 Session 仍不承诺跨进程。该切片已通过真实进程、持久化故障及消费回归验收；没有内存列表替代跨进程证据。
+
+### 回答后接续
+
+`runtime.answerAndContinue({ session, run, pending, answer, assertCurrent })` 只处理属于这个会话和运行的文字题、问卷。原执行者还在就原地交付。停放题要带 `sessions.inspectRecovery` 返回的 `expectedVersion`。仅回答时返回 `queued`，主动指定 `resume: { start, agent, ... }` 时沿 `startAgentRun` 开新跑。`start` 省略 messages，历史与唯一这条排队答案作为开场。新授权、根、工具和模型由 App 提供。`assertCurrent` 是同步权限复核，交付和重新开跑均要通过。
+
+题的精确引用是重送身份。重试不再交第二次，已经携带或撤回不再开跑。新跑被拒时保留已接收的答案，用回执里的 inputId 查询 `session.locateInput`。若关机打断交卷与排队之间的步骤，`inspectRecovery` 从同一等待账补做。审批和未知写仍走原来的审批和对账。原 `pendings.answer`、`sessions.answerInterrupted` 仍可分别使用。

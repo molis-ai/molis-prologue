@@ -62,3 +62,30 @@ export function stableStringify(value: unknown): string {
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   return `{${entries.map(([key, held]) => `${JSON.stringify(key)}:${stableStringify(held)}`).join(",")}}`;
 }
+
+/** For already copied data at a JSON boundary. Shared references are fine, cycles and lossy values are not. */
+export function isJsonData(value: unknown): boolean {
+  const parents = new Set<object>();
+  const check = (item: unknown): boolean => {
+    if (item === null || typeof item === "string" || typeof item === "boolean") return true;
+    if (typeof item === "number") return Number.isFinite(item);
+    if (typeof item !== "object" || parents.has(item)) return false;
+    if (Array.isArray(item)) {
+      if (Object.keys(item).length !== item.length) return false;
+    } else if (Object.prototype.toString.call(item) !== "[object Object]") return false;
+    parents.add(item);
+    for (const child of Array.isArray(item) ? item : Object.values(item)) {
+      if (!check(child)) return false;
+    }
+    parents.delete(item);
+    return true;
+  };
+  return check(value);
+}
+
+/** Bind one owner's fixed-shape JSON operation without exposing the original in a receipt. */
+export async function operationDigest(input: object | string): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify(input));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
+}

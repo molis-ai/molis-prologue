@@ -3,9 +3,9 @@
  */
 
 import { createPrologueError, errorFromUnknown, type ExactRef } from "../../kernel/core/index.js";
-import { screenInbound, withReminders } from "../../context/core/index.js";
-import { isUnknownWriteError } from "../../tool/core/index.js";
-import { assistantToolsRecord, toolResultRecord } from "./compaction-history.js";
+import { DISCOVERY_OBSERVATION, screenInbound } from "../../context/core/index.js";
+import { isUnknownWriteError, contextTextOf, readDeliveryOf, observationSourcesOf } from "../../tool/core/index.js";
+import { dispatchReceipt, referenceObservation, assistantToolsRecord, toolResultRecord, windowTokensUsed } from "./compaction-history.js";
 import { mayRunCall, type LoopScope, type TurnState, type TurnStep } from "./loop-state.js";
 import { fillPool } from "./loop-concurrency.js";
 
@@ -30,7 +30,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       input.run.emit({ type: "turn-changes", turn: state.turn, changes: changedThisTurn });
     }
   };
-  const nativeBlocks = turnState.wired?.parser.nativeContent?.();
+  const nativeBlocks = turnState.lifted ? undefined : turnState.wired?.parser.nativeContent?.();
   history.push(
     assistantToolsRecord(
       turnState.turnText,
@@ -41,6 +41,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
             target: {
               protocol: turnState.usedTarget.protocol,
               endpoint: turnState.usedTarget.endpoint,
+              ...(turnState.usedTarget.credentialRef && { credentialRef: turnState.usedTarget.credentialRef }),
               model: turnState.usedTarget.model,
             },
           }
@@ -66,6 +67,9 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     }
     // 轮到的这一条起，连着的可并发调用能先开几条开几条（这一条是屏障就一条都不开）。
     fillPool(scope, turnState, index, turnState.callId);
+    let material: string | undefined;
+    let dependencies: string[] = [];
+    let skillAccess: (() => boolean) | undefined;
     let text: string;
     let errorCode: string | undefined;
     /** 整份被卸到哪。没卸就是 `undefined`。 */
@@ -73,6 +77,8 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     /** 这一步的窗口图。失败的调用不带。 */
     let windowImage: ExactRef<"resource"> | undefined;
     /** 内联的那一份截过（头 + 尾）。 */
+    let toolReferences: readonly string[] | undefined;
+    let confirmRead: (() => void) | undefined;
     let truncated = false;
     try {
       const early = earlyStarts.get(call);
@@ -101,18 +107,45 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       }
       // 先开跑过的取现成结果；没跑过的（屏障，或先开时核不过的）现在跑。名单和预算先开那一步已经核过。
       const observed = await (early ?? invokeCall(call, await input.run.now(), turnState.callId));
+      const sources = observationSourcesOf(observed);
+      dependencies = [...new Set(sources.flatMap(source => typeof source !== "string" && "resource" in source ? [source.resource] : []))];
+      const skills = sources.flatMap(source => typeof source !== "string" && "skill" in source ? [source.skill] : []);
+      if (skills.length) skillAccess = input.work.bindSkillAccess?.(skills, call.name);
+      if (skillAccess && !skillAccess()) {
+        skillAccess = undefined;
+        throw createPrologueError("SKILL_NOT_FOUND", "This skill is no longer available.");
+      }
+      const attached = contextTextOf(observed);
       text = observed.text;
       // 整份太大时被卸到资源里。**引用单独带出去**，让事件账能直接
       // 跳过去——从正文里刮一个 id 出来不算「查得到」。
       offloaded = observed.resourceRef;
+      if (attached && skillAccess) {
+        const mayPage = input.recipe.listedToolNames?.().includes("read-resource") ||
+          input.recipe.toolSpecs().some(spec => spec.name === "read-resource");
+        if (!offloaded && mayPage && attached.publish) {
+          const withMethod = [...history, toolResultRecord({ callId: call.id, name: call.name, text: attached.text })];
+          if (windowTokensUsed(scope.prefix(), withMethod, input.recipe.toolSpecs(), input.guards.tokenCounter) > scope.windowTokens) {
+            offloaded = await attached.publish(skillAccess);
+          }
+        }
+        material = attached.text;
+      }
+      toolReferences = observed.toolReferences;
       windowImage = observed.imageRef;
       truncated = observed.truncated;
+      const deliver = readDeliveryOf(observed);
+      if (deliver) {
+        const now = truncated ? (await input.run.now()).wallTimeMs : undefined;
+        confirmRead = () => deliver(now);
+      }
     } catch (error) {
       const mapped = errorFromUnknown(error);
       errorCode = mapped.code;
       // Only a dispatched, unresolved write can stop the run for reconciliation, including inside a script or recipe.
       if (isUnknownWriteError(error)) {
         const held = `${mapped.code}: ${mapped.safeMessage}`;
+        state.resultCount++;
         input.run.emit({ type: "tool-result", callId: call.id, name: call.name, text: held, outcome: "failed", errorCode: mapped.code });
         history.push(toolResultRecord({ callId: call.id, name: call.name, text: held, rereadable: false }));
         input.guards.control.markReconcileRequired();
@@ -124,8 +157,9 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       if (runCancelled() || mapped.code === "CANCELLED") {
         if (needsReconcile() || runCancelled()) {
           const held = `${mapped.code}: ${mapped.safeMessage}`;
+          state.resultCount++;
           input.run.emit({ type: "tool-result", callId: call.id, name: call.name, text: held, outcome: "failed", errorCode: mapped.code });
-          history.push(toolResultRecord({ callId: call.id, name: call.name, text: held }));
+          history.push(toolResultRecord({ callId: call.id, name: call.name, text: held, failed: true }));
           emitTurnChanges();
           concludeHalt(turnState.pending.slice(index + 1), true);
           return "end";
@@ -137,7 +171,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     repeats.noteToolCall({ name: call.name, args: JSON.stringify(call.input), ok: errorCode === undefined });
     // 工具结果是外面来的字。它在线路上是 `tool-result` 帧，提不了权
     // ——但**人该看得见**它想干什么，所以报上去，不拦。
-    const screened = screenInbound(text);
+    const screened = screenInbound(material ?? text);
     if (screened.verdict === "hold") {
       input.run.emit({
         type: "inbound-flagged",
@@ -153,30 +187,52 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
      * 的那些真实事件，重启之后由那些事件重新算得出来。发事件用的还是
      * 工具自己那份 `text`。
      */
+    const again = rereadable(call.name);
     const group = turnState.groups.get(call);
+    if (confirmRead && !errorCode && !runCancelled() && !needsReconcile()) confirmRead();
     input.run.emit({
       type: "tool-result",
       callId: call.id,
       name: call.name,
       text,
+      ...(dependencies.length && { observationIds: dependencies }),
+      ...(skillAccess && { skillBound: true as const }),
+      ...(again && errorCode === undefined && { rereadable: true as const }),
       outcome: errorCode === undefined ? "returned" : "failed",
       ...(errorCode === undefined ? {} : { errorCode }),
       ...(offloaded === undefined ? {} : { resourceRef: offloaded }),
       ...(truncated ? { truncated: true } : {}),
       ...(group === undefined ? {} : { group }),
     });
-    const reminded =
-      input.work.reminders === undefined ? text : withReminders(text, input.work.reminders);
+    // The next request carries live declarations. Historical matches are neither a second
+    // copy of a schema nor authority to send it after the tool has been withdrawn.
+    const observation = toolReferences ? DISCOVERY_OBSERVATION : material ?? text;
+    const receipts: (() => void)[] = [];
+    const reminded = needsReconcile() || runCancelled() ? observation :
+      scope.remind(observation, call.name !== "find-skills", acknowledge => receipts.push(acknowledge));
     // **下一轮的模型前缀里只留有界的那一截。** 整份在资源里，事件账
     // 指得过去；把它整份灌回去，两三次工具调用就能把窗口吃光。
-    const again = rereadable(call.name);
-    history.push(toolResultRecord({
+    if (offloaded && (again || skillAccess)) dependencies = [...dependencies, offloaded.id];
+    history.push({ ...toolResultRecord({
       callId: call.id,
       name: call.name,
       text: reminded,
+      ...(errorCode !== undefined && { failed: true as const }),
+      ...(offloaded && (input.recipe.listedToolNames?.().includes("read-resource") ||
+        input.recipe.toolSpecs().some((spec) => spec.name === "read-resource")) && { resourceRef: offloaded }),
       ...(again === undefined ? {} : { rereadable: again }),
+      ...(toolReferences && { toolReferences }),
       ...(windowImage === undefined ? {} : { imageRef: windowImage }),
-    }));
+    }), cursor: { through: ++state.resultCount },
+      ...(skillAccess && { skillAccess }),
+      ...(receipts.length && { [dispatchReceipt]: { acknowledge() { for (const accept of receipts) accept(); } } }),
+      ...(reminded !== observation && { reminderStart: observation.length }),
+      ...(dependencies.length && { observationIds: dependencies }) });
+    // Independent from preview limits. Prefer the entire method. Only fall back to
+    // a live paged reference when the actual model window can't fit that method.
+    if (material && offloaded && history.at(-1)?.resourceRef && scope.visibleTokens() > scope.windowTokens) {
+      history.push(referenceObservation(history.pop()!, offloaded));
+    }
     if (needsReconcile() || runCancelled()) {
       emitTurnChanges();
       concludeHalt(turnState.pending.slice(index + 1), true);

@@ -1,10 +1,12 @@
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
+import { createServer } from "node:http";
 import { createNodeHost } from "../src/node.js";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import {
+  collectRun,
   createRuntime,
   type PrologueError,
   type Runtime,
@@ -28,6 +30,33 @@ const ANSWER = {
   frames: ['data: {"choices":[{"delta":{"content":"ok"}}]}\n', "data: [DONE]\n"],
 };
 
+async function localModel(first?: readonly string[]) {
+  const requests: { tools?: { function: { name: string } }[]; messages: unknown[] }[] = [];
+  const server = createServer(async (request, response) => {
+    let body = "";
+    for await (const chunk of request.setEncoding("utf8")) body += chunk;
+    requests.push(JSON.parse(body));
+    response.writeHead(200, { "Content-Type": "text/event-stream" });
+    response.end((requests.length === 1 && first ? first : ANSWER.frames).join("\n") + "\n");
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  onTestFinished(async () => {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  });
+  return {
+    endpoint: "http://127.0.0.1:" + (server.address() as { port: number }).port + "/v1/chat/completions",
+    requests,
+    tools: () => requests[0]?.tools?.map(tool => tool.function.name) ?? [],
+  };
+}
+
+async function expectAnswer(run: Parameters<typeof collectRun>[0]) {
+  const result = await collectRun(run, { maxEvents: 40, maxTextChars: 500, signal: AbortSignal.timeout(8000) });
+  expect(result.terminal).toMatchObject({ type: "completed" });
+  expect(result.text).toBe("ok");
+}
+
 describe("工作台：一个真实编码任务走完整条", () => {
   let project: string;
   let store: string;
@@ -43,7 +72,7 @@ describe("工作台：一个真实编码任务走完整条", () => {
       host: createNodeHost({ storageRoot: store }),
       preset: "local-agent",
       posture: { sandbox: "workspace-write" },
-      network: { model: true },
+      network: { model: true, loopback: true },
       require: ["workspace.write"],
       config: { character: { includeBuiltIns: true } },
     });
@@ -54,21 +83,12 @@ describe("工作台：一个真实编码任务走完整条", () => {
     for (const dir of [project, store]) rmSync(dir, { recursive: true, force: true });
   });
 
-  it("Goal → 确认 → 任务图 → 节点走完；但 Goal 满不满足由验收说", async () => {
-    // 一、目标计划器出提案。**确认之前什么都不能绑。**
-    const goal = await runtime.goals.propose({
-      id: "login-failure-tests",
-      version: 1,
-      statement: "login must have a test for the failure path",
-      constraints: [],
-      acceptance: [{ id: "a1", statement: "a failing-path test exists and passes" }],
+  it("task execution does not settle an independent Session objective", async () => {
+    const session = await runtime.sessions.create();
+    await session.setObjective({
+      description: "login must have a test for the failure path",
+      conditions: [{ kind: "changed-files" }],
     });
-    expect(goal.state).toBe("draft");
-
-    // 二、人确认。
-    await runtime.goals.confirm(goal.ref);
-
-    // 三、任务计划器给这片叶子出一张图。
     let board = await boardOf(runtime.boards, {
       nodes: [
         { id: "read", title: "read login.ts", dependsOn: [], onFailure: "fail-dependents" },
@@ -76,9 +96,6 @@ describe("工作台：一个真实编码任务走完整条", () => {
         { id: "check", title: "run checks", dependsOn: ["edit"], onFailure: "block-for-human" },
       ],
     });
-    await runtime.goals.bind({ boardRef: board.ref, goalRef: goal.ref, goalVersion: 1 });
-
-    // 四、跑完整张图。
     for (const id of ["read", "edit", "check"]) {
       board = await runtime.boards.transition({
         ref: board.ref,
@@ -95,16 +112,9 @@ describe("工作台：一个真实编码任务走完整条", () => {
     }
     expect(board.nodes.every((node) => node.state === "succeeded")).toBe(true);
 
-    // 五、**节点全绿，Goal 仍然只是执行中**。
-    expect(runtime.goals.resolve(goal.ref).state).toBe("executing");
-
-    // 验收说覆盖不够——Goal 还是不满足。
-    await runtime.goals.accept(goal.ref, { goalRef: goal.ref, passed: false, unmet: ["a1"] });
-    expect(runtime.goals.resolve(goal.ref).state).toBe("executing");
-
-    // 只有验收通过才满足。
-    await runtime.goals.accept(goal.ref, { goalRef: goal.ref, passed: true, unmet: [] });
-    expect(runtime.goals.resolve(goal.ref).state).toBe("satisfied");
+    expect((await session.objective())?.state).toBe("open");
+    await session.closeObjective();
+    expect((await session.objective())?.state).toBe("closed");
   });
 
   it("产品 Task 与执行图状态不互相覆盖", async () => {
@@ -135,8 +145,7 @@ describe("工作台：一个真实编码任务走完整条", () => {
     const parent = await runtime.sessions.create();
     const child = await runtime.sessions.create();
 
-    const now = (await runtime.readClock()).wallTimeMs;
-    let envelope = runtime.delivery.send(
+    let envelope = await runtime.delivery.post(
       {
         to: child.ref,
         from: parent.ref,
@@ -145,18 +154,16 @@ describe("工作台：一个真实编码任务走完整条", () => {
         idempotencyKey: "d1",
         scope: await neighbours(runtime, parent, child),
       },
-      now,
     );
     expect(envelope.state).toBe("queued");
-    envelope = runtime.delivery.markDelivered(envelope.ref, now + 1);
-    envelope = runtime.delivery.respond(envelope.ref, true, now + 2);
+    envelope = await runtime.delivery.acknowledge({ envelope: envelope.ref, recipient: child.ref, action: "deliver" });
+    envelope = await runtime.delivery.acknowledge({ envelope: envelope.ref, recipient: child.ref, action: "accept" });
     expect(envelope.state).toBe("accepted");
-    envelope = runtime.delivery.complete(envelope.ref, now + 3);
+    envelope = await runtime.delivery.acknowledge({ envelope: envelope.ref, recipient: child.ref, action: "complete" });
     expect(envelope.state).toBe("completed");
 
     // 没见过的 Session 引用**收不到信**——要么打错了，要么是别的应用的。
-    const error = sync(() =>
-      runtime.delivery.send(
+    await expect(runtime.delivery.post(
         {
           to: { kind: "session", id: "someone-elses", revision: 1 },
           from: parent.ref,
@@ -164,13 +171,83 @@ describe("工作台：一个真实编码任务走完整条", () => {
           body: "hi",
           idempotencyKey: "d2",
         },
-        now,
-      ),
-    );
-    expect(error.code).toBe("DELIVERY_RECIPIENT_INVALID");
+    )).rejects.toMatchObject({ code: "DELIVERY_RECIPIENT_INVALID" });
   });
 
+  it.each(["missing", "replaced"] as const)("a restarted request never remounts %s registrations", async state => {
+    const model = await localModel();
+    const seed = { id: "start-report", kind: "web-page" as const, label: "Report" };
+    const build = (text: string) => {
+      const { ref } = runtime.sources.register(seed);
+      runtime.sources.build({ ref, chunks: [{ id: "c", origin: "doc", text: "pilot " + text }] });
+      return ref;
+    };
+    const run = async (key: string) => {
+      const session = await runtime.sessions.create();
+      const { run, control } = await runtime.startAgentRun({
+        session, start: { protocol: "openai-compatible", model: "test", endpoint: model.endpoint, messages: [{ role: "user", text: "pilot" }] },
+        agent: { idempotencyKey: key, mode: "plan", toolNames: [], mount: { sources: [seed.id] } },
+      });
+      await expectAnswer(run);
+      return control.frozen;
+    };
+    const first = build("first-edition");
+    await run("restart-1");
+    expect(JSON.stringify(model.requests[0])).toContain("first-edition");
+    await runtime.shutdown();
+    runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: store }), preset: "local-agent",
+      posture: { sandbox: "workspace-write" }, network: { model: true, loopback: true } });
+    if (state === "replaced") build("later-edition");
+    expect((await runtime.findAgentStart("restart-1"))?.mountedSourceRefs).toEqual([first]);
+    expect((await run("restart-1")).mount.sources).toEqual([]);
+    expect(model.requests).toHaveLength(2);
+    expect(JSON.stringify(model.requests[1])).not.toContain("-edition");
+    if (state === "missing") {
+      await expect(run("restart-2")).rejects.toMatchObject({ code: "AGENT_START_WIDENS_ACCESS" });
+      expect(await runtime.findAgentStart("restart-2")).toBeUndefined();
+      build("later-edition");
+    }
+    expect((await run("restart-2")).mount.sources).toEqual([seed.id]);
+    expect(JSON.stringify(model.requests[2])).toContain("later-edition");
+  });
+
+  it.each(["recreate", "update"] as const)(
+    "a real child inherits the exact source chosen at parent start across %s", async action => {
+      const model = await localModel(callThen("dispatch-subagent", {
+        instruction: "look", tools: ["read"], idempotencyKey: "look-for-doc",
+      }).turns[0]!.frames);
+      const root = await runtime.workspace.authorize({ path: project });
+      const seed = { id: "early", kind: "web-page" as const, label: "Early" };
+      const early = runtime.sources.register(seed);
+      runtime.sources.build({ ref: early.ref, chunks: [{ id: "c", origin: "early", text: "look old-report" }] });
+      const { session, collaboration } = await bound(runtime);
+      let changed = false;
+      runtime.hooks.register({ id: "update-source", event: "tool-before", forSession: session.ref.id, handler: async event => {
+        if (event.toolName === "dispatch-subagent" && !changed) {
+          changed = true;
+          if (action === "recreate") await runtime.sources.purge(early.ref);
+          const { ref } = action === "update" ? early : runtime.sources.register(seed);
+          runtime.sources.build({ ref, chunks: [{ id: "c", origin: "early", text: "look replacement-report" }] });
+        }
+        return { kind: "allow" };
+      } });
+      const children: (readonly string[])[] = [];
+      const { run } = await runtime.startAgentRun({ session, collaboration, rootRef: root.ref,
+        start: { protocol: "openai-compatible", model: "test", endpoint: model.endpoint, messages: [{ role: "user", text: "delegate" }] },
+        agent: { idempotencyKey: "parent", mode: "build", toolNames: ["read", "dispatch-subagent"], mount: { sources: "all" } },
+        subagents: { onStarted: ({ control }) => { children.push(control.frozen.mount.sources); } },
+      });
+      await expectAnswer(run);
+      expect(changed).toBe(true);
+      expect(model.requests).toHaveLength(3);
+      const child = JSON.stringify(model.requests[1]?.messages);
+      expect(child).toContain("look");
+      expect(child.includes("replacement-report")).toBe(action === "update");
+      expect(children).toEqual([action === "update" ? ["early"] : []]);
+    });
+
   it("Character 完全关掉仍能干活", async () => {
+    const model = await localModel();
     const root = await runtime.workspace.authorize({ path: project });
     // **不给 characterRef。** 走默认执行者。
     const { run, pack } = await runtime.startAgentRun({
@@ -178,7 +255,7 @@ describe("工作台：一个真实编码任务走完整条", () => {
       rootRef: root.ref,
       start: {
         protocol: "openai-compatible",
-        endpoint: "https://example.com/v1",
+        endpoint: model.endpoint,
         model: "m",
         credentialRef: (
           await runtime.credentials.write({
@@ -191,18 +268,12 @@ describe("工作台：一个真实编码任务走完整条", () => {
       agent: { idempotencyKey: "ws-nochar", mode: "plan" },
     });
     expect(pack.items.length).toBeGreaterThan(0);
-    await new Promise<void>((resolve) => {
-      run.subscribe((event) => {
-        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
-          resolve();
-        }
-      });
-    });
-    // 跑起来了，没有任何档案。
-    expect(run.state).not.toBe("prepared");
+    await expectAnswer(run);
+    expect(model.requests).toHaveLength(1);
   });
 
   it("绑一个只读档案时工具真的被收窄", async () => {
+    const model = await localModel();
     const root = await runtime.workspace.authorize({ path: project });
     const explorer = runtime.characters
       .list()
@@ -211,12 +282,12 @@ describe("工作台：一个真实编码任务走完整条", () => {
       throw new Error("Expected the built-in explorer character.");
     }
 
-    const { pack } = await runtime.startAgentRun({
+    const { run } = await runtime.startAgentRun({
       ...(await bound(runtime)),
       rootRef: root.ref,
       start: {
         protocol: "openai-compatible",
-        endpoint: "https://example.com/v1",
+        endpoint: model.endpoint,
         model: "m",
         credentialRef: (
           await runtime.credentials.write({
@@ -232,12 +303,12 @@ describe("工作台：一个真实编码任务走完整条", () => {
         characterRef: explorer.ref,
       },
     });
-    void pack;
-    // 走通了就说明求交成立：explorer 要 list/search/read，plan 档位下
-    // 这三个都在天花板里。**要写工具的档案在这个档位下会失败**——下一条测。
+    await expectAnswer(run);
+    expect(model.tools().sort()).toEqual(["list", "read", "search"]);
   });
 
   it("档案要的比天花板宽：照样开跑，只拿天花板里有的", async () => {
+    const model = await localModel();
     const root = await runtime.workspace.authorize({ path: project });
     const greedy = runtime.characters.create({
       id: "greedy",
@@ -256,7 +327,7 @@ describe("工作台：一个真实编码任务走完整条", () => {
       rootRef: root.ref,
       start: {
         protocol: "openai-compatible",
-        endpoint: "https://example.com/v1",
+        endpoint: model.endpoint,
         model: "m",
         credentialRef: credential.ref,
         messages: [{ role: "user", text: "go" }],
@@ -271,13 +342,8 @@ describe("工作台：一个真实编码任务走完整条", () => {
       },
     });
     expect(JSON.stringify(pack)).not.toContain("run-command");
-    await new Promise<void>((resolve) => {
-      run.subscribe((event) => {
-        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") {
-          resolve();
-        }
-      });
-    });
+    await expectAnswer(run);
+    expect(model.tools()).toEqual(["read"]);
   });
 });
 
@@ -292,7 +358,7 @@ describe("工作台：记忆注入", () => {
       ...(() => { const f = memoryFixture(APP.appId, [{ scope: "app", owner: APP.appId }], ["write", "read"]); return { config: f.config, memoryAuthority: f.memoryAuthority }; })(),
       host: createNodeHost({ storageRoot: store }),
       preset: "local-agent",
-      network: { model: true },
+      network: { model: true, loopback: true },
     });
     const saved = await runtime.memory.write({
       scope: "app",
@@ -309,6 +375,7 @@ describe("工作台：记忆注入", () => {
       memoryPolicy: { recall: true, write: false },
     });
 
+    const model = await localModel();
     const root = await runtime.workspace.authorize({ path: project });
     const credential = await runtime.credentials.write({
       label: "k",
@@ -316,7 +383,7 @@ describe("工作台：记忆注入", () => {
     });
     const start = {
       protocol: "openai-compatible" as const,
-      endpoint: "https://example.com/v1",
+      endpoint: model.endpoint,
       model: "m",
       credentialRef: credential.ref,
       messages: [{ role: "user" as const, text: "which package manager does this project use?" }],
@@ -338,6 +405,9 @@ describe("工作台：记忆注入", () => {
     expect(recalled?.memory).toEqual({ receiptId: expect.any(String), ref: saved.ref, version: saved.version });
     expect(recalled?.text).not.toContain("the user said so");
 
+    await expectAnswer(withMemory.run);
+    expect(JSON.stringify(model.requests[0]?.messages)).toContain("uses pnpm");
+
     // 不绑档案时**一条也不召回**——默认不读。
     const without = await runtime.startAgentRun({
       ...(await bound(runtime)),
@@ -345,6 +415,9 @@ describe("工作台：记忆注入", () => {
       start,
       agent: { idempotencyKey: "mem-2", mode: "plan" },
     });
+    await expectAnswer(without.run);
+    expect(model.requests).toHaveLength(2);
+    expect(JSON.stringify(model.requests[1]?.messages)).not.toContain("uses pnpm");
     expect(without.pack.items.some((item) => item.text.includes("uses pnpm"))).toBe(false);
 
     await runtime.shutdown();
@@ -379,49 +452,31 @@ describe("工作台：记忆注入", () => {
 describe("工作台：重启后回执唯一", () => {
   it("同一 Session 重开之后，Run 的回执还是那一份", async () => {
     const store = mkdtempSync(join(tmpdir(), "prologue-ws-restart-"));
-
-    const first = await createRuntime({
-      app: APP,
-      host: createNodeHost({ storageRoot: store }),
-      network: { model: true },
-    });
-    const session = await first.sessions.create();
-    const credential = await first.credentials.write({
-      label: "k",
-      secret: { plaintext: new TextEncoder().encode("secret-value") },
-    });
-    const run = await session.startRun({
-      protocol: "openai-compatible",
-      endpoint: "https://example.com/v1",
-      model: "m",
-      credentialRef: credential.ref,
-      messages: [{ role: "user", text: "hello" }],
-    });
-    await new Promise<void>((resolve) => {
-      run.subscribe((event) => {
-        if (event.type === "completed" || event.type === "failed") resolve();
+    const model = await localModel();
+    const boot = () => createRuntime({ app: APP, host: createNodeHost({ storageRoot: store }), network: { model: true, loopback: true } });
+    let runtime = await boot();
+    try {
+      const session = await runtime.sessions.create();
+      const run = await session.startRun({
+        protocol: "openai-compatible",
+        endpoint: model.endpoint,
+        model: "m",
+        messages: [{ role: "user", text: "hello" }],
       });
-    });
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    const before = await session.replay(run.ref);
-    await first.shutdown();
-
-    const second = await createRuntime({
-      app: APP,
-      host: createNodeHost({ storageRoot: store }),
-      network: { model: true },
-    });
-    const reopened = await second.sessions.open(session.ref);
-    expect(reopened).toBeDefined();
-    // **回执唯一**：同一个 Run 引用，同一本事件账，没有第二份。
-    const after = await (reopened as NonNullable<typeof reopened>).replay(run.ref);
-    expect(after).toEqual(before);
-    expect((await (reopened as NonNullable<typeof reopened>).terminalRuns()).map((r) => r.id)).toEqual([
-      run.ref.id,
-    ]);
-
-    await second.shutdown();
-    rmSync(store, { recursive: true, force: true });
+      const result = await collectRun(run, { maxEvents: 40, maxTextChars: 500, signal: AbortSignal.timeout(8000) });
+      expect(result.terminal).toMatchObject({ type: "completed" });
+      expect(result.text).toBe("ok");
+      const before = await session.replay(run.ref);
+      await runtime.shutdown();
+      runtime = await boot();
+      const reopened = await runtime.sessions.open(session.ref);
+      expect(await reopened!.replay(run.ref)).toEqual(before);
+      expect((await reopened!.terminalRuns()).map(r => r.id)).toEqual([run.ref.id]);
+      expect(model.requests).toHaveLength(1);
+    } finally {
+      await runtime.shutdown();
+      rmSync(store, { recursive: true, force: true });
+    }
   }, 30_000);
 });
 
@@ -555,8 +610,7 @@ describe("工作台：模型可见的编排入口", () => {
   it("注入走投递，不直写别人的事件账本", async () => {
     const { runtime, blob } = await drive(callThen("session-create", {}));
     const created = /session ([a-z0-9-]+)/.exec(blob)?.[1] as string;
-    const now = (await runtime.readClock()).wallTimeMs;
-    const envelope = runtime.delivery.send(
+    const envelope = await runtime.delivery.post(
       {
         to: { kind: "session", id: created, revision: 1 },
         from: { kind: "session", id: created, revision: 1 },
@@ -564,7 +618,6 @@ describe("工作台：模型可见的编排入口", () => {
         body: "remember that this project uses pnpm",
         idempotencyKey: "inj-1",
       },
-      now,
     );
     // 注入是一封信，**要被接受才算进去**。
     expect(envelope.state).toBe("queued");
@@ -628,6 +681,71 @@ describe("接线：Skill 发现与资料摄入都从真实授权根读", () => {
     expect(index.candidates).toEqual([]);
   });
 
+  it.each([2, 70, Infinity])("uses the selected %s concurrent reads on a real authorized directory", async width => {
+    await runtime.shutdown();
+    for (let i = 0; i < 70; i++) writeFileSync(join(project, "docs", i + ".txt"), "real-world-" + i);
+    const host = createNodeHost({ storageRoot: store });
+    const read = host.readFile.bind(host);
+    const gate = Promise.withResolvers<void>();
+    const first = Promise.withResolvers<void>();
+    let active = 0;
+    host.readFile = async request => {
+      if (!request.path.startsWith("docs/")) return read(request);
+      active++;
+      first.resolve();
+      try { await gate.promise; return await read(request); }
+      finally { active--; }
+    };
+    runtime = await createRuntime({ app: APP, host, preset: "local-agent", config: { source: { maxParallelReads: width } } });
+    const root = await runtime.workspace.authorize({ path: project });
+    const source = runtime.sources.register({ id: "docs", kind: "local-directory", label: "docs", rootRef: root.ref });
+    const pending = runtime.ingestSourceFrom({ sourceRef: source.ref, rootRef: root.ref, dir: "docs" });
+    await first.promise;
+    await new Promise<void>(resolve => setImmediate(resolve));
+    const waiting = active;
+    gate.resolve();
+    const built = await pending;
+    expect(waiting).toBe(width === Infinity ? 72 : width);
+    expect(active).toBe(0);
+    expect(built.chunks).toHaveLength(72);
+    expect(runtime.sources.search({ ref: source.ref, query: "real-world-69" }).hits[0]?.chunk.text).toBe("real-world-69");
+  });
+
+  it("indexes actual # filenames without collisions and follows the selected directory just once", async () => {
+    const root = await runtime.workspace.authorize({ path: project });
+    const mutable = { ...root.ref };
+    const include = ["docs/**"];
+    const exclude = ["docs/logout.md"];
+    const source = runtime.sources.register({ id: "collisions", kind: "local-directory", label: "docs",
+      rootRef: mutable, include, exclude });
+    mutable.id = "changed";
+    include[0] = "**/unrelated";
+    exclude.length = 0;
+    const at = join(project, "docs");
+    mkdirSync(join(at, "nest"));
+    writeFileSync(join(at, "a.md"), "x".repeat(4000) + "endOfLongText");
+    writeFileSync(join(at, "a.md#1"), "hashFile");
+    writeFileSync(join(at, "nest", "a.md#1"), "insideNested");
+    runtime.workspace.changeWorkingDirectory(root.ref, "docs");
+    const build = await runtime.ingestSourceFrom({ sourceRef: source.ref, rootRef: root.ref });
+    const limited = runtime.sources.register({ id: "limited", kind: "local-directory", label: "no docs", rootRef: root.ref, exclude: ["docs"] });
+    await expect(runtime.ingestSourceFrom({ sourceRef: limited.ref, rootRef: root.ref, dir: "nest" }))
+      .rejects.toMatchObject({ code: "SOURCE_INGEST_DENIED" });
+    expect(build.quarantined).toEqual([]);
+    expect(build.chunks.map(c => c.id).sort()).toEqual([
+      "docs/a.md##1", "docs/a.md#0", "docs/a.md#1", "docs/login.md", "docs/nest/a.md##1",
+    ]);
+    for (const [term, path] of [["endOfLongText", "docs/a.md"], ["hashFile", "docs/a.md#1"], ["insideNested", "docs/nest/a.md#1"]]) {
+      const hit = runtime.sources.search({ ref: source.ref, query: term! }).hits[0]!.chunk;
+      expect(hit.origin).toBe(path);
+      runtime.sources.assertCitationUsable({ sourceRef: source.ref, revision: build.revision, chunkIds: [hit.id] });
+    }
+    const another = await runtime.workspace.authorize({ path: at });
+    await expect(runtime.ingestSourceFrom({ sourceRef: source.ref, rootRef: another.ref }))
+      .rejects.toMatchObject({ code: "SOURCE_INGEST_DENIED" });
+    expect(runtime.sources.get(source.ref).readyRevision).toBe(build.revision);
+  });
+
   it("从真实目录摄入资料，搜得到而且命中带出处", async () => {
     const root = await runtime.workspace.authorize({ path: project });
     const source = runtime.sources.register({
@@ -679,6 +797,7 @@ describe("接线：Skill 发现与资料摄入都从真实授权根读", () => {
     expect(build.ready).toBe(true);
     // 跳过的那一份看得见（113-7 R4-09 M3）。
     expect(build.skipped).toBe(1);
+    expect(build.skippedByReason).toEqual({ binary: 1 });
   });
 
   it("摄入无条件不进 .git，哪怕 App 把忽略名单清空了（113-7 R4-09）", async () => {

@@ -1,9 +1,11 @@
+import { pickAnswers } from "./questionnaire.js";
 import { armBoundedTimeout, createPrologueError, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
 import {
   cancelHeldPending,
   expireHeldIfDue,
   viewPending,
   type HeldPending,
+  type PendingAnswer,
   type Pending,
   type QuestionnairePick,
 } from "./pending-state.js";
@@ -21,6 +23,34 @@ export interface PendingSettlement {
   readonly picked?: readonly QuestionnairePick[];
   /** 已结束但盘上没有可恢复的答案。不是还能再答一次。 */
   readonly unavailable?: true;
+}
+
+type AgentAnswer = Extract<PendingAnswer, { kind: "text" | "questionnaire" }>;
+
+export function requireAgentQuestion(held: PendingSettlement | undefined, session: ExactRef<"session">,
+  run: ExactRef<"run">, answer: AgentAnswer): asserts held is PendingSettlement {
+  if (session.revision !== 1 || run.revision !== 1 || !held || held.pending.origin?.session !== session.id ||
+      held.pending.origin.run !== run.id || held.pending.kind !== answer.kind || held.pending.effectRef !== undefined) {
+    throw createPrologueError("RUN_NOT_REPLAYABLE", "This question does not belong to the specified agent run.");
+  }
+  if (held.pending.state === "expired") throw createPrologueError("PENDING_EXPIRED", "This question expired before it was answered.");
+}
+
+export function submittedAnswer(value: PendingAnswer): AgentAnswer {
+  try {
+    const copy = structuredClone(value);
+    if ((copy?.kind === "text" && typeof copy.text === "string") ||
+        (copy?.kind === "questionnaire" && Array.isArray(copy.answers))) return copy;
+  } catch { /* invalid wire data */ }
+  throw createPrologueError("PENDING_KIND_MISMATCH", "An agent question requires a text or questionnaire answer.");
+}
+
+/** A retry must not replace the accepted answer, or confuse an approval with an answer. */
+export function answeredQuestion(held: PendingSettlement, answer: AgentAnswer): boolean {
+  if (held.unavailable || held.pending.kind !== answer.kind) return false;
+  if (answer.kind === "text") return held.value === answer.text;
+  const selected = pickAnswers(held.pending.questions, answer.answers);
+  return JSON.stringify(held.picked) === JSON.stringify(selected);
 }
 
 export function settlementFromHeld(id: string, entry: HeldPending): PendingSettlement {
@@ -49,7 +79,7 @@ export function settlementFromHeld(id: string, entry: HeldPending): PendingSettl
 export function createPendingWaiters(): {
   hasLiveWaiter(id: string): boolean;
   liveIds(): readonly string[];
-  register(id: string, resolve: (settlement: PendingSettlement) => void, detach?: () => void): void;
+  register(id: string, resolve: (settlement: PendingSettlement) => void, detach?: () => void, signal?: AbortSignal): void;
   unregister(id: string, resolve: (settlement: PendingSettlement) => void): void;
   /** 撤掉这一笔上本进程的等待者：不结算、不唤醒、不写盘，期限定时器一并拆掉。 */
   detach(id: string): void;
@@ -57,8 +87,9 @@ export function createPendingWaiters(): {
   armExpiry(id: string, leftMs: number, onFire: () => void): void;
   clearTimer(id: string): void;
 } {
-  const waiters = new Map<string, Set<(settlement: PendingSettlement) => void>>();
-  const detachers = new Map<(settlement: PendingSettlement) => void, () => void>();
+  type Resolve = (settlement: PendingSettlement) => void;
+  type Waiter = { detach: (() => void) | undefined; signal: AbortSignal | undefined };
+  const waiters = new Map<string, Map<Resolve, Waiter>>();
   const timers = new Map<string, () => void>();
 
   const clearTimer = (id: string): void => {
@@ -71,21 +102,22 @@ export function createPendingWaiters(): {
 
   return {
     hasLiveWaiter(id) {
-      return (waiters.get(id)?.size ?? 0) > 0;
+      // Cancellation is synchronous, even when persisting its receipt queues behind an answer.
+      const list = waiters.get(id);
+      if (list) for (const { signal } of list.values()) if (!signal?.aborted) return true;
+      return false;
     },
     liveIds() {
       return [...waiters.entries()].filter(([, set]) => set.size > 0).map(([id]) => id);
     },
-    register(id, resolve, detach) {
-      const list = waiters.get(id) ?? new Set<(settlement: PendingSettlement) => void>();
-      list.add(resolve);
+    register(id, resolve, detach, signal) {
+      const list = waiters.get(id) ?? new Map<Resolve, Waiter>();
+      list.set(resolve, { detach, signal });
       waiters.set(id, list);
-      if (detach !== undefined) detachers.set(resolve, detach);
     },
     unregister(id, resolve) {
       const list = waiters.get(id);
       list?.delete(resolve);
-      detachers.delete(resolve);
       if (list?.size === 0) {
         waiters.delete(id);
         clearTimer(id);
@@ -93,11 +125,8 @@ export function createPendingWaiters(): {
     },
     detach(id) {
       clearTimer(id);
-      for (const resolve of [...(waiters.get(id) ?? [])]) {
-        const detach = detachers.get(resolve);
-        detachers.delete(resolve);
-        detach?.();
-      }
+      const list = waiters.get(id);
+      if (list) for (const { detach } of list.values()) detach?.();
       waiters.delete(id);
     },
     notify(id, entry) {
@@ -108,7 +137,7 @@ export function createPendingWaiters(): {
       }
       waiters.delete(id);
       const settlement = settlementFromHeld(id, entry);
-      for (const resolve of list) {
+      for (const resolve of list.keys()) {
         resolve(settlement);
       }
     },
@@ -197,7 +226,7 @@ export function bindWhenSettled(input: {
         }).catch(fail);
       };
       // 停放时只撤掉这一位：它的取消监听也摘掉，之后谁取消这一跑都不会替这道题写下「取消」。
-      input.waits.register(id, finish, cleanup);
+      input.waits.register(id, finish, cleanup, signal);
       if (signal !== undefined) {
         signal.addEventListener("abort", onAbort);
       }

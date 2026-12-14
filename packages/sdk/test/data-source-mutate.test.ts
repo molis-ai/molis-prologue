@@ -1,5 +1,8 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
+import type { EffectChain } from "../src/effect-policy/core/index.js";
 import { describe, expect, it } from "vitest";
-import { createRuntime, readResultBlock, type ClockReading, type DataSourceDriver, type DataSourceRegistry, type DriverCapabilities, type EffectChain, type ExactRef, type MutationEffect, type MutationEstimate, type MutationRun, type PolicyRule, type PostureInput, type PrologueError, type QueryValue, type ResourceStore, type SqlDialect, type TableShape } from "../src/index.js";
+import type { AppResources } from "../src/index.js";
+import { readResultBlock, type ClockReading, type DataSourceDriver, type DataSourceRegistry, type DriverCapabilities, type ExactRef, type MutationEffect, type MutationEstimate, type MutationRun, type PolicyRule, type PostureInput, type PrologueError, type QueryValue, type SqlDialect, type TableShape } from "../src/index.js";
 import { createDataSourceRegistry, DATA_SOURCE_DEFAULT_RULES, prepareMutation, runMutation } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
@@ -85,8 +88,8 @@ async function ready(over: Partial<{
 }> = {}): Promise<{
   registry: DataSourceRegistry;
   chain: EffectChain;
-  store: ResourceStore;
-  deps: { registry: DataSourceRegistry; chain: EffectChain; store: ResourceStore };
+  store: AppResources;
+  deps: { registry: DataSourceRegistry; chain: EffectChain; store: AppResources };
   source: { readonly ref: ExactRef<"data-source">; readonly id: string };
   fingerprint: string;
   now: ClockReading;
@@ -98,7 +101,7 @@ async function ready(over: Partial<{
    * 侧那个计数器——而「同一批准重试不变成第二次执行」正是要靠落盘的
    * 那一份才成立。
    */
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host: createMemoryHost(),
     rules: over.rules ?? DATA_SOURCE_DEFAULT_RULES,
@@ -117,10 +120,10 @@ async function ready(over: Partial<{
     over.tables === undefined ? base : { ...base, describe: async () => over.tables!() },
   );
   const schema = await registry.inspect({ ref: source.ref });
-  const deps = { registry, chain: runtime.effects, store: runtime.resources };
+  const deps = { registry, chain: effectOwner(runtime), store: runtime.resources };
   return {
     registry,
-    chain: runtime.effects,
+    chain: effectOwner(runtime),
     store: runtime.resources,
     deps,
     source,
@@ -922,4 +925,30 @@ describe("这一笔是不是这条链准备的", () => {
     const error = await failure(() => runMutation(kit.deps, proposal.effect.ref));
     expect(error.code).toBe("DATA_SOURCE_NOT_FOUND");
   });
+});
+
+it("预览和执行固定同一份提案，执行有状态的驱动方法", async () => {
+  const book: Book = { runs: 0, explains: 0, seen: [] };
+  const base = driver({ book });
+  const original = base.mutate!;
+  Object.assign(base, {
+    async mutate(this: DataSourceDriver, change: MutationRun) {
+      expect(this).toBe(base);
+      return original.call(this, change);
+    },
+  });
+  const kit = await ready({ driver: base });
+  const params = ["archived", 7];
+  const request = { ref: { ...kit.source.ref }, fingerprint: kit.fingerprint, ...ask({ params }) };
+  const pending = prepareMutation(kit.deps, request, kit.now);
+  request.ref.id = "changed";
+  request.maxRows = 300;
+  params[1] = 9;
+  const proposal = await pending;
+  expect(proposal.preview.summary).toContain("at most 10 ");
+  expect(Object.isFrozen(proposal.preview)).toBe(true);
+  await allow(kit.chain, proposal.effect.ref, kit.now);
+  expect((await runMutation(kit.deps, proposal.effect.ref)).state).toBe("completed");
+  expect(book.runs).toBe(1);
+  expect(book.seen[0]).toMatchObject({ maxRows: 10, params: ["archived", 7] });
 });

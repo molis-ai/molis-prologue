@@ -107,12 +107,14 @@ describe("真实 Host 上的公开错误都清洁", () => {
   it("存储相关的失败不带数据库路径", async () => {
     const host = createNodeHost({ storageRoot: store });
     const runtime = await createRuntime({ app: APP, host, require: ["storage"] });
-    await runtime.store.commit({ kind: "notes", id: "a", expectedVersion: 0, metadata: {} });
+    runtime.collections.register({ id: "notes", shapeVersion: 1, sensitivity: "header-only" });
+    const runtimeNotes = runtime.collections.open("notes");
+    await runtimeNotes.update({ id: "a", expectedVersion: 0, header: {} });
 
     const errors = [
-      await caught(() => runtime.store.commit({ kind: "notes", id: "a", expectedVersion: 9, metadata: {} })),
-      await caught(() => runtime.store.commit({ kind: "notes", id: "..", expectedVersion: 0, metadata: {} })),
-      await caught(() => runtime.store.readSecure({ kind: "notes", id: "a" })),
+      await caught(() => runtimeNotes.update({ id: "a", expectedVersion: 9, header: {} })),
+      await caught(() => runtimeNotes.update({ id: "..", expectedVersion: 0, header: {} })),
+      await caught(() => runtimeNotes.readBody("a")),
     ];
     for (const error of errors) {
       expect(isPublicErrorClean(error), `${error.code}: ${error.safeMessage}`).toBe(true);

@@ -56,6 +56,15 @@ export const DEFAULT_PARSE_LIMITS: ParseLimits = Object.freeze({
   maxBytes: 8 * 1024 * 1024,
 });
 
+/** At each public boundary, an unusable budget inherits the last valid layer. */
+export function resolveParseLimits(input?: Partial<ParseLimits>, fallback = DEFAULT_PARSE_LIMITS): ParseLimits {
+  const { maxChars, maxBytes } = input ?? {};
+  return Object.freeze({
+    maxChars: maxChars !== undefined && Number.isFinite(maxChars) ? Math.max(1, Math.floor(maxChars)) : fallback.maxChars,
+    maxBytes: maxBytes !== undefined && Number.isFinite(maxBytes) ? Math.max(0, Math.floor(maxBytes)) : fallback.maxBytes,
+  });
+}
+
 export interface ParsedDocument {
   /** 抽出来的文本，已经截过。 */
   readonly text: string;
@@ -98,7 +107,7 @@ export async function parseDocument(input: {
   readonly mediaType: string;
   readonly limits?: ParseLimits;
 }): Promise<ParsedDocument> {
-  const limits = input.limits ?? DEFAULT_PARSE_LIMITS;
+  const limits = resolveParseLimits(input.limits);
   if (input.bytes.byteLength > limits.maxBytes) {
     throw createPrologueError(
       "RESOURCE_LIMIT_EXCEEDED",
@@ -110,7 +119,7 @@ export async function parseDocument(input: {
     mediaType: input.mediaType,
     maxChars: limits.maxChars,
   });
-  if (typeof held.text !== "string") {
+  if (typeof held?.text !== "string" || held.text.length === 0) {
     // 解析器没给文本。**这是失败，不是「这份是空的」。**
     throw createPrologueError(
       "RESOURCE_PARSE_FAILED",
@@ -120,7 +129,7 @@ export async function parseDocument(input: {
   const overLimit = held.text.length > limits.maxChars;
   // 切点落在代理对中间就往回退一个码元：半个 emoji 会变成一个坏字符。
   const cut =
-    overLimit && limits.maxChars > 0 && isHighSurrogate(held.text.charCodeAt(limits.maxChars - 1))
+    overLimit && isHighSurrogate(held.text.charCodeAt(limits.maxChars - 1))
       ? limits.maxChars - 1
       : limits.maxChars;
   return Object.freeze({
@@ -132,6 +141,6 @@ export async function parseDocument(input: {
   });
 }
 
-function isHighSurrogate(code: number): boolean {
+export function isHighSurrogate(code: number): boolean {
   return code >= 0xd800 && code <= 0xdbff;
 }

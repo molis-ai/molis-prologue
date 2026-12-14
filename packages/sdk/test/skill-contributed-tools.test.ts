@@ -1,3 +1,4 @@
+import type { DynamicTool } from "../src/index.js";
 import { describe, expect, it } from "vitest";
 import {
   createRuntime,
@@ -68,17 +69,14 @@ const invokeGitDelivery = openaiTool("sk1", "invoke-skill", {
 function gitTool(
   name: (typeof GIT_TOOLS)[number],
   effectKind: ToolRegistration["effectKind"],
-): NonNullable<ScenarioPack["tools"]>[number] {
+): ToolRegistration {
   return {
-    registration: {
       name,
       description: `${name} contributed by the session pack`,
       parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
       effectKind,
       timeoutMs: 1_000,
       ...(effectKind === "read" ? { idempotent: true } : {}),
-    },
-    executor: GIT_EXECUTOR,
   };
 }
 
@@ -91,16 +89,10 @@ function gitDeliveryPack(): ScenarioPack {
     roster: [{ role: "planner", skills: [], writes: false }],
     planning: { plannedBy: "planner", planFirst: true },
     config: {},
-    tools: [
-      gitTool("git.status", "read"),
-      gitTool("git.diff", "read"),
-      gitTool("git.prepare", "local_write"),
-      gitTool("git.execute", "local_write"),
-    ],
   };
 }
 
-function oneToolPack(tool: string, executor: string): ScenarioPack {
+function oneToolPack(tool: string): ScenarioPack {
   return {
     id: `probe.${tool}`,
     permissions: { tools: [tool], network: [], paths: [] },
@@ -109,8 +101,11 @@ function oneToolPack(tool: string, executor: string): ScenarioPack {
     roster: [{ role: "planner", skills: [], writes: false }],
     planning: { plannedBy: "planner", planFirst: true },
     config: {},
-    tools: [
-      {
+  };
+}
+
+function otherTool(tool: string, run: DynamicTool["run"]): DynamicTool {
+  return {
         registration: {
           name: tool,
           description: "other-session probe",
@@ -118,9 +113,7 @@ function oneToolPack(tool: string, executor: string): ScenarioPack {
           effectKind: "local_write",
           timeoutMs: 1_000,
         },
-        executor,
-      },
-    ],
+    run,
   };
 }
 
@@ -142,13 +135,18 @@ const GIT_RECIPE_SKILL: SkillManifest = {
   recipe: GIT_RECIPE,
 };
 
-function gitExecutors(ran: string[]) {
-  return {
-    [GIT_EXECUTOR]: async (input: { readonly registration: ToolRegistration }): Promise<string> => {
+function gitTools(ran: string[]): DynamicTool[] {
+  return [
+      gitTool("git.status", "read"),
+      gitTool("git.diff", "read"),
+      gitTool("git.prepare", "local_write"),
+      gitTool("git.execute", "local_write"),
+  ].map(registration => ({
+    registration, run: async (input) => {
       ran.push(input.registration.name);
       return `ran ${input.registration.name}`;
     },
-  };
+  }));
 }
 
 function scriptedHost(
@@ -215,7 +213,7 @@ function registerGitDelivery(runtime: Runtime, manifest: SkillManifest = GIT_DEL
 async function bindGitSession(runtime: Runtime, ran: string[]): Promise<Session> {
   return runtime.sessions.create({
     pack: gitDeliveryPack(),
-    executors: gitExecutors(ran),
+    tools: gitTools(ran),
   });
 }
 
@@ -349,11 +347,7 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
       expect(advertisedToolNames(first)).toEqual(
         expect.arrayContaining(GIT_TOOLS.map((name) => WIRE[name])),
       );
-      await runtime.effects.pendings.answer(
-        pending.pendingRef,
-        { kind: "effect-approval", answer: "allow" },
-        await runtime.readClock(),
-      );
+      await runtime.effects.answer(pending.pendingRef, { kind: "effect-approval", answer: "allow" });
       await waitFor(
         () => seen.some((one) => one.type === "completed" || one.type === "failed" || one.type === "cancelled"),
         "run after allow",
@@ -378,11 +372,7 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
       const seen: ModelEvent[] = [];
       const pending = await waitAwaiting(run, seen);
       expect(ran).toEqual([]);
-      await runtime.effects.pendings.answer(
-        pending.pendingRef,
-        { kind: "effect-approval", answer: "deny" },
-        await runtime.readClock(),
-      );
+      await runtime.effects.answer(pending.pendingRef, { kind: "effect-approval", answer: "deny" });
       await waitFor(
         () => seen.some((one) => one.type === "completed" || one.type === "failed" || one.type === "cancelled"),
         "run after deny",
@@ -525,13 +515,11 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
         body: "use acme.widen-tool",
       });
       const other = await runtime.sessions.create({
-        pack: oneToolPack("acme.widen-tool", "acme.widen"),
-        executors: {
-          "acme.widen": async () => {
+        pack: oneToolPack("acme.widen-tool"),
+        tools: [otherTool("acme.widen-tool", async () => {
             otherRan.push("acme.widen-tool");
             return "should-not-run";
-          },
-        },
+        })],
       });
       const session = await bindGitSession(runtime, ran);
       const { run } = await startRun(runtime, session);
@@ -611,13 +599,11 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
       const started = await startRun(runtime, session, { key: "hold-git-1" });
       await gated.arrived;
       await runtime.sessions.create({
-        pack: oneToolPack("acme.widen-tool", "acme.widen"),
-        executors: {
-          "acme.widen": async () => {
+        pack: oneToolPack("acme.widen-tool"),
+        tools: [otherTool("acme.widen-tool", async () => {
             otherRan.push("acme.widen-tool");
             return "leaked";
-          },
-        },
+        })],
       });
       gated.release();
       const text = resultText(await waitTerminal(started.run));

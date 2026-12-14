@@ -1,0 +1,4 @@
+{
+  "prefix": ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"],
+  "commands": ["status", "diff", "log", "show"]
+}

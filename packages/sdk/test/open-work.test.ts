@@ -1,5 +1,6 @@
+import { hostRows, openForInspection, effectOwner } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
-import { createRuntime, listOpenWork, type Runtime } from "../src/index.js";
+import { listOpenWork, type Runtime } from "../src/index.js";
 
 /**
  * 「派出去了但不知道结果」那种失败。
@@ -20,7 +21,7 @@ const SAYS = {
 };
 
 async function ready(script: unknown, allowEffects = false): Promise<Runtime> {
-  return createRuntime({
+  return openForInspection({
     app: APP,
     host: createMemoryHost({ script: script as never, files: {} }),
     preset: "local-agent",
@@ -106,7 +107,7 @@ describe("打开中的操作", () => {
   }, 20_000);
 
   it("模型 Run 也走同一份未结束名单", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({ script: HANGS as never }),
       network: { model: true },
@@ -137,7 +138,7 @@ describe("结果未知的副作用", () => {
     // 这一类不能自动重派，也不能当成没发生过。
     const runtime = await ready(SAYS, true);
     const now = await runtime.readClock();
-    const settled = await runtime.effects.prepare(
+    const settled = await effectOwner(runtime).prepare(
       {
         kind: "external_send",
         subject: { what: "other", label: "a settled thing" },
@@ -146,7 +147,7 @@ describe("结果未知的副作用", () => {
       },
       now,
     );
-    const unknown = await runtime.effects.prepare(
+    const unknown = await effectOwner(runtime).prepare(
       {
         kind: "external_send",
         subject: { what: "other", label: "an unknown thing" },
@@ -156,7 +157,7 @@ describe("结果未知的副作用", () => {
       now,
     );
     // 一笔正常失败（落定了），一笔结果未知（要对账）。
-    await runtime.effects
+    await effectOwner(runtime)
       .dispatch(settled.ref, {
         recheck: () => true,
         run: async () => {
@@ -164,7 +165,7 @@ describe("结果未知的副作用", () => {
         },
       })
       .catch(() => undefined);
-    await runtime.effects
+    await effectOwner(runtime)
       .dispatch(unknown.ref, {
         recheck: () => true,
         run: async () => {
@@ -230,7 +231,7 @@ describe("查不到和没有打开的分得开", () => {
       }
       return original(input);
     };
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host,
       preset: "local-agent",
@@ -244,12 +245,12 @@ describe("查不到和没有打开的分得开", () => {
   it("身份元数据损坏的那一条 Run 单独列出、不当成空名单，也不让整次读失败（S-02）", async () => {
     const runtime = await ready(HANGS);
     const { run } = await start(runtime);
-    const records = (await runtime.store.list({ kind: "runs" })).records.filter((one) => !one.tombstoned);
+    const records = (await hostRows(runtime).list({ kind: "runs" })).records.filter((one) => !one.tombstoned);
     const record = records[0];
     if (record === undefined) {
       throw new Error("The started persistent Run did not write a record.");
     }
-    await runtime.store.commit({
+    await hostRows(runtime).commit({
       kind: "runs",
       id: record.id,
       expectedVersion: record.version,
@@ -273,7 +274,7 @@ describe("查不到和没有打开的分得开", () => {
         }
       });
     });
-    const records = (await runtime.store.list({ kind: "runs" })).records.filter((one) => !one.tombstoned);
+    const records = (await hostRows(runtime).list({ kind: "runs" })).records.filter((one) => !one.tombstoned);
     const record = records.find((one) => (one.metadata as { runId?: string }).runId === run.ref.id);
     if (record === undefined) {
       throw new Error("The completed Run did not leave a record.");
@@ -282,7 +283,7 @@ describe("查不到和没有打开的分得开", () => {
     if (typeof sessionId !== "string") {
       throw new Error("The completed Run record lost its session identity.");
     }
-    await runtime.store.commit({
+    await hostRows(runtime).commit({
       kind: "runs",
       id: record.id,
       expectedVersion: record.version,

@@ -1,4 +1,5 @@
 export {
+  waitNoticeSource,
   createDeliveryBox,
   DEFAULT_DELIVERY_LIMITS,
   type DeliveryBox,
@@ -27,3 +28,6 @@ export {
   type TerminalOutcome,
 } from "./notify.js";
 export * from "./session-injection.js";
+
+export { envelopeStorage } from "./envelope-storage.js";
+export * from "./app-delivery.js";

@@ -3,7 +3,7 @@ import { SKILL_TOOL_BLUEPRINTS, SKILL_TOOL_NAMES } from "./system-skills.js";
 import { DEFAULT_TOOL_LIMITS, type ToolRegistration } from "./catalog.js";
 import type { PendingQuestionType } from "../../effect-policy/core/index.js";
 import { commandSubject, namedByOwner, ONE_SHOT_READS, pathSubject } from "./system-effects.js";
-import { TYPED_ASK_USER_DESCRIPTION, typedAskUserParameters } from "./system-ask-user.js";
+import { askUserDeclaration } from "./system-ask-user.js";
 
 /**
  * 系统工具闭集。**插件不能移除，压缩之后仍在。**
@@ -19,6 +19,7 @@ export const SYSTEM_TOOL_NAMES = [
   "read-image",
   "write",
   "edit",
+  "apply_patch",
   "run-command",
   "fetch-page",
   "ask-user",
@@ -142,6 +143,8 @@ export const SYSTEM_TOOL_NAMES = [
    * 发生在它已经把活干到一半的时候。给了它才谈得上「先把要紧的写下来
    * 再继续」。
    */
+  "read-resource",
+  "grep-resource",
   "context-remaining",
   /*
    * 自己定节奏。模型要等一个外部系统、给人留一会儿，原来只能空转调工具。
@@ -151,6 +154,11 @@ export const SYSTEM_TOOL_NAMES = [
 ] as const;
 
 export type SystemToolName = (typeof SYSTEM_TOOL_NAMES)[number];
+
+/** These reserved entrances discover tools or start steps outside a fixed recipe. */
+export const PLAN_EXPANDING_TOOLS: readonly string[] = [
+  "find-tools", "dispatch-subagent", "invoke-skill", "run-script",
+] satisfies readonly SystemToolName[];
 
 /**
  * 只有绑在一张任务板上的跑才用得上的协作工具：没绑板的跑里它们**不进这一跑的工具名单**，绕过名单直接调用报
@@ -178,8 +186,6 @@ interface Blueprint {
   readonly parameters: Record<string, unknown>;
   readonly effectKind: ToolRegistration["effectKind"];
   readonly needs: keyof AssembledModules | undefined;
-  /** 这一项锁住什么。见 `ToolRegistration.lockOn`。不给 = 谁也不锁。 */
-  readonly lockOn?: readonly string[];
   /** 这一笔真正动的是什么。见 `ToolRegistration.subjectOf`。不给 = 经纪人按工具名送。 */
   readonly subjectOf?: ToolRegistration["subjectOf"];
   /**
@@ -193,6 +199,11 @@ interface Blueprint {
  * 任务图的那几样工具：每一样都按编号读或写步骤。这一轮的名单里一样都没有，模型就无从知道哪一步叫什么。
  */
 export const BOARD_TOOL_NAMES: readonly string[] = ["board-read", "board-plan", "board-revise", "board-report", "board-wait", "board-open"];
+
+const commandPositions = {
+  cursor: { type: "integer", minimum: 0, description: "Resume stdout at the returned byte position." },
+  stderrCursor: { type: "integer", minimum: 0, description: "Resume stderr independently. Pass both positions after a read." },
+} as const;
 
 const BLUEPRINTS: readonly Blueprint[] = [
   {
@@ -217,7 +228,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
     parameters: {
       type: "object",
       properties: {
-        query: { type: "string", description: "Substring to find." },
+        query: { type: "string", description: "Substring to find, or a JavaScript pattern when regex is true." },
+        regex: { type: "boolean", description: "Match the pattern on each line. Defaults to literal search." },
         path: { type: "string", description: "Optional relative directory or single file to search in." },
         includeIgnored: { type: "boolean", description: "Optional: also search files hidden by ignore rules (build output, dependencies). Credential files stay hidden." },
         workspace: { type: "string", description: "Optional: the id of a subtask workspace this run was granted to read. Leave out for this run's own workspace." },
@@ -231,13 +243,13 @@ const BLUEPRINTS: readonly Blueprint[] = [
     name: "read",
     description:
       "Read a UTF-8 text file at a relative path, including files under ignored directories such as build output when named. " +
-      "A large file returns its first part, marked truncated: pass offset and limit to read a window of lines.",
+      "A large file returns its first part, marked truncated: pass offset or limit for a numbered window. The 'line | ' prefixes are for reference only, not file text.",
     parameters: {
       type: "object",
       properties: {
         path: { type: "string", description: "Relative file path." },
         offset: { type: "integer", minimum: 1, description: "Optional first line to read (1-based)." },
-        limit: { type: "integer", minimum: 1, description: "Optional number of lines to read from offset (more than 2000 reads 2000)." },
+        limit: { type: "integer", minimum: 1, description: "Optional number of lines to read from offset. Omit to read through EOF." },
         workspace: { type: "string", description: "Optional: the id of a subtask workspace this run was granted to read. Leave out for this run's own workspace." },
       },
       required: ["path"],
@@ -247,7 +259,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
   },  {
     name: "read-image",
     description:
-      "Look at one image (PNG, JPEG or WebP, up to 4,000,000 bytes) from the authorized root. " +
+      "Look at one image (PNG, JPEG or WebP) from the authorized root. " +
       "The image itself is attached to this tool's result so you can see it; the result text carries only a reference and its size.",
     parameters: {
       type: "object",
@@ -273,7 +285,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
     effectKind: "local_write",
     needs: "workspace",
     // 锁这一个路径：写两个不同文件可以同波，写同一个必须分波。
-    lockOn: ["path"],
     // 工作区自己过门——它送的是那条路径，不是「叫 write 的工具」。
     subjectOf: pathSubject,
   },
@@ -293,9 +304,30 @@ const BLUEPRINTS: readonly Blueprint[] = [
     effectKind: "local_write",
     needs: "workspace",
     // 锁这一个路径：写两个不同文件可以同波，写同一个必须分波。
-    lockOn: ["path"],
     // 工作区自己过门——它送的是那条路径，不是「叫 edit 的工具」。
     subjectOf: pathSubject,
+  },
+  {
+    name: "apply_patch",
+    description: "Edit existing text files. Give each relative path once. Match each literal find exactly once against the original, without line labels or overlaps. Preflight all files first. Each file is authorized and committed separately. If interrupted, inspect receipts before continuing.",
+    parameters: {
+      type: "object",
+      properties: { files: { type: "array", minItems: 1, items: {
+        type: "object",
+        properties: {
+          path: { type: "string" },
+          edits: { type: "array", minItems: 1, items: {
+            type: "object", properties: { find: { type: "string", minLength: 1 }, replace: { type: "string" } },
+            required: ["find", "replace"], additionalProperties: false,
+          } },
+        },
+        required: ["path", "edits"], additionalProperties: false,
+      } } },
+      required: ["files"],
+    },
+    effectKind: "local_write",
+    needs: "workspace",
+    subjectOf: namedByOwner,
   },
   {
     name: "run-command",
@@ -337,7 +369,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
     effectKind: "exec",
     needs: "workspace",
     // **锁整个工作区**：它能动任何东西，所以不和别的写同波。
-    lockOn: ["*"],
     // 工作区自己过门——它送的是可执行文件加 argv，硬拒绝名单比的是这个。
     subjectOf: commandSubject,
   },
@@ -412,7 +443,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
         },
         idempotencyKey: {
           type: "string",
-          description: "Same key and same request dispatches once. 1–48 letters, digits, dots, dashes or underscores.",
+          description: "Same key and same request dispatches once. Use nonempty text and keep it stable when retrying.",
         },
         character: {
           type: "string",
@@ -471,7 +502,8 @@ const BLUEPRINTS: readonly Blueprint[] = [
         refs: {
           type: "array",
           items: { type: "string" },
-          description: "Which subagents to wait for. Omit to wait for every one dispatched.",
+          minItems: 1,
+          description: "One or more subagent refs. Omit to wait for every direct child dispatched by this run.",
         },
         mode: { type: "string", enum: ["any", "all"], description: "Any one, or all of them." },
         timeoutMs: { type: "number", description: "How long to wait, at most this call's own time limit: past it you are told who is still running and can wait again. 0 looks without waiting." },
@@ -536,27 +568,22 @@ const BLUEPRINTS: readonly Blueprint[] = [
     name: "run-script",
     runsLong: true,
     description:
-      "Run a small orchestration script in a bounded interpreter. The script can only call tools that this run already allows — it cannot touch the disk or the network. Use it to replace several round trips with one.",
+      "Run a finite sequence of tool calls and list iterations. The script can only call tools that this run already allows — it cannot touch the disk or the network. Use it to replace several round trips with one.",
     parameters: {
       type: "object",
       properties: {
         steps: {
           type: "array",
           description:
-            'Ordered steps. Each is {"id","call","args"} to call a tool, or {"id","forEach","body"} to repeat over a list. Values are {"literal":…}, {"from":"<step id>"}, {"item":true}, {"object":{…}} or {"list":[…]}.',
+            'Ordered steps. Each is {"id","call","args"} to call a tool, or {"id","forEach","body"} to repeat over a list. Values are {"literal":…}, {"from":"<step id>"}, {"item":true} (inside a loop body), {"object":{…}} or {"list":[…]}.',
           items: { type: "object" },
         },
         result: { type: "object", description: "What to hand back. Defaults to the last step's result." },
       },
       required: ["steps"],
     },
-    /*
-     * **按最重的那一档算。**
-     *
-     * 脚本里每一次调用仍逐个过自己的门，所以这一档不是它们的替代；
-     * 它管的是「让不让跑这段编排」。往低了算的话，一段只点名了写盘
-     * 工具的脚本会以一次只读的身份被批准。
-     */
+    // The interpreter does no I/O itself. Each step passes through its own
+    // effect gate and reports its own receipt before the summary is delivered.
     effectKind: "read",
     needs: "agent",
   },
@@ -648,7 +675,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
           enum: ["notice", "request", "reply", "handoff", "status", "cancel-request", "inject"],
         },
         body: { type: "string", description: "Bounded text. No secrets, no absolute paths." },
-        idempotencyKey: { type: "string", description: "1–48 letters, digits, dots, dashes or underscores." },
+        idempotencyKey: { type: "string", description: "Use nonempty text and keep it stable when retrying." },
         inReplyTo: { type: "string", description: "Optional: the envelope this answers." },
         wait: {
           type: "boolean",
@@ -699,7 +726,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
       properties: {
         session: { type: "string" },
         text: { type: "string" },
-        idempotencyKey: { type: "string", description: "1–48 letters, digits, dots, dashes or underscores." },
+        idempotencyKey: { type: "string", description: "Use nonempty text and keep it stable when retrying." },
       },
       required: ["session", "text", "idempotencyKey"],
     },
@@ -755,7 +782,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
       "Each step says what has to happen, what it depends on and what it sits under. Naming another board hands work " +
       "there: each step added records the step you hold as where it came from, and you can wait on it with board-wait. " +
       "All of the steps are added or none: a repeated id, a dependency or parent that is neither on the board nor in this " +
-      "group, a cycle, a missing failure policy, going over the board's step limit or a stale version refuses the " +
+      "group, a cycle, an invalid failure policy, going over the board's step limit or a stale version refuses the " +
       "whole group, and so does a parent that already succeeded, a board the app does not let you change, or an owner " +
       "session that does not exist or that the app does not let change the board.",
     parameters: {
@@ -785,7 +812,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
               onFailure: {
                 type: "string",
                 description:
-                  "Fixed when the step is added: what happens to the steps that depend on this one if it fails.",
+                  "If this step fails, its dependents follow this policy. Defaults to block-for-human.",
                 enum: ["fail-dependents", "cancel-dependents", "block-for-human"],
               },
               assignee: {
@@ -811,7 +838,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
                 items: { type: "string" },
               },
             },
-            required: ["id", "title", "onFailure"],
+            required: ["id", "title"],
           },
         },
       },
@@ -899,7 +926,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
         },
         onFailure: {
           type: "string",
-          description: "Required when adding: frozen for this step once it is on the board.",
+          description: "When adding a step, the policy defaults to block-for-human and is fixed once added.",
           enum: ["fail-dependents", "cancel-dependents", "block-for-human"],
         },
         assignee: {
@@ -1014,7 +1041,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
       properties: {
         on: {
           type: "array",
-          description: "What the step waits for; at most 8.",
+          description: "The conditions this step waits for.",
           items: {
             type: "object",
             properties: {
@@ -1024,9 +1051,10 @@ const BLUEPRINTS: readonly Blueprint[] = [
               envelope: { type: "string", description: "envelope: the id of the envelope whose answer you wait for." },
               task: { type: "string", description: "command: the background command's handle." },
               until: { type: "string", enum: ["exit", "output"], description: "command: its exit (default), or a line of its output." },
+              ...commandPositions,
               match: { type: "string", description: "command with output: a regular expression the line must match." },
               pending: { type: "string", description: "pending: the id of a question you asked the person." },
-              checker: { type: "string", description: "external: the app's checker, as id@version. Only checkers the app registered." },
+              checker: { type: "string", description: "external: the app's checker, as id. Only checkers the app registered." },
               params: { description: "external: what the checker should look at, in the shape that checker takes." },
             },
             required: ["kind"],
@@ -1303,16 +1331,19 @@ const BLUEPRINTS: readonly Blueprint[] = [
   {
     name: "find-tools",
     description:
-      "Get the parameters for tools whose names you can see but whose input shapes were left out of " +
-      "this turn to save room. Search by words from the name or its one-line summary; every word has " +
-      "to appear. Leave the query empty to list what is available.",
+      "Discover the next page of remaining tools and their input shapes. Any search word can match the name or " +
+      "description. Empty query lists the next page. Repeat to continue, or request a specific page size.",
     parameters: {
       type: "object",
       properties: {
         query: {
           type: "string",
-          description:
-            "Words that must all appear in a tool's name or summary. Empty lists everything deferred.",
+          description: "Search by any word in the tool name or description. Leave empty to browse.",
+        },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          description: "Number of remaining matches to request this time.",
         },
       },
       required: [],
@@ -1350,20 +1381,19 @@ const BLUEPRINTS: readonly Blueprint[] = [
     effectKind: "exec",
     needs: "workspace",
     // **锁整个工作区**，同 `run-command`：它能动任何东西。
-    lockOn: ["*"],
     // 工作区自己过门——它送的是可执行文件加 argv。
     subjectOf: commandSubject,
   },
   {
     name: "command-output",
     description:
-      "Read what a started command has printed so far. Pass the cursor from the last read to get only " +
+      "Read what a started command has printed so far. Pass cursor and stderrCursor from the last read to get only " +
       "what is new. Says whether the process has finished and, when it has, its exit code.",
     parameters: {
       type: "object",
       properties: {
         handle: { type: "string", description: "The handle from `start-command`." },
-        cursor: { type: "number", description: "Continue from here; omit to read from the start." },
+        ...commandPositions,
       },
       required: ["handle"],
     },
@@ -1395,7 +1425,6 @@ const BLUEPRINTS: readonly Blueprint[] = [
      */
     effectKind: "exec",
     needs: "workspace",
-    lockOn: ["*"],
     subjectOf: namedByOwner,
   },
   {
@@ -1430,7 +1459,11 @@ const BLUEPRINTS: readonly Blueprint[] = [
         handles: { type: "array", items: { type: "string" }, description: "Handles from `start-command`, this session's or its parent's." },
         until: { type: "string", enum: ["exit", "output"], description: "Wait for an end (default), or for new output." },
         match: { type: "string", description: "With until \"output\": a regular expression a new line must match." },
-        cursor: { type: "number", description: "With until \"output\": only output after this cursor (from command-output or an earlier wait) counts; omit to count what it printed so far." },
+        ...commandPositions,
+        positions: {
+          type: "array", description: "Per handle overrides for output waits. With only cursor, stderr starts at registration.",
+          items: { type: "object", properties: { handle: { type: "string" }, ...commandPositions }, required: ["handle"] },
+        },
         timeoutMs: { type: "number", description: "How long to wait here (default 600000), at most this call's own time limit: past it you are told the commands are still running and can wait again. Ignored with park." },
         park: { type: "boolean", description: "Let your step wait for it, your run over, instead of waiting here; the step goes on when it happens." },
         reason: { type: "string", description: "With park: what you are waiting for and why, in a sentence." },
@@ -1490,6 +1523,25 @@ const BLUEPRINTS: readonly Blueprint[] = [
     needs: undefined,
   },
   {
+    name: "read-resource",
+    description: "Read a large tool output by resource id. Returns next=N or end, then a JSON string. Continue at that UTF-8 byte offset.",
+    parameters: { type: "object", properties: {
+      resource: { type: "string" }, offset: { type: "integer" }, limit: { type: "integer", description: "Maximum source bytes." },
+    }, required: ["resource"] },
+    effectKind: "read",
+    needs: undefined,
+  },
+  {
+    name: "grep-resource",
+    description: "Find a literal string in a large tool output. Returns next=N or end and a list of UTF-8 byte offsets for read-resource.",
+    parameters: { type: "object", properties: {
+      resource: { type: "string" }, query: { type: "string" }, offset: { type: "integer" },
+      limit: { type: "integer", description: "Maximum matches." },
+    }, required: ["resource", "query"] },
+    effectKind: "read",
+    needs: undefined,
+  },
+  {
     name: "context-remaining",
     description:
       "How much room is left in this turn's context window. Check it before starting something long: " +
@@ -1515,17 +1567,13 @@ const BLUEPRINTS: readonly Blueprint[] = [
   },
 ];
 
-/**
- * 系统工具超时分两档。
- *
- * 一档跑得快（列、读、写、改、问人、记待办、任务图、会话操作、看界面……），挂住了就该早点放手；一档本来就可能
- * 跑很久（`Blueprint.runsLong`：跑命令、等后台命令与子 Agent、调 Skill / 脚本、出网、出图、说话与听写、动界面），
- * 跟这台 Runtime 的天花板走——一次正常的构建、一段长音频不该在半路被一个和它无关的数掐掉。两个数都归 App 配
- * （`config.tool.maxTimeoutMs` / `config.tool.quickTimeoutMs`）。等人的那一段两档都不计时。
- *
- * 这是快的那一档的默认值，`config.tool.quickTimeoutMs` 引用它。
- */
-export const DEFAULT_QUICK_TOOL_TIMEOUT_MS = 30_000;
+/** Timings come from the run. Classification comes from the same blueprint as the system catalog. */
+export const QUICK_SYSTEM_TOOLS: ReadonlySet<string> = new Set(
+  BLUEPRINTS.filter(tool => !tool.runsLong).map(tool => tool.name),
+);
+
+/** Apps may shorten the quick tier independently. Neither tier invents an application deadline. */
+export const DEFAULT_QUICK_TOOL_TIMEOUT_MS = DEFAULT_TOOL_LIMITS.maxTimeoutMs;
 
 /**
  * 落在这一跑工作区里的系统工具。它们的 schema 没声明 `workspace` 时，点名 `workspace` 的调用**拒**而不是剥掉：
@@ -1541,15 +1589,14 @@ export const WORKSPACE_TOOL_NAMES: ReadonlySet<string> = new Set(
  * 装配缺什么、Host 缺什么，都体现成 `available: false` + 一句原因，
  * 而不是把这一项从清单里摘掉。
  */
-/** 一个检查器收的参数：它的 id@version 和 schema。 */
+/** 一个检查器收的参数：它的 id 和 schema。 */
 export interface CheckerParams {
   readonly id: string;
-  readonly version: string;
   readonly params: Readonly<Record<string, unknown>>;
 }
 
 /**
- * `board-wait` 的 `params` 换成各检查器自己的 schema，一项一个，标题写 id@version。
+ * `board-wait` 的 `params` 换成各检查器自己的 schema，一项一个，标题写 id。
  *
  * 没有类型的 `params`，供应商按 schema 转换工具调用时只能猜：数组、布尔值会被写成别的形状。各项都是同一种类型时
  * 外层也写上它，不读 `anyOf` 的供应商至少知道这是什么。真正的核对仍在登记时：先按名字对应的 schema，再按检查器自己的规则。
@@ -1560,8 +1607,8 @@ function boardWaitParameters(base: Readonly<Record<string, unknown>>, checkers: 
   const properties = record(base["properties"]), on = record(properties["on"]), items = record(on["items"]);
   const branches: Readonly<Record<string, unknown>>[] = checkers.map((one) => ({
     ...one.params,
-    title: `${one.id}@${one.version}`,
-    description: `For checker ${one.id}@${one.version}.${typeof one.params["description"] === "string" ? ` ${one.params["description"]}` : ""}`,
+    title: `${one.id}`,
+    description: `For checker ${one.id}.${typeof one.params["description"] === "string" ? ` ${one.params["description"]}` : ""}`,
   }));
   const types = new Set(branches.map((one) => one["type"]));
   const shared = types.size === 1 && typeof branches[0]?.["type"] === "string" ? { type: branches[0]["type"] } : {};
@@ -1570,7 +1617,7 @@ function boardWaitParameters(base: Readonly<Record<string, unknown>>, checkers: 
     properties: {
       ...properties,
       on: { ...on, items: { ...items, properties: { ...record(items["properties"]),
-        params: { description: "external: what the checker should look at, in the shape of the checker you name (titled with its id@version).", ...shared, anyOf: branches } } } },
+        params: { description: "external: what the checker should look at, in the shape of the checker you name (titled with its id).", ...shared, anyOf: branches } } } },
     },
   };
 }
@@ -1580,6 +1627,7 @@ export function resolveSystemTools(input: {
   /** Host 缺的能力，会让相应工具不可用。 */
   readonly missingCapabilities?: readonly string[];
   /** App 声明能渲染的题型。不给 = `ask-user` 用原来的参数。 */
+  readonly allowModelTextLimit?: boolean;
   readonly askUserQuestionTypes?: readonly PendingQuestionType[];
   /** App 列出的对象种类。不给 = `refKinds` 是任意字符串。见 `config.tool.askUserReferenceKinds`。 */
   readonly askUserReferenceKinds?: readonly Readonly<{ kind: string; title: string }>[];
@@ -1595,18 +1643,18 @@ export function resolveSystemTools(input: {
   // 快的那一档永远不高过天花板：App 把天花板压低了，快的跟着低。
   const quickMs = Math.min(input.timeouts?.quickTimeoutMs ?? DEFAULT_QUICK_TOOL_TIMEOUT_MS, longMs);
   return BLUEPRINTS.map((blueprint) => {
-    const typed = blueprint.name === "ask-user" && input.askUserQuestionTypes !== undefined;
+    const form = blueprint.name === "ask-user" && input.askUserQuestionTypes !== undefined
+      ? askUserDeclaration(input.askUserQuestionTypes, input.askUserReferenceKinds, input.allowModelTextLimit)
+      : undefined;
     const checkers = blueprint.name === "board-wait" && input.checkerParams !== undefined && input.checkerParams.length > 0 ? input.checkerParams : undefined;
     const registration: ToolRegistration = Object.freeze({
       name: blueprint.name,
-      description: typed ? TYPED_ASK_USER_DESCRIPTION : blueprint.description,
-      parameters: Object.freeze(typed ? typedAskUserParameters(input.askUserQuestionTypes ?? ["choice"], input.askUserReferenceKinds)
-        : checkers !== undefined ? boardWaitParameters(blueprint.parameters, checkers) : blueprint.parameters),
+      description: form?.description ?? blueprint.description,
+      parameters: form?.parameters ?? Object.freeze(checkers !== undefined ? boardWaitParameters(blueprint.parameters, checkers) : blueprint.parameters),
       effectKind: blueprint.effectKind,
       timeoutMs: blueprint.runsLong === true ? longMs : quickMs,
       ...(blueprint.effectKind === "read" && !ONE_SHOT_READS.has(blueprint.name) ? { idempotent: true } : {}),
       // 锁键跟着蓝图走。不给的那些谁也不锁——纯读随便并行。
-      ...(blueprint.lockOn === undefined ? {} : { lockOn: Object.freeze([...blueprint.lockOn]) }),
       // 有主人的那几样由主人送进链。见 `ToolRegistration.subjectOf`。
       ...(blueprint.subjectOf === undefined ? {} : { subjectOf: blueprint.subjectOf }),
     });

@@ -1,5 +1,6 @@
 import { BoardAttempts } from './taskboard-attempts.js';
 import { BoardContinuations } from './taskboard-continuations.js';
+import { transferSession } from './taskboard-session.js';
 import { DEFAULT_BOARD_LIMITS, type BoardLimits, type BoardRowStore, type RunBoard, type TaskBoardStore } from './taskboard-contract.js';
 import { BoardEditing } from './taskboard-editing.js';
 import { BoardOwnership } from './taskboard-ownership.js';
@@ -7,8 +8,8 @@ import { BoardProgress } from './taskboard-progress.js';
 import { BoardQueries } from './taskboard-queries.js';
 import { BoardRepository } from './taskboard-repository.js';
 import { BoardWaits } from './taskboard-waits.js';
-export { BOARD_KEY_CHARS, DEFAULT_BOARD_LIMITS, describeAssignee, MAX_BOARD_INPUT_REFS, MAX_BOARD_PAGE, reportsFor } from './taskboard-contract.js';
-export type { AgentCollaboration, AttemptState, BoardAssignee, BoardEvent, BoardLimits, BoardOpening, BoardReporter, BoardRunStamp, BoardScope, Continuation, ContinuationClaim, ContinuationState, FailurePolicy, HumanPrincipal, NodeAttempt, NodeProposal, NodeReport, NodeState, RunBinding, RunBoard, RunEntry, StepPointer, StoredBoardRow, TaskBoard, TaskBoardStore, TaskNode, WaitSettlement } from './taskboard-contract.js';
+export { BOARD_KEY_CHARS, DEFAULT_BOARD_LIMITS, describeAssignee, MAX_BOARD_INPUT_REFS, reportsFor } from './taskboard-contract.js';
+export type { AgentCollaboration, AttemptState, BoardAssignee, BoardEvent, BoardLimits, BoardOpening, BoardReporter, BoardRunStamp, BoardScope, Continuation, ContinuationClaim, ContinuationState, FailurePolicy, HumanPrincipal, NodeAttempt, NodeAttemptReceipt, NodeProposal, NodeReport, NodeState, RunBinding, RunBoard, RunEntry, StepPointer, StoredBoardRow, TaskBoard, TaskBoardStore, TaskNode, WaitSettlement } from './taskboard-contract.js';
 
 /**
  * 一张板存储，主流程那一面（`RunBoard`）。装配根建它、拿着它；给 App 的是 `appBoards(它)`。
@@ -30,6 +31,8 @@ export function createRunBoard(newId: () => string, store?: BoardRowStore, limit
   const continuations = new BoardContinuations(repository);
   const queries = new BoardQueries(repository);
   return {
+    transferSession: input => transferSession(repository, input),
+    assertSessionIdle: id => repository.sessions.assertIdle(id),
     open: repository.open,
     add: editing.add,
     rewire: editing.rewire,
@@ -38,6 +41,8 @@ export function createRunBoard(newId: () => string, store?: BoardRowStore, limit
     retry: ownership.retry,
     abandon: ownership.abandon,
     cancelBoard: ownership.cancelBoard,
+    exclusiveBoards: repository.exclusiveBoards,
+    removeExclusive: repository.removeExclusive,
     remove: repository.remove,
     report: progress.report,
     transition: progress.transition,
@@ -50,6 +55,7 @@ export function createRunBoard(newId: () => string, store?: BoardRowStore, limit
     hydrate: repository.hydrate,
     beginAttempt: attempts.beginAttempt,
     bindAttempt: attempts.bindAttempt,
+    recordReceipt: attempts.recordReceipt,
     settleAttempt: attempts.settleAttempt,
     reserveAttempt: attempts.reserveAttempt,
     armWait: waits.armWait,
@@ -60,6 +66,7 @@ export function createRunBoard(newId: () => string, store?: BoardRowStore, limit
     resume: ownership.resume,
     abandonResume: ownership.abandonResume,
     unstartedResumes: queries.unstartedResumes,
+    canDeliverWait: queries.canDeliverWait,
     assertScope: queries.assertScope,
   };
 }

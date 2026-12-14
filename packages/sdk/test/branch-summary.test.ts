@@ -10,8 +10,9 @@ const SAYS = {
   ],
 };
 
-async function ready(compactor?: ContextCompactor): Promise<Runtime> {
+async function ready(compactor?: ContextCompactor, config: NonNullable<Parameters<typeof createRuntime>[0]["config"]> = {}): Promise<Runtime> {
   return createRuntime({
+    config,
     app: APP,
     host: createMemoryHost({ script: SAYS, files: {} }),
     preset: "local-agent",
@@ -117,8 +118,53 @@ describe("分支摘要真正生成", () => {
     expect(receipt.summary).toBe("written by hand");
   });
 
-  it("**生成出来的太长截断到上限**，不扔掉整段、也不让分叉失败", async () => {
-    const runtime = await ready(async () => "x".repeat(50_000));
+  it("retains the end of both manual and generated summaries when no allowance was requested", async () => {
+    const body = "🧭".repeat(35_000) + " caller constraint at the end";
+    const runtime = await ready(async () => body);
+    try {
+      const session = await withHistory(runtime);
+      for (const options of [{ summarise: true }, { summary: body }]) {
+        const { receipt } = await session.fork({ inheritance: "all", ...options });
+        expect(receipt.summary === body).toBe(true);
+      }
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("discards a custom generated overrun, retaining inherited history and explicit hand-written text", async () => {
+    const body = "<".repeat(300);
+    const allowances: (number | undefined)[] = [];
+    const runtime = await ready(async request => {
+      allowances.push(request.maxSummaryBytes);
+      return body;
+    }, { context: { compaction: { maxSummaryBytes: 512 } } });
+    try {
+      const session = await withHistory(runtime);
+      const fork = await session.fork({ inheritance: "all", summarise: true });
+      expect(fork.receipt.summary).toBeUndefined();
+      expect((await fork.session.conversation()).turns).toHaveLength(1);
+      expect((await session.fork({ inheritance: "all", summary: body })).receipt.summary).toBe(body);
+      expect(allowances).toEqual([512]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("uses the Session pack choice unless overridden by the App", async () => {
+    for (const branchSummaryChars of [undefined, 4, Infinity]) {
+      const runtime = await ready(undefined, branchSummaryChars === undefined ? {} : { session: { branchSummaryChars } });
+      try {
+        const session = await runtime.sessions.create({ pack: {
+          id: "notes", permissions: { tools: [], network: [], paths: [] },
+          memory: { scope: "session", write: "deny" }, needs: { hostCapabilities: [] },
+          roster: [], planning: { plannedBy: "planner", planFirst: false },
+          config: { session: { branchSummaryChars: 2 } },
+        } });
+        const { receipt } = await session.fork({ inheritance: "none", summary: "🏀a🧭b末" });
+        expect(receipt.summary).toEqual(branchSummaryChars === undefined ? "🏀a" : branchSummaryChars === 4 ? "🏀a🧭b" : "🏀a🧭b末");
+      } finally { await runtime.shutdown(); }
+    }
+  });
+
+  it("显式声明长度时生成结果按码点截取", async () => {
+    const runtime = await ready(async () => "x".repeat(50_000), { session: { branchSummaryChars: 2000 } });
     const session = await withHistory(runtime);
     const { receipt, session: child } = await session.fork({
       inheritance: "all",
@@ -128,8 +174,8 @@ describe("分支摘要真正生成", () => {
     expect(receipt.summary).toBe("x".repeat(2000));
   });
 
-  it("调用方自己给的那段太长也截断到上限，分叉照常进行", async () => {
-    const runtime = await ready();
+  it("显式声明长度时也适用于手写结果", async () => {
+    const runtime = await ready(undefined, { session: { branchSummaryChars: 2000 } });
     const session = await withHistory(runtime);
     const { receipt } = await session.fork({ inheritance: "all", summary: "x".repeat(50_000) });
     expect(receipt.summary).toBe("x".repeat(2000));

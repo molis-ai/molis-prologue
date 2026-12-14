@@ -131,11 +131,7 @@ describe("调用归属：待批记着是哪次调用、哪次模型调用、哪�
         const effect = pending?.effectRef === undefined ? undefined : runtime.effects.get(pending.effectRef);
         origins.push({ pending: pending?.origin, effect: effect?.proposal.origin });
         await input.beforeAnswer?.(mine, runtime, placed?.board);
-        await runtime.effects.pendings.answer(
-          event.pendingRef,
-          { kind: "effect-approval", answer: "allow" },
-          await runtime.readClock(),
-        );
+        await runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: "allow" });
       })();
     });
     const end = await ended(seen);
@@ -357,11 +353,7 @@ describe("调用归属：待批记着是哪次调用、哪次模型调用、哪�
       modelCall: bCalls[0],
     });
     for (const one of [a, b]) {
-      await runtime.effects.pendings.answer(
-        one.awaiting.pendingRef,
-        { kind: "effect-approval", answer: "deny" },
-        await runtime.readClock(),
-      );
+      await runtime.effects.answer(one.awaiting.pendingRef, { kind: "effect-approval", answer: "deny" });
     }
     await Promise.all([ended(a.seen), ended(b.seen)]);
     expect(ran).toEqual([]);
@@ -644,7 +636,7 @@ describe("调用归属：提问的事件上带着同样几项（BL-162）", () =
     });
     // 待答的那笔上记的是同一份。
     expect((await runtime.effects.pendings.read(event.pendingRef))?.origin).toStrictEqual(event.origin);
-    await runtime.effects.pendings.answer(event.pendingRef, { kind: "text", text: "blue" }, await runtime.readClock());
+    await runtime.effects.answer(event.pendingRef, { kind: "text", text: "blue" });
     expect((await ended(seen)).type).toBe("completed");
     await runtime.shutdown();
   }, 20_000);

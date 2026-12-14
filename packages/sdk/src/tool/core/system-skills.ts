@@ -25,7 +25,7 @@ export const SKILL_TOOL_BLUEPRINTS: readonly SkillBlueprint[] = [
       type: "object",
       properties: {
         query: { type: "string", description: "Words from the task. Omit to list the skills this run may use." },
-        limit: { type: "integer", description: "At most how many to list. Default 8, at most 32." },
+        limit: { type: "integer", description: "Optional result count. Omit to list all matches." },
       },
       required: [],
     },

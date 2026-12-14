@@ -23,7 +23,7 @@ Run 启动将端点形状交给 Model 的同一预检窄口，避免与目录登
 `collectRun` 从原 Run 的已提交事件收集有界文本、模型、用量回执与模型的工具调用（`toolCalls`，参数原样；单次调用声明 `start.tools` 时就是它的结构化答案），保留原终态与引用；调用方提供取消/截止 signal、正文与事件数量上限及可选观察器。调用方取消只取消原 Run；超限只停止这次收集、返回截到上限的 `{ text, truncated: true }`，原 Run 照常跑到自己的终态，在那之前调用方的 signal 仍能取消它。不产生第二执行或自动重试。同步回放与实时订阅使用同样清理语义。详见 [有界结果合同](../../../../docs/slices/bounded-run-results.md)。
 
 - **槽（可换执行逻辑）：** 无。这个模块没有第二家 App 一定要换的执行逻辑。
-- **可配（`config.<模块>`）：** `config.session.branchSummaryChars`（默认 2000，超了截断）、列表分页；`config.session.maxEntries` / `maxEntryBytes`（App 自有条目的上限：条数满了先进先出，单条超字节拒）；`config.session.maxObjectiveChars` / `maxObjectiveConditions`（目标描述超长截断、条件超数拒，默认 500 / 8）。这几个上限在用到时夹到合法范围：至少 1、取整，`Infinity` 即不设上限，不是数字的回落到模块默认。目标命令条件的 `argvPrefix: true` 是 App 自选的宽松证据：前缀匹配可能被一次范围更窄的运行满足（例如 `["test"]` 认 `test --grep one`），需要整套通过时不要开。单次 `startRun` 接受按协议感知的 `modelParamDefaults`（`includeUsage` 仅对声明支持该能力的协议生效，不误伤跨协议调用）。
+- **可配（`config.<模块>`）：** `config.session.branchSummaryChars`（默认保留全文，显式选择才按码点截断。生成摘要同时遵守 App 声明的工作快照字节预算）、列表分页；`config.session.maxEntries` / `maxEntryBytes`（默认不淘汰条目、不按字节拒收。App 设定后才按条数先进先出、单条超字节拒）；`config.session.maxObjectiveChars` / `maxObjectiveConditions`（目标预览长度、条件超数拒，默认预览 500 码点，条件数由 App 选择）。这几个上限在用到时夹到合法范围：至少 1、取整，`Infinity` 即不设上限，不是数字的回落到模块默认。目标命令条件的 `argvPrefix: true` 是 App 自选的宽松证据：前缀匹配可能被一次范围更窄的运行满足（例如 `["test"]` 认 `test --grep one`），需要整套通过时不要开。单次 `startRun` 接受按协议感知的 `modelParamDefaults`（`includeUsage` 仅对声明支持该能力的协议生效，不误伤跨协议调用）。
 - **不可配（硬边界）：** 导出脱敏正则；事件顺序与游标；单次 Run 的 `singleShotCacheFingerprint` 对齐 Two-Zone 合同——存在 Static `system` 时按 Static `system` 键控缓存前缀（忽略 Dynamic `system` 与尾部用户轮），无 Static `system` 时对全部消息（含仅 Dynamic `system` 块）求哈希，确保仅 Dynamic `system` 变化时正常触发缓存失效。
 - **清除：** 原预览、永久结束屏障及无正文回执不可配置，也不增加插件槽。App 固定原决定并选择重试时机；业务删除确认与进度展示归 App。Session 不替 App 清理其业务记录。
 
@@ -60,7 +60,7 @@ Session 从自己已提交的 Run 事件账提供只读、有来源的会话历�
 
 ## 会话级持久排队合同
 
-混合补充可在外层 `source:"app"` 下携带 `original:{text,source:"person"}`，沿原输入身份和加密记录保留本人原文；来源声明不授予权限。`config.session.maxInputOriginalChars` 限制新接收原件（默认 100000），不截断或损坏已有记录。含原件的 InputBook / Run 账使用格式 2 封套，导出使用 version 2，旧读改写路径明确拒绝；无原件旧格式继续可读。carry、取消、裁剪恢复与重启保真，终态 InputBook 仍不留正文。见[混合补充合同](../../../../docs/slices/input-queue.md#混合补充的本人原件)。
+混合补充可在外层 `source:"app"` 下携带 `original:{text,source:"person"}`，沿原输入身份和加密记录保留本人原文；来源声明不授予权限。`config.session.maxInputOriginalChars` 限制新接收原件（未配置不设长度上限），不截断或损坏已有记录。含原件的 InputBook / Run 账使用格式 2 封套，导出使用 version 2，旧读改写路径明确拒绝；无原件旧格式继续可读。carry、取消、裁剪恢复与重启保真，终态 InputBook 仍不留正文。见[混合补充合同](../../../../docs/slices/input-queue.md#混合补充的本人原件)。
 
 输入原件以本 Session 的 `inputId` / `steerId` 识别，跨 Run 搬运不产生新原件。公开 prompt、输入回执和队列投影的可选 `acceptedAtMs` 是首次 Host 接受时间；`atMs` 保持原事件/队列展示语义。首次接受写入，带入、取消回队、重启和输入记录裁剪后恢复只复制原值。旧直接接受记录能证明其首次时间时可投影，旧 carried 缺少可证明时间则保持未知，不用新 Run 时间补齐。模型对子任务转向固定为 `peer`，App 输入缺省 `person` 不变；普通开场 `role:user` 不是有身份的本人原件。完整范围见 [输入队列合同](../../../../docs/slices/input-queue.md#原输入身份与接收时间)。
 
@@ -70,8 +70,8 @@ Memory 来源消费需要按稳定输入身份重读：`locateInput(inputId)` �
 
 输入记录里单独坏掉的一行隔离开：不参与排队、去重与带走，写回时原样照抄；整份读不出来才是 `STORAGE_RECONCILE_REQUIRED`。
 
-- **可配：** `config.session.maxQueuedInputs`（默认 100，只限 App 直接交来的）、`config.session.maxInputRecords`（默认 1000，已离开队列的记录与键表）。
-- **不可配：** 没读到的一律入队、不受上限挡；带走与开始记录同进同退；分叉、导入、导出不带队列。
+- **可配：** `config.session.maxQueuedInputs`（未配置不设业务上限，只限 App 直接交来的）、`config.session.maxInputRecords`（未配置不自动裁剪，已离开队列的记录与键表）。
+- **不可配：** 没读到的一律入队、不受上限挡；带走与准备记录在同一原子提交中生效，回执丢失只认原编号和原开场，不能确认则留给恢复；分叉、导入、导出不带队列。
 
 ## Run 持久生命周期合同
 
@@ -79,9 +79,11 @@ Memory 来源消费需要按稳定输入身份重读：`locateInput(inputId)` �
 
 持久 Session 的 Run 在执行前写入同一 Run 记录（种类 `runs`）。**发布顺序分两类（`D-62`）：**
 
-- **流式文字先推后存。** 只有 `text-delta` 与 `reasoning-delta` 进账当拍就推给订阅者，不等盘。**已推未存的 = 正在写的那一块，加它之后攒下的流式文字**（只有流式文字时攒到约 8 千字就交去存；不对推送加背压，盘慢时这一段会跟着变长）。崩溃丢的只是这一段已推的文字，没有外部副作用，不进对账态。
-- **边界事件与终态存下才推。** 除上面两种以外的每一种事件都要等它所在那一块提交成功才推：开场与补充 `prompt`（含 `steerId` / 注入）、`steer-applied` / `steer-read` / `steer-withdrawn`、`tool-call`、`tool-result`、`command-receipt`、`awaiting-approval`、`awaiting-input`、`pending-settled` / `pending-expired` / `pending-cancelled`、`effect-unknown`、`run-recovered`、`usage` / `usage-recorded` / `compaction-usage-recorded`、`fallback`、`retry-waiting`、`model-switched`、`model-reported`、`turn-changes`、`agent-control`、`handed-off`、`subagent-started` / `subagent-ended`、`todo-changed`、`memory-recalled` / `memory-context`、`inbound-flagged`、`repeat-noticed`、`tools-found`、`history-projected`、`context-truncated`、`model-response-repair`、`compaction-*` / `compacted`、`unknown`；终态（`completed` / `failed` / `cancelled` / `tripped`）要等整本账提交成功，`completed` 仍是「已完成且已保存」。以后新加的事件种类默认归这一类。**唯一例外（改前就有）**：终态那一笔写不下去时（多半紧跟在过程写失败之后），Run 以 `SESSION_LEDGER_COMMIT_FAILED` 失败，还没存下的边界事件会随这个失败的终态一起推出去——它们没有落盘，`replay` 里也不会有。
+- **流式展示先推后存。** 只有 `text-delta`、`reasoning-delta` 与 `tool-generation` 进账当拍就推给订阅者，不等盘。**已推未存的 = 正在写的那一块，加它之后攒下的流式文字**（只有流式文字时攒到约 8 千字就交去存；不对推送加背压，盘慢时这一段会跟着变长）。崩溃丢的只是这一段已推的文字，没有外部副作用，不进对账态。
+- **边界事件与终态存下才推。** 除上面的展示增量以外的每一种事件都要等它所在那一块提交成功才推：开场与补充 `prompt`（含 `steerId` / 注入）、`steer-applied` / `steer-read` / `steer-withdrawn`、`tool-call`、`tool-result`、`command-receipt`、`awaiting-approval`、`awaiting-input`、`pending-settled` / `pending-expired` / `pending-cancelled`、`effect-unknown`、`run-recovered`、`usage` / `usage-recorded` / `compaction-usage-recorded`、`fallback`、`retry-waiting`、`model-switched`、`model-reported`、`turn-changes`、`agent-control`、`handed-off`、`subagent-started` / `subagent-ended`、`todo-changed`、`memory-recalled` / `memory-context`、`inbound-flagged`、`repeat-noticed`、`tools-found`、`history-projected`、`context-truncated`、`model-response-repair`、`compaction-*` / `compacted`、`unknown`；终态（`completed` / `failed` / `cancelled` / `tripped`）要等整本账提交成功，`completed` 仍是「已完成且已保存」。以后新加的事件种类默认归这一类。**唯一例外（改前就有）**：终态那一笔写不下去时（多半紧跟在过程写失败之后），Run 以 `SESSION_LEDGER_COMMIT_FAILED` 失败，还没存下的边界事件会随这个失败的终态一起推出去——它们没有落盘，`replay` 里也不会有。
 - **账序不变。** 事件在账里的下标就是它的序号，进缓冲那一刻定下；一条边界事件还没存下时，排在它后面的流式文字也等着，不越过它。现场流、迟到订阅者和回放逐条相同。
+
+转向与撤回回执对应本条事件所在的持久前缀。关机封存时同步关闭旧输入口，已提交的回执保留。写失败不把未确认的转向或撤回收入终账，先前已经确认的转向不因后续进度写失败被拒。块写回执丢失时只核对已写事实，不重放输入。若原块无法核实，报 STORAGE_RECONCILE_REQUIRED，保留未完 Run 及进度块，沿 inspectRecovery / recoverRun 核实。不能凭推测收成终账或清掉原块。
 
 过程以**只追加的过程块**落盘（种类 `run-blocks`，每块一行、CAS 新建、正文加密，明文只有会话、跑和起止号），和「消费注入」同一笔提交；只有流式文字待存时攒到约 8 千字才写一块，边界事件、`flushProgress`、封口立刻写。没并的字节追上 Run 记录本身，或没并的块数到 `max(32, 已并条数 / 8)` 时，从内存里的账并回 Run 记录（带上 `through`：记录正文装了几条，旧记录没有就按正文条数算；`nextBlock`：从第几块接着读，没有就是 0）；停放、终态、恢复收口时也并回，并按块号删块。两条门都随账长长、每次并让记录至少长 1/8，所以**总写量摊还线性**：流式文字为主时约为终账字节的 4 倍，全是边界事件、每块一条时约 11 倍以内；代价是恢复、续读要读的块数上界随账长长，**最多 `max(32, through / 8)` 块**——只在并块成功时成立，一直并不成时块数随之增长，只剩写量线性。并块失败不算写失败：块已存下，留着；这一跑第一次失败经 `onLedgerFailure` 记一条（只有跑的身份与错误码），之后没并的块数翻倍才再试（尝试次数随块数对数长，不每块重写一次整账）。块按块号连续、起止号首尾相接；接不上就读到断口为止，并经账失败口（`onLedgerFailure`，Runtime 上记一条 `ledger-write-failed`、码 `STORAGE_RECONCILE_REQUIRED`、只有跑的身份）报一次，不悄悄少字——判据只看已读到的那几块和下一个块号，不整种列块。读与并块并发（同进程另一条写链，或另一台 Runtime 读同一份存储）：并过的块留两代再删，块从不改写；读完再核 Run 记录，版本没变才认断口，版本变了而读到的块链没断、停下的块号不在新记录起点之前就照收，否则从头重读——不当断口、不外抛。重读 3 遍仍跟不上并块：`Session.readRunProgress` 最后一遍排进会话写链里读（那里没有并块，必然读稳）；跨 Runtime 的读者得到可重试的 `STORAGE_UNAVAILABLE`，不报断口、不交回变短的前缀。已终态的 Run 再收口只解记录正文，不读块。收口那一笔同时以 CAS 新建占住下一块的块号（栅栏，没有起止号、读块时当不在）：另一台 Runtime 上还在写的那一跑落不下下一块、以账失败收场；它若抢先写下，收口整笔失败、重新核对再收。读到断口时不放栅栏（那个号可能正被接不上的坏块占着，放了只会一直冲突），照读到的前缀收口、坏块按号删掉。栅栏在收口后留着，清除会话时一起清（会话层没有跨进程租约，这是收口这一侧能守的）。清除会话连块一起清（只有这里整种列块，含崩在「已并、未删」之间留下的）。已终态的 Run 记录格式不变，导出、分叉、回退、检索都不读块。终态与封口之后再进来的事件不推也不写（`C-09`）。终态等待此前过程写入；Session 从终态提出时就追踪该提交，后续历史读取不能越过它。临时 Session 不落盘。`Session.readRunProgress(runRef)` 只读本会话的非终态持久前缀，不等于终态 replay，也不复活旧进程或决定外部副作用结果。输入输出、失败、取消与验收边界见 [Run 恢复合同](../../../../docs/slices/run-recovery.md)。
 
@@ -130,3 +132,112 @@ Session 接纳原 preview 后经内部 `purgeOrchestrationRecords(ref, current)`
 Agent 只将经原钩子处理的 caller 开场记入 Session；history=session 只记本轮新 user，执行 recipe 仍是完整 Context。App 可按精确 Session/Run 注入只读 SessionOpeningReader，conversation({readOpening}) 与 startAgentRun({history:"session",readOpening}) 共用原主人投影。Reader 出错、回 unavailable、原件形状不对或对不上账时拒绝续聊（SESSION_HISTORY_UNAVAILABLE，零派发）——账里的开场是钩子改写后的样子，可能带着旧自动记忆，不能当作人的原话；只有 not-applicable 或不给 Reader 才按已落盘的账续聊。原件按账的自然顺序归属：每一句认领最早一条同文开场，重复说同一句不算歧义；此时仅排除无身份额外 opening，peer/steer/carried 与原审计不改，遗漏以本次 history-projected 事件落盘后才派发。Reader 在首次等待前固定，不是替代全文历史或授权口。App 选择原件实现和提示，原账保真/明确拒绝不可配置，无新槽或阈值。新事件旧包读不懂，不能删账回退；新 caller-only 视野也不再包含自动日期，实际 Context 日期不变。见 [本地增量合同](../../../../docs/slices/memory-strategy.md#memory-v0-受控入队开场与最终派发2026-11-04本地增量)。
 
 接收的 Envelope 无论在当前模型边界还是下一 Run 开场消费，peer prompt 均保留原 injection 引用和原正文；模型开场仍按原规则包装为注入材料。展示可按引用读取原信封，不从模型协议字符串推断来源。
+
+`setObjective` 在入队前固定描述、路径与命令参数。完整原文由 Session 持有，目标预览仅作显示，读取 `descriptionPreview?.text ?? description`。预览按当前配置生成，关闭或重启保留原文与冻结的证据条件。
+
+已存条件的可读形状与证据是否有效分开。原有数字或字符串仍可读、关闭、替换；登记和评判开放目标只接受正整数文件数量与非空命令。
+
+单次声明工具若明确要求必调，未声明工具就不发出。收到正常终态但没有工具调用，沿结构失败返回原答和错误码。已有错误、拒绝与取消优先。Run 不替单次调用执行工具。
+
+tool-generation 走流式展示通道，按会话原有块合并保存。它携带模型调用 ID 与调用内序号，可显示，不供执行器或审批使用。已收到的预览随异常终止，正式调用、等待、审批和终态按原有提交次序发布。
+
+`command-progress` 的生命周期依次提交。带新字节的运行中样本在原订阅上只实时通知，不进入持久日志。慢端合并为一条，不得超越先前的审批、工具、控制和终态。隐私模式不显示命令流。
+
+历史回放从 tool-result 的 outcome 与 rereadable 保留失败、不可重读及缺结果的证据。工具组只作有来源的数据传给 Context，不重新派发。
+
+同目标热压缩仅在装配根建立的临时 Session 使用 Agent 的当前投影、父网络权限与取消，沿原单次模型 Run 执行。公开会话不接受线路历史、私有推理或 Host 替换。
+
+会话同时拥有 compaction-checkpoint。一条会话一份，刷盘前缀、加密正文和条件写由现有存储链保证。与 Session 一起清除，临时会话不写。派生历史的覆盖范围和硬证据见[压缩](../../../../docs/product/requirements/kernel/context/compaction.md)，公开回放不做替换。
+
+会话目标只记声明，不认识任务板。Session 校验 verifier 参数，持有设定、自然收工时有条件写入与关闭权。条件和判定的公共语义见[会话目标](../../../../docs/product/requirements/kernel/session/objective.md)。App 通过注册和 setObjective 配置，用户可关闭或替换，停止当前运行不会关闭目标。
+
+### 回答后接续
+
+`runtime.answerAndContinue({ session, run, pending, answer, assertCurrent })` 只处理属于这个会话和运行的文字题、问卷。原执行者还在就原地交付。停放题要带 `sessions.inspectRecovery` 返回的 `expectedVersion`。仅回答时返回 `queued`，主动指定 `resume: { start, agent, ... }` 时沿 `startAgentRun` 开新跑。`start` 省略 messages，历史与唯一这条排队答案作为开场。新授权、根、工具和模型由 App 提供。`assertCurrent` 是同步权限复核，交付和重新开跑均要通过。
+
+题的精确引用是重送身份。重试不再交第二次，已经携带或撤回不再开跑。新跑被拒时保留已接收的答案，用回执里的 inputId 查询 `session.locateInput`。若关机打断交卷与排队之间的步骤，`inspectRecovery` 从同一等待账补做。审批和未知写仍走原来的审批和对账。原 `pendings.answer`、`sessions.answerInterrupted` 仍可分别使用。
+
+正常重建对话时，从首次提升的 tool-call 的 lifted 区间还原已转成调用的文字位置。只在 entries 的助手正文去掉已提升段，assistant 聚合原文和事件不变。
+
+带任务格的运行先取得会话的原有独占开跑权，才准认领接续、登记本次尝试和启动。无权启动者不写尝试也不能结算获准启动者的记录。起跑失败仍由原持有者释放；不改变 App 的 Session.startRun 参数。
+
+会话取注入时通过只读窄口检查等待通知的登记来源。失效通知不再入模，用户投递和独立报告不被过滤。已经打包的通知在开跑前失效，原批次失效，不消费其他输入。
+
+### 会话交接
+
+持久会话的单一串行通道准备继任、源归档、目标与输入转移，记录直接后继和前驱。交接后的源只读。清除预览覆盖完整继任链。会话不认识板或子代理。 归属与原子性不可配置，Host 仍可替换，App 选择是否移交任务格，用户交接和删除的决定归 App。
+
+会话开始观察发生在建成或恢复活跃之后，分叉或导入等继承的 Run 与条目都已装妥后才通知。交接按同一持久事务关闭前任并启动后任，重放不通知。清除以新写入的终止决定为准，已经归档的会话不会再次结束。观察与业务提交分开，意外退出前未投递的通知不在重启时补发。
+
+受信注入只通过投递主人进入本会话，按原信封号去重。目标活跃性和接收授权在提交前复核。临时会话用生命周期持有的弱关联找回原句柄，不创建第二份收件箱。
+
+
+## 公开会话与内部写入
+
+Session.startRun 只接收单次请求。自定义模型用 model-protocol 槽，带工具用 startAgentRun 与既有工具槽。Agent 的 onAccepted(runRef) 可同步结束应用仅用于启动的授权检查，后续实际派发仍须自行复核。传入当前 Runtime 创建或重开的原会话。投递箱负责接收，分叉和导入负责采纳终态，回退由会话操作面发起。内部驱动和提交权限不可替换。排队默认决定仍可由应用调用 setQueuedInputCarry，逐次由 startAgentRun 的 queued 指定。
+
+带队列输入的子任务接续与普通开跑共享接受事务。编排提供的本次登记行与开场、显式带入的答案和投递回执同批写入。拒绝时队列仍可取用，确认丢失时按本次 Run 回读，结果未知交给恢复，不重派。
+
+停放回答的接续使用原 inputId 定位本次答案。已带入或已撤回时返回当前位置，不再启动。接续开跑可接收与普通开跑一致的 onAccepted 通知，未接纳的尝试不触发。
+
+单次模型调用按实际目标将合并用量提交 Model，向 App 发送该次结算的最终回执。回放不重估，不重复计费。
+
+单次请求在 Host 准备后、派出前复核共享预算。此时拒绝仍是 MODEL_BUDGET_EXCEEDED，未派出不记用量。
+
+派出检查不可用时，只有已经通过最后授权的请求才按可能派出计入用量。Host 明确未派出不记，检查失败本身不产生重试许可。
+
+工作快照按实际请求窗口和缩短条件校验。只在 App 设置 config.context.compaction.maxSummaryBytes 时附加 UTF-8 包装预算，压缩器请求与恢复同用该声明。
+
+压缩来源保留合法引用，App 或场景可声明 config.context.compaction.maxOriginChars，按 UTF-16 码元计。超出时整条省略来源标签，原材料不动。0 隐去所有标签，Infinity 清除长度限制。绝对路径、越根、伪造标签始终不能进入来源。分支与工作快照用同一来源规则。
+
+落盘分别记录生成摘要和逐字摘录，保存经过过滤的摘录来源，不存临时分隔符。重开以新分隔符包装为数据，按实际模型可见字节累计。恢复失败或新预算不允许时舍弃全部投影及其覆盖进度，按原对话构建。公开 historyFromTurns 只收原会话轮次，覆盖进度仅供运行时使用。
+
+CompactionModelSessions.create 接受可选 beforeSingleDispatch。Runtime 的临时会话在每次明确的 Session.startRun 派出前经同一 Host 复核，可返回同步检查函数，拒绝不出站。不持久化回调，不替代 Agent 的授权链。官方冷热摘要都在实际派出时重新核对源材料，外部会话适配器也应在出站前执行该检查。
+
+交接后，Session 主人可为内部的子任务通知恢复定位历史 Run。只沿双向核实的交接链读取，不复制旧对话，不向调用应用额外开放读权限。
+
+干净交接使用同一批存储提交迁移待收输入，含已接受但还未在运行账消费的注入。信封及其接收回执仍属于原接收方，继任者按信封引用携带未读内容并继续检查携带条件。已经消费不再迁移。
+
+摘要子调用和快照提交沿原本的发送前复核。挂载来源已失效时保留 `SOURCE_REVISION_REVOKED`，不作为临时网络或落盘失败处理。
+
+会话标题和标签由 App 通过 `updateMetadata` 写入，显示长度与数量归 App。SDK 收成单行、去空，按完整标签首次出现顺序去重，保留标题及标签的不同后缀。`sessions.list({ tags, cursor, limit })` 按全标签取交集，给定筛选时分批取至满页或目录结束，按返回游标继续。零条请求返回空页，游标保持不动。模型不能修改这些元数据。
+
+`runtime.sessions.search` 按调用方给出的 `sessions` 点读或按页扫本作用域。`maxSessions` 仅按需声明。`limit` 默认 100，`excerptChars` 默认 240，均接受更大值和 Infinity；摘录可选 0 只返回来源位置。各项正小数按整数部分计，正数不足一个单位取一个，明确给 0 仍按 0。结果返回前仍复核可见性。已移除 experimental 的 SESSION_SEARCH_MAX_SESSIONS，消费者用本次查询的实际扫描预算。
+
+同一查询在读盘前固定选择范围与过滤条件。取消停止新的存储读取，返回时只包含已经复核并仍可见的命中。
+
+输入队列按会话分区。头记录只存带入模式、序列与计数，原文、幂等键和状态分别随每条输入加密。每次变更与头修订原子提交。读取单号只取本会话的该行。交接在同一批次转入新会话并清掉原队列正文。损坏内容行不参与执行或去重，其他行照常可用，完整清除仍覆盖损坏行。直接排队和已离队键保留量仅按应用明确配置限制，允许零。
+
+独立变更排队输入时，提交也核准同一份会话版本，避免交接、归档或清除后新增孤儿输入。未读回队与 Run 的终态一笔提交，失败时由正常恢复入口处理，历史保留为零也遵守这条规则。
+
+maxInputRecords 为零时已撤回的正文及空行均随队列头更新退出。未读带入的恢复依据是未完 Run 与输入头版本。
+
+Run 目录、未读输入归还与终态同一事务。响应丢失后只读回该次提交的终态和目录，不二次入队。带入排队输入在同一事务核对会话。
+
+归档与交接后由原等待主人取消会话观察，清除按原链永久移除。封存会话只允许既有观察的取消结算，不能发起新检查。
+
+会话本身记住最近归档时的存储修订。恢复、修改目标或写入普通记录时保持这个值。纯观察据此判断自己是否仍属于本次活动期。交接仍由原会话的后继引用结束活动期，清除由现有写链处理。
+
+App 可直接调用 `session.purge()`。持久会话还可用 `runtime.sessions.purge(session.ref)` 首次清除或重启后续清。同一交接链上的引用都代表整条链，范围与预览一致。附预览交回时仍逐项核对，过期不会转成直接清除。临时会话只由句柄清除。界面确认由 App 决定，清除一旦开始，关闭界面不撤销已经接受的决定。
+
+恢复清理在去除坏 Run 后中断时，重复 recoverRun(session, run, version) 可清余下的过程块。版本 0 表示原信封不可读，不能用来关闭可读的 Run。保留有效 Run、不同会话及仅前缀相同的块。
+
+会话清除必须重读创建关系，按本次观察逐条清除。整表不可用或版本变化时保持 cleaning，原决定可重试。坏信封由 Host 在事务内确认仍损坏，其他会话的关系不代删。
+
+会话列表从 Host 目录页直接投影，不重开会话或重放历史。无法解码的元数据在列表中单独跳过，按引用打开仍给明确错误。读页期间在本 Runtime 清除、归档或交接的条目不从旧页交付。分页游标和筛选仍属同一个列表。
+
+会话历史一次读取固定已提交的轮次目录，各轮复用 Session 的回执读取口。回调前和交付前核对本次会话生命周期；读取入口与返回处仍复核存储。大于缓存宽度的会话不因保存窗口变化丢掉历史。
+
+导入、分叉的新持久会话目录与全部继承账、条目由 Session 同批创建。任一项准备或提交失败时不能留下空壳或部分会话，提交回执丢失时按新目录复核。开始通知只在创建完成后触发。
+
+临时会话导出再导入为持久会话也可能共享 Run。清除两端复用生命周期内的临时持有者与持久目录，不因先清其中一端撤掉另一端的回执和审阅。
+
+导出及完整分叉只携带本次已提交轮次目录里的关联条目和会话级条目。尚未完成的 Run 及其条目保留在原会话，完成后可一起导出。
+
+带筛选的会话目录在稀疏页后可批量向前查找，超出消费方要求的匹配数时按实际边界取回 Host 游标。无效引用行不妨碍其他会话列出。
+
+单次调用的 running 可以包含派出前检查。关闭统计等待取消收口，再按 Host 实际派出或收到响应认定，前置检查期间取消计作未派出。
+
+回退对照已提交的 turn-changes 与 Host 当前目录、Session 和 Run 归属。缺少目标后的已知检查点时，文件回退整体报 CHECKPOINT_NOT_FOUND。即使 force 确认，也在任何写入前核实全部原件可读；只回对话必须显式选择 conversation-only。
+
+Session 文件回退先逐项预检文字审查材料和应用的单份发布预算，再动盘。force 可忽略当前内容变化，不能换掉每条原件的来源、路径或恢复摘要。预检不预占全局资源，不保证运行中外部故障或撤权后整批原子完成。

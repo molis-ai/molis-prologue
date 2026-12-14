@@ -35,9 +35,9 @@
 
 传入 Host 时，OAuth 可以沿用 Host 已授权的局域网主机，也可以用 `allowedPrivateHosts` 收窄到指定主机和端口。令牌端点只有显式回环名称或回环 IP 可以连接回环；`loopback: false` 时还需在 OAuth 名单中点名该主机和端口。Host 的通道与地址规则始终生效。
 
-OAuth 授权在 Node 上的落地：`createNodeMcpAuthPort(credentials, now, options?)` 交给 `createMcpAuthStore` 用。`authorize` **先起回环回调**（端口可写 `:0` 由系统挑），起好后按真实端口拼授权地址交给 App 的 `open` 去开浏览器，再等回调、核 `state`、带 PKCE 换令牌；不论成败端口都收掉。换 / 刷令牌那一记 HTTP 在这一层发，令牌直接递进 Host 凭据口（`writeCredential` / `replaceCredential` / `deleteCredential`），返回值里只有引用。令牌端点超时可配（`requestTimeoutMs`，默认 30 秒）；机密客户端的 `client_secret` 由 `clientSecretOf` 给，只活在这一层闭包、只进令牌端点那一记表单。令牌端点那一记**不跟重定向**（307 / 308 会把授权码、校验串、刷新令牌、client secret 原样重发到别处）。登出每次都请 Host 按引用删，回执是 Host 给的：进程重启后由 App 递回当初的引用，同一引用再登出一次照样回已毁；两头都给不出引用时失败，不开假回执。`test/host-call-sites.test.ts` 把它列在凭据那一档里。
+Node 使用 `createNodeMcpAuthPort(host, now, options?)`，传同一个 `createNodeHost` 实例，替代原三个写方法和公开 `McpOAuthCredentialPort`。第三方经 `createMcpAuthStore(port)` 接入。App 保留连接 id 和引用，在同一 Host 存储根及应用身份重开后可 `refresh({connectionId,ref,tokenEndpoint,clientId})`，或 `logout(connectionId,ref)`。SDK 不保存客户端秘密。刷新按原始连接、端点、client id 核对。已明确拒绝可重试，远端是否轮换不明时需重新授权，撤销后不接纳迟到写入。
 
-**刷新令牌目前只在这一层的进程内存里**：进程重启后要重新授权。把它落进 Host 凭据库需要 Host 侧能用库里的刷新令牌去换令牌（现在 Host 凭据口只写不读，令牌端点那一记表单里拿不到它），那是 Host 合同的事，这一层没做。
+Node Host 在应用握手后持久保存授权对。重启后用原引用刷新，重新登录替换时给 previousRef。刷新结果未知需重新登录，不能重放。
 
 ## 连接与请求生命周期 Contract
 
@@ -47,7 +47,7 @@ MCP 调用前只走 Tool 那一层的通用核对（声明了的必填与类型�
 
 连接撤销由同一个 MCP 主人同时影响公开状态与实际会话。`disconnect`、停用、删除立即拒绝新外发；`disconnectMcp` 的 await 还等待关闭完成。重连先关闭旧会话，在途握手取消或 Runtime shutdown 后不能重新变成 connected。
 
-调用在派出前核对当前同一会话。Run 取消和 Tool deadline 到达实际请求，stdio 按请求 id 取消，不能取消另一个 Run 的请求；已发送但没有最终结果的**写类 `tools/call`** 沿同一 Effect 链进入需对账，不自动重试。stdio 上同一时刻只有一次在读、几笔请求共用；每一笔拿自己剩下的时间和那次读赛跑，对方不吭声时在**自己的**期限那一刻结束（写类进对账、其余 `MCP_CALL_FAILED`），不因搭上别人起的一次更长的读而晚到（113-7 R5）。等待用内核的 `armBoundedTimeout`（32 位定时器上限之外分段，不直取系统时钟）。只读的那几样（三张清单、读资源、取提示、`ping`）派出后超时报 `MCP_CALL_FAILED`、被取消报 `CANCELLED`，可以重试，绝不把会话锁进对账。`tools/call` **缺省一律当写**：对方的 `annotations.readOnlyHint` 只有在 App 对这台服务器打开 `trustReadOnlyHint`（服务器配置项，缺省关）时才算数，那时标了只读的工具也照普通失败 / 取消报；只读声明不改工具的效应档（仍是 `external_send`，照样过门）。另外，快照里每件工具的 `annotations` 把对方标的 `readOnlyHint` / `destructiveHint` / `openWorldHint` 原样转给 App（只收布尔值，别的键丢掉，没给就不出现，不受 `trustReadOnlyHint` 影响）；SDK 不据此做任何判断，要不要按它问人由 App 定。`refreshMcp` 重新发现时按这台服务器的 `trustReadOnlyHint` 读清单，和握手时一样。资源与提示清单按 `nextCursor` 一页页拉完：对方重复给同一个游标或给空页时停；拉满 `maxListPages` 页（服务器配置，缺省 100，夹紧到 1..10 000，DoS 地板）还有就停，快照的 `truncated` 标出哪一张没拉完；取消信号随每一页请求下去。shutdown 收回已连接和在途连接。App 可配置现有 endpoint/root/env/timeout 并传取消 signal；Host/传输仍可替换，身份、审批、撤权和未知语义不可配掉。用户在消费 App 决定连接、启用、批准与取消。
+调用在派出前核对当前同一会话。Run 取消和 Tool deadline 到达实际请求，stdio 按请求 id 取消，不能取消另一个 Run 的请求；已发送但没有最终结果的**写类 `tools/call`** 沿同一 Effect 链进入需对账，不自动重试。stdio 上同一时刻只有一次在读、几笔请求共用；每一笔拿自己剩下的时间和那次读赛跑，对方不吭声时在**自己的**期限那一刻结束（写类进对账、其余 `MCP_CALL_FAILED`），不因搭上别人起的一次更长的读而晚到（113-7 R5）。等待用内核的 `armBoundedTimeout`（32 位定时器上限之外分段，不直取系统时钟）。只读的那几样（三张清单、读资源、取提示、`ping`）派出后超时报 `MCP_CALL_FAILED`、被取消报 `CANCELLED`，可以重试，绝不把会话锁进对账。`tools/call` **缺省一律当写**：对方的 `annotations.readOnlyHint` 只有在 App 对这台服务器打开 `trustReadOnlyHint`（服务器配置项，缺省关）时才算数，那时标了只读的工具也照普通失败 / 取消报；只读声明不改工具的效应档（仍是 `external_send`，照样过门）。另外，快照里每件工具的 `annotations` 把对方标的 `readOnlyHint` / `destructiveHint` / `openWorldHint` 原样转给 App（只收布尔值，别的键丢掉，没给就不出现，不受 `trustReadOnlyHint` 影响）；SDK 不据此做任何判断，要不要按它问人由 App 定。`refreshMcp` 重新发现时按这台服务器的 `trustReadOnlyHint` 读清单，和握手时一样。资源与提示清单按 `nextCursor` 一页页拉完：对方重复给同一个游标或给空页时停；拉满 `maxListPages` 页（服务器配置，缺省 100，App 可选有限正整数，不再二次截断）还有就停，快照的 `truncated` 标出哪一张没拉完；取消信号随每一页请求下去。shutdown 收回已连接和在途连接。App 可配置现有 endpoint/root/env/timeout 并传取消 signal；Host/传输仍可替换，身份、审批、撤权和未知语义不可配掉。用户在消费 App 决定连接、启用、批准与取消。
 
 `Runtime.refreshMcp` 在当前活动会话重读已声明的三个控制面，成功后原子替换 registry 快照；不重启传输、不执行工具、不扩大既有 Run 的工具范围。失败/取消保留最后成功快照并返回失败；撤权或换会话后迟到结果不得提交。刷新后已冻住的调用方照常派出，参数由对方判；重新 `adoptMcpTools` 才把新形状交给之后的 Run。范围和验收见 [mcp-discovery-refresh.md](../../../../docs/slices/mcp-discovery-refresh.md)。
 
@@ -63,3 +63,23 @@ MCP 调用前只走 Tool 那一层的通用核对（声明了的必填与类型�
 - **外面来的内容默认不信任。** content-trust 把 MCP 资源和 prompt 标成 untrusted；工具快照只记能力描述，调用时还要过策略。
 
 功能定义只在需求分册里。本文件不复述功能清单，也不记进度。
+
+Node 监听以回环 URL 为准，支持 HTTP IPv4 与 IPv6。默认监听器没有 TLS，配置 HTTPS 回调时不会启动明文服务。
+
+重复登录同一连接时，Host 口收到 previousRef，使用已有引用原子换掉整对。一次回调后即关闭该 HTTP 连接。
+
+MCP HTTP 与 Host 对齐，连接阶段使用 `connectTimeoutMs`，响应头后每个新数据块重置 `idleTimeoutMs`。未给的项目沿用 `requestTimeoutMs`，应用可以分别指定。持续流动没有总耗时硬停。问人期间保留已有等待语义，取消或撤权优先，未知工具写入不重放。
+
+MCP HTTP 的 `credentialHeader` 配 `credentialRef` 使用。省略名字时仍用 Bearer，指定例如 `X-Workspace-Login` 时 Host 注入完整头值，调用方只提供名字和引用。Host 5.0 通过 `authScheme: { mcpHeader: name }` 接收，限定 MCP 通道，不允许覆盖路由、定界、代理和 MCP 会话字段，轮换和重新连接按原引用核验。
+
+独立 stdio MCP 省略 `rootRef`，经原 `openInteractive` 传 `rootRef: null`。Host 为本次进程建空临时目录并负责回收，工作目录为 `.`，沿用命令授权、隔离与环境控制。App 的 `beforeCommandDispatch` 相应处理空根。项目内脚本、目录、额外授权仍须显式工作区。
+
+持久 OAuth 在 Runtime 初始化或 Host 握手确认应用身份后才换令牌。同一连接重开后直接重登时传 previousRef，按提交授权码前的版本原子替换。
+
+stdio 断开后由传输消费最后输出并释放句柄。两种传输的 onElicit 第二参提供本次 signal，取消后不再发新答复。HTTP 的通知和 DELETE 使用实际空闲时限。
+
+HTTP 和 stdio 共用首连和刷新清单规则。应用在服务器声明给 maxListPages 时，各类分别使用该页数。缺省没有总页数上限，重复游标或空页仍带后续游标时也会中止并报告不完整。快照 truncated 的成员可以是 tools、resources 或 prompts。连接取消传递到发现请求及最终快照发布。持续返回新游标的服务可由调用端取消或显式给页数。
+
+低层 httpHandshake 和 stdioHandshake 在声明目录读完后调用 onOpen。发现失败或回调同步抛错时传输负责关闭，成功交接后接收方负责关闭及之后的撤销。使用 runtime.connectMcp 时仍由 Runtime 统一负责生命周期。已经取消的发现请求不会使正在进行的请求失效。
+
+McpHandshake 的第二个可选参数为这一次发现的 AbortSignal。自定义实现可转交给底层 I/O。注册表取消、替换或撤销在途发现时，内置传输停止读取和后续分页，未交接的传输由本次握手关闭。已取消的 connectMcp 调用不会断开已连接的传输。

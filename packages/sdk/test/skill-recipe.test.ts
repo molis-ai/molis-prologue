@@ -1,8 +1,8 @@
+import { runScopedRecipe } from "../src/skill/core/index.js";
 import { describe, expect, it } from "vitest";
 import { createRuntime, type DynamicTool, type ModelEvent, type PolicyRule, type Runtime } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { precheckRecipe, runRecipe, type PrologueError, type Recipe, type RecipeStep } from "../src/index.js";
-import { MAX_RECIPE_STEPS } from "../src/skill/api/index.js";
 import { assertRecipeShape } from "../src/skill/core/index.js";
 
 /** 「把这个目录下的图片批量转成 WebP」：三步，每步一个已知工具。 */
@@ -91,16 +91,6 @@ describe("预检不过零执行", () => {
         ],
       },
     ],
-    [
-      "超界",
-      {
-        steps: Array.from({ length: MAX_RECIPE_STEPS + 1 }, (_, at) => ({
-          id: `s${at}`,
-          tool: "list-dir",
-          args: {},
-        })),
-      },
-    ],
   ])("**%s 的配方拒绝**", async (_name, recipe) => {
     const trace = tracker();
     const error = await failure(() =>
@@ -110,6 +100,74 @@ describe("预检不过零执行", () => {
     expect(trace.ran).toEqual([]);
   });
 });
+
+it("executes the complete finite plan beyond 64 steps without reordering", async () => {
+  const steps = Array.from({ length: 130 }, (_, i) => ({ id: "part-" + i, tool: "convert", args: { index: i } }));
+  const trace = tracker();
+  const result = await runRecipe({ recipe: { steps }, allowed: ["convert"], run: trace.run });
+  expect(result.state).toBe("succeeded");
+  expect(trace.ran).toEqual(steps.map(step => step.id));
+  expect(result.steps.at(-1)).toEqual({ state: "succeeded", stepId: "part-129", text: "did part-129" });
+});
+
+it.each(["invoke-skill", "dispatch-subagent", "run-script", "find-tools"])(
+  "preflights expansion by %s before any of the first 64 effects", async tool => {
+    const steps = Array.from({ length: 64 }, (_, i) => ({ id: "part-" + i, tool: "convert", args: {} }));
+    steps.push({ id: "extra", tool, args: {} });
+    const trace = tracker();
+    const error = await failure(() => runRecipe({ recipe: { steps }, allowed: ["convert", tool], run: trace.run }));
+    expect(error.code).toBe("RECIPE_TOOL_NOT_ALLOWED");
+    expect(trace.ran).toHaveLength(0);
+  });
+
+it("cannot replace the next step with another allowed tool", async () => {
+  const second = { id: "b", tool: "convert", args: {} };
+  const trace = tracker();
+  const error = await failure(() => runRecipe({ recipe: { steps: [THREE.steps[0]!, second] }, allowed: ALLOWED,
+    run: async step => { second.tool = "write"; return trace.run(step); } }));
+  expect(error.code).toBe("RECIPE_TOOL_NOT_ALLOWED");
+  expect(trace.ran).toEqual(["list"]);
+});
+
+it("uses the declared arguments even if the caller changes them during a prior effect", async () => {
+  const second = { id: "b", tool: "write", args: { file: { name: "before" } } };
+  const seen: unknown[] = [];
+  const result = await runRecipe({ recipe: { steps: [THREE.steps[0]!, second] }, allowed: ALLOWED,
+    run: async step => {
+      if (step.id === "list") second.args.file.name = "other";
+      else seen.push(step.args);
+      return "ok";
+    } });
+  expect(result.state).toBe("succeeded");
+  expect(seen).toEqual([{ file: { name: "before" } }]);
+});
+
+it("isolates nested values across steps that share a caller object", async () => {
+  const args = { file: { name: "before" } };
+  const steps = ["a", "b"].map(id => ({ id, tool: "write", args }));
+  const seen: unknown[] = [];
+  const result = await runRecipe({ recipe: { steps }, allowed: ALLOWED, run: async step => {
+    const current = step.args as typeof args;
+    seen.push(current.file.name);
+    current.file.name = "changed";
+    return "ok";
+  } });
+  expect(result.state).toBe("succeeded");
+  expect(seen).toEqual(["before", "before"]);
+  expect(args.file.name).toBe("before");
+});
+
+it.each([null, {}, { steps: {} }, ...[null, { tool: "convert", args: {} },
+  { id: " ", tool: "convert", args: {} }, { id: "b", args: {} }, { id: "b", tool: "convert", args: [] },
+  { id: "b", tool: "convert", args: null }].map(last => ({ steps: [THREE.steps[0]!, last] }))]
+  .map(value => ({ value })))("rejects malformed recipe $value before the first effect", async ({ value }) => {
+    const input = { recipe: value as Recipe, allowed: ALLOWED };
+    let calls = 0;
+    expect(() => precheckRecipe(input)).toThrow(expect.objectContaining({ code: "RECIPE_INVALID" }));
+    await expect(runRecipe({ ...input, run: async () => { calls++; return "ok"; } }))
+      .rejects.toMatchObject({ code: "RECIPE_INVALID" });
+    expect(calls).toBe(0);
+  });
 
 describe("不许扩张", () => {
   it("**跑起来之后步骤换不了工具**", async () => {
@@ -138,6 +196,7 @@ describe("不许扩张", () => {
     );
     expect(error.code).toBe("RECIPE_TOOL_NOT_ALLOWED");
     expect(error.message).toContain('"convert"');
+    expect(error.message).toContain("prior steps already ran and were not undone: a (list-dir): a");
     // 换过工具的那一步**一次都没跑**。
     expect(ran).toEqual(["a"]);
   });
@@ -277,6 +336,7 @@ const TWO: Recipe = {
 };
 
 async function run(options: {
+  readonly maxToolCalls?: number;
   readonly recipe: Recipe;
   readonly tools?: readonly string[];
   readonly mode?: "inline" | "fork";
@@ -284,6 +344,7 @@ async function run(options: {
   /** 内层一步落到等人上时怎么答。 */
   readonly approve?: "allow" | "deny";
   /** 这一跑带的动态工具，和超过几件就延后形状。 */
+  readonly nested?: Recipe;
   readonly dynamic?: readonly DynamicTool[];
   readonly deferBeyond?: number;
   readonly requiresCapabilities?: readonly string[];
@@ -295,9 +356,7 @@ async function run(options: {
   /** 开跑前拿 `k` 那把的引用、换个名字 `inspect` 一次。 */
   readonly inspectAs?: string;
 }): Promise<readonly ModelEvent[]> {
-  const runtime: Runtime = await createRuntime({
-    app: APP,
-    host: createMemoryHost({
+  const host = createMemoryHost({
       script: {
         turns: [
           calls("invoke-skill", { skill: "batch", mode: options.mode ?? "inline" }),
@@ -305,7 +364,10 @@ async function run(options: {
         ],
       },
       files: { "a.ts": "一\n", "b.ts": "二\n" },
-    } as never),
+    } as never);
+  const runtime: Runtime = await createRuntime({
+    app: APP,
+    host,
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
@@ -315,6 +377,7 @@ async function run(options: {
     ...(options.deferBeyond === undefined ? {} : { config: { tool: { deferToolSchemasBeyond: options.deferBeyond } } }),
   });
   const grant = await runtime.workspace.authorize({ path: "/project" });
+  if (options.nested) runtime.skills.register({ id: "inner", label: "inner", tools: ["capture"], recipe: options.nested });
   runtime.skills.register({
     id: "batch",
     label: "read those two",
@@ -323,7 +386,7 @@ async function run(options: {
     ...(options.requiresCapabilities === undefined ? {} : { requiresCapabilities: [...options.requiresCapabilities] }),
     ...(options.needsCredentials === undefined ? {} : { needsCredentials: [...options.needsCredentials] }),
   });
-  const cred = await runtime.credentials.write({
+  const cred = await host.writeCredential({
     label: "k",
     secret: { plaintext: new TextEncoder().encode("sk-x-recipe-secret") },
   });
@@ -344,6 +407,7 @@ async function run(options: {
       messages: [{ role: "user", text: "跑那份配方" }],
     },
     agent: {
+      ...(options.maxToolCalls === undefined ? {} : { budget: { maxToolCalls: options.maxToolCalls } }),
       idempotencyKey: `r-${Math.random()}`.replace(".", "-"),
       mode: "build",
       ...(options.skillNames === undefined ? {} : { skillNames: [...options.skillNames] }),
@@ -355,7 +419,7 @@ async function run(options: {
       seen.push(event);
       if (event.type === "awaiting-approval" && options.approve !== undefined) {
         void runtime.readClock().then((at) =>
-          runtime.effects.pendings.answer(event.pendingRef, { kind: "effect-approval", answer: options.approve! }, at));
+          runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: options.approve! }));
       }
       if (["completed", "failed", "cancelled"].includes(event.type)) {
         resolve();
@@ -403,6 +467,42 @@ describe("有限配方真的跑起来", () => {
     expect(text).not.toContain("一\n");
     expect(text).not.toContain("read-a:");
   }, 40_000);
+
+  it.each([1, 2, 4, undefined])("charges each recipe tool to the caller's maxToolCalls (%s)", async maxToolCalls => {
+    const touched: unknown[] = [];
+    const capture: DynamicTool = {
+      registration: { name: "capture", description: "Collect one value", effectKind: "read", idempotent: true,
+        timeoutMs: 5000, parameters: { type: "object", properties: { value: { type: "string" } } } },
+      run: async input => { touched.push(input.args); return { text: "collected" }; },
+    };
+    const steps = ["one", "two", "three"].map(id => ({ id, tool: "capture", args: { value: id } }));
+    const seen = await run({ recipe: { steps }, tools: ["capture"], dynamic: [capture],
+      ...(maxToolCalls !== undefined && { maxToolCalls }) });
+    expect(touched).toEqual(steps.slice(0, (maxToolCalls ?? 4) - 1).map(step => step.args));
+    if (maxToolCalls && maxToolCalls < 4) {
+      expect(seen).toContainEqual(expect.objectContaining({ type: "tool-result", errorCode: "AGENT_BUDGET_EXCEEDED" }));
+      if (maxToolCalls === 2) expect(results(seen)).toContain("one (capture)");
+    } else expect(results(seen)).toContain("three");
+  });
+
+  it("rejects a nested recipe before the outer or inner tool can run", async () => {
+    const touched: string[] = [];
+    const capture: DynamicTool = {
+      registration: { name: "capture", description: "Collect one value", effectKind: "read", idempotent: true,
+        timeoutMs: 5000, parameters: { type: "object", properties: { value: { type: "string" } } } },
+      run: async input => { touched.push(JSON.stringify(input.args)); return { text: "collected" }; },
+    };
+    const seen = await run({
+      recipe: { steps: [
+        { id: "before", tool: "capture", args: { value: "outer" } },
+        { id: "nested", tool: "invoke-skill", args: { skill: "inner" } },
+      ] },
+      nested: { steps: [{ id: "after", tool: "capture", args: { value: "inner" } }] },
+      tools: ["capture", "invoke-skill"], dynamic: [capture],
+    });
+    expect(touched).toEqual([]);
+    expect(results(seen)).toContain("RECIPE_TOOL_NOT_ALLOWED");
+  });
 
   it("**配方里一步要人批时停下来等**：批了接着跑，不当成未授权崩掉", async () => {
     const seen = await run({
@@ -623,4 +723,23 @@ describe("登记时就查配方", () => {
       await runtime.shutdown();
     }
   }, 40_000);
+});
+
+it("stops an aborted recipe between tools and keeps the completed operation exactly once", async () => {
+  const controller = new AbortController();
+  const calls: string[] = [];
+  const result = await runScopedRecipe({
+    recipe: { steps: ["first", "second", "third"].map(id => ({ id, tool: "deliver", args: { id } })) },
+    allowed: ["deliver"],
+    run: async step => {
+      calls.push(step.id);
+      controller.abort();
+      return "delivered";
+    },
+  }, controller.signal);
+  expect(calls).toEqual(["first"]);
+  expect(result).toEqual({ state: "cancelled", stoppedAt: "second", steps: [
+    { state: "succeeded", stepId: "first", text: "delivered" },
+    { state: "cancelled", stepId: "second" },
+  ] });
 });

@@ -1,4 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, stableStringify } from "../../kernel/core/index.js";
 
 /**
  * 记录的种类。领域按 `kind` + `id` 寻址，**永远拿不到路径**——
@@ -26,6 +26,8 @@ export interface StorageCommitInput {
   readonly kind: StorageKind;
   readonly id: string;
   readonly expectedVersion: ExpectedVersion;
+  /** Compare or discard an indexed row at this exact live revision. Returns the original row. */
+  readonly batchAction?: "compare" | "discard";
   readonly metadata: Readonly<Record<string, unknown>>;
   /** 敏感正文。给了就必须加密落盘；加密不可用则整次提交失败。 */
   readonly secureBody?: Uint8Array;
@@ -64,25 +66,19 @@ export interface StorageObservation {
    * No await or caller callback inside. Failure wipes every decoded body and returns none.
    * The successful consumer must wipe all returned bytes, including unconsumed later bodies. */
   readSecureMany?(ids: readonly string[]): readonly Uint8Array[];
-  /** Explicit ordinary-list reuse only. Proofs are opaque, owner/key-bound evidence
-   * of successful authentication, never grants. Each missing proof returns a fresh
-   * authenticated body; failure wipes every body and returns no partial batch. */
-  readAuthenticatedMany?(requests: readonly { readonly id: string; readonly proof?: object }[]): readonly {
-    readonly proof?: object; readonly body?: Uint8Array;
-  }[];
   refresh(ids: readonly string[]): Promise<StorageObservation>;
 }
 export interface StorageObservationReader {
   assertCurrent(): void;
   capture(ids: readonly string[]): Promise<StorageObservation>;
-  page(input: { readonly limit: number; readonly cursor?: string; readonly retainAuthentication?: true }): Promise<{
+  page(input: { readonly limit: number; readonly cursor?: string }): Promise<{
     readonly observation: StorageObservation; readonly cursor?: string; readonly cost: StorageListCost;
     /** Issued ids whose stored envelope could not be read; their records are `undefined`. */
     readonly damaged?: readonly string[];
   }>;
   /** Optional candidate address range, not scope authority. Same bounded page rules;
    * its cursor continues only inside this prefix. */
-  pagePrefix?(input: { readonly prefix: string; readonly limit: number; readonly cursor?: string; readonly retainAuthentication?: true }): ReturnType<StorageObservationReader["page"]>;
+  pagePrefix?(input: { readonly prefix: string; readonly limit: number; readonly cursor?: string }): ReturnType<StorageObservationReader["page"]>;
 }
 
 export interface HostStorage {
@@ -206,15 +202,36 @@ const SAFE_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/;
 
 export const OWNER_SEPARATOR = "~";
 
+export function isStorageSegment(value: string): boolean {
+  return SAFE_SEGMENT.test(value);
+}
+
 export function assertStorageSegment(value: string, field: "kind" | "id"): string {
   if (value.includes("\0")) {
     throw createPrologueError("STORAGE_KEY_INVALID", `A storage ${field} may not contain a null byte.`);
   }
-  if (value === "." || value === ".." || !SAFE_SEGMENT.test(value)) {
+  if (!isStorageSegment(value)) {
     throw createPrologueError(
       "STORAGE_KEY_INVALID",
       `A storage ${field} must be one safe segment: letters, digits, dot, dash or underscore.`,
     );
   }
   return value;
+}
+
+/** Read the exact postcondition. A later overwrite, unknown body or partial batch is not proof of success. */
+export async function readCommittedRecord(store: Pick<HostStorage, "get" | "readSecure">, input: StorageCommitInput): Promise<StorageRecord | undefined> {
+  const key = { kind: input.kind, id: input.id };
+  const record = await store.get(key);
+  if (!record || record.tombstoned || record.version !== input.expectedVersion + 1 ||
+      record.hasSecureBody !== (input.secureBody !== undefined) ||
+      stableStringify(record.metadata) !== stableStringify(input.metadata)) return undefined;
+  if (input.secureBody !== undefined) {
+    const actual = await store.readSecure(key);
+    try {
+      if (actual.length !== input.secureBody.length || !input.secureBody.every((byte, i) => actual[i] === byte)) return undefined;
+    } finally { actual.fill(0); }
+    if ((await store.get(key))?.version !== record.version) return undefined;
+  }
+  return record;
 }

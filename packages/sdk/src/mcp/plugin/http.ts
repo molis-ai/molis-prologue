@@ -1,6 +1,6 @@
 import { armBoundedTimeout, createPrologueError, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { ModelNetworkPort, ModelNetworkResponseInfo, NetworkAddressPolicy } from "../../host/core/index.js";
-import type { McpConnection, McpHandshake, McpToolSpec } from "../core/index.js";
+import type { McpHandshake, McpToolSpec } from "../core/index.js";
 import {
   elicitResponse,
   isElicitRequest,
@@ -20,14 +20,13 @@ import {
   initializeRequest,
   invokeMcpSyncCheck,
   isError,
-  listDeclared,
-  listToolsRequest,
+  sessionHandshake,
+  listToolsOn,
   mcpControlAborted,
   mcpRefused,
   readInitializeResult,
   readJsonRpcReply,
   readJsonRpcReplyValue,
-  readToolList,
   unknownMcpResult,
   whenMcpAborted,
   MCP_HTTP_PROTOCOL_VERSIONS,
@@ -63,9 +62,10 @@ export interface McpHttpPort {
     readonly credentialRef?: ExactRef<"credential">;
     readonly body: Uint8Array;
     readonly timeoutMs: number;
+    readonly connectTimeoutMs?: number;
     /** 帧与帧之间最多静默多久。不给就是 `timeoutMs`。 */
     readonly idleTimeoutMs?: number;
-    readonly authScheme: "bearer" | "none";
+    readonly authScheme: "bearer" | "none" | { readonly mcpHeader: string };
     readonly extraHeaders?: Readonly<Record<string, string>>;
     readonly method?: "POST" | "DELETE";
   }): Promise<{ readonly id: string }>;
@@ -100,10 +100,15 @@ export interface HttpServerSpec {
    * 不进 JavaScript：这里只握一个引用，Host 在派出那一刻才换成真内容。
    */
   readonly credentialRef?: ExactRef<"credential">;
+  /** Host places the referenced MCP credential verbatim in this header. Default is Authorization: Bearer. */
+  readonly credentialHeader?: string;
+  /** Fallback for both connection and idle time. Active streams have no aggregate timeout. */
   readonly requestTimeoutMs?: number;
+  readonly connectTimeoutMs?: number;
+  readonly idleTimeoutMs?: number;
   /** 信这台服务器给工具标的 `readOnlyHint`。**默认不信**，见 `StdioServerSpec.trustReadOnlyHint`。 */
   readonly trustReadOnlyHint?: boolean;
-  /** 资源 / 提示清单最多拉几页（DoS 地板）。缺省 100，夹紧到 1..10 000；拉到上限标 `truncated`。 */
+  /** 工具、资源和提示的分页预算。默认拉完，应用可指定有限页数；拉到上限标 `truncated`。 */
   readonly maxListPages?: number;
   /**
    * Structured per-request authorization guard (pre-send sync fence, dispatch notification, and response check).
@@ -186,6 +191,7 @@ export interface McpHttpSession {
   ): Promise<Readonly<Record<string, unknown>>>;
   close(): Promise<void>;
   readonly tools: readonly McpToolSpec[];
+  readonly toolsTruncated?: boolean;
   readonly serverName: string;
   /**
    * 对方**自己说**它有哪几样。
@@ -195,7 +201,7 @@ export interface McpHttpSession {
    * 会变成「你走的是哪条管子」。
    */
   readonly capabilities: McpCapabilities;
-  /** 资源 / 提示清单最多拉几页（已夹紧）。 */
+  /** 资源 / 提示清单最多拉几页。 */
   readonly maxListPages: number;
   /** 服务器配置 `trustReadOnlyHint`，重新发现时照它读工具清单。 */
   readonly trustReadOnlyHint: boolean;
@@ -253,6 +259,8 @@ export async function openMcpHttp(input: {
   let closing: Promise<void> | undefined;
 
   const timeoutMs = input.spec.requestTimeoutMs ?? DEFAULT_MCP_HTTP_TIMEOUT_MS;
+  const connectTimeoutMs = input.spec.connectTimeoutMs ?? timeoutMs;
+  const idleTimeoutMs = input.spec.idleTimeoutMs ?? timeoutMs;
   const emptyBody = new Uint8Array(0);
 
   const watch = (job: Promise<unknown>): void => {
@@ -266,6 +274,7 @@ export async function openMcpHttp(input: {
     body: Uint8Array,
     method: "POST" | "DELETE" = "POST",
     headerSession: string | undefined = sessionId,
+    mayElicit = false,
   ) =>
     input.port.prepareModelNetwork({
       channel: "mcp",
@@ -273,8 +282,11 @@ export async function openMcpHttp(input: {
       ...(input.spec.credentialRef === undefined ? {} : { credentialRef: input.spec.credentialRef }),
       body,
       timeoutMs,
-      ...(input.spec.onElicit === undefined ? {} : { idleTimeoutMs: PERSON_WAIT_IDLE_MS }),
-      authScheme: input.spec.credentialRef === undefined ? "none" : "bearer",
+      connectTimeoutMs,
+      idleTimeoutMs: mayElicit && input.spec.onElicit ? PERSON_WAIT_IDLE_MS : idleTimeoutMs,
+      authScheme: input.spec.credentialHeader === undefined
+        ? input.spec.credentialRef === undefined ? "none" : "bearer"
+        : { mcpHeader: input.spec.credentialHeader },
       extraHeaders: mcpHeaders(headerSession, protocolVersion),
       method,
     });
@@ -365,6 +377,7 @@ export async function openMcpHttp(input: {
     const deadline = new AbortController();
     const timeout = deadline.signal;
     let disarmDeadline: (() => void) | undefined;
+    let phaseTimeoutMs = connectTimeoutMs;
     let waitingOnPerson = 0;
     const clearDeadline = (): void => {
       if (disarmDeadline !== undefined) {
@@ -375,8 +388,12 @@ export async function openMcpHttp(input: {
     const armDeadline = (): void => {
       clearDeadline();
       if (!settled && waitingOnPerson === 0) {
-        disarmDeadline = armBoundedTimeout(timeoutMs, () => deadline.abort());
+        disarmDeadline = armBoundedTimeout(phaseTimeoutMs, () => deadline.abort());
       }
+    };
+    const received = () => {
+      phaseTimeoutMs = idleTimeoutMs;
+      armDeadline();
     };
     /** 这一笔结束（结算、取消、超时）时响：问人的那一侧据此收手，迟到的答复不再送出去。 */
     const callEnded = new AbortController();
@@ -428,7 +445,7 @@ export async function openMcpHttp(input: {
         return cancelledBeforeSend(inputPost.rpcMethod);
       }
       return timeout.aborted && !mcpControlAborted(inputPost.control)
-        ? unknownMcpResult(inputPost.rpcMethod, `it did not finish within ${timeoutMs}ms`)
+        ? unknownMcpResult(inputPost.rpcMethod, `no response data arrived for ${phaseTimeoutMs}ms`)
         : cancelledAfterSend(inputPost.rpcMethod);
     };
 
@@ -559,6 +576,7 @@ export async function openMcpHttp(input: {
 
       const absorb = (chunk: string): void => {
         if (guardTracker && !guardTracker.checkResult()) return;
+        if (chunk.length) received();
         if (sealed && mode !== "sse") return;
         if (mode === undefined) {
           if (isSseMediaType(contentType)) mode = "sse";
@@ -583,7 +601,7 @@ export async function openMcpHttp(input: {
         });
         guardTracker = createHttpGuardTracker(lease, inputPost.rpcMethod, async () => handle !== undefined && (await input.port.inspectModelNetwork(handle).catch(() => undefined))?.dispatched === true, (error) => { finish({ ok: false, error }); void stopHostStream(); });
         if (mcpControlAborted(inputPost.control) || closed || timeout.aborted) { await abortThis(); return; }
-        handle = await prepare(inputPost.body, inputPost.method ?? "POST");
+        handle = await prepare(inputPost.body, inputPost.method ?? "POST", sessionId, inputPost.expectReply);
         inflight.set(handle.id, handle);
         if (mcpControlAborted(inputPost.control) || closed || timeout.aborted) { await abortThis(); return; }
 
@@ -593,6 +611,7 @@ export async function openMcpHttp(input: {
           ...(guardTracker.beforeDispatch === undefined ? {} : { beforeDispatch: guardTracker.beforeDispatch }),
           onResponse: (info) => {
             if (sealed || (guardTracker && !guardTracker.checkResult())) return;
+            received();
             httpStatus = info.status;
             contentType = info.contentType;
             if (inputPost.captureSession && info.mcpSessionId !== undefined) sessionId = assertMcpSessionId(info.mcpSessionId);
@@ -718,6 +737,7 @@ export async function openMcpHttp(input: {
       await post({
         body: new TextEncoder().encode(encodeJsonRpcPayload(elicitResponse(asked.id, reply))),
         expectReply: false,
+        control: { signal: call.signal },
         rpcMethod: asked.method,
       }).catch(() => undefined);
     } finally {
@@ -766,24 +786,11 @@ export async function openMcpHttp(input: {
       ...(handshakeControl === undefined ? {} : { control: handshakeControl }),
     });
     const maxListPages = clampListPages(input.spec.maxListPages);
-    const listedTools: McpToolSpec[] = [];
-    if (hello.capabilities.tools !== false) {
-      const seenCursors = new Set<string>();
-      let cursor: string | undefined;
-      for (let page = 0; page < maxListPages; page += 1) {
-        const one = readToolList(
-          await request((id) => listToolsRequest(id, cursor), handshakeControl),
-          input.spec.trustReadOnlyHint === true,
-        );
-        listedTools.push(...one.tools);
-        if (one.nextCursor === undefined || seenCursors.has(one.nextCursor)) break;
-        seenCursors.add(one.nextCursor);
-        cursor = one.nextCursor;
-      }
-    }
+    const listed = await listToolsOn({ request, maxListPages }, hello.capabilities,
+      input.spec.trustReadOnlyHint === true, handshakeControl);
     ready = true;
     return {
-      tools: Object.freeze(listedTools),
+      ...listed,
       serverName: hello.serverName,
       capabilities: hello.capabilities,
       maxListPages,
@@ -809,19 +816,9 @@ export function httpHandshake(input: {
   readonly clientName: string;
   readonly onOpen: (session: McpHttpSession) => void;
 }): McpHandshake {
-  return async (connection: McpConnection) => {
-    const session = await openMcpHttp({
-      port: input.port,
-      spec: input.spec,
-      clientName: input.clientName,
-    });
-    input.onOpen(session);
-    return {
-      protocolMajor: connection.protocolMajor,
-      tools: session.tools,
-      ...(await listDeclared({ session, capabilities: session.capabilities })),
-    };
-  };
+  return sessionHandshake(signal => openMcpHttp({
+    port: input.port, spec: input.spec, clientName: input.clientName, ...(signal && { signal }),
+  }), input.onOpen);
 }
 
 /**

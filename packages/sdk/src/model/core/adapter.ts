@@ -1,10 +1,12 @@
 import { createPrologueError } from "../../kernel/core/index.js";
+import { withToolPreviews } from "./tool-generation.js";
 import { isLoopbackHost } from "../../host/core/index.js";
 import { assertStructuredSupported, type StructuredRequest } from "./structured.js";
 import type {
   ModelAuthScheme,
   ModelEvent,
   ModelMessage,
+  ModelTarget,
   ModelProtocol,
   NativeContentBlock,
   StreamParser,
@@ -55,6 +57,9 @@ export type ModelKnob =
    * 流式请求里显式要对方回传用量（例如 OpenAI `stream_options.include_usage`）。
    * **默认不发**（opt-in），避免不认 `stream_options` 的兼容端点直接报错。
    */
+  | "reasoningReplay"
+  | "reasoningSummary"
+  | "compactThresholdTokens"
   | "includeUsage";
 
 export const ALL_KNOBS: readonly ModelKnob[] = [
@@ -66,6 +71,9 @@ export const ALL_KNOBS: readonly ModelKnob[] = [
   "thinking",
   "reasoningEffort",
   "includeUsage",
+  "reasoningReplay",
+  "reasoningSummary",
+  "compactThresholdTokens",
 ];
 
 /**
@@ -117,6 +125,12 @@ export interface ModelParams {
    * Omitted or `false` sends nothing, preserving compatibility with gateways that reject `stream_options`.
    */
   readonly includeUsage?: boolean;
+  /** Explicitly private reasoning_content. True replays on same-target tool turns, false discards it. */
+  readonly reasoningReplay?: boolean;
+  /** Request a presentation summary, never the private reasoning stream. */
+  readonly reasoningSummary?: "auto" | "concise" | "detailed";
+  /** Opt into server-side compaction on endpoints supporting it. */
+  readonly compactThresholdTokens?: number;
 }
 
 /**
@@ -150,6 +164,20 @@ export function withParamDefaults(
  * 已经过完血缘核对、可以进请求体的附件。
  * **这里只有占位串和类型，没有字节**——字节由 Host 在派出那一刻替进去。
  */
+export function sameNativeTarget(left: ModelTarget, right: ModelTarget): boolean {
+  return left.protocol === right.protocol && left.endpoint === right.endpoint && left.model === right.model &&
+    left.credentialRef?.id === right.credentialRef?.id && left.credentialRef?.revision === right.credentialRef?.revision;
+}
+
+/** Target-bound options never travel to a fallback endpoint or a switched model. */
+export function paramsForTarget(start: ModelTarget & { readonly params?: ModelParams }, target: ModelTarget): ModelParams {
+  const params = start.params ?? {};
+  if (sameNativeTarget(start, target)) return params;
+  const { reasoningReplay: _replay, reasoningSummary: _summary, compactThresholdTokens: _compact, ...portable } = params;
+  // A model switch cannot turn private data into a presentation stream.
+  return _replay !== undefined && start.protocol === target.protocol ? { ...portable, reasoningReplay: false } : portable;
+}
+
 export interface WireAttachment {
   readonly placeholder: string;
   readonly mediaType: string;
@@ -158,6 +186,8 @@ export interface WireAttachment {
 /** 这次要不要带缓存字段。由 `decidePromptCache` 算出来。 */
 export interface WireCache {
   readonly useCache: boolean;
+  /** Summary tail must not displace the parent's last cache breakpoint. Counted before protocol grouping. */
+  readonly parentThrough?: number;
 }
 
 export interface WireRequest {
@@ -185,6 +215,7 @@ export interface ProtocolAdapter {
    * **`undefined` 是「探不出来」，按不支持算**——四态里 `undetermined`
    * 一律按缺处理，这里也一样。
    */
+  readonly supportsDeferredTools?: boolean;
   readonly supportsPromptCache: boolean | undefined;
   /**
    * Whether reported `input` tokens on this protocol already include `cacheRead` tokens
@@ -215,7 +246,7 @@ export interface ProtocolAdapter {
     readonly attachments?: readonly WireAttachment[];
     readonly cache?: WireCache;
   }): Uint8Array;
-  createParser(emit: (event: ModelEvent) => void): StreamParser;
+  createParser(emit: (event: ModelEvent) => void, params?: ModelParams): StreamParser;
 }
 
 export type SelectAdapter = (protocol: ModelProtocol) => ProtocolAdapter;
@@ -229,6 +260,7 @@ export type SelectAdapter = (protocol: ModelProtocol) => ProtocolAdapter;
 export interface ProtocolCapabilities {
   readonly protocol: ModelProtocol;
   readonly supports: readonly ModelKnob[];
+  readonly supportsDeferredTools?: boolean;
   readonly supportsPromptCache: boolean;
   readonly supportsNativeContent: boolean;
   readonly promptIncludesCache: boolean;
@@ -238,6 +270,7 @@ export function protocolCapabilitiesOf(adapter: ProtocolAdapter): ProtocolCapabi
   return Object.freeze({
     protocol: adapter.protocol,
     supports: Object.freeze([...adapter.supports]),
+    ...(adapter.supportsDeferredTools && { supportsDeferredTools: true }),
     supportsPromptCache: adapter.supportsPromptCache === true,
     supportsNativeContent: adapter.supportsNativeContent === true,
     promptIncludesCache: adapter.promptIncludesCache === true,
@@ -300,14 +333,18 @@ function withAdapterUsageSemantics(
  * 按协议名取 adapter。名单是装配时给定的，取不到就失败——
  * **不回落到某个「差不多的」协议**。
  */
-export function createAdapterRegistry(adapters: readonly ProtocolAdapter[]): SelectAdapter {
-  const byProtocol = new Map<ModelProtocol, ProtocolAdapter>();
+export function createAdapterRegistry<T extends { readonly protocol: string }>(
+  adapters: readonly T[],
+  kind = "",
+): (protocol: string) => T {
+  const byProtocol = new Map<string, T>();
+  const label = kind ? kind + " " : "";
   for (const adapter of adapters) {
     if (byProtocol.has(adapter.protocol)) {
       // 两份实现抢同一个协议名，取到哪份要看装配顺序——那是不确定的。
       throw createPrologueError(
         "MODEL_PROTOCOL_UNSUPPORTED",
-        `Two adapters both claim the protocol "${adapter.protocol}".`,
+        `Two ${label}adapters both claim the protocol "${adapter.protocol}".`,
       );
     }
     byProtocol.set(adapter.protocol, adapter);
@@ -317,7 +354,7 @@ export function createAdapterRegistry(adapters: readonly ProtocolAdapter[]): Sel
     if (held === undefined) {
       throw createPrologueError(
         "MODEL_PROTOCOL_UNSUPPORTED",
-        `No adapter is assembled for the protocol "${String(protocol)}".`,
+        `No ${label}adapter is assembled for the protocol "${String(protocol)}".`,
       );
     }
     return held;
@@ -332,6 +369,9 @@ const KNOB_KEYS: Readonly<Record<ModelKnob, keyof ModelParams>> = {
   structuredOutput: "structured",
   thinking: "thinking",
   reasoningEffort: "reasoningEffort",
+  reasoningReplay: "reasoningReplay",
+  reasoningSummary: "reasoningSummary",
+  compactThresholdTokens: "compactThresholdTokens",
   includeUsage: "includeUsage",
 };
 
@@ -349,7 +389,7 @@ const REASONING_EFFORT_VALUES: ReadonlySet<string> = new Set(REASONING_EFFORTS);
  * 悄悄删掉一个不支持的 `temperature` 会让调用方以为自己调低了随机性，
  * 而实际上模型在按默认值跑——回执和现实对不上，比直接失败更坏。
  */
-export function assertParamsSupported(adapter: ProtocolAdapter, params: ModelParams): void {
+export function assertParamsSupported(adapter: Pick<ProtocolAdapter, "protocol" | "supports">, params: ModelParams): void {
   /*
    * 结构化**不按普通旋钮判**。
    *
@@ -389,6 +429,15 @@ export function assertParamsSupported(adapter: ProtocolAdapter, params: ModelPar
       `reasoningEffort must be one of ${REASONING_EFFORTS.join(", ")}. The request was not sent.`,
     );
   }
+  if (params.reasoningReplay !== undefined && typeof params.reasoningReplay !== "boolean") {
+    throw createPrologueError("MODEL_PARAM_UNSUPPORTED", "reasoningReplay must be a boolean.");
+  }
+  if (params.reasoningSummary !== undefined && !["auto", "concise", "detailed"].includes(params.reasoningSummary)) {
+    throw createPrologueError("MODEL_PARAM_UNSUPPORTED", "reasoningSummary must be auto, concise or detailed.");
+  }
+  if (params.compactThresholdTokens !== undefined && (!Number.isSafeInteger(params.compactThresholdTokens) || params.compactThresholdTokens <= 0)) {
+    throw createPrologueError("MODEL_PARAM_UNSUPPORTED", "compactThresholdTokens must be a positive integer.");
+  }
   if (params.includeUsage !== undefined && typeof params.includeUsage !== "boolean") {
     throw createPrologueError(
       "MODEL_PARAM_UNSUPPORTED",
@@ -423,8 +472,11 @@ export function prepareWire(
 ): WireRequest {
   assertParamsSupported(adapter, input.params);
   // `zone` is normalised here, once, so an App-supplied adapter never branches on a zone the SDK ignores (113-7 `A-11`).
+  const structured = input.params.structured;
+  const local = structured?.mode === "auto" && !adapter.supports.includes("structuredOutput");
   const zoned = {
     ...input,
+    ...(local && { params: { ...input.params, structured: { ...structured, mode: "local" as const } } }),
     messages: input.messages.map(zonedMessage),
     ...(input.transcript === undefined ? {} : { transcript: input.transcript.map(zonedWireMessage) }),
   };
@@ -448,7 +500,7 @@ export function prepareWire(
           transcript: sendableNativeTranscript(wired.transcript, adapter),
         };
   const body = adapter.buildBody(sendable);
-  const forward = withAdapterUsageSemantics(emit, adapter.promptIncludesCache);
+  const forward = withAdapterUsageSemantics(withToolPreviews(emit), adapter.promptIncludesCache);
   return {
     body,
     authScheme: adapter.authScheme,
@@ -462,6 +514,7 @@ export function prepareWire(
       mapping === undefined || mapping.size === 0
         ? forward
         : restoreToolNames(forward, names, mapping, input.listedTools ?? []),
+      sendable.params,
     ),
   };
 }
@@ -532,6 +585,9 @@ function rewriteTranscript(
     }
     if (message.kind === "tool-result") {
       const name = wireNameOf(mapping, message.name);
+      if (message.toolReferences) {
+        return { ...message, name, toolReferences: message.toolReferences.map(ref => wireNameOf(mapping, ref)) };
+      }
       return name === message.name ? message : { ...message, name };
     }
     return message;
@@ -644,6 +700,11 @@ function restoreToolNames(
     if (!reverse.has(canonical)) reverse.set(canonical, canonical);
   }
   return (event) => {
+    if (event.type === "tool-generation") {
+      const canonical = reverse.get(event.name);
+      emit(canonical ? { ...event, name: canonical } : event);
+      return;
+    }
     if (event.type === "tool-call") {
       const canonical = reverse.get(event.call.name);
       emit(canonical === undefined || canonical === event.call.name ? event : { type: "tool-call", call: { ...event.call, name: canonical } });

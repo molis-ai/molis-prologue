@@ -1,4 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
+import { resolveParseLimits, isHighSurrogate } from "../core/parse.js";
 import type { DocumentParser } from "../core/index.js";
 
 /**
@@ -14,9 +15,7 @@ import type { DocumentParser } from "../core/index.js";
  *   （截断标明）——判据看整份，不看截断窗口。
  *
  * 认类型不归它：类型由 Host 读文件 / 资源库嗅字节时给出，它只接自己点了名的那几种。
- * 现状：Node / Tauri Host 按后缀只认图片与 PDF；`runtime.parseDocument` / `parseResource` 遇到认不出类型、
- * 而整份是合法 UTF-8 文本的，按 `text/plain` 交给装在槽里的它。`text/markdown` / `application/json`
- * 要等 Host 后缀映射才分得出来。
+ * 文件按 Host 后缀分派，未知类型中的有效 UTF-8 文本仍由 text/plain 承接。
  */
 export function createBasicTextDocumentParser(): DocumentParser {
   return {
@@ -24,7 +23,7 @@ export function createBasicTextDocumentParser(): DocumentParser {
     mediaTypes: ["text/plain", "text/markdown", "application/json"],
     async parse({ bytes, maxChars }) {
       // 一个 UTF-16 码元最多 3 个字节；多留两个码元的余量，末尾被切开的那个字落在要交的范围之外。BOM 另算 3 字节。
-      const limit = Math.max(1, Math.floor(maxChars));
+      const { maxChars: limit } = resolveParseLimits({ maxChars });
       const window = (limit + 2) * 3 + 3;
       const whole = bytes.byteLength <= window;
       const text = new TextDecoder("utf-8").decode(whole ? bytes : bytes.subarray(0, window));
@@ -35,7 +34,9 @@ export function createBasicTextDocumentParser(): DocumentParser {
           "This document has no text in it (empty or whitespace only); nothing was published.",
         );
       }
-      return { text: text.length > limit ? text.slice(0, limit + 1) : text };
+      // Keep one complete overflow character so the caller can distinguish a cut from an exact fit.
+      const end = isHighSurrogate(text.charCodeAt(limit)) ? limit + 2 : limit + 1;
+      return { text: text.slice(0, end) };
     },
   };
 }

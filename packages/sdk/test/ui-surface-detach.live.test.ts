@@ -1,8 +1,9 @@
+import { effectOwner, openForInspection, resourceOwner } from "./support/storage-inspection.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createPrologueError, createRuntime, createSystemToolRunner, createIgnoreRules, createSurfaceRefusal, type Effect, type EffectProposal, type UiAction, type UiControlDeps, type UiSurface } from "../src/index.js";
+import { createPrologueError, createSystemToolRunner, createIgnoreRules, createSurfaceRefusal, type Effect, type EffectProposal, type UiAction, type UiControlDeps, type UiSurface } from "../src/index.js";
 import { createUiControl } from "../src/experimental.js";
 import { createNodeHost } from "../src/node.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
@@ -41,7 +42,7 @@ async function rig(options: {
   redactScreenshot?: UiControlDeps["redactScreenshot"];
 } = {}) {
   const host = options.host ?? createMemoryHost();
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host,
     rules: [
@@ -53,7 +54,7 @@ async function rig(options: {
   shutdowns.push(cleanup);
   let ids = 0;
   const control = createUiControl({
-    chain: runtime.effects,
+    chain: effectOwner(runtime),
     store: runtime.resources,
     newId: () => `ui-${++ids}`,
     ...(options.redactScreenshot === undefined ? {} : { redactScreenshot: options.redactScreenshot }),
@@ -136,7 +137,7 @@ describe("UID-01 / UID-02: final Surface lifetime", () => {
       }),
       ...(step === "redact" ? { redactScreenshot: () => pause(BYTES) } : {}),
     });
-    const publish = vi.spyOn(kit.runtime.resources, "stage");
+    const publish = vi.spyOn(resourceOwner(kit.runtime), "stage");
     const observing = kit.control.observe({ targetRef: kit.target.ref, kind: step === "redact" ? "screenshot" : "dom", nowMs: 0 });
     const refused = expect(observing).rejects.toMatchObject({ code: "UI_TARGET_UNAVAILABLE" });
     await entered.wait;
@@ -200,7 +201,7 @@ describe("UID-03: original Pending and dispatch settle", () => {
     let original: Effect | undefined;
     const preparing = kit.control.prepare({
       observationRef: (await kit.observe()).ref, action: CLICK, now: kit.now, nowMs: 1,
-      gate: { awaitApproval: (effect, at) => { original = effect; awaiting.release(); return kit.runtime.effects.whenSettled(effect.ref, at); } },
+      gate: { awaitApproval: (effect, at) => { original = effect; awaiting.release(); return effectOwner(kit.runtime).whenSettled(effect.ref, at); } },
     });
     const refused = expect(preparing).rejects.toMatchObject({ code: "UI_TARGET_UNAVAILABLE" });
     await awaiting.wait;
@@ -219,7 +220,7 @@ describe("UID-03: original Pending and dispatch settle", () => {
     const resume = latch();
     let block = true;
     vi.spyOn(kit.host.storage, "commitBatch").mockImplementation(async (records) => {
-      if (block) { block = false; entered.release(); await resume.wait; }
+      if (block && records.some(row => row.kind.endsWith("~effects"))) { block = false; entered.release(); await resume.wait; }
       return original(records);
     });
     const onAwaiting = vi.fn((effect: Effect) => Promise.resolve(effect));
@@ -253,7 +254,7 @@ describe("UID-03: original Pending and dispatch settle", () => {
     const ending = end === "detach" ? control.detach(target.ref) : kit.runtime.shutdown();
     resume.release();
     await Promise.all([refused, ending]);
-    const restored = await createRuntime({ app: APP, host: kit.host });
+    const restored = await openForInspection({ app: APP, host: kit.host });
     shutdowns.push(() => restored.shutdown());
     expect((await restored.effects.readRecovery()).effects).toEqual([]);
     expect(await restored.restorePendings()).toEqual([]);
@@ -352,7 +353,7 @@ describe("UID-03: original Pending and dispatch settle", () => {
     expect(stopped).toBe(false);
     resume.release();
     await Promise.all([detached, stop]);
-    const restored = await createRuntime({ app: APP, host: kit.host });
+    const restored = await openForInspection({ app: APP, host: kit.host });
     shutdowns.push(() => restored.shutdown());
     expect((await restored.effects.readRecovery()).effects.map((effect) => ({ ref: effect.ref, state: effect.state, pending: effect.pending?.state }))).toEqual([{ ref: proposal.effect.ref, state: "cancelled", pending: "cancelled" }]);
   });
@@ -411,13 +412,13 @@ describe("UID-02 / UID-04: real Node commit fence and recovery", () => {
     const commit = vi.spyOn(kit.host.storage, "commitBatch");
     let current = true;
     const proposal: EffectProposal = { kind: "local_write", subject: { what: "surface", surface: "browser", scope: "https://example.com", action: "pointer" }, summary: "Click orders", inputFingerprint: "revoked-before-host" };
-    await expect(kit.runtime.effects.prepare(proposal, kit.now, undefined, () => {
+    await expect(effectOwner(kit.runtime).prepare(proposal, kit.now, undefined, () => {
       if (!current) throw createPrologueError("UI_TARGET_UNAVAILABLE", "The original target ended.");
       queueMicrotask(() => { current = false; });
     })).rejects.toMatchObject({ code: "UI_TARGET_UNAVAILABLE" });
     expect(commit).not.toHaveBeenCalled();
     expect((await kit.runtime.effects.readRecovery()).effects).toEqual([]);
-    const restored = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: kit.storageRoot }) });
+    const restored = await openForInspection({ app: APP, host: createNodeHost({ storageRoot: kit.storageRoot }) });
     shutdowns.push(() => restored.shutdown());
     expect((await restored.effects.readRecovery()).effects).toEqual([]);
     expect(await restored.restorePendings()).toEqual([]);
@@ -428,8 +429,8 @@ describe("UID-02 / UID-04: real Node commit fence and recovery", () => {
     const failure = new Error("Host connection lost.");
     vi.spyOn(kit.host.storage, "commitBatch").mockRejectedValue(failure);
     const proposal: EffectProposal = { kind: "local_write", subject: { what: "surface", surface: "browser", scope: "https://example.com", action: "pointer" }, summary: "Click orders", inputFingerprint: "three-argument-prepare" };
-    await expect(kit.runtime.effects.prepare(proposal, kit.now)).rejects.toBe(failure);
-    await expect(kit.runtime.effects.prepare({ ...proposal, inputFingerprint: "guarded-prepare" }, kit.now, undefined, () => undefined)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    await expect(effectOwner(kit.runtime).prepare(proposal, kit.now)).rejects.toBe(failure);
+    await expect(effectOwner(kit.runtime).prepare({ ...proposal, inputFingerprint: "guarded-prepare" }, kit.now, undefined, () => undefined)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
     expect(kit.runtime.effects.find(proposal.inputFingerprint)).toBeUndefined();
     expect(kit.runtime.effects.find("guarded-prepare")).toBeUndefined();
   });
@@ -446,11 +447,11 @@ describe("UID-02 / UID-04: real Node commit fence and recovery", () => {
       await resume.wait;
       return commit(records);
     });
-    const original = kit.runtime.effects.prepare({ kind: "local_write", subject: { what: "surface", surface: "browser", scope: "https://example.com", action: "pointer" }, summary: "An independent accepted request", inputFingerprint: "original-unrelated-request" }, kit.now);
+    const original = effectOwner(kit.runtime).prepare({ kind: "local_write", subject: { what: "surface", surface: "browser", scope: "https://example.com", action: "pointer" }, summary: "An independent accepted request", inputFingerprint: "original-unrelated-request" }, kit.now);
     await entered.wait;
     const queued = latch();
-    const prepare = kit.runtime.effects.prepare.bind(kit.runtime.effects);
-    vi.spyOn(kit.runtime.effects, "prepare").mockImplementation((...args) => { const work = prepare(...args); queued.release(); return work; });
+    const prepare = effectOwner(kit.runtime).prepare.bind(kit.runtime.effects);
+    vi.spyOn(effectOwner(kit.runtime), "prepare").mockImplementation((...args) => { const work = prepare(...args); queued.release(); return work; });
     const preparing = kit.control.prepare({ observationRef: seen.ref, action: CLICK, now: kit.now, nowMs: 1 });
     const refused = expect(preparing).rejects.toMatchObject({ code: "UI_TARGET_UNAVAILABLE" });
     await queued.wait;
@@ -460,7 +461,7 @@ describe("UID-02 / UID-04: real Node commit fence and recovery", () => {
     await Promise.all([original, refused, detached]);
     expect(commits).toHaveBeenCalledTimes(1);
     expect((await kit.runtime.effects.readRecovery()).effects.map((effect) => effect.proposal.inputFingerprint)).toEqual(["original-unrelated-request"]);
-    const restored = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: kit.storageRoot }) });
+    const restored = await openForInspection({ app: APP, host: createNodeHost({ storageRoot: kit.storageRoot }) });
     shutdowns.push(() => restored.shutdown());
     expect((await restored.effects.readRecovery()).effects.map(effect => effect.proposal.inputFingerprint)).toEqual(["original-unrelated-request"]);
     expect(await restored.restorePendings()).toHaveLength(1);
@@ -475,14 +476,14 @@ describe("UID-02 / UID-04: real Node commit fence and recovery", () => {
       },
     }));
     const seen = await kit.observe();
-    const prepare = kit.runtime.effects.prepare.bind(kit.runtime.effects);
-    vi.spyOn(kit.runtime.effects, "prepare").mockImplementation((...args) => { preparing = true; return prepare(...args); });
+    const prepare = effectOwner(kit.runtime).prepare.bind(kit.runtime.effects);
+    vi.spyOn(effectOwner(kit.runtime), "prepare").mockImplementation((...args) => { preparing = true; return prepare(...args); });
     const commit = vi.spyOn(kit.host.storage, "commitBatch");
     await expect(kit.control.prepare({ observationRef: seen.ref, action: CLICK, now: kit.now, nowMs: 1 })).rejects.toMatchObject({ code: "UI_TARGET_UNAVAILABLE" });
     expect(kit.control.get(kit.target.ref)?.open).toBe(true);
     expect(commit).not.toHaveBeenCalled();
     expect((await kit.runtime.effects.readRecovery()).effects).toEqual([]);
-    const restored = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: kit.storageRoot }) });
+    const restored = await openForInspection({ app: APP, host: createNodeHost({ storageRoot: kit.storageRoot }) });
     shutdowns.push(() => restored.shutdown());
     expect((await restored.effects.readRecovery()).effects).toEqual([]);
     expect(await restored.restorePendings()).toEqual([]);
@@ -490,7 +491,7 @@ describe("UID-02 / UID-04: real Node commit fence and recovery", () => {
 
   it("refuses a thenable Surface authority without publishing an observation or effect", async () => {
     const kit = await nodeRig(surface({ assertCurrent: async () => undefined }));
-    const stage = vi.spyOn(kit.runtime.resources, "stage");
+    const stage = vi.spyOn(resourceOwner(kit.runtime), "stage");
     await expect(kit.observe()).rejects.toMatchObject({ code: "UI_TARGET_UNAVAILABLE" });
     expect(stage).not.toHaveBeenCalled();
     expect((await kit.runtime.effects.readRecovery()).effects).toEqual([]);
@@ -499,9 +500,9 @@ describe("UID-02 / UID-04: real Node commit fence and recovery", () => {
   it("refuses an async guard even for an existing fingerprint and preserves real accepted/cancelled records after restart", async () => {
     const kit = await nodeRig();
     const proposal = await kit.prepare();
-    await expect(kit.runtime.effects.prepare(proposal.effect.proposal, kit.now, undefined, async () => undefined)).rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
+    await expect(effectOwner(kit.runtime).prepare(proposal.effect.proposal, kit.now, undefined, async () => undefined)).rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
     await kit.control.detach(kit.target.ref);
-    const recovered = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: kit.storageRoot }) });
+    const recovered = await openForInspection({ app: APP, host: createNodeHost({ storageRoot: kit.storageRoot }) });
     shutdowns.push(() => recovered.shutdown());
     expect((await recovered.effects.readRecovery()).effects.map((effect) => ({ ref: effect.ref, state: effect.state, pending: effect.pending?.state }))).toEqual([{ ref: proposal.effect.ref, state: "cancelled", pending: "cancelled" }]);
     expect(await recovered.restorePendings()).toEqual([]);
@@ -516,7 +517,7 @@ describe("UID-02 / UID-04: real Node commit fence and recovery", () => {
     let loseResponse = true;
     vi.spyOn(kit.host.storage, "commitBatch").mockImplementation(async (records) => {
       const stored = await commit(records);
-      if (loseResponse) {
+      if (loseResponse && records.some(row => row.kind.endsWith("~effects"))) {
         loseResponse = false;
         entered.release();
         await resume.wait;
@@ -532,7 +533,7 @@ describe("UID-02 / UID-04: real Node commit fence and recovery", () => {
     await Promise.all([preparing, firstDetach]);
     expect(kit.control.get(kit.target.ref)).toBeUndefined();
     await expect(kit.control.detach(kit.target.ref)).rejects.toMatchObject({ code: phase === "prepare" ? "STORAGE_RECONCILE_REQUIRED" : "STORAGE_CONFLICT" });
-    const restored = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: kit.storageRoot }) });
+    const restored = await openForInspection({ app: APP, host: createNodeHost({ storageRoot: kit.storageRoot }) });
     shutdowns.push(() => restored.shutdown());
     const records = (await restored.effects.readRecovery()).effects;
     expect(records).toHaveLength(1);
@@ -568,7 +569,7 @@ describe("UID-02 / UID-04: real Node commit fence and recovery", () => {
     await expect(kit.control.prepare(request)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
     expect(commits).toHaveBeenCalledTimes(1);
     await expect(kit.control.detach(kit.target.ref)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-    const restored = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: kit.storageRoot }) });
+    const restored = await openForInspection({ app: APP, host: createNodeHost({ storageRoot: kit.storageRoot }) });
     shutdowns.push(() => restored.shutdown());
     expect((await restored.effects.readRecovery()).effects).toHaveLength(1);
   });
@@ -580,7 +581,7 @@ describe("UID-02: the original system tool fences its own resource publication a
     shutdowns.push(() => rm(storageRoot, { recursive: true, force: true }));
     // 存储放在根里的一个子目录：Host 自己的存储经工作区进不去，根本身照常授权。
     const host = createNodeHost({ storageRoot: join(storageRoot, "store") });
-    const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" },
+    const runtime = await openForInspection({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" },
       rules: [{ source: "user", effect: "allow", match: { what: "surface" } }],
     });
     shutdowns.push(() => runtime.shutdown());
@@ -604,7 +605,7 @@ describe("UID-02: the original system tool fences its own resource publication a
     const stageText = vi.fn(async () => ({ kind: "resource" as const, id: "not-published", revision: 1 }));
     const readText = vi.fn(async () => ({ text: "not-delivered", truncated: false }));
     for (const rejects of [false, true]) {
-      const runner = createSystemToolRunner({ workspace: kit.runtime.workspace, pendings: kit.runtime.effects.pendings,
+      const runner = createSystemToolRunner({ workspace: kit.runtime.workspace, pendings: effectOwner(kit.runtime).pendings,
         ignore: createIgnoreRules(), now: () => kit.runtime.readClock(),
         surfaces: { control: kit.runtime.surfaces, stageText, readText, guard: () => async () => { if (rejects) throw new Error("Async authority rejected."); } },
       });
@@ -622,7 +623,7 @@ describe("UID-02: the original system tool fences its own resource publication a
     const proposal = await kit.runtime.surfaces.prepare({ observationRef: seen.ref, action: { what: "app", app: "com.example.Next" }, now, nowMs: now.wallTimeMs });
     const entered = latch(), resume = latch(), clock = kit.host.readClock.bind(kit.host);
     vi.spyOn(kit.host, "readClock").mockImplementationOnce(async () => { entered.release(); await resume.wait; return clock(); });
-    const capture = vi.spyOn(kit.driver, "observe"), stage = vi.spyOn(kit.runtime.resources, "stage");
+    const capture = vi.spyOn(kit.driver, "observe"), stage = vi.spyOn(resourceOwner(kit.runtime), "stage");
     const refused = expect(kit.runner({ registration: kit.tool("surface-observe"), args: { target: kit.target.ref.id, kind: "window-metadata" } }))
       .rejects.toMatchObject({ code: "UI_OBSERVATION_STALE" });
     await entered.wait;
@@ -636,7 +637,7 @@ describe("UID-02: the original system tool fences its own resource publication a
     const seen = await kit.runtime.surfaces.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: (await kit.runtime.readClock()).wallTimeMs });
     const entered = latch(), resume = latch(), clock = kit.host.readClock.bind(kit.host);
     vi.spyOn(kit.host, "readClock").mockImplementationOnce(async () => { entered.release(); await resume.wait; return clock(); });
-    const stage = vi.spyOn(kit.runtime.resources, "stage"), commit = vi.spyOn(kit.host.storage, "commitBatch");
+    const stage = vi.spyOn(resourceOwner(kit.runtime), "stage"), commit = vi.spyOn(kit.host.storage, "commitBatch");
     const refused = expect(kit.runner({ registration: kit.tool("surface-act"), args: { observation: seen.ref.id, do: "text", text: "original private input" } }))
       .rejects.toMatchObject({ code: "UI_TARGET_UNAVAILABLE" });
     await entered.wait; kit.revoke(); resume.release(); await refused;
@@ -648,8 +649,8 @@ describe("UID-02: the original system tool fences its own resource publication a
 
   it("does not deliver observed body after original authority is lost during the resource read", async () => {
     const kit = await toolsRig();
-    const entered = latch(), resume = latch(), read = kit.runtime.resources.readChunk.bind(kit.runtime.resources);
-    vi.spyOn(kit.runtime.resources, "readChunk").mockImplementationOnce(async (...args) => { entered.release(); await resume.wait; return read(...args); });
+    const entered = latch(), resume = latch(), read = resourceOwner(kit.runtime).readChunk.bind(resourceOwner(kit.runtime));
+    vi.spyOn(resourceOwner(kit.runtime), "readChunk").mockImplementationOnce(async (...args) => { entered.release(); await resume.wait; return read(...args); });
     const refused = expect(kit.runner({ registration: kit.tool("surface-observe"), args: { target: kit.target.ref.id, kind: "dom" } }))
       .rejects.toMatchObject({ code: "UI_TARGET_UNAVAILABLE" });
     await entered.wait; kit.revoke(); resume.release(); await refused;

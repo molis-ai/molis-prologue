@@ -1,6 +1,7 @@
 //! Native rewind review: honest preview, session scope, full precheck, no partial writes.
 
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
@@ -172,9 +173,17 @@ fn partial_write_failure_is_reconcile_required() {
             None,
         )
         .expect("move");
-    let mut perms = fs::metadata(dir.join("locked")).unwrap().permissions();
-    perms.set_mode(0o555);
-    fs::set_permissions(dir.join("locked"), perms).unwrap();
+    #[cfg(unix)]
+    {
+        let mut perms = fs::metadata(dir.join("locked")).unwrap().permissions();
+        perms.set_mode(0o555);
+        fs::set_permissions(dir.join("locked"), perms).unwrap();
+    }
+    #[cfg(windows)]
+    let _write_lock =
+        std::os::windows::fs::OpenOptionsExt::share_mode(std::fs::OpenOptions::new().read(true), 1)
+            .open(&locked_file)
+            .unwrap();
     let id = mutation.list_checkpoints(&dir, None).expect("list")[0]
         .checkpoint_id
         .clone();
@@ -184,10 +193,14 @@ fn partial_write_failure_is_reconcile_required() {
     assert_eq!(error.code(), "EFFECT_RECONCILE_REQUIRED");
     assert_eq!(fs::read_to_string(dir.join("a.ts")).unwrap(), "one\n");
     assert!(dir.join("locked/x.ts").exists());
-    let mut restore = fs::metadata(dir.join("locked")).unwrap().permissions();
-    restore.set_mode(0o755);
-    fs::set_permissions(dir.join("locked"), restore).unwrap();
-
+    #[cfg(unix)]
+    {
+        let mut restore = fs::metadata(dir.join("locked")).unwrap().permissions();
+        restore.set_mode(0o755);
+        fs::set_permissions(dir.join("locked"), restore).unwrap();
+    }
+    #[cfg(windows)]
+    drop(_write_lock);
     fs::remove_dir_all(&dir).ok();
 }
 
@@ -224,4 +237,49 @@ fn include_contents_without_max_bytes_is_not_reviewable() {
     assert_eq!(fs::read_to_string(dir.join("a.ts")).unwrap(), "two\n");
 
     fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn binary_review_verifies_both_files_and_restores_exact_bytes() {
+    let dir = temp_dir("bytes");
+    let initial = [0, 255, 17];
+    let path = dir.join("item.bin");
+    fs::write(&path, initial).unwrap();
+    let mutation = Mutation::new();
+    let receipt = mutation
+        .change_path(&dir, &path, "item.bin", None, None, None)
+        .unwrap();
+    let id = &receipt.checkpoint_id;
+    let preview = mutation
+        .preview_rewind(&dir, id, |path| Ok(dir.join(path)))
+        .unwrap();
+    let sides = preview.files[0].byte_lengths.as_ref().unwrap();
+    assert_eq!(sides.current, None);
+    assert_eq!(sides.restored, Some(3));
+    assert!(preview.files[0].contents.is_none());
+    fs::write(&path, []).unwrap();
+    let err = mutation
+        .rewind(&dir, id, Some(&preview.fingerprint), |path| {
+            Ok(dir.join(path))
+        })
+        .unwrap_err();
+    assert_eq!(err.code(), "CHECKPOINT_STALE");
+    assert!(fs::read(&path).unwrap().is_empty());
+    let fresh = mutation
+        .preview_rewind(&dir, id, |path| Ok(dir.join(path)))
+        .unwrap();
+    assert_eq!(
+        fresh.files[0].byte_lengths.as_ref().unwrap().current,
+        Some(0)
+    );
+    mutation
+        .rewind(
+            &dir,
+            id,
+            Some(&fresh.fingerprint),
+            |path| Ok(dir.join(path)),
+        )
+        .unwrap();
+    assert_eq!(fs::read(&path).unwrap(), initial);
+    fs::remove_dir_all(dir).unwrap();
 }

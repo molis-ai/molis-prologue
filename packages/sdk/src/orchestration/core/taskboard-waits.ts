@@ -7,7 +7,7 @@ import { boundedNote, type Continuation, type ContinuationState, type Held, type
 import { checkScope, draftOf, moveTo, view } from './taskboard-graph.js';
 import type { BoardRepository } from './taskboard-repository.js';
 export class BoardWaits {
-  constructor(private readonly repository: Pick<BoardRepository, 'newId' | 'serially' | 'heldOf' | 'scope' | 'save' | 'announce' | 'limitsOf'>) { }
+  constructor(private readonly repository: Pick<BoardRepository, 'newId' | 'serially' | 'heldOf' | 'scope' | 'save' | 'announce' | 'limitsOf' | 'reload'>) { }
   private settleEnding = async (live: Held, node: TaskNode, input: { readonly wait: { readonly id: string }; readonly outcome: WaitSettlement; readonly onFailure: "block" | "continue"; readonly atMs?: number }): Promise<TaskBoard> => {
     const { save, announce } = this.repository;
     const held = draftOf(live);
@@ -91,7 +91,7 @@ export class BoardWaits {
   };
   settleWait: RunBoard['settleWait'] = async (input) => {
     const { serially, heldOf, save, announce } = this.repository;
-    return serially(input.ref.id, async () => {
+    const settle = async () => {
       const live = heldOf(input.ref);
       const node = live.nodes.get(input.nodeId);
       // A late settlement (the step holds another wait now, or was handed over) changes nothing.
@@ -118,6 +118,16 @@ export class BoardWaits {
       announce(held, { type: "wait", nodeId: node.id, state });
       if (to !== undefined) announce(held, { type: "node-state", nodeId: node.id, to });
       return view(held);
+    };
+    return serially(input.ref.id, async () => {
+      try { return await settle(); }
+      catch (error) {
+        if (!isPrologueError(error) || error.code !== "STORAGE_CONFLICT" ||
+            !await this.repository.reload(heldOf(input.ref))) throw error;
+        // Re-evaluate ownership. If the competing writer already settled or replaced this wait,
+        // the original identity check returns its committed decision without another write.
+        return settle();
+      }
     });
   };
 }

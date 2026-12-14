@@ -1,4 +1,4 @@
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, encodeBase64 } from "../../kernel/core/index.js";
 import {
   assertStorageSegment,
   type HostStorage,
@@ -100,13 +100,14 @@ export class TauriStorage implements HostStorage {
   }
 
   async commit(input: StorageCommitInput): Promise<StorageRecord> {
+    if (input.batchAction) return (await this.commitBatch([input]))[0]!;
     return this.record(
       await this.call("storage_commit", {
         kind: assertStorageSegment(input.kind, "kind"),
         id: assertStorageSegment(input.id, "id"),
         expectedVersion: input.expectedVersion,
         metadata: input.metadata,
-        secureBody: input.secureBody === undefined ? null : Array.from(input.secureBody),
+        secureBody: input.secureBody === undefined ? null : encodeBase64(input.secureBody),
       }),
     );
   }
@@ -120,8 +121,9 @@ export class TauriStorage implements HostStorage {
       kind: assertStorageSegment(input.kind, "kind"),
       id: assertStorageSegment(input.id, "id"),
       expectedVersion: input.expectedVersion,
+      ...(input.batchAction && { batchAction: input.batchAction }),
       metadata: input.metadata,
-      secureBody: input.secureBody === undefined ? null : Array.from(input.secureBody),
+      secureBody: input.secureBody === undefined ? null : encodeBase64(input.secureBody),
     }));
     // 原生侧的批量命令：**写到一半失败会把已经落盘的放回原样**，
     // 不是逐条提交然后留下半张表。
@@ -161,9 +163,9 @@ export class TauriStorage implements HostStorage {
       kind: assertStorageSegment(input.kind, "kind"),
       id: assertStorageSegment(input.id, "id"),
     });
-    if (!Array.isArray(raw)) {
-      throw createPrologueError("HOST_RESPONSE_INVALID", "Encrypted body was not a byte array.");
+    if (!(raw instanceof ArrayBuffer)) {
+      throw createPrologueError("HOST_RESPONSE_INVALID", "Expected an encrypted storage response as binary data.");
     }
-    return new Uint8Array(raw as number[]);
+    return new Uint8Array(raw);
   }
 }

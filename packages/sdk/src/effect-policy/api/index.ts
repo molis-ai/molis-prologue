@@ -19,6 +19,7 @@ export {
   pathSegments,
   type DecisionVia,
   type RuleScope,
+  type CommandExecutionMode,
   type PolicySubject,
   type RuleMatcher,
   type EffectKind,
@@ -89,3 +90,5 @@ export {
   type PolicySnapshot,
   type PolicySnapshotStore,
 } from "../core/index.js";
+
+export type { AppEffects, AppEffectProposal } from "../core/index.js";

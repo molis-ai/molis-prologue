@@ -1,5 +1,5 @@
 export type { AgentMemoryControl, AgentMemoryExpansionReceipt } from "./memory-expansion.js";
-export type { AgentLoop, AgentLoopInput, AgentModelNetworkPort } from "./loop-contract.js";
+export type { AgentLoop, AgentLoopInput, AgentModelNetworkPort, PublishCheckpoint } from "./loop-contract.js";
 export {
   DEFAULT_GUARDRAIL_TIMEOUT_MS,
   runGuardrails,
@@ -9,10 +9,11 @@ export {
   type GuardrailStage,
   type GuardrailVerdict,
 } from "./guardrail.js";
-export type { AgentOpeningMessage } from "./compaction-history.js";
+export { dispatchReceipt, type AgentOpeningMessage } from "./compaction-history.js";
 export { runAgentLoop } from "./loop.js";
 export { awaitingEventsTo } from "./loop-state.js";
 export { liftToolCalls } from "./repair.js";
+export { DEFAULT_REPLY_LIMITS, type ReplyLimits } from "./loop-reply.js";
 export { DEFAULT_REPEAT_NOTICE_LIMITS, type RepeatKind, type RepeatNoticeLimits } from "./repeat-notice.js";
 export {
   createTodoList,
@@ -27,6 +28,7 @@ export {
 export {
   boundedTurns,
   createRunBudget,
+  budgetForAgent,
   type RunBudget,
   type RunLimits,
   type RunSpend,
@@ -45,16 +47,17 @@ export {
 } from "./modes.js";
 export {
   agentStartKey,
+  snapshotAgentRequest,
   freezeMemoryFilter,
   freezeStart,
   isToolAllowed,
-  MEMORY_TASK_TEXT_MAX_CHARS,
   type AgentStartInput,
   type FrozenMemoryFilter,
   type FrozenStart,
 } from "./start-input.js";
 export {
   createAgentControl,
+  createRunControl,
   type AgentControl,
   type AgentControlState,
   type SteerInput,
@@ -93,3 +96,7 @@ export * from "./system-tools-surface.js";
 export * from "./system-tools-skill.js";
 export * from "./skill-tools.js";
 export * from "./subagent-workspaces.js";
+export { switchedTarget } from "./loop-boundary.js";
+
+export { bindRunObjective, freezeObjectiveVerifiers, type ObjectiveVerifier, type ObjectiveVerifierInput } from "./run-objective.js";
+export { childEnvelope, childMemory, childStartInput, inheritedGrants, childMessagesForSubagent, childContextForSubagent, narrowAgent } from "./subagent-policy.js";

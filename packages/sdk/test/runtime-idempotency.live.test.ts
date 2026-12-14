@@ -1,8 +1,9 @@
+import { hostRows, openForInspection } from "./support/storage-inspection.js";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createPrologueError, createRuntime, outcomeUnknown, type PrologueHost, type Runtime } from "../src/index.js";
+import { createPrologueError, outcomeUnknown, type PrologueHost, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 
 const APP = { appId: "prologue.idempotency.live", appVersion: "0.1.0" };
@@ -19,7 +20,7 @@ function home() {
   return dir;
 }
 async function ready(dir: string, host: PrologueHost = createNodeHost({ storageRoot: join(dir, "store") })) {
-  const runtime = await createRuntime({ app: APP, host });
+  const runtime = await openForInspection({ app: APP, host });
   runtimes.push(runtime);
   return runtime;
 }
@@ -197,8 +198,8 @@ describe("执行前占用幂等键：真实磁盘", () => {
     const dir = home();
     const runtime = await ready(dir);
     await runtime.idempotent(args, async () => "first");
-    const [record] = (await runtime.store.list({ kind: "idempotency" })).records;
-    await runtime.store.commit({ kind: "idempotency", id: record!.id, expectedVersion: record!.version, metadata: { junk: true } });
+    const [record] = (await hostRows(runtime).list({ kind: "idempotency" })).records;
+    await hostRows(runtime).commit({ kind: "idempotency", id: record!.id, expectedVersion: record!.version, metadata: { junk: true } });
     await expect(runtime.idempotent(args, async () => "second")).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
     await runtime.releaseIdempotent(args);
     expect(await runtime.idempotent(args, async () => "second")).toEqual({ value: "second", replayed: false });
@@ -220,4 +221,70 @@ describe("执行前占用幂等键：真实磁盘", () => {
     await runtime.idempotent(args, async () => undefined);
     expect(await runtime.idempotent(args, async () => "new")).toEqual({ value: undefined, replayed: true });
   });
+});
+
+it("同一输入对象复用后，完成值仍对应占位时的指纹", async () => {
+  const dir = home(), runtime = await ready(dir);
+  const mutable = { ...args };
+  const running = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const done = runtime.idempotent(mutable, async () => {
+    running.resolve();
+    await release.promise;
+    return "first";
+  });
+  await running.promise;
+  mutable.fingerprint = "changed";
+  release.resolve();
+  expect((await done).value).toBe("first");
+  await runtime.shutdown();
+  const again = await ready(dir);
+  await expect(again.idempotent(mutable, async () => "wrong")).rejects.toMatchObject({ code: "RUNTIME_IDEMPOTENCY_CONFLICT" });
+  expect(await again.idempotent(args, async () => "wrong")).toEqual({ value: "first", replayed: true });
+});
+
+it("放开操作读取期间开始的同键执行仍受保护", async () => {
+  const dir = home(), node = createNodeHost({ storageRoot: join(dir, "store") });
+  const reading = Promise.withResolvers<void>(), proceed = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  const get = node.storage.get.bind(node.storage);
+  let once = true;
+  node.storage.get = async input => {
+    if (once && input.kind.endsWith("~idempotency")) {
+      once = false;
+      reading.resolve();
+      await proceed.promise;
+    }
+    return get(input);
+  };
+  const runtime = await ready(dir, node);
+  const releasing = runtime.releaseIdempotent(args);
+  await reading.promise;
+  let calls = 0;
+  const work = runtime.idempotent(args, async () => {
+    calls++;
+    entered.resolve();
+    await resume.promise;
+    return "done";
+  });
+  await entered.promise;
+  proceed.resolve();
+  try {
+    await expect(releasing).rejects.toMatchObject({ code: "RUNTIME_IDEMPOTENCY_CONFLICT" });
+    await expect(runtime.idempotent(args, async () => ++calls)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+  } finally {
+    resume.resolve();
+    await work;
+  }
+  expect(calls).toBe(1);
+});
+
+it("应用幂等键可跨重启使用业务原文，查验与释放地址一致", async () => {
+  const dir = home(), input = { ...args, key: "order~" + "发票".repeat(500) };
+  const runtime = await ready(dir);
+  expect((await runtime.idempotent(input, async () => "yes")).replayed).toBe(false);
+  await runtime.shutdown();
+  const next = await ready(dir);
+  expect(await next.inspectIdempotent(input)).toEqual({ state: "completed", value: "yes" });
+  await next.releaseIdempotent(input);
+  expect(await next.inspectIdempotent(input)).toEqual({ state: "absent" });
 });

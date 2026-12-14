@@ -1,7 +1,7 @@
 import { DEFAULT_MEMORY_FORMATION_LIMITS, type MemoryFormationLimits } from "./formation.js";
-import { DEFAULT_MEMORY_CONTENT_LIMITS, memoryDataFields, snapshotMemoryContent, type MemoryContentLimits } from "./content.js";
+import { DEFAULT_MEMORY_CONTENT_LIMITS, readControlEnvelope, readMemoryInput, type MemoryContentLimits } from "./content.js";
 import { createPrologueError, isPrologueError, stableStringify, type ExactRef } from "../../kernel/core/index.js";
-import { MEMORY_META_LIMITS, freezeMemoryValue, type MemoryApproval, type MemoryBusinessKey, type MemoryMeta, type MemoryObjectRef, type MemoryScope, type MemoryStatus } from "./memory-record.js";
+import { validMemoryTags, freezeMemoryValue, type MemoryApproval, type MemoryBusinessKey, type MemoryMeta, type MemoryScope, type MemoryStatus } from "./memory-record.js";
 import type { CompiledMemoryPolicy, MemoryClassification, MemoryOperation, MemoryPolicyAction, MemoryReadMode, MemoryReadPlan, ResolvedMemoryPolicy, ResolvedMemoryReadPolicy } from "./policy.js";
 import { DEFAULT_MEMORY_POLICY_LIMITS, policyActionOf } from "./policy.js";
 import type { MemoryRecallFilter } from "./memory-recall.js";
@@ -15,50 +15,34 @@ export interface MemoryCallerContext {
   readonly purpose: "management" | "task";
   readonly sessionRef?: ExactRef<"session">;
   /** App-owned applicability facts; a recall query cannot set or replace them. */
-  readonly facts?: Readonly<{ plugins?: readonly string[]; objectKinds?: readonly string[]; objects?: readonly MemoryObjectRef[]; goals?: readonly string[] }>;
+  readonly facts?: Readonly<{ tags?: Readonly<Record<string, readonly string[]>> }>;
 }
 
-/** One bounded, plain-data applicability contract shared by bound views and Agent starts. */
-export function freezeMemoryFacts(value: MemoryCallerContext["facts"]): MemoryCallerContext["facts"] {
+/** Detach caller facts only at the App boundary. */
+export function freezeMemoryFacts(value: MemoryCallerContext["facts"], limits: Partial<MemoryContentLimits> | null = {}): MemoryCallerContext["facts"] {
   if (value === undefined) return undefined;
-  const fields = memoryDataFields(value, 4);
-  const keys = ["plugins", "objectKinds", "objects", "goals"] as const;
-  for (const key of Object.keys(fields)) {
-    if (!(keys as readonly string[]).includes(key)) throw createPrologueError("MEMORY_NOT_ACCEPTED", "Unknown memory applicability fact.");
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).some(key => key !== "tags")) {
+    throw createPrologueError("MEMORY_NOT_ACCEPTED", "Unknown memory applicability fact.");
   }
-  const fixed = snapshotMemoryContent(fields,
-    { ...DEFAULT_MEMORY_CONTENT_LIMITS, maxContentChars: MEMORY_META_LIMITS.maxJsonChars }, { scanSecrets: false });
-  for (const key of ["plugins", "objectKinds", "goals"] as const) {
-    const values = fixed[key];
-    if (values === undefined) continue;
-    if (!Array.isArray(values) || values.length > MEMORY_META_LIMITS.maxListItems
-      || values.some((item) => typeof item !== "string" || !item.trim() || item.length > MEMORY_META_LIMITS.maxShortText)) {
-      throw createPrologueError("MEMORY_NOT_ACCEPTED", "Memory applicability facts must be bounded lists of nonempty identifiers.");
-    }
-    Object.freeze(values);
-  }
-  if (fixed.objects !== undefined) {
-    if (!Array.isArray(fixed.objects) || fixed.objects.length > MEMORY_META_LIMITS.maxListItems) {
-      throw createPrologueError("MEMORY_NOT_ACCEPTED", "Memory applicability facts must be bounded lists of nonempty identifiers.");
-    }
-    for (const item of fixed.objects) {
-      const obj = memoryDataFields(item, 3);
-      if (Object.keys(obj).some((key) => !["plugin", "kind", "id"].includes(key))
-        || [obj.plugin, obj.kind, obj.id].some((part) => typeof part !== "string" || !part.trim() || part.length > MEMORY_META_LIMITS.maxShortText)) {
-        throw createPrologueError("MEMORY_NOT_ACCEPTED", "Memory applicability objects must carry nonempty plugin, kind, and id.");
-      }
-      Object.freeze(item);
-    }
-    Object.freeze(fixed.objects);
+  // The submitted recipe is detached before the Session pack is available. Enforce
+  // that pack's effective size at admission, keeping the depth fence during capture.
+  const fixed = readMemoryInput(value, limits === null ? {
+    maxContentDepth: DEFAULT_MEMORY_CONTENT_LIMITS.maxContentDepth, maxContentNodes: Number.MAX_SAFE_INTEGER, maxContentChars: Number.MAX_SAFE_INTEGER,
+  } : { ...DEFAULT_MEMORY_CONTENT_LIMITS, ...limits }, { scanSecrets: false });
+  if (fixed.tags !== undefined) {
+    if (!validMemoryTags(fixed.tags)) throw createPrologueError("MEMORY_NOT_ACCEPTED", "Invalid applicability tags.");
+    for (const values of Object.values(fixed.tags)) Object.freeze(values);
+    Object.freeze(fixed.tags);
   }
   return Object.freeze(fixed);
 }
 
 /** Snapshot the public binding without invoking getters or serialization controls. */
-function freezeCallerContext(value: MemoryCallerContext | undefined): MemoryCallerContext | undefined {
+function freezeCallerContext(value: MemoryCallerContext | undefined, limits: MemoryContentLimits): MemoryCallerContext | undefined {
   if (value === undefined) return undefined;
-  const { facts: inputFacts, ...fields } = memoryDataFields(value, 5), facts = freezeMemoryFacts(inputFacts);
-  const fixed = snapshotMemoryContent(fields, DEFAULT_MEMORY_CONTENT_LIMITS, { scanSecrets: false });
+  const { facts: supplied, ...fields } = readControlEnvelope(value, DEFAULT_MEMORY_CONTENT_LIMITS.maxContentNodes);
+  const facts = freezeMemoryFacts(supplied, limits);
+  const fixed = readMemoryInput(fields, DEFAULT_MEMORY_CONTENT_LIMITS, { scanSecrets: false });
   return Object.freeze({ ...fixed,
     ...(facts === undefined ? {} : { facts }),
     ...(fixed.sessionRef === undefined ? {} : { sessionRef: Object.freeze(fixed.sessionRef) }),
@@ -233,7 +217,7 @@ export interface MemoryAccess {
    */
   checkRetainedReads(requests: readonly MemoryAccessRequest[]): Promise<ReadonlySet<number>>;
   /** Per-entry SDK rules under one grant, no App call: `undefined` where they refuse that entry alone. */
-  checkEach(requests: readonly MemoryAccessRequest[], grant: MemoryGrant): Promise<readonly ({ readonly policy: MemoryAccessPolicy | undefined } | undefined)[]>;
+  checkEach(requests: readonly MemoryAccessRequest[], grant: MemoryGrant, retain?: (check: () => void) => void): Promise<readonly ({ readonly policy: MemoryAccessPolicy | undefined } | undefined)[]>;
 }
 
 const denied = (): never => { throw createPrologueError("MEMORY_SCOPE_DENIED", "That memory operation is not authorized in this context."); };
@@ -323,12 +307,11 @@ function checkLifecycleAt(
   if (request.action === "read" && target.appliesWhen !== undefined) {
     const when = target.appliesWhen;
     if ((when.fromMs !== undefined && now < when.fromMs) || (when.untilMs !== undefined && now >= when.untilMs)) denied();
-    for (const key of ["plugins", "objectKinds", "goals"] as const) {
-      if (when[key] !== undefined && !when[key]!.some((value) => context.facts?.[key]?.includes(value))) denied();
-    }
-    if (when.objects !== undefined && !when.objects.some((wanted) =>
-      context.facts?.objects?.some((fact) => fact.plugin === wanted.plugin && fact.kind === wanted.kind && fact.id === wanted.id) === true)) {
-      denied();
+    if (when.tags) {
+      const actual = context.facts?.tags;
+      for (const [name, choices] of Object.entries(when.tags)) {
+        if (!actual || !Object.hasOwn(actual, name) || !choices.some(value => actual[name]!.includes(value))) denied();
+      }
     }
   }
   if (retention?.mode === "expiry" && target.expiresAtMs === undefined) denied();
@@ -441,7 +424,7 @@ export function createMemoryAccess(input: {
     maxRevisionsPerEntry: input.maxRevisionsPerEntry ?? baseLimits.maxRevisionsPerEntry,
     maxKeywords: baseLimits.maxKeywords,
   });
-  const context = freezeCallerContext(input.context);
+  const context = freezeCallerContext(input.context, input.policy?.contentLimits ?? DEFAULT_MEMORY_CONTENT_LIMITS);
   const authority = input.authority;
   const assertAvailable = (): void => {
     if (authority === undefined || context === undefined) unavailable();
@@ -531,8 +514,7 @@ export function createMemoryAccess(input: {
     formationLimits: input.policy?.formationLimits ?? DEFAULT_MEMORY_FORMATION_LIMITS,
     ...(input.policy?.maxEvidenceText === undefined ? {} : { maxEvidenceText: input.policy.maxEvidenceText }),
     readAction: context?.purpose === "management" ? "manage-read" : "read",
-    management: Object.freeze({ binding: stableStringify({ appId: input.appId, context,
-      policyVersion: input.policy?.version, taxonomyVersion: input.policy?.taxonomy.version }),
+    management: Object.freeze({ binding: stableStringify({ appId: input.appId, context }),
       limits: managementLimits }),
     assertAvailable,
     assertManagement,
@@ -578,7 +560,7 @@ export function createMemoryAccess(input: {
     checkCommitted: async (request: MemoryAccessRequest, grant?: MemoryGrant) => (await checkMany([request], { committed: true, ...(grant === undefined ? {} : { grant }) })).policies[0],
     checkMany: async (requests: readonly MemoryAccessRequest[], grant?: MemoryGrant) => (await checkMany(requests, grant === undefined ? {} : { grant })).policies,
     checkRetainedReads: async (requests: readonly MemoryAccessRequest[]) => (await checkMany(requests, { retiring: true })).restricted,
-    async checkEach(requests: readonly MemoryAccessRequest[], grant: MemoryGrant) {
+    async checkEach(requests: readonly MemoryAccessRequest[], grant: MemoryGrant, retain?: (check: () => void) => void) {
       assertAvailable();
       const readPolicies = new Map<string, ResolvedMemoryPolicy>(), proofs: (() => void)[] = [];
       const result: ({ readonly policy: MemoryAccessPolicy | undefined } | undefined)[] = [];
@@ -601,7 +583,9 @@ export function createMemoryAccess(input: {
         } catch (error) { if (!scopeDenied(error)) throw error; result.push(undefined); }
       }
       grant.assertCurrent();
-      for (const proof of proofs) proof();
+      const check = () => { for (const proof of proofs) proof(); };
+      check();
+      retain?.(check);
       return Object.freeze(result);
     },
   });
@@ -637,8 +621,7 @@ export function memoryAccessTarget(entry: MemoryTargetEntry,
     namespace: meta.namespace, kind: meta.kind, classification: meta.classification, sessionRef: meta.sessionRef,
     source: meta.source, basis: meta.basis, approvedBy: meta.approvedBy, createdAtMs: entry.createdAtMs,
     expiresAtMs: meta.expiresAtMs,
-    appliesWhen: when === undefined ? undefined : defined({ plugins: when.plugins, objectKinds: when.objectKinds,
-      objects: when.objects, goals: when.goals, fromMs: when.fromMs, untilMs: when.untilMs }),
+    appliesWhen: when === undefined ? undefined : defined({ tags: when.tags, fromMs: when.fromMs, untilMs: when.untilMs }),
     status: entry.status, tombstoned: entry.tombstoned ?? false,
     identityKnown: !entry.tombstoned || deletedIdentity !== undefined } as MemoryAccessTarget);
 }

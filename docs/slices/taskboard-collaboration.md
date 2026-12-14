@@ -312,7 +312,7 @@ interface CollaborationHost {
 | 待答问题 | `{ id, revision }`；Effect-policy 拥有 | 只在等待条件里（`kind: "pending"`） | 题目、回答、过期、重开——由 Pending 主人结算；`pending.about?: InputRef` 归输入回执第四刀 |
 | App 对象（操作卡、成果、作业） | App 自己的键；App 拥有 | 不进图；结果可以作为 `results` 里的 `{ kind: "app" }` 引用（经 App 的引用解析器认过） | 卡的状态、执行、撤销、失效 |
 
-- **输入引用的上限。** `origins` 与一次报告的 `inputs` 各最多 `config.orchestration.board.maxInputRefs` 条（默认 `MAX_BOARD_INPUT_REFS` = 8；同一节点累计的 `origins` 同一上限，113-7 `OM-O05` 进配置）；超出时整次拒绝（`TASKBOARD_PROPOSAL_INVALID`），图零变化，不截断、不挑前几条。
+- 输入引用和任务板额度按 [Orchestration 合同](../../packages/sdk/src/orchestration/README.md)。默认保留完整来源、进展与尝试，应用给出输入条数后超出时整次拒绝。下方历史记录的默认数值已退役。
 - **推出来的关系：** 任何带 Run 的东西（问题的 `origin.run`、App 记下的操作卡所属 Run、动作调用编号）都能经「这个 Run 是哪个节点的哪次尝试」挂回节点。Runtime 给 `boards.attemptOf(run)` → `{ board, node, attempt, generation } | undefined`，读的是编排维护的 Run → 尝试索引（不随尝试列表裁剪丢失，跟节点同生命周期）。App 用它投影，不在图上另存一份。
 - 操作卡不是等待条件：一个节点需要人做决定，用 `ask-user`（待答问题），不用卡来阻塞；卡执行不给任何节点或 Run 加权限。
 - 本刀冻结 `InputRef` 的形状和 `origins` / `report.inputs` 两个字段；谁把它们写进去（`board-plan` / `board-revise` / `addNode` 的 `forInputs`、`board-report` 的 `inputs`、`acknowledge-inputs` 的 `board-node` / `todo` / `pending` 目标、`pending.about`）是 [输入回执](input-handling.md) 第四刀，沿这里的形状实现。
@@ -492,13 +492,13 @@ interface CollaborationHost {
 
 - **P2j（2026-10-14，分支 `feature/p2j-checkers`，叠在 P2i 上）：外部条件——App 的只读检查器、Runtime 自己的队列道、零模型。**
   - **条件与登记**：`WaitCondition` 加 `{ kind: "external", check: ExternalCheck }`（`checker: { id, version }`、`params`、可选 `source`、可选 `schedule`）。`createRuntime({ conditionCheckers })` 注入 App 的检查器：`describe(id, version)` 回 `{ readOnly, checkParams(params) }`，`check(request, signal)` 回 `CheckerResult`。登记时：没注入检查器、不是只读、参数被检查器拒绝或超过 `maxParamsChars` → `WAIT_CONDITION_INVALID`；没登记、版本不对 → 新码 `WAIT_CHECKER_UNKNOWN`。都是零等待、板上不留一步。
-  - **节奏**：首查在 `firstMs` 之后，每查一次间隔加倍，到 `maxIntervalMs` 为止；每次查有 `timeoutMs`；所有数都被 App 的上限（`config.waits.external`：`minFirstMs`、`maxIntervalMs`、`maxTimeoutMs`、`maxErrors`、`maxParamsChars`）夹住，没给的取上限。下一次总是排在「现在」与这一回到期时刻中较晚的那个之后，所以钟停着（测试替身）也不会原地打转。
+  - **节奏**：首查在 `firstMs` 之后，每查一次间隔加倍，到 `maxIntervalMs` 为止；每次查有 `timeoutMs`；所有数都被 App 的上限（`config.waits.external`：`minFirstMs`、`maxIntervalMs`、`maxTimeoutMs`、`maxErrors`）夹住，没给的取上限。下一次总是排在「现在」与这一回到期时刻中较晚的那个之后，所以钟停着（测试替身）也不会原地打转。
   - **四态与停查**：检查器回 `satisfied` / `failed` / `pending` 照记，带回的 `factAtMs`、`source`、`note`（有界）一起记；抛错、超时、答非所问、明说 `unknown` 都记 `unknown` 并带 `checkerError`（`CHECKER_FAILED` / `CHECKER_TIMEOUT` / `CHECKER_INVALID` / `CHECKER_UNKNOWN`）。App 复核不通过（`refused`）：`unknown` + 它给的码，停查，等待立刻 `needs-reconciliation`；连着 `maxErrors` 次 `unknown` 同样停查（`CHECKER_TOO_MANY_UNKNOWNS`）。
   - **作废与中止**：每个等待同时最多一回在途。回来先核：等待还在 `waiting`、检查代次对得上、步骤还持有这个等待（换手即不持有）、没过截止；任何一项不对，这一回作废、观察不动。等待结束（满足、取消、提前继续、对账）时在途那一回的 `signal` 被中止。
   - **队列道**：检查走本机持久队列的另一道（存储种类 `wait-checks`，作业种类 `prologue:wait-check`），不经 App 的 `onQueuedWork`，也不和 App 的排队工作串在一起；条目只存等待、检查代次与到期时刻。App 的队列拒收 `prologue:` 开头的种类（新码 `QUEUE_KIND_RESERVED`）。关机时这一道的定时器也拆掉。
   - **重开**：先读回队列道，再读回等待；还在等的、带外部条件的等待检查代次 +1（上一笔在途的作废），当下排一回，不追赶错过的；停查了的不再排。
   - **模型**：`board-wait` 的条件多一种 `external`：模型只给 `checker`（`id@version`，只能是 App 登记过的）与 `params`，节奏由 App 定。检查从不经过模型；等的时候不起跑、不发事件给模型。
-  - **与合同的出入**：参数校验由检查器自己声明的 `checkParams` 做，SDK 只管大小上限（2026-10-16 起检查器还可以给参数 schema，见 [`found-tools-declared.md`](./found-tools-declared.md)：`board-wait` 照它写类型，登记时先按它核）；配置在 `config.waits.external`（等待的配置从 P2h 起就在顶层 `waits`）；`schedule` 在登记输入里可省、存下的是夹过的；所有等待的检查共用一道，依次跑、每回受 `timeoutMs` 约束。
+  - **与合同的出入**：参数校验由检查器自己声明的 `checkParams` 做，SDK 只按 App 指定的 `maxParamsChars` 控制参数大小，`maxNoteChars` 只管说明展示，不截来源与拒绝码（2026-10-16 起检查器还可以给参数 schema，见 [`found-tools-declared.md`](./found-tools-declared.md)：`board-wait` 照它写类型，登记时先按它核）；配置在 `config.waits.external`（等待的配置从 P2h 起就在顶层 `waits`）；`schedule` 在登记输入里可省、存下的是夹过的；所有等待的检查共用一道，依次跑、每回受 `timeoutMs` 约束。
   - 证据：
     - `test/taskboard-external-checks.test.ts`（新，9 条）：登记被拒的六种；节奏（首查下限、加倍、上限，请求带位置、等待、代次、第几次）；一回在途时不另起；四态、抛错 / 超时 / 答非所问、连续 `unknown` 停查、`refused` 停查；作废（另一代、取消时中止、步骤不再持有、过了截止）；重开代次 +1 只补一回；Runtime 里模型用 `board-wait` 等外部条件，检查器几回 `pending` 期间模型请求增量为 0、满足后恰好一轮接续，钟停着时检查仍按节奏，App 的队列拒收 `prologue:` 种类。
     - `test/taskboard-node.live.test.ts`（新，真实 Node Host）：App 的文件检查器（只读、限在一个目录、读 4 KB 以内）；重启前几回 `pending`，写入文件后重开，代次 2、只补一回，满足，接续 `eligible`。

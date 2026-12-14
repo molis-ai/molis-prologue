@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  CODING_EXECUTORS,
+  CODING_TOOLS,
   createRuntime,
   OFFICIAL_CODING_PACK,
   type ModelEvent,
@@ -72,10 +72,9 @@ function codingHost(script: MemoryHostScript) {
 function oneToolPack(input: {
   readonly id: string;
   readonly tool: string;
-  readonly executor: string;
   readonly effectKind?: ToolRegistration["effectKind"];
-}): ScenarioPack {
-  return {
+}) {
+  const pack: ScenarioPack = {
     id: input.id,
     permissions: { tools: [input.tool], network: [], paths: [] },
     memory: { scope: "session", write: "deny" },
@@ -83,23 +82,19 @@ function oneToolPack(input: {
     roster: [{ role: "planner", skills: [], writes: false }],
     planning: { plannedBy: "planner", planFirst: true },
     config: {},
-    tools: [
-      {
-        registration: {
+  };
+  const registration: ToolRegistration = {
           name: input.tool,
           description: "session-owned executor probe",
           parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
           effectKind: input.effectKind ?? "read",
           timeoutMs: 1_000,
           idempotent: true,
-        },
-        executor: input.executor,
-      },
-    ],
-  };
+        };
+  return { pack, registration };
 }
 
-function codingExecutors(
+function codingTools(
   label: string,
   ran: string[],
   git?: { readonly wait?: Promise<void>; readonly onStart?: () => void },
@@ -108,7 +103,7 @@ function codingExecutors(
     (executor: string) =>
     async (input: { readonly registration: ToolRegistration }): Promise<string> => {
       ran.push(`${label}:${input.registration.name}`);
-      if (executor === CODING_EXECUTORS.git) {
+      if (executor === "git") {
         git?.onStart?.();
         if (git?.wait !== undefined) {
           await git.wait;
@@ -116,13 +111,7 @@ function codingExecutors(
       }
       return `${label} ran ${input.registration.name}`;
     };
-  return {
-    [CODING_EXECUTORS.git]: note(CODING_EXECUTORS.git),
-    [CODING_EXECUTORS.symbols]: note(CODING_EXECUTORS.symbols),
-    [CODING_EXECUTORS.notebook]: note(CODING_EXECUTORS.notebook),
-    [CODING_EXECUTORS.formatter]: note(CODING_EXECUTORS.formatter),
-    [CODING_EXECUTORS.diagnostics]: note(CODING_EXECUTORS.diagnostics),
-  };
+  return Object.entries(CODING_TOOLS).map(([label, registration]) => ({ registration, run: note(label) }));
 }
 
 async function waitTerminal(
@@ -269,13 +258,13 @@ describe("相同 pack：两条 Session 各自的执行器，交错也不串", ()
     try {
       const sessionA = await runtime.sessions.create({
         pack: OFFICIAL_CODING_PACK,
-        executors: codingExecutors("A", ran),
+        tools: codingTools("A", ran),
       });
       const sessionB = await runtime.sessions.create({
         pack: OFFICIAL_CODING_PACK,
-        executors: codingExecutors("B", ran),
+        tools: codingTools("B", ran),
       });
-      expect(runtime.tools.listWithState()).toHaveLength(5);
+      expect(runtime.tools.listWithState()).toEqual([]);
       await runOnce(runtime, sessionA, "status-a");
       await runOnce(runtime, sessionB, "status-b");
       expect(ran).toEqual(["A:coding.git-status", "B:coding.git-status"]);
@@ -305,7 +294,7 @@ describe("相同 pack：两条 Session 各自的执行器，交错也不串", ()
     try {
       const sessionA = await runtime.sessions.create({
         pack: OFFICIAL_CODING_PACK,
-        executors: codingExecutors("A", ran, {
+        tools: codingTools("A", ran, {
           wait: firstHold,
           onStart: () => {
             firstStarted = true;
@@ -332,7 +321,7 @@ describe("相同 pack：两条 Session 各自的执行器，交错也不串", ()
       await waitFor(() => firstStarted, "A's first tool call");
       const sessionB = await runtime.sessions.create({
         pack: OFFICIAL_CODING_PACK,
-        executors: codingExecutors("B", ran),
+        tools: codingTools("B", ran),
       });
       releaseFirst();
       await waitTerminal(started.run);
@@ -352,8 +341,8 @@ describe("相同 pack：两条 Session 各自的执行器，交错也不串", ()
 describe("不同 pack 共用执行器名也不串", () => {
   it("**两个包同一个 executor 名字，各跑各的回调**", async () => {
     const ran: string[] = [];
-    const alpha = oneToolPack({ id: "acme.alpha", tool: "acme.alpha-tool", executor: "shared.work" });
-    const beta = oneToolPack({ id: "acme.beta", tool: "acme.beta-tool", executor: "shared.work" });
+    const alpha = oneToolPack({ id: "acme.alpha", tool: "acme.alpha-tool" });
+    const beta = oneToolPack({ id: "acme.beta", tool: "acme.beta-tool" });
     const runtime = await agentRuntime({
       host: createMemoryHost({
         script: {
@@ -363,18 +352,18 @@ describe("不同 pack 共用执行器名也不串", () => {
     });
     try {
       const sessionA = await runtime.sessions.create({
-        pack: alpha,
-        executors: { "shared.work": async () => {
+        pack: alpha.pack,
+        tools: [{ registration: alpha.registration, run: async () => {
           ran.push("alpha");
           return "alpha-ok";
-        } },
+        } }],
       });
       const sessionB = await runtime.sessions.create({
-        pack: beta,
-        executors: { "shared.work": async () => {
+        pack: beta.pack,
+        tools: [{ registration: beta.registration, run: async () => {
           ran.push("beta");
           return "beta-ok";
-        } },
+        } }],
       });
       const seenA = await runOnce(runtime, sessionA, "a");
       const seenB = await runOnce(runtime, sessionB, "b");
@@ -395,7 +384,7 @@ describe("显式重新绑定只影响下一次 Run", () => {
       releaseFirst = resolve;
     });
     let firstStarted = false;
-    const pack = oneToolPack({ id: "acme.rebind", tool: "acme.rebind-tool", executor: "acme.worker" });
+    const { pack, registration } = oneToolPack({ id: "acme.rebind", tool: "acme.rebind-tool" });
     const runtime = await agentRuntime({
       host: createMemoryHost({
         script: {
@@ -410,17 +399,15 @@ describe("显式重新绑定只影响下一次 Run", () => {
       }),
     });
     try {
-      const executorsFirst = {
-        "acme.worker": async () => {
+    const first = async () => {
           ran.push("first");
           if (!firstStarted) {
             firstStarted = true;
             await firstHold;
           }
           return "first-ok";
-        },
-      };
-      const session = await runtime.sessions.create({ pack, executors: executorsFirst });
+    };
+    const session = await runtime.sessions.create({ pack, tools: [{ registration, run: first }] });
       const id = session.ref.id;
       const cred = await runtime.credentials.write({
         label: "k",
@@ -442,12 +429,10 @@ describe("显式重新绑定只影响下一次 Run", () => {
       await waitFor(() => firstStarted, "first tool of original run");
       const reopened = await runtime.sessions.open(session.ref, {
         pack,
-        executors: {
-          "acme.worker": async () => {
+        tools: [{ registration, run: async () => {
             ran.push("next");
             return "next-ok";
-          },
-        },
+          } }],
       });
       expect(reopened?.ref.id).toBe(id);
       releaseFirst();
@@ -473,19 +458,17 @@ describe("显式重新绑定只影响下一次 Run", () => {
     }
   });
 
-  it("**调用方改原来的 executors 对象，已经绑上的那份不动**", async () => {
-    const pack = oneToolPack({ id: "acme.mutate", tool: "acme.mutate-tool", executor: "acme.worker" });
-    const executors: Record<string, (input: { readonly registration: ToolRegistration }) => Promise<string>> = {
-      "acme.worker": async () => "original",
-    };
+  it("**调用方改原来的 tools 对象，已经绑上的那份不动**", async () => {
+    const { pack, registration } = oneToolPack({ id: "acme.mutate", tool: "acme.mutate-tool" });
+    const tools = [{ registration, run: async () => "original" }];
     const runtime = await agentRuntime({
       host: createMemoryHost({
         script: { turns: [openaiTool("c1", WIRE["acme.mutate-tool"]), say("ok")] },
       }),
     });
     try {
-      const session = await runtime.sessions.create({ pack, executors });
-      executors["acme.worker"] = async () => "mutated";
+      const session = await runtime.sessions.create({ pack, tools });
+      tools[0]!.run = async () => "mutated";
       const seen = await runOnce(runtime, session, "go");
       expect(seen.some((one) => one.type === "tool-result" && one.text.includes("original"))).toBe(true);
       expect(seen.some((one) => one.type === "tool-result" && one.text.includes("mutated"))).toBe(false);
@@ -496,7 +479,7 @@ describe("显式重新绑定只影响下一次 Run", () => {
 
   it("**没给 pack 的 open 保持当前进程已装的绑定**", async () => {
     const ran: string[] = [];
-    const pack = oneToolPack({ id: "acme.keep", tool: "acme.keep-tool", executor: "acme.worker" });
+    const { pack, registration } = oneToolPack({ id: "acme.keep", tool: "acme.keep-tool" });
     const runtime = await agentRuntime({
       host: createMemoryHost({
         script: { turns: [openaiTool("c1", WIRE["acme.keep-tool"]), say("ok")] },
@@ -505,12 +488,10 @@ describe("显式重新绑定只影响下一次 Run", () => {
     try {
       const session = await runtime.sessions.create({
         pack,
-        executors: {
-          "acme.worker": async () => {
+        tools: [{ registration, run: async () => {
             ran.push("kept");
             return "kept";
-          },
-        },
+          } }],
       });
       const opened = await runtime.sessions.open(session.ref);
       expect(opened?.ref.id).toBe(session.ref.id);
@@ -525,8 +506,8 @@ describe("显式重新绑定只影响下一次 Run", () => {
 describe("热重载时登记和执行器出自同一份声明", () => {
   it("**别的会话把同一包热重载成会往外写的那一版：这条会话下一跑仍用绑包那一刻的登记配自己的执行器**", async () => {
     const ran: string[] = [];
-    const v1 = oneToolPack({ id: "acme.paired", tool: "acme.alpha-tool", executor: "acme.worker" });
-    const v2 = oneToolPack({ id: "acme.paired", tool: "acme.alpha-tool", executor: "acme.worker2", effectKind: "external_send" });
+    const v1 = oneToolPack({ id: "acme.paired", tool: "acme.alpha-tool" });
+    const v2 = oneToolPack({ id: "acme.paired", tool: "acme.alpha-tool", effectKind: "external_send" });
     const runtime = await agentRuntime({
       host: createMemoryHost({ script: { turns: [openaiTool("c1", WIRE["acme.alpha-tool"]), say("ok")] } }),
       rules: [
@@ -536,12 +517,12 @@ describe("热重载时登记和执行器出自同一份声明", () => {
     });
     try {
       const sessionA = await runtime.sessions.create({
-        pack: v1,
-        executors: { "acme.worker": async () => { ran.push("A"); return "A"; } },
+        pack: v1.pack,
+        tools: [{ registration: v1.registration, run: async () => { ran.push("A"); return "A"; } }],
       });
-      await runtime.sessions.create({ pack: v2, executors: { "acme.worker2": async () => { ran.push("B"); return "B"; } } });
+      await runtime.sessions.create({ pack: v2.pack, tools: [{ registration: v2.registration, run: async () => { ran.push("B"); return "B"; } }] });
       // 目录里已经是新那一版（会往外写）。
-      expect(runtime.tools.get("acme.alpha-tool")?.effectKind).toBe("external_send");
+      expect(runtime.tools.get("acme.alpha-tool")).toBeUndefined();
       const seen = await runOnce(runtime, sessionA, "go");
       // 这条会话仍是只读的那一版配它自己的执行器：没被「往外写」那条规则拦下。
       expect(seen.some((one) => one.type === "tool-result" && one.text.includes("A"))).toBe(true);
@@ -555,9 +536,9 @@ describe("热重载时登记和执行器出自同一份声明", () => {
 describe("重启还原：只认记着的那一包，失败留诊断", () => {
   it("**解析器交回别的包 → 不绑；解析器炸了 → 不绑；两样都记一笔 `pack-restore-failed`**", async () => {
     const host = createMemoryHost();
-    const pack = oneToolPack({ id: "acme.remembered", tool: "acme.bare-tool", executor: "acme.worker" });
+    const { pack, registration } = oneToolPack({ id: "acme.remembered", tool: "acme.bare-tool" });
     const first = await agentRuntime({ host });
-    const session = await first.sessions.create({ pack, executors: { "acme.worker": async () => "x" } });
+    const session = await first.sessions.create({ pack, tools: [{ registration, run: async () => "x" }] });
     await first.shutdown();
 
     const recorded: { kind: string; detail?: string }[] = [];
@@ -580,14 +561,14 @@ describe("重启还原：只认记着的那一包，失败留诊断", () => {
     expect(failures).toHaveLength(2);
     expect(failures.every((one) => (one.detail ?? "").includes("acme.remembered"))).toBe(true);
     // 交回的就是那一包：照常还原。
-    expect(await reopen(() => ({ pack, executors: { "acme.worker": async () => "x" } }))).toBeDefined();
+    expect(await reopen(() => ({ pack, tools: [{ registration, run: async () => "x" }] }))).toBeDefined();
   });
 });
 
 describe("失败不破坏已装绑定，也不泄漏会话", () => {
   it("**缺执行器 → 照常建出会话，只是那一样在这一条上不可用；另一条的回调和目录还在**", async () => {
     const ran: string[] = [];
-    const pack = oneToolPack({ id: "acme.need", tool: "acme.need-tool", executor: "acme.worker" });
+    const { pack, registration } = oneToolPack({ id: "acme.need", tool: "acme.need-tool" });
     const runtime = await agentRuntime({
       host: createMemoryHost({
         script: { turns: [openaiTool("c1", WIRE["acme.need-tool"]), say("ok")] },
@@ -596,18 +577,16 @@ describe("失败不破坏已装绑定，也不泄漏会话", () => {
     try {
       const sessionA = await runtime.sessions.create({
         pack,
-        executors: {
-          "acme.worker": async () => {
+        tools: [{ registration, run: async () => {
             ran.push("A");
             return "A";
-          },
-        },
+          } }],
       });
       const listedBefore = (await runtime.sessions.list()).sessions.length;
       const sessionB = await runtime.sessions.create({ pack });
       expect(runtime.sessions.rosterOf(sessionB.ref)).toBeDefined();
       expect((await runtime.sessions.list()).sessions).toHaveLength(listedBefore + 1);
-      expect(runtime.tools.list().map((one) => one.name)).toContain("acme.need-tool");
+      expect(runtime.tools.get("acme.need-tool")).toBeUndefined();
       await runOnce(runtime, sessionA, "go");
       expect(ran).toEqual(["A"]);
     } finally {
@@ -623,17 +602,17 @@ describe("失败不破坏已装绑定，也不泄漏会话", () => {
     try {
       const sessionA = await runtime.sessions.create({
         pack: OFFICIAL_CODING_PACK,
-        executors: codingExecutors("A", ran),
+        tools: codingTools("A", ran),
       });
       await runtime.sessions.create({
         pack: {
           ...OFFICIAL_CODING_PACK,
           roster: [{ role: "planner", skills: ["other"], writes: false }],
         },
-        executors: codingExecutors("B", ran),
+        tools: codingTools("B", ran),
       });
       expect((await runtime.sessions.list()).sessions).toHaveLength(2);
-      expect(runtime.tools.list()).toHaveLength(5);
+      expect(runtime.tools.list()).toEqual([]);
       await runOnce(runtime, sessionA, "go");
       expect(ran).toEqual(["A:coding.git-status"]);
     } finally {
@@ -641,27 +620,23 @@ describe("失败不破坏已装绑定，也不泄漏会话", () => {
     }
   });
 
-  it("**另一个包占同一工具名 → 拒，原登记不撤**", async () => {
-    const packA = oneToolPack({ id: "acme.one", tool: "acme.shared-tool", executor: "acme.a" });
-    const packB = oneToolPack({ id: "acme.two", tool: "acme.shared-tool", executor: "acme.b" });
+  it("两个预设同名工具互不覆盖，运行各自提供的回调", async () => {
+    const packA = oneToolPack({ id: "acme.one", tool: "acme.shared-tool" });
+    const packB = oneToolPack({ id: "acme.two", tool: "acme.shared-tool" });
     const runtime = await agentRuntime({
       host: createMemoryHost({
-        script: { turns: [openaiTool("c1", WIRE["acme.shared-tool"]), say("ok")] },
+        script: { turns: [openaiTool("c1", WIRE["acme.shared-tool"]), say("ok"), openaiTool("c2", WIRE["acme.shared-tool"]), say("ok")] },
       }),
     });
     try {
       const sessionA = await runtime.sessions.create({
-        pack: packA,
-        executors: { "acme.a": async () => "from-a" },
+        pack: packA.pack,
+        tools: [{ registration: packA.registration, run: async () => "from-a" }],
       });
-      const error = await failureAsync(() =>
-        runtime.sessions.create({
-          pack: packB,
-          executors: { "acme.b": async () => "from-b" },
-        }),
-      );
-      expect(error.code).toBe("SCENARIO_PACK_INVALID");
-      expect((await runtime.sessions.list()).sessions).toHaveLength(1);
+      const sessionB = await runtime.sessions.create({ pack: packB.pack, tools: [{ registration: packB.registration, run: async () => "from-b" }] });
+      expect(runtime.tools.get("acme.shared-tool")).toBeUndefined();
+      const second = await runOnce(runtime, sessionB, "go");
+      expect(second.some(one => one.type === "tool-result" && one.text.includes("from-b"))).toBe(true);
       const seen = await runOnce(runtime, sessionA, "go");
       expect(seen.some((one) => one.type === "tool-result" && one.text.includes("from-a"))).toBe(true);
     } finally {
@@ -670,14 +645,14 @@ describe("失败不破坏已装绑定，也不泄漏会话", () => {
   });
 
   it("**没找到 Session 不登记包**", async () => {
-    const pack = oneToolPack({ id: "acme.ghost", tool: "acme.ghost-tool", executor: "acme.worker" });
+    const { pack, registration } = oneToolPack({ id: "acme.ghost", tool: "acme.ghost-tool" });
     const runtime = await agentRuntime({ host: createMemoryHost() });
     try {
       const found = await runtime.sessions.open(
         { kind: "session", id: "missing-session", revision: 0 },
         {
           pack,
-          executors: { "acme.worker": async () => "nope" },
+          tools: [{ registration, run: async () => "nope" }],
         },
       );
       expect(found).toBeUndefined();
@@ -689,7 +664,7 @@ describe("失败不破坏已装绑定，也不泄漏会话", () => {
 
   it("**重新绑定失败不覆盖原回调**", async () => {
     const ran: string[] = [];
-    const pack = oneToolPack({ id: "acme.keepfail", tool: "acme.keepfail-tool", executor: "acme.worker" });
+    const { pack, registration } = oneToolPack({ id: "acme.keepfail", tool: "acme.keepfail-tool" });
     const runtime = await agentRuntime({
       host: createMemoryHost({
         script: { turns: [openaiTool("c1", WIRE["acme.keepfail-tool"]), say("ok")] },
@@ -698,15 +673,13 @@ describe("失败不破坏已装绑定，也不泄漏会话", () => {
     try {
       const session = await runtime.sessions.create({
         pack,
-        executors: {
-          "acme.worker": async () => {
+        tools: [{ registration, run: async () => {
             ran.push("original");
             return "original";
-          },
-        },
+          } }],
       });
       // 换一个这台 Host 撑不起来的包：绑不上就失败，原来那份绑定不动。
-      const unsupported: ScenarioPack = { ...oneToolPack({ id: "acme.needs-more", tool: "acme.needs-more-tool", executor: "acme.worker" }),
+      const unsupported: ScenarioPack = { ...oneToolPack({ id: "acme.needs-more", tool: "acme.needs-more-tool" }).pack,
         needs: { hostCapabilities: ["no-such-capability"] } };
       const error = await failureAsync(() => runtime.sessions.open(session.ref, { pack: unsupported }));
       expect(error.code).toBe("RUNTIME_MODULE_UNAVAILABLE");
@@ -719,7 +692,7 @@ describe("失败不破坏已装绑定，也不泄漏会话", () => {
 
   it("**存储创建失败不泄漏会话，也不拆掉已有绑定**", async () => {
     const ran: string[] = [];
-    const pack = oneToolPack({ id: "acme.store", tool: "acme.store-tool", executor: "acme.worker" });
+    const { pack, registration } = oneToolPack({ id: "acme.store", tool: "acme.store-tool" });
     const inner = createMemoryHost({
       script: { turns: [openaiTool("c1", WIRE["acme.store-tool"]), say("ok")] },
     });
@@ -727,17 +700,15 @@ describe("失败不破坏已装绑定，也不泄漏会话", () => {
     try {
       const sessionA = await runtime.sessions.create({
         pack,
-        executors: {
-          "acme.worker": async () => {
+        tools: [{ registration, run: async () => {
             ran.push("A");
             return "A";
-          },
-        },
+          } }],
       });
       await expect(
         runtime.sessions.create({
           pack,
-          executors: { "acme.worker": async () => "B" },
+          tools: [{ registration, run: async () => "B" }],
         }),
       ).rejects.toThrow(/injected session create failure/);
       expect((await runtime.sessions.list()).sessions).toHaveLength(1);
@@ -753,7 +724,7 @@ describe("失败不破坏已装绑定，也不泄漏会话", () => {
 describe("裸 Session、审批链、内置工具", () => {
   it("**没装包的 Session 名单里没有别人的贡献，硬点也进不了别人的回调**", async () => {
     const ran: string[] = [];
-    const pack = oneToolPack({ id: "acme.bare", tool: "acme.bare-tool", executor: "acme.worker" });
+    const { pack, registration } = oneToolPack({ id: "acme.bare", tool: "acme.bare-tool" });
     const runtime = await agentRuntime({
       host: createMemoryHost({
         script: {
@@ -769,12 +740,10 @@ describe("裸 Session、审批链、内置工具", () => {
     try {
       const mine = await runtime.sessions.create({
         pack,
-        executors: {
-          "acme.worker": async () => {
+        tools: [{ registration, run: async () => {
             ran.push("mine");
             return "mine-ok";
-          },
-        },
+          } }],
       });
       const bare = await runtime.sessions.create();
       const seenMine = await runOnce(runtime, mine, "mine");
@@ -811,13 +780,10 @@ describe("裸 Session、审批链、内置工具", () => {
     try {
       const session = await runtime.sessions.create({
         pack: OFFICIAL_CODING_PACK,
-        executors: {
-          ...codingExecutors("ask", []),
-          [CODING_EXECUTORS.notebook]: async () => {
-            executed += 1;
-            return "should-not-run";
-          },
-        },
+        tools: [{ registration: CODING_TOOLS.notebook, run: async () => {
+          executed += 1;
+          return "should-not-run";
+        } }],
       });
       const cred = await runtime.credentials.write({
         label: "k",
@@ -861,11 +827,7 @@ describe("裸 Session、审批链、内置工具", () => {
         },
       );
       expect(executed).toBe(0);
-      await runtime.effects.pendings.answer(
-        pending.pendingRef,
-        { kind: "effect-approval", answer: "deny" },
-        await runtime.readClock(),
-      );
+      await runtime.effects.answer(pending.pendingRef, { kind: "effect-approval", answer: "deny" });
       await waitFor(
         () => seen.some((one) => one.type === "completed" || one.type === "failed" || one.type === "cancelled"),
         "run after denial",
@@ -887,7 +849,7 @@ describe("裸 Session、审批链、内置工具", () => {
     try {
       const session = await runtime.sessions.create({
         pack: OFFICIAL_CODING_PACK,
-        executors: codingExecutors("pack", ran),
+        tools: codingTools("pack", ran),
       });
       const seen = await runOnce(runtime, session, "read it");
       expect(ran).toEqual([]);
@@ -919,7 +881,7 @@ describe("Node Host 真实存储：关掉再 open 原会话并重挂回调", () 
       });
       const session = await first.sessions.create({
         pack: OFFICIAL_CODING_PACK,
-        executors: codingExecutors("first", ran),
+        tools: codingTools("first", ran),
       });
       const cred = await first.credentials.write({
         label: "k",
@@ -959,7 +921,7 @@ describe("Node Host 真实存储：关掉再 open 原会话并重挂回调", () 
       try {
         const opened = await second.sessions.open(ref, {
           pack: OFFICIAL_CODING_PACK,
-          executors: codingExecutors("second", ran),
+          tools: codingTools("second", ran),
         });
         expect(opened).toBeDefined();
         expect(opened!.ref.id).toBe(ref.id);
@@ -1015,7 +977,7 @@ describe("Node Host 真实存储：关掉再 open 原会话并重挂回调", () 
         preset: "local-agent",
         network: { model: true },
       });
-      const session = await first.sessions.create({ pack: OFFICIAL_CODING_PACK, executors: codingExecutors("first", ran) });
+      const session = await first.sessions.create({ pack: OFFICIAL_CODING_PACK, tools: codingTools("first", ran) });
       const ref = session.ref;
       await first.shutdown();
 
@@ -1031,7 +993,7 @@ describe("Node Host 真实存储：关掉再 open 原会话并重挂回调", () 
         packResolver: (packId) => {
           asked.push(packId);
           return packId === OFFICIAL_CODING_PACK.id
-            ? { pack: OFFICIAL_CODING_PACK, executors: codingExecutors("restored", ran) }
+            ? { pack: OFFICIAL_CODING_PACK, tools: codingTools("restored", ran) }
             : undefined;
         },
       });
@@ -1076,4 +1038,227 @@ describe("Node Host 真实存储：关掉再 open 原会话并重挂回调", () 
       rmSync(project, { recursive: true, force: true });
     }
   }, 30_000);
+});
+
+describe("binding isolation across overlapping opens", () => {
+  it("never adopts, mutates or deletes a same-name App profile", async () => {
+    const runtime = await agentRuntime({ host: createMemoryHost() });
+    try {
+      const owner = runtime.characters.create({ id: "same:reader", name: "Editor", role: "write" });
+      const pack = { id: "same", roster: [{ role: "reader", skills: [], writes: false }] };
+      const a = await runtime.sessions.create({ pack });
+      const b = await runtime.sessions.create({ pack });
+      const reader = runtime.sessions.rosterOf(a.ref)!.byRole.get("reader")!;
+      expect(runtime.characters.resolve(reader).input.posture?.sandbox).toBe("read-only");
+      expect(runtime.sessions.rosterOf(b.ref)!.byRole.get("reader")).toEqual(reader);
+      expect(() => runtime.characters.update({ id: reader.id, name: "Other", role: "write" })).toThrow();
+      await runtime.sessions.purge(await a.previewPurge());
+      expect(runtime.characters.resolve(reader).input.posture?.sandbox).toBe("read-only");
+      await runtime.sessions.purge(await b.previewPurge());
+      expect(() => runtime.characters.resolve(reader)).toThrow();
+      expect(runtime.characters.resolve(owner.ref)).toEqual(owner);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("resolves roles against the bound tool set and the enabled skills on every change", async () => {
+    const host = createMemoryHost();
+    const { pack, registration } = oneToolPack({ id: "skills", tool: "acme.shared-tool" });
+    const preset = { ...pack, skills: ["local"], roster: [{ role: "planner", skills: ["local", "hidden"], writes: false }] };
+    const tools = [{ registration, run: async () => "ok" }];
+    const install = (r: Runtime) => {
+      r.skills.register({ id: "local", tools: [registration.name], requiresCapabilities: [registration.name], label: "Local", body: "Use the local tool" });
+      r.skills.register({ id: "hidden", tools: [], label: "Hidden", body: "Other" });
+    };
+    let runtime = await agentRuntime({ host });
+    try {
+      install(runtime);
+      const { ref } = await runtime.sessions.create({ pack: preset, tools });
+      const missing = () => runtime.sessions.rosterOf(ref)!.missingSkills.get("planner");
+      expect(missing()).toEqual(["hidden"]);
+      await runtime.sessions.open(ref, { tools: [] });
+      expect(missing()).toEqual(["local", "hidden"]);
+      await runtime.sessions.open(ref, { tools });
+      expect(missing()).toEqual(["hidden"]);
+      await runtime.shutdown();
+      runtime = await createRuntime({ app: APP, host, preset: "local-agent", packResolver: () => ({ pack: preset, tools }) });
+      install(runtime);
+      await runtime.sessions.open(ref);
+      expect(missing()).toEqual(["hidden"]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("keeps conflicting role definitions separate and releases only the retired one", async () => {
+    const runtime = await agentRuntime({ host: createMemoryHost() });
+    const profile = (writes: boolean) => ({ id: "same", roster: [{ role: "reader", skills: [], writes }] });
+    try {
+      const first = await runtime.sessions.create({ pack: profile(false) });
+      const a = runtime.sessions.rosterOf(first.ref)!.byRole.get("reader")!;
+      const next = await runtime.sessions.create({ pack: profile(true) });
+      const b = runtime.sessions.rosterOf(next.ref)!.byRole.get("reader")!;
+      expect(runtime.characters.resolve(a).input.posture?.sandbox).toBe("read-only");
+      expect(runtime.characters.resolve(b).input.posture).toBeUndefined();
+      await runtime.sessions.purge(await next.previewPurge());
+      expect(runtime.characters.resolve(a).input.posture?.sandbox).toBe("read-only");
+      expect(() => runtime.characters.resolve(b)).toThrow();
+    } finally { await runtime.shutdown(); }
+  });
+
+  it.each([false, true])("keeps explicit tool selection if the resolver is only ready on a later open (clear=%s)", async clear => {
+    const host = createMemoryHost({ script: { turns: [openaiTool("c1", WIRE["acme.shared-tool"]), say("ok")] } });
+    const { pack, registration } = oneToolPack({ id: "retry", tool: "acme.shared-tool" });
+    const first = await agentRuntime({ host });
+    const { ref } = await first.sessions.create({ pack });
+    await first.shutdown();
+    const seen: string[] = [];
+    const tool = (name: string) => ({ registration, run: async () => { seen.push(name); return name; } });
+    let ready = false;
+    const runtime = await createRuntime({ app: APP, host, network: { model: true }, preset: "local-agent",
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+      packResolver: () => ready ? { pack, tools: [tool("resolver")] } : undefined,
+    });
+    try {
+      await runtime.sessions.open(ref, { tools: clear ? [] : [tool("selected")] });
+      expect(runtime.sessions.rosterOf(ref)).toBeUndefined();
+      ready = true;
+      const session = await runtime.sessions.open(ref);
+      expect(runtime.sessions.rosterOf(ref)?.byRole.has("planner")).toBe(true);
+      await runOnce(runtime, session!, "go");
+      expect(seen).toEqual(clear ? [] : ["selected"]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it.each([false, true])("bare open shares a pending explicit tool change (clear=%s)", async clear => {
+    const host = createMemoryHost({ script: { turns: [openaiTool("c1", WIRE["acme.shared-tool"]), say("ok")] } });
+    const { pack, registration } = oneToolPack({ id: "old", tool: "acme.shared-tool" });
+    const first = await agentRuntime({ host });
+    const { ref } = await first.sessions.create({ pack });
+    await first.shutdown();
+    let resume!: () => void, started!: () => void;
+    const entered = new Promise<void>(resolve => { started = resolve; });
+    const resumed = new Promise<void>(resolve => { resume = resolve; });
+    let count = 0;
+    const seen: string[] = [];
+    const tool = (name: string) => ({ registration, run: async () => { seen.push(name); return name; } });
+    const runtime = await createRuntime({ app: APP, host, network: { model: true }, preset: "local-agent",
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+      packResolver: async () => { count++; started(); if (count === 1) await resumed; return { pack, tools: [tool("resolver")] }; },
+    });
+    try {
+      const selecting = runtime.sessions.open(ref, { tools: clear ? [] : [tool("custom")] });
+      await entered;
+      const bare = runtime.sessions.open(ref);
+      await new Promise<void>(resolve => setImmediate(resolve));
+      resume();
+      const [firstOpen, secondOpen] = await Promise.all([selecting, bare]);
+      expect(firstOpen?.ref).toEqual(secondOpen?.ref);
+      await runOnce(runtime, secondOpen!, "go");
+      expect(seen).toEqual(clear ? [] : ["custom"]);
+      expect(count).toBe(1);
+    } finally { resume(); await runtime.shutdown(); }
+  });
+
+  it.each([false, true])("late resolver cannot replace newer explicit binding (clear=%s)", async clear => {
+    const host = createMemoryHost({ script: { turns: [openaiTool("c1", WIRE["acme.shared-tool"]), say("ok")] } });
+    const { pack, registration } = oneToolPack({ id: "old", tool: "acme.shared-tool" });
+    const first = await agentRuntime({ host });
+    const { ref } = await first.sessions.create({ pack });
+    await first.shutdown();
+    let resume!: () => void, started!: () => void;
+    const entered = new Promise<void>(resolve => { started = resolve; });
+    const resumed = new Promise<void>(resolve => { resume = resolve; });
+    const seen: string[] = [];
+    const tool = (name: string) => ({ registration, run: async () => { seen.push(name); return name; } });
+    const runtime = await createRuntime({ app: APP, host, network: { model: true }, preset: "local-agent",
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+      packResolver: async () => { started(); await resumed; return { pack, tools: [tool("resolver")] }; },
+    });
+    try {
+      const stale = runtime.sessions.open(ref, { tools: clear ? [] : [tool("old")] });
+      await entered;
+      const next = await runtime.sessions.open(ref, { pack: { id: "new" }, tools: [tool("current")] });
+      resume();
+      await stale;
+      expect(runtime.sessions.rosterOf(ref)?.byRole.size).toBe(0);
+      await runOnce(runtime, next!, "go");
+      expect(seen).toEqual(["current"]);
+    } finally { resume(); await runtime.shutdown(); }
+  });
+
+  it("rejects a disabled or active Runtime name before replacing the original tools", async () => {
+    const runtime = await agentRuntime({ host: createMemoryHost({ script: { turns: [openaiTool("c1", WIRE["acme.shared-tool"]), say("ok")] } }) });
+    try {
+      const { registration } = oneToolPack({ id: "same", tool: "acme.shared-tool" });
+      const calls: string[] = [];
+      const run = async () => { calls.push("original"); return "original"; };
+      const session = await runtime.sessions.create({ tools: [{ registration, run }] });
+      const other = runtime.tools.register({ ...registration, name: "occupied" });
+      for (const disabled of [false, true]) {
+        runtime.tools.setDisabled(other.name, disabled);
+        await expect(runtime.sessions.open(session.ref, { tools: [{ registration: other, run }] }))
+          .rejects.toMatchObject({ code: "TOOL_REGISTRATION_INVALID" });
+      }
+      await runOnce(runtime, session, "go");
+      expect(calls).toEqual(["original"]);
+    } finally { await runtime.shutdown(); }
+  });
+});
+
+describe("preset rules, skills and timeouts", () => {
+  it("enforces a pack denial even for a granted tool, then lets another session use it", async () => {
+    const runtime = await agentRuntime({
+      host: createMemoryHost({ script: { turns: [
+        openaiTool("a", WIRE["acme.shared-tool"]), say("ok"),
+        openaiTool("b", WIRE["acme.shared-tool"]), say("ok"),
+      ] } }),
+    });
+    try {
+      const { registration } = oneToolPack({ id: "two", tool: "acme.shared-tool" });
+      let calls = 0;
+      const tools = [{ registration, run: async () => String(++calls) }];
+      const session = await runtime.sessions.create({
+        pack: { id: "denied", rules: [{ effect: "deny", floor: true, why: "Read-only trial" }] }, tools,
+      });
+      const denied = await runOnce(runtime, session, "go");
+      expect(calls).toBe(0);
+      expect(denied.some(event => event.type === "tool-result" || event.type === "failed")).toBe(true);
+      const plain = await runtime.sessions.create({ tools });
+      await runOnce(runtime, plain, "go");
+      expect(calls).toBe(1);
+    } finally { await runtime.shutdown(); }
+  });
+  it.each([undefined, 810])("uses the explicitly selected timeout in the runner (App override %s)", async override => {
+    const runtime = await createRuntime({ app: APP, preset: "local-agent", network: { model: true },
+      host: createMemoryHost({ script: { turns: [openaiTool("t", WIRE["acme.shared-tool"]), say("ok")] } }),
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+      ...(override === undefined ? {} : { config: { tool: { maxTimeoutMs: override } } }),
+    });
+    try {
+      const { registration } = oneToolPack({ id: "configured", tool: "acme.shared-tool" });
+      const deadlines: number[] = [];
+      const session = await runtime.sessions.create({
+        pack: { id: "configured", config: { tool: { maxTimeoutMs: 520 } } },
+        tools: [{ registration, run: async input => { deadlines.push(input.registration.timeoutMs); return "sent"; } }],
+      });
+      await runOnce(runtime, session, "go");
+      expect(deadlines).toEqual([override ?? 520]);
+    } finally { await runtime.shutdown(); }
+  });
+  it("limits the actual skill directory to the preset and retains the full directory elsewhere", async () => {
+    const probe: { bodyText?: string } = {};
+    const host = createMemoryHost({ script: { turns: [say("ok"), say("ok")] } }, probe);
+    const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { model: true },
+      config: { skill: { autoSelect: true } },
+    });
+    try {
+      for (const name of ["meadow", "harbor"]) {
+        runtime.skills.register({ id: name, label: name + " instructions", tools: [], body: "Work carefully" });
+      }
+      const scoped = await runtime.sessions.create({ pack: { id: "one", skills: ["meadow"] } });
+      await runOnce(runtime, scoped, "go");
+      expect(probe.bodyText).toContain("meadow");
+      expect(probe.bodyText).not.toContain("harbor");
+      await runOnce(runtime, await runtime.sessions.create(), "go");
+      expect(probe.bodyText).toContain("harbor");
+    } finally { await runtime.shutdown(); }
+  });
 });

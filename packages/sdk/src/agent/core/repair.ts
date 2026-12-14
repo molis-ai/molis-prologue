@@ -1,4 +1,4 @@
-import { repairArguments, type ToolCall } from "../../model/core/index.js";
+import { repairArguments, type ToolCall, type LiftedRanges } from "../../model/core/index.js";
 
 /**
  * 模型有时候不按协议出工具调用：写成一段 XML、写成一段 JSON 正文、
@@ -26,6 +26,15 @@ export function liftToolCalls(
   knownTools: readonly string[],
   newId: () => string,
 ): readonly ToolCall[] {
+  return readLiftedCalls(text, knownTools, newId).calls;
+}
+
+export function readLiftedCalls(text: string, knownTools: readonly string[], newId: () => string): {
+  readonly calls: readonly ToolCall[];
+  readonly lifted: LiftedRanges;
+} {
+  const ranges: { start: number; end: number }[] = [];
+  const result = () => ({ calls: Object.freeze(lifted), lifted: { sourceChars: text.length, ranges } });
   const uniqueTools = [...new Set(knownTools)];
   const lifted: ToolCall[] = [];
   // 按文档出现顺序从左到右扫描 XML 工具标签，不按 `knownTools` 列表重排，也不从外层标签正文内部误提嵌套标签。
@@ -59,14 +68,15 @@ export function liftToolCalls(
       name: best.name,
       input: fieldsOf(best.body),
     });
+    ranges.push({ start: best.start, end: best.end });
     pos = best.end;
   }
   if (lifted.length > 0) {
-    return Object.freeze(lifted);
+    return result();
   }
 
   for (const block of jsonBlocks(text)) {
-    const parsed = repairArguments(block);
+    const parsed = repairArguments(text.slice(block.start, block.end));
     if (parsed === undefined) {
       continue;
     }
@@ -92,13 +102,14 @@ export function liftToolCalls(
     if (args === undefined) {
       continue;
     }
+    ranges.push(block);
     lifted.push({
       id: newId(),
       name,
       input: args,
     });
   }
-  return Object.freeze(lifted);
+  return result();
 }
 
 /** `<path>a.ts</path>` 这一层。只取一层，不递归。 */
@@ -120,8 +131,8 @@ function fieldsOf(body: string): Record<string, unknown> {
  * 按**括号配平**切，不用正则——嵌套对象用正则切不出来，而工具参数
  * 里嵌一层对象是常事。字符串里的括号不算，转义也认。
  */
-function jsonBlocks(text: string): readonly string[] {
-  const blocks: string[] = [];
+function jsonBlocks(text: string): readonly { start: number; end: number }[] {
+  const blocks: { start: number; end: number }[] = [];
   let depth = 0;
   let from = -1;
   let inString = false;
@@ -148,7 +159,7 @@ function jsonBlocks(text: string): readonly string[] {
     } else if (ch === "}") {
       depth -= 1;
       if (depth === 0 && from >= 0) {
-        blocks.push(text.slice(from, at + 1));
+        blocks.push({ start: from, end: at + 1 });
         from = -1;
       }
       if (depth < 0) {

@@ -1,12 +1,13 @@
 import type { Runtime } from "./runtime.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { assertReady, pushLedgerFailure } from "./runtime-support.js";
+import { prepareRegistryRow } from "../../runtime/core/index.js";
 import { runtimeStartAgentRun } from "./start-agent-run.js";
 import { continueSubagent } from "./subagent-continuation.js";
 import { createSubagentWriteback } from "../../orchestration/core/index.js";
 import { acceptSessionInjection } from "../../delivery/core/index.js";
 import type { Session } from "../../session/core/index.js";
-import { assertSubagentAuthority, requireSubagentTarget, sessionTreeRoot, type SubagentHandle } from "../../orchestration/core/index.js";
+import { canRestoreSubagent, assertSubagentAuthority, requireSubagentTarget, sessionTreeRoot, type SubagentHandle } from "../../orchestration/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 
 /** Trusted App controls expose the registry's original identities, never its dispatch/claim internals. */
@@ -23,20 +24,28 @@ export function runtimeSubagents(scope: RuntimeScope): Runtime["subagents"] {
       return registry.send(input, input);
     },
     async cancel(ref) { await registry.cancel(ref); await registry.settledOf(ref)?.catch(() => undefined); },
-    unreadable: () => [...scope.subagentRowsUnreadable].map(([record, id]) => Object.freeze({ ...(id === undefined ? {} : { id }), record })),
+    unreadable: () => [...scope.subagentRowsUnreadable].map(([record, { id }]) => Object.freeze({ ...(id === undefined ? {} : { id }), record })),
     async clearUnreadable(record) {
       assertReady(cells);
-      if (!scope.subagentRowsUnreadable.has(record)) return;
-      // 断开之前：说不清属于谁的那几笔未知写要先收口，不然清掉之后它们不再停那个孩子的父树（底线 #3）。
-      // 按树根判：丢了记录的孩子底下的孙子行还在、自己谱系说得清，可它的树根正是那个说不清的孩子——任何地方还开着可能相关的未知写就拒。
-      const edges = scope.sessionTreeEdges();
-      const unknownIn = (session: string | undefined): boolean => session === undefined || scope.lineageUnknown(sessionTreeRoot(session, edges));
-      const open = scope.effects.openEffects().filter((one) => one.proposal.kind !== "read").some((one) => unknownIn(one.proposal.origin?.session)) ||
-        (scope.effects.unreadableRecords?.() ?? []).some((one) => one.unknownOutcome && unknownIn(one.session));
-      if (open) {
-        throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "A write with an unknown outcome may belong to the subagent whose record could not be read; reconcile it before clearing.");
-      }
-      await scope.store.discard({ kind: "subagents", id: record });
+      const row = scope.subagentRowsUnreadable.get(record);
+      if (!row) return;
+      if (!row.id) throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "The original registration identity is unknown.");
+      const assertCurrent = () => {
+        assertReady(cells);
+        // 断开之前：说不清属于谁的那几笔未知写要先收口，不然清掉之后它们不再停那个孩子的父树（底线 #3）。
+        // 按树根判：丢了记录的孩子底下的孙子行还在、自己谱系说得清，可它的树根正是那个说不清的孩子——任何地方还开着可能相关的未知写就拒。
+        const edges = scope.sessionTreeEdges();
+        const unknownIn = (session: string | undefined): boolean => session === undefined || scope.lineageUnknown(sessionTreeRoot(session, edges));
+        const open = scope.effects.openEffects().filter((one) => one.proposal.kind !== "read").some((one) => unknownIn(one.proposal.origin?.session)) ||
+          (scope.effects.unreadableRecords?.() ?? []).some((one) => one.unknownOutcome && unknownIn(one.session));
+        if (scope.effects.effectRecoveryIssue !== undefined || open) {
+          throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "A write with an unknown outcome may belong to the subagent whose record could not be read; reconcile it before clearing.");
+        }
+      };
+      assertCurrent();
+      await scope.subagentStore.purge({ kind: "global" }, row.id, {
+        unreadableAt: row.at, isReadable: value => canRestoreSubagent(row.id!, value), beforeCommit: async () => assertCurrent,
+      });
       scope.subagentRowsUnreadable.delete(record);
       registry.refreshCurrentProjection();
     },
@@ -44,13 +53,18 @@ export function runtimeSubagents(scope: RuntimeScope): Runtime["subagents"] {
       if (assertBeforeAccept !== undefined && input.expected === undefined) {
         throw createPrologueError("SUBAGENT_ESCALATION", "A child acceptance guard needs the exact parent and attempt.");
       }
-      const acceptance = input.expected === undefined ? undefined : { assertBeforeAccept };
       return continueSubagent({
-        ...input, runtime: scope.runtime, registry,
+        roleRef(session, { packId, role }) {
+          const binding = scope.sessionPacks.get(session);
+          return binding?.pack.id === packId ? binding.roster.byRole.get(role) : undefined;
+        },
+        ...input, runtime: scope.runtime, workspace: scope.workspace, registry,
         maxReportSummaryChars: scope.runtimeConfig.orchestration.maxReportSummaryChars,
         // A continuation is the same child: with the App's permission port attached, its run is bound to the identity stored
         // against the child session when it was dispatched (see `RunPermissions.bind`), across the parent's end and restarts.
-        startRun: (start, assertCurrent) => runtimeStartAgentRun(scope, start, assertCurrent, acceptance),
+        prepareRow: row => prepareRegistryRow({ store: scope.store, kind: "subagents" }, row),
+        startRun: (start, assertCurrent, profile, registration) => runtimeStartAgentRun(scope, start, assertCurrent,
+          { assertBeforeAccept, allowQueuedOpening: input.expected !== undefined, registration }, profile),
         barrier: scope.childStartBarrier,
         boards: { store: boards, limits: scope.runtimeConfig.orchestration.board, now: async () => (await scope.runtime.readClock()).wallTimeMs },
         onSettled: (handle, report) => { void subagentWriteback(scope, handle.parentSession).onChildSettled(handle, report); },
@@ -61,9 +75,9 @@ export function runtimeSubagents(scope: RuntimeScope): Runtime["subagents"] {
 }
 
 /** One mailbox per parent Session; original parent Run remains attribution, not a restriction to a dead reader. */
-export function subagentWriteback(scope: Pick<RuntimeScope, "runtime" | "delivery" | "ledgerFailures">, parentSession: SubagentHandle["parentSession"], session?: Session) {
+export function subagentWriteback(scope: Pick<RuntimeScope, "runtime" | "delivery" | "ledgerFailures" | "subagentPosts">, parentSession: SubagentHandle["parentSession"], session?: Session) {
   return createSubagentWriteback({
-    delivery: scope.delivery, parentSession,
+    delivery: scope.delivery, parentSession, inFlight: scope.subagentPosts,
     readClock: () => scope.runtime.readClock(),
     acceptInjection: async envelope => session === undefined
       ? scope.runtime.acceptInjection({ envelope, accepted: true })

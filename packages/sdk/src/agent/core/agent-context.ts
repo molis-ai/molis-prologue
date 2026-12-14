@@ -1,4 +1,5 @@
-import { isPrologueError, type ClockReading } from "../../kernel/core/index.js";
+import type { SourceCitation } from "../../source/core/index.js";
+import { isPrologueError, type ClockReading, type ExactRef } from "../../kernel/core/index.js";
 
 /** Context assembly slice needed from module configuration. */
 export interface AgentContextConfig {
@@ -27,6 +28,7 @@ import {
   projectMemoryItems,
   historyToOpening,
   wrapInputNote,
+  type TrackedHistoryMessage,
   type ConversationHistoryMessage,
   type IgnoreRules,
   type InstructionFile,
@@ -37,33 +39,24 @@ import {
 import type { AgentOpeningMessage } from "./compaction-history.js";
 import type { QueuedInput } from "../../session/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
-import { MAX_READ_LINES, type WorkspaceReader } from "../../workspace/core/index.js";
+import type { WorkspaceReader } from "../../workspace/core/index.js";
 
-/**
- * 读一份项目指令。这一层没有、或读不了，就是没有——跳过，不当成失败。
- *
- * **超过整份读上限的不悄悄消失**（整份读只交了前段时同样）：改按行窗读开头那一段，交给
- * `selectInstructions` 截断并留痕；连行窗也读不下（超过大读上限）时，
- * 进包的是一条只有路径和截断痕的说明，人和模型都看得见它在、只是没带上正文。
- */
+/** Project trust is decided before reading. Honor an explicit workspace preview without a second read. */
 async function readInstructionFile(reader: WorkspaceReader, path: string): Promise<InstructionFile | undefined> {
-  const tooLarge = (error: unknown): boolean => isPrologueError(error) && error.code === "WORKSPACE_TOO_LARGE";
   try {
     const file = await reader.read({ path, fromRoot: true });
-    if (!file.truncated) return { path, text: file.text };
+    return { path, text: file.text, ...(file.truncated && { truncated: true }) };
   } catch (error) {
-    if (!tooLarge(error)) return undefined;
-  }
-  try {
-    const head = await reader.read({ path, fromRoot: true, lines: { from: "head", take: MAX_READ_LINES } });
-    return { path, text: head.text, ...(head.truncated ? { truncated: true } : {}) };
-  } catch (error) {
-    return tooLarge(error) ? { path, text: "", truncated: true } : undefined;
+    return isPrologueError(error) && error.code === "WORKSPACE_TOO_LARGE"
+      ? { path, text: "", truncated: true }
+      : undefined;
   }
 }
 
 /** App 在发起一次 Agent 时能配的上下文选项。 */
 export interface AgentContextOptions {
+  /** IANA time zone for this run's calendar. Defaults to the embedding environment's zone. */
+  readonly timeZone?: string;
   /** 用户把这个项目标成信任了吗。**默认不信任**——不信任就不带仓库指令。 */
   readonly projectTrusted?: boolean;
   /** 家目录的覆盖说明。由 App 读进来，SDK 不去翻用户家目录。 */
@@ -206,7 +199,7 @@ export async function assembleAgentContext(input: ({
    * 以指令身份进模型——子任务的回报、另一条会话发来的信，都是数据。
    * 不标必需：放不下就丢，那一轮少一封信，不是干不成活。
    */
-  readonly injected?: readonly { readonly text: string; readonly origin: string }[];
+  readonly injected?: readonly { readonly text: string; readonly origin: string; readonly envelope?: ExactRef<"envelope"> }[];
   /**
    * 挂上的资料源命中、资产条目，以及开始时点名的固定文本资料。
    *
@@ -217,6 +210,7 @@ export async function assembleAgentContext(input: ({
    * 标题仍是「有更好」。
    */
   readonly mounted?: readonly {
+    readonly citation?: SourceCitation;
     readonly text: string;
     readonly origin: string;
     readonly required?: boolean;
@@ -272,13 +266,13 @@ export async function assembleAgentContext(input: ({
     workingDirectory: input.workingDirectory,
   });
 
-  const nowLine = await clockContext(input.now);
+  const nowLine = await clockContext(input.now, options.timeZone);
   // 只给数据条目：指令条目不归这个数管。App 没声明就不截。
   const untrustedCap = input.config.maxUntrustedChars === undefined ? {} : { maxChars: input.config.maxUntrustedChars };
 
   const pack = packContext({
     items: [
-      nowLine,
+      ...(nowLine ? [nowLine] : []),
       /*
        * 「你是谁」会排在「这个项目的规矩」之前，但**不是靠这里的位置**
        * ——`packContext` 按来源等级重排（`developer` → 项目约定 → 用户
@@ -305,7 +299,8 @@ export async function assembleAgentContext(input: ({
       ),
       // 已接受的注入。**数据**，来源 `cross-session`——排在指令之后，改不了权限。
       ...(input.injected ?? []).map((entry) =>
-        contextItem({ source: "cross-session", origin: entry.origin, text: entry.text, ...untrustedCap }),
+        contextItem({ source: "cross-session", origin: entry.origin, text: entry.text, ...untrustedCap,
+          ...(entry.envelope && { envelope: entry.envelope }) }),
       ),
       /*
        * 本轮可选的 Skill 目录。
@@ -321,15 +316,16 @@ export async function assembleAgentContext(input: ({
       ),
       // 挂上的资料命中和资产默认不标必需：放不下就丢掉它。
       // 开始时点名的固定文本资料自己带 `required`，放不下整包失败。
-      ...(input.mounted ?? []).map((entry) =>
-        contextItem({
+      ...(input.mounted ?? []).map(entry => {
+        const item = contextItem({
           source: "source-hit",
           origin: entry.origin,
           text: entry.text,
           ...untrustedCap,
           ...(entry.required === true ? { required: true } : {}),
-        }),
-      ),
+        });
+        return entry.citation ? Object.freeze({ ...item, citation: entry.citation }) : item;
+      }),
       // The App/SDK's system instructions (static & dynamic zones) and the caller's task retain separate sources. Both are required.
       ...toMessageContextItems(input.messages, options.dynamicInstructions),
     ],
@@ -373,7 +369,9 @@ function compactionSourceFromPack(source: ContextPack["items"][number]["source"]
  * `preserve=true`；记忆、资料、跨 session 摘要即使线路 role 是 user
  * 也是 `context-data`，不能钉住。
  */
-export function packToRecipeAndOpening(pack: ContextPack, canonical?: readonly ContextItem[]): {
+export function packToRecipeAndOpening(
+  pack: ContextPack, canonical?: readonly ContextItem[], skills?: WeakMap<ContextItem, () => boolean>,
+): {
   readonly recipe: readonly ModelMessage[];
   readonly opening: readonly {
     readonly role: "user";
@@ -383,6 +381,7 @@ export function packToRecipeAndOpening(pack: ContextPack, canonical?: readonly C
     readonly preserve: boolean;
     readonly attachHere?: true;
     readonly memory?: ContextMemoryProjection;
+    readonly skillAccess?: () => boolean;
   }[];
 } {
   const recipe: ModelMessage[] = [];
@@ -394,6 +393,7 @@ export function packToRecipeAndOpening(pack: ContextPack, canonical?: readonly C
     readonly preserve: boolean;
     readonly attachHere?: true;
     readonly memory?: ContextMemoryProjection;
+    readonly skillAccess?: () => boolean;
   }[] = [];
   let lastUserIndex = -1;
   for (let i = pack.items.length - 1; i >= 0; i -= 1) {
@@ -409,12 +409,14 @@ export function packToRecipeAndOpening(pack: ContextPack, canonical?: readonly C
       continue;
     }
     const origin = boundedCompactionOrigin(item.origin);
+    const skillAccess = skills?.get(item);
     opening.push({
       role: "user",
       text: contextItemMessageText(item),
       source: compactionSourceFromPack(item.source),
       preserve: item.source === "user",
       ...(index === lastUserIndex ? { attachHere: true as const } : {}),
+      ...(skillAccess && { skillAccess }),
       ...(projection?.[index]?.memory === undefined ? {} : { memory: projection[index].memory }),
       ...(origin === undefined ? {} : { origin }),
     });
@@ -425,15 +427,22 @@ export function packToRecipeAndOpening(pack: ContextPack, canonical?: readonly C
 /** Preserve the selected history roles and the queued input identities in the initial Agent history. */
 export function withRunOpening(
   pack: ContextPack, opening: readonly AgentOpeningMessage[], carried: readonly QueuedInput[],
+  tracked?: readonly TrackedHistoryMessage[],
 ): readonly AgentOpeningMessage[] {
   return [
-    ...historyToOpening(pack.conversation).map((message) => {
+    ...historyToOpening(tracked ?? pack.conversation).map((message, index) => {
+      const original = tracked?.[index];
       const origin = boundedCompactionOrigin(message.origin);
       return {
         role: message.role,
         text: message.text,
         source: message.source,
-        preserve: false as const,
+        preserve: message.preserve,
+        ...(original?.snapshot && { snapshot: original.snapshot }),
+        ...(message.observationIds && { observationIds: message.observationIds }),
+        ...(original?.cursor && { cursor: original.cursor }),
+        ...(message.toolCall && { toolCall: true as const }),
+        ...(message.toolRound && { toolRound: message.toolRound }),
         ...(origin === undefined ? {} : { origin }),
       };
     }),
@@ -448,34 +457,28 @@ export function withRunOpening(
   ];
 }
 
-async function clockContext(now: () => Promise<ClockReading>) {
-  /*
-   * **这台机器现在是什么时候。**
-   *
-   * 模型自己不知道今天几号：它的权重停在某个时间点，而一次跑可能发生
-   * 在那之后好几年。不告诉它，它会把「最近」「今年」「最新版本」全按
-   * 训练时那个时间算——而那种错看起来完全正常。
-   *
-   * 走上下文不走工具：每一轮都要知道的东西做成工具，等于每一轮先花一次
-   * 往返问一句今天几号。参照物里几家都是放进提示的。
-   *
-   * 来源是 `developer`：**这是 Runtime 自己说的**，不是从哪儿读回来的
-   * 内容——网页塞不进来，模型也改不了它。
-   *
-   * 不标必需：放不下就丢掉它。少一行日期是少一点准头，而让整包失败是
-   * 这一轮干不成活。
-   *
-   * **只给到日，不给时分秒。** 这一段进的是提示的最前面，而那一段正是
-   * prompt cache 的前缀：带上毫秒的话，**每一次调用的前缀都不一样**，
-   * 缓存一次都命不中。包指纹同理——「内容变了指纹才变」会变成「每一次
-   * 都变」，于是它证明不了任何事。
-   *
-   * 代价是跨过午夜那一刻前缀会变一次。那是对的：日期确实变了。
-   */
-  const clock = await now();
-  return contextItem({
-    source: "developer",
-    origin: "runtime:clock",
-    text: `Today's date on this machine is ${new Date(clock.wallTimeMs).toISOString().slice(0, 10)}.`,
-  });
+/** The Host supplies the instant. Only the embedding App can select a different calendar zone. */
+async function clockContext(now: () => Promise<ClockReading>, timeZone?: string) {
+  const { wallTimeMs } = await now();
+  const instant = new Date(wallTimeMs);
+  if (!Number.isFinite(instant.getTime())) return undefined;
+  let text: string;
+  try {
+    const formatter = new Intl.DateTimeFormat("en-US", {
+      calendar: "gregory", numberingSystem: "latn", year: "numeric", month: "2-digit", day: "2-digit",
+      ...(timeZone === undefined ? {} : { timeZone }),
+    });
+    const zone = formatter.resolvedOptions().timeZone;
+    const parts = formatter.formatToParts(instant);
+    const field = (type: "year" | "month" | "day") => parts.find(part => part.type === type)?.value;
+    const date = `${field("year")}-${field("month")}-${field("day")}`;
+    if (!zone) throw new RangeError("No local time zone");
+    text = timeZone === undefined
+      ? `Today's date on this machine is ${date} (${zone}).`
+      : `Today's date in ${zone} is ${date}.`;
+  } catch {
+    // Missing Intl data or an invalid zone must never turn UTC into a claim about the local calendar.
+    text = `Today's date in UTC is ${instant.toISOString().slice(0, 10)}.`;
+  }
+  return contextItem({ source: "developer", origin: "runtime:clock", text, zone: "dynamic" });
 }

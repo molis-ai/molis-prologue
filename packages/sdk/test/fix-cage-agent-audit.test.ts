@@ -1,6 +1,7 @@
+import { createPatternExecutor } from "../src/host/plugin/pattern-runner.js";
+import { effectOwner, openForInspection, resourceOwner } from "./support/storage-inspection.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  createRuntime,
   type ClockReading,
   type Effect,
   type ModelEvent,
@@ -31,7 +32,6 @@ import {
 } from "../src/tool/core/index.js";
 import {
   assembleAgentContext,
-  compileSafeMatchPattern,
   createAgentControl,
   createSystemToolRunner,
   freezeStart,
@@ -392,7 +392,7 @@ describe("P0-02: synchronous onRevoked & awaited applyRemember/bindGrant", () =>
 
 describe("P0-03: non-ownerGated write/external_send tool timeout enters reconcile-required", () => {
   it("leaves effect in reconcile-required and Host dispatch fence unknown on non-ownerGated write timeout, while read stays failed", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       preset: "local-agent",
@@ -451,7 +451,7 @@ describe("P0-03: non-ownerGated write/external_send tool timeout enters reconcil
 
       // invokeAll stops subsequent tools after non-ownerGated write timeout.
       let secondRan = false;
-      const runtime2 = await createRuntime({
+      const runtime2 = await openForInspection({
         app: APP,
         host: createMemoryHost(),
         preset: "local-agent",
@@ -494,7 +494,7 @@ describe("P0-03: non-ownerGated write/external_send tool timeout enters reconcil
 
 describe("P0-04: coverInteractiveWrites scopes stdin to sessionId and forgets on closeInteractive", () => {
   it("does not allow stdin writes to a different interactive session and forgets rule on close", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       preset: "local-agent",
@@ -507,11 +507,7 @@ describe("P0-04: coverInteractiveWrites scopes stdin to sessionId and forgets on
       const now = await runtime.readClock();
       const approveAll = {
         awaitApproval: async (effect: Effect) => {
-          await runtime.effects.pendings.answer(
-            effect.pending!.ref,
-            { kind: "effect-approval", answer: "allow" },
-            now,
-          );
+          await runtime.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" });
           return runtime.effects.get(effect.ref)!;
         },
       };
@@ -524,7 +520,7 @@ describe("P0-04: coverInteractiveWrites scopes stdin to sessionId and forgets on
 
       // Session A stdin is now allowed by the scoped runtime rule.
       expect(
-        runtime.effects.evaluate({
+        effectOwner(runtime).evaluate({
           kind: "exec",
           subject: { what: "command", executable: "stdin", argv: [sessionA.sessionId] },
           summary: "stdin A",
@@ -534,7 +530,7 @@ describe("P0-04: coverInteractiveWrites scopes stdin to sessionId and forgets on
 
       // A different session id MUST still require approval (NOT wildcard allowed).
       expect(
-        runtime.effects.evaluate({
+        effectOwner(runtime).evaluate({
           kind: "exec",
           subject: { what: "command", executable: "stdin", argv: ["other-session-id"] },
           summary: "stdin other",
@@ -545,7 +541,7 @@ describe("P0-04: coverInteractiveWrites scopes stdin to sessionId and forgets on
       // Closing session A forgets its stdin rule.
       await mutator.closeInteractive(sessionA.sessionId);
       expect(
-        runtime.effects.evaluate({
+        effectOwner(runtime).evaluate({
           kind: "exec",
           subject: { what: "command", executable: "stdin", argv: [sessionA.sessionId] },
           summary: "stdin A after close",
@@ -684,7 +680,7 @@ describe("P0-16: .gitignore ? wildcard and linear-time multi-** matching (no ReD
 
 describe("P1-06: board-open and await-commands are in ONE_SHOT_READS (non-concurrent)", () => {
   it("marks board-open and await-commands non-idempotent so they never run concurrently", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       preset: "local-agent",
@@ -704,7 +700,7 @@ describe("P1-06: board-open and await-commands are in ONE_SHOT_READS (non-concur
 
 describe("P1-07: ToolInvoker read path fires tool-after and re-runs precheck + evaluate on rewrite", () => {
   it("fires tool-after on read success and failure, and re-runs precheck + evaluate when rewritten", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       preset: "local-agent",
@@ -804,8 +800,8 @@ describe("P1-07: ToolInvoker read path fires tool-after and re-runs precheck + e
       });
       const customInvoker = createToolInvoker({
         catalog: catalog.freeze(),
-        effects: runtime.effects,
-        resources: runtime.resources,
+        effects: effectOwner(runtime),
+        resources: resourceOwner(runtime),
         allowed: [],
         observation: { maxLines: 200, maxBytes: 16_384 },
         newNonce: makeIdCounter("n"),
@@ -960,7 +956,7 @@ describe("P1-11: AgentControl onSleep cross-station contract", () => {
 
 describe("P1-18: workspace root search/normalize, applyPatch abort, writeInteractive & changePath fingerprints", () => {
   it("fixes regex search under non-root workingDirectory and rejects backslash traversal", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({
         files: {
@@ -987,7 +983,7 @@ describe("P1-18: workspace root search/normalize, applyPatch abort, writeInterac
   });
 
   it("cancels applyPatch pending approval on abortForeground, allows repeated writeInteractive, and allows delete-recreate-delete / cross-root delete", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({ files: { "a.ts": "v1\n", "temp.txt": "1\n" } }),
       preset: "local-agent",
@@ -1004,7 +1000,7 @@ describe("P1-18: workspace root search/normalize, applyPatch abort, writeInterac
       const patchPromise = mutator.applyPatch(plan, now, {
         awaitApproval: async (effect) => {
           effectRefSeen = effect.ref;
-          return runtime.effects.whenSettled(effect.ref, now);
+          return effectOwner(runtime).whenSettled(effect.ref, now);
         },
       });
       await new Promise((resolve) => setTimeout(resolve, 15));
@@ -1018,7 +1014,7 @@ describe("P1-18: workspace root search/normalize, applyPatch abort, writeInterac
     }
 
     // Repeated identical writeInteractive + repeated changePath delete/recreate/delete + cross-root same-path delete.
-    const runtime2 = await createRuntime({
+    const runtime2 = await openForInspection({
       app: APP,
       host: createMemoryHost({ files: { "temp.txt": "1\n" } }),
       preset: "local-agent",
@@ -1059,7 +1055,7 @@ describe("P1-18: workspace root search/normalize, applyPatch abort, writeInterac
 
 describe("P1-19: Agent loop cancellation, stream failure placeholders, turn-changes flush, and stop continuation resets", () => {
   it("emits tool-result for cancelled current tool index and flushes turn-changes before halting", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({
         files: { "a.ts": "1\n" },
@@ -1140,7 +1136,7 @@ describe("P1-19: Agent loop cancellation, stream failure placeholders, turn-chan
         throw createPrologueError("MODEL_NETWORK_FAILED", "stream dropped mid-turn");
       },
     };
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host,
       preset: "local-agent",
@@ -1179,7 +1175,7 @@ describe("P1-19: Agent loop cancellation, stream failure placeholders, turn-chan
   });
 
   it("checks stopIfHalted after session-stop hook and resets continuedText on stop-hold", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({
         script: {
@@ -1227,7 +1223,7 @@ describe("P1-19: Agent loop cancellation, stream failure placeholders, turn-chan
     }
 
     // Cancellation during await fireStop settles as cancelled, not completed.
-    const runtime2 = await createRuntime({
+    const runtime2 = await openForInspection({
       app: APP,
       host: createMemoryHost({ script: { turns: [sseText("done")] } }),
       preset: "local-agent",
@@ -1376,7 +1372,7 @@ describe("P4-09..13 & P5-07..10: remaining verified defects across all 6 modules
   });
 
   it("startBackground review includes grants, rewind passes gate.origin, and createPathQueue cleans settled keys", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({ files: { "a.ts": "v1\n" } }),
       preset: "local-agent",
@@ -1418,7 +1414,7 @@ describe("P4-09..13 & P5-07..10: remaining verified defects across all 6 modules
       // rewind pre-eval passes gate.origin so run-scoped remembered rule applies during rewind pre-evaluation.
       const patchPlan = await mutator.preparePatch({ path: "a.ts", nextText: "v2\n" });
       const receipt = await mutator.applyPatch(patchPlan, now);
-      const askRuntime = await createRuntime({
+      const askRuntime = await openForInspection({
         app: APP,
         host: createMemoryHost({ files: { "a.ts": "v1\n" } }),
         preset: "local-agent",
@@ -1511,7 +1507,7 @@ describe("P4-09..13 & P5-07..10: remaining verified defects across all 6 modules
         return baseFrozen.get(name);
       },
     };
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent" });
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost(), preset: "local-agent" });
     try {
       const invoker = createToolInvoker({
         catalog: customFrozen,
@@ -1541,8 +1537,8 @@ describe("P4-09..13 & P5-07..10: remaining verified defects across all 6 modules
             },
           },
         ],
-        effects: runtime.effects,
-        resources: runtime.resources,
+        effects: effectOwner(runtime),
+        resources: resourceOwner(runtime),
         observation: { maxLines: 200, maxBytes: 16_384 },
         newNonce: makeIdCounter("n"),
         paused: ({ name, kind }) => (kind !== "read" ? `paused ${name}` : undefined),
@@ -1557,7 +1553,7 @@ describe("P4-09..13 & P5-07..10: remaining verified defects across all 6 modules
   });
 
   it("handles duplicate call.id in concurrent earlyStarts without cross-reading results", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({
         files: { "a.ts": "FILE_A\n", "b.ts": "FILE_B\n" },
@@ -1611,7 +1607,7 @@ describe("P4-09..13 & P5-07..10: remaining verified defects across all 6 modules
     expect(resolved.items).toHaveLength(1);
     expect(resolved.items[0]?.source).toBe("project-instructions");
 
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({ files: { "src/a.ts": "export const x = 1;\n" } }),
       preset: "local-agent",
@@ -1637,13 +1633,13 @@ describe("P4-09..13 & P5-07..10: remaining verified defects across all 6 modules
     }
   });
 
-  it("board-wait rejects nested quantifier ReDoS match patterns while allowing safe groups, and session-send handoff deduplicates steps and handles partial failure transparently", async () => {
-    expect(catchSyncPrologueError(() => compileSafeMatchPattern("(a+)+")).code).toBe("TOOL_ARGUMENTS_INVALID");
-    expect(catchSyncPrologueError(() => compileSafeMatchPattern("(a?)+")).code).toBe("TOOL_ARGUMENTS_INVALID");
-    expect(compileSafeMatchPattern("(?:ready|listening)+").test("ready")).toBe(true);
+  it("board-wait rejects invalid command patterns, and session-send handoff deduplicates steps and handles partial failure transparently", async () => {
 
-    const runtime = await createRuntime({ app: APP, host: createMemoryHost(), preset: "local-agent" });
+    const runtime = await openForInspection({ app: APP, host: createMemoryHost(), preset: "local-agent" });
     try {
+      let canPark = true;
+      const stop = new AbortController();
+      const notices: string[] = [];
       const handedCalls: string[] = [];
       const runner = createSystemToolRunner({
         workspace: runtime.workspace,
@@ -1653,7 +1649,7 @@ describe("P4-09..13 & P5-07..10: remaining verified defects across all 6 modules
         collaboration: () => ({ board: "b1", node: "s1", generation: 1 }),
         session: () => mintRef("session", "me"),
         waits: {
-          canPark: true,
+          get canPark() { return canPark; },
           arm: async () => {
             throw new Error("should not reach arm");
           },
@@ -1666,7 +1662,10 @@ describe("P4-09..13 & P5-07..10: remaining verified defects across all 6 modules
           listSessions: async () => [],
           createSession: async () => "s2",
           forkSession: async () => "s3",
-          send: async () => ({ id: "env-1", state: "queued" }),
+          send: async request => {
+            if (request.kind === "notice") { notices.push(request.to); stop.abort(); }
+            return { id: "env-1", state: "queued" };
+          },
           waitOn: async () => ({ state: "delivered" }),
           archiveSession: async () => {},
           inject: async () => ({ id: "env-2", state: "queued" }),
@@ -1738,7 +1737,7 @@ describe("P4-09..13 & P5-07..10: remaining verified defects across all 6 modules
       const badWaitErr = await catchPrologueError(() =>
         runner({
           registration: boardWaitReg,
-          args: { on: [{ kind: "command", task: "cmd-1", until: "output", match: "(a+)+" }] },
+          args: { on: [{ kind: "command", task: "cmd-1", until: "output", match: "(invalid" }] },
         }),
       );
       expect(badWaitErr.code).toBe("TOOL_ARGUMENTS_INVALID");
@@ -1763,6 +1762,19 @@ describe("P4-09..13 & P5-07..10: remaining verified defects across all 6 modules
       expect(handedCalls).toEqual(["s1", "s2", "s3"]);
       expect(output).toContain("envelope env-1 is queued");
       expect(output).toContain("steps s1, s3 are now held by session peer-1");
+      canPark = false;
+      const immediate = await runner({ registration: sendReg, args: {
+        to: "peer-1", kind: "request", body: "please reply", idempotencyKey: "k-request", wait: true,
+      } });
+      expect(immediate).toContain("envelope env-1");
+      expect(immediate).toContain("no wait was registered");
+      expect(immediate).not.toContain("end this turn");
+      const cancelled = await runner({ registration: sendReg, signal: stop.signal, args: {
+        recipients: ["peer-1", "peer-2"], kind: "notice", body: "notice", idempotencyKey: "k-notice",
+      } });
+      expect(notices).toEqual(["peer-1"]);
+      expect(cancelled).toContain("envelope env-1 to peer-1");
+      expect(cancelled).toContain("cancelled");
       expect(output).toContain("could not transfer steps: s2 (TASKBOARD_CONFLICT: step s2 concurrently finished)");
     } finally {
       await runtime.shutdown();
@@ -2044,7 +2056,7 @@ describe("R2 polish: rev-cage #1-#10 regressions", () => {
   });
 
   it("#3 agent-context.ts: nestedRules defaults to untrusted (omitted projectTrusted skips nestedRules; true includes)", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({ files: { "src/a.ts": "export const x = 1;\n" } }),
       preset: "local-agent",
@@ -2133,7 +2145,7 @@ describe("R2 polish: rev-cage #1-#10 regressions", () => {
   });
 
   it("#5 P0-03 precision: recheck slowness & afterDispatch(collect) TOOL_TIMEOUT do not reconcile, while hung ownerGated write does", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       preset: "local-agent",
@@ -2226,7 +2238,7 @@ describe("R2 polish: rev-cage #1-#10 regressions", () => {
         recheck: () => true,
         run: async ({ registration, gate }) => {
           if (registration.name === "owner-hang-write") {
-            const eff = await runtime.effects.prepare(
+            const eff = await effectOwner(runtime).prepare(
               {
                 kind: "local_write",
                 subject: { what: "path", segments: ["hang.ts"] },
@@ -2237,7 +2249,7 @@ describe("R2 polish: rev-cage #1-#10 regressions", () => {
               now,
               gate?.restrict,
             );
-            await runtime.effects.dispatch(eff.ref, {
+            await effectOwner(runtime).dispatch(eff.ref, {
               recheck: () => true,
               run: () =>
                 new Promise<void>((resolve) => {
@@ -2273,7 +2285,7 @@ describe("R2 polish: rev-cage #1-#10 regressions", () => {
         ],
       },
     });
-    const rtRead = await createRuntime({
+    const rtRead = await openForInspection({
       app: APP,
       host: readHost,
       preset: "local-agent",
@@ -2346,7 +2358,7 @@ describe("R2 polish: rev-cage #1-#10 regressions", () => {
         return baseHang.applyPatch(req);
       },
     };
-    const rtWrite = await createRuntime({
+    const rtWrite = await openForInspection({
       app: APP,
       host: hangHost,
       preset: "local-agent",
@@ -2454,7 +2466,7 @@ describe("R2 polish: rev-cage #1-#10 regressions", () => {
         return base.waitLease(req);
       },
     };
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host,
       preset: "local-agent",
@@ -2487,18 +2499,15 @@ describe("R2 polish: rev-cage #1-#10 regressions", () => {
     }
   });
 
-  it("#9 compileSafeMatchPattern: allows ES2025 inline modifiers, char-class [.*.*], and fixed braces while rejecting overlapping alternations", () => {
-    // Allowed patterns (must NOT be falsely rejected)
-    expect(compileSafeMatchPattern("(?i:abc)+").test("AbCaBc")).toBe(true);
-    expect(compileSafeMatchPattern("(?-i:abc)+").test("abcabc")).toBe(true);
-    expect(compileSafeMatchPattern("[.*.*]").test("*")).toBe(true);
-    expect(compileSafeMatchPattern("\\.\\*\\.\\*").test(".*.*")).toBe(true);
-    expect(compileSafeMatchPattern("(\\d{2}:)+").test("12:34:")).toBe(true);
-    expect(compileSafeMatchPattern("(?:INFO|WARN|ERROR)+").test("WARN")).toBe(true);
-
-    // Rejected ReDoS patterns
-    for (const bad of ["(?i:a+)+", ".*.*", ".+.+", ".*?.*", "(a|a)+$", "((a|a))+b", "(a|aa)+", "(a|)+", "(a{1,3})+"]) {
-      expect(catchSyncPrologueError(() => compileSafeMatchPattern(bad)).code, bad).toBe("TOOL_ARGUMENTS_INVALID");
-    }
+  it("preserves JavaScript modifiers, escapes, grouping and repetitions in command matching", async () => {
+    const executor = createPatternExecutor(5000);
+    try {
+      const expressions = ["(?i:abc)+", "(?-i:abc)+", "[.*.*]", "\\.\\*\\.\\*", "(\\d{2}:)+", "(?:INFO|WARN|ERROR)+", "(?:part\\d+)+"];
+      const lines = ["AbCaBc", "abcabc", "*", ".*.*", "12:34:", "WARN", "part1part2"];
+      const worker = executor.open(expressions, executor.signal);
+      const hits = await worker.match(lines.join("\n"), lines.length, 100);
+      expect(hits.map(hit => hit.text)).toEqual(lines);
+      expect(hits.map(hit => hit.line)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    } finally { await executor.close(); }
   });
 });

@@ -31,7 +31,7 @@ export interface HistoryFilter {
 export type HistoryFilterKind =
   /** 别的角色的内部推理。 */
   | "reasoning"
-  /** 工具调用的完整结果（引用还在，正文不带过去）。 */
+  /** 完整移除工具调用和回执，含资源引用。 */
   | "tool-results"
   /** 引擎附的那几条提醒。 */
   | "reminders";
@@ -151,10 +151,10 @@ export interface HistoryEntry {
  * **只丢，不改写。** 留下来的那几条一个字都不动——接管改的是「谁接
  * 着说」，不是「前面说过什么」。
  */
-export function filterHistory(
-  history: readonly HistoryEntry[],
+export function filterHistory<T extends HistoryEntry>(
+  history: readonly T[],
   dropped: readonly HistoryFilterKind[],
-): readonly HistoryEntry[] {
+): readonly T[] {
   const drop = new Set(dropped);
   return Object.freeze(
     history.filter((one) => {

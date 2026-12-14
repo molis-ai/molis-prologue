@@ -1,6 +1,6 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { InputOriginal } from "../../model/core/index.js";
-import type { SubagentHandle, SubagentRegistry } from "./subagent.js";
+import type { SubagentHandle, SubagentLink, SubagentRegistry } from "./subagent.js";
 import type { RunBoard } from "./taskboard.js";
 
 /** Issued by dispatch or its natural handback, never inferred from the current assignee. */
@@ -39,7 +39,7 @@ const same = (a: ExactRef<string>, b: ExactRef<string>) => a.kind === b.kind && 
 
 function legacyParentAttempt(
   boards: Pick<RunBoard, "get">,
-  handle: SubagentHandle,
+  handle: SubagentLink,
 ): { readonly board: ExactRef<"task-board">; readonly node: string; readonly generation: number } | undefined {
   const authority = handle.authority;
   if (authority === undefined) return undefined;
@@ -60,15 +60,15 @@ function legacyParentAttempt(
   return undefined;
 }
 
-export function assertSubagentAuthority(boards: Pick<RunBoard, "assertScope" | "get" | "attemptOf">, handle: SubagentHandle, registry: Pick<SubagentRegistry, "list">): void {
-  const children = registry.list();
+export function assertSubagentAuthority(boards: Pick<RunBoard, "assertScope" | "get" | "attemptOf">, handle: SubagentLink, registry: Pick<SubagentRegistry, "linkForSession">): void {
   const seen = new Set<string>();
   for (;;) {
     if (seen.has(handle.ref.id)) throw createPrologueError("SUBAGENT_ESCALATION", "This child's ancestry cannot be verified.");
     seen.add(handle.ref.id);
     assertOwnAuthority(boards, handle);
-    const parent = children.find(one => same(one.session, handle.parentSession) && (one.attempts ?? [one.run]).some(run => same(run, handle.parentRun)));
-    if (parent !== undefined) {
+    const parent = registry.linkForSession(handle.parentSession.id);
+    if (parent && same(parent.session, handle.parentSession) &&
+        (same(parent.run, handle.parentRun) || parent.attempts?.some(run => same(run, handle.parentRun)))) {
       if (
         handle.authority?.parentNode !== undefined
         && handle.authority.parentGeneration !== undefined
@@ -92,7 +92,7 @@ export function assertSubagentAuthority(boards: Pick<RunBoard, "assertScope" | "
   }
 }
 
-function assertOwnAuthority(boards: Pick<RunBoard, "assertScope" | "get">, handle: SubagentHandle): void {
+function assertOwnAuthority(boards: Pick<RunBoard, "assertScope" | "get">, handle: SubagentLink): void {
   const authority = handle.authority;
   if (authority === undefined) throw createPrologueError("SUBAGENT_ESCALATION", "This child has no retained task authority; nothing was sent or started.");
   boards.assertScope(authority.board, authority);
@@ -106,7 +106,9 @@ function assertOwnAuthority(boards: Pick<RunBoard, "assertScope" | "get">, handl
 export function snapshotSubagentHandle(handle: SubagentHandle): SubagentHandle {
   const ref = <K extends string>(value: ExactRef<K>) => Object.freeze({ ...value });
   return Object.freeze({ ...handle,
+    ...(handle.runSession && { runSession: ref(handle.runSession) }),
     ref: ref(handle.ref), parentSession: ref(handle.parentSession), parentRun: ref(handle.parentRun), session: ref(handle.session), run: ref(handle.run),
+    ...(handle.packRole && { packRole: Object.freeze({ ...handle.packRole }) }),
     ...(handle.character === undefined ? {} : { character: ref(handle.character) }),
     ...(handle.root === undefined ? {} : { root: ref(handle.root) }),
     ...(handle.workspace === undefined ? {} : { workspace: Object.freeze({ ...handle.workspace, rootRef: ref(handle.workspace.rootRef) }) }),
@@ -117,6 +119,35 @@ export function snapshotSubagentHandle(handle: SubagentHandle): SubagentHandle {
       ...(handle.envelope.askUserReferenceKinds === undefined ? {} : { askUserReferenceKinds: Object.freeze(handle.envelope.askUserReferenceKinds.map(one => Object.freeze({ ...one }))) }),
     }) }),
   });
+}
+
+/** Trusted explicit reopen after cancelBoard. An intervening reassignment is never a cancellation. */
+export function reopenCancelledAuthority(boards: Pick<RunBoard, "get">, child: SubagentHandle): SubagentAuthority | undefined {
+  const step = child.authority;
+  if (!step) return;
+  const nodes = boards.get(step.board).nodes;
+  const own = nodes.find(node => node.id === step.node);
+  if (!own || own.state !== "cancelled" || own.generation !== step.generation + 1) return step;
+  const parent = step.parentNode && nodes.find(node => node.id === step.parentNode);
+  return { ...step, generation: own.generation,
+    ...(parent && parent.state === "cancelled" && step.parentGeneration !== undefined && parent.generation === step.parentGeneration + 1 &&
+        parent.assignee?.kind === "session" && parent.assignee.id === child.parentSession.id && { parentGeneration: parent.generation }) };
+}
+
+/** Only a transfer of the exact held generation renews authority. Reassignment stays final. */
+export function withSuccessor(handle: SubagentHandle, from: string, to: ExactRef<"session">,
+  moved: readonly { readonly board: string; readonly node: string; readonly generation: number; readonly nextGeneration: number }[]): SubagentHandle {
+  const link = handle.authority;
+  const next = handle.session.id === from ? { ...handle, session: to, runSession: handle.runSession ?? handle.session }
+    : { ...handle, parentSession: to };
+  if (!link) return snapshotSubagentHandle(next);
+  const generationOf = (node: string, generation: number) =>
+    moved.find(one => one.board === link.board.id && one.node === node && one.generation === generation)?.nextGeneration ?? generation;
+  return snapshotSubagentHandle({ ...next, authority: {
+    ...link, generation: generationOf(link.node, link.generation),
+    ...(link.parentNode !== undefined && link.parentGeneration !== undefined &&
+      { parentGeneration: generationOf(link.parentNode, link.parentGeneration) }),
+  } });
 }
 
 export function requireSubagentTarget(registry: Pick<SubagentRegistry, "get">, target: SubagentTarget): SubagentHandle {

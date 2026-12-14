@@ -72,7 +72,7 @@ try {
     if (event.type === "text-delta") began();
     if (event.type === "awaiting-input") {
       pendingId = event.pendingRef.id;
-      void runtime.readClock().then(now => runtime.effects.pendings.answer(event.pendingRef, { kind: "text", text: "the signup page" }, now));
+      void runtime.effects.answer(event.pendingRef, { kind: "text", text: "the signup page" });
     }
     if (isTerminalEventType(event.type)) { began(); resolve(event); }
   }));

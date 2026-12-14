@@ -37,6 +37,9 @@ for (const entry of ['index.js', 'experimental.js', 'tauri.js']) {
 }
 if (!existsSync(join(DIST, 'node.js'))) fail('dist/node.js is missing');
 const files = (dir) => readdirSync(dir).flatMap(name => statSync(join(dir, name)).isDirectory() ? files(join(dir, name)) : [join(dir, name)]);
+const orphaned = files(DIST).map(file => relative(DIST, file)).filter(file =>
+  !existsSync(join(PACKAGE_ROOT, 'src', file.replace(/\.(?:d\.ts|js)$/, '.ts'))));
+if (orphaned.length) fail('dist contains files with no corresponding source: ' + orphaned.join(', '));
 const backToSrc = files(DIST).filter(file => file.endsWith('.js') && readFileSync(file, 'utf8').includes('../src/'));
 if (backToSrc.length) fail(`dist points back into the source tree: ${backToSrc.map(file => relative(PACKAGE_ROOT, file)).join(', ')}`);
 
@@ -60,17 +63,45 @@ const runtime = await createRuntime({
   host: createNodeHost({ storageRoot: new URL('./store', import.meta.url).pathname }),
   preset: 'typed-function',
 });
-assert.equal(runtime.capabilities.sandbox, 'absent');
-runtime.collections.register({ id: 'notes', shapeVersion: 1, sensitivity: 'header-only' });
+const reported = runtime.capabilities.sandbox;
+runtime.collections.register({ id: 'notes', sensitivity: 'header-only' });
 const notes = runtime.collections.open('notes');
 await notes.create({ id: 'n1', header: { title: 'from a packaged consumer' } });
 assert.equal((await notes.get('n1'))?.header.title, 'from a packaged consumer');
-const contract = runtime.functions.register({ id: 'echo', version: 1, label: 'echo' });
+const contract = runtime.functions.register({ id: 'echo', label: 'echo' });
 await assert.rejects(runtime.runFunction({
   contractRef: contract.ref, input: {}, idempotencyKey: 'k', protocol: 'openai-compatible',
   endpoint: 'https://example.com/v1', model: 'm', credentialRef: { kind: 'credential', id: 'nope', revision: 1 },
 }), error => error.code === 'FUNCTION_CONTRACT_NOT_ATTACHED');
 await runtime.shutdown();
+const fs = await import('node:fs');
+const path = await import('node:path');
+const project = path.resolve('approved');
+fs.mkdirSync(project);
+fs.writeFileSync('other.txt', 'outside');
+const host = createNodeHost({ storageRoot: path.resolve('command-store') });
+const local = await createRuntime({
+  app: { appId: 'consumer.local', appVersion: '1.0.0' }, host, preset: 'local-agent',
+  posture: { sandbox: 'workspace-write' },
+});
+try {
+  assert.equal(local.capabilities.sandbox, reported);
+  const root = await local.workspace.authorize({ path: project });
+  const attempt = host.runCommand({
+    rootRef: root.ref, executable: 'node', cwd: '.', timeoutMs: 10000, envAllowlist: ['PATH'],
+    argv: ['-e', "const fs = require('node:fs'); fs.writeFileSync('result', 'ok'); const p='../other.txt'; let body=null; try { body=fs.readFileSync(p, 'utf8'); } catch {} console.log(JSON.stringify([fs.existsSync(p),body]))"],
+  });
+  if (reported === 'present') {
+    const receipt = await attempt;
+    assert.equal(receipt.exitCode, 0);
+    assert.deepEqual(JSON.parse(receipt.stdout), [false, null]);
+    assert.equal(fs.readFileSync(path.join(project, 'result'), 'utf8'), 'ok');
+  } else {
+    assert.equal(reported, 'absent');
+    await assert.rejects(attempt, { code: 'HOST_CAPABILITY_MISSING' });
+    assert.equal(fs.existsSync(path.join(project, 'result')), false);
+  }
+} finally { await local.shutdown(); }
 console.log('Installed SDK: public subpaths resolve, internals are sealed, Node and Memory Hosts boot.');
 `;
 

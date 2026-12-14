@@ -1,3 +1,4 @@
+import { WorkspaceTextDecoder, type WorkspaceTextFile, type WorkspaceTextRequest } from "../core/workspace-text.js";
 import type { WorkspaceChange, WorkspaceWatch } from "../core/index.js";
 import {
   closeSync,
@@ -6,29 +7,22 @@ import {
   fstatSync,
   lstatSync,
   openSync,
+  read,
   readdirSync,
-  readSync,
+  type Dirent,
   realpathSync,
   watch,
   type FSWatcher,
   statSync,
 } from "node:fs";
 import { constants as bufferConstants } from "node:buffer";
-import { open as openAsync, type FileHandle } from "node:fs/promises";
+import { promisify } from "node:util";
 import { createHash, randomBytes } from "node:crypto";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { armBoundedTimeout, createPrologueError, hitsHardSensitive, mintRef, type ExactRef } from "../../kernel/core/index.js";
-import { isSkippedDir, normalizeRelativePath, protectedPathError, protectedSegmentOf, type PathAccess } from "../core/workspace-path.js";
-import type { WorkspaceEntry, WorkspaceGrant, WorkspaceMatch } from "../core/contract.js";
+import { windowsFileSegment, normalizeRelativePath, protectedPathError, protectedSegmentOf, type PathAccess } from "../core/workspace-path.js";
+import type { WorkspaceEntry, WorkspaceGrant } from "../core/contract.js";
 
-const MAX_SEARCH = 50;
-// 一次搜索最多走过的文件数。原来 1024：中等仓库（几千个文件）搜到一半就停，还答成「没找到」。
-const MAX_WALK = 20_000;
-const MAX_READ = 64 * 1024;
-// 搜索读的单个文件上限，和整份读取（MAX_READ）分开：原来超过 64KB 的文件在搜索里被悄悄跳过，
-// 76KB 的样式文件里明明有，却答「没找到」。更大的文件仍跳过，并计入「没搜全」。
-const MAX_SEARCH_FILE = 2 * 1024 * 1024;
-const EXCERPT = 200;
 /** 流式算摘要时一次从句柄读多少。只是读的步子，不是上限。 */
 const STREAM_CHUNK = 1024 * 1024;
 
@@ -106,156 +100,40 @@ export class NodeWorkspace {
   list(rootRef: ExactRef<"authorized-root">, path: string): { entries: WorkspaceEntry[] } {
     const root = this.rootPath(rootRef);
     const target = this.resolvePath(root, path);
-    let names: string[];
+    let names: Dirent[];
     try {
-      names = readdirSync(target);
+      names = readdirSync(target, { withFileTypes: true });
     } catch {
       throw createPrologueError("ROOT_NOT_FOUND", "Directory was not found.");
     }
-    const entries: WorkspaceEntry[] = [];
-    for (const name of names) {
-      /*
-       * **列举不替域层决定什么该忽略。**
-       *
-       * 忽略是策略（可配，外加一份配不掉的硬敏感名单），归 `context`
-       * 那一侧；Host 管的是「不许越出授权根」。Host 硬编码几个目录名
-       * 的话，App 配的忽略规则永远轮不上，而模型看到的清单是哪来的
-       * 也说不清。
-       *
-       * **条数也不封顶**（`HP-24`）：原来只给前 256 条、不说没给全，模型据此断定文件不存在。
-       * 条数交给工具观察那一层按配置收口（它会说清截了多少）。
-       */
-      const full = join(target, name);
-      let kind: "file" | "dir" = "file";
-      try {
-        // 用 lstat：链接本身是什么就报什么，不跟过去。
-        kind = lstatSync(full).isDirectory() ? "dir" : "file";
-      } catch {
-        continue;
-      }
-      entries.push({ path: posixRel(root, full), kind });
-    }
+    // Dirent reports the link itself without following it. Every subsequent open still checks the real target.
+    const entries = names.map((item): WorkspaceEntry => ({
+      path: posixRel(root, join(target, item.name)), kind: item.isDirectory() ? "dir" : "file",
+    }));
     // 按名字排序：同一目录每次列出来一样。
     entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
     return { entries };
   }
 
-  search(
-    rootRef: ExactRef<"authorized-root">,
-    query: string,
-    path: string,
-  ): { matches: WorkspaceMatch[]; truncated: boolean } {
-    if (query.length < 1) {
-      throw createPrologueError("RUNTIME_OPTIONS_INVALID", "query is required.");
-    }
-    const root = this.rootPath(rootRef);
-    const start = this.resolvePath(root, path);
-    const matches: WorkspaceMatch[] = [];
-    // 路径可以是目录，也可以是单个文件：把文件当目录去列举会拿到 ENOTDIR，原来被吞掉后答成「没找到」，
-    // 模型据此断定文件里没有这段代码。路径不存在时如实报错，不答「没找到」。
-    let kind: "file" | "dir";
+  async read(request: WorkspaceTextRequest): Promise<WorkspaceTextFile> {
+    const root = this.rootPath(request.rootRef);
+    const target = this.resolvePath(root, request.path);
+    const { handle, size } = openRegularFile(target);
     try {
-      const stat = statSync(start);
-      kind = stat.isFile() ? "file" : "dir";
-    } catch {
-      throw createPrologueError("ROOT_NOT_FOUND", "Path was not found.");
-    }
-    let skippedLarge = 0;
-    const visitFile = (file: string): boolean => {
-      if (matches.length >= MAX_SEARCH) {
-        return false;
+      const decoder = new WorkspaceTextDecoder(size, request);
+      const { digest, bytes } = await hashContents(handle, size, chunk => decoder.push(chunk));
+      if (bytes !== size || fstatSync(handle).size !== size) {
+        throw createPrologueError("WORKSPACE_READ_FAILED", "The file changed size while it was being read.");
       }
-      const rel = posixRel(root, file);
-      if (hitsHardSensitive(rel)) {
-        return true;
+      return { path: posixRel(root, target), digest, ...decoder.finish() };
+    } catch (error) {
+      if (error instanceof RangeError) {
+        throw createPrologueError("WORKSPACE_TOO_LARGE", "The selection does not fit in a string. Try a line window or byte range.");
       }
-      let text: string;
-      try {
-        let buf: Buffer;
-        try {
-          buf = readWholeFile(file, MAX_SEARCH_FILE);
-        } catch (error) {
-          if ((error as { code?: string } | undefined)?.code === "WORKSPACE_TOO_LARGE") skippedLarge += 1;
-          return true;
-        }
-        if (buf.includes(0)) {
-          return true;
-        }
-        text = buf.toString("utf8");
-      } catch {
-        return true;
-      }
-      const lines = text.split("\n");
-      for (let index = 0; index < lines.length; index += 1) {
-        const line = lines[index] ?? "";
-        if (!line.includes(query)) {
-          continue;
-        }
-        matches.push({
-          path: rel,
-          line: index + 1,
-          text: line.length > EXCERPT ? `${line.slice(0, EXCERPT)}…` : line,
-        });
-        if (matches.length >= MAX_SEARCH) {
-          return false;
-        }
-      }
-      return true;
-    };
-    // 没走完（文件数到上界）或结果条数到上界，都如实说「没搜全」，不让「没找到」被读成「不存在」。
-    let walked = 0;
-    if (kind === "file") {
-      visitFile(start);
-    } else {
-      walked = this.walk(root, start, 0, visitFile);
+      throw error;
+    } finally {
+      closeSync(handle);
     }
-    return { matches, truncated: matches.length >= MAX_SEARCH || walked >= MAX_WALK || skippedLarge > 0 };
-  }
-
-  read(
-    rootRef: ExactRef<"authorized-root">,
-    path: string,
-    maxBytes: number = MAX_READ,
-  ): { path: string; text: string; digest: string } {
-    const root = this.rootPath(rootRef);
-    const target = this.resolvePath(root, path);
-    // 打开一次，之后只认这个句柄。原来是「校验一条路径，再按路径重新
-    // 打开」——两次解析之间最后一段可以被换成指向根外的符号链接，
-    // 检查过的和读到的就不是同一个东西了。
-    const safeMax = Number.isFinite(maxBytes) ? Math.floor(maxBytes) : MAX_READ;
-    const buf = readWholeFile(target, Math.min(Math.max(safeMax, MAX_READ), MAX_SEARCH_FILE));
-    // **按字节算**，再解码。顺序反了就变成对解码结果的断言。
-    const digest = createHash("sha256").update(buf).digest("hex");
-    /*
-     * **「这不是文本」和「读不了」分开报。**
-     *
-     * 前者调用方该换一条路走——按资源吸入、或者走 `read-image`；后者是
-     * 真出了事（权限、坏盘、路径不对）。混成一个码，调用方只能把一次
-     * 「换个工具就行」当成故障。
-     *
-     * **两道判据缺一不可。** 空字节挡的是二进制，而它**是合法的 UTF-8**
-     * ——只靠解码判，一份带空字节的文件会被当成文本交出去。解码失败挡
-     * 的是另一头：一段 Latin-1、一个被截断的多字节序列里都没有空字节，
-     * 而 `toString("utf8")` 会把每个坏字节换成 U+FFFD 然后若无其事地交
-     * 出去——**改坏的字节没法被发现**，模型照着一份被悄悄改过的内容去
-     * 改文件。（这句话本来就写在下面按字节读那一段的注释里。）
-     */
-    const notText = (): never => {
-      throw createPrologueError(
-        "WORKSPACE_NOT_TEXT",
-        "That file is not text; read it as a resource instead.",
-      );
-    };
-    if (buf.includes(0)) {
-      notText();
-    }
-    let text: string;
-    try {
-      text = new TextDecoder("utf-8", { fatal: true }).decode(buf);
-    } catch {
-      return notText();
-    }
-    return { path: posixRel(root, target), text, digest };
   }
 
   /**
@@ -278,7 +156,7 @@ export class NodeWorkspace {
     const root = this.rootPath(rootRef);
     const target = this.resolvePath(root, path);
     // 和文本那条同一个理由：打开一次，之后只认这个句柄。
-    const { handle, size } = await openRegularFileAsync(target);
+    const { handle, size } = openRegularFile(target);
     try {
       /*
        * **只读到打开那一刻量出来的大小**：一份一直有人往后追加的文件，读到 EOF 就永远读不完。
@@ -287,30 +165,21 @@ export class NodeWorkspace {
       const start = Math.min(offset, size);
       const window = Buffer.alloc(Math.min(length, size - start, bufferConstants.MAX_LENGTH));
       // **摘要按整份算**，不是这一块——它是整份内容的身份。
-      const hash = createHash("sha256");
-      const scratch = Buffer.alloc(Math.min(STREAM_CHUNK, Math.max(size, 1)));
-      let at = 0;
-      while (at < size) {
-        const { bytesRead: got } = await handle.read(scratch, 0, Math.min(scratch.byteLength, size - at), at);
-        if (got <= 0) break;
-        const chunk = scratch.subarray(0, got);
-        hash.update(chunk);
-        // 这一段和要的那一块重叠的部分抄进去。
-        const from = Math.max(start, at);
-        const to = Math.min(start + window.byteLength, at + got);
-        if (from < to) chunk.copy(window, from - start, from - at, to - at);
-        at += got;
-      }
+      const { bytes: at, digest } = await hashContents(handle, size, (chunk, offset) => {
+        const from = Math.max(start, offset);
+        const to = Math.min(start + window.byteLength, offset + chunk.byteLength);
+        if (from < to) chunk.copy(window, from - start, from - offset, to - offset);
+      });
       // 读的过程中文件变短了：只交真读到的那部分，不交补零的尾巴。
       const filled = Math.max(0, Math.min(window.byteLength, at - start));
       return {
         bytes: new Uint8Array(window.buffer, window.byteOffset, filled),
         totalBytes: at,
-        digest: hash.digest("hex"),
+        digest,
         mediaType: mediaTypeOf(target),
       };
     } finally {
-      await handle.close();
+      closeSync(handle);
     }
   }
 
@@ -324,26 +193,8 @@ export class NodeWorkspace {
   ): { readonly handle: number; readonly byteLength: number } {
     const root = this.rootPath(rootRef);
     const target = this.resolvePath(root, path);
-    let handle: number;
-    try {
-      handle = openSync(target, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
-    } catch (error) {
-      if ((error as { code?: string } | undefined)?.code === "ELOOP") {
-        // 最后一段是符号链接：逃逸尝试，不是找不到。
-        throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
-      }
-      throw createPrologueError("ROOT_NOT_FOUND", "File was not found.");
-    }
-    try {
-      const stat = fstatSync(handle);
-      if (!stat.isFile()) {
-        throw createPrologueError("WORKSPACE_READ_FAILED", "Only regular files can be taken in.");
-      }
-      return { handle, byteLength: stat.size };
-    } catch (error) {
-      closeSync(handle);
-      throw error;
-    }
+    const { handle, size } = openRegularFile(target, "intake");
+    return { handle, byteLength: size };
   }
 
   /** 这一份根在盘上的绝对路径。**只给 Host 自己用**，不出这一层。 */
@@ -405,6 +256,9 @@ export class NodeWorkspace {
       return root;
     }
     const segments = normalized.split("/");
+    if (process.platform === "win32" && !segments.every(windowsFileSegment)) {
+      throw createPrologueError("ROOT_PATH_DENIED", "That path does not name an ordinary workspace file.");
+    }
     const joined = resolve(root, ...segments);
     let cur = root;
     for (let i = 0; i < segments.length; i += 1) {
@@ -477,7 +331,7 @@ export class NodeWorkspace {
    */
   resolveScript(rootId: string, relativePath: string): string {
     const target = this.resolvePath(this.rootPath({ kind: "authorized-root", id: rootId, revision: 1 }), relativePath);
-    closeSync(openRegularFile(target));
+    closeSync(openRegularFile(target).handle);
     return target;
   }
 
@@ -487,57 +341,6 @@ export class NodeWorkspace {
     return this.walkComponents(root, normalized, "read");
   }
 
-  private walk(root: string, dir: string, seen: number, visit: (file: string) => boolean): number {
-    if (seen >= MAX_WALK) {
-      return seen;
-    }
-    let names: string[];
-    try {
-      names = readdirSync(dir);
-    } catch {
-      return seen;
-    }
-    for (const name of names) {
-      if (seen >= MAX_WALK) {
-        return seen;
-      }
-      if (isSkippedDir(name)) {
-        continue;
-      }
-      const full = join(dir, name);
-      if (hitsHardSensitive(posixRel(root, full))) {
-        continue;
-      }
-      let stat;
-      try {
-        stat = lstatSync(full);
-      } catch {
-        continue;
-      }
-      if (stat.isSymbolicLink()) continue;
-      if (stat.isDirectory()) {
-        let canonical = full;
-        try {
-          canonical = realpathSync(full);
-        } catch {
-          continue;
-        }
-        if (!inside(root, canonical) || this.insideHostDir(canonical) || hitsHardSensitive(posixRel(root, canonical))) {
-          continue;
-        }
-        seen = this.walk(root, canonical, seen, visit);
-        continue;
-      }
-      if (!stat.isFile()) {
-        continue;
-      }
-      seen += 1;
-      if (!visit(full)) {
-        return seen;
-      }
-    }
-    return seen;
-  }
 }
 
 function inside(root: string, target: string): boolean {
@@ -563,18 +366,11 @@ function assertInsideAndUnprotected(root: string, canonical: string, access: Pat
   }
 }
 
-/**
- * 只信句柄，不信路径。`O_NOFOLLOW` 让最后一段是符号链接时直接失败，
- * `fstat` 在同一个句柄上判类型和大小——不再有第二次按路径解析。
- */
-/**
- * 只信句柄，不信路径。`O_NOFOLLOW` 让最后一段是符号链接时直接失败，
- * `fstat` 在同一个句柄上判类型——不再有第二次按路径解析。返回的句柄由调用方关。
- */
-function openRegularFile(target: string): number {
+/** Validate exactly the descriptor used for all subsequent reads. */
+function openRegularFile(target: string, purpose: "read" | "intake" = "read"): { handle: number; size: number } {
   let handle: number;
   try {
-    handle = openSync(target, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+    handle = openSync(target, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
   } catch (error) {
     // ELOOP 专指「最后一段是符号链接」，那是逃逸尝试而不是找不到。
     if ((error as { code?: string } | undefined)?.code === "ELOOP") {
@@ -584,7 +380,7 @@ function openRegularFile(target: string): number {
   }
   try {
     const stat = fstatSync(handle);
-    if (stat.isDirectory()) {
+    if (stat.isDirectory() && purpose === "read") {
       // **换 `list`，不是这条路径坏了。**
       throw createPrologueError(
         "WORKSPACE_IS_DIRECTORY",
@@ -594,70 +390,33 @@ function openRegularFile(target: string): number {
     if (!stat.isFile()) {
       throw createPrologueError("WORKSPACE_READ_FAILED", "Only regular files can be read.");
     }
-    return handle;
-  } catch (error) {
-    closeSync(handle);
-    throw error;
-  }
-}
-
-/** 同 `openRegularFile`，异步：按字节读要在块与块之间让出事件循环。 */
-async function openRegularFileAsync(target: string): Promise<{ handle: FileHandle; size: number }> {
-  let handle: FileHandle;
-  try {
-    handle = await openAsync(target, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
-  } catch (error) {
-    // ELOOP 专指「最后一段是符号链接」，那是逃逸尝试而不是找不到。
-    if ((error as { code?: string } | undefined)?.code === "ELOOP") {
-      throw createPrologueError("ROOT_PATH_DENIED", "Path is outside the authorized root.");
-    }
-    throw createPrologueError("ROOT_NOT_FOUND", "File was not found.");
-  }
-  try {
-    const stat = await handle.stat();
-    if (stat.isDirectory()) {
-      throw createPrologueError("WORKSPACE_IS_DIRECTORY", "That path is a directory; list it instead of reading it.");
-    }
-    if (!stat.isFile()) {
-      throw createPrologueError("WORKSPACE_READ_FAILED", "Only regular files can be read.");
-    }
     return { handle, size: stat.size };
   } catch (error) {
-    await handle.close();
+    closeSync(handle);
     throw error;
   }
 }
 
-/** 整份读（文本与搜索）。上限由调用方给；超了说清上限，好让调用方改按行窗读。 */
-function readWholeFile(target: string, max: number): Buffer {
-  const handle = openRegularFile(target);
-  try {
-    const size = fstatSync(handle).size;
-    if (size > max) {
-      /*
-       * **换行窗或按字节读，不是这份文件坏了。**
-       *
-       * 上限写进消息里：不说的话调用方不知道该切多大，只能一次次试。
-       */
-      throw createPrologueError(
-        "WORKSPACE_TOO_LARGE",
-        `That file is ${size} bytes, over the ${max}-byte limit for one whole read; ` +
-          "read a line window instead (the read tool's offset and limit).",
-      );
-    }
-    const buf = Buffer.alloc(size);
-    let filled = 0;
-    while (filled < buf.byteLength) {
-      const got = readSync(handle, buf, filled, buf.byteLength - filled, filled);
-      if (got <= 0) {
-        break;
-      }
-      filled += got;
-    }
-    return filled === buf.byteLength ? buf : buf.subarray(0, filled);
-  } finally {
-    closeSync(handle);
+const readChunk = promisify(read);
+
+/** Hash exactly the bytes passed to the consumer, with one open regular file. */
+async function hashContents(
+  handle: number,
+  size: number,
+  consume: (chunk: Buffer, offset: number) => void,
+): Promise<{ digest: string; bytes: number }> {
+  const hash = createHash("sha256");
+  const scratch = Buffer.alloc(Math.min(STREAM_CHUNK, size));
+  let bytes = 0;
+  while (bytes < size) {
+    const { bytesRead } = await readChunk(handle, scratch, 0, Math.min(scratch.length, size - bytes), bytes);
+    if (bytesRead <= 0) break;
+    const chunk = scratch.subarray(0, bytesRead);
+    hash.update(chunk);
+    consume(chunk, bytes);
+    bytes += bytesRead;
   }
+  return { bytes, digest: hash.digest("hex") };
 }
 
 function posixRel(root: string, full: string): string {
@@ -679,17 +438,16 @@ function safeName(path: string): string {
  * JPEG 好处理——前者能被发现，后者只会在很远的地方炸。
  */
 function mediaTypeOf(path: string): string | undefined {
-  const at = path.lastIndexOf(".");
-  const ext = at < 0 ? "" : path.slice(at + 1).toLowerCase();
-  const known: Readonly<Record<string, string>> = {
-    png: "image/png",
-    jpg: "image/jpeg",
-    jpeg: "image/jpeg",
-    gif: "image/gif",
-    webp: "image/webp",
-    pdf: "application/pdf",
-  };
-  return known[ext];
+  switch (extname(path).toLowerCase()) {
+    case ".txt": return "text/plain";
+    case ".md": case ".markdown": return "text/markdown";
+    case ".json": return "application/json";
+    case ".png": return "image/png";
+    case ".jpg": case ".jpeg": return "image/jpeg";
+    case ".gif": return "image/gif";
+    case ".webp": return "image/webp";
+    case ".pdf": return "application/pdf";
+  }
 }
 
 /**
@@ -715,6 +473,8 @@ export function watchRoot(input: {
   const pending = new Map<string, { count: number; disarm: () => void }>();
   let closed = false;
 
+  const rootName = basename(input.absolute);
+  let sameNameChild = existsSync(join(input.absolute, rootName));
   let watcher: FSWatcher;
   try {
     watcher = watch(input.absolute, { recursive: true });
@@ -749,9 +509,15 @@ export function watchRoot(input: {
      * basename 的事件。原样发出去的话，上层会收到一条指向根外面的
      * 「相对路径」——而它本来就不是根里的路径。
      */
-    if (relative === basename(input.absolute) || relative === "" || relative === ".") {
-      return;
+    if (relative === "" || relative === ".") return;
+    if (relative === rootName) {
+      const present = existsSync(join(input.absolute, relative));
+      if (!present && !sameNameChild) return;
+      sameNameChild = present;
     }
+    try {
+      if (normalizeRelativePath(relative, "read") !== relative.replaceAll("\\", "/")) return;
+    } catch { return; }
     if (input.hostDirs !== undefined && input.hostDirs.length > 0) {
       const key = comparableKey(join(input.absolute, relative));
       if (input.hostDirs.some((dir) => inside(comparableKey(dir), key))) return;

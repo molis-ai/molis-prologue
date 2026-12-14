@@ -24,9 +24,6 @@ const BLANK_BROWSER_SCOPE = "about:blank";
  */
 export const DESKTOP_NO_APP_SCOPE = "desktop:no-app";
 
-/** scope 最多这么长。进回执和规则的东西不该是一整页。 */
-const MAX_SCOPE_CHARS = 200;
-
 /**
  * 核一遍 scope**确实是粗粒度的那一个**。
  *
@@ -40,11 +37,8 @@ const MAX_SCOPE_CHARS = 200;
  * 安装摘要——那两处正是令牌最不该出现的地方。
  */
 export function assertScope(kind: SurfaceKind, raw: string): string {
-  if (raw.length === 0 || raw.length > MAX_SCOPE_CHARS) {
-    throw createPrologueError(
-      "UI_SCOPE_INVALID",
-      `This surface reported a scope of ${String(raw.length)} characters; it must be between 1 and ${String(MAX_SCOPE_CHARS)}.`,
-    );
+  if (typeof raw !== "string" || !raw.length) {
+    throw createPrologueError("UI_SCOPE_INVALID", "A surface needs a nonempty scope.");
   }
   if (kind === "browser") {
     /*

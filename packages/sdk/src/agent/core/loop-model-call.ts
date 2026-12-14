@@ -9,8 +9,6 @@ import {
   armBoundedTimeout,
   createPrologueError,
   errorFromUnknown,
-  fingerprintText,
-  stableStringify,
   type RandomSource,
 } from "../../kernel/core/index.js";
 import type { ModelNetworkHandle, ModelNetworkPort } from "../../host/core/index.js";
@@ -19,10 +17,11 @@ import {
   DEFAULT_MODEL_TIMEOUT_MS,
   decidePromptCache,
   decideRetry,
-  estimateTokens,
+  dispatchedUsage,
+  Utf8ByteCounter,
   mergeUsageSnapshot,
+  paramsForTarget,
   prepareWire,
-  unknownUsage,
   withParamDefaults,
   type ModelEvent,
   type ModelParamDefaults,
@@ -34,8 +33,8 @@ import {
 import { isContextOverflow, type MemoryMessageProjection } from "../../context/core/index.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
 import {
-  assertWindowFits,
-  historyToRequest,
+  assertWindowFits, dispatchReceipt,
+  forgetForeignState,
   runtimePromptRecord,
   type AgentHistoryRecord,
   type WindowPicture,
@@ -44,12 +43,12 @@ import { windowPictureMediaType } from "../../tool/core/index.js";
 import { startAhead } from "./loop-concurrency.js";
 import { repeatNoticeText } from "./repeat-notice.js";
 import { sentHistoryOf, type LoopScope, type TurnState, type TurnStep } from "./loop-state.js";
+import { projectDialogue, type PreviousDispatch } from "./model-dialogue.js";
 import type { ModelRequestObservationContext } from "./loop-contract.js";
 import type { AgentControl } from "./control.js";
 
-import { keyFor, refreshMemoryHistory } from "./loop-boundary.js";
+import { keyFor, refreshMemoryHistory, refreshObservations } from "./loop-boundary.js";
 
-const MAX_OVERFLOW_COMPACTIONS = 2;
 /** Internal carrier attached by composition for config.model defaults resolved per target protocol. */
 const AGENT_MODEL_PARAM_DEFAULTS = Symbol.for("prologue.agent.modelParamDefaults");
 
@@ -68,6 +67,7 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
   // 既没结束也没失败，和单次调用那边是同一个坑。
   let bound: BoundAttachments;
   try {
+    if (await refreshObservations(input, history)) state.compactionEpoch += 1;
     if (await refreshMemoryHistory(input, history)) {
       state.compactionEpoch += 1;
     }
@@ -118,7 +118,7 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
         if (compacted.summaryOnly && input.guards.continueWhenCompactionFails !== false) {
           try {
             const visible = sentHistoryOf(history, input.guards.microCompaction);
-            assertWindowFits({ prefix: prefix(), history: visible, windowTokens, tools: input.recipe.toolSpecs(), counter: input.guards.tokenCounter });
+            assertWindowFits({ prefix: prefix(), note: state.repeatNote, history: visible, windowTokens, tools: input.recipe.toolSpecs(), counter: input.guards.tokenCounter });
             fits = true;
           } catch { /* 放不下：照旧失败 */ }
         }
@@ -134,8 +134,10 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
       concludeHalt(turnState.pending, false);
       return;
     }
+    if (await refreshObservations(input, history)) state.compactionEpoch += 1;
     assertWindowFits({
       prefix: prefix(),
+      note: state.repeatNote,
       history: sentHistoryOf(history, input.guards.microCompaction),
       windowTokens,
       tools: input.recipe.toolSpecs(),
@@ -217,7 +219,7 @@ function createParserEmit(scope: LoopScope, turnState: TurnState): (event: Model
     if (event.type === "tool-call") {
       turnState.pending.push(event.call);
       // **先入账再调用。**
-      input.run.emit(event);
+      input.run.emit({ type: "tool-call", call: event.call });
       startEarly(event.call);
       return;
     }
@@ -238,6 +240,7 @@ function createParserEmit(scope: LoopScope, turnState: TurnState): (event: Model
      *     模型的。未知帧同理：没读懂的东西不该变成模型说过的话。
      */
     if (
+      event.type === "tool-generation" ||
       event.type === "model-reported" ||
       event.type === "reasoning-delta" ||
       event.type === "unknown" ||
@@ -278,35 +281,11 @@ function prepareTargetRequest(
 ) {
   const { input, state } = scope;
   const adapter = input.wire.selectAdapter(target.protocol);
-  const prompt = input.recipe.prompt();
-  const tools = input.recipe.toolSpecs();
-  const listedTools = input.recipe.listedToolNames?.() ?? [];
-  // 这一次摆给模型的名字：回复里点的名字只认这一份（`mayRunCall`）。
-  turnState.offered = new Set([...tools.map((tool) => tool.name), ...listedTools]);
-  const toolsFingerprint = fingerprintText(stableStringify([tools, listedTools]));
-  const staticSystem = prompt.messages
-    .filter((message) => message.role === "system" && message.zone !== "dynamic")
-    .map((message) => message.text);
-  const prefixBasis =
-    staticSystem.length > 0
-      ? staticSystem
-      : prompt.messages
-          .filter((message) => message.role === "system")
-          .map((message) => [message.zone ?? "static", message.text]);
-  const prefixHash = fingerprintText(stableStringify(prefixBasis));
+  const { prompt, tools, listedTools, offered, observation, messages, transcript, declarations } = projectDialogue(
+    input, target, adapter, state.repeatNote ? [...history, state.repeatNote] : history, images);
+  turnState.offered = offered;
+  const { prefixHash, toolsHash: toolsFingerprint } = observation;
   const cutKey = microCompactionCutKey(scope.history, history);
-  // 待发的重复提醒只拼进这一次的请求，不进历史，也不动前缀指纹。
-  const note = state.repeatNote;
-  const projected = historyToRequest(
-    prompt.messages.map((message) => ({ kind: "text" as const, ...message })),
-    note === undefined ? history : [...history, note],
-    target,
-    images,
-  );
-  /*
-   * 前缀指纹只含真正会改写缓存前缀的维：目标身份、静态系统前缀、工具面、压缩代次与微压缩切点。
-   * **不包含 `scope.history.length` 与 Dynamic `system` 区**：多轮追加与动态系统提示不会破坏静态前缀缓存。
-   */
   const sending = [
     target.protocol,
     target.endpoint,
@@ -346,23 +325,20 @@ function prepareTargetRequest(
   ) {
     targetDefaults.includeUsage = input.recipe.defaultIncludeUsage;
   }
-  const params = withParamDefaults(targetDefaults as ModelParamDefaults, input.recipe.start.params);
+  const params = withParamDefaults(targetDefaults as ModelParamDefaults, paramsForTarget(input.recipe.start, target));
   const wired = prepareWire(adapter, {
     model: target.model,
     messages: prompt.messages,
     params,
     tools,
     listedTools,
-    transcript: projected.transcript,
+    transcript,
     attachments: bound.wire,
     cache: { useCache: cache.useCache },
   }, emit);
-  const observation: ModelRequestObservationContext = {
-    prefixHash,
-    toolsHash: toolsFingerprint,
-    ...(adapter.promptIncludesCache === undefined ? {} : { promptIncludesCache: adapter.promptIncludesCache }),
-  };
-  return { wired, sending, messages: projected.messages, observation };
+  const previous = input.guards.compactor && input.recipe.start.promptCache !== "off"
+    ? { target, transcript, declarations } : undefined;
+  return { wired, sending, messages, observation, previous };
 }
 
 /**
@@ -383,7 +359,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
   } = scope;
   const parserEmit = createParserEmit(scope, turnState);
   // 旧观察收成标记只发生在这一层：历史本身、事件账都一字不改。
-  const sentHistory = sentHistoryOf(history, input.guards.microCompaction);
+  let sentHistory = sentHistoryOf(history, input.guards.microCompaction);
   /** 这一步窗口图的占位串和类型（按记录对象索引，防重复 `callId` 碰撞）。只服务这一次模型调用，不写进历史。 */
   const windowPlaceholders = new Map<AgentHistoryRecord, WindowPicture>();
   let windowSubstitutions: BoundAttachments["substitutions"] = [];
@@ -438,13 +414,16 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
      * **每换一个目标就重新走一遍准备**：换协议要换 adapter，换模型
      * 要换请求体。沿用上一个目标的请求体就是拿 A 的线发给 B。
      */
+    let previous: PreviousDispatch | undefined;
     let messages: readonly MemoryMessageProjection[], observation: ModelRequestObservationContext, preparedSending: string;
     try {
       // 备选是另一笔调用；前一个目标已记账时，仍须在派出前服从预算。
       input.run.usage.assertCanDispatch();
       budget.assertCanDispatch(await input.run.now());
+      if (forgetForeignState(history, target)) sentHistory = sentHistoryOf(history, input.guards.microCompaction);
       const prepared = prepareTargetRequest(scope, target, sentHistory, windowPlaceholders, bound, parserEmit, turnState);
       turnState.wired = prepared.wired;
+      previous = prepared.previous;
       messages = prepared.messages; observation = prepared.observation; preparedSending = prepared.sending;
     } catch (error) {
       done({ type: "failed", error: errorFromUnknown(error) });
@@ -455,20 +434,32 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
     for (let attempt = 1; ; attempt += 1) {
       let handle: ModelNetworkHandle | undefined;
       /** 这一次收到过多少字节。**收到过就不许重发也不许换目标**。 */
-      let frameBytes = 0;
+      const frames = new Utf8ByteCounter();
       state.generationInterrupted = false;
       let outcome: "completed" | "cancelled" | undefined;
       turnState.reportedUsage = undefined;
+      let confirmed = false;
+      const confirmDispatch = () => {
+        if (confirmed) return;
+        confirmed = true;
+        // Only the dispatched target counts. A summary, dropped record, compacted observation or
+        // a handle cancelled before dispatch cannot consume the Session's unread notices.
+        for (const [index, record] of sentHistory.entries()) {
+          const receipt = record[dispatchReceipt];
+          if (!receipt?.acknowledge || (record.kind === "tool-result" && history[index] !== record)) continue;
+          const acknowledge = receipt.acknowledge;
+          delete receipt.acknowledge;
+          acknowledge();
+        }
+      };
       let recorded = false;
       const recordUsage = async (): Promise<void> => {
         if (handle === undefined || recorded) return;
-        const receipt = turnState.reportedUsage ?? {
-          ...unknownUsage(),
-          input: estimateTokens(ready.body.byteLength),
-          output: estimateTokens(frameBytes),
-        };
-        input.run.usage.record(receipt, (await input.run.now()).wallTimeMs);
         recorded = true;
+        confirmDispatch();
+        const raw = dispatchedUsage(turnState.reportedUsage, ready.body.byteLength, frames.bytes);
+        const atMs = await input.run.now().then(now => now.wallTimeMs, () => undefined);
+        const receipt = input.run.usage.record(raw, atMs, target);
         budget.record(receipt);
         input.run.emit({ type: "usage-recorded", callId: handle.id, receipt });
       };
@@ -478,6 +469,10 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
        */
       const { credentialRef, withheld } = keyFor(target, input.recipe.start);
       try {
+        if (attempt > 1) {
+          input.run.usage.assertCanDispatch();
+          budget.assertCanDispatch(await input.run.now());
+        }
         handle = await input.wire.host.prepareModelNetwork({
           channel: "model",
           endpoint: target.endpoint,
@@ -499,17 +494,32 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
           return "end";
         }
         if (!state.generationInterrupted) {
+          const skills = sentHistory.flatMap(record => record.skillAccess ? [record.skillAccess] : []);
+          const sources = [...new Set(sentHistory.flatMap(record => record.observationIds ?? []))];
           outcome = await input.wire.host.executeModelNetwork({
             handle,
+            ...((skills.length || sources.length) && { beforeDispatch: async () => {
+              const now = sources.length ? (await input.run.now()).wallTimeMs : 0;
+              return () => {
+                if (!skills.every(available => available())) {
+                  throw createPrologueError("SKILL_NOT_FOUND", "A skill was withdrawn before dispatch.");
+                }
+                if (input.work.canUseObservation && !sources.every(id => input.work.canUseObservation!(id, now))) {
+                  throw createPrologueError("RESOURCE_NOT_PUBLISHED", "An observation was withdrawn before dispatch.");
+                }
+              };
+            } }),
             onFrame: (chunk) => {
-              frameBytes += chunk.length;
+              if (chunk.length && !frames.bytes) confirmDispatch();
+              frames.push(chunk);
               ready.parser.push(chunk);
               abortLiveGeneration();
             },
           });
           ready.parser.finish(outcome);
-          if (outcome === "completed" || frameBytes > 0 || (await input.wire.host.inspectModelNetwork(handle)).dispatched) {
+          if (outcome === "completed" || frames.bytes > 0 || (await input.wire.host.inspectModelNetwork(handle)).dispatched) {
             state.lastSent = preparedSending;
+            state.lastDispatch = previous;
             await recordUsage();
           }
         } else {
@@ -531,9 +541,14 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
         state.repeatNote = undefined; // 带着重复提醒的那次请求发成了：提醒只给这一次。
         break targets;
       } catch (error) {
-        const signal = await readRetrySignal(input.wire.host, handle, frameBytes);
-        if (frameBytes > 0 || signal?.dispatched) state.lastSent = preparedSending;
-        if (frameBytes > 0 || (signal?.dispatched && (runCancelled() || state.generationInterrupted || needsReconcile()))) {
+        if (frames.bytes > 0 && (runCancelled() || state.generationInterrupted || needsReconcile())) {
+          ready.parser.finish("cancelled");
+        }
+        const signal = await readRetrySignal(input.wire.host, handle, frames.bytes);
+        // Settle this handle once before any retry, fallback, overflow recovery or terminal path.
+        if (frames.bytes > 0 || signal?.dispatched) {
+          state.lastSent = preparedSending;
+          state.lastDispatch = previous;
           await recordUsage();
         }
         if (stopIfHalted(turnState.pending, false)) {
@@ -558,7 +573,6 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
         }
         const refused = errorFromUnknown(error);
         if (isLocalModelRejection(refused.code)) {
-          if (signal?.dispatched) await recordUsage();
           if (turnState.pending.length > 0) emitUnexecuted(turnState.pending, "interrupted", false);
           done({ type: "failed", error: refused });
           return "end";
@@ -566,7 +580,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
         /*
          * 准备时就被拒、再发一次也不会变的（地址闸、通道没放行、不带钥匙又不是放行的目标）：不等不重试，直接换备选或收尾。
          */
-        const cannotChange = keylessRefused
+        const cannotChange = keylessRefused || refused.code === "MODEL_NOT_FOUND"
           || (prepareRefusal !== undefined && (prepareRefusal.code === "NETWORK_TARGET_DENIED" || prepareRefusal.code === "NETWORK_CHANNEL_DENIED"));
         const waitMs =
           signal === undefined || cannotChange
@@ -579,6 +593,13 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
                 remainingMs: callTimeoutMs - ((await input.run.now()).monotonicMs - callStartedMs),
               });
         if (waitMs !== undefined && signal !== undefined) {
+          try {
+            input.run.usage.assertCanDispatch();
+            budget.assertCanDispatch(await input.run.now());
+          } catch (exhausted) {
+            if (!stopIfHalted(turnState.pending, false)) done({ type: "failed", error: errorFromUnknown(exhausted) });
+            return "end";
+          }
           await waitAnnounced(input.run, { model: target.model, attempt, waitMs, signal, error }, runCancelled, input.guards.control);
           if (stopIfHalted(turnState.pending, false)) {
             return "end";
@@ -594,7 +615,6 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
          * App 拒绝派出的不换：拒的是这一跑的授权，不是这个目标，换了也一样被拒。
          */
         if (next !== undefined && signal !== undefined && canSendAgain(signal) && errorFromUnknown(error).code !== "EFFECT_NOT_AUTHORIZED") {
-          if (signal.dispatched) await recordUsage();
           input.run.emit({
             type: "fallback",
             from: target.model,
@@ -603,21 +623,11 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
           });
           continue targets;
         }
-        /*
-         * **对方明确报窗口溢出：压一次，从同一个触发点续。**
-         *
-         * 「每种溢出只试一轮」不用另设开关：压一次之后历史就是
-         * 「一份摘要 + 最近几条」，正好是 `compactOnce` 判为「没有
-         * 旧段可压」的形状。所以同一个触发点上压第二次必然返回
-         * `false`，循环自己就停了。
-         *
-         * 另设一个「这一跑压过了」的开关反而是错的：它会把后面几轮
-         * 攒出新历史之后那次**该压的**压缩也一并挡掉。
-         */
-        if (state.compactionsForOverflow < MAX_OVERFLOW_COMPACTIONS && isContextOverflow(errorFromUnknown(error))) {
-          state.compactionsForOverflow += 1;
-          const compacted = await compactOnce();
-          if (compacted.status === "compacted") {
+        // Retry overflow once per actual model turn. A resampled request keeps its turn number.
+        if (state.overflowRetriedTurn !== state.turn && isContextOverflow(errorFromUnknown(error))) {
+          state.overflowRetriedTurn = state.turn;
+          const compacted = await compactOnce(true);
+          if (compacted.status === "compacted" || compacted.status === "referenced") {
             if (!(await applyModelBoundary())) {
               concludeHalt(turnState.pending, false);
               return "end";
@@ -640,7 +650,6 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
             return "end";
           }
         }
-        if (signal?.dispatched) await recordUsage();
         ready.parser.fail(mapNetworkError(error));
         break targets;
       } finally {
@@ -657,7 +666,9 @@ function mapNetworkError(error: unknown): import("../../kernel/core/index.js").P
   if (
     mapped.code === "CANCELLED" ||
     mapped.code === "MODEL_HTTP_ERROR" ||
+    mapped.code === "MODEL_NOT_FOUND" ||
     mapped.code === "MODEL_NETWORK_FAILED" ||
+    mapped.code === "MODEL_BUDGET_EXCEEDED" ||
     mapped.code === "AGENT_BUDGET_EXCEEDED" ||
     // App 在派出前拒绝：什么都没发出去，不是网络问题。
     mapped.code === "EFFECT_NOT_AUTHORIZED" ||
@@ -672,8 +683,8 @@ function mapNetworkError(error: unknown): import("../../kernel/core/index.js").P
 
 /** Local authorization and context gates reject this Run, not a Provider target. */
 function isLocalModelRejection(code: string): boolean {
-  return code.startsWith("MEMORY_") || ["CONTEXT_BUDGET_EXCEEDED", "CONTEXT_SOURCE_MISSING", "STORAGE_CONFLICT",
-    "EFFECT_NOT_AUTHORIZED", "AGENT_BUDGET_EXCEEDED"].includes(code);
+  return code.startsWith("MEMORY_") || code === "SOURCE_REVISION_REVOKED" || ["CONTEXT_BUDGET_EXCEEDED", "CONTEXT_SOURCE_MISSING", "STORAGE_CONFLICT",
+    "EFFECT_NOT_AUTHORIZED", "SKILL_NOT_FOUND", "RESOURCE_NOT_PUBLISHED", "AGENT_BUDGET_EXCEEDED", "MODEL_BUDGET_EXCEEDED"].includes(code);
 }
 
 /**

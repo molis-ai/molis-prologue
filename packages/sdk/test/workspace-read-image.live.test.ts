@@ -1,3 +1,4 @@
+import { crc32 } from "node:zlib";
 import { createServer } from "node:http";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,6 +8,14 @@ import { testNodeHost } from "./support/node-host.js";
 import { createRuntime, type ToolRunner, type ModelEvent, type ModuleConfig, type ScenarioPack, type PrologueError, type PrologueHost } from "../src/index.js";
 
 const PNG = readFileSync(new URL("./fixtures/workspace-images/sample.png", import.meta.url));
+// A legal private ancillary chunk before IEND makes a large file without a large decoded bitmap.
+function largePng() {
+  const chunk = Buffer.alloc(4_000_012);
+  chunk.writeUInt32BE(chunk.length - 12);
+  chunk.write("prOl", 4);
+  chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4);
+  return Buffer.concat([PNG.subarray(0, -12), chunk, PNG.subarray(-12)]);
+}
 const JPEG = readFileSync(new URL("./fixtures/workspace-images/sample.jpg", import.meta.url));
 const GIF = Buffer.from("GIF89a\x01\x00\x01\x00\x00\x00\x00;", "latin1");
 
@@ -31,7 +40,7 @@ function withoutIntake(): PrologueHost {
   };
 }
 
-async function ready(host: PrologueHost = testNodeHost()) {
+async function ready(host: PrologueHost = testNodeHost(), maxImageBytes?: number) {
   const at = mkdtempSync(join(tmpdir(), "img-"));
   closers.push(() => rmSync(at, { recursive: true, force: true }));
   writeFileSync(join(at, "shot.png"), PNG);
@@ -43,6 +52,7 @@ async function ready(host: PrologueHost = testNodeHost()) {
   const runtime = await createRuntime({
     app: { appId: "prologue.harness", appVersion: "0.1.0" },
     host,
+    ...(maxImageBytes === undefined ? {} : { config: { tool: { maxImageBytes } } }),
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
@@ -129,8 +139,8 @@ describe("读工作区图片给模型", () => {
   });
 
   it("超限在 Host 打开文件时拒绝，资源未发布", async () => {
-    const { at, runtime, call } = await ready();
-    writeFileSync(join(at, "huge.png"), Buffer.concat([PNG, Buffer.alloc(4_000_000)]));
+    const { at, runtime, call } = await ready(testNodeHost(), 4_000_000);
+    writeFileSync(join(at, "huge.png"), largePng());
     const before = runtime.resources.publishedBytes;
     const failed = await failure(() => call("huge.png"));
     expect(failed.code).toBe("RESOURCE_LIMIT_EXCEEDED");
@@ -194,11 +204,11 @@ describe("读工作区图片给模型", () => {
 describe("模型调 read-image 之后，下一轮真的看得到那张图", () => {
   async function loop(
     protocol: "anthropic-compatible" | "openai-compatible", path: string,
-    options: { host?: PrologueHost; pack?: ScenarioPack; config?: ModuleConfig } = {},
+    options: { host?: PrologueHost; pack?: ScenarioPack; config?: ModuleConfig; shot?: Buffer } = {},
   ) {
     const at = mkdtempSync(join(tmpdir(), "img-loop-"));
     closers.push(() => rmSync(at, { recursive: true, force: true }));
-    writeFileSync(join(at, "shot.png"), PNG);
+    writeFileSync(join(at, "shot.png"), options.shot ?? PNG);
     writeFileSync(join(at, "photo.jpg"), JPEG);
     const bodies: string[] = [];
     const server = createServer(async (request, response) => {
@@ -278,6 +288,31 @@ describe("模型调 read-image 之后，下一轮真的看得到那张图", () =
     };
     return { events, bodies, runtime, readStandalone };
   }
+
+  it.each(["anthropic-compatible", "openai-compatible"] as const)(
+    "sends a complete PNG over four million bytes on %s", async protocol => {
+      const shot = largePng();
+      const { events, bodies } = await loop(protocol, "shot.png", {
+        shot,
+        ...(protocol === "openai-compatible" && {
+          pack: { id: "pictures", config: { tool: { maxImageBytes: 1024 } } },
+          config: { tool: { maxImageBytes: Infinity } },
+        }),
+      });
+      expect(events.find(event => event.type === "tool-result")).toMatchObject({ outcome: "returned" });
+      expect(events.at(-1)?.type).toBe("completed");
+      expect(bodies).toHaveLength(2);
+      expect(occurrences(bodies[1]!, shot.toString("base64"))).toBe(1);
+      expect(JSON.stringify(events).includes(shot.toString("base64"))).toBe(false);
+    });
+
+  it("uses an explicit per-image budget from a scene only for that scene", async () => {
+    const { events, readStandalone } = await loop("anthropic-compatible", "shot.png", {
+      pack: { id: "pictures", config: { tool: { maxImageBytes: PNG.length - 1 } } },
+    });
+    expect(events.find(event => event.type === "tool-result")).toMatchObject({ outcome: "failed", errorCode: "RESOURCE_LIMIT_EXCEEDED" });
+    expect(attached(await readStandalone("shot.png")).imageRef).toBeDefined();
+  });
 
   it.each(["maxItemBytes", "maxBatchBytes"] as const)("场景包的 %s 在发图前生效，独立工具仍可读同一张图", async (key) => {
     const host = testNodeHost();

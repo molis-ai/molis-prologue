@@ -1,11 +1,13 @@
+import { runScopedCodeScript } from "../src/tool/core/index.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRuntime, type ModelEvent } from "../src/index.js";
+import { createPrologueError, createRuntime, type ModelEvent } from "../src/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 import {
   DEFAULT_CODE_LIMITS,
   prepareCodeScript,
   runCodeScript,
   toolsNamedIn,
+  type CodeLimits,
   type CodeScript,
   type CodeToolRunner,
   type PrologueError,
@@ -157,6 +159,46 @@ describe("这门语言里没有磁盘和网络", () => {
     expect(trace.seen).toEqual([]);
   });
 
+  it.each(["outside", "false", "result", "cycle"])("does not substitute a missing loop item or lose completed writes (%s)", async mode => {
+    const trace = tracker();
+    const first = { id: "before", call: "save", args: {} };
+    const bad: Record<string, unknown> = { item: mode !== "false" };
+    if (mode === "cycle") {
+      delete bad.item;
+      bad.list = [bad];
+    }
+    const next = { id: "bad", call: "save", args: { value: bad } };
+    const script = (mode === "result" ? { steps: [first], result: bad }
+      : { steps: [first, mode === "false" ? { id: "loop", forEach: { literal: [7] }, body: [next] } : next] }) as CodeScript;
+    const result = await runCodeScript({ script, allowed: ["save"], run: trace.run });
+    expect(result).toMatchObject({ state: "failed", stoppedAt: mode === "result" ? "result" : "bad",
+      calls: [{ stepId: "before", state: "succeeded" }] });
+    expect(trace.seen).toHaveLength(1);
+  });
+
+  it("restores the outer loop item after the inner list", async () => {
+    const trace = tracker();
+    const result = await runCodeScript({ script: { steps: [{
+      id: "outer", forEach: { literal: [0, false] }, body: [
+        { id: "inner", forEach: { literal: ["inner"] }, body: [{ id: "a", call: "read", args: { path: { item: true } } }] },
+        { id: "b", call: "read", args: { path: { item: true } } },
+      ],
+    }] }, allowed: ["read"], run: trace.run });
+    expect(result.state).toBe("succeeded");
+    expect(trace.seen.map(call => (call.args as { path: unknown }).path)).toEqual(["inner", 0, "inner", false]);
+  });
+
+  it("keeps the committed receipt when the caller requests a non-JSON value as a preview", async () => {
+    const trace = tracker();
+    const input = { script: { steps: [{ id: "a", call: "save", args: {} }], result: { literal: 1n } }, allowed: ["save"], run: trace.run };
+    const preview = await runCodeScript({ ...input, limits: { maxResultChars: 100 } });
+    expect(preview).toMatchObject({ state: "succeeded", calls: [{ stepId: "a", state: "succeeded" }], resultTruncated: true });
+    expect(preview.result).toContain("preview unavailable");
+    expect(trace.seen).toHaveLength(1);
+    const full = await runCodeScript({ ...input, run: async () => "another" });
+    expect(full.result).toBe(1n);
+  });
+
   it("**循环一个不是列表的东西就停**", async () => {
     /*
      * 前一步的结果是一段文本，拿它当列表循环——JS 里 `for...of` 会
@@ -264,12 +306,7 @@ describe("求交：跑之前就失败", () => {
   });
 
   it("**跑起来之后步骤换不了工具,名单也放宽不了**", async () => {
-    /*
-     * 顶层那几步进解释器时**逐个复制过**，改原来那个对象改不动它们。
-     * 循环体里的那些没有——所以这一条要从循环里改，那才是够得着的
-     * 那条路：预检查的是「清单点的都在名单里」，而步骤对象仍是原来
-     * 那几个。
-     */
+    // 已检查的工具名不能在调用之间换掉，嵌套步骤也一样。
     const allowed = ["read"];
     const inner = { id: "inner", call: "read", args: {} };
     const done = await runCodeScript({
@@ -295,6 +332,101 @@ describe("求交：跑之前就失败", () => {
     expect(done.why).toContain("does not allow");
     // 第一圈跑过了，第二圈那一次**没发出去**。
     expect(done.calls).toHaveLength(1);
+  });
+
+  it("isolates loop bodies, arguments shared across steps, result and explicit budgets", async () => {
+    const values = { title: "original" };
+    const item = { field: { literal: values } };
+    const body = [{ id: "put", call: "save", args: item }];
+    const result = { literal: "original" };
+    const limits = { ...DEFAULT_CODE_LIMITS, maxCalls: 2 };
+    const script = { steps: [{ id: "loop", forEach: { literal: [0, 1] }, body }], result };
+    const observed: string[] = [];
+    const done = await runCodeScript({ script, allowed: ["save"], limits, now: clock(), run: async ({ args }) => {
+      const field = args.field as { title: string };
+      observed.push(field.title);
+      if (observed.length === 1) {
+        field.title = "callback";
+        values.title = "caller";
+        result.literal = "caller";
+        limits.maxCalls = 3;
+        body.push({ id: "extra", call: "save", args: item });
+      }
+      return "ok";
+    } });
+    expect(observed).toEqual(["original", "original"]);
+    expect(done.state).toBe("succeeded");
+    expect(done.result).toBe("original");
+  });
+
+  it("isolates data received by each call in a repeating loop", async () => {
+    const seen: number[] = [];
+    const done = await runCodeScript({ now: clock(), allowed: ["apply"],
+      script: { steps: [{ id: "each", forEach: { literal: [1, 2] },
+        body: [{ id: "set", call: "apply", args: { value: { literal: { n: 1 } } } }] }] },
+      run: async ({ args }) => { seen.push((args.value as { n: number }).n++); return "done"; },
+    });
+    expect(done.state).toBe("succeeded");
+    expect(seen).toEqual([1, 1]);
+  });
+
+  it.each([null, { id: "two", call: "save" }, { id: "two", call: "save", args: null }])(
+    "does not dispatch any step if a later declaration is malformed %j", async bad => {
+      const seen: string[] = [];
+      const script = { steps: [{ id: "one", call: "save", args: {} }, bad] } as unknown as CodeScript;
+      await expect(runCodeScript({ script, allowed: ["save"], now: clock(),
+        run: async ({ tool }) => { seen.push(tool); return "saved"; } })).rejects.toMatchObject({ code: "CODE_MODE_INVALID" });
+      expect(seen).toEqual([]);
+    });
+
+  it("captures even a computed script only once", async () => {
+    const seen: string[] = [];
+    let reads = 0;
+    const done = await runCodeScript({
+      get script() { return { steps: [{ id: "one", call: "read", args: { path: { literal: ++reads } } }] }; },
+      allowed: ["read"], now: clock(), run: async ({ args }) => { seen.push(String(args.path)); return "read"; },
+    });
+    expect(done.state).toBe("succeeded");
+    expect(seen).toEqual(["1"]);
+  });
+
+  it.each([null, { list: null }, { object: null }])("retains earlier receipts on an invalid expression %j", async expression => {
+    const done = await runCodeScript({ script: { steps: [{ id: "one", call: "save", args: {} },
+      { id: "two", call: "save", args: { value: expression as never } }] }, allowed: ["save"], now: clock(), run: async () => "saved" });
+    expect(done.state).toBe("failed");
+    expect(done.stoppedAt).toBe("two");
+    expect(done.calls.map(call => call.text)).toEqual(["saved"]);
+  });
+
+  it.each(["callback", "signal", "none"])("yields to cancellation during a loop without I/O (%s)", async mode => {
+    const controller = new AbortController();
+    const trace = tracker();
+    const script: CodeScript = { steps: [
+      { id: "outer", forEach: { literal: Array(100).fill("a") }, body: [
+        { id: "inner", forEach: { literal: Array(200).fill("b") }, body: [
+          { id: "empty", forEach: { literal: [] }, body: [{ id: "skip", call: "save", args: {} }] },
+        ] },
+      ] },
+      { id: "after", call: "save", args: {} },
+    ] };
+    const timer = setTimeout(() => { if (mode !== "none") controller.abort(); }, 0);
+    try {
+      const common = { script, allowed: ["save"], run: trace.run };
+      const result = mode === "signal" ? await runScopedCodeScript(common, controller.signal)
+        : await runCodeScript({ ...common, cancelled: () => controller.signal.aborted });
+      expect(result.state).toBe(mode === "none" ? "succeeded" : "cancelled");
+      expect(trace.seen).toHaveLength(mode === "none" ? 1 : 0);
+    } finally { clearTimeout(timer); }
+  });
+
+  it("checks cancellation again after a pending clock read", async () => {
+    const seen: string[] = [];
+    let reads = 0;
+    const done = await runCodeScript({ script: { steps: [{ id: "one", call: "save", args: {} }] }, allowed: ["save"],
+      limits: { ...DEFAULT_CODE_LIMITS, maxMs: 10_000 }, now: async () => ++reads, cancelled: () => reads >= 2,
+      run: async ({ tool }) => { seen.push(tool); return "saved"; } });
+    expect(seen).toEqual([]);
+    expect(done.state).toBe("cancelled");
   });
 
   it("**跑起来之后加不了步骤**", async () => {
@@ -330,21 +462,47 @@ describe("求交：跑之前就失败", () => {
     ).toBe("CODE_MODE_INVALID");
   });
 
-  it("**嵌套太深也拒**", () => {
-    // 没有底的嵌套是另一种循环。
+  it("按调用方明确设置的嵌套深度执行", () => {
+    const maxDepth = 3;
     let script: CodeScript = { steps: [{ id: "leaf", call: "read", args: {} }] };
-    for (let at = 0; at <= DEFAULT_CODE_LIMITS.maxDepth; at += 1) {
+    for (let at = 0; at <= maxDepth; at += 1) {
       script = {
         steps: [{ id: `n${at}`, forEach: { literal: [1] }, body: script.steps }],
       };
     }
-    expect(fail(() => prepareCodeScript({ script, allowed: ["read"] })).code).toBe(
+    expect(fail(() => prepareCodeScript({ script, allowed: ["read"], limits: { maxDepth } })).code).toBe(
       "CODE_MODE_INVALID",
     );
   });
 });
 
 describe("有界", () => {
+  it("executes a finite deeply nested list without charging a second call or clock budget", async () => {
+    let script: CodeScript = { steps: [{ id: "get", call: "read", args: { value: { item: true } } }] };
+    for (let n = 0; n < 9; ++n) script = {
+      steps: [{ id: "level-" + n, forEach: { literal: n === 0 ? Array.from({ length: 61 }, (_, i) => i) : [0] }, body: script.steps }],
+    };
+    expect(prepareCodeScript({ script, allowed: ["read"] }).tools).toEqual(["read"]);
+    expect(toolsNamedIn(script)).toEqual(["read"]);
+    let clockReads = 0;
+    const done = await runCodeScript({ script, allowed: ["read"], now: async () => ++clockReads * 90_000,
+      run: async ({ args }) => String(args.value) });
+    expect(done.state).toBe("succeeded");
+    expect(done.calls).toHaveLength(61);
+    expect(done.result).toBe("60");
+    expect(clockReads).toBe(0);
+  });
+
+  it("does not require a clock when no timeout was requested", async () => {
+    const result = await runCodeScript({ script: FIVE, allowed: ["read"], run: async () => "read", limits: { maxCalls: 5 } });
+    expect(result.state).toBe("succeeded");
+    expect(result.calls).toHaveLength(5);
+    const trace = tracker();
+    await expect(runCodeScript({ script: FIVE, allowed: ["read"], run: trace.run, limits: { maxMs: 1 } }))
+      .rejects.toMatchObject({ code: "CODE_MODE_INVALID" });
+    expect(trace.seen).toEqual([]);
+  });
+
   it("**超步数停下,已执行的不回滚也不重放**", async () => {
     const trace = tracker();
     const done = await runCodeScript({
@@ -370,6 +528,91 @@ describe("有界", () => {
     expect(done.calls.every((one) => one.state === "succeeded")).toBe(true);
   });
 
+  const writes: CodeScript = { steps: [{ id: "a", call: "save", args: {} }, { id: "b", call: "save", args: {} }] };
+  it("observes callback cancellation between the final clock reading and dispatch", async () => {
+    let reads = 0, stopped = false;
+    const trace = tracker();
+    const result = await runCodeScript({
+      script: writes, allowed: ["save"], run: trace.run, limits: { maxMs: 100 },
+      now: async () => ++reads,
+      cancelled: () => {
+        if (reads === 2) queueMicrotask(() => { stopped = true; });
+        return stopped;
+      },
+    });
+    expect(trace.seen).toEqual([]);
+    expect(result).toMatchObject({ state: "cancelled", stoppedAt: "a", calls: [] });
+  });
+
+  it.each([0, 10])("stops before dispatch at an explicit %i ms deadline", async maxMs => {
+    let reads = 0;
+    const trace = tracker();
+    const result = await runCodeScript({ script: writes, allowed: ["save"], run: trace.run, limits: { maxMs },
+      now: async () => reads++ === 0 ? 0 : maxMs });
+    expect(trace.seen).toEqual([]);
+    expect(result).toMatchObject({ state: "failed", stoppedAt: "a", calls: [] });
+  });
+
+  it.each([true, false])("does not start another clock read after cancellation (initial %s)", async initial => {
+    let stopped = initial;
+    let reads = 0;
+    const result = await runCodeScript({ script: writes, allowed: ["save"], limits: { maxMs: 50 },
+      now: async () => ++reads, cancelled: () => stopped,
+      run: async () => { stopped = true; return "committed"; } });
+    expect(reads).toBe(initial ? 0 : 2);
+    expect(result.state).toBe("cancelled");
+    expect(result.calls.map(c => c.text)).toEqual(initial ? [] : ["committed"]);
+  });
+
+  it("interrupts a pending clock without awaiting or committing its late result", async () => {
+    const controller = new AbortController();
+    let reads = 0;
+    let resume!: (at: number) => void;
+    let ready!: () => void;
+    const pending = new Promise<number>(resolve => { resume = resolve; });
+    const waiting = new Promise<void>(resolve => { ready = resolve; });
+    const trace = tracker();
+    const execution = runScopedCodeScript({ script: writes, allowed: ["save"], limits: { maxMs: 50 }, run: trace.run,
+      now: async () => {
+        if (++reads < 3) return reads;
+        ready();
+        return pending;
+      } }, controller.signal);
+    await waiting;
+    controller.abort();
+    try {
+      const handback = await Promise.race([execution, new Promise(resolve => setTimeout(() => resolve(null), 0))]);
+      expect(handback).toMatchObject({ state: "cancelled", calls: [{ stepId: "a", state: "succeeded" }] });
+    } finally { resume(4); await execution; }
+    expect(trace.seen).toHaveLength(1);
+  });
+
+  it("stops on an unavailable initial clock reading without attempting a write", async () => {
+    const trace = tracker();
+    const result = await runCodeScript({ script: writes, allowed: ["save"], run: trace.run, limits: { maxMs: 5 },
+      now: async () => { throw new Error("private-clock-transport"); } });
+    expect(trace.seen).toEqual([]);
+    expect(result).toMatchObject({ state: "failed", stoppedAt: "a", calls: [] });
+    expect(result.why).not.toContain("private-clock-transport");
+  });
+
+  it.each(["regressed", "failed", "non-finite", "cancelled"])("keeps the first write receipt when time %s", async kind => {
+    const trace = tracker();
+    let reads = 0;
+    const result = await runCodeScript({ script: writes, allowed: ["save"], run: trace.run,
+      limits: { maxMs: 10 }, cancelled: () => kind === "cancelled" && reads >= 3,
+      now: async () => {
+        if (++reads < 3) return reads;
+        if (kind === "regressed") return 1;
+        if (kind === "non-finite") return NaN;
+        throw new Error("private-clock-transport");
+      } });
+    expect(trace.seen).toHaveLength(1);
+    expect(result).toMatchObject({ state: kind === "cancelled" ? "cancelled" : "failed",
+      stoppedAt: "b", calls: [{ stepId: "a", state: "succeeded" }] });
+    expect(result.why).not.toContain("private-clock-transport");
+  });
+
   it("**墙钟超了也停**", async () => {
     const trace = tracker();
     // 每问一次时钟走 500ms：跑不了几步就超。
@@ -381,8 +624,8 @@ describe("有界", () => {
       limits: { ...DEFAULT_CODE_LIMITS, maxMs: 1_000 },
     });
     expect(done.state).toBe("failed");
-    expect(done.why).toContain("longer than");
-    expect(trace.seen.length).toBeLessThan(5);
+    expect(done.why).toContain("1000ms deadline");
+    expect(trace.seen).toHaveLength(0);
   });
 
   it("**交回去的那份太大 → 头尾截断、照样成功，回执一条不少**", async () => {
@@ -477,6 +720,8 @@ const says = (text: string) => ({
 });
 
 async function run(options: {
+  readonly code?: Partial<Omit<CodeLimits, "maxResultChars">>;
+  readonly maxToolCalls?: number;
   readonly script: unknown;
   readonly rules?: readonly unknown[];
   /** 这一次 Run 只开放这几件。不给就是全开。 */
@@ -494,6 +739,7 @@ async function run(options: {
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
+    ...(options.code && { config: { tool: { code: options.code } } }),
     rules: (options.rules ?? [
       { source: "user" as const, effect: "allow" as const, match: { what: "tool" as const } },
     ]) as never,
@@ -515,6 +761,7 @@ async function run(options: {
       messages: [{ role: "user", text: "把那几个文件读一遍" }],
     },
     agent: {
+      ...(options.maxToolCalls === undefined ? {} : { budget: { maxToolCalls: options.maxToolCalls } }),
       idempotencyKey: `cm-${Math.random()}`.replace(".", "-"),
       mode: "build",
       ...(options.toolNames === undefined ? {} : { toolNames: [...options.toolNames] }),
@@ -525,7 +772,7 @@ async function run(options: {
       seen.push(event);
       if (event.type === "awaiting-approval" && options.approve !== undefined) {
         void runtime.readClock().then((at) =>
-          runtime.effects.pendings.answer(event.pendingRef, { kind: "effect-approval", answer: options.approve! }, at));
+          runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: options.approve! }));
       }
       if (["completed", "failed", "cancelled"].includes(event.type)) {
         resolve();
@@ -540,6 +787,29 @@ async function run(options: {
 }
 
 describe("一段脚本代替几个来回", () => {
+  it("honors an explicit script budget, and otherwise runs the entire list", async () => {
+    const script = { steps: [{ id: "files", forEach: { literal: Array(41).fill("a.ts") },
+      body: [{ id: "check", call: "read", args: { path: { item: true } } }] }] };
+    const all = await run({ script });
+    expect(all.match(/check \(read\):/g)).toHaveLength(41);
+    expect(all).toContain("result: ");
+    const few = await run({ script, code: { maxCalls: 2 } });
+    expect(few.match(/check \(read\):/g)).toHaveLength(2);
+    expect(few).toContain("more than 2 calls");
+  });
+
+  it("charges loop body calls against the same Run budget and keeps earlier receipts", async () => {
+    const seen: ModelEvent[] = [];
+    const text = await run({ maxToolCalls: 2, seen, script: { steps: [
+      { id: "each", forEach: { literal: ["a.ts", "b.ts", "c.ts"] },
+        body: [{ id: "read", call: "read", args: { path: { item: true } } }] },
+    ] } });
+    expect(seen).toContainEqual(expect.objectContaining({ type: "tool-result", errorCode: "AGENT_BUDGET_EXCEEDED" }));
+    expect(text).toContain("一 TODO");
+    expect(text).not.toContain("二");
+    expect(text).not.toContain("三 TODO");
+  });
+
   it("**三次读一个来回跑完,每次留一条独立回执**", async () => {
     const text = await run({
       script: {
@@ -803,8 +1073,7 @@ describe("内层一步在等人时，外层与 Run 的停止都管得住它", ()
             // 人想了比外层 30 秒期限还久。
             if (when === "past-outer-deadline") vi.advanceTimersByTime(31_000);
             await new Promise((resolve) => setTimeout(resolve, 30));
-            await runtime.effects.pendings
-              .answer(event.pendingRef, { kind: "effect-approval", answer: "allow" }, await runtime.readClock())
+            await runtime.effects.answer(event.pendingRef, { kind: "effect-approval", answer: "allow" })
               .catch(() => undefined);
           })();
         }
@@ -852,7 +1121,7 @@ describe("内层一步在等人时，外层与 Run 的停止都管得住它", ()
 });
 
 describe("脚本结果过长（113-7 `T-05`）", () => {
-  it("**不抛错：照样成功，回执全留；进模型上下文的那一份仍是截过的；资源里是回执全文，结果是截过的**", async () => {
+  it("保留逐步回执和完整结果，模型只收到一次预览", async () => {
     const big = "R".repeat(60_000);
     const probe: MemoryHostPrepareProbe = {};
     const runtime = await createRuntime({
@@ -899,11 +1168,11 @@ describe("脚本结果过长（113-7 `T-05`）", () => {
     expect(result.text).toMatch(/R\n…\(truncated; full output is in resource [^)]+\)$/);
     expect(result.text).not.toContain("CODE_MODE_RESULT_TOO_LARGE");
     expect(Buffer.byteLength(result.text)).toBeLessThanOrEqual(32 * 1024 + 512);
-    // 全文：回执一条不少，结果是代码模式那一层截过的（头尾各一半，中间说省了多少）。
+    // 只有外层观察生成预览，资源里仍有完整结果。
     const full = new TextDecoder().decode(runtime.resources.read(result.resourceRef!, 0).bytes);
     expect(full).toContain("one (read): ");
     expect(full).toContain("two (read): ");
-    expect(full).toContain(`result: ${"R".repeat(16_384)}\n…(0 lines, ${String(60_000 - 32_768)} characters omitted)…\n${"R".repeat(16_384)}`);
+    expect(full).toContain(`result: ${big}`);
     // 下一次模型请求里，这一条工具结果只有截过的那一份，没有整段结果（模型自己那条调用的参数照原样在）。
     const next = JSON.parse(probe.bodies?.[1] ?? "{}") as { messages: { role: string; content: unknown }[] };
     const toolMessage = JSON.stringify(next.messages.filter((one) => one.role === "tool").map((one) => one.content));
@@ -912,3 +1181,30 @@ describe("脚本结果过长（113-7 `T-05`）", () => {
     await runtime.shutdown();
   }, 20_000);
 });
+
+it.each(["CANCELLED", "AGENT_BUDGET_EXCEEDED", "EFFECT_RECONCILE_REQUIRED"] as const)(
+  "retains progress across nested %s without repeating the scoped input", async code => {
+    const now = async () => 1;
+    const seen: string[] = [];
+    const failure = await runScopedCodeScript({
+      now, allowed: ["view", "review"],
+      script: { steps: [{ id: "read", call: "view", args: {} }, { id: "use", call: "review", args: { value: { from: "read" } } }] },
+      run: async ({ tool, args }) => {
+        if (tool === "view") return { scopedText: "temporary page text" };
+        await runCodeScript({
+          now, allowed: ["prepare", "send"],
+          script: { steps: [{ id: "prepare", call: "prepare", args: {} }, { id: "send", call: "send", args: {} }] },
+          run: async request => {
+            seen.push(request.tool);
+            if (request.tool === "send") throw createPrologueError(code, "operation interrupted");
+            return String(args.value);
+          },
+        });
+        throw new Error("interruption was swallowed");
+      },
+    }).catch((error: PrologueError) => error);
+    expect(seen).toEqual(["prepare", "send"]);
+    expect(failure).toMatchObject({ code, safeMessage: expect.stringContaining("read (view): succeeded") });
+    expect(JSON.stringify(failure)).not.toContain("temporary page text");
+    expect(failure).toMatchObject({ safeMessage: expect.stringContaining("1 nested step") });
+  });

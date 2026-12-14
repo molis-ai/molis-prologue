@@ -337,7 +337,6 @@ describe("钩子总线这一槽换得掉", () => {
         };
       },
     };
-    // **用写工具**：安全只读在钩子那道门之前就返回了。
     const seen = await agentRunWithSlots(
       { "hook-transport": { implementation: "mine", version: "1", impl: mine } },
       "write",

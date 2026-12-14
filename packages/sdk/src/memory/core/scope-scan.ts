@@ -1,5 +1,5 @@
 import { createPrologueError, stableStringify, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
-import { memoryDataFields, snapshotMemoryContent } from "./content.js";
+import { readMemoryInput } from "./content.js";
 import { memoryRegistryScope, type MemoryRowStore, type MemoryScope } from "./memory-record.js";
 import type { MemoryAccess } from "./access.js";
 
@@ -14,7 +14,7 @@ export interface MemoryScopeScanInput {
 const invalid = (): never => { throw createPrologueError("MEMORY_NOT_ACCEPTED", "That memory scope scan request is invalid."); };
 export function normalizeMemoryScan(request: MemoryScopeScanInput, access: MemoryAccess) {
   access.assertManagement();
-  const input = snapshotMemoryContent(memoryDataFields(request, 6), access.contentLimits, { signal: true });
+  const input = readMemoryInput(request, access.contentLimits, { signal: true });
   if (Object.keys(input).some((key) => !["scope", "owner", "limit", "cursor", "signal", "sessionRef"].includes(key))
     || !["user", "app", "project", "session", "character"].includes(input.scope)
     || typeof input.owner !== "string" || !input.owner.trim()) invalid();

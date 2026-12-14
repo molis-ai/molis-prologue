@@ -1,3 +1,4 @@
+import { readReportedUsage } from "../core/usage.js";
 import { DEFAULT_IMAGE_LIMITS } from "../core/image.js";
 import { imageBytes } from "./image-bytes.js";
 import { createPrologueError } from "../../kernel/core/index.js";
@@ -34,9 +35,6 @@ interface ImagesResponse {
     readonly output_tokens?: unknown;
   };
 }
-
-const numberOr = (value: unknown): number | undefined =>
-  typeof value === "number" && Number.isFinite(value) ? value : undefined;
 
 /**
  * 改图那条路的 multipart。
@@ -104,39 +102,36 @@ export const OPENAI_IMAGES: ImageAdapter = {
     return { bytes: new TextEncoder().encode(JSON.stringify(body)) };
   },
 
-  readOutcome(raw, limits = DEFAULT_IMAGE_LIMITS): ImageOutcome {
+  readOutcome(raw, limits = DEFAULT_IMAGE_LIMITS, reportUsage): ImageOutcome {
     let parsed: ImagesResponse;
     try {
       parsed = JSON.parse(raw) as ImagesResponse;
     } catch {
       throw createPrologueError("MODEL_RESPONSE_INVALID", "The image response was not JSON.");
     }
-    const rows = Array.isArray(parsed?.data) ? parsed.data.slice(0, limits.maxImages) : [];
-    if (rows.length === 0) {
-      /*
-       * **空名单是失败，不是「零张图」。**
-       *
-       * 回一个空数组的话，调用方拿到的是一次「成功但什么也没有」，而
-       * 它多半会接着往下走。
-       */
-      throw createPrologueError("MODEL_RESPONSE_INVALID", "The image response carried no images.");
+    const usage = readReportedUsage(parsed?.usage, { promptIncludesCache: true });
+    if (usage) reportUsage?.(usage);
+    const rows = Array.isArray(parsed?.data) ? parsed.data : [];
+    const images: ImageOutcome["images"][number][] = [];
+    let revised: string | undefined;
+    for (const row of rows) {
+      if (images.length >= limits.maxImages) break;
+      if (typeof row?.b64_json === "string" && row.b64_json) {
+        images.push({ bytes: imageBytes(row.b64_json, limits.maxImageBytes), mediaType: undefined });
+      } else if (typeof row?.url === "string" && row.url) {
+        images.push({ url: row.url, mediaType: undefined });
+      } else continue;
+      if (typeof row.revised_prompt === "string") revised ??= row.revised_prompt;
     }
-    // 一行既没字节也没地址就跳过这一行，别的照收；一张都没有才失败。
-    const images: ImageOutcome["images"] = rows.flatMap((row): ImageOutcome["images"][number][] => {
-      if (typeof row.b64_json === "string") return [{ bytes: imageBytes(row.b64_json, limits.maxImageBytes), mediaType: undefined }];
-      if (typeof row.url === "string") return [{ url: row.url, mediaType: undefined }];
-      return [];
-    });
-    if (images.length === 0) throw createPrologueError("MODEL_RESPONSE_INVALID", "An image response needs bytes or a URL.");
-    const revised = rows.find((row) => typeof row.revised_prompt === "string")?.revised_prompt;
+    if (!images.length) throw createPrologueError("MODEL_RESPONSE_INVALID", "An image response needs bytes or a URL.");
     return {
       images: Object.freeze(images),
-      revisedPrompt: typeof revised === "string" ? revised : undefined,
+      revisedPrompt: revised,
       spend: {
         // 这条线不报钱，只偶尔报 token。**不知道就是不知道。**
         amount: undefined,
         currency: undefined,
-        tokens: numberOr(parsed.usage?.total_tokens),
+        tokens: usage?.total?.tokens,
       },
     };
   },

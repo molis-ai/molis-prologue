@@ -122,16 +122,31 @@ describe("物理日志跨重启（真实盘）", () => {
     expect(read(held.bytes)).toBe("complete\n");
     expect(held.partialTail).toBe(true);
     // 前面那条照常读得到，半截那条一个字节都没交出去。
+    const reopened = await host.openLog({ name: "crashy" });
+    expect(reopened.end).toBe(9);
+    expect(await reopened.append(text("later"))).toEqual({ at: 9, end: 15 });
+    expect(read((await reopened.read({ at: reopened.end, maxBytes: 6 })).bytes)).toBe("later\n");
     expect(read(held.bytes)).not.toContain("half-writ");
   });
 
   it("超大记录是**稳定错误**，不是静默成功", async () => {
     const host = createNodeHost({ storageRoot: store });
-    const log = await host.openLog({ name: "big" });
+    const log = await host.openLog({ name: "big", maxRecordBytes: 1024 * 1024 });
     const failed = await failure(() => log.append(new Uint8Array(2 * 1024 * 1024)));
     expect(failed.code).toBe("STORAGE_QUOTA_EXCEEDED");
     // 一个字节都没写下去。
     expect((await log.read({ at: 0, maxBytes: 16 })).bytes.byteLength).toBe(0);
+  });
+
+  it("跨 Host 句柄的回执与落盘区间一致，应用未设配额时长行可续读", async () => {
+    const [a, b] = await Promise.all([1, 2].map(() => createNodeHost({ storageRoot: store }).openLog({ name: "joined" })));
+    const long = new Uint8Array(2 * 1024 * 1024).fill(65);
+    const [one, two] = await Promise.all([a!.append(long), b!.append(text("other"))]);
+    expect(one.at === two.end || two.at === one.end).toBe(true);
+    expect(read((await a!.read({ at: two.at, maxBytes: 6 })).bytes)).toBe("other\n");
+    expect(await b!.read({ at: one.at, maxBytes: 16 })).toMatchObject({ partialTail: true, more: true, next: one.at });
+    expect((await b!.read({ at: one.at, maxBytes: long.length + 1 })).bytes.byteLength).toBe(long.length + 1);
+    await Promise.all([a!.close(), b!.close()]);
   });
 
   it("同一段日志的追加是**串行**的：偏移不互相错开", async () => {

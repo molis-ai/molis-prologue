@@ -1,3 +1,4 @@
+import { sessionCommands } from "../src/session/core/index.js";
 import { describe, expect, it } from "vitest";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { createRuntime } from "../src/index.js";
@@ -20,13 +21,10 @@ describe("注入要被接受才算进去", () => {
     const from = await runtime.sessions.create();
     const to = await runtime.sessions.create();
 
-    runtime.delivery.send(
-      { to: to.ref, from: from.ref, kind: "inject", body: "remember the build id", idempotencyKey: `k-${Math.random()}` },
-      (await runtime.readClock()).wallTimeMs,
-    );
+    await runtime.delivery.post({ to: to.ref, from: from.ref, kind: "inject", body: "remember the build id", idempotencyKey: `k-${Math.random()}` });
 
     // **信在箱子里，不在会话里。** 这正是「要被接受才算进去」。
-    expect(await to.pendingInjections()).toEqual([]);
+    expect(await sessionCommands(to).pendingInjections()).toEqual([]);
     await runtime.shutdown();
   });
 
@@ -35,16 +33,13 @@ describe("注入要被接受才算进去", () => {
     const from = await runtime.sessions.create();
     const to = await runtime.sessions.create();
 
-    const envelope = runtime.delivery.send(
-      { to: to.ref, from: from.ref, kind: "inject", body: "the build id is 7741", idempotencyKey: `k-${Math.random()}` },
-      (await runtime.readClock()).wallTimeMs,
-    );
-    runtime.delivery.markDelivered(envelope.ref, (await runtime.readClock()).wallTimeMs);
+    const envelope = await runtime.delivery.post({ to: to.ref, from: from.ref, kind: "inject", body: "the build id is 7741", idempotencyKey: `k-${Math.random()}` });
+    await runtime.delivery.acknowledge({ envelope: envelope.ref, recipient: to.ref, action: "deliver" });
 
     const receipt = await runtime.acceptInjection({ envelope: envelope.ref, accepted: true });
     expect(receipt?.envelope.id).toBe(envelope.ref.id);
 
-    const pending = await to.pendingInjections();
+    const pending = await sessionCommands(to).pendingInjections();
     expect(pending).toHaveLength(1);
     expect(pending[0]?.text).toBe("the build id is 7741");
     // **带出处**：从哪条会话来的说得出来。
@@ -52,7 +47,7 @@ describe("注入要被接受才算进去", () => {
 
     // 同一封信再接一次不该让同一段话进两遍。
     await runtime.acceptInjection({ envelope: envelope.ref, accepted: true }).catch(() => undefined);
-    expect(await to.pendingInjections()).toHaveLength(1);
+    expect(await sessionCommands(to).pendingInjections()).toHaveLength(1);
     await runtime.shutdown();
   });
 
@@ -60,15 +55,12 @@ describe("注入要被接受才算进去", () => {
     const runtime = await ready();
     const from = await runtime.sessions.create();
     const to = await runtime.sessions.create();
-    const envelope = runtime.delivery.send(
-      { to: to.ref, from: from.ref, kind: "inject", body: "do not read this", idempotencyKey: `k-${Math.random()}` },
-      (await runtime.readClock()).wallTimeMs,
-    );
-    runtime.delivery.markDelivered(envelope.ref, (await runtime.readClock()).wallTimeMs);
+    const envelope = await runtime.delivery.post({ to: to.ref, from: from.ref, kind: "inject", body: "do not read this", idempotencyKey: `k-${Math.random()}` });
+    await runtime.delivery.acknowledge({ envelope: envelope.ref, recipient: to.ref, action: "deliver" });
 
     const receipt = await runtime.acceptInjection({ envelope: envelope.ref, accepted: false });
     expect(receipt).toBeUndefined();
-    expect(await to.pendingInjections()).toEqual([]);
+    expect(await sessionCommands(to).pendingInjections()).toEqual([]);
     await runtime.shutdown();
   });
 
@@ -76,16 +68,13 @@ describe("注入要被接受才算进去", () => {
     const runtime = await ready();
     const from = await runtime.sessions.create();
     const to = await runtime.sessions.create();
-    const envelope = runtime.delivery.send(
-      { to: to.ref, from: from.ref, kind: "notice", body: "fyi", idempotencyKey: `k-${Math.random()}`, scope: await neighbours(runtime, from, to) },
-      (await runtime.readClock()).wallTimeMs,
-    );
-    runtime.delivery.markDelivered(envelope.ref, (await runtime.readClock()).wallTimeMs);
+    const envelope = await runtime.delivery.post({ to: to.ref, from: from.ref, kind: "notice", body: "fyi", idempotencyKey: `k-${Math.random()}`, scope: await neighbours(runtime, from, to) });
+    await runtime.delivery.acknowledge({ envelope: envelope.ref, recipient: to.ref, action: "deliver" });
 
     await expect(
       runtime.acceptInjection({ envelope: envelope.ref, accepted: true }),
     ).rejects.toThrow(/not an injection/i);
-    expect(await to.pendingInjections()).toEqual([]);
+    expect(await sessionCommands(to).pendingInjections()).toEqual([]);
     await runtime.shutdown();
   });
 
@@ -98,18 +87,15 @@ describe("注入要被接受才算进去", () => {
   it("寄给不存在的会话，发送那一刻就失败——信根本不进箱子", async () => {
     const runtime = await ready();
     const from = await runtime.sessions.create();
-    expect(() =>
-      runtime.delivery.send(
-        {
+    await expect(
+      runtime.delivery.post({
           to: { kind: "session" as const, id: "no-such-session", revision: 1 },
           from: from.ref,
           kind: "inject",
           body: "x",
           idempotencyKey: "k-missing",
-        },
-        0,
-      ),
-    ).toThrow(/does not exist|out of reach/i);
+        }),
+    ).rejects.toThrow(/does not exist|out of reach/i);
     await runtime.shutdown();
   });
 });

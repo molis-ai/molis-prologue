@@ -1,3 +1,4 @@
+import { createRunEvidence } from "../src/observability/core/index.js";
 import { describe, expect, it } from "vitest";
 import { createEvidenceLedger } from "../src/index.js";
 
@@ -154,3 +155,13 @@ describe("完成证据：只引用真实回执", () => {
 });
 
 type ChangeEvidence = { path: string; byteLength: number; checkpointId: string; digest: string };
+
+it("检查窗口滚动后，每次只取新回执且不改完成判断", () => {
+  const { ledger, takeTurnChecks } = createRunEvidence();
+  for (let i = 0; i < 1010; i++) {
+    ledger.noteCheck({ executable: "check", argv: [], receipt: FAILED, commandId: String(i), effectRef: EFFECT });
+    expect(takeTurnChecks().map(one => one.commandId)).toEqual([String(i)]);
+    expect(takeTurnChecks()).toEqual([]);
+  }
+  expect(ledger.settle(["ran-checks"]).checks.at(-1)?.commandId).toBe("1009");
+});

@@ -1,7 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fixtureIsAlive } from "./support/process-lifetime.js";
 import { createNodeHost } from "../src/node.js";
 import { createRuntime, type Runtime } from "../src/index.js";
 
@@ -28,9 +30,9 @@ afterEach(() => {
 });
 
 async function bench(hostOptions: { readonly processOutputWindowBytes?: number } = {}) {
+  const host = createNodeHost({ storageRoot: store, ...hostOptions });
   const runtime: Runtime = await createRuntime({
-    app: APP,
-    host: createNodeHost({ storageRoot: store, ...hostOptions }),
+    app: APP, host,
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
@@ -41,7 +43,7 @@ async function bench(hostOptions: { readonly processOutputWindowBytes?: number }
   });
   const grant = await runtime.workspace.authorize({ path: project });
   const runner = runtime.createSystemToolRunner(grant.ref);
-  return { runtime, grant, runner };
+  return { runtime, grant, runner, host };
 }
 
 /** 直接点一次按钮。**走的是真执行器**，不是自己拼一份。 */
@@ -57,18 +59,43 @@ async function press(
   return typeof out === "string" ? out : JSON.stringify(out);
 }
 
-const settle = (ms: number): Promise<unknown> =>
-  new Promise((resolve) => setTimeout(resolve, ms));
-
-/** 这个进程还在不在。`kill -0` 不发信号，只问一句。 */
-function alive(pid: number): boolean {
+it("真实仓库的只读状态、差异与历史不写索引，也不给普通命令元数据写权限", async () => {
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: project, encoding: "utf8" });
+  git("init", "--quiet", ".");
+  const file = join(project, "note");
+  writeFileSync(file, "original\n");
+  git("add", "note");
+  git("-c", "user.email=sample@example.com", "-c", "user.name=Example", "-c", "commit.gpgSign=false",
+    "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "project opening");
+  writeFileSync(file, "changed\n");
+  const index = join(project, ".git", "index");
+  const before = readFileSync(index);
+  const kit = await bench();
   try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
+    const inspect = (...argv: string[]) => press(kit, "run-command", { executable: "git", argv });
+    expect(await inspect("status", "--short")).toContain("M note");
+    expect(await inspect("diff", "--", "note")).toContain("+changed");
+    expect(await inspect("log", "-1", "--oneline")).toContain("project opening");
+    const reader = kit.runtime.createMutator({rootRef: kit.grant.ref, mode: "read-only"});
+    for (const {argv, expected} of [
+      { argv: ["status", "--short"], expected: "M note" },
+      { argv: ["log", "-1", "--oneline"], expected: "project opening" },
+      { argv: ["diff", "--", "note"], expected: "+changed" },
+    ]) {
+      const request = reader.prepareCommand({ executable: "git", argv });
+      const receipt = await reader.runCommand(request, await kit.runtime.readClock());
+      expect(receipt.exitCode, receipt.stderr).toEqual(0);
+      expect(receipt.stdout).toContain(expected);
+    }
+    expect(readFileSync(index)).toEqual(before);
+    expect(readFileSync(file, "utf8")).toBe("changed\n");
+    if (kit.runtime.capabilities.sandbox === "present") {
+      const result = await press(kit, "run-command", {executable:"node",
+        argv:["-e","try {require('fs').writeFileSync('.git/blocked','x')} catch {console.log('protected')}"]});
+      expect(result).toContain("protected");
+    }
+  } finally { await kit.runtime.shutdown(); }
+});
 
 describe("起一条不等它做完的命令", () => {
   it("**起完立刻回来，而且给得出句柄**", async () => {
@@ -90,19 +117,41 @@ describe("起一条不等它做完的命令", () => {
   it("**读得到输出，而且游标续得上**", async () => {
     const kit = await bench();
     const said = await press(kit, "start-command", {
-      executable: "sh",
-      argv: ["-c", "echo one; sleep 1; echo two"],
+      executable: "node",
+      argv: ["-e", `
+        require('fs').writeSync(2, Buffer.from([255]));
+        console.log('first-record');
+        const tick = setInterval(() => {
+          if (!require('fs').existsSync('continue.txt')) return;
+          clearInterval(tick);
+          console.log('next-record');
+          console.error('new-error');
+        }, 10);
+      `],
     });
     const handle = said.split(" ")[1] ?? "";
-    await settle(500);
-    const first = await press(kit, "command-output", { handle });
-    expect(first).toContain("one");
+    let first = "";
+    await vi.waitFor(async () => {
+      first = await press(kit, "command-output", { handle });
+      expect(first).toContain("first-record");
+      expect(first).toContain("stderrCursor 1");
+    }, { timeout: 5000 });
+    writeFileSync(join(project, "continue.txt"), "");
+    expect(first).toContain("first-record");
+    expect(first).toContain("stderrCursor 1");
+    expect(first).toContain("\uFFFD");
     const cursor = Number(/cursor (\d+)/.exec(first)?.[1] ?? "0");
-    await settle(1500);
-    const second = await press(kit, "command-output", { handle, cursor });
+    let second = "";
+    await vi.waitFor(async () => {
+      second = await press(kit, "command-output", { handle, cursor, stderrCursor: 1 });
+      expect(second).toContain("done true");
+    }, { timeout: 5000 });
     // 续取只给新的那一段——**再给一遍旧的，模型会以为它又打印了一次**。
-    expect(second).toContain("two");
-    expect(second).not.toContain("one");
+    expect(second).toContain("next-record");
+    expect(second).toContain("new-error");
+    expect(second).toContain("stderrCursor 11 droppedBytes 0 stderrDroppedBytes 0 done true");
+    expect(second).not.toContain("first-record");
+    expect(second).not.toContain("\uFFFD");
     await kit.runtime.shutdown();
   }, 30_000);
 
@@ -110,9 +159,9 @@ describe("起一条不等它做完的命令", () => {
     const kit = await bench();
     const said = await press(kit, "start-command", { executable: "sh", argv: ["-c", "exit 3"] });
     const handle = said.split(" ")[1] ?? "";
-    await settle(800);
-    const out = await press(kit, "command-output", { handle });
-    expect(out).toContain("finished with exit 3");
+    await vi.waitFor(async () => {
+      expect(await press(kit, "command-output", { handle })).toContain("finished with exit 3");
+    }, { timeout: 5000 });
     await kit.runtime.shutdown();
   }, 30_000);
 
@@ -123,10 +172,9 @@ describe("起一条不等它做完的命令", () => {
     for (let n = 0; n < 12; n += 1) {
       const said = await press(kit, "start-command", { executable: "node", argv: ["-e", "process.stdout.write('z'.repeat(8192))"] });
       const handle = said.split(" ")[1] ?? "";
-      for (let tries = 0; tries < 100; tries += 1) {
-        if ((await press(kit, "command-output", { handle })).includes("finished with exit")) break;
-        await settle(20);
-      }
+      await vi.waitFor(async () => {
+        expect(await press(kit, "command-output", { handle })).toContain("finished with exit 0");
+      }, { timeout: 5000 });
       handles.push(handle);
     }
     const first = await press(kit, "command-output", { handle: handles[0] as string }).then(
@@ -149,11 +197,18 @@ describe("起一条不等它做完的命令", () => {
   }, 30_000);
 });
 
-describe("等它做完的那一条（`run-command`）没有退出码", () => {
-  it("**一个信号结束了它：说没有退出码和为什么**，不写 `exit undefined`", async () => {
+describe("run-command 真实退出回执", () => {
+  it("信号终止时保留启动器实际交回的退出状态", async () => {
     const kit = await bench();
     const said = await press(kit, "run-command", { executable: "sh", argv: ["-c", "kill -KILL $$"] });
-    expect(said).toBe("exit none (a signal ended it)");
+    const numeric = process.platform === "linux" && kit.runtime.capabilities.sandbox === "present";
+    expect(said).toBe(numeric ? "exit 137" : "exit none (a signal ended it)");
+    await kit.runtime.shutdown();
+  }, 30_000);
+
+  it("正常退出 137 时保留数字，不推断信号", async () => {
+    const kit = await bench();
+    expect(await press(kit, "run-command", { executable: "sh", argv: ["-c", "exit 137"] })).toBe("exit 137");
     await kit.runtime.shutdown();
   }, 30_000);
 
@@ -182,8 +237,9 @@ describe("同一个进程来回说话", () => {
     const handle = said.split("session ")[1]?.split(";")[0] ?? "";
     await press(kit, "command-input", { handle, text: "cd /tmp\n" });
     await press(kit, "command-input", { handle, text: "pwd\n" });
-    await settle(800);
-    expect(await press(kit, "command-output", { handle })).toContain("/tmp");
+    await vi.waitFor(async () => {
+      expect(await press(kit, "command-output", { handle })).toContain("/tmp");
+    }, { timeout: 5000 });
     await press(kit, "command-stop", { handle });
     await kit.runtime.shutdown();
   }, 30_000);
@@ -201,18 +257,24 @@ describe("同一个进程来回说话", () => {
       interactive: true,
     });
     const handle = said.split("session ")[1]?.split(";")[0] ?? "";
-    // 让它自报家门：这是真进程号，不是句柄。
-    await press(kit, "command-input", { handle, text: "echo pid=$$\n" });
-    await settle(600);
-    const out = await press(kit, "command-output", { handle });
-    const pid = Number(/pid=(\d+)/.exec(out)?.[1] ?? "0");
-    expect(pid).toBeGreaterThan(0);
-    expect(alive(pid)).toBe(true);
+    try {
+      const lock = join(project, "interactive.lock");
+      const hold = process.platform === "linux" ? "exec 9>interactive.lock && flock -n 9 && " : "";
+      await press(kit, "command-input", { handle, text: `${hold}echo pid=$$\n` });
+      const pid = await vi.waitFor(async () => {
+        const out = await press(kit, "command-output", { handle });
+        const value = Number(/pid=(\d+)/.exec(out)?.[1] ?? "0");
+        expect(value).toBeGreaterThan(0);
+        return value;
+      }, { timeout: 5000 });
+      expect(fixtureIsAlive(pid, lock)).toBe(true);
 
-    await press(kit, "command-stop", { handle });
-    await settle(600);
-    expect(alive(pid)).toBe(false);
-    await kit.runtime.shutdown();
+      await press(kit, "command-stop", { handle });
+      await expect(kit.host.readInteractive({ sessionId: handle })).rejects.toMatchObject({ code: "COMMAND_FAILED" });
+      await vi.waitFor(() => expect(fixtureIsAlive(pid, lock)).toBe(false), { timeout: 5000 });
+    } finally {
+      await kit.runtime.shutdown();
+    }
   }, 30_000);
 
   it("**往后台那条写 stdin：当场说清楚**，不是静默的空操作", async () => {

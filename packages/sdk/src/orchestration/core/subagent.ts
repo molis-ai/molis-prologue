@@ -1,8 +1,9 @@
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { awaitWhileActive, createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import type { ContextInheritance } from "../../session/core/index.js";
-import { sessionTreeDescendants, type SessionTreeEdge } from "./session-tree.js";
-import { sameSubagentAttempt, requireSubagentTarget, snapshotSubagentHandle, type SubagentAuthority, type SubagentTarget, type SubagentUserMessage, type SubagentInputReceipt } from "./subagent-input.js";
+import type { SessionTreeEdge } from "./session-tree.js";
+import { withSuccessor, sameSubagentAttempt, requireSubagentTarget, snapshotSubagentHandle, type SubagentAuthority, type SubagentTarget, type SubagentUserMessage, type SubagentInputReceipt } from "./subagent-input.js";
 import {
+  subagentRow,
   createSubagentPersistence,
   type SubagentRowStore,
 } from "./subagent-persistence.js";
@@ -64,19 +65,13 @@ export interface SubagentWorkspaceBinding {
 export interface SubagentLimits {
   /** 派出深度上限。**递归会把机器打满**，所以超限稳定失败。 */
   readonly maxDepth: number;
-  /** 同时进行的子运行上限。一批最多 8 个。 */
+  /** 同时进行的子运行上限。 */
   readonly maxConcurrent: number;
-  /**
-   * 一条转向（`steer`）留多长。超了截断：留前面那段、以 `…` 收尾，照样送到，不整条拒。不给就是 `MAX_STEER_CHARS`；
-   * 小于 1 的按默认。
-   */
+  /** 父代理转向的显式预览长度。未配置或 Infinity 时保留整条。 */
   readonly maxSteerChars?: number;
 }
 
-/** 一条发给在跑的子 Agent 的话默认留多长（`SubagentLimits.maxSteerChars` 的默认）。超了截断，父亲不是在转发日志。 */
-export const MAX_STEER_CHARS = 2_000;
-
-export const DEFAULT_SUBAGENT_LIMITS: SubagentLimits = { maxDepth: 3, maxConcurrent: 8, maxSteerChars: MAX_STEER_CHARS };
+export const DEFAULT_SUBAGENT_LIMITS: SubagentLimits = { maxDepth: 3, maxConcurrent: 8, maxSteerChars: Infinity };
 
 /**
  * 已经走完的那三种。
@@ -86,6 +81,8 @@ export const DEFAULT_SUBAGENT_LIMITS: SubagentLimits = { maxDepth: 3, maxConcurr
  * 的分支。
  */
 import {
+  type AttemptRegistration,
+  recordReport,
   attemptRecorder,
   createSubagentEventBus,
   describeSubagentReport,
@@ -249,6 +246,8 @@ export interface SubagentHandle {
   readonly parentSession: ExactRef<"session">;
   /** 精确的父 Run。归属判断用它，不靠幂等键形状。 */
   readonly parentRun: ExactRef<"run">;
+  /** A completed attempt still belongs to its archived predecessor until the next Run starts. */
+  readonly runSession?: ExactRef<"session">;
   readonly session: ExactRef<"session">;
   readonly run: ExactRef<"run">;
   /**
@@ -258,6 +257,8 @@ export interface SubagentHandle {
    * 引用的话，外面看到的是三个长得一样的子运行。
    */
   readonly character?: ExactRef<"character">;
+  /** The role selected from the inherited preset. Its local character id may change on restart. */
+  readonly packRole?: Readonly<{ packId: string; role: string }>;
   /**
    * 这一次绑的已分配目录。没选就是沿用父根，这里没有。
    *
@@ -292,7 +293,7 @@ export interface SubagentControls {
    * 那是转向这件事的定义。`interrupt` 决定的是要不要把当轮那段话
    * 掐掉：`true` 是「别说了，听我的」，`false` 是「说完这段再看」。
    */
-  steer(text: string, interrupt: boolean): void;
+  steer(text: string, interrupt: boolean): void | Promise<void>;
 }
 
 export type WaitMode = "any" | "all";
@@ -334,7 +335,7 @@ function childKeyOf(displayKey: string, parentKey: string): string {
 function identityKey(
   parentSession: ExactRef<"session">,
   parentRun: ExactRef<"run">,
-  childKey: string,
+  childKey?: string,
 ): string {
   return JSON.stringify([
     parentSession.id,
@@ -360,6 +361,9 @@ function handleIdentityKey(handle: SubagentHandle): string {
 function isKnownTerminal(state: SubagentState): state is SubagentTerminalState {
   return state === "completed" || state === "failed" || state === "cancelled";
 }
+
+/** Immutable assignment facts only. No state projection or workspace occupancy side effects. */
+export type SubagentLink = Pick<SubagentHandle, "ref" | "session" | "run" | "parentSession" | "parentRun" | "authority" | "attempts" | "character" | "workspace">;
 
 export interface SubagentRegistry {
   /**
@@ -401,6 +405,7 @@ export interface SubagentRegistry {
       readonly run: ExactRef<"run">;
       /** 冻成功的那份角色。**绑定失败根本走不到这里**，所以它是准的。 */
       readonly character?: ExactRef<"character">;
+      readonly packRole?: SubagentHandle["packRole"];
       readonly controls: SubagentControls;
     }>,
   ): Promise<SubagentHandle>;
@@ -420,14 +425,20 @@ export interface SubagentRegistry {
    * 把一条从 Host 事实恢复出来的关系装回去。**不跑 make、不占并发名额。**
    */
   restore(input: {
+    readonly uncertainAtEnd?: readonly string[];
     readonly handle: SubagentHandle;
     readonly report?: SubagentReport;
     readonly live?: boolean;
-  }): SubagentHandle;
+  }): void;
   /** Fill the missing terminal report of an exact recovered attempt; never replace a live/newer attempt or its authority. */
   recoverTerminal(handle: SubagentHandle, report: SubagentReport): boolean;
   /** 关系 / 终态该落的都落下。关机时等它。 */
   flush(): Promise<void>;
+  trackSettlement(work: Promise<void>): void;
+  hasRunningChild(parentRun: string): boolean;
+  /** A child has its own session. A supplied run must be its current attempt. */
+  linkForSession(session: string, run?: string): SubagentLink | undefined;
+  links(): readonly SubagentLink[];
   list(): readonly SubagentHandle[];
   get(ref: ExactRef<"subagent">): SubagentHandle | undefined;
   /** Subscribe to subagent lifecycle transitions (started, continued, settled, reconcile-required). */
@@ -438,9 +449,10 @@ export interface SubagentRegistry {
    * 只改登记表这一条：状态回到 running、`run` 指到最新那一跑、`attempts`
    * 追加一项。旧的 Run 与它的结果原样留着——续跑不是覆盖。
    */
-  recordAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: SubagentControls, renewedRoot?: ExactRef<"authorized-root">): Promise<void>;
+  claimContinuation(ref: ExactRef<"subagent">): () => void;
+  prepareAttempt(ref: ExactRef<"subagent">, run: ExactRef<"run">, controls: SubagentControls, renewedRoot?: ExactRef<"authorized-root">, roleRef?: ExactRef<"character">): AttemptRegistration;
   /** 续跑那一跑走到终态：记下这一次的结果，登记表回到终态。 */
-  recordContinuationEnd(ref: ExactRef<"subagent">, report: SubagentReport): void;
+  recordContinuationEnd(ref: ExactRef<"subagent">, run: ExactRef<"run">, report: SubagentReport, authority?: SubagentAuthority): SubagentHandle | undefined;
   /**
    * 子任务在板上那一步挪到了新的一代（续跑重开或交还、起跑被拒后交还，113-7 G2）：记下它现在的位置，
    * 下一次核权威看的是这一代。只改这一项，不动状态和尝试。
@@ -456,6 +468,8 @@ export interface SubagentRegistry {
    * 认不出这个引用就是 `undefined`：**不编一个永远不给结果的等待**。
    */
   settledOf(ref: ExactRef<"subagent">): Promise<SubagentReport> | undefined;
+  /** Snapshot of a settled attempt, independent of current effect state. */
+  uncertainAtEnd(ref: ExactRef<"subagent">, run: ExactRef<"run">): boolean;
   /** 已经到手的回报。还没到终态就是 `undefined`——**不编一个**。 */
   reportOf(ref: ExactRef<"subagent">): SubagentReport | undefined;
   send(target: SubagentTarget, input: SubagentUserMessage): Promise<SubagentInputReceipt>;
@@ -474,7 +488,8 @@ export interface SubagentRegistry {
     text: string,
     when: "now" | "next",
     parent?: SubagentParentIdentity,
-  ): void;
+    maxChars?: number,
+  ): Promise<{ readonly truncated: boolean }>;
   /**
    * 等其中任意一个、或者全部。
    *
@@ -487,6 +502,7 @@ export interface SubagentRegistry {
     readonly refs?: readonly ExactRef<"subagent">[];
     readonly mode: WaitMode;
     readonly timeoutMs: number;
+    readonly signal?: AbortSignal;
     readonly parent?: SubagentParentIdentity;
   }): Promise<WaitOutcome>;
   /**
@@ -495,10 +511,17 @@ export interface SubagentRegistry {
    */
   refreshCurrentProjection(): void;
   /** Current Effect facts plus reliable terminal reports across the owned tree. Internal composition only. */
+  prepareHandoff(from: string, to: ExactRef<"session">, moved: Parameters<typeof withSuccessor>[3]): Promise<{
+    readonly rows: readonly ReturnType<typeof subagentRow>[];
+    assertCurrent(): void;
+    apply(): void;
+  }>;
+  hasUnfinishedChild(parentSession: string): boolean;
   requiresReconciliation(sessionId: string): boolean;
 }
 
 interface Entry {
+  uncertainAtEnd?: Set<string>;
   handle: SubagentHandle;
   controls: SubagentControls;
   report: SubagentReport | undefined;
@@ -566,17 +589,13 @@ export function createSubagentRegistry(input: {
    * 但它拿到的是整段 `timeoutMs`、收不掉：定时器会一直挂到时候。中止之前就 reject 的，`wait` 照实抛出那个错。
    */
   readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
-  /** 一条转向留多长（`config.orchestration.subagent.maxSteerChars`）；超了截断。不给是 `MAX_STEER_CHARS`。 */
-  readonly maxSteerChars?: number | undefined;
   /** 不给就是不落盘——那时它和以前一样是个纯内存表。 */
+  readonly depthOf?: (session: string) => number | undefined;
   readonly store?: SubagentRowStore;
   /** 落盘失败时叫一声。**不吞**——吞了就等于重启后登记表是空的，没人知道。 */
   readonly onPersistFailure?: (error: unknown) => void;
-  /**
-   * 这个子 Session 当前是否仍有未知 Effect。composition 提供，
-   * 只问 Effect 账，不准再回调 list。
-   */
-  readonly sessionNeedsReconcile?: (sessionId: string) => boolean;
+  /** Read once per projection. "any" means a write cannot be attributed reliably. */
+  readonly unknownWriteSessions?: () => ReadonlySet<string> | "any";
   /**
    * 登记表之外的会话树边（模型经 `session-create` / `session-fork` 建出的会话挂在建它的会话底下）。投影「子树里有没有
    * 未知写」和板上那条路用同一份边：不给就只认派出边。
@@ -584,7 +603,8 @@ export function createSubagentRegistry(input: {
   readonly treeEdges?: () => readonly SessionTreeEdge[];
 }): SubagentRegistry {
   /** 父 Session/Run + 子键 → 那一条。**同一父亲下同一子键只出一个**靠它。 */
-  const byKey = new Map<string, Entry>();
+  const byParent = new Map<string, Map<string, Entry>>();
+  const bySession = new Map<string, Entry>();
   const byRef = new Map<string, Entry>();
   /** 同一个父亲下同一个子键正在建的那一次。并发两笔不能各建一个。 */
   const claiming = new Map<string, Promise<SubagentHandle>>();
@@ -595,10 +615,7 @@ export function createSubagentRegistry(input: {
    * 占着的根。**先预占再 await make**：两个请求交错时只有能共存的那几个真正进子 Run。键是真实 root id，不是展示 id 或幂等前缀。
    */
   const occupied = new Map<string, Map<string, boolean>>();
-  const steerLimit = typeof input.maxSteerChars === "number" && input.maxSteerChars >= 1
-    ? Math.floor(input.maxSteerChars)
-    : MAX_STEER_CHARS;
-  const { queueSave, flush } = createSubagentPersistence(input);
+  const { queueSave, trackSettlement, flush } = createSubagentPersistence(input);
   const events = createSubagentEventBus();
   /*
    * 登记表里的事实变了、却没有公开事件可发的那几处（派出落盘失败撤回刚放进去的一条、续跑落盘失败回滚）：只叫醒正在
@@ -620,41 +637,40 @@ export function createSubagentRegistry(input: {
     }
   };
 
-  const descendantIdsOf = (rootSessionId: string): Set<string> =>
-    sessionTreeDescendants(rootSessionId, [...[...byRef.values()].map(entry => entry.handle), ...(input.treeEdges?.() ?? [])]);
-
-  const requiresReconciliation = (sessionId: string): boolean => {
-    const ids = descendantIdsOf(sessionId);
-    for (const id of ids) {
-      if (input.sessionNeedsReconcile?.(id) === true) return true;
+  // Rebuild from the current ledger on demand. A result never survives a reconciliation,
+  // handoff or fresh dispatch. Propagating up parent links visits each affected edge once.
+  const projection = () => {
+    const writes = input.unknownWriteSessions?.();
+    const pending = new Set<string>(writes === "any" ? [] : writes);
+    const running = new Set<string>();
+    for (const { handle, live, report } of byRef.values()) {
+      if (!report) (live ? running : pending).add(handle.session.id);
     }
-    for (const entry of byRef.values()) {
-      if (ids.has(entry.handle.session.id) && !entry.live && entry.report === undefined) return true;
+    if (pending.size || running.size) {
+      const parents = new Map<string, string[]>();
+      const add = ({ session, parentSession }: SessionTreeEdge) => {
+        const existing = parents.get(session.id);
+        if (existing) existing.push(parentSession.id);
+        else parents.set(session.id, [parentSession.id]);
+      };
+      for (const entry of byRef.values()) add(entry.handle);
+      for (const edge of input.treeEdges?.() ?? []) add(edge);
+      // Set iterators include newly added ancestors and terminate even for cyclic input.
+      for (const marked of [pending, running]) {
+        for (const id of marked) for (const parent of parents.get(id) ?? []) marked.add(parent);
+      }
     }
-    return false;
-  };
-
-  const projectedState = (entry: Entry): SubagentState => {
-    if (entry.live && entry.report === undefined) {
-      return "running";
-    }
-    if (requiresReconciliation(entry.handle.session.id)) {
-      return "reconcile-required";
-    }
-    if (entry.report !== undefined) {
+    const needsReconciliation = (session: string) => writes === "any" || pending.has(session);
+    const stateOf = (entry: Entry): SubagentState => {
+      if (entry.live && !entry.report) return "running";
+      if (!entry.report || needsReconciliation(entry.handle.session.id)) return "reconcile-required";
       return entry.report.state;
-    }
-    return "reconcile-required";
-  };
-
-  const holdsRoot = (entry: Entry): boolean => {
-    const state = projectedState(entry);
-    if (state === "running" || state === "reconcile-required") return true;
-    const descendants = descendantIdsOf(entry.handle.session.id);
-    for (const child of byRef.values()) {
-      if (descendants.has(child.handle.session.id) && child.live && child.report === undefined) return true;
-    }
-    return false;
+    };
+    const holdsRoot = (entry: Entry) => {
+      const session = entry.handle.session.id;
+      return running.has(session) || needsReconciliation(session);
+    };
+    return { needsReconciliation, stateOf, holdsRoot };
   };
 
   const occupyRoot = (workspace: SubagentWorkspaceBinding | undefined, owner: string, shared = false): void => {
@@ -673,12 +689,13 @@ export function createSubagentRegistry(input: {
     for (const [holder, holderShared] of occupied.get(id) ?? []) {
       if (holder !== owner && !(shared && holderShared)) occupiedBy();
     }
+    let current: ReturnType<typeof projection> | undefined;
     for (const entry of byRef.values()) {
       const held = liveWorkspaceBinding(entry.handle);
       if (
         held !== undefined &&
         rootIdentity(held.rootRef) === id &&
-        holdsRoot(entry) &&
+        (current ??= projection()).holdsRoot(entry) &&
         handleIdentityKey(entry.handle) !== owner &&
         !(shared && readsOnly(entry.handle.envelope))
       ) {
@@ -690,9 +707,11 @@ export function createSubagentRegistry(input: {
     occupied.set(id, holders);
   };
 
-  const applyProjectedHandle = (entry: Entry): SubagentHandle => {
+  const applyProjectedHandle = (entry: Entry, batch?: ReturnType<typeof projection>): SubagentHandle => {
+    if (entry.live && !entry.report && entry.handle.state === "running") return entry.handle;
+    const current = batch ?? projection();
     const prevState = entry.handle.state;
-    const state = projectedState(entry);
+    const state = current.stateOf(entry);
     if (prevState !== state) {
       entry.handle = Object.freeze({ ...entry.handle, state });
       if (state === "reconcile-required" && entry.registered && !entry.abandoned) {
@@ -701,7 +720,7 @@ export function createSubagentRegistry(input: {
     }
     const owner = handleIdentityKey(entry.handle);
     const liveWorkspace = liveWorkspaceBinding(entry.handle);
-    if (isKnownTerminal(state) && !holdsRoot(entry)) {
+    if (isKnownTerminal(state) && !current.holdsRoot(entry)) {
       releaseOccupied(liveWorkspace, owner);
     } else if (state === "reconcile-required" && liveWorkspace !== undefined) {
       const id = rootIdentity(liveWorkspace.rootRef);
@@ -713,30 +732,45 @@ export function createSubagentRegistry(input: {
   };
 
   const refreshCurrentProjection = (): void => {
-    for (const entry of byRef.values()) {
-      applyProjectedHandle(entry);
-    }
+    if (!byRef.size) return;
+    const current = projection();
+    for (const entry of byRef.values()) applyProjectedHandle(entry, current);
   };
 
   const settle = (entry: Entry, report: SubagentReport): void => {
-    entry.report = report;
+    recordReport(entry, report);
     refreshCurrentProjection();
     if (entry.registered && !entry.abandoned) events.emit({ type: "settled", handle: entry.handle, report });
   };
-  const bind = (entry: Entry): void => { byKey.set(handleIdentityKey(entry.handle), entry); byRef.set(entry.handle.ref.id, entry); };
+  const detach = (handle: SubagentHandle): void => {
+    const id = identityKey(handle.parentSession, handle.parentRun);
+    const group = byParent.get(id);
+    group?.delete(childKeyOf(handle.key, handle.parent));
+    if (!group?.size) byParent.delete(id);
+  };
+  const bind = (entry: Entry): void => {
+    const { parentSession, parentRun, key, parent } = entry.handle;
+    const id = identityKey(parentSession, parentRun);
+    const group = byParent.get(id) ?? new Map<string, Entry>();
+    group.set(childKeyOf(key, parent), entry);
+    byParent.set(id, group);
+    byRef.set(entry.handle.ref.id, entry);
+    bySession.set(entry.handle.session.id, entry);
+  };
 
   return {
-    ...attemptRecorder({ byRef, save: async (entry: Entry) => { if (entry.durable && !entry.abandoned) await queueSave(entry); }, refresh: refreshCurrentProjection, ownerOf: handleIdentityKey, occupyRoot, releaseOccupied, emit: events.emit, rolledBack: nudgeWaiters }),
+    ...attemptRecorder({ byRef, depthOf: input.depthOf, save: async (entry: Entry) => { if (entry.durable && !entry.abandoned) await queueSave(entry); }, refresh: refreshCurrentProjection, ownerOf: handleIdentityKey, occupyRoot, releaseOccupied, emit: events.emit, rolledBack: nudgeWaiters }),
     subscribe: events.subscribe,
     known(input): boolean {
       const scoped = identityKey(input.parentSession, input.parentRun, input.key);
-      return byKey.has(scoped) || claiming.has(scoped);
+      return claiming.has(scoped) || byParent.get(identityKey(input.parentSession, input.parentRun))?.has(input.key) === true;
     },
 
-    restore({ handle, report, live = false }): SubagentHandle {
+    restore({ handle, report, uncertainAtEnd, live = false }): void {
       const frozen = snapshotSubagentHandle(handle);
       const entry: Entry = {
         handle: frozen,
+        ...(uncertainAtEnd?.length && { uncertainAtEnd: new Set(uncertainAtEnd) }),
         controls: recoveredControls(report),
         report,
         live,
@@ -745,8 +779,8 @@ export function createSubagentRegistry(input: {
         registered: true,
         persistTail: Promise.resolve(),
       };
+      // Project only after all recovered relationships have been bound.
       bind(entry);
-      return applyProjectedHandle(entry);
     },
 
     recoverTerminal(handle, report): boolean {
@@ -758,18 +792,16 @@ export function createSubagentRegistry(input: {
       return true;
     },
 
+    trackSettlement,
     flush,
 
     async claim(
       { key, parent, parentSession, parentRun, childKey, durable, workspace, tools, root, envelope },
       make,
     ): Promise<SubagentHandle> {
-      const scoped = identityKey(
-        parentSession,
-        parentRun,
-        requestedChildKey({ key, parent, ...(childKey === undefined ? {} : { childKey }) }),
-      );
-      const held = byKey.get(scoped);
+      const keyWithinParent = requestedChildKey({ key, parent, ...(childKey === undefined ? {} : { childKey }) });
+      const scoped = identityKey(parentSession, parentRun, keyWithinParent);
+      const held = byParent.get(identityKey(parentSession, parentRun))?.get(keyWithinParent);
       if (held !== undefined) {
         if (!sameWorkspaceBinding(held.handle.workspace, workspace)) {
           throw createPrologueError(
@@ -837,6 +869,7 @@ export function createSubagentRegistry(input: {
             parentRun,
             session: made.session,
             run: made.run,
+            ...(made.packRole && { packRole: made.packRole }),
             ...(made.character === undefined ? {} : { character: made.character }),
             ...(made.controls.authority === undefined ? {} : { authority: made.controls.authority() }),
             ...(boundWorkspace === undefined ? {} : { workspace: boundWorkspace }),
@@ -885,7 +918,8 @@ export function createSubagentRegistry(input: {
           } catch (error) {
             entry.abandoned = true;
             entry.durable = false;
-            byKey.delete(scoped);
+            detach(entry.handle);
+            bySession.delete(entry.handle.session.id);
             byRef.delete(entry.handle.ref.id);
             releaseOccupied(boundWorkspace, scoped);
             occupiedHere = false;
@@ -912,7 +946,56 @@ export function createSubagentRegistry(input: {
     },
 
     refreshCurrentProjection,
-    requiresReconciliation,
+    async prepareHandoff(from, to, moved) {
+      const changed = [...byRef.values()].filter(({ handle }) => handle.parentSession.id === from || handle.session.id === from)
+        .map(entry => ({
+          entry, previous: entry.handle, next: withSuccessor(entry.handle, from, to, moved), pending: entry.persistTail,
+        }));
+      await Promise.all(changed.map(one => one.pending));
+      const assertCurrent = () => {
+        for (const { entry, previous, pending } of changed) {
+          if (entry.handle !== previous || pending !== entry.persistTail || !entry.report || entry.abandoned) {
+            throw createPrologueError("SESSION_HANDOFF_BUSY", "A child changed during handoff. Let it settle before retrying.");
+          }
+        }
+      };
+      assertCurrent();
+      return {
+        rows: changed.flatMap(({ entry, next }) => entry.durable ? [subagentRow(next, entry.report, entry.uncertainAtEnd, input.depthOf?.(entry.handle.session.id))] : []),
+        assertCurrent,
+        apply() {
+          for (const { entry, previous, next } of changed) {
+            detach(previous);
+            if (previous.session.id !== next.session.id) bySession.delete(previous.session.id);
+            entry.handle = next;
+            bind(entry);
+          }
+        },
+      };
+    },
+    hasRunningChild(parentRun) {
+      for (const entry of byRef.values()) {
+        if (entry.live && !entry.report && entry.handle.parentRun.id === parentRun) return true;
+      }
+      return false;
+    },
+    hasUnfinishedChild(parentSession) {
+      const current = projection();
+      for (const entry of byRef.values()) {
+        if (entry.handle.parentSession.id !== parentSession) continue;
+        const state = current.stateOf(entry);
+        if (state === "running" || state === "reconcile-required") return true;
+      }
+      return false;
+    },
+    requiresReconciliation: session => projection().needsReconciliation(session),
+
+    links: () => Array.from(byRef.values(), entry => entry.handle),
+
+    linkForSession(session, run) {
+      const handle = bySession.get(session)?.handle;
+      return run === undefined || handle?.run.id === run ? handle : undefined;
+    },
 
     list(): readonly SubagentHandle[] {
       refreshCurrentProjection();
@@ -938,6 +1021,10 @@ export function createSubagentRegistry(input: {
       return held.controls.settled;
     },
 
+    uncertainAtEnd(ref, run) {
+      return byRef.get(ref.id)?.uncertainAtEnd?.has(run.id) === true;
+    },
+
     reportOf(ref): SubagentReport | undefined {
       return byRef.get(ref.id)?.report;
     },
@@ -946,7 +1033,7 @@ export function createSubagentRegistry(input: {
       const child = requireSubagentTarget({ get: ref => byRef.get(ref.id)?.handle }, target);
       const held = byRef.get(child.ref.id)!;
       applyProjectedHandle(held);
-      if (claiming.has(handleIdentityKey(child)) || !held.live || held.handle.state !== "running" || held.controls.send === undefined) {
+      if (!held.registered || !held.live || held.handle.state !== "running" || held.controls.send === undefined) {
         throw createPrologueError("SUBAGENT_NOT_RUNNING", "This child has no current live input control; nothing was sent.");
       }
       return held.controls.send(message, child);
@@ -979,95 +1066,60 @@ export function createSubagentRegistry(input: {
       );
     },
 
-    steer(ref, text, when, parent): void {
+    steer(ref, text, when, parent, maxChars = Infinity) {
       const held = byRef.get(ref.id);
-      steerRegisteredSubagent({
-        entry: held,
+      return steerRegisteredSubagent({
+        entry: held?.registered ? held : undefined,
         owned: held !== undefined && (parent === undefined || ownedByParent(held.handle, parent)),
         refresh: () => { if (held !== undefined) applyProjectedHandle(held); },
         text,
         when,
-        maxChars: steerLimit,
+        maxChars,
       });
     },
 
-    async wait({ refs, mode, timeoutMs, parent }): Promise<WaitOutcome> {
-      if (refs !== undefined) {
-        for (const one of refs) {
-          const held = byRef.get(one.id);
-          if (held === undefined || (parent !== undefined && !ownedByParent(held.handle, parent))) {
-            throw createPrologueError(
-              "SUBAGENT_NOT_FOUND",
-              "There is no subagent by that reference.",
-            );
-          }
-        }
-      }
-
+    async wait({ refs, mode, timeoutMs, parent, signal }): Promise<WaitOutcome> {
+      const active = () => {
+        if (signal?.aborted) throw createPrologueError("CANCELLED", "Waiting stopped. No child was cancelled.");
+      };
+      const time = async () => {
+        try { return await awaitWhileActive(input.now(), signal); }
+        finally { active(); }
+      };
+      const owner = parent && identityKey(parent.session, parent.run);
       const chosen = (): Entry[] => {
-        if (refs !== undefined) {
-          return refs.map((one) => byRef.get(one.id)).filter((one): one is Entry => one !== undefined);
+        active();
+        const held = refs !== undefined ? refs.map(ref => {
+          const entry = byRef.get(ref.id);
+          if (!entry || !sameExact(entry.handle.ref, ref) || (parent && !ownedByParent(entry.handle, parent))) {
+            throw createPrologueError("SUBAGENT_NOT_FOUND", "There is no subagent by that reference.");
+          }
+          return entry;
+        }) : owner === undefined ? [...byRef.values()] : Array.from(byParent.get(owner)?.values() ?? []);
+        if (held.some(entry => !entry.live && !entry.report)) {
+          throw createPrologueError("SUBAGENT_NOT_RUNNING", "That recovered subagent has no live control; waiting cannot invent a terminal report.");
         }
-        const all = [...byRef.values()];
-        return parent === undefined ? all : all.filter((one) => ownedByParent(one.handle, parent));
+        return held;
       };
-
-      const unresolved = (entry: Entry): boolean => {
-        applyProjectedHandle(entry);
-        return !entry.live && entry.handle.state === "reconcile-required" && entry.report === undefined;
-      };
-
-      const assertKnown = (): void => {
-        if (chosen().some(unresolved)) {
-          throw createPrologueError(
-            "SUBAGENT_NOT_RUNNING",
-            "That recovered subagent has no live control; waiting cannot invent a terminal report.",
-          );
+      const enough = (held: Entry[]): boolean => !held.length ||
+        (mode === "any" ? held.some(one => one.report) : held.every(one => one.report));
+      const answer = (held: Entry[], timedOut: boolean): WaitOutcome => {
+        const settled = held.filter(one => one.report !== undefined);
+        if (settled.length) {
+          const batch = projection();
+          for (const entry of settled) applyProjectedHandle(entry, batch);
         }
-      };
-
-      const enough = (): boolean => {
-        const held = chosen();
-        if (held.length === 0) {
-          return true;
-        }
-        const done = held.filter((one) => one.report !== undefined);
-        return mode === "any" ? done.length > 0 : done.length === held.length;
-      };
-
-      const answer = (timedOut: boolean): WaitOutcome => {
-        refreshCurrentProjection();
-        const held = chosen();
+        active();
         return Object.freeze({
-          settled: Object.freeze(
-            held
-              .filter((one) => one.report !== undefined)
-              .map((one) => Object.freeze({ handle: one.handle, report: one.report as SubagentReport })),
-          ),
-          pending: Object.freeze(
-            held.filter((one) => one.live && one.report === undefined).map((one) => one.handle),
-          ),
+          settled: Object.freeze(settled.map(one => Object.freeze({ handle: one.handle, report: one.report! }))),
+          pending: Object.freeze(held.filter(one => !one.report).map(one => one.handle)),
           timedOut,
         });
       };
+      const initial = chosen();
+      if (timeoutMs <= 0 || enough(initial)) return answer(initial, !enough(initial));
 
-      /*
-       * `timeoutMs` 为 0 是**立刻看一眼**，不是「等 0 毫秒」。
-       *
-       * 先判一次再决定要不要睡：不判就睡的话，一个已经全部结束的批次
-       * 也要白等一个时间片。
-       */
-      assertKnown();
-      if (timeoutMs <= 0 || enough()) {
-        return answer(timeoutMs <= 0 && !enough());
-      }
-
-      const deadline = (await input.now()) + timeoutMs;
-      /*
-       * **事件驱动，不轮询。** 回报只经登记表自己的事件落下（收场、续跑收工、恢复补终态都会发一条），没有公开事件的撤回与
-       * 回滚另由 `nudgeWaiters` 叫醒，所以订阅这两处就知道什么时候该再看一眼；超时只挂一个定时器，叫醒或返回时收掉。
-       * `changed` 在每轮看之前清零：看的那一刻之后来的事件不会漏掉。
-       */
+      const deadline = (await time()) + timeoutMs;
       let changed = false;
       let wake: () => void = () => undefined;
       const onChange = (): void => {
@@ -1076,42 +1128,40 @@ export function createSubagentRegistry(input: {
       };
       const unsubscribe = events.subscribe(onChange);
       waiters.add(onChange);
+      signal?.addEventListener("abort", onChange, { once: true });
       const stop = new AbortController();
       let timeUp = false;
-      // 中止时 reject 的那一觉不留没人接的拒绝；中止之前就 reject 的（坏掉的 sleep）照实从 wait 抛出，不空转。
       let sleepFailed: { readonly error: unknown } | undefined;
-      const arm = (ms: number): Promise<void> => input.sleep(ms, stop.signal).then(
-        () => { timeUp = true; },
-        (error: unknown) => { if (!stop.signal.aborted) sleepFailed = { error }; },
-      );
+      // Subscribe once per timer, even if many unrelated children change while it runs.
+      const arm = (ms: number): void => {
+        void input.sleep(ms, stop.signal).then(
+          () => { timeUp = true; onChange(); },
+          (error: unknown) => { if (!stop.signal.aborted) { sleepFailed = { error }; onChange(); } },
+        );
+      };
       try {
-        // 在 try 里挂：sleep 同步抛错或回的不是 Promise，订阅和叫醒也照样在 finally 里收掉。
-        let timer = arm(timeoutMs);
+        active();
+        arm(timeoutMs);
         for (;;) {
           changed = false;
-          assertKnown();
-          if (enough()) {
-            return answer(false);
-          }
-          const left = deadline - (await input.now());
+          const held = chosen();
+          if (enough(held)) return answer(held, false);
+          const left = deadline - (await time());
           if (left <= 0) {
-            return answer(true);
+            const last = chosen();
+            return answer(last, !enough(last));
           }
-          if (sleepFailed !== undefined) {
-            throw sleepFailed.error;
-          }
+          if (sleepFailed) throw sleepFailed.error;
           if (timeUp) {
-            // 定时器比钟先到（钟走得慢或被换掉）：照剩下的再睡一次。
             timeUp = false;
-            timer = arm(left);
+            arm(left);
           }
-          if (!changed) {
-            await Promise.race([timer, new Promise<void>((resolve) => { wake = resolve; })]);
-          }
+          if (!changed) await new Promise<void>(resolve => { wake = resolve; });
         }
       } finally {
         unsubscribe();
         waiters.delete(onChange);
+        signal?.removeEventListener("abort", onChange);
         stop.abort();
       }
     },

@@ -1,3 +1,4 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { createNodeHost } from "../src/node.js";
 import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -5,7 +6,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
-  createRuntime,
   redactText,
   type PrologueError,
   type Runtime,
@@ -58,7 +58,7 @@ function allBytes(dir: string): string {
 
 /** 起一个真实 Node Host 的 Runtime，脚本固定，方便看事件账。 */
 async function bootNode(storageRoot: string): Promise<Runtime> {
-  return createRuntime({
+  return openForInspection({
     app: APP,
     host: createNodeHost({ storageRoot }),
     network: { model: true, loopback: true },
@@ -161,7 +161,7 @@ describe("分叉", () => {
 
   beforeEach(async () => {
     store = mkdtempSync(join(tmpdir(), "prologue-fork-"));
-    runtime = await createRuntime({
+    runtime = await openForInspection({
       app: APP,
       host: createNodeHost({ storageRoot: store }),
       network: { model: true, loopback: true },
@@ -230,7 +230,7 @@ describe("分叉", () => {
     await runOnce(runtime, parent, "first");
 
     // 父线上挂一笔还没批的副作用。
-    const pending = await runtime.effects.prepare(
+    const pending = await effectOwner(runtime).prepare(
       {
         kind: "local_write",
         subject: { what: "path" as const, segments: ["src", "a.ts"] },
@@ -249,10 +249,10 @@ describe("分叉", () => {
     expect(JSON.stringify(events)).not.toContain(pending.ref.id);
   });
 
-  it("摘要有上限——超了截断到上限，分叉照常进行，父线全文不会整段搬过来", async () => {
+  it("手写摘要在未声明长度时保留最后一个字符", async () => {
     const parent = await runtime.sessions.create();
     const { receipt } = await parent.fork({ inheritance: "none", summary: "x".repeat(2001) });
-    expect(receipt.summary).toBe("x".repeat(2000));
+    expect(receipt.summary).toBe("x".repeat(2001));
   });
 });
 
@@ -330,7 +330,7 @@ describe("导出与导入", () => {
   it("SDK 只给包，不自己往外送", async () => {
     const probe: { prepareCount?: number } = {};
     const memory = createMemoryHost({ network: { model: true } }, probe);
-    const local = await createRuntime({ app: APP, host: memory, network: { model: true } });
+    const local = await openForInspection({ app: APP, host: memory, network: { model: true } });
     const session = await local.sessions.create();
 
     const before = probe.prepareCount ?? 0;
@@ -450,7 +450,7 @@ describe("事件账落不下去要看得见", () => {
   it("落盘失败时报出来，而不是悄悄变成「回放不了」", { timeout: 20_000 }, async () => {
     const store = mkdtempSync(join(tmpdir(), "prologue-badledger-"));
     const seen: { kind: string; code: string | undefined }[] = [];
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: nodeHostWithTerminalLedgerFault(store),
       network: { model: true, loopback: true },
@@ -481,7 +481,7 @@ describe("事件账落不下去要看得见", () => {
 
   it("审计落点自己抛异常，不改变业务结果", { timeout: 20_000 }, async () => {
     const store = mkdtempSync(join(tmpdir(), "prologue-badsink-"));
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: nodeHostWithTerminalLedgerFault(store),
       network: { model: true, loopback: true },

@@ -26,6 +26,8 @@
 
 ## 装配与调用链
 
+子任务按父 Run 启动时冻结的场景包和动态工具绑定。无包也是快照，父会话运行中首次挂包只影响之后启动的新 Run。
+
 `createRuntime` 依次执行握手、存储与目录、审计和外部协议、子任务与 Session、领域能力、恢复、工具与变更面，最后发布 Runtime 句柄。每一步的入参只包含已经装好的字段，返回类型列出本步产出；TypeScript 从阶段交集推导下一步，不用完整 `RuntimeScope` 强转冒充就绪。
 
 `RuntimeScope` 是装配根内部的具名接线事实，不提供运行期按名字找服务的入口。共享可变格子单列在 `cells`。需要回调 Runtime 的接线只得到延迟读口；句柄发布前调用会明确报 `RUNTIME_NOT_READY`。
@@ -116,7 +118,7 @@ Skill 调用从普通工具的当前可见集合取得父权限，包含当前 S
   - 开跑带排队输入：Session 只带走此刻还排着的那几条并在驱动器开跑前交回（`onCarried`），开场按真正带走的那几条打；途中被撤回的那一句不进模型、不算读到，开跑也不再失败。
   - 取消一跑（含撤权停跑）时，正在执行的那一下工具的 `abort` 立刻响，`signal` 也一起交给执行器——App 的 `runTool` 不必等到期限才知道；停不停归执行器，终态之后交回的结果照旧进不了 Run；内置 `run-command` 这样停下记 `cancelled`，不记 `timed-out`。
   - 后台钩子（`D-52`）挂了、超时了或说了 `deny`，Runtime 内置总线记一条 `hook-detached-failed` 进 `ledgerFailures` 与 audit sink / exporter（只有钩子 id、触发点和结果码），同一种按第 1、2、4、8……次抽样记（新的 `seq` 与数字 `count`），业务结果不变。
-- **子代理默认承接（113-7 `XC-P01`～`XC-P08`）**：`subagent-dispatch-parts.ts` 的 `childEnvelope` 以父亲这一跑授权的全部工具（`splitSpecs().all`：系统、插件、场景包、动态、MCP，含延后的）为上界；请求不点名就全拿，点名只收窄。`subagent-dispatch.ts` 再把父亲冻住的资料与资产挂载（固定文本资料不带）、技能 / MCP / 护栏名单、执行器覆盖（`runTool`）与受信授权（`grants`：工具以孩子那份为限，路径授权只在同一个根上）交给孩子；同一个根的孩子（含普通子代理）承接 `projectTrusted` / `homeInstructions` / `nestedRules`。场景包与动态工具无论父亲有没有根都绑到孩子会话上。`board-plan` / `board-revise` 留在派发者手里；只读分叉再去掉标了 `read` 却会改状态的几样（停命令、写板、建会话 / 分叉、派子任务、转向、接管、离开计划）。孩子的记忆配方显式定下并记进登记（`envelope.memory`）：带角色的孩子父亲读且角色读才读；不带角色的孩子是助理分身（113-7 `A-04`），父亲读就读，配方照抄父亲那份（场景、格子、点名、事实、预算），永不写。续跑（`subagent-continuation.ts`）落在孩子原来那一步上：先 `boards.resume` 把那一步交回孩子（新一代），再像任何绑板的跑一样开尝试、绑定，板上的开始键带上代次（`<key>#g<代次>`，同键再续仍是新尝试）；起跑被拒或这一跑没报完，经与派出共用的 `handBackStep` 交还派出方，登记表随之记下那一步的新位置（`recordAuthority`），终态等交还落定后才落（113-7 G2）。续跑可以为新一跑重设预算与挂载；记忆不给就照派出时那份、给了只能收窄（孩子不写记忆）；工具 / 出网 / 模式 / 沙箱 / 问题种类仍只收窄；续租目录不再因根标了受信而拒。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。
+- **子代理默认承接（113-7 `XC-P01`～`XC-P08`）**：Agent `subagent-policy.ts` 的 `childEnvelope` 以父亲这一跑授权的全部工具（`splitSpecs().all`：系统、插件、场景包、动态、MCP，含延后的）为上界；请求不点名就全拿，点名只收窄。`subagent-dispatch.ts` 再把父亲冻住的资料与资产挂载（固定文本资料不带）、技能 / MCP / 护栏名单、执行器覆盖（`runTool`）与受信授权（`grants`：工具以孩子那份为限，路径授权只在同一个根上）交给孩子；同一个根的孩子（含普通子代理）承接 `projectTrusted` / `homeInstructions` / `nestedRules`。场景包与动态工具无论父亲有没有根都绑到孩子会话上。`board-plan` / `board-revise` 留在派发者手里；只读分叉再去掉标了 `read` 却会改状态的几样（停命令、写板、建会话 / 分叉、派子任务、转向、接管、离开计划）。孩子的记忆配方显式定下并记进登记（`envelope.memory`）：带角色的孩子父亲读且角色读才读；不带角色的孩子是助理分身（113-7 `A-04`），父亲读就读，配方照抄父亲那份（场景、格子、点名、事实、预算），永不写。续跑（`subagent-continuation.ts`）落在孩子原来那一步上：先 `boards.resume` 把那一步交回孩子（新一代），再像任何绑板的跑一样开尝试、绑定，板上的开始键带上代次（`<key>#g<代次>`，同键再续仍是新尝试）；起跑被拒或这一跑没报完，经与派出共用的 `handBackStep` 交还派出方，登记表随之记下那一步的新位置（`recordAuthority`），终态等交还落定后才落（113-7 G2）。续跑可以为新一跑重设预算与挂载；记忆不给就照派出时那份、给了只能收窄（孩子不写记忆）；工具 / 出网 / 模式 / 沙箱 / 问题种类仍只收窄；续租目录不再因根标了受信而拒。详见 [Harness 优化计划](../../../../docs/slices/harness-optimization-plan.md)。
 
 ## 装配：资源 / MCP / 探活 / 配置（113-7 R4-09）
 
@@ -124,7 +126,45 @@ Skill 调用从普通工具的当前可见集合取得父权限，包含当前 S
 - **问卷上界进 `config.tool.questionnaire`**：逐项覆写，缺省 `QUESTIONNAIRE_LIMITS`，装配根把解析好的那一份交给副作用链（开问卷、收答案）、`ask-user` 和开跑时 `agent.askUserReferenceKinds` 的核对（同一份上界）；读回旧的不按当前上界拒（上界调低之后，以前存下的照样读回）。**只读 App / Runtime 这一层**：问卷存储与工具都是 Runtime 级的，场景包 `config` 里写的这一项在 `configWith` 里剥掉、不生效。
 - **`config.source` 真的交给资料源注册表**（原来配了不生效）；`ingestSourceFrom` 递归（列一层读一层，满了同时停列）、整份读、长文件 `chunkText` 切块、按 `maxParallelReads` 有界并发（`OM-C12`）；`.git` 无条件不进；单份读不了计进 `skipped`，根不可用 / 取消 / 关停照实抛、不建更少的一版；读取不记「看过」（`observe: false`）。
 - **探活可取消、可限时**：`probeModel({ signal?, timeoutMs? })`，取消就取消那一次网络调用、抛 `CANCELLED`。
-- **凭据名（`OM-C05`，`credential-names.ts`）**：`runtime.credentials` 每拿到一份 Host 快照就记下标签和引用（只有名字，没有明文）；要凭据的 Skill 调用时按名字挑出记下的那几把，再向 Host `inspectCredential` 核一次，`ready` 的才算配好。Host 合同没有「列出凭据」的口，所以进程重启后要 App 再 `inspect` 或写一次才认得；Node Host 的 `envCredentials` 不经这条路，也不自动认得。
+- Skill 按声明的凭据名查询 Host 当前元数据，Runtime 不缓存名字。空声明无枚举开销。
 - **资源与 MCP**：`parseDocument` 单次读 + 嗅探、未知类型的类文本按 UTF-8 读（`OM-C12`，详见 [resource](../resource/README.md)）；MCP 首调可分页、只有 uri 消失才报错、提示按快照复用、收工具的超时跟 `config.tool.maxTimeoutMs`（`OM-C10`，详见 [mcp](../mcp/README.md)）。
 - **探活（`OM-C11`）**：只带协议认的旋钮、等多久跟 `config.model.timeoutMs`，请求体 / 鉴权 / 额外头由协议 adapter 给。场景包里认不出的技能早已记进 `missingSkills` 跳过、包照常启用；「Runtime 级带分派的执行器」不在这一刀。
 
+
+派出子代理复用当前 Run 的授权检查，跨过启动钩子、准备与 App 准入时重新核对。板主人在开尝试的写序列内复核代次。失败时仅派出方收束已开的尝试并归还位置。
+
+createRuntime 按 id 固定 objectiveVerifiers。只读回执、授权的任务板快照和取消信号在装配处接入。校验结果和停滞规则归 Session，板范围由应用声明，没有内置业务校验器。
+
+### 回答后接续
+
+`runtime.answerAndContinue({ session, run, pending, answer, assertCurrent })` 只处理属于这个会话和运行的文字题、问卷。原执行者还在就原地交付。停放题要带 `sessions.inspectRecovery` 返回的 `expectedVersion`。仅回答时返回 `queued`，主动指定 `resume: { start, agent, ... }` 时沿 `startAgentRun` 开新跑。`start` 省略 messages，历史与唯一这条排队答案作为开场。新授权、根、工具和模型由 App 提供。`assertCurrent` 是同步权限复核，交付和重新开跑均要通过。
+
+题的精确引用是重送身份。重试不再交第二次，已经携带或撤回不再开跑。新跑被拒时保留已接收的答案，用回执里的 inputId 查询 `session.locateInput`。若关机打断交卷与排队之间的步骤，`inspectRecovery` 从同一等待账补做。审批和未知写仍走原来的审批和对账。原 `pendings.answer`、`sessions.answerInterrupted` 仍可分别使用。
+
+### 会话交接
+
+App 的单一交接入口协调空闲检查、会话与可选任务格及已结束子代理，复用 scoped Host 批量提交。运行前 App 更新新会话授权，不继承旧临时能力。 归属与原子性不可配置，Host 仍可替换，App 选择是否移交任务格，用户交接和删除的决定归 App。
+
+Session 恢复将当前会话交给操作账与问题账。时钟仍由 Runtime 提供，索引、到期、坏行和写版本由原主人管理。
+
+App 可选 `config.workspace.retainAllowedReviews`，只影响免审批补丁与命令的审阅快照留存，工作区和操作账仍拥有内容与准备顺序。
+
+应用投递由装配根提供当前 Host 时钟、Session 权限与可达关系，投递模块处理确认及原件补交。保持 `runtime.acceptInjection` 为接收者的审批入口。
+
+`resolveCheck` 随 Agent 开跑参数快照交给系统工具，随本次派发传给子 Run。规则选择交应用，命令审查和结果归原工作区与 Agent 链，装配根不解析工具结果。
+
+供价函数和 token 总预算仅由 Runtime 的 config.model 装配给同一本用量账。场景包不覆盖价格和总上限。
+
+装配根按冻结输入为每个 Agent Run 建立独立预算，模型循环和内置付费工具共享一份，在 Host 派出前复核并归集实际用量。
+
+App 的模块配置在 createRuntime 第一次异步操作前取得独立声明快照。带包会话仍按包再叠同一份 App 声明，计价函数保留注入实例。调整后续 Runtime 可继续复用或修改原入参。
+
+工作快照按实际请求窗口和缩短条件校验。只在 App 设置 config.context.compaction.maxSummaryBytes 时附加 UTF-8 包装预算，压缩器请求与恢复同用该声明。
+
+压缩来源保留合法引用，App 或场景可声明 config.context.compaction.maxOriginChars，按 UTF-16 码元计。超出时整条省略来源标签，原材料不动。0 隐去所有标签，Infinity 清除长度限制。绝对路径、越根、伪造标签始终不能进入来源。分支与工作快照用同一来源规则。
+
+CompactionModelSessions.create 接受可选 beforeSingleDispatch。Runtime 的临时会话在每次明确的 Session.startRun 派出前经同一 Host 复核，可返回同步检查函数，拒绝不出站。不持久化回调，不替代 Agent 的授权链。官方冷热摘要都在实际派出时重新核对源材料，外部会话适配器也应在出站前执行该检查。
+
+context-pack 可投影当前模型所读历史，不接收或写入持久化覆盖位置和未包装的摘要。只有保留历史顺序、内容、来源与生命周期的视图可继续更新原检查点。改写或精简历史只影响本次 Run。Session 仍是唯一持久化主人。
+
+启动并行读取独立存储种类，资源恢复后再读产物。调度在启动期间保持暂停，依赖方恢复完成后才读等待并核实原条件。并行工作全部结束后才让启动失败返回。

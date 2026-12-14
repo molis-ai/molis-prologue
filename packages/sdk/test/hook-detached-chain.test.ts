@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createHookBus, createRuntime, type HookContext, type ToolRegistration } from "../src/index.js";
-import { commandHook } from "../src/experimental.js";
+import { commandHook, promptHook } from "../src/experimental.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
@@ -96,6 +96,109 @@ describe("事后钩子里又去调工具：递归护栏照样截得住", () => {
     expect(fired).toBe(settled);
     expect(fired).toBeLessThanOrEqual(2 * 2 ** 9);
   }, 10_000);
+
+  it.each([false, true])("解释失败的观察器再开新 Run 仍失败时，沿用总线的递归边界，blocking=%s", async blocking => {
+    const runtime = await createRuntime({
+      app: { appId: "test.observer", appVersion: "1.0.0" }, preset: "local-agent", network: { model: true },
+      host: createMemoryHost({ network: { model: true }, script: {
+        fail: { code: "MODEL_HTTP_ERROR", message: "fixture", status: 400 },
+        failSignal: { dispatched: true, retryable: false },
+      } }),
+    });
+    try {
+      const key = await runtime.credentials.write({ label: "key", secret: { plaintext: new TextEncoder().encode("test-key") } });
+      let failures = 0, calls = 0, pending = 0;
+      const fail = async (text: string) => {
+        const session = await runtime.sessions.create({ ephemeral: true });
+        const run = await session.startRun({ model: "test", protocol: "openai-compatible", endpoint: "https://example.org/v1/chat/completions",
+          credentialRef: key.ref, messages: [{ role: "user", text }] });
+        await new Promise<void>(resolve => run.subscribe(event => {
+          if (event.type === "failed") { failures++; resolve(); }
+        }));
+      };
+      runtime.hooks.register({ id: "explain", event: "session-stop-failed", blocking, handler: promptHook(async ({ prompt }) => {
+        if (++calls >= 12) return '{"kind":"allow"}'; // stop a broken implementation in the fixture
+        pending++;
+        try { await fail(prompt); } finally { pending--; }
+        throw Error("explanation unavailable");
+      }, { instruction: "explain" }) });
+      await fail("first");
+      await expect.poll(() => pending === 0 && calls > 0).toBe(true);
+      expect(calls).toBeLessThanOrEqual(8);
+      expect(failures).toBe(1 + calls);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it.each([false, true])("处理器创建新任务就返回，后续异步失败继承同一触发链，blocking=%s", async blocking => {
+    const runtime = await createRuntime({
+      app: { appId: "test.scope", appVersion: "1.0.0" }, preset: "local-agent", network: { model: true },
+      host: createMemoryHost({ network: { model: true }, script: {
+        fail: { code: "MODEL_HTTP_ERROR", message: "fixture", status: 400 },
+        failSignal: { dispatched: true, retryable: false },
+      } }),
+    });
+    try {
+      const key = await runtime.credentials.write({ label: "key", secret: { plaintext: new TextEncoder().encode("fixture") } });
+      const called: string[] = [], failed: string[] = [];
+      let retained: Awaited<ReturnType<typeof runtime.sessions.create>> | undefined;
+      const launch = async (reuse = false) => {
+        const session = reuse ? retained! : await runtime.sessions.create();
+        retained = session;
+        const run = await session.startRun({ model: "test", protocol: "openai-compatible", endpoint: "https://example.org/v1/chat/completions",
+          credentialRef: key.ref, messages: [{ role: "user", text: "observe" }] });
+        run.subscribe(event => { if (event.type === "failed") failed.push(run.ref.id); });
+      };
+      runtime.hooks.register({ id: "explain", event: "session-stop-failed", blocking, async handler(context) {
+        called.push(context.origin!.run!);
+        if (called.length < 12) await launch();
+        return { kind: "allow" };
+      } });
+      await launch();
+      await expect.poll(() => failed.length > called.length || called.length >= 12).toBe(true);
+      expect(called.length).toBeGreaterThan(0);
+      expect(called.length).toBeLessThanOrEqual(8);
+      runtime.hooks.unregister("explain");
+      const fresh: string[] = [];
+      runtime.hooks.register({ id: "standalone", event: "session-stop-failed", blocking, handler(context) {
+        fresh.push(context.origin!.session!);
+        return { kind: "allow" };
+      } });
+      expect(new Set(failed).size).toBe(called.length + 1);
+      await launch(true);
+      await expect.poll(() => fresh).toEqual([retained!.ref.id]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it.each([false, true])("十个失败并发时各自通知，慢处理器不占其他任务的递归深度，blocking=%s", async blocking => {
+    const runtime = await createRuntime({
+      app: { appId: "test.scope", appVersion: "1.0.0" }, preset: "local-agent", network: { model: true },
+      host: createMemoryHost({ network: { model: true }, script: {
+        fail: { code: "MODEL_HTTP_ERROR", message: "fixture", status: 400 },
+        failSignal: { dispatched: true, retryable: false },
+      } }),
+    });
+    const gate = Promise.withResolvers<void>();
+    try {
+      const key = await runtime.credentials.write({ label: "key", secret: { plaintext: new TextEncoder().encode("fixture") } });
+      const sessions = await Promise.all(Array.from({ length: 10 }, () => runtime.sessions.create({ ephemeral: true })));
+      const observed = new Set<string>(), terminal: string[] = [];
+      runtime.hooks.register({ id: "observe", event: "session-stop-failed", blocking, async handler(context) {
+        observed.add(context.origin!.run!);
+        await gate.promise;
+        return { kind: "allow" };
+      } });
+      const runs = await Promise.all(sessions.map(session => session.startRun({
+        model: "test", protocol: "openai-compatible", endpoint: "https://example.org/v1/chat/completions",
+        credentialRef: key.ref, messages: [{ role: "user", text: "separate" }],
+      })));
+      for (const run of runs) run.subscribe(event => { if (event.type === "failed") terminal.push(run.ref.id); });
+      await expect.poll(() => [...observed].sort()).toEqual(runs.map(run => run.ref.id).sort());
+      if (blocking) expect(terminal).toEqual([]);
+      else await expect.poll(() => terminal.length).toBe(runs.length);
+      gate.resolve();
+      await expect.poll(() => terminal.length).toBe(runs.length);
+    } finally { gate.resolve(); await runtime.shutdown(); }
+  });
 
   it("**一跑里模型发起的调用不按代算**", async () => {
     const bus = createHookBus();

@@ -39,6 +39,13 @@ export function protectedPathError(segment: string, access: PathAccess) {
   );
 }
 
+/** Win32 device aliases, streams and ignored suffixes cannot name ordinary workspace files. */
+export function windowsFileSegment(segment: string): boolean {
+  const stem = segment.split(".", 1)[0]!.trimEnd();
+  return !/[<>:"|?*\u0000-\u001f]|[. ]$/.test(segment)
+    && !/^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³])$/i.test(stem);
+}
+
 export function normalizeRelativePath(relative: string | undefined, access: PathAccess = "write"): string {
   const raw = (relative ?? ".").trim() === "" ? "." : (relative ?? ".").trim();
   if (raw.startsWith("/") || raw.startsWith("\\") || (raw.length >= 2 && raw[1] === ":")) {
@@ -58,6 +65,11 @@ export function normalizeRelativePath(relative: string | undefined, access: Path
   const held = protectedSegmentOf(parts, access);
   if (held !== undefined) throw protectedPathError(held, access);
   const joined = parts.join("/");
+  // Removing dot and empty segments can expose a drive or whitespace at the root.
+  // The canonical path must not change when handed to the Host for resolution.
+  if (joined[1] === ":" || joined.trim() !== joined) {
+    throw createPrologueError("ROOT_PATH_DENIED", "This path does not name a stable location inside the authorized root.");
+  }
   // 硬敏感路径在规范化阶段即拦截（`C-03`），避免新建尚不存在的 `.env` / `.ssh/id_rsa` 绕过 `realpath` 检查。
   if (parts.length > 0 && hitsHardSensitive(joined)) {
     throw createPrologueError(
@@ -66,19 +78,4 @@ export function normalizeRelativePath(relative: string | undefined, access: Path
     );
   }
   return parts.length === 0 ? "." : joined;
-}
-
-/**
- * 递归走目录时**为了不炸**跳过的那几个。
- *
- * **这不是忽略规则。** 忽略是策略（可配，外加一份配不掉的硬敏感
- * 名单），归 `context` 那一侧；这里只是一次全树遍历的自我保护——
- * 走进 `node_modules` 会让一次检索变成几十万次 stat。
- *
- * 所以它**只用在检索的递归里**，不用在列举上：列举是一层，不会炸，
- * 该不该看见由规则说。
- */
-export function isSkippedDir(name: string): boolean {
-  const lower = name.toLowerCase();
-  return lower === ".git" || lower === ".prologue" || lower === "node_modules" || lower === "dist" || lower === "target";
 }

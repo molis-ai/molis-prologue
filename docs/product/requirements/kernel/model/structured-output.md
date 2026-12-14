@@ -57,3 +57,5 @@
 按 [`function-review`](../../../../function-reivew/missing.md) 逐条对照补上。标 `必须` 的会**改变本册的完成门**；标 `应有` 的不进完成门。判据和名单见 [`placement.md`](../../../../function-reivew/placement.md)。
 
 当前没有未补的 `必须`。
+
+Messages 用 output_config.format，与 effort 共存。Responses 用 text.format。工具声明和参数校验来自同一份调用元数据。单次调用显式要求 toolChoice 为 required 但没有工具声明，在出网前报错。已声明但最终没有调用，按 MODEL_STRUCTURED_INVALID 失败，原有正文仍交回；拒绝、取消和传输错误保留自身终态。

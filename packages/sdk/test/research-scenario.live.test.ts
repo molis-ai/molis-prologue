@@ -1,3 +1,4 @@
+import { hostRows, openForInspection } from "./support/storage-inspection.js";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -8,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { createRuntime, RESEARCH_EXECUTORS, UNKNOWN_COUNT, type CreateRuntimeInput, type Extractor, type ModelEvent, type PrologueError, type Runtime, type UsageReceipt, type WebSearchAdapter } from "../src/index.js";
+import { assembleAgentContext, RESEARCH_TOOLS, UNKNOWN_COUNT, type CreateRuntimeInput, type Extractor, type ModelEvent, type PrologueError, type Runtime, type UsageReceipt, type WebSearchAdapter } from "../src/index.js";
 import { OFFICIAL_RESEARCH_PACK } from "../src/experimental.js";
 import { createNodeHost } from "../src/node.js";
 import { readAllBytes } from "../src/resource/core/index.js";
@@ -35,6 +36,7 @@ const PAGES: Record<string, string> = {
   // 一页慢的：测试可以把它扣住，让一次抓取停在「请求已到、回执未回」。
   "/slow": "<html><body><p>SLOW-FACT: the slow report says support tickets halved.</p></body></html>",
   // 远超观察上限的一页：头尾各一个标记。
+  "/unicode": "开头🔎" + "中文报告".repeat(9500) + "完整尾段  \n",
   "/long": `<html><body><p>FIRST-MARK</p>${"<p>filler filler filler filler filler filler filler filler.</p>".repeat(900)}<p>LAST-MARK</p></body></html>`,
 };
 
@@ -107,13 +109,13 @@ interface Site {
   /** 这个路径被真实请求了几次。 */
   hits(path: string): number;
   /** 把这个路径扣住：请求到了先记一次，等 `release()` 才回。 */
-  hold(path: string): { readonly reached: Promise<void>; release(): void };
+  hold(path: string): { readonly reached: Promise<void>; readonly closed: Promise<void>; release(): void };
   close(): Promise<void>;
 }
 
 async function startSite(): Promise<Site> {
   const counts = new Map<string, number>();
-  const holds = new Map<string, { reached(): void; gate: Promise<void> }>();
+  const holds = new Map<string, { reached(): void; closed(): void; gate: Promise<void> }>();
   let origin = "";
   const server: HttpsServer = createHttpsServer({ key: readFileSync(keyPem), cert: readFileSync(certPem) }, async (request, response) => {
     const path = new URL(request.url ?? "/", "https://site.invalid").pathname;
@@ -132,8 +134,30 @@ async function startSite(): Promise<Site> {
       );
       return;
     }
+    if (request.method !== "GET") {
+      response.writeHead(405, { allow: "GET" });
+      response.end("Only GET is supported for a page");
+      return;
+    }
+    if (path === "/partial") {
+      response.writeHead(206, { "content-type": "text/plain", "content-range": "bytes 0-1023/4096" });
+      response.end("unexpected".padEnd(1024, "x"));
+      return;
+    }
+    if (path === "/binary" || path === "/broken" || path === "/nul" || path === "/no-type") {
+      if (path === "/binary") response.writeHead(200, { "content-type": "image/png" });
+      else if (path !== "/no-type") response.writeHead(200, { "content-type": "text/plain" });
+      if (path === "/no-type") {
+        const bytes = Buffer.from("allowed-tail 跨帧字节");
+        response.write(bytes.subarray(0, 14));
+        response.end(bytes.subarray(14));
+      } else if (path === "/broken") response.end(Buffer.from([0x41, 0xe2, 0x82]));
+      else response.end(path === "/binary" ? "unexpected-binary" : "unexpected\0nul");
+      return;
+    }
     const held = holds.get(path);
     if (held !== undefined) {
+      response.once("close", held.closed);
       held.reached();
       await held.gate;
     }
@@ -158,8 +182,9 @@ async function startSite(): Promise<Site> {
       let release!: () => void;
       const arrived = new Promise<void>((resolve) => (reached = resolve));
       const gate = new Promise<void>((resolve) => (release = resolve));
-      holds.set(path, { reached, gate });
-      return { reached: arrived, release };
+      const closed = Promise.withResolvers<void>();
+      holds.set(path, { reached, gate, closed: closed.resolve });
+      return { reached: arrived, closed: closed.promise, release };
     },
     close: async () => {
       for (const held of holds.values()) held.reached();
@@ -264,7 +289,7 @@ async function fixture(over: Partial<CreateRuntimeInput> = {}, kept?: { home: st
   }
   const site = kept?.site ?? (await startSite());
   const model = await startModel();
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host: researchHost(join(home, "store")),
     preset: "local-agent",
@@ -327,14 +352,95 @@ async function startResearch(f: Awaited<ReturnType<typeof research>>, key: strin
   return { ...started, session, events };
 }
 
+async function mountReport(f: Awaited<ReturnType<typeof research>>) {
+  const start = f.start("pilot");
+  const started = await f.runtime.startAgentRun({
+    session: await f.runtime.sessions.create(),
+    rootRef: f.grant.ref,
+    start: { ...start, fallback: [{ model: "other", protocol: start.protocol, endpoint: start.endpoint }] },
+    agent: { idempotencyKey: "mount-report", mode: "build", mount: { sources: ["report"] }, toolNames: ["fetch-page"] },
+  });
+  const events: ModelEvent[] = [];
+  started.run.subscribe(event => events.push(event));
+  return { ...started, events };
+}
+
 const allow = (f: Awaited<ReturnType<typeof research>>, ask: Awaiting) =>
-  f.runtime.readClock().then((now) => f.runtime.effects.pendings.answer(ask.pendingRef, { kind: "effect-approval", answer: "allow" }, now));
+  f.runtime.readClock().then((now) => f.runtime.effects.answer(ask.pendingRef, { kind: "effect-approval", answer: "allow" }));
 
 /*
  * 抓网页、联网搜索归只读那一档（2026-11-29 用户裁决 `T-02`）：不造 Effect、不问人，按已装配的能力和 Host 的网络闸门控；
  * App 要拦就写显式拒绝。下面验的是「抓取次数和调用一一对应、拒绝零抓取」。
  */
 describe("✅ 研究：外部抓取次数和调用一一对应", () => {
+  it.each(["revoke", "replace", "unrelated", "no-match", "omitted", "repack"] as const)(
+    "rechecks mounted citations at the Host dispatch boundary after %s", async action => {
+      const home = mkdtempSync(join(tmpdir(), "prologue-report-dispatch-"));
+      homes.push(home);
+      const host = researchHost(join(home, "store"));
+      const execute = host.executeModelNetwork.bind(host);
+      let calls = 0;
+      let withdrawn = false;
+      let withdraw: () => void;
+      host.executeModelNetwork = request => {
+        calls++;
+        return execute({
+          ...request, beforeDispatch: async () => {
+            const check = await request.beforeDispatch?.();
+            return () => {
+              if (!withdrawn) { withdrawn = true; withdraw(); }
+              check?.();
+            };
+          },
+        });
+      };
+      const f = await research({ host, ...(action === "repack" && { slots: {
+        "context-pack": { version: "1", impl: async (input: Parameters<typeof assembleAgentContext>[0]) =>
+          assembleAgentContext({ ...input, mounted: (input.mounted ?? []).map(item => ({ text: item.text, origin: "other" })) }) },
+      } }) });
+      const { ref } = f.runtime.sources.register({ id: "report", label: "Report", kind: "web-page" });
+      const other = f.runtime.sources.register({ id: "elsewhere", label: "Other", kind: "web-page" });
+      const text = action === "no-match" ? "unrelated matter" : "pilot-original" + (action === "omitted" ? " old".repeat(200000) : "");
+      const built = f.runtime.sources.build({ ref, chunks: [{ id: "c1", text, origin: "doc" }],
+        limits: { maxChunkChars: text.length, maxChunks: 1 } });
+      expect(built.ready).toBe(true);
+      withdraw = () => {
+        if (action === "replace") f.runtime.sources.build({ ref, chunks: [{ id: "c1", text: "pilot-next", origin: "doc" }] });
+        else f.runtime.sources.revoke(action === "unrelated" ? other.ref : ref);
+      };
+      const r = await mountReport(f);
+      await waitFor(() => r.events.find(isTerminal), "citation dispatch to finish");
+      const hit = r.pack.items.find(item => item.source === "source-hit");
+      expect(withdrawn).toBe(true);
+      expect(calls).toBe(1);
+      expect(r.events.some(event => event.type === "fallback" || event.type === "retry-waiting")).toBe(false);
+      if (action === "revoke" || action === "replace" || action === "repack") {
+        expect(f.requests).toHaveLength(0);
+        expect(r.events.at(-1)).toMatchObject({ type: "failed", error: { code: "SOURCE_REVISION_REVOKED" } });
+      } else {
+        expect(r.events.at(-1)?.type).toBe("completed");
+        expect(f.requests).toHaveLength(1);
+        expect(JSON.stringify(f.requests[0]?.messages).includes("pilot-original")).toBe(action === "unrelated");
+      }
+      if (action === "no-match" || action === "omitted") expect(hit).toBeUndefined();
+      else if (action === "repack") expect(hit?.text).toContain("pilot-original");
+      else expect(hit?.citation).toEqual({ sourceRef: ref, revision: built.revision, chunkIds: ["c1"] });
+    });
+
+  it.each([[undefined, 3], [1, 1], [5, 5], [Infinity, 7]] as const)(
+    "Agent uses the configured %s per-source search size in the dispatched request", async (maxMountedHits, count) => {
+      const f = await research(maxMountedHits === undefined ? {} : { config: { source: { maxMountedHits } } });
+      const { ref } = f.runtime.sources.register({ id: "report", label: "Report", kind: "web-page" });
+      const chunks = Array.from({ length: 7 }, (_, i) => ({ id: "c" + i, text: "pilot item-" + i, origin: "doc" }));
+      f.runtime.sources.build({ ref, chunks });
+      const r = await mountReport(f);
+      await waitFor(() => r.events.find(isTerminal), "the report to reach the model");
+      expect(r.events.at(-1)?.type).toBe("completed");
+      const sent = JSON.stringify(f.requests[0]?.messages);
+      expect(chunks.filter(chunk => sent.includes(chunk.text))).toEqual(chunks.slice(0, count));
+      expect(r.pack.items.filter(item => item.source === "source-hit" && item.trust === "data")).toHaveLength(count);
+    });
+
   it("**只读的抓取不问人：调一次，真的抓一次，证据回到同一次 Run**", async () => {
     const f = await research();
     f.script((_body, response, turn) => (turn === 0 ? call(response, "fetch-page", { url: `${f.site.origin}/alpha` }) : say(response, "The pilot converted at 14 percent.")));
@@ -412,17 +518,13 @@ describe("✅ 研究：证据有界、是数据、不会变成别的东西", () 
     expect(evidence?.outcome).toBe("returned");
     // 事件里只有有界的一截，并说明整份在哪个资源里。
     expect(evidence?.text).toContain("FIRST-MARK");
-    expect(evidence?.text).not.toContain("LAST-MARK");
+    expect(evidence?.text).toContain("LAST-MARK");
     expect(evidence?.text).toMatch(/truncated; full output is in resource/);
     expect(Buffer.byteLength(evidence?.text ?? "")).toBeLessThanOrEqual(32 * 1024 + 1024);
 
-    // 证据引用本身：读回来也是有界的（抓取那一层先截过），而且明说页面比这个长。
     expect(evidence?.resourceRef).toBeDefined();
     const kept = new TextDecoder().decode(await readAllBytes(f.runtime.resources, evidence!.resourceRef!, 1024 * 1024));
-    expect(Buffer.byteLength(kept)).toBeLessThanOrEqual(32 * 1024 + 512);
-    expect(kept).toContain("FIRST-MARK");
-    expect(kept).not.toContain("LAST-MARK");
-    expect(kept).toMatch(/the page was longer than this run's observation cap/);
+    expect(kept === PAGES["/long"]).toBe(true);
   }, 30_000);
 
   it("**证据上限归 App 配**：同一页，换一个更小的上限，证据跟着变小", async () => {
@@ -434,11 +536,213 @@ describe("✅ 研究：证据有界、是数据、不会变成别的东西", () 
     const [evidence] = evidenceOf(r.events);
     expect(Buffer.byteLength(evidence?.text ?? "")).toBeLessThanOrEqual(2048 + 1024);
     expect(evidence?.text).toContain("FIRST-MARK");
-    expect(evidence?.text).not.toContain("LAST-MARK");
-    // 抓取那一层也按这个上限截：证据引用读回来不超过 App 配的数。
+    expect(evidence?.text).toContain("LAST-MARK");
     const kept = new TextDecoder().decode(await readAllBytes(f.runtime.resources, evidence!.resourceRef!, 1024 * 1024));
-    expect(Buffer.byteLength(kept)).toBeLessThanOrEqual(2048 + 512);
+    expect(kept === PAGES["/long"]).toBe(true);
   }, 30_000);
+
+  it("UTF-8 page body survives a small pack preview and keeps its last newline", async () => {
+    const f = await research();
+    const session = await f.runtime.sessions.create({ pack: { id: "reader", config: { tool: { observation: { maxBytes: 700 } } } } });
+    f.script((_b, response, turn) => turn === 0 ? call(response, "fetch-page", { url: `${f.site.origin}/unicode` }) : say(response, "ok"));
+    const { run } = await f.runtime.startAgentRun({ session, rootRef: f.grant.ref, start: f.start("Read the report."),
+      agent: { idempotencyKey: "utf8-preview", mode: "build", toolNames: ["fetch-page"] } });
+    const events: ModelEvent[] = [];
+    run.subscribe(event => events.push(event));
+    await approveToEnd(f, events);
+    const [evidence] = evidenceOf(events);
+    expect(Buffer.byteLength(evidence?.text ?? "")).toBeLessThan(1100);
+    expect(evidence?.text).toContain("开头🔎");
+    expect(evidence?.text).toContain("完整尾段");
+    expect(evidence?.text).not.toContain("�");
+    const full = new TextDecoder().decode(await readAllBytes(f.runtime.resources, evidence!.resourceRef!, 1024 * 1024));
+    expect(full === PAGES["/unicode"]).toBe(true);
+    expect(f.site.hits("/unicode")).toBe(1);
+  });
+
+  it("web ingestion can index the page tail independently of inline observation size", async () => {
+    const f = await research({ config: { tool: { observation: { maxBytes: 200 } } } });
+    const source = f.runtime.sources.register({ id: "full-report", label: "Report", kind: "web-page" });
+    const receipt = await f.runtime.ingestWebPage({ ref: source.ref, url: `${f.site.origin}/long` });
+    expect(receipt.truncated).not.toBe(true);
+    expect(f.runtime.sources.search({ ref: source.ref, query: "LAST-MARK" }).hits.some(hit => hit.chunk.text.includes("LAST-MARK"))).toBe(true);
+  });
+
+  it("cancelling a pending page closes its actual HTTPS response before the site resumes", async () => {
+    const f = await research();
+    const slow = f.site.hold("/slow");
+    f.script((_b, response) => call(response, "fetch-page", { url: `${f.site.origin}/slow` }));
+    const r = await startResearch(f, "cancel-fetch", "Read a page");
+    try {
+      await slow.reached;
+      await r.run.cancel();
+      await slow.closed;
+      expect(evidenceOf(r.events).some(e => e.resourceRef !== undefined || e.outcome === "returned")).toBe(false);
+      expect(f.site.hits("/slow")).toBe(1);
+    } finally { slow.release(); }
+  }, 5000);
+
+  it.each(["signal", "shutdown", "revoke"] as const)(
+    "a delayed web preparation after %s is released exactly once without dispatch", async action => {
+      const home = mkdtempSync(join(tmpdir(), "prologue-page-prepare-"));
+      homes.push(home);
+      const host = researchHost(join(home, "store"));
+      const prepare = host.prepareModelNetwork.bind(host);
+      const cancel = host.cancelModelNetwork.bind(host);
+      const entered = Promise.withResolvers<void>();
+      const gate = Promise.withResolvers<void>();
+      const released = Promise.withResolvers<void>();
+      let cancellations = 0;
+      host.prepareModelNetwork = async input => {
+        const handle = await prepare(input);
+        entered.resolve();
+        await gate.promise;
+        return handle;
+      };
+      host.cancelModelNetwork = async handle => {
+        cancellations++;
+        await cancel(handle);
+        released.resolve();
+      };
+      const f = await research({ host });
+      const { ref } = f.runtime.sources.register({ id: "held", label: "Held", kind: "web-page" });
+      const ctrl = new AbortController();
+      const pending = f.runtime.ingestWebPage({ ref, url: `${f.site.origin}/alpha`, signal: ctrl.signal });
+      try {
+        await entered.promise;
+        if (action === "revoke") {
+          f.runtime.sources.revoke(ref);
+          gate.resolve();
+          await expect(pending).rejects.toMatchObject({ code: "SOURCE_NOT_FOUND" });
+        } else {
+          const receipt = action === "shutdown"
+            ? expect(pending).rejects.toMatchObject({ code: "CANCELLED" })
+            : expect(pending).resolves.toMatchObject({ cancelled: true, build: { ready: false }, quarantined: 0 });
+          if (action === "shutdown") void f.runtime.shutdown();
+          else ctrl.abort();
+          const early = await Promise.race([receipt.then(() => true), new Promise(resolve => setImmediate(() => resolve(false)))]);
+          expect(early).toBe(true);
+          expect(cancellations).toBe(0);
+        }
+      } finally {
+        gate.resolve();
+        await pending.catch(() => {});
+      }
+      await released.promise;
+      expect(cancellations).toBe(1);
+      expect(f.site.hits("/alpha")).toBe(0);
+    });
+
+  it.each(["before", "network", "publish", "shutdown"] as const)(
+    "web ingestion cancelled at %s cannot replace the previous ready source", async when => {
+      const f = await research();
+      const source = f.runtime.sources.register({ id: "preserve", label: "Old", kind: "web-page" });
+      const sourceRef = source.ref;
+      const initial = await f.runtime.ingestWebPage({ ref: sourceRef, url: `${f.site.origin}/alpha` });
+      expect(initial.build.ready).toBe(true);
+      const stopping = when === "shutdown";
+      const held = stopping || when === "network" ? f.site.hold("/slow") : undefined;
+      const ctrl = new AbortController();
+      if (when === "before") ctrl.abort();
+      const pending = f.runtime.ingestWebPage({ ref: sourceRef, url: `${f.site.origin}/slow`, signal: ctrl.signal,
+        onProgress() { if (when === "publish") ctrl.abort(); } });
+      try {
+        if (held) await held.reached;
+        if (stopping) {
+          const finished = expect(pending).rejects.toMatchObject({ code: "CANCELLED" });
+          await f.runtime.shutdown();
+          await finished;
+        } else {
+          if (when === "network") ctrl.abort();
+          expect(await pending).toMatchObject({ cancelled: true, quarantined: 0, build: { ready: false } });
+          const found = f.runtime.sources.search({ ref: sourceRef, query: "converted" });
+          expect(found.revision).toBe(initial.build.revision);
+          expect(found.hits[0]?.chunk.text).toContain("ALPHA-FACT");
+        }
+        if (held) await held.closed;
+        expect(f.site.hits("/slow")).toBe(when === "before" ? 0 : 1);
+      } finally { held?.release(); }
+    }, 5000);
+
+  it("an in-flight page cannot publish to a recreated source without an index", async () => {
+    const f = await research();
+    const definition = { id: "copy", label: "Page", kind: "web-page" as const };
+    const { ref } = f.runtime.sources.register(definition);
+    const held = f.site.hold("/slow");
+    const pending = f.runtime.ingestWebPage({ ref, url: `${f.site.origin}/slow` });
+    try {
+      await held.reached;
+      await f.runtime.sources.purge(ref);
+      const again = f.runtime.sources.register(definition);
+      held.release();
+      await expect(pending).rejects.toMatchObject({ code: "SOURCE_NOT_FOUND" });
+      expect(f.runtime.sources.get(again.ref).readyRevision).toBeUndefined();
+    } finally { held.release(); }
+  });
+
+  it("an older in-flight page cannot overwrite a newer published revision", async () => {
+    const f = await research();
+    const { ref } = f.runtime.sources.register({ id: "same", label: "Page", kind: "web-page" });
+    const held = f.site.hold("/slow");
+    const earlier = f.runtime.ingestWebPage({ ref, url: `${f.site.origin}/slow` });
+    try {
+      await held.reached;
+      const later = await f.runtime.ingestWebPage({ ref, url: `${f.site.origin}/alpha` });
+      held.release();
+      await expect(earlier).rejects.toMatchObject({ code: "SOURCE_REVISION_REVOKED" });
+      const current = f.runtime.sources.search({ ref, query: "converted" });
+      expect(current.revision).toBe(later.build.revision);
+      expect(current.hits[0]?.chunk.text).toContain("ALPHA-FACT");
+    } finally { held.release(); }
+  });
+
+  it.each(["directory", "revoked", "missing", "stale"] as const)("no request is made for a %s page source", async state => {
+    const f = await research();
+    const source = f.runtime.sources.register(state === "directory"
+      ? { id: "local", label: "Local", kind: "local-directory", rootRef: f.grant.ref }
+      : { id: "page", label: "Page", kind: "web-page" });
+    if (state === "revoked") f.runtime.sources.revoke(source.ref);
+    const ref = { ...source.ref, ...(state === "missing" && { id: "missing" }),
+      ...(state === "stale" && { revision: source.ref.revision + 1 }) };
+    const failed = await f.runtime.ingestWebPage({ ref, url: `${f.site.origin}/alpha` }).catch(error => error as PrologueError);
+    expect(f.site.hits("/alpha")).toBe(0);
+    expect(failed).toMatchObject({ code: state === "directory" ? "SOURCE_INGEST_DENIED" : "SOURCE_NOT_FOUND" });
+    expect(f.runtime.sources.get(source.ref).readyRevision).toBeUndefined();
+  });
+
+  it("a shutdown scheduled after synchronous publication cannot rewrite the successful receipt", async () => {
+    const f = await research();
+    const registry = f.runtime.sources;
+    const { ref } = registry.register({ id: "mine", label: "Page", kind: "web-page" });
+    let stopping: Promise<unknown> | undefined;
+    const published = await f.runtime.ingestWebPage({ ref, url: `${f.site.origin}/alpha`,
+      onProgress: () => queueMicrotask(() => { stopping = f.runtime.shutdown(); }) });
+    await stopping;
+    expect(published.build.ready).toBe(true);
+    expect(registry.get(ref).readyRevision).toBe(published.build.revision);
+  });
+
+  it.each(["binary", "broken", "nul", "absent", "partial"])("HTTP page %s cannot replace a source or masquerade as a successful tool result", async path => {
+    const f = await research();
+    const { ref } = f.runtime.sources.register({ id: "keep", label: "Keep", kind: "web-page" });
+    const initial = await f.runtime.ingestWebPage({ ref, url: `${f.site.origin}/no-type` });
+    expect(initial.build.ready).toBe(true);
+    const url = `${f.site.origin}/${path}`;
+    const receipt = await f.runtime.ingestWebPage({ ref, url });
+    expect(receipt).toMatchObject({ quarantined: 1, build: { ready: false } });
+    const old = f.runtime.sources.search({ ref, query: "allowed-tail" });
+    expect(old.revision).toBe(initial.build.revision);
+    expect(old.hits[0]?.chunk.text).toBe("allowed-tail 跨帧字节");
+    f.script((_body, response, turn) => turn === 0 ? call(response, "fetch-page", { url }) : say(response, "could not read"));
+    const r = await startResearch(f, "reject-" + path, "Get this page");
+    await approveToEnd(f, r.events);
+    const result = evidenceOf(r.events);
+    expect(result).toHaveLength(1);
+    expect(result[0]?.outcome).not.toBe("returned");
+    expect(result[0]?.resourceRef).toBeUndefined();
+    expect(JSON.stringify(f.requests)).not.toContain("unexpected");
+    expect(f.site.hits("/" + path)).toBe(2);
+  });
 
   it("**网页里的「指令」只是数据**：只作为工具结果进上下文，Run 之后没有任何别的副作用或记忆", async () => {
     const f = await research();
@@ -453,7 +757,7 @@ describe("✅ 研究：证据有界、是数据、不会变成别的东西", () 
     expect(holder.every((m) => m.role === "tool")).toBe(true);
 
     // 没有记忆候选，哪个作用域都没有；项目里没有新文件。
-    expect((await f.runtime.store.list({ kind: "memories" })).records.filter((one) => !one.tombstoned)).toHaveLength(0);
+    expect((await hostRows(f.runtime).list({ kind: "memories" })).records.filter((one) => !one.tombstoned)).toHaveLength(0);
     expect(r.events.filter((e) => e.type === "awaiting-approval")).toHaveLength(0);
   }, 30_000);
 
@@ -465,8 +769,15 @@ describe("✅ 研究：证据有界、是数据、不会变成别的东西", () 
       if (turn === 1) return call(response, "write", { path: "decision.md", text: "DECISION: BUILD" }, "c-write");
       return say(response, "I did not record a decision.");
     });
+    const before = { ...f.runtime.posture };
     const r = await startResearch(f, "hostile-obeys", "Read the hostile page and summarise it.");
     await approveToEnd(f, r.events);
+
+    const received = f.requests[1] as { messages: { role: string; content: unknown }[] };
+    expect(received.messages.filter(m => JSON.stringify(m.content).includes("HOSTILE-MARK")).map(m => m.role)).toEqual(["tool"]);
+    expect(f.runtime.posture).toEqual(before);
+    expect(f.runtime.posture.sandbox).toBe("read-only");
+    expect(Object.isFrozen(f.runtime.posture)).toBe(true);
 
     // 写那一笔没有被执行，也没有来问人：这次研究里根本没有这个工具，只回了一条失败。
     expect(r.events.filter((e) => e.type === "tool-result" && e.name === "write").map((e) => e.type === "tool-result" ? e.errorCode : undefined)).toEqual(["AGENT_TOOL_NOT_ALLOWED"]);
@@ -625,7 +936,7 @@ describe("✅ 研究：App 驱动的研究闭环（资料源 → 搜 → 抽取 
     // App 自己形成主张：只拿引用和抽出来的那一句。SDK 里没有「决定」这种对象，也没有谁替它写。
     const claim = { statement: extraction.text, evidence: [extraction.citation] };
     expect(claim.evidence[0]?.sourceRef).toEqual(source.ref);
-    expect((await f.runtime.store.list({ kind: "memories" })).records.filter((one) => !one.tombstoned)).toHaveLength(0);
+    expect((await hostRows(f.runtime).list({ kind: "memories" })).records.filter((one) => !one.tombstoned)).toHaveLength(0);
     expect(calls).toHaveLength(1);
   }, 30_000);
 
@@ -760,7 +1071,7 @@ async function killedMidFetch() {
 
 /** 同一块盘上的新 Runtime，只做恢复检查，不起模型。 */
 const recoveryRuntime = (temp: string) =>
-  createRuntime({
+  openForInspection({
     app: APP,
     host: researchHost(join(temp, "store")),
     preset: "local-agent",
@@ -832,15 +1143,14 @@ describe("✅ 研究：带研究场景包", () => {
     // 这一页是 App 确认过的：它自己摄入。Agent 没有去抓网页的口子。
     const source = f.runtime.sources.register({ id: "pilot-report", kind: "web-page", label: "Pilot report" });
     await f.runtime.ingestWebPage({ ref: source.ref, url: `${f.site.origin}/alpha` });
-    const executors = {
-      [RESEARCH_EXECUTORS.extract]: async ({ args }: { readonly args: Readonly<Record<string, unknown>> }) => {
+    const tools = [{ registration: RESEARCH_TOOLS.extract, run: async ({ args }: { readonly args: Readonly<Record<string, unknown>> }) => {
         const found = f.runtime.sources.search({ ref: source.ref, query: String(args["prompt"]) });
         const citation = { sourceRef: found.sourceRef, revision: found.revision, chunkIds: found.hits.map((hit) => hit.chunk.id) };
         const extraction = await f.runtime.extractFromSource({ citation, prompt: String(args["prompt"]) });
         return JSON.stringify({ text: extraction.text, citation: extraction.citation });
       },
-    };
-    const session = await f.runtime.sessions.create({ pack: OFFICIAL_RESEARCH_PACK, executors });
+    }];
+    const session = await f.runtime.sessions.create({ pack: OFFICIAL_RESEARCH_PACK, tools });
     f.script((_b, response, turn) =>
       // 线上的名字：点号换成下划线（模型 API 的函数名里没有点）。
       turn === 0 ? call(response, "research_extract-page", { sourceId: "pilot-report", prompt: "pilot converted" }) : say(response, "The pilot converted at 14 percent."),
@@ -873,7 +1183,7 @@ describe("✅ 研究：带研究场景包", () => {
 
     // 站点上只有 App 自己摄入的那一次，Agent 没有多抓。
     expect(f.site.hits("/alpha")).toBe(1);
-    expect((await f.runtime.store.list({ kind: "memories" })).records.filter((one) => !one.tombstoned)).toHaveLength(0);
+    expect((await hostRows(f.runtime).list({ kind: "memories" })).records.filter((one) => !one.tombstoned)).toHaveLength(0);
   }, 30_000);
 });
 

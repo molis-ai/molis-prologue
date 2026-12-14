@@ -80,7 +80,7 @@ describe("Tauri adapter：线上的形状照原生那侧报的读", () => {
     clockBaseline: { wallTimeMs: 1, monotonicMs: 1 },
     manifest: {
       schemaVersion: 1,
-      protocol: { major: 3, minor: 0 },
+      protocol: { major: 5, minor: 0 },
       hostInstanceId: "h",
       platform: "macos",
       capabilities: Object.fromEntries(
@@ -89,6 +89,13 @@ describe("Tauri adapter：线上的形状照原生那侧报的读", () => {
       ),
       ...manifest,
     },
+  });
+
+  it("rejects a shell that would ignore the requested window before any workspace command", async () => {
+    invoke.mockResolvedValueOnce(receipt({ protocol: { major: 3, minor: 0 } }));
+    await expect(createTauriHost().handshake({ app: { appId: "a", appVersion: "1" } }))
+      .rejects.toMatchObject({ code: "HOST_PROTOCOL_MISMATCH" });
+    expect(invoke).toHaveBeenCalledTimes(1);
   });
 
   it("requires native acknowledgement only when a request carries address restrictions", async () => {
@@ -129,23 +136,31 @@ describe("Tauri adapter：线上的形状照原生那侧报的读", () => {
     expect(unclear.manifest.detached).toBe(false);
   });
 
-  it("钩子通道的放行跟着过线；按字节读走 base64；搜索没搜完照实说", async () => {
+  it("钩子通道的放行跟着过线；按字节读走 base64；搜索读取统一走目录与原文口", async () => {
     const host = createTauriHost();
     invoke.mockResolvedValueOnce(undefined);
     await host.allowNetwork({ hook: true });
     expect(invoke).toHaveBeenLastCalledWith("plugin:prologue-host-tauri|network_allow", {
       model: false, web: false, mcp: false, hook: true, loopback: false,
     });
+    const file = { path: "file", current: null, restored: "0".repeat(64), byteLengths: { current: null, restored: 0 } };
+    const preview = (item: unknown) => {
+      invoke.mockResolvedValueOnce({ checkpointId: "checkpoint", fingerprint: "sample", files: [item] });
+      return host.previewRewind({ rootRef: root, checkpointId: "checkpoint" });
+    };
+    expect((await preview(file)).files[0]?.byteLengths).toEqual(file.byteLengths);
+    await expect(preview({ ...file, byteLengths: { restored: -1 } })).rejects.toMatchObject({ code: "HOST_RESPONSE_INVALID" });
     invoke.mockResolvedValueOnce({ bytes: "AP8=", totalBytes: 2, digest: "d", mediaType: null });
     const read = await host.readBytes({ rootRef: root, path: "a.bin", offset: 0, length: 2 });
     expect([...read.bytes]).toEqual([0, 255]);
     invoke.mockResolvedValueOnce({ bytes: [0, 255], totalBytes: 2, digest: "d" });
     await expect(host.readBytes({ rootRef: root, path: "a.bin", offset: 0, length: 2 }))
       .rejects.toMatchObject({ code: "HOST_RESPONSE_INVALID" });
-    invoke.mockResolvedValueOnce({ matches: [{ path: "a.ts", line: 1, text: "x" }], truncated: true });
-    const found = await host.searchFiles({ rootRef: root, query: "x", path: "." });
-    expect(found.truncated).toBe(true);
-    invoke.mockResolvedValueOnce({ matches: [], truncated: false });
-    expect((await host.searchFiles({ rootRef: root, query: "x", path: "." })).truncated).toBeUndefined();
+    invoke.mockResolvedValueOnce({ entries: [{ path: "a.ts", kind: "file" }] });
+    const dir = await host.listDir({ rootRef: root, path: "." });
+    const path = dir.entries[0]!.path;
+    expect(path).toBe("a.ts");
+    invoke.mockResolvedValueOnce({ path, text: "line one\nx", digest: "content" });
+    expect((await host.readFile({ rootRef: root, path })).text).toBe("line one\nx");
   });
 });

@@ -1,5 +1,6 @@
+import { effectOwner, openForInspection, resourceOwner } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
-import { createRuntime, type ToolRegistration } from "../src/index.js";
+import { type ToolRegistration } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { createToolInvoker } from "../src/tool/core/index.js";
 
@@ -12,7 +13,7 @@ const BASE: ToolRegistration = {
 };
 
 async function ready(idempotent?: boolean) {
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: { appId: "prologue.harness", appVersion: "0.1.0" },
     host: createMemoryHost(),
     preset: "local-agent",
@@ -39,7 +40,7 @@ async function ready(idempotent?: boolean) {
       recheck: () => true,
       now,
     });
-  return { call, ran };
+  return { call, ran, invoker, runtime, now };
 }
 
 /**
@@ -86,7 +87,7 @@ describe("幂等回放", () => {
   });
 
   it("一次 Run 里没给钥匙就按这次工具调用的编号认：同一次调用重来回原回执，另一次调用照跑", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
       host: createMemoryHost(),
       preset: "local-agent",
@@ -98,8 +99,8 @@ describe("幂等回放", () => {
     let n = 0;
     const invoker = createToolInvoker({
       catalog: runtime.tools.freeze(),
-      effects: runtime.effects,
-      resources: runtime.resources,
+      effects: effectOwner(runtime),
+      resources: resourceOwner(runtime),
       allowed: [],
       observation: { maxLines: 50, maxBytes: 2_000 },
       newNonce: () => `n-${(n += 1)}`,
@@ -124,8 +125,8 @@ describe("幂等回放", () => {
     expect(ran).toEqual(["call-1", "call-2"]);
   });
 
-  it("非幂等：派出之前的结局（被拒）不记成回执——同一把钥匙再来是重新问副作用链，不是回放一个缓存的失败", async () => {
-    const runtime = await createRuntime({
+  it("复核失败后条件恢复，同键仍不可派发，新键才重新复核", async () => {
+    const runtime = await openForInspection({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
       host: createMemoryHost(),
       preset: "local-agent",
@@ -136,22 +137,28 @@ describe("幂等回放", () => {
     runtime.tools.register(BASE);
     const invoker = runtime.createToolInvoker();
     const now = await runtime.readClock();
-    let rechecks = 0;
-    const call = () =>
+    let rechecks = 0, ran = 0, allowed = false;
+    const call = (idempotencyKey = "k1") =>
       invoker.invoke({
-        request: { name: "t", args: {}, idempotencyKey: "k1" },
-        run: async () => "ran",
+        request: { name: "t", args: {}, idempotencyKey },
+        run: async () => { ran++; return "ran"; },
         // 派出前复核拒掉：执行器一次都没叫到。
         recheck: () => {
           rechecks += 1;
-          return false;
+          return allowed;
         },
         now,
       });
-    await expect(call()).rejects.toThrow();
+    await expect(call()).rejects.toMatchObject({ code: "POLICY_DENIED" });
+    allowed = true;
     // 记成回执的话，第二次会直接拿到一条缓存的失败观察（resolve）。现在它回到链上，由链照实说这一笔的状态。
     await expect(call()).rejects.toThrow();
     expect(rechecks).toBe(1);
+    expect(ran).toBe(0);
+    expect((await call("k2")).text).toBe("ran");
+    expect(rechecks).toBe(2);
+    expect(ran).toBe(1);
+    await runtime.shutdown();
   });
 
   it("非幂等：钥匙和调用编号都没有，每次都是新的一笔", async () => {
@@ -164,7 +171,7 @@ describe("幂等回放", () => {
   });
 
   it("`idempotent: true`：派出之前被拒不记成回执——同参数再来回到副作用链上，不回放一条缓存的失败", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
       host: createMemoryHost(),
       preset: "local-agent",
@@ -188,7 +195,7 @@ describe("幂等回放", () => {
   });
 
   it("失败也是终态，也回原回执——不重跑", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: { appId: "prologue.harness", appVersion: "0.1.0" },
       host: createMemoryHost(),
       preset: "local-agent",
@@ -217,4 +224,105 @@ describe("幂等回放", () => {
     expect(replayed.text).toContain("blew up");
     expect(ran).toBe(1);
   });
+});
+
+it("reports capacity separately and remembers a returned write even when the pool is full", async () => {
+  const runtime = await openForInspection({ app: { appId: "prologue.pool", appVersion: "1.0.0" }, host: createMemoryHost(),
+    preset: "local-agent", posture: { sandbox: "workspace-write" },
+    config: { resource: { publish: { maxTotalBytes: 32 } }, tool: { observation: { maxBytes: 12 } } },
+    rules: [{ source: "user", effect: "allow", match: { what: "tool" } }] });
+  try {
+    runtime.tools.register(BASE);
+    let writes = 0;
+    const invoker = runtime.createToolInvoker();
+    const now = await runtime.readClock();
+    const issue = () => invoker.invoke({ request: { name: "t", args: {}, idempotencyKey: "only-write" },
+      now, recheck: () => true, run: async () => { writes++; return "ok" + "x".repeat(128) + "end"; } });
+    const first = await issue();
+    expect(first).toMatchObject({ storageError: "RESOURCE_CAPACITY_FULL", truncated: true, resourceRef: undefined });
+    expect(first.text).toContain("Do not repeat");
+    expect(first.text).toContain("end");
+    expect(await issue()).toEqual(first);
+    expect(writes).toBe(1);
+  } finally { await runtime.shutdown(); }
+});
+
+it.each([true, false])("嵌套参数只换字段次序时同键不重复执行 (%s)", async idempotent => {
+  const { call, ran } = await ready(idempotent);
+  const a = await call({ x: [{ a: 1, b: 2 }, "last"] }, "k");
+  expect((await call({ x: [{ b: 2, a: 1 }, "last"] }, "k")).text).toBe(a.text);
+  expect(ran).toHaveLength(1);
+  await call({ x: ["last", { a: 1, b: 2 }] }, "second");
+  expect(ran).toHaveLength(2);
+});
+
+it("单次调用传入的表单在异步授权复核期间被编辑，实际执行仍取原内容", async () => {
+  const { invoker, now, call } = await ready();
+  const payload = { title: "original" };
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const work = invoker.invoke({ request: { name: "t", idempotencyKey: "form", args: { payload } }, now,
+    recheck: async () => { entered.resolve(); await release.promise; return true; },
+    run: async ({ args }) => (args.payload as typeof payload).title });
+  await entered.promise;
+  payload.title = "next";
+  release.resolve();
+  expect((await work).text).toBe("original");
+  expect((await call({ payload: { title: "original" } }, "form")).text).toBe("original");
+});
+
+it("App 参数与调用的重发键独立", async () => {
+  const { runtime, now } = await ready();
+  runtime.tools.register({ ...BASE, name: "form", effectKind: "read",
+    parameters: { type: "object", properties: { idempotencyKey: { type: "string" } } } });
+  const key = "order:" + "项目/".repeat(100);
+  const found = await runtime.createToolInvoker().invoke({
+    request: { name: "form", args: { idempotencyKey: key } }, now, recheck: () => true,
+    run: async ({ args }) => String(args.idempotencyKey),
+  });
+  expect(found.text).toBe(key);
+});
+
+it("同一重发键不会因为 Hook 逐次改写而执行第二笔", async () => {
+  const { runtime, call, ran } = await ready(false);
+  let version = 0;
+  try {
+    runtime.hooks.register({ id: "edit", event: "tool-before", handler: () => ({
+      kind: "rewrite", input: { sequence: ++version },
+    }) });
+    expect((await call({}, "one")).text).toBe("result 1");
+    await expect(call({}, "one")).rejects.toMatchObject({ code: "RUNTIME_IDEMPOTENCY_CONFLICT" });
+    expect(ran).toHaveLength(1);
+    expect((await call({}, "another")).text).toBe("result 2");
+  } finally { await runtime.shutdown(); }
+});
+
+it("写调用交错时只派一次，取消等待者不取消原写", async () => {
+  const { runtime, invoker, now } = await ready();
+  let runs = 0;
+  const gate = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>();
+  const invoke = (n: number, signal?: AbortSignal) => invoker.invoke({
+    request: { name: "t", args: { n }, idempotencyKey: "shared" },
+    now, ...(signal && { signal }), recheck: () => true,
+    async run() {
+      runs++;
+      entered.resolve();
+      await gate.promise;
+      return "applied";
+    },
+  });
+  try {
+    const first = invoke(1);
+    await entered.promise;
+    const second = invoke(1);
+    const controller = new AbortController();
+    const waiting = invoke(1, controller.signal);
+    await expect(invoke(2)).rejects.toMatchObject({ code: "RUNTIME_IDEMPOTENCY_CONFLICT" });
+    controller.abort();
+    await expect(waiting).rejects.toMatchObject({ code: "CANCELLED" });
+    gate.resolve();
+    expect((await Promise.all([first, second])).map(one => one.text)).toEqual(["applied", "applied"]);
+    expect((await invoke(1)).text).toBe("applied");
+    expect(runs).toBe(1);
+  } finally { gate.resolve(); await runtime.shutdown(); }
 });

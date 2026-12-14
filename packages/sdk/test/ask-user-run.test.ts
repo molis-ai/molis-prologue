@@ -1,5 +1,6 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
-import { createRuntime, type ModelEvent, type PendingAnswer, type PrologueError, type Run } from "../src/index.js";
+import { type ModelEvent, type PendingAnswer, type PrologueError, type Run } from "../src/index.js";
 import {
   createMemoryHost,
   type MemoryHostPrepareProbe,
@@ -68,6 +69,8 @@ async function boot(
   extra?: {
     readonly character?: boolean;
     readonly inputWaitTtlMs?: number;
+    readonly ephemeral?: boolean;
+    readonly storageGuard?: Parameters<typeof openForInspection>[0]["storageGuard"];
     readonly host?: ReturnType<typeof createMemoryHost>;
     readonly probe?: MemoryHostPrepareProbe;
     readonly mode?: "build" | "plan";
@@ -85,13 +88,14 @@ async function boot(
       },
       probe,
     );
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host,
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
     rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
+    ...(extra?.storageGuard && { storageGuard: extra.storageGuard }),
     ...(extra?.inputWaitTtlMs === undefined
       ? {}
       : { config: { tool: { inputWaitTtlMs: extra.inputWaitTtlMs } } }),
@@ -112,7 +116,7 @@ async function boot(
         return ref;
       })()
     : undefined;
-  const session = await runtime.sessions.create();
+  const session = await runtime.sessions.create(extra?.ephemeral ? { ephemeral: true } : {});
   const seen: ModelEvent[] = [];
   let capturedRun: Run | undefined;
   const started = runtime.startAgentRun({
@@ -161,7 +165,7 @@ describe("一跑结束，它留下的等待跟着关", () => {
     expect(leave?.state).toBe("open");
     expect(runtime.effects.pendings.hasLiveWaiter(leave!.ref)).toBe(false);
     // 代码在这一跑里替它开的一笔审批（像脚本或配方步骤留下的那样），没有活的等待者。
-    const inner = await runtime.effects.prepare(
+    const inner = await effectOwner(runtime).prepare(
       {
         kind: "local_write",
         subject: { what: "tool", name: "inner-step", input: "{}" },
@@ -174,17 +178,17 @@ describe("一跑结束，它留下的等待跟着关", () => {
     );
     expect(inner.state).toBe("awaiting-approval");
 
-    await runtime.effects.pendings.answer(event.pendingRef, { kind: "text", text: "yes" }, await runtime.readClock());
+    await runtime.effects.answer(event.pendingRef, { kind: "text", text: "yes" });
     await waitUntil(() => terminalOf(seen) !== undefined);
     await waitUntil(() => runtime.effects.pendings.get(inner.pending!.ref)?.state === "cancelled");
     expect(runtime.effects.pendings.get(leave!.ref)?.state).toBe("cancelled");
     expect(runtime.effects.get(inner.ref)?.state).toBe("cancelled");
 
     const at = await runtime.readClock();
-    const late = await failure(() => runtime.effects.pendings.answer(inner.pending!.ref, { kind: "effect-approval", answer: "allow" }, at));
+    const late = await failure(() => runtime.effects.answer(inner.pending!.ref, { kind: "effect-approval", answer: "allow" }));
     expect(late.code).toBe("PENDING_ALREADY_SETTLED");
     let writes = 0;
-    const refused = await failure(() => runtime.effects.dispatch(inner.ref, { recheck: () => true, run: async () => void (writes += 1) }));
+    const refused = await failure(() => effectOwner(runtime).dispatch(inner.ref, { recheck: () => true, run: async () => void (writes += 1) }));
     expect(refused.code).toBe("EFFECT_NOT_AUTHORIZED");
     expect(writes).toBe(0);
     await runtime.shutdown();
@@ -207,11 +211,7 @@ describe("AskUser：同一 Run 真停真续", () => {
     expect(terminalOf(seen)).toBeUndefined();
     expect(probe.prepareCount).toBe(1);
 
-    await runtime.effects.pendings.answer(
-      event.pendingRef,
-      { kind: "text", text: "blue" },
-      await runtime.readClock(),
-    );
+    await runtime.effects.answer(event.pendingRef, { kind: "text", text: "blue" });
     await waitUntil(() => terminalOf(seen) !== undefined);
     expect(terminalOf(seen)?.type).toBe("completed");
     expect(probe.prepareCount).toBe(2);
@@ -226,7 +226,7 @@ describe("AskUser：同一 Run 真停真续", () => {
     });
     const event = await awaiting;
     expect(event.kind).toBe("questionnaire");
-    await runtime.effects.pendings.answer(event.pendingRef, { kind: "questionnaire", answers: [{ question: 0, indexes: [0] }] }, await runtime.readClock());
+    await runtime.effects.answer(event.pendingRef, { kind: "questionnaire", answers: [{ question: 0, indexes: [0] }] });
     await waitUntil(() => terminalOf(seen) !== undefined);
     const answered = seen.find((one) => one.type === "tool-result");
     expect(answered && "text" in answered ? answered.text : "").toContain("现在改");
@@ -257,7 +257,7 @@ describe("AskUser：同一 Run 真停真续", () => {
     const { args, answer, result } = ANSWERED[kind];
     const { runtime, probe, seen, awaiting } = await boot({ turns: [openaiTool("c1", "ask-user", args), openaiSays("ok")] });
     const event = await awaiting;
-    await runtime.effects.pendings.answer(event.pendingRef, answer, await runtime.readClock());
+    await runtime.effects.answer(event.pendingRef, answer);
     await waitUntil(() => terminalOf(seen) !== undefined);
     expect(terminalOf(seen)?.type).toBe("completed");
     const body = JSON.parse(probe.bodyText ?? "{}") as { messages: { role: string; tool_call_id?: string; content?: unknown }[] };
@@ -273,11 +273,7 @@ describe("AskUser：同一 Run 真停真续", () => {
       turns: [openaiTool("c1", "ask-user", { why: "now?" }), openaiSays("ok")],
     });
     const event = await awaiting;
-    const outcome = await runtime.effects.pendings.answer(
-      event.pendingRef,
-      { kind: "text", text: "immediate" },
-      await runtime.readClock(),
-    );
+    const outcome = await runtime.effects.answer(event.pendingRef, { kind: "text", text: "immediate" });
     expect(outcome.authorized).toBe(false);
     await waitUntil(() => terminalOf(seen) !== undefined);
     expect(terminalOf(seen)?.type).toBe("completed");
@@ -297,7 +293,7 @@ describe("AskUser：同一 Run 真停真续", () => {
       },
       probe,
     );
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host,
       preset: "local-agent",
@@ -328,7 +324,7 @@ describe("AskUser：同一 Run 真停真续", () => {
       seen.push(event);
       if (event.type === "awaiting-input") {
         void runtime.readClock().then((now) =>
-          runtime.effects.pendings.answer(event.pendingRef, { kind: "text", text: "sync" }, now),
+          runtime.effects.answer(event.pendingRef, { kind: "text", text: "sync" }),
         );
       }
     });
@@ -349,17 +345,13 @@ describe("AskUser：同一 Run 真停真续", () => {
     expect(a.pendingRef.id).not.toBe(b.pendingRef.id);
     expect(a.origin?.run).not.toBe(b.origin?.run);
 
-    await first.runtime.effects.pendings.answer(
-      a.pendingRef,
-      { kind: "text", text: "A" },
-      await first.runtime.readClock(),
-    );
+    await first.runtime.effects.answer(a.pendingRef, { kind: "text", text: "A" });
     await waitUntil(() => terminalOf(first.seen) !== undefined);
     expect(terminalOf(first.seen)?.type).toBe("completed");
     expect(terminalOf(second.seen)).toBeUndefined();
     expect(second.probe.prepareCount).toBe(1);
 
-    await second.runtime.effects.pendings.cancel(b.pendingRef);
+    await effectOwner(second.runtime).pendings.cancel(b.pendingRef);
     await waitUntil(() => terminalOf(second.seen) !== undefined);
     expect(second.probe.prepareCount).toBeGreaterThanOrEqual(1);
     expect(terminalOf(first.seen)?.type).toBe("completed");
@@ -383,7 +375,7 @@ describe("AskUser：同一 Run 真停真续", () => {
     expect(
       (
         await failure(() =>
-          runtime.effects.pendings.answer(event.pendingRef, { kind: "text", text: "late" }, lateNow),
+          runtime.effects.answer(event.pendingRef, { kind: "text", text: "late" }),
         )
       ).code,
     ).toBe("PENDING_ALREADY_SETTLED");
@@ -414,11 +406,7 @@ describe("AskUser：同一 Run 真停真续", () => {
     expect(event.origin?.session).toEqual(expect.any(String));
     expect(event.origin?.run).toEqual(expect.any(String));
     await waitUntil(() => runtime.effects.pendings.hasLiveWaiter(event.pendingRef));
-    await runtime.effects.pendings.answer(
-      event.pendingRef,
-      { kind: "text", text: "ok" },
-      await runtime.readClock(),
-    );
+    await runtime.effects.answer(event.pendingRef, { kind: "text", text: "ok" });
     await runtime.shutdown();
   });
 
@@ -432,7 +420,7 @@ describe("AskUser：同一 Run 真停真续", () => {
       },
       probe,
     );
-    const first = await createRuntime({
+    const first = await openForInspection({
       app: APP,
       host,
       preset: "local-agent",
@@ -441,7 +429,7 @@ describe("AskUser：同一 Run 真停真续", () => {
       rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
     });
     const now = await first.readClock();
-    const opened = await first.effects.pendings.open(
+    const opened = await effectOwner(first).pendings.open(
       {
         kind: "text",
         why: "orphaned question",
@@ -451,15 +439,15 @@ describe("AskUser：同一 Run 真停真续", () => {
       now,
     );
     expect(first.effects.pendings.hasLiveWaiter(opened.ref)).toBe(false);
-    const answered = await first.effects.pendings.open(
+    const answered = await effectOwner(first).pendings.open(
       { kind: "text", why: "already answered", ttlMs: 10 * 60 * 1000 },
       now,
     );
-    await first.effects.pendings.answer(answered.ref, { kind: "text", text: "done" }, now);
+    await first.effects.answer(answered.ref, { kind: "text", text: "done" });
     const firstPrepare = probe.prepareCount ?? 0;
     await first.shutdown();
 
-    const second = await createRuntime({
+    const second = await openForInspection({
       app: APP,
       host,
       preset: "local-agent",
@@ -476,4 +464,77 @@ describe("AskUser：同一 Run 真停真续", () => {
     expect(probe.prepareCount ?? 0).toBe(firstPrepare);
     await second.shutdown();
   });
+});
+
+it.each(["text", "questionnaire"] as const)("answers a live %s in the same run with no duplicate input", async kind => {
+  const { runtime, session, started, awaiting, probe, seen } = await boot({
+    turns: [openaiTool("question", "ask-user", { why: "What color?",
+      ...(kind === "questionnaire" && { questions: [{ prompt: "Color?", options: ["blue", "red"] }] }) }), openaiSays("ok")],
+  });
+  try {
+    const { run } = await started;
+    const { pendingRef } = await awaiting;
+    const answer = kind === "text" ? { kind, text: "blue" } as const :
+      { kind, answers: [{ question: 0, indexes: [0] }] } as const;
+    const input = { session: session.ref, run: run.ref, pending: pendingRef, answer };
+    const wrong = await runtime.sessions.create();
+    await expect(runtime.answerAndContinue({ ...input, session: wrong.ref })).rejects.toMatchObject({ code: "RUN_NOT_REPLAYABLE" });
+    await expect(runtime.answerAndContinue({ ...input, assertCurrent: () => { throw Error("withdrawn"); } })).rejects.toThrow();
+    expect(runtime.effects.pendings.get(pendingRef)?.state).toBe("open");
+    expect(await runtime.answerAndContinue(input)).toEqual({ status: "delivered" });
+    await waitUntil(() => terminalOf(seen) !== undefined);
+    expect(terminalOf(seen)?.type).toBe("completed");
+    expect(await runtime.answerAndContinue(input)).toEqual({ status: "already-answered" });
+    expect(probe.prepareCount).toBe(2);
+    expect(probe.bodies!.at(-1)).toContain("blue");
+    expect((await session.inputQueue()).queued).toEqual([]);
+  } finally { await runtime.shutdown(); }
+});
+
+it.each([true, false])("rechecks the live answer before dispatch, ephemeral=%s", async ephemeral => {
+  let armed = false, allowed = true;
+  const { runtime, session, started, awaiting, probe, seen } = await boot({
+    turns: [openaiTool("question", "ask-user", { why: "Which color?" }), openaiSays("ok")],
+  }, { ephemeral, storageGuard: { beforeWrite: async ({ entries }) => {
+    if (armed && entries.some(e => e.kind === "pendings")) { armed = false; allowed = false; }
+  } } });
+  try {
+    const { run } = await started;
+    const { pendingRef } = await awaiting;
+    const input = { session: session.ref, run: run.ref, pending: pendingRef, answer: { kind: "text", text: "blue" } as const,
+      assertCurrent: () => { if (!allowed) throw Error("revoked"); } };
+    if (!ephemeral) {
+      armed = true;
+      await expect(runtime.answerAndContinue(input)).rejects.toThrow("revoked");
+      expect(allowed).toBe(false);
+      expect(runtime.effects.pendings.get(pendingRef)?.state).toBe("open");
+      expect(probe.prepareCount).toBe(1);
+      allowed = true;
+    }
+    expect(await runtime.answerAndContinue(input)).toEqual({ status: "delivered" });
+    await waitUntil(() => terminalOf(seen) !== undefined);
+    expect(terminalOf(seen)?.type).toBe("completed");
+    expect(await runtime.answerAndContinue(input)).toEqual({ status: "already-answered" });
+    expect(probe.prepareCount).toBe(2);
+  } finally { await runtime.shutdown(); }
+});
+
+it("cancelling the live Run during the answer write guard prevents delivery", async () => {
+  let cancel: (() => void) | undefined;
+  const { runtime, session, started, awaiting, probe, seen } = await boot({
+    turns: [openaiTool("question", "ask-user", { why: "Which color?" }), openaiSays("unreachable")],
+  }, { storageGuard: { beforeWrite: async ({ entries }) => {
+    if (entries.some(entry => entry.kind === "pendings")) cancel?.();
+  } } });
+  try {
+    const { run } = await started;
+    const { pendingRef } = await awaiting;
+    cancel = () => { cancel = undefined; void run.cancel(); };
+    await expect(runtime.answerAndContinue({ session: session.ref, run: run.ref, pending: pendingRef,
+      answer: { kind: "text", text: "blue" } })).rejects.toMatchObject({ code: "RUN_NOT_RUNNING" });
+    await waitUntil(() => terminalOf(seen) !== undefined);
+    expect(terminalOf(seen)?.type).toBe("cancelled");
+    expect(runtime.effects.pendings.get(pendingRef)?.state).toBe("cancelled");
+    expect(probe.prepareCount).toBe(1);
+  } finally { await runtime.shutdown(); }
 });

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,6 +23,7 @@ let store: string;
 
 beforeEach(() => {
   project = mkdtempSync(join(tmpdir(), "mcpres-"));
+  copyFileSync(SERVER, join(project, "server.mjs"));
   store = mkdtempSync(join(tmpdir(), "mcpres-store-"));
 });
 afterEach(() => {
@@ -51,7 +52,7 @@ async function bench(connect = true) {
     });
     await runtime.connectMcp({
       ref: connection.ref,
-      transport: { kind: "stdio", rootRef: grant.ref, executable: "node", argv: [SERVER] },
+      transport: { kind: "stdio", rootRef: grant.ref, executable: "node", argv: ["server.mjs"] },
     });
   }
   return { runtime, grant, runner: runtime.createSystemToolRunner(grant.ref) };
@@ -157,7 +158,7 @@ describe("MCP 资料的两个按钮", () => {
       const connection = kit.runtime.mcp.list()[0]!;
       await kit.runtime.disconnectMcp(connection.ref);
       await expect(press(kit, "read-mcp-resource", { ...base, resource, offset: 0 })).rejects.toMatchObject({ code: "MCP_NOT_CONNECTED" });
-      await kit.runtime.connectMcp({ ref: connection.ref, transport: { kind: "stdio", rootRef: kit.grant.ref, executable: "node", argv: [SERVER] } });
+      await kit.runtime.connectMcp({ ref: connection.ref, transport: { kind: "stdio", rootRef: kit.grant.ref, executable: "node", argv: ["server.mjs"] } });
       // 重连换了快照，但这个 uri 没有从对方清单上消失：已经拿到的那份照旧能翻（113-7 OM-C10）。
       expect(await press(kit, "read-mcp-resource", { ...base, resource, offset: 0 })).toContain("snapshot=1");
     } finally { await kit.runtime.shutdown(); }

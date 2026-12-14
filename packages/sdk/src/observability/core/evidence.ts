@@ -92,6 +92,12 @@ const MAX_EVIDENCE_CHANGES = 10_000;
 const MAX_EVIDENCE_CHECKS = 1_000;
 
 export function createEvidenceLedger(): EvidenceLedger {
+  return createRunEvidence().ledger;
+}
+
+/** The internal check cursor advances with the window, not with the current array length in composition. */
+export function createRunEvidence() {
+  let checkCursor = 0;
   const changes: ChangeEvidence[] = [];
   const checks: CheckEvidence[] = [];
   let sawChange = false;
@@ -100,7 +106,7 @@ export function createEvidenceLedger(): EvidenceLedger {
   /** 上一次按轮取走到哪。 */
   let turnCursor = 0;
 
-  return {
+  const ledger: EvidenceLedger = {
     noteChange(receipt: PatchReceipt): void {
       sawChange = true;
       changes.push({
@@ -139,6 +145,7 @@ export function createEvidenceLedger(): EvidenceLedger {
       });
       if (checks.length > MAX_EVIDENCE_CHECKS) {
         checks.shift();
+        if (checkCursor) checkCursor--;
       }
     },
 
@@ -187,6 +194,14 @@ export function createEvidenceLedger(): EvidenceLedger {
         gaps: Object.freeze(gaps),
         resolved: gaps.length === 0,
       });
+    },
+  };
+  return {
+    ledger,
+    takeTurnChecks(): readonly CheckEvidence[] {
+      const fresh = checks.slice(checkCursor);
+      checkCursor = checks.length;
+      return fresh;
     },
   };
 }

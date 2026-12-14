@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
-import { createRuntime, openMcpStdio, type McpProcessPort, type PrologueError, type Runtime, type StdioServerSpec } from "../src/index.js";
-import { callOverStdio } from "../src/experimental.js";
+import { createMcpRegistry, createRuntime, openMcpStdio, type McpProcessPort, type PrologueError, type Runtime, type StdioServerSpec } from "../src/index.js";
+import { callOverStdio, stdioHandshake } from "../src/experimental.js";
 import { mcpRefused } from "../src/mcp/core/index.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -17,6 +17,7 @@ let store: string;
 
 beforeEach(() => {
   project = mkdtempSync(join(tmpdir(), "mcp-proj-"));
+  copyFileSync(SERVER, join(project, "server.mjs"));
   store = mkdtempSync(join(tmpdir(), "mcp-store-"));
 });
 afterEach(() => {
@@ -49,18 +50,17 @@ async function ready(): Promise<{
   const port: McpProcessPort = {
     openInteractive: (request) =>
       mutator.openInteractive(
-        {
+        mutator.prepareCommand({
           executable: request.executable,
           argv: [...request.argv],
           cwd: request.cwd,
           envAllowlist: [...request.envAllowlist],
           timeoutMs: request.timeoutMs,
-          fingerprint: `mcp:${request.executable}:${request.argv.join(" ")}`,
-        } as never,
+        }),
         now,
       ),
     writeInteractive: (input) => mutator.writeInteractive(input, now),
-    readInteractive: (input) => mutator.readInteractive(input.sessionId, input.cursor),
+    readInteractive: (input) => mutator.readInteractive(input.sessionId, input.cursor, undefined, input.waitMs),
     closeInteractive: (sessionId) => mutator.closeInteractive(sessionId),
   };
   return { runtime, port, rootRef: grant.ref };
@@ -77,7 +77,7 @@ const open = async (
     spec: {
       rootRef,
       executable: "node",
-      argv: [SERVER],
+      argv: ["server.mjs"],
       ...(Object.keys(env).length === 0 ? {} : { envAllowlist: Object.keys(env) }),
       requestTimeoutMs: 8_000,
       ...(assertResponseCurrent === undefined ? {} : { assertResponseCurrent }),
@@ -93,6 +93,35 @@ const failure = (go: () => Promise<unknown>): Promise<PrologueError> =>
     },
     (error: unknown) => error as PrologueError,
   );
+
+it("stdio 接收方抛错时关闭已启动的交互进程", async () => {
+  const { runtime, port, rootRef } = await ready();
+  const registry = createMcpRegistry();
+  const { ref } = registry.add({ id: "local", label: "Local", protocolMajor: 1, transport: "stdio" });
+  let closed = 0;
+  try {
+    await expect(registry.connect(ref, stdioHandshake({
+      port: { ...port, async closeInteractive(id) { await port.closeInteractive(id); closed++; } },
+      spec: { rootRef, executable: "node", argv: ["server.mjs"] },
+      now: async () => Date.now(), clientName: "test",
+      onOpen() { throw new Error("declined by receiver"); },
+    }))).rejects.toThrow("declined by receiver");
+    expect(closed).toBe(1);
+    expect(() => registry.snapshotOf(ref)).toThrow();
+  } finally { await runtime.shutdown(); }
+});
+
+it("已取消的发现不抢在途发现序号", async () => {
+  const registry = createMcpRegistry();
+  const { ref } = registry.add({ id: "docs", label: "Docs", protocolMajor: 1, transport: "in-process" });
+  const first = registry.connect(ref, async () => {
+    await expect(registry.connect(ref, async () => { throw new Error("unexpected"); }, AbortSignal.abort()))
+      .rejects.toMatchObject({ code: "CANCELLED" });
+    return { protocolMajor: 1, tools: [], prompts: [], resources: ["data:active"] };
+  });
+  await first;
+  expect(registry.snapshotOf(ref).resources).toEqual(["data:active"]);
+});
 
 describe("真的连上一个 stdio MCP 服务", () => {
   it("**起进程、握手、拉回工具快照**", async () => {

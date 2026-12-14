@@ -1,8 +1,10 @@
+import { effectOwner, openForInspection, resourceOwner } from "./support/storage-inspection.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createRuntime, createSurfaceRefusal, createSystemToolRunner, createIgnoreRules, createResourceStore, DEFAULT_RESOURCE_LIMITS, type Effect, type UiAction, type UiControl, type UiControlDeps, type UiExpectedTarget, type UiSurface } from "../src/index.js";
+import { createResourceStore } from "../src/resource/core/index.js";
+import { createSurfaceRefusal, createSystemToolRunner, createIgnoreRules, DEFAULT_RESOURCE_LIMITS, type Effect, type UiAction, type UiControl, type UiControlDeps, type UiExpectedTarget, type UiSurface } from "../src/index.js";
 import { createUiControl } from "../src/experimental.js";
 import { createNodeHost } from "../src/node.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
@@ -20,9 +22,9 @@ function surface(over: Partial<UiSurface> = {}): UiSurface {
 }
 async function rig(options: { driver?: UiSurface; ask?: boolean; host?: ReturnType<typeof createNodeHost>; redact?: UiControlDeps["redactScreenshot"] } = {}) {
   const host = options.host ?? createMemoryHost(), driver = options.driver ?? surface();
-  const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" },
+  const runtime = await openForInspection({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" },
     rules: [{ source: "user", effect: "allow", match: { what: "surface", action: "observe" } },
-      ...(["pointer", "app", "text", "key"] as const).map(action => ({ source: "user" as const, effect: options.ask ? "ask" as const : "allow" as const, match: { what: "surface" as const, action } }))],
+      ...(["navigate", "pointer", "app", "text", "key"] as const).map(action => ({ source: "user" as const, effect: options.ask ? "ask" as const : "allow" as const, match: { what: "surface" as const, action } }))],
     ...(options.redact ? { surfaces: { redactScreenshot: options.redact } } : {}),
   });
   shutdowns.push(() => runtime.shutdown());
@@ -31,7 +33,7 @@ async function rig(options: { driver?: UiSurface; ask?: boolean; host?: ReturnTy
   const prepare = async (cancelled?: () => boolean, action = CLICK) => control.prepare({ observationRef: (await observe()).ref, action, now, nowMs: 1, ...(cancelled ? { cancelled } : {}) });
   const allow = async (ref: Awaited<ReturnType<UiControl["prepare"]>>["effect"]["ref"]) => {
     const effect = runtime.effects.get(ref)!;
-    await runtime.effects.pendings.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" }, now);
+    await runtime.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" });
   };
   return { host, runtime, driver, control, target, now, observe, prepare, allow };
 }
@@ -48,7 +50,7 @@ describe("UID-05: the SDK carries original facts through asynchronous joins", ()
       readiness: async () => { if (step === "readiness") { entered.release(); await resume.wait; } return "ready"; },
       observe: async (_kind, expected) => { expect(Object.isFrozen(expected)).toBe(true); actual(expected, identity, scope); reads++; return BYTES; },
     }) });
-    const stage = vi.spyOn(kit.runtime.resources, "stage"), refusal = expect(kit.observe()).rejects.toMatchObject({ code: "UI_SURFACE_REFUSED" });
+    const stage = vi.spyOn(resourceOwner(kit.runtime), "stage"), refusal = expect(kit.observe()).rejects.toMatchObject({ code: "UI_SURFACE_REFUSED" });
     await entered.wait; identity = "document-two"; scope = "https://other.example"; resume.release(); await refusal;
     expect(reads).toBe(0); expect(stage).not.toHaveBeenCalled();
   });
@@ -89,7 +91,7 @@ describe("UID-06: cancellation is per-call and cannot revive a prepared operatio
       readiness: async () => { if (step === "readiness") await pause(); return "ready"; },
       observe: async (_kind, expected) => { expected.assertCurrent(); const bytes = step === "observe" ? await pause() : BYTES; expected.assertCurrent(); return bytes; },
     }), ...(step === "redact" ? { redact: pause } : {}) });
-    const stage = vi.spyOn(kit.runtime.resources, "stage");
+    const stage = vi.spyOn(resourceOwner(kit.runtime), "stage");
     const refused = expect(kit.control.observe({ targetRef: kit.target.ref, kind: step === "redact" ? "screenshot" : "dom", nowMs: 0, cancelled: () => cancelled }))
       .rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
     await entered.wait; cancelled = true; resume.release(); await refused; expect(stage).not.toHaveBeenCalled();
@@ -147,7 +149,7 @@ describe("UID-06: cancellation is per-call and cannot revive a prepared operatio
       cancelled: () => cancelled, gate: { awaitApproval: notify } })).rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
     await entered.wait; cancelled = true; resume.release(); await refused;
     expect(notify).not.toHaveBeenCalled(); expect((await kit.runtime.effects.readRecovery()).effects.map(effect => effect.state)).toEqual(["cancelled"]);
-    const restored = await createRuntime({ app: APP, host: createNodeHost({ storageRoot }) }); shutdowns.push(() => restored.shutdown());
+    const restored = await openForInspection({ app: APP, host: createNodeHost({ storageRoot }) }); shutdowns.push(() => restored.shutdown());
     expect((await restored.effects.readRecovery()).effects.map(effect => effect.state)).toEqual(["cancelled"]);
     expect(await restored.restorePendings()).toEqual([]);
   });
@@ -193,7 +195,7 @@ describe("UID-06: real public system tools pass their own abort", () => {
   it.each(["clock", "body"] as const)("does not deliver observed text after cancellation during %s", async step => {
     const kit = await rig(), entered = latch(), resume = latch(); let cancelled = false;
     const readText = vi.fn(async () => { if (step === "body") { entered.release(); await resume.wait; } return { text: "not delivered", truncated: false }; });
-    const runner = createSystemToolRunner({ workspace: kit.runtime.workspace, pendings: kit.runtime.effects.pendings, ignore: createIgnoreRules(),
+    const runner = createSystemToolRunner({ workspace: kit.runtime.workspace, pendings: effectOwner(kit.runtime).pendings, ignore: createIgnoreRules(),
       now: async () => { if (step === "clock") { entered.release(); await resume.wait; } return kit.now; },
       surfaces: { control: kit.control, stageText: async () => { throw new Error("unused"); }, readText },
     });
@@ -270,7 +272,7 @@ describe("UID-06: resource boundaries release refused staging", () => {
   it.each(["new-id", "stage", "write"] as const)("publishes nothing after synchronous cancellation from %s and keeps the one-stage capacity free", async step => {
     const kit = await rig(); let id = 0, cancelled = false, cancelAtId = false;
     const store = createResourceStore(() => `resource-${++id}`, { ...DEFAULT_RESOURCE_LIMITS, maxOpenStages: 1 });
-    const control = createUiControl({ chain: kit.runtime.effects, store, newId: () => { if (cancelAtId) cancelled = true; return `target-${++id}`; } });
+    const control = createUiControl({ chain: effectOwner(kit.runtime), store, newId: () => { if (cancelAtId) cancelled = true; return `target-${++id}`; } });
     const target = control.attach(surface()), stage = store.stage.bind(store), published = vi.fn();
     vi.spyOn(store, "stage").mockImplementationOnce(input => {
       const staged = stage(input), write = staged.write.bind(staged), publish = staged.publish.bind(staged);
@@ -293,7 +295,7 @@ describe("UID-06: public surface-act retains its original abort at every owned w
     const kit = await rig({ ask: step === "approval" }), entered = latch(), resume = latch();
     const seen = await kit.control.observe({ targetRef: kit.target.ref, kind: "dom", nowMs: kit.now.wallTimeMs });
     let cancelled = false, clocks = 0;
-    const runner = createSystemToolRunner({ workspace: kit.runtime.workspace, pendings: kit.runtime.effects.pendings, ignore: createIgnoreRules(),
+    const runner = createSystemToolRunner({ workspace: kit.runtime.workspace, pendings: effectOwner(kit.runtime).pendings, ignore: createIgnoreRules(),
       now: async () => { clocks++; if (step === "clock" && clocks === 2) { entered.release(); await resume.wait; } return kit.now; },
       surfaces: { control: kit.control, stageText: async body => {
         const bytes = new TextEncoder().encode(body), staged = kit.runtime.resources.stage({ mediaKind: "text", label: "typed text", byteLength: bytes.byteLength });
@@ -373,7 +375,7 @@ describe("UID-06/07: immutable original effect and cancellation ownership", () =
     });
     expect(proposal.effect.ref).toEqual(original);
     expect(proposal.effect.state).toBe(answer === "invented-state" ? "awaiting-approval" : "authorized");
-    const dispatch = vi.spyOn(kit.runtime.effects, "dispatch"), receipt = await kit.control.perform({ effectRef: proposal.effect.ref, nowMs: 2 });
+    const dispatch = vi.spyOn(effectOwner(kit.runtime), "dispatch"), receipt = await kit.control.perform({ effectRef: proposal.effect.ref, nowMs: 2 });
     expect(receipt.actions).toBe(answer === "invented-state" ? 0 : 1);
     expect(inputs).toEqual(answer === "invented-state" ? [] : [CLICK]);
     expect(dispatch.mock.calls.map(call => call[0])).toEqual([original]);
@@ -383,7 +385,7 @@ describe("UID-06/07: immutable original effect and cancellation ownership", () =
   it("a queued duplicate cannot replace the first plan while its accepted prepare is cancelling", async () => {
     const kit = await rig({ ask: true }), seen = await kit.observe();
     const accepted = latch(), releasePrepare = latch(), cancelling = latch(), releaseCancel = latch(), queued = latch(), returned = latch();
-    const commit = kit.host.storage.commitBatch.bind(kit.host.storage), prepare = kit.runtime.effects.prepare.bind(kit.runtime.effects);
+    const commit = kit.host.storage.commitBatch.bind(kit.host.storage), prepare = effectOwner(kit.runtime).prepare.bind(kit.runtime.effects);
     let cancelled = false, commits = 0, original: Effect | undefined;
     vi.spyOn(kit.host.storage, "commitBatch").mockImplementation(async records => {
       commits++;
@@ -394,7 +396,7 @@ describe("UID-06/07: immutable original effect and cancellation ownership", () =
     const request = { observationRef: seen.ref, action: CLICK, now: kit.now, nowMs: 1 };
     const first = expect(kit.control.prepare({ ...request, cancelled: () => cancelled })).rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
     await accepted.wait;
-    vi.spyOn(kit.runtime.effects, "prepare").mockImplementationOnce((...args) => {
+    vi.spyOn(effectOwner(kit.runtime), "prepare").mockImplementationOnce((...args) => {
       const result = prepare(...args); queued.release();
       return result.then(effect => { original = effect; returned.release(); return effect; });
     });
@@ -411,8 +413,8 @@ describe("UID-06/07: immutable original effect and cancellation ownership", () =
     const kit = await rig({ ask: true }), seen = await kit.observe(); let arm = false, duplicateCancelled = false;
     const request = { observationRef: seen.ref, action: CLICK, now: kit.now, nowMs: 1 };
     const original = await kit.control.prepare({ ...request, cancelled: () => { if (arm) duplicateCancelled = true; return false; } });
-    const prepare = kit.runtime.effects.prepare.bind(kit.runtime.effects);
-    vi.spyOn(kit.runtime.effects, "prepare").mockImplementationOnce(async (...args) => { const effect = await prepare(...args); arm = true; return effect; });
+    const prepare = effectOwner(kit.runtime).prepare.bind(kit.runtime.effects);
+    vi.spyOn(effectOwner(kit.runtime), "prepare").mockImplementationOnce(async (...args) => { const effect = await prepare(...args); arm = true; return effect; });
     await expect(kit.control.prepare({ ...request, cancelled: () => duplicateCancelled })).rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
     expect(kit.runtime.effects.get(original.effect.ref)?.state).toBe("awaiting-approval");
     expect(kit.control.reviewTarget(original.effect.ref)).toBeDefined();
@@ -433,7 +435,7 @@ describe("UID-06/08: approval tails respect the original shutdown boundary", () 
     cancelled = true; resume.release(); await refused;
     expect(writes).not.toHaveBeenCalled(); expect(effects.get(original!.ref)?.state).toBe(state);
     expect(kit.control.reviewTarget(original!.ref)).toBeUndefined();
-    const restored = await createRuntime({ app: APP, host: kit.host }); shutdowns.push(() => restored.shutdown());
+    const restored = await openForInspection({ app: APP, host: kit.host }); shutdowns.push(() => restored.shutdown());
     expect((await restored.effects.readRecovery()).effects.map(effect => effect.ref)).toEqual([original!.ref]);
   });
 
@@ -450,7 +452,7 @@ describe("UID-06/08: approval tails respect the original shutdown boundary", () 
     const shutdown = kit.runtime.shutdown().then(() => { stopped = true; });
     await new Promise<void>(resolve => setImmediate(resolve)); expect(stopped).toBe(false);
     releaseCancel.release(); await Promise.all([refused, shutdown]);
-    const restored = await createRuntime({ app: APP, host: kit.host }); shutdowns.push(() => restored.shutdown());
+    const restored = await openForInspection({ app: APP, host: kit.host }); shutdowns.push(() => restored.shutdown());
     expect((await restored.effects.readRecovery()).effects.map(effect => ({ ref: effect.ref, state: effect.state }))).toEqual([{ ref: original!.ref, state: "cancelled" }]);
   });
 
@@ -467,4 +469,21 @@ describe("UID-06/08: approval tails respect the original shutdown boundary", () 
     expect(kit.control.reviewTarget(records[0]!.ref)).toBeUndefined();
     await expect(kit.control.perform({ effectRef: records[0]!.ref, nowMs: 2 })).rejects.toMatchObject({ code: "UI_ACTION_INVALID" });
   });
+});
+
+it("同一观察的不同翻页目标有独立动作，相同目标复用且回执不含查询与片段", async () => {
+  const urls: string[] = [];
+  const kit = await rig({ driver: surface({ async perform(action, expected) {
+    expected.assertCurrent();
+    if (action.what === "navigate") urls.push(action.url);
+  } }) });
+  const observed = await kit.observe();
+  const prepare = (suffix: string) => kit.control.prepare({ observationRef: observed.ref, now: kit.now, nowMs: 1,
+    action: { what: "navigate", url: "https://example.com/orders" + suffix } });
+  const one = await prepare("?page=1"), two = await prepare("?page=2"), section = await prepare("?page=2#line");
+  expect(new Set([one, two, section].map(p => p.effect.ref.id)).size).toBe(3);
+  expect((await prepare("?page=2")).effect.ref).toEqual(two.effect.ref);
+  expect(JSON.stringify(section.effect)).not.toMatch(/page=|#line/);
+  await kit.control.perform({ effectRef: two.effect.ref, nowMs: 2 });
+  expect(urls).toEqual(["https://example.com/orders?page=2"]);
 });

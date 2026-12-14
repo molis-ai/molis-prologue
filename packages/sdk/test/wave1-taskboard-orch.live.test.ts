@@ -1,11 +1,11 @@
+import { openForInspection as createRuntime, waitOwner } from "./support/storage-inspection.js";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createPrologueError,
-  createRuntime,
   isPrologueError,
   isTerminalEventType,
   type CheckerResult,
@@ -275,7 +275,7 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
       expect(runtime.waits.list({ board: boardId, node: "s2" })).toEqual([]);
       await armBackgroundWake({
         boards: runBoardOf(runtime),
-        waits: runtime.waits,
+        waits: waitOwner(runtime),
         subagents: runtime.subagents,
         session: session.ref,
         run: started.run.ref,
@@ -294,7 +294,7 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
       };
       await armBackgroundWake({
         boards: runBoardOf(runtime),
-        waits: runtime.waits,
+        waits: waitOwner(runtime),
         subagents: { list: () => [fakeFromBoard] },
         session: session.ref,
         run: started.run.ref,
@@ -323,7 +323,9 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
         ref: boardRef, expectedVersion: bBefore.version, nodeId: "s2",
         from: bBefore.nodes.find((one) => one.id === "s2")!.assignee, to: otherSession.ref, note: "hand off s2", atMs: Date.now(),
       });
-      expect(() => assertSubagentAuthority(runBoardOf(second), second.subagents.get(childRef)!, second.subagents)).not.toThrow();
+      expect(() => assertSubagentAuthority(runBoardOf(second), second.subagents.get(childRef)!, {
+        linkForSession: id => second.subagents.list().find(child => child.session.id === id),
+      })).not.toThrow();
 
       // Continuing S1's subagent succeeds despite S2 handoff!
       const cred2 = await second.credentials.write({ label: "k2", secret: { plaintext: freshSecret() } });
@@ -368,17 +370,17 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
         state: "completed",
         startedAtMs: 1,
       };
-      expect(() => assertSubagentAuthority(rb2, handleS1b, { list: () => [] })).not.toThrow();
+      expect(() => assertSubagentAuthority(rb2, handleS1b, { linkForSession: () => undefined })).not.toThrow();
 
       // Hand off S2b -> S1b's subagent STILL valid!
       v = (await second.boards.handOver({ ref: b2.ref, expectedVersion: v, nodeId: "s2b", from: pSession.ref, to: otherSession.ref, note: "move s2b", atMs: 4 })).version;
-      expect(() => assertSubagentAuthority(rb2, handleS1b, { list: () => [] })).not.toThrow();
+      expect(() => assertSubagentAuthority(rb2, handleS1b, { linkForSession: () => undefined })).not.toThrow();
 
       // Hand off S1b -> S1b's subagent MUST be rejected with TASKBOARD_STALE_GENERATION!
       await second.boards.handOver({ ref: b2.ref, expectedVersion: v, nodeId: "s1b", from: pSession.ref, to: otherSession.ref, note: "revoke s1b", atMs: 5 });
       let err: unknown;
       try {
-        assertSubagentAuthority(rb2, handleS1b, { list: () => [] });
+        assertSubagentAuthority(rb2, handleS1b, { linkForSession: () => undefined });
       } catch (caught) {
         err = caught;
       }
@@ -393,7 +395,7 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
     const storeRoot = join(home, "store");
     const checkState = { result: { status: "pending" } as CheckerResult };
     const conditionCheckers: ConditionCheckers = {
-      describe: (id, version) => (id === "job" && version === "1" ? { readOnly: true, checkParams: () => undefined } : undefined),
+      describe: (id) => (id === "job" ? { readOnly: true, checkParams: () => undefined } : undefined),
       check: async () => checkState.result,
     };
 
@@ -429,12 +431,12 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
         reason: "watch parent job",
         by: "app",
         arrangement: {
-          scope: { board: boardRef.id, node: "parent", generation: 1 },
-          on: [{ kind: "external", check: { checker: { id: "job", version: "1" }, params: {} } }],
+          scope: { kind: "board-step" as const, board: boardRef.id, node: "parent", generation: 1 },
+          on: [{ kind: "external", check: { checker: { id: "job" }, params: {} } }],
           mode: "all", until: "success", onFailure: "continue", onEarlyContinue: "keep",
           deadlineMs: Date.now() + 60_000, autoContinue: false, afterwards: "end-step",
         },
-      }, Date.now());
+      });
       expect(endWait.already).toBe(false);
       checkState.result = { status: "satisfied" };
       await until(() => first.boards.get(boardRef).nodes.find((one) => one.id === "parent")?.state === "blocked", "parent moved to blocked instead of crashing");
@@ -445,12 +447,12 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
         reason: "boot wait",
         by: "app",
         arrangement: {
-          scope: { board: boardRef.id, node: "boot-step", generation: 1 },
+          scope: { kind: "board-step" as const, board: boardRef.id, node: "boot-step", generation: 1 },
           on: [{ kind: "node", board: boardRef.id, node: "dep" }],
           mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep",
           deadlineMs: Date.now() + 250, autoContinue: false, afterwards: "end-step",
         },
-      }, Date.now());
+      });
       waitId = bootWait.wait.ref.id;
     } finally {
       await first.shutdown();
@@ -479,7 +481,7 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
       expect(second.ledgerFailures.some((entry) => entry.kind === "stored-row-skipped" && entry.detail?.includes("waits could not finish settling during reopen"))).toBe(true);
       expect(second.waits.get(waitId)?.state).toBe("expired");
       // Once the transient fault is gone, retry settles the board step cleanly!
-      await second.waits.check(Date.now());
+      await waitOwner(second).check(Date.now());
       const settledNode = second.boards.get(boardRef).nodes.find((one) => one.id === "boot-step")!;
       expect(settledNode.state).toBe("blocked");
       expect(settledNode.wait).toBeUndefined();
@@ -487,6 +489,177 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
       await second.shutdown();
     }
   }, 25_000);
+
+  it.each([[true, false], [false, false], [false, true]] as const)("交接前已完成子代理，重启后只接受新父会话的续跑，交还到新代（父格绑定 %s，原账暂不可读 %s）", async (bound, blocked) => {
+    const storeRoot = join(tempDir("prologue-handoff-child-"), "store");
+    let turn = 0;
+    const server = await startModelServer(async (_body, user) => {
+      if (user.includes("CHILD-HANDOFF")) return openaiSay("observed");
+      if (turn++ === 0) return openaiToolCall("p1", "dispatch-subagent", { instruction: "CHILD-HANDOFF", idempotencyKey: "kid", tools: ["read"] });
+      return openaiSay("parent done");
+    });
+    let loseEnvelope = false, rejected = 0, unreadableRun: string | undefined;
+    const open = () => {
+      const host = createNodeHost({ storageRoot: storeRoot });
+      const read = host.storage.readSecure.bind(host.storage);
+      host.storage.readSecure = async row => {
+        if (row.kind.endsWith("~runs") && row.id === unreadableRun) throw new Error("original run is not readable");
+        return read(row);
+      };
+      const commit = host.storage.commit.bind(host.storage);
+      host.storage.commit = async row => {
+        if (loseEnvelope && row.kind.endsWith("~envelopes")) {
+          rejected++;
+          throw new Error("receipt not delivered");
+        }
+        return commit(row);
+      };
+      return createRuntime({ app: APP, host, preset: "local-agent",
+      network: { model: true, loopback: true }, rules: [{ source: "user", effect: "allow", match: { what: "tool" } }] });
+    };
+    const first = await open();
+    const start = async (rt: typeof first, text: string) => ({ protocol: "openai-compatible" as const, endpoint: server.endpoint, model: "local",
+      credentialRef: (await rt.credentials.write({ label: "k", secret: { plaintext: freshSecret() } })).ref,
+      messages: [{ role: "user" as const, text }] });
+    const parent = await first.sessions.create();
+    const board = await boardOf(first.boards, { keepFinished: 5, nodes: bound ?
+      [{ id: "root", title: "project", dependsOn: [], onFailure: "block-for-human", assignee: parent.ref }] : [] });
+    const { run } = await first.startAgentRun({ session: parent, collaboration: { board: board.ref.id, ...(bound && { node: "root" }) },
+      start: await start(first, "delegate"), agent: { idempotencyKey: "first", mode: "build" } });
+    expect((await waitTerminal(run)).type).toBe("completed");
+    await until(() => first.subagents.list()[0]?.state === "completed", "settled child");
+    if (bound) await until(() => first.boards.get(board.ref).nodes.find(n => n.id === "root")?.attempts[0]?.state === "settled", "parent attempt closed");
+    const original = first.subagents.list()[0]!;
+    const before = first.boards.get(board.ref).nodes.find(n => n.id === original.authority!.node)!;
+    expect(before.assignee).toEqual(parent.ref);
+    const childHandoff = await first.handoffSession({ from: original.session, boards: "assigned", idempotencyKey: "child-clean" });
+    expect(first.subagents.get(original.ref)).toMatchObject({
+      session: childHandoff.sessionSuccessor, runSession: original.session, parentSession: parent.ref, run: original.run,
+    });
+    const receipt = await first.handoffSession({ from: parent.ref, boards: "assigned", idempotencyKey: "to-new" });
+    const direct = first.subagents.get(original.ref)!;
+    expect(direct.parentSession).toEqual(receipt.sessionSuccessor);
+    expect(direct.authority!.generation).toBe(before.generation + 1);
+    if (bound) expect(direct.authority!.parentGeneration).toBe(original.authority!.parentGeneration! + 1);
+    else expect(direct.authority!.fromBoard).toBe(true);
+    await first.shutdown();
+    const second = await open();
+    const reports = (runtime: typeof first, runId: string) => runtime.delivery.list({ to: receipt.sessionSuccessor })
+      .filter(item => item.attachments.some(one => one.kind === "subagent-result" && one.id === runId));
+    let latest = "";
+    try {
+      if (bound) expect(second.ledgerFailures.filter(one => one.kind === "subagent-writeback-failed")).toEqual([]);
+      const child = second.subagents.get(original.ref)!;
+      expect(child.parentSession).toEqual(receipt.sessionSuccessor);
+      expect(child).toMatchObject({ session: childHandoff.sessionSuccessor, runSession: original.session, state: "completed" });
+      expect(child.authority).toEqual(direct.authority);
+      const cont = { child: child.ref, start: await start(second, "CHILD-HANDOFF follow-up"), agent: { mode: "build" as const, idempotencyKey: "continue" } };
+      const target = (session: typeof parent.ref) => ({ parent: { session, run: original.parentRun }, expectedRun: original.run });
+      await expect(second.subagents.continue({ ...cont, expected: target(parent.ref) })).rejects.toMatchObject({ code: "SUBAGENT_NOT_FOUND" });
+      loseEnvelope = !bound;
+      const next = await second.subagents.continue({ ...cont, expected: target(receipt.sessionSuccessor) });
+      expect((await waitTerminal(next.run)).type).toBe("completed");
+      await until(() => second.subagents.get(child.ref)?.state === "completed", "settled again");
+      expect(second.subagents.get(child.ref)?.runSession).toBeUndefined();
+      latest = next.run.ref.id;
+      if (!bound) {
+        await until(() => rejected > 0, "second report was interrupted");
+        expect(reports(second, latest)).toHaveLength(0);
+      }
+      const handed = second.boards.get(board.ref).nodes.find(n => n.id === before.id)!;
+      expect(handed.assignee).toEqual(receipt.sessionSuccessor);
+      expect(handed.reports.at(-1)).toMatchObject({ handover: { from: child.session, to: receipt.sessionSuccessor } });
+      const other = await second.sessions.create();
+      await second.boards.handOver({ ref: board.ref, nodeId: before.id, from: receipt.sessionSuccessor, to: other.ref,
+        expectedVersion: second.boards.get(board.ref).version, note: "other session took it", atMs: Date.now() });
+      const changed = second.boards.get(board.ref);
+      await expect(second.subagents.continue({ ...cont, agent: { ...cont.agent, idempotencyKey: "stale" } }))
+        .rejects.toMatchObject({ code: "TASKBOARD_STALE_GENERATION" });
+      expect(second.boards.get(board.ref)).toEqual(changed);
+    } finally { await second.shutdown(); }
+    loseEnvelope = false;
+    for (const attempt of ["repair", "check deduplication"]) {
+      unreadableRun = blocked && attempt === "repair" ? `${original.session.id}.${original.run.id}` : undefined;
+      const reopened = await open();
+      try {
+        expect(reports(reopened, latest), attempt).toMatchObject([{ from: childHandoff.sessionSuccessor, state: "completed" }]);
+        expect(reopened.ledgerFailures.filter(one => one.kind === "subagent-writeback-failed")).toHaveLength(unreadableRun ? 1 : 0);
+        expect(reports(reopened, original.run.id)).toEqual([]);
+      } finally { await reopened.shutdown(); }
+    }
+  }, 20_000);
+
+  it.each(["accepted", "completed", "in flight"])("clean handoff preserves exactly one unread report (%s)", async phase => {
+    const storageRoot = join(tempDir("prologue-unread-report-"), "store");
+    let turn = 0;
+    const marker = "UNREAD-child-result-417";
+    const server = await startModelServer(async (body, user) => {
+      if (user.includes("NEW-CHILD-REQUEST")) return openaiSay(marker);
+      if (user.includes("OLD-CHILD-REQUEST")) return openaiSay("first");
+      if (turn++ === 0) return openaiToolCall("p1", "dispatch-subagent", { instruction: "OLD-CHILD-REQUEST", idempotencyKey: "kid", tools: ["read"] });
+      return openaiSay(body.includes(marker) ? "received" : "done");
+    });
+    const host = createNodeHost({ storageRoot });
+    const open = (source: PrologueHost = createNodeHost({ storageRoot })) => createRuntime({ app: APP, host: source, preset: "local-agent",
+      network: { model: true, loopback: true }, rules: [{ source: "user", effect: "allow", match: { what: "tool" } }] });
+    const first = await open(host);
+    const start = async (rt: typeof first, text: string) => ({ protocol: "openai-compatible" as const, endpoint: server.endpoint, model: "local",
+      credentialRef: (await rt.credentials.write({ label: "k", secret: { plaintext: freshSecret() } })).ref,
+      messages: [{ role: "user" as const, text }] });
+    const key = "handoff-pending";
+    const parent = await first.sessions.create();
+    let next: ExactRef<"session">;
+    const release = Promise.withResolvers<void>(), started = Promise.withResolvers<void>();
+    try {
+      const board = await boardOf(first.boards, { keepFinished: 5, nodes: [] });
+      const { run } = await first.startAgentRun({ session: parent, collaboration: { board: board.ref.id },
+        start: await start(first, "delegate"), agent: { idempotencyKey: "first", mode: "build" } });
+      expect((await waitTerminal(run)).type).toBe("completed");
+      await until(() => first.subagents.list()[0]?.state === "completed", "first child settled");
+      const child = first.subagents.list()[0]!;
+      await until(() => first.delivery.list({ to: parent.ref }).some(one => one.state === "completed" &&
+        one.attachments.some(ref => ref.kind === "subagent-result" && ref.id === child.run.id)), "first report settled");
+      const commit = host.storage.commit.bind(host.storage);
+      let refused = false;
+      host.storage.commit = async row => {
+        if (phase === "accepted" && !refused && row.kind.endsWith("~sessions") && row.id === parent.ref.id && Array.isArray(row.metadata.injected)) {
+          refused = true;
+          throw new Error("parent input not durable");
+        }
+        if (phase === "in flight" && row.kind.endsWith("~envelopes")) {
+          started.resolve();
+          await release.promise;
+        }
+        return commit(row);
+      };
+      const continued = await first.subagents.continue({ child: child.ref, start: await start(first, "NEW-CHILD-REQUEST"),
+        agent: { idempotencyKey: "another", mode: "build" } });
+      expect((await waitTerminal(continued.run)).type).toBe("completed");
+      const report = () => first.delivery.list({ to: parent.ref }).find(one => one.attachments.some(ref =>
+        ref.kind === "subagent-result" && ref.id === continued.run.ref.id));
+      if (phase === "in flight") await started.promise;
+      else if (phase === "accepted") {
+        await until(() => refused && first.ledgerFailures.some(one => one.kind === "subagent-writeback-failed"), "failed after acceptance");
+        expect(report()?.state).toBe("accepted");
+      } else await until(() => report()?.state === "completed", "unread child report");
+      const handoff = first.handoffSession({ from: parent.ref, idempotencyKey: key, boards: "assigned" });
+      release.resolve();
+      next = (await handoff).sessionSuccessor;
+      expect(report()?.state).toBe("completed");
+    } finally { release.resolve(); await first.shutdown(); }
+    for (const read of [true, false]) {
+      const runtime = await open();
+      try {
+        const session = (await runtime.sessions.open(next))!;
+        const run = await session.startRun(await start(runtime, "receive"));
+        expect((await waitTerminal(run)).type).toBe("completed");
+        expect(server.bodies.at(-1)!.split(marker)).toHaveLength(read ? 2 : 1);
+        const inputs = (await session.replay(run.ref)).filter(event => event.type === "prompt" && event.source === "peer" && event.text.includes(marker));
+        expect(inputs).toHaveLength(read ? 1 : 0);
+        next = (await runtime.handoffSession({ from: next, idempotencyKey: key, boards: "assigned" })).sessionSuccessor;
+      } finally { await runtime.shutdown(); }
+    }
+  }, 20_000);
 
   it("Item 4 (RT-NEW-03): crash recovery handBack() falls back to attempt.origin.session for T3b top-level child steps and syncs recordAuthority generation", async () => {
     const home = tempDir("prologue-w1-rt03-");
@@ -763,7 +936,7 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
     }
   }, 25_000);
 
-  it("Item 6(b): T3b subagent can split child steps under S, board-open S.a / S.b without deadlocking, return to S, and finish S", async () => {
+  it.each(["normal", "report", "dispatch"] as const)("T3b: child steps preserve initial authority (%s)", async mode => {
     const home = tempDir("prologue-w1-t3b-open-");
     const storeRoot = join(home, "store");
     let runtime!: Runtime;
@@ -771,8 +944,22 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
     let parentTurn = 0;
     let childTurn = 0;
 
-    const server = await startModelServer((_body, user) => {
+    let returnedGeneration: number | undefined;
+    const admissions: string[] = [];
+    let grandRequests = 0;
+    const handover = async () => {
+      const ref = mintRef("task-board", boardId);
+      const from = runtime.subagents.list()[0]!.session;
+      const other = await runtime.sessions.create();
+      const away = await runtime.boards.handOver({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: "k1",
+        from, to: other.ref, note: "handoff", atMs: 10 });
+      const back = await runtime.boards.handOver({ ref, expectedVersion: away.version, nodeId: "k1",
+        from: other.ref, to: from, note: "return", atMs: 11 });
+      returnedGeneration = back.nodes.find(node => node.id === "k1")!.generation;
+    };
+    const server = await startModelServer(async (_body, user) => {
       const version = () => runtime.boards.get(mintRef("task-board", boardId)).version;
+      if (user.includes("GRAND-REVOKED")) { grandRequests++; return openaiSay("unexpected"); }
       if (user.includes("SUB-SPLIT-WORK")) {
         childTurn += 1;
         if (childTurn === 1) {
@@ -788,6 +975,14 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
         if (childTurn === 2) return openaiToolCall("c2", "board-open", { node: "outside" });
         // Take up k1.a while k1 is still running (previously deadlocked!)
         if (childTurn === 3) return openaiToolCall("c3", "board-open", { node: "k1.a" });
+        if (mode === "dispatch" && childTurn === 4) {
+          return openaiToolCall("old-dispatch", "dispatch-subagent", { instruction: "GRAND-REVOKED", idempotencyKey: "grand" });
+        }
+        if (mode === "report" && childTurn === 4) {
+          await handover();
+          return openaiToolCall("old-run", "board-report", { board: boardId, version: version(), node: "k1.a",
+            note: "late child write", state: "succeeded" });
+        }
         // Cannot jump to sibling k1.b while k1.a is still running
         if (childTurn === 4) return openaiToolCall("c4", "board-open", { node: "k1.b" });
         // Finish k1.a
@@ -812,6 +1007,9 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
       preset: "local-agent",
       network: { model: true, loopback: true },
       posture: { sandbox: "workspace-write" },
+      collaborationHost: {
+        async admitDispatch(request) { admissions.push(request.key); return { admit: true }; },
+      },
       rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
     });
     try {
@@ -821,6 +1019,13 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
         nodes: [{ id: "outside", title: "outside step", ...NODE }],
       });
       boardId = board.ref.id;
+      if (mode === "dispatch") {
+        let starts = 0;
+        runtime.hooks.register({ id: "handover-on-grandchild", event: "subagent-start", handler: async () => {
+          if (++starts === 2) await handover();
+          return { kind: "allow" };
+        } });
+      }
       const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: freshSecret() } });
 
       const parent = await runtime.startAgentRun({
@@ -836,6 +1041,26 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
       const childSession = (await runtime.sessions.open(child.session))!;
       const childResults = (await childSession.replay(child.run))
         .filter((event): event is Extract<ModelEvent, { type: "tool-result" }> => event.type === "tool-result");
+      if (mode !== "normal") {
+        await vi.waitFor(() => expect(returnedGeneration).toBeDefined());
+        const current = runtime.boards.get(board.ref);
+        const root = current.nodes.find(node => node.id === "k1")!;
+        const part = current.nodes.find(node => node.id === "k1.a")!;
+        expect(admissions).toEqual(["k1"]);
+        expect(grandRequests).toBe(0);
+        expect(current.nodes.map(node => node.id)).not.toContain("k1.a.grand");
+        expect(runtime.subagents.list()).toHaveLength(1);
+        expect(root.generation).toBe(returnedGeneration);
+        expect(root.assignee?.id).toBe(child.session.id);
+        expect(part.reports.some(report => report.note === "late child write")).toBe(false);
+        expect(part.state).not.toBe("succeeded");
+        expect(childTurn).toBe(4);
+        const acknowledged = await runtime.boards.report({ ref: current.ref, expectedVersion: current.version, nodeId: root.id,
+          scope: { node: root.id, generation: root.generation }, session: child.session, by: undefined, note: "current holder", atMs: 12 });
+        expect(acknowledged.nodes.find(node => node.id === root.id)?.reports.at(-1)?.note).toBe("current holder");
+        expect((await childSession.replay(child.run)).some(event => event.type === "cancelled")).toBe(true);
+        return;
+      }
       expect(childResults).toHaveLength(9);
       // c2 ("outside") refused with TASKBOARD_NOT_ASSIGNED; c4 ("k1.b" while holding running "k1.a") refused with TASKBOARD_CONFLICT!
       expect(childResults[1]?.text).toContain("TASKBOARD_NOT_ASSIGNED");
@@ -995,13 +1220,13 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
         reason: "watch live-kid for cancelStep",
         by: "app",
         arrangement: {
-          scope: { board: board.ref.id, node: "other", generation: 1 },
+          scope: { kind: "board-step" as const, board: board.ref.id, node: "other", generation: 1 },
           on: [{ kind: "node", board: board.ref.id, node: liveKid.authority!.node }],
           mode: "all", until: "settled", onFailure: "continue", onEarlyContinue: "cancel",
           deadlineMs: Date.now() + 60_000, autoContinue: false,
         },
-      }, Date.now());
-      await runtime.waits.continueEarly(cancelWait.ref.id, Date.now(), "stop live-kid early");
+      });
+      await runtime.waits.continueEarly(cancelWait.ref.id, "stop live-kid early");
       holdChildTurn2();
       // 5. Once live-kid is cancelled/settled (entry.live === false), it immediately projects to reconcile-required!
       await until(() => runtime.subagents.get(liveKid.ref)?.state === "reconcile-required", "settled child projects reconcile-required");
@@ -1031,12 +1256,12 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
 
       // Arm a cross-board wait on B1 watching B2/target (also tests armBoundedTimeout schedule path!).
       const arrangement: WaitArrangement = {
-        scope: { board: b1.ref.id, node: "waiter", generation: 1 },
+        scope: { kind: "board-step" as const, board: b1.ref.id, node: "waiter", generation: 1 },
         on: [{ kind: "node", board: b2.ref.id, node: "target" }],
         mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep",
         deadlineMs: Date.now() + 60_000, autoContinue: false,
       };
-      const { wait } = await runtime.waits.arm({ session: session.ref, reason: "watch b2/target", by: "app", arrangement }, Date.now());
+      const { wait } = await runtime.waits.arm({ session: session.ref, reason: "watch b2/target", by: "app", arrangement });
       await runtime.boards.transition({ ref: b1.ref, nodeId: "waiter", to: "waiting" });
 
       // While cross-board wait is waiting, removing B2 MUST be refused with TASKBOARD_CONFLICT!
@@ -1052,7 +1277,7 @@ describe("Wave 1 Taskboard & Orchestration live tests (real NodeHost SQLite)", (
       expect(() => runtime.boards.get(b2.ref)).toThrow();
 
       // Trigger continuation delivery after B2 was removed: reportsOf MUST guard TASKBOARD_NOT_FOUND cleanly!
-      await runtime.waits.check(Date.now());
+      await waitOwner(runtime).check(Date.now());
       expect(runtime.ledgerFailures.some((entry) => entry.code === "TASKBOARD_NOT_FOUND")).toBe(false);
     } finally {
       await runtime.shutdown();

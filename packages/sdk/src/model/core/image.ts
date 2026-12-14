@@ -1,3 +1,4 @@
+import { createAdapterRegistry } from "./adapter.js";
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { ModelAuthScheme } from "./types.js";
 
@@ -110,7 +111,7 @@ export interface ImageAdapter {
     readonly mask: ImagePayload | undefined;
   }): ImageBody;
   /** 从响应正文里解出图片。**解不出来要抛**，不回一个空数组。 */
-  readOutcome(body: string, limits?: ImageLimits): ImageOutcome;
+  readOutcome(body: string, limits?: ImageLimits, reportUsage?: (receipt: import("./usage.js").UsageReceipt) => void): ImageOutcome;
 }
 
 export type SelectImageAdapter = (protocol: string) => ImageAdapter;
@@ -118,33 +119,7 @@ export type SelectImageAdapter = (protocol: string) => ImageAdapter;
 export function createImageAdapterRegistry(
   adapters: readonly ImageAdapter[],
 ): SelectImageAdapter {
-  const byProtocol = new Map<string, ImageAdapter>();
-  for (const adapter of adapters) {
-    if (byProtocol.has(adapter.protocol)) {
-      // 两份实现抢同一个协议名，取到哪份要看装配顺序——那是不确定的。
-      throw createPrologueError(
-        "MODEL_PROTOCOL_UNSUPPORTED",
-        `Two image adapters both claim the protocol "${adapter.protocol}".`,
-      );
-    }
-    byProtocol.set(adapter.protocol, adapter);
-  }
-  return (protocol) => {
-    const held = byProtocol.get(protocol);
-    if (held === undefined) {
-      /*
-       * **没登记就是没有这个能力**，不是「先用文字那份顶一下」。
-       *
-       * 静默回落到别的协议会让 App 以为自己接上了，而实际发出去的是
-       * 另一条路。
-       */
-      throw createPrologueError(
-        "MODEL_PROTOCOL_UNSUPPORTED",
-        `No image adapter is assembled for the protocol "${protocol}".`,
-      );
-    }
-    return held;
-  };
+  return createAdapterRegistry(adapters, "image");
 }
 
 /**
@@ -193,4 +168,4 @@ export interface ImageLimits {
   readonly maxImageBytes: number;
   readonly maxImages: number;
 }
-export const DEFAULT_IMAGE_LIMITS: ImageLimits = Object.freeze({ maxResponseBytes: 40 * 1024 * 1024, maxImageBytes: 20 * 1024 * 1024, maxImages: 10 });
+export const DEFAULT_IMAGE_LIMITS: ImageLimits = Object.freeze({ maxResponseBytes: 40 * 1024 * 1024, maxImageBytes: 20 * 1024 * 1024, maxImages: Infinity });

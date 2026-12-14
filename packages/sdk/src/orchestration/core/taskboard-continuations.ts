@@ -7,7 +7,7 @@ export class BoardContinuations {
     const { serially, heldOf, save, announce } = this.repository;
     return serially(input.ref.id, async () => {
       const held = draftOf(heldOf(input.ref));
-      const node = continuationAt(held, input.nodeId, input.revision, "eligible");
+      const node = continuationAt(held, input.nodeId, input.continuationId, input.revision, "eligible");
       const { reason: _reason, ...rest } = node.continuation as Continuation;
       const continuation: Continuation = { ...rest, revision: rest.revision + 1, state: "claimed", claim: input.claim };
       held.nodes.set(node.id, { ...node, continuation });
@@ -21,7 +21,7 @@ export class BoardContinuations {
     const { serially, heldOf, save, announce } = this.repository;
     return serially(input.ref.id, async () => {
       const held = draftOf(heldOf(input.ref));
-      const node = continuationAt(held, input.nodeId, input.revision, "claimed");
+      const node = continuationAt(held, input.nodeId, input.continuationId, input.revision, "claimed");
       const { claim: _claim, reason: _reason, ...rest } = node.continuation as Continuation;
       const continuation: Continuation = { ...rest, revision: rest.revision + 1, state: input.to, ...(input.reason === undefined ? {} : { reason: input.reason }) };
       held.nodes.set(node.id, { ...node, continuation });
@@ -39,13 +39,16 @@ export class BoardContinuations {
     const { serially, heldOf, save, announce } = this.repository;
     return serially(input.ref.id, async () => {
       const held = draftOf(heldOf(input.ref));
-      const node = continuationAt(held, input.nodeId, input.revision, "claimed");
+      const node = continuationAt(held, input.nodeId, input.continuationId, input.revision, "claimed");
       const { claim: _claim, ...rest } = node.continuation as Continuation;
       const continuation: Continuation = { ...rest, revision: rest.revision + 1, state: "started", run: input.run };
       held.nodes.set(node.id, { ...node, continuation });
+      const shared = _claim?.mode === "start" && _claim.via !== undefined && node.state === "waiting";
+      if (shared) moveTo(held, node.id, "ready");
       held.version += 1;
       await save(held);
       announce(held, { type: "wait", nodeId: node.id, state: "started" });
+      if (shared) announce(held, { type: "node-state", nodeId: node.id, to: "ready" });
       return view(held);
     });
   };

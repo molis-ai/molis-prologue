@@ -10,9 +10,6 @@ use std::process::Stdio;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// 前台命令的输出上限（留头留尾）。超了截断并标明，不把整份日志塞回内存。后台和交互走滑动窗口。
-const MAX_OUTPUT_BYTES: usize = 64 * 1024;
-
 /// 直系进程退出后，等它留下的子孙放开组的宽限。是收口的步子，不是业务上限。
 const EXIT_GRACE: Duration = Duration::from_secs(1);
 
@@ -30,6 +27,7 @@ pub struct BackgroundOutput {
     pub stderr: String,
     /// 下次从这里续取。
     pub cursor: usize,
+    pub stderr_cursor: usize,
     pub done: bool,
     /// 结束了才有。超时或被掐时是 `None`。
     pub exit_code: Option<i32>,
@@ -44,19 +42,27 @@ pub struct BackgroundOutput {
 }
 
 /// 起子进程时除了可执行文件、参数、目录和环境名单之外的两样（和 JS 侧 `CommandRequest` 同名字段）。
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct SpawnOptions {
+    pub root: Option<PathBuf>,
+    pub checkout: Option<Checkout>,
+    pub escalate: bool,
+    pub progress: Option<Arc<dyn Fn(CommandProgress) + Send + Sync>>,
     /// 整段写进子进程的 stdin、随即关掉。交互进程不收它——它的 stdin 是活的。
     pub stdin: Option<String>,
     /// 名单里的这几个，值里带用户名或密码（`http://用户:密码@代理`）时不给。
     pub env_without_userinfo: Vec<String>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Checkout {
+    pub directory: String,
+    pub local_source: Option<String>,
+}
+
 /// 一条命令在沙箱**之内**点名再要的路径或网络。
 ///
-/// **不是出沙箱**——那是另一笔。这台 Host 报 `sandbox: absent`：它本来
-/// 就没在挡，所以收下声明只是核形状（绝对路径、点了名），不假装放开了
-/// 什么。有 OS 隔离的那一天，就在这一步按声明放开点名的那几处。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CommandGrants {
@@ -163,12 +169,25 @@ impl OutputWindow {
     /// 从绝对位置 `from` 读到现在。只交完整字符：末尾半个字符等下一块，进程已结束（`last`）才按替换符交出。
     /// 超过末尾按末尾读。
     fn read(&self, from: usize, last: bool) -> WindowRead {
-        let wanted = from.min(self.end());
+        let wanted = from.min(if last {
+            self.end()
+        } else {
+            self.readable_end()
+        });
         let at = wanted.max(self.start);
         let bytes: Vec<u8> = self.bytes.range(at - self.start..).copied().collect();
         // 窗口滑过请求的位置时，起点可能切在一个字符中间：那半个字符（至多 3 个续字节）算丢掉的。
         // 没滑过时开头的续字节是子进程自己写出的坏字节，照常按替换符交出，不算丢。
-        let lead = if at > wanted {
+        let offset = at - self.start;
+        let mut prefix = [0u8; 3];
+        let prefix = &mut prefix[..offset.min(3)];
+        for (to, from) in prefix
+            .iter_mut()
+            .zip(self.bytes.range(offset.saturating_sub(3)..offset))
+        {
+            *to = *from;
+        }
+        let lead = if at > wanted || complete_end(prefix) < prefix.len() {
             bytes
                 .iter()
                 .take(3)
@@ -258,7 +277,12 @@ impl Held {
     }
 }
 
-const MAX_FINISHED_BACKGROUND: usize = 256;
+const DEFAULT_FINISHED_BACKGROUND: usize = 256;
+#[derive(Default)]
+struct Finished {
+    entries: VecDeque<(String, usize)>,
+    bytes: usize,
+}
 const MAX_RELEASED_BACKGROUND: usize = 1024;
 
 #[derive(Default)]
@@ -290,27 +314,160 @@ impl ReleasedIds {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+use crate::command_network::{CommandNetwork, Endpoint};
+
 struct RunningEntry {
+    network: Option<Endpoint>,
+    #[cfg(windows)]
+    companion: Option<std::os::windows::io::OwnedHandle>,
     pid: Option<u32>,
     cancelled: bool,
+}
+
+/// Owns exactly one live table slot, from receipt of the request (before
+/// queuing a blocking task) to spawn failure or the last output read.
+pub(crate) struct Dispatch {
+    temporary: Option<tempfile::TempDir>,
+    #[cfg(windows)]
+    managed: bool,
+    id: Option<String>,
+    running: Arc<Mutex<HashMap<String, RunningEntry>>>,
+}
+impl Dispatch {
+    /// Owned until the same dispatch finishes, including prepare and spawn failures.
+    pub(crate) fn empty_directory(&mut self) -> Result<PathBuf, HostError> {
+        let dir = tempfile::Builder::new()
+            .prefix("prologue-mcp-")
+            .tempdir()
+            .map_err(|_| process_failed())?;
+        let path = dir.path().canonicalize().map_err(|_| process_failed())?;
+        self.temporary = Some(dir);
+        Ok(path)
+    }
+
+    fn spawn(
+        &self,
+        command: &mut std::process::Command,
+        network: &mut Option<Endpoint>,
+    ) -> Result<Option<std::process::Child>, HostError> {
+        let mut table = self.running.lock().map_err(|_| process_failed())?;
+        let entry = match self.id.as_deref() {
+            None => None,
+            Some(id) => Some(table.get_mut(id).ok_or_else(process_failed)?),
+        };
+        if entry.as_ref().is_some_and(|e| e.cancelled) {
+            return Ok(None);
+        }
+        if let Some(endpoint) = network.as_mut() {
+            endpoint.activate()?;
+        }
+        // Publish the PID in the same critical section as the final cancel check.
+        let child = command.spawn().map_err(|_| {
+            HostError::new("COMMAND_FAILED", "That executable could not be started.")
+        })?;
+        if let Some(entry) = entry {
+            #[cfg(windows)]
+            {
+                use std::os::windows::io::AsHandle;
+                match child.as_handle().try_clone_to_owned() {
+                    Ok(handle) => entry.companion = Some(handle),
+                    Err(_) => {
+                        let mut child = child;
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        return Err(process_failed());
+                    }
+                }
+            }
+            entry.network = network.take();
+            entry.pid = Some(child.id());
+        }
+        drop(table);
+        #[cfg(windows)]
+        let child = if self.managed {
+            let mut child = child;
+            let mut status = [0u8];
+            if !child
+                .stderr
+                .as_mut()
+                .is_some_and(|pipe| pipe.read_exact(&mut status).is_ok() && status == [1])
+            {
+                let _ = child.kill();
+                let _ = child.wait();
+                if self.cancelled() {
+                    return Ok(None);
+                }
+                return Err(HostError::new(
+                    "COMMAND_FAILED",
+                    "That executable could not be started.",
+                ));
+            }
+            child
+        } else {
+            child
+        };
+        Ok(Some(child))
+    }
+
+    fn cancelled(&self) -> bool {
+        self.id.as_deref().is_some_and(|id| {
+            self.running.lock().map_or(true, |table| {
+                table.get(id).is_none_or(|entry| entry.cancelled)
+            })
+        })
+    }
+
+    fn finish(&mut self) -> bool {
+        self.id.take().is_some_and(|id| {
+            self.running
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&id)
+                .is_some_and(|entry| entry.cancelled)
+        })
+    }
+}
+impl Drop for Dispatch {
+    fn drop(&mut self) {
+        self.finish();
+    }
 }
 
 pub struct Processes {
     background: Arc<Mutex<HashMap<String, Arc<Held>>>>,
     /// 已经结束的后台命令，按结束先后。它们的输出合起来与条数均有上限（见 `retire`）。
-    finished: Arc<Mutex<VecDeque<String>>>,
+    finished: Arc<Mutex<Finished>>,
+    finished_bytes: Option<usize>,
+    finished_count: usize,
     /// 因为总量或条数放掉了的那几条：再读时说清「结束了、输出放掉了」。只记有界 id 集合。
     released: Arc<Mutex<ReleasedIds>>,
     interactive: Arc<Mutex<HashMap<String, std::process::ChildStdin>>>,
     running: Arc<Mutex<HashMap<String, RunningEntry>>>,
-    cancelled: Arc<Mutex<HashSet<String>>>,
     /// 已授权的所有根（和工作区共用一份）。`PATH` 里指进其中任何一个的项都丢掉：模型写得进每一个。
     /// Set by the native Host. Direct Rust test fixtures have no JS posture declaration.
     sandbox: Option<Arc<Mutex<String>>>,
+    pub(crate) network: CommandNetwork,
+    pub(crate) isolation: Option<crate::command_isolation::CommandIsolation>,
     roots: Arc<Mutex<HashMap<String, PathBuf>>>,
     /// 后台 / 交互输出每一路留多少字节（已夹紧，见 `clamp_process_output_window`）。
     output_window: usize,
+    foreground_output_bytes: Option<usize>,
+}
+
+fn command_stem(name: &str) -> &str {
+    name.rsplit_once('.')
+        .filter(|(_, ext)| {
+            ["exe", "cmd", "bat"]
+                .iter()
+                .any(|entry| ext.eq_ignore_ascii_case(entry))
+        })
+        .map_or(name, |(stem, _)| stem)
+}
+pub(crate) fn never_run(name: &str) -> bool {
+    let stem = command_stem(name);
+    NEVER_RUN
+        .iter()
+        .any(|denied| stem.eq_ignore_ascii_case(denied))
 }
 
 impl Default for Processes {
@@ -318,13 +475,17 @@ impl Default for Processes {
         Self {
             background: Arc::default(),
             finished: Arc::default(),
+            finished_bytes: None,
+            finished_count: DEFAULT_FINISHED_BACKGROUND,
             released: Arc::default(),
             interactive: Arc::default(),
             running: Arc::default(),
-            cancelled: Arc::default(),
             sandbox: None,
+            network: CommandNetwork::default(),
+            isolation: None,
             roots: Arc::default(),
             output_window: DEFAULT_PROCESS_OUTPUT_WINDOW_BYTES,
+            foreground_output_bytes: None,
         }
     }
 }
@@ -344,10 +505,35 @@ impl Processes {
             ..Self::default()
         }
     }
-    pub(crate) fn with_sandbox(mut self, sandbox: Arc<Mutex<String>>) -> Self {
+    pub(crate) fn with_network(mut self, network: CommandNetwork) -> Self {
+        self.network = network;
+        self
+    }
+    pub(crate) fn with_sandbox(
+        mut self,
+        sandbox: Arc<Mutex<String>>,
+        store: PathBuf,
+        allow_command_escalation: bool,
+    ) -> Self {
+        self.isolation = Some(crate::command_isolation::CommandIsolation::new(
+            store,
+            allow_command_escalation,
+        ));
         self.sandbox = Some(sandbox);
         self
     }
+    /// 前台命令每路输出的文本字节预算。未设时保留全文，零只交状态。
+    pub fn with_foreground_output_bytes(mut self, bytes: Option<usize>) -> Self {
+        self.foreground_output_bytes = bytes;
+        self
+    }
+
+    pub fn with_finished_retention(mut self, bytes: Option<usize>, count: Option<usize>) -> Self {
+        self.finished_bytes = bytes;
+        self.finished_count = count.unwrap_or(DEFAULT_FINISHED_BACKGROUND);
+        self
+    }
+
     /// 后台 / 交互输出每一路留多少字节。按 `clamp_process_output_window` 夹紧后的值给。
     pub fn with_output_window(mut self, bytes: usize) -> Self {
         self.output_window = bytes;
@@ -366,7 +552,43 @@ impl Processes {
             Err(poisoned) => poisoned.into_inner().values().cloned().collect(),
         }
     }
+    pub(crate) fn reserve(&self, id: Option<&str>) -> Result<Dispatch, HostError> {
+        if let Some(id) = id {
+            let mut running = self.running.lock().map_err(|_| process_failed())?;
+            if running.contains_key(id)
+                || self
+                    .background
+                    .lock()
+                    .map_err(|_| process_failed())?
+                    .contains_key(id)
+            {
+                return Err(HostError::new(
+                    "COMMAND_FAILED",
+                    "That command identity is already in use.",
+                ));
+            }
+            running.insert(
+                id.to_owned(),
+                RunningEntry {
+                    #[cfg(windows)]
+                    companion: None,
+                    network: None,
+                    pid: None,
+                    cancelled: false,
+                },
+            );
+        }
+        Ok(Dispatch {
+            temporary: None,
+            #[cfg(windows)]
+            managed: self.isolation.is_some(),
+            id: id.map(str::to_owned),
+            running: self.running.clone(),
+        })
+    }
+
     /// 后台和交互只差 stdin 的装配，输出与结束由同一个生命周期管理。
+    #[cfg(any(test, feature = "testing"))]
     pub fn start_background(
         &self,
         executable: &str,
@@ -376,41 +598,18 @@ impl Processes {
         command_id: &str,
         options: &SpawnOptions,
     ) -> Result<String, HostError> {
-        self.start_background_with_grants(
-            executable,
-            argv,
-            cwd,
-            env_allowlist,
-            command_id,
-            None,
-            options,
-        )
-    }
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Mirrors the existing Host wire operation with optional sandbox grants"
-    )]
-    pub(crate) fn start_background_with_grants(
-        &self,
-        executable: &str,
-        argv: &[String],
-        cwd: &Path,
-        env_allowlist: &[String],
-        command_id: &str,
-        grants: Option<&CommandGrants>,
-        options: &SpawnOptions,
-    ) -> Result<String, HostError> {
         self.spawn_background(
             executable,
             argv,
             cwd,
             env_allowlist,
-            command_id,
-            grants,
+            self.reserve(Some(command_id))?,
+            None,
             options,
             false,
         )
     }
+    #[cfg(any(test, feature = "testing"))]
     pub fn open_interactive(
         &self,
         executable: &str,
@@ -420,42 +619,17 @@ impl Processes {
         session_id: &str,
         env_without_userinfo: &[String],
     ) -> Result<String, HostError> {
-        self.open_interactive_with_grants(
-            executable,
-            argv,
-            cwd,
-            env_allowlist,
-            session_id,
-            None,
-            env_without_userinfo,
-        )
-    }
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "Mirrors the existing Host wire operation with optional sandbox grants"
-    )]
-    pub(crate) fn open_interactive_with_grants(
-        &self,
-        executable: &str,
-        argv: &[String],
-        cwd: &Path,
-        env_allowlist: &[String],
-        session_id: &str,
-        grants: Option<&CommandGrants>,
-        env_without_userinfo: &[String],
-    ) -> Result<String, HostError> {
-        let options = SpawnOptions {
-            stdin: None,
-            env_without_userinfo: env_without_userinfo.to_vec(),
-        };
         self.spawn_background(
             executable,
             argv,
             cwd,
             env_allowlist,
-            session_id,
-            grants,
-            &options,
+            self.reserve(Some(session_id))?,
+            None,
+            &SpawnOptions {
+                env_without_userinfo: env_without_userinfo.to_vec(),
+                ..Default::default()
+            },
             true,
         )
     }
@@ -463,76 +637,41 @@ impl Processes {
         clippy::too_many_arguments,
         reason = "Background and interactive share one spawn owner; the wire operations stay as they are"
     )]
-    fn spawn_background(
+    pub(crate) fn spawn_background(
         &self,
         executable: &str,
         argv: &[String],
         cwd: &Path,
         env_allowlist: &[String],
-        command_id: &str,
+        mut dispatch: Dispatch,
         grants: Option<&CommandGrants>,
         options: &SpawnOptions,
         interactive: bool,
     ) -> Result<String, HostError> {
-        let access = self.write_access()?;
+        drop(self.write_access()?);
         let executable = self.command_target(executable, argv, cwd)?;
         if let Some(named) = grants {
             Self::assert_grants(named)?;
-        }
-        {
-            let mut running = self.running.lock().map_err(|_| process_failed())?;
-            if running.contains_key(command_id)
-                || self
-                    .background
-                    .lock()
-                    .map_err(|_| process_failed())?
-                    .contains_key(command_id)
-            {
-                return Err(HostError::new(
-                    "COMMAND_FAILED",
-                    "That command identity is already in use.",
-                ));
-            }
-            if self.take_cancelled(command_id) {
-                return Err(HostError::new(
-                    "COMMAND_FAILED",
-                    "That command was cancelled before dispatch.",
-                ));
-            }
-            running.insert(
-                command_id.to_owned(),
-                RunningEntry {
-                    pid: None,
-                    cancelled: false,
-                },
-            );
         }
         let feed = if interactive {
             None
         } else {
             options.stdin.as_deref()
         };
-        let mut command = configured_command(
+        let (mut command, mut network) = self.configured_command(
             &executable,
             argv,
             cwd,
             env_allowlist,
-            &options.env_without_userinfo,
+            grants,
+            options,
             interactive || feed.is_some(),
-        );
-        let mut child = match command.spawn() {
-            Ok(child) => child,
-            Err(_) => {
-                if let Ok(mut running) = self.running.lock() {
-                    running.remove(command_id);
-                    self.clear_cancelled(command_id);
-                }
-                return Err(HostError::new(
-                    "COMMAND_FAILED",
-                    "That executable could not be started.",
-                ));
-            }
-        };
+        )?;
+        let command_id = dispatch.id.as_deref().ok_or_else(process_failed)?;
+        let access = self.write_access()?;
+        let mut child = dispatch.spawn(&mut command, &mut network)?.ok_or_else(|| {
+            HostError::new("CANCELLED", "That command was cancelled before dispatch.")
+        })?;
         drop(access);
         let pid = child.id();
         feed_stdin(&mut child, feed);
@@ -550,16 +689,8 @@ impl Processes {
                 .map_err(|_| process_failed())?
                 .insert(command_id.to_owned(), stdin);
         }
-        {
-            let mut running = self.running.lock().map_err(|_| process_failed())?;
-            let already_cancelled = running.get(command_id).is_none_or(|entry| entry.cancelled)
-                || self.was_cancelled(command_id);
-            if already_cancelled {
-                held.lock()?.cancelled = true;
-                kill_group(pid);
-            } else if let Some(entry) = running.get_mut(command_id) {
-                entry.pid = Some(pid);
-            }
+        if dispatch.cancelled() {
+            held.lock()?.cancelled = true;
         }
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
@@ -576,27 +707,39 @@ impl Processes {
             }
         });
         let running = Arc::clone(&self.running);
-        let cancelled = Arc::clone(&self.cancelled);
         let inputs = Arc::clone(&self.interactive);
         let table = Arc::clone(&self.background);
         let finished = Arc::clone(&self.finished);
         let released = Arc::clone(&self.released);
-        let budget = self
-            .output_window
-            .saturating_mul(FINISHED_BACKGROUND_OUTPUT_WINDOWS);
-        let id = command_id.to_owned();
+        let budget = self.finished_bytes.unwrap_or_else(|| {
+            self.output_window
+                .saturating_mul(FINISHED_BACKGROUND_OUTPUT_WINDOWS)
+        });
+        let count = self.finished_count;
+        let handle = command_id.to_owned();
+        let id = handle.clone();
         std::thread::spawn(move || {
             let status = child.wait().ok();
-            // Remove from running immediately after reaping so a late cancel never signals a recycled PID.
-            if let Ok(mut commands) = running.lock() {
-                commands.remove(&id);
+            // Clear the PID as soon as the leader exits. Keep cancellation live
+            // through the existing cleanup grace if its process group remains.
+            if let Ok(mut commands) = running.lock()
+                && let Some(entry) = commands.get_mut(&id)
+            {
+                entry.pid = None;
+            }
+            if group_alive(pid) {
+                if let Ok(state) = held.lock() {
+                    let _drained = held.changed.wait_timeout_while(state, EXIT_GRACE, |one| {
+                        !one.cancelled && group_alive(pid)
+                    });
+                }
+                if group_alive(pid) {
+                    kill_group(pid);
+                }
             }
             let _ = out_reader.join();
             let _ = err_reader.join();
-            let was_cancelled = cancelled
-                .lock()
-                .map(|mut marked| marked.remove(&id))
-                .unwrap_or(false);
+            let was_cancelled = dispatch.finish();
             if let Ok(mut stdin) = inputs.lock() {
                 stdin.remove(&id);
             }
@@ -610,10 +753,10 @@ impl Processes {
                 one.done = true;
             });
             if !interactive {
-                retire(&table, &finished, &released, &id, budget);
+                retire(&table, &finished, &released, &id, budget, count);
             }
         });
-        Ok(command_id.to_owned())
+        Ok(handle)
     }
 
     /// 往 stdin 写一段。**进程死了就是死了，不自动重开。**
@@ -685,8 +828,9 @@ impl Processes {
         &self,
         command_id: &str,
         cursor: usize,
+        stderr_cursor: Option<usize>,
     ) -> Result<BackgroundOutput, HostError> {
-        self.read_output(command_id, cursor, None)
+        self.read_output(command_id, cursor, stderr_cursor, None)
     }
 
     /// 读交互进程的输出，放掉确认过的（`HP-27`）。给了 `wait_ms` 且游标之后还没有新输出、进程也没结束时，
@@ -695,15 +839,22 @@ impl Processes {
         &self,
         session_id: &str,
         cursor: usize,
+        stderr_cursor: Option<usize>,
         wait_ms: Option<u64>,
     ) -> Result<BackgroundOutput, HostError> {
-        self.read_output(session_id, cursor, wait_ms.filter(|ms| *ms > 0))
+        self.read_output(
+            session_id,
+            cursor,
+            stderr_cursor,
+            wait_ms.filter(|ms| *ms > 0),
+        )
     }
 
     fn read_output(
         &self,
         command_id: &str,
         cursor: usize,
+        stderr_cursor: Option<usize>,
         wait_ms: Option<u64>,
     ) -> Result<BackgroundOutput, HostError> {
         let held = self
@@ -714,36 +865,42 @@ impl Processes {
             .cloned()
             .ok_or_else(|| self.no_such_background(command_id))?;
         let mut one = held.lock()?;
-        if one.interactive {
-            one.stdout.release(cursor);
-            if let Some(ms) = wait_ms {
-                // 再大的 `wait_ms` 也不溢出：加不上就不设期限，等到有动静为止。
-                let deadline = Instant::now().checked_add(Duration::from_millis(ms));
-                while !(one.done
-                    || one.stdout.readable_end() > cursor
-                    || one.stderr.readable_end() > one.stderr_mark)
-                {
-                    one = match deadline {
-                        Some(until) => {
-                            let now = Instant::now();
-                            if now >= until {
-                                break;
-                            }
-                            held.changed
-                                .wait_timeout(one, until - now)
-                                .map_err(|_| process_failed())?
-                                .0
+        if one.interactive
+            && let Some(ms) = wait_ms
+        {
+            // 再大的 `wait_ms` 也不溢出：加不上就不设期限，等到有动静为止。
+            let deadline = Instant::now().checked_add(Duration::from_millis(ms));
+            while !(one.done
+                || one.stdout.readable_end() > cursor
+                || one.stderr.readable_end() > stderr_cursor.unwrap_or(one.stderr_mark))
+            {
+                one = match deadline {
+                    Some(until) => {
+                        let now = Instant::now();
+                        if now >= until {
+                            break;
                         }
-                        None => held.changed.wait(one).map_err(|_| process_failed())?,
-                    };
-                }
+                        held.changed
+                            .wait_timeout(one, until - now)
+                            .map_err(|_| process_failed())?
+                            .0
+                    }
+                    None => held.changed.wait(one).map_err(|_| process_failed())?,
+                };
             }
         }
         let out = one.stdout.read(cursor, one.done);
-        // 后台命令每次交出窗口里全部 stderr（读的人可以有好几个）；交互进程只交上次之后来的。
-        let from = if one.interactive { one.stderr_mark } else { 0 };
+        let from = stderr_cursor.unwrap_or(if one.interactive { one.stderr_mark } else { 0 });
         let err = one.stderr.read(from, one.done);
         if one.interactive {
+            one.stdout
+                .release(cursor.saturating_add(out.skipped).min(out.next));
+            if let Some(position) = stderr_cursor {
+                one.stderr
+                    .release(position.saturating_add(err.skipped).min(err.next));
+            }
+        }
+        if one.interactive && stderr_cursor.is_none() {
             one.stderr_mark = err.next;
             one.stderr.release(err.next);
         }
@@ -751,6 +908,7 @@ impl Processes {
             stdout: out.text,
             stderr: err.text,
             cursor: out.next,
+            stderr_cursor: err.next,
             done: one.done,
             exit_code: one.exit_code,
             truncated: out.skipped > 0 || err.skipped > 0,
@@ -827,11 +985,20 @@ impl Processes {
             // 已经掐过、进程也已发出终止信号：重复取消幂等返回 false，同时保留占位直到清场完毕。
             return Ok(false);
         }
+        entry.network.take();
         entry.cancelled = true;
-        let pid = entry.pid.take();
-        if let Ok(mut marked) = self.cancelled.lock() {
-            marked.insert(command_id.to_string());
+        #[cfg(windows)]
+        if entry.pid.is_some()
+            && let Some(handle) = entry.companion.take()
+        {
+            use std::os::windows::io::AsRawHandle;
+            // SAFETY: duplicate of our own child handle. A reused PID cannot
+            // redirect cancellation to another process.
+            unsafe {
+                windows_sys::Win32::System::Threading::TerminateProcess(handle.as_raw_handle(), 1);
+            }
         }
+        let pid = entry.pid.take();
         if let Some(held) = self
             .background
             .lock()
@@ -847,6 +1014,80 @@ impl Processes {
         Ok(true)
     }
 
+    /// 起一个子进程的写法：**前台、后台、交互共用这一处**。不经 shell（argv 直接交给内核）、自己一个进程组、
+    /// 环境从空起按名单拼。`piped_stdin`：交互进程，或这一笔带了一段 stdin。
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "The two launch modes share workspace, command, grant, and stdio preparation"
+    )]
+    fn configured_command(
+        &self,
+        executable: &str,
+        argv: &[String],
+        cwd: &Path,
+        env_allowlist: &[String],
+        grants: Option<&CommandGrants>,
+        options: &SpawnOptions,
+        piped_stdin: bool,
+    ) -> Result<(std::process::Command, Option<Endpoint>), HostError> {
+        let mut command = std::process::Command::new(executable);
+        command.args(argv).env_clear();
+        let env_without_userinfo = &options.env_without_userinfo;
+        for name in env_allowlist {
+            if is_blocked_env_name(name) {
+                continue;
+            }
+            if let Ok(value) = std::env::var(name) {
+                if env_without_userinfo
+                    .iter()
+                    .any(|entry| entry.eq_ignore_ascii_case(name))
+                    && carries_userinfo(&value)
+                {
+                    // 代理地址里带着用户名或密码：不交给子进程（和 Node 侧同一条判据，大小写不敏感）。
+                    continue;
+                }
+                if !name.eq_ignore_ascii_case("PATH") {
+                    command.env(name, value);
+                } else if let Some(path) = absolute_path_entries(&value) {
+                    command.env(name, path);
+                }
+            }
+        }
+        let mut network = None;
+        if let Some(isolation) = &self.isolation {
+            command.current_dir(cwd);
+            if grants.is_some_and(|g| g.network) {
+                if !matches!(
+                    isolation.capability(),
+                    prologue_host_contract::HostCapabilityState::Present
+                ) {
+                    return Err(HostError::new(
+                        "HOST_CAPABILITY_MISSING",
+                        "Network grants require command isolation.",
+                    ));
+                }
+                let root = options.root.as_deref().ok_or_else(process_failed)?;
+                network = Some(self.network.open(root)?);
+            }
+            command = isolation.prepare(command, options, grants, network.as_ref())?;
+        }
+        command
+            .current_dir(cwd)
+            .stdin(if piped_stdin {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        Ok((command, network))
+    }
+
     /// 这条命令跑不跑得、真正起的是哪个文件。**前台、后台、交互同一份判据**——各写一遍的话，
     /// 硬拒绝名单迟早只在其中一处生效。
     ///
@@ -858,6 +1099,16 @@ impl Processes {
         argv: &[String],
         cwd: &Path,
     ) -> Result<String, HostError> {
+        if cfg!(windows)
+            && !crate::workspace::windows_file_segment(
+                executable.rsplit('/').next().unwrap_or_default(),
+            )
+        {
+            return Err(HostError::new(
+                "COMMAND_DENIED",
+                "That executable name is not valid on Windows.",
+            ));
+        }
         if executable.trim().is_empty() || executable.contains('\\') || executable.starts_with('/')
         {
             return Err(HostError::new(
@@ -866,21 +1117,8 @@ impl Processes {
             ));
         }
         let name = executable.rsplit('/').next().unwrap_or(executable);
-        let stem = match name.rsplit_once('.') {
-            Some((prefix, ext))
-                if ext.eq_ignore_ascii_case("exe")
-                    || ext.eq_ignore_ascii_case("cmd")
-                    || ext.eq_ignore_ascii_case("bat") =>
-            {
-                prefix
-            }
-            _ => name,
-        };
-        if NEVER_RUN
-            .iter()
-            .any(|denied| stem.eq_ignore_ascii_case(denied))
-        {
-            // 硬拒绝：危险档也关不掉。
+        let stem = command_stem(name);
+        if never_run(name) {
             return Err(HostError::new(
                 "COMMAND_DENIED",
                 "That command is never run by this host.",
@@ -947,18 +1185,7 @@ impl Processes {
                 .file_name()
                 .map(|one| one.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let real_stem = real_name
-                .rsplit_once('.')
-                .filter(|(_, ext)| {
-                    ["exe", "cmd", "bat"]
-                        .iter()
-                        .any(|one| ext.eq_ignore_ascii_case(one))
-                })
-                .map_or(real_name.as_str(), |(prefix, _)| prefix);
-            if NEVER_RUN
-                .iter()
-                .any(|denied| real_stem.eq_ignore_ascii_case(denied))
-            {
+            if never_run(&real_name) {
                 return Err(HostError::new(
                     "COMMAND_DENIED",
                     "That command is never run by this host.",
@@ -1012,6 +1239,7 @@ impl Processes {
         clippy::too_many_arguments,
         reason = "Mirrors the existing Host wire operation; grouping would change its contract"
     )]
+    #[cfg(any(test, feature = "testing"))]
     pub fn run_command(
         &self,
         executable: &str,
@@ -1023,100 +1251,91 @@ impl Processes {
         grants: Option<&CommandGrants>,
         options: &SpawnOptions,
     ) -> Result<CommandReceipt, HostError> {
-        let access = self.write_access()?;
+        self.run_reserved(
+            executable,
+            argv,
+            cwd,
+            env_allowlist,
+            timeout_ms,
+            self.reserve(command_id)?,
+            grants,
+            options,
+        )
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "Mirrors the existing Host wire operation; grouping would change its contract"
+    )]
+    pub(crate) fn run_reserved(
+        &self,
+        executable: &str,
+        argv: &[String],
+        cwd: &Path,
+        env_allowlist: &[String],
+        timeout_ms: u64,
+        mut dispatch: Dispatch,
+        grants: Option<&CommandGrants>,
+        options: &SpawnOptions,
+    ) -> Result<CommandReceipt, HostError> {
+        drop(self.write_access()?);
         let executable = self.command_target(executable, argv, cwd)?;
         if let Some(named) = grants {
-            // 坏声明零进程。这台没有 OS 隔离，核过之后没有可放开的东西。
             Self::assert_grants(named)?;
         }
 
         let feed = options.stdin.as_deref();
-        let mut command = configured_command(
+        let (mut command, mut network) = self.configured_command(
             &executable,
             argv,
             cwd,
             env_allowlist,
-            &options.env_without_userinfo,
+            grants,
+            options,
             feed.is_some(),
-        );
+        )?;
 
-        if let Some(id) = command_id {
-            // **先查重复活跃 id，再消费取消态并占位**：避免取消清场窗口内复用同 id 绕过重复拦截，
-            // 也避免早退取消分支遗留 `self.cancelled` 毒化后续同 id。
-            let mut held = self.running.lock().map_err(|_| process_failed())?;
-            if held.contains_key(id)
-                || self
-                    .background
-                    .lock()
-                    .map_err(|_| process_failed())?
-                    .contains_key(id)
-            {
-                return Err(HostError::new(
-                    "COMMAND_FAILED",
-                    "That command identity is already in use.",
-                ));
-            }
-            if self.take_cancelled(id) {
-                return Ok(cancelled_receipt());
-            }
-            held.insert(
-                id.to_string(),
-                RunningEntry {
-                    pid: None,
-                    cancelled: false,
-                },
-            );
-        }
-
-        let mut child = match command.spawn() {
-            Ok(child) => child,
-            Err(_) => {
-                if let Some(id) = command_id
-                    && let Ok(mut held) = self.running.lock()
-                {
-                    held.remove(id);
-                    self.clear_cancelled(id);
-                }
-                return Err(HostError::new(
-                    "COMMAND_FAILED",
-                    "That executable could not be started.",
-                ));
-            }
+        let access = self.write_access()?;
+        let Some(mut child) = dispatch.spawn(&mut command, &mut network)? else {
+            return Ok(cancelled_receipt());
         };
         drop(access);
         let pid = child.id();
         feed_stdin(&mut child, feed);
-        if let Some(id) = command_id {
-            let mut held = self.running.lock().map_err(|_| process_failed())?;
-            let cancelled =
-                held.get(id).is_none_or(|entry| entry.cancelled) || self.was_cancelled(id);
-            if cancelled {
-                // 登记在起进程窗口内被取消：清掉占位与取消标记并立刻杀进程，防止泄漏与毒化。
-                held.remove(id);
-                self.clear_cancelled(id);
-                drop(held);
-                kill_group(pid);
-                let _ = child.wait();
-                return Ok(cancelled_receipt());
-            }
-            if let Some(entry) = held.get_mut(id) {
-                entry.pid = Some(pid);
-            }
-        }
-
+        let command_id = dispatch.id.as_deref();
         let stdout_pipe = child.stdout.take();
         let stderr_pipe = child.stderr.take();
-        let out_buf = Arc::new(Mutex::new(HeadTail::default()));
-        let err_buf = Arc::new(Mutex::new(HeadTail::default()));
+        let progress = options.progress.as_ref().map(|report| {
+            report(CommandProgress::default());
+            Arc::new(Mutex::new(CommandProgress::default()))
+        });
+        let mut notified = 0;
+        let mut sample = || {
+            if let (Some(report), Some(held)) = (&options.progress, &progress) {
+                let frame = held
+                    .lock()
+                    .ok()
+                    .and_then(|p| (p.bytes != notified).then(|| p.clone()));
+                if let Some(frame) = frame {
+                    notified = frame.bytes;
+                    report(frame);
+                }
+            }
+        };
+        let mut sampled_at = Instant::now();
+        let out_buf = Arc::new(Mutex::new(HeadTail::new(self.foreground_output_bytes)));
+        let err_buf = Arc::new(Mutex::new(HeadTail::new(self.foreground_output_bytes)));
         if let Some(pipe) = stdout_pipe {
             let sink = Arc::clone(&out_buf);
-            std::thread::spawn(move || drain_bounded(pipe, sink));
+            let live = progress.clone();
+            std::thread::spawn(move || drain_bounded(pipe, sink, live));
         } else if let Ok(mut held) = out_buf.lock() {
             held.done = true;
         }
         if let Some(pipe) = stderr_pipe {
             let sink = Arc::clone(&err_buf);
-            std::thread::spawn(move || drain_bounded(pipe, sink));
+            let live = progress.clone();
+            std::thread::spawn(move || drain_bounded(pipe, sink, live));
         } else if let Ok(mut held) = err_buf.lock() {
             held.done = true;
         }
@@ -1137,12 +1356,14 @@ impl Processes {
         let mut reaped_at: Option<std::time::Instant> = None;
         let mut status = None;
         loop {
-            if command_id.is_some_and(|id| self.was_cancelled(id)) {
+            if dispatch.cancelled() {
                 cancelled = true;
                 if !reaped || group_alive(pid) {
                     kill_group(pid);
                 }
                 if !reaped {
+                    #[cfg(windows)]
+                    let _ = child.kill();
                     let _ = child.wait();
                     clear_running_pid();
                 }
@@ -1154,11 +1375,17 @@ impl Processes {
                     kill_group(pid);
                 }
                 if !reaped {
+                    #[cfg(windows)]
+                    let _ = child.kill();
                     let _ = child.wait();
                     clear_running_pid();
                 }
                 status = None;
                 break;
+            }
+            if progress.is_some() && sampled_at.elapsed() >= Duration::from_millis(200) {
+                sample();
+                sampled_at = Instant::now();
             }
             if !reaped {
                 match child.try_wait() {
@@ -1206,17 +1433,13 @@ impl Processes {
             }
             std::thread::sleep(Duration::from_millis(5));
         }
-        if let Some(id) = command_id {
-            if let Ok(mut held) = self.running.lock() {
-                held.remove(id);
-            }
-            if let Ok(mut marked) = self.cancelled.lock() {
-                marked.remove(id);
-            }
-        }
+        cancelled |= dispatch.finish();
 
-        let out = out_buf.lock().unwrap_or_else(|one| one.into_inner());
-        let err = err_buf.lock().unwrap_or_else(|one| one.into_inner());
+        if !cancelled && !timed_out {
+            sample();
+        }
+        let mut out = out_buf.lock().unwrap_or_else(|one| one.into_inner());
+        let mut err = err_buf.lock().unwrap_or_else(|one| one.into_inner());
         let timed_out = timed_out && !cancelled;
         let (stdout, out_cut) = out.decode();
         let (stderr, err_cut) = err.decode();
@@ -1235,26 +1458,6 @@ impl Processes {
             timed_out,
             cancelled,
         })
-    }
-
-    fn was_cancelled(&self, command_id: &str) -> bool {
-        self.cancelled
-            .lock()
-            .map(|one| one.contains(command_id))
-            .unwrap_or(false)
-    }
-
-    fn take_cancelled(&self, command_id: &str) -> bool {
-        self.cancelled
-            .lock()
-            .map(|mut one| one.remove(command_id))
-            .unwrap_or(false)
-    }
-
-    fn clear_cancelled(&self, command_id: &str) {
-        if let Ok(mut one) = self.cancelled.lock() {
-            one.remove(command_id);
-        }
     }
 }
 
@@ -1332,87 +1535,36 @@ fn is_chmod_mode(arg: &str) -> bool {
         })
 }
 
-/// 起一个子进程的写法：**前台、后台、交互共用这一处**。不经 shell（argv 直接交给内核）、自己一个进程组、
-/// 环境从空起按名单拼。`piped_stdin`：交互进程，或这一笔带了一段 stdin。
-fn configured_command(
-    executable: &str,
-    argv: &[String],
-    cwd: &Path,
-    env_allowlist: &[String],
-    env_without_userinfo: &[String],
-    piped_stdin: bool,
-) -> std::process::Command {
-    let mut command = std::process::Command::new(executable);
-    command
-        .args(argv)
-        .current_dir(cwd)
-        .stdin(if piped_stdin {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .env_clear();
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
-    for name in env_allowlist {
-        if is_blocked_env_name(name) {
-            continue;
-        }
-        if let Ok(value) = std::env::var(name) {
-            if env_without_userinfo
-                .iter()
-                .any(|entry| entry.eq_ignore_ascii_case(name))
-                && carries_userinfo(&value)
-            {
-                // 代理地址里带着用户名或密码：不交给子进程（和 Node 侧同一条判据，大小写不敏感）。
-                continue;
-            }
-            if !name.eq_ignore_ascii_case("PATH") {
-                command.env(name, value);
-            } else if let Some(path) = absolute_path_entries(&value) {
-                command.env(name, path);
-            }
-        }
-    }
-    command
-}
-
 /// 一条后台命令结束了：记进「已结束」，已结束的输出合起来超过 `budget` 时，从最早结束的那一条起放掉
 /// （`L5`，和 Node 侧同一条）。放掉的再读报 `COMMAND_FAILED`；已经在等它的 `wait_background` 照样拿到回执
 /// （它手里握着同一份）。最新结束的那一条不放。
 fn retire(
     table: &Mutex<HashMap<String, Arc<Held>>>,
-    finished: &Mutex<VecDeque<String>>,
+    finished: &Mutex<Finished>,
     released: &Mutex<ReleasedIds>,
     id: &str,
     budget: usize,
+    count: usize,
 ) {
     let (Ok(mut table), Ok(mut finished)) = (table.lock(), finished.lock()) else {
         return;
     };
-    finished.push_back(id.to_owned());
-    let kept = |table: &HashMap<String, Arc<Held>>, id: &str| -> usize {
-        table
-            .get(id)
-            .and_then(|held| {
-                held.state
-                    .lock()
-                    .ok()
-                    .map(|one| one.stdout.retained() + one.stderr.retained())
-            })
-            .unwrap_or(0)
+    let Some(bytes) = table.get(id).and_then(|held| {
+        held.state
+            .lock()
+            .ok()
+            .map(|one| one.stdout.retained() + one.stderr.retained())
+    }) else {
+        return;
     };
-    let mut total: usize = finished.iter().map(|one| kept(&table, one)).sum();
-    while (total > budget || finished.len() > MAX_FINISHED_BACKGROUND) && finished.len() > 1 {
-        let Some(oldest) = finished.pop_front() else {
+    finished.entries.push_back((id.to_owned(), bytes));
+    finished.bytes += bytes;
+    while (finished.bytes > budget || finished.entries.len() > count) && finished.entries.len() > 1
+    {
+        let Some((oldest, released_bytes)) = finished.entries.pop_front() else {
             break;
         };
-        total = total.saturating_sub(kept(&table, &oldest));
+        finished.bytes -= released_bytes;
         table.remove(&oldest);
         if let Ok(mut gone) = released.lock() {
             gone.insert(oldest);
@@ -1490,7 +1642,75 @@ fn drain_window(mut pipe: impl Read, sink: &Held, stderr: bool) {
         }
     }
 }
-fn drain_bounded(mut pipe: impl Read, sink: Arc<Mutex<HeadTail>>) {
+/// Host-internal bounded snapshot. The adapter applies the shared public redactor before publication.
+#[derive(Default, Clone, Serialize)]
+pub struct CommandProgress {
+    pub bytes: u64,
+    pub tail: Vec<String>,
+}
+
+#[derive(Default)]
+struct ProgressLine {
+    partial: Vec<u8>,
+    oversized: bool,
+    hidden: bool,
+}
+
+impl CommandProgress {
+    fn push(&mut self, chunk: &[u8], state: &mut ProgressLine) {
+        let ProgressLine {
+            partial,
+            oversized,
+            hidden,
+        } = state;
+        self.bytes += chunk.len() as u64;
+        // Four bytes per UTF-8 scalar plus CR and one overflow sentinel. Each pipe owns its fragment.
+        const MAX_CHARS: usize = 256;
+        const CAP: usize = MAX_CHARS * 4 + 2;
+        for line in chunk.split_inclusive(|b| *b == b'\n') {
+            let body = line.strip_suffix(b"\n").unwrap_or(line);
+            partial.extend_from_slice(body);
+            if body.len() != line.len() || partial.len() >= CAP {
+                let complete = partial.strip_suffix(b"\r").unwrap_or(partial);
+                // Bound before IPC. A marker may already have left the last three lines
+                // by the time the next sample is taken. State belongs to this pipe.
+                let begin = complete.windows(11).rposition(|s| s == b"-----BEGIN ");
+                let end = complete.windows(9).rposition(|s| s == b"-----END ");
+                let show = !*hidden && begin.is_none() && end.is_none();
+                if begin.is_some() || end.is_some() {
+                    *hidden = begin > end;
+                }
+                if body.len() == line.len() {
+                    *oversized = true;
+                    let keep = b"-----BEGIN ".len() - 1;
+                    partial.drain(..partial.len() - keep);
+                    continue;
+                }
+                if show
+                    && !*oversized
+                    && !complete.is_empty()
+                    && let Ok(text) = std::str::from_utf8(complete)
+                    && text.encode_utf16().count() <= MAX_CHARS
+                    && !text.chars().any(char::is_control)
+                {
+                    if self.tail.len() == 3 {
+                        self.tail.remove(0);
+                    }
+                    self.tail.push(text.to_owned());
+                }
+                partial.clear();
+                *oversized = false;
+            }
+        }
+    }
+}
+
+fn drain_bounded(
+    mut pipe: impl Read,
+    sink: Arc<Mutex<HeadTail>>,
+    progress: Option<Arc<Mutex<CommandProgress>>>,
+) {
+    let mut line = ProgressLine::default();
     let mut buffer = [0u8; 8192];
     loop {
         match pipe.read(&mut buffer) {
@@ -1498,6 +1718,11 @@ fn drain_bounded(mut pipe: impl Read, sink: Arc<Mutex<HeadTail>>) {
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => break,
             Ok(n) => {
+                if let Some(progress) = &progress
+                    && let Ok(mut frame) = progress.lock()
+                {
+                    frame.push(&buffer[..n], &mut line);
+                }
                 if let Ok(mut held) = sink.lock() {
                     held.push(&buffer[..n]);
                 }
@@ -1509,60 +1734,84 @@ fn drain_bounded(mut pipe: impl Read, sink: Arc<Mutex<HeadTail>>) {
     }
 }
 
-/// 前台命令的输出：**留头也留尾**（`D-20` / `T-05`，和 Node 侧同一条）。构建和测试的错误多半在
-/// 最后几行；原来只留前 64 KiB，超长时恰好把要看的那段丢了。前一半留开头、后一半留最近的输出，
-/// 中间丢掉的字节数写进正文，两头都切在完整字符上。
+/// D-20。完整回执直接接收管道字节。有显式预算时按解码后的 UTF-8 字节保留头尾。
 #[derive(Debug, Default)]
 struct HeadTail {
+    limit: Option<usize>,
     head: Vec<u8>,
     tail: std::collections::VecDeque<u8>,
+    pending: Vec<u8>,
     omitted: u64,
     done: bool,
 }
 
 impl HeadTail {
-    fn push(&mut self, bytes: &[u8]) {
-        // 两半各一份，中间那行说明的位子先留出来：整份仍不过上限。
-        let half = (MAX_OUTPUT_BYTES - OMISSION_ROOM) / 2;
-        let take = bytes.len().min(half - self.head.len());
-        self.head.extend_from_slice(&bytes[..take]);
-        self.tail.extend(&bytes[take..]);
-        let over = self.tail.len().saturating_sub(half);
-        if over > 0 {
-            self.tail.drain(..over);
-            self.omitted += over as u64;
+    fn new(limit: Option<usize>) -> Self {
+        Self {
+            limit,
+            ..Self::default()
         }
     }
 
-    fn decode(&self) -> (String, bool) {
-        let back: Vec<u8> = self.tail.iter().copied().collect();
-        if self.omitted == 0 {
-            let mut all = self.head.clone();
-            all.extend_from_slice(&back);
-            let text = String::from_utf8_lossy(&all);
-            let (text, cut) = cap_utf8(&text, MAX_OUTPUT_BYTES);
-            return (text, cut);
+    fn push(&mut self, bytes: &[u8]) {
+        let Some(limit) = self.limit else {
+            self.head.extend_from_slice(bytes);
+            return;
+        };
+        let mut pending = std::mem::take(&mut self.pending);
+        pending.extend_from_slice(bytes);
+        let end = complete_end(&pending);
+        self.retain(String::from_utf8_lossy(&pending[..end]).as_bytes(), limit);
+        pending.drain(..end);
+        self.pending = pending;
+    }
+
+    fn retain(&mut self, bytes: &[u8], limit: usize) {
+        let take = bytes.len().min(limit.div_ceil(2) - self.head.len());
+        self.head.extend_from_slice(&bytes[..take]);
+        self.tail.extend(&bytes[take..]);
+        let over = self.tail.len().saturating_sub(limit / 2);
+        self.tail.drain(..over);
+        self.omitted += over as u64;
+    }
+
+    fn decode(&mut self) -> (String, bool) {
+        if let Some(limit) = self.limit {
+            let pending = std::mem::take(&mut self.pending);
+            self.retain(String::from_utf8_lossy(&pending).as_bytes(), limit);
         }
-        // 头去掉末尾不完整的那个字符，尾从下一个字符开头起：那半个字符算进丢掉的字节。
-        let front_end = complete_end(&self.head);
-        let back_start = back
-            .iter()
-            .position(|byte| byte & 0xc0 != 0x80)
-            .unwrap_or(back.len());
-        let dropped = self.omitted + (self.head.len() - front_end) as u64 + back_start as u64;
+        let mut front = std::mem::take(&mut self.head);
+        if self.omitted == 0 {
+            front.extend(self.tail.drain(..));
+            return (
+                String::from_utf8(front)
+                    .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()),
+                false,
+            );
+        }
+        let back = self.tail.make_contiguous();
+        let total = self.omitted + (front.len() + back.len()) as u64;
+        let marker = |n: u64| format!("\n…[{n} bytes of output omitted]…\n");
+        let Some(room) = (front.len() + back.len()).checked_sub(marker(total).len()) else {
+            return (String::new(), true);
+        };
+        let end = complete_end(&front[..room.div_ceil(2)]);
+        let mut start = back.len() - room / 2;
+        while start < back.len() && back[start] & 0xc0 == 0x80 {
+            start += 1;
+        }
+        let dropped = total - (end + back.len() - start) as u64;
         (
             format!(
-                "{}\n…[{dropped} bytes of output omitted]…\n{}",
-                String::from_utf8_lossy(&self.head[..front_end]),
-                String::from_utf8_lossy(&back[back_start..])
+                "{}{}{}",
+                String::from_utf8_lossy(&front[..end]),
+                marker(dropped),
+                String::from_utf8_lossy(&back[start..])
             ),
             true,
         )
     }
 }
-
-/// 留头留尾时中间那行「丢了多少字节」的说明占的位子。
-const OMISSION_ROOM: usize = 64;
 
 /// 去掉末尾不完整的那个 UTF-8 字符后的长度。
 fn complete_end(bytes: &[u8]) -> usize {
@@ -1571,34 +1820,27 @@ fn complete_end(bytes: &[u8]) -> usize {
         if lead & 0xc0 == 0x80 {
             continue;
         }
-        let need = if lead >= 0xf0 {
-            4
-        } else if lead >= 0xe0 {
-            3
-        } else if lead >= 0xc0 {
-            2
-        } else {
-            1
-        };
-        return if index + need <= bytes.len() {
-            bytes.len()
-        } else {
-            index
+        return match std::str::from_utf8(&bytes[index..]) {
+            Err(error) if error.error_len().is_none() => index,
+            _ => bytes.len(),
         };
     }
     bytes.len()
 }
 
-fn cap_utf8(text: &str, max_bytes: usize) -> (String, bool) {
-    let bytes = text.as_bytes();
-    if bytes.len() <= max_bytes {
-        return (text.to_owned(), false);
+#[test]
+fn defer_only_incomplete_unicode_prefixes() {
+    for bytes in [
+        &[0xff][..],
+        &[0xc1],
+        &[0xed, 0xa0],
+        &[0xf4, 0x91],
+        &[0xe0, 0x80],
+    ] {
+        assert_eq!(complete_end(bytes), bytes.len());
     }
-    let mut end = max_bytes;
-    while end > 0 && !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    (text[..end].to_owned(), true)
+    assert_eq!(complete_end(&[0xff, 0xf0, 0x9f, 0x98]), 1);
+    assert_eq!(complete_end("x😊".as_bytes()), 5);
 }
 
 fn group_alive(pid: u32) -> bool {
@@ -1646,6 +1888,61 @@ mod tests {
     use super::{OutputWindow, Processes, carries_userinfo, is_chmod_mode, path_operands};
 
     #[test]
+    #[cfg(unix)]
+    fn cancel_while_dispatch_is_queued_prevents_spawn_and_allows_reuse() {
+        let host = Processes::default();
+        let dir = std::env::temp_dir().join(format!("cmd-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        for mode in ["foreground", "background", "interactive"] {
+            let dispatch = host.reserve(Some("running")).unwrap();
+            assert!(host.reserve(Some("running")).is_err());
+            assert!(host.cancel_command("running").unwrap());
+            assert!(!host.cancel_command("running").unwrap());
+            let options = super::SpawnOptions::default();
+            let argv = vec!["-c".into(), "echo unexpected > result".into()];
+            if mode == "foreground" {
+                let receipt = host
+                    .run_reserved("sh", &argv, &dir, &[], 5000, dispatch, None, &options)
+                    .unwrap();
+                assert!(receipt.cancelled);
+                assert_eq!(receipt.exit_code, None);
+            } else {
+                let result = host.spawn_background(
+                    "sh",
+                    &argv,
+                    &dir,
+                    &[],
+                    dispatch,
+                    None,
+                    &options,
+                    mode == "interactive",
+                );
+                assert_eq!(result.unwrap_err().code(), "CANCELLED");
+            }
+            assert!(!dir.join("result").exists());
+            assert!(!host.cancel_command("running").unwrap());
+        }
+        let success = host
+            .run_command(
+                "sh",
+                &["-c".into(), "echo done > result".into()],
+                &dir,
+                &[],
+                5000,
+                Some("running"),
+                None,
+                &super::SpawnOptions::default(),
+            )
+            .unwrap();
+        assert_eq!(success.exit_code, Some(0));
+        assert_eq!(
+            std::fs::read_to_string(dir.join("result")).unwrap().trim(),
+            "done"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn proxy_userinfo_reads_like_the_node_host() {
         for carrying in [
             "http://user:pass@proxy:8080",
@@ -1667,6 +1964,18 @@ mod tests {
         ] {
             assert!(!carries_userinfo(clean), "{clean}");
         }
+    }
+
+    #[test]
+    fn anchor_during_an_unfinished_character() {
+        let mut window = OutputWindow::new(8);
+        window.push(&[240, 159]);
+        let mark = window.read(usize::MAX, false);
+        assert_eq!(mark.next, 0);
+        window.push(&[152, 138, 88]);
+        assert_eq!(window.read(mark.next, false).text, "😊X");
+        let mid = window.read(1, false);
+        assert_eq!((mid.text.as_str(), mid.skipped, mid.next), ("X", 3, 5));
     }
 
     #[test]

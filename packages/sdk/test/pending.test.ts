@@ -1,5 +1,6 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
-import { createRuntime, type PrologueError } from "../src/index.js";
+import { type PrologueError } from "../src/index.js";
 import { createPendingLedger } from "../src/effect-policy/core/index.js";
 import { createHeldPending, expireHeldIfDue, reviveHeldPending } from "../src/effect-policy/core/pending-state.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
@@ -125,13 +126,13 @@ describe("等人：过期走 Host 时钟", () => {
 
   it("Runtime 的时钟就是这里用的那个——拨快能让等待过期", async () => {
     const host = createMemoryHost();
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host,
       rules: [{ source: "user", effect: "ask", match: { what: "path" as const, under: ["src"] } }],
       posture: { sandbox: "workspace-write" },
     });
-    const effect = await runtime.effects.prepare(
+    const effect = await effectOwner(runtime).prepare(
       {
         kind: "local_write",
         subject: { what: "path" as const, segments: ["src", "a.ts"] },
@@ -146,12 +147,12 @@ describe("等人：过期走 Host 时钟", () => {
     // 拨快一分钟——这是时钟分册那条「拨快能使等待过期」。
     host.clock.advance(60_001);
     const now = await runtime.readClock();
-    const expired = await runtime.effects.pendings.sweep(now);
+    const expired = await effectOwner(runtime).pendings.sweep(now);
     expect(expired.map((p) => p.ref.id)).toContain(effect.pending?.ref.id);
 
     // 过期的批准不能复活。
     const error = await failure(() =>
-      runtime.effects.pendings.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" }, now),
+      runtime.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" }),
     );
     expect(error.code).toBe("PENDING_EXPIRED");
   });
@@ -212,28 +213,24 @@ describe("等人：副作用审批四答", () => {
 
   it("没有 UI 时程序代答走同一个实体，选稍后仍不执行", async () => {
     const host = createMemoryHost();
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host,
       rules: [{ source: "user", effect: "ask", match: { what: "path" as const, under: ["src"] } }],
       posture: { sandbox: "workspace-write" },
     });
     const now = await runtime.readClock();
-    const effect = await runtime.effects.prepare(
+    const effect = await effectOwner(runtime).prepare(
       { kind: "local_write", subject: { what: "path" as const, segments: ["src", "a.ts"] }, summary: "write", inputFingerprint: "fp-y" },
       now,
     );
     // 程序代答「稍后」。
-    const outcome = await runtime.effects.pendings.answer(
-      effect.pending!.ref,
-      { kind: "effect-approval", answer: "later" },
-      now,
-    );
+    const outcome = await runtime.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: "later" });
 
     let ran = 0;
     let error: PrologueError | undefined;
     try {
-      await runtime.effects.dispatch(effect.ref, { recheck: () => true, run: async () => void (ran += 1) });
+      await effectOwner(runtime).dispatch(effect.ref, { recheck: () => true, run: async () => void (ran += 1) });
     } catch (caught) {
       error = caught as PrologueError;
     }

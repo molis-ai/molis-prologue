@@ -14,7 +14,7 @@ import { admitGrantTools } from "./agent-run-recipe.js";
 import { freezeSessionPackBinding } from "../../scenario-pack/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { assertAssembled, assertSlotReady } from "../../runtime/core/index.js";
-import { mergeDynamicTools, overlayFrozenToolCatalog } from "../../tool/core/index.js";
+import { mergeDynamicTools, assertDynamicNames } from "../../tool/core/index.js";
 import type { AgentLaunch } from "./agent-run-launch.js";
 import { freezeQueuedChoice } from "../../agent/core/index.js";
 import { checkCollaboration, freezeCollaboration } from "../../orchestration/core/index.js";
@@ -46,7 +46,7 @@ export function admitAgentStart(
     | "boards"
   >,
   launch: Pick<AgentLaunch, "startInput">,
-  trustedChildContinuation = false,
+  trustedQueuedContinuation = false,
 ): Pick<
   AgentLaunch,
   | "rootRef"
@@ -54,6 +54,7 @@ export function admitAgentStart(
   | "start"
   | "agent"
   | "runTool"
+  | "beforeCompaction"
   | "runCompactor"
   | "input_context"
   | "history"
@@ -63,7 +64,7 @@ export function admitAgentStart(
   | "collaboration"
   | "grants"
   | "installed"
-  | "dynamicTools"
+  | "dynamicTools" | "sessionTools"
   | "runSystemTools"
 > {
   const {
@@ -77,6 +78,7 @@ export function admitAgentStart(
     start,
     agent,
     runTool,
+    beforeCompaction,
     compactor: runCompactor,
     context: input_context,
     history,
@@ -115,7 +117,7 @@ export function admitAgentStart(
     throw createPrologueError("AGENT_START_INVALID", "Subagent workspaces need this run's own authorized root; pass rootRef or leave them out.");
   }
   if (recoveringSessions.has(session.ref.id)) throw createPrologueError("SESSION_RECOVERY_BUSY", "This session is being recovered; start a new run only after recovery finishes.");
-  assertAgentHistory({ history, readOpening, start }, trustedChildContinuation && Array.isArray(queuedChoice) && queuedChoice.length > 0);
+  assertAgentHistory({ history, readOpening, start }, trustedQueuedContinuation && Array.isArray(queuedChoice) && queuedChoice.length > 0);
   /*
    * 这条会话所在的树里有结果未知的写时**照常开跑**：改写类调用与新派出由树停写（`effect-tree-pause.ts`）在调用器门口与
    * 效果链派出前停住，读、提问和给人的那段话照常——人在这条会话里还能问「刚才到底怎么了」。效果账读不全也一样（113-7
@@ -155,11 +157,12 @@ export function admitAgentStart(
   }
 
   const installed = freezeSessionPackBinding(sessionPacks.get(session.ref.id));
-  const dynamicTools = mergeDynamicTools(sessionDynamicTools.get(session.ref.id), startInput.tools, tools.limits);
-  if (dynamicTools.length > 0) overlayFrozenToolCatalog(tools.freeze(), dynamicTools.map((one) => one.registration));
+  const sessionTools = sessionDynamicTools.get(session.ref.id) ?? [];
+  const dynamicTools = mergeDynamicTools(sessionTools, startInput.tools);
+  if (dynamicTools.length > 0) assertDynamicNames(tools.freeze(), dynamicTools.map((one) => one.registration));
 
   const runSystemTools = applyToolReadiness(applyRootReadiness(systemTools, rootRef), { images, webSearch, speech });
-  return { rootRef, session, start, agent, runTool, runCompactor, input_context, history, readOpening, queuedChoice, subagentOptions, collaboration, grants: admitGrantTools(grants, tools, dynamicTools), installed, dynamicTools, runSystemTools };
+  return { rootRef, session, start: structuredClone(start), agent, runTool, beforeCompaction, runCompactor, input_context, history, readOpening, queuedChoice, subagentOptions, collaboration, grants: admitGrantTools(grants, tools, dynamicTools), installed, sessionTools, dynamicTools, runSystemTools };
 }
 
 /** History mode, caller-original access and the new task are one admission decision. */

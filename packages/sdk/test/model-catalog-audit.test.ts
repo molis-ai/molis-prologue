@@ -295,16 +295,14 @@ describe("公开错误的清洁判据", () => {
     expect(isPublicErrorClean(withKey)).toBe(false);
   });
 
-  it("现役错误都清洁", async () => {
+  it("错种类会话返回缺席，模型目录找不到用途时始终给出清洁错误", async () => {
     const { runtime } = await ready();
-    let error: PrologueError | undefined;
     try {
-      await runtime.sessions.open({ kind: "model" as never, id: "x", revision: 1 });
-    } catch (caught) {
-      error = caught as PrologueError;
-    }
-    if (error !== undefined) {
+      await expect(runtime.sessions.open({ kind: "model" as never, id: "x", revision: 1 })).resolves.toBeUndefined();
+      const error = failure(() => runtime.models.resolve({ purpose: "translation" }));
+      expect(error).toMatchObject({ code: "MODEL_NOT_FOUND", safeMessage: expect.any(String) });
+      expect(error.safeMessage.length).toBeGreaterThan(0);
       expect(isPublicErrorClean(error)).toBe(true);
-    }
+    } finally { await runtime.shutdown(); }
   });
 });

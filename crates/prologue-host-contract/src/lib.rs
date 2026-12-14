@@ -35,7 +35,10 @@ pub const MAX_RESPONSE_SESSION_ID_CHARS: usize = 4096;
 /// 3：命令请求带 `stdin` 与 `envWithoutUserinfo`，交互读带 `waitMs`，后台 / 交互输出是滑动窗口
 /// （`droppedBytes` / `stderrDroppedBytes`）。老壳会悄悄丢掉 `stdin`（只会拦的命令型钩子变成什么也不做）
 /// 和 `envWithoutUserinfo`（带凭据的代理地址交给子进程），所以握手就拒。
-pub const HOST_PROTOCOL_MAJOR: u32 = 3;
+///
+/// 4：工作区支持文本选区和显式字节条件。3.x 会忽略选区及进度，缺省 64 KiB。
+/// 5：凭据元数据枚举、命令双游标和 Host 对等。
+pub const HOST_PROTOCOL_MAJOR: u32 = 5;
 /// minor 只给「多报几样、老的一侧照样读得懂」的变化。
 pub const HOST_PROTOCOL_MINOR: u32 = 0;
 
@@ -68,6 +71,8 @@ pub struct HostCapabilityManifest {
     pub protocol: ProtocolVersion,
     pub host_instance_id: String,
     pub platform: String,
+    #[serde(default)]
+    pub command_escalation: bool,
     pub capabilities: HostCapabilityTable,
     /// 出网怎么走、信谁签的证书。**照实报**——证书字节和代理口令永远不在这里。
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -180,15 +185,40 @@ pub struct CredentialSnapshot {
     pub version: u64,
 }
 
-/// 批量提交里的一条。形状和单条提交一致。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StorageBatchAction {
+    Compare,
+    Discard,
+}
+
+/// 只比较或移除已退出索引的分项时，回执为原记录。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StorageBatchItem {
+    pub batch_action: Option<StorageBatchAction>,
     pub kind: String,
     pub id: String,
     pub expected_version: u64,
     pub metadata: serde_json::Value,
+    #[serde(default, with = "storage_bytes")]
     pub secure_body: Option<Vec<u8>>,
+}
+
+mod storage_bytes {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use serde::{Deserialize, Deserializer, Serializer};
+    pub fn serialize<S: Serializer>(bytes: &Option<Vec<u8>>, s: S) -> Result<S::Ok, S::Error> {
+        match bytes {
+            Some(raw) => s.serialize_some(&STANDARD.encode(raw)),
+            None => s.serialize_none(),
+        }
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<u8>>, D::Error> {
+        Option::<String>::deserialize(d)?
+            .map(|body| STANDARD.decode(body).map_err(serde::de::Error::custom))
+            .transpose()
+    }
 }
 
 /// 毁钥回执。`destroyed` 是 Host 说的：钥匙串里那份材料**真的没了**。
@@ -225,9 +255,11 @@ impl NetworkChannel {
 
 /// 钥匙怎么放进请求。`None` 是**这一次没有钥匙**：公开网页、本机 MCP，以及回环上的
 /// 本机模型（无密码 Ollama / LM Studio）。模型通道上不带钥匙只许打回环。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ModelAuthScheme {
+    #[serde(rename = "mcpHeader")]
+    McpHeader(String),
     Bearer,
     XApiKey,
     XGoogApiKey,
@@ -235,8 +267,9 @@ pub enum ModelAuthScheme {
 }
 
 impl ModelAuthScheme {
-    pub fn as_str(self) -> &'static str {
+    pub fn as_str(&self) -> &'static str {
         match self {
+            Self::McpHeader(_) => "mcpHeader",
             Self::Bearer => "bearer",
             Self::XApiKey => "x-api-key",
             Self::XGoogApiKey => "x-goog-api-key",
@@ -254,6 +287,13 @@ pub enum ModelNetworkMethod {
     Get,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AttachmentSubstitution {
+    pub placeholder: String,
+    pub stage_id: String,
+}
+
 /// 一次出网的准备。与 JS 侧 `ModelNetworkPrepareInput` 的线形状一一对应。
 ///
 /// `body` 是 **base64**：这条 IPC 是 JSON 的，数字数组是字节数的四倍多。
@@ -265,6 +305,8 @@ pub struct ModelNetworkPrepareRequest {
     pub address_policy: Option<NetworkAddressPolicy>,
     pub credential_ref: Option<ExactRef>,
     pub method: Option<ModelNetworkMethod>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<AttachmentSubstitution>,
     pub body: String,
     /// 下面两张表的缺省值。不是整条流的总时长。
     pub timeout_ms: u64,
@@ -326,9 +368,11 @@ pub struct ModelNetworkResponseInfo {
     pub mcp_session_id: Option<String>,
 }
 
-/// 错误信封上除了码和消息之外**只许**有的那三样。都是有界的标签，对方原文永远不在这里。
+/// 错误信封上除错误码和消息外允许的结构化信息。都是有界的标签，对方原文永远不在这里。
 #[derive(Debug, Clone, Copy, Default)]
 pub struct HostErrorDetail {
+    /// The Host obtained a key but could not authenticate this encrypted body.
+    pub body_rejected: bool,
     /// 对方回的 HTTP 状态码（400–599）。
     pub status: Option<u16>,
     /// 在本机归好类的闭集标签。
@@ -396,6 +440,8 @@ impl serde::Serialize for HostError {
             provider_reason: Option<ProviderReason>,
             #[serde(skip_serializing_if = "std::ops::Not::not")]
             retryable: bool,
+            #[serde(skip_serializing_if = "std::ops::Not::not")]
+            body_rejected: bool,
         }
         match self {
             Self::Failed {
@@ -408,6 +454,7 @@ impl serde::Serialize for HostError {
                 status: detail.status,
                 provider_reason: detail.provider_reason,
                 retryable: detail.retryable,
+                body_rejected: *code == "STORAGE_ENCRYPTION_UNAVAILABLE" && detail.body_rejected,
             }
             .serialize(serializer),
         }
@@ -430,9 +477,21 @@ mod tests {
                 status: Some(400),
                 provider_reason: Some(ProviderReason::ContextOverflow),
                 retryable: true,
+                ..Default::default()
             }),
         )
         .unwrap();
+        let rejected = serde_json::to_value(
+            HostError::new("STORAGE_ENCRYPTION_UNAVAILABLE", "failed").with_detail(
+                HostErrorDetail {
+                    body_rejected: true,
+                    ..Default::default()
+                },
+            ),
+        )
+        .unwrap();
+        assert_eq!(rejected["bodyRejected"], true);
+        assert!(detailed.get("bodyRejected").is_none());
         assert_eq!(detailed["status"], 400);
         assert_eq!(detailed["providerReason"], "context-overflow");
         assert_eq!(detailed["retryable"], true);
@@ -453,6 +512,7 @@ mod tests {
             protocol: ProtocolVersion::current(),
             host_instance_id: "h".into(),
             platform: "macos".into(),
+            command_escalation: false,
             capabilities: HostCapabilityTable {
                 secrets: HostCapabilityState::Present,
                 network: HostCapabilityState::Present,

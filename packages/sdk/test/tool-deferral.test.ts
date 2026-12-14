@@ -29,7 +29,7 @@ const EXTRA = [
   { name: "payroll-run", description: "Run payroll for the current period." },
 ];
 
-async function bench(deferBeyond?: number) {
+async function bench(deferBeyond?: number, options?: { pinnedToolNames?: readonly string[]; deferLoading?: boolean; observation?: { maxBytes?: number }; discovery?: { pageSize?: number; rosterSize?: number; summaryChars?: number } }, publishBytes?: number) {
   const turns: { readonly frames: readonly string[] }[] = [];
   const probe: MemoryHostPrepareProbe = {};
   const host = createMemoryHost({ network: { model: true }, script: { turns } }, probe);
@@ -39,7 +39,8 @@ async function bench(deferBeyond?: number) {
     network: { model: true },
     preset: "local-agent",
     posture: { sandbox: "workspace-write" },
-    ...(deferBeyond === undefined ? {} : { config: { tool: { deferToolSchemasBeyond: deferBeyond } } }),
+    ...(deferBeyond === undefined ? {} : { config: { tool: { deferToolSchemasBeyond: deferBeyond, ...options },
+      ...(publishBytes === undefined ? {} : { resource: { publish: { maxBytes: publishBytes } } }) } }),
     rules: [
       { source: "user", effect: "allow", match: { what: "tool" } },
       { source: "user", effect: "allow", kinds: ["exec", "external_send"] },
@@ -225,7 +226,171 @@ describe("那个搜索入口", () => {
   }, 30_000);
 });
 
+describe("tool declaration policy", () => {
+  it("pins a visible registration without restoring disabled or unknown tools", async () => {
+    const pins = ["payroll-run", "unknown"];
+    const kit = await bench(1, { pinnedToolNames: pins });
+    try {
+      pins.push("invoice-send");
+      const session = await kit.runtime.sessions.create();
+      kit.turns.push(done, done);
+      const first = await runCapturingEvery(kit, session);
+      expect(first.requests[0]?.find(t => t.name === "payroll-run")?.hasParameters).toBe(true);
+      expect(first.requests[0]?.map(t => t.name)).not.toContain("invoice-send");
+      expect(first.requests[0]?.map(t => t.name)).not.toContain("unknown");
+      kit.runtime.tools.setDisabled("payroll-run", true);
+      const second = await runCapturingEvery(kit, session, "session");
+      expect(JSON.stringify(second.requests)).not.toContain("payroll-run");
+    } finally { await kit.runtime.shutdown(); }
+  });
+  it.each([true, false])("excludes a withdrawn schema from both immediate and restored messages (native %s)", async deferLoading => {
+    const kit = await bench(1, { deferLoading });
+    try {
+      const session = await kit.runtime.sessions.create();
+      kit.turns.push(call("q", "find-tools", { query: "warehouse" }), done, done);
+      const first = await runCapturingEvery(kit, session, undefined, undefined, () => {
+        kit.runtime.tools.setDisabled("warehouse-stock-check", true);
+      });
+      expect(first.results[0]).toContain("Check how many units");
+      await runCapturingEvery(kit, session, "session");
+      expect(kit.probe.bodies).toHaveLength(3);
+      for (const body of kit.probe.bodies!.slice(1)) {
+        expect(body).not.toContain("Check how many units");
+        expect(body).not.toContain("warehouse-stock-check");
+      }
+    } finally { await kit.runtime.shutdown(); }
+  });
+  it("keeps declarations stable across native discovery, with no breakpoint on a deferred tool", async () => {
+    const kit = await bench(1, { pinnedToolNames: ["payroll-run"], deferLoading: true });
+    try {
+      const session = await kit.runtime.sessions.create();
+      kit.turns.push(call("q", "find-tools", { query: "warehouse-stock-check" }), done);
+      const first = await runCapturingEvery(kit, session);
+      expect(first.requests).toHaveLength(2);
+      type Wire = { tools: { name: string; defer_loading?: boolean; cache_control?: unknown }[];
+        messages: { content: unknown }[] };
+      const [a, b] = kit.probe.bodies!.map(raw => JSON.parse(raw) as Wire);
+      expect(a!.tools).toEqual(b!.tools);
+      expect(a!.tools.find(t => t.name === "warehouse-stock-check")?.defer_loading).toBe(true);
+      expect(a!.tools.find(t => t.name === "payroll-run")?.defer_loading).toBeUndefined();
+      expect(a!.tools.filter(t => t.cache_control)).toEqual([a!.tools.filter(t => !t.defer_loading).at(-1)]);
+      expect(b!.messages.flatMap(m => m.content)).toContainEqual(expect.objectContaining({
+        type: "tool_result", tool_use_id: "q", content: [{ type: "tool_reference", tool_name: "warehouse-stock-check" }],
+      }));
+      kit.turns.push(done);
+      await runCapturingEvery(kit, session, "session");
+      const restored = JSON.parse(kit.probe.bodies!.at(-1)!) as Wire;
+      expect(restored.tools.find(t => t.name === "warehouse-stock-check")).toBeDefined();
+      expect(restored.tools.find(t => t.name === "warehouse-stock-check")?.defer_loading).toBeUndefined();
+    } finally { await kit.runtime.shutdown(); }
+  });
+});
+
 describe("找到过的工具", () => {
+  it("does not consume a page when publication fails, even across runs", async () => {
+    const kit = await bench(1, { observation: { maxBytes: 32 }, discovery: { pageSize: 1 } }, 16);
+    try {
+      const session = await kit.runtime.sessions.create();
+      const agent = { toolNames: ["calendar-list-events", "calendar-create-event"] };
+      for (const history of [undefined, "session"] as const) {
+        kit.turns.push(call("search-" + history, "find-tools", { query: "" }), done);
+        const { requests, events, results } = await runCapturingEvery(kit, session, history, agent);
+        expect(results[0]).toContain("RESOURCE_LIMIT_EXCEEDED");
+        expect(events.filter(line => line.startsWith("tools-found:"))).toEqual([]);
+        expect(requests).toHaveLength(2);
+        for (const request of requests) expect(request.map(tool => tool.name)).toEqual(["find-tools"]);
+      }
+    } finally { await kit.runtime.shutdown(); }
+  });
+
+  it.each([false, true])("delivers references even if the preview was shortened and read-resource is absent (native %s)", async deferLoading => {
+    const kit = await bench(1, { deferLoading, observation: { maxBytes: 32 }, discovery: { pageSize: 1 } });
+    try {
+      const session = await kit.runtime.sessions.create();
+      const names = ["calendar-create-event", "calendar-list-events"];
+      const agent = { toolNames: names };
+      kit.turns.push(call("a", "find-tools", {}), call("b", "find-tools", {}), done, done);
+      const first = await runCapturingEvery(kit, session, undefined, agent);
+      expect(first.results).toHaveLength(2);
+      for (const text of first.results) expect(text).toContain("truncated");
+      expect(first.events.filter(event => event.startsWith("tools-found:")).map(
+        line => JSON.parse(line.slice("tools-found:".length)).names)).toEqual(names.map(name => [name]));
+      expect(first.requests[2]?.map(tool => tool.name)).toEqual(names);
+      const restored = await runCapturingEvery(kit, session, "session", agent);
+      expect(restored.requests[0]?.map(tool => tool.name)).toEqual(names);
+    } finally { await kit.runtime.shutdown(); }
+  });
+
+  it("retries the same page after cancellation between lookup and delivery", async () => {
+    const kit = await bench(1, { discovery: { pageSize: 1 } });
+    try {
+      const session = await kit.runtime.sessions.create();
+      const names = ["report-01", "report-02"];
+      for (const name of names) kit.runtime.tools.register({ name, description: "Daily report data", effectKind: "read", idempotent: true,
+        parameters: { type: "object", properties: {} }, timeoutMs: 1_000 });
+      kit.turns.push(call("search", "find-tools", {}));
+      const first = await runCapturingEvery(kit, session, undefined, { toolNames: names }, undefined, true);
+      expect(first.events.at(-1)).toMatch(/^cancelled:/);
+      expect(first.events.filter(event => event.startsWith("tools-found:"))).toEqual([]);
+      const a = call("a", "find-tools", {});
+      const b = call("b", "find-tools", {});
+      kit.turns.push({ frames: [...a.frames.slice(0, -1), ...b.frames] }, done);
+      const next = await runCapturingEvery(kit, session, "session", { toolNames: names });
+      expect(next.results[0]).toContain("report-01");
+      expect(next.results[1]).toContain("report-02");
+    } finally { await kit.runtime.shutdown(); }
+  });
+
+  it.each([false, true])("pages through a wide search without repeating tools, native %s", async deferLoading => {
+    const kit = await bench(1, { deferLoading, discovery: { pageSize: 2, rosterSize: 1, summaryChars: 8 } });
+    try {
+      const names = Array.from({ length: 14 }, (_, i) => "report-" + String(i).padStart(2, "0"));
+      for (const name of names) kit.runtime.tools.register({ name, description: "Daily report data", effectKind: "read", idempotent: true,
+        parameters: { type: "object", properties: {} }, timeoutMs: 1_000 });
+      kit.turns.push(call("page1", "find-tools", { query: "report absent" }),
+        call("page2", "find-tools", { query: "report", limit: 11 }),
+        call("page3", "find-tools", { query: "report" }), done);
+      const session = await kit.runtime.sessions.create();
+      const { requests, events } = await runCapturingEvery(kit, session, undefined, { toolNames: names });
+      const picked = events.filter(line => line.startsWith("tools-found:")).map(line => JSON.parse(line.slice("tools-found:".length)).names);
+      expect(picked).toEqual([names.slice(0, 2), names.slice(2, 13), names.slice(13)]);
+      const roster = requests[0]?.find(one => one.name === "find-tools")?.description;
+      expect(roster).toContain("report-00");
+      expect(roster).not.toContain("report-01");
+      expect(roster).not.toContain("Daily report data");
+      const after = requests[1]?.find(one => one.name === "find-tools")?.description;
+      if (deferLoading) {
+        expect(after).toContain("Initial catalog");
+        expect(after).toEqual(roster);
+        const systems = kit.probe.bodies!.map(raw => JSON.stringify(JSON.parse(raw).system));
+        expect(systems[1]).toContain("12 deferred tools remain");
+        expect(systems[2]).toContain("1 deferred tool remains");
+        expect(systems[3]).not.toContain("deferred tool");
+      } else {
+        expect(after).toContain("report-02");
+        expect(after).not.toContain("report-00");
+      }
+      expect(requests[3]?.map(one => one.name)).not.toContain("find-tools");
+      expect(requests[3]?.filter(one => one.hasParameters).map(one => one.name)).toEqual(names);
+    } finally { await kit.runtime.shutdown(); }
+  });
+
+  it("finds beyond the original roster across Runs, including a long single-line description", async () => {
+    const kit = await bench(1, { discovery: { rosterSize: Infinity, summaryChars: Infinity } });
+    try {
+      const names = Array.from({ length: 70 }, (_, i) => "report-" + String(i).padStart(2, "0"));
+      for (const name of names) kit.runtime.tools.register({ name, description: ("x".repeat(175) + " included."), effectKind: "read",
+        idempotent: true, parameters: { type: "object", properties: {} }, timeoutMs: 1_000 });
+      const session = await kit.runtime.sessions.create();
+      kit.turns.push(call("page", "find-tools", { query: "" }), done);
+      const first = await runCapturingEvery(kit, session, undefined, { toolNames: names });
+      expect(first.requests[0]?.find(one => one.name === "find-tools")?.description).toContain("report-69: " + "x".repeat(175) + " included.");
+      kit.turns.push(call("more", "find-tools", { query: "" }), done);
+      const second = await runCapturingEvery(kit, session, "session", { toolNames: names });
+      expect(second.requests[1]?.filter(one => one.name.startsWith("report-")).map(one => one.name)).toEqual(names.slice(0, 16));
+    } finally { await kit.runtime.shutdown(); }
+  });
+
   it("**`find-tools` 交出形状之后，下一次请求照常声明它**，调得动，还没找的仍只在名册上", async () => {
     /*
      * 只把形状写进一条工具结果不够：模型不调这次请求没声明的工具，调了也会在 Model 那道门上被整批拒掉。
@@ -414,11 +579,20 @@ describe("没点 find-tools 的角色和名单", () => {
 
 /** 在给定的会话上跑一轮，取回这一轮**每一次**真的发出去的请求里的工具。 */
 async function runCapturingEvery(kit: Awaited<ReturnType<typeof bench>>, session: Awaited<ReturnType<Runtime["sessions"]["create"]>>, history?: "session",
-  agent?: { readonly characterRef?: ExactRef<"character">; readonly toolNames?: readonly string[] }): Promise<{
+  agent?: { readonly characterRef?: ExactRef<"character">; readonly toolNames?: readonly string[] },
+  onFound?: () => void, cancelOnReturn = false): Promise<{
   results: string[];
   events: string[];
   requests: { name: string; description: string; hasParameters: boolean }[][];
 }> {
+  let pendingCancel = cancelOnReturn;
+  if (cancelOnReturn) kit.runtime.hooks.register({ id: "stop-discovery", event: "tool-after", handler: async () => {
+    if (pendingCancel) {
+      pendingCancel = false;
+      void run.cancel();
+    }
+    return { kind: "allow" as const };
+  } });
   const before = kit.probe.bodies?.length ?? 0;
   const { run } = await kit.runtime.startAgentRun({
     session,
@@ -428,6 +602,7 @@ async function runCapturingEvery(kit: Awaited<ReturnType<typeof bench>>, session
       endpoint: "https://api.anthropic.com/v1/messages",
       model: "primary",
       credentialRef: kit.cred.ref,
+      promptCache: "best-effort",
       messages: [{ role: "user", text: "do the thing" }],
     },
     agent: { idempotencyKey: `found-${Math.random()}`, mode: "build", ...agent },
@@ -437,6 +612,7 @@ async function runCapturingEvery(kit: Awaited<ReturnType<typeof bench>>, session
   const events: string[] = [];
   await new Promise<void>((resolve) => {
     run.subscribe((event) => {
+      if (event.type === "tools-found") onFound?.();
       events.push(`${event.type}:${JSON.stringify(event).slice(0, 300)}`);
       if (event.type === "tool-result") results.push(event.text);
       if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve();

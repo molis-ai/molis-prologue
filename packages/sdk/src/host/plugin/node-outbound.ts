@@ -1,11 +1,12 @@
+import { X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import type { LookupFunction, Socket } from "node:net";
-import { isIP } from "node:net";
+import { isIP, connect as connectTcp } from "node:net";
 import { Readable } from "node:stream";
 import { connect as tlsConnect, getCACertificates } from "node:tls";
-import { createPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { isLoopbackHost, type EnterpriseNetworkDeclaration } from "../core/index.js";
 
 /**
@@ -13,6 +14,9 @@ import { isLoopbackHost, type EnterpriseNetworkDeclaration } from "../core/index
  * 在 `createNodeHost` 上，不在 Runtime 的 `config` 里。
  */
 export interface NodeNetworkOptions {
+  /** Exact CONNECT hosts, optionally host:port. Read per command and rechecked at connection time.
+   * Only applies to separately authorized commands with grants.network. */
+  readonly commandHosts?: readonly string[] | ((root: ExactRef<"authorized-root">) => readonly string[]);
   /**
    * 一台 HTTP 代理。只认 `http://`：`https://` 代理和 SOCKS 这里不支持，
    * **建 Host 时就拒**，不静默直连。地址里的用户名口令用作代理的基本认证，
@@ -55,10 +59,13 @@ export interface NodeNetworkOptions {
 
 interface OutboundInit {
   readonly method: string;
+  readonly authenticated?: boolean;
   readonly headers: Headers;
   /** 没有就是不带正文（GET）。 */
   readonly body?: Uint8Array;
   readonly signal: AbortSignal;
+  /** Refresh request authority after a proxy tunnel becomes ready. */
+  readonly afterConnect?: () => Promise<void>;
   /** Same-send synchronous denial fence; transport waits cannot outlive its authorization. */
   readonly beforeSend: () => void;
   /** Pre-validated DNS addresses pinned to this exact hop so socket connect never re-resolves. */
@@ -80,6 +87,7 @@ function pinnedLookup(addresses: readonly string[]): LookupFunction {
 /** 出网传输：直连或经代理，信任内置根（加上额外 CA）。地址闸在这之前已经核过目标。 */
 export interface OutboundTransport {
   readonly declaration: EnterpriseNetworkDeclaration;
+  tunnel(host: string, address: string, port: number, signal: AbortSignal): Promise<Socket>;
   send(url: string, init: OutboundInit): Promise<Response>;
 }
 
@@ -118,7 +126,7 @@ function parseProxy(raw: string): ParsedProxy {
         ).toString("base64")}`
       : undefined;
   return {
-    host: url.hostname,
+    host: url.hostname.startsWith("[") ? url.hostname.slice(1, -1) : url.hostname,
     port: url.port.length > 0 ? Number(url.port) : 80,
     authorization,
   };
@@ -179,7 +187,7 @@ function environmentCas(env: Readonly<Record<string, string | undefined>>): stri
   for (const path of paths) {
     if (path === undefined) continue;
     try {
-      cas.push(readFileSync(path, "utf8"));
+      cas.push(readExtraCa(path));
     } catch {
       // 跳过。
     }
@@ -195,11 +203,11 @@ const CREDENTIAL_HEADERS = ["authorization", "x-api-key", "x-goog-api-key"] as c
  * 环境（`system`）代理有两条额外的不接：回环目标（名字或钉住的地址是回环——经远端代理只会连到代理自己），
  * 和带认证头的明文请求（钥匙不交给一台环境变量指定的代理明文转手）。App 显式配的代理不受这两条限制。
  */
-function proxyFor(route: ProxyRoute | undefined, secure: boolean, host: string, pinned: string | undefined, headers: Headers): ParsedProxy | undefined {
+function proxyFor(route: ProxyRoute | undefined, secure: boolean, host: string, pinned: string | undefined, headers: Headers, authenticated = false): ParsedProxy | undefined {
   if (route === undefined) return undefined;
   if (route.source === "system") {
     if (isLoopbackHost(host) || (pinned !== undefined && isLoopbackHost(pinned))) return undefined;
-    if (!secure && CREDENTIAL_HEADERS.some((name) => headers.has(name))) return undefined;
+    if (!secure && (authenticated || CREDENTIAL_HEADERS.some((name) => headers.has(name)))) return undefined;
   }
   if (bypassesProxy(host, route.noProxy)) return undefined;
   return secure ? route.https : route.http;
@@ -213,11 +221,15 @@ function proxyAuthority(host: string, pinned: string | undefined, port: number):
 
 function readExtraCa(path: string): string {
   try {
-    return readFileSync(path, "utf8");
+    const bundle = readFileSync(path, "utf8");
+    // Match the PEM input accepted by Node TLS. An empty trust extension
+    // must not change the network declaration.
+    new X509Certificate(bundle);
+    return bundle;
   } catch {
     throw createPrologueError(
       "RUNTIME_OPTIONS_INVALID",
-      "The extra CA file could not be read; nothing will be trusted by accident.",
+      "The extra CA file could not be read as a certificate; nothing will be trusted by accident.",
     );
   }
 }
@@ -338,6 +350,16 @@ export function createOutboundTransport(network: NodeNetworkOptions = {}): Outbo
       proxy: route?.source ?? "none",
       trust: trust !== undefined || getCACertificates("extra").length > 0 ? "bundled+extra" : "bundled",
     },
+    async tunnel(host, address, port, signal) {
+      signal.throwIfAborted();
+      const proxy = proxyFor(route, true, host, address, new Headers());
+      if (proxy) return connectTunnel(proxy, proxyAuthority(host, address, port), signal);
+      return new Promise<Socket>((resolve,reject) => {
+        const socket = connectTcp({ host: address, port, signal });
+        socket.once("connect", () => resolve(socket));
+        socket.once("error", reject);
+      });
+    },
     async send(url, init) {
       const target = new URL(url);
       // `URL.hostname` 给 IPv6 加着方括号；套接字、SNI 和 `NO_PROXY` 比较要的都是裸地址。
@@ -348,7 +370,7 @@ export function createOutboundTransport(network: NodeNetworkOptions = {}): Outbo
       const port = target.port.length > 0 ? Number(target.port) : secure ? 443 : 80;
       const pinned = init.resolvedAddresses !== undefined && init.resolvedAddresses.length > 0 ? init.resolvedAddresses[0] : undefined;
       const lookup = pinned === undefined ? undefined : pinnedLookup(init.resolvedAddresses!);
-      const proxy = proxyFor(route, secure, host, pinned, init.headers);
+      const proxy = proxyFor(route, secure, host, pinned, init.headers, init.authenticated);
       init.beforeSend();
 
       if (proxy === undefined) {
@@ -408,7 +430,11 @@ export function createOutboundTransport(network: NodeNetworkOptions = {}): Outbo
       }
       // 加密目标：让代理对钉住的地址开隧道，TLS 在隧道里做，SNI 与证书核对按目标名、在我们这边。
       const tunnel = await connectTunnel(proxy, authority, init.signal);
-      try { init.beforeSend(); }
+      try {
+        // Waiting for CONNECT can cross an input's expiry or a Run's deadline.
+        await init.afterConnect?.();
+        init.beforeSend();
+      }
       catch (error) { tunnel.destroy(); throw error; }
       const tls = tlsConnect({
         socket: tunnel,

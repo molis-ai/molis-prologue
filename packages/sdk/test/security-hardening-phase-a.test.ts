@@ -1,5 +1,9 @@
+import { createDeliveryBox } from "../src/delivery/core/index.js";
+import { createRegistryStore } from "../src/runtime/core/index.js";
+import { migrateCollection } from "../src/app-data/core/index.js";
 import { describe, expect, it } from "vitest";
-import { createAuditProjection, createDeliveryBox, createHookBus, createIgnoreRules, createMemoryStore, createRegistryStore, createResourceStore, createRuntime, createToolCatalog, listOpenWork, migrateCollection, redactAuditEntry, resolvePosture, runQuery, type ClockReading, type DataSourceDriver } from "../src/index.js";
+import { createResourceStore } from "../src/resource/core/index.js";
+import { createAuditProjection, createHookBus, createIgnoreRules, createMemoryStore, createRuntime, createToolCatalog, listOpenWork, redactAuditEntry, resolvePosture, runQuery, type ClockReading, type DataSourceDriver } from "../src/index.js";
 import { createDataSourceRegistry, exportMemories, isPublicErrorClean, prepareMutation } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { createEffectChain } from "../src/effect-policy/core/index.js";
@@ -22,7 +26,7 @@ describe("Phase A security & data-integrity regressions", () => {
     const store = new ScopedStorage(host.storage, IDENTITY);
     const secretPayload = new TextEncoder().encode("top-secret-user-note");
     await store.commit({
-      kind: "notes",
+      kind: "app.notes",
       id: "n1",
       expectedVersion: 0,
       metadata: { __shapeVersion: 1, __header: { title: "v1" } },
@@ -36,9 +40,9 @@ describe("Phase A security & data-integrity regressions", () => {
       migrators: [{ from: 1, to: 2, migrate: (h) => ({ ...h, migrated: true }) }],
     });
     expect(receipt.migrated).toEqual(["n1"]);
-    const after = await store.get({ kind: "notes", id: "n1" });
+    const after = await store.get({ kind: "app.notes", id: "n1" });
     expect(after?.hasSecureBody).toBe(true);
-    const body = await store.readSecure({ kind: "notes", id: "n1" });
+    const body = await store.readSecure({ kind: "app.notes", id: "n1" });
     expect(new TextDecoder().decode(body)).toBe("top-secret-user-note");
 
     // If readSecure throws, migration must quarantine and NEVER wipe the stored encrypted body.
@@ -55,7 +59,7 @@ describe("Phase A security & data-integrity regressions", () => {
     expect(r2.migrated).toEqual([]);
     expect(r2.quarantined).toHaveLength(1);
     expect(r2.quarantined[0]?.id).toBe("n1");
-    const stillIntact = await store.readSecure({ kind: "notes", id: "n1" });
+    const stillIntact = await store.readSecure({ kind: "app.notes", id: "n1" });
     expect(new TextDecoder().decode(stillIntact)).toBe("top-secret-user-note");
   });
 
@@ -344,15 +348,16 @@ describe("Phase A security & data-integrity regressions", () => {
     const reg = createRegistryStore<{ secret: string }>({ store: scoped, kind: "reg" });
     const scopeA = { kind: "project" as const, id: "a.b" };
     const scopeB = { kind: "project" as const, id: "a" };
-    await reg.put({ scope: scopeA, id: "foo", version: 1, shape: 1, value: { secret: "from-A" } });
+    await reg.put({ scope: scopeA, id: "foo", shape: 1, value: { secret: "from-A" } });
 
-    expect(await reg.get(scopeB, "b.foo", 1)).toBeUndefined();
-    expect(await reg.identity(scopeB, "b.foo", 1)).toBeUndefined();
-    await expect(
-      reg.put({ scope: scopeB, id: "b.foo", version: 1, shape: 1, value: { secret: "hijack" } }),
-    ).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-    await expect(reg.retire(scopeB, "b.foo", 1)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-    await expect(reg.purge(scopeB, "b.foo", 1)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+    expect(await reg.get(scopeB, "b.foo")).toBeUndefined();
+    expect(await reg.identity(scopeB, "b.foo")).toBeUndefined();
+    await reg.put({ scope: scopeB, id: "b.foo", shape: 1, value: { secret: "from-B" } });
+    expect((await reg.get(scopeB, "b.foo"))?.value.secret).toBe("from-B");
+    await reg.retire(scopeB, "b.foo");
+    await reg.purge(scopeB, "b.foo");
+    expect(await reg.get(scopeB, "b.foo")).toBeUndefined();
+    expect(await reg.get(scopeA, "foo")).toMatchObject({ at: 1, state: "active", value: { secret: "from-A" } });
   });
 
   it("Runtime.readClock does not pollute lastClock on backward jump", async () => {

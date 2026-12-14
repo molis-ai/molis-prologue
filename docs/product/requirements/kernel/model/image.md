@@ -59,8 +59,14 @@ adapter 拼请求体、解响应。资源由 Resource 写。用量由 Model 的�
 
 ## 怎样才算这块可用
 
-App 不起 Agent 也拿得到图；模型经闭集里的工具也拿得到，两条走的是**同一个** adapter。回执和事件里没有字节，只有资源引用，读得回来且字节对得上。张数超限时出网次数为零。协议没登记时明确不可用。用量账上这一笔的 token 是「不知道」而不是 0。
+App 不起 Agent 也拿得到图；模型经闭集里的工具也拿得到，两条走的是**同一个** adapter。回执和事件里没有字节，只有资源引用，读得回来且字节对得上。请求张数不是正整数，或 App 的 maxImages 无法接收图片（零或无效值）时，出网次数为零。协议没登记时明确不可用。用量账上这一笔的 token 是「不知道」而不是 0。
 
 ## 还缺什么
 
 当前没有未补的 `必须`。
+
+图片工具使用当前 Run 的 model.images，Runtime 显式配置优先于场景包。直接调用 runtime.images.generate 只使用 Runtime 设置。未指定 maxImages 时保留协议实际返回的全部图片，仍受响应字节、单张字节、资源及 Host 限制。
+
+应用显式配置 maxImages 时，正整数只决定接收多少张，Infinity 保留全部，零张或无效值在发送前报 MODEL_REQUEST_INVALID。该值不改变请求张数 n。应用应按实际请求安排费用，服务方仍可能按发送的张数收费。
+
+OpenAI 图片适配器将请求张数发送为 n。Gemini generateContent 的 candidateCount 表示回复数，不能等同出图张数。内置适配器用单独的用户文本段表达显式张数和期望像素，保留原提示词，宽高比与随机种子通过 generationConfig 传入。图片数量和分辨率可能与意向有差异，按资源回执核实，SDK 不补发。参见 [GenerateContent](https://ai.google.dev/api/generate-content) 和 [Gemini 出图说明](https://ai.google.dev/gemini-api/docs/image-generation)。

@@ -1,16 +1,21 @@
+import { filterHistory, type HistoryEntry, type HistoryFilterKind } from "./handoff.js";
+import { sameNativeTarget } from "../../model/core/index.js";
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import {
+  conservativeTokensForBytes,
   createConservativeCounter,
   contextMemoryReference,
   DEFAULT_CONTEXT_WINDOW_TOKENS,
-  MAX_COMPACTION_SUMMARY_BYTES,
+  DEFAULT_WORKING_WINDOW,
+  projectSnapshotPart,
+  type SnapshotPart,
+  type ProjectedSnapshotPart,
+  observationReference,
   asContextCompactionResult,
   boundedCompactionOrigin,
   utf8ByteLength,
   validateContextCompactionExcerpts,
-  wrapGeneratedSummary,
   wrapInputNote,
-  wrapRetainedExcerpt,
   type ContextCompactionRecord,
   type ContextCompactionResult,
   type ContextCompactionSource,
@@ -27,36 +32,40 @@ import type {
   WireMessage,
 } from "../../model/core/index.js";
 
-/**
- * 压缩之后留几条最近的原文。
- *
- * 太少的话正在做的那件事会被收进摘要，模型下一轮不知道自己刚才在干
- * 什么；太多的话压了等于没压。实际切点还要避开工具批次中间：同一次
- * `assistant-tools` 和它的全部 `tool-result` 必须一起留或一起进旧段。
- */
-const KEEP_RECENT_MESSAGES = 6;
-
 /** 这一次模型调用里一条工具结果带的窗口图：占位串和图的类型。只服务这一次调用，不写进历史。 */
 export type WindowPicture = NonNullable<Extract<WireMessage, { kind: "tool-result" }>["image"]>;
 
 /**
  * 循环自己的历史。元数据只活在这里，送上线时剥掉——**不改 WireMessage**。
  *
- * `preserve` 只给本 Run 的原始用户输入和已生效 steer。`retained` 是已经
- * 提交的原文摘录：之后压缩不可再改写，也不能借返回 string 删掉。
+ * `preserve` 保护用户证据和不可重读的完整工具批次。上一份快照只供下次融合，
+ * 不再固定。仅在接受时包装一次，授权复核、计数和模型读取同一份数据。
  */
 export type NativeContinuationTarget = {
   readonly protocol: ModelProtocol;
   readonly endpoint: string;
   readonly model: string;
+  readonly credentialRef?: ExactRef<"credential">;
 };
 
-export type AgentHistoryRecord = WireMessage & {
+/** Carried only in live history. Neither the protocol adapter nor checkpoints receive a callback. */
+export const dispatchReceipt = Symbol("dispatchReceipt");
+type Dispatchable = { readonly [dispatchReceipt]?: { acknowledge?: () => void } };
+
+export type AgentHistoryRecord = WireMessage & Dispatchable & {
   readonly source?: ContextCompactionSource;
   readonly memory?: ContextMemoryProjection;
   readonly origin?: string;
   readonly preserve?: boolean;
-  readonly retained?: boolean;
+  readonly toolRound?: string;
+  readonly toolCall?: true;
+  readonly observationIds?: readonly string[];
+  readonly cursor?: { readonly runId?: string; readonly through: number | "end" };
+  /** Run-local. Skill data is never carried into another Run by replay. */
+  readonly skillAccess?: () => boolean;
+  readonly snapshot?: ProjectedSnapshotPart;
+  readonly failed?: true;
+  readonly resourceRef?: ExactRef<"resource">;
   /** Permanent anchor for `start.attachments` on this run's original user task record. */
   readonly attachHere?: true;
   /** 工具观察：`false` 表示它是改世界那一笔的回执（或结果未知），微压缩不收。见 `MicroCompactible.rereadable`。 */
@@ -64,18 +73,26 @@ export type AgentHistoryRecord = WireMessage & {
   /**
    * 产出这组原生块的目标。换协议/地址/模型时不能把旧思考当新目标原生内容。
    */
+  readonly reminderStart?: number;
+  readonly reminder?: true;
   readonly nativeTarget?: NativeContinuationTarget;
   /** 这一步的窗口图。送上线时换成当次占位串，不把字节留在历史里。 */
   readonly imageRef?: ExactRef<"resource">;
 };
 
 export type AgentOpeningMessage = {
+  readonly skillAccess?: () => boolean;
+  readonly snapshot?: SnapshotPart;
   readonly role: "system" | "user" | "assistant";
   readonly text: string;
   readonly source?: ContextCompactionSource;
   readonly memory?: ContextMemoryProjection;
   readonly origin?: string;
   readonly preserve?: boolean;
+  readonly toolRound?: string;
+  readonly toolCall?: true;
+  readonly observationIds?: readonly string[];
+  readonly cursor?: { readonly runId?: string; readonly through: number | "end" };
   readonly attachHere?: true;
 };
 
@@ -88,7 +105,7 @@ type CompactCandidate =
     };
 
 function isProtected(record: AgentHistoryRecord): boolean {
-  return record.preserve === true || record.retained === true || isAddressableMemory(record);
+  return record.preserve === true || record.attachHere === true || isAddressableMemory(record);
 }
 
 /** This association was validated against this Run's canonical context before compaction. */
@@ -106,7 +123,7 @@ function toolOrigin(name: string, callId: string): string | undefined {
  * `context-data` 且 `preserve=false`，不能靠线路 role=user 钉住。
  */
 export function openingToHistory(
-  opening: readonly AgentOpeningMessage[],
+  opening: readonly (AgentOpeningMessage & Dispatchable)[],
   options?: { readonly assignAnchor?: boolean },
 ): AgentHistoryRecord[] {
   const assignAnchor = options?.assignAnchor !== false;
@@ -139,6 +156,13 @@ export function openingToHistory(
       source,
       ...(origin === undefined ? {} : { origin }),
       preserve,
+      ...(message.snapshot !== undefined && { text: message.snapshot.text, snapshot: { part: message.snapshot, visible: message.text } }),
+      ...(message[dispatchReceipt] && { [dispatchReceipt]: message[dispatchReceipt] }),
+      ...(message.skillAccess && { skillAccess: message.skillAccess }),
+      ...(message.observationIds && { observationIds: message.observationIds }),
+      ...(message.cursor && { cursor: message.cursor }),
+      ...(message.toolCall && { toolCall: true as const }),
+      ...(message.toolRound && { toolRound: message.toolRound }),
       ...(attachHere ? { attachHere: true as const } : {}),
       ...(message.memory === undefined ? {} : { memory: copyMemoryProjection(message.memory) }),
     };
@@ -168,7 +192,8 @@ function toWireMessage(
   }
   if (record.kind === "tool-result") {
     if (record.imageRef === undefined) {
-      return { kind: "tool-result", callId: record.callId, name: record.name, text: record.text };
+      return { kind: "tool-result", callId: record.callId, name: record.name, text: record.text,
+        ...(record.toolReferences && { toolReferences: record.toolReferences }) };
     }
     const picture = images?.get(record) ?? images?.get(record.callId);
     if (picture === undefined) {
@@ -185,22 +210,10 @@ function toWireMessage(
       image: { placeholder: picture.placeholder, mediaType: picture.mediaType },
     };
   }
-  if (record.retained === true) {
-    return {
-      kind: "text",
-      role: record.role,
-      text: wrapRetainedExcerpt({
-        text: record.text,
-        ...(record.source === undefined ? {} : { source: record.source }),
-        ...(record.origin === undefined ? {} : { origin: record.origin }),
-      }),
-      ...(record.attachHere === true ? { attachHere: true as const } : {}),
-    };
-  }
   return {
     kind: "text",
     role: record.role,
-    text: record.text,
+    text: record.snapshot?.visible ?? record.text,
     ...(record.attachHere === true ? { attachHere: true as const } : {}),
   };
 }
@@ -238,12 +251,53 @@ function copyMemoryProjection(memory: ContextMemoryProjection): ContextMemoryPro
   return Object.freeze({ form: memory.form, sources: Object.freeze(memory.sources.map(contextMemoryReference)) });
 }
 
-function sameNativeTarget(left: NativeContinuationTarget, right: NativeContinuationTarget): boolean {
-  return left.protocol === right.protocol && left.endpoint === right.endpoint && left.model === right.model;
+/** Switching away invalidates opaque history even if a later turn switches back. */
+/** Project only this run's model history. The immutable event ledger remains untouched. */
+export function filterRunHistory(history: AgentHistoryRecord[], dropped: readonly HistoryFilterKind[]): void {
+  if (!dropped.length) return;
+  const tools = dropped.includes("tool-results");
+  const reminders = dropped.includes("reminders");
+  const projected: (HistoryEntry & { record: AgentHistoryRecord })[] = [];
+  for (let record of history) {
+    // A fused summary may include native reasoning as well as observations or reminders.
+    if (record.snapshot) continue;
+    if (record.kind === "assistant-tools") {
+      if (tools) {
+        if (!record.text) continue;
+        record = { kind: "text", text: record.text, role: "assistant", source: "assistant" };
+      } else if (record.native && (dropped.includes("reasoning") || record.native.some(one => one.type === "compaction"))) {
+        // Reconstruct the same calls from their typed representation, never split a signed provider group.
+        const { native: _private, nativeTarget: _target, ...portable } = record;
+        record = portable;
+      }
+    }
+    if (reminders && record.reminderStart !== undefined) {
+      const { reminderStart, [dispatchReceipt]: _unreported, ...plain } = record;
+      record = { ...plain, text: record.text.slice(0, reminderStart) };
+    }
+    const kind = record.kind === "tool-result" || record.source === "tool-result" || record.toolCall
+      ? "tool-result" : record.reminder ? "reminder" : "text";
+    projected.push({ kind, text: record.text, record });
+  }
+  const next = filterHistory(projected, dropped);
+  history.length = 0;
+  for (const { record } of next) history.push(record);
 }
 
-export function toCompactionRecord(record: AgentHistoryRecord): ContextCompactionRecord {
-  const origin = boundedCompactionOrigin(record.origin);
+export function forgetForeignState(history: AgentHistoryRecord[], target: NativeContinuationTarget): boolean {
+  let changed = false;
+  for (const [index, record] of history.entries()) {
+    if (record.kind === "assistant-tools" && record.nativeTarget && !sameNativeTarget(record.nativeTarget, target)) {
+      const { native: _native, nativeTarget: _target, ...portable } = record;
+      history[index] = portable;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+export function toCompactionRecord(record: AgentHistoryRecord, maxOriginChars?: number): ContextCompactionRecord {
+  const origin = boundedCompactionOrigin(record.origin, maxOriginChars);
   return {
     role: record.kind === "text" ? record.role : record.kind,
     text: record.text,
@@ -259,41 +313,41 @@ function wireMessageVisible(message: WireMessage): string {
   if (message.kind === "tool-result") {
     return [message.name, message.callId, message.text].join("\n");
   }
-  if (message.native !== undefined && message.native.length > 0) {
-    return nativeBlocksVisible(message.native);
-  }
   const calls = message.calls.map((call) =>
     JSON.stringify({ id: call.id, name: call.name, arguments: call.input }),
   );
   return [message.text, ...calls].join("\n");
 }
 
-function nativeBlocksVisible(blocks: readonly NativeContentBlock[]): string {
-  const parts: string[] = [];
-  for (const block of blocks) {
-    switch (block.type) {
-      case "thinking":
-        parts.push(block.thinking, block.signature);
-        break;
-      case "redacted_thinking":
-        parts.push(block.data);
-        break;
-      case "text":
-        parts.push(block.text);
-        break;
-      case "tool_use":
-        parts.push(JSON.stringify({ id: block.id, name: block.name, arguments: block.input }));
-        break;
+/** Opaque replay data affects the model window, not memory, summaries or App token counters. */
+function privateBytes(history: readonly AgentHistoryRecord[]): number {
+  let total = 0;
+  for (const record of history) {
+    if (record.kind !== "assistant-tools" || !record.native) continue;
+    for (const block of record.native) {
+      switch (block.type) {
+        case "thinking":
+          total += utf8ByteLength(block.thinking) + utf8ByteLength(block.signature);
+          break;
+        case "reasoning_content":
+          total += utf8ByteLength(block.content);
+          break;
+        case "redacted_thinking":
+          total += utf8ByteLength(block.data);
+          break;
+        case "reasoning":
+        case "compaction":
+          total += utf8ByteLength(block.encrypted_content);
+          if (block.type === "reasoning") for (const part of block.summary) total += utf8ByteLength(part.text);
+          break;
+      }
     }
   }
-  return parts.join("\n");
+  return total;
 }
 
 function historyRecordVisible(record: AgentHistoryRecord): string {
   if (record.kind === "assistant-tools") {
-    if (record.native !== undefined && record.native.length > 0) {
-      return nativeBlocksVisible(record.native);
-    }
     return wireMessageVisible({ kind: "assistant-tools", text: record.text, calls: record.calls });
   }
   if (record.kind === "tool-result") {
@@ -304,14 +358,7 @@ function historyRecordVisible(record: AgentHistoryRecord): string {
       text: record.text,
     });
   }
-  if (record.retained === true) {
-    return wrapRetainedExcerpt({
-      text: record.text,
-      ...(record.source === undefined ? {} : { source: record.source }),
-      ...(record.origin === undefined ? {} : { origin: record.origin }),
-    });
-  }
-  return record.text;
+  return record.snapshot?.visible ?? record.text;
 }
 
 function toolSpecVisible(spec: ToolSpec): string {
@@ -338,25 +385,30 @@ export function modelVisibleText(
   ].join("\n");
 }
 
+export function windowTokensUsed(
+  prefix: readonly WireMessage[], history: readonly AgentHistoryRecord[], tools: readonly ToolSpec[] = [],
+  counter: TokenCounter = createConservativeCounter(),
+): number {
+  return counter.count(modelVisibleText(prefix, history, tools)).tokens + conservativeTokensForBytes(privateBytes(history));
+}
+
 function modelVisibleUtf8Bytes(
   prefix: readonly WireMessage[],
   history: readonly AgentHistoryRecord[],
   tools: readonly ToolSpec[] = [],
 ): number {
-  return utf8ByteLength(modelVisibleText(prefix, history, tools));
+  return utf8ByteLength(modelVisibleText(prefix, history, tools)) + privateBytes(history);
 }
 
 function windowTokensFit(input: {
+  readonly note?: AgentHistoryRecord | undefined;
   readonly prefix: readonly WireMessage[];
   readonly history: readonly AgentHistoryRecord[];
   readonly windowTokens: number;
   readonly tools?: readonly ToolSpec[];
   readonly counter?: TokenCounter | undefined;
 }): boolean {
-  const tokens = (input.counter ?? createConservativeCounter()).count(
-    modelVisibleText(input.prefix, input.history, input.tools ?? []),
-  ).tokens;
-  return tokens <= input.windowTokens;
+  return windowTokensUsed(input.prefix, input.note ? [...input.history, input.note] : input.history, input.tools, input.counter) <= input.windowTokens;
 }
 
 export function resolvedWindowTokens(value: number | undefined): number {
@@ -364,6 +416,7 @@ export function resolvedWindowTokens(value: number | undefined): number {
 }
 
 export function assertWindowFits(input: {
+  readonly note?: AgentHistoryRecord | undefined;
   readonly prefix: readonly WireMessage[];
   readonly history: readonly AgentHistoryRecord[];
   readonly windowTokens: number;
@@ -379,29 +432,62 @@ export function assertWindowFits(input: {
   );
 }
 
-/**
- * 压缩时尾巴从哪条开始留。
- *
- * 至少留最近 `KEEP_RECENT_MESSAGES` 条。切点落在 `tool-result` 上时，
- * 回退到这一批 `assistant-tools`，避免请求里出现没有对应调用的结果。
- * 为了对齐批次把尾巴拉长之后，旧段必须还够被一份摘要真正缩短（至少
- * 两条）；否则这次不压，沿调用方既有的预算/溢出语义处理。
- *
- * `compactOnce` 只在模型边界、工具批次已经收尾时运行，所以这里不处理
- * 半截批次。
- */
-export function compactTailCut(history: readonly AgentHistoryRecord[]): number | undefined {
-  if (history.length <= KEEP_RECENT_MESSAGES + 1) {
-    return undefined;
+/** Replace the content only. Optional reminders have their own origin and lifetime. */
+export function referenceObservation(record: AgentHistoryRecord, ref: ExactRef<"resource">): AgentHistoryRecord {
+  const text = observationReference(ref);
+  if (record.reminderStart === undefined) return { ...record, text };
+  return { ...record, reminderStart: text.length, text: text + record.text.slice(record.reminderStart) };
+}
+
+/** Build without mutating live history. Even a single protected receipt anchors its entire round. */
+export function compactionProjection(history: readonly AgentHistoryRecord[]): AgentHistoryRecord[] {
+  const view = history.slice();
+  for (let index = 0; index < history.length; index += 1) {
+    if (view[index]?.kind !== "assistant-tools") continue;
+    const start = index;
+    let protectedBatch = false;
+    while (index + 1 < history.length && view[index + 1]?.kind === "tool-result") {
+      const record = view[++index]!;
+      if (record.failed || record.skillAccess || record.rereadable === false || isProtected(record)) protectedBatch = true;
+    }
+    for (let i = start; i <= index; i += 1) {
+      const record = view[i]!;
+      if (protectedBatch) {
+        view[i] = { ...record, preserve: true };
+      } else if (record.resourceRef && record.rereadable) {
+        const referenced = referenceObservation(record, record.resourceRef);
+        if (referenced.text.length < record.text.length) view[i] = referenced;
+      }
+    }
   }
-  let cut = history.length - KEEP_RECENT_MESSAGES;
-  while (cut > 0 && history[cut]?.kind === "tool-result") {
-    cut -= 1;
+  return view;
+}
+
+/** Count backwards in complete units. A tiny tail budget still keeps the entire newest round.
+ * On provider overflow our local window may be too optimistic. Bound the target by the
+ * observed history in that case, otherwise the entire failing request could be kept. */
+export function compactTailCut(history: readonly AgentHistoryRecord[], windowTokens: number,
+  ratio: number = DEFAULT_WORKING_WINDOW.keepTailRatio, counter?: TokenCounter, threshold?: number, overflow = false): number | undefined {
+  let cut = history.length;
+  let kept = 0;
+  const basis = overflow
+    ? Math.min(windowTokens, windowTokensUsed([], history, [], counter))
+    : threshold !== undefined && threshold <= windowTokens * ratio ? threshold : windowTokens;
+  const target = Math.floor(basis * ratio);
+  while (cut > 0) {
+    let start = cut - 1;
+    while (start > 0 && history[start]?.kind === "tool-result") start -= 1;
+    const replay = history[start]?.toolRound;
+    if (replay) while (start > 0 && history[start - 1]?.toolRound === replay) start -= 1;
+    const first = history[start]!;
+    if (first.snapshot || first.source === "generated-summary") break;
+    const tokens = windowTokensUsed([], history.slice(start, cut), [], counter);
+    const separator = cut < history.length ? 1 : 0;
+    if (cut < history.length && kept + tokens + separator > target) break;
+    kept += tokens + separator;
+    cut = start;
   }
-  if (cut <= 1) {
-    return undefined;
-  }
-  return cut;
+  return cut > 0 && cut < history.length ? cut : undefined;
 }
 
 export function partitionCompactible(input: {
@@ -419,13 +505,13 @@ export function partitionCompactible(input: {
   const retained: AgentHistoryRecord[] = [];
   for (const [index, record] of input.history.entries()) {
     if (isAddressableMemory(record)) continue;
-    if (record.preserve === true) {
+    if (isProtected(record)) {
       // 只有真正来自人的话（`source === "user"`）才作为用户指示交给摘要器；
       // `context-data`（同伴/应用转向）与 `runtime` 保留在历史但绝不提权为 `<current-request source="user">`（底线 #5）。
       if (record.source === "user") instructions.push(record.text);
       continue;
     }
-    if (record.retained === true) {
+    if (record.snapshot) {
       retained.push(record);
       continue;
     }
@@ -437,25 +523,17 @@ export function partitionCompactible(input: {
   return { older, olderIndexes, instructions, retained };
 }
 
-function wireRoleForExcerpt(record: AgentHistoryRecord): "system" | "user" | "assistant" {
-  if (record.kind === "text") {
-    return record.role;
-  }
-  if (record.kind === "assistant-tools") {
-    return "assistant";
-  }
-  return "user";
-}
-
-function excerptRecord(from: AgentHistoryRecord, text: string): AgentHistoryRecord {
-  const origin = boundedCompactionOrigin(from.origin);
+function excerptRecord(from: AgentHistoryRecord, text: string, maxOriginChars?: number): AgentHistoryRecord {
+  const origin = boundedCompactionOrigin(from.origin, maxOriginChars);
   return {
     kind: "text",
-    role: wireRoleForExcerpt(from),
+    role: "user",
     text,
-    ...(from.source === undefined ? {} : { source: from.source }),
-    ...(origin === undefined ? {} : { origin }),
-    retained: true,
+    snapshot: projectSnapshotPart({
+      kind: "excerpt", text, source: from.source ?? "context-data",
+      ...(origin === undefined ? {} : { origin }),
+    }),
+    source: "cross-session",
     ...(from.memory === undefined ? {} : { memory: copyMemoryProjection({
       sources: from.memory.sources,
       form: from.memory.form === "summary" ? "summary" : "excerpt",
@@ -467,8 +545,9 @@ function generatedSummaryRecord(summary: string, sources: ContextMemoryProjectio
   return {
     kind: "text",
     role: "user",
-    text: wrapGeneratedSummary(summary),
-    source: "generated-summary",
+    text: summary,
+    snapshot: projectSnapshotPart({ kind: "summary", text: summary }),
+    source: "cross-session",
     ...(sources.length === 0 ? {} : { memory: copyMemoryProjection({ sources, form: "summary" }) }),
     origin: "compaction",
   };
@@ -477,16 +556,10 @@ function generatedSummaryRecord(summary: string, sources: ContextMemoryProjectio
 function retainedVisibleBytes(records: readonly AgentHistoryRecord[]): number {
   let total = 0;
   for (const record of records) {
-    if (record.retained !== true) {
+    if (!record.snapshot) {
       continue;
     }
-    total += utf8ByteLength(
-      wrapRetainedExcerpt({
-        text: record.text,
-        ...(record.source === undefined ? {} : { source: record.source }),
-        ...(record.origin === undefined ? {} : { origin: record.origin }),
-      }),
-    );
+    total += utf8ByteLength(record.snapshot?.visible ?? record.text);
   }
   return total;
 }
@@ -528,6 +601,7 @@ function applyStringSummary(input: {
 }
 
 function applyExcerpts(input: {
+  readonly maxOriginChars?: number | undefined;
   readonly history: readonly AgentHistoryRecord[];
   readonly cut: number;
   readonly olderIndexes: readonly number[];
@@ -556,7 +630,7 @@ function applyExcerpts(input: {
     const selected = byOlder.get(olderAt.get(index) ?? -1);
     if (selected !== undefined) {
       for (const text of selected) {
-        next.push(excerptRecord(record, text));
+        next.push(excerptRecord(record, text, input.maxOriginChars));
       }
     }
   }
@@ -565,6 +639,7 @@ function applyExcerpts(input: {
 }
 
 export function candidateFromCompactionResult(input: {
+  readonly note?: AgentHistoryRecord | undefined;
   readonly history: readonly AgentHistoryRecord[];
   readonly prefix: readonly WireMessage[];
   readonly cut: number;
@@ -572,6 +647,8 @@ export function candidateFromCompactionResult(input: {
   readonly olderIndexes: readonly number[];
   readonly tools: readonly ToolSpec[];
   readonly windowTokens: number;
+  readonly maxOriginChars?: number | undefined;
+  readonly maxSummaryBytes?: number;
   readonly raw: unknown;
   readonly counter?: TokenCounter | undefined;
 }): CompactCandidate {
@@ -591,13 +668,6 @@ export function candidateFromCompactionResult(input: {
         "A compaction needs a summary; dropping the old prefix without one is not compaction.",
       );
     }
-    const wrapped = wrapGeneratedSummary(result);
-    if (utf8ByteLength(wrapped) > MAX_COMPACTION_SUMMARY_BYTES) {
-      throw createPrologueError(
-        "CONTEXT_COMPACTION_INVALID",
-        "A compaction summary must fit in 64 KiB UTF-8; the old prefix is still in force.",
-      );
-    }
     next = applyStringSummary({
       history: input.history,
       cut: input.cut,
@@ -605,7 +675,7 @@ export function candidateFromCompactionResult(input: {
     });
   } else {
     const validated = validateContextCompactionExcerpts(
-      input.older.map(toCompactionRecord),
+      input.older.map(record => toCompactionRecord(record, input.maxOriginChars)),
       result.excerpts,
     );
     // 显式空数组不新增摘录、不编占位摘要；可替换旧段仍移除。
@@ -613,15 +683,15 @@ export function candidateFromCompactionResult(input: {
       history: input.history,
       cut: input.cut,
       olderIndexes: input.olderIndexes,
+      maxOriginChars: input.maxOriginChars,
       excerpts: validated,
     });
-    const newRetained = next.filter((record) => record.retained === true);
-    if (retainedVisibleBytes(newRetained) > MAX_COMPACTION_SUMMARY_BYTES) {
-      throw createPrologueError(
-        "CONTEXT_COMPACTION_INVALID",
-        "A compaction summary must fit in 64 KiB UTF-8; the old prefix is still in force.",
-      );
-    }
+  }
+  if (input.maxSummaryBytes !== undefined && retainedVisibleBytes(next) > input.maxSummaryBytes) {
+    throw createPrologueError(
+      "CONTEXT_COMPACTION_INVALID",
+      "The snapshot exceeds the configured summary byte allowance. The old prefix remains in force.",
+    );
   }
   if (modelVisibleUtf8Bytes(input.prefix, next, input.tools) >= before) {
     return { kind: "skip" };
@@ -629,6 +699,7 @@ export function candidateFromCompactionResult(input: {
   if (
     !windowTokensFit({
       prefix: input.prefix,
+      note: input.note,
       history: next,
       windowTokens: input.windowTokens,
       tools: input.tools,
@@ -675,6 +746,7 @@ export function runtimePromptRecord(text: string, origin: string): AgentHistoryR
     role: "user",
     text,
     source: "runtime",
+    reminder: true,
     ...(bounded === undefined ? {} : { origin: bounded }),
     preserve: false,
   };
@@ -700,11 +772,14 @@ export function assistantToolsRecord(
 }
 
 export function toolResultRecord(input: {
+  readonly toolReferences?: readonly string[];
   readonly callId: string;
   readonly name: string;
   readonly text: string;
   /** 只读工具的观察可以再调一次拿回来；改世界的回执不行。不说就是不知道。 */
   readonly rereadable?: boolean;
+  readonly failed?: true;
+  readonly resourceRef?: ExactRef<"resource">;
   readonly imageRef?: ExactRef<"resource">;
 }): AgentHistoryRecord {
   const origin = toolOrigin(input.name, input.callId);
@@ -715,6 +790,9 @@ export function toolResultRecord(input: {
     text: input.text,
     source: "tool-result",
     ...(origin === undefined ? {} : { origin }),
+    ...(input.toolReferences && { toolReferences: input.toolReferences }),
+    ...(input.failed && { failed: true as const }),
+    ...(input.resourceRef && { resourceRef: input.resourceRef }),
     ...(input.rereadable === undefined ? {} : { rereadable: input.rereadable }),
     ...(input.imageRef === undefined ? {} : { imageRef: input.imageRef }),
   };

@@ -1,5 +1,5 @@
 import { redactPublicText, type ExactRef } from "../../kernel/core/index.js";
-import type { Chunk, IndexBuild, SourceRegistry } from "./source.js";
+import { beginSourceRead, type Chunk, type IndexBuild, type SourceRegistry } from "./source.js";
 
 /**
  * 把一份来源**摄进来**，变成可检索的资料版本。
@@ -19,7 +19,7 @@ export interface IngestLimits {
   readonly maxChunks: number;
 }
 
-export const DEFAULT_INGEST_LIMITS: IngestLimits = { maxChunkChars: 2_000, maxChunks: 500 };
+export const DEFAULT_INGEST_LIMITS: IngestLimits = { maxChunkChars: 2_000, maxChunks: Infinity };
 
 /**
  * 把一段正文切成块。
@@ -32,6 +32,11 @@ export function chunkText(
   origin: string,
   limits: IngestLimits = DEFAULT_INGEST_LIMITS,
 ): readonly Chunk[] {
+  return takeChunks(text, origin, limits, Number.POSITIVE_INFINITY);
+}
+
+/** Stop at the caller's evidence of overflow instead of allocating every block of the file. */
+export function takeChunks(text: string, origin: string, limits: IngestLimits, count: number): readonly Chunk[] {
   const maxChunkChars = Number.isFinite(limits.maxChunkChars)
     ? Math.max(1, Math.floor(limits.maxChunkChars))
     : DEFAULT_INGEST_LIMITS.maxChunkChars;
@@ -44,6 +49,7 @@ export function chunkText(
     out.push({ id: `${origin}#${out.length}`, text: trimmed, origin });
   };
   for (const block of text.split(/\n\s*\n/)) {
+    if (out.length >= count) break;
     if (block.trim().length === 0) {
       continue;
     }
@@ -52,7 +58,7 @@ export function chunkText(
       continue;
     }
     let at = 0;
-    while (at < block.length) {
+    while (at < block.length && out.length < count) {
       let end = Math.min(block.length, at + maxChunkChars);
       if (end < block.length) {
         const code = block.charCodeAt(end - 1);
@@ -114,7 +120,12 @@ export async function ingest(input: {
   readonly onProgress?: (progress: IngestProgress) => void;
   /** **每一份之间问一次**——一份读到一半不切断。 */
   readonly cancelled?: () => boolean;
+  readonly signal?: AbortSignal;
 }): Promise<IngestReceipt> {
+  return ingestItems({ ...input }, beginSourceRead(input.registry, input.ref));
+}
+
+async function ingestItems(input: Parameters<typeof ingest>[0], target: ReturnType<typeof beginSourceRead>): Promise<IngestReceipt> {
   const rawLimits = input.limits ?? DEFAULT_INGEST_LIMITS;
   const limits: IngestLimits = {
     maxChunkChars: Number.isFinite(rawLimits.maxChunkChars)
@@ -129,35 +140,24 @@ export async function ingest(input: {
   let read = 0;
   let truncated = false;
 
+  const stopped = (): IngestReceipt => ({
+    build: { sourceRef: target.ref, revision: 0, chunks: Object.freeze([]), quarantined: Object.freeze(bad), ready: false },
+    read, quarantined: bad.length, cancelled: true,
+  });
+
   for (const [at, item] of input.items.entries()) {
-    if (truncated) {
+    if (truncated || chunks.length >= limits.maxChunks) {
+      truncated = true;
       // 装满了。后面那几份不再读——读了也进不来。
       break;
     }
-    if (input.cancelled?.() === true) {
-      /*
-       * **取消了就不建版本。**
-       *
-       * 拿读到一半的那几份去 `build`，切出来的东西看起来像一版完整
-       * 索引——而它缺了后面全部内容，搜的人不会知道。
-       */
-      return {
-        build: {
-          sourceRef: input.ref,
-          revision: 0,
-          chunks: Object.freeze([]),
-          quarantined: Object.freeze(bad),
-          ready: false,
-        },
-        read,
-        quarantined: bad.length,
-        cancelled: true,
-      };
-    }
+    if (input.signal?.aborted || input.cancelled?.()) return stopped();
     let text: string;
     try {
       text = await item.read();
+      if (input.signal?.aborted) return stopped();
     } catch (error) {
+      if (input.signal?.aborted) return stopped();
       /*
        * **坏块隔离，不拖垮整源。**
        *
@@ -172,7 +172,7 @@ export async function ingest(input: {
       continue;
     }
     read += 1;
-    for (const chunk of chunkText(text, item.origin, limits)) {
+    for (const chunk of takeChunks(text, item.origin, limits, limits.maxChunks - chunks.length + 1)) {
       if (chunks.length >= limits.maxChunks) {
         /*
          * **超了只收前面那么多，并且说出来。**
@@ -188,8 +188,10 @@ export async function ingest(input: {
     input.onProgress?.({ done: at + 1, total: input.items.length, at: item.origin });
   }
 
+  if (input.signal?.aborted) return stopped();
+  target.assertCurrent();
   const build = input.registry.build({
-    ref: input.ref,
+    ref: target.ref,
     chunks,
     limits: { maxChunkChars: limits.maxChunkChars, maxChunks: limits.maxChunks },
   });
@@ -223,19 +225,23 @@ export async function ingestWebPage(input: {
   readonly ref: ExactRef<"source">;
   readonly url: string;
   /** 抓一页。**装配根接上**——这一册自己出不了网。 */
-  readonly fetch: (url: string) => Promise<{ readonly text: string; readonly truncated: boolean }>;
+  readonly signal?: AbortSignal;
+  readonly fetch: (url: string, signal?: AbortSignal, assertCurrent?: () => void) => Promise<{ readonly text: string; readonly truncated: boolean }>;
   readonly limits?: IngestLimits;
   readonly onProgress?: (progress: IngestProgress) => void;
 }): Promise<IngestReceipt> {
+  const target = beginSourceRead(input.registry, input.ref, "web-page");
+  const { fetch, url, signal } = input;
   let pageTruncated = false;
-  const receipt = await ingest({
+  const receipt = await ingestItems({
+    ...(input.signal && { signal: input.signal }),
     registry: input.registry,
     ref: input.ref,
     items: [
       {
         origin: input.url,
         read: async () => {
-          const page = await input.fetch(input.url);
+          const page = await fetch(url, signal, target.assertCurrent);
           /*
            * **长网页照样进索引，只是说出来。** 整页拒的话，一篇长文档永远搜不了；
            * 前面那一截照样建成一版，回执标 `truncated`——搜的人知道后半截没进来。
@@ -247,7 +253,7 @@ export async function ingestWebPage(input: {
     ],
     ...(input.limits === undefined ? {} : { limits: input.limits }),
     ...(input.onProgress === undefined ? {} : { onProgress: input.onProgress }),
-  });
+  }, target);
   return pageTruncated && receipt.truncated !== true
     ? { ...receipt, build: { ...receipt.build, truncated: true }, truncated: true }
     : receipt;

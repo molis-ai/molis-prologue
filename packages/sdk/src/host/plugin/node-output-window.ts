@@ -13,7 +13,12 @@ export function completeEnd(bytes: Buffer): number {
   for (let index = bytes.length - 1; index >= Math.max(0, bytes.length - 4); index -= 1) {
     const lead = bytes[index] as number;
     if ((lead & 0xc0) === 0x80) continue;
-    const need = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
+    // Only a possible prefix of a Unicode scalar needs more bytes.
+    if (lead < 0xc2 || lead > 0xf4) return bytes.length;
+    const second = bytes[index + 1];
+    if (second !== undefined && ((lead === 0xe0 && second < 0xa0) || (lead === 0xed && second >= 0xa0) ||
+      (lead === 0xf0 && second < 0x90) || (lead === 0xf4 && second >= 0x90))) return bytes.length;
+    const need = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : 2;
     return index + need <= bytes.length ? bytes.length : index;
   }
   return bytes.length;
@@ -76,15 +81,18 @@ export class OutputWindow {
    * `from` 不是非负整数按 0 读，超过末尾按末尾读。
    */
   read(from: number, final: boolean): WindowRead {
-    const wanted = Number.isFinite(from) ? Math.min(Math.max(0, Math.floor(from)), this.end) : 0;
+    const wanted = Number.isFinite(from) ? Math.min(Math.max(0, Math.floor(from)), final ? this.end : this.readableEnd) : 0;
     const at = Math.max(wanted, this.start);
-    let bytes = Buffer.concat(this.chunks, this.size).subarray(at - this.start);
+    if (at === this.end) return { text: "", next: at, skipped: at - wanted };
+    const window = this.chunks.length === 1 ? this.chunks[0]! : Buffer.concat(this.chunks, this.size);
+    const offset = at - this.start;
+    let bytes = window.subarray(offset);
     /*
      * 窗口滑过请求的位置时，起点可能切在一个字符中间：那半个字符（至多 3 个续字节）算丢掉的。
      * 没滑过时开头的续字节是子进程自己写出的坏字节，照常按替换符交出，不算丢。
      */
     let lead = 0;
-    if (at > wanted) {
+    if (at > wanted || completeEnd(window.subarray(0, offset)) < offset) {
       while (lead < Math.min(3, bytes.length) && ((bytes[lead] as number) & 0xc0) === 0x80) lead += 1;
     }
     bytes = bytes.subarray(lead);

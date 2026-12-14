@@ -183,6 +183,7 @@ function waitTerminal(run: Run, seen: ModelEvent[]): Promise<ModelEvent> {
 }
 
 async function boot(input: {
+  readonly maxContinuations?: number;
   readonly probe: MemoryHostPrepareProbe;
   readonly turns: readonly { frames: readonly string[] }[];
   readonly files?: Readonly<Record<string, string>>;
@@ -251,6 +252,7 @@ async function boot(input: {
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
+    ...(input.maxContinuations !== undefined && { config: { agent: { reply: { maxContinuations: input.maxContinuations } } } }),
     randomSeed: 5,
     defaults: { retry: { maxAttempts: 1, baseDelayMs: 1, maxDelayMs: 2 } },
   });
@@ -386,7 +388,7 @@ describe("同 Run 原生响应续接", () => {
     await started.runtime.shutdown();
   });
 
-  it("缺签名、坏 JSON、未知块都走便携正文/工具，不重放原生块", async () => {
+  it("缺签名、未知块走便携事实，坏工具 JSON 不执行，均不重放原生块", async () => {
     const cases = [
       {
         label: "no-signature",
@@ -424,6 +426,13 @@ describe("同 Run 原生响应续接", () => {
         probe,
         turns: [{ frames: one.frames }, { frames: doneFrames("done") }],
       });
+      if (one.label === "bad-json") {
+        expect(await started.wait()).toMatchObject({ type: "failed", error: { code: "MODEL_RESPONSE_INVALID" } });
+        expect(started.reads()).toBe(0);
+        expect(probe.bodies).toHaveLength(1);
+        await started.runtime.shutdown();
+        continue;
+      }
       expect((await started.wait()).type, one.label).toBe("completed");
       const blocks = assistantBlocks(probe.bodies?.[1]);
       expect(
@@ -673,6 +682,20 @@ describe("回答被输出上限截断时接着写", () => {
     expect(code(terminal)).toBe("MODEL_OUTPUT_TRUNCATED");
     expect(probe.bodies).toHaveLength(9);
     await started.runtime.shutdown();
+  });
+
+  it.each([0, 10, Infinity])("应用选择有效续写次数 %s，允许超过原来的八次", async maxContinuations => {
+    const probe: MemoryHostPrepareProbe = {};
+    const started = await boot({ maxContinuations, probe, turns: [
+      ...Array.from({ length: 10 }, (_, index) => ({ frames: cut(String(index)) })), { frames: end("done") },
+    ] });
+    try {
+      const terminal = await started.wait();
+      if (maxContinuations === 0) expect(code(terminal)).toBe("MODEL_OUTPUT_TRUNCATED");
+      else expect(terminal.type).toBe("completed");
+      expect(probe.bodies).toHaveLength(maxContinuations ? 11 : 1);
+      expect(written(started.seen)).toBe(maxContinuations ? "0123456789done" : "0");
+    } finally { await started.runtime.shutdown(); }
   });
 
   it("思考用完上限、还没写正文：让它少想一点再答；一直如此就失败，不交空回答", async () => {

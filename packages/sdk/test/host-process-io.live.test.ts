@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,13 +21,14 @@ let store: string;
 
 beforeEach(() => {
   project = mkdtempSync(join(tmpdir(), "pio-"));
+  copyFileSync(SERVER, join(project, "server.mjs"));
   store = mkdtempSync(join(tmpdir(), "pio-store-"));
 });
 afterEach(() => {
   for (const dir of [project, store]) rmSync(dir, { recursive: true, force: true });
 });
 
-async function ready(options: { readonly processOutputWindowBytes?: number } = {}) {
+async function ready(options: { readonly processOutputWindowBytes?: number; readonly finishedBackgroundBytes?: number; readonly finishedBackgroundCount?: number } = {}) {
   const host = createNodeHost({ storageRoot: store, ...options });
   const runtime: Runtime = await createRuntime({
     app: APP,
@@ -123,7 +124,7 @@ describe("输出窗口只留最新字节，从不反压子进程（HP-27）", ()
     const { host, runtime, rootRef } = await ready();
     const session = await openMcpStdio({
       port: host,
-      spec: { rootRef, executable: "node", argv: [SERVER], requestTimeoutMs: 15_000 },
+      spec: { rootRef, executable: "node", argv: ["server.mjs"], requestTimeoutMs: 15_000 },
       clientName: "prologue-test",
       now: async () => Date.now(),
     });
@@ -142,7 +143,7 @@ describe("输出窗口只留最新字节，从不反压子进程（HP-27）", ()
     const { host, runtime, rootRef } = await ready({ processOutputWindowBytes: 4096 });
     const session = await openMcpStdio({
       port: host,
-      spec: { rootRef, executable: "node", argv: [SERVER], requestTimeoutMs: 1_500 },
+      spec: { rootRef, executable: "node", argv: ["server.mjs"], requestTimeoutMs: 1_500 },
       clientName: "prologue-test",
       now: async () => Date.now(),
     });
@@ -372,4 +373,51 @@ describe("代理地址带凭据的不交给子进程（C-02）", () => {
       await runtime.shutdown();
     }
   }, 30_000);
+});
+
+it("resumes stdout and stderr by raw byte position through invalid bytes, clipping and EOF", async () => {
+  const { host, runtime, rootRef } = await ready({ processOutputWindowBytes: 65_536 });
+  try {
+    const { commandId } = await host.startBackgroundCommand({ ...base, rootRef, executable: "node",
+      argv: ["-e","process.stdout.write('ok');process.stderr.write(Buffer.concat([Buffer.alloc(65536,120),Buffer.from([255,228,184])]))"] });
+    await host.waitBackgroundCommand(commandId);
+    const full = await host.readBackgroundOutput({ commandId });
+    expect(full).toMatchObject({ cursor: 2, stderrCursor: 65_539, stderrDroppedBytes: 3, done: true });
+    const end = await host.readBackgroundOutput({ commandId, cursor: full.cursor, stderrCursor: 65_536 });
+    expect(end).toMatchObject({ stdout: "", stderr: "��", stderrCursor: 65_539, truncated: false });
+    expect(await host.readBackgroundOutput({ commandId, stderrCursor: end.stderrCursor }))
+      .toMatchObject({ stdout: "ok", stderr: "", done: true });
+    expect((await host.readBackgroundOutput({ commandId, cursor: 2, stderrCursor: 65_536 })).stderr).toBe("��");
+  } finally { await runtime.shutdown(); }
+});
+
+it("keeps waiting through partial stderr and releases only acknowledged interactive bytes", async () => {
+  const { host, runtime, rootRef } = await ready();
+  try {
+    const { sessionId } = await host.openInteractive({ ...base, rootRef, executable: "node", argv: ["-e",
+      "process.stderr.write(Buffer.from([240,159]));setTimeout(()=>process.stderr.write(Buffer.from([152,138])),150);process.stdin.resume()"] });
+    try {
+      const first = await host.readInteractive({ sessionId, cursor: 0, stderrCursor: 0, waitMs: 5000 });
+      expect(first).toMatchObject({ stdout: "", stderr: "😊", cursor: 0, stderrCursor: 4, done: false });
+      expect((await host.readInteractive({ sessionId, stderrCursor: 0 })).stderr).toBe("😊");
+      expect(await host.readInteractive({ sessionId, stderrCursor: 1 })).toMatchObject({ stderr: "", stderrCursor: 4, stderrDroppedBytes: 3 });
+      expect((await host.readInteractive({ sessionId, stderrCursor: 4 })).stderr).toBe("");
+    } finally { await host.closeInteractive(sessionId); }
+  } finally { await runtime.shutdown(); }
+});
+
+it("Host 可以指定小窗口和已结束命令的清理量", async () => {
+  const {host, runtime, rootRef} = await ready({processOutputWindowBytes: 5, finishedBackgroundCount: 1});
+  try {
+    const launch = async () => {
+      const {commandId} = await host.startBackgroundCommand({...base, rootRef, executable:"node", argv:["-e","process.stdout.write('original-tail')"]});
+      await host.waitBackgroundCommand(commandId);
+      return commandId;
+    };
+    const first = await launch();
+    expect(await host.readBackgroundOutput({commandId:first})).toMatchObject({cursor:13,stdout:"-tail",droppedBytes:8});
+    const last = await launch();
+    await expect(host.readBackgroundOutput({commandId:first})).rejects.toMatchObject({code:"COMMAND_FAILED"});
+    expect((await host.readBackgroundOutput({commandId:last})).stdout).toBe("-tail");
+  } finally { await runtime.shutdown(); }
 });

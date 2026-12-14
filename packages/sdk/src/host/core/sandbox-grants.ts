@@ -6,7 +6,7 @@ import { createPrologueError } from "../../kernel/core/index.js";
  * **不是摘沙箱**——那是 `escalate`，两件事：一个是「多给我这几样」，
  * 一个是「别管我了」。人批的就是这句点名；批准之后命令仍在沙箱里跑，
  * 有 OS 隔离的 Host 只按声明放开点名的那几处。报 `sandbox: absent` 的
- * Host 本来就没在挡：它照跑，声明只是这一笔被批准的范围，**不代表已隔离**。
+ * Host 另需知情同意。声明只是这一笔被批准的范围，不能证明系统已隔离。
  */
 export interface SandboxGrants {
   /** 额外可碰的路径。**绝对路径**；`write` 含读。 */

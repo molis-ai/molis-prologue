@@ -1,9 +1,10 @@
+import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
-import { createRuntime, elicitReplyFrom, elicitResponse, elicitToPending, isElicitRequest, readElicitRequest, type ElicitRequest, type PrologueError, type Runtime } from "../src/index.js";
+import { elicitReplyFrom, elicitResponse, elicitToPending, isElicitRequest, readElicitRequest, type ElicitRequest, type PrologueError, type Runtime } from "../src/index.js";
 import { assertMayElicit } from "../src/experimental.js";
 import { mintRef } from "../src/kernel/core/index.js";
 
@@ -45,7 +46,7 @@ const fail = (go: () => unknown): PrologueError => {
 };
 
 const ready = (): Promise<Runtime> =>
-  createRuntime({
+  openForInspection({
     app: APP,
     host: createNodeHost({ storageRoot: store }),
     preset: "local-agent",
@@ -60,7 +61,7 @@ describe("复用同一个等人账本", () => {
     const runtime = await ready();
     try {
       const request = readElicitRequest(ASKS);
-      const pending = await runtime.effects.pendings.open(
+      const pending = await effectOwner(runtime).pendings.open(
         elicitToPending(request, 60_000),
         await runtime.readClock(),
       );
@@ -82,15 +83,11 @@ describe("复用同一个等人账本", () => {
     const runtime = await ready();
     try {
       const request = readElicitRequest(ASKS);
-      const pending = await runtime.effects.pendings.open(
+      const pending = await effectOwner(runtime).pendings.open(
         elicitToPending(request, 60_000),
         await runtime.readClock(),
       );
-      const outcome = await runtime.effects.pendings.answer(
-        pending.ref,
-        { kind: "questionnaire", answers: [{ question: 0, indexes: [1] }] },
-        await runtime.readClock(),
-      );
+      const outcome = await runtime.effects.answer(pending.ref, { kind: "questionnaire", answers: [{ question: 0, indexes: [1] }] });
       expect(outcome.pending.state).toBe("settled");
       const reply = elicitReplyFrom(request, outcome.picked ?? []);
       expect(reply).toEqual({ action: "accept", content: { environment: "production" } });
@@ -130,13 +127,13 @@ describe("复用同一个等人账本", () => {
 describe("重启之后", () => {
   it("**打开的征求还在**", async () => {
     const first = await ready();
-    const pending = await first.effects.pendings.open(
+    const pending = await effectOwner(first).pendings.open(
       elicitToPending(readElicitRequest(ASKS), 600_000),
       await first.readClock(),
     );
     await first.shutdown();
 
-    const second = await createRuntime({
+    const second = await openForInspection({
       app: APP,
       host: createNodeHost({ storageRoot: store }),
       preset: "local-agent",
@@ -157,18 +154,14 @@ describe("重启之后", () => {
 
   it("**已结束的答不了**", async () => {
     const first = await ready();
-    const pending = await first.effects.pendings.open(
+    const pending = await effectOwner(first).pendings.open(
       elicitToPending(readElicitRequest(ASKS), 600_000),
       await first.readClock(),
     );
-    await first.effects.pendings.answer(
-      pending.ref,
-      { kind: "questionnaire", answers: [{ question: 0, indexes: [0] }] },
-      await first.readClock(),
-    );
+    await first.effects.answer(pending.ref, { kind: "questionnaire", answers: [{ question: 0, indexes: [0] }] });
     await first.shutdown();
 
-    const second = await createRuntime({
+    const second = await openForInspection({
       app: APP,
       host: createNodeHost({ storageRoot: store }),
       preset: "local-agent",
@@ -248,13 +241,11 @@ describe("读不成就整份拒绝,读得成的不设人工上限", () => {
           required: ["note", "count", "ok"],
         },
       });
-      const pending = await runtime.effects.pendings.open(
+      const pending = await effectOwner(runtime).pendings.open(
         elicitToPending(request, 60_000),
         await runtime.readClock(),
       );
-      const outcome = await runtime.effects.pendings.answer(
-        pending.ref,
-        {
+      const outcome = await runtime.effects.answer(pending.ref, {
           kind: "questionnaire",
           answers: [
             { question: 0, value: "ship it" },
@@ -263,9 +254,7 @@ describe("读不成就整份拒绝,读得成的不设人工上限", () => {
             // 选填那一题留空：回给对方时就没有这个键。
             { question: 3, indexes: [] },
           ],
-        },
-        await runtime.readClock(),
-      );
+        });
       expect(elicitReplyFrom(request, outcome.picked ?? [])).toEqual({
         action: "accept",
         content: { note: "ship it", count: 3, ok: false },
@@ -285,24 +274,19 @@ describe("读不成就整份拒绝,读得成的不设人工上限", () => {
           required: ["ok", "env"],
         },
       });
-      const pending = await runtime.effects.pendings.open(elicitToPending(request, 60_000), await runtime.readClock());
+      const pending = await effectOwner(runtime).pendings.open(elicitToPending(request, 60_000), await runtime.readClock());
       expect(pending.questions.map((one) => one.allowOther)).toEqual([false, false, undefined]);
       for (const answers of [
         [{ question: 0, indexes: [], other: "maybe" }, { question: 1, indexes: [0] }],
         [{ question: 0, indexes: [0] }, { question: 1, indexes: [], other: "qa" }],
       ]) {
-        const refused = await runtime.effects.pendings
-          .answer(pending.ref, { kind: "questionnaire", answers }, await runtime.readClock())
+        const refused = await runtime.effects.answer(pending.ref, { kind: "questionnaire", answers })
           .then(() => undefined, (error: unknown) => error as PrologueError);
         expect(refused?.code).toBe("PENDING_KIND_MISMATCH");
         expect(refused?.message).toContain('does not accept an "other"');
         expect(runtime.effects.pendings.get(pending.ref)?.state).toBe("open");
       }
-      const outcome = await runtime.effects.pendings.answer(
-        pending.ref,
-        { kind: "questionnaire", answers: [{ question: 0, indexes: [0] }, { question: 1, indexes: [1] }] },
-        await runtime.readClock(),
-      );
+      const outcome = await runtime.effects.answer(pending.ref, { kind: "questionnaire", answers: [{ question: 0, indexes: [0] }, { question: 1, indexes: [1] }] });
       expect(elicitReplyFrom(request, outcome.picked ?? [])).toEqual({ action: "accept", content: { ok: true, env: "production" } });
     } finally {
       await runtime.shutdown();
@@ -383,13 +367,13 @@ describe("只有人能答", () => {
   it("**一份征求的答案不能由另一个 Runtime 面替出来**", async () => {
     // 等人账本按握手主人隔离：别人的那一笔看起来像不存在。
     const mine = await ready();
-    const pending = await mine.effects.pendings.open(
+    const pending = await effectOwner(mine).pendings.open(
       elicitToPending(readElicitRequest(ASKS), 600_000),
       await mine.readClock(),
     );
     await mine.shutdown();
 
-    const theirs = await createRuntime({
+    const theirs = await openForInspection({
       app: { appId: "prologue.other", appVersion: "0.1.0" },
       host: createNodeHost({ storageRoot: store }),
       preset: "local-agent",

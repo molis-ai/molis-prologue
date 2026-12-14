@@ -1,8 +1,10 @@
+import { effectOwner, openForInspection, waitOwner } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
-import { createRuntime, type ModelEvent, type Runtime } from "../src/index.js";
+import { type AgentLoop, type ModelEvent, type Runtime, type WaitLimits } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
-import { approvalWaitState } from "../src/composition/core/assemble-orchestration.js";
+import { armBackgroundWake, DEFAULT_WAIT_LIMITS } from "../src/orchestration/core/index.js";
+import { approvalWaitState } from "../src/orchestration/core/wait-sources.js";
 import { boardOf } from "./support/boards.js";
 import { runBoardOf } from "../src/composition/core/runtime-handle.js";
 
@@ -25,9 +27,9 @@ const say = (text: string): Frames => ({
   frames: [`data: {"type":"content_block_delta","delta":{"type":"text_delta","text":${JSON.stringify(text)}}}\n`, 'data: {"type":"message_stop"}\n'],
 });
 
-async function open(host: ReturnType<typeof createMemoryHost>) {
-  return createRuntime({
-    app: APP, host, network: { model: true }, preset: "local-agent", posture: { sandbox: "workspace-write" },
+async function open(host: ReturnType<typeof createMemoryHost>, waits: Partial<WaitLimits> = {}) {
+  return openForInspection({
+    app: APP, host, config: { waits }, network: { model: true }, preset: "local-agent", posture: { sandbox: "workspace-write" },
     rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
   });
 }
@@ -60,6 +62,182 @@ async function until(what: () => boolean, label: string): Promise<void> {
 }
 
 describe("board-wait：绑定在步骤上的跑登记等待并让出，等待落定后接续由它推出", () => {
+  it("未设置条件额度时，第九个仍在跑的孩子先完成也能唤醒父步骤", async () => {
+    const runtime = await open(createMemoryHost({}));
+    try {
+      const boards = runBoardOf(runtime);
+      const parentSession = (await runtime.sessions.create()).ref;
+      const parentRun = mintRef("run", "parent-run");
+      const children = Array.from({ length: 9 }, (_, index) => ({
+        ref: mintRef("subagent", "sub-" + index), run: mintRef("run", "child-run-" + index),
+        session: mintRef("session", "child-" + index), key: "key-" + index,
+        parent: "parent", parentRun, parentSession, state: "running" as const, startedAtMs: 1,
+      }));
+      const { ref } = await boardOf(runtime.boards, { keepFinished: 5, nodes: [
+        { id: "root", title: "root", ...NODE, assignee: parentSession },
+        ...children.map(({ key, session }) => ({ id: key, title: key, ...NODE, parent: "root", assignee: session })),
+      ] });
+      for (const { key, session, run } of [{ key: "root", session: parentSession, run: parentRun }, ...children]) {
+        await boards.beginAttempt({ ref, nodeId: key, attempt: { session, run, requestKey: key }, atMs: 1 });
+        await boards.transition({ ref, nodeId: key, to: "running" });
+      }
+      const owner = waitOwner(runtime);
+      await armBackgroundWake({
+        boards, waits: owner, subagents: { list: () => children }, session: parentSession, run: parentRun,
+        binding: { board: ref.id, node: "root", generation: 1 }, nowMs: 10, reminded: new Set(), limits: DEFAULT_WAIT_LIMITS,
+      });
+      const [wait] = runtime.waits.list({ board: ref.id });
+      expect(wait?.on).toHaveLength(9);
+      await boards.transition({ ref, nodeId: "key-8", to: "succeeded" });
+      await owner.check(12);
+      expect(runtime.waits.get(wait!.ref.id)?.state).toBe("satisfied");
+      expect(runtime.boards.get(ref).nodes.find(one => one.id === "root")?.continuation?.state).toBe("eligible");
+    } finally { await runtime.shutdown(); }
+  });
+
+  it.each(["default", "pack", "app"] as const)("board-wait 仅使用明确给出的期限与条件额度，按本次配置冻结 %s", async policy => {
+    const turns: Frames[] = [];
+    const host = createMemoryHost({ network: { model: true }, script: { turns }, files: { "src/a.ts": "a\n" } });
+    const app = policy === "app" ? { maxDeadlineMs: 90_000, maxConditions: 15, maxReasonChars: 8000 } : {};
+    const runtime = await open(host, app);
+    try {
+      const reason = "  " + "真实理由".repeat(850) + "\n";
+      const session = await runtime.sessions.create(policy === "default" ? {} : {
+        pack: { id: "acme.wait", config: { waits: { maxDeadlineMs: 60_000, maxConditions: policy === "app" ? 1 : 12 } } },
+      });
+      const ids = Array.from({ length: 10 }, (_, i) => "side" + i);
+      const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [
+        { id: "root", title: "root", ...NODE, assignee: session.ref },
+        ...ids.map(id => ({ id, title: id, ...NODE, parent: "root", assignee: mintRef("session", "other") })),
+      ] });
+      const on = ids.map(node => ({ kind: "node", board: board.ref.id, node }));
+      const deadlineMinutes = 60 * 24 * 35;
+      turns.push(call("t1", "board-wait", { on, reason, deadlineMinutes }), say("Waiting"));
+      const { results } = await runBound(runtime, session, board.ref.id, "root");
+      const [wait] = runtime.waits.list({ board: board.ref.id, node: "root" });
+      expect(wait, results.join("\n")).toBeDefined();
+      expect(wait?.reason === reason).toBe(true);
+      expect(wait).toMatchObject({ state: "waiting", on });
+      expect(wait!.deadlineMs! - wait!.createdAtMs).toBe(policy === "app" ? 90_000 : policy === "pack" ? 60_000 : deadlineMinutes * 60_000);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it.each([{ maxConditions: 1 }, { maxReasonChars: 3 }])("场景包主动限制登记时，拒绝超额且不留下半个等待 %j", async waits => {
+    const turns: Frames[] = [];
+    const host = createMemoryHost({ network: { model: true }, script: { turns }, files: { "src/a.ts": "a\n" } });
+    const runtime = await open(host);
+    try {
+      const session = await runtime.sessions.create({ pack: { id: "acme.wait", config: { waits } } });
+      const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [
+        { id: "root", title: "root", ...NODE, assignee: session.ref },
+        ...["first", "second"].map(id => ({ id, title: id, ...NODE, parent: "root", assignee: mintRef("session", "other") })),
+      ] });
+      const on = ["first", "second"].map(node => ({ kind: "node", board: board.ref.id, node }));
+      turns.push(call("t1", "board-wait", { on, reason: "long reason" }), say("No wait"));
+      const { results } = await runBound(runtime, session, board.ref.id, "root");
+      expect(results[0]).toContain("WAIT_CONDITION_INVALID");
+      expect(runtime.waits.list({ board: board.ref.id })).toEqual([]);
+      expect(runtime.boards.get(board.ref).nodes.find(one => one.id === "root")?.wait).toBeUndefined();
+    } finally { await runtime.shutdown(); }
+  });
+
+  it.each(["normal", "busy", "answered"])("发信成功后，自动理由适配应用给的空间，按等待实际结果交回回执 %s", async stage => {
+    const turns: Frames[] = [];
+    const host = createMemoryHost({ network: { model: true }, script: { turns }, files: { "src/a.ts": "a\n" } });
+    const commit = host.storage.commit.bind(host.storage);
+    let refused = 0;
+    host.storage.commit = async row => {
+      if (stage === "busy" && row.kind.endsWith("~waits")) { refused++; throw new Error("disk busy"); }
+      return commit(row);
+    };
+    const runtime = await open(host, { maxReasonChars: 3 });
+    try {
+      const session = await runtime.sessions.create(), peer = await runtime.sessions.create();
+      const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [
+        { id: "root", title: "root", ...NODE, assignee: session.ref },
+        { id: "peer", title: "peer", ...NODE, assignee: peer.ref },
+      ] });
+      if (stage === "answered") {
+        const owner = waitOwner(runtime);
+        const arm = owner.arm.bind(owner);
+        owner.arm = async (...input) => {
+          const [message] = runtime.delivery.list({ to: peer.ref });
+          await runtime.delivery.post({ from: peer.ref, to: session.ref, kind: "reply", inReplyTo: message!.ref, body: "answer", idempotencyKey: "answer" });
+          return arm(...input);
+        };
+      }
+      turns.push(call("t1", "session-send", { to: peer.ref.id, kind: "request", body: "please reply", idempotencyKey: "send", wait: true }),
+        say("Waiting"));
+      const { results } = await runBound(runtime, session, board.ref.id, "root");
+      const [wait] = runtime.waits.list({ board: board.ref.id, node: "root" });
+      const sent = runtime.delivery.list({ to: peer.ref });
+      expect(sent).toHaveLength(1);
+      expect(results[0]).toContain(sent[0]!.ref.id);
+      if (stage === "answered") {
+        expect(wait?.state).toBe("satisfied");
+        expect(results[0]).toContain("already");
+        expect(results[0]).toContain("satisfied");
+        expect(results[0]).not.toContain("end this turn");
+        return;
+      }
+      if (stage === "busy") {
+        expect(refused).toBe(1);
+        expect(wait).toBeUndefined();
+        expect(results[0]).toContain("wait could not be confirmed");
+        expect(results[0]).not.toContain("disk busy");
+        return;
+      }
+      expect(wait, results.join("\n")).toMatchObject({ state: "waiting", on: [{ kind: "envelope" }] });
+      expect(wait?.reason.length).toBe(3);
+      const target = wait!.on[0]!;
+      if (target.kind === "envelope") expect(results[0]).toContain(target.envelope.id);
+      expect(results[0]).toContain("wait for the answer");
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("发信后取消与等待登记失败交错，保留已送达编号，不继续转交", async () => {
+    const host = createMemoryHost({ network: { model: true }, files: { "src/a.ts": "a\n" } });
+    const stop = new AbortController();
+    const commit = host.storage.commit.bind(host.storage);
+    host.storage.commit = async row => {
+      if (row.kind.endsWith("~waits")) { stop.abort(); throw new Error("disk busy"); }
+      return commit(row);
+    };
+    let recipient = "", result = "";
+    const loop: AgentLoop = async ctx => {
+      const observation = await ctx.work.invoker.invoke({
+        request: { name: "session-send", args: { to: recipient, kind: "handoff", steps: ["next"], body: "handoff", idempotencyKey: "h", wait: true } },
+        now: await ctx.run.now(), recheck: () => true, run: ctx.work.runTool, signal: stop.signal,
+      });
+      result = observation.text;
+      ctx.run.emit({ type: "completed" });
+    };
+    const runtime = await openForInspection({
+      app: APP, host, network: { model: true }, preset: "local-agent", posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+      slots: { "agent-loop": { version: "1", impl: loop } },
+    });
+    try {
+      const session = await runtime.sessions.create(), peer = await runtime.sessions.create();
+      recipient = peer.ref.id;
+      const board = await boardOf(runtime.boards, { nodes: [
+        { id: "root", title: "root", ...NODE, assignee: session.ref },
+        { id: "next", title: "next", ...NODE, assignee: session.ref },
+        { id: "peer", title: "peer", ...NODE, assignee: peer.ref },
+      ] });
+      const { events } = await runBound(runtime, session, board.ref.id, "root");
+      expect(stop.signal.aborted, JSON.stringify(events.at(-1))).toBe(true);
+      const sent = runtime.delivery.list({ to: peer.ref });
+      expect(sent).toHaveLength(1);
+      expect(result).toContain(sent[0]!.ref.id);
+      expect(sent[0]!.body).toContain("Confirm ownership");
+      expect(sent[0]!.body).not.toContain("They are yours now");
+      expect(result).toContain("wait could not be confirmed");
+      expect(result).not.toContain("end this turn");
+      expect(runtime.boards.get(board.ref).nodes.find(one => one.id === "next")?.assignee).toEqual(session.ref);
+    } finally { await runtime.shutdown(); }
+  });
+
   it("让出：步骤 waiting、接续 armed；等的那一步做完，等待 satisfied、接续 eligible", async () => {
     const turns: Frames[] = [];
     const host = createMemoryHost({ network: { model: true }, script: { turns }, files: { "src/a.ts": "a\n" } });
@@ -136,7 +314,7 @@ describe("重开对账：板上的接续与盘上的等待对不上时，按等�
       runtime.boards.transition({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId, to });
     const scope = (node: string) => ({ node, generation: 1 });
     const arrangement = (node: string, on: string) => ({
-      scope: { board: ref.id, ...scope(node) }, on: [{ kind: "node" as const, board: ref.id, node: on }], mode: "all" as const, until: "success" as const,
+      scope: { kind: "board-step" as const, board: ref.id, ...scope(node) }, on: [{ kind: "node" as const, board: ref.id, node: on }], mode: "all" as const, until: "success" as const,
       onFailure: "block" as const, onEarlyContinue: "keep" as const, autoContinue: true,
     });
     try {
@@ -144,12 +322,12 @@ describe("重开对账：板上的接续与盘上的等待对不上时，按等�
       // A crash between the board's write and the wait's: the step holds an armed continuation on a wait that is nowhere.
       await runBoardOf(first).armWait({ ref, scope: scope("ghost"), wait: mintRef("wait", "ghost-wait"), target: me, auto: true });
       // A crash between the wait's end and the board's: the wait is satisfied, the step's continuation still armed on it.
-      const done = await first.waits.arm({ session: me, arrangement: { ...arrangement("late", "x"), deadlineMs: Date.now() + 60_000 }, reason: "x 做完", by: "app" }, Date.now());
+      const done = await first.waits.arm({ session: me, arrangement: { ...arrangement("late", "x"), deadlineMs: (await first.readClock()).wallTimeMs + 60_000 }, reason: "x 做完", by: "app" });
       await move(first, "x", "succeeded");
       await until(() => first.waits.get(done.wait.ref.id)?.state === "satisfied", "the late wait being satisfied");
       await runBoardOf(first).armWait({ ref, scope: scope("late"), wait: done.wait.ref, target: me, auto: true });
       // And one still waiting, on a step that has not ended.
-      const waiting = await first.waits.arm({ session: me, arrangement: arrangement("keep", "y"), reason: "y 做完", by: "app" }, Date.now());
+      const waiting = await first.waits.arm({ session: me, arrangement: arrangement("keep", "y"), reason: "y 做完", by: "app" });
       for (const id of ["ghost", "late", "keep"]) await move(first, id, "waiting");
       await first.shutdown();
 
@@ -160,7 +338,7 @@ describe("重开对账：板上的接续与盘上的等待对不上时，按等�
       expect([by.get("late")?.state, by.get("late")?.continuation?.state, by.get("late")?.wait]).toEqual(["waiting", "eligible", undefined]);
       expect([by.get("keep")?.state, by.get("keep")?.continuation?.state, first.waits.get(waiting.wait.ref.id)?.state]).toEqual(["waiting", "armed", "waiting"]);
       await move(first, "y", "succeeded");
-      await first.waits.check(Date.now());
+      await waitOwner(first).check((await first.readClock()).wallTimeMs);
       expect(first.waits.get(waiting.wait.ref.id)?.state).toBe("satisfied");
       expect(first.boards.get(ref).nodes.find(node => node.id === "keep")?.continuation?.state).toBe("eligible");
     } finally {
@@ -172,27 +350,27 @@ describe("重开对账：板上的接续与盘上的等待对不上时，按等�
 describe("等副作用审批（113-7 OM-O09）：批准满足、拒绝按 onFailure、「稍后」仍在等、取消算失败", () => {
   const SUBJECT = { what: "path" as const, segments: ["src", "a.ts"] };
   async function approvalWait(onFailure: "block" | "continue" = "block") {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP, host: createMemoryHost(), posture: { sandbox: "workspace-write" },
       rules: [{ source: "user", effect: "ask", match: { what: "path", under: ["src"] } }],
     });
     const owner = await runtime.sessions.create();
-    const effect = await runtime.effects.prepare({ kind: "local_write", subject: SUBJECT, summary: "write a.ts", inputFingerprint: `fp-${onFailure}` }, await runtime.readClock());
+    const effect = await effectOwner(runtime).prepare({ kind: "local_write", subject: SUBJECT, summary: "write a.ts", inputFingerprint: `fp-${onFailure}` }, await runtime.readClock());
     const approval = effect.pending!;
     const board = await boardOf(runtime.boards, { nodes: [{ id: "waiter", title: "waiter", ...NODE, assignee: owner.ref }] });
     await runtime.boards.transition({ ref: board.ref, nodeId: "waiter", to: "running" });
     const armed = await runtime.waits.arm({ session: owner.ref, by: "app", reason: "等人批准写 a.ts", arrangement: {
-      scope: { board: board.ref.id, node: "waiter", generation: 1 }, on: [{ kind: "pending", pending: { id: approval.ref.id, revision: 1 } }],
-      mode: "all", until: "success", onFailure, onEarlyContinue: "keep", deadlineMs: Date.now() + 600_000, autoContinue: false,
-    } }, Date.now());
+      scope: { kind: "board-step" as const, board: board.ref.id, node: "waiter", generation: 1 }, on: [{ kind: "pending", pending: { id: approval.ref.id, revision: 1 } }],
+      mode: "all", until: "success", onFailure, onEarlyContinue: "keep", deadlineMs: (await runtime.readClock()).wallTimeMs + 600_000, autoContinue: false,
+    } });
     expect(armed.wait.state).toBe("waiting");
-    const settle = async () => { await runtime.waits.check(Date.now()); return runtime.waits.get(armed.wait.ref.id)!; };
+    const settle = async () => { await waitOwner(runtime).check((await runtime.readClock()).wallTimeMs); return runtime.waits.get(armed.wait.ref.id)!; };
     return { runtime, effect, approval, armed, settle, board };
   }
 
   it("批准：等待满足", async () => {
     const { runtime, approval, settle } = await approvalWait();
-    await runtime.effects.pendings.answer(approval.ref, { kind: "effect-approval", answer: "allow" }, await runtime.readClock());
+    await runtime.effects.answer(approval.ref, { kind: "effect-approval", answer: "allow" });
     expect((await settle()).state).toBe("satisfied");
     await runtime.shutdown();
   });
@@ -200,7 +378,7 @@ describe("等副作用审批（113-7 OM-O09）：批准满足、拒绝按 onFail
   it("拒绝：这一项失败，按 onFailure 走", async () => {
     for (const onFailure of ["block", "continue"] as const) {
       const { runtime, approval, settle, board } = await approvalWait(onFailure);
-      await runtime.effects.pendings.answer(approval.ref, { kind: "effect-approval", answer: "deny" }, await runtime.readClock());
+      await runtime.effects.answer(approval.ref, { kind: "effect-approval", answer: "deny" });
       expect(await settle()).toMatchObject({ state: "failed", observations: [{ status: "failed", note: "denied" }] });
       expect(runtime.boards.get(board.ref).nodes[0]?.continuation?.state).toBe(onFailure === "block" ? "blocked" : "eligible");
       await runtime.shutdown();
@@ -209,22 +387,22 @@ describe("等副作用审批（113-7 OM-O09）：批准满足、拒绝按 onFail
 
   it("「稍后」不是已答：仍在等，跟着新开的那一笔走，那一笔批了才满足", async () => {
     const { runtime, effect, approval, settle } = await approvalWait();
-    const later = await runtime.effects.pendings.answer(approval.ref, { kind: "effect-approval", answer: "later" }, await runtime.readClock());
+    const later = await runtime.effects.answer(approval.ref, { kind: "effect-approval", answer: "later" });
     expect(later.reopened).toBeDefined();
     expect(await settle()).toMatchObject({ state: "waiting", observations: [{ status: "pending" }] });
     expect(runtime.effects.get(effect.ref)?.pending?.ref.id).toBe(later.reopened!.ref.id);
-    await runtime.effects.pendings.answer(later.reopened!.ref, { kind: "effect-approval", answer: "allow" }, await runtime.readClock());
+    await runtime.effects.answer(later.reopened!.ref, { kind: "effect-approval", answer: "allow" });
     expect((await settle()).state).toBe("satisfied");
     await runtime.shutdown();
   });
 
   it("审批被取消：这一项失败；等待自己被取消也照常收场", async () => {
     const one = await approvalWait();
-    await one.runtime.effects.pendings.cancel(one.approval.ref);
+    await effectOwner(one.runtime).pendings.cancel(one.approval.ref);
     expect(await one.settle()).toMatchObject({ state: "failed", observations: [{ status: "failed", note: "cancelled" }] });
     await one.runtime.shutdown();
     const two = await approvalWait();
-    expect((await two.runtime.waits.cancel(two.armed.wait.ref.id, Date.now(), "enough")).state).toBe("cancelled");
+    expect((await two.runtime.waits.cancel(two.armed.wait.ref.id, "enough")).state).toBe("cancelled");
     expect(two.runtime.effects.get(two.effect.ref)?.state).toBe("awaiting-approval");
     await two.runtime.shutdown();
   });

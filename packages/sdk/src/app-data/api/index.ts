@@ -1,5 +1,4 @@
 export {
-  createCollectionRegistry,
   type AppDataCollection,
   type Collection,
   type CollectionInput,
@@ -11,7 +10,7 @@ export {
   type RecordHeader,
   type WriteInput,
 } from "../core/index.js";
-export { migrateCollection, type MigrateReceipt } from "../core/index.js";
+export { type MigrateReceipt } from "../core/index.js";
 export {
   exportCollection,
   importCollection,

@@ -232,6 +232,35 @@ describe("补丁那一侧：等到即写，对方真改过不覆盖", () => {
     expect(readFileSync(join(project, "a.ts"), "utf8")).toBe("theirs\n");
   });
 
+  it("单次批准后在真实租约队列取消，重提不能消费已撤销的批准", async () => {
+    const { runtime, mutator, resource } = await window(5_000);
+    const other = host();
+    const held = await other.acquireLease({ resource, ttlMs: 60_000 });
+    const abort = new AbortController();
+    try {
+      const plan = await mutator.preparePatch({ path: "a.ts", nextText: "two\n" });
+      const now = await runtime.readClock();
+      const writing = failure(() => mutator.applyPatch(plan, now, {
+        restrict: "ask", awaitApproval: async effect => {
+          await runtime.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: "allow" });
+          return runtime.effects.get(effect.ref)!;
+        },
+      }, abort.signal));
+      for (let i = 0; i < 200 && ticketsOf(resource).length === 0; i++) await sleep(10);
+      expect(ticketsOf(resource)).toHaveLength(1);
+      const approved = runtime.effects.find(plan.fingerprint)!;
+      expect(approved.state).toBe("authorized");
+      abort.abort();
+      expect((await writing).code).toBe("CANCELLED");
+      expect(ticketsOf(resource)).toHaveLength(0);
+      await other.releaseLease(held.id);
+      expect(runtime.effects.get(approved.ref)?.state).toBe("cancelled");
+      expect((await runtime.effects.inspectDispatch(approved.ref)).state).toBe("not-dispatched");
+      await expect(mutator.applyPatch(plan, now, { restrict: "ask" })).rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
+      expect(readFileSync(join(project, "a.ts"), "utf8")).toBe("one\n");
+    } finally { abort.abort(); await runtime.shutdown(); }
+  });
+
   it("等到头：LEASE_WAIT_TIMEOUT，文件没动", async () => {
     const { runtime, mutator, resource } = await window(150);
     const plan = await mutator.preparePatch({ path: "a.ts", nextText: "two\n" });

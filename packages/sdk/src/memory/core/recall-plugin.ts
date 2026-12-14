@@ -1,5 +1,5 @@
 import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
-import { snapshotMemoryContent, type MemoryContentLimits } from "./content.js";
+import { readMemoryInput, type MemoryContentLimits } from "./content.js";
 import { freezeMemoryValue, type MemoryRecord } from "./memory-record.js";
 import type { MemoryRecaller, MemoryRecallerResult, MemoryRecallerUsage } from "./recaller.js";
 import type { RecallHit, RecallQuery } from "./memory-recall.js";
@@ -71,7 +71,7 @@ export async function runMemoryRecaller(input: {
       });
     },
     read: (reference: Parameters<RecallReader["readReference"]>[0]) => {
-      const fixed = inputValue(() => snapshotMemoryContent(reference, input.contentLimits, { scanSecrets: false }));
+      const fixed = inputValue(() => readMemoryInput(reference, input.contentLimits, { scanSecrets: false }));
       return enqueue(async () => {
         const candidate = await reader.readReference(fixed);
         const selected = partition(candidate === undefined ? [] : [candidate]);
@@ -102,7 +102,7 @@ export async function runMemoryRecaller(input: {
       return { hits: [], native: [...native.values()], failure: { error: settled.error,
         outcome: isPrologueError(settled.error) ? "unavailable" : "failed" } };
     }
-    const result = snapshotMemoryContent(settled.value, input.contentLimits, { scanSecrets: false }) as MemoryRecallerResult;
+    const result = readMemoryInput(settled.value, input.contentLimits, { scanSecrets: false }) as MemoryRecallerResult;
     if (result === null || typeof result !== "object" || Array.isArray(result)
       || Object.keys(result).some(key => !["hits", "usage"].includes(key)) || !Array.isArray(result.hits)
       || result.hits.length > input.maxItems) invalid("The memory recaller returned an invalid or oversized result.");

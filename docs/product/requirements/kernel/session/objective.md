@@ -18,7 +18,7 @@
 
 ## 状态与转换
 
-1. **登记。** 一条有界描述（超长截断）加一组可判断的关闭条件。两个上限是 `config.session.maxObjectiveChars` / `maxObjectiveConditions`（默认 500 / 8）；条件超数拒绝——丢掉一条条件等于让目标更容易「做完」。
+1. **登记。** Session 在调用时固定原文和各条关闭条件，保留首尾空白。仅空白、无效条件或超出 App 显式设定的 `config.session.maxObjectiveConditions`拒绝。原文完整交给本会话的存储，不能成功保存时必须明确失败。返回和重启回读均以 `description` 给出原文，不允许改写嵌套条件。仅当超过 `config.session.maxObjectiveChars`（默认 500 个码点）时附带 `descriptionPreview: { text, truncated: true }`。只想显示有限长度的消费方用 `objective.descriptionPreview?.text ?? objective.description`，不以预览决定目标。
 2. **活着。** 每一轮结束时检查：条件成立就关，不成立就继续。
 3. **按证据关。** 关闭条件只能引用真实回执（见 `observability/evidence`），不能引用模型的自述。
 4. **反复卡死要放行。** 连续若干轮没有任何进展就停下来交给人，**不能无限烧预算**。
@@ -29,7 +29,7 @@
 - 正常：条件成立，循环收工。
 - 失败：卡死上限到了，停下来说明卡在哪，不假装完成。
 - 取消：人取消会话就一起结束。
-- 恢复：目标跟着会话落盘；重启后接着算，不重新开始计卡死次数。
+- 恢复：目标跟着会话落盘；重启后接着算，不重新开始计卡死次数。能解码但语义无效的旧条件（如要求改零个文件）保留原值，不阻止打开、关闭或替换。登记或评判这种开放目标报 SESSION_OBJECTIVE_INVALID，不能据此通过。
 
 ## 对照旧版与参考
 
@@ -50,3 +50,9 @@
 **顺带修掉的：Session 落盘只写点名的字段。** 上一册刚把三个写入口合并成一个，但那个写入口仍然逐个列字段——于是新加的 `objective` 没进列表，一次 Run 走到终态写一下状态就把目标抹了。改成整份原样带走再盖上要改的那几个：字段还会再加，而「每加一个都记得回来补一行」是靠不住的。
 
 登记目标后模型自述完成但缺回执时循环不收工；卡死到上限时停下来交给人；重启后目标还在且卡死计数不清零。
+
+## 应用校验器与写入归属
+
+JSON 条件 { kind: "verifier", verifierId, params?, label? } 只存声明，createRuntime 的 objectiveVerifiers 按 id 装配。输入是当前 session 和 run 引用、去除命令输出的真实 evidence、可读时的 board 和 boundNode、params、signal。应用自行约束板内范围。返回 { status: "met" | "continue" | "park" | "stalled", progressDigest? }。摘要为进度标识，不作权限或达成凭证。应用函数须只读。校验器缺失、非法返回或抛错都不能报达成。
+
+有明确等待、审批、待答、未决写或运行中的子任务时先让出，目标保持 open，不调用校验器，不累计停滞。裁决优先级 park > stalled > continue > met。停滞主动交回时仍报 SESSION_OBJECTIVE_STALLED。新插话、实际文件与命令回执、成功的写工具回执、关联任务格改变和有变化的 progressDigest 属于进展。无关板变化不能续命。人停止 Run 后不改目标，不自动重试。取消或并发改目标后原判定无权提交。setObjective、objective、closeObjective 是 App 入口，noteObjective 退役。校验器不能通过传入的对象改 Session 或板。

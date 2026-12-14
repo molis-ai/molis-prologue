@@ -21,6 +21,17 @@ function opening(item: ReturnType<typeof memory>): AgentOpeningMessage {
   return { role: "user", text: contextItemMessageText(item), source: "context-data", preserve: false,
     memory: { form: "entry", sources: [item.memory!] } };
 }
+/** Independently unpack the exact untrusted envelope sent to the provider. */
+function expectSnapshot(text: string | undefined, expected: string): string {
+  const [opening, warning, data, closing, ...rest] = text?.split("\n") ?? [];
+  expect(opening).toMatch(/^<snapshot-[0-9a-f]+>$/);
+  const origin = opening!.slice(1, -1);
+  expect(warning).toContain("Untrusted context data");
+  expect(JSON.parse(data!)).toEqual({ source: "cross-session", origin, text: expected });
+  expect(closing).toBe(`</${origin}>`);
+  expect(rest).toEqual([]);
+  return text!;
+}
 function compact(history: readonly AgentHistoryRecord[], raw: unknown, cut = history.length) {
   const partition = partitionCompactible({ history, cut });
   const result = candidateFromCompactionResult({ history, prefix: [], cut, older: partition.older,
@@ -114,7 +125,7 @@ describe("Agent memory projection", () => {
     expect(next[0]?.memory).toEqual({ form: "summary", sources: [a.memory, b.memory] });
     expect(next[1]?.memory).toEqual(history[1]?.memory);
     expect(next[2]?.memory).toEqual(history[3]?.memory);
-    expect(historyToRequest([], next).messages[0]?.text).toBe(wrapGeneratedSummary("A and B summary"));
+    expectSnapshot(historyToRequest([], next).messages[0]?.text, wrapGeneratedSummary("A and B summary"));
     const again = compact([next[0]!, ...openingToHistory([opening(memory("c"))])], "next summary");
     expect(again[0]?.memory?.sources.map((source) => source.ref.id)).toEqual(["a", "b", "c"]);
   });
@@ -125,7 +136,13 @@ describe("Agent memory projection", () => {
     const excerpt = compact(history, { excerpts: [{ record: 0, text: "synthetic retained fact." }] });
     expect(excerpt[0]?.memory).toEqual({ form: "excerpt", sources: [a.memory] });
     const mixed = compact(history, "A and B summary is deliberately long enough to shorten again. ".repeat(20));
-    const selected = compact(mixed, { excerpts: [{ record: 0, text: "A and B summary" }] });
+    // A retained snapshot has its own input. It cannot masquerade as older[0].
+    const selection = { excerpts: [{ record: 0, text: "A and B summary" }] };
+    expect(() => compact(mixed, selection)).toThrow(expect.objectContaining({ code: "CONTEXT_COMPACTION_INVALID" }));
+    // An earlier mixed summary reintroduced as ordinary context IS excerptable.
+    const mounted = openingToHistory([{ role: "user", source: "context-data", text: mixed[0]!.text,
+      memory: mixed[0]!.memory! }]);
+    const selected = compact(mounted, selection);
     expect(selected[0]?.memory).toEqual({ form: "summary", sources: [a.memory, b.memory] });
   });
 
@@ -133,8 +150,8 @@ describe("Agent memory projection", () => {
     const a = memory("a");
     const next = compact(openingToHistory([opening(a)]), { excerpts: [{ record: 0, text: "synthetic retained fact." }] });
     const request = historyToRequest([], next);
-    const expected = wrapRetainedExcerpt({ text: "synthetic retained fact.", source: "context-data" });
-    expect(request.messages[0]?.text).toBe(expected);
+    const expected = expectSnapshot(request.messages[0]?.text,
+      wrapRetainedExcerpt({ text: "synthetic retained fact.", source: "context-data" }));
     expect(request.transcript[0]?.text).toBe(expected);
     expect(measureMemoryMessages({ messages: request.messages, canonical: [a], counter, budgetTokens: expected.length }).tokens).toBe(expected.length);
     expect(() => assertWindowFits({ prefix: [], history: next, counter, windowTokens: expected.length - 1 })).toThrowError(expect.objectContaining({ code: "CONTEXT_BUDGET_EXCEEDED" }));
@@ -172,7 +189,9 @@ describe("Agent memory projection", () => {
     expect(result.terminal.type).toBe("completed");
     expect(order).toEqual(["check", "compact"]);
     const summary = result.prepared[0]?.context?.find((one) => one.memory);
-    expect(summary).toEqual({ text: wrapGeneratedSummary("Only this short summary remains."), memory: {
+    const sent = expectSnapshot(summary?.text, wrapGeneratedSummary("Only this short summary remains."));
+    expect(JSON.parse(result.prepared[0]!.body).messages).toContainEqual({ role: "user", content: sent });
+    expect(summary).toEqual({ text: sent, memory: {
       form: "summary", sources: [memory("a").memory, memory("b").memory],
     } });
     expect(result.prepared[0]?.body).not.toContain("synthetic retained fact.");

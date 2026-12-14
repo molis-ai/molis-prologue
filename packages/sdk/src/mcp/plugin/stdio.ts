@@ -1,6 +1,6 @@
 import { armBoundedTimeout, createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { carriesUserinfo, type BackgroundOutput } from "../../host/core/index.js";
-import type { McpConnection, McpHandshake, McpToolSpec } from "../core/index.js";
+import type { McpHandshake, McpToolSpec } from "../core/index.js";
 import {
   elicitResponse,
   isElicitRequest,
@@ -23,12 +23,11 @@ import {
   initializeRequest,
   invokeMcpSyncCheck,
   isError,
-  listDeclared,
-  listToolsRequest,
+  sessionHandshake,
+  listToolsOn,
   mcpControlAborted,
   mcpRefused,
   readInitializeResult,
-  readToolList,
   unknownMcpResult,
   whenMcpAborted,
   type McpCapabilities,
@@ -55,7 +54,7 @@ import {
 /** 这一层要 Host 的哪几件事。**只要这四样。** */
 export interface McpProcessPort {
   openInteractive(request: {
-    readonly rootRef: ExactRef<"authorized-root">;
+    readonly rootRef: ExactRef<"authorized-root"> | null;
     readonly executable: string;
     readonly argv: readonly string[];
     readonly cwd: string;
@@ -74,7 +73,8 @@ export interface McpProcessPort {
 }
 
 export interface StdioServerSpec {
-  readonly rootRef: ExactRef<"authorized-root">;
+  /** Omit for an independent service. The Host supplies a private empty directory. */
+  readonly rootRef?: ExactRef<"authorized-root">;
   readonly executable: string;
   readonly argv?: readonly string[];
   /** 相对授权根的工作目录。 */
@@ -100,7 +100,7 @@ export interface StdioServerSpec {
    * 结果未知都进对账；打开后，标了只读的那几件超时报普通失败、取消报普通取消。App 配置，不问人。
    */
   readonly trustReadOnlyHint?: boolean;
-  /** 资源 / 提示清单最多拉几页（DoS 地板）。缺省 100，夹紧到 1..10 000；拉到上限标 `truncated`。 */
+  /** 工具、资源和提示的分页预算。默认拉完，应用可指定有限页数；拉到上限标 `truncated`。 */
   readonly maxListPages?: number;
   /**
    * Structured per-request authorization guard (pre-send sync fence, dispatch notification, and response check).
@@ -248,10 +248,11 @@ export interface McpStdioSession {
   ): Promise<Readonly<Record<string, unknown>>>;
   close(): Promise<void>;
   readonly tools: readonly McpToolSpec[];
+  readonly toolsTruncated?: boolean;
   readonly serverName: string;
   /** 对方**自己说**它有哪几样。资源和提示按它决定给不给得出。 */
   readonly capabilities: McpCapabilities;
-  /** 资源 / 提示清单最多拉几页（已夹紧）。 */
+  /** 资源 / 提示清单最多拉几页。 */
   readonly maxListPages: number;
   /** 服务器配置 `trustReadOnlyHint`，重新发现时照它读工具清单。 */
   readonly trustReadOnlyHint: boolean;
@@ -277,7 +278,7 @@ export async function openMcpStdio(input: {
    * 等着。接了的话，这一层把它交出去，答案怎么来的这一层不管——
    * 那是等人账本的事。
    */
-  readonly onElicit?: (request: ElicitRequest) => Promise<ElicitReply>;
+  readonly onElicit?: (request: ElicitRequest, call: { readonly signal: AbortSignal }) => Promise<ElicitReply>;
   /** 连接 / 握手过程中取消。**initialize 本身不发 cancelled**，取消连接用关传输。 */
   readonly signal?: AbortSignal;
   /** 对端进程自己退了。装配根用来更新健康，不另做事件系统。 */
@@ -287,7 +288,7 @@ export async function openMcpStdio(input: {
   const named = input.spec.envAllowlist;
   if (named === undefined) noteWithheldProxies(input.spec.onDiagnostic);
   const opened = await input.port.openInteractive({
-    rootRef: input.spec.rootRef,
+    rootRef: input.spec.rootRef ?? null,
     executable: input.spec.executable,
     argv: input.spec.argv ?? [],
     cwd: input.spec.cwd ?? ".",
@@ -446,11 +447,7 @@ export async function openMcpStdio(input: {
               "This connection has nobody to ask.",
             );
           }
-          const callElicit: (
-            request: ElicitRequest,
-            call: { readonly signal: AbortSignal },
-          ) => Promise<ElicitReply> = input.onElicit;
-          reply = await callElicit(readElicitRequest(asked.params), { signal: elicitAbort.signal });
+          reply = await input.onElicit(readElicitRequest(asked.params), { signal: elicitAbort.signal });
         } catch {
           /*
            * 读不成、没人可问、人拒绝了——**对方看到的都是「没给」**。
@@ -506,7 +503,16 @@ export async function openMcpStdio(input: {
     inFlightIds.clear();
     arrived.clear();
     notifyAllElicitEnd();
-    closeJob = input.port.closeInteractive(opened.sessionId).catch(() => undefined).then(() => { announceClosed(); });
+    closeJob = (async () => {
+      try {
+        await input.port.closeInteractive(opened.sessionId);
+        // A normal interactive owner may still want the final bytes. This transport owns
+        // the last read and has no consumer for it once the session is closed.
+        await input.port.readInteractive({ sessionId: opened.sessionId, cursor, waitMs: 0 });
+      } catch {
+        // The concurrent pump can already have consumed the final read.
+      } finally { announceClosed(); }
+    })();
     return closeJob;
   };
 
@@ -843,24 +849,11 @@ export async function openMcpStdio(input: {
     await input.port.writeInteractive({ sessionId: opened.sessionId, text: initializedNotification() });
     initLease?.onDispatched?.();
     const maxListPages = clampListPages(input.spec.maxListPages);
-    const listedTools: McpToolSpec[] = [];
-    if (hello.capabilities.tools !== false) {
-      const seenCursors = new Set<string>();
-      let cursor: string | undefined;
-      for (let page = 0; page < maxListPages; page += 1) {
-        const one = readToolList(
-          await request((id) => listToolsRequest(id, cursor), handshakeControl),
-          input.spec.trustReadOnlyHint === true,
-        );
-        listedTools.push(...one.tools);
-        if (one.nextCursor === undefined || seenCursors.has(one.nextCursor)) break;
-        seenCursors.add(one.nextCursor);
-        cursor = one.nextCursor;
-      }
-    }
+    const listed = await listToolsOn({ request, maxListPages }, hello.capabilities,
+      input.spec.trustReadOnlyHint === true, handshakeControl);
     ready = true;
     return {
-      tools: Object.freeze(listedTools),
+      ...listed,
       serverName: hello.serverName,
       capabilities: hello.capabilities,
       maxListPages,
@@ -903,22 +896,9 @@ export function stdioHandshake(input: {
   /** 连上之后把会话交出去，好让 `tools/call` 走同一条管子。 */
   readonly onOpen: (session: McpStdioSession) => void;
 }): McpHandshake {
-  return async (connection: McpConnection) => {
-    const session = await openMcpStdio({
-      port: input.port,
-      spec: input.spec,
-      clientName: input.clientName,
-      now: input.now,
-    });
-    input.onOpen(session);
-    return {
-      // 大版本由 `readInitializeResult` 钉死过了，这里回登记时说的那个。
-      protocolMajor: connection.protocolMajor,
-      tools: session.tools,
-      // 资源和提示**按对方说的来**，判据在 `listDeclared` 里只有一份。
-      ...(await listDeclared({ session, capabilities: session.capabilities })),
-    };
-  };
+  return sessionHandshake(signal => openMcpStdio({
+    port: input.port, spec: input.spec, clientName: input.clientName, ...(signal && { signal }), now: input.now,
+  }), input.onOpen);
 }
 
 /** 经这条会话发一次 `tools/call`。**同一条管子**，不另开连接；读法与生命周期主人同一份（`callToolOn`）。 */

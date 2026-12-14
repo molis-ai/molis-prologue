@@ -1,8 +1,10 @@
+import { sessionCommands } from "../src/session/core/index.js";
+import { hostRows, openForInspection } from "./support/storage-inspection.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createRuntime, type PurgePreview, type Runtime, type Session } from "../src/index.js";
+import { type PurgePreview, type Runtime, type Session } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 
 const APP = { appId: "prologue.session-purge", appVersion: "0.1.0" };
@@ -14,28 +16,29 @@ afterEach(() => { rmSync(root, { recursive: true, force: true }); });
 
 async function ready(app = APP) {
   const host = createNodeHost({ storageRoot: root });
-  return { host, runtime: await createRuntime({ app, host, require: ["storage"] }) };
+  return { host, runtime: await openForInspection({ app, host, require: ["storage"] }) };
 }
 
 async function populated(runtime: Runtime): Promise<Session> {
   const session = await runtime.sessions.create();
-  await session.adoptRun(RUN, [{ type: "prompt", role: "user", text: BODY, atMs: 1 }, { type: "cancelled" }]);
+  await sessionCommands(session).adoptRun(RUN, [{ type: "prompt", role: "user", text: BODY, atMs: 1 }, { type: "cancelled" }]);
   await session.appendEntry({ key: "app-note", data: BODY });
   await session.queueInput({ key: "person", text: BODY });
   await session.updateMetadata({ title: BODY });
-  await session.acceptInjected({ envelope: { kind: "envelope", id: "injected", revision: 1 }, from: session.ref, text: BODY });
+  await sessionCommands(session).acceptInjected({ envelope: { kind: "envelope", id: "injected", revision: 1 }, from: session.ref, text: BODY });
   return session;
 }
 
 async function cleared(runtime: Runtime, session: Session, preview: PurgePreview) {
-  const record = await runtime.store.get({ kind: "sessions", id: session.ref.id });
+  const record = await hostRows(runtime).get({ kind: "sessions", id: session.ref.id });
   expect(record).toMatchObject({ version: preview.atVersion + 2, tombstoned: false, hasSecureBody: false,
     metadata: { state: "purged", purge: { phase: "complete", preview } } });
   expect(Object.keys(record!.metadata).sort()).toEqual(["purge", "state"]);
   expect(JSON.stringify(record!.metadata)).not.toContain(BODY);
-  expect(await runtime.store.get({ kind: "entries", id: session.ref.id })).toBeUndefined();
-  expect(await runtime.store.get({ kind: "inputs", id: session.ref.id })).toBeUndefined();
-  expect((await runtime.store.list({ kind: "runs" })).records).toEqual([]);
+  expect(await hostRows(runtime).get({ kind: "entries", id: session.ref.id })).toBeUndefined();
+  expect((await hostRows(runtime).list({ kind: "inputs." + session.ref.id })).records).toEqual([]);
+  expect(await hostRows(runtime).get({ kind: "inputs", id: session.ref.id })).toBeUndefined();
+  expect((await hostRows(runtime).list({ kind: "runs" })).records).toEqual([]);
   expect(await runtime.sessions.open(session.ref)).toBeUndefined();
   expect((await runtime.sessions.list()).sessions).toEqual([]);
   expect((await runtime.sessions.search({ text: BODY })).hits).toEqual([]);
@@ -60,7 +63,7 @@ describe("Session purge 原决定在真实 Node 存储上恢复", () => {
       submitted.resources += 99;
       submitted.sessionRef = { ...preview.sessionRef, id: "caller-changed-session" };
       outcome = await purging.catch((error: { code: string }) => ({ code: error.code }));
-      const record = await first.runtime.store.get({ kind: "sessions", id: session.ref.id });
+      const record = await hostRows(first.runtime).get({ kind: "sessions", id: session.ref.id });
       expect.soft(record).toMatchObject({ hasSecureBody: false, metadata: { state: "purged", purge: { phase: "complete", preview } } });
     } finally { await first.runtime.shutdown(); }
     const second = await ready();
@@ -77,12 +80,12 @@ describe("Session purge 原决定在真实 Node 存储上恢复", () => {
     const first = await ready();
     const session = await populated(first.runtime);
     const preview = await session.previewPurge();
-    const before = await first.runtime.store.get({ kind: "sessions", id: session.ref.id });
+    const before = await hostRows(first.runtime).get({ kind: "sessions", id: session.ref.id });
     let reads = 0;
     const submitted = { ...preview, get runs() { return reads++ === 0 ? -1 : preview.runs; } };
     try {
       await expect(first.runtime.sessions.purge(submitted)).rejects.toMatchObject({ code: "SESSION_PURGE_PREVIEW_STALE" });
-      expect(await first.runtime.store.get({ kind: "sessions", id: session.ref.id })).toEqual(before);
+      expect(await hostRows(first.runtime).get({ kind: "sessions", id: session.ref.id })).toEqual(before);
       expect((await session.entries())[0]?.data).toBe(BODY);
       expect(await session.replay(RUN)).toHaveLength(2);
       expect((await session.metadata()).title).toBe(BODY);
@@ -139,7 +142,7 @@ describe("Session purge 原决定在真实 Node 存储上恢复", () => {
         await expect(session.entries()).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
         await expect(session.replay(RUN)).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
         await expect(session.exportPackage()).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
-        const record = await first.runtime.store.get({ kind: "sessions", id: session.ref.id });
+        const record = await hostRows(first.runtime).get({ kind: "sessions", id: session.ref.id });
         expect(record?.hasSecureBody).toBe(false);
         expect(JSON.stringify(record?.metadata)).not.toContain(BODY);
         expect(await first.runtime.sessions.open(session.ref)).toBeUndefined();
@@ -172,11 +175,11 @@ describe("Session purge 原决定在真实 Node 存储上恢复", () => {
       expect(await session.replay(RUN)).toHaveLength(2);
       await expect(other.runtime.sessions.purge(original)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
       const current = await session.previewPurge();
-      await first.runtime.store.remove({ kind: "sessions", id: session.ref.id, expectedVersion: current.atVersion });
+      await hostRows(first.runtime).remove({ kind: "sessions", id: session.ref.id, expectedVersion: current.atVersion });
       await expect(first.runtime.sessions.purge(current)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-      await first.runtime.store.purge({ kind: "sessions", id: session.ref.id });
+      await hostRows(first.runtime).purge({ kind: "sessions", id: session.ref.id });
       await expect(first.runtime.sessions.purge(current)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-      expect(await first.runtime.store.get({ kind: "entries", id: session.ref.id })).toBeDefined();
+      expect(await hostRows(first.runtime).get({ kind: "entries", id: session.ref.id })).toBeDefined();
     } finally { await first.runtime.shutdown(); await other.runtime.shutdown(); }
   });
 
@@ -193,6 +196,11 @@ describe("Session purge 原决定在真实 Node 存储上恢复", () => {
         if (!held && input.kind.endsWith(`~${kind}`)) { held = true; entered.release(); await release.promise; }
         return commit(input);
       };
+      const batch = host.storage.commitBatch.bind(host.storage);
+      host.storage.commitBatch = async inputs => {
+        if (!held && inputs.some(input => input.kind.endsWith("~" + kind))) { held = true; entered.release(); await release.promise; }
+        return batch(inputs);
+      };
       const writing = kind === "entries" ? old.appendEntry({ key: "late", data: BODY }) : old.queueInput({ text: BODY });
       await entered.promise;
       const purging = runtime.sessions.purge(preview);
@@ -204,7 +212,7 @@ describe("Session purge 原决定在真实 Node 存储上恢复", () => {
       await expect(old.archive()).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
       await expect(old.queueInput({ text: "after" })).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
       await expect(old.appendEntry({ key: "after", data: "after" })).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
-      await expect(old.adoptRun(RUN, [{ type: "cancelled" }])).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
+      await expect(sessionCommands(old).adoptRun(RUN, [{ type: "cancelled" }])).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
       await expect(old.updateMetadata({ title: "after" })).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
       await cleared(runtime, session, preview);
     } finally { release.release(); await runtime.shutdown(); }
@@ -235,7 +243,7 @@ describe("Session purge 原决定在真实 Node 存储上恢复", () => {
       expect(await reading).toBe("SESSION_NOT_ACTIVE");
       await expect(old.replay(RUN)).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
       await expect(old.inputQueue()).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
-      await expect(old.pendingInjections()).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
+      await expect(sessionCommands(old).pendingInjections()).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
       await expect(old.metadata()).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
       await expect(old.fork({ inheritance: "none" })).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
       await cleared(runtime, session, preview);
@@ -260,7 +268,7 @@ describe("Session purge 原决定在真实 Node 存储上恢复", () => {
       expect(await purging).toBe("RUNTIME_NOT_READY");
       const second = await ready();
       try {
-        expect((await second.runtime.store.get({ kind: "sessions", id: session.ref.id }))?.metadata)
+        expect((await hostRows(second.runtime).get({ kind: "sessions", id: session.ref.id }))?.metadata)
           .toMatchObject({ state: "purged", purge: { phase: "cleaning", preview } });
         await second.runtime.sessions.purge(preview);
         await cleared(second.runtime, session, preview);
@@ -274,10 +282,44 @@ describe("Session purge 原决定在真实 Node 存储上恢复", () => {
       const session = await runtime.sessions.create();
       const preview = await session.previewPurge();
       await runtime.sessions.purge(preview);
-      const original = (await runtime.store.get({ kind: "sessions", id: session.ref.id }))!;
-      await runtime.store.commit({ kind: "sessions", id: session.ref.id, expectedVersion: original.version, metadata: original.metadata });
+      const original = (await hostRows(runtime).get({ kind: "sessions", id: session.ref.id }))!;
+      await hostRows(runtime).commit({ kind: "sessions", id: session.ref.id, expectedVersion: original.version, metadata: original.metadata });
       await expect(runtime.sessions.purge(preview)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
       expect(await runtime.sessions.open(session.ref)).toBeUndefined();
     } finally { await runtime.shutdown(); }
   });
+});
+
+it("clears without a separate preview, then rereads only the original decision by reference after restart", async () => {
+  const { runtime } = await ready();
+  const session = await populated(runtime);
+  const ref = session.ref;
+  const preview = await session.previewPurge();
+  await expect(runtime.sessions.purge({ ...ref, revision: 2 })).rejects.toThrow();
+  await expect(session.purge(undefined as never)).rejects.toThrow();
+  expect((await session.entries()).length).toBe(1);
+  await Promise.all([session.purge(), runtime.sessions.purge(ref)]);
+  await session.purge();
+  await cleared(runtime, session, preview);
+  await runtime.shutdown();
+  const next = await ready();
+  const expected = { state: "purged", preview, version: preview.atVersion + 2 };
+  expect(await next.runtime.sessions.purge(ref)).toEqual(expected);
+  expect(await next.runtime.sessions.purge(preview)).toEqual(expected);
+  await cleared(next.runtime, session, preview);
+  await next.runtime.shutdown();
+});
+
+it("clears a temporary session directly and cannot clear a different app by reference", async () => {
+  const a = await ready(), b = await ready({ ...APP, appId: "other-app" });
+  const session = await a.runtime.sessions.create({ ephemeral: true });
+  await session.queueInput({ key: "line", text: BODY });
+  await session.purge();
+  await session.purge();
+  expect(session.state).toBe("purged");
+  const live = await populated(a.runtime);
+  await expect(b.runtime.sessions.purge(live.ref)).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+  expect((await live.entries())[0]!.data).toEqual(BODY);
+  await a.runtime.shutdown();
+  await b.runtime.shutdown();
 });

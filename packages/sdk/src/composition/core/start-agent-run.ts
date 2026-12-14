@@ -19,18 +19,19 @@ import type { Runtime } from "./runtime.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { pushLedgerFailure } from "./runtime-support.js";
 import { releaseSessionPackBinding } from "../../scenario-pack/core/index.js";
-import { acceptSessionInjection } from "../../delivery/core/index.js";
 import type { ArtifactRegistry } from "../../artifact/core/index.js";
-import type { FrozenCharacter } from "../../character/core/index.js";
-import type { SourceRegistry } from "../../source/core/index.js";
-import { historyFromTurns } from "../../context/core/index.js";
-import { forkParentOf } from "../../session/core/index.js";
+import type { Character, FrozenCharacter } from "../../character/core/index.js";
+import { bindMountedCitations, mountedSourceHits, type SourceCitation, type SourceRegistry } from "../../source/core/index.js";
+import { historyForPack, historyWithCheckpoint, keepsHistory, untrustedCharLimit } from "../../context/core/index.js";
+import { freezeDynamicTools } from "../../tool/core/index.js";
+import type { ChildRegistration } from "../../session/core/index.js";
+import { sessionCommands, snapshotRunRequest, admitBoundRun, forkParentOf, openSessionCheckpoint } from "../../session/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
 import { type ExactRef, createPrologueError, isPrologueError, mintRef, stableStringify } from "../../kernel/core/index.js";
-import { recordIdempotent, slotImpl } from "../../runtime/core/index.js";
-import { agentStartKey, freezeStart } from "../../agent/core/index.js";
-import { assembleAgentContext, packToRecipeAndOpening, withRunOpening } from "../../agent/core/index.js";
-import { assertRequiredTextMaterialsPacked, readFrozenTextMaterials } from "../../agent/core/index.js";
+import { findIdempotent, recordIdempotent, slotImpl } from "../../runtime/core/index.js";
+import { agentStartKey, freezeStart, snapshotAgentRequest } from "../../agent/core/index.js";
+import { assembleAgentContext, packToRecipeAndOpening, createSkillPreload, withRunOpening } from "../../agent/core/index.js";
+import { verifyRequiredTextMaterials, readFrozenTextMaterials } from "../../agent/core/index.js";
 import { freezePolicy } from "../../effect-policy/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 import { admitAgentStart } from "./agent-run-admission.js";
@@ -143,16 +144,18 @@ async function gatherPersona(input: {
 }
 
 async function gatherMaterial(input: {
+  readonly maxUntrustedChars?: number;
   readonly frozen: ReturnType<typeof freezeStart>;
   readonly memory: RunMemoryBinding | undefined;
   readonly modelOrigin: MemoryModelOrigin;
   readonly receiptId: string;
+  readonly maxMountedHits: number;
   readonly sources: SourceRegistry;
   readonly artifacts: ArtifactRegistry;
   readonly appId: string;
   readonly messages: readonly ModelMessage[];
 }): Promise<{
-  readonly mounted: readonly { readonly text: string; readonly origin: string }[];
+  readonly mounted: readonly { readonly text: string; readonly origin: string; readonly citation?: SourceCitation }[];
   /** 注入、预算裁剪及已知引用缺失的结果；所有范围使用同一读取门。 */
   readonly selected?: SelectedRunMemory;
 }> {
@@ -173,21 +176,12 @@ async function gatherMaterial(input: {
    * 「桌上有哪几样东西」是有用的，「每一样有多长」不是。
    */
   // 拿这一轮的问题去搜挂上的资料源。
-  const question = input.messages.map((message) => message.text).join(" ");
+  const question = input.frozen.mount.sources.length ? input.messages.map(message => message.text).join(" ") : "";
   const mounted = [
-    ...input.frozen.mount.sources.flatMap((id) => {
-      const found = input.sources.search({
-        ref: mintRef("source", id),
-        query: question,
-        limit: 3,
-      });
-      return found.hits.map((hit) => ({
-        text: hit.chunk.text,
-        origin: `${id}#${hit.chunk.origin}`,
-      }));
-    }),
+    ...(input.frozen.mountedSourceRefs ?? []).flatMap(ref =>
+      mountedSourceHits(input.sources, ref, question, input.maxMountedHits)),
     ...input.frozen.mount.artifacts.flatMap((id) => {
-      const found = input.artifacts.list().find((one) => one.ref.id === id);
+      const found = input.artifacts.get(mintRef("artifact", id));
       return found === undefined ? [] : [{ text: `${found.type}: ${found.title}`, origin: id }];
     }),
   ];
@@ -195,20 +189,55 @@ async function gatherMaterial(input: {
   return { mounted, ...(chosen === undefined ? {} : { selected: chosen }) };
 }
 
+/** Hold only the submitted data. Functions belong to the caller and keep their identity. */
+export function snapshotAgentRecipe<T extends Omit<Parameters<Runtime["startAgentRun"]>[0], "session">>(startInput: T): T {
+  // Waiting on a parked run or claiming a step must not change which inputs or grants were submitted.
+  const { start, agent, context, subagents, grants, rootRef, queued, identity, collaboration } = startInput;
+  const request = snapshotRunRequest(start);
+  const { relevanceJudge, ...instructions } = context ?? {};
+  const { onStarted, ...workspaces } = subagents ?? {};
+  try {
+    return { ...startInput, start: request, agent: snapshotAgentRequest(agent),
+      ...(rootRef && { rootRef: { ...rootRef } }),
+      ...(identity && { identity: structuredClone(identity) }),
+      ...(grants && { grants: structuredClone(grants) }),
+      ...(collaboration && { collaboration: { ...collaboration } }),
+      ...(Array.isArray(queued) && { queued: [...queued] }),
+      ...(context && { context: { ...structuredClone(instructions), ...(relevanceJudge && { relevanceJudge }) } }),
+      ...(subagents && { subagents: { ...structuredClone(workspaces), ...(onStarted && { onStarted }) } }),
+    };
+  } catch (error) {
+    if (isPrologueError(error)) throw error;
+    throw createPrologueError("AGENT_START_INVALID", "Use plain data for Agent run declarations and permissions.");
+  }
+}
+
 /**
  * Start an agent run. A run started under its step's continuation key takes the continuation up first and finds what the
  * wait brought already in its session, so the context it packs has it; should the start fail after that, the continuation
  * it claimed goes back to eligible (docs/slices/taskboard-collaboration.md, 接续).
  */
+interface AgentStartAdmission {
+  readonly inherited?: readonly ExactRef<"source">[];
+  readonly submitted?: true;
+  readonly assertBeforeAccept: (() => void) | undefined;
+  readonly requiredInput?: string;
+  readonly registration?: ChildRegistration;
+  readonly allowQueuedOpening?: boolean;
+}
+
 export async function runtimeStartAgentRun(
   scope: Parameters<typeof startAgentRunHere>[0],
   startInput: Parameters<Runtime["startAgentRun"]>[0],
   assertCurrent?: () => void,
-  childContinuation?: { readonly assertBeforeAccept: (() => void) | undefined },
-) {
+  startAdmission?: AgentStartAdmission,
+  dispatchedProfile?: Character,
+): ReturnType<Runtime["startAgentRun"]> {
   assertCurrent?.();
-  // These two choices belong to the public call, including waits before ordinary admission.
-  const { history, readOpening } = startInput;
+  startInput = { ...startInput };
+  sessionCommands(startInput.session, scope.sessionLifecycle);
+  const tools = startInput.tools && freezeDynamicTools(startInput.tools, scope.tools.limits);
+  startInput = { ...(startAdmission?.submitted ? startInput : snapshotAgentRecipe(startInput)), ...(tools && { tools }) };
   // A session whose run is parked on a question starts nothing until that question is answered: refused before any write.
   const parked = parkedRunCheck({ parked: scope.parkedRuns, effects: scope.effects, boards: scope.boards, readClock: () => scope.runtime.readClock(),
     unknownWrites: unknownWritesCheck(scope.effects, scope.sessionTreeEdges) },
@@ -217,17 +246,18 @@ export async function runtimeStartAgentRun(
   // 接续接的是一步：只绑板、不持步骤的跑接不上。
   const at = startInput.collaboration?.node === undefined ? undefined : { board: startInput.collaboration.board, node: startInput.collaboration.node };
   // 没给键就接不上任何接续（接续认的是它的请求键）；给了按规整后的键比。
-  const claimed = at === undefined || startInput.agent.idempotencyKey === undefined ? undefined
-    : await scope.continuations.claimAtStart({ binding: at, key: agentStartKey(startInput.agent.idempotencyKey), session: startInput.session.ref });
+  const admission = at === undefined ? undefined : admitBoundRun(startInput.session);
   try {
-    const { history: _history, readOpening: _readOpening, ...currentInput } = startInput;
-    return await startAgentRunHere(scope, { ...currentInput,
-      ...(history === undefined ? {} : { history }),
-      ...(readOpening === undefined ? {} : { readOpening }),
-    }, claimed?.revision, assertCurrent, childContinuation);
-  } catch (error) {
-    if (claimed?.own === true && at !== undefined) await scope.continuations.abandonAtStart({ binding: at, revision: claimed.revision }).catch(() => undefined);
-    throw error;
+    const claimed = at === undefined || startInput.agent.idempotencyKey === undefined ? undefined
+      : await scope.continuations.claimAtStart({ binding: at, key: agentStartKey(startInput.agent.idempotencyKey), session: startInput.session.ref });
+    try {
+      return await startAgentRunHere(scope, startInput, claimed, assertCurrent, startAdmission, admission?.start, dispatchedProfile);
+    } catch (error) {
+      if (claimed?.own === true && at !== undefined) await scope.continuations.abandonAtStart({ binding: at, continuationId: claimed.continuationId, revision: claimed.revision }).catch(() => undefined);
+      throw error;
+    }
+  } finally {
+    admission?.release();
   }
 }
 
@@ -246,10 +276,10 @@ type AgentStartScope = Pick<
     | "identity"
     | "cells"
     | "ledgerFailures"
-    | "credentialNames"
     | "store"
     | "random"
     | "live"
+    | "observations"
     | "resources"
     | "compactorImpl"
     | "policySnapshots"
@@ -265,9 +295,7 @@ type AgentStartScope = Pick<
     | "sessionPacks"
     | "pinnedPackBindings"
     | "activePackBindings"
-    | "providedExecutorNames"
     | "sessionDynamicTools"
-    | "packs"
     | "bindAttachmentsHere"
     | "exporter"
     | "exportAudit"
@@ -281,7 +309,7 @@ type AgentStartScope = Pick<
     | "subagentParents"
     | "lineageUnknown"
     | "childStartBarrier"
-    | "subagentRegistry"
+    | "subagentRegistry" | "subagentPosts"
     | "sessionLinks"
     | "sessionTreeEdges"
     | "knownSessions"
@@ -293,14 +321,15 @@ type AgentStartScope = Pick<
     | "parkedRuns"
     | "boards"
     | "delivery"
+    | "deliveryControl"
     | "clockMs"
     | "background"
     | "waits"
     | "lineageOf"
-    | "toldTasks"
     | "continuations"
     | "characters"
     | "artifacts"
+    | "selectSources"
     | "sources"
     | "configWith"
     | "bindRunMemory"
@@ -315,9 +344,11 @@ async function startAgentRunHere(
   scope: AgentStartScope,
   startInput: Parameters<Runtime["startAgentRun"]>[0],
   /** When this run is its step's continuation: the revision of the claim it starts under. */
-  continuing: number | undefined,
+  continuing: { readonly continuationId: string; readonly revision: number } | undefined,
   assertCurrent?: () => void,
-  childContinuation?: { readonly assertBeforeAccept: (() => void) | undefined },
+  startAdmission?: AgentStartAdmission,
+  admittedStart?: ReturnType<typeof admitBoundRun>["start"],
+  dispatchedProfile?: Character,
 ) {
   let launchedRun: AgentLaunch["run"] | undefined;
   let packedStart: AgentLaunch["packed"] | undefined;
@@ -336,6 +367,7 @@ async function startAgentRunHere(
   };
   const runCells: RunCells = {
     ...(assertCurrent === undefined ? {} : { assertCurrent }),
+    appliedSteers: 0,
     currentRunId: undefined,
     get character() {
       if (currentCharacter === undefined) throw createPrologueError("RUNTIME_NOT_READY", "The Agent character is not frozen yet.");
@@ -350,27 +382,34 @@ async function startAgentRunHere(
     requestRunCancel: async () => { throw createPrologueError("RUNTIME_NOT_READY", "The Agent run is not started yet."); },
     flushRunProgress: undefined,
     emitToRun: undefined,
-    remindedChecks: 0,
     foundTools: new Set(),
     collaboration: undefined,
     carryDropped: new Set(),
   };
-  const admitted = Object.assign(pending, admitAgentStart(scope, pending, childContinuation !== undefined));
+  const admitted = Object.assign(pending, admitAgentStart(scope, pending, startAdmission !== undefined && startAdmission.allowQueuedOpening !== false));
   const pinnedPack = admitted.installed;
   if (pinnedPack !== undefined) scope.pinnedPackBindings.add(pinnedPack);
   let packHandedOff = false;
   try {
-  const recipe = Object.assign(admitted, freezeAgentRecipe(scope, admitted));
+  const profile = dispatchedProfile ?? (admitted.agent.characterRef && scope.characters.resolve(admitted.agent.characterRef));
+  const held = Object.assign(admitted, { profile });
+  const inherited = startAdmission?.inherited;
+  const names = admitted.agent.mount?.sources;
+  const registered = names && !inherited ? scope.selectSources(names) : undefined;
+  // A named source can be gone on replay. Only the stored selection may
+  // satisfy that name for fingerprint comparison. Recheck before use below.
+  const key = admitted.agent.idempotencyKey;
+  if (registered && names && names !== "all" && key !== undefined && names.some(name => !registered.has(name))) {
+    const prior = await findIdempotent<AgentLaunch["frozen"]>(scope.store, { command: "agent-start", key: agentStartKey(key) });
+    for (const ref of prior?.mountedSourceRefs ?? []) if (!registered.has(ref.id)) registered.set(ref.id, ref);
+  }
+  const recipe = Object.assign(held, freezeAgentRecipe(scope, held, registered, inherited));
 
   // 历史、固定文本资料和幂等提交：这几步要 await，所以留在编排里，先后和次数都和原来一样。
   const { store, resources } = scope;
   const { session, history, config, resolved } = recipe;
   // 只补交已经接受的信封；失败在开跑前暴露，不在缺报告的上下文上继续。
-  for (const envelope of scope.delivery.list({ to: session.ref })) {
-    if (envelope.kind === "inject" && envelope.state === "accepted") {
-      await acceptSessionInjection({ delivery: scope.delivery, session, envelope: envelope.ref, nowMs: (await scope.runtime.readClock()).wallTimeMs });
-    }
-  }
+  await scope.deliveryControl.repair(session);
   /*
    * 会话排队里的输入带不带：App 说的算，没说按会话设置。点名的不在队列里，这一次起不来、
    * 不消耗幂等键、零出网。真正带走在 Session 开跑那一笔里再核一次。
@@ -378,7 +417,28 @@ async function startAgentRunHere(
   const { carried, knownKeys } = await resolveQueuedInputs(session, recipe.queuedChoice);
   // freezeStart 已在第一次 await 前复制并冻结引用；历史读取失败仍不消耗幂等键。
   const conversation = history === "session" ? await session.conversation(recipe.readOpening === undefined ? undefined : { readOpening: recipe.readOpening }) : undefined;
-  const historyMessages = conversation === undefined ? undefined : historyFromTurns(conversation.turns);
+  // A checkpoint belongs to the same authority as the opening that produced it.
+  // Never substitute an old digest for material the App has excluded.
+  const identityStart = { identity: startInput.identity, session: session.ref.id, child: forkParentOf(session) !== undefined };
+  const runIdentity = scope.runPermissions ? scope.runPermissions.resolve(identityStart) : identityStart.identity;
+  const root = recipe.rootRef && scope.workspace.get(recipe.rootRef);
+  const checkpoint = !session.ephemeral && recipe.heldCompactor && !conversation?.omittedOpenings?.length &&
+      (!scope.runPermissions || runIdentity !== undefined)
+    ? await openSessionCheckpoint({
+        store, sessionId: session.ref.id,
+        ...(config.context.compaction.maxSummaryBytes === undefined ? {} : { maxBytes: config.context.compaction.maxSummaryBytes }),
+        ...(conversation && { turns: conversation.turns }),
+        binding: stableStringify([
+          config.context.compaction.maxOriginChars ?? null,
+          runIdentity ?? null, recipe.agent.characterRef ?? null, resolved.characterName ?? null,
+          root?.durableKey ?? recipe.rootRef?.id ?? null, root?.trusted ?? false, resolved.workingDirectory,
+          resolved.sandbox, resolved.mount, resolved.memory.consumer ?? null, resolved.memory.currentScene ?? null,
+          resolved.collaboration ?? null, recipe.readOpening !== undefined,
+        ]),
+      })
+    : undefined;
+  const tracked = conversation === undefined ? undefined : historyWithCheckpoint(conversation.turns, checkpoint);
+  const historyMessages = checkpoint && tracked ? historyForPack(tracked) : tracked;
   // 接着的这段历史里 `find-tools` 交出过形状的，这一跑照样声明：模型在历史里见过、用过它们。
   for (const turn of conversation?.turns ?? []) for (const name of turn.toolsFound ?? []) runCells.foundTools.add(name);
 
@@ -386,12 +446,19 @@ async function startAgentRunHere(
    * 固定文本资料在幂等提交前读完。引用已经冻在配方里；正文不进
    * FrozenStart。读失败不消耗键。
    */
+  const { maxUntrustedChars: declaredLimit, ...contextSettings } = config.context;
+  const maxUntrustedChars = untrustedCharLimit(declaredLimit, recipe.windowTokens);
+  const effectiveLimit = maxUntrustedChars === undefined ? {} : { maxUntrustedChars };
+  const contextConfig = Object.freeze({ ...contextSettings, ...effectiveLimit });
+  const packContext = slotImpl<typeof assembleAgentContext>(scope.assembly, scope.input.slots, "context-pack") ?? assembleAgentContext;
   const textMounted = await readFrozenTextMaterials({
     store: resources,
     bindings: resolved.mount.textResources ?? [],
     maxItems: config.resource.intake.maxItemsPerBatch,
+    ...(scope.input.contextTokenCounter === undefined && packContext === assembleAgentContext
+      ? { defaultWindowTokens: recipe.windowTokens } : {}),
     resourceMaxBytes: config.resource.publish.maxBytes,
-    ...(config.context.maxUntrustedChars === undefined ? {} : { maxUntrustedChars: config.context.maxUntrustedChars }),
+    ...effectiveLimit,
     now: () => scope.runtime.readClock(),
   });
 
@@ -422,8 +489,8 @@ async function startAgentRunHere(
     resolved,
   );
   const frozen = committed?.replayed === true
-    ? { ...resolved, mount: replayedMount(committed.value.mount, scope.sources, scope.ledgerFailures) } : resolved;
-  const frozenRecipe = Object.assign(recipe, { historyMessages, omittedOpenings: conversation?.omittedOpenings ?? [], textMounted, frozen, carried, knownKeys });
+    ? replayedMount(resolved, committed.value, scope.sources, scope.ledgerFailures) : resolved;
+  const frozenRecipe = Object.assign(recipe, { omittedOpenings: conversation?.omittedOpenings ?? [], textMounted, frozen, carried, knownKeys });
 
   // 二、这一轮的工具面：谁能写、能用哪些工具、由谁干活。
   const tools = Object.assign(frozenRecipe, bindAgentTools(scope, frozenRecipe, runCells));
@@ -431,16 +498,17 @@ async function startAgentRunHere(
   // 装上下文：召回的材料、已接受的注入、人的那段话（钩子可改可拦）、按预算打包、冻这一次的策略快照。
   // 这一段一半是 await、一半是同步，也留在编排里。
   const {
-    input, assembly, identity, workspace, fireObserved,
+    input, identity, workspace, fireObserved,
     artifacts, sources,
   } = scope;
   const { rootRef, start, input_context, skillSnapshot } = tools;
   // 召回的记忆、挂载资料和资产按数据进包，不改变指令或权限。
   const { mounted: searched, selected } = await gatherMaterial({
     frozen,
+    ...effectiveLimit,
     memory: tools.runMemory, modelOrigin: config.memory.modelOrigin, receiptId: `memory-${scope.domainId()}`,
-    sources,
-    artifacts,
+    sources, maxMountedHits: config.source.maxMountedHits ?? Infinity,
+    artifacts: artifacts.app,
     appId: identity.app.appId,
     messages: start.messages,
   });
@@ -454,17 +522,15 @@ async function startAgentRunHere(
    * （开场事件），而循环发给模型的是这里打的包——不进包的话，接受了
    * 的信在账上有、模型眼前没有。带走仍由 Session 在开跑那一刻清掉。
    */
-  const injectedSnapshot = await session.pendingInjections();
+  const injectedSnapshot = await sessionCommands(session).pendingInjections();
   const injected = injectedSnapshot.map((one) => ({
+    envelope: Object.freeze({ ...one.envelope }),
     origin: `injected:${one.from.id}`,
     text: one.text,
   }));
 
   // 四、装上下文：项目指令（要信任）、嵌套规则、用户消息，按预算打包。
   // 打包这一段 App 换得掉。不换就用内置那套。
-  const packContext =
-    slotImpl<typeof assembleAgentContext>(assembly, input.slots, "context-pack") ??
-    assembleAgentContext;
   /*
    * **人的这一段话送进模型之前**，先叫一声。
    *
@@ -514,26 +580,13 @@ async function startAgentRunHere(
    * 还要再过一次本轮名单：开跑时点了 `skillNames`，目录里也只能有那几条；能力按这一跑授权的
    * 工具名（含延后的）算，和调用时求交的是同一份——否则模型看得见却调不动。
    */
-  const visibleSkills = config.skill.autoSelect
-    ? skillSnapshot
-        .catalog({ capabilities: tools.splitSpecs().all.map((one) => one.name) })
-        .entries.filter(
-          (entry) => frozen.skillNames === undefined || frozen.skillNames.includes(entry.id),
-        )
-        .map((entry) => {
-          const parameters = skillSnapshot.resolve(entry.ref).manifest.parameters;
-          const summary = `skill ${entry.id} (${entry.shape}): ${entry.label}`;
-          return {
-            origin: `skill:${entry.id}`,
-            // 原有摘要加上调用参数合同。有 schema 给完整 JSON；无 schema
-            // 时参数原样填进正文。正文按需才读。
-            text:
-              parameters === undefined
-                ? summary
-                : `${summary}\nparameters: ${stableStringify(parameters)}`,
-          };
-        })
-    : [];
+  const preload = config.skill.autoSelect ? createSkillPreload({
+    skills: skillSnapshot, frozen, maxChars: maxUntrustedChars,
+    registered: name => tools.dynamicTools.some(tool => tool.registration.name === name) || scope.tools.get(name) !== undefined,
+    capabilities: who => tools.splitSpecs(who).all.map(one => one.name),
+    active: () => runCells.character,
+    trusted: ref => workspace.get(ref)?.trusted === true,
+  }) : undefined;
 
   /*
    * 打一包。**接管时要再打一次**——所以它是个函数，不是一句调用。
@@ -547,10 +600,11 @@ async function startAgentRunHere(
    * 排在项目指令之前。见 `character/profile` 的完成门。
    */
   const packFor = async (who: FrozenCharacter) => {
+    const directory = preload?.project(who);
     const assembled = await packContext({
       ...(rootRef === undefined
         ? {}
-        : { reader: workspace.reader(rootRef, workspace.ignoreFor(rootRef)), workingDirectory: joinInsideRoot(
+        : { reader: workspace.reader(rootRef, workspace.ignoreFor(rootRef), { observe: false, limits: config.workspace.read }), workingDirectory: joinInsideRoot(
             workspace.get(rootRef)?.workingDirectory ?? ".", frozen.workingDirectory,
           ) }),
       rootIgnoreLines: rootRef === undefined ? [] : workspace.get(rootRef)?.ignoreLines ?? [],
@@ -559,7 +613,7 @@ async function startAgentRunHere(
         readChunk: (ref, offset) => resources.readChunk(ref, offset),
         maxChars: config.context.maxInstructionChars,
       }),
-      skills: visibleSkills,
+      skills: directory?.declarations ?? [],
       // **读到底会落在哪**，就从哪一层往回走。
       //
       // 这里有两个「工作目录」：根上那一份（`changeWorkingDirectory`
@@ -576,7 +630,7 @@ async function startAgentRunHere(
           ? promptMessages.filter((message) => message.role === "user" || message.role === "system")
           : promptMessages,
       options: input_context ?? {},
-      config: config.context,
+      config: contextConfig,
       now: () => scope.runtime.readClock(),
       recalled: [],
       counter: tokenCounter,
@@ -586,12 +640,15 @@ async function startAgentRunHere(
         ? {}
         : { conversation: historyMessages }),
     });
-    const pack = memoryContext.pack(assembled.pack, recipe.windowTokens);
-    assertRequiredTextMaterialsPacked(pack, textMounted);
-    return { ...assembled, pack };
+    const pack = memoryContext.pack(assembled.pack, recipe.windowTokens, directory?.materials);
+    return { ...assembled, pack: verifyRequiredTextMaterials(pack, textMounted) };
   };
 
   const assembledContext = await packFor(runCells.character);
+  const assertMounted = frozen.mount.sources.length === 0 ? undefined : bindMountedCitations(
+    sources, packContext === assembleAgentContext ? assembledContext.pack.items : searched,
+  );
+  assertMounted?.();
   // 记下这一跑实际用了哪几条记忆：窗口放不下而被丢掉的，算“没放下”。
   const memoryUsed = memoryContext.choices(assembledContext.pack);
 
@@ -606,11 +663,12 @@ async function startAgentRunHere(
    * 系统位的是配方，其余以人的身份进去。配方每轮现取、压不掉；
    * 内容进历史，一条长会话里它本来就该让位给摘要。
    */
-  const splitPack = (one: typeof assembledContext.pack) => packToRecipeAndOpening(one, memoryContext.canonical);
+  const splitPack = (one: typeof assembledContext.pack) => packToRecipeAndOpening(one, memoryContext.canonical, preload?.access);
   const opened = splitPack(assembledContext.pack);
   tools.toolSpecs(); // 开跑前算一遍工具面：参数分支点了没登记的参数（SCENARIO_PACK_INVALID）是配错，在 Run 起来前失败、零模型调用。
   // 排队输入最后才接上：Session 开跑那一刻真正带走的才进开场（撤回的那一句不进模型）。
-  const openingWith = (kept: typeof carried) => withRunOpening(assembledContext.pack, opened.opening, kept);
+  const unchanged = checkpoint !== undefined && keepsHistory(historyMessages ?? [], assembledContext.pack.conversation);
+  const openingWith = (kept: typeof carried) => withRunOpening(assembledContext.pack, opened.opening, kept, unchanged ? tracked : undefined);
 
   /*
    * 循环每一轮现取的那份配方。
@@ -623,11 +681,14 @@ async function startAgentRunHere(
     fingerprint: assembledContext.pack.fingerprint,
   };
 
-  const policySnapshot = await snapshotRunPolicy(scope, frozen.sandbox, session.ephemeral !== true);
-  const context = Object.assign(tools, { promptMessages, packFor, assembledContext, memoryUsed, memoryContext, tokenCounter, splitPack, openingWith, policySnapshot });
+  const policySnapshot = await snapshotRunPolicy(scope, frozen.sandbox, session.ephemeral !== true, tools.packRules);
+  const context = Object.assign(tools, { checkpoint: unchanged ? checkpoint : undefined, promptMessages, packFor, assembledContext, memoryUsed, memoryContext, assertMounted, tokenCounter, splitPack, openingWith, policySnapshot });
 
   // 接线：控制面、证据账、待办、调用器、子任务写回和派出。
-  const collaborators = Object.assign(context, wireRunCollaborators(scope, context, runCells));
+  const collaborators = Object.assign(context, wireRunCollaborators(scope, context, runCells, (child, assertChild, childProfile) =>
+    runtimeStartAgentRun(scope, child, () => { assertCurrent?.(); assertChild(); }, {
+      assertBeforeAccept: undefined, allowQueuedOpening: false, inherited: frozen.mountedSourceRefs ?? [],
+    }, childProfile)));
 
   // 接线：这一轮谁来跑工具，以及装成循环要的开始输入。
   const execution = wireToolRunner(scope, collaborators, runCells);
@@ -644,22 +705,32 @@ async function startAgentRunHere(
       { session: session.ref, character: launch.agent.characterRef },
       frozen.idempotencyKey,
       (await scope.runtime.readClock()).wallTimeMs,
+      assertCurrent === undefined ? undefined : { assertCurrent },
     );
   }
+  let accepted = startInput.onAccepted;
+  const noteAcceptance = (ref: ExactRef<"run">) => {
+    const notify = accepted;
+    if (!notify) return;
+    accepted = undefined;
+    try { void Promise.resolve(notify(Object.freeze({ ...ref }))).catch(() => undefined); }
+    catch { /* A receipt observer cannot revoke an already accepted Run. */ }
+  };
   let run: Awaited<ReturnType<typeof session.startRun>>;
-  const acceptanceCheck = childContinuation?.assertBeforeAccept;
+  const acceptanceCheck = startAdmission?.assertBeforeAccept;
   try {
     assertCurrent?.();
-    run = await session.startRun(
+    run = await (admittedStart ?? sessionCommands(session).startRun)(
       { ...packed, messages: history === "session" ? promptMessages.filter((message) => message.role === "user") : promptMessages },
       (ctx) => {
+        noteAcceptance(ctx.runRef);
         // 这一跑在 App 权限口里是谁、在哪个根上：开始驱动时登记，终态时由 `track` 扔掉。分叉出来的会话（有父亲）认派出时记下的那一份。
         // 优先绑跨重启稳定的 `durableKey`（`RT-NEW-01`），让持久化路径授权跨重启生效；未提供时回落到 `rootRef.id`。
         const permissionRootId =
           launch.rootRef === undefined
             ? undefined
             : (scope.workspace.get(launch.rootRef)?.durableKey ?? launch.rootRef.id);
-        scope.runPermissions?.bind(ctx.runRef.id, { identity: startInput.identity, rootId: permissionRootId, session: session.ref.id,
+        scope.runPermissions?.bind(ctx.runRef.id, { identity: runIdentity, rootId: permissionRootId, session: session.ref.id,
           child: forkParentOf(session) !== undefined });
         return driveAgentRun(scope, launch, runCells, ctx);
       },
@@ -668,8 +739,10 @@ async function startAgentRunHere(
           const kept = new Set(taken);
           for (const one of carried) if (!kept.has(one.inputId)) runCells.carryDropped.add(one.inputId);
         },
-        ...(childContinuation !== undefined && history === "session" ? { allowQueuedOpening: true } : {}),
-        ...(acceptanceCheck === undefined ? {} : { assertBeforeAccept: () => { assertCurrent?.(); return acceptanceCheck(); } }),
+        ...(startAdmission?.registration && { registration: startAdmission.registration }),
+        ...(startAdmission?.requiredInput && { requiredInput: startAdmission.requiredInput }),
+        ...(startAdmission !== undefined && startAdmission.allowQueuedOpening !== false && history === "session" ? { allowQueuedOpening: true } : {}),
+        ...(acceptanceCheck === undefined ? {} : { assertBeforeAccept: acceptanceCheck === assertCurrent ? acceptanceCheck : () => { assertCurrent?.(); return acceptanceCheck(); } }),
       },
     );
   } catch (error) {
@@ -690,10 +763,11 @@ async function startAgentRunHere(
     }
     throw error;
   }
+  noteAcceptance(run.ref);
   launchedRun = run;
   // Only changes to the child's own step or a step above it can move its authority: route board events by board and node.
   if (assertCurrent !== undefined) {
-    const authority = scope.subagentRegistry.list().find((one) => one.session.id === session.ref.id)?.authority;
+    const authority = scope.subagentRegistry.linkForSession(session.ref.id)?.authority;
     await watchSubagentAuthority(scope.boards, run, assertCurrent,
       runCells.collaboration?.binding ?? (authority === undefined ? undefined : { board: authority.board.id, node: authority.node }));
   }
@@ -702,7 +776,7 @@ async function startAgentRunHere(
     const started = run;
     scope.continuations.enter({ run: started.ref, session: session.ref, binding, cancel: () => started.cancel() });
     if (continuing !== undefined) {
-      await scope.continuations.beginAtStart({ binding, revision: continuing, run: started.ref, cancel: () => started.cancel() });
+      await scope.continuations.beginAtStart({ binding, continuationId: continuing.continuationId, revision: continuing.revision, run: started.ref, cancel: () => started.cancel() });
     }
   }
 
@@ -713,7 +787,7 @@ async function startAgentRunHere(
   return {
     run,
     control: launch.control,
-    memory: createRunMemoryExpansion({ modelOrigin: config.memory.modelOrigin, binding: tools.runMemory, context: memoryContext, frozen, appId: identity.app.appId,
+    memory: createRunMemoryExpansion({ ...effectiveLimit, modelOrigin: config.memory.modelOrigin, binding: tools.runMemory, context: memoryContext, frozen, appId: identity.app.appId,
       nextId: scope.domainId, isStopped: () => launch.control.shouldStop() }),
     pack: assembledContext.pack,
     todo: launch.todo,
@@ -726,7 +800,6 @@ async function startAgentRunHere(
       releaseSessionPackBinding({
         released: pinnedPack,
         remaining: scope.activePackBindings(),
-        providedExecutorNames: scope.providedExecutorNames,
         characters: scope.characters,
       });
     }
@@ -745,9 +818,10 @@ async function snapshotRunPolicy(
   scope: Pick<RuntimeScope, "rules" | "posture" | "approval" | "runtime" | "policySnapshots">,
   sandbox: RuntimeScope["posture"]["sandbox"],
   durable: boolean,
+  packRules: RuntimeScope["rules"],
 ): Promise<ReturnType<typeof freezePolicy>> {
   const snapshot = freezePolicy({
-    rules: scope.rules,
+    rules: packRules.length ? [...scope.rules, ...packRules] : scope.rules,
     posture: { ...scope.posture, sandbox },
     approval: scope.approval,
     takenAtMs: (await scope.runtime.readClock()).wallTimeMs,

@@ -1,3 +1,5 @@
+import { sessionCommands } from "../src/session/core/index.js";
+import { hostRows, openForInspection } from "./support/storage-inspection.js";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -5,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { createRuntime, type ModelEvent, type Run } from "../src/index.js";
+import { type ModelEvent, type Run } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import type { StorageCommitInput } from "../src/host/core/index.js";
@@ -25,10 +27,10 @@ afterEach(() => {
   root = undefined;
 });
 
-const isStreamed = (event: ModelEvent): boolean => event.type === "text-delta" || event.type === "reasoning-delta";
+const isStreamed = (event: ModelEvent): boolean => event.type === "text-delta" || event.type === "reasoning-delta" || event.type === "tool-generation";
 
 async function ready(host = createMemoryHost()) {
-  const runtime = await createRuntime({ app: APP, host, network: { model: true } });
+  const runtime = await openForInspection({ app: APP, host, network: { model: true } });
   const credential = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode(SECRET) } });
   const start = {
     protocol: "openai-compatible" as const,
@@ -81,7 +83,7 @@ describe("流式文字先推后存", () => {
     expect(before.observed.some((event) => event.type === "fallback")).toBe(false);
 
     let modelCalls = 0;
-    const runtime = await createRuntime({ app: APP, host: {
+    const runtime = await openForInspection({ app: APP, host: {
       ...createNodeHost({ storageRoot: join(temp, "store") }),
       prepareModelNetwork: async () => { modelCalls += 1; throw new Error("No model during recovery"); },
     } });
@@ -97,7 +99,7 @@ describe("流式文字先推后存", () => {
       expect(closed.slice(0, saved.length)).toEqual(saved);
       expect(closed.slice(saved.length).map((event) => event.type)).toEqual(["run-recovered", "failed"]);
       // 收口留下的只有占住下一块号的栅栏（没有起止号）。
-      expect((await runtime.store.list({ kind: "run-blocks" })).records.map((record) => record.metadata)).toEqual([{ sessionId: before.session.id, runId: before.run.id, closed: true }]);
+      expect((await hostRows(runtime).list({ kind: "run-blocks" })).records.map((record) => record.metadata)).toEqual([{ sessionId: before.session.id, runId: before.run.id, closed: true }]);
       expect(modelCalls).toBe(0);
     } finally { await runtime.shutdown(); }
   }, 30_000);
@@ -106,7 +108,7 @@ describe("流式文字先推后存", () => {
     const { runtime, host, start } = await ready();
     const session = await runtime.sessions.create();
     let late: ((event: ModelEvent) => void) | undefined;
-    const run = await session.startRun(start, async ({ emit }) => {
+    const run = await sessionCommands(session).startRun(start, async ({ emit }) => {
       emit({ type: "text-delta", text: "on time" });
       emit({ type: "completed" });
       late = emit;
@@ -127,9 +129,41 @@ describe("流式文字先推后存", () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(seen.map((event) => event.type)).toEqual(["prompt", "text-delta", "completed"]);
       expect((await session.replay(run.ref)).map((event) => event.type)).toEqual(["prompt", "text-delta", "completed"]);
-      expect((await runtime.store.list({ kind: "run-blocks" })).records).toEqual([]);
+      expect((await hostRows(runtime).list({ kind: "run-blocks" })).records).toEqual([]);
       expect(writes).toEqual([]);
     } finally { await runtime.shutdown(); }
+  });
+
+  it("已确认的输入不被下一块拒写推翻", async () => {
+    const { runtime, host, start } = await ready();
+    const session = await runtime.sessions.create();
+    const commit = host.storage.commit.bind(host.storage);
+    const gate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    let blocks = 0;
+    host.storage.commit = async input => {
+      if (input.kind.endsWith("~run-blocks")) {
+        if (++blocks === 2) throw new Error("second block refused");
+        entered.resolve();
+        await gate.promise;
+      }
+      return commit(input);
+    };
+    const ack = Promise.withResolvers<boolean>();
+    const run = await sessionCommands(session).startRun(start, async ({ emit, flushProgress }) => {
+      emit({ type: "prompt", role: "user", steerId: "confirmed", atMs: 123, source: "peer", text: "saved" });
+      void flushProgress("current").then(() => ack.resolve(true), () => ack.resolve(false));
+      await entered.promise;
+      emit({ type: "text-delta", text: "x".repeat(8192) });
+      gate.resolve();
+      await flushProgress().catch(() => undefined);
+    });
+    try {
+      await settled(run);
+      expect(blocks).toBe(2);
+      expect(await ack.promise).toBe(true);
+      expect((await session.inputQueue()).queued.map(item => item.text)).toEqual(["saved"]);
+    } finally { gate.resolve(); await runtime.shutdown(); }
   });
 
   it("写块挂起时取消：收成 cancelled，推过的片段全在回放里", async () => {
@@ -142,7 +176,7 @@ describe("流式文字先推后存", () => {
       if (input.kind.endsWith("~run-blocks")) { entered.resolve(); await gate.promise; }
       return commit(input);
     };
-    const run = await session.startRun(start, async ({ emit, flushProgress, onCancelRequest }) => {
+    const run = await sessionCommands(session).startRun(start, async ({ emit, flushProgress, onCancelRequest }) => {
       const cancelled = new Promise<void>((resolve) => onCancelRequest(resolve));
       for (let i = 0; i < 10; i += 1) emit({ type: "text-delta", text: `a${i} ` });
       void flushProgress().catch(() => undefined);
@@ -162,7 +196,7 @@ describe("流式文字先推后存", () => {
       const replayed = await session.replay(run.ref);
       expect(replayed).toEqual(seen);
       expect(replayed.filter(isStreamed)).toHaveLength(20);
-      expect((await runtime.store.list({ kind: "run-blocks" })).records).toEqual([]);
+      expect((await hostRows(runtime).list({ kind: "run-blocks" })).records).toEqual([]);
     } finally { gate.resolve(); await runtime.shutdown(); }
   });
 
@@ -176,7 +210,7 @@ describe("流式文字先推后存", () => {
       return discard(input);
     };
     const step = Promise.withResolvers<void>();
-    const run = await session.startRun(start, async ({ emit, flushProgress }) => {
+    const run = await sessionCommands(session).startRun(start, async ({ emit, flushProgress }) => {
       // 每次 flush 一块；块数和字节都会触发并块。
       for (let i = 0; i < 80; i += 1) {
         emit({ type: "text-delta", text: `part ${i} ${"x".repeat(i)} ` });
@@ -191,8 +225,8 @@ describe("流式文字先推后存", () => {
     run.subscribe((event) => seen.push(event));
     try {
       for (let i = 0; i < 200 && !seen.some((event) => event.type === "tool-call"); i += 1) await new Promise((r) => setTimeout(r, 5));
-      const head = (await runtime.store.list({ kind: "runs" })).records.find((record) => record.id.endsWith(run.ref.id))!;
-      const blocks = (await runtime.store.list({ kind: "run-blocks" })).records;
+      const head = (await hostRows(runtime).list({ kind: "runs" })).records.find((record) => record.id.endsWith(run.ref.id))!;
+      const blocks = (await hostRows(runtime).list({ kind: "run-blocks" })).records;
       // 并过（`through` 往前走了），旧块却没删掉：它们的起始号都在 `through` 之前。
       expect(head.metadata.through as number).toBeGreaterThan(1);
       expect(blocks.some((record) => (record.metadata.to as number) <= (head.metadata.through as number))).toBe(true);
@@ -210,7 +244,7 @@ describe("流式文字先推后存", () => {
       await settled(run);
       expect(await session.replay(run.ref)).toEqual(seen);
       // 删不掉过的旧块在终态时补删。
-      expect((await runtime.store.list({ kind: "run-blocks" })).records).toEqual([]);
+      expect((await hostRows(runtime).list({ kind: "run-blocks" })).records).toEqual([]);
     } finally { step.resolve(); await runtime.shutdown(); }
   });
 
@@ -231,7 +265,7 @@ describe("流式文字先推后存", () => {
     host.storage.commit = async (input) => { count([input]); return commit(input); };
     host.storage.commitBatch = async (inputs) => { count(inputs); return batch(inputs); };
     const N = 4000;
-    const run = await session.startRun(start, async ({ emit, flushProgress }) => {
+    const run = await sessionCommands(session).startRun(start, async ({ emit, flushProgress }) => {
       for (let i = 0; i < N; i += 1) {
         emit({ type: "text-delta", text: `token${i} ` });
         // 隔一阵让写链跑起来，像真实的流那样分好几块存。
@@ -254,7 +288,7 @@ describe("流式文字先推后存", () => {
     // 开场够大，几块小块既不到并块的字节也不到块数：五块都留在盘上。
     const big = { ...start, messages: [{ role: "user" as const, text: `opening ${"o".repeat(100_000)}` }] };
     const step = Promise.withResolvers<void>();
-    const run = await session.startRun(big, async ({ emit, flushProgress }) => {
+    const run = await sessionCommands(session).startRun(big, async ({ emit, flushProgress }) => {
       for (let i = 0; i < 5; i += 1) {
         emit({ type: "text-delta", text: `part-${i} ` });
         await flushProgress();
@@ -267,12 +301,12 @@ describe("流式文字先推后存", () => {
     try {
       for (let i = 0; i < 200 && seen.filter(isStreamed).length < 5; i += 1) await new Promise((r) => setTimeout(r, 5));
       await new Promise((r) => setTimeout(r, 20));
-      const blocks = [...(await runtime.store.list({ kind: "run-blocks" })).records]
+      const blocks = [...(await hostRows(runtime).list({ kind: "run-blocks" })).records]
         .sort((a, b) => (a.metadata.from as number) - (b.metadata.from as number));
       expect(blocks).toHaveLength(5);
       expect(await session.readRunProgress(run.ref)).toEqual(seen);
       expect(runtime.ledgerFailures).toEqual([]);
-      await runtime.store.discard({ kind: "run-blocks", id: blocks[2]!.id });
+      await hostRows(runtime).discard({ kind: "run-blocks", id: blocks[2]!.id });
       const saved = await session.readRunProgress(run.ref);
       expect(saved).toEqual(seen.slice(0, 3));
       const reported = runtime.ledgerFailures.filter((entry) => entry.kind === "ledger-write-failed");
@@ -291,7 +325,7 @@ describe("流式文字先推后存", () => {
     const { runtime, start } = await ready();
     const session = await runtime.sessions.create();
     const done = Promise.withResolvers<void>();
-    const run = await session.startRun(start, async ({ emit, flushProgress }) => {
+    const run = await sessionCommands(session).startRun(start, async ({ emit, flushProgress }) => {
       for (let i = 0; i < 400; i += 1) {
         emit({ type: "text-delta", text: `t${i} ` });
         emit({ type: "tool-call", call: { id: `c${i}`, name: "read", input: {} } });
@@ -317,7 +351,7 @@ describe("流式文字先推后存", () => {
       expect(runtime.ledgerFailures).toEqual([]);
       done.resolve();
       await settled(run);
-      expect((await runtime.store.list({ kind: "run-blocks" })).records).toEqual([]);
+      expect((await hostRows(runtime).list({ kind: "run-blocks" })).records).toEqual([]);
     } finally { done.resolve(); await runtime.shutdown(); }
   });
 
@@ -339,7 +373,7 @@ describe("流式文字先推后存", () => {
     };
     host.storage.commit = async (input) => { count([input]); return commit(input); };
     host.storage.commitBatch = async (inputs) => { count(inputs); return batch(inputs); };
-    const run = await session.startRun(start, async ({ emit, flushProgress }) => {
+    const run = await sessionCommands(session).startRun(start, async ({ emit, flushProgress }) => {
       for (let i = 0; i < 1500; i += 1) {
         emit({ type: "tool-call", call: { id: `call-${i}`, name: "read", input: { path: `f${i}.txt` } } });
         await flushProgress();
@@ -368,7 +402,7 @@ describe("流式文字先推后存", () => {
       return commit(input);
     };
     const N = 600;
-    const run = await session.startRun(start, async ({ emit, flushProgress }) => {
+    const run = await sessionCommands(session).startRun(start, async ({ emit, flushProgress }) => {
       for (let i = 0; i < N; i += 1) {
         emit({ type: "tool-call", call: { id: `c${i}`, name: "read", input: {} } });
         await flushProgress();
@@ -401,7 +435,7 @@ describe("流式文字先推后存", () => {
     host.storage.readSecure = async (input) => { if (input.kind.endsWith("~run-blocks")) await slow(); return readSecure(input); };
     const done = Promise.withResolvers<void>();
     let finished = false;
-    const run = await session.startRun(start, async ({ emit, flushProgress }) => {
+    const run = await sessionCommands(session).startRun(start, async ({ emit, flushProgress }) => {
       for (let i = 0; i < 1500; i += 1) {
         emit({ type: "text-delta", text: `t${i} ` });
         emit({ type: "tool-call", call: { id: `c${i}`, name: "read", input: {} } });
@@ -431,7 +465,7 @@ describe("流式文字先推后存", () => {
         while (!finished) {
           const before = boundaries(seen);
           try {
-            const read = await readUnfinishedRun(runtime.store, session.ref.id, run.ref.id, (error) => gaps.push(error));
+            const read = await readUnfinishedRun(hostRows(runtime), session.ref.id, run.ref.id, (error) => gaps.push(error));
             bare.reads += 1;
             expect(boundaries(read!.events)).toBeGreaterThanOrEqual(before);
           } catch (error) {
@@ -464,7 +498,7 @@ describe("流式文字先推后存", () => {
       return commit(input);
     };
     const next = Promise.withResolvers<void>();
-    const run = await session.startRun(start, async ({ emit, flushProgress, onCancelRequest }) => {
+    const run = await sessionCommands(session).startRun(start, async ({ emit, flushProgress, onCancelRequest }) => {
       emit({ type: "tool-call", call: { id: "a", name: "read", input: {} } });
       await flushProgress();
       await next.promise;
@@ -475,15 +509,15 @@ describe("流式文字先推后存", () => {
     const ended = settled(run);
     const { closeInterruptedRun } = await import("../src/session/core/recovery.js");
     try {
-      for (let i = 0; i < 100 && (await runtime.store.list({ kind: "run-blocks" })).records.length === 0; i += 1) await new Promise((r) => setTimeout(r, 5));
+      for (let i = 0; i < 100 && (await hostRows(runtime).list({ kind: "run-blocks" })).records.length === 0; i += 1) await new Promise((r) => setTimeout(r, 5));
       holding = true;
       next.resolve();
       await entered.promise;
-      const head = (await runtime.store.list({ kind: "runs" })).records.find((record) => record.id.endsWith(run.ref.id))!;
-      await closeInterruptedRun({ store: runtime.store, session: session.ref, run: run.ref, expectedVersion: head.version, atMs: 1, operations: [] });
+      const head = (await hostRows(runtime).list({ kind: "runs" })).records.find((record) => record.id.endsWith(run.ref.id))!;
+      await closeInterruptedRun({ store: hostRows(runtime), session: session.ref, run: run.ref, expectedVersion: head.version, atMs: 1, operations: [] });
       gate.resolve();
       expect(await ended).toMatchObject({ type: "failed", error: { code: "SESSION_LEDGER_COMMIT_FAILED" } });
-      const left = (await runtime.store.list({ kind: "run-blocks" })).records;
+      const left = (await hostRows(runtime).list({ kind: "run-blocks" })).records;
       expect(left.map((record) => record.metadata)).toEqual([{ sessionId: session.ref.id, runId: run.ref.id, closed: true }]);
       const closed = await (await runtime.sessions.open(session.ref))!.replay(run.ref);
       expect(closed.filter((event) => event.type === "tool-call").map((event) => (event as { call: { id: string } }).call.id)).toEqual(["a"]);
@@ -494,7 +528,7 @@ describe("流式文字先推后存", () => {
     const { runtime, start } = await ready();
     const session = await runtime.sessions.create();
     const asked = Promise.withResolvers<void>();
-    const run = await session.startRun(start, async ({ emit, flushProgress, onCancelRequest }) => {
+    const run = await sessionCommands(session).startRun(start, async ({ emit, flushProgress, onCancelRequest }) => {
       emit({ type: "text-delta", text: "before crash " });
       emit({ type: "tool-call", call: { id: "c", name: "read", input: {} } });
       await flushProgress();
@@ -505,14 +539,14 @@ describe("流式文字先推后存", () => {
     const closeInterruptedRun = (await import("../src/session/core/recovery.js")).closeInterruptedRun;
     const gaps: unknown[] = [];
     try {
-      const close = (version: number) => closeInterruptedRun({ store: runtime.store, session: session.ref, run: run.ref,
+      const close = (version: number) => closeInterruptedRun({ store: hostRows(runtime), session: session.ref, run: run.ref,
         expectedVersion: version, atMs: 1, operations: [], onGap: (error) => gaps.push(error) });
-      const head = (await runtime.store.list({ kind: "runs" })).records.find((record) => record.id.endsWith(run.ref.id))!;
+      const head = (await hostRows(runtime).list({ kind: "runs" })).records.find((record) => record.id.endsWith(run.ref.id))!;
       await close(head.version);
       // 收口提交后、删块前崩溃：0 号块还在。
       const leftover = { kind: "run-blocks", id: `${session.ref.id}.${run.ref.id}.0`, expectedVersion: 0,
         metadata: { sessionId: session.ref.id, runId: run.ref.id, from: 1, to: 3 }, secureBody: new TextEncoder().encode("{}") };
-      await runtime.store.commit(leftover);
+      await hostRows(runtime).commit(leftover);
       await close(head.version);
       expect(gaps).toEqual([]);
     } finally { await runtime.shutdown(); }
@@ -524,7 +558,7 @@ describe("流式文字先推后存", () => {
     const asked = Promise.withResolvers<void>();
     // 开场够大，四块都不并、都留在盘上。
     const big = { ...start, messages: [{ role: "user" as const, text: `opening ${"o".repeat(100_000)}` }] };
-    const run = await session.startRun(big, async ({ emit, flushProgress, onCancelRequest }) => {
+    const run = await sessionCommands(session).startRun(big, async ({ emit, flushProgress, onCancelRequest }) => {
       for (let i = 0; i < 4; i += 1) { emit({ type: "tool-call", call: { id: `c${i}`, name: "read", input: {} } }); await flushProgress(); }
       asked.resolve();
       await new Promise<void>((resolve) => onCancelRequest(resolve));
@@ -533,22 +567,22 @@ describe("流式文字先推后存", () => {
     try {
       await asked.promise;
       const id = `${session.ref.id}.${run.ref.id}.1`;
-      const broken = (await runtime.store.get({ kind: "run-blocks", id }))!;
-      const body = await runtime.store.readSecure({ kind: "run-blocks", id });
-      await runtime.store.commit({ kind: "run-blocks", id, expectedVersion: broken.version,
+      const broken = (await hostRows(runtime).get({ kind: "run-blocks", id }))!;
+      const body = await hostRows(runtime).readSecure({ kind: "run-blocks", id });
+      await hostRows(runtime).commit({ kind: "run-blocks", id, expectedVersion: broken.version,
         metadata: { ...broken.metadata, from: (broken.metadata.from as number) + 5, to: (broken.metadata.to as number) + 5 }, secureBody: body });
       const gaps: unknown[] = [];
-      const head = (await runtime.store.list({ kind: "runs" })).records.find((record) => record.id.endsWith(run.ref.id))!;
-      await closeInterruptedRun({ store: runtime.store, session: session.ref, run: run.ref, expectedVersion: head.version, atMs: 1,
+      const head = (await hostRows(runtime).list({ kind: "runs" })).records.find((record) => record.id.endsWith(run.ref.id))!;
+      await closeInterruptedRun({ store: hostRows(runtime), session: session.ref, run: run.ref, expectedVersion: head.version, atMs: 1,
         operations: [], onGap: (error) => gaps.push(error) });
       expect(gaps).toHaveLength(1);
       expect(gaps[0]).toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
-      const closed = (await runtime.store.list({ kind: "runs" })).records.find((record) => record.id.endsWith(run.ref.id))!;
+      const closed = (await hostRows(runtime).list({ kind: "runs" })).records.find((record) => record.id.endsWith(run.ref.id))!;
       expect(closed.metadata.state).toBe("failed");
       const replayed = await (await runtime.sessions.open(session.ref))!.replay(run.ref);
       expect(replayed.filter((event) => event.type === "tool-call")).toHaveLength(1);
       // 没放栅栏；接不上的坏块和它前后的块都按号删了。
-      expect((await runtime.store.list({ kind: "run-blocks" })).records).toEqual([]);
+      expect((await hostRows(runtime).list({ kind: "run-blocks" })).records).toEqual([]);
     } finally { await runtime.shutdown(); }
   });
 
@@ -556,7 +590,7 @@ describe("流式文字先推后存", () => {
     const { runtime, start } = await ready();
     const session = await runtime.sessions.create();
     const asked = Promise.withResolvers<void>();
-    const run = await session.startRun(start, async ({ emit, flushProgress, onCancelRequest }) => {
+    const run = await sessionCommands(session).startRun(start, async ({ emit, flushProgress, onCancelRequest }) => {
       emit({ type: "tool-call", call: { id: "c", name: "read", input: {} } });
       await flushProgress();
       asked.resolve();
@@ -567,7 +601,7 @@ describe("流式文字先推后存", () => {
       await asked.promise;
       // 第二次取 Run 记录（读完那一次）时它已不在。
       let runGets = 0;
-      const vanishing = new Proxy(runtime.store, { get(target, key) {
+      const vanishing = new Proxy(hostRows(runtime), { get(target, key) {
         const value = Reflect.get(target, key) as unknown;
         if (key === "get") return async (input: { kind: string; id: string }) => (input.kind === "runs" && ++runGets >= 2 ? undefined : target.get(input));
         return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;

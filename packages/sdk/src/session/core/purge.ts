@@ -1,7 +1,8 @@
-import { assertStorageSegment, encodeMetadata, type StorageRecord } from "../../host/core/index.js";
-import { createPrologueError, mintRef } from "../../kernel/core/index.js";
+import { CHECKPOINT_KIND } from "./checkpoint.js";
+import { assertStorageSegment, encodeMetadata, listAllOfKind, type StorageRecord } from "../../host/core/index.js";
+import { createPrologueError, isPrologueError, mintRef, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import type { ScopedStorageReader } from "../../runtime/core/index.js";
-import { INPUTS_KIND } from "./input-queue.js";
+import { INPUTS_KIND, inputRowsKind } from "./input-queue.js";
 import { ENTRIES_KIND, readPersisted, SESSION_KIND } from "./records.js";
 import { listSessionRunRecords, purgeSessionRunRecords, readPersistedRun, scanSessionRuns, type SessionRunScan } from "./run-journal.js";
 import type { PurgePreview, SessionDeps } from "./session.js";
@@ -13,12 +14,12 @@ export interface SessionPurgeReceipt {
   readonly version: number;
 }
 
-type PurgeRecord = { readonly preview: PurgePreview; readonly phase: "cleaning" | "complete" };
+type PurgeRecord = { readonly preview: PurgePreview; readonly chainRoot?: string; readonly phase: "cleaning" | "complete" };
 const stale = () => createPrologueError("SESSION_PURGE_PREVIEW_STALE", "This purge decision does not match the Session; obtain a current preview before a new decision.");
 const reconcile = () => createPrologueError("STORAGE_RECONCILE_REQUIRED", "The Session has no verifiable purge decision; absence is not proof of completion.");
 
 /** Copy the bounded public decision before the first await. No caller-owned object is retained. */
-export function snapshotPurgePreview(input: PurgePreview): PurgePreview {
+function snapshotSingle(input: PurgePreview): PurgePreview {
   if (!input) throw stale();
   const { sessionRef, runs, resources, destroysKey, atVersion } = input;
   const { kind, id, revision } = sessionRef ?? {};
@@ -28,10 +29,46 @@ export function snapshotPurgePreview(input: PurgePreview): PurgePreview {
   return Object.freeze({ sessionRef: mintRef("session", safeId), runs, resources, destroysKey, atVersion });
 }
 
+export function snapshotPurgePreview(input: PurgePreview): PurgePreview {
+  const own = snapshotSingle(input);
+  if (input.handoffChain === undefined && input.relatedBoards === undefined) return own;
+  if (!Array.isArray(input.handoffChain) || input.handoffChain.length < 2 || !Array.isArray(input.relatedBoards)) throw stale();
+  const ids = new Set<string>();
+  const handoffChain = input.handoffChain.map(one => {
+    if (!one || !Number.isSafeInteger(one.inputsVersion) || one.inputsVersion < 0 ||
+        !Number.isSafeInteger(one.entriesVersion) || one.entriesVersion < 0) throw stale();
+    const { sessionRef, runs, resources, atVersion } = snapshotSingle({ ...one, destroysKey: true });
+    if (ids.has(sessionRef.id) || !atVersion) throw stale();
+    ids.add(sessionRef.id);
+    return Object.freeze({ sessionRef, runs, resources, atVersion, inputsVersion: one.inputsVersion as number, entriesVersion: one.entriesVersion as number });
+  });
+  const self = handoffChain.find(one => one.sessionRef.id === own.sessionRef.id);
+  if (!self || self.atVersion !== own.atVersion || !own.destroysKey ||
+      handoffChain.reduce((n, one) => n + one.runs, 0) !== own.runs ||
+      handoffChain.reduce((n, one) => n + one.resources, 0) !== own.resources) throw stale();
+  const relatedBoards = input.relatedBoards.map(entry => {
+    if (entry?.ref?.kind !== "task-board" || entry.ref.revision !== 1 ||
+        !Number.isSafeInteger(entry.version) || entry.version < 0) throw stale();
+    return Object.freeze({ ref: mintRef("task-board", assertStorageSegment(entry.ref.id, "id")), version: entry.version as number });
+  });
+  return Object.freeze({ ...own, handoffChain: Object.freeze(handoffChain), relatedBoards: Object.freeze(relatedBoards) });
+}
+
+function sameBoards(a: PurgePreview["relatedBoards"], b: PurgePreview["relatedBoards"]) {
+  return a?.length === b?.length && (a ?? []).every((item, i) =>
+    item.ref.id === b![i]!.ref.id && item.version === b![i]!.version);
+}
+
 function samePreview(a: PurgePreview, b: PurgePreview): boolean {
   return a.sessionRef.id === b.sessionRef.id && a.sessionRef.kind === b.sessionRef.kind
     && a.sessionRef.revision === b.sessionRef.revision && a.atVersion === b.atVersion
-    && a.runs === b.runs && a.resources === b.resources && a.destroysKey === b.destroysKey;
+    && a.runs === b.runs && a.resources === b.resources && a.destroysKey === b.destroysKey
+    && a.handoffChain?.length === b.handoffChain?.length && sameBoards(a.relatedBoards, b.relatedBoards)
+    && (a.handoffChain ?? []).every((item, index) => {
+      const other = b.handoffChain![index]!;
+      return item.sessionRef.id === other.sessionRef.id && item.atVersion === other.atVersion &&
+        item.inputsVersion === other.inputsVersion && item.entriesVersion === other.entriesVersion && item.runs === other.runs && item.resources === other.resources;
+    });
 }
 
 export function readPurgeDecision(record: StorageRecord): PurgeRecord {
@@ -42,7 +79,9 @@ export function readPurgeDecision(record: StorageRecord): PurgeRecord {
   if (preview.sessionRef.id !== record.id || !preview.destroysKey || preview.atVersion < 1
     || record.version !== preview.atVersion + (held.purge.phase === "cleaning" ? 1 : 2)
     || record.hasSecureBody) throw reconcile();
-  return { preview, phase: held.purge.phase };
+  const { chainRoot } = held.purge;
+  if (chainRoot !== undefined && (typeof chainRoot !== "string" || !chainRoot)) throw reconcile();
+  return { preview, phase: held.purge.phase, ...(chainRoot && { chainRoot }) };
 }
 
 export async function assertSessionPresent(store: ScopedStorageReader, id: string): Promise<StorageRecord> {
@@ -93,31 +132,105 @@ export function revocable(session: string, runs: ReadonlyMap<string, readonly st
 }
 
 /** Counts and the root version are one decision; a changed root requires a new preview. */
-export async function previewSessionPurge(store: ScopedStorageReader, id: string, reviewsOf?: ReviewsOf): Promise<PurgePreview> {
-  return (await previewSessionPurges(store, [id], reviewsOf))[0]!;
+type HandoffPurge = SessionDeps["handoffPurge"];
+export async function previewSessionPurge(store: ScopedStorageReader, id: string, reviewsOf?: ReviewsOf, related?: HandoffPurge): Promise<PurgePreview> {
+  return (await previewSessionPurges(store, [id], reviewsOf, related))[0]!;
 }
 
-/** 一批会话的预览共用一次扫盘（删一个项目时几百条会话，逐条扫就是平方级读盘）。任何一条不在了整批失败。 */
-export async function previewSessionPurges(store: ScopedStorageReader, ids: readonly string[], reviewsOf?: ReviewsOf): Promise<readonly PurgePreview[]> {
-  const before = await Promise.all(ids.map(id => assertSessionPresent(store, id)));
-  const scan = await scanSessionRuns(store, new Set(ids));
-  const previews: PurgePreview[] = [];
-  for (const [at, id] of ids.entries()) {
-    const records = scan.records.get(id) ?? [];
-    const after = await assertSessionPresent(store, id);
-    if (before[at]!.version !== after.version) throw stale();
-    previews.push(snapshotPurgePreview({ sessionRef: mintRef("session", id), runs: records.filter(one => !one.tombstoned).length,
-      resources: heldResourceCount(id, runResources(records, true), reviewsOf), destroysKey: true, atVersion: after.version }));
+function counts(id: string, scan: SessionRunScan, reviewsOf?: ReviewsOf) {
+  const records = scan.records.get(id) ?? [];
+  return { runs: records.filter(one => !one.tombstoned).length,
+    resources: heldResourceCount(id, runResources(records, true), reviewsOf) };
+}
+
+/** Read each member at most once per pass. Shared run history is still scanned just once. */
+export async function previewSessionPurges(store: ScopedStorageReader, ids: readonly string[], reviewsOf?: ReviewsOf, related?: HandoffPurge): Promise<readonly PurgePreview[]> {
+  const before = new Map<string, StorageRecord>();
+  const read = async (id: string) => {
+    const record = before.get(id) ?? await assertSessionPresent(store, id);
+    before.set(id, record);
+    return readPersisted(record)!;
+  };
+  const chains = new Map<string, string[]>();
+  for (const id of ids) {
+    if (chains.has(id)) continue;
+    const source = await read(id);
+    if (!source.handoffPredecessor && !source.sessionSuccessor) continue;
+    const members = [id], seen = new Set(members);
+    let left = source, right = source;
+    while (left.handoffPredecessor) {
+      const previous = left.handoffPredecessor;
+      if (seen.has(previous)) throw reconcile();
+      left = await read(previous);
+      if (left.sessionSuccessor?.id !== members.at(-1)) throw reconcile();
+      seen.add(previous); members.push(previous);
+    }
+    members.reverse();
+    while (right.sessionSuccessor) {
+      const next = right.sessionSuccessor.id;
+      if (seen.has(next)) throw reconcile();
+      right = await read(next);
+      if (right.handoffPredecessor !== members.at(-1)) throw reconcile();
+      seen.add(next); members.push(next);
+    }
+    for (const member of members) chains.set(member, members);
   }
-  return previews;
+  const scan = await scanSessionRuns(store, new Set(before.keys()));
+  const previews = new Map<string, PurgePreview>();
+  for (const id of before.keys()) {
+    const after = await assertSessionPresent(store, id);
+    if (before.get(id)!.version !== after.version) throw stale();
+    previews.set(id, snapshotSingle({ sessionRef: mintRef("session", id), ...counts(id, scan, reviewsOf),
+      destroysKey: true, atVersion: after.version }));
+  }
+  for (const members of new Set(chains.values())) {
+    const handoffChain = await Promise.all(members.map(async id => {
+      const { sessionRef, atVersion, runs, resources } = previews.get(id)!;
+      const inputsVersion = (await store.get({ kind: INPUTS_KIND, id }))?.version ?? 0;
+      const entriesVersion = (await store.get({ kind: ENTRIES_KIND, id }))?.version ?? 0;
+      return Object.freeze({ sessionRef, atVersion, runs, resources, inputsVersion, entriesVersion });
+    }));
+    const root = snapshotPurgePreview({ ...previews.get(members[0]!)!, handoffChain,
+      runs: handoffChain.reduce((n, p) => n + p.runs, 0), resources: handoffChain.reduce((n, p) => n + p.resources, 0),
+      relatedBoards: related?.boards(new Set(members)) ?? [] });
+    for (const member of handoffChain) {
+      previews.set(member.sessionRef.id, Object.freeze({ ...root, sessionRef: member.sessionRef, atVersion: member.atVersion }));
+    }
+  }
+  return ids.map(id => previews.get(id)!);
 }
 
-type PurgeDeps = Pick<SessionDeps, "store" | "lifecycle" | "assertMutable" | "purgeOrchestrationRecords" | "onPurge"
+type PurgeDeps = Pick<SessionDeps, "onSessionTransition" | "store" | "handoffPurge" | "lifecycle" | "assertMutable" | "purgeOrchestrationRecords" | "onPurge"
   | "reviewResourcesOf" | "purgeResources">;
 
+/** A direct retry can name any member. Only the root holds the full accepted handoff decision. */
+async function directDecision(deps: PurgeDeps, ref: ExactRef<"session">): Promise<PurgePreview> {
+  const { id, revision } = validateExactRef(ref, "session");
+  if (revision !== 1) throw stale();
+  try {
+    return await previewSessionPurge(deps.store, id, deps.reviewResourcesOf, deps.handoffPurge);
+  } catch (error) {
+    if (!isPrologueError(error) || error.code !== "SESSION_NOT_ACTIVE") throw error;
+  }
+  const accepted = async (member: string) => {
+    const record = await deps.store.get({ kind: SESSION_KIND, id: member });
+    if (!record || record.tombstoned) throw reconcile();
+    return readPurgeDecision(record);
+  };
+  const own = await accepted(id);
+  if (!own.chainRoot) return own.preview;
+  const root = own.chainRoot === id ? own : await accepted(own.chainRoot);
+  const chain = root.preview.handoffChain;
+  if (!chain || chain[0]?.sessionRef.id !== own.chainRoot || root.chainRoot !== own.chainRoot ||
+      !chain.some(member => member.sessionRef.id === id)) throw reconcile();
+  return snapshotPurgePreview({ ...root.preview, sessionRef: own.preview.sessionRef, atVersion: own.preview.atVersion });
+}
+
 /** Session owns the original decision, irreversible barrier, child cleanup and terminal receipt. */
-export async function purgeSession(deps: PurgeDeps, submitted: PurgePreview): Promise<SessionPurgeReceipt> {
-  return (await runPurge(deps, [submitted], false))![0]!;
+export async function purgeSession(deps: PurgeDeps, submitted: PurgePreview | ExactRef<"session">): Promise<SessionPurgeReceipt> {
+  const preview = submitted && "kind" in submitted && !("sessionRef" in submitted)
+    ? await directDecision(deps, submitted) : submitted as PurgePreview;
+  return (await runPurge(deps, [preview], false))![0]!;
 }
 
 /**
@@ -140,8 +253,9 @@ export async function purgeSessionIfEmpty(deps: PurgeDeps, preview: PurgePreview
 async function holdsNothing(store: ScopedStorageReader, record: StorageRecord): Promise<boolean> {
   const held = readPersisted(record);
   if ((held?.runs?.length ?? 0) > 0 || (held?.injected?.length ?? 0) > 0) return false;
+  if ((await store.list({ kind: inputRowsKind(record.id), limit: 1 })).records.length) return false;
   if ((await listSessionRunRecords(store, record.id)).some(one => !one.tombstoned)) return false;
-  for (const kind of [ENTRIES_KIND, INPUTS_KIND]) {
+  for (const kind of [ENTRIES_KIND, INPUTS_KIND, CHECKPOINT_KIND]) {
     const child = await store.get({ kind, id: record.id });
     if (child && !child.tombstoned) return false;
   }
@@ -155,11 +269,56 @@ function inLanes<T>(lifecycle: PurgeDeps["lifecycle"], ids: readonly string[], w
 }
 
 async function runPurge(deps: PurgeDeps, submitted: readonly PurgePreview[], onlyIfEmpty: boolean): Promise<readonly SessionPurgeReceipt[] | undefined> {
-  const previews = submitted.map(snapshotPurgePreview), ids = previews.map(one => one.sessionRef.id);
-  if (new Set(ids).size !== ids.length || previews.some(one => !one.destroysKey || one.atVersion < 1)) throw stale();
+  const requested = submitted.map(snapshotPurgePreview);
+  if (new Set(requested.map(one => one.sessionRef.id)).size !== requested.length ||
+      requested.some(one => !one.destroysKey || one.atVersion < 1)) throw stale();
+  const byId = new Map<string, PurgePreview>();
+  const links = new Map<string, { chainRoot: string; previous?: string | undefined; next?: string | undefined; inputsVersion: number; entriesVersion: number }>();
+  const add = (one: PurgePreview) => {
+    const known = byId.get(one.sessionRef.id);
+    if (known && !samePreview(known, one)) throw stale();
+    byId.set(one.sessionRef.id, one);
+  };
+  for (const request of requested) {
+    const chain = request.handoffChain;
+    if (!chain) { add(request); continue; }
+    if (onlyIfEmpty) return undefined;
+    for (const [index, item] of chain.entries()) {
+      const { sessionRef, atVersion, inputsVersion } = item;
+      const chainRoot = chain[0]!.sessionRef.id;
+      const existing = links.get(sessionRef.id);
+      if (existing && existing.chainRoot !== chainRoot) throw stale();
+      links.set(sessionRef.id, { chainRoot, previous: chain[index - 1]?.sessionRef.id, next: chain[index + 1]?.sessionRef.id, inputsVersion, entriesVersion: item.entriesVersion });
+      // Only the first receipt carries the whole decision. The rest stay constant-size.
+      add(index === 0 ? Object.freeze({ ...request, sessionRef, atVersion }) : snapshotSingle({ ...item, destroysKey: true }));
+    }
+  }
+  const previews = [...byId.values()], ids = [...byId.keys()];
   deps.assertMutable?.();
   // A conditional purge starts its lifecycle transition only once it knows it will purge: a Session that turns out
   // to hold something must not invalidate concurrent reads or starts on it.
+  const ended: string[] = [];
+  // A purge decision can outlive both the Host response and any later cleanup failure.
+  const recordDecision = async <T>(prior: readonly StorageRecord[], commit: () => Promise<T>): Promise<T> => {
+    const active = prior.filter(row => readPersisted(row)?.state === "active");
+    try {
+      const receipt = await commit();
+      for (const { id } of active) ended.push(id);
+      return receipt;
+    } catch (error) {
+      if (!(isPrologueError(error) && error.code === "STORAGE_CONFLICT")) {
+        for (const { id } of active) {
+          const saved = await deps.store.get({ kind: SESSION_KIND, id }).then(row => {
+            if (!row || row.tombstoned) return false;
+            const decision = readPurgeDecision(row);
+            return decision.chainRoot === links.get(id)?.chainRoot && samePreview(decision.preview, byId.get(id)!);
+          }).catch(() => false);
+          if (saved) ended.push(id);
+        }
+      }
+      throw error;
+    }
+  };
   const finishes = onlyIfEmpty ? [] : ids.map(id => deps.lifecycle.begin(id));
   try {
     return await inLanes(deps.lifecycle, [...ids].sort(), async () => {
@@ -169,26 +328,72 @@ async function runPurge(deps: PurgeDeps, submitted: readonly PurgePreview[], onl
       for (const preview of previews) {
         const record = await deps.store.get({ kind: SESSION_KIND, id: preview.sessionRef.id });
         if (!record || record.tombstoned) throw reconcile();
-        if (readPersisted(record)?.state === "purged") {
-          if (!samePreview(preview, readPurgeDecision(record).preview)) throw stale();
+        const held = readPersisted(record)!;
+        const link = links.get(record.id);
+        if (held.state === "purged") {
+          const stored = readPurgeDecision(record);
+          if (stored.chainRoot !== link?.chainRoot || !samePreview(preview, stored.preview)) throw stale();
         } else if (onlyIfEmpty && (record.version !== preview.atVersion || !await holdsNothing(deps.store, record))) {
           return undefined;
-        } else if (record.version !== preview.atVersion) throw stale();
+        } else {
+          if (record.version !== preview.atVersion || held.handoffPredecessor !== link?.previous || held.sessionSuccessor?.id !== link?.next) throw stale();
+          if (link && (((await deps.store.get({ kind: INPUTS_KIND, id: record.id }))?.version ?? 0) !== link.inputsVersion ||
+              ((await deps.store.get({ kind: ENTRIES_KIND, id: record.id }))?.version ?? 0) !== link.entriesVersion)) throw stale();
+        }
         records.push(record);
       }
       if (onlyIfEmpty) finishes.push(deps.lifecycle.begin(ids[0]!));
+      // A plausible count supplied by the caller is not the scope of the decision.
+      // Reuse this scan during cleanup. Already committed decisions can be half
+      // cleaned and must be matched against their stored receipt, never recounted.
+      const fresh = new Set(records.filter(row => readPersisted(row)?.state !== "purged").map(row => row.id));
+      const verified = fresh.size ? await scanSessionRuns(deps.store, new Set(ids)) : undefined;
+      const groups = previews.filter(one => one.handoffChain && fresh.has(one.sessionRef.id));
+      if (verified) for (const preview of previews) {
+        if (!fresh.has(preview.sessionRef.id)) continue;
+        const expected = preview.handoffChain?.[0] ?? preview;
+        const actual = counts(preview.sessionRef.id, verified, deps.reviewResourcesOf);
+        if (actual.runs !== expected.runs || actual.resources !== expected.resources) throw stale();
+      }
+      if (links.size) {
+        const linked = records.filter(row => links.has(row.id) && readPersisted(row)?.state !== "purged");
+        if (linked.length) {
+          const check = () => {
+            deps.assertMutable?.();
+            for (const group of groups) {
+              const current = deps.handoffPurge?.boards(new Set(group.handoffChain!.map(item => item.sessionRef.id))) ?? [];
+              if (!sameBoards(group.relatedBoards, current)) throw stale();
+            }
+            for (const { id } of linked) deps.handoffPurge?.assertIdle(id);
+          };
+          check();
+          const committed = await recordDecision(linked, () => deps.store.commitBatch(linked.map(row => ({
+            kind: SESSION_KIND, id: row.id, expectedVersion: row.version,
+            metadata: encodeMetadata({ state: "purged", purge: { preview: byId.get(row.id)!, chainRoot: links.get(row.id)!.chainRoot, phase: "cleaning" } }),
+          })), { beforeDispatch: check }));
+          const changed = new Map(committed.map(row => [row.id, row]));
+          for (const [at, row] of records.entries()) records[at] = changed.get(row.id) ?? row;
+        }
+      }
       const decisions: { readonly record: StorageRecord; readonly decision: PurgeRecord }[] = [];
       for (const [at, preview] of previews.entries()) {
         let record = records[at]!;
-        if (readPersisted(record)?.state !== "purged") {
+        const previous = readPersisted(record)?.state;
+        if (previous !== "purged") {
           deps.assertMutable?.();
-          record = await deps.store.commit({ kind: SESSION_KIND, id: record.id, expectedVersion: preview.atVersion,
-            metadata: encodeMetadata({ state: "purged", purge: { preview, phase: "cleaning" } }) });
+          record = await recordDecision([record], () => deps.store.commit({ kind: SESSION_KIND, id: record.id, expectedVersion: preview.atVersion,
+            metadata: encodeMetadata({ state: "purged", purge: { preview, phase: "cleaning" } }) }));
         }
         decisions.push({ record, decision: readPurgeDecision(record) });
       }
+      for (const id of ids) deps.lifecycle.markPurged(id);
       const cleaning = new Set(ids.filter((_, at) => decisions[at]!.decision.phase === "cleaning"));
-      const scan = cleaning.size === 0 ? undefined : await scanSessionRuns(deps.store, cleaning);
+      for (const root of previews) {
+        if (root.handoffChain && cleaning.has(root.sessionRef.id)) {
+          await deps.handoffPurge?.remove(new Set(root.handoffChain.map(item => item.sessionRef.id)), root.relatedBoards ?? []);
+        }
+      }
+      const scan = cleaning.size === 0 ? undefined : verified ?? await scanSessionRuns(deps.store, cleaning);
       const receipts: SessionPurgeReceipt[] = [];
       for (const [at, preview] of previews.entries()) {
         const id = preview.sessionRef.id;
@@ -199,14 +404,20 @@ async function runPurge(deps: PurgeDeps, submitted: readonly PurgePreview[], onl
         deps.assertMutable?.();
         if (decision.phase === "cleaning") {
           record = await deps.store.commit({ kind: SESSION_KIND, id, expectedVersion: record.version,
-            metadata: encodeMetadata({ state: "purged", purge: { preview, phase: "complete" } }) });
+            metadata: encodeMetadata({ state: "purged", purge: { ...decision, phase: "complete" } }) });
         }
         deps.onPurge?.(id);
         receipts.push(Object.freeze({ state: "purged", preview: decision.preview, version: record.version }));
       }
-      return receipts;
+      if (!links.size) return receipts;
+      const results = new Map(receipts.map(item => [item.preview.sessionRef.id, item]));
+      return requested.map(preview => Object.freeze({ ...results.get(preview.sessionRef.id)!, preview }));
     });
-  } finally { for (const finish of finishes) finish(); }
+  } finally {
+    for (const id of ended) deps.lifecycle.markPurged(id);
+    for (const finish of finishes) finish();
+    await Promise.all(ended.map(id => deps.onSessionTransition?.(id, "session-end")));
+  }
 }
 
 /**
@@ -222,11 +433,23 @@ async function cleanSession(deps: PurgeDeps, scan: SessionRunScan, id: string): 
   for (const run of runs.keys()) for (const holder of scan.holders.get(run) ?? []) if (holder !== id) others.add(holder);
   const live = new Set<string>();
   for (const holder of others) if (await stillHolding(deps.store, holder)) live.add(holder);
-  const sharedRun = (run: string) => [...scan.holders.get(run) ?? []].some(holder => live.has(holder));
+  const temporary = deps.lifecycle.ephemeralRuns();
+  const sharedRun = (run: string) => temporary.has(run) || [...scan.holders.get(run) ?? []].some(holder => live.has(holder));
   const revoke = revocable(id, runs, sharedRun, deps.reviewResourcesOf);
   if (revoke.length > 0) await deps.purgeResources?.(revoke, current);
   await purgeSessionRunRecords(deps.store, scan, id, current);
-  for (const kind of [ENTRIES_KIND, INPUTS_KIND]) {
+  const partition = inputRowsKind(id);
+  const items = await listAllOfKind(deps.store, partition, () => {
+    throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "A damaged input row remains in the Session.");
+  });
+  for (const item of items) {
+    const key = { kind: partition, id: item.id };
+    current();
+    if (!item.tombstoned) await deps.store.remove({ ...key, expectedVersion: item.version });
+    current();
+    await deps.store.purge(key);
+  }
+  for (const kind of [ENTRIES_KIND, INPUTS_KIND, CHECKPOINT_KIND]) {
     const child = await deps.store.get({ kind, id });
     if (!child) continue;
     current();
@@ -246,30 +469,58 @@ async function stillHolding(store: ScopedStorageReader, id: string): Promise<boo
  * Ephemeral state stays with its original Session handle; only its child effects share the existing lane.
  * 持久回执和会话是不是临时的无关：临时会话清掉时同样撤它握着的资源，别的还没清的临时会话（分叉的子会话）也握着的那几跑留下。
  */
-export async function purgeEphemeralSession(deps: Pick<SessionDeps, "lifecycle" | "assertMutable" | "purgeOrchestrationRecords" | "onPurge"
+export interface EphemeralPurge {
+  readonly runs: () => ReadonlyMap<string, readonly string[]>;
+  readonly markPurged: () => boolean;
+  decision?: PurgeRecord;
+}
+
+export async function purgeEphemeralSession(deps: Pick<SessionDeps, "onSessionTransition" | "store" | "lifecycle" | "assertMutable" | "purgeOrchestrationRecords" | "onPurge"
   | "reviewResourcesOf" | "purgeResources">,
-  preview: PurgePreview, version: number, held: { readonly runs: () => ReadonlyMap<string, readonly string[]>; readonly markPurged: () => void },
+  preview: PurgePreview, version: number, held: EphemeralPurge,
   admit?: () => boolean): Promise<boolean> {
   const id = preview.sessionRef.id;
   // As above: a conditional purge begins its transition only after its condition holds, inside the lane.
+  let ended = false;
   let finish = admit === undefined ? deps.lifecycle.begin(id) : undefined;
   try {
     if (preview.atVersion !== version || preview.destroysKey) throw stale();
     return await deps.lifecycle.serialize(id, async () => {
-      if (admit !== undefined && !admit()) return false;
-      finish ??= deps.lifecycle.begin(id);
       deps.assertMutable?.();
-      // 先把自己标成「正在清」再看别人：两条同时清时后看的那条看得见先标的，至少有一条撤掉共用的那几份。
-      const leaving = deps.lifecycle.leaveEphemeral(id);
-      try {
-        const revoke = revocable(id, held.runs(), run => leaving.elsewhere.has(run), deps.reviewResourcesOf);
-        if (revoke.length > 0) await deps.purgeResources?.(revoke, () => deps.assertMutable?.());
-        deps.assertMutable?.();
-      } catch (error) { leaving.stay(); throw error; }
-      held.markPurged();
+      if (held.decision) {
+        if (!samePreview(preview, held.decision.preview)) throw stale();
+        if (held.decision.phase === "complete") return true;
+      } else {
+        if (admit !== undefined && !admit()) return false;
+        const runs = held.runs();
+        const resources = heldResourceCount(id, runs, deps.reviewResourcesOf);
+        if (admit !== undefined && (runs.size || resources)) return false;
+        if (preview.runs !== runs.size || preview.resources !== resources) throw stale();
+        finish ??= deps.lifecycle.begin(id);
+        // Leave the sharing set first, so overlapping removals cannot both keep the same resource.
+        const leaving = deps.lifecycle.leaveEphemeral(id);
+        try {
+          for (const peer of leaving.peers ?? []) {
+            const record = await deps.store.get({ kind: SESSION_KIND, id: peer });
+            const directory = record && !record.tombstoned ? readPersisted(record) : undefined;
+            if (directory && directory.state !== "purged") {
+              for (const run of directory.runs ?? []) if (runs.has(run)) leaving.elsewhere.add(run);
+            }
+          }
+          const revoke = revocable(id, runs, run => leaving.elsewhere.has(run), deps.reviewResourcesOf);
+          if (revoke.length > 0) await deps.purgeResources?.(revoke, () => deps.assertMutable?.());
+          deps.assertMutable?.();
+        } catch (error) { leaving.stay(); throw error; }
+        ended = held.markPurged();
+        held.decision = { preview, phase: "cleaning" };
+      }
       await deps.purgeOrchestrationRecords?.(preview.sessionRef, () => deps.assertMutable?.());
       deps.onPurge?.(id);
+      held.decision = { preview, phase: "complete" };
       return true;
     });
-  } finally { finish?.(); }
+  } finally {
+    finish?.();
+    if (ended) await deps.onSessionTransition?.(id, "session-end");
+  }
 }

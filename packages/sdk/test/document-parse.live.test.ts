@@ -93,7 +93,7 @@ describe("文档解析", () => {
       "page one",
     );
     // 血缘往上走**得到那一份原件**：事后查得到「这段文本是从哪来的」。
-    const walk = runtime.resources.lineageOf(held.ref);
+    const walk = await runtime.resources.lineageOf(held.ref);
     expect(walk.rootedInOriginal).toBe(true);
     expect(walk.brokenAt).toBeUndefined();
     // 链上不止它自己——只有它自己就说明这条边根本没挂上。
@@ -129,6 +129,43 @@ describe("文档解析", () => {
     await runtime.shutdown();
   });
 
+  it("dispatches the actual text media type and rejects misleading suffixes before calling a parser", async () => {
+    const seen: string[] = [];
+    const { runtime, rootRef } = await ready([{
+      mediaTypes: ["application/json", "text/markdown", "text/plain"],
+      parse: async ({ mediaType }) => { seen.push(mediaType); return { text: mediaType }; },
+    }]);
+    try {
+      for (const [path, expected] of [
+        ["a.MD", "text/markdown"], ["a.markdown", "text/markdown"], ["a.JsOn", "application/json"],
+        ["file.TXT", "text/plain"], ["README", "text/plain"], ["file.constructor", "text/plain"],
+      ] as const) {
+        writeFileSync(join(project, path), "{}");
+        const answer = await runtime.parseDocument({ rootRef, path });
+        expect(answer.text).toBe(expected);
+        expect(seen.pop()).toBe(expected);
+      }
+      writeFileSync(join(project, "corrupt.md"), new Uint8Array([0, 255]));
+      writeFileSync(join(project, "hidden.json"), "%PDF-1.4\n");
+      for (const path of ["corrupt.md", "hidden.json"]) {
+        await expect(runtime.parseDocument({ rootRef, path })).rejects.toMatchObject({ code: "RESOURCE_PARSER_UNAVAILABLE" });
+      }
+      expect(seen).toEqual([]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("keeps an explicit parser selection when only a different format is installed", async () => {
+    let calls = 0;
+    const { runtime, rootRef } = await ready([{ mediaTypes: ["text/plain"], parse: async () => {
+      calls++; return { text: "generic" };
+    } }]);
+    try {
+      writeFileSync(join(project, "notes.md"), "# Notes");
+      await expect(runtime.parseDocument({ rootRef, path: "notes.md" })).rejects.toMatchObject({ code: "RESOURCE_PARSER_UNAVAILABLE" });
+      expect(calls).toBe(0);
+    } finally { await runtime.shutdown(); }
+  });
+
   it("装了官方文本解析器：经 Runtime 解得出 .txt / .md / 无扩展名的说明，挂得回原件，字数上限照管（113-7 OM-C12）", async () => {
     writeFileSync(join(project, "README"), "部署步骤：先跑迁移。\n");
     writeFileSync(join(project, "guide.md"), "\uFEFF# 标题\n\n正文一段。\n");
@@ -136,7 +173,7 @@ describe("文档解析", () => {
     const held = await runtime.parseDocument({ rootRef, path: "README" });
     expect(held.text).toBe("部署步骤：先跑迁移。\n");
     expect(held.truncated).toBe(false);
-    expect(runtime.resources.lineageOf(held.ref).rootedInOriginal).toBe(true);
+    expect((await runtime.resources.lineageOf(held.ref)).rootedInOriginal).toBe(true);
     // BOM 归解析器去：这一层只定类型，不自己解码。
     expect((await runtime.parseDocument({ rootRef, path: "guide.md" })).text).toBe("# 标题\n\n正文一段。\n");
     expect((await runtime.parseDocument({ rootRef, path: "notes.txt" })).text).toBe("just text\n");
@@ -280,7 +317,7 @@ describe("资源解析（OCR 走的就是这条）", () => {
     const { runtime } = await ready([ocr("some words")]);
     const ref = publish(runtime, PNG, "shot");
     const held = await runtime.parseResource({ ref });
-    const walk = runtime.resources.lineageOf(held.ref);
+    const walk = await runtime.resources.lineageOf(held.ref);
     expect(walk.rootedInOriginal).toBe(true);
     expect(walk.brokenAt).toBeUndefined();
     // 链上不止它自己——只有它自己就说明这条边根本没挂上。
@@ -422,6 +459,27 @@ describe("官方默认件：基础文本解析器（D-46）", () => {
     );
   });
 
+  it.each([NaN, Infinity, -Infinity])("non-finite parser budget %s keeps text at both public entries and on Node", async maxChars => {
+    const parser = createBasicTextDocumentParser();
+    const source = { bytes: utf8("abc 今天"), mediaType: "text/plain", maxChars };
+    expect(await parser.parse(source)).toEqual({ text: "abc 今天" });
+    expect(await parseText(source.bytes, source.mediaType, maxChars)).toMatchObject({ text: "abc 今天", truncated: false });
+    const { runtime, rootRef } = await ready([parser], { maxChars, maxBytes: NaN });
+    try {
+      expect(await runtime.parseDocument({ rootRef, path: "notes.txt" })).toMatchObject({ text: "just text\n", truncated: false });
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("retains the complete overflow character for detection without publishing it", async () => {
+    const bytes = utf8("a🙂z"), mediaType = "text/plain";
+    expect(await createBasicTextDocumentParser().parse({ bytes, mediaType, maxChars: 1 })).toEqual({ text: "a🙂" });
+    const cut = await parseText(bytes, mediaType, 1);
+    expect(cut.truncated).toBe(true);
+    expect(cut.text.split("\n")[0]).toBe("a");
+    await expect(parseDocument({ parser: pdfParser(""), bytes, mediaType: "application/pdf" }))
+      .rejects.toMatchObject({ code: "RESOURCE_PARSE_FAILED" });
+  });
+
   it("去掉 BOM；坏的 UTF-8 换成替换字符，不抛", async () => {
     expect((await parseText(Uint8Array.from([0xef, 0xbb, 0xbf, ...utf8("hi")]), "text/plain")).text).toBe("hi");
     const bad = await parseText(Uint8Array.from([0x61, 0xff, 0xfe, 0x62, 0xc3]), "text/plain");
@@ -467,5 +525,80 @@ describe("官方默认件：基础文本解析器（D-46）", () => {
     const failed = await failure(() => assembled.runtime.parseDocument({ rootRef: assembled.rootRef, path: "report.pdf" }));
     expect(failed.code).toBe("RESOURCE_PARSER_UNAVAILABLE");
     await assembled.runtime.shutdown();
+  });
+});
+
+describe("published parser results keep one source", () => {
+  it("binds the exact resource before any reads and isolates its published reference", async () => {
+    const { runtime } = await ready([createBasicTextDocumentParser()]);
+    try {
+      const publish = (body: string) => {
+        const stage = runtime.resources.stage({ label: body.slice(0, 5), mediaKind: "text" });
+        stage.write(new TextEncoder().encode(body));
+        return stage.publish().ref;
+      };
+      const first = publish("first"), second = publish("other");
+      const submitted = { ref: { ...first } };
+      const pending = runtime.parseResource(submitted);
+      submitted.ref.id = second.id;
+      const result = await pending;
+      expect(result.text).toBe("first");
+      const saved = { ...result.ref };
+      Reflect.set(result.ref, "id", second.id);
+      expect(runtime.resources.inspect(saved)?.ref).toEqual(saved);
+      expect((await runtime.resources.lineageOf(saved)).chain[0]?.parent).toEqual(first);
+      await expect(runtime.parseResource({ ref: { ...first, revision: 2 } })).rejects.toMatchObject({ code: "RESOURCE_NOT_PUBLISHED" });
+    } finally { await runtime.shutdown(); }
+  });
+
+  it.each(["resource", "file"] as const)("no late publication after shutdown during %s parsing", async kind => {
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const { runtime, rootRef } = await ready([{ mediaTypes: ["text/plain"], async parse() {
+      entered.resolve(); await release.promise; return { text: "late" };
+    } }]);
+    writeFileSync(join(project, "source.txt"), "source");
+    const stage = runtime.resources.stage({ label: "source", mediaKind: "text" });
+    stage.write(new TextEncoder().encode("source"));
+    const ref = stage.publish().ref, before = runtime.resources.publishedBytes;
+    const pending = kind === "file" ? runtime.parseDocument({ rootRef, path: "source.txt" }) : runtime.parseResource({ ref });
+    await entered.promise;
+    try { await runtime.shutdown(); } finally { release.resolve(); }
+    await expect(pending).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
+    expect(runtime.resources.publishedBytes).toBe(before);
+  });
+
+  it("a same-length edit while parsing does not publish a detached preview or parent", async () => {
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const { runtime, rootRef } = await ready([{ mediaTypes: ["text/plain"], async parse() {
+      entered.resolve(); await release.promise; return { text: "old" };
+    } }]);
+    try {
+      writeFileSync(join(project, "source.txt"), "old");
+      const before = runtime.resources.publishedBytes;
+      const pending = runtime.parseDocument({ rootRef, path: "source.txt" });
+      await entered.promise;
+      writeFileSync(join(project, "source.txt"), "new");
+      release.resolve();
+      await expect(pending).rejects.toMatchObject({ code: "RESOURCE_NOT_PUBLISHED" });
+      expect(runtime.resources.publishedBytes).toBe(before);
+    } finally { release.resolve(); await runtime.shutdown(); }
+  });
+
+  it("a parser cannot retarget the original file, and changed bytes never stand for the original", async () => {
+    const { runtime, rootRef } = await ready([createBasicTextDocumentParser()]);
+    try {
+      writeFileSync(join(project, "one.txt"), "one");
+      writeFileSync(join(project, "two.txt"), "two");
+      const submitted = { rootRef, path: "one.txt" };
+      const result = await runtime.parseDocument(submitted);
+      const held = { ...result.ref };
+      Reflect.set(result.ref, "id", "changed");
+      expect(runtime.resources.inspect(held)?.ref).toEqual(held);
+      const parent = (await runtime.resources.lineageOf(held)).chain[0]!.parent!;
+      submitted.path = "two.txt";
+      expect(new TextDecoder().decode((await runtime.resources.readChunk(parent, 0)).bytes)).toBe("one");
+      writeFileSync(join(project, "one.txt"), "new");
+      await expect(runtime.resources.readChunk(parent, 0)).rejects.toMatchObject({ code: "RESOURCE_NOT_PUBLISHED" });
+    } finally { await runtime.shutdown(); }
   });
 });

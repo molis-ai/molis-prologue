@@ -6,7 +6,7 @@ import { deserializeEvents, serializeEvents } from "./export.js";
 import { RUN_KIND, SESSION_KIND, isPersisted, runRecordId, secureBodyFor } from "./records.js";
 import { discardRunBlockRange, discardRunBlocks, isUnfinishedRun, listDamagedSessionRunIds, listSessionRunRecords, readPersistedRun, readUnfinishedRun, runBlockFence, type RunGapReport } from "./run-journal.js";
 import { isTerminalEventType } from "./run.js";
-import { DEFAULT_INPUT_QUEUE_LIMITS, inputBookCommit, queueParkedAnswer, readInputBook, settleRunInputs, type InputQueueLimits, type InputRecord } from "./input-queue.js";
+import { answerInputId, DEFAULT_INPUT_QUEUE_LIMITS, inputBookCommit, queueParkedAnswer, readInputBook, settleRunInputs, type InputQueueLimits, type InputRecord } from "./input-queue.js";
 
 export type RunRecoveryOperation = Extract<ModelEvent, { type: "run-recovered" }>["operations"][number];
 export interface InterruptedRun {
@@ -103,7 +103,7 @@ export async function interruptedRuns(store: ScopedStorage, session: ExactRef<"s
 
 /**
  * 读不出的那一条 Run 记录的出口：墓碑掉（信封读不出、没有版本时整条删掉）。只对还读不出的那一条做；读得出了照常收口，
- * 变过了重新查看。已经没了什么都不做。效果与等待由调用方先按查看时的结果收好。
+ * 变过了重新查看。已去掉的记录仍可重试清理对应过程块。效果与等待由调用方先按查看时的结果收好。
  */
 export async function dropUnreadableRun(input: {
   readonly store: ScopedStorage;
@@ -119,7 +119,7 @@ export async function dropUnreadableRun(input: {
   } catch (error) {
     // 只有「这一条信封坏了」才整条删；存储一时读不了照实交回，不删。
     if (input.expectedVersion !== 0 || !isPrologueError(error) || error.code !== "STORAGE_RECONCILE_REQUIRED") throw error;
-    await input.store.discard({ kind: RUN_KIND, id });
+    await input.store.purge({ kind: RUN_KIND, id });
     await discardRunBlocks(input.store, input.session.id, input.run.id);
     return;
   }
@@ -165,6 +165,13 @@ export async function closeInterruptedRun(input: {
   if (input.run.kind !== "run" || input.run.revision !== 1) throw createPrologueError("RUN_NOT_REPLAYABLE", "The run reference does not match this recovery.");
   const id = runRecordId(input.session.id, input.run.id);
   const record = await input.store.get({ kind: RUN_KIND, id });
+  if ((!record && input.expectedVersion === 0) ||
+      (record?.tombstoned && record.version === input.expectedVersion + 1)) {
+    await discardRunBlocks(input.store, session.id, input.run.id);
+    return;
+  }
+  if (input.expectedVersion === 0)
+    throw createPrologueError("RUN_NOT_REPLAYABLE", "A readable run cannot be discarded without its inspected version.");
   const held = record && readPersistedRun(record.metadata);
   if (!record || record.tombstoned || !held || held.sessionId !== input.session.id || held.runId !== input.run.id) {
     throw createPrologueError("RUN_NOT_REPLAYABLE", "The interrupted run does not belong to this session.");
@@ -183,7 +190,7 @@ export async function closeInterruptedRun(input: {
   const opening = read.events;
   const limits = input.inputLimits ?? DEFAULT_INPUT_QUEUE_LIMITS;
   const withAnswer = (records: readonly InputRecord[]) => input.answered === undefined ? undefined : queueParkedAnswer(records, {
-    inputId: `answer.${input.answered.pending}`, pendingId: input.answered.pending, runId: input.run.id, text: input.answered.text, atMs: input.atMs,
+    inputId: answerInputId(input.answered.pending), pendingId: input.answered.pending, runId: input.run.id, text: input.answered.text, atMs: input.atMs,
   }, limits);
   if (read.record.version !== input.expectedVersion || opening.some(event => isTerminalEventType(event.type))) {
     throw createPrologueError("SESSION_HISTORY_UNAVAILABLE", "The run changed after inspection; inspect it again.");
@@ -204,7 +211,7 @@ export async function closeInterruptedRun(input: {
   const inputs = await readInputBook(input.store, input.session.id);
   const unread = settleRunInputs(inputs.records, input.run.id, events, limits);
   const settled = withAnswer(unread ?? inputs.records) ?? unread;
-  const queue = settled === undefined ? [] : [inputBookCommit(input.session.id, inputs, { carry: inputs.carry, records: settled })];
+  const queue = settled === undefined ? [] : inputBookCommit(input.session.id, inputs, { carry: inputs.carry, records: settled }).writes;
   const closing = [
     { kind: RUN_KIND, id, expectedVersion: read.record.version, metadata: { ...withoutParked(read.record.metadata), state: "failed" }, secureBody: new TextEncoder().encode(serializeEvents(events)) },
     { kind: SESSION_KIND, id: session.id, expectedVersion: session.version, metadata: { ...session.metadata, runs }, secureBody: secureBodyFor(session.id) },

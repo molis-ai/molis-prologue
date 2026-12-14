@@ -15,7 +15,7 @@
 ## 可配与可换
 
 1. **可替换的执行逻辑：** `DataSourceDriver` 由消费 App 按数据源实例注册注入（SDK 不自带任何具体数据库驱动）；不单独占 Runtime 槽。
-2. **App 可配阈值与档位：** 单次查询行数 / 字节数 / 超时上限通过 `QueryLimits` 与 `MutationLimits` 由 App 在调用或登记时传入；未显式传入时使用模块默认上界。
+2. **App 可配阈值与档位：** 查询行、列、字节和时间由 App 用 QueryLimits 显式控制。未设的维度在 DEFAULT_QUERY_LIMITS 用 Infinity 表示，驱动只把有限值下推给数据库。改写的 maxRows 仍由应用明确指定并参与审批。查询在异步取时和交付块时核对原登记、取消和版本。
 3. **硬边界（不可配掉）：** 不接受裸 SQL 拼接作为万能通道；语句先按骨架分类为 `read` / `mutation` / `unknown`；改写与未知语句必须走副作用链审批、栅栏与对账；缺失可选能力（`read` / `explain` / `mutate`）时 fail-closed，不静默降级；驱动不绕过 Host 凭据与权限边界。
 4. **终端用户可调：** 连接哪些数据源、启停哪条源、批准或拒绝改写预览归消费 App UI；SDK 只收已决定的输入和驱动实例。
 
@@ -38,3 +38,5 @@
 - **语句先分类。** statement-kind 只认 read / mutation / unknown。分类和语句正文分开：**本模块不收 SQL 字符串，也就谈不上拼接**。mutation 和 unknown 走更严的策略。
 
 功能定义只在需求分册里。本文件不复述功能清单，也不记进度。
+
+QueryRequest.limits 可逐项指定，例如 { maxColumns: 5 }。省略的维度和 Infinity 均无额外查询上限。行数、列数、字节数使用非负整数，毫秒允许非负小数。非法值在读取驱动前报 DATA_SOURCE_STATEMENT_INVALID。应用可传零行或零字节直接取得空的截断结果。

@@ -92,7 +92,7 @@ async function boot(turns: readonly { frames: readonly string[] }[]) {
 /** 在第一次工具回执之后的边界停住：那里正是「下一次请求之前」。 */
 async function pausedAfterFirstTool(
   turns: readonly { frames: readonly string[] }[],
-  params?: { readonly parallelToolCalls?: boolean },
+  params?: { readonly includeUsage?: boolean },
 ) {
   const { runtime, cred, grant, probe } = await boot(turns);
   const seen: ModelEvent[] = [];
@@ -179,13 +179,13 @@ describe("中途换模型：下一个模型边界起发往新目标", () => {
 
   it("冻住的 params 新协议不支持：当场拒绝，零变化，原目标照跑", async () => {
     const { runtime, probe, control, seen, ended } = await pausedAfterFirstTool([READ_A, says("done")], {
-      parallelToolCalls: false,
+      includeUsage: false,
     });
     const error = await failure(() =>
       control.switchModel({ protocol: "anthropic-compatible", endpoint: "https://c.example/v1", model: "c1" }),
     );
     expect(error.code).toBe("MODEL_PARAM_UNSUPPORTED");
-    expect(error.message).toContain("parallelToolCalls");
+    expect(error.message).toContain("includeUsage");
     control.resume();
     expect((await ended).type).toBe("completed");
     expect(probe.endpoint).toBe(A.endpoint);

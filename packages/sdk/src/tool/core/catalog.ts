@@ -41,19 +41,6 @@ export interface ToolRegistration {
    */
   readonly idempotent?: boolean;
   /**
-   * 这次调用**锁住什么**。同一把锁的两个调用不能排在同一波。
-   *
-   * 列出的是参数名，它们的值组成锁键——例如写文件锁 `["path"]`，
-   * 那么写两个不同文件可以同波、写同一个文件必须分波。
-   *
-   * - 不给 = **谁也不锁**（纯读那一类，随便并行）。
-   * - `["*"]` = **锁整个工作区**（跑命令那一类：它能动任何东西）。
-   *
-   * 不做成一个函数，是因为登记项要**只读、可序列化**——「只读查询不含
-   * execute」那一条也管这里。
-   */
-  readonly lockOn?: readonly string[];
-  /**
    * `false` = 不在流里提前开跑。
    *
    * 只读（`read`）的调用默认在流还没结束时就提前开跑。有的只读工具依赖「这段回复已经被留下」
@@ -80,23 +67,23 @@ export interface ToolCatalogLimits {
 
 /**
  * 超时天花板只在这里落一份：装配根的配置树（`config.tool.maxTimeoutMs`）引用它，
- * 不再反过来由这里去读 `runtime`。默认按真实编码场景放宽到 180 秒：一次正常的构建或测试不该被它掐掉。
+ * 不再反过来由这里去读 `runtime`。没有显式策略时不设业务截止，整毫秒沿用协议可表示范围。
  */
 export const DEFAULT_TOOL_LIMITS: ToolCatalogLimits = {
-  maxTimeoutMs: 180_000,
+  maxTimeoutMs: Number.MAX_SAFE_INTEGER,
   maxParallel: 4,
 };
 
-/**
- * 界面动作参数的界（`config.tool.surface`）：一次打字最多多少字（长文不该从工具参数里走）、上传 / 下载那条路径
- * 最长多少字（进摘要和规则的东西不该是一整篇）。内置执行器在 `agent` 的 `system-tools-surface.ts`。
- */
+/** Optional application budgets on text entry and file paths in model surface actions. */
 export interface SurfaceToolLimits {
   readonly maxTextChars: number;
   readonly maxPathChars: number;
 }
 
-export const DEFAULT_SURFACE_TOOL_LIMITS: SurfaceToolLimits = Object.freeze({ maxTextChars: 8192, maxPathChars: 1024 });
+export const DEFAULT_SURFACE_TOOL_LIMITS: SurfaceToolLimits = Object.freeze({
+  maxTextChars: Number.POSITIVE_INFINITY,
+  maxPathChars: Number.POSITIVE_INFINITY,
+});
 
 /**
  * 一条登记现在**能不能调**。两态，没有第三档。
@@ -247,20 +234,27 @@ export function validateDynamicToolRegistrations(
  * Overlay Session- or Run-scoped dynamic tools onto a frozen base catalog without mutating the process-global
  * `ToolCatalog`. Rejects collisions with registered or disabled entries in `base` and enforces all catalog invariants.
  */
-export function overlayFrozenToolCatalog(
-  base: FrozenToolCatalog,
-  dynamic: readonly ToolRegistration[],
-): FrozenToolCatalog {
-  if (dynamic.length === 0) return base;
-  const validated = validateDynamicToolRegistrations(dynamic, base.limits);
-  const overlay = new Map<string, ToolRegistration>();
-  for (const entry of validated) {
+/** A binding may not shadow an active or disabled Runtime registration. */
+export function assertDynamicNames(base: FrozenToolCatalog, dynamic: readonly ToolRegistration[]): void {
+  for (const entry of dynamic) {
     if (base.get(entry.name) !== undefined || base.unavailable(entry.name) !== undefined) {
       throw createPrologueError(
         "TOOL_REGISTRATION_INVALID",
         `Dynamic tool "${entry.name}" conflicts with a tool already registered in the Runtime catalog.`,
       );
     }
+  }
+}
+
+export function overlayFrozenToolCatalog(
+  base: FrozenToolCatalog,
+  dynamic: readonly ToolRegistration[],
+): FrozenToolCatalog {
+  if (dynamic.length === 0) return base;
+  const validated = validateDynamicToolRegistrations(dynamic, base.limits);
+  assertDynamicNames(base, validated);
+  const overlay = new Map<string, ToolRegistration>();
+  for (const entry of validated) {
     overlay.set(entry.name, entry);
   }
   const all = [...base.list(), ...validated].sort((a, b) => a.name.localeCompare(b.name));
@@ -276,36 +270,6 @@ export function overlayFrozenToolCatalog(
     unavailable: (name: string) => (overlay.has(name) ? undefined : base.unavailable(name)),
   });
 }
-
-/**
- * 一次 Run 看目录的视野。目录只有一本，别的会话的包贡献的登记也在里面：
- *
- * - `visible`：这一跑看不看得见这个名字。看不见的当它不在，答不了这一跑的调用（同名的系统工具照常由系统登记答、
- *   过它自己的门）。不给就是全看得见。
- * - `pinned`：自己会话包里的登记**钉在绑包那一刻那一份**上——同一个包在别的会话里热重载过，目录里是新登记，
- *   而这条会话手里还是绑包时的执行器；钉住之后登记和执行器出自同一份声明。目录里已经没有、或者停用着的，不变回来。
- */
-export interface FrozenToolView {
-  readonly visible?: (name: string) => boolean;
-  readonly pinned?: readonly ToolRegistration[];
-}
-
-export function scopeFrozenToolCatalog(base: FrozenToolCatalog, view: FrozenToolView): FrozenToolCatalog {
-  const seen = (name: string): boolean => view.visible === undefined || view.visible(name);
-  const held = new Map(
-    (view.pinned ?? []).filter((one) => seen(one.name) && base.get(one.name) !== undefined).map((one) => [one.name, one] as const),
-  );
-  if (view.visible === undefined && held.size === 0) return base;
-  const all = base.list().filter((one) => seen(one.name)).map((one) => held.get(one.name) ?? one);
-  return Object.freeze({
-    limits: base.limits,
-    fingerprint: all.map((one) => `${one.name}:${shapeOf(one)}`).join("|"),
-    list: () => [...all],
-    get: (name: string) => (seen(name) ? held.get(name) ?? base.get(name) : undefined),
-    unavailable: (name: string) => (seen(name) ? base.unavailable(name) : undefined),
-  });
-}
-
 export function createToolCatalog(limits: ToolCatalogLimits = DEFAULT_TOOL_LIMITS): ToolCatalog {
   const held = new Map<string, ToolRegistration>();
   const disabled = new Set<string>();

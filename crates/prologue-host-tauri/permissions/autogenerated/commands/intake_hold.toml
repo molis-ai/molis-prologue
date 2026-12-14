@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-intake-hold"
+description = "Enables the intake_hold command without any pre-configured scope."
+commands.allow = ["intake_hold"]
+
+[[permission]]
+identifier = "deny-intake-hold"
+description = "Denies the intake_hold command without any pre-configured scope."
+commands.deny = ["intake_hold"]

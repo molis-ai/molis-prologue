@@ -1,6 +1,6 @@
+import { hostRows, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
 import {
-  createRuntime,
   type ModelEvent,
   type PrologueError,
   type Run,
@@ -54,7 +54,7 @@ async function agentRuntime(
     },
     probe,
   );
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app,
     host,
     preset: "local-agent",
@@ -187,28 +187,12 @@ describe("Session.conversation 投影", () => {
 
   it("提交失败不能当成空历史", async () => {
     const { host, runtime, credentialRef, grant } = await agentRuntime({ turns: [says("TOKEN-BETA")] });
-    const original = host.storage.commit.bind(host.storage);
-    host.storage.commit = async (input) => {
-      if ((String(input.kind).endsWith("~runs") || input.kind === "runs") && input.secureBody !== undefined) {
-        const parsed = JSON.parse(new TextDecoder().decode(input.secureBody)) as { events?: unknown };
-        const events = parsed?.events;
-        if (
-          Array.isArray(events) &&
-          events.some(
-            (event) =>
-              event !== null &&
-              typeof event === "object" &&
-              "type" in event &&
-              (event.type === "completed" ||
-                event.type === "failed" ||
-                event.type === "cancelled" ||
-                event.type === "tripped"),
-          )
-        ) {
-          throw Object.assign(new Error("disk full"), { code: "STORAGE_UNAVAILABLE" });
-        }
+    const original = host.storage.commitBatch.bind(host.storage);
+    host.storage.commitBatch = async inputs => {
+      if (inputs.some(row => row.kind.endsWith("~runs") && ["completed", "failed", "cancelled", "tripped"].includes(String(row.metadata.state)))) {
+        throw Object.assign(new Error("disk full"), { code: "STORAGE_UNAVAILABLE" });
       }
-      return original(input);
+      return original(inputs);
     };
     const session = await runtime.sessions.create();
     const { run } = await runtime.startAgentRun({
@@ -259,10 +243,10 @@ describe("Session.conversation 投影", () => {
     await session.conversation();
     const [runRef] = await session.terminalRuns();
     const id = `${session.ref.id}.${runRef!.id}`;
-    const record = await runtime.store.get({ kind: "runs", id });
+    const record = await hostRows(runtime).get({ kind: "runs", id });
     expect(record).toBeDefined();
-    await runtime.store.remove({ kind: "runs", id, expectedVersion: record!.version });
-    await runtime.store.purge({ kind: "runs", id });
+    await hostRows(runtime).remove({ kind: "runs", id, expectedVersion: record!.version });
+    await hostRows(runtime).purge({ kind: "runs", id });
     const reopened = await runtime.sessions.open(session.ref);
     expect(reopened).toBeDefined();
     const error = await failure(() => reopened!.conversation());
@@ -271,13 +255,13 @@ describe("Session.conversation 投影", () => {
 
   it("异应用打不开别人的 Session，读不到对话", async () => {
     const host = createMemoryHost({ script: { turns: [says("TOKEN-BETA")] } });
-    const mine = await createRuntime({
+    const mine = await openForInspection({
       app: APP,
       host,
       preset: "local-agent",
       network: { model: true },
     });
-    const theirs = await createRuntime({
+    const theirs = await openForInspection({
       app: OTHER,
       host,
       preset: "local-agent",

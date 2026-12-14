@@ -28,7 +28,7 @@ HTTP MCP 要登录时，走**本机回调**拿令牌。令牌按连接收着，�
 - 正常：授权一次，之后这条连接自己刷新。
 - 失败：回调超时、state 不匹配、拿到的不是预期 scope → 失败，连接不建立。
 - 取消：可取消授权流程，零令牌。
-- 恢复：访问令牌跟着凭证落盘；连接重建后可复用同一引用，**除非对方已失效**。刷新令牌目前只在 Node 口的进程内存里，进程重启后要重新授权——落进 Host 凭证库需要 Host 侧能用库里的刷新令牌去换令牌，未做。
+- 恢复时使用原 Host 应用身份和凭据引用。访问与刷新材料一同加密保存。重开后可直接在 authorize 传 previousRef 原子替换，或在 refresh 传 ref。并发重登以交换前的版本为准，迟到不覆盖。
 
 ## 对照旧版与参考
 
@@ -50,3 +50,7 @@ HTTP MCP 要登录时，走**本机回调**拿令牌。令牌按连接收着，�
 ## 怎样才算这块可用
 
 授权走本机回环回调且 state 校验；令牌进去之后读不回明文；同一令牌的并发刷新只发生一次；登出后材料证明已毁。
+
+本机 Node 监听器支持 HTTP IPv4、IPv6 回环与 localhost。HTTPS 回调需由确实提供 TLS 的适配器处理，Node 默认件在打开浏览器和监听前明确返回 MCP_AUTH_REDIRECT_DENIED，不暗降级。
+
+Node 使用 `createNodeMcpAuthPort(host, now, options?)`，传同一个 `createNodeHost` 实例，替代原三个写方法和公开 `McpOAuthCredentialPort`。第三方经 `createMcpAuthStore(port)` 接入。App 保留连接 id 和引用，在同一 Host 存储根及应用身份重开后可 `refresh({connectionId,ref,tokenEndpoint,clientId})`，或 `logout(connectionId,ref)`。SDK 不保存客户端秘密。刷新按原始连接、端点、client id 核对。已明确拒绝可重试，远端是否轮换不明时需重新授权，撤销后不接纳迟到写入。

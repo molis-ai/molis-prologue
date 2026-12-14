@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { hostRows, openForInspection } from "./support/storage-inspection.js";
+import { copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { collectRun, createPrologueError, createRuntime, isSupportedProtocol, listBuiltInProtocols, openMcpHttp, openMcpStdio, type DynamicTool, type McpHttpPort, type McpOutboundRequest, type McpProcessPort, type McpRequestGuard, type ProtocolAdapter, type Runtime, type StorageGuard, type StorageWriteContext, type SubagentEvent } from "../src/index.js";
+import { collectRun, createPrologueError, isSupportedProtocol, listBuiltInProtocols, openMcpHttp, openMcpStdio, type DynamicTool, type McpHttpPort, type McpOutboundRequest, type McpProcessPort, type McpRequestGuard, type ProtocolAdapter, type Runtime, type StorageGuard, type StorageWriteContext, type SubagentEvent } from "../src/index.js";
 import { callOverStdio } from "../src/experimental.js";
 import { createNodeHost, type CommandDispatchContext } from "../src/node.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
@@ -78,7 +79,7 @@ describe("Port 1a: StorageGuard on ScopedStorage / createRuntime", () => {
     };
 
     const host = createNodeHost({ storageRoot: store });
-    const runtime = await createRuntime({ app: APP, host, storageGuard });
+    const runtime = await openForInspection({ app: APP, host, storageGuard });
     runtimes.push(runtime);
 
     const session = await runtime.sessions.create();
@@ -111,7 +112,7 @@ describe("Port 1a: StorageGuard on ScopedStorage / createRuntime", () => {
       },
     };
     const host = createNodeHost({ storageRoot: store });
-    const runtime = await createRuntime({ app: APP, host, storageGuard });
+    const runtime = await openForInspection({ app: APP, host, storageGuard });
     runtimes.push(runtime);
 
     await expect(runtime.sessions.create()).rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED" });
@@ -131,7 +132,7 @@ describe("Port 1a: StorageGuard on ScopedStorage / createRuntime", () => {
       },
     };
     const host = createNodeHost({ storageRoot: store });
-    const runtime = await createRuntime({ app: APP, host, storageGuard });
+    const runtime = await openForInspection({ app: APP, host, storageGuard });
     runtimes.push(runtime);
 
     const session = await runtime.sessions.create();
@@ -171,7 +172,7 @@ describe("Port 1a: StorageGuard on ScopedStorage / createRuntime", () => {
       readSecure: (input) => baseHost.storage.readSecure(input),
     };
 
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: { ...baseHost, storage: wrappedStorage },
       storageGuard: {
@@ -186,14 +187,16 @@ describe("Port 1a: StorageGuard on ScopedStorage / createRuntime", () => {
     });
     runtimes.push(runtime);
 
+    runtime.collections.register({ id: "notes", shapeVersion: 1, sensitivity: "header-only" });
+    const notes = runtime.collections.open("notes");
     // 1) commit() without assertCurrent: must route through commitGuarded, NOT invoke fence early, and catch revocation during async prep.
     await expect(
-      runtime.store.commit({ kind: "notes", id: "n1", expectedVersion: 0, metadata: { v: 1 } }),
+      notes.update({ id: "n1", expectedVersion: 0, header: { v: 1 } }),
     ).rejects.toMatchObject({ code: "POLICY_DENIED" });
     expect(guardedCalls).toBe(1);
     expect(fenceCalls).toBe(1);
     expect(events).toEqual(["commitGuarded:enter", "fence"]);
-    expect(await runtime.store.get({ kind: "notes", id: "n1" })).toBeUndefined();
+    expect(await notes.get("n1")).toBeUndefined();
 
     // 2) commitBatch() without assertCurrent: same critical-point fence semantics.
     revoked = false;
@@ -201,12 +204,12 @@ describe("Port 1a: StorageGuard on ScopedStorage / createRuntime", () => {
     guardedCalls = 0;
     events.length = 0;
     await expect(
-      runtime.store.commitBatch([{ kind: "notes", id: "n2", expectedVersion: 0, metadata: { v: 1 } }]),
+      notes.writeBatch([{ id: "n2", expectedVersion: 0, header: { v: 1 } }]),
     ).rejects.toMatchObject({ code: "POLICY_DENIED" });
     expect(guardedCalls).toBe(1);
     expect(fenceCalls).toBe(1);
     expect(events).toEqual(["commitGuarded:enter", "fence"]);
-    expect(await runtime.store.get({ kind: "notes", id: "n2" })).toBeUndefined();
+    expect(await notes.get("n2")).toBeUndefined();
 
     // 3) With assertCurrent: fence must still be invoked ONCE (not twice), inside commitGuarded before assertCurrent.
     delayGuarded = false;
@@ -215,7 +218,7 @@ describe("Port 1a: StorageGuard on ScopedStorage / createRuntime", () => {
     guardedCalls = 0;
     events.length = 0;
     let callerFenceCalls = 0;
-    await runtime.store.commit(
+    await hostRows(runtime).commit(
       { kind: "notes", id: "n3", expectedVersion: 0, metadata: { v: 1 } },
       () => { callerFenceCalls += 1; events.push("assertCurrent"); },
     );
@@ -228,7 +231,7 @@ describe("Port 1a: StorageGuard on ScopedStorage / createRuntime", () => {
     callerFenceCalls = 0;
     guardedCalls = 0;
     events.length = 0;
-    await runtime.store.commitBatch(
+    await hostRows(runtime).commitBatch(
       [{ kind: "notes", id: "n4", expectedVersion: 0, metadata: { v: 1 } }],
       () => { callerFenceCalls += 1; events.push("assertCurrent"); },
     );
@@ -305,31 +308,37 @@ describe("Port 1b: beforeCommandDispatch on NodeHost", () => {
     ).rejects.toMatchObject({ code: "COMMAND_DENIED" });
 
     // Pre-spawn cancel during async beforeCommandDispatch aborts cleanly without spawning.
-    let releaseGate: (() => void) | undefined;
-    let enteredGate: (() => void) | undefined;
-    const gateReady = new Promise<void>((resolve) => { enteredGate = resolve; });
+    const gate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    let guards = 0;
     const cancelHost = createNodeHost({
       storageRoot: makeTempDir("phase-c-cmd-cancel-"),
       async beforeCommandDispatch() {
-        enteredGate?.();
-        await new Promise<void>((resolve) => { releaseGate = resolve; });
+        if (++guards !== 1) return;
+        entered.resolve();
+        await gate.promise;
       },
     });
     await cancelHost.declareSandbox({ posture: "workspace-write" });
     const cancelGrant = await cancelHost.authorizeRoot({ path: project });
-    const runPromise = cancelHost.runCommand({
-      commandId: "cancel-before-spawn",
-      rootRef: cancelGrant.ref,
-      executable: "node",
-      argv: ["-e", "process.stdout.write('never')"],
-      cwd: ".",
-      envAllowlist: ["PATH"],
-      timeoutMs: 5_000,
-    });
-    await gateReady;
-    await cancelHost.cancelCommand("cancel-before-spawn");
-    releaseGate?.();
-    await expect(runPromise).rejects.toMatchObject({ code: "CANCELLED" });
+    const command = {
+      commandId: "cancel-before-spawn", rootRef: cancelGrant.ref, executable: "node",
+      cwd: ".", envAllowlist: ["PATH"], timeoutMs: 5_000,
+    };
+    const first = cancelHost.runCommand({ ...command, argv: ["-e", "require('node:fs').writeFileSync('late','old')"] });
+    await entered.promise;
+    expect(await cancelHost.cancelCommand(command.commandId)).toBe(true);
+    const cancelled = await Promise.race([
+      first.then(() => "ran", (error: { code: string }) => error.code),
+      new Promise<string>((resolve) => setImmediate(() => resolve("pending"))),
+    ]);
+    const replacement = cancelHost.runCommand({ ...command, argv: ["-e", "process.stdout.write('fresh')"] });
+    gate.reject(new Error("late refusal"));
+    const result = await replacement.catch(() => undefined);
+    expect(cancelled).toBe("CANCELLED");
+    expect(result?.stdout).toBe("fresh");
+    expect(guards).toBe(2);
+    expect(existsSync(join(project, "late"))).toBe(false);
   });
 });
 
@@ -337,7 +346,7 @@ describe("Port 1c: McpRequestGuard on HTTP and stdio MCP transports", () => {
   it("HTTP: exposes structured tool metadata, blocks pre-dispatch with zero bytes sent, calls onDispatched once, and reconciles on post-response revoke", async () => {
     const store = makeTempDir("phase-c-mcph-");
     const host = createNodeHost({ storageRoot: store });
-    const runtime = await createRuntime({ app: APP, host, network: { mcp: true, loopback: true } });
+    const runtime = await openForInspection({ app: APP, host, network: { mcp: true, loopback: true } });
     runtimes.push(runtime);
     const port: McpHttpPort = {
       prepareModelNetwork: (req) => host.prepareModelNetwork(req),
@@ -428,7 +437,7 @@ describe("Port 1c: McpRequestGuard on HTTP and stdio MCP transports", () => {
   it("HTTP: fires onDispatched while a slow request is still in flight (before response arrives)", async () => {
     const store = makeTempDir("phase-c-mcph-inflight-");
     const host = createNodeHost({ storageRoot: store });
-    const runtime = await createRuntime({ app: APP, host, network: { mcp: true, loopback: true } });
+    const runtime = await openForInspection({ app: APP, host, network: { mcp: true, loopback: true } });
     runtimes.push(runtime);
     const port: McpHttpPort = {
       prepareModelNetwork: (req) => host.prepareModelNetwork(req),
@@ -542,8 +551,9 @@ describe("Port 1c: McpRequestGuard on HTTP and stdio MCP transports", () => {
 
   it("stdio: gates tools/call with structured metadata, emits onDispatched, and surfaces EFFECT_RECONCILE_REQUIRED without killing the shared pipe", async () => {
     const project = makeTempDir("phase-c-mcps-proj-");
+    copyFileSync(STDIO_SERVER, join(project, "server.mjs"));
     const store = makeTempDir("phase-c-mcps-store-");
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createNodeHost({ storageRoot: store }),
       preset: "local-agent",
@@ -557,14 +567,13 @@ describe("Port 1c: McpRequestGuard on HTTP and stdio MCP transports", () => {
     const port: McpProcessPort = {
       openInteractive: (request) =>
         mutator.openInteractive(
-          {
+          mutator.prepareCommand({
             executable: request.executable,
             argv: [...request.argv],
             cwd: request.cwd,
             envAllowlist: [...request.envAllowlist],
             timeoutMs: request.timeoutMs,
-            fingerprint: `mcp:${request.executable}:${request.argv.join(" ")}`,
-          } as never,
+          }),
           now,
         ),
       writeInteractive: (input) => mutator.writeInteractive(input, now),
@@ -601,7 +610,7 @@ describe("Port 1c: McpRequestGuard on HTTP and stdio MCP transports", () => {
       spec: {
         rootRef: grant.ref,
         executable: "node",
-        argv: [STDIO_SERVER],
+        argv: ["server.mjs"],
         requestTimeoutMs: 8_000,
         guard,
       },
@@ -659,7 +668,7 @@ describe("Port 2: Session/Run-scoped DynamicTool set", () => {
   it("isolates dynamic tools per Session and Run, keeps global ToolCatalog untouched, supports workspace: app, and runs through HookBus/EffectChain", async () => {
     const calls: unknown[] = [];
     const hookSaw: string[] = [];
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({
         network: { model: true },
@@ -728,7 +737,7 @@ describe("Port 2: Session/Run-scoped DynamicTool set", () => {
   });
 
   it("rejects system tool shadowing and global catalog collisions", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({ network: { model: true } }),
       network: { model: true },
@@ -774,7 +783,7 @@ describe("Port 2: Session/Run-scoped DynamicTool set", () => {
 
 describe("Port 3: runtime.subagents.subscribe() & protocol capability query", () => {
   it("emits started, settled, and continued subagent lifecycle events with fail-isolated listeners", async () => {
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost({
         network: { model: true },
@@ -845,7 +854,7 @@ describe("Port 3: runtime.subagents.subscribe() & protocol capability query", ()
 
   it("queries built-in and runtime-assembled protocol capabilities without probe registries", async () => {
     const builtIn = listBuiltInProtocols();
-    expect(builtIn.map((p) => p.protocol)).toEqual(["anthropic-compatible", "openai-compatible"]);
+    expect(builtIn.map((p) => p.protocol)).toEqual(["anthropic-compatible", "openai-compatible", "openai-responses"]);
     expect(builtIn.find((p) => p.protocol === "anthropic-compatible")?.supportsPromptCache).toBe(true);
     expect(builtIn.find((p) => p.protocol === "anthropic-compatible")?.promptIncludesCache).toBe(false);
     expect(builtIn.find((p) => p.protocol === "openai-compatible")?.supportsPromptCache).toBe(false);
@@ -865,7 +874,7 @@ describe("Port 3: runtime.subagents.subscribe() & protocol capability query", ()
       createParser: () => ({ push: () => undefined, finish: () => undefined, fail: () => undefined }),
     };
 
-    const runtime = await createRuntime({
+    const runtime = await openForInspection({
       app: APP,
       host: createMemoryHost(),
       slots: { "model-protocol": { impl: [customAdapter] } },
@@ -883,4 +892,26 @@ describe("Port 3: runtime.subagents.subscribe() & protocol capability query", ()
       promptIncludesCache: false,
     });
   });
+});
+
+it("storage observer cleanup cannot replace a successful Host write, conflict, or pre-dispatch refusal", async () => {
+  let denied = false;
+  const runtime = await openForInspection({ app: APP, host: createMemoryHost(), storageGuard: {
+    onWriteStart: () => () => { throw createPrologueError("CANCELLED", "discard-example"); },
+    beforeWrite: () => () => { if (denied) throw createPrologueError("POLICY_DENIED", "Revoked."); },
+  } });
+  try {
+    runtime.collections.register({ id: "devices", sensitivity: "header-only", shapeVersion: 1 });
+    const records = runtime.collections.open("devices");
+    const request = { id: "d", header: { name: "device" } };
+    const before = runtime.ledgerFailures.length;
+    expect((await records.create(request)).version).toBe(1);
+    await expect(records.create(request)).rejects.toMatchObject({ code: "STORAGE_CONFLICT" });
+    denied = true;
+    await expect(records.update({ ...request, expectedVersion: 1 })).rejects.toMatchObject({ code: "POLICY_DENIED" });
+    expect((await records.get("d"))?.version).toBe(1);
+    const failures = runtime.ledgerFailures.slice(before);
+    expect(failures.filter(f => f.kind === "storage-guard-cleanup-failed")).toHaveLength(3);
+    expect(JSON.stringify(failures)).not.toContain("discard-example");
+  } finally { await runtime.shutdown(); }
 });

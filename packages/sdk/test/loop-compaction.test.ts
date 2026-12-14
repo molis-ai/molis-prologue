@@ -95,7 +95,15 @@ async function run(options: {
   readonly compactor?: ContextCompactor;
   readonly aboveTokens?: number;
   readonly windowTokens?: number;
+  readonly revokeOutput?: true;
+  readonly keepRecentTurns?: number;
+  readonly countCharacters?: true;
+  readonly inlineBytes?: number;
+  readonly maxSummaryBytes?: number;
+  readonly triggerRatio?: number;
+  readonly toolNames?: readonly string[];
   readonly fileText?: string;
+  readonly toolTimeout?: number;
   /** 先提交这么多轮继承历史，再开压缩这一跑。 */
   readonly seed?: number;
   /** 从第几次 execute 起报溢出（含种子轮）。`only` 时只炸这一次。 */
@@ -125,6 +133,7 @@ async function run(options: {
         turns: turns.map((one) => ({ frames: [...one.frames] })),
       }) as never,
       files: {
+        "tiny.md": "x",
         "a.ts": options.fileText ?? "export const a = 1;\n",
         ...(options.projectInstructions === undefined
           ? {}
@@ -142,9 +151,21 @@ async function run(options: {
     preset: "local-agent",
     network: { model: true },
     posture: { sandbox: "workspace-write" },
-    ...(options.aboveTokens === undefined
-      ? {}
-      : { config: { context: { compactAboveTokens: options.aboveTokens } } }),
+    ...(options.countCharacters && { contextTokenCounter: {
+      basis: "conservative-estimate" as const, count: (text: string) => ({ tokens: text.length, basis: "conservative-estimate" as const }),
+    } }),
+    config: {
+      context: {
+        ...(options.aboveTokens === undefined ? {} : { compactAboveTokens: options.aboveTokens }),
+        ...(options.keepRecentTurns && { microCompaction: { keepRecentTurns: options.keepRecentTurns } }),
+        compaction: {
+          ...(options.maxSummaryBytes === undefined ? {} : { maxSummaryBytes: options.maxSummaryBytes }),
+          ...(options.triggerRatio === undefined ? {} : { triggerRatio: options.triggerRatio }),
+        },
+      },
+      ...(options.countCharacters && { agent: { repeatNotice: { consecutiveErrors: 1 } } }),
+      ...(options.inlineBytes === undefined ? {} : { tool: { observation: { maxBytes: options.inlineBytes } } }),
+    },
     ...(options.compactor === undefined
       ? {}
       : {
@@ -162,7 +183,9 @@ async function run(options: {
     secret: { plaintext: new TextEncoder().encode("sk-x") },
   });
   const grant = await runtime.workspace.authorize({ path: "/project" });
-  const session = await runtime.sessions.create();
+  const session = await runtime.sessions.create(options.toolTimeout === undefined ? {} : {
+    pack: { id: "timed", config: { tool: { maxTimeoutMs: options.toolTimeout } } },
+  });
   if (seed > 0) {
     await seedHistory(runtime, session, cred, grant, seed);
   }
@@ -177,7 +200,7 @@ async function run(options: {
       credentialRef: cred.ref,
       messages: options.messages ?? [{ role: "user", text: "go" }],
     },
-    agent: { idempotencyKey: `cp-${Math.random()}`.replace(".", "-"), mode: "plan" },
+    agent: { idempotencyKey: `cp-${Math.random()}`.replace(".", "-"), mode: "plan", ...(options.toolNames && { toolNames: options.toolNames }) },
     ...(seed > 0 ? { history: "session" as const } : {}),
     ...(options.projectInstructions === undefined && options.aboveTokens === undefined && options.windowTokens === undefined &&
       options.continueWhenCompactionFails === undefined
@@ -191,7 +214,19 @@ async function run(options: {
           },
         }),
   });
+  let revoke: Promise<unknown> | undefined;
+  if (options.revokeOutput) started.subscribe(event => {
+    if (event.type === "tool-result" && event.resourceRef) revoke = runtime.resources.revoke(event.resourceRef);
+  });
   await waitTerminal(started, seen);
+  if (options.revokeOutput) {
+    expect(revoke).toBeDefined();
+    await revoke;
+    const event = seen.find(item => item.type === "tool-result" && item.resourceRef);
+    if (event?.type !== "tool-result" || !event.resourceRef) throw new Error("no original");
+    await expect(runtime.resources.readChunk(event.resourceRef, 0, 10)).rejects.toMatchObject({ code: "RESOURCE_NOT_PUBLISHED" });
+  }
+  await runtime.shutdown();
   return seen;
 }
 
@@ -273,13 +308,124 @@ describe("超预算就先压一次", () => {
     expect(seen.filter(one => one.type === "tool-result")).toHaveLength(1);
   }, 20_000);
 
+  it("uses a real output reference even in the only round, without starting a summarizer for an empty prefix", async () => {
+    for (const allow of [true, false]) {
+      const probe: MemoryHostPrepareProbe = {};
+      let asked = 0;
+      const seen = await run({
+        toolTimeout: 8000, fileText: "n".repeat(40000), turns: [READS, says("done")], windowTokens: 5000,
+        toolNames: allow ? ["read", "read-resource"] : ["read"], probe,
+        compactor: async () => { asked += 1; return "wrong"; },
+      });
+      const event = seen.find((e) => e.type === "tool-result");
+      expect(event?.resourceRef?.id).toBeTruthy();
+      expect(asked).toBe(0);
+      if (allow) {
+        expect(seen.at(-1)?.type).toBe("completed");
+        expect(probe.bodyText).toContain(event!.resourceRef!.id);
+        expect(probe.bodyText).toContain("observation compacted: read-resource");
+        expect(probe.bodyText).not.toContain("n".repeat(100));
+        expect(event?.text).toContain("n".repeat(100));
+      } else {
+        expect(seen.at(-1)).toMatchObject({ type: "failed", error: { code: "CONTEXT_BUDGET_EXCEEDED" } });
+        expect(probe.prepareCount).toBe(1);
+      }
+    }
+  });
+
+  it.each([1, 4200])("keeps the micro-reduction whether the summary is too large or unnecessary (threshold %i)", async (aboveTokens) => {
+    const probe: MemoryHostPrepareProbe = {};
+    const seen = await run({
+      fileText: "m".repeat(40000), turns: [{ frames: READS.frames.map(s => s.replace("a.ts", "tiny.md")) }, READS, says("ok")],
+      toolNames: ["read", "read-resource"], windowTokens: 5200, aboveTokens,
+      probe, compactor: async () => "ok",
+    });
+    expect(seen.at(-1)?.type).toBe("completed");
+    expect(seen.some(e => e.type === "compaction-skipped")).toBe(aboveTokens === 1);
+    expect(seen.some(e => e.type === "compacted")).toBe(false);
+    expect(probe.bodyText).toContain("observation compacted: read-resource");
+    expect(probe.bodyText).toContain("tiny.md");
+    expect(probe.bodyText).not.toContain("m".repeat(100));
+  });
+
+  it("withdrawn outputs cannot become read-resource hints", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const seen = await run({
+      fileText: "w".repeat(40000), turns: [READS, says("done")], windowTokens: 5000, revokeOutput: true,
+      toolNames: ["read", "read-resource"], probe, compactor: async () => "unused",
+    });
+    expect(seen.at(-1)?.type).toBe("completed");
+    expect(probe.bodyText).toContain("no longer available");
+    expect(probe.bodyText).not.toContain("observation compacted: read-resource");
+    expect(probe.bodyText).not.toContain(seen.find(e => e.type === "tool-result")!.resourceRef!.id);
+  });
+
+  it("includes the actual repeat warning in the last check before dispatch", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const seen = await run({
+      turns: [{ frames: READS.frames.map(s => s.replace("a.ts", "none.md")) }, says("must not dispatch")],
+      toolNames: ["read", "read-resource"], countCharacters: true, windowTokens: 1351, probe,
+    });
+    expect(seen.find(e => e.type === "tool-result")).toMatchObject({ outcome: "failed" });
+    expect(seen.at(-1)).toMatchObject({ type: "failed", error: { code: "CONTEXT_BUDGET_EXCEEDED" } });
+    expect(probe.prepareCount).toBe(1);
+  });
+
+  it("retries one overflow with the newly shortened reference, never replaying the read or calling a summarizer", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    let asked = 0;
+    const seen = await run({
+      fileText: "r".repeat(40000), turns: [READS, says("done")], windowTokens: 64000,
+      overflowFrom: 2, overflowOnly: true, overflowLabelled: true,
+      toolNames: ["read", "read-resource"], probe,
+      compactor: async () => { asked += 1; return "wrong"; },
+    });
+    expect(seen.at(-1)?.type).toBe("completed");
+    expect(probe.prepareCount).toBe(3);
+    expect(probe.bodies?.[1]).toContain("r".repeat(500));
+    expect(probe.bodyText).not.toContain("r".repeat(500));
+    expect(probe.bodyText).toContain("observation compacted: read-resource");
+    expect(seen.filter((e) => e.type === "tool-result")).toHaveLength(1);
+    expect(asked).toBe(0);
+  });
+
+  it("reserves 18 percent of the actual window, with two intact 800-character read rounds", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const calls = Array.from({ length: 8 }, (_, i) => ({ frames: READS.frames.map(s => s.replace("c1", `c${i + 1}`)) }));
+    const seen = await run({
+      turns: [...calls, says("done")], windowTokens: 10000, countCharacters: true, keepRecentTurns: 100,
+      toolNames: ["read", "read-resource"], fileText: "t".repeat(735), probe, compactor: async () => "summary",
+    });
+    expect(seen.at(-1)?.type).toBe("completed");
+    const final = JSON.parse(probe.bodyText!) as { messages: { role: string; tool_call_id?: string }[] };
+    expect(final.messages.filter(m => m.role === "tool").map(m => m.tool_call_id)).toEqual(["c7", "c8"]);
+    expect(seen.filter(e => e.type === "tool-result")).toHaveLength(8);
+  });
+
+  it("honours the actual window and the App's trigger, and gives an absolute Run override priority", async () => {
+    for (const [windowTokens, triggerRatio, aboveTokens, expected] of [
+      [8000, undefined, undefined, 1], [64000, undefined, undefined, 0],
+      [64000, 0.08, undefined, 1], [64000, 0.08, 40000, 0],
+    ] as const) {
+      let asked = 0;
+      const seen = await run({
+        seed: SEED, turns: [says("done")], messages: [{ role: "user", text: "A".repeat(19000) }],
+        windowTokens, toolNames: ["read"], ...(triggerRatio && { triggerRatio }), ...(aboveTokens && { aboveTokens }),
+        compactor: async () => { asked += 1; return "verified"; },
+      });
+      expect(seen.at(-1)?.type).toBe("completed");
+      expect(asked).toBe(expected);
+    }
+  });
+
   it("hard window pressure bypasses growth wait and never dispatches oversized context", async () => {
     let asked = 0;
     const probe: MemoryHostPrepareProbe = {};
     const seen = await run({
       seed: SEED,
       messages: [{ role: "user", text: "p".repeat(80000) }],
-      fileText: "n".repeat(40000),
+      toolTimeout: 8000, fileText: "n".repeat(40000),
+      inlineBytes: 80_000, // No offloaded reference is available, so the final round must fit verbatim.
       turns: [READS, says("must not dispatch")],
       aboveTokens: 20000,
       // Initial user input plus tool schemas fits; one bounded read pushes it
@@ -437,8 +583,7 @@ describe("溢出后压一次再试同一轮", () => {
   }, 20_000);
 
   it("**同一个触发点上压完还溢出就不再压**", async () => {
-    // 不用另设开关：压一次之后前缀就是「系统那条 + 摘要 + 最近几条」，
-    // 正好是「没有旧段可压」的形状，循环自己就停了。
+    // 比例留尾后仍可能有可压材料。同一轮只给一次恢复机会。
     let asked = 0;
     const seen = await run({
       turns: [says("should not recover")],
@@ -532,6 +677,7 @@ describe("摘要必须有效才提交", () => {
   it("超限摘要不提交，这一跑照常收工", async () => {
     const seen = await run({
       turns: [says("no")],
+      maxSummaryBytes: 65_536,
       compactor: async () => "x".repeat(65_537),
       aboveTokens: 1,
       seed: SEED,

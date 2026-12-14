@@ -1,3 +1,4 @@
+import { sessionCommands } from "../src/session/core/index.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
@@ -38,7 +39,7 @@ describe("input-origin-node", () => {
     if (!address || typeof address === "string") throw new Error("No loopback address");
     return `http://127.0.0.1:${address.port}/chat`;
   }
-  async function disk(maxInputRecords = 1000) {
+  async function disk(maxInputRecords = 1000, maxSteerChars?: number) {
     const home = mkdtempSync(join(tmpdir(), "prologue-input-origin-"));
     closers.push(() => rmSync(home, { recursive: true, force: true }));
     let atMs = 1000;
@@ -47,7 +48,8 @@ describe("input-origin-node", () => {
       const realClock = host.readClock.bind(host);
       host.readClock = async () => ({ ...await realClock(), wallTimeMs: atMs });
       const runtime = await createRuntime({ app: { appId: "prologue.input-origin", appVersion: "1.0.0" }, host,
-        preset: "local-agent", network: { model: true, loopback: true }, config: { session: { maxInputRecords } },
+        preset: "local-agent", network: { model: true, loopback: true }, config: { session: { maxInputRecords },
+          ...(maxSteerChars === undefined ? {} : { orchestration: { subagent: { maxSteerChars } } }) },
         posture: { sandbox: "workspace-write" }, rules: [{ source: "user", effect: "allow", kinds: ["local_write", "exec", "external_send"] }] });
       closers.push(async () => { await runtime.shutdown(); });
       const credentialRef = (await runtime.credentials.write({ label: "probe", secret: { plaintext: new TextEncoder().encode("synthetic") } })).ref;
@@ -128,35 +130,134 @@ describe("input-origin-node", () => {
       expect(await (await reopened.runtime.sessions.open(session.ref))!.inputQueue()).toEqual(view);
     });
 
-    it("a real parent model steer is a peer input in the child ledger and queue", async () => {
-      const rig = await disk(); let runtime: Runtime; let parentCalls = 0;
-      const steered = Promise.withResolvers<void>();
+    it.each([
+      { app: undefined, pack: undefined, limit: undefined },
+      { app: undefined, pack: 3500, limit: 3500 },
+      { app: 4000, pack: 20, limit: 4000 },
+      { app: Infinity, pack: 20, limit: undefined },
+    ])("a real parent model steer stays peer in the child ledger and queue (app $app pack $pack)", async ({ app, pack, limit }) => {
+      const message = "  Peer generated nudge" + "长".repeat(4100) + "end  ";
+      const expected = limit ? message.slice(0, limit - 1) + "…" : message;
+      const rig = await disk(1000, app); let runtime: Runtime; let parentCalls = 0;
+      const steered = Promise.withResolvers<unknown>();
       const endpoint = await server((body, response) => {
         if (body.messages.some(row => row.role === "user" && JSON.stringify(row.content).includes("CHILD_ORIGINAL"))) {
           response.flushHeaders(); return;
         }
         parentCalls += 1;
         if (parentCalls === 1) response.end(call("dispatch-subagent", { instruction: "CHILD_ORIGINAL", tools: [], idempotencyKey: "child", background: true }));
-        else if (parentCalls === 2) response.end(call("steer-subagent", { ref: runtime.subagents.list()[0]!.ref.id, text: "Peer generated nudge", when: "next" }));
-        else { steered.resolve(); response.flushHeaders(); }
+        else if (parentCalls === 2) response.end(call("steer-subagent", { ref: runtime.subagents.list()[0]!.ref.id, text: message, when: "next" }));
+        else { steered.resolve(body.messages.findLast(row => row.role === 'tool')?.content); response.flushHeaders(); }
       });
       const opened = await rig.open(); runtime = opened.runtime;
-      const session = await runtime.sessions.create();
+      const session = await runtime.sessions.create(pack === undefined ? {} :
+        { pack: { id: "steers", config: { orchestration: { subagent: { maxSteerChars: pack } } } } });
       const rootRef = (await runtime.workspace.authorize({ path: rig.home })).ref;
       const board = await boardOf(runtime.boards, { keepFinished: 5, nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }] });
       const parent = await runtime.startAgentRun({ session, rootRef, collaboration: { board: board.ref.id, node: "root" },
         start: { protocol: "openai-compatible", endpoint, model: "test", credentialRef: opened.credentialRef, messages: [{ role: "user", text: "Parent task" }] },
         agent: { idempotencyKey: "parent", mode: "build" } });
       const ended = terminal(parent.run);
-      await Promise.race([steered.promise, ended.then(events => { throw new Error(`No peer steer: ${events.at(-1)?.type}`); })]);
+      const feedback = await Promise.race([steered.promise, ended.then(events => { throw new Error(`No peer steer: ${events.at(-1)?.type}`); })]);
+      expect(String(feedback)).toContain("accepted the message");
+      expect(String(feedback).includes("preview")).toBe(limit !== undefined);
       const child = runtime.subagents.list()[0]!;
       const childSession = (await runtime.sessions.open(child.session))!;
       const receipt = projectInputReceipts(await childSession.readRunProgress(child.run!))[0]!;
       expect(receipt).toMatchObject({ source: "peer", acceptedAtMs: 1000 });
       await runtime.subagents.cancel(child.ref);
       expect((await childSession.inputQueue()).queued[0]).toMatchObject({ inputId: receipt.steerId, source: "peer", acceptedAtMs: 1000 });
+      expect((await childSession.inputQueue()).queued[0]?.text === expected).toBe(true);
       parent.control.stop("cancelled"); await ended;
     }, 20_000);
+
+    it.each(["refused", "lost-receipt", "withdraw-refused", "withdraw-lost"] as const)("peer steer commit %s agrees with replay and reopen", async failure => {
+      const rig = await disk();
+      const { runtime, credentialRef, host } = await rig.open();
+      const session = await runtime.sessions.create();
+      const reached = Promise.withResolvers<void>();
+      const endpoint = await server((_body, response) => { response.flushHeaders(); reached.resolve(); });
+      const started = await runtime.startAgentRun({ session,
+        start: { protocol: "openai-compatible", endpoint, credentialRef, model: "hold", messages: [{ role: "user", text: "begin" }] },
+        agent: { idempotencyKey: "steer-save", toolNames: [] } });
+      const ended = terminal(started.run);
+      await reached.promise;
+      const previous = await started.control.steer({ text: "save me first" });
+      const withdraw = failure.startsWith("withdraw");
+      const lost = failure === "lost-receipt" || failure === "withdraw-lost";
+      const commit = host.storage.commit.bind(host.storage);
+      let attempts = 0;
+      host.storage.commit = async input => {
+        if (input.kind.endsWith("~run-blocks") && new TextDecoder().decode(input.secureBody).includes(withdraw ? "steer-withdrawn" : "second steer")) {
+          attempts++;
+          if (lost) await commit(input);
+          throw new Error("storage unavailable");
+        }
+        return commit(input);
+      };
+      const receipt = withdraw ? started.control.withdrawSteer(previous.steerId)
+        : started.control.steer({ text: "second steer", source: "peer" });
+      const expected = [previous.steerId];
+      if (!lost) {
+        await expect(receipt).rejects.toMatchObject({ code: "SESSION_LEDGER_COMMIT_FAILED" });
+        expect((await ended).at(-1)?.type).toBe("failed");
+      } else {
+        if (withdraw) await expect(receipt).resolves.toMatchObject({ outcome: "withdrawn" });
+        else expected.push((await receipt).steerId);
+        started.control.stop("cancelled");
+        await ended;
+      }
+      expect(attempts).toBe(1);
+      for (const current of [session, undefined]) {
+        if (!current) await runtime.shutdown();
+        const held = current ?? (await (await rig.open()).runtime.sessions.open(session.ref))!;
+        const replay = await held.replay(started.run.ref);
+        expect(projectInputReceipts(replay).map(row => row.steerId)).toEqual(expected);
+        expect(replay.some(event => event.type === "steer-withdrawn")).toBe(lost && withdraw);
+        expect((await held.inputQueue()).queued.map(row => row.inputId)).toEqual(lost && withdraw ? [] : expected);
+      }
+    });
+
+    it.each(["withdraw", "steer"] as const)("an unreadable %s commit survives recovery exactly once", async operation => {
+      const rig = await disk();
+      const { runtime, credentialRef, host } = await rig.open();
+      const session = await runtime.sessions.create();
+      const reached = Promise.withResolvers<void>();
+      const endpoint = await server((_body, response) => { response.flushHeaders(); reached.resolve(); });
+      const started = await runtime.startAgentRun({ session,
+        start: { protocol: "openai-compatible", endpoint, credentialRef, model: "hold", messages: [{ role: "user", text: "begin" }] },
+        agent: { idempotencyKey: "lost-commit", toolNames: [] } });
+      const ended = terminal(started.run);
+      await reached.promise;
+      const previous = await started.control.steer({ text: "first submission" });
+      const commit = host.storage.commit.bind(host.storage);
+      host.storage.commit = async input => {
+        const saved = await commit(input);
+        if (input.kind.endsWith("~run-blocks")) {
+          const get = host.storage.get.bind(host.storage);
+          host.storage.get = async key => {
+            if (key.id === input.id) {
+              host.storage.get = get;
+              throw new Error("cannot confirm");
+            }
+            return get(key);
+          };
+          throw new Error("commit receipt lost");
+        }
+        return saved;
+      };
+      const result = operation === "withdraw" ? started.control.withdrawSteer(previous.steerId)
+        : started.control.steer({ text: "second submission" });
+      await expect(result).rejects.toMatchObject({ code: "STORAGE_RECONCILE_REQUIRED" });
+      expect((await ended).at(-1)).toMatchObject({ type: "failed", error: { code: "STORAGE_RECONCILE_REQUIRED" } });
+      await runtime.shutdown();
+      const resumed = (await rig.open()).runtime;
+      const interrupted = (await resumed.sessions.inspectRecovery(session.ref)).runs.find(row => row.ref.id === started.run.ref.id)!;
+      await resumed.sessions.recoverRun(session.ref, started.run.ref, interrupted.version);
+      const reopened = (await resumed.sessions.open(session.ref))!;
+      expect((await reopened.inputQueue()).queued.map(row => row.text)).toEqual(operation === "withdraw" ? [] : ["first submission", "second submission"]);
+      expect((await reopened.replay(started.run.ref)).filter(event => event.type === "steer-withdrawn")).toHaveLength(operation === "withdraw" ? 1 : 0);
+    });
 
     it("old direct prompts prove their acceptance time; old carried prompts do not", () => {
       const events: ModelEvent[] = [
@@ -173,19 +274,14 @@ describe("input-origin-node", () => {
       const reached = Promise.withResolvers<void>();
       const endpoint = await server((_body, response) => { response.flushHeaders(); reached.resolve(); });
       const rig = await disk(1); const first = await rig.open(); const session = await first.runtime.sessions.create();
-      let inputKey: { kind: string; id: string } | undefined;
       const commit = first.host.storage.commit.bind(first.host.storage);
-      first.host.storage.commit = input => {
-        if (input.metadata.sessionId === session.ref.id && input.metadata.carry === "ask") inputKey = { kind: input.kind, id: input.id };
-        return commit(input);
-      };
       const receipt = await session.queueInput({ text: "Old queued original" });
       await first.runtime.shutdown();
-      if (!inputKey) throw new Error("No input-owner commit observed");
+      const inputKey = { kind: "prologue.input-origin~inputs." + session.ref.id, id: receipt.inputId };
       const row = (await first.host.storage.get(inputKey))!;
       const body = JSON.parse(new TextDecoder().decode(await first.host.storage.readSecure(inputKey)));
-      delete body.inputRecords[0].acceptedAtMs;
-      if (returned) body.inputRecords[0].from = { run: "old-carried-run", applied: true, endedBy: { state: "cancelled" } };
+      delete body.acceptedAtMs;
+      if (returned) body.from = { run: "old-carried-run", applied: true, endedBy: { state: "cancelled" } };
       await first.host.storage.commit({ ...inputKey, expectedVersion: row.version, metadata: row.metadata, secureBody: new TextEncoder().encode(JSON.stringify(body)) });
       rig.clock(2000); const second = await rig.open(); const reopened = (await second.runtime.sessions.open(session.ref))!;
       expect((await reopened.inputQueue()).queued[0]!.acceptedAtMs).toBe(returned ? undefined : 1000);
@@ -210,7 +306,7 @@ describe("input-origin-node", () => {
         { type: "prompt", role: "user", text: "current carried", steerId: "current", source: "app", atMs: 2000, acceptedAtMs: 1000, carried: {} },
         { type: "cancelled" },
       ];
-      await session.adoptRun(ref, events);
+      await sessionCommands(session).adoptRun(ref, events);
       const pack = await session.exportPackage(); await runtime.shutdown();
       const reopened = await rig.open(); const imported = await reopened.runtime.sessions.import(pack);
       expect(projectInputReceipts(await imported.replay(ref)).map(row => [row.steerId, row.source, row.atMs, row.acceptedAtMs])).toEqual([

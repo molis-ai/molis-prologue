@@ -1,7 +1,7 @@
+import { deliveryOwner, effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it, vi } from "vitest";
 import {
   createIgnoreRules,
-  createRuntime,
   createSystemToolRunner,
   type CollaborationHost,
   type DispatchAdmission,
@@ -53,7 +53,7 @@ async function failure(run: () => Promise<unknown>): Promise<PrologueError> {
 async function harness(turns: Frames[], extra: { readonly collaborationHost?: CollaborationHost } = {}) {
   const probe: MemoryHostPrepareProbe = {};
   const host = createMemoryHost({ network: { model: true }, script: { turns }, files: { "src/a.ts": "a\n" } }, probe);
-  const runtime = await createRuntime({
+  const runtime = await openForInspection({
     app: APP,
     host,
     network: { model: true },
@@ -474,7 +474,7 @@ describe("COLLAB-07 绕过名单直调协作工具：没绑报 TASKBOARD_NOT_BOU
       };
       const runner = createSystemToolRunner({
         workspace: runtime.workspace,
-        pendings: runtime.effects.pendings,
+        pendings: effectOwner(runtime).pendings,
         ignore: createIgnoreRules(),
         now: () => runtime.readClock(),
         board: surface as never,
@@ -527,7 +527,7 @@ describe("COLLAB-07 绕过名单直调协作工具：没绑报 TASKBOARD_NOT_BOU
       };
       const runner = createSystemToolRunner({
         workspace: runtime.workspace,
-        pendings: runtime.effects.pendings,
+        pendings: effectOwner(runtime).pendings,
         ignore: createIgnoreRules(),
         now: () => runtime.readClock(),
         board: surface as never,
@@ -819,16 +819,16 @@ describe("COLLAB-10 通信：同项目会话默认互通，位置是可选的追
   }
   const mail = (h: Awaited<ReturnType<typeof pair>>, key: string, extra: Record<string, unknown>) => {
     const who = { to: h.b.ref, from: h.a.ref, kind: "request" as const, body: "go", idempotencyKey: key };
-    return failure(async () => { h.runtime.delivery.send({ ...who, ...extra } as never, 0); });
+    return failure(async () => { await h.runtime.delivery.post({ ...who, ...extra } as never); });
   };
 
   it("不带位置的信照常入队：request / notice / handoff、inject / status / cancel-request 和 people 受众的信都不要求位置", async () => {
     const h = await pair();
     try {
       for (const kind of ["request", "notice", "handoff", "inject", "status", "cancel-request"]) {
-        h.runtime.delivery.send({ to: h.b.ref, from: h.a.ref, kind, body: "x", idempotencyKey: `free-${kind}` } as never, 0);
+        await h.runtime.delivery.post({ to: h.b.ref, from: h.a.ref, kind, body: "x", idempotencyKey: `free-${kind}` } as never);
       }
-      h.runtime.delivery.send({ to: h.b.ref, from: h.a.ref, kind: "request", body: "x", idempotencyKey: "people", audience: "people" }, 0);
+      await h.runtime.delivery.post({ to: h.b.ref, from: h.a.ref, kind: "request", body: "x", idempotencyKey: "people", audience: "people" });
       expect(h.runtime.delivery.list({ to: h.b.ref }).map((one) => one.kind).sort())
         .toEqual(["cancel-request", "handoff", "inject", "notice", "request", "request", "status"]);
     } finally {
@@ -840,16 +840,16 @@ describe("COLLAB-10 通信：同项目会话默认互通，位置是可选的追
     const h = await pair();
     try {
       const ok = (key: string, scope: Record<string, string>, to: "b" | "c" | "a", from: "a" | "b" | "c" = "a") =>
-        h.runtime.delivery.send({ to: h[to].ref, from: h[from].ref, kind: "request", body: "go", idempotencyKey: key, scope: { board: h.board, ...scope } } as never, 0);
-      ok("down", { from: "p", to: "k1" }, "b");
-      ok("up", { from: "k1", to: "p" }, "a", "b");
-      ok("across", { from: "k1", to: "k2" }, "c", "b");
+        h.runtime.delivery.post({ to: h[to].ref, from: h[from].ref, kind: "request", body: "go", idempotencyKey: key, scope: { board: h.board, ...scope } } as never);
+      await ok("down", { from: "p", to: "k1" }, "b");
+      await ok("up", { from: "k1", to: "p" }, "a", "b");
+      await ok("across", { from: "k1", to: "k2" }, "c", "b");
       const refuses = async (key: string, scope: Record<string, string>, to: "a" | "b" | "c") => {
         const error = await mail(h, key, { to: h[to].ref, scope: { board: h.board, ...scope } });
         expect(error.code, key).toBe("DELIVERY_SCOPE_REFUSED");
       };
-      ok("grand", { from: "p", to: "g" }, "c");                    // 祖→孙
-      ok("uncle", { from: "g", to: "k2" }, "c", "c");              // 孙→叔
+      await ok("grand", { from: "p", to: "g" }, "c");                    // 祖→孙
+      await ok("uncle", { from: "g", to: "k2" }, "c", "c");              // 孙→叔
       await refuses("self", { from: "p", to: "p" }, "a");
       await refuses("ghost", { from: "p", to: "nope" }, "b");
       await refuses("wrong-holder", { from: "p", to: "k1" }, "c"); // k1 的负责人是 b，不是 c
@@ -866,24 +866,24 @@ describe("COLLAB-10 通信：同项目会话默认互通，位置是可选的追
   it("回信的位置必须是原信的反向，且要点名它回的那封；伪回信、无头回信、答一封没有位置的信都被拒；撤回请求是请求方自己、同向", async () => {
     const h = await pair();
     try {
-      const asked = h.runtime.delivery.send({ to: h.b.ref, from: h.a.ref, kind: "request", body: "go", idempotencyKey: "ask", scope: { board: h.board, from: "p", to: "k1" } }, 0);
+      const asked = await h.runtime.delivery.post({ to: h.b.ref, from: h.a.ref, kind: "request", body: "go", idempotencyKey: "ask", scope: { board: h.board, from: "p", to: "k1" } });
       const reply = (key: string, extra: Record<string, unknown>) => failure(async () => {
-        h.runtime.delivery.send({ to: h.a.ref, from: h.b.ref, kind: "reply", body: "done", idempotencyKey: key, inReplyTo: asked.ref, ...extra } as never, 0);
+        await h.runtime.delivery.post({ to: h.a.ref, from: h.b.ref, kind: "reply", body: "done", idempotencyKey: key, inReplyTo: asked.ref, ...extra } as never);
       });
-      h.runtime.delivery.send({ to: h.a.ref, from: h.b.ref, kind: "reply", body: "done", idempotencyKey: "good", inReplyTo: asked.ref, scope: { board: h.board, from: "k1", to: "p" } }, 0);
+      await h.runtime.delivery.post({ to: h.a.ref, from: h.b.ref, kind: "reply", body: "done", idempotencyKey: "good", inReplyTo: asked.ref, scope: { board: h.board, from: "k1", to: "p" } });
       expect((await reply("same-way", { scope: { board: h.board, from: "p", to: "k1" } })).code).toBe("DELIVERY_SCOPE_REFUSED");
       expect((await reply("other-step", { scope: { board: h.board, from: "k2", to: "p" } })).code).toBe("DELIVERY_SCOPE_REFUSED");
       expect((await failure(async () => {
-        h.runtime.delivery.send({ to: h.a.ref, from: h.b.ref, kind: "reply", body: "done", idempotencyKey: "headless", scope: { board: h.board, from: "k1", to: "p" } }, 0);
+        await h.runtime.delivery.post({ to: h.a.ref, from: h.b.ref, kind: "reply", body: "done", idempotencyKey: "headless", scope: { board: h.board, from: "k1", to: "p" } });
       })).code).toBe("DELIVERY_SCOPE_REFUSED");
-      const bare = h.runtime.delivery.send({ to: h.b.ref, from: h.a.ref, kind: "inject", body: "x", idempotencyKey: "bare" }, 0);
+      const bare = await h.runtime.delivery.post({ to: h.b.ref, from: h.a.ref, kind: "inject", body: "x", idempotencyKey: "bare" });
       expect((await failure(async () => {
-        h.runtime.delivery.send({ to: h.a.ref, from: h.b.ref, kind: "reply", body: "done", idempotencyKey: "to-bare", inReplyTo: bare.ref, scope: { board: h.board, from: "k1", to: "p" } }, 0);
+        await h.runtime.delivery.post({ to: h.a.ref, from: h.b.ref, kind: "reply", body: "done", idempotencyKey: "to-bare", inReplyTo: bare.ref, scope: { board: h.board, from: "k1", to: "p" } });
       })).code).toBe("DELIVERY_SCOPE_REFUSED");
       // 撤回：请求方自己，位置与原信同向。
-      h.runtime.delivery.send({ to: h.b.ref, from: h.a.ref, kind: "cancel-request", body: "never mind", idempotencyKey: "withdraw", inReplyTo: asked.ref, scope: { board: h.board, from: "p", to: "k1" } }, 0);
+      await h.runtime.delivery.post({ to: h.b.ref, from: h.a.ref, kind: "cancel-request", body: "never mind", idempotencyKey: "withdraw", inReplyTo: asked.ref, scope: { board: h.board, from: "p", to: "k1" } });
       expect((await failure(async () => {
-        h.runtime.delivery.send({ to: h.b.ref, from: h.a.ref, kind: "cancel-request", body: "never mind", idempotencyKey: "withdraw-back", inReplyTo: asked.ref, scope: { board: h.board, from: "k1", to: "p" } }, 0);
+        await h.runtime.delivery.post({ to: h.b.ref, from: h.a.ref, kind: "cancel-request", body: "never mind", idempotencyKey: "withdraw-back", inReplyTo: asked.ref, scope: { board: h.board, from: "k1", to: "p" } });
       })).code).toBe("DELIVERY_SCOPE_REFUSED");
     } finally {
       await h.runtime.shutdown();
@@ -893,8 +893,8 @@ describe("COLLAB-10 通信：同项目会话默认互通，位置是可选的追
   it("同一个幂等键换了位置是冲突，不是复用", async () => {
     const h = await pair();
     try {
-      const first = h.runtime.delivery.send({ to: h.b.ref, from: h.a.ref, kind: "request", body: "go", idempotencyKey: "same", scope: { board: h.board, from: "p", to: "k1" } }, 0);
-      const again = h.runtime.delivery.send({ to: h.b.ref, from: h.a.ref, kind: "request", body: "go", idempotencyKey: "same", scope: { board: h.board, from: "p", to: "k1" } }, 0);
+      const first = await h.runtime.delivery.post({ to: h.b.ref, from: h.a.ref, kind: "request", body: "go", idempotencyKey: "same", scope: { board: h.board, from: "p", to: "k1" } });
+      const again = await h.runtime.delivery.post({ to: h.b.ref, from: h.a.ref, kind: "request", body: "go", idempotencyKey: "same", scope: { board: h.board, from: "p", to: "k1" } });
       expect(again.ref.id).toBe(first.ref.id);
       expect((await mail(h, "same", { scope: { board: h.board, from: "k2", to: "k1" } })).code).toBe("DELIVERY_CONFLICT");
     } finally {
@@ -1021,18 +1021,18 @@ describe("COLLAB-11 模型寄信：位置从这一跑的绑定派生，不是模
         { id: "g", title: "g", ...NODE, parent: "k", assignee: near.ref },
       ] });
       await boardOf(h.runtime.boards, { nodes: [{ id: "x", title: "x", ...NODE, assignee: far.ref }] });
-      h.runtime.delivery.send({ to: near.ref, from: a.ref, kind: "request", body: "go", idempotencyKey: "near" }, 0);
+      await h.runtime.delivery.post({ to: near.ref, from: a.ref, kind: "request", body: "go", idempotencyKey: "near" });
       // No board rule: every board may be changed, so a session holding a step on another board is reachable.
-      h.runtime.delivery.send({ to: far.ref, from: a.ref, kind: "request", body: "go", idempotencyKey: "far-request" }, 0);
+      await h.runtime.delivery.post({ to: far.ref, from: a.ref, kind: "request", body: "go", idempotencyKey: "far-request" });
       // A handoff changes hands on one board: across boards it is refused (hand work over with board-plan).
       const handoff = await failure(async () => {
-        h.runtime.delivery.send({ to: far.ref, from: a.ref, kind: "handoff", body: "go", idempotencyKey: "far-handoff" } as never, 0);
+        await h.runtime.delivery.post({ to: far.ref, from: a.ref, kind: "handoff", body: "go", idempotencyKey: "far-handoff" } as never);
       });
       expect(handoff.code).toBe("DELIVERY_SCOPE_REFUSED");
       expect(handoff.message).toContain("board-plan");
       for (const kind of ["request", "notice", "handoff"]) {
         const error = await failure(async () => {
-          h.runtime.delivery.send({ to: lone.ref, from: a.ref, kind, body: "go", idempotencyKey: `lone-${kind}` } as never, 0);
+          await h.runtime.delivery.post({ to: lone.ref, from: a.ref, kind, body: "go", idempotencyKey: `lone-${kind}` } as never);
         });
         expect(error.code, kind).toBe("DELIVERY_SCOPE_REFUSED");
       }
@@ -1049,7 +1049,7 @@ describe("COLLAB-12 收件会话不必先在本进程打开（OM-C16）", () => 
   it("重启后没 open() 过、但盘上在的会话照样收得到模型寄的信", async () => {
     const turns: Frames[] = [];
     const host = createMemoryHost({ network: { model: true }, script: { turns }, files: { "src/a.ts": "a\n" } });
-    const boot = () => createRuntime({ app: APP, host, network: { model: true }, preset: "local-agent", posture: { sandbox: "workspace-write" },
+    const boot = () => openForInspection({ app: APP, host, network: { model: true }, preset: "local-agent", posture: { sandbox: "workspace-write" },
       rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }] });
     const first = await boot();
     const session = await first.sessions.create();
@@ -1097,7 +1097,7 @@ describe("COLLAB-13 模型寄出的每一种信都过同一作用域那一关（
       // The run is bound to its own step (the collaboration tools need that); neither other session is on this board or in this tree.
       const board = await boardOf(h.runtime.boards, { keepFinished: 5, nodes: [{ id: "root", title: "root", ...NODE, assignee: session.ref }] });
       // An App-delivered status from the outsider: nothing about it makes the outsider (or anyone else) reachable.
-      const status = h.runtime.delivery.send({ to: session.ref, from: outsider.ref, kind: "status", body: "fyi", idempotencyKey: "app-status" }, 0);
+      const status = await h.runtime.delivery.post({ to: session.ref, from: outsider.ref, kind: "status", body: "fyi", idempotencyKey: "app-status" });
       turns.push(
         call("i1", "session-inject", { session: stranger.ref.id, text: "do this", idempotencyKey: "x1" }),
         call("s1", "session-send", { to: stranger.ref.id, kind: "inject", body: "do this", idempotencyKey: "x2", inReplyTo: status.ref.id }),
@@ -1123,7 +1123,7 @@ describe("COLLAB-14 被拒的寄信不把盘上的会话认进本进程（OM-C16
   it("模型寄给别的会话树里一条没打开过的会话被拒之后，它仍不是本进程认得的收件人", async () => {
     const turns: Frames[] = [];
     const host = createMemoryHost({ network: { model: true }, script: { turns }, files: { "src/a.ts": "a\n" } });
-    const boot = () => createRuntime({ app: APP, host, network: { model: true }, preset: "local-agent", posture: { sandbox: "workspace-write" },
+    const boot = () => openForInspection({ app: APP, host, network: { model: true }, preset: "local-agent", posture: { sandbox: "workspace-write" },
       rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }] });
     const first = await boot();
     const session = await first.sessions.create();
@@ -1147,7 +1147,7 @@ describe("COLLAB-14 被拒的寄信不把盘上的会话认进本进程（OM-C16
       await finished(run, (event) => { if (event.type === "tool-result") results.push(event.text); });
       expect(results[0]).toMatch(/DELIVERY_SCOPE_REFUSED/);
       // Still unknown to this process: a plain delivery to it is refused at the recipient check.
-      expect(() => runtime.delivery.send({ to: stranger.ref, from: session.ref, kind: "status", body: "x", idempotencyKey: "after-leak" }, 0))
+      expect(() => deliveryOwner(runtime).send({ to: stranger.ref, from: session.ref, kind: "status", body: "x", idempotencyKey: "after-leak" }, 0))
         .toThrow(expect.objectContaining({ code: "DELIVERY_RECIPIENT_INVALID" }));
     } finally {
       await runtime.shutdown();
@@ -1167,8 +1167,8 @@ describe("COLLAB-15 父步骤换手之后，孩子的回信由新持有者收到
         { id: "p", title: "p", ...NODE, assignee: parent.ref },
         { id: "k", title: "k", ...NODE, parent: "p", assignee: child.ref },
       ] });
-      const asked = h.runtime.delivery.send({ to: child.ref, from: parent.ref, kind: "request", body: "look", idempotencyKey: "ask",
-        scope: { board: board.ref.id, from: "p", to: "k" } }, 0);
+      const asked = await h.runtime.delivery.post({ to: child.ref, from: parent.ref, kind: "request", body: "look", idempotencyKey: "ask",
+        scope: { board: board.ref.id, from: "p", to: "k" } });
       await h.runtime.boards.handOver({ ref: board.ref, expectedVersion: h.runtime.boards.get(board.ref).version, nodeId: "p",
         from: parent.ref, to: successor.ref, note: "taken over", atMs: 1 });
       turns.push(
@@ -1324,7 +1324,7 @@ describe("COLLAB-16 模型归档 / 分叉的会话也要在同一作用域里（
   it("模型建出来的会话只挂进这个 App 自己的树：同一台 Host 上另一个 App 的模型够不着它，它也连不到另一个 App 的会话（C-11）", async () => {
     const turns: Frames[] = [];
     const host = createMemoryHost({ network: { model: true }, script: { turns }, files: { "src/a.ts": "a\n" } });
-    const boot = (appId: string) => createRuntime({ app: { appId, appVersion: "0.1.0" }, host, network: { model: true }, preset: "local-agent",
+    const boot = (appId: string) => openForInspection({ app: { appId, appVersion: "0.1.0" }, host, network: { model: true }, preset: "local-agent",
       posture: { sandbox: "workspace-write" }, rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }] });
     const results = new Map<string, string>();
     const made = (callId: string): string => /^session (\S+)$/u.exec(results.get(callId) ?? "")?.[1] ?? `no-${callId}-yet`;
@@ -1379,9 +1379,9 @@ describe("COLLAB-16 模型归档 / 分叉的会话也要在同一作用域里（
         { id: "peer", title: "peer", ...NODE, assignee: peer.ref },
       ] });
       // App deliveries: one between two sessions out of reach, one to this session, one from a board peer to a stranger.
-      const elsewhere = h.runtime.delivery.send({ to: stranger.ref, from: outsider.ref, kind: "status", body: "private", idempotencyKey: "elsewhere" }, 0);
-      const mine = h.runtime.delivery.send({ to: session.ref, from: outsider.ref, kind: "status", body: "fyi", idempotencyKey: "mine" }, 0);
-      const peers = h.runtime.delivery.send({ to: stranger.ref, from: peer.ref, kind: "status", body: "peer note", idempotencyKey: "peers" }, 0);
+      const elsewhere = await h.runtime.delivery.post({ to: stranger.ref, from: outsider.ref, kind: "status", body: "private", idempotencyKey: "elsewhere" });
+      const mine = await h.runtime.delivery.post({ to: session.ref, from: outsider.ref, kind: "status", body: "fyi", idempotencyKey: "mine" });
+      const peers = await h.runtime.delivery.post({ to: stranger.ref, from: peer.ref, kind: "status", body: "peer note", idempotencyKey: "peers" });
       turns.push(
         call("w1", "session-wait", { envelope: elsewhere.ref.id }),
         call("w2", "session-wait", { envelope: mine.ref.id }),

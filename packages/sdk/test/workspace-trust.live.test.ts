@@ -33,6 +33,59 @@ const node = (): Promise<Runtime> =>
   });
 
 describe("仓库信任门", () => {
+  it("freezes cwd and roots once, skips unreadable siblings and respects the root's ignore rules", async () => {
+    for (const name of ["a", "b", "c", "d", "e"]) mkdirSync(join(project, "sub/skills", name), { recursive: true });
+    writeFileSync(join(project, ".gitignore"), "sub/skills/e/\n");
+    writeFileSync(join(project, "sub/skills/a/SKILL.md"), "# Alpha");
+    writeFileSync(join(project, "sub/skills/b/SKILL.md"), Buffer.from([0xff, 0]));
+    writeFileSync(join(project, "sub/skills/c/SKILL.md"), "# Charlie");
+    writeFileSync(join(project, "sub/skills/d/SKILL.md"), "# Large\n" + "a".repeat(2 * 1024 * 1024));
+    writeFileSync(join(project, "sub/skills/e/SKILL.md"), "ignored");
+    const runtime = await node();
+    try {
+      const root = await runtime.workspace.authorize({ path: project });
+      runtime.workspace.changeWorkingDirectory(root.ref, "sub");
+      const dirs = ["skills"];
+      const pending = runtime.discoverSkillsIn(root.ref, { dirs });
+      dirs.push(".");
+      runtime.workspace.changeWorkingDirectory(root.ref, ".");
+      const found = await pending;
+      expect(found.candidates.map(c => [c.path, c.summary])).toEqual([
+        ["sub/skills/a/SKILL.md", "Alpha"], ["sub/skills/c/SKILL.md", "Charlie"], ["sub/skills/d/SKILL.md", "Large"],
+      ]);
+      expect(found.problems?.map(problem => problem.path).sort()).toEqual(["sub/skills/b/SKILL.md"]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("stops discovery when shutdown wins during a real file read", async () => {
+    mkdirSync(join(project, "skills/other"));
+    writeFileSync(join(project, "skills/other/SKILL.md"), "# Other");
+    const host = createNodeHost({ storageRoot: store });
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    let arrived!: () => void;
+    const reading = new Promise<void>(resolve => { arrived = resolve; });
+    let files = 0;
+    const runtime = await createRuntime({ app: APP, preset: "local-agent", host: { ...host, async readFile(input) {
+      const read = await host.readFile(input);
+      if (input.path.endsWith("SKILL.md")) {
+        files++;
+        arrived();
+        await pending;
+      }
+      return read;
+    } } });
+    try {
+      const root = await runtime.workspace.authorize({ path: project });
+      const scan = runtime.discoverSkillsIn(root.ref, { dirs: ["skills"] });
+      await reading;
+      await runtime.shutdown();
+      release();
+      await expect(scan).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
+      expect(files).toBe(1);
+    } finally { release(); await runtime.shutdown(); }
+  });
+
   it("**新授权的根默认不信任**", async () => {
     // 从网上克隆的仓库和自己写了三年的那个，在这一刻看起来一模一样。
     const runtime = await node();

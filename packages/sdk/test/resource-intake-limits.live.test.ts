@@ -17,14 +17,41 @@ function intakeFiles(store: string, kind: "staged" | "published"): string[] {
 
 async function fixture(config: ModuleConfig, run: (f: {
   runtime: Runtime; root: Parameters<Runtime["beginIntake"]>[0]; directory: string; store: string;
-  hold: (boundary: "stage" | "publish", after?: boolean) => { entered: Promise<void>; release(): void };
+  lastStage: () => string;
+  failCleanup: (count: number) => void;
+  storage: NonNullable<ReturnType<typeof createNodeHost>["intake"]>;
+  verifyClosed: () => Promise<void>;
+  hold: (boundary: "open" | "stage" | "publish", after?: boolean) => { entered: Promise<void>; release(): void };
 }) => Promise<void>) {
   const directory = mkdtempSync(join(tmpdir(), "intake-limits-")), store = join(directory, "store");
   writeFileSync(join(directory, "a.txt"), "aaaa"); writeFileSync(join(directory, "b.txt"), "bbbb");
   const host = createNodeHost({ storageRoot: store });
   let gate: { boundary: string; after: boolean; entered: ReturnType<typeof Promise.withResolvers<void>>; release: ReturnType<typeof Promise.withResolvers<void>> } | undefined;
-  const intake = new Proxy(host.intake!, { get(target, key) {
+  const storage = host.intake!;
+  let lastStage = "";
+  let cleanupFailures = 0;
+  let opened: Awaited<ReturnType<typeof storage.open>> | undefined;
+  const intake = new Proxy(storage, { get(target, key) {
+    if (key === "discard") return async (input: Parameters<typeof storage.discard>[0]) => {
+      if (input.sources?.length && cleanupFailures > 0) {
+        cleanupFailures--;
+        throw new Error("transient local cleanup error");
+      }
+      return target.discard(input);
+    };
+    if (key === "open") return async (input: Parameters<typeof storage.open>[0]) => {
+      const source = await target.open(input);
+      opened = source;
+      if (gate?.boundary === key) {
+        const latch = gate;
+        gate = undefined;
+        latch.entered.resolve();
+        await latch.release.promise;
+      }
+      return source;
+    };
     if (key === "stage" || key === "publish") return async (input: never) => {
+      if (key === "stage") lastStage = (input as { stageId: string }).stageId;
       const latch = gate?.boundary === key ? gate : undefined;
       if (latch) {
         gate = undefined;
@@ -38,7 +65,10 @@ async function fixture(config: ModuleConfig, run: (f: {
   const runtime = await createRuntime({ app: { appId: "prologue.intake.limits", appVersion: "1.0.0" }, host: { ...host, intake }, preset: "local-agent", config });
   try {
     const root = (await runtime.workspace.authorize({ path: directory })).ref;
-    await run({ runtime, root, directory, store, hold: (boundary, after = false) => {
+    await run({ runtime, root, directory, store, storage, lastStage: () => lastStage, failCleanup(count) { cleanupFailures = count; }, async verifyClosed() {
+      expect(opened).toBeDefined();
+      await expect(storage.stage({ source: { ...opened!.ref }, stageId: "replay" })).rejects.toMatchObject({ code: "RESOURCE_INTAKE_DENIED" });
+    }, hold: (boundary, after = false) => {
       const latch = { boundary, after, entered: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() }; gate = latch;
       return { entered: latch.entered.promise, release: () => latch.release.resolve() };
     } });
@@ -124,14 +154,139 @@ for (const boundary of ["stage", "publish"] as const) it(`cancel during ${bounda
   for (const item of batch.items) await expect(f.runtime.resources.readChunk(item.ref, 0)).rejects.toBeDefined();
 }));
 
-it("a previously staged memory resource also rechecks capacity consumed by intake; a durable publish of it does not", async () => fixture({ resource: { publish: { maxBytes: 8, maxTotalBytes: 4 } } }, async f => {
+it("intake cannot displace an open memory stage; durable publication frees its reservation and allows the same batch to retry", async () => fixture({ resource: { publish: { maxBytes: 8, maxTotalBytes: 4 } } }, async f => {
   const memory = f.runtime.resources.stage({ mediaKind: "text", byteLength: 4, label: "pending" }); memory.write(new Uint8Array(4));
-  const batch = f.runtime.beginIntake(f.root), item = await batch.add("a.txt"); await batch.publish();
-  expect(() => memory.publish()).toThrowError(expect.objectContaining({ code: "RESOURCE_CAPACITY_FULL" }));
-  // 持久发布落盘后不占内存池：内存池满了它照样发得出去，计进存盘的那一本。
+  const batch = f.runtime.beginIntake(f.root), item = await batch.add("a.txt");
+  expect(f.runtime.resources.reservedBytes).toBe(4);
+  await expect(batch.publish()).rejects.toMatchObject({ code: "RESOURCE_CAPACITY_FULL" });
+  expect(batch.state).toBe("open");
+  expect(f.runtime.resources.inspect(item.ref)).toBeUndefined();
+  expect(intakeFiles(f.store, "published")).toEqual([]);
+  expect(f.runtime.resources.publishedBytes).toBe(0);
   const stored = await memory.publishDurable();
+  expect(f.runtime.resources.reservedBytes).toBe(0);
+  expect(await batch.publish()).toHaveLength(1);
+  expect(f.runtime.resources.inspect(item.ref)?.byteLength).toBe(4);
   expect(f.runtime.resources.publishedBytes).toBe(4);
   expect(f.runtime.resources.storedBytes).toBe(4);
   await f.runtime.resources.revoke(item.ref); await f.runtime.resources.revoke(stored.ref);
   expect(f.runtime.resources.storedBytes).toBe(0);
 }));
+
+it("intake snapshots its root and never hands out a mutable internal id or handle", () => fixture({}, async ({runtime, root}) => {
+  const chosen = { ...root }, batch = runtime.beginIntake(chosen);
+  Reflect.set(chosen, "id", "another");
+  const item = await batch.add("a.txt"), ref = { ...item.ref };
+  Reflect.set(item.ref, "id", "another"); Reflect.set(batch.items[0]!, "byteLength", 512);
+  expect(batch.items[0]).toMatchObject({ref, byteLength: 4});
+  const [handle] = await batch.publish();
+  Reflect.set(handle!.ref, "id", "another"); Reflect.set(handle!, "byteLength", 3);
+  expect(runtime.resources.inspect(ref)).toMatchObject({ref, byteLength: 4});
+  expect(new TextDecoder().decode((await runtime.resources.readChunk(ref, 0)).bytes)).toBe("aaaa");
+  await runtime.resources.revoke(ref);
+}));
+
+it("an unknown root revision cannot open the file", () => fixture({}, async ({runtime, root}) => {
+  await expect((async () => runtime.beginIntake({ ...root, revision: 2 }).add("a.txt"))()).rejects.toMatchObject({ code: "ROOT_NOT_FOUND" });
+  expect(runtime.resources.publishedBytes).toBe(0);
+}));
+
+it("keeps an issued source until the owning concurrent batch stages it", async () => fixture({}, async f => {
+  const batches = Array.from({ length: 1025 }, () => f.runtime.beginIntake(f.root));
+  try {
+    const adds = await Promise.allSettled(batches.map(batch => batch.add("a.txt")));
+    expect(adds.filter(r => r.status === "rejected")).toEqual([]);
+    const [first] = await batches[0]!.publish();
+    expect(first?.byteLength).toBe(4);
+    await f.runtime.resources.revoke(first!.ref);
+  } finally {
+    await Promise.all(batches.map(batch => batch.cancel()));
+  }
+  expect(intakeFiles(f.store, "staged")).toEqual([]);
+}), 30000);
+
+it.each(["over-budget", "cancel", "changed"] as const)("releases an open source after %s without affecting other data", async reason =>
+  fixture({ resource: { intake: { maxBatchBytes: 6, maxItemBytes: 6 } } }, async f => {
+    const batch = f.runtime.beginIntake(f.root);
+    if (reason === "over-budget") await batch.add("b.txt");
+    const latch = f.hold("open"), adding = batch.add("a.txt");
+    await latch.entered;
+    const cancelling = reason === "cancel" ? batch.cancel() : undefined;
+    if (reason === "changed") writeFileSync(join(f.directory, "a.txt"), "changed");
+    latch.release();
+    await expect(adding).rejects.toMatchObject({ code: reason === "cancel" ? "RESOURCE_BATCH_FAILED"
+      : reason === "changed" ? "RESOURCE_INTAKE_DENIED" : "RESOURCE_LIMIT_EXCEEDED" });
+    await cancelling;
+    writeFileSync(join(f.directory, "a.txt"), "aaaa");
+    await f.verifyClosed();
+    if (reason === "over-budget") {
+      const published = await batch.publish();
+      expect(published.map(handle => handle.byteLength)).toEqual([4]);
+      await f.runtime.resources.revoke(published[0]!.ref);
+    } else await batch.cancel();
+    expect(intakeFiles(f.store, "staged")).toEqual([]);
+  }));
+
+it.each(["open", "stage"] as const)("retries failed cleanup on cancellation after a real %s", async boundary =>
+  fixture({}, async f => {
+    const batch = f.runtime.beginIntake(f.root);
+    const latch = f.hold(boundary, true);
+    const add = batch.add("a.txt");
+    await latch.entered;
+    f.failCleanup(2);
+    const cancelling = batch.cancel();
+    const rejected = expect(add).rejects.toMatchObject({ code: "RESOURCE_BATCH_FAILED" });
+    const retryable = expect(cancelling).rejects.toMatchObject({ code: "RESOURCE_BATCH_FAILED" });
+    latch.release();
+    await Promise.all([rejected, retryable]);
+    expect(batch.state).toBe("cancelled");
+    await batch.cancel();
+    await f.verifyClosed();
+    expect(intakeFiles(f.store, "staged")).toEqual([]);
+  }));
+
+it("recovers failed add cleanup before publishing only the accepted item", async () =>
+  fixture({ resource: { intake: { maxBatchBytes: 6, maxItemBytes: 6 } } }, async f => {
+    const batch = f.runtime.beginIntake(f.root);
+    const first = await batch.add("a.txt");
+    f.failCleanup(1);
+    await expect(batch.add("b.txt")).rejects.toMatchObject({ code: "RESOURCE_BATCH_FAILED" });
+    expect((await batch.publish()).map(handle => handle.ref)).toEqual([first.ref]);
+    await f.verifyClosed();
+    await f.runtime.resources.revoke(first.ref);
+  }));
+
+it.each(["staged", "published"] as const)("only removes the abandoned source if the id conflicts with a %s file", async existing =>
+  fixture({}, async f => {
+    const { storage } = f;
+    const [a, b] = await Promise.all(["a.txt", "b.txt"].map(path => storage.open({ rootRef: f.root, path, maxBytes: 4 })));
+    const stageId = "duplicate";
+    const stageIds = [stageId];
+    await storage.stage({ source: a!.ref, stageId });
+    if (existing === "published") await storage.publish({ stageIds });
+    await expect(storage.stage({ source: b!.ref, stageId })).rejects.toMatchObject({ code: "RESOURCE_INTAKE_DENIED" });
+    await storage.discard({ stageIds, sources: [b!.ref] });
+    expect(await storage.destroy({ stageIds, sources: [b!.ref] })).toEqual({ destroyed: [] });
+    if (existing === "published") await storage.discard({ stageIds });
+    if (existing === "staged") await storage.publish({ stageIds });
+    const read = await storage.read({ stageId, offset: 0, length: 4 });
+    expect(new TextDecoder().decode(read.bytes)).toBe("aaaa");
+    await storage.destroy({ stageIds });
+    await expect(storage.stage({ source: b!.ref, stageId: "replay" })).rejects.toMatchObject({ code: "RESOURCE_INTAKE_DENIED" });
+  }));
+
+it("a second cancel never discards a released id that has since been assigned to another source", async () =>
+  fixture({}, async f => {
+    const first = f.runtime.beginIntake(f.root);
+    await first.add("a.txt");
+    const stageId = f.lastStage();
+    expect(stageId).toBeTruthy();
+    await Promise.all([first.cancel(), first.cancel()]);
+    const next = await f.storage.open({ rootRef: f.root, path: "b.txt", maxBytes: 4 });
+    await f.storage.stage({ source: next.ref, stageId });
+    await f.storage.publish({ stageIds: [stageId] });
+    await first.cancel();
+    const out = await f.storage.read({ stageId, offset: 0, length: 4 });
+    expect(new TextDecoder().decode(out.bytes)).toBe("bbbb");
+    await f.storage.destroy({ stageIds: [stageId] });
+  }));

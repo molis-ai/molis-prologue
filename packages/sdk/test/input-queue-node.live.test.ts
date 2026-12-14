@@ -106,6 +106,128 @@ describe("input-queue-node", () => {
     };
   }
 
+  it("claims only the submitted selection and reports acceptance once, before actual dispatch", async () => {
+    const home = mkdtempSync(join(tmpdir(), "prologue-intake-")); dirs.push(home);
+    const model = await modelServer(false);
+    const runtime = await openRuntime(APP, join(home, "store"));
+    const credential = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+    const at = await bound(runtime);
+    const a = await at.session.queueInput({ text: "SELECTED-A", key: "first" });
+    const b = await at.session.queueInput({ text: "UNSELECTED-B", key: "second" });
+    const queued = [a.inputId], accepted: [string, number][] = [];
+    const request = { ...at, ...plainStart(model.endpoint, credential.ref, "work"), queued,
+      agent: { idempotencyKey: "snapshot-selection", toolNames: [] as string[] },
+      onAccepted: (ref: ExactRef<"run">) => { accepted.push([ref.id, model.bodies.length]); throw Error("observer failed"); } };
+    const foreign = await openRuntime(APP, join(home, "other"));
+    await expect(foreign.startAgentRun(request)).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
+    expect(accepted).toEqual([]);
+    const started = runtime.startAgentRun(request);
+    queued[0] = b.inputId;
+    const { run } = await started;
+    expect((await ended(run)).at(-1)?.type).toBe("completed");
+    expect(accepted).toEqual([[run.ref.id, 0]]);
+    expect(model.bodies).toHaveLength(1);
+    expect(model.bodies[0]).toContain("SELECTED-A");
+    expect(model.bodies[0]).not.toContain("UNSELECTED-B");
+    expect((await at.session.inputQueue()).queued.map(i => i.inputId)).toEqual([b.inputId]);
+  }, 20_000);
+
+  it.each(["handle", "runtime"])("revokes a pending start while awaiting application storage clearance without consuming its input (%s)", async mode => {
+    const home = mkdtempSync(join(tmpdir(), "prologue-intake-")); dirs.push(home);
+    const model = await modelServer(false), storageRoot = join(home, "store");
+    const waiting = Promise.withResolvers<void>(), allow = Promise.withResolvers<void>();
+    const runtime = await createRuntime({ app: APP, network: { model: true, loopback: true }, preset: "local-agent",
+      host: createNodeHost({ storageRoot }), storageGuard: { async beforeWrite({ entries }) {
+        if (entries.some(e => e.kind === "runs") && entries.some(e => e.kind === "inputs")) {
+          waiting.resolve(); await allow.promise;
+        }
+      } },
+    });
+    closers.push(() => runtime.shutdown().then(() => undefined));
+    const credential = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+    const peer = mode === "runtime" ? await openRuntime(APP, storageRoot) : runtime;
+    const session = await runtime.sessions.create(), other = (await peer.sessions.open(session.ref))!;
+    const a = await session.queueInput({ text: "RETAINED", key: "first" });
+    let accepted = 0;
+    const refused = expect(runtime.startAgentRun({ session, ...plainStart(model.endpoint, credential.ref, "carry"),
+      queued: [a.inputId], agent: { toolNames: [] }, onAccepted: () => { accepted++; } })).rejects.toMatchObject({ code: mode === "runtime" ? "STORAGE_CONFLICT" : "SESSION_NOT_ACTIVE" });
+    await waiting.promise;
+    const archiving = other.archive();
+    if (mode === "runtime") await archiving;
+    allow.resolve();
+    await Promise.all([refused, archiving]);
+    expect(model.bodies).toEqual([]); expect(accepted).toBe(0);
+    await runtime.shutdown();
+    const reopened = await openRuntime(APP, storageRoot), again = (await reopened.sessions.open(session.ref))!;
+    expect(again.state).toBe("archived");
+    expect(await again.locateInput(a.inputId)).toMatchObject({ state: "queued" });
+    await again.restore();
+    expect((await reopened.sessions.inspectRecovery(session.ref)).runs).toEqual([]);
+  }, 20_000);
+
+  it.each(["before", "lost", "unknown"])("keeps an input paired with its Run through a Host failure (%s)", async mode => {
+    const home = mkdtempSync(join(tmpdir(), "prologue-intake-")); dirs.push(home);
+    const model = await modelServer(false), storageRoot = join(home, "store");
+    const host = createNodeHost({ storageRoot });
+    let armed = false, lost = 0;
+    const runtime = await createRuntime({ app: APP, network: { model: true, loopback: true }, preset: "local-agent",
+      host: { ...host, storage: new Proxy(host.storage, { get(target, key) {
+        if (key === "commitBatch") return async (inputs: Parameters<typeof target.commitBatch>[0]) => {
+          if (!armed || !inputs.some(i => i.kind.endsWith("~inputs"))) return target.commitBatch(inputs);
+          armed = false; lost++;
+          if (mode === "before") throw new Error("not written");
+          await target.commitBatch(inputs);
+          throw new Error("lost ack");
+        };
+        if (key === "get") return async (input: Parameters<typeof target.get>[0]) => {
+          if (lost && mode === "unknown" && input.kind.endsWith("~runs")) throw new Error("read unavailable");
+          return target.get(input);
+        };
+        const value = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      } }) },
+    });
+    closers.push(() => runtime.shutdown().then(() => undefined));
+    const credential = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+    const session = await runtime.sessions.create();
+    const a = await session.queueInput({ text: "PAIR-KEPT", key: "first" });
+    armed = true;
+    const accepted: string[] = [];
+    const starting = runtime.startAgentRun({ session, ...plainStart(model.endpoint, credential.ref, "carry"),
+      queued: [a.inputId], agent: { toolNames: [] }, onAccepted: ref => { accepted.push(ref.id); } });
+    if (mode !== "lost") {
+      const error = await starting.then(() => { throw Error("Should not start"); }, (e: { code: string; subject?: ExactRef<"run"> }) => e);
+      expect(error.code).toBe(mode === "before" ? "SESSION_LEDGER_COMMIT_FAILED" : "STORAGE_RECONCILE_REQUIRED");
+      expect(lost).toBe(1); expect(accepted).toEqual([]); expect(model.bodies).toEqual([]);
+      await runtime.shutdown();
+      const reopened = await openRuntime(APP, storageRoot);
+      const again = (await reopened.sessions.open(session.ref))!;
+      const recovery = await reopened.sessions.inspectRecovery(session.ref);
+      if (mode === "before") {
+        expect(recovery.runs).toEqual([]);
+        expect(await again.locateInput(a.inputId)).toMatchObject({ state: "queued" });
+      } else {
+        expect(error.subject?.kind).toBe("run");
+        expect(recovery.runs.map(r => r.ref)).toEqual([error.subject]);
+        expect(await again.locateInput(a.inputId)).toMatchObject({ state: "run", run: error.subject });
+        expect((await again.readRunProgress(error.subject!)).some(e => e.type === "prompt" && e.text === "PAIR-KEPT")).toBe(true);
+      }
+      expect(model.bodies).toEqual([]);
+      return;
+    }
+    const { run } = await starting;
+    expect((await ended(run)).at(-1)?.type).toBe("completed");
+    expect(lost).toBe(1);
+    expect(accepted).toEqual([run.ref.id]);
+    expect(model.bodies).toHaveLength(1);
+    expect(model.bodies[0]).toContain("PAIR-KEPT");
+    await runtime.shutdown();
+    const reopened = await openRuntime(APP, storageRoot);
+    const again = (await reopened.sessions.open(session.ref))!;
+    expect(await again.locateInput(a.inputId)).toMatchObject({ state: "run", run: run.ref });
+    expect(await again.terminalRuns()).toEqual([run.ref]);
+  }, 20_000);
+
   describe("✅ 会话排队：真实磁盘与真实 HTTP 流", () => {
     it("**没读到的补充和 App 交来的一句落盘；关掉重开，队列、设置、键表一致；`auto` 下开跑带上，真实请求体里有原话，账上同编号、读到**", async () => {
       const home = mkdtempSync(join(tmpdir(), "prologue-input-queue-"));
@@ -425,12 +547,13 @@ describe("input-queue-location-node", () => {
     return seen;
   }
 
-  /** Exact lookup reads one input book, bounded by this same Session's metadata checks. */
-  function locationReads(sessionId: string) {
+  /** One addressed row, no scan of unrelated inputs or Runs. */
+  function locationReads(sessionId: string, id = "", body = true) {
+    const kind = "prologue.input-location~inputs." + sessionId;
     return [
       { operation: "get", kind: "prologue.input-location~sessions", id: sessionId },
-      { operation: "get", kind: "prologue.input-location~inputs", id: sessionId },
-      { operation: "readSecure", kind: "prologue.input-location~inputs", id: sessionId },
+      { operation: "get", kind, id },
+      ...(body ? [{ operation: "readSecure", kind, id }] : []),
       { operation: "get", kind: "prologue.input-location~sessions", id: sessionId },
     ];
   }
@@ -449,10 +572,10 @@ describe("input-queue-location-node", () => {
       await started.control.withdrawSteer(withdrawn.steerId);
       expect(await session.locateInput(kept.steerId)).toBeUndefined();
       const committing = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-      const commit = opened.host.storage.commit.bind(opened.host.storage);
-      opened.host.storage.commit = async input => {
-        if (input.kind.endsWith("~inputs")) { committing.resolve(); await release.promise; }
-        return commit(input);
+      const commit = opened.host.storage.commitBatch.bind(opened.host.storage);
+      opened.host.storage.commitBatch = async inputs => {
+        if (inputs.some(input => input.kind.endsWith("~inputs"))) { committing.resolve(); await release.promise; }
+        return commit(inputs);
       };
       // An empty first response takes the real retry boundary, where the pending input is consumed.
       response.end("data: [DONE]\n\n");
@@ -476,10 +599,87 @@ describe("input-queue-location-node", () => {
       expect(await restored.locateInput(withdrawn.steerId)).toEqual({ ...wanted, inputId: withdrawn.steerId });
       expect(await restored.locateInput(unkeyed.steerId)).toBeUndefined();
       expect(await restored.locateInput("absent")).toBeUndefined();
-      expect(seen).toEqual(Array.from({ length: 4 }, () => locationReads(session.ref.id)).flat());
+      expect(seen).toEqual([kept.steerId, withdrawn.steerId, unkeyed.steerId, "absent"].flatMap((id, index) => locationReads(session.ref.id, id, index < 2)));
       const receipts = projectInputReceipts(await restored.replay(started.run.ref));
       expect(receipts.find(row => row.steerId === kept.steerId)).toMatchObject({ state: "read", source: "person", acceptedAtMs: expect.any(Number) });
       expect(receipts.find(row => row.steerId === withdrawn.steerId)?.state).toBe("withdrawn");
+    });
+
+    it("retains only current rows after zero-history withdrawals", async () => {
+      const { runtime, host } = await (await disk(0)).open(), session = await runtime.sessions.create();
+      for (let i = 0; i < 25; i++) {
+        const row = await session.queueInput({ text: String(i) });
+        await session.withdrawQueuedInput(row.inputId);
+      }
+      const live = await session.queueInput({ text: "still queued" });
+      const rows = await host.storage.list({ kind: "prologue.input-location~inputs." + session.ref.id });
+      expect(rows.records.map(r => r.id)).toEqual([live.inputId]);
+    });
+
+    it.each(["carry", "leave"] as const)("keeps the terminal in the Session after response loss (%s)", async selection => {
+      const rig = await disk(0), peer = await model(), opened = await rig.open();
+      const session = await opened.runtime.sessions.create();
+      const queued = await session.queueInput({ text: "unread", key: "q" });
+      const started = await opened.runtime.startAgentRun({ session, queued: selection,
+        start: { protocol: "openai-compatible", endpoint: peer.endpoint, credentialRef: opened.credentialRef, model: "probe", messages: [{ role: "user", text: "begin" }] },
+        agent: { idempotencyKey: "return", toolNames: [] } });
+      const ended = terminal(started.run);
+      await peer.reached;
+      const store = opened.host.storage, commit = store.commit.bind(store), batch = store.commitBatch.bind(store);
+      let sent = 0;
+      const lose = (r: { kind: string; metadata: Readonly<Record<string, unknown>> }) => {
+        if (r.kind.endsWith("~runs") && r.metadata.state === "cancelled") {
+          sent++; throw Error("lost acknowledgement");
+        }
+      };
+      store.commit = async row => { const saved = await commit(row); lose(row); return saved; };
+      store.commitBatch = async rows => { const saved = await batch(rows); rows.forEach(lose); return saved; };
+      started.control.stop("cancelled");
+      const outcome = (await ended).at(-1);
+      await opened.runtime.shutdown();
+      const next = await rig.open(), restored = (await next.runtime.sessions.open(session.ref))!;
+      expect(sent).toBe(1);
+      expect((await restored.replay(started.run.ref)).at(-1)?.type).toBe("cancelled");
+      expect(await restored.terminalRuns()).toEqual([started.run.ref]);
+      expect((await restored.inputQueue()).queued.map(i => i.inputId)).toEqual([queued.inputId]);
+      expect((await next.runtime.sessions.inspectRecovery(session.ref)).runs).toEqual([]);
+      expect(outcome?.type).toBe("cancelled");
+    });
+
+    it("does not expose a withdrawable return before the Run terminal commits, even with zero history", async () => {
+      const rig = await disk(0), peer = await model(), opened = await rig.open();
+      const session = await opened.runtime.sessions.create();
+      const queued = await session.queueInput({ text: "unread", key: "q" });
+      const started = await opened.runtime.startAgentRun({ session, queued: "carry",
+        start: { protocol: "openai-compatible", endpoint: peer.endpoint, credentialRef: opened.credentialRef, model: "probe", messages: [{ role: "user", text: "begin" }] },
+        agent: { idempotencyKey: "return", toolNames: [] } });
+      const ended = terminal(started.run);
+      await peer.reached;
+      const store = opened.host.storage, commit = store.commit.bind(store), batch = store.commitBatch.bind(store);
+      let failed = false;
+      const guard = (r: { kind: string; metadata: Readonly<Record<string, unknown>> }) => {
+        if (r.kind.endsWith("~runs") && r.metadata.state === "cancelled") {
+          failed = true;
+          throw Error("terminal not written");
+        }
+      };
+      store.commit = row => { guard(row); return commit(row); };
+      store.commitBatch = rows => { rows.forEach(guard); return batch(rows); };
+      started.control.stop("cancelled");
+      expect((await ended).at(-1)).toMatchObject({ type: "failed", error: { code: "SESSION_LEDGER_COMMIT_FAILED" } });
+      await opened.runtime.shutdown();
+      expect(failed).toBe(true);
+      const next = await rig.open(), restored = (await next.runtime.sessions.open(session.ref))!;
+      await expect(restored.withdrawQueuedInput(queued.inputId)).rejects.toMatchObject({ code: "SESSION_INPUT_NOT_QUEUED" });
+      const pending = (await next.runtime.sessions.inspectRecovery(session.ref)).runs[0]!;
+      await next.runtime.sessions.recoverRun(session.ref, started.run.ref, pending.version);
+      expect((await restored.inputQueue()).queued.map(i => i.inputId)).toEqual([queued.inputId]);
+      await restored.withdrawQueuedInput(queued.inputId);
+      await next.runtime.shutdown();
+      const last = await rig.open();
+      const original = (await last.runtime.sessions.open(session.ref))!;
+      expect((await original.inputQueue()).queued).toEqual([]);
+      expect((await last.runtime.sessions.inspectRecovery(session.ref)).runs).toEqual([]);
     });
 
     it("tracks queued, carried, cancelled-back-to-queue and withdrawn states without changing origin", async () => {
@@ -519,14 +719,14 @@ describe("input-queue-location-node", () => {
       expect(await session.locateInput(old.inputId)).toBeUndefined();
       expect(await session.locateInput(other.inputId)).toBeUndefined();
       expect(await session.locateInput("missing")).toBeUndefined();
-      expect(seen).toEqual(Array.from({ length: 3 }, () => locationReads(session.ref.id)).flat());
+      expect(seen).toEqual([old.inputId, other.inputId, "missing"].flatMap(id => locationReads(session.ref.id, id, false)));
       const stale = (await runtime.sessions.open(session.ref))!;
       await session.archive(); seen.length = 0;
       await expect(stale.knownInputKeys()).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
       expect(seen).toEqual(locationReads(session.ref.id).slice(0, 1));
       seen.length = 0;
       expect(await session.locateInput(current.inputId)).toEqual({ state: "withdrawn", inputId: current.inputId });
-      expect(seen).toEqual(locationReads(session.ref.id));
+      expect(seen).toEqual(locationReads(session.ref.id, current.inputId));
       await session.purge(await session.previewPurge()); seen.length = 0;
       await expect(session.locateInput(current.inputId)).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
       await expect(session.inputQueue()).rejects.toMatchObject({ code: "SESSION_NOT_ACTIVE" });
@@ -545,38 +745,34 @@ describe("input-queue-location-node", () => {
       await other.restore();
       const seen = watchStorage(host);
       expect(await session.knownInputKeys()).toEqual(expected);
-      expect(seen).toEqual(locationReads(session.ref.id));
+      expect(seen.map(row => [row.operation, row.kind])).toEqual(["sessions", "inputs", "inputs", "sessions"]
+        .map(kind => ["get", "prologue.input-location~" + kind]));
     });
 
     it("propagates an InputBook read failure without writes or a history fallback", async () => {
       const { runtime, host } = await (await disk()).open();
       const session = await runtime.sessions.create(), queued = await session.queueInput({ text: "held" });
       const get = host.storage.get.bind(host.storage);
-      host.storage.get = input => input.kind.endsWith("~inputs") ? Promise.reject(new Error("storage read failed")) : get(input);
+      host.storage.get = input => input.kind.endsWith("~inputs." + session.ref.id) ? Promise.reject(new Error("storage read failed")) : get(input);
       const seen = watchStorage(host);
       await expect(session.locateInput(queued.inputId)).rejects.toThrow("storage read failed");
-      expect(seen).toEqual(locationReads(session.ref.id).slice(0, 2));
+      expect(seen).toEqual(locationReads(session.ref.id, queued.inputId).slice(0, 2));
     });
 
     it("keeps an old carried record with no Run identity unknown", async () => {
       const rig = await disk(), opened = await rig.open(), session = await opened.runtime.sessions.create();
-      let key: { kind: string; id: string } | undefined;
       const commit = opened.host.storage.commit.bind(opened.host.storage);
-      opened.host.storage.commit = input => {
-        if (input.kind.endsWith("~inputs")) key = { kind: input.kind, id: input.id };
-        return commit(input);
-      };
       const queued = await session.queueInput({ text: "old input" });
       await session.withdrawQueuedInput(queued.inputId); await opened.runtime.shutdown();
-      if (!key) throw new Error("No input commit observed");
+      const key = { kind: "prologue.input-location~inputs." + session.ref.id, id: queued.inputId };
       const row = (await opened.host.storage.get(key))!;
       const body = JSON.parse(new TextDecoder().decode(await opened.host.storage.readSecure(key)));
-      body.inputRecords[0].state = "carried";
+      body.state = "carried";
       await commit({ ...key, expectedVersion: row.version, metadata: row.metadata, secureBody: new TextEncoder().encode(JSON.stringify(body)) });
       const next = await rig.open(), restored = (await next.runtime.sessions.open(session.ref))!;
       const seen = watchStorage(next.host);
       expect(await restored.locateInput(queued.inputId)).toBeUndefined();
-      expect(seen).toEqual(locationReads(session.ref.id));
+      expect(seen).toEqual(locationReads(session.ref.id, queued.inputId));
     });
   });
 });
@@ -699,7 +895,7 @@ describe("input-board-refs-node", () => {
         events.push(event);
         if (event.type === "awaiting-input") {
           pendingId = event.pendingRef.id;
-          void runtime.readClock().then((now) => runtime.effects.pendings.answer(event.pendingRef, { kind: "text", text: "the signup page" }, now));
+          void runtime.readClock().then((now) => runtime.effects.answer(event.pendingRef, { kind: "text", text: "the signup page" }));
         }
       });
       await waitFor(() => events.find((e) => e.type === "text-delta" && e.text === "first"), "the first reply to stream");

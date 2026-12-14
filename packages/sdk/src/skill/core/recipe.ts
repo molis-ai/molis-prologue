@@ -1,5 +1,5 @@
-import { createPrologueError, redactPublicText } from "../../kernel/core/index.js";
-import { rethrowStepInterruption, runWithStepReceipts } from "../../tool/core/index.js";
+import { createPrologueError } from "../../kernel/core/index.js";
+import { PLAN_EXPANDING_TOOLS, type StepOutput, runToolSequence } from "../../tool/core/index.js";
 
 /**
  * 一种**没有开放循环**的 Skill：按钉死的步骤跑完就完了。
@@ -22,9 +22,6 @@ export interface Recipe {
   readonly steps: readonly RecipeStep[];
 }
 
-/** 一份配方最多几步。**有界**——一份没有上界的清单就是另一种循环。 */
-export const MAX_RECIPE_STEPS = 64;
-
 export type StepOutcome =
   | { readonly state: "succeeded"; readonly stepId: string; readonly text: string }
   | { readonly state: "failed"; readonly stepId: string; readonly why: string }
@@ -41,6 +38,13 @@ export interface RecipeRun {
   readonly stoppedAt?: string;
 }
 
+function recipeSteps(recipe: Recipe): readonly RecipeStep[] {
+  if (!Array.isArray(recipe?.steps)) {
+    throw createPrologueError("RECIPE_INVALID", "A recipe requires an array of steps.");
+  }
+  return recipe.steps;
+}
+
 /**
  * 配方本身合不合规。**和「这次给不给这几件工具」无关。**
  *
@@ -48,18 +52,16 @@ export interface RecipeRun {
  * 而工具名单要等到有人真的调它、这一次 Run 的名单冻住之后才存在。
  */
 export function assertRecipeShape(recipe: Recipe): void {
-  const steps = recipe.steps;
+  const steps = recipeSteps(recipe);
   if (steps.length === 0) {
     throw createPrologueError("RECIPE_INVALID", "A bounded recipe needs at least one step.");
   }
-  if (steps.length > MAX_RECIPE_STEPS) {
-    throw createPrologueError(
-      "RECIPE_INVALID",
-      `That recipe has ${steps.length} steps; the limit is ${MAX_RECIPE_STEPS}.`,
-    );
-  }
   const seen = new Set<string>();
   for (const step of steps) {
+    if (typeof step?.id !== "string" || !step.id.trim() || typeof step.tool !== "string" || !step.tool.trim() ||
+        typeof step.args !== "object" || step.args === null || Array.isArray(step.args)) {
+      throw createPrologueError("RECIPE_INVALID", "Each step requires an id, a tool and an argument object.");
+    }
     if (seen.has(step.id)) {
       // 重名会让回执里的「停在哪一步」指向两个地方。
       throw createPrologueError("RECIPE_INVALID", `Two steps share the id "${step.id}".`);
@@ -82,7 +84,7 @@ export function precheckRecipe(input: {
   assertRecipeShape(input.recipe);
   const allowed = new Set(input.allowed);
   const missing = input.recipe.steps
-    .filter((step) => !allowed.has(step.tool))
+    .filter((step) => !allowed.has(step.tool) || PLAN_EXPANDING_TOOLS.includes(step.tool))
     .map((step) => step.tool);
   if (missing.length > 0) {
     /*
@@ -117,71 +119,36 @@ export async function runRecipe(input: {
   return runScopedRecipe(input);
 }
 
-export async function runScopedRecipe(input: Parameters<typeof runRecipe>[0], signal?: AbortSignal): Promise<RecipeRun> {
-  precheckRecipe({ recipe: input.recipe, allowed: input.allowed });
-  /*
-   * **清单和名单都在这里冻住。**
-   *
-   * 直接 `for...of input.recipe.steps` 会读活数组：跑第一步的时候往里
-   * 塞一步，那一步就跟着跑了——「运行中不加步骤」当场没了，而且一段
-   * 每次都往里塞的代码会把这个循环变成一个永不结束的循环。
-   */
-  const plan = Object.freeze([...input.recipe.steps]);
-  const allowed = new Set(input.allowed);
-
-  const steps: StepOutcome[] = [];
-  const prior = () => steps.flatMap((one, index) =>
-    one.state === "succeeded" ? [{ ...one, tool: plan[index]!.tool }] : []);
-  for (const step of plan) {
-    if (input.cancelled?.() === true) {
-      /*
-       * **已经发生的进对账。**
-       *
-       * 取消不回滚：前面几步的副作用已经在外面了，抹掉账不会把它们
-       * 抹掉，只会让下一个人看不见它们。
-       */
-      steps.push({ state: "cancelled", stepId: step.id });
-      return Object.freeze({
-        state: "cancelled" as const,
-        steps: Object.freeze(steps),
-        stoppedAt: step.id,
-      });
-    }
-    /*
-     * **再核一次名单。**
-     *
-     * 预检查的是这份清单，这里查的是「这一步点的还是不是当初那件」。
-     * 两处查的不是一回事：预检之后没人能往清单里加步骤，但一份被
-     * 改写过的 `steps` 数组仍然可能带着别的工具进来。
-     */
-    if (!allowed.has(step.tool)) {
-      throw createPrologueError(
-        "RECIPE_TOOL_NOT_ALLOWED",
-        `Step "${step.id}" names "${step.tool}", which this run does not allow.`,
-      );
-    }
-    try {
-      const text = await runWithStepReceipts(signal, prior, () => input.run(step));
-      steps.push({ state: "succeeded", stepId: step.id, text });
-    } catch (error) {
-      rethrowStepInterruption(error, prior());
-      /*
-       * **停在这一步,前面的不回滚也不重放。**
-       *
-       * 重放会把前面几步的副作用再做一遍——「转好的三张图再转一遍」
-       * 是浪费，「发出去的三封信再发一遍」不是。
-       */
-      steps.push({
-        state: "failed",
-        stepId: step.id,
-        why: redactPublicText(error instanceof Error ? error.message : String(error)),
-      });
-      return Object.freeze({
-        state: "failed" as const,
-        steps: Object.freeze(steps),
-        stoppedAt: step.id,
-      });
-    }
+export async function runScopedRecipe(input: Omit<Parameters<typeof runRecipe>[0], "run"> & {
+  readonly run: (step: RecipeStep) => Promise<StepOutput>;
+}, signal?: AbortSignal): Promise<RecipeRun> {
+  // Values are captured before any effect. Retain the original step handles
+  // solely to detect attempts to retarget a preflighted operation.
+  const declared = [...recipeSteps(input.recipe)];
+  let plan: RecipeStep[];
+  try {
+    plan = declared.map(step => structuredClone(step));
+  } catch {
+    throw createPrologueError("RECIPE_INVALID", "A recipe step could not be captured before execution.");
   }
-  return Object.freeze({ state: "succeeded" as const, steps: Object.freeze(steps) });
+  precheckRecipe({ recipe: { steps: plan }, allowed: input.allowed });
+
+  const { calls, stop } = await runToolSequence({
+    steps: plan, signal, cancelled: input.cancelled, run: input.run,
+    prepare(step, index) {
+      const requested = declared[index]!.tool;
+      if (requested !== step.tool) {
+        throw createPrologueError(
+          "RECIPE_TOOL_NOT_ALLOWED",
+          `Step "${step.id}" cannot switch to "${requested}" after preflight.`,
+        );
+      }
+      return step;
+    },
+  });
+  const steps: StepOutcome[] = calls.map(({ state, stepId, tool: _tool, ...receipt }) => state === "succeeded"
+    ? { state, stepId, ...receipt } : { state, stepId, why: receipt.text });
+  if (stop?.kind === "cancelled") steps.push({ state: "cancelled", stepId: stop.stepId });
+  return Object.freeze({ state: stop?.kind ?? "succeeded", steps: Object.freeze(steps),
+    ...(stop && { stoppedAt: stop.stepId }) });
 }

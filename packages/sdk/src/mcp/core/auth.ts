@@ -200,6 +200,8 @@ export interface McpAuthPort {
   sha256Base64Url(text: string): string;
   /** 拿授权码换令牌，**直接写进凭证入口**。回来只有引用和状态。 */
   exchangeToken(input: {
+    /** Reauthorization replaces the previously bound pair atomically. */
+    readonly previousRef?: ExactRef<"credential">;
     readonly tokenEndpoint: string;
     readonly clientId: string;
     readonly code: string;
@@ -210,6 +212,7 @@ export interface McpAuthPort {
   }): Promise<{ readonly ref: ExactRef<"credential">; readonly expiresAtMs: number | undefined }>;
   /** 刷新。**按引用换掉同一把**，不是再写一把新的。 */
   refreshToken(input: {
+    readonly connectionId?: string;
     readonly tokenEndpoint: string;
     readonly clientId: string;
     readonly ref: ExactRef<"credential">;
@@ -233,6 +236,8 @@ export interface McpAuthStore {
    * 不论成败回调端口都收掉。
    */
   authorize(input: {
+    /** Supply the saved reference when signing in again after a restart. */
+    readonly previousRef?: ExactRef<"credential">;
     /** 回调地址可以写 `:0`，由系统挑端口。随机串与摘要由口子给，这里不收。 */
     readonly request: Omit<AuthorizationRequest, "randomToken" | "sha256Base64Url">;
     readonly tokenEndpoint: string;
@@ -246,6 +251,8 @@ export interface McpAuthStore {
    * 而不是各刷各的。
    */
   refresh(input: {
+    /** Existing Host reference when reopening a connection. */
+    readonly ref?: ExactRef<"credential">;
     readonly connectionId: string;
     readonly tokenEndpoint: string;
     readonly clientId: string;
@@ -266,12 +273,21 @@ export const DEFAULT_CALLBACK_TIMEOUT_MS = 120_000;
 export function createMcpAuthStore(port: McpAuthPort): McpAuthStore {
   const held = new Map<string, McpAuthHolding>();
   /** 正在飞的刷新。**同一把钥匙只有一次。** */
-  const flying = new Map<string, Promise<McpAuthHolding>>();
+  const flying = new Map<string, {
+    readonly ref: ExactRef<"credential">;
+    readonly tokenEndpoint: string;
+    readonly clientId: string;
+    readonly result: Promise<McpAuthHolding>;
+  }>();
 
   return {
-    async authorize({ request, tokenEndpoint, open, callbackTimeoutMs }) {
+    async authorize({ request, tokenEndpoint, open, callbackTimeoutMs, previousRef }) {
       // 回调地址先核：不是回环就一个端口都不起。
       assertLoopbackRedirect(request.redirectUri);
+      const previous = held.get(request.connectionId);
+      if (previousRef && previous && previousRef.id !== previous.ref.id)
+        throw createPrologueError("MCP_AUTH_FAILED", "The previous reference does not belong to this connection.");
+      const replacing = previous?.ref ?? previousRef;
       const listener = await port.listenLoopbackCallback({
         redirectUri: request.redirectUri,
         timeoutMs: callbackTimeoutMs ?? DEFAULT_CALLBACK_TIMEOUT_MS,
@@ -294,7 +310,10 @@ export function createMcpAuthStore(port: McpAuthPort): McpAuthStore {
         const query = await Promise.race([opened.then(() => listener.callback), listener.callback]);
         // **先核 state。** 对不上就一个字节都不换。
         const { code } = readCallback(attempt, query);
+        if (held.get(attempt.connectionId) !== previous)
+          throw createPrologueError("MCP_AUTH_FAILED", "The authorization changed while waiting for the callback.");
         const written = await port.exchangeToken({
+          ...(replacing && { previousRef: replacing }),
           tokenEndpoint,
           clientId: request.clientId,
           code,
@@ -308,6 +327,10 @@ export function createMcpAuthStore(port: McpAuthPort): McpAuthStore {
            */
           label: `mcp-oauth:${attempt.connectionId}`,
         });
+        if (held.get(attempt.connectionId) !== previous) {
+          if (written.ref.id !== replacing?.id) await port.destroy(written.ref);
+          throw createPrologueError("MCP_AUTH_FAILED", "The connection has changed during authorization.");
+        }
         const holding: McpAuthHolding = {
           connectionId: attempt.connectionId,
           ref: written.ref,
@@ -325,9 +348,11 @@ export function createMcpAuthStore(port: McpAuthPort): McpAuthStore {
       return held.get(connectionId);
     },
 
-    async refresh({ connectionId, tokenEndpoint, clientId }) {
+    async refresh({ connectionId, tokenEndpoint, clientId, ref }) {
       const current = held.get(connectionId);
-      if (current === undefined) {
+      const target = ref ?? current?.ref;
+      if (current && current.ref.id !== target?.id) throw createPrologueError("MCP_AUTH_FAILED", "The connection has changed.");
+      if (target === undefined) {
         throw createPrologueError(
           "MCP_AUTH_FAILED",
           `Connection "${connectionId}" has no token to refresh; authorize it first.`,
@@ -341,10 +366,15 @@ export function createMcpAuthStore(port: McpAuthPort): McpAuthStore {
          * 并发的两笔刷新，第二笔换到的令牌会让第一笔那张作废——而
          * 拿着第一张的请求还在飞。共用同一次飞行，两边拿到的是同一份。
          */
-        return inFlight;
+        if (inFlight.ref.id !== target.id || inFlight.tokenEndpoint !== tokenEndpoint || inFlight.clientId !== clientId)
+          throw createPrologueError("MCP_AUTH_FAILED", "The connection is refreshing a different authorization.");
+        return inFlight.result;
       }
       const go = (async (): Promise<McpAuthHolding> => {
-        const written = await port.refreshToken({ tokenEndpoint, clientId, ref: current.ref });
+        const written = await port.refreshToken({ tokenEndpoint, clientId, ref: target, connectionId });
+        if (held.get(connectionId) !== current || flying.get(connectionId)?.ref !== target) {
+          throw createPrologueError("MCP_AUTH_FAILED", "The connection has changed during refresh.");
+        }
         const next: McpAuthHolding = {
           connectionId,
           ref: written.ref,
@@ -354,17 +384,17 @@ export function createMcpAuthStore(port: McpAuthPort): McpAuthStore {
         held.set(connectionId, next);
         return next;
       })();
-      flying.set(connectionId, go);
+      flying.set(connectionId, { ref: target, tokenEndpoint, clientId, result: go });
       try {
         return await go;
       } finally {
         // **失败也要放开**，否则这条连接从此再也刷不动。
-        flying.delete(connectionId);
+        if (flying.get(connectionId)?.result === go) flying.delete(connectionId);
       }
     },
 
     async logout(connectionId, ref) {
-      const target = held.get(connectionId)?.ref ?? ref;
+      const target = ref ?? held.get(connectionId)?.ref ?? flying.get(connectionId)?.ref;
       if (target === undefined) {
         throw createPrologueError(
           "MCP_AUTH_FAILED",
@@ -378,6 +408,7 @@ export function createMcpAuthStore(port: McpAuthPort): McpAuthStore {
        * ——而那份材料从此没人管得着。
        */
       const proof = await port.destroy(target);
+      if (flying.get(connectionId)?.ref.id === target.id) flying.delete(connectionId);
       if (held.get(connectionId)?.ref.id === target.id) held.delete(connectionId);
       return proof;
     },

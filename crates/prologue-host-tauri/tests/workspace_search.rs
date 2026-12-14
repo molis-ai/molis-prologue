@@ -1,13 +1,13 @@
-//! 搜索路径可以是单个文件；不存在的路径如实报错，不答成「没找到」。
+//! 检索通过同一份目录和单文件口，包括深处、长文件以及同名普通文件。
 
 use std::collections::HashMap;
 use std::fs;
 use std::sync::Mutex;
 
-use prologue_host_tauri::testing::{authorize, search};
+use prologue_host_tauri::testing::{authorize, list, read_text};
 
 #[test]
-fn a_file_path_searches_that_file_and_a_missing_path_is_an_error() {
+fn listing_and_text_support_the_same_search_paths_as_the_sdk() {
     let dir = std::env::temp_dir().join(format!("prologue-rs-search-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(dir.join("src")).expect("temp dir");
     fs::write(
@@ -19,53 +19,36 @@ fn a_file_path_searches_that_file_and_a_missing_path_is_an_error() {
     let roots = Mutex::new(HashMap::new());
     let grant = authorize(dir.to_string_lossy().into_owned(), &roots).expect("authorize");
 
-    let one = search(
-        grant.root_ref.clone(),
-        "return 0".into(),
-        "src/streaks.ts".into(),
-        &roots,
-    )
-    .expect("search a file");
-    assert_eq!(one.matches.len(), 1);
-    assert_eq!(one.matches[0].path, "src/streaks.ts");
-    assert_eq!(one.matches[0].line, 2);
-
-    let all = search(
-        grant.root_ref.clone(),
-        "return 0".into(),
-        "src".into(),
-        &roots,
-    )
-    .expect("search a directory");
-    assert_eq!(all.matches.len(), 2);
-    assert!(!all.truncated, "a small tree is searched completely");
-
-    // A file over the whole-read limit is still searched.
-    fs::write(
-        dir.join("src/big.css"),
-        format!(
-            "{}\n.coding-tool-state {{ color: red; }}\n",
-            "x".repeat(80 * 1024)
-        ),
-    )
-    .expect("big file");
-    let big = search(
-        grant.root_ref.clone(),
-        "coding-tool-state".into(),
-        "src".into(),
-        &roots,
-    )
-    .expect("search a big file");
-    assert_eq!(big.matches.len(), 1);
-    assert_eq!(big.matches[0].path, "src/big.css");
-    assert!(
-        search(
-            grant.root_ref,
-            "return 0".into(),
-            "src/gone.ts".into(),
-            &roots
-        )
-        .is_err()
+    let read = |name: &str| read_text(grant.root_ref.clone(), name.into(), &roots);
+    let one = read("src/streaks.ts").expect("explicit file");
+    assert_eq!(one.path, "src/streaks.ts");
+    assert_eq!(one.text.lines().nth(1), Some("  return 0;"));
+    assert!(read("src/gone.ts").is_err());
+    let src = list(grant.root_ref.clone(), "src".into(), &roots).expect("list");
+    let files = src.entries.iter().map(|entry| read(&entry.path).unwrap());
+    assert_eq!(
+        files.filter(|file| file.text.contains("return 0")).count(),
+        2
     );
+    fs::create_dir(dir.join("dist")).unwrap();
+    let css = format!(
+        "{}\n.coding-tool-state {{ color: red; }}\n",
+        "x".repeat(3 * 1024 * 1024)
+    );
+    fs::write(dir.join("dist/large.css"), &css).unwrap();
+    fs::write(dir.join("target"), "a source file").unwrap();
+    let tree = list(grant.root_ref.clone(), ".".into(), &roots).expect("root");
+    assert!(
+        tree.entries
+            .iter()
+            .any(|e| e.path == "dist" && e.kind == "dir")
+    );
+    assert!(
+        tree.entries
+            .iter()
+            .any(|e| e.path == "target" && e.kind == "file")
+    );
+    assert_eq!(read("dist/large.css").unwrap().text, css);
+    assert_eq!(read("target").unwrap().text, "a source file");
     fs::remove_dir_all(&dir).ok();
 }
