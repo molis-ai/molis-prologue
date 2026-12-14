@@ -132,6 +132,22 @@ describe("单次调用带声明的工具", () => {
       expect(result.toolCalls).toHaveLength(0);
     });
 
+    it(`${protocol}：停在输出上限、还没交答案，报截断而不是答错，散文照留`, async () => {
+      const frames = textFrames[protocol].map((frame) => frame.replace('"end_turn"', '"max_tokens"').replace('"finish_reason":"stop"', '"finish_reason":"length"'));
+      const { result } = await oneShot(protocol, frames, { tools: [SUBMIT], params: { toolChoice: "required" } });
+      expect(result.text).toBe("plain");
+      expect(result.terminal).toMatchObject({ type: "failed", error: { code: "MODEL_OUTPUT_TRUNCATED" } });
+      expect(result.toolCalls).toHaveLength(0);
+    });
+
+    it(`${protocol}：本地核对的结构停在输出上限，同样报截断`, async () => {
+      const cut = textFrames[protocol].map((frame) => frame.replace('"text":"plain"', '"text":"{\\"title\\":\\"ok\\"}"')
+        .replace('"content":"plain"', '"content":"{\\"title\\":\\"ok\\"}"').replace('"end_turn"', '"max_tokens"').replace('"finish_reason":"stop"', '"finish_reason":"length"'));
+      const { result } = await oneShot(protocol, cut, { params: { structured: { mode: "local", schema: ANSWER } } });
+      expect(result.text).toBe('{"title":"ok"}');
+      expect(result.terminal).toMatchObject({ type: "failed", error: { code: "MODEL_OUTPUT_TRUNCATED" } });
+    });
+
     it(`${protocol}：不带工具的单次调用照旧`, async () => {
       const { result, body } = await oneShot(protocol, textFrames[protocol], {});
       expect(result.state).toBe("completed");

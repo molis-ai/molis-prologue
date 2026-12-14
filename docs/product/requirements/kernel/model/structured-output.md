@@ -56,4 +56,4 @@
 
 当前没有未补的 `必须`。
 
-Messages 用 output_config.format，与 effort 共存。Responses 用 text.format。工具声明和参数校验来自同一份调用元数据。单次调用显式要求 toolChoice 为 required 但没有工具声明，在出网前报错。已声明但最终没有调用，按 MODEL_STRUCTURED_INVALID 失败，原有正文仍交回；拒绝、取消和传输错误保留自身终态。
+Messages 用 output_config.format，与 effort 共存。Responses 用 text.format。工具声明和参数校验来自同一份调用元数据。单次调用显式要求 toolChoice 为 required 但没有工具声明，在出网前报错。已声明但最终没有调用，按 MODEL_STRUCTURED_INVALID 失败，原有正文仍交回；拒绝、取消和传输错误保留自身终态。模型停在输出上限（max-tokens）时回答没写完，完成后的本地结构核对或声明工具核对对不上，一律按 MODEL_OUTPUT_TRUNCATED 失败，不当成答错，已写出的正文和调用照样交回。
