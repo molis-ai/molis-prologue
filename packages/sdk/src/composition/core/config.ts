@@ -294,7 +294,7 @@ export interface ModuleConfig {
     maxOutputTokens?: number;
     /**
      * 每次模型调用默认等多久（毫秒，默认 180 000，即 180 秒）：「连上」与「帧间静默」两张表的缺省，
-     * 不是整条流的总时长；Agent 循环里同一个目标自动重发也只在这段时间里开始。按次显式给的 `timeoutMs` 盖它；
+     * 不是整条流的总时长；同一个目标自动重发也只在这段时间里开始。按次显式给的 `timeoutMs` 盖它；
      * 不是有限正数就当没配（取整）。
      */
     timeoutMs?: number;

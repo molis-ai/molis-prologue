@@ -7,6 +7,7 @@ import type {
   ClockReading,
   ExactRef,
   SecretIngress,
+  PrologueErrorCode,
 } from "../../kernel/core/index.js";
 
 /**
@@ -276,6 +277,25 @@ export interface ModelNetworkPrepareInput {
 
 export interface ModelNetworkHandle {
   readonly id: string;
+}
+
+/** Failure facts shared by the next authorization check and the dispatched call's receipt. */
+export interface ModelAttemptFailure {
+  readonly code: PrologueErrorCode;
+  readonly status?: number;
+  readonly retryable: boolean;
+  readonly dispatched: boolean;
+  readonly unanswered: boolean;
+}
+
+/** One candidate send. No credential reference, request body, headers, URL userinfo, query or fragment. */
+export interface ModelDispatchAttempt {
+  readonly callId: string;
+  /** One-based per logical call. A failed preparation can advance the sequence without a send. */
+  readonly sequence: number;
+  readonly kind: "first" | "retry" | "fallback";
+  readonly target: Readonly<{ protocol: string; endpoint: string; model: string }>;
+  readonly previousFailure?: ModelAttemptFailure;
 }
 
 export type ModelNetworkInspectStatus = "prepared" | "running" | "completed" | "failed" | "cancelled";
@@ -760,6 +780,8 @@ export interface ModelNetworkPort {
    */
   executeModelNetwork(input: {
     readonly handle: ModelNetworkHandle;
+    /** Run metadata for the existing App dispatch check. Never sent on the wire. */
+    readonly modelAttempt?: ModelDispatchAttempt;
     /** Same-handle authorization after Host preparation/guards, before every send. Await it, then run its fence synchronously before dispatch; unsupported Hosts must refuse. */
     readonly beforeDispatch?: () => Promise<() => void>;
     readonly onFrame: (chunk: string) => void;

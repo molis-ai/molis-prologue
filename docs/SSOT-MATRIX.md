@@ -15,6 +15,7 @@
 | 产品最终目标、执行主线、真实 Host 完成证据下限、验证里程碑 | [`GOAL.md`](../GOAL.md) |
 | 仓库总览与快速验证入口 | [`README.md`](../README.md) |
 | 产品定位、四种用法、分层与长期功能需求总纲及 175 份分册 | [`docs/product/requirements.md`](./product/requirements.md) · [`docs/product/requirements/README.md`](./product/requirements/README.md) |
+| 单次 Run 与 Agent 的模型派发、重试、备选与逐次结算 | [备选链与派发](./product/requirements/kernel/model/fallback.md) · [重试](./product/requirements/kernel/model/retry.md) · [用量](./product/requirements/kernel/model/usage.md) |
 | 系统调用链、物理结构、封闭 29 模块、四层可配、槽位表与三级装配 | [`docs/product/architecture.md`](./product/architecture.md)（含 §16） |
 | 扩展接缝总览、洁净室参考边界与旧消费者迁移台账 | [`docs/product/requirements/programs/extension-seams.md`](./product/requirements/programs/extension-seams.md) · [`reference-matrix.md`](./product/requirements/programs/reference-matrix.md) · [`migration.md`](./product/requirements/programs/migration.md) · [`migration-ledger.md`](./product/requirements/programs/migration-ledger.md) |
 | 工具链（Node 24.14 / pnpm 11.9 / Rust 1.96）、V0/V1/V2 验证档位、能力变更与 Host IPC 同步流程 | [`docs/development/DEVELOPMENT.md`](./development/DEVELOPMENT.md) |

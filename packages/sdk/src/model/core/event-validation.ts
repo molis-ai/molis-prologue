@@ -20,6 +20,11 @@ const source = oneOf("reported", "estimated", "unknown");
 const count = fields({ source }, { tokens: natural });
 const usage = fields({ input: count, output: count, cacheRead: count, cacheWrite: count,
   cost: fields({ source }, { amount: number, currency: text }) }, { promptIncludesCache: boolean, total: count });
+const attemptFailure = fields({ code: text, retryable: boolean, dispatched: boolean, unanswered: boolean },
+  { status: v => natural(v) && (v as number) >= 400 && (v as number) <= 599 });
+const attempt = fields({ sequence: v => natural(v) && v !== 0, kind: oneOf("first", "retry", "fallback"),
+  protocol: text, model: text, outcome: oneOf("completed", "failed", "cancelled") }, { reportedModel: text });
+const attemptReceipt: Check = v => object(v) && attempt(v) && (v.outcome !== "failed" || attemptFailure(v.failure));
 const target = fields({ protocol: text, model: text });
 const subagent = { ref: ref("subagent"), session: ref("session"), run: ref("run"), parentSession: ref("session"), parentRun: ref("run") };
 const about = { about: pointer };
@@ -33,7 +38,7 @@ const recallCost = fields({ recallerCalls: natural, directoryEntries: physicalCo
   directoryTraversal: oneOf("full", "bounded", "unknown"), metadataReads: physicalCount, bodyReads: physicalCount,
   recordsScanned: physicalCount, candidatesExposed: natural, complete: boolean }, { recallerUsage: recallUsage, elapsedMs: value => number(value) && (value as number) >= 0 });
 const payloads = {
-  "model-reported": fields({ model: text }),
+  "model-reported": fields({ model: text }, { callId: text }),
   "context-truncated": fields({ source: text, chars: natural, limit: natural }),
   "history-projected": fields({ sourceRun: ref("run"), omitted: v => Number.isSafeInteger(v) && (v as number) >= 0, reason: oneOf("unattributed-opening") }),
   prompt: fields({ role: oneOf("system", "user"), text, atMs: number }, {
@@ -58,7 +63,7 @@ const payloads = {
   "command-progress": fields({ callId: text, commandId: text, phase: oneOf("authorized", "dispatched", "running", "finished") },
     { bytes: natural }),
   "command-receipt": fields({ callId: text, commandId: text, effectRef: ref("effect"), receiptRef: ref("resource") }),
-  fallback: fields({ from: text, to: text, why: text }),
+  fallback: fields({ from: text, to: text, why: text }, { callId: text }),
   "retry-waiting": fields({ model: text, attempt: natural, waitMs: number, retryAtMs: number,
     reason: oneOf("rate-limited", "unavailable", "not-sent"), why: text }, { status: natural }),
   "model-switched": fields({ from: target, to: target }),
@@ -83,7 +88,7 @@ const payloads = {
     parts: list(fields({ index: natural, tokens: natural, form: oneOf("entry", "excerpt", "summary") })) }),
   "repeat-noticed": fields({ kind: oneOf("repeated-errors", "repeated-calls", "repeated-text"), count: natural }, { tool: text }),
   usage: fields({ receipt: usage }),
-  "usage-recorded": fields({ callId: text, receipt: usage }, { toolCallId: text }),
+  "usage-recorded": fields({ callId: text, receipt: usage }, { toolCallId: text, attempt: attemptReceipt }),
   "turn-changes": fields({ turn: natural, changes: list(fields({ path: text, byteLength: natural, digest: text, checkpointId: text })) }),
   "handed-off": fields({ from: text, to: text, dropped: strings }, { why: text }),
   "effect-unknown": fields({ effectRef: ref("effect"), session: ref("session"), rootSession: ref("session"), effectKind: text, summary: text }),

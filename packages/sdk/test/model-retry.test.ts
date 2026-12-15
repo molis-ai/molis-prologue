@@ -163,10 +163,7 @@ const ANSWER = [
   'data: {"type":"message_stop"}\n',
 ];
 
-/**
- * **必须走 `startAgentRun`**：不带 `rootRef` 走的是单次调用那条路，
- * 退避根本不在那条路上，测了也证明不了循环这一侧接对了。
- */
+/** 通过 Agent 的真实入口验证循环把策略和目标交给共用的 Model 派发逻辑。 */
 describe("限流与重试：Agent 循环这条路", () => {
   it("限流一次，退避完第二次成功", async () => {
     const { seen, probe } = await agentRun({

@@ -19,6 +19,7 @@ import {
   assertResolvedAddressesArePublic,
   CHANNELS_NEEDING_CREDENTIAL,
   channelAllowance,
+  bareEndpoint,
   checkedScheme,
   checkNetworkTarget,
   checkRedirectTarget,
@@ -30,6 +31,7 @@ import {
   MAX_RESPONSE_CONTENT_TYPE_CHARS,
   MAX_RESPONSE_SESSION_ID_CHARS,
   type CheckedTarget,
+  type ModelDispatchAttempt,
   type ModelNetworkExecuteOutcome,
   type ModelNetworkHandle,
   type ModelNetworkInspect,
@@ -74,8 +76,8 @@ export interface NetworkDispatchOptions {
    * and again after a proxy CONNECT wait; it cannot replace Host/Runtime authorization or cancellation.
    */
   readonly beforeNetworkDispatch?: () => void | (() => void) | Promise<void | (() => void)>;
-  /** Trusted App revocation check after preparation, immediately before model bytes leave. Can deny, never bypass Host policy. */
-  readonly beforeModelDispatch?: () => void | Promise<void>;
+  /** Throw or reject to deny. Run sends carry facts. Other model traffic (e.g. probes) has no Run attempt. */
+  readonly beforeModelDispatch?: (attempt?: ModelDispatchAttempt) => void | Promise<void>;
   /**
    * A model call whose connection was reset, closed or timed out **before the response headers** may be sent again.
    *
@@ -289,11 +291,12 @@ function dispatchDenied(error: unknown): PrologueError {
 
 /** All asynchronous App guards finish before the same-send synchronous authorization fence. */
 async function authorizeDispatch(options: NetworkDispatchOptions, channel: string,
-  beforeDispatch: Parameters<ModelNetworkPort["executeModelNetwork"]>[0]["beforeDispatch"], signal: AbortSignal) {
+  beforeDispatch: Parameters<ModelNetworkPort["executeModelNetwork"]>[0]["beforeDispatch"], signal: AbortSignal,
+  attempt: ModelDispatchAttempt | undefined) {
   let appFence: void | (() => void);
   try {
     appFence = options.beforeNetworkDispatch === undefined ? undefined : await awaitDispatchGuard(() => options.beforeNetworkDispatch!(), signal);
-    if (channel === "model" && options.beforeModelDispatch) await awaitDispatchGuard(() => options.beforeModelDispatch!(), signal);
+    if (channel === "model" && options.beforeModelDispatch) await awaitDispatchGuard(() => options.beforeModelDispatch!(attempt), signal);
   } catch (error) {
     // Cancellation/deadline retain their meaning; only an App refusal maps to authorization denied.
     if (signal.aborted) throw error;
@@ -652,7 +655,11 @@ export class NodeNetwork {
         let resolvedAddresses: readonly string[] | undefined;
         try {
           resolvedAddresses = await assertTargetResolves(target.url, allowanceFor(target.origin), this.deps.resolveHost, this.privateHosts, record.addressPolicy);
-          authority = await authorizeDispatch(this.options, record.channel, input.beforeDispatch, signal);
+          // On a redirect the App must authorize the actual destination of this hop.
+          const attempt = input.modelAttempt;
+          authority = await authorizeDispatch(this.options, record.channel, input.beforeDispatch, signal,
+            !attempt || hop === 0 ? attempt : Object.freeze({ ...attempt,
+              target: Object.freeze({ ...attempt.target, endpoint: bareEndpoint(target.url) }) }));
           authority.check();
         } catch (error) {
           if (isCancelled()) return "cancelled";

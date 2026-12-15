@@ -111,6 +111,7 @@ pnpm test:os-smoke
    - 确认改动有意且经评审后运行 `pnpm quality:api:update`；严禁把标注 `@internal` 的基础设施成员暴露为稳定 App 合同。
 3. **新增或调整 Host 副作用调用点**：
    - 凡调用 `openDispatch`/`closeDispatch`/`settleDispatch`、`applyPatch`/`changePath`/`rewindToCheckpoint`/`startBackgroundCommand`、`runCommand`/`openInteractive`/`writeInteractive`、`executeModelNetwork`、`writeCredential`/`replaceCredential`/`deleteCredential`，必须经 `effect-policy` 单链（或明确属 App 驱动并受 Host 沙箱档位硬拦的传输），并同步登记在 [`packages/sdk/test/host-call-sites.test.ts`](../../packages/sdk/test/host-call-sites.test.ts) 的 `GATES` 表中写明所过门控；搬迁后及时删除过时行。
+   - 改模型发送路径时，从单次 Run 和使用工具的 Agent 入口各跑一遍 [Model 派发测试](../../packages/sdk/test/model-attempts.live.test.ts)。用本地服务收到的请求核对 App 逐次核准、重试上限、跨源凭据和 `usage-recorded.callId`。确认拒绝、取消和回放不追加请求。策略只交给 Model 一层。
 4. **改动 Host 协议（当前 `5.0`）或 Tauri 原生边界**：
    - 同步更新 TS 侧（`packages/sdk/src/host/core/`、`host/plugin/tauri*.ts`、`host/plugin/node*.ts`）与 Rust 侧（`crates/prologue-host-contract/`、`crates/prologue-host-tauri/`、`build.rs`、`permissions/`）。
    - `tauri-contract.test.ts` 会机械对账全部 `#[tauri::command]` 函数名/参数名/JS `invoke` 键、Rust 响应结构体字段与 JS 解码器、`build.rs` `COMMANDS` 与 `generate_handler!`、最小默认 ACL 档位（`default.toml` 不含写盘/命令/租约）以及双端共享常量（`HARD_SENSITIVE`、`PROTECTED_SEGMENTS`、`PROVIDER_REASON_PHRASES`、`REASON_READ_STATUSES`、`PROCESS_OUTPUT_WINDOW_*`、`MAX_RESPONSE_*`）。

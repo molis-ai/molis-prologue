@@ -86,7 +86,9 @@ Current authorization and durable directory identity have separate lifetimes (`W
 
 ## MCP HTTP 网络合同
 
-Node 装配允许可信 App 通过 `beforeNetworkDispatch` 在每次 fetch 前收紧当前调用的授权（含 MCP HTTP 与重定向）；异步复核受原请求的取消/超时约束。拒绝为 `EFFECT_NOT_AUTHORIZED`，Host 继续独占派发事实，原网络和凭据政策不可被回调放宽。旧 `beforeModelDispatch` 只检查 model 通道，若两者都有则都执行。没有新增 Runtime 配置或存储。
+Node 装配允许可信 App 通过 `beforeNetworkDispatch` 在每次 fetch 前收紧当前调用的授权（含 MCP HTTP 与重定向）；异步复核受原请求的取消/超时约束。拒绝为 `EFFECT_NOT_AUTHORIZED`，Host 继续独占派发事实，原网络和凭据政策不可被回调放宽。`beforeModelDispatch` 只检查 model 通道，若两者都有则都执行。没有新增 Runtime 配置或存储。
+
+普通 Run 和内置 Agent 的模型请求在 JS 窄口 `executeModelNetwork` 附带 `modelAttempt`。Node 的 `beforeModelDispatch(attempt)` 在每次派发前收到只读事实。端点只保留来源和路径，去掉用户信息、查询和片段，不传凭据引用、请求体或请求头。重定向逐跳复核当前地址，仍属同一 Host 句柄。非 Run 流量（例如探活）可没有参数。抛错或拒绝 Promise 会阻止本次发送。该参数只用于 JS 侧核准，不上网、不进原生 IPC。自定义 Host 可从同一 JS 窄口读取，原生协议与派发写主人不变。
 
 MCP 取消先停止 Host 执行再读取其派发事实。Host 明确从未派发时保持 `CANCELLED`，不向远端发送无对应请求的取消通知；已派发或无法核实时保留需对账语义。
 

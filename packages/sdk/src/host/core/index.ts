@@ -46,6 +46,8 @@ export type {
   ModelNetworkHandle,
   ModelNetworkInspect,
   ModelNetworkInspectStatus,
+  ModelAttemptFailure,
+  ModelDispatchAttempt,
   ModelNetworkMethod,
   ModelNetworkPrepareInput,
   ModelNetworkResponseInfo,
@@ -75,6 +77,7 @@ export { describeSandboxGrants, normalizeSandboxGrants } from "./sandbox-grants.
 export type { SandboxGrants, SandboxPathGrant } from "./sandbox-grants.js";
 export {
   assertResolvedAddressesArePublic,
+  bareEndpoint,
   checkedScheme,
   checkNetworkTarget,
   checkRedirectTarget,

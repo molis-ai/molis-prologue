@@ -127,7 +127,9 @@ App or Agent input
 
 它们只归一化当前公共 API 实际消费的语义，例如文本 delta、工具请求、usage、stop reason 和 error。Provider 特有语义无法安全表达时应显式 unsupported，不塞进无约束 metadata，也不静默丢弃。
 
-协议由用户明确选择。首轮不自动探测、不自动 fallback、不根据失败偷偷切换格式。
+协议由 App 明确选择。单次 Run 和 Agent 每轮调用都交给 Model 的 [同一份派发逻辑](../../packages/sdk/src/model/core/attempts.ts)。同目标重试保留请求体，只有 App 显式提供[备选链](requirements/kernel/model/fallback.md)时才按序重建目标请求。Session 拥有事件账，Agent 拥有轮次和工具执行，两者都不再包一层重试。
+
+Host 仍决定能否出网和是否已派出。每次发送前，Model 经 `ModelNetworkPort` 传递当次事实，Node 通过既有 `beforeModelDispatch` 交给 App 复核。跨源不继承初始凭据。拒绝或取消即停。派出后以同一 `callId` 关联服务方模型和最终用量，回放不再派发。
 
 ### 6.2 Credential
 

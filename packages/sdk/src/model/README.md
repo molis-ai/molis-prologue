@@ -36,10 +36,18 @@
 
 - **槽（可换执行逻辑）：** `model-protocol`——协议翻译：请求体与流解析。内置实现在 `plugin/`。
   - **可用性：** `model-protocol` ✅ 已建（`slots["model-protocol"].impl`，自带的盖掉同名内置）。完整槽位状态表见 [architecture.md §16.2](../../../../docs/product/architecture.md#162-插件槽形态与当前落地状态)。
-- **可配（`config.<模块>`）：** `defaults.retry`（含 `maxUnansweredAttempts`：连接断时一个回答字节都没收到的那一类一共最多发几次，默认 2、不超过 `maxAttempts`；对方可能已计费，所以取小）、超时三档、`config.model.timeoutMs`（每次调用默认等多久，默认 180 秒，「连上」与「帧间静默」两张表的缺省、不是整条流总时长；Agent 循环里同一目标的自动重发只在这段时间里开始，所以一个目标最坏不到 2 倍这个数才报错；按次显式给的 `timeoutMs` 盖它）、`config.model.tokenBudget`、`config.model.reasoningEffort`（推理力度默认档，显式 `params.reasoningEffort` 盖它）、`config.model.includeUsage`（opt-in 流式用量上报默认开关，按实际命中协议能力生效，显式 `params.includeUsage` 盖它）、`config.model.probeMaxTokens`（连通探测的输出上限，默认 `DEFAULT_PROBE_MAX_TOKENS` = 16；协议 adapter 的 `supports` 里没有 `maxOutputTokens` 时探测不带它。探测的请求体、鉴权方式、额外头都由这条协议装上的 adapter 给，等多久跟真调用同一张表 `config.model.timeoutMs`，App 自带的 Gemini / Ollama 那类线照样探得通）、`config.model.maxOutputTokens`（每次调用默认的输出上限，按次显式给的盖它；都没给时 Anthropic 线发 4096、OpenAI 兼容线不发）、`config.model.images`（出图收几张、单张多大，改图的输入图同一单张上限）、备选链。合成语音收多大跟 `config.resource.publish.maxBytes` 走。一次请求的体积、一次念多少字、一次出几张不在 SDK 卡，归对方。
+- **可配（`config.<模块>`）：** `defaults.retry`（含 `maxUnansweredAttempts`：连接断时一个回答字节都没收到的那一类一共最多发几次，默认 2、不超过 `maxAttempts`；对方可能已计费，所以取小）、超时三档、`config.model.timeoutMs`（每次调用默认等多久，默认 180 秒，「连上」与「帧间静默」两张表的缺省、不是整条流总时长；同一目标只在剩余时间足够时安排自动重试；按次显式给的 `timeoutMs` 盖它）、`config.model.tokenBudget`、`config.model.reasoningEffort`（推理力度默认档，显式 `params.reasoningEffort` 盖它）、`config.model.includeUsage`（opt-in 流式用量上报默认开关，按实际命中协议能力生效，显式 `params.includeUsage` 盖它）、`config.model.probeMaxTokens`（连通探测的输出上限，默认 `DEFAULT_PROBE_MAX_TOKENS` = 16；协议 adapter 的 `supports` 里没有 `maxOutputTokens` 时探测不带它。探测的请求体、鉴权方式、额外头都由这条协议装上的 adapter 给，等多久跟真调用同一张表 `config.model.timeoutMs`，App 自带的 Gemini / Ollama 那类线照样探得通）、`config.model.maxOutputTokens`（每次调用默认的输出上限，按次显式给的盖它；都没给时 Anthropic 线发 4096、OpenAI 兼容线不发）、`config.model.images`（出图收几张、单张多大，改图的输入图同一单张上限）、备选链。合成语音收多大跟 `config.resource.publish.maxBytes` 走。一次请求的体积、一次念多少字、一次出几张不在 SDK 卡，归对方。
 - **不可配（硬边界）：** 旋钮闭集：协议不支持调用方显式给的哪个就在发出前失败，不静默降级（默认档不带给不认它的协议，不算降级）；双协议在 `max-tokens` 截断且工具参数 JSON 不可修复时统一以 `MODEL_OUTPUT_TRUNCATED` 失败并零次发出 `tool-call`（可修复的工具参数 JSON 在双协议上统一经 `repairArguments` 解析）；**多图顺序与无前缀碰撞占位符**：`openai-compatible` 与 `anthropic-compatible` 将图片写入用户消息时整体保持调用方顺序（一次 `unshift(...images)`，绝不逐项反转），`bindAttachments` 使用带结尾定界的 `PROLOGUE-ATTACHMENT-<nonce>-<index>-END` 格式，杜绝 ≥11 张图时索引 `1` 命中 `10..19` 导致 `spliceAttachments` 报 `MODEL_NETWORK_FAILED`。
 
 判据见 [architecture.md §16.5](../../../../docs/product/architecture.md#165-每个模块开工前必答四问写入模块-readme可配与可换与短合同)。**换一个场景这个数会不会变？会变就该配。**
+
+## 一次调用中的每次发送
+
+[`sendModelAttempts`](core/attempts.ts) 为普通 Run 和内置 Agent 统一执行[重试](../../../../docs/product/requirements/kernel/model/retry.md)与[备选链](../../../../docs/product/requirements/kernel/model/fallback.md)。原目标重试复用相同的请求体和未接收字节的解析器。切换时重选协议、参数、模型、缓存和凭据。每次都新建 Host 句柄，复核预算与派发权限。只要收到过回答字节，就不再自动发送。
+
+`createNodeHost({ beforeModelDispatch })` 可核准每次发送。首次、重试、换目标分别传 `first`、`retry`、`fallback`。App 可据 `target` 与 `previousFailure` 抛错或拒绝 Promise，SDK 以 `EFFECT_NOT_AUTHORIZED` 结束。授权界面和是否允许某个备用模型由 App 决定。无备用配置就不会换目标，无新插件槽或业务限额。
+
+以 `usage-recorded.callId` 为键。其 `attempt` 记录目标、服务方报告的模型（如有）、顺序号、种类和结果。失败携带 `code`、可选 `status`、`retryable`、`dispatched`、`unanswered`。服务方标注可手动重试也不解除已收到字节的限制。未派出没有回执。
 
 ## 落点
 

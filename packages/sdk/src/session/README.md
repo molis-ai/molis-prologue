@@ -73,6 +73,12 @@ Memory 来源消费需要按稳定输入身份重读：`locateInput(inputId)` �
 - **可配：** `config.session.maxQueuedInputs`（未配置不设业务上限，只限 App 直接交来的）、`config.session.maxInputRecords`（未配置不自动裁剪，已离开队列的记录与键表）。
 - **不可配：** 没读到的一律入队、不受上限挡；带走与准备记录在同一原子提交中生效，回执丢失只认原编号和原开场，不能确认则留给恢复；分叉、导入、导出不带队列。
 
+## 单次 Run 的模型派发
+
+`session.startRun(start)` 使用 [Model 的派发逻辑](../model/README.md)。未显式设置 Runtime 的 `defaults.retry` 且 `start.fallback` 缺省或为空时只发一次。给出重试策略即可在原目标有限重试。非空备选链启用同一策略，未显式配置时用 Runtime 默认值。切换时按目标协议应用默认参数，结构化答案和声明工具仍由本次 Run 校验。
+
+订阅 `run.subscribe` 时按 `usage-recorded.callId` 对账，`attempt.sequence` 从 1 开始，准备失败可使实际回执的序号不连续。`model-reported` 和已派出的 `fallback` 也带同一 ID。旧账本和工具模型用量允许没有 `attempt`。这些边界事件存下才推，隐私投影和回放沿用原规则。App 拒绝不会新增用量。401、403 等终止性失败从当次回执读取，没有下一次派发检查。
+
 ## Run 持久生命周期合同
 
 已接受的会话通知（含子任务与 App 的 Work 回报）复用 Session 的 `injected` 与原信封回执。`Session.startRun` 的 `options.injections` 限定开场实际打包的信封快照，后到通知保留；当前 Run 在模型边界写入 `prompt.injection` 时，原进度写链把装着它的那一块过程块和队列消费同批提交。失败不消费且不把未提交注入写进终态历史；临时 Session 在原内存队列执行同一规则。消费资格只由 Session 已接受清单决定，不要求 SDK 子代理附件或 Delivery 完成补记；该归属与原子性不可配置，消费 App 不提供另一份消息账。

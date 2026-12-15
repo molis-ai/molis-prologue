@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keyFor } from "../src/agent/core/loop-boundary.js";
+import { keyFor } from "../src/model/core/index.js";
 import {
   createRuntime,
   isTerminalEventType,

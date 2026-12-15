@@ -1,4 +1,4 @@
-import type { ClockPort, ModelNetworkHandle, ModelNetworkPort } from "../../host/core/index.js";
+import type { ClockPort, ModelNetworkPort } from "../../host/core/index.js";
 import {
   createPrologueError,
   fingerprintText,
@@ -18,20 +18,19 @@ import {
   checkLocalStructure,
   assertModelEndpoint,
   decidePromptCache,
-  dispatchedUsage,
-  Utf8ByteCounter,
-  mergeUsageSnapshot,
+  sendModelAttempts,
+  paramsForTarget,
   prepareWire,
   systemZoneOf,
   type ResourceBinding,
   type SelectAdapter,
   type ToolCall,
   type UsageLedger,
-  type UsageReceipt,
-  type WireRequest,
+  type ModelParams,
+  type ModelRetry,
+  type ModelTarget,
 } from "../../model/core/index.js";
 import type { ModelEvent, StartRunInput } from "../../model/core/index.js";
-import { DEFAULT_MODEL_TIMEOUT_MS } from "../../model/core/index.js";
 import type { RunProgressBlock } from "./run-journal.js";
 
 /**
@@ -193,6 +192,8 @@ interface RunStartInput {
   /** Bound only on a private one-shot Session, never supplied through startRun. */
   summary?: { readonly transcript: readonly import("../../model/core/index.js").WireMessage[]; readonly listedTools: readonly string[]; readonly parentThrough: number };
   readonly onSingleDispatch?: () => void;
+  readonly modelRetry?: ModelRetry | undefined;
+  readonly fallbackParams?: (target: ModelTarget) => ModelParams;
   readonly beforeSingleDispatch?: () => Promise<void | (() => void)>;
   host: ModelNetworkPort & ClockPort;
   start: StartRunInput;
@@ -618,162 +619,86 @@ export function startRun(input: RunStartInput): Run {
       }
       return;
     }
-    // 准备阶段。**这一段必须也在保护里**：它以前掉在下面那个 try 外面，
-    // 抛出来的错没人接，Run 会永远停在 prepared——既不是成功也不是失败，
-    // 订阅者等一辈子。
-    let reportedUsage: UsageReceipt | undefined;
-    let terminalEvent: ModelEvent | undefined;
-    let structuredText = "";
-    const toolCalls: ToolCall[] = [];
-    const parserEmit = (event: ModelEvent): void => {
-      if (event.type === "text-delta" && input.start.params?.structured?.schema) structuredText += event.text;
-      if (event.type === "tool-call") toolCalls.push(event.call);
-      if (event.type === "usage") reportedUsage = mergeUsageSnapshot(reportedUsage, event.receipt);
-      // 只暂存终态，正文和原 usage 更新仍即时发布。
-      if (isTerminalEventType(event.type)) terminalEvent = event;
-      else emit(event);
-    };
-    let bound: BoundAttachments;
-    let wired: WireRequest;
     try {
-      // 附件在派出前再过一遍：过期、身份、链断了都在这里停，
-      // **一个字节不出网**。时刻走 Host 的钟。
-      bound = input.bindAttachments(
-        input.start.attachments ?? [],
-        (await input.host.readClock()).wallTimeMs,
-      );
-      // 预算先问。**上限已到就一个字节都不发。**
-      input.usage.assertCanDispatch();
-      // 缓存档位。`required` 遇到「不支持」或「前缀已变」都在这里失败——
-      // 拿一个变过的前缀去要求必须命中，要么拿到对不上的缓存，要么照价
-      // 收费而调用方以为省了。两种都比直接失败坏。
-      const cache = decidePromptCache({
-        state: { mode: input.start.promptCache ?? "off", fingerprint: input.previousFingerprint },
-        fingerprint: singleShotCacheFingerprint(input.start),
-        providerSupports: adapter.supportsPromptCache,
-      });
-      // 旋钮不支持也在这一步失败——**出网次数为零**。
-      wired = prepareWire(
-        adapter,
-        {
-          model: input.start.model,
-          messages: input.start.messages,
-          params: input.start.params ?? {},
-          ...(input.start.tools === undefined ? {} : { tools: input.start.tools }),
-          ...(input.summary && { transcript: input.summary.transcript, listedTools: input.summary.listedTools }),
-          attachments: bound.wire,
-          cache: { useCache: cache.useCache, ...(input.summary && { parentThrough: input.summary.parentThrough }) },
+      const bound = input.bindAttachments(input.start.attachments ?? [], (await input.host.readClock()).wallTimeMs);
+      let fingerprint = input.previousFingerprint;
+      const result = await sendModelAttempts({
+        start: input.start, primary: input.start, host: input.host, usage: input.usage,
+        retry: input.modelRetry, now: () => input.host.readClock(), emit,
+        cancelled: () => cancelRequested || sealed,
+        subscribe(wake) {
+          sealListeners.add(wake);
+          const unsubscribe = onCancelRequest(wake);
+          return () => { unsubscribe(); sealListeners.delete(wake); };
         },
-        parserEmit,
-      );
-    } catch (error) {
-      // 还没有解析器可以承接，直接落终态。
-      emit({ type: "failed", error: errorFromUnknown(error) });
-      return;
-    }
-    let handle: ModelNetworkHandle | undefined;
-    const frames = new Utf8ByteCounter();
-    let recorded = false;
-    let authorized = false;
-    const dispatched = async (call: ModelNetworkHandle) =>
-      frames.bytes > 0 || ((await input.host.inspectModelNetwork(call).catch(() => undefined))?.dispatched ?? authorized);
-    const recordUsage = async (): Promise<void> => {
-      if (handle === undefined || recorded) return;
-      recorded = true;
-      input.onSingleDispatch?.();
-      let receipt = dispatchedUsage(reportedUsage, wired.body.byteLength, frames.bytes);
-      let wallTimeMs: number | undefined;
-      try {
-        wallTimeMs = (await input.host.readClock()).wallTimeMs;
-      } catch {
-        wallTimeMs = undefined;
-      }
-      try {
-        receipt = input.usage.record(receipt, wallTimeMs, input.start);
-      } catch {
-        // 用量记账失败不得吞掉或阻断 Run 终态发射，但也不谎报 usage-recorded。
-        return;
-      }
-      emit({ type: "usage-recorded", callId: handle.id, receipt });
-    };
-    try {
-      handle = await input.host.prepareModelNetwork({
-        channel: "model",
-        endpoint: input.start.endpoint,
-        // 不带钥匙就按 `none` 发：只有 App 放行的回环或点了名的主机收，别的 Host 在准备时就拒。
-        ...(input.start.credentialRef === undefined ? {} : { credentialRef: input.start.credentialRef }),
-        body: wired.body,
-        attachments: bound.substitutions,
-        timeoutMs: input.start.timeoutMs ?? DEFAULT_MODEL_TIMEOUT_MS,
-        authScheme: input.start.credentialRef === undefined ? "none" : wired.authScheme,
-        extraHeaders: wired.extraHeaders,
-      });
-      handleId = handle.id;
-      if (cancelRequested) {
-        await input.host.cancelModelNetwork(handle);
-        wired.parser.finish("cancelled");
-        return;
-      }
-      state = "running";
-      const outcome = await input.host.executeModelNetwork({
-        handle,
-        beforeDispatch: async () => {
-          const check = input.beforeSingleDispatch && await input.beforeSingleDispatch();
-          if (check !== undefined && typeof check !== "function") {
-            throw createPrologueError("RUNTIME_OPTIONS_INVALID", "The final dispatch check must be a function.");
-          }
-          return () => {
-            if (cancelRequested || sealed) throw createPrologueError("CANCELLED", "The model call is no longer active.");
-            const result: unknown = check?.();
-            if (result && typeof result === "object" && "then" in result) {
-              void Promise.resolve(result).catch(() => undefined);
-              throw createPrologueError("RUNTIME_OPTIONS_INVALID", "The final dispatch check must be synchronous.");
+        setHandle(handle) {
+          handleId = handle?.id;
+          if (handle && !cancelRequested && !sealed) state = "running";
+        },
+        prepare(target, send) {
+          const primary = target === input.start;
+          const protocol = primary ? adapter : input.selectAdapter(target.protocol);
+          const params = primary ? input.start.params ?? {} :
+            input.fallbackParams?.(target) ?? paramsForTarget(input.start, target);
+          const sending = singleShotCacheFingerprint({ ...input.start, ...target });
+          const cache = decidePromptCache({
+            state: { mode: input.start.promptCache ?? "off", fingerprint },
+            fingerprint: sending, providerSupports: protocol.supportsPromptCache,
+          });
+          let structuredText = "";
+          const toolCalls: ToolCall[] = [];
+          const wired = prepareWire(protocol, {
+            model: target.model, messages: input.start.messages, params,
+            ...(input.start.tools === undefined ? {} : { tools: input.start.tools }),
+            ...(input.summary && { transcript: input.summary.transcript, listedTools: input.summary.listedTools }),
+            attachments: bound.wire,
+            cache: { useCache: cache.useCache, ...(input.summary && { parentThrough: input.summary.parentThrough }) },
+          }, event => {
+            if (event.type === "text-delta" && params.structured?.schema) structuredText += event.text;
+            if (event.type === "tool-call") toolCalls.push(event.call);
+            if (event.type === "completed") {
+              // Validate before settlement, retaining every received delta and tool call.
+              try {
+                if (params.structured?.schema && params.structured.mode !== "none") {
+                  checkLocalStructure(structuredText, params.structured.schema);
+                }
+                if (input.start.tools) checkDeclaredToolCalls(toolCalls, input.start.tools, params.toolChoice === "required");
+              } catch (error) {
+                send({ type: "failed", error: event.stopReason === "max-tokens"
+                  ? createPrologueError("MODEL_OUTPUT_TRUNCATED", "The model stopped at its output limit before the answer was complete.")
+                  : errorFromUnknown(error) });
+                return;
+              }
             }
-            input.usage.assertCanDispatch();
-            authorized = true;
+            send(event);
+          });
+          return {
+            wired, attachments: bound.substitutions,
+            onDispatched() {
+              fingerprint = sending;
+              input.onSingleDispatch?.();
+            },
+            beforeDispatch: async () => {
+              const check = input.beforeSingleDispatch && await input.beforeSingleDispatch();
+              if (check !== undefined && typeof check !== "function") {
+                throw createPrologueError("RUNTIME_OPTIONS_INVALID", "The final dispatch check must be a function.");
+              }
+              return () => {
+                if (cancelRequested || sealed) throw createPrologueError("CANCELLED", "The model call is no longer active.");
+                const result: unknown = check?.();
+                if (result && typeof result === "object" && "then" in result) {
+                  void Promise.resolve(result).catch(() => undefined);
+                  throw createPrologueError("RUNTIME_OPTIONS_INVALID", "The final dispatch check must be synchronous.");
+                }
+                input.usage.assertCanDispatch();
+              };
+            },
           };
         },
-        onFrame: (chunk) => {
-          frames.push(chunk);
-          wired.parser.push(chunk);
-        },
       });
-      wired.parser.finish(outcome);
-      // 取消可能发生在真正派出前；Host 是派出事实的主人。
-      if (outcome === "completed" || await dispatched(handle)) {
-        await recordUsage();
-      }
+      emit(result.terminal);
     } catch (error) {
-      if (handle !== undefined && !recorded) {
-        if (await dispatched(handle)) await recordUsage();
-      }
-      if (terminalEvent === undefined) {
-        if (cancelRequested) wired.parser.finish("cancelled");
-        else wired.parser.fail(mapNetworkError(error));
-      }
-    } finally {
-      handleId = undefined;
-      // 停在输出上限的回答没写完：下面的核对对不上，是上限截断，不是答错，照 `MODEL_OUTPUT_TRUNCATED` 报，已写出的正文和调用照留。
-      const checkFailed = (error: unknown): ModelEvent => terminalEvent?.type === "completed" && terminalEvent.stopReason === "max-tokens"
-        ? { type: "failed", error: createPrologueError("MODEL_OUTPUT_TRUNCATED", "The model stopped at its output limit before the answer was complete.") }
-        : { type: "failed", error: errorFromUnknown(error) };
-      if (terminalEvent?.type === "completed" && input.start.params?.structured?.schema && input.start.params.structured.mode !== "none") {
-        try { checkLocalStructure(structuredText, input.start.params.structured.schema); }
-        catch (error) { terminalEvent = checkFailed(error); }
-      }
-      // 声明过的工具：调用已经进账，这里只核，不改不丢；对不上就是这次失败。
-      if (terminalEvent?.type === "completed" && input.start.tools !== undefined) {
-        try { checkDeclaredToolCalls(toolCalls, input.start.tools, input.start.params?.toolChoice === "required"); }
-        catch (error) { terminalEvent = checkFailed(error); }
-      }
-      if (terminalEvent !== undefined) {
-        emit(terminalEvent);
-      } else if (!isTerminalRunState(state) && !sealed) {
-        emit(cancelRequested ? { type: "cancelled" } : {
-          type: "failed",
-          error: createPrologueError("MODEL_NETWORK_FAILED", "The model run ended without a terminal event."),
-        });
-      }
+      emit(cancelRequested ? { type: "cancelled" } : { type: "failed", error: errorFromUnknown(error) });
     }
   })().catch(() => undefined);
 
@@ -832,17 +757,4 @@ function discardUncommittedInputs(events: ModelEvent[], savedPrefix: number): vo
       events.splice(i, 1);
     }
   }
-}
-
-
-function mapNetworkError(error: unknown): PrologueError {
-  const mapped = errorFromUnknown(error);
-  if (mapped.code === "CANCELLED" || mapped.code === "MODEL_BUDGET_EXCEEDED" || mapped.code === "AGENT_BUDGET_EXCEEDED") {
-    return mapped;
-  }
-  // App 在派出前拒绝（`EFFECT_NOT_AUTHORIZED`）：什么都没发出去，不是网络问题。
-  if (mapped.code === "MODEL_HTTP_ERROR" || mapped.code === "MODEL_NETWORK_FAILED" || mapped.code === "EFFECT_NOT_AUTHORIZED" || mapped.code === "SOURCE_REVISION_REVOKED") {
-    return mapped;
-  }
-  return createPrologueError("MODEL_NETWORK_FAILED", mapped.safeMessage);
 }

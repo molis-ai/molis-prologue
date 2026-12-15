@@ -6,39 +6,10 @@
 
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { ContextMemoryReference } from "../../context/core/index.js";
-import type { ModelTarget } from "../../model/core/index.js";
+import { keyFor, type ModelTarget } from "../../model/core/index.js";
 import { dispatchReceipt, filterRunHistory, openingToHistory, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
 import type { AgentLoopInput } from "./loop-contract.js";
 import type { RepeatWatch } from "./repeat-notice.js";
-
-/**
- * 一个地址的来源（协议 + 主机 + 端口，规范写法；默认端口省略，`https://a:443` 与 `https://a` 相同）。认不出来，或协议
- * 没有来源（非 http(s) 的 URL 来源是字符串 `"null"`）就是 `undefined`，不和任何来源相等。`localhost` 与 `127.0.0.1`
- * 是两个不同的来源。
- */
-function originOf(endpoint: string): string | undefined {
-  try {
-    const origin = new URL(endpoint).origin;
-    return origin === "null" ? undefined : origin;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * 这个目标用哪把钥匙（C-02：钥匙只送给它绑着的那个来源）。目标自己给了就用它的；没给时**只有和开始那个目标同一个
- * 来源**（协议 + 主机 + 端口，不看模型名）才沿用开始时那把；来源不同就不带钥匙——那样只有 App 放行的回环或点了名的
- * 主机收，别的 Host 在准备时就拒。`withheld` 说的是「开始时那把钥匙有，但没送给这个来源」，好让失败说得清原因。
- */
-export function keyFor(
-  target: Pick<ModelTarget, "endpoint" | "credentialRef">,
-  start: { readonly endpoint: string; readonly credentialRef?: ModelTarget["credentialRef"] },
-): { readonly credentialRef: ModelTarget["credentialRef"]; readonly withheld: boolean } {
-  if (target.credentialRef !== undefined) return { credentialRef: target.credentialRef, withheld: false };
-  if (start.credentialRef === undefined) return { credentialRef: undefined, withheld: false };
-  const same = originOf(target.endpoint) !== undefined && originOf(target.endpoint) === originOf(start.endpoint);
-  return same ? { credentialRef: start.credentialRef, withheld: false } : { credentialRef: undefined, withheld: true };
-}
 
 export function switchedTarget(start: ModelTarget, next: ModelTarget): ModelTarget {
   const { credentialRef } = keyFor(next, start);

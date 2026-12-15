@@ -17,6 +17,8 @@ export type {
   HostHandshakeRequest,
   ModelAuthScheme,
   ModelNetworkHandle,
+  ModelAttemptFailure,
+  ModelDispatchAttempt,
   ModelNetworkMethod,
   ModelNetworkResponseInfo,
   NetworkAllowance,

@@ -67,10 +67,9 @@ const GATES: readonly Gate[] = [
   {
     methods: ["executeModelNetwork"],
     files: [
-      "agent/core/loop-model-call.ts",
+      "model/core/attempts.ts",
       // 本 Run 的网络窄口只放 model 通道、自己的句柄，取消/终态关口；工具出网仍走工具链。
       "agent/core/agent-network-boundary.ts",
-      "session/core/run.ts",
       "model/core/model-response.ts",
       // 模型探测（`probeModel`）和 MCP 的 HTTP 传输（`connectMcp`）。
       "composition/core/runtime-facades.ts",
