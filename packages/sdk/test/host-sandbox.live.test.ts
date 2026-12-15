@@ -374,7 +374,7 @@ it.runIf(process.platform === "darwin" || process.platform === "linux")("隔离�
     const readAttempt = await host.runCommand({
       rootRef,
       executable: "node",
-      argv: ["-e", "const fs=require('node:fs');let s='denied';try{s=fs.readFileSync('.env.prod_sample','utf8').trim()}catch{}console.log(JSON.stringify([s,fs.readFileSync('.env.example','utf8').trim()]))"],
+      argv: ["-e", "const fs=require('node:fs');let s='denied';try{s=fs.readFileSync('.env.prod_sample','utf8') || 'denied'}catch{}console.log(JSON.stringify([s,fs.readFileSync('.env.example','utf8').trim()]))"],
       cwd: ".",
       envAllowlist: ["PATH"],
       timeoutMs: 5000,
@@ -391,7 +391,9 @@ it.runIf(process.platform === "darwin" || process.platform === "linux")("隔离�
       `],
     });
     expect(sibling.exitCode, sibling.stderr).toBe(0);
-    expect(JSON.parse(sibling.stdout)).toEqual(["public", true, "ref: refs/heads/main", null, null]);
+    // This unrelated repository is neither a command tree nor an ancestor that Git probes.
+    const outside = process.platform === "linux" ? "private" : null;
+    expect(JSON.parse(sibling.stdout)).toEqual(["public", true, "ref: refs/heads/main", outside, outside]);
 
     await expect(host.runCommand({
       rootRef,

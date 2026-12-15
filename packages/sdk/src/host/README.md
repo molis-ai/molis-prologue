@@ -185,7 +185,11 @@ Rust/Tauri 与 Node 在 macOS 共用 Seatbelt 策略，在 Linux x64、arm64 上
 
 ### 隔离命令的读写范围
 
-前台、后台与交互进程默认可以读取、执行全盘普通文件，包括主目录下的工具和数据。硬敏感路径、Host 存储及 Git 核心元数据仍受[沙箱规则](../../../../docs/product/requirements/modules/host/sandbox.md)保护。普通命令能看到 `.git` 这一项，只能读其中的 `HEAD`。工作区文件接口和命令工作目录仍限于授权根。
+前台、后台与交互进程默认可以读取、执行全盘普通文件，包括主目录下的工具和数据。普通命令能看到工作区及其上级目录的 `.git`，其中只可读 `HEAD`。工作区文件接口和命令工作目录仍限于授权根。
+
+**固定凭据和 Host 存储始终受保护。** Linux 每条命令启动前直接检查[固定位置](../../../../docs/product/requirements/modules/host/sandbox.md)，包括主目录下的整个 `.ssh`、云服务凭据目录和 Git、Cargo 登录文件。已存在的目录用只读空 tmpfs 遮住，文件用只读 `/dev/null` 遮住。
+
+**按名称匹配有平台差异。** macOS 的 Seatbelt 在全盘每次访问时匹配。Linux 只遍历工作区和本次可写目录（含缓存、临时目录、按次授权的目录），重叠部分只走一次，不跟随符号链接，跳过只读的 `node_modules`。工作区里的真实 `.env` 和私钥文件会被遮住，其他未扫描项目里的同名文件和 `.git` 内容可能可读。枚举后新建的路径不会自动加入本次挂载。
 
 默认只写工作区、本次临时目录和 App 声明的缓存。每条命令的 `TMPDIR`、`TMP`、`TEMP` 指向同一个私有目录，结束时删除。`commandCaches` 默认空，装配时核对[缓存目录条件](../../../../docs/product/requirements/modules/workspace/command.md)。缓存是否也在 `PATH` 中由 App 决定。
 
@@ -193,7 +197,7 @@ Rust/Tauri 与 Node 在 macOS 共用 Seatbelt 策略，在 Linux x64、arm64 上
 
 用户确认由本机 Host 决定是否提供这个入口。Node 装配选项和 Tauri 原生插件配置均为 `allowCommandEscalation: true`。只在系统隔离已可用且显式启用时握手报告 `commandEscalation: true`。未启用请求 `escalate: true` 在准备阶段返回 HOST_CAPABILITY_MISSING，无待审批和派出。已开启仍须通过原有精确审批链，范围和命令身份进入指纹，普通授权不能代替。Host 独立核对开关，只给该次执行扩大写入范围。默认断网、敏感路径、Host 存储、受保护的可执行文件、撤权、取消和终态规则照旧。优先用 grants 表达只需特定路径的场景。缺失隔离的知情同意是另一个决定。
 
-命令在进入异步准备前登记身份。Linux 在每次启动前枚举可见目录项，为当时存在的敏感路径生成遮挡挂载。准备时间随目录数量增长，枚举后新出现的路径不会自动加入。Node 通过异步目录读取、Tauri 通过原生阻塞池完成枚举，派出前再次检查取消和权限。Node 保留 App 同步撤权检查与实际派出之间的同步边界。Linux 原生启动器在信号终止时给出数字退出状态，普通相同数字退出不推断为信号。
+命令在进入异步准备前登记身份。Linux 的准备时间随工作区和可写树的大小增长。Node 通过异步目录读取、Tauri 通过原生阻塞池完成枚举，派出前再次检查取消和权限。Node 保留 App 同步撤权检查与实际派出之间的同步边界。Linux 原生启动器在信号终止时给出数字退出状态，普通相同数字退出不推断为信号。
 
 检查点顺序归 Host 串行写入位置。软时钟可能重复或倒退，takenAtMs 仅表示时间，listCheckpoints 按实际保存顺序返回。两端将次序留在原检查点行内，重开时恢复，损坏行单独跳过。按当前零迁移约定，缺少次序的旧测试行不会被猜测排序或用于回退。
 
@@ -211,7 +215,7 @@ Windows 文件名规则由本机执行端按路径段判断，设备、替代数
 
 Node 创建 Host 时用 network.commandHosts 给出精确域名或域名和端口，可传按授权根读当前名单的函数。DEVELOPMENT_PACKAGE_HOSTS 从 @prologue/sdk/node 导出，仅在 App 显式展开后生效。授权根和域名清单由 App 决定，模型请求只表达 grants.network。沿用原有审批。工作区命令默认无网，不开监听。获准命令只连当次 CONNECT 代理，目标解析和企业代理线路复用 Host。退出、取消、启动失败和超时关闭监听与连接。Host 动态清单变化可即时拒绝新的连接，不扩张已有授权。
 
-Linux 只向获准命令的独立网络命名空间挂载当次 Unix 套接字。在命名空间内提供回环转接，实际解析和外连由 Host 负责。断网不启动转接。
+Linux 通过 `/proc/net/unix` 定位有绝对路径的宿主 Unix 套接字，遮住仍存在的套接字，无需遍历其所在目录。只向获准命令的独立网络命名空间挂载当次 Unix 套接字。在命名空间内提供回环转接，实际解析和外连由 Host 负责。断网不启动转接。
 
 Tauri 沿用 network.commandHosts。受信任原生 App 可按已授权目录调用 set_command_hosts 替换名单，首次派出与后续新连接都受约束。Linux 联网需同目录安装 prologue-connect-relay。
 

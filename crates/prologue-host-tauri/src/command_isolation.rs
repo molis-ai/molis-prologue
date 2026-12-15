@@ -190,7 +190,8 @@ mod platform {
     use std::process::Stdio;
     use std::sync::LazyLock;
 
-    #[cfg(target_os = "linux")]
+    // Exercise the Linux mount plan on macOS CI too, without launching bwrap.
+    #[cfg(any(target_os = "linux", test))]
     mod linux;
     #[cfg(target_os = "macos")]
     mod macos;
@@ -495,6 +496,7 @@ mod tests {
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::fs::write(store.join("private"), "fixture").unwrap();
         std::fs::write(cache.join(".vault-token"), "fixture").unwrap();
+        std::fs::write(root.join(".env"), "fixture").unwrap();
         let caches = command_caches(std::slice::from_ref(&cache), &store).unwrap();
         let host = CommandIsolation::new(store, false, caches);
         if !host.ready {
@@ -518,7 +520,7 @@ mod tests {
                 "-c",
                 r#""$HOME/somewhere/bin/probe" || exit 1
                if echo changed > "$HOME/.local/share/x"; then exit 2; fi
-               if cat ../store/private || cat ../cache/.vault-token; then exit 3; fi
+               cat ../store/private ../cache/.vault-token .env
                echo saved > ../cache/entry"#,
             ]);
         let result = host

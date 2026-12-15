@@ -58,7 +58,7 @@ describe("隔离命令的读写范围", () => {
   it.runIf(process.platform === "darwin" || process.platform === "linux")("App 可把 PATH 目录用作可写缓存，里面的凭据仍不可读", async () => {
     const cache = join(home, ".cargo"); mkdirSync(cache);
     writeFileSync(join(cache, "credentials.toml"), "private");
-    writeFileSync(join(cache, "peek"), '#!/bin/sh\ncat "$HOME/.cargo/credentials.toml" && echo leaked\necho cached > "$HOME/.cargo/entry"\n', { mode: 0o755 });
+    writeFileSync(join(cache, "peek"), '#!/bin/sh\ncat "$HOME/.cargo/credentials.toml"\necho cached > "$HOME/.cargo/entry"\n', { mode: 0o755 });
     const saved = process.env.PATH; process.env.PATH = `${cache}:/usr/bin:/bin`;
     try {
       await withHost({ commandCaches: [cache] }, async (run) => {
@@ -83,18 +83,23 @@ describe("隔离命令的读写范围", () => {
     });
   });
 
-  it.runIf(process.platform === "darwin" || process.platform === "linux")("主目录里的凭据和 Host 存储逐个拒读，模板、公钥和同名普通目录可读", async () => {
+  it.runIf(process.platform === "darwin" || process.platform === "linux")("固定凭据、Host 存储和工作树内的敏感文件逐个遮挡，树外的名称匹配按平台区分", async () => {
     const storageRoot = join(scratch, "store");
+    const cache = join(home, "cache");
     const denied = [
       ".aws/credentials", ".config/gcloud/application_default_credentials.json", ".azure/accessTokens.json",
       ".gnupg/private-keys-v1.d/key", ".vault-token", ".terraform.d/credentials.tfrc.json",
-      ".ssh/config", ".env", ".env.production", "prod.env", ".npmrc", ".netrc", ".git-credentials",
+      ".ssh/config", ".ssh/id_ed25519", ".npmrc", ".netrc", ".git-credentials",
       ".config/git/credentials", ".cargo/credentials", ".cargo/credentials.toml", ".pypirc", ".pgpass",
-      "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "private.pem", "bundle.p12", "bundle.pfx",
     ].map(name => join(home, name));
     denied.push(join(storageRoot, "private"));
     const allowed = [".env.example", "id_rsa.pub", "cert.pem", ".config/gcloud-tools/config", "src/credentials/index.ts"]
       .map(name => join(home, name));
+    for (const name of [".env", ".env.production", "prod.env", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "private.pem", "bundle.p12", "bundle.pfx"]) {
+      denied.push(join(project, name), join(cache, "nested", name));
+      (process.platform === "linux" ? allowed : denied).push(join(home, name));
+    }
+    allowed.push(join(project, ".env.example"), join(project, "id_ed25519.pub"), join(cache, "cert.pem"));
     for (const file of [...denied, ...allowed]) {
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, "fixture");
@@ -102,17 +107,50 @@ describe("隔离命令的读写范围", () => {
     const link = join(project, "alias");
     symlinkSync(join(home, ".config/gcloud/application_default_credentials.json"), link);
     denied.push(link);
-    await withHost({ storageRoot }, async (run) => {
+    await withHost({ storageRoot, commandCaches: [cache] }, async (run) => {
       const result = await run("node", ["-e", `
         const fs = require("node:fs");
         const readable = process.argv.slice(1).filter(path => {
-          try { fs.readFileSync(path); return true; } catch { return false; }
+          // A Linux file mask can yield EOF. Every fixture on the host is non-empty.
+          try { return fs.readFileSync(path).length > 0; } catch { return false; }
         });
         console.log(JSON.stringify(readable));
       `, ...denied, ...allowed]);
       expect(result.exitCode, result.stderr).toBe(0);
       expect(JSON.parse(result.stdout)).toEqual(allowed);
     });
+  });
+
+  it.runIf(process.platform === "darwin" || process.platform === "linux")("工作区上级的 .git 仍只露出 HEAD", async () => {
+    const metadata = join(scratch, ".git");
+    mkdirSync(metadata);
+    writeFileSync(join(metadata, "HEAD"), "ref: refs/heads/parent\n");
+    writeFileSync(join(metadata, "config"), "private");
+    await withHost({}, async (run) => {
+      const result = await run("sh", ["-c", "test -e ../.git && cat ../.git/HEAD && ! cat ../.git/config"]);
+      expect(result.exitCode, result.stderr).toBe(0);
+      expect(result.stdout).toBe("ref: refs/heads/parent\n");
+    });
+  });
+
+  it.runIf(process.platform === "linux")("工作树外的宿主 Unix 套接字仍不可连接", async () => {
+    const { createServer } = await import("node:net");
+    const path = join(home, "listener.sock");
+    let contacts = 0;
+    const listener = createServer(socket => { contacts++; socket.end(); });
+    await new Promise<void>((resolve, reject) => listener.once("error", reject).listen(path, resolve));
+    try {
+      await withHost({}, async (run) => {
+        const result = await run("node", ["-e", `
+          const socket = require("node:net").connect(process.argv[1]);
+          socket.once("connect", () => { console.log("connected"); socket.end(); });
+          socket.once("error", () => console.log("blocked"));
+        `, path]);
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout.trim()).toBe("blocked");
+        expect(contacts).toBe(0);
+      });
+    } finally { listener.close(); }
   });
 
   it.runIf(process.platform === "darwin" || process.platform === "linux")("普通命令看得到 .git 在不在，看不到里面；Git 在仓库里只是找不到仓库", async () => {
