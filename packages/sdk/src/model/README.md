@@ -45,6 +45,8 @@
 
 [`sendModelAttempts`](core/attempts.ts) 为普通 Run 和内置 Agent 统一执行[重试](../../../../docs/product/requirements/kernel/model/retry.md)与[备选链](../../../../docs/product/requirements/kernel/model/fallback.md)。原目标重试复用相同的请求体和未接收字节的解析器。切换时重选协议、参数、模型、缓存和凭据。每次都新建 Host 句柄，复核预算与派发权限。只要收到过回答字节，就不再自动发送。
 
+Host 返回 `completed` 时，解析器会交出已收完整的最后一个工具调用。如果 Run 此时已经取消，该次派发仍按 `cancelled` 结算一次。Host 返回 `cancelled` 时，解析器丢弃尚未确认的调用。
+
 `createNodeHost({ beforeModelDispatch })` 可核准每次发送。首次、重试、换目标分别传 `first`、`retry`、`fallback`。App 可据 `target` 与 `previousFailure` 抛错或拒绝 Promise，SDK 以 `EFFECT_NOT_AUTHORIZED` 结束。核准须在连接时限内即时完成，需要人做决定时由 App 提前取得授权。Tauri 暂无此钩子，详见 [Host](../host/README.md#模型派发前的核准)。无备用配置就不会换目标，无新插件槽或业务限额。
 
 以 `usage-recorded.callId` 为键。其 `attempt` 记录目标、服务方报告的模型（如有）、顺序号、种类和结果。失败携带 `code`、可选 `status`（仅 400 到 599 的整数）、`retryable`、`dispatched`、`unanswered`。服务方标注可手动重试也不解除已收到字节的限制。未派出没有回执。备选目标准备失败后若重试派出，`fallback.callId` 对应该目标首次实际派出的回执。

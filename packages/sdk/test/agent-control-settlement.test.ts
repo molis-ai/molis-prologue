@@ -268,7 +268,10 @@ describe("打断：同 Run 继续，取消优先", () => {
      */
     expect(calls).toBeLessThanOrEqual(1);
     expect(seen.some((one) => one.type === "tool-result" && one.outcome === "returned")).toBe(false);
-    expect(seen.some((one) => one.type === "tool-result" && one.errorCode === "TOOL_INTERRUPTED")).toBe(true);
+    // Host 本身返回 cancelled，尚未收尾的第二条仍是草稿。
+    expect(seen.filter(e => e.type === "tool-call").map(e => e.call.id)).toEqual(["c1"]);
+    expect(seen.filter(e => e.type === "tool-result")).toMatchObject([{ callId: "c1", errorCode: "TOOL_INTERRUPTED" }]);
+    expect(seen).toContainEqual(expect.objectContaining({ type: "tool-generation", callId: "c2", phase: "discarded" }));
     expect((held?.bodies ?? []).slice(1).join("\n")).not.toContain("should not run");
     expect((held?.bodies ?? []).slice(1).join("\n")).not.toContain("this half should not be replayed");
     expect(run.state).toBe("completed");

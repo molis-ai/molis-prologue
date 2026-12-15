@@ -99,4 +99,8 @@
 
 结果先攥着，流结束后按原顺序消费：外面看到的 `tool-call` → 正文 → `tool-result` 次序一个字不变，历史里仍是一条带调用的助手消息跟着按序的结果。当轮作废（打断、取消、整批被拒）时，提前跑的读被丢弃，占位说清「开跑过、结果丢了」，不说「什么都没跑」。
 
+**响应收完时停机。** 在 `startAgentRun` 中，第一条读可能在 Host 已收完响应、解析器尚未交出最后一条调用时触发停机。Model 仍解析完这轮响应。Agent 对每条完整调用只发一次 `tool-call`，对尚未交回结果的调用按序发 `TOOL_INTERRUPTED`，区分提前读与未执行项。停机后不再启动工具或重发请求。用户取消或撤权中止 Run 时，终态为 `cancelled`。已有对账要求时优先以 `EFFECT_RECONCILE_REQUIRED` 失败。Host 中途取消传输时丢弃未完成的调用，不能从生成进度补造调用。
+
+`tool-interrupted.test.ts` 覆盖首个读触发取消及对账的时序，`permission-revocation.test.ts` 验证撤权后不执行排队的读，`agent-control-settlement.test.ts` 验证中途断流只为已确认的调用报告中断。
+
 证据：`agent-streaming-tools.test.ts`（内存 Host，包一层「流的后半段等工具跑过才放」的 Host）：读在流结束前开跑、两条读按序、OpenAI 线第一个在第二个下标到时就发、`[写, 读]` 一个都不提前、超预算不提前且原路报错、取消后占位说清。

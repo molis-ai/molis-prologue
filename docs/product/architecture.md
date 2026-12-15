@@ -131,6 +131,8 @@ App or Agent input
 
 Host 仍决定能否出网和是否已派出。每次发送前，Model 经 `ModelNetworkPort` 传递当次事实。Node Host 可通过 `beforeModelDispatch` 交给 App 在连接时限内复核，Tauri 暂无此钩子。跨源不继承初始凭据。拒绝或取消即停。备选首次实际派出时，以同一 `callId` 关联切换事件、服务方模型和最终用量，回放不再派发。
 
+Model 按 Host 返回的传输结果结束解析，按 Run 的停机状态裁决当次结算。两者交错时，由 Agent 对已收完的[工具调用](requirements/engines/agent/loop.md#流式边收边跑)逐条报告中断，停机后不再执行工具。
+
 ### 6.2 Credential
 
 - API Key 通过 write-only Host 入口提交。

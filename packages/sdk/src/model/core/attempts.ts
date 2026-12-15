@@ -303,9 +303,11 @@ async function sendOnce(call: Call, target: ModelTarget, ready: ReturnType<typeo
   const transportFailure = failure && !cancelled && !localRejection(failure.code);
   if (dispatched) confirm();
   try {
-    if (cancelled) wired.parser.finish("cancelled");
-    else if (!failure) wired.parser.finish("completed");
-    else if (receivedBytes) wired.parser.fail(networkError(failure));
+    // A Run can halt after the Host received the full response. Flush its last tool call
+    // for Agent to mark interrupted, while cancellation still wins settlement below.
+    if (outcome !== undefined) wired.parser.finish(outcome);
+    else if (cancelled) wired.parser.finish("cancelled");
+    else if (receivedBytes && failure) wired.parser.fail(networkError(failure));
   } catch (error) {
     response.terminal = { type: "failed", error: errorFromUnknown(error) };
   }
