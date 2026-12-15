@@ -20,12 +20,18 @@ const READS = {
 
 const SEED = 8;
 
+interface OverflowOptions {
+  readonly overflowOnly?: boolean;
+  readonly overflowLabelled?: boolean;
+  readonly overflowTooLarge?: boolean;
+  readonly inspectionFails?: boolean;
+  readonly partialAnswer?: boolean;
+}
+
 function overflowFrom(
   host: ReturnType<typeof createMemoryHost>,
   fromExecute: number,
-  only = false,
-  labelled = false,
-  tooLarge = false,
+  options: OverflowOptions,
 ): ReturnType<typeof createMemoryHost> {
   let executes = 0;
   const overflowed = new Set<string>();
@@ -35,13 +41,14 @@ function overflowFrom(
     ...host,
     async executeModelNetwork(input) {
       executes += 1;
-      if (executes >= fromExecute && (!only || executes === fromExecute)) {
+      if (executes >= fromExecute && (!options.overflowOnly || executes === fromExecute)) {
         overflowed.add(input.handle.id);
-        if (tooLarge) {
+        if (options.partialAnswer) input.onFrame(says("partial").frames[0]!);
+        if (options.overflowTooLarge) {
           // 网关回的 413：正文是一页 HTML，归不进任何闭集标签，只有状态码。
           throw createPrologueError("MODEL_HTTP_ERROR", "The model provider rejected the request (413).", { status: 413 });
         }
-        if (labelled) {
+        if (options.overflowLabelled) {
           // 真实 Host 的形状：消息里只有状态码，原因是 Host 本机归好的闭集标签。
           throw createPrologueError("MODEL_HTTP_ERROR", "The model provider rejected the request (400).", {
             status: 400,
@@ -58,6 +65,7 @@ function overflowFrom(
     },
     async inspectModelNetwork(handle) {
       if (overflowed.has(handle.id)) {
+        if (options.inspectionFails) throw new Error("Network inspection unavailable");
         return { status: "failed", dispatched: true, retryable: false, retryAfterMs: undefined };
       }
       return inspect(handle);
@@ -90,7 +98,7 @@ async function seedHistory(
   }
 }
 
-async function run(options: {
+async function run(options: OverflowOptions & {
   readonly turns: readonly { frames: readonly string[] }[];
   readonly compactor?: ContextCompactor;
   readonly aboveTokens?: number;
@@ -108,11 +116,6 @@ async function run(options: {
   readonly seed?: number;
   /** 从第几次 execute 起报溢出（含种子轮）。`only` 时只炸这一次。 */
   readonly overflowFrom?: number;
-  readonly overflowOnly?: boolean;
-  /** 溢出报成 Host 归好的 `providerReason` 标签，消息里不带任何对方原话。 */
-  readonly overflowLabelled?: boolean;
-  /** 溢出报成网关的 413（只有状态码，没有标签、没有原话）。 */
-  readonly overflowTooLarge?: boolean;
   readonly script?: unknown;
   readonly messages?: readonly { readonly role: "user"; readonly text: string }[];
   /** 项目自己那份 `AGENTS.md`。给了就一并信任——用来核压缩压不到配方。 */
@@ -143,7 +146,7 @@ async function run(options: {
     options.probe,
   );
   if (options.overflowFrom !== undefined) {
-    host = overflowFrom(host, options.overflowFrom, options.overflowOnly === true, options.overflowLabelled === true, options.overflowTooLarge === true);
+    host = overflowFrom(host, options.overflowFrom, options);
   }
   const runtime = await createRuntime({
     app: APP,
@@ -523,6 +526,30 @@ describe("超预算就先压一次", () => {
 });
 
 describe("溢出后压一次再试同一轮", () => {
+  it.each([false, true])("网络检查抛错时仅在零回答字节的溢出后压缩并重采样（已有回答 %s）", async partialAnswer => {
+    const probe: MemoryHostPrepareProbe = {};
+    let summaries = 0;
+    const seen = await run({
+      turns: [says("recovered")], seed: SEED, probe,
+      overflowFrom: SEED + 1, overflowOnly: true, overflowLabelled: true, inspectionFails: true, partialAnswer,
+      aboveTokens: 10_000_000,
+      compactor: async () => { summaries++; return "condensed earlier turns"; },
+    });
+    expect(seen.filter(e => e.type === "retry-waiting" || e.type === "fallback")).toEqual([]);
+    expect(summaries).toBe(partialAnswer ? 0 : 1);
+    expect(seen.filter(e => e.type === "compacted")).toHaveLength(summaries);
+    expect(probe.prepareCount).toBe(SEED + 1 + summaries);
+    expect(seen.filter(e => e.type === "text-delta")).toMatchObject([{ text: partialAnswer ? "partial" : "recovered" }]);
+    if (partialAnswer) {
+      expect(seen.at(-1)).toMatchObject({ type: "failed", error: { providerReason: "context-overflow" } });
+    } else {
+      expect(probe.bodies?.[SEED]).toContain("earlier turn 0");
+      expect(probe.bodyText).toContain("condensed earlier turns");
+      expect(probe.bodyText).not.toContain("earlier turn 0");
+      expect(seen.at(-1)?.type).toBe("completed");
+    }
+  });
+
   it("对方报窗口装不下：**压一次，从同一个触发点续**", async () => {
     // 第一次调用报溢出，压完之后第二次成功——而且**不扣轮次**：
     // 那一轮什么也没产出。
@@ -1014,7 +1041,7 @@ describe("压缩完成后、下一次模型请求前的控制边界", () => {
       },
       probe,
     );
-    host = overflowFrom(host, SEED + 1, true);
+    host = overflowFrom(host, SEED + 1, { overflowOnly: true });
     const runtime = await createRuntime({
       app: APP,
       host,
@@ -1088,7 +1115,7 @@ describe("压缩完成后、下一次模型请求前的控制边界", () => {
       },
       probe,
     );
-    host = overflowFrom(host, SEED + 1, true);
+    host = overflowFrom(host, SEED + 1, { overflowOnly: true });
     const runtime = await createRuntime({
       app: APP,
       host,

@@ -76,7 +76,12 @@ export interface NetworkDispatchOptions {
    * and again after a proxy CONNECT wait; it cannot replace Host/Runtime authorization or cancellation.
    */
   readonly beforeNetworkDispatch?: () => void | (() => void) | Promise<void | (() => void)>;
-  /** Throw or reject to deny. Run sends carry facts. Other model traffic (e.g. probes) has no Run attempt. */
+  /**
+   * Node-only immediate authorization check. Throw or reject to deny. Run sends carry facts.
+   * Other model traffic (e.g. probes) has no Run attempt. Respond within the connection timeout
+   * (defaults to timeoutMs). Collect human approval beforehand. A timeout before the first send
+   * is an undispatched MODEL_NETWORK_FAILED and may lead to a retry or fallback.
+   */
   readonly beforeModelDispatch?: (attempt?: ModelDispatchAttempt) => void | Promise<void>;
   /**
    * A model call whose connection was reset, closed or timed out **before the response headers** may be sent again.

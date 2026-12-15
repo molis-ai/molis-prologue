@@ -5,12 +5,13 @@ import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 import {
   createPrologueError, createRuntime, isTerminalEventType,
-  type ModelDispatchAttempt, type ModelEvent, type Run, type StartRunInput,
+  type ModelDispatchAttempt, type ModelEvent, type PrologueHost, type StartRunInput,
 } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
+import { deserializeEvents, serializeEvents } from "../src/session/core/index.js";
 
 type Path = "single" | "agent";
-type Reply = 401 | 403 | 429 | 503 | "before-headers" | "empty-drop" | "partial" | "hold" | "wait" | "tool" | "answer" | "redirect" | "anthropic";
+type Reply = 401 | 403 | 429 | 503 | 999 | "before-headers" | "empty-drop" | "partial" | "hold" | "wait" | "tool" | "answer" | "redirect" | "anthropic";
 const frame = (delta: object) => `data: ${JSON.stringify({
   model: "reported-model", choices: [{ index: 0, delta }], usage: { prompt_tokens: 11, completion_tokens: 4 },
 })}\n\n`;
@@ -59,8 +60,11 @@ const app = { appId: "prologue.model-attempts", appVersion: "1.0.0" };
 async function start(path: Path, replies: readonly Reply[], options: {
   deny?: ModelDispatchAttempt["kind"];
   guard?: (attempt: ModelDispatchAttempt) => Promise<void>;
-  prepareFailure?: "MODEL_NOT_FOUND" | "NETWORK_RESOLVE_FAILED";
-  fallback?: "none" | "cross-origin" | "anthropic";
+  prepareFailures?: readonly ("MODEL_NOT_FOUND" | "NETWORK_RESOLVE_FAILED")[];
+  rawHttpError?: boolean;
+  tokenBudget?: number;
+  afterCharge?: () => Promise<void>;
+  fallback?: "none" | "cross-origin" | "anthropic" | "chain";
   defaults?: boolean;
   retryUnanswered?: boolean;
   noHook?: boolean;
@@ -71,6 +75,7 @@ async function start(path: Path, replies: readonly Reply[], options: {
   const requests: { model: string; authenticated: boolean; tools: string[]; origin: string; anthropic: boolean }[] = [];
   const approvals: ModelDispatchAttempt[] = [];
   const executed: string[] = [];
+  let responseStatus: number | undefined;
   async function listen() {
     const server = createServer(async (request, response) => {
       let raw = "";
@@ -80,6 +85,7 @@ async function start(path: Path, replies: readonly Reply[], options: {
         anthropic: !!request.headers["x-api-key"] && !!request.headers["anthropic-version"],
         tools: (body.tools ?? []).map(tool => tool.function?.name ?? tool.name!), origin: request.headers.host! });
       respond(response, replies[requests.length - 1] ?? "answer");
+      responseStatus = response.statusCode;
     });
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     onTestFinished(async () => {
@@ -102,17 +108,43 @@ async function start(path: Path, replies: readonly Reply[], options: {
       await options.guard?.(attempt);
     },
   }) });
-  let prepares = 0;
-  const runtime = await createRuntime({
-    app, host: { ...base, async prepareModelNetwork(request) {
+  const prepareFailures = [...(options.prepareFailures ?? [])];
+  const host: PrologueHost = {
+    ...base,
+    async prepareModelNetwork(request) {
       // Inject only the preparation error. All actual sends use Node and real HTTP.
-      if (++prepares === 1 && options.prepareFailure) throw createPrologueError(options.prepareFailure, "Preparation failed");
+      const failure = prepareFailures.shift();
+      if (failure) throw createPrologueError(failure, "Preparation failed");
       return base.prepareModelNetwork(request);
-    } },
+    },
+  };
+  if (options.rawHttpError) {
+    // Node's Response rejects 999. Exercise a Host that forwards the server's raw status on its error.
+    host.executeModelNetwork = async request => {
+      try { return await base.executeModelNetwork(request); }
+      catch (error) {
+        if (responseStatus !== 999) throw error;
+        throw Object.assign(createPrologueError("MODEL_HTTP_ERROR", "Provider rejected the request"), { status: responseStatus });
+      }
+    };
+  }
+  const runtime = await createRuntime({
+    app, host,
     preset: "local-agent", network: { model: true, loopback: true },
+    ...(options.tokenBudget !== undefined && { config: { model: { tokenBudget: options.tokenBudget } } }),
     ...(options.defaults !== false && { defaults: { retry: { maxAttempts: 2, baseDelayMs: 1, maxDelayMs: 2 } } }),
   });
   onTestFinished(async () => { await runtime.shutdown(); });
+  if (options.afterCharge) {
+    const pause = options.afterCharge;
+    host.readClock = async () => {
+      if (runtime.usage.spentTokens > 0) {
+        host.readClock = base.readClock;
+        await pause();
+      }
+      return base.readClock();
+    };
+  }
   const credentialRef = (await runtime.credentials.write({
     label: "fixture", secret: { plaintext: new TextEncoder().encode("synthetic-key") },
   })).ref;
@@ -121,14 +153,17 @@ async function start(path: Path, replies: readonly Reply[], options: {
   const input: StartRunInput = {
     protocol, endpoint: endpoint + "?tenant=private-query", model: "primary", credentialRef,
     messages: [{ role: "user", text: "look up a value" }],
-    ...(options.fallback !== "none" && { fallback: [{ protocol: backupProtocol, endpoint: backup, model: "backup" }] }),
+    ...(options.fallback !== "none" && { fallback: [
+      { protocol: backupProtocol, endpoint: backup, model: "backup" },
+      ...(options.fallback === "chain" ? [{ protocol, endpoint, model: "third" }] : []),
+    ] }),
   };
-  const run: Run = path === "single" ? await session.startRun(input) : (await runtime.startAgentRun({
+  const { run, control } = path === "single" ? { run: await session.startRun(input), control: undefined } : await runtime.startAgentRun({
     session, start: input, agent: { toolNames: ["lookup"] },
     tools: [{ registration: { name: "lookup", description: "Look up a value", effectKind: "read",
       parameters: { type: "object", properties: {} }, timeoutMs: 1000 },
       run: async () => { executed.push("lookup"); return "found"; } }],
-  })).run;
+  });
   const events: ModelEvent[] = [];
   const ended = new Promise<ModelEvent[]>(resolve => run.subscribe(event => {
     events.push(event);
@@ -143,7 +178,7 @@ async function start(path: Path, replies: readonly Reply[], options: {
       return await reopened!.replay(run.ref);
     } finally { await other.shutdown(); }
   }
-  return { requests, approvals, executed, run, ended, runtime, replayAfterRestart };
+  return { requests, approvals, executed, run, control, ended, runtime, session, replayAfterRestart };
 }
 
 describe.each(["single", "agent"] as const)("%s model dispatch and settlement", path => {
@@ -228,9 +263,29 @@ describe.each(["single", "agent"] as const)("%s model dispatch and settlement", 
     expect(events.some(e => e.type === "retry-waiting" || e.type === "fallback")).toBe(false);
   });
 
+  it.each([false, true])("exports and replays HTTP 999 without an invalid failure status (raw Host error %s)", async rawHttpError => {
+    const f = await start(path, [999], { rawHttpError });
+    const events = await f.ended;
+    const code = rawHttpError ? "MODEL_HTTP_ERROR" : "MODEL_NETWORK_FAILED";
+    expect(events.at(-1)).toMatchObject({ type: "failed", error: { code } });
+    const decoded = deserializeEvents(serializeEvents(events));
+    const pkg = await f.session.exportPackage();
+    const imported = await f.runtime.sessions.import(JSON.parse(JSON.stringify(pkg)));
+    const [run] = await imported.terminalRuns();
+    const copy = await imported.replay(run!);
+    const recovered = await f.replayAfterRestart();
+    for (const ledger of [events, decoded, pkg.runs[0]!.events, copy, recovered]) {
+      expect(ledger.at(-1)).toMatchObject({ type: "failed", error: { code } });
+      expect(receipts(ledger)).toMatchObject([{ callId: f.approvals[0]!.callId,
+        attempt: { outcome: "failed", failure: { code, dispatched: true } } }]);
+      expect(receipts(ledger)[0]).not.toHaveProperty("attempt.failure.status");
+    }
+    expect(f.requests).toHaveLength(1);
+  });
+
   it.each(["allow", "deny", "no-hook"] as const)("MODEL_NOT_FOUND in preparation only proposes the backup (%s)", async permission => {
     const deny = permission === "deny";
-    const f = await start(path, ["answer"], { prepareFailure: "MODEL_NOT_FOUND", ...(deny && { deny: "fallback" }), noHook: permission === "no-hook" });
+    const f = await start(path, ["answer"], { prepareFailures: ["MODEL_NOT_FOUND"], ...(deny && { deny: "fallback" }), noHook: permission === "no-hook" });
     const events = await f.ended;
     if (permission !== "no-hook") expect(f.approvals).toMatchObject([{ sequence: 2, kind: "fallback", target: { model: "backup" },
       previousFailure: { code: "MODEL_NOT_FOUND", dispatched: false, retryable: false, unanswered: false } }]);
@@ -241,13 +296,43 @@ describe.each(["single", "agent"] as const)("%s model dispatch and settlement", 
   });
 
   it("hands the original, undispatched preparation failure to the next authorization check", async () => {
-    const f = await start(path, ["answer"], { prepareFailure: "NETWORK_RESOLVE_FAILED" });
+    const f = await start(path, ["answer"], { prepareFailures: ["NETWORK_RESOLVE_FAILED"] });
     const events = await f.ended;
     expect(events.at(-1)?.type).toBe("completed");
     expect(f.approvals).toMatchObject([{ sequence: 2, kind: "retry", target: { model: "primary" },
       previousFailure: { code: "NETWORK_RESOLVE_FAILED", dispatched: false, retryable: false, unanswered: false } }]);
     expect(f.requests.map(r => r.model)).toEqual(["primary"]);
     expect(receipts(events)).toMatchObject([{ callId: f.approvals[0]?.callId, attempt: { sequence: 2, outcome: "completed" } }]);
+  });
+
+  it("pairs fallback with the backup retry that actually dispatched after a resolution failure", async () => {
+    const f = await start(path, ["answer"], { prepareFailures: ["MODEL_NOT_FOUND", "NETWORK_RESOLVE_FAILED"] });
+    const events = await f.ended;
+    expect(events.at(-1)?.type).toBe("completed");
+    expect(f.requests.map(r => r.model)).toEqual(["backup"]);
+    expect(f.approvals).toMatchObject([{ sequence: 3, kind: "retry", target: { model: "backup" },
+      previousFailure: { code: "NETWORK_RESOLVE_FAILED", dispatched: false } }]);
+    const [record] = receipts(events);
+    expect(receipts(events)).toMatchObject([{ callId: f.approvals[0]!.callId, attempt: { sequence: 3, model: "backup" } }]);
+    expect(events.filter(e => e.type === "fallback")).toMatchObject([{ from: "primary", to: "backup", callId: record!.callId }]);
+    expect(events.map(e => e.type).filter(t => t === "retry-waiting" || t === "fallback" || t === "usage-recorded"))
+      .toEqual(["retry-waiting", "fallback", "usage-recorded"]);
+  });
+
+  it.each([false, true])("reports an unsent backup only when leaving it (another target %s)", async chain => {
+    const f = await start(path, ["answer"], {
+      prepareFailures: ["MODEL_NOT_FOUND", "NETWORK_RESOLVE_FAILED", "NETWORK_RESOLVE_FAILED"],
+      ...(chain && { fallback: "chain" }),
+    });
+    const events = await f.ended;
+    expect(events.at(-1)).toMatchObject(chain ? { type: "completed" } : { type: "failed", error: { code: "MODEL_NETWORK_FAILED" } });
+    expect(f.requests.map(r => r.model)).toEqual(chain ? ["third"] : []);
+    expect(receipts(events)).toHaveLength(chain ? 1 : 0);
+    expect(events.filter(e => e.type === "retry-waiting" || e.type === "fallback")).toEqual([
+      expect.objectContaining({ type: "retry-waiting", model: "backup" }),
+      { type: "fallback", from: "primary", to: "backup", why: "Preparation failed" },
+      ...(chain ? [{ type: "fallback", from: "backup", to: "third", why: "Preparation failed", callId: receipts(events)[0]!.callId }] : []),
+    ]);
   });
 
   it("retains partial output and never resends it", async () => {
@@ -278,6 +363,42 @@ describe.each(["single", "agent"] as const)("%s model dispatch and settlement", 
     expect(f.requests).toHaveLength(1);
     expect(f.approvals).toHaveLength(1);
     expect(receipts(events)).toMatchObject([{ attempt: { outcome: "failed" } }]);
+  });
+
+  it("stops before waiting or switching when the failed send consumes the Runtime budget", async () => {
+    const f = await start(path, [503, "answer"], { tokenBudget: 1 });
+    const events = await f.ended;
+    expect(f.runtime.usage.spentTokens).toBeGreaterThanOrEqual(1);
+    expect(events.at(-1)).toMatchObject({ type: "failed", error: { code: "MODEL_BUDGET_EXCEEDED" } });
+    expect(events.some(e => e.type === "retry-waiting" || e.type === "fallback")).toBe(false);
+    expect(f.requests).toHaveLength(1);
+    expect(f.approvals).toHaveLength(1);
+    expect(receipts(events)).toMatchObject([{ attempt: { outcome: "failed", failure: { status: 503 } } }]);
+  });
+
+  it.each(path === "agent" ? ["cancel", "reconcile"] : ["cancel"])("prioritizes %s over budget exhaustion while planning the retry", async halt => {
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const f = await start(path, [503, "answer"], { tokenBudget: 1, afterCharge: () => {
+      entered.resolve();
+      return release.promise;
+    } });
+    try {
+      await entered.promise;
+      const stopping = halt === "cancel" ? f.run.cancel() : f.control!.markReconcileRequired();
+      release.resolve();
+      await stopping;
+      const events = await f.ended;
+      const terminal = events.filter(e => isTerminalEventType(e.type));
+      if (halt === "cancel") expect(terminal).toEqual([{ type: "cancelled" }]);
+      else {
+        expect(terminal).toMatchObject([{ type: "failed", error: { code: "EFFECT_RECONCILE_REQUIRED" } }]);
+        expect(f.control!.state).toBe("reconcile-required");
+      }
+      expect(events.some(e => e.type === "retry-waiting" || e.type === "fallback")).toBe(false);
+      expect(f.requests).toHaveLength(1);
+      expect(f.approvals).toHaveLength(1);
+      expect(receipts(events)).toHaveLength(1);
+    } finally { release.resolve(); }
   });
 
   it("cancels during backup authorization without sending it or counting it", async () => {

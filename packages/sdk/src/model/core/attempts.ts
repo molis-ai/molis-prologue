@@ -1,5 +1,5 @@
 import {
-  armBoundedTimeout, createPrologueError, errorFromUnknown,
+  armBoundedTimeout, createPrologueError, errorFromUnknown, isSafeHttpStatus,
   type ClockReading, type PrologueError, type RandomSource,
 } from "../../kernel/core/index.js";
 import {
@@ -74,9 +74,14 @@ interface Call {
   readonly subscribe: (wake: () => void) => () => void;
 }
 
-interface AttemptResult {
+interface CallResult {
   readonly terminal: Terminal;
   readonly callId?: string;
+  /** For a model transport failure, observed locally even when Host inspection fails. */
+  readonly noAnswerBytes?: boolean;
+}
+
+interface AttemptResult extends CallResult {
   /** Only known, pre-output transport failures may advance the chain. */
   readonly retrySignal?: RetrySignal & { readonly failure: ModelAttemptFailure };
   readonly skipWait?: boolean;
@@ -84,7 +89,7 @@ interface AttemptResult {
 
 function failureFacts(error: PrologueError, signal: RetrySignal): ModelAttemptFailure {
   return Object.freeze({
-    code: error.code, ...(error.status !== undefined && { status: error.status }),
+    code: error.code, ...(isSafeHttpStatus(error.status) && { status: error.status }),
     dispatched: signal.dispatched, retryable: signal.retryable || error.retryable === true, unanswered: signal.unanswered === true,
   });
 }
@@ -125,7 +130,7 @@ function wait(call: Call, ms: number): Promise<void> {
 }
 
 /** One owner for the retry budget, switching rule and dispatch order of a logical model call. */
-export async function sendModelAttempts(call: Call): Promise<AttemptResult & { target: ModelTarget }> {
+export async function sendModelAttempts(call: Call): Promise<CallResult & { target: ModelTarget }> {
   const targets = [call.primary, ...(call.start.fallback ?? [])];
   const timeoutMs = call.start.timeoutMs ?? DEFAULT_MODEL_TIMEOUT_MS;
   let sequence = 0;
@@ -163,28 +168,36 @@ export async function sendModelAttempts(call: Call): Promise<AttemptResult & { t
       if (call.cancelled()) return { target, terminal: { type: "cancelled" } };
       const { terminal, retrySignal } = result;
       if (terminal.type !== "failed" || terminal.error.code === "EFFECT_NOT_AUTHORIZED") return { target, ...result };
-      // A selected but unavailable destination retains its selection marker, never a fabricated callId.
-      announceSwitch();
-      if (!retrySignal || !canSendAgain(retrySignal)) return { target, ...result };
       const error = terminal.error;
-      previousFailure = retrySignal.failure;
-      if (call.retry && started !== undefined && !result.skipWait) {
-        const decision = decideRetry({
-          ...call.retry, attempt, signal: retrySignal,
-          remainingMs: timeoutMs - ((await call.now()).monotonicMs - started),
-        });
-        if (decision.kind === "retry") {
-          await assertBudget(call);
-          const retryAtMs = (await call.now()).wallTimeMs + decision.waitMs;
+      const canAdvance = retrySignal && canSendAgain(retrySignal);
+      previousFailure = retrySignal?.failure;
+      if (canAdvance && call.retry && started !== undefined && !result.skipWait) {
+        try {
+          const now = await call.now();
           if (call.cancelled()) return { target, terminal: { type: "cancelled" } };
-          call.emit({ type: "retry-waiting", model: target.model, attempt, waitMs: decision.waitMs, retryAtMs,
-            reason: error.status === 429 ? "rate-limited" : retrySignal.dispatched ? "unavailable" : "not-sent",
-            why: error.safeMessage, ...(error.status !== undefined && { status: error.status }) });
-          await wait(call, decision.waitMs);
-          continue;
+          const decision = decideRetry({
+            ...call.retry, attempt, signal: retrySignal, remainingMs: timeoutMs - (now.monotonicMs - started),
+          });
+          if (decision.kind === "retry") {
+            await assertBudget(call);
+            const retryAtMs = (await call.now()).wallTimeMs + decision.waitMs;
+            if (call.cancelled()) return { target, terminal: { type: "cancelled" } };
+            const { status } = retrySignal.failure;
+            call.emit({ type: "retry-waiting", model: target.model, attempt, waitMs: decision.waitMs, retryAtMs,
+              reason: status === 429 ? "rate-limited" : retrySignal.dispatched ? "unavailable" : "not-sent",
+              why: error.safeMessage, ...(status !== undefined && { status }) });
+            await wait(call, decision.waitMs);
+            continue;
+          }
+        } catch (cause) {
+          if (call.cancelled()) return { target, terminal: { type: "cancelled" } };
+          announceSwitch();
+          return { target, terminal: { type: "failed", error: errorFromUnknown(cause) } };
         }
       }
-      const next = targets[index + 1];
+      // Only leaving an unsent target can settle the switch without a callId.
+      announceSwitch();
+      const next = canAdvance && targets[index + 1];
       if (!next) return { target, ...result };
       pendingSwitch = { type: "fallback", from: target.model, to: next.model, why: error.safeMessage };
       break;
@@ -272,11 +285,12 @@ async function sendOnce(call: Call, target: ModelTarget, ready: ReturnType<typeo
   } finally {
     open = false;
   }
-  const inspected = handle && outcome !== "completed" && !frames.bytes
+  const receivedBytes = frames.bytes > 0;
+  const inspected = handle && outcome !== "completed" && !receivedBytes
     ? await call.host.inspectModelNetwork(handle).catch(() => undefined) : undefined;
   // A failed inspection cannot turn a pre-send refusal into a billable request or a retry permit.
   const possiblySent = authorized && !(failure && localRejection(failure.code));
-  const dispatched = !!handle && (outcome === "completed" || frames.bytes > 0 || (inspected?.dispatched ?? possiblySent));
+  const dispatched = !!handle && (outcome === "completed" || receivedBytes || (inspected?.dispatched ?? possiblySent));
   const cancelled = call.cancelled() || outcome === "cancelled" || failure?.code === "CANCELLED";
   const keylessRefused = !handle && !credentialRef && failure?.code === "MODEL_NETWORK_FAILED";
   if (keylessRefused && withheld) {
@@ -286,12 +300,12 @@ async function sendOnce(call: Call, target: ModelTarget, ready: ReturnType<typeo
   }
   const signal: RetrySignal = { dispatched, retryable: inspected?.retryable === true,
     unanswered: inspected?.unanswered === true, retryAfterMs: inspected?.retryAfterMs };
-  const retryableTransport = failure && !cancelled && !frames.bytes && (!handle || inspected) && !localRejection(failure.code);
+  const transportFailure = failure && !cancelled && !localRejection(failure.code);
   if (dispatched) confirm();
   try {
     if (cancelled) wired.parser.finish("cancelled");
     else if (!failure) wired.parser.finish("completed");
-    else if (frames.bytes) wired.parser.fail(networkError(failure));
+    else if (receivedBytes) wired.parser.fail(networkError(failure));
   } catch (error) {
     response.terminal = { type: "failed", error: errorFromUnknown(error) };
   }
@@ -324,5 +338,7 @@ async function sendOnce(call: Call, target: ModelTarget, ready: ReturnType<typeo
   const skipWait = keylessRefused || failure?.code === "MODEL_NOT_FOUND" ||
     (!handle && (failure?.code === "NETWORK_TARGET_DENIED" || failure?.code === "NETWORK_CHANNEL_DENIED"));
   return { terminal, ...(handle && { callId: handle.id }),
-    ...(retryableTransport && result.outcome === "failed" && { retrySignal: { ...signal, failure: result.failure }, skipWait }) };
+    ...(transportFailure && { noAnswerBytes: !receivedBytes }),
+    ...(transportFailure && !receivedBytes && (!handle || inspected) && result.outcome === "failed" &&
+      { retrySignal: { ...signal, failure: result.failure }, skipWait }) };
 }

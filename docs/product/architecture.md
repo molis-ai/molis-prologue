@@ -129,7 +129,7 @@ App or Agent input
 
 协议由 App 明确选择。单次 Run 和 Agent 每轮调用都交给 Model 的 [同一份派发逻辑](../../packages/sdk/src/model/core/attempts.ts)。同目标重试保留请求体，只有 App 显式提供[备选链](requirements/kernel/model/fallback.md)时才按序重建目标请求。Session 拥有事件账，Agent 拥有轮次和工具执行，两者都不再包一层重试。
 
-Host 仍决定能否出网和是否已派出。每次发送前，Model 经 `ModelNetworkPort` 传递当次事实，Node 通过既有 `beforeModelDispatch` 交给 App 复核。跨源不继承初始凭据。拒绝或取消即停。派出后以同一 `callId` 关联服务方模型和最终用量，回放不再派发。
+Host 仍决定能否出网和是否已派出。每次发送前，Model 经 `ModelNetworkPort` 传递当次事实。Node Host 可通过 `beforeModelDispatch` 交给 App 在连接时限内复核，Tauri 暂无此钩子。跨源不继承初始凭据。拒绝或取消即停。备选首次实际派出时，以同一 `callId` 关联切换事件、服务方模型和最终用量，回放不再派发。
 
 ### 6.2 Credential
 

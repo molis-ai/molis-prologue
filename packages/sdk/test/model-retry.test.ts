@@ -1,12 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  BUILT_IN_ADAPTERS,
+  createPrologueError,
   createRuntime,
   createSeededRandom,
+  createUsageLedger,
   decideRetry,
+  prepareWire,
   type ModelEvent,
   type RetryPolicy,
   type RetrySignal,
 } from "../src/index.js";
+import { sendModelAttempts } from "../src/model/core/index.js";
 import {
   createMemoryHost,
   type MemoryHostOptions,
@@ -102,6 +107,35 @@ describe("限流与重试：怎么决定", () => {
     expect(decide({ attempt: 2 }).kind).toBe("retry");
   });
 });
+
+it.each(["MODEL_BUDGET_EXCEEDED", "HOST_RESPONSE_INVALID"] as const)(
+  "重试前的预算或读钟失败以终态返回给调用方（%s）", async code => {
+    const probe: MemoryHostPrepareProbe = {};
+    const host = createMemoryHost({ network: { model: true, loopback: true }, script: {
+      fail: { code: "MODEL_HTTP_ERROR", message: "429", status: 429 },
+      failSignal: { dispatched: true, retryable: true, retryAfterMs: 0 },
+    } }, probe);
+    const usage = createUsageLedger(code === "MODEL_BUDGET_EXCEEDED" ? 1 : undefined);
+    const start = { protocol: "openai-compatible", model: "m", endpoint: "http://127.0.0.1/chat",
+      messages: [{ role: "user", text: "hi" }] } as const;
+    const adapter = BUILT_IN_ADAPTERS.find(a => a.protocol === start.protocol)!;
+    const events: ModelEvent[] = [];
+    const sending = sendModelAttempts({
+      start, primary: start, host, usage, retry: { policy: POLICY, random: createSeededRandom(7) },
+      now: async () => {
+        if (code === "HOST_RESPONSE_INVALID" && usage.budget.spentTokens > 0) throw createPrologueError(code, "Clock unavailable");
+        return host.readClock();
+      },
+      emit: event => events.push(event), cancelled: () => false, subscribe: () => () => {}, setHandle() {},
+      prepare: (target, emit) => ({
+        wired: prepareWire(adapter, { model: target.model, messages: start.messages, params: {} }, emit), attachments: [],
+      }),
+    });
+    await expect(sending).resolves.toMatchObject({ terminal: { type: "failed", error: { code } } });
+    expect(probe.prepareCount).toBe(1);
+    expect(events).toMatchObject([{ type: "usage-recorded", attempt: { failure: { status: 429 } } }]);
+  },
+);
 
 async function agentRun(
   options: MemoryHostOptions,

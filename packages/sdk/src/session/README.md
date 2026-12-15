@@ -75,7 +75,9 @@ Memory 来源消费需要按稳定输入身份重读：`locateInput(inputId)` �
 
 ## 单次 Run 的模型派发
 
-`session.startRun(start)` 使用 [Model 的派发逻辑](../model/README.md)。未显式设置 Runtime 的 `defaults.retry` 且 `start.fallback` 缺省或为空时只发一次。给出重试策略即可在原目标有限重试。非空备选链启用同一策略，未显式配置时用 Runtime 默认值。切换时按目标协议应用默认参数，结构化答案和声明工具仍由本次 Run 校验。
+`session.startRun(start)` 使用 [Model 的派发逻辑](../model/README.md)。App 显式配置 `defaults.retry`，就是为整个 Runtime 的单次 Run 选择该重试策略，包括通过单次 Run 生成的压缩摘要。未显式配置时，本次 `start.fallback` 非空就按 Runtime 默认策略重试，缺省或为空则只发一次。切换时按目标协议应用默认参数，结构化答案和声明工具仍由本次 Run 校验。
+
+单次 Run（含压缩摘要）的派发失败现在与 Agent 一样保留具体错误码，例如 `MODEL_NOT_FOUND`、`RUNTIME_OPTIONS_INVALID`、`CONTEXT_BUDGET_EXCEEDED`、`CONTEXT_SOURCE_MISSING`、`RESOURCE_NOT_PUBLISHED`、`SKILL_NOT_FOUND`、`STORAGE_CONFLICT` 和 `MEMORY_*`。过去只处理 `MODEL_NETWORK_FAILED` 的 App 也要识别这些错误。
 
 订阅 `run.subscribe` 时按 `usage-recorded.callId` 对账，`attempt.sequence` 从 1 开始，准备失败可使实际回执的序号不连续。`model-reported` 和已派出的 `fallback` 也带同一 ID。旧账本和工具模型用量允许没有 `attempt`。这些边界事件存下才推，隐私投影和回放沿用原规则。App 拒绝不会新增用量。401、403 等终止性失败从当次回执读取，没有下一次派发检查。
 

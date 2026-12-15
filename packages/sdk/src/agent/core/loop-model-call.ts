@@ -393,7 +393,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
   }
   if (terminal.type === "failed") {
     // Retry overflow once per actual model turn. A resampled request keeps its turn number.
-    if (state.overflowRetriedTurn !== state.turn && result.retrySignal && isContextOverflow(terminal.error)) {
+    if (state.overflowRetriedTurn !== state.turn && result.noAnswerBytes && isContextOverflow(terminal.error)) {
       state.overflowRetriedTurn = state.turn;
       const compacted = await compactOnce(true);
       if (compacted.status === "compacted" || compacted.status === "referenced") {

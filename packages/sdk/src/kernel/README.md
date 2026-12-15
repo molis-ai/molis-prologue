@@ -28,6 +28,7 @@ Host 时钟与依赖注入使用的既有 `ClockReading` 类型经 kernel API �
 
 **已开工。** 现役文件按真实职责落在下面的落点里。
 
+- `core/error.ts` 的内部判断 `isSafeHttpStatus` 只接受 400 到 599 的整数。错误对象、模型失败回执和事件账读写共用它。
 - `core/identity.ts` — 应用身份、不透明引用，以及插件 / 场景包 / 技能共用的**包身份与来源**：身份是一个非空 `id`（`isPackageIdentity`，推荐 UUID，不锁反向域名、没有版本号，同名展示可以重复）；来源是共享的 `PackageSource`（`inline` / `directory` / `git`，Git 收分支、标签或提交），只是出处，不分信任档。`versionedKey`（`id@version`）只剩函数契约和目标两处还在用。
 
 ## 旧实现做过什么（行为参考）

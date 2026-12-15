@@ -27,6 +27,11 @@ export function isProviderReason(value: unknown): value is ProviderReason {
   return typeof value === "string" && PROVIDER_REASONS.has(value);
 }
 
+/** The HTTP error status shared by live errors, failure receipts and replay. */
+export function isSafeHttpStatus(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 400 && value <= 599;
+}
+
 export interface PrologueError extends Error {
   readonly name: "PrologueError";
   readonly code: PrologueErrorCode;
@@ -58,7 +63,7 @@ export function createPrologueError(
     code: { value: code, enumerable: true },
     safeMessage: { value: safeMessage, enumerable: true },
   });
-  if (detail?.status !== undefined && Number.isInteger(detail.status) && detail.status >= 400 && detail.status <= 599) Object.defineProperty(error, "status", { value: detail.status, enumerable: true });
+  if (isSafeHttpStatus(detail?.status)) Object.defineProperty(error, "status", { value: detail.status, enumerable: true });
   if (isProviderReason(detail?.providerReason)) Object.defineProperty(error, "providerReason", { value: detail.providerReason, enumerable: true });
   if (code === "STORAGE_ENCRYPTION_UNAVAILABLE" && detail?.bodyRejected === true)
     Object.defineProperty(error, "bodyRejected", { value: true, enumerable: true });

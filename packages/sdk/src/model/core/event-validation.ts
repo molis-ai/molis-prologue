@@ -1,4 +1,4 @@
-import { createPrologueError, isPrologueError } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, isSafeHttpStatus } from "../../kernel/core/index.js";
 import { validInputOriginal } from "./input-identity.js";
 import type { ModelEvent } from "./types.js";
 
@@ -21,7 +21,7 @@ const count = fields({ source }, { tokens: natural });
 const usage = fields({ input: count, output: count, cacheRead: count, cacheWrite: count,
   cost: fields({ source }, { amount: number, currency: text }) }, { promptIncludesCache: boolean, total: count });
 const attemptFailure = fields({ code: text, retryable: boolean, dispatched: boolean, unanswered: boolean },
-  { status: v => natural(v) && (v as number) >= 400 && (v as number) <= 599 });
+  { status: isSafeHttpStatus });
 const attempt = fields({ sequence: v => natural(v) && v !== 0, kind: oneOf("first", "retry", "fallback"),
   protocol: text, model: text, outcome: oneOf("completed", "failed", "cancelled") }, { reportedModel: text });
 const attemptReceipt: Check = v => object(v) && attempt(v) && (v.outcome !== "failed" || attemptFailure(v.failure));
@@ -29,7 +29,7 @@ const target = fields({ protocol: text, model: text });
 const subagent = { ref: ref("subagent"), session: ref("session"), run: ref("run"), parentSession: ref("session"), parentRun: ref("run") };
 const about = { about: pointer };
 const error: Check = v => isPrologueError(v) && object(v) && text(v.safeMessage) &&
-  (v.status === undefined || (natural(v.status) && (v.status as number) >= 400 && (v.status as number) <= 599));
+  (v.status === undefined || isSafeHttpStatus(v.status));
 const recallOutcome = oneOf("ready", "none", "skip", "unavailable", "failed", "timeout", "cancelled");
 const recallAttempts = list(fields({ algorithm: text, outcome: recallOutcome }, { fallbackFrom: text, errorCode: text }));
 const physicalCount: Check = value => value === "unknown" || natural(value);
