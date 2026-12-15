@@ -1130,7 +1130,7 @@ it.each(["find", "literal", "regex"])("目录或文件在途时 %s 可先结束�
   }
 });
 
-it.runIf(process.platform === "darwin")("Host 明确启用后仅获批的命令能访问工作区外的普通文件", async () => {
+it.runIf(process.platform === "darwin")("Host 明确启用后仅获批的命令能写工作区外的普通文件", async () => {
   const work = join(project, "allowed");
   mkdirSync(work);
   for (const enabled of [false, true]) {
@@ -1140,7 +1140,7 @@ it.runIf(process.platform === "darwin")("Host 明确启用后仅获批的命令�
     try {
       const root = await runtime.workspace.authorize({path:work});
       const mutator = runtime.createMutator({rootRef:root.ref,mode:"build"});
-      const request = {executable:"cat",argv:["../a.ts"],escalate:true};
+      const request = {executable:"node",argv:["-e","require('node:fs').appendFileSync('../a.ts','// approved')"],escalate:true};
       const now = await runtime.readClock();
       if (!enabled) {
         expect(() => mutator.prepareCommand(request)).toThrowError(expect.objectContaining({code:"HOST_CAPABILITY_MISSING"}));
@@ -1157,7 +1157,7 @@ it.runIf(process.platform === "darwin")("Host 明确启用后仅获批的命令�
       await expect(mutator.runCommand(mutator.prepareCommand(request), await runtime.readClock()))
         .rejects.toMatchObject({code:"CANCELLED"});
       let approvals = 0;
-      const plan = mutator.prepareCommand({...request, operationKey:"explicit-new-read"});
+      const plan = mutator.prepareCommand({...request, operationKey:"explicit-new-write"});
       const result = await mutator.runCommand(plan, await runtime.readClock(), {
         awaitApproval: async effect => {
           approvals++;
@@ -1167,9 +1167,11 @@ it.runIf(process.platform === "darwin")("Host 明确启用后仅获批的命令�
         },
       });
       expect(approvals).toBe(1);
-      expect(result.stdout).toBe(onDisk());
+      expect(result.exitCode, result.stderr).toBe(0);
+      expect(onDisk()).toBe("export const a = 1;\n// approved");
       const normal = mutator.prepareCommand({...request,escalate:false});
       expect((await mutator.runCommand(normal, await runtime.readClock())).exitCode).not.toBe(0);
+      expect(onDisk()).toBe("export const a = 1;\n// approved");
     } finally {await runtime.shutdown();}
   }
 });

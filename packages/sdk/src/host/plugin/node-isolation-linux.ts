@@ -1,12 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { readdir } from "node:fs/promises";
-import { lstatSync, realpathSync } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
+import { lstatSync, realpathSync, statSync } from "node:fs";
 import { availableParallelism, homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { dirname, extname, join } from "node:path";
-import { createPrologueError, hitsHardSensitive } from "../../kernel/core/index.js";
+import { basename, dirname, extname, join, resolve } from "node:path";
+import { createPrologueError, HARD_SENSITIVE, hitsHardSensitive } from "../../kernel/core/index.js";
 import type { SandboxGrants } from "../core/index.js";
-import type { CommandDirectories, Launch, RepositoryAccess } from "./node-isolation.js";
+import type { Launch, RepositoryAccess } from "./node-isolation.js";
 import linux from "./linux-isolation.json" with { type: "json" };
 
 // Bubblewrap consumes the already compiled filter from its own descriptor.
@@ -29,83 +29,143 @@ const hasPathSegment = (path: string, segment: string): boolean => {
   return path.split("/").some((part) => part.toLowerCase() === needle);
 };
 
-/** Cargo's registry token file, wherever a mounted tree holds it. */
-const cargoCredentials = (path: string): boolean => /\/\.cargo\/credentials(\.toml)?$/i.test(path);
-
 interface Mount {
   readonly path: string;
   readonly write: boolean;
 }
 
-// Bind only explicitly selected trees. Keep symlinks inside the namespace.
-// Do not decode any file contents or chase links while locating protected entries.
-async function protections(
-  args: string[], root: string, store: string, signal: AbortSignal, repo?: RepositoryAccess, depth = Infinity,
-): Promise<void> {
-  if (!lstatSync(root).isDirectory()) return;
-  // An App-declared toolchain or cache holds whole package trees: only its top levels are walked, where a token or a
-  // repository sits (`.cargo/credentials.toml`, a `.git`). The workspace and named grants are walked whole.
-  const levels = new Map<string, number>([[root, 0]]);
-  const pending = [root];
-  // Read independent directories concurrently, with work in flight proportional
-  // to the CPU allocation. Every entry is still visited, including dependencies.
-  const parallelism = availableParallelism();
-  while (pending.length) {
-    signal.throwIfAborted();
-    const batch = pending.splice(-parallelism);
-    const entries = await Promise.all(batch.map(dir => readdir(dir, { withFileTypes: true })));
-    for (const [index, children] of entries.entries()) {
-      const current = batch[index]!;
-      for (const item of children) {
-        if (item.isSymbolicLink()) continue;
-        const path = join(current, item.name);
-        const name = item.name.toLowerCase();
-        const git = name === ".git";
-        if (git && (path === repo?.metadata || (repo?.source && path === join(repo.source, ".git")))) continue;
-        if (git || path === store || hitsHardSensitive(item.name) || cargoCredentials(path)) {
-          if (item.isDirectory()) {
-            args.push("--tmpfs", path);
-            if (git) {
-              const head = join(path, "HEAD");
-              if (lstatSync(head, { throwIfNoEntry: false })?.isFile()) args.push("--ro-bind", head, head);
-            }
-            args.push("--remount-ro", path);
-          } else args.push("--ro-bind", "/dev/null", path);
-          continue;
-        }
-        if (!item.isDirectory()) continue;
-        if (name === "node_modules") args.push("--ro-bind", path, path);
-        const level = (levels.get(current) ?? 0) + 1;
-        if (level >= depth) continue;
-        levels.set(path, level);
-        pending.push(path);
-      }
+// Only these names need their parent segments checked. A denied ancestor is never traversed.
+const nested = new Set(HARD_SENSITIVE.filter(name => name.includes("/")).map(name => basename(name)));
+const locations = HARD_SENSITIVE.filter(name => !linux.nameOnly.includes(name));
+
+type Mask = "file" | "directory" | "git";
+
+function fixedMasks(store: string): Map<string, Mask> {
+  const home = homedir();
+  const masks = new Map<string, Mask>();
+  for (const location of new Set([store, ...locations.map(name => resolve(home, name))])) {
+    try {
+      const entry = lstatSync(location, { throwIfNoEntry: false });
+      if (!entry) continue;
+      // A fixed location may be a link into a dotfiles directory. Mask its target without walking it.
+      const path = entry.isSymbolicLink() ? realpathSync.native(location) : location;
+      const type = entry.isSymbolicLink() ? statSync(path) : entry;
+      masks.set(path, type.isDirectory() ? "directory" : "file");
+    } catch (error) {
+      // A dangling link or a non-directory parent means there is no such file to mount.
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
+    }
+  }
+  return masks;
+}
+
+function mask(args: string[], path: string, kind: Mask): void {
+  if (kind === "file") {
+    args.push("--ro-bind", "/dev/null", path);
+    return;
+  }
+  args.push("--tmpfs", path);
+  if (kind === "git") {
+    const head = join(path, "HEAD");
+    if (lstatSync(head, { throwIfNoEntry: false })?.isFile()) args.push("--ro-bind", head, head);
+  }
+  args.push("--remount-ro", path);
+}
+
+// A pathname socket can live outside every writable tree (including another command's CONNECT relay).
+// Get bound paths from the kernel without enumerating the directories that contain them.
+async function hostSockets(masks: Map<string, Mask>, signal: AbortSignal): Promise<void> {
+  const table = await readFile("/proc/net/unix", { encoding: "utf8", signal });
+  const addresses = new Set(Array.from(table.matchAll(/^(?:\S+ +){7}(\/.*)$/gm), match => match[1]!));
+  for (const address of addresses) {
+    try {
+      const path = realpathSync.native(address);
+      if (lstatSync(path, { throwIfNoEntry: false })?.isSocket()) masks.set(path, "file");
+    } catch (error) {
+      // Other users' private listeners can be inaccessible, and sockets disappear between snapshots.
+      if (!["ENOENT", "ENOTDIR", "EACCES", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
     }
   }
 }
 
-export async function linuxLaunch(
-  root: string, cwd: string, store: string, command: Launch, target: string,
-  signal: AbortSignal, grants?: SandboxGrants, repo?: RepositoryAccess,
-  directories: CommandDirectories = { toolchains: [], caches: [] }, temp?: string,
-): Promise<Launch> {
-  const mounts: Mount[] = [{ path: root, write: !repo?.diagnosticArgv }];
-  const args = [...linux.base];
-  // The person's Git configuration, read-only, as on macOS. Credentials and keys are never in these paths.
-  let home: string | undefined;
-  try { home = realpathSync(homedir()); } catch { home = undefined; }
-  if (home && home !== "/") for (const path of [join(home, ".gitconfig"), ...["config", "ignore", "attributes"].map(name => join(home!, ".config", "git", name))]) {
-    args.push("--ro-bind-try", path, path);
+// Mounts are already ordered from parents to children. The workspace is scanned even for read-only Git diagnostics.
+async function protections(
+  args: string[], root: string, mounts: readonly Mount[], store: string, signal: AbortSignal, repo?: RepositoryAccess,
+): Promise<void> {
+  signal.throwIfAborted();
+  const masks = fixedMasks(store);
+  await hostSockets(masks, signal);
+  const repository = (path: string) => path === repo?.metadata || (repo?.source && path === join(repo.source, ".git"));
+  // Git searches upwards. Check just .git at each ancestor, never list siblings.
+  for (let dir = dirname(root); ; dir = dirname(dir)) {
+    const path = join(dir, ".git");
+    if (!masks.has(path) && !repository(path)) {
+      const entry = lstatSync(path, { throwIfNoEntry: false });
+      if (entry && !entry.isSymbolicLink()) masks.set(path, entry.isDirectory() ? "git" : "file");
+    }
+    if (dir === "/") break;
   }
+  const pending: string[] = [];
+  for (const { path, write } of mounts) {
+    if ((!write && path !== root) || masks.has(path) || hasPathSegment(path, "node_modules")) continue;
+    if (pending.some(parent => within(path, parent))) continue;
+    if (lstatSync(path).isDirectory()) pending.push(path);
+  }
+  const parallelism = availableParallelism();
+  while (pending.length) {
+    signal.throwIfAborted();
+    await Promise.all(pending.splice(-parallelism).map(async dir => {
+      let entries;
+      try { entries = await readdir(dir, { withFileTypes: true }); }
+      catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === "ENOENT") return;
+        if (code !== "EACCES" && code !== "EPERM") throw error;
+        // No reliable list of sensitive children, even if the directory permits searches.
+        masks.set(dir, "directory");
+        return;
+      }
+      for (const item of entries) {
+        if (item.isSymbolicLink()) continue;
+        const name = item.name.toLowerCase();
+        const path = dir + "/" + item.name;
+        if (masks.has(path)) continue;
+        const git = name === ".git";
+        if (git && repository(path)) continue;
+        if (git || item.isSocket() || hitsHardSensitive(nested.has(name) ? path : name)) {
+          masks.set(path, item.isDirectory() ? (git ? "git" : "directory") : "file");
+          continue;
+        }
+        if (!item.isDirectory()) continue;
+        if (name === "node_modules") {
+          if (mounts.some(m => m.write && within(path, m.path))) args.push("--ro-bind", path, path);
+          continue;
+        }
+        pending.push(path);
+      }
+    }));
+  }
+  // Apply after all binds, including read-only node_modules. Cover children before hiding a parent.
+  for (const [path, kind] of [...masks].sort(([a], [b]) => b.length - a.length)) {
+    if (linux.privateMounts.some(base => within(path, base)) && !mounts.some(m => within(path, m.path))) continue;
+    mask(args, path, kind);
+  }
+}
+
+export async function linuxLaunch(
+  root: string, cwd: string, store: string, command: Launch,
+  signal: AbortSignal, grants?: SandboxGrants, repo?: RepositoryAccess,
+  caches: readonly string[] = [], temp?: string,
+): Promise<Launch> {
+  const mounts: Mount[] = [{ path: root, write: !repo?.diagnosticArgv && !hasPathSegment(root, "node_modules") }];
+  const args = [...linux.base];
   try {
-    // The App's toolchains (read and run) and caches (read and write), and this command's own temporary directory; protected
-    // entries inside them are masked like the workspace's.
-    for (const path of directories.toolchains) mounts.push({ path, write: false });
-    for (const path of directories.caches) mounts.push({ path, write: true });
+    for (const path of caches) mounts.push({ path, write: true });
     if (temp) mounts.push({ path: temp, write: true });
     for (const grant of grants?.paths ?? []) {
       const path = realpathSync(grant.path);
-      if (within(path, store) || hitsHardSensitive(path) || hasPathSegment(path, ".git") || (grant.access === "write" && hasPathSegment(path, "node_modules"))) throw denied();
+      if (grant.access === "write" && hasPathSegment(path, "node_modules")) throw denied();
       mounts.push({path,write: grant.access === "write"});
     }
     if (repo?.source && repo.source !== repo.metadata) {
@@ -115,18 +175,13 @@ export async function linuxLaunch(
       if (repo.source !== root) mounts.push({path:repo.source,write:false});
       mounts.push({path:stage,write:true});
     }
-    if (within(target, store)) throw denied();
     mounts.sort((a,b) => a.path.length - b.path.length);
     for (const { path, write } of mounts) {
-      if (path === "/" || within(path,store)) throw denied();
+      // Starting the walk here must not bypass a protected ancestor.
+      if (path === "/" || within(path, store) || hitsHardSensitive(path) || hasPathSegment(path, ".git")) throw denied();
       args.push(write ? "--bind" : "--ro-bind", path, path);
     }
-    const covered = (path: string) => linux.system.some(base => within(path, base)) || mounts.some(m => within(path,m.path));
-    if (!covered(command.executable)) args.push("--ro-bind", target, command.executable);
-    const declared = new Set([...directories.toolchains, ...directories.caches]);
-    for (const [index, { path }] of mounts.entries()) {
-      if (!mounts.slice(0,index).some(parent => within(path,parent.path))) await protections(args, path, store, signal, repo, declared.has(path) ? 2 : Infinity);
-    }
+    await protections(args, root, mounts, store, signal, repo);
   } catch {
     signal.throwIfAborted();
     throw denied();

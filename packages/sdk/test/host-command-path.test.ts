@@ -292,18 +292,19 @@ describe.runIf(process.platform === "darwin" || process.platform === "linux")("ç
           process.platform !== 'linux' || /^Seccomp:\\s+2$/m.test(read('/proc/self/status'))]));
       `;
       const command = { rootRef: root.ref, executable: "node", argv: ["-e", program], cwd: ".", envAllowlist: ["PATH"], timeoutMs: 10_000 };
+      const expected = ["local", true, "outside", false, null, true];
       const first = await host.runCommand(command);
-      expect(JSON.parse(first.stdout)).toEqual(["local", true, null, false, null, true]);
+      expect(JSON.parse(first.stdout)).toEqual(expected);
       expect(readFileSync(join(work, "result"),"utf8")).toBe("ok");
       const bg = await host.startBackgroundCommand(command);
-      expect(JSON.parse((await host.waitBackgroundCommand(bg.commandId)).stdout)).toEqual(["local", true, null, false, null, true]);
+      expect(JSON.parse((await host.waitBackgroundCommand(bg.commandId)).stdout)).toEqual(expected);
       const interactive = await host.openInteractive(command);
       const read = await host.readInteractive({ sessionId: interactive.sessionId, cursor: 0, waitMs: 5000 });
-      expect(JSON.parse(read.stdout)).toEqual(["local", true, null, false, null, true]);
+      expect(JSON.parse(read.stdout)).toEqual(expected);
       await host.closeInteractive(interactive.sessionId);
       expect(() => readFileSync(join(project, "unwanted"))).toThrow();
       const extra = await host.runCommand({ ...command, grants: { paths: [{path: join(project, "other"), access: "read"}] } });
-      expect(JSON.parse(extra.stdout)).toEqual(["local", true, "outside", false, null, true]);
+      expect(JSON.parse(extra.stdout)).toEqual(expected);
     } finally { await runtime.shutdown(); }
   });
 });

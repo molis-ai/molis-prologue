@@ -2,17 +2,22 @@
 //! the filter is sent over a separate close-on-exec descriptor.
 use super::*;
 use base64::Engine;
-use std::io::Write;
+use std::collections::{BTreeMap, HashSet};
+use std::io::{self, ErrorKind, Write};
 use std::os::fd::AsRawFd;
+use std::os::unix::fs::FileTypeExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 
 #[derive(serde::Deserialize)]
 struct Linux {
     base: Vec<String>,
+    #[serde(rename = "privateMounts")]
+    private_mounts: Vec<PathBuf>,
+    #[serde(rename = "nameOnly")]
+    name_only: HashSet<String>,
     seal: Vec<String>,
     seccomp: String,
-    system: Vec<PathBuf>,
 }
 
 static POLICY: LazyLock<Linux> = LazyLock::new(|| {
@@ -48,6 +53,7 @@ fn command() -> Result<Command, HostError> {
     Ok(launcher)
 }
 
+#[cfg(target_os = "linux")]
 pub(in crate::command_isolation) fn available() -> bool {
     cfg!(any(target_arch = "aarch64", target_arch = "x86_64"))
         && command().is_ok_and(|mut cmd| {
@@ -62,100 +68,218 @@ pub(in crate::command_isolation) fn available() -> bool {
         })
 }
 
-/// Cargo's registry token file, wherever a mounted tree holds it.
-fn cargo_credentials(path: &Path) -> bool {
-    let mut parts = path
-        .iter()
-        .rev()
-        .map(|part| part.to_string_lossy().to_lowercase());
-    matches!(
-        parts.next().as_deref(),
-        Some("credentials" | "credentials.toml")
-    ) && parts.next().as_deref() == Some(".cargo")
+// Denied ancestors are never traversed. Only multi-part rules need the parent names.
+fn sensitive_entry(path: &Path, name: &str) -> bool {
+    static NESTED: LazyLock<Vec<&str>> = LazyLock::new(|| {
+        workspace::HARD_SENSITIVE
+            .iter()
+            .filter_map(|rule| rule.rsplit_once('/').map(|(_, end)| end))
+            .collect()
+    });
+    if NESTED.iter().any(|end| name.eq_ignore_ascii_case(end)) {
+        workspace::hits_hard_sensitive(&path.to_string_lossy().split('/').collect::<Vec<_>>())
+    } else {
+        workspace::hits_hard_sensitive(&[name])
+    }
 }
 
-/// `depth`: how many levels below the mount are looked at. An App-declared toolchain or cache holds whole package trees, so
-/// only its top levels are walked, where a token or a repository sits; the workspace and named grants are walked whole.
+enum Mask {
+    File,
+    Directory,
+    Git,
+}
+
+impl Mask {
+    fn for_entry(ty: std::fs::FileType, git: bool) -> Self {
+        if !ty.is_dir() {
+            Self::File
+        } else if git {
+            Self::Git
+        } else {
+            Self::Directory
+        }
+    }
+
+    fn apply(self, launcher: &mut Command, path: &Path) {
+        if matches!(self, Self::File) {
+            launcher.args(["--ro-bind", "/dev/null"]).arg(path);
+            return;
+        }
+        launcher.arg("--tmpfs").arg(path);
+        if matches!(self, Self::Git) {
+            let head = path.join("HEAD");
+            if head.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
+                launcher.arg("--ro-bind").arg(&head).arg(&head);
+            }
+        }
+        launcher.arg("--remount-ro").arg(path);
+    }
+}
+
+fn existing<T>(result: io::Result<T>) -> Result<Option<T>, HostError> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(None),
+        Err(_) => Err(denied()),
+    }
+}
+
+fn fixed_masks(home: &Path, store: &Path) -> Result<BTreeMap<PathBuf, Mask>, HostError> {
+    let mut masks = BTreeMap::new();
+    let locations = workspace::HARD_SENSITIVE
+        .into_iter()
+        .filter(|name| !POLICY.name_only.contains(*name))
+        .map(|name| home.join(name))
+        .chain([store.to_path_buf()])
+        .collect::<HashSet<_>>();
+    for path in locations {
+        let Some(meta) = existing(path.symlink_metadata())? else {
+            continue;
+        };
+        // A fixed location may be a link into a dotfiles directory. Never walk its target.
+        if meta.is_symlink() {
+            if let Some(real) = existing(path.canonicalize())?
+                && let Some(target) = existing(real.metadata())?
+            {
+                masks.insert(real, Mask::for_entry(target.file_type(), false));
+            }
+        } else {
+            masks.insert(path, Mask::for_entry(meta.file_type(), false));
+        }
+    }
+    Ok(masks)
+}
+
+// Include other commands' CONNECT listeners even though their directories are outside our mounts.
+fn host_sockets(masks: &mut BTreeMap<PathBuf, Mask>, table: &[u8]) {
+    use std::os::unix::ffi::OsStrExt;
+    let mut seen = HashSet::new();
+    for row in table.split(|&byte| byte == b'\n') {
+        let Some(index) = row.iter().position(|&byte| byte == b'/') else {
+            continue;
+        };
+        let (fields, address) = row.split_at(index);
+        if !fields.ends_with(b" ")
+            || !seen.insert(address)
+            || fields
+                .split(|&b| b == b' ')
+                .filter(|s| !s.is_empty())
+                .count()
+                != 7
+        {
+            continue;
+        }
+        // The listener can have closed or belong to another user.
+        if let Ok(path) = Path::new(OsStr::from_bytes(address)).canonicalize()
+            && path
+                .symlink_metadata()
+                .is_ok_and(|m| m.file_type().is_socket())
+        {
+            masks.insert(path, Mask::File);
+        }
+    }
+}
+
+/// The workspace (even during a read-only diagnostic) and writable directories are the only walk roots.
 fn protect(
     launcher: &mut Command,
-    mount: &Path,
+    mounts: &[(PathBuf, bool)],
     scope: &Scope<'_>,
-    depth: usize,
+    home: &Path,
+    sockets: &[u8],
 ) -> Result<(), HostError> {
-    if !mount.is_dir() {
-        return Ok(());
+    let mut masks = fixed_masks(home, scope.store)?;
+    host_sockets(&mut masks, sockets);
+    let repository = |path: &Path| {
+        scope.metadata == Some(path)
+            || scope
+                .source
+                .is_some_and(|source| source.join(".git") == path)
+    };
+    // Git probes each ancestor. Never enumerate the ancestor's other children.
+    for parent in scope.root.ancestors().skip(1) {
+        let path = parent.join(".git");
+        if !masks.contains_key(&path)
+            && !repository(&path)
+            && let Some(meta) = existing(path.symlink_metadata())?
+            && !meta.is_symlink()
+        {
+            masks.insert(path, Mask::for_entry(meta.file_type(), true));
+        }
     }
-    let mut pending = vec![(mount.to_path_buf(), 0usize)];
-    while let Some((dir, level)) = pending.pop() {
-        for item in std::fs::read_dir(&dir).map_err(|_| denied())? {
-            let item = item.map_err(|_| denied())?;
-            let ty = item.file_type().map_err(|_| denied())?;
-            if ty.is_symlink() {
+    let mut pending = Vec::<PathBuf>::new();
+    // The caller ordered the mounts with parents first.
+    for (path, write) in mounts {
+        if (*write || path == scope.root)
+            && !masks.contains_key(path)
+            && !has_segment(path, "node_modules")
+            && !pending.iter().any(|parent| path.starts_with(parent))
+            && path.symlink_metadata().map_err(|_| denied())?.is_dir()
+        {
+            pending.push(path.clone());
+        }
+    }
+    while let Some(dir) = pending.pop() {
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            Err(error) if error.kind() == ErrorKind::PermissionDenied => {
+                masks.insert(dir, Mask::Directory);
                 continue;
             }
+            Err(_) => return Err(denied()),
+        };
+        for item in entries {
+            let item = item.map_err(|_| denied())?;
+            let ty = item.file_type().map_err(|_| denied())?;
             let path = item.path();
+            if ty.is_symlink() || masks.contains_key(&path) {
+                continue;
+            }
             let name = item.file_name();
             let name = name.to_string_lossy();
             let git = name.eq_ignore_ascii_case(".git");
-            if git
-                && (scope.metadata == Some(&path)
-                    || scope
-                        .source
-                        .is_some_and(|source| source.join(".git") == path))
-            {
+            if git && repository(&path) {
                 continue;
             }
-            if git
-                || path == scope.store
-                || workspace::hits_hard_sensitive(&[&name])
-                || cargo_credentials(&path)
-            {
-                if ty.is_dir() {
-                    launcher.arg("--tmpfs").arg(&path);
-                    if git {
-                        let head = path.join("HEAD");
-                        if head.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
-                            launcher.arg("--ro-bind").arg(&head).arg(&head);
-                        }
-                    }
-                    launcher.arg("--remount-ro").arg(&path);
-                } else {
-                    launcher.args(["--ro-bind", "/dev/null"]).arg(&path);
-                }
+            if git || ty.is_socket() || sensitive_entry(&path, &name) {
+                masks.insert(path, Mask::for_entry(ty, git));
             } else if ty.is_dir() {
                 if name.eq_ignore_ascii_case("node_modules") {
-                    launcher.arg("--ro-bind").arg(&path).arg(&path);
+                    if mounts
+                        .iter()
+                        .any(|(base, write)| *write && path.starts_with(base))
+                    {
+                        launcher.arg("--ro-bind").arg(&path).arg(&path);
+                    }
+                    continue;
                 }
-                if level + 1 < depth {
-                    pending.push((path, level + 1));
-                }
+                pending.push(path);
             }
         }
+    }
+    // Reverse path order masks children before their parent, after all read-only binds.
+    for (path, mask) in masks.into_iter().rev() {
+        if POLICY
+            .private_mounts
+            .iter()
+            .any(|dir| path.starts_with(dir))
+            && !mounts.iter().any(|(root, _)| path.starts_with(root))
+        {
+            continue;
+        }
+        mask.apply(launcher, &path);
     }
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 pub(super) fn launch(scope: &Scope<'_>, endpoint: Option<&Endpoint>) -> Result<Command, HostError> {
     let mut launcher = command()?;
-    // The person's Git configuration, read-only, as on macOS. Credentials and keys are never in these paths.
-    if let Some(home) =
-        std::env::var_os("HOME").and_then(|home| Path::new(&home).canonicalize().ok())
-        && home.parent().is_some()
-    {
-        let git = home.join(".config").join("git");
-        for path in [
-            home.join(".gitconfig"),
-            git.join("config"),
-            git.join("ignore"),
-            git.join("attributes"),
-        ] {
-            launcher.arg("--ro-bind-try").arg(&path).arg(&path);
-        }
-    }
-    let mut mounts = vec![(scope.root.to_path_buf(), !scope.diagnostic)];
-    // The App's toolchains (read and run) and caches (read and write), and this command's own temporary directory;
-    // protected entries inside them are masked like the workspace's.
-    mounts.extend(scope.toolchains.iter().map(|path| (path.clone(), false)));
+    let mut mounts = vec![(
+        scope.root.to_path_buf(),
+        !scope.diagnostic && !has_segment(scope.root, "node_modules"),
+    )];
     mounts.extend(scope.caches.iter().map(|path| (path.clone(), true)));
     if let Some(temp) = scope.temp {
         mounts.push((temp.to_path_buf(), true));
@@ -191,7 +315,14 @@ pub(super) fn launch(scope: &Scope<'_>, endpoint: Option<&Endpoint>) -> Result<C
     }
     mounts.sort_by_key(|(path, _)| path.as_os_str().len());
     for (path, write) in &mounts {
-        if path.parent().is_none() || path.starts_with(scope.store) {
+        // Starting the walk here must not bypass a protected ancestor.
+        if path.parent().is_none()
+            || path.starts_with(scope.store)
+            || has_segment(path, ".git")
+            || workspace::hits_hard_sensitive(
+                &path.to_string_lossy().split('/').collect::<Vec<_>>(),
+            )
+        {
             return Err(denied());
         }
         launcher
@@ -199,25 +330,9 @@ pub(super) fn launch(scope: &Scope<'_>, endpoint: Option<&Endpoint>) -> Result<C
             .arg(path)
             .arg(path);
     }
-    if !POLICY
-        .system
-        .iter()
-        .chain(mounts.iter().map(|(path, _)| path))
-        .any(|p| scope.entry.starts_with(p))
-    {
-        launcher.arg("--ro-bind").arg(scope.file).arg(scope.entry);
-    }
-    for (i, (path, _)) in mounts.iter().enumerate() {
-        if !mounts[..i].iter().any(|(p, _)| path.starts_with(p)) {
-            let declared = scope.toolchains.contains(path) || scope.caches.contains(path);
-            protect(
-                &mut launcher,
-                path,
-                scope,
-                if declared { 2 } else { usize::MAX },
-            )?;
-        }
-    }
+    let home = std::env::home_dir().ok_or_else(denied)?;
+    let sockets = std::fs::read("/proc/net/unix").map_err(|_| denied())?;
+    protect(&mut launcher, &mounts, scope, &home, &sockets)?;
     if let Some(endpoint) = endpoint {
         let exe = std::env::current_exe().map_err(|_| denied())?;
         let helper = exe.with_file_name("prologue-connect-relay");
@@ -255,4 +370,109 @@ pub(super) fn launch(scope: &Scope<'_>, endpoint: Option<&Endpoint>) -> Result<C
     }
     launcher.arg(scope.entry);
     Ok(launcher)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::symlink;
+    use std::os::unix::net::UnixListener;
+
+    #[test]
+    fn masks_fixed_locations_and_limits_name_matching_to_command_trees() {
+        let scratch = tempfile::tempdir().unwrap();
+        let base = scratch.path().canonicalize().unwrap();
+        let home = base.join("home");
+        let root = base.join("repo/project");
+        let store = base.join("store");
+        let cache = home.join(".cargo");
+        let temp = base.join("tmp");
+        let outside = base.join("read-only");
+        let modules = root.join("node_modules");
+        let git = base.join("repo/.git");
+        let credentials = home.join(".config/gcloud");
+        for path in [
+            &root,
+            &store,
+            &cache,
+            &temp,
+            &outside,
+            &modules,
+            &git,
+            &credentials,
+        ] {
+            fs::create_dir_all(path).unwrap();
+        }
+        let hidden = [
+            home.join(".vault-token"),
+            cache.join("credentials.toml"),
+            root.join(".env"),
+            cache.join("id_rsa"),
+            temp.join("test.pem"),
+        ];
+        let unmasked = [
+            outside.join(".env"),
+            home.join("id_rsa"),
+            modules.join(".env"),
+            root.join(".env.example"),
+        ];
+        for path in hidden.iter().chain(&unmasked) {
+            fs::write(path, "fixture").unwrap();
+        }
+        fs::write(git.join("HEAD"), "ref: refs/heads/main").unwrap();
+        symlink(&outside, root.join("link")).unwrap();
+        let socket = home.join("server socket");
+        let _listener = UnixListener::bind(&socket).unwrap();
+        let table = format!(
+            "0000: 00000002 00000000 00010000 0001 01  1948 {}",
+            socket.display()
+        );
+        let scope = Scope {
+            root: &root,
+            store: &store,
+            entry: Path::new("/usr/bin/true"),
+            caches: std::slice::from_ref(&cache),
+            temp: Some(&temp),
+            grants: None,
+            metadata: Some(&root.join(".git")),
+            source: None,
+            #[cfg(target_os = "linux")]
+            diagnostic: true,
+            #[cfg(target_os = "linux")]
+            cwd: Some(&root),
+        };
+        let mounts = [
+            (root.clone(), false),
+            (outside, false),
+            (cache.clone(), true),
+            (temp.clone(), true),
+        ];
+        let mut launcher = command().unwrap();
+        protect(&mut launcher, &mounts, &scope, &home, table.as_bytes()).unwrap();
+        launcher.args(&POLICY.seal);
+        let args: Vec<_> = launcher.get_args().collect();
+        for file in hidden.iter().chain([&socket]) {
+            assert!(
+                args.windows(3).any(|w| w
+                    == [
+                        OsStr::new("--ro-bind"),
+                        OsStr::new("/dev/null"),
+                        file.as_os_str()
+                    ]),
+                "{file:?}"
+            );
+        }
+        for dir in [&credentials, &store, &git] {
+            assert!(
+                args.windows(2)
+                    .any(|w| w == [OsStr::new("--tmpfs"), dir.as_os_str()]),
+                "{dir:?}"
+            );
+        }
+        assert!(args.contains(&git.join("HEAD").as_os_str()));
+        for path in unmasked {
+            assert!(!args.contains(&path.as_os_str()), "{path:?}");
+        }
+    }
 }

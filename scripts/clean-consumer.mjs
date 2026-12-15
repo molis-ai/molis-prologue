@@ -93,12 +93,13 @@ try {
   const root = await local.workspace.authorize({ path: project });
   const attempt = host.runCommand({
     rootRef: root.ref, executable: 'node', cwd: '.', timeoutMs: 10000, envAllowlist: ['PATH'],
-    argv: ['-e', "const fs = require('node:fs'); fs.writeFileSync('result', 'ok'); const p='../other.txt'; let body=null; try { body=fs.readFileSync(p, 'utf8'); } catch {} console.log(JSON.stringify([fs.existsSync(p),body]))"],
+    argv: ['-e', "const fs = require('node:fs'); fs.writeFileSync('result', 'ok'); const p='../other.txt'; console.log(fs.readFileSync(p, 'utf8')); try { fs.writeFileSync(p, 'changed'); process.exitCode = 1; } catch {}"],
   });
   if (reported === 'present') {
     const receipt = await attempt;
     assert.equal(receipt.exitCode, 0);
-    assert.deepEqual(JSON.parse(receipt.stdout), [false, null]);
+    assert.equal(receipt.stdout.trim(), 'outside');
+    assert.equal(fs.readFileSync('other.txt', 'utf8'), 'outside');
     assert.equal(fs.readFileSync(path.join(project, 'result'), 'utf8'), 'ok');
   } else {
     assert.equal(reported, 'absent');

@@ -73,7 +73,9 @@ tauri::Builder::default().plugin(prologue_host_tauri::init!())
 - **多平台隔离实现**：macOS 由 Seatbelt 执行（规则在编译时从 `packages/sdk/src/host/plugin/seatbelt.json` 嵌入）；Linux（x86_64/aarch64）由 `/usr/bin/bwrap` + seccomp BPF 执行（从 `linux-isolation.json` 嵌入，首次构建需完整源码树，运行时不依赖 SDK 源文件）；Windows 无 OS 沙箱，无隔离同意模式下经同目录 `prologue-command-job.exe` 以 Job Object 托管子进程树生命周期。
 - **缺失隔离知情选择**：握手报告 `sandbox: "absent"` 时，未授权启动直接报 `HOST_CAPABILITY_MISSING`；仅受信任原生代码可在取得用户知情同意后调用 `set_sandbox_unavailable_consent(app, true)?`（传 `false` 撤回，下一次派出前生效；支持隔离时该选择不生效）。命令执行权限与审批仍独立生效。
 
-原生插件设置 `commandToolchains` / `commandCaches` 声明每条命令可读可运行的工具目录与可读写的缓存目录（缺省都没有，启动时核对）；每条隔离的命令另有自己的临时目录，结束即删。原生插件设置 `allowCommandEscalation: true` 明确启用工作区外单条命令。仍由原审批链逐笔授权，缺省关闭。同意缺失隔离的风险不会自动打开它。
+隔离命令可直接读取、执行主目录等处的普通文件。[固定凭据位置与 Host 存储](../../docs/product/requirements/modules/host/sandbox.md)始终受保护。macOS 在全盘匹配敏感名称。Linux 只遍历工作区和本次可写目录，跳过 `node_modules` 和符号链接，其他项目里仅按名称命中的文件（如 `.env`）可能可读。普通命令对工作区及上级的 `.git` 只能读 `HEAD`。
+
+默认只写工作区、每条命令自己的临时目录和原生插件声明的 `commandCaches`。缓存缺省为空，启动时核对。临时目录在命令结束时删除。原生插件设置 `allowCommandEscalation: true` 可在 macOS 上逐笔申请扩大写入范围。仍由原审批链授权，缺省关闭。同意缺失隔离的风险不会自动打开它。
 
 ### 命令联网
 

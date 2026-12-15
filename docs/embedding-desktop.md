@@ -47,8 +47,8 @@ SQLite（`rusqlite` 的 `bundled`），不需要系统装库。存储主密钥�
   - `extraCaFile`：额外 PEM 根证书路径；省略时读 `NODE_EXTRA_CA_CERTS` / `SSL_CERT_FILE`。
   - `allowedPrivateHosts`：显式放行的内网主机或精确回环主机与端口（云元数据 `169.254.169.254` 永远拦截）。
   - `commandHosts`：命令联网白名单（仅主机或 `host:port`；Rust 端不接收模型提供的名单）。
-- `allowCommandEscalation`（`boolean`，默认 `false`）：是否在支持 OS 隔离的 macOS 上启用逐条审批的工作区外命令升级。
-- `commandToolchains` / `commandCaches`（绝对路径数组，默认都没有）：每条隔离的命令可读可运行的工具目录、可读写的缓存目录，与 Node Host 同名选项同一套规则，插件启动时核对，不合规即拒绝；每条命令另有自己的临时目录（`TMPDIR`），结束即删。
+- `allowCommandEscalation`（`boolean`，默认 `false`）：是否在支持 OS 隔离的 macOS 上逐条审批扩大命令写入范围。
+- `commandCaches`（绝对路径数组，默认空）指定额外可写的缓存目录。插件启动时按 Node Host 的同一套规则核对。隔离命令可直接读取、运行主目录等处的普通文件，默认只写工作区、自己的临时目录（`TMPDIR`）和这些缓存。详见[沙箱落地](product/requirements/modules/host/sandbox.md)。
 - `processOutputWindowBytes`：后台命令与交互进程（含 stdio MCP）每一路输出最多留多少字节，缺省 4 MiB，夹紧到 `4 B..Number.MAX_SAFE_INTEGER`（`4..9_007_199_254_740_991`）；不反压子进程，读慢丢弃的字节数写在 `droppedBytes` / `stderrDroppedBytes`。
 - `foregroundOutputBytes`：前台命令单路 UTF-8 字节上限（省略则完整返回，0 不保留输出）。
 - `finishedBackgroundBytes` / `finishedBackgroundCount`：已结束后台命令输出保留量（默认 8 扇窗口 / 256 条，最新一笔始终保留）。

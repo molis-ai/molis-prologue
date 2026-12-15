@@ -335,8 +335,7 @@ pub struct HostPluginConfig {
     /// 任何 JSON 数都收，按字符宽度和跨语言整数范围规范；不是数按缺省 4 MiB。
     network: HostNetworkConfig,
     allow_command_escalation: bool,
-    /// `commandToolchains` / `commandCaches`：每条命令可读可跑的工具目录、可读可写的缓存目录（与 Node Host 同名选项同一套规则，缺省都没有）。
-    command_toolchains: Vec<PathBuf>,
+    /// `commandCaches`：每条隔离命令可写的缓存目录，与 Node Host 的同名选项一致，缺省没有。
     command_caches: Vec<PathBuf>,
     finished_background_count: Option<usize>,
     finished_background_bytes: Option<usize>,
@@ -359,8 +358,6 @@ impl<'de> serde::Deserialize<'de> for HostPluginConfig {
                 .get("allowCommandEscalation")
                 .and_then(serde_json::Value::as_bool)
                 .unwrap_or(false),
-            command_toolchains: directories(&value, "commandToolchains")
-                .map_err(serde::de::Error::custom)?,
             command_caches: directories(&value, "commandCaches")
                 .map_err(serde::de::Error::custom)?,
             foreground_output_bytes: value
@@ -498,10 +495,7 @@ fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> HostPlugin<
             let outbound = Arc::new(outbound::Outbound::new(&routes)?);
             let command_network = command_network::CommandNetwork::new(&routes, outbound.clone());
             // Checked here, before anything runs: a directory that is missing or crosses a boundary refuses the plugin.
-            let command_directories = command_isolation::CommandDirectories::validated(
-                api.config()
-                    .as_ref()
-                    .map_or(&[][..], |cfg| &cfg.command_toolchains),
+            let command_caches = command_isolation::command_caches(
                 api.config()
                     .as_ref()
                     .map_or(&[][..], |cfg| &cfg.command_caches),
@@ -534,7 +528,7 @@ fn assemble<R: Runtime>(grants: GrantedTiers, keychain: Keychain) -> HostPlugin<
                             api.config()
                                 .as_ref()
                                 .is_some_and(|cfg| cfg.allow_command_escalation),
-                            command_directories,
+                            command_caches,
                         )
                         .with_output_window(window)
                         .with_finished_retention(

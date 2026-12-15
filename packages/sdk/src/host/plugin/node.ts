@@ -1,5 +1,5 @@
 import { CommandNetwork } from "./node-command-network.js";
-import { CommandIsolation, commandDirectories } from "./node-isolation.js";
+import { CommandIsolation, commandCaches } from "./node-isolation.js";
 import { createOutboundTransport, type NodeNetworkOptions } from "./node-outbound.js";
 import { lookup as dnsLookup } from "node:dns/promises";
 import {
@@ -67,20 +67,12 @@ export interface NodeHostOptions extends NetworkDispatchOptions {
   /** Supply only after the user has accepted running without OS isolation on an unsupported Host.
    * Ignored on supported Hosts. This never satisfies require: ["sandbox"]. */
   readonly sandboxUnavailable?: "user-approved";
-  /** Opt into separately approved commands outside the workspace on a supported Host. */
+  /** Opt into separately approved writes outside the workspace on a supported Host. */
   readonly allowCommandEscalation?: boolean;
   /**
-   * Directories every command may read and run, never write: the toolchains the person installed outside the system
-   * locations (a version manager's prefix, say). The App decides; none by default. Existing absolute directories, never
-   * `/`, the home directory or anything holding it, the Host's store, a `.git` tree or a protected path; refused when the Host
-   * is built. Protected files inside them stay denied; Cargo's token is recognised only under a directory named `.cargo`.
-   */
-  readonly commandToolchains?: readonly string[];
-  /**
-   * Directories every command may read and write: the package managers' caches (npm, pip, cargo and the like). The App
-   * decides; none by default. The same rules as `commandToolchains`, never in a `node_modules` tree, never holding the
-   * person's Git configuration, and never overlapping a toolchain. Each command also gets a temporary directory of its own
-   * (`TMPDIR`), whatever this says.
+   * Writable caches for isolated commands, in addition to the workspace and each command's own temporary directory.
+   * Existing absolute directories only. Never the home directory or above it, the Host's store, a protected path, a
+   * `.git` or `node_modules` tree, or a directory holding the person's Git configuration. None by default.
    */
   readonly commandCaches?: readonly string[];
   /** Absolute path of the trusted prologue-command-job.exe installed with the Windows app.
@@ -292,7 +284,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
   const isolation = new CommandIsolation(
     storageRoot, options.sandboxUnavailable, options.allowCommandEscalation === true, options.windowsJobPath,
     commandHosts ? new CommandNetwork(commandHosts, privateHosts, resolveHost, outbound) : undefined,
-    commandDirectories(options.commandToolchains, options.commandCaches, storageRoot),
+    commandCaches(options.commandCaches, storageRoot),
   );
   const processes = new NodeProcesses(
     resolveForWrite,

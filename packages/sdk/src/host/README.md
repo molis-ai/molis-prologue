@@ -179,19 +179,25 @@ const result = await reader.search({ query: "needle", path: ".", signal });
 
 能力表 sandbox 来自实际启动探测。Node 在 macOS 对命令使用 Seatbelt，批准、工作目录、环境和取消仍走原命令链。能力不可用时只允许已有知情同意的 App 在装配 Host 时传 `sandboxUnavailable: "user-approved"`，默认拒命令，报告 HOST_CAPABILITY_MISSING。该选择对有隔离能力的主机无效，不能作为审批。App 持有同意、撤回与是否重建 Host 的决定。
 
-Git 诊断只读当前授权工作区的仓库信息，不授予写入项目元数据。受信检出适配器通过 CommandRequest.checkout 点名根下的专用暂存目录与 App 选择的本机仓库。该参数不进入模型工具或通用 CommandPlan，普通请求不取得暂存授权。只读系统工具依赖归操作系统适配器。
+Git 诊断只读当前授权工作区的仓库信息，不授予写入项目元数据。受信检出适配器通过 CommandRequest.checkout 点名根下的专用暂存目录与 App 选择的本机仓库。该参数不进入模型工具或通用 CommandPlan，普通请求不取得暂存授权。
 
-Rust/Tauri 与 Node 在 macOS 共用 Seatbelt 策略。在 Linux x64、arm64 上共用 Bubblewrap 参数和由 scripts/linux-seccomp.c 生成的过滤器。只挂载系统工具、执行入口、授权的工作区或额外路径，以及 App 声明的工具与缓存目录和这条命令自己的临时目录。探测实际执行并确认成功，缺少系统工具、内核能力或用户命名空间时照实报告缺失。当前只有 macOS 支持显式启用按次扩大至整个工作区外。Linux 仍可按次点名额外路径。缺失时，受信原生 App 可调用 `set_sandbox_unavailable_consent(app, approved)` 更新知情同意。每次新建原生 Host 默认未同意。WebView 无此授权写口，已安装的系统隔离不受影响。
+Rust/Tauri 与 Node 在 macOS 共用 Seatbelt 策略，在 Linux x64、arm64 上共用 Bubblewrap 参数和由 `scripts/linux-seccomp.c` 生成的过滤器。缺失时，受信原生 App 可调用 `set_sandbox_unavailable_consent(app, approved)` 更新知情同意。每次新建原生 Host 默认未同意。WebView 无此授权写口，已安装的系统隔离不受影响。
 
-### 工具目录、缓存与各自的临时目录
+### 隔离命令的读写范围
 
-隔离的命令除了授权的工作区，还能用三样东西。**工具目录**（`commandToolchains`）：App 声明的、每条命令都能读能运行但写不了的目录，例如版本管理器装的语言运行时前缀；缺省没有。**缓存目录**（`commandCaches`）：App 声明的、每条命令都能读写的包管理器缓存；缺省没有。两者只收实际存在的绝对目录，不能是 `/`、主目录或它的上级、Host 存储、`.git` 或受保护路径；缓存还不能在 `node_modules` 里、不能包住本人的 Git 配置；工具目录与缓存目录不能互相包含；不合规的在装配期拒绝。**各自的临时目录**：每条隔离的命令有一个只属于它的可写临时目录，设进 `TMPDIR` / `TMP` / `TEMP`，进程结束即删；macOS 自带的 `mktemp`、`xcrun` 不认 `TMPDIR`，仍写不了系统临时目录。另外，本人的 Git 配置（`~/.gitconfig` 与 `~/.config/git` 下的 `config`、`ignore`、`attributes`，不含那里的 `credentials`）与系统 SSL 配置和证书（`/etc/ssl`）默认只读可见。这些目录里的受保护文件照旧拦截，另拦 cargo 的 `credentials`／`credentials.toml`（只认名为 `.cargo` 的目录，`CARGO_HOME` 另放的要自己别声明它）。Linux 上声明的目录只查前两层的受保护项，避免每条命令遍历整个包缓存。
+前台、后台与交互进程默认可以读取、执行全盘普通文件，包括主目录下的工具和数据。普通命令能看到工作区及其上级目录的 `.git`，其中只可读 `HEAD`。工作区文件接口和命令工作目录仍限于授权根。
+
+**固定凭据和 Host 存储始终受保护。** Linux 每条命令启动前直接检查[固定位置](../../../../docs/product/requirements/modules/host/sandbox.md)，包括主目录下的整个 `.ssh`、云服务凭据目录和 Git、Cargo 登录文件。已存在的目录用只读空 tmpfs 遮住，文件用只读 `/dev/null` 遮住。
+
+**按名称匹配有平台差异。** macOS 的 Seatbelt 在全盘每次访问时匹配。Linux 只遍历工作区和本次可写目录（含缓存、临时目录、按次授权的目录），重叠部分只走一次，不跟随符号链接，跳过只读的 `node_modules`。工作区里的真实 `.env` 和私钥文件会被遮住，其他未扫描项目里的同名文件和 `.git` 内容可能可读。枚举后新建的路径不会自动加入本次挂载。
+
+默认只写工作区、本次临时目录和 App 声明的缓存。每条命令的 `TMPDIR`、`TMP`、`TEMP` 指向同一个私有目录，结束时删除。`commandCaches` 默认空，装配时核对[缓存目录条件](../../../../docs/product/requirements/modules/workspace/command.md)。缓存是否也在 `PATH` 中由 App 决定。
 
 ### 按次扩大工作区范围
 
-用户确认由本机 Host 决定是否提供这个入口。Node 装配选项和 Tauri 原生插件配置均为 `allowCommandEscalation: true`。只在系统隔离已可用且显式启用时握手报告 `commandEscalation: true`。未启用请求 `escalate: true` 在准备阶段返回 HOST_CAPABILITY_MISSING，无待审批和派出。已开启仍须通过原有精确审批链，范围和命令身份进入指纹，普通授权不能代替。Host 独立核对开关，只给该次执行扩大文件访问。默认断网、敏感路径、Host 存储、受保护的可执行文件、撤权、取消和终态规则照旧。优先用 grants 表达只需特定路径的场景。缺失隔离的知情同意是另一个决定。
+用户确认由本机 Host 决定是否提供这个入口。Node 装配选项和 Tauri 原生插件配置均为 `allowCommandEscalation: true`。只在系统隔离已可用且显式启用时握手报告 `commandEscalation: true`。未启用请求 `escalate: true` 在准备阶段返回 HOST_CAPABILITY_MISSING，无待审批和派出。已开启仍须通过原有精确审批链，范围和命令身份进入指纹，普通授权不能代替。Host 独立核对开关，只给该次执行扩大写入范围。默认断网、敏感路径、Host 存储、受保护的可执行文件、撤权、取消和终态规则照旧。优先用 grants 表达只需特定路径的场景。缺失隔离的知情同意是另一个决定。
 
-命令在进入异步准备前登记身份。Linux 目录枚举在 Node 通过异步目录读取、Tauri 通过原生阻塞池完成，派出前再次检查取消和权限。Node 保留 App 同步撤权检查与实际派出之间的同步边界。Linux 原生启动器在信号终止时给出数字退出状态，普通相同数字退出不推断为信号。
+命令在进入异步准备前登记身份。Linux 的准备时间随工作区和可写树的大小增长。Node 通过异步目录读取、Tauri 通过原生阻塞池完成枚举，派出前再次检查取消和权限。Node 保留 App 同步撤权检查与实际派出之间的同步边界。Linux 原生启动器在信号终止时给出数字退出状态，普通相同数字退出不推断为信号。
 
 检查点顺序归 Host 串行写入位置。软时钟可能重复或倒退，takenAtMs 仅表示时间，listCheckpoints 按实际保存顺序返回。两端将次序留在原检查点行内，重开时恢复，损坏行单独跳过。按当前零迁移约定，缺少次序的旧测试行不会被猜测排序或用于回退。
 
@@ -209,7 +215,7 @@ Windows 文件名规则由本机执行端按路径段判断，设备、替代数
 
 Node 创建 Host 时用 network.commandHosts 给出精确域名或域名和端口，可传按授权根读当前名单的函数。DEVELOPMENT_PACKAGE_HOSTS 从 @prologue/sdk/node 导出，仅在 App 显式展开后生效。授权根和域名清单由 App 决定，模型请求只表达 grants.network。沿用原有审批。工作区命令默认无网，不开监听。获准命令只连当次 CONNECT 代理，目标解析和企业代理线路复用 Host。退出、取消、启动失败和超时关闭监听与连接。Host 动态清单变化可即时拒绝新的连接，不扩张已有授权。
 
-Linux 只向获准命令的独立网络命名空间挂载当次 Unix 套接字。在命名空间内提供回环转接，实际解析和外连由 Host 负责。断网不启动转接。
+Linux 通过 `/proc/net/unix` 定位有绝对路径的宿主 Unix 套接字，遮住仍存在的套接字，无需遍历其所在目录。只向获准命令的独立网络命名空间挂载当次 Unix 套接字。在命名空间内提供回环转接，实际解析和外连由 Host 负责。断网不启动转接。
 
 Tauri 沿用 network.commandHosts。受信任原生 App 可按已授权目录调用 set_command_hosts 替换名单，首次派出与后续新连接都受约束。Linux 联网需同目录安装 prologue-connect-relay。
 

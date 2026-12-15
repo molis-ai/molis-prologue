@@ -16,14 +16,14 @@
 
 ## 状态与转换
 
-1. **按冻住档位拦截。** 只读：写和命令失败。工作区内可写：根外失败，默认无网。危险全开：仍受硬拒绝和授权根约束，不是「什么都行」。
+1. **按冻住档位拦截。** 只读档拒绝写和命令。工作区内可写档允许隔离命令读取、执行磁盘上的普通文件，默认断网，写入限于工作区、本次临时目录和 App 声明的缓存。危险全开仍受硬拒绝约束。
 2. **每次都核。** 路径正规化后再判。符号链接、改名竞赛逃逸失败。
 3. **能力诚实。** 没有 seatbelt/bwrap 一类真正挡住时，写不可用。不得让 App 自己宣布已隔离。
 4. **换后端。** 本地、容器、远程都要再 assert，不能因为进了容器就跳过。
 
 ## 正常、失败、取消、恢复
 
-- 正常：根外路径执行次数为零。
+- 正常时，命令能运行主目录里的工具，不能改写工具或读取下文列出的固定凭据。工作区文件接口与命令工作目录仍限于授权根。
 - 失败：软规则自称已沙箱；没有隔离还报已有。
 - 取消：进行中的本机操作可取消。
 - 恢复：不确定结果对账，不自动再执行。
@@ -35,7 +35,7 @@
 
 ## 怎样才算这块可用
 
-真实桌面 Host 能挡住越根。没有 OS 隔离时能力表写不可用。Mock 不能单独证明隔离。
+真实桌面 Host 能挡住越权写入和敏感文件读取。没有 OS 隔离时能力表写不可用。Mock 不能单独证明隔离。
 
 ## 每次执行前再核一遍
 
@@ -49,7 +49,7 @@
 
 ## 沙箱内点名扩权
 
-命令仍在沙箱里跑，但这一笔可以**点名**再要若干路径或网络（`grants`：绝对路径加 `read` / `write`，或 `network`）；批准后**按声明执行**，不是把沙箱摘掉。它和「逃出沙箱」（`escalate`）是两件事，一笔只能说一句。
+读取普通文件无需点名。命令可用 `grants` 申请额外的写入路径或网络。显式声明的路径（绝对路径加 `read` / `write`）仍按原规则核验、审批和记录。`escalate` 单独申请按次扩大写入范围，仍受硬边界保护。
 
 1. **形状归 Host 合同，两道边界各核一次。** 工作区准备时核第一道（绝对路径、非空、去重排序），Host 执行前再核一道——绕开 JS 直接打 Host 入口的也一样，坏声明零进程。
 2. **档位里没有的才算多要。** 全开档下的路径、已开网时的网络本来就有，不再问；其余问一次（`sandbox-grant`）：显式 allow 和沙箱里批过的批准盖不过，只有当时一并批了这些点名的批准（带盖得住的 `grants`，或带 `escalation`）免得掉；点名里有真凭据路径的整笔硬拒；`never` 把它变成拒绝。
@@ -72,9 +72,23 @@
 
 ## 操作系统命令隔离与缺失时的选择（D-28）
 
-Host 在握手时按本机实际启动结果报告隔离能力。支持时前台、后台及交互进程使用同一路径，工作区默认断网，允许授权工作目录及已声明的路径，Host 存储始终不可给子进程。授权根、硬拒与审批照常生效。探测失败不妨碍建 Runtime 和普通读写，但未获知情授权不得执行外部命令。App 展示风险并取得用户同意后，可在新 Node Host 装配时提供 `sandboxUnavailable: "user-approved"`。这一声明只在能力缺失时有意义，不会改变能力表，也不能满足 `require: ["sandbox"]` 或关闭已提供的隔离。启动失败不再次执行。
+Host 在握手时按本机实际启动结果报告隔离能力。前台、后台及交互进程由同一 Host 入口启动。沙箱内的进程默认可以读取和运行全盘普通文件，包括主目录下的工具和数据，无需 App 逐目录声明。写入限于授权工作区、每条命令自己的临时目录和 [`commandCaches`](../workspace/command.md)。已有的按次写授权、Git 诊断与检出、默认断网和 CONNECT 规则不变。普通命令能看到工作区及其上级的 `.git`，其中只可读 `HEAD`。
 
-Rust/Tauri 与 Node 在 macOS 共用 Seatbelt 策略。在 Linux x64、arm64 上共用 Bubblewrap 参数和由 scripts/linux-seccomp.c 生成的过滤器。只挂载系统工具、执行入口、授权的工作区或额外路径，以及 App 声明的工具与缓存目录和这条命令自己的临时目录。探测实际执行并确认成功，缺少系统工具、内核能力或用户命名空间时照实报告缺失。当前只有 macOS 支持显式启用按次扩大至整个工作区外。Linux 仍可按次点名额外路径。缺失时，受信原生 App 可调用 `set_sandbox_unavailable_consent(app, approved)` 更新知情同意。每次新建原生 Host 默认未同意。WebView 无此授权写口，已安装的系统隔离不受影响。
+**凭据保护（D-59）。** 固定凭据和 Host 存储直接关系到密钥隔离和 Host 路径边界。命令目录和文件状态在启动时才确定，类型检查和构建检查无法代替运行时检查。Linux 从命令目录开始遍历，先检查根路径本身及其各段，防止从受保护目录内部开始就漏掉保护。落在硬敏感路径或 `.git` 内的挂载不能派出，`node_modules` 只读。其余相邻配置照常可读。
+
+探测失败不妨碍建 Runtime 和普通读写，但未获知情授权不得执行外部命令。App 展示风险并取得用户同意后，可在新 Node Host 装配时提供 `sandboxUnavailable: "user-approved"`。这一声明只在能力缺失时有意义，不会改变能力表，也不能满足 `require: ["sandbox"]` 或关闭已提供的隔离。启动失败不再次执行。
+
+Node 与 Rust/Tauri 在同一平台使用相同规则。**macOS** 的 Seatbelt 在每次访问时对全盘路径匹配[硬敏感判据](../../kernel/context/ignore.md)，无需遍历。**Linux**（x64、arm64）通过 [Bubblewrap](https://manpages.debian.org/testing/bubblewrap/bwrap.1.en.html) 和 `scripts/linux-seccomp.c` 生成的过滤器隔离命令。根文件系统只读，`/dev`、`/proc`、`/run`、`/sys` 单独隔离。Host 先挂载命令目录，再按具体路径遮挡。
+
+- **固定位置始终保护。** 每条命令启动前直接检查 Host 存储根和主目录下的 `.ssh`、`.aws`、`.config/gcloud`、`.azure`、`.gnupg`、`.vault-token`、`.terraform.d`、`.npmrc`、`.netrc`、`.pypirc`、`.pgpass`、`.git-credentials`、`.config/git/credentials`、`.cargo/credentials`、`.cargo/credentials.toml`。无需列出主目录。已存在的目录用空的只读 tmpfs 遮住，文件用只读的 `/dev/null` 遮住。`.ssh` 整目录受保护。
+- **按名称匹配只在工作区和可写目录内生效。** 包括只读 Git 诊断的工作区、当次 `TMPDIR`、缓存和按次授权的可写目录。每条命令只遍历一次重叠部分，不跟随符号链接，跳过只读的 `node_modules` 和已遮住的目录。真实 `.env`、私钥名等按现有判据处理，保留 `.env.example`、独立的 `.pub` 和公开证书。对工作区上级直接检查 `.git`，不遍历上级目录。
+- **Linux 的范围限制。** 工作区和可写树以外，仅按名称命中的路径不会被遮住。例如另一个未扫描项目的 `.env` 和 `.git/config` 可能可读。跳过的子树和枚举后新出现的路径也没有自动的名称保护。固定位置不受遍历范围影响。这个差异只涉及沙箱进程，工作区文件接口仍逐次核验路径。
+
+Linux 的按路径挂载方式与 [Claude Code 的 sandbox-runtime](https://github.com/anthropics/sandbox-runtime#readme) 和 [Codex CLI](https://developers.openai.com/codex/sandboxing) 使用的 Bubblewrap 机制相同。具体保护范围以上述规则为准。为保持网络隔离，Host 从 [`/proc/net/unix`](https://man7.org/linux/man-pages/man5/proc_pid_net.5.html) 取得已绑定的绝对路径，核实仍是套接字后遮挡，不遍历所在目录。获准联网时只挂入当次 CONNECT 中继。
+
+验收时用 `pnpm exec vitest run packages/sdk/test/host-isolation-linux.test.ts packages/sdk/test/host-command-directories.live.test.ts packages/sdk/test/host-sandbox.live.test.ts` 检查实际遍历过的目录、隔离命令能读到的内容和网络。用 `pnpm quality:rust` 核对原生 Host。真实 Bubblewrap 行为须在 Linux 验证。
+
+探测实际执行并确认成功，缺少系统工具、内核能力或用户命名空间时照实报告缺失。当前只有 macOS 支持显式启用按次扩大至整个工作区外写入。Linux 仍可按次点名额外路径。缺失时，受信原生 App 可调用 `set_sandbox_unavailable_consent(app, approved)` 更新知情同意。每次新建原生 Host 默认未同意。WebView 无此授权写口，已安装的系统隔离不受影响。
 
 前台、后台和交互在直系进程退出但同进程组仍运行时保留取消通路。取消或关闭时停止同组工作，未取消的后台子进程沿用 HP-23 的收尾宽限。已回收的主进程号不用于单独发信号。
 

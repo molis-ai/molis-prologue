@@ -360,6 +360,10 @@ it.runIf(process.platform === "darwin" || process.platform === "linux")("隔离�
   mkdirSync(outsideTarget, { recursive: true });
   writeFileSync(join(work, ".env.prod_sample"), "SECRET_VALUE=1\n");
   writeFileSync(join(work, ".env.example"), "PUBLIC_VALUE=1\n");
+  writeFileSync(join(outsideRepoGit, "HEAD"), "ref: refs/heads/main");
+  writeFileSync(join(outsideRepoGit, "config"), "private");
+  writeFileSync(join(project, "outside-repo", ".env"), "private");
+  writeFileSync(join(project, "outside-repo", "note"), "public");
   symlinkSync(outsideTarget, join(work, "link-stage"));
 
   const host = createNodeHost({ storageRoot: join(project, "state") });
@@ -370,13 +374,26 @@ it.runIf(process.platform === "darwin" || process.platform === "linux")("隔离�
     const readAttempt = await host.runCommand({
       rootRef,
       executable: "node",
-      argv: ["-e", "const fs=require('node:fs');let s='denied';try{s=fs.readFileSync('.env.prod_sample','utf8').trim()}catch{}console.log(JSON.stringify([s,fs.readFileSync('.env.example','utf8').trim()]))"],
+      argv: ["-e", "const fs=require('node:fs');let s='denied';try{s=fs.readFileSync('.env.prod_sample','utf8') || 'denied'}catch{}console.log(JSON.stringify([s,fs.readFileSync('.env.example','utf8').trim()]))"],
       cwd: ".",
       envAllowlist: ["PATH"],
       timeoutMs: 5000,
     });
     expect(readAttempt.exitCode).toBe(0);
     expect(JSON.parse(readAttempt.stdout)).toEqual(["denied", "PUBLIC_VALUE=1"]);
+
+    const sibling = await host.runCommand({
+      rootRef, executable: "node", cwd: ".", envAllowlist: ["PATH"], timeoutMs: 5000,
+      argv: ["-e", `
+        const fs = require("node:fs");
+        const read = path => { try { return fs.readFileSync("../outside-repo/" + path, "utf8"); } catch { return null; } };
+        console.log(JSON.stringify([read("note"), fs.existsSync("../outside-repo/.git"), read(".git/HEAD"), read(".git/config"), read(".env")]));
+      `],
+    });
+    expect(sibling.exitCode, sibling.stderr).toBe(0);
+    // This unrelated repository is neither a command tree nor an ancestor that Git probes.
+    const outside = process.platform === "linux" ? "private" : null;
+    expect(JSON.parse(sibling.stdout)).toEqual(["public", true, "ref: refs/heads/main", outside, outside]);
 
     await expect(host.runCommand({
       rootRef,

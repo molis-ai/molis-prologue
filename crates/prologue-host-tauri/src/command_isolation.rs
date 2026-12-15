@@ -10,90 +10,61 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub(crate) struct CommandIsolation {
     store: PathBuf,
     allow_command_escalation: bool,
-    directories: CommandDirectories,
+    caches: Vec<PathBuf>,
     ready: bool,
     approved_if_missing: AtomicBool,
 }
 
-/// What the App lets every isolated command use beyond its workspace: toolchains to read and run, caches to read and
-/// write (`commandToolchains` / `commandCaches`). The same rules as the Node Host's options, checked when the plugin starts.
-#[derive(Default)]
-pub(crate) struct CommandDirectories {
-    pub(crate) toolchains: Vec<PathBuf>,
-    pub(crate) caches: Vec<PathBuf>,
-}
-
-impl CommandDirectories {
-    pub(crate) fn validated(
-        toolchains: &[PathBuf],
-        caches: &[PathBuf],
-        store: &Path,
-    ) -> Result<Self, HostError> {
-        let home = std::env::var_os("HOME").and_then(|home| Path::new(&home).canonicalize().ok());
-        let store = store.canonicalize().unwrap_or_else(|_| store.to_path_buf());
-        let check = |paths: &[PathBuf], write: bool| -> Result<Vec<PathBuf>, HostError> {
-            let mut out: Vec<PathBuf> = Vec::new();
-            for raw in paths {
-                let invalid = || {
-                    HostError::new(
-                        "RUNTIME_OPTIONS_INVALID",
-                        "commandToolchains and commandCaches take existing absolute directories, never /, the home directory or above it, the Host's store, a .git or node_modules tree, the person's Git configuration or a protected path, and never overlapping each other.",
-                    )
-                };
-                if !raw.is_absolute() {
-                    return Err(invalid());
-                }
-                let real = raw.canonicalize().map_err(|_| invalid())?;
-                let parts: Vec<&str> = real.to_str().ok_or_else(invalid)?.split('/').collect();
-                let segment = |name: &str| parts.iter().any(|part| part.eq_ignore_ascii_case(name));
-                if real.parent().is_none()
-                    || home.as_deref().is_some_and(|home| home.starts_with(&real))
-                    || (write
-                        && home.as_deref().is_some_and(|home| {
-                            home.join(".gitconfig").starts_with(&real)
-                                || home.join(".config").join("git").starts_with(&real)
-                        }))
-                    || real.starts_with(&store)
-                    || store.starts_with(&real)
-                    || crate::workspace::hits_hard_sensitive(&parts)
-                    || segment(".git")
-                    || (write && segment("node_modules"))
-                    || !real.is_dir()
-                {
-                    return Err(invalid());
-                }
-                if !out.contains(&real) {
-                    out.push(real);
-                }
-            }
-            Ok(out)
-        };
-        let toolchains = check(toolchains, false)?;
-        let caches = check(caches, true)?;
-        if toolchains.iter().any(|tool| {
-            caches
-                .iter()
-                .any(|cache| tool.starts_with(cache) || cache.starts_with(tool))
-        }) {
-            return Err(HostError::new(
-                "RUNTIME_OPTIONS_INVALID",
-                "A command toolchain and a command cache must not overlap.",
-            ));
+/// Check the App's writable command caches once, when the plugin starts.
+pub(crate) fn command_caches(paths: &[PathBuf], store: &Path) -> Result<Vec<PathBuf>, HostError> {
+    let home = std::env::var_os("HOME").and_then(|home| Path::new(&home).canonicalize().ok());
+    let store = store.canonicalize().unwrap_or_else(|_| store.to_path_buf());
+    let invalid = || {
+        HostError::new(
+            "RUNTIME_OPTIONS_INVALID",
+            "commandCaches takes existing absolute directories, never /, the home directory or above it, the Host's store, a .git or node_modules tree, the person's Git configuration or a protected path.",
+        )
+    };
+    let mut caches = Vec::new();
+    for raw in paths {
+        if !raw.is_absolute() {
+            return Err(invalid());
         }
-        Ok(Self { toolchains, caches })
+        let real = raw.canonicalize().map_err(|_| invalid())?;
+        let parts: Vec<&str> = real.to_str().ok_or_else(invalid)?.split('/').collect();
+        let segment = |name: &str| parts.iter().any(|part| part.eq_ignore_ascii_case(name));
+        if real.parent().is_none()
+            || home.as_deref().is_some_and(|home| {
+                home.starts_with(&real)
+                    || home.join(".gitconfig").starts_with(&real)
+                    || home.join(".config").join("git").starts_with(&real)
+            })
+            || real.starts_with(&store)
+            || store.starts_with(&real)
+            || crate::workspace::hits_hard_sensitive(&parts)
+            || segment(".git")
+            || segment("node_modules")
+            || !real.is_dir()
+        {
+            return Err(invalid());
+        }
+        if !caches.contains(&real) {
+            caches.push(real);
+        }
     }
+    Ok(caches)
 }
 
 impl CommandIsolation {
     pub(crate) fn new(
         store: PathBuf,
         allow_command_escalation: bool,
-        directories: CommandDirectories,
+        caches: Vec<PathBuf>,
     ) -> Self {
         Self {
             store,
             allow_command_escalation,
-            directories,
+            caches,
             ready: platform::available(),
             approved_if_missing: AtomicBool::new(false),
         }
@@ -147,7 +118,7 @@ impl CommandIsolation {
             options,
             grants,
             endpoint,
-            &self.directories,
+            &self.caches,
             temp,
         )
     }
@@ -202,7 +173,7 @@ mod platform {
         _: &SpawnOptions,
         _: Option<&CommandGrants>,
         _: Option<&Endpoint>,
-        _: &CommandDirectories,
+        _: &[PathBuf],
         _: Option<&Path>,
     ) -> Result<Command, HostError> {
         Err(missing())
@@ -219,7 +190,8 @@ mod platform {
     use std::process::Stdio;
     use std::sync::LazyLock;
 
-    #[cfg(target_os = "linux")]
+    // Exercise the Linux mount plan on macOS CI too, without launching bwrap.
+    #[cfg(any(target_os = "linux", test))]
     mod linux;
     #[cfg(target_os = "macos")]
     mod macos;
@@ -232,12 +204,9 @@ mod platform {
     struct Scope<'a> {
         root: &'a Path,
         store: &'a Path,
-        /// The App's toolchains (read and run), caches (read and write), and this command's own temporary directory.
-        toolchains: &'a [PathBuf],
         caches: &'a [PathBuf],
         temp: Option<&'a Path>,
         entry: &'a Path,
-        file: &'a Path,
         grants: Option<&'a CommandGrants>,
         metadata: Option<&'a Path>,
         source: Option<&'a Path>,
@@ -362,7 +331,7 @@ mod platform {
 
     #[expect(
         clippy::too_many_arguments,
-        reason = "Scope, grants, network, directories and the temporary directory are one launch"
+        reason = "Scope, grants, network, caches and the temporary directory are one launch"
     )]
     pub(super) fn prepare(
         command: Command,
@@ -371,7 +340,7 @@ mod platform {
         options: &SpawnOptions,
         grants: Option<&CommandGrants>,
         endpoint: Option<&Endpoint>,
-        directories: &CommandDirectories,
+        caches: &[PathBuf],
         temp: Option<&Path>,
     ) -> Result<Command, HostError> {
         let store = store.canonicalize().map_err(|_| denied())?;
@@ -453,11 +422,9 @@ mod platform {
         let scope = Scope {
             root,
             store: &store,
-            toolchains: &directories.toolchains,
-            caches: &directories.caches,
+            caches,
             temp,
             entry: &entry,
-            file: &file,
             grants,
             metadata: meta,
             source: origin,
@@ -503,6 +470,78 @@ mod platform {
 mod tests {
     use super::*;
 
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn command_can_run_a_home_program_but_cannot_change_its_data_or_read_credentials() {
+        use std::os::unix::fs::PermissionsExt;
+        let scratch = tempfile::tempdir().unwrap();
+        let base = scratch.path().canonicalize().unwrap();
+        let root = base.join("work");
+        let home = base.join("home");
+        let store = base.join("store");
+        let cache = base.join("cache");
+        for dir in [
+            &root,
+            &store,
+            &cache,
+            &home.join("somewhere/bin"),
+            &home.join(".local/share"),
+        ] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let data = home.join(".local/share/x");
+        let script = home.join("somewhere/bin/probe");
+        std::fs::write(&data, "home data").unwrap();
+        std::fs::write(&script, "#!/bin/sh\ncat \"$HOME/.local/share/x\"\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(store.join("private"), "fixture").unwrap();
+        std::fs::write(cache.join(".vault-token"), "fixture").unwrap();
+        std::fs::write(root.join(".env"), "fixture").unwrap();
+        let caches = command_caches(std::slice::from_ref(&cache), &store).unwrap();
+        let host = CommandIsolation::new(store, false, caches);
+        if !host.ready {
+            assert!(
+                cfg!(target_os = "linux")
+                    && std::env::var_os("PROLOGUE_REQUIRE_LINUX_SANDBOX").is_none()
+            );
+            return;
+        }
+        let options = SpawnOptions {
+            root: Some(root.clone()),
+            ..Default::default()
+        };
+        let mut command = Command::new("sh");
+        command
+            .current_dir(&root)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", home)
+            .args([
+                "-c",
+                r#""$HOME/somewhere/bin/probe" || exit 1
+               if echo changed > "$HOME/.local/share/x"; then exit 2; fi
+               cat ../store/private ../cache/.vault-token .env
+               echo saved > ../cache/entry"#,
+            ]);
+        let result = host
+            .prepare(command, &options, None, None, None)
+            .unwrap()
+            .current_dir(root)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.stdout, b"home data");
+        assert_eq!(std::fs::read_to_string(data).unwrap(), "home data");
+        assert_eq!(
+            std::fs::read_to_string(cache.join("entry")).unwrap(),
+            "saved\n"
+        );
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn multiple_path_names_reach_their_shared_program() {
@@ -512,11 +551,7 @@ mod tests {
         let script = root.join("multi");
         std::fs::write(&script, "#!/bin/sh\necho \"${0##*/}\"\n").unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let host = CommandIsolation::new(
-            PathBuf::from("/var/empty"),
-            false,
-            CommandDirectories::default(),
-        );
+        let host = CommandIsolation::new(PathBuf::from("/var/empty"), false, Vec::new());
         let options = SpawnOptions {
             root: Some(root.canonicalize().unwrap()),
             ..Default::default()
@@ -537,54 +572,38 @@ mod tests {
     }
 
     #[test]
-    fn command_directories_take_only_existing_absolute_directories_inside_the_boundaries() {
+    fn command_caches_take_only_existing_absolute_directories_inside_the_boundaries() {
         let scratch = tempfile::tempdir().expect("scratch");
         let store = scratch.path().join("store");
-        let tools = scratch.path().join("tools");
-        let nested = tools.join("cache");
+        let cache = scratch.path().join("cache");
         let modules = scratch.path().join("node_modules");
-        for dir in [&store, &nested, &modules] {
+        let protected = scratch.path().join(".config/gcloud");
+        for dir in [&store, &cache, &modules, &protected] {
             std::fs::create_dir_all(dir).expect("dir");
         }
-        let check = |toolchains: &[PathBuf], caches: &[PathBuf]| {
-            CommandDirectories::validated(toolchains, caches, &store)
-        };
-        let one = std::slice::from_ref;
-        assert!(check(one(&tools), &[]).is_ok());
-        assert!(
-            check(one(&modules), &[]).is_ok(),
-            "a toolchain may live in node_modules"
-        );
-        let refused = [
+        let check = |paths: &[PathBuf]| command_caches(paths, &store);
+        for path in [
             PathBuf::from("/"),
             PathBuf::from("relative"),
             scratch.path().join("missing"),
             store.clone(),
-        ];
-        for path in &refused {
-            assert!(check(one(path), &[]).is_err(), "{path:?}");
+            modules,
+            protected,
+        ] {
+            assert!(check(std::slice::from_ref(&path)).is_err(), "{path:?}");
         }
         assert!(
-            check(&[], one(&modules)).is_err(),
-            "a cache is never written in node_modules"
-        );
-        assert!(
-            check(one(&tools), one(&nested)).is_err(),
-            "a toolchain and a cache never overlap"
-        );
-        assert!(
-            check(&[tools.clone(), tools.clone()], &[])
-                .is_ok_and(|dirs| dirs.toolchains.len() == 1),
+            check(&[cache.clone(), cache]).is_ok_and(|dirs| dirs.len() == 1),
             "duplicates are one directory"
         );
         if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
             assert!(
-                check(one(&home), &[]).is_err(),
+                check(std::slice::from_ref(&home)).is_err(),
                 "never the home directory itself"
             );
             if let Some(parent) = home.parent() {
                 assert!(
-                    check(&[parent.to_path_buf()], &[]).is_err(),
+                    check(&[parent.to_path_buf()]).is_err(),
                     "never anything holding the home directory"
                 );
             }
@@ -597,7 +616,7 @@ mod tests {
         let init = || CommandIsolation {
             store: store.clone(),
             allow_command_escalation: true,
-            directories: CommandDirectories::default(),
+            caches: Vec::new(),
             ready: false,
             approved_if_missing: AtomicBool::new(false),
         };
@@ -641,7 +660,7 @@ mod tests {
         std::fs::create_dir_all(&outside_nm).unwrap();
         let store = temp.path().join("store");
         std::fs::create_dir_all(&store).unwrap();
-        let host = CommandIsolation::new(store, false, CommandDirectories::default());
+        let host = CommandIsolation::new(store, false, Vec::new());
         if !host.ready {
             return;
         }
@@ -729,7 +748,7 @@ mod tests {
                 .unwrap()
                 .success()
         );
-        let host = CommandIsolation::new(store, false, CommandDirectories::default());
+        let host = CommandIsolation::new(store, false, Vec::new());
         let canonical_root = root.canonicalize().unwrap();
         let options = SpawnOptions {
             root: Some(canonical_root.clone()),

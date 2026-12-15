@@ -527,12 +527,12 @@ impl Processes {
         sandbox: Arc<Mutex<String>>,
         store: PathBuf,
         allow_command_escalation: bool,
-        directories: crate::command_isolation::CommandDirectories,
+        caches: Vec<PathBuf>,
     ) -> Self {
         self.isolation = Some(crate::command_isolation::CommandIsolation::new(
             store,
             allow_command_escalation,
-            directories,
+            caches,
         ));
         self.sandbox = Some(sandbox);
         self

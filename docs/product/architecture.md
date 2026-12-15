@@ -359,7 +359,7 @@ SDK 执行笼仅用于硬守不可退让的五条硬安全底线（永不可配�
 所有阈值统一收口到 `createRuntime({ config })` 下的 **16 个模块分组**（`packages/sdk/src/composition/core/config.ts`）：
 `agent` / `context` / `tool` / `skill` / `session` / `orchestration` / `resource` / `"ui-control"` / `delivery` / `background` / `waits` / `source` / `character` / `memory` / `workspace` / `model`。
 
-- **Host 选项不在 `config` 中**：机器与原生环境事实（代理、额外 CA、`allowedPrivateHosts`、`commandHosts`、`sandboxUnavailable`、`allowCommandEscalation`、`commandToolchains`、`commandCaches`、输出滑动窗口、租约轮询间隔）通过 `createNodeHost({...})` 或 Tauri `tauri.conf.json` 的 `plugins["prologue-host-tauri"]` 注入。
+- **Host 选项不在 `config` 中**：机器与原生环境事实（代理、额外 CA、`allowedPrivateHosts`、`commandHosts`、`sandboxUnavailable`、`allowCommandEscalation`、`commandCaches`、输出滑动窗口、租约轮询间隔）通过 `createNodeHost({...})` 或 Tauri `tauri.conf.json` 的 `plugins["prologue-host-tauri"]` 注入。
 - **顶层 `CreateRuntimeInput` 只留实现注入、策略/权限口与装配声明**：如 `host`、`preset`、`slots`、`require`、`network`、`posture`、`rules`、`approvalPolicy`、`permissions`、`audit`、`packResolver`、`vectorRecall`、`memoryAuthority`、`typeSafeAdapters`/`imageAdapters`/`speechAdapters`/`transcriptAdapters`/`webSearchAdapters`、`objectiveVerifiers`、`boardAccess`、`sessionsReach`、`conditionCheckers`、`storageGuard` 等。
 - **默认值归各模块**（`DEFAULT_*`，装配根 `composition/core/config.ts` 在 `createRuntime` 首个异步操作前同步快照，只挂引用不抄数字）：
   - `agent.maxTurns` 默认 `20`，`agent.maxWallClockMs` 默认 `15 min`；
@@ -403,7 +403,7 @@ SDK 执行笼仅用于硬守不可退让的五条硬安全底线（永不可配�
 ### 17.2 Host 协议 5.0、OS 命令隔离与工作区检索
 
 - **Host 协议 5.0 成对采用**：当前 SDK 与原生桌面 Host 统一使用 Host 协议 5.0，升级与回退成对进行，旧主版本在握手报 `HOST_PROTOCOL_MISMATCH`。
-- **OS 命令隔离的执行主人**：Node 与桌面 Host 通过握手诚实报告真实 OS 命令隔离能力（macOS Seatbelt / Linux `bwrap`+seccomp）；消费 App 负责缺失风险提示与用户知情选择。Host 在进程启动边界对冻结请求执行隔离，普通命令、后台、交互、写后检查、Hook 与 stdio MCP 复用同一入口；未授权的无隔离启动在进程创建前失败，隔离启动后绝不以裸进程重试。命令升级（`allowCommandEscalation`）与缺失隔离知情选择彼此独立，见 [工作区命令](requirements/modules/workspace/command.md)。
+- **OS 命令隔离的执行主人**：Node 与桌面 Host 通过握手诚实报告真实 OS 命令隔离能力（macOS Seatbelt / Linux `bwrap`+seccomp）；消费 App 负责缺失风险提示与用户知情选择。Host 在进程启动边界对冻结请求执行隔离，普通命令、后台、交互、写后检查、Hook 与 stdio MCP 复用同一入口；未授权的无隔离启动在进程创建前失败，隔离启动后绝不以裸进程重试。隔离命令可以读取、执行工作区外的普通文件，默认只写工作区、各自的临时目录和 App 声明的缓存。按次扩大写入范围（`allowCommandEscalation`）与缺失隔离知情选择彼此独立，见 [工作区命令](requirements/modules/workspace/command.md)。
 - **工作区文本选区与检索**：应用与模型统一经 `WorkspaceReader.search` / `find`。Host 只经 `listDir`、`readFile`（支持行窗选区与全文摘要）按授权根强制真实路径与权限，不再提供原生 `workspace_search` IPC；`Workspace` 仅在交付可访问全文后登记版本，观测表对外部只读。
 - **持久检查点与代理建连复核**：持久检查点由 Host 持有，冷启动仅按需建元数据索引、不预载快照，确认回退时重读并验原件。代理建连（Node HTTPS 隧道建立后、Tauri IPC 连接后）刷新派出前同步复核，把建连事实与目标是否收到正文分开核验。
 - **Node OAuth 私有存储与凭据枚举**：凭据枚举（`listCredentials`）与 Skill 准备共用 Host 元数据，只有 Host 读密钥并核实标签；Node OAuth 在应用专属私有存储中用单份 AEAD 正文和单一版本保存访问/刷新材料，刷新前按版本取权，销毁一次撤整份。
