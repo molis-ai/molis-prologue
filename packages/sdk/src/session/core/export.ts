@@ -2,6 +2,7 @@ import {
   createPrologueError,
   isPrologueError,
   isProviderReason,
+  isSafeHttpStatus,
   mintRef,
   redactRawPaths,
   redactSecrets,
@@ -51,7 +52,7 @@ function redactStructured(value: unknown): unknown {
       name: value.name,
       code: value.code,
       safeMessage: redactText(value.safeMessage),
-      ...(value.status === undefined ? {} : { status: value.status }),
+      ...(isSafeHttpStatus(value.status) ? { status: value.status } : {}),
       ...safeErrorFlags(value),
     };
   }
@@ -189,10 +190,6 @@ export function deserializeEvents(text: string): readonly ModelEvent[] {
     throw createPrologueError("RUN_NOT_REPLAYABLE", "That run's event ledger is unreadable.");
   }
   return events;
-}
-
-function isSafeHttpStatus(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value) && value >= 400 && value <= 599;
 }
 
 /**

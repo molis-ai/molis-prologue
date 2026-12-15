@@ -15,7 +15,6 @@ import type {
   ModelTarget,
   StopReason,
   ToolCall,
-  UsageReceipt,
   WireMessage,
   WireRequest,
 } from "../../model/core/index.js";
@@ -119,11 +118,6 @@ export interface TurnState {
   failure: Extract<ModelEvent, { type: "failed" }> | undefined;
   /** 这一轮对方报的停止原因。截断续写靠它判。 */
   lastStop: StopReason | undefined;
-  /**
-   * 对方报的用量。**报了就用报的**——估的那份是在没得选时才用的，
-   * 而两者在账上分得开（`source`）。
-   */
-  reportedUsage: UsageReceipt | undefined;
   /** 这一轮最后一次准备好的请求；读原生内容块时要用它。 */
   wired: WireRequest | undefined;
   /** 真正发成功的那个目标；没发成功就是 `undefined`。 */
@@ -224,7 +218,6 @@ export function openTurnState(): TurnState {
     turnText: "",
     failure: undefined,
     lastStop: undefined,
-    reportedUsage: undefined,
     wired: undefined,
     usedTarget: undefined,
     callId: undefined,

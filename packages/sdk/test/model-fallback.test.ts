@@ -21,10 +21,7 @@ const ANSWER = [
   "data: [DONE]\n",
 ];
 
-/**
- * **必须走 `startAgentRun`**：不带 `rootRef` 走的是单次调用那条路，
- * 备选链不在那条路上，测了也证明不了循环这一侧接对了。
- */
+/** 通过 Agent 的真实入口验证循环把策略和目标交给共用的 Model 派发逻辑。 */
 async function agentRun(
   script: MemoryHostOptions["script"],
   fallback?: readonly ModelTarget[],

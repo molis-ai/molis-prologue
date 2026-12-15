@@ -1,3 +1,4 @@
+import type { ModelAttemptFailure, ModelDispatchAttempt } from "../../host/core/index.js";
 import type { ExactRef } from "../../kernel/core/index.js";
 
 /**
@@ -190,6 +191,20 @@ export interface InputOriginal {
  */
 export type InputPointer = Readonly<{ session: string; input: string }>;
 
+/** Final facts of one dispatched handle. The parent usage-recorded event owns callId. */
+export type ModelAttemptReceipt = Readonly<{
+  /** One-based per logical model call, including preparations. */
+  sequence: number;
+  kind: ModelDispatchAttempt["kind"];
+  protocol: ModelProtocol;
+  model: string;
+  /** The last model reported by the provider on this handle. */
+  reportedModel?: string;
+}> & (
+  | Readonly<{ outcome: "completed" | "cancelled" }>
+  | Readonly<{ outcome: "failed"; failure: ModelAttemptFailure }>
+);
+
 export type ModelEvent =
   /** Old opening material omitted only from this continuation; the source Run remains unchanged. */
   | Readonly<{ type: "history-projected"; sourceRun: ExactRef<"run">; omitted: number; reason: "unattributed-opening" }>
@@ -198,7 +213,7 @@ export type ModelEvent =
    * 文字里也留了痕，模型知道；这一条是给 App 的。只带来源种类、原长和上限，不带正文和出处。
    */
   | Readonly<{ type: "context-truncated"; source: string; chars: number; limit: number }>
-  | Readonly<{ type: "model-reported"; model: string }>
+  | Readonly<{ type: "model-reported"; model: string; callId?: string }>
   /**
    * 人这一轮说了什么。
    *
@@ -328,7 +343,7 @@ export type ModelEvent =
    * 备选链**不许静默**：换了模型，用户看到的必须是「它换了」，而不是
    * 一条看不出来源的回答。`why` 是上一个目标失败的稳定说法。
    */
-  | Readonly<{ type: "fallback"; from: string; to: string; why: string }>
+  | Readonly<{ type: "fallback"; from: string; to: string; why: string; callId?: string }>
   /**
    * 这次调用先等一会儿再发同一个目标：对方限流、暂时不可用，或者还没派出就挂了。
    *
@@ -548,7 +563,7 @@ export type ModelEvent =
       changes: readonly Readonly<{ path: string; byteLength: number; digest: string; checkpointId: string }>[];
     }>
   /** 原用量账已记下这次调用；位于 Run 终态之前，可直接回放，不能再次记账。 */
-  | Readonly<{ type: "usage-recorded"; callId: string; toolCallId?: string; receipt: import("./usage.js").UsageReceipt }>
+  | Readonly<{ type: "usage-recorded"; callId: string; attempt?: ModelAttemptReceipt; toolCallId?: string; receipt: import("./usage.js").UsageReceipt }>
   /**
    * 同一条会话换了角色。
    *

@@ -35,6 +35,8 @@ export async function createRuntime(
 /** Assemble the owners before handing the application its public view. */
 export async function assembleRuntime(input: CreateRuntimeInput): Promise<RuntimeScope> {
   input = { ...input,
+    ...(input.defaults && { defaults: { ...input.defaults,
+      ...(input.defaults.retry && { retry: Object.freeze({ ...input.defaults.retry }) }) } }),
     ...(input.config === undefined ? {} : { config: snapshotModuleConfig(input.config) }),
     ...(input.objectiveVerifiers === undefined ? {} : { objectiveVerifiers: freezeObjectiveVerifiers(input.objectiveVerifiers) }),
   };

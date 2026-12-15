@@ -303,6 +303,17 @@ export function assertResolvedAddressesArePublic(
   }
 }
 
+/** Scheme, host and path only: no user name or password, query or fragment. */
+export function bareEndpoint(endpoint: string): string {
+  try {
+    const url = new URL(endpoint);
+    return url.origin + url.pathname;
+  } catch {
+    const cut = endpoint.search(/[?#]/u);
+    return (cut < 0 ? endpoint : endpoint.slice(0, cut)).replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/iu, "$1");
+  }
+}
+
 export interface CheckedTarget {
   readonly url: string;
   /** `https://host:port`。密钥只能注给签发许可时的那个来源。 */

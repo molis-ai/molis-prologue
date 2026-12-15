@@ -8,12 +8,13 @@ import { createPrologueError, isPrologueError, mintRef, validateExactRef, type E
 import type {
   ModelEvent,
   ModelParamDefaults,
+  ModelRetry,
   ResourceBinding,
   SelectAdapter,
   StartRunInput,
   UsageLedger,
 } from "../../model/core/index.js";
-import { currentEvents, withParamDefaults } from "../../model/core/index.js";
+import { currentEvents, paramsForTarget, withParamDefaults } from "../../model/core/index.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
 import { assertAssembled, type AssembledModules, type ScopedStorage } from "../../runtime/core/index.js";
 import { adoptedEntries, metadataFrom, SessionAnnotations } from "./annotations.js";
@@ -377,6 +378,7 @@ export interface SessionDeps {
    * 自己的默认，只把它和这一次显式给的合起来再走同一条预检——所以配了
    * 一档而 adapter 不支持，失败和调用方自己写错一样，发出前、零出网。
    */
+  readonly modelRetry?: (hasFallback: boolean) => ModelRetry | undefined;
   readonly modelParamDefaults?: (sessionId: string, protocol?: StartRunInput["protocol"]) => ModelParamDefaults;
   /** 这条会话的模型超时默认档（`config.model.timeoutMs`）。按次给的 `timeoutMs` 盖它。 */
   readonly modelTimeoutMs?: (sessionId: string) => number | undefined;
@@ -865,7 +867,12 @@ function makeSession(
         if (inputs !== undefined) options?.onCarried?.(carryIds);
         let dispatched = false;
         const run = startRun({
-          ...(drive === undefined && { onSingleDispatch: () => { dispatched = true; } }),
+          ...(drive === undefined && {
+            onSingleDispatch: () => { dispatched = true; },
+            modelRetry: deps.modelRetry?.(!!start.fallback?.length),
+            fallbackParams: target => withParamDefaults(deps.modelParamDefaults?.(seed.id, target.protocol),
+              paramsForTarget(start, target)),
+          }),
           startedAtMs,
           ...(deps.beforeSingleDispatch && { beforeSingleDispatch: deps.beforeSingleDispatch }),
           host: deps.summary?.host ?? deps.host,

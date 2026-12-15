@@ -2,6 +2,7 @@ export { withoutLiftedCalls, type LiftedRanges } from "./types.js";
 export type {
   ModelAuthScheme,
   InputPointer,
+  ModelAttemptReceipt,
   ModelEvent,
   ModelTarget,
   ModelMessage,
@@ -154,3 +155,5 @@ export * from "./model-response.js";
 export * from "./typesafe-surface.js";
 export * from "./image-surface.js";
 export * from "./speech-surface.js";
+
+export { keyFor, sendModelAttempts, type ModelRetry } from "./attempts.js";

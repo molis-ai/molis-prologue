@@ -51,6 +51,8 @@
 
 稳定规则以各模块 Contract 和 [`docs/product/architecture.md`](../../../../docs/product/architecture.md) 为准。
 
+装配根在握手前复制 App 传入的 `defaults.retry`。内置 Agent 直接使用解析后的策略。单次 Run 显式配置重试或提供非空备选链时使用同一策略和随机源，其他单次 Run 沿用单发。每次选择由 [Model](../model/README.md) 执行。
+
 ## 落点
 
 `core/` 内部实现与状态，`api/` 本模块对外入口与类型，`plugin/` 真实适配器。**只建真的有内容的那几个**，不为对称留空目录。

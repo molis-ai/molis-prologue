@@ -17,6 +17,7 @@ export {
   errorFromUnknown,
   isPrologueError,
   isProviderReason,
+  isSafeHttpStatus,
   type PrologueError,
   type PrologueErrorCode,
   type ProviderReason,

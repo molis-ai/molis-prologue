@@ -86,13 +86,21 @@ Current authorization and durable directory identity have separate lifetimes (`W
 
 ## MCP HTTP 网络合同
 
-Node 装配允许可信 App 通过 `beforeNetworkDispatch` 在每次 fetch 前收紧当前调用的授权（含 MCP HTTP 与重定向）；异步复核受原请求的取消/超时约束。拒绝为 `EFFECT_NOT_AUTHORIZED`，Host 继续独占派发事实，原网络和凭据政策不可被回调放宽。旧 `beforeModelDispatch` 只检查 model 通道，若两者都有则都执行。没有新增 Runtime 配置或存储。
+Node 装配允许可信 App 通过 `beforeNetworkDispatch` 在每次 fetch 前收紧当前调用的授权（含 MCP HTTP 与重定向）；异步复核受原请求的取消/超时约束。拒绝为 `EFFECT_NOT_AUTHORIZED`，Host 继续独占派发事实，原网络和凭据政策不可被回调放宽。`beforeModelDispatch` 只检查 model 通道，若两者都有则都执行。没有新增 Runtime 配置或存储。
 
 MCP 取消先停止 Host 执行再读取其派发事实。Host 明确从未派发时保持 `CANCELLED`，不向远端发送无对应请求的取消通知；已派发或无法核实时保留需对账语义。
 
 既有 network 准备口可选 POST/DELETE，只有 `mcp` 通道可 DELETE；现有 `model`/`web` 的通道、目标、重定向和凭据约束继续生效。可选 `onResponse` 只提供有限的 `status`/`contentType`/`mcpSessionId`，先于正文，非成功状态同样可见；不暴露任意头。无认证 `web`/`mcp` 仍签发一次性派出许可；`model` 仍要凭据（显式允许的本地回环或 `allowedPrivateHosts` 除外）。Native/Node 必须同义，取消与真实派出状态只由 Host 回答，UTF-8 跨块不损坏；未装配仍零外发。
 
 For optional network response metadata, supplying `onResponse` opts into status handling: a fully consumed non-2xx response may complete and the consumer handles its status. Omitting the callback preserves the existing MODEL_HTTP_ERROR behavior. Unrequested metadata is not parsed; MCP session ids are read and exposed only for the MCP channel. A model request without a credential (`authScheme: "none"`) is allowed only to explicitly enabled loopback, and on Node also to App-named private hosts (`allowedPrivateHosts`). Rejected handle reuse preserves the original terminal inspect status.
+
+## 模型派发前的核准
+
+普通 Run 和内置 Agent 通过 JS 的 `executeModelNetwork` 传入可选字段 `modelAttempt`。**逐次核准是 Node Host 的可选能力。** 配置 `createNodeHost({ beforeModelDispatch })` 后，首次发送、重试和切换目标前，App 都会收到只读的尝试信息。端点只保留来源和路径，去掉用户信息、查询和片段，不传凭据引用、请求体或请求头。重定向逐跳复核当前地址，仍属同一 Host 句柄。非 Run 流量（例如探活）可没有参数。抛错或拒绝 Promise 会阻止本次发送。
+
+`beforeModelDispatch` 用于即时授权判断，须在连接时限内答复。需要人工确认时，App 应在发起调用前取得决定，不能在钩子里等人点击。连接计时从逐跳核准前开始，普通模型调用使用 `timeoutMs`。首次派出前核准超时会以 `MODEL_NETWORK_FAILED` 结束这次尝试，Host 记录未派出，SDK 再按剩余时间、重试策略和备选链决定是否重试或切换。若先前已有重定向请求发出，仍保留已派出事实。
+
+`modelAttempt` 不上网、不进原生 IPC。Tauri Host 忽略该字段，暂无 `beforeModelDispatch`，重试和切换不会请 App 逐次核准。原有 `beforeDispatch` 检查照常执行。自定义 JS Host 实现 `executeModelNetwork` 时可以读取 `input.modelAttempt`，如需 App 核准须自行接入，SDK 不会替它调用 Node 的钩子。
 
 ## 出网线路、计时与拒绝归类（Node Host）
 
@@ -101,10 +109,10 @@ For optional network response metadata, supplying `onResponse` opts into status 
 - **局域网主机要 App 点名**（`D-19`）：Node `createNodeHost({ network: { allowedPrivateHosts } })` 与 Tauri 插件配置 `network.allowedPrivateHosts` 均支持点名内网主机或精确回环主机与端口（允许解析到 RFC 1918 / CGNAT / IPv6 唯一本地段并走明文 HTTP，模型通道连它可不带钥匙）。默认空，私网一律拒；云元数据 `169.254.169.254`（及 `100.100.100.200`、`fd00:ec2::254`）与链路本地/组播地址永不可点开；重定向逐跳复核。
 - **网页通道不吃回环开关**：`allowNetwork({ loopback })` 是整台 Runtime 的（App 为本机模型 / MCP 开），`web` 通道（`fetch-page`、网页摄入、网页搜索）的地址闸、DNS 逐址核验与逐跳重定向一律按关着算（`channelAllowance`，Node / Memory / Tauri 同义）：http 与 https 到回环、私网、链路本地、云元数据都拒，唯一例外是 App 点了名的主机：局域网主机，或**连同端口**点名的回环主机（`allowedPrivateHosts: ["127.0.0.1:8888"]`，不带端口的回环条目不算，重定向到没点名的端口照旧拒）。名单只来自 App / 原生插件配置。`model` / `mcp` 通道照旧。
 - **方法**：`web` / `mcp` 通道可以 `GET`（Node 与 Tauri 同义）；模型通道的 `GET` 只留给改图下载。对方明说可以再发的状态码是 408 / 429 / 500 / 502 / 503 / 504 / 529（两台 Host 同一张表，`Retry-After` 读秒数或 HTTP 日期）。点了名的主机只有解析出的**每个地址都在局域网段**时才走明文。
-- **计时。** `connectTimeoutMs` 管发出到拿到最终响应头（含重定向各跳），**拿到头就撤**；之后只有 `idleTimeoutMs`（块与块之间的静默）。没有整条流的总时长表；`timeoutMs` 是两者的缺省值。连接表到点报 `MODEL_NETWORK_FAILED`，按已派出、不可重发算。
+- **计时。** `connectTimeoutMs` 从逐跳地址检查和核准前开始，覆盖重定向各跳，拿到最终响应头即撤。之后只有 `idleTimeoutMs`（块与块之间的静默）。`timeoutMs` 是两者的缺省值，整条流没有总时长限制。连接超时报 `MODEL_NETWORK_FAILED`，能确认尚未派出时按未派出处理，已经派出且结果未知时不自动重发。
 - **首包前断流。** 模型通道收到 2xx 响应头、一个字节都没到就被重置或提前收尾（拒绝的正文断了不算）（且不是取消或空闲表掐的）：**默认** `retryable: true` 并标 `unanswered: true`，错误是带 `retryable: true` 的 `MODEL_NETWORK_FAILED`。响应头前断线仍要 `createNodeHost({ retryUnansweredModelCalls: true })` 才同样处理。两种都归重试策略里「没回答」那一档的小上限（`defaults.retry.maxUnansweredAttempts`，默认一共 2 次）；用完就停，失败照样带 `retryable` 让 App 给手动重试。对方可能已收下计费，每次补发都有双重计费风险。收到过字节的一律 `retryable: false`，不拼两段回答。
 - **拒绝归类。** 不传 `onResponse` 的非 2xx 一律 `cancel()` 正文；400 / 401 / 403 / 404 / 413 / 422 / 429 先读至多 4 KiB，在本机归进闭集 `providerReason`（`context-overflow` / `quota-exceeded` / `model-not-found` / `param-unsupported` / `auth-invalid`，归不上就没有），错误只带状态码和这个标签，对方原文不进 `safeMessage`、事件或日志；429 命中 `quota-exceeded` 时置 `retryable: false` 不再盲目重试。流里的错误帧由协议解析器用同一个归类（`classifyProviderRejection`）。Agent 循环凭 `providerReason: "context-overflow"` 触发溢出压缩。
-- **Tauri 已对称**：连接表拿到头就撤、空闲表、首包前断流可重试、重试字段、拒绝归类（Rust 本机归类、错误信封只带有界标签）、`maxResponseBytes` / 改图下载、钩子通道。原生插件 network.proxy 接受 url 与 noProxy，network.extraCaFile 添加 PEM 信任根。缺省读取环境，握手标明交通路径和实际信任来源。
+- **Tauri 与 Node 共用的行为**包括拿到响应头后撤销连接计时、空闲计时、首包前断流可重试、重试字段、拒绝归类（Rust 本机归类、错误信封只带有界标签）、`maxResponseBytes` / 改图下载和 `hook` 出网通道。该通道与 Node 的 `beforeModelDispatch` 分开。原生插件 network.proxy 接受 url 与 noProxy，network.extraCaFile 添加 PEM 信任根。缺省读取环境，握手标明交通路径和实际信任来源。
 - **改图下载的重定向**（两台 Host）：不带钥匙和头，可以换来源（图床、CDN），但每一跳和第一跳过同一道地址闸、DNS 逐址核验：https；回环只许准备时核过的那一个原模型来源（**按来源判**，别的端口、解析到回环的别的名字都不行）；云元数据一律拒；App 点名的局域网主机按 `allowedPrivateHosts` 策略放行。
 
 

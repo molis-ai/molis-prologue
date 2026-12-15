@@ -1,5 +1,5 @@
 import { createPrologueError, isPrologueError, type ClockReading } from "../../kernel/core/index.js";
-import type { ModelNetworkHandle, ModelNetworkPort } from "../../host/core/index.js";
+import { bareEndpoint, type ModelNetworkHandle, type ModelNetworkPort } from "../../host/core/index.js";
 import type { AgentModelNetworkPort, ModelRequestObservationContext } from "./loop-contract.js";
 import type { MemoryMessageMeasurement } from "../../context/core/index.js";
 import type { ModelEvent, ModelProtocol } from "../../model/core/index.js";
@@ -85,17 +85,6 @@ function reportMemory(call: PreparedCall, status: MemoryUse["status"], input: {
     references: call.memory.references.map((one) => ({ receiptId: one.receiptId, id: one.ref.id, version: one.version })),
     parts: call.memory.parts.map(({ index, tokens, form }) => ({ index, tokens, form })),
   });
-}
-
-/** Scheme, host and path only: no user name or password, query or fragment. */
-function bareEndpoint(endpoint: string): string {
-  try {
-    const url = new URL(endpoint);
-    return url.origin + url.pathname;
-  } catch {
-    const cut = endpoint.search(/[?#]/u);
-    return (cut < 0 ? endpoint : endpoint.slice(0, cut)).replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/iu, "$1");
-  }
 }
 
 /** Hand the settled request to the App's observer; nothing it does reaches the run. */

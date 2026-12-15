@@ -1,5 +1,6 @@
 export type {
   InputPointer,
+  ModelAttemptReceipt,
   ModelEvent,
   ModelMessage,
   ModelProtocol,

@@ -611,9 +611,12 @@ MicroCompactionLimits
 microCompactObservations
 MigrateReceipt
 Migrator
+ModelAttemptFailure
+ModelAttemptReceipt
 ModelAuthScheme
 ModelCapabilities
 ModelCatalog
+ModelDispatchAttempt
 ModelEntry
 ModelEntryInput
 ModelEvent
@@ -5862,8 +5865,30 @@ export interface LogSlice {
     readonly partialTail: boolean;
 }
 
+host/core/contract.d.ts :: ModelAttemptFailure
+export interface ModelAttemptFailure {
+    readonly code: PrologueErrorCode;
+    readonly status?: number;
+    readonly retryable: boolean;
+    readonly dispatched: boolean;
+    readonly unanswered: boolean;
+}
+
 host/core/contract.d.ts :: ModelAuthScheme
 export type ModelAuthScheme = "bearer" | "x-api-key" | "x-goog-api-key" | "none";
+
+host/core/contract.d.ts :: ModelDispatchAttempt
+export interface ModelDispatchAttempt {
+    readonly callId: string;
+    readonly sequence: number;
+    readonly kind: "first" | "retry" | "fallback";
+    readonly target: Readonly<{
+        protocol: string;
+        endpoint: string;
+        model: string;
+    }>;
+    readonly previousFailure?: ModelAttemptFailure;
+}
 
 host/core/contract.d.ts :: ModelNetworkExecuteOutcome
 export type ModelNetworkExecuteOutcome = "completed" | "cancelled";
@@ -5893,6 +5918,7 @@ export interface ModelNetworkPort {
     prepareModelNetwork(input: ModelNetworkPrepareInput): Promise<ModelNetworkHandle>;
     executeModelNetwork(input: {
         readonly handle: ModelNetworkHandle;
+        readonly modelAttempt?: ModelDispatchAttempt;
         readonly beforeDispatch?: () => Promise<() => void>;
         readonly onFrame: (chunk: string) => void;
         readonly onResponse?: (info: ModelNetworkResponseInfo) => void;
@@ -6340,7 +6366,7 @@ DEVELOPMENT_PACKAGE_HOSTS: readonly [
 host/plugin/node-network.d.ts :: NetworkDispatchOptions
 export interface NetworkDispatchOptions {
     readonly beforeNetworkDispatch?: () => void | (() => void) | Promise<void | (() => void)>;
-    readonly beforeModelDispatch?: () => void | Promise<void>;
+    readonly beforeModelDispatch?: (attempt?: ModelDispatchAttempt) => void | Promise<void>;
     readonly retryUnansweredModelCalls?: boolean;
 }
 
@@ -9146,6 +9172,20 @@ export interface LiftedRanges {
     }[];
 }
 
+model/core/types.d.ts :: ModelAttemptReceipt
+export type ModelAttemptReceipt = Readonly<{
+    sequence: number;
+    kind: ModelDispatchAttempt["kind"];
+    protocol: ModelProtocol;
+    model: string;
+    reportedModel?: string;
+}> & (Readonly<{
+    outcome: "completed" | "cancelled";
+}> | Readonly<{
+    outcome: "failed";
+    failure: ModelAttemptFailure;
+}>);
+
 model/core/types.d.ts :: ModelEvent
 export type ModelEvent = Readonly<{
     type: "history-projected";
@@ -9160,6 +9200,7 @@ export type ModelEvent = Readonly<{
 }> | Readonly<{
     type: "model-reported";
     model: string;
+    callId?: string;
 }> | Readonly<{
     type: "prompt";
     role: "system" | "user";
@@ -9245,6 +9286,7 @@ export type ModelEvent = Readonly<{
     from: string;
     to: string;
     why: string;
+    callId?: string;
 }> | Readonly<{
     type: "retry-waiting";
     model: string;
@@ -9385,6 +9427,7 @@ export type ModelEvent = Readonly<{
 }> | Readonly<{
     type: "usage-recorded";
     callId: string;
+    attempt?: ModelAttemptReceipt;
     toolCallId?: string;
     receipt: import("./usage.js").UsageReceipt;
 }> | Readonly<{
