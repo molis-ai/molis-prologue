@@ -108,7 +108,10 @@ describe("App permission port: revocation", () => {
 
   it("an executing effect is aborted through its run's cancel path; its late result does not move the run on", async () => {
     const tool = { frames: [
-      `data: ${JSON.stringify({ type: "content_block_start", content_block: { type: "tool_use", id: "c1", name: "slow", input: {} } })}\n`,
+      'data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"c1","name":"slow","input":{}}}\n',
+      'data: {"type":"content_block_stop","index":0}\n',
+      'data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"c2","name":"read","input":{"path":"a.ts"}}}\n',
+      'data: {"type":"content_block_stop","index":1}\n',
       'data: {"type":"message_stop"}\n',
     ] };
     const done = { frames: [`data: ${JSON.stringify({ type: "content_block_delta", delta: { type: "text_delta", text: "done" } })}\n`, 'data: {"type":"message_stop"}\n'] };
@@ -122,7 +125,8 @@ describe("App permission port: revocation", () => {
     let release!: () => void;
     const running = new Promise<void>((resolve) => { entered = resolve; });
     const held = new Promise<void>((resolve) => { release = resolve; });
-    const runTool: ToolRunner = async () => { entered(); await held; return "LATE_RESULT"; };
+    const executed: string[] = [];
+    const runTool: ToolRunner = async ({ registration }) => { executed.push(registration.name); entered(); await held; return "LATE_RESULT"; };
     try {
       const credential = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("test-only") } });
       const root = await runtime.workspace.authorize({ path: "/project" });
@@ -139,6 +143,11 @@ describe("App permission port: revocation", () => {
       release();
       await vi.waitFor(() => expect(run.state).toBe("cancelled"), { timeout: 5_000, interval: 10 });
       // The late result is never handed back to the model (no second model call), and nothing lands after the terminal event.
+      expect(executed).toEqual(["slow"]);
+      expect(seen.filter(e => e.type === "tool-call").map(e => e.call.id)).toEqual(["c1", "c2"]);
+      expect(seen.filter(e => e.type === "tool-result" && e.callId === "c2")).toMatchObject([
+        { outcome: "failed", errorCode: "TOOL_INTERRUPTED", text: expect.stringContaining("Nothing ran") },
+      ]);
       expect(seen.filter((event) => event.type === "usage-recorded")).toHaveLength(1);
       const ended = seen.length;
       expect(seen[ended - 1]?.type).toBe("cancelled");
