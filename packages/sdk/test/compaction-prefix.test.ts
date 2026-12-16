@@ -26,6 +26,59 @@ function ended(run: Run, events: ModelEvent[]) {
 }
 
 describe.each(["anthropic-compatible", "openai-compatible"] as const)("same-prefix summary %s", protocol => {
+  it.each([true, false])("拒绝输出被截断的同前缀快照，结清用量并保留历史（继续=%s）", async proceed => {
+    const partial = "unfinished snapshot";
+    const truncated = protocol === "openai-compatible"
+      ? [frame({ choices: [{ index: 0, delta: { content: partial }, finish_reason: "length" }],
+          usage: { prompt_tokens: 13, completion_tokens: 7 } }), "data: [DONE]\n"]
+      : [frame({ type: "content_block_delta", delta: { type: "text_delta", text: partial } }),
+          frame({ type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { input_tokens: 13, output_tokens: 7 } }),
+          frame({ type: "message_stop" })];
+    const probe: MemoryHostPrepareProbe = {};
+    const evidence = "original evidence ".repeat(150);
+    const host = createMemoryHost({ files: { "sample.md": evidence }, script: { turns: [
+      reply(protocol, "", "r1"), reply(protocol, "", "r2"), { frames: truncated }, reply(protocol, "complete"),
+    ] } }, probe);
+    const runtime = await createRuntime({ app, host, preset: "local-agent", network: { model: true } });
+    try {
+      const credentialRef = (await runtime.credentials.write({ label: "test", secret: { plaintext: new TextEncoder().encode("test") } })).ref;
+      const target = { protocol, endpoint: "https://api.example.com/v1", model: "example", credentialRef };
+      const session = await runtime.sessions.create();
+      const { run } = await runtime.startAgentRun({
+        session, rootRef: (await runtime.workspace.authorize({ path: "/project" })).ref,
+        start: { ...target, promptCache: "best-effort", params: { maxOutputTokens: 7 },
+          messages: [{ role: "user", text: "Collect evidence." }] },
+        compactor: createSameModelCompactor({ target, sessions: () => runtime.sessions, maxOutputTokens: 99 }),
+        context: { compactAboveTokens: 1, ...(proceed ? {} : { continueWhenCompactionFails: false }) },
+        agent: { mode: "plan", idempotencyKey: "truncation", toolNames: ["read"] },
+      });
+      const events: ModelEvent[] = [];
+      const terminal = await ended(run, events);
+      const bodies = probe.bodies!;
+      expect(bodies[2]).toContain("snapshot-task-");
+      expect(JSON.parse(bodies[2]!)).toMatchObject({ max_tokens: 7 });
+      expect(events.filter(e => e.type.startsWith("compaction-") || e.type === "compacted")).toMatchObject([
+        { type: "compaction-started" },
+        { type: "compaction-usage-recorded", receipt: { input: { tokens: 13 }, output: { tokens: 7 } } },
+        { type: "compaction-failed", error: { code: "MODEL_OUTPUT_TRUNCATED" } },
+      ]);
+      const receipts = events.filter(e => e.type === "usage-recorded" || e.type === "compaction-usage-recorded");
+      expect(runtime.usage.spentTokens).toBe(receipts.reduce((n, { receipt }) =>
+        n + (receipt.input.tokens ?? 0) + (receipt.output.tokens ?? 0), 0));
+      expect((await session.replay(run.ref)).filter(e => e.type === "compaction-usage-recorded"))
+        .toEqual(events.filter(e => e.type === "compaction-usage-recorded"));
+      if (proceed) {
+        expect(terminal.type).toBe("completed");
+        expect(bodies).toHaveLength(4);
+        expect(bodies[3]!.split(evidence)).toHaveLength(3);
+        expect(bodies[3]).not.toContain(partial);
+      } else {
+        expect(terminal).toMatchObject({ type: "failed", error: { code: "MODEL_OUTPUT_TRUNCATED" } });
+        expect(bodies).toHaveLength(3);
+      }
+    } finally { await runtime.shutdown(); }
+  });
+
   it.each(["warm", "off", "foreign", "cancel", "late", "detached", "changed", "revoked", "cold-revoked"] as const)("keeps the active model scope and usage (%s)", async mode => {
     const probe: MemoryHostPrepareProbe = {};
     const revoked = mode === "revoked" || mode === "cold-revoked";

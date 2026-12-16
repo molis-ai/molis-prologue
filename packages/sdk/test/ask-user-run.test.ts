@@ -466,6 +466,42 @@ describe("AskUser：同一 Run 真停真续", () => {
   });
 });
 
+it("回答停放的问题后，续跑的动态读仍能按参数决定并发", async () => {
+  const first = await boot({ turns: [
+    openaiTool("ask", "ask-user", { why: "Which color?" }),
+    openaiTool("check", "lookup", { color: "blue" }), openaiSays("done"),
+  ] });
+  const session = first.session.ref;
+  const run = (await first.started).run.ref;
+  const pending = (await first.awaiting).pendingRef;
+  await first.runtime.shutdown();
+  const runtime = await openForInspection({ app: APP, host: first.host, preset: "local-agent", network: { model: true } });
+  try {
+    const view = (await runtime.sessions.inspectRecovery(session)).runs.find(r => r.ref.id === run.id)!;
+    const credentialRef = (await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("test") } })).ref;
+    const checked: unknown[] = [];
+    const result = await runtime.answerAndContinue({
+      session, run, pending, expectedVersion: view.version, answer: { kind: "text", text: "blue" },
+      resume: {
+        start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1", model: "m", credentialRef },
+        agent: { mode: "plan", idempotencyKey: "resume-read", toolNames: ["lookup"] },
+        tools: [{
+          registration: { name: "lookup", effectKind: "read", description: "look up color", parameters: { type: "object" },
+            timeoutMs: 1000, concurrentRead: args => { checked.push(args.color); return true; } },
+          run: async ({ args }) => "found " + String(args.color),
+        }],
+      },
+    });
+    if (result.status !== "continued") throw Error("Expected a new run, got " + result.status);
+    const seen: ModelEvent[] = [];
+    result.started.run.subscribe(event => seen.push(event));
+    await waitUntil(() => terminalOf(seen) !== undefined);
+    expect(terminalOf(seen)?.type).toBe("completed");
+    expect(checked).toEqual(["blue"]);
+    expect(first.probe.bodies?.at(-1)).toContain("found blue");
+  } finally { await runtime.shutdown(); }
+});
+
 it.each(["text", "questionnaire"] as const)("answers a live %s in the same run with no duplicate input", async kind => {
   const { runtime, session, started, awaiting, probe, seen } = await boot({
     turns: [openaiTool("question", "ask-user", { why: "What color?",

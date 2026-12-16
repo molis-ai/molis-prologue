@@ -190,11 +190,11 @@ describe("2. V-P0-10 + RT-NEW-04 (TS-04): find-tools and surface-observe are ONE
       preset: "local-agent",
     });
     try {
-      for (const name of ["find-tools", "surface-observe", "board-open", "await-commands"]) {
+      for (const name of ["find-tools", "surface-observe", "board-open", "await-commands", "ask-user", "dispatch-subagent", "run-command"]) {
         const reg = runtime.systemTools.find((one) => one.name === name)?.registration;
         expect(reg, name).toBeDefined();
         expect(reg?.idempotent, name).toBeUndefined();
-        expect(runsConcurrently(reg), name).toBe(false);
+        expect(runsConcurrently(reg, {}), name).toBe(false);
       }
     } finally {
       await runtime.shutdown();

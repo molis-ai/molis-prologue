@@ -95,7 +95,9 @@ canonical `ContextMemoryReference.modelIdentity?: { scope }` 由 Runtime 从授�
 
 落盘分别记录生成摘要和逐字摘录，保存经过过滤的摘录来源，不存临时分隔符。重开以新分隔符包装为数据，按实际模型可见字节累计。恢复失败或新预算不允许时舍弃全部投影及其覆盖进度，按原对话构建。公开 historyFromTurns 只收原会话轮次，覆盖进度仅供运行时使用。
 
-流式摘要的显式字节限额按最终数据包装、JSON 与小于号转义计，跨片代理对合并计量。超额请求取消仍结算已报用量。真实失败不得作为摘要提交。
+同前缀摘要沿用父请求的输出上限。冷摘要可通过 `SameModelCompactorInput.maxOutputTokens` 指定每段的输出上限，创建压缩器时校验为正的安全整数。模型因 `max-tokens` 停止时，结清已报用量后以 `MODEL_OUTPUT_TRUNCATED` 拒绝快照。即使冷摘要未指定 `maxOutputTokens`，被 Provider 默认上限截断也会导致本次压缩失败。旧历史仍生效，后续再次满足压缩条件时可重试。
+
+显式 `maxSummaryBytes` 按最终数据包装、JSON 与小于号转义计，跨片代理对合并计量。因超出该预算主动取消时，等取消成功后仍交回带标记的截短文本。
 
 CompactionModelRun 的取消与用量按终态收尾，不按秒数猜。使用 runtime.sessions 无附加要求。外部实现应在发完用量后发终态，确认已封口且不会再发终态时可给只读 sealed，取消完成时为 true 才按封口处理。取消失败时不能提交部分摘要。
 

@@ -1,14 +1,26 @@
 import { DEFAULT_TOOL_LIMITS, type ToolRegistration } from "./catalog.js";
+import { stripUndeclaredArgs } from "./args-schema.js";
 
 /**
  * **同一轮里哪些工具调用可以同时飞。** 一处定义，Agent 循环（流里提前开跑与流后补跑）和 `invokeAll` 共用。
  *
- * 只有同参同果的只读（`effectKind: "read"` 且 `idempotent: true`）可以：它们不改世界，谁先完成都一样，
- * 结果仍按模型给的顺序交回。其余一律是**屏障**——写、跑命令、要问人的、提问、派活——独占、按原序一个一个来；
- * 读和写之间也总是屏障（一条读可能依赖前面那条写）。目录里认不出的名字按屏障算，不猜。
+ * 读调用的显式调度声明优先，省略时沿用幂等读的默认行为。写、命令、提问、派活和未知工具仍是屏障。
+ * 调度不授予执行权。参数校验、钩子和权限复核仍由调用器负责。
  */
-export function runsConcurrently(registration: ToolRegistration | undefined): boolean {
-  return registration?.effectKind === "read" && registration.idempotent === true;
+export function runsConcurrently(
+  registration: ToolRegistration | undefined,
+  args: Readonly<Record<string, unknown>>,
+): boolean {
+  if (registration?.effectKind !== "read") return false;
+  const rule = registration.concurrentRead;
+  if (rule === undefined) return registration.idempotent === true;
+  if (typeof rule !== "function") return rule === true;
+  try {
+    return rule(structuredClone(stripUndeclaredArgs(registration.parameters, args))) === true;
+  } catch {
+    // 调度发生在参数校验前。无法判定时按原序执行，单次调用的问题不打断整批。
+    return false;
+  }
 }
 
 /**
@@ -24,23 +36,13 @@ export function toolPoolWidth(value: number | undefined): { readonly width: numb
 /**
  * 按并发规则把一批调用切成段：连着的可并发调用是一段，屏障自己一段。顺序就是给进来的顺序。
  */
-export function concurrencySegments<T>(
-  items: readonly T[],
-  concurrent: (item: T) => boolean,
-): readonly (readonly { readonly item: T; readonly index: number }[])[] {
-  const segments: { item: T; index: number }[][] = [];
-  let open: { item: T; index: number }[] | undefined;
+export function concurrencySegments<T>(items: readonly T[], concurrent: (item: T) => boolean) {
+  const segments: { concurrent: boolean; calls: { item: T; index: number }[] }[] = [];
   for (const [index, item] of items.entries()) {
-    if (!concurrent(item)) {
-      open = undefined;
-      segments.push([{ item, index }]);
-      continue;
-    }
-    if (open === undefined) {
-      open = [];
-      segments.push(open);
-    }
-    open.push({ item, index });
+    const allowed = concurrent(item);
+    const last = segments.at(-1);
+    if (allowed && last?.concurrent) last.calls.push({ item, index });
+    else segments.push({ concurrent: allowed, calls: [{ item, index }] });
   }
   return segments;
 }

@@ -140,7 +140,7 @@ describe("官方编码能力由应用选装", () => {
       // 不是 `safe-read`：它们真的改盘上的文件。
       expect(one?.effectKind, name).toBe("local_write");
       // 同一个文件必须分波，否则两次改会互相盖掉。
-      expect(runsConcurrently(one!), name).toBe(false);
+      expect(runsConcurrently(one!, {}), name).toBe(false);
     }
   });
 

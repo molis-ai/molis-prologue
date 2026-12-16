@@ -33,17 +33,23 @@ export interface ToolRegistration {
    */
   readonly timeoutMs: number;
   /**
-   * `true` = 同参数就是同一笔：结果回放按参数认，回放是白拿的。
+   * `true` 表示同参同果。只读调用默认可并发，成功的观察可在微压缩后重新读取。
+   * 走副作用链的调用按参数回放。
    *
-   * 不给或 `false` = **非幂等**：每一笔按调用方给的 `idempotencyKey` 认，没给就按这次工具调用的编号
-   * （模型调用编号 + 工具调用编号）认——同一次调用重来回原回执，别的调用参数一样也照跑。
-   * 结果未知时不自动重做。
+   * 不给或 `false` 时，副作用链按调用方给的 `idempotencyKey` 认，没给就按这次工具调用的编号
+   * （模型调用编号 + 工具调用编号）认。同一次调用重来回原回执，别的调用参数一样也照跑。结果未知时不自动重做。
    */
   readonly idempotent?: boolean;
   /**
+   * 仅对 `read` 生效。给 `true` 允许并发，给 `false` 逐条独占。也可用同步纯函数按本次调用的
+   * 参数判断（剥离未声明字段后，工具钩子改参前）。判断抛错时串行。省略时沿用 `idempotent: true` 才并发的规则。
+   * 只决定调度，不影响回放和微压缩。每次都要取新值的读可以单独声明这一项。
+   */
+  readonly concurrentRead?: boolean | ((args: Readonly<Record<string, unknown>>) => boolean);
+  /**
    * `false` = 不在流里提前开跑。
    *
-   * 只读（`read`）的调用默认在流还没结束时就提前开跑。有的只读工具依赖「这段回复已经被留下」
+   * 可并发的读调用默认在流还没结束时就提前开跑。有的只读工具依赖「这段回复已经被留下」
    * ——例如要核模型「读到」了某条输入，而读到要等回复被留进历史才记——它们提前开跑会核到一个还没成立的事实，
    * 回复被打断后又留下一笔来自作废回复的账。不给 = 照默认。
    */
@@ -54,7 +60,7 @@ export interface ToolCatalogLimits {
   /** Runtime 的超时天花板。登记高过它的按它算。 */
   readonly maxTimeoutMs: number;
   /**
-   * 同一轮里只读且幂等的调用最多几个同时在飞（池宽，见 `concurrency.ts`）。超过的分批跑，不报错。
+   * 同一轮里可并发的读调用最多几个同时在飞（池宽，见 `concurrency.ts`）。超过的分批跑，不报错。
    * Runtime 里按 `config.tool.maxParallel` 发给调用器；这里是不经配置建目录时的默认。
    */
   readonly maxParallel: number;

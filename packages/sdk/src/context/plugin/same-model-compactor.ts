@@ -46,9 +46,11 @@ export interface SameModelCompactorInput {
    * 换掉内置的「怎么写摘要」那一段。记录边界与信任规则那一段总会附上，换不掉。
    */
   readonly prompt?: string;
-  /** 这一次摘要调用的超时，原样交给 `StartRunInput.timeoutMs`；不给就用 Runtime 的模型默认。 */
-  /** Optional allowance for a cold system message, newline and fully escaped user text. */
+  /** 冷摘要的输入字符预算，包括系统消息、换行和转义后的用户正文。 */
   readonly maxInputChars?: number;
+  /** 每次冷摘要的输出上限，须为正的安全整数，传给 `params.maxOutputTokens`。同前缀摘要沿用父请求的参数。 */
+  readonly maxOutputTokens?: number;
+  /** 这一次摘要调用的超时，原样交给 `StartRunInput.timeoutMs`。不给就用 Runtime 的模型默认。 */
   readonly timeoutMs?: number;
 }
 
@@ -83,10 +85,11 @@ function boundaryRules(nonce: string): string {
  *
  * - **取消**：调用方的 `signal` 一到就取消那一跑，抛 `CANCELLED`（原因挂在 `cause`），迟到的文字不再交出。
  * - **用量**：那一跑记下的每一笔用量经 `reportUsage` 原样归到父 Run（Runtime 那一笔不重记）；失败 / 绊停前已发出的用量同样等待落定。
- * - **失败**：那一跑失败或护栏绊停（`tripped`）就拒绝；说了个空就抛 `CONTEXT_COMPACTION_INVALID`。
+ * - **失败**：模型达到输出上限（`max-tokens`）时以 `MODEL_OUTPUT_TRUNCATED` 拒绝未完成的摘要。
+ *   调用失败或护栏绊停（`tripped`）也会拒绝，空摘要报 `CONTEXT_COMPACTION_INVALID`。
  *   压缩那一层据此按 `continueWhenCompactionFails` 决定接着跑还是收工。
  * - **显式预算**：App 选择了 maxSummaryBytes 时，按 UTF-8 字节数攒到上限就取消那一跑、等终态落定（接住用量），按已收文字夹到包装后仍不超
- *   App 给定的预算并标明。没有预算时收取全部输出。
+ *   App 给定的预算并标明。已触发该取消时，即使终态为 `max-tokens` 也按字节预算收尾。
  * - **窗口溢出与超大输入**：按有效窗口或 App 选择的长度拆分，按顺序滚动摘要。每条来源和用户约束都完整发送。
  *   前次摘要与下一段无法共同装下时保留旧历史，报告无法压缩。
  * - **记录边界**：每次调用一个随机边界标签，记录正文与属性里的 `<` `&` `"` 先中和，正文造不出
@@ -96,6 +99,10 @@ export function createSameModelCompactor(input: SameModelCompactorInput): Contex
   const maxInputChars = input.maxInputChars ?? Infinity;
   if (maxInputChars !== Infinity && (!Number.isSafeInteger(maxInputChars) || maxInputChars <= 0)) {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A summary input allowance must be a positive integer or Infinity.");
+  }
+  const { maxOutputTokens } = input;
+  if (maxOutputTokens !== undefined && (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0)) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "maxOutputTokens must be a positive safe integer.");
   }
   const style = input.prompt ?? SAME_MODEL_COMPACTION_PROMPT;
   return async (request) => {
@@ -127,7 +134,7 @@ export function createSameModelCompactor(input: SameModelCompactorInput): Contex
     });
     throwIfAborted(signal);
 
-    return summarizeInOrder(session, target, style, input.timeoutMs, request, maxInputChars);
+    return summarizeInOrder(session, target, style, request, { maxInputChars, maxOutputTokens, timeoutMs: input.timeoutMs });
   };
 }
 
@@ -232,9 +239,12 @@ async function summarizeInOrder(
   session: Awaited<ReturnType<CompactionModelSessions["create"]>>,
   target: ModelTarget,
   style: string,
-  timeoutMs: number | undefined,
   request: Parameters<ContextCompactor>[0],
-  maxInputChars: number,
+  { maxInputChars, maxOutputTokens, timeoutMs }: {
+    maxInputChars: number;
+    maxOutputTokens: number | undefined;
+    timeoutMs: number | undefined;
+  },
 ): Promise<string> {
   const materials = materialFor(request);
   let cursor: Cursor = { row: 0, offset: 0 };
@@ -263,6 +273,7 @@ async function summarizeInOrder(
         protocol: target.protocol, endpoint: target.endpoint, model: target.model,
         ...(target.credentialRef === undefined ? {} : { credentialRef: target.credentialRef }),
         ...(timeoutMs === undefined ? {} : { timeoutMs }),
+        ...(maxOutputTokens === undefined ? {} : { params: { maxOutputTokens } }),
         messages: [{ role: "system", text: system }, { role: "user", text: part.body }],
       });
       const text = await collectSummary(run, request.signal, request.reportUsage, "external", request.maxSummaryBytes);

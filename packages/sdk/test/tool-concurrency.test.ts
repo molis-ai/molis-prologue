@@ -12,7 +12,7 @@ import { clipHeadTail } from "../src/tool/core/head-tail.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 
 /**
- * 同一轮里只读且幂等的工具调用同时飞（113-7 `T-04` / `D-63`），观察头 + 尾截断（`T-05`）。
+ * 同一轮里可并发的读调用同时飞（113-7 `T-04` / `D-63`），观察头 + 尾截断（`T-05`）。
  *
  * 结果与顺序一字不变、写从不并排飞、预算 / 取消 / 对账照旧，变的只有等待时间。
  */
@@ -348,6 +348,104 @@ describe("invokeAll：同一套并发规则，一条失败不连坐", () => {
     runtime.tools.register({ name: "poke", description: "writes", parameters: { type: "object", properties: { path: { type: "string" } } }, effectKind: "local_write", timeoutMs: 1000 });
     return runtime;
   }
+
+  it("同参并发读各自执行，按参数串行的读和声明并发的写仍独占", async () => {
+    const runtime = await ready();
+    try {
+      const spec = { description: "read current state", parameters: { type: "object" }, timeoutMs: 1000 };
+      runtime.tools.register({ ...spec, name: "fresh", effectKind: "read", concurrentRead: true });
+      runtime.tools.register({ ...spec, name: "lookup", effectKind: "read", concurrentRead: args => args.action === "status" });
+      runtime.tools.register({ ...spec, name: "update", effectKind: "local_write", concurrentRead: true });
+      const call = (callId: string, name: string, action = "status") => ({ name, callId, args: { action } });
+      const second = Promise.withResolvers<void>();
+      const fourth = Promise.withResolvers<void>();
+      const trace: string[] = [];
+      const observed = await runtime.createToolInvoker().invokeAll({
+        requests: [
+          call("a", "fresh"), call("b", "fresh"), call("serial", "lookup", "detail"),
+          call("c", "lookup"), call("d", "lookup"), call("write", "update"), call("again", "fresh"),
+        ],
+        async run({ callId }) {
+          trace.push("start " + callId);
+          if (callId === "a") await second.promise;
+          if (callId === "b") second.resolve();
+          if (callId === "c") await fourth.promise;
+          if (callId === "d") fourth.resolve();
+          if (callId === "serial" || callId === "write") await new Promise<void>(resolve => setImmediate(resolve));
+          trace.push("end " + callId);
+          return "result " + callId;
+        },
+        recheck: () => true, now: await runtime.readClock(),
+      });
+      expect(trace).toEqual([
+        "start a", "start b", "end b", "end a", "start serial", "end serial",
+        "start c", "start d", "end d", "end c", "start write", "end write", "start again", "end again",
+      ]);
+      expect(observed.map(o => o.text)).toEqual([
+        "result a", "result b", "result serial", "result c", "result d", "result write", "result again",
+      ]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it.each(["false", "throw"])("幂等读默认仍并发，按次判断为 %s 的调用独占", async decision => {
+    const runtime = await ready();
+    try {
+      const checked: Readonly<Record<string, unknown>>[] = [];
+      runtime.tools.register({ ...runtime.tools.get("peek")!, name: "select", concurrentRead: args => {
+        checked.push(args);
+        if (decision === "throw") throw Error("unknown action");
+        return args.path !== "alone";
+      } });
+      const trace: string[] = [];
+      const observations = await runtime.createToolInvoker().invokeAll({
+        requests: ["first", "second", "alone", "last"].map(path => ({
+          name: path === "alone" ? "select" : "peek", args: { path, undeclared: true },
+        })),
+        async run({ args }) {
+          trace.push("start " + String(args.path));
+          await new Promise<void>(resolve => setImmediate(resolve));
+          trace.push("end " + String(args.path));
+          return String(args.path);
+        },
+        recheck: () => true, now: await runtime.readClock(),
+      });
+      expect(checked).toEqual([{ path: "alone" }]);
+      expect(trace).toEqual(["start first", "start second", "end first", "end second", "start alone", "end alone", "start last", "end last"]);
+      expect(observations.map(o => o.text)).toEqual(["first", "second", "alone", "last"]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("并发判断修改顶层和嵌套参数时，钩子与执行器仍收到原值", async () => {
+    const runtime = await ready();
+    try {
+      const seen: unknown[] = [];
+      runtime.tools.register({
+        ...runtime.tools.get("peek")!, name: "inspect",
+        parameters: { type: "object", properties: { path: { type: "string" }, opts: { type: "object" } } },
+        concurrentRead(args) {
+          Object.assign(args, { path: "changed" });
+          (args.opts as { x: number }).x = 99;
+          seen.push(["predicate", args]);
+          return true;
+        },
+      });
+      runtime.hooks.register({ id: "inspect-args", event: "tool-before", handler({ input }) {
+        seen.push(["hook", input]);
+        return { kind: "allow" };
+      } });
+      const [result] = await runtime.createToolInvoker().invokeAll({
+        requests: [{ name: "inspect", args: { path: "original", opts: { x: 1 } } }],
+        async run({ args }) { seen.push(["executor", args]); return "done"; },
+        recheck: () => true, now: await runtime.readClock(),
+      });
+      expect(seen).toEqual([
+        ["predicate", { path: "changed", opts: { x: 99 } }],
+        ["hook", { path: "original", opts: { x: 1 } }],
+        ["executor", { path: "original", opts: { x: 1 } }],
+      ]);
+      expect(result?.text).toBe("done");
+    } finally { await runtime.shutdown(); }
+  });
 
   it("takes the batch, names and nested arguments once before the first barrier", async () => {
     const runtime = await ready();

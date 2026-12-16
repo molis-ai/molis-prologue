@@ -81,6 +81,9 @@ export function collectSummary(
         // 避免未捕获拒绝；成功交回时经 Promise.all 传播记账错误，失败收场时经 Promise.allSettled 保全已报用量。
         report.catch(() => undefined);
         reports.push(report);
+      } else if (event.type === "completed" && event.stopReason === "max-tokens" && !full) {
+        // 只有显式字节预算触发的取消才允许交回截短文本。模型自行达到输出上限时，快照还没写完。
+        rejectAfterReports(createPrologueError("MODEL_OUTPUT_TRUNCATED", "The model reached its output limit before finishing the summary."));
       } else if (event.type === "completed" || (full && event.type === "cancelled")) {
         terminal = true;
         if (!full || cancellationConfirmed) resolveWithText();

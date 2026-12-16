@@ -4088,6 +4088,7 @@ export interface SameModelCompactorInput {
     readonly target: ModelTarget | (() => ModelTarget);
     readonly prompt?: string;
     readonly maxInputChars?: number;
+    readonly maxOutputTokens?: number;
     readonly timeoutMs?: number;
 }
 
@@ -13754,6 +13755,7 @@ export interface ToolRegistration {
     readonly subjectOf?: (args: Readonly<Record<string, unknown>>) => PolicySubject | undefined;
     readonly timeoutMs: number;
     readonly idempotent?: boolean;
+    readonly concurrentRead?: boolean | ((args: Readonly<Record<string, unknown>>) => boolean);
     readonly startsEarly?: false;
 }
 
