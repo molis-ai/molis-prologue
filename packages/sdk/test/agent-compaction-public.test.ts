@@ -973,12 +973,22 @@ describe("官方默认件：同模型压缩器（D-46）", () => {
     expect(seen.cancels).toBe(0);
   });
 
+  it.each([0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])("创建压缩器时拒绝无效的冷摘要输出上限 %s", maxOutputTokens => {
+    const { sessions, seen } = fakeSessions(() => {});
+    expect(() => createSameModelCompactor({ sessions: () => sessions, target: TARGET, maxOutputTokens }))
+      .toThrow(expect.objectContaining({ code: "RUNTIME_OPTIONS_INVALID" }));
+    expect(seen.started).toHaveLength(0);
+  });
+
   it("每段冷摘要都把显式输出上限传给 startRun", async () => {
     const { sessions, seen } = fakeSessions(emit => {
       emit({ type: "text-delta", text: "done" });
       emit({ type: "completed", stopReason: "end" });
     });
-    await createSameModelCompactor({ sessions: () => sessions, target: TARGET, maxOutputTokens: 321, maxInputChars: 4500 })({
+    const options = { sessions: () => sessions, target: TARGET, maxOutputTokens: 321, maxInputChars: 4500 };
+    const compact = createSameModelCompactor(options);
+    options.maxOutputTokens = 0;
+    await compact({
       older: [{ role: "assistant", text: "evidence".repeat(1000) }],
     });
     expect(seen.started.length).toBeGreaterThan(1);

@@ -96,7 +96,9 @@ Agent 默认在实际窗口约 75% 触发，按预算保留约 18% 的尾部，�
 
 同前缀摘要仅在消息、声明和目标仍可复用时派发。压缩器的可选 assertSources 负责在异步准备后复核来源，撤销后本次结果不得生效。压缩器返回时关闭本次窄口并结清在途调用，迟到的调用不派发。
 
-同前缀摘要沿用父请求的输出上限。冷摘要可用 `SameModelCompactorInput.maxOutputTokens` 指定每次调用的输出上限。两条路径收到 `completed` 且 `stopReason: "max-tokens"` 时，结清已报用量后以 `MODEL_OUTPUT_TRUNCATED` 拒绝这份快照。保留旧历史，沿用 `continueWhenCompactionFails`，不把输出截断当作输入超窗重试。只有收集器已因显式 `maxSummaryBytes` 超额发起取消时，才在取消成功后按原规则交回带标记的截短文本。
+同前缀摘要沿用父请求的输出上限。冷摘要可用 `SameModelCompactorInput.maxOutputTokens` 指定每次调用的输出上限。显式传入的值必须是正的安全整数，否则创建压缩器时即报 `RUNTIME_OPTIONS_INVALID`。
+
+两条路径收到 `completed` 且 `stopReason: "max-tokens"` 时，结清已报用量后以 `MODEL_OUTPUT_TRUNCATED` 拒绝这份快照。冷摘要未指定 `maxOutputTokens` 时，若 Provider 的默认输出上限截断了摘要，本次压缩同样失败。原历史保留，按 `continueWhenCompactionFails` 继续运行时，后续再次满足压缩条件可重新尝试。本次截断不会触发输入超窗重试。只有收集器已因显式 `maxSummaryBytes` 超额发起取消时，才在取消成功后按原规则交回带标记的截短文本。
 
 ### 跨 Run 的恢复
 

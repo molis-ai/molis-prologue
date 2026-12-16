@@ -23,17 +23,19 @@ export function poolWidthOf(scope: LoopScope): number {
 export function startAhead(scope: LoopScope, turnState: TurnState, index: number, from: number, modelCallId: string | undefined): boolean {
   const { input, budget, earlyStarts, runCancelled, needsReconcile, invokeCall } = scope;
   const call = turnState.pending[index];
-  if (call === undefined || earlyStarts.has(call) || call === turnState.barrier) return false;
+  if (call === undefined || earlyStarts.has(call)) return false;
   // 池满了：已经开跑、还没交回结果的就是在飞的。
   if (index - from >= poolWidthOf(scope)) return false;
   // 只开连着的一段：前面有一条没开（屏障、核不过的），这一条就等原路。
   if (turnState.pending.slice(from, index).some(one => !earlyStarts.has(one))) return false;
   if (!mayRunCall(input, turnState, call.name)) return false;
   if (runCancelled() || needsReconcile()) return false;
-  if (!runsConcurrently(input.work.invoker.registrationOf?.(call.name), call.input)) {
-    turnState.barrier = call;
-    return false;
+  if (turnState.concurrencyDecision?.call !== call) {
+    turnState.concurrencyDecision = {
+      call, concurrent: runsConcurrently(input.work.invoker.registrationOf?.(call.name), call.input),
+    };
   }
+  if (!turnState.concurrencyDecision.concurrent) return false;
   try {
     budget.toolCallStarted();
   } catch {

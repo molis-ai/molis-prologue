@@ -16,7 +16,7 @@ export function runsConcurrently(
   if (rule === undefined) return registration.idempotent === true;
   if (typeof rule !== "function") return rule === true;
   try {
-    return rule(stripUndeclaredArgs(registration.parameters, args)) === true;
+    return rule(structuredClone(stripUndeclaredArgs(registration.parameters, args))) === true;
   } catch {
     // 调度发生在参数校验前。无法判定时按原序执行，单次调用的问题不打断整批。
     return false;

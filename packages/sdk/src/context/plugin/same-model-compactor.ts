@@ -48,7 +48,7 @@ export interface SameModelCompactorInput {
   readonly prompt?: string;
   /** 冷摘要的输入字符预算，包括系统消息、换行和转义后的用户正文。 */
   readonly maxInputChars?: number;
-  /** 每次冷摘要的输出上限，传给 `params.maxOutputTokens`。同前缀摘要沿用父请求的参数。 */
+  /** 每次冷摘要的输出上限，须为正的安全整数，传给 `params.maxOutputTokens`。同前缀摘要沿用父请求的参数。 */
   readonly maxOutputTokens?: number;
   /** 这一次摘要调用的超时，原样交给 `StartRunInput.timeoutMs`。不给就用 Runtime 的模型默认。 */
   readonly timeoutMs?: number;
@@ -100,6 +100,10 @@ export function createSameModelCompactor(input: SameModelCompactorInput): Contex
   if (maxInputChars !== Infinity && (!Number.isSafeInteger(maxInputChars) || maxInputChars <= 0)) {
     throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A summary input allowance must be a positive integer or Infinity.");
   }
+  const { maxOutputTokens } = input;
+  if (maxOutputTokens !== undefined && (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0)) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "maxOutputTokens must be a positive safe integer.");
+  }
   const style = input.prompt ?? SAME_MODEL_COMPACTION_PROMPT;
   return async (request) => {
     const { signal } = request;
@@ -130,7 +134,7 @@ export function createSameModelCompactor(input: SameModelCompactorInput): Contex
     });
     throwIfAborted(signal);
 
-    return summarizeInOrder(session, target, style, input, request, maxInputChars);
+    return summarizeInOrder(session, target, style, request, { maxInputChars, maxOutputTokens, timeoutMs: input.timeoutMs });
   };
 }
 
@@ -235,9 +239,12 @@ async function summarizeInOrder(
   session: Awaited<ReturnType<CompactionModelSessions["create"]>>,
   target: ModelTarget,
   style: string,
-  { timeoutMs, maxOutputTokens }: Pick<SameModelCompactorInput, "timeoutMs" | "maxOutputTokens">,
   request: Parameters<ContextCompactor>[0],
-  maxInputChars: number,
+  { maxInputChars, maxOutputTokens, timeoutMs }: {
+    maxInputChars: number;
+    maxOutputTokens: number | undefined;
+    timeoutMs: number | undefined;
+  },
 ): Promise<string> {
   const materials = materialFor(request);
   let cursor: Cursor = { row: 0, offset: 0 };

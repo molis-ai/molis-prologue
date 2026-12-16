@@ -359,6 +359,37 @@ describe("流式边收边跑：不改世界的调用在流还没结束时就开�
     await runtime.shutdown();
   }, 20_000);
 
+  it("并发读因预算不足未能提前启动，流后补位不再判断同一调用", async () => {
+    const name = "read-status";
+    const { runtime, grant, start } = await boot({
+      turns: [[...aTool(0, "c1", name, {}), ...aTool(1, "c2", name, {}), A_STOP], [...aText(0, "done"), A_STOP]],
+      keep: 6, marks: {}, gate: async () => {},
+    });
+    try {
+      let checks = 0;
+      const executed: (string | undefined)[] = [];
+      const seen: ModelEvent[] = [];
+      const { run } = await runtime.startAgentRun({
+        session: await runtime.sessions.create(), rootRef: grant.ref, start: start(A_START, "check status"),
+        agent: { idempotencyKey: "read-budget", mode: "plan", toolNames: [name], budget: { maxToolCalls: 1 } },
+        tools: [{
+          registration: {
+            name, description: "read current state", effectKind: "read", timeoutMs: 5000,
+            parameters: { type: "object" }, concurrentRead: () => ++checks <= 2,
+          },
+          async run({ callId }) { executed.push(callId); return "ok"; },
+        }],
+      });
+      expect((await waitTerminal(run, seen)).type).toBe("completed");
+      expect(checks).toBe(2);
+      expect(executed).toEqual(["c1"]);
+      expect(seen.filter(e => e.type === "tool-result")).toMatchObject([
+        { callId: "c1", outcome: "returned" },
+        { callId: "c2", outcome: "failed", errorCode: "AGENT_BUDGET_EXCEEDED" },
+      ]);
+    } finally { await runtime.shutdown(); }
+  });
+
   it("discards the read receipt if a completed early read never reaches the retained reply", async () => {
     const read = latch("the built-in read");
     let cancel!: () => Promise<void>;

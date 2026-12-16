@@ -415,6 +415,38 @@ describe("invokeAll：同一套并发规则，一条失败不连坐", () => {
     } finally { await runtime.shutdown(); }
   });
 
+  it("并发判断修改顶层和嵌套参数时，钩子与执行器仍收到原值", async () => {
+    const runtime = await ready();
+    try {
+      const seen: unknown[] = [];
+      runtime.tools.register({
+        ...runtime.tools.get("peek")!, name: "inspect",
+        parameters: { type: "object", properties: { path: { type: "string" }, opts: { type: "object" } } },
+        concurrentRead(args) {
+          Object.assign(args, { path: "changed" });
+          (args.opts as { x: number }).x = 99;
+          seen.push(["predicate", args]);
+          return true;
+        },
+      });
+      runtime.hooks.register({ id: "inspect-args", event: "tool-before", handler({ input }) {
+        seen.push(["hook", input]);
+        return { kind: "allow" };
+      } });
+      const [result] = await runtime.createToolInvoker().invokeAll({
+        requests: [{ name: "inspect", args: { path: "original", opts: { x: 1 } } }],
+        async run({ args }) { seen.push(["executor", args]); return "done"; },
+        recheck: () => true, now: await runtime.readClock(),
+      });
+      expect(seen).toEqual([
+        ["predicate", { path: "changed", opts: { x: 99 } }],
+        ["hook", { path: "original", opts: { x: 1 } }],
+        ["executor", { path: "original", opts: { x: 1 } }],
+      ]);
+      expect(result?.text).toBe("done");
+    } finally { await runtime.shutdown(); }
+  });
+
   it("takes the batch, names and nested arguments once before the first barrier", async () => {
     const runtime = await ready();
     try {

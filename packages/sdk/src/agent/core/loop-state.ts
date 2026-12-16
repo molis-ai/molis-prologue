@@ -132,8 +132,11 @@ export interface TurnState {
    * 准备请求时填上；一次都没准备过就是空的。模型点的名字不在这里面，这一轮就不跑它（见 {@link mayRunCall}）。
    */
   offered: ReadonlySet<string>;
-  /** 只探到第一个屏障。流后补位沿用该调用的判定，不再询问工具。 */
-  barrier?: ToolCall;
+  /**
+   * 只探测第一条尚未启动的调用，后面的调用必须等它启动或按序处理完才会被探测，所以只需保留一条判定。
+   * 即使并发读因预算不足没能启动，流后补位也沿用原判定。
+   */
+  concurrencyDecision?: { readonly call: ToolCall; readonly concurrent: boolean };
   /** 同时飞过的调用各在第几个并发段（这一轮里从 1 数）。独自跑的不在里面。见 `loop-concurrency.ts`。 */
   groups: Map<ToolCall, number>;
   /** 这一轮已经编到第几个并发段。 */

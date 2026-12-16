@@ -54,7 +54,7 @@
 | `loop-model-call.ts` | 准备本轮上下文，委托 Model 发送，处理工具流、中断与上下文溢出 |
 | `loop-reply.ts` | 读回复（失败 / 打断 / 明文工具调用，同步）和没有工具调用时的收尾 |
 | `loop-tools.ts` | 跑这一轮要调的那一批工具：按原序一条条交回结果、发事件、写历史 |
-| `loop-concurrency.ts` | 流里提前开跑和流后补跑共用 Tool 的 `runsConcurrently`。连续可并发的读按 `config.tool.maxParallel`（默认 4）执行。遇到屏障先交回前面的结果，再独占执行。结果按模型顺序交回，`tool-result.group` 标识并发段，与观察能否重新读取无关。 |
+| `loop-concurrency.ts` | 流里提前开跑和流后补跑共用 Tool 的 `runsConcurrently`。每次调用只判定一次，预算不足时也保留判定。连续可并发的读按 `config.tool.maxParallel`（默认 4）执行。遇到屏障先交回前面的结果，再独占执行。结果按模型顺序交回，`tool-result.group` 标识并发段，与观察能否重新读取无关。 |
 
 **每轮模型调用。** `callModel` 把当前目标、备选链和 Runtime 重试策略交给 [Model](../model/README.md)。同一目标的重试沿用同一份提示词、工具和记忆投影，每次派发前仍复核授权、来源与预算。换目标重建投影。首个非空回答帧或 Host 的派发事实才能确认已送达的输入。工具执行后的下一轮从序号 1 开始，临时备选不会改写主目标。控制面取消会唤醒退避并终止整条链。
 
