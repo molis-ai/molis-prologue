@@ -4,6 +4,7 @@ import {
   createPrologueError,
   createRuntime,
   createSameModelCompactor,
+  unknownUsage,
   utf8ByteLength,
   wrapGeneratedSummary,
   type AgentControl,
@@ -953,6 +954,50 @@ describe("官方默认件：同模型压缩器（D-46）", () => {
     }).join("");
   }
 
+  it("冷摘要达到输出上限时先等用量结算，再拒绝半份快照", async () => {
+    const { sessions, seen } = fakeSessions(emit => {
+      emit({ type: "text-delta", text: "partial" });
+      emit({ type: "usage-recorded", callId: "cold", receipt: unknownUsage() });
+      emit({ type: "completed", stopReason: "max-tokens" });
+    });
+    const settled: string[] = [];
+    await expect(createSameModelCompactor({ sessions: () => sessions, target: TARGET })({
+      older: [{ role: "user", text: "old" }], maxSummaryBytes: 512,
+      async reportUsage({ callId }) {
+        await new Promise<void>(resolve => setImmediate(resolve));
+        settled.push(callId);
+      },
+    })).rejects.toMatchObject({ code: "MODEL_OUTPUT_TRUNCATED" });
+    expect(settled).toEqual(["cold"]);
+    expect(seen.started).toHaveLength(1);
+    expect(seen.cancels).toBe(0);
+  });
+
+  it("每段冷摘要都把显式输出上限传给 startRun", async () => {
+    const { sessions, seen } = fakeSessions(emit => {
+      emit({ type: "text-delta", text: "done" });
+      emit({ type: "completed", stopReason: "end" });
+    });
+    await createSameModelCompactor({ sessions: () => sessions, target: TARGET, maxOutputTokens: 321, maxInputChars: 4500 })({
+      older: [{ role: "assistant", text: "evidence".repeat(1000) }],
+    });
+    expect(seen.started.length).toBeGreaterThan(1);
+    for (const call of seen.started) expect(call.params).toEqual({ maxOutputTokens: 321 });
+  });
+
+  it("显式字节预算已触发取消时，即使同时收到 max-tokens 也交回带标记的文本", async () => {
+    const { sessions, seen } = fakeSessions(emit => {
+      emit({ type: "text-delta", text: "摘".repeat(512) });
+      emit({ type: "completed", stopReason: "max-tokens" });
+    });
+    const result = await createSameModelCompactor({ sessions: () => sessions, target: TARGET })({
+      older: [{ role: "user", text: "old" }], maxSummaryBytes: 512,
+    });
+    expect(seen.cancels).toBe(1);
+    expect(result).toMatch(/^摘+\n…\[summary truncated\]$/u);
+    expect(utf8ByteLength(workingSnapshotText(wrapGeneratedSummary(result as string)))).toBeLessThanOrEqual(512);
+  });
+
   it("sends all original records in one cold request when the caller has not selected a budget", async () => {
     const body = "开头".repeat(80_000) + "unique-middle" + "末尾".repeat(80_000);
     const { sessions, seen } = fakeSessions(emit => {
@@ -961,6 +1006,7 @@ describe("官方默认件：同模型压缩器（D-46）", () => {
     });
     await createSameModelCompactor({ sessions: () => sessions, target: TARGET })({ older: [{ role: "assistant", text: body }] });
     expect(seen.started).toHaveLength(1);
+    expect(seen.started[0]!.params).toBeUndefined();
     expect(delivered(seen.started, "record") === body).toBe(true);
   });
 

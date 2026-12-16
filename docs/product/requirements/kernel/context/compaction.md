@@ -96,6 +96,8 @@ Agent 默认在实际窗口约 75% 触发，按预算保留约 18% 的尾部，�
 
 同前缀摘要仅在消息、声明和目标仍可复用时派发。压缩器的可选 assertSources 负责在异步准备后复核来源，撤销后本次结果不得生效。压缩器返回时关闭本次窄口并结清在途调用，迟到的调用不派发。
 
+同前缀摘要沿用父请求的输出上限。冷摘要可用 `SameModelCompactorInput.maxOutputTokens` 指定每次调用的输出上限。两条路径收到 `completed` 且 `stopReason: "max-tokens"` 时，结清已报用量后以 `MODEL_OUTPUT_TRUNCATED` 拒绝这份快照。保留旧历史，沿用 `continueWhenCompactionFails`，不把输出截断当作输入超窗重试。只有收集器已因显式 `maxSummaryBytes` 超额发起取消时，才在取消成功后按原规则交回带标记的截短文本。
+
 ### 跨 Run 的恢复
 
 有持久会话和摘要器时，成功提交先在 Session 原子替换一条加密的 compaction-checkpoint。parentRunId 和 anchorSeq 定位生成它的 Run 已刷盘事件前缀。每个历史 Run 的覆盖范围止于完整工具批次或终态。只有显式 history: "session"、身份与角色及工作区一致、原历史仍可读，才把检查点作为不可信数据拼回下一轮。禁止从展示文本重建进度，禁止用快照覆盖失败、不可重读操作、当前任务与插话、审计回放和真实等待状态。含受限记忆或未归属材料时只保留当次快照。写入不成功不替换使用中的历史。取消或停止后不得新写，存储已接受的原子写以其版本为准。
