@@ -134,7 +134,7 @@ export interface ModuleConfig {
     /** Optional per-image budget for tool results. Infinity removes this layer's additional limit. */
     maxImageBytes?: number;
     /**
-     * 同一轮里只读且幂等的工具调用最多几个同时飞（默认 `DEFAULT_TOOL_LIMITS.maxParallel`，4）。别的调用一律独占、
+     * 同一轮里可并发的读调用最多几个同时飞（默认 `DEFAULT_TOOL_LIMITS.maxParallel`，4）。别的调用一律独占、
      * 按原序。设 1 就是逐个跑。小于 1 或不是数按 1，记一条开发期诊断（`tool-timeout-clamped`）。
      */
     maxParallel?: number;
@@ -356,7 +356,7 @@ export interface ResolvedConfig {
     observation: Readonly<{ maxLines: number; maxBytes: number }>;
     maxImageBytes?: number;
     /**
-     * 同时在飞的只读且幂等调用最多几个。`resolveModuleConfig` 总会填上；自己拼一份不带它的配置时按
+     * 可并发的读调用最多几个同时在飞。`resolveModuleConfig` 总会填上，自己拼一份不带它的配置时按
      * `DEFAULT_TOOL_LIMITS.maxParallel` 算。
      */
     maxParallel?: number;

@@ -152,6 +152,59 @@ function recordingRunner(log: { name: string; at: number }[], onRead?: () => voi
 const key = (label: string) => `${label}-${Math.random()}`.replace(".", "-");
 
 describe("流式边收边跑：不改世界的调用在流还没结束时就开跑", () => {
+  it("动态读按动作并发，串行动作隔开两组，同参仍取新值且微压缩保留原结果", async () => {
+    const second = latch("second fresh read");
+    const name = "read-capability";
+    const call = (index: number, action: string) => aTool(index, "c" + (index + 1), name, { action });
+    const { runtime, grant, start, probe } = await boot({
+      turns: [
+        [...call(0, "status"), ...call(1, "status"), ...call(2, "serial"), ...call(3, "status"),
+          ...aTool(4, "c5", "read", { path: "a.ts" }), A_STOP],
+        [...aText(0, "done"), A_STOP],
+      ],
+      // 模型只先交出前两条。第二条开始后才放行剩余帧。
+      keep: 6, marks: {}, gate: second.wait,
+    });
+    try {
+      const decisions: unknown[] = [];
+      const trace: string[] = [];
+      const seen: ModelEvent[] = [];
+      const { run } = await runtime.startAgentRun({
+        session: await runtime.sessions.create({ pack: { id: "fresh", config: {
+          context: { microCompaction: { keepRecentTurns: 0, minBytes: 1, stepTurns: 1 } },
+        } } }),
+        rootRef: grant.ref, start: start(A_START, "check status"),
+        agent: { idempotencyKey: "fresh-reads", mode: "plan", toolNames: [name, "read"] },
+        tools: [{
+          registration: {
+            name, description: "read current state", effectKind: "read", timeoutMs: 5000,
+            parameters: { type: "object", properties: { action: { type: "string" } } },
+            concurrentRead: args => { decisions.push(args.action); return args.action === "status"; },
+          },
+          async run({ callId }) {
+            trace.push("start " + callId);
+            if (callId === "c1") await second.wait();
+            if (callId === "c2") second.open();
+            if (callId === "c3") await new Promise<void>(resolve => setImmediate(resolve));
+            trace.push("end " + callId);
+            return "fresh-" + callId;
+          },
+        }],
+      });
+      expect((await waitTerminal(run, seen)).type).toBe("completed");
+      expect(decisions).toEqual(["status", "status", "serial", "status"]);
+      expect(trace).toEqual(["start c1", "start c2", "end c2", "end c1", "start c3", "end c3", "start c4", "end c4"]);
+      const results = seen.filter(event => event.type === "tool-result");
+      expect(results.map(r => [r.callId, r.group, r.rereadable, r.outcome])).toEqual([
+        ["c1", 1, undefined, "returned"], ["c2", 1, undefined, "returned"], ["c3", undefined, undefined, "returned"],
+        ["c4", 2, undefined, "returned"], ["c5", 2, true, "returned"],
+      ]);
+      const next = probe.bodies?.[1];
+      expect(next).toMatch(/fresh-c1.*fresh-c2.*fresh-c3.*fresh-c4/u);
+      expect(next).toContain("observation compacted: read (c5)");
+    } finally { await runtime.shutdown(); }
+  });
+
   it("anthropic：read 在流结束前开跑；事件顺序不变；下一轮请求体带着它的结果", async () => {
     const started = latch("the read");
     const marks: { streamEndedAt?: number } = {};

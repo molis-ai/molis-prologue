@@ -690,8 +690,8 @@ describe("P1-06: board-open and await-commands are in ONE_SHOT_READS (non-concur
       const awaitCmds = runtime.systemTools.find((t) => t.name === "await-commands")?.registration;
       expect(boardOpen).toBeDefined();
       expect(awaitCmds).toBeDefined();
-      expect(runsConcurrently(boardOpen)).toBe(false);
-      expect(runsConcurrently(awaitCmds)).toBe(false);
+      expect(runsConcurrently(boardOpen, {})).toBe(false);
+      expect(runsConcurrently(awaitCmds, {})).toBe(false);
     } finally {
       await runtime.shutdown();
     }

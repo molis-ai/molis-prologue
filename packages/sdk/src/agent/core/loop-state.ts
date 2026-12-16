@@ -132,6 +132,8 @@ export interface TurnState {
    * 准备请求时填上；一次都没准备过就是空的。模型点的名字不在这里面，这一轮就不跑它（见 {@link mayRunCall}）。
    */
   offered: ReadonlySet<string>;
+  /** 只探到第一个屏障。流后补位沿用该调用的判定，不再询问工具。 */
+  barrier?: ToolCall;
   /** 同时飞过的调用各在第几个并发段（这一轮里从 1 数）。独自跑的不在里面。见 `loop-concurrency.ts`。 */
   groups: Map<ToolCall, number>;
   /** 这一轮已经编到第几个并发段。 */
@@ -173,7 +175,7 @@ export interface LoopScope {
    */
   readonly history: AgentHistoryRecord[];
   /**
-   * 这一轮里**没轮到就先开跑**的那几条只读且幂等的调用（流里提前开跑的，和池里先开的），按调用对象记着它们的结果（防重复 `call.id` 串读）。
+   * 这一轮里**没轮到就先开跑**的那几条读调用（流里提前开跑的，和池里先开的），按调用对象记着它们的结果（防重复 `call.id` 串读）。
    * 每轮清空。见 `loop-concurrency.ts`。
    */
   readonly earlyStarts: Map<ToolCall, Promise<ToolObservation>>;
@@ -315,9 +317,9 @@ export function createLoopScope(
   const runCancelled = (): boolean =>
     input.run.isCancelled() || input.guards.control.shouldStop();
   /**
-   * 这一轮里**没轮到就先开跑**的那几条（流里提前开跑的，和流后池里先开的），按调用 id 记着它们的结果。
+   * 这一轮里**没轮到就先开跑**的那几条（流里提前开跑的，和流后池里先开的），按调用对象记着它们的结果。
    *
-   * 只有只读且幂等的、连着的一段会进来，同时最多池宽那么多条（见 `loop-concurrency.ts`）。
+   * 只有连着的一段可并发读调用会进来，同时最多池宽那么多条（见 `loop-concurrency.ts`）。
    * 每轮清空：上一轮攥着的结果不会漏到下一轮。
    */
   const earlyStarts = new Map<ToolCall, Promise<ToolObservation>>();

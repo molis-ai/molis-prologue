@@ -15,8 +15,11 @@ function snapshotResume(input: Request["resume"]) {
   try {
     // Copy submitted declarations now, validate registrations against the current catalog only when starting a Run.
     const tools = input.tools?.map(tool => {
-      const { subjectOf, ...data } = tool.registration;
-      return { ...tool, registration: { ...structuredClone(data), ...(subjectOf && { subjectOf }) } };
+      const { subjectOf, concurrentRead, ...data } = tool.registration;
+      return { ...tool, registration: {
+        ...structuredClone(data), ...(subjectOf && { subjectOf }),
+        ...(concurrentRead !== undefined && { concurrentRead }),
+      } };
     });
     return snapshotAgentRecipe({ ...input, ...(tools && { tools }), start: { ...input.start, messages: [] } });
   } catch (error) {

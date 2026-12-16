@@ -348,7 +348,7 @@ export interface ToolInvoker {
     readonly signal?: AbortSignal;
   }): Promise<ToolObservation>;
   /**
-   * 同一轮调多个，按 `runsConcurrently` 分段：连着的只读且幂等的调用同时飞（最多 `maxParallel` 个），其余每一条
+   * 同一轮调多个，按 `runsConcurrently` 分段。连着的可并发读调用同时飞（最多 `maxParallel` 个），其余每一条
    * 都是屏障，独占、按原序。结果按请求的顺序交回，与谁先完成无关；一条失败只是那一条的失败观察，别的照跑。
    * 取消（`signal`）之后不再开新的；在飞的只读结果丢掉（换成一条说明），在飞的写等它自己的回执。一笔结果未知
    * （`EFFECT_RECONCILE_REQUIRED`）之后不再开新的屏障，没开的回「需要对账、什么都没跑」；读（`read`）抛这个码不算。
@@ -1294,15 +1294,14 @@ export function createToolInvoker(input: {
           return { ...call, args: {} };
         }
       });
-      const segments = concurrencySegments(batch, (request) => runsConcurrently(registrationOf(request.name)));
+      const segments = concurrencySegments(batch, request => runsConcurrently(registrationOf(request.name), request.args));
       /**
        * 一笔结果未知（`EFFECT_RECONCILE_REQUIRED`）之后不再开新的屏障——和 Agent 循环停在对账同一个道理：真未知不自动往下做
-       * （底线 #3）。只读且幂等的照常（不改世界）。普通失败仍不连坐。读不进效果链的对账，读（`read`）抛这个码照普通失败处理。
+       * （底线 #3）。可并发读照常。普通失败仍不连坐。读不进效果链的对账，读（`read`）抛这个码照普通失败处理。
        */
       let reconcile = false;
       const discardedRead = "TOOL_INTERRUPTED: this call was cancelled; the read-only tool had already started and its result was discarded. Nothing changed.";
-      for (const segment of segments) {
-        const concurrent = segment.length > 1 || runsConcurrently(registrationOf(segment[0]!.item.name));
+      for (const { concurrent, calls: segment } of segments) {
         if (reconcile && !concurrent) {
           const { item, index } = segment[0]!;
           observed[index] = interruptedObservation(item, "TOOL_INTERRUPTED: this run stopped because an earlier action needs reconciliation. Nothing ran.");

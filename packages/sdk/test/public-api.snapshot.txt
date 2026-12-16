@@ -13755,6 +13755,7 @@ export interface ToolRegistration {
     readonly subjectOf?: (args: Readonly<Record<string, unknown>>) => PolicySubject | undefined;
     readonly timeoutMs: number;
     readonly idempotent?: boolean;
+    readonly concurrentRead?: boolean | ((args: Readonly<Record<string, unknown>>) => boolean);
     readonly startsEarly?: false;
 }
 

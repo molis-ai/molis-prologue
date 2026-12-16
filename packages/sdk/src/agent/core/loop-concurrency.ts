@@ -1,5 +1,5 @@
 /**
- * **同一轮里先开跑的那几条**：只读且幂等的调用（`runsConcurrently`）不必等前一条交回结果，最多 `maxParallel` 条
+ * **同一轮里先开跑的那几条**：可并发的读调用（`runsConcurrently`）不必等前一条交回结果，最多 `maxParallel` 条
  * 同时在飞。流里提前开跑和流后补跑都从这里开，判据只有一份。
  *
  * 只开**连着的一段**：从还没交回结果的那一条往后数，前面每一条都已经开跑，才开下一条——遇到屏障（写、命令、
@@ -23,15 +23,17 @@ export function poolWidthOf(scope: LoopScope): number {
 export function startAhead(scope: LoopScope, turnState: TurnState, index: number, from: number, modelCallId: string | undefined): boolean {
   const { input, budget, earlyStarts, runCancelled, needsReconcile, invokeCall } = scope;
   const call = turnState.pending[index];
-  if (call === undefined || earlyStarts.has(call)) return false;
-  if (!runsConcurrently(input.work.invoker.registrationOf?.(call.name))) return false;
-  const waiting = turnState.pending.slice(from, index);
-  // 只开连着的一段：前面有一条没开（屏障、核不过的），这一条就等原路。
-  if (waiting.some((one) => !earlyStarts.has(one))) return false;
+  if (call === undefined || earlyStarts.has(call) || call === turnState.barrier) return false;
   // 池满了：已经开跑、还没交回结果的就是在飞的。
-  if (waiting.length >= poolWidthOf(scope)) return false;
+  if (index - from >= poolWidthOf(scope)) return false;
+  // 只开连着的一段：前面有一条没开（屏障、核不过的），这一条就等原路。
+  if (turnState.pending.slice(from, index).some(one => !earlyStarts.has(one))) return false;
   if (!mayRunCall(input, turnState, call.name)) return false;
   if (runCancelled() || needsReconcile()) return false;
+  if (!runsConcurrently(input.work.invoker.registrationOf?.(call.name), call.input)) {
+    turnState.barrier = call;
+    return false;
+  }
   try {
     budget.toolCallStarted();
   } catch {
