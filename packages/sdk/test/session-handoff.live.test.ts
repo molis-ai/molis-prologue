@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
-import { createRuntime, type PrologueHost } from "../src/index.js";
+import { createPrologueError, createRuntime, type PrologueHost } from "../src/index.js";
+import { assembleRuntime } from "../src/composition/core/assemble-runtime.js";
 import { createNodeHost } from "../src/node.js";
 import { boardOf } from "./support/boards.js";
 
@@ -11,6 +12,79 @@ const app = { appId: "handoff.local", appVersion: "1.0.0" };
 const open = (host: PrologueHost) => createRuntime({ app, host, preset: "local-agent" });
 let dir: string;
 afterEach(() => { if (dir) rmSync(dir, { recursive: true, force: true }); });
+
+it.each(["同进程", "重启后"])("SQLite 交接丢应答且回读失败，%s同键重试及再次交接都保留停写", async when => {
+  dir = mkdtempSync(join(tmpdir(), "prologue-handoff-hold-"));
+  const host = createNodeHost({ storageRoot: dir });
+  const reopen = () => assembleRuntime({ app, host: createNodeHost({ storageRoot: dir }), preset: "local-agent" });
+  let scope = await assembleRuntime({ app, host, preset: "local-agent",
+    rules: [{ source: "user", effect: "allow", kinds: ["external_send"] }] });
+  const action = { name: "send", kind: "external_send" };
+  try {
+    const source = await scope.runtime.sessions.create();
+    const input = await source.queueInput({ text: "check the original send" });
+    const run = { kind: "run", id: "original", revision: 1 } as const;
+    const effect = (await scope.effects.prepare({
+      kind: "external_send", subject: { what: "tool", name: "send", input: "{}" }, summary: "send",
+      origin: { session: source.ref.id, run: run.id }, inputFingerprint: "original-send",
+    }, await scope.runtime.readClock())).ref;
+    await expect(scope.effects.dispatch(effect, { recheck: () => true, run: async () => {
+      throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "Missing send receipt.");
+    } })).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+    const item = { run, effect, dispatchFingerprint: (await scope.runtime.effects.inspectDispatch(effect)).fingerprint };
+    const request = { from: source.ref, idempotencyKey: "first", acknowledgeUnknown: [item] };
+
+    // Commit on the real Host, then lose both the reply and the immediate read of the original Session.
+    const commit = host.storage.commitGuarded!.bind(host.storage);
+    const get = host.storage.get.bind(host.storage);
+    const failedRead = createPrologueError("STORAGE_UNAVAILABLE", "Could not confirm the handoff.");
+    let noticeAtCommit: string | undefined;
+    host.storage.commitGuarded = async (rows, current) => {
+      if (!rows.some(row => row.kind.endsWith("~effects") && row.batchAction === "compare")) return commit(rows, current);
+      const target = rows.find(row => row.kind.endsWith("~sessions") && row.expectedVersion === 0)!;
+      await commit(rows, () => {
+        current();
+        noticeAtCommit = scope.effectTreePause.pausedNotice(target.id, action);
+      });
+      host.storage.commitGuarded = commit;
+      host.storage.get = async key => {
+        if (!key.kind.endsWith("~sessions") || key.id !== source.ref.id) return get(key);
+        host.storage.get = get;
+        throw failedRead;
+      };
+      throw createPrologueError("STORAGE_UNAVAILABLE", "Lost handoff reply.");
+    };
+    await expect(scope.runtime.handoffSession(request)).rejects.toBe(failedRead);
+    expect(noticeAtCommit).toContain(effect.id);
+    const successor = (await scope.runtime.sessions.list()).sessions.find(one => one.state === "active")!.ref;
+    expect(scope.effectTreePause.pausedNotice(successor.id, action)).toContain(effect.id);
+    if (when === "重启后") {
+      await scope.runtime.shutdown();
+      scope = await reopen();
+      expect(scope.effectTreePause.pausedNotice(successor.id, action)).toContain(effect.id);
+    }
+    const retry = await scope.runtime.handoffSession(request);
+    expect(retry).toMatchObject({ replayed: true, sessionSuccessor: successor, checkFirst: [item] });
+    expect(scope.effectTreePause.pausedNotice(successor.id, action)).toContain(effect.id);
+    const onward = { from: successor, idempotencyKey: "onward" };
+    await expect(scope.runtime.handoffSession(onward)).rejects.toMatchObject({ code: "SESSION_HANDOFF_BUSY" });
+    const next = await scope.runtime.handoffSession({ ...onward, acknowledgeUnknown: [item] });
+    expect(next.handoffChain).toEqual([source.ref, successor, next.sessionSuccessor]);
+    await scope.runtime.shutdown();
+
+    scope = await reopen();
+    const last = next.sessionSuccessor;
+    expect(scope.effectTreePause.pausedNotice(last.id, action)).toContain(effect.id);
+    const move = { from: last, idempotencyKey: "last" };
+    await expect(scope.runtime.handoffSession(move)).rejects.toMatchObject({ code: "SESSION_HANDOFF_BUSY" });
+    expect(await scope.runtime.handoffSession(onward)).toEqual({ ...next, replayed: true });
+    const carried = (await scope.runtime.sessions.open(last))!;
+    expect((await carried.inputQueue()).queued).toMatchObject([{ inputId: input.inputId }]);
+    await scope.runtime.effects.reconcile(effect, { kind: "known-not-happened" });
+    expect(scope.effectTreePause.pausedNotice(last.id, action)).toBeUndefined();
+    expect((await scope.runtime.handoffSession(move)).checkFirst).toEqual([]);
+  } finally { await scope.runtime.shutdown(); }
+});
 
 it.each(["before", "after"])("真实 SQLite 多板交接，%s commit 断开后同键重开只移交一次", async failAt => {
   dir = mkdtempSync(join(tmpdir(), "prologue-handoff-"));

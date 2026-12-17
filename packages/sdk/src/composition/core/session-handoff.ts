@@ -1,4 +1,4 @@
-import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { assertStorageSegment } from "../../host/core/index.js";
 import { prepareRegistryRow } from "../../runtime/core/index.js";
 import { snapshotCheckFirst, transferSessionState, type UnknownForHandoff } from "../../session/core/index.js";
@@ -11,7 +11,7 @@ import { assertReady } from "./runtime-support.js";
 type Request = Parameters<Runtime["handoffSession"]>[0];
 
 function invalid(): never {
-  throw createPrologueError("SESSION_INPUT_INVALID", "Name a persisted Session, an idempotency key and, optionally, boards to transfer.");
+  throw createPrologueError("SESSION_INPUT_INVALID", "Name a persisted Session and an idempotency key. Check any supplied boards and unknown write references.");
 }
 
 function ref<K extends "session" | "task-board">(value: ExactRef<K>, kind: K) {
@@ -74,13 +74,13 @@ export async function handoffSession(scope: RuntimeScope, input: Request) {
   if (typeof key !== "string" || !key.trim()) invalid();
   const from = ref(input.from, "session");
   const boards = select(input.boards);
-  const checkFirst = snapshotCheckFirst(input.acknowledgeUnknown === undefined ? [] : input.acknowledgeUnknown, busy);
+  const checkFirst = snapshotCheckFirst(input.acknowledgeUnknown === undefined ? [] : input.acknowledgeUnknown, invalid, busy);
   const request = JSON.stringify([key, boards]);
   // Finish accepted child messages through the original Session before entering its input lane.
   await scope.deliveryControl.repair(from);
   const writer = subagentWriteback(scope, from);
   if (writer.hasPending()) await writer.flush();
-  return transferSessionState(scope.sessionDeps(), from, request, checkFirst, async (to, commit) => {
+  return transferSessionState(scope.sessionDeps(), from, request, checkFirst, scope.sessionTreeEdges, async (to, commit) => {
     const beforeDispatch = () => {
       if (writer.hasPending() || scope.delivery.accepting(from)) busy();
       return assertQuiescent(scope, from.id, checkFirst);
@@ -107,11 +107,14 @@ export async function handoffSession(scope: RuntimeScope, input: Request) {
           links.assertCurrent();
         }, checkFirst.length ? async () => {
           for (const item of checkFirst) {
-            const receipt = await scope.effects.inspectDispatch(item.effect);
-            if (receipt.state !== "unknown" || receipt.fingerprint !== item.dispatchFingerprint) busy();
+            // The Host receipt is sampled outside the batch. Only the Effect version is compared atomically.
+            const receipt = await scope.effects.inspectDispatch(item.effect).catch((error: unknown) => {
+              if (isPrologueError(error) && error.code === "EFFECT_NOT_AUTHORIZED") busy();
+              throw error;
+            });
+            if (receipt.state !== "unknown") busy();
           }
         } : undefined);
-        if (checkFirst.length) scope.sessionTreeEdges.recordWriteHandoff(from.id, to.id);
         children.apply();
         links.apply();
         for (const [child, parent] of scope.subagentParents) if (parent === from.id) scope.subagentParents.set(child, to.id);

@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import { createPrologueError, createRuntime, type PrologueHost, type StorageGuard, type UnknownForHandoff } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
+import { assembleRuntime } from "../src/composition/core/assemble-runtime.js";
 import { runBoardOf } from "../src/composition/core/runtime-handle.js";
-import { effectOwner, hostRows, openForInspection } from "./support/storage-inspection.js";
 import { boardOf } from "./support/boards.js";
 
 const app = { appId: "studio.subtitles", appVersion: "1.0.0" };
@@ -104,10 +104,9 @@ it("别人给我的格挂了只结束步骤的等待，仍挡住交接。归档�
 });
 
 async function pendingWrites(storageGuard?: StorageGuard, host: PrologueHost = createMemoryHost()) {
-  const runtime = await openForInspection({ app, host, preset: "local-agent", ...(storageGuard && { storageGuard }),
+  const { runtime, effects: owner, store, effectTreePause } = await assembleRuntime({ app, host, preset: "local-agent", ...(storageGuard && { storageGuard }),
     rules: [{ source: "user", effect: "allow", kinds: ["external_send"] }] });
   const source = await runtime.sessions.create();
-  const owner = effectOwner(runtime);
   const run = { kind: "run", id: "original", revision: 1 } as const;
   const proposal = { kind: "external_send", subject: { what: "tool", name: "send", input: "{}" }, summary: "send",
     origin: { session: source.ref.id, run: run.id } } as const;
@@ -129,11 +128,28 @@ async function pendingWrites(storageGuard?: StorageGuard, host: PrologueHost = c
     };
   };
   const request = { from: source.ref, idempotencyKey: "transfer" };
-  return { runtime, source, request, owner, start, proposal, calls: () => calls };
+  return { runtime, source, request, owner, store, effectTreePause, start, proposal, calls: () => calls };
 }
 
-it("只承接本树逐笔列出的未知写，拒绝漏项、错跑、错版、错指纹和额外项，不改派出事实", async () => {
-  const { runtime, source, request, owner, start, calls } = await pendingWrites();
+it("待查清单格式、引用种类或修订错误在交接前报输入无效", async () => {
+  const { runtime, source, request, start } = await pendingWrites();
+  try {
+    const item = await (await start("original"))();
+    for (const acknowledgeUnknown of [
+      item, null, [{ ...item, run: item.effect }], [{ ...item, effect: item.run }],
+      [{ ...item, run: { ...item.run, revision: 2 } }], [{ ...item, effect: { ...item.effect, revision: 2 } }],
+    ]) {
+      // @ts-expect-error JS consumers can pass malformed lists and references.
+      await expect(runtime.handoffSession({ ...request, acknowledgeUnknown })).rejects.toMatchObject({ code: "SESSION_INPUT_INVALID" });
+    }
+    expect(source.state).toBe("active");
+    expect((await runtime.sessions.list()).sessions).toHaveLength(1);
+    expect(runtime.effects.get(item.effect)?.state).toBe("reconcile-required");
+  } finally { await runtime.shutdown(); }
+});
+
+it("只承接本树逐笔列出的未知写，拒绝漏项、错跑、错指纹和额外项，不改派出事实", async () => {
+  const { runtime, source, request, owner, store, start, calls } = await pendingWrites();
   try {
     const first = await start("send:private-argument-A"), second = await start("send:private-argument-B");
     const a = await first(), b = await second();
@@ -144,7 +160,6 @@ it("只承接本树逐笔列出的未知写，拒绝漏项、错跑、错版、�
     for (const acknowledgeUnknown of [
       [a], [a, a], [a, b, { ...a, effect: { ...a.effect, id: "missing" } }],
       [a, { ...b, dispatchFingerprint: a.dispatchFingerprint }], [a, { ...b, run: { ...b.run, id: "wrong" } }],
-      [a, { ...b, run: { ...b.run, revision: 2 } }], [a, { ...b, effect: { ...b.effect, revision: 2 } }],
     ]) await expect(runtime.handoffSession({ ...request, acknowledgeUnknown })).rejects.toMatchObject(busy);
     expect(source.state).toBe("active");
     expect((await runtime.sessions.list()).sessions).toHaveLength(2);
@@ -160,7 +175,7 @@ it("只承接本树逐笔列出的未知写，拒绝漏项、错跑、错版、�
     expect(await runtime.handoffSession({ ...request, acknowledgeUnknown: [a, b] })).toEqual({ ...moved, replayed: true });
     expect(await runtime.handoffSession({ ...request, acknowledgeUnknown: [b, a] })).toEqual({ ...moved, replayed: true });
     await expect(runtime.handoffSession({ ...request, acknowledgeUnknown: [a] })).rejects.toMatchObject({ code: "RUNTIME_IDEMPOTENCY_CONFLICT" });
-    expect(JSON.stringify((await hostRows(runtime).get({ kind: "sessions", id: source.ref.id }))!.metadata)).not.toContain("private-argument");
+    expect(JSON.stringify((await store.get({ kind: "sessions", id: source.ref.id }))!.metadata)).not.toContain("private-argument");
     for (const item of moved.checkFirst) {
       expect(runtime.effects.get(item.effect)?.state).toBe("reconcile-required");
       expect((await runtime.effects.inspectDispatch(item.effect)).state).toBe("unknown");
@@ -181,13 +196,30 @@ it("只承接本树逐笔列出的未知写，拒绝漏项、错跑、错版、�
   } finally { await runtime.shutdown(); }
 });
 
-it.each(["effect", "approval", "version", "receipt", "settled"])("提交等待中发生 %s 变化，交接整批拒绝", async change => {
+it("尚未看到交接的 Runtime 只重放回执，也按原清单停写", async () => {
+  const host = createMemoryHost();
+  const { runtime, request, start } = await pendingWrites(undefined, host);
+  const item = await (await start("original"))();
+  const peer = await assembleRuntime({ app, host, preset: "local-agent" });
+  try {
+    const first = await runtime.handoffSession({ ...request, acknowledgeUnknown: [item] });
+    const replay = await peer.runtime.handoffSession(request);
+    expect(replay).toEqual({ ...first, replayed: true });
+    expect(peer.effectTreePause.pausedNotice(replay.sessionSuccessor.id, { name: "send", kind: "external_send" })).toContain(item.effect.id);
+    await expect(peer.runtime.handoffSession({ from: replay.sessionSuccessor, idempotencyKey: "onward" }))
+      .rejects.toMatchObject({ code: "SESSION_HANDOFF_BUSY" });
+  } finally { await Promise.all([runtime.shutdown(), peer.runtime.shutdown()]); }
+});
+
+it.each(["effect", "approval", "version", "receipt", "unloaded", "settled"])("提交等待中发生 %s 变化，交接整批拒绝", async change => {
   let intervening: (() => Promise<void>) | undefined;
+  let candidate: string | undefined;
   const host = createMemoryHost();
   let close!: () => ReturnType<PrologueHost["closeDispatch"]>;
-  const { runtime, source, request, owner, start, proposal } = await pendingWrites({
+  const { runtime, source, request, owner, store, effectTreePause, start, proposal } = await pendingWrites({
     async beforeWrite({ entries }) {
       if (!intervening || !entries.some(one => one.kind === "sessions")) return;
+      candidate = entries.find(one => one.kind === "sessions" && one.id !== source.ref.id)?.id;
       const act = intervening;
       intervening = undefined;
       await act();
@@ -212,10 +244,12 @@ it.each(["effect", "approval", "version", "receipt", "settled"])("提交等待�
         await owner.prepare({ ...proposal, inputFingerprint: "pending" }, await runtime.readClock(), "ask");
       } else if (change === "receipt") {
         await close();
+      } else if (change === "unloaded") {
+        const inspect = owner.inspectDispatch;
+        owner.inspectDispatch = ref => inspect({ ...ref, id: "unloaded" });
       } else if (change === "settled") {
         await runtime.effects.reconcile(item.effect, { kind: "known-not-happened" });
       } else {
-        const store = hostRows(runtime);
         const key = { kind: "effects", id: item.effect.id };
         const row = (await store.get(key))!;
         await store.commit({ ...key, expectedVersion: row.version, metadata: row.metadata, secureBody: await store.readSecure(key) });
@@ -224,6 +258,8 @@ it.each(["effect", "approval", "version", "receipt", "settled"])("提交等待�
     await expect(runtime.handoffSession({ ...request, boards: "assigned", acknowledgeUnknown: [item] }))
       .rejects.toMatchObject({ code: "SESSION_HANDOFF_BUSY" });
     expect(intervening).toBeUndefined();
+    expect(candidate).toBeDefined();
+    expect(effectTreePause.pausedNotice(candidate, { name: "send", kind: "external_send" })).toBeUndefined();
     expect(source.state).toBe("active");
     expect((await runtime.sessions.list()).sessions).toHaveLength(1);
     expect((await source.inputQueue()).queued[0]?.inputId).toBe(input.inputId);
@@ -235,22 +271,45 @@ it.each(["effect", "approval", "version", "receipt", "settled"])("提交等待�
   } finally { await runtime.shutdown(); }
 });
 
-it("重启时交接链损坏只隔离坏行，未知写仍受保护，原账核销后恢复", async () => {
+it.each(["无交接", "有前驱引用", "有双向记录"])("重启遇到损坏会话（%s）只停相关写入，无关会话仍能交接", async kind => {
   const host = createMemoryHost();
-  const { runtime, request, start } = await pendingWrites(undefined, host);
+  const { runtime, request, store, start } = await pendingWrites(undefined, host);
   const item = await (await start("original"))();
+  let successor: string | undefined;
   try {
-    await runtime.handoffSession({ ...request, acknowledgeUnknown: [item] });
-    const store = hostRows(runtime);
+    if (kind !== "无交接") successor = (await runtime.handoffSession({ ...request, acknowledgeUnknown: [item] })).sessionSuccessor.id;
     const key = { kind: "sessions", id: request.from.id };
     const row = (await store.get(key))!;
-    await store.commit({ ...key, expectedVersion: row.version, metadata: { ...row.metadata, state: "damaged" }, secureBody: await store.readSecure(key) });
+    const metadata = kind === "有前驱引用" ? {} : { ...row.metadata, state: "damaged" };
+    await store.commit({ ...key, expectedVersion: row.version, metadata, secureBody: await store.readSecure(key) });
   } finally { await runtime.shutdown(); }
-  const restored = await rt(host);
+  const { runtime: restored, effectTreePause } = await assembleRuntime({ app, host, preset: "local-agent" });
   try {
     expect(restored.ledgerFailures.some(one => one.kind === "stored-row-skipped" && one.detail?.includes(request.from.id))).toBe(true);
     expect(restored.effects.get(item.effect)?.state).toBe("reconcile-required");
+    const paused = (session: string) => effectTreePause.pausedNotice(session, { name: "send", kind: "external_send" });
+    expect(paused(successor ?? request.from.id)).toContain(item.effect.id);
     const other = { from: (await restored.sessions.create()).ref, idempotencyKey: "unrelated" };
+    expect(paused(other.from.id)).toBeUndefined();
+    expect((await restored.handoffSession(other)).checkFirst).toEqual([]);
+    await restored.effects.reconcile(item.effect, { kind: "known-not-happened" });
+    expect(paused(successor ?? request.from.id)).toBeUndefined();
+  } finally { await restored.shutdown(); }
+});
+
+it("损坏行有待查标记却无法定位继任者，核销前仍按归属不明处理", async () => {
+  const host = createMemoryHost();
+  const { runtime, request, store, start } = await pendingWrites(undefined, host);
+  const item = await (await start("original"))();
+  try {
+    const key = { kind: "sessions", id: request.from.id };
+    const row = (await store.get(key))!;
+    await store.commit({ ...key, expectedVersion: row.version, metadata: { sessionSuccessor: { hasCheckFirst: true } },
+      secureBody: await store.readSecure(key) });
+  } finally { await runtime.shutdown(); }
+  const restored = await rt(host);
+  try {
+    const other = { from: (await restored.sessions.create()).ref, idempotencyKey: "unplaced" };
     await expect(restored.handoffSession(other)).rejects.toMatchObject({ code: "SESSION_HANDOFF_BUSY" });
     await restored.effects.reconcile(item.effect, { kind: "known-not-happened" });
     expect((await restored.handoffSession(other)).checkFirst).toEqual([]);

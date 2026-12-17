@@ -137,7 +137,10 @@ export function assembleSubagents(
     writeHandoffs,
     recordWriteHandoff(from: string, to: string | undefined) {
       if (to === undefined) unplacedHandoffs.add(from);
-      else writeHandoffs.set(from, { session: { id: from }, parentSession: { id: to } });
+      else {
+        unplacedHandoffs.delete(from);
+        writeHandoffs.set(from, { session: { id: from }, parentSession: { id: to } });
+      }
     },
     forgetWriteHandoff(id: string) {
       writeHandoffs.delete(id);

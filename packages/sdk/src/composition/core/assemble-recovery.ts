@@ -61,10 +61,8 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
     skipped(`stored ${one.kind} ${one.id}${one.session === undefined ? "" : ` of session ${one.session}`} could not be read` +
       (one.unknownOutcome ? "; it may be a write with an unknown outcome, so writes in its session tree stay paused until the App clears it" : ""));
   }
-  await restoreWriteHandoffs(store, owners, (from, to) => {
-    scope.sessionTreeEdges.recordWriteHandoff(from, to);
-    if (to === undefined) skipped(`The successor of session ${from} could not be verified. Its unknown writes remain unplaced.`);
-  });
+  await restoreWriteHandoffs(store, owners, scope.sessionTreeEdges.recordWriteHandoff,
+    id => skipped(`The handoff record of session ${id} could not be verified. Its unknown writes remain open.`));
   /*
    * 重开对账（统一协作合同「等待」）：节点挂着 armed 的接续、盘上却没有那个等待——接续作废、节点按有没有活着的尝试回
    * running / ready；等待已经落定而接续还 armed——按等待的终态推出去。了结步骤的等待（`wait.ends`，没有接续）同样：

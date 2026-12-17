@@ -422,5 +422,5 @@ SDK 执行笼仅用于硬守不可退让的五条硬安全底线（永不可配�
   - 会话检查点、工作快照与 `createSameModelCompactor` 共用可选 `config.context.compaction.maxSummaryBytes`（无声明时以模型窗口与严格缩短为准），压缩器不接管费用账与权限；自定义 `agent-loop` 不持有检查点写口。
   - 临时单次模型会话支持 `sessions.create({ ephemeral: true, beforeSingleDispatch })` 附上派出前来源复核（仅收紧、异步准备后可返同步围栏），冷热摘要共用同一派发复核，撤权后旧快照/记忆/工具资源零出站。
 - **逐行原子落盘**：独立资源血缘按资源逐行提交（持久资源与直接来源同批提交），关闭前排空待提交批次；Session 输入队列按输入逐行加密，队列头修订号串行化修改，批量提交经 Host 事务内 `batchAction: "compare" | "discard"` 核对会话版本，交接与未读回队和 Run 终态不可分割。
-- [干净交接](./requirements/kernel/session/lifecycle.md#干净交接)由 Session 保存加密的待查清单。提交前复核子树与 Host 派出状态，同批只比较原 Effect 记录版本。Effect 仍归原副作用链。停写判定沿继任关系跨重启恢复，通信、读历史与授权的范围保持不变。
+- [干净交接](./requirements/kernel/session/lifecycle.md#干净交接)由 Session 保存加密的待查清单。提交前复核子树，在事务外尽力查询 Host 派出状态，在交接事务内比较原 Effect 记录版本。Effect 仍归原副作用链。停写关系在派发前登记，按回执和重启读回的继任关系恢复，通信、读历史与授权的范围保持不变。
 - **原生问答协议**：`Runtime` 经 `typeSafeAdapters` 注入原生问答适配器，`runtime.typesafe.evaluate` 走 `model-protocol` 槽状态检查与 `ModelResponses`，与语音、图像共享适配器选择逻辑，问答正文不进语言模型流解析器。
