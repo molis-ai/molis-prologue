@@ -139,5 +139,5 @@ export { openSessionCheckpoint, type SessionCheckpoint } from "./checkpoint.js";
 
 export { observeSessionObjective, type ObjectiveReader } from "./session.js";
 
-export { transferSessionState, handoffRunReader, type SessionHandoff } from "./handoff.js";
+export { transferSessionState, handoffRunReader, snapshotCheckFirst, restoreWriteHandoffs, type SessionHandoff, type UnknownForHandoff } from "./handoff.js";
 export { createRewindPlans } from "./rewind.js";

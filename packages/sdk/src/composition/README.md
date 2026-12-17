@@ -148,6 +148,8 @@ createRuntime 按 id 固定 objectiveVerifiers。只读回执、授权的任务�
 
 App 的单一交接入口协调空闲检查、会话与可选任务格及已结束子代理，复用 scoped Host 批量提交。运行前 App 更新新会话授权，不继承旧临时能力。 归属与原子性不可配置，Host 仍可替换，App 选择是否移交任务格，用户交接和删除的决定归 App。
 
+`handoffSession` 在可信 App 逐项提供 `acknowledgeUnknown` 时，复核整棵源子树和原派出状态，同批比较原 Effect 的版本。遗漏、变化和未决审批仍按忙碌处理。交接与恢复都沿前驱关系延续停写，未知写入和对账权留在原链。
+
 Session 恢复将当前会话交给操作账与问题账。时钟仍由 Runtime 提供，索引、到期、坏行和写版本由原主人管理。
 
 App 可选 `config.workspace.retainAllowedReviews`，只影响免审批补丁与命令的审阅快照留存，工作区和操作账仍拥有内容与准备顺序。

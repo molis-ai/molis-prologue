@@ -30,6 +30,8 @@ export interface SessionTreeEdge {
  */
 export type SessionTreeEdgeSource = (() => readonly SessionTreeEdge[]) & {
   readonly unplaced?: () => ReadonlySet<string> | "any";
+  /** Predecessors count only for write safety. Never extend delivery, fork or read authority. */
+  readonly writeHandoffs?: ReadonlyMap<string, SessionTreeEdge>;
 };
 
 /**
@@ -39,12 +41,12 @@ export type SessionTreeEdgeSource = (() => readonly SessionTreeEdge[]) & {
 export function sessionTreeView(source: SessionTreeEdgeSource) {
   let snapshot: readonly SessionTreeEdge[] | undefined;
   let parents: ReadonlyMap<string, string> | undefined;
-  const edges = () => snapshot ??= source();
+  const edges = () => snapshot ??= source.writeHandoffs?.size ? [...source.writeHandoffs.values(), ...source()] : source();
   const root = (id: string) => rootOf(id, parents ??= parentIndex(edges()));
   const lost = source.unplaced?.();
   return {
     root,
-    unplaced: (id: string) => lost === "any" || (lost !== undefined && lost.size > 0 && lost.has(root(id))),
+    unplaced: (id: string) => lost === "any" || (lost !== undefined && lost.size > 0 && (lost.has(id) || lost.has(root(id)))),
     descendants: (id: string) => sessionTreeDescendants(id, edges()),
   };
 }

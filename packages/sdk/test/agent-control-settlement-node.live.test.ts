@@ -270,3 +270,84 @@ describe("✅ 未知副作用：真实跑过的命令，回执丢了，同批止
     expect(count(f.home)).toBe("xx");
   }, 40_000);
 });
+
+it("交接只带待查引用，重启后继任者仍停写，原执行器的迟到回执只收一次", async () => {
+  const bump = { executable: "node", argv: ["-e", "require('fs').appendFileSync('count.txt','x')"] };
+  let deliver!: () => ReturnType<Runtime["effects"]["inspectDispatch"]>;
+  const f = await fixture((n, response) => n < 2 ? oneCall(response, bump) : say(response, "check first"), host => ({
+    ...host,
+    async closeDispatch(input) {
+      // Hold only the original close. The process, SQLite fence and eventual receipt are real.
+      deliver = () => host.closeDispatch(input);
+      throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "The executor's receipt is delayed.");
+    },
+  }));
+  const project = join(f.home, "project");
+  const count = () => readFileSync(join(project, "count.txt"), "utf8");
+  const session = await f.runtime.sessions.create();
+  const { run } = await f.runtime.startAgentRun({
+    session, rootRef: (await f.runtime.workspace.authorize({ path: project })).ref,
+    start: f.start("bump once"), agent: { idempotencyKey: "original", mode: "build" },
+  });
+  const events: ModelEvent[] = [];
+  run.subscribe(event => events.push(event));
+  expect(await waitFor(() => events.find(isTerminal), "lost receipt")).toMatchObject({
+    type: "failed", error: { code: "EFFECT_RECONCILE_REQUIRED" },
+  });
+  const history = await session.replay(run.ref);
+  const effect = f.runtime.effects.openEffects()[0]!.ref;
+  const dispatch = await f.runtime.effects.inspectDispatch(effect);
+  expect(dispatch.state).toBe("unknown");
+  const item = { run: run.ref, effect, dispatchFingerprint: dispatch.fingerprint };
+  const request = { from: session.ref, idempotencyKey: "handoff", acknowledgeUnknown: [item] };
+  const first = await f.runtime.handoffSession(request);
+  expect(first.checkFirst).toEqual([item]);
+  expect(f.runtime.effects.get(effect)?.state).toBe("reconcile-required");
+  expect(await f.runtime.effects.inspectDispatch(effect)).toEqual(dispatch);
+  expect(count()).toBe("x");
+  expect(f.requests).toHaveLength(1);
+  await f.runtime.shutdown();
+
+  const reopen = async () => {
+    const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: join(f.home, "store") }),
+      preset: "local-agent", network: { model: true, loopback: true }, posture: { sandbox: "workspace-write" },
+      rules: [{ source: "user", effect: "allow", kinds: ["exec"] }] });
+    closers.push(() => runtime.shutdown().then(() => undefined));
+    return runtime;
+  };
+  const next = await reopen();
+  const receipt = await next.handoffSession({ from: session.ref, idempotencyKey: "handoff" });
+  expect(receipt).toEqual({ ...first, replayed: true });
+  const original = receipt.checkFirst[0]!.effect;
+  expect(next.effects.get(original)?.state).toBe("reconcile-required");
+  expect((await next.effects.inspectDispatch(original)).state).toBe("unknown");
+  const successor = (await next.sessions.open(first.sessionSuccessor))!;
+  const credentialRef = (await next.credentials.write({ label: "next", secret: { plaintext: new TextEncoder().encode("local") } })).ref;
+  const attempt = await next.startAgentRun({
+    session: successor, rootRef: (await next.workspace.authorize({ path: project })).ref,
+    start: { ...f.start("try again"), credentialRef }, agent: { idempotencyKey: "new-key", mode: "build" },
+  });
+  const seen: ModelEvent[] = [];
+  attempt.run.subscribe(event => seen.push(event));
+  await waitFor(() => seen.find(isTerminal), "successor to finish");
+  expect(seen.find(event => event.type === "tool-result")).toMatchObject({ errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
+  expect(count()).toBe("x");
+
+  const late = await deliver();
+  expect(late).toMatchObject({ state: "dispatched", ok: true, receiptId: expect.any(String) });
+  await expect(deliver()).rejects.toMatchObject({ code: "CREDENTIAL_USE_TOKEN_SPENT" });
+  const proof = { kind: "host-receipt", receiptId: late.receiptId! } as const;
+  expect(await next.effects.inspectDispatch(original)).toEqual({ ...late, fingerprint: item.dispatchFingerprint });
+  expect(await next.effects.reconcile(original, proof)).toMatchObject({ state: "completed", ref: original });
+  await expect(next.effects.reconcile(original, proof)).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+  await next.shutdown();
+
+  const after = await reopen();
+  expect(await after.handoffSession(request)).toEqual(receipt);
+  expect(after.effects.get(original)).toMatchObject({ state: "completed", proposal: { origin: { run: run.ref.id, session: session.ref.id } } });
+  expect(await after.effects.inspectDispatch(original)).toEqual({ ...late, fingerprint: item.dispatchFingerprint });
+  expect(await (await after.sessions.open(session.ref))!.replay(run.ref)).toEqual(history);
+  expect(await (await after.sessions.open(successor.ref))!.terminalRuns()).toEqual([attempt.run.ref]);
+  expect(count()).toBe("x");
+  expect(f.requests).toHaveLength(3);
+}, 30_000);

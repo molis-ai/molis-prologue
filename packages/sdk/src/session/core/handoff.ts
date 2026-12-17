@@ -1,19 +1,78 @@
-import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
-import { encodeMetadata, type StorageCommitInput, type StorageRecord } from "../../host/core/index.js";
+import { createPrologueError, isPrologueError, isWireIdentifier, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import { encodeMetadata, isPlainRecord, type StorageCommitInput, type StorageRecord } from "../../host/core/index.js";
 import type { ScopedStorageReader } from "../../runtime/core/index.js";
 import { EMPTY_INPUT_BOOK, inputBookCommit, readInputBook } from "./input-queue.js";
 import { assertSessionPresent } from "./purge.js";
 import { readPersisted, secureBodyFor, SESSION_KIND, type Persisted } from "./records.js";
 import { openSession, type Session, type SessionDeps } from "./session.js";
 
+export interface UnknownForHandoff {
+  readonly run: ExactRef<"run">;
+  readonly effect: ExactRef<"effect">;
+  /** The exact fingerprint returned by effects.inspectDispatch(effect). May contain tool input. */
+  readonly dispatchFingerprint: string;
+}
+
 export interface SessionHandoff {
   readonly sessionSuccessor: ExactRef<"session">;
   /** In order from the initial session through this handoff, including both ends. */
   readonly handoffChain: readonly ExactRef<"session">[];
+  /** Original references at handoff time. Inspect each effect for the current outcome. */
+  readonly checkFirst: readonly UnknownForHandoff[];
   readonly replayed: boolean;
 }
 
 const broken = () => createPrologueError("STORAGE_RECONCILE_REQUIRED", "This handoff has incomplete or inconsistent Session records.");
+
+/** Snapshot before yielding. Store only the three fields, never caller-owned objects. */
+export function snapshotCheckFirst(value: unknown, refuse: () => never): readonly UnknownForHandoff[] {
+  if (!Array.isArray(value)) return refuse();
+  const seen = new Set<string>();
+  const items: UnknownForHandoff[] = [];
+  for (const item of value) {
+    if (!isPlainRecord(item)) return refuse();
+    const { run, effect, dispatchFingerprint } = item;
+    if (!isPlainRecord(run) || run.kind !== "run" || run.revision !== 1 || !isWireIdentifier(run.id) ||
+        !isPlainRecord(effect) || effect.kind !== "effect" || effect.revision !== 1 || !isWireIdentifier(effect.id) ||
+        typeof dispatchFingerprint !== "string" || seen.has(effect.id)) return refuse();
+    seen.add(effect.id);
+    items.push(Object.freeze({ run: Object.freeze(mintRef("run", run.id)), effect: Object.freeze(mintRef("effect", effect.id)), dispatchFingerprint }));
+  }
+  return Object.freeze(items);
+}
+
+async function readCheckFirst(store: ScopedStorageReader, id: string) {
+  const bytes = await store.readSecure({ kind: SESSION_KIND, id });
+  try {
+    const body: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    if (!isPlainRecord(body) || body.sessionId !== id) throw broken();
+    const items = snapshotCheckFirst(body.checkFirst, () => { throw broken(); });
+    if (!items.length) throw broken();
+    return items;
+  } catch { throw broken(); }
+  finally { bytes.fill(0); }
+}
+
+/** Rebuild only the write holds that can still matter, without scanning unrelated Sessions. */
+export async function restoreWriteHandoffs(store: ScopedStorageReader, owners: Set<string>,
+  link: (from: string, to: string | undefined) => void) {
+  for (const id of owners) {
+    let successor: string;
+    try {
+      const row = await store.get({ kind: SESSION_KIND, id });
+      if (!row || row.tombstoned) continue;
+      const next = readPersisted(row)?.sessionSuccessor;
+      if (!next?.hasCheckFirst) continue;
+      if (readPersisted(await assertSessionPresent(store, next.id))?.handoffPredecessor !== id) throw broken();
+      successor = next.id;
+    } catch {
+      link(id, undefined);
+      continue;
+    }
+    link(id, successor);
+    owners.add(successor);
+  }
+}
 
 async function* predecessors(store: ScopedStorageReader, id: string, source: Persisted) {
   const seen = new Set([id]);
@@ -68,8 +127,9 @@ export function transferSessionState(
   deps: SessionDeps,
   from: ExactRef<"session">,
   request: string,
+  checkFirst: readonly UnknownForHandoff[],
   transfer: (successor: ExactRef<"session">, commit: (
-    additions: readonly StorageCommitInput[], current: () => void,
+    additions: readonly StorageCommitInput[], current: () => void, afterAuthorization?: () => Promise<void>,
   ) => Promise<readonly StorageRecord[]>) => Promise<void>,
 ): Promise<SessionHandoff> {
   const { store, lifecycle } = deps;
@@ -88,9 +148,17 @@ export function transferSessionState(
       }
       const next = source.sessionSuccessor.id;
       if (readPersisted(await assertSessionPresent(store, next))?.handoffPredecessor !== id) throw broken();
+      const original = source.sessionSuccessor.hasCheckFirst ? await readCheckFirst(store, id) : Object.freeze([]);
+      if (checkFirst.length) {
+        const listed = new Map(checkFirst.map(item => [item.effect.id, item]));
+        if (listed.size !== original.length || original.some(item => {
+          const supplied = listed.get(item.effect.id);
+          return supplied?.run.id !== item.run.id || supplied.dispatchFingerprint !== item.dispatchFingerprint;
+        })) throw createPrologueError("RUNTIME_IDEMPOTENCY_CONFLICT", "This Session was handed off with a different set of unknown writes.");
+      }
       lifecycle.markHandoff(id);
       const sessionSuccessor = mintRef("session", next);
-      return Object.freeze({ sessionSuccessor, handoffChain: Object.freeze([...chain, sessionSuccessor]), replayed: true });
+      return Object.freeze({ sessionSuccessor, handoffChain: Object.freeze([...chain, sessionSuccessor]), checkFirst: original, replayed: true });
     }
     if (source.state !== "active") throw createPrologueError("SESSION_NOT_ACTIVE", "Only an active, persisted Session can be handed off.");
     const finish = lifecycle.begin(id);
@@ -113,8 +181,9 @@ export function transferSessionState(
         ...(carriedObjective && { objective: carriedObjective }),
       };
       const writes: StorageCommitInput[] = [
-        { kind: SESSION_KIND, id, expectedVersion: record.version, secureBody: secureBodyFor(id),
-          metadata: encodeMetadata({ ...source, ...(source.injected && { injected: [] }), state: "archived", sessionSuccessor: { id: next, request } } satisfies Persisted) },
+        { kind: SESSION_KIND, id, expectedVersion: record.version, secureBody: secureBodyFor(id, checkFirst),
+          metadata: encodeMetadata({ ...source, ...(source.injected && { injected: [] }), state: "archived",
+            sessionSuccessor: { id: next, request, ...(checkFirst.length && { hasCheckFirst: true }) } } satisfies Persisted) },
         { kind: SESSION_KIND, id: next, expectedVersion: 0, secureBody: secureBodyFor(next), metadata: encodeMetadata(successor) },
       ];
       const queued = book.records.filter(one => one.state === "queued");
@@ -124,14 +193,19 @@ export function transferSessionState(
         writes.push(...inputBookCommit(next, EMPTY_INPUT_BOOK, { carry: book.carry, records: queued }).writes);
       }
       let lost: { error: unknown } | undefined;
-      await transfer(sessionSuccessor, async (additions, beforeDispatch) => {
+      await transfer(sessionSuccessor, async (additions, beforeDispatch, afterAuthorization) => {
         try {
-          return (await store.commitBatch([...writes, ...additions], { beforeDispatch })).slice(writes.length);
+          return (await store.commitBatch([...writes, ...additions], { beforeDispatch, ...(afterAuthorization && { afterAuthorization }) })).slice(writes.length);
         } catch (error) {
           // A Host may have committed the whole batch before the reply was lost.
           // Rebuild local projections from the committed rows, never issue a second write.
           const actual = readPersisted(await store.get({ kind: SESSION_KIND, id }))?.sessionSuccessor;
-          if (actual?.id !== next || actual.request !== request) throw error;
+          if (actual?.id !== next || actual.request !== request) {
+            if (checkFirst.length && isPrologueError(error) && error.code === "STORAGE_CONFLICT") {
+              throw createPrologueError("SESSION_HANDOFF_BUSY", "The Session or an acknowledged write changed during handoff.");
+            }
+            throw error;
+          }
           lost = { error };
           return Promise.all(additions.map(async ({ kind, id }) => {
             const row = await store.get({ kind, id });
@@ -143,7 +217,7 @@ export function transferSessionState(
       lifecycle.markHandoff(id);
       started = next;
       if (lost) throw lost.error;
-      return Object.freeze({ sessionSuccessor, handoffChain: Object.freeze([...chain, sessionSuccessor]), replayed: false });
+      return Object.freeze({ sessionSuccessor, handoffChain: Object.freeze([...chain, sessionSuccessor]), checkFirst, replayed: false });
     } finally { finish(); }
   }).finally(async () => {
     if (started === undefined) return;

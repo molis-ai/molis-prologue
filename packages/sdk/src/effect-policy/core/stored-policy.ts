@@ -809,7 +809,9 @@ async function readStoredPending(storage: Pick<HostStorage, "get" | "readSecure"
 export function createStoredPolicy(
   storage: Pick<HostStorage, "get" | "list" | "commitBatch" | "readSecure"> & Partial<Pick<HostStorage, "remove" | "purge">>,
   guarded?: NonNullable<HostStorage["commitGuarded"]>,
-): StoredPolicy {
+): StoredPolicy & {
+  compareUnknown(effect: ExactRef<"effect">, run: string, fingerprint: string): Promise<StorageCommitInput>;
+} {
   const effectVersions = new Map<string, number>();
   const pendingVersions = new Map<string, number>();
   let writes = Promise.resolve();
@@ -824,6 +826,19 @@ export function createStoredPolicy(
   };
 
   return {
+    async compareUnknown(effect, run, fingerprint) {
+      // Pin the version behind the live proposal. Never adopt another writer's revision or rewrite the effect.
+      const id = effect.id;
+      const expectedVersion = effectVersions.get(id);
+      const row = await storage.get({ kind: EFFECT_KIND, id });
+      if (!row || row.tombstoned || row.version !== expectedVersion ||
+          row.metadata.state !== "reconcile-required" || row.metadata.dispatches !== 1 ||
+          row.metadata.run !== run || !matchesStoredFingerprint(row.metadata, fingerprint)) {
+        throw createPrologueError("SESSION_HANDOFF_BUSY", "The original write is no longer pending at the inspected revision.");
+      }
+      return { kind: EFFECT_KIND, id, expectedVersion, batchAction: "compare", metadata: {} };
+    },
+
     commit(input) {
       return queued(async () => {
         const records: StorageCommitInput[] = [];

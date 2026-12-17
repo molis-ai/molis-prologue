@@ -1086,6 +1086,7 @@ UiTarget
 unifiedDiff
 UnifiedDiff
 UNKNOWN_COUNT
+UnknownForHandoff
 unknownUsage
 UnreadableRecord
 UnreadableRunView
@@ -3376,6 +3377,7 @@ export interface Runtime {
         readonly from: ExactRef<"session">;
         readonly idempotencyKey: string;
         readonly boards?: readonly ExactRef<"task-board">[] | "assigned";
+        readonly acknowledgeUnknown?: readonly import("../../session/core/index.js").UnknownForHandoff[];
     }): Promise<import("../../session/core/index.js").SessionHandoff>;
     readonly sessions: {
         purge(target: PurgePreview | ExactRef<"session">): Promise<SessionPurgeReceipt>;
@@ -12344,7 +12346,15 @@ session/core/handoff.d.ts :: SessionHandoff
 export interface SessionHandoff {
     readonly sessionSuccessor: ExactRef<"session">;
     readonly handoffChain: readonly ExactRef<"session">[];
+    readonly checkFirst: readonly UnknownForHandoff[];
     readonly replayed: boolean;
+}
+
+session/core/handoff.d.ts :: UnknownForHandoff
+export interface UnknownForHandoff {
+    readonly run: ExactRef<"run">;
+    readonly effect: ExactRef<"effect">;
+    readonly dispatchFingerprint: string;
 }
 
 session/core/input-queue.d.ts :: InputQueueView

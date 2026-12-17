@@ -19,6 +19,24 @@ Tauri 原生 Host 通过系统凭据库管理密钥。Node Host 适合开发和 
 
 随源码提供的 packages/sdk/test/public-api.snapshot.txt 记录导出名与类型。Runtime 上标注 @internal 的 random、assembled 和 defaults 不属于稳定合同。
 
+## 变更日志
+
+### 未发布 · 会话交接保留待核实的写入
+
+可信 App 可向 `runtime.handoffSession` 传入 `acknowledgeUnknown`。包根导出元素类型 `UnknownForHandoff`。不提供清单时，未知写入仍会阻止交接。请先处理未决审批，再逐笔确认本次要移交的操作。以下示例假定只有这一笔写入待查。
+
+```ts
+const dispatch = await runtime.effects.inspectDispatch(effect)
+const receipt = await runtime.handoffSession({
+  from: session.ref,
+  idempotencyKey,
+  acknowledgeUnknown: [{ run: run.ref, effect, dispatchFingerprint: dispatch.fingerprint }],
+})
+const successor = await runtime.sessions.open(receipt.sessionSuccessor)
+```
+
+`SessionHandoff.checkFirst` 始终是数组。同键重试可沿用原会话和原任务板选择找回清单。用其中的 `effect` 调用 `runtime.effects.inspectDispatch` 查最新结果，拿到原 Host 回执后可用 `runtime.effects.reconcile(effect, { kind: "host-receipt", receiptId })` 对账。交接不会重发，核实前继任会话继续停写。指纹可能含工具输入，请勿记录到日志或发给模型。
+
 ## 不做什么
 
 消费应用拥有界面、项目、任务和按钮状态。SDK 使用凭据引用。

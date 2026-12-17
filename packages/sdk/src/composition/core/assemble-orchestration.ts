@@ -6,7 +6,7 @@ import { sessionLineage, waitSources, checkedAgainstParams, stepReports, prepare
  * 这几张表只记这台 Runtime 的进程内事实，互相之间有依赖，所以顺序固定。
  */
 
-import { admitEnvelopeScope, assertModelEnvelopeReach, createSessionCreatorLinks, sameSessionTree, type SessionTreeEdgeSource, type StoredSessionLink } from "../../orchestration/core/index.js";
+import { admitEnvelopeScope, assertModelEnvelopeReach, createSessionCreatorLinks, sameSessionTree, type SessionTreeEdge, type StoredSessionLink } from "../../orchestration/core/index.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { pushLedgerFailure } from "./runtime-support.js";
 import { createSessionLifecycle, createSessionChildAccess, wasRunCancelled } from "../../session/core/index.js";
@@ -94,6 +94,8 @@ export function assembleSubagents(
    * Session/Run 下同一个子键只出一个；展示键撞车的两个父亲不共用。
    */
   const childStartBarrier = createChildStartBarrier();
+  const writeHandoffs = new Map<string, SessionTreeEdge>();
+  const unplacedHandoffs = new Set<string>();
   const subagentRegistry = createSubagentRegistry({
     newId: () => {
       cells.nextId += 1;
@@ -112,8 +114,8 @@ export function assembleSubagents(
     depthOf: session => subagentLineage.get(session),
     store: subagentStore,
     unknownWriteSessions: () => unknownWriteSessions(effects, sessionTreeEdges),
-    // 模型新建的那一种边（下面那张表）：和板上、停写同一份会话树。
-    treeEdges: () => sessionLinks.edges(),
+    // 和任务板、停写共用未知写的归属。交接关系只参与停写，不扩大可达范围。
+    treeEdges: () => [...writeHandoffs.values(), ...sessionLinks.edges()],
     onPersistFailure: (error) => {
       const entry = pushLedgerFailure(ledgerFailures, {
         kind: "ledger-write-failed",
@@ -131,10 +133,22 @@ export function assembleSubagents(
    * 模型新建的会话挂在建它的会话底下，和子任务登记落在同一个 Host 存储里（重启读回）。会话树的边 = 派出 + 模型新建。
    */
   const sessionLinks = createSessionCreatorLinks({ store: createRegistryStore<StoredSessionLink>({ store, kind: "session-links" }) });
-  const sessionTreeEdges: SessionTreeEdgeSource = Object.assign(() => [...subagentRegistry.links(), ...sessionLinks.edges()], {
+  const sessionTreeEdges = Object.assign(() => [...subagentRegistry.links(), ...sessionLinks.edges()], {
+    writeHandoffs,
+    recordWriteHandoff(from: string, to: string | undefined) {
+      if (to === undefined) unplacedHandoffs.add(from);
+      else writeHandoffs.set(from, { session: { id: from }, parentSession: { id: to } });
+    },
+    forgetWriteHandoff(id: string) {
+      writeHandoffs.delete(id);
+      unplacedHandoffs.delete(id);
+    },
     // 读回时坏了那一行、不知道挂在谁底下的会话：只给停写与未知写判定收紧用（`session-tree.ts`）。
     // 子任务登记表有读不出的那一行时，那个孩子挂在谁底下不知道：每一条会话都按说不清算。
-    unplaced: () => (subagentRowsUnreadable.size > 0 ? "any" : sessionLinks.unplaced()),
+    unplaced() {
+      const lost = subagentRowsUnreadable.size > 0 ? "any" : sessionLinks.unplaced();
+      return lost === "any" || !unplacedHandoffs.size ? lost : new Set([...lost, ...unplacedHandoffs]);
+    },
   });
   const lineageUnknown = (sessionId: string): boolean => subagentRowsUnreadable.size > 0 && !subagentLineage.has(sessionId) &&
     !sessionLinks.edges().some((edge) => edge.session.id === sessionId);
@@ -582,6 +596,7 @@ export function assembleDeliveryAndWaits(
   const purgeOrchestrationRecords: RuntimeScope["purgeOrchestrationRecords"] = async (ref, current) => {
     await waitOwner.purgeSession(ref, current);
     await scope.sessionLinks.purge(ref.id, current);
+    scope.sessionTreeEdges.forgetWriteHandoff(ref.id);
     await scope.runPermissions?.forgetSession(ref.id);
   };
   return {

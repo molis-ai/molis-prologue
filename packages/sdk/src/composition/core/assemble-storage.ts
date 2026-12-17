@@ -215,6 +215,7 @@ export function assembleStorage(
   | "ownerDeliveryEffects"
   | "runTeardowns"
   | "effectScopes"
+  | "compareUnknown"
   | "effects"
   | "runPermissions"
   | "workspace"
@@ -319,6 +320,7 @@ export function assembleStorage(
     ownerDeliveryEffects,
     runTeardowns,
     effectScopes,
+    compareUnknown: policyStore.compareUnknown,
     effects,
     runPermissions,
     workspace,

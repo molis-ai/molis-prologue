@@ -99,9 +99,15 @@ Session 以现有已提交事件账提供只读历史，保留消息角色、顺
 
 ## 干净交接
 
-持久会话空闲时，App 调用 `runtime.handoffSession({ from: session.ref, idempotencyKey, boards? })`，按回执 `sessionSuccessor` 用 `sessions.open` 打开新会话。`handoffChain` 给出从第一条会话到本次继任者的有序引用。旧会话归档，只读保留原 Run，不再恢复执行。保留开放或停滞的目标、停滞计数、未读输入及携带方式。新局不复制对话历史和临时权限。原场景包按正常重开规则由 App 解析，活执行器和授权由 App 配置。
+持久会话空闲时，可信 App 调用 `runtime.handoffSession({ from: session.ref, idempotencyKey, boards?, acknowledgeUnknown? })`，按回执 `sessionSuccessor` 用 `sessions.open` 打开新会话。`handoffChain` 给出从第一条会话到本次继任者的有序引用。旧会话归档，只读保留原 Run，不再恢复执行。保留开放或停滞的目标、停滞计数、未读输入及携带方式。新局不复制对话历史和临时权限。原场景包按正常重开规则由 App 解析，活执行器和授权由 App 配置。
 
-同源同键同选择重放原回执，另一键或更换板选择不能再建继任者。会话有在途 Run、结果未知的写、未决审批、活跃子任务、后台命令、未起跑续跑或活跃等待与接续时，先结束或对账。交接不代为停止。会话及参与交接的格与子代理在同一批原子提交，断电或应答丢失可用原键重试。清除时用户预览并决定整条链，保留他人共享格和未结证据。
+同源同键同选择重放原回执，另一键或更换板选择不能再建继任者。会话有在途 Run、未决审批、活跃子任务、后台命令、未起跑续跑或活跃等待与接续时，先结束或对账。交接不代为停止。会话及参与交接的格与子代理在同一批原子提交，断电或应答丢失可用原键重试。清除时用户预览并决定整条链，保留他人共享格和未结证据。
+
+**先核实再写。** 默认仍拒绝有未知写入的交接。App 可逐笔列出 `acknowledgeUnknown`，每项给原 Run 和 Effect 的精确引用及 `dispatchFingerprint`（`(await runtime.effects.inspectDispatch(effect)).fingerprint`）。只接受来源可核实、已派出且仍为 `reconcile-required` 的非读操作。提交时复核源会话子树及原记录版本，漏列、新增、已结算、归属或指纹变化均报 `SESSION_HANDOFF_BUSY`，整批不交接。已结束子任务仅因这些写入待对账时可随父会话移交。
+
+Session 把当时的引用随交接回执持久保存，`checkFirst` 无项时为 `[]`。同键同板选择重试可省略清单或传回同一组引用，重启、核销后仍返回首次顺序。改传其他非空清单报 `RUNTIME_IDEMPOTENCY_CONFLICT`。指纹可能含工具参数，不进明文元数据。继任者可读、可问，原树的停写约束持续到核销。App 用清单中的 `effect` 查 `effects.inspectDispatch`，真实回执到达后经 `effects.reconcile` 依证据收口。原派出许可只用一次，原 Run 历史不变。交接不审批、不代填结果、不重发，模型与工具无此入口。
+
+**D-59 三问。** 复用底线 3、4 的交接检查，避免未知写被重做或迟到结果改写旧 Run。并发结算只能在提交时核实，类型检查无法判断。允许 App 选择逐笔承接风险，禁止把未列出的操作默认为已知。无需新增插件槽、配置或确认流程，展示和人工决定由 App 负责。验收见 `session-handoff`、`session-handoff.live`、`agent-control-settlement-node.live` 和 `subagent-uncertain-effects` 测试。
 
 整链 `previewPurge()` 的 `handoffChain` 逐条列会话及版本，`relatedBoards` 只列可确认整板专属于链内会话的版本。新增输入、会话或归属变化使旧快照失效。无授权清理的板保留。`deleteIfEmpty` 不隐式删除继任链。
 
