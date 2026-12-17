@@ -56,7 +56,8 @@ async function readCheckFirst(store: ScopedStorageReader, id: string) {
 
 /** Only on damage, look for the other half of a handoff. A reverse link can restrict writes, never confer access. */
 async function handoffTargets(store: ScopedStorageReader) {
-  const rows = await listAllOfKind(store, SESSION_KIND);
+  // A row omitted by the Host could carry the only reverse link to a damaged owner.
+  const rows = await listAllOfKind(store, SESSION_KIND, () => { throw broken(); });
   const targets = new Map<string, string | undefined>();
   for (const { id, metadata, tombstoned } of rows) {
     const from = metadata.handoffPredecessor;
