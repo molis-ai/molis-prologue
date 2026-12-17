@@ -75,6 +75,8 @@ The Runtime may bind trusted App tool/root grants privately to one Session/Run/a
 
 `reconcile(ref, proof)` 只收口、不再做。`DispatchProof` 三种：`host-receipt`（Host 回执）、`known-not-happened`（`why` 可选，收成 `failed`）、`person-confirmed-happened`（人确认已经发生，`why` 可选，收成 `completed`、没有 Host 回执，`Effect.confirmedBy: { by: "person", why? }` 记下来源并随这一笔落盘）。人是不是真人由给出它的 App 担保。只有这份证明真把它收了口才记 `confirmedBy`；Host 那边没有这一行时也照人说的收成 `completed`。模型与工具没有通向它的入口。每次 `reconcile` 在审计里记一笔 `effect-reconciled`（哪一笔、哪种证明、收成了什么）。装配根在收口之后刷新子任务投影、解开整棵会话树的停写（见 composition README「一跑里的装配杂项」）。
 
+会话交接从 `stored-policy` 取得原 Effect 的只比较操作，不更改派出次数、指纹和对账状态。App 用 `checkFirst` 中的原引用查 `inspectDispatch`，迟到的 Host 回执仍通过原许可记录一次，按原证明合同核销。交接本身不能作为证明。
+
 ### 只活一轮的常驻批准
 
 `remember(rule, { run })` 把一条人批过的规则绑到一次 Run 上：只认 `origin.run` 正好是那一次的提案；不落盘、不进 `remembered()`；**不随子代理派出传递给子 Run**（长期授权由 App 权限服务承接）；那一轮到终态由装配根 `releaseRun(run)` 扔掉（「只这一轮」本来就是这个意思；记住的长期批准不受结轮影响），对已经结束的 Run 它什么都不做；`forget` 照样收得回。

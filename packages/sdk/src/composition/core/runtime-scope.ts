@@ -97,6 +97,7 @@ import type {
   PolicySnapshotStore,
   Effect,
   EffectChain,
+  createStoredPolicy,
   EffectOrigin,
   EffectScopeAuthority,
 } from "../../effect-policy/core/index.js";
@@ -229,6 +230,7 @@ export interface RuntimeScope {
   readonly runTeardowns: Set<Promise<void>>;
   readonly effectScopes: WeakMap<object, EffectScopeAuthority>;
   readonly effects: EffectChain;
+  readonly compareUnknown: ReturnType<typeof createStoredPolicy>["compareUnknown"];
   /** App 权限口的接线：每一跑的身份登记。没挂口就没有。 */
   readonly runPermissions: RunPermissions | undefined;
   readonly workspace: WorkspaceOwner;
@@ -308,7 +310,10 @@ export interface RuntimeScope {
    * 会话树的全部边：子任务派出 + 模型新建。每次现取；同一作用域、停写、`effect-unknown.rootSession` 都按它认。
    * `unplaced`（读回时坏了那一行的会话）只给停写与未知写判定收紧用。
    */
-  readonly sessionTreeEdges: SessionTreeEdgeSource;
+  readonly sessionTreeEdges: SessionTreeEdgeSource & {
+    recordWriteHandoff(from: string, to: string | undefined): void;
+    forgetWriteHandoff(id: string): void;
+  };
   /** 一棵会话树里有结果未知的写时整棵树暂停改写与新派出（`effect-tree-pause.ts`）。 */
   readonly effectTreePause: EffectTreePause;
 

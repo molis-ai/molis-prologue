@@ -172,6 +172,7 @@
 Run 是一切执行的载体：模型调用、有限函数、Agent、副作用都挂在同一种 Run 上。**必须在模型调用之前做**，否则会长出第二套账。整段落点 `session/`。
 
 - [x] [Session 生命周期](../product/requirements/kernel/session/lifecycle.md) → `session/` — 授权清除沿原决定、原键续做。已消失、损坏、钥匙暂不可用与已销毁分别处理。重开目录、输入交接及迟到等待均跟同一会话。见 session-lifecycle、session-purge-recovery、session-wait-purge、session-handoff 的 Node 实测。
+  2026-12-16 [干净交接](../product/requirements/kernel/session/lifecycle.md#干净交接)支持可信 App 逐笔承接未知写入。`agent-control-settlement-node.live` 验证重启后仍停写、迟到原回执只收一次，消费 App 接入另验。
   2026-10-26 同原决定补等待正文与恢复派出：已实现，旧 complete 仍须核 wait retention；真实红例与修后证据保留，原 quality、准确基线 ratchet、干净包与恢复影响回归已过，独审发现的 material 迟到正文写与持久失败后误派出已补正，待复验及消费接线，不新增队列项。
 - [x] [Run 与事件](../product/requirements/kernel/session/run.md) → `session/` — 按 Run 恢复合同 完成持久开始、同记录终态提交、原引用历史与只读未结束查询。真实进程强杀、拒绝提交、清除交错和通知重入均已独立验证；SDK 120 项、独立 9 项及 消费 App 299 项回归通过，13 个文件已集成。临时 Session 不承诺跨进程；Effect/Review 与最终桌面恢复另验。
 

@@ -9,7 +9,7 @@ import type { RuntimeScope } from "./runtime-scope.js";
 import { registryRecordId } from "../../runtime/core/index.js";
 import { pushLedgerFailure } from "./runtime-support.js";
 import { assertClockAdvanced, redactPublicText } from "../../kernel/core/index.js";
-import { openSession, listUnfinishedRuns, runRecordId } from "../../session/core/index.js";
+import { openSession, listUnfinishedRuns, restoreWriteHandoffs, runRecordId } from "../../session/core/index.js";
 import { parkedQuestionState, recoverSubagents, canRestoreSubagent } from "../../orchestration/core/index.js";
 import { recoverSubagentMessages } from "./subagent-message-recovery.js";
 import { recoverAttempts, unknownWritesCheck } from "../../orchestration/core/index.js";
@@ -54,11 +54,15 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
   await effects.hydrate(
     assertClockAdvanced(cells.lastClock, (cells.lastClock = await input.host.readClock())),
   );
+  const owners = new Set(effects.openEffects().flatMap(one => one.proposal.origin?.session ?? []));
   // 效果账里单独跳过的坏行：别的照常读回，这几条留痕（它们挂着的停写与对账见 `effects.unreadableRecords`）。
   for (const one of effects.unreadableRecords?.() ?? []) {
+    if (one.unknownOutcome && one.session) owners.add(one.session);
     skipped(`stored ${one.kind} ${one.id}${one.session === undefined ? "" : ` of session ${one.session}`} could not be read` +
       (one.unknownOutcome ? "; it may be a write with an unknown outcome, so writes in its session tree stay paused until the App clears it" : ""));
   }
+  await restoreWriteHandoffs(store, owners, scope.sessionTreeEdges.recordWriteHandoff,
+    id => skipped(`The handoff record of session ${id} could not be verified. Its unknown writes remain open.`));
   /*
    * 重开对账（统一协作合同「等待」）：节点挂着 armed 的接续、盘上却没有那个等待——接续作废、节点按有没有活着的尝试回
    * running / ready；等待已经落定而接续还 armed——按等待的终态推出去。了结步骤的等待（`wait.ends`，没有接续）同样：

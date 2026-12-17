@@ -171,7 +171,7 @@ import type { RuntimePermissions } from "./runtime-permissions.js";
 
 export type RuntimeState = "starting" | "ready" | "failed" | "stopped";
 
-export type { SessionHandoff } from "../../session/core/index.js";
+export type { SessionHandoff, UnknownForHandoff } from "../../session/core/index.js";
 
 export interface Runtime {
   readonly identity: RuntimeIdentity;
@@ -911,6 +911,8 @@ export interface Runtime {
     readonly from: ExactRef<"session">;
     readonly idempotencyKey: string;
     readonly boards?: readonly ExactRef<"task-board">[] | "assigned";
+    /** Exactly the outstanding writes to check first. This does not authorize, settle or repeat them. */
+    readonly acknowledgeUnknown?: readonly import("../../session/core/index.js").UnknownForHandoff[];
   }): Promise<import("../../session/core/index.js").SessionHandoff>;
 
   readonly sessions: {

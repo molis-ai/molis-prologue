@@ -14,6 +14,7 @@
 | 仓库长期行为宪章、五条硬安全底线、D-59 三问、Git/停止/交付红线 | [`AGENTS.md`](../AGENTS.md) |
 | 产品最终目标、执行主线、真实 Host 完成证据下限、验证里程碑 | [`GOAL.md`](../GOAL.md) |
 | 仓库总览与快速验证入口 | [`README.md`](../README.md) |
+| 可信 App 交接会话、承接未知写入、同键重试与停写恢复 | [干净交接](./product/requirements/kernel/session/lifecycle.md#干净交接) · [SDK 变更日志](../packages/sdk/README.md#变更日志) |
 | 产品定位、四种用法、分层与长期功能需求总纲及 175 份分册 | [`docs/product/requirements.md`](./product/requirements.md) · [`docs/product/requirements/README.md`](./product/requirements/README.md) |
 | 单次 Run 与 Agent 的模型派发、重试、备选与逐次结算 | [备选链与派发](./product/requirements/kernel/model/fallback.md) · [重试](./product/requirements/kernel/model/retry.md) · [用量](./product/requirements/kernel/model/usage.md) · [各 Host 的派发核准与时限](../packages/sdk/src/host/README.md#模型派发前的核准) |
 | Agent 停机时的工具调用与中断结果 | [流式工具调用](./product/requirements/engines/agent/loop.md#流式边收边跑) · [取消、打断与对账](./product/requirements/engines/agent/control.md) |

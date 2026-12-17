@@ -59,6 +59,27 @@ describe("subagent-uncertain-effects", () => {
   const command = turn({ tool_calls: [tool("command", "run-command", { executable: "node", argv: ["check.mjs"] })] });
 
   describe("uncertain child effects", () => {
+    it("only the exact write from a finished child can follow a parent handoff", async () => {
+      const t = await uncertainTree([
+        dispatch("child", "Execute once", ["run-command"]), command, turn({ content: "Check the result" }),
+      ]);
+      try {
+        const child = t.runtime.subagents.list()[0]!;
+        const effect = t.runtime.effects.openEffects()[0]!;
+        expect(effect.proposal.origin).toMatchObject({ session: child.session.id, run: child.run.id });
+        const request = { from: t.session.ref, idempotencyKey: "move-parent" };
+        const item = { run: child.run, effect: effect.ref, dispatchFingerprint: effect.proposal.inputFingerprint };
+        await expect(t.runtime.handoffSession(request)).rejects.toMatchObject({ code: "SESSION_HANDOFF_BUSY" });
+        await expect(t.runtime.handoffSession({ ...request, acknowledgeUnknown: [{ ...item, run: t.started.run.ref }] }))
+          .rejects.toMatchObject({ code: "SESSION_HANDOFF_BUSY" });
+        const moved = await t.runtime.handoffSession({ ...request, acknowledgeUnknown: [item] });
+        expect(moved.checkFirst).toEqual([item]);
+        expect(t.runtime.subagents.list()[0]).toMatchObject({ parentSession: moved.sessionSuccessor, state: "reconcile-required" });
+        await expect(t.runtime.handoffSession({ ...request, from: moved.sessionSuccessor })).rejects.toMatchObject({ code: "SESSION_HANDOFF_BUSY" });
+        expect(t.commands()).toBe(1);
+      } finally { await t.runtime.shutdown(); }
+    });
+
     it("marks only the uncertain child; the parent keeps running and hears it, but cannot dispatch the same work again under a new key (OM-C15)", async () => {
       const t = await uncertainTree([
         dispatch("first", "Execute once", ["run-command"]),

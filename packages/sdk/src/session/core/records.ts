@@ -64,7 +64,7 @@ export interface ParkedStep {
 /** 落盘的那部分。正文在加密体里，这里只有状态。 */
 export interface Persisted {
   /** A handoff is linear. Both links are written in the same Host transaction. */
-  readonly sessionSuccessor?: { readonly id: string; readonly request: string };
+  readonly sessionSuccessor?: { readonly id: string; readonly request: string; readonly hasCheckFirst?: true };
   readonly lastArchive?: number;
   readonly handoffPredecessor?: string;
   readonly state: "active" | "archived" | "purged";
@@ -154,7 +154,8 @@ export function isPersisted(value: unknown): value is Persisted {
     (value.state === "active" || value.state === "archived" || value.state === "purged") &&
     (value.handoffPredecessor === undefined || typeof value.handoffPredecessor === "string") &&
     (value.sessionSuccessor === undefined || (value.state === "archived" && isPlainRecord(value.sessionSuccessor) &&
-      typeof value.sessionSuccessor.id === "string" && typeof value.sessionSuccessor.request === "string")) &&
+      typeof value.sessionSuccessor.id === "string" && typeof value.sessionSuccessor.request === "string" &&
+      (value.sessionSuccessor.hasCheckFirst === undefined || value.sessionSuccessor.hasCheckFirst === true))) &&
     (value.runs === undefined || isStringArray(value.runs)) &&
     (value.injected === undefined || (Array.isArray(value.injected) && value.injected.every(isInjection))) &&
     (value.injectionReceipts === undefined || (Array.isArray(value.injectionReceipts) && value.injectionReceipts.every((one) => isPlainRecord(one) && typeof one.envelope === "string" && Number.isSafeInteger(one.beforeRun) && (one.beforeRun as number) > 0))) &&
@@ -269,8 +270,8 @@ export async function readSessionState(store: Pick<ScopedStorage, "get">, ref: E
   return (await readSessionLifetime(store, ref, forEffect))?.state;
 }
 
-export function secureBodyFor(id: string): Uint8Array {
-  return new TextEncoder().encode(JSON.stringify({ sessionId: id }));
+export function secureBodyFor(id: string, checkFirst?: readonly import("./handoff.js").UnknownForHandoff[]): Uint8Array {
+  return new TextEncoder().encode(JSON.stringify({ sessionId: id, ...(checkFirst?.length && { checkFirst }) }));
 }
 
 /** Run 的落盘身份。**带上 Session**——别的 Session 不该翻到它。 */

@@ -516,7 +516,7 @@ export interface SubagentRegistry {
     assertCurrent(): void;
     apply(): void;
   }>;
-  hasUnfinishedChild(parentSession: string): boolean;
+  hasUnfinishedChild(parentSession: string, options?: { readonly checkWritesSeparately: true }): boolean;
   requiresReconciliation(sessionId: string): boolean;
 }
 
@@ -979,12 +979,11 @@ export function createSubagentRegistry(input: {
       }
       return false;
     },
-    hasUnfinishedChild(parentSession) {
-      const current = projection();
+    hasUnfinishedChild(parentSession, options) {
+      const current = options?.checkWritesSeparately ? undefined : projection();
       for (const entry of byRef.values()) {
         if (entry.handle.parentSession.id !== parentSession) continue;
-        const state = current.stateOf(entry);
-        if (state === "running" || state === "reconcile-required") return true;
+        if (!entry.report || current?.needsReconciliation(entry.handle.session.id)) return true;
       }
       return false;
     },
