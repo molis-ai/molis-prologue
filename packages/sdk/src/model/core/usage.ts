@@ -129,11 +129,17 @@ export function reportedSpend(spend: { readonly amount?: number | undefined; rea
   };
 }
 
-/** 同一次调用的累计快照：只替换已知字段，不相加，也不让缺项抹掉旧值。 */
+/**
+ * 同一次调用的累计快照：只替换已知字段，不相加，也不让缺项抹掉旧值。
+ * 对方报的数是累计的，只会变大：后一帧报得更小（有的 Anthropic 兼容服务在收尾帧写 `input_tokens: 0`）
+ * 不是新的累计值，留住先前报过的。
+ */
 export function mergeUsageSnapshot(previous: UsageReceipt | undefined, next: UsageReceipt): UsageReceipt {
   const prior = previous ?? unknownUsage();
-  const count = (before: TokenCount, after: TokenCount): TokenCount =>
-    after.source === "unknown" || after.tokens === undefined ? before : after;
+  const count = (before: TokenCount, after: TokenCount): TokenCount => {
+    if (after.source === "unknown" || after.tokens === undefined) return before;
+    return before.source === "reported" && after.source === "reported" && (before.tokens ?? 0) > after.tokens ? before : after;
+  };
   const promptIncludesCache = next.promptIncludesCache ?? prior.promptIncludesCache;
   return {
     ...(prior.total || next.total ? { total: count(prior.total ?? UNKNOWN_COUNT, next.total ?? UNKNOWN_COUNT) } : {}),
