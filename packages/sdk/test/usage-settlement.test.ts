@@ -62,6 +62,18 @@ async function setup(path: "model" | "agent", script: MemoryHostScript = { frame
 }
 
 describe.each(["model", "agent"] as const)("%s actual usage settlement", path => {
+  it("keeps the input already reported when a closing frame reports none of it", async () => {
+    // Some Anthropic-compatible services (MiniMax) close with `input_tokens: 0` beside the output; the count is cumulative, so it stands.
+    const CLOSING_ZERO = frame({ type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { input_tokens: 0, output_tokens: 7 } });
+    const { runtime, execute } = await setup(path, { frames: [START, TEXT, CLOSING_ZERO, STOP] });
+    try {
+      const [recorded] = finals(await observe(await execute()));
+      expect(recorded?.receipt).toMatchObject({ input: { source: "reported", tokens: 100 }, output: { source: "reported", tokens: 7 },
+        cacheRead: { source: "reported", tokens: 20 }, cacheWrite: { source: "reported", tokens: 5 } });
+      expect(runtime.usage.spentTokens).toBe(132);
+    } finally { await runtime.shutdown(); }
+  });
+
   it("settles cache reads and writes once, then replays the price actually used", async () => {
     const quoted: unknown[] = [];
     const { runtime, session, execute } = await setup(path, { frames: FRAMES }, undefined, undefined, target => {
