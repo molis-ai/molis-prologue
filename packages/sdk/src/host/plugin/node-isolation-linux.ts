@@ -13,10 +13,16 @@ import linux from "./linux-isolation.json" with { type: "json" };
 // Command stdin remains an independent stream, including in interactive mode.
 const BWRAP = "/usr/bin/bwrap";
 const filter = () => Buffer.from(linux.seccomp, "base64");
+/**
+ * Runs inside the finished sandbox, in place of the command: one byte on descriptor 4 says every mount is in place, then
+ * the descriptor is closed and the command replaces this shell (same process, same argv, no string is interpreted).
+ * bwrap gives no such signal itself, and a setup failure would otherwise look like the command exiting with status 1.
+ */
+const ANNOUNCE_START = 'printf . >&4 && exec 4>&- && exec "$@"';
 
 export function linuxAvailable(): boolean {
   if (process.arch !== "x64" && process.arch !== "arm64") return false;
-  const probe = spawnSync(BWRAP, [...linux.base, ...linux.seal, "--seccomp", "0", "--", "/usr/bin/true"], {
+  const probe = spawnSync(BWRAP, [...linux.base, ...linux.seal, "--seccomp", "0", "--", "/bin/sh", "-c", "exec /usr/bin/true"], {
     cwd: "/", env: {}, stdio: ["pipe", "ignore", "ignore"], input: filter(),
   });
   return probe.status === 0;
@@ -74,6 +80,9 @@ function mask(args: string[], path: string, kind: Mask): void {
 }
 
 // A pathname socket can live outside every writable tree (including another command's CONNECT relay).
+// Another process may remove a listed socket before bwrap mounts over it. bwrap then cannot create the mount point on
+// the read-only root and stops before the command runs; the Host sees that (`announcesStart`) and launches again with a
+// fresh list.
 // Get bound paths from the kernel without enumerating the directories that contain them.
 async function hostSockets(masks: Map<string, Mask>, signal: AbortSignal): Promise<void> {
   const table = await readFile("/proc/net/unix", { encoding: "utf8", signal });
@@ -95,7 +104,6 @@ async function protections(
 ): Promise<void> {
   signal.throwIfAborted();
   const masks = fixedMasks(store);
-  await hostSockets(masks, signal);
   const repository = (path: string) => path === repo?.metadata || (repo?.source && path === join(repo.source, ".git"));
   // Git searches upwards. Check just .git at each ancestor, never list siblings.
   for (let dir = dirname(root); ; dir = dirname(dir)) {
@@ -146,6 +154,8 @@ async function protections(
       }
     }));
   }
+  // Sockets come and go with other programs: list them last, so the fewest can vanish before bwrap mounts over them.
+  await hostSockets(masks, signal);
   // Apply after all binds, including read-only node_modules. Cover children before hiding a parent.
   for (const [path, kind] of [...masks].sort(([a], [b]) => b.length - a.length)) {
     if (linux.privateMounts.some(base => within(path, base)) && !mounts.some(m => within(path, m.path))) continue;
@@ -194,8 +204,8 @@ export async function linuxLaunch(
       "--ro-bind",script,"/run/prologue/relay.mjs",
       "--ro-bind",command.endpoint.address,"/run/prologue/host.sock");
   }
-  args.push(...linux.seal, "--chdir", cwd, "--seccomp", "3", "--");
+  args.push(...linux.seal, "--chdir", cwd, "--seccomp", "3", "--", "/bin/sh", "-c", ANNOUNCE_START, "sh");
   if (command.endpoint) args.push("/run/prologue/node","/run/prologue/relay.mjs","/run/prologue/host.sock");
   args.push(command.executable, ...command.argv);
-  return { executable: BWRAP, argv: args, seccomp: filter(), ...(command.endpoint && {endpoint: command.endpoint}) };
+  return { executable: BWRAP, argv: args, seccomp: filter(), announcesStart: true, ...(command.endpoint && {endpoint: command.endpoint}) };
 }

@@ -76,7 +76,7 @@ Host 在握手时按本机实际启动结果报告隔离能力。前台、后台
 
 **凭据保护（D-59）。** 固定凭据和 Host 存储直接关系到密钥隔离和 Host 路径边界。命令目录和文件状态在启动时才确定，类型检查和构建检查无法代替运行时检查。Linux 从命令目录开始遍历，先检查根路径本身及其各段，防止从受保护目录内部开始就漏掉保护。落在硬敏感路径或 `.git` 内的挂载不能派出，`node_modules` 只读。其余相邻配置照常可读。
 
-探测失败不妨碍建 Runtime 和普通读写，但未获知情授权不得执行外部命令。App 展示风险并取得用户同意后，可在新 Node Host 装配时提供 `sandboxUnavailable: "user-approved"`。这一声明只在能力缺失时有意义，不会改变能力表，也不能满足 `require: ["sandbox"]` 或关闭已提供的隔离。启动失败不再次执行。
+探测失败不妨碍建 Runtime 和普通读写，但未获知情授权不得执行外部命令。App 展示风险并取得用户同意后，可在新 Node Host 装配时提供 `sandboxUnavailable: "user-approved"`。这一声明只在能力缺失时有意义，不会改变能力表，也不能满足 `require: ["sandbox"]` 或关闭已提供的隔离。启动失败不再次执行；唯一的例外是上面所说的 Linux 沙箱在命令开始前没建起来，那时命令确实没跑过，Host 换一份遮挡清单在沙箱里重新启动，绝不裸跑。
 
 Node 与 Rust/Tauri 在同一平台使用相同规则。**macOS** 的 Seatbelt 在每次访问时对全盘路径匹配[硬敏感判据](../../kernel/context/ignore.md)，无需遍历。**Linux**（x64、arm64）通过 [Bubblewrap](https://manpages.debian.org/testing/bubblewrap/bwrap.1.en.html) 和 `scripts/linux-seccomp.c` 生成的过滤器隔离命令。根文件系统只读，`/dev`、`/proc`、`/run`、`/sys` 单独隔离。Host 先挂载命令目录，再按具体路径遮挡。
 
@@ -84,9 +84,9 @@ Node 与 Rust/Tauri 在同一平台使用相同规则。**macOS** 的 Seatbelt �
 - **按名称匹配只在工作区和可写目录内生效。** 包括只读 Git 诊断的工作区、当次 `TMPDIR`、缓存和按次授权的可写目录。每条命令只遍历一次重叠部分，不跟随符号链接，跳过只读的 `node_modules` 和已遮住的目录。真实 `.env`、私钥名等按现有判据处理，保留 `.env.example`、独立的 `.pub` 和公开证书。对工作区上级直接检查 `.git`，不遍历上级目录。
 - **Linux 的范围限制。** 工作区和可写树以外，仅按名称命中的路径不会被遮住。例如另一个未扫描项目的 `.env` 和 `.git/config` 可能可读。跳过的子树和枚举后新出现的路径也没有自动的名称保护。固定位置不受遍历范围影响。这个差异只涉及沙箱进程，工作区文件接口仍逐次核验路径。
 
-Linux 的按路径挂载方式与 [Claude Code 的 sandbox-runtime](https://github.com/anthropics/sandbox-runtime#readme) 和 [Codex CLI](https://developers.openai.com/codex/sandboxing) 使用的 Bubblewrap 机制相同。具体保护范围以上述规则为准。为保持网络隔离，Host 从 [`/proc/net/unix`](https://man7.org/linux/man-pages/man5/proc_pid_net.5.html) 取得已绑定的绝对路径，核实仍是套接字后遮挡，不遍历所在目录。获准联网时只挂入当次 CONNECT 中继。
+Linux 的按路径挂载方式与 [Claude Code 的 sandbox-runtime](https://github.com/anthropics/sandbox-runtime#readme) 和 [Codex CLI](https://developers.openai.com/codex/sandboxing) 使用的 Bubblewrap 机制相同。具体保护范围以上述规则为准。为保持网络隔离，Host 从 [`/proc/net/unix`](https://man7.org/linux/man-pages/man5/proc_pid_net.5.html) 在遍历完目录、启动 Bubblewrap 之前最后一刻取得已绑定的绝对路径，核实仍是套接字后遮挡，不遍历所在目录。获准联网时只挂入当次 CONNECT 中继。列出之后、Bubblewrap 挂载之前，别的程序可能关掉服务、删掉套接字文件，Bubblewrap 在只读根上建不出挂载点，命令一行未跑就退出。Node Host 让沙箱建好后、命令开始前先在 4 号描述符上报一声（`/bin/sh` 固定脚本随即 `exec` 成命令本身，不解释任何参数）；没报就退出说明命令从未开始，Host 重新列一遍再启动，最多五次，期间的启动器输出不交给调用方。五次都失败时报 `COMMAND_FAILED`，带上 Bubblewrap 的原话。原生 Host 目前还没有这一步。
 
-验收时用 `pnpm exec vitest run packages/sdk/test/host-isolation-linux.test.ts packages/sdk/test/host-command-directories.live.test.ts packages/sdk/test/host-sandbox.live.test.ts` 检查实际遍历过的目录、隔离命令能读到的内容和网络。用 `pnpm quality:rust` 核对原生 Host。真实 Bubblewrap 行为须在 Linux 验证。
+验收时用 `pnpm exec vitest run packages/sdk/test/host-isolation-linux.test.ts packages/sdk/test/host-command-directories.live.test.ts packages/sdk/test/host-sandbox.live.test.ts packages/sdk/test/host-sandbox-socket-race.live.test.ts` 检查实际遍历过的目录、隔离命令能读到的内容和网络。用 `pnpm quality:rust` 核对原生 Host。真实 Bubblewrap 行为须在 Linux 验证。
 
 探测实际执行并确认成功，缺少系统工具、内核能力或用户命名空间时照实报告缺失。当前只有 macOS 支持显式启用按次扩大至整个工作区外写入。Linux 仍可按次点名额外路径。缺失时，受信原生 App 可调用 `set_sandbox_unavailable_consent(app, approved)` 更新知情同意。每次新建原生 Host 默认未同意。WebView 无此授权写口，已安装的系统隔离不受影响。
 

@@ -39,6 +39,11 @@ export interface Launch {
   /** Removes what the Host made for this one command (its private temporary directory) once the process has ended. */
   readonly releaseDirectory?: () => void;
   readonly seccomp?: Uint8Array;
+  /**
+   * The launcher writes one byte to descriptor 4 once the sandbox is set up, just before the command itself runs
+   * (Linux). EOF without it means the sandbox setup failed and the command never started.
+   */
+  readonly announcesStart?: true;
   readonly executable: string;
   readonly argv: readonly string[];
 }

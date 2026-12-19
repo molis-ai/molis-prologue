@@ -288,9 +288,73 @@ interface LaunchTarget extends Launch {
   readonly env: Record<string, string>;
 }
 
+/** A sandboxed child whose setup finished (`announcesStart`). Its stderr so far is held for the command's reader. */
+interface StartedChild {
+  readonly child: ChildProcess & { pid: number };
+  takeStderr(consume: (bytes: Buffer) => void): void;
+}
+
+/** Launches of a sandbox whose setup failed before the command ran. Each one lists the paths to hide again. */
+const SANDBOX_SETUP_ATTEMPTS = 5;
+/** How much of the launcher's own message a setup failure keeps ([L5]). */
+const SANDBOX_MESSAGE_CHARS = 1000;
+
+/**
+ * Waits for the sandbox launcher's start byte (`announcesStart`). Before it, stderr can only be the launcher's own
+ * message; it is kept and, if the command does start, handed on as the command's (the two pipes are read independently).
+ */
+function sandboxStart(child: ChildProcess, signal: AbortSignal): Promise<StartedChild | { readonly failure: string }> {
+  let early: Buffer[] | undefined = [];
+  let sink: ((bytes: Buffer) => void) | undefined;
+  child.stderr?.on("data", (chunk: Buffer) => { if (sink) sink(chunk); else early?.push(chunk); });
+  const announce = child.stdio[4];
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const end = (): void => {
+      done = true;
+      signal.removeEventListener("abort", onAbort);
+      announce?.removeListener("data", onStart);
+    };
+    const onStart = (): void => {
+      if (done) return;
+      end();
+      announce?.destroy();
+      resolve({
+        child: child as ChildProcess & { pid: number },
+        takeStderr(consume) {
+          for (const chunk of early ?? []) consume(chunk);
+          early = undefined;
+          sink = consume;
+        },
+      });
+    };
+    const onFail = (): void => {
+      if (done) return;
+      end();
+      const text = Buffer.concat(early ?? []).toString("utf8").trim();
+      resolve({ failure: text.length > SANDBOX_MESSAGE_CHARS ? `${text.slice(0, SANDBOX_MESSAGE_CHARS)}…` : text });
+    };
+    const onAbort = (): void => {
+      if (done) return;
+      end();
+      try { process.kill(-child.pid!, "SIGKILL"); } catch { /* Already gone. */ }
+      reject(signal.reason);
+    };
+    announce?.on("error", () => undefined);
+    announce?.on("data", onStart);
+    child.once("close", onFail);
+    child.once("error", onFail);
+    if (signal.aborted) onAbort(); else signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 // The Windows supervisor writes one binary status byte before forwarding
 // the target's stderr. EOF without it means the target never started.
-function receiveStderr(child: ChildProcess, target: LaunchTarget, consume: (bytes: Buffer) => void): () => boolean {
+function receiveStderr(child: ChildProcess, target: LaunchTarget, consume: (bytes: Buffer) => void, sandboxed?: StartedChild): () => boolean {
+  if (sandboxed) {
+    sandboxed.takeStderr(consume);
+    return () => true;
+  }
   let started = !target.startup;
   child.stderr?.on("data", (chunk: Buffer) => {
     if (!started && target.startup) {
@@ -317,7 +381,9 @@ function spawnChild(
       cwd: target.cwd,
       env: target.env,
       shell: false,
-      stdio: [keepStdin || feed !== undefined ? "pipe" : "ignore", "pipe", "pipe", ...(target.seccomp ? ["pipe" as const] : [])],
+      stdio: [keepStdin || feed !== undefined ? "pipe" : "ignore", "pipe", "pipe",
+        ...(target.seccomp || target.announcesStart ? [target.seccomp ? "pipe" as const : "ignore" as const] : []),
+        ...(target.announcesStart ? ["pipe" as const] : [])],
       detached: process.platform !== "win32",
       windowsHide: true,
     });
@@ -415,7 +481,7 @@ export class NodeProcesses {
   private async dispatch<T, R extends ProcessRequest>(
     kind: CommandDispatchContext["kind"],
     request: R,
-    spawn: (target: LaunchTarget, snapshot: R) => T | Promise<T>,
+    spawn: (target: LaunchTarget, snapshot: R, sandboxed?: StartedChild) => T | Promise<T>,
   ): Promise<T> {
     this.assertAllowed?.();
     // Keep the command the App reviewed stable across async authorization and OS preparation.
@@ -453,41 +519,62 @@ export class NodeProcesses {
         cwd: request.cwd,
       })), pending.signal);
       pending.signal.throwIfAborted();
-      if (request.rootRef === null) scratch = mkdtempDisposableSync(resolve(realpathSync(tmpdir()), "prologue-mcp-"));
-      const prepared = this.commandTarget(request, pending.signal, scratch?.path);
-      const command = prepared instanceof Promise ? await prepared : prepared;
-      const owned = scratch;
-      const target = owned ? { ...command, releaseDirectory: () => { command.releaseDirectory?.(); owned.remove(); } } : command;
-      try {
-        target.endpoint?.activate();
-        this.assertAllowed?.();
-        pending.signal.throwIfAborted();
-        if (typeof fence === "function") {
-          const result: unknown = fence();
-          if (result !== undefined) {
-            void Promise.resolve(result).catch(() => undefined);
-            throw createPrologueError("EFFECT_NOT_AUTHORIZED", "A command dispatch fence must complete synchronously.");
-          }
+      for (let attempt = 1; ; attempt++) {
+        // A failed sandbox launch took its temporary directory with it: the next launch gets a new one.
+        if (request.rootRef === null) scratch = mkdtempDisposableSync(resolve(realpathSync(tmpdir()), "prologue-mcp-"));
+        const prepared = this.commandTarget(request, pending.signal, scratch?.path);
+        const command = prepared instanceof Promise ? await prepared : prepared;
+        const owned = scratch;
+        const target = owned ? { ...command, releaseDirectory: () => { command.releaseDirectory?.(); owned.remove(); } } : command;
+        try {
+          target.endpoint?.activate();
+          this.assertAllowed?.();
           pending.signal.throwIfAborted();
-        }
-        // No await between handing over the identity and registering the child.
-        // The first progress callback may synchronously cancel that running child.
-        if (id !== undefined) this.preparing.delete(id);
-        if (process.platform !== "win32") {
-          const result = await spawn(target, request);
-          scratch = undefined; // Child now owns cleanup.
+          if (typeof fence === "function") {
+            const result: unknown = fence();
+            if (result !== undefined) {
+              void Promise.resolve(result).catch(() => undefined);
+              throw createPrologueError("EFFECT_NOT_AUTHORIZED", "A command dispatch fence must complete synchronously.");
+            }
+            pending.signal.throwIfAborted();
+          }
+          if (target.announcesStart) {
+            // Until the sandbox is set up the command has not run: a cancel stops the launcher, a setup failure launches
+            // again (the paths to hide are listed afresh), and nothing of a failed launch reaches the command's reader.
+            const child = spawnChild(target, request, kind === "interactive");
+            if (child === undefined || child.pid === undefined) {
+              child?.on("error", () => undefined);
+              throw createPrologueError("COMMAND_FAILED", "That executable could not be started.");
+            }
+            const start = await sandboxStart(child, pending.signal);
+            if ("failure" in start) {
+              if (attempt < SANDBOX_SETUP_ATTEMPTS) continue;
+              throw createPrologueError("COMMAND_FAILED", `The command sandbox could not be set up${start.failure ? `: ${start.failure}` : "."}`);
+            }
+            if (id !== undefined) this.preparing.delete(id);
+            const result = await spawn(target, request, start);
+            scratch = undefined; // Child now owns cleanup.
+            return result;
+          }
+          // No await between handing over the identity and registering the child.
+          // The first progress callback may synchronously cancel that running child.
+          if (id !== undefined) this.preparing.delete(id);
+          if (process.platform !== "win32") {
+            const result = await spawn(target, request);
+            scratch = undefined; // Child now owns cleanup.
+            return result;
+          }
+          const startup = Promise.withResolvers<boolean>();
+          const [result, started] = await Promise.all([spawn({...target, startup}, request), startup.promise]);
+          scratch = undefined;
+          if (!started) throw createPrologueError("COMMAND_FAILED", "That executable could not be started.");
           return result;
+        } catch (error) {
+          target.endpoint?.close();
+          // Nothing runs on it now: the command's own temporary directory goes too (idempotent if the child already took it).
+          target.releaseDirectory?.();
+          throw error;
         }
-        const startup = Promise.withResolvers<boolean>();
-        const [result, started] = await Promise.all([spawn({...target, startup}, request), startup.promise]);
-        scratch = undefined;
-        if (!started) throw createPrologueError("COMMAND_FAILED", "That executable could not be started.");
-        return result;
-      } catch (error) {
-        target.endpoint?.close();
-        // Nothing runs on it now: the command's own temporary directory goes too (idempotent if the child already took it).
-        target.releaseDirectory?.();
-        throw error;
       }
     } finally {
       scratch?.remove();
@@ -568,8 +655,9 @@ export class NodeProcesses {
     held: Background,
     /** 交互进程：拿到它活着的 stdin。 */
     onStdin?: (stdin: ChildProcess["stdin"]) => void,
+    sandboxed?: StartedChild,
   ): (ChildProcess & {pid: number}) | undefined {
-    const child = spawnChild(target, request, held.interactive);
+    const child = sandboxed?.child ?? spawnChild(target, request, held.interactive);
     if (child === undefined || child.pid === undefined) {
       // `pid === undefined` 时 `spawn` 会在下个 tick 发 `error`；吞掉它并且不挂 `onDone`，避免未启动的命令混进 `finished`。
       child?.on("error", () => undefined);
@@ -577,7 +665,7 @@ export class NodeProcesses {
     }
     onStdin?.(child.stdin);
     child.stdout?.on("data", (chunk: Buffer) => { held.stdout.push(chunk); wakeReaders(held); });
-    const launched = receiveStderr(child, target, chunk => { held.stderr.push(chunk); wakeReaders(held); });
+    const launched = receiveStderr(child, target, chunk => { held.stderr.push(chunk); wakeReaders(held); }, sandboxed);
     const group = child.pid;
     let finishDrain: (() => void) | undefined;
     let stopGrace: (() => void) | undefined;
@@ -693,10 +781,10 @@ export class NodeProcesses {
    * 「不等」。输出攒在这一侧，按游标取。
    */
   async startBackground(request: CommandRequest): Promise<{ commandId: string }> {
-    return this.dispatch("background", request, (target, snapshot) => this.spawnBackground(snapshot, target));
+    return this.dispatch("background", request, (target, snapshot, sandboxed) => this.spawnBackground(snapshot, target, sandboxed));
   }
 
-  private spawnBackground(request: CommandRequest, target: LaunchTarget) {
+  private spawnBackground(request: CommandRequest, target: LaunchTarget, sandboxed?: StartedChild) {
     const commandId = request.commandId ?? `bg-${randomBytes(6).toString("hex")}`;
     const held = this.newBackground(false);
     this.released.delete(commandId);
@@ -704,7 +792,7 @@ export class NodeProcesses {
 
     let started: (ChildProcess & {pid: number}) | undefined;
     try {
-      started = this.spawnFor(target, request, commandId, held);
+      started = this.spawnFor(target, request, commandId, held, undefined, sandboxed);
     } catch (error) {
       // 硬拒绝或起不来：不留一个指向不存在进程的句柄。
       this.background.delete(commandId);
@@ -797,17 +885,17 @@ export class NodeProcesses {
    * 这里行为不同，这一点在合同上写明了。
    */
   async openInteractive(request: InteractiveRequest): Promise<{ sessionId: string }> {
-    return this.dispatch("interactive", request, (target, snapshot) => this.spawnInteractive(snapshot, target));
+    return this.dispatch("interactive", request, (target, snapshot, sandboxed) => this.spawnInteractive(snapshot, target, sandboxed));
   }
 
-  private spawnInteractive(request: InteractiveRequest, target: LaunchTarget) {
+  private spawnInteractive(request: InteractiveRequest, target: LaunchTarget, sandboxed?: StartedChild) {
     const sessionId = request.commandId ?? `pty-${randomBytes(6).toString("hex")}`;
     const held = this.newBackground(true);
     let stdin: ChildProcess["stdin"] = null;
     const started = this.spawnFor(target, request, sessionId, held, (pipe) => {
       stdin = pipe;
       stdin?.on("error", () => {});
-    });
+    }, sandboxed);
     if (started === undefined) {
       throw createPrologueError("COMMAND_FAILED", "That interactive process could not be started.");
     }
@@ -910,10 +998,10 @@ export class NodeProcesses {
   }
 
   async runCommand(request: CommandRequest, onProgress?: (progress: CommandProgress) => void): Promise<CommandReceipt> {
-    return this.dispatch("run", request, (target, snapshot) => this.spawnForeground(snapshot, target, onProgress));
+    return this.dispatch("run", request, (target, snapshot, sandboxed) => this.spawnForeground(snapshot, target, onProgress, sandboxed));
   }
 
-  private spawnForeground(request: CommandRequest, target: LaunchTarget, onProgress?: (progress: CommandProgress) => void) {
+  private spawnForeground(request: CommandRequest, target: LaunchTarget, onProgress?: (progress: CommandProgress) => void, sandboxed?: StartedChild) {
     const commandId = request.commandId;
     const entry: RunningCommand = { pid: undefined, cancelled: false, timedOut: false };
     if (commandId !== undefined) {
@@ -962,7 +1050,7 @@ export class NodeProcesses {
         });
       };
 
-      const child = spawnChild(target, request, false);
+      const child = sandboxed?.child ?? spawnChild(target, request, false);
       const pid = child?.pid;
       if (child === undefined || pid === undefined) {
         /*
@@ -995,7 +1083,7 @@ export class NodeProcesses {
 
       progress?.started();
       child.stdout?.on("data", (chunk: Buffer) => { stdout.push(chunk); progress?.add("stdout", chunk); });
-      receiveStderr(child, target, chunk => { stderr.push(chunk); progress?.add("stderr", chunk); });
+      receiveStderr(child, target, chunk => { stderr.push(chunk); progress?.add("stderr", chunk); }, sandboxed);
 
       const consider = (): void => {
         if (settled) {

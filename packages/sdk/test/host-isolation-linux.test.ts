@@ -146,6 +146,13 @@ describe.skipIf(process.platform === "win32")("Linux 命令启动前的路径检
     expect(walked).toEqual([]);
   });
 
+  it("沙箱建好、命令真正开始之前先在 4 号描述符上报一声，再原样换成命令本身", async () => {
+    const launch = await linuxLaunch(root, root, store, { executable: "/usr/bin/env", argv: ["a b", "$HOME"] }, new AbortController().signal);
+    expect(launch.announcesStart).toBe(true);
+    expect(launch.argv.slice(launch.argv.indexOf("--seccomp"))).toEqual(["--seccomp", "3", "--",
+      "/bin/sh", "-c", 'printf . >&4 && exec 4>&- && exec "$@"', "sh", "/usr/bin/env", "a b", "$HOME"]);
+  });
+
   it("通过内核表遮住其他命令的宿主套接字，不列出它所在的目录", async () => {
     const socket = join(home, "host socket");
     const server = createServer();
