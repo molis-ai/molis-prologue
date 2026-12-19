@@ -39,7 +39,7 @@ async function otherAppSocket(name: string): Promise<string> {
 }
 
 async function sandboxed(beforeCommandDispatch: NodeHostOptions["beforeCommandDispatch"]) {
-  const host = createNodeHost({ storageRoot: store, beforeCommandDispatch });
+  const host = createNodeHost({ storageRoot: store, ...(beforeCommandDispatch && { beforeCommandDispatch }) });
   const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" },
     rules: [{ source: "user" as const, effect: "allow" as const, kinds: ["exec" as const, "external_send" as const] }] });
   // On a Linux CI runner a missing sandbox is a failed check here, not a skip.
