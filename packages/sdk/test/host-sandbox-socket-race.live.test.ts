@@ -45,17 +45,22 @@ async function sandboxed(beforeCommandDispatch: NodeHostOptions["beforeCommandDi
   // On a Linux CI runner a missing sandbox is a failed check here, not a skip.
   expect(runtime.capabilities.sandbox).toBe("present");
   const grant = await runtime.workspace.authorize({ path: project });
-  const mutator = runtime.createMutator({ rootRef: grant.ref, mode: "build" });
-  const now = await runtime.readClock();
-  const port: McpProcessPort = {
-    openInteractive: (request) => mutator.openInteractive(mutator.prepareCommand({ executable: request.executable,
-      argv: [...request.argv], cwd: request.cwd, envAllowlist: [...request.envAllowlist], timeoutMs: request.timeoutMs }), now),
-    writeInteractive: (input) => mutator.writeInteractive(input, now),
-    readInteractive: (input) => mutator.readInteractive(input.sessionId, input.cursor, undefined, input.waitMs),
-    closeInteractive: (sessionId) => mutator.closeInteractive(sessionId),
+  // Each connection is its own command (one effect, one dispatch); the same plan is otherwise idempotent.
+  let connections = 0;
+  const connect = async () => {
+    const operationKey = `connect-${++connections}`;
+    const mutator = runtime.createMutator({ rootRef: grant.ref, mode: "build" });
+    const now = await runtime.readClock();
+    const port: McpProcessPort = {
+      openInteractive: (request) => mutator.openInteractive(mutator.prepareCommand({ executable: request.executable,
+        argv: [...request.argv], cwd: request.cwd, envAllowlist: [...request.envAllowlist], timeoutMs: request.timeoutMs, operationKey }), now),
+      writeInteractive: (input) => mutator.writeInteractive(input, now),
+      readInteractive: (input) => mutator.readInteractive(input.sessionId, input.cursor, undefined, input.waitMs),
+      closeInteractive: (sessionId) => mutator.closeInteractive(sessionId),
+    };
+    return openMcpStdio({ port, spec: { rootRef: grant.ref, executable: "node", argv: ["server.mjs"], requestTimeoutMs: 8_000 },
+      clientName: "prologue-test", now: async () => Date.now() });
   };
-  const connect = () => openMcpStdio({ port, spec: { rootRef: grant.ref, executable: "node", argv: ["server.mjs"], requestTimeoutMs: 8_000 },
-    clientName: "prologue-test", now: async () => Date.now() });
   return { host, runtime, root: grant.ref, connect };
 }
 
