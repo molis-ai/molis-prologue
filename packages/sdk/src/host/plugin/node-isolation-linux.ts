@@ -104,7 +104,6 @@ async function protections(
 ): Promise<void> {
   signal.throwIfAborted();
   const masks = fixedMasks(store);
-  await hostSockets(masks, signal);
   const repository = (path: string) => path === repo?.metadata || (repo?.source && path === join(repo.source, ".git"));
   // Git searches upwards. Check just .git at each ancestor, never list siblings.
   for (let dir = dirname(root); ; dir = dirname(dir)) {
@@ -155,6 +154,8 @@ async function protections(
       }
     }));
   }
+  // Sockets come and go with other programs: list them last, so the fewest can vanish before bwrap mounts over them.
+  await hostSockets(masks, signal);
   // Apply after all binds, including read-only node_modules. Cover children before hiding a parent.
   for (const [path, kind] of [...masks].sort(([a], [b]) => b.length - a.length)) {
     if (linux.privateMounts.some(base => within(path, base)) && !mounts.some(m => within(path, m.path))) continue;

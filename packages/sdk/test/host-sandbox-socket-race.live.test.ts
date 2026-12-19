@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -9,7 +9,8 @@ import { createRuntime, openMcpStdio, type McpProcessPort, type PrologueError } 
 
 // 真实 Host 证据（Linux bwrap）：命令启动前会列出本机所有 Unix 套接字逐个遮住。列出之后、bwrap 挂载之前，
 // 别的进程关掉自己的服务、删掉套接字文件，bwrap 就在只读根上建不出挂载点，命令一行都没跑就退出。
-// 这里在派出前的同步围栏里删掉套接字，确定地复现这一刻。
+// 这里在派出前的同步围栏里删掉套接字，确定地复现这一刻。不在这里持续开关大量套接字：本机的套接字表是共享的，
+// 那样会让同时在跑的别的测试文件一起撞上。
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const SERVER = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "mcp-server.mjs");
@@ -104,45 +105,15 @@ describe.runIf(process.platform === "linux")("Linux 沙箱启动时，被遮住�
   });
 
   it("每次启动都遇上：报沙箱没建起来和启动器的原话，不报取消", async () => {
-    const paths = await Promise.all(["a.sock", "b.sock", "c.sock"].map(otherAppSocket));
+    const paths = await Promise.all(["a.sock", "b.sock", "c.sock", "d.sock", "e.sock"].map(otherAppSocket));
     const { launches, guard } = removeBeforeLaunch([...paths]);
     const { runtime, connect } = await sandboxed(guard);
     try {
       const failure = await connect().then(() => { throw new Error("expected a failure"); }, (error: unknown) => error as PrologueError);
       expect(failure.code).toBe("COMMAND_FAILED");
       expect(failure.message).toContain("The command sandbox could not be set up: bwrap:");
-      expect(failure.message).toContain(paths[2]);
-      expect(launches.count).toBe(3);
+      expect(failure.message).toContain(paths[4]);
+      expect(launches.count).toBe(5);
     } finally { await runtime.shutdown(); }
   });
-
-  it("别的进程不停地开关套接字时，连续起 stdio MCP 服务每次都连得上", async () => {
-    const { runtime, connect } = await sandboxed(undefined);
-    let stop = false, churned = 0;
-    // The same churn as parallel test files or other apps on a busy machine: listen, close (the file goes), repeat.
-    const lane = async (lane: number) => {
-      for (let n = 0; !stop; n++) {
-        const dir = join(sockets, `l${lane}-${n}`);
-        mkdirSync(dir);
-        const server = createServer();
-        await new Promise<void>((resolve, reject) => server.once("error", reject).listen(join(dir, "s.sock"), resolve));
-        await new Promise(resolve => setTimeout(resolve, 1));
-        await new Promise(resolve => server.close(resolve));
-        rmSync(dir, { recursive: true, force: true });
-        churned++;
-      }
-    };
-    const churn = Promise.all(Array.from({ length: 8 }, (_, i) => lane(i)));
-    try {
-      for (let i = 0; i < 15; i++) {
-        const session = await connect();
-        await session.close();
-      }
-    } finally {
-      stop = true;
-      await churn;
-      await runtime.shutdown();
-    }
-    expect(churned).toBeGreaterThan(0);
-  }, 120_000);
 });

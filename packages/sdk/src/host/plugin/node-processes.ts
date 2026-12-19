@@ -295,7 +295,7 @@ interface StartedChild {
 }
 
 /** Launches of a sandbox whose setup failed before the command ran. Each one lists the paths to hide again. */
-const SANDBOX_SETUP_ATTEMPTS = 3;
+const SANDBOX_SETUP_ATTEMPTS = 5;
 /** How much of the launcher's own message a setup failure keeps ([L5]). */
 const SANDBOX_MESSAGE_CHARS = 1000;
 
