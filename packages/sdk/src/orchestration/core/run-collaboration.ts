@@ -375,6 +375,8 @@ export async function armBackgroundWake(input: {
   readonly nowMs: number;
   /** The children whose end this run was already told of; one it dispatched that ended untold wakes the step at once. */
   readonly reminded: ReadonlySet<string>;
+  /** A reply-only stop cancels synchronous children. Only accepted background work may wake its parent. */
+  readonly retained?: ReadonlySet<string>;
   readonly limits: Pick<WaitLimits, "maxConditions" | "maxReasonChars" | "autoContinue">;
 }): Promise<void> {
   const { boards, binding, session } = input;
@@ -391,6 +393,7 @@ export async function armBackgroundWake(input: {
   const going: { readonly on: WaitCondition; readonly name: string }[] = [];
   for (const child of input.subagents.list()) {
     // Still going, or dispatched by this run and ended with it never told: either is something the step has yet to hear of.
+    if (input.retained && child.parentRun.id === input.run.id && !input.retained.has(child.ref.id)) continue;
     const untold = child.parentRun.id === input.run.id && !input.reminded.has(subagentReportKey(child));
     if ((child.state !== "running" && !untold) || child.parentSession.id !== session.id) continue;
     if (child.authority?.fromBoard === true) continue;

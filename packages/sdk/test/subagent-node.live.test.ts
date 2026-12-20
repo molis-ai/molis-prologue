@@ -525,6 +525,7 @@ describe("subagent-recovery", () => {
         const held = again.subagents.get(before.handle.ref)!;
         expect(held.run).toEqual(before.handle.run);
         expect(held.queued).toBe(action === "withdraw" ? "held-1" : undefined);
+        if (action === "withdraw") expect(again.waits.list().map(wait => wait.state)).toEqual(["waiting"]);
         await again.subagents.cancel(held.ref);
       } finally { await again.shutdown(); }
       const last = await open();

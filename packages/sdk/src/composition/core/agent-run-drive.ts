@@ -168,7 +168,7 @@ export async function driveAgentRun(
       runAbort.abort();
       if (lineageDepth > 0) childStartBarrier.abort(session.ref.id);
       void mutator?.abortForeground().catch(() => undefined);
-      void subagentRegistry.cancelAll({ session: session.ref, run: ctx.runRef }).catch(() => undefined);
+      void subagentRegistry.cancelAll({ session: session.ref, run: ctx.runRef }, runCells.preserveChildren).catch(() => undefined);
       if (!control.shouldStop()) {
         control.settle("failed");
         ctx.emit({ type: "failed", error: network.expired() });
@@ -625,7 +625,8 @@ export function watchAgentRun(
           if ((event.type === "completed" || (event.type === "cancelled" && runCells.preserveChildren)) && launch.lineageDepth < 1) {
             try {
               await armBackgroundWake({ boards, waits: scope.waits, subagents: subagentRegistry, session: session.ref, run: run.ref, binding: cell.binding,
-                nowMs: await scope.clockMs(), reminded: remindedSubagents, limits: launch.config.waits });
+                nowMs: await scope.clockMs(), reminded: remindedSubagents, limits: launch.config.waits,
+                ...(runCells.preserveChildren && { retained: runCells.preserveChildren }) });
             } catch (failure) {
               pushLedgerFailure(ledgerFailures, {
                 kind: "collaboration-attempt-failed",

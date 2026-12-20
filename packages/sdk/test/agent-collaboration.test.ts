@@ -1433,6 +1433,14 @@ describe("COLLAB-wake 父步骤等后台子代理：超过条件上限时已结�
     const on = armed?.arrangement.on.map((one) => one.node) ?? [];
     expect(on).toHaveLength(8);
     expect(on[0]).toBe("c8");
+    // Reply-only stop retained one background task. Ending its synchronous sibling cannot wake the reply.
+    children[8]!.state = "cancelled";
+    await armBackgroundWake({
+      boards, waits: waits as never, subagents: { list: () => children as never }, session: parentSession, run: parentRun,
+      binding: { board: board.ref.id, node: "step", generation: 1 }, nowMs: 10, reminded: new Set(),
+      retained: new Set(["sub-c0"]), limits: { maxConditions: 8, maxReasonChars: 2_000, autoContinue: true },
+    });
+    expect(armed?.arrangement.on.map(one => one.node)).toEqual(["c0"]);
     expect(armed?.arrangement).not.toHaveProperty("deadlineMs");
   });
 });

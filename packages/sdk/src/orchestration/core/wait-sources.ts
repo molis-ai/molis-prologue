@@ -65,10 +65,12 @@ export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">
     node: (board, node) => {
       try {
         const found = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node);
-        const attempt = found?.attempts.at(-1);
-        const child = attempt?.run && subagentRegistry.linkForSession(attempt.session.id, attempt.run.id);
-        const queued = child?.queued && child.authority?.board.id === board && child.authority.node === node
-          && child.parentSession.id === found?.assignee?.id;
+        // Refusing a new attempt can leave a trailing step with no Run. Its predecessor still owns the reservation.
+        const queued = found?.assignee?.kind === "session" && found.attempts.some(attempt => {
+          const child = attempt.run && subagentRegistry.linkForSession(attempt.session.id, attempt.run.id);
+          return child?.queued && child.authority?.board.id === board && child.authority.node === node
+            && child.parentSession.id === found.assignee?.id;
+        });
         return found === undefined ? undefined : { state: found.state, ...(queued && { queued: true as const }), ...(found.endedAtMs === undefined ? {} : { endedAtMs: found.endedAtMs }),
           ...(found.assignee?.kind === "session" ? { holder: found.assignee.id } : {}) };
       } catch {
