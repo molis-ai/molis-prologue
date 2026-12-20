@@ -154,6 +154,7 @@ export async function parkWaitingRuns(input: {
     }
   };
   const children = input.subagents.list();
+  const queued = new Map(children.filter(child => child.queued).map(child => [child.run.id, child]));
   const edges: SessionTreeEdgeSource = input.sessionTreeEdges ?? (() => children);
   const hasUnknownWrites = unknownWritesCheck(input.effects, edges);
   const parked: ExactRef<"pending">[] = [];
@@ -161,7 +162,7 @@ export async function parkWaitingRuns(input: {
     const origin = input.liveRuns.get(run.ref.id);
     const seal = input.runSeals.get(run.ref.id);
     if (origin === undefined || seal === undefined) continue;
-    const child = input.subagents.linkForSession(origin.session, run.ref.id);
+    const child = queued.get(run.ref.id);
     if (run.state !== "running" && !(run.state === "prepared" && child && input.subagents.get(child.ref)?.queued)) continue;
     // 整棵会话子树（含 `session-create`/`session-fork` 后代及不可读/未归位记录）存在未知写时不得停放，与恢复口径一致。
     if (hasUnknownWrites({ session: origin.session, run: run.ref.id })) continue;
