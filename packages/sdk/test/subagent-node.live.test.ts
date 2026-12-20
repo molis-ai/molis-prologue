@@ -406,7 +406,7 @@ describe("subagent-recovery", () => {
   ];
 
   describe("真实 Node Host 上派出前落盘", () => {
-    it.each(["release", "cancel", "revoke", "async-check", "shutdown", "stop-reply", "stop-all"])("排队让父轮先结束，只有重新获准才派出一次 %s", async action => {
+    it.each(["release", "cancel", "revoke", "async-check", "shutdown", "stop-reply", "stop-reply-restart", "stop-all"])("排队让父轮先结束，只有重新获准才派出一次 %s", async action => {
       root = mkdtempSync(join(tmpdir(), "prologue-child-slot-"));
       mkdirSync(join(root, "project"));
       const mixed = mixNodeAndScript({ storageRoot: join(root, "store"), turns: dispatchThenAnswer("child-output-marker", "kid-1") });
@@ -414,7 +414,8 @@ describe("subagent-recovery", () => {
       const scope = new AsyncLocalStorage<string>();
       const admittedIn: (string | undefined)[] = [];
       let permits = 0, models = 0;
-      const stop = action === "stop-reply" || action === "stop-all";
+      const replyOnly = action === "stop-reply" || action === "stop-reply-restart";
+      const stop = replyOnly || action === "stop-all";
       const reached = Promise.withResolvers<void>(), respond = Promise.withResolvers<void>();
       const prepare = mixed.host.prepareModelNetwork;
       mixed.host.prepareModelNetwork = async request => {
@@ -437,7 +438,7 @@ describe("subagent-recovery", () => {
         });
         if (stop) {
           await reached.promise;
-          started.control.stop("stopped", action === "stop-reply" ? { replyOnly: true } : undefined);
+          started.control.stop("stopped", replyOnly ? { replyOnly: true } : undefined);
           respond.resolve();
         }
         expect((await terminalOf(started.run)).events.at(-1)?.type).toBe(stop ? "cancelled" : "completed");
@@ -449,13 +450,15 @@ describe("subagent-recovery", () => {
         }
         expect(held.queued).toBe("held-1");
         expect(mixed.childPrepares.count).toBe(0);
-        if (action === "shutdown") {
+        if (action === "shutdown" || action === "stop-reply-restart") {
+          await vi.waitFor(() => expect(runtime.waits.list().map(one => one.state)).toEqual(["waiting"]));
           const controls = runtime.subagents;
           await runtime.shutdown();
           await expect(controls.cancel(held.ref)).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
           gate.resolve(() => {});
           const again = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: join(root, "store") }), preset: "local-agent", network: { model: true } });
           try {
+            expect(again.waits.list().map(one => one.state)).toEqual(["waiting"]);
             const restored = again.subagents.get(held.ref)!;
             expect(restored.queued).toBe("held-1");
             expect(restored.run).toEqual(held.run);

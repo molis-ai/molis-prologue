@@ -415,7 +415,9 @@ export async function armBackgroundWake(input: {
   const names = armed.map((one) => one.name);
   const said = `the subagents dispatched in the background: ${names.join(", ")} — whichever ends or asks first`;
   await input.waits.arm({
-    session, run: input.run, by: "agent", runEnded: true,
+    // A reply-only stop cancels that Run. The surviving children's wake belongs to the
+    // current board step, so recovery must not retire it with the stopped reply.
+    session, ...(input.retained === undefined && { run: input.run }), by: "agent", runEnded: true,
     reason: generatedWaitReason(said, input.limits.maxReasonChars),
     arrangement: {
       scope: { kind: "board-step", board: binding.board, node: binding.node, generation: binding.generation },
