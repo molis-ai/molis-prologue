@@ -107,16 +107,6 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
       }
     }
   }
-  try {
-    await waits.check(await clockMs());
-  } catch (error) {
-    const why = redactPublicText(error instanceof Error ? error.message : String(error)).slice(0, 200);
-    skipped(`waits could not finish settling during reopen: ${why}`);
-  }
-  // 瞬态重开结算失败在初次 check 后入队退避重试，避免立即在同一次启动里同步重抛阻断 createRuntime。
-  for (const deferred of deferredReopenSettles) {
-    scope.queueWaitBoardSettle(deferred);
-  }
   /*
    * 子任务关系从 Host 读回来。Runtime 创建完成后，同步 list/get 就能
    * 查到；终态以原子 Run 的已提交事实为准，没有可靠终态的收成失败——子树里有结果未知的写时投影仍是对账——不自动重派。
@@ -202,6 +192,17 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
     // restart keeps the sandbox ceiling and the maxDepth accounting it had at dispatch time.
     noteDepth: (sessionId, depth) => scope.subagentLineage.set(sessionId, depth),
   });
+  // A second reopen can already have returned a reserved step to its parent. Check waits with the child registry restored.
+  try {
+    await waits.check(await clockMs());
+  } catch (error) {
+    const why = redactPublicText(error instanceof Error ? error.message : String(error)).slice(0, 200);
+    skipped(`waits could not finish settling during reopen: ${why}`);
+  }
+  // 瞬态重开结算失败在初次 check 后入队退避重试，避免立即在同一次启动里同步重抛阻断 createRuntime。
+  for (const deferred of deferredReopenSettles) {
+    scope.queueWaitBoardSettle(deferred);
+  }
   // The message pass reads the complete registry once and projects all restored relationships.
   await recoverSubagentMessages(scope);
   // 板上没收场的尝试在这里关账：Run 不会复活，所以不留永远 `running` 的尝试。被截断的跑只有带着结果未知的写才进对账。

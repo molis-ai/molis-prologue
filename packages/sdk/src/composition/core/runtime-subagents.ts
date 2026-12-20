@@ -24,7 +24,7 @@ export function runtimeSubagents(scope: RuntimeScope): Runtime["subagents"] {
       assertSubagentAuthority(boards, child, registry);
       return registry.send(input, input);
     },
-    async cancel(ref) { await registry.cancel(ref); await registry.settledOf(ref)?.catch(() => undefined); },
+    async cancel(ref) { assertReady(cells); await registry.cancel(ref); await registry.settledOf(ref)?.catch(() => undefined); },
     unreadable: () => [...scope.subagentRowsUnreadable].map(([record, { id }]) => Object.freeze({ ...(id === undefined ? {} : { id }), record })),
     async clearUnreadable(record) {
       assertReady(cells);
@@ -50,7 +50,8 @@ export function runtimeSubagents(scope: RuntimeScope): Runtime["subagents"] {
       scope.subagentRowsUnreadable.delete(record);
       registry.refreshCurrentProjection();
     },
-    async continue({ assertBeforeAccept, ...input }) {
+    async continue({ assertBeforeAccept, child, expected, ...options }) {
+      const input = { ...options, child: structuredClone(child), ...(expected && { expected: structuredClone(expected) }) };
       if (assertBeforeAccept !== undefined && input.expected === undefined) {
         throw createPrologueError("SUBAGENT_ESCALATION", "A child acceptance guard needs the exact parent and attempt.");
       }

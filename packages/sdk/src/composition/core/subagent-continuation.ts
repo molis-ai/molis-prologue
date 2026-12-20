@@ -95,6 +95,7 @@ export async function continueSubagent(input: {
       await workspace.reader(renewed.ref, workspace.ignoreFor(renewed.ref), { observe: false }).list({});
     }
     const assertReservation = () => {
+      if (handle.queued !== input.resumeReservation) throw createPrologueError("SUBAGENT_NOT_RUNNING", "The reservation changed.");
       if (input.resumeReservation !== undefined) input.registry.assertReservation(handle);
     };
     const session = await input.runtime.sessions.open(handle.session);

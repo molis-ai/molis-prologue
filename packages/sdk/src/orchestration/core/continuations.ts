@@ -602,7 +602,7 @@ export async function stepReports(boards: Pick<RunBoard, "get">, subagentRegistr
   const step = nodes.find((one) => one.id === node);
   const runs = new Set((step?.attempts ?? []).flatMap((one) => (one.run === undefined ? [] : [one.run.id])));
   const out: ReturnType<typeof subagentResultMaterial>[] = [];
-  for (const child of subagentRegistry.links().filter((one) => runs.has(one.run.id))) {
+  for (const child of subagentRegistry.links().filter((one) => !one.queued && one.unstartedRun !== one.run.id && runs.has(one.run.id))) {
     const report = await (subagentRegistry.settledOf(child.ref) ?? Promise.resolve(subagentRegistry.reportOf(child.ref)));
     if (report !== undefined) out.push(subagentResultMaterial(child, report));
   }

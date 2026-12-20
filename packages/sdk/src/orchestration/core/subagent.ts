@@ -367,7 +367,7 @@ function isKnownTerminal(state: SubagentState): state is SubagentTerminalState {
 }
 
 /** Immutable assignment facts only. No state projection or workspace occupancy side effects. */
-export type SubagentLink = Pick<SubagentHandle, "ref" | "session" | "run" | "parentSession" | "parentRun" | "authority" | "attempts" | "character" | "workspace">;
+export type SubagentLink = Pick<SubagentHandle, "ref" | "session" | "run" | "parentSession" | "parentRun" | "authority" | "attempts" | "character" | "workspace" | "queued" | "unstartedRun">;
 
 export interface SubagentRegistry {
   /** The start barrier stays closed until removal of the reservation is durable. */
@@ -989,7 +989,7 @@ export function createSubagentRegistry(input: {
       await Promise.all(changed.map(one => one.pending));
       const assertCurrent = () => {
         for (const { entry, previous, pending } of changed) {
-          if (entry.handle !== previous || pending !== entry.persistTail || !entry.report || entry.abandoned) {
+          if (entry.handle !== previous || pending !== entry.persistTail || entry.withdrawal || entry.handle.queued || !entry.report || entry.abandoned) {
             throw createPrologueError("SESSION_HANDOFF_BUSY", "A child changed during handoff. Let it settle before retrying.");
           }
         }
@@ -1018,7 +1018,7 @@ export function createSubagentRegistry(input: {
       const current = options?.checkWritesSeparately ? undefined : projection();
       for (const entry of byRef.values()) {
         if (entry.handle.parentSession.id !== parentSession) continue;
-        if (!entry.report || current?.needsReconciliation(entry.handle.session.id)) return true;
+        if (entry.handle.queued || entry.withdrawal || !entry.report || current?.needsReconciliation(entry.handle.session.id)) return true;
       }
       return false;
     },
@@ -1088,6 +1088,7 @@ export function createSubagentRegistry(input: {
         // admission and is retried against the same row by an explicit second cancellation.
         held.withdrawal = (held.durable ? queueSave(held, { handle, report }) : Promise.resolve()).then(() => {
           held.handle = handle;
+          held.controls = recoveredControls(report);
           delete held.withdrawal;
           settle(held, report);
         }, (error: unknown) => { held.withdrawal = "unconfirmed"; throw error; });

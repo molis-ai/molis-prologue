@@ -430,7 +430,9 @@ describe("subagent-recovery", () => {
         expect(held.queued).toBe("held-1");
         expect(mixed.childPrepares.count).toBe(0);
         if (action === "shutdown") {
+          const controls = runtime.subagents;
           await runtime.shutdown();
+          await expect(controls.cancel(held.ref)).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
           gate.resolve(() => {});
           const again = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: join(root, "store") }), preset: "local-agent", network: { model: true } });
           try {
@@ -512,24 +514,34 @@ describe("subagent-recovery", () => {
 
     it.each(["release", "cancel"])("排队后换进程仍按原关系收回或续跑 %s", async action => {
       const { temp, before } = await fromChild("queued");
+      const reopened = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: join(temp, "store") }), preset: "local-agent", network: { model: true } });
+      try { expect(reopened.waits.list().map(one => one.state)).toEqual(["waiting"]); } finally { await reopened.shutdown(); }
       const mixed = mixNodeAndScript({ storageRoot: join(temp, "store"), turns: [says("resumed")] });
       const runtime = await createRuntime({ app: APP, host: mixed.host, preset: "local-agent", network: { model: true } });
       try {
         const held = runtime.subagents.get(before.handle.ref)!;
+        expect(runtime.waits.list().map(one => one.state)).toEqual(["waiting"]);
         expect(held.queued).toBe("held-1");
         expect(held.run).toEqual(before.handle.run);
         const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
         const current = (await runtime.workspace.authorize({ path: join(temp, "project") })).ref;
+        const target = { ...held.ref };
         const resume = () => runtime.subagents.continue({
           renewedRoot: { previous: held.root!, current },
-          child: held.ref, resumeReservation: "held-1",
+          child: target, resumeReservation: "held-1",
           expected: { parent: { session: held.parentSession, run: held.parentRun }, expectedRun: held.run },
           assertBeforeAccept: () => {}, agent: { mode: "build" },
           start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
             credentialRef: cred.ref, messages: [{ role: "user", text: "child-output-marker" }] },
         });
         if (action === "cancel") await runtime.subagents.cancel(held.ref);
-        else expect((await terminalOf((await resume()).run)).events.at(-1)?.type).toBe("completed");
+        else {
+          const starting = resume();
+          Object.assign(target, { id: "stale" });
+          expect((await terminalOf((await starting).run)).events.at(-1)?.type).toBe("completed");
+          Object.assign(target, held.ref);
+        }
+        await vi.waitFor(() => expect(runtime.waits.list()[0]?.state).not.toBe("waiting"), { timeout: 5000 });
         await expect(resume()).rejects.toBeDefined();
         expect(runtime.subagents.get(held.ref)?.queued).toBeUndefined();
         expect(mixed.childPrepares.count).toBe(action === "release" ? 1 : 0);

@@ -49,7 +49,7 @@ const memory = createMemoryHost({
                     instruction: "keep-running",
                     tools: [],
                     idempotencyKey: "kid-1",
-                    background: true,
+                    ...(mode === "queued" ? { yield: true } : { background: true }),
                   }),
                 )}}}]}}]}\n`,
                 "data: [DONE]\n",
@@ -208,7 +208,7 @@ if (completes) {
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("child was not registered")), 15_000);
     run.subscribe((event) => {
-      if (event.type === "subagent-started") {
+      if (event.type === (mode === "queued" ? "completed" : "subagent-started")) {
         clearTimeout(timer);
         resolve(undefined);
       }

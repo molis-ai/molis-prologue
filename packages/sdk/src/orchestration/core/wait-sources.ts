@@ -65,7 +65,11 @@ export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">
     node: (board, node) => {
       try {
         const found = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node);
-        return found === undefined ? undefined : { state: found.state, ...(found.endedAtMs === undefined ? {} : { endedAtMs: found.endedAtMs }),
+        const attempt = found?.attempts.at(-1);
+        const child = attempt?.run && subagentRegistry.linkForSession(attempt.session.id, attempt.run.id);
+        const queued = child?.queued && child.authority?.board.id === board && child.authority.node === node
+          && child.parentSession.id === found?.assignee?.id;
+        return found === undefined ? undefined : { state: found.state, ...(queued && { queued: true as const }), ...(found.endedAtMs === undefined ? {} : { endedAtMs: found.endedAtMs }),
           ...(found.assignee?.kind === "session" ? { holder: found.assignee.id } : {}) };
       } catch {
         return undefined;

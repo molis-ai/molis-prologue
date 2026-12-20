@@ -193,6 +193,8 @@ function createObserver(sources: WaitSources) {
         if (node.state === "succeeded") return { status: "satisfied", atMs: nowMs, ...fact };
         if (node.state === "failed" || node.state === "cancelled") return { status: "failed", atMs: nowMs, ...fact, note: node.state };
         if (node.state === "needs-reconciliation") return { status: "unknown", atMs: nowMs, fact: "node-needs-reconciliation", note: STEP_NEEDS_RECONCILIATION };
+        // Reopening returns the interrupted attempt to its owner. An unstarted reservation is still pending.
+        if (node.queued) return { status: "pending", atMs: nowMs };
         // Back with the one waiting on it, unfinished (a subagent ended without finishing it): nobody else will end it.
         if (node.holder === waiter) return { status: "failed", atMs: nowMs, note: "back with you unfinished" };
         if (condition.asks !== undefined) {
