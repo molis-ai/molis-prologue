@@ -65,12 +65,13 @@ export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">
     node: (board, node) => {
       try {
         const found = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node);
-        // Refusing a new attempt can leave a trailing step with no Run. Its predecessor still owns the reservation.
-        const queued = found?.assignee?.kind === "session" && found.attempts.some(attempt => {
-          const child = attempt.run && subagentRegistry.linkForSession(attempt.session.id, attempt.run.id);
-          return child?.queued && child.authority?.board.id === board && child.authority.node === node
-            && child.parentSession.id === found.assignee?.id;
-        });
+        // A refused attempt can lack a Run and displace the only retained attempt. Use its session,
+        // never an older holder. The hand-back event may precede the registry's generation update.
+        const attempt = found?.attempts.at(-1);
+        const child = attempt && subagentRegistry.linkForSession(attempt.session.id, attempt.run?.id);
+        const queued = child?.queued && found?.assignee?.kind === "session" && child.parentSession.id === found.assignee.id
+          && child.authority?.board.id === board && child.authority.node === node
+          && (child.authority.generation === found.generation || attempt?.generation === found.generation - 1);
         return found === undefined ? undefined : { state: found.state, ...(queued && { queued: true as const }), ...(found.endedAtMs === undefined ? {} : { endedAtMs: found.endedAtMs }),
           ...(found.assignee?.kind === "session" ? { holder: found.assignee.id } : {}) };
       } catch {

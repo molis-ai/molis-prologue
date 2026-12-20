@@ -487,7 +487,8 @@ describe("subagent-recovery", () => {
           if (failWithdrawal && String(request.kind).includes("subagents")) throw new Error("withdrawal storage unavailable");
           return commit(request);
         };
-        return createRuntime({ app: APP, host, preset: "local-agent", network: { model: true } });
+        return createRuntime({ app: APP, host, preset: "local-agent", network: { model: true },
+          config: { orchestration: { board: { maxAttemptsPerNode: 1 } } } });
       };
       const runtime = await open();
       try {
