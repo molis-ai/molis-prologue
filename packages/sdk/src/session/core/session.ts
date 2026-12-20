@@ -357,7 +357,7 @@ export interface SessionDeps {
   readonly store: ScopedStorage;
   readonly track: (
     run: Run,
-    origin: { readonly session: string; readonly startedAtMs: number; readonly singleDispatched?: () => boolean },
+    origin: { readonly session: string; readonly startedAtMs: number; readonly singleDispatched?: () => boolean; readonly canAct: () => boolean },
   ) => void;
   /**
    * 这条会话有一跑停放在没回答的题上就拒绝开新的一跑（`SESSION_RUN_PARKED`）。没有停放的跑时同步回 `undefined`，不多一次等待。
@@ -866,7 +866,9 @@ function makeSession(
         startedRunIds.add(runRef.id);
         if (inputs !== undefined) options?.onCarried?.(carryIds);
         let dispatched = false;
+        let canAct = () => false;
         const run = startRun({
+          onActivity: check => { canAct = check; },
           ...(drive === undefined && {
             onSingleDispatch: () => { dispatched = true; },
             modelRetry: deps.modelRetry?.(!!start.fallback?.length),
@@ -893,7 +895,7 @@ function makeSession(
           }),
           ...(drive === undefined ? {} : { drive }),
         });
-        deps.track(run, { session: seed.id, startedAtMs,
+        deps.track(run, { session: seed.id, startedAtMs, canAct: () => !purging && state === "active" && stillCurrent() && canAct(),
           ...(drive === undefined && { singleDispatched: () => dispatched }),
         });
         return run;

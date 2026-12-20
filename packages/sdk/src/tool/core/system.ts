@@ -3,7 +3,7 @@ import { SKILL_TOOL_BLUEPRINTS, SKILL_TOOL_NAMES } from "./system-skills.js";
 import { DEFAULT_TOOL_LIMITS, type ToolRegistration } from "./catalog.js";
 import type { PendingQuestionType } from "../../effect-policy/core/index.js";
 import { commandSubject, namedByOwner, ONE_SHOT_READS, pathSubject } from "./system-effects.js";
-import { askUserDeclaration } from "./system-ask-user.js";
+import { askUserDeclaration, QUESTION_PURPOSE } from "./system-ask-user.js";
 
 /**
  * 系统工具闭集。**插件不能移除，压缩之后仍在。**
@@ -391,6 +391,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
       type: "object",
       properties: {
         why: { type: "string", description: "What is being asked and why." },
+        purpose: QUESTION_PURPOSE,
         about: { type: "string", description: "Optional: the id of an input you have read that this question is about. Input ids come from the app (the runtime does not show them to you); leave it out if you were given none. An input you have not read is an error and nothing is asked." },
         questions: {
           type: "array",

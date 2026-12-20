@@ -483,7 +483,7 @@ export function assembleDomains(
     bindAttachments: bindAttachmentsHere,
     assertBindable: (binding: ResourceBinding) =>
       resources.assertUsableAs(binding.ref, binding.as),
-    track: (run: Run, origin: { readonly session: string; readonly startedAtMs: number }) => {
+    track: (run: Run, origin: { readonly session: string; readonly startedAtMs: number; readonly canAct: () => boolean }) => {
       live.add(run);
       let detach: (() => void) | undefined;
       let terminal = false;

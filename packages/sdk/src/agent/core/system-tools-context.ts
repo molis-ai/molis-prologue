@@ -180,6 +180,7 @@ export interface SystemToolInput {
   readonly rootRef?: ExactRef<"authorized-root"> | undefined;
   readonly mutator?: WorkspaceMutator | undefined;
   readonly pendings: PendingLedger;
+  readonly questionParent?: (run: string) => { readonly session: string; readonly generation: number } | undefined;
   /**
    * 普通提问能等多久。开跑冻结。**不给就一直等**，直到人答、取消或这一跑结束；只有 App 显式配的有限值才计时。
    * 模型参数不能改这个数。

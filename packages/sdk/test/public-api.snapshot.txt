@@ -2147,6 +2147,10 @@ export interface SystemToolInput {
     readonly rootRef?: ExactRef<"authorized-root"> | undefined;
     readonly mutator?: WorkspaceMutator | undefined;
     readonly pendings: PendingLedger;
+    readonly questionParent?: (run: string) => {
+        readonly session: string;
+        readonly generation: number;
+    } | undefined;
     readonly inputWaitTtlMs?: number | undefined;
     readonly allowModelTextLimit?: boolean;
     readonly askUserQuestionTypes?: readonly PendingQuestionType[];
@@ -3306,6 +3310,10 @@ export interface Runtime {
         readonly sandbox?: SandboxPosture;
     }): WorkspaceMutator;
     answerAndContinue(input: {
+        readonly fromParent?: {
+            readonly run: ExactRef<"run">;
+            readonly basis: string;
+        };
         readonly session: ExactRef<"session">;
         readonly run: ExactRef<"run">;
         readonly pending: ExactRef<"pending">;
@@ -4841,6 +4849,14 @@ export interface EffectOrigin {
 
 effect-policy/core/pending-state.d.ts :: Pending
 export interface Pending {
+    readonly questionParent?: PendingRequest["questionParent"];
+    readonly purpose?: "information";
+    readonly answeredBy?: Readonly<{
+        kind: "parent";
+        session: string;
+        run: string;
+        basis: string;
+    }>;
     readonly ref: ExactRef<"pending">;
     readonly kind: PendingKind;
     readonly state: PendingState;
@@ -4883,7 +4899,12 @@ export interface PendingOutcome {
 
 effect-policy/core/pending-state.d.ts :: PendingRequest
 export interface PendingRequest {
+    readonly questionParent?: Readonly<{
+        session: string;
+        generation: number;
+    }>;
     readonly kind: PendingKind;
+    readonly purpose?: "information";
     readonly why: string;
     readonly options?: readonly PendingOption[];
     readonly questions?: readonly PendingQuestion[];

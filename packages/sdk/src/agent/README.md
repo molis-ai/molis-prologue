@@ -1,5 +1,7 @@
 # agent
 
+`ask-user` 返回的 `answeredBy` 标识派出方提供的资料和依据引用。它与答案同属工具数据，不代表人的指示或批准。
+
 可信 App 可在 `startAgentRun` 返回后调用 `started.memory.expand({ references, signal? })`，把已授权 `explicit` 记忆排入下一模型边界。工具执行器只返回无正文回执，正文由 Runtime 私有待用集合进入原 history 和 compaction；工具名称不授予 `explicit` 许可。`queued` 不代表已发送，具体请求沿 `memory-context` 回执确认。初始与展开共用累计额度，摘要/删除不退款，终态后不再装入。
 
 连续整理沿用 App 的 `compactAboveTokens`：首次按完整上下文触发，实际整理后按新增量再次触发，避免保护内容引起逐工具调用。窗口硬检查和 Provider 溢出不等待新增量；无新槽、持久状态或用户设置。

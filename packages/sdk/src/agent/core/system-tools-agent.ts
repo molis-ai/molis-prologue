@@ -231,6 +231,7 @@ function typedDefault(value: unknown, type: PendingQuestionType, index: number):
  */
 export function formatAskUserAnswer(settled: PendingSettlement): string {
   const id = settled.pending.ref.id;
+  const source = settled.pending.answeredBy ? { answeredBy: settled.pending.answeredBy } : {};
   if (settled.unavailable === true) {
     throw createPrologueError(
       "PENDING_ALREADY_SETTLED",
@@ -244,10 +245,10 @@ export function formatAskUserAnswer(settled: PendingSettlement): string {
     throw createPrologueError("PENDING_EXPIRED", `Question ${id} expired before it was answered.`);
   }
   if (settled.picked !== undefined) {
-    return JSON.stringify({ kind: "questionnaire", picked: settled.picked, answered: id });
+    return JSON.stringify({ kind: "questionnaire", picked: settled.picked, answered: id, ...source });
   }
   if (settled.value !== undefined) {
-    return JSON.stringify({ kind: "text", value: settled.value, answered: id });
+    return JSON.stringify({ kind: "text", value: settled.value, answered: id, ...source });
   }
   throw createPrologueError("PENDING_ALREADY_SETTLED", `Question ${id} has no recoverable answer.`);
 }
@@ -265,9 +266,11 @@ export function agentTools(tool: ToolContext) {
       const about = args.about === undefined ? undefined : tool.inputPointers([args.about], "about")[0];
       const source = origin ?? gate?.origin;
       const now = await input.now();
+      const parent = args.purpose === "information" && source?.run && input.questionParent?.(source.run);
       const pending = await input.pendings.open(
         {
           kind: questions === undefined ? "text" : "questionnaire",
+          ...(parent && { purpose: "information" as const, questionParent: parent }),
           why: text(args.why, "why"),
           ...(input.inputWaitTtlMs === undefined ? {} : { ttlMs: input.inputWaitTtlMs }),
           ...(questions === undefined ? {} : { questions }),

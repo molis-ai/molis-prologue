@@ -1,5 +1,7 @@
 # composition
 
+`Runtime.answerAndContinue` 的 `fromParent` 由可信 App 传入。装配根在原问题提交前同步核对同板父子步骤的当前执行者和代次，App 同步核对材料授权。在线和停放恢复共用原 Pending，答复来源随原记录保存。
+
 离线取证句柄（`openNodeRecoveryInspection` / `openNodeRecoveryMaintenance`）已删除（113-7 `HP-32`）：中断的会话删除用同一 Runtime 的 `sessions.purge(preview)` 按原决定重试续完，记忆删除用 `memory.purge` 同 `operationId` 重试确认。
 
 > 层：内核层 · 终态分包的一员，不可增删改名

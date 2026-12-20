@@ -123,3 +123,4 @@ export { isUncertainPolicyCommit } from "./effect-persistence.js";
 
 export { appEffects, type AppEffects, type AppEffectProposal } from "./app-effects.js";
 export { answeredQuestion, requireAgentQuestion, submittedAnswer } from "./pending-wait.js";
+export { parentAnswer } from "./pending-state.js";

@@ -152,10 +152,10 @@ export async function closeInterruptedRun(input: {
   readonly operations: readonly RunRecoveryOperation[];
   readonly questions?: RunRecoveryView["questions"];
   /**
-   * 停放的那道题已经回答：它在事件里记成已回答，回答的话以人的身份、以题号为键，和终态同一笔进会话排队。
+   * 停放的那道题已经回答，答复保留本人或同伴来源，以题号为键，和终态同一笔进会话排队。
    * 正文由调用方按工具结果里渲染答案的那一段写好。
    */
-  readonly answered?: { readonly pending: string; readonly text: string };
+  readonly answered?: { readonly pending: string; readonly text: string; readonly source: "person" | "peer" };
   /** 会话排队的上限。不给用模块默认。 */
   readonly inputLimits?: InputQueueLimits;
   /** 已存的过程块读到断口时报一次（只有起止号）。收口照样按读到的前缀做。 */
@@ -190,7 +190,8 @@ export async function closeInterruptedRun(input: {
   const opening = read.events;
   const limits = input.inputLimits ?? DEFAULT_INPUT_QUEUE_LIMITS;
   const withAnswer = (records: readonly InputRecord[]) => input.answered === undefined ? undefined : queueParkedAnswer(records, {
-    inputId: answerInputId(input.answered.pending), pendingId: input.answered.pending, runId: input.run.id, text: input.answered.text, atMs: input.atMs,
+    inputId: answerInputId(input.answered.pending), pendingId: input.answered.pending, runId: input.run.id, text: input.answered.text,
+    source: input.answered.source, atMs: input.atMs,
   }, limits);
   if (read.record.version !== input.expectedVersion || opening.some(event => isTerminalEventType(event.type))) {
     throw createPrologueError("SESSION_HISTORY_UNAVAILABLE", "The run changed after inspection; inspect it again.");

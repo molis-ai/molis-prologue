@@ -191,7 +191,7 @@ export function projectConversationTurn(
           ? "The persisted event prefix was recovered; any unreported tail or usage remains unknown. "
           : "Streaming output and usage were not recovered. ")
           + "Completed operations must not be replayed; failed does not mean rolled back. Re-read current files before deciding how to continue. Listed questions were already asked; their waits have ended without a submitted answer. They are not active and must not be described as unasked or still waiting."
-          + (answered.length === 0 ? "" : " An answered question was answered after the interruption; the person's answer is their next input, not a tool result.")
+          + (answered.length === 0 ? "" : " An answered question was answered after the interruption. The next input carries the answer with its original source.")
           + " An unsent draft is not a user answer or instruction. Missing stream events do not prove that an action never happened.",
       }) }));
       continue;

@@ -37,7 +37,7 @@ afterEach(async () => {
 });
 
 /** 回环上的模型：第一次请求问一道题（`ask-user`），之后的请求说一句就结束。请求体都留着。 */
-async function modelServer(questions?: readonly unknown[]) {
+async function modelServer(questions?: readonly unknown[], information = false, afterAnswer?: () => string) {
   const bodies: string[] = [];
   const server: Server = createServer(async (request, response) => {
     let raw = "";
@@ -45,7 +45,9 @@ async function modelServer(questions?: readonly unknown[]) {
     const n = bodies.length;
     bodies.push(raw);
     response.writeHead(200, { "content-type": "text/event-stream" });
-    response.end(`${n === 0 ? toolFrame("ask-1", "ask-user", { why: QUESTION, ...(questions && { questions }) }) : frame("Understood.")}data: [DONE]\n\n`);
+    const message = n === 0 ? toolFrame("ask-1", "ask-user", { why: QUESTION, ...(questions && { questions }), ...(information && { purpose: "information" }) })
+      : n === 1 && afterAnswer ? afterAnswer() : frame("Understood.");
+    response.end(`${message}data: [DONE]\n\n`);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
@@ -153,12 +155,13 @@ async function prepare(runtime: Runtime, project: string) {
   return mine.get(project)!;
 }
 
-async function start(runtime: Runtime, endpoint: string, project: string, session: ExactRef<"session">, key: string, queued?: "carry") {
+async function start(runtime: Runtime, endpoint: string, project: string, session: ExactRef<"session">, key: string, queued?: "carry", collaboration?: { board: string; node: string }) {
   const { credentialRef, rootRef } = await prepare(runtime, project);
   const opened = await runtime.sessions.open(session);
   if (opened === undefined) throw new Error("the session is not on this Runtime");
   return runtime.startAgentRun({
     session: opened, rootRef,
+    ...(collaboration && { collaboration }),
     start: { protocol: "openai-compatible", endpoint, credentialRef, model: "scripted", messages: [{ role: "user", text: "Prepare the release." }] },
     agent: { idempotencyKey: key, mode: "build", toolNames: ["ask-user"] },
     ...(queued === undefined ? {} : { queued, history: "session" as const }),
@@ -196,6 +199,101 @@ async function askThenShutDown(options: { readonly ttlMs?: number; readonly onBo
 }
 
 const releaseStep = (runtime: Runtime, board: ExactRef<"task-board">) => runtime.boards.get(board).nodes.find((one) => one.id === "release")!;
+
+it.each(["live", "parked", "person", "race", "cancel", "closed", "resume", "archive-parent", "archive-child", "reassign"] as const)("only a direct parent supplies facts, preserving answer provenance (%s)", async path => {
+  const where = home();
+  let host = await openRuntime(where.storageRoot);
+  const parent = (await host.runtime.sessions.create()).ref, child = (await host.runtime.sessions.create()).ref;
+  const other = (await host.runtime.sessions.create()).ref;
+  const { ref: board } = await boardOf(host.runtime.boards, { nodes: [
+    { id: "main", title: "survey", dependsOn: [], onFailure: "block-for-human", assignee: parent },
+    { id: "part", parent: "main", title: "region", dependsOn: [], onFailure: "block-for-human", assignee: child },
+    { id: "else", title: "independent", dependsOn: [], onFailure: "block-for-human", assignee: other },
+  ] });
+  const launch = async (who: typeof child, node: string, endpoint: string) => {
+    const { run } = await start(host.runtime, endpoint, where.project, who, node, undefined, { board: board.id, node });
+    const { pendingRef } = await until(run, "awaiting-input") as Extract<ModelEvent, { type: "awaiting-input" }>;
+    return { run, pendingRef };
+  };
+  const model = await modelServer(undefined, path !== "person", path !== "resume" ? undefined : () =>
+    toolFrame("report", "board-report", { board: board.id, version: host.runtime.boards.get(board).version, node: "part", state: "succeeded", note: "done" }));
+  const part = await launch(child, "part", model.endpoint);
+  const cold = path === "parked" || path === "resume";
+  if (cold) {
+    await host.shutdown();
+    host = await openRuntime(where.storageRoot);
+  }
+  const { runtime } = host;
+  const main = await launch(parent, "main", (await modelServer()).endpoint);
+  const unrelated = await launch(other, "else", (await modelServer()).endpoint);
+  const version = cold ? (await parkedView(runtime, child, part.run.ref))!.version : undefined;
+  const human = { session: child, run: part.run.ref, pending: part.pendingRef, answer: { kind: "text" as const, text: ANSWER },
+    ...(version !== undefined && { expectedVersion: version }) };
+  const proposal = { ...human, fromParent: { run: main.run.ref, basis: "brief" }, assertCurrent: () => {} };
+  if (path === "race") {
+    const fromPerson = "The person specified another region.";
+    const answers = await Promise.allSettled([
+      runtime.answerAndContinue(proposal),
+      runtime.answerAndContinue({ ...human, answer: { kind: "text", text: fromPerson } }),
+    ]);
+    expect(answers.filter(reply => reply.status === "fulfilled")).toHaveLength(1);
+    expect(answers.find(reply => reply.status === "rejected")?.reason).toMatchObject({ code: "PENDING_ALREADY_SETTLED" });
+    await until(part.run, "completed");
+    const parentWon = answers[0].status === "fulfilled";
+    expect(model.bodies).toHaveLength(2);
+    expect(model.bodies[1]).toContain(parentWon ? ANSWER : fromPerson);
+    expect(model.bodies[1]).not.toContain(parentWon ? fromPerson : ANSWER);
+    expect(Boolean((await runtime.effects.pendings.read(part.pendingRef))?.answeredBy)).toBe(parentWon);
+    return;
+  }
+  if (path === "person") {
+    await expect(runtime.answerAndContinue({ ...human, fromParent: JSON.parse("null") })).rejects.toThrow();
+    expect(runtime.effects.pendings.get(part.pendingRef)?.state).toBe("open");
+    await expect(runtime.answerAndContinue(proposal)).rejects.toMatchObject({ code: "PENDING_KIND_MISMATCH" });
+    expect(await runtime.answerAndContinue(human)).toEqual({ status: "delivered" });
+    await until(part.run, "completed");
+    expect(model.bodies[1]).not.toContain("answeredBy");
+    return;
+  }
+  await expect(runtime.answerAndContinue({ ...proposal, fromParent: { ...proposal.fromParent, run: unrelated.run.ref } }))
+    .rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+  await expect(runtime.answerAndContinue({ ...proposal, assertCurrent() { throw Error("revoked"); } })).rejects.toThrow("revoked");
+  expect(runtime.effects.pendings.get(part.pendingRef)?.state).toBe("open");
+  if (path === "cancel" || path === "closed" || path === "archive-parent" || path === "archive-child" || path === "reassign") {
+    if (path === "archive-parent" || path === "archive-child") await (await runtime.sessions.open(path === "archive-child" ? child : parent))!.archive();
+    if (path === "reassign") await runtime.boards.handOver({ ref: board, nodeId: "main", from: parent, to: other, note: "reassigned", atMs: Date.now() });
+    if (path === "closed") await runtime.boards.transition({ ref: board, nodeId: "part", to: "failed" });
+    await expect(runtime.answerAndContinue({ ...proposal, assertCurrent() { if (path === "cancel") void main.run.cancel(); } }))
+      .rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
+    expect(runtime.effects.pendings.get(part.pendingRef)?.state).toBe("open");
+    expect(await queuedOf(runtime, child)).toEqual([]);
+    expect(model.bodies).toHaveLength(1);
+    return;
+  }
+  const { rootRef, credentialRef } = await prepare(runtime, where.project);
+  const result = await runtime.answerAndContinue({ ...proposal, ...(path === "resume" && { resume: {
+    rootRef, collaboration: { board: board.id, node: "part" }, agent: { mode: "build", idempotencyKey: "accept-facts", toolNames: ["board-report"] },
+    start: { protocol: "openai-compatible", credentialRef, endpoint: model.endpoint, model: "scripted" },
+  } }) });
+  expect(result.status).toBe(path === "resume" ? "continued" : path === "parked" ? "queued" : "delivered");
+  await expect(runtime.answerAndContinue(human)).rejects.toMatchObject({ code: "PENDING_ALREADY_SETTLED" });
+  if (path !== "resume") expect(await runtime.answerAndContinue(proposal)).toMatchObject({ status: path === "parked" ? "queued" : "already-answered" });
+  const by = { kind: "parent", session: parent.id, run: main.run.ref.id, basis: "brief" };
+  if (path === "parked") {
+    await host.shutdown();
+    host = await openRuntime(where.storageRoot);
+    expect(await queuedOf(host.runtime, child)).toMatchObject([{ source: "peer" }]);
+    const resumed = await start(host.runtime, model.endpoint, where.project, child, "carry-facts", "carry", { board: board.id, node: "part" });
+    await until(resumed.run, "completed");
+  } else await until(result.status === "continued" ? result.started.run : part.run, "completed");
+  expect(await host.runtime.effects.pendings.read(part.pendingRef)).toMatchObject({ purpose: "information", answeredBy: by });
+  expect(await effectOwner(host.runtime).pendings.readSettlement(part.pendingRef)).toMatchObject({ authorized: false, value: ANSWER });
+  if (path === "resume") expect(host.runtime.boards.get(board).nodes.find(node => node.id === "part")?.state).toBe("succeeded");
+  expect(model.bodies).toHaveLength(path === "resume" ? 3 : 2);
+  expect(model.bodies[1]).toContain(ANSWER);
+  expect(model.bodies[1]).toContain("answeredBy");
+  expect(model.bodies[1]).toContain(main.run.ref.id);
+}, 30_000);
 
 const parkedView = async (runtime: Runtime, session: ExactRef<"session">, run: ExactRef<"run">) =>
   (await runtime.sessions.inspectRecovery(session)).runs.find((one) => one.ref.id === run.id);
