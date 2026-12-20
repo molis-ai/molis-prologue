@@ -70,6 +70,8 @@ export function canRestoreSubagent(id: string, value: unknown): boolean {
   const row = value as StoredSubagent;
   if (!row || id !== row.id || typeof row.key !== "string" || typeof row.parent !== "string" ||
       !["running", "completed", "failed", "cancelled"].includes(row.state) ||
+      (row.unstartedRun !== undefined && (row.attempts?.[0]?.id !== row.unstartedRun || (row.unstartedRun === row.runId && row.state !== "cancelled"))) ||
+      (row.queued !== undefined && (typeof row.queued !== "string" || !row.queued.length || row.queued.length > 200 || row.state !== "running")) ||
       (row.depth !== undefined && (!Number.isSafeInteger(row.depth) || row.depth < 1)) ||
       (row.tools !== undefined && (!Array.isArray(row.tools) || row.tools.some(tool => typeof tool !== "string"))) ||
       (row.attempts !== undefined && (!Array.isArray(row.attempts) ||
@@ -82,6 +84,7 @@ export function canRestoreSubagent(id: string, value: unknown): boolean {
 
 function handleFrom(row: StoredSubagent, state: SubagentState): SubagentHandle {
   return Object.freeze({
+    ...(row.unstartedRun && { unstartedRun: row.unstartedRun }),
     ref: mintRef("subagent", row.id),
     key: row.key,
     parent: row.parent,
@@ -171,6 +174,9 @@ async function inspectRow(input: {
   const { row, unfinishedRunIds, maxSummaryChars } = input;
   /** 落盘时已经记下的终态。**已终态的孩子不改判、不重放**：会话没了或历史读不出来，照它记下的收。 */
   const recorded: SubagentTerminalState | undefined = row.state === "running" ? undefined : row.state;
+  if (row.unstartedRun === row.runId && recorded === "cancelled") {
+    return recoveredReport(row, recorded, "The assignment was withdrawn before admission.", maxSummaryChars);
+  }
   const interrupted = (why: string, code: PrologueErrorCode = "RUN_INTERRUPTED") => {
     if (recorded !== undefined) {
       return recoveredReport(row, recorded, `the subagent ended as ${recorded}; ${why}`, maxSummaryChars);
@@ -191,6 +197,10 @@ async function inspectRow(input: {
     return { handle: handleFrom(row, "reconcile-required") };
   }
   if (recorded === undefined && unfinishedRunIds !== "unknown" && unfinishedRunIds.has(row.runId)) {
+    if (row.queued && input.settleWithoutTerminal) {
+      const closed = recoveredReport(row, "failed", "The child was still awaiting admission.", maxSummaryChars);
+      return { ...closed, handle: Object.freeze({ ...closed.handle, queued: row.queued }) };
+    }
     return interrupted("it was cut off when the process stopped");
   }
   let child: ChildHistory | undefined;
@@ -212,7 +222,11 @@ async function inspectRow(input: {
   const summary = attemptReport(child.ref, maxSummaryChars);
   for (const event of events) {
     const report = summary.observe(event);
-    if (report) return { handle: handleFrom(row, report.state), report };
+    if (report) {
+      const handle = handleFrom(row, report.state);
+      return { handle: row.queued && event.type === "failed" && event.error.code === "RUN_INTERRUPTED" && input.settleWithoutTerminal
+        ? Object.freeze({ ...handle, queued: row.queued }) : handle, report };
+    }
   }
   if (recorded === undefined) return interrupted("it was cut off when the process stopped");
   return { handle: handleFrom(row, recorded), report: summary.finish(recorded) };

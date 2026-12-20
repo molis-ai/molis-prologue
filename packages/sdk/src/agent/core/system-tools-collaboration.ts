@@ -234,6 +234,7 @@ export function collaborationTools(tool: ToolContext) {
         afterDispatch(async () => summarize(await collect()));
       }
       if (dispatched.report === undefined) {
+        const progress = dispatched.handle.queued ? "queued for capacity and has not started" : "running";
         /*
          * 丢到后台了。**回的是把手，不是结果**——把一个还没发生的
          * 结果说成「已完成」，父亲会照着它往下干。
@@ -257,9 +258,9 @@ export function collaborationTools(tool: ToolContext) {
           }
           if ("already" in waited) return `${who} ${dispatched.handle.ref.id}${where} already ended; go on:\n${describeWait(waited.already)}`;
           input.waits.yieldTo(dispatched.handle.ref);
-          return `${who} ${dispatched.handle.ref.id}${where} is running; this run yields now, and this step goes on with its result once its step ends (wait ${waited.parked.ref.id})`;
+          return `${who} ${dispatched.handle.ref.id}${where} is ${progress}; this run yields now, and this step goes on with its result once its step ends (wait ${waited.parked.ref.id})`;
         }
-        return `${who} ${dispatched.handle.ref.id}${where} is running; its result will come back on its own, or await-subagents collects it sooner`;
+        return `${who} ${dispatched.handle.ref.id}${where} is ${progress}; its result will come back on its own, or await-subagents collects it sooner`;
       }
       return summarize(dispatched.report);
     },
@@ -316,8 +317,8 @@ export function collaborationTools(tool: ToolContext) {
           `${describeSubagentReport(one.handle, one.report)}${one.handle.state === "reconcile-required"
             ? "\n  currently reconcile-required: an unresolved write in this tree must not be repeated." : ""}\n[bounded summary, not the full report; read the original final assistant result with await-subagents refs=["${one.handle.ref.id}"] mode="all" timeoutMs=0 reportOffset=0]`,
         ),
-        ...outcome.pending.map((one) => `subagent ${one.ref.id} is still running`),
-        outcome.timedOut ? "the wait timed out; the ones above are still running" : "",
+        ...outcome.pending.map((one) => `subagent ${one.ref.id} is ${one.queued ? "queued for capacity" : "still running"}`),
+        outcome.timedOut ? (outcome.pending.some(one => one.queued) ? "the wait timed out; the ones above are still pending" : "the wait timed out; the ones above are still running") : "",
         outcome.timedOut && capped ? `(one call waits at most ${String(waitMs)} ms; call await-subagents again to keep waiting)` : "",
       ]
         .filter((line) => line.length > 0)

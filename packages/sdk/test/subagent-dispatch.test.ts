@@ -738,6 +738,28 @@ describe("subagent-fleet", () => {
       expect(sleeps[0]?.aborted()).toBe(true);
     });
 
+    it("取消恢复的排队任务须等落盘成功，失败可重试且只通知一次", async () => {
+      const c = clock();
+      const original = await registryOn(c).claim(owned("p.a", "p"), make(child()));
+      let saves = 0;
+      const registry = createSubagentRegistry({
+        newId: () => "sub", now: c.now, sleep: c.sleep,
+        store: { list: async () => [], put: async () => { if (++saves === 1) throw new Error("no storage"); } },
+      });
+      registry.restore({ handle: { ...original, state: "failed", queued: "reservation" }, live: false,
+        report: { sessionRef: original.session, terminal: true, state: "failed", refs: [], summary: "interrupted" } });
+      const seen: string[] = [];
+      registry.subscribe(event => seen.push(event.type));
+      await expect(registry.cancel(original.ref)).rejects.toThrow("no storage");
+      expect(registry.get(original.ref)?.queued).toBe("reservation");
+      expect(seen).toEqual([]);
+      await Promise.all([registry.cancel(original.ref), registry.cancel(original.ref)]);
+      expect(saves).toBe(2);
+      expect(seen).toEqual(["settled"]);
+      expect(registry.get(original.ref)?.state).toBe("cancelled");
+      expect(registry.get(original.ref)?.queued).toBeUndefined();
+    });
+
     it("派出落盘失败撤回那一条、没有公开事件：正在等的人照样被叫醒，不白等到超时", async () => {
       const c = clock();
       let failPut: (error: unknown) => void = () => undefined;

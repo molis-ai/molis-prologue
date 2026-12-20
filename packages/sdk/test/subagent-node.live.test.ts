@@ -80,7 +80,7 @@ describe("subagent-recovery", () => {
     readonly handle: SubagentHandle;
   };
 
-  async function fromChild(mode: "completed" | "running"): Promise<{
+  async function fromChild(mode: "completed" | "running" | "queued"): Promise<{
     temp: string;
     before: ChildReport;
   }> {
@@ -115,7 +115,7 @@ describe("subagent-recovery", () => {
           reject(new Error("Producer exited before boundary: " + code + " " + err.slice(-800)));
         });
       });
-      if (mode === "running") {
+      if (mode === "running" || mode === "queued") {
         await stop(child);
       } else {
         await once(child, "exit").catch(() => undefined);
@@ -405,6 +405,119 @@ describe("subagent-recovery", () => {
   ];
 
   describe("真实 Node Host 上派出前落盘", () => {
+    it.each(["release", "cancel", "revoke", "async-check", "shutdown"])("排队让父轮先结束，只有重新获准才派出一次 %s", async action => {
+      root = mkdtempSync(join(tmpdir(), "prologue-child-slot-"));
+      mkdirSync(join(root, "project"));
+      const mixed = mixNodeAndScript({ storageRoot: join(root, "store"), turns: dispatchThenAnswer("child-output-marker", "kid-1") });
+      const gate = Promise.withResolvers<() => void>();
+      let permits = 0;
+      const runtime = await createRuntime({
+        app: APP, host: mixed.host, preset: "local-agent", network: { model: true },
+        collaborationHost: { async admitDispatch() { return { admit: true }; }, async beforeChildDispatch() { return () => { ++permits; }; } },
+        rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+      });
+      try {
+        const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+        const started = await runtime.startAgentRun({
+          ...(await bound(runtime)), rootRef: (await runtime.workspace.authorize({path: join(root, "project")})).ref,
+          start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
+            credentialRef: cred.ref, messages: [{ role: "user", text: "Dispatch a child." }] },
+          agent: { idempotencyKey: "queued-root", mode: "build" },
+          subagents: { onStarted({ defer }) { defer("held-1", gate.promise); } },
+        });
+        expect((await terminalOf(started.run)).events.at(-1)?.type).toBe("completed");
+        const held = runtime.subagents.list()[0]!;
+        expect(held.queued).toBe("held-1");
+        expect(mixed.childPrepares.count).toBe(0);
+        if (action === "shutdown") {
+          await runtime.shutdown();
+          gate.resolve(() => {});
+          const again = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: join(root, "store") }), preset: "local-agent", network: { model: true } });
+          try {
+            const restored = again.subagents.get(held.ref)!;
+            expect(restored.queued).toBe("held-1");
+            expect(restored.run).toEqual(held.run);
+            expect(mixed.childPrepares.count).toBe(0);
+          } finally { await again.shutdown(); }
+          return;
+        }
+        const settled = Promise.withResolvers<void>();
+        const off = runtime.subagents.subscribe(event => { if (event.type === "settled") settled.resolve(); });
+        if (action === "cancel") await runtime.subagents.cancel(held.ref);
+        gate.resolve(action === "async-check" ? async () => { throw new Error("invalid guard"); } : () => { if (action === "revoke") throw new Error("withdrawn"); });
+        await settled.promise;
+        off();
+        expect(runtime.subagents.get(held.ref)?.queued).toBeUndefined();
+        expect(mixed.childPrepares.count).toBe(action === "release" ? 1 : 0);
+        expect(permits).toBe(action === "release" ? 1 : 0);
+      } finally { await runtime.shutdown(); }
+    }, 30_000);
+
+    it.each(["withdraw", "cancel"])("恢复受理途中撤权或取消，再次重启只保留未取消预约 %s", async action => {
+      const { temp, before } = await fromChild("queued");
+      const open = () => createRuntime({ app: APP, host: mixNodeAndScript({ storageRoot: join(temp, "store"), turns: [] }).host,
+        preset: "local-agent", network: { model: true } });
+      const runtime = await open();
+      try {
+        const held = runtime.subagents.get(before.handle.ref)!;
+        const current = (await runtime.workspace.authorize({ path: join(temp, "project") })).ref;
+        const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+        let checked = 0, cancelled: Promise<void> | undefined;
+        await expect(runtime.subagents.continue({
+          renewedRoot: { previous: held.root!, current },
+          child: held.ref, resumeReservation: "held-1",
+          expected: { parent: { session: held.parentSession, run: held.parentRun }, expectedRun: held.run },
+          assertBeforeAccept: () => {
+            ++checked;
+            if (runtime.subagents.get(held.ref)?.run.id === held.run.id) return;
+            if (action === "cancel") cancelled = runtime.subagents.cancel(held.ref);
+            throw new Error("authority withdrawn");
+          }, agent: { mode: "build" },
+          start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
+            credentialRef: cred.ref, messages: [{ role: "user", text: "child-output-marker" }] },
+        })).rejects.toBeDefined();
+        expect(checked).toBeGreaterThanOrEqual(4);
+        if (action === "cancel") { expect(cancelled).toBeDefined(); await cancelled; }
+      } finally { await runtime.shutdown(); }
+      const again = await open();
+      try {
+        const held = again.subagents.get(before.handle.ref)!;
+        expect(held.run).toEqual(before.handle.run);
+        expect(held.queued).toBe(action === "cancel" ? undefined : "held-1");
+        await again.subagents.cancel(held.ref);
+      } finally { await again.shutdown(); }
+      const last = await open();
+      try {
+        expect(last.subagents.get(before.handle.ref)?.queued).toBeUndefined();
+        expect(last.subagents.get(before.handle.ref)?.state).toBe("cancelled");
+      } finally { await last.shutdown(); }
+    }, 30_000);
+
+    it.each(["release", "cancel"])("排队后换进程仍按原关系收回或续跑 %s", async action => {
+      const { temp, before } = await fromChild("queued");
+      const mixed = mixNodeAndScript({ storageRoot: join(temp, "store"), turns: [says("resumed")] });
+      const runtime = await createRuntime({ app: APP, host: mixed.host, preset: "local-agent", network: { model: true } });
+      try {
+        const held = runtime.subagents.get(before.handle.ref)!;
+        expect(held.queued).toBe("held-1");
+        expect(held.run).toEqual(before.handle.run);
+        const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+        const current = (await runtime.workspace.authorize({ path: join(temp, "project") })).ref;
+        const resume = () => runtime.subagents.continue({
+          renewedRoot: { previous: held.root!, current },
+          child: held.ref, resumeReservation: "held-1",
+          expected: { parent: { session: held.parentSession, run: held.parentRun }, expectedRun: held.run },
+          assertBeforeAccept: () => {}, agent: { mode: "build" },
+          start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
+            credentialRef: cred.ref, messages: [{ role: "user", text: "child-output-marker" }] },
+        });
+        if (action === "cancel") await runtime.subagents.cancel(held.ref);
+        else expect((await terminalOf((await resume()).run)).events.at(-1)?.type).toBe("completed");
+        await expect(resume()).rejects.toBeDefined();
+        expect(runtime.subagents.get(held.ref)?.queued).toBeUndefined();
+        expect(mixed.childPrepares.count).toBe(action === "release" ? 1 : 0);
+      } finally { await runtime.shutdown(); }
+    }, 30_000);
     it("关系提交成功前孩子进不了 Provider，放开后仍是同一次 Run", async () => {
       const temp = mkdtempSync(join(tmpdir(), "prologue-subagent-durable-"));
       root = temp;

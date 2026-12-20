@@ -143,6 +143,7 @@ const { run } = await runtime.startAgentRun({
     messages: [{ role: "user", text: "Dispatch a child." }],
   },
   agent: { mode: "build", idempotencyKey: parentKey },
+  ...(mode === "queued" && { subagents: { onStarted({ defer }) { defer("held-1", new Promise(() => {})); } } }),
 });
 
 const report = async () => {

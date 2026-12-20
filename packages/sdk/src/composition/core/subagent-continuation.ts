@@ -26,6 +26,7 @@ export async function continueSubagent(input: {
   readonly registry: SubagentRegistry;
   readonly child: ExactRef<"subagent">;
   readonly expected?: Omit<SubagentTarget, "child">;
+  readonly resumeReservation?: string;
   readonly renewedRoot?: RenewedRoot;
   readonly start: StartRunInput;
   readonly agent: AgentStartInput;
@@ -92,6 +93,11 @@ export async function continueSubagent(input: {
       const workspace = input.workspace;
       await workspace.reader(renewed.ref, workspace.ignoreFor(renewed.ref), { observe: false }).list({});
     }
+    const assertReservation = () => {
+      if (input.resumeReservation !== undefined && input.registry.get(childRef)?.queued !== input.resumeReservation) {
+        throw createPrologueError("SUBAGENT_NOT_RUNNING", "The reservation was withdrawn.");
+      }
+    };
     const session = await input.runtime.sessions.open(handle.session);
     if (session === undefined) {
       throw createPrologueError("SESSION_NOT_ACTIVE", "That subagent's session is not available; nothing was started.");
@@ -126,6 +132,7 @@ export async function continueSubagent(input: {
     const step = authority;
     const reopened = await input.boards.store.resume({ ref: step.board, nodeId: step.node, session: handle.session,
       beforeResume() {
+        assertReservation();
         const current = input.registry.get(childRef);
         if (!current || current.session.id !== handle.session.id || current.parentSession.id !== handle.parentSession.id) {
           throw createPrologueError("SUBAGENT_NOT_FOUND", "The child or its parent changed while preparing the attempt.");
@@ -163,6 +170,7 @@ export async function continueSubagent(input: {
       },
     }, assertDispatch, profile, {
       async prepare(run) {
+        assertReservation();
         assertDispatch();
         registeringRun = run;
         registration = input.registry.prepareAttempt(childRef, run, {
@@ -210,7 +218,13 @@ export async function continueSubagent(input: {
     const unconfirmed = accepted || (isPrologueError(error) && error.code === "STORAGE_RECONCILE_REQUIRED" && "subject" in error);
     if (!registered) {
       registration?.decline(unconfirmed);
-      rejectReport(error);
+      if (cancelled && !unconfirmed && input.resumeReservation) {
+        const previous = input.registry.get(childRef);
+        if (previous?.run.id === handle.run.id && previous.queued === input.resumeReservation) {
+          try { await input.registry.cancel(childRef); }
+          finally { rejectReport(error); }
+        } else rejectReport(error);
+      } else rejectReport(error);
     }
     if (!registered && !unconfirmed && handBack !== undefined) {
       const step = authority!;

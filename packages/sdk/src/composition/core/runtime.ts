@@ -416,6 +416,8 @@ export interface Runtime {
       readonly history?: "session";
       /** Explicitly consume original queued inputs. With `expected`, a non-empty list can open a session-history attempt without a new caller message. */
       readonly queued?: "carry" | "leave" | readonly string[];
+      /** Reclaim a child that never crossed the start barrier. Needs the exact target and a live App check. */
+      readonly resumeReservation?: string;
       /** A trusted App with `expected` can throw synchronously at Host acceptance. A persistent Session requires Host storage with `commitGuarded` (provided by Node). */
       readonly assertBeforeAccept?: () => void;
       /** Only with `history: "session"`; forwarded to the run's opening reader. */

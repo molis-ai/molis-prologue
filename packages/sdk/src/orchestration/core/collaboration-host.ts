@@ -68,6 +68,8 @@ export function readDispatchVerdict(answer: unknown): DispatchVerdict {
 }
 
 export interface CollaborationHost {
+  /** Reacquire App capacity at the model boundary, including after a question or pause. No prompt crosses this port. */
+  beforeChildDispatch?(child: { readonly session: ExactRef<"session">; readonly run: ExactRef<"run"> }): Promise<(() => void) | undefined>;
   /**
    * 派出前的 App 复核。拒绝：这次尝试记 `refused`、步骤原样退回、零派出；抛错或认不出是同意还是拒绝一律按拒绝算
    * （码 `HOST_FAILED`），不当成同意。预留引用与原因码原样收、超长照旧按拒绝算；只有说明超长截断后照收（`readDispatchVerdict`）。

@@ -2080,6 +2080,7 @@ export interface SubagentRunOptions {
 
 agent/core/subagent-workspaces.d.ts :: SubagentStartedObserver
 export type SubagentStartedObserver = (input: {
+    readonly defer: (reservation: string, ready: Promise<() => void>) => void;
     readonly parentSession: ExactRef<"session">;
     readonly parentRun: ExactRef<"run">;
     readonly childSession: Session;
@@ -3207,6 +3208,7 @@ export interface Runtime {
             readonly agent: AgentStartInput;
             readonly history?: "session";
             readonly queued?: "carry" | "leave" | readonly string[];
+            readonly resumeReservation?: string;
             readonly assertBeforeAccept?: () => void;
             readonly readOpening?: SessionOpeningReader;
             readonly maxReportSummaryChars?: number;
@@ -10323,6 +10325,10 @@ export declare function prepareCacheSafeFork(input: CacheSafeForkInput): CacheSa
 
 orchestration/core/collaboration-host.d.ts :: CollaborationHost
 export interface CollaborationHost {
+    beforeChildDispatch?(child: {
+        readonly session: ExactRef<"session">;
+        readonly run: ExactRef<"run">;
+    }): Promise<(() => void) | undefined>;
     admitDispatch(request: DispatchAdmission): Promise<DispatchVerdict>;
     startContinuation?(request: ContinuationStartRequest): Promise<ContinuationStartAnswer>;
 }
@@ -10639,6 +10645,9 @@ export interface SubagentUserMessage {
 
 orchestration/core/subagent-report.d.ts :: SubagentEvent
 export type SubagentEvent = {
+    readonly type: "admission";
+    readonly handle: SubagentHandle;
+} | {
     readonly type: "started";
     readonly handle: SubagentHandle;
 } | {
@@ -10723,6 +10732,8 @@ export interface SubagentEnvelope {
 
 orchestration/core/subagent.d.ts :: SubagentHandle
 export interface SubagentHandle {
+    readonly queued?: string;
+    readonly unstartedRun?: string;
     readonly authority?: SubagentAuthority;
     readonly ref: ExactRef<"subagent">;
     readonly key: string;

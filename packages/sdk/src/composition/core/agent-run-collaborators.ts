@@ -350,6 +350,10 @@ export function wireRunCollaborators(
         }
         return mintRef("run", runCells.currentRunId);
       },
+      assertTreeReady: () => {
+        const paused = scope.effectTreePause.pausedNotice(session.ref.id);
+        if (paused !== undefined) throw createPrologueError("EFFECT_PAUSED_FOR_RECONCILE", paused);
+      },
       assertParentMayDispatch: () => {
         runCells.assertCurrent?.();
         if (scope.lineageUnknown(session.ref.id) && Number.isFinite(config.orchestration.subagent.maxDepth)) {

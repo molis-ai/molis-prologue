@@ -129,7 +129,7 @@ export function parkedRunCheck(
  */
 export async function parkWaitingRuns(input: {
   readonly live: Set<Run>;
-  readonly liveRuns: Map<string, { readonly session: string; readonly startedAtMs: number }>;
+  readonly liveRuns: Map<string, { readonly session: string; readonly startedAtMs: number; readonly canAct?: () => boolean }>;
   readonly runSeals: Map<string, () => Promise<void>>;
   readonly effects: EffectChain;
   readonly subagents: SubagentRegistry;
@@ -160,7 +160,9 @@ export async function parkWaitingRuns(input: {
   for (const run of [...input.live]) {
     const origin = input.liveRuns.get(run.ref.id);
     const seal = input.runSeals.get(run.ref.id);
-    if (run.state !== "running" || origin === undefined || seal === undefined) continue;
+    if (origin === undefined || seal === undefined) continue;
+    const child = input.subagents.linkForSession(origin.session, run.ref.id);
+    if (run.state !== "running" && !(run.state === "prepared" && child && input.subagents.get(child.ref)?.queued)) continue;
     // 整棵会话子树（含 `session-create`/`session-fork` 后代及不可读/未归位记录）存在未知写时不得停放，与恢复口径一致。
     if (hasUnknownWrites({ session: origin.session, run: run.ref.id })) continue;
     const descendants = sessionTreeDescendants(origin.session, edges());
@@ -170,6 +172,16 @@ export async function parkWaitingRuns(input: {
     if (input.background.list({ session: origin.session, running: true }).some((one) => one.run?.id === run.ref.id)) continue;
     let pending: ExactRef<"pending">;
     try {
+      // The reservation already identifies the unopened driver on disk. Seal in place: no synthetic
+      // question or cancellation event. Re-read after other runs were sealed to avoid a stale snapshot.
+      if (child && origin.canAct?.() && input.subagents.get(child.ref)?.queued) {
+        input.parked.noteSealed(run.ref.id);
+        await seal();
+        input.runSeals.delete(run.ref.id);
+        input.live.delete(run);
+        input.liveRuns.delete(run.ref.id);
+        continue;
+      }
       const waits = (await input.effects.pendings.readByOrigin({ session: origin.session, run: run.ref.id }))
         .filter((one) => one.state === "open" && input.effects.pendings.hasLiveWaiter(one.ref));
       const only = waits.length === 1 ? waits[0]! : undefined;

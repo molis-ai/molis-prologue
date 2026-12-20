@@ -230,6 +230,10 @@ export interface SubagentEnvelope {
 export type SubagentMemoryRecipe = Readonly<{ recall: boolean; write: false }> & Readonly<Record<string, unknown>>;
 
 export interface SubagentHandle {
+  /** App reservation still held before the first dispatch. No child execution has been admitted. */
+  readonly queued?: string;
+  /** Initial registration interrupted before admission. It has no result to report or retry budget to charge. */
+  readonly unstartedRun?: string;
   readonly authority?: SubagentAuthority;
   readonly ref: ExactRef<"subagent">;
   /**
@@ -366,6 +370,8 @@ function isKnownTerminal(state: SubagentState): state is SubagentTerminalState {
 export type SubagentLink = Pick<SubagentHandle, "ref" | "session" | "run" | "parentSession" | "parentRun" | "authority" | "attempts" | "character" | "workspace">;
 
 export interface SubagentRegistry {
+  /** The start barrier stays closed until removal of the reservation is durable. */
+  setQueued(handle: SubagentHandle, reservation?: string): Promise<SubagentHandle>;
   /**
    * 登记一个子运行。**同一父 Session/Run 下同一子键只出一个**——重复派出
    * 拿回的是同一个把手，而不是第二次执行。
@@ -521,6 +527,7 @@ export interface SubagentRegistry {
 }
 
 interface Entry {
+  withdrawal?: Promise<void> | "unconfirmed";
   uncertainAtEnd?: Set<string>;
   handle: SubagentHandle;
   controls: SubagentControls;
@@ -738,6 +745,10 @@ export function createSubagentRegistry(input: {
   };
 
   const settle = (entry: Entry, report: SubagentReport): void => {
+    if (entry.handle.queued) {
+      const { queued: _reservation, ...current } = entry.handle;
+      entry.handle = snapshotSubagentHandle(current);
+    }
     recordReport(entry, report);
     refreshCurrentProjection();
     if (entry.registered && !entry.abandoned) events.emit({ type: "settled", handle: entry.handle, report });
@@ -760,6 +771,22 @@ export function createSubagentRegistry(input: {
 
   return {
     ...attemptRecorder({ byRef, depthOf: input.depthOf, save: async (entry: Entry) => { if (entry.durable && !entry.abandoned) await queueSave(entry); }, refresh: refreshCurrentProjection, ownerOf: handleIdentityKey, occupyRoot, releaseOccupied, emit: events.emit, rolledBack: nudgeWaiters }),
+    async setQueued(handle, reservation) {
+      const entry = byRef.get(handle.ref.id);
+      if (!entry || !entry.live || entry.abandoned || entry.report || entry.handle.run.id !== handle.run.id
+        || entry.handle.queued !== handle.queued || (reservation !== undefined && (!reservation || reservation.length > 200))) {
+        throw createPrologueError("SUBAGENT_NOT_RUNNING", "That dispatch is no longer waiting for admission.");
+      }
+      const { queued: _reservation, ...current } = entry.handle;
+      const next = snapshotSubagentHandle({ ...current, ...(reservation && { queued: reservation }) });
+      entry.handle = next;
+      if (entry.durable) await queueSave(entry);
+      if (!entry.live || entry.report || entry.handle !== next) {
+        throw createPrologueError("SUBAGENT_NOT_RUNNING", "The child changed while reserving its dispatch.");
+      }
+      events.emit({ type: "admission", handle: next });
+      return next;
+    },
     subscribe: events.subscribe,
     known(input): boolean {
       const scoped = identityKey(input.parentSession, input.parentRun, input.key);
@@ -1044,6 +1071,20 @@ export function createSubagentRegistry(input: {
         return;
       }
       applyProjectedHandle(held);
+      if (!held.live && held.handle.queued) {
+        if (held.withdrawal && held.withdrawal !== "unconfirmed") return held.withdrawal;
+        const { queued: _reservation, ...current } = held.handle;
+        const handle = snapshotSubagentHandle({ ...current, unstartedRun: current.run.id, state: "cancelled" });
+        const report: SubagentReport = { sessionRef: current.session, terminal: true, state: "cancelled", refs: [], summary: "Cancelled before dispatch." };
+        // Do not advertise a withdrawal until storage confirms it. A failed acknowledgement fences
+        // admission and is retried against the same row by an explicit second cancellation.
+        held.withdrawal = (held.durable ? queueSave(held, { handle, report }) : Promise.resolve()).then(() => {
+          held.handle = handle;
+          delete held.withdrawal;
+          settle(held, report);
+        }, (error: unknown) => { held.withdrawal = "unconfirmed"; throw error; });
+        return held.withdrawal;
+      }
       if (held.report !== undefined || (!held.live && isKnownTerminal(held.handle.state))) {
         return;
       }

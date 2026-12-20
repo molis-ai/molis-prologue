@@ -23,6 +23,7 @@ export type SubagentState = "running" | "reconcile-required" | SubagentTerminalS
  * errors are isolated and never affect dispatch, continuation, or settlement.
  */
 export type SubagentEvent =
+  | { readonly type: "admission"; readonly handle: SubagentHandle }
   | { readonly type: "started"; readonly handle: SubagentHandle }
   | { readonly type: "continued"; readonly handle: SubagentHandle; readonly run: ExactRef<"run"> }
   | { readonly type: "settled"; readonly handle: SubagentHandle; readonly report: SubagentReport }
@@ -199,6 +200,7 @@ export function recordReport(entry: { handle: SubagentHandle; report: SubagentRe
 }
 
 export function attemptRecorder<TEntry extends {
+  withdrawal?: Promise<void> | "unconfirmed";
   uncertainAtEnd?: Set<string>;
   handle: import("./subagent.js").SubagentHandle;
   report: import("./subagent.js").SubagentReport | undefined;
@@ -234,6 +236,7 @@ export function attemptRecorder<TEntry extends {
       if (entry === undefined) {
         throw createPrologueError("SUBAGENT_NOT_FOUND", `Subagent "${ref.id}" is not registered.`);
       }
+      if (entry.withdrawal) throw createPrologueError("CANCELLED", "This reservation is being withdrawn.");
       const before = entry.handle;
       const prevControls = entry.controls;
       const prevReport = entry.report;
@@ -250,9 +253,10 @@ export function attemptRecorder<TEntry extends {
           : { ...before.workspace, rootRef: renewedRoot ?? before.root ?? before.workspace.rootRef };
       const owner = input.ownerOf(before);
       input.occupyRoot(nextOccupied, owner, before.envelope?.sandbox === "read-only");
-      const { runSession: _previousSession, ...current } = before;
+      const { runSession: _previousSession, queued: _reservation, ...current } = before;
       entry.handle = snapshotSubagentHandle({
         ...current,
+        ...(before.queued && { unstartedRun: before.run.id }),
         run,
         ...(roleRef && { character: roleRef }),
         ...(renewedRoot === undefined ? {} : { root: renewedRoot }),

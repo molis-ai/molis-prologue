@@ -128,6 +128,9 @@ export async function driveAgentRun(
     ? () => { runCells.assertCurrent?.(); launch.assertMounted?.(); }
     : runCells.assertCurrent;
   const network = createAgentNetworkBoundary({ host: input.host, now: () => scope.runtime.readClock(), deadlineMs,
+    ...(lineageDepth > 0 && input.collaborationHost?.beforeChildDispatch && {
+      beforeChildDispatch: () => input.collaborationHost!.beforeChildDispatch!({ session: session.ref, run: ctx.runRef }),
+    }),
     ...(lineageDepth > 0 && { assertModel: target => assertSubagentModel(scope.runtime.models, target) }),
     assertCurrent, assertBudget: now => { usage.assertCanDispatch(); budget.assertCanDispatch(now ?? began); },
     ...(frozen.memory.recall ? { memory: memoryContext, emit: ctx.emit } : {}), observe: input.onModelRequest, run: { runId: ctx.runRef.id, sessionId: session.ref.id } });
@@ -193,7 +196,8 @@ export async function driveAgentRun(
     if (lineageDepth > 0) {
       const stopHeld = ctx.onCancelRequest(() => childStartBarrier.abort(session.ref.id));
       try {
-        await childStartBarrier.wait(session.ref.id);
+        await Promise.race([childStartBarrier.wait(session.ref.id), sealed]);
+        if (parked) { childStartBarrier.abort(session.ref.id); return; }
       } catch {
         if (!control.shouldStop()) {
           control.settle(ctx.isCancelled() ? "cancelled" : "failed");

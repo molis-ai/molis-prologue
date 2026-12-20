@@ -72,6 +72,9 @@ export interface FrozenSubagentWorkspaces {
  * 用来接上已有的观察和审批，不是工具执行器，也不重写子配置。
  */
 export type SubagentStartedObserver = (input: {
+  /** Return the existing child to its caller without waiting. While deferred the driver cannot use a provider or a tool.
+   * The App supplies a non-secret reservation reference and a final synchronous authorization check. */
+  readonly defer: (reservation: string, ready: Promise<() => void>) => void;
   readonly parentSession: ExactRef<"session">;
   readonly parentRun: ExactRef<"run">;
   readonly childSession: Session;

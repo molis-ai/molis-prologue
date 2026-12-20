@@ -25,6 +25,7 @@ export async function recoverSubagentMessages(scope: Pick<RuntimeScope, "subagen
         onFailure: failure,
       });
       for (const run of child.attempts ?? [child.run]) {
+        if (child.unstartedRun === run.id || (child.queued && run.id === child.run.id)) continue;
         try {
           const handle = { ...child, run };
           const { session: owner, events } = await readAttempt(run);
