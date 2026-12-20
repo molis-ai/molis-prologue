@@ -84,6 +84,7 @@ export async function continueSubagent(input: {
   let registration: ReturnType<SubagentRegistry["prepareAttempt"]> | undefined;
   let registeringRun: ExactRef<"run"> | undefined;
   let registered = false, accepted = false, cancelled = false;
+  let withdrawal: ReturnType<typeof Promise.withResolvers<void>> | undefined;
   let settleReport!: (report: SubagentReport) => void, rejectReport!: (error: unknown) => void;
   const settled = new Promise<SubagentReport>((resolve, reject) => { settleReport = resolve; rejectReport = reject; });
   void settled.catch(() => undefined);
@@ -94,9 +95,7 @@ export async function continueSubagent(input: {
       await workspace.reader(renewed.ref, workspace.ignoreFor(renewed.ref), { observe: false }).list({});
     }
     const assertReservation = () => {
-      if (input.resumeReservation !== undefined && input.registry.get(childRef)?.queued !== input.resumeReservation) {
-        throw createPrologueError("SUBAGENT_NOT_RUNNING", "The reservation was withdrawn.");
-      }
+      if (input.resumeReservation !== undefined) input.registry.assertReservation(handle);
     };
     const session = await input.runtime.sessions.open(handle.session);
     if (session === undefined) {
@@ -175,7 +174,10 @@ export async function continueSubagent(input: {
         registeringRun = run;
         registration = input.registry.prepareAttempt(childRef, run, {
           settled, authority: () => authority!,
-          cancel: async () => { cancelled = true; },
+          cancel: async () => {
+            cancelled = true;
+            if (input.resumeReservation) return (withdrawal ??= Promise.withResolvers<void>()).promise;
+          },
           steer: () => { throw createPrologueError("SUBAGENT_NOT_RUNNING", "The continuation has not been accepted."); },
         }, renewal?.current, role);
         await registration.pending;
@@ -218,13 +220,7 @@ export async function continueSubagent(input: {
     const unconfirmed = accepted || (isPrologueError(error) && error.code === "STORAGE_RECONCILE_REQUIRED" && "subject" in error);
     if (!registered) {
       registration?.decline(unconfirmed);
-      if (cancelled && !unconfirmed && input.resumeReservation) {
-        const previous = input.registry.get(childRef);
-        if (previous?.run.id === handle.run.id && previous.queued === input.resumeReservation) {
-          try { await input.registry.cancel(childRef); }
-          finally { rejectReport(error); }
-        } else rejectReport(error);
-      } else rejectReport(error);
+      rejectReport(error);
     }
     if (!registered && !unconfirmed && handBack !== undefined) {
       const step = authority!;
@@ -233,8 +229,19 @@ export async function continueSubagent(input: {
         .catch(() => handBack!("refused"));
       input.registry.recordAuthority(childRef, authority!);
     }
+    if (withdrawal) {
+      if (registered) withdrawal.resolve();
+      else if (unconfirmed) withdrawal.reject(error);
+      else {
+        const previous = input.registry.get(childRef);
+        if (previous?.run.id === handle.run.id && previous.queued === input.resumeReservation) {
+          await input.registry.cancel(childRef).then(withdrawal.resolve, withdrawal.reject);
+        } else withdrawal.reject(error);
+      }
+    }
     throw error;
   } finally {
+    withdrawal?.reject(createPrologueError("STORAGE_RECONCILE_REQUIRED", "The cancellation could not be confirmed."));
     release();
   }
 }

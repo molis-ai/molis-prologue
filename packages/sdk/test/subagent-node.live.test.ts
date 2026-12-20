@@ -453,10 +453,18 @@ describe("subagent-recovery", () => {
       } finally { await runtime.shutdown(); }
     }, 30_000);
 
-    it.each(["withdraw", "cancel"])("恢复受理途中撤权或取消，再次重启只保留未取消预约 %s", async action => {
+    it.each(["withdraw", "cancel", "storage-failure"])("恢复受理途中撤权或取消，再次重启只保留未取消预约 %s", async action => {
       const { temp, before } = await fromChild("queued");
-      const open = () => createRuntime({ app: APP, host: mixNodeAndScript({ storageRoot: join(temp, "store"), turns: [] }).host,
-        preset: "local-agent", network: { model: true } });
+      let failWithdrawal = false;
+      const open = () => {
+        const { host } = mixNodeAndScript({ storageRoot: join(temp, "store"), turns: [] });
+        const commit = host.storage.commit.bind(host.storage);
+        host.storage.commit = async request => {
+          if (failWithdrawal && String(request.kind).includes("subagents")) throw new Error("withdrawal storage unavailable");
+          return commit(request);
+        };
+        return createRuntime({ app: APP, host, preset: "local-agent", network: { model: true } });
+      };
       const runtime = await open();
       try {
         const held = runtime.subagents.get(before.handle.ref)!;
@@ -470,7 +478,11 @@ describe("subagent-recovery", () => {
           assertBeforeAccept: () => {
             ++checked;
             if (runtime.subagents.get(held.ref)?.run.id === held.run.id) return;
-            if (action === "cancel") cancelled = runtime.subagents.cancel(held.ref);
+            if (action !== "withdraw") {
+              failWithdrawal = action === "storage-failure";
+              cancelled = runtime.subagents.cancel(held.ref);
+              void cancelled.catch(() => undefined);
+            }
             throw new Error("authority withdrawn");
           }, agent: { mode: "build" },
           start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
@@ -478,12 +490,17 @@ describe("subagent-recovery", () => {
         })).rejects.toBeDefined();
         expect(checked).toBeGreaterThanOrEqual(4);
         if (action === "cancel") { expect(cancelled).toBeDefined(); await cancelled; }
+        if (action === "storage-failure") {
+          await expect(cancelled).rejects.toBeDefined();
+          failWithdrawal = false;
+          await runtime.subagents.cancel(held.ref);
+        }
       } finally { await runtime.shutdown(); }
       const again = await open();
       try {
         const held = again.subagents.get(before.handle.ref)!;
         expect(held.run).toEqual(before.handle.run);
-        expect(held.queued).toBe(action === "cancel" ? undefined : "held-1");
+        expect(held.queued).toBe(action === "withdraw" ? "held-1" : undefined);
         await again.subagents.cancel(held.ref);
       } finally { await again.shutdown(); }
       const last = await open();

@@ -319,7 +319,7 @@ export function attemptRecorder<TEntry extends {
     },
     recordAuthority(ref: ExactRef<"subagent">, authority: import("./subagent-input.js").SubagentAuthority): void {
       const entry = input.byRef.get(ref.id);
-      if (entry === undefined) return;
+      if (entry === undefined || entry.withdrawal) return;
       entry.handle = snapshotSubagentHandle({ ...entry.handle, authority });
       input.refresh();
       void input.save(entry).catch(() => undefined);

@@ -67,7 +67,7 @@ export function runtimeSubagents(scope: RuntimeScope): Runtime["subagents"] {
         };
         const check = () => {
           const current = requireSubagentTarget(registry, { ...input.expected!, child: input.child });
-          if (current.queued !== held.queued || current.state !== "failed") throw createPrologueError("SUBAGENT_NOT_RUNNING", "The reservation changed.");
+          registry.assertReservation(held);
           assertSubagentAuthority(boards, current, registry);
           assertSynchronousPreparation(assertBeforeAccept);
         };

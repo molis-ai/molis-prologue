@@ -372,6 +372,7 @@ export type SubagentLink = Pick<SubagentHandle, "ref" | "session" | "run" | "par
 export interface SubagentRegistry {
   /** The start barrier stays closed until removal of the reservation is durable. */
   setQueued(handle: SubagentHandle, reservation?: string): Promise<SubagentHandle>;
+  assertReservation(handle: SubagentHandle): void;
   /**
    * 登记一个子运行。**同一父 Session/Run 下同一子键只出一个**——重复派出
    * 拿回的是同一个把手，而不是第二次执行。
@@ -771,6 +772,13 @@ export function createSubagentRegistry(input: {
 
   return {
     ...attemptRecorder({ byRef, depthOf: input.depthOf, save: async (entry: Entry) => { if (entry.durable && !entry.abandoned) await queueSave(entry); }, refresh: refreshCurrentProjection, ownerOf: handleIdentityKey, occupyRoot, releaseOccupied, emit: events.emit, rolledBack: nudgeWaiters }),
+    assertReservation(handle) {
+      const entry = byRef.get(handle.ref.id);
+      if (!entry || entry.withdrawal || !handle.queued || entry.handle.queued !== handle.queued
+        || entry.handle.run.id !== handle.run.id || applyProjectedHandle(entry).state !== "failed") {
+        throw createPrologueError("SUBAGENT_NOT_RUNNING", "The reservation was withdrawn.");
+      }
+    },
     async setQueued(handle, reservation) {
       const entry = byRef.get(handle.ref.id);
       if (!entry || !entry.live || entry.abandoned || entry.report || entry.handle.run.id !== handle.run.id
