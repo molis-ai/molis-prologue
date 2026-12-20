@@ -249,6 +249,8 @@ export interface Runtime {
     readonly ref: ExactRef<"model">;
     readonly reachable: boolean;
     readonly why: string | undefined;
+    readonly code?: PrologueErrorCode;
+    readonly httpStatus?: number;
   }>;
   /**
    * 大结果引用。事件和错误里只放引用，不放整段正文；

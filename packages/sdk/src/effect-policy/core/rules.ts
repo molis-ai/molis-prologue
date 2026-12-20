@@ -312,6 +312,7 @@ const ALWAYS_DENIED: readonly RuleMatcher[] = Object.freeze([
   { what: "command", executable: "shutdown" },
   { what: "path", under: ["etc", "shadow"] },
   { what: "path", anySegment: ".ssh" },
+  { what: "path", anySegment: ".git" },
   /*
    * 破坏性 SQL。**危险全开也拒。**
    *

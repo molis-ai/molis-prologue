@@ -191,6 +191,7 @@ export interface AgentLaunch {
     credentialRef?: ExactRef<"credential">;
     fallback?: readonly ModelTarget[];
     timeoutMs?: number;
+    idleTimeoutMs?: number;
     attachments?: readonly ResourceBinding[];
     promptCache?: PromptCacheMode;
   };
@@ -227,6 +228,8 @@ export interface RunCells {
    * `tools-found` 接上，所以重启、回放之后还是同一份。
    */
   foundTools: Set<string>;
+  /** Per-run side-channel for structured tool-result metadata (e.g. surface-list/observe), cleared on read. */
+  resultMeta?: Map<string, Readonly<{ desktopSurfaceIds?: readonly string[]; observationId?: string }>>;
   /** 开了尝试之后才有：这一跑绑定的位置和那次尝试。板工具从这里取，不从模型参数读。 */
   recordReceipt?: (receipt: import("../../orchestration/core/index.js").NodeAttemptReceipt) => Promise<void>;
   collaboration: CollaborationCell | undefined;

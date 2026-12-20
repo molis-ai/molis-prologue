@@ -68,6 +68,8 @@ interface OutboundInit {
   readonly afterConnect?: () => Promise<void>;
   /** Same-send synchronous denial fence; transport waits cannot outlive its authorization. */
   readonly beforeSend: () => void;
+  /** Invoked at most once after the request body finishes writing or an HTTP response starts. */
+  readonly onRequestSent?: () => void;
   /** Pre-validated DNS addresses pinned to this exact hop so socket connect never re-resolves. */
   readonly resolvedAddresses?: readonly string[];
 }
@@ -279,9 +281,17 @@ function asFetchFailure(error: unknown): TypeError {
 function awaitResponse(
   make: (onResponse: (res: IncomingMessage) => void) => import("node:http").ClientRequest,
   body: Uint8Array | undefined,
+  onRequestSent?: () => void,
 ): Promise<Response> {
   return new Promise((resolve, reject) => {
+    let sent = false;
+    const markSent = () => {
+      if (sent || onRequestSent === undefined) return;
+      sent = true;
+      onRequestSent();
+    };
     const req = make((res) => {
+      markSent();
       try {
         resolve(toResponse(res));
       } catch (error) {
@@ -289,6 +299,7 @@ function awaitResponse(
         reject(asFetchFailure(error));
       }
     });
+    if (onRequestSent !== undefined) req.once("finish", markSent);
     req.once("error", (error) => reject(asFetchFailure(error)));
     // 没有正文（GET）就只收尾，不写空字节。
     if (body === undefined) req.end();
@@ -403,6 +414,7 @@ export function createOutboundTransport(network: NodeNetworkOptions = {}): Outbo
                   onResponse,
                 ),
           init.body,
+          init.onRequestSent,
         );
       }
       const authority = proxyAuthority(host, pinned, port);
@@ -426,6 +438,7 @@ export function createOutboundTransport(network: NodeNetworkOptions = {}): Outbo
               onResponse,
             ),
           init.body,
+          init.onRequestSent,
         );
       }
       // 加密目标：让代理对钉住的地址开隧道，TLS 在隧道里做，SNI 与证书核对按目标名、在我们这边。
@@ -459,6 +472,7 @@ export function createOutboundTransport(network: NodeNetworkOptions = {}): Outbo
             onResponse,
           ),
         init.body,
+        init.onRequestSent,
       );
     },
   };

@@ -142,6 +142,8 @@ export interface AgentStartInput {
     readonly budgetChars?: number;
     readonly budgetTokens?: number;
   };
+  /** Optional per-run override merged over `config.agent.repeatNotice` (only notifies, never halts the run). */
+  readonly repeatNotice?: Partial<import("./repeat-notice.js").RepeatNoticeLimits>;
   /** 这一轮跑哪几条护栏。不给就是全跑。**给了只能是子集**——关掉一条
    * 护栏是收紧还是放松，取决于护栏本身，所以名单只做交集。点了没装的
    * 名字直接失败（`GUARDRAIL_NOT_FOUND`）：App 以为在核的一条检查其实不在。 */
@@ -405,6 +407,8 @@ export interface FrozenStart {
     readonly budgetChars?: number;
     readonly budgetTokens?: number;
   };
+  /** Optional per-run override merged over `config.agent.repeatNotice`. */
+  readonly repeatNotice?: Partial<import("./repeat-notice.js").RepeatNoticeLimits>;
   /** 有效护栏名单。`undefined` 表示全跑。 */
   readonly guardrailNames: readonly string[] | undefined;
   /**
@@ -703,8 +707,24 @@ export function freezeStart(input: {
     ...(textResources === undefined ? {} : { textResources }),
   });
 
+  const repeatNotice = (() => {
+    const raw = start.repeatNotice;
+    if (raw === undefined) return undefined;
+    const valid = (value: unknown): number | undefined =>
+      value === Infinity ? Infinity : typeof value === "number" && Number.isFinite(value) && value >= 1 ? Math.floor(value) : undefined;
+    const next: { consecutiveErrors?: number; repeatedCalls?: number; repeatedText?: number } = {};
+    const ce = valid(raw.consecutiveErrors);
+    const rc = valid(raw.repeatedCalls);
+    const rt = valid(raw.repeatedText);
+    if (ce !== undefined) next.consecutiveErrors = ce;
+    if (rc !== undefined) next.repeatedCalls = rc;
+    if (rt !== undefined) next.repeatedText = rt;
+    return Object.keys(next).length === 0 ? undefined : Object.freeze(next);
+  })();
+
   const frozen = {
     sandbox,
+    ...(repeatNotice === undefined ? {} : { repeatNotice }),
     // 点了这一跑没有的 Skill：滤掉照跑（和工具名单同一条），开发期诊断由装配根记。
     skillNames: start.skillNames === undefined ? undefined
       : Object.freeze(start.skillNames.filter((name) => (available.skillNames ?? []).includes(name))),

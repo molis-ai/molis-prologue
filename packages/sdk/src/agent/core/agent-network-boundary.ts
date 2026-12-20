@@ -174,7 +174,7 @@ export function createAgentNetworkBoundary(input: {
     if (call === undefined) throw createPrologueError("AGENT_CONTROL_INVALID", "This model handle does not belong to this run.");
     return call;
   };
-  const expired = () => createPrologueError("AGENT_BUDGET_EXCEEDED", "This run reached its wall-clock budget; no further work was dispatched.");
+  const expired = () => createPrologueError("AGENT_BUDGET_EXCEEDED", "This run reached its wall-clock budget; no further work was dispatched.", { budgetKind: "duration" });
   const assertOpen = async (): Promise<ClockReading | undefined> => {
     assertActive();
     if (input.deadlineMs === undefined) return;

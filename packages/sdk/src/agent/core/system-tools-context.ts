@@ -248,6 +248,8 @@ export interface SystemToolInput {
     readonly storedText?: (text: string, ref: ExactRef<"resource">, check: () => void) => { readonly text: string };
     /** 动作参数的界（`config.tool.surface`）。不给用默认。 */
     readonly limits?: SurfaceToolLimits;
+    /** Optional per-run side-channel so surface-list/observe report structured metadata without changing string return values. */
+    readonly onResultMeta?: (callId: string, meta: Readonly<{ desktopSurfaceIds?: readonly string[]; observationId?: string }>) => void;
   };
   /**
    * 出图。**由装配根提供**——`runtime.images` 就是它。

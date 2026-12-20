@@ -150,6 +150,7 @@ async function driveAgentLoop(input: AgentLoopInput, publish?: PublishCheckpoint
         "AGENT_BUDGET_EXCEEDED",
         `This run used all ${String(input.recipe.frozen.maxTurns)} of its turns and stopped before another model call; ` +
           "raise budget.maxTurns or config.agent.maxTurns to let it go further.",
+        { budgetKind: "turns" },
       ),
     });
   } finally {

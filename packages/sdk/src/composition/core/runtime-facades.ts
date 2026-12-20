@@ -10,7 +10,7 @@ import { assertReady, pushLedgerFailure } from "./runtime-support.js";
 import { sessionRecovery } from "./session-recovery.js";
 import { sessionSurface } from "./session-surface.js";
 import { DEFAULT_MODEL_TIMEOUT_MS, PROBE_PROMPT } from "../../model/core/index.js";
-import { type ExactRef, createPrologueError } from "../../kernel/core/index.js";
+import { type ExactRef, createPrologueError, isPrologueError } from "../../kernel/core/index.js";
 import { assertAssembled, assertSlotReady } from "../../runtime/core/index.js";
 import type {
   CredentialWriteInput,
@@ -244,6 +244,8 @@ export async function runtimeProbeModel(
   } catch (error) {
     // 取消不是「连不上」：照实抛，调用方分得清。
     if (probeInput.signal?.aborted === true) cancelled();
+    const mapped = isPrologueError(error) ? error : undefined;
+    const status = mapped?.status;
     return {
       ref: probeRef,
       reachable: false,
@@ -251,6 +253,8 @@ export async function runtimeProbeModel(
         error instanceof Error
           ? error.message
           : "The probe could not reach that model.",
+      ...(mapped !== undefined ? { code: mapped.code } : {}),
+      ...(status !== undefined ? { httpStatus: status } : {}),
     };
   } finally {
     probeInput.signal?.removeEventListener("abort", abort);

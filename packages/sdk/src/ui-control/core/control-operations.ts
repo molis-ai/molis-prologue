@@ -438,6 +438,13 @@ export async function prepareSurface(state: SurfaceState, deps: UiControlDeps, {
       summary,
       // 内容键里有**那一次观察**。
       inputFingerprint: fingerprint,
+      uiProposal: {
+        surface: seen.target.surface.kind,
+        action: safeAction.what === "navigate"
+          ? { what: "navigate", url: (() => { try { const u = new URL(safeAction.url); return `${u.origin}${u.pathname}`; } catch { return safeAction.url; } })() }
+          : { ...safeAction },
+        ...(assessed.irreversible ? { irreversible: assessed.why ?? "" } : {}),
+      },
       /*
        * **要打的字就是这一笔的审查正文。** 批准的人得看见准确要输入什么——摘要里故意不放正文
        * （它会跟着回执和事件走），所以正文走审查引用，由 App 的审查界面按引用读出来给人看。

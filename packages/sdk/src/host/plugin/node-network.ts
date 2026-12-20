@@ -573,8 +573,22 @@ export class NodeNetwork {
     const connectDeadline = new AbortController();
     const connectTimer = responseTimer(record.connectTimeoutMs, () => connectDeadline.abort(
       createPrologueError("MODEL_NETWORK_FAILED", `No response arrived within ${record.connectTimeoutMs}ms.`)));
-    const idle = responseTimer(record.idleTimeoutMs, () => record.abort.abort(
-      createPrologueError("MODEL_NETWORK_FAILED", `The model stream went quiet for more than ${record.idleTimeoutMs}ms.`)));
+    const idle = responseTimer(record.idleTimeoutMs, () => {
+      record.idleTimedOut = true;
+      record.abort.abort(
+        createPrologueError(
+          "MODEL_NETWORK_FAILED",
+          `The model stream went quiet for more than ${record.idleTimeoutMs}ms.`,
+          { reason: "idle-timeout" },
+        ),
+      );
+    });
+    let notifiedDispatched = false;
+    const notifyDispatched = (): void => {
+      if (notifiedDispatched || input.onDispatched === undefined) return;
+      notifiedDispatched = true;
+      input.onDispatched();
+    };
     // 不论怎么出去（完成、失败、取消、抛错），到头就放掉大字段。
     try {
       // status 由 cancelModelNetwork 跨闭包改写，读写都走这两个入口，
@@ -684,6 +698,9 @@ export class NodeNetwork {
               dispatchedBeforeSend = record.dispatched;
               authority.check();
               record.dispatched = true;
+            },
+            onRequestSent: () => {
+              if (record.method === "POST" && record.dispatched) notifyDispatched();
             },
           })
           .catch((error: unknown) => {
@@ -822,6 +839,13 @@ export class NodeNetwork {
           throw unansweredDrop(record, "The connection dropped before the answer started; the same request can be sent again.");
         }
         setStatus("failed");
+        if (record.idleTimedOut === true) {
+          throw createPrologueError(
+            "MODEL_NETWORK_FAILED",
+            `The model stream went quiet for more than ${record.idleTimeoutMs}ms.`,
+            { reason: "idle-timeout" },
+          );
+        }
         throw errorFromUnknown(error);
       } finally {
         idle.clear();

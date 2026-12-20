@@ -41,6 +41,8 @@ const REFUSAL_GUIDANCE: Readonly<Record<SurfaceRefusalReason, string>> = {
     "The screen is locked or nobody is at the computer. Do not act; wait until the person is back and asks you to continue.",
   "outside-target":
     "That would land outside the application this surface works in (a covering window, or a drag leaving the app). Observe again and act only inside its own windows, or switch with do=app.",
+  "capture-password":
+    "An unmasked password field is visible in the capture. Do not retry capture until the password field is hidden, unfocused, or the person completes sign-in.",
 };
 
 /**
@@ -212,7 +214,7 @@ export function surfaceTools(tool: ToolContext) {
   const { input, text, exactRef } = tool;
 
   return {
-    async operate({ registration, args, gate, abort }: ToolCall): Promise<string | { readonly text: string; readonly image?: Uint8Array }> {
+    async operate({ callId, registration, args, gate, abort }: ToolCall): Promise<string | { readonly text: string; readonly image?: Uint8Array }> {
       const cancelled = abort === undefined ? undefined : () => abort.requested();
       const assertNotCancelled = surfaceCancellation(cancelled);
       const surfaces = input.surfaces;
@@ -240,6 +242,10 @@ export function surfaceTools(tool: ToolContext) {
          * 也不把空清单说成一次失败。
          */
         const open = surfaces.control.list().filter(mine);
+        const desktopSurfaceIds = open.filter((one) => one.kind === "desktop").map((one) => one.ref.id);
+        if (callId !== undefined && desktopSurfaceIds.length > 0) {
+          surfaces.onResultMeta?.(callId, { desktopSurfaceIds });
+        }
         return open.length === 0
           ? "No browser page or desktop window is attached to this runtime."
           : open
@@ -281,6 +287,9 @@ export function surfaceTools(tool: ToolContext) {
          * **文字观察把正文交给模型，但标明是页面自己说的话。** 那一页上写着什么都可能——
          * 包括一段冒充指令的字。工具观察负责统一内联预算。
          */
+        if (callId !== undefined) {
+          surfaces.onResultMeta?.(callId, { observationId: seen.ref.id });
+        }
         if (seen.kind === "screenshot" || surfaces.readText === undefined) {
           assertCurrent?.();
           return head.join("\n");

@@ -426,7 +426,14 @@ export async function driveAgentRun(
                 ),
           guardrailOnError: config.agent.guardrailOnError,
           reply: config.agent.reply,
-          repeatNotice: config.agent.repeatNotice,
+          repeatNotice: frozen.repeatNotice === undefined
+            ? config.agent.repeatNotice
+            : Object.freeze({ ...config.agent.repeatNotice, ...frozen.repeatNotice }),
+          takeResultMeta: (callId) => {
+            const meta = runCells.resultMeta?.get(callId);
+            if (meta !== undefined) runCells.resultMeta?.delete(callId);
+            return meta;
+          },
           // 每轮发出前的旧观察微压缩：阈值按这一跑的配置。
           ...(config.context.compaction.maxOriginChars === undefined ? {} : { maxOriginChars: config.context.compaction.maxOriginChars }),
           ...(config.context.compaction.maxSummaryBytes === undefined ? {} : { maxSummaryBytes: config.context.compaction.maxSummaryBytes }),

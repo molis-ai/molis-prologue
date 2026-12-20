@@ -11,6 +11,10 @@ import profile from "./seatbelt.json" with { type: "json" };
 
 const SEATBELT = "/usr/bin/sandbox-exec";
 
+function foldHostCase(path: string): string {
+  return process.platform === "darwin" || process.platform === "win32" ? path.toLowerCase() : path;
+}
+
 /** Check the App's writable command caches once, when the Host is built. */
 export function commandCaches(paths: readonly string[] | undefined, store: string): readonly string[] {
   if (paths === undefined) return [];
@@ -20,7 +24,12 @@ export function commandCaches(paths: readonly string[] | undefined, store: strin
   let home: string | undefined, storeReal: string;
   try { home = realpathSync(homedir()); } catch { home = undefined; }
   try { storeReal = realpathSync(store); } catch { storeReal = resolve(store); }
-  const within = (path: string, base: string) => path === base || path.startsWith(base + "/");
+  const sep = process.platform === "win32" ? "\\" : "/";
+  const within = (path: string, base: string) => {
+    const p = foldHostCase(path);
+    const b = foldHostCase(base);
+    return p === b || p.startsWith(b.endsWith(sep) ? b : b + sep);
+  };
   const caches = new Set<string>();
   for (const raw of paths) {
     if (typeof raw !== "string" || !isAbsolute(raw)) throw invalid();

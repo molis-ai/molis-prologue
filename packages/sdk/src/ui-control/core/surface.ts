@@ -135,14 +135,21 @@ export type UiAction =
  *   前提是有人在看**——锁着的时候那句话不成立，而键盘事件会打进锁屏的密码框。
  * - `outside-target`：这一下会落在目标应用之外——落点被别的窗口盖着、拖出了这个应用、
  *   还没有目标应用就要点。
+ * - `capture-password`：截屏/观察画面里出现了未遮罩的密码框，拒绝把画面交出去。
  */
-export type SurfaceRefusalReason = "driver-unavailable" | "person-present" | "screen-locked" | "outside-target";
+export type SurfaceRefusalReason =
+  | "driver-unavailable"
+  | "person-present"
+  | "screen-locked"
+  | "outside-target"
+  | "capture-password";
 
 const REFUSAL_REASONS: ReadonlySet<string> = new Set<SurfaceRefusalReason>([
   "driver-unavailable",
   "person-present",
   "screen-locked",
   "outside-target",
+  "capture-password",
 ]);
 
 /** 给 App 看的那一句。**固定文本**——驱动自己的话不跟着走，里面可能有路径和窗口标题。 */
@@ -152,6 +159,7 @@ const REFUSAL_MESSAGES: Readonly<Record<SurfaceRefusalReason, string>> = {
   "person-present": "The person is using the computer right now",
   "screen-locked": "The screen is locked or nobody is at the console",
   "outside-target": "That action would land outside the application this surface targets",
+  "capture-password": "An unmasked password field is visible in the capture",
 };
 
 /** 驱动说「现在不行」时抛的那个错误。`code` 固定，理由在 `reason` 上。 */

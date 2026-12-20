@@ -75,6 +75,7 @@ export class EffectDispatch {
         (entry.state === "denied"
           ? ` Policy blocked it: ${entry.decision.why ?? `the decision was "${entry.decision.reason}"`}`
           : ""),
+        entry.state === "denied" ? { deniedBy: entry.deniedBy ?? "policy" } : undefined,
       );
     }
   };

@@ -5,6 +5,7 @@ import {
   operationDigest, createPrologueError,
   mintRef,
   type ClockReading,
+  type DeniedBy,
   type ExactRef,
 } from "../../kernel/core/index.js";
 import { EffectDispatch } from "./dispatch.js";
@@ -161,6 +162,8 @@ export interface EffectProposal {
   readonly reviewRef?: ExactRef<"resource">;
   /** 等人的存活时间。**不给（或非有限数）就永不过期**；只有 App 给的有限值才计时，到点按拒绝收口。 */
   readonly approvalTtlMs?: number;
+  /** Structured UI action snapshot (display/review metadata only; text actions hold only resource refs, never plaintext). */
+  readonly uiProposal?: import("./stored-policy-types.js").UiProposalSnapshot;
 }
 
 export interface Effect {
@@ -389,6 +392,8 @@ export interface Held {
   pendingRef: ExactRef<"pending"> | undefined;
   dispatches: number;
   preparedAtMs: number;
+  /** Who caused a denied state (human rejection vs policy refusal). */
+  deniedBy?: DeniedBy;
   /** 准备那一刻定下的「谁、在哪个根上」（挂了权限口才有）。之后问 App、交给 App 记只读它。 */
   readonly permission?: EffectPermission;
   /** 这一笔靠的 App 授权（见 `Effect.grantId`）。 */
@@ -410,15 +415,21 @@ async function appOperationId(fingerprint: string): Promise<string> {
 
 /** 收下一份提案：归属过 `freezeOrigin` 的判据（不合规就 `EFFECT_ORIGIN_INVALID`），空归属不留。 */
 function isolateProposal(proposal: EffectProposal): EffectProposal {
-  const { origin: given, approvalTtlMs, ...rest } = proposal;
+  const { origin: given, approvalTtlMs, uiProposal, ...rest } = proposal;
   const reviewRef = proposal.reviewRef;
   const origin = freezeOrigin(given);
+  const frozenUi = uiProposal === undefined ? undefined : Object.freeze({
+    surface: uiProposal.surface,
+    action: Object.freeze(structuredClone(uiProposal.action)),
+    ...(uiProposal.irreversible === undefined ? {} : { irreversible: uiProposal.irreversible }),
+  });
   return {
     ...rest,
     subject: isolateSubject(proposal.subject),
     // 非有限数的期限 = 没有期限，不落成 JSON `null`。
     ...(approvalTtlMs === undefined || !Number.isFinite(approvalTtlMs) ? {} : { approvalTtlMs }),
     ...(origin === undefined ? {} : { origin }),
+    ...(frozenUi === undefined ? {} : { uiProposal: frozenUi }),
     ...(reviewRef === undefined
       ? {}
       : { reviewRef: mintRef(reviewRef.kind, reviewRef.id, reviewRef.revision) }),
@@ -526,6 +537,7 @@ function asStoredProposal(proposal: EffectProposal): StoredEffectRecord["proposa
     inputFingerprint: proposal.inputFingerprint,
     reviewRef: proposal.reviewRef,
     approvalTtlMs: proposal.approvalTtlMs !== undefined && Number.isFinite(proposal.approvalTtlMs) ? proposal.approvalTtlMs : undefined,
+    ...(proposal.uiProposal === undefined ? {} : { uiProposal: proposal.uiProposal }),
   };
 }
 
@@ -541,6 +553,7 @@ export function fromStoredProposal(proposal: StoredEffectRecord["proposal"]): Ef
     ...(proposal.grants === undefined ? {} : { grants: proposal.grants }),
     ...(proposal.reviewRef === undefined ? {} : { reviewRef: proposal.reviewRef }),
     ...(proposal.approvalTtlMs === undefined ? {} : { approvalTtlMs: proposal.approvalTtlMs }),
+    ...(proposal.uiProposal === undefined ? {} : { uiProposal: proposal.uiProposal }),
   };
 }
 

@@ -298,6 +298,10 @@ export interface ModuleConfig {
      * 不是有限正数就当没配（取整）。
      */
     timeoutMs?: number;
+    /**
+     * 可选的流式帧间空闲超时（毫秒）。不给就沿用 `timeoutMs`。
+     */
+    idleTimeoutMs?: number;
   }>;
 }
 
@@ -448,6 +452,8 @@ export interface ResolvedConfig {
     maxOutputTokens: number | undefined;
     /** 解析后总有值；可选只是为了不给自己拼这份对象的调用方加必填字段。 */
     timeoutMs?: number;
+    /** 可选的流式帧间空闲超时（毫秒）；未配时回落 `timeoutMs`。 */
+    idleTimeoutMs?: number;
   }>;
 }
 
@@ -769,6 +775,13 @@ export function resolveModuleConfig(...layers: readonly (ModuleConfig | undefine
           layer.model.maxOutputTokens >= 1 ? Math.floor(layer.model.maxOutputTokens) : resolved.model.maxOutputTokens,
         timeoutMs: typeof layer.model?.timeoutMs === "number" && Number.isFinite(layer.model.timeoutMs) && layer.model.timeoutMs >= 1
           ? Math.floor(layer.model.timeoutMs) : resolved.model.timeoutMs ?? DEFAULT_MODEL_TIMEOUT_MS,
+        ...(() => {
+          const raw = layer.model?.idleTimeoutMs;
+          const next = typeof raw === "number" && Number.isFinite(raw) && raw >= 1
+            ? Math.floor(raw)
+            : resolved.model.idleTimeoutMs;
+          return next === undefined ? {} : { idleTimeoutMs: next };
+        })(),
       }),
     });
   }

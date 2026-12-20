@@ -326,7 +326,7 @@ export function createUsageLedger(limitTokens?: number, priceEstimator?: PriceEs
         return;
       }
       if (interrupted.has(ledger)) {
-        throw createPrologueError("MODEL_BUDGET_EXCEEDED", "An interrupted request is still being checked against this runtime's token budget.");
+        throw createPrologueError("MODEL_BUDGET_EXCEEDED", "An interrupted request is still being checked against this runtime's token budget.", { budgetKind: "budget" });
       }
       if (spentTokens >= limitTokens) {
         throw createPrologueError(
@@ -336,6 +336,7 @@ export function createUsageLedger(limitTokens?: number, priceEstimator?: PriceEs
               ? ` (plus ${unknownCalls} call(s) whose usage is unknown)`
               : "") +
             "; nothing was sent.",
+          { budgetKind: "budget" },
         );
       }
     },

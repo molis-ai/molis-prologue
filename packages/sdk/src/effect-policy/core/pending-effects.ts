@@ -97,6 +97,9 @@ export class PendingEffects {
             : answered.reopened !== undefined
               ? "awaiting-approval"
               : "denied",
+          ...(!answered.outcome.authorized && answered.reopened === undefined
+            ? { deniedBy: "person" as const }
+            : {}),
           pendingRef:
             answered.reopened === undefined
               ? linked.entry.pendingRef

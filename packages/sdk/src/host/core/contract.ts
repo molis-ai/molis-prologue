@@ -294,6 +294,10 @@ export interface ModelDispatchAttempt {
   /** One-based per logical call. A failed preparation can advance the sequence without a send. */
   readonly sequence: number;
   readonly kind: "first" | "retry" | "fallback";
+  /** Whether this send targets the primary endpoint or a fallback entry (preserved across retries of that fallback). */
+  readonly route?: "primary" | "fallback";
+  /** Zero-based index into `fallback` when `route === "fallback"`. */
+  readonly fallbackIndex?: number;
   readonly target: Readonly<{ protocol: string; endpoint: string; model: string }>;
   readonly previousFailure?: ModelAttemptFailure;
 }
@@ -323,6 +327,8 @@ export interface ModelNetworkInspect {
   readonly retryAfterMs: number | undefined;
   /** 断时一个回答字节都没收到（对方可能已计费）：重试按 `RetryPolicy.maxUnansweredAttempts` 小上限算。 */
   readonly unanswered?: true;
+  /** 空闲超时掐断了这一条流。 */
+  readonly idleTimedOut?: true;
 }
 
 export type ModelNetworkExecuteOutcome = "completed" | "cancelled";
@@ -784,6 +790,8 @@ export interface ModelNetworkPort {
     readonly modelAttempt?: ModelDispatchAttempt;
     /** Same-handle authorization after Host preparation/guards, before every send. Await it, then run its fence synchronously before dispatch; unsupported Hosts must refuse. */
     readonly beforeDispatch?: () => Promise<() => void>;
+    /** Invoked at most once right when the Host marks this call as dispatched on the wire. */
+    readonly onDispatched?: () => void;
     readonly onFrame: (chunk: string) => void;
     /**
      * 最终 HTTP 响应头。**至多一次，先于 onFrame**。非 2xx 同样可见。
