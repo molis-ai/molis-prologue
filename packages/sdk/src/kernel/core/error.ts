@@ -32,6 +32,12 @@ export function isSafeHttpStatus(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 400 && value <= 599;
 }
 
+/** Closed-set label for why a budget error stopped the run. */
+export type BudgetKind = "turns" | "duration" | "budget";
+
+/** Closed-set label for who refused an effect authorization. */
+export type DeniedBy = "person" | "policy";
+
 export interface PrologueError extends Error {
   readonly name: "PrologueError";
   readonly code: PrologueErrorCode;
@@ -42,6 +48,12 @@ export interface PrologueError extends Error {
   readonly status?: number;
   /** Closed-set label for why the provider refused; never the provider's own text. */
   readonly providerReason?: ProviderReason;
+  /** Closed-set transport failure reason (e.g. `"idle-timeout"`). */
+  readonly reason?: string;
+  /** Closed-set label for which budget stopped the call or run. */
+  readonly budgetKind?: BudgetKind;
+  /** Closed-set label for whether a person or policy denied the effect. */
+  readonly deniedBy?: DeniedBy;
   /** Host had a key but authentication of this body failed. Absent for a key service outage. */
   readonly bodyRejected?: true;
   /**
@@ -55,7 +67,15 @@ export interface PrologueError extends Error {
 export function createPrologueError(
   code: PrologueErrorCode,
   safeMessage: string,
-  detail?: { readonly status?: number; readonly providerReason?: ProviderReason; readonly retryable?: boolean; readonly bodyRejected?: boolean },
+  detail?: {
+    readonly status?: number;
+    readonly providerReason?: ProviderReason;
+    readonly reason?: string;
+    readonly budgetKind?: BudgetKind;
+    readonly deniedBy?: DeniedBy;
+    readonly retryable?: boolean;
+    readonly bodyRejected?: boolean;
+  },
 ): PrologueError {
   const error = new Error(safeMessage) as PrologueError;
   Object.defineProperties(error, {
@@ -65,6 +85,13 @@ export function createPrologueError(
   });
   if (isSafeHttpStatus(detail?.status)) Object.defineProperty(error, "status", { value: detail.status, enumerable: true });
   if (isProviderReason(detail?.providerReason)) Object.defineProperty(error, "providerReason", { value: detail.providerReason, enumerable: true });
+  if (typeof detail?.reason === "string" && detail.reason.length > 0) Object.defineProperty(error, "reason", { value: detail.reason, enumerable: true });
+  if (detail?.budgetKind === "turns" || detail?.budgetKind === "duration" || detail?.budgetKind === "budget") {
+    Object.defineProperty(error, "budgetKind", { value: detail.budgetKind, enumerable: true });
+  }
+  if (detail?.deniedBy === "person" || detail?.deniedBy === "policy") {
+    Object.defineProperty(error, "deniedBy", { value: detail.deniedBy, enumerable: true });
+  }
   if (code === "STORAGE_ENCRYPTION_UNAVAILABLE" && detail?.bodyRejected === true)
     Object.defineProperty(error, "bodyRejected", { value: true, enumerable: true });
   if (detail?.retryable === true) Object.defineProperty(error, "retryable", { value: true, enumerable: true });

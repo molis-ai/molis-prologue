@@ -207,6 +207,10 @@ export function wireToolRunner(
   const builtinRunner: ToolRunner = createSystemToolRunner({
       ...sharedSystemToolDeps({
         toolUsage: id => runCells.toolUsage?.(id),
+        onResultMeta: (id, meta) => {
+          runCells.resultMeta ??= new Map();
+          runCells.resultMeta.set(id, meta);
+        },
         rootRef,
         ignore: assembledContext.ignore,
         /*
@@ -655,6 +659,7 @@ export function wireToolRunner(
     ...(rootRef === undefined ? {} : { rootRef }),
     // 模型超时的默认档：按次给的盖它。
     ...(start.timeoutMs === undefined && config.model.timeoutMs !== undefined ? { timeoutMs: config.model.timeoutMs } : {}),
+    ...(start.idleTimeoutMs === undefined && config.model.idleTimeoutMs !== undefined ? { idleTimeoutMs: config.model.idleTimeoutMs } : {}),
     // 仅保留本次显式传入的 params；来自 config.model 的默认档（reasoningEffort / maxOutputTokens / includeUsage）
     // 按每次实际命中的 target 协议在循环内动态解析，避免跨协议 switchModel / fallback 误伤或漏带默认档。
     params: start.params ?? {},

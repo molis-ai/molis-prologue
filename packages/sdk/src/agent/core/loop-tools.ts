@@ -72,6 +72,8 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     let skillAccess: (() => boolean) | undefined;
     let text: string;
     let errorCode: string | undefined;
+    let deniedBy: import("../../kernel/core/index.js").DeniedBy | undefined;
+    let resultMeta: Readonly<{ desktopSurfaceIds?: readonly string[]; observationId?: string }> | undefined;
     /** 整份被卸到哪。没卸就是 `undefined`。 */
     let offloaded: ExactRef<"resource"> | undefined;
     /** 这一步的窗口图。失败的调用不带。 */
@@ -132,6 +134,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
         material = attached.text;
       }
       toolReferences = observed.toolReferences;
+      resultMeta = input.guards.takeResultMeta?.(call.id);
       windowImage = observed.imageRef;
       truncated = observed.truncated;
       const deliver = readDeliveryOf(observed);
@@ -142,6 +145,9 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     } catch (error) {
       const mapped = errorFromUnknown(error);
       errorCode = mapped.code;
+      if (mapped.code === "EFFECT_NOT_AUTHORIZED" && mapped.deniedBy !== undefined) {
+        deniedBy = mapped.deniedBy;
+      }
       // Only a dispatched, unresolved write can stop the run for reconciliation, including inside a script or recipe.
       if (isUnknownWriteError(error)) {
         const held = `${mapped.code}: ${mapped.safeMessage}`;
@@ -200,6 +206,8 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       ...(again && errorCode === undefined && { rereadable: true as const }),
       outcome: errorCode === undefined ? "returned" : "failed",
       ...(errorCode === undefined ? {} : { errorCode }),
+      ...(deniedBy === undefined ? {} : { deniedBy }),
+      ...(resultMeta === undefined ? {} : { meta: resultMeta }),
       ...(offloaded === undefined ? {} : { resourceRef: offloaded }),
       ...(truncated ? { truncated: true } : {}),
       ...(group === undefined ? {} : { group }),

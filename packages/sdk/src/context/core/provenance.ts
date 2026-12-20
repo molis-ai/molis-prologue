@@ -121,8 +121,10 @@ export interface ContextItem {
   readonly text: string;
   /** 文字有多大。**进候选就得带**，打包和截断都按它算。 */
   readonly chars: number;
-  /** 超了 App 声明的单条上限，被截过。 */
+  /** 超了 App 声明的单条上限或 Host 读取上限，被截过。 */
   readonly truncated: boolean;
+  /** 截断原因（如有）：`"max-chars"` 为调用方字符上限，`"host-read-limit"` 为 Host 读取上限。 */
+  readonly truncatedBy?: "max-chars" | "host-read-limit";
   /** 截过的话：原来多少字、按多少截的。App 据此发 `context-truncated`。 */
   readonly cut?: { readonly chars: number; readonly limit: number };
   /** 必需项放不下时整包失败，不偷偷丢掉。 */
@@ -154,6 +156,9 @@ export interface ContextItemInput {
    * 不给就不截。指令条目不归它管（指令文件另有 `maxInstructionChars`）。
    */
   readonly maxChars?: number;
+  /** 外部读取口已经截断时显式留痕（例如 Host 读取上限）。 */
+  readonly truncated?: boolean;
+  readonly truncatedBy?: "max-chars" | "host-read-limit";
 }
 
 // Only App developer instructions bypass advisory screening. A pass confers no authority.
@@ -191,6 +196,8 @@ export function contextItem(input: ContextItemInput): ContextItem {
   const text = overLimit
     ? input.text.slice(0, end) + truncationMark(limit)
     : input.text;
+  const truncated = overLimit || input.truncated === true;
+  const truncatedBy = overLimit ? "max-chars" as const : input.truncated === true ? input.truncatedBy : undefined;
 
   const item: ContextItem = {
     ...(input.source === "cross-session" && input.envelope
@@ -201,7 +208,8 @@ export function contextItem(input: ContextItemInput): ContextItem {
     origin: input.origin,
     text,
     chars: text.length,
-    truncated: overLimit,
+    truncated,
+    ...(truncatedBy === undefined ? {} : { truncatedBy }),
     ...(overLimit ? { cut: Object.freeze({ chars: input.text.length, limit }) } : {}),
     required: input.required === true,
     ...(input.scopePath === undefined ? {} : { scopePath: input.scopePath }),

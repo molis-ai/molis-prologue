@@ -194,6 +194,8 @@ export interface AgentLoopInput {
     /** 重复提醒的三个阈值。只提醒，不停 Run。不给用模块默认。 */
     readonly reply?: ReplyLimits;
     readonly repeatNotice?: RepeatNoticeLimits;
+    /** Consume structured tool-result metadata recorded by a system tool call during this run. */
+    readonly takeResultMeta?: (callId: string) => Readonly<{ desktopSurfaceIds?: readonly string[]; observationId?: string }> | undefined;
     /**
      * 把旧段收成摘要的那个人。**没装就压不了**——那时超预算是一次
      * 明确的失败，不是悄悄丢掉一半历史。

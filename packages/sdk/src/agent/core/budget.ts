@@ -175,7 +175,7 @@ function budgetWithPendingCharges(input: { readonly limits: RunLimits; readonly 
     assertCanDispatch(now): void {
       const { limits } = input;
       if (pending && (limits.maxCost !== undefined || limits.maxTokens !== undefined)) {
-        throw createPrologueError("AGENT_BUDGET_EXCEEDED", "A tool charge is still being checked against this run's budget.");
+        throw createPrologueError("AGENT_BUDGET_EXCEEDED", "A tool charge is still being checked against this run's budget.", { budgetKind: "budget" });
       }
       const elapsedMs = now.monotonicMs - input.startedAt.monotonicMs;
 
@@ -183,6 +183,7 @@ function budgetWithPendingCharges(input: { readonly limits: RunLimits; readonly 
         throw createPrologueError(
           "AGENT_BUDGET_EXCEEDED",
           `This run already took ${turns} of its ${limits.maxTurns} turns; nothing was sent.`,
+          { budgetKind: "turns" },
         );
       }
       if (limits.maxWallClockMs !== undefined && elapsedMs >= limits.maxWallClockMs) {
@@ -191,6 +192,7 @@ function budgetWithPendingCharges(input: { readonly limits: RunLimits; readonly 
         throw createPrologueError(
           "AGENT_BUDGET_EXCEEDED",
           `This run has been going for ${elapsedMs}ms of its ${limits.maxWallClockMs}ms; nothing was sent.`,
+          { budgetKind: "duration" },
         );
       }
       if (limits.maxTokens !== undefined && tokens >= limits.maxTokens) {
@@ -199,11 +201,12 @@ function budgetWithPendingCharges(input: { readonly limits: RunLimits; readonly 
           `This run already used ${tokens} of its ${limits.maxTokens} tokens` +
             (unknownCalls > 0 ? ` (plus ${unknownCalls} call(s) of unknown size)` : "") +
             "; nothing was sent.",
+          { budgetKind: "budget" },
         );
       }
       if (limits.maxCost !== undefined) {
         if (unknownCostCalls > 0) {
-          throw createPrologueError("AGENT_BUDGET_EXCEEDED", "This run has calls of unknown cost and cannot safely dispatch under its cost limit; nothing was sent.");
+          throw createPrologueError("AGENT_BUDGET_EXCEEDED", "This run has calls of unknown cost and cannot safely dispatch under its cost limit; nothing was sent.", { budgetKind: "budget" });
         }
         const known = spentCost();
         if (known === undefined) {
@@ -212,12 +215,14 @@ function budgetWithPendingCharges(input: { readonly limits: RunLimits; readonly 
           throw createPrologueError(
             "AGENT_BUDGET_EXCEEDED",
             "This run mixed currencies, so its spend cannot be compared to the cost limit; nothing was sent.",
+            { budgetKind: "budget" },
           );
         }
         if (currency !== undefined && currency !== limits.maxCost.currency) {
           throw createPrologueError(
             "AGENT_BUDGET_EXCEEDED",
             `This run spent ${currency} but its limit is in ${limits.maxCost.currency}; nothing was sent.`,
+            { budgetKind: "budget" },
           );
         }
         if (known >= limits.maxCost.amount) {
@@ -226,6 +231,7 @@ function budgetWithPendingCharges(input: { readonly limits: RunLimits; readonly 
             `This run already spent ${known} of its ${limits.maxCost.amount} ${limits.maxCost.currency}` +
               (unknownCalls > 0 ? ` (plus ${unknownCalls} call(s) of unknown cost)` : "") +
               "; nothing was sent.",
+            { budgetKind: "budget" },
           );
         }
       }

@@ -115,15 +115,22 @@ export function selectInstructions(input: {
   };
 
   return {
-    items: [...home, ...kept].map((file) =>
+    items: [...home, ...kept].map((file) => {
+      const cutByMaxChars = file.text.length > limit;
+      const cutByHost = !cutByMaxChars && file.truncated === true;
       // 路径既进 `origin`（回执和人用）又留在文字里（模型用）：
       // 「这条规矩是 AGENTS.md 说的」对模型是有意义的信息。
-      contextItem({
+      return contextItem({
         source: "project-instructions",
         origin: file.path,
         text: `${file.path}\n${bounded(file)}`,
-      }),
-    ),
+        ...(cutByMaxChars
+          ? { truncated: true, truncatedBy: "max-chars" as const }
+          : cutByHost
+            ? { truncated: true, truncatedBy: "host-read-limit" as const }
+            : {}),
+      });
+    }),
     overridden,
   };
 }

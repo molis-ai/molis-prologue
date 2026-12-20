@@ -18,6 +18,12 @@ export type StoredEffectState =
   | "failed"
   | "reconcile-required";
 
+export interface UiProposalSnapshot {
+  readonly surface: "browser" | "desktop";
+  readonly action: Readonly<Record<string, unknown>>;
+  readonly irreversible?: string;
+}
+
 export interface StoredEffectProposal {
   readonly executor?: "app";
   readonly kind: EffectKind;
@@ -29,6 +35,7 @@ export interface StoredEffectProposal {
   readonly inputFingerprint: string;
   readonly reviewRef: ExactRef<"resource"> | undefined;
   readonly approvalTtlMs: number | undefined;
+  readonly uiProposal?: UiProposalSnapshot;
 }
 
 export interface StoredEffectRecord {

@@ -104,7 +104,7 @@ function localRejection(code: string): boolean {
 function networkError(error: PrologueError): PrologueError {
   if (localRejection(error.code) || error.code === "CANCELLED" || error.code === "MODEL_HTTP_ERROR" ||
       error.code === "MODEL_NOT_FOUND" || error.code === "MODEL_NETWORK_FAILED") return error;
-  return createPrologueError("MODEL_NETWORK_FAILED", error.safeMessage);
+  return createPrologueError("MODEL_NETWORK_FAILED", error.safeMessage, error.reason ? { reason: error.reason } : undefined);
 }
 
 async function assertBudget(call: Call): Promise<void> {
@@ -133,6 +133,7 @@ function wait(call: Call, ms: number): Promise<void> {
 export async function sendModelAttempts(call: Call): Promise<CallResult & { target: ModelTarget }> {
   const targets = [call.primary, ...(call.start.fallback ?? [])];
   const timeoutMs = call.start.timeoutMs ?? DEFAULT_MODEL_TIMEOUT_MS;
+  const idleTimeoutMs = call.start.idleTimeoutMs;
   let sequence = 0;
   let previousFailure: ModelAttemptFailure | undefined;
   let pendingSwitch: Switch | undefined;
@@ -148,6 +149,8 @@ export async function sendModelAttempts(call: Call): Promise<CallResult & { targ
     for (let attempt = 1; ; attempt++) {
       if (call.cancelled()) return { target, terminal: { type: "cancelled" } };
       const kind = attempt > 1 ? "retry" : index === 0 ? "first" : "fallback";
+      const route: "primary" | "fallback" = index === 0 ? "primary" : "fallback";
+      const fallbackIndex = index === 0 ? undefined : index - 1;
       let result: AttemptResult;
       try {
         await assertBudget(call);
@@ -155,7 +158,7 @@ export async function sendModelAttempts(call: Call): Promise<CallResult & { targ
         ready ??= prepareTarget(call, target);
         if (call.retry && started === undefined) started = (await call.now()).monotonicMs;
         if (call.cancelled()) return { target, terminal: { type: "cancelled" } };
-        result = await sendOnce(call, target, ready, timeoutMs, sequence, kind, previousFailure, announceSwitch);
+        result = await sendOnce(call, target, ready, timeoutMs, idleTimeoutMs, sequence, kind, route, fallbackIndex, previousFailure, announceSwitch);
       } catch (error) {
         const failure = errorFromUnknown(error);
         const unsent = { dispatched: false, retryable: false, retryAfterMs: undefined };
@@ -230,7 +233,8 @@ function prepareTarget(call: Call, target: ModelTarget) {
 
 /** Each try has a fresh handle. Only the Host can establish that it went out. */
 async function sendOnce(call: Call, target: ModelTarget, ready: ReturnType<typeof prepareTarget>,
-  timeoutMs: number, sequence: number, kind: ModelDispatchAttempt["kind"],
+  timeoutMs: number, idleTimeoutMs: number | undefined, sequence: number, kind: ModelDispatchAttempt["kind"],
+  route: "primary" | "fallback", fallbackIndex: number | undefined,
   previousFailure: ModelAttemptFailure | undefined, announceSwitch: (callId: string) => void): Promise<AttemptResult> {
   let handle: ModelNetworkHandle | undefined;
   let open = true;
@@ -241,6 +245,7 @@ async function sendOnce(call: Call, target: ModelTarget, ready: ReturnType<typeo
   const request: ModelNetworkPrepareInput = {
     channel: "model", endpoint: target.endpoint, ...(credentialRef !== undefined && { credentialRef }),
     body: wired.body, attachments: prepared.attachments, timeoutMs,
+    ...(idleTimeoutMs !== undefined && { idleTimeoutMs }),
     authScheme: credentialRef === undefined ? "none" : wired.authScheme, extraHeaders: wired.extraHeaders,
   };
   let confirmed = false;
@@ -262,7 +267,8 @@ async function sendOnce(call: Call, target: ModelTarget, ready: ReturnType<typeo
       return { terminal: { type: "cancelled" } };
     }
     const modelAttempt: ModelDispatchAttempt = Object.freeze({
-      callId: handle.id, sequence, kind,
+      callId: handle.id, sequence, kind, route,
+      ...(fallbackIndex !== undefined && { fallbackIndex }),
       target: Object.freeze({ protocol: target.protocol, endpoint: bareEndpoint(target.endpoint), model: target.model }),
       ...(previousFailure && { previousFailure }),
     });
@@ -272,6 +278,7 @@ async function sendOnce(call: Call, target: ModelTarget, ready: ReturnType<typeo
         const check = await prepared.beforeDispatch!();
         return () => { check(); authorized = true; };
       } }),
+      onDispatched: confirm,
       onFrame: chunk => {
         if (!open || !chunk.length) return;
         confirm();
@@ -291,12 +298,17 @@ async function sendOnce(call: Call, target: ModelTarget, ready: ReturnType<typeo
   // A failed inspection cannot turn a pre-send refusal into a billable request or a retry permit.
   const possiblySent = authorized && !(failure && localRejection(failure.code));
   const dispatched = !!handle && (outcome === "completed" || receivedBytes || (inspected?.dispatched ?? possiblySent));
-  const cancelled = call.cancelled() || outcome === "cancelled" || failure?.code === "CANCELLED";
+  const idleTimedOut = inspected?.idleTimedOut === true || failure?.reason === "idle-timeout";
+  const cancelled = !idleTimedOut && (call.cancelled() || outcome === "cancelled" || failure?.code === "CANCELLED");
   const keylessRefused = !handle && !credentialRef && failure?.code === "MODEL_NETWORK_FAILED";
   if (keylessRefused && withheld) {
     failure = createPrologueError("MODEL_NETWORK_FAILED",
       `"${target.model}" has no key of its own, and this run's key is only sent to the endpoint it started with; ` +
       "this target does not take keyless calls, so nothing was sent. Give this target its own credentialRef.");
+  } else if (idleTimedOut && failure?.reason !== "idle-timeout") {
+    failure = createPrologueError("MODEL_NETWORK_FAILED",
+      failure?.safeMessage ?? "The model stream timed out while idle.",
+      { reason: "idle-timeout" });
   }
   const signal: RetrySignal = { dispatched, retryable: inspected?.retryable === true,
     unanswered: inspected?.unanswered === true, retryAfterMs: inspected?.retryAfterMs };

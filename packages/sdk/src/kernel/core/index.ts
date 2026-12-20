@@ -18,6 +18,8 @@ export {
   isPrologueError,
   isProviderReason,
   isSafeHttpStatus,
+  type BudgetKind,
+  type DeniedBy,
   type PrologueError,
   type PrologueErrorCode,
   type ProviderReason,

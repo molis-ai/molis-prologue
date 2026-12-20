@@ -305,6 +305,13 @@ export type ModelEvent =
       /** Missing in older events; do not infer success from text. */
       outcome?: "returned" | "failed";
       errorCode?: string;
+      /** Closed-set label when `errorCode === "EFFECT_NOT_AUTHORIZED"`. */
+      deniedBy?: import("../../kernel/core/index.js").DeniedBy;
+      /** Structured metadata emitted by surface tools so consumers do not parse display text. */
+      meta?: Readonly<{
+        desktopSurfaceIds?: readonly string[];
+        observationId?: string;
+      }>;
       callId: string;
       name: string;
       text: string;
@@ -712,6 +719,8 @@ export interface StartRunInput {
    */
   readonly fallback?: readonly ModelTarget[];
   readonly timeoutMs?: number;
+  /** Optional inter-frame idle timeout (ms) overriding `config.model.idleTimeoutMs` for this call. */
+  readonly idleTimeoutMs?: number;
   /**
    * 拧过的旋钮。**协议不支持哪个就在发出前失败**——见
    * `assertParamsSupported`。没给就是没拧。

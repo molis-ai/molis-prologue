@@ -298,6 +298,7 @@ export function parseProposal(value: unknown): StoredEffectProposal | undefined 
   const ttlRaw = row.approvalTtlMs === null ? undefined : row.approvalTtlMs; // 旧版把 Infinity 写成 null：读成没有期限
   const approvalTtlMs = ttlRaw === undefined ? undefined : asFinite(ttlRaw);
   if (ttlRaw !== undefined && approvalTtlMs === undefined) return undefined;
+  const uiProposal = parseUiProposal(row.uiProposal);
   return {
     kind,
     subject,
@@ -309,7 +310,26 @@ export function parseProposal(value: unknown): StoredEffectProposal | undefined 
     inputFingerprint,
     reviewRef,
     approvalTtlMs,
+    ...(uiProposal === undefined ? {} : { uiProposal }),
   };
+}
+
+function parseUiProposal(value: unknown): import("./stored-policy-types.js").UiProposalSnapshot | undefined {
+  const row = asRecord(value);
+  if (row === undefined) return undefined;
+  if (row.surface !== "browser" && row.surface !== "desktop") return undefined;
+  const action = asRecord(row.action);
+  if (action === undefined) return undefined;
+  const irreversible = typeof row.irreversible === "string" ? row.irreversible : undefined;
+  try {
+    return Object.freeze({
+      surface: row.surface,
+      action: Object.freeze(structuredClone(action)),
+      ...(irreversible === undefined ? {} : { irreversible }),
+    });
+  } catch {
+    return undefined;
+  }
 }
 
 /** 落盘的声明按同一份合同再核；核不过就是整条记录不可用，不静默丢字段。 */

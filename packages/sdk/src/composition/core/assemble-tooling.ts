@@ -275,6 +275,7 @@ export function assembleToolDeps(
       ...surfaceToolResources(resources),
       ...(at.uiLimits && { storedText: withStoredText }),
       limits: at.surfaceLimits ?? runtimeConfig.tool.surface,
+      ...(at.onResultMeta === undefined ? {} : { onResultMeta: at.onResultMeta }),
     },
     ignore: at.ignore,
     now: () => scope.runtime.readClock(),

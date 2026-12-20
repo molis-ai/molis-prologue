@@ -109,6 +109,7 @@ import type { ChildStartBarrier, SessionCreatorLinks, SessionTreeEdgeSource } fr
  */
 export interface SharedToolScope {
   readonly toolUsage?: (callId?: string) => import("../../model/core/index.js").UsageAttribution | undefined;
+  readonly onResultMeta?: (callId: string, meta: Readonly<{ desktopSurfaceIds?: readonly string[]; observationId?: string }>) => void;
   /** Absent for a run without a root: its file and command tools then fail as unavailable. */
   readonly rootRef?: ExactRef<"authorized-root"> | undefined;
   readonly ignore: IgnoreRules;
