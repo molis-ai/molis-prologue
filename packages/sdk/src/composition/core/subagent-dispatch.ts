@@ -111,6 +111,7 @@ export function subagentDispatcher(deps: {
    */
   readonly workspaces?: FrozenSubagentWorkspaces;
   readonly onStarted?: SubagentStartedObserver;
+  readonly backgroundAccepted?: (id: string) => void;
   readonly assertTreeReady?: () => void;
   /** 孩子到终态了。写回归装配根那份 `subagent-writeback`。 */
   readonly onChildSettled?: (handle: SubagentHandle, report: SubagentReport) => void;
@@ -626,6 +627,7 @@ export function subagentDispatcher(deps: {
     const held = deps.boards?.store.attemptOf(handle.run);
     const step = held === undefined ? {} : { step: { board: held.board.id, node: held.node } };
     if (request.background === true || handle.queued) {
+      deps.backgroundAccepted?.(handle.ref.id);
       return { handle, report: undefined, ...step };
     }
     const collect = childReportCollector(registry.settledOf(handle.ref) ?? settled, handle.run, deps);

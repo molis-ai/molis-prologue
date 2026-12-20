@@ -489,7 +489,7 @@ export interface SubagentRegistry {
    * 点名父 Session/Run 就只掐它自己派出的直接孩子——**别人的不牵连**。
    * 不点名是掐全部，那是 Runtime 关门时的用法。
    */
-  cancelAll(parent?: SubagentParentIdentity): Promise<void>;
+  cancelAll(parent?: SubagentParentIdentity, keep?: ReadonlySet<string>): Promise<void>;
   steer(
     ref: ExactRef<"subagent">,
     text: string,
@@ -1106,11 +1106,11 @@ export function createSubagentRegistry(input: {
       await held.controls.cancel();
     },
 
-    async cancelAll(parent): Promise<void> {
+    async cancelAll(parent, keep): Promise<void> {
       await Promise.allSettled(
         [...byRef.values()]
           .filter((one) => one.live && one.report === undefined)
-          .filter((one) => parent === undefined || ownedByParent(one.handle, parent))
+          .filter((one) => parent === undefined || (ownedByParent(one.handle, parent) && !keep?.has(one.handle.ref.id)))
           .map((one) => one.controls.cancel()),
       );
     },

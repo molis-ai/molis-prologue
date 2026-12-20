@@ -99,6 +99,9 @@ export function admitAgentStart(
   }
   if (subagentOptions !== undefined) {
     assertSlotReady(assembly, "collaboration", "Running an Agent with subagents");
+    if (subagentOptions.admission === "app" && typeof subagentOptions.onStarted !== "function") {
+      throw createPrologueError("AGENT_START_INVALID", "App admission requires a child start observer.");
+    }
   }
   const grants = freezeAgentGrants(requestedGrants);
   const rootRef = startInput.rootRef === undefined ? undefined : Object.freeze({ ...startInput.rootRef });

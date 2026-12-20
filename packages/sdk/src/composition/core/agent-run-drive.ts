@@ -154,7 +154,7 @@ export async function driveAgentRun(
   const unwatchTree = scope.effectTreePause.watchRun(ctx.runRef.id, { session: session.ref.id, emit: ctx.emit });
   const stopParentChildren = ctx.onCancelRequest(() => {
     network.close();
-    void subagentRegistry.cancelAll({ session: session.ref, run: ctx.runRef }).catch(() => undefined);
+    void subagentRegistry.cancelAll({ session: session.ref, run: ctx.runRef }, runCells.preserveChildren).catch(() => undefined);
   });
   let objective: ReturnType<typeof bindRunObjective> | undefined;
   let stopListening = (): void => undefined;
@@ -622,7 +622,7 @@ export function watchAgentRun(
       if (cell !== undefined) {
         const teardown = (async () => {
           // Background subagents still running when the step's run completes wake the step when one ends or asks.
-          if (event.type === "completed" && launch.lineageDepth < 1) {
+          if ((event.type === "completed" || (event.type === "cancelled" && runCells.preserveChildren)) && launch.lineageDepth < 1) {
             try {
               await armBackgroundWake({ boards, waits: scope.waits, subagents: subagentRegistry, session: session.ref, run: run.ref, binding: cell.binding,
                 nowMs: await scope.clockMs(), reminded: remindedSubagents, limits: launch.config.waits });
@@ -672,7 +672,7 @@ export function watchAgentRun(
    */
   run.subscribe((event) => {
     if (event.type === "cancelled") {
-      void subagentRegistry.cancelAll({ session: session.ref, run: run.ref });
+      void subagentRegistry.cancelAll({ session: session.ref, run: run.ref }, runCells.preserveChildren);
     }
   });
   if (isTerminalRunState(run.state)) {

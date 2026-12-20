@@ -1444,7 +1444,9 @@ export interface AgentControl {
     readonly state: AgentControlState;
     readonly frozen: FrozenStart;
     readonly settledEffects: number;
-    stop(reason: "stopped" | "cancelled"): void;
+    stop(reason: "stopped" | "cancelled", options?: {
+        readonly replyOnly: true;
+    }): void;
     requestYield(child: ExactRef<"subagent">): void;
     takeYield(): readonly ExactRef<"subagent">[];
     pause(): void;
@@ -1481,7 +1483,7 @@ export type AgentControlState = "running" | "pausing" | "paused" | "sleeping" | 
 
 agent/core/control.d.ts :: createAgentControl
 export declare function createAgentControl(frozen: FrozenStart, hooks?: {
-    readonly onStop?: (reason: "stopped" | "cancelled") => void;
+    readonly onStop?: (reason: "stopped" | "cancelled", replyOnly?: boolean) => void;
     readonly onSteer?: (id: string, input: SteerInput) => Promise<void>;
     readonly onSteerApplied?: (id: string) => void;
     readonly newSteerId?: () => string;
@@ -2075,6 +2077,7 @@ export interface SubagentRunOptions {
     readonly workspaces?: readonly SubagentWorkspaceGrant[];
     readonly requireWorkspace?: boolean;
     readonly parentReads?: boolean;
+    readonly admission?: "app";
     readonly onStarted?: SubagentStartedObserver;
 }
 

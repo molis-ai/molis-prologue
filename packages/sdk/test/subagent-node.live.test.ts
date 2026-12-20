@@ -405,12 +405,19 @@ describe("subagent-recovery", () => {
   ];
 
   describe("真实 Node Host 上派出前落盘", () => {
-    it.each(["release", "cancel", "revoke", "async-check", "shutdown"])("排队让父轮先结束，只有重新获准才派出一次 %s", async action => {
+    it.each(["release", "cancel", "revoke", "async-check", "shutdown", "stop-reply", "stop-all"])("排队让父轮先结束，只有重新获准才派出一次 %s", async action => {
       root = mkdtempSync(join(tmpdir(), "prologue-child-slot-"));
       mkdirSync(join(root, "project"));
       const mixed = mixNodeAndScript({ storageRoot: join(root, "store"), turns: dispatchThenAnswer("child-output-marker", "kid-1") });
       const gate = Promise.withResolvers<() => void>();
-      let permits = 0;
+      let permits = 0, models = 0;
+      const stop = action === "stop-reply" || action === "stop-all";
+      const reached = Promise.withResolvers<void>(), respond = Promise.withResolvers<void>();
+      const prepare = mixed.host.prepareModelNetwork;
+      mixed.host.prepareModelNetwork = async request => {
+        if (stop && ++models === 2) { reached.resolve(); await respond.promise; }
+        return prepare(request);
+      };
       const runtime = await createRuntime({
         app: APP, host: mixed.host, preset: "local-agent", network: { model: true },
         collaborationHost: { async admitDispatch() { return { admit: true }; }, async beforeChildDispatch() { return () => { ++permits; }; } },
@@ -423,10 +430,20 @@ describe("subagent-recovery", () => {
           start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
             credentialRef: cred.ref, messages: [{ role: "user", text: "Dispatch a child." }] },
           agent: { idempotencyKey: "queued-root", mode: "build" },
-          subagents: { onStarted({ defer }) { defer("held-1", gate.promise); } },
+          subagents: { admission: "app", onStarted({ defer }) { defer("held-1", gate.promise); } },
         });
-        expect((await terminalOf(started.run)).events.at(-1)?.type).toBe("completed");
+        if (stop) {
+          await reached.promise;
+          started.control.stop("stopped", action === "stop-reply" ? { replyOnly: true } : undefined);
+          respond.resolve();
+        }
+        expect((await terminalOf(started.run)).events.at(-1)?.type).toBe(stop ? "cancelled" : "completed");
         const held = runtime.subagents.list()[0]!;
+        if (action === "stop-all") {
+          await vi.waitFor(() => expect(runtime.subagents.get(held.ref)?.state).toBe("cancelled"));
+          expect(mixed.childPrepares.count).toBe(0);
+          return;
+        }
         expect(held.queued).toBe("held-1");
         expect(mixed.childPrepares.count).toBe(0);
         if (action === "shutdown") {
@@ -450,8 +467,9 @@ describe("subagent-recovery", () => {
         await settled.promise;
         off();
         expect(runtime.subagents.get(held.ref)?.queued).toBeUndefined();
-        expect(mixed.childPrepares.count).toBe(action === "release" ? 1 : 0);
-        expect(permits).toBe(action === "release" ? 1 : 0);
+        const admitted = action === "release" || action === "stop-reply";
+        expect(mixed.childPrepares.count).toBe(admitted ? 1 : 0);
+        expect(permits).toBe(admitted ? 1 : 0);
       } finally { await runtime.shutdown(); }
     }, 30_000);
 

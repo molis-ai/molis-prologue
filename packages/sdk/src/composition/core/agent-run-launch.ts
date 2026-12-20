@@ -220,6 +220,8 @@ export interface RunCells {
   currentRunId: string | undefined;
   character: FrozenCharacter;
   currentPrompt: { messages: readonly ModelMessage[]; fingerprint: string };
+  backgroundChildren?: Set<string>;
+  preserveChildren?: ReadonlySet<string>;
   requestRunCancel: () => Promise<void>;
   flushRunProgress: ((through?: "current") => Promise<void>) | undefined;
   emitToRun: ((event: ModelEvent) => void) | undefined;

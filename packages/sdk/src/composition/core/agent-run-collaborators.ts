@@ -118,7 +118,8 @@ export function wireRunCollaborators(
   let inheritedStart = start;
   const control = createRunControl(frozen, {
     maxInputOriginalChars: runtimeConfig.session.maxInputOriginalChars,
-    onStop: () => {
+    onStop: (_reason, replyOnly) => {
+      if (replyOnly && runCells.backgroundChildren?.size) runCells.preserveChildren = new Set(runCells.backgroundChildren);
       void runCells.requestRunCancel();
     },
     onSteer: async (steerId, input) => {
@@ -311,14 +312,15 @@ export function wireRunCollaborators(
    * 接续决定。它只组合已有主人，见 `subagent-writeback.ts`。
    */
   const writeback = subagentWriteback(scope, session.ref, session);
+  const appAdmission = subagentOptions?.admission === "app" && typeof subagentOptions.onStarted === "function";
   const runSubagents = createSubagentTracker(
     {
       // 这一跑那份配置链（App › 场景包 › 模块默认）说了算，不再和 Runtime 那份取小（OM-C15）。
       maxDepth: config.orchestration.subagent.maxDepth,
-      maxConcurrent: config.orchestration.subagent.maxConcurrent,
+      maxConcurrent: appAdmission ? Number.MAX_SAFE_INTEGER : config.orchestration.subagent.maxConcurrent,
     },
     lineageDepth,
-    subagentConcurrent,
+    appAdmission ? undefined : subagentConcurrent,
   );
   const parentIntent = {
     isCancelled: (): boolean => false,
@@ -339,6 +341,7 @@ export function wireRunCollaborators(
     return subagentDispatcher({
       startChild,
       subagents: runSubagents,
+      backgroundAccepted: id => { (runCells.backgroundChildren ??= new Set()).add(id); },
       registry: subagentRegistry,
       workspace: scope.workspace,
       parentRun: () => {

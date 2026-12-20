@@ -45,6 +45,8 @@ export interface SubagentRunOptions {
    * what its children did. On by default (the parent handed that work out); `false` keeps the parent to its own root.
    */
   readonly parentReads?: boolean;
+  /** A trusted App supplies its shared dispatch limit through onStarted. Depth and authority checks remain in the SDK. */
+  readonly admission?: "app";
   readonly onStarted?: SubagentStartedObserver;
 }
 
