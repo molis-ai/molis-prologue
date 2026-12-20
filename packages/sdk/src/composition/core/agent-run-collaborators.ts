@@ -14,6 +14,7 @@ import { createSubagentTracker } from "../../orchestration/core/index.js";
 import type { SessionPackBinding } from "../../scenario-pack/core/index.js";
 import { type ModelEvent, type ModelMessage, assertParamsSupported, paramsForTarget } from "../../model/core/index.js";
 import { createRunEvidence } from "../../observability/core/index.js";
+import { assertSynchronousPreparation } from "../../effect-policy/core/index.js";
 import { armBoundedTimeout, createPrologueError, mintRef } from "../../kernel/core/index.js";
 import { assertSlotReady } from "../../runtime/core/index.js";
 import { type Run, isTerminalRunState } from "../../session/core/index.js";
@@ -339,7 +340,23 @@ export function wireRunCollaborators(
   };
   const dispatchChild = (): ReturnType<typeof subagentDispatcher> => {
     return subagentDispatcher({
-      startChild,
+      async startChild(...args) {
+        const scope = subagentOptions?.childScope;
+        if (!scope) return startChild(...args);
+        // The App chooses only the async context. An exception or a late / second enter cannot start a Run.
+        let open = true, accepted = false;
+        let result: Promise<Awaited<ReturnType<typeof startChild>> | undefined> | undefined;
+        const invalid = () => createPrologueError("AGENT_START_INVALID", "Enter the child scope synchronously once.");
+        try {
+          assertSynchronousPreparation(() => scope(() => {
+            if (!open || result) throw invalid();
+            result = Promise.resolve().then(() => accepted ? startChild(...args) : undefined);
+          }));
+          if (!result) throw invalid();
+          accepted = true;
+        } finally { open = false; }
+        return (await result)!;
+      },
       subagents: runSubagents,
       backgroundAccepted: id => { (runCells.backgroundChildren ??= new Set()).add(id); },
       registry: subagentRegistry,

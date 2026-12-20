@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { sessionCommands } from "../src/session/core/index.js";
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
@@ -410,6 +411,8 @@ describe("subagent-recovery", () => {
       mkdirSync(join(root, "project"));
       const mixed = mixNodeAndScript({ storageRoot: join(root, "store"), turns: dispatchThenAnswer("child-output-marker", "kid-1") });
       const gate = Promise.withResolvers<() => void>();
+      const scope = new AsyncLocalStorage<string>();
+      const admittedIn: (string | undefined)[] = [];
       let permits = 0, models = 0;
       const stop = action === "stop-reply" || action === "stop-all";
       const reached = Promise.withResolvers<void>(), respond = Promise.withResolvers<void>();
@@ -420,7 +423,7 @@ describe("subagent-recovery", () => {
       };
       const runtime = await createRuntime({
         app: APP, host: mixed.host, preset: "local-agent", network: { model: true },
-        collaborationHost: { async admitDispatch() { return { admit: true }; }, async beforeChildDispatch() { return () => { ++permits; }; } },
+        collaborationHost: { async admitDispatch() { return { admit: true }; }, async beforeChildDispatch() { admittedIn.push(scope.getStore()); return () => { ++permits; }; } },
         rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
       });
       try {
@@ -430,7 +433,7 @@ describe("subagent-recovery", () => {
           start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
             credentialRef: cred.ref, messages: [{ role: "user", text: "Dispatch a child." }] },
           agent: { idempotencyKey: "queued-root", mode: "build" },
-          subagents: { admission: "app", onStarted({ defer }) { defer("held-1", gate.promise); } },
+          subagents: { admission: "app", childScope: enter => scope.run("child", enter), onStarted({ defer }) { defer("held-1", gate.promise); } },
         });
         if (stop) {
           await reached.promise;
@@ -470,6 +473,7 @@ describe("subagent-recovery", () => {
         const admitted = action === "release" || action === "stop-reply";
         expect(mixed.childPrepares.count).toBe(admitted ? 1 : 0);
         expect(permits).toBe(admitted ? 1 : 0);
+        expect(admittedIn).toEqual(admitted ? ["child"] : []);
       } finally { await runtime.shutdown(); }
     }, 30_000);
 

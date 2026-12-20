@@ -47,6 +47,8 @@ export interface SubagentRunOptions {
   readonly parentReads?: boolean;
   /** A trusted App supplies its shared dispatch limit through onStarted. Depth and authority checks remain in the SDK. */
   readonly admission?: "app";
+  /** Establish the App's async context for the child. Call enter synchronously once. It conveys no extra grants. */
+  readonly childScope?: (enter: () => void) => void;
   readonly onStarted?: SubagentStartedObserver;
 }
 

@@ -2078,6 +2078,7 @@ export interface SubagentRunOptions {
     readonly requireWorkspace?: boolean;
     readonly parentReads?: boolean;
     readonly admission?: "app";
+    readonly childScope?: (enter: () => void) => void;
     readonly onStarted?: SubagentStartedObserver;
 }
 
