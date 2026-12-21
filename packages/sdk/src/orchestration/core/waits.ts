@@ -131,7 +131,7 @@ export interface WaitSources {
   /** The first answer to an envelope. */
   replyTo(id: string, nowMs: number): WaitAnswer | undefined | Promise<WaitAnswer | undefined>;
   /** A step, with the session that holds it when one does, and when it ended. */
-  node(board: string, node: string): { readonly state: NodeState; readonly holder?: string; readonly queued?: true; readonly withdrawn?: true; readonly endedAtMs?: number } | undefined;
+  node(board: string, node: string): { readonly state: NodeState; readonly holder?: string; readonly reportingTo?: string; readonly queued?: true; readonly withdrawn?: true; readonly endedAtMs?: number } | undefined;
   /** The latest open question (never an approval) asked by the session that holds a step, when one is open. */
   question?(board: string, node: string): { readonly id: string; readonly revision: number; readonly askedAtMs: number } | undefined;
   /**
@@ -231,7 +231,8 @@ export interface WaitRegistry {
   /**
    * Register a step's wait. Written in order, each awaited, all or nothing: the board (the step's wait reference and an
    * armed continuation), the wait, then a first look at every condition. When the group is already decided the result
-   * comes back at once (`already`), the continuation is cancelled and the run does not yield. A wait that ends its step
+   * comes back at once (`already`), except for a yielding agent's child question: the continuation owns that answer.
+   * A wait that ends its step
    * (`afterwards: "end-step"`, the App's only) writes no continuation; already decided, it ends the step at once.
    */
   arm(input: {
@@ -687,7 +688,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
             reason: { code: "WAIT_NOT_WRITTEN" } });
           throw error;
         }
-        // ③ a first look: what is already decided comes back now, and the run does not yield.
+        // ③ A completed result already here can be read in this run.
         const first = anchored ?? await assess(armed, nowMs);
         if (first.end === undefined) {
           const observed = await plan(await keep({ ...armed, observations: first.observations }, "observed", current), current);
@@ -695,16 +696,19 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
           return { wait: observed, already: false };
         }
         const ended = await keep({ ...armed, state: first.end, observations: first.observations, settledAtMs: first.atMs }, "settled", current);
-        // No run to hand the result to (a wait that ends its step, or one armed after its run ended): it settles as its own.
+        // A question is not a finished result. Even if it raced the first look, the yielding
+        // run must leave the handoff eligible so the App can verify the original question and grant.
+        const yieldQuestion = request.by === "agent" && !!request.run && !request.runEnded && !ends && first.end === "satisfied"
+          && on.some((condition, i) => condition.kind === "node" && condition.asks && first.observations[i]?.source?.ref);
         await settleBoard(
           ended,
-          ends || request.runEnded === true ? OUTCOME[first.end] : "result-first",
+          ends || request.runEnded === true || yieldQuestion ? OUTCOME[first.end] : "result-first",
           first.atMs,
           first.atMs,
           current,
           ends && first.end === "needs-reconciliation" ? { code: "WAIT_NEEDS_RECONCILIATION" } : undefined,
         );
-        return { wait: ended, already: true };
+        return { wait: ended, already: !yieldQuestion };
       }, { active: true }));
     },
 

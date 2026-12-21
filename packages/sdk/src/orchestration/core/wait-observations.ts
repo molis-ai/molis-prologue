@@ -110,6 +110,10 @@ export function createWaitObservations(input: { readonly sources: WaitSources; r
     // invalidate another observation. The checker and the original fact owner supply their own timestamps.
     let anchored: WaitCondition[] | undefined;
     const firstWins = wait.mode === "any" && wait.until === "success";
+    // An automatic group picks the first available report. A direct yield waits
+    // for one named step and lets its continuation collect the final report.
+    const childGroup = wait.by === "agent" && wait.mode === "any" && wait.until === "settled"
+      && wait.on.every(condition => condition.kind === "node" && condition.asks !== undefined);
     const done = new AbortController();
     const signal = AbortSignal.any([closed, done.signal]);
     const readers = observing.get(wait.ref.id) ?? new Set();
@@ -135,7 +139,7 @@ export function createWaitObservations(input: { readonly sources: WaitSources; r
             anchored ??= [...wait.on];
             anchored[index] = { ...condition, stderrCursor };
           } : undefined;
-        const { cancelledNode, ...one } = await observe(condition, nowMs, wait.session.id, prior, signal, anchor);
+        const { cancelledNode, ...one } = await observe(condition, nowMs, wait.session.id, prior, signal, childGroup, anchor);
         if (cancelledNode) withdrawn.add(index);
         if (one.source?.ref && condition.kind === "node" && condition.asks && condition.asks.since === undefined
           && wait.by === "agent" && wait.scope.kind === "board-step" && wait.scope.board === condition.board) {
@@ -182,9 +186,7 @@ export function createWaitObservations(input: { readonly sources: WaitSources; r
     // An implicit child wake is for an answerable question or a result. A withdrawn
     // sibling has neither. Keep observing the others without changing explicit waits,
     // concealing real failures, or leaving a fully withdrawn group waiting forever.
-    const partialWithdrawal = withdrawn.size > 0 && withdrawn.size < on.length
-      && wait.by === "agent" && wait.mode === "any" && wait.until === "settled"
-      && on.every(condition => condition.kind === "node" && condition.asks !== undefined);
+    const partialWithdrawal = childGroup && withdrawn.size > 0 && withdrawn.size < on.length;
     const verdict = judgeObserved(wait, partialWithdrawal
       ? observations.map((one, i) => withdrawn.has(i) ? { ...one, status: "pending" as const } : one)
       : observations);
@@ -217,7 +219,7 @@ export function judgeObserved(wait: HeldWait, observations: readonly ConditionOb
 function createObserver(sources: WaitSources) {
   const bounded = (text: string): string => text.length > 400 ? `${text.slice(0, 399)}…` : text;
   /** One condition, in four states. A failure to look is unknown, said so, never swallowed into "not yet". */
-  return async (condition: WaitCondition, nowMs: number, waiter: string, last: ConditionObservation | undefined, signal: AbortSignal, anchor?: (stderrCursor: number) => void): Promise<ConditionObservation & { cancelledNode?: boolean }> => {
+  return async (condition: WaitCondition, nowMs: number, waiter: string, last: ConditionObservation | undefined, signal: AbortSignal, childGroup: boolean, anchor?: (stderrCursor: number) => void): Promise<ConditionObservation & { cancelledNode?: boolean }> => {
     try {
       // Looked at by its checker on its own schedule, never here: what the last look saw stands.
       if (condition.kind === "external") return last ?? { status: "pending", atMs: nowMs };
@@ -225,8 +227,12 @@ function createObserver(sources: WaitSources) {
         const node = sources.node(condition.board, condition.node);
         if (node === undefined) return { status: "unknown", atMs: nowMs, note: "the step is gone" };
         const fact = node.endedAtMs === undefined ? {} : { factAtMs: node.endedAtMs };
-        if (node.state === "succeeded") return { status: "satisfied", atMs: nowMs, ...fact };
-        if (node.state === "failed" || node.state === "cancelled") return { status: "failed", atMs: nowMs, ...fact, note: node.state, cancelledNode: node.state === "cancelled" };
+        // The step can already show success when the person withdraws the unfinished reply.
+        if (childGroup && node.withdrawn && (node.state === "succeeded" || node.state === "failed"))
+          return { status: "failed", atMs: nowMs, note: "cancelled", cancelledNode: true };
+        const reporting = childGroup && node.reportingTo === waiter;
+        if (!reporting && node.state === "succeeded") return { status: "satisfied", atMs: nowMs, ...fact };
+        if ((!reporting && node.state === "failed") || node.state === "cancelled") return { status: "failed", atMs: nowMs, ...fact, note: node.state, cancelledNode: node.state === "cancelled" };
         if (node.state === "needs-reconciliation") return { status: "unknown", atMs: nowMs, fact: "node-needs-reconciliation", note: STEP_NEEDS_RECONCILIATION };
         // Reopening returns the interrupted attempt to its owner. An unstarted reservation is still pending.
         if (node.queued) return { status: "pending", atMs: nowMs };

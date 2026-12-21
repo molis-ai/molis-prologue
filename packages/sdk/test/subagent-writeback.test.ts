@@ -448,6 +448,35 @@ describe("subagent-writeback", () => {
       return { ...booted, started, at: await bound(booted.runtime, booted.session) };
     };
 
+    it("RR-07 同一交办重试时问题已打开，选择让出仍只唤醒一次", async () => {
+      const waiting = deferred();
+      const { host, bodies } = routedHost({
+        script: {
+          parent: [dispatchChild({ background: true, tools: ["ask-user"] }),
+            calls("c2", "dispatch-subagent", { instruction: "CHILD: look around", tools: ["ask-user"], idempotencyKey: "kid", yield: true }), says("done")],
+          child: [calls("qa", "ask-user", { why: "Need the region" })],
+          woken: [says("I have the region")],
+        },
+        hold: (who, nth) => who === "parent" && nth === 1 ? waiting.promise : undefined,
+      });
+      const { runtime, rootRef, start, started, at } = await bootWithApp(host, true);
+      try {
+        const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "q-ready", mode: "build" } });
+        await waitUntil(() => runtime.subagents.list().some(child => runtime.effects.pendings.openOf(child.session.id).length > 0));
+        waiting.resolve();
+        expect((await terminal(run)).type).toBe("completed");
+        await waitUntil(() => started.length >= 1);
+        expect((await terminal(started[0]!)).type).toBe("completed");
+        await waitUntil(() => stepOf(runtime, at.collaboration).continuation?.state === "armed");
+        expect(runtime.subagents.list()).toHaveLength(1);
+        expect(bodies.filter(item => item.who === "child")).toHaveLength(1);
+        expect(bodies.filter(item => item.who === "parent")).toHaveLength(2);
+        expect(started).toHaveLength(1);
+        expect(runtime.waits.list().flatMap(wait => wait.observations.flatMap(one => one.source?.ref ?? [])))
+          .toEqual([runtime.effects.pendings.openOf(runtime.subagents.list()[0]!.session.id)[0]!.ref.id]);
+      } finally { waiting.resolve(); await runtime.shutdown(); }
+    });
+
     it.each(["default", "bounded"] as const)("RR-07 等第一项唤醒被领取时第二项发问，两个问题各送达一次 %s", async budget => {
       const first = deferred(), second = deferred();
       const { host } = routedHost({
@@ -513,7 +542,7 @@ describe("subagent-writeback", () => {
       await runtime.shutdown();
     });
 
-    it("RR-06 第二个孩子在父续轮最后一条回复期间结束，结果另行唤醒且只交付一次", async () => {
+    it.each(["at-reply", "step-first"] as const)("RR-06 第二个孩子在父续轮回复时交回，结果另行唤醒且只交付一次 %s", async timing => {
       const first = deferred(), second = deferred(), replying = deferred(), finish = deferred();
       const { host, bodies } = routedHost({
         script: {
@@ -533,9 +562,22 @@ describe("subagent-writeback", () => {
         await waitUntil(() => stepOf(runtime, at.collaboration).continuation?.state === "armed");
         first.resolve();
         await replying.promise;
-        second.resolve();
-        await waitUntil(() => runtime.subagents.list().every(item => item.state === "completed"));
-        finish.resolve();
+        if (timing === "step-first") {
+          const child = runtime.subagents.list().find(item => item.state === "running")!;
+          const { board, node, generation } = child.authority!;
+          await runtime.boards.report({ ref: board, expectedVersion: runtime.boards.get(board).version, nodeId: node,
+            by: undefined, session: child.session, note: "verified", atMs: 1, to: "succeeded", scope: { node, generation } });
+          finish.resolve();
+          expect((await terminal(started[0]!)).type).toBe("completed");
+          await waitUntil(() => runtime.waits.list().length === 2);
+          expect(runtime.waits.list()[1]!.state).toBe("waiting");
+          expect(started).toHaveLength(1);
+          second.resolve();
+        } else {
+          second.resolve();
+          await waitUntil(() => runtime.subagents.list().every(item => item.state === "completed"));
+          finish.resolve();
+        }
         await waitUntil(() => started.length >= 2);
         expect((await terminal(started[1]!)).type).toBe("completed");
         const answers = bodies.filter(item => item.who === "woken");
@@ -545,6 +587,39 @@ describe("subagent-writeback", () => {
         expect(await sessionCommands(at.session).pendingInjections()).toHaveLength(0);
         expect(runtime.ledgerFailures).toEqual([]);
       } finally { first.resolve(); second.resolve(); finish.resolve(); await runtime.shutdown(); }
+    });
+
+    it("RR-06 仅撤销先报板的子任务时，另一项的正文仍能唤醒派出方", async () => {
+      const first = deferred(), second = deferred();
+      const { host, bodies } = routedHost({
+        script: {
+          parent: ["A", "B"].map(key => dispatchChild({ background: true, idempotencyKey: key, instruction: "CHILD: " + key })).concat([says("delegated")]),
+          child: [says("withdrawn result"), says("remaining evidence")],
+          woken: [says("result received")],
+        },
+        hold: (who, nth) => who !== "child" ? undefined : nth === 0 ? first.promise : second.promise,
+      });
+      const { runtime, rootRef, start, started, at } = await bootWithApp(host);
+      try {
+        const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "withdraw-after-step", mode: "build" } });
+        expect((await terminal(run)).type).toBe("completed");
+        await waitUntil(() => stepOf(runtime, at.collaboration).continuation?.state === "armed" && bodies.filter(item => item.who === "child").length === 2);
+        const child = runtime.subagents.list()[0]!;
+        const { board, node, generation } = child.authority!;
+        await runtime.boards.report({ ref: board, expectedVersion: runtime.boards.get(board).version, nodeId: node,
+          by: undefined, session: child.session, note: "verified", atMs: 1, to: "succeeded", scope: { node, generation } });
+        const cancelling = runtime.subagents.cancel(child.ref);
+        first.resolve();
+        await cancelling;
+        await waitUntil(() => runtime.subagents.get(child.ref)?.state === "cancelled");
+        await waitUntil(() => runtime.waits.list()[0]!.observations[0]?.status !== "pending");
+        expect(runtime.waits.list()[0]!.state).toBe("waiting");
+        expect(started).toHaveLength(0);
+        second.resolve();
+        await waitUntil(() => started.length === 1);
+        expect((await terminal(started[0]!)).type).toBe("completed");
+        expect(bodies.find(item => item.who === "woken")!.body).toContain("remaining evidence");
+      } finally { first.resolve(); second.resolve(); await runtime.shutdown(); }
     });
 
     it("RR-06 孩子在父亲最后一轮里结束（没被提醒过）：收工后照样叫醒，那一跑带它的回报一次", async () => {

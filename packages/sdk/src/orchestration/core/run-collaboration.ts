@@ -402,7 +402,7 @@ export async function armBackgroundWake(input: {
     if (from?.board.id !== binding.board || from.node !== binding.node || from.generation !== binding.generation) continue;
     const at = boards.attemptOf(child.run);
     const node = at === undefined ? undefined : boards.get(at.board).nodes.find((one) => one.id === at.node);
-    if (at === undefined || node === undefined || (active && ["succeeded", "failed", "cancelled"].includes(node.state))) continue;
+    if (at === undefined || node === undefined || (active && node.state === "cancelled")) continue;
     (active ? going : finished).push({
       child, on: { kind: "node", board: at.board.id, node: at.node, asks: {} },
       name: child.character === undefined ? child.ref.id : `${child.ref.id} (${child.character.id})`,
