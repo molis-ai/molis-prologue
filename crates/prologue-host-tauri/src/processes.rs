@@ -991,11 +991,9 @@ impl Processes {
         })
     }
 
-    /// 掐掉一条还在跑的命令。**整棵树一起**。
-    ///
-    /// 已经跑完的就是跑完了——`false` 不是失败，是「没有可掐的」。
     /// The person withdrew consent to run commands without OS isolation on a Host that has none: every command still being
-    /// prepared or running here runs without it, so each one stops (revoked authority stops what it allowed).
+    /// prepared or running here runs without it, so each one stops (revoked authority stops what it allowed). Every one is
+    /// tried even when one fails; the first failure is returned.
     pub(crate) fn cancel_all(&self) -> Result<(), HostError> {
         let ids: Vec<String> = self
             .running
@@ -1004,12 +1002,18 @@ impl Processes {
             .keys()
             .cloned()
             .collect();
+        let mut first = None;
         for id in ids {
-            self.cancel_command(&id)?;
+            if let Err(error) = self.cancel_command(&id) {
+                first.get_or_insert(error);
+            }
         }
-        Ok(())
+        first.map_or(Ok(()), Err)
     }
 
+    /// 掐掉一条还在跑的命令。**整棵树一起**。
+    ///
+    /// 已经跑完的就是跑完了——`false` 不是失败，是「没有可掐的」。
     pub fn cancel_command(&self, command_id: &str) -> Result<bool, HostError> {
         let mut running = self.running.lock().map_err(|_| process_failed())?;
         let Some(entry) = running.get_mut(command_id) else {

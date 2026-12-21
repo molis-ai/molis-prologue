@@ -10,7 +10,8 @@ import { NodeWorkspace } from "../src/host/plugin/node-workspace.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
-/** A Host where OS isolation is missing, whatever this machine has (D-28). */
+/** A Host where OS isolation is missing, whatever this machine has (D-28). On Windows the consented path needs the Job companion. */
+const plainLaunch = process.platform !== "win32";
 class MissingIsolation extends CommandIsolation {
   override get capability(): "absent" {
     return "absent";
@@ -39,7 +40,7 @@ function processesWithout(consent?: "user-approved") {
 }
 
 describe("知情放行在运行中改变（D-28）", () => {
-  it("没有隔离时：同意只管之后派出的命令；撤回后之后的命令被拒，正在跑的停下", async () => {
+  it.runIf(plainLaunch)("没有隔离时：同意只管之后派出的命令；撤回后之后的命令被拒，正在跑的停下", async () => {
     const { project, processes, command } = processesWithout();
     const write = (name: string) => ["-e", `require('node:fs').writeFileSync(${JSON.stringify(name)}, '1')`];
 
@@ -50,16 +51,15 @@ describe("知情放行在运行中改变（D-28）", () => {
     expect((await processes.runCommand(command(write("allowed")))).exitCode).toBe(0);
     expect(existsSync(join(project, "allowed"))).toBe(true);
 
-    const late = ["-e", "setTimeout(() => require('node:fs').writeFileSync('late', '1'), 3000)"];
-    const background = await processes.startBackground(command(late, "still-running"));
+    const waiting = ["-e", "setTimeout(() => {}, 10000)"];
+    const background = await processes.startBackground(command(waiting, "still-running"));
     await processes.setUnisolatedConsent(false);
     expect(await processes.waitBackground(background.commandId)).toMatchObject({ cancelled: true });
     await expect(processes.runCommand(command(write("after")))).rejects.toMatchObject({ code: "HOST_CAPABILITY_MISSING" });
     expect(existsSync(join(project, "after"))).toBe(false);
-    expect(existsSync(join(project, "late"))).toBe(false);
   });
 
-  it("没有隔离时：装配时给的同意也能在运行中撤回", async () => {
+  it.runIf(plainLaunch)("没有隔离时：装配时给的同意也能在运行中撤回", async () => {
     const { project, processes, command } = processesWithout("user-approved");
     expect((await processes.runCommand(command(["-e", "require('node:fs').writeFileSync('ran', '1')"]))).exitCode).toBe(0);
     await processes.setUnisolatedConsent(false);

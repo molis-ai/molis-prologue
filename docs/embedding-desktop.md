@@ -169,7 +169,7 @@ externalize」的警告，让人以为哪里配错了——而它其实只是死
 
 **能力四态与 OS 命令隔离。** `runtime.capabilities` 里只有 `present` 算有，`absent` / `unavailable` / `undetermined` 一律按缺处理：
 - `resource.intake`：桌面 Host 已实现并报 `present`（随 `default` 权限档开放）。
-- `sandbox`：启动时按当前平台真探——macOS（Seatbelt）与 Linux（`/usr/bin/bwrap` + seccomp BPF，x86_64/aarch64）可用时报 `present`；Windows 或缺少 `bwrap`/受限环境报 `absent`。报 `absent` 时未授权的裸命令会在进程创建前直接报 `HOST_CAPABILITY_MISSING`；App 必须向用户提示风险并在取得明确知情同意后调用原生 `set_sandbox_unavailable_consent(app, true)` 才能运行无沙箱命令（且该选择永不满足 `require: ["sandbox"]`）。
+- `sandbox`：启动时按当前平台真探——macOS（Seatbelt）与 Linux（`/usr/bin/bwrap` + seccomp BPF，x86_64/aarch64）可用时报 `present`；Windows 或缺少 `bwrap`/受限环境报 `absent`。报 `absent` 时未授权的裸命令会在进程创建前直接报 `HOST_CAPABILITY_MISSING`；App 必须向用户提示风险并在取得明确知情同意后调用原生 `set_sandbox_unavailable_consent(app, true)`（Node Host 为装配选项 `sandboxUnavailable: "user-approved"` 或运行中的 `host.setSandboxUnavailableConsent(true)`）才能运行无沙箱命令；传 `false` 撤回时还在跑的命令一并停下（且该选择永不满足 `require: ["sandbox"]`）。
 - `workspace.write` / `workspace.command`：严格按 `capabilities/` 授予档位诚实上报。
 - `manifest.enterpriseNetwork`：按 `network.proxy` / `extraCaFile` 及系统环境诚实上报，不硬编码直连。
 
