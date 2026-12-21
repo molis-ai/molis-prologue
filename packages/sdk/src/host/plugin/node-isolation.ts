@@ -187,8 +187,18 @@ function available(): boolean {
 }
 
 export class CommandIsolation {
-  constructor(private readonly store: string, private readonly consent?: "user-approved", private readonly enabled = false, private readonly windowsJobPath?: string, private readonly network?: CommandNetwork,
-    private readonly caches: readonly string[] = []) {}
+  /** The person's informed decision to run commands without OS isolation. Read at each dispatch; it means nothing where isolation works. */
+  private approvedIfMissing: boolean;
+
+  constructor(private readonly store: string, consent?: "user-approved", private readonly enabled = false, private readonly windowsJobPath?: string, private readonly network?: CommandNetwork,
+    private readonly caches: readonly string[] = []) {
+    this.approvedIfMissing = consent === "user-approved";
+  }
+
+  /** Record the person's decision for the dispatches that follow. Never turns working isolation off. */
+  setConsent(approved: boolean): void {
+    this.approvedIfMissing = approved;
+  }
 
   get commandEscalation(): boolean {
     return this.enabled && process.platform === "darwin" && this.capability === "present";
@@ -213,14 +223,14 @@ export class CommandIsolation {
       }
     }
     if (this.capability === "absent") {
-      if (process.platform === "win32" && this.consent === "user-approved") {
+      if (process.platform === "win32" && this.approvedIfMissing) {
         const runner = this.windowsJobPath ?? fileURLToPath(new URL("./prologue-command-job.exe", import.meta.url));
         if (!isAbsolute(runner) || !statSync(runner, {throwIfNoEntry:false})?.isFile()) {
           throw createPrologueError("HOST_CAPABILITY_MISSING", "The Windows command companion is not installed.");
         }
         return { executable: runner, argv: [String(process.pid),program,...request.argv] };
       }
-      if (this.consent === "user-approved") return { executable: program, argv: request.argv };
+      if (this.approvedIfMissing) return { executable: program, argv: request.argv };
       throw createPrologueError("HOST_CAPABILITY_MISSING", "OS command isolation is unavailable. Obtain informed consent before running without it.");
     }
     const executable = pathToProgram(program, env.PATH);

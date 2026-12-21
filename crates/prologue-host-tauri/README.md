@@ -71,7 +71,7 @@ tauri::Builder::default().plugin(prologue_host_tauri::init!())
 工作目录与根由同一次授权解析，命令仍经 `Processes` 派出：
 - **工作目录与 `PATH` 硬约束**：命令准备先对 `cwd` 做 `realpath` 复核（符号链接指向授权根外一律报 `ROOT_PATH_DENIED`、零进程启动）；启动前从 `PATH` 中丢弃 `.`、空项与相对路径条目（仅保留绝对路径条目，如 `$HOME` 工具链或 `.venv/bin` 照常保留；无剩余绝对项时不注入 `PATH`），并硬拦 `LD_*`/`DYLD_*`/`NODE_OPTIONS`/`RUBYOPT`/`PERL5OPT`。
 - **多平台隔离实现**：macOS 由 Seatbelt 执行（规则在编译时从 `packages/sdk/src/host/plugin/seatbelt.json` 嵌入）；Linux（x86_64/aarch64）由 `/usr/bin/bwrap` + seccomp BPF 执行（从 `linux-isolation.json` 嵌入，首次构建需完整源码树，运行时不依赖 SDK 源文件）；Windows 无 OS 沙箱，无隔离同意模式下经同目录 `prologue-command-job.exe` 以 Job Object 托管子进程树生命周期。
-- **缺失隔离知情选择**：握手报告 `sandbox: "absent"` 时，未授权启动直接报 `HOST_CAPABILITY_MISSING`；仅受信任原生代码可在取得用户知情同意后调用 `set_sandbox_unavailable_consent(app, true)?`（传 `false` 撤回，下一次派出前生效；支持隔离时该选择不生效）。命令执行权限与审批仍独立生效。
+- **缺失隔离知情选择**：握手报告 `sandbox: "absent"` 时，未授权启动直接报 `HOST_CAPABILITY_MISSING`；仅受信任原生代码可在取得用户知情同意后调用 `set_sandbox_unavailable_consent(app, true)?`（传 `false` 撤回，下一次派出前生效，还在跑的命令一并停下；支持隔离时该选择不生效）。命令执行权限与审批仍独立生效。
 
 隔离命令可直接读取、执行主目录等处的普通文件。[固定凭据位置与 Host 存储](../../docs/product/requirements/modules/host/sandbox.md)始终受保护。macOS 在全盘匹配敏感名称。Linux 只遍历工作区和本次可写目录，跳过 `node_modules` 和符号链接，其他项目里仅按名称命中的文件（如 `.env`）可能可读。普通命令对工作区及上级的 `.git` 只能读 `HEAD`。
 

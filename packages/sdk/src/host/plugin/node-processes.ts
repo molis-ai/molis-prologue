@@ -959,6 +959,17 @@ export class NodeProcesses {
   }
 
   /**
+   * The person changed their informed decision to run commands without OS isolation. It applies to every dispatch that follows;
+   * withdrawing it on a Host without isolation also stops every command still being prepared or running here, since each of them
+   * runs without it (revoked authority stops what it allowed). Where isolation works the decision changes nothing.
+   */
+  async setUnisolatedConsent(approved: boolean): Promise<void> {
+    this.isolation.setConsent(approved);
+    if (approved || this.isolation.capability !== "absent") return;
+    for (const id of [...this.preparing.keys(), ...this.running.keys()]) await this.cancelCommand(id);
+  }
+
+  /**
    * 掐掉一条还在跑的命令。**整棵树一起**。
    *
    * 已经跑完的就是跑完了——`false` 不是失败，是「没有可掐的」。

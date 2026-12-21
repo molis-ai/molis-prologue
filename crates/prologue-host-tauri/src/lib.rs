@@ -2573,7 +2573,8 @@ pub fn set_command_hosts<R: Runtime>(
 }
 
 /// Native-only. Record the user's informed decision for subsequent commands
-/// when OS isolation is missing. This cannot turn off working isolation.
+/// when OS isolation is missing. Withdrawing it also stops every command still
+/// running on a Host without isolation. This cannot turn off working isolation.
 pub fn set_sandbox_unavailable_consent<R: Runtime>(
     app: &AppHandle<R>,
     approved: bool,
@@ -2591,6 +2592,9 @@ pub fn set_sandbox_unavailable_consent<R: Runtime>(
         )
     })?;
     isolation.set_consent(approved);
+    if !approved && matches!(isolation.capability(), HostCapabilityState::Absent) {
+        state.processes.cancel_all()?;
+    }
     Ok(())
 }
 

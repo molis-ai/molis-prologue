@@ -74,7 +74,7 @@ SQLite（`rusqlite` 的 `bundled`），不需要系统装库。存储主密钥�
 
 - **受信任原生 Rust 入口**：
   - `prologue_host_tauri::authorize_workspace(app, path)`：App 确认用户已授权后在 Rust 侧直接签发 `WorkspaceGrant`（与 `workspace_authorize` IPC 共用同一根表）。
-  - `prologue_host_tauri::set_sandbox_unavailable_consent(app, approved)`：仅在握手报 `sandbox: "absent"` 且取得用户知情同意后调用；传 `false` 撤回，下一次派出前生效；支持隔离时该开关无效。
+  - `prologue_host_tauri::set_sandbox_unavailable_consent(app, approved)`：仅在握手报 `sandbox: "absent"` 且取得用户知情同意后调用；传 `false` 撤回，下一次派出前生效，还在跑的命令一并停下；支持隔离时该开关无效。Node Host 的对应入口是 `host.setSandboxUnavailableConsent(approved)`。
   - `prologue_host_tauri::set_command_hosts(app, root_ref, hosts)`：按授权目录替换命令联网白名单（空名单拒绝，不扩张已运行授权）。
 - **平台伴随二进制**（位于 `crates/prologue-host-tauri/src/bin/`）：
   - **Linux 命令联网**：使用 `commandHosts` 时，将 `prologue-connect-relay` 与主程序装在同一目录（在命令私有网络命名空间内通过宿主机 Unix socket 转发受控 HTTP CONNECT）。
@@ -169,7 +169,7 @@ externalize」的警告，让人以为哪里配错了——而它其实只是死
 
 **能力四态与 OS 命令隔离。** `runtime.capabilities` 里只有 `present` 算有，`absent` / `unavailable` / `undetermined` 一律按缺处理：
 - `resource.intake`：桌面 Host 已实现并报 `present`（随 `default` 权限档开放）。
-- `sandbox`：启动时按当前平台真探——macOS（Seatbelt）与 Linux（`/usr/bin/bwrap` + seccomp BPF，x86_64/aarch64）可用时报 `present`；Windows 或缺少 `bwrap`/受限环境报 `absent`。报 `absent` 时未授权的裸命令会在进程创建前直接报 `HOST_CAPABILITY_MISSING`；App 必须向用户提示风险并在取得明确知情同意后调用原生 `set_sandbox_unavailable_consent(app, true)` 才能运行无沙箱命令（且该选择永不满足 `require: ["sandbox"]`）。
+- `sandbox`：启动时按当前平台真探——macOS（Seatbelt）与 Linux（`/usr/bin/bwrap` + seccomp BPF，x86_64/aarch64）可用时报 `present`；Windows 或缺少 `bwrap`/受限环境报 `absent`。报 `absent` 时未授权的裸命令会在进程创建前直接报 `HOST_CAPABILITY_MISSING`；App 必须向用户提示风险并在取得明确知情同意后调用原生 `set_sandbox_unavailable_consent(app, true)`（Node Host 为装配选项 `sandboxUnavailable: "user-approved"` 或运行中的 `host.setSandboxUnavailableConsent(true)`）才能运行无沙箱命令；传 `false` 撤回时还在跑的命令一并停下（且该选择永不满足 `require: ["sandbox"]`）。
 - `workspace.write` / `workspace.command`：严格按 `capabilities/` 授予档位诚实上报。
 - `manifest.enterpriseNetwork`：按 `network.proxy` / `extraCaFile` 及系统环境诚实上报，不硬编码直连。
 
