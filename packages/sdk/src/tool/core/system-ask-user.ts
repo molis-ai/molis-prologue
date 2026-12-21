@@ -28,8 +28,8 @@ function refKindsParameter(kinds: readonly Readonly<{ kind: string; title: strin
 
 export const DEFAULT_ALLOW_MODEL_TEXT_LIMIT = true;
 export const QUESTION_PURPOSE = {
-  type: "string", enum: ["information"],
-  description: "For missing facts only, set information to let the delegating session supply evidence. Omit for personal choices, authorization, or changes of scope.",
+  type: "string", enum: ["information", "person"],
+  description: "information lets a delegating session supply a missing fact from evidence. Use person for personal choices, permissions and changes of scope.",
 };
 
 export function askUserDeclaration(

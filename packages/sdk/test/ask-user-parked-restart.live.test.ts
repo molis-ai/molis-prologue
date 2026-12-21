@@ -37,7 +37,7 @@ afterEach(async () => {
 });
 
 /** 回环上的模型：第一次请求问一道题（`ask-user`），之后的请求说一句就结束。请求体都留着。 */
-async function modelServer(questions?: readonly unknown[], information = false, afterAnswer?: () => string) {
+async function modelServer(questions?: readonly unknown[], purpose?: "information" | "person", afterAnswer?: () => string) {
   const bodies: string[] = [];
   const server: Server = createServer(async (request, response) => {
     let raw = "";
@@ -45,7 +45,7 @@ async function modelServer(questions?: readonly unknown[], information = false, 
     const n = bodies.length;
     bodies.push(raw);
     response.writeHead(200, { "content-type": "text/event-stream" });
-    const message = n === 0 ? toolFrame("ask-1", "ask-user", { why: QUESTION, ...(questions && { questions }), ...(information && { purpose: "information" }) })
+    const message = n === 0 ? toolFrame("ask-1", "ask-user", { why: QUESTION, ...(questions && { questions }), ...(purpose && { purpose }) })
       : n === 1 && afterAnswer ? afterAnswer() : frame("Understood.");
     response.end(`${message}data: [DONE]\n\n`);
   });
@@ -200,7 +200,7 @@ async function askThenShutDown(options: { readonly ttlMs?: number; readonly onBo
 
 const releaseStep = (runtime: Runtime, board: ExactRef<"task-board">) => runtime.boards.get(board).nodes.find((one) => one.id === "release")!;
 
-it.each(["live", "parked", "person", "race", "cancel", "closed", "resume", "archive-parent", "archive-child", "reassign"] as const)("only a direct parent supplies facts, preserving answer provenance (%s)", async path => {
+it.each(["live", "parked", "person", "unspecified", "race", "cancel", "closed", "resume", "archive-parent", "archive-child", "reassign"] as const)("only a direct parent supplies facts, preserving answer provenance (%s)", async path => {
   const where = home();
   let host = await openRuntime(where.storageRoot);
   const parent = (await host.runtime.sessions.create()).ref, child = (await host.runtime.sessions.create()).ref;
@@ -215,16 +215,23 @@ it.each(["live", "parked", "person", "race", "cancel", "closed", "resume", "arch
     const { pendingRef } = await until(run, "awaiting-input") as Extract<ModelEvent, { type: "awaiting-input" }>;
     return { run, pendingRef };
   };
-  const model = await modelServer(undefined, path !== "person", path !== "resume" ? undefined : () =>
+  const model = await modelServer(undefined, path === "unspecified" ? undefined : path === "person" ? "person" : "information", path !== "resume" ? undefined : () =>
     toolFrame("report", "board-report", { board: board.id, version: host.runtime.boards.get(board).version, node: "part", state: "succeeded", note: "done" }));
   const part = await launch(child, "part", model.endpoint);
+  const sent = JSON.parse(model.bodies[0]!) as { tools: { function: { name: string; parameters: unknown } }[] };
+  expect(sent.tools.find(t => t.function.name === "ask-user")?.function.parameters).toMatchObject({
+    required: ["why", "purpose"], properties: { purpose: { enum: ["information", "person"] } },
+  });
   const cold = path === "parked" || path === "resume";
   if (cold) {
     await host.shutdown();
     host = await openRuntime(where.storageRoot);
   }
   const { runtime } = host;
-  const main = await launch(parent, "main", (await modelServer()).endpoint);
+  const rootModel = await modelServer();
+  const main = await launch(parent, "main", rootModel.endpoint);
+  const root = JSON.parse(rootModel.bodies[0]!) as typeof sent;
+  expect(root.tools.find(t => t.function.name === "ask-user")?.function.parameters).toMatchObject({ required: ["why"] });
   const unrelated = await launch(other, "else", (await modelServer()).endpoint);
   const version = cold ? (await parkedView(runtime, child, part.run.ref))!.version : undefined;
   const human = { session: child, run: part.run.ref, pending: part.pendingRef, answer: { kind: "text" as const, text: ANSWER },
@@ -246,7 +253,7 @@ it.each(["live", "parked", "person", "race", "cancel", "closed", "resume", "arch
     expect(Boolean((await runtime.effects.pendings.read(part.pendingRef))?.answeredBy)).toBe(parentWon);
     return;
   }
-  if (path === "person") {
+  if (path === "person" || path === "unspecified") {
     await expect(runtime.answerAndContinue({ ...human, fromParent: JSON.parse("null") })).rejects.toThrow();
     expect(runtime.effects.pendings.get(part.pendingRef)?.state).toBe("open");
     await expect(runtime.answerAndContinue(proposal)).rejects.toMatchObject({ code: "PENDING_KIND_MISMATCH" });

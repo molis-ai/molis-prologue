@@ -4,6 +4,7 @@
  * 两段都是同步的、都不产生外部副作用。冻出来的 `resolved` 是后面幂等提交和整个 Run 认的那一份。
  */
 
+import { questionParentOf } from "./agent-question.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { bindAgentEffects } from "../../agent/core/index.js";
 import { defaultExecutor, freezeCharacter, hasMemoryScene, memoryPolicyOf } from "../../character/core/index.js";
@@ -695,7 +696,17 @@ export function bindAgentTools(
   const toolSpecs = (references?: () => ReadonlySet<string>) => {
     const { split, native } = declaredSplit(references);
     const eager = shownSpecs(split, native.length > 0);
-    const offered = native.length ? [...eager, ...native] : eager;
+    const offered = native.length ? [...eager, ...native] : [...eager];
+    // Ask a delegated model to choose explicitly. Absent purpose still belongs to the person.
+    const ask = offered.findIndex(tool => tool.name === "ask-user");
+    if (ask >= 0 && runCells.collaboration && runCells.currentRunId) {
+      const parent = questionParentOf(scope.boards, runCells.currentRunId);
+      const tool = offered[ask]!;
+      if (parent && parent.session !== session.ref.id) offered[ask] = {
+        ...tool, description: "Request a missing fact from the delegating agent or ask the person for a decision.",
+        parameters: { ...tool.parameters, required: ["why", "purpose"] },
+      };
+    }
     // Keep splitSpecs canonical for child grants, effects and tool lookup. Only the wire surface is shared.
     const child = dispatchAs && offered.find(tool => tool.name === "dispatch-subagent");
     if (!dispatchAs || !child) return offered;
@@ -703,11 +714,11 @@ export function bindAgentTools(
     const properties = app?.parameters.properties;
     const combined = {
       name: dispatchAs,
-      description: app ? app.description + " For native dispatch, pass only the subagent object." : child.description,
+      description: app ? app.description + " Alternatively, for a board step pass only subagent with instruction and idempotencyKey." : child.description,
       parameters: {
-        type: "object",
+        type: "object", additionalProperties: false,
         properties: { ...(properties && typeof properties === "object" ? properties : {}),
-          subagent: app ? { ...child.parameters, description: child.description } : child.parameters },
+          subagent: { ...child.parameters, additionalProperties: false, ...(app && { description: child.description }) } },
         ...(app ? {} : { required: ["subagent"] }),
       },
     };
@@ -732,10 +743,15 @@ export function bindAgentTools(
         throw createPrologueError("AGENT_TOOL_NOT_ALLOWED", "This form of delegation is unavailable to the current actor.");
       // Undeclared fields are normally stripped by the executor. A field from the other
       // branch can change the destination, lose a material or drop a tool/network restriction.
+      // With both schemas known, unrelated extension keys retain normal executor pruning.
       const [own, other] = name === dispatchAs ? [appFields, nativeFields] : [nativeFields, appFields];
       const nativeOnly = name !== dispatchAs && !appFields;
-      if (own && Object.keys(args).some(key => !Object.hasOwn(own, key) && (nativeOnly || (other && Object.hasOwn(other, key)))))
-        throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Keep application fields at the top level or pass only subagent with all native fields inside it. Nothing ran.");
+      const misplaced = Object.keys(args).filter(key => own && !Object.hasOwn(own, key) && (nativeOnly || (other && Object.hasOwn(other, key))));
+      if (own && misplaced.length) {
+        const target = name === dispatchAs ? "top-level assignment" : "subagent";
+        const fields = nativeOnly ? "unknown fields" : misplaced.join(", ");
+        throw createPrologueError("TOOL_ARGUMENTS_INVALID", `Nothing ran. Invalid ${target} fields: ${fields}. Keep subagent separate. Allowed here: ${Object.keys(own).join(", ")}.`);
+      }
       return { name, args };
     },
   };

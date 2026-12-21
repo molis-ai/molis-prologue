@@ -494,7 +494,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
     runsLong: true,
     description:
       "Wait for subagents dispatched in the background: either any one of them or all of them. " +
-      "A timeout of 0 just looks at who has finished right now. Timing out is not a failure. " +
+      "A timeout of 0 or any queued child returns the current state immediately. Queued children start automatically when admitted. Timing out is not a failure. " +
       "Default results are bounded summaries, not full reports. To read a completed child's full final assistant result, " +
       "pass exactly one ref and reportOffset: 0, then follow nextReportOffset until reportComplete is true.",
     parameters: {

@@ -185,7 +185,8 @@ describe("subagent-workspaces", () => {
           call("mixed", { brief: "must not run", subagent: child }),
           call("flat", { brief: "wrong executor", tools: [], network: { web: false } }),
           call("nested", { subagent: { ...child, brief: "lost brief", idempotencyKey: "mixed-child" } }),
-          call("work", { brief: "summarize" }),
+          // Undeclared extensions still follow normal executor pruning. Neither branch owns this field.
+          call("work", { brief: "summarize", advisoryHint: "unused" }),
           call("child", { subagent: child }),
           ...(hasChild ? [says("child result")] : []),
           call("again", { subagent: child }),
@@ -212,6 +213,7 @@ describe("subagent-workspaces", () => {
           const fields = sent.tools.find(tool => tool.name === "delegate-work")!.input_schema.properties;
           expect(!!fields.subagent).toBe(hasChild);
           expect(!!fields.brief).toBe(hasApp);
+          if (hasChild) expect(fields.subagent).toMatchObject({ required: ["instruction", "idempotencyKey"], additionalProperties: false });
           expect(events.at(-1)?.type).toBe("completed");
           expect(toolResults[0]).toContain("AGENT_TOOL_NOT_ALLOWED");
           expect(toolResults[1]).toContain("TOOL_ARGUMENTS_INVALID");
