@@ -74,6 +74,7 @@ describe("subagent-workspaces", () => {
       const { runtime, rootRef, cred } = await bootMemory({ turns: [
         step("old", "dispatch-subagent", { ...child, idempotencyKey: "hidden" }),
         step("mixed", "delegate-work", { subagent: child, brief: "wrong target" }),
+        step("lost-scope", "delegate-work", { brief: "wrong target", network: { web: false } }),
         step("valid", "delegate-work", { subagent: child }), says("script child result"), says("finished"),
       ] });
       let wrote = false;
@@ -92,7 +93,8 @@ describe("subagent-workspaces", () => {
         expect(toolResults[0]).toContain("CODE_MODE_TOOL_NOT_ALLOWED");
         expect(toolResults[1]).toContain("subagent");
         expect(wrote).toBe(false);
-        expect(toolResults[2]).toContain("script child result");
+        expect(toolResults[2]).toContain("subagent");
+        expect(toolResults[3]).toContain("script child result");
         expect(runtime.subagents.list()).toHaveLength(1);
         expect(events.at(-1)?.type).toBe("completed");
       } finally { await runtime.shutdown(); }
@@ -151,6 +153,8 @@ describe("subagent-workspaces", () => {
         const { runtime, rootRef, cred } = await bootMemory({ probe, turns: [
           dispatch({ ...child, idempotencyKey: "hidden" }),
           call("mixed", { brief: "must not run", subagent: child }),
+          call("flat", { brief: "wrong executor", tools: [], network: { web: false } }),
+          call("nested", { subagent: { ...child, brief: "lost brief", idempotencyKey: "mixed-child" } }),
           call("work", { brief: "summarize" }),
           call("child", { subagent: child }),
           ...(hasChild ? [says("child result")] : []),
@@ -181,6 +185,8 @@ describe("subagent-workspaces", () => {
           expect(events.at(-1)?.type).toBe("completed");
           expect(toolResults[0]).toContain("AGENT_TOOL_NOT_ALLOWED");
           expect(toolResults[1]).toContain("TOOL_ARGUMENTS_INVALID");
+          expect(toolResults[2]).toContain(hasApp ? "TOOL_ARGUMENTS_INVALID" : "AGENT_TOOL_NOT_ALLOWED");
+          expect(toolResults[3]).toContain(hasChild ? "TOOL_ARGUMENTS_INVALID" : "AGENT_TOOL_NOT_ALLOWED");
           expect(executed).toEqual(hasApp ? [{ brief: "summarize" }] : []);
           expect(runtime.subagents.list()).toHaveLength(hasChild ? 1 : 0);
           if (hasChild) expect(toolResults.some(text => text.includes("child result"))).toBe(true);

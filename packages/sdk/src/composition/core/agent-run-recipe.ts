@@ -703,16 +703,19 @@ export function bindAgentTools(
     const properties = app?.parameters.properties;
     const combined = {
       name: dispatchAs,
-      description: (app ? app.description + " Alternatively, use only the subagent field. " : "") + child.description,
+      description: app ? app.description + " For native dispatch, pass only the subagent object." : child.description,
       parameters: {
         type: "object",
-        properties: { ...(properties && typeof properties === "object" ? properties : {}), subagent: child.parameters },
+        properties: { ...(properties && typeof properties === "object" ? properties : {}),
+          subagent: app ? { ...child.parameters, description: child.description } : child.parameters },
         ...(app ? {} : { required: ["subagent"] }),
       },
     };
     return offered.filter(tool => tool.name !== dispatchAs).map(tool => tool === child ? combined : tool);
   };
 
+  const appFields = dispatchAs && dynamicRegs.find(tool => tool.name === dispatchAs)?.parameters.properties;
+  const nativeFields = dispatchAs && systemTools.find(tool => tool.name === "dispatch-subagent")?.registration.parameters.properties;
   const dispatchTool: AgentLaunch["dispatchTool"] = dispatchAs === undefined ? undefined : {
     name: dispatchAs,
     resolve(input) {
@@ -727,6 +730,11 @@ export function bindAgentTools(
       // Recheck the current actor's canonical grant before charging either a script step or a direct call.
       if (!splitSpecs().all.some(tool => tool.name === name))
         throw createPrologueError("AGENT_TOOL_NOT_ALLOWED", "This form of delegation is unavailable to the current actor.");
+      // Undeclared fields are normally stripped by the executor. A field from the other
+      // branch can change the destination, lose a material or drop a tool/network restriction.
+      const [own, other] = name === dispatchAs ? [appFields, nativeFields] : [nativeFields, appFields];
+      if (other && own && Object.keys(args).some(key => Object.hasOwn(other, key) && !Object.hasOwn(own, key)))
+        throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Keep application fields at the top level or pass only subagent with all native fields inside it. Nothing ran.");
       return { name, args };
     },
   };
