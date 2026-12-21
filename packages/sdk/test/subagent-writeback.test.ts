@@ -407,11 +407,11 @@ describe("subagent-writeback", () => {
       await runtime.shutdown();
     });
 
-    it("RR-07 后台的孩子问了一个问题：父亲那一步不必等孩子做完，问题一开就被叫醒，那一跑看得见是哪个问题", async () => {
+    it.each(["background", "yield"] as const)("RR-07 后台子任务发问时派出方立即获知原问题 %s", async mode => {
       const parentDone = deferred();
       const { host, bodies } = routedHost({
         script: {
-          parent: [dispatchChild({ background: true, tools: ["ask-user"] }), says("parent is done for now")],
+          parent: [dispatchChild({ [mode]: true, tools: ["ask-user"] }), says("parent is done for now")],
           child: [calls("q1", "ask-user", { why: "CHILD needs to know which file" })],
           woken: [says("I see the child's question")],
         },
@@ -447,6 +447,42 @@ describe("subagent-writeback", () => {
       app = booted;
       return { ...booted, started, at: await bound(booted.runtime, booted.session) };
     };
+
+    it("RR-07 等第一项唤醒被领取时第二项发问，两个问题各送达一次", async () => {
+      const first = deferred(), second = deferred();
+      const { host } = routedHost({
+        script: {
+          parent: ["a", "b"].map(key => dispatchChild({ background: true, tools: ["ask-user"], idempotencyKey: key, instruction: "CHILD: " + key })).concat([says("working")]),
+          child: [calls("qa", "ask-user", { why: "first question" }), calls("qb", "ask-user", { why: "second question" })],
+          woken: [says("first heard"), says("second heard")],
+        },
+        hold: (who, nth) => who !== "child" ? undefined : nth === 0 ? first.promise : second.promise,
+      });
+      const started: Run[] = [];
+      let app!: Awaited<ReturnType<typeof boot>>;
+      const port = appPort(started, () => app);
+      app = await boot(host, { allowTools: true, collaborationHost: { ...port, async startContinuation(request) {
+        if (!started.length) {
+          second.resolve();
+          await waitUntil(() => app.runtime.subagents.list().every(child => app.runtime.effects.pendings.openOf(child.session.id).length === 1));
+        }
+        return port.startContinuation!(request);
+      } } });
+      const { runtime, session, rootRef, start } = app;
+      try {
+        const at = await bound(runtime, session);
+        const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "questions", mode: "build" } });
+        expect((await terminal(run)).type).toBe("completed");
+        await waitUntil(() => stepOf(runtime, at.collaboration).continuation?.state === "armed");
+        first.resolve();
+        await waitUntil(() => started.length >= 2);
+        expect((await terminal(started[1]!)).type).toBe("completed");
+        await waitUntil(() => stepOf(runtime, at.collaboration).continuation?.state === "armed");
+        expect(started).toHaveLength(2);
+        const observed = runtime.waits.list().flatMap(w => w.observations.flatMap(o => o.source?.ref ?? []));
+        expect(observed.sort()).toEqual(runtime.subagents.list().map(child => runtime.effects.pendings.openOf(child.session.id)[0]!.ref.id).sort());
+      } finally { first.resolve(); second.resolve(); await runtime.shutdown(); }
+    });
 
     it("RR-06 两个后台孩子、只有一个结束：第一个一结束就叫醒，不等另一个；那一跑只带结束那个的回报", async () => {
       const parentDone = deferred();

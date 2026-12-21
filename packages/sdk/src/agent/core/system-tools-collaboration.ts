@@ -242,23 +242,23 @@ export function collaborationTools(tool: ToolContext) {
         if (args.yield === true && input.waits !== undefined && dispatched.step !== undefined) {
           /*
            * Yield: this step waits on the child's step (ended either way: a failure is this step's to deal with), and the
-           * run ends after this batch. Once that step ends, this step's continuation goes on with it — the Runtime starts
+           * run ends after this batch. A question or an ending wakes this step's continuation — the Runtime starts
            * nothing itself (docs/slices/taskboard-collaboration.md, 接续).
            */
           const instruction = text(args.instruction, "instruction");
           let waited;
           try {
             waited = await input.waits.arm({
-              on: [{ kind: "node", board: dispatched.step.board, node: dispatched.step.node }],
+              on: [{ kind: "node", board: dispatched.step.board, node: dispatched.step.node, asks: {} }],
               mode: "all", until: "settled", onFailure: "continue", onEarlyContinue: "keep",
             }, generatedWaitReason(`${who} ${dispatched.handle.ref.id}: ${instruction}`, input.waits.maxReasonChars));
           } catch (error) {
             if (abort?.requested() || signal?.aborted) throw error;
             return `${who} ${dispatched.handle.ref.id}${where} was dispatched; the wait could not be confirmed (${errorFromUnknown(error).code}). Check this task with await-subagents.`;
           }
-          if ("already" in waited) return `${who} ${dispatched.handle.ref.id}${where} already ended; go on:\n${describeWait(waited.already)}`;
+          if ("already" in waited) return `${who} ${dispatched.handle.ref.id}${where} has an update; go on:\n${describeWait(waited.already)}`;
           input.waits.yieldTo(dispatched.handle.ref);
-          return `${who} ${dispatched.handle.ref.id}${where} is ${progress}; this run yields now, and this step goes on with its result once its step ends (wait ${waited.parked.ref.id})`;
+          return `${who} ${dispatched.handle.ref.id}${where} is ${progress}; this run yields now, and this step goes on when the child asks or ends (wait ${waited.parked.ref.id})`;
         }
         return `${who} ${dispatched.handle.ref.id}${where} is ${progress}; its result will come back on its own, or await-subagents collects it sooner`;
       }

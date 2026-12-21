@@ -462,7 +462,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
           type: "boolean",
           description:
             "Dispatch in the background, wait on the subagent's step, and end this run after the current tool batch. " +
-            "Your step goes on with its result once that step ends, finished or not. " +
+            "Your step goes on when the subagent asks a question or its step ends. " +
             "Use it when nothing useful can happen until it is done.",
         },
         maxToolCalls: { type: "number", description: "How many tool calls the subagent may make. It gets its own budget." },

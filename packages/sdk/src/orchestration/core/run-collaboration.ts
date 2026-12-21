@@ -384,11 +384,17 @@ export async function armBackgroundWake(input: {
   const step = boards.get(ref).nodes.find((one) => one.id === binding.node);
   if (step?.state !== "running" || step.generation !== binding.generation) return;
   if (step.continuation !== undefined && ["armed", "eligible", "claimed"].includes(step.continuation.state)) return;
-  // A question asked since this run's attempt began, and still open, wakes the step too: the run may not have heard it.
-  // One an earlier wait of the step already woke it for is past.
-  const heard = input.waits.list({ board: binding.board, node: binding.node })
-    .flatMap((wait) => wait.observations.flatMap((one) => (one.source === undefined ? [] : [(one.factAtMs ?? one.atMs) + 1])));
-  const since = Math.max(step.attempts.find((one) => one.run?.id === input.run.id)?.startedAtMs ?? input.nowMs, ...heard);
+  // A sibling can ask after the previous wake settled but before this run began.
+  // Only advance a child's cursor for a question that actually woke this step.
+  const heard = new Map<string, number>();
+  for (const wait of input.waits.list({ board: binding.board, node: binding.node })) {
+    if (wait.state !== "satisfied") continue;
+    wait.on.forEach((condition, i) => {
+      const one = wait.observations[i];
+      if (condition.kind !== "node" || !condition.asks || condition.board !== binding.board || !one?.source || one.status !== "satisfied") return;
+      heard.set(condition.node, Math.max(heard.get(condition.node) ?? 0, (one.factAtMs ?? one.atMs) + 1));
+    });
+  }
   const ended: { readonly on: WaitCondition; readonly name: string }[] = [];
   const going: { readonly on: WaitCondition; readonly name: string }[] = [];
   for (const child of input.subagents.list()) {
@@ -405,7 +411,7 @@ export async function armBackgroundWake(input: {
     const node = at === undefined ? undefined : boards.get(at.board).nodes.find((one) => one.id === at.node);
     if (at === undefined || node === undefined || (child.state === "running" && ["succeeded", "failed", "cancelled"].includes(node.state))) continue;
     (child.state === "running" ? going : ended).push({
-      on: { kind: "node", board: at.board.id, node: at.node, asks: { since } },
+      on: { kind: "node", board: at.board.id, node: at.node, asks: { since: heard.get(at.node) ?? 0 } },
       name: child.character === undefined ? child.ref.id : `${child.ref.id} (${child.character.id})`,
     });
   }
