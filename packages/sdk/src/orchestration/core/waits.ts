@@ -131,7 +131,7 @@ export interface WaitSources {
   /** The first answer to an envelope. */
   replyTo(id: string, nowMs: number): WaitAnswer | undefined | Promise<WaitAnswer | undefined>;
   /** A step, with the session that holds it when one does, and when it ended. */
-  node(board: string, node: string): { readonly state: NodeState; readonly holder?: string; readonly queued?: true; readonly endedAtMs?: number } | undefined;
+  node(board: string, node: string): { readonly state: NodeState; readonly holder?: string; readonly queued?: true; readonly withdrawn?: true; readonly endedAtMs?: number } | undefined;
   /** The latest open question (never an approval) asked by the session that holds a step, when one is open. */
   question?(board: string, node: string): { readonly id: string; readonly revision: number; readonly askedAtMs: number } | undefined;
   /**

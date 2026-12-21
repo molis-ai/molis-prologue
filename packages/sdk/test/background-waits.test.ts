@@ -308,6 +308,25 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
     return { tasks, envelopes, replies, nodes, questions, output, related, unreadable, peeked, kept, board, make, task, arrangement, dropped, failArm: (on: boolean) => { failBoardArm = on; } };
   };
 
+  it.each([
+    ["agent", "running", "waiting"], ["agent", "needs-reconciliation", "needs-reconciliation"],
+    ["agent", "cancelled", "failed"], ["agent", "succeeded", "satisfied"], ["agent", "failed", "failed"],
+    ["app", "running", "failed"], ["explicit", "running", "failed"],
+  ] as const)("撤回子项后只合并后台唤醒，保留其他观察与显式判定 %s %s", async (kind, state, expected) => {
+    const world = setup(), registry = world.make();
+    try {
+      world.nodes.set("p/first", { state: "cancelled" });
+      world.nodes.set("p/second", { state });
+      const arrangement = world.arrangement(["first", "second"].map(node => ({
+        kind: "node", board: "p", node, ...(kind !== "explicit" && { asks: { since: clock } }),
+      })), { mode: "any", until: "settled", onFailure: "continue" });
+      const { wait } = await registry.arm({ session: mintRef("session", "a"), by: kind === "app" ? "app" : "agent",
+        arrangement, reason: "children" }, clock);
+      expect(wait.state).toBe(expected);
+      expect(wait.observations[0]?.status).toBe("failed");
+    } finally { registry.close(); }
+  });
+
   it.each(["initial", "cursor", "restart"] as const)("任一命令成功即可结算，不被旁路慢读阻塞 %s", async phase => {
     const slow = Promise.withResolvers<void>();
     let checking = phase !== "restart";

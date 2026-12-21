@@ -560,7 +560,7 @@ export function assembleDeliveryAndWaits(
     background.subscribe((event) => { if (event.type === "ended") recheckWaits(); }),
     delivery.mailbox.subscribe(() => { recheckWaits(); }),
     boards.subscribe(() => { recheckWaits(); }),
-    subagentRegistry.subscribe(event => { if (event.type === "settled" && event.handle.unstartedRun === event.handle.run.id) recheckWaits(); }),
+    subagentRegistry.subscribe(event => { if (event.type === "settled" && event.handle.state === "cancelled") recheckWaits(); }),
     effects.pendings.subscribe(() => { recheckWaits(); }),
   ];
   const lineageOf = (id: string) => sessionLineage(subagentRegistry, scope.subagentParents, id);
