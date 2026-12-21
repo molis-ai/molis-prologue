@@ -994,6 +994,22 @@ impl Processes {
     /// 掐掉一条还在跑的命令。**整棵树一起**。
     ///
     /// 已经跑完的就是跑完了——`false` 不是失败，是「没有可掐的」。
+    /// The person withdrew consent to run commands without OS isolation on a Host that has none: every command still being
+    /// prepared or running here runs without it, so each one stops (revoked authority stops what it allowed).
+    pub(crate) fn cancel_all(&self) -> Result<(), HostError> {
+        let ids: Vec<String> = self
+            .running
+            .lock()
+            .map_err(|_| process_failed())?
+            .keys()
+            .cloned()
+            .collect();
+        for id in ids {
+            self.cancel_command(&id)?;
+        }
+        Ok(())
+    }
+
     pub fn cancel_command(&self, command_id: &str) -> Result<bool, HostError> {
         let mut running = self.running.lock().map_err(|_| process_failed())?;
         let Some(entry) = running.get_mut(command_id) else {
@@ -1980,6 +1996,41 @@ mod tests {
             std::fs::read_to_string(dir.join("result")).unwrap().trim(),
             "done"
         );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn cancel_all_stops_every_command_still_preparing_or_running() {
+        let host = Processes::default();
+        let dir = std::env::temp_dir().join(format!("cmd-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let options = super::SpawnOptions::default();
+        let queued = host.reserve(Some("queued")).unwrap();
+        host.start_background(
+            "sh",
+            &["-c".into(), "sleep 5; echo late > result".into()],
+            &dir,
+            &[],
+            "running",
+            &options,
+        )
+        .unwrap();
+        host.cancel_all().unwrap();
+        assert!(host.wait_background("running").unwrap().cancelled);
+        let late = host.run_reserved(
+            "sh",
+            &["-c".into(), "echo late > queued".into()],
+            &dir,
+            &[],
+            5000,
+            queued,
+            None,
+            &options,
+        );
+        assert!(late.unwrap().cancelled);
+        assert!(!dir.join("result").exists());
+        assert!(!dir.join("queued").exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

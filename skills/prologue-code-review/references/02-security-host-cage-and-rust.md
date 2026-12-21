@@ -31,7 +31,7 @@
   - Git Skill 安装强制带 `SAFE_GIT_FLAGS`、仅透传 `PATH` 与代理变量、拒参数注入型 `ref`、`.git` 不入包；MCP OAuth 强制回环回调 + `state`/PKCE + 不回显查询参数 + 端点走 Host 地址策略。
 - **Window C OS 命令隔离与 `SYS-17` 锁纪律**：
   - 核查 macOS（`/usr/bin/sandbox-exec` + `seatbelt.json`）、Linux（`/usr/bin/bwrap` + `scripts/linux-seccomp.c` + `linux-isolation.json` + `prologue-connect-relay`）、Windows（`prologue-command-job.exe` 生命周期伴随程序）是否在普通命令、后台、交互、检查、Hook、MCP 之间复用同一冻结启动入口；
-  - 隔离不可用时握手必须诚实报 `capabilities.sandbox = "absent"`，未经明确知情同意（Node `sandboxUnavailable: "user-approved"` / Tauri `set_sandbox_unavailable_consent(app, true)`）在进程创建前即拒（`HOST_CAPABILITY_MISSING`），**绝不静默重试裸进程**；
+  - 隔离不可用时握手必须诚实报 `capabilities.sandbox = "absent"`，未经明确知情同意（Node `sandboxUnavailable: "user-approved"` 或 `setSandboxUnavailableConsent(true)` / Tauri `set_sandbox_unavailable_consent(app, true)`）在进程创建前即拒；撤回后之后的派出照拒，还在跑的命令停下（`HOST_CAPABILITY_MISSING`），**绝不静默重试裸进程**；
   - 隔离态联网只走回环代理并响应撤销；逃出沙箱升级需独立审批，沙箱内批准永不覆盖升级；
   - `SYS-17`：`read-only` 档位拒写盘/命令/交互输入，同步写持档位锁至落盘，进程入口仅持锁至 spawn/输入完成不阻塞收紧，收紧不替代取消已运行进程。
 

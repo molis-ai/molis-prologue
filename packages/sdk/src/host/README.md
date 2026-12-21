@@ -185,11 +185,11 @@ const result = await reader.search({ query: "needle", path: ".", signal });
 
 ### 本机命令隔离
 
-能力表 sandbox 来自实际启动探测。Node 在 macOS 对命令使用 Seatbelt，批准、工作目录、环境和取消仍走原命令链。能力不可用时只允许已有知情同意的 App 在装配 Host 时传 `sandboxUnavailable: "user-approved"`，默认拒命令，报告 HOST_CAPABILITY_MISSING。该选择对有隔离能力的主机无效，不能作为审批。App 持有同意、撤回与是否重建 Host 的决定。
+能力表 sandbox 来自实际启动探测。Node 在 macOS 对命令使用 Seatbelt，批准、工作目录、环境和取消仍走原命令链。能力不可用时默认拒命令，报告 HOST_CAPABILITY_MISSING；已有知情同意的 App 可在装配 Host 时传 `sandboxUnavailable: "user-approved"`，运行中用 `host.setSandboxUnavailableConsent(approved)` 改（与原生 `set_sandbox_unavailable_consent` 对等）。改动管之后派出的命令；撤回时没有隔离的 Host 上还在跑的命令一并停下。该选择对有隔离能力的主机无效，不改能力表，不能作为审批。App 持有同意与撤回的决定，不必为此重建 Host。
 
 Git 诊断只读当前授权工作区的仓库信息，不授予写入项目元数据。受信检出适配器通过 CommandRequest.checkout 点名根下的专用暂存目录与 App 选择的本机仓库。该参数不进入模型工具或通用 CommandPlan，普通请求不取得暂存授权。
 
-Rust/Tauri 与 Node 在 macOS 共用 Seatbelt 策略，在 Linux x64、arm64 上共用 Bubblewrap 参数和由 `scripts/linux-seccomp.c` 生成的过滤器。缺失时，受信原生 App 可调用 `set_sandbox_unavailable_consent(app, approved)` 更新知情同意。每次新建原生 Host 默认未同意。WebView 无此授权写口，已安装的系统隔离不受影响。
+Rust/Tauri 与 Node 在 macOS 共用 Seatbelt 策略，在 Linux x64、arm64 上共用 Bubblewrap 参数和由 `scripts/linux-seccomp.c` 生成的过滤器。缺失时，受信原生 App 可调用 `set_sandbox_unavailable_consent(app, approved)` 更新知情同意，撤回时还在跑的命令一并停下。每次新建原生 Host 默认未同意。WebView 无此授权写口，已安装的系统隔离不受影响。
 
 ### 隔离命令的读写范围
 

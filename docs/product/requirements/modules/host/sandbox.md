@@ -76,7 +76,7 @@ Host 在握手时按本机实际启动结果报告隔离能力。前台、后台
 
 **凭据保护（D-59）。** 固定凭据和 Host 存储直接关系到密钥隔离和 Host 路径边界。命令目录和文件状态在启动时才确定，类型检查和构建检查无法代替运行时检查。Linux 从命令目录开始遍历，先检查根路径本身及其各段，防止从受保护目录内部开始就漏掉保护。落在硬敏感路径或 `.git` 内的挂载不能派出，`node_modules` 只读。其余相邻配置照常可读。
 
-探测失败不妨碍建 Runtime 和普通读写，但未获知情授权不得执行外部命令。App 展示风险并取得用户同意后，可在新 Node Host 装配时提供 `sandboxUnavailable: "user-approved"`。这一声明只在能力缺失时有意义，不会改变能力表，也不能满足 `require: ["sandbox"]` 或关闭已提供的隔离。启动失败不再次执行；唯一的例外是上面所说的 Linux 沙箱在命令开始前没建起来，那时命令确实没跑过，Host 换一份遮挡清单在沙箱里重新启动，绝不裸跑。
+探测失败不妨碍建 Runtime 和普通读写，但未获知情授权不得执行外部命令。App 展示风险并取得用户同意后，可在 Node Host 装配时提供 `sandboxUnavailable: "user-approved"`，运行中用 `setSandboxUnavailableConsent(approved)` 改；改动管之后派出的命令，撤回时还在跑的命令一并停下（撤回的授权停下它放行的事）。这一声明只在能力缺失时有意义，不会改变能力表，也不能满足 `require: ["sandbox"]` 或关闭已提供的隔离。启动失败不再次执行；唯一的例外是上面所说的 Linux 沙箱在命令开始前没建起来，那时命令确实没跑过，Host 换一份遮挡清单在沙箱里重新启动，绝不裸跑。
 
 Node 与 Rust/Tauri 在同一平台使用相同规则。**macOS** 的 Seatbelt 在每次访问时对全盘路径匹配[硬敏感判据](../../kernel/context/ignore.md)，无需遍历。**Linux**（x64、arm64）通过 [Bubblewrap](https://manpages.debian.org/testing/bubblewrap/bwrap.1.en.html) 和 `scripts/linux-seccomp.c` 生成的过滤器隔离命令。根文件系统只读，`/dev`、`/proc`、`/run`、`/sys` 单独隔离。Host 先挂载命令目录，再按具体路径遮挡。
 
@@ -88,7 +88,7 @@ Linux 的按路径挂载方式与 [Claude Code 的 sandbox-runtime](https://gith
 
 验收时用 `pnpm exec vitest run packages/sdk/test/host-isolation-linux.test.ts packages/sdk/test/host-command-directories.live.test.ts packages/sdk/test/host-sandbox.live.test.ts packages/sdk/test/host-sandbox-socket-race.live.test.ts` 检查实际遍历过的目录、隔离命令能读到的内容和网络。用 `pnpm quality:rust` 核对原生 Host。真实 Bubblewrap 行为须在 Linux 验证。
 
-探测实际执行并确认成功，缺少系统工具、内核能力或用户命名空间时照实报告缺失。当前只有 macOS 支持显式启用按次扩大至整个工作区外写入。Linux 仍可按次点名额外路径。缺失时，受信原生 App 可调用 `set_sandbox_unavailable_consent(app, approved)` 更新知情同意。每次新建原生 Host 默认未同意。WebView 无此授权写口，已安装的系统隔离不受影响。
+探测实际执行并确认成功，缺少系统工具、内核能力或用户命名空间时照实报告缺失。当前只有 macOS 支持显式启用按次扩大至整个工作区外写入。Linux 仍可按次点名额外路径。缺失时，受信原生 App 可调用 `set_sandbox_unavailable_consent(app, approved)` 更新知情同意，规则与 Node 相同。每次新建原生 Host 默认未同意。WebView 无此授权写口，已安装的系统隔离不受影响。
 
 前台、后台和交互在直系进程退出但同进程组仍运行时保留取消通路。取消或关闭时停止同组工作，未取消的后台子进程沿用 HP-23 的收尾宽限。已回收的主进程号不用于单独发信号。
 

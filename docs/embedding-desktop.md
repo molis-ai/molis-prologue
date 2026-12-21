@@ -74,7 +74,7 @@ SQLite（`rusqlite` 的 `bundled`），不需要系统装库。存储主密钥�
 
 - **受信任原生 Rust 入口**：
   - `prologue_host_tauri::authorize_workspace(app, path)`：App 确认用户已授权后在 Rust 侧直接签发 `WorkspaceGrant`（与 `workspace_authorize` IPC 共用同一根表）。
-  - `prologue_host_tauri::set_sandbox_unavailable_consent(app, approved)`：仅在握手报 `sandbox: "absent"` 且取得用户知情同意后调用；传 `false` 撤回，下一次派出前生效；支持隔离时该开关无效。
+  - `prologue_host_tauri::set_sandbox_unavailable_consent(app, approved)`：仅在握手报 `sandbox: "absent"` 且取得用户知情同意后调用；传 `false` 撤回，下一次派出前生效，还在跑的命令一并停下；支持隔离时该开关无效。Node Host 的对应入口是 `host.setSandboxUnavailableConsent(approved)`。
   - `prologue_host_tauri::set_command_hosts(app, root_ref, hosts)`：按授权目录替换命令联网白名单（空名单拒绝，不扩张已运行授权）。
 - **平台伴随二进制**（位于 `crates/prologue-host-tauri/src/bin/`）：
   - **Linux 命令联网**：使用 `commandHosts` 时，将 `prologue-connect-relay` 与主程序装在同一目录（在命令私有网络命名空间内通过宿主机 Unix socket 转发受控 HTTP CONNECT）。

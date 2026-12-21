@@ -65,7 +65,8 @@ export type CommandDispatchGuard = (
 
 export interface NodeHostOptions extends NetworkDispatchOptions {
   /** Supply only after the user has accepted running without OS isolation on an unsupported Host.
-   * Ignored on supported Hosts. This never satisfies require: ["sandbox"]. */
+   * Ignored on supported Hosts. This never satisfies require: ["sandbox"]. The App changes it later with
+   * `setSandboxUnavailableConsent`. */
   readonly sandboxUnavailable?: "user-approved";
   /** Opt into separately approved writes outside the workspace on a supported Host. */
   readonly allowCommandEscalation?: boolean;
@@ -147,6 +148,13 @@ export interface NodeHost extends PrologueHost {
   closeStorage(): Promise<void>;
   /** `envCredentials` by label: a credential reference, or `"missing"` when the variable was not set. Never a value. */
   readonly envCredentials: ReadonlyMap<string, ExactRef<"credential"> | "missing">;
+  /**
+   * Trusted App only, after the user decided: whether commands may run while OS isolation is missing, for the commands that
+   * follow (the Node form of the native `set_sandbox_unavailable_consent`). Withdrawing it also stops every command still running
+   * on a Host without isolation. Ignored where isolation works: it never turns isolation off, never changes the capability table and
+   * never satisfies `require: ["sandbox"]`.
+   */
+  setSandboxUnavailableConsent(approved: boolean): Promise<void>;
 }
 
 // Private association for the package's Node composition root. Never exported by the SDK.
@@ -420,6 +428,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
       return processes.closeInteractive(sessionId);
     },
     cancelCommand: (commandId) => processes.cancelCommand(commandId),
+    setSandboxUnavailableConsent: (approved) => processes.setUnisolatedConsent(approved === true),
     async listCheckpoints(input) {
       return checkpoints.listCheckpoints(input.rootRef.id, input.sessionId);
     },

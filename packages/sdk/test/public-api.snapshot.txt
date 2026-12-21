@@ -6440,6 +6440,7 @@ export interface NodeHost extends PrologueHost {
     }): ReturnType<PrologueHost["authorizeRoot"]>;
     closeStorage(): Promise<void>;
     readonly envCredentials: ReadonlyMap<string, ExactRef<"credential"> | "missing">;
+    setSandboxUnavailableConsent(approved: boolean): Promise<void>;
 }
 
 host/plugin/node.d.ts :: NodeHostOptions
