@@ -591,8 +591,14 @@ export function wireToolRunner(
           limits: config.tool.code,
           allowed: [...launch.toolSpecs().map(one => one.name), ...launch.listedToolNames()],
           authorize: ({ call, args }) => {
-            // Expressions only supply values. The keys already select the executor, even inside a loop.
-            if (launch.dispatchTool?.name === call) launch.dispatchTool.resolve(args);
+            if (launch.dispatchTool?.name !== call) return;
+            // Validate the actual child fields of literal and constructed objects before the first write.
+            // A loop item or prior result only reveals its fields at execution. Check its grant here too.
+            const value = args.subagent;
+            if (!value || typeof value !== "object") { launch.dispatchTool.resolve(args); return; }
+            const child = "literal" in value ? value.literal : "item" in value || "from" in value ? {}
+              : "object" in value ? value.object : value.list;
+            launch.dispatchTool.resolve({ ...args, subagent: child });
           },
           run: ({ tool, args }) => innerStep(launch.dispatchTool?.name === tool
             ? launch.dispatchTool.resolve(args) : { name: tool, args }, outer),

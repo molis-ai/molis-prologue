@@ -75,6 +75,12 @@ describe("subagent-workspaces", () => {
         step("old", "dispatch-subagent", { ...child, idempotencyKey: "hidden" }),
         step("mixed", "delegate-work", { subagent: child, brief: "wrong target" }),
         step("lost-scope", "delegate-work", { brief: "wrong target", network: { web: false } }),
+        ...[{ literal: { ...child, brief: "lost material" } },
+          { object: { instruction: { literal: "review" }, brief: { literal: "lost material" } } }].map((value, i) =>
+          call("wrong-scope-" + i, { steps: [
+            { id: "write", call: "delegate-work", args: { brief: { literal: "must stay unwritten" } } },
+            { id: "native", call: "delegate-work", args: { subagent: value } },
+          ] }, "run-script")),
         step("valid", "delegate-work", { subagent: child }), says("script child result"), says("finished"),
       ] });
       let wrote = false;
@@ -86,7 +92,9 @@ describe("subagent-workspaces", () => {
           agent: { idempotencyKey: "dispatch-script", mode: "build", toolNames: ["dispatch-subagent", "delegate-work", "run-script"] },
           subagents: { dispatchAs: "delegate-work" },
           tools: [{ registration: { name: "delegate-work", effectKind: "external_send", timeoutMs: 5_000,
-            description: "App assignment", parameters: { type: "object", properties: { brief: { type: "string" } }, required: ["brief"] } },
+            description: "App assignment", parameters: { type: "object", properties: {
+              brief: { type: "string" }, literal: { type: "string" }, object: { type: "string" }, item: { type: "boolean" },
+            }, required: ["brief"] } },
             run: async () => { wrote = true; return { text: "unexpected" }; } }],
         });
         const { events, toolResults } = await terminalOf(started.run);
@@ -94,7 +102,9 @@ describe("subagent-workspaces", () => {
         expect(toolResults[1]).toContain("subagent");
         expect(wrote).toBe(false);
         expect(toolResults[2]).toContain("subagent");
-        expect(toolResults[3]).toContain("script child result");
+        expect(toolResults[3]).toContain("subagent");
+        expect(toolResults[4]).toContain("subagent");
+        expect(toolResults[5]).toContain("script child result");
         expect(runtime.subagents.list()).toHaveLength(1);
         expect(events.at(-1)?.type).toBe("completed");
       } finally { await runtime.shutdown(); }
