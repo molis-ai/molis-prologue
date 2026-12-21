@@ -75,6 +75,8 @@ export async function driveAgentRun(
     | "mutator"
     | "toolSpecs"
     | "listedToolNames"
+    | "dispatchTool"
+    | "splitSpecs"
     | "assertMounted"
     | "memoryContext"
     | "tokenCounter"
@@ -309,6 +311,7 @@ export async function driveAgentRun(
           frozen,
           toolSpecs,
           listedToolNames,
+          ...(launch.dispatchTool && { dispatchTool: launch.dispatchTool }),
           /*
            * 前缀每一轮现取，和上面那份工具名单同一个道理：接管换了
            * 角色之后，下一轮拿到的是新角色那一包。
@@ -346,7 +349,7 @@ export async function driveAgentRun(
             const actor = runCells.character;
             return () => {
               if (runCells.character !== actor) return false;
-              const visible = [...toolSpecs().map(one => one.name), ...listedToolNames()];
+              const visible = launch.splitSpecs().all.map(one => one.name);
               if (!visible.includes(tool)) return false;
               const { entries } = skillSnapshot.catalog({ capabilities: visible, ids: names });
               return names.every(id => entries.some(entry => entry.id === id &&

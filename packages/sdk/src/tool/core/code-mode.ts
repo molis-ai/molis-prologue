@@ -109,7 +109,8 @@ export interface CodeRun {
 }
 
 /** Read and execution share the same declaration order and shape rules. */
-function inspectScript(script: CodeScript, limits: CodeBudget, source = script) {
+type CheckCall = (step: Extract<CodeStep, { call: string }>) => void;
+function inspectScript(script: CodeScript, limits: CodeBudget, source = script, authorize?: CheckCall) {
   if (!Array.isArray(script?.steps) || script.steps.length === 0) {
     throw createPrologueError("CODE_MODE_INVALID", "That script has no steps.");
   }
@@ -142,6 +143,7 @@ function inspectScript(script: CodeScript, limits: CodeBudget, source = script) 
       if (!original || !("call" in original) || original.call !== step.call) {
         throw createPrologueError("CODE_MODE_INVALID", "A tool changed during script preparation.");
       }
+      authorize?.(step);
       calls.set(step.id, original);
       names.add(step.call);
     } else {
@@ -168,8 +170,8 @@ interface ScriptRequest {
 }
 
 /** Preflight every referenced tool before the first effect. */
-function approve(input: ScriptRequest, limits: CodeBudget, source?: CodeScript) {
-  const declared = inspectScript(input.script, limits, source);
+function approve(input: ScriptRequest, limits: CodeBudget, source?: CodeScript, authorize?: CheckCall) {
+  const declared = inspectScript(input.script, limits, source, authorize);
   const named = declared.tools;
   const allowed = new Set(input.allowed);
   const missing = named.filter((one) => !allowed.has(one));
@@ -308,6 +310,8 @@ export async function runCodeScript(input: {
 }
 
 export async function runScopedCodeScript(input: Omit<Parameters<typeof runCodeScript>[0], "run"> & {
+  /** Inspect the captured argument keys of every call, including loop bodies, before any step runs. */
+  readonly authorize?: CheckCall;
   readonly run: (request: Parameters<CodeToolRunner>[0]) => Promise<StepOutput>;
 }, signal?: AbortSignal): Promise<CodeRun> {
   const limits = resolveCodeBudget(input.limits);
@@ -316,7 +320,7 @@ export async function runScopedCodeScript(input: Omit<Parameters<typeof runCodeS
   let plan: CodeScript;
   try { plan = structuredClone(script); }
   catch { throw createPrologueError("CODE_MODE_INVALID", "The script could not be captured before execution."); }
-  const declared = approve({ script: plan, allowed }, limits, script);
+  const declared = approve({ script: plan, allowed }, limits, script, input.authorize);
   const clock = Number.isFinite(limits.maxMs) ? now : undefined;
   if (Number.isFinite(limits.maxMs) && typeof clock !== "function") {
     throw createPrologueError("CODE_MODE_INVALID", "Provide a monotonic clock for an explicit maxMs budget.");

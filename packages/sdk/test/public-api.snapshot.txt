@@ -1664,6 +1664,13 @@ export interface AgentLoopInput {
         readonly frozen: FrozenStart;
         readonly toolSpecs: (references?: () => ReadonlySet<string>) => readonly ToolSpec[];
         readonly listedToolNames?: () => readonly string[];
+        readonly dispatchTool?: {
+            readonly name: string;
+            resolve(args: Readonly<Record<string, unknown>>): {
+                readonly name: string;
+                readonly args: Readonly<Record<string, unknown>>;
+            };
+        };
         readonly defaultIncludeUsage?: boolean;
         readonly handoffPending?: boolean;
         readonly takeHistoryFilter?: () => readonly import("./handoff.js").HistoryFilterKind[];
@@ -2078,6 +2085,7 @@ export interface SubagentRunOptions {
     readonly requireWorkspace?: boolean;
     readonly parentReads?: boolean;
     readonly admission?: "app";
+    readonly dispatchAs?: string;
     readonly childScope?: (enter: () => void) => void;
     readonly onStarted?: SubagentStartedObserver;
 }

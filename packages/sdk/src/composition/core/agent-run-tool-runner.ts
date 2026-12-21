@@ -83,6 +83,9 @@ export function wireToolRunner(
     | "mutator"
     | "ceilingTools"
     | "splitSpecs"
+    | "dispatchTool"
+    | "toolSpecs"
+    | "listedToolNames"
     | "available"
     | "promptMessages"
     | "packFor"
@@ -156,7 +159,7 @@ export function wireToolRunner(
   /** This session's lineage: the sessions above it (`lineageOf`) and the subagents below it. */
   const sameLineage = (id: string): ReadonlySet<string> =>
     new Set([...lineageOf(id), ...sessionTreeDescendants(id, subagentRegistry.links())]);
-  /** 这一跑授权的全部工具名（`splitSpecs().all`：系统 + 插件 / 包 / MCP + 动态，含延后的），每轮现算；脚本和技能都认它。 */
+  /** 这一跑授权的全部工具名（`splitSpecs().all`：系统 + 插件 / 包 / MCP + 动态，含延后的），每轮现算；技能按实际授权复核。 */
   const authorizedToolNames = (): readonly string[] => splitSpecs().all.map((one) => one.name);
 
   /** A wait on this run's own step, written on the board and in the registry before the run is told it may yield. */
@@ -586,8 +589,13 @@ export function wireToolRunner(
         runScopedCodeScript({
           script,
           limits: config.tool.code,
-          allowed: authorizedToolNames(), // 含延后只列名字的：模型能直呼的，脚本也点得到。
-          run: ({ tool, args }) => innerStep({ name: tool, args }, outer),
+          allowed: [...launch.toolSpecs().map(one => one.name), ...launch.listedToolNames()],
+          authorize: ({ call, args }) => {
+            // Expressions only supply values. The keys already select the executor, even inside a loop.
+            if (launch.dispatchTool?.name === call) launch.dispatchTool.resolve(args);
+          },
+          run: ({ tool, args }) => innerStep(launch.dispatchTool?.name === tool
+            ? launch.dispatchTool.resolve(args) : { name: tool, args }, outer),
           // **单调读数**：墙钟往回跳一下就能让超时的脚本又「没超」。
           now: async () => (await scope.runtime.readClock()).monotonicMs,
         }, outer.signal),

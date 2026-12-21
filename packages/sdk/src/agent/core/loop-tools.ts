@@ -84,6 +84,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     let truncated = false;
     try {
       const early = earlyStarts.get(call);
+      let executing = call;
       if (early === undefined) {
         /*
          * 只跑**这一次请求摆出来、这一跑也调得动**的名字（`mayRunCall`）。别的——编出来的、历史里旧角色的、
@@ -97,7 +98,12 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
           );
         }
         // 这棵会话树暂停着改写（有一笔结果未知的写）：这一下停住，不吃工具次数、不进执行器，结果照常交回模型。
-        const paused = input.work.invoker.pausedFor?.(call.name);
+        const dispatch = input.recipe.dispatchTool;
+        if (dispatch?.name === call.name) {
+          const target = dispatch.resolve(call.input);
+          executing = { ...call, name: target.name, input: target.args };
+        }
+        const paused = input.work.invoker.pausedFor?.(executing.name);
         if (paused !== undefined) throw paused;
         /*
          * 工具次数也走预算，**在派出去之前**。
@@ -108,7 +114,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
         budget.toolCallStarted();
       }
       // 先开跑过的取现成结果；没跑过的（屏障，或先开时核不过的）现在跑。名单和预算先开那一步已经核过。
-      const observed = await (early ?? invokeCall(call, await input.run.now(), turnState.callId));
+      const observed = await (early ?? invokeCall(executing, await input.run.now(), turnState.callId));
       const sources = observationSourcesOf(observed);
       dependencies = [...new Set(sources.flatMap(source => typeof source !== "string" && "resource" in source ? [source.resource] : []))];
       const skills = sources.flatMap(source => typeof source !== "string" && "skill" in source ? [source.skill] : []);

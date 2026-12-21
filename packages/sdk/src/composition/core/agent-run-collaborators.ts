@@ -266,6 +266,8 @@ export function wireRunCollaborators(
     }, nowMs, config.tool.observation);
     return withObservationSources({ text }, sources);
   };
+  // Recheck catalog collisions at the same synchronous boundary that freezes the executor.
+  if (launch.subagentOptions?.dispatchAs) launch.visibleCatalog();
   const invoker: AgentLaunch["invoker"] = buildInvoker(config.tool, () => {
     if (runCells.currentRunId === undefined) return undefined;
     // 绑了板的跑，每次过门现看板：绑定节点在跑、代次还是这一跑的才盖，否则不盖（`runningStepOf`）。

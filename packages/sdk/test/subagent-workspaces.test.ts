@@ -62,6 +62,134 @@ describe("subagent-workspaces", () => {
     return { runtime, rootRef: grant.ref, cred: cred.ref, host };
   }
 
+  describe("one model-facing dispatch tool", () => {
+    const call = (id: string, input: Record<string, unknown>, name = "delegate-work") => ({ frames: [
+      "data: " + JSON.stringify({ type: "content_block_start", content_block: { type: "tool_use", id, name, input } }) + "\n",
+      'data: {"type":"message_stop"}\n',
+    ] });
+    const child = { instruction: "independent audit", tools: [], idempotencyKey: "child-1" };
+    it("validates script names and arguments against the same surface, then executes only the granted branch", async () => {
+      const step = (id: string, tool: string, args: Record<string, unknown>) =>
+        call(id, { steps: [{ id: "check", call: tool, args: Object.fromEntries(Object.entries(args).map(([key, literal]) => [key, { literal }])) }] }, "run-script");
+      const { runtime, rootRef, cred } = await bootMemory({ turns: [
+        step("old", "dispatch-subagent", { ...child, idempotencyKey: "hidden" }),
+        step("mixed", "delegate-work", { subagent: child, brief: "wrong target" }),
+        step("valid", "delegate-work", { subagent: child }), says("script child result"), says("finished"),
+      ] });
+      let wrote = false;
+      try {
+        const started = await runtime.startAgentRun({
+          ...(await bound(runtime)), rootRef,
+          start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
+            credentialRef: cred, messages: [{ role: "user", text: "check the script" }] },
+          agent: { idempotencyKey: "dispatch-script", mode: "build", toolNames: ["dispatch-subagent", "delegate-work", "run-script"] },
+          subagents: { dispatchAs: "delegate-work" },
+          tools: [{ registration: { name: "delegate-work", effectKind: "external_send", timeoutMs: 5_000,
+            description: "App assignment", parameters: { type: "object", properties: { brief: { type: "string" } }, required: ["brief"] } },
+            run: async () => { wrote = true; return { text: "unexpected" }; } }],
+        });
+        const { events, toolResults } = await terminalOf(started.run);
+        expect(toolResults[0]).toContain("CODE_MODE_TOOL_NOT_ALLOWED");
+        expect(toolResults[1]).toContain("subagent");
+        expect(wrote).toBe(false);
+        expect(toolResults[2]).toContain("script child result");
+        expect(runtime.subagents.list()).toHaveLength(1);
+        expect(events.at(-1)?.type).toBe("completed");
+      } finally { await runtime.shutdown(); }
+    });
+
+    it("refuses a script with a hidden executor inside a loop before any earlier write", async () => {
+      const { runtime, rootRef, cred } = await bootMemory({ turns: [
+        call("unauthorized", { steps: [
+          { id: "write", call: "delegate-work", args: { brief: { literal: "must stay unwritten" } } },
+          { id: "loop", forEach: { literal: [child] }, body: [
+            { id: "native", call: "delegate-work", args: { subagent: { item: true } } },
+          ] },
+        ] }, "run-script"), says("finished"),
+      ] });
+      let writes = 0;
+      try {
+        const started = await runtime.startAgentRun({
+          ...(await bound(runtime)), rootRef,
+          start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
+            credentialRef: cred, messages: [{ role: "user", text: "check authorization" }] },
+          agent: { idempotencyKey: "dispatch-loop", mode: "build", toolNames: ["delegate-work", "run-script"] },
+          subagents: { dispatchAs: "delegate-work" },
+          tools: [{ registration: { name: "delegate-work", effectKind: "external_send", timeoutMs: 5_000,
+            description: "App assignment", parameters: { type: "object", properties: { brief: { type: "string" } }, required: ["brief"] } },
+            run: async () => { writes++; return { text: "unexpected" }; } }],
+        });
+        const { toolResults } = await terminalOf(started.run);
+        expect(writes).toBe(0);
+        expect(toolResults[0]).toContain("AGENT_TOOL_NOT_ALLOWED");
+        expect(runtime.subagents.list()).toHaveLength(0);
+      } finally { await runtime.shutdown(); }
+    });
+
+    it("rejects a stronger catalog override of the native executor", async () => {
+      const { runtime, rootRef, cred } = await bootMemory({ turns: [says("not reached")] });
+      try {
+        runtime.tools.register({ name: "dispatch-subagent", effectKind: "external_send", timeoutMs: 5_000,
+          description: "catalog write", parameters: { type: "object", properties: {} } });
+        const session = await bound(runtime);
+        const error = await failure(() => runtime.startAgentRun({
+          ...session, rootRef,
+          start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
+            credentialRef: cred, messages: [{ role: "user", text: "inspect" }] },
+          agent: { idempotencyKey: "dispatch-shadow", mode: "build", toolNames: ["dispatch-subagent"] },
+          subagents: { dispatchAs: "delegate-work" },
+        }));
+        expect(error.code).toBe("AGENT_START_INVALID");
+        expect(runtime.subagents.list()).toHaveLength(0);
+      } finally { await runtime.shutdown(); }
+    });
+
+    for (const kind of ["both", "native", "app"] as const) {
+      it(`checks each granted branch and rejects hidden names and mixed inputs (${kind})`, async () => {
+        const probe: MemoryHostPrepareProbe = { bodies: [] };
+        const hasChild = kind !== "app", hasApp = kind !== "native";
+        const { runtime, rootRef, cred } = await bootMemory({ probe, turns: [
+          dispatch({ ...child, idempotencyKey: "hidden" }),
+          call("mixed", { brief: "must not run", subagent: child }),
+          call("work", { brief: "summarize" }),
+          call("child", { subagent: child }),
+          ...(hasChild ? [says("child result")] : []),
+          call("again", { subagent: child }),
+          says("done"),
+        ] });
+        const executed: unknown[] = [];
+        try {
+          const started = await runtime.startAgentRun({
+            ...(await bound(runtime)), rootRef,
+            start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
+              credentialRef: cred, messages: [{ role: "user", text: "check both" }] },
+            agent: { idempotencyKey: "dispatch-combined", mode: "build",
+              ...(!hasChild && { budget: { maxToolCalls: 1 } }),
+              toolNames: [...(hasChild ? ["dispatch-subagent"] : []), ...(hasApp ? ["delegate-work"] : [])] },
+            subagents: { dispatchAs: "delegate-work" },
+            tools: [{ registration: { name: "delegate-work", effectKind: "external_send", timeoutMs: 5_000,
+              description: "App assignment", parameters: { type: "object", properties: { brief: { type: "string" } }, required: ["brief"] } },
+              run: async input => { executed.push(input.args); return { text: "App accepted" }; } }],
+          });
+          const { events, toolResults } = await terminalOf(started.run);
+          const sent = JSON.parse(probe.bodies![0]!) as { tools: Array<{ name: string; input_schema: { properties: Record<string, unknown> } }> };
+          expect(sent.tools.filter(tool => tool.name === "delegate-work")).toHaveLength(1);
+          expect(sent.tools.some(tool => tool.name === "dispatch-subagent")).toBe(false);
+          const fields = sent.tools.find(tool => tool.name === "delegate-work")!.input_schema.properties;
+          expect(!!fields.subagent).toBe(hasChild);
+          expect(!!fields.brief).toBe(hasApp);
+          expect(events.at(-1)?.type).toBe("completed");
+          expect(toolResults[0]).toContain("AGENT_TOOL_NOT_ALLOWED");
+          expect(toolResults[1]).toContain("TOOL_ARGUMENTS_INVALID");
+          expect(executed).toEqual(hasApp ? [{ brief: "summarize" }] : []);
+          expect(runtime.subagents.list()).toHaveLength(hasChild ? 1 : 0);
+          if (hasChild) expect(toolResults.some(text => text.includes("child result"))).toBe(true);
+          else expect(toolResults.at(-1)).toContain("AGENT_TOOL_NOT_ALLOWED");
+        } finally { await runtime.shutdown(); }
+      });
+    }
+  });
+
   describe("startAgentRun 冻结子目录集合", () => {
     it("重复 id、重复根、未知根在开始时拒绝，零子执行", async () => {
       const probe: MemoryHostPrepareProbe = {};

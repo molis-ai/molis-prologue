@@ -23,7 +23,7 @@ export function poolWidthOf(scope: LoopScope): number {
 export function startAhead(scope: LoopScope, turnState: TurnState, index: number, from: number, modelCallId: string | undefined): boolean {
   const { input, budget, earlyStarts, runCancelled, needsReconcile, invokeCall } = scope;
   const call = turnState.pending[index];
-  if (call === undefined || earlyStarts.has(call)) return false;
+  if (call === undefined || call.name === input.recipe.dispatchTool?.name || earlyStarts.has(call)) return false;
   // 池满了：已经开跑、还没交回结果的就是在飞的。
   if (index - from >= poolWidthOf(scope)) return false;
   // 只开连着的一段：前面有一条没开（屏障、核不过的），这一条就等原路。
