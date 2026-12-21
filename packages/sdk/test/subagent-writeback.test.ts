@@ -125,7 +125,7 @@ describe("subagent-writeback", () => {
     }
   }
 
-  async function boot(host: PrologueHost, extra: { readonly collaborationHost?: CollaborationHost; readonly allowTools?: true; readonly reasonBudget?: number } = {}) {
+  async function boot(host: PrologueHost, extra: { readonly collaborationHost?: CollaborationHost; readonly allowTools?: true; readonly reasonBudget?: number; readonly config?: { waits: { maxConditions: number } } } = {}) {
     const { allowTools, reasonBudget, ...rest } = extra;
     const runtime = await createRuntime({
       app: APP,
@@ -448,7 +448,7 @@ describe("subagent-writeback", () => {
       return { ...booted, started, at: await bound(booted.runtime, booted.session) };
     };
 
-    it("RR-07 等第一项唤醒被领取时第二项发问，两个问题各送达一次", async () => {
+    it.each(["default", "bounded"] as const)("RR-07 等第一项唤醒被领取时第二项发问，两个问题各送达一次 %s", async budget => {
       const first = deferred(), second = deferred();
       const { host } = routedHost({
         script: {
@@ -461,7 +461,8 @@ describe("subagent-writeback", () => {
       const started: Run[] = [];
       let app!: Awaited<ReturnType<typeof boot>>;
       const port = appPort(started, () => app);
-      app = await boot(host, { allowTools: true, collaborationHost: { ...port, async startContinuation(request) {
+      app = await boot(host, { allowTools: true, ...(budget === "bounded" && { config: { waits: { maxConditions: 1 } } }),
+        collaborationHost: { ...port, async startContinuation(request) {
         if (!started.length) {
           second.resolve();
           await waitUntil(() => app.runtime.subagents.list().every(child => app.runtime.effects.pendings.openOf(child.session.id).length === 1));
@@ -512,6 +513,40 @@ describe("subagent-writeback", () => {
       await runtime.shutdown();
     });
 
+    it("RR-06 第二个孩子在父续轮最后一条回复期间结束，结果另行唤醒且只交付一次", async () => {
+      const first = deferred(), second = deferred(), replying = deferred(), finish = deferred();
+      const { host, bodies } = routedHost({
+        script: {
+          parent: ["A", "B"].map(key => dispatchChild({ background: true, idempotencyKey: key, instruction: "CHILD: " + key })).concat([says("delegated")]),
+          child: [says("first proof"), says("later proof")],
+          woken: [says("first arrived"), says("both arrived")],
+        },
+        hold(who, nth) {
+          if (who === "child") return nth === 0 ? first.promise : second.promise;
+          if (who === "woken" && nth === 0) { replying.resolve(); return finish.promise; }
+        },
+      });
+      const { runtime, rootRef, start, started, at } = await bootWithApp(host);
+      try {
+        const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "two-turns", mode: "build" } });
+        expect((await terminal(run)).type).toBe("completed");
+        await waitUntil(() => stepOf(runtime, at.collaboration).continuation?.state === "armed");
+        first.resolve();
+        await replying.promise;
+        second.resolve();
+        await waitUntil(() => runtime.subagents.list().every(item => item.state === "completed"));
+        finish.resolve();
+        await waitUntil(() => started.length >= 2);
+        expect((await terminal(started[1]!)).type).toBe("completed");
+        const answers = bodies.filter(item => item.who === "woken");
+        expect(answers).toHaveLength(2);
+        expect(answers[0]!.body).not.toContain("later proof");
+        expect(answers[1]!.body.split("later proof")).toHaveLength(2);
+        expect(await sessionCommands(at.session).pendingInjections()).toHaveLength(0);
+        expect(runtime.ledgerFailures).toEqual([]);
+      } finally { first.resolve(); second.resolve(); finish.resolve(); await runtime.shutdown(); }
+    });
+
     it("RR-06 孩子在父亲最后一轮里结束（没被提醒过）：收工后照样叫醒，那一跑带它的回报一次", async () => {
       const childEnded = deferred();
       const { host, bodies } = routedHost({
@@ -535,7 +570,7 @@ describe("subagent-writeback", () => {
       await runtime.shutdown();
     });
 
-    it("RR-07 孩子在父跑期间问的、到收工时还开着的问题：收工后照样叫醒（since 取这一跑开始的时刻）", async () => {
+    it("RR-07 孩子在父跑期间问的、到收工时还开着的问题：收工后照样叫醒", async () => {
       let bodiesRef: { who: Who }[] = [];
       const { host, bodies } = routedHost({
         script: {

@@ -2117,6 +2117,43 @@ describe("subagent-writeback", () => {
       expect((await runtime.sessions.inspectRecovery(session.ref)).runs).toEqual([]);
     });
 
+    it.each(["parked", "queued"] as const)("RR-07 领取前重启，第二个孩子仍能叫醒同一步骤 %s", async mode => {
+      const gates = [deferred(), deferred()], admission = Promise.withResolvers<() => void>();
+      let children = 0, assigned = 0;
+      const { host } = scriptedNodeHost(temp("wb-two-"), {
+        parent: ["A", "B"].map(key => dispatchChild({ background: true, tools: ["ask-user"], idempotencyKey: key, instruction: "CHILD: " + key })).concat([says("delegated")]),
+        child: [calls("q1", "ask-user", { why: "First?" }), calls("q2", "ask-user", { why: "Second?" })],
+        woken: [says("first heard")],
+      }, who => who === "child" ? gates[children++]?.promise : undefined);
+      const collaborationHost: CollaborationHost = { async admitDispatch() { return { admit: true }; }, async beforeChildDispatch() { return () => {}; } };
+      const { runtime, session, rootRef, start } = await boot(host, { collaborationHost });
+      const at = await bound(runtime, session);
+      const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "siblings", mode: "build" },
+        subagents: { admission: "app", onStarted({ defer }) { if (++assigned === 2 && mode === "queued") defer("held", admission.promise); } } });
+      expect((await terminal(run)).type).toBe("completed");
+      await vi.waitFor(() => expect(runtime.waits.list()[0]?.on).toHaveLength(2));
+      gates[0]!.resolve();
+      await vi.waitFor(() => expect(runtime.waits.list()[0]?.state).toBe("satisfied"));
+      gates[1]!.resolve();
+      const asks = () => runtime.subagents.list().flatMap(child => runtime.effects.pendings.openOf(child.session.id).map(q => q.ref.id));
+      await vi.waitFor(() => expect(asks()).toHaveLength(mode === "queued" ? 1 : 2));
+      const questions = asks().sort();
+      const ref = runtime.subagents.list()[0]!.authority!.board;
+      await runtime.shutdown();
+      const next = await boot(host, { collaborationHost });
+      const same = (await next.runtime.sessions.open(session.ref))!;
+      const prior = next.runtime.boards.get(ref).nodes.find(node => node.id === at.collaboration.node)!;
+      expect(prior.continuation?.state).toBe("eligible");
+      const resumed = await next.runtime.startAgentRun({ session: same, collaboration: at.collaboration, rootRef: next.rootRef,
+        start: { ...next.start, messages: [{ role: "user", text: "resume: subagent" }] }, agent: { idempotencyKey: prior.continuation!.requestKey, mode: "build" }, history: "session" });
+      expect((await terminal(resumed.run)).type).toBe("completed");
+      await vi.waitFor(() => expect(next.runtime.waits.list()).toHaveLength(2));
+      const waits = next.runtime.waits.list();
+      expect(waits[1]!.on).toHaveLength(2);
+      expect(waits[1]!.state).toBe(mode === "queued" ? "waiting" : "satisfied");
+      expect(waits.flatMap(wait => wait.observations.flatMap(one => one.source?.ref ?? [])).sort()).toEqual(questions);
+    });
+
     it("让出：父跑收工，孩子一结束，App 用接续的请求键在同一条 Session 上起下一跑，孩子的回报与等待结束都在那一轮里", async () => {
       const parentDone = deferred();
       const { host, bodies } = scriptedNodeHost(

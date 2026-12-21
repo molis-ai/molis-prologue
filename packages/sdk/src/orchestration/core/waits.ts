@@ -465,7 +465,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
   const stillHeld = (wait: HeldWait) => wait.scope.kind === "session" ||
     input.sources.holds(wait.scope.board, wait.scope.node, wait.ref.id);
   const shutdown = new AbortController();
-  const { validate, sessionOf, pathBack, assess, interrupt } = createWaitObservations(input, active, shutdown.signal);
+  const { validate, sessionOf, pathBack, assess, interrupt } = createWaitObservations(input, active, held, shutdown.signal);
   const enqueueBoardSettle = (
     item: Omit<PendingBoardSettle, "attempts" | "nextAtMs">,
     nowMs: number,

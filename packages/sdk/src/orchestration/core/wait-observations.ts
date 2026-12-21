@@ -1,12 +1,31 @@
 import { armBoundedTimeout, awaitWhileActive, createPrologueError, parsePattern } from "../../kernel/core/index.js";
 import { commandProgress, type CommandProgress } from "./background.js";
 import { judgeWait, type WaitSources, type HeldWait, type WaitCondition, type ConditionObservation, type WaitState } from "./waits.js";
+import type { RunBinding } from "./taskboard-contract.js";
 const invalid = (message: string): never => { throw createPrologueError("WAIT_CONDITION_INVALID", message); };
 const STEP_NEEDS_RECONCILIATION = "the step needs reconciliation";
 
+/** Exact identities from the same session and board generation, independent of clock order. */
+export function heardQuestions(history: Iterable<HeldWait>, session: string, binding: RunBinding) {
+  const heard = new Map<string, Set<string>>();
+  for (const previous of history) {
+    const { scope } = previous;
+    if (previous.state !== "satisfied" || previous.by !== "agent" || previous.session.id !== session
+      || scope.kind !== "board-step" || scope.board !== binding.board || scope.node !== binding.node || scope.generation !== binding.generation) continue;
+    previous.on.forEach((condition, i) => {
+      const one = previous.observations[i];
+      if (condition.kind !== "node" || !condition.asks || condition.board !== binding.board || !one?.source?.ref || one.status !== "satisfied") return;
+      const refs = heard.get(condition.node) ?? new Set<string>();
+      refs.add(one.source.ref);
+      heard.set(condition.node, refs);
+    });
+  }
+  return heard;
+}
+
 /** Observations and cycle checks share only the wait's declared sources; they perform no wait effects. */
 export function createWaitObservations(input: { readonly sources: WaitSources; readonly now: () => Promise<number> },
-  held: ReadonlyMap<string, HeldWait>, closed: AbortSignal) {
+  active: ReadonlyMap<string, HeldWait>, history: ReadonlyMap<string, HeldWait>, closed: AbortSignal) {
 
 
   /**
@@ -60,7 +79,7 @@ export function createWaitObservations(input: { readonly sources: WaitSources; r
       if (at === to) return path;
       if (seen.has(at)) return undefined;
       seen.add(at);
-      for (const wait of held.values()) {
+      for (const wait of active.values()) {
         if (wait.scope.kind === "session" || wait.state !== "waiting" || wait.session.id !== at) continue;
         for (const condition of wait.on) {
           const next = sessionOf(condition);
@@ -103,6 +122,7 @@ export function createWaitObservations(input: { readonly sources: WaitSources; r
       done.abort();
     });
     const withdrawn = new Set<number>();
+    let heard: ReturnType<typeof heardQuestions> | undefined;
     const look = async (condition: WaitCondition, index: number): Promise<ConditionObservation> => {
       const prior = wait.observations[index];
       const check = async (): Promise<ConditionObservation> => {
@@ -117,6 +137,11 @@ export function createWaitObservations(input: { readonly sources: WaitSources; r
           } : undefined;
         const { cancelledNode, ...one } = await observe(condition, nowMs, wait.session.id, prior, signal, anchor);
         if (cancelledNode) withdrawn.add(index);
+        if (one.source?.ref && condition.kind === "node" && condition.asks && condition.asks.since === undefined
+          && wait.by === "agent" && wait.scope.kind === "board-step" && wait.scope.board === condition.board) {
+          heard ??= heardQuestions(history.values(), wait.session.id, wait.scope);
+          if (heard.get(condition.node)?.has(one.source.ref)) return { status: "pending", atMs: nowMs };
+        }
         if (deadlineMs === undefined || condition.kind === "external" || signal.aborted) return one;
         return { ...one, atMs: Math.max(nowMs, await input.now()) };
       };

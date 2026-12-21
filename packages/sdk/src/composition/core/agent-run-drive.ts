@@ -1,7 +1,7 @@
 import { assertSubagentModel } from "../../orchestration/core/index.js";
 import { bindRunObjective, dispatchReceipt } from "../../agent/core/index.js";
 import { wrapInputNote } from "../../context/core/index.js";
-import { receiveAcceptedInjections } from "./subagent-injections.js";
+import { pendingChildUpdates, receiveAcceptedInjections } from "./subagent-injections.js";
 /**
  * **开始一次 Agent 运行的驱动：Run 的函数体，和开跑之后的订阅。**
  */
@@ -534,7 +534,7 @@ export async function driveAgentRun(
  * 父亲被取消时孩子一起停。**挂在事件上而不是包一层 `cancel`**：取消也可能从别处来。
  */
 export function watchAgentRun(
-  scope: Pick<RuntimeScope, "exporter" | "exportAudit" | "subagentRegistry" | "liveRuns" | "boards" | "ledgerFailures" | "runtime" | "clockMs" | "runTeardowns" | "continuations" | "waits" | "pinnedPackBindings" | "activePackBindings" | "characters">,
+  scope: Pick<RuntimeScope, "exporter" | "exportAudit" | "subagentRegistry" | "liveRuns" | "boards" | "delivery" | "parkedRuns" | "ledgerFailures" | "runtime" | "clockMs" | "runTeardowns" | "continuations" | "waits" | "pinnedPackBindings" | "activePackBindings" | "characters">,
   launch: Pick<
     AgentLaunch,
     | "lineageDepth"
@@ -629,6 +629,13 @@ export function watchAgentRun(
             try {
               await armBackgroundWake({ boards, waits: scope.waits, subagents: subagentRegistry, session: session.ref, run: run.ref, binding: cell.binding,
                 nowMs: await scope.clockMs(), reminded: remindedSubagents, limits: launch.config.waits,
+                parked: child => scope.parkedRuns.byRun.get(child.run.id)?.session === child.session.id,
+                unread: async previous => {
+                  // Terminal state is visible before persistence and writeback. Never await a live child.
+                  await Promise.all(previous.map(child => subagentRegistry.reportOf(child.ref) && subagentRegistry.settledOf(child.ref)));
+                  const { available, notices } = await pendingChildUpdates(scope, launch);
+                  return new Set(available.flatMap(item => notices.get(item.envelope.id) ?? []));
+                },
                 ...(runCells.preserveChildren && { retained: runCells.preserveChildren }) });
             } catch (failure) {
               pushLedgerFailure(ledgerFailures, {
