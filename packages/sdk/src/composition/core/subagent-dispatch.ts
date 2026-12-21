@@ -1,3 +1,4 @@
+import { assertSynchronousPreparation } from "../../effect-policy/core/index.js";
 import { narrowerSandbox, boundedTurns, freezeStart, type AgentContextOptions, type AgentRunGrants, type AgentStartInput } from "../../agent/core/index.js";
 import { type Character } from "../../character/core/index.js";
 import type { ContextCompactor } from "../../context/core/index.js";
@@ -110,6 +111,8 @@ export function subagentDispatcher(deps: {
    */
   readonly workspaces?: FrozenSubagentWorkspaces;
   readonly onStarted?: SubagentStartedObserver;
+  readonly backgroundAccepted?: (id: string) => void;
+  readonly assertTreeReady?: () => void;
   /** 孩子到终态了。写回归装配根那份 `subagent-writeback`。 */
   readonly onChildSettled?: (handle: SubagentHandle, report: SubagentReport) => void;
   readonly onChildInput?: (handle: SubagentHandle, inputId: string) => Promise<void>;
@@ -491,10 +494,18 @@ export function subagentDispatcher(deps: {
         await stopHeldChild();
       } else if (dispatchedHere && deps.onStarted !== undefined && observedChild !== undefined) {
         let stopObserveCancel: (() => void) | undefined;
+        let pending: { reservation: string; ready: Promise<() => void> } | undefined;
         try {
           await Promise.race([
             Promise.resolve(
               deps.onStarted({
+                defer(reservation, ready) {
+                  if (pending || typeof reservation !== "string" || !reservation || reservation.length > 200) {
+                    throw createPrologueError("AGENT_START_INVALID", "A deferred child needs one bounded admission reference.");
+                  }
+                  pending = { reservation, ready };
+                  void ready.catch(() => undefined);
+                },
                 parentSession: session.ref,
                 parentRun,
                 childSession: observedChild.session,
@@ -534,6 +545,25 @@ export function subagentDispatcher(deps: {
         }
         if (deps.parentCancelled?.() === true) {
           await stopHeldChild();
+        } else if (pending && childSessionId !== undefined) {
+          const id = childSessionId;
+          handle = await registry.setQueued(handle, pending.reservation);
+          // Neither a capacity wait nor its withdrawal holds the dispatching run. A racing
+          // cancellation or a failed registration must never open the start barrier.
+          void pending.ready.then(async check => {
+            if (deps.isChildSealed?.(handle.run)) return;
+            if (typeof check !== "function") throw createPrologueError("AGENT_START_INVALID", "A queued start requires its authorization check.");
+            assertSynchronousPreparation(check);
+            deps.assertTreeReady?.();
+            const current = await registry.setQueued(handle);
+            assertSynchronousPreparation(check);
+            deps.assertTreeReady?.();
+            if (current.authority) deps.boards?.store.assertScope(current.authority.board, current.authority);
+            deps.releaseChildStart?.(id);
+          }).catch(() => {
+            // A late admission cannot touch the session barrier of a successor attempt.
+            if (!deps.isChildSealed?.(handle.run)) return childCancel?.().catch(() => undefined);
+          });
         } else if (childSessionId !== undefined) {
           deps.releaseChildStart?.(childSessionId);
         }
@@ -596,7 +626,8 @@ export function subagentDispatcher(deps: {
     // wait on when it yields.
     const held = deps.boards?.store.attemptOf(handle.run);
     const step = held === undefined ? {} : { step: { board: held.board.id, node: held.node } };
-    if (request.background === true) {
+    if (request.background === true || handle.queued) {
+      deps.backgroundAccepted?.(handle.ref.id);
       return { handle, report: undefined, ...step };
     }
     const collect = childReportCollector(registry.settledOf(handle.ref) ?? settled, handle.run, deps);

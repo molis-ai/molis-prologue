@@ -195,7 +195,7 @@ export function snapshotAgentRecipe<T extends Omit<Parameters<Runtime["startAgen
   const { start, agent, context, subagents, grants, rootRef, queued, identity, collaboration } = startInput;
   const request = snapshotRunRequest(start);
   const { relevanceJudge, ...instructions } = context ?? {};
-  const { onStarted, ...workspaces } = subagents ?? {};
+  const { onStarted, childScope, ...workspaces } = subagents ?? {};
   try {
     return { ...startInput, start: request, agent: snapshotAgentRequest(agent),
       ...(rootRef && { rootRef: { ...rootRef } }),
@@ -204,7 +204,7 @@ export function snapshotAgentRecipe<T extends Omit<Parameters<Runtime["startAgen
       ...(collaboration && { collaboration: { ...collaboration } }),
       ...(Array.isArray(queued) && { queued: [...queued] }),
       ...(context && { context: { ...structuredClone(instructions), ...(relevanceJudge && { relevanceJudge }) } }),
-      ...(subagents && { subagents: { ...structuredClone(workspaces), ...(onStarted && { onStarted }) } }),
+      ...(subagents && { subagents: { ...structuredClone(workspaces), ...(childScope && { childScope }), ...(onStarted && { onStarted }) } }),
     };
   } catch (error) {
     if (isPrologueError(error)) throw error;

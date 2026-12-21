@@ -1,3 +1,4 @@
+import { assertSynchronousPreparation } from "../../effect-policy/core/index.js";
 import { createPrologueError, isPrologueError, type ClockReading } from "../../kernel/core/index.js";
 import { bareEndpoint, type ModelNetworkHandle, type ModelNetworkPort } from "../../host/core/index.js";
 import type { AgentModelNetworkPort, ModelRequestObservationContext } from "./loop-contract.js";
@@ -151,6 +152,7 @@ async function finishTiming(call: PreparedCall, now: () => Promise<ClockReading>
 
 /** 一次 Run 的模型能力：只给网络窄口，关口后迟到的准备与帧不能重新派出。 */
 export function createAgentNetworkBoundary(input: {
+  readonly beforeChildDispatch?: () => Promise<(() => void) | undefined>;
   readonly assertModel?: (target: { protocol: ModelProtocol; model: string; endpoint: string }) => void;
   readonly assertBudget?: (now?: ClockReading) => void;
   readonly assertCurrent?: (() => void) | undefined;
@@ -239,8 +241,9 @@ export function createAgentNetworkBoundary(input: {
         const defaultOkOnData = request.onResponse === undefined;
         const outcome = await input.host.executeModelNetwork({
           ...request,
-          ...(!input.assertBudget && call.memory === undefined && input.assertCurrent === undefined && !call.assertTarget && request.beforeDispatch === undefined && input.deadlineMs === undefined ? {} : { beforeDispatch: async () => {
+          ...(!input.beforeChildDispatch && !input.assertBudget && call.memory === undefined && input.assertCurrent === undefined && !call.assertTarget && request.beforeDispatch === undefined && input.deadlineMs === undefined ? {} : { beforeDispatch: async () => {
             await assertOpen();
+            const childFence = await input.beforeChildDispatch?.();
             const requestedFence = await request.beforeDispatch?.();
             const memoryFence = call.memory === undefined ? undefined : await input.memory?.assertCurrent(call.memory);
             const now = await assertOpen();
@@ -251,6 +254,7 @@ export function createAgentNetworkBoundary(input: {
                 void Promise.resolve(checked).catch(() => undefined);
                 throw createPrologueError("HOST_RESPONSE_INVALID", "The final dispatch fence must complete synchronously.");
               }
+              assertSynchronousPreparation(childFence);
               memoryFence?.();
               call.assertTarget?.();
               assertActive();

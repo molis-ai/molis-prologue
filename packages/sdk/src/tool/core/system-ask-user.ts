@@ -27,6 +27,10 @@ function refKindsParameter(kinds: readonly Readonly<{ kind: string; title: strin
 }
 
 export const DEFAULT_ALLOW_MODEL_TEXT_LIMIT = true;
+export const QUESTION_PURPOSE = {
+  type: "string", enum: ["information", "person"],
+  description: "information lets a delegating session supply a missing fact from evidence. Use person for personal choices, permissions and changes of scope.",
+};
 
 export function askUserDeclaration(
   types: readonly PendingQuestionType[],
@@ -93,6 +97,7 @@ function typedAskUserParameters(types: readonly PendingQuestionType[], kinds: re
     type: "object",
     properties: {
       why: { type: "string", description: "What is being asked and why." },
+      purpose: QUESTION_PURPOSE,
       about: { type: "string", description: "Optional: the id of an input you have read that this question is about. Input ids come from the app (the runtime does not show them to you); leave it out if you were given none. An input you have not read is an error and nothing is asked." },
       questions: {
         type: "array",

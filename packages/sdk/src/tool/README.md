@@ -1,5 +1,7 @@
 # tool
 
+`ask-user` 仅在明确声明 `purpose: "information"` 时允许派出方补充信息。直属子任务的模型声明要求区分补事实和本人决定。选择 `person` 或没有标明用途的提问仍归本人，审批与选择授权对象沿用原通道。
+
 > 层：模块层 · 终态分包的一员，不可增删改名
 > 需求主人：[`docs/product/requirements/modules/tool/`](../../../../docs/product/requirements/modules/tool.md)
 > 进入队列：第 7 段

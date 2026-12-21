@@ -10,8 +10,9 @@ import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "..
 import type { AgentCollaboration, BoardAssignee, BoardLimits, BoardScope, NodeProposal, RunBinding, RunBoard, TaskNode } from "./taskboard.js";
 import { scopeForRun } from "./taskboard-graph.js";
 import { isTerminal } from "./taskboard-contract.js";
-import type { SubagentRegistry } from "./subagent.js";
+import type { SubagentHandle, SubagentRegistry } from "./subagent.js";
 import { generatedWaitReason, type WaitCondition, type WaitLimits, type WaitRegistry } from "./waits.js";
+import { heardQuestions } from "./wait-observations.js";
 import { subagentReportKey } from "./subagent-report.js";
 
 /**
@@ -375,6 +376,10 @@ export async function armBackgroundWake(input: {
   readonly nowMs: number;
   /** The children whose end this run was already told of; one it dispatched that ended untold wakes the step at once. */
   readonly reminded: ReadonlySet<string>;
+  readonly parked?: (child: Pick<SubagentHandle, "run" | "session">) => boolean;
+  readonly unread?: (previous: readonly SubagentHandle[]) => Promise<ReadonlySet<string>>;
+  /** A reply-only stop cancels synchronous children. Only accepted background work may wake its parent. */
+  readonly retained?: ReadonlySet<string>;
   readonly limits: Pick<WaitLimits, "maxConditions" | "maxReasonChars" | "autoContinue">;
 }): Promise<void> {
   const { boards, binding, session } = input;
@@ -382,37 +387,45 @@ export async function armBackgroundWake(input: {
   const step = boards.get(ref).nodes.find((one) => one.id === binding.node);
   if (step?.state !== "running" || step.generation !== binding.generation) return;
   if (step.continuation !== undefined && ["armed", "eligible", "claimed"].includes(step.continuation.state)) return;
-  // A question asked since this run's attempt began, and still open, wakes the step too: the run may not have heard it.
-  // One an earlier wait of the step already woke it for is past.
-  const heard = input.waits.list({ board: binding.board, node: binding.node })
-    .flatMap((wait) => wait.observations.flatMap((one) => (one.source === undefined ? [] : [(one.factAtMs ?? one.atMs) + 1])));
-  const since = Math.max(step.attempts.find((one) => one.run?.id === input.run.id)?.startedAtMs ?? input.nowMs, ...heard);
-  const ended: { readonly on: WaitCondition; readonly name: string }[] = [];
-  const going: { readonly on: WaitCondition; readonly name: string }[] = [];
+  type Candidate = { child: SubagentHandle; on: WaitCondition; name: string };
+  const finished: Candidate[] = [], going: Candidate[] = [];
+  // Capture the registry and the corresponding board steps together before reading
+  // receipts. If a step ends during that read, arm will observe it immediately.
   for (const child of input.subagents.list()) {
-    // Still going, or dispatched by this run and ended with it never told: either is something the step has yet to hear of.
-    const untold = child.parentRun.id === input.run.id && !input.reminded.has(subagentReportKey(child));
-    if ((child.state !== "running" && !untold) || child.parentSession.id !== session.id) continue;
-    if (child.authority?.fromBoard === true) continue;
+    if (child.parentSession.id !== session.id || child.authority?.fromBoard) continue;
+    if (input.retained && child.parentRun.id === input.run.id && !input.retained.has(child.ref.id)) continue;
+    const active = child.state === "running" || !!child.queued || (child.state === "reconcile-required" && input.parked?.(child));
+    if (!active && input.reminded.has(subagentReportKey(child))) continue;
     const from = child.authority?.parentNode !== undefined && child.authority.parentGeneration !== undefined
       ? { board: child.authority.board, node: child.authority.parentNode, generation: child.authority.parentGeneration }
       : boards.attemptOf(child.parentRun);
     if (from?.board.id !== binding.board || from.node !== binding.node || from.generation !== binding.generation) continue;
     const at = boards.attemptOf(child.run);
     const node = at === undefined ? undefined : boards.get(at.board).nodes.find((one) => one.id === at.node);
-    if (at === undefined || node === undefined || (child.state === "running" && ["succeeded", "failed", "cancelled"].includes(node.state))) continue;
-    (child.state === "running" ? going : ended).push({
-      on: { kind: "node", board: at.board.id, node: at.node, asks: { since } },
+    if (at === undefined || node === undefined || (active && node.state === "cancelled")) continue;
+    (active ? going : finished).push({
+      child, on: { kind: "node", board: at.board.id, node: at.node, asks: {} },
       name: child.character === undefined ? child.ref.id : `${child.ref.id} (${child.character.id})`,
     });
   }
+  // Under an explicit condition limit, give siblings that have not yet woken us the next available place.
+  if (going.length > input.limits.maxConditions) {
+    const heard = heardQuestions(input.waits.list({ board: binding.board, node: binding.node }), session.id, binding);
+    const alreadyHeard = ({ on }: Candidate) => Number(on.kind === "node" && heard.has(on.node));
+    going.sort((a, b) => alreadyHeard(a) - alreadyHeard(b));
+  }
+  const previous = finished.flatMap(({ child }) => child.parentRun.id === input.run.id ? [] : [child]);
+  const unread = previous.length ? await input.unread?.(previous) : undefined;
+  const ended = finished.filter(({ child }) => child.parentRun.id === input.run.id || unread?.has(subagentReportKey(child)));
   const armed = [...ended, ...going].slice(0, input.limits.maxConditions);
   if (armed.length < 1) return;
   const on = armed.map((one) => one.on);
   const names = armed.map((one) => one.name);
   const said = `the subagents dispatched in the background: ${names.join(", ")} — whichever ends or asks first`;
   await input.waits.arm({
-    session, run: input.run, by: "agent", runEnded: true,
+    // A reply-only stop cancels that Run. The surviving children's wake belongs to the
+    // current board step, so recovery must not retire it with the stopped reply.
+    session, ...(input.retained === undefined && { run: input.run }), by: "agent", runEnded: true,
     reason: generatedWaitReason(said, input.limits.maxReasonChars),
     arrangement: {
       scope: { kind: "board-step", board: binding.board, node: binding.node, generation: binding.generation },

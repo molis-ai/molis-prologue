@@ -1,5 +1,6 @@
 import type { Runtime } from "./runtime.js";
 import type { RuntimeScope } from "./runtime-scope.js";
+import { assertSynchronousPreparation } from "../../effect-policy/core/index.js";
 import { assertReady, pushLedgerFailure } from "./runtime-support.js";
 import { prepareRegistryRow } from "../../runtime/core/index.js";
 import { runtimeStartAgentRun } from "./start-agent-run.js";
@@ -23,7 +24,7 @@ export function runtimeSubagents(scope: RuntimeScope): Runtime["subagents"] {
       assertSubagentAuthority(boards, child, registry);
       return registry.send(input, input);
     },
-    async cancel(ref) { await registry.cancel(ref); await registry.settledOf(ref)?.catch(() => undefined); },
+    async cancel(ref) { assertReady(cells); await registry.cancel(ref); await registry.settledOf(ref)?.catch(() => undefined); },
     unreadable: () => [...scope.subagentRowsUnreadable].map(([record, { id }]) => Object.freeze({ ...(id === undefined ? {} : { id }), record })),
     async clearUnreadable(record) {
       assertReady(cells);
@@ -49,9 +50,37 @@ export function runtimeSubagents(scope: RuntimeScope): Runtime["subagents"] {
       scope.subagentRowsUnreadable.delete(record);
       registry.refreshCurrentProjection();
     },
-    async continue({ assertBeforeAccept, ...input }) {
+    async continue({ assertBeforeAccept, child, expected, ...options }) {
+      const input = { ...options, child: structuredClone(child), ...(expected && { expected: structuredClone(expected) }) };
       if (assertBeforeAccept !== undefined && input.expected === undefined) {
         throw createPrologueError("SUBAGENT_ESCALATION", "A child acceptance guard needs the exact parent and attempt.");
+      }
+      const held = registry.get(input.child);
+      if (held?.queued !== undefined || input.resumeReservation !== undefined) {
+        if (!held?.queued || held.queued !== input.resumeReservation || !input.expected || !assertBeforeAccept || held.state !== "failed") {
+          throw createPrologueError("SUBAGENT_NOT_RUNNING", "A recovered reservation needs the exact child and a fresh admission check.");
+        }
+        const original = assertBeforeAccept;
+        assertBeforeAccept = () => {
+          const paused = scope.effectTreePause.pausedNotice(held.parentSession.id);
+          if (paused !== undefined) throw createPrologueError("EFFECT_PAUSED_FOR_RECONCILE", paused);
+          assertSynchronousPreparation(original);
+        };
+        const check = () => {
+          const current = requireSubagentTarget(registry, { ...input.expected!, child: input.child });
+          registry.assertReservation(held);
+          assertSubagentAuthority(boards, current, registry);
+          assertSynchronousPreparation(assertBeforeAccept);
+        };
+        check();
+        const recovery = await scope.runtime.sessions.inspectRecovery(held.session);
+        const interrupted = recovery.runs.find(run => run.ref.id === held.run.id);
+        if (interrupted) {
+          if (!interrupted.canClose) throw createPrologueError("STORAGE_RECONCILE_REQUIRED", "This child has an unresolved operation.");
+          check();
+          await scope.runtime.sessions.recoverRun(held.session, held.run, interrupted.version);
+        }
+        check();
       }
       return continueSubagent({
         roleRef(session, { packId, role }) {

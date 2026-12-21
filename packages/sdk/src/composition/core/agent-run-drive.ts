@@ -1,7 +1,7 @@
 import { assertSubagentModel } from "../../orchestration/core/index.js";
 import { bindRunObjective, dispatchReceipt } from "../../agent/core/index.js";
 import { wrapInputNote } from "../../context/core/index.js";
-import { receiveAcceptedInjections } from "./subagent-injections.js";
+import { pendingChildUpdates, receiveAcceptedInjections } from "./subagent-injections.js";
 /**
  * **开始一次 Agent 运行的驱动：Run 的函数体，和开跑之后的订阅。**
  */
@@ -75,6 +75,8 @@ export async function driveAgentRun(
     | "mutator"
     | "toolSpecs"
     | "listedToolNames"
+    | "dispatchTool"
+    | "splitSpecs"
     | "assertMounted"
     | "memoryContext"
     | "tokenCounter"
@@ -128,6 +130,9 @@ export async function driveAgentRun(
     ? () => { runCells.assertCurrent?.(); launch.assertMounted?.(); }
     : runCells.assertCurrent;
   const network = createAgentNetworkBoundary({ host: input.host, now: () => scope.runtime.readClock(), deadlineMs,
+    ...(lineageDepth > 0 && input.collaborationHost?.beforeChildDispatch && {
+      beforeChildDispatch: () => input.collaborationHost!.beforeChildDispatch!({ session: session.ref, run: ctx.runRef }),
+    }),
     ...(lineageDepth > 0 && { assertModel: target => assertSubagentModel(scope.runtime.models, target) }),
     assertCurrent, assertBudget: now => { usage.assertCanDispatch(); budget.assertCanDispatch(now ?? began); },
     ...(frozen.memory.recall ? { memory: memoryContext, emit: ctx.emit } : {}), observe: input.onModelRequest, run: { runId: ctx.runRef.id, sessionId: session.ref.id } });
@@ -151,7 +156,7 @@ export async function driveAgentRun(
   const unwatchTree = scope.effectTreePause.watchRun(ctx.runRef.id, { session: session.ref.id, emit: ctx.emit });
   const stopParentChildren = ctx.onCancelRequest(() => {
     network.close();
-    void subagentRegistry.cancelAll({ session: session.ref, run: ctx.runRef }).catch(() => undefined);
+    void subagentRegistry.cancelAll({ session: session.ref, run: ctx.runRef }, runCells.preserveChildren).catch(() => undefined);
   });
   let objective: ReturnType<typeof bindRunObjective> | undefined;
   let stopListening = (): void => undefined;
@@ -165,7 +170,7 @@ export async function driveAgentRun(
       runAbort.abort();
       if (lineageDepth > 0) childStartBarrier.abort(session.ref.id);
       void mutator?.abortForeground().catch(() => undefined);
-      void subagentRegistry.cancelAll({ session: session.ref, run: ctx.runRef }).catch(() => undefined);
+      void subagentRegistry.cancelAll({ session: session.ref, run: ctx.runRef }, runCells.preserveChildren).catch(() => undefined);
       if (!control.shouldStop()) {
         control.settle("failed");
         ctx.emit({ type: "failed", error: network.expired() });
@@ -193,7 +198,8 @@ export async function driveAgentRun(
     if (lineageDepth > 0) {
       const stopHeld = ctx.onCancelRequest(() => childStartBarrier.abort(session.ref.id));
       try {
-        await childStartBarrier.wait(session.ref.id);
+        await Promise.race([childStartBarrier.wait(session.ref.id), sealed]);
+        if (parked) { childStartBarrier.abort(session.ref.id); return; }
       } catch {
         if (!control.shouldStop()) {
           control.settle(ctx.isCancelled() ? "cancelled" : "failed");
@@ -305,6 +311,7 @@ export async function driveAgentRun(
           frozen,
           toolSpecs,
           listedToolNames,
+          ...(launch.dispatchTool && { dispatchTool: launch.dispatchTool }),
           /*
            * 前缀每一轮现取，和上面那份工具名单同一个道理：接管换了
            * 角色之后，下一轮拿到的是新角色那一包。
@@ -342,7 +349,7 @@ export async function driveAgentRun(
             const actor = runCells.character;
             return () => {
               if (runCells.character !== actor) return false;
-              const visible = [...toolSpecs().map(one => one.name), ...listedToolNames()];
+              const visible = launch.splitSpecs().all.map(one => one.name);
               if (!visible.includes(tool)) return false;
               const { entries } = skillSnapshot.catalog({ capabilities: visible, ids: names });
               return names.every(id => entries.some(entry => entry.id === id &&
@@ -527,7 +534,7 @@ export async function driveAgentRun(
  * 父亲被取消时孩子一起停。**挂在事件上而不是包一层 `cancel`**：取消也可能从别处来。
  */
 export function watchAgentRun(
-  scope: Pick<RuntimeScope, "exporter" | "exportAudit" | "subagentRegistry" | "liveRuns" | "boards" | "ledgerFailures" | "runtime" | "clockMs" | "runTeardowns" | "continuations" | "waits" | "pinnedPackBindings" | "activePackBindings" | "characters">,
+  scope: Pick<RuntimeScope, "exporter" | "exportAudit" | "subagentRegistry" | "liveRuns" | "boards" | "delivery" | "parkedRuns" | "ledgerFailures" | "runtime" | "clockMs" | "runTeardowns" | "continuations" | "waits" | "pinnedPackBindings" | "activePackBindings" | "characters">,
   launch: Pick<
     AgentLaunch,
     | "lineageDepth"
@@ -618,10 +625,18 @@ export function watchAgentRun(
       if (cell !== undefined) {
         const teardown = (async () => {
           // Background subagents still running when the step's run completes wake the step when one ends or asks.
-          if (event.type === "completed" && launch.lineageDepth < 1) {
+          if ((event.type === "completed" || (event.type === "cancelled" && runCells.preserveChildren)) && launch.lineageDepth < 1) {
             try {
               await armBackgroundWake({ boards, waits: scope.waits, subagents: subagentRegistry, session: session.ref, run: run.ref, binding: cell.binding,
-                nowMs: await scope.clockMs(), reminded: remindedSubagents, limits: launch.config.waits });
+                nowMs: await scope.clockMs(), reminded: remindedSubagents, limits: launch.config.waits,
+                parked: child => scope.parkedRuns.byRun.get(child.run.id)?.session === child.session.id,
+                unread: async previous => {
+                  // Terminal state is visible before persistence and writeback. Never await a live child.
+                  await Promise.all(previous.map(child => subagentRegistry.reportOf(child.ref) && subagentRegistry.settledOf(child.ref)));
+                  const { available, notices } = await pendingChildUpdates(scope, launch);
+                  return new Set(available.flatMap(item => notices.get(item.envelope.id) ?? []));
+                },
+                ...(runCells.preserveChildren && { retained: runCells.preserveChildren }) });
             } catch (failure) {
               pushLedgerFailure(ledgerFailures, {
                 kind: "collaboration-attempt-failed",
@@ -668,7 +683,7 @@ export function watchAgentRun(
    */
   run.subscribe((event) => {
     if (event.type === "cancelled") {
-      void subagentRegistry.cancelAll({ session: session.ref, run: run.ref });
+      void subagentRegistry.cancelAll({ session: session.ref, run: run.ref }, runCells.preserveChildren);
     }
   });
   if (isTerminalRunState(run.state)) {

@@ -6,6 +6,8 @@ import { join } from "node:path";
 const [temp, mode] = process.argv.slice(2);
 // "resumed" runs the "completed" producer, then continues the finished child and stops every storage write once the step is
 // handed back to it: the process is left between the continuation taking the step and its first attempt.
+const queued = mode === "queued" || mode === "siblings";
+let admitted = 0;
 const completes = mode === "completed" || mode === "resumed";
 const app = { appId: "prologue.subagent-recovery.live", appVersion: "0.1.0" };
 const actual = createNodeHost({ storageRoot: join(temp, "store") });
@@ -42,19 +44,20 @@ const memory = createMemoryHost({
             },
           ]
         : [
-            {
+            ...(mode === "siblings" ? [1, 2] : [1]).map(index => ({
               frames: [
-                `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"dispatch-subagent","arguments":${JSON.stringify(
+                `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c${index}","function":{"name":"dispatch-subagent","arguments":${JSON.stringify(
                   JSON.stringify({
                     instruction: "keep-running",
                     tools: [],
-                    idempotencyKey: "kid-1",
-                    background: true,
+                    idempotencyKey: `kid-${index}`,
+                    ...(mode === "queued" ? { yield: true } : { background: true }),
                   }),
                 )}}}]}}]}\n`,
                 "data: [DONE]\n",
               ],
-            },
+            })),
+            ...(mode === "siblings" ? [{ frames: ['data: {"choices":[{"index":0,"delta":{"content":"dispatched"}}]}\n', "data: [DONE]\n"] }] : []),
           ],
   },
 });
@@ -143,6 +146,7 @@ const { run } = await runtime.startAgentRun({
     messages: [{ role: "user", text: "Dispatch a child." }],
   },
   agent: { mode: "build", idempotencyKey: parentKey },
+  ...(queued && { subagents: { onStarted({ defer }) { defer(`held-${++admitted}`, new Promise(() => {})); } } }),
 });
 
 const report = async () => {
@@ -207,7 +211,7 @@ if (completes) {
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("child was not registered")), 15_000);
     run.subscribe((event) => {
-      if (event.type === "subagent-started") {
+      if (event.type === (queued ? "completed" : "subagent-started")) {
         clearTimeout(timer);
         resolve(undefined);
       }
@@ -216,6 +220,10 @@ if (completes) {
         reject(new Error(`parent ended before child started: ${event.type}`));
       }
     });
+  });
+  // A terminal event precedes the durable background wait. Crash at the intended boundary.
+  if (queued && !runtime.waits.list().length) await new Promise(resolve => {
+    const off = runtime.waits.subscribe(() => { off(); resolve(); });
   });
   await report();
 }

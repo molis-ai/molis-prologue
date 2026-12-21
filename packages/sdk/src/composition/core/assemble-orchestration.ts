@@ -297,7 +297,7 @@ export function assembleSessionState(
    * 模型和 Agent 都从 Session 的 `track` 进来，终态（含 tripped）离开。
    * 跨进程那一半由 Session 的未结束记录提供；这里不猜旧进程还在不在。
    */
-  const liveRuns = new Map<string, { session: string; startedAtMs: number }>();
+  const liveRuns: RuntimeScope["liveRuns"] = new Map();
   const recoveringSessions = new Set<string>();
   const parkedRuns = createParkedRuns();
   const runSeals = new Map<string, () => Promise<void>>();
@@ -560,6 +560,7 @@ export function assembleDeliveryAndWaits(
     background.subscribe((event) => { if (event.type === "ended") recheckWaits(); }),
     delivery.mailbox.subscribe(() => { recheckWaits(); }),
     boards.subscribe(() => { recheckWaits(); }),
+    subagentRegistry.subscribe(event => { if (event.type === "settled") recheckWaits(); }),
     effects.pendings.subscribe(() => { recheckWaits(); }),
   ];
   const lineageOf = (id: string) => sessionLineage(subagentRegistry, scope.subagentParents, id);

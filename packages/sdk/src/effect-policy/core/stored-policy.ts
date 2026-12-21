@@ -521,9 +521,28 @@ function parseHeldPending(body: unknown, meta: Record<string, unknown>): HeldPen
   ) ? row.value : undefined;
   const answers = state === "settled" && kind === "questionnaire" && row.value === undefined ? parsePicked(row.picked) : undefined;
   const picked = answers && matchesFrozenQuestions(questions, answers) ? answers : undefined;
+  const information = row.purpose === "information" && (kind === "text" || kind === "questionnaire") && !effectRef;
+  const parent = row.questionParent;
+  let questionParent: HeldPending["questionParent"];
+  if (information) {
+    if (!parent || typeof parent !== "object" || !("session" in parent) || typeof parent.session !== "string" || !parent.session
+      || !("generation" in parent) || typeof parent.generation !== "number" || !Number.isSafeInteger(parent.generation)) return undefined;
+    questionParent = Object.freeze({ session: parent.session, generation: parent.generation });
+  }
+  const by = row.answeredBy;
+  // Damaged provenance must never turn a peer's words into the person's input.
+  let answeredBy: HeldPending["answeredBy"];
+  if (by !== undefined) {
+    if (!information || state !== "settled" || !by || typeof by !== "object"
+      || !("kind" in by) || by.kind !== "parent" || !("session" in by) || typeof by.session !== "string" || by.session !== questionParent?.session
+      || !("run" in by) || typeof by.run !== "string" || !by.run || !("basis" in by) || typeof by.basis !== "string" || !by.basis.trim()) return undefined;
+    answeredBy = Object.freeze({ kind: "parent", session: by.session, run: by.run, basis: by.basis });
+  }
   return {
     kind,
     state,
+    ...(questionParent && { purpose: "information" as const, questionParent }),
+    ...(answeredBy && { answeredBy }),
     why,
     options,
     questions,
@@ -718,6 +737,9 @@ function pendingBody(held: HeldPending): unknown {
     why: held.why,
     options: held.options,
     questions: held.questions,
+    ...(held.purpose && { purpose: held.purpose }),
+    ...(held.questionParent && { questionParent: held.questionParent }),
+    ...(held.answeredBy && { answeredBy: held.answeredBy }),
     effectRef: held.effectRef,
     origin: held.origin,
     ...(held.about === undefined ? {} : { about: held.about }),

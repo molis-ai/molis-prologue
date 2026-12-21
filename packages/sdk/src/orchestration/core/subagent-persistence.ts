@@ -11,6 +11,8 @@ import type { SubagentHandle, SubagentReport } from "./subagent.js";
  */
 
 export interface StoredSubagent {
+  readonly queued?: string;
+  readonly unstartedRun?: string;
   readonly authority?: import("./subagent-input.js").SubagentAuthority;
   readonly id: string;
   readonly key: string;
@@ -84,12 +86,14 @@ export function subagentRow(handle: SubagentHandle, report?: SubagentReport, unc
 
 function storedOf(handle: SubagentHandle, report?: SubagentReport, uncertainAtEnd?: ReadonlySet<string>): StoredSubagent {
   const persisted: StoredSubagent["state"] =
-    report !== undefined
+    handle.queued ? "running" : report !== undefined
       ? report.state
       : handle.state === "completed" || handle.state === "failed" || handle.state === "cancelled"
         ? handle.state
         : "running";
   return {
+    ...(handle.queued && { queued: handle.queued }),
+    ...(handle.unstartedRun && { unstartedRun: handle.unstartedRun }),
     id: handle.ref.id,
     key: handle.key,
     parent: handle.parent,
@@ -157,9 +161,9 @@ export function createSubagentPersistence(input: { readonly depthOf?: (session: 
     return tracked;
   };
 
-  const queueSave = (entry: PersistedEntry): Promise<void> => {
+  const queueSave = (entry: PersistedEntry, snapshot: Pick<PersistedEntry, "handle" | "report"> = entry): Promise<void> => {
     // A preceding save must never pick up the next (still provisional) attempt while it waits in line.
-    const row = subagentRow(entry.handle, entry.report, entry.uncertainAtEnd, input.depthOf?.(entry.handle.session.id));
+    const row = subagentRow(snapshot.handle, snapshot.report, entry.uncertainAtEnd, input.depthOf?.(entry.handle.session.id));
     const write = entry.persistTail.then(async () => {
       if (entry.abandoned || !entry.durable || !input.store) return;
       try {

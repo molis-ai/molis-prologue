@@ -1,5 +1,11 @@
 # effect-policy
 
+## 派出方补充信息
+
+仅明确标为 `purpose: "information"` 的文本问题和问卷可以由派出方补充。消费 App 根据原交办、材料授权和当前权限决定能否提供，决定和审批仍由本人处理。App 调用 `Runtime.answerAndContinue`，提供正在答复的父 Run、依据引用和同步授权复核。Runtime 从当前任务板核实直属关系和代次，Pending 在原问题上一次提交答案和来源。先提交的答复生效，过期、撤销、换手或复核失败不落答案。补信息永远不批准动作。
+
+来源隔离和最终复核是执行期安全边界。静态类型无法证明当前归属，默认为本人问题可避免把本人决定交给其他会话。无需新插件槽、配置或用户开关。验收使用真实 Node Host，核对在线交付、与本人抢答、拒绝非直属或已撤权的请求，以及正常停机关机后恢复仍为同一条同伴资料。
+
 > 层：内核层 · 终态分包的一员，不可增删改名
 > 需求主人：[`docs/product/requirements/kernel/effect-policy/`](../../../../docs/product/requirements/kernel/effect-policy.md)
 > 进入队列：第 6 段

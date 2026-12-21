@@ -45,6 +45,13 @@ export interface SubagentRunOptions {
    * what its children did. On by default (the parent handed that work out); `false` keeps the parent to its own root.
    */
   readonly parentReads?: boolean;
+  /** A trusted App supplies its shared dispatch limit through onStarted. Depth and authority checks remain in the SDK. */
+  readonly admission?: "app";
+  /** Present native dispatch inside one model-facing tool, as { subagent: { ... } }.
+   * A same-named run-local write tool retains its own arguments. Does not grant either capability. */
+  readonly dispatchAs?: string;
+  /** Establish the App's async context for the child. Call enter synchronously once. It conveys no extra grants. */
+  readonly childScope?: (enter: () => void) => void;
   readonly onStarted?: SubagentStartedObserver;
 }
 
@@ -72,6 +79,9 @@ export interface FrozenSubagentWorkspaces {
  * 用来接上已有的观察和审批，不是工具执行器，也不重写子配置。
  */
 export type SubagentStartedObserver = (input: {
+  /** Return the existing child to its caller without waiting. While deferred the driver cannot use a provider or a tool.
+   * The App supplies a non-secret reservation reference and a final synchronous authorization check. */
+  readonly defer: (reservation: string, ready: Promise<() => void>) => void;
   readonly parentSession: ExactRef<"session">;
   readonly parentRun: ExactRef<"run">;
   readonly childSession: Session;

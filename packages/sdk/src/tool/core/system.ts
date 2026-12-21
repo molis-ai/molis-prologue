@@ -3,7 +3,7 @@ import { SKILL_TOOL_BLUEPRINTS, SKILL_TOOL_NAMES } from "./system-skills.js";
 import { DEFAULT_TOOL_LIMITS, type ToolRegistration } from "./catalog.js";
 import type { PendingQuestionType } from "../../effect-policy/core/index.js";
 import { commandSubject, namedByOwner, ONE_SHOT_READS, pathSubject } from "./system-effects.js";
-import { askUserDeclaration } from "./system-ask-user.js";
+import { askUserDeclaration, QUESTION_PURPOSE } from "./system-ask-user.js";
 
 /**
  * 系统工具闭集。**插件不能移除，压缩之后仍在。**
@@ -391,6 +391,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
       type: "object",
       properties: {
         why: { type: "string", description: "What is being asked and why." },
+        purpose: QUESTION_PURPOSE,
         about: { type: "string", description: "Optional: the id of an input you have read that this question is about. Input ids come from the app (the runtime does not show them to you); leave it out if you were given none. An input you have not read is an error and nothing is asked." },
         questions: {
           type: "array",
@@ -461,7 +462,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
           type: "boolean",
           description:
             "Dispatch in the background, wait on the subagent's step, and end this run after the current tool batch. " +
-            "Your step goes on with its result once that step ends, finished or not. " +
+            "Your step goes on when the subagent asks a question or its step ends. " +
             "Use it when nothing useful can happen until it is done.",
         },
         maxToolCalls: { type: "number", description: "How many tool calls the subagent may make. It gets its own budget." },
@@ -493,7 +494,7 @@ const BLUEPRINTS: readonly Blueprint[] = [
     runsLong: true,
     description:
       "Wait for subagents dispatched in the background: either any one of them or all of them. " +
-      "A timeout of 0 just looks at who has finished right now. Timing out is not a failure. " +
+      "A timeout of 0 or any queued child returns the current state immediately. Queued children start automatically when admitted. Timing out is not a failure. " +
       "Default results are bounded summaries, not full reports. To read a completed child's full final assistant result, " +
       "pass exactly one ref and reportOffset: 0, then follow nextReportOffset until reportComplete is true.",
     parameters: {

@@ -4,6 +4,7 @@
  * 两段都是同步的、都不产生外部副作用。冻出来的 `resolved` 是后面幂等提交和整个 Run 认的那一份。
  */
 
+import { questionParentOf } from "./agent-question.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { bindAgentEffects } from "../../agent/core/index.js";
 import { defaultExecutor, freezeCharacter, hasMemoryScene, memoryPolicyOf } from "../../character/core/index.js";
@@ -205,13 +206,15 @@ function visibleToolSpecs(input: {
 function withDynamicFingerprint(
   startSnapshot: ReturnType<typeof freezeStart>,
   dynamicTools: AgentLaunch["dynamicTools"],
+  dispatchAs?: string,
 ): ReturnType<typeof freezeStart> {
-  if (dynamicTools.length === 0) return startSnapshot;
+  if (dynamicTools.length === 0 && dispatchAs === undefined) return startSnapshot;
   return Object.freeze({
     ...startSnapshot,
     fingerprint: fingerprintText(JSON.stringify([
       startSnapshot.fingerprint,
       dynamicTools.map((one) => one.registration),
+      ...(dispatchAs === undefined ? [] : [{ dispatchAs }]),
     ])),
   });
 }
@@ -304,6 +307,17 @@ export function freezeAgentRecipe(
     (ratio === undefined ? config.context.compactAboveTokens : Math.max(1, Math.floor(ratio * windowTokens)));
   const continueWhenCompactionFails = input_context?.continueWhenCompactionFails !== false;
   // 一、冻住这一轮的配方：模式、工具名单、出网、工作目录，全求交。
+  const dispatchAs = launch.subagentOptions?.dispatchAs;
+  if (dispatchAs !== undefined) {
+    const local = dynamicTools.find(tool => tool.registration.name === dispatchAs)?.registration;
+    const props = local?.parameters.properties;
+    if (typeof dispatchAs !== "string" || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(dispatchAs)
+      || (SYSTEM_TOOL_NAMES as readonly string[]).includes(dispatchAs) || tools.list().some(tool => tool.name === dispatchAs || tool.name === "dispatch-subagent")
+      || dynamicTools.some(tool => tool.registration.name === "dispatch-subagent")
+      || (local && (local.effectKind === "read" || !props || typeof props !== "object" || Object.hasOwn(props, "subagent")))) {
+      throw createPrologueError("AGENT_START_INVALID", "Dispatch needs a distinct name or a run-local write tool without a subagent field.");
+    }
+  }
   const available = reachableToolNames(systemTools, tools, dynamicTools);
   /*
    * 档案那一层的默认要在冻之前拿到——**回落链是「这一次 → 档案 →
@@ -392,7 +406,7 @@ export function freezeAgentRecipe(
   if (grants !== undefined && grants.toolNames.some((name) => !offRoot(name) && (!isToolAllowed(startSnapshot, name) || !available.includes(name)))) {
     throw createPrologueError("AGENT_START_INVALID", "Run grants may name only tools available to this Run.");
   }
-  const { resolved, runMemory } = freezeAgentMemory(scope, launch, withDynamicFingerprint(startSnapshot, dynamicTools), config);
+  const { resolved, runMemory } = freezeAgentMemory(scope, launch, withDynamicFingerprint(startSnapshot, dynamicTools, dispatchAs), config);
   // Bind the declaration once, using the same effective configuration as the runner, including the pack's question types.
   const types = config.tool.askUserQuestionTypes;
   const bound = types && (resolved.askUserReferenceKinds || installed?.pack.config?.tool)
@@ -439,6 +453,7 @@ export function bindAgentTools(
     | "packRules"
     | "skillSnapshot"
     | "frozen"
+    | "subagentOptions"
     | "dynamicTools"
   >,
   runCells: RunCells,
@@ -453,6 +468,7 @@ export function bindAgentTools(
   | "splitSpecs"
   | "toolSpecs"
   | "listedToolNames"
+  | "dispatchTool"
 > {
   const {
     posture, resources, effectScopes, effects, tools, speaks, mcp, subagentLineage,
@@ -515,9 +531,14 @@ export function bindAgentTools(
    * 这里失败，而不是「尽力给一部分」。
    */
   // The session overlay is local to this Run. Disabled Runtime entries are absent from list().
+  const dispatchAs = launch.subagentOptions?.dispatchAs;
   const dynamicRegs = dynamicTools.map((one) => one.registration);
-  const visibleCatalog = (): readonly ToolRegistration[] =>
-    [...tools.list(), ...dynamicRegs];
+  const visibleCatalog = (): readonly ToolRegistration[] => {
+    const catalog = tools.list();
+    if (dispatchAs && catalog.some(tool => tool.name === dispatchAs || tool.name === "dispatch-subagent"))
+      throw createPrologueError("AGENT_START_INVALID", "Dispatch cannot target a catalog override.");
+    return [...catalog, ...dynamicRegs];
+  };
   const ceilingTools = [
     ...systemTools
       .filter((tool) => tool.available && isToolAllowed(frozen, tool.name))
@@ -612,7 +633,7 @@ export function bindAgentTools(
       split: withSearch(splitDeferredTools({
         specs: visible,
         // 闭集永远带 schema。**硬边界，不看配置怎么说。**
-        alwaysPresent: [...SYSTEM_TOOL_NAMES, ...config.tool.pinnedToolNames],
+        alwaysPresent: [...SYSTEM_TOOL_NAMES, ...config.tool.pinnedToolNames, ...(dispatchAs ? [dispatchAs] : [])],
         ...(config.tool.deferToolSchemasBeyond === undefined
           ? {}
           : { deferBeyond: config.tool.deferToolSchemasBeyond }),
@@ -675,8 +696,64 @@ export function bindAgentTools(
   const toolSpecs = (references?: () => ReadonlySet<string>) => {
     const { split, native } = declaredSplit(references);
     const eager = shownSpecs(split, native.length > 0);
-    return native.length ? [...eager, ...native] : eager;
+    const offered = native.length ? [...eager, ...native] : [...eager];
+    // Ask a delegated model to choose explicitly. Absent purpose still belongs to the person.
+    const ask = offered.findIndex(tool => tool.name === "ask-user");
+    if (ask >= 0 && runCells.collaboration && runCells.currentRunId) {
+      const parent = questionParentOf(scope.boards, runCells.currentRunId);
+      const tool = offered[ask]!;
+      if (parent && parent.session !== session.ref.id) offered[ask] = {
+        ...tool, description: "Request a missing fact from the delegating agent or ask the person for a decision.",
+        parameters: { ...tool.parameters, required: ["why", "purpose"] },
+      };
+    }
+    // Keep splitSpecs canonical for child grants, effects and tool lookup. Only the wire surface is shared.
+    const child = dispatchAs && offered.find(tool => tool.name === "dispatch-subagent");
+    if (!dispatchAs || !child) return offered;
+    const app = offered.find(tool => tool.name === dispatchAs);
+    const properties = app?.parameters.properties;
+    const combined = {
+      name: dispatchAs,
+      description: app ? app.description + " Alternatively, for a board step pass only subagent with instruction and idempotencyKey." : child.description,
+      parameters: {
+        type: "object", additionalProperties: false,
+        properties: { ...(properties && typeof properties === "object" ? properties : {}),
+          subagent: { ...child.parameters, additionalProperties: false, ...(app && { description: child.description }) } },
+        ...(app ? {} : { required: ["subagent"] }),
+      },
+    };
+    return offered.filter(tool => tool.name !== dispatchAs).map(tool => tool === child ? combined : tool);
   };
 
-  return { lineageDepth, scoped, runEffects, mutator, visibleCatalog, ceilingTools, splitSpecs, toolSpecs, listedToolNames };
+  const appFields = dispatchAs && dynamicRegs.find(tool => tool.name === dispatchAs)?.parameters.properties;
+  const nativeFields = dispatchAs && systemTools.find(tool => tool.name === "dispatch-subagent")?.registration.parameters.properties;
+  const dispatchTool: AgentLaunch["dispatchTool"] = dispatchAs === undefined ? undefined : {
+    name: dispatchAs,
+    resolve(input) {
+      let name = dispatchAs, args = input;
+      if (Object.hasOwn(input, "subagent")) {
+        const child = input.subagent;
+        if (Object.keys(input).length !== 1 || !child || typeof child !== "object" || Array.isArray(child))
+          throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Use the subagent object alone for child dispatch.");
+        name = "dispatch-subagent";
+        args = child as Readonly<Record<string, unknown>>;
+      }
+      // Recheck the current actor's canonical grant before charging either a script step or a direct call.
+      if (!splitSpecs().all.some(tool => tool.name === name))
+        throw createPrologueError("AGENT_TOOL_NOT_ALLOWED", "This form of delegation is unavailable to the current actor.");
+      // Undeclared fields are normally stripped by the executor. A field from the other
+      // branch can change the destination, lose a material or drop a tool/network restriction.
+      // With both schemas known, unrelated extension keys retain normal executor pruning.
+      const [own, other] = name === dispatchAs ? [appFields, nativeFields] : [nativeFields, appFields];
+      const nativeOnly = name !== dispatchAs && !appFields;
+      const misplaced = Object.keys(args).filter(key => own && !Object.hasOwn(own, key) && (nativeOnly || (other && Object.hasOwn(other, key))));
+      if (own && misplaced.length) {
+        const target = name === dispatchAs ? "top-level assignment" : "subagent";
+        const fields = nativeOnly ? "unknown fields" : misplaced.join(", ");
+        throw createPrologueError("TOOL_ARGUMENTS_INVALID", `Nothing ran. Invalid ${target} fields: ${fields}. Keep subagent separate. Allowed here: ${Object.keys(own).join(", ")}.`);
+      }
+      return { name, args };
+    },
+  };
+  return { lineageDepth, scoped, runEffects, mutator, visibleCatalog, ceilingTools, splitSpecs, toolSpecs, listedToolNames, dispatchTool };
 }

@@ -62,7 +62,7 @@ async function until(what: () => boolean, label: string): Promise<void> {
 }
 
 describe("board-wait：绑定在步骤上的跑登记等待并让出，等待落定后接续由它推出", () => {
-  it("未设置条件额度时，第九个仍在跑的孩子先完成也能唤醒父步骤", async () => {
+  it.each(["after", "receipts"] as const)("未设置条件额度时，第九个仍在跑的孩子先完成也能唤醒父步骤 %s", async timing => {
     const runtime = await open(createMemoryHost({}));
     try {
       const boards = runBoardOf(runtime);
@@ -82,13 +82,19 @@ describe("board-wait：绑定在步骤上的跑登记等待并让出，等待落
         await boards.transition({ ref, nodeId: key, to: "running" });
       }
       const owner = waitOwner(runtime);
+      const during = timing === "receipts";
+      if (during) await boards.transition({ ref, nodeId: "key-0", to: "succeeded" });
+      const firstRead = children.map((child, i) => during && i === 0 ? { ...child, state: "completed" as const } : child);
+      const finish = () => boards.transition({ ref, nodeId: "key-8", to: "succeeded" });
       await armBackgroundWake({
-        boards, waits: owner, subagents: { list: () => children }, session: parentSession, run: parentRun,
+        boards, waits: owner, subagents: { list: () => firstRead }, session: parentSession,
+        run: during ? mintRef("run", "next-parent") : parentRun,
+        unread: async () => { await finish(); return new Set(); },
         binding: { board: ref.id, node: "root", generation: 1 }, nowMs: 10, reminded: new Set(), limits: DEFAULT_WAIT_LIMITS,
       });
       const [wait] = runtime.waits.list({ board: ref.id });
-      expect(wait?.on).toHaveLength(9);
-      await boards.transition({ ref, nodeId: "key-8", to: "succeeded" });
+      expect(wait?.on).toHaveLength(during ? 8 : 9);
+      if (!during) await finish();
       await owner.check(12);
       expect(runtime.waits.get(wait!.ref.id)?.state).toBe("satisfied");
       expect(runtime.boards.get(ref).nodes.find(one => one.id === "root")?.continuation?.state).toBe("eligible");

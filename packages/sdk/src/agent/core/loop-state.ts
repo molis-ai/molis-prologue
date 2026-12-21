@@ -151,7 +151,9 @@ export interface TurnState {
  * 合法的照跑，不作废整批。
  */
 export function mayRunCall(input: AgentLoopInput, turnState: TurnState, name: string): boolean {
-  return !input.recipe.handoffPending && turnState.offered.has(name) && isToolCallable(input.recipe, name);
+  if (input.recipe.handoffPending || !turnState.offered.has(name)) return false;
+  return isToolCallable(input.recipe, name)
+    || (input.recipe.dispatchTool?.name === name && isToolCallable(input.recipe, "dispatch-subagent"));
 }
 
 /**

@@ -11,7 +11,7 @@ import type { WaitSources } from "./waits.js";
 /** Where the wait registry looks at what it waits on: each owner's own read, nothing copied. */
 export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">, delivery: Pick<DeliveryBox, "factsAt" | "replyTo">,
   boards: Pick<RunBoard, "get">, effects: { get: EffectChain["get"]; pendings: Pick<EffectChain["pendings"], "get" | "openOf"> },
-  subagentRegistry: Pick<SubagentRegistry, "links" | "linkForSession">, parents: ReadonlyMap<string, string>, access: BoardAccess | undefined): WaitSources {
+  subagentRegistry: Pick<SubagentRegistry, "links" | "linkForSession" | "reportOf" | "settledOf">, parents: ReadonlyMap<string, string>, access: BoardAccess | undefined): WaitSources {
   return {
     // A step on another board: the App's board rule says whether this session may read it.
     readsBoard: (session, board) => boardAllows(access, { session: mintRef("session", session) }, board, "read"),
@@ -65,7 +65,29 @@ export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">
     node: (board, node) => {
       try {
         const found = boards.get(mintRef("task-board", board)).nodes.find((one) => one.id === node);
-        return found === undefined ? undefined : { state: found.state, ...(found.endedAtMs === undefined ? {} : { endedAtMs: found.endedAtMs }),
+        // A refused attempt can lack a Run and displace the only retained attempt. Use its session,
+        // never an older holder. The hand-back event may precede the registry's generation update.
+        const attempt = found?.attempts.at(-1);
+        const child = attempt && subagentRegistry.linkForSession(attempt.session.id, attempt.run?.id);
+        const returned = child && found?.assignee?.kind === "session" && child.parentSession.id === found.assignee.id
+          && child.authority?.board.id === board && child.authority.node === node
+          && (child.authority.generation === found.generation || attempt?.generation === found.generation - 1);
+        // The board may hand back a live cancellation before the registry settles.
+        // Conversely recovery may know the outcome only from the exact child's report.
+        const queued = returned && child.queued;
+        // An aborted recovery can leave only a refused attempt with no run.
+        const withdrawn = returned && !queued && (child.unstartedRun === child.run.id || (attempt?.run?.id === child.run.id
+          && (attempt.reason?.code === "RUN_CANCELLED" || subagentRegistry.reportOf(child.ref)?.state === "cancelled")));
+        // A child may finish its step before its final reply. Only a live attempt in
+        // this exact step delays the dispatcher's implicit wait for that reply.
+        const finishedStep = child && (found?.state === "succeeded" || found?.state === "failed")
+          && attempt?.run?.id === child.run.id && child.authority?.board.id === board && child.authority.node === node
+          && child.authority.generation === found.generation;
+        const report = finishedStep ? subagentRegistry.reportOf(child.ref) : undefined;
+        const reporting = finishedStep && !report && !!subagentRegistry.settledOf(child.ref);
+        return found === undefined ? undefined : { state: found.state, ...(queued && { queued: true as const }),
+          ...(reporting && { reportingTo: child.parentSession.id }),
+          ...((withdrawn || report?.state === "cancelled") && { withdrawn: true as const }), ...(found.endedAtMs === undefined ? {} : { endedAtMs: found.endedAtMs }),
           ...(found.assignee?.kind === "session" ? { holder: found.assignee.id } : {}) };
       } catch {
         return undefined;

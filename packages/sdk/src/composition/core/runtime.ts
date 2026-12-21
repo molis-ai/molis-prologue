@@ -416,6 +416,8 @@ export interface Runtime {
       readonly history?: "session";
       /** Explicitly consume original queued inputs. With `expected`, a non-empty list can open a session-history attempt without a new caller message. */
       readonly queued?: "carry" | "leave" | readonly string[];
+      /** Reclaim a child that never crossed the start barrier. Needs the exact target and a live App check. */
+      readonly resumeReservation?: string;
       /** A trusted App with `expected` can throw synchronously at Host acceptance. A persistent Session requires Host storage with `commitGuarded` (provided by Node). */
       readonly assertBeforeAccept?: () => void;
       /** Only with `history: "session"`; forwarded to the run's opening reader. */
@@ -718,6 +720,8 @@ export interface Runtime {
    * may start a new run, with the answer as the sole new input.
    */
   answerAndContinue(input: {
+    /** An active direct parent supplies existing information. The App verifies the evidence and its authority in assertCurrent. */
+    readonly fromParent?: { readonly run: ExactRef<"run">; readonly basis: string };
     readonly session: ExactRef<"session">;
     readonly run: ExactRef<"run">;
     readonly pending: ExactRef<"pending">;
@@ -943,7 +947,7 @@ export interface Runtime {
     /**
      * Answer the question a run was parked on at a normal shutdown (`RunRecoveryView.canAnswer`), and hand the answer to the
      * session's next run: the run ends `RUN_INTERRUPTED` with the question marked answered, and the answer is queued as the
-     * person's next input, keyed by the question so it is queued once. It never starts a run; the App opens the next round.
+     * person's next input (peer data for a verified parent answer), keyed by question. The App opens the next round.
      *
      * Who may answer is decided by the facts at this moment, never read from the parked run: the session must be active, and
      * last, synchronously, in the pending ledger's critical section right before the question is settled, the step the run

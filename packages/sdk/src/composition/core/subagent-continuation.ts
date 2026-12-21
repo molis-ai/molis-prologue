@@ -26,6 +26,7 @@ export async function continueSubagent(input: {
   readonly registry: SubagentRegistry;
   readonly child: ExactRef<"subagent">;
   readonly expected?: Omit<SubagentTarget, "child">;
+  readonly resumeReservation?: string;
   readonly renewedRoot?: RenewedRoot;
   readonly start: StartRunInput;
   readonly agent: AgentStartInput;
@@ -83,6 +84,7 @@ export async function continueSubagent(input: {
   let registration: ReturnType<SubagentRegistry["prepareAttempt"]> | undefined;
   let registeringRun: ExactRef<"run"> | undefined;
   let registered = false, accepted = false, cancelled = false;
+  let withdrawal: ReturnType<typeof Promise.withResolvers<void>> | undefined;
   let settleReport!: (report: SubagentReport) => void, rejectReport!: (error: unknown) => void;
   const settled = new Promise<SubagentReport>((resolve, reject) => { settleReport = resolve; rejectReport = reject; });
   void settled.catch(() => undefined);
@@ -92,6 +94,10 @@ export async function continueSubagent(input: {
       const workspace = input.workspace;
       await workspace.reader(renewed.ref, workspace.ignoreFor(renewed.ref), { observe: false }).list({});
     }
+    const assertReservation = () => {
+      if (handle.queued !== input.resumeReservation) throw createPrologueError("SUBAGENT_NOT_RUNNING", "The reservation changed.");
+      if (input.resumeReservation !== undefined) input.registry.assertReservation(handle);
+    };
     const session = await input.runtime.sessions.open(handle.session);
     if (session === undefined) {
       throw createPrologueError("SESSION_NOT_ACTIVE", "That subagent's session is not available; nothing was started.");
@@ -126,6 +132,7 @@ export async function continueSubagent(input: {
     const step = authority;
     const reopened = await input.boards.store.resume({ ref: step.board, nodeId: step.node, session: handle.session,
       beforeResume() {
+        assertReservation();
         const current = input.registry.get(childRef);
         if (!current || current.session.id !== handle.session.id || current.parentSession.id !== handle.parentSession.id) {
           throw createPrologueError("SUBAGENT_NOT_FOUND", "The child or its parent changed while preparing the attempt.");
@@ -163,11 +170,15 @@ export async function continueSubagent(input: {
       },
     }, assertDispatch, profile, {
       async prepare(run) {
+        assertReservation();
         assertDispatch();
         registeringRun = run;
         registration = input.registry.prepareAttempt(childRef, run, {
           settled, authority: () => authority!,
-          cancel: async () => { cancelled = true; },
+          cancel: async () => {
+            cancelled = true;
+            if (input.resumeReservation) return (withdrawal ??= Promise.withResolvers<void>()).promise;
+          },
           steer: () => { throw createPrologueError("SUBAGENT_NOT_RUNNING", "The continuation has not been accepted."); },
         }, renewal?.current, role);
         await registration.pending;
@@ -219,8 +230,19 @@ export async function continueSubagent(input: {
         .catch(() => handBack!("refused"));
       input.registry.recordAuthority(childRef, authority!);
     }
+    if (withdrawal) {
+      if (registered) withdrawal.resolve();
+      else if (unconfirmed) withdrawal.reject(error);
+      else {
+        const previous = input.registry.get(childRef);
+        if (previous?.run.id === handle.run.id && previous.queued === input.resumeReservation) {
+          await input.registry.cancel(childRef).then(withdrawal.resolve, withdrawal.reject);
+        } else withdrawal.reject(error);
+      }
+    }
     throw error;
   } finally {
+    withdrawal?.reject(createPrologueError("STORAGE_RECONCILE_REQUIRED", "The cancellation could not be confirmed."));
     release();
   }
 }

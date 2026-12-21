@@ -14,6 +14,7 @@ import { createSubagentTracker } from "../../orchestration/core/index.js";
 import type { SessionPackBinding } from "../../scenario-pack/core/index.js";
 import { type ModelEvent, type ModelMessage, assertParamsSupported, paramsForTarget } from "../../model/core/index.js";
 import { createRunEvidence } from "../../observability/core/index.js";
+import { assertSynchronousPreparation } from "../../effect-policy/core/index.js";
 import { armBoundedTimeout, createPrologueError, mintRef } from "../../kernel/core/index.js";
 import { assertSlotReady } from "../../runtime/core/index.js";
 import { type Run, isTerminalRunState } from "../../session/core/index.js";
@@ -118,7 +119,8 @@ export function wireRunCollaborators(
   let inheritedStart = start;
   const control = createRunControl(frozen, {
     maxInputOriginalChars: runtimeConfig.session.maxInputOriginalChars,
-    onStop: () => {
+    onStop: (_reason, replyOnly) => {
+      if (replyOnly && runCells.backgroundChildren?.size) runCells.preserveChildren = new Set(runCells.backgroundChildren);
       void runCells.requestRunCancel();
     },
     onSteer: async (steerId, input) => {
@@ -264,6 +266,8 @@ export function wireRunCollaborators(
     }, nowMs, config.tool.observation);
     return withObservationSources({ text }, sources);
   };
+  // Recheck catalog collisions at the same synchronous boundary that freezes the executor.
+  if (launch.subagentOptions?.dispatchAs) launch.visibleCatalog();
   const invoker: AgentLaunch["invoker"] = buildInvoker(config.tool, () => {
     if (runCells.currentRunId === undefined) return undefined;
     // 绑了板的跑，每次过门现看板：绑定节点在跑、代次还是这一跑的才盖，否则不盖（`runningStepOf`）。
@@ -311,14 +315,15 @@ export function wireRunCollaborators(
    * 接续决定。它只组合已有主人，见 `subagent-writeback.ts`。
    */
   const writeback = subagentWriteback(scope, session.ref, session);
+  const appAdmission = subagentOptions?.admission === "app" && typeof subagentOptions.onStarted === "function";
   const runSubagents = createSubagentTracker(
     {
       // 这一跑那份配置链（App › 场景包 › 模块默认）说了算，不再和 Runtime 那份取小（OM-C15）。
       maxDepth: config.orchestration.subagent.maxDepth,
-      maxConcurrent: config.orchestration.subagent.maxConcurrent,
+      maxConcurrent: appAdmission ? Number.MAX_SAFE_INTEGER : config.orchestration.subagent.maxConcurrent,
     },
     lineageDepth,
-    subagentConcurrent,
+    appAdmission ? undefined : subagentConcurrent,
   );
   const parentIntent = {
     isCancelled: (): boolean => false,
@@ -337,8 +342,25 @@ export function wireRunCollaborators(
   };
   const dispatchChild = (): ReturnType<typeof subagentDispatcher> => {
     return subagentDispatcher({
-      startChild,
+      async startChild(...args) {
+        const scope = subagentOptions?.childScope;
+        if (!scope) return startChild(...args);
+        // The App chooses only the async context. An exception or a late / second enter cannot start a Run.
+        let open = true, accepted = false;
+        let result: Promise<Awaited<ReturnType<typeof startChild>> | undefined> | undefined;
+        const invalid = () => createPrologueError("AGENT_START_INVALID", "Enter the child scope synchronously once.");
+        try {
+          assertSynchronousPreparation(() => scope(() => {
+            if (!open || result) throw invalid();
+            result = Promise.resolve().then(() => accepted ? startChild(...args) : undefined);
+          }));
+          if (!result) throw invalid();
+          accepted = true;
+        } finally { open = false; }
+        return (await result)!;
+      },
       subagents: runSubagents,
+      backgroundAccepted: id => { (runCells.backgroundChildren ??= new Set()).add(id); },
       registry: subagentRegistry,
       workspace: scope.workspace,
       parentRun: () => {
@@ -349,6 +371,10 @@ export function wireRunCollaborators(
           );
         }
         return mintRef("run", runCells.currentRunId);
+      },
+      assertTreeReady: () => {
+        const paused = scope.effectTreePause.pausedNotice(session.ref.id);
+        if (paused !== undefined) throw createPrologueError("EFFECT_PAUSED_FOR_RECONCILE", paused);
       },
       assertParentMayDispatch: () => {
         runCells.assertCurrent?.();

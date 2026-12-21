@@ -230,6 +230,10 @@ export interface SubagentEnvelope {
 export type SubagentMemoryRecipe = Readonly<{ recall: boolean; write: false }> & Readonly<Record<string, unknown>>;
 
 export interface SubagentHandle {
+  /** App reservation still held before the first dispatch. No child execution has been admitted. */
+  readonly queued?: string;
+  /** Initial registration interrupted before admission. It has no result to report or retry budget to charge. */
+  readonly unstartedRun?: string;
   readonly authority?: SubagentAuthority;
   readonly ref: ExactRef<"subagent">;
   /**
@@ -363,9 +367,12 @@ function isKnownTerminal(state: SubagentState): state is SubagentTerminalState {
 }
 
 /** Immutable assignment facts only. No state projection or workspace occupancy side effects. */
-export type SubagentLink = Pick<SubagentHandle, "ref" | "session" | "run" | "parentSession" | "parentRun" | "authority" | "attempts" | "character" | "workspace">;
+export type SubagentLink = Pick<SubagentHandle, "ref" | "session" | "run" | "parentSession" | "parentRun" | "authority" | "attempts" | "character" | "workspace" | "queued" | "unstartedRun">;
 
 export interface SubagentRegistry {
+  /** The start barrier stays closed until removal of the reservation is durable. */
+  setQueued(handle: SubagentHandle, reservation?: string): Promise<SubagentHandle>;
+  assertReservation(handle: SubagentHandle): void;
   /**
    * 登记一个子运行。**同一父 Session/Run 下同一子键只出一个**——重复派出
    * 拿回的是同一个把手，而不是第二次执行。
@@ -482,7 +489,7 @@ export interface SubagentRegistry {
    * 点名父 Session/Run 就只掐它自己派出的直接孩子——**别人的不牵连**。
    * 不点名是掐全部，那是 Runtime 关门时的用法。
    */
-  cancelAll(parent?: SubagentParentIdentity): Promise<void>;
+  cancelAll(parent?: SubagentParentIdentity, keep?: ReadonlySet<string>): Promise<void>;
   steer(
     ref: ExactRef<"subagent">,
     text: string,
@@ -521,6 +528,7 @@ export interface SubagentRegistry {
 }
 
 interface Entry {
+  withdrawal?: Promise<void> | "unconfirmed";
   uncertainAtEnd?: Set<string>;
   handle: SubagentHandle;
   controls: SubagentControls;
@@ -738,6 +746,10 @@ export function createSubagentRegistry(input: {
   };
 
   const settle = (entry: Entry, report: SubagentReport): void => {
+    if (entry.handle.queued) {
+      const { queued: _reservation, ...current } = entry.handle;
+      entry.handle = snapshotSubagentHandle(current);
+    }
     recordReport(entry, report);
     refreshCurrentProjection();
     if (entry.registered && !entry.abandoned) events.emit({ type: "settled", handle: entry.handle, report });
@@ -760,6 +772,29 @@ export function createSubagentRegistry(input: {
 
   return {
     ...attemptRecorder({ byRef, depthOf: input.depthOf, save: async (entry: Entry) => { if (entry.durable && !entry.abandoned) await queueSave(entry); }, refresh: refreshCurrentProjection, ownerOf: handleIdentityKey, occupyRoot, releaseOccupied, emit: events.emit, rolledBack: nudgeWaiters }),
+    assertReservation(handle) {
+      const entry = byRef.get(handle.ref.id);
+      if (!entry || entry.withdrawal || !handle.queued || entry.handle.queued !== handle.queued
+        || entry.handle.run.id !== handle.run.id || applyProjectedHandle(entry).state !== "failed") {
+        throw createPrologueError("SUBAGENT_NOT_RUNNING", "The reservation was withdrawn.");
+      }
+    },
+    async setQueued(handle, reservation) {
+      const entry = byRef.get(handle.ref.id);
+      if (!entry || !entry.live || entry.abandoned || entry.report || entry.handle.run.id !== handle.run.id
+        || entry.handle.queued !== handle.queued || (reservation !== undefined && (!reservation || reservation.length > 200))) {
+        throw createPrologueError("SUBAGENT_NOT_RUNNING", "That dispatch is no longer waiting for admission.");
+      }
+      const { queued: _reservation, ...current } = entry.handle;
+      const next = snapshotSubagentHandle({ ...current, ...(reservation && { queued: reservation }) });
+      entry.handle = next;
+      if (entry.durable) await queueSave(entry);
+      if (!entry.live || entry.report || entry.handle !== next) {
+        throw createPrologueError("SUBAGENT_NOT_RUNNING", "The child changed while reserving its dispatch.");
+      }
+      events.emit({ type: "admission", handle: next });
+      return next;
+    },
     subscribe: events.subscribe,
     known(input): boolean {
       const scoped = identityKey(input.parentSession, input.parentRun, input.key);
@@ -954,7 +989,7 @@ export function createSubagentRegistry(input: {
       await Promise.all(changed.map(one => one.pending));
       const assertCurrent = () => {
         for (const { entry, previous, pending } of changed) {
-          if (entry.handle !== previous || pending !== entry.persistTail || !entry.report || entry.abandoned) {
+          if (entry.handle !== previous || pending !== entry.persistTail || entry.withdrawal || entry.handle.queued || !entry.report || entry.abandoned) {
             throw createPrologueError("SESSION_HANDOFF_BUSY", "A child changed during handoff. Let it settle before retrying.");
           }
         }
@@ -983,7 +1018,7 @@ export function createSubagentRegistry(input: {
       const current = options?.checkWritesSeparately ? undefined : projection();
       for (const entry of byRef.values()) {
         if (entry.handle.parentSession.id !== parentSession) continue;
-        if (!entry.report || current?.needsReconciliation(entry.handle.session.id)) return true;
+        if (entry.handle.queued || entry.withdrawal || !entry.report || current?.needsReconciliation(entry.handle.session.id)) return true;
       }
       return false;
     },
@@ -1044,6 +1079,21 @@ export function createSubagentRegistry(input: {
         return;
       }
       applyProjectedHandle(held);
+      if (!held.live && held.handle.queued) {
+        if (held.withdrawal && held.withdrawal !== "unconfirmed") return held.withdrawal;
+        const { queued: _reservation, ...current } = held.handle;
+        const handle = snapshotSubagentHandle({ ...current, unstartedRun: current.run.id, state: "cancelled" });
+        const report: SubagentReport = { sessionRef: current.session, terminal: true, state: "cancelled", refs: [], summary: "Cancelled before dispatch." };
+        // Do not advertise a withdrawal until storage confirms it. A failed acknowledgement fences
+        // admission and is retried against the same row by an explicit second cancellation.
+        held.withdrawal = (held.durable ? queueSave(held, { handle, report }) : Promise.resolve()).then(() => {
+          held.handle = handle;
+          held.controls = recoveredControls(report);
+          delete held.withdrawal;
+          settle(held, report);
+        }, (error: unknown) => { held.withdrawal = "unconfirmed"; throw error; });
+        return held.withdrawal;
+      }
       if (held.report !== undefined || (!held.live && isKnownTerminal(held.handle.state))) {
         return;
       }
@@ -1056,11 +1106,11 @@ export function createSubagentRegistry(input: {
       await held.controls.cancel();
     },
 
-    async cancelAll(parent): Promise<void> {
+    async cancelAll(parent, keep): Promise<void> {
       await Promise.allSettled(
         [...byRef.values()]
           .filter((one) => one.live && one.report === undefined)
-          .filter((one) => parent === undefined || ownedByParent(one.handle, parent))
+          .filter((one) => parent === undefined || (ownedByParent(one.handle, parent) && !keep?.has(one.handle.ref.id)))
           .map((one) => one.controls.cancel()),
       );
     },
@@ -1115,7 +1165,11 @@ export function createSubagentRegistry(input: {
           timedOut,
         });
       };
+      // A model asking after an admitted-but-unstarted child needs its queue state now.
+      // The app owns capacity. A parked parent cannot make the child runnable by waiting.
+      const queued = (held: Entry[]) => !!parent && held.some(entry => !entry.report && entry.handle.queued);
       const initial = chosen();
+      if (queued(initial)) return answer(initial, false);
       if (timeoutMs <= 0 || enough(initial)) return answer(initial, !enough(initial));
 
       const deadline = (await time()) + timeoutMs;
@@ -1144,7 +1198,7 @@ export function createSubagentRegistry(input: {
         for (;;) {
           changed = false;
           const held = chosen();
-          if (enough(held)) return answer(held, false);
+          if (queued(held) || enough(held)) return answer(held, false);
           const left = deadline - (await time());
           if (left <= 0) {
             const last = chosen();

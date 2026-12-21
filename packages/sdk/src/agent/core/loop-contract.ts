@@ -109,6 +109,11 @@ export interface AgentLoopInput {
      * 参数仍按真 schema 核。同样每一轮现取。不给就是没有。
      */
     readonly listedToolNames?: () => readonly string[];
+    /** Model name only. The two executors remain independently scoped to the current actor. */
+    readonly dispatchTool?: {
+      readonly name: string;
+      resolve(args: Readonly<Record<string, unknown>>): { readonly name: string; readonly args: Readonly<Record<string, unknown>> };
+    };
     /** Optional session/runtime default for `params.includeUsage`, applied per target only when its adapter declares `"includeUsage"` support and `start.params?.includeUsage` is omitted. */
     readonly defaultIncludeUsage?: boolean;
     /** Unstarted calls from the old reply cannot run as the incoming role. */

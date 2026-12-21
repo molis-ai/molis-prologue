@@ -1236,6 +1236,22 @@ describe("等一步时也听它问的问题（asks）：问了就算这一项有
     w.waits.close();
   });
 
+  it.each([900, 800])("RR-07 同一步骤前一题已通知，下一题不受重复时刻或墙钟回拨影响 %s", async askedAtMs => {
+    const w = world();
+    w.asked.set("x", { id: "first", revision: 1, askedAtMs: 900 });
+    const arm = (at: number) => w.waits.arm({ session: me, reason: "next question", runEnded: true,
+      arrangement: w.arrangement([{ kind: "node", board: "p", node: "x", asks: {} }]) }, at);
+    const first = await arm(900);
+    expect(first.wait.observations[0]?.source?.ref).toBe("first");
+    const second = await arm(askedAtMs);
+    expect(second.wait.state).toBe("waiting");
+    w.asked.set("x", { id: "next", revision: 1, askedAtMs });
+    await w.waits.check(askedAtMs);
+    expect(w.waits.get(second.wait.ref.id)).toMatchObject({ state: "satisfied", observations: [{ source: { ref: "next" } }] });
+    expect((await arm(askedAtMs)).wait.state).toBe("waiting");
+    w.waits.close();
+  });
+
   it("RR-08 等的那一步要对账（它的跑没活过重启）：等待立刻 needs-reconciliation，不再坐到期限", async () => {
     const w = world();
     const armed = await w.waits.arm({ session: me, reason: "x 或 y", arrangement: w.arrangement([

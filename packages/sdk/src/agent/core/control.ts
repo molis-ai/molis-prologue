@@ -86,7 +86,8 @@ export interface AgentControl {
   readonly settledEffects: number;
 
   /** 停止/取消。**终态是取消或停止，不是成功。** */
-  stop(reason: "stopped" | "cancelled"): void;
+  /** With a reply-only stop, already dispatched background children keep their original authority. */
+  stop(reason: "stopped" | "cancelled", options?: { readonly replyOnly: true }): void;
   /**
    * 让出：派完这一批工具，这一跑在**下一个模型边界**以 `completed`
    * 收工，把唤醒权交给这几个孩子的终态。不是停止也不是取消——账上
@@ -219,7 +220,7 @@ const TERMINAL: readonly AgentControlState[] = [
 export function createAgentControl(
   frozen: FrozenStart,
   hooks?: {
-    readonly onStop?: (reason: "stopped" | "cancelled") => void;
+    readonly onStop?: (reason: "stopped" | "cancelled", replyOnly?: boolean) => void;
     readonly onSteer?: (id: string, input: SteerInput) => Promise<void>;
     readonly onSteerApplied?: (id: string) => void;
     /** 铸补充的编号。装配根给的是跨 Run 不重复的；不给就是本 Run 内的 `steer-N`。 */
@@ -356,7 +357,7 @@ export function createRunControl(
       return settledEffects;
     },
 
-    stop(reason): void {
+    stop(reason, options): void {
       if (TERMINAL.includes(state)) {
         // 终态不能重开，也不能被改写成另一种终态。
         return;
@@ -366,7 +367,8 @@ export function createRunControl(
       wake(false);
       notify();
       // 停止/取消要立刻通知前台命令。暂停不走这里。
-      hooks?.onStop?.(reason);
+      if (reason === "stopped" && options?.replyOnly === true) hooks?.onStop?.(reason, true);
+      else hooks?.onStop?.(reason);
     },
 
     pause(): void {

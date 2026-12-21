@@ -1444,7 +1444,9 @@ export interface AgentControl {
     readonly state: AgentControlState;
     readonly frozen: FrozenStart;
     readonly settledEffects: number;
-    stop(reason: "stopped" | "cancelled"): void;
+    stop(reason: "stopped" | "cancelled", options?: {
+        readonly replyOnly: true;
+    }): void;
     requestYield(child: ExactRef<"subagent">): void;
     takeYield(): readonly ExactRef<"subagent">[];
     pause(): void;
@@ -1481,7 +1483,7 @@ export type AgentControlState = "running" | "pausing" | "paused" | "sleeping" | 
 
 agent/core/control.d.ts :: createAgentControl
 export declare function createAgentControl(frozen: FrozenStart, hooks?: {
-    readonly onStop?: (reason: "stopped" | "cancelled") => void;
+    readonly onStop?: (reason: "stopped" | "cancelled", replyOnly?: boolean) => void;
     readonly onSteer?: (id: string, input: SteerInput) => Promise<void>;
     readonly onSteerApplied?: (id: string) => void;
     readonly newSteerId?: () => string;
@@ -1662,6 +1664,13 @@ export interface AgentLoopInput {
         readonly frozen: FrozenStart;
         readonly toolSpecs: (references?: () => ReadonlySet<string>) => readonly ToolSpec[];
         readonly listedToolNames?: () => readonly string[];
+        readonly dispatchTool?: {
+            readonly name: string;
+            resolve(args: Readonly<Record<string, unknown>>): {
+                readonly name: string;
+                readonly args: Readonly<Record<string, unknown>>;
+            };
+        };
         readonly defaultIncludeUsage?: boolean;
         readonly handoffPending?: boolean;
         readonly takeHistoryFilter?: () => readonly import("./handoff.js").HistoryFilterKind[];
@@ -2075,11 +2084,15 @@ export interface SubagentRunOptions {
     readonly workspaces?: readonly SubagentWorkspaceGrant[];
     readonly requireWorkspace?: boolean;
     readonly parentReads?: boolean;
+    readonly admission?: "app";
+    readonly dispatchAs?: string;
+    readonly childScope?: (enter: () => void) => void;
     readonly onStarted?: SubagentStartedObserver;
 }
 
 agent/core/subagent-workspaces.d.ts :: SubagentStartedObserver
 export type SubagentStartedObserver = (input: {
+    readonly defer: (reservation: string, ready: Promise<() => void>) => void;
     readonly parentSession: ExactRef<"session">;
     readonly parentRun: ExactRef<"run">;
     readonly childSession: Session;
@@ -2147,6 +2160,10 @@ export interface SystemToolInput {
     readonly rootRef?: ExactRef<"authorized-root"> | undefined;
     readonly mutator?: WorkspaceMutator | undefined;
     readonly pendings: PendingLedger;
+    readonly questionParent?: (run: string) => {
+        readonly session: string;
+        readonly generation: number;
+    } | undefined;
     readonly inputWaitTtlMs?: number | undefined;
     readonly allowModelTextLimit?: boolean;
     readonly askUserQuestionTypes?: readonly PendingQuestionType[];
@@ -3203,6 +3220,7 @@ export interface Runtime {
             readonly agent: AgentStartInput;
             readonly history?: "session";
             readonly queued?: "carry" | "leave" | readonly string[];
+            readonly resumeReservation?: string;
             readonly assertBeforeAccept?: () => void;
             readonly readOpening?: SessionOpeningReader;
             readonly maxReportSummaryChars?: number;
@@ -3306,6 +3324,10 @@ export interface Runtime {
         readonly sandbox?: SandboxPosture;
     }): WorkspaceMutator;
     answerAndContinue(input: {
+        readonly fromParent?: {
+            readonly run: ExactRef<"run">;
+            readonly basis: string;
+        };
         readonly session: ExactRef<"session">;
         readonly run: ExactRef<"run">;
         readonly pending: ExactRef<"pending">;
@@ -4841,6 +4863,14 @@ export interface EffectOrigin {
 
 effect-policy/core/pending-state.d.ts :: Pending
 export interface Pending {
+    readonly questionParent?: PendingRequest["questionParent"];
+    readonly purpose?: "information";
+    readonly answeredBy?: Readonly<{
+        kind: "parent";
+        session: string;
+        run: string;
+        basis: string;
+    }>;
     readonly ref: ExactRef<"pending">;
     readonly kind: PendingKind;
     readonly state: PendingState;
@@ -4883,7 +4913,12 @@ export interface PendingOutcome {
 
 effect-policy/core/pending-state.d.ts :: PendingRequest
 export interface PendingRequest {
+    readonly questionParent?: Readonly<{
+        session: string;
+        generation: number;
+    }>;
     readonly kind: PendingKind;
+    readonly purpose?: "information";
     readonly why: string;
     readonly options?: readonly PendingOption[];
     readonly questions?: readonly PendingQuestion[];
@@ -10303,6 +10338,10 @@ export declare function prepareCacheSafeFork(input: CacheSafeForkInput): CacheSa
 
 orchestration/core/collaboration-host.d.ts :: CollaborationHost
 export interface CollaborationHost {
+    beforeChildDispatch?(child: {
+        readonly session: ExactRef<"session">;
+        readonly run: ExactRef<"run">;
+    }): Promise<(() => void) | undefined>;
     admitDispatch(request: DispatchAdmission): Promise<DispatchVerdict>;
     startContinuation?(request: ContinuationStartRequest): Promise<ContinuationStartAnswer>;
 }
@@ -10619,6 +10658,9 @@ export interface SubagentUserMessage {
 
 orchestration/core/subagent-report.d.ts :: SubagentEvent
 export type SubagentEvent = {
+    readonly type: "admission";
+    readonly handle: SubagentHandle;
+} | {
     readonly type: "started";
     readonly handle: SubagentHandle;
 } | {
@@ -10703,6 +10745,8 @@ export interface SubagentEnvelope {
 
 orchestration/core/subagent.d.ts :: SubagentHandle
 export interface SubagentHandle {
+    readonly queued?: string;
+    readonly unstartedRun?: string;
     readonly authority?: SubagentAuthority;
     readonly ref: ExactRef<"subagent">;
     readonly key: string;

@@ -7,6 +7,7 @@ import { fetchWebPage, withStoredText, type ToolObservationScope } from "../../t
  */
 
 import { surfaceToolResources } from "../../ui-control/core/index.js";
+import { questionParentOf } from "./agent-question.js";
 import type { Runtime } from "./runtime.js";
 import type { RuntimeScope, SharedToolScope, SharedToolDeps } from "./runtime-scope.js";
 import { assertReady } from "./runtime-support.js";
@@ -188,6 +189,7 @@ export function assembleToolDeps(
       mode: "build" as const,
     }),
     pendings: effects.pendings,
+    questionParent: run => questionParentOf(boards, run),
     // 和开题那一边（效应链的等待账）同一份问卷上界：模型发的题按它核，App 答的也按它核。
     ...(runtimeConfig.tool.questionnaire === undefined ? {} : { questionnaireLimits: runtimeConfig.tool.questionnaire }),
     /**

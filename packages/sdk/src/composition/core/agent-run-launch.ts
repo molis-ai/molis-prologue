@@ -4,7 +4,7 @@
  * 只有类型。`startAgentRun` 的各段（见 `start-agent-run.ts`）靠它交接，不靠闭包捕获。
  */
 
-import type { AgentControl, AgentOpeningMessage, AgentStartInput, FrozenStart, TodoList } from "../../agent/core/index.js";
+import type { AgentLoopInput, AgentControl, AgentOpeningMessage, AgentStartInput, FrozenStart, TodoList } from "../../agent/core/index.js";
 import type { Character, FrozenCharacter } from "../../character/core/index.js";
 import type {
   ContextCompactor,
@@ -132,6 +132,7 @@ export interface AgentLaunch {
     readonly all: ToolSpecs;
     readonly split: DeferredSplit;
   };
+  readonly dispatchTool: AgentLoopInput["recipe"]["dispatchTool"];
   readonly toolSpecs: (references?: () => ReadonlySet<string>) => ToolSpecs;
   /** 这一轮只列了名字的延后工具：请求不带它们的形状，模型照名字调用照收。 */
   readonly listedToolNames: () => readonly string[];
@@ -220,6 +221,8 @@ export interface RunCells {
   currentRunId: string | undefined;
   character: FrozenCharacter;
   currentPrompt: { messages: readonly ModelMessage[]; fingerprint: string };
+  backgroundChildren?: Set<string>;
+  preserveChildren?: ReadonlySet<string>;
   requestRunCancel: () => Promise<void>;
   flushRunProgress: ((through?: "current") => Promise<void>) | undefined;
   emitToRun: ((event: ModelEvent) => void) | undefined;

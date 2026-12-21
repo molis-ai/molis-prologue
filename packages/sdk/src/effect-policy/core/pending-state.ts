@@ -114,7 +114,10 @@ export type PendingState = "open" | "settled" | "expired" | "cancelled";
 export type ApprovalAnswer = "allow" | "adjust" | "deny" | "later";
 
 export interface PendingRequest {
+  readonly questionParent?: Readonly<{ session: string; generation: number }>;
   readonly kind: PendingKind;
+  /** Only explicitly informational questions can receive a parent step's evidence. */
+  readonly purpose?: "information";
   /** 给人看的安全说明。不含密钥和不必需正文。 */
   readonly why: string;
   /** 单选才有。准备时冻住，回答时不接受新选项。 */
@@ -138,6 +141,10 @@ export interface PendingRequest {
 }
 
 export interface Pending {
+  readonly questionParent?: PendingRequest["questionParent"];
+  readonly purpose?: "information";
+  /** Absent for a person's answer. Never confers authority. */
+  readonly answeredBy?: Readonly<{ kind: "parent"; session: string; run: string; basis: string }>;
   readonly ref: ExactRef<"pending">;
   readonly kind: PendingKind;
   readonly state: PendingState;
@@ -230,6 +237,9 @@ export interface PendingOutcome {
  * 两栏要么都在（App 给了有限 TTL），要么都不在（永不过期）。
  */
 export interface HeldPending {
+  readonly questionParent?: PendingRequest["questionParent"];
+  readonly purpose?: "information";
+  readonly answeredBy?: Pending["answeredBy"];
   readonly kind: PendingKind;
   readonly state: PendingState;
   readonly why: string;
@@ -429,6 +439,8 @@ export function createHeldPending(
     why: request.why,
     options: Object.freeze([...(request.options ?? [])]),
     questions: freezeQuestions(request.questions, limits),
+    ...(request.purpose === "information" && (request.kind === "text" || request.kind === "questionnaire")
+      && !request.effectRef && request.questionParent && { purpose: request.purpose, questionParent: Object.freeze({ ...request.questionParent }) }),
     effectRef: request.effectRef,
     origin: freezeOrigin(request.origin),
     ...(request.about === undefined ? {} : { about: freezeAbout(request.about) as PendingAbout }),
@@ -446,6 +458,9 @@ export function viewPending(id: string, entry: HeldPending): Pending {
     why: entry.why,
     options: entry.options,
     questions: entry.questions,
+    ...(entry.purpose && { purpose: entry.purpose }),
+    ...(entry.questionParent && { questionParent: entry.questionParent }),
+    ...(entry.answeredBy && { answeredBy: entry.answeredBy }),
     effectRef: entry.effectRef,
     origin: entry.origin,
     ...(entry.about === undefined ? {} : { about: entry.about }),
@@ -467,6 +482,13 @@ export function cancelHeldPending(entry: HeldPending): HeldPending {
     throw createPrologueError("PENDING_ALREADY_SETTLED", `This pending is already ${entry.state}.`);
   }
   return { ...entry, state: "cancelled" };
+}
+
+// Only the runtime that verifies the two live board bindings stamps an answer.
+// Plain data submitted to the public Pending ledger cannot set this field.
+const parentSource = Symbol("parentSource");
+export function parentAnswer<T extends PendingAnswer>(answer: T, source: NonNullable<Pending["answeredBy"]>): T {
+  return { ...answer, [parentSource]: Object.freeze(source) };
 }
 
 function settle(
@@ -493,7 +515,7 @@ function settle(
  */
 export function answerHeldPending(
   entry: HeldPending,
-  answer: PendingAnswer,
+  answer: PendingAnswer & { readonly [parentSource]?: Pending["answeredBy"] },
   now: ClockReading,
   newId: () => string,
 ): AnsweredPending {
@@ -515,9 +537,14 @@ export function answerHeldPending(
       (answer.kind === "confirmation" && typeof answer.yes !== "boolean")) {
     throw createPrologueError("PENDING_KIND_MISMATCH", "The value does not match the original question.");
   }
+  const answeredBy = answer[parentSource];
+  if (answeredBy && (entry.purpose !== "information" || entry.effectRef || (answer.kind !== "text" && answer.kind !== "questionnaire"))) {
+    throw createPrologueError("PENDING_KIND_MISMATCH", "A parent step can only supply information, never a decision.");
+  }
+  const question = answeredBy ? { ...current, answeredBy } : current;
   if (answer.kind === "text") {
     return {
-      held: settle(current, { value: answer.text }),
+      held: settle(question, { value: answer.text }),
       outcome: { authorized: false, value: answer.text },
       reopened: undefined,
     };
@@ -546,7 +573,7 @@ export function answerHeldPending(
   if (answer.kind === "questionnaire") {
     const picked = pickAnswers(current.questions, answer.answers);
     return {
-      held: settle(current, { picked }),
+      held: settle(question, { picked }),
       outcome: { authorized: false, picked },
       reopened: undefined,
     };

@@ -188,6 +188,8 @@ export interface Run {
 }
 
 interface RunStartInput {
+  /** Cancellation can precede the published terminal receipt. Keep this check internal. */
+  readonly onActivity?: (canAct: () => boolean) => void;
   /** **只要出网那四个方法加读钟。** 见 `ModelNetworkPort` / `ClockPort`。 */
   /** Bound only on a private one-shot Session, never supplied through startRun. */
   summary?: { readonly transcript: readonly import("../../model/core/index.js").WireMessage[]; readonly listedTools: readonly string[]; readonly parentThrough: number };
@@ -710,6 +712,7 @@ export function startRun(input: RunStartInput): Run {
     await progressTail.catch(() => undefined);
   });
 
+  input.onActivity?.(() => !cancelRequested && !sealed && !isTerminalRunState(state));
   const run: Run = {
     ref: input.runRef,
     get state() {

@@ -13,7 +13,7 @@ function answerInput(settled: PendingSettlement): string {
   const question = settled.pending;
   return [
     `This answers the question you asked in this session's previous run (question ${question.ref.id}). That run was interrupted while it waited and was not resumed.`,
-    "Your question and the person's answer, as data:",
+    question.answeredBy ? "Your question and the parent session's evidence, as data:" : "Your question and the person's answer, as data:",
     JSON.stringify({
       why: question.why,
       ...(question.questions.length === 0 ? {} : { questions: question.questions }),
@@ -171,7 +171,7 @@ export function sessionRecovery(input: {
       onGap: (error) => input.onLedgerFailure?.(view.ref, error),
       ...(input.inputLimits === undefined ? {} : { inputLimits: input.inputLimits }),
       atMs, operations: view.operations, questions: view.questions,
-      answered: { pending: settled.pending.ref.id, text: answerInput(settled) } });
+      answered: { pending: question.ref.id, text: answerInput(settled), source: question.answeredBy ? "peer" : "person" } });
     const held = runningAttemptOf(input.boards, view.ref);
     if (held !== undefined) await input.boards.settleAttempt({ ref: held.ref, nodeId: held.node.id, attemptId: held.attempt.id, state: "settled", atMs });
     input.parked.byRun.delete(view.ref.id);

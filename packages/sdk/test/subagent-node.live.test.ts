@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { sessionCommands } from "../src/session/core/index.js";
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
@@ -80,7 +81,7 @@ describe("subagent-recovery", () => {
     readonly handle: SubagentHandle;
   };
 
-  async function fromChild(mode: "completed" | "running"): Promise<{
+  async function fromChild(mode: "completed" | "running" | "queued" | "siblings"): Promise<{
     temp: string;
     before: ChildReport;
   }> {
@@ -115,7 +116,7 @@ describe("subagent-recovery", () => {
           reject(new Error("Producer exited before boundary: " + code + " " + err.slice(-800)));
         });
       });
-      if (mode === "running") {
+      if (mode === "running" || mode === "queued" || mode === "siblings") {
         await stop(child);
       } else {
         await once(child, "exit").catch(() => undefined);
@@ -405,6 +406,229 @@ describe("subagent-recovery", () => {
   ];
 
   describe("真实 Node Host 上派出前落盘", () => {
+    it("撤回排队中的一项不抢走其他子项的自动唤醒", async () => {
+      root = mkdtempSync(join(tmpdir(), "prologue-siblings-"));
+      mkdirSync(join(root, "project"));
+      const mixed = mixNodeAndScript({ storageRoot: join(root, "store"), turns: [
+        dispatch({ instruction: "first", tools: [], idempotencyKey: "one" }),
+        dispatch({ instruction: "child-output-marker", tools: [], idempotencyKey: "two" }),
+        says("dispatched"), says("second-child-output"),
+      ] });
+      const gate = Promise.withResolvers<() => void>();
+      const runtime = await createRuntime({
+        app: APP, host: mixed.host, preset: "local-agent", network: { model: true },
+        collaborationHost: { async admitDispatch() { return { admit: true }; }, async beforeChildDispatch() { return () => {}; } },
+        rules: ASK_WRITE_ALLOW_ORCHESTRATION,
+      });
+      try {
+        const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+        let count = 0;
+        const started = await runtime.startAgentRun({
+          ...(await bound(runtime)), rootRef: (await runtime.workspace.authorize({ path: join(root, "project") })).ref,
+          start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
+            credentialRef: cred.ref, messages: [{ role: "user", text: "Dispatch two independent children." }] },
+          agent: { idempotencyKey: "siblings", mode: "build" },
+          subagents: { admission: "app", onStarted({ defer }) { defer(`held-${++count}`, gate.promise); } },
+        });
+        expect((await terminalOf(started.run)).events.at(-1)?.type).toBe("completed");
+        const wait = () => runtime.waits.list()[0]!;
+        await vi.waitFor(() => expect(wait()?.on).toHaveLength(2));
+        const [first, second] = runtime.subagents.list();
+        await runtime.subagents.cancel(first!.ref);
+        await vi.waitFor(() => expect(wait().observations.map(o => o.status)).toEqual(["failed", "pending"]));
+        expect(wait().state).toBe("waiting");
+        gate.resolve(() => {});
+        await vi.waitFor(() => expect(runtime.subagents.get(second!.ref)?.state).toBe("completed"));
+        // The second child returned a result without marking the board step done. That hand-back wakes its parent.
+        await vi.waitFor(() => expect(wait().state).toBe("failed"));
+        expect(wait().observations.map(o => o.status)).toEqual(["failed", "failed"]);
+        expect(runtime.boards.get(second!.authority!.board).nodes.find(n => n.id === "root")?.continuation?.state).toBe("eligible");
+        expect(mixed.childPrepares.count).toBe(1);
+      } finally { gate.resolve(() => {}); await runtime.shutdown(); }
+    }, 30_000);
+
+    it.each(["release", "wait-parent", "cancel", "revoke", "async-check", "shutdown", "stop-reply", "stop-reply-restart", "stop-all"])("排队让父轮先结束，只有重新获准才派出一次 %s", async action => {
+      root = mkdtempSync(join(tmpdir(), "prologue-child-slot-"));
+      mkdirSync(join(root, "project"));
+      const turns = dispatchThenAnswer("child-output-marker", "kid-1");
+      if (action === "wait-parent") turns.splice(1, 0, { frames: [
+        'data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"c2","name":"await-subagents","input":{"mode":"all","timeoutMs":60000}}}\n',
+        'data: {"type":"message_stop"}\n',
+      ] });
+      const mixed = mixNodeAndScript({ storageRoot: join(root, "store"), turns });
+      const gate = Promise.withResolvers<() => void>();
+      const scope = new AsyncLocalStorage<string>();
+      const admittedIn: (string | undefined)[] = [];
+      let permits = 0, models = 0;
+      const replyOnly = action === "stop-reply" || action === "stop-reply-restart";
+      const stop = replyOnly || action === "stop-all";
+      const reached = Promise.withResolvers<void>(), respond = Promise.withResolvers<void>();
+      const prepare = mixed.host.prepareModelNetwork;
+      mixed.host.prepareModelNetwork = async request => {
+        if (stop && ++models === 2) { reached.resolve(); await respond.promise; }
+        return prepare(request);
+      };
+      const runtime = await createRuntime({
+        app: APP, host: mixed.host, preset: "local-agent", network: { model: true },
+        collaborationHost: { async admitDispatch() { return { admit: true }; }, async beforeChildDispatch() { admittedIn.push(scope.getStore()); return () => { ++permits; }; } },
+        rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+      });
+      try {
+        const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+        const started = await runtime.startAgentRun({
+          ...(await bound(runtime)), rootRef: (await runtime.workspace.authorize({path: join(root, "project")})).ref,
+          start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
+            credentialRef: cred.ref, messages: [{ role: "user", text: "Dispatch a child." }] },
+          agent: { idempotencyKey: "queued-root", mode: "build" },
+          subagents: { admission: "app", childScope: enter => scope.run("child", enter), onStarted({ defer }) { defer("held-1", gate.promise); } },
+        });
+        if (stop) {
+          await reached.promise;
+          started.control.stop("stopped", replyOnly ? { replyOnly: true } : undefined);
+          respond.resolve();
+        }
+        const terminal = await terminalOf(started.run);
+        expect(terminal.events.at(-1)?.type).toBe(stop ? "cancelled" : "completed");
+        if (action === "wait-parent") {
+          expect(terminal.toolResults[1]).toContain("queued for capacity");
+          expect(terminal.toolResults[1]).not.toContain("timed out");
+        }
+        const held = runtime.subagents.list()[0]!;
+        if (action === "stop-all") {
+          await vi.waitFor(() => expect(runtime.subagents.get(held.ref)?.state).toBe("cancelled"));
+          expect(mixed.childPrepares.count).toBe(0);
+          return;
+        }
+        expect(held.queued).toBe("held-1");
+        expect(mixed.childPrepares.count).toBe(0);
+        if (action === "shutdown" || action === "stop-reply-restart") {
+          await vi.waitFor(() => expect(runtime.waits.list().map(one => one.state)).toEqual(["waiting"]));
+          const controls = runtime.subagents;
+          await runtime.shutdown();
+          await expect(controls.cancel(held.ref)).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
+          gate.resolve(() => {});
+          const again = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: join(root, "store") }), preset: "local-agent", network: { model: true } });
+          try {
+            expect(again.waits.list().map(one => one.state)).toEqual(["waiting"]);
+            const restored = again.subagents.get(held.ref)!;
+            expect(restored.queued).toBe("held-1");
+            expect(restored.run).toEqual(held.run);
+            expect(mixed.childPrepares.count).toBe(0);
+          } finally { await again.shutdown(); }
+          return;
+        }
+        const settled = Promise.withResolvers<void>();
+        const off = runtime.subagents.subscribe(event => { if (event.type === "settled") settled.resolve(); });
+        if (action === "cancel") await runtime.subagents.cancel(held.ref);
+        gate.resolve(action === "async-check" ? async () => { throw new Error("invalid guard"); } : () => { if (action === "revoke") throw new Error("withdrawn"); });
+        await settled.promise;
+        off();
+        expect(runtime.subagents.get(held.ref)?.queued).toBeUndefined();
+        const admitted = action === "release" || action === "stop-reply" || action === "wait-parent";
+        expect(mixed.childPrepares.count).toBe(admitted ? 1 : 0);
+        expect(permits).toBe(admitted ? 1 : 0);
+        expect(admittedIn).toEqual(admitted ? ["child"] : []);
+      } finally { await runtime.shutdown(); }
+    }, 30_000);
+
+    it.each(["withdraw", "cancel", "storage-failure"])("恢复受理途中撤权或取消，再次重启只保留未取消预约 %s", async action => {
+      const { temp, before } = await fromChild("siblings");
+      let failWithdrawal = false;
+      const open = () => {
+        const { host } = mixNodeAndScript({ storageRoot: join(temp, "store"), turns: [] });
+        const commit = host.storage.commit.bind(host.storage);
+        host.storage.commit = async request => {
+          if (failWithdrawal && String(request.kind).includes("subagents")) throw new Error("withdrawal storage unavailable");
+          return commit(request);
+        };
+        return createRuntime({ app: APP, host, preset: "local-agent", network: { model: true },
+          config: { orchestration: { board: { maxAttemptsPerNode: 1 } } } });
+      };
+      const runtime = await open();
+      try {
+        const held = runtime.subagents.get(before.handle.ref)!;
+        const current = (await runtime.workspace.authorize({ path: join(temp, "project") })).ref;
+        const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+        let checked = 0, cancelled: Promise<void> | undefined;
+        await expect(runtime.subagents.continue({
+          renewedRoot: { previous: held.root!, current },
+          child: held.ref, resumeReservation: "held-1",
+          expected: { parent: { session: held.parentSession, run: held.parentRun }, expectedRun: held.run },
+          assertBeforeAccept: () => {
+            ++checked;
+            if (runtime.subagents.get(held.ref)?.run.id === held.run.id) return;
+            if (action !== "withdraw") {
+              failWithdrawal = action === "storage-failure";
+              cancelled = runtime.subagents.cancel(held.ref);
+              void cancelled.catch(() => undefined);
+            }
+            throw new Error("authority withdrawn");
+          }, agent: { mode: "build" },
+          start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
+            credentialRef: cred.ref, messages: [{ role: "user", text: "child-output-marker" }] },
+        })).rejects.toBeDefined();
+        expect(checked).toBeGreaterThanOrEqual(4);
+        if (action === "cancel") { expect(cancelled).toBeDefined(); await cancelled; }
+        if (action === "storage-failure") {
+          await expect(cancelled).rejects.toBeDefined();
+          failWithdrawal = false;
+          await runtime.subagents.cancel(held.ref);
+        }
+      } finally { await runtime.shutdown(); }
+      const again = await open();
+      try {
+        const held = again.subagents.get(before.handle.ref)!;
+        expect(held.run).toEqual(before.handle.run);
+        expect(held.queued).toBe(action === "withdraw" ? "held-1" : undefined);
+        expect(again.waits.list().map(wait => wait.state)).toEqual(["waiting"]);
+        await again.subagents.cancel(held.ref);
+      } finally { await again.shutdown(); }
+      const last = await open();
+      try {
+        expect(last.subagents.get(before.handle.ref)?.queued).toBeUndefined();
+        expect(last.subagents.get(before.handle.ref)?.state).toBe("cancelled");
+        const remaining = last.subagents.list().find(child => child.queued === "held-2")!;
+        expect(last.waits.list().map(wait => wait.state)).toEqual(["waiting"]);
+        await last.subagents.cancel(remaining.ref);
+        await vi.waitFor(() => expect(last.waits.list().map(wait => wait.state)).toEqual(["failed"]));
+      } finally { await last.shutdown(); }
+    }, 30_000);
+
+    it.each(["release", "cancel"])("排队后换进程仍按原关系收回或续跑 %s", async action => {
+      const { temp, before } = await fromChild("queued");
+      const reopened = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: join(temp, "store") }), preset: "local-agent", network: { model: true } });
+      try { expect(reopened.waits.list().map(one => one.state)).toEqual(["waiting"]); } finally { await reopened.shutdown(); }
+      const mixed = mixNodeAndScript({ storageRoot: join(temp, "store"), turns: [says("resumed")] });
+      const runtime = await createRuntime({ app: APP, host: mixed.host, preset: "local-agent", network: { model: true } });
+      try {
+        const held = runtime.subagents.get(before.handle.ref)!;
+        expect(runtime.waits.list().map(one => one.state)).toEqual(["waiting"]);
+        expect(held.queued).toBe("held-1");
+        expect(held.run).toEqual(before.handle.run);
+        const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+        const current = (await runtime.workspace.authorize({ path: join(temp, "project") })).ref;
+        const target = { ...held.ref };
+        const resume = () => runtime.subagents.continue({
+          renewedRoot: { previous: held.root!, current },
+          child: target, resumeReservation: "held-1",
+          expected: { parent: { session: held.parentSession, run: held.parentRun }, expectedRun: held.run },
+          assertBeforeAccept: () => {}, agent: { mode: "build" },
+          start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
+            credentialRef: cred.ref, messages: [{ role: "user", text: "child-output-marker" }] },
+        });
+        if (action === "cancel") await runtime.subagents.cancel(held.ref);
+        else {
+          const starting = resume();
+          Object.assign(target, { id: "stale" });
+          expect((await terminalOf((await starting).run)).events.at(-1)?.type).toBe("completed");
+          Object.assign(target, held.ref);
+        }
+        await vi.waitFor(() => expect(runtime.waits.list()[0]?.state).not.toBe("waiting"), { timeout: 5000 });
+        await expect(resume()).rejects.toBeDefined();
+        expect(runtime.subagents.get(held.ref)?.queued).toBeUndefined();
+        expect(mixed.childPrepares.count).toBe(action === "release" ? 1 : 0);
+      } finally { await runtime.shutdown(); }
+    }, 30_000);
     it("关系提交成功前孩子进不了 Provider，放开后仍是同一次 Run", async () => {
       const temp = mkdtempSync(join(tmpdir(), "prologue-subagent-durable-"));
       root = temp;
@@ -1891,6 +2115,43 @@ describe("subagent-writeback", () => {
       expect(bodies.filter((one) => one.body.includes("ONCE_REPORT"))).toHaveLength(1);
       expect(await sessionCommands(session).pendingInjections()).toEqual([]);
       expect((await runtime.sessions.inspectRecovery(session.ref)).runs).toEqual([]);
+    });
+
+    it.each(["parked", "queued"] as const)("RR-07 领取前重启，第二个孩子仍能叫醒同一步骤 %s", async mode => {
+      const gates = [deferred(), deferred()], admission = Promise.withResolvers<() => void>();
+      let children = 0, assigned = 0;
+      const { host } = scriptedNodeHost(temp("wb-two-"), {
+        parent: ["A", "B"].map(key => dispatchChild({ background: true, tools: ["ask-user"], idempotencyKey: key, instruction: "CHILD: " + key })).concat([says("delegated")]),
+        child: [calls("q1", "ask-user", { why: "First?" }), calls("q2", "ask-user", { why: "Second?" })],
+        woken: [says("first heard")],
+      }, who => who === "child" ? gates[children++]?.promise : undefined);
+      const collaborationHost: CollaborationHost = { async admitDispatch() { return { admit: true }; }, async beforeChildDispatch() { return () => {}; } };
+      const { runtime, session, rootRef, start } = await boot(host, { collaborationHost });
+      const at = await bound(runtime, session);
+      const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "siblings", mode: "build" },
+        subagents: { admission: "app", onStarted({ defer }) { if (++assigned === 2 && mode === "queued") defer("held", admission.promise); } } });
+      expect((await terminal(run)).type).toBe("completed");
+      await vi.waitFor(() => expect(runtime.waits.list()[0]?.on).toHaveLength(2));
+      gates[0]!.resolve();
+      await vi.waitFor(() => expect(runtime.waits.list()[0]?.state).toBe("satisfied"));
+      gates[1]!.resolve();
+      const asks = () => runtime.subagents.list().flatMap(child => runtime.effects.pendings.openOf(child.session.id).map(q => q.ref.id));
+      await vi.waitFor(() => expect(asks()).toHaveLength(mode === "queued" ? 1 : 2));
+      const questions = asks().sort();
+      const ref = runtime.subagents.list()[0]!.authority!.board;
+      await runtime.shutdown();
+      const next = await boot(host, { collaborationHost });
+      const same = (await next.runtime.sessions.open(session.ref))!;
+      const prior = next.runtime.boards.get(ref).nodes.find(node => node.id === at.collaboration.node)!;
+      expect(prior.continuation?.state).toBe("eligible");
+      const resumed = await next.runtime.startAgentRun({ session: same, collaboration: at.collaboration, rootRef: next.rootRef,
+        start: { ...next.start, messages: [{ role: "user", text: "resume: subagent" }] }, agent: { idempotencyKey: prior.continuation!.requestKey, mode: "build" }, history: "session" });
+      expect((await terminal(resumed.run)).type).toBe("completed");
+      await vi.waitFor(() => expect(next.runtime.waits.list()).toHaveLength(2));
+      const waits = next.runtime.waits.list();
+      expect(waits[1]!.on).toHaveLength(2);
+      expect(waits[1]!.state).toBe(mode === "queued" ? "waiting" : "satisfied");
+      expect(waits.flatMap(wait => wait.observations.flatMap(one => one.source?.ref ?? [])).sort()).toEqual(questions);
     });
 
     it("让出：父跑收工，孩子一结束，App 用接续的请求键在同一条 Session 上起下一跑，孩子的回报与等待结束都在那一轮里", async () => {

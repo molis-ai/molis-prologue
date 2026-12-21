@@ -518,14 +518,14 @@ export function settleRunInputs(
 }
 
 /**
- * 停放在一道题上的那一跑，回答交进会话排队：人说的，带着那一跑的身份（`from`），像一跑留下没读到的那几条一样不占
+ * 停放在一道题上的那一跑，回答交进会话排队：保留来源，带着那一跑的身份（`from`），像一跑留下没读到的那几条一样不占
  * App 直排的名额。以题号为键：同一道题交几次都只有这一条（补做、重复交都靠它），已经离开队列的也不再进来。
  */
 export const answerInputId = (pendingId: string): string => `answer.${pendingId}`;
 
 export function queueParkedAnswer(
   records: readonly InputRecord[],
-  answer: { readonly inputId: string; readonly pendingId: string; readonly runId: string; readonly text: string; readonly atMs: number },
+  answer: { readonly inputId: string; readonly pendingId: string; readonly runId: string; readonly text: string; readonly atMs: number; readonly source: "person" | "peer" },
   limits: InputQueueLimits,
 ): readonly InputRecord[] | undefined {
   const key = answerInputId(answer.pendingId);
@@ -536,8 +536,8 @@ export function queueParkedAnswer(
     id: answer.inputId,
     state: "queued",
     text: answer.text,
-    source: "person",
-    ...(keyed && { key, fingerprint: inputFingerprint(answer.text, "person", undefined) }),
+    source: answer.source,
+    ...(keyed && { key, fingerprint: inputFingerprint(answer.text, answer.source, undefined) }),
     atMs: answer.atMs,
     acceptedAtMs: answer.atMs,
     from: { run: answer.runId, applied: false, endedBy: { state: "failed", code: "RUN_INTERRUPTED" } },

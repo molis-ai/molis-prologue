@@ -159,6 +159,7 @@ export type SharedToolDeps = Pick<
   | "board"
   | "mutator"
   | "pendings"
+  | "questionParent"
   | "questionnaireLimits"
   | "generateImage"
   | "webSearch"
@@ -321,6 +322,7 @@ export interface RuntimeScope {
   // ── assembleSessionState
   readonly knownSessions: Set<string>;
   readonly liveRuns: Map<string, {
+    readonly canAct: () => boolean;
     readonly singleDispatched?: () => boolean;
     session: string;
     startedAtMs: number;
