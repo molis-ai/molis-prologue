@@ -406,10 +406,15 @@ describe("subagent-recovery", () => {
   ];
 
   describe("真实 Node Host 上派出前落盘", () => {
-    it.each(["release", "cancel", "revoke", "async-check", "shutdown", "stop-reply", "stop-reply-restart", "stop-all"])("排队让父轮先结束，只有重新获准才派出一次 %s", async action => {
+    it.each(["release", "wait-parent", "cancel", "revoke", "async-check", "shutdown", "stop-reply", "stop-reply-restart", "stop-all"])("排队让父轮先结束，只有重新获准才派出一次 %s", async action => {
       root = mkdtempSync(join(tmpdir(), "prologue-child-slot-"));
       mkdirSync(join(root, "project"));
-      const mixed = mixNodeAndScript({ storageRoot: join(root, "store"), turns: dispatchThenAnswer("child-output-marker", "kid-1") });
+      const turns = dispatchThenAnswer("child-output-marker", "kid-1");
+      if (action === "wait-parent") turns.splice(1, 0, { frames: [
+        'data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"c2","name":"await-subagents","input":{"mode":"all","timeoutMs":60000}}}\n',
+        'data: {"type":"message_stop"}\n',
+      ] });
+      const mixed = mixNodeAndScript({ storageRoot: join(root, "store"), turns });
       const gate = Promise.withResolvers<() => void>();
       const scope = new AsyncLocalStorage<string>();
       const admittedIn: (string | undefined)[] = [];
@@ -441,7 +446,12 @@ describe("subagent-recovery", () => {
           started.control.stop("stopped", replyOnly ? { replyOnly: true } : undefined);
           respond.resolve();
         }
-        expect((await terminalOf(started.run)).events.at(-1)?.type).toBe(stop ? "cancelled" : "completed");
+        const terminal = await terminalOf(started.run);
+        expect(terminal.events.at(-1)?.type).toBe(stop ? "cancelled" : "completed");
+        if (action === "wait-parent") {
+          expect(terminal.toolResults[1]).toContain("queued for capacity");
+          expect(terminal.toolResults[1]).not.toContain("timed out");
+        }
         const held = runtime.subagents.list()[0]!;
         if (action === "stop-all") {
           await vi.waitFor(() => expect(runtime.subagents.get(held.ref)?.state).toBe("cancelled"));
@@ -473,7 +483,7 @@ describe("subagent-recovery", () => {
         await settled.promise;
         off();
         expect(runtime.subagents.get(held.ref)?.queued).toBeUndefined();
-        const admitted = action === "release" || action === "stop-reply";
+        const admitted = action === "release" || action === "stop-reply" || action === "wait-parent";
         expect(mixed.childPrepares.count).toBe(admitted ? 1 : 0);
         expect(permits).toBe(admitted ? 1 : 0);
         expect(admittedIn).toEqual(admitted ? ["child"] : []);

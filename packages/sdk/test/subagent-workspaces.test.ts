@@ -110,6 +110,26 @@ describe("subagent-workspaces", () => {
       } finally { await runtime.shutdown(); }
     });
 
+    it("does not silently drop an assignment when only native dispatch is installed", async () => {
+      const { runtime, rootRef, cred } = await bootMemory({ turns: [
+        call("misplaced", { subagent: { ...child, materials: [{ text: "only source" }], acceptance: "quote" } }),
+        call("valid", { subagent: child }), says("child result"), says("finished"),
+      ] });
+      try {
+        const started = await runtime.startAgentRun({
+          ...(await bound(runtime)), rootRef,
+          start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary",
+            credentialRef: cred, messages: [{ role: "user", text: "check sources" }] },
+          agent: { idempotencyKey: "dispatch-native-only", mode: "build", toolNames: ["dispatch-subagent"] },
+          subagents: { dispatchAs: "delegate-work" },
+        });
+        const { toolResults } = await terminalOf(started.run);
+        expect(toolResults[0]).toContain("TOOL_ARGUMENTS_INVALID");
+        expect(toolResults[1]).toContain("child result");
+        expect(runtime.subagents.list()).toHaveLength(1);
+      } finally { await runtime.shutdown(); }
+    });
+
     it("refuses a script with a hidden executor inside a loop before any earlier write", async () => {
       const { runtime, rootRef, cred } = await bootMemory({ turns: [
         call("unauthorized", { steps: [

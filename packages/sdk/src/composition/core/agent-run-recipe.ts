@@ -733,7 +733,8 @@ export function bindAgentTools(
       // Undeclared fields are normally stripped by the executor. A field from the other
       // branch can change the destination, lose a material or drop a tool/network restriction.
       const [own, other] = name === dispatchAs ? [appFields, nativeFields] : [nativeFields, appFields];
-      if (other && own && Object.keys(args).some(key => Object.hasOwn(other, key) && !Object.hasOwn(own, key)))
+      const nativeOnly = name !== dispatchAs && !appFields;
+      if (own && Object.keys(args).some(key => !Object.hasOwn(own, key) && (nativeOnly || (other && Object.hasOwn(other, key)))))
         throw createPrologueError("TOOL_ARGUMENTS_INVALID", "Keep application fields at the top level or pass only subagent with all native fields inside it. Nothing ran.");
       return { name, args };
     },

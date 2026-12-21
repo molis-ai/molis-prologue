@@ -1165,7 +1165,11 @@ export function createSubagentRegistry(input: {
           timedOut,
         });
       };
+      // A model asking after an admitted-but-unstarted child needs its queue state now.
+      // The app owns capacity. A parked parent cannot make the child runnable by waiting.
+      const queued = (held: Entry[]) => !!parent && held.some(entry => !entry.report && entry.handle.queued);
       const initial = chosen();
+      if (queued(initial)) return answer(initial, false);
       if (timeoutMs <= 0 || enough(initial)) return answer(initial, !enough(initial));
 
       const deadline = (await time()) + timeoutMs;
@@ -1194,7 +1198,7 @@ export function createSubagentRegistry(input: {
         for (;;) {
           changed = false;
           const held = chosen();
-          if (enough(held)) return answer(held, false);
+          if (queued(held) || enough(held)) return answer(held, false);
           const left = deadline - (await time());
           if (left <= 0) {
             const last = chosen();
