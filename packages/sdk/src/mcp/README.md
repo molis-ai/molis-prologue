@@ -32,7 +32,7 @@
 
 ## `plugin/oauth-node.ts`（从 `@prologue/sdk/node` 导出）
 
-传入 Host 时，OAuth 可以沿用 Host 已授权的局域网主机，也可以用 `allowedPrivateHosts` 收窄到指定主机和端口。令牌端点只有显式回环名称或回环 IP 可以连接回环；`loopback: false` 时还需在 OAuth 名单中点名该主机和端口。Host 的通道与地址规则始终生效。
+换令牌和刷新令牌只有一条联网路：传进来的那个 Host 的 MCP 通道。企业代理、自签 CA 和通道开关都跟着 Host 走；通道没开就明确拒绝，什么也不发。OAuth 沿用 Host 已授权的局域网主机，也可以用 `allowedPrivateHosts` 收窄到指定主机和端口。令牌端点只有显式回环名称或回环 IP 可以连接回环；`loopback: false` 时还需在 OAuth 名单中点名该主机和端口。Host 的通道与地址规则始终生效。
 
 Node 使用 `createNodeMcpAuthPort(host, now, options?)`，传同一个 `createNodeHost` 实例，替代原三个写方法和公开 `McpOAuthCredentialPort`。第三方经 `createMcpAuthStore(port)` 接入。App 保留连接 id 和引用，在同一 Host 存储根及应用身份重开后可 `refresh({connectionId,ref,tokenEndpoint,clientId})`，或 `logout(connectionId,ref)`。SDK 不保存客户端秘密。刷新按原始连接、端点、client id 核对。已明确拒绝可重试，远端是否轮换不明时需重新授权，撤销后不接纳迟到写入。
 

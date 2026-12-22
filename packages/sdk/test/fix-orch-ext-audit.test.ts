@@ -354,8 +354,8 @@ describe("P0-11: MCP OAuth authorizationEndpoint validation, SSRF, bounded body,
       rmSync(storageRoot, { recursive: true, force: true });
     });
     await host.handshake({ app: { appId: "oauth.fixture", appVersion: "1.0.0" } });
-    const port = createNodeMcpAuthPort(host, () => 1_000,
-    );
+    await host.allowNetwork({ mcp: true, loopback: true });
+    const port = createNodeMcpAuthPort(host, () => 1_000);
 
     const common = {
       clientId: "cid",

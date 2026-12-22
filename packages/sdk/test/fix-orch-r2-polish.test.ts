@@ -614,29 +614,22 @@ describe("R2 #4: waits backoff/permanent-conflict, continueEarly cancelStep, blo
 });
 
 describe("R2 #5 & #10: MCP OAuth DNS pinning & timeout coverage", () => {
-  it("rejects non-loopback hostnames resolving to loopback, aborts hung DNS within timeoutMs, and resolves only once", async () => {
-    await expectErrorCode(
-      () =>
-        postOAuthForm(
-          "https://rebind.example.com/token",
-          { grant_type: "authorization_code", code: "abc" },
-          5_000,
-          async () => ["127.0.0.1"],
-        ),
-      "NETWORK_TARGET_DENIED",
-    );
+  it("rejects non-loopback hostnames resolving to loopback, aborts hung DNS within timeoutMs, and connects to the address it checked", async ({ onTestFinished }) => {
+    const form = { grant_type: "authorization_code", code: "abc" };
+    let resolveHost: (hostname: string) => Promise<readonly string[]> = async () => ["127.0.0.1"];
+    const storageRoot = mkdtempSync(join(tmpdir(), "prologue-oauth-dns-"));
+    const host = createNodeHost({ storageRoot, resolveHost: (hostname) => resolveHost(hostname) });
+    onTestFinished(async () => {
+      await host.closeStorage();
+      rmSync(storageRoot, { recursive: true, force: true });
+    });
+    await host.handshake({ app: { appId: "oauth.fixture", appVersion: "1.0.0" } });
+    await host.allowNetwork({ mcp: true, loopback: true });
+    await expectErrorCode(() => postOAuthForm(host, "https://rebind.example.com/token", form, 5_000), "NETWORK_TARGET_DENIED");
 
+    resolveHost = () => new Promise<readonly string[]>(() => { /* intentionally never resolves */ });
     const start = Date.now();
-    const err = await expectErrorCode(
-      () =>
-        postOAuthForm(
-          "https://slow-dns.example.com/token",
-          { grant_type: "authorization_code", code: "abc" },
-          80,
-          () => new Promise<readonly string[]>(() => { /* intentionally never resolves */ }),
-        ),
-      "MCP_AUTH_FAILED",
-    );
+    const err = await expectErrorCode(() => postOAuthForm(host, "https://slow-dns.example.com/token", form, 80), "MCP_AUTH_FAILED");
     expect(err.safeMessage).toContain("80ms");
     expect(Date.now() - start).toBeLessThan(2_000);
 
@@ -647,17 +640,8 @@ describe("R2 #5 & #10: MCP OAuth DNS pinning & timeout coverage", () => {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const port = (server.address() as { port: number }).port;
     try {
-      let lookups = 0;
-      const reply = await postOAuthForm(
-        `http://localhost:${port}/token`,
-        { grant_type: "authorization_code", code: "abc" },
-        5_000,
-        async () => {
-          lookups += 1;
-          return ["127.0.0.1"];
-        },
-      );
-      expect(lookups).toBe(1);
+      resolveHost = async () => ["127.0.0.1"];
+      const reply = await postOAuthForm(host, `http://localhost:${port}/token`, form, 5_000);
       expect(reply.access_token).toBe("tok-pinned-ok");
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));

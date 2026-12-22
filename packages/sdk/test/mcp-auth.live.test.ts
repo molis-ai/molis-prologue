@@ -57,7 +57,8 @@ afterEach(async () => {
 const hosts = new WeakMap<Runtime, ReturnType<typeof createNodeHost>>();
 async function ready(): Promise<Runtime> {
   const host = createNodeHost({ storageRoot: store });
-  const runtime = await createRuntime({ app: APP, host, preset: "local-agent" });
+  // 令牌端点在本机回环上，和真的远端 MCP 一样走 Host 的 MCP 通道。
+  const runtime = await createRuntime({ app: APP, host, preset: "local-agent", network: { mcp: true, loopback: true } });
   hosts.set(runtime, host);
   return runtime;
 }
@@ -558,6 +559,18 @@ describe("刷新单飞", () => {
     } finally { release?.(); await runtime.shutdown(); await hosts.get(runtime)!.closeStorage(); }
   });
 
+  it("sends the token request only through the Host it was given: a Host whose MCP channel is closed sends nothing", async () => {
+    const host = createNodeHost({ storageRoot: store });
+    const runtime = await createRuntime({ app: APP, host, preset: "local-agent" });
+    try {
+      const port = createNodeMcpAuthPort(host, Date.now);
+      const input = { tokenEndpoint, label: "mcp-oauth:remote", clientId: "prologue", code: "a",
+        codeVerifier: "x".repeat(48), redirectUri: "http://127.0.0.1:6234/cb" };
+      await expect(port.exchangeToken(input)).rejects.toMatchObject({ code: "NETWORK_CHANNEL_DENIED" });
+      expect(exchanges).toHaveLength(0);
+    } finally { await runtime.shutdown(); await host.closeStorage(); }
+  });
+
   it("requires application identity before exchanging into a persistent credential store", async () => {
     const host = createNodeHost({ storageRoot: store });
     const port = createNodeMcpAuthPort(host, Date.now);
@@ -567,6 +580,7 @@ describe("刷新单飞", () => {
       await expect(port.exchangeToken(input)).rejects.toMatchObject({ code: "RUNTIME_NOT_READY" });
       expect(exchanges).toEqual([]);
       await host.handshake({ app: APP });
+    await host.allowNetwork({ mcp: true, loopback: true });
       const result = await port.exchangeToken(input);
       expect((await host.listCredentials())[0]?.ref).toEqual(result.ref);
     } finally { await host.closeStorage(); }

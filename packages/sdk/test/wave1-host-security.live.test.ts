@@ -174,12 +174,12 @@ describe("V-P0-01 (Guardrail #3 / TS-20): OAuth honors host & allowedPrivateHost
       async cancelModelNetwork() {},
       async inspectModelNetwork() { return { status: "completed", dispatched: true, retryable: false, retryAfterMs: undefined }; },
     };
-    const options = { host, loopback: false, allowedPrivateHosts: ["login.corp.example:8443", "localhost:8080"] };
+    const limits = { loopback: false, allowedPrivateHosts: ["login.corp.example:8443", "localhost:8080"] };
     const form = { grant_type: "authorization_code" };
-    await postOAuthForm("https://login.corp.example:8443/token", form, 500, undefined, options);
-    await postOAuthForm("https://login.corp.example/token", form, 500, undefined, options);
-    await postOAuthForm("http://localhost:8080/token", form, 500, undefined, options);
-    await postOAuthForm("https://public.example/token", form, 500, undefined, { host });
+    await postOAuthForm(host, "https://login.corp.example:8443/token", form, 500, limits);
+    await postOAuthForm(host, "https://login.corp.example/token", form, 500, limits);
+    await postOAuthForm(host, "http://localhost:8080/token", form, 500, limits);
+    await postOAuthForm(host, "https://public.example/token", form, 500);
     expect(requests.map(request => request.addressPolicy)).toEqual([
       { loopback: false, privateNetwork: true },
       { loopback: false, privateNetwork: false },
@@ -232,7 +232,7 @@ describe("V-P0-01 (Guardrail #3 / TS-20): OAuth honors host & allowedPrivateHost
           const authPort = createNodeMcpAuthPort(
             host,
             () => 10_000,
-            { host, allowedPrivateHosts: [`127.0.0.1:${port}`] },
+            { allowedPrivateHosts: [`127.0.0.1:${port}`] },
           );
           const common = {
             clientId: "cid",
@@ -259,22 +259,15 @@ describe("V-P0-01 (Guardrail #3 / TS-20): OAuth honors host & allowedPrivateHost
             "NETWORK_TARGET_DENIED",
           );
 
-          // Direct path with loopback: false denies loopback unless named in allowedPrivateHosts.
+          // loopback: false denies loopback unless named in allowedPrivateHosts, before the Host is asked for anything.
           await expectErrorCode(
-            () =>
-              postOAuthForm(`${origin}/token`, { grant_type: "authorization_code" }, 5_000, undefined, {
-                loopback: false,
-              }),
+            () => postOAuthForm(host, `${origin}/token`, { grant_type: "authorization_code" }, 5_000, { loopback: false }),
             "NETWORK_TARGET_DENIED",
           );
-          const directAllowed = await postOAuthForm(
-            `${origin}/token`,
-            { grant_type: "authorization_code" },
-            5_000,
-            undefined,
-            { loopback: false, allowedPrivateHosts: [`127.0.0.1:${port}`] },
-          );
-          expect(directAllowed.access_token).toBe("tok-corp-1");
+          expect(hits).toBe(2);
+          const named = await postOAuthForm(host, `${origin}/token`, { grant_type: "authorization_code" }, 5_000,
+            { loopback: false, allowedPrivateHosts: [`127.0.0.1:${port}`] });
+          expect(named.access_token).toBe("tok-corp-1");
         } finally {
           await host.closeStorage();
         }
