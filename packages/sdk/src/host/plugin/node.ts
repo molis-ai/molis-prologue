@@ -32,7 +32,7 @@ import { NodeNetwork, type NetworkDispatchOptions } from "./node-network.js";
 import { NodeProcesses } from "./node-processes.js";
 import { NodeStorage } from "./node-storage.js";
 import { NodeIntake } from "./node-intake.js";
-import { NodeWorkspace, watchRoot } from "./node-workspace.js";
+import { NodeWorkspace, watchRoot, appPrivatePaths } from "./node-workspace.js";
 import { openNodeLog } from "./node-log.js";
 import { createNodeLeases } from "./node-lease.js";
 
@@ -79,11 +79,12 @@ export interface NodeHostOptions extends NetworkDispatchOptions {
    */
   readonly commandCaches?: readonly string[];
   /**
-   * The App's own files and folders that no isolated command may read, run, change or carry off with a parent folder, such as the
-   * credential of a service the App itself runs on this machine. Absolute paths, asked for every command; the Host's store always is.
-   * On Linux a path that does not exist when the command starts is not covered.
+   * The App's own files and folders that neither the workspace tools nor an isolated command may reach, such as the credential of a
+   * service the App itself runs on this machine. Kept like the Host's store, which always is. Absolute, real paths, asked for every
+   * operation and every command; a wrong answer refuses it. Name the folder rather than the file: a new credential is often written
+   * beside the old one first. On Linux a command is kept only from what exists when it starts.
    */
-  readonly commandPrivatePaths?: () => readonly string[];
+  readonly privatePaths?: () => readonly string[];
   /** Absolute path of the trusted prologue-command-job.exe installed with the Windows app.
    * Omit when installed alongside the Node Host module. Does not grant permission to run. */
   readonly windowsJobPath?: string;
@@ -277,7 +278,9 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
   const env = adoptEnvCredentials(credentials, options);
   const assertAllowedRoot = allowedRootsOf(options.allowedRoots);
   // Host 自己的存储（会话、检查点、租约、日志）只有 Host 一个写主人：工作区经任何一份根都碰不到它。
-  const workspace = new NodeWorkspace([storageRoot]);
+  const privatePaths = appPrivatePaths(options.privatePaths);
+  const hostDirs = () => [storageRoot, ...privatePaths()];
+  const workspace = new NodeWorkspace(hostDirs);
   const intake = new NodeIntake(workspace, storageRoot);
   // 名单条目在地址闸里解析（主机名 / IP 字面量，可带端口，IPv6 带方括号），这里只去空白、统一小写。
   const privateHosts = (options.network?.allowedPrivateHosts ?? []).map((host) => host.trim().toLowerCase());
@@ -300,7 +303,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
   const isolation = new CommandIsolation(
     storageRoot, options.sandboxUnavailable, options.allowCommandEscalation === true, options.windowsJobPath,
     commandHosts ? new CommandNetwork(commandHosts, privateHosts, resolveHost, outbound) : undefined,
-    commandCaches(options.commandCaches, storageRoot), options.network?.commandLocalPorts, options.commandPrivatePaths,
+    commandCaches(options.commandCaches, storageRoot), options.network?.commandLocalPorts, privatePaths,
   );
   const processes = new NodeProcesses(
     resolveForWrite,
@@ -420,7 +423,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
       return watchRoot({
         absolute: workspace.absolutePathOf(input.rootRef),
         onChange: input.onChange,
-        hostDirs: [storageRoot],
+        hostDirs: hostDirs(),
       });
     },
     openInteractive: (request) => processes.openInteractive(env.strip(request)),

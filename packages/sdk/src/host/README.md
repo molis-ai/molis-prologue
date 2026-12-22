@@ -199,7 +199,7 @@ Rust/Tauri 与 Node 在 macOS 共用 Seatbelt 策略，在 Linux x64、arm64 上
 
 **按名称匹配有平台差异。** macOS 的 Seatbelt 在全盘每次访问时匹配。Linux 只遍历工作区和本次可写目录（含缓存、临时目录、按次授权的目录），重叠部分只走一次，不跟随符号链接，跳过 `node_modules`（工作区自己的可写，其他树的只读）。工作区里的真实 `.env` 和私钥文件会被遮住，其他未扫描项目里的同名文件和 `.git` 内容可能可读。枚举后新建的路径不会自动加入本次挂载。
 
-默认只写工作区、本次临时目录和 App 声明的缓存。每条命令的 `TMPDIR`、`TMP`、`TEMP` 指向同一个私有目录，结束时删除。`commandCaches` 默认空，装配时核对[缓存目录条件](../../../../docs/product/requirements/modules/workspace/command.md)。缓存是否也在 `PATH` 中由 App 决定。
+默认只写工作区、本次临时目录和 App 声明的缓存。每条命令的 `TMPDIR`、`TMP`、`TEMP` 指向同一个私有目录，结束时删除。`commandCaches` 默认空，装配时核对[缓存目录条件](../../../../docs/product/requirements/modules/workspace/command.md)。缓存是否也在 `PATH` 中由 App 决定。App 自己的本机凭证用 `privatePaths` 点名，文件接口和命令都进不去，条件见[凭据保护](../../../../docs/product/requirements/modules/host/sandbox.md)。
 
 ### 按次扩大工作区范围
 

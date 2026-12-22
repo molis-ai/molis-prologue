@@ -363,7 +363,7 @@ SDK 执行笼仅用于硬守不可退让的五条硬安全底线（永不可配�
 所有阈值统一收口到 `createRuntime({ config })` 下的 **16 个模块分组**（`packages/sdk/src/composition/core/config.ts`）：
 `agent` / `context` / `tool` / `skill` / `session` / `orchestration` / `resource` / `"ui-control"` / `delivery` / `background` / `waits` / `source` / `character` / `memory` / `workspace` / `model`。
 
-- **Host 选项不在 `config` 中**：机器与原生环境事实（代理、额外 CA、`allowedPrivateHosts`、`commandHosts`、`commandLocalPorts`、`sandboxUnavailable`、`allowCommandEscalation`、`commandCaches`、`commandPrivatePaths`、输出滑动窗口、租约轮询间隔）通过 `createNodeHost({...})` 或 Tauri `tauri.conf.json` 的 `plugins["prologue-host-tauri"]` 注入；缺失隔离的知情同意另可在运行中由受信 App 改（Node `host.setSandboxUnavailableConsent`、原生 `set_sandbox_unavailable_consent`）。
+- **Host 选项不在 `config` 中**：机器与原生环境事实（代理、额外 CA、`allowedPrivateHosts`、`commandHosts`、`commandLocalPorts`、`sandboxUnavailable`、`allowCommandEscalation`、`commandCaches`、`privatePaths`、输出滑动窗口、租约轮询间隔）通过 `createNodeHost({...})` 或 Tauri `tauri.conf.json` 的 `plugins["prologue-host-tauri"]` 注入；缺失隔离的知情同意另可在运行中由受信 App 改（Node `host.setSandboxUnavailableConsent`、原生 `set_sandbox_unavailable_consent`）。
 - **顶层 `CreateRuntimeInput` 只留实现注入、策略/权限口与装配声明**：如 `host`、`preset`、`slots`、`require`、`network`、`posture`、`rules`、`approvalPolicy`、`permissions`、`audit`、`packResolver`、`vectorRecall`、`memoryAuthority`、`typeSafeAdapters`/`imageAdapters`/`speechAdapters`/`transcriptAdapters`/`webSearchAdapters`、`objectiveVerifiers`、`boardAccess`、`sessionsReach`、`conditionCheckers`、`storageGuard` 等。
 - **默认值归各模块**（`DEFAULT_*`，装配根 `composition/core/config.ts` 在 `createRuntime` 首个异步操作前同步快照，只挂引用不抄数字）：
   - `agent.maxTurns` 默认 `20`，`agent.maxWallClockMs` 默认 `15 min`；

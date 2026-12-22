@@ -2,12 +2,13 @@ import { spawnSync } from "node:child_process";
 import { accessSync, constants, lstatSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { homedir, tmpdir } from "node:os";
-import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { createPrologueError, hitsHardSensitive } from "../../kernel/core/index.js";
 import { commandProgram, gitDiagnostic, normalizeRelativePath, type CommandRequest, type SandboxGrants } from "../core/index.js";
 import type { CommandEndpoint, CommandNetwork } from "./node-command-network.js";
 import type { NodeNetworkOptions } from "./node-outbound.js";
 import { linuxAvailable, linuxLaunch } from "./node-isolation-linux.js";
+import { settledPaths } from "./node-workspace.js";
 import profile from "./seatbelt.json" with { type: "json" };
 
 const SEATBELT = "/usr/bin/sandbox-exec";
@@ -42,13 +43,6 @@ export function commandCaches(paths: readonly string[] | undefined, store: strin
     caches.add(real);
   }
   return Object.freeze([...caches]);
-}
-
-/** Where an App's private path really is, or will be: the operating system matches real paths, and the file may be written later. */
-function settled(path: string): string {
-  if (typeof path !== "string" || !isAbsolute(path)) throw createPrologueError("COMMAND_DENIED", "commandPrivatePaths takes absolute paths.");
-  try { return realpathSync.native(path); }
-  catch { const parent = dirname(path); return parent === path ? path : join(settled(parent), basename(path)); }
 }
 
 export interface Launch {
@@ -209,7 +203,7 @@ export class CommandIsolation {
 
   constructor(private readonly store: string, consent?: "user-approved", private readonly enabled = false, private readonly windowsJobPath?: string, private readonly network?: CommandNetwork,
     private readonly caches: readonly string[] = [], private readonly localPorts?: NodeNetworkOptions["commandLocalPorts"],
-    private readonly privatePaths?: () => readonly string[]) {
+    private readonly privatePaths: () => readonly string[] = () => []) {
     this.approvedIfMissing = consent === "user-approved";
   }
 
@@ -262,7 +256,7 @@ export class CommandIsolation {
     try { target = realpathSync(executable); }
     catch { throw createPrologueError("COMMAND_FAILED", "That executable could not be started."); }
     const store = realpathSync(this.store);
-    const privatePaths = (this.privatePaths?.() ?? []).map(settled);
+    const privatePaths = [...new Set(this.privatePaths().flatMap(settledPaths))];
     if (commandProgram(target.slice(target.lastIndexOf("/") + 1)).denied || hitsHardSensitive(target) || target === store || target.startsWith(store + "/")) {
       throw createPrologueError("COMMAND_DENIED", "The executable is protected.");
     }
