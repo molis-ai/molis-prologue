@@ -8672,7 +8672,7 @@ export declare function createAdapterRegistry<T extends {
 }>(adapters: readonly T[], kind?: string): (protocol: string) => T;
 
 model/core/adapter.d.ts :: ModelKnob
-export type ModelKnob = "temperature" | "maxOutputTokens" | "toolChoice" | "parallelToolCalls" | "structuredOutput" | "thinking" | "reasoningEffort" | "reasoningReplay" | "reasoningSummary" | "compactThresholdTokens" | "includeUsage";
+export type ModelKnob = "temperature" | "maxOutputTokens" | "toolChoice" | "parallelToolCalls" | "structuredOutput" | "thinking" | "thinkingOff" | "reasoningEffort" | "reasoningReplay" | "reasoningSummary" | "compactThresholdTokens" | "includeUsage";
 
 model/core/adapter.d.ts :: ModelParams
 export interface ModelParams {

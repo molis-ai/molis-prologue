@@ -6,6 +6,7 @@ import {
   type PrologueError,
   type ProtocolAdapter,
 } from "../src/index.js";
+import { paramsForTarget } from "../src/model/core/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -77,16 +78,37 @@ describe("显式思考旋钮", () => {
     await omitted.runtime.shutdown();
   });
 
-  it("openai：设置 thinking 发出前失败，出网次数为零", async () => {
-    const { session, start, probe, runtime } = await startWith(
-      { thinking: "adaptive" },
-      "openai-compatible",
-    );
-    const error = await failure(() => session.startRun(start));
-    expect(error.code).toBe("MODEL_PARAM_UNSUPPORTED");
-    expect(error.message).toContain("thinking");
-    expect(probe.prepareCount ?? 0).toBe(0);
-    await runtime.shutdown();
+  it("openai：disabled 写进请求体，省略则请求体不变", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    for (const params of [{ thinking: "disabled" as const }, {}]) {
+      const { session, start, probe, runtime } = await startWith(params, "openai-compatible");
+      await waitDone(await session.startRun(start));
+      expect(probe.prepareCount).toBe(1);
+      bodies.push(JSON.parse(probe.bodyText ?? "{}") as Record<string, unknown>);
+      await runtime.shutdown();
+    }
+    const [off, omitted] = bodies;
+    expect(off).toEqual({ ...omitted, thinking: { type: "disabled" } });
+    expect("thinking" in omitted!).toBe(false);
+  });
+
+  it.each(["adaptive", { type: "enabled", budgetTokens: 2048 }] as const)(
+    "openai：开思考（%j）发出前失败，出网次数为零", async (thinking) => {
+      const { session, start, probe, runtime } = await startWith({ thinking }, "openai-compatible");
+      const error = await failure(() => session.startRun(start));
+      expect(error.code).toBe("MODEL_PARAM_UNSUPPORTED");
+      expect(error.message).toMatch(/support: thinking\./);
+      expect(probe.prepareCount ?? 0).toBe(0);
+      await runtime.shutdown();
+    });
+
+  it("换目标时不带 disabled，开的那两档照旧带", () => {
+    const start = { protocol: "openai-compatible", endpoint: "https://a.example/v1", model: "a" } as const;
+    const other = { ...start, model: "b" };
+    const off = { ...start, params: { thinking: "disabled", temperature: 0.2 } } as const;
+    expect(paramsForTarget(off, start)).toEqual({ thinking: "disabled", temperature: 0.2 });
+    expect(paramsForTarget(off, other)).toEqual({ temperature: 0.2 });
+    expect(paramsForTarget({ ...start, params: { thinking: "adaptive" } }, other)).toEqual({ thinking: "adaptive" });
   });
 
   it("未声明支持的自带 adapter：设置后失败且不组体", () => {
