@@ -21,7 +21,6 @@ export {
   type SessionState,
 } from "./session.js";
 export {
-  projectConversation,
   projectConversationTurn,
   type ConversationFact,
   type ConversationTurn,

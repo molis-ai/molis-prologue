@@ -1,11 +1,9 @@
 import { armBoundedTimeout, createPrologueError, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import type { PrologueHost } from "../../host/core/index.js";
-import { createModelResponses, reportedSpend, type ModelResponses, type UsageAttribution, type UsageLedger } from "../../model/core/index.js";
+import { reportedSpend, type ModelResponses, type UsageAttribution, type UsageLedger } from "../../model/core/index.js";
 import { assertWebSearchLimit, assertWebSearchRequest, type SelectWebSearchAdapter, type WebSearchHit, type WebSearchOutcome, type WebSearchRequest } from "./search.js";
 
 /** 单次网页搜索响应的物理体积护栏（`L5` 防 OOM）。 */
 const DEFAULT_MAX_SEARCH_RESPONSE_BYTES = 10 * 1024 * 1024;
-const UTF8_ENCODER = new TextEncoder();
 
 /**
  * 网页搜索接在装配根上。
@@ -80,37 +78,9 @@ function withQuery(endpoint: string, query: Readonly<Record<string, string>>): s
   return url.toString();
 }
 
-function responsesForHost(host: PrologueHost): ModelResponses {
-  return createModelResponses({
-    ...host,
-    executeModelNetwork(req) {
-      let sawBytes = false;
-      return host.executeModelNetwork({
-        ...req,
-        ...(req.onBytes === undefined
-          ? {}
-          : {
-              onBytes: (chunk) => {
-                sawBytes = true;
-                req.onBytes!(chunk);
-              },
-            }),
-        onFrame: (frame) => {
-          req.onFrame(frame);
-          if (!sawBytes && req.onBytes !== undefined) {
-            req.onBytes(UTF8_ENCODER.encode(frame));
-          }
-        },
-      });
-    },
-  });
-}
-
 export function createWebSearchSurface(
-  deps: (
-    | { readonly responses: ModelResponses; readonly host?: undefined }
-    | { readonly host: PrologueHost; readonly responses?: undefined }
-  ) & {
+  deps: {
+    readonly responses: ModelResponses;
     readonly usage: UsageLedger;
     readonly selectAdapter: SelectWebSearchAdapter;
     readonly assertReady: () => void;
@@ -123,7 +93,7 @@ export function createWebSearchSurface(
     rawCap !== undefined && Number.isFinite(rawCap)
       ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(1, Math.floor(rawCap)))
       : DEFAULT_MAX_SEARCH_RESPONSE_BYTES;
-  const responses = deps.responses ?? responsesForHost(deps.host);
+  const { responses } = deps;
   let defaults: WebSearchDefaults | undefined;
 
   return {

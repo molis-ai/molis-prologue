@@ -31,7 +31,7 @@ export {
   type ClockReading,
 } from "./clock.js";
 export { takeSecretBytes, zeroize, type SecretIngress } from "./secret.js";
-export { armBoundedTimeout, awaitWhileActive, createWakeTimer } from "./timer.js";
+export { armBoundedTimeout, awaitWhileActive, createWakeTimer, withinTimeout } from "./timer.js";
 export { globToRegExp, assertGlobIsUsable } from "./glob.js";
 export { HARD_SENSITIVE, hitsHardSensitive } from "./hard-sensitive.js";
 export { operationDigest, fingerprintJson, fingerprintText, isJsonData, stableStringify } from "./fingerprint.js";

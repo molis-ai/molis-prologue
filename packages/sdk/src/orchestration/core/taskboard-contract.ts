@@ -55,13 +55,6 @@ export function revisedBy(node: TaskNode, madeIn: BoardRunStamp | undefined): Ta
   return madeIn === undefined ? rest : { ...rest, revisedIn: madeIn };
 }
 
-/** 节点上 `origins` 这一栏：有才带，没有就不带这一栏（盘上的形状不变）。 */
-export function originsField(given: readonly InputRef[] | undefined, where: string, max: number): { readonly origins?: readonly InputRef[] } {
-  const refs = inputRefs(given, where, [], max);
-  return refs.length === 0 ? {} : { origins: refs };
-}
-
-
 /**
  * 一个节点没跑成时，后面怎么办。
  *
