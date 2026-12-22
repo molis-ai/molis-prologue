@@ -437,7 +437,7 @@ export class NodeProcesses {
 
   constructor(
     /** 写侧的根内解析（`cwd`、`rm` 的操作数）：越根、受保护元数据都在这里拒。 */
-    private readonly resolve: (rootId: string, relativePath: string, options?: { readonly removal?: boolean }) => string,
+    private readonly resolve: (rootId: string, relativePath: string, options?: { readonly removal?: boolean; readonly command?: boolean }) => string,
     /** 读侧的根内解析：本地脚本（`./scripts/test.sh`、`node_modules/.bin/tsc`）按它找、必须已存在。 */
     private readonly resolveScript: (rootId: string, relativePath: string) => string,
     private readonly isolation: CommandIsolation,
@@ -632,7 +632,7 @@ export class NodeProcesses {
       for (const operand of pathOperands(stem, request.argv)) {
         try {
           // 操作数会被删、被改权限：Host 自己的存储在它下面也拒。
-          this.resolve(request.rootRef!.id, insideRoot(operand), { removal: true });
+          this.resolve(request.rootRef!.id, insideRoot(operand), { removal: true, command: true });
         } catch (error) {
           throw createPrologueError(
             "COMMAND_DENIED",
@@ -786,11 +786,12 @@ export class NodeProcesses {
    * 「不等」。输出攒在这一侧，按游标取。
    */
   async startBackground(request: CommandRequest): Promise<{ commandId: string }> {
-    return this.dispatch("background", request, (target, snapshot, sandboxed) => this.spawnBackground(snapshot, target, sandboxed));
+    // Named before the App's guard sees it: the App stops this command by the id it was told.
+    const commandId = request.commandId ?? `bg-${randomBytes(6).toString("hex")}`;
+    return this.dispatch("background", { ...request, commandId }, (target, snapshot, sandboxed) => this.spawnBackground(commandId, snapshot, target, sandboxed));
   }
 
-  private spawnBackground(request: CommandRequest, target: LaunchTarget, sandboxed?: StartedChild) {
-    const commandId = request.commandId ?? `bg-${randomBytes(6).toString("hex")}`;
+  private spawnBackground(commandId: string, request: CommandRequest, target: LaunchTarget, sandboxed?: StartedChild) {
     const held = this.newBackground(false);
     this.released.delete(commandId);
     this.background.set(commandId, held);

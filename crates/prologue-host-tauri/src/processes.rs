@@ -1257,7 +1257,7 @@ impl Processes {
         if bound {
             for operand in path_operands(stem, argv) {
                 inside_root(operand)
-                    .and_then(|rel| crate::workspace::resolve_inside_for_removal(&root, &rel))
+                    .and_then(|rel| crate::workspace::resolve_command_operand(&root, &rel))
                     .map_err(|error| {
                         HostError::new(
                             "COMMAND_DENIED",

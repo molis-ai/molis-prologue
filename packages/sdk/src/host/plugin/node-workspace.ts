@@ -234,9 +234,9 @@ export class NodeWorkspace {
      * 这一笔会删、会挪、会改权限（`changePath` 的两头，`rm` / `rmdir` / `chmod` 的操作数）：目标是 Host 自己目录的
      * **上级**时也拒——删掉 `.prologue` 就删掉了里面整个 Host 存储。读、列举、写一个文件、当工作目录不受这条管。
      */
-    options?: { readonly removal?: boolean },
+    options?: { readonly removal?: boolean; readonly command?: boolean },
   ): string {
-    const target = this.resolveInsideForWrite(rootId, relativePath);
+    const target = this.resolveInsideForWrite(rootId, relativePath, options?.command === true ? "command" : "write");
     if (options?.removal === true && this.holdsHostDir(target)) {
       throw createPrologueError(
         "ROOT_PATH_PROTECTED",
@@ -306,7 +306,7 @@ export class NodeWorkspace {
         this.assertNotHostDir(projected);
         // 写路径保留末段符号链接路径本身（不替成目标路径），让 `node-mutation.ts` 的 `O_NOFOLLOW` / `lstatSync`
         // 能够把对末段符号链接的写入明确拒为 `ROOT_PATH_DENIED`。
-        cur = access === "write" && i + 1 === segments.length ? next : target;
+        cur = access !== "read" && i + 1 === segments.length ? next : target;
       } else {
         this.assertNotHostDir(next);
         cur = next;
@@ -319,10 +319,10 @@ export class NodeWorkspace {
     return cur;
   }
 
-  private resolveInsideForWrite(rootId: string, relativePath: string): string {
+  private resolveInsideForWrite(rootId: string, relativePath: string, access: PathAccess): string {
     const root = this.rootPath({ kind: "authorized-root", id: rootId, revision: 1 });
-    const normalized = normalizeRelativePath(relativePath, "write");
-    return this.walkComponents(root, normalized, "write");
+    const normalized = normalizeRelativePath(relativePath, access);
+    return this.walkComponents(root, normalized, access);
   }
 
   /**

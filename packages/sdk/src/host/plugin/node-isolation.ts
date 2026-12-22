@@ -144,8 +144,10 @@ function repositoryAccess(root: string, store: string, request: Omit<CommandRequ
 }
 
 function seatbelt(root: string, store: string, command: Launch, grants?: SandboxGrants, repo?: RepositoryAccess, escalate = false, endpoint?: CommandEndpoint, caches: readonly string[] = [], temp?: string, localPorts = false): Launch {
-  // Dependency folders stay read-only everywhere but in the workspace itself, and there too when the workspace is one.
-  const argv = ["-D", "ROOT=" + root, "-D", "STORE=" + store, "-D", "MODULES=" + (hasPathSegment(root, "node_modules") ? store : root)];
+  // The workspace's own dependency folders are the command's: published packages, whatever their files are called. Everywhere else they stay
+  // read-only and protected names stay closed; here too when the workspace is a dependency folder, and for a read-only Git diagnostic.
+  const dependencies = hasPathSegment(root, "node_modules") || repo?.diagnosticArgv !== undefined ? store : root;
+  const argv = ["-D", "ROOT=" + root, "-D", "STORE=" + store, "-D", "MODULES=" + dependencies];
   const rules: string[] = [...profile.base];
   // The base profile already permits ordinary reads and execution. Paths are data, never profile text.
   const writable = (name: string, path: string) => {

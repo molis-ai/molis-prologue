@@ -286,7 +286,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
     now: () => Date.now(),
     ...(options.leaseWaitPollMs === undefined ? {} : { pollMs: options.leaseWaitPollMs }),
   });
-  const resolveForWrite = (rootId: string, relativePath: string, options?: { readonly removal?: boolean }): string =>
+  const resolveForWrite = (rootId: string, relativePath: string, options?: Parameters<typeof workspace.resolveForWrite>[2]): string =>
     workspace.resolveForWrite(rootId, relativePath, options);
   // 检查点索引和别的落盘放一起。**重启之后还在**。
   const checkpoints = new NodeCheckpoints(resolveForWrite, join(storageRoot, "checkpoints"));

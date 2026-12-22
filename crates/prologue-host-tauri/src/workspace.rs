@@ -760,12 +760,19 @@ pub fn resolve_for_removal(
     path: &str,
     roots: &Mutex<HashMap<String, PathBuf>>,
 ) -> Result<PathBuf, HostError> {
-    resolve_inside_for_removal(&root_path(root_ref, roots)?, path)
+    removable(resolve_inside_for_write(
+        &root_path(root_ref, roots)?,
+        path,
+    )?)
 }
 
-/// 同 [`resolve_for_removal`]，根已经在手里（命令的路径操作数按它核）。
-pub(crate) fn resolve_inside_for_removal(root: &Path, path: &str) -> Result<PathBuf, HostError> {
-    let target = resolve_inside_for_write(root, path)?;
+/// 命令的路径操作数：同 [`resolve_for_removal`]，根已经在手里，另可动工作区自己的 `node_modules`。
+pub(crate) fn resolve_command_operand(root: &Path, path: &str) -> Result<PathBuf, HostError> {
+    let normalized = normalize_relative(path, Access::Command)?;
+    removable(walk_components(root, &normalized, Access::Command)?)
+}
+
+fn removable(target: PathBuf) -> Result<PathBuf, HostError> {
     if holds_host_dir(&target) {
         return Err(HostError::new(
             "ROOT_PATH_PROTECTED",
@@ -818,7 +825,7 @@ fn walk_components(root: &Path, normalized: &str, access: Access) -> Result<Path
                     }
                     assert_canonical_unprotected(root, &projected, access)?;
                     // 写路径保留末段符号链接路径本身，让 `mutation.rs` 的 `O_NOFOLLOW` 能按 `ROOT_PATH_DENIED` 拒掉。
-                    cur = if access == Access::Write && index + 1 == segments.len() {
+                    cur = if access != Access::Read && index + 1 == segments.len() {
                         next
                     } else {
                         target
@@ -899,6 +906,8 @@ pub(crate) fn resolve_script(root: &Path, path: &str) -> Result<PathBuf, HostErr
 enum Access {
     Read,
     Write,
+    /// 隔离命令点名要删改的路径（`rm` / `rmdir` / `chmod` 的操作数）：能动工作区自己的 `node_modules`。
+    Command,
 }
 
 /// 路径里第一段被保护的元数据；没有就是 `None`。和 JS 侧 `protectedSegmentOf` 同一条规则。
@@ -913,10 +922,10 @@ fn protected_segment_of(parts: &[&str], access: Access) -> Option<String> {
         {
             continue;
         }
+        if access != Access::Write && segment.eq_ignore_ascii_case("node_modules") {
+            continue;
+        }
         if access == Access::Read {
-            if segment.eq_ignore_ascii_case("node_modules") {
-                continue;
-            }
             if segment.eq_ignore_ascii_case(".git")
                 && index + 2 == parts.len()
                 && parts[index + 1] == "HEAD"

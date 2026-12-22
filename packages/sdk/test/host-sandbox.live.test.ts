@@ -473,10 +473,10 @@ it.runIf(process.platform === "darwin")("本机端口按 App 的回答逐条放�
   const address = neighbour.address();
   if (!address || typeof address === "string") throw new Error("missing local test listener");
   let open = false;
-  const asked: { localPorts?: true; kind: string }[] = [];
+  const asked: { localPorts?: true; kind: string }[] = [], ids: (string | undefined)[] = [];
   let beforeStart: () => void = () => undefined;
   const host = createNodeHost({ storageRoot: join(project, "state"), network: { commandLocalPorts: () => open, env: {} },
-    beforeCommandDispatch: context => { asked.push({ kind: context.kind, ...(context.localPorts && { localPorts: context.localPorts }) }); beforeStart(); } });
+    beforeCommandDispatch: context => { asked.push({ kind: context.kind, ...(context.localPorts && { localPorts: context.localPorts }) }); ids.push(context.commandId); beforeStart(); } });
   const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" } });
   try {
     const work = join(project, "ports"); mkdirSync(work);
@@ -501,6 +501,7 @@ it.runIf(process.platform === "darwin")("本机端口按 App 的回答逐条放�
     }, { timeout: 5000 });
     const seen = await new Promise(resolve => request({ host: "127.0.0.1", port }, reply => { reply.setEncoding("utf8"); reply.on("data", resolve); }).end());
     expect(seen, "the person's own browser reaches what the command serves").toBe("dev server");
+    expect(ids.at(-1), "the App is told the id it can cancel the command by").toBe(job.commandId);
     await host.cancelCommand(job.commandId); await host.waitBackgroundCommand(job.commandId);
     expect(asked).toEqual([{ kind: "run" }, { kind: "run", localPorts: true }, { kind: "background", localPorts: true }]);
     beforeStart = () => { open = false; };
@@ -567,8 +568,19 @@ it.runIf(process.platform === "darwin" || process.platform === "linux")("命令�
     expect(await asyncFailure(() => host.applyPatch({ rootRef, path: "node_modules/pkg/index.js", baseExists: true, baseText: "1", nextText: "2" }))).toMatchObject({ name: "PrologueError" });
     expect(readFileSync(join(work, "node_modules/pkg/index.js"), "utf8")).toBe("1");
     // A dependency folder opened as the workspace itself stays as it was.
-    const { ref: inside } = await runtime.workspace.authorize({ path: join(work, "node_modules/pkg") }).catch(() => ({ ref: undefined }));
-    if (inside) expect((await host.runCommand({ ...plan, rootRef: inside, argv: write("nested") })).stdout.trim()).not.toBe("written");
+    const { ref: inside } = await runtime.workspace.authorize({ path: join(work, "node_modules/pkg") });
+    expect((await host.runCommand({ ...plan, rootRef: inside, argv: write("nested") })).stdout.trim()).not.toBe("written");
+    // Published packages ship files with protected names; the project's own stay closed, and so does another tree's.
+    const names = ["node_modules/pkg/test/key.pem", "node_modules/pkg/.npmrc", "keys/key.pem", ".npmrc"];
+    mkdirSync(join(work, "node_modules/pkg/test")); mkdirSync(join(work, "keys"));
+    const shipped = await host.runCommand({ ...plan, argv: ["-e", `const fs=require('node:fs');console.log(${JSON.stringify(process.platform === "darwin" ? names : names.slice(0, 2))}.map(f=>{try{fs.writeFileSync(f,'x');return fs.readFileSync(f,'utf8')}catch(e){return e.code}}).join(' '))`] });
+    expect(shipped.stdout.trim()).toBe(process.platform === "darwin" ? "x x EPERM EPERM" : "x x");
+    // Reinstalling starts by deleting it; the repository and the workspace's own files keep their rules.
+    mkdirSync(join(work, ".git"));
+    expect(await asyncFailure(() => host.runCommand({ ...plan, executable: "rm", argv: ["-rf", ".git"] }))).toMatchObject({ code: "COMMAND_DENIED" });
+    expect((await host.runCommand({ ...plan, executable: "rm", argv: ["-rf", "node_modules"] })).exitCode).toBe(0);
+    expect(() => readFileSync(join(work, "node_modules/pkg/index.js"))).toThrow();
+    expect(await asyncFailure(() => host.changePath({ rootRef, op: "delete", path: "node_modules" } as never))).toMatchObject({ name: "PrologueError" });
   } finally { await runtime.shutdown(); }
 });
 

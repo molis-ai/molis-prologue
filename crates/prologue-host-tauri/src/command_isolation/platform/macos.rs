@@ -67,8 +67,10 @@ pub(super) fn launch(
     launcher.env_clear();
     parameter(&mut launcher, "ROOT", root)?;
     parameter(&mut launcher, "STORE", store)?;
-    // Dependency folders stay read-only everywhere but in the workspace itself, and there too when the workspace is one.
-    let modules = if has_segment(root, "node_modules") {
+    // The workspace's own dependency folders are the command's: published packages, whatever their files are called. Everywhere else
+    // they stay read-only and protected names stay closed; here too when the workspace is a dependency folder, and for a read-only Git diagnostic.
+    let diagnostic = metadata.is_some() && source.is_none();
+    let modules = if diagnostic || has_segment(root, "node_modules") {
         store
     } else {
         root

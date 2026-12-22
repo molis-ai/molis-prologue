@@ -15,7 +15,7 @@
  * `.pypirc`、`.pgpass`）、`.pem`（按路径分不出是不是私钥，默认按私钥处理）、
  * `.p12` / `.pfx` 证书包。
  * 模板（`.env.example` / `.env.sample` / `.env.template`）、`.pub` 公钥、
- * 公认的公开证书名（`cert.pem`、`ca.pem`、`chain.pem`、`fullchain.pem`、
+ * 公认的公开证书名（`cert.pem`、`ca.pem`、`*cacert.pem`、`chain.pem`、`fullchain.pem`、
  * 名字带 `pub` 的）、名字里带 `credentials` 的源码目录都是项目正常要读要改的
  * 文件，不在此列。
  */

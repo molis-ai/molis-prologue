@@ -730,6 +730,46 @@ mod tests {
         );
     }
 
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_command_changes_only_the_workspaces_own_node_modules() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().canonicalize().unwrap();
+        let (root, cache) = (base.join("work"), base.join("cache"));
+        let store = base.join("store");
+        for dir in [&root, &cache] {
+            std::fs::create_dir_all(dir.join("node_modules/pkg")).unwrap();
+        }
+        std::fs::create_dir_all(&store).unwrap();
+        let host = CommandIsolation::new(store, false, vec![cache.clone()]);
+        if !host.ready {
+            return;
+        }
+        let touch = |workspace: &Path, path: PathBuf| {
+            let mut cmd = Command::new("/usr/bin/touch");
+            cmd.env_clear().arg(&path);
+            let options = SpawnOptions {
+                root: Some(workspace.to_path_buf()),
+                ..Default::default()
+            };
+            host.prepare(cmd, &options, None, None, None)
+                .unwrap()
+                .current_dir(workspace)
+                .output()
+                .unwrap();
+            path.exists()
+        };
+        assert!(touch(&root, root.join("node_modules/pkg/index.js")));
+        assert!(
+            touch(&root, root.join("node_modules/pkg/key.pem")),
+            "a published package may ship any name"
+        );
+        assert!(touch(&root, cache.join("written")));
+        assert!(!touch(&root, cache.join("node_modules/pkg/index.js")));
+        let inside = root.join("node_modules/pkg");
+        assert!(!touch(&inside, inside.join("nested.js")));
+    }
+
     #[cfg(target_os = "macos")]
     #[test]
     fn seatbelt_blocks_non_dotted_env_suffix_and_allows_stock_git_diagnostics() {
