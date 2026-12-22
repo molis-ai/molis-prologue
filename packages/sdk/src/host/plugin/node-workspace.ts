@@ -55,22 +55,25 @@ export class NodeWorkspace {
    * 工作区的读、写、命令工作目录、检索都进不去，按真实路径判（符号链接绕不过）。授权它或它里面的目录也拒。
    */
   private hostKeys: readonly string[] = [];
-  private privateSeen: readonly string[] = [];
-  private privateKeys: readonly string[] = [];
+  /** App 点名的路径里，磁盘上就在原处的那些（存在、中间没有链接）：解析一次，之后沿用。 */
+  private readonly privateInPlace = new Map<string, readonly string[]>();
 
   constructor(private readonly hostDirs: readonly string[] = [], private readonly privatePaths: () => readonly string[] = () => []) {}
 
   /**
-   * 每次操作开头（`authorize`、`rootPath`）问一遍：App 点名的那几处会变。名单一字没变就沿用上次解析的真实位置——
-   * 逐个文件检索时，每读一个文件都重新解析整份名单，比读文件本身还慢。
+   * 每次操作开头（`authorize`、`rootPath`）问一遍：App 点名的那几处会变。逐个文件检索时每读一个文件都要问，整份名单重新解析
+   * 比读文件本身还慢，所以就在原处的只解析一次；经过链接的、还没建出来的，真正的位置会变，每次重新解析。
    */
   private refreshHostDirs(): void {
-    const paths = this.privatePaths();
-    if (paths.length !== this.privateSeen.length || paths.some((path, index) => path !== this.privateSeen[index])) {
-      this.privateKeys = paths.flatMap(settledPaths).map(foldPath);
-      this.privateSeen = [...paths];
-    }
-    this.hostKeys = [...this.hostDirs.flatMap(settledPaths).map(foldPath), ...this.privateKeys];
+    this.hostKeys = [...this.hostDirs.flatMap(settledPaths).map(foldPath), ...this.privatePaths().flatMap(path => this.privateKeys(path))];
+  }
+
+  private privateKeys(path: string): readonly string[] {
+    const known = this.privateInPlace.get(path);
+    if (known) return known;
+    const keys = settledPaths(path).map(foldPath);
+    if (existsSync(path) && settledPath(path) === path) this.privateInPlace.set(path, keys);
+    return keys;
   }
 
   /** 这条路径落在 Host 自己的目录里吗。两边都按 `comparableKey` 比：真实路径、大小写不敏感。 */

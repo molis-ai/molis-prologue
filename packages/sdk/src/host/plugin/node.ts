@@ -81,9 +81,8 @@ export interface NodeHostOptions extends NetworkDispatchOptions {
   /**
    * The App's own files and folders that neither the workspace tools nor an isolated command may reach, such as the credential of a
    * service the App itself runs on this machine. Kept like the Host's store, which always is. Absolute, real paths, asked for every
-   * operation and every command; a wrong answer refuses it. Name the folder rather
-   * than the file: a new credential is often written beside the old one first. On Linux a command is kept only from what exists when it
-   * starts.
+   * operation and every command; a wrong answer refuses it. Name the folder rather than the file: a new credential is often written
+   * beside the old one first. On Linux a command is kept only from what exists when it starts.
    */
   readonly privatePaths?: () => readonly string[];
   /** Absolute path of the trusted prologue-command-job.exe installed with the Windows app.

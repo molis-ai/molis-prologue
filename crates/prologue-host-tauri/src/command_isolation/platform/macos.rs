@@ -9,7 +9,6 @@ struct Profile {
     #[serde(rename = "outsideWorkspace")]
     outside_workspace: Vec<String>,
     boundary: Vec<String>,
-    dependencies: Vec<String>,
 }
 
 // One profile, even when the Node and Tauri packages ship independently.
@@ -49,19 +48,6 @@ pub(in crate::command_isolation) fn available() -> bool {
     })
 }
 
-fn writable(
-    launcher: &mut Command,
-    rules: &mut Vec<String>,
-    key: &str,
-    path: &Path,
-) -> Result<(), HostError> {
-    parameter(launcher, key, path)?;
-    rules.push(format!(
-        "(allow file-write* file-clone (subpath (param \"{key}\")))"
-    ));
-    Ok(())
-}
-
 pub(super) fn launch(
     scope: &Scope<'_>,
     escalate: bool,
@@ -81,8 +67,8 @@ pub(super) fn launch(
     launcher.env_clear();
     parameter(&mut launcher, "ROOT", root)?;
     parameter(&mut launcher, "STORE", store)?;
-    // The command changes the dependency folders of its workspace, its temporary directory and the App's caches; everywhere else they
-    // stay read-only, here too when the workspace is a dependency folder and for a read-only Git diagnostic. Protected names stay closed inside them (see the Node Host).
+    // The workspace's own dependency folders are the command's to change; everywhere else they stay read-only, here too when the
+    // workspace is a dependency folder and for a read-only Git diagnostic. Protected names stay closed inside them (see the Node Host).
     let diagnostic = metadata.is_some() && source.is_none();
     let modules = if diagnostic || has_segment(root, "node_modules") {
         store
@@ -92,6 +78,13 @@ pub(super) fn launch(
     parameter(&mut launcher, "MODULES", modules)?;
     let mut rules = PROFILE.base.clone();
     // Ordinary reads and execution are already in the base profile.
+    let mut writable = |key: &str, path: &Path| -> Result<(), HostError> {
+        parameter(&mut launcher, key, path)?;
+        rules.push(format!(
+            "(allow file-write* file-clone (subpath (param \"{key}\")))"
+        ));
+        Ok(())
+    };
     if let Some(named) = grants {
         if named.network != endpoint.is_some() {
             return Err(denied());
@@ -103,19 +96,18 @@ pub(super) fn launch(
                 grant.access == GrantAccess::Write,
             )?;
             if grant.access == GrantAccess::Write {
-                writable(&mut launcher, &mut rules, &format!("EXTRA_{i}"), &path)?;
+                writable(&format!("EXTRA_{i}"), &path)?;
             }
         }
     }
-    if escalate {
-        rules.extend_from_slice(&PROFILE.outside_workspace);
-    }
-    rules.extend_from_slice(&PROFILE.dependencies);
     for (i, path) in caches.iter().enumerate() {
-        writable(&mut launcher, &mut rules, &format!("CACHE_{i}"), path)?;
+        writable(&format!("CACHE_{i}"), path)?;
     }
     if let Some(path) = temp {
-        writable(&mut launcher, &mut rules, "TEMP", path)?;
+        writable("TEMP", path)?;
+    }
+    if escalate {
+        rules.extend_from_slice(&PROFILE.outside_workspace);
     }
 
     if let Some(metadata) = metadata {
