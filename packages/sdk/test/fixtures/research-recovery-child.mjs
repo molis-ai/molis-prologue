@@ -13,7 +13,7 @@ const [temp, , modelPort, certPem, tunnelPort] = process.argv.slice(2);
 // 和父进程同一条路：站点名钉到公网地址，经本机代理到站点（网页通道不吃回环开关）。
 const host = createNodeHost({
   storageRoot: join(temp, "store"),
-  resolveHost: async (hostname) => (hostname === "research.test" ? ["203.0.113.7"] : [hostname]),
+  resolveHost: async (hostname) => (hostname === "research.test" ? ["198.18.0.7"] : [hostname]),
   network: { extraCaFile: certPem, proxy: { url: `http://127.0.0.1:${tunnelPort}`, noProxy: ["127.0.0.1"] } },
 });
 setInterval(() => {}, 1000);

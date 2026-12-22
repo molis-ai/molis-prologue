@@ -14,6 +14,7 @@ import { windowsFileSegment } from "../src/host/core/workspace-path.js";
 import { commandObservation } from "../src/agent/core/command-outcome.js";
 import { createNodeHost } from "../src/node.js";
 import { createRuntime, type PrologueHost } from "../src/index.js";
+import { commandEnv } from "../src/host/plugin/node-command-env.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 
@@ -161,6 +162,19 @@ describe("Node Host：子进程环境只挡注入类和密钥类变量", () => {
     for (const [name, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
+    }
+  });
+
+  it("名单判定和 Rust Host 同一份样例", () => {
+    const { env_names: names } = JSON.parse(readFileSync(new URL("../../../crates/prologue-host-tauri/tests/fixtures/host-floor-verdicts.json", import.meta.url), "utf8")) as {
+      env_names: { blocked: string[]; passed: string[] };
+    };
+    for (const name of [...names.blocked, ...names.passed]) vi.stubEnv(name, "/opt/audit");
+    try {
+      expect(Object.keys(commandEnv(names.blocked))).toEqual([]);
+      expect(Object.keys(commandEnv(names.passed)).sort()).toEqual([...names.passed].sort());
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 
