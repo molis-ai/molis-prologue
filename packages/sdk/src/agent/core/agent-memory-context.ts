@@ -228,13 +228,13 @@ export function createRunMemoryContext(input: {
       current();
       return current;
     },
-    pack(pack: ContextPack, windowTokens: number, materials: readonly ContextItem[] = []): ContextPack {
+    pack(pack: ContextPack, windowTokens: number, materials: readonly ContextItem[] = [], compactedConversationTokens?: number): ContextPack {
       // A replaceable pack sees no canonical memory. Attach Runtime-owned entries afterwards.
       if (pack.items.some((item) => item.source === "memory-recall" || item.memory !== undefined)) {
         throw createPrologueError("CONTEXT_SOURCE_MISSING", "A context pack cannot create memory provenance.");
       }
       const result = packContext({ items: [...pack.items, ...materials, ...admission.opening(fitted.items)], conversation: pack.conversation,
-        windowTokens, counter });
+        windowTokens, counter, ...(compactedConversationTokens !== undefined && { compactedConversationTokens }) });
       admission.initialize(result.items);
       return Object.freeze({ ...result, omitted: Object.freeze([...pack.omitted, ...fitted.omitted.map((one) => one.item), ...result.omitted]) });
     },

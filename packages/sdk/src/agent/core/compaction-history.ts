@@ -439,7 +439,8 @@ export function referenceObservation(record: AgentHistoryRecord, ref: ExactRef<"
   return { ...record, reminderStart: text.length, text: text + record.text.slice(record.reminderStart) };
 }
 
-/** Build without mutating live history. Even a single protected receipt anchors its entire round. */
+/** Build without mutating live history. Even a single protected receipt anchors its entire round. A failed read that may be
+ * repeated changed nothing: it is summarized with its round instead of anchoring every other result there. */
 export function compactionProjection(history: readonly AgentHistoryRecord[]): AgentHistoryRecord[] {
   const view = history.slice();
   for (let index = 0; index < history.length; index += 1) {
@@ -448,7 +449,7 @@ export function compactionProjection(history: readonly AgentHistoryRecord[]): Ag
     let protectedBatch = false;
     while (index + 1 < history.length && view[index + 1]?.kind === "tool-result") {
       const record = view[++index]!;
-      if (record.failed || record.skillAccess || record.rereadable === false || isProtected(record)) protectedBatch = true;
+      if ((record.failed && record.rereadable !== true) || record.skillAccess || record.rereadable === false || isProtected(record)) protectedBatch = true;
     }
     for (let i = start; i <= index; i += 1) {
       const record = view[i]!;

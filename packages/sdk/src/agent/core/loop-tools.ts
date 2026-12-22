@@ -199,7 +199,8 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
      * 的那些真实事件，重启之后由那些事件重新算得出来。发事件用的还是
      * 工具自己那份 `text`。
      */
-    const again = rereadable(call.name);
+    // 被授权拦下的读不算「再读一次就好」：那句拒绝要留在眼前，不进摘要。
+    const again = rereadable(call.name) && errorCode !== "EFFECT_NOT_AUTHORIZED" && errorCode !== "POLICY_DENIED";
     const group = turnState.groups.get(call);
     if (confirmRead && !errorCode && !runCancelled() && !needsReconcile()) confirmRead();
     input.run.emit({
@@ -209,7 +210,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       text,
       ...(dependencies.length && { observationIds: dependencies }),
       ...(skillAccess && { skillBound: true as const }),
-      ...(again && errorCode === undefined && { rereadable: true as const }),
+      ...(again && { rereadable: true as const }),
       outcome: errorCode === undefined ? "returned" : "failed",
       ...(errorCode === undefined ? {} : { errorCode }),
       ...(deniedBy === undefined ? {} : { deniedBy }),

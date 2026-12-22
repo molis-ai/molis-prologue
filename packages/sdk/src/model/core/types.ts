@@ -300,7 +300,7 @@ export type ModelEvent =
       observationIds?: readonly string[];
       /** This preview depends on this Run's Skill authorization. */
       skillBound?: true;
-      /** Positive only for a successful, idempotent read in the active registration. */
+      /** Positive only for an idempotent read in the active registration, returned or failed, never one that authorization refused. */
       rereadable?: true;
       /** Missing in older events; do not infer success from text. */
       outcome?: "returned" | "failed";
