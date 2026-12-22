@@ -604,22 +604,30 @@ function foldPath(path: string): string {
   return CASE_INSENSITIVE ? path.toLowerCase() : path;
 }
 
+/** 有没有这一项，链接自己也算。看不了的（没权限、上级不是目录）当没有，由上一级接着解析。 */
+function present(path: string): boolean {
+  try { return lstatSync(path, { throwIfNoEntry: false }) !== undefined; } catch { return false; }
+}
+
 /** 这条路径真正在哪，或者将来会在哪：悬空的符号链接跟到它指的地方，没建出来的几段原样接上。 */
 function settledPath(path: string, links = 0): string {
   let probe = resolve(path);
   const rest: string[] = [];
   for (;;) {
-    try {
-      return join(realpathSync.native(probe), ...rest);
-    } catch {
-      let target: string | undefined;
-      if (links < 40) try { target = readlinkSync(probe); } catch { /* 不是链接，或者还没建出来 */ }
-      const up = dirname(probe);
-      if (target !== undefined) return settledPath(join(resolve(up, target), ...rest), links + 1);
-      if (up === probe) return join(probe, ...rest);
-      rest.unshift(basename(probe));
-      probe = up;
+    // 先看在不在：没建出来的路径每次操作都会走到这里，靠抛错来分辨要慢上百倍。
+    if (present(probe)) {
+      try {
+        return join(realpathSync.native(probe), ...rest);
+      } catch {
+        let target: string | undefined;
+        if (links < 40) try { target = readlinkSync(probe); } catch { /* 不是链接 */ }
+        if (target !== undefined) return settledPath(join(resolve(dirname(probe), target), ...rest), links + 1);
+      }
     }
+    const up = dirname(probe);
+    if (up === probe) return join(probe, ...rest);
+    rest.unshift(basename(probe));
+    probe = up;
   }
 }
 
