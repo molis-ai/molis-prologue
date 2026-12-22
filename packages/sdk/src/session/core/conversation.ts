@@ -260,16 +260,6 @@ export function projectConversationTurn(
   });
 }
 
-export function projectConversation(
-  sessionRef: ExactRef<"session">,
-  runs: readonly { readonly runRef: ExactRef<"run">; readonly events: readonly ModelEvent[] }[],
-): SessionConversation {
-  return Object.freeze({
-    sessionRef,
-    turns: Object.freeze(runs.map((run) => projectConversationTurn(run.runRef, run.events))),
-  });
-}
-
 export function conversationRunRef(runId: string): ExactRef<"run"> {
   return mintRef("run", runId);
 }

@@ -110,6 +110,28 @@ fn lan(ip: IpAddr) -> bool {
     }
 }
 
+/// Public unicast only: private, shared, loopback, link-local, protocol, documentation, 6to4 relay, multicast and reserved ranges are not.
+/// The Node Host's `network-guard.ts` is the same rule; both read one set of verdicts in their tests.
+fn is_public_v4(ip: std::net::Ipv4Addr) -> bool {
+    match ip.octets() {
+        [0 | 10 | 127 | 224..=255, ..] => false,
+        [100, b, ..] => !(64..=127).contains(&b),
+        [169, b, ..] => b != 254,
+        [172, b, ..] => !(16..=31).contains(&b),
+        [192, 168, ..] | [192, 0, 0 | 2, _] | [192, 88, 99, _] => false,
+        [198, 51, 100, _] | [203, 0, 113, _] => false,
+        _ => true,
+    }
+}
+
+/// `2000::/3` without documentation and the blocks that carry an IPv4 address inside (6to4 `2002::/16`, Teredo's `2001::/23`).
+fn is_public_v6(ip: std::net::Ipv6Addr) -> bool {
+    match ip.segments() {
+        [0x2002 | 0x3fff, ..] | [0x2001, 0..=0x1ff | 0xdb8, ..] => false,
+        [head, ..] => (0x2000..=0x3fff).contains(&head),
+    }
+}
+
 fn check_ip(ip: IpAddr, allowance: &NetworkAllowance) -> Result<(), HostError> {
     let ip = normalized(ip);
     if ip.is_loopback() {
@@ -123,27 +145,11 @@ fn check_ip(ip: IpAddr, allowance: &NetworkAllowance) -> Result<(), HostError> {
         return Ok(());
     }
     let private = match ip {
-        IpAddr::V4(ip) => {
-            let octets = ip.octets();
-            ip.is_private()
-                || ip.is_link_local()
-                || octets[0] == 0
-                || octets[0] >= 240
-                || (octets[0] == 100 && (64..=127).contains(&octets[1]))
-        }
-        IpAddr::V6(ip) => {
-            let seg = ip.segments();
-            let ipv4_compat = seg[0..6] == [0, 0, 0, 0, 0, 0] && !ip.is_loopback();
-            let nat64 = seg[0] == 0x0064 && seg[1] == 0xff9b;
-            ip.is_unique_local() || ip.is_unicast_link_local() || ipv4_compat || nat64
-        }
+        IpAddr::V4(ip) => !is_public_v4(ip),
+        IpAddr::V6(ip) => !is_public_v6(ip),
     };
     // 198.18/15 remains usable for VPN fake-IP routing, as in the Node Host.
-    if private
-        || ip.is_unspecified()
-        || ip.is_multicast()
-        || ip == IpAddr::V4(std::net::Ipv4Addr::BROADCAST)
-    {
+    if private {
         return Err(denied(
             "The request target resolves into a private or link-local range.",
         ));
@@ -312,6 +318,28 @@ pub fn check_redirect(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The same verdicts the Node Host's `host-network.test.ts` reads: either side answering differently turns red.
+    #[test]
+    fn public_address_verdicts_match_the_node_host() {
+        let verdicts: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/host-floor-verdicts.json"))
+                .unwrap();
+        let addresses = |kind: &str| -> Vec<IpAddr> {
+            serde_json::from_value::<Vec<String>>(verdicts["addresses"][kind].clone())
+                .unwrap()
+                .iter()
+                .map(|raw| raw.parse().unwrap())
+                .collect()
+        };
+        let allowance = NetworkAllowance::default();
+        for ip in addresses("refused") {
+            assert!(check_ip(ip, &allowance).is_err(), "{ip} must be refused");
+        }
+        for ip in addresses("accepted") {
+            assert!(check_ip(ip, &allowance).is_ok(), "{ip} must be accepted");
+        }
+    }
 
     #[test]
     fn sys16_parses_ips_and_checks_every_resolved_address() {

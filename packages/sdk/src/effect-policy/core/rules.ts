@@ -690,10 +690,9 @@ export function tightening(decision: PolicyDecision): PolicyOutcome | undefined 
  * 钩子和外层规则可能各说一句。取更松的那句等于让一层把另一层的收紧
  * 抹掉，而两层都只有加严的权力。
  */
-export function stricter(
-  one: PolicyOutcome | undefined,
-  other: PolicyOutcome | undefined,
-): PolicyOutcome | undefined {
+export function stricter(one: PolicyOutcome, other: PolicyOutcome | undefined): PolicyOutcome;
+export function stricter(one: PolicyOutcome | undefined, other: PolicyOutcome | undefined): PolicyOutcome | undefined;
+export function stricter(one: PolicyOutcome | undefined, other: PolicyOutcome | undefined): PolicyOutcome | undefined {
   if (one === undefined) {
     return other;
   }

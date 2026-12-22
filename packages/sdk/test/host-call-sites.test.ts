@@ -76,7 +76,6 @@ const GATES: readonly Gate[] = [
       "composition/core/runtime-mcp.ts",
       // 工具审批后的网页读取与应用摄入共用 fetchWebPage。web 通道无密钥，Host 最终裁决。
       "tool/core/web-page.ts",
-      "source/core/search-surface.ts",
       "hooks/plugin/transport.ts",
       "mcp/plugin/http.ts",
     ],

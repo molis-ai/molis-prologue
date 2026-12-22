@@ -28,7 +28,7 @@ import { ScopedStorage } from "../src/runtime/core/index.js";
 import { createCollectionRegistry, migrateCollection } from "../src/app-data/core/index.js";
 import { createArtifactRegistry, type StoredArtifact } from "../src/artifact/core/index.js";
 import type { DataSourceDriver } from "../src/data-source/core/index.js";
-import { createUsageLedger } from "../src/model/core/index.js";
+import { createModelResponses, createUsageLedger } from "../src/model/core/index.js";
 import { redactDriverError } from "../src/data-source/core/registry.js";
 import { assertReadOnlyStatement, pragmaWrites, skeletonOf, withStatementWrites } from "../src/data-source/core/statement.js";
 import { redactAuditEntry } from "../src/observability/core/index.js";
@@ -505,7 +505,7 @@ describe("P1-10: source 网页搜索过预算门、限响应体积与 tavily 非
       },
     };
     const surface = createWebSearchSurface({
-      host: spyHost,
+      responses: createModelResponses(spyHost),
       usage,
       selectAdapter: createWebSearchAdapterRegistry([TAVILY]),
       assertReady: () => undefined,
@@ -522,7 +522,7 @@ describe("P1-10: source 网页搜索过预算门、限响应体积与 tavily 非
     );
     expect(preparedCount).toBe(0);
 
-    // maxResponseBytes 传入 Host 且 onFrame 超限主动取消并报错
+    // maxResponseBytes 传入 Host 且正文字节超限主动取消并报错
     const cred = await baseHost.writeCredential({
       label: "tavily-key",
       secret: { plaintext: new TextEncoder().encode("tvly-test-key") },
@@ -535,8 +535,8 @@ describe("P1-10: source 网页搜索过预算门、限响应体积与 tavily 非
         seenMaxBytes = req.maxResponseBytes;
         return baseHost.prepareModelNetwork(req);
       },
-      async executeModelNetwork({ onFrame }) {
-        onFrame("a".repeat(200));
+      async executeModelNetwork({ onBytes }) {
+        onBytes?.(new TextEncoder().encode("a".repeat(200)));
         return "completed";
       },
       async cancelModelNetwork() {
@@ -544,7 +544,7 @@ describe("P1-10: source 网页搜索过预算门、限响应体积与 tavily 非
       },
     };
     const boundedSurface = createWebSearchSurface({
-      host: fakeHost,
+      responses: createModelResponses(fakeHost),
       usage: createUsageLedger(),
       selectAdapter: createWebSearchAdapterRegistry([TAVILY]),
       assertReady: () => undefined,
@@ -1754,7 +1754,7 @@ describe("R2 精修回归：observability / data-source / memory / app-data / ui
       },
     };
     const surface = createWebSearchSurface({
-      host: hostRejectingBytes,
+      responses: createModelResponses(hostRejectingBytes),
       usage: createUsageLedger(),
       selectAdapter: createWebSearchAdapterRegistry([TAVILY]),
       assertReady: () => undefined,
@@ -1783,7 +1783,7 @@ describe("R2 精修回归：observability / data-source / memory / app-data / ui
       secret: { plaintext: new TextEncoder().encode("tvly-r2-mem-key") },
     });
     const memSurface = createWebSearchSurface({
-      host: realMemHost,
+      responses: createModelResponses(realMemHost),
       usage: createUsageLedger(),
       selectAdapter: createWebSearchAdapterRegistry([TAVILY]),
       assertReady: () => undefined,

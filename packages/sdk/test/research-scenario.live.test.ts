@@ -63,11 +63,11 @@ afterAll(() => rmSync(certDir, { recursive: true, force: true }));
 
 /*
  * 网页通道不吃回环开关（113-7 R4-01 M1）：研究站点不能是 `https://127.0.0.1`。它叫 `research.test`，
- * 地址闸看见的是一个公网地址（TEST-NET-3，只交给代理去连），一台本机的企业代理把隧道落到本机这台站点上——
+ * 地址闸看见的是一个放行的地址（fake-IP 段，只交给代理去连），一台本机的企业代理把隧道落到本机这台站点上——
  * 和企业网络那条真实路径一样（`host-enterprise-network.live.test.ts`）。模型仍在回环上，回环不走代理。
  */
 const SITE_NAME = "research.test";
-const PUBLIC_PIN = "203.0.113.7";
+const PUBLIC_PIN = "198.18.0.7";
 let tunnel: Server;
 let tunnelPort = 0;
 const tunnelSockets = new Set<{ destroy(): void }>();
