@@ -280,8 +280,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
   const assertAllowedRoot = allowedRootsOf(options.allowedRoots);
   // Host 自己的存储（会话、检查点、租约、日志）只有 Host 一个写主人：工作区经任何一份根都碰不到它。
   const privatePaths = appPrivatePaths(options.privatePaths);
-  const hostDirs = () => [storageRoot, ...privatePaths()];
-  const workspace = new NodeWorkspace(hostDirs);
+  const workspace = new NodeWorkspace([storageRoot], privatePaths);
   const intake = new NodeIntake(workspace, storageRoot);
   // 名单条目在地址闸里解析（主机名 / IP 字面量，可带端口，IPv6 带方括号），这里只去空白、统一小写。
   const privateHosts = (options.network?.allowedPrivateHosts ?? []).map((host) => host.trim().toLowerCase());
@@ -424,7 +423,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
       return watchRoot({
         absolute: workspace.absolutePathOf(input.rootRef),
         onChange: input.onChange,
-        hostDirs: hostDirs(),
+        hostDirs: [storageRoot, ...privatePaths()],
       });
     },
     openInteractive: (request) => processes.openInteractive(env.strip(request)),

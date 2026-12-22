@@ -124,6 +124,23 @@ describe("隔离命令的读写范围", () => {
     });
   });
 
+  it("私有名单沿用解析结果时，后来才建出来的、换了去处的链接照样认得出", async () => {
+    const real = join(project, "real"), other = join(project, "other"), kept = join(project, "kept"), link = join(project, "link"), later = join(project, "later");
+    for (const dir of [real, other, kept]) { mkdirSync(dir); writeFileSync(join(dir, "token"), "private"); }
+    symlinkSync(real, link);
+    const host = testNodeHost({ storageRoot: join(scratch, "store"), privatePaths: () => [kept, link, later] });
+    const { ref: rootRef } = await host.authorizeRoot({ path: project });
+    const refused = (path: string) => expect(host.readFile({ rootRef, path: `${path}/token` }), path).rejects.toMatchObject({ code: "ROOT_PATH_PROTECTED" });
+    try {
+      for (const path of ["kept", "link", "real"]) await refused(path);
+      expect((await host.readFile({ rootRef, path: "other/token" })).text).toBe("private");
+      rmSync(link); symlinkSync(other, link);
+      for (const path of ["kept", "link", "other"]) await refused(path);
+      symlinkSync(real, later);
+      for (const path of ["later", "real"]) await refused(path);
+    } finally { await host.closeStorage(); }
+  });
+
   it("存储根给的是相对路径，App 之后换了当前目录，文件工具照旧进不去", async () => {
     const store = join(project, "state"), host = testNodeHost({ storageRoot: relative(process.cwd(), store) });
     const cwd = vi.spyOn(process, "cwd").mockReturnValue(scratch);

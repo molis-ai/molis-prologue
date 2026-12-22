@@ -55,13 +55,25 @@ export class NodeWorkspace {
    * 工作区的读、写、命令工作目录、检索都进不去，按真实路径判（符号链接绕不过）。授权它或它里面的目录也拒。
    */
   private hostKeys: readonly string[] = [];
+  /** App 点名的路径里，磁盘上就在原处的那些（存在、中间没有链接）：解析一次，之后沿用。 */
+  private readonly privateInPlace = new Map<string, readonly string[]>();
 
-  constructor(private readonly hostDirs: readonly string[] | (() => readonly string[]) = []) {}
+  constructor(private readonly hostDirs: readonly string[] = [], private readonly privatePaths: () => readonly string[] = () => []) {}
 
-  /** 每次操作开头（`authorize`、`rootPath`）问一遍：App 点名的那几处会变。 */
+  /**
+   * 每次操作开头（`authorize`、`rootPath`）问一遍：App 点名的那几处会变。逐个文件检索时每读一个文件都要问，整份名单重新解析
+   * 比读文件本身还慢，所以就在原处的只解析一次；经过链接的、还没建出来的，真正的位置会变，每次重新解析。
+   */
   private refreshHostDirs(): void {
-    const dirs = typeof this.hostDirs === "function" ? this.hostDirs() : this.hostDirs;
-    this.hostKeys = dirs.flatMap(settledPaths).map(foldPath);
+    this.hostKeys = [...this.hostDirs.flatMap(settledPaths).map(foldPath), ...this.privatePaths().flatMap(path => this.privateKeys(path))];
+  }
+
+  private privateKeys(path: string): readonly string[] {
+    const known = this.privateInPlace.get(path);
+    if (known) return known;
+    const keys = settledPaths(path).map(foldPath);
+    if (existsSync(path) && settledPath(path) === path) this.privateInPlace.set(path, keys);
+    return keys;
   }
 
   /** 这条路径落在 Host 自己的目录里吗。两边都按 `comparableKey` 比：真实路径、大小写不敏感。 */
@@ -592,22 +604,30 @@ function foldPath(path: string): string {
   return CASE_INSENSITIVE ? path.toLowerCase() : path;
 }
 
+/** 有没有这一项，链接自己也算。看不了的（没权限、上级不是目录）当没有，由上一级接着解析。 */
+function present(path: string): boolean {
+  try { return lstatSync(path, { throwIfNoEntry: false }) !== undefined; } catch { return false; }
+}
+
 /** 这条路径真正在哪，或者将来会在哪：悬空的符号链接跟到它指的地方，没建出来的几段原样接上。 */
 function settledPath(path: string, links = 0): string {
   let probe = resolve(path);
   const rest: string[] = [];
   for (;;) {
-    try {
-      return join(realpathSync.native(probe), ...rest);
-    } catch {
-      let target: string | undefined;
-      if (links < 40) try { target = readlinkSync(probe); } catch { /* 不是链接，或者还没建出来 */ }
-      const up = dirname(probe);
-      if (target !== undefined) return settledPath(join(resolve(up, target), ...rest), links + 1);
-      if (up === probe) return join(probe, ...rest);
-      rest.unshift(basename(probe));
-      probe = up;
+    // 先看在不在：没建出来的路径每次操作都会走到这里，靠抛错来分辨要慢上百倍。
+    if (present(probe)) {
+      try {
+        return join(realpathSync.native(probe), ...rest);
+      } catch {
+        let target: string | undefined;
+        if (links < 40) try { target = readlinkSync(probe); } catch { /* 不是链接 */ }
+        if (target !== undefined) return settledPath(join(resolve(dirname(probe), target), ...rest), links + 1);
+      }
     }
+    const up = dirname(probe);
+    if (up === probe) return join(probe, ...rest);
+    rest.unshift(basename(probe));
+    probe = up;
   }
 }
 
