@@ -66,6 +66,16 @@ describe("隔离命令的读写范围", () => {
         expect(ran.exitCode, ran.stderr).toBe(0);
         expect(ran.stdout).toBe("");
         expect(readFileSync(join(cache, "entry"), "utf8")).toBe("cached\n");
+        // `.cargo/credentials.toml` is protected by both names, so the folder cannot leave its own behind.
+        if (process.platform === "darwin") {
+          const clone = `perl -e 'syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) == 0 or die "refused"'`;
+          for (const take of ['mv "$HOME/.cargo" taken', `${clone} "$HOME/.cargo" taken`, 'mkdir -p own/.cargo && echo private > own/.cargo/config.toml && mv own/.cargo taken']) {
+            const moved = await run("sh", ["-c", `${take}; cat taken/*`]);
+            expect(moved.exitCode, take).not.toBe(0);
+            expect(moved.stdout, take).toBe("");
+          }
+          expect((await run("sh", ["-c", 'mkdir "$HOME/.cargo/registry" && mv "$HOME/.cargo/registry" "$HOME/.cargo/index" && rmdir "$HOME/.cargo/index" && rm "$HOME/.cargo/entry"'])).exitCode).toBe(0);
+        }
       });
     } finally { process.env.PATH = saved; }
   });

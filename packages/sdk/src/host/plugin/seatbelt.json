@@ -30,6 +30,7 @@
     "(deny file-read* file-test-existence file-map-executable process-exec file-write* (regex #\"/\\.[cC][aA][rR][gG][oO]/[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS](\\.[tT][oO][mM][lL])?(/|$)\"))",
     "(allow file-write-create file-read-metadata file-test-existence (require-all (subpath (param \"MODULES\")) (regex #\"/[nN][oO][dD][eE]_[mM][oO][dD][uU][lL][eE][sS]/\\.pnpm/\") (require-not (regex #\"/\\.[gG][iI][tT](/|$)\"))))",
     "(deny file-write-unlink file-clone (path-ancestors (param \"STORE\")))",
+    "(deny file-write-unlink file-clone (require-all (vnode-type DIRECTORY) (regex #\"/(\\.[cC][aA][rR][gG][oO]|\\.[cC][oO][nN][fF][iI][gG](/[gG][iI][tT])?)$\")))",
     "(deny file-read* file-test-existence file-map-executable process-exec file-write* (subpath (param \"STORE\")))"
   ],
   "repository": [

@@ -497,6 +497,8 @@ mod tests {
         std::fs::write(store.join("private"), "fixture").unwrap();
         std::fs::write(cache.join(".vault-token"), "fixture").unwrap();
         std::fs::write(root.join(".env"), "fixture").unwrap();
+        std::fs::create_dir_all(cache.join(".cargo")).unwrap();
+        std::fs::write(cache.join(".cargo/credentials.toml"), "fixture").unwrap();
         let caches = command_caches(std::slice::from_ref(&cache), &store).unwrap();
         let host = CommandIsolation::new(store, false, caches);
         if !host.ready {
@@ -521,6 +523,8 @@ mod tests {
                 r#""$HOME/somewhere/bin/probe" || exit 1
                if echo changed > "$HOME/.local/share/x"; then exit 2; fi
                cat ../store/private ../cache/.vault-token .env
+               if [ "$(uname)" = Darwin ] && mv ../cache/.cargo taken; then exit 3; fi
+               cat ../cache/.cargo/credentials.toml
                echo saved > ../cache/entry"#,
             ]);
         let result = host
