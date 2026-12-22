@@ -1,10 +1,8 @@
 import { createPrologueError, isPrologueError, stableStringify, type ExactRef } from "../../kernel/core/index.js";
 import type { Effect, EffectProposal, Held } from "./chain.js";
 import type { HeldPending } from "./pending-state.js";
-import { stricter, type PolicyDecision, type PolicyOutcome } from "./rules.js";
+import { OUTCOME_SEVERITY, stricter, type PolicyDecision, type PolicyOutcome } from "./rules.js";
 import type { StoredEffectRecord, StoredPolicy } from "./stored-policy.js";
-
-const STRICTNESS: Record<PolicyOutcome, number> = { allow: 0, ask: 1, deny: 2 };
 
 /**
  * Final policy merge at `EffectChain.prepare`: `restrict` only ever tightens `ruled.outcome`
@@ -46,7 +44,7 @@ export function assertMatchingCachedProposal(
   if (
     entry.state !== "completed" &&
     restrict !== undefined &&
-    STRICTNESS[restrict] > STRICTNESS[entry.decision.outcome]
+    OUTCOME_SEVERITY[restrict] > OUTCOME_SEVERITY[entry.decision.outcome]
   ) {
     throw createPrologueError(
       restrict === "deny" ? "POLICY_DENIED" : "EFFECT_NOT_AUTHORIZED",

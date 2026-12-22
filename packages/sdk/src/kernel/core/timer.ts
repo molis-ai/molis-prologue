@@ -34,6 +34,22 @@ export function armBoundedTimeout(delayMs: number, fire: () => void, options?: {
   };
 }
 
+/**
+ * Wait at most `ms` for `work`, then reject with `late()`. The timer goes with the wait, and a `work` that rejects after the wait
+ * is over does not become an unhandled rejection.
+ */
+export async function withinTimeout<T>(work: Promise<T>, ms: number, late: () => Error): Promise<T> {
+  work.catch(() => undefined);
+  let disarm: (() => void) | undefined;
+  try {
+    return await Promise.race([work, new Promise<never>((_resolve, reject) => {
+      disarm = armBoundedTimeout(ms, () => reject(late()));
+    })]);
+  } finally {
+    disarm?.();
+  }
+}
+
 /** Coalesce relative delays on one physical timer. Elapsed time only compares
  * timers, never supplies a timestamp for a business decision or a receipt. */
 export function createWakeTimer(wake: () => void): { within(delayMs: number): void; cancel(): void } {

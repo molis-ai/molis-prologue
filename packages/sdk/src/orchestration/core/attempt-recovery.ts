@@ -35,18 +35,10 @@
 import type { AuditEntry } from "../../observability/core/index.js";
 import { isPrologueError, redactPublicText } from "../../kernel/core/index.js";
 import type { ExactRef } from "../../kernel/core/index.js";
-import type { Effect, EffectProposal, UnreadableRecord } from "../../effect-policy/core/index.js";
+import type { EffectProposal, UnreadableRecord } from "../../effect-policy/core/index.js";
 import { sessionTreeView, type SessionTreeEdgeSource } from "./session-tree.js";
 import type { NodeAttempt, RunBoard, TaskNode } from "./taskboard.js";
 import type { SubagentRegistry } from "./subagent.js";
-
-/**
- * 结果未知的写挂在哪几跑上：效果链上还开着（`openEffects`）、不是读的那几笔的来源 Run。读说不清结果也不会改外界，
- * 不算（底线 #3 只管写）。
- */
-export function runsWithUnknownWrites(open: readonly Effect[]): Set<string> {
-  return new Set(open.filter((one) => one.proposal.kind !== "read").flatMap((one) => one.proposal.origin?.run ?? []));
-}
 
 /** 一次尝试（它的会话、它那一跑）底下有没有结果未知的写。 */
 export type UnknownWritesCheck = (at: { readonly session: string; readonly run: string }) => boolean;
