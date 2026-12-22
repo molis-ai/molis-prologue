@@ -740,6 +740,7 @@ mod tests {
         for dir in [&root, &cache] {
             std::fs::create_dir_all(dir.join("node_modules/pkg")).unwrap();
         }
+        std::fs::create_dir_all(root.join("node_modules/.pnpm/pkg")).unwrap();
         std::fs::create_dir_all(&store).unwrap();
         let host = CommandIsolation::new(store, false, vec![cache.clone()]);
         if !host.ready {
@@ -761,8 +762,8 @@ mod tests {
         };
         assert!(touch(&root, root.join("node_modules/pkg/index.js")));
         assert!(
-            touch(&root, root.join("node_modules/pkg/key.pem")),
-            "a published package may ship any name"
+            touch(&root, root.join("node_modules/.pnpm/pkg/key.pem")),
+            "pnpm may lay out a package that ships a protected name"
         );
         assert!(touch(&root, cache.join("written")));
         assert!(!touch(&root, cache.join("node_modules/pkg/index.js")));

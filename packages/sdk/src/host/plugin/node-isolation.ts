@@ -144,15 +144,16 @@ function repositoryAccess(root: string, store: string, request: Omit<CommandRequ
 }
 
 function seatbelt(root: string, store: string, command: Launch, grants?: SandboxGrants, repo?: RepositoryAccess, escalate = false, endpoint?: CommandEndpoint, caches: readonly string[] = [], temp?: string, localPorts = false): Launch {
-  // The workspace's own dependency folders are the command's: published packages, whatever their files are called. Everywhere else they stay
-  // read-only and protected names stay closed; here too when the workspace is a dependency folder, and for a read-only Git diagnostic.
+  // The workspace's own dependency folders are the command's to change; everywhere else they stay read-only, here too when the workspace is
+  // a dependency folder and for a read-only Git diagnostic. Protected names stay closed inside them: whole folders can be moved in, so a
+  // name there says nothing about where the content came from. Only pnpm's store may create such files, unread, because pnpm stops without them.
   const dependencies = hasPathSegment(root, "node_modules") || repo?.diagnosticArgv !== undefined ? store : root;
   const argv = ["-D", "ROOT=" + root, "-D", "STORE=" + store, "-D", "MODULES=" + dependencies];
   const rules: string[] = [...profile.base];
   // The base profile already permits ordinary reads and execution. Paths are data, never profile text.
   const writable = (name: string, path: string) => {
     argv.push("-D", name + "=" + path);
-    rules.push(`(allow file-write* (subpath (param "${name}")))`);
+    rules.push(`(allow file-write* file-clone (subpath (param "${name}")))`);
   };
   for (const [index, item] of (grants?.paths ?? []).entries()) {
     let path: string;

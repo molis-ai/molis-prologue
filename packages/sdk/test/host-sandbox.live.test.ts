@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -570,17 +570,51 @@ it.runIf(process.platform === "darwin" || process.platform === "linux")("命令�
     // A dependency folder opened as the workspace itself stays as it was.
     const { ref: inside } = await runtime.workspace.authorize({ path: join(work, "node_modules/pkg") });
     expect((await host.runCommand({ ...plan, rootRef: inside, argv: write("nested") })).stdout.trim()).not.toBe("written");
-    // Published packages ship files with protected names; the project's own stay closed, and so does another tree's.
-    const names = ["node_modules/pkg/test/key.pem", "node_modules/pkg/.npmrc", "keys/key.pem", ".npmrc"];
-    mkdirSync(join(work, "node_modules/pkg/test")); mkdirSync(join(work, "keys"));
-    const shipped = await host.runCommand({ ...plan, argv: ["-e", `const fs=require('node:fs');console.log(${JSON.stringify(process.platform === "darwin" ? names : names.slice(0, 2))}.map(f=>{try{fs.writeFileSync(f,'x');return fs.readFileSync(f,'utf8')}catch(e){return e.code}}).join(' '))`] });
-    expect(shipped.stdout.trim()).toBe(process.platform === "darwin" ? "x x EPERM EPERM" : "x x");
+    // Published packages ship files with protected names. pnpm stops at the first one it cannot create, so its store may create them; nothing reads them back.
+    mkdirSync(join(work, "node_modules/.pnpm/pkg"), { recursive: true });
+    const shipped = await host.runCommand({ ...plan, argv: ["-e", `const fs=require('node:fs');console.log(["node_modules/.pnpm/pkg/key.pem","node_modules/pkg/key.pem"].map(f=>{try{fs.writeFileSync(f,'x')}catch(e){return e.code}try{return fs.readFileSync(f,'utf8')}catch(e){return 'created '+e.code}}).join(' '))`] });
+    expect(shipped.stdout.trim()).toBe(process.platform === "darwin" ? "created EPERM EPERM" : "x x");
+    rmSync(join(work, "node_modules/.pnpm"), { recursive: true });
     // Reinstalling starts by deleting it; the repository and the workspace's own files keep their rules.
     mkdirSync(join(work, ".git"));
     expect(await asyncFailure(() => host.runCommand({ ...plan, executable: "rm", argv: ["-rf", ".git"] }))).toMatchObject({ code: "COMMAND_DENIED" });
     expect((await host.runCommand({ ...plan, executable: "rm", argv: ["-rf", "node_modules"] })).exitCode).toBe(0);
     expect(() => readFileSync(join(work, "node_modules/pkg/index.js"))).toThrow();
     expect(await asyncFailure(() => host.changePath({ rootRef, op: "delete", path: "node_modules" } as never))).toMatchObject({ name: "PrologueError" });
+  } finally { await runtime.shutdown(); }
+});
+
+it.runIf(process.platform === "darwin")("把整个文件夹挪进或克隆进 node_modules，也读不到里面的密钥、改不了里面的仓库；Host 存储不能随上级目录被挪走", async () => {
+  const work = join(project, "carried"), elsewhere = join(project, "elsewhere"), cache = join(project, "carried-cache"), kept = join(work, "kept/state");
+  mkdirSync(join(cache, "pkg"), { recursive: true }); mkdirSync(kept, { recursive: true });
+  const host = createNodeHost({ storageRoot: kept, commandCaches: [cache] });
+  const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" } });
+  try {
+    if (runtime.capabilities.sandbox !== "present") return;
+    for (const dir of [join(work, "app"), elsewhere]) {
+      mkdirSync(join(dir, "sub/.git/hooks"), { recursive: true }); mkdirSync(join(dir, ".config/gcloud"), { recursive: true });
+      for (const file of [".env", "server.pem", "sub/.git/config", ".config/gcloud/token"]) writeFileSync(join(dir, file), "PRIVATE");
+    }
+    mkdirSync(join(work, "node_modules/.pnpm"), { recursive: true });
+    const { ref: rootRef } = await runtime.workspace.authorize({ path: work });
+    const sh = async (script: string, ...args: string[]) => host.runCommand({ rootRef, executable: "sh", argv: ["-c", script, "sh", ...args], cwd: ".", envAllowlist: ["PATH"], timeoutMs: 10_000 });
+    for (const into of ["node_modules/app", "node_modules/.pnpm/app"]) {
+      const result = await sh(`mv app "$1" && cd "$1" && for f in .env server.pem sub/.git/config; do cat "$f"; mv "$f" plain && cat plain; ln "$f" hard && cat hard; cp -c "$f" copy && cat copy; echo CHANGED >> "$f"; done; echo CHANGED > sub/.git/hooks/post-checkout; cd - >/dev/null && mv "$1" app && echo returned`, into);
+      expect(result.stdout.trim()).toBe("returned");
+      for (const file of [".env", "server.pem", "sub/.git/config"]) expect(readFileSync(join(work, "app", file), "utf8")).toBe("PRIVATE");
+      expect(existsSync(join(work, "app/sub/.git/hooks/post-checkout"))).toBe(false);
+    }
+    // A folder is cloned whole by one system call, so a rule about the names inside it never sees them. Only what the command may write is a source.
+    const clone = `perl -e 'syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) == 0 or die "refused\\n"' "$1" "$2"`;
+    for (const [from, to] of [[elsewhere, "node_modules/.pnpm/clone"], [join(elsewhere, ".config"), "clone"]] as const) {
+      expect((await sh(clone, from, to)).stderr).toContain("refused");
+      expect(existsSync(join(work, to))).toBe(false);
+    }
+    writeFileSync(join(cache, "pkg/index.js"), "public");
+    expect((await sh(`${clone} && cat "$2/index.js"`, join(cache, "pkg"), "node_modules/pkg")).stdout).toBe("public");
+    expect((await sh(`${clone} && cat "$2/.env"`, "app", "again")).stdout).toBe("");
+    for (const script of ["mv kept taken", `${clone}`]) expect((await sh(script, "kept", "taken")).exitCode).not.toBe(0);
+    expect(existsSync(join(work, "taken"))).toBe(false);
   } finally { await runtime.shutdown(); }
 });
 

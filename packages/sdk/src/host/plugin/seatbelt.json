@@ -14,7 +14,8 @@
     "(allow signal (target self))",
     "(allow sysctl-read)",
     "(allow file-read* file-test-existence file-map-executable (subpath \"/\"))",
-    "(allow file-write* (literal \"/dev/null\") (literal \"/dev/tty\") (subpath \"/dev/fd\") (subpath (param \"ROOT\")))"
+    "(allow file-write* (literal \"/dev/null\") (literal \"/dev/tty\") (subpath \"/dev/fd\") (subpath (param \"ROOT\")))",
+    "(deny file-clone (require-all (vnode-type DIRECTORY) (require-not (subpath (param \"ROOT\")))))"
   ],
   "outsideWorkspace": [
     "(allow file-write* (subpath \"/\"))"
@@ -27,7 +28,8 @@
     "(deny file-read* file-test-existence file-map-executable process-exec file-write* (require-all (regex #\"/\\.[eE][nN][vV]\\.\") (require-not (regex #\"/\\.[eE][nN][vV](\\.[^/]*)?\\.([eE][xX][aA][mM][pP][lL][eE]|[tT][eE][mM][pP][lL][aA][tT][eE]|[sS][aA][mM][pP][lL][eE])$\"))))",
     "(deny file-read* file-test-existence file-map-executable process-exec file-write* (require-all (regex #\"/[^/]*\\.[pP][eE][mM](/|$)\") (require-not (regex #\"/([cC][eE][rR][tT]|[cC][aA]|[^/]*[cC][aA][cC][eE][rR][tT]|[cC][hH][aA][iI][nN]|[fF][uU][lL][lL][cC][hH][aA][iI][nN]|[^/]*[pP][uU][bB][^/]*)\\.[pP][eE][mM]$\"))))",
     "(deny file-read* file-test-existence file-map-executable process-exec file-write* (regex #\"/\\.[cC][aA][rR][gG][oO]/[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS](\\.[tT][oO][mM][lL])?(/|$)\"))",
-    "(allow file-read* file-test-existence file-map-executable process-exec file-write* (require-all (subpath (param \"MODULES\")) (regex #\"/[nN][oO][dD][eE]_[mM][oO][dD][uU][lL][eE][sS]/\")))",
+    "(allow file-write-create file-read-metadata file-test-existence (require-all (subpath (param \"MODULES\")) (regex #\"/[nN][oO][dD][eE]_[mM][oO][dD][uU][lL][eE][sS]/\\.pnpm/\") (require-not (regex #\"/\\.[gG][iI][tT](/|$)\"))))",
+    "(deny file-write-unlink file-clone (path-ancestors (param \"STORE\")))",
     "(deny file-read* file-test-existence file-map-executable process-exec file-write* (subpath (param \"STORE\")))"
   ],
   "repository": [

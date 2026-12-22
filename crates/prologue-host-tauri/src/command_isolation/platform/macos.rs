@@ -67,8 +67,8 @@ pub(super) fn launch(
     launcher.env_clear();
     parameter(&mut launcher, "ROOT", root)?;
     parameter(&mut launcher, "STORE", store)?;
-    // The workspace's own dependency folders are the command's: published packages, whatever their files are called. Everywhere else
-    // they stay read-only and protected names stay closed; here too when the workspace is a dependency folder, and for a read-only Git diagnostic.
+    // The workspace's own dependency folders are the command's to change; everywhere else they stay read-only, here too when the
+    // workspace is a dependency folder and for a read-only Git diagnostic. Protected names stay closed inside them (see the Node Host).
     let diagnostic = metadata.is_some() && source.is_none();
     let modules = if diagnostic || has_segment(root, "node_modules") {
         store
@@ -80,7 +80,9 @@ pub(super) fn launch(
     // Ordinary reads and execution are already in the base profile.
     let mut writable = |key: &str, path: &Path| -> Result<(), HostError> {
         parameter(&mut launcher, key, path)?;
-        rules.push(format!("(allow file-write* (subpath (param \"{key}\")))"));
+        rules.push(format!(
+            "(allow file-write* file-clone (subpath (param \"{key}\")))"
+        ));
         Ok(())
     };
     if let Some(named) = grants {

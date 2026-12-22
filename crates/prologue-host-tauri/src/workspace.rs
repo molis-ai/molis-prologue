@@ -925,13 +925,12 @@ fn protected_segment_of(parts: &[&str], access: Access) -> Option<String> {
         if access != Access::Write && segment.eq_ignore_ascii_case("node_modules") {
             continue;
         }
-        if access == Access::Read {
-            if segment.eq_ignore_ascii_case(".git")
-                && index + 2 == parts.len()
-                && parts[index + 1] == "HEAD"
-            {
-                continue;
-            }
+        if access == Access::Read
+            && segment.eq_ignore_ascii_case(".git")
+            && index + 2 == parts.len()
+            && parts[index + 1] == "HEAD"
+        {
+            continue;
         }
         return Some((*segment).to_string());
     }

@@ -10,7 +10,7 @@ import type { NodeNetworkOptions, OutboundTransport } from "./node-outbound.js";
 
 /** Optional examples. Inclusion is always a decision by the embedding Host. */
 export const DEVELOPMENT_PACKAGE_HOSTS = Object.freeze([
-  "registry.npmjs.org", "pypi.org", "files.pythonhosted.org", "index.crates.io",
+  "registry.npmjs.org", "registry.yarnpkg.com", "pypi.org", "files.pythonhosted.org", "index.crates.io",
   "static.crates.io", "crates.io", "proxy.golang.org", "sum.golang.org",
   "github.com", "codeload.github.com", "objects.githubusercontent.com",
 ] as const);

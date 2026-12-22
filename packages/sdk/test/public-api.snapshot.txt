@@ -6420,6 +6420,7 @@ export interface WorkspaceTextRequest {
 host/plugin/node-command-network.d.ts :: DEVELOPMENT_PACKAGE_HOSTS
 DEVELOPMENT_PACKAGE_HOSTS: readonly [
     "registry.npmjs.org",
+    "registry.yarnpkg.com",
     "pypi.org",
     "files.pythonhosted.org",
     "index.crates.io",
