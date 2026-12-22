@@ -3,10 +3,14 @@ import { createRuntime, type PrologueError } from "../src/index.js";
 import { assertResolvedAddressesArePublic, channelAllowance, checkNetworkTarget, checkRedirectTarget } from "../src/host/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { createNodeHost } from "../src/node.js";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+// 同一份判定样例，Rust Host 的 `network_guard.rs` 与 `wave1_security_host.rs` 也读它：两边答得不一样，其中一边就红。
+const VERDICTS = JSON.parse(readFileSync(new URL("../../../crates/prologue-host-tauri/tests/fixtures/host-floor-verdicts.json", import.meta.url), "utf8")) as {
+  addresses: { refused: string[]; accepted: string[] };
+};
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
 const MODEL = { model: true } as const;
 
@@ -110,6 +114,18 @@ describe("出网：默认拒绝", () => {
     const host = createMemoryHost();
     await createRuntime({ app: APP, host, network: MODEL });
     await expect(prepare(host, "https://api.example.com/v1")).resolves.toBeDefined();
+  });
+});
+
+describe("出网：公网地址的判定样例（和 Rust Host 同一份）", () => {
+  const target = (address: string) => `https://${address.includes(":") ? `[${address}]` : address}/v1`;
+  it.each(VERDICTS.addresses.refused)("拒绝 %s：写在网址里、由名字解析出来都一样", address => {
+    expect(() => checkNetworkTarget(target(address), MODEL)).toThrowError(expect.objectContaining({ code: "NETWORK_TARGET_DENIED" }));
+    expect(() => assertResolvedAddressesArePublic("api.example.com", [address], MODEL)).toThrowError(expect.objectContaining({ code: "NETWORK_TARGET_DENIED" }));
+  });
+  it.each(VERDICTS.addresses.accepted)("放行 %s", address => {
+    expect(() => checkNetworkTarget(target(address), MODEL)).not.toThrow();
+    expect(() => assertResolvedAddressesArePublic("api.example.com", [address], MODEL)).not.toThrow();
   });
 });
 

@@ -113,47 +113,42 @@ export function isLoopbackHost(host: string): boolean {
 /**
  * 不该让请求打到的地址段。挡的是「用一个公网名字把流量引到内网」这类事，
  * 所以每一跳都要重新过——第一跳干净不代表重定向之后还干净。
- */
-/*
- * **`198.18.0.0/15` 故意不在这份名单里。**
  *
- * 它是 RFC 2544 的基准测试段，看起来该拒。但常见的 VPN（Clash、Surge 一类）
- * 拿它当 fake-IP 段：把真实公网域名映射进 `198.18.x.x` 再按域名路由。
- * 我加过这一条，结果本机上 `api.minimaxi.com` 正好解析成 `198.18.0.58`，
- * **所有真实 Provider 调用当场全挂**。挡它等于挡掉一整类正常用户。
+ * **只有公网单播地址算数**：IPv4 拒私网、共享、回环、链路本地、协议保留、文档示例、6to4 中继、组播和保留段；IPv6 只认
+ * `2000::/3`，再去掉文档示例和能把一个 IPv4 地址写在里面的几段（6to4 `2002::/16`、Teredo 所在的 `2001::/23`）——
+ * `2002:7f00:1::` 里装的就是 `127.0.0.1`。Rust Host 的 `network_guard.rs` 是同一条规则，两边读同一份判定样例。
  *
- * 真正要挡的是 RFC1918 私网和 `169.254.169.254` 那类元数据地址——它们
- * 不会被 VPN 拿去做 fake-IP。
+ * **`198.18.0.0/15` 故意不拒。** 它是 RFC 2544 的基准测试段，看起来该拒。但常见的 VPN（Clash、Surge 一类）
+ * 拿它当 fake-IP 段：把真实公网域名映射进 `198.18.x.x` 再按域名路由。加过这一条，结果本机上 `api.minimaxi.com`
+ * 正好解析成 `198.18.0.58`，**所有真实 Provider 调用当场全挂**。挡它等于挡掉一整类正常用户。
  */
 function isPrivateHost(host: string): boolean {
   const bare = bareHost(host);
   const mapped = mappedIpv4(bare);
-  if (mapped !== undefined) {
-    return isPrivateHost(mapped);
-  }
-  if (isLoopbackHost(bare)) {
-    return true;
-  }
-  // 未指定地址、组播、广播、保留网段、IPv4-compatible IPv6 (`::/96`)、NAT64：都不该是出网目标。
-  if (bare === "::" || /^0(:0)*$/.test(bare)) return true;
-  if (/^ff[0-9a-f]{2}:/i.test(bare)) return true;
-  if (/^64:ff9b:/i.test(bare)) return true;
-  if (/^::(?:\d{1,3}\.){3}\d{1,3}$/.test(bare)) return true;
-  if (/^::[0-9a-f]{1,4}(?::[0-9a-f]{1,4})?$/i.test(bare)) return true;
-  if (/^(?:0{1,4}:){6}[0-9a-f]{1,4}:[0-9a-f]{1,4}$/i.test(bare)) return true;
-  if (bare === "255.255.255.255") return true;
-  if (/^2(?:2[4-9]|3\d|4\d|5[0-5])\./.test(bare)) return true;
-  // IPv4 私网、链路本地、CGNAT、0.0.0.0/8，以及云厂商的元数据地址。
-  if (/^0\./.test(bare)) return true;
-  if (/^10\./.test(bare)) return true;
-  if (/^192\.168\./.test(bare)) return true;
-  if (/^172\.(1[6-9]|2\d|3[01])\./.test(bare)) return true;
-  if (/^169\.254\./.test(bare)) return true;
-  if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(bare)) return true;
-  // IPv6 唯一本地地址与链路本地。
-  if (/^f[cd][0-9a-f]{2}:/i.test(bare)) return true;
-  if (/^fe[89ab][0-9a-f]:/i.test(bare)) return true;
-  return false;
+  if (mapped !== undefined) return isPrivateHost(mapped);
+  if (isLoopbackHost(bare)) return true;
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(bare)) return !isPublicIpv4(bare);
+  return bare.includes(":") && !isPublicIpv6(canonicalAddress(bare));
+}
+
+function isPublicIpv4(address: string): boolean {
+  const [a, b, c] = address.split(".").map(Number) as [number, number, number];
+  if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
+  if (a === 100) return b < 64 || b > 127;
+  if (a === 169) return b !== 254;
+  if (a === 172) return b < 16 || b > 31;
+  if (a === 192) return b !== 168 && !(b === 0 && (c === 0 || c === 2)) && !(b === 88 && c === 99);
+  if (a === 198) return !(b === 51 && c === 100);
+  return !(a === 203 && b === 0 && c === 113);
+}
+
+/** `address` 是 URL 规范写法；读不出头一段的（带 zone 的 `fe80::1%en0`）不算公网。 */
+function isPublicIpv6(address: string): boolean {
+  const [first = "", second = ""] = address.split(":");
+  const head = Number.parseInt(first, 16);
+  const next = Number.parseInt(second || "0", 16);
+  if (!(head >= 0x2000 && head <= 0x3fff) || head === 0x2002 || head === 0x3fff) return false;
+  return !(head === 0x2001 && (next < 0x200 || next === 0xdb8));
 }
 
 /** 已知的云元数据地址。链路本地那一个本来就永远拒；另两个落在 CGNAT / IPv6 唯一本地段，要单独点出来。 */

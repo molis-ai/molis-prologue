@@ -1,0 +1,24 @@
+{
+  "addresses": {
+    "refused": [
+      "0.1.2.3", "10.0.0.5", "100.64.0.1", "169.254.169.254", "172.16.0.1", "172.31.255.255", "192.168.1.1", "224.0.0.1", "240.0.0.1", "255.255.255.255",
+      "192.0.0.192", "192.0.2.1", "192.88.99.1", "198.51.100.1", "203.0.113.7",
+      "::", "fd00::1", "fe80::1", "fec0::1", "ff02::1", "64:ff9b::7f00:1", "100::1", "::7f00:1", "::ffff:10.0.0.1",
+      "2001::7f00:1", "2001:10::1", "2001:1ff::1", "2001:db8::1", "2002:7f00:1::", "2002:a9fe:a9fe::", "3fff::1"
+    ],
+    "accepted": [
+      "1.1.1.1", "8.8.8.8", "100.63.255.255", "100.128.0.1", "172.15.0.1", "172.32.0.1", "192.0.1.1", "198.17.255.255", "198.18.0.58", "198.19.255.255",
+      "2001:200::1", "2606:4700:4700::1111", "2001:4860:4860::8888", "2400:cb00::1", "::ffff:1.1.1.1"
+    ]
+  },
+  "env_names": {
+    "blocked": [
+      "LD_PRELOAD", "ld_library_path", "DYLD_INSERT_LIBRARIES", "DYLD_FRAMEWORK_PATH", "NODE_OPTIONS", "node_options", "RUBYOPT", "PERL5OPT",
+      "SSH_AUTH_SOCK", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "APP_SECRET", "GITHUB_TOKEN", "DB_PASSWORD",
+      "SERVICE_CREDENTIAL", "GOOGLE_APPLICATION_CREDENTIALS", "MY_SECRET_VALUE", "OAUTH_TOKEN_SEED", "USER_PASSWORD_HASH", "CLOUD_CREDENTIAL_FILE"
+    ],
+    "passed": [
+      "PATH", "HOME", "USER", "TERM", "LANG", "PYTHONPATH", "AWS_REGION", "GITHUB_REF", "CARGO_HOME", "GOPATH", "VIRTUAL_ENV", "RUST_LOG"
+    ]
+  }
+}

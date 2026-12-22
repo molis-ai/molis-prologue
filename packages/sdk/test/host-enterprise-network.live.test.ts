@@ -110,9 +110,9 @@ const resolveToLoopback = { resolveHost: async () => ["127.0.0.1"] as const };
 
 /**
  * 环境代理不接解析到回环的目标，所以要它接手，地址闸那一步得看见一个公网地址。
- * `203.0.113.7`（TEST-NET-3）只交给代理去连——测试代理把每条隧道都落到本机目标服务上。
+ * `198.18.0.7`（fake-IP 段，地址闸放行、公网上没有这台机器）只交给代理去连——测试代理把每条隧道都落到本机目标服务上。
  */
-const PUBLIC_PIN = "203.0.113.7";
+const PUBLIC_PIN = "198.18.0.7";
 const resolveToPublic = { resolveHost: async () => [PUBLIC_PIN] as const };
 
 async function send(host: ReturnType<typeof createNodeHost>, endpoint: string): Promise<string[]> {

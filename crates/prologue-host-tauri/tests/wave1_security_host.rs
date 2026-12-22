@@ -467,44 +467,17 @@ fn ts01_authenticated_model_network_redirect_strip_401_redact_and_cancel_clears_
 
 #[test]
 fn ts02_blocked_env_name_matrix() {
-    for blocked in [
-        "LD_PRELOAD",
-        "ld_library_path",
-        "DYLD_INSERT_LIBRARIES",
-        "DYLD_FRAMEWORK_PATH",
-        "NODE_OPTIONS",
-        "node_options",
-        "RUBYOPT",
-        "PERL5OPT",
-        "SSH_AUTH_SOCK",
-        "AWS_ACCESS_KEY_ID",
-        "OPENAI_API_KEY",
-        "ANTHROPIC_API_KEY",
-        "APP_SECRET",
-        "GITHUB_TOKEN",
-        "DB_PASSWORD",
-        "SERVICE_CREDENTIAL",
-        "GOOGLE_APPLICATION_CREDENTIALS",
-        "MY_SECRET_VALUE",
-        "OAUTH_TOKEN_SEED",
-        "USER_PASSWORD_HASH",
-        "CLOUD_CREDENTIAL_FILE",
-    ] {
-        assert!(is_blocked_env_name(blocked), "{blocked} must be blocked");
+    // The same verdicts the Node Host's `host-command-path.test.ts` reads: either side answering differently turns red.
+    let verdicts: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/host-floor-verdicts.json")).unwrap();
+    let names = |kind: &str| -> Vec<String> {
+        serde_json::from_value(verdicts["env_names"][kind].clone()).unwrap()
+    };
+    for blocked in names("blocked") {
+        assert!(is_blocked_env_name(&blocked), "{blocked} must be blocked");
     }
-    for allowed in [
-        "PATH",
-        "HOME",
-        "USER",
-        "TERM",
-        "PYTHONPATH",
-        "AWS_REGION",
-        "GITHUB_REF",
-        "CARGO_HOME",
-        "RUST_LOG",
-        "LANG",
-    ] {
-        assert!(!is_blocked_env_name(allowed), "{allowed} must be allowed");
+    for allowed in names("passed") {
+        assert!(!is_blocked_env_name(&allowed), "{allowed} must be allowed");
     }
 }
 
