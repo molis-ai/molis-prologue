@@ -509,6 +509,7 @@ export class NodeProcesses {
       this.preparing.set(id, pending);
     }
     try {
+      const localPorts = kind !== "interactive" && request.rootRef !== null && this.isolation.opensLocalPorts(request.rootRef);
       const fence = this.guard && await awaitDispatchGuard(() => this.guard!(Object.freeze({
         kind,
         ...(id === undefined ? {} : { commandId: id }),
@@ -517,17 +518,21 @@ export class NodeProcesses {
         executable: request.executable,
         argv: Object.freeze([...request.argv]),
         cwd: request.cwd,
+        ...(localPorts && { localPorts }),
       })), pending.signal);
       pending.signal.throwIfAborted();
       for (let attempt = 1; ; attempt++) {
         // A failed sandbox launch took its temporary directory with it: the next launch gets a new one.
         if (request.rootRef === null) scratch = mkdtempDisposableSync(resolve(realpathSync(tmpdir()), "prologue-mcp-"));
-        const prepared = this.commandTarget(request, pending.signal, scratch?.path);
+        const prepared = this.commandTarget(request, pending.signal, localPorts, scratch?.path);
         const command = prepared instanceof Promise ? await prepared : prepared;
         const owned = scratch;
         const target = owned ? { ...command, releaseDirectory: () => { command.releaseDirectory?.(); owned.remove(); } } : command;
         try {
           target.endpoint?.activate();
+          if (localPorts && !this.isolation.opensLocalPorts(request.rootRef!)) {
+            throw createPrologueError("COMMAND_DENIED", "This machine's own ports were withdrawn before the command started.");
+          }
           this.assertAllowed?.();
           pending.signal.throwIfAborted();
           if (typeof fence === "function") {
@@ -588,7 +593,7 @@ export class NodeProcesses {
    * 本地脚本按工作目录在根里解析成真实路径再起（指到根外的符号链接在这里就拒）；
    * `rm` / `rmdir` / `chmod` 的每一个路径操作数都得落在根里（`D-20`）。
    */
-  private commandTarget(request: ProcessRequest, signal: AbortSignal, scratch?: string): LaunchTarget | Promise<LaunchTarget> {
+  private commandTarget(request: ProcessRequest, signal: AbortSignal, localPorts: boolean, scratch?: string): LaunchTarget | Promise<LaunchTarget> {
     assertRunnable(request.executable);
     const cwd = scratch ?? this.resolve(request.rootRef!.id, request.cwd);
     const root = scratch ?? this.resolve(request.rootRef!.id, ".");
@@ -638,7 +643,7 @@ export class NodeProcesses {
     }
     const grants = request.grants;
     const env = commandEnv(request.envAllowlist, request.envWithoutUserinfo);
-    const target = this.isolation.prepare(root, here, request, executable, env, signal, grants);
+    const target = this.isolation.prepare(root, here, request, executable, env, signal, grants, localPorts);
     const bind = (launch: Launch) => ({ ...launch, cwd: here, env });
     return target instanceof Promise ? target.then(bind) : bind(target);
   }

@@ -67,6 +67,13 @@ pub(super) fn launch(
     launcher.env_clear();
     parameter(&mut launcher, "ROOT", root)?;
     parameter(&mut launcher, "STORE", store)?;
+    // Dependency folders stay read-only everywhere but in the workspace itself, and there too when the workspace is one.
+    let modules = if has_segment(root, "node_modules") {
+        store
+    } else {
+        root
+    };
+    parameter(&mut launcher, "MODULES", modules)?;
     let mut rules = PROFILE.base.clone();
     // Ordinary reads and execution are already in the base profile.
     let mut writable = |key: &str, path: &Path| -> Result<(), HostError> {
@@ -129,6 +136,8 @@ pub(super) fn launch(
             launcher.env(key, &addr);
         }
     }
+    // Corepack (pnpm, Yarn) reads `.corepack.env` first and stops unless it is absent; Seatbelt refuses every `.env` name, absent or not.
+    launcher.env("COREPACK_ENV_FILE", "0");
     launcher.arg("-p").arg(rules.join("\n")).arg(entry);
     Ok(launcher)
 }

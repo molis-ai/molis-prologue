@@ -83,7 +83,7 @@ describe("忽略规则", () => {
     const rules = createIgnoreRules({ ignored: IGNORED });
     for (const path of [
       ".env.example", ".env.sample", ".env.template", "config/.env.example",
-      "keys/id_rsa.pub", "keys/id_ed25519.pub", "certs/cert.pem", "certs/ca.pem", "certs/chain.pem", "certs/fullchain.pem", "certs/pubkey.pem",
+      "keys/id_rsa.pub", "keys/id_ed25519.pub", "certs/cert.pem", "certs/ca.pem", "site-packages/certifi/cacert.pem", "tmp/tmpx1cacert.pem", "certs/chain.pem", "certs/fullchain.pem", "certs/pubkey.pem",
       "src/credentials/index.ts", "src/credentials.ts",
     ]) {
       expect(rules.isVisible(path), path).toBe(true);

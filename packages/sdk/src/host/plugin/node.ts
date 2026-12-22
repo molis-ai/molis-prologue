@@ -52,6 +52,8 @@ export interface CommandDispatchContext {
   readonly executable: string;
   readonly argv: readonly string[];
   readonly cwd: string;
+  /** This command will be able to use the machine's own ports (`network.commandLocalPorts`) for as long as it runs. */
+  readonly localPorts?: true;
 }
 
 /**
@@ -292,7 +294,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
   const isolation = new CommandIsolation(
     storageRoot, options.sandboxUnavailable, options.allowCommandEscalation === true, options.windowsJobPath,
     commandHosts ? new CommandNetwork(commandHosts, privateHosts, resolveHost, outbound) : undefined,
-    commandCaches(options.commandCaches, storageRoot),
+    commandCaches(options.commandCaches, storageRoot), options.network?.commandLocalPorts,
   );
   const processes = new NodeProcesses(
     resolveForWrite,

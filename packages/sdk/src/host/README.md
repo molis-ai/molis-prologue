@@ -225,6 +225,8 @@ Node 创建 Host 时用 network.commandHosts 给出精确域名或域名和端�
 
 Linux 通过 `/proc/net/unix` 定位有绝对路径的宿主 Unix 套接字，遮住仍存在的套接字，无需遍历其所在目录。套接字在列出之后、挂载之前被删掉时，沙箱建不起来、命令没有开始；Host 据启动器在 4 号描述符上的开始信号认出这种情况，重新列一遍再启动（最多五次），仍不行就报 `COMMAND_FAILED` 并附 Bubblewrap 的原话。只向获准命令的独立网络命名空间挂载当次 Unix 套接字。在命名空间内提供回环转接，实际解析和外连由 Host 负责。断网不启动转接。
 
+`network.commandLocalPorts` 决定隔离命令能不能用本机端口（macOS），传布尔值或按授权根回答的函数，默认不开。它放开本机上的所有服务，含能再往外连的本机代理。结果写在 `beforeCommandDispatch` 的 `localPorts`，起进程前再问一次；App 撤回时自己取消带着它的命令。细则与挡不住的部分见 [沙箱落地](../../../../docs/product/requirements/modules/host/sandbox.md)。
+
 Tauri 沿用 network.commandHosts。受信任原生 App 可按已授权目录调用 set_command_hosts 替换名单，首次派出与后续新连接都受约束。Linux 联网需同目录安装 prologue-connect-relay。
 
 在等待 App 异步命令检查时，取消立即归还原命令身份；后到的许可或拒绝不能覆盖取消，也不能影响同名的新请求。

@@ -281,7 +281,7 @@ it.runIf(process.platform === "darwin" || process.platform === "linux")("命令�
     const script = [
       "if (!process.env.HTTPS_PROXY) { console.log('offline'); process.exit(0); }",
       "const proxy=new URL(process.env.HTTPS_PROXY);",
-      "const req=require('node:http').request({hostname:proxy.hostname,port:proxy.port,method:'CONNECT',path:process.argv[1]});",
+      "const req=require('node:http').request({hostname:proxy.hostname,port:proxy.port,method:'CONNECT',path:process.argv[1],headers:proxy.username?{'proxy-authorization':'Basic '+Buffer.from(proxy.username+':'+proxy.password).toString('base64')}:{}});",
       "req.on('connect',(reply,socket,head)=>{console.log(reply.statusCode);process.stdout.write(head);socket.pipe(process.stdout)})",
       "req.on('error',()=>{console.log('offline')});req.end()",
     ].join("\n");
@@ -330,7 +330,7 @@ it.runIf(process.platform === "darwin" || process.platform === "linux")("受控�
     const {ref:rootRef}=await runtime.workspace.authorize({path:work});
     const script = [
       "const proxy = new URL(process.env.HTTPS_PROXY);",
-      "const req=require('node:http').request({hostname:proxy.hostname,port:proxy.port,method:'CONNECT',path:'packages.example:443'});",
+      "const req=require('node:http').request({hostname:proxy.hostname,port:proxy.port,method:'CONNECT',path:'packages.example:443',headers:proxy.username?{'proxy-authorization':'Basic '+Buffer.from(proxy.username+':'+proxy.password).toString('base64')}:{}});",
       "req.on('connect',(reply,socket,head)=>{console.log(reply.statusCode);process.stdout.write(head);socket.pipe(process.stdout)});req.end();",
     ].join("\n");
     const plan = { rootRef, executable:"node", argv:["-e",script],envAllowlist:["PATH"],cwd:".",timeoutMs:5000,grants:{network:true} };
@@ -463,4 +463,124 @@ it.runIf(process.platform === "darwin" || process.platform === "linux")("隔离�
   } finally {
     await runtime.shutdown();
   }
+});
+
+// 本机端口：App 说开才开，只有 macOS 的隔离原本关着它。
+it.runIf(process.platform === "darwin")("本机端口按 App 的回答逐条放开：能监听和连本机，出不了本机；撤回后新命令没有，正要起的不起", async () => {
+  const { createServer, request } = await import("node:http");
+  const neighbour = createServer((_request, reply) => reply.end("neighbour"));
+  await new Promise<void>(resolve => neighbour.listen(0, "127.0.0.1", resolve));
+  const address = neighbour.address();
+  if (!address || typeof address === "string") throw new Error("missing local test listener");
+  let open = false;
+  const asked: { localPorts?: true; kind: string }[] = [];
+  let beforeStart: () => void = () => undefined;
+  const host = createNodeHost({ storageRoot: join(project, "state"), network: { commandLocalPorts: () => open, env: {} },
+    beforeCommandDispatch: context => { asked.push({ kind: context.kind, ...(context.localPorts && { localPorts: context.localPorts }) }); beforeStart(); } });
+  const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" } });
+  try {
+    const work = join(project, "ports"); mkdirSync(work);
+    const { ref: rootRef } = await runtime.workspace.authorize({ path: work });
+    const script = [
+      "const http=require('node:http');",
+      "const get=(host,port)=>new Promise(r=>http.get({host,port},s=>{let b='';s.on('data',d=>b+=d);s.on('end',()=>r(b))}).on('error',e=>r(e.code)));",
+      "const serve=host=>new Promise(r=>{const s=http.createServer((q,p)=>p.end('own'));s.on('error',e=>r(e.code));s.listen(0,host,async()=>{const b=await get(host,s.address().port);s.close();r(b)})});",
+      "(async()=>{const o=[];for(const h of ['127.0.0.1','localhost','::1'])o.push(await serve(h));o.push(await get('127.0.0.1',Number(process.argv[1])));",
+      // A documentation address (RFC 5737): nothing answers there, and the sandbox refuses before anything is sent.
+      "o.push(await get('192.0.2.1',80));console.log(o.join(' '))})()",
+    ].join("\n");
+    const plan = { rootRef, executable: "node", argv: ["-e", script, String(address.port)], envAllowlist: ["PATH"], timeoutMs: 10000, cwd: "." };
+    expect((await host.runCommand(plan)).stdout.trim()).toBe("EPERM EPERM EPERM EPERM EPERM");
+    open = true;
+    expect((await host.runCommand(plan)).stdout.trim()).toBe("own own own neighbour EPERM");
+    const job = await host.startBackgroundCommand({ ...plan, argv: ["-e", "const s=require('node:http').createServer((q,p)=>p.end('dev server'));s.listen(0,'127.0.0.1',()=>console.log('port '+s.address().port))"] });
+    const port = await vi.waitFor(async () => {
+      const found = /port (\d+)/u.exec((await host.readBackgroundOutput({ commandId: job.commandId, cursor: 0 })).stdout);
+      if (!found) throw new Error("not listening yet");
+      return Number(found[1]);
+    }, { timeout: 5000 });
+    const seen = await new Promise(resolve => request({ host: "127.0.0.1", port }, reply => { reply.setEncoding("utf8"); reply.on("data", resolve); }).end());
+    expect(seen, "the person's own browser reaches what the command serves").toBe("dev server");
+    await host.cancelCommand(job.commandId); await host.waitBackgroundCommand(job.commandId);
+    expect(asked).toEqual([{ kind: "run" }, { kind: "run", localPorts: true }, { kind: "background", localPorts: true }]);
+    beforeStart = () => { open = false; };
+    await expect(host.runCommand(plan), "withdrawn between the review and the start").rejects.toMatchObject({ code: "COMMAND_DENIED" });
+    beforeStart = () => undefined;
+    expect((await host.runCommand(plan)).stdout.trim()).toBe("EPERM EPERM EPERM EPERM EPERM");
+  } finally {
+    neighbour.close();
+    await runtime.shutdown();
+  }
+});
+
+it.runIf(process.platform === "darwin")("能用本机端口的另一条命令借不到联网命令的中转；自己的服务不绕中转", async () => {
+  const { createServer } = await import("node:net");
+  const endpoint = createServer(socket => socket.end("synthetic"));
+  await new Promise<void>(resolve => endpoint.listen(0, "127.0.0.1", resolve));
+  const address = endpoint.address();
+  if (!address || typeof address === "string") throw new Error("missing local test listener");
+  const target = "127.0.0.1:" + address.port;
+  const host = createNodeHost({ storageRoot: join(project, "state"), network: { commandHosts: [target], allowedPrivateHosts: [target], commandLocalPorts: true, env: {} } });
+  const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" } });
+  try {
+    const work = join(project, "relay"); mkdirSync(work);
+    const { ref: rootRef } = await runtime.workspace.authorize({ path: work });
+    const plan = { rootRef, executable: "node", envAllowlist: ["PATH"], timeoutMs: 10000, cwd: "." };
+    const connect = (port: string, auth: string) => `const req=require('node:http').request({host:'127.0.0.1',port:${port},method:'CONNECT',path:'${target}',headers:${auth}});`
+      + "req.on('connect',(reply,socket,head)=>{console.log(reply.statusCode);process.stdout.write(head);socket.pipe(process.stdout)});req.on('error',e=>console.log(e.code));req.end();";
+    const own = "{'proxy-authorization':'Basic '+Buffer.from(proxy.username+':'+proxy.password).toString('base64')}";
+    const job = await host.startBackgroundCommand({ ...plan, grants: { network: true },
+      // Git's own answer: no credential helper is left for the relay's address, so the credential never reaches the person's keychain.
+      argv: ["-e", "const proxy=new URL(process.env.HTTPS_PROXY);const helper=require('node:child_process').spawnSync('git',['config','--get-urlmatch','credential.helper','http://127.0.0.1:'+proxy.port],{encoding:'utf8'});"
+        + "console.log('relay '+proxy.port+' '+process.env.NO_PROXY+' helper['+helper.stdout.trim()+']'+helper.status);" + connect("proxy.port", own) + "setTimeout(()=>{},8000)"] });
+    const relay = await vi.waitFor(async () => {
+      const { stdout } = await host.readBackgroundOutput({ commandId: job.commandId, cursor: 0 });
+      expect(stdout).toContain("synthetic");
+      return stdout;
+    }, { timeout: 5000 });
+    expect(relay).toMatch(/^relay \d+ localhost,127\.0\.0\.1,::1 helper\[\]0\n200\n/u);
+    const port = /relay (\d+)/u.exec(relay)![1]!;
+    for (const auth of ["{}", "{'proxy-authorization':'Basic '+Buffer.from('command:guess').toString('base64')}"]) {
+      expect((await host.runCommand({ ...plan, argv: ["-e", connect(port, auth)] })).stdout.trim(), auth).toBe("407");
+    }
+    await host.cancelCommand(job.commandId); await host.waitBackgroundCommand(job.commandId);
+  } finally {
+    endpoint.close();
+    await runtime.shutdown();
+  }
+});
+
+it.runIf(process.platform === "darwin" || process.platform === "linux")("命令能改工作区自己的 node_modules，别处的不行；文件工具照旧不碰", async () => {
+  const host = createNodeHost({ storageRoot: join(project, "state"), allowCommandEscalation: true });
+  const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" } });
+  try {
+    if (runtime.capabilities.sandbox !== "present") return;
+    const work = join(project, "deps"), other = join(project, "other", "node_modules"); mkdirSync(work); mkdirSync(other, { recursive: true });
+    const { ref: rootRef } = await runtime.workspace.authorize({ path: work });
+    const plan = { rootRef, executable: "node", cwd: ".", envAllowlist: ["PATH"], timeoutMs: 5000 };
+    const write = (path: string) => ["-e", `const fs=require('node:fs');try{fs.mkdirSync(${JSON.stringify(path)},{recursive:true});fs.writeFileSync(${JSON.stringify(path + "/index.js")},'1');console.log('written')}catch(e){console.log(e.code)}`];
+    expect((await host.runCommand({ ...plan, argv: write("node_modules/pkg") })).stdout.trim()).toBe("written");
+    expect(readFileSync(join(work, "node_modules/pkg/index.js"), "utf8")).toBe("1");
+    const extra = { ...plan, argv: write(join(other, "pkg")), grants: { paths: [{ path: join(project, "other"), access: "write" as const }] } };
+    expect((await host.runCommand(extra)).stdout.trim()).not.toBe("written");
+    if (process.platform === "darwin") expect((await host.runCommand({ ...plan, argv: write(join(other, "pkg")), escalate: true })).stdout.trim()).not.toBe("written");
+    expect(await asyncFailure(() => host.applyPatch({ rootRef, path: "node_modules/pkg/index.js", baseExists: true, baseText: "1", nextText: "2" }))).toMatchObject({ name: "PrologueError" });
+    expect(readFileSync(join(work, "node_modules/pkg/index.js"), "utf8")).toBe("1");
+    // A dependency folder opened as the workspace itself stays as it was.
+    const { ref: inside } = await runtime.workspace.authorize({ path: join(work, "node_modules/pkg") }).catch(() => ({ ref: undefined }));
+    if (inside) expect((await host.runCommand({ ...plan, rootRef: inside, argv: write("nested") })).stdout.trim()).not.toBe("written");
+  } finally { await runtime.shutdown(); }
+});
+
+it.runIf(process.platform === "darwin")("沙箱不拦公开证书包，也不让 corepack 因读不了 .corepack.env 而起不来；真 .env 仍读不到", async () => {
+  const host = createNodeHost({ storageRoot: join(project, "state") });
+  const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" } });
+  try {
+    const work = join(project, "tools"); mkdirSync(work);
+    for (const [name, text] of [["cacert.pem", "public"], ["server.pem", "private"], [".corepack.env", "private"], [".env", "private"]] as const) writeFileSync(join(work, name), text);
+    const { ref: rootRef } = await runtime.workspace.authorize({ path: work });
+    const { stdout } = await host.runCommand({ rootRef, executable: "node", cwd: ".", envAllowlist: ["PATH"], timeoutMs: 5000,
+      argv: ["-e", "const fs=require('node:fs');const read=f=>{try{return fs.readFileSync(f,'utf8')}catch(e){return e.code}};console.log(process.env.COREPACK_ENV_FILE,...['cacert.pem','server.pem','.corepack.env','.env'].map(read))"] });
+    expect(stdout.trim()).toBe("0 public EPERM EPERM EPERM");
+  } finally { await runtime.shutdown(); }
 });

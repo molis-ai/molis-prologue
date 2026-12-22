@@ -6442,6 +6442,7 @@ export interface NetworkDispatchOptions {
 host/plugin/node-outbound.d.ts :: NodeNetworkOptions
 export interface NodeNetworkOptions {
     readonly commandHosts?: readonly string[] | ((root: ExactRef<"authorized-root">) => readonly string[]);
+    readonly commandLocalPorts?: boolean | ((root: ExactRef<"authorized-root">) => boolean);
     readonly proxy?: Readonly<{
         readonly url: string;
         readonly noProxy?: readonly string[];
@@ -6460,6 +6461,7 @@ export interface CommandDispatchContext {
     readonly executable: string;
     readonly argv: readonly string[];
     readonly cwd: string;
+    readonly localPorts?: true;
 }
 
 host/plugin/node.d.ts :: CommandDispatchGuard

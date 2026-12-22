@@ -69,7 +69,8 @@ function sensitiveName(part: string): boolean {
     return !ENV_TEMPLATE_SUFFIXES.some((suffix) => part.endsWith(suffix));
   }
   if (part.endsWith(".pem")) {
-    return !PUBLIC_PEM_NAMES.some((name) => part === name) && !part.includes("pub");
+    // `cacert.pem` 是公开 CA 证书包（Python certifi、curl）；解到临时目录时前面会带随机字符。
+    return !PUBLIC_PEM_NAMES.some((name) => part === name) && !part.includes("pub") && !part.endsWith("cacert.pem");
   }
   return EXACT_NAMES.has(part) || part.endsWith(".env") || part.endsWith(".p12") || part.endsWith(".pfx");
 }

@@ -147,7 +147,9 @@ async function protections(
         }
         if (!item.isDirectory()) continue;
         if (name === "node_modules") {
-          if (mounts.some(m => m.write && within(path, m.path))) args.push("--ro-bind", path, path);
+          // A command may change the workspace's own dependencies; those of any other writable tree stay read-only.
+          const workspace = mounts.some(m => m.path === root && m.write) && within(path, root);
+          if (!workspace && mounts.some(m => m.write && within(path, m.path))) args.push("--ro-bind", path, path);
           continue;
         }
         pending.push(path);
@@ -156,7 +158,7 @@ async function protections(
   }
   // Sockets come and go with other programs: list them last, so the fewest can vanish before bwrap mounts over them.
   await hostSockets(masks, signal);
-  // Apply after all binds, including read-only node_modules. Cover children before hiding a parent.
+  // Apply after all binds, including other trees' read-only node_modules. Cover children before hiding a parent.
   for (const [path, kind] of [...masks].sort(([a], [b]) => b.length - a.length)) {
     if (linux.privateMounts.some(base => within(path, base)) && !mounts.some(m => within(path, m.path))) continue;
     mask(args, path, kind);

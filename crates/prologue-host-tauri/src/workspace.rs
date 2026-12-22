@@ -62,8 +62,10 @@ pub(crate) fn hits_hard_sensitive(parts: &[&str]) -> bool {
                 .any(|suffix| part.ends_with(suffix));
         }
         if part.ends_with(".pem") {
+            // `cacert.pem` is the public CA bundle of certifi and curl; unpacked to a temporary file it has a random prefix.
             return !["cert.pem", "ca.pem", "chain.pem", "fullchain.pem"].contains(&part.as_str())
-                && !part.contains("pub");
+                && !part.contains("pub")
+                && !part.ends_with("cacert.pem");
         }
         HARD_SENSITIVE.iter().any(|pattern| {
             if matches!(*pattern, ".env" | ".p12" | ".pfx") {

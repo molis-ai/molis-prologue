@@ -6,6 +6,7 @@ import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { createPrologueError, hitsHardSensitive } from "../../kernel/core/index.js";
 import { commandProgram, gitDiagnostic, normalizeRelativePath, type CommandRequest, type SandboxGrants } from "../core/index.js";
 import type { CommandEndpoint, CommandNetwork } from "./node-command-network.js";
+import type { NodeNetworkOptions } from "./node-outbound.js";
 import { linuxAvailable, linuxLaunch } from "./node-isolation-linux.js";
 import profile from "./seatbelt.json" with { type: "json" };
 
@@ -142,8 +143,9 @@ function repositoryAccess(root: string, store: string, request: Omit<CommandRequ
   }
 }
 
-function seatbelt(root: string, store: string, command: Launch, grants?: SandboxGrants, repo?: RepositoryAccess, escalate = false, endpoint?: CommandEndpoint, caches: readonly string[] = [], temp?: string): Launch {
-  const argv = ["-D", "ROOT=" + root, "-D", "STORE=" + store];
+function seatbelt(root: string, store: string, command: Launch, grants?: SandboxGrants, repo?: RepositoryAccess, escalate = false, endpoint?: CommandEndpoint, caches: readonly string[] = [], temp?: string, localPorts = false): Launch {
+  // Dependency folders stay read-only everywhere but in the workspace itself, and there too when the workspace is one.
+  const argv = ["-D", "ROOT=" + root, "-D", "STORE=" + store, "-D", "MODULES=" + (hasPathSegment(root, "node_modules") ? store : root)];
   const rules: string[] = [...profile.base];
   // The base profile already permits ordinary reads and execution. Paths are data, never profile text.
   const writable = (name: string, path: string) => {
@@ -169,6 +171,7 @@ function seatbelt(root: string, store: string, command: Launch, grants?: Sandbox
   } else rules.push(...profile.repository);
   rules.push(...profile.boundary);
   if (endpoint) rules.push(profile.connect.replace("{PORT}", String(endpoint.address)));
+  if (localPorts) rules.push(...profile.localPorts);
   argv.push("-p", rules.join("\n"), command.executable, ...command.argv);
   return { executable: SEATBELT, argv, ...(endpoint && {endpoint}) };
 }
@@ -191,7 +194,7 @@ export class CommandIsolation {
   private approvedIfMissing: boolean;
 
   constructor(private readonly store: string, consent?: "user-approved", private readonly enabled = false, private readonly windowsJobPath?: string, private readonly network?: CommandNetwork,
-    private readonly caches: readonly string[] = []) {
+    private readonly caches: readonly string[] = [], private readonly localPorts?: NodeNetworkOptions["commandLocalPorts"]) {
     this.approvedIfMissing = consent === "user-approved";
   }
 
@@ -210,7 +213,13 @@ export class CommandIsolation {
     return (this.ready ??= available()) ? "present" : "absent";
   }
 
-  prepare(root: string, cwd: string, request: Omit<CommandRequest, "rootRef"> & { readonly rootRef: CommandRequest["rootRef"] | null }, program: string, env: Record<string, string>, signal: AbortSignal, grants?: SandboxGrants): Launch | Promise<Launch> {
+  /** What the App says now about this machine's own ports for commands of this root. Only macOS isolation closes them to begin with. */
+  opensLocalPorts(root: CommandRequest["rootRef"]): boolean {
+    if (process.platform !== "darwin" || this.capability !== "present") return false;
+    return (typeof this.localPorts === "function" ? this.localPorts(root) : this.localPorts) === true;
+  }
+
+  prepare(root: string, cwd: string, request: Omit<CommandRequest, "rootRef"> & { readonly rootRef: CommandRequest["rootRef"] | null }, program: string, env: Record<string, string>, signal: AbortSignal, grants?: SandboxGrants, localPorts = false): Launch | Promise<Launch> {
     if (request.escalate === true && !this.commandEscalation) {
       throw createPrologueError("HOST_CAPABILITY_MISSING", "The Host has not enabled commands outside this workspace.");
     }
@@ -263,8 +272,15 @@ export class CommandIsolation {
         delete env.NO_PROXY;
         delete env.no_proxy;
         if (typeof endpoint.address === "number") {
-          const local = "http://127.0.0.1:" + endpoint.address;
+          const local = `http://${endpoint.credential === undefined ? "" : endpoint.credential + "@"}127.0.0.1:${endpoint.address}`;
+          // Git would hand a proxy's user name and password to the person's credential helper (the keychain) after using them.
+          if (endpoint.credential !== undefined) {
+            const count = Number(env.GIT_CONFIG_COUNT ?? 0);
+            Object.assign(env, { GIT_CONFIG_COUNT: String(count + 1), [`GIT_CONFIG_KEY_${count}`]: `credential.http://127.0.0.1:${endpoint.address}.helper`, [`GIT_CONFIG_VALUE_${count}`]: "" });
+          }
           for (const key of ["http_proxy","https_proxy","HTTP_PROXY","HTTPS_PROXY","ALL_PROXY","all_proxy"]) env[key] = local;
+          // The relay serves only the listed hosts; what the command starts here itself is reached directly.
+          if (localPorts) env.NO_PROXY = env.no_proxy = "localhost,127.0.0.1,::1";
         }
       }
       const command = { executable, argv, ...(endpoint && {endpoint}) };
@@ -276,10 +292,12 @@ export class CommandIsolation {
         throw createPrologueError("COMMAND_DENIED", "The Host's store holds the system temporary directory; keep the store elsewhere to run commands.");
       }
       for (const key of ["TMPDIR", "TMP", "TEMP"]) env[key] = temp;
+      // Corepack (pnpm, Yarn) reads `.corepack.env` first and stops unless it is absent; Seatbelt refuses every `.env` name, absent or not.
+      if (process.platform === "darwin") env.COREPACK_ENV_FILE ??= "0";
       const withTemp = (launched: Launch): Launch => ({ ...launched, releaseDirectory });
       try {
         if (process.platform === "linux") return linuxLaunch(root, cwd, store, command, signal, grants, repo, this.caches, temp).then(withTemp, error => { releaseDirectory(); throw error; });
-        return withTemp(seatbelt(root, store, command, grants, repo, request.escalate === true, endpoint, this.caches, temp));
+        return withTemp(seatbelt(root, store, command, grants, repo, request.escalate === true, endpoint, this.caches, temp, localPorts));
       } catch (error) { releaseDirectory(); throw error; }
     };
     if (!grants?.network) return launch();

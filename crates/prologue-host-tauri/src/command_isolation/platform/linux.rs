@@ -246,9 +246,15 @@ fn protect(
                 masks.insert(path, Mask::for_entry(ty, git));
             } else if ty.is_dir() {
                 if name.eq_ignore_ascii_case("node_modules") {
-                    if mounts
-                        .iter()
-                        .any(|(base, write)| *write && path.starts_with(base))
+                    // A command may change the workspace's own dependencies; those of any other writable tree stay read-only.
+                    let workspace = path.starts_with(scope.root)
+                        && mounts
+                            .iter()
+                            .any(|(base, write)| *write && base == scope.root);
+                    if !workspace
+                        && mounts
+                            .iter()
+                            .any(|(base, write)| *write && path.starts_with(base))
                     {
                         launcher.arg("--ro-bind").arg(&path).arg(&path);
                     }
