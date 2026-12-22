@@ -94,7 +94,7 @@ This extends the existing `model-protocol` slot, without a new slot or App namin
 
 ## 显式思考与原生续接
 
-ModelParams 的 thinking 是显式闭集参数（`adaptive` / `disabled` / `{ type: "enabled", budgetTokens }`）；协议未声明支持或预算不是正整数则发出前失败。`anthropic-compatible` 收到给定预算时发 `{ type: "enabled", budget_tokens }`：预算不低于协议下限 1024；给了 `maxOutputTokens` 就**不越过它**——预算不够小就压到 `maxOutputTokens - 1`，只有 `maxOutputTokens` 本身不超过 1024 时才把 `max_tokens` 提到 1025 这一最小合法值；没给就是预算 + 默认上限。始终 `max_tokens > budget_tokens`；开了思考（`enabled` / `adaptive`）时剥掉对方不认的 `temperature`。
+ModelParams 的 thinking 是显式闭集参数（`adaptive` / `disabled` / `{ type: "enabled", budgetTokens }`）；协议未声明支持或预算不是正整数则发出前失败。`anthropic-compatible` 收到给定预算时发 `{ type: "enabled", budget_tokens }`：预算不低于协议下限 1024；给了 `maxOutputTokens` 就**不越过它**——预算不够小就压到 `maxOutputTokens - 1`，只有 `maxOutputTokens` 本身不超过 1024 时才把 `max_tokens` 提到 1025 这一最小合法值；没给就是预算 + 默认上限。始终 `max_tokens > budget_tokens`；开了思考（`enabled` / `adaptive`）时剥掉对方不认的 `temperature`。`openai-compatible` 只声明 `thinkingOff`：`disabled` 发成 `thinking: { type: "disabled" }`，另外两档发出前失败。`disabled` 只对本次目标有效，换目标时不带过去（`paramsForTarget`）。
 
 原生响应块通过可选的类型化解析器窄口仅供同 Run 续接，保留原顺序与签名，不能写成普通正文或公开 unknown 帧；换目标不能冒充该目标原生内容。
 

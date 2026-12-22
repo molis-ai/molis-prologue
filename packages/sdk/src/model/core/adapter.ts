@@ -47,6 +47,12 @@ export type ModelKnob =
    */
   | "thinking"
   /**
+   * 只能明说「别想」的协议：`thinking` 收 `disabled`，开的那两档照旧发出前失败。
+   *
+   * 声明了 `thinking` 的协议已经包含它，不用再声明。
+   */
+  | "thinkingOff"
+  /**
    * 推理力度。闭集见 `REASONING_EFFORTS`。
    *
    * **没声明就是不支持**，设置后发出前失败。SDK 不按模型名猜哪一档
@@ -69,6 +75,7 @@ export const ALL_KNOBS: readonly ModelKnob[] = [
   "parallelToolCalls",
   "structuredOutput",
   "thinking",
+  "thinkingOff",
   "reasoningEffort",
   "includeUsage",
   "reasoningReplay",
@@ -111,6 +118,9 @@ export interface ModelParams {
    * `{ type: "enabled", budgetTokens }` 是给定思考预算的那一档（Claude 3.7 / 4 与多数
    * Anthropic 兼容网关只认这一形）。协议 adapter 负责把它和输出上限协调到对方收得下：
    * 预算低于对方下限就夹到下限，输出上限不大于预算就往上让出回答的余量。
+   *
+   * `disabled` 给省略时自己会想的服务用。认不认由那个模型定（同一家也有收到就报错的），
+   * 所以它只对本次目标有效，不带给备选或换过去的模型。
    */
   readonly thinking?: "adaptive" | "disabled" | ThinkingBudget;
   /**
@@ -173,7 +183,9 @@ export function sameNativeTarget(left: ModelTarget, right: ModelTarget): boolean
 export function paramsForTarget(start: ModelTarget & { readonly params?: ModelParams }, target: ModelTarget): ModelParams {
   const params = start.params ?? {};
   if (sameNativeTarget(start, target)) return params;
-  const { reasoningReplay: _replay, reasoningSummary: _summary, compactThresholdTokens: _compact, ...portable } = params;
+  const { reasoningReplay: _replay, reasoningSummary: _summary, compactThresholdTokens: _compact, thinking, ...rest } = params;
+  // Whether a model takes an explicit "off" is known only for the one it was chosen for; others may refuse the field.
+  const portable: ModelParams = thinking === undefined || thinking === "disabled" ? rest : { ...rest, thinking };
   // A model switch cannot turn private data into a presentation stream.
   return _replay !== undefined && start.protocol === target.protocol ? { ...portable, reasoningReplay: false } : portable;
 }
@@ -368,6 +380,7 @@ const KNOB_KEYS: Readonly<Record<ModelKnob, keyof ModelParams>> = {
   parallelToolCalls: "parallelToolCalls",
   structuredOutput: "structured",
   thinking: "thinking",
+  thinkingOff: "thinking",
   reasoningEffort: "reasoningEffort",
   reasoningReplay: "reasoningReplay",
   reasoningSummary: "reasoningSummary",
@@ -404,8 +417,11 @@ export function assertParamsSupported(adapter: Pick<ProtocolAdapter, "protocol" 
   const unsupported = ALL_KNOBS.filter(
     (knob) =>
       knob !== "structuredOutput" &&
+      // Reported as `thinking`, the parameter the caller set.
+      knob !== "thinkingOff" &&
       params[KNOB_KEYS[knob]] !== undefined &&
-      !adapter.supports.includes(knob),
+      !adapter.supports.includes(knob) &&
+      !(knob === "thinking" && params.thinking === "disabled" && adapter.supports.includes("thinkingOff")),
   );
   if (unsupported.length > 0) {
     throw createPrologueError(

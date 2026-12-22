@@ -65,6 +65,8 @@
 
 调用方可显式选择已装协议支持的 thinking 档位；未设置不发字段，协议不支持则在派出前失败，不能静默忽略。SDK 不按 Provider 品牌启用默认，不将思考设置当作原生结构化输出保证。
 
+有的服务省略这个字段就会思考，要关得明说。`openai-compatible` 只声明 `thinkingOff`：`disabled` 发成顶层 `thinking: { type: "disabled" }`，`adaptive` 与预算照旧发出前失败。认不认这个字段由具体模型定，SDK 不按品牌猜；调用方只给确认过的目标，`disabled` 也不带给备选目标或换过去的模型。
+
 ## 推理力度
 
 和 `thinking` 是两个旋钮：一个说开不开，一个说开了想多深。`params.reasoningEffort` 取闭集 `low` / `medium` / `high` / `xhigh` / `max`——这五档是 2026 年两条协议线的交集（Anthropic 兼容线放在 `output_config.effort`，OpenAI 兼容线是顶层 `reasoning_effort`）。

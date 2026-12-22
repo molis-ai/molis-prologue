@@ -53,6 +53,10 @@ export function buildOpenAICompatibleBody(input: {
     // 推理族只认 `max_completion_tokens`（它把思考也算进去）；发 `max_tokens` 会被 400 拒。
     payload[reasoningFamily ? "max_completion_tokens" : "max_tokens"] = params.maxOutputTokens;
   }
+  if (params.thinking === "disabled") {
+    // 省略时自己会想的服务（DeepSeek、GLM、Kimi）认这个顶层字段。开的那两档没有共同写法，发出前已经拦下。
+    payload.thinking = { type: "disabled" };
+  }
   if (params.reasoningEffort !== undefined) {
     // 这条线上力度是顶层字段。档位原样交出去，对方不认的由对方拒。
     payload.reasoning_effort = params.reasoningEffort;

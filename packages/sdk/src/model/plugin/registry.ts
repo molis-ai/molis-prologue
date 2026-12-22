@@ -41,6 +41,7 @@ const openaiCompatible: ProtocolAdapter = {
     "parallelToolCalls",
     "structuredOutput",
     "reasoningReplay",
+    "thinkingOff",
     "reasoningEffort",
     "includeUsage",
   ],
