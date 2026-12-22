@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { accessSync, constants, lstatSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, isAbsolute, join, resolve } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { createPrologueError, hitsHardSensitive } from "../../kernel/core/index.js";
 import { commandProgram, gitDiagnostic, normalizeRelativePath, type CommandRequest, type SandboxGrants } from "../core/index.js";
 import type { CommandEndpoint, CommandNetwork } from "./node-command-network.js";
@@ -42,6 +42,13 @@ export function commandCaches(paths: readonly string[] | undefined, store: strin
     caches.add(real);
   }
   return Object.freeze([...caches]);
+}
+
+/** Where an App's private path really is, or will be: the operating system matches real paths, and the file may be written later. */
+function settled(path: string): string {
+  if (typeof path !== "string" || !isAbsolute(path)) throw createPrologueError("COMMAND_DENIED", "commandPrivatePaths takes absolute paths.");
+  try { return realpathSync.native(path); }
+  catch { const parent = dirname(path); return parent === path ? path : join(settled(parent), basename(path)); }
 }
 
 export interface Launch {
@@ -143,7 +150,7 @@ function repositoryAccess(root: string, store: string, request: Omit<CommandRequ
   }
 }
 
-function seatbelt(root: string, store: string, command: Launch, grants?: SandboxGrants, repo?: RepositoryAccess, escalate = false, endpoint?: CommandEndpoint, caches: readonly string[] = [], temp?: string, localPorts = false): Launch {
+function seatbelt(root: string, store: string, command: Launch, grants?: SandboxGrants, repo?: RepositoryAccess, escalate = false, endpoint?: CommandEndpoint, caches: readonly string[] = [], temp?: string, localPorts = false, privatePaths: readonly string[] = []): Launch {
   // The workspace's own dependency folders are the command's to change; everywhere else they stay read-only, here too when the workspace is
   // a dependency folder and for a read-only Git diagnostic. Protected names stay closed inside them: whole folders can be moved in, so a
   // name there says nothing about where the content came from. Only pnpm's store may create such files, unread, because pnpm stops without them.
@@ -173,6 +180,10 @@ function seatbelt(root: string, store: string, command: Launch, grants?: Sandbox
     rules.push(...(repo.source ? profile.checkout : profile.diagnostic));
   } else rules.push(...profile.repository);
   rules.push(...profile.boundary);
+  for (const [index, path] of privatePaths.entries()) {
+    argv.push("-D", `PRIVATE_${index}=${path}`);
+    rules.push(...profile.private.map(rule => rule.replace("{NAME}", `PRIVATE_${index}`)));
+  }
   if (endpoint) rules.push(profile.connect.replace("{PORT}", String(endpoint.address)));
   if (localPorts) rules.push(...profile.localPorts);
   argv.push("-p", rules.join("\n"), command.executable, ...command.argv);
@@ -197,7 +208,8 @@ export class CommandIsolation {
   private approvedIfMissing: boolean;
 
   constructor(private readonly store: string, consent?: "user-approved", private readonly enabled = false, private readonly windowsJobPath?: string, private readonly network?: CommandNetwork,
-    private readonly caches: readonly string[] = [], private readonly localPorts?: NodeNetworkOptions["commandLocalPorts"]) {
+    private readonly caches: readonly string[] = [], private readonly localPorts?: NodeNetworkOptions["commandLocalPorts"],
+    private readonly privatePaths?: () => readonly string[]) {
     this.approvedIfMissing = consent === "user-approved";
   }
 
@@ -250,6 +262,7 @@ export class CommandIsolation {
     try { target = realpathSync(executable); }
     catch { throw createPrologueError("COMMAND_FAILED", "That executable could not be started."); }
     const store = realpathSync(this.store);
+    const privatePaths = (this.privatePaths?.() ?? []).map(settled);
     if (commandProgram(target.slice(target.lastIndexOf("/") + 1)).denied || hitsHardSensitive(target) || target === store || target.startsWith(store + "/")) {
       throw createPrologueError("COMMAND_DENIED", "The executable is protected.");
     }
@@ -299,8 +312,8 @@ export class CommandIsolation {
       if (process.platform === "darwin") env.COREPACK_ENV_FILE ??= "0";
       const withTemp = (launched: Launch): Launch => ({ ...launched, releaseDirectory });
       try {
-        if (process.platform === "linux") return linuxLaunch(root, cwd, store, command, signal, grants, repo, this.caches, temp).then(withTemp, error => { releaseDirectory(); throw error; });
-        return withTemp(seatbelt(root, store, command, grants, repo, request.escalate === true, endpoint, this.caches, temp, localPorts));
+        if (process.platform === "linux") return linuxLaunch(root, cwd, store, command, signal, grants, repo, this.caches, temp, privatePaths).then(withTemp, error => { releaseDirectory(); throw error; });
+        return withTemp(seatbelt(root, store, command, grants, repo, request.escalate === true, endpoint, this.caches, temp, localPorts, privatePaths));
       } catch (error) { releaseDirectory(); throw error; }
     };
     if (!grants?.network) return launch();

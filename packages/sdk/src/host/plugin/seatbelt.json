@@ -33,6 +33,10 @@
     "(deny file-write-unlink file-clone (require-all (vnode-type DIRECTORY) (regex #\"/(\\.[cC][aA][rR][gG][oO]|\\.[cC][oO][nN][fF][iI][gG](/[gG][iI][tT])?)$\")))",
     "(deny file-read* file-test-existence file-map-executable process-exec file-write* (subpath (param \"STORE\")))"
   ],
+  "private": [
+    "(deny file-write-unlink file-clone (path-ancestors (param \"{NAME}\")))",
+    "(deny file-read* file-test-existence file-map-executable process-exec file-write* file-clone (subpath (param \"{NAME}\")))"
+  ],
   "repository": [
     "(deny file-write* (regex #\"/\\.[gG][iI][tT](/|$)\"))",
     "(deny file-read* file-test-existence file-map-executable process-exec (require-all (regex #\"/\\.[gG][iI][tT]/\") (require-not (regex #\"/\\.[gG][iI][tT]/[hH][eE][aA][dD]$\"))))",

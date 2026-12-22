@@ -46,10 +46,10 @@ const locations = HARD_SENSITIVE.filter(name => !linux.nameOnly.includes(name));
 
 type Mask = "file" | "directory" | "git";
 
-function fixedMasks(store: string): Map<string, Mask> {
+function fixedMasks(own: readonly string[]): Map<string, Mask> {
   const home = homedir();
   const masks = new Map<string, Mask>();
-  for (const location of new Set([store, ...locations.map(name => resolve(home, name))])) {
+  for (const location of new Set([...own, ...locations.map(name => resolve(home, name))])) {
     try {
       const entry = lstatSync(location, { throwIfNoEntry: false });
       if (!entry) continue;
@@ -100,10 +100,10 @@ async function hostSockets(masks: Map<string, Mask>, signal: AbortSignal): Promi
 
 // Mounts are already ordered from parents to children. The workspace is scanned even for read-only Git diagnostics.
 async function protections(
-  args: string[], root: string, mounts: readonly Mount[], store: string, signal: AbortSignal, repo?: RepositoryAccess,
+  args: string[], root: string, mounts: readonly Mount[], own: readonly string[], signal: AbortSignal, repo?: RepositoryAccess,
 ): Promise<void> {
   signal.throwIfAborted();
-  const masks = fixedMasks(store);
+  const masks = fixedMasks(own);
   const repository = (path: string) => path === repo?.metadata || (repo?.source && path === join(repo.source, ".git"));
   // Git searches upwards. Check just .git at each ancestor, never list siblings.
   for (let dir = dirname(root); ; dir = dirname(dir)) {
@@ -168,7 +168,7 @@ async function protections(
 export async function linuxLaunch(
   root: string, cwd: string, store: string, command: Launch,
   signal: AbortSignal, grants?: SandboxGrants, repo?: RepositoryAccess,
-  caches: readonly string[] = [], temp?: string,
+  caches: readonly string[] = [], temp?: string, privatePaths: readonly string[] = [],
 ): Promise<Launch> {
   const mounts: Mount[] = [{ path: root, write: !repo?.diagnosticArgv && !hasPathSegment(root, "node_modules") }];
   const args = [...linux.base];
@@ -193,7 +193,7 @@ export async function linuxLaunch(
       if (path === "/" || within(path, store) || hitsHardSensitive(path) || hasPathSegment(path, ".git")) throw denied();
       args.push(write ? "--bind" : "--ro-bind", path, path);
     }
-    await protections(args, root, mounts, store, signal, repo);
+    await protections(args, root, mounts, [store, ...privatePaths], signal, repo);
   } catch {
     signal.throwIfAborted();
     throw denied();

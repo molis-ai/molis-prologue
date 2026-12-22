@@ -605,7 +605,7 @@ it.runIf(process.platform === "darwin")("把整个文件夹挪进或克隆进 no
       expect(existsSync(join(work, "app/sub/.git/hooks/post-checkout"))).toBe(false);
     }
     // A folder is cloned whole by one system call, so a rule about the names inside it never sees them. Only what the command may write is a source.
-    const clone = `perl -e 'syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) == 0 or die "refused\\n"' "$1" "$2"`;
+    const clone = `/usr/bin/perl -e 'syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) == 0 or die "refused\\n"' "$1" "$2"`;
     for (const [from, to] of [[elsewhere, "node_modules/.pnpm/clone"], [join(elsewhere, ".config"), "clone"]] as const) {
       expect((await sh(clone, from, to)).stderr).toContain("refused");
       expect(existsSync(join(work, to))).toBe(false);

@@ -68,7 +68,7 @@ describe("隔离命令的读写范围", () => {
         expect(readFileSync(join(cache, "entry"), "utf8")).toBe("cached\n");
         // `.cargo/credentials.toml` is protected by both names, so the folder cannot leave its own behind.
         if (process.platform === "darwin") {
-          const clone = `perl -e 'syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) == 0 or die "refused"'`;
+          const clone = `/usr/bin/perl -e 'syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) == 0 or die "refused"'`;
           for (const take of ['mv "$HOME/.cargo" taken', `${clone} "$HOME/.cargo" taken`, 'mkdir -p own/.cargo && echo private > own/.cargo/config.toml && mv own/.cargo taken']) {
             const moved = await run("sh", ["-c", `${take}; cat taken/*`]);
             expect(moved.exitCode, take).not.toBe(0);
@@ -78,6 +78,33 @@ describe("隔离命令的读写范围", () => {
         }
       });
     } finally { process.env.PATH = saved; }
+  });
+
+  it.runIf(process.platform === "darwin" || process.platform === "linux")("App 自己的凭证文件命令读不到、改不了、挪不走，名单逐条命令现读", async () => {
+    const app = join(home, "app"), key = join(app, "config/control-token"); mkdirSync(dirname(key), { recursive: true }); mkdirSync(join(app, "tools"));
+    writeFileSync(key, "private"); writeFileSync(join(app, "tools/data"), "open");
+    const alias = join(scratch, "app-alias"); symlinkSync(app, alias);
+    let paths: readonly string[] = [];
+    await withHost({ commandCaches: [join(app, "tools")], commandPrivatePaths: () => paths }, async (run) => {
+      expect((await run("cat", [key])).stdout).toBe("private");
+      // Named through a link, and before one of the two exists.
+      paths = [join(alias, "config"), join(home, "later/token")];
+      const read = await run("sh", ["-c", `cat "$1" "$2/config/control-token"; ls "$2/config"; cp "$1" taken; ln "$1" hard; cat taken hard; cat "$2/tools/data"`, "sh", key, app]);
+      expect(read.stdout).toBe("open");
+      expect(readFileSync(key, "utf8")).toBe("private");
+      if (process.platform === "darwin") {
+        mkdirSync(join(home, "later")); writeFileSync(join(home, "later/token"), "private");
+        expect((await run("cat", [join(home, "later/token")])).stdout).toBe("");
+        const own = join(project, "service/config"); mkdirSync(own, { recursive: true }); writeFileSync(join(own, "token"), "private");
+        paths = [own];
+        for (const take of ["mv service taken-service", "rm -rf service", "echo changed > service/config/token"]) {
+          await run("sh", ["-c", take]);
+          expect(readFileSync(join(own, "token"), "utf8"), take).toBe("private");
+        }
+      }
+      paths = ["relative"];
+      await expect(run("true", [])).rejects.toMatchObject({ code: "COMMAND_DENIED" });
+    });
   });
 
   it.runIf(process.platform === "darwin" || process.platform === "linux")("每条命令有自己的临时目录，写得进去，结束后删掉", async () => {

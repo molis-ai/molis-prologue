@@ -6488,6 +6488,7 @@ export interface NodeHostOptions extends NetworkDispatchOptions {
     readonly sandboxUnavailable?: "user-approved";
     readonly allowCommandEscalation?: boolean;
     readonly commandCaches?: readonly string[];
+    readonly commandPrivatePaths?: () => readonly string[];
     readonly windowsJobPath?: string;
     readonly beforeCommandDispatch?: CommandDispatchGuard;
     readonly observationCache?: {

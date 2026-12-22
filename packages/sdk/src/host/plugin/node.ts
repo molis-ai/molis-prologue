@@ -78,6 +78,12 @@ export interface NodeHostOptions extends NetworkDispatchOptions {
    * `.git` or `node_modules` tree, or a directory holding the person's Git configuration. None by default.
    */
   readonly commandCaches?: readonly string[];
+  /**
+   * The App's own files and folders that no isolated command may read, run, change or carry off with a parent folder, such as the
+   * credential of a service the App itself runs on this machine. Absolute paths, asked for every command; the Host's store always is.
+   * On Linux a path that does not exist when the command starts is not covered.
+   */
+  readonly commandPrivatePaths?: () => readonly string[];
   /** Absolute path of the trusted prologue-command-job.exe installed with the Windows app.
    * Omit when installed alongside the Node Host module. Does not grant permission to run. */
   readonly windowsJobPath?: string;
@@ -294,7 +300,7 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
   const isolation = new CommandIsolation(
     storageRoot, options.sandboxUnavailable, options.allowCommandEscalation === true, options.windowsJobPath,
     commandHosts ? new CommandNetwork(commandHosts, privateHosts, resolveHost, outbound) : undefined,
-    commandCaches(options.commandCaches, storageRoot), options.network?.commandLocalPorts,
+    commandCaches(options.commandCaches, storageRoot), options.network?.commandLocalPorts, options.commandPrivatePaths,
   );
   const processes = new NodeProcesses(
     resolveForWrite,
