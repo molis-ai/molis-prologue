@@ -145,8 +145,8 @@ function repositoryAccess(root: string, store: string, request: Omit<CommandRequ
 }
 
 function seatbelt(root: string, store: string, command: Launch, grants?: SandboxGrants, repo?: RepositoryAccess, escalate = false, endpoint?: CommandEndpoint, caches: readonly string[] = [], temp?: string, localPorts = false, privatePaths: readonly string[] = []): Launch {
-  // The workspace's own dependency folders are the command's to change; everywhere else they stay read-only, here too when the workspace is
-  // a dependency folder and for a read-only Git diagnostic. Protected names stay closed inside them: whole folders can be moved in, so a
+  // The command changes the dependency folders of its workspace, its temporary directory and the App's package caches (npx, pnpm dlx and Yarn
+  // install there). Everywhere else they stay read-only, here too when the workspace is a dependency folder and for a read-only Git diagnostic. Protected names stay closed inside them: whole folders can be moved in, so a
   // name there says nothing about where the content came from. Only pnpm's store may create such files, unread, because pnpm stops without them.
   const dependencies = hasPathSegment(root, "node_modules") || repo?.diagnosticArgv !== undefined ? store : root;
   const argv = ["-D", "ROOT=" + root, "-D", "STORE=" + store, "-D", "MODULES=" + dependencies];
@@ -165,9 +165,10 @@ function seatbelt(root: string, store: string, command: Launch, grants?: Sandbox
     }
     if (item.access === "write") writable(`EXTRA_${index}`, path);
   }
+  if (escalate) rules.push(...profile.outsideWorkspace);
+  rules.push(...profile.dependencies);
   for (const [index, path] of caches.entries()) writable(`CACHE_${index}`, path);
   if (temp) writable("TEMP", temp);
-  if (escalate) rules.push(...profile.outsideWorkspace);
   if (repo) {
     argv.push("-D", "METADATA=" + repo.metadata);
     if (repo.source) argv.push("-D", "SOURCE=" + repo.source);

@@ -38,6 +38,8 @@ const hasPathSegment = (path: string, segment: string): boolean => {
 interface Mount {
   readonly path: string;
   readonly write: boolean;
+  /** Its `node_modules` folders are the command's to change as well. */
+  readonly dependencies?: boolean;
 }
 
 // Only these names need their parent segments checked. A denied ancestor is never traversed.
@@ -147,9 +149,9 @@ async function protections(
         }
         if (!item.isDirectory()) continue;
         if (name === "node_modules") {
-          // A command may change the workspace's own dependencies; those of any other writable tree stay read-only.
-          const workspace = mounts.some(m => m.path === root && m.write) && within(path, root);
-          if (!workspace && mounts.some(m => m.write && within(path, m.path))) args.push("--ro-bind", path, path);
+          // A command may change the dependencies of its workspace, its temporary directory and the App's caches; those of any other writable tree stay read-only.
+          const own = mounts.some(m => m.dependencies === true && within(path, m.path));
+          if (!own && mounts.some(m => m.write && within(path, m.path))) args.push("--ro-bind", path, path);
           continue;
         }
         pending.push(path);
@@ -170,11 +172,12 @@ export async function linuxLaunch(
   signal: AbortSignal, grants?: SandboxGrants, repo?: RepositoryAccess,
   caches: readonly string[] = [], temp?: string, privatePaths: readonly string[] = [],
 ): Promise<Launch> {
-  const mounts: Mount[] = [{ path: root, write: !repo?.diagnosticArgv && !hasPathSegment(root, "node_modules") }];
+  const writes = !repo?.diagnosticArgv && !hasPathSegment(root, "node_modules");
+  const mounts: Mount[] = [{ path: root, write: writes, dependencies: writes }];
   const args = [...linux.base];
   try {
-    for (const path of caches) mounts.push({ path, write: true });
-    if (temp) mounts.push({ path: temp, write: true });
+    for (const path of caches) mounts.push({ path, write: true, dependencies: true });
+    if (temp) mounts.push({ path: temp, write: true, dependencies: true });
     for (const grant of grants?.paths ?? []) {
       const path = realpathSync(grant.path);
       if (grant.access === "write" && hasPathSegment(path, "node_modules")) throw denied();

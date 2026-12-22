@@ -55,13 +55,22 @@ export class NodeWorkspace {
    * 工作区的读、写、命令工作目录、检索都进不去，按真实路径判（符号链接绕不过）。授权它或它里面的目录也拒。
    */
   private hostKeys: readonly string[] = [];
+  private privateSeen: readonly string[] = [];
+  private privateKeys: readonly string[] = [];
 
-  constructor(private readonly hostDirs: readonly string[] | (() => readonly string[]) = []) {}
+  constructor(private readonly hostDirs: readonly string[] = [], private readonly privatePaths: () => readonly string[] = () => []) {}
 
-  /** 每次操作开头（`authorize`、`rootPath`）问一遍：App 点名的那几处会变。 */
+  /**
+   * 每次操作开头（`authorize`、`rootPath`）问一遍：App 点名的那几处会变。名单一字没变就沿用上次解析的真实位置——
+   * 逐个文件检索时，每读一个文件都重新解析整份名单，比读文件本身还慢。
+   */
   private refreshHostDirs(): void {
-    const dirs = typeof this.hostDirs === "function" ? this.hostDirs() : this.hostDirs;
-    this.hostKeys = dirs.flatMap(settledPaths).map(foldPath);
+    const paths = this.privatePaths();
+    if (paths.length !== this.privateSeen.length || paths.some((path, index) => path !== this.privateSeen[index])) {
+      this.privateKeys = paths.flatMap(settledPaths).map(foldPath);
+      this.privateSeen = [...paths];
+    }
+    this.hostKeys = [...this.hostDirs.flatMap(settledPaths).map(foldPath), ...this.privateKeys];
   }
 
   /** 这条路径落在 Host 自己的目录里吗。两边都按 `comparableKey` 比：真实路径、大小写不敏感。 */

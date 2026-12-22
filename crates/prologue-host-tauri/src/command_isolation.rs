@@ -736,12 +736,12 @@ mod tests {
 
     #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
-    fn a_command_changes_only_the_workspaces_own_node_modules() {
+    fn a_command_changes_the_dependencies_of_its_workspace_and_caches_only() {
         let temp = tempfile::tempdir().unwrap();
         let base = temp.path().canonicalize().unwrap();
         let (root, cache) = (base.join("work"), base.join("cache"));
-        let store = base.join("store");
-        for dir in [&root, &cache] {
+        let (store, granted) = (base.join("store"), base.join("granted"));
+        for dir in [&root, &cache, &granted] {
             std::fs::create_dir_all(dir.join("node_modules/pkg")).unwrap();
         }
         std::fs::create_dir_all(root.join("node_modules/.pnpm/pkg")).unwrap();
@@ -750,6 +750,13 @@ mod tests {
         if !host.ready {
             return;
         }
+        let grants = CommandGrants {
+            paths: vec![crate::processes::PathGrant {
+                path: granted.to_string_lossy().into_owned(),
+                access: crate::processes::GrantAccess::Write,
+            }],
+            network: false,
+        };
         let touch = |workspace: &Path, path: PathBuf| {
             let mut cmd = Command::new("/usr/bin/touch");
             cmd.env_clear().arg(&path);
@@ -757,7 +764,7 @@ mod tests {
                 root: Some(workspace.to_path_buf()),
                 ..Default::default()
             };
-            host.prepare(cmd, &options, None, None, None)
+            host.prepare(cmd, &options, Some(&grants), None, None)
                 .unwrap()
                 .current_dir(workspace)
                 .output()
@@ -770,7 +777,12 @@ mod tests {
             "pnpm may lay out a package that ships a protected name"
         );
         assert!(touch(&root, cache.join("written")));
-        assert!(!touch(&root, cache.join("node_modules/pkg/index.js")));
+        assert!(
+            touch(&root, cache.join("node_modules/pkg/index.js")),
+            "npx, pnpm dlx and Yarn install inside their caches"
+        );
+        assert!(touch(&root, granted.join("written")));
+        assert!(!touch(&root, granted.join("node_modules/pkg/index.js")));
         let inside = root.join("node_modules/pkg");
         assert!(!touch(&inside, inside.join("nested.js")));
     }
