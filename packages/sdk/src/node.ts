@@ -23,14 +23,10 @@ export {
 import { nodeCredentialPairs, type NodeHost } from "./host/plugin/node.js";
 import { nodeMcpAuth, type NodeMcpAuthOptions } from "./mcp/plugin/oauth-node.js";
 import type { McpAuthPort } from "./mcp/api/index.js";
-import { createPrologueError } from "./kernel/api/index.js";
 export type { NodeMcpAuthOptions };
 
 export function createNodeMcpAuthPort(host: NodeHost, now: () => number, options: NodeMcpAuthOptions = {}): McpAuthPort {
-  if (options.host && options.host !== host) {
-    throw createPrologueError("MCP_AUTH_FAILED", "OAuth transport and credentials must use the same Host.");
-  }
-  return nodeMcpAuth(nodeCredentialPairs(host), now, options);
+  return nodeMcpAuth(nodeCredentialPairs(host), host, now, options);
 }
 
 export { DEVELOPMENT_PACKAGE_HOSTS } from "./host/plugin/node-command-network.js";

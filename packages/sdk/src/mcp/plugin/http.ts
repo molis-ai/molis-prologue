@@ -1,5 +1,5 @@
-import { armBoundedTimeout, createPrologueError, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import type { ModelNetworkPort, ModelNetworkResponseInfo, NetworkAddressPolicy } from "../../host/core/index.js";
+import { armBoundedTimeout, awaitWhileActive, createPrologueError, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import type { ModelNetworkHandle, ModelNetworkPort, ModelNetworkResponseInfo, NetworkAddressPolicy } from "../../host/core/index.js";
 import type { McpHandshake, McpToolSpec } from "../core/index.js";
 import {
   elicitResponse,
@@ -835,30 +835,31 @@ export async function postOAuthFormViaHost(
     readonly addressPolicy: NetworkAddressPolicy;
   },
 ): Promise<{ readonly status: number; readonly bodyText: string }> {
-  const handle = await host.prepareModelNetwork({
-    channel: "mcp",
-    endpoint: input.endpoint,
-    method: "POST",
-    body: input.body,
-    timeoutMs: input.timeoutMs,
-    authScheme: "none",
-    extraHeaders: {
-      "content-type": "application/x-www-form-urlencoded",
-      accept: "application/json",
-    },
-    maxResponseBytes: input.maxResponseBytes,
-    addressPolicy: input.addressPolicy,
-  });
   let status = 0;
   let bodyText = "";
-  let timedOut = false;
-  const disarm = armBoundedTimeout(input.timeoutMs, () => {
-    timedOut = true;
-    void host.cancelModelNetwork(handle).catch(() => undefined);
-  });
+  // 从名字解析算起：Host 在准备阶段解析主机名，一次挂住的 DNS 也得按时收场。
+  let handle: ModelNetworkHandle | undefined;
+  const late = new AbortController();
+  const disarm = armBoundedTimeout(input.timeoutMs, () => late.abort());
   try {
+    const prepared = await awaitWhileActive(host.prepareModelNetwork({
+      channel: "mcp",
+      endpoint: input.endpoint,
+      method: "POST",
+      body: input.body,
+      timeoutMs: input.timeoutMs,
+      authScheme: "none",
+      extraHeaders: {
+        "content-type": "application/x-www-form-urlencoded",
+        accept: "application/json",
+      },
+      maxResponseBytes: input.maxResponseBytes,
+      addressPolicy: input.addressPolicy,
+    }), late.signal, stale => host.cancelModelNetwork(stale));
+    handle = prepared;
+    late.signal.addEventListener("abort", () => void host.cancelModelNetwork(prepared).catch(() => undefined), { once: true });
     const outcome = await host.executeModelNetwork({
-      handle,
+      handle: prepared,
       onResponse: (info) => {
         status = info.status;
       },
@@ -869,12 +870,14 @@ export async function postOAuthFormViaHost(
     if (outcome === "cancelled") {
       throw createPrologueError(
         "MCP_AUTH_FAILED",
-        timedOut
+        late.signal.aborted
           ? `The token endpoint did not answer within ${input.timeoutMs}ms; nothing was stored.`
           : "The token exchange was cancelled; nothing was stored.",
       );
     }
   } catch (error) {
+    // 还没派出就被 Host 拒的（通道没开、地址不许、没握手），原样说。
+    if (handle === undefined && isPrologueError(error)) throw error;
     if (isPrologueError(error)) {
       if (error.code === "NETWORK_CREDENTIAL_ORIGIN_MISMATCH") {
         throw createPrologueError(
@@ -894,7 +897,7 @@ export async function postOAuthFormViaHost(
     }
     throw createPrologueError(
       "MCP_AUTH_FAILED",
-      timedOut
+      late.signal.aborted
         ? `The token endpoint did not answer within ${input.timeoutMs}ms; nothing was stored.`
         : "The token endpoint could not be reached; nothing was stored.",
     );

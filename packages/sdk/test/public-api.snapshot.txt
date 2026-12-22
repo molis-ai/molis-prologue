@@ -7196,7 +7196,6 @@ export interface NodeMcpAuthOptions {
         readonly tokenEndpoint: string;
         readonly clientId: string;
     }) => string | undefined;
-    readonly host?: ModelNetworkPort;
     readonly allowedPrivateHosts?: readonly string[];
     readonly loopback?: boolean;
 }
