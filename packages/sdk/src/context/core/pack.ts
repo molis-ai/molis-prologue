@@ -132,6 +132,11 @@ export function packContext(input: {
    * 失败，出网为零。不给就是这一轮不带历史。
    */
   readonly conversation?: readonly ConversationHistoryMessage[];
+  /**
+   * 调用方会在发送前压缩历史时才给：历史连同其余必需条目放不下，就按这个数（压缩后预计留下的 token）
+   * 记账，历史原样带走，不整包失败。**压完放不放得下仍由发送前那道窗口检查说了算。** 不给就照旧失败。
+   */
+  readonly compactedConversationTokens?: number;
 }): ContextPack {
   for (const item of input.items) {
     // 缺来源的条目进不了包。`contextItem` 已经挡过一次，这里是第二道
@@ -151,7 +156,13 @@ export function packContext(input: {
   }
 
   const sorted = order(input.items);
-  const ledger = createBudgetLedger({ windowTokens: input.windowTokens, counter: input.counter });
+  const conversation = assertConversationHistory(input.conversation ?? []);
+  const required = [...conversation.map((message) => message.text),
+    ...sorted.filter((item) => item.required).map(contextItemMessageText)];
+  const compacted = input.compactedConversationTokens !== undefined && conversation.length > 0 &&
+    required.reduce((sum, text) => sum + input.counter.count(text).tokens, 0) > input.windowTokens
+    ? input.compactedConversationTokens : undefined;
+  const ledger = createBudgetLedger({ windowTokens: input.windowTokens - (compacted ?? 0), counter: input.counter });
   const kept: ContextItem[] = [];
   const omitted: ContextItem[] = [];
   const budgetExceeded = (): never => {
@@ -161,7 +172,6 @@ export function packContext(input: {
         `(${ledger.basis === "conservative-estimate" ? "conservative estimate" : "provider count"}).`,
     );
   };
-  const conversation = assertConversationHistory(input.conversation ?? []);
   const isInstructionPrefix = (item: ContextItem): boolean =>
     item.trust === "instruction" && item.source !== "user";
   const prefix = sorted.filter(isInstructionPrefix);
@@ -183,7 +193,7 @@ export function packContext(input: {
   for (const item of prefix) {
     take(item);
   }
-  for (const message of conversation) {
+  for (const message of compacted === undefined ? conversation : []) {
     if (!ledger.fits(message.text)) {
       budgetExceeded();
     }
@@ -195,7 +205,7 @@ export function packContext(input: {
 
   return Object.freeze({
     items: Object.freeze(kept),
-    tokens: ledger.total,
+    tokens: ledger.total + (compacted ?? 0),
     windowTokens: input.windowTokens,
     basis: ledger.basis,
     fingerprint: fingerprintOf(kept, conversation),

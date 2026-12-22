@@ -1344,6 +1344,7 @@ export declare function assembleAgentContext(input: ({
         readonly required?: boolean;
     }[];
     readonly conversation?: readonly ConversationHistoryMessage[];
+    readonly compactedConversationTokens?: number;
 }): Promise<{
     readonly pack: ContextPack;
     readonly ignore: IgnoreRules;
@@ -3964,6 +3965,7 @@ export declare function packContext(input: {
     readonly windowTokens: number;
     readonly counter: TokenCounter;
     readonly conversation?: readonly ConversationHistoryMessage[];
+    readonly compactedConversationTokens?: number;
 }): ContextPack;
 
 context/core/provenance.d.ts :: contextItem

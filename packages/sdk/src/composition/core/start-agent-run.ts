@@ -600,6 +600,11 @@ async function startAgentRunHere(
    * 而这一段是 App 登记的指令——所以它按 `developer` 进包、标必需、
    * 排在项目指令之前。见 `character/profile` 的完成门。
    */
+  // 历史放不下不必拒绝开跑：内置循环在第一次发送前会用同一个摘要器压一次，压不下仍以 `CONTEXT_BUDGET_EXCEEDED` 收场，
+  // 出网为零。没装摘要器、或循环换成了 App 自己的，没有人保证先压，照旧在这里失败。
+  const compactedConversationTokens = recipe.heldCompactor !== undefined &&
+    slotImpl(scope.assembly, scope.input.slots, "agent-loop") === undefined
+    ? Math.floor(recipe.windowTokens * config.context.compaction.keepTailRatio) : undefined;
   const packFor = async (who: FrozenCharacter) => {
     const directory = preload?.project(who);
     const assembled = await packContext({
@@ -639,9 +644,9 @@ async function startAgentRunHere(
       mounted,
       ...(historyMessages === undefined || historyMessages.length < 1
         ? {}
-        : { conversation: historyMessages }),
+        : { conversation: historyMessages, ...(compactedConversationTokens !== undefined && { compactedConversationTokens }) }),
     });
-    const pack = memoryContext.pack(assembled.pack, recipe.windowTokens, directory?.materials);
+    const pack = memoryContext.pack(assembled.pack, recipe.windowTokens, directory?.materials, compactedConversationTokens);
     return { ...assembled, pack: verifyRequiredTextMaterials(pack, textMounted) };
   };
 

@@ -255,7 +255,7 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
       const skillBound = entry.skillBound || entry.name === "invoke-skill" || entry.name === "read-skill" || entry.name === "find-skills" ||
         (!entry.observationIds?.length && (entry.name === "read-resource" || entry.name === "grep-resource" ||
           (entry.name === "run-script" && (scopedScripts.has(entry.callId) || !pending))));
-      if (!pending || entry.outcome !== "returned" || !entry.rereadable) protect = true;
+      if (!pending || entry.outcome === undefined || !entry.rereadable) protect = true;
       if (pending && --pending.count === 0) waiting.delete(key);
       out.push(
         dataMessage(origin, "tool-result", {

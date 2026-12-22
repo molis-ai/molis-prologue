@@ -220,7 +220,7 @@ async function ready(
 }
 
 describe("续聊携带真实工具事实", () => {
-  it.each([false, true])("history compression keeps failed calls with their result, successful reads can leave together (missing %s)", async (missing) => {
+  it.each([false, true])("history compression hands a repeatable read and its result to the compactor together, a failed one included (missing %s)", async (missing) => {
     const path = missing ? "none.md" : "a.ts";
     const { runtime, credentialRef, grant, session, probe } = await ready([
       openaiTool("historical-read", "read", { path }), openaiSays("first"), openaiSays("next"),
@@ -233,16 +233,18 @@ describe("续聊携带真实工具事实", () => {
       expect((await terminal(first.run)).type).toBe("completed");
       const result = (await session.replay(first.run.ref)).find(e => e.type === "tool-result");
       expect(result?.outcome).toBe(missing ? "failed" : "returned");
+      let older = "";
       const second = await runtime.startAgentRun({
         session, rootRef: grant.ref, start: startOf(credentialRef, "continue"),
         agent: { idempotencyKey: "historical-2", mode: "plan" }, history: "session",
-        context: { compactAboveTokens: 1 }, compactor: async () => ({ excerpts: [] }),
+        context: { compactAboveTokens: 1 }, compactor: async (request) => { older = request.older.map(one => one.text).join("\n"); return { excerpts: [] }; },
       });
       expect((await terminal(second.run)).type).toBe("completed");
       const body = probe.bodies?.at(-1);
       const batch = historicalFacts(body).filter(m => m.fact.callId === "historical-read");
-      expect(batch.map(m => m.fact.kind)).toEqual(missing ? ["tool-call", "tool-result"] : []);
-      if (missing) expect(batch[1]?.fact).toMatchObject({ outcome: "failed", errorCode: result!.errorCode, text: result!.text });
+      expect(batch).toEqual([]);
+      expect(older).toContain("historical-read");
+      if (missing) expect(older).toContain(result!.errorCode);
       expect(body).not.toContain("Review ".repeat(100));
       expect(nativePendingTools(body)).toBe(false);
     } finally { await runtime.shutdown(); }

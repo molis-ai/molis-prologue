@@ -222,6 +222,8 @@ export async function assembleAgentContext(input: ({
    * 不改成待执行调用。不给就是这一轮不带历史。
    */
   readonly conversation?: readonly ConversationHistoryMessage[];
+  /** 循环会在第一次发送前压缩历史时才有。原样交给 `context` 的 `packContext`；自己打包的实现可以不理。 */
+  readonly compactedConversationTokens?: number;
 }): Promise<{ readonly pack: ContextPack; readonly ignore: IgnoreRules }> {
   const options = input.options;
   // 三层叠起来，**后面的盖前面的**：配置里的默认目录 → 这一份根上
@@ -333,7 +335,8 @@ export async function assembleAgentContext(input: ({
     counter: input.counter ?? createConservativeCounter(),
     ...(input.conversation === undefined || input.conversation.length < 1
       ? {}
-      : { conversation: input.conversation }),
+      : { conversation: input.conversation,
+          ...(input.compactedConversationTokens !== undefined && { compactedConversationTokens: input.compactedConversationTokens }) }),
   });
 
   return { pack, ignore };
