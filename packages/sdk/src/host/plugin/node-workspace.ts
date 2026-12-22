@@ -80,7 +80,7 @@ export class NodeWorkspace {
     if (this.insideHostDir(path)) {
       throw createPrologueError(
         "ROOT_PATH_PROTECTED",
-        "That path is inside this Host's own store and is not reachable through the workspace.",
+        "That path is inside this Host's own store or the App's private files and is not reachable through the workspace.",
       );
     }
   }
@@ -247,7 +247,7 @@ export class NodeWorkspace {
     if (options?.removal === true && this.holdsHostDir(target)) {
       throw createPrologueError(
         "ROOT_PATH_PROTECTED",
-        "That path holds this Host's own store; removing or moving it through the workspace is refused.",
+        "That path holds this Host's own store or the App's private files; removing or moving it through the workspace is refused.",
       );
     }
     return target;

@@ -181,7 +181,8 @@ export function nodeHostIdentity(appId: string) {
 
 /** Node storage has one lifetime inside this Host. */
 function createHostStorage(options: NodeHostOptions) {
-  const storageRoot = options.storageRoot ?? join(homedir(), ".prologue", "store", `${process.platform}-node`);
+  // Settled once: a relative path must not follow a later change of the working directory.
+  const storageRoot = resolve(options.storageRoot ?? join(homedir(), ".prologue", "store", `${process.platform}-node`));
   const storage = new NodeStorage(storageRoot, options.observationCache === undefined ? {} : { observationCache: options.observationCache });
   const closeStorage = async (): Promise<void> => { storage.close(); };
   return { storageRoot, storage, closeStorage };

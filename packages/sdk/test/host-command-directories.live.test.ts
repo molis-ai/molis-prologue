@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { dirname, join, relative } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRuntime, type PrologueError } from "../src/index.js";
 import { testNodeHost } from "./support/node-host.js";
 import type { NodeHostOptions } from "../src/node.js";
@@ -122,6 +122,16 @@ describe("隔离命令的读写范围", () => {
         await expect(host.readFile({ rootRef, path: "service/config/token" }), String(wrong)).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
       }
     });
+  });
+
+  it("存储根给的是相对路径，App 之后换了当前目录，文件工具照旧进不去", async () => {
+    const store = join(project, "state"), host = testNodeHost({ storageRoot: relative(process.cwd(), store) });
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(scratch);
+    try {
+      const { ref: rootRef } = await host.authorizeRoot({ path: project });
+      writeFileSync(join(store, "probe"), "private");
+      await expect(host.readFile({ rootRef, path: "state/probe" })).rejects.toMatchObject({ code: "ROOT_PATH_PROTECTED" });
+    } finally { cwd.mockRestore(); await host.closeStorage(); }
   });
 
   it.runIf(process.platform === "darwin" || process.platform === "linux")("每条命令有自己的临时目录，写得进去，结束后删掉", async () => {
