@@ -9,6 +9,7 @@ import {
   openSync,
   read,
   readdirSync,
+  readlinkSync,
   type Dirent,
   realpathSync,
   watch,
@@ -18,7 +19,7 @@ import {
 import { constants as bufferConstants } from "node:buffer";
 import { promisify } from "node:util";
 import { createHash, randomBytes } from "node:crypto";
-import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { armBoundedTimeout, createPrologueError, hitsHardSensitive, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import { windowsFileSegment, normalizeRelativePath, protectedPathError, protectedSegmentOf, type PathAccess } from "../core/workspace-path.js";
 import type { WorkspaceEntry, WorkspaceGrant } from "../core/contract.js";
@@ -53,34 +54,39 @@ export class NodeWorkspace {
    * Host 自己的目录（存储根：会话、检查点、租约、日志）。**单一写主人**：不管它叫什么、落在哪一份授权根里，
    * 工作区的读、写、命令工作目录、检索都进不去，按真实路径判（符号链接绕不过）。授权它或它里面的目录也拒。
    */
-  private readonly hostDirs: readonly string[];
+  private hostKeys: readonly string[] = [];
 
-  constructor(hostDirs: readonly string[] = []) {
-    this.hostDirs = hostDirs.map((dir) => resolve(dir));
+  constructor(private readonly hostDirs: readonly string[] | (() => readonly string[]) = []) {}
+
+  /** 每次操作开头（`authorize`、`rootPath`）问一遍：App 点名的那几处会变。 */
+  private refreshHostDirs(): void {
+    const dirs = typeof this.hostDirs === "function" ? this.hostDirs() : this.hostDirs;
+    this.hostKeys = dirs.flatMap(settledPaths).map(foldPath);
   }
 
   /** 这条路径落在 Host 自己的目录里吗。两边都按 `comparableKey` 比：真实路径、大小写不敏感。 */
   private insideHostDir(path: string): boolean {
     const key = comparableKey(path);
-    return this.hostDirs.some((dir) => inside(comparableKey(dir), key));
+    return this.hostKeys.some((dir) => inside(dir, key));
   }
 
   /** Host 自己的目录落在这条路径里面吗（这条路径是它的上级）。只给会删、会挪、会改权限的入口用。 */
   private holdsHostDir(path: string): boolean {
     const key = comparableKey(path);
-    return this.hostDirs.some((dir) => inside(key, comparableKey(dir)));
+    return this.hostKeys.some((dir) => inside(key, dir));
   }
 
   private assertNotHostDir(path: string): void {
     if (this.insideHostDir(path)) {
       throw createPrologueError(
         "ROOT_PATH_PROTECTED",
-        "That path is inside this Host's own store and is not reachable through the workspace.",
+        "That path is inside this Host's own store or the App's private files and is not reachable through the workspace.",
       );
     }
   }
 
   authorize(path: string, requireCanonical = false, id?: string): WorkspaceGrant {
+    this.refreshHostDirs();
     const canonical = authorizedDirectory(path, requireCanonical);
     this.assertNotHostDir(canonical);
     if (id !== undefined && !SAFE_ROOT_ID.test(id)) {
@@ -219,6 +225,7 @@ export class NodeWorkspace {
     if (canonical !== root || !statSync(canonical, { throwIfNoEntry: false })?.isDirectory()) {
       throw createPrologueError("ROOT_PATH_DENIED", "The folder no longer resolves to its authorized path.");
     }
+    this.refreshHostDirs();
     this.assertNotHostDir(canonical);
     return canonical;
   }
@@ -234,13 +241,13 @@ export class NodeWorkspace {
      * 这一笔会删、会挪、会改权限（`changePath` 的两头，`rm` / `rmdir` / `chmod` 的操作数）：目标是 Host 自己目录的
      * **上级**时也拒——删掉 `.prologue` 就删掉了里面整个 Host 存储。读、列举、写一个文件、当工作目录不受这条管。
      */
-    options?: { readonly removal?: boolean },
+    options?: { readonly removal?: boolean; readonly command?: boolean },
   ): string {
-    const target = this.resolveInsideForWrite(rootId, relativePath);
+    const target = this.resolveInsideForWrite(rootId, relativePath, options?.command === true ? "command" : "write");
     if (options?.removal === true && this.holdsHostDir(target)) {
       throw createPrologueError(
         "ROOT_PATH_PROTECTED",
-        "That path holds this Host's own store; removing or moving it through the workspace is refused.",
+        "That path holds this Host's own store or the App's private files; removing or moving it through the workspace is refused.",
       );
     }
     return target;
@@ -306,7 +313,7 @@ export class NodeWorkspace {
         this.assertNotHostDir(projected);
         // 写路径保留末段符号链接路径本身（不替成目标路径），让 `node-mutation.ts` 的 `O_NOFOLLOW` / `lstatSync`
         // 能够把对末段符号链接的写入明确拒为 `ROOT_PATH_DENIED`。
-        cur = access === "write" && i + 1 === segments.length ? next : target;
+        cur = access !== "read" && i + 1 === segments.length ? next : target;
       } else {
         this.assertNotHostDir(next);
         cur = next;
@@ -319,10 +326,10 @@ export class NodeWorkspace {
     return cur;
   }
 
-  private resolveInsideForWrite(rootId: string, relativePath: string): string {
+  private resolveInsideForWrite(rootId: string, relativePath: string, access: PathAccess): string {
     const root = this.rootPath({ kind: "authorized-root", id: rootId, revision: 1 });
-    const normalized = normalizeRelativePath(relativePath, "write");
-    return this.walkComponents(root, normalized, "write");
+    const normalized = normalizeRelativePath(relativePath, access);
+    return this.walkComponents(root, normalized, access);
   }
 
   /**
@@ -578,17 +585,47 @@ const CASE_INSENSITIVE = process.platform === "darwin" || process.platform === "
  * `.prologue/store`；Linux 上按原样比。
  */
 function comparableKey(path: string): string {
-  const fold = (key: string): string => (CASE_INSENSITIVE ? key.toLowerCase() : key);
+  return foldPath(settledPath(path));
+}
+
+function foldPath(path: string): string {
+  return CASE_INSENSITIVE ? path.toLowerCase() : path;
+}
+
+/** 这条路径真正在哪，或者将来会在哪：悬空的符号链接跟到它指的地方，没建出来的几段原样接上。 */
+function settledPath(path: string, links = 0): string {
   let probe = resolve(path);
   const rest: string[] = [];
   for (;;) {
     try {
-      return fold(join(realpathSync.native(probe), ...rest));
+      return join(realpathSync.native(probe), ...rest);
     } catch {
+      let target: string | undefined;
+      if (links < 40) try { target = readlinkSync(probe); } catch { /* 不是链接，或者还没建出来 */ }
       const up = dirname(probe);
-      if (up === probe) return fold(join(probe, ...rest));
+      if (target !== undefined) return settledPath(join(resolve(up, target), ...rest), links + 1);
+      if (up === probe) return join(probe, ...rest);
       rest.unshift(basename(probe));
       probe = up;
     }
   }
+}
+
+/** 一处要护住的地方：真身，和最后一段若是链接时那个链接自己（换掉链接等于换掉它）。 */
+export function settledPaths(path: string): string[] {
+  const at = resolve(path);
+  return [...new Set([settledPath(at), join(settledPath(dirname(at)), basename(at))])];
+}
+
+/** App 点名的私有路径。没有这个选项就没有；有就必须答对，答错的那一次操作或命令不做。 */
+export function appPrivatePaths(ask: (() => readonly string[]) | undefined): () => readonly string[] {
+  if (ask === undefined) return () => [];
+  return () => {
+    let paths: unknown;
+    try { paths = ask(); } catch { paths = undefined; }
+    if (!Array.isArray(paths) || !paths.every((path) => typeof path === "string" && isAbsolute(path))) {
+      throw createPrologueError("RUNTIME_OPTIONS_INVALID", "privatePaths must return absolute paths.");
+    }
+    return paths;
+  };
 }

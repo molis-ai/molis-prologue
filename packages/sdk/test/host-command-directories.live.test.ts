@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { dirname, join, relative } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createRuntime, type PrologueError } from "../src/index.js";
 import { testNodeHost } from "./support/node-host.js";
 import type { NodeHostOptions } from "../src/node.js";
@@ -28,14 +28,15 @@ afterEach(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-async function withHost<T>(options: NodeHostOptions, work: (run: (executable: string, argv: string[], env?: string[]) => ReturnType<ReturnType<typeof testNodeHost>["runCommand"]>) => Promise<T>) {
+async function withHost<T>(options: NodeHostOptions, work: (run: (executable: string, argv: string[], env?: string[]) => ReturnType<ReturnType<typeof testNodeHost>["runCommand"]>,
+  host: ReturnType<typeof testNodeHost>, rootRef: Parameters<ReturnType<typeof testNodeHost>["runCommand"]>[0]["rootRef"]) => Promise<T>) {
   const host = testNodeHost(options);
   const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" } });
   try {
     const root = await runtime.workspace.authorize({ path: project });
     expect(runtime.capabilities.sandbox).toBe("present");
     return await work((executable, argv, env = []) => host.runCommand({ rootRef: root.ref, cwd: ".", executable, argv, timeoutMs: 20_000,
-      envAllowlist: ["PATH", "HOME", ...env] }));
+      envAllowlist: ["PATH", "HOME", ...env] }), host, root.ref);
   } finally { await runtime.shutdown(); }
 }
 
@@ -66,8 +67,71 @@ describe("隔离命令的读写范围", () => {
         expect(ran.exitCode, ran.stderr).toBe(0);
         expect(ran.stdout).toBe("");
         expect(readFileSync(join(cache, "entry"), "utf8")).toBe("cached\n");
+        // `.cargo/credentials.toml` is protected by both names, so the folder cannot leave its own behind.
+        if (process.platform === "darwin") {
+          const clone = `/usr/bin/perl -e 'syscall(462, -2, $ARGV[0], -2, $ARGV[1], 0) == 0 or die "refused"'`;
+          for (const take of ['mv "$HOME/.cargo" taken', `${clone} "$HOME/.cargo" taken`, 'mkdir -p own/.cargo && echo private > own/.cargo/config.toml && mv own/.cargo taken']) {
+            const moved = await run("sh", ["-c", `${take}; cat taken/*`]);
+            expect(moved.exitCode, take).not.toBe(0);
+            expect(moved.stdout, take).toBe("");
+          }
+          expect((await run("sh", ["-c", 'mkdir "$HOME/.cargo/registry" && mv "$HOME/.cargo/registry" "$HOME/.cargo/index" && rmdir "$HOME/.cargo/index" && rm "$HOME/.cargo/entry"'])).exitCode).toBe(0);
+        }
       });
     } finally { process.env.PATH = saved; }
+  });
+
+  it.runIf(process.platform === "darwin" || process.platform === "linux")("App 点名的私有目录，命令和文件工具都读不到、改不了、挪不走；名单每次现问，答错就不做", async () => {
+    const app = join(home, "app"), key = join(app, "config/control-token"); mkdirSync(dirname(key), { recursive: true }); mkdirSync(join(app, "tools"));
+    writeFileSync(key, "private"); writeFileSync(join(app, "tools/data"), "open");
+    const alias = join(scratch, "app-alias"); symlinkSync(app, alias);
+    let paths: readonly string[] = [];
+    await withHost({ commandCaches: [join(app, "tools")], privatePaths: () => paths }, async (run, host, rootRef) => {
+      expect((await run("cat", [key])).stdout).toBe("private");
+      // Named through a link, and before one of the two exists.
+      symlinkSync(join(home, "later/linked"), join(home, "dangling"));
+      paths = [join(alias, "config"), join(home, "later/token"), join(home, "dangling")];
+      const read = await run("sh", ["-c", `cat "$1" "$2/config/control-token"; ls "$2/config"; cp "$1" taken; ln "$1" hard; cat taken hard; cat "$2/tools/data"`, "sh", key, app]);
+      expect(read.stdout).toBe("open");
+      expect(readFileSync(key, "utf8")).toBe("private");
+      if (process.platform === "darwin") {
+        mkdirSync(join(home, "later"));
+        for (const file of [join(home, "later/token"), join(home, "later/linked")]) {
+          writeFileSync(file, "private");
+          expect((await run("cat", [file])).stdout, file).toBe("");
+        }
+      }
+      // The workspace can hold the App's own folder when the person opens their home folder.
+      const own = join(project, "service/config"); mkdirSync(own, { recursive: true }); writeFileSync(join(own, "token"), "private");
+      symlinkSync(own, join(project, "shortcut"));
+      expect((await host.readFile({ rootRef, path: "service/config/token" })).text).toBe("private");
+      paths = [own];
+      for (const path of ["service/config/token", "Service/Config/token", "shortcut/token"]) await expect(host.readFile({ rootRef, path }), path).rejects.toMatchObject({ name: "PrologueError" });
+      await expect((async () => host.applyPatch({ rootRef, path: "service/config/token", baseExists: true, baseText: "private", nextText: "changed" }))()).rejects.toMatchObject({ code: "ROOT_PATH_PROTECTED" });
+      await expect((async () => host.changePath({ rootRef, op: "delete", path: "service" } as never))()).rejects.toMatchObject({ name: "PrologueError" });
+      expect(readFileSync(join(own, "token"), "utf8")).toBe("private");
+      if (process.platform === "darwin") {
+        for (const take of ["mv service taken-service", "rm -rf service", "echo changed > service/config/token"]) {
+          await run("sh", ["-c", take]);
+          expect(readFileSync(join(own, "token"), "utf8"), take).toBe("private");
+        }
+      }
+      for (const wrong of [["relative"], undefined, "/tmp", [undefined]]) {
+        paths = wrong as never;
+        await expect(run("true", []), String(wrong)).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+        await expect(host.readFile({ rootRef, path: "service/config/token" }), String(wrong)).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+      }
+    });
+  });
+
+  it("存储根给的是相对路径，App 之后换了当前目录，文件工具照旧进不去", async () => {
+    const store = join(project, "state"), host = testNodeHost({ storageRoot: relative(process.cwd(), store) });
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(scratch);
+    try {
+      const { ref: rootRef } = await host.authorizeRoot({ path: project });
+      writeFileSync(join(store, "probe"), "private");
+      await expect(host.readFile({ rootRef, path: "state/probe" })).rejects.toMatchObject({ code: "ROOT_PATH_PROTECTED" });
+    } finally { cwd.mockRestore(); await host.closeStorage(); }
   });
 
   it.runIf(process.platform === "darwin" || process.platform === "linux")("每条命令有自己的临时目录，写得进去，结束后删掉", async () => {

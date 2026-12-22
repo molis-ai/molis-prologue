@@ -1,3 +1,4 @@
+import { randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -9,7 +10,7 @@ import type { NodeNetworkOptions, OutboundTransport } from "./node-outbound.js";
 
 /** Optional examples. Inclusion is always a decision by the embedding Host. */
 export const DEVELOPMENT_PACKAGE_HOSTS = Object.freeze([
-  "registry.npmjs.org", "pypi.org", "files.pythonhosted.org", "index.crates.io",
+  "registry.npmjs.org", "registry.yarnpkg.com", "pypi.org", "files.pythonhosted.org", "index.crates.io",
   "static.crates.io", "crates.io", "proxy.golang.org", "sum.golang.org",
   "github.com", "codeload.github.com", "objects.githubusercontent.com",
 ] as const);
@@ -39,14 +40,23 @@ function grants(entries: readonly string[]): Set<string> {
   return result;
 }
 
+const RELAY_USER = "command";
+
+function carries(header: string | undefined, credential: string): boolean {
+  const sent = Buffer.from(header ?? ""), wanted = Buffer.from("Basic " + Buffer.from(credential).toString("base64"));
+  return sent.length === wanted.length && timingSafeEqual(sent, wanted);
+}
+
 export interface CommandEndpoint {
   readonly address: number | string;
+  /** What the child sends as `Proxy-Authorization`. A port on this machine can be reached by others; the Linux socket is mounted for one child only. */
+  readonly credential?: string;
   readonly close: () => void;
   readonly activate: () => void;
 }
 
 /** One short-lived HTTP CONNECT listener per explicitly networked child.
- * The capability lives with that child. No global listener or ambient DNS.
+ * The capability lives with that child: on a port, only a request carrying the child's own credential is served. No global listener or ambient DNS.
  */
 export class CommandNetwork {
   constructor(
@@ -64,6 +74,7 @@ export class CommandNetwork {
     const sockets = new Set<Socket>();
     const server = createServer((_request, reply) => reply.writeHead(405, {Connection:"close"}).end());
     const directory = process.platform === "linux" ? mkdtempSync(join(tmpdir(), "prologue-connect-")) : undefined;
+    const credential = directory ? undefined : `${RELAY_USER}:${randomBytes(24).toString("base64url")}`;
     let active = false;
     let closed = false;
     const close = () => {
@@ -83,6 +94,10 @@ export class CommandNetwork {
     };
     server.on("connection", watch);
     server.on("connect", (request, client, head) => {
+      if (credential !== undefined && !carries(request.headers["proxy-authorization"], credential)) {
+        client.end("HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"prologue\"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        return;
+      }
       const stop = new AbortController();
       client.once("close", () => stop.abort());
       const accept = async () => {
@@ -129,6 +144,7 @@ export class CommandNetwork {
       if (!address) throw invalid();
       return {
         address: typeof address === "string" ? address : address.port,
+        ...(credential === undefined ? {} : { credential }),
         close,
         activate: () => { if (closed || current().size === 0) throw invalid(); active = true; },
       };

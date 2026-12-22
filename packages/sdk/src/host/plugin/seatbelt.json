@@ -1,5 +1,10 @@
 {
   "connect": "(allow network-outbound (remote ip \"localhost:{PORT}\"))",
+  "localPorts": [
+    "(allow network-bind (local ip \"localhost:*\"))",
+    "(allow network-inbound (local ip \"localhost:*\"))",
+    "(allow network-outbound (remote ip \"localhost:*\"))"
+  ],
   "base": [
     "(version 1)",
     "(deny default)",
@@ -9,20 +14,28 @@
     "(allow signal (target self))",
     "(allow sysctl-read)",
     "(allow file-read* file-test-existence file-map-executable (subpath \"/\"))",
-    "(allow file-write* (literal \"/dev/null\") (literal \"/dev/tty\") (subpath \"/dev/fd\") (subpath (param \"ROOT\")))"
+    "(allow file-write* (literal \"/dev/null\") (literal \"/dev/tty\") (subpath \"/dev/fd\") (subpath (param \"ROOT\")))",
+    "(deny file-clone (require-all (vnode-type DIRECTORY) (require-not (subpath (param \"ROOT\")))))"
   ],
   "outsideWorkspace": [
     "(allow file-write* (subpath \"/\"))"
   ],
   "boundary": [
     "(deny network*)",
-    "(deny file-write* (regex #\"/[nN][oO][dD][eE]_[mM][oO][dD][uU][lL][eE][sS](/|$)\"))",
+    "(deny file-write* (require-all (regex #\"/[nN][oO][dD][eE]_[mM][oO][dD][uU][lL][eE][sS](/|$)\") (require-not (subpath (param \"MODULES\")))))",
     "(deny file-read* file-test-existence file-map-executable process-exec file-write* (regex #\"/(\\.[aA][wW][sS]|\\.[sS][sS][hH]|\\.[nN][pP][mM][rR][cC]|\\.[nN][eE][tT][rR][cC]|\\.[gG][iI][tT]-[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS]|\\.[pP][yY][pP][iI][rR][cC]|\\.[pP][gG][pP][aA][sS][sS]|[iI][dD]_[rR][sS][aA]|[iI][dD]_[eE][dD]25519|[iI][dD]_[eE][cC][dD][sS][aA]|[iI][dD]_[dD][sS][aA]|[^/]*\\.([eE][nN][vV]|[pP]12|[pP][fF][xX]))(/|$)\"))",
     "(deny file-read* file-test-existence file-map-executable process-exec file-write* (regex #\"/(\\.[cC][oO][nN][fF][iI][gG]/[gG][cC][lL][oO][uU][dD]|\\.[aA][zZ][uU][rR][eE]|\\.[gG][nN][uU][pP][gG]|\\.[vV][aA][uU][lL][tT]-[tT][oO][kK][eE][nN]|\\.[tT][eE][rR][rR][aA][fF][oO][rR][mM]\\.[dD]|\\.[cC][oO][nN][fF][iI][gG]/[gG][iI][tT]/[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS])(/|$)\"))",
     "(deny file-read* file-test-existence file-map-executable process-exec file-write* (require-all (regex #\"/\\.[eE][nN][vV]\\.\") (require-not (regex #\"/\\.[eE][nN][vV](\\.[^/]*)?\\.([eE][xX][aA][mM][pP][lL][eE]|[tT][eE][mM][pP][lL][aA][tT][eE]|[sS][aA][mM][pP][lL][eE])$\"))))",
-    "(deny file-read* file-test-existence file-map-executable process-exec file-write* (require-all (regex #\"/[^/]*\\.[pP][eE][mM](/|$)\") (require-not (regex #\"/([cC][eE][rR][tT]|[cC][aA]|[cC][hH][aA][iI][nN]|[fF][uU][lL][lL][cC][hH][aA][iI][nN]|[^/]*[pP][uU][bB][^/]*)\\.[pP][eE][mM]$\"))))",
+    "(deny file-read* file-test-existence file-map-executable process-exec file-write* (require-all (regex #\"/[^/]*\\.[pP][eE][mM](/|$)\") (require-not (regex #\"/([cC][eE][rR][tT]|[cC][aA]|[^/]*[cC][aA][cC][eE][rR][tT]|[cC][hH][aA][iI][nN]|[fF][uU][lL][lL][cC][hH][aA][iI][nN]|[^/]*[pP][uU][bB][^/]*)\\.[pP][eE][mM]$\"))))",
     "(deny file-read* file-test-existence file-map-executable process-exec file-write* (regex #\"/\\.[cC][aA][rR][gG][oO]/[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS](\\.[tT][oO][mM][lL])?(/|$)\"))",
+    "(allow file-write-create file-read-metadata file-test-existence (require-all (subpath (param \"MODULES\")) (regex #\"/[nN][oO][dD][eE]_[mM][oO][dD][uU][lL][eE][sS]/\\.pnpm/\") (require-not (regex #\"/\\.[gG][iI][tT](/|$)\"))))",
+    "(deny file-write-unlink file-clone (path-ancestors (param \"STORE\")))",
+    "(deny file-write-unlink file-clone (require-all (vnode-type DIRECTORY) (regex #\"/(\\.[cC][aA][rR][gG][oO]|\\.[cC][oO][nN][fF][iI][gG](/[gG][iI][tT])?)$\")))",
     "(deny file-read* file-test-existence file-map-executable process-exec file-write* (subpath (param \"STORE\")))"
+  ],
+  "private": [
+    "(deny file-write-unlink file-clone (path-ancestors (param \"{NAME}\")))",
+    "(deny file-read* file-test-existence file-map-executable process-exec file-write* file-clone (subpath (param \"{NAME}\")))"
   ],
   "repository": [
     "(deny file-write* (regex #\"/\\.[gG][iI][tT](/|$)\"))",

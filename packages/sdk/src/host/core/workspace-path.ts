@@ -6,8 +6,8 @@ import { createPrologueError, hitsHardSensitive } from "../../kernel/core/index.
  */
 export const PROTECTED_SEGMENTS: readonly string[] = [".git", "node_modules"];
 
-/** 这一次是读还是写。写的规则最严；读另放开两处只读的位置。 */
-export type PathAccess = "read" | "write";
+/** 这一次是读、写，还是隔离命令点名要删改的路径（`rm` / `rmdir` / `chmod` 的操作数）。写的规则最严。 */
+export type PathAccess = "read" | "write" | "command";
 
 /**
  * 路径里第一段被保护的元数据；没有就是 `undefined`。
@@ -15,14 +15,15 @@ export type PathAccess = "read" | "write";
  * **写**：两样一律不碰——能改 `.git` 就等于能改版本库本身和下一次 git 跑什么。
  * **读**另放开两处：`node_modules/` 里的东西（`.d.ts`、`package.json`，看依赖的真实签名要它），
  * 和 `.git/HEAD`（当前分支）。`.git` 里别的（`config` 可能带凭证、`objects/` 是对象库）照旧连读也不行（`HP-17`）。
+ * **命令**能改工作区自己的 `node_modules`（重装依赖先删它），`.git` 照旧不碰。
  */
 export function protectedSegmentOf(parts: readonly string[], access: PathAccess): string | undefined {
   for (let index = 0; index < parts.length; index += 1) {
     const segment = parts[index] as string;
     const lower = segment.toLowerCase();
     if (!PROTECTED_SEGMENTS.includes(lower)) continue;
+    if (access !== "write" && lower === "node_modules") continue;
     if (access === "read") {
-      if (lower === "node_modules") continue;
       if (lower === ".git" && index === parts.length - 2 && parts[index + 1] === "HEAD") continue;
     }
     return segment;

@@ -526,6 +526,8 @@ fn ts03_hits_hard_sensitive_full_matrix() {
         &[".env.template"],
         &["cert.pem"],
         &["ca.pem"],
+        &["cacert.pem"],
+        &["tmpx1cacert.pem"],
         &["chain.pem"],
         &["fullchain.pem"],
         &["id_rsa.pub"],

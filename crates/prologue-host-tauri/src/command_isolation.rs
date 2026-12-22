@@ -497,6 +497,8 @@ mod tests {
         std::fs::write(store.join("private"), "fixture").unwrap();
         std::fs::write(cache.join(".vault-token"), "fixture").unwrap();
         std::fs::write(root.join(".env"), "fixture").unwrap();
+        std::fs::create_dir_all(cache.join(".cargo")).unwrap();
+        std::fs::write(cache.join(".cargo/credentials.toml"), "fixture").unwrap();
         let caches = command_caches(std::slice::from_ref(&cache), &store).unwrap();
         let host = CommandIsolation::new(store, false, caches);
         if !host.ready {
@@ -521,6 +523,8 @@ mod tests {
                 r#""$HOME/somewhere/bin/probe" || exit 1
                if echo changed > "$HOME/.local/share/x"; then exit 2; fi
                cat ../store/private ../cache/.vault-token .env
+               if [ "$(uname)" = Darwin ] && mv ../cache/.cargo taken; then exit 3; fi
+               cat ../cache/.cargo/credentials.toml
                echo saved > ../cache/entry"#,
             ]);
         let result = host
@@ -728,6 +732,47 @@ mod tests {
                 .code(),
             "COMMAND_DENIED"
         );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_command_changes_only_the_workspaces_own_node_modules() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().canonicalize().unwrap();
+        let (root, cache) = (base.join("work"), base.join("cache"));
+        let store = base.join("store");
+        for dir in [&root, &cache] {
+            std::fs::create_dir_all(dir.join("node_modules/pkg")).unwrap();
+        }
+        std::fs::create_dir_all(root.join("node_modules/.pnpm/pkg")).unwrap();
+        std::fs::create_dir_all(&store).unwrap();
+        let host = CommandIsolation::new(store, false, vec![cache.clone()]);
+        if !host.ready {
+            return;
+        }
+        let touch = |workspace: &Path, path: PathBuf| {
+            let mut cmd = Command::new("/usr/bin/touch");
+            cmd.env_clear().arg(&path);
+            let options = SpawnOptions {
+                root: Some(workspace.to_path_buf()),
+                ..Default::default()
+            };
+            host.prepare(cmd, &options, None, None, None)
+                .unwrap()
+                .current_dir(workspace)
+                .output()
+                .unwrap();
+            path.exists()
+        };
+        assert!(touch(&root, root.join("node_modules/pkg/index.js")));
+        assert!(
+            touch(&root, root.join("node_modules/.pnpm/pkg/key.pem")),
+            "pnpm may lay out a package that ships a protected name"
+        );
+        assert!(touch(&root, cache.join("written")));
+        assert!(!touch(&root, cache.join("node_modules/pkg/index.js")));
+        let inside = root.join("node_modules/pkg");
+        assert!(!touch(&inside, inside.join("nested.js")));
     }
 
     #[cfg(target_os = "macos")]

@@ -197,9 +197,9 @@ Rust/Tauri 与 Node 在 macOS 共用 Seatbelt 策略，在 Linux x64、arm64 上
 
 **固定凭据和 Host 存储始终受保护。** Linux 每条命令启动前直接检查[固定位置](../../../../docs/product/requirements/modules/host/sandbox.md)，包括主目录下的整个 `.ssh`、云服务凭据目录和 Git、Cargo 登录文件。已存在的目录用只读空 tmpfs 遮住，文件用只读 `/dev/null` 遮住。
 
-**按名称匹配有平台差异。** macOS 的 Seatbelt 在全盘每次访问时匹配。Linux 只遍历工作区和本次可写目录（含缓存、临时目录、按次授权的目录），重叠部分只走一次，不跟随符号链接，跳过只读的 `node_modules`。工作区里的真实 `.env` 和私钥文件会被遮住，其他未扫描项目里的同名文件和 `.git` 内容可能可读。枚举后新建的路径不会自动加入本次挂载。
+**按名称匹配有平台差异。** macOS 的 Seatbelt 在全盘每次访问时匹配。Linux 只遍历工作区和本次可写目录（含缓存、临时目录、按次授权的目录），重叠部分只走一次，不跟随符号链接，跳过 `node_modules`（工作区自己的可写，其他树的只读）。工作区里的真实 `.env` 和私钥文件会被遮住，其他未扫描项目里的同名文件和 `.git` 内容可能可读。枚举后新建的路径不会自动加入本次挂载。
 
-默认只写工作区、本次临时目录和 App 声明的缓存。每条命令的 `TMPDIR`、`TMP`、`TEMP` 指向同一个私有目录，结束时删除。`commandCaches` 默认空，装配时核对[缓存目录条件](../../../../docs/product/requirements/modules/workspace/command.md)。缓存是否也在 `PATH` 中由 App 决定。
+默认只写工作区、本次临时目录和 App 声明的缓存。每条命令的 `TMPDIR`、`TMP`、`TEMP` 指向同一个私有目录，结束时删除。`commandCaches` 默认空，装配时核对[缓存目录条件](../../../../docs/product/requirements/modules/workspace/command.md)。缓存是否也在 `PATH` 中由 App 决定。App 自己的本机凭证用 `privatePaths` 点名，文件接口和命令都进不去，条件见[凭据保护](../../../../docs/product/requirements/modules/host/sandbox.md)。
 
 ### 按次扩大工作区范围
 
@@ -224,6 +224,8 @@ Windows 文件名规则由本机执行端按路径段判断，设备、替代数
 Node 创建 Host 时用 network.commandHosts 给出精确域名或域名和端口，可传按授权根读当前名单的函数。DEVELOPMENT_PACKAGE_HOSTS 从 @prologue/sdk/node 导出，仅在 App 显式展开后生效。授权根和域名清单由 App 决定，模型请求只表达 grants.network。沿用原有审批。工作区命令默认无网，不开监听。获准命令只连当次 CONNECT 代理，目标解析和企业代理线路复用 Host。退出、取消、启动失败和超时关闭监听与连接。Host 动态清单变化可即时拒绝新的连接，不扩张已有授权。
 
 Linux 通过 `/proc/net/unix` 定位有绝对路径的宿主 Unix 套接字，遮住仍存在的套接字，无需遍历其所在目录。套接字在列出之后、挂载之前被删掉时，沙箱建不起来、命令没有开始；Host 据启动器在 4 号描述符上的开始信号认出这种情况，重新列一遍再启动（最多五次），仍不行就报 `COMMAND_FAILED` 并附 Bubblewrap 的原话。只向获准命令的独立网络命名空间挂载当次 Unix 套接字。在命名空间内提供回环转接，实际解析和外连由 Host 负责。断网不启动转接。
+
+`network.commandLocalPorts` 决定隔离命令能不能用本机端口（macOS），传布尔值或按授权根回答的函数，默认不开。它放开本机上的所有服务，含能再往外连的本机代理。结果写在 `beforeCommandDispatch` 的 `localPorts`，起进程前再问一次；App 撤回时自己取消带着它的命令。细则与挡不住的部分见 [沙箱落地](../../../../docs/product/requirements/modules/host/sandbox.md)。
 
 Tauri 沿用 network.commandHosts。受信任原生 App 可按已授权目录调用 set_command_hosts 替换名单，首次派出与后续新连接都受约束。Linux 联网需同目录安装 prologue-connect-relay。
 

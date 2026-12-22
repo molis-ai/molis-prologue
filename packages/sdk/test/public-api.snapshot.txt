@@ -6420,6 +6420,7 @@ export interface WorkspaceTextRequest {
 host/plugin/node-command-network.d.ts :: DEVELOPMENT_PACKAGE_HOSTS
 DEVELOPMENT_PACKAGE_HOSTS: readonly [
     "registry.npmjs.org",
+    "registry.yarnpkg.com",
     "pypi.org",
     "files.pythonhosted.org",
     "index.crates.io",
@@ -6442,6 +6443,7 @@ export interface NetworkDispatchOptions {
 host/plugin/node-outbound.d.ts :: NodeNetworkOptions
 export interface NodeNetworkOptions {
     readonly commandHosts?: readonly string[] | ((root: ExactRef<"authorized-root">) => readonly string[]);
+    readonly commandLocalPorts?: boolean | ((root: ExactRef<"authorized-root">) => boolean);
     readonly proxy?: Readonly<{
         readonly url: string;
         readonly noProxy?: readonly string[];
@@ -6460,6 +6462,7 @@ export interface CommandDispatchContext {
     readonly executable: string;
     readonly argv: readonly string[];
     readonly cwd: string;
+    readonly localPorts?: true;
 }
 
 host/plugin/node.d.ts :: CommandDispatchGuard
@@ -6485,6 +6488,7 @@ export interface NodeHostOptions extends NetworkDispatchOptions {
     readonly sandboxUnavailable?: "user-approved";
     readonly allowCommandEscalation?: boolean;
     readonly commandCaches?: readonly string[];
+    readonly privatePaths?: () => readonly string[];
     readonly windowsJobPath?: string;
     readonly beforeCommandDispatch?: CommandDispatchGuard;
     readonly observationCache?: {

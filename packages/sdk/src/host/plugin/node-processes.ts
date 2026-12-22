@@ -437,7 +437,7 @@ export class NodeProcesses {
 
   constructor(
     /** 写侧的根内解析（`cwd`、`rm` 的操作数）：越根、受保护元数据都在这里拒。 */
-    private readonly resolve: (rootId: string, relativePath: string, options?: { readonly removal?: boolean }) => string,
+    private readonly resolve: (rootId: string, relativePath: string, options?: { readonly removal?: boolean; readonly command?: boolean }) => string,
     /** 读侧的根内解析：本地脚本（`./scripts/test.sh`、`node_modules/.bin/tsc`）按它找、必须已存在。 */
     private readonly resolveScript: (rootId: string, relativePath: string) => string,
     private readonly isolation: CommandIsolation,
@@ -509,6 +509,7 @@ export class NodeProcesses {
       this.preparing.set(id, pending);
     }
     try {
+      const localPorts = kind !== "interactive" && request.rootRef !== null && this.isolation.opensLocalPorts(request.rootRef);
       const fence = this.guard && await awaitDispatchGuard(() => this.guard!(Object.freeze({
         kind,
         ...(id === undefined ? {} : { commandId: id }),
@@ -517,17 +518,21 @@ export class NodeProcesses {
         executable: request.executable,
         argv: Object.freeze([...request.argv]),
         cwd: request.cwd,
+        ...(localPorts && { localPorts }),
       })), pending.signal);
       pending.signal.throwIfAborted();
       for (let attempt = 1; ; attempt++) {
         // A failed sandbox launch took its temporary directory with it: the next launch gets a new one.
         if (request.rootRef === null) scratch = mkdtempDisposableSync(resolve(realpathSync(tmpdir()), "prologue-mcp-"));
-        const prepared = this.commandTarget(request, pending.signal, scratch?.path);
+        const prepared = this.commandTarget(request, pending.signal, localPorts, scratch?.path);
         const command = prepared instanceof Promise ? await prepared : prepared;
         const owned = scratch;
         const target = owned ? { ...command, releaseDirectory: () => { command.releaseDirectory?.(); owned.remove(); } } : command;
         try {
           target.endpoint?.activate();
+          if (localPorts && !this.isolation.opensLocalPorts(request.rootRef!)) {
+            throw createPrologueError("COMMAND_DENIED", "This machine's own ports were withdrawn before the command started.");
+          }
           this.assertAllowed?.();
           pending.signal.throwIfAborted();
           if (typeof fence === "function") {
@@ -588,7 +593,7 @@ export class NodeProcesses {
    * 本地脚本按工作目录在根里解析成真实路径再起（指到根外的符号链接在这里就拒）；
    * `rm` / `rmdir` / `chmod` 的每一个路径操作数都得落在根里（`D-20`）。
    */
-  private commandTarget(request: ProcessRequest, signal: AbortSignal, scratch?: string): LaunchTarget | Promise<LaunchTarget> {
+  private commandTarget(request: ProcessRequest, signal: AbortSignal, localPorts: boolean, scratch?: string): LaunchTarget | Promise<LaunchTarget> {
     assertRunnable(request.executable);
     const cwd = scratch ?? this.resolve(request.rootRef!.id, request.cwd);
     const root = scratch ?? this.resolve(request.rootRef!.id, ".");
@@ -627,7 +632,7 @@ export class NodeProcesses {
       for (const operand of pathOperands(stem, request.argv)) {
         try {
           // 操作数会被删、被改权限：Host 自己的存储在它下面也拒。
-          this.resolve(request.rootRef!.id, insideRoot(operand), { removal: true });
+          this.resolve(request.rootRef!.id, insideRoot(operand), { removal: true, command: true });
         } catch (error) {
           throw createPrologueError(
             "COMMAND_DENIED",
@@ -638,7 +643,7 @@ export class NodeProcesses {
     }
     const grants = request.grants;
     const env = commandEnv(request.envAllowlist, request.envWithoutUserinfo);
-    const target = this.isolation.prepare(root, here, request, executable, env, signal, grants);
+    const target = this.isolation.prepare(root, here, request, executable, env, signal, grants, localPorts);
     const bind = (launch: Launch) => ({ ...launch, cwd: here, env });
     return target instanceof Promise ? target.then(bind) : bind(target);
   }
@@ -781,11 +786,12 @@ export class NodeProcesses {
    * 「不等」。输出攒在这一侧，按游标取。
    */
   async startBackground(request: CommandRequest): Promise<{ commandId: string }> {
-    return this.dispatch("background", request, (target, snapshot, sandboxed) => this.spawnBackground(snapshot, target, sandboxed));
+    // Named before the App's guard sees it: the App stops this command by the id it was told.
+    const commandId = request.commandId ?? `bg-${randomBytes(6).toString("hex")}`;
+    return this.dispatch("background", { ...request, commandId }, (target, snapshot, sandboxed) => this.spawnBackground(commandId, snapshot, target, sandboxed));
   }
 
-  private spawnBackground(request: CommandRequest, target: LaunchTarget, sandboxed?: StartedChild) {
-    const commandId = request.commandId ?? `bg-${randomBytes(6).toString("hex")}`;
+  private spawnBackground(commandId: string, request: CommandRequest, target: LaunchTarget, sandboxed?: StartedChild) {
     const held = this.newBackground(false);
     this.released.delete(commandId);
     this.background.set(commandId, held);

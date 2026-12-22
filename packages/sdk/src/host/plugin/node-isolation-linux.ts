@@ -46,10 +46,10 @@ const locations = HARD_SENSITIVE.filter(name => !linux.nameOnly.includes(name));
 
 type Mask = "file" | "directory" | "git";
 
-function fixedMasks(store: string): Map<string, Mask> {
+function fixedMasks(own: readonly string[]): Map<string, Mask> {
   const home = homedir();
   const masks = new Map<string, Mask>();
-  for (const location of new Set([store, ...locations.map(name => resolve(home, name))])) {
+  for (const location of new Set([...own, ...locations.map(name => resolve(home, name))])) {
     try {
       const entry = lstatSync(location, { throwIfNoEntry: false });
       if (!entry) continue;
@@ -100,10 +100,10 @@ async function hostSockets(masks: Map<string, Mask>, signal: AbortSignal): Promi
 
 // Mounts are already ordered from parents to children. The workspace is scanned even for read-only Git diagnostics.
 async function protections(
-  args: string[], root: string, mounts: readonly Mount[], store: string, signal: AbortSignal, repo?: RepositoryAccess,
+  args: string[], root: string, mounts: readonly Mount[], own: readonly string[], signal: AbortSignal, repo?: RepositoryAccess,
 ): Promise<void> {
   signal.throwIfAborted();
-  const masks = fixedMasks(store);
+  const masks = fixedMasks(own);
   const repository = (path: string) => path === repo?.metadata || (repo?.source && path === join(repo.source, ".git"));
   // Git searches upwards. Check just .git at each ancestor, never list siblings.
   for (let dir = dirname(root); ; dir = dirname(dir)) {
@@ -147,7 +147,9 @@ async function protections(
         }
         if (!item.isDirectory()) continue;
         if (name === "node_modules") {
-          if (mounts.some(m => m.write && within(path, m.path))) args.push("--ro-bind", path, path);
+          // A command may change the workspace's own dependencies; those of any other writable tree stay read-only.
+          const workspace = mounts.some(m => m.path === root && m.write) && within(path, root);
+          if (!workspace && mounts.some(m => m.write && within(path, m.path))) args.push("--ro-bind", path, path);
           continue;
         }
         pending.push(path);
@@ -156,7 +158,7 @@ async function protections(
   }
   // Sockets come and go with other programs: list them last, so the fewest can vanish before bwrap mounts over them.
   await hostSockets(masks, signal);
-  // Apply after all binds, including read-only node_modules. Cover children before hiding a parent.
+  // Apply after all binds, including other trees' read-only node_modules. Cover children before hiding a parent.
   for (const [path, kind] of [...masks].sort(([a], [b]) => b.length - a.length)) {
     if (linux.privateMounts.some(base => within(path, base)) && !mounts.some(m => within(path, m.path))) continue;
     mask(args, path, kind);
@@ -166,7 +168,7 @@ async function protections(
 export async function linuxLaunch(
   root: string, cwd: string, store: string, command: Launch,
   signal: AbortSignal, grants?: SandboxGrants, repo?: RepositoryAccess,
-  caches: readonly string[] = [], temp?: string,
+  caches: readonly string[] = [], temp?: string, privatePaths: readonly string[] = [],
 ): Promise<Launch> {
   const mounts: Mount[] = [{ path: root, write: !repo?.diagnosticArgv && !hasPathSegment(root, "node_modules") }];
   const args = [...linux.base];
@@ -191,7 +193,7 @@ export async function linuxLaunch(
       if (path === "/" || within(path, store) || hitsHardSensitive(path) || hasPathSegment(path, ".git")) throw denied();
       args.push(write ? "--bind" : "--ro-bind", path, path);
     }
-    await protections(args, root, mounts, store, signal, repo);
+    await protections(args, root, mounts, [store, ...privatePaths], signal, repo);
   } catch {
     signal.throwIfAborted();
     throw denied();

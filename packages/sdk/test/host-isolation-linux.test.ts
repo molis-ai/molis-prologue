@@ -63,6 +63,8 @@ describe.skipIf(process.platform === "win32")("Linux 命令启动前的路径检
     const grantedFile = file(join(base, "out"));
     const outside = file(join(readOnly, ".env"));
     const skipped = file(join(modules, "lib", ".env"));
+    const elsewhere = join(extra, "node_modules");
+    mkdirSync(elsewhere, { recursive: true });
     const masks = [join(root, ".env"), join(nested, "prod.env"), join(cache, "credentials.toml"),
       join(cache, "sub", "id_rsa"), join(temp, ".env.local"), join(extra, "private.pem")].map(file);
     file(join(nested, ".ssh", "key"));
@@ -76,7 +78,8 @@ describe.skipIf(process.platform === "win32")("Linux 命令启动前的路径检
     expect(walked.sort()).toEqual([root, nested, cache, join(cache, "sub"), temp, extra].sort());
     const mounted = argv.join("\n");
     for (const path of masks) expect(mounted.split(`--ro-bind\n/dev/null\n${path}\n`), path).toHaveLength(2);
-    expect(mounted).toContain(`--ro-bind\n${modules}\n${modules}\n`);
+    expect(mounted, "the workspace's own dependencies are the command's to change").not.toContain(`--ro-bind\n${modules}\n`);
+    expect(mounted, "another tree's are not").toContain(`--ro-bind\n${elsewhere}\n${elsewhere}\n`);
     expect(mounted).toContain(`--tmpfs\n${dirname(head)}\n--ro-bind\n${head}\n${head}\n--remount-ro\n${dirname(head)}\n`);
     for (const path of [outside, skipped, config]) expect(argv).not.toContain(path);
     expect(argv).toContain(join(nested, ".git"));

@@ -18,6 +18,16 @@ export interface NodeNetworkOptions {
    * Only applies to separately authorized commands with grants.network. */
   readonly commandHosts?: readonly string[] | ((root: ExactRef<"authorized-root">) => readonly string[]);
   /**
+   * Whether an isolated foreground or background command may use this machine's own ports: listen on one, and connect to whatever
+   * listens here. Off by default. Asked per command and once more as it starts. The operating system cannot take it back from a running
+   * command, so an App that withdraws it cancels the commands whose dispatch context said `localPorts`.
+   *
+   * It opens every local service to the command, a local proxy that reaches further included. A server the command starts on all
+   * addresses can be reached from the local network, as one the person starts can. macOS only: on Linux a command's loopback is always
+   * its own, private to it.
+   */
+  readonly commandLocalPorts?: boolean | ((root: ExactRef<"authorized-root">) => boolean);
+  /**
    * 一台 HTTP 代理。只认 `http://`：`https://` 代理和 SOCKS 这里不支持，
    * **建 Host 时就拒**，不静默直连。地址里的用户名口令用作代理的基本认证，
    * 留在 Host 闭包里，不进回执。
