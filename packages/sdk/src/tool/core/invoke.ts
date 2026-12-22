@@ -1027,7 +1027,7 @@ export function createToolInvoker(input: {
          */
         const note = hooked.notes.find((one) => one.kind === "deny" || one.kind === "failed");
         const blocker = note === undefined || note.id === "policy" ? "Policy" : `Hook "${note.id}"`;
-        const why = note?.why !== undefined ? redactPublicText(note.why) : (floor.why ?? `the decision was "${floor.reason}"`);
+        const why = note?.why !== undefined ? redactPublicText(note.why) : (floor.why ?? "no reason was given");
         throw createPrologueError(
           "EFFECT_NOT_AUTHORIZED",
           `${blocker} blocked "${registration.name}": ${why}. Nothing was executed.`,

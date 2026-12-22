@@ -7,7 +7,7 @@ import { unifiedDiff } from "./patch.js";
 import { createSecretScanner } from "./secrets.js";
 import { checkScan, createPrologueError, scanInput } from "../../kernel/core/index.js";
 import type { PatchReceipt, PathChangeReceipt } from "../../host/core/index.js";
-import { pathSegments } from "../../effect-policy/core/index.js";
+import { effectNotAuthorized, pathSegments } from "../../effect-policy/core/index.js";
 import { assertWorkspaceWritable } from "./root.js";
 import { workspaceOperationKey, type MutatorContext } from "./mutate-context.js";
 import type { PatchPlan, WorkspaceMutator } from "./mutate-contract.js";
@@ -166,13 +166,7 @@ export function attachPatchMutations(
         throw createPrologueError("CANCELLED", "This run was cancelled; the patch was not applied.");
       }
       if (effect.state === "cancelled" || effect.state === "denied" || effect.state === "awaiting-approval") {
-        throw createPrologueError(
-          "EFFECT_NOT_AUTHORIZED",
-          `This effect is ${effect.state}; only an authorized effect may be dispatched.` +
-            (effect.state === "denied"
-              ? ` Policy blocked it: ${effect.decision.why ?? `the decision was "${effect.decision.reason}"`}`
-              : ""),
-        );
+        throw effectNotAuthorized(effect);
       }
       const appliedRun = runIdNow();
       let receipt: PatchReceipt | undefined;
@@ -260,13 +254,7 @@ async function changePathMutation(
     throw createPrologueError("CANCELLED", "This run was cancelled; the path change was not dispatched.");
   }
   if (effect.state === "denied" || effect.state === "awaiting-approval") {
-    throw createPrologueError(
-      "EFFECT_NOT_AUTHORIZED",
-      `This effect is ${effect.state}; only an authorized effect may be dispatched.` +
-        (effect.state === "denied"
-          ? ` Policy blocked it: ${effect.decision.why ?? `the decision was "${effect.decision.reason}"`}`
-          : ""),
-    );
+    throw effectNotAuthorized(effect);
   }
   let receipt: PathChangeReceipt | undefined;
   const paths = to === undefined ? [path] : [path, to];

@@ -2,9 +2,27 @@ import type { DispatchPermit, DispatchProof, DispatchReceipt } from "../../host/
 import {
   createPrologueError,
   isPrologueError,
-  type ExactRef
+  type ExactRef,
+  type PrologueError,
 } from "../../kernel/core/index.js";
 import type { DispatchAuthority, Effect, EffectChain, Held } from './chain.js';
+/**
+ * The refusal for an effect that may not be dispatched. The model reads it as the tool's result, so it says who
+ * refused: a person's own "no" is never told as a policy block, and the decision's internal reason code stays out.
+ */
+export function effectNotAuthorized(effect: Pick<Effect, "state" | "decision" | "deniedBy">): PrologueError {
+  const { state, decision, deniedBy = "policy" } = effect;
+  if (state !== "denied") {
+    return createPrologueError("EFFECT_NOT_AUTHORIZED", `This effect is ${state}; only an authorized effect may be dispatched.`);
+  }
+  const said = deniedBy === "person"
+    ? "The person declined this action. It was their own decision, not a policy or sandbox limit."
+    : decision.outcome === "ask"
+      ? "This action needed a person's approval and its approval closed without an answer."
+      : `Policy blocked this action: ${decision.why ?? "no reason was given."}`;
+  return createPrologueError("EFFECT_NOT_AUTHORIZED", `Nothing was executed. ${said}`, { deniedBy });
+}
+
 /**
  * 派出许可的有效期：这一下自己说要跑多久（`timeoutMs`）再加一段缓冲；没说的按一分钟。
  *
@@ -69,14 +87,7 @@ export class EffectDispatch {
       );
     }
     if (entry.state !== "authorized") {
-      throw createPrologueError(
-        "EFFECT_NOT_AUTHORIZED",
-        `This effect is ${entry.state}; only an authorized effect may be dispatched.` +
-        (entry.state === "denied"
-          ? ` Policy blocked it: ${entry.decision.why ?? `the decision was "${entry.decision.reason}"`}`
-          : ""),
-        entry.state === "denied" ? { deniedBy: entry.deniedBy ?? "policy" } : undefined,
-      );
+      throw effectNotAuthorized(entry);
     }
   };
   hostKnowsNotDispatched = async (entry: Held): Promise<boolean> => {

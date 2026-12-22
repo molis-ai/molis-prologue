@@ -52,6 +52,8 @@ export interface StoredEffectRecord {
   readonly grantId: string | undefined;
   /** 人确认已经发生才收成成功的（见 `Effect.confirmedBy`）。 */
   readonly confirmedBy?: import("./chain.js").EffectConfirmation | undefined;
+  /** Who denied it (see `Effect.deniedBy`), so a person's "no" is still theirs after a restart. */
+  readonly deniedBy?: import("../../kernel/core/index.js").DeniedBy | undefined;
 }
 
 export interface StoredPendingRecord {

@@ -4704,6 +4704,7 @@ export interface Effect {
     readonly preparedAtMs: number;
     readonly grantId?: string;
     readonly confirmedBy?: EffectConfirmation;
+    readonly deniedBy?: DeniedBy;
 }
 
 effect-policy/core/chain.d.ts :: EffectChain

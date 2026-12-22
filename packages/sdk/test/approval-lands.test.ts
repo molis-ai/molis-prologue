@@ -255,6 +255,30 @@ describe("批准之后那一笔真的落地", () => {
     expect(it_.toolResults().some((one) => one.text.includes("EFFECT_NOT_AUTHORIZED"))).toBe(true);
   });
 
+  /*
+   * A model told "policy blocked it" for a person's own "no" asks that person to lift the policy. A file write
+   * and a command are refused in different places; both hand the model the same sentence.
+   */
+  it.each([
+    ["write", { path: "notes.md", text: "after\n" }],
+    ["run-command", { executable: "echo", argv: ["hi"] }],
+  ])("a person's refusal of %s reads as theirs, never as a policy block or an internal reason code", async (name, input) => {
+    const it_ = await approving({
+      approvalPolicy: { tier: "ask-all" },
+      answer: "deny",
+      turns: [callTool("c1", "read", { path: "notes.md" }), callTool("c2", name, input), say("done")],
+    });
+    expect(it_.asked).toHaveLength(1);
+    expect(it_.toolResults()[1]).toMatchObject({
+      name,
+      outcome: "failed",
+      errorCode: "EFFECT_NOT_AUTHORIZED",
+      deniedBy: "person",
+      text: "EFFECT_NOT_AUTHORIZED: Nothing was executed. The person declined this action. It was their own decision, not a policy or sandbox limit.",
+    });
+    expect((await it_.onDisk("notes.md")).text).toBe("before\n");
+  });
+
   it("无策略规则时，tool-before 钩子返回 ask 把有主人的那一笔收紧成待批：钩子只能加严，人拒绝就零写入", async () => {
     const host = createMemoryHost({
       network: { model: true },

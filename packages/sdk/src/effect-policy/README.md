@@ -108,6 +108,7 @@ The Runtime may bind trusted App tool/root grants privately to one Session/Run/a
 - `EffectKind` 五档，和 Molis Work 的 `EffectClass` 一致：`read | local_write | exec | external_send | destructive`。归不了类的按 `external_send` 算。
 - `RuleEffect` 三种：`deny | allow | ask`；`floor: true` 是地板（拒绝谁也盖不过，询问人记住的批准免不掉），`standing: true`（只对 `allow`）是人批过、以后别再问的那一条。组织和项目来源的规则天生是地板。
 - `PolicyDecision.via`：`action_as_grant` / `persistent_grant` / `scope_default` / `tier_default`，和权限口的 `via` 同一套名字。用了 App 的哪条授权在 `grantId`，App 拒绝的不透明载荷在 `detail`。`tightening` 把放行与默认那几档都算「没意见」：外层的「按档该问」不递给里层，里层人记住的批准才命中得了。
+- `Effect.deniedBy`：只在拒绝了的那一笔上，`person` 是人说了不，`policy` 是规则拦的或审批没人答就关了；随这一笔落盘，重启后还是原来那个。派不出去的那句话只由 `effectNotAuthorized` 写（写文件、路径改动、回退、命令和别的工具同一句）：人拒绝的照实说是人拒绝的，内部的 `reason` 代号不进给模型的字。
 - **只留两样安全默认，不读旧词汇**（零迁移）：`effectKindOf` 把认不得的种类读成 `external_send`（归不了类的不能当只读放行），`normalizeRule`（`freezeRules` 和 `remember` 都走它）把认不得的规则结论读成 `deny`（一条坏规则不能变成放行）。0.1.0-rc 之前的 `safe-read` / `mutate-local` / `hard-deny` / `approved` 等旧词汇不再映射，同样落进这两样默认；落盘的旧结论理由认不得，按损坏处理。插件清单与场景包的 `rules[].effect` 只收 `deny`（硬地板加 `floor: true`）与 `ask`。
 - 一笔动作只准备一次：登记带 `subjectOf(args)` 的工具（写文件、跑命令、界面动作这几样）由副作用的主人（工作区、界面）送进链，工具那一层只递加严、归属和「该问人时怎么等」；不再有 `OWNER_TOOL_ASK` 那条私下的标记链。
 - 交互进程开起来时那一道门也盖住之后往这个会话里写：开进程成功后链上记一条只属于这一跑、只认这一个会话（`stdin` + 会话号）的人批过的允许；地板与显式拒绝照样盖得过它。

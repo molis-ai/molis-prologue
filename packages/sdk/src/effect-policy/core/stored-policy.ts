@@ -660,6 +660,7 @@ function parseStoredEffect(body: unknown, meta: Record<string, unknown>, id: str
     permission: parsePermission(row.permission),
     grantId: asString(row.grantId),
     ...(parseConfirmation(row.confirmedBy) === undefined ? {} : { confirmedBy: parseConfirmation(row.confirmedBy) }),
+    ...(row.deniedBy === "person" || row.deniedBy === "policy" ? { deniedBy: row.deniedBy } : {}),
   };
 }
 
@@ -781,6 +782,7 @@ function effectBody(record: StoredEffectRecord): unknown {
     ...(record.permission === undefined ? {} : { permission: record.permission }),
     ...(record.grantId === undefined ? {} : { grantId: record.grantId }),
     ...(record.confirmedBy === undefined ? {} : { confirmedBy: record.confirmedBy }),
+    ...(record.deniedBy === undefined ? {} : { deniedBy: record.deniedBy }),
   };
 }
 
