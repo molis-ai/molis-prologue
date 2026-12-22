@@ -1,6 +1,6 @@
 import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_POSTURE, effectKindOf, freezeRules, resolvePosture, type PolicyRule, type PrologueError } from "../src/index.js";
+import { DEFAULT_POSTURE, effectKindOf, freezeRules, resolvePosture, type Effect, type PolicyRule, type PrologueError } from "../src/index.js";
 import { dryRun } from "../src/experimental.js";
 import { createEffectChain } from "../src/effect-policy/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
@@ -366,6 +366,29 @@ describe("副作用链", () => {
       effectOwner(runtime).dispatch(effect.ref, { recheck: () => true, run: async () => void (ran += 1) }),
     );
     expect(ran).toBe(0);
+  });
+
+  it("the refusal says who refused: a person, a rule, or an approval nobody answered", async () => {
+    const match = { what: "path" as const, under: ["src"] };
+    const refusal = async (rule: PolicyRule, settle?: (runtime: Awaited<ReturnType<typeof chained>>["runtime"], effect: Effect) => Promise<unknown>) => {
+      const { runtime, now } = await chained([rule]);
+      const effect = await effectOwner(runtime).prepare({ ...PROPOSAL, approvalTtlMs: 1_000 }, now);
+      await settle?.(runtime, effect);
+      const error = await asyncFailure(() => effectOwner(runtime).dispatch(effect.ref, { recheck: () => true, run: async () => undefined }));
+      expect(error.safeMessage).not.toMatch(/rule-|tier-|hard-/);
+      return { by: runtime.effects.get(effect.ref)?.deniedBy, errorBy: error.deniedBy, said: error.safeMessage };
+    };
+    const ask: PolicyRule = { source: "user", effect: "ask", match };
+    expect(await refusal(ask, (runtime, effect) => runtime.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: "deny" })))
+      .toMatchObject({ by: "person", errorBy: "person", said: expect.stringContaining("The person declined this action.") });
+    expect(await refusal(ask, async (runtime) => {
+      const now = await runtime.readClock();
+      await effectOwner(runtime).pendings.sweep({ ...now, monotonicMs: now.monotonicMs + 5_000, wallTimeMs: now.wallTimeMs + 5_000 });
+    })).toMatchObject({ by: "policy", errorBy: "policy", said: expect.stringContaining("closed without an answer") });
+    expect(await refusal({ source: "org", effect: "deny", match, why: "src is frozen." }))
+      .toMatchObject({ by: "policy", errorBy: "policy", said: "Nothing was executed. Policy blocked this action: src is frozen." });
+    expect(await refusal({ source: "org", effect: "deny", match }))
+      .toMatchObject({ by: "policy", said: "Nothing was executed. Policy blocked this action: no reason was given." });
   });
 
   it("批准之后执行一次，且不能再派第二次", async () => {

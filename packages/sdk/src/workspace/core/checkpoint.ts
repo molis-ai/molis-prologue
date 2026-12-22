@@ -6,6 +6,7 @@ import {
 } from "../../kernel/core/index.js";
 import type { CheckpointSummary, PrologueHost, RewindPreview } from "../../host/core/index.js";
 import {
+  effectNotAuthorized,
   freezeOrigin,
   pathSegments,
   stricter,
@@ -317,7 +318,7 @@ export function attachCheckpointMutations(input: {
       assertActive();
       let restored: readonly string[] = [];
       if (effect.state === "awaiting-approval" || effect.state === "denied" || effect.state === "cancelled") {
-        throw createPrologueError("EFFECT_NOT_AUTHORIZED", "This rewind is not authorized.");
+        throw effectNotAuthorized(effect);
       }
       const leaseReleaseFailed = await input.withPaths(files.map(file => file.path), input.signal, effect.ref, async () => {
         await input.effects.dispatch(effect.ref, {

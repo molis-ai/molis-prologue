@@ -1,4 +1,4 @@
-export { dispatchOutcomeUnknown } from "./dispatch.js";
+export { dispatchOutcomeUnknown, effectNotAuthorized } from "./dispatch.js";
 export {
   DEFAULT_POSTURE,
   resolvePosture,

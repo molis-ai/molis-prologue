@@ -190,7 +190,7 @@ describe("能完整审查并正确批准的检查点回退", () => {
         },
       }),
     );
-    expect(denyError.code).toBe("EFFECT_NOT_AUTHORIZED");
+    expect(denyError).toMatchObject({ code: "EFFECT_NOT_AUTHORIZED", deniedBy: "person" });
     expect(onDisk()).toBe(NEW);
     await denied.runtime.shutdown();
 

@@ -45,6 +45,14 @@ describe("路径改动的审批", () => {
       })).rejects.toMatchObject({ code: "CANCELLED" });
       expect(asked, "外层门必须被问到").toBe(1);
       expect(runtime.effects.openEffects()).toEqual([]);
+      await expect(mutator.changePath({ path: "missing.txt" }, await runtime.readClock(), {
+        gate: {
+          awaitApproval: async (effect) => {
+            await runtime.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: "deny" });
+            return runtime.effects.get(effect.ref)!;
+          },
+        },
+      })).rejects.toMatchObject({ code: "EFFECT_NOT_AUTHORIZED", deniedBy: "person" });
     } finally {
       await runtime.shutdown();
     }

@@ -425,7 +425,7 @@ describe("Skill 调用使用当前 Run 的有效工具目录", () => {
       const text = resultText(await waitTerminal(run));
       expect(ran).toEqual([]);
       expect(text).toContain("Nothing was executed");
-      expect(text).toContain("rule-deny");
+      expect(text).toContain('Policy blocked "git.execute"');
       expect(text).not.toContain("ran git.execute");
       // fork 那一次也走同一道门：同样一步没跑、同样被规则拒，而不是换一个「不能派出」的错。
       expect(text.match(/Nothing was executed/g)).toHaveLength(2);

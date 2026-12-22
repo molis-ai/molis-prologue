@@ -69,6 +69,7 @@ describe("等待跨重启", () => {
       expect.arrayContaining([
         expect.objectContaining({
           ref: opened.ref,
+          deniedBy: "person",
           pending: expect.objectContaining({ ref: pendingRef, state: "settled" }),
         }),
       ]),

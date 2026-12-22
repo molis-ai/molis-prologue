@@ -184,6 +184,8 @@ export interface Effect {
    * 「Host 说做成了」和「人说做成了」。`why` 是给出它的 App 带的话。
    */
   readonly confirmedBy?: EffectConfirmation;
+  /** Only on a denied effect: `person` when a person said no, otherwise `policy` (a rule, or an approval nobody answered). */
+  readonly deniedBy?: DeniedBy;
 }
 
 /** 一笔结果未知的写由人确认已经发生。由给出它的 App 担保，SDK 不核是不是真人。 */
@@ -504,6 +506,7 @@ function isolateRecoveryEffect(id: string, entry: Held, pending: Pending | undef
     preparedAtMs: entry.preparedAtMs,
     ...(entry.grantId === undefined ? {} : { grantId: entry.grantId }),
     ...(entry.confirmedBy === undefined ? {} : { confirmedBy: { ...entry.confirmedBy } }),
+    ...(entry.state === "denied" ? { deniedBy: entry.deniedBy ?? "policy" } : {}),
   };
 }
 
@@ -776,6 +779,7 @@ export function createEffectChain(input: {
       preparedAtMs: entry.preparedAtMs,
       ...(grantId === undefined ? {} : { grantId }),
       ...(entry.confirmedBy === undefined ? {} : { confirmedBy: entry.confirmedBy }),
+      ...(entry.state === "denied" ? { deniedBy: entry.deniedBy ?? "policy" } : {}),
     };
   };
 
@@ -791,6 +795,7 @@ export function createEffectChain(input: {
     permission: entry.permission,
     grantId: entry.grantId,
     confirmedBy: entry.confirmedBy,
+    deniedBy: entry.deniedBy,
   });
 
   const persist = createEffectPersistence({ store: input.store, snapshot, notifyFailure: (id, error) => book.notifyFailure(id, error) });
@@ -1176,6 +1181,7 @@ export function createEffectChain(input: {
         ...(record.permission === undefined ? {} : { permission: record.permission }),
         ...(record.grantId === undefined ? {} : { grantId: record.grantId }),
         ...(record.confirmedBy === undefined ? {} : { confirmedBy: record.confirmedBy }),
+        ...(record.deniedBy === undefined ? {} : { deniedBy: record.deniedBy }),
       };
       // 已批未派的保持已批：重启不收回批准（那一跑结束或 App `cancel` 才收）。
       if (record.state === "dispatching" || record.state === "reconcile-required") {
