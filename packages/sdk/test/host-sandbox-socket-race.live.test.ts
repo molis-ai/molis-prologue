@@ -39,8 +39,8 @@ async function otherAppSocket(name: string): Promise<string> {
   return path;
 }
 
-async function sandboxed(beforeCommandDispatch: NodeHostOptions["beforeCommandDispatch"]) {
-  const host = createNodeHost({ storageRoot: store, ...(beforeCommandDispatch && { beforeCommandDispatch }) });
+async function sandboxed(beforeCommandDispatch: NodeHostOptions["beforeCommandDispatch"], network?: NodeHostOptions["network"]) {
+  const host = createNodeHost({ storageRoot: store, ...(network && { network }), ...(beforeCommandDispatch && { beforeCommandDispatch }) });
   const runtime = await createRuntime({ app: APP, host, preset: "local-agent", posture: { sandbox: "workspace-write" },
     rules: [{ source: "user" as const, effect: "allow" as const, kinds: ["exec" as const, "external_send" as const] }] });
   // On a Linux CI runner a missing sandbox is a failed check here, not a skip.
@@ -124,7 +124,7 @@ describe.runIf(process.platform === "linux")("Linux 沙箱启动时，被遮住�
     } finally { await runtime.shutdown(); }
   });
 
-  it("路径都还在、挂载仍失败：五次后停下", async () => {
+  it.each([["断网", false], ["联网", true]] as const)("路径都还在、挂载仍失败：五次后停下（%s）", async (_name, network) => {
     // The socket's file becomes a directory after the list: the path exists, and a file cannot be mounted over it.
     const paths = await Promise.all(Array.from({ length: 6 }, (_, index) => otherAppSocket(`${index}.sock`)));
     const launches = { count: 0 };
@@ -132,9 +132,10 @@ describe.runIf(process.platform === "linux")("Linux 沙箱启动时，被遮住�
       const path = paths[launches.count++]!;
       unlinkSync(path);
       mkdirSync(path);
-    });
+    }, { commandHosts: ["registry.npmjs.org"] });
     try {
-      await expect(host.runCommand({ rootRef: root, cwd: ".", executable: "true", argv: [], envAllowlist: ["PATH"], timeoutMs: 10_000 }))
+      await expect(host.runCommand({ rootRef: root, cwd: ".", executable: "true", argv: [], envAllowlist: ["PATH"], timeoutMs: 10_000,
+        ...(network && { grants: { network: true as const } }) }))
         .rejects.toMatchObject({ code: "COMMAND_FAILED", message: expect.stringContaining("The command sandbox could not be set up: bwrap:") });
       expect(launches.count).toBe(5);
     } finally { await runtime.shutdown(); }

@@ -298,7 +298,7 @@ interface StartedChild {
 const SANDBOX_SETUP_ATTEMPTS = 5;
 /**
  * Launches that failed because another program removed a path between the list and the mount. Programs that open and
- * close sockets quickly cause several in a row, each over in about 10 ms, so they do not count as setup failures.
+ * close sockets quickly cause several in a row, so they do not count as setup failures.
  */
 const SANDBOX_VANISHED_ATTEMPTS = 60;
 /** How much of the launcher's own message a setup failure keeps ([L5]). */

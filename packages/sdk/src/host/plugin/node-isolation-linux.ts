@@ -205,6 +205,9 @@ export async function linuxLaunch(
   }
   if (command.endpoint) {
     if (typeof command.endpoint.address !== "string") throw denied();
+    // This command's own relay closes, and its socket goes, whenever the launcher exits: that says nothing about the setup.
+    const relay = join(realpathSync.native(dirname(command.endpoint.address)), basename(command.endpoint.address));
+    hidden = hidden.filter(path => path !== relay);
     const module = fileURLToPath(import.meta.url);
     const script = join(dirname(module), "node-connect-relay" + extname(module));
     args.push("--ro-bind",process.execPath,"/run/prologue/node",
