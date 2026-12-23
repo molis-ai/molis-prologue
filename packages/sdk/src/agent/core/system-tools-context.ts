@@ -619,6 +619,8 @@ export interface InnerCallScope {
   /** Correlation only; never use it as a nested request's replay key. */
   readonly parentCallId?: string;
   readonly usedSource?: (name: ObservationSource) => void;
+  /** A step dispatched something with no known end: the whole call says so (`unknownOutcome`). */
+  readonly leftUnknown?: () => void;
   readonly signal?: AbortSignal;
   readonly waitForInput?: <T>(work: Promise<T>) => Promise<T>;
 }
@@ -715,7 +717,7 @@ export function createToolContext(input: SystemToolInput): ToolContext {
 export async function withInnerScope<I, O>(
   { abort, signal, waitForInput, callId }: Pick<ToolCall, "abort" | "signal" | "waitForInput" | "callId">,
   port: (request: I & InnerCallScope) => Promise<O>,
-  request: I & Pick<InnerCallScope, "usedSource">,
+  request: I & Pick<InnerCallScope, "usedSource" | "leftUnknown">,
 ): Promise<O> {
   const scoped = mergeAbort(abort, signal);
   try {

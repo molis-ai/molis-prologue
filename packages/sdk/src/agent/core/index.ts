@@ -84,6 +84,7 @@ export * from "./agent-memory-context.js";
 export * from "./agent-memory-expansion.js";
 export * from "./agent-network-boundary.js";
 export * from "./agent-context.js";
+export { compactStoredHistory, type SessionCompaction } from "./compact-stored.js";
 export * from "./after-write-check.js";
 export * from "./command-outcome.js";
 export * from "./system-tools.js";

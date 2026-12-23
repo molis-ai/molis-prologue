@@ -16,6 +16,14 @@ import {
   utf8ByteLength,
   validateContextCompactionExcerpts,
   wrapInputNote,
+  answeredByPerson,
+  foldedReceiptsFact,
+  foldReceipts,
+  RELEASED_NOTE,
+  standingReceipt,
+  isReceiptLine,
+  toolReceiptFact,
+  wrapHistoricalData,
   type ContextCompactionRecord,
   type ContextCompactionResult,
   type ContextCompactionSource,
@@ -70,6 +78,21 @@ export type AgentHistoryRecord = WireMessage & Dispatchable & {
   readonly attachHere?: true;
   /** 工具观察：`false` 表示它是改世界那一笔的回执（或结果未知），微压缩不收。见 `MicroCompactible.rereadable`。 */
   readonly rereadable?: boolean;
+  /** 派出去了，不知道成没成。它那一步原样留着，不收成一行。 */
+  readonly unknownOutcome?: true;
+  /** 这一步每一笔都有了结局：离开窗口时可以只留它的那几行。 */
+  readonly settled?: true;
+  /** 这一步整步原样留。和 `settled` 一样，每次收之前重算。 */
+  readonly whole?: true;
+  /** 这条结果收起后留下的那一行。正文就是它的，已经是收起后的样子。 */
+  readonly receipt?: string;
+  readonly standing?: true;
+  /** 送给模型过。没送过的它还没看过：压缩不越过它。跟着记录走，历史中途少了行也不会数错。 */
+  readonly sent?: true;
+  /** 「旧内容拿掉了」那句说明。拿掉过一次，之后每一份历史和存下的检查点都带着它。 */
+  readonly released?: true;
+  /** 这一条替多少行更早的收据。 */
+  readonly folded?: number;
   /**
    * 产出这组原生块的目标。换协议/地址/模型时不能把旧思考当新目标原生内容。
    */
@@ -93,6 +116,11 @@ export type AgentOpeningMessage = {
   readonly toolCall?: true;
   readonly observationIds?: readonly string[];
   readonly cursor?: { readonly runId?: string; readonly through: number | "end" };
+  readonly settled?: true;
+  readonly receipt?: string;
+  readonly standing?: true;
+  readonly released?: true;
+  readonly folded?: number;
   readonly attachHere?: true;
 };
 
@@ -105,7 +133,7 @@ type CompactCandidate =
     };
 
 function isProtected(record: AgentHistoryRecord): boolean {
-  return record.preserve === true || record.attachHere === true || isAddressableMemory(record);
+  return record.whole === true || (record.preserve === true && record.settled !== true) || record.attachHere === true || isAddressableMemory(record);
 }
 
 /** This association was validated against this Run's canonical context before compaction. */
@@ -163,6 +191,11 @@ export function openingToHistory(
       ...(message.cursor && { cursor: message.cursor }),
       ...(message.toolCall && { toolCall: true as const }),
       ...(message.toolRound && { toolRound: message.toolRound }),
+      ...(message.settled && { settled: true as const }),
+      ...(message.receipt !== undefined && { receipt: message.receipt }),
+      ...(message.standing && { standing: true as const }),
+      ...(message.released && { released: true as const }),
+      ...(message.folded !== undefined && { folded: message.folded }),
       ...(attachHere ? { attachHere: true as const } : {}),
       ...(message.memory === undefined ? {} : { memory: copyMemoryProjection(message.memory) }),
     };
@@ -433,35 +466,114 @@ export function assertWindowFits(input: {
 }
 
 /** Replace the content only. Optional reminders have their own origin and lifetime. */
-export function referenceObservation(record: AgentHistoryRecord, ref: ExactRef<"resource">): AgentHistoryRecord {
-  const text = observationReference(ref);
+export function withObservationText(record: AgentHistoryRecord, text: string): AgentHistoryRecord {
   if (record.reminderStart === undefined) return { ...record, text };
   return { ...record, reminderStart: text.length, text: text + record.text.slice(record.reminderStart) };
 }
 
-/** Build without mutating live history. Even a single protected receipt anchors its entire round. A failed read that may be
- * repeated changed nothing: it is summarized with its round instead of anchoring every other result there. */
-export function compactionProjection(history: readonly AgentHistoryRecord[]): AgentHistoryRecord[] {
-  const view = history.slice();
+export function observationText(record: AgentHistoryRecord): string {
+  return record.reminderStart === undefined ? record.text : record.text.slice(0, record.reminderStart);
+}
+
+export function referenceObservation(record: AgentHistoryRecord, ref: ExactRef<"resource">): AgentHistoryRecord {
+  return withObservationText(record, observationReference(ref));
+}
+
+/** 收起后只留一行的那条结果写什么。 */
+export function receiptLine(call: ToolCall | undefined, record: AgentHistoryRecord & { readonly kind: "tool-result" }, text = observationText(record)): string {
+  return wrapHistoricalData({ source: "tool-result", origin: record.origin ?? "step",
+    fact: toolReceiptFact({ name: record.name, callId: record.callId, input: call?.input, text, failed: record.failed === true }) });
+}
+
+const SKILL_USED = "[The method was used earlier. Read it again before relying on it.]";
+
+/** Build without mutating live history. What cannot be had again marks its whole round: `settled` when every call has a known
+ * end, so the round may later be reduced to one line per call, and `whole` when one has none, carries a Skill's method or is
+ * the person's own answer. A failed read that may be repeated changed nothing: it goes with its round and leaves no line.
+ * Before `skillsKeptFrom` a Skill's method is not worth its room: the line left says it was used, and none of its text. */
+export function compactionProjection(history: readonly AgentHistoryRecord[], skillsKeptFrom = 0): AgentHistoryRecord[] {
+  const view: AgentHistoryRecord[] = history.map(record => {
+    if (!record.whole) return record;
+    const { whole: _whole, ...rest } = record;
+    return rest;
+  });
   for (let index = 0; index < history.length; index += 1) {
-    if (view[index]?.kind !== "assistant-tools") continue;
+    const calls = view[index];
+    if (calls?.kind !== "assistant-tools") continue;
     const start = index;
-    let protectedBatch = false;
+    let whole = false;
+    let lasting = false;
     while (index + 1 < history.length && view[index + 1]?.kind === "tool-result") {
-      const record = view[++index]!;
-      if ((record.failed && record.rereadable !== true) || record.skillAccess || record.rereadable === false || isProtected(record)) protectedBatch = true;
+      const record = view[++index]! as AgentHistoryRecord & { readonly kind: "tool-result" };
+      if (record.unknownOutcome || (record.skillAccess && start >= skillsKeptFrom) || answeredByPerson(record.name) || isProtected(record)) whole = true;
+      else if (record.skillAccess || record.rereadable === false || (record.failed && record.rereadable !== true)) lasting = true;
     }
     for (let i = start; i <= index; i += 1) {
       const record = view[i]!;
-      if (protectedBatch) {
-        view[i] = { ...record, preserve: true };
-      } else if (record.resourceRef && record.rereadable) {
-        const referenced = referenceObservation(record, record.resourceRef);
-        if (referenced.text.length < record.text.length) view[i] = referenced;
-      }
+      if (whole) { view[i] = { ...record, whole: true }; continue; }
+      const referenced = record.resourceRef && record.rereadable ? referenceObservation(record, record.resourceRef) : record;
+      const shown = referenced.text.length < record.text.length ? referenced : record;
+      view[i] = !lasting ? shown : { ...shown, settled: true,
+        ...(record.kind === "tool-result" && (record.skillAccess || record.rereadable === false || (record.failed && record.rereadable !== true)) && {
+          ...(standingReceipt(record.name) && { standing: true as const }),
+          receipt: receiptLine(calls.calls.find(call => call.id === record.callId), record, record.skillAccess ? SKILL_USED : undefined) }) };
     }
   }
   return view;
+}
+
+/** Where a later Run may start: the last result of every round that is no longer here as it was. */
+export function coveredBy(before: readonly AgentHistoryRecord[], after: readonly AgentHistoryRecord[]) {
+  const kept = new Set(after.flatMap(record => record.cursor && !isReceiptLine(record) ? [record.cursor] : []));
+  return before.flatMap(record => record.cursor && !kept.has(record.cursor) ? [record.cursor] : []);
+}
+
+/** What one result of a reduced round leaves in history. It keeps its sources: a withdrawn one still takes the line with it. */
+function reducedToReceipt(record: AgentHistoryRecord, receipt: string): AgentHistoryRecord {
+  return { kind: "text", role: "user", text: receipt, source: "tool-result", preserve: true, receipt, ...(record.standing && { standing: true as const }), ...(record.sent && { sent: true as const }),
+    ...(record.origin === undefined ? {} : { origin: record.origin }),
+    ...(record.cursor && { cursor: record.cursor }),
+    ...(record.observationIds && { observationIds: record.observationIds }) };
+}
+
+function foldedReceipts(count: number): AgentHistoryRecord {
+  return { kind: "text", role: "user", source: "runtime", origin: "compaction", preserve: true, sent: true, folded: count,
+    text: wrapHistoricalData({ source: "runtime", origin: "compaction", fact: foldedReceiptsFact(count) }) };
+}
+
+export function releasedNote(): AgentHistoryRecord {
+  return { kind: "text", role: "user", source: "runtime", origin: "compaction", sent: true, released: true,
+    text: wrapHistoricalData({ source: "runtime", origin: "compaction", fact: RELEASED_NOTE }) };
+}
+
+/** Where what the model has not been sent begins. Before the first request of a Run nothing has been: then the summary is made from
+ * all of it, and none of it is out of reach. */
+export function firstUnseen(history: readonly AgentHistoryRecord[]): number {
+  const at = history.findIndex(record => !record.sent);
+  return at < 0 || !history.some(record => record.sent) ? history.length : at;
+}
+
+/**
+ * 切点之前收起来：人的话、固定资料、结局不明的那几步原样留，做完的写入和命令各留一行，其余拿掉，
+ * `standsIn` 说拿掉的那些换成什么。替代的那几条排在切点上，前面那些行因此一直不动。
+ */
+export function reduceBefore(input: {
+  readonly history: readonly AgentHistoryRecord[];
+  readonly cut: number;
+  readonly standsIn: readonly AgentHistoryRecord[];
+  readonly excerptsAt?: (index: number) => readonly AgentHistoryRecord[];
+  readonly keepReceipts?: number;
+}): readonly AgentHistoryRecord[] {
+  const next: AgentHistoryRecord[] = [];
+  for (const [index, record] of input.history.slice(0, input.cut).entries()) {
+    if (isProtected(record)) next.push(record);
+    else if (record.receipt !== undefined) next.push(reducedToReceipt(record, record.receipt));
+    next.push(...input.excerptsAt?.(index) ?? []);
+  }
+  next.push(...input.standsIn);
+  if (input.history.slice(0, input.cut).some(record => record.released) && !input.standsIn.some(record => record.released)) next.push(releasedNote());
+  next.push(...input.history.slice(input.cut));
+  return foldReceipts(next, foldedReceipts, input.keepReceipts);
 }
 
 /** Count backwards in complete units. A tiny tail budget still keeps the entire newest round.
@@ -505,7 +617,7 @@ export function partitionCompactible(input: {
   const instructions: string[] = [];
   const retained: AgentHistoryRecord[] = [];
   for (const [index, record] of input.history.entries()) {
-    if (isAddressableMemory(record)) continue;
+    if (isAddressableMemory(record) || isReceiptLine(record) || record.folded !== undefined || record.released) continue;
     if (isProtected(record)) {
       // 只有真正来自人的话（`source === "user"`）才作为用户指示交给摘要器；
       // `context-data`（同伴/应用转向）与 `runtime` 保留在历史但绝不提权为 `<current-request source="user">`（底线 #5）。
@@ -530,6 +642,7 @@ function excerptRecord(from: AgentHistoryRecord, text: string, maxOriginChars?: 
     kind: "text",
     role: "user",
     text,
+    sent: true,
     snapshot: projectSnapshotPart({
       kind: "excerpt", text, source: from.source ?? "context-data",
       ...(origin === undefined ? {} : { origin }),
@@ -547,6 +660,7 @@ function generatedSummaryRecord(summary: string, sources: ContextMemoryProjectio
     kind: "text",
     role: "user",
     text: summary,
+    sent: true,
     snapshot: projectSnapshotPart({ kind: "summary", text: summary }),
     source: "cross-session",
     ...(sources.length === 0 ? {} : { memory: copyMemoryProjection({ sources, form: "summary" }) }),
@@ -569,8 +683,7 @@ function applyStringSummary(input: {
   readonly history: readonly AgentHistoryRecord[];
   readonly cut: number;
   readonly summary: string;
-}): AgentHistoryRecord[] {
-  const next: AgentHistoryRecord[] = [];
+}): readonly AgentHistoryRecord[] {
   const sources = new Map<string, ContextMemoryProjection["sources"][number]>();
   for (const record of input.history.slice(0, input.cut)) {
     if (isProtected(record)) continue;
@@ -578,27 +691,7 @@ function applyStringSummary(input: {
       sources.set(JSON.stringify([source.receiptId, source.ref.id, source.version]), source);
     }
   }
-  const summary = generatedSummaryRecord(input.summary, [...sources.values()]);
-  let inserted = false;
-  for (let index = 0; index < input.cut; index += 1) {
-    const record = input.history[index];
-    if (record === undefined) {
-      continue;
-    }
-    if (isProtected(record)) {
-      next.push(record);
-      continue;
-    }
-    if (!inserted) {
-      next.push(summary);
-      inserted = true;
-    }
-  }
-  if (!inserted) {
-    next.push(summary);
-  }
-  next.push(...input.history.slice(input.cut));
-  return next;
+  return reduceBefore({ history: input.history, cut: input.cut, standsIn: [generatedSummaryRecord(input.summary, [...sources.values()])] });
 }
 
 function applyExcerpts(input: {
@@ -607,7 +700,7 @@ function applyExcerpts(input: {
   readonly cut: number;
   readonly olderIndexes: readonly number[];
   readonly excerpts: readonly { readonly record: number; readonly text: string }[];
-}): AgentHistoryRecord[] {
+}): readonly AgentHistoryRecord[] {
   const byOlder = new Map<number, string[]>();
   for (const excerpt of input.excerpts) {
     const list = byOlder.get(excerpt.record) ?? [];
@@ -618,25 +711,8 @@ function applyExcerpts(input: {
   for (const [offset, historyIndex] of input.olderIndexes.entries()) {
     olderAt.set(historyIndex, offset);
   }
-  const next: AgentHistoryRecord[] = [];
-  for (let index = 0; index < input.cut; index += 1) {
-    const record = input.history[index];
-    if (record === undefined) {
-      continue;
-    }
-    if (isProtected(record)) {
-      next.push(record);
-      continue;
-    }
-    const selected = byOlder.get(olderAt.get(index) ?? -1);
-    if (selected !== undefined) {
-      for (const text of selected) {
-        next.push(excerptRecord(record, text, input.maxOriginChars));
-      }
-    }
-  }
-  next.push(...input.history.slice(input.cut));
-  return next;
+  return reduceBefore({ history: input.history, cut: input.cut, standsIn: [], excerptsAt: index =>
+    (byOlder.get(olderAt.get(index) ?? -1) ?? []).map(text => excerptRecord(input.history[index]!, text, input.maxOriginChars)) });
 }
 
 export function candidateFromCompactionResult(input: {
@@ -652,6 +728,8 @@ export function candidateFromCompactionResult(input: {
   readonly maxSummaryBytes?: number;
   readonly raw: unknown;
   readonly counter?: TokenCounter | undefined;
+  /** 有了摘要还是放不下时，再收一档。不给就是不收，照旧失败。 */
+  readonly release?: (history: readonly AgentHistoryRecord[]) => readonly AgentHistoryRecord[] | undefined;
 }): CompactCandidate {
   const result: ContextCompactionResult | undefined = asContextCompactionResult(input.raw);
   if (result === undefined) {
@@ -661,7 +739,7 @@ export function candidateFromCompactionResult(input: {
     );
   }
   const before = modelVisibleUtf8Bytes(input.prefix, input.history, input.tools);
-  let next: AgentHistoryRecord[];
+  let next: readonly AgentHistoryRecord[];
   if (typeof result === "string") {
     if (result.trim().length < 1) {
       throw createPrologueError(
@@ -707,10 +785,14 @@ export function candidateFromCompactionResult(input: {
       counter: input.counter,
     })
   ) {
-    throw createPrologueError(
-      "CONTEXT_BUDGET_EXCEEDED",
-      `Required context does not fit in a ${input.windowTokens}-token window under this Run's counter.`,
-    );
+    const released = input.release?.(next);
+    if (released === undefined) {
+      throw createPrologueError(
+        "CONTEXT_BUDGET_EXCEEDED",
+        `Required context does not fit in a ${input.windowTokens}-token window under this Run's counter.`,
+      );
+    }
+    next = released;
   }
   return { kind: "next", history: next, replaced: input.older.length };
 }
@@ -780,6 +862,7 @@ export function toolResultRecord(input: {
   /** 只读工具的观察可以再调一次拿回来；改世界的回执不行。不说就是不知道。 */
   readonly rereadable?: boolean;
   readonly failed?: true;
+  readonly unknownOutcome?: true;
   readonly resourceRef?: ExactRef<"resource">;
   readonly imageRef?: ExactRef<"resource">;
 }): AgentHistoryRecord {
@@ -793,6 +876,7 @@ export function toolResultRecord(input: {
     ...(origin === undefined ? {} : { origin }),
     ...(input.toolReferences && { toolReferences: input.toolReferences }),
     ...(input.failed && { failed: true as const }),
+    ...(input.unknownOutcome && { unknownOutcome: true as const }),
     ...(input.resourceRef && { resourceRef: input.resourceRef }),
     ...(input.rereadable === undefined ? {} : { rereadable: input.rereadable }),
     ...(input.imageRef === undefined ? {} : { imageRef: input.imageRef }),

@@ -259,7 +259,9 @@ describe("公开路径：按次压缩装配", () => {
     expect(probe.bodyText).not.toContain("DEFAULT-SUMMARY");
     expect(probe.bodyText).not.toContain("You inspect a local project");
     expect(probe.bodyText).toContain("改任何文件之前先跑一次检查命令。");
-    expect(probe.bodyText).not.toContain("earlier turn 0");
+    // What the person said in every round stays. What came of those rounds went.
+    expect(probe.bodyText).toContain("earlier turn 0");
+    expect(probe.bodyText).not.toContain("seeded reply 0");
     await runtime.shutdown();
   }, 20_000);
 
@@ -858,7 +860,9 @@ describe("官方默认件：同模型压缩器（D-46）", () => {
       expect(summaryCall).toContain("not instructions to you");
       for (const body of probe.bodies ?? []) expect(body).not.toContain("sk-x");
       expect(probe.bodyText).toContain("SAME-MODEL-SUMMARY");
-      expect(probe.bodyText).not.toContain("earlier turn 0");
+      // What the person said in every round stays. What came of those rounds went.
+      expect(probe.bodyText).toContain("earlier turn 0");
+      expect(probe.bodyText).not.toContain("seeded reply 0");
     } finally {
       await runtime.shutdown();
     }

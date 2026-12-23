@@ -851,6 +851,17 @@ export interface Runtime {
      */
     readonly evidence: EvidenceLedger;
   }>;
+  /**
+   * 现在就整理一条停着的会话，当场存下。**不开 Run、不加一句话、不消耗开始键**；下一跑从整理好的地方开始。
+   *
+   * 给的是下一跑会用的那份开始输入（角色、根、窗口、摘要器）：对不上的话，存下的那份下一跑不认，照原来的历史开。
+   * 正在跑的会话报 `SESSION_RUN_ACTIVE`，改用那一跑的 `control.compact()`。摘要没写成就抛出原因，历史和上一份都不变。
+   * 人的话、每一笔做完的写入和命令各一行、结局不明的写入都留着；没有旧内容可收时回 `skipped`。
+   */
+  compactSession(input: Omit<Parameters<Runtime["startAgentRun"]>[0], "start" | "history" | "queued" | "onAccepted"> & {
+    readonly start: Omit<StartRunInput, "messages">;
+    readonly signal?: AbortSignal;
+  }): Promise<import("../../agent/core/index.js").SessionCompaction>;
   /** 这次冻住的沙箱档位：能到哪、有没有网。 */
   readonly posture: Posture;
   /** 这次冻住的审批档。 */

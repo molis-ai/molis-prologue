@@ -15,7 +15,7 @@ function observe(run: Run, seen: ModelEvent[]) {
   }));
 }
 
-it.each(["mounted", "source-dispatch", "source-commit", "source-continue", "restart", "large", "tighter", "excerpt", "extension", "chunks", "chunk-budget", "dispatch-revoke", "preview", "copy", "deny", "cancel", "ephemeral", "empty", "identity", "revoke"] as const)("keeps the accepted snapshot across %s", async mode => {
+it.each(["mounted", "source-dispatch", "source-continue", "restart", "large", "tighter", "excerpt", "extension", "chunks", "chunk-budget", "dispatch-revoke", "preview", "copy", "deny", "cancel", "ephemeral", "empty", "identity", "revoke"] as const)("keeps the accepted snapshot across %s", async mode => {
   const large = mode === "large" || mode === "tighter";
   const dir = mkdtempSync(join(tmpdir(), "working-snapshot-"));
   const storageRoot = join(dir, "store");
@@ -25,7 +25,7 @@ it.each(["mounted", "source-dispatch", "source-commit", "source-continue", "rest
   mkdirSync(other);
   for (let i = 1; i <= 4; i++) writeFileSync(join(project, `item-${i}.txt`), `evidence-${i} `.repeat(large ? 11_000 : 230));
   const duringSummary = mode === "source-dispatch" || mode === "source-continue";
-  const mounted = mode === "mounted" || mode === "source-commit" || duringSummary;
+  const mounted = mode === "mounted" || duringSummary;
   let withdraw: (() => void) | undefined;
   const chunks = duringSummary || mode === "chunks" || mode === "chunk-budget" || mode === "dispatch-revoke";
   const withResource = mode === "revoke" || mode === "dispatch-revoke";
@@ -126,7 +126,6 @@ it.each(["mounted", "source-dispatch", "source-commit", "source-continue", "rest
     } })), app, preset: "local-agent", network: { model: true, loopback: true },
     storageGuard: { beforeWrite: async ({ operation, entries }) => {
       if (operation !== "commit" || !entries.some(e => e.kind === "compaction-checkpoint")) return;
-      if (mode === "source-commit" && !revoked) withdraw!();
       if (mode === "revoke") {
         const observed = seen.find(e => e.type === "tool-result" && e.resourceRef);
         if (observed?.type !== "tool-result" || !observed.resourceRef) throw Error("missing grant");
@@ -189,7 +188,7 @@ it.each(["mounted", "source-dispatch", "source-commit", "source-continue", "rest
       release();
       await cancelling;
     }
-    if (duringSummary || mode === "source-commit") {
+    if (duringSummary) {
       const end = await done;
       expect(revoked).toBe("paper");
       expect(calls).toHaveLength(0);
@@ -251,9 +250,11 @@ it.each(["mounted", "source-dispatch", "source-commit", "source-continue", "rest
       expect(writes).toBe(0);
       return;
     }
-    expect(saved).toMatchObject({ version: mode === "mounted" ? 1 : accepted, hasSecureBody: true,
+    // None of the text made from a mounted source outlives its Run, so nothing says less than the recorded turns do.
+    if (mode === "mounted") expect(saved).toBeUndefined();
+    else expect(saved).toMatchObject({ version: accepted, hasSecureBody: true,
       metadata: { parentRunId: run.ref.id, anchorSeq: expect.any(Number) } });
-    expect(JSON.stringify(saved!.metadata)).not.toContain("saved-continuity-text:");
+    expect(JSON.stringify(saved?.metadata ?? {})).not.toContain("saved-continuity-text:");
     const ref = session.ref;
     await runtime.shutdown();
     runtime = await open(mode === "identity" ? "bob" : "alice");
@@ -305,7 +306,9 @@ it.each(["mounted", "source-dispatch", "source-commit", "source-continue", "rest
       expect(bodies[0]).toContain("source-initial");
       expect(bodies.at(-2)).toContain("saved-continuity-text:4");
       expect(body).toContain("source-resumed");
+      expect(body).toContain("Request initial");
       expect(body).toContain("evidence-1");
+      expect(body).not.toContain("earlier-content-released");
       expect(body).not.toContain("source-initial");
       expect(body).not.toContain("saved-continuity-text:");
       return;

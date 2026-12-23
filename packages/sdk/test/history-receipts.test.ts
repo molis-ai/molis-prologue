@@ -1,0 +1,153 @@
+import { describe, expect, it } from "vitest";
+import { foldReceipts, historyWithCheckpoint, isReceiptLine, projectSnapshotPart } from "../src/context/core/index.js";
+import { buildOpenAICompatibleBody } from "../src/model/plugin/openai-compatible.js";
+import { buildResponsesBody } from "../src/model/plugin/openai-responses.js";
+import { compactionProjection, openingToHistory, reduceBefore, toolResultRecord, assistantToolsRecord } from "../src/agent/core/compaction-history.js";
+import { recordedOpening } from "../src/agent/core/agent-context.js";
+import { refreshObservations } from "../src/agent/core/loop-boundary.js";
+import { releaseHistory } from "../src/agent/core/release-history.js";
+
+type Turn = Parameters<typeof historyWithCheckpoint>[0][number];
+type Fact = Turn["entries"][number];
+const call = (name: string, callId: string, input: Record<string, unknown> = {}): Fact => ({ kind: "tool-call", name, callId, input });
+const result = (name: string, callId: string, text: string, extra: object = { outcome: "returned" }): Fact => ({ kind: "tool-result", name, callId, text, ...extra } as Fact);
+const said = (text: string): Fact => ({ kind: "user", text });
+const turn = (id: string, entries: readonly Fact[]): Turn => ({ runRef: { id }, state: "completed", entries });
+const covered = (...ids: string[]) => ({ snapshot: { parts: [], covered: ids.map((runId) => ({ runId, through: "end" as const })) } });
+
+describe("压到哪里为止，重开时按同一套规则收", () => {
+  const long = `exit 1\n${"noise ".repeat(400)}\n3 failed`;
+  const turns = [turn("a", [said("别动数据库"), call("run-command", "c1", { executable: "pnpm", argv: ["test"] }), result("run-command", "c1", long),
+    call("write", "c2", { path: "src/a.ts", content: "x".repeat(5_000) }), result("write", "c2", "", { outcome: "failed", errorCode: "EFFECT_RECONCILE_REQUIRED" }),
+    call("ask-user", "c3", { question: "Which one?" }), result("ask-user", "c3", `The left one. ${"Because of reasons. ".repeat(40)}`),
+    call("read", "c4", { path: "a.ts" }), result("read", "c4", "file text", { outcome: "returned", rereadable: true }), { kind: "assistant", text: "Old reply." }])];
+
+  it("人的话、人的回答和结局不明的写入一字不动；做完的命令一行；能再读的拿掉", () => {
+    const rows = historyWithCheckpoint(turns, covered("a"));
+    const text = rows.map((row) => row.text).join("\n");
+    expect(rows[0]).toMatchObject({ role: "user", text: "别动数据库", source: "user" });
+    expect(text).toContain("Because of reasons. ".repeat(40).trim());
+    // An unknown outcome keeps its call too: one line would read as if it had ended.
+    expect(text).toContain("x".repeat(5_000));
+    expect(text).toContain("EFFECT_RECONCILE_REQUIRED");
+    const lines = rows.filter(isReceiptLine);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.text).toContain('"callId":"c1"');
+    expect(lines[0]!.text).toContain("exit 1");
+    expect(lines[0]!.text).toContain("3 failed");
+    expect(lines[0]!.text.length).toBeLessThan(900);
+    expect(text).not.toContain("file text");
+    expect(text).not.toContain("Old reply.");
+  });
+
+  it("正常交回、里面有一笔不知道成没成的，也一字不动", () => {
+    const text = `child finished: ${"details ".repeat(80)}\n  do not redo it until it is reconciled\n${"resource ".repeat(40)}`;
+    const report = (extra: object) => historyWithCheckpoint([turn("a", [said("go"), call("dispatch-subagent", "c1", { instruction: "Send it" }), result("dispatch-subagent", "c1", text, { outcome: "returned", ...extra })])], covered("a"));
+    expect(report({}).filter(isReceiptLine)).toHaveLength(1);
+    const kept = report({ unknownOutcome: true });
+    expect(kept.filter(isReceiptLine)).toHaveLength(0);
+    expect(kept.map((row) => row.text).join("\n")).toContain("do not redo it until it is reconciled");
+  });
+
+  it("失败的一步留下的那行说得出前面几步已经做了", () => {
+    const text = `STEP_FAILED: The step "s4" needs a recipient. (prior steps already ran and were not undone: ${"s0 (send-mail): sent; ".repeat(12)})`;
+    const rows = historyWithCheckpoint([turn("a", [said("go"), call("run-script", "c1", { steps: [] }), result("run-script", "c1", text, { outcome: "failed", errorCode: "STEP_FAILED" })])], covered("a"));
+    expect(rows.find(isReceiptLine)!.text).toContain("already ran and were not undone");
+  });
+
+  it("没被压过的历史一条不少，只是知道哪几步以后能收", () => {
+    const rows = historyWithCheckpoint(turns, {});
+    expect(rows.map((row) => row.text).join("\n")).toContain("noise ".repeat(400).trim());
+    expect(rows.some((row) => row.settled)).toBe(true);
+  });
+
+  it("摘要和它的分隔符每次重开都一样，前缀不断", () => {
+    const { part } = projectSnapshotPart({ kind: "summary", text: "So far so good." });
+    const again = projectSnapshotPart(part);
+    expect(again.visible).toBe(projectSnapshotPart(part).visible);
+    expect(projectSnapshotPart({ kind: "summary", text: "So far so good." }).visible).not.toBe(again.visible);
+  });
+});
+
+it("一份输出被收回后，它留下的那一行也跟着没了", async () => {
+  const turns = [turn("a", [said("go"), call("run-command", "c1", { executable: "cat" }), result("run-command", "c1", "PRIVATE LINE", { outcome: "returned", observationIds: ["gone"] })])];
+  for (const checkpoint of [{}, covered("a")]) {
+    const history = openingToHistory(recordedOpening(historyWithCheckpoint(turns, checkpoint), historyWithCheckpoint(turns, checkpoint)));
+    expect(JSON.stringify(history)).toContain("PRIVATE LINE");
+    await refreshObservations({ work: { canUseObservation: () => false }, run: { now: () => Promise.resolve({ wallTimeMs: 0, monotonicMs: 0 } as never) } }, history);
+    expect(JSON.stringify(history)).not.toContain("PRIVATE LINE");
+    expect(JSON.stringify(reduceBefore({ history, cut: history.length, standsIn: [] }))).not.toContain("PRIVATE LINE");
+  }
+});
+
+it("行数太多时最早的合成一条数目，一次退一批", () => {
+  type Row = { text: string; receipt?: string; folded?: number };
+  const rows: Row[] = Array.from({ length: 300 }, (_, n) => ({ text: `r${n}`, receipt: `r${n}` }));
+  const make = (count: number): Row => ({ text: `${count} earlier`, folded: count });
+  const folded = foldReceipts(rows, make);
+  expect(folded[0]).toEqual({ text: "64 earlier", folded: 64 });
+  expect(folded).toHaveLength(237);
+  expect(foldReceipts(folded, make)).toBe(folded);
+  // Nothing before the cut moves until a whole batch is due.
+  expect(foldReceipts([...folded, ...rows.slice(0, 19)], make)[0]).toEqual({ text: "64 earlier", folded: 64 });
+  expect(foldReceipts([...folded, ...rows.slice(0, 20)], make)[0]).toEqual({ text: "128 earlier", folded: 128 });
+  expect(foldReceipts(rows, make, 0)).toEqual([{ text: "300 earlier", folded: 300 }]);
+  // What was started in the background may still be going on: its line, the only place with its handle, goes last.
+  const running = [{ ...rows[0]!, standing: true as const }, ...rows.slice(1)];
+  expect(foldReceipts(running, make)[0]).toBe(running[0]);
+  expect(foldReceipts(running, make, 1).map(row => row.text)).toEqual(["r0", "298 earlier", "r299"]);
+  expect(foldReceipts(running, make, 0)).toHaveLength(1);
+});
+
+describe("放不下时一档一档收", () => {
+  const step = (n: number, text: string, extra: object = {}) => [
+    assistantToolsRecord(`thinking ${n}`, [{ id: `c${n}`, name: "send", input: { n } }]),
+    toolResultRecord({ callId: `c${n}`, name: "send", text, rereadable: false, ...extra }),
+  ];
+  const size = (rows: readonly { text: string }[]) => rows.reduce((sum, row) => sum + row.text.length, 0);
+  const fit = (limit: number) => (rows: readonly { text: string }[]) => size(rows) <= limit;
+  const earlier = { role: "user" as const, text: `Never touch the database. ${"detail ".repeat(400)}`, preserve: true, source: "user" as const };
+  const task = { role: "user" as const, text: "Fix the export.", preserve: true, source: "user" as const, attachHere: true as const };
+  const history = [...openingToHistory([earlier, task]), ...step(1, "a".repeat(4_000)), ...step(2, "b".repeat(4_000), { unknownOutcome: true }), ...step(3, "c".repeat(9_000))];
+  const release = (limit: number) => releaseHistory({ history, fits: fit(limit), windowTokens: 100_000, keepTailRatio: 0 })?.history;
+
+  it("先收旧步骤，再截最近一步，最后才动更早的原话；这一轮的任务始终原样", () => {
+    const first = release(17_500)!;
+    expect(first.some((row) => row.text === "c".repeat(9_000))).toBe(true);
+    expect(first.some((row) => row.text === earlier.text)).toBe(true);
+    expect(first.some((row) => row.text.includes("a".repeat(500)))).toBe(false);
+    const cut = release(10_000)!;
+    expect(cut.some((row) => row.text.includes("cut to fit this window"))).toBe(true);
+    expect(cut.some((row) => row.text === earlier.text)).toBe(true);
+    const pointed = release(7_000)!;
+    expect(pointed.some((row) => row.text.includes("earlier-message-not-shown") && row.text.includes("Never touch the database."))).toBe(true);
+    for (const rows of [first, cut, pointed]) {
+      expect(rows.some((row) => row.text === task.text)).toBe(true);
+      // The write nobody knows the outcome of is never reduced.
+      expect(rows.some((row) => row.text === "b".repeat(4_000))).toBe(true);
+    }
+    expect(release(2_000)).toBeUndefined();
+  });
+
+  it("技能正文只在放不下时拿掉，留下的那行不带它的字", () => {
+    const skilled = [...openingToHistory([task]), ...step(1, "SECRET METHOD ".repeat(50)).map((row) => row.kind === "tool-result" ? { ...row, skillAccess: (): boolean => true } : row), ...step(2, "done")];
+    const normal = reduceBefore({ history: compactionProjection(skilled), cut: 3, standsIn: [] });
+    expect(size(normal)).toBeGreaterThan(700);
+    const rows = releaseHistory({ history: skilled, fits: fit(900), windowTokens: 100_000, keepTailRatio: 0 })!.history;
+    expect(rows.some((row) => row.text.includes("SECRET METHOD"))).toBe(false);
+    expect(rows.some((row) => row.skillAccess)).toBe(false);
+  });
+});
+
+it("每轮会变的指令能排到对话后面、任务前面；不说就还在最前面", () => {
+  const transcript = [{ kind: "text", role: "system", text: "static" }, { kind: "text", role: "system", zone: "dynamic", text: "today" },
+    { kind: "text", role: "user", text: "earlier" }, { kind: "text", role: "assistant", text: "reply" }, { kind: "text", role: "user", text: "task", attachHere: true }] as const;
+  const order = (build: typeof buildOpenAICompatibleBody, params: object): string[] => {
+    const body = JSON.parse(new TextDecoder().decode(build({ model: "m", messages: [], transcript, params }))) as { messages?: { content: string }[]; input?: { content: string }[] };
+    return (body.messages ?? body.input)!.map((one) => one.content);
+  };
+  for (const build of [buildOpenAICompatibleBody, buildResponsesBody] as (typeof buildOpenAICompatibleBody)[]) {
+    expect(order(build, {})).toEqual(["static", "today", "earlier", "reply", "task"]);
+    expect(order(build, { dynamicSystem: "before-task" })).toEqual(["static", "earlier", "reply", "today", "task"]);
+  }
+});

@@ -132,6 +132,7 @@ describe("subagent-uncertain-effects", () => {
         // Its own outcome stays "completed"; the subtree's unknown write rides along as a separate flag.
         expect(t.result("middle")?.text).toMatch(/subagent completed: /u);
         expect(t.result("middle")?.text).toContain("reconcile-required: a write in this subagent's tree has an unknown outcome (EFFECT_RECONCILE_REQUIRED)");
+        expect(t.result("middle")).toMatchObject({ outcome: "returned", unknownOutcome: true });
         expect(t.result("again")).toMatchObject({ outcome: "failed", errorCode: "EFFECT_PAUSED_FOR_RECONCILE" });
         expect(t.commands()).toBe(1);
         const states = new Map(t.runtime.subagents.list().map(one => [one.key.split(".").at(-1), one.state]));

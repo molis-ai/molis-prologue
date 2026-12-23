@@ -34,7 +34,9 @@ export function buildResponsesBody(input: Parameters<ProtocolAdapter["buildBody"
   if (attachments?.length && !attach) {
     throw createPrologueError("MODEL_REQUEST_INVALID", "An image needs a user message.");
   }
+  let task = 0;
   for (const m of transcript) {
+    if (m.kind === "text" && m.attachHere && params.dynamicSystem === "before-task") task = items.length;
     if (m.kind === "text") {
       if (m.role === "system") {
         (m.zone === "dynamic" ? dynamicSystem : staticSystem).push(m.text);
@@ -56,7 +58,8 @@ export function buildResponsesBody(input: Parameters<ProtocolAdapter["buildBody"
   }
   const payload: Record<string, unknown> = {
     model, stream: true, store: false,
-    input: [...[...staticSystem, ...dynamicSystem].map(content => ({ role: "system", content })), ...items],
+    input: [...staticSystem.map(content => ({ role: "system", content })), ...items.slice(0, task),
+      ...dynamicSystem.map(content => ({ role: "system", content })), ...items.slice(task)],
   };
   if (params.temperature !== undefined) payload.temperature = params.temperature;
   if (params.maxOutputTokens !== undefined) payload.max_output_tokens = params.maxOutputTokens;

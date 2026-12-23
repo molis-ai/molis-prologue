@@ -1033,7 +1033,7 @@ describe("压缩保留：并发、取消与预算", () => {
     await runtime.shutdown();
   }, 20_000);
 
-  it("候选缩短但仍装不下窗口时不提交 compacted，原 history 仍在", async () => {
+  it("候选缩短但仍装不下窗口：最近那批截短，摘要照用，同一跑接着做", async () => {
     const huge = `recent required result ${"BLOCK ".repeat(4_000)}`;
     const probe: MemoryHostPrepareProbe = {};
     let asked = 0;
@@ -1078,10 +1078,11 @@ describe("压缩保留：并发、取消与预算", () => {
     });
     const terminal = await waitTerminal(run, seen);
     expect(asked).toBe(1);
-    expect(seen.some((event) => event.type === "compacted")).toBe(false);
-    expect(terminal.type).toBe("failed");
-    expect(terminal.type === "failed" && terminal.error.code).toBe("CONTEXT_BUDGET_EXCEEDED");
-    expect(probe.prepareCount).toBe(4);
+    expect(seen.some((event) => event.type === "compacted")).toBe(true);
+    expect(terminal.type).toBe("completed");
+    expect(probe.prepareCount).toBe(5);
+    expect(probe.bodyText).toContain("short prefix summary");
+    expect(probe.bodyText).toContain("cut to fit this window");
     const replayed = await session.replay(run.ref);
     expect(
       replayed.some((event) => event.type === "tool-result" && "text" in event && event.text.includes("recent required result")),

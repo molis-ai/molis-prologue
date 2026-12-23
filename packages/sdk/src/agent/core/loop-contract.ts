@@ -307,6 +307,9 @@ export interface AgentLoopInput {
 /** Only the validated replacement may be offered to the Session writer. */
 export type PublishCheckpoint = (next: {
   readonly volatile: boolean;
+  /** Content was taken out that no part stands for. */
+  readonly released?: true;
+  readonly sources?: readonly string[];
   readonly parts: readonly import("../../context/core/index.js").SnapshotPart[];
   readonly covered: readonly { readonly runId?: string; readonly through: number | "end" }[];
 }, assertActive: () => void) => Promise<void>;

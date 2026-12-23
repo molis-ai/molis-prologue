@@ -41,6 +41,8 @@
 
 **跑过不等于过了。** 非零退出不算，**超时也不算**：`CommandReceipt` 没有把 `exitCode` 和 `timedOut` 绑死，Host 完全可以两样都报（命令自己写完退了 0，包着它的那层因为子进程占着管道而超时），那一笔的退出码不该被当成结论。
 
+**又跑了一次同样的命令、得到同样的结果，不算往前推**（2026-12-23）。比的是命令、怎么结束的和输出，输出里的用时和时刻不比，同一次测试每次报的都不同；别的数字照比，「失败 5 个」到「失败 1 个」就是往前推了。App 自己登记的命令工具没有命令回执，比它交回的结果。后台命令没有结果可比，起了一条不同的才算。以前跑一次就算一次，反复跑同一条测试就永远不会停。
+
 **卡死计数只在「这一轮什么也没往前推」时才加。** 按轮数一律加的话，一个正在稳步干活的循环也会被判成卡死，人看到的是一个进展良好却被掐掉的任务。基线从 **0** 起，不是从「还没量过」起——Run 开始时账上确实是零份回执，拿「没有基线」当「没进展」会让第一次判就把刚干完活的循环算成原地打转。
 
 **卡死到上限发 `failed`，不发 `completed`。** 假装完成是最坏的收场：人会以为目标达成了，而它可能一轮都没往前走过。错误里带上还差哪几条。
@@ -55,4 +57,4 @@
 
 JSON 条件 { kind: "verifier", verifierId, params?, label? } 只存声明，createRuntime 的 objectiveVerifiers 按 id 装配。输入是当前 session 和 run 引用、去除命令输出的真实 evidence、可读时的 board 和 boundNode、params、signal。应用自行约束板内范围。返回 { status: "met" | "continue" | "park" | "stalled", progressDigest? }。摘要为进度标识，不作权限或达成凭证。应用函数须只读。校验器缺失、非法返回或抛错都不能报达成。
 
-有明确等待、审批、待答、未决写或运行中的子任务时先让出，目标保持 open，不调用校验器，不累计停滞。裁决优先级 park > stalled > continue > met。停滞主动交回时仍报 SESSION_OBJECTIVE_STALLED。新插话、实际文件与命令回执、成功的写工具回执、关联任务格改变和有变化的 progressDigest 属于进展。无关板变化不能续命。人停止 Run 后不改目标，不自动重试。取消或并发改目标后原判定无权提交。setObjective、objective、closeObjective 是 App 入口，noteObjective 退役。校验器不能通过传入的对象改 Session 或板。
+有明确等待、审批、待答、未决写或运行中的子任务时先让出，目标保持 open，不调用校验器，不累计停滞。裁决优先级 park > stalled > continue > met。停滞主动交回时仍报 SESSION_OBJECTIVE_STALLED。新插话、实际文件回执、命令跑出了新的结果、成功的写工具回执、关联任务格改变和有变化的 progressDigest 属于进展。无关板变化不能续命。人停止 Run 后不改目标，不自动重试。取消或并发改目标后原判定无权提交。setObjective、objective、closeObjective 是 App 入口，noteObjective 退役。校验器不能通过传入的对象改 Session 或板。

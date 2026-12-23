@@ -33,6 +33,7 @@ function snapshotParentForSubagent(
   const parentContext: AgentContextOptions = Object.freeze({
     ...(context.timeZone === undefined ? {} : { timeZone: context.timeZone }),
     ...(context.microCompaction === undefined ? {} : { microCompaction: Object.freeze({ ...context.microCompaction }) }),
+    ...(context.keepTailRatio === undefined ? {} : { keepTailRatio: context.keepTailRatio }),
     ...(context.projectTrusted === undefined ? {} : { projectTrusted: context.projectTrusted }),
     ...(context.homeInstructions === undefined
       ? {}
@@ -42,6 +43,48 @@ function snapshotParentForSubagent(
       : {}),
   });
   return { parentPromptMessages, parentContext };
+}
+
+/** Who may read an output again: the same session, role and folders. An App's own tool runner limits it to its own Run. */
+export function observationScopeOf(workspace: Pick<RuntimeScope["workspace"], "get">, of: {
+  readonly session: string; readonly character: string; readonly run: string | null | undefined;
+  readonly rootRef: AgentLaunch["rootRef"]; readonly workspaces: AgentLaunch["frozenWorkspaces"];
+}): string {
+  const roots = [of.rootRef, ...(of.workspaces?.parentReads ? of.workspaces.workspaces.map(one => one.rootRef) : [])];
+  return JSON.stringify([of.session, of.character, of.run,
+    roots.map(ref => ref && [ref.id, ref.revision, workspace.get(ref)?.trusted])]);
+}
+
+/**
+ * What stands behind each source of a stored output right now: the same registered tool, the same Skill. An output whose source
+ * is gone, replaced or not `visible` here may not be used, whatever its text still says.
+ */
+export function observationBindings(workspace: Pick<RuntimeScope["workspace"], "get">, of: {
+  readonly visible: ReadonlySet<string>;
+  readonly registrationOf: (name: string) => object | undefined;
+  readonly dynamicTools: AgentLaunch["dynamicTools"];
+  readonly skillNames: readonly string[] | undefined;
+  readonly skillSnapshot: AgentLaunch["skillSnapshot"];
+}): (source: ObservationSource) => object | undefined {
+  const { visible } = of;
+  const skills = new Map<string, object | undefined>();
+  return (source) => {
+    if (typeof source === "string") {
+      if (!visible.has(source) || source === "find-tools") return undefined;
+      return of.dynamicTools.find(one => one.registration.name === source)?.registration ?? of.registrationOf(source);
+    }
+    if ("check" in source) {
+      try { source.check(); return source; }
+      catch { return undefined; }
+    }
+    if ("resource" in source) return source; // life and scope checked by the resource owner
+    if (of.skillNames && !of.skillNames.includes(source.skill)) return undefined;
+    if (!skills.has(source.skill)) {
+      const entry = of.skillSnapshot.catalog({ capabilities: [...visible], ids: [source.skill] }).entries[0];
+      skills.set(source.skill, entry?.fromRoot && !workspace.get(entry.fromRoot)?.trusted ? undefined : entry?.ref);
+    }
+    return skills.get(source.skill);
+  };
 }
 
 /**
@@ -225,32 +268,13 @@ export function wireRunCollaborators(
    * 归属**每次过门现取**：这一条 Run 里接管过的话，之后那几笔待批
    * 记的是新角色——冻在这里的话，人看到的永远是开跑时那个人。
    */
-  const outputScope = () => {
-    const roots = [rootRef, ...(frozenWorkspaces?.parentReads ? frozenWorkspaces.workspaces.map(one => one.rootRef) : [])];
-    return JSON.stringify([session.ref.id, runCells.character.ref.id, launch.runTool ? runCells.currentRunId : null,
-      roots.map(ref => ref && [ref.id, ref.revision, scope.workspace.get(ref)?.trusted])]);
-  };
-  function currentBindings() {
-    const visible = new Set(launch.splitSpecs().all.map(tool => tool.name));
-    const skills = new Map<string, object | undefined>();
-    return (source: ObservationSource) => {
-      if (typeof source === "string") {
-        if (!visible.has(source) || source === "find-tools") return undefined;
-        return launch.dynamicTools.find(one => one.registration.name === source)?.registration ?? invoker.registrationOf?.(source);
-      }
-      if ("check" in source) {
-        try { source.check(); return source; }
-        catch { return undefined; }
-      }
-      if ("resource" in source) return source; // life and scope checked by the resource owner
-      if (launch.frozen.skillNames && !launch.frozen.skillNames.includes(source.skill)) return undefined;
-      if (!skills.has(source.skill)) {
-        const entry = launch.skillSnapshot.catalog({ capabilities: [...visible], ids: [source.skill] }).entries[0];
-        skills.set(source.skill, entry?.fromRoot && !scope.workspace.get(entry.fromRoot)?.trusted ? undefined : entry?.ref);
-      }
-      return skills.get(source.skill);
-    };
-  }
+  const outputScope = () => observationScopeOf(scope.workspace, { session: session.ref.id, character: runCells.character.ref.id,
+    run: launch.runTool ? runCells.currentRunId : null, rootRef, workspaces: frozenWorkspaces });
+  const currentBindings = () => observationBindings(scope.workspace, {
+    visible: new Set(launch.splitSpecs().all.map(tool => tool.name)),
+    registrationOf: name => invoker.registrationOf?.(name),
+    dynamicTools: launch.dynamicTools, skillNames: launch.frozen.skillNames, skillSnapshot: launch.skillSnapshot,
+  });
   const canReadObservation = (id: string, nowMs: number, use: "history" | "projection" | "confirm" = "history") => {
     const bindingOf = currentBindings();
     return (use === "projection" || bindingOf("read-resource") !== undefined) &&

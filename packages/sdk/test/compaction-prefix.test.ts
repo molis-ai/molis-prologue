@@ -205,10 +205,16 @@ describe.each(["anthropic-compatible", "openai-compatible"] as const)("same-pref
         expect(summary.tools).toEqual(parent.tools);
         expect(summary.tools?.length).toBeGreaterThan(0);
         expect(summary.messages.slice(0, parent.messages.length)).toEqual(parent.messages);
+        // Nothing but the request to summarize follows, and nothing that makes a provider render the prefix differently.
+        expect(summary.messages).toHaveLength(parent.messages.length + 1);
+        expect(summary).not.toHaveProperty("tool_choice");
         expect(JSON.stringify(summary.messages.at(-1))).toContain("snapshot-task-");
         expect(bodies[2]).toContain("STATIC-SCOPE");
         expect(bodies[2]).toContain("DYNAMIC-SCOPE");
-        expect(bodies[2]).toContain("r2");
+        // The newest step stays word for word after compaction. It is not part of what is summarized.
+        expect(bodies[2]).toContain("r1");
+        expect(bodies[2]).not.toContain("r2");
+        expect(bodies[3]).toContain("r2");
       } else {
         expect(cold).toBe(1);
         expect(bodies[2]).not.toContain("STATIC-SCOPE");

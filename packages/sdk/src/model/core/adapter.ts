@@ -66,6 +66,8 @@ export type ModelKnob =
   | "reasoningReplay"
   | "reasoningSummary"
   | "compactThresholdTokens"
+  /** 每轮会变的系统指令能不能排在对话后面。见 `ModelParams.dynamicSystem`。 */
+  | "dynamicSystem"
   | "includeUsage";
 
 export const ALL_KNOBS: readonly ModelKnob[] = [
@@ -81,6 +83,7 @@ export const ALL_KNOBS: readonly ModelKnob[] = [
   "reasoningReplay",
   "reasoningSummary",
   "compactThresholdTokens",
+  "dynamicSystem",
 ];
 
 /**
@@ -141,6 +144,16 @@ export interface ModelParams {
   readonly reasoningSummary?: "auto" | "concise" | "detailed";
   /** Opt into server-side compaction on endpoints supporting it. */
   readonly compactThresholdTokens?: number;
+  /**
+   * Where the instructions that change from run to run (`zone: "dynamic"`) go. Left out, they follow the static ones, ahead
+   * of the conversation. `"before-task"` puts them after the recorded conversation, right before this run's task.
+   *
+   * A service that caches by exact prefix then keeps hitting on everything said before: with them in front, one changed
+   * word there makes every new run read the whole conversation again at full price. Opt-in, because some chat templates
+   * refuse a system message that is not the first; it holds for this run's own target only, never for a fallback or a
+   * model it switches to.
+   */
+  readonly dynamicSystem?: "before-task";
 }
 
 /**
@@ -183,7 +196,7 @@ export function sameNativeTarget(left: ModelTarget, right: ModelTarget): boolean
 export function paramsForTarget(start: ModelTarget & { readonly params?: ModelParams }, target: ModelTarget): ModelParams {
   const params = start.params ?? {};
   if (sameNativeTarget(start, target)) return params;
-  const { reasoningReplay: _replay, reasoningSummary: _summary, compactThresholdTokens: _compact, thinking, ...rest } = params;
+  const { reasoningReplay: _replay, reasoningSummary: _summary, compactThresholdTokens: _compact, dynamicSystem: _place, thinking, ...rest } = params;
   // Whether a model takes an explicit "off" is known only for the one it was chosen for; others may refuse the field.
   const portable: ModelParams = thinking === undefined || thinking === "disabled" ? rest : { ...rest, thinking };
   // A model switch cannot turn private data into a presentation stream.
@@ -385,6 +398,7 @@ const KNOB_KEYS: Readonly<Record<ModelKnob, keyof ModelParams>> = {
   reasoningReplay: "reasoningReplay",
   reasoningSummary: "reasoningSummary",
   compactThresholdTokens: "compactThresholdTokens",
+  dynamicSystem: "dynamicSystem",
   includeUsage: "includeUsage",
 };
 
@@ -453,6 +467,9 @@ export function assertParamsSupported(adapter: Pick<ProtocolAdapter, "protocol" 
   }
   if (params.compactThresholdTokens !== undefined && (!Number.isSafeInteger(params.compactThresholdTokens) || params.compactThresholdTokens <= 0)) {
     throw createPrologueError("MODEL_PARAM_UNSUPPORTED", "compactThresholdTokens must be a positive integer.");
+  }
+  if (params.dynamicSystem !== undefined && params.dynamicSystem !== "before-task") {
+    throw createPrologueError("MODEL_PARAM_UNSUPPORTED", "dynamicSystem must be before-task.");
   }
   if (params.includeUsage !== undefined && typeof params.includeUsage !== "boolean") {
     throw createPrologueError(

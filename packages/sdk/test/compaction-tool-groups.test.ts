@@ -421,7 +421,7 @@ describe("压缩保留完整工具批次", () => {
       await result.runtime.shutdown();
     }, 20_000);
 
-    it("超大末批无法缩短：溢出入口跳过并失败，已发生的读取不重放", async () => {
+    it("超大末批没有旧段可压：对方说放不下就截短这一批再送，已发生的读取不重放", async () => {
       const probe: MemoryHostPrepareProbe = {};
       const result = await startMixed({
         protocol,
@@ -431,12 +431,13 @@ describe("压缩保留完整工具批次", () => {
         overflowAt: 2,
         probe,
       });
-      expect(result.terminal.type).toBe("failed");
+      expect(result.terminal.type).toBe("completed");
       expect(result.asked).toBe(0);
-      expect(result.seen.some((one) => one.type === "compacted")).toBe(false);
+      expect(result.seen.find((one) => one.type === "compacted")).toMatchObject({ withoutSummary: true });
       expect(result.seen.filter((one) => one.type === "tool-result")).toHaveLength(8);
       expect(result.fileReads).toBe(8);
-      expect(probe.prepareCount).toBe(2);
+      expect(probe.prepareCount).toBe(3);
+      expect(probe.bodyText).toContain("cut to fit this window");
       const final = probe.bodies?.at(-1);
       expect(final).toEqual(expect.any(String));
       expect(pairing(protocol, final as string)).toEqual({ orphaned: [], missingResults: [] });

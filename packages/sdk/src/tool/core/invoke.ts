@@ -93,6 +93,8 @@ export interface ToolObservation {
    * 这次工具结果带给模型的图片引用，字节在协议派出时由 Host 填入。
    */
   readonly imageRef?: ExactRef<"resource">;
+  /** Something dispatched on the way has no known end: this result does not say it is done, and it must not be repeated. */
+  readonly unknownOutcome?: true;
   /** 提醒消费方：这段东西来自外部，是数据不是指令。 */
   readonly untrusted: true;
 }
@@ -226,8 +228,8 @@ export function observationSourcesOf(result: object | string): readonly Observat
 
 type ToolProduct =
   | string
-  | { readonly text: string; readonly image?: Uint8Array; readonly imageRef?: never; readonly toolReferences?: readonly string[] }
-  | { readonly text: string; readonly image?: never; readonly imageRef: ExactRef<"resource"> };
+  | { readonly text: string; readonly image?: Uint8Array; readonly imageRef?: never; readonly toolReferences?: readonly string[]; readonly unknownOutcome?: true }
+  | { readonly text: string; readonly image?: never; readonly imageRef: ExactRef<"resource">; readonly unknownOutcome?: true };
 
 export interface ToolRunner {
   (input: {
@@ -254,7 +256,7 @@ export interface ToolRunner {
      */
     readonly waitForInput?: <T>(work: Promise<T>) => Promise<T>;
     /** Collect a committed child result only after the original dispatch receipt is closed. */
-    readonly afterDispatch?: (collect: () => Promise<string>) => void;
+    readonly afterDispatch?: (collect: () => Promise<ToolProduct>) => void;
     /** 问题打开后、开始等之前。同步处理器里立刻回答也不会丢。 */
     readonly onQuestion?: (question: InputQuestion) => void;
     /** 问题落定后、把结果交回模型之前（回答、过期、取消都算）。 */
@@ -710,7 +712,8 @@ export function createToolInvoker(input: {
 
   /** 终态回执按回放键记着。**回放只回原回执，不重跑。** */
   const finishObservation = async (registration: ToolRegistration, product: ToolProduct, signal?: AbortSignal) => {
-    const result = await publishObservation(registration, product, signal);
+    const published = await publishObservation(registration, product, signal);
+    const result = typeof product !== "string" && product.unknownOutcome ? { ...published, unknownOutcome: true as const } : published;
     const attached = typeof product === "string" ? undefined : contextTextOf(product);
     const sources = observationSourcesOf(product);
     if (attached !== undefined && !closed && !signal?.aborted) {
@@ -1122,8 +1125,8 @@ export function createToolInvoker(input: {
       };
 
       let body: ToolProduct = "";
-      let collectResult: (() => Promise<string>) | undefined;
-      const afterDispatch = (collect: () => Promise<string>): void => { collectResult = collect; };
+      let collectResult: (() => Promise<ToolProduct>) | undefined;
+      const afterDispatch = (collect: () => Promise<ToolProduct>): void => { collectResult = collect; };
       let preparedEffect: Effect | undefined;
       let writeTracker: ReturnType<typeof observeDispatchedWrites> | undefined;
       const hasUnknownWrite = (): boolean => {

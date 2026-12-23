@@ -75,6 +75,16 @@ export {
   type ConversationHistorySource,
 } from "./conversation.js";
 export {
+  answeredByPerson,
+  foldedReceiptsFact,
+  foldReceipts,
+  standingReceipt,
+  isReceiptLine,
+  outcomeUnknown,
+  RELEASED_NOTE,
+  toolReceiptFact,
+} from "./tool-receipt.js";
+export {
   assertInvariantsHeld,
   compact,
   isContextOverflow,

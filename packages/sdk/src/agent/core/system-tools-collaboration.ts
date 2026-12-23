@@ -190,12 +190,16 @@ function parseDispatchRequest(
   };
 }
 
+/** A report whose tree holds a write nobody knows the end of says so beside its text, not only in it. */
+type Reported = string | { readonly text: string; readonly unknownOutcome: true };
+const reported = (text: string, unknown: boolean): Reported => unknown ? { text, unknownOutcome: true } : text;
+
 /** 这一族的执行体。 */
 export function collaborationTools(tool: ToolContext) {
   const { input, text, exactCharacter } = tool;
 
   return {
-    async dispatchSubagent({ args, afterDispatch, abort, signal }: ToolCall): Promise<string> {
+    async dispatchSubagent({ args, afterDispatch, abort, signal }: ToolCall): Promise<Reported> {
       if (input.dispatchSubagent === undefined) {
         throw createPrologueError(
           "TOOL_UNAVAILABLE",
@@ -224,11 +228,11 @@ export function collaborationTools(tool: ToolContext) {
        * 回给模型的**只有摘要和引用**（`describeSubagentReport`：终态、摘要、可续跑引用），
        * 外加一句「这是有界摘要」——完整回报按引用分页去读。
        */
-      const summarize = (report: SubagentReport): string =>
-        [
+      const summarize = (report: SubagentReport): Reported =>
+        reported([
           describeSubagentReport(dispatched.handle, report),
           `[bounded summary, not the full report; read the original final assistant result with await-subagents refs=["${dispatched.handle.ref.id}"] mode="all" timeoutMs=0 reportOffset=0]`,
-        ].join("\n");
+        ].join("\n"), report.reconcileRequired === true);
       if (dispatched.collect !== undefined && afterDispatch !== undefined) {
         const collect = dispatched.collect;
         afterDispatch(async () => summarize(await collect()));
@@ -264,7 +268,7 @@ export function collaborationTools(tool: ToolContext) {
       }
       return summarize(dispatched.report);
     },
-    async awaitSubagents(call: ToolCall): Promise<string> {
+    async awaitSubagents(call: ToolCall): Promise<Reported> {
       const { args } = call;
       if (input.subagents === undefined) {
         throw createPrologueError(
@@ -312,7 +316,7 @@ export function collaborationTools(tool: ToolContext) {
        * 一次错误的话，模型会以为那几个孩子出事了，而它们只是还没
        * 干完。
        */
-      return [
+      return reported([
         ...outcome.settled.map((one) =>
           `${describeSubagentReport(one.handle, one.report)}${one.handle.state === "reconcile-required"
             ? "\n  currently reconcile-required: an unresolved write in this tree must not be repeated." : ""}\n[bounded summary, not the full report; read the original final assistant result with await-subagents refs=["${one.handle.ref.id}"] mode="all" timeoutMs=0 reportOffset=0]`,
@@ -322,7 +326,7 @@ export function collaborationTools(tool: ToolContext) {
         outcome.timedOut && capped ? `(one call waits at most ${String(waitMs)} ms; call await-subagents again to keep waiting)` : "",
       ]
         .filter((line) => line.length > 0)
-        .join("\n");
+        .join("\n"), outcome.settled.some(one => one.report.reconcileRequired === true || one.handle.state === "reconcile-required"));
     },
     async steerSubagent({ args }: ToolCall): Promise<string> {
       if (input.subagents === undefined) {

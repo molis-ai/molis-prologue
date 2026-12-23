@@ -296,9 +296,14 @@ export function freezeAgentRecipe(
 
   // 包的配置作为一层进来，判据在 `configWith` 上——纯模型调用那条路也用它。
   const layered = configWith(installed);
-  // The run's own say on clearing old observations comes last, as its window and threshold do.
-  const config = input_context?.microCompaction === undefined ? layered : Object.freeze({ ...layered,
-    context: Object.freeze({ ...layered.context, microCompaction: microCompaction(layered.context.microCompaction, input_context.microCompaction, "AGENT_START_INVALID") }) });
+  // The run's own say on clearing old observations and on the tail it keeps comes last, as its window and threshold do.
+  const { microCompaction: clearing, keepTailRatio } = input_context ?? {};
+  if (keepTailRatio !== undefined && !(keepTailRatio >= 0 && keepTailRatio <= 1)) {
+    throw createPrologueError("AGENT_START_INVALID", "context.keepTailRatio must be between 0 and 1.");
+  }
+  const config = clearing === undefined && keepTailRatio === undefined ? layered : Object.freeze({ ...layered,
+    context: Object.freeze({ ...layered.context, microCompaction: microCompaction(layered.context.microCompaction, clearing, "AGENT_START_INVALID"),
+      ...(keepTailRatio !== undefined && { compaction: Object.freeze({ ...layered.context.compaction, keepTailRatio }) }) }) });
   /*
    * 摘要实现和两个标量在这一跑装配时冻一份。显式 per-Run 优先，
    * 没有才用已登记槽和配置默认。子任务只拿这份，不拿父亲的包、

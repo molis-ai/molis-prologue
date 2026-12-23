@@ -349,6 +349,22 @@ describe("会话目标", () => {
     expect((await session.objective())?.state).toBe("stalled");
   }, 40_000);
 
+  it.each([["结果一样", 1, "stalled"], ["结果变了", 0, "open"]] as const)("反复跑同一条命令，%s", async (_what, second, state) => {
+    const runs = (id: string) => ({ frames: [`data: ${JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id,
+      type: "function", function: { name: "run-command", arguments: JSON.stringify({ executable: "npm", argv: ["test"] }) } }] } }] })}\n`, "data: [DONE]\n"] });
+    const codes = [1, second];
+    const { runtime, rootRef, session } = await ready([runs("k1"), says("还没过"), runs("k2"), says("还没过"), says("停在这里")], {
+      // Read once for each start of the command.
+      npm: { get exitCode() { return codes.length > 1 ? codes.shift() : codes[0]; } } as { exitCode: number },
+    });
+    await session.setObjective({ description: "改好 a.ts", conditions: [{ kind: "changed-files", paths: ["a.ts"] }], maxStalledTurns: 1 });
+    await turn(runtime, session, rootRef);
+    const after = await session.objective();
+    // 第一次跑是进展，第二次跑出同样的结果不是：到上限就停。结果变了的那次要再说一遍才停。
+    expect(after?.state).toBe("stalled");
+    expect((await session.replay((await session.terminalRuns())[0]!)).filter((event) => event.type === "objective-checked")).toHaveLength(state === "stalled" ? 2 : 3);
+  }, 40_000);
+
   it("**在往前走就不算卡死**，哪怕还没达成", async () => {
     /*
      * 按轮数一律加卡死计数的话，一个正在稳步干活的循环也会被判成卡死

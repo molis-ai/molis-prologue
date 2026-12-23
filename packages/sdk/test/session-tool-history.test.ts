@@ -245,7 +245,7 @@ describe("续聊携带真实工具事实", () => {
       expect(batch).toEqual([]);
       expect(older).toContain("historical-read");
       if (missing) expect(older).toContain(result!.errorCode);
-      expect(body).not.toContain("Review ".repeat(100));
+      expect(body).toContain("Review ".repeat(400));
       expect(nativePendingTools(body)).toBe(false);
     } finally { await runtime.shutdown(); }
   });

@@ -31,7 +31,7 @@ export function buildOpenAICompatibleBody(input: {
 }): Uint8Array {
   const params = input.params ?? {};
   const transcript = input.transcript ?? textTranscript(input.messages);
-  const { messages, attachIndex } = openaiMessages(transcript, params.reasoningReplay === true);
+  const { messages, attachIndex } = openaiMessages(transcript, params.reasoningReplay === true, params.dynamicSystem === "before-task");
   const payload: Record<string, unknown> = {
     model: input.model,
     stream: true,
@@ -432,7 +432,7 @@ export function createOpenAICompatibleParser(
   return { push: lines.push, finish, fail, ...(options?.reasoningReplay && { nativeContent: () => replay }) };
 }
 
-function openaiMessages(transcript: readonly WireMessage[], replay: boolean): {
+function openaiMessages(transcript: readonly WireMessage[], replay: boolean, dynamicLater: boolean): {
   readonly messages: OpenAIWireMessage[];
   readonly attachIndex: number | undefined;
 } {
@@ -493,8 +493,10 @@ function openaiMessages(transcript: readonly WireMessage[], replay: boolean): {
   flushToolImages();
   const offset = staticSystem.length + dynamicSystem.length;
   const rawAttach = explicitAttach ?? lastTextUser;
+  // 不知道这一轮的任务是哪一条，就还放在最前面。
+  const at = dynamicLater && explicitAttach !== undefined ? explicitAttach : 0;
   return {
-    messages: [...staticSystem, ...dynamicSystem, ...body],
+    messages: [...staticSystem, ...body.slice(0, at), ...dynamicSystem, ...body.slice(at)],
     attachIndex: rawAttach === undefined ? undefined : rawAttach + offset,
   };
 }

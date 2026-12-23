@@ -8,7 +8,7 @@ import { runtimeSubagents } from "./runtime-subagents.js";
 import type { Runtime } from "./runtime.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { answerAndContinue } from "./answer-continuation.js";
-import { runtimeStartAgentRun } from "./start-agent-run.js";
+import { runtimeCompactSession, runtimeStartAgentRun } from "./start-agent-run.js";
 import { runtimeRefreshMcp, runtimeConnectMcp, runtimeReadMcpResource, runtimeReadMcpPrompt, runtimeAdoptMcpTools } from "./runtime-mcp.js";
 import { runtimeParseResource, runtimeParseDocument, runtimeExtractFromSource, runtimeIngestSourceFrom, runtimeDiscoverSkillsIn } from "./runtime-resources.js";
 import { runtimeShutdown, runtimeListOpenWork } from "./runtime-lifecycle.js";
@@ -399,6 +399,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     },
     answerAndContinue: request => answerAndContinue(scope, request),
     startAgentRun: (startInput) => runtimeStartAgentRun(scope, startInput),
+    compactSession: (input) => runtimeCompactSession(scope, input),
 
     shutdown: () => runtimeShutdown(scope),
   };

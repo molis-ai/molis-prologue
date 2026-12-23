@@ -1302,6 +1302,7 @@ export interface AgentContextOptions {
     readonly compactAboveTokens?: number;
     readonly continueWhenCompactionFails?: boolean;
     readonly microCompaction?: Partial<MicroCompactionLimits>;
+    readonly keepTailRatio?: number;
     readonly dynamicInstructions?: readonly {
         readonly origin: string;
         readonly text: string;
@@ -1422,6 +1423,16 @@ export interface RunSpend {
     readonly toolCalls: number;
 }
 
+agent/core/compact-stored.d.ts :: SessionCompaction
+export type SessionCompaction = {
+    readonly status: "compacted";
+    readonly replaced: number;
+    readonly usage: readonly UsageReceipt[];
+} | {
+    readonly status: "skipped";
+    readonly usage: readonly UsageReceipt[];
+};
+
 agent/core/compaction-history.d.ts :: AgentOpeningMessage
 export type AgentOpeningMessage = {
     readonly skillAccess?: () => boolean;
@@ -1439,6 +1450,11 @@ export type AgentOpeningMessage = {
         readonly runId?: string;
         readonly through: number | "end";
     };
+    readonly settled?: true;
+    readonly receipt?: string;
+    readonly standing?: true;
+    readonly released?: true;
+    readonly folded?: number;
     readonly attachHere?: true;
 };
 
@@ -1451,6 +1467,8 @@ export interface AgentControl {
         readonly replyOnly: true;
     }): void;
     requestYield(child: ExactRef<"subagent">): void;
+    compact(): void;
+    takeCompactionRequest(): boolean;
     takeYield(): readonly ExactRef<"subagent">[];
     pause(): void;
     resume(): void;
@@ -2117,6 +2135,7 @@ agent/core/system-tools-context.d.ts :: InnerCallScope
 export interface InnerCallScope {
     readonly parentCallId?: string;
     readonly usedSource?: (name: ObservationSource) => void;
+    readonly leftUnknown?: () => void;
     readonly signal?: AbortSignal;
     readonly waitForInput?: <T>(work: Promise<T>) => Promise<T>;
 }
@@ -3387,6 +3406,10 @@ export interface Runtime {
         readonly policy: PolicySnapshot;
         readonly evidence: EvidenceLedger;
     }>;
+    compactSession(input: Omit<Parameters<Runtime["startAgentRun"]>[0], "start" | "history" | "queued" | "onAccepted"> & {
+        readonly start: Omit<StartRunInput, "messages">;
+        readonly signal?: AbortSignal;
+    }): Promise<import("../../agent/core/index.js").SessionCompaction>;
     readonly posture: Posture;
     readonly approval: ApprovalStance;
     loadPolicySnapshot(id: string): Promise<PolicySnapshot>;
@@ -3684,8 +3707,10 @@ context/core/compaction.d.ts :: SnapshotPart
 export type SnapshotPart = {
     readonly kind: "summary";
     readonly text: string;
+    readonly boundary?: string;
 } | {
     readonly kind: "excerpt";
+    readonly boundary?: string;
     readonly source: ContextCompactionSource;
     readonly origin?: string;
     readonly text: string;
@@ -3762,6 +3787,7 @@ type HistoryFact = {
     readonly observationIds?: readonly string[];
     readonly skillBound?: true;
     readonly rereadable?: true;
+    readonly unknownOutcome?: true;
     readonly kind: "tool-result";
     readonly name: string;
     readonly callId: string;
@@ -8703,7 +8729,7 @@ export declare function createAdapterRegistry<T extends {
 }>(adapters: readonly T[], kind?: string): (protocol: string) => T;
 
 model/core/adapter.d.ts :: ModelKnob
-export type ModelKnob = "temperature" | "maxOutputTokens" | "toolChoice" | "parallelToolCalls" | "structuredOutput" | "thinking" | "thinkingOff" | "reasoningEffort" | "reasoningReplay" | "reasoningSummary" | "compactThresholdTokens" | "includeUsage";
+export type ModelKnob = "temperature" | "maxOutputTokens" | "toolChoice" | "parallelToolCalls" | "structuredOutput" | "thinking" | "thinkingOff" | "reasoningEffort" | "reasoningReplay" | "reasoningSummary" | "compactThresholdTokens" | "dynamicSystem" | "includeUsage";
 
 model/core/adapter.d.ts :: ModelParams
 export interface ModelParams {
@@ -8718,6 +8744,7 @@ export interface ModelParams {
     readonly reasoningReplay?: boolean;
     readonly reasoningSummary?: "auto" | "concise" | "detailed";
     readonly compactThresholdTokens?: number;
+    readonly dynamicSystem?: "before-task";
 }
 
 model/core/adapter.d.ts :: prepareWire
@@ -9371,6 +9398,7 @@ export type ModelEvent = Readonly<{
     observationIds?: readonly string[];
     skillBound?: true;
     rereadable?: true;
+    unknownOutcome?: true;
     outcome?: "returned" | "failed";
     errorCode?: string;
     deniedBy?: import("../../kernel/core/index.js").DeniedBy;
@@ -9629,6 +9657,7 @@ export type ModelEvent = Readonly<{
     type: "compacted";
     replaced: number;
     usageRecorded?: boolean;
+    withoutSummary?: true;
 }> | Readonly<{
     type: "completed";
     stopReason?: StopReason;
@@ -14106,6 +14135,7 @@ export interface ToolObservation {
     readonly truncated: boolean;
     readonly resourceRef: ExactRef<"resource"> | undefined;
     readonly imageRef?: ExactRef<"resource">;
+    readonly unknownOutcome?: true;
     readonly untrusted: true;
 }
 
@@ -14115,10 +14145,12 @@ type ToolProduct = string | {
     readonly image?: Uint8Array;
     readonly imageRef?: never;
     readonly toolReferences?: readonly string[];
+    readonly unknownOutcome?: true;
 } | {
     readonly text: string;
     readonly image?: never;
     readonly imageRef: ExactRef<"resource">;
+    readonly unknownOutcome?: true;
 };
 
 tool/core/invoke.d.ts :: ToolRunner
@@ -14132,7 +14164,7 @@ export interface ToolRunner {
         readonly abort?: ToolAbort;
         readonly origin?: EffectOrigin;
         readonly waitForInput?: <T>(work: Promise<T>) => Promise<T>;
-        readonly afterDispatch?: (collect: () => Promise<string>) => void;
+        readonly afterDispatch?: (collect: () => Promise<ToolProduct>) => void;
         readonly onQuestion?: (question: InputQuestion) => void;
         readonly onQuestionClosed?: (closed: InputQuestionClosed) => void;
         readonly signal?: AbortSignal;

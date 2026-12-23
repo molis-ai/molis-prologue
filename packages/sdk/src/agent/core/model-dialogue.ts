@@ -111,23 +111,36 @@ export function prefixSummary(input: AgentLoopInput, state: { currentTarget: Mod
     };
     const visible = input.guards.microCompaction ? microCompactObservations(history, input.guards.microCompaction) : history;
     const dialog = projectDialogue(input, target, adapter, [...visible, tail]);
-    if (windowTokensUsed(prefix, [...visible, tail], dialog.tools, input.guards.tokenCounter) > windowTokens) return;
-    if (prior.declarations !== dialog.declarations || prior.transcript.length >= dialog.transcript.length ||
+    const sent = prior.transcript.length;
+    if (prior.declarations !== dialog.declarations || sent >= dialog.transcript.length ||
         !prior.transcript.every((item, i) => matches(item, dialog.transcript[i]))) return;
+    // Ask right after the last request. What came since stays word for word (the cut never passes it, see `prepareCompaction`),
+    // so the summary does not need it, and leaving it out keeps the whole call inside both the window and the cached prefix.
+    const known = visible.slice(0, sent - dialog.prompt.messages.length);
+    if (windowTokensUsed(prefix, [...known, tail], dialog.tools, input.guards.tokenCounter) > windowTokens) return;
+    const upTo = <T>(rows: readonly T[]): T[] => [...rows.slice(0, sent), rows.at(-1)!];
     await assertSources();
     if (signal.aborted) return;
+    // `toolChoice` is left out, not set to none: a provider that renders tools into the prompt drops them for none, and the
+    // whole prefix this call exists to reuse is read again. A reply that calls a tool anyway is not a summary; see below.
     const { structured: _shape, toolChoice: _choice, ...params } = paramsForTarget(parent, target);
     const run = await startSummary({
       start: {
         ...target, messages: [...dialog.prompt.messages, { role: "user", text: tail.text }],
         tools: dialog.tools,
-        params: { ...params, ...(dialog.tools.length && adapter.supports.includes("toolChoice") && { toolChoice: "none" as const }) },
+        params,
         ...(parent.promptCache && { promptCache: parent.promptCache }),
         ...(timeoutMs === undefined ? {} : { timeoutMs }),
       },
-      parentThrough: prior.transcript.length, assertSources, transcript: dialog.transcript, listedTools: dialog.listedTools, messages: dialog.messages,
+      parentThrough: sent, assertSources, transcript: upTo(dialog.transcript), listedTools: dialog.listedTools, messages: upTo(dialog.messages),
       observation: dialog.observation, signal,
     });
-    return collectSummary(run, signal, report, "owned", input.guards.maxSummaryBytes);
+    let calledTool = false;
+    const stop = run.subscribe(event => { if (event.type === "tool-call") calledTool = true; });
+    try {
+      const summary = await collectSummary(run, signal, report, "owned", input.guards.maxSummaryBytes);
+      // Nothing it asked for ran. Without a summary here the compactor writes one the cold way.
+      return calledTool ? undefined : summary;
+    } finally { stop(); }
   };
 }
