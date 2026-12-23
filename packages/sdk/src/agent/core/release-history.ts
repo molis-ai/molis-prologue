@@ -35,7 +35,8 @@ function newestStep(history: Rows): number {
   for (let at = history.length - 1; at >= 0; at -= 1) {
     const record = history[at]!;
     if (record.kind === "assistant-tools" || (record.kind === "text" && record.role === "assistant" && record.toolRound === undefined)) return at;
-    if (record.toolRound === undefined) continue;
+    // 那一步已经收过时，夹在它中间的话还带着它的编号，但那句话不是一步。
+    if (record.toolRound === undefined || (record.source !== "tool-result" && !record.toolCall)) continue;
     while (at > 0 && history[at - 1]!.toolRound === record.toolRound) at -= 1;
     return at;
   }
@@ -117,7 +118,7 @@ export function releaseHistory(input: {
   // 任务之后的话都是这一轮的：只动它前面的。
   const task = candidate.findIndex(record => record.attachHere);
   const words = candidate.flatMap((record, index) => index < task && record.kind === "text" && record.preserve && !record.receipt &&
-    record.folded === undefined && !record.toolRound && (record.source === "user" || record.source === "context-data") &&
+    record.folded === undefined && !record.toolCall && (record.source === "user" || record.source === "context-data") &&
     record.text.length > QUOTED_WORDS * 4 ? [index] : []);
   for (let count = 1; words.length > 0; count = Math.min(words.length, count * 2)) {
     const pointed = new Set(words.slice(0, count));

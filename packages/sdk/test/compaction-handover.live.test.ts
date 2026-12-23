@@ -99,6 +99,96 @@ it("人在工具跑着时插了一句：还没给模型看过的结果不收，�
 
 const mails = Array.from({ length: 6 }, (_, n): Step => [{ name: "send-mail", args: { to: `person-${n}@example.com` } }]);
 
+/** A command that takes a while and prints a lot; only its receipt says which one it was. */
+const slowTests: DynamicTool = { registration: { name: "run-tests", description: "Run the tests", effectKind: "exec", timeoutMs: 5_000, parameters: { type: "object", properties: { n: { type: "integer" } } } },
+  run: async ({ args }) => { await new Promise((resolve) => setTimeout(resolve, 40)); return `${"output ".repeat(330)}MIDDLE-${String(args.n)}.\n${"output ".repeat(330)}`; } };
+const tests = (count: number, from: number): Step[] => Array.from({ length: count }, (_, n) => [{ name: "run-tests", args: { n: from + n } }]);
+const roomy: RoundOptions = { window: 1_000_000, above: 900_000 };
+/** The person adds something, and the App passes on a refusal, while the round's first command is still running. */
+const whileItRuns = (): NonNullable<RoundOptions["onEvent"]> => {
+  let calls = 0;
+  return (event, control) => {
+    if (event.type !== "tool-call" || ++calls !== 1) return;
+    void control.steer({ text: "<said while it ran>" }); void control.steer({ text: "<declined: disk is full>", source: "app" });
+  };
+};
+const everyWord = (body: string, words: readonly string[]): void => {
+  for (const one of words) expect(body.split(one)).toHaveLength(2);
+  const places = words.map((one) => body.indexOf(one));
+  expect(places).toEqual([...places].sort((a, b) => a - b));
+};
+
+it.each([false, true])("前几轮说的话，等到这一轮才压时也一句不丢、先后不变，做完的命令照样收成一行（会话什么都不存：%s）", async (ephemeral) => {
+  await lab(async ({ round, bodies, made }) => {
+    await round("one", "<open-1>", tests(3, 0), { ...roomy, onEvent: whileItRuns() });
+    await round("two", "<open-2>", tests(1, 10), roomy);
+    expect(made()).toBe(0);
+    const seen = await round("three", "<open-3>", tests(8, 20));
+    expect(kinds(seen).at(-1)).toBe("completed");
+    expect(made()).toBeGreaterThan(0);
+    const body = bodies.at(-1)!;
+    everyWord(body, ["<open-1>", "<said while it ran>", "<declined: disk is full>", "<open-2>", "<open-3>"]);
+    for (const n of [0, 1, 2, 10]) expect(body).not.toContain(`MIDDLE-${n}.`);
+    expect(body).toContain("tool-receipt");
+  }, { tools: [slowTests], toolNames: ["run-tests"], ephemeral });
+});
+
+it("App 隐去过一部分开场时，留下的那几句照样是人的话；隐去的不会回来", async () => {
+  await lab(async ({ round, bodies, runtime }) => {
+    runtime().hooks.register({ id: "adds-material", event: "prompt-submit", handler: (context) =>
+      Promise.resolve({ kind: "rewrite" as const, input: [{ role: "user", text: "HOOK MATERIAL" }, ...(context.input as { messages: object[] }).messages] }) });
+    const said = new Map<string, string>();
+    const go = (key: string, words: string, steps: Step[], of: RoundOptions = {}) => round(key, words, steps, { ...of,
+      start: { readOpening: ({ runRef }) => Promise.resolve({ status: "original", user: [said.get(runRef.id)!] }), onAccepted: (ref) => { said.set(ref.id, words); } } });
+    await go("one", "<open-1>", tests(3, 0), { ...roomy, onEvent: whileItRuns() });
+    await go("two", "<open-2>", tests(1, 10), roomy);
+    await go("three", "<open-3>", tests(8, 20));
+    everyWord(bodies.at(-1)!, ["<open-1>", "<said while it ran>", "<declined: disk is full>", "<open-2>", "<open-3>"]);
+    // Only this round's own.
+    expect(bodies.at(-1)!.split("HOOK MATERIAL")).toHaveLength(2);
+  }, { tools: [slowTests], toolNames: ["run-tests"] });
+});
+
+it("第一轮没要会话历史，它整理好的那份下一轮照样接着用，不再压一遍", async () => {
+  await lab(async ({ round, bodies, made }) => {
+    await round("one", "<open-1>", tests(12, 0), { fresh: true });
+    const summaries = made();
+    expect(summaries).toBeGreaterThan(0);
+    const seen = await round("two", "<open-2>", []);
+    expect(kinds(seen).at(-1)).toBe("completed");
+    expect(kinds(seen)).not.toContain("compaction-started");
+    expect(made()).toBe(summaries);
+    expect(bodies.at(-1)).toContain(`summary-${summaries}`);
+    everyWord(bodies.at(-1)!, ["<open-1>", "<open-2>"]);
+  }, { tools: [slowTests], toolNames: ["run-tests"] });
+});
+
+it("交给上下文包的历史只有公开的几格，不管这一跑存不存得下检查点", async () => {
+  await lab(async ({ round, runtime, session, target }) => {
+    await round("one", "<open-1>", tests(2, 0), roomy);
+    const started = await runtime().startAgentRun({ session: session(), tools: [slowTests], history: "session", context: { windowTokens: 1_000_000 },
+      agent: { toolNames: ["run-tests"], idempotencyKey: "no-compactor" }, start: { ...target(), promptCache: "off", messages: [{ role: "user", text: "<open-2>" }] } });
+    await new Promise<void>((resolve) => { started.run.subscribe((event) => { if (event.type === "completed" || event.type === "failed") resolve(); }); });
+    const keys = new Set(started.pack.conversation.flatMap((row) => Object.keys(row)));
+    for (const internal of ["settled", "receipt", "cursor", "snapshot", "standing", "released", "folded"]) expect([...keys]).not.toContain(internal);
+  }, { tools: [slowTests], toolNames: ["run-tests"] });
+});
+
+it("命令还没跑完时补的一大段，换到小窗口也接得下去：改成开头加出处", async () => {
+  await lab(async ({ round, bodies }) => {
+    const long = `<long begins> ${"detail ".repeat(8_000)}`;
+    let said = false;
+    await round("one", "Fix it.", [[{ name: "run-tests", args: { n: 1 } }], [{ name: "run-tests", args: { n: 2 } }]], { window: 1_000_000, above: 900_000,
+      onEvent: (event, control) => { if (event.type === "tool-call" && !said) { said = true; void control.steer({ text: long }); } } });
+    for (const key of ["two", "three"]) {
+      const seen = await round(key, "Go on.", [], { window: 12_000, above: 9_000 });
+      expect(kinds(seen).at(-1)).toBe("completed");
+      expect(bodies.at(-1)).toContain("earlier-message-not-shown");
+      expect(bodies.at(-1)).toContain("<long begins>");
+    }
+  }, { tools: [tool("run-tests", "exec", () => "done")], toolNames: ["run-tests"] });
+});
+
 it("放不下时先截短最近的长输出，做过的外发和还在跑的命令各一行都在", async () => {
   await lab(async ({ round, bodies }) => {
     const seen = await round("one", "Mail everyone.", [[{ name: "start-command", args: { executable: "sleep", argv: ["30"] } }], ...mails, [{ name: "print", args: {} }]],

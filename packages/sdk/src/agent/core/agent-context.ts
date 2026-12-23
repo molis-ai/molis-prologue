@@ -472,6 +472,8 @@ export function withRunOpening(
   pack: ContextPack, opening: readonly AgentOpeningMessage[], carried: readonly QueuedInput[],
   tracked?: readonly TrackedHistoryMessage[],
 ): readonly AgentOpeningMessage[] {
+  // 只由排队里的话开的一跑没有别的任务：附件挂在人说的那句上，没有就挂在最后带进来的那句，不能落到以前的话上。
+  const task = opening.some((one) => one.attachHere) ? undefined : carried.findLast((one) => one.source === "person") ?? carried.at(-1);
   return [
     ...recordedOpening(tracked ?? pack.conversation, tracked),
     ...opening,
@@ -479,9 +481,10 @@ export function withRunOpening(
      * 从会话排队里带进来的那几条，排在本轮任务之后，和这一跑里收下的补充同一个样子：人的原样，
      * 应用 / 同伴的以数据包裹。保留到压缩之后——它们是人交代的话。
      */
-    ...carried.map((one) => one.source === "person"
+    ...carried.map((one) => ({ ...(one.source === "person"
       ? { role: "user" as const, text: one.text, source: "user" as const, origin: "steer", preserve: true }
       : { role: "user" as const, text: wrapInputNote(one.source, one.text), source: "context-data" as const, origin: "steer", preserve: true }),
+    ...(one === task && { attachHere: true as const }) })),
   ];
 }
 

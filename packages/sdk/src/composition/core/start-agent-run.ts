@@ -528,7 +528,7 @@ async function startAgentRunHere(
   // 存下的那一份要么整份用，要么整份不用：来源有一样这一跑不能用了，就从原始记录开。工具面定了才判得出。
   const tracked = conversation === undefined ? undefined : openHistory(conversation.turns, checkpoint,
     observationsUsable(scope, tools, runCells.character.ref.id, new Set(tools.splitSpecs().all.map(tool => tool.name))), (await scope.runtime.readClock()).wallTimeMs);
-  const historyMessages = checkpoint && tracked ? historyForPack(tracked) : tracked;
+  const historyMessages = tracked && historyForPack(tracked);
 
   // 装上下文：召回的材料、已接受的注入、人的那段话（钩子可改可拦）、按预算打包、冻这一次的策略快照。
   // 这一段一半是 await、一半是同步，也留在编排里。
@@ -707,7 +707,8 @@ async function startAgentRunHere(
   const opened = splitPack(assembledContext.pack);
   tools.toolSpecs(); // 开跑前算一遍工具面：参数分支点了没登记的参数（SCENARIO_PACK_INVALID）是配错，在 Run 起来前失败、零模型调用。
   // 排队输入最后才接上：Session 开跑那一刻真正带走的才进开场（撤回的那一句不进模型）。
-  const unchanged = checkpoint !== undefined && keepsHistory(historyMessages ?? [], assembledContext.pack.conversation);
+  // 不带历史开的一跑两边都是空的，也算没变：它存下的检查点照样给下一跑用。
+  const unchanged = keepsHistory(historyMessages ?? [], assembledContext.pack.conversation);
   const openingWith = (kept: typeof carried) => withRunOpening(assembledContext.pack, opened.opening, kept, unchanged ? tracked : undefined);
 
   /*
@@ -871,7 +872,8 @@ function openHistory(
   checkpoint: AgentLaunch["checkpoint"], usable: UsableObservation, nowMs: number,
 ): readonly TrackedHistoryMessage[] {
   if (checkpoint?.snapshot?.sources?.some(id => !usable(id, nowMs))) checkpoint.forget();
-  return historyWithCheckpoint(turns, checkpoint);
+  // 存不下「压到了哪里」的会话（临时的、App 隐去过开场的），这一跑自己照样会压：哪些是人的话、哪一步已经做完，同样要说清。
+  return historyWithCheckpoint(turns, checkpoint ?? {});
 }
 
 /** The history is open and belongs to exactly the Run described. Compact it and save where it reached. */

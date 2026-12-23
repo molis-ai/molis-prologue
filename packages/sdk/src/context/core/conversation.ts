@@ -191,8 +191,9 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
       for (let i = batch; i < out.length; i += 1) {
         const { receipt, ...row } = out[i]!;
         const keep = whole || waiting.size > 0;
+        // 一步还没结束时说的话夹在它中间，也排在它里面，但不是它的一部分：这一步收成一行，那句话照样留着。
         out[i] = { ...row, toolRound, ...((lasting || keep) && { preserve: true }),
-          ...(tracking && lasting && !keep && { settled: true as const, ...(receipt !== undefined && { receipt }) }) };
+          ...(tracking && lasting && !keep && !row.preserve && { settled: true as const, ...(receipt !== undefined && { receipt }) }) };
       }
       scopedScripts.clear();
       lasting = false;
@@ -221,7 +222,8 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
           ? { role: "user", text: entry.text, origin, source: "user" }
           : dataMessage(origin, "context-data", { kind: "input-note", source: entry.source, text: entry.text }));
         // 人说过的话一句不丢，哪一轮说的都一样：后说的盖过先说的，而哪一句被盖过了，摘要说了不算。
-        if (tracking && (entry.source === undefined || entry.steerId || entry.carried)) out[out.length - 1] = { ...out[out.length - 1]!, preserve: true };
+        // App 隐去一部分之后留下的开场也标着 app，那里面还是人的话；隐去的那些根本到不了这里。
+        if (tracking && (entry.source !== "peer" || entry.steerId || entry.carried)) out[out.length - 1] = { ...out[out.length - 1]!, preserve: true };
         if (entry.steerId !== undefined && entry.carried !== undefined) {
           quiet.add(entry.steerId);
           out.push(dataMessage(origin, "runtime", { kind: "input-carried", steerId: entry.steerId }));

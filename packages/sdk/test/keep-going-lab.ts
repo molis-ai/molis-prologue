@@ -20,6 +20,10 @@ export interface RoundOptions {
   readonly agent?: Partial<StartAgentRun["agent"]>;
   readonly promptCache?: "best-effort" | "off";
   readonly onEvent?: (event: ModelEvent, control: AgentControl) => void;
+  /** Started without asking for the session's history, as an App starts a first round. */
+  readonly fresh?: boolean;
+  /** How the App gives earlier openings back, and where it learns which Run it started. */
+  readonly start?: Pick<StartAgentRun, "readOpening" | "onAccepted">;
 }
 
 export interface Lab {
@@ -41,6 +45,8 @@ export async function lab(use: (lab: Lab) => Promise<void>, options: {
   readonly tools?: readonly DynamicTool[];
   readonly toolNames?: readonly string[];
   readonly files?: Readonly<Record<string, string>>;
+  /** The session keeps nothing, so no Run can save where it compacted to. */
+  readonly ephemeral?: boolean;
   readonly runtime?: Partial<Parameters<typeof createRuntime>[0]>;
   /** What the model says to this request, instead of the next step. */
   readonly reply?: (body: string) => string | undefined;
@@ -67,6 +73,8 @@ export async function lab(use: (lab: Lab) => Promise<void>, options: {
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n\ndata: [DONE]\n\n`);
   });
+  // 机器停顿几秒时别由服务端先断掉空闲连接：那样断的是试验台，不是要测的东西。
+  server.keepAliveTimeout = 0;
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (address === null || typeof address === "string") throw new Error("loopback required");
@@ -79,7 +87,7 @@ export async function lab(use: (lab: Lab) => Promise<void>, options: {
   const authorize = async () => (await runtime.workspace.authorize({ path: project })).ref;
   const summarize: ContextCompactor = () => Promise.resolve(`summary-${++made}`);
   try {
-    let session = await runtime.sessions.create(), credentialRef = await secret(), rootRef = await authorize();
+    let session = await runtime.sessions.create(options.ephemeral ? { ephemeral: true } : {}), credentialRef = await secret(), rootRef = await authorize();
     const target = () => ({ protocol: "openai-compatible" as const, endpoint: `http://127.0.0.1:${address.port}/chat`, model: "test", credentialRef });
     const recipe = async (of: RoundOptions) => {
       const stage = of.material === undefined ? undefined
@@ -107,7 +115,7 @@ export async function lab(use: (lab: Lab) => Promise<void>, options: {
       round: async (key, said, steps, of = {}) => {
         queue = [...steps];
         const { agent, ...rest } = await recipe(of);
-        const started = await runtime.startAgentRun({ ...rest, history: "session", agent: { ...agent, idempotencyKey: key },
+        const started = await runtime.startAgentRun({ ...rest, ...of.start, ...(!of.fresh && { history: "session" as const }), agent: { ...agent, idempotencyKey: key },
           start: { ...start(of), messages: [{ role: "user", text: said }] } });
         return ended(started.run, (event) => of.onEvent?.(event, started.control));
       } });

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { foldReceipts, historyWithCheckpoint, isReceiptLine, projectSnapshotPart } from "../src/context/core/index.js";
+import { foldReceipts, historyForPack, historyWithCheckpoint, isReceiptLine, projectSnapshotPart } from "../src/context/core/index.js";
 import { buildOpenAICompatibleBody } from "../src/model/plugin/openai-compatible.js";
 import { buildResponsesBody } from "../src/model/plugin/openai-responses.js";
 import { compactionProjection, openingToHistory, reduceBefore, toolResultRecord, assistantToolsRecord } from "../src/agent/core/compaction-history.js";
-import { recordedOpening } from "../src/agent/core/agent-context.js";
+import { recordedOpening, withRunOpening } from "../src/agent/core/agent-context.js";
 import { refreshObservations } from "../src/agent/core/loop-boundary.js";
 import { releaseHistory } from "../src/agent/core/release-history.js";
 
@@ -55,6 +55,24 @@ describe("压到哪里为止，重开时按同一套规则收", () => {
     expect(rows.find(isReceiptLine)!.text).toContain("already ran and were not undone");
   });
 
+  it("一步还没结束时说的话不跟着那一步收掉：人补的、App 替人转的拒绝理由都一字不动", () => {
+    const steer = (steerId: string, text: string, source?: "app"): Fact => ({ kind: "user", text, steerId, ...(source && { source }) } as Fact);
+    const during = [turn("a", [said("go"), call("run-command", "c1", { executable: "pnpm", argv: ["test"] }), steer("s1", "别动数据库"), steer("s2", "declined: 磁盘快满了", "app"),
+      { kind: "steer-applied", steerId: "s1" } as Fact, result("run-command", "c1", long),
+      call("read", "c2", { path: "a.ts" }), steer("s3", "用中文写提示"), result("read", "c2", "file text", { outcome: "returned", rereadable: true }), { kind: "assistant", text: "Old reply." }])];
+    const check = (rows: readonly { readonly text: string }[]) => {
+      const text = rows.map((row) => row.text).join("\n");
+      for (const words of ["别动数据库", "declined: 磁盘快满了", "用中文写提示"]) expect(text.split(words)).toHaveLength(2);
+      expect(text).toContain('"kind":"tool-receipt"');
+      expect(text).not.toContain("noise ".repeat(40));
+      expect(text).not.toContain("file text");
+    };
+    check(historyWithCheckpoint(during, covered("a")));
+    // A round that opens with the whole of it, and then compacts itself.
+    const history = openingToHistory(recordedOpening(historyWithCheckpoint(during, {}), historyWithCheckpoint(during, {})));
+    check(reduceBefore({ history: compactionProjection(history, history.length), cut: history.length, standsIn: [] }));
+  });
+
   it("没被压过的历史一条不少，只是知道哪几步以后能收", () => {
     const rows = historyWithCheckpoint(turns, {});
     expect(rows.map((row) => row.text).join("\n")).toContain("noise ".repeat(400).trim());
@@ -67,6 +85,17 @@ describe("压到哪里为止，重开时按同一套规则收", () => {
     expect(again.visible).toBe(projectSnapshotPart(part).visible);
     expect(projectSnapshotPart({ kind: "summary", text: "So far so good." }).visible).not.toBe(again.visible);
   });
+});
+
+it("只由排队里的话开的一跑，附件挂在新来的话上，不挂到以前的任务", () => {
+  const before = historyWithCheckpoint([turn("a", [said("OLD TASK")])], {});
+  type Carried = Parameters<typeof withRunOpening>[2];
+  const anchor = (carried: readonly object[], opening: Parameters<typeof withRunOpening>[1] = []) =>
+    openingToHistory(withRunOpening({ conversation: historyForPack(before) } as never, opening, carried as Carried, before)).filter((row) => row.attachHere).map((row) => row.text);
+  const note = { inputId: "q1", source: "app", text: "NEW NOTE" }, words = { inputId: "q2", source: "person", text: "NEW WORDS" };
+  expect(anchor([note])).toEqual([expect.stringContaining("NEW NOTE")]);
+  expect(anchor([words, note])).toEqual(["NEW WORDS"]);
+  expect(anchor([note], [{ role: "user", text: "NEW TASK", source: "user", preserve: true, attachHere: true }])).toEqual(["NEW TASK"]);
 });
 
 it("一份输出被收回后，它留下的那一行也跟着没了", async () => {
