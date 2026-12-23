@@ -5,6 +5,7 @@ import {
   elicitResponse,
   isElicitRequest,
   readElicitRequest,
+  pingResponse,
   readServerRequest,
   type ElicitReply,
   type ElicitRequest,
@@ -376,7 +377,9 @@ export async function openMcpHttp(input: {
             if (!streaming) return;
             for (const payload of events.push(chunk)) {
               listenAgainMs = LISTEN_AGAIN_MS;
-              hear(input.spec.onNotification, payload);
+              const asked = readServerRequest(payload);
+              if (asked?.method === "ping") answerPing(asked);
+              else hear(input.spec.onNotification, payload);
             }
           },
         });
@@ -629,8 +632,9 @@ export async function openMcpHttp(input: {
         if (sealed || inputPost.requestId === undefined) return;
         const asked = readServerRequest(payload);
         if (asked !== undefined) {
-          // 对方在这一笔的流里反过来问人。别的服务端请求这一册不支持：不答，也不认领。
+          // 对方在这一笔的流里反过来问人，或者问还在不在。别的服务端请求这一册不支持：不答，也不认领。
           if (isElicitRequest(asked)) void answerElicitation(asked, personWait);
+          else if (asked.method === "ping") answerPing(asked);
           return;
         }
         const frame = readJsonRpcReply(payload);
@@ -824,6 +828,10 @@ export async function openMcpHttp(input: {
     } finally {
       call.release();
     }
+  };
+
+  const answerPing = (asked: ServerRequest): void => {
+    void post({ body: new TextEncoder().encode(encodeJsonRpcPayload(pingResponse(asked.id))), expectReply: false, rpcMethod: asked.method }).catch(() => undefined);
   };
 
   const request = (

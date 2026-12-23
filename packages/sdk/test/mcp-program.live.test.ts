@@ -160,6 +160,34 @@ describe.skipIf(!isolated)("和程序来往", () => {
   });
 });
 
+describe.skipIf(!isolated)("两笔请求之间", () => {
+  it("程序说清单变了，当场就听得到，不用等下一笔", async () => {
+    const heard: string[] = [];
+    const session = await start(await hostOf(), { onNotification: (method) => heard.push(method) });
+    await call(session, "later", { then: "change" });
+    await expect.poll(() => heard).toEqual(["notifications/tools/list_changed"]);
+    expect(session.hearing()).toBe(0);
+  });
+
+  it("程序自己退了，App 当场知道", async () => {
+    const host = await hostOf(), { ref } = await host.authorizeRoot({ path: project });
+    let ended = 0;
+    const session = await openMcpStdio({ port: host, clientName: "test", now: async () => performance.now(), onClosed: () => { ended += 1; },
+      spec: { rootRef: ref, executable: "node", argv: [SERVER, outside, "-", address] } });
+    open.push(session);
+    await call(session, "later", { then: "end" });
+    await expect.poll(() => ended).toBe(1);
+    expect(session.hearing()).toBeUndefined();
+    await expect(call(session, "probe")).rejects.toMatchObject({ code: "MCP_NOT_CONNECTED" });
+  });
+
+  it("程序问还在不在，答它一声", async () => {
+    const session = await start(await hostOf());
+    await call(session, "later", { then: "ping" });
+    await expect.poll(async () => await call(session, "answers")).toEqual({ "are-you-there": {} });
+  });
+});
+
 describe("HTTP 服务器自己的事件流", () => {
   const changed = `data: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" })}\n\n`;
   /** 一个真的 HTTP 服务器；`listen` 决定它怎么答 GET。 */
@@ -254,6 +282,21 @@ describe("HTTP 服务器自己的事件流", () => {
     await new Promise((resolve) => setTimeout(resolve, 1_300));
     expect([asked, gets.length, barred.hearing()]).toEqual([1, 3, undefined]);
     await barred.close();
+  });
+
+  it("服务器在事件流里问还在不在，答它一声", async () => {
+    const answered: unknown[] = [];
+    serve((reply) => { reply.writeHead(200, { "content-type": "text/event-stream" }); reply.write(`data: ${JSON.stringify({ jsonrpc: "2.0", id: 7, method: "ping" })}\n\n`); });
+    const [serving] = web.listeners("request") as ((request: IncomingMessage, reply: ServerResponse) => void)[];
+    web.removeAllListeners("request");
+    web.on("request", (request: IncomingMessage, reply: ServerResponse) => {
+      let body = "";
+      request.on("data", (part) => { body += part; }).on("end", () => { if (body && JSON.parse(body).method === undefined) answered.push(JSON.parse(body)); });
+      serving!(request, reply);
+    });
+    const session = await connect(() => undefined);
+    await expect.poll(() => answered).toEqual([{ jsonrpc: "2.0", id: 7, result: {} }]);
+    await session.close();
   });
 
   it("App 自己列工具时，开连接不先列一遍", async () => {

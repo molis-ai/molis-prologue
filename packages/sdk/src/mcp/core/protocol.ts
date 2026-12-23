@@ -801,3 +801,8 @@ export function readPromptResult(result: Readonly<Record<string, unknown>>): Mcp
     dropped,
   };
 }
+
+/** The answer to a server asking whether anyone is still there. One that hears nothing back ends the session. */
+export function pingResponse(id: string | number): Readonly<Record<string, unknown>> {
+  return { jsonrpc: "2.0", id, result: {} };
+}

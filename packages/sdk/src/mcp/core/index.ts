@@ -72,6 +72,7 @@ export {
   listPromptsRequest,
   listResourcesRequest,
   readCapabilities,
+  pingResponse,
   readServerRequest,
   type ServerRequest,
   readPromptList,

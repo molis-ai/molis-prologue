@@ -5,6 +5,7 @@ import {
   elicitResponse,
   isElicitRequest,
   readElicitRequest,
+  pingResponse,
   readServerRequest,
   type ElicitReply,
   type ElicitRequest,
@@ -148,6 +149,8 @@ export const DEFAULT_MCP_REQUEST_TIMEOUT_MS = 30_000;
  * 不认的窗口（App 自己包的 Host 没把 `waitMs` 递下去）当场就回，没有这一下就成了不让出的空转。
  */
 const EMPTY_READ_BACKOFF_MS = 10;
+/** How long one read between requests waits before it starts over. */
+const IDLE_READ_MS = 30_000;
 
 type StdioReply = { readonly ok: true; readonly result: Readonly<Record<string, unknown>> }
   | { readonly ok: false; readonly error: unknown };
@@ -582,6 +585,10 @@ export async function openMcpStdio(input: {
         for (const line of read.others) {
           const asked = readServerRequest(line);
           if (asked === undefined) { hear(input.spec.onNotification, line); continue; }
+          if (asked.method === "ping") {
+            void input.port.writeInteractive({ sessionId: opened.sessionId, text: `${JSON.stringify(pingResponse(asked.id))}\n` }).catch(() => undefined);
+            continue;
+          }
           if (!isElicitRequest(asked)) continue;
           newlyAsked.push(asked);
         }
@@ -643,7 +650,7 @@ export async function openMcpStdio(input: {
   };
 
   /** 空手而回之后歇一下（见 `EMPTY_READ_BACKOFF_MS`）。请求结束时立刻撤表。 */
-  const backOff = (ms: number, signal: AbortSignal): Promise<void> => {
+  const backOff = (ms: number, signal: AbortSignal, keepAlive = true): Promise<void> => {
     if (signal.aborted) return Promise.resolve();
     return new Promise((resolve) => {
       let done = false;
@@ -654,9 +661,22 @@ export async function openMcpStdio(input: {
         signal.removeEventListener("abort", finish);
         resolve();
       };
-      const disarm = armBoundedTimeout(ms, finish, { keepAlive: true });
+      const disarm = armBoundedTimeout(ms, finish, { keepAlive });
       signal.addEventListener("abort", finish, { once: true });
     });
+  };
+
+  /**
+   * Between requests too: what the server says on its own, and that it has ended, are heard when they happen. A request under way shares
+   * the read (`pump`).
+   */
+  let listening = false;
+  const listen = async (): Promise<void> => {
+    listening = true;
+    try {
+      while (!closed) if (!await pump(IDLE_READ_MS)) await backOff(EMPTY_READ_BACKOFF_MS, sessionEnded.signal, false);
+    } catch { /* The next request says why. */ }
+    finally { listening = false; }
   };
 
   const handshakeLost = (method: string): ReturnType<typeof createPrologueError> =>
@@ -883,13 +903,14 @@ export async function openMcpStdio(input: {
     const listed = input.spec.listTools === false ? { tools: Object.freeze([]) } : await listToolsOn({ request, maxListPages }, hello.capabilities,
       input.spec.trustReadOnlyHint === true, handshakeControl);
     ready = true;
+    void listen();
     return {
       ...listed,
       serverName: hello.serverName,
       capabilities: hello.capabilities,
       maxListPages,
       trustReadOnlyHint: input.spec.trustReadOnlyHint === true,
-      hearing: () => closed ? undefined : gaps,
+      hearing: () => closed || !listening ? undefined : gaps,
       request,
       close,
     };
