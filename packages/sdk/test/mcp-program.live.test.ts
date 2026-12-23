@@ -140,8 +140,10 @@ describe.skipIf(!isolated)("App 替人起的程序（`program`）", () => {
 describe.skipIf(!isolated)("和程序来往", () => {
   it("关掉时先让它的输入结束：它来得及把东西存好；不肯走的照样结束", async () => {
     const host = await hostOf();
-    const saving = await start(host, { program: { env: { LAST_WORDS: "1" } } });
+    const heard: string[] = [];
+    const saving = await start(host, { program: { env: { LAST_WORDS: "1" } }, onNotification: (method) => heard.push(method) });
     await saving.close();
+    expect(heard).toEqual([]);
     expect(readFileSync(join(project, "last-words.txt"), "utf8")).toBe("saved");
     const staying = await start(host, { program: { isolation: "off" }, executable: process.execPath });
     const { pid } = await probe(staying);
@@ -179,6 +181,16 @@ describe.skipIf(!isolated)("两笔请求之间", () => {
     await expect.poll(() => ended).toBe(1);
     expect(session.hearing()).toBeUndefined();
     await expect(call(session, "probe")).rejects.toMatchObject({ code: "MCP_NOT_CONNECTED" });
+  });
+
+  it("读钟要等一下的 App 里，答复一到就交回，不等到这一笔的期限", async () => {
+    const host = await hostOf(), { ref } = await host.authorizeRoot({ path: project });
+    const session = await openMcpStdio({ port: host, clientName: "test", now: async () => { await new Promise((resolve) => setTimeout(resolve, 1)); return performance.now(); },
+      spec: { rootRef: ref, executable: "node", argv: [SERVER, outside, "-", address], requestTimeoutMs: 3_000 } });
+    open.push(session);
+    const slowest: number[] = [];
+    for (let count = 0; count < 40; count += 1) { const from = performance.now(); await call(session, "answers"); slowest.push(performance.now() - from); }
+    expect(Math.max(...slowest)).toBeLessThan(1_500);
   });
 
   it("程序问还在不在，答它一声", async () => {

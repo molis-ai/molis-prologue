@@ -151,6 +151,8 @@ export const DEFAULT_MCP_REQUEST_TIMEOUT_MS = 30_000;
 const EMPTY_READ_BACKOFF_MS = 10;
 /** How long one read between requests waits before it starts over. */
 const IDLE_READ_MS = 30_000;
+/** A window that ignores `waitMs` is asked less and less often while nothing comes. */
+const IDLE_BACKOFF_MAX_MS = 1_000;
 
 type StdioReply = { readonly ok: true; readonly result: Readonly<Record<string, unknown>> }
   | { readonly ok: false; readonly error: unknown };
@@ -584,6 +586,7 @@ export async function openMcpStdio(input: {
         }
         for (const line of read.others) {
           const asked = readServerRequest(line);
+          if (closed) continue;
           if (asked === undefined) { hear(input.spec.onNotification, line); continue; }
           if (asked.method === "ping") {
             void input.port.writeInteractive({ sessionId: opened.sessionId, text: `${JSON.stringify(pingResponse(asked.id))}\n` }).catch(() => undefined);
@@ -673,8 +676,13 @@ export async function openMcpStdio(input: {
   let listening = false;
   const listen = async (): Promise<void> => {
     listening = true;
+    let rest = EMPTY_READ_BACKOFF_MS;
     try {
-      while (!closed) if (!await pump(IDLE_READ_MS)) await backOff(EMPTY_READ_BACKOFF_MS, sessionEnded.signal, false);
+      while (!closed) {
+        if (await pump(IDLE_READ_MS)) { rest = EMPTY_READ_BACKOFF_MS; continue; }
+        await backOff(rest, sessionEnded.signal, false);
+        rest = Math.min(rest * 2, IDLE_BACKOFF_MAX_MS);
+      }
     } catch { /* The next request says why. */ }
     finally { listening = false; }
   };
@@ -863,6 +871,8 @@ export async function openMcpStdio(input: {
             break;
           }
           const remaining = Math.max(1, timeoutMs - elapsed);
+          // The idle read may have brought the answer while the clock was asked; the next read would not tell of it again.
+          if (arrived.has(built.id) || closed) continue;
           const got = await pumpUntil(remaining, requestEnded.signal, paused, reqState.onElicitEnd);
           if (got === "ended" || sealed) break;
           if (got === false) {

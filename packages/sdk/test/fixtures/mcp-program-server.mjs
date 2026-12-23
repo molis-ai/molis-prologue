@@ -10,7 +10,7 @@ const answer = (id, result) => process.stdout.write(`${JSON.stringify({ jsonrpc:
 const asked = new Map();
 const input = createInterface({ input: process.stdin });
 // What a program does once its input ends: put its files away.
-input.on("close", () => { if (process.env.LAST_WORDS) { writeFileSync(join(process.cwd(), "last-words.txt"), "saved"); process.exit(0); } });
+input.on("close", () => { if (process.env.LAST_WORDS) { process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" })}\n`); writeFileSync(join(process.cwd(), "last-words.txt"), "saved"); process.exit(0); } });
 input.on("line", async (line) => {
   const { id, method, params, result } = JSON.parse(line);
   if (method === "initialize") answer(id, { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "program", version: "1" } });
