@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { createPrologueError, HARD_SENSITIVE, hitsHardSensitive } from "../../kernel/core/index.js";
 import type { SandboxGrants } from "../core/index.js";
-import type { Launch, RepositoryAccess } from "./node-isolation.js";
+import type { Launch, ProgramAccess, RepositoryAccess } from "./node-isolation.js";
 import linux from "./linux-isolation.json" with { type: "json" };
 
 // Bubblewrap consumes the already compiled filter from its own descriptor.
@@ -38,6 +38,8 @@ const hasPathSegment = (path: string, segment: string): boolean => {
 interface Mount {
   readonly path: string;
   readonly write: boolean;
+  /** A program's own folder: nothing in it is hidden from the program. */
+  readonly whole?: true;
 }
 
 // Only these names need their parent segments checked. A denied ancestor is never traversed.
@@ -116,8 +118,8 @@ async function protections(
     if (dir === "/") break;
   }
   const pending: string[] = [];
-  for (const { path, write } of mounts) {
-    if ((!write && path !== root) || masks.has(path) || hasPathSegment(path, "node_modules")) continue;
+  for (const { path, write, whole } of mounts) {
+    if (whole || (!write && path !== root) || masks.has(path) || hasPathSegment(path, "node_modules")) continue;
     if (pending.some(parent => within(path, parent))) continue;
     if (lstatSync(path).isDirectory()) pending.push(path);
   }
@@ -139,7 +141,7 @@ async function protections(
         if (item.isSymbolicLink()) continue;
         const name = item.name.toLowerCase();
         const path = dir + "/" + item.name;
-        if (masks.has(path)) continue;
+        if (masks.has(path) || mounts.some(mount => mount.whole && mount.path === path)) continue;
         const git = name === ".git";
         if (git && repository(path)) continue;
         if (git || item.isSocket() || hitsHardSensitive(nested.has(name) ? path : name)) {
@@ -172,14 +174,15 @@ async function protections(
 export async function linuxLaunch(
   root: string, cwd: string, store: string, command: Launch,
   signal: AbortSignal, grants?: SandboxGrants, repo?: RepositoryAccess,
-  caches: readonly string[] = [], temp?: string, privatePaths: readonly string[] = [],
+  caches: readonly string[] = [], temp?: string, privatePaths: readonly string[] = [], own?: ProgramAccess,
 ): Promise<Launch> {
   const mounts: Mount[] = [{ path: root, write: !repo?.diagnosticArgv && !hasPathSegment(root, "node_modules") }];
-  const args = [...linux.base];
+  const args = linux.base.filter(arg => arg !== "--unshare-net" || !own?.openNetwork);
   let hidden: string[];
   try {
     for (const path of caches) mounts.push({ path, write: true });
     if (temp) mounts.push({ path: temp, write: true });
+    if (own?.directory) mounts.push({ path: own.directory, write: true, whole: true });
     for (const grant of grants?.paths ?? []) {
       const path = realpathSync(grant.path);
       if (grant.access === "write" && hasPathSegment(path, "node_modules")) throw denied();
@@ -213,6 +216,13 @@ export async function linuxLaunch(
     args.push("--ro-bind",process.execPath,"/run/prologue/node",
       "--ro-bind",script,"/run/prologue/relay.mjs",
       "--ro-bind",command.endpoint.address,"/run/prologue/host.sock");
+  }
+  if (own?.openNetwork) {
+    // Name servers are often listed in a file under /run, which the sandbox replaces.
+    try {
+      const names = realpathSync("/etc/resolv.conf");
+      if (within(names, "/run")) args.push("--ro-bind", names, names);
+    } catch { /* No list of name servers: nothing to show. */ }
   }
   args.push(...linux.seal, "--chdir", cwd, "--seccomp", "3", "--", "/bin/sh", "-c", ANNOUNCE_START, "sh");
   if (command.endpoint) args.push("/run/prologue/node","/run/prologue/relay.mjs","/run/prologue/host.sock");

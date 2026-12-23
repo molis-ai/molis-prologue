@@ -431,6 +431,9 @@ export function createTauriHost(): PrologueHost {
       if (request.checkout !== undefined) {
         throw createPrologueError("COMMAND_DENIED", "Checkout scopes are only available to foreground commands.");
       }
+      if (request.program !== undefined) {
+        throw createPrologueError("HOST_CAPABILITY_MISSING", "This Host starts a program only with a command's own environment, network and folders.");
+      }
       const raw = await call("workspace_open_interactive", {
         temporaryDirectory: request.rootRef === null,
         rootRef: request.rootRef,

@@ -3,6 +3,7 @@ import type { McpToolSpec } from "./connection.js";
 import { redactMcpError } from "./invoke.js";
 import {
   callToolRequest,
+  readNotification,
   readToolResult,
   type JsonRpcRequest,
   type McpCapabilities,
@@ -28,6 +29,7 @@ export interface McpRequestControl {
 /** Structured outbound MCP request metadata handed to `McpRequestGuard` (zero JSON-RPC re-parsing). */
 export interface McpOutboundRequest {
   readonly transport: "stdio" | "http";
+  /** The JSON-RPC method, or `"listen"` for the event stream an HTTP session opens to hear the server (`onNotification`). */
   readonly method: string;
   readonly requestId?: number;
   readonly tool?: Readonly<{
@@ -87,6 +89,13 @@ export function invokeMcpSyncCheck(check: (() => void) | undefined): void {
   }
 }
 
+/** Hand a server's own notification to the App. What the App does with it cannot disturb the session. */
+export function hear(listener: ((method: string) => void) | undefined, line: string): void {
+  const method = listener && readNotification(line);
+  if (method === undefined) return;
+  try { listener!(method); } catch { /* The App's own failure. */ }
+}
+
 /** Run an optional `McpRequestGuard` on a frozen outbound request descriptor. */
 export async function authorizeMcpRequest(
   guard: McpRequestGuard | undefined,
@@ -113,6 +122,8 @@ export interface McpLiveSession {
   readonly tools: readonly McpToolSpec[];
   readonly capabilities: McpCapabilities;
   readonly serverName: string;
+  /** See `McpStdioSession.hearing`. */
+  readonly hearing?: () => number | undefined;
   /** 这台服务器的 `trustReadOnlyHint`（服务器配置），重新发现时照它读工具清单。不给按不信。 */
   readonly trustReadOnlyHint?: boolean;
 }
@@ -491,24 +502,28 @@ export function unknownMcpResult(
   method: string,
   detail?: string,
   readOnly: boolean = method !== "tools/call",
+  /** The HTTP status the server answered with instead of a result, or why its answer could not be taken. */
+  answered?: { readonly status?: number; readonly reason?: string },
 ): ReturnType<typeof createPrologueError> {
   if (readOnly) {
     return createPrologueError(
       "MCP_CALL_FAILED",
       `The MCP request "${method}" got no final result${detail === undefined ? "" : ` (${detail})`}; ` +
         "it only reads, so it can be tried again.",
+      answered,
     );
   }
   const suffix = detail === undefined ? "it was not retried." : `${detail}; it was not retried.`;
   return createPrologueError(
     "EFFECT_RECONCILE_REQUIRED",
     `The MCP request "${method}" was dispatched but has no final result; ${suffix}`,
+    answered,
   );
 }
 
 /** 对方答了一句错误。那句话是数据：脱敏后跟在我们自己的话后面，不让它冒充我们的错误文本。 */
 export function mcpRefused(method: string, code: number, message: string): ReturnType<typeof createPrologueError> {
-  return createPrologueError("MCP_CALL_FAILED", `That MCP server refused ${method} (code ${code}): ${redactMcpError(message)}`);
+  return createPrologueError("MCP_CALL_FAILED", `That MCP server refused ${method} (code ${code}): ${redactMcpError(message)}`, { rpcCode: code });
 }
 
 /** 派出去之后被取消。写类同样进对账（见 `unknownMcpResult`）；只读的就是一次普通取消。 */

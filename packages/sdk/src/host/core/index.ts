@@ -13,6 +13,7 @@ export type {
   CommandProgress,
   CommandReceipt,
   CommandRequest,
+  InteractiveProgram,
   InteractiveRequest,
   PatchProposal,
   BackgroundOutput,

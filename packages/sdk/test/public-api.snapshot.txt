@@ -434,6 +434,7 @@ IntakeBatch
 IntakeBatchState
 IntakeItem
 IntakeLimits
+InteractiveProgram
 InterruptedRun
 intersectPermissions
 isAfterWriteCheckOperationKey
@@ -5888,9 +5889,18 @@ export interface IntakeSource {
     readonly mediaType: string;
 }
 
+host/core/contract.d.ts :: InteractiveProgram
+export interface InteractiveProgram {
+    readonly env?: Readonly<Record<string, string | ExactRef<"credential">>>;
+    readonly network?: "open";
+    readonly directory?: string;
+    readonly isolation?: "off";
+}
+
 host/core/contract.d.ts :: InteractiveRequest
 export type InteractiveRequest = Omit<CommandRequest, "stdin" | "rootRef"> & {
     readonly rootRef: CommandRequest["rootRef"] | null;
+    readonly program?: InteractiveProgram;
 };
 
 host/core/contract.d.ts :: Lease
@@ -6465,6 +6475,9 @@ export interface CommandDispatchContext {
     readonly argv: readonly string[];
     readonly cwd: string;
     readonly localPorts?: true;
+    readonly program?: Omit<InteractiveProgram, "env"> & {
+        readonly env: readonly string[];
+    };
 }
 
 host/plugin/node.d.ts :: CommandDispatchGuard
@@ -6531,6 +6544,7 @@ export declare function createPrologueError(code: PrologueErrorCode, safeMessage
     readonly status?: number;
     readonly providerReason?: ProviderReason;
     readonly reason?: string;
+    readonly rpcCode?: number;
     readonly budgetKind?: BudgetKind;
     readonly deniedBy?: DeniedBy;
     readonly retryable?: boolean;
@@ -6552,6 +6566,7 @@ export interface PrologueError extends Error {
     readonly status?: number;
     readonly providerReason?: ProviderReason;
     readonly reason?: string;
+    readonly rpcCode?: number;
     readonly budgetKind?: BudgetKind;
     readonly deniedBy?: DeniedBy;
     readonly bodyRejected?: true;
@@ -6950,6 +6965,7 @@ export interface McpLiveSession {
     readonly tools: readonly McpToolSpec[];
     readonly capabilities: McpCapabilities;
     readonly serverName: string;
+    readonly hearing?: () => number | undefined;
     readonly trustReadOnlyHint?: boolean;
 }
 
@@ -6994,6 +7010,7 @@ export interface JsonRpcRequest {
 mcp/core/protocol.d.ts :: McpCapabilities
 export interface McpCapabilities {
     readonly tools?: boolean;
+    readonly toolListChanged?: boolean;
     readonly resources: boolean;
     readonly prompts: boolean;
     readonly elicitation: boolean;
@@ -7132,7 +7149,10 @@ export interface HttpServerSpec {
     readonly requestTimeoutMs?: number;
     readonly connectTimeoutMs?: number;
     readonly idleTimeoutMs?: number;
+    readonly maxMessageChars?: number;
     readonly trustReadOnlyHint?: boolean;
+    readonly onNotification?: (method: string) => void;
+    readonly listTools?: false;
     readonly maxListPages?: number;
     readonly guard?: McpRequestGuard;
     readonly onElicit?: (request: ElicitRequest, call: {
@@ -7154,7 +7174,7 @@ export interface McpHttpPort {
             readonly mcpHeader: string;
         };
         readonly extraHeaders?: Readonly<Record<string, string>>;
-        readonly method?: "POST" | "DELETE";
+        readonly method?: "POST" | "DELETE" | "GET";
     }): Promise<{
         readonly id: string;
     }>;
@@ -7186,6 +7206,7 @@ export interface McpHttpSession {
     readonly capabilities: McpCapabilities;
     readonly maxListPages: number;
     readonly trustReadOnlyHint: boolean;
+    readonly hearing: () => number | undefined;
 }
 
 mcp/plugin/http.d.ts :: openMcpHttp
@@ -7244,6 +7265,7 @@ export interface McpProcessPort {
         readonly cwd: string;
         readonly envAllowlist: readonly string[];
         readonly envWithoutUserinfo?: readonly string[];
+        readonly program?: InteractiveProgram;
         readonly timeoutMs: number;
     }): Promise<{
         readonly sessionId: string;
@@ -7278,6 +7300,7 @@ export interface McpStdioSession {
     readonly capabilities: McpCapabilities;
     readonly maxListPages: number;
     readonly trustReadOnlyHint: boolean;
+    readonly hearing: () => number | undefined;
 }
 
 mcp/plugin/stdio.d.ts :: openMcpStdio
@@ -7310,8 +7333,12 @@ export interface StdioServerSpec {
     readonly cwd?: string;
     readonly envAllowlist?: readonly string[];
     readonly onDiagnostic?: (diagnostic: McpStdioDiagnostic) => void;
+    readonly program?: InteractiveProgram;
     readonly requestTimeoutMs?: number;
+    readonly maxMessageChars?: number;
     readonly trustReadOnlyHint?: boolean;
+    readonly onNotification?: (method: string) => void;
+    readonly listTools?: false;
     readonly maxListPages?: number;
     readonly guard?: McpRequestGuard;
     readonly assertResponseCurrent?: (request: {

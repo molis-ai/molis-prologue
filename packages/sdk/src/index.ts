@@ -161,6 +161,7 @@ export type {
   HostCapabilityManifest,
   HostCapabilityState,
   HostCapabilityTable,
+  InteractiveProgram,
   ModelAuthScheme,
   ModelAttemptFailure,
   ModelDispatchAttempt,

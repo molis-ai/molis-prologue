@@ -39,6 +39,14 @@ export const MCP_HTTP_PROTOCOL_VERSIONS: readonly string[] = Object.freeze(
  */
 export const MAX_MCP_FRAME_CHARS = 4 * 1024 * 1024;
 
+/** The `reason` on an error about a message over its size limit. */
+export const MCP_MESSAGE_TOO_LARGE = "message-too-large";
+
+/** The size an App asks for one message of one server, or the default. Text past what one string can hold has no meaning. */
+export function mcpMessageChars(asked: number | undefined): number {
+  return asked !== undefined && Number.isSafeInteger(asked) && asked > 0 ? Math.min(asked, 512 * 1024 * 1024) : MAX_MCP_FRAME_CHARS;
+}
+
 export interface JsonRpcRequest {
   readonly jsonrpc: "2.0";
   readonly id: number;
@@ -71,8 +79,8 @@ export function isError(frame: JsonRpcFrame): frame is JsonRpcErr {
  * 裸换行——`JSON.stringify` 本来就会转义，这里再断言一次，因为一条
  * 带换行的请求会被对方读成两条残帧。
  */
-export function encodeFrame(request: JsonRpcRequest): string {
-  return encodeJsonRpcLine(request);
+export function encodeFrame(request: JsonRpcRequest, maxChars = MAX_MCP_FRAME_CHARS): string {
+  return encodeJsonRpcLine(request, maxChars);
 }
 
 /**
@@ -81,12 +89,13 @@ export function encodeFrame(request: JsonRpcRequest): string {
  * Streamable HTTP 的 POST 体是**一个完整 JSON 对象**，不是换行分隔。
  * 不在这里加换行，对方按 EOF 读才读得完。
  */
-export function encodeJsonRpcPayload(value: object): string {
+export function encodeJsonRpcPayload(value: object, maxChars = MAX_MCP_FRAME_CHARS): string {
   const text = JSON.stringify(value);
-  if (text.length > MAX_MCP_FRAME_CHARS) {
+  if (text.length > maxChars) {
     throw createPrologueError(
       "MCP_PROTOCOL_UNSUPPORTED",
-      `That request is longer than ${MAX_MCP_FRAME_CHARS} characters; it was not sent.`,
+      `That request is longer than ${maxChars} characters; it was not sent.`,
+      { reason: MCP_MESSAGE_TOO_LARGE },
     );
   }
   return text;
@@ -110,18 +119,19 @@ export function encodeNotification(
   });
 }
 
-function encodeJsonRpcLine(value: object): string {
-  const line = encodeJsonRpcPayload(value);
+function encodeJsonRpcLine(value: object, maxChars = MAX_MCP_FRAME_CHARS): string {
+  const line = encodeJsonRpcPayload(value, maxChars);
   if (line.includes("\n")) {
     throw createPrologueError(
       "MCP_PROTOCOL_UNSUPPORTED",
       "A request line may not contain a newline; that would split it into two frames.",
     );
   }
-  if (line.length + 1 > MAX_MCP_FRAME_CHARS) {
+  if (line.length + 1 > maxChars) {
     throw createPrologueError(
       "MCP_PROTOCOL_UNSUPPORTED",
-      `That request is longer than ${MAX_MCP_FRAME_CHARS} characters; it was not sent.`,
+      `That request is longer than ${maxChars} characters; it was not sent.`,
+      { reason: MCP_MESSAGE_TOO_LARGE },
     );
   }
   return `${line}\n`;
@@ -144,6 +154,14 @@ export function cancelledNotification(requestId: number, reason?: string): strin
   });
 }
 
+/** The method of a notification the server sent on its own; undefined for anything else. */
+export function readNotification(line: string): string | undefined {
+  try {
+    const value = JSON.parse(line) as { readonly id?: unknown; readonly method?: unknown } | null;
+    return typeof value === "object" && value !== null && value.id === undefined && typeof value.method === "string" ? value.method : undefined;
+  } catch { return undefined; }
+}
+
 /**
  * 按换行把字节切成帧。
  *
@@ -151,7 +169,7 @@ export function cancelledNotification(requestId: number, reason?: string): strin
  * 那一段现在解不开，不代表它坏了。硬解会把一条好好的响应判成协议
  * 错误，然后把连接掐掉。
  */
-export function createFrameReader(): {
+export function createFrameReader(maxChars = MAX_MCP_FRAME_CHARS): {
   /**
    * 喂一段进来，拿回这一段里读出来的东西。
    *
@@ -189,10 +207,11 @@ export function createFrameReader(): {
       readonly others: readonly string[];
     } {
       buffer += chunk;
-      if (buffer.length > MAX_MCP_FRAME_CHARS) {
+      if (buffer.length > maxChars) {
         throw createPrologueError(
           "MCP_PROTOCOL_UNSUPPORTED",
-          `That response exceeded ${MAX_MCP_FRAME_CHARS} characters without a line break.`,
+          `That response exceeded ${maxChars} characters without a line break.`,
+          { reason: MCP_MESSAGE_TOO_LARGE },
         );
       }
       const out: JsonRpcFrame[] = [];
@@ -471,6 +490,8 @@ export function readToolResult(result: Readonly<Record<string, unknown>>): {
 export interface McpCapabilities {
   /** SDK 握手始终记录；可选以兼容已有 App 自定义能力快照。 */
   readonly tools?: boolean;
+  /** The server says it announces changes to its tool list (`tools.listChanged`). */
+  readonly toolListChanged?: boolean;
   readonly resources: boolean;
   readonly prompts: boolean;
   /**
@@ -494,7 +515,8 @@ export function readCapabilities(result: Readonly<Record<string, unknown>>): Mcp
    * 而按真值判会把它读成不支持。
    */
   const has = (key: string): boolean => record[key] !== undefined && record[key] !== null;
-  return { tools: has("tools"), resources: has("resources"), prompts: has("prompts"), elicitation: has("elicitation") };
+  const tools = record.tools as { readonly listChanged?: unknown } | null | undefined;
+  return { tools: has("tools"), ...(tools?.listChanged === true && { toolListChanged: true }), resources: has("resources"), prompts: has("prompts"), elicitation: has("elicitation") };
 }
 
 /**

@@ -15,6 +15,7 @@ export type {
   HostCapabilityTable,
   HostHandshakeReceipt,
   HostHandshakeRequest,
+  InteractiveProgram,
   ModelAuthScheme,
   ModelNetworkHandle,
   ModelAttemptFailure,

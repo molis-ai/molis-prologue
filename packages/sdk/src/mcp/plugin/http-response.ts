@@ -1,5 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
-import { MAX_MCP_FRAME_CHARS } from "../core/index.js";
+import { MAX_MCP_FRAME_CHARS, MCP_MESSAGE_TOO_LARGE } from "../core/index.js";
 
 /**
  * HTTP 响应正文组装。只负责把字节收成完整 JSON 或 SSE data，
@@ -21,17 +21,18 @@ export function isJsonMediaType(contentType: string | undefined): boolean {
   return httpMediaType(contentType) === "application/json";
 }
 
-function bound(length: number, what: string): void {
-  if (length > MAX_MCP_FRAME_CHARS) {
+function bound(length: number, maxChars: number): void {
+  if (length > maxChars) {
     throw createPrologueError(
       "MCP_PROTOCOL_UNSUPPORTED",
-      `That ${what} exceeded ${MAX_MCP_FRAME_CHARS} characters.`,
+      `That response exceeded ${maxChars} characters.`,
+      { reason: MCP_MESSAGE_TOO_LARGE },
     );
   }
 }
 
 /** JSON 有界读到 EOF，拼成一个完整对象的文本。 */
-export function createHttpJsonAssembler(): {
+export function createHttpJsonAssembler(maxChars = MAX_MCP_FRAME_CHARS): {
   push(chunk: string): void;
   finish(): string | undefined;
   readonly pending: number;
@@ -43,7 +44,7 @@ export function createHttpJsonAssembler(): {
     },
     push(chunk): void {
       buffer += chunk;
-      bound(buffer.length, "response");
+      bound(buffer.length, maxChars);
     },
     finish(): string | undefined {
       const text = buffer.trim();
@@ -57,7 +58,7 @@ export function createHttpJsonAssembler(): {
  * SSE 按事件边界组装 data。支持 CRLF、多 data 行、分块、注释和空事件。
  * 返回的是组装后的 data 文本，还没做 JSON-RPC 识别。
  */
-export function createSseAssembler(): {
+export function createSseAssembler(maxChars = MAX_MCP_FRAME_CHARS): {
   push(chunk: string): readonly string[];
   finish(): readonly string[];
   readonly pending: number;
@@ -70,7 +71,7 @@ export function createSseAssembler(): {
   const dispatch = (into: string[]): void => {
     if (sawData) {
       const payload = dataLines.join("\n");
-      bound(payload.length, "response");
+      bound(payload.length, maxChars);
       into.push(payload);
     }
     dataLines = [];
@@ -98,11 +99,11 @@ export function createSseAssembler(): {
     sawData = true;
     dataChars += value.length + (dataLines.length > 0 ? 1 : 0);
     dataLines.push(value);
-    bound(dataChars, "response");
+    bound(dataChars, maxChars);
   };
 
   const drain = (complete: boolean): string[] => {
-    bound(buffer.length, "response");
+    bound(buffer.length, maxChars);
     const out: string[] = [];
     let offset = 0;
     while (offset < buffer.length) {

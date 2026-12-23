@@ -971,6 +971,7 @@ export function createMemoryHost(
       );
     },
     async openInteractive(request) {
+      if (request.program !== undefined) throw createPrologueError("HOST_CAPABILITY_MISSING", "This in-memory Host starts no program.");
       if (request.rootRef !== null) assertRoot(request.rootRef);
       // 这个 Host 里没有真进程。交互会话就是一份**攒着的记录**：
       // 写进去什么原样留着，好让上层验「写有没有过门、留没留回执」。
