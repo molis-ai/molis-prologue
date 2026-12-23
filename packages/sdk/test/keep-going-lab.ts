@@ -20,6 +20,8 @@ export interface RoundOptions {
   readonly agent?: Partial<StartAgentRun["agent"]>;
   readonly promptCache?: "best-effort" | "off";
   readonly onEvent?: (event: ModelEvent, control: AgentControl) => void;
+  /** How the App gives earlier openings back, and where it learns which Run it started. */
+  readonly start?: Pick<StartAgentRun, "readOpening" | "onAccepted">;
 }
 
 export interface Lab {
@@ -109,7 +111,7 @@ export async function lab(use: (lab: Lab) => Promise<void>, options: {
       round: async (key, said, steps, of = {}) => {
         queue = [...steps];
         const { agent, ...rest } = await recipe(of);
-        const started = await runtime.startAgentRun({ ...rest, history: "session", agent: { ...agent, idempotencyKey: key },
+        const started = await runtime.startAgentRun({ ...rest, ...of.start, history: "session", agent: { ...agent, idempotencyKey: key },
           start: { ...start(of), messages: [{ role: "user", text: said }] } });
         return ended(started.run, (event) => of.onEvent?.(event, started.control));
       } });
