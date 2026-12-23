@@ -10,6 +10,7 @@ export interface AgentContextConfig {
   readonly maxUntrustedChars?: number;
 }
 import {
+  type MicroCompactionLimits,
   contextItem,
   contextItemMessageText,
   createConservativeCounter,
@@ -95,6 +96,12 @@ export interface AgentContextOptions {
    * the window fails either way.
    */
   readonly continueWhenCompactionFails?: boolean;
+  /**
+   * How this run clears older tool observations before each request. A field left out keeps the Runtime's or pack's
+   * `config.context.microCompaction`. Clearing goes by turns, not by room, so an App that knows the run's window can keep
+   * more in a large one (raise `minBytes` or `keepRecentTurns`). Subagents this run dispatches follow it.
+   */
+  readonly microCompaction?: Partial<MicroCompactionLimits>;
   /**
    * Volatile per-turn or per-subagent system instructions placed in the uncached Dynamic `system` zone.
    * Retain `trust: "instruction"` (`source: "developer"`) so security boundary S-13 holds without busting Static KV-cache.

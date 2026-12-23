@@ -1381,6 +1381,7 @@ describe("subagent-compaction", () => {
       compactAboveTokens?: number;
       windowTokens?: number;
       projectTrusted?: boolean;
+      microCompaction?: { keepRecentTurns?: number; minBytes?: number; stepTurns?: number };
     };
     readonly compactor?: ContextCompactor;
     readonly onStarted?: NonNullable<
@@ -1469,6 +1470,26 @@ describe("subagent-compaction", () => {
         ),
       ).toBe(true);
       expect(bodies.some((body) => body.includes("CHILD-SUMMARY"))).toBe(true);
+      await runtime.shutdown();
+    }, 20_000);
+
+    it("父这一轮的微压缩设置跟到子任务，启动后改调用方对象不生效", async () => {
+      const probe: MemoryHostPrepareProbe = {};
+      const { runtime, rootRef, cred } = await boot({
+        turns: [
+          dispatch({ instruction: "CHILD-READ-SIX", tools: ["read"], idempotencyKey: "kid-micro" }),
+          ...sixReads(PATHS), says("child-finished-six"), says("parent-done"),
+        ],
+        probe,
+      });
+      const microCompaction = { keepRecentTurns: 1, minBytes: 1, stepTurns: 1 };
+      const started = await startParent({ runtime, rootRef, cred, task: "parent-dispatch-task", key: "parent-micro", context: { microCompaction } });
+      microCompaction.minBytes = 1_000_000;
+      const parent = await terminalOf(started.run);
+      expect(parent.events.at(-1)?.type).toBe("completed");
+      const child = (probe.bodies ?? []).filter((body) => userTaskTexts(body).some((text) => text.includes("CHILD-READ-SIX")));
+      // Six reads would not reach the default batch of four older turns, so only the parent's own setting clears these five.
+      expect((child.at(-1) ?? "").split("observation compacted: read").length - 1).toBe(5);
       await runtime.shutdown();
     }, 20_000);
 

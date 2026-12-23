@@ -199,6 +199,7 @@ export function childContextForSubagent(input: {
     compactAboveTokens: input.compactAboveTokens,
     windowTokens: input.windowTokens,
     ...(input.continueWhenCompactionFails === false ? { continueWhenCompactionFails: false } : {}),
+    ...(input.parentContext?.microCompaction === undefined ? {} : { microCompaction: input.parentContext.microCompaction }),
     ...(input.parentContext?.timeZone === undefined ? {} : { timeZone: input.parentContext.timeZone }),
     ...(inherited?.projectTrusted === undefined ? {} : { projectTrusted: inherited.projectTrusted }),
     ...(inherited?.homeInstructions === undefined ? {} : { homeInstructions: inherited.homeInstructions }),

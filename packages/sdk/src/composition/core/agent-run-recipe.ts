@@ -31,6 +31,7 @@ import {
   type DynamicTool,
   type ToolCatalog,
 } from "../../tool/core/index.js";
+import { microCompaction } from "./config.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 
 /** 运行授权名单里这台 Runtime 根本没有的工具名求交滤掉（诊断随 `tool-names-ignored` 一并记）；存在却超天花板的仍在开跑时拒。 */
@@ -294,7 +295,10 @@ export function freezeAgentRecipe(
   const systemTools = applyToolReadiness(runSystemTools, { images, webSearch, speech });
 
   // 包的配置作为一层进来，判据在 `configWith` 上——纯模型调用那条路也用它。
-  const config = configWith(installed);
+  const layered = configWith(installed);
+  // The run's own say on clearing old observations comes last, as its window and threshold do.
+  const config = input_context?.microCompaction === undefined ? layered : Object.freeze({ ...layered,
+    context: Object.freeze({ ...layered.context, microCompaction: microCompaction(layered.context.microCompaction, input_context.microCompaction, "AGENT_START_INVALID") }) });
   /*
    * 摘要实现和两个标量在这一跑装配时冻一份。显式 per-Run 优先，
    * 没有才用已登记槽和配置默认。子任务只拿这份，不拿父亲的包、
