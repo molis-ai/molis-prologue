@@ -133,6 +133,7 @@ describe("协议名单", () => {
     // 这条守的是「加旋钮必须改闭集」，不是运行时行为。
     expect([...ALL_KNOBS].sort()).toEqual([
       "compactThresholdTokens",
+      "dynamicSystem",
       "includeUsage",
       "maxOutputTokens",
       "parallelToolCalls",

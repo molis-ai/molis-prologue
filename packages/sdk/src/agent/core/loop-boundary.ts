@@ -159,7 +159,8 @@ export async function refreshObservations(input: ObservationScope, history: Agen
     if (record.skillAccess && record.kind === "text" && !record.toolRound && !record.attachHere) continue;
     const { resourceRef: _gone, skillAccess: _access, observationIds: _sources, snapshot: _snapshot, origin, ...rest } = record;
     if (lost === "content" || (record.rereadable && !record.failed)) {
-      const { reminderStart: _offset, [dispatchReceipt]: _receipt, ...withdrawn } = rest;
+      // The line a finished step would leave quotes the same output: it goes with it.
+      const { reminderStart: _offset, [dispatchReceipt]: _receipt, receipt: _line, settled: _settled, ...withdrawn } = rest;
       history[kept++] = { ...withdrawn, text: "[The full observation is no longer available.]", failed: true, preserve: true };
     } else {
       history[kept++] = { ...rest, ...(origin !== undefined && { origin }) };

@@ -457,11 +457,11 @@ async function startAgentRunHere(
         ...(conversation && { turns: conversation.turns }),
         binding: stableStringify([
           config.context.compaction.maxOriginChars ?? null,
-          runIdentity ?? null, recipe.agent.characterRef ?? null, resolved.characterName ?? null,
+          runIdentity ?? null, recipe.agent.characterRef ?? null,
           root?.durableKey ?? recipe.rootRef?.id ?? null, root?.trusted ?? false, resolved.workingDirectory,
-          // What this one Run was handed (its fixed text, the step it stands on) is not part of the history and changes every
-          // time: with it in here no later Run would ever match.
-          resolved.sandbox, resolved.mount.sources, resolved.mount.artifacts, resolved.memory.consumer ?? null, resolved.memory.currentScene ?? null,
+          // What this one Run was handed (its fixed text, the step it stands on) and how much it may do are not part of the
+          // history: the recorded turns themselves go to every such Run. With them in here a later Run would rarely match.
+          resolved.mount.sources, resolved.mount.artifacts, resolved.memory.consumer ?? null, resolved.memory.currentScene ?? null,
           resolved.collaboration?.board ?? null, recipe.readOpening !== undefined,
         ]),
       })

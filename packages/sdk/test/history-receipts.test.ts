@@ -3,6 +3,8 @@ import { foldReceipts, historyWithCheckpoint, isReceiptLine, projectSnapshotPart
 import { buildOpenAICompatibleBody } from "../src/model/plugin/openai-compatible.js";
 import { buildResponsesBody } from "../src/model/plugin/openai-responses.js";
 import { compactionProjection, openingToHistory, reduceBefore, toolResultRecord, assistantToolsRecord } from "../src/agent/core/compaction-history.js";
+import { recordedOpening } from "../src/agent/core/agent-context.js";
+import { refreshObservations } from "../src/agent/core/loop-boundary.js";
 import { releaseHistory } from "../src/agent/core/release-history.js";
 
 type Turn = Parameters<typeof historyWithCheckpoint>[0][number];
@@ -50,6 +52,17 @@ describe("压到哪里为止，重开时按同一套规则收", () => {
     expect(again.visible).toBe(projectSnapshotPart(part).visible);
     expect(projectSnapshotPart({ kind: "summary", text: "So far so good." }).visible).not.toBe(again.visible);
   });
+});
+
+it("一份输出被收回后，它留下的那一行也跟着没了", async () => {
+  const turns = [turn("a", [said("go"), call("run-command", "c1", { executable: "cat" }), result("run-command", "c1", "PRIVATE LINE", { outcome: "returned", observationIds: ["gone"] })])];
+  for (const checkpoint of [{}, covered("a")]) {
+    const history = openingToHistory(recordedOpening(historyWithCheckpoint(turns, checkpoint), historyWithCheckpoint(turns, checkpoint)));
+    expect(JSON.stringify(history)).toContain("PRIVATE LINE");
+    await refreshObservations({ work: { canUseObservation: () => false }, run: { now: () => Promise.resolve({ wallTimeMs: 0, monotonicMs: 0 } as never) } }, history);
+    expect(JSON.stringify(history)).not.toContain("PRIVATE LINE");
+    expect(JSON.stringify(reduceBefore({ history, cut: history.length, standsIn: [] }))).not.toContain("PRIVATE LINE");
+  }
 });
 
 it("行数太多时最早的合成一条数目，一次退一批", () => {

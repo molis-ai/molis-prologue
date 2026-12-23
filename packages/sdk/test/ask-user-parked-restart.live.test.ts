@@ -37,7 +37,7 @@ afterEach(async () => {
 });
 
 /** 回环上的模型：第一次请求问一道题（`ask-user`），之后的请求说一句就结束。请求体都留着。 */
-async function modelServer(questions?: readonly unknown[], purpose?: "information" | "person", afterAnswer?: () => string) {
+async function modelServer(questions?: readonly unknown[], purpose?: "information" | "person", afterAnswer?: () => string, preface = "") {
   const bodies: string[] = [];
   const server: Server = createServer(async (request, response) => {
     let raw = "";
@@ -45,7 +45,7 @@ async function modelServer(questions?: readonly unknown[], purpose?: "informatio
     const n = bodies.length;
     bodies.push(raw);
     response.writeHead(200, { "content-type": "text/event-stream" });
-    const message = n === 0 ? toolFrame("ask-1", "ask-user", { why: QUESTION, ...(questions && { questions }), ...(purpose && { purpose }) })
+    const message = n === 0 ? (preface && frame(preface)) + toolFrame("ask-1", "ask-user", { why: QUESTION, ...(questions && { questions }), ...(purpose && { purpose }) })
       : n === 1 && afterAnswer ? afterAnswer() : frame("Understood.");
     response.end(`${message}data: [DONE]\n\n`);
   });
@@ -178,9 +178,9 @@ function until(run: Run, type: ModelEvent["type"]): Promise<Extract<ModelEvent, 
 }
 
 /** 第一个 Runtime 问出一道题，然后正常关机。`onBoard` 时这一跑是板上一步的尝试（App 在开跑后把它绑上）。 */
-async function askThenShutDown(options: { readonly ttlMs?: number; readonly onBoard?: true; readonly questions?: readonly unknown[] } = {}) {
+async function askThenShutDown(options: { readonly ttlMs?: number; readonly onBoard?: true; readonly questions?: readonly unknown[]; readonly preface?: string } = {}) {
   const where = home();
-  const model = await modelServer(options.questions);
+  const model = await modelServer(options.questions, undefined, undefined, options.preface);
   const first = await openRuntime(where.storageRoot, options);
   const session = (await first.runtime.sessions.create()).ref;
   const { run } = await start(first.runtime, model.endpoint, where.project, session, "ask-once");
@@ -815,7 +815,8 @@ it.each(["start", "rejected", "withdraw", "repair", "key-collision"] as const)(
   }, 30_000);
 
 it("rechecks answer authorization at cold summary dispatch after restart", async () => {
-  const parked = await askThenShutDown();
+  // The question and its answer stay word for word. What the model said before asking is there to be summarized.
+  const parked = await askThenShutDown({ preface: "I looked at the draft and one thing is open." });
   let insideSummary = false, allowed = true;
   const { runtime } = await openRuntime(parked.storageRoot, {
     beforeModelDispatch: async () => { if (insideSummary) allowed = false; },
