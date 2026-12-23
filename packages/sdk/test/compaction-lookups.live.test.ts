@@ -88,11 +88,12 @@ it("一次被退回的读不把同一步的其他结果钉住，长查询能压�
   });
 });
 
-it.each([["失败的写", "send", "sending failed"], ["被授权拒绝的读", "look-up-denied", "EFFECT_NOT_AUTHORIZED"]])("%s仍把它那一步留在眼前", async (_what, name, said) => {
+it.each([["失败的写", "send", "sending failed"], ["被授权拒绝的读", "look-up-denied", "EFFECT_NOT_AUTHORIZED"]])("%s离开窗口后仍留一行：做了什么、怎么没成", async (_what, name, said) => {
   await lab(async ({ round, bodies }) => {
     const seen = await round("kept", [[{ name: "look-up", args: { n: 0 } }, { name, args: { n: 0 } }], ...pages(6).slice(1)]);
     expect(seen.some((event) => event.type === "compacted")).toBe(true);
-    expect(bodies.at(-1)).toContain("page-0 ");
+    expect(bodies.at(-1)).not.toContain("page-0 page-0 page-0 ");
+    expect(bodies.at(-1)).toContain("tool-receipt");
     expect(bodies.at(-1)).toContain(said);
   });
 });
@@ -115,13 +116,17 @@ it("上一轮的历史放不下时，新一轮先压缩再第一次发送", asyn
   });
 });
 
-it("没装摘要器照旧拒绝开跑；摘要失败则这一轮明确失败，都不出网", async () => {
+it("没装摘要器照旧拒绝开跑；摘要失败就丢掉旧内容，这一轮照样做", async () => {
   await lab(async ({ round, bodies }) => {
     await round("first", pages(12), { above: 900_000 });
     const sent = bodies.length;
     await expect(round("none", [], { compactor: null })).rejects.toMatchObject({ code: "CONTEXT_BUDGET_EXCEEDED" });
     const seen = await round("broken", [], { compactor: () => Promise.reject(new Error("no summary")) });
-    expect(seen.at(-1)).toMatchObject({ type: "failed" });
-    expect(bodies).toHaveLength(sent);
+    expect(seen.at(-1)).toMatchObject({ type: "completed" });
+    expect(seen.map((event) => event.type)).toEqual(expect.arrayContaining(["compaction-failed", "compacted"]));
+    expect(bodies).toHaveLength(sent + 1);
+    expect(bodies.at(-1)).toContain("Request first");
+    expect(bodies.at(-1)).toContain("earlier-content-released");
+    expect(bodies.at(-1)).not.toContain("page-0 ");
   });
 });

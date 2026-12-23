@@ -37,6 +37,9 @@ import { projectDialogue } from "./model-dialogue.js";
 
 import { refreshMemoryHistory, refreshObservations } from "./loop-boundary.js";
 
+/** 对方说放不下时，下一次最多送刚才那一份的多少。 */
+const OVERFLOW_ROOM = 0.75;
+
 /** Internal carrier attached by composition for config.model defaults resolved per target protocol. */
 const AGENT_MODEL_PARAM_DEFAULTS = Symbol.for("prologue.agent.modelParamDefaults");
 
@@ -49,7 +52,7 @@ const AGENT_MODEL_PARAM_DEFAULTS = Symbol.for("prologue.agent.modelParamDefaults
 export async function prepareModelCall(scope: LoopScope, turnState: TurnState): Promise<BoundAttachments | undefined> {
   const {
     input, state, budget, repeats, windowTokens, history, done, concludeHalt, stopIfHalted,
-    prefix, visibleTokens, applyModelBoundary, compactOnce,
+    prefix, visibleTokens, applyModelBoundary, compactOnce, release,
   } = scope;
   // 准备阶段也在保护里。循环里抛出来没人接的话，Run 会停在半路——
   // 既没结束也没失败，和单次调用那边是同一个坑。
@@ -87,11 +90,13 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
      * 要在发出之前做完。
      */
     const aboveTokens = input.guards.compactAboveTokens;
-    if (
-      aboveTokens !== undefined &&
-      visibleTokens() >= Math.min(windowTokens, state.compactedContextTokens + aboveTokens)
-    ) {
-      const compacted = await compactOnce();
+    const full = aboveTokens !== undefined &&
+      visibleTokens() >= Math.min(windowTokens, state.compactedContextTokens + aboveTokens);
+    // 人点了「现在就整理」：不等装满。
+    const asked = input.guards.control.takeCompactionRequest();
+    let mayRelease = true;
+    if (full || asked) {
+      const compacted = await compactOnce(!full);
       if (compacted.status === "cancelled") {
         concludeHalt(turnState.pending, false);
         return;
@@ -100,21 +105,19 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
         if (stopIfHalted(turnState.pending, false)) {
           return;
         }
-        // 压是为了省窗口，不是窗口已经放不下：只是摘要坏了、原来的放得下，就用原来的接着跑（`compaction-failed` 已发），
-        // 再攒一个 `compactAboveTokens` 后再压。调用方明说 `false` 才当场失败；记忆复核被拒照旧失败（`C-09`）。
-        let fits = false;
-        if (compacted.summaryOnly && input.guards.continueWhenCompactionFails !== false) {
-          try {
-            const visible = sentHistoryOf(history, input.guards.microCompaction);
-            assertWindowFits({ prefix: prefix(), note: state.repeatNote, history: visible, windowTokens, tools: input.recipe.toolSpecs(), counter: input.guards.tokenCounter });
-            fits = true;
-          } catch { /* 放不下：照旧失败 */ }
-        }
-        if (!fits) {
-          done({ type: "failed", error: compacted.error });
+        // 只是摘要坏了、原来的放得下，就用原来的接着跑（`compaction-failed` 已发），再攒一个 `compactAboveTokens` 后再压；
+        // 放不下就丢掉旧内容接着跑。调用方明说 `false` 才当场失败；记忆复核被拒照旧失败（`C-09`）。
+        const goesOn = compacted.summaryOnly && (!full || (input.guards.continueWhenCompactionFails !== false &&
+          (visibleTokens() <= windowTokens || await release() === "released")));
+        if (!goesOn) {
+          if (!stopIfHalted(turnState.pending, false)) done({ type: "failed", error: compacted.error });
           return;
         }
-        state.compactedContextTokens = visibleTokens();
+        if (visibleTokens() >= (aboveTokens ?? windowTokens)) state.compactedContextTokens = visibleTokens();
+      }
+      if (compacted.status === "skipped") {
+        mayRelease = !compacted.blocked;
+        if (asked) input.run.emit({ type: "compaction-skipped" });
       }
     }
     // 压缩是异步的：摘要在飞时请求的暂停/取消/转向，在发出之前生效。
@@ -123,6 +126,10 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
       return;
     }
     if (await refreshObservations(input, history)) state.compactionEpoch += 1;
+    if (mayRelease && visibleTokens() > windowTokens && await release() === "cancelled") {
+      concludeHalt(turnState.pending, false);
+      return;
+    }
     assertWindowFits({
       prefix: prefix(),
       note: state.repeatNote,
@@ -273,7 +280,7 @@ function prepareTargetRequest(
 export async function callModel(scope: LoopScope, turnState: TurnState, bound: BoundAttachments): Promise<TurnStep> {
   const {
     input, state, budget, history, needsReconcile, runCancelled, done, abortLiveGeneration,
-    emitUnexecuted, concludeHalt, stopIfHalted, applyModelBoundary, compactOnce,
+    emitUnexecuted, concludeHalt, stopIfHalted, applyModelBoundary, compactOnce, release, visibleTokens, windowTokens,
   } = scope;
   // 旧观察收成标记只发生在这一层：历史本身、事件账都一字不改。
   let sentHistory = sentHistoryOf(history, input.guards.microCompaction);
@@ -392,11 +399,23 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
     return "end";
   }
   if (terminal.type === "failed") {
-    // Retry overflow once per actual model turn. A resampled request keeps its turn number.
-    if (state.overflowRetriedTurn !== state.turn && result.noAnswerBytes && isContextOverflow(terminal.error)) {
+    // Retry an overflow at most twice per actual model turn, with less each time. A resampled request keeps its turn number.
+    if (state.overflowRetriedTurn !== state.turn) state.overflowRetries = 0;
+    if (state.overflowRetries < 2 && result.noAnswerBytes && isContextOverflow(terminal.error)) {
       state.overflowRetriedTurn = state.turn;
-      const compacted = await compactOnce(true);
-      if (compacted.status === "compacted" || compacted.status === "referenced") {
+      state.overflowRetries += 1;
+      // 窗口的数不可信了：压不动，或压过还说放不下，就按刚才送出去的那一份往下收。
+      const sent = Math.min(windowTokens, visibleTokens());
+      const compacted = state.overflowRetries === 1 ? await compactOnce(true) : { status: "skipped" as const, blocked: undefined };
+      const releasable = (compacted.status === "skipped" && !compacted.blocked) || (compacted.status === "failed" && compacted.summaryOnly);
+      let shorter = compacted.status === "compacted" || compacted.status === "referenced";
+      if (releasable) {
+        try { shorter = await release(Math.floor(sent * OVERFLOW_ROOM)) === "released"; } catch (error) {
+          done({ type: "failed", error: errorFromUnknown(error) });
+          return "end";
+        }
+      }
+      if (shorter) {
         if (!(await applyModelBoundary())) {
           concludeHalt(turnState.pending, false);
           return "end";

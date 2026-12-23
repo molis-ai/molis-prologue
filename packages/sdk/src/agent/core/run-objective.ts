@@ -1,10 +1,10 @@
 import { isDefaultExecutor, type FrozenCharacter } from "../../character/core/index.js";
-import { observeDispatchedWrites, type EffectKind, type EffectChain } from "../../effect-policy/core/index.js";
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { observeDispatchedWrites, type Effect, type EffectKind, type EffectChain } from "../../effect-policy/core/index.js";
+import { createPrologueError, fingerprintText, type ExactRef } from "../../kernel/core/index.js";
 import { assertBoardAccess, observeObjectiveBoard, type AgentCollaboration, type BoardAccess, type CollaborationCell, type RunBoard, type TaskBoard, type TaskNode } from "../../orchestration/core/index.js";
 import { observeSessionObjective, type ObjectiveReader, judgeObjective, type EntryValue, type ObjectiveCheck, type ObjectiveEvidence,
   type ObjectiveVerification, type RunDriver, type Session } from "../../session/core/index.js";
-import type { EvidenceLedger } from "../../observability/core/index.js";
+import type { CheckEvidence, EvidenceLedger } from "../../observability/core/index.js";
 import type { AgentControl } from "./control.js";
 
 export interface ObjectiveVerifierInput {
@@ -53,6 +53,35 @@ async function verify(fn: ObjectiveVerifier, input: ObjectiveVerifierInput): Pro
 
 const finish = { mayFinish: true, missing: [], giveUp: false } as const;
 
+/**
+ * 又跑了命令算不算进展：**同一条命令、同样的结果不算**。跑出了别的结果才算。
+ *
+ * 输出里的数字不比：同一次测试每次报的用时都不同。真把东西改好了，会有改动或别的写入作证，不靠这里认。
+ */
+function commandProgress() {
+  const outcomes = new Map<string, string>();
+  let through: string | undefined;
+  const started = new Set<string>();
+  return (checks: readonly CheckEvidence[], effects: readonly Pick<Effect, "ref" | "proposal">[]): boolean => {
+    const from = through === undefined ? 0 : checks.findIndex(check => check.commandId === through) + 1;
+    through = checks.at(-1)?.commandId ?? through;
+    let progressed = false;
+    for (const { executable, argv, exitCode, timedOut, cancelled, stdout, stderr } of checks.slice(from)) {
+      const command = JSON.stringify([executable, argv]);
+      const outcome = fingerprintText(JSON.stringify([exitCode, timedOut, cancelled]) + `${stdout}\n${stderr}`.replace(/\d+/g, "0"));
+      if (outcomes.get(command) !== outcome) progressed = true;
+      outcomes.set(command, outcome);
+    }
+    const reported = new Set(checks.map(check => check.effectRef.id));
+    for (const { ref, proposal } of effects) {
+      if (proposal.kind !== "exec" || reported.has(ref.id) || started.has(proposal.summary)) continue;
+      started.add(proposal.summary);
+      progressed = true;
+    }
+    return progressed;
+  };
+}
+
 /** Dynamic role, binding and steer count are read at each boundary, including the final storage fence. */
 export function bindRunObjective(input: {
   readonly session: Session;
@@ -91,7 +120,8 @@ export function bindRunObjective(input: {
     let disposed = false;
     const writes = observeDispatchedWrites(effects, origin => origin?.run === run.id && origin.session === session.ref.id, late);
     const progress = observeObjectiveBoard(boards, target, run.id, session.ref.id);
-    let lastChange: string | undefined, lastCommand: string | undefined, lastWrite: string | undefined, lastSteer = 0;
+    const ranSomethingNew = commandProgress();
+    let lastChange: string | undefined, lastWrite: string | undefined, lastSteer = 0;
     let resetThrough = 0;
     const digests = new Map<number, string>();
     const park = () => {
@@ -149,11 +179,13 @@ export function bindRunObjective(input: {
           const { changes, checks } = evidence.settle([]);
           const completed = writes.completed();
           const change = changes.at(-1)?.checkpointId;
-          const command = checks.at(-1)?.commandId;
-          const write = completed.at(-1)?.ref.id;
-          receiptProgress ||= change !== lastChange || command !== lastCommand || write !== lastWrite ||
+          // Commands are judged by what came of them, never by having been dispatched. One that was started in the
+          // background leaves no receipt here: only starting a different one is news.
+          const write = completed.findLast(one => one.proposal.kind !== "exec")?.ref.id;
+          const ranNew = ranSomethingNew(checks, completed);
+          receiptProgress ||= change !== lastChange || ranNew || write !== lastWrite ||
             lastSteer !== cells.appliedSteers || changed;
-          lastChange = change; lastCommand = command; lastWrite = write; lastSteer = cells.appliedSteers;
+          lastChange = change; lastWrite = write; lastSteer = cells.appliedSteers;
           let progressed = receiptProgress;
           const nextDigests = new Map<number, string>();
           const decisions = new Map<number, ObjectiveCheck>();

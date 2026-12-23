@@ -106,7 +106,7 @@ const payloads = {
   "compaction-failed": fields({ error }),
   "compaction-cancelled": fields({}),
   "objective-checked": fields({ status: oneOf("park", "stalled", "continue", "met") }),
-  compacted: fields({ replaced: natural }, { usageRecorded: boolean }),
+  compacted: fields({ replaced: natural }, { usageRecorded: boolean, withoutSummary: oneOf(true) }),
   completed: fields({}, { stopReason: oneOf("end", "max-tokens", "tool-use", "refusal", "content-filter", "unknown"), yielded: list(ref("subagent")) }),
   failed: fields({ error }),
   cancelled: fields({}),

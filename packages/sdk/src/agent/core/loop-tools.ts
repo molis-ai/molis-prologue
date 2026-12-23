@@ -3,7 +3,7 @@
  */
 
 import { createPrologueError, errorFromUnknown, type ExactRef } from "../../kernel/core/index.js";
-import { DISCOVERY_OBSERVATION, screenInbound } from "../../context/core/index.js";
+import { DISCOVERY_OBSERVATION, outcomeUnknown, screenInbound } from "../../context/core/index.js";
 import { isUnknownWriteError, contextTextOf, readDeliveryOf, observationSourcesOf } from "../../tool/core/index.js";
 import { dispatchReceipt, referenceObservation, assistantToolsRecord, toolResultRecord, windowTokensUsed } from "./compaction-history.js";
 import { mayRunCall, type LoopScope, type TurnState, type TurnStep } from "./loop-state.js";
@@ -159,7 +159,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
         const held = `${mapped.code}: ${mapped.safeMessage}`;
         state.resultCount++;
         input.run.emit({ type: "tool-result", callId: call.id, name: call.name, text: held, outcome: "failed", errorCode: mapped.code });
-        history.push(toolResultRecord({ callId: call.id, name: call.name, text: held, rereadable: false }));
+        history.push(toolResultRecord({ callId: call.id, name: call.name, text: held, rereadable: false, unknownOutcome: true }));
         input.guards.control.markReconcileRequired();
         emitTurnChanges();
         emitUnexecuted(turnState.pending.slice(index + 1), "reconcile", true);
@@ -239,6 +239,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       name: call.name,
       text: reminded,
       ...(errorCode !== undefined && { failed: true as const }),
+      ...(!again && outcomeUnknown(errorCode) && { unknownOutcome: true as const }),
       ...(offloaded && (input.recipe.listedToolNames?.().includes("read-resource") ||
         input.recipe.toolSpecs().some((spec) => spec.name === "read-resource")) && { resourceRef: offloaded }),
       ...(again === undefined ? {} : { rereadable: again }),

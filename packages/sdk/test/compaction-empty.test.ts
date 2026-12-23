@@ -388,7 +388,7 @@ describe("显式空选择：取消、窗口与无旧段", () => {
     await runtime.shutdown();
   }, 20_000);
 
-  it("空选择缩短后仍装不下窗口时不提交，后续模型请求为零", async () => {
+  it("空选择缩短后仍装不下窗口：最近那批截短，同一跑接着做", async () => {
     const huge = `recent required result ${"BLOCK ".repeat(4_000)}`;
     const probe: MemoryHostPrepareProbe = {};
     let asked = 0;
@@ -433,10 +433,11 @@ describe("显式空选择：取消、窗口与无旧段", () => {
     });
     const terminal = await waitTerminal(run, seen);
     expect(asked).toBe(1);
-    expect(seen.some((event) => event.type === "compacted")).toBe(false);
-    expect(terminal.type).toBe("failed");
-    expect(terminal.type === "failed" && terminal.error.code).toBe("CONTEXT_BUDGET_EXCEEDED");
-    expect(probe.prepareCount).toBe(4);
+    expect(seen.some((event) => event.type === "compacted")).toBe(true);
+    expect(terminal.type).toBe("completed");
+    expect(probe.prepareCount).toBe(5);
+    expect(probe.bodyText).toContain("Keep the live task.");
+    expect(probe.bodyText).toContain("cut to fit this window");
     const replayed = await session.replay(run.ref);
     expect(
       replayed.some(

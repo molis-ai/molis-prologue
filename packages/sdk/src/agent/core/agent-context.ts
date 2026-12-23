@@ -92,8 +92,11 @@ export interface AgentContextOptions {
   /**
    * An early compaction that fails does not end the run while what it has still fits the window: the run goes on with
    * it (the `compaction-failed` event is still emitted) and tries again once another `compactAboveTokens` has come in.
-   * On by default (113-7 `D-46`); `false` makes a failed early compaction end the run. A history that no longer fits
-   * the window fails either way.
+   * On by default (113-7 `D-46`); `false` makes a failed early compaction end the run.
+   *
+   * On also means that a history which no longer fits the window after compaction does not end the run: its older content
+   * is taken out and the run goes on in place (`compacted` with `withoutSummary`). The person's words, this run's fixed
+   * text and one line for every finished write or command stay; a write with an unknown outcome stays word for word.
    */
   readonly continueWhenCompactionFails?: boolean;
   /**
@@ -102,6 +105,11 @@ export interface AgentContextOptions {
    * more in a large one (raise `minBytes` or `keepRecentTurns`). Subagents this run dispatches follow it.
    */
   readonly microCompaction?: Partial<MicroCompactionLimits>;
+  /**
+   * How much of the window the newest steps keep, word for word, when this run compacts (0 to 1). Left out, it is the
+   * Runtime's or pack's `config.context.compaction.keepTailRatio`. Subagents this run dispatches follow it.
+   */
+  readonly keepTailRatio?: number;
   /**
    * Volatile per-turn or per-subagent system instructions placed in the uncached Dynamic `system` zone.
    * Retain `trust: "instruction"` (`source: "developer"`) so security boundary S-13 holds without busting Static KV-cache.
@@ -376,8 +384,8 @@ function compactionSourceFromPack(source: ContextPack["items"][number]["source"]
  * 配方与开场内容按打包来源拆开。
  *
  * 来源跟条目走，不从 `start.messages` 的字面匹配反推。用户原话
- * `preserve=true`；记忆、资料、跨 session 摘要即使线路 role 是 user
- * 也是 `context-data`，不能钉住。
+ * `preserve=true`；App 点名必须在场的固定资料也留着（放不下就开不了跑的那几份，例如这一轮的任务板），它们始终是
+ * `context-data`。记忆、资料命中、跨 session 摘要即使线路 role 是 user 也不能钉住。
  */
 export function packToRecipeAndOpening(
   pack: ContextPack, canonical?: readonly ContextItem[], skills?: WeakMap<ContextItem, () => boolean>,
@@ -424,7 +432,7 @@ export function packToRecipeAndOpening(
       role: "user",
       text: contextItemMessageText(item),
       source: compactionSourceFromPack(item.source),
-      preserve: item.source === "user",
+      preserve: item.source === "user" || item.required,
       ...(index === lastUserIndex ? { attachHere: true as const } : {}),
       ...(skillAccess && { skillAccess }),
       ...(projection?.[index]?.memory === undefined ? {} : { memory: projection[index].memory }),
@@ -434,28 +442,36 @@ export function packToRecipeAndOpening(
   return { recipe, opening };
 }
 
+/** The recorded conversation as Agent history, with the facts compaction needs. `tracked` lines up with `history` by index. */
+export function recordedOpening(history: readonly ConversationHistoryMessage[], tracked?: readonly TrackedHistoryMessage[]): AgentOpeningMessage[] {
+  return historyToOpening(history).map((message, index) => {
+    const original = tracked?.[index];
+    const origin = boundedCompactionOrigin(message.origin);
+    return {
+      role: message.role,
+      text: message.text,
+      source: message.source,
+      preserve: message.preserve,
+      ...(original?.snapshot && { snapshot: original.snapshot }),
+      ...(message.observationIds && { observationIds: message.observationIds }),
+      ...(original?.cursor && { cursor: original.cursor }),
+      ...(original?.settled && { settled: original.settled }),
+      ...(original?.receipt !== undefined && { receipt: original.receipt }),
+      ...(original?.folded !== undefined && { folded: original.folded }),
+      ...(message.toolCall && { toolCall: true as const }),
+      ...(message.toolRound && { toolRound: message.toolRound }),
+      ...(origin === undefined ? {} : { origin }),
+    };
+  });
+}
+
 /** Preserve the selected history roles and the queued input identities in the initial Agent history. */
 export function withRunOpening(
   pack: ContextPack, opening: readonly AgentOpeningMessage[], carried: readonly QueuedInput[],
   tracked?: readonly TrackedHistoryMessage[],
 ): readonly AgentOpeningMessage[] {
   return [
-    ...historyToOpening(tracked ?? pack.conversation).map((message, index) => {
-      const original = tracked?.[index];
-      const origin = boundedCompactionOrigin(message.origin);
-      return {
-        role: message.role,
-        text: message.text,
-        source: message.source,
-        preserve: message.preserve,
-        ...(original?.snapshot && { snapshot: original.snapshot }),
-        ...(message.observationIds && { observationIds: message.observationIds }),
-        ...(original?.cursor && { cursor: original.cursor }),
-        ...(message.toolCall && { toolCall: true as const }),
-        ...(message.toolRound && { toolRound: message.toolRound }),
-        ...(origin === undefined ? {} : { origin }),
-      };
-    }),
+    ...recordedOpening(tracked ?? pack.conversation, tracked),
     ...opening,
     /*
      * 从会话排队里带进来的那几条，排在本轮任务之后，和这一跑里收下的补充同一个样子：人的原样，

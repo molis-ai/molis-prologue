@@ -44,6 +44,7 @@ const openaiCompatible: ProtocolAdapter = {
     "thinkingOff",
     "reasoningEffort",
     "includeUsage",
+    "dynamicSystem",
   ],
   supportsNativeContent: true,
   // OpenAI 兼容线由对方自动做前缀缓存，**没有可以由我们打开的字段**。
@@ -61,7 +62,7 @@ const responses: ProtocolAdapter = {
   protocol: "openai-responses",
   authScheme: "bearer",
   supports: ["temperature", "maxOutputTokens", "toolChoice", "parallelToolCalls", "structuredOutput",
-    "reasoningEffort", "reasoningSummary", "compactThresholdTokens"],
+    "reasoningEffort", "reasoningSummary", "compactThresholdTokens", "dynamicSystem"],
   supportsPromptCache: false,
   promptIncludesCache: true,
   supportsNativeContent: true,

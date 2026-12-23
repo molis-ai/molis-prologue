@@ -33,6 +33,7 @@ function snapshotParentForSubagent(
   const parentContext: AgentContextOptions = Object.freeze({
     ...(context.timeZone === undefined ? {} : { timeZone: context.timeZone }),
     ...(context.microCompaction === undefined ? {} : { microCompaction: Object.freeze({ ...context.microCompaction }) }),
+    ...(context.keepTailRatio === undefined ? {} : { keepTailRatio: context.keepTailRatio }),
     ...(context.projectTrusted === undefined ? {} : { projectTrusted: context.projectTrusted }),
     ...(context.homeInstructions === undefined
       ? {}
@@ -42,6 +43,16 @@ function snapshotParentForSubagent(
       : {}),
   });
   return { parentPromptMessages, parentContext };
+}
+
+/** Who may read an output again: the same session, role and folders. An App's own tool runner limits it to its own Run. */
+export function observationScopeOf(workspace: Pick<RuntimeScope["workspace"], "get">, of: {
+  readonly session: string; readonly character: string; readonly run: string | null | undefined;
+  readonly rootRef: AgentLaunch["rootRef"]; readonly workspaces: AgentLaunch["frozenWorkspaces"];
+}): string {
+  const roots = [of.rootRef, ...(of.workspaces?.parentReads ? of.workspaces.workspaces.map(one => one.rootRef) : [])];
+  return JSON.stringify([of.session, of.character, of.run,
+    roots.map(ref => ref && [ref.id, ref.revision, workspace.get(ref)?.trusted])]);
 }
 
 /**
@@ -225,11 +236,8 @@ export function wireRunCollaborators(
    * 归属**每次过门现取**：这一条 Run 里接管过的话，之后那几笔待批
    * 记的是新角色——冻在这里的话，人看到的永远是开跑时那个人。
    */
-  const outputScope = () => {
-    const roots = [rootRef, ...(frozenWorkspaces?.parentReads ? frozenWorkspaces.workspaces.map(one => one.rootRef) : [])];
-    return JSON.stringify([session.ref.id, runCells.character.ref.id, launch.runTool ? runCells.currentRunId : null,
-      roots.map(ref => ref && [ref.id, ref.revision, scope.workspace.get(ref)?.trusted])]);
-  };
+  const outputScope = () => observationScopeOf(scope.workspace, { session: session.ref.id, character: runCells.character.ref.id,
+    run: launch.runTool ? runCells.currentRunId : null, rootRef, workspaces: frozenWorkspaces });
   function currentBindings() {
     const visible = new Set(launch.splitSpecs().all.map(tool => tool.name));
     const skills = new Map<string, object | undefined>();

@@ -330,8 +330,10 @@ describe("超预算就先压一次", () => {
         expect(probe.bodyText).not.toContain("n".repeat(100));
         expect(event?.text).toContain("n".repeat(100));
       } else {
-        expect(seen.at(-1)).toMatchObject({ type: "failed", error: { code: "CONTEXT_BUDGET_EXCEEDED" } });
-        expect(probe.prepareCount).toBe(1);
+        // No reference to offer: the result itself is cut, and says so.
+        expect(seen.at(-1)?.type).toBe("completed");
+        expect(probe.prepareCount).toBe(2);
+        expect(probe.bodyText).toContain("cut to fit this window");
       }
     }
   });
@@ -421,15 +423,15 @@ describe("超预算就先压一次", () => {
     }
   });
 
-  it("hard window pressure bypasses growth wait and never dispatches oversized context", async () => {
+  it("hard window pressure bypasses growth wait and goes on with less, never dispatching oversized context", async () => {
     let asked = 0;
     const probe: MemoryHostPrepareProbe = {};
     const seen = await run({
       seed: SEED,
       messages: [{ role: "user", text: "p".repeat(80000) }],
       toolTimeout: 8000, fileText: "n".repeat(40000),
-      inlineBytes: 80_000, // No offloaded reference is available, so the final round must fit verbatim.
-      turns: [READS, says("must not dispatch")],
+      inlineBytes: 80_000, // No offloaded reference is available, so the final round is cut to fit.
+      turns: [READS, says("went on")],
       aboveTokens: 20000,
       // Initial user input plus tool schemas fits; one bounded read pushes it
       // over the window while adding less than the 20k soft growth threshold.
@@ -441,9 +443,10 @@ describe("超预算就先压一次", () => {
       },
     });
     expect(asked).toBe(2);
-    expect(seen.at(-1)?.type).toBe("failed");
-    expect(seen.at(-1)).toMatchObject({ error: { code: "CONTEXT_BUDGET_EXCEEDED" } });
-    expect(probe.prepareCount).toBe(SEED + 1);
+    expect(seen.at(-1)?.type).toBe("completed");
+    expect(probe.prepareCount).toBe(SEED + 2);
+    expect(probe.bodyText).toContain("p".repeat(80000));
+    expect(probe.bodyText).toContain("cut to fit this window");
   }, 20_000);
 
   it("**没装摘要器就压不了**，不是悄悄丢一半历史", async () => {
@@ -469,7 +472,9 @@ describe("超预算就先压一次", () => {
     // 压过之后送上线的那一份里，系统提示还在。
     expect(probe.bodyText).toContain("Today's date on this machine");
     // 而被收起来的那些原文不在了。
-    expect(probe.bodyText).not.toContain("earlier turn 0");
+    // What the person said in every round stays. What came of those rounds went.
+    expect(probe.bodyText).toContain("earlier turn 0");
+    expect(probe.bodyText!.split("run-terminal").length - 1).toBeLessThan(SEED);
     expect(probe.bodyText).toContain("the earlier part");
   }, 20_000);
 
@@ -491,7 +496,9 @@ describe("超预算就先压一次", () => {
       probe,
     });
     // 确实压过了：旧段没了，摘要在。
-    expect(probe.bodyText).not.toContain("earlier turn 0");
+    // What the person said in every round stays. What came of those rounds went.
+    expect(probe.bodyText).toContain("earlier turn 0");
+    expect(probe.bodyText!.split("run-terminal").length - 1).toBeLessThan(SEED);
     expect(probe.bodyText).toContain("the earlier part");
     // 而项目那份约定还在——它是配方，不是发生过的事。
     expect(probe.bodyText).toContain("改任何文件之前先跑一次检查命令。");
@@ -545,7 +552,9 @@ describe("溢出后压一次再试同一轮", () => {
     } else {
       expect(probe.bodies?.[SEED]).toContain("earlier turn 0");
       expect(probe.bodyText).toContain("condensed earlier turns");
-      expect(probe.bodyText).not.toContain("earlier turn 0");
+      // What the person said in every round stays. What came of those rounds went.
+      expect(probe.bodyText).toContain("earlier turn 0");
+      expect(probe.bodyText!.split("run-terminal").length - 1).toBeLessThan(SEED);
       expect(seen.at(-1)?.type).toBe("completed");
     }
   });

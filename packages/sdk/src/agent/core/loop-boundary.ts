@@ -126,7 +126,7 @@ export function createModelBoundary(parts: {
   return applyModelBoundary;
 }
 
-type ObservationScope = {
+export type ObservationScope = {
   readonly work: Pick<AgentLoopInput["work"], "canUseObservation" | "canReadObservation">;
   readonly run: Pick<AgentLoopInput["run"], "now">;
 };

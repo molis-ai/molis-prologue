@@ -122,11 +122,12 @@ describe("Agent memory projection", () => {
     const a = memory("a"), b = memory("b"), kept = memory("kept"), recent = memory("recent");
     const history = openingToHistory([opening(a), { ...opening(kept), preserve: true }, opening(b), opening(recent)]);
     const next = compact(history, "A and B summary", 3);
-    expect(next[0]?.memory).toEqual({ form: "summary", sources: [a.memory, b.memory] });
-    expect(next[1]?.memory).toEqual(history[1]?.memory);
+    // What is kept stays in front of what stands in for the rest: those lines never move, so their cached prefix holds.
+    expect(next[0]?.memory).toEqual(history[1]?.memory);
+    expect(next[1]?.memory).toEqual({ form: "summary", sources: [a.memory, b.memory] });
     expect(next[2]?.memory).toEqual(history[3]?.memory);
-    expectSnapshot(historyToRequest([], next).messages[0]?.text, wrapGeneratedSummary("A and B summary"));
-    const again = compact([next[0]!, ...openingToHistory([opening(memory("c"))])], "next summary");
+    expectSnapshot(historyToRequest([], next).messages[1]?.text, wrapGeneratedSummary("A and B summary"));
+    const again = compact([next[1]!, ...openingToHistory([opening(memory("c"))])], "next summary");
     expect(again[0]?.memory?.sources.map((source) => source.ref.id)).toEqual(["a", "b", "c"]);
   });
 

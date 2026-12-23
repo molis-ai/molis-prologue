@@ -241,9 +241,10 @@ export function boundaryNonce(): string {
   return Array.from(bytes, one => one.toString(16).padStart(2, "0")).join("");
 }
 
-/** One immutable, untrusted data envelope per accepted working snapshot. */
-export function workingSnapshotText(text: string): string {
-  const origin = `snapshot-${boundaryNonce()}`;
+/** One immutable, untrusted data envelope per accepted working snapshot. The boundary is drawn after the text is final, so
+ * nothing inside could have known it. Kept with the snapshot, it stays the same in later Runs, and so does the prefix. */
+export function workingSnapshotText(text: string, boundary = boundaryNonce()): string {
+  const origin = `snapshot-${boundary}`;
   const data = contextItemMessageText({ trust: "data", source: "cross-session", origin, text });
   return `<${origin}>\n${data.replaceAll("<", "\\u003c")}\n</${origin}>`;
 }

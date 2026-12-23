@@ -335,7 +335,7 @@ SDK 执行笼仅用于硬守不可退让的五条硬安全底线（永不可配�
 | `hook-transport` | ✅ 收一份 `HookBus`；钩子只能加严，关掉不回落；事后观测 Hook 默认异步非阻塞不杀业务（`D-52`） |
 | `context-pack` | ✅ 收一份 `AssembleAgentContext`；换的是装什么，不是能不能装 |
 | `agent-loop` | ✅ 收一份 `AgentLoop`；入参分五组（往哪儿发 / 发什么 / 活谁干 / 谁在拦 / 结果往哪儿走） |
-| `context-compaction` | ✅ 收一份 `ContextCompactor`（循环与分支摘要共用）；提供可选默认件 `createSameModelCompactor({ sessions, target })`（`D-46`）；窗口可容纳时早压偶发失败默认不杀 Run（`continueWhenCompactionFails` 默认 `true`）；`beforeCompaction` 报错或超时不阻断执行 |
+| `context-compaction` | ✅ 收一份 `ContextCompactor`（循环与分支摘要共用）；提供可选默认件 `createSameModelCompactor({ sessions, target })`（`D-46`）；压缩失败或压完仍放不下默认不杀 Run：放得下就接着用，放不下就丢掉旧内容接着做（`continueWhenCompactionFails` 默认 `true`）；停着的会话用 `runtime.compactSession` 当场整理；`beforeCompaction` 报错或超时不阻断执行 |
 | `collaboration` | ✅ 收一份 `SessionControlSurface`；关掉不回落，未接时 7 个 `session-*` 报 `TOOL_UNAVAILABLE` |
 | `document-parser` | ✅ 收一串 `DocumentParser`；提供可选默认件 `createBasicTextDocumentParser()`（`D-46`），Node 与 Tauri Host 均按 `.txt`/`.md`/`.markdown`/`.json` 扩展名提供 MIME 提示，未知类型中的合法 UTF-8 文本由 `text/plain` 解析器承接 |
 | `exporter` | ✅ 收一份 `AuditExporter`；送出前再脱敏一遍，炸了只记 `exporter-failed` 不改业务结果；内置 `createLineExporter` 仅做 JSONL 序列化 |

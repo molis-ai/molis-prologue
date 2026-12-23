@@ -251,7 +251,7 @@ it.each(["mounted", "source-dispatch", "source-commit", "source-continue", "rest
       expect(writes).toBe(0);
       return;
     }
-    expect(saved).toMatchObject({ version: mode === "mounted" ? 1 : accepted, hasSecureBody: true,
+    expect(saved).toMatchObject({ version: accepted, hasSecureBody: true,
       metadata: { parentRunId: run.ref.id, anchorSeq: expect.any(Number) } });
     expect(JSON.stringify(saved!.metadata)).not.toContain("saved-continuity-text:");
     const ref = session.ref;
@@ -305,7 +305,10 @@ it.each(["mounted", "source-dispatch", "source-commit", "source-continue", "rest
       expect(bodies[0]).toContain("source-initial");
       expect(bodies.at(-2)).toContain("saved-continuity-text:4");
       expect(body).toContain("source-resumed");
-      expect(body).toContain("evidence-1");
+      // None of the text made from a mounted source outlives its Run. Where the history was compacted to does.
+      expect(body).toContain("Request initial");
+      expect(body).toContain("earlier-content-released");
+      expect(body).not.toContain("evidence-1");
       expect(body).not.toContain("source-initial");
       expect(body).not.toContain("saved-continuity-text:");
       return;

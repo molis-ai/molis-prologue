@@ -1,6 +1,6 @@
 import type { UsageReceipt } from "../../model/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
-import { contextItem, workingSnapshotText, wrapGeneratedSummary, type ContextItem } from "./provenance.js";
+import { boundaryNonce, contextItem, workingSnapshotText, wrapGeneratedSummary, type ContextItem } from "./provenance.js";
 import { packContext, type ContextPack } from "./pack.js";
 import type { TokenCounter } from "./budget.js";
 
@@ -381,10 +381,10 @@ export function wrapRetainedExcerpt(record: {
   return `[retained ${source}]\n${record.text}`;
 }
 
-/** Only the raw part is durable. A fresh data boundary belongs to the current opening. */
+/** The raw part and the boundary drawn for it are durable; the wrapped text is made again from them. */
 export type SnapshotPart =
-  | { readonly kind: "summary"; readonly text: string }
-  | { readonly kind: "excerpt"; readonly source: ContextCompactionSource; readonly origin?: string; readonly text: string };
+  | { readonly kind: "summary"; readonly text: string; readonly boundary?: string }
+  | { readonly kind: "excerpt"; readonly boundary?: string; readonly source: ContextCompactionSource; readonly origin?: string; readonly text: string };
 export interface ProjectedSnapshotPart {
   readonly part: SnapshotPart;
   readonly visible: string;
@@ -392,7 +392,8 @@ export interface ProjectedSnapshotPart {
 
 export function projectSnapshotPart(part: SnapshotPart): ProjectedSnapshotPart {
   const data = part.kind === "summary" ? wrapGeneratedSummary(part.text) : wrapRetainedExcerpt(part);
-  return { part, visible: workingSnapshotText(data) };
+  const boundary = part.boundary ?? boundaryNonce();
+  return { part: { ...part, boundary }, visible: workingSnapshotText(data, boundary) };
 }
 
 /** Storage can be stale or damaged. Invalid parts invalidate their coverage as well. */
@@ -408,6 +409,8 @@ export function restoreSnapshotParts(parts: unknown, maxBytes?: number): readonl
         (raw.origin === undefined || (typeof raw.origin === "string" && boundedCompactionOrigin(raw.origin) !== undefined))) {
       part = { kind: "excerpt", text: raw.text, source: raw.source, ...(raw.origin !== undefined && { origin: raw.origin }) };
     } else return undefined;
+    // An unreadable boundary is only drawn again. The text is still what was stored.
+    if (typeof raw.boundary === "string" && /^[0-9a-f]{16}$/.test(raw.boundary)) part = { ...part, boundary: raw.boundary };
     const projection = projectSnapshotPart(part);
     if (maxBytes !== undefined && (bytes += utf8ByteLength(projection.visible)) > maxBytes) return undefined;
     restored.push(projection);

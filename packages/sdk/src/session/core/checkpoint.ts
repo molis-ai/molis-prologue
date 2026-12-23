@@ -10,20 +10,23 @@ export const CHECKPOINT_KIND = "compaction-checkpoint";
 /** Last covered result, counted from the beginning of a Run. A terminal turn
  * can also be covered in full. Never describes editable transcript indexes. */
 type Coverage = { readonly keepOpening?: true; readonly runId: string; readonly through: number | "end" };
-type WorkingSnapshot = { readonly parts: readonly ProjectedSnapshotPart[]; readonly covered: readonly Coverage[] };
+/** `sources`: outputs the parts were made from. A later Run sends the parts only while every one of them may still be used. */
+type WorkingSnapshot = { readonly parts: readonly ProjectedSnapshotPart[]; readonly covered: readonly Coverage[]; readonly sources?: readonly string[] };
 
 export interface SessionCheckpoint {
   readonly snapshot?: WorkingSnapshot;
   replace(
     parentRunId: string, anchorSeq: number,
-    next: { readonly volatile: boolean; readonly parts: readonly SnapshotPart[]; readonly covered: readonly { readonly runId?: string; readonly through: number | "end" }[] },
+    /** `volatile`: the parts may not outlive this Run. Where they reached is still kept: it holds none of their text. */
+    next: { readonly volatile: boolean; readonly sources?: readonly string[]; readonly parts: readonly SnapshotPart[]; readonly covered: readonly { readonly runId?: string; readonly through: number | "end" }[] },
     beforeDispatch: () => void,
   ): Promise<void>;
 }
 
-function validSnapshot(data: unknown, binding: string, turns: ReadonlyMap<string, number>): data is { covered: readonly Coverage[]; parts: unknown; parentRunId: string; anchorSeq: number } {
+function validSnapshot(data: unknown, binding: string, turns: ReadonlyMap<string, number>): data is { covered: readonly Coverage[]; parts: unknown; sources?: readonly string[]; parentRunId: string; anchorSeq: number } {
   if (!isPlainRecord(data) || data.binding !== binding || typeof data.parentRunId !== "string" ||
       !turns.has(data.parentRunId) || !Number.isSafeInteger(data.anchorSeq) || Number(data.anchorSeq) < 1 ||
+      (data.sources !== undefined && !(Array.isArray(data.sources) && data.sources.every(id => typeof id === "string"))) ||
       !Array.isArray(data.covered) || data.covered.length > turns.size) return false;
   const seen = new Set<string>();
   for (const item of data.covered as unknown[]) {
@@ -63,7 +66,7 @@ export async function openSessionCheckpoint(input: {
         if (run && run.sessionId === id && run.runId === data.parentRunId &&
             (run.through ?? 0) >= data.anchorSeq && (await store.get(address))?.version === version) {
           const parts = restoreSnapshotParts(data.parts, input.maxBytes);
-          if (parts) snapshot = { parts, covered: data.covered };
+          if (parts) snapshot = { parts, covered: data.covered, ...(data.sources?.length && { sources: data.sources }) };
         }
       }
     } catch (error) {
@@ -76,17 +79,18 @@ export async function openSessionCheckpoint(input: {
     ...(snapshot && { snapshot }),
     async replace(parentRunId, anchorSeq, next, beforeDispatch) {
       beforeDispatch();
-      if (next.volatile && !coverage.size && !snapshot?.parts.length && version > 0) return;
-      const merged = next.volatile ? new Map<string, Coverage>() : new Map(coverage);
-      if (!next.volatile) for (const item of next.covered) {
+      const merged = new Map(coverage);
+      for (const item of next.covered) {
         const runId = item.runId ?? parentRunId;
         const keepOpening = !item.runId || merged.get(runId)?.keepOpening;
         merged.set(runId, { runId, through: item.through, ...(keepOpening && { keepOpening: true }) });
       }
-      // Runtime-scoped grants cannot be reconstituted from a stored id. Retire
-      // the previous projection without retaining material or suppressing history.
+      // Restricted memory and mounted sources cannot be checked again from a stored id: none of the text made from them is
+      // kept. The covered stretch still is, so the next Run opens with the person's words and one line per finished step
+      // instead of compacting the whole history over again.
       const secureBody = new TextEncoder().encode(JSON.stringify({
         binding, parentRunId, anchorSeq, parts: next.volatile ? [] : next.parts, covered: [...merged.values()],
+        ...(!next.volatile && next.parts.length && next.sources?.length && { sources: next.sources }),
       }));
       try {
         const saved = await store.commit({ ...address, expectedVersion: version,

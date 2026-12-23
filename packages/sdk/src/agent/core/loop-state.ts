@@ -33,7 +33,7 @@ import {
 import type { AgentLoopInput, PublishCheckpoint } from "./loop-contract.js";
 import { isToolCallable } from "./start-input.js";
 import { createModelBoundary } from "./loop-boundary.js";
-import { createCompactOnce, type CompactOnceResult } from "./loop-compaction.js";
+import { createCompactOnce, createRelease, type CompactOnceResult } from "./loop-compaction.js";
 
 /**
  * 一个阶段做完之后，**这一轮接着怎么走**。
@@ -69,8 +69,9 @@ interface LoopState {
   continuations: number;
   /** 这一段回答里之前几次续写已经说出的正文。收工时和最后一段拼成完整回答再过护栏。 */
   continuedText: string;
-  /** Each turn can retry an explicit provider overflow once after reducing its input. */
+  /** Each turn can retry an explicit provider overflow twice, each time with less: once compacted, once with old content released. */
   overflowRetriedTurn: number;
+  overflowRetries: number;
   // Protected content can itself exceed the soft trigger. After an actual
   // attempt, wait for another threshold's worth of growth, not another tool.
   // This is Run-local; hard-window and provider-overflow checks remain in force.
@@ -209,7 +210,9 @@ export interface LoopScope {
   /** 下一次模型请求前的安全点；回 `false` 表示该收尾了。 */
   readonly applyModelBoundary: () => Promise<boolean>;
   /** 把旧段压成摘要，原子换上。 */
-  readonly compactOnce: (overflow?: boolean) => Promise<CompactOnceResult>;
+  readonly compactOnce: (observed?: boolean) => Promise<CompactOnceResult>;
+  /** 不调模型，丢掉旧内容，直到放得下 `limit`（不给就是窗口）。 */
+  readonly release: ReturnType<typeof createRelease>;
   /**
    * 把一条工具调用交给调用器。流里提前开跑和流后补跑走同一份。
    * `modelCallId` 是产生这条调用的那次模型调用的编号（`usage-recorded.callId`），盖到副作用的归属上。
@@ -248,6 +251,7 @@ function initialLoopState(input: AgentLoopInput): LoopState {
     continuations: 0,
     continuedText: "",
     overflowRetriedTurn: -1,
+    overflowRetries: 0,
     compactedContextTokens: 0,
     compactionEpoch: 0,
     repeatNote: undefined,
@@ -405,17 +409,9 @@ export function createLoopScope(
       ...awaitingEventsTo((event) => input.run.emit(event)),
     });
   const applyModelBoundary = createModelBoundary({ input, state, history, repeats });
-  const compactOnce = createCompactOnce({
-    publish,
-    input,
-    state,
-    history,
-    budget,
-    windowTokens,
-    needsReconcile,
-    prefix,
-    visibleTokens,
-  });
+  const compaction = { publish, input, state, history, budget, windowTokens, needsReconcile, prefix, visibleTokens };
+  const compactOnce = createCompactOnce(compaction);
+  const release = createRelease(compaction);
 
   return {
     remind: createReminderFeed(input.work.reminders, input.work.reminderLimits),
@@ -438,6 +434,7 @@ export function createLoopScope(
     visibleTokens,
     applyModelBoundary,
     compactOnce,
+    release,
     invokeCall,
   };
 }

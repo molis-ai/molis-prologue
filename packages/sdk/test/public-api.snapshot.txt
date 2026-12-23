@@ -1302,6 +1302,7 @@ export interface AgentContextOptions {
     readonly compactAboveTokens?: number;
     readonly continueWhenCompactionFails?: boolean;
     readonly microCompaction?: Partial<MicroCompactionLimits>;
+    readonly keepTailRatio?: number;
     readonly dynamicInstructions?: readonly {
         readonly origin: string;
         readonly text: string;
@@ -1422,6 +1423,16 @@ export interface RunSpend {
     readonly toolCalls: number;
 }
 
+agent/core/compact-stored.d.ts :: SessionCompaction
+export type SessionCompaction = {
+    readonly status: "compacted";
+    readonly replaced: number;
+    readonly usage: readonly UsageReceipt[];
+} | {
+    readonly status: "skipped";
+    readonly usage: readonly UsageReceipt[];
+};
+
 agent/core/compaction-history.d.ts :: AgentOpeningMessage
 export type AgentOpeningMessage = {
     readonly skillAccess?: () => boolean;
@@ -1439,6 +1450,9 @@ export type AgentOpeningMessage = {
         readonly runId?: string;
         readonly through: number | "end";
     };
+    readonly settled?: true;
+    readonly receipt?: string;
+    readonly folded?: number;
     readonly attachHere?: true;
 };
 
@@ -1451,6 +1465,8 @@ export interface AgentControl {
         readonly replyOnly: true;
     }): void;
     requestYield(child: ExactRef<"subagent">): void;
+    compact(): void;
+    takeCompactionRequest(): boolean;
     takeYield(): readonly ExactRef<"subagent">[];
     pause(): void;
     resume(): void;
@@ -3387,6 +3403,10 @@ export interface Runtime {
         readonly policy: PolicySnapshot;
         readonly evidence: EvidenceLedger;
     }>;
+    compactSession(input: Omit<Parameters<Runtime["startAgentRun"]>[0], "start" | "history" | "queued" | "onAccepted"> & {
+        readonly start: Omit<StartRunInput, "messages">;
+        readonly signal?: AbortSignal;
+    }): Promise<import("../../agent/core/index.js").SessionCompaction>;
     readonly posture: Posture;
     readonly approval: ApprovalStance;
     loadPolicySnapshot(id: string): Promise<PolicySnapshot>;
@@ -3684,8 +3704,10 @@ context/core/compaction.d.ts :: SnapshotPart
 export type SnapshotPart = {
     readonly kind: "summary";
     readonly text: string;
+    readonly boundary?: string;
 } | {
     readonly kind: "excerpt";
+    readonly boundary?: string;
     readonly source: ContextCompactionSource;
     readonly origin?: string;
     readonly text: string;
@@ -8703,7 +8725,7 @@ export declare function createAdapterRegistry<T extends {
 }>(adapters: readonly T[], kind?: string): (protocol: string) => T;
 
 model/core/adapter.d.ts :: ModelKnob
-export type ModelKnob = "temperature" | "maxOutputTokens" | "toolChoice" | "parallelToolCalls" | "structuredOutput" | "thinking" | "thinkingOff" | "reasoningEffort" | "reasoningReplay" | "reasoningSummary" | "compactThresholdTokens" | "includeUsage";
+export type ModelKnob = "temperature" | "maxOutputTokens" | "toolChoice" | "parallelToolCalls" | "structuredOutput" | "thinking" | "thinkingOff" | "reasoningEffort" | "reasoningReplay" | "reasoningSummary" | "compactThresholdTokens" | "dynamicSystem" | "includeUsage";
 
 model/core/adapter.d.ts :: ModelParams
 export interface ModelParams {
@@ -8718,6 +8740,7 @@ export interface ModelParams {
     readonly reasoningReplay?: boolean;
     readonly reasoningSummary?: "auto" | "concise" | "detailed";
     readonly compactThresholdTokens?: number;
+    readonly dynamicSystem?: "before-task";
 }
 
 model/core/adapter.d.ts :: prepareWire
@@ -9629,6 +9652,7 @@ export type ModelEvent = Readonly<{
     type: "compacted";
     replaced: number;
     usageRecorded?: boolean;
+    withoutSummary?: true;
 }> | Readonly<{
     type: "completed";
     stopReason?: StopReason;

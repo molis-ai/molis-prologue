@@ -94,6 +94,14 @@ export interface AgentControl {
    * 是完成，事件上标着让给了谁。
    */
   requestYield(child: ExactRef<"subagent">): void;
+  /**
+   * 现在就整理：下一次请求模型之前先压缩一次，不等装满。这一次已经发出去的请求不打断。
+   *
+   * 和装满时用的是同一套压缩、同样的事件；没有旧内容可整理时发 `compaction-skipped`。没装摘要器的跑不会变。
+   */
+  compact(): void;
+  /** 循环在发出前取走整理请求。**取走即清**。 */
+  takeCompactionRequest(): boolean;
   /** 循环在模型边界取走让出请求。**取走即清**。 */
   takeYield(): readonly ExactRef<"subagent">[];
   /**
@@ -284,6 +292,7 @@ export function createRunControl(
   let pendingSwitch: ModelTarget | undefined;
   let settledEffects = 0;
   const yields: ExactRef<"subagent">[] = [];
+  let compactionRequested = false;
   let sleepUntilMs: number | undefined;
   let sleepEpoch = 0;
   let disarmSleep: (() => void) | undefined;
@@ -455,6 +464,17 @@ export function createRunControl(
 
     get sleepUntilMs() {
       return sleepUntilMs;
+    },
+
+    compact(): void {
+      assertLive("compacted");
+      compactionRequested = true;
+    },
+
+    takeCompactionRequest(): boolean {
+      const asked = compactionRequested;
+      compactionRequested = false;
+      return asked;
     },
 
     requestYield(child): void {

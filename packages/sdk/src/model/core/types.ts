@@ -675,7 +675,9 @@ export type ModelEvent =
     }>
   | Readonly<{ type: "compaction-cancelled" }>
   | Readonly<{ type: "objective-checked"; status: "park" | "stalled" | "continue" | "met" }>
-  | Readonly<{ type: "compacted"; replaced: number; usageRecorded?: boolean }>
+  | Readonly<{ type: "compacted"; replaced: number; usageRecorded?: boolean;
+      /** Old content was taken out with no summary in its place: the run would not have fitted its window otherwise. */
+      withoutSummary?: true }>
   | Readonly<{
       type: "completed";
       stopReason?: StopReason;

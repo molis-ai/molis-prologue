@@ -20,9 +20,9 @@ import type { RuntimeScope } from "./runtime-scope.js";
 import { pushLedgerFailure } from "./runtime-support.js";
 import { releaseSessionPackBinding } from "../../scenario-pack/core/index.js";
 import type { ArtifactRegistry } from "../../artifact/core/index.js";
-import type { Character, FrozenCharacter } from "../../character/core/index.js";
+import { defaultExecutor, type Character, type FrozenCharacter } from "../../character/core/index.js";
 import { bindMountedCitations, mountedSourceHits, type SourceCitation, type SourceRegistry } from "../../source/core/index.js";
-import { historyForPack, historyWithCheckpoint, keepsHistory, untrustedCharLimit } from "../../context/core/index.js";
+import { historyForPack, historyWithCheckpoint, keepsHistory, untrustedCharLimit, type TrackedHistoryMessage } from "../../context/core/index.js";
 import { freezeDynamicTools } from "../../tool/core/index.js";
 import type { ChildRegistration } from "../../session/core/index.js";
 import { sessionCommands, snapshotRunRequest, admitBoundRun, forkParentOf, openSessionCheckpoint } from "../../session/core/index.js";
@@ -30,7 +30,7 @@ import type { ModelMessage } from "../../model/core/index.js";
 import { type ExactRef, createPrologueError, isPrologueError, mintRef, stableStringify } from "../../kernel/core/index.js";
 import { findIdempotent, recordIdempotent, slotImpl } from "../../runtime/core/index.js";
 import { agentStartKey, freezeStart, snapshotAgentRequest } from "../../agent/core/index.js";
-import { assembleAgentContext, packToRecipeAndOpening, createSkillPreload, withRunOpening } from "../../agent/core/index.js";
+import { assembleAgentContext, compactStoredHistory, packToRecipeAndOpening, createSkillPreload, recordedOpening, withRunOpening, type SessionCompaction } from "../../agent/core/index.js";
 import { verifyRequiredTextMaterials, readFrozenTextMaterials } from "../../agent/core/index.js";
 import { freezePolicy } from "../../effect-policy/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
@@ -39,7 +39,7 @@ import { chooseMemory, createRunMemoryContext, type RunMemoryBinding, type Selec
 import type { MemoryModelOrigin } from "../../memory/core/index.js";
 import { parkedRunCheck, unknownWritesCheck } from "../../orchestration/core/index.js";
 import { bindAgentTools, freezeAgentRecipe, replayedMount } from "./agent-run-recipe.js";
-import { wireRunCollaborators } from "./agent-run-collaborators.js";
+import { observationScopeOf, wireRunCollaborators } from "./agent-run-collaborators.js";
 import { wireToolRunner } from "./agent-run-tool-runner.js";
 import { driveAgentRun, watchAgentRun } from "./agent-run-drive.js";
 import { resolveQueuedInputs } from "../../agent/core/index.js";
@@ -224,6 +224,8 @@ interface AgentStartAdmission {
   readonly requiredInput?: string;
   readonly registration?: ChildRegistration;
   readonly allowQueuedOpening?: boolean;
+  /** Stop once the history is open and compact it in place. No Run is started and no key is spent. */
+  readonly compactOnly?: { readonly signal: AbortSignal };
 }
 
 export async function runtimeStartAgentRun(
@@ -251,13 +253,37 @@ export async function runtimeStartAgentRun(
     const claimed = at === undefined || startInput.agent.idempotencyKey === undefined ? undefined
       : await scope.continuations.claimAtStart({ binding: at, key: agentStartKey(startInput.agent.idempotencyKey), session: startInput.session.ref });
     try {
-      return await startAgentRunHere(scope, startInput, claimed, assertCurrent, startAdmission, admission?.start, dispatchedProfile);
+      const started = await startAgentRunHere(scope, startInput, claimed, assertCurrent, startAdmission, admission?.start, dispatchedProfile);
+      if ("compacted" in started) throw createPrologueError("AGENT_START_INVALID", "A compaction does not start a Run.");
+      return started;
     } catch (error) {
       if (claimed?.own === true && at !== undefined) await scope.continuations.abandonAtStart({ binding: at, continuationId: claimed.continuationId, revision: claimed.revision }).catch(() => undefined);
       throw error;
     }
   } finally {
     admission?.release();
+  }
+}
+
+/**
+ * **停着的会话，现在就整理并存下来。** 收的是下一跑的那份开始输入：谁来跑、在哪个根上、用哪个摘要器都要对得上，
+ * 存下的才接得上。不开 Run，不往会话里加一句话，不消耗开始键。
+ */
+export async function runtimeCompactSession(
+  scope: AgentStartScope, { start, signal, ...input }: Parameters<Runtime["compactSession"]>[0],
+): Promise<SessionCompaction> {
+  sessionCommands(input.session, scope.sessionLifecycle);
+  assertIdle(scope, input.session.ref.id);
+  const outcome = await startAgentRunHere(scope, snapshotAgentRecipe({ ...input, history: "session" as const,
+    start: { ...start, messages: [{ role: "user" as const, text: "compact" }] } }), undefined, undefined,
+  { assertBeforeAccept: undefined, allowQueuedOpening: false, compactOnly: { signal: signal ?? new AbortController().signal } });
+  if (!("compacted" in outcome)) throw createPrologueError("AGENT_START_INVALID", "A compaction must not start a Run.");
+  return outcome.compacted;
+}
+
+function assertIdle(scope: Pick<RuntimeScope, "liveRuns" | "startingSessions" | "recoveringSessions">, session: string): void {
+  if (scope.startingSessions.has(session) || scope.recoveringSessions.has(session) || [...scope.liveRuns.values()].some(run => run.session === session)) {
+    throw createPrologueError("SESSION_RUN_ACTIVE", "This session is running; ask its run to compact instead.");
   }
 }
 
@@ -433,12 +459,17 @@ async function startAgentRunHere(
           config.context.compaction.maxOriginChars ?? null,
           runIdentity ?? null, recipe.agent.characterRef ?? null, resolved.characterName ?? null,
           root?.durableKey ?? recipe.rootRef?.id ?? null, root?.trusted ?? false, resolved.workingDirectory,
-          resolved.sandbox, resolved.mount, resolved.memory.consumer ?? null, resolved.memory.currentScene ?? null,
-          resolved.collaboration ?? null, recipe.readOpening !== undefined,
+          // What this one Run was handed (its fixed text, the step it stands on) is not part of the history and changes every
+          // time: with it in here no later Run would ever match.
+          resolved.sandbox, resolved.mount.sources, resolved.mount.artifacts, resolved.memory.consumer ?? null, resolved.memory.currentScene ?? null,
+          resolved.collaboration?.board ?? null, recipe.readOpening !== undefined,
         ]),
       })
     : undefined;
   const tracked = conversation === undefined ? undefined : historyWithCheckpoint(conversation.turns, checkpoint);
+  if (startAdmission?.compactOnly) {
+    return { compacted: await compactOpened(scope, recipe, (recipe.agent.characterRef ?? defaultExecutor({ ceilingTools: [] }).ref).id, { conversation, checkpoint, tracked }, startAdmission.compactOnly.signal) };
+  }
   const historyMessages = checkpoint && tracked ? historyForPack(tracked) : tracked;
   // 接着的这段历史里 `find-tools` 交出过形状的，这一跑照样声明：模型在历史里见过、用过它们。
   for (const turn of conversation?.turns ?? []) for (const name of turn.toolsFound ?? []) runCells.foundTools.add(name);
@@ -800,7 +831,8 @@ async function startAgentRunHere(
     evidence: launch.evidence,
     policy: policySnapshot,
   };
-  } catch (error) {
+  } finally {
+    // 没有交给一条跑起来的 Run：开跑失败了，或者这一次只整理历史。
     if (!packHandedOff && pinnedPack !== undefined) {
       scope.pinnedPackBindings.delete(pinnedPack);
       releaseSessionPackBinding({
@@ -809,8 +841,50 @@ async function startAgentRunHere(
         characters: scope.characters,
       });
     }
-    throw error;
   }
+}
+
+/** The history is open and belongs to exactly the Run described. Compact it and save where it reached. */
+async function compactOpened(
+  scope: Pick<AgentStartScope, "runtime" | "observations" | "workspace" | "tools" | "liveRuns" | "startingSessions" | "recoveringSessions">,
+  recipe: Pick<AgentLaunch, "session" | "config" | "heldCompactor" | "windowTokens" | "compactAboveTokens" | "runTool" | "rootRef" | "frozenWorkspaces" | "dynamicTools">,
+  character: string,
+  opened: { readonly conversation: Awaited<ReturnType<AgentLaunch["session"]["conversation"]>> | undefined;
+    readonly checkpoint: AgentLaunch["checkpoint"]; readonly tracked: readonly TrackedHistoryMessage[] | undefined },
+  signal: AbortSignal,
+): Promise<SessionCompaction> {
+  const { session, config, heldCompactor } = recipe;
+  const { conversation, checkpoint, tracked } = opened;
+  if (heldCompactor === undefined) throw createPrologueError("RUNTIME_MODULE_UNAVAILABLE", 'Compacting a session needs the "context-compaction" slot or a compactor.');
+  const last = conversation?.turns.at(-1)?.runRef;
+  if (checkpoint === undefined || tracked === undefined || last === undefined) return { status: "skipped", usage: [] };
+  const reads = observationScopeOf(scope.workspace, { session: session.ref.id, character, run: recipe.runTool ? undefined : null,
+    rootRef: recipe.rootRef, workspaces: recipe.frozenWorkspaces });
+  const catalog = scope.tools.freeze();
+  const usable = (id: string, nowMs: number): boolean => scope.observations.available(id, reads, (name, binding) => {
+    if (typeof name === "string") {
+      return (recipe.dynamicTools.find(one => one.registration.name === name)?.registration ?? catalog.get(name)) === binding;
+    }
+    return "resource" in name && name === binding;
+  }, nowMs);
+  const assertCurrent = (): void => {
+    if (signal.aborted) throw createPrologueError("CANCELLED", "The compaction was cancelled.");
+    if (session.state !== "active") throw createPrologueError("SESSION_NOT_ACTIVE", "This session is no longer active.");
+    assertIdle(scope, session.ref.id);
+  };
+  assertCurrent();
+  const anchor = Math.max(1, (await session.replay(last)).length);
+  const { compaction } = config.context;
+  return compactStoredHistory({
+    opening: recordedOpening(tracked, tracked),
+    compactor: heldCompactor,
+    publish: (next, assertActive) => checkpoint.replace(last.id, anchor, next, assertActive),
+    observations: { work: { canUseObservation: usable, canReadObservation: usable }, run: { now: () => scope.runtime.readClock() } },
+    assertCurrent, signal,
+    windowTokens: recipe.windowTokens, compactAboveTokens: recipe.compactAboveTokens, keepTailRatio: compaction.keepTailRatio,
+    ...(compaction.maxOriginChars !== undefined && { maxOriginChars: compaction.maxOriginChars }),
+    ...(compaction.maxSummaryBytes !== undefined && { maxSummaryBytes: compaction.maxSummaryBytes }),
+  });
 }
 
 /**
