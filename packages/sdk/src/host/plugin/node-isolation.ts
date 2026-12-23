@@ -55,6 +55,11 @@ export interface Launch {
    * (Linux). EOF without it means the sandbox setup failed and the command never started.
    */
   readonly announcesStart?: true;
+  /**
+   * The paths this launch mounts over to hide them, without this command's own relay. One that is gone after a failed
+   * setup is why it failed (Linux).
+   */
+  readonly hidden?: readonly string[];
   readonly executable: string;
   readonly argv: readonly string[];
 }

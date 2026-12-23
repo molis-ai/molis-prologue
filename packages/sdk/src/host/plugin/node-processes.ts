@@ -9,7 +9,7 @@ import { commandSampler } from "./node-command-progress.js";
  */
 
 import { spawn, type ChildProcess } from "node:child_process";
-import { realpathSync, mkdtempDisposableSync } from "node:fs";
+import { existsSync, realpathSync, mkdtempDisposableSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
@@ -296,6 +296,11 @@ interface StartedChild {
 
 /** Launches of a sandbox whose setup failed before the command ran. Each one lists the paths to hide again. */
 const SANDBOX_SETUP_ATTEMPTS = 5;
+/**
+ * Launches that failed because another program removed a path between the list and the mount. Programs that open and
+ * close sockets quickly cause several in a row, so they do not count as setup failures.
+ */
+const SANDBOX_VANISHED_ATTEMPTS = 60;
 /** How much of the launcher's own message a setup failure keeps ([L5]). */
 const SANDBOX_MESSAGE_CHARS = 1000;
 
@@ -521,7 +526,7 @@ export class NodeProcesses {
         ...(localPorts && { localPorts }),
       })), pending.signal);
       pending.signal.throwIfAborted();
-      for (let attempt = 1; ; attempt++) {
+      for (let failed = 0, vanished = 0; ; ) {
         // A failed sandbox launch took its temporary directory with it: the next launch gets a new one.
         if (request.rootRef === null) scratch = mkdtempDisposableSync(resolve(realpathSync(tmpdir()), "prologue-mcp-"));
         const prepared = this.commandTarget(request, pending.signal, localPorts, scratch?.path);
@@ -553,7 +558,8 @@ export class NodeProcesses {
             }
             const start = await sandboxStart(child, pending.signal);
             if ("failure" in start) {
-              if (attempt < SANDBOX_SETUP_ATTEMPTS) continue;
+              const lostPath = target.hidden?.some(path => !existsSync(path)) === true;
+              if (lostPath ? ++vanished < SANDBOX_VANISHED_ATTEMPTS : ++failed < SANDBOX_SETUP_ATTEMPTS) continue;
               throw createPrologueError("COMMAND_FAILED", `The command sandbox could not be set up${start.failure ? `: ${start.failure}` : "."}`);
             }
             if (id !== undefined) this.preparing.delete(id);

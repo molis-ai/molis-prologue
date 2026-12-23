@@ -223,7 +223,7 @@ Windows 文件名规则由本机执行端按路径段判断，设备、替代数
 
 Node 创建 Host 时用 network.commandHosts 给出精确域名或域名和端口，可传按授权根读当前名单的函数。DEVELOPMENT_PACKAGE_HOSTS 从 @prologue/sdk/node 导出，仅在 App 显式展开后生效。授权根和域名清单由 App 决定，模型请求只表达 grants.network。沿用原有审批。工作区命令默认无网，不开监听。获准命令只连当次 CONNECT 代理，目标解析和企业代理线路复用 Host。退出、取消、启动失败和超时关闭监听与连接。Host 动态清单变化可即时拒绝新的连接，不扩张已有授权。
 
-Linux 通过 `/proc/net/unix` 定位有绝对路径的宿主 Unix 套接字，遮住仍存在的套接字，无需遍历其所在目录。套接字在列出之后、挂载之前被删掉时，沙箱建不起来、命令没有开始；Host 据启动器在 4 号描述符上的开始信号认出这种情况，重新列一遍再启动（最多五次），仍不行就报 `COMMAND_FAILED` 并附 Bubblewrap 的原话。只向获准命令的独立网络命名空间挂载当次 Unix 套接字。在命名空间内提供回环转接，实际解析和外连由 Host 负责。断网不启动转接。
+Linux 通过 `/proc/net/unix` 定位有绝对路径的宿主 Unix 套接字，遮住仍存在的套接字，无需遍历其所在目录。套接字在列出之后、挂载之前被删掉时，沙箱建不起来、命令没有开始；Host 据启动器在 4 号描述符上的开始信号认出这种情况，重新列一遍再启动（遮挡的路径确已不在时最多六十次，其他原因最多五次），仍不行就报 `COMMAND_FAILED` 并附 Bubblewrap 的原话。只向获准命令的独立网络命名空间挂载当次 Unix 套接字。在命名空间内提供回环转接，实际解析和外连由 Host 负责。断网不启动转接。
 
 `network.commandLocalPorts` 决定隔离命令能不能用本机端口（macOS），传布尔值或按授权根回答的函数，默认不开。它放开本机上的所有服务，含能再往外连的本机代理。结果写在 `beforeCommandDispatch` 的 `localPorts`，起进程前再问一次；App 撤回时自己取消带着它的命令。细则与挡不住的部分见 [沙箱落地](../../../../docs/product/requirements/modules/host/sandbox.md)。
 
