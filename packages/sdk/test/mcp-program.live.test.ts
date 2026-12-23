@@ -101,7 +101,7 @@ describe.skipIf(!isolated)("App 替人起的程序（`program`）", () => {
     expect(lstatSync(own).isDirectory()).toBe(true);
     rmSync(own, { recursive: true });
     symlinkSync(outside, own);
-    await expect(start(host, { program: { directory: own } })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+    for (const directory of [own, `${own}/`, `${own}/.`]) await expect(start(host, { program: { directory } })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
   });
 
   it("给程序的 PATH 里，相对的那几项不算", async () => {
@@ -219,6 +219,41 @@ describe("HTTP 服务器自己的事件流", () => {
     web.removeListener("request", web.listeners("request")[1] as () => void);
     await expect(call(session, "any")).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED", status: 404 });
     await expect(call(session, "any")).rejects.toMatchObject({ code: "MCP_NOT_CONNECTED" });
+  });
+
+  it("同时在途的几笔都碰上会话失效：每一笔都说得出是 404，只读的也不说成是取消", async () => {
+    serve((reply) => { reply.writeHead(405).end(); });
+    const session = await connect(), held: ServerResponse[] = [];
+    web.prependListener("request", (_request: IncomingMessage, reply: ServerResponse) => { held.push(reply); });
+    web.removeListener("request", web.listeners("request")[1] as () => void);
+    const list = () => session.request((id) => ({ jsonrpc: "2.0", id, method: "tools/list" }));
+    const asked = Promise.allSettled([list(), list()]);
+    await expect.poll(() => held.length).toBe(2);
+    for (const reply of held) reply.writeHead(404, { "content-type": "application/json" }).end("{}");
+    expect((await asked).map((each) => each.status === "rejected" && (each.reason as { status?: number }).status)).toEqual([404, 404]);
+  });
+
+  it("第一次开事件流就没开成、或服务器叫等一等：过一会儿再开；守卫不许就不再问", async () => {
+    let answers = [503, 429];
+    const gets = serve((reply) => {
+      const status = answers.shift();
+      if (status) { reply.writeHead(status).end(); return; }
+      reply.writeHead(200, { "content-type": "text/event-stream" }); reply.write(": open\n\n");
+    });
+    const session = await connect(() => undefined);
+    await expect.poll(() => session.hearing(), { timeout: 8_000 }).toBe(1);
+    expect(gets.length).toBe(3);
+    await session.close();
+    answers = [];
+    const host = await hostOf();
+    await host.handshake({ app: { appId: "prologue.program", appVersion: "0.1.0" } });
+    await host.allowNetwork({ mcp: true, loopback: true });
+    let asked = 0;
+    const barred = await openMcpHttp({ port: host, clientName: "test", spec: { endpoint: `${address}/mcp`, onNotification: () => undefined,
+      guard: { authorizeRequest: async (request) => { if (request.method === "listen") { asked += 1; throw new Error("not this"); } return undefined; } } } });
+    await new Promise((resolve) => setTimeout(resolve, 1_300));
+    expect([asked, gets.length, barred.hearing()]).toEqual([1, 3, undefined]);
+    await barred.close();
   });
 
   it("App 自己列工具时，开连接不先列一遍", async () => {

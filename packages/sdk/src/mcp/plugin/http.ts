@@ -315,6 +315,7 @@ export async function openMcpHttp(input: {
     });
 
   const expireSession = (): void => {
+    if (closed) return;
     sessionId = undefined;
     closed = true;
     queueMicrotask(() => {
@@ -352,9 +353,11 @@ export async function openMcpHttp(input: {
   /** The server's own event stream: what it tells between requests. One that ends is opened again; one it does not offer is left alone. */
   const listen = async (): Promise<void> => {
     const events = createSseAssembler(maxChars);
-    let refused = false;
+    // Refused for good: the App's guard says no, or the server answers that it has no such stream. Anything else may pass.
+    let refused = true;
     try {
       const lease = await authorizeMcpRequest(input.spec.guard, { transport: "http", method: "listen", ...(sessionId === undefined ? {} : { sessionId }) });
+      refused = false;
       if (closed) return;
       const handle = await prepare(emptyBody, "GET");
       inflight.set(handle.id, handle);
@@ -364,7 +367,7 @@ export async function openMcpHttp(input: {
           handle,
           ...(lease?.assertCurrent === undefined ? {} : { beforeDispatch: async () => () => { invokeMcpSyncCheck(lease.assertCurrent); } }),
           onResponse: (info) => {
-            refused = info.status < 500 && (info.status !== 200 || !isSseMediaType(info.contentType));
+            refused = info.status < 500 && info.status !== 408 && info.status !== 429 && (info.status !== 200 || !isSseMediaType(info.contentType));
             if (refused || info.status !== 200) return;
             streams += 1;
             streaming = true;
@@ -380,7 +383,7 @@ export async function openMcpHttp(input: {
       } finally { inflight.delete(handle.id); }
     } catch { /* The session works without it. */ }
     streaming = false;
-    if (closed || refused || streams === 0) return;
+    if (closed || refused) return;
     disarmListen = armBoundedTimeout(listenAgainMs, () => watch(listen()));
     listenAgainMs = Math.min(listenAgainMs * 2, LISTEN_AGAIN_MAX_MS);
   };
@@ -669,7 +672,8 @@ export async function openMcpHttp(input: {
         });
         guardTracker = createHttpGuardTracker(lease, inputPost.rpcMethod, async () => handle !== undefined && (await input.port.inspectModelNetwork(handle).catch(() => undefined))?.dispatched === true, (error) => { finish({ ok: false, error }); void stopHostStream(); });
         if (mcpControlAborted(inputPost.control) || closed || timeout.aborted) { await abortThis(); return; }
-        handle = await prepare(inputPost.body, inputPost.method ?? "POST", sessionId, inputPost.expectReply);
+        const sentFor = sessionId;
+        handle = await prepare(inputPost.body, inputPost.method ?? "POST", sentFor, inputPost.expectReply);
         inflight.set(handle.id, handle);
         if (mcpControlAborted(inputPost.control) || closed || timeout.aborted) { await abortThis(); return; }
 
@@ -683,7 +687,7 @@ export async function openMcpHttp(input: {
             httpStatus = info.status;
             contentType = info.contentType;
             if (inputPost.captureSession && info.mcpSessionId !== undefined) sessionId = assertMcpSessionId(info.mcpSessionId);
-            if (info.status === 404 && sessionId !== undefined && !inputPost.captureSession) {
+            if (info.status === 404 && sentFor !== undefined && !inputPost.captureSession) {
               expired = true;
               expireSession();
             }
