@@ -278,7 +278,7 @@ function prepareTargetRequest(
     cache: { useCache: cache.useCache },
   }, emit);
   const previous = input.guards.compactor && input.recipe.start.promptCache !== "off"
-    ? { target, transcript, declarations, rows: history.length } : undefined;
+    ? { target, transcript, declarations } : undefined;
   return { wired, sending, messages, observation, previous };
 }
 
@@ -372,6 +372,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
         onDispatched() {
           state.lastSent = prepared.sending;
           state.lastDispatch = prepared.previous;
+          for (const record of history) Object.assign(record, { sent: true });
           // Only the dispatched target counts. A summary, dropped record, compacted observation or
           // a handle cancelled before dispatch cannot consume the Session's unread notices.
           for (const [index, record] of sentHistory.entries()) {

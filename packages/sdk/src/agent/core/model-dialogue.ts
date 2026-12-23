@@ -64,8 +64,6 @@ export interface PreviousDispatch {
   readonly target: ModelTarget;
   readonly transcript: readonly WireMessage[];
   readonly declarations: string;
-  /** How many rows of the history it carried. What came after them the model has not been sent. */
-  readonly rows: number;
 }
 
 // Only compare the prefix. Original assistant blocks are immutable and reused, including

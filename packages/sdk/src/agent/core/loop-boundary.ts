@@ -7,7 +7,7 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { ContextMemoryReference } from "../../context/core/index.js";
 import { keyFor, type ModelTarget } from "../../model/core/index.js";
-import { dispatchReceipt, filterRunHistory, openingToHistory, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
+import { dispatchReceipt, filterRunHistory, openingToHistory, releasedNote, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
 import type { AgentLoopInput } from "./loop-contract.js";
 import type { RepeatWatch } from "./repeat-notice.js";
 
@@ -154,10 +154,11 @@ export async function refreshObservations(input: ObservationScope, history: Agen
       continue;
     }
     changed = true;
-    // An independent skill declaration or its derived snapshot has no
-    // paired call on the wire. Removing it leaves the user's task intact.
+    // A summary goes with what it was made from. The stretch it stood for is gone too, and is said to be.
+    if (record.snapshot) { history[kept++] = releasedNote(); continue; }
+    // An independent skill declaration has no paired call on the wire. Removing it leaves the user's task intact.
     if (record.skillAccess && record.kind === "text" && !record.toolRound && !record.attachHere) continue;
-    const { resourceRef: _gone, skillAccess: _access, observationIds: _sources, snapshot: _snapshot, origin, ...rest } = record;
+    const { resourceRef: _gone, skillAccess: _access, observationIds: _sources, origin, ...rest } = record;
     if (lost === "content" || (record.rereadable && !record.failed)) {
       // The line a finished step would leave quotes the same output: it goes with it.
       const { reminderStart: _offset, [dispatchReceipt]: _receipt, receipt: _line, settled: _settled, ...withdrawn } = rest;
@@ -194,8 +195,12 @@ export async function refreshMemoryHistory(input: AgentLoopInput, history: Agent
   if (signal?.aborted || input.run.isCancelled()) throw createPrologueError("CANCELLED", "Memory context preparation was cancelled.");
   if (invalid.length === 0) return false;
   const matches = (one: ContextMemoryReference) => invalid.some((old) => old.receiptId === one.receiptId && old.ref.id === one.ref.id && old.version === one.version);
-  const kept = history.filter((one) => one.memory === undefined || !one.memory.sources.some(matches));
-  const changed = kept.length !== history.length;
+  let changed = false;
+  const kept = history.flatMap((one) => {
+    if (one.memory === undefined || !one.memory.sources.some(matches)) return [one];
+    changed = true;
+    return one.snapshot ? [releasedNote()] : [];
+  });
   history.splice(0, history.length, ...kept);
   input.run.emit({ type: "memory-recalled", method: "recall", segmentation: "given", injected: [], omitted: [],
     unavailable: [...new Set(invalid.map((one) => one.ref.id))] });

@@ -16,6 +16,7 @@ import type { RunBudget } from "./budget.js";
 import {
   candidateFromCompactionResult,
   coveredBy,
+  firstUnseen,
   windowTokensUsed,
   compactionProjection,
   compactTailCut,
@@ -76,8 +77,6 @@ async function prepareCompaction(
   needsReconcile: () => boolean,
   windowTokens: number,
   observed: boolean,
-  /** 送过给模型的有几行。之后的那些它还没看过，不收。 */
-  seen: number,
   onHistoryRewritten: () => void,
 ) {
   const cancelled = () =>
@@ -105,7 +104,7 @@ async function prepareCompaction(
     onHistoryRewritten();
   }
   const unchanged = { status: referenced ? "referenced" : "skipped" } as const;
-  const cut = Math.min(seen, compactTailCut(projected, windowTokens, input.guards.keepTailRatio,
+  const cut = Math.min(firstUnseen(projected), compactTailCut(projected, windowTokens, input.guards.keepTailRatio,
     input.guards.tokenCounter, input.guards.compactAboveTokens, observed) ?? 0);
   if (cut < 1) return unchanged;
   // Preserve complete tool batches and protected records in the current partition.
@@ -203,7 +202,7 @@ export function createCompactOnce(parts: {
     if (compactor === undefined) {
       return { status: "skipped" };
     }
-    const prepared = await prepareCompaction(input, history, budget, needsReconcile, windowTokens, observed, state.lastDispatch?.rows ?? history.length, () => {
+    const prepared = await prepareCompaction(input, history, budget, needsReconcile, windowTokens, observed, () => {
       state.compactionEpoch += 1;
     });
     if (prepared.status !== "ready") return prepared;
@@ -354,7 +353,7 @@ export function createCompactOnce(parts: {
           const lastCheck = hasReferences ? (await input.run.now()).wallTimeMs : 0;
           const parts = built.history.flatMap(record => record.snapshot ? [record.snapshot.part] : []);
           const covered = coveredBy(prepared.projected, built.history);
-          await publish({ parts, covered, sources, ...(built.released && { released: true as const }), volatile: memory.length > 0 || skillAccess !== undefined }, () => {
+          await publish({ parts, covered, sources, ...(built.history.some(record => record.released) && { released: true as const }), volatile: memory.length > 0 || skillAccess !== undefined }, () => {
             if (input.work.canUseObservation && sources.some(id => !input.work.canUseObservation!(id, lastCheck))) {
               lostSource = true;
               throw createPrologueError("RESOURCE_NOT_PUBLISHED", "An observation was withdrawn before the checkpoint commit.");

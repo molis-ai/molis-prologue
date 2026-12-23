@@ -133,3 +133,80 @@ it("开跑途中存下的那份不妨碍这一跑：它自己的整理照样存�
     expect(bodies.at(-1)).toContain(newest);
   }, { tools: [job], toolNames: ["job"] });
 });
+
+it.each([1, 2])("送出之后开场里撤掉 %s 条，又插了一句：切点不落在没看过的那一步中间", async (gone) => {
+  const helpers = Array.from({ length: gone }, (_, n) => `helper-${n}`);
+  await lab(async ({ round, bodies, runtime }) => {
+    for (const name of helpers) {
+      runtime().tools.register({ name, description: "Helps", effectKind: "read", timeoutMs: 1_000, parameters: { type: "object", properties: {} } });
+      runtime().skills.register({ id: `with-${name}`, label: name, tools: [], body: "How to use it.", requiresCapabilities: [name] });
+    }
+    let results = 0;
+    await round("one", "Compare the files.", [read("a.txt"), read("b.txt", "d.txt", "e.txt")], { window: 30_000, above: 9_000, promptCache: "best-effort", toolNames: ["read", ...helpers],
+      onEvent: (event, control) => {
+        if (event.type !== "tool-result" || ++results !== 2) return;
+        for (const name of helpers) runtime().tools.setDisabled(name, true);
+        void control.steer({ text: "Also keep it short." });
+      } });
+    const last = bodies.at(-1)!;
+    expect(last).toContain("summary-1");
+    expect(last).not.toContain("with-helper-0");
+    for (const tag of ["BBBB", "DDDD", "EEEE"]) expect(last).toContain(`${tag} ${tag}`);
+    const { messages } = JSON.parse(last) as { messages: { role: string; tool_call_id?: string; tool_calls?: { id: string }[] }[] };
+    expect(messages.filter(({ role }) => role === "tool").map((one) => one.tool_call_id)).toEqual(messages.flatMap((one) => one.tool_calls ?? []).map(({ id }) => id));
+  }, { files: { ...files, "d.txt": file("DDDD"), "e.txt": file("EEEE") }, runtime: { config: { context: { microCompaction: { keepRecentTurns: 1_000 } }, skill: { autoSelect: true } } } });
+});
+
+it("跑到一半上一份摘要的来源被收回，或先丢过旧内容：之后压出的新摘要旁边、下一跑里，都说得出中间缺了一段", async () => {
+  const wide = { window: 1_000_000, above: 900_000 };
+  await lab(async ({ round, bodies, runtime }) => {
+    let results = 0;
+    let big: Parameters<ReturnType<Lab["runtime"]>["resources"]["revoke"]>[0] | undefined;
+    await round("one", "Look.", [read("big.txt"), read("a.txt"), read("c.txt"), read("b.txt"), read("c.txt"), read("c.txt")], { ...wide, onEvent: (event, control) => {
+      if (event.type !== "tool-result") return;
+      results += 1;
+      if (event.resourceRef) big = event.resourceRef;
+      if (results === 5) void runtime().resources.revoke(big!);
+      if (results === 3 || results === 5) control.compact();
+    } });
+    await round("two", "Go on.", [], wide);
+    for (const body of bodies.slice(-2)) {
+      expect(body).toContain("summary-2");
+      expect(body).not.toContain("summary-1");
+      expect(body).toContain("earlier-content-released");
+    }
+  }, { files, toolNames: ["read", "read-resource"] });
+  await lab(async ({ round, bodies, summarize }) => {
+    let online = false;
+    const paths = ["a.txt", "b.txt", "d.txt", "e.txt", "f.txt", "g.txt"];
+    await round("one", "Read them.", paths.map((path) => read(path)), { compactor: (request) => online ? summarize(request) : Promise.reject(new Error("offline")),
+      onEvent: (event) => { if (event.type === "compacted") online = true; } });
+    await round("two", "Go on.", [], wide);
+    for (const body of bodies.slice(-2)) {
+      expect(body).toContain("summary-");
+      expect(body).toContain("earlier-content-released");
+    }
+  }, { files: Object.fromEntries("abdefg".split("").map((name) => [`${name}.txt`, file(name.toUpperCase().repeat(4))])), toolNames: ["read"] });
+});
+
+it("上一跑停在一大批结果上，这一跑摘要写不成：截短它们接着做", async () => {
+  const names = "abcdefgh".split("");
+  await lab(async ({ round, bodies }) => {
+    const compactor: ContextCompactor = () => Promise.reject(new Error("offline"));
+    let done = 0;
+    const one = await round("one", "Read all.", [read(...names.map((name) => `${name}.txt`))], { window: 1_000_000, above: 900_000, compactor,
+      onEvent: (event, control) => { if (event.type === "tool-result" && ++done === names.length) control.stop("cancelled"); } });
+    expect(one.at(-1)).toMatchObject({ type: "cancelled" });
+    const two = await round("two", "Go on.", [], { window: 40_000, above: 30_000, compactor });
+    expect(two.at(-1)).toMatchObject({ type: "completed" });
+    expect(bodies.at(-1)).toContain("cut to fit this window");
+  }, { files: Object.fromEntries(names.map((name) => [`${name}.txt`, `${name.repeat(150)}\n`.repeat(190)])), toolNames: ["read"] });
+});
+
+it("结局不明的一步包在脚本里，外面那一笔也说不知道", async () => {
+  const remote: DynamicTool = { ...tool("remote", "external_send", () => ""), run: () => Promise.resolve({ text: "handed over; result pending", unknownOutcome: true as const }) };
+  await lab(async ({ round }) => {
+    const seen = await round("one", "Send it.", [[{ name: "run-script", args: { steps: [{ id: "s1", call: "remote", args: { to: { literal: "b" } } }] } }]], { agent: { mode: "build" } });
+    expect(seen.find((event) => event.type === "tool-result")).toMatchObject({ name: "run-script", unknownOutcome: true });
+  }, { tools: [remote], toolNames: ["remote", "run-script"] });
+});

@@ -12,12 +12,13 @@
  * 结局不明的写入和人的回答始终原样留。都收了还放不下，就是这一轮必需的内容本身太大，照旧失败。
  */
 
-import { answeredByPerson, isReceiptLine, RELEASED_NOTE, wrapHistoricalData, type TokenCounter } from "../../context/core/index.js";
+import { answeredByPerson, isReceiptLine, wrapHistoricalData, type TokenCounter } from "../../context/core/index.js";
 import {
   compactTailCut,
   compactionProjection,
   observationText,
   reduceBefore,
+  releasedNote,
   withObservationText,
   type AgentHistoryRecord,
 } from "./compaction-history.js";
@@ -27,11 +28,6 @@ export interface ReleasedHistory {
   readonly history: Rows;
   /** 从这里往前的都收过了。 */
   readonly cut: number;
-}
-
-function releasedNote(): AgentHistoryRecord {
-  return { kind: "text", role: "user", source: "runtime", origin: "compaction",
-    text: wrapHistoricalData({ source: "runtime", origin: "compaction", fact: RELEASED_NOTE }) };
 }
 
 /** 模型还没答的那一段从哪开始：最近一步，或者它最近那句回复（人接下来的话往往指着那一句说）。 */
@@ -49,7 +45,9 @@ function newestStep(history: Rows): number {
 /** 能截短的：工具结果和模型自己的长回复。人的回答、结局不明的那一条、调用的参数都不动。 */
 function canShorten(record: AgentHistoryRecord): boolean {
   if (record.kind === "tool-result") return !answeredByPerson(record.name) && !record.unknownOutcome;
-  return record.kind === "text" && record.role === "assistant";
+  if (record.kind !== "text") return false;
+  // 上一跑停在这里的结果，重开时是一行文字。原样留着的那几种（没结局的、人的回答）不动。
+  return record.role === "assistant" || (record.source === "tool-result" && !isReceiptLine(record) && (!record.preserve || record.settled === true));
 }
 
 const SHORTEST_RESULT = 400;
@@ -68,7 +66,7 @@ const QUOTED_WORDS = 120;
 
 function pointAt(record: AgentHistoryRecord): AgentHistoryRecord {
   const said = Array.from(record.text);
-  return { kind: "text", role: "user", source: "runtime", preserve: true, ...(record.origin === undefined ? {} : { origin: record.origin }),
+  return { kind: "text", role: "user", source: "runtime", preserve: true, ...(record.sent && { sent: true as const }), ...(record.origin === undefined ? {} : { origin: record.origin }),
     text: wrapHistoricalData({ source: "runtime", origin: record.origin ?? "conversation", fact: {
       kind: "earlier-message-not-shown", from: record.source === "user" ? "person" : "note", characters: said.length,
       starts: said.slice(0, QUOTED_WORDS).join(""),

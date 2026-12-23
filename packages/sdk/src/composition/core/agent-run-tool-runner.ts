@@ -5,7 +5,7 @@
  * 各归各的主人——它不是流程，拆开只会把一份清单撕成两半。
  */
 
-import { observationSourcesOf } from "../../tool/core/index.js";
+import { isUnknownWriteError, observationSourcesOf } from "../../tool/core/index.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { pushLedgerFailure } from "./runtime-support.js";
 import { sameSessionTree, sessionTreeDescendants, takeUpStep, type WaitCondition } from "../../orchestration/core/index.js";
@@ -751,10 +751,14 @@ function innerStepRunner(deps: {
         ...(events.onAwaitingInputClosed === undefined ? {} : { onAwaitingInputClosed: events.onAwaitingInputClosed }),
         now,
       });
+      if (result.unknownOutcome) outer.leftUnknown?.();
       const origins = observationSourcesOf(result);
       for (const name of origins) outer.usedSource?.(name);
       const text = typeof result === "string" ? result : JSON.stringify(result);
       return origins.some(name => typeof name !== "string") ? { scopedText: text } : text;
+    } catch (error) {
+      if (isUnknownWriteError(error)) outer.leftUnknown?.();
+      throw error;
     } finally {
       waited?.();
       unwatch();

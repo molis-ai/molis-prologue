@@ -357,6 +357,7 @@ export function agentTools(tool: ToolContext) {
     },
     async invokeSkill({ args, ...outer }: ToolCall) {
       const sources = new Set<ObservationSource>();
+      const unknown: { unknownOutcome?: true } = {};
       if (input.invokeSkill === undefined) {
         throw createPrologueError(
           "TOOL_UNAVAILABLE",
@@ -365,6 +366,7 @@ export function agentTools(tool: ToolContext) {
       }
       const receipt = await withInnerScope(outer, input.invokeSkill, {
         usedSource: name => { sources.add(name); },
+        leftUnknown: () => { unknown.unknownOutcome = true; },
         skill: text(args.skill, "skill"),
         parameters: (args.parameters as Readonly<Record<string, unknown>>) ?? {},
         mode: args.mode === "fork" ? "fork" : "inline",
@@ -374,8 +376,8 @@ export function agentTools(tool: ToolContext) {
       if (outer.callId) input.onSkillInvoked?.({ type: "skill-invoked", callId: outer.callId, skillRef, source, mode, status });
       sources.add({ skill: skillRef.id });
       const summary = skillReceiptText(inlineBody === undefined ? receipt : { ...receipt, summary: inlineBody });
-      if (!input.readObservation) return summary;
-      const result = withObservationSources({ text: summary }, [...sources], receipt.usage?.toolCalls);
+      if (!input.readObservation) return unknown.unknownOutcome ? { text: summary, ...unknown } : summary;
+      const result = withObservationSources({ text: summary, ...unknown }, [...sources], receipt.usage?.toolCalls);
       return inlineBody === undefined ? result : withContextText(result, `Skill ${skillRef.id} (method data)\n${inlineBody}`);
     },
     findSkills: ({ args }: ToolCall) => findSkillsResult(input.findSkills, args, !!input.readObservation),
@@ -412,6 +414,7 @@ export function agentTools(tool: ToolContext) {
     },
     async runScript({ args, ...outer }: ToolCall) {
       const sources = new Set<ObservationSource>();
+      const unknown: { unknownOutcome?: true } = {};
       if (input.runScript === undefined) {
         throw createPrologueError(
           "TOOL_UNAVAILABLE",
@@ -427,6 +430,7 @@ export function agentTools(tool: ToolContext) {
             };
       const done = await withInnerScope(outer, input.runScript, {
         usedSource: name => { sources.add(name); },
+        leftUnknown: () => { unknown.unknownOutcome = true; },
         script,
       });
       /*
@@ -444,7 +448,7 @@ export function agentTools(tool: ToolContext) {
         lines.push(`${done.state} at ${done.stoppedAt ?? "?"}: ${done.why ?? ""}`, "(the calls above already happened and were not undone)");
       }
       const summary = lines.join("\n");
-      return input.readObservation ? withObservationSources({ text: summary }, [...sources], done.calls.length) : summary;
+      return input.readObservation || unknown.unknownOutcome ? withObservationSources({ text: summary, ...unknown }, [...sources], done.calls.length) : summary;
     },
     async sleep({ args }: ToolCall): Promise<string> {
       if (input.sleep === undefined) {

@@ -40,13 +40,15 @@ export interface TrackedHistoryMessage extends ConversationHistoryMessage {
   /** The line this result leaves behind when its step is reduced. A row whose text is its receipt already was. */
   readonly receipt?: string;
   readonly standing?: true;
+  /** The note that content was taken out with nothing standing for it. */
+  readonly released?: true;
   /** How many earlier receipt lines this row stands for. */
   readonly folded?: number;
 }
 
 /** A pack may transform its own view. Only an unchanged sequence still describes the recorded coverage. */
 export function historyForPack(history: readonly TrackedHistoryMessage[]): readonly ConversationHistoryMessage[] {
-  return Object.freeze(history.map(({ snapshot: _part, cursor: _position, settled: _settled, receipt: _receipt, standing: _standing, folded: _folded, ...message }) => Object.freeze({
+  return Object.freeze(history.map(({ snapshot: _part, cursor: _position, settled: _settled, receipt: _receipt, standing: _standing, released: _released, folded: _folded, ...message }) => Object.freeze({
     ...message,
     ...(message.observationIds && { observationIds: Object.freeze([...message.observationIds]) }),
   })));
@@ -358,7 +360,7 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
     const { parts, sources, released } = tracking.snapshot;
     const standsIn: TrackedHistoryMessage[] = parts.map(({ part: snapshot, visible }) => ({ role: "user", text: visible, origin: "compaction", source: "cross-session", snapshot,
       ...(sources && { observationIds: sources }) }));
-    if (released || !parts.length) standsIn.push(dataMessage("compaction", "runtime", RELEASED_NOTE));
+    if (released || !parts.length) standsIn.push({ ...dataMessage("compaction", "runtime", RELEASED_NOTE), released: true });
     out.splice(coveredEnd, 0, ...standsIn);
     return Object.freeze(foldReceipts(out, count => ({ ...dataMessage("compaction", "runtime", foldedReceiptsFact(count)), preserve: true, folded: count })));
   }
