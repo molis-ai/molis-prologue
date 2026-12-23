@@ -213,7 +213,7 @@ export async function runDirectTimed(
     const armed = deadline.pause();
     try { return await work; } finally { if (armed) deadline.resume(); }
   };
-  let collect: (() => Promise<string>) | undefined;
+  let collect: (() => ReturnType<ToolRunner>) | undefined;
   try {
     const body = await deadline.race(run({ ...input, abort, waitForInput, afterDispatch: (later) => { collect = later; } }));
     if (collect === undefined) return body;

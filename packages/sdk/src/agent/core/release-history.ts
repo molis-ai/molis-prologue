@@ -4,14 +4,15 @@
  * 用在三处：压完还放不下、摘要没写成而窗口已满、对方说这次请求太大。一档一档收，放得下就停：
  *
  *   1. 旧的步骤只留做完的写入和命令，各一行；
- *   2. 只留最近一步是全的，更早的那些行合成一条数目，技能正文按需再读；
- *   3. 最近一步的长结果也截短，说明少了多少、怎么再要；
- *   4. 最早的几条原话改成开头加出处。这一轮的任务、固定资料和跑中插的话不动。
+ *   2. 只留模型还没答的那一段是全的，技能正文按需再读；
+ *   3. 那一段里的长结果也截短，说明少了多少、怎么再要；
+ *   4. 那些行从最早的起合成一条数目，一次一半；
+ *   5. 最早的几条原话改成开头加出处。这一轮的任务、固定资料和跑中插的话不动。
  *
- * 结局不明的写入始终原样留。都收了还放不下，就是这一轮必需的内容本身太大，照旧失败。
+ * 结局不明的写入和人的回答始终原样留。都收了还放不下，就是这一轮必需的内容本身太大，照旧失败。
  */
 
-import { RELEASED_NOTE, wrapHistoricalData, type TokenCounter } from "../../context/core/index.js";
+import { answeredByPerson, isReceiptLine, RELEASED_NOTE, wrapHistoricalData, type TokenCounter } from "../../context/core/index.js";
 import {
   compactTailCut,
   compactionProjection,
@@ -33,11 +34,11 @@ function releasedNote(): AgentHistoryRecord {
     text: wrapHistoricalData({ source: "runtime", origin: "compaction", fact: RELEASED_NOTE }) };
 }
 
-/** 最近一步从哪开始：模型还没看过它的结果，不能先丢了。 */
+/** 模型还没答的那一段从哪开始：最近一步，或者它最近那句回复（人接下来的话往往指着那一句说）。 */
 function newestStep(history: Rows): number {
   for (let at = history.length - 1; at >= 0; at -= 1) {
     const record = history[at]!;
-    if (record.kind === "assistant-tools") return at;
+    if (record.kind === "assistant-tools" || (record.kind === "text" && record.role === "assistant" && record.toolRound === undefined)) return at;
     if (record.toolRound === undefined) continue;
     while (at > 0 && history[at - 1]!.toolRound === record.toolRound) at -= 1;
     return at;
@@ -45,11 +46,17 @@ function newestStep(history: Rows): number {
   return history.length;
 }
 
+/** 能截短的：工具结果和模型自己的长回复。人的回答、结局不明的那一条、调用的参数都不动。 */
+function canShorten(record: AgentHistoryRecord): boolean {
+  if (record.kind === "tool-result") return !answeredByPerson(record.name) && !record.unknownOutcome;
+  return record.kind === "text" && record.role === "assistant";
+}
+
 const SHORTEST_RESULT = 400;
 
 function shorten(record: AgentHistoryRecord, limit: number): AgentHistoryRecord {
   const text = observationText(record);
-  if (record.kind !== "tool-result" || text.length <= limit) return record;
+  if (!canShorten(record) || text.length <= limit) return record;
   const points = Array.from(text);
   const half = Math.floor(limit / 2);
   return withObservationText(record, `${points.slice(0, half).join("")}\n` +
@@ -81,10 +88,10 @@ export function releaseHistory(input: {
 }): ReleasedHistory | undefined {
   const { fits } = input;
   const history = compactionProjection(input.history);
-  const reduce = (rows: Rows, cut: number, foldAll = false): Rows => reduceBefore({
-    history: rows, cut, foldAll,
-    // 上一份摘要还在，就接着用它；没有才说一声旧内容拿掉了。
-    standsIn: cut < 1 ? [] : rows.slice(0, cut).some(record => record.snapshot) ? rows.slice(0, cut).filter(record => record.snapshot) : [releasedNote()],
+  const reduce = (rows: Rows, cut: number): Rows => reduceBefore({
+    history: rows, cut,
+    // 上一份摘要还在就接着用；它没盖到的那些拿掉了，照样要说一声。
+    standsIn: cut < 1 ? [] : [...rows.slice(0, cut).filter(record => record.snapshot), releasedNote()],
   });
 
   const newest = newestStep(history);
@@ -92,15 +99,21 @@ export function releaseHistory(input: {
   const first = reduce(history, tail);
   if (tail > 0 && fits(first)) return { history: first, cut: tail };
 
-  let candidate = reduce(compactionProjection(input.history, newest), newest, true);
+  let candidate = reduce(compactionProjection(input.history, newest), newest);
   if (fits(candidate)) return { history: candidate, cut: newest };
 
   const latest = newestStep(candidate);
-  const longest = Math.max(0, ...candidate.slice(latest).map(record => record.kind === "tool-result" ? observationText(record).length : 0));
+  const longest = Math.max(0, ...candidate.slice(latest).map(record => canShorten(record) ? observationText(record).length : 0));
   for (let limit = Math.floor(longest / 2); limit >= SHORTEST_RESULT; limit = Math.floor(limit / 2)) {
     const shorter = candidate.map((record, index) => index < latest ? record : shorten(record, limit));
     if (fits(shorter)) return { history: shorter, cut: newest };
     if (limit < SHORTEST_RESULT * 2) candidate = shorter;
+  }
+
+  for (let keep = Math.floor(candidate.filter(isReceiptLine).length / 2); ; keep = Math.floor(keep / 2)) {
+    const counted = reduceBefore({ history: candidate, cut: 0, standsIn: [], keepReceipts: keep });
+    if (fits(counted)) return { history: counted, cut: newest };
+    if (keep === 0) { candidate = counted; break; }
   }
 
   // 任务之后的话都是这一轮的：只动它前面的。

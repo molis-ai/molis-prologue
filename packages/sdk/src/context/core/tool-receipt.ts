@@ -11,6 +11,8 @@ const INPUT_CHARS = 320;
 /** How a command ended is on its first line; what went wrong is usually at the end. */
 const RESULT_HEAD_CHARS = 80;
 const RESULT_TAIL_CHARS = 160;
+/** A failure says first what it did not undo. That is what keeps the step from being done twice. */
+const FAILURE_HEAD_CHARS = 480;
 
 /**
  * 最多留多少行。再早的合成一条数目：几千步的长任务里，光是这些行也能占满窗口。
@@ -51,15 +53,24 @@ export function toolReceiptFact(step: {
     callId: step.callId,
     input: clip(JSON.stringify(clipInput(step.input ?? {})), INPUT_CHARS),
     outcome: step.failed ? "failed" : "returned",
-    text: clip(step.text, RESULT_HEAD_CHARS, RESULT_TAIL_CHARS),
+    text: clip(step.text, step.failed ? FAILURE_HEAD_CHARS : RESULT_HEAD_CHARS, RESULT_TAIL_CHARS),
   };
 }
+
+/** Tools that hand back a handle to something still going on. The line is where that handle is. */
+const GOES_ON: ReadonlySet<string> = new Set(["start-command", "dispatch-subagent"]);
 
 /** A row of history as this file needs it: a receipt line is a row whose whole text is its receipt. */
 interface ReceiptRow {
   readonly text: string;
   readonly receipt?: string;
   readonly folded?: number;
+  /** What it started may still be going on: this line outlives older ones, until the window cannot hold the lines at all. */
+  readonly standing?: true;
+}
+
+export function standingReceipt(name: string): boolean {
+  return GOES_ON.has(name);
 }
 
 export function isReceiptLine(row: ReceiptRow): boolean {
@@ -68,18 +79,19 @@ export function isReceiptLine(row: ReceiptRow): boolean {
 
 /**
  * The oldest receipt lines give way to one count. It moves in steps, so the text before the cut stays put.
- * `all` folds every line: only for a window that cannot hold them.
+ * `keep`: how many newest lines may stay, for a window that cannot hold them. With 0 every line goes.
  */
-export function foldReceipts<T extends ReceiptRow>(rows: readonly T[], make: (count: number) => T, all = false): readonly T[] {
+export function foldReceipts<T extends ReceiptRow>(rows: readonly T[], make: (count: number) => T, keep?: number): readonly T[] {
   const already = rows.reduce((sum, row) => sum + (row.folded ?? 0), 0);
-  const total = already + rows.filter(isReceiptLine).length;
-  const wanted = all ? total : Math.max(0, Math.floor((total - RECEIPTS_KEPT) / RECEIPT_STEP) * RECEIPT_STEP);
+  const foldable = (row: T): boolean => isReceiptLine(row) && (keep === 0 || !row.standing);
+  const total = already + rows.filter(foldable).length;
+  const wanted = Math.max(0, keep === undefined ? Math.floor((total - RECEIPTS_KEPT) / RECEIPT_STEP) * RECEIPT_STEP : total - keep);
   let left = wanted - already;
   if (left <= 0) return rows;
   const out: T[] = [];
   let placed = false;
   for (const row of rows) {
-    const goes = row.folded !== undefined || (left > 0 && isReceiptLine(row));
+    const goes = row.folded !== undefined || (left > 0 && foldable(row));
     if (!goes) { out.push(row); continue; }
     if (row.folded === undefined) left -= 1;
     if (!placed) { out.push(make(wanted)); placed = true; }
@@ -88,13 +100,13 @@ export function foldReceipts<T extends ReceiptRow>(rows: readonly T[], make: (co
 }
 
 export function foldedReceiptsFact(count: number): Readonly<Record<string, unknown>> {
-  return { kind: "earlier-tool-receipts", count, text: "These earlier commands and writes also ran to an end. Look them up in the records before relying on one." };
+  return { kind: "earlier-tool-receipts", count, text: "These earlier commands and writes were carried out too, before the ones listed. Look one up in the records before relying on it or doing it again." };
 }
 
 /** Said once where older content was taken out and no summary stands in for it. */
 export const RELEASED_NOTE = Object.freeze({
   kind: "earlier-content-released",
-  text: "Earlier replies, reads and full outputs were taken out to make room. The person's words, and one line for every command and write that ended, are still here: those are done. For the rest of an output, look it up in the records by its callId if a tool offers that, instead of running the step again.",
+  text: "Earlier replies, reads and full outputs were taken out to make room. The person's words are still here, and so is one line for each command and write that was carried out (the oldest may be given as a count): do not repeat those. For the rest of an output, look it up in the records by its callId if a tool offers that, instead of running the step again.",
 });
 
 /** An outcome nobody knows. Its step is never reduced: one line would read as if it had ended. */

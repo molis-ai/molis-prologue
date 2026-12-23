@@ -82,6 +82,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     let toolReferences: readonly string[] | undefined;
     let confirmRead: (() => void) | undefined;
     let truncated = false;
+    let unknown = false;
     try {
       const early = earlyStarts.get(call);
       let executing = call;
@@ -125,6 +126,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       }
       const attached = contextTextOf(observed);
       text = observed.text;
+      unknown = observed.unknownOutcome === true;
       // 整份太大时被卸到资源里。**引用单独带出去**，让事件账能直接
       // 跳过去——从正文里刮一个 id 出来不算「查得到」。
       offloaded = observed.resourceRef;
@@ -158,7 +160,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       if (isUnknownWriteError(error)) {
         const held = `${mapped.code}: ${mapped.safeMessage}`;
         state.resultCount++;
-        input.run.emit({ type: "tool-result", callId: call.id, name: call.name, text: held, outcome: "failed", errorCode: mapped.code });
+        input.run.emit({ type: "tool-result", callId: call.id, name: call.name, text: held, outcome: "failed", errorCode: mapped.code, unknownOutcome: true });
         history.push(toolResultRecord({ callId: call.id, name: call.name, text: held, rereadable: false, unknownOutcome: true }));
         input.guards.control.markReconcileRequired();
         emitTurnChanges();
@@ -200,7 +202,8 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
      * 工具自己那份 `text`。
      */
     // 被授权拦下的读不算「再读一次就好」：那句拒绝要留在眼前，不进摘要。
-    const again = rereadable(call.name) && errorCode !== "EFFECT_NOT_AUTHORIZED" && errorCode !== "POLICY_DENIED";
+    const again = rereadable(call.name) && !unknown && errorCode !== "EFFECT_NOT_AUTHORIZED" && errorCode !== "POLICY_DENIED";
+    unknown ||= !again && outcomeUnknown(errorCode);
     const group = turnState.groups.get(call);
     if (confirmRead && !errorCode && !runCancelled() && !needsReconcile()) confirmRead();
     input.run.emit({
@@ -211,6 +214,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       ...(dependencies.length && { observationIds: dependencies }),
       ...(skillAccess && { skillBound: true as const }),
       ...(again && { rereadable: true as const }),
+      ...(unknown && { unknownOutcome: true as const }),
       outcome: errorCode === undefined ? "returned" : "failed",
       ...(errorCode === undefined ? {} : { errorCode }),
       ...(deniedBy === undefined ? {} : { deniedBy }),
@@ -239,7 +243,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       name: call.name,
       text: reminded,
       ...(errorCode !== undefined && { failed: true as const }),
-      ...(!again && outcomeUnknown(errorCode) && { unknownOutcome: true as const }),
+      ...(unknown && { unknownOutcome: true as const }),
       ...(offloaded && (input.recipe.listedToolNames?.().includes("read-resource") ||
         input.recipe.toolSpecs().some((spec) => spec.name === "read-resource")) && { resourceRef: offloaded }),
       ...(again === undefined ? {} : { rereadable: again }),

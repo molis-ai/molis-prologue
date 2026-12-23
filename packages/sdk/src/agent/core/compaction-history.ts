@@ -19,6 +19,7 @@ import {
   answeredByPerson,
   foldedReceiptsFact,
   foldReceipts,
+  standingReceipt,
   isReceiptLine,
   toolReceiptFact,
   wrapHistoricalData,
@@ -84,6 +85,7 @@ export type AgentHistoryRecord = WireMessage & Dispatchable & {
   readonly whole?: true;
   /** 这条结果收起后留下的那一行。正文就是它的，已经是收起后的样子。 */
   readonly receipt?: string;
+  readonly standing?: true;
   /** 这一条替多少行更早的收据。 */
   readonly folded?: number;
   /**
@@ -111,6 +113,7 @@ export type AgentOpeningMessage = {
   readonly cursor?: { readonly runId?: string; readonly through: number | "end" };
   readonly settled?: true;
   readonly receipt?: string;
+  readonly standing?: true;
   readonly folded?: number;
   readonly attachHere?: true;
 };
@@ -121,6 +124,8 @@ type CompactCandidate =
       readonly kind: "next";
       readonly history: readonly AgentHistoryRecord[];
       readonly replaced: number;
+      /** With the summary in place it still did not fit: content was taken out that no summary covers. */
+      readonly released?: true;
     };
 
 function isProtected(record: AgentHistoryRecord): boolean {
@@ -184,6 +189,7 @@ export function openingToHistory(
       ...(message.toolRound && { toolRound: message.toolRound }),
       ...(message.settled && { settled: true as const }),
       ...(message.receipt !== undefined && { receipt: message.receipt }),
+      ...(message.standing && { standing: true as const }),
       ...(message.folded !== undefined && { folded: message.folded }),
       ...(attachHere ? { attachHere: true as const } : {}),
       ...(message.memory === undefined ? {} : { memory: copyMemoryProjection(message.memory) }),
@@ -504,6 +510,7 @@ export function compactionProjection(history: readonly AgentHistoryRecord[], ski
       const shown = referenced.text.length < record.text.length ? referenced : record;
       view[i] = !lasting ? shown : { ...shown, settled: true,
         ...(record.kind === "tool-result" && (record.skillAccess || record.rereadable === false || (record.failed && record.rereadable !== true)) && {
+          ...(standingReceipt(record.name) && { standing: true as const }),
           receipt: receiptLine(calls.calls.find(call => call.id === record.callId), record, record.skillAccess ? SKILL_USED : undefined) }) };
     }
   }
@@ -518,7 +525,7 @@ export function coveredBy(before: readonly AgentHistoryRecord[], after: readonly
 
 /** What one result of a reduced round leaves in history. It keeps its sources: a withdrawn one still takes the line with it. */
 function reducedToReceipt(record: AgentHistoryRecord, receipt: string): AgentHistoryRecord {
-  return { kind: "text", role: "user", text: receipt, source: "tool-result", preserve: true, receipt,
+  return { kind: "text", role: "user", text: receipt, source: "tool-result", preserve: true, receipt, ...(record.standing && { standing: true as const }),
     ...(record.origin === undefined ? {} : { origin: record.origin }),
     ...(record.cursor && { cursor: record.cursor }),
     ...(record.observationIds && { observationIds: record.observationIds }) };
@@ -538,7 +545,7 @@ export function reduceBefore(input: {
   readonly cut: number;
   readonly standsIn: readonly AgentHistoryRecord[];
   readonly excerptsAt?: (index: number) => readonly AgentHistoryRecord[];
-  readonly foldAll?: boolean;
+  readonly keepReceipts?: number;
 }): readonly AgentHistoryRecord[] {
   const next: AgentHistoryRecord[] = [];
   for (const [index, record] of input.history.slice(0, input.cut).entries()) {
@@ -547,7 +554,7 @@ export function reduceBefore(input: {
     next.push(...input.excerptsAt?.(index) ?? []);
   }
   next.push(...input.standsIn, ...input.history.slice(input.cut));
-  return foldReceipts(next, foldedReceipts, input.foldAll);
+  return foldReceipts(next, foldedReceipts, input.keepReceipts);
 }
 
 /** Count backwards in complete units. A tiny tail budget still keeps the entire newest round.
@@ -712,6 +719,7 @@ export function candidateFromCompactionResult(input: {
   }
   const before = modelVisibleUtf8Bytes(input.prefix, input.history, input.tools);
   let next: readonly AgentHistoryRecord[];
+  let short = false;
   if (typeof result === "string") {
     if (result.trim().length < 1) {
       throw createPrologueError(
@@ -765,8 +773,9 @@ export function candidateFromCompactionResult(input: {
       );
     }
     next = released;
+    short = true;
   }
-  return { kind: "next", history: next, replaced: input.older.length };
+  return { kind: "next", history: next, replaced: input.older.length, ...(short && { released: true as const }) };
 }
 
 /**

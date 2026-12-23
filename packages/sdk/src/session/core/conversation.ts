@@ -236,6 +236,7 @@ export function projectConversationTurn(
           ...(event.observationIds && { observationIds: [...event.observationIds] }),
           ...(event.skillBound && { skillBound: true as const }),
           ...(event.rereadable && { rereadable: true as const }),
+          ...(event.unknownOutcome && { unknownOutcome: true as const }),
           kind: "tool-result",
           name: event.name,
           callId: event.callId,

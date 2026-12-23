@@ -1452,6 +1452,7 @@ export type AgentOpeningMessage = {
     };
     readonly settled?: true;
     readonly receipt?: string;
+    readonly standing?: true;
     readonly folded?: number;
     readonly attachHere?: true;
 };
@@ -3784,6 +3785,7 @@ type HistoryFact = {
     readonly observationIds?: readonly string[];
     readonly skillBound?: true;
     readonly rereadable?: true;
+    readonly unknownOutcome?: true;
     readonly kind: "tool-result";
     readonly name: string;
     readonly callId: string;
@@ -9394,6 +9396,7 @@ export type ModelEvent = Readonly<{
     observationIds?: readonly string[];
     skillBound?: true;
     rereadable?: true;
+    unknownOutcome?: true;
     outcome?: "returned" | "failed";
     errorCode?: string;
     deniedBy?: import("../../kernel/core/index.js").DeniedBy;
@@ -14130,6 +14133,7 @@ export interface ToolObservation {
     readonly truncated: boolean;
     readonly resourceRef: ExactRef<"resource"> | undefined;
     readonly imageRef?: ExactRef<"resource">;
+    readonly unknownOutcome?: true;
     readonly untrusted: true;
 }
 
@@ -14139,10 +14143,12 @@ type ToolProduct = string | {
     readonly image?: Uint8Array;
     readonly imageRef?: never;
     readonly toolReferences?: readonly string[];
+    readonly unknownOutcome?: true;
 } | {
     readonly text: string;
     readonly image?: never;
     readonly imageRef: ExactRef<"resource">;
+    readonly unknownOutcome?: true;
 };
 
 tool/core/invoke.d.ts :: ToolRunner
@@ -14156,7 +14162,7 @@ export interface ToolRunner {
         readonly abort?: ToolAbort;
         readonly origin?: EffectOrigin;
         readonly waitForInput?: <T>(work: Promise<T>) => Promise<T>;
-        readonly afterDispatch?: (collect: () => Promise<string>) => void;
+        readonly afterDispatch?: (collect: () => Promise<ToolProduct>) => void;
         readonly onQuestion?: (question: InputQuestion) => void;
         readonly onQuestionClosed?: (closed: InputQuestionClosed) => void;
         readonly signal?: AbortSignal;

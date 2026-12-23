@@ -64,6 +64,8 @@ export interface PreviousDispatch {
   readonly target: ModelTarget;
   readonly transcript: readonly WireMessage[];
   readonly declarations: string;
+  /** How many rows of the history it carried. What came after them the model has not been sent. */
+  readonly rows: number;
 }
 
 // Only compare the prefix. Original assistant blocks are immutable and reused, including
@@ -114,8 +116,8 @@ export function prefixSummary(input: AgentLoopInput, state: { currentTarget: Mod
     const sent = prior.transcript.length;
     if (prior.declarations !== dialog.declarations || sent >= dialog.transcript.length ||
         !prior.transcript.every((item, i) => matches(item, dialog.transcript[i]))) return;
-    // Ask right after the last request. What came since is the newest step: it stays word for word, so the summary does not
-    // need it, and leaving it out keeps the whole call inside both the window and the cached prefix.
+    // Ask right after the last request. What came since stays word for word (the cut never passes it, see `prepareCompaction`),
+    // so the summary does not need it, and leaving it out keeps the whole call inside both the window and the cached prefix.
     const known = visible.slice(0, sent - dialog.prompt.messages.length);
     if (windowTokensUsed(prefix, [...known, tail], dialog.tools, input.guards.tokenCounter) > windowTokens) return;
     const upTo = <T>(rows: readonly T[]): T[] => [...rows.slice(0, sent), rows.at(-1)!];

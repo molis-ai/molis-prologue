@@ -1,105 +1,13 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { createServer } from "node:http";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { expect, it } from "vitest";
-import { createRuntime, type AgentControl, type ContextCompactor, type DynamicTool, type ModelEvent, type Run } from "../src/index.js";
-import { createNodeHost } from "../src/node.js";
+import type { DynamicTool } from "../src/index.js";
+import { kinds, lab as openLab, WINDOW, type Lab, type Step } from "./keep-going-lab.js";
 
-/**
- * 装满了不停：同一跑里收起旧内容接着做；人说的话、做完的事各一行、结局不明的写入都还在；下一跑从收好的地方开。
- * 模型是本机一个真的 HTTP 服务，存储和事件账是真的。
- */
-type Step = readonly { readonly name: string; readonly args: object }[];
-const WINDOW = 12_000;
+/** 装满了不停：同一跑里收起旧内容接着做；人说的话、做完的事各一行、结局不明的写入都还在；下一跑从收好的地方开。 */
 const log = (n: number): string => `FAIL case-${n}\n${"output ".repeat(330)}MIDDLE-${n}.\n${"output ".repeat(330)}\nTests ${n} failed`;
 const work = (count: number, from = 0): Step[] => Array.from({ length: count }, (_, n) => [{ name: "run-tests", args: { n: from + n } }]);
-
-interface RoundOptions {
-  readonly compactor?: ContextCompactor;
-  readonly window?: number;
-  readonly above?: number;
-  readonly keepTailRatio?: number;
-  readonly material?: string;
-  readonly onEvent?: (event: ModelEvent, control: AgentControl) => void;
-}
-
-async function lab(use: (lab: {
-  bodies: string[]; made: () => number; summarize: ContextCompactor; refuse: (count: number) => void;
-  round: (key: string, said: string, steps: readonly Step[], options?: RoundOptions) => Promise<ModelEvent[]>;
-  compactNow: (options?: RoundOptions & { readonly signal?: AbortSignal }) => ReturnType<Awaited<ReturnType<typeof createRuntime>>["compactSession"]>;
-  runs: () => Promise<number>;
-}) => Promise<void>): Promise<void> {
-  const dir = mkdtempSync(join(tmpdir(), "keep-going-"));
-  const bodies: string[] = [];
-  let queue: Step[] = [], ids = 0, made = 0, refusals = 0;
-  const server = createServer(async (request, response) => {
-    let body = "";
-    for await (const chunk of request) body += String(chunk);
-    bodies.push(body);
-    if (refusals > 0) {
-      refusals -= 1;
-      response.writeHead(400, { "content-type": "application/json" });
-      response.end(JSON.stringify({ error: { message: "This model's maximum context length is 9000 tokens", code: "context_length_exceeded" } }));
-      return;
-    }
-    const step = queue.shift();
-    const delta = step === undefined ? { content: "Finished." } : { tool_calls: step.map((call, index) => ({ index, id: `id-${++ids}`, type: "function",
-      function: { name: call.name, arguments: JSON.stringify(call.args) } })) };
-    response.writeHead(200, { "content-type": "text/event-stream" });
-    response.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n\ndata: [DONE]\n\n`);
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  if (address === null || typeof address === "string") throw new Error("loopback required");
-  const tools: DynamicTool[] = [{ registration: { name: "run-tests", description: "Run the tests", effectKind: "exec", timeoutMs: 5_000,
-    parameters: { type: "object", properties: { n: { type: "integer" } } } }, run: ({ args }) => Promise.resolve(log(Number(args.n))) }];
-  const runtime = await createRuntime({ app: { appId: "keep-going.example", appVersion: "1.0.0" }, preset: "local-agent",
-    host: createNodeHost({ storageRoot: join(dir, "store") }), network: { model: true, loopback: true },
-    rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
-    config: { context: { microCompaction: { keepRecentTurns: 1_000 } } } });
-  const summarize: ContextCompactor = () => Promise.resolve(`summary-${++made}`);
-  try {
-    const session = await runtime.sessions.create();
-    const { ref: credentialRef } = await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } });
-    const start = { protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat`, model: "test", credentialRef, promptCache: "off" } as const;
-    const recipe = async (options: RoundOptions) => {
-      const stage = options.material === undefined ? undefined
-        : runtime.resources.stage({ mediaKind: "text", byteLength: Buffer.byteLength(options.material), label: "board" });
-      stage?.write(new TextEncoder().encode(options.material));
-      const resource = stage?.publish().ref;
-      return { session, tools, compactor: options.compactor ?? summarize,
-        context: { windowTokens: options.window ?? WINDOW, compactAboveTokens: options.above ?? 9_000,
-          ...(options.keepTailRatio !== undefined && { keepTailRatio: options.keepTailRatio }) },
-        agent: { toolNames: ["run-tests"], ...(resource && { mount: { textResources: [{ ref: resource, as: "original" as const }] } }) } };
-    };
-    await use({ bodies, made: () => made, summarize, refuse: (count) => { refusals = count; },
-      runs: async () => (await session.terminalRuns()).length,
-      compactNow: async ({ signal, ...options } = {}) => runtime.compactSession({ ...await recipe(options), start, ...(signal && { signal }) }),
-      round: async (key, said, steps, options = {}) => {
-        queue = [...steps];
-        const { agent, ...rest } = await recipe(options);
-        const started = await runtime.startAgentRun({ ...rest, history: "session", agent: { ...agent, idempotencyKey: key },
-          start: { ...start, messages: [{ role: "user", text: said }] } });
-        return ended(started.run, (event) => options.onEvent?.(event, started.control));
-      } });
-  } finally {
-    await runtime.shutdown();
-    server.closeAllConnections();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-function ended(run: Run, onEvent: (event: ModelEvent) => void): Promise<ModelEvent[]> {
-  const seen: ModelEvent[] = [];
-  return new Promise((resolve) => run.subscribe((event) => {
-    seen.push(event);
-    onEvent(event);
-    if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve(seen);
-  }));
-}
-const kinds = (seen: readonly ModelEvent[]): string[] => seen.map((event) => event.type);
+const tools: DynamicTool[] = [{ registration: { name: "run-tests", description: "Run the tests", effectKind: "exec", timeoutMs: 5_000,
+  parameters: { type: "object", properties: { n: { type: "integer" } } } }, run: ({ args }) => Promise.resolve(log(Number(args.n))) }];
+const lab = (use: (lab: Lab) => Promise<void>) => openLab(use, { tools, toolNames: ["run-tests"] });
 /** Only in the full output: a receipt keeps its start and its end. */
 const whole = (n: number): string => `MIDDLE-${n}.`;
 

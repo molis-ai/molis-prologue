@@ -78,6 +78,7 @@ export {
   answeredByPerson,
   foldedReceiptsFact,
   foldReceipts,
+  standingReceipt,
   isReceiptLine,
   outcomeUnknown,
   RELEASED_NOTE,

@@ -1,6 +1,6 @@
 import type { ProjectedSnapshotPart, SnapshotPart } from "./compaction.js";
 import { createPrologueError } from "../../kernel/core/index.js";
-import { answeredByPerson, foldedReceiptsFact, foldReceipts, outcomeUnknown, RELEASED_NOTE, toolReceiptFact } from "./tool-receipt.js";
+import { answeredByPerson, foldedReceiptsFact, foldReceipts, outcomeUnknown, RELEASED_NOTE, standingReceipt, toolReceiptFact } from "./tool-receipt.js";
 
 /**
  * 进模型的一条会话历史。
@@ -39,13 +39,14 @@ export interface TrackedHistoryMessage extends ConversationHistoryMessage {
   readonly settled?: true;
   /** The line this result leaves behind when its step is reduced. A row whose text is its receipt already was. */
   readonly receipt?: string;
+  readonly standing?: true;
   /** How many earlier receipt lines this row stands for. */
   readonly folded?: number;
 }
 
 /** A pack may transform its own view. Only an unchanged sequence still describes the recorded coverage. */
 export function historyForPack(history: readonly TrackedHistoryMessage[]): readonly ConversationHistoryMessage[] {
-  return Object.freeze(history.map(({ snapshot: _part, cursor: _position, settled: _settled, receipt: _receipt, folded: _folded, ...message }) => Object.freeze({
+  return Object.freeze(history.map(({ snapshot: _part, cursor: _position, settled: _settled, receipt: _receipt, standing: _standing, folded: _folded, ...message }) => Object.freeze({
     ...message,
     ...(message.observationIds && { observationIds: Object.freeze([...message.observationIds]) }),
   })));
@@ -115,6 +116,7 @@ type HistoryFact =
       readonly observationIds?: readonly string[];
       readonly skillBound?: true;
       readonly rereadable?: true;
+      readonly unknownOutcome?: true;
       readonly kind: "tool-result";
       readonly name: string;
       readonly callId: string;
@@ -162,8 +164,8 @@ export function historyFromTurns(turns: readonly HistoryTurn[]): readonly Conver
 }
 
 export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: {
-  readonly snapshot?: { readonly parts: readonly ProjectedSnapshotPart[]; readonly sources?: readonly string[];
-    readonly covered: readonly { readonly runId: string; readonly through: number | "end"; readonly keepOpening?: true }[] };
+  readonly snapshot?: { readonly parts: readonly ProjectedSnapshotPart[]; readonly sources?: readonly string[]; readonly released?: true;
+    readonly covered: readonly { readonly runId: string; readonly through: number | "end"; readonly keepOpening?: true }[] } | undefined;
 }): readonly TrackedHistoryMessage[] {
   const covered = new Map(tracking?.snapshot?.covered.map(entry => [entry.runId, entry]));
   const out: TrackedHistoryMessage[] = [];
@@ -272,7 +274,7 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
       const failed = entry.outcome === "failed";
       if (!entry.rereadable) lasting = true;
       if (!pending || entry.outcome === undefined || answeredByPerson(entry.name) ||
-          (failed && !entry.rereadable && outcomeUnknown(entry.errorCode))) whole = true;
+          entry.unknownOutcome || (failed && !entry.rereadable && outcomeUnknown(entry.errorCode))) whole = true;
       if (pending && --pending.count === 0) waiting.delete(key);
       const shown = skillBound ? "[Previous skill use. Consult this run's authorized catalog for the current method.]"
         : entry.name === "find-tools" ? DISCOVERY_OBSERVATION : entry.text;
@@ -292,7 +294,8 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
                   revision: entry.resourceRef.revision,
                 },
               }),
-        }), ...(tracking && !entry.rereadable && { receipt: wrapHistoricalData({ source: "tool-result", origin,
+        }), ...(tracking && !entry.rereadable && standingReceipt(entry.name) && { standing: true as const }),
+          ...(tracking && !entry.rereadable && { receipt: wrapHistoricalData({ source: "tool-result", origin,
           fact: toolReceiptFact({ name: entry.name, callId: entry.callId, input: pending?.input, text: shown, failed }) }) }) },
       );
       const dependencies = [...entry.observationIds ?? [], ...(entry.resourceRef && entry.rereadable ? [entry.resourceRef.id] : [])];
@@ -344,7 +347,7 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
         if (i > boundary || (item.preserve && !item.settled)) out[at++] = item;
         else if (item.settled && item.receipt !== undefined) {
           out[at++] = { role: "user", text: item.receipt, origin: item.origin, source: "tool-result", preserve: true, receipt: item.receipt,
-            ...(item.observationIds && { observationIds: item.observationIds }) };
+            ...(item.standing && { standing: true as const }), ...(item.observationIds && { observationIds: item.observationIds }) };
         }
         if (i === boundary) coveredEnd = at;
       }
@@ -352,11 +355,10 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
     }
   }
   if (tracking?.snapshot?.covered.length) {
-    const { parts, sources } = tracking.snapshot;
-    const standsIn: TrackedHistoryMessage[] = parts.length
-      ? parts.map(({ part: snapshot, visible }) => ({ role: "user", text: visible, origin: "compaction", source: "cross-session", snapshot,
-          ...(sources && { observationIds: sources }) }))
-      : [{ ...dataMessage("compaction", "runtime", RELEASED_NOTE) }];
+    const { parts, sources, released } = tracking.snapshot;
+    const standsIn: TrackedHistoryMessage[] = parts.map(({ part: snapshot, visible }) => ({ role: "user", text: visible, origin: "compaction", source: "cross-session", snapshot,
+      ...(sources && { observationIds: sources }) }));
+    if (released || !parts.length) standsIn.push(dataMessage("compaction", "runtime", RELEASED_NOTE));
     out.splice(coveredEnd, 0, ...standsIn);
     return Object.freeze(foldReceipts(out, count => ({ ...dataMessage("compaction", "runtime", foldedReceiptsFact(count)), preserve: true, folded: count })));
   }

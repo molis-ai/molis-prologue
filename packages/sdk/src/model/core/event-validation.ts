@@ -57,7 +57,7 @@ const payloads = {
     status: oneOf("succeeded", "failed"), source: oneOf("model", "person", "derived") }),
   "tool-call": fields({ call: fields({ id: text, name: text, input: object }) }),
   "tool-result": fields({ callId: text, name: text, text }, {
-    outcome: oneOf("returned", "failed"), errorCode: text, resourceRef: ref("resource"), rereadable: oneOf(true), skillBound: oneOf(true), observationIds: strings,
+    outcome: oneOf("returned", "failed"), errorCode: text, resourceRef: ref("resource"), rereadable: oneOf(true), unknownOutcome: oneOf(true), skillBound: oneOf(true), observationIds: strings,
   }),
   unknown: fields({ frame: text }),
   "command-progress": fields({ callId: text, commandId: text, phase: oneOf("authorized", "dispatched", "running", "finished") },

@@ -56,6 +56,38 @@ export function observationScopeOf(workspace: Pick<RuntimeScope["workspace"], "g
 }
 
 /**
+ * What stands behind each source of a stored output right now: the same registered tool, the same Skill. An output whose source
+ * is gone, replaced or not `visible` here may not be used, whatever its text still says.
+ */
+export function observationBindings(workspace: Pick<RuntimeScope["workspace"], "get">, of: {
+  readonly visible: ReadonlySet<string>;
+  readonly registrationOf: (name: string) => object | undefined;
+  readonly dynamicTools: AgentLaunch["dynamicTools"];
+  readonly skillNames: readonly string[] | undefined;
+  readonly skillSnapshot: AgentLaunch["skillSnapshot"];
+}): (source: ObservationSource) => object | undefined {
+  const { visible } = of;
+  const skills = new Map<string, object | undefined>();
+  return (source) => {
+    if (typeof source === "string") {
+      if (!visible.has(source) || source === "find-tools") return undefined;
+      return of.dynamicTools.find(one => one.registration.name === source)?.registration ?? of.registrationOf(source);
+    }
+    if ("check" in source) {
+      try { source.check(); return source; }
+      catch { return undefined; }
+    }
+    if ("resource" in source) return source; // life and scope checked by the resource owner
+    if (of.skillNames && !of.skillNames.includes(source.skill)) return undefined;
+    if (!skills.has(source.skill)) {
+      const entry = of.skillSnapshot.catalog({ capabilities: [...visible], ids: [source.skill] }).entries[0];
+      skills.set(source.skill, entry?.fromRoot && !workspace.get(entry.fromRoot)?.trusted ? undefined : entry?.ref);
+    }
+    return skills.get(source.skill);
+  };
+}
+
+/**
  * **接线一：这一次 Run 的协作者。**
  *
  * 控制面（暂停 / 转向 / 睡眠 / 换模型）、证据账、待办、工具调用器、已提醒的记账、子任务写回和派出。
@@ -238,27 +270,11 @@ export function wireRunCollaborators(
    */
   const outputScope = () => observationScopeOf(scope.workspace, { session: session.ref.id, character: runCells.character.ref.id,
     run: launch.runTool ? runCells.currentRunId : null, rootRef, workspaces: frozenWorkspaces });
-  function currentBindings() {
-    const visible = new Set(launch.splitSpecs().all.map(tool => tool.name));
-    const skills = new Map<string, object | undefined>();
-    return (source: ObservationSource) => {
-      if (typeof source === "string") {
-        if (!visible.has(source) || source === "find-tools") return undefined;
-        return launch.dynamicTools.find(one => one.registration.name === source)?.registration ?? invoker.registrationOf?.(source);
-      }
-      if ("check" in source) {
-        try { source.check(); return source; }
-        catch { return undefined; }
-      }
-      if ("resource" in source) return source; // life and scope checked by the resource owner
-      if (launch.frozen.skillNames && !launch.frozen.skillNames.includes(source.skill)) return undefined;
-      if (!skills.has(source.skill)) {
-        const entry = launch.skillSnapshot.catalog({ capabilities: [...visible], ids: [source.skill] }).entries[0];
-        skills.set(source.skill, entry?.fromRoot && !scope.workspace.get(entry.fromRoot)?.trusted ? undefined : entry?.ref);
-      }
-      return skills.get(source.skill);
-    };
-  }
+  const currentBindings = () => observationBindings(scope.workspace, {
+    visible: new Set(launch.splitSpecs().all.map(tool => tool.name)),
+    registrationOf: name => invoker.registrationOf?.(name),
+    dynamicTools: launch.dynamicTools, skillNames: launch.frozen.skillNames, skillSnapshot: launch.skillSnapshot,
+  });
   const canReadObservation = (id: string, nowMs: number, use: "history" | "projection" | "confirm" = "history") => {
     const bindingOf = currentBindings();
     return (use === "projection" || bindingOf("read-resource") !== undefined) &&

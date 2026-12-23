@@ -474,7 +474,7 @@ describe("超预算就先压一次", () => {
     // 而被收起来的那些原文不在了。
     // What the person said in every round stays. What came of those rounds went.
     expect(probe.bodyText).toContain("earlier turn 0");
-    expect(probe.bodyText!.split("run-terminal").length - 1).toBeLessThan(SEED);
+    expect(probe.bodyText).not.toContain("seeded reply 0");
     expect(probe.bodyText).toContain("the earlier part");
   }, 20_000);
 
@@ -498,7 +498,7 @@ describe("超预算就先压一次", () => {
     // 确实压过了：旧段没了，摘要在。
     // What the person said in every round stays. What came of those rounds went.
     expect(probe.bodyText).toContain("earlier turn 0");
-    expect(probe.bodyText!.split("run-terminal").length - 1).toBeLessThan(SEED);
+    expect(probe.bodyText).not.toContain("seeded reply 0");
     expect(probe.bodyText).toContain("the earlier part");
     // 而项目那份约定还在——它是配方，不是发生过的事。
     expect(probe.bodyText).toContain("改任何文件之前先跑一次检查命令。");
@@ -554,7 +554,7 @@ describe("溢出后压一次再试同一轮", () => {
       expect(probe.bodyText).toContain("condensed earlier turns");
       // What the person said in every round stays. What came of those rounds went.
       expect(probe.bodyText).toContain("earlier turn 0");
-      expect(probe.bodyText!.split("run-terminal").length - 1).toBeLessThan(SEED);
+      expect(probe.bodyText).not.toContain("seeded reply 0");
       expect(seen.at(-1)?.type).toBe("completed");
     }
   });

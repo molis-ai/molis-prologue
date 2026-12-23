@@ -115,20 +115,26 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
         }
         if (visibleTokens() >= (aboveTokens ?? windowTokens)) state.compactedContextTokens = visibleTokens();
       }
-      if (compacted.status === "skipped") {
-        mayRelease = !compacted.blocked;
-        if (asked) input.run.emit({ type: "compaction-skipped" });
+      if (compacted.status === "skipped") mayRelease = !compacted.blocked;
+      // Asked for and nothing came of it. A summary that turned out no shorter has said so already.
+      if (asked && (compacted.status === "referenced" || compacted.status === "skipped") && !compacted.reported) {
+        input.run.emit({ type: "compaction-skipped" });
       }
     }
     // 压缩是异步的：摘要在飞时请求的暂停/取消/转向，在发出之前生效。
-    if (!(await applyModelBoundary())) {
-      concludeHalt(turnState.pending, false);
-      return;
-    }
-    if (await refreshObservations(input, history)) state.compactionEpoch += 1;
-    if (mayRelease && visibleTokens() > windowTokens && await release() === "cancelled") {
-      concludeHalt(turnState.pending, false);
-      return;
+    for (;;) {
+      if (!(await applyModelBoundary())) {
+        concludeHalt(turnState.pending, false);
+        return;
+      }
+      if (await refreshObservations(input, history)) state.compactionEpoch += 1;
+      if (!mayRelease || visibleTokens() <= windowTokens) break;
+      const released = await release();
+      if (released === "cancelled") {
+        concludeHalt(turnState.pending, false);
+        return;
+      }
+      if (released === "kept") break;
     }
     assertWindowFits({
       prefix: prefix(),
@@ -272,7 +278,7 @@ function prepareTargetRequest(
     cache: { useCache: cache.useCache },
   }, emit);
   const previous = input.guards.compactor && input.recipe.start.promptCache !== "off"
-    ? { target, transcript, declarations } : undefined;
+    ? { target, transcript, declarations, rows: history.length } : undefined;
   return { wired, sending, messages, observation, previous };
 }
 

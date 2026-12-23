@@ -486,7 +486,12 @@ export async function driveAgentRun(
           },
         },
         run: {
-          emit: (event) => { if (!expired) { if (isTerminalEventType(event.type)) network.close(); ctx.emit(event); } },
+          emit: (event) => {
+            if (expired) return;
+            if (isTerminalEventType(event.type)) network.close();
+            if (event.type === "tool-result") objective?.noteResult(event);
+            ctx.emit(event);
+          },
           flushProgress: async () => {
             await ctx.flushProgress();
             if (runCells.appliedSteers) await objective?.flushSteers();

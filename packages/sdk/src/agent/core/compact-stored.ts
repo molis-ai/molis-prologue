@@ -85,6 +85,7 @@ export async function compactStoredHistory(input: {
   await input.publish({
     volatile: false,
     sources: [...new Set([...older, ...retained].flatMap(record => record.observationIds ?? []))],
+    ...(built.released && { released: true as const }),
     parts: built.history.flatMap(record => record.snapshot ? [record.snapshot.part] : []),
     covered: coveredBy(projected, built.history),
   }, check);

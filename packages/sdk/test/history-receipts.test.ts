@@ -40,6 +40,21 @@ describe("压到哪里为止，重开时按同一套规则收", () => {
     expect(text).not.toContain("Old reply.");
   });
 
+  it("正常交回、里面有一笔不知道成没成的，也一字不动", () => {
+    const text = `child finished: ${"details ".repeat(80)}\n  do not redo it until it is reconciled\n${"resource ".repeat(40)}`;
+    const report = (extra: object) => historyWithCheckpoint([turn("a", [said("go"), call("dispatch-subagent", "c1", { instruction: "Send it" }), result("dispatch-subagent", "c1", text, { outcome: "returned", ...extra })])], covered("a"));
+    expect(report({}).filter(isReceiptLine)).toHaveLength(1);
+    const kept = report({ unknownOutcome: true });
+    expect(kept.filter(isReceiptLine)).toHaveLength(0);
+    expect(kept.map((row) => row.text).join("\n")).toContain("do not redo it until it is reconciled");
+  });
+
+  it("失败的一步留下的那行说得出前面几步已经做了", () => {
+    const text = `STEP_FAILED: The step "s4" needs a recipient. (prior steps already ran and were not undone: ${"s0 (send-mail): sent; ".repeat(12)})`;
+    const rows = historyWithCheckpoint([turn("a", [said("go"), call("run-script", "c1", { steps: [] }), result("run-script", "c1", text, { outcome: "failed", errorCode: "STEP_FAILED" })])], covered("a"));
+    expect(rows.find(isReceiptLine)!.text).toContain("already ran and were not undone");
+  });
+
   it("没被压过的历史一条不少，只是知道哪几步以后能收", () => {
     const rows = historyWithCheckpoint(turns, {});
     expect(rows.map((row) => row.text).join("\n")).toContain("noise ".repeat(400).trim());
@@ -76,7 +91,12 @@ it("行数太多时最早的合成一条数目，一次退一批", () => {
   // Nothing before the cut moves until a whole batch is due.
   expect(foldReceipts([...folded, ...rows.slice(0, 19)], make)[0]).toEqual({ text: "64 earlier", folded: 64 });
   expect(foldReceipts([...folded, ...rows.slice(0, 20)], make)[0]).toEqual({ text: "128 earlier", folded: 128 });
-  expect(foldReceipts(rows, make, true)).toEqual([{ text: "300 earlier", folded: 300 }]);
+  expect(foldReceipts(rows, make, 0)).toEqual([{ text: "300 earlier", folded: 300 }]);
+  // What was started in the background may still be going on: its line, the only place with its handle, goes last.
+  const running = [{ ...rows[0]!, standing: true as const }, ...rows.slice(1)];
+  expect(foldReceipts(running, make)[0]).toBe(running[0]);
+  expect(foldReceipts(running, make, 1).map(row => row.text)).toEqual(["r0", "298 earlier", "r299"]);
+  expect(foldReceipts(running, make, 0)).toHaveLength(1);
 });
 
 describe("放不下时一档一档收", () => {

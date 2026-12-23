@@ -302,6 +302,8 @@ export type ModelEvent =
       skillBound?: true;
       /** Positive only for an idempotent read in the active registration, returned or failed, never one that authorization refused. */
       rereadable?: true;
+      /** Something it dispatched has no known end: it may have happened. Never repeat it, and never count it as done. */
+      unknownOutcome?: true;
       /** Missing in older events; do not infer success from text. */
       outcome?: "returned" | "failed";
       errorCode?: string;

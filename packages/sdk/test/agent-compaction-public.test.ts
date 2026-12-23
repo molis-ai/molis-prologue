@@ -261,7 +261,7 @@ describe("公开路径：按次压缩装配", () => {
     expect(probe.bodyText).toContain("改任何文件之前先跑一次检查命令。");
     // What the person said in every round stays. What came of those rounds went.
     expect(probe.bodyText).toContain("earlier turn 0");
-    expect(probe.bodyText!.split("run-terminal").length - 1).toBeLessThan(SEED);
+    expect(probe.bodyText).not.toContain("seeded reply 0");
     await runtime.shutdown();
   }, 20_000);
 
@@ -862,7 +862,7 @@ describe("官方默认件：同模型压缩器（D-46）", () => {
       expect(probe.bodyText).toContain("SAME-MODEL-SUMMARY");
       // What the person said in every round stays. What came of those rounds went.
       expect(probe.bodyText).toContain("earlier turn 0");
-      expect(probe.bodyText!.split("run-terminal").length - 1).toBeLessThan(SEED);
+      expect(probe.bodyText).not.toContain("seeded reply 0");
     } finally {
       await runtime.shutdown();
     }

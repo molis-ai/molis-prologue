@@ -5,6 +5,7 @@ import { assertBoardAccess, observeObjectiveBoard, type AgentCollaboration, type
 import { observeSessionObjective, type ObjectiveReader, judgeObjective, type EntryValue, type ObjectiveCheck, type ObjectiveEvidence,
   type ObjectiveVerification, type RunDriver, type Session } from "../../session/core/index.js";
 import type { CheckEvidence, EvidenceLedger } from "../../observability/core/index.js";
+import type { ModelEvent } from "../../model/core/index.js";
 import type { AgentControl } from "./control.js";
 
 export interface ObjectiveVerifierInput {
@@ -53,33 +54,48 @@ async function verify(fn: ObjectiveVerifier, input: ObjectiveVerifierInput): Pro
 
 const finish = { mayFinish: true, missing: [], giveUp: false } as const;
 
+type ToolResult = Pick<Extract<ModelEvent, { type: "tool-result" }>, "callId" | "text" | "outcome" | "resourceRef">;
+
+/** 一次用时、一个时刻。 */
+const TIMING = /\b\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d(?:[.,]\d+)?)?(?:Z|[+-]\d\d:?\d\d)?)?\b|\b\d{1,2}:\d\d(?::\d\d(?:[.,]\d+)?)?\b|\b\d+(?:[.,]\d+)?\s?(?:ns|[uµ]s|ms|s|secs?|seconds?|m|mins?|minutes?)\b|\bduration(?:_ms)?\s*[:=]?\s*\d+(?:\.\d+)?/gi;
+
 /**
  * 又跑了命令算不算进展：**同一条命令、同样的结果不算**。跑出了别的结果才算。
  *
- * 输出里的数字不比：同一次测试每次报的用时都不同。真把东西改好了，会有改动或别的写入作证，不靠这里认。
+ * 用时和时刻不比：同一次测试每次报的都不同。别的数字照比，「失败 5 个」到「失败 1 个」就是进展。
+ * App 自己登记的命令工具没有命令回执，比的是它交回的结果。放到后台的命令没有结果可比，起了一条不同的才算。
  */
 function commandProgress() {
   const outcomes = new Map<string, string>();
   let through: string | undefined;
-  const started = new Set<string>();
-  return (checks: readonly CheckEvidence[], effects: readonly Pick<Effect, "ref" | "proposal">[]): boolean => {
+  const results = new Map<string, string>();
+  const judged = new Set<string>();
+  const isNew = (command: string, outcome: string): boolean => {
+    const before = outcomes.get(command);
+    outcomes.set(command, outcome);
+    return before !== outcome;
+  };
+  return { noteResult({ callId, text, outcome, resourceRef }: ToolResult): void {
+    const said = resourceRef === undefined ? text : text.replaceAll(resourceRef.id, "");
+    results.set(callId, fingerprintText(`${outcome ?? ""}\n${said.replace(TIMING, "·")}`));
+  }, ranSomethingNew(checks: readonly CheckEvidence[], effects: readonly Pick<Effect, "ref" | "proposal">[]): boolean {
     const from = through === undefined ? 0 : checks.findIndex(check => check.commandId === through) + 1;
     through = checks.at(-1)?.commandId ?? through;
     let progressed = false;
     for (const { executable, argv, exitCode, timedOut, cancelled, stdout, stderr } of checks.slice(from)) {
       const command = JSON.stringify([executable, argv]);
-      const outcome = fingerprintText(JSON.stringify([exitCode, timedOut, cancelled]) + `${stdout}\n${stderr}`.replace(/\d+/g, "0"));
-      if (outcomes.get(command) !== outcome) progressed = true;
-      outcomes.set(command, outcome);
+      const outcome = fingerprintText(JSON.stringify([exitCode, timedOut, cancelled]) + `${stdout}\n${stderr}`.replace(TIMING, "·"));
+      if (isNew(command, outcome)) progressed = true;
     }
     const reported = new Set(checks.map(check => check.effectRef.id));
     for (const { ref, proposal } of effects) {
-      if (proposal.kind !== "exec" || reported.has(ref.id) || started.has(proposal.summary)) continue;
-      started.add(proposal.summary);
-      progressed = true;
+      if (proposal.kind !== "exec" || reported.has(ref.id) || judged.has(ref.id)) continue;
+      judged.add(ref.id);
+      const result = proposal.subject.what === "tool" ? results.get(proposal.origin?.toolCall ?? "") : undefined;
+      if (isNew(fingerprintText(JSON.stringify([proposal.subject, proposal.summary])), result ?? "")) progressed = true;
     }
     return progressed;
-  };
+  } };
 }
 
 /** Dynamic role, binding and steer count are read at each boundary, including the final storage fence. */
@@ -105,6 +121,7 @@ export function bindRunObjective(input: {
 }, ctx: Pick<Parameters<RunDriver>[0], "runRef" | "emit" | "isCancelled">) {
   const { session, signal, control, evidence, effects, boards } = input;
   let active: ReturnType<typeof startAssessment> | undefined;
+  const commands = commandProgress();
   let admission = true;
   const detach = observeSessionObjective(session, read => { active = startAssessment(read, !admission); });
   admission = false;
@@ -112,6 +129,8 @@ export function bindRunObjective(input: {
     dispose() { detach(); active?.dispose(); },
     async check() { return active?.check() ?? finish; },
     flushSteers() { return active?.flushSteers(); },
+    /** What a tool handed back. Only an objective looks at it. */
+    noteResult: commands.noteResult,
   };
 
   function startAssessment(read: ObjectiveReader, late: boolean) {
@@ -120,7 +139,6 @@ export function bindRunObjective(input: {
     let disposed = false;
     const writes = observeDispatchedWrites(effects, origin => origin?.run === run.id && origin.session === session.ref.id, late);
     const progress = observeObjectiveBoard(boards, target, run.id, session.ref.id);
-    const ranSomethingNew = commandProgress();
     let lastChange: string | undefined, lastWrite: string | undefined, lastSteer = 0;
     let resetThrough = 0;
     const digests = new Map<number, string>();
@@ -182,7 +200,7 @@ export function bindRunObjective(input: {
           // Commands are judged by what came of them, never by having been dispatched. One that was started in the
           // background leaves no receipt here: only starting a different one is news.
           const write = completed.findLast(one => one.proposal.kind !== "exec")?.ref.id;
-          const ranNew = ranSomethingNew(checks, completed);
+          const ranNew = commands.ranSomethingNew(checks, completed);
           receiptProgress ||= change !== lastChange || ranNew || write !== lastWrite ||
             lastSteer !== cells.appliedSteers || changed;
           lastChange = change; lastWrite = write; lastSteer = cells.appliedSteers;
