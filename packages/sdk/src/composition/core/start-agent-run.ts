@@ -871,7 +871,8 @@ function openHistory(
   checkpoint: AgentLaunch["checkpoint"], usable: UsableObservation, nowMs: number,
 ): readonly TrackedHistoryMessage[] {
   if (checkpoint?.snapshot?.sources?.some(id => !usable(id, nowMs))) checkpoint.forget();
-  return historyWithCheckpoint(turns, checkpoint);
+  // 存不下「压到了哪里」的会话（临时的、App 隐去过开场的），这一跑自己照样会压：哪些是人的话、哪一步已经做完，同样要说清。
+  return historyWithCheckpoint(turns, checkpoint ?? {});
 }
 
 /** The history is open and belongs to exactly the Run described. Compact it and save where it reached. */

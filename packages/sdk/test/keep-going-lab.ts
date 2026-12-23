@@ -41,6 +41,8 @@ export async function lab(use: (lab: Lab) => Promise<void>, options: {
   readonly tools?: readonly DynamicTool[];
   readonly toolNames?: readonly string[];
   readonly files?: Readonly<Record<string, string>>;
+  /** The session keeps nothing, so no Run can save where it compacted to. */
+  readonly ephemeral?: boolean;
   readonly runtime?: Partial<Parameters<typeof createRuntime>[0]>;
   /** What the model says to this request, instead of the next step. */
   readonly reply?: (body: string) => string | undefined;
@@ -79,7 +81,7 @@ export async function lab(use: (lab: Lab) => Promise<void>, options: {
   const authorize = async () => (await runtime.workspace.authorize({ path: project })).ref;
   const summarize: ContextCompactor = () => Promise.resolve(`summary-${++made}`);
   try {
-    let session = await runtime.sessions.create(), credentialRef = await secret(), rootRef = await authorize();
+    let session = await runtime.sessions.create(options.ephemeral ? { ephemeral: true } : {}), credentialRef = await secret(), rootRef = await authorize();
     const target = () => ({ protocol: "openai-compatible" as const, endpoint: `http://127.0.0.1:${address.port}/chat`, model: "test", credentialRef });
     const recipe = async (of: RoundOptions) => {
       const stage = of.material === undefined ? undefined

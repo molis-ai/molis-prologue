@@ -99,6 +99,44 @@ it("人在工具跑着时插了一句：还没给模型看过的结果不收，�
 
 const mails = Array.from({ length: 6 }, (_, n): Step => [{ name: "send-mail", args: { to: `person-${n}@example.com` } }]);
 
+it.each([false, true])("命令还没跑完时说的话，哪一轮压过之后都还在，先后不变（会话什么都不存：%s）", async (ephemeral) => {
+  const slow: DynamicTool = { registration: { name: "run-tests", description: "Run the tests", effectKind: "exec", timeoutMs: 5_000, parameters: { type: "object", properties: { n: { type: "integer" } } } },
+    run: async ({ args }) => { await new Promise((resolve) => setTimeout(resolve, 40)); return `RUN-${String(args.n)}\n${"output ".repeat(700)}`; } };
+  const tests = (count: number, from: number): Step[] => Array.from({ length: count }, (_, n) => [{ name: "run-tests", args: { n: from + n } }]);
+  await lab(async ({ round, bodies, made }) => {
+    let calls = 0;
+    await round("one", "<open-1>", tests(3, 0), { window: 1_000_000, above: 900_000, onEvent: (event, control) => {
+      if (event.type !== "tool-call" || ++calls !== 1) return;
+      void control.steer({ text: "<said while it ran>" }); void control.steer({ text: "<declined: disk is full>", source: "app" });
+    } });
+    await round("two", "<open-2>", tests(8, 10), { window: 40_000, above: 9_000 });
+    expect(made()).toBeGreaterThan(0);
+    await round("three", "<open-3>", [], { window: 40_000, above: 9_000 });
+    for (const body of bodies.slice(-2)) {
+      const said = ["<open-1>", "<said while it ran>", "<declined: disk is full>", "<open-2>"];
+      for (const words of said) expect(body.split(words)).toHaveLength(2);
+      const places = said.map((words) => body.indexOf(words));
+      expect(places).toEqual([...places].sort((a, b) => a - b));
+    }
+    expect(bodies.at(-2)).toContain("summary-");
+  }, { tools: [slow], toolNames: ["run-tests"], ephemeral });
+});
+
+it("命令还没跑完时补的一大段，换到小窗口也接得下去：改成开头加出处", async () => {
+  await lab(async ({ round, bodies }) => {
+    const long = `<long begins> ${"detail ".repeat(8_000)}`;
+    let said = false;
+    await round("one", "Fix it.", [[{ name: "run-tests", args: { n: 1 } }], [{ name: "run-tests", args: { n: 2 } }]], { window: 1_000_000, above: 900_000,
+      onEvent: (event, control) => { if (event.type === "tool-call" && !said) { said = true; void control.steer({ text: long }); } } });
+    for (const key of ["two", "three"]) {
+      const seen = await round(key, "Go on.", [], { window: 12_000, above: 9_000 });
+      expect(kinds(seen).at(-1)).toBe("completed");
+      expect(bodies.at(-1)).toContain("earlier-message-not-shown");
+      expect(bodies.at(-1)).toContain("<long begins>");
+    }
+  }, { tools: [tool("run-tests", "exec", () => "done")], toolNames: ["run-tests"] });
+});
+
 it("放不下时先截短最近的长输出，做过的外发和还在跑的命令各一行都在", async () => {
   await lab(async ({ round, bodies }) => {
     const seen = await round("one", "Mail everyone.", [[{ name: "start-command", args: { executable: "sleep", argv: ["30"] } }], ...mails, [{ name: "print", args: {} }]],
