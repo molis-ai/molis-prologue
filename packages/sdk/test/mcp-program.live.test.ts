@@ -212,6 +212,15 @@ describe("HTTP 服务器自己的事件流", () => {
     await expect.poll(() => streams[1]!.destroyed || streams[1]!.closed).toBe(true);
   });
 
+  it("服务器已经不认得这个会话：错误说得出是 404，会话随之作废", async () => {
+    serve((reply) => { reply.writeHead(405).end(); });
+    const session = await connect();
+    web.prependListener("request", (_request: IncomingMessage, reply: ServerResponse) => { reply.writeHead(404, { "content-type": "application/json" }).end("{}"); });
+    web.removeListener("request", web.listeners("request")[1] as () => void);
+    await expect(call(session, "any")).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED", status: 404 });
+    await expect(call(session, "any")).rejects.toMatchObject({ code: "MCP_NOT_CONNECTED" });
+  });
+
   it("App 自己列工具时，开连接不先列一遍", async () => {
     const methods: string[] = [];
     serve((reply) => { reply.writeHead(405).end(); });

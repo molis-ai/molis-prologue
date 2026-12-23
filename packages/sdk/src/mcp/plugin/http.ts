@@ -615,6 +615,8 @@ export async function openMcpHttp(input: {
     const work = (async () => {
       let httpStatus: number | undefined;
       let contentType: string | undefined;
+      /** The server no longer knows the session this request belongs to. */
+      let expired = false;
       const answered = () => httpStatus === undefined ? undefined : { status: httpStatus };
       const json = createHttpJsonAssembler(maxChars);
       const sse = createSseAssembler(maxChars);
@@ -681,7 +683,10 @@ export async function openMcpHttp(input: {
             httpStatus = info.status;
             contentType = info.contentType;
             if (inputPost.captureSession && info.mcpSessionId !== undefined) sessionId = assertMcpSessionId(info.mcpSessionId);
-            if (info.status === 404 && sessionId !== undefined && !inputPost.captureSession) expireSession();
+            if (info.status === 404 && sessionId !== undefined && !inputPost.captureSession) {
+              expired = true;
+              expireSession();
+            }
           },
           onFrame: absorb,
         });
@@ -728,6 +733,10 @@ export async function openMcpHttp(input: {
             "MCP_PROTOCOL_UNSUPPORTED",
             "That MCP response used an unsupported content type.",
           );
+        }
+        if (expired && !sealed) {
+          finish({ ok: false, error: unknownMcpResult(inputPost.rpcMethod, "the server no longer knows this session", undefined, answered()) });
+          return;
         }
         if (sealed || mcpControlAborted(inputPost.control) || closed || outcome === "cancelled") {
           finish({ ok: false, error: unknownOrCancel() });
