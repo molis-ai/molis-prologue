@@ -1453,6 +1453,7 @@ export type AgentOpeningMessage = {
     readonly settled?: true;
     readonly receipt?: string;
     readonly standing?: true;
+    readonly released?: true;
     readonly folded?: number;
     readonly attachHere?: true;
 };
@@ -2134,6 +2135,7 @@ agent/core/system-tools-context.d.ts :: InnerCallScope
 export interface InnerCallScope {
     readonly parentCallId?: string;
     readonly usedSource?: (name: ObservationSource) => void;
+    readonly leftUnknown?: () => void;
     readonly signal?: AbortSignal;
     readonly waitForInput?: <T>(work: Promise<T>) => Promise<T>;
 }
