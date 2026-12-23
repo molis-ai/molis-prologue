@@ -539,7 +539,7 @@ describe("共享的那一次读不拖过各自的期限", () => {
         );
         return held;
       };
-      // A 在 0 开始（期限 1000），起了一次等 1000 的读。
+      // A 在 0 开始（期限 1000），搭上会话空闲时一直开着的那次长读。
       const a = ended(callOverStdio(session, "write", { which: "A" }));
       await vi.advanceTimersByTimeAsync(395);
       // 那次读在 395 空手回来，A 歇 10ms；这当中 B 在 400 开始（期限 1400），起了一次等 1000 的读；A 醒来搭上它。
@@ -547,7 +547,8 @@ describe("共享的那一次读不拖过各自的期限", () => {
       await vi.advanceTimersByTimeAsync(5);
       const b = ended(callOverStdio(session, "write", { which: "B" }));
       await vi.advanceTimersByTimeAsync(10);
-      expect(reads.slice(-2)).toEqual([{ at: 0, waitMs: 1_000 }, { at: 400, waitMs: 1_000 }]);
+      expect(reads.map((read) => read.waitMs)).toEqual([30_000, 1_000]);
+      expect(reads[1]!.at).toBe(400);
       await vi.advanceTimersByTimeAsync(590);
       // 对方一直不吭声：A 在它自己的期限（1000）结束，不是等到那次读回来（1400）。
       expect(a.result).toEqual({ code: "EFFECT_RECONCILE_REQUIRED", at: 1_000 });

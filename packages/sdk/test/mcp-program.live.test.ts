@@ -140,8 +140,10 @@ describe.skipIf(!isolated)("App 替人起的程序（`program`）", () => {
 describe.skipIf(!isolated)("和程序来往", () => {
   it("关掉时先让它的输入结束：它来得及把东西存好；不肯走的照样结束", async () => {
     const host = await hostOf();
-    const saving = await start(host, { program: { env: { LAST_WORDS: "1" } } });
+    const heard: string[] = [];
+    const saving = await start(host, { program: { env: { LAST_WORDS: "1" } }, onNotification: (method) => heard.push(method) });
     await saving.close();
+    expect(heard).toEqual([]);
     expect(readFileSync(join(project, "last-words.txt"), "utf8")).toBe("saved");
     const staying = await start(host, { program: { isolation: "off" }, executable: process.execPath });
     const { pid } = await probe(staying);
@@ -157,6 +159,44 @@ describe.skipIf(!isolated)("和程序来往", () => {
     expect(heard).toEqual(["notifications/tools/list_changed"]);
     await session.close();
     expect(session.hearing()).toBeUndefined();
+  });
+});
+
+describe.skipIf(!isolated)("两笔请求之间", () => {
+  it("程序说清单变了，当场就听得到，不用等下一笔", async () => {
+    const heard: string[] = [];
+    const session = await start(await hostOf(), { onNotification: (method) => heard.push(method) });
+    await call(session, "later", { then: "change" });
+    await expect.poll(() => heard, { timeout: 8_000 }).toEqual(["notifications/tools/list_changed"]);
+    expect(session.hearing()).toBe(0);
+  });
+
+  it("程序自己退了，App 当场知道", async () => {
+    const host = await hostOf(), { ref } = await host.authorizeRoot({ path: project });
+    let ended = 0;
+    const session = await openMcpStdio({ port: host, clientName: "test", now: async () => performance.now(), onClosed: () => { ended += 1; },
+      spec: { rootRef: ref, executable: "node", argv: [SERVER, outside, "-", address] } });
+    open.push(session);
+    await call(session, "later", { then: "end" });
+    await expect.poll(() => ended, { timeout: 8_000 }).toBe(1);
+    expect(session.hearing()).toBeUndefined();
+    await expect(call(session, "probe")).rejects.toMatchObject({ code: "MCP_NOT_CONNECTED" });
+  });
+
+  it("读钟要等一下的 App 里，答复一到就交回，不等到这一笔的期限", async () => {
+    const host = await hostOf(), { ref } = await host.authorizeRoot({ path: project });
+    const session = await openMcpStdio({ port: host, clientName: "test", now: async () => { await new Promise((resolve) => setTimeout(resolve, 1)); return performance.now(); },
+      spec: { rootRef: ref, executable: "node", argv: [SERVER, outside, "-", address], requestTimeoutMs: 3_000 } });
+    open.push(session);
+    const slowest: number[] = [];
+    for (let count = 0; count < 40; count += 1) { const from = performance.now(); await call(session, "answers"); slowest.push(performance.now() - from); }
+    expect(Math.max(...slowest)).toBeLessThan(1_500);
+  });
+
+  it("程序问还在不在，答它一声", async () => {
+    const session = await start(await hostOf());
+    await call(session, "later", { then: "ping" });
+    await expect.poll(async () => await call(session, "answers"), { timeout: 8_000 }).toEqual({ "are-you-there": {} });
   });
 });
 
@@ -254,6 +294,21 @@ describe("HTTP 服务器自己的事件流", () => {
     await new Promise((resolve) => setTimeout(resolve, 1_300));
     expect([asked, gets.length, barred.hearing()]).toEqual([1, 3, undefined]);
     await barred.close();
+  });
+
+  it("服务器在事件流里问还在不在，答它一声", async () => {
+    const answered: unknown[] = [];
+    serve((reply) => { reply.writeHead(200, { "content-type": "text/event-stream" }); reply.write(`data: ${JSON.stringify({ jsonrpc: "2.0", id: 7, method: "ping" })}\n\n`); });
+    const [serving] = web.listeners("request") as ((request: IncomingMessage, reply: ServerResponse) => void)[];
+    web.removeAllListeners("request");
+    web.on("request", (request: IncomingMessage, reply: ServerResponse) => {
+      let body = "";
+      request.on("data", (part) => { body += part; }).on("end", () => { if (body && JSON.parse(body).method === undefined) answered.push(JSON.parse(body)); });
+      serving!(request, reply);
+    });
+    const session = await connect(() => undefined);
+    await expect.poll(() => answered).toEqual([{ jsonrpc: "2.0", id: 7, result: {} }]);
+    await session.close();
   });
 
   it("App 自己列工具时，开连接不先列一遍", async () => {
