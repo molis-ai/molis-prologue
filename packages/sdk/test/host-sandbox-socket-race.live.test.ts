@@ -1,7 +1,7 @@
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost, type NodeHostOptions } from "../src/node.js";
@@ -104,16 +104,52 @@ describe.runIf(process.platform === "linux")("Linux 沙箱启动时，被遮住�
     } finally { await runtime.shutdown(); }
   });
 
+  it("接连消失十个套接字和它们的目录，命令照常跑一次；还在的套接字仍然连不上", async () => {
+    const folders = Array.from({ length: 10 }, (_, index) => join(sockets, `helper-${index}`));
+    for (const folder of folders) { mkdirSync(folder); await otherAppSocket(join(basename(folder), "helper.sock")); }
+    const staying = await otherAppSocket("staying.sock");
+    const launches = { count: 0 };
+    const { host, runtime, root } = await sandboxed(() => () => {
+      const folder = folders[launches.count++];
+      if (folder) rmSync(folder, { recursive: true });
+    });
+    try {
+      const receipt = await host.runCommand({ rootRef: root, cwd: ".", executable: "node", envAllowlist: ["PATH"], timeoutMs: 10_000,
+        argv: ["-e", `require('node:fs').appendFileSync('runs', 'x');
+          require('node:net').connect(${JSON.stringify(staying)}).on('connect', () => { console.log('reached'); process.exit(); }).on('error', () => console.log('refused'));`] });
+      expect(receipt.exitCode, receipt.stderr).toBe(0);
+      expect(receipt.stdout.trim()).toBe("refused");
+      expect(launches.count).toBe(11);
+      expect(readFileSync(join(project, "runs"), "utf8")).toBe("x");
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("路径都还在、挂载仍失败：五次后停下", async () => {
+    // The socket's file becomes a directory after the list: the path exists, and a file cannot be mounted over it.
+    const paths = await Promise.all(Array.from({ length: 6 }, (_, index) => otherAppSocket(`${index}.sock`)));
+    const launches = { count: 0 };
+    const { host, runtime, root } = await sandboxed(() => () => {
+      const path = paths[launches.count++]!;
+      unlinkSync(path);
+      mkdirSync(path);
+    });
+    try {
+      await expect(host.runCommand({ rootRef: root, cwd: ".", executable: "true", argv: [], envAllowlist: ["PATH"], timeoutMs: 10_000 }))
+        .rejects.toMatchObject({ code: "COMMAND_FAILED", message: expect.stringContaining("The command sandbox could not be set up: bwrap:") });
+      expect(launches.count).toBe(5);
+    } finally { await runtime.shutdown(); }
+  });
+
   it("每次启动都遇上：报沙箱没建起来和启动器的原话，不报取消", async () => {
-    const paths = await Promise.all(["a.sock", "b.sock", "c.sock", "d.sock", "e.sock"].map(otherAppSocket));
+    const paths = await Promise.all(Array.from({ length: 60 }, (_, index) => otherAppSocket(`${index}.sock`)));
     const { launches, guard } = removeBeforeLaunch([...paths]);
     const { runtime, connect } = await sandboxed(guard);
     try {
       const failure = await connect().then(() => { throw new Error("expected a failure"); }, (error: unknown) => error as PrologueError);
       expect(failure.code).toBe("COMMAND_FAILED");
       expect(failure.message).toContain("The command sandbox could not be set up: bwrap:");
-      expect(failure.message).toContain(paths[4]);
-      expect(launches.count).toBe(5);
+      expect(failure.message).toContain(paths[59]);
+      expect(launches.count).toBe(60);
     } finally { await runtime.shutdown(); }
   });
 });

@@ -81,8 +81,8 @@ function mask(args: string[], path: string, kind: Mask): void {
 
 // A pathname socket can live outside every writable tree (including another command's CONNECT relay).
 // Another process may remove a listed socket before bwrap mounts over it. bwrap then cannot create the mount point on
-// the read-only root and stops before the command runs; the Host sees that (`announcesStart`) and launches again with a
-// fresh list.
+// the read-only root and stops before the command runs; the Host sees that (`announcesStart`, `hidden`) and launches again
+// with a fresh list.
 // Get bound paths from the kernel without enumerating the directories that contain them.
 async function hostSockets(masks: Map<string, Mask>, signal: AbortSignal): Promise<void> {
   const table = await readFile("/proc/net/unix", { encoding: "utf8", signal });
@@ -99,9 +99,10 @@ async function hostSockets(masks: Map<string, Mask>, signal: AbortSignal): Promi
 }
 
 // Mounts are already ordered from parents to children. The workspace is scanned even for read-only Git diagnostics.
+// Returns the paths it hides.
 async function protections(
   args: string[], root: string, mounts: readonly Mount[], own: readonly string[], signal: AbortSignal, repo?: RepositoryAccess,
-): Promise<void> {
+): Promise<string[]> {
   signal.throwIfAborted();
   const masks = fixedMasks(own);
   const repository = (path: string) => path === repo?.metadata || (repo?.source && path === join(repo.source, ".git"));
@@ -159,10 +160,13 @@ async function protections(
   // Sockets come and go with other programs: list them last, so the fewest can vanish before bwrap mounts over them.
   await hostSockets(masks, signal);
   // Apply after all binds, including other trees' read-only node_modules. Cover children before hiding a parent.
+  const hidden: string[] = [];
   for (const [path, kind] of [...masks].sort(([a], [b]) => b.length - a.length)) {
     if (linux.privateMounts.some(base => within(path, base)) && !mounts.some(m => within(path, m.path))) continue;
     mask(args, path, kind);
+    hidden.push(path);
   }
+  return hidden;
 }
 
 export async function linuxLaunch(
@@ -172,6 +176,7 @@ export async function linuxLaunch(
 ): Promise<Launch> {
   const mounts: Mount[] = [{ path: root, write: !repo?.diagnosticArgv && !hasPathSegment(root, "node_modules") }];
   const args = [...linux.base];
+  let hidden: string[];
   try {
     for (const path of caches) mounts.push({ path, write: true });
     if (temp) mounts.push({ path: temp, write: true });
@@ -193,7 +198,7 @@ export async function linuxLaunch(
       if (path === "/" || within(path, store) || hitsHardSensitive(path) || hasPathSegment(path, ".git")) throw denied();
       args.push(write ? "--bind" : "--ro-bind", path, path);
     }
-    await protections(args, root, mounts, [store, ...privatePaths], signal, repo);
+    hidden = await protections(args, root, mounts, [store, ...privatePaths], signal, repo);
   } catch {
     signal.throwIfAborted();
     throw denied();
@@ -209,5 +214,5 @@ export async function linuxLaunch(
   args.push(...linux.seal, "--chdir", cwd, "--seccomp", "3", "--", "/bin/sh", "-c", ANNOUNCE_START, "sh");
   if (command.endpoint) args.push("/run/prologue/node","/run/prologue/relay.mjs","/run/prologue/host.sock");
   args.push(command.executable, ...command.argv);
-  return { executable: BWRAP, argv: args, seccomp: filter(), announcesStart: true, ...(command.endpoint && {endpoint: command.endpoint}) };
+  return { executable: BWRAP, argv: args, seccomp: filter(), announcesStart: true, hidden, ...(command.endpoint && {endpoint: command.endpoint}) };
 }
