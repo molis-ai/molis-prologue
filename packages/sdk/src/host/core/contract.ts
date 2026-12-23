@@ -653,10 +653,33 @@ export interface CommandRequest {
   readonly grants?: SandboxGrants;
 }
 
+/**
+ * A program the App starts for the person, such as an MCP server they chose: not a command a model wrote. The App answers for each
+ * choice here, `beforeCommandDispatch` sees them, and `executable` may be an absolute path outside the workspace. A Host that cannot
+ * honour them refuses the request (`HOST_CAPABILITY_MISSING`).
+ */
+export interface InteractiveProgram {
+  /**
+   * Variables this program gets besides `envAllowlist`: a value, or an MCP credential the Host fills in as the program starts. A
+   * variable that changes what a program loads (`LD_*`, `DYLD_*`, `NODE_OPTIONS`…) is refused.
+   */
+  readonly env?: Readonly<Record<string, string | ExactRef<"credential">>>;
+  /** `"open"`: it may connect to any address and serve on this machine. Isolation still keeps it to its files. Left out: no network. */
+  readonly network?: "open";
+  /**
+   * An existing absolute folder the App keeps for this program alone, where a package it downloads and its own settings go.
+   * Everything in it is the program's to change, `node_modules` and `.git` included.
+   */
+  readonly directory?: string;
+  /** `"off"`: the person decided this program runs outside the OS isolation, with the access they have. Left out: isolated. */
+  readonly isolation?: "off";
+}
+
 /** 开交互进程的请求：和命令同形，只是没有一次写完就关的 `stdin`——交互进程的 stdin 是活的。 */
 /** null selects a Host-owned empty directory for an unrooted service. */
 export type InteractiveRequest = Omit<CommandRequest, "stdin" | "rootRef"> & {
   readonly rootRef: CommandRequest["rootRef"] | null;
+  readonly program?: InteractiveProgram;
 };
 
 /** A bounded live snapshot. A zero count confirms the process has started. */

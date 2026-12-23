@@ -16,16 +16,22 @@
  */
 
 import { delimiter, isAbsolute } from "node:path";
+import { createPrologueError } from "../../kernel/core/index.js";
 import { carriesUserinfo } from "../core/index.js";
 
-const BLOCKED_EXACT_ENV = new Set(["NODE_OPTIONS", "RUBYOPT", "PERL5OPT", "SSH_AUTH_SOCK", "AWS_ACCESS_KEY_ID"]);
+const INJECTION_ENV = new Set(["NODE_OPTIONS", "RUBYOPT", "PERL5OPT"]);
+const BLOCKED_EXACT_ENV = new Set(["SSH_AUTH_SOCK", "AWS_ACCESS_KEY_ID"]);
+
+function changesWhatLoads(name: string): boolean {
+  const upper = name.toUpperCase();
+  return INJECTION_ENV.has(upper) || upper.startsWith("LD_") || upper.startsWith("DYLD_");
+}
 
 function isBlockedEnvName(name: string): boolean {
   const upper = name.toUpperCase();
   return (
+    changesWhatLoads(name) ||
     BLOCKED_EXACT_ENV.has(upper) ||
-    upper.startsWith("LD_") ||
-    upper.startsWith("DYLD_") ||
     upper.endsWith("_KEY") ||
     upper.endsWith("_SECRET") ||
     upper.endsWith("_TOKEN") ||
@@ -69,4 +75,13 @@ export function commandEnv(allowlist: readonly string[], withoutUserinfo: readon
     }
   }
   return env;
+}
+
+/** Check the names of the variables an App sets for its own program, before anything starts. */
+export function assertProgramEnv(names: readonly string[]): void {
+  for (const name of names) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || changesWhatLoads(name)) {
+      throw createPrologueError("COMMAND_DENIED", `The environment variable "${name.slice(0, 100)}" cannot be set for a program.`);
+    }
+  }
 }

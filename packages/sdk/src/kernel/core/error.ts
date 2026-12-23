@@ -50,6 +50,8 @@ export interface PrologueError extends Error {
   readonly providerReason?: ProviderReason;
   /** Closed-set transport failure reason (e.g. `"idle-timeout"`). */
   readonly reason?: string;
+  /** The JSON-RPC code an MCP server refused a request with. The number only, never the server's own words. */
+  readonly rpcCode?: number;
   /** Closed-set label for which budget stopped the call or run. */
   readonly budgetKind?: BudgetKind;
   /** Closed-set label for whether a person or policy denied the effect. */
@@ -71,6 +73,7 @@ export function createPrologueError(
     readonly status?: number;
     readonly providerReason?: ProviderReason;
     readonly reason?: string;
+    readonly rpcCode?: number;
     readonly budgetKind?: BudgetKind;
     readonly deniedBy?: DeniedBy;
     readonly retryable?: boolean;
@@ -86,6 +89,7 @@ export function createPrologueError(
   if (isSafeHttpStatus(detail?.status)) Object.defineProperty(error, "status", { value: detail.status, enumerable: true });
   if (isProviderReason(detail?.providerReason)) Object.defineProperty(error, "providerReason", { value: detail.providerReason, enumerable: true });
   if (typeof detail?.reason === "string" && detail.reason.length > 0) Object.defineProperty(error, "reason", { value: detail.reason, enumerable: true });
+  if (detail?.rpcCode !== undefined && Number.isSafeInteger(detail.rpcCode)) Object.defineProperty(error, "rpcCode", { value: detail.rpcCode, enumerable: true });
   if (detail?.budgetKind === "turns" || detail?.budgetKind === "duration" || detail?.budgetKind === "budget") {
     Object.defineProperty(error, "budgetKind", { value: detail.budgetKind, enumerable: true });
   }

@@ -17,12 +17,14 @@ import {
   clampListPages,
   encodeJsonRpcPayload,
   extractMcpToolCall,
+  hear,
   initializeRequest,
   invokeMcpSyncCheck,
   isError,
   sessionHandshake,
   listToolsOn,
   mcpControlAborted,
+  mcpMessageChars,
   mcpRefused,
   readInitializeResult,
   readJsonRpcReply,
@@ -67,7 +69,7 @@ export interface McpHttpPort {
     readonly idleTimeoutMs?: number;
     readonly authScheme: "bearer" | "none" | { readonly mcpHeader: string };
     readonly extraHeaders?: Readonly<Record<string, string>>;
-    readonly method?: "POST" | "DELETE";
+    readonly method?: "POST" | "DELETE" | "GET";
   }): Promise<{ readonly id: string }>;
   executeModelNetwork(input: {
     readonly handle: { readonly id: string };
@@ -106,8 +108,18 @@ export interface HttpServerSpec {
   readonly requestTimeoutMs?: number;
   readonly connectTimeoutMs?: number;
   readonly idleTimeoutMs?: number;
+  /**
+   * The longest single message sent to or read from this server, in characters. A larger one is refused. Default 4 Mi
+   * (`MAX_MCP_FRAME_CHARS`); an App that hands whole files or pictures through a server asks for more.
+   */
+  readonly maxMessageChars?: number;
   /** 信这台服务器给工具标的 `readOnlyHint`。**默认不信**，见 `StdioServerSpec.trustReadOnlyHint`。 */
   readonly trustReadOnlyHint?: boolean;
+  /**
+   * Hears each notification the server sends, by its method (`notifications/tools/list_changed`…). The rest of it is the server's own data
+   * and is not handed on. Asking for it also opens the server's event stream (GET) for as long as the session is open; a server without one is not asked again.
+   */
+  readonly onNotification?: (method: string) => void;
   /** 工具、资源和提示的分页预算。默认拉完，应用可指定有限页数；拉到上限标 `truncated`。 */
   readonly maxListPages?: number;
   /**
@@ -136,6 +148,8 @@ export interface HttpServerSpec {
  * 期限管（等人那段不算），所以 Host 这一层只留物理上限。
  */
 const PERSON_WAIT_IDLE_MS = 2_147_483_647;
+/** How long after its event stream ended the server is asked for another. */
+const LISTEN_AGAIN_MS = 1_000;
 
 interface HttpGuardTracker {
   readonly beforeDispatch: (() => Promise<() => void>) | undefined;
@@ -205,6 +219,8 @@ export interface McpHttpSession {
   readonly maxListPages: number;
   /** 服务器配置 `trustReadOnlyHint`，重新发现时照它读工具清单。 */
   readonly trustReadOnlyHint: boolean;
+  /** See `McpStdioSession.hearing`. Over HTTP only the open event stream can tell of a change. */
+  readonly hearing: () => number | undefined;
 }
 
 function assertMcpSessionId(value: string): string {
@@ -261,6 +277,7 @@ export async function openMcpHttp(input: {
   const timeoutMs = input.spec.requestTimeoutMs ?? DEFAULT_MCP_HTTP_TIMEOUT_MS;
   const connectTimeoutMs = input.spec.connectTimeoutMs ?? timeoutMs;
   const idleTimeoutMs = input.spec.idleTimeoutMs ?? timeoutMs;
+  const maxChars = mcpMessageChars(input.spec.maxMessageChars);
   const emptyBody = new Uint8Array(0);
 
   const watch = (job: Promise<unknown>): void => {
@@ -272,7 +289,7 @@ export async function openMcpHttp(input: {
 
   const prepare = (
     body: Uint8Array,
-    method: "POST" | "DELETE" = "POST",
+    method: "POST" | "DELETE" | "GET" = "POST",
     headerSession: string | undefined = sessionId,
     mayElicit = false,
   ) =>
@@ -283,7 +300,7 @@ export async function openMcpHttp(input: {
       body,
       timeoutMs,
       connectTimeoutMs,
-      idleTimeoutMs: mayElicit && input.spec.onElicit ? PERSON_WAIT_IDLE_MS : idleTimeoutMs,
+      idleTimeoutMs: method === "GET" || (mayElicit && input.spec.onElicit) ? PERSON_WAIT_IDLE_MS : idleTimeoutMs,
       authScheme: input.spec.credentialHeader === undefined
         ? input.spec.credentialRef === undefined ? "none" : "bearer"
         : { mcpHeader: input.spec.credentialHeader },
@@ -322,11 +339,44 @@ export async function openMcpHttp(input: {
     }
   };
 
+  let streams = 0;
+  let streaming = false;
+  let disarmListen: (() => void) | undefined;
+  /** The server's own event stream: what it tells between requests. One that ends is opened again; one it does not offer is left alone. */
+  const listen = async (): Promise<void> => {
+    const events = createSseAssembler(maxChars);
+    try {
+      const lease = await authorizeMcpRequest(input.spec.guard, { transport: "http", method: "listen", ...(sessionId === undefined ? {} : { sessionId }) });
+      if (closed) return;
+      const handle = await prepare(emptyBody, "GET");
+      inflight.set(handle.id, handle);
+      try {
+        if (closed) { await input.port.cancelModelNetwork(handle); return; }
+        await input.port.executeModelNetwork({
+          handle,
+          ...(lease?.assertCurrent === undefined ? {} : { beforeDispatch: async () => () => { invokeMcpSyncCheck(lease.assertCurrent); } }),
+          onResponse: (info) => {
+            if (info.status !== 200 || !isSseMediaType(info.contentType)) return;
+            streams += 1;
+            streaming = true;
+          },
+          onFrame: (chunk) => {
+            if (streaming) for (const payload of events.push(chunk)) hear(input.spec.onNotification, payload);
+          },
+        });
+      } finally { inflight.delete(handle.id); }
+    } catch { /* The session works without it. */ }
+    const again = streaming && !closed;
+    streaming = false;
+    if (again) disarmListen = armBoundedTimeout(LISTEN_AGAIN_MS, () => watch(listen()));
+  };
+
   const close = (): Promise<void> => {
     if (closing !== undefined) {
       return closing;
     }
     closed = true;
+    disarmListen?.();
     closing = (async () => {
       const handles = [...inflight.values()];
       await Promise.all(
@@ -551,8 +601,9 @@ export async function openMcpHttp(input: {
     const work = (async () => {
       let httpStatus: number | undefined;
       let contentType: string | undefined;
-      const json = createHttpJsonAssembler();
-      const sse = createSseAssembler();
+      const answered = () => httpStatus === undefined ? undefined : { status: httpStatus };
+      const json = createHttpJsonAssembler(maxChars);
+      const sse = createSseAssembler(maxChars);
       let mode: "json" | "sse" | undefined;
 
       const acceptEvent = (payload: string): void => {
@@ -564,6 +615,7 @@ export async function openMcpHttp(input: {
           return;
         }
         const frame = readJsonRpcReply(payload);
+        if (frame === undefined) hear(input.spec.onNotification, payload);
         if (frame === undefined || frame.id !== inputPost.requestId) return;
         if (guardTracker && !guardTracker.checkResult()) return;
         if (isError(frame)) {
@@ -631,7 +683,7 @@ export async function openMcpHttp(input: {
             }
             let held: unknown;
             try { held = JSON.parse(text); } catch {
-              throw createPrologueError("MCP_PROTOCOL_UNSUPPORTED", "That MCP response was not valid JSON.");
+              throw createPrologueError("MCP_PROTOCOL_UNSUPPORTED", "That MCP response was not valid JSON.", answered());
             }
             const frame = readJsonRpcReplyValue(held);
             if (frame !== undefined && inputPost.requestId !== undefined && frame.id === inputPost.requestId) {
@@ -643,7 +695,7 @@ export async function openMcpHttp(input: {
               }
             }
           } else if (inputPost.expectReply && contentType !== undefined && !isJsonMediaType(contentType) && !isSseMediaType(contentType)) {
-            throw createPrologueError("MCP_PROTOCOL_UNSUPPORTED", "That MCP response used an unsupported content type.");
+            throw createPrologueError("MCP_PROTOCOL_UNSUPPORTED", "That MCP response used an unsupported content type.", answered());
           }
         }
 
@@ -671,7 +723,7 @@ export async function openMcpHttp(input: {
           if (httpStatus !== undefined && httpStatus >= 400 && httpStatus !== 405) {
             finish({
               ok: false,
-              error: createPrologueError("MCP_CALL_FAILED", `That MCP request was not accepted.`),
+              error: createPrologueError("MCP_CALL_FAILED", `That MCP request was not accepted.`, answered()),
             });
             return;
           }
@@ -682,10 +734,11 @@ export async function openMcpHttp(input: {
           ok: false,
           error:
             dispatched && ready && inputPost.rpcMethod !== "initialize"
-              ? unknownMcpResult(inputPost.rpcMethod)
+              ? unknownMcpResult(inputPost.rpcMethod, undefined, undefined, httpStatus)
               : createPrologueError(
                   "MCP_CALL_FAILED",
                   `That MCP server did not answer ${inputPost.rpcMethod}.`,
+                  answered(),
                 ),
         });
       } catch (error) {
@@ -693,7 +746,7 @@ export async function openMcpHttp(input: {
           const inspected = await input.port.inspectModelNetwork(handle).catch(() => undefined);
           if (inspected?.dispatched !== false) {
             guardTracker?.noteDispatched();
-            finish({ ok: false, error: unknownMcpResult(inputPost.rpcMethod) });
+            finish({ ok: false, error: unknownMcpResult(inputPost.rpcMethod, undefined, undefined, httpStatus) });
             return;
           }
         }
@@ -752,7 +805,7 @@ export async function openMcpHttp(input: {
     const built = build(nextId++);
     const tool = extractMcpToolCall(built);
     return post({
-      body: new TextEncoder().encode(encodeJsonRpcPayload(built)),
+      body: new TextEncoder().encode(encodeJsonRpcPayload(built, maxChars)),
       expectReply: true,
       requestId: built.id,
       rpcMethod: built.method,
@@ -789,12 +842,14 @@ export async function openMcpHttp(input: {
     const listed = await listToolsOn({ request, maxListPages }, hello.capabilities,
       input.spec.trustReadOnlyHint === true, handshakeControl);
     ready = true;
+    if (input.spec.onNotification !== undefined) watch(listen());
     return {
       ...listed,
       serverName: hello.serverName,
       capabilities: hello.capabilities,
       maxListPages,
       trustReadOnlyHint: input.spec.trustReadOnlyHint === true,
+      hearing: () => streaming && !closed ? streams : undefined,
       request,
       close,
     };

@@ -13,12 +13,13 @@ import { existsSync, realpathSync, mkdtempDisposableSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
-import { armBoundedTimeout, createPrologueError, isPrologueError } from "../../kernel/core/index.js";
+import { armBoundedTimeout, createPrologueError, isPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import type { CommandIsolation, Launch } from "./node-isolation.js";
 import { awaitDispatchGuard } from "./node-dispatch-guard.js";
 import type { CommandDispatchContext, CommandDispatchGuard } from "./node.js";
 import { windowsFileSegment } from "../core/workspace-path.js";
-import { commandEnv } from "./node-command-env.js";
+import { assertProgramEnv, commandEnv } from "./node-command-env.js";
+import { endWithHost, forgetGroup } from "./node-orphans.js";
 import { completeEnd, OutputWindow, windowText } from "./node-output-window.js";
 import {
   commandProgram,
@@ -28,6 +29,7 @@ import {
   type CommandProgress,
   type CommandReceipt,
   type CommandRequest,
+  type InteractiveProgram,
   type InteractiveRequest,
 } from "../core/index.js";
 
@@ -140,11 +142,11 @@ const CHMOD_MODE = /^(?:[0-7]{1,4}|[ugoa]*(?:[-+=][rwxXstugo]*)+(?:,[ugoa]*(?:[-
  * 只在 `runCommand` 里，后台和交互直接 `spawn`——同一台 Host 对同一条
  * 危险命令给出两种答案。
  */
-function assertRunnable(executable: string): void {
+function assertRunnable(executable: string, chosenByApp = false): void {
   if (typeof executable !== "string" || executable.trim() === "") {
     throw createPrologueError("COMMAND_DENIED", "A command needs a bare executable name.");
   }
-  if (executable.includes("\\") || executable.startsWith("/") || (process.platform === "win32" && !windowsFileSegment(basename(executable)))) {
+  if (!chosenByApp && (executable.includes("\\") || executable.startsWith("/")) || (process.platform === "win32" && !windowsFileSegment(basename(executable)))) {
     throw createPrologueError(
       "COMMAND_DENIED",
       "A command is a bare executable name, or a script path relative to its working directory inside the authorized root.",
@@ -231,11 +233,25 @@ function settleBackground(held: Background, exitCode: number | undefined): void 
   wakeReaders(held);
 }
 
+/** 等它结束，最多等这么久。 */
+function endedWithin(held: Background, ms: number): Promise<void> {
+  if (held.done) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = (): void => { disarm(); resolve(); };
+    held.waiters.push(finish);
+    const disarm = armBoundedTimeout(ms, finish);
+  });
+}
+
 /** 一条还在跑的命令。pid 在 spawn 前后都可能为空：取消必须盖住这段临界区。 */
 interface RunningCommand {
   pid: number | undefined;
+  /** Its process group as the watcher knows it, until the whole of it has ended. */
+  group?: number;
   cancelled: boolean;
   timedOut: boolean;
+  /** A program the App started: closing it ends its input first, so that it can put its files away. */
+  endsWithInput?: true;
   onCancel?: () => void;
   closeNetwork?: () => void;
   companion?: ChildProcess;
@@ -281,6 +297,19 @@ function stopOnSignal(signal: (typeof TERMINATING_SIGNALS)[number]): void {
  * 交互进程的 stdin 开着。`spawn` 当场抛错（argv 或可执行名里带 NUL）算起不来，回 `undefined`。
  */
 type ProcessRequest = InteractiveRequest & { readonly stdin?: string };
+
+/** The App chose this executable for the person, by its place on disk. A command a model wrote never carries `program`. */
+const ownExecutable = (request: ProcessRequest): boolean => request.program !== undefined && isAbsolute(request.executable);
+
+/** What the App's guard is told of a program's choices: the names of its variables, never a value. */
+function programFacts(program: InteractiveProgram): NonNullable<CommandDispatchContext["program"]> {
+  return Object.freeze({
+    env: Object.freeze(Object.keys(program.env ?? {})),
+    ...(program.network === undefined ? {} : { network: program.network }),
+    ...(program.directory === undefined ? {} : { directory: program.directory }),
+    ...(program.isolation === undefined ? {} : { isolation: program.isolation }),
+  });
+}
 
 interface LaunchTarget extends Launch {
   readonly startup?: PromiseWithResolvers<boolean>;
@@ -453,6 +482,8 @@ export class NodeProcesses {
     private readonly guard?: CommandDispatchGuard,
     private readonly retainedBytes?: number,
     private readonly retainedCount?: number,
+    /** The value of an MCP credential a program's environment names. It goes into that program's environment and nowhere else. */
+    private readonly secretOf?: (ref: ExactRef<"credential">) => Promise<string>,
   ) {
     if (!stopsOnExit) {
       stopsOnExit = true;
@@ -465,10 +496,16 @@ export class NodeProcesses {
   private trackRunning(id: string, entry: RunningCommand): void {
     this.running.set(id, entry);
     LIVE_PROCESSES.add(this);
+    if (entry.pid !== undefined) {
+      entry.group = entry.pid;
+      endWithHost(entry.pid);
+    }
   }
 
   private untrackRunning(id: string): void {
-    this.running.get(id)?.closeNetwork?.();
+    const entry = this.running.get(id);
+    entry?.closeNetwork?.();
+    if (entry?.group !== undefined) forgetGroup(entry.group);
     this.running.delete(id);
     if (this.running.size === 0) {
       LIVE_PROCESSES.delete(this);
@@ -496,12 +533,17 @@ export class NodeProcesses {
       ...(request.envWithoutUserinfo && { envWithoutUserinfo: [...request.envWithoutUserinfo] }),
       ...(request.checkout && { checkout: { ...request.checkout } }),
       ...(request.grants && { grants: normalizeSandboxGrants(request.grants) }),
+      ...(request.program && { program: Object.freeze({ ...request.program, ...(request.program.env && { env: Object.freeze({ ...request.program.env }) }) }) }),
     };
+    if (request.program !== undefined) {
+      if (kind !== "interactive") throw createPrologueError("COMMAND_DENIED", "Only an interactive program takes these choices.");
+      assertProgramEnv(Object.keys(request.program.env ?? {}));
+    }
     if (request.checkout !== undefined && kind !== "run") {
       throw createPrologueError("COMMAND_DENIED", "Checkout scopes are only available to foreground commands.");
     }
     if (request.rootRef === null && (kind !== "interactive" || request.cwd !== "." || request.grants ||
-        request.checkout || request.escalate || /[\\/]/.test(request.executable) || commandProgram(request.executable).rootBound)) {
+        request.checkout || request.escalate || (/[\\/]/.test(request.executable) && !ownExecutable(request)) || commandProgram(basename(request.executable)).rootBound)) {
       throw createPrologueError("COMMAND_DENIED", "This command needs a workspace.");
     }
     let scratch: ReturnType<typeof mkdtempDisposableSync> | undefined;
@@ -524,12 +566,15 @@ export class NodeProcesses {
         argv: Object.freeze([...request.argv]),
         cwd: request.cwd,
         ...(localPorts && { localPorts }),
+        ...(request.program && { program: programFacts(request.program) }),
       })), pending.signal);
+      pending.signal.throwIfAborted();
+      const own = await this.programEnv(request.program);
       pending.signal.throwIfAborted();
       for (let failed = 0, vanished = 0; ; ) {
         // A failed sandbox launch took its temporary directory with it: the next launch gets a new one.
         if (request.rootRef === null) scratch = mkdtempDisposableSync(resolve(realpathSync(tmpdir()), "prologue-mcp-"));
-        const prepared = this.commandTarget(request, pending.signal, localPorts, scratch?.path);
+        const prepared = this.commandTarget(request, pending.signal, localPorts, scratch?.path, own);
         const command = prepared instanceof Promise ? await prepared : prepared;
         const owned = scratch;
         const target = owned ? { ...command, releaseDirectory: () => { command.releaseDirectory?.(); owned.remove(); } } : command;
@@ -593,14 +638,25 @@ export class NodeProcesses {
     }
   }
 
+  /** The variables an App sets for its own program, credentials filled in. */
+  private async programEnv(program: InteractiveProgram | undefined): Promise<Record<string, string>> {
+    const env: Record<string, string> = {};
+    for (const [name, value] of Object.entries(program?.env ?? {})) {
+      if (typeof value === "string") { env[name] = value; continue; }
+      if (!this.secretOf) throw createPrologueError("HOST_CAPABILITY_MISSING", "This Host cannot give a program a stored credential.");
+      env[name] = await this.secretOf(value);
+    }
+    return env;
+  }
+
   /**
    * 这一笔真正要起的东西：可执行文件和工作目录。**三条起进程的路径共用这一处**。
    *
    * 本地脚本按工作目录在根里解析成真实路径再起（指到根外的符号链接在这里就拒）；
    * `rm` / `rmdir` / `chmod` 的每一个路径操作数都得落在根里（`D-20`）。
    */
-  private commandTarget(request: ProcessRequest, signal: AbortSignal, localPorts: boolean, scratch?: string): LaunchTarget | Promise<LaunchTarget> {
-    assertRunnable(request.executable);
+  private commandTarget(request: ProcessRequest, signal: AbortSignal, localPorts: boolean, scratch?: string, own: Readonly<Record<string, string>> = {}): LaunchTarget | Promise<LaunchTarget> {
+    assertRunnable(request.executable, ownExecutable(request));
     const cwd = scratch ?? this.resolve(request.rootRef!.id, request.cwd);
     const root = scratch ?? this.resolve(request.rootRef!.id, ".");
     // 操作数按**真实的**工作目录解析：工作目录里有一段是链回根（或更浅处）的符号链接时，
@@ -626,7 +682,7 @@ export class NodeProcesses {
       return rel.split(sep).join("/");
     };
     let executable = request.executable;
-    if (executable.includes("/")) {
+    if (executable.includes("/") && !ownExecutable(request)) {
       executable = this.resolveScript(request.rootRef!.id, insideRoot(executable));
     }
     const { stem, denied, rootBound } = commandProgram(basename(executable));
@@ -648,7 +704,7 @@ export class NodeProcesses {
       }
     }
     const grants = request.grants;
-    const env = commandEnv(request.envAllowlist, request.envWithoutUserinfo);
+    const env = { ...commandEnv(request.envAllowlist, request.envWithoutUserinfo), ...own };
     const target = this.isolation.prepare(root, here, request, executable, env, signal, grants, localPorts);
     const bind = (launch: Launch) => ({ ...launch, cwd: here, env });
     return target instanceof Promise ? target.then(bind) : bind(target);
@@ -914,7 +970,7 @@ export class NodeProcesses {
     this.released.delete(sessionId);
     this.background.set(sessionId, held);
     this.interactive.set(sessionId, stdin);
-    this.trackRunning(sessionId, { pid: started.pid, cancelled: false, timedOut: false, ...(target.endpoint && { closeNetwork: target.endpoint.close }), ...(process.platform === "win32" && { companion: started }) });
+    this.trackRunning(sessionId, { pid: started.pid, cancelled: false, timedOut: false, ...(request.program && { endsWithInput: true }), ...(target.endpoint && { closeNetwork: target.endpoint.close }), ...(process.platform === "win32" && { companion: started }) });
     return { sessionId };
   }
 
@@ -936,34 +992,29 @@ export class NodeProcesses {
   }
 
   async closeInteractive(sessionId: string): Promise<void> {
+    const held = this.background.get(sessionId);
+    const input = this.interactive.get(sessionId);
+    if (held && !held.done && input && this.running.get(sessionId)?.endsWithInput) {
+      this.interactive.set(sessionId, null);
+      input.end();
+      await endedWithin(held, EXIT_GRACE_MS);
+      input.destroy();
+    }
     // 已经关掉的再关一次**不是错误**。
     if (this.interactive.has(sessionId)) await this.cancelCommand(sessionId);
     this.interactive.get(sessionId)?.destroy();
     this.interactive.delete(sessionId);
-    const held = this.background.get(sessionId);
     if (held !== undefined) {
       held.closed = true;
       // V-P1-08：不在这里同步伪造 `done = true`；等子进程真正退出且 stdout/stderr 管道排空
       // 由 `child.on("close")` 落成 `done = true`（仅在脱组子孙久占管道时按 `EXIT_GRACE_MS` 兜底收口）。
       if (!held.done) {
         held.cancelled = true;
-        await new Promise<void>((resolve) => {
-          let settled = false;
-          const finish = (): void => {
-            if (settled) return;
-            settled = true;
-            disarm();
-            resolve();
-          };
-          held.waiters.push(finish);
-          const disarm = armBoundedTimeout(EXIT_GRACE_MS, () => {
-            if (!held.done) {
-              this.untrackRunning(sessionId);
-              settleBackground(held, held.exitCode);
-            }
-            finish();
-          });
-        });
+        await endedWithin(held, EXIT_GRACE_MS);
+        if (!held.done) {
+          this.untrackRunning(sessionId);
+          settleBackground(held, held.exitCode);
+        }
       }
       // 最后一段早已交出去过（读到过 `done`）就不再留着；否则留到关掉之后那一次读（见 `readBackground`）。
       if (held.doneSeen === true) this.background.delete(sessionId);
@@ -1090,6 +1141,10 @@ export class NodeProcesses {
       }
       entry.pid = pid;
       if (process.platform === "win32") entry.companion = child;
+      if (commandId !== undefined) {
+        entry.group = pid;
+        endWithHost(pid);
+      }
       const pgid = pid;
 
       /** 杀整棵树：负 pid 指的是整个进程组。直系已回收且组已空时绝不再发信号（`HS-09`）。 */

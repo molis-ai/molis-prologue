@@ -18,6 +18,7 @@ import {
   type HostHandshakeReceipt,
   type HostSandboxPosture,
   type HostStorage,
+  type InteractiveProgram,
   type PrologueHost,
 } from "../core/index.js";
 import { realpathSync } from "node:fs";
@@ -25,7 +26,7 @@ import { homedir } from "node:os";
 import { join, relative, resolve, isAbsolute, sep } from "node:path";
 import { NodeCheckpoints } from "./node-checkpoints.js";
 import { NodeCredentialPairs } from "./node-credential-pairs.js";
-import { NodeCredentials } from "./node-credentials.js";
+import { isMcpCredentialLabel, NodeCredentials } from "./node-credentials.js";
 import { NodeDispatchFence } from "./node-dispatch.js";
 import { NodeMutation } from "./node-mutation.js";
 import { NodeNetwork, type NetworkDispatchOptions } from "./node-network.js";
@@ -54,6 +55,8 @@ export interface CommandDispatchContext {
   readonly cwd: string;
   /** This command will be able to use the machine's own ports (`network.commandLocalPorts`) for as long as it runs. */
   readonly localPorts?: true;
+  /** A program the App starts itself (`InteractiveRequest.program`): its choices, and the names of the variables it sets. Never a value. */
+  readonly program?: Omit<InteractiveProgram, "env"> & { readonly env: readonly string[] };
 }
 
 /**
@@ -314,6 +317,13 @@ export function createNodeHost(options: NodeHostOptions = {}): NodeHost {
     () => assertPostureAllows("command"),
     options.beforeCommandDispatch,
     options.finishedBackgroundBytes, options.finishedBackgroundCount,
+    async ref => {
+      const held = await credentials.get(ref.id);
+      if (held === undefined) throw createPrologueError("COMMAND_DENIED", "Unknown credential.");
+      // HS-20: a program gets an MCP credential only, never a model's key.
+      if (!isMcpCredentialLabel(held.label)) throw createPrologueError("COMMAND_DENIED", "A model credential cannot be given to a program.");
+      return held.secret;
+    },
   );
   const mutation = new NodeMutation(resolveForWrite, checkpoints);
   const dispatch = new NodeDispatchFence(dispatchStorageOf(storage), readNodeClock);

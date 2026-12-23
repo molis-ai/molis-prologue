@@ -1,5 +1,14 @@
 {
   "connect": "(allow network-outbound (remote ip \"localhost:{PORT}\"))",
+  "openNetwork": [
+    "(allow network-outbound (remote ip \"*:*\"))",
+    "(allow network-outbound (literal \"/private/var/run/mDNSResponder\"))",
+    "(allow network-bind (local ip \"*:*\"))",
+    "(allow network-inbound (local ip \"*:*\"))"
+  ],
+  "own": [
+    "(allow file-read* file-test-existence file-map-executable process-exec file-write* file-clone (subpath (param \"OWN\")))"
+  ],
   "localPorts": [
     "(allow network-bind (local ip \"localhost:*\"))",
     "(allow network-inbound (local ip \"localhost:*\"))",

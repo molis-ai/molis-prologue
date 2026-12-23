@@ -15,7 +15,7 @@
 ## 可配与可换
 
 - **槽（可换执行逻辑）：** 不占 `SLOT_NAMES`；MCP 作为显式运行时扩展面经 `runtime.mcp`、`connectMcp`/`refreshMcp`/`disconnectMcp` 与 `adoptMcpTools` 接入（完整槽位状态表见 [architecture.md §16.2](../../../../docs/product/architecture.md#162-插件槽形态与当前落地状态)）。传输级逐请求授权由 `StdioServerSpec.guard` / `HttpServerSpec.guard`（`McpRequestGuard`）提供结构化窄口（含 `tool` 名称与参数、`assertCurrent`、`onDispatched`、`assertResultCurrent`），消费方无需拦截管道或重解析 JSON-RPC 线协议。
-- **可配（`config.<模块>`）：** 连哪些服务器、超时、是否信某台服务器的 `readOnlyHint`（`trustReadOnlyHint`，缺省不信）、清单最多拉几页（`maxListPages`）、子进程透传哪些环境变量（`envAllowlist`，缺省 `DEFAULT_MCP_ENV_ALLOWLIST`：`PATH`/`HOME`/`LANG`/`TZ`/`TMPDIR`/`USER`/常用 `XDG_*`/代理变量；缺省名单下 `HTTP(S)_PROXY` 的值带用户名或密码时那一个不给、经 `onDiagnostic` 报一条不带值的诊断，读不到进程环境时代理变量一律不给；App 在 `envAllowlist` 里点名的原样给；`NO_PROXY` 不受影响）、资源读的内联阈值（`ResourceReadLimits`，缺省 32 768 字）。征求的字段数、选项数、说明长度这一层不设人工上限（进等人账本时那一侧的题数 / 选项上限归 `effect-policy` 的 `questionnaire`）。
+- **可配（`config.<模块>`）：** 连哪些服务器、超时、是否信某台服务器的 `readOnlyHint`（`trustReadOnlyHint`，缺省不信）、清单最多拉几页（`maxListPages`）、子进程透传哪些环境变量（`envAllowlist`，缺省 `DEFAULT_MCP_ENV_ALLOWLIST`：`PATH`/`HOME`/`LANG`/`TZ`/`TMPDIR`/`USER`/常用 `XDG_*`/代理变量；缺省名单下 `HTTP(S)_PROXY` 的值带用户名或密码时那一个不给、经 `onDiagnostic` 报一条不带值的诊断，读不到进程环境时代理变量一律不给；App 在 `envAllowlist` 里点名的原样给；`NO_PROXY` 不受影响）、stdio 程序的变量值、网络、自己的目录和要不要隔离（`program`，见 [Host](../host/README.md)）、一条消息最多多长（`maxMessageChars`，两种传输都有，缺省 4 Mi 字）、资源读的内联阈值（`ResourceReadLimits`，缺省 32 768 字）。征求的字段数、选项数、说明长度这一层不设人工上限（进等人账本时那一侧的题数 / 选项上限归 `effect-policy` 的 `questionnaire`）。
 - **不可配（硬边界）：** MCP 来的工具走同一本目录、同一道门，不开旁路；写类调用结果真丢失进对账、不自动重放；stdio 起进程 `shell: false`，注入类环境变量（`LD_*`、`DYLD_*`、`NODE_OPTIONS`、`RUBYOPT`、`PERL5OPT`）与 `SSH_AUTH_SOCK` 由 Host 硬拦，写进名单也不给；OAuth 只走回环回调 + `state` + PKCE，令牌只进 Host 凭据口、和模型钥匙分槽；资源与提示内容是不可信数据，`system` 角色不收。
 
 判据见 [architecture.md §16.5](../../../../docs/product/architecture.md#165-每个模块开工前必答四问写入模块-readme可配与可换与短合同)。**换一个场景这个数会不会变？会变就该配。**
@@ -78,6 +78,10 @@ MCP HTTP 的 `credentialHeader` 配 `credentialRef` 使用。省略名字时仍�
 stdio 断开后由传输消费最后输出并释放句柄。两种传输的 onElicit 第二参提供本次 signal，取消后不再发新答复。HTTP 的通知和 DELETE 使用实际空闲时限。
 
 HTTP 和 stdio 共用首连和刷新清单规则。应用在服务器声明给 maxListPages 时，各类分别使用该页数。缺省没有总页数上限，重复游标或空页仍带后续游标时也会中止并报告不完整。快照 truncated 的成员可以是 tools、resources 或 prompts。连接取消传递到发现请求及最终快照发布。持续返回新游标的服务可由调用端取消或显式给页数。
+
+给了 `onNotification`，App 听得到服务器自己说的每一句是哪种通知（只给方法名，内容是对方的数据）。HTTP 这时另开服务器的事件流（GET），断了再开，服务器没有就不再问。`session.hearing()` 说现在听不听得到：听不到是 `undefined`，号码变了说明中间断过，留着的清单要重拉。
+
+拿到了答复却不是结果时，错误说得出是哪一种：HTTP 的状态码在 `status`，服务器用 JSON-RPC 拒绝的码在 `rpcCode`。对方的原话仍然不进错误。
 
 低层 httpHandshake 和 stdioHandshake 在声明目录读完后调用 onOpen。发现失败或回调同步抛错时传输负责关闭，成功交接后接收方负责关闭及之后的撤销。使用 runtime.connectMcp 时仍由 Runtime 统一负责生命周期。已经取消的发现请求不会使正在进行的请求失效。
 

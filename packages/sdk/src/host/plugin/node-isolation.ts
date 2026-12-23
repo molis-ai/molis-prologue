@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { homedir, tmpdir } from "node:os";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { createPrologueError, hitsHardSensitive } from "../../kernel/core/index.js";
-import { commandProgram, gitDiagnostic, normalizeRelativePath, type CommandRequest, type SandboxGrants } from "../core/index.js";
+import { commandProgram, gitDiagnostic, normalizeRelativePath, type CommandRequest, type InteractiveRequest, type SandboxGrants } from "../core/index.js";
 import type { CommandEndpoint, CommandNetwork } from "./node-command-network.js";
 import type { NodeNetworkOptions } from "./node-outbound.js";
 import { linuxAvailable, linuxLaunch } from "./node-isolation-linux.js";
@@ -43,6 +43,12 @@ export function commandCaches(paths: readonly string[] | undefined, store: strin
     caches.add(real);
   }
   return Object.freeze([...caches]);
+}
+
+/** What isolation opens for a program the App starts itself (`InteractiveProgram`), with its folder's real path. */
+export interface ProgramAccess {
+  readonly openNetwork: boolean;
+  readonly directory?: string;
 }
 
 export interface Launch {
@@ -149,7 +155,7 @@ function repositoryAccess(root: string, store: string, request: Omit<CommandRequ
   }
 }
 
-function seatbelt(root: string, store: string, command: Launch, grants?: SandboxGrants, repo?: RepositoryAccess, escalate = false, endpoint?: CommandEndpoint, caches: readonly string[] = [], temp?: string, localPorts = false, privatePaths: readonly string[] = []): Launch {
+function seatbelt(root: string, store: string, command: Launch, grants?: SandboxGrants, repo?: RepositoryAccess, escalate = false, endpoint?: CommandEndpoint, caches: readonly string[] = [], temp?: string, localPorts = false, privatePaths: readonly string[] = [], own?: ProgramAccess): Launch {
   // The workspace's own dependency folders are the command's to change; everywhere else they stay read-only, here too when the workspace is
   // a dependency folder and for a read-only Git diagnostic. Protected names stay closed inside them: whole folders can be moved in, so a
   // name there says nothing about where the content came from. Only pnpm's store may create such files, unread, because pnpm stops without them.
@@ -179,12 +185,17 @@ function seatbelt(root: string, store: string, command: Launch, grants?: Sandbox
     rules.push(...(repo.source ? profile.checkout : profile.diagnostic));
   } else rules.push(...profile.repository);
   rules.push(...profile.boundary);
+  if (own?.directory) {
+    argv.push("-D", "OWN=" + own.directory);
+    rules.push(...profile.own);
+  }
   for (const [index, path] of privatePaths.entries()) {
     argv.push("-D", `PRIVATE_${index}=${path}`);
     rules.push(...profile.private.map(rule => rule.replace("{NAME}", `PRIVATE_${index}`)));
   }
   if (endpoint) rules.push(profile.connect.replace("{PORT}", String(endpoint.address)));
   if (localPorts) rules.push(...profile.localPorts);
+  if (own?.openNetwork) rules.push(...profile.openNetwork);
   argv.push("-p", rules.join("\n"), command.executable, ...command.argv);
   return { executable: SEATBELT, argv, ...(endpoint && {endpoint}) };
 }
@@ -233,7 +244,7 @@ export class CommandIsolation {
     return (typeof this.localPorts === "function" ? this.localPorts(root) : this.localPorts) === true;
   }
 
-  prepare(root: string, cwd: string, request: Omit<CommandRequest, "rootRef"> & { readonly rootRef: CommandRequest["rootRef"] | null }, program: string, env: Record<string, string>, signal: AbortSignal, grants?: SandboxGrants, localPorts = false): Launch | Promise<Launch> {
+  prepare(root: string, cwd: string, request: Omit<CommandRequest, "rootRef"> & Pick<InteractiveRequest, "rootRef" | "program">, program: string, env: Record<string, string>, signal: AbortSignal, grants?: SandboxGrants, localPorts = false): Launch | Promise<Launch> {
     if (request.escalate === true && !this.commandEscalation) {
       throw createPrologueError("HOST_CAPABILITY_MISSING", "The Host has not enabled commands outside this workspace.");
     }
@@ -245,15 +256,24 @@ export class CommandIsolation {
         throw createPrologueError("COMMAND_DENIED", "No outbound command network is configured.");
       }
     }
-    if (this.capability === "absent") {
-      if (process.platform === "win32" && this.approvedIfMissing) {
+    let own: ProgramAccess | undefined;
+    if (request.program) {
+      // The same boundaries as a writable cache: never the home directory, the Host's store or a protected path.
+      const [directory] = commandCaches(request.program.directory === undefined ? undefined : [request.program.directory], this.store);
+      own = { openNetwork: request.program.network === "open", ...(directory !== undefined && { directory }) };
+    }
+    // The person can decide it for one program, or for every command of a machine that has no isolation.
+    if (request.program?.isolation === "off" || (this.capability === "absent" && this.approvedIfMissing)) {
+      if (process.platform === "win32") {
         const runner = this.windowsJobPath ?? fileURLToPath(new URL("./prologue-command-job.exe", import.meta.url));
         if (!isAbsolute(runner) || !statSync(runner, {throwIfNoEntry:false})?.isFile()) {
           throw createPrologueError("HOST_CAPABILITY_MISSING", "The Windows command companion is not installed.");
         }
         return { executable: runner, argv: [String(process.pid),program,...request.argv] };
       }
-      if (this.approvedIfMissing) return { executable: program, argv: request.argv };
+      return { executable: program, argv: request.argv };
+    }
+    if (this.capability === "absent") {
       throw createPrologueError("HOST_CAPABILITY_MISSING", "OS command isolation is unavailable. Obtain informed consent before running without it.");
     }
     const executable = pathToProgram(program, env.PATH);
@@ -311,8 +331,8 @@ export class CommandIsolation {
       if (process.platform === "darwin") env.COREPACK_ENV_FILE ??= "0";
       const withTemp = (launched: Launch): Launch => ({ ...launched, releaseDirectory });
       try {
-        if (process.platform === "linux") return linuxLaunch(root, cwd, store, command, signal, grants, repo, this.caches, temp, privatePaths).then(withTemp, error => { releaseDirectory(); throw error; });
-        return withTemp(seatbelt(root, store, command, grants, repo, request.escalate === true, endpoint, this.caches, temp, localPorts, privatePaths));
+        if (process.platform === "linux") return linuxLaunch(root, cwd, store, command, signal, grants, repo, this.caches, temp, privatePaths, own).then(withTemp, error => { releaseDirectory(); throw error; });
+        return withTemp(seatbelt(root, store, command, grants, repo, request.escalate === true, endpoint, this.caches, temp, localPorts, privatePaths, own));
       } catch (error) { releaseDirectory(); throw error; }
     };
     if (!grants?.network) return launch();

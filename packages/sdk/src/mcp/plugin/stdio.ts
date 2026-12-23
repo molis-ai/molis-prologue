@@ -1,5 +1,5 @@
 import { armBoundedTimeout, createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import { carriesUserinfo, type BackgroundOutput } from "../../host/core/index.js";
+import { carriesUserinfo, type BackgroundOutput, type InteractiveProgram } from "../../host/core/index.js";
 import type { McpHandshake, McpToolSpec } from "../core/index.js";
 import {
   elicitResponse,
@@ -19,6 +19,7 @@ import {
   createFrameReader,
   encodeFrame,
   extractMcpToolCall,
+  hear,
   initializedNotification,
   initializeRequest,
   invokeMcpSyncCheck,
@@ -26,6 +27,7 @@ import {
   sessionHandshake,
   listToolsOn,
   mcpControlAborted,
+  mcpMessageChars,
   mcpRefused,
   readInitializeResult,
   unknownMcpResult,
@@ -60,6 +62,7 @@ export interface McpProcessPort {
     readonly cwd: string;
     readonly envAllowlist: readonly string[];
     readonly envWithoutUserinfo?: readonly string[];
+    readonly program?: InteractiveProgram;
     readonly timeoutMs: number;
   }): Promise<{ readonly sessionId: string }>;
   writeInteractive(input: { readonly sessionId: string; readonly text: string }): Promise<void>;
@@ -93,13 +96,28 @@ export interface StdioServerSpec {
    * 只在这一侧读得到进程环境时报（Node Host 与 SDK 同进程）；读不到环境的一侧照样不给，只是不报。
    */
   readonly onDiagnostic?: (diagnostic: McpStdioDiagnostic) => void;
+  /**
+   * What the App chose for this program: variables with their values, an open network, a folder of its own, or no isolation. With it
+   * `executable` may be an absolute path. See `InteractiveProgram`; left out, the server runs like any command.
+   */
+  readonly program?: InteractiveProgram;
   /** 一次请求等多久。 */
   readonly requestTimeoutMs?: number;
+  /**
+   * The longest single message sent to or read from this server, in characters. A larger one is refused. Default 4 Mi
+   * (`MAX_MCP_FRAME_CHARS`); an App that hands whole files or pictures through a server asks for more.
+   */
+  readonly maxMessageChars?: number;
   /**
    * 信这台服务器给工具标的 `readOnlyHint`。**默认不信**：没打开时每一笔 `tools/call` 派出后
    * 结果未知都进对账；打开后，标了只读的那几件超时报普通失败、取消报普通取消。App 配置，不问人。
    */
   readonly trustReadOnlyHint?: boolean;
+  /**
+   * Hears each notification the server sends, by its method (`notifications/tools/list_changed`…). The rest of it is the server's own data
+   * and is not handed on. What a request in flight waits for does not depend on it.
+   */
+  readonly onNotification?: (method: string) => void;
   /** 工具、资源和提示的分页预算。默认拉完，应用可指定有限页数；拉到上限标 `truncated`。 */
   readonly maxListPages?: number;
   /**
@@ -256,6 +274,11 @@ export interface McpStdioSession {
   readonly maxListPages: number;
   /** 服务器配置 `trustReadOnlyHint`，重新发现时照它读工具清单。 */
   readonly trustReadOnlyHint: boolean;
+  /**
+   * Whether the server can tell of a change right now, for an App that keeps what it listed: undefined when it cannot. A different number
+   * means it could not for a while in between, and a change may have been missed.
+   */
+  readonly hearing: () => number | undefined;
 }
 
 /**
@@ -295,10 +318,12 @@ export async function openMcpStdio(input: {
     ...(named === undefined
       ? { envAllowlist: DEFAULT_MCP_ENV_ALLOWLIST, envWithoutUserinfo: PROXY_VARIABLES }
       : { envAllowlist: named }),
+    ...(input.spec.program === undefined ? {} : { program: input.spec.program }),
     timeoutMs,
   });
 
-  const reader = createFrameReader();
+  const maxChars = mcpMessageChars(input.spec.maxMessageChars);
+  const reader = createFrameReader(maxChars);
 
   interface ActiveRequestState {
     readonly id: number;
@@ -551,7 +576,8 @@ export async function openMcpStdio(input: {
         }
         for (const line of read.others) {
           const asked = readServerRequest(line);
-          if (asked === undefined || !isElicitRequest(asked)) continue;
+          if (asked === undefined) { hear(input.spec.onNotification, line); continue; }
+          if (!isElicitRequest(asked)) continue;
           newlyAsked.push(asked);
         }
       }
@@ -750,7 +776,7 @@ export async function openMcpStdio(input: {
         invokeMcpSyncCheck(lease?.assertCurrent);
         const gapsAtSend = gaps;
         inFlightIds.add(built.id);
-        await input.port.writeInteractive({ sessionId: opened.sessionId, text: encodeFrame(built) });
+        await input.port.writeInteractive({ sessionId: opened.sessionId, text: encodeFrame(built, maxChars) });
         sent = true;
         lease?.onDispatched?.();
         if (mcpControlAborted(control) || closed) { await abortThis(); return; }
@@ -858,6 +884,7 @@ export async function openMcpStdio(input: {
       capabilities: hello.capabilities,
       maxListPages,
       trustReadOnlyHint: input.spec.trustReadOnlyHint === true,
+      hearing: () => closed ? undefined : gaps,
       request,
       close,
     };
