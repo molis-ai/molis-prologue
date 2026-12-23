@@ -191,8 +191,9 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
       for (let i = batch; i < out.length; i += 1) {
         const { receipt, ...row } = out[i]!;
         const keep = whole || waiting.size > 0;
+        // 一步还没结束时说的话夹在它中间，也排在它里面，但不是它的一部分：这一步收成一行，那句话照样留着。
         out[i] = { ...row, toolRound, ...((lasting || keep) && { preserve: true }),
-          ...(tracking && lasting && !keep && { settled: true as const, ...(receipt !== undefined && { receipt }) }) };
+          ...(tracking && lasting && !keep && !row.preserve && { settled: true as const, ...(receipt !== undefined && { receipt }) }) };
       }
       scopedScripts.clear();
       lasting = false;
