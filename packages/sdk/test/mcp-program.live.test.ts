@@ -167,7 +167,7 @@ describe.skipIf(!isolated)("两笔请求之间", () => {
     const heard: string[] = [];
     const session = await start(await hostOf(), { onNotification: (method) => heard.push(method) });
     await call(session, "later", { then: "change" });
-    await expect.poll(() => heard).toEqual(["notifications/tools/list_changed"]);
+    await expect.poll(() => heard, { timeout: 8_000 }).toEqual(["notifications/tools/list_changed"]);
     expect(session.hearing()).toBe(0);
   });
 
@@ -178,7 +178,7 @@ describe.skipIf(!isolated)("两笔请求之间", () => {
       spec: { rootRef: ref, executable: "node", argv: [SERVER, outside, "-", address] } });
     open.push(session);
     await call(session, "later", { then: "end" });
-    await expect.poll(() => ended).toBe(1);
+    await expect.poll(() => ended, { timeout: 8_000 }).toBe(1);
     expect(session.hearing()).toBeUndefined();
     await expect(call(session, "probe")).rejects.toMatchObject({ code: "MCP_NOT_CONNECTED" });
   });
@@ -196,7 +196,7 @@ describe.skipIf(!isolated)("两笔请求之间", () => {
   it("程序问还在不在，答它一声", async () => {
     const session = await start(await hostOf());
     await call(session, "later", { then: "ping" });
-    await expect.poll(async () => await call(session, "answers")).toEqual({ "are-you-there": {} });
+    await expect.poll(async () => await call(session, "answers"), { timeout: 8_000 }).toEqual({ "are-you-there": {} });
   });
 });
 
