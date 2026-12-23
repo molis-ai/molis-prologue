@@ -149,6 +149,20 @@ it("App 隐去过一部分开场时，留下的那几句照样是人的话；隐
   }, { tools: [slowTests], toolNames: ["run-tests"] });
 });
 
+it("第一轮没要会话历史，它整理好的那份下一轮照样接着用，不再压一遍", async () => {
+  await lab(async ({ round, bodies, made }) => {
+    await round("one", "<open-1>", tests(12, 0), { fresh: true });
+    const summaries = made();
+    expect(summaries).toBeGreaterThan(0);
+    const seen = await round("two", "<open-2>", []);
+    expect(kinds(seen).at(-1)).toBe("completed");
+    expect(kinds(seen)).not.toContain("compaction-started");
+    expect(made()).toBe(summaries);
+    expect(bodies.at(-1)).toContain(`summary-${summaries}`);
+    everyWord(bodies.at(-1)!, ["<open-1>", "<open-2>"]);
+  }, { tools: [slowTests], toolNames: ["run-tests"] });
+});
+
 it("交给上下文包的历史只有公开的几格，不管这一跑存不存得下检查点", async () => {
   await lab(async ({ round, runtime, session, target }) => {
     await round("one", "<open-1>", tests(2, 0), roomy);

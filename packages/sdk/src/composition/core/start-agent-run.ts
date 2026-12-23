@@ -707,7 +707,8 @@ async function startAgentRunHere(
   const opened = splitPack(assembledContext.pack);
   tools.toolSpecs(); // 开跑前算一遍工具面：参数分支点了没登记的参数（SCENARIO_PACK_INVALID）是配错，在 Run 起来前失败、零模型调用。
   // 排队输入最后才接上：Session 开跑那一刻真正带走的才进开场（撤回的那一句不进模型）。
-  const unchanged = tracked !== undefined && keepsHistory(historyMessages ?? [], assembledContext.pack.conversation);
+  // 不带历史开的一跑两边都是空的，也算没变：它存下的检查点照样给下一跑用。
+  const unchanged = keepsHistory(historyMessages ?? [], assembledContext.pack.conversation);
   const openingWith = (kept: typeof carried) => withRunOpening(assembledContext.pack, opened.opening, kept, unchanged ? tracked : undefined);
 
   /*

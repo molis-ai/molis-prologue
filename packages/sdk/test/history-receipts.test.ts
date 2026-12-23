@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { foldReceipts, historyWithCheckpoint, isReceiptLine, projectSnapshotPart } from "../src/context/core/index.js";
+import { foldReceipts, historyForPack, historyWithCheckpoint, isReceiptLine, projectSnapshotPart } from "../src/context/core/index.js";
 import { buildOpenAICompatibleBody } from "../src/model/plugin/openai-compatible.js";
 import { buildResponsesBody } from "../src/model/plugin/openai-responses.js";
 import { compactionProjection, openingToHistory, reduceBefore, toolResultRecord, assistantToolsRecord } from "../src/agent/core/compaction-history.js";
-import { recordedOpening } from "../src/agent/core/agent-context.js";
+import { recordedOpening, withRunOpening } from "../src/agent/core/agent-context.js";
 import { refreshObservations } from "../src/agent/core/loop-boundary.js";
 import { releaseHistory } from "../src/agent/core/release-history.js";
 
@@ -85,6 +85,17 @@ describe("压到哪里为止，重开时按同一套规则收", () => {
     expect(again.visible).toBe(projectSnapshotPart(part).visible);
     expect(projectSnapshotPart({ kind: "summary", text: "So far so good." }).visible).not.toBe(again.visible);
   });
+});
+
+it("只由排队里的话开的一跑，附件挂在新来的话上，不挂到以前的任务", () => {
+  const before = historyWithCheckpoint([turn("a", [said("OLD TASK")])], {});
+  type Carried = Parameters<typeof withRunOpening>[2];
+  const anchor = (carried: readonly object[], opening: Parameters<typeof withRunOpening>[1] = []) =>
+    openingToHistory(withRunOpening({ conversation: historyForPack(before) } as never, opening, carried as Carried, before)).filter((row) => row.attachHere).map((row) => row.text);
+  const note = { inputId: "q1", source: "app", text: "NEW NOTE" }, words = { inputId: "q2", source: "person", text: "NEW WORDS" };
+  expect(anchor([note])).toEqual([expect.stringContaining("NEW NOTE")]);
+  expect(anchor([words, note])).toEqual(["NEW WORDS"]);
+  expect(anchor([note], [{ role: "user", text: "NEW TASK", source: "user", preserve: true, attachHere: true }])).toEqual(["NEW TASK"]);
 });
 
 it("一份输出被收回后，它留下的那一行也跟着没了", async () => {
