@@ -258,7 +258,11 @@ export class CommandIsolation {
     }
     let own: ProgramAccess | undefined;
     if (request.program) {
-      // The same boundaries as a writable cache: never the home directory, the Host's store or a protected path.
+      // The same boundaries as a writable cache: never the home directory, the Host's store or a protected path. A link is refused too: the
+      // program may write here, and one it left in place of its folder would open wherever it points the next time.
+      if (request.program.directory !== undefined && lstatSync(request.program.directory, { throwIfNoEntry: false })?.isSymbolicLink()) {
+        throw createPrologueError("RUNTIME_OPTIONS_INVALID", "A program's own directory cannot be a link.");
+      }
       const [directory] = commandCaches(request.program.directory === undefined ? undefined : [request.program.directory], this.store);
       own = { openNetwork: request.program.network === "open", ...(directory !== undefined && { directory }) };
     }

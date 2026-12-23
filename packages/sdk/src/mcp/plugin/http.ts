@@ -120,6 +120,11 @@ export interface HttpServerSpec {
    * and is not handed on. Asking for it also opens the server's event stream (GET) for as long as the session is open; a server without one is not asked again.
    */
   readonly onNotification?: (method: string) => void;
+  /**
+   * `false`: the session opens without asking for the tool list, and its `tools` is empty. For an App that lists them itself with
+   * `request`, for example to keep fields the SDK does not.
+   */
+  readonly listTools?: false;
   /** 工具、资源和提示的分页预算。默认拉完，应用可指定有限页数；拉到上限标 `truncated`。 */
   readonly maxListPages?: number;
   /**
@@ -148,8 +153,9 @@ export interface HttpServerSpec {
  * 期限管（等人那段不算），所以 Host 这一层只留物理上限。
  */
 const PERSON_WAIT_IDLE_MS = 2_147_483_647;
-/** How long after its event stream ended the server is asked for another. */
+/** How long after its event stream ended the server is asked for another: longer each time, from the start again once it told something. */
 const LISTEN_AGAIN_MS = 1_000;
+const LISTEN_AGAIN_MAX_MS = 60_000;
 
 interface HttpGuardTracker {
   readonly beforeDispatch: (() => Promise<() => void>) | undefined;
@@ -341,10 +347,12 @@ export async function openMcpHttp(input: {
 
   let streams = 0;
   let streaming = false;
+  let listenAgainMs = LISTEN_AGAIN_MS;
   let disarmListen: (() => void) | undefined;
   /** The server's own event stream: what it tells between requests. One that ends is opened again; one it does not offer is left alone. */
   const listen = async (): Promise<void> => {
     const events = createSseAssembler(maxChars);
+    let refused = false;
     try {
       const lease = await authorizeMcpRequest(input.spec.guard, { transport: "http", method: "listen", ...(sessionId === undefined ? {} : { sessionId }) });
       if (closed) return;
@@ -356,19 +364,25 @@ export async function openMcpHttp(input: {
           handle,
           ...(lease?.assertCurrent === undefined ? {} : { beforeDispatch: async () => () => { invokeMcpSyncCheck(lease.assertCurrent); } }),
           onResponse: (info) => {
-            if (info.status !== 200 || !isSseMediaType(info.contentType)) return;
+            refused = info.status < 500 && (info.status !== 200 || !isSseMediaType(info.contentType));
+            if (refused || info.status !== 200) return;
             streams += 1;
             streaming = true;
           },
           onFrame: (chunk) => {
-            if (streaming) for (const payload of events.push(chunk)) hear(input.spec.onNotification, payload);
+            if (!streaming) return;
+            for (const payload of events.push(chunk)) {
+              listenAgainMs = LISTEN_AGAIN_MS;
+              hear(input.spec.onNotification, payload);
+            }
           },
         });
       } finally { inflight.delete(handle.id); }
     } catch { /* The session works without it. */ }
-    const again = streaming && !closed;
     streaming = false;
-    if (again) disarmListen = armBoundedTimeout(LISTEN_AGAIN_MS, () => watch(listen()));
+    if (closed || refused || streams === 0) return;
+    disarmListen = armBoundedTimeout(listenAgainMs, () => watch(listen()));
+    listenAgainMs = Math.min(listenAgainMs * 2, LISTEN_AGAIN_MAX_MS);
   };
 
   const close = (): Promise<void> => {
@@ -734,7 +748,7 @@ export async function openMcpHttp(input: {
           ok: false,
           error:
             dispatched && ready && inputPost.rpcMethod !== "initialize"
-              ? unknownMcpResult(inputPost.rpcMethod, undefined, undefined, httpStatus)
+              ? unknownMcpResult(inputPost.rpcMethod, undefined, undefined, answered())
               : createPrologueError(
                   "MCP_CALL_FAILED",
                   `That MCP server did not answer ${inputPost.rpcMethod}.`,
@@ -746,7 +760,8 @@ export async function openMcpHttp(input: {
           const inspected = await input.port.inspectModelNetwork(handle).catch(() => undefined);
           if (inspected?.dispatched !== false) {
             guardTracker?.noteDispatched();
-            finish({ ok: false, error: unknownMcpResult(inputPost.rpcMethod, undefined, undefined, httpStatus) });
+            const reason = isPrologueError(error) ? error.reason : undefined;
+            finish({ ok: false, error: unknownMcpResult(inputPost.rpcMethod, undefined, undefined, { ...answered(), ...(reason === undefined ? {} : { reason }) }) });
             return;
           }
         }
@@ -839,7 +854,7 @@ export async function openMcpHttp(input: {
       ...(handshakeControl === undefined ? {} : { control: handshakeControl }),
     });
     const maxListPages = clampListPages(input.spec.maxListPages);
-    const listed = await listToolsOn({ request, maxListPages }, hello.capabilities,
+    const listed = input.spec.listTools === false ? { tools: Object.freeze([]) } : await listToolsOn({ request, maxListPages }, hello.capabilities,
       input.spec.trustReadOnlyHint === true, handshakeControl);
     ready = true;
     if (input.spec.onNotification !== undefined) watch(listen());

@@ -39,6 +39,9 @@ export const MCP_HTTP_PROTOCOL_VERSIONS: readonly string[] = Object.freeze(
  */
 export const MAX_MCP_FRAME_CHARS = 4 * 1024 * 1024;
 
+/** The `reason` on an error about a message over its size limit. */
+export const MCP_MESSAGE_TOO_LARGE = "message-too-large";
+
 /** The size an App asks for one message of one server, or the default. Text past what one string can hold has no meaning. */
 export function mcpMessageChars(asked: number | undefined): number {
   return asked !== undefined && Number.isSafeInteger(asked) && asked > 0 ? Math.min(asked, 512 * 1024 * 1024) : MAX_MCP_FRAME_CHARS;
@@ -92,6 +95,7 @@ export function encodeJsonRpcPayload(value: object, maxChars = MAX_MCP_FRAME_CHA
     throw createPrologueError(
       "MCP_PROTOCOL_UNSUPPORTED",
       `That request is longer than ${maxChars} characters; it was not sent.`,
+      { reason: MCP_MESSAGE_TOO_LARGE },
     );
   }
   return text;
@@ -127,6 +131,7 @@ function encodeJsonRpcLine(value: object, maxChars = MAX_MCP_FRAME_CHARS): strin
     throw createPrologueError(
       "MCP_PROTOCOL_UNSUPPORTED",
       `That request is longer than ${maxChars} characters; it was not sent.`,
+      { reason: MCP_MESSAGE_TOO_LARGE },
     );
   }
   return `${line}\n`;
@@ -206,6 +211,7 @@ export function createFrameReader(maxChars = MAX_MCP_FRAME_CHARS): {
         throw createPrologueError(
           "MCP_PROTOCOL_UNSUPPORTED",
           `That response exceeded ${maxChars} characters without a line break.`,
+          { reason: MCP_MESSAGE_TOO_LARGE },
         );
       }
       const out: JsonRpcFrame[] = [];
@@ -484,6 +490,8 @@ export function readToolResult(result: Readonly<Record<string, unknown>>): {
 export interface McpCapabilities {
   /** SDK 握手始终记录；可选以兼容已有 App 自定义能力快照。 */
   readonly tools?: boolean;
+  /** The server says it announces changes to its tool list (`tools.listChanged`). */
+  readonly toolListChanged?: boolean;
   readonly resources: boolean;
   readonly prompts: boolean;
   /**
@@ -507,7 +515,8 @@ export function readCapabilities(result: Readonly<Record<string, unknown>>): Mcp
    * 而按真值判会把它读成不支持。
    */
   const has = (key: string): boolean => record[key] !== undefined && record[key] !== null;
-  return { tools: has("tools"), resources: has("resources"), prompts: has("prompts"), elicitation: has("elicitation") };
+  const tools = record.tools as { readonly listChanged?: unknown } | null | undefined;
+  return { tools: has("tools"), ...(tools?.listChanged === true && { toolListChanged: true }), resources: has("resources"), prompts: has("prompts"), elicitation: has("elicitation") };
 }
 
 /**

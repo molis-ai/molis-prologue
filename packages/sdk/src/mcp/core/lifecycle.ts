@@ -502,10 +502,9 @@ export function unknownMcpResult(
   method: string,
   detail?: string,
   readOnly: boolean = method !== "tools/call",
-  /** The HTTP status the server answered with instead of a result. */
-  status?: number,
+  /** The HTTP status the server answered with instead of a result, or why its answer could not be taken. */
+  answered?: { readonly status?: number; readonly reason?: string },
 ): ReturnType<typeof createPrologueError> {
-  const answered = status === undefined ? undefined : { status };
   if (readOnly) {
     return createPrologueError(
       "MCP_CALL_FAILED",

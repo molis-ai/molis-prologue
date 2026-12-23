@@ -1,5 +1,5 @@
 import { createPrologueError } from "../../kernel/core/index.js";
-import { MAX_MCP_FRAME_CHARS } from "../core/index.js";
+import { MAX_MCP_FRAME_CHARS, MCP_MESSAGE_TOO_LARGE } from "../core/index.js";
 
 /**
  * HTTP 响应正文组装。只负责把字节收成完整 JSON 或 SSE data，
@@ -26,6 +26,7 @@ function bound(length: number, maxChars: number): void {
     throw createPrologueError(
       "MCP_PROTOCOL_UNSUPPORTED",
       `That response exceeded ${maxChars} characters.`,
+      { reason: MCP_MESSAGE_TOO_LARGE },
     );
   }
 }

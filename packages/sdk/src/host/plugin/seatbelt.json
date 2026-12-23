@@ -7,7 +7,8 @@
     "(allow network-inbound (local ip \"*:*\"))"
   ],
   "own": [
-    "(allow file-read* file-test-existence file-map-executable process-exec file-write* file-clone (subpath (param \"OWN\")))"
+    "(allow file-read* file-test-existence file-map-executable process-exec file-write* file-clone (subpath (param \"OWN\")))",
+    "(deny file-write-unlink file-clone (literal (param \"OWN\")) (path-ancestors (param \"OWN\")))"
   ],
   "localPorts": [
     "(allow network-bind (local ip \"localhost:*\"))",

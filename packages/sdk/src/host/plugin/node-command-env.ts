@@ -65,16 +65,15 @@ export function commandEnv(allowlist: readonly string[], withoutUserinfo: readon
     if (stripUserinfo.has(name.toUpperCase()) && carriesUserinfo(value)) {
       continue;
     }
-    if (name.toUpperCase() !== "PATH") {
-      env[name] = value;
-      continue;
-    }
-    const kept = value.split(delimiter).filter((entry) => isAbsolute(entry));
-    if (kept.length > 0) {
-      env[name] = kept.join(delimiter);
-    }
+    const given = name.toUpperCase() === "PATH" ? absoluteEntries(value) : value;
+    if (given !== undefined) env[name] = given;
   }
   return env;
+}
+
+/** `PATH` without what would be looked up in the folder a program happens to run in; undefined when nothing is left. */
+export function absoluteEntries(path: string): string | undefined {
+  return path.split(delimiter).filter((entry) => isAbsolute(entry)).join(delimiter) || undefined;
 }
 
 /** Check the names of the variables an App sets for its own program, before anything starts. */

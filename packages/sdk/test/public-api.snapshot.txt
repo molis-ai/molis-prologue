@@ -7010,6 +7010,7 @@ export interface JsonRpcRequest {
 mcp/core/protocol.d.ts :: McpCapabilities
 export interface McpCapabilities {
     readonly tools?: boolean;
+    readonly toolListChanged?: boolean;
     readonly resources: boolean;
     readonly prompts: boolean;
     readonly elicitation: boolean;
@@ -7151,6 +7152,7 @@ export interface HttpServerSpec {
     readonly maxMessageChars?: number;
     readonly trustReadOnlyHint?: boolean;
     readonly onNotification?: (method: string) => void;
+    readonly listTools?: false;
     readonly maxListPages?: number;
     readonly guard?: McpRequestGuard;
     readonly onElicit?: (request: ElicitRequest, call: {
@@ -7336,6 +7338,7 @@ export interface StdioServerSpec {
     readonly maxMessageChars?: number;
     readonly trustReadOnlyHint?: boolean;
     readonly onNotification?: (method: string) => void;
+    readonly listTools?: false;
     readonly maxListPages?: number;
     readonly guard?: McpRequestGuard;
     readonly assertResponseCurrent?: (request: {

@@ -18,7 +18,7 @@ import type { CommandIsolation, Launch } from "./node-isolation.js";
 import { awaitDispatchGuard } from "./node-dispatch-guard.js";
 import type { CommandDispatchContext, CommandDispatchGuard } from "./node.js";
 import { windowsFileSegment } from "../core/workspace-path.js";
-import { assertProgramEnv, commandEnv } from "./node-command-env.js";
+import { absoluteEntries, assertProgramEnv, commandEnv } from "./node-command-env.js";
 import { endWithHost, forgetGroup } from "./node-orphans.js";
 import { completeEnd, OutputWindow, windowText } from "./node-output-window.js";
 import {
@@ -642,9 +642,10 @@ export class NodeProcesses {
   private async programEnv(program: InteractiveProgram | undefined): Promise<Record<string, string>> {
     const env: Record<string, string> = {};
     for (const [name, value] of Object.entries(program?.env ?? {})) {
-      if (typeof value === "string") { env[name] = value; continue; }
-      if (!this.secretOf) throw createPrologueError("HOST_CAPABILITY_MISSING", "This Host cannot give a program a stored credential.");
-      env[name] = await this.secretOf(value);
+      if (typeof value !== "string" && !this.secretOf) throw createPrologueError("HOST_CAPABILITY_MISSING", "This Host cannot give a program a stored credential.");
+      const text = typeof value === "string" ? value : await this.secretOf!(value);
+      const given = name.toUpperCase() === "PATH" ? absoluteEntries(text) : text;
+      if (given !== undefined) env[name] = given;
     }
     return env;
   }

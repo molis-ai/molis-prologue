@@ -118,6 +118,11 @@ export interface StdioServerSpec {
    * and is not handed on. What a request in flight waits for does not depend on it.
    */
   readonly onNotification?: (method: string) => void;
+  /**
+   * `false`: the session opens without asking for the tool list, and its `tools` is empty. For an App that lists them itself with
+   * `request`, for example to keep fields the SDK does not.
+   */
+  readonly listTools?: false;
   /** 工具、资源和提示的分页预算。默认拉完，应用可指定有限页数；拉到上限标 `truncated`。 */
   readonly maxListPages?: number;
   /**
@@ -875,7 +880,7 @@ export async function openMcpStdio(input: {
     await input.port.writeInteractive({ sessionId: opened.sessionId, text: initializedNotification() });
     initLease?.onDispatched?.();
     const maxListPages = clampListPages(input.spec.maxListPages);
-    const listed = await listToolsOn({ request, maxListPages }, hello.capabilities,
+    const listed = input.spec.listTools === false ? { tools: Object.freeze([]) } : await listToolsOn({ request, maxListPages }, hello.capabilities,
       input.spec.trustReadOnlyHint === true, handshakeControl);
     ready = true;
     return {

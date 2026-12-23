@@ -58,6 +58,7 @@ export {
   readToolList,
   readToolResult,
   MAX_MCP_FRAME_CHARS,
+  MCP_MESSAGE_TOO_LARGE,
   mcpMessageChars,
   MCP_HTTP_PROTOCOL_VERSIONS,
   MCP_PROTOCOL_VERSIONS,

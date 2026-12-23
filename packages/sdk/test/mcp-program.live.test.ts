@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
@@ -54,7 +54,7 @@ async function start(host: Awaited<ReturnType<typeof hostOf>>, spec: Partial<Std
   return session;
 }
 interface Seen { pid: number; env: Record<string, string>; reached: number; inside: boolean; outside: boolean; own: boolean }
-const call = (session: McpStdioSession, name: string, args: Record<string, unknown> = {}) =>
+const call = (session: Pick<McpStdioSession, "request">, name: string, args: Record<string, unknown> = {}) =>
   session.request((id) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }));
 const probe = async (session: McpStdioSession) => await call(session, "probe") as unknown as Seen;
 
@@ -92,6 +92,22 @@ describe.skipIf(!isolated)("App 替人起的程序（`program`）", () => {
     expect([free.reached, free.outside]).toEqual([200, true]);
     rmSync(join(outside, "note.txt"));
     expect((await probe(await start(host, { program: {} }))).outside).toBe(false);
+  });
+
+  it("程序换不掉自己的目录；目录成了链接就不起", async () => {
+    const host = await hostOf();
+    const swap = `require("node:fs").rmSync(${JSON.stringify(own)}, { recursive: true, force: true }); require("node:fs").symlinkSync(${JSON.stringify(outside)}, ${JSON.stringify(own)});`;
+    await expect(start(host, { program: { directory: own }, argv: ["-e", swap] })).rejects.toBeInstanceOf(Error);
+    expect(lstatSync(own).isDirectory()).toBe(true);
+    rmSync(own, { recursive: true });
+    symlinkSync(outside, own);
+    await expect(start(host, { program: { directory: own } })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+  });
+
+  it("给程序的 PATH 里，相对的那几项不算", async () => {
+    const seen = await probe(await start(await hostOf(), { program: { env: { PATH: `.::bin:${process.env.PATH}` } } }));
+    expect(seen.env.PATH!.split(":").every((entry) => entry.startsWith("/"))).toBe(true);
+    expect(seen.env.PATH).toContain("/usr/bin");
   });
 
   it("程序自己的目录不能是主目录、Host 的存储或受保护的地方；不在 PATH 上的程序当场说起不来", async () => {
@@ -173,31 +189,51 @@ describe("HTTP 服务器自己的事件流", () => {
 
   it("开着时听得到改动；断了再开，号码跟着变；关掉连接就停", async () => {
     const streams: ServerResponse[] = [], heard: string[] = [];
-    const gets = serve((reply) => { reply.writeHead(200, { "content-type": "text/event-stream" }); reply.write(": open\n\n"); streams.push(reply); });
+    let down = false;
+    const gets = serve((reply) => {
+      if (down) { reply.writeHead(503).end(); return; }
+      reply.writeHead(200, { "content-type": "text/event-stream" }); reply.write(": open\n\n"); streams.push(reply);
+    });
     const session = await connect((method) => heard.push(method));
     await expect.poll(() => session.hearing()).toBe(1);
     expect(gets[0]!.headers["mcp-session-id"]).toBe("one");
     streams[0]!.write(changed);
     await expect.poll(() => heard.length).toBe(1);
-    await call(session as unknown as McpStdioSession, "any");
+    await call(session, "any");
     expect(heard.length).toBe(2);
+    down = true;
     streams[0]!.end();
-    await expect.poll(() => session.hearing(), { timeout: 5_000 }).toBe(2);
+    // 重开时它正好答不上来：过一会儿再问，不是就此不听。
+    await expect.poll(() => gets.length, { timeout: 5_000 }).toBe(2);
+    down = false;
+    await expect.poll(() => session.hearing(), { timeout: 8_000 }).toBe(2);
     await session.close();
     expect(session.hearing()).toBeUndefined();
     await expect.poll(() => streams[1]!.destroyed || streams[1]!.closed).toBe(true);
+  });
+
+  it("App 自己列工具时，开连接不先列一遍", async () => {
+    const methods: string[] = [];
+    serve((reply) => { reply.writeHead(405).end(); });
+    const host = await hostOf();
+    await host.handshake({ app: { appId: "prologue.program", appVersion: "0.1.0" } });
+    await host.allowNetwork({ mcp: true, loopback: true });
+    const session = await openMcpHttp({ port: host, clientName: "test", spec: { endpoint: `${address}/mcp`, listTools: false,
+      guard: { authorizeRequest: async (request) => { methods.push(request.method); return undefined; } } } });
+    expect([methods, session.tools, session.capabilities.toolListChanged]).toEqual([["initialize", "notifications/initialized"], [], true]);
+    await session.close();
   });
 
   it("没有事件流的服务器照常用，只问一次；App 不听就不开", async () => {
     const gets = serve((reply) => { reply.writeHead(405).end(); });
     const session = await connect(() => undefined);
     await expect.poll(() => gets.length).toBe(1);
-    await call(session as unknown as McpStdioSession, "any");
+    await call(session, "any");
     await new Promise((resolve) => setTimeout(resolve, 1_200));
     expect([gets.length, session.hearing()]).toEqual([1, undefined]);
     await session.close();
     const quiet = await connect();
-    await call(quiet as unknown as McpStdioSession, "any");
+    await call(quiet, "any");
     expect(gets.length).toBe(1);
     await quiet.close();
   });
@@ -206,13 +242,31 @@ describe("HTTP 服务器自己的事件流", () => {
 describe("一条消息多大、为什么被拒", () => {
   it.skipIf(!isolated)("默认收不下的大答复，App 说收得下就收得下", async () => {
     const chars = 9 * 1024 * 1024, host = await hostOf({ processOutputWindowBytes: 16 * 1024 * 1024 });
-    await expect(call(await start(host), "large", { chars })).rejects.toMatchObject({ code: "MCP_PROTOCOL_UNSUPPORTED" });
+    await expect(call(await start(host), "large", { chars })).rejects.toMatchObject({ code: "MCP_PROTOCOL_UNSUPPORTED", reason: "message-too-large" });
     const answer = await call(await start(host, { maxMessageChars: 16 * 1024 * 1024 }), "large", { chars });
     expect((answer.content as { text: string }[])[0]!.text.length).toBe(chars);
   });
 
   it.skipIf(!isolated)("服务器用 JSON-RPC 拒的，错误带着那个码", async () => {
     await expect(call(await start(await hostOf()), "refuse")).rejects.toMatchObject({ code: "MCP_CALL_FAILED", rpcCode: -32602 });
+  });
+
+  it("HTTP 的答复太大：已派出的调用结果不明，错误说得出是太大", async () => {
+    web.on("request", async (request, reply) => {
+      let body = "";
+      for await (const chunk of request) body += chunk;
+      const { id, method } = body ? JSON.parse(body) as { id?: number; method: string } : { id: undefined, method: "" };
+      const result = method === "initialize" ? { protocolVersion: "2025-06-18", capabilities: {}, serverInfo: { name: "http", version: "1" } } : { content: [{ type: "text", text: "x".repeat(2_000) }] };
+      if (id === undefined) reply.writeHead(202).end();
+      else reply.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id, result }));
+    });
+    web.removeListener("request", web.listeners("request")[0] as () => void);
+    const host = await hostOf();
+    await host.handshake({ app: { appId: "prologue.program", appVersion: "0.1.0" } });
+    await host.allowNetwork({ mcp: true, loopback: true });
+    const session = await openMcpHttp({ port: host, clientName: "test", spec: { endpoint: `${address}/mcp`, maxMessageChars: 1_000 } });
+    await expect(call(session, "any")).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED", reason: "message-too-large" });
+    await session.close();
   });
 
   it("HTTP 上没答成的，错误带着状态码", async () => {
