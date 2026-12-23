@@ -150,7 +150,8 @@ export interface ModelParams {
    *
    * A service that caches by exact prefix then keeps hitting on everything said before: with them in front, one changed
    * word there makes every new run read the whole conversation again at full price. Opt-in, because some chat templates
-   * refuse a system message that is not the first.
+   * refuse a system message that is not the first; it holds for this run's own target only, never for a fallback or a
+   * model it switches to.
    */
   readonly dynamicSystem?: "before-task";
 }
@@ -195,7 +196,7 @@ export function sameNativeTarget(left: ModelTarget, right: ModelTarget): boolean
 export function paramsForTarget(start: ModelTarget & { readonly params?: ModelParams }, target: ModelTarget): ModelParams {
   const params = start.params ?? {};
   if (sameNativeTarget(start, target)) return params;
-  const { reasoningReplay: _replay, reasoningSummary: _summary, compactThresholdTokens: _compact, thinking, ...rest } = params;
+  const { reasoningReplay: _replay, reasoningSummary: _summary, compactThresholdTokens: _compact, dynamicSystem: _place, thinking, ...rest } = params;
   // Whether a model takes an explicit "off" is known only for the one it was chosen for; others may refuse the field.
   const portable: ModelParams = thinking === undefined || thinking === "disabled" ? rest : { ...rest, thinking };
   // A model switch cannot turn private data into a presentation stream.

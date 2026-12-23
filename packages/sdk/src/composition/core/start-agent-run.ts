@@ -455,14 +455,13 @@ async function startAgentRunHere(
         store, sessionId: session.ref.id,
         ...(config.context.compaction.maxSummaryBytes === undefined ? {} : { maxBytes: config.context.compaction.maxSummaryBytes }),
         ...(conversation && { turns: conversation.turns }),
+        // Who it is, in which root, and which of the caller's own words they may read: what decides which recorded turns this Run
+        // gets word for word. A snapshot says no more than those turns, so role, mode, step and this Run's own materials do not
+        // matter here. What could say more never gets this far: text made from memory or mounted sources is not stored, and
+        // each output it was made from is checked again for the role that is about to read it.
         binding: stableStringify([
-          config.context.compaction.maxOriginChars ?? null,
-          runIdentity ?? null, recipe.agent.characterRef ?? null,
-          root?.durableKey ?? recipe.rootRef?.id ?? null, root?.trusted ?? false, resolved.workingDirectory,
-          // What this one Run was handed (its fixed text, the step it stands on) and how much it may do are not part of the
-          // history: the recorded turns themselves go to every such Run. With them in here a later Run would rarely match.
-          resolved.mount.sources, resolved.mount.artifacts, resolved.memory.consumer ?? null, resolved.memory.currentScene ?? null,
-          resolved.collaboration?.board ?? null, recipe.readOpening !== undefined,
+          config.context.compaction.maxOriginChars ?? null, runIdentity ?? null,
+          root?.durableKey ?? recipe.rootRef?.id ?? null, root?.trusted ?? false, recipe.readOpening !== undefined,
         ]),
       })
     : undefined;
