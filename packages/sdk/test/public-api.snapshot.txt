@@ -1300,6 +1300,7 @@ export interface AgentContextOptions {
     readonly windowTokens?: number;
     readonly compactAboveTokens?: number;
     readonly continueWhenCompactionFails?: boolean;
+    readonly microCompaction?: Partial<MicroCompactionLimits>;
     readonly dynamicInstructions?: readonly {
         readonly origin: string;
         readonly text: string;

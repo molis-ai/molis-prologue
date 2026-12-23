@@ -32,6 +32,7 @@ function snapshotParentForSubagent(
   if (context === undefined) return { parentPromptMessages };
   const parentContext: AgentContextOptions = Object.freeze({
     ...(context.timeZone === undefined ? {} : { timeZone: context.timeZone }),
+    ...(context.microCompaction === undefined ? {} : { microCompaction: Object.freeze({ ...context.microCompaction }) }),
     ...(context.projectTrusted === undefined ? {} : { projectTrusted: context.projectTrusted }),
     ...(context.homeInstructions === undefined
       ? {}

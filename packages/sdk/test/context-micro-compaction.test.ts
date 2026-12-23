@@ -118,7 +118,8 @@ describe("microCompactObservations（纯函数）", () => {
   });
 });
 
-async function runReads(count: number, config?: { keepRecentTurns?: number; minBytes?: number; stepTurns?: number }) {
+async function runReads(count: number, config?: { keepRecentTurns?: number; minBytes?: number; stepTurns?: number },
+  perRun?: { keepRecentTurns?: number; minBytes?: number; stepTurns?: number }) {
   const probe: MemoryHostPrepareProbe = {};
   const turns = [...Array.from({ length: count }, (_, i) => readCall(`c${i + 1}`)), says("done")];
   const runtime = await createRuntime({
@@ -145,6 +146,7 @@ async function runReads(count: number, config?: { keepRecentTurns?: number; minB
       credentialRef: cred.ref,
       messages: [{ role: "user", text: "read it many times" }],
     },
+    ...(perRun === undefined ? {} : { context: { microCompaction: perRun } }),
     agent: { idempotencyKey: `micro-${Math.random()}`.replace(".", "-"), mode: "build" },
   });
   const end = await new Promise<ModelEvent>((resolve) => {
@@ -248,6 +250,21 @@ describe("每轮发出前的微压缩（经 Agent 循环）", () => {
     expect(end.type).toBe("completed");
     expect(count(bodies.at(-1) ?? "", "observation compacted: read")).toBe(3);
     await runtime.shutdown();
+  });
+
+  it("单次 Run 自己说了算：盖过 Runtime 配置，没写的项沿用配置", async () => {
+    const kept = await runReads(8, { keepRecentTurns: 1, stepTurns: 1 }, { minBytes: 100_000 });
+    expect(kept.end.type).toBe("completed");
+    expect(count(kept.bodies.at(-1) ?? "", "observation compacted")).toBe(0);
+    await kept.runtime.shutdown();
+    // Only `keepRecentTurns` is the run's; `stepTurns: 1` still comes from the Runtime.
+    const partial = await runReads(4, { stepTurns: 1 }, { keepRecentTurns: 2 });
+    expect(count(partial.bodies.at(-1) ?? "", "observation compacted: read")).toBe(2);
+    await partial.runtime.shutdown();
+  });
+
+  it("单次 Run 给了非法值：开跑前拒绝，一次模型请求也不发", async () => {
+    await expect(runReads(1, undefined, { minBytes: -1 })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
   });
 
   it("minBytes 抬高到观察之上：什么都不收", async () => {

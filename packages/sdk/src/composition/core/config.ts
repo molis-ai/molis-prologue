@@ -1105,7 +1105,12 @@ function workingWindow(base: ResolvedConfig["context"], layer: ModuleConfig["con
   };
 }
 
-function microCompaction(base: MicroCompactionLimits, layer: Partial<MicroCompactionLimits> | undefined): MicroCompactionLimits {
+/** One layer of micro-compaction limits over another: the App's and pack's config, then what a single run asks for. */
+export function microCompaction(
+  base: MicroCompactionLimits,
+  layer: Partial<MicroCompactionLimits> | undefined,
+  invalid: "RUNTIME_OPTIONS_INVALID" | "AGENT_START_INVALID" = "RUNTIME_OPTIONS_INVALID",
+): MicroCompactionLimits {
   if (layer === undefined) return base;
   const next = { ...base, ...strip(layer) };
   const stepTurns = next.stepTurns ?? 1;
@@ -1113,7 +1118,7 @@ function microCompaction(base: MicroCompactionLimits, layer: Partial<MicroCompac
       !Number.isSafeInteger(next.minBytes) || next.minBytes < 0 ||
       !Number.isSafeInteger(stepTurns) || stepTurns < 1) {
     throw createPrologueError(
-      "RUNTIME_OPTIONS_INVALID",
+      invalid,
       "context.microCompaction requires non-negative safe integers for keepRecentTurns/minBytes and a positive safe integer for stepTurns.",
     );
   }
