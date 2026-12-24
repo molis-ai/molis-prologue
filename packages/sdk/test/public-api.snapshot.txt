@@ -1454,6 +1454,7 @@ export type AgentOpeningMessage = {
     readonly receipt?: string;
     readonly standing?: true;
     readonly released?: true;
+    readonly nudge?: true;
     readonly folded?: number;
     readonly attachHere?: true;
 };
@@ -3773,6 +3774,9 @@ type HistoryFact = {
 } | {
     readonly kind: "steer-applied";
     readonly steerId: string;
+} | {
+    readonly kind: "runtime-said";
+    readonly text: string;
 } | {
     readonly kind: "assistant";
     readonly text: string;
@@ -9555,6 +9559,9 @@ export type ModelEvent = Readonly<{
         readonly form: "entry" | "excerpt" | "summary";
     }[];
 }> | Readonly<{
+    type: "runtime-said";
+    text: string;
+}> | Readonly<{
     type: "repeat-noticed";
     kind: "repeated-errors" | "repeated-calls" | "repeated-text";
     count: number;
@@ -12349,6 +12356,9 @@ export type ConversationFact = {
 } | {
     readonly kind: "steer-applied";
     readonly steerId: string;
+} | {
+    readonly kind: "runtime-said";
+    readonly text: string;
 } | {
     readonly kind: "assistant";
     readonly text: string;

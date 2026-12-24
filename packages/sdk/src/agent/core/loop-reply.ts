@@ -7,7 +7,7 @@ import { runGuardrails } from "./guardrail.js";
 import { createPrologueError } from "../../kernel/core/index.js";
 import { withoutLiftedCalls } from "../../model/core/index.js";
 import { readLiftedCalls } from "./repair.js";
-import { runtimePromptRecord } from "./compaction-history.js";
+import type { AgentHistoryRecord } from "./compaction-history.js";
 import { mayRunCall, type LoopScope, type TurnState, type TurnStep } from "./loop-state.js";
 
 export interface ReplyLimits {
@@ -84,14 +84,15 @@ export function settleReply(scope: LoopScope, turnState: TurnState): TurnStep {
  * 永远收尾：要么写了终态（`"end"`），要么这一轮作废、回循环头再来（`"next"`）。
  */
 export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Promise<Exclude<TurnStep, "proceed">> {
-  const { input, state, budget, trip, history, done, stopIfHalted } = scope;
+  const { input, state, budget, trip, keepReply, say, done, stopIfHalted } = scope;
+  const said: AgentHistoryRecord = { kind: "text", role: "assistant", text: turnState.turnText, source: "assistant" };
   const { maxResamples, maxContinuations } = input.guards.reply ?? DEFAULT_REPLY_LIMITS;
   const truncated = turnState.lastStop === "max-tokens";
   if (truncated && turnState.turnText.trim().length > 0) {
     /*
      * 被上限截在半句，但写出了新正文：**接着写**。
      *
-     * 截下来的那段先进历史，再说「从断的地方接着」——不放进去的话模型根本不知道断在哪，
+     * 截下来的那段先进历史，再说一句「从断的地方接着」——不放进去的话模型根本不知道断在哪，
      * 只能从头再写一遍，而那一遍多半又被截在同一个地方。续写不扣轮次（两边都退），
      * 界面上几段正文本来就连成一条回答。
      */
@@ -109,14 +110,8 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
     state.turn -= 1;
     budget.turnResampled();
     state.continuedText += turnState.turnText;
-    history.push({ kind: "text", role: "assistant", text: turnState.turnText, source: "assistant" });
-    input.guards.control.noteReplyKept(turnState.callId);
-    history.push(
-      runtimePromptRecord(
-        "Your last message was cut off at the output limit. Continue from exactly where it stopped; do not repeat what you already wrote.",
-        "runtime:truncated",
-      ),
-    );
+    keepReply(turnState, said);
+    say("Your last message was cut off at the output limit. Continue from exactly where it stopped; do not repeat what you already wrote.");
     input.run.emit({ type: "model-response-repair", reason: "output-truncated" });
     return "next";
   }
@@ -134,14 +129,9 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
     // 只是吃得更隐蔽。
     state.turn -= 1;
     budget.turnResampled();
-    history.push(
-      runtimePromptRecord(
-        stalled === "truncated"
-          ? "Your last message reached the output limit before any answer text was written. Keep your reasoning shorter and write the answer."
-          : "That turn produced nothing. Either call a tool to make progress, or answer the question.",
-        stalled === "truncated" ? "runtime:truncated" : "runtime:empty",
-      ),
-    );
+    say(stalled === "truncated"
+      ? "Your last message reached the output limit before any answer text was written. Keep your reasoning shorter and write the answer."
+      : "That turn produced nothing. Either call a tool to make progress, or answer the question.");
     return "next";
   }
   if (stalled !== undefined) {
@@ -196,26 +186,18 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
   }
   if (stopIfHalted([], false)) return "end";
   if (verdict !== undefined && !verdict.mayFinish) {
-    if (turnState.turnText.length > 0) {
-      history.push({ kind: "text", role: "assistant", text: turnState.turnText, source: "assistant" });
-    }
-    input.guards.control.noteReplyKept(turnState.callId);
+    keepReply(turnState, said);
     state.continuedText = "";
     state.continuations = 0;
-    // 把还差什么塞回去，接着跑。**说的是形状不是正文**——
+    // 说还差什么，接着跑。**说的是形状不是正文**——
     // 「还缺一份 npm test 的回执」，不是替它写一段测试结果。
-    history.push(
-      runtimePromptRecord(
-        `Not done yet. The objective still needs: ${verdict.missing.join("; ")}. Keep working; do not claim completion without a real receipt.`,
-        "runtime:objective",
-      ),
-    );
+    say(`Not done yet. The objective still needs: ${verdict.missing.join("; ")}. Keep working; do not claim completion without a real receipt.`);
     return "next";
   }
   /*
    * **收工钩子。** 放在目标判断之后：目标管「证据够不够」，钩子管
    * App 自己的收工条件。挡住就把这段回答留在历史里（模型要看得见
-   * 自己刚说了什么），再放入钩子的理由，接着跑；这一轮不扣轮次预算
+   * 自己刚说了什么），再带上钩子的理由，接着跑；这一轮不扣轮次预算
    * 以外的东西，也不提记忆候选——还没收工。停下来等结果、卡死到上限的不问它：那不是模型说做完了。
    */
   const held = verdict?.parked || verdict?.giveUp;
@@ -225,12 +207,8 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
     if (stop.blocked) {
       state.continuedText = "";
       state.continuations = 0;
-      history.push({ kind: "text", role: "assistant", text: turnState.turnText, source: "assistant" });
-      input.guards.control.noteReplyKept(turnState.callId);
-      history.push(runtimePromptRecord(
-        stop.why ?? "Not done yet. If the task needs actions, call the tools now; if it is finished or blocked, say so plainly.",
-        "runtime:stop-hook",
-      ));
+      keepReply(turnState, said);
+      say(stop.why ?? "Not done yet. If the task needs actions, call the tools now; if it is finished or blocked, say so plainly.");
       input.run.emit({ type: "model-response-repair", reason: "stop-held" });
       return "next";
     }
@@ -246,12 +224,11 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
   if (input.guards.control.queuedSteers > 0 && mayAnswer) {
     state.continuedText = "";
     state.continuations = 0;
-    history.push({ kind: "text", role: "assistant", text: turnState.turnText, source: "assistant" });
-    input.guards.control.noteReplyKept(turnState.callId);
+    keepReply(turnState, said);
     return "next";
   }
   // 收工这一段也是被留下的回复；「读到」要落在终态之前，终态之后的事件不收。
-  input.guards.control.noteReplyKept(turnState.callId);
+  keepReply(turnState);
   // No await between the queue check and terminal control transition.
   // 卡死到上限：**停下来说明卡在哪，不假装完成**——发 `completed` 的话，人会以为目标达成了。
   done(verdict?.giveUp

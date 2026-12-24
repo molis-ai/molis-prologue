@@ -42,13 +42,15 @@ export interface TrackedHistoryMessage extends ConversationHistoryMessage {
   readonly standing?: true;
   /** The note that content was taken out with nothing standing for it. */
   readonly released?: true;
+  /** What the runtime told the model to move it on. It stands where it was said until a compaction gets past it. */
+  readonly nudge?: true;
   /** How many earlier receipt lines this row stands for. */
   readonly folded?: number;
 }
 
 /** A pack may transform its own view. Only an unchanged sequence still describes the recorded coverage. */
 export function historyForPack(history: readonly TrackedHistoryMessage[]): readonly ConversationHistoryMessage[] {
-  return Object.freeze(history.map(({ snapshot: _part, cursor: _position, settled: _settled, receipt: _receipt, standing: _standing, released: _released, folded: _folded, ...message }) => Object.freeze({
+  return Object.freeze(history.map(({ snapshot: _part, cursor: _position, settled: _settled, receipt: _receipt, standing: _standing, released: _released, nudge: _nudge, folded: _folded, ...message }) => Object.freeze({
     ...message,
     ...(message.observationIds && { observationIds: Object.freeze([...message.observationIds]) }),
   })));
@@ -105,6 +107,7 @@ type HistoryFact =
       readonly carried?: { readonly from?: string };
     }
   | { readonly kind: "steer-applied"; readonly steerId: string }
+  | { readonly kind: "runtime-said"; readonly text: string }
   | { readonly kind: "assistant"; readonly text: string }
   | {
       readonly kind: "tool-call";
@@ -192,7 +195,7 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
         const { receipt, ...row } = out[i]!;
         const keep = whole || waiting.size > 0;
         // 一步还没结束时说的话夹在它中间，也排在它里面，但不是它的一部分：这一步收成一行，那句话照样留着。
-        out[i] = { ...row, toolRound, ...((lasting || keep) && { preserve: true }),
+        out[i] = { ...row, toolRound, ...((lasting || keep) && row.source !== "runtime" && { preserve: true }),
           ...(tracking && lasting && !keep && !row.preserve && { settled: true as const, ...(receipt !== undefined && { receipt }) }) };
       }
       scopedScripts.clear();
@@ -230,6 +233,10 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
         } else if (entry.steerId !== undefined) {
           out.push(dataMessage(origin, "runtime", { kind: "steer-received", steerId: entry.steerId }));
         }
+        continue;
+      }
+      if (entry.kind === "runtime-said") {
+        out.push({ role: "user", text: entry.text, origin, source: "runtime", nudge: true });
         continue;
       }
       if (entry.kind === "steer-applied") {
@@ -340,9 +347,8 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
       const item = out[i]!;
       if (typeof through === "number" && item.cursor?.through === through) boundary = i;
       // Keep live task anchors in a partially summarized Run. Older completed
-      // turns still participate in the normal history compaction policy.
-      if (!item.toolRound && i !== end && (item.source === "runtime" ||
-          (covered.get(runId)?.keepOpening && item.source !== "assistant"))) out[i] = { ...item, preserve: true };
+      // turns still participate in the normal history compaction policy. What the runtime itself noted has done its job by then.
+      if (!item.toolRound && i !== end && covered.get(runId)?.keepOpening && item.source !== "assistant" && item.source !== "runtime") out[i] = { ...item, preserve: true };
     }
     if (boundary >= start) {
       let at = start;

@@ -245,7 +245,7 @@ await-subagents 区分历史回报与当前未知写。系统执行器等待和�
 
 普通生成实际携带材料时，收到首个非空帧即确认接续和被动命令退出，无帧时依实际派发回执。仅准备、给摘要器、换掉整条观察或没有下一轮均不代替派发。派发确认随当前历史存活，不进协议或持久化。
 
-App 或场景包通过 config.agent.reply 调整每次 Run 的空回复额外尝试次数 maxResamples（有限，默认 2）与单次回答有效续写次数 maxContinuations（默认 8，Infinity 取消单独的续写次数限制）。0 表示该项不再发起额外请求。持续空回复按 MODEL_OUTPUT_TRUNCATED 失败，既有用量与正文保留。session-stop 是否放行始终由 Hook 决定，未放行仍占用原轮次。
+App 或场景包通过 config.agent.reply 调整每次 Run 的空回复额外尝试次数 maxResamples（有限，默认 2）与单次回答有效续写次数 maxContinuations（默认 8，Infinity 取消单独的续写次数限制）。0 表示该项不再发起额外请求。持续空回复按 MODEL_OUTPUT_TRUNCATED 失败，既有用量与正文保留。session-stop 是否放行始终由 Hook 决定，未放行仍占用原轮次。这几种情况下运行时说给模型的那一句，和重复提醒一样，说在哪就留在哪（事件 `runtime-said`），这一跑后面的请求和下一跑的历史里都在原处，后来的话排在它后面。它不钉住、不交给摘要器，压缩盖过它时拿走。
 
 开场查询 taskText 保留全文，省略时读取本轮开场消息。明确的 budgetChars、budgetTokens 可为零，不指定时由读取策略与当前上下文计算。不对点名条数、空间个数或查询长度另设业务上限。停用 recall 不会因为给了标签而开启读取。
 

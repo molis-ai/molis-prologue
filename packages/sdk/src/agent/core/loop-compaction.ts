@@ -119,10 +119,10 @@ async function prepareCompaction(
 type CompactionParts = Parameters<typeof createCompactOnce>[0];
 
 /** 换成这段历史之后，下一次请求放不放得下 `limit`。算的是真正送上线的那一份。 */
-function fitsIn({ input, state, prefix }: Pick<CompactionParts, "input" | "state" | "prefix">, limit: number) {
+function fitsIn({ input, prefix }: Pick<CompactionParts, "input" | "prefix">, limit: number) {
   return (rows: readonly AgentHistoryRecord[]): boolean => {
     const sent = input.guards.microCompaction ? microCompactObservations(rows, input.guards.microCompaction) : rows;
-    return windowTokensUsed(prefix(), state.repeatNote ? [...sent, state.repeatNote] : sent, input.recipe.toolSpecs(), input.guards.tokenCounter) <= limit;
+    return windowTokensUsed(prefix(), sent, input.recipe.toolSpecs(), input.guards.tokenCounter) <= limit;
   };
 }
 
@@ -171,7 +171,7 @@ export function createRelease(parts: CompactionParts): (limit?: number) => Promi
 export function createCompactOnce(parts: {
   readonly publish?: PublishCheckpoint | undefined;
   readonly input: AgentLoopInput;
-  readonly state: { compactedContextTokens: number; compactionEpoch: number; repeatNote: AgentHistoryRecord | undefined;
+  readonly state: { compactedContextTokens: number; compactionEpoch: number;
     currentTarget: ModelTarget; lastDispatch: import("./model-dialogue.js").PreviousDispatch | undefined };
   readonly history: AgentHistoryRecord[];
   readonly budget: RunBudget;
@@ -332,7 +332,6 @@ export function createCompactOnce(parts: {
         if (halted()) { settle({ status: "cancelled" }); return; }
         input.run.assertCurrent?.();
         const built = candidateFromCompactionResult({
-          note: state.repeatNote,
           history: prepared.projected,
           prefix: prefix(),
           cut,

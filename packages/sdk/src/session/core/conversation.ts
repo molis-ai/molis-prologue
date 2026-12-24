@@ -46,6 +46,8 @@ export type ConversationFact =
       readonly carried?: { readonly from?: string };
     }
   | { readonly kind: "steer-applied"; readonly steerId: string }
+  /** 运行时自己对模型说的一句。 */
+  | { readonly kind: "runtime-said"; readonly text: string }
   | { readonly kind: "assistant"; readonly text: string }
   | {
       readonly kind: "tool-call";
@@ -173,6 +175,11 @@ export function projectConversationTurn(
     if (event.type === "steer-applied") {
       flushAssistant();
       entries.push(Object.freeze({ kind: "steer-applied", steerId: event.steerId }));
+      continue;
+    }
+    if (event.type === "runtime-said") {
+      flushAssistant();
+      entries.push(Object.freeze({ kind: "runtime-said", text: event.text }));
       continue;
     }
     if (event.type === "run-recovered") {

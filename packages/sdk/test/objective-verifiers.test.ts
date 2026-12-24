@@ -24,12 +24,15 @@ async function catalog(input: {
   boardAccess?: CreateRuntimeInput["boardAccess"];
   storageGuard?: CreateRuntimeInput["storageGuard"];
   first?: object;
+  /** Why the first reply stopped. */
+  finish?: string;
   onRequest?: (n: number) => Promise<void>;
 } = {}) {
   const probe: MemoryHostPrepareProbe = {};
   const turns = Array.from({ length: 9 }, (_, i) => {
     const delta = i === 0 && input.first ? input.first : { content: "I am done" };
-    return { frames: [`data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n`, "data: [DONE]\n"] };
+    const finish = i === 0 && input.finish ? { finish_reason: input.finish } : {};
+    return { frames: [`data: ${JSON.stringify({ choices: [{ index: 0, delta, ...finish }] })}\n`, "data: [DONE]\n"] };
   });
   const host = createMemoryHost({ script: { turns } }, probe);
   const execute = host.executeModelNetwork.bind(host);
@@ -446,5 +449,27 @@ it.each(["park", "stalled"] as const)("leaves what came late in the queue when n
     expect(await ended).toMatchObject(status === "park" ? { type: "completed" } : { type: "failed", error: { code: "SESSION_OBJECTIVE_STALLED" } });
     expect(probe.prepareCount).toBe(1);
     expect((await session.inputQueue()).queued.map(one => one.text)).toEqual(["Said during the last reply"]);
+  } finally { started.release(); await runtime.shutdown(); }
+});
+
+it.each(["held", "cut off"] as const)("the person's words come last: nothing the runtime had to say follows them (%s)", async why => {
+  const started = gate();
+  let say!: () => Promise<unknown>;
+  let checks = 0;
+  const { runtime, session, start, probe } = await catalog({
+    ...(why === "cut off" && { finish: "length" }),
+    onRequest: async n => { if (n === 1) { await started.wait; await say(); } },
+    verifiers: { published: () => ({ status: ++checks > 2 ? "met" : "continue" }) } });
+  try {
+    if (why === "held") await session.setObjective(task);
+    const { run, control } = await start();
+    say = () => control.steer({ text: "Never mind that. What time is it?" });
+    const ended = result(run);
+    started.release();
+    expect(await ended).toMatchObject({ type: "completed" });
+    const { messages } = JSON.parse(probe.bodies![1]!) as { messages: { role: string; content: string }[] };
+    expect(messages.at(-1)).toEqual({ role: "user", content: "Never mind that. What time is it?" });
+    // It still has to be done: the check says so again after the reply to them.
+    if (why === "held") expect(probe.bodies![2]).toContain("The objective still needs");
   } finally { started.release(); await runtime.shutdown(); }
 });

@@ -73,6 +73,15 @@ describe("压到哪里为止，重开时按同一套规则收", () => {
     check(reduceBefore({ history: compactionProjection(history, history.length), cut: history.length, standsIn: [] }));
   });
 
+  it("运行时自己记的几条不跟着人的话留下，在没结局的一步中间也一样", () => {
+    const steer = (steerId: string, text: string, extra: object = {}): Fact[] => [{ kind: "user", text, steerId, ...extra } as Fact, { kind: "steer-applied", steerId } as Fact];
+    const rows = historyWithCheckpoint([turn("a", [said("go"), ...steer("s1", "别动数据库"), ...steer("s2", "没读到的话", { unread: true }),
+      call("write", "c1", { path: "a.ts" }), ...steer("s3", "用中文写"), result("write", "c1", "", { outcome: "failed", errorCode: "EFFECT_RECONCILE_REQUIRED" })])], covered("a"));
+    const text = rows.map((row) => row.text).join("\n");
+    for (const words of ["go", "别动数据库", "用中文写", "EFFECT_RECONCILE_REQUIRED"]) expect(text).toContain(words);
+    for (const fact of ["steer-received", "steer-applied", "input-unread"]) expect(text).not.toContain(fact);
+  });
+
   it("没被压过的历史一条不少，只是知道哪几步以后能收", () => {
     const rows = historyWithCheckpoint(turns, {});
     expect(rows.map((row) => row.text).join("\n")).toContain("noise ".repeat(400).trim());

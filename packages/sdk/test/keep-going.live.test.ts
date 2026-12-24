@@ -133,3 +133,34 @@ it("留多少按这一跑说的算", async () => {
     expect(wide).toBeGreaterThan(2);
   });
 });
+
+/** 目标没做完、收工钩子挡下、一个字没说、被截断：运行时说的那一句，说在哪就留在哪，到压缩盖过它为止。 */
+it("运行时自己写的提示说在哪就留在哪，下一跑也在原处；压缩盖过它就没有了，摘要器拿不到它", async () => {
+  let checks = 0;
+  const steps = [[{ name: "send", args: { n: 1 } }], [{ name: "send", args: { n: 2 } }]];
+  const replies = [undefined, "", "Not yet.", undefined, "Still going.", "Done now."];
+  const NUDGES = ["That turn produced nothing", "The objective still needs: THE LAST PART"];
+  let at = -1;
+  const send = { registration: { name: "send", description: "Send", parameters: { type: "object", properties: { n: { type: "number" } } }, effectKind: "external_send" as const, timeoutMs: 1000 },
+    run: () => Promise.resolve("sent") };
+  await openLab(async ({ round, bodies, session, compactNow }) => {
+    await session().setObjective({ description: "Finish it", conditions: [{ kind: "verifier", verifierId: "done", label: "THE LAST PART" }], maxStalledTurns: 50 });
+    await round("one", "FIRST TASK", steps);
+    const noted = bodies.map((body) => NUDGES.map((words) => body.split(words).length - 1));
+    // send · empty · (told so) "Not yet." · (told so) send · "Still going." · (told so) "Done now."
+    expect(noted).toEqual([[0, 0], [0, 0], [1, 0], [1, 1], [1, 1], [1, 2]]);
+    const rows = (body: string) => (JSON.parse(body) as { messages: { role: string; content: string | null }[] }).messages.map((one) => one.content ?? "");
+    await round("two", "SECOND TASK", []);
+    const next = rows(bodies.at(-1)!), places = next.flatMap((row, index) => NUDGES.some((words) => row.includes(words)) ? [index] : []);
+    expect(places).toHaveLength(3);
+    // Each stands right behind what it was said about.
+    expect(places.slice(1).map((index) => next[index - 1])).toEqual(["Not yet.", "Still going."]);
+    const given: string[] = [];
+    expect(await compactNow({ compactor: (input) => { given.push(JSON.stringify(input)); return Promise.resolve("so far so good"); } })).toMatchObject({ status: "compacted" });
+    expect(given.join()).toContain("Not yet.");
+    await round("three", "THIRD TASK", []);
+    expect(bodies.at(-1)).toContain("so far so good");
+    for (const words of NUDGES) { expect(given.join()).not.toContain(words); expect(bodies.at(-1)).not.toContain(words); }
+  }, { tools: [send as never], toolNames: ["send"], reply: () => replies[++at],
+    runtime: { objectiveVerifiers: { done: () => ({ status: ++checks < 3 ? "continue" as const : "met" as const }) } } });
+});

@@ -86,6 +86,7 @@ const payloads = {
     tokens: natural, budgetTokens: natural, basis: oneOf("conservative-estimate", "provider-reported"),
     references: list(fields({ receiptId: text, id: text, version: natural })),
     parts: list(fields({ index: natural, tokens: natural, form: oneOf("entry", "excerpt", "summary") })) }),
+  "runtime-said": fields({ text }),
   "repeat-noticed": fields({ kind: oneOf("repeated-errors", "repeated-calls", "repeated-text"), count: natural }, { tool: text }),
   usage: fields({ receipt: usage }),
   "usage-recorded": fields({ callId: text, receipt: usage }, { toolCallId: text, attempt: attemptReceipt }),

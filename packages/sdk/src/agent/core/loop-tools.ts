@@ -31,7 +31,8 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     }
   };
   const nativeBlocks = turnState.lifted ? undefined : turnState.wired?.parser.nativeContent?.();
-  history.push(
+  // 带工具调用的这一段回复留进了历史：它读到了此前放进上下文的补充。
+  scope.keepReply(turnState,
     assistantToolsRecord(
       turnState.turnText,
       turnState.pending,
@@ -56,8 +57,6 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     const registration = input.work.invoker.registrationOf?.(name);
     return registration === undefined ? undefined : registration.effectKind === "read" && registration.idempotent === true;
   };
-  // 带工具调用的这一段回复留进了历史：它读到了此前放进上下文的补充。
-  input.guards.control.noteReplyKept(turnState.callId);
   for (const [index, call] of turnState.pending.entries()) {
     await input.run.flushProgress?.();
     if (needsReconcile() || runCancelled()) {

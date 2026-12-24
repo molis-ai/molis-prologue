@@ -239,6 +239,8 @@ function project(event: ModelEvent, seq: number): AuditEntry {
       return { kind: "control", seq, detail: `agent:${event.state}` };
     case "handed-off":
       return { kind: "control", seq, detail: bounded(`handed-off:${event.from}->${event.to}`) };
+    case "runtime-said":
+      return { kind: "control", seq, detail: event.type };
     case "repeat-noticed":
       return { kind: "control", seq, detail: `repeat:${event.kind}:${event.count}` };
     case "run-recovered":

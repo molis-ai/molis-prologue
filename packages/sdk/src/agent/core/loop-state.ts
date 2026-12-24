@@ -27,6 +27,7 @@ import {
   windowTokensUsed,
   openingToHistory,
   resolvedWindowTokens,
+  runtimeNote,
   toolResultRecord,
   type AgentHistoryRecord,
 } from "./compaction-history.js";
@@ -78,11 +79,6 @@ interface LoopState {
   compactedContextTokens: number;
   /** Monotonic counter bumped whenever compaction or memory retirement rewrites history in place. */
   compactionEpoch: number;
-  /**
-   * 待发的重复提醒。**不进历史**：只拼进下一次真正发出的请求，发成了就清掉——后面几轮看不见它，
-   * 压缩摘要器也拿不到它。
-   */
-  repeatNote: AgentHistoryRecord | undefined;
   /**
    * 这一跑**当前**往哪儿发。开始时冻的那份是起点；人中途换了模型，
    * 从下一个边界起这里就是新目标。备选链仍是开始时那份，接在它后面。
@@ -201,6 +197,15 @@ export interface LoopScope {
   ) => void;
   /** 按停机原因收尾：需要对账写 `failed`，否则写 `cancelled`；没跑的调用补占位。 */
   readonly concludeHalt: (calls: readonly ToolCall[], intoHistory: boolean) => void;
+  /** 这一段回复留进历史（收工那一段不用再留，不给 `record`）：放进上下文的补充算读到。 */
+  readonly keepReply: (turnState: TurnState, record?: AgentHistoryRecord) => void;
+  /**
+   * 运行时自己对模型说一句：还没做完接着做、一个字没说、被截断了接着写、收工钩子的理由、重复提醒。
+   *
+   * 说在哪就留在哪，这一跑后面的请求和下一跑的历史里都在原处，后来的话排在它后面：抽掉一句，它后面的缓存和思考就都不作数了。
+   * 不钉住、不交给摘要器：压缩盖过它时拿走。
+   */
+  readonly say: (text: string) => void;
   /** 该停就收尾并回 `true`。 */
   readonly stopIfHalted: (calls: readonly ToolCall[], intoHistory: boolean) => boolean;
   /** 这一轮的前缀：调用方与角色打好的包，每轮现取。 */
@@ -254,7 +259,6 @@ function initialLoopState(input: AgentLoopInput): LoopState {
     overflowRetries: 0,
     compactedContextTokens: 0,
     compactionEpoch: 0,
-    repeatNote: undefined,
     currentTarget: {
       protocol: input.recipe.start.protocol,
       endpoint: input.recipe.start.endpoint,
@@ -320,7 +324,7 @@ export function createLoopScope(
   /** 发生过的事：开场那几条，加这一跑里攒出来的。压缩只收这一段。 */
   const history: AgentHistoryRecord[] = openingToHistory(input.recipe.opening);
   const visibleTokens = (): number => windowTokensUsed(
-    prefix(), sentHistoryOf(state.repeatNote ? [...history, state.repeatNote] : history, input.guards.microCompaction),
+    prefix(), sentHistoryOf(history, input.guards.microCompaction),
     input.recipe.toolSpecs(), input.guards.tokenCounter,
   );
   const runCancelled = (): boolean =>
@@ -391,6 +395,14 @@ export function createLoopScope(
     concludeHalt(calls, intoHistory);
     return true;
   };
+  const keepReply = (turnState: TurnState, record?: AgentHistoryRecord): void => {
+    if (record !== undefined) history.push(record);
+    input.guards.control.noteReplyKept(turnState.callId);
+  };
+  const say = (text: string): void => {
+    history.push(runtimeNote(text));
+    input.run.emit({ type: "runtime-said", text });
+  };
   /** 同一份调用参数：提前开跑和流后补跑都走它——两条路一份判据。 */
   const invokeCall = (call: ToolCall, now: ClockReading, modelCallId?: string): Promise<ToolObservation> =>
     input.work.invoker.invoke({
@@ -429,6 +441,8 @@ export function createLoopScope(
     abortLiveGeneration,
     emitUnexecuted,
     concludeHalt,
+    keepReply,
+    say,
     stopIfHalted,
     prefix,
     visibleTokens,

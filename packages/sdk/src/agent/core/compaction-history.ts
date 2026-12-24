@@ -89,6 +89,8 @@ export type AgentHistoryRecord = WireMessage & Dispatchable & {
   readonly standing?: true;
   /** 送给模型过。没送过的它还没看过：压缩不越过它。跟着记录走，历史中途少了行也不会数错。 */
   readonly sent?: true;
+  /** 运行时催的一句：还没做完、什么都没说、被截断、收工钩子的理由、重复提醒。 */
+  readonly nudge?: true;
   /** 「旧内容拿掉了」那句说明。拿掉过一次，之后每一份历史和存下的检查点都带着它。 */
   readonly released?: true;
   /** 这一条替多少行更早的收据。 */
@@ -97,7 +99,6 @@ export type AgentHistoryRecord = WireMessage & Dispatchable & {
    * 产出这组原生块的目标。换协议/地址/模型时不能把旧思考当新目标原生内容。
    */
   readonly reminderStart?: number;
-  readonly reminder?: true;
   readonly nativeTarget?: NativeContinuationTarget;
   /** 这一步的窗口图。送上线时换成当次占位串，不把字节留在历史里。 */
   readonly imageRef?: ExactRef<"resource">;
@@ -120,6 +121,7 @@ export type AgentOpeningMessage = {
   readonly receipt?: string;
   readonly standing?: true;
   readonly released?: true;
+  readonly nudge?: true;
   readonly folded?: number;
   readonly attachHere?: true;
 };
@@ -195,6 +197,7 @@ export function openingToHistory(
       ...(message.receipt !== undefined && { receipt: message.receipt }),
       ...(message.standing && { standing: true as const }),
       ...(message.released && { released: true as const }),
+      ...(message.nudge && { nudge: true as const }),
       ...(message.folded !== undefined && { folded: message.folded }),
       ...(attachHere ? { attachHere: true as const } : {}),
       ...(message.memory === undefined ? {} : { memory: copyMemoryProjection(message.memory) }),
@@ -309,7 +312,7 @@ export function filterRunHistory(history: AgentHistoryRecord[], dropped: readonl
       record = { ...plain, text: record.text.slice(0, reminderStart) };
     }
     const kind = record.kind === "tool-result" || record.source === "tool-result" || record.toolCall
-      ? "tool-result" : record.reminder ? "reminder" : "text";
+      ? "tool-result" : record.nudge ? "reminder" : "text";
     projected.push({ kind, text: record.text, record });
   }
   const next = filterHistory(projected, dropped);
@@ -434,14 +437,13 @@ function modelVisibleUtf8Bytes(
 }
 
 function windowTokensFit(input: {
-  readonly note?: AgentHistoryRecord | undefined;
   readonly prefix: readonly WireMessage[];
   readonly history: readonly AgentHistoryRecord[];
   readonly windowTokens: number;
   readonly tools?: readonly ToolSpec[];
   readonly counter?: TokenCounter | undefined;
 }): boolean {
-  return windowTokensUsed(input.prefix, input.note ? [...input.history, input.note] : input.history, input.tools, input.counter) <= input.windowTokens;
+  return windowTokensUsed(input.prefix, input.history, input.tools, input.counter) <= input.windowTokens;
 }
 
 export function resolvedWindowTokens(value: number | undefined): number {
@@ -449,7 +451,6 @@ export function resolvedWindowTokens(value: number | undefined): number {
 }
 
 export function assertWindowFits(input: {
-  readonly note?: AgentHistoryRecord | undefined;
   readonly prefix: readonly WireMessage[];
   readonly history: readonly AgentHistoryRecord[];
   readonly windowTokens: number;
@@ -617,7 +618,8 @@ export function partitionCompactible(input: {
   const instructions: string[] = [];
   const retained: AgentHistoryRecord[] = [];
   for (const [index, record] of input.history.entries()) {
-    if (isAddressableMemory(record) || isReceiptLine(record) || record.folded !== undefined || record.released) continue;
+    // A nudge has done its job by the time a cut gets past it. It goes, and no summary repeats it.
+    if (isAddressableMemory(record) || isReceiptLine(record) || record.folded !== undefined || record.released || record.nudge) continue;
     if (isProtected(record)) {
       // 只有真正来自人的话（`source === "user"`）才作为用户指示交给摘要器；
       // `context-data`（同伴/应用转向）与 `runtime` 保留在历史但绝不提权为 `<current-request source="user">`（底线 #5）。
@@ -716,7 +718,6 @@ function applyExcerpts(input: {
 }
 
 export function candidateFromCompactionResult(input: {
-  readonly note?: AgentHistoryRecord | undefined;
   readonly history: readonly AgentHistoryRecord[];
   readonly prefix: readonly WireMessage[];
   readonly cut: number;
@@ -778,7 +779,6 @@ export function candidateFromCompactionResult(input: {
   if (
     !windowTokensFit({
       prefix: input.prefix,
-      note: input.note,
       history: next,
       windowTokens: input.windowTokens,
       tools: input.tools,
@@ -822,17 +822,9 @@ export function steerRecord(text: string, source: SteerSource = "person"): Agent
   };
 }
 
-export function runtimePromptRecord(text: string, origin: string): AgentHistoryRecord {
-  const bounded = boundedCompactionOrigin(origin);
-  return {
-    kind: "text",
-    role: "user",
-    text,
-    source: "runtime",
-    reminder: true,
-    ...(bounded === undefined ? {} : { origin: bounded }),
-    preserve: false,
-  };
+/** 运行时自己对模型说的一句（见 `LoopScope.say`）。 */
+export function runtimeNote(text: string): AgentHistoryRecord {
+  return { kind: "text", role: "user", text, source: "runtime", nudge: true };
 }
 
 export function assistantToolsRecord(

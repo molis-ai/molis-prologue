@@ -136,8 +136,8 @@ describe("循环里的重复提醒", () => {
     expect(JSON.stringify(notices)).not.toContain("missing.ts");
     const bodies = probe.bodies ?? [];
     const noted = bodies.map((body) => body.split("The same tool call, with the same arguments, was made 3 times in a row").length - 1);
-    // 一次性：只在紧接着的那一次请求里出现（第 3、第 6 次失败之后的第 4、第 7 次请求），之后的请求里没有、也不堆。
-    expect(noted).toEqual([0, 0, 0, 1, 0, 0, 1, 0]);
+    // 第 3、第 6 次失败之后各说一次（第 4、第 7 次请求起），说过的留在原处，不重复说。
+    expect(noted).toEqual([0, 0, 0, 1, 1, 1, 2, 2]);
     // 那句话不叫它停，也不写工具名（工具名只在事件里）。
     expect(bodies[3]).toContain("The run has not been stopped.");
     expect(bodies[3]).not.toMatch(/"read" was called|read was called/);

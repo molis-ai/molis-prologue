@@ -531,10 +531,12 @@ export type ModelEvent =
       references: readonly { readonly receiptId: string; readonly id: string; readonly version: number }[];
       parts: readonly { readonly index: number; readonly tokens: number; readonly form: "entry" | "excerpt" | "summary" }[];
     }>
+  /** 运行时自己对模型说了一句（还没做完、什么都没说、被截断、收工钩子的理由、重复提醒）。它留在说的地方，下一跑的历史里也在。 */
+  | Readonly<{ type: "runtime-said"; text: string }>
   /**
    * 重复提醒：连续失败、同一工具同一参数连着失败、或同一段文本重复到了阈值（`config.agent.repeatNotice`）。
    *
-   * **不是终态，这一跑照常往下走。** 模型同时在下一次请求里看见一句中立的说明；App 可以拿它给人一个
+   * **不是终态，这一跑照常往下走。** 模型同时看见一句中立的说明；App 可以拿它给人一个
    * 温和的提醒和一键停止。只带种类、次数和工具名，不带参数和正文。提醒过一次要再连续一整轮才再发。
    */
   | Readonly<{
