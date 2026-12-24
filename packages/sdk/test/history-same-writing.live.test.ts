@@ -427,3 +427,70 @@ it.each(PROTOCOLS.flatMap((protocol) => (["同一个进程", "重启过"] as con
     expect(one.refused).toEqual([]);
   }, { binds: protocol === "anthropic-compatible" });
 });
+
+it.each(PROTOCOLS)("重启过以后，回答过的那一步改用数据说，再整理时问之前说的那句也还在（%s）", async (protocol) => {
+  const params = protocol === "openai-compatible" ? { reasoningReplay: true } : { thinking: "adaptive" as const };
+  await bench(protocol, async (one) => {
+    const compactor = () => Promise.resolve("SUMMARY"), agent = { toolNames: ["read", "ask-user"] };
+    const ask: Reply = { thinking: "THOUGHT ask", text: "BEFORE THE QUESTION.", calls: [["ask-user", { why: "to go on", questions: [{ prompt: "Which colour?", options: ["TEAL", "AMBER"] }] }]] };
+    const asked = new Set<string>();
+    await one.run("ONE", [ask, ...reads("a")], { params, compactor, agent }, (event) => {
+      if (event.type !== "awaiting-input" || asked.has(event.pendingRef.id)) return;
+      asked.add(event.pendingRef.id);
+      void one.runtime.effects.answer(event.pendingRef, { kind: "questionnaire", answers: [{ question: 0, indexes: [0] }] });
+    });
+    await one.restart();
+    let results = 0;
+    await one.run("TWO", reads("abcd"), { params, compactor, agent }, (event, control) => { if (event.type === "tool-result" && ++results === 3) control.compact(); });
+    const at = one.bodies.length - 1;
+    // The thinking did not outlive the process, so the step is told as data; the sentence in front of it stays with it.
+    expect(JSON.stringify(one.bodies[at]!.messages)).toMatch(/BEFORE THE QUESTION\.[^]*historical context-data[^]*Which colour\?[^]*TEAL[^]*SUMMARY/);
+    await one.run("THREE", [], { params, compactor, agent });
+    opensTheSame(one, at);
+    expect(one.refused).toEqual([]);
+  }, { binds: protocol === "anthropic-compatible", lines: 8 });
+});
+
+it.each(PROTOCOLS)("停着的时候整理，停在一句话和它的调用中间：那一步改用数据说，要回传思考的端点不会拒收（%s）", async (protocol) => {
+  const params = protocol === "openai-compatible" ? { reasoningReplay: true } : { thinking: "adaptive" as const }, split = new Set<boolean>();
+  for (const keepTailRatio of [0.1, 0.2, 0.25, 0.3, 0.4, 0.5]) for (const ends of [{ thinking: "THOUGHT end", text: "Done." }, { text: "Done." }]) await bench(protocol, async (one) => {
+    const compactor = () => Promise.resolve("SUMMARY"), agent = { toolNames: ["read"] };
+    const steps = [..."abcd"].map((name): Reply => ({ thinking: `THOUGHT ${name}`, text: `Reading ${name}.${" word".repeat(100)}`, calls: [["read", { path: `${name}.txt` }]] }));
+    await one.run("ONE", [...steps, ends], { params, compactor, agent });
+    const { ref: rootRef } = await one.runtime.workspace.authorize({ path: join(one.dir, "project") });
+    expect(await one.runtime.compactSession({ session: one.session, rootRef, compactor, start: { protocol, model: "m", ...one.at }, agent, context: { keepTailRatio } })).toMatchObject({ status: "compacted" });
+    const at = one.bodies.length;
+    await one.run("TWO", [steps[0]!], { params, compactor, agent });
+    expect(one.refused).toEqual([]);
+    expect(pendingTools(JSON.stringify(one.bodies[at]))).toBe(false);
+    split.add(JSON.stringify(one.bodies[at]!.messages).includes("[historical tool-result"));
+    const last = one.bodies.length - 1;
+    await one.run("THREE", [], { params, compactor, agent });
+    opensTheSame(one, last);
+    expect(one.refused).toEqual([]);
+  }, { binds: protocol === "anthropic-compatible", replays: protocol === "openai-compatible", lines: 20 });
+  // Some of the cuts did fall between the two, or this shows nothing.
+  expect(split).toContain(true);
+}, 30_000);
+
+it.each([["两份都切成几段的长文件", ["goal", "doc"], 3], ["名字里有两个冒号", ["app::goal", "app::doc"], 1]] as const)("%s：这一跑压过之后，下一跑两份都在，一段不少", async (_what, names, many) => {
+  await bench("anthropic-compatible", async (one) => {
+    const compactor = () => Promise.resolve("SUMMARY"), agent = { toolNames: ["read"] }, marks = names.flatMap((name) => Array.from({ length: many }, (_, part) => `<${name} ${String(part)}>`));
+    const textResources = await Promise.all(names.map(async (name) => {
+      const bytes = new TextEncoder().encode(marks.filter((mark) => mark.startsWith(`<${name} `)).map((mark) => mark.repeat(100).slice(0, 1_000)).join(""));
+      const stage = one.runtime.resources.stage({ mediaKind: "text", byteLength: bytes.byteLength, label: "told" });
+      stage.write(bytes);
+      return { ref: (await stage.publishDurable()).ref, as: "original" as const, stays: name };
+    }));
+    let results = 0;
+    const held = () => marks.map((mark) => JSON.stringify(one.bodies.at(-1)!.messages).includes(mark.repeat(20)));
+    await one.run("ONE", reads("abcdab").map(({ thinking: _none, ...reply }) => reply), { compactor, agent: { ...agent, mount: { textResources } } }, (event, control) => { if (event.type === "tool-result" && ++results === 5) control.compact(); });
+    expect(JSON.stringify(one.bodies.at(-1)!.messages)).toContain("SUMMARY");
+    expect(held()).toEqual(marks.map(() => true));
+    const at = one.bodies.length - 1;
+    await one.restart();
+    await one.run("TWO", [], { compactor, agent });
+    opensTheSame(one, at);
+    expect(held()).toEqual(marks.map(() => true));
+  }, { config: { context: { maxUntrustedChars: 1_000 } } });
+});

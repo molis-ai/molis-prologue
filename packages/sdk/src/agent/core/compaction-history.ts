@@ -231,7 +231,7 @@ export function openingToHistory(
 
 /** One reply is one record, however many rows tell it: its text, then its calls. Returns the reply the last record belongs to. */
 function pushAsWritten(out: AgentHistoryRecord[], wire: HistoryWire, reply: string | undefined,
-  from: Pick<AgentOpeningMessage, "cursor" | "observationIds">): string | undefined {
+  from: Pick<AgentOpeningMessage, "cursor" | "observationIds" | "preserve">): string | undefined {
   if (wire.kind === "result") {
     out.push({ ...toolResultRecord(wire), ...(from.cursor && { cursor: from.cursor }), ...(from.observationIds && { observationIds: from.observationIds }) });
     return undefined;
@@ -241,7 +241,8 @@ function pushAsWritten(out: AgentHistoryRecord[], wire: HistoryWire, reply: stri
     const text = (last?.text ?? "") + piece.text;
     const calls = [...(last?.kind === "assistant-tools" ? last.calls : []), ...(wire.kind === "call" ? [wire.call] : [])];
     reply = key;
-    out.push({ ...(calls.length > 0 ? assistantToolsRecord(text, calls) : { kind: "text", role: "assistant", text, source: "assistant" }), ...(reply !== undefined && { reply }), ...(from.cursor && { cursor: from.cursor }) });
+    // Kept word for word on its own account only: with its calls, how the step ended decides (`compactionProjection`).
+    out.push({ ...(calls.length > 0 ? assistantToolsRecord(text, calls) : { kind: "text", role: "assistant", text, source: "assistant", ...(from.preserve && { preserve: true }) }), ...(reply !== undefined && { reply }), ...(from.cursor && { cursor: from.cursor }) });
   }
   return reply;
 }

@@ -46,7 +46,7 @@ export function hasThinking(record: AgentHistoryRecord): boolean {
 }
 
 /** 这几块说的就是这几条调用。工具名是线上的写法，由协议适配器去对。 */
-export function sameCalls(blocks: Blocks, calls: readonly Pick<ToolCall, "id" | "input">[]): boolean {
+function sameCalls(blocks: Blocks, calls: readonly Pick<ToolCall, "id" | "input">[]): boolean {
   const own = blocks.filter(block => block.type === "tool_use");
   return own.length === calls.length && own.every((block, at) => block.id === calls[at]!.id && sameJsonValue(block.input, calls[at]!.input));
 }
@@ -59,14 +59,16 @@ export function wantsThinking(target: Pick<NativeContinuationTarget, "protocol">
 
 /**
  * 前几跑的回复接上它自己的思考。留着的那一份字和调用都和这一段一样才接，所以接上去只会多出思考，说过的话一个字不会变；
- * 一段回复的正文和调用没有落在同一条里，也不接。
+ * 一段回复的正文和调用没有落在同一条里（整理停在它们中间，前面那句已经不在了），也不接。
+ *
+ * 思考在手上的那一步还能不能以调用的样子送，只在这里定：接不上的，这个目标可能会拒收，改用数据说（`tellGoneSteps`）。
  */
 export function bringThinking(history: AgentHistoryRecord[], earlier: RunThinking["earlier"], target: NativeContinuationTarget): void {
   for (const [at, record] of history.entries()) {
     const step = record.reply === undefined ? undefined : earlier.get(record.reply);
-    if (step !== undefined && record.kind !== "tool-result" && step.text === record.text && sameCalls(step.native, record.kind === "text" ? [] : record.calls)) {
-      history[at] = { ...record, ...step, nativeTarget: target };
-    }
+    if (step === undefined || record.kind === "tool-result") continue;
+    if (step.text === record.text && sameCalls(step.native, record.kind === "text" ? [] : record.calls)) history[at] = { ...record, ...step, nativeTarget: target };
+    else if (record.kind === "assistant-tools") history[at] = { ...record, nativeTarget: target };
   }
 }
 

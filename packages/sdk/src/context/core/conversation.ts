@@ -204,7 +204,7 @@ interface SameWriting {
   /** Whether that Run can page through a stored result. */
   readonly pages: boolean;
   /** Whether the provider takes this step as it was written: with the reasoning behind it where it asks for that and it is at hand. */
-  readonly takes: (reply: ReplySource, calls: readonly StepCall[]) => boolean;
+  readonly takes: (reply: ReplySource) => boolean;
 }
 
 /**
@@ -218,7 +218,7 @@ function isOneStep(rows: readonly TrackedHistoryMessage[], same: SameWriting, se
   const calls = wires.flatMap(wire => wire?.kind === "call" ? [wire.call] : []), ids = calls.map(call => call.id);
   if (!wires.slice(answers).every(wire => wire?.kind === "result") || said[0]?.callId === undefined ||
       said.some(one => one.callId !== said[0]!.callId || one.protocol !== same.protocol || one.model !== same.model) ||
-      new Set(ids).size !== ids.length || ids.some(id => sentIds.has(id)) || !same.takes(said[0], calls)) return false;
+      new Set(ids).size !== ids.length || ids.some(id => sentIds.has(id)) || !same.takes(said[0])) return false;
   for (const id of ids) sentIds.add(id);
   return true;
 }

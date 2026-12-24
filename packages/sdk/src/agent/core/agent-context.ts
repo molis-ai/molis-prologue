@@ -432,6 +432,8 @@ export function packToRecipeAndOpening(
     }
   }
   const projection = canonical === undefined ? undefined : projectMemoryItems(pack.items, canonical);
+  /** How many parts each named text has shown so far. */
+  const parts = new Map<string, number>();
   for (const [index, item] of pack.items.entries()) {
     if (item.trust === "instruction" && item.source !== "user") {
       recipe.push({ role: "system", text: item.text, ...(item.zone === "dynamic" ? { zone: "dynamic" as const } : {}) });
@@ -439,13 +441,15 @@ export function packToRecipeAndOpening(
     }
     const origin = boundedCompactionOrigin(item.origin);
     const skillAccess = skills?.get(item);
+    const name = item.stays && toldName.text(item.stays.name), part = parts.get(name ?? "") ?? 0;
+    if (name !== undefined) parts.set(name, part + 1);
     (item.envelope ? letters : opening).push({
       role: "user",
       text: contextItemMessageText(item),
       source: compactionSourceFromPack(item.source),
       // Required holds for as long as this Run lasts, whether the text goes with it or stays. Later Runs decide for themselves.
       preserve: item.source === "user" || item.required,
-      ...(item.stays ? { told: { name: toldRow(toldName.text(item.stays.name), opening.filter(one => one.origin === origin && one.told).length) } } : memoryStays && item.memory ? { told: { name: toldName.memory(item.memory.ref.id) } } : {}),
+      ...(name !== undefined ? { told: { name: toldRow(name, part) } } : memoryStays && item.memory ? { told: { name: toldName.memory(item.memory.ref.id) } } : {}),
       ...(item.stays && { observationIds: [item.stays.resource] }),
       ...(index === lastUserIndex ? { attachHere: true as const } : {}),
       ...(skillAccess && { skillAccess }),
