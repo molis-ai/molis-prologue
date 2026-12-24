@@ -19,6 +19,7 @@ import {
   openingToHistory,
   partitionCompactible,
   toCompactionRecord,
+  toldIn,
   type AgentOpeningMessage,
 } from "./compaction-history.js";
 import { observationLoss, refreshObservations, type ObservationScope } from "./loop-boundary.js";
@@ -88,6 +89,7 @@ export async function compactStoredHistory(input: {
     ...(built.history.some(record => record.released) && { released: true as const }),
     parts: built.history.flatMap(record => record.snapshot ? [record.snapshot.part] : []),
     covered: coveredBy(projected, built.history),
+    told: toldIn(built.history),
   }, check);
   return { status: "compacted", replaced: built.replaced, usage };
 }

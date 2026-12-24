@@ -55,7 +55,7 @@ export interface ToldRow extends Pick<TrackedHistoryMessage, "text" | "origin" |
 
 /** Session-only facts, never supplied by a context-pack implementation. */
 export interface TrackedHistoryMessage extends ConversationHistoryMessage {
-  readonly told?: ToldRow["told"];
+  readonly told?: ToldRow["told"] & { readonly runId: string };
   readonly memory?: ContextMemoryProjection;
   readonly wire?: HistoryWire;
   readonly snapshot?: SnapshotPart;
@@ -220,7 +220,8 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
   /** The App's limit for one piece of data. What a Run opened with was cut to it. */
   readonly maxUntrustedChars?: number;
   readonly snapshot?: { readonly parts: readonly ProjectedSnapshotPart[]; readonly sources?: readonly string[]; readonly released?: true;
-    readonly covered: readonly { readonly runId: string; readonly through: number | "end"; readonly keepOpening?: true }[] } | undefined;
+    /** `told`: what that Run was told at its opening and the compaction left standing, by name. */
+    readonly covered: readonly { readonly runId: string; readonly through: number | "end"; readonly keepOpening?: true; readonly told?: readonly string[] }[] } | undefined;
 }): readonly TrackedHistoryMessage[] {
   const covered = new Map(tracking?.snapshot?.covered.map(entry => [entry.runId, entry]));
   const out: TrackedHistoryMessage[] = [];
@@ -305,7 +306,7 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
         continue;
       }
       if (entry.kind === "told") {
-        out.push(...entry.items.flatMap(item => (tracking?.told?.(item) ?? []).map(row => ({ role: "user" as const, ...row, ...(item === notice && { preserve: true }) }))));
+        out.push(...entry.items.flatMap(item => (tracking?.told?.(item) ?? []).map(row => ({ role: "user" as const, ...row, told: { ...row.told, runId: turn.runRef.id }, ...(item === notice && { preserve: true }) }))));
         continue;
       }
       if (entry.kind === "steer-applied") {
@@ -422,7 +423,7 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
       let at = start;
       for (let i = start; i <= end; i++) {
         const item = out[i]!;
-        if (i > boundary || (item.preserve && !item.settled)) out[at++] = item;
+        if (i > boundary || (item.preserve && !item.settled) || (item.told && covered.get(runId)?.told?.includes(item.told.name))) out[at++] = item;
         else if (item.settled && item.receipt !== undefined) {
           out[at++] = { role: "user", text: item.receipt, origin: item.origin, source: "tool-result", preserve: true, receipt: item.receipt,
             ...(item.standing && { standing: true as const }), ...(item.observationIds && { observationIds: item.observationIds }) };

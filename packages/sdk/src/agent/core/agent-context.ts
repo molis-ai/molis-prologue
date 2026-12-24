@@ -37,7 +37,7 @@ import {
   type RelevanceJudge,
 } from "../../context/core/index.js";
 
-import type { AgentOpeningMessage } from "./compaction-history.js";
+import { toldName, type AgentOpeningMessage } from "./compaction-history.js";
 import type { QueuedInput } from "../../session/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
 import type { WorkspaceReader } from "../../workspace/core/index.js";
@@ -401,7 +401,7 @@ export function packToRecipeAndOpening(
     readonly preserve: boolean;
     readonly attachHere?: true;
     readonly memory?: ContextMemoryProjection;
-    readonly told?: true;
+    readonly told?: NonNullable<AgentOpeningMessage["told"]>;
     readonly observationIds?: readonly string[];
     readonly skillAccess?: () => boolean;
   }[];
@@ -415,7 +415,7 @@ export function packToRecipeAndOpening(
     readonly preserve: boolean;
     readonly attachHere?: true;
     readonly memory?: ContextMemoryProjection;
-    readonly told?: true;
+    readonly told?: NonNullable<AgentOpeningMessage["told"]>;
     readonly observationIds?: readonly string[];
     readonly skillAccess?: () => boolean;
   }[] = [];
@@ -440,9 +440,9 @@ export function packToRecipeAndOpening(
       role: "user",
       text: contextItemMessageText(item),
       source: compactionSourceFromPack(item.source),
-      // What stays in the conversation is not pinned there: the next compaction may take it, and then it is told again.
-      preserve: item.source === "user" || (item.required && !item.stays),
-      ...((item.stays || (memoryStays && item.memory)) && { told: true as const }),
+      // Required holds for as long as this Run lasts, whether the text goes with it or stays. Later Runs decide for themselves.
+      preserve: item.source === "user" || item.required,
+      ...(item.stays ? { told: { name: toldName.text(item.stays.name) } } : memoryStays && item.memory ? { told: { name: toldName.memory(item.memory.ref.id) } } : {}),
       ...(item.stays && { observationIds: [item.stays.resource] }),
       ...(index === lastUserIndex ? { attachHere: true as const } : {}),
       ...(skillAccess && { skillAccess }),
@@ -465,7 +465,7 @@ export function recordedOpening(history: readonly ConversationHistoryMessage[], 
       preserve: message.preserve,
       ...(original?.snapshot && { snapshot: original.snapshot }),
       ...(original?.wire && { wire: original.wire }),
-      ...(original?.told && { told: true as const }),
+      ...(original?.told && { told: { name: original.told.name, runId: original.told.runId } }),
       ...(original?.memory && { memory: original.memory }),
       ...(message.observationIds && { observationIds: message.observationIds }),
       ...(original?.cursor && { cursor: original.cursor }),

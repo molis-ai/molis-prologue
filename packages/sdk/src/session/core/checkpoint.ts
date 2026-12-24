@@ -9,7 +9,9 @@ export const CHECKPOINT_KIND = "compaction-checkpoint";
 
 /** Last covered result, counted from the beginning of a Run. A terminal turn
  * can also be covered in full. Never describes editable transcript indexes. */
-type Coverage = { readonly keepOpening?: true; readonly runId: string; readonly through: number | "end" };
+type Coverage = { readonly keepOpening?: true; readonly runId: string; readonly through: number | "end";
+  /** What this Run was told at its opening and is still there word for word, by name. */
+  readonly told?: readonly string[] };
 /**
  * What a later Run opens from. It is used whole or not at all: the covered stretch is left out only because the parts, or the note
  * that content was `released`, stand in for it.
@@ -27,7 +29,9 @@ export interface SessionCheckpoint {
      * `volatile`: the parts may not outlive this Run. Nothing is saved then: with neither them nor the turns they stand for, a
      * later Run would see less than this one did. What was saved before still holds and stays.
      */
-    next: { readonly volatile: boolean; readonly released?: true; readonly sources?: readonly string[]; readonly parts: readonly SnapshotPart[]; readonly covered: readonly { readonly runId?: string; readonly through: number | "end" }[] },
+    next: { readonly volatile: boolean; readonly released?: true; readonly sources?: readonly string[]; readonly parts: readonly SnapshotPart[]; readonly covered: readonly { readonly runId?: string; readonly through: number | "end" }[];
+      /** What was told at an opening and is still in the history, of this Run (no `runId`) or an earlier one. */
+      readonly told?: readonly { readonly runId?: string; readonly name: string }[] },
     beforeDispatch: () => void,
   ): Promise<void>;
 }
@@ -40,7 +44,8 @@ function validSnapshot(data: unknown, binding: string, turns: ReadonlyMap<string
       !Array.isArray(data.covered) || data.covered.length > turns.size) return false;
   const seen = new Set<string>();
   for (const item of data.covered as unknown[]) {
-    if (!isPlainRecord(item) || (item.keepOpening !== undefined && item.keepOpening !== true) || typeof item.runId !== "string" || seen.has(item.runId)) return false;
+    if (!isPlainRecord(item) || (item.keepOpening !== undefined && item.keepOpening !== true) ||
+        (item.told !== undefined && !(Array.isArray(item.told) && item.told.every(name => typeof name === "string"))) || typeof item.runId !== "string" || seen.has(item.runId)) return false;
     const count = turns.get(item.runId);
     if (count === undefined || (item.through !== "end" &&
         (typeof item.through !== "number" || !Number.isSafeInteger(item.through) || item.through <= 0 || item.through > count))) return false;
@@ -99,6 +104,10 @@ export async function openSessionCheckpoint(input: {
         const runId = item.runId ?? parentRunId;
         const keepOpening = !item.runId || merged.get(runId)?.keepOpening;
         merged.set(runId, { runId, through: item.through, ...(keepOpening && { keepOpening: true }) });
+      }
+      for (const [runId, { told: _before, ...item }] of merged) {
+        const told = [...new Set(next.told?.flatMap(one => (one.runId ?? parentRunId) === runId ? [one.name] : []))];
+        merged.set(runId, { ...item, ...(told.length > 0 && { told }) });
       }
       const secureBody = new TextEncoder().encode(JSON.stringify({
         binding, parentRunId, anchorSeq, parts: next.parts, covered: [...merged.values()],

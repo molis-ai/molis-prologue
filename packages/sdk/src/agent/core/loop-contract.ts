@@ -312,6 +312,7 @@ export type PublishCheckpoint = (next: {
   readonly sources?: readonly string[];
   readonly parts: readonly import("../../context/core/index.js").SnapshotPart[];
   readonly covered: readonly { readonly runId?: string; readonly through: number | "end" }[];
+  readonly told?: readonly { readonly runId?: string; readonly name: string }[];
 }, assertActive: () => void) => Promise<void>;
 
 export type AgentLoop = (input: AgentLoopInput) => Promise<void>;

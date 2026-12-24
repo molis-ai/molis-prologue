@@ -3,13 +3,14 @@
  * 「这一跑在哪块板上、拿着哪一步」。它们排在任务之后、第一步之前；以前每一跑都换一份、下一跑又拿掉，后面的步骤因此全读不到缓存。
  *
  * 事件账只记是哪一份（`opening-told`），这里按引用重读：资料撤了、记忆删了改了，那一行就没有了，账、导出和审计里也没有它的正文可撤。
- * 留着的那几行和人说的话不同，不钉在窗口里：压缩可以拿走，拿走了、或者内容变了，才再说一次。
+ * 这一跑挂着的（前几跑说过、这一跑又挂的也算），到这一跑结束压缩都拿不走，和没起名字的固定资料一样；前几跑说过、这一跑没挂的，压缩可以
+ * 写进摘要。拿走了、或者内容变了，才再说一次。压过之后还在的，检查点记着名字，下一跑照样在原处。
  */
 import { contextItem, contextItemMessageText, type ToldRow, type TrackedHistoryMessage } from "../../context/core/index.js";
 import type { OpeningTold, ResourceBinding } from "../../model/core/index.js";
 import type { ResourceStore } from "../../resource/core/index.js";
 import { readFrozenTextMaterials, revalidateTextResourceBindings, type FrozenTextMaterial } from "./agent-materials.js";
-import type { AgentOpeningMessage } from "./compaction-history.js";
+import { toldName, type AgentOpeningMessage } from "./compaction-history.js";
 import type { MountedText } from "./start-input.js";
 import type { StandingMemory } from "./agent-memory-context.js";
 
@@ -17,6 +18,7 @@ type Entry = { readonly kind: string; readonly items?: readonly OpeningTold[]; r
 type Turns = readonly { readonly runRef: { readonly id: string }; readonly entries: readonly Entry[] }[];
 type ToldText = Extract<OpeningTold, { kind: "text" }>;
 const BOARD = "runtime:board";
+const nameOf = (one: OpeningTold): string => one.kind === "text" ? toldName.text(one.name) : one.kind === "memory" ? toldName.memory(one.memory) : BOARD;
 /** 这一次调用里可能换过手上的步骤：直接调的，写在脚本里的；配方里有哪几步这里看不见，也算。多说一次不会错，少说一次会。 */
 const mayTakeUpStep = (one: { readonly name?: unknown; readonly input?: Entry["input"] }): boolean => one.name === "board-open" || one.name === "invoke-skill" ||
   (one.name === "run-script" && Array.isArray(one.input?.steps) && one.input.steps.some((step: { readonly call?: unknown } | null) => mayTakeUpStep({ name: step?.call })));
@@ -36,10 +38,10 @@ export function openingsTold(turns: Turns, store: ResourceStore) {
   const stand = (id: string, binding: ResourceBinding): void => { behind.set(id, [...behind.get(id) ?? [], binding]); };
   for (const one of turns.flatMap(itemsOf)) if (one.kind === "text" && !behind.has(one.resource)) stand(one.resource, bindingOf(one));
   const texts = new Map<OpeningTold, readonly FrozenTextMaterial[]>();
-  /** 摘要盖过的那几跑不用再读：说过的已经在摘要里了。 */
-  const uncovered = (covered: readonly { readonly runId: string }[] | undefined): readonly OpeningTold[] => {
-    const gone = new Set(covered?.map(one => one.runId));
-    return turns.filter(turn => !gone.has(turn.runRef.id)).flatMap(itemsOf);
+  /** 摘要盖过的那几跑，只读压缩留下的那几样：别的已经在摘要里了。 */
+  const uncovered = (covered: readonly { readonly runId: string; readonly told?: readonly string[] }[] | undefined): readonly OpeningTold[] => {
+    const left = new Map(covered?.map(one => [one.runId, one.told ?? []]));
+    return turns.flatMap(turn => itemsOf(turn).filter(item => left.get(turn.runRef.id)?.includes(nameOf(item)) ?? true));
   };
   const said = turns.flatMap(turn => turn.entries);
   return {
@@ -65,7 +67,7 @@ export function openingsTold(turns: Turns, store: ResourceStore) {
     },
     rows(memories: readonly StandingMemory["item"][], maxChars: number | undefined): (item: OpeningTold) => readonly ToldRow[] {
       return item => {
-        const told = { name: item.kind === "text" ? `text:${item.name}` : item.kind === "memory" ? `memory:${item.memory}` : BOARD, telling: item };
+        const told = { name: nameOf(item), telling: item };
         if (item.kind === "runtime") return [{ text: item.text, origin: BOARD, source: "runtime", told }];
         if (item.kind === "memory") {
           return memories.filter(({ memory }) => memory!.ref.id === item.memory && memory!.version === item.version && memory!.receiptId === item.receiptId)
@@ -87,6 +89,18 @@ function newestTold(history: readonly TrackedHistoryMessage[]): ReadonlyMap<stri
     else newest.set(row.told.name, [row]);
   }
   return newest;
+}
+
+/** 挂上的这几份里，会话里最后说的已经就是这几个字的。整个这一跑它们都要在，所以标成压缩拿不走。 */
+export function heldByMounts(input: Pick<Parameters<typeof tellOpening>[0], "texts" | "bindings" | "maxChars"> & { readonly history: readonly TrackedHistoryMessage[] }) {
+  const newest = newestTold(input.history), held = new Map<string, readonly TrackedHistoryMessage[]>();
+  for (const { stays: name } of input.bindings) {
+    if (name === undefined) continue;
+    const rows = newest.get(toldName.text(name)), own = input.texts.filter(one => one.stays?.name === name);
+    if (rows?.length === own.length && own.every((one, at) => rows[at]!.text === toldText(one, input.maxChars))) held.set(name, rows);
+  }
+  const pinned = new Set([...held.values()].flat());
+  return { held, history: pinned.size < 1 ? input.history : input.history.map(row => pinned.has(row) ? { ...row, preserve: true as const } : row) };
 }
 
 /**
@@ -116,20 +130,18 @@ export function tellOpening(input: {
     : `Task board ${JSON.stringify(board.board)}; ${board.node === undefined ? "you hold no step" : `you hold step ${JSON.stringify(board.node)}`}.`}`;
   // Without a board there is only something to say when an earlier line would still be read as true.
   if (board === undefined ? said !== undefined && said !== line : said !== line || told.boardMoved) {
-    notice.push({ role: "user", source: "runtime", origin: BOARD, preserve: true, told: true, text: line });
+    notice.push({ role: "user", source: "runtime", origin: BOARD, preserve: true, told: { name: BOARD }, text: line });
     items.push({ kind: "runtime", text: line });
   }
-  const again = new Set<string>();
+  const { held, history: opened } = heldByMounts({ texts: input.texts, bindings, maxChars, history: history ?? [] });
   for (const { ref, as, stays: name } of bindings) {
     if (name === undefined) continue;
-    const held = newest.get(`text:${name}`), own = input.texts.filter(one => one.stays?.name === name);
-    if (held?.length === own.length && own.every((one, at) => held[at]!.text === toldText(one, maxChars))) {
-      again.add(name);
-      told.stand(held[0]!.observationIds![0]!, { ref, as });
-    } else {
+    const rows = held.get(name);
+    if (rows !== undefined) told.stand(rows[0]!.observationIds![0]!, { ref, as });
+    else {
       told.stand(ref.id, { ref, as });
       items.push({ kind: "text", name, resource: ref.id, revision: ref.revision, as });
     }
   }
-  return { notice, items, texts: input.texts.filter(one => one.stays === undefined || !again.has(one.stays.name)) };
+  return { notice, items, history: history && opened, texts: input.texts.filter(one => one.stays === undefined || !held.has(one.stays.name)) };
 }

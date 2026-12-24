@@ -72,7 +72,7 @@ export type AgentHistoryRecord = WireMessage & Dispatchable & {
   readonly observationIds?: readonly string[];
   readonly cursor?: { readonly runId?: string; readonly through: number | "end" };
   /** Told at an opening, to stay there. Withdrawn, it goes without a trace: nothing answers to it on the wire. */
-  readonly told?: true;
+  readonly told?: { readonly name: string; readonly runId?: string };
   /** Run-local. Skill data is never carried into another Run by replay. */
   readonly skillAccess?: () => boolean;
   readonly snapshot?: ProjectedSnapshotPart;
@@ -118,7 +118,7 @@ export type AgentOpeningMessage = {
   readonly snapshot?: SnapshotPart;
   /** An earlier Run's step as the loop had it. `text` says the same thing as data, for a loop that does not read this. */
   readonly wire?: HistoryWire;
-  readonly told?: true;
+  readonly told?: { readonly name: string; readonly runId?: string };
   readonly role: "system" | "user" | "assistant";
   readonly text: string;
   readonly source?: ContextCompactionSource;
@@ -211,7 +211,7 @@ export function openingToHistory(
       ...(message.skillAccess && { skillAccess: message.skillAccess }),
       ...(message.observationIds && { observationIds: message.observationIds }),
       ...(message.cursor && { cursor: message.cursor }),
-      ...(message.told && { told: true as const }),
+      ...(message.told && { told: message.told }),
       ...(message.toolCall && { toolCall: true as const }),
       ...(message.toolRound && { toolRound: message.toolRound }),
       ...(message.settled && { settled: true as const }),
@@ -569,6 +569,14 @@ export function compactionProjection(history: readonly AgentHistoryRecord[], ski
 export function coveredBy(before: readonly AgentHistoryRecord[], after: readonly AgentHistoryRecord[]) {
   const kept = new Set(after.flatMap(record => record.cursor && !isReceiptLine(record) ? [record.cursor] : []));
   return before.flatMap(record => record.cursor && !kept.has(record.cursor) ? [record.cursor] : []);
+}
+
+/** What is told at an opening goes by a name: the App's for a text, the id for a memory. The two never meet. */
+export const toldName = { text: (name: string): string => `text:${name}`, memory: (id: string): string => `memory:${id}` };
+
+/** What was told at an opening and is still here: a later Run finds it where it stood, though its Run is covered. */
+export function toldIn(history: readonly AgentHistoryRecord[]) {
+  return history.flatMap(record => record.told ? [record.told] : []);
 }
 
 /** What one result of a reduced round leaves in history. It keeps its sources: a withdrawn one still takes the line with it. */

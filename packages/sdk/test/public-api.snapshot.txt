@@ -1441,7 +1441,10 @@ export type AgentOpeningMessage = {
     readonly skillAccess?: () => boolean;
     readonly snapshot?: SnapshotPart;
     readonly wire?: HistoryWire;
-    readonly told?: true;
+    readonly told?: {
+        readonly name: string;
+        readonly runId?: string;
+    };
     readonly role: "system" | "user" | "assistant";
     readonly text: string;
     readonly source?: ContextCompactionSource;
