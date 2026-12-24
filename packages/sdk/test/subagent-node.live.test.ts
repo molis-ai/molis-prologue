@@ -2606,12 +2606,13 @@ describe("subagent-user-input", () => {
     expect(await runtime.subagents.send(message)).toEqual({ ...receipt, replayed: true });
     observed.control.resume(); await finished(observed.run);
     await vi.waitFor(() => expect(runtime.subagents.get(child.ref)?.state).toBe("completed"));
-    const opening = (await observed.childSession.replay(child.run)).filter((event): event is Extract<ModelEvent, { type: "prompt" }> => event.type === "prompt" && event.steerId === undefined);
+    const events = await observed.childSession.replay(child.run);
+    const opening = events.filter((event): event is Extract<ModelEvent, { type: "prompt" }> => event.type === "prompt" && event.steerId === undefined);
     expect(opening.filter(event => event.role === "user").map(event => event.text)).toEqual([expectedTask]);
-    // The child, too, is told first which board and step it holds; its step protocol follows.
-    const systems = opening.filter(event => event.role === "system").map(event => event.text);
-    expect(systems[0]).toMatch(/^Task board "[^"]+"; you hold step "root\.kid"\.$/);
-    const protocol = systems.find(text => !text.startsWith("Task board "))!;
+    // The child, too, is told which board and step it holds: by the runtime, behind its task. Its step protocol is its system prompt.
+    const told = events.flatMap(event => event.type === "opening-told" ? event.items : []);
+    expect(told).toEqual([{ kind: "runtime", text: expect.stringMatching(/^\[Runtime notice[^\n]*\nTask board "[^"]+"; you hold step "root\.kid"\.$/) }]);
+    const [protocol = ""] = opening.filter(event => event.role === "system").map(event => event.text);
     expect(protocol).toContain("board-read"); expect(protocol).toContain("board-report");
     expect(protocol).not.toContain("MODEL_TITLE_MUST_STAY_USER");
     expect(protocol.includes("HOOK_SYSTEM")).toBe(rewrite);

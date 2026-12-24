@@ -1,6 +1,7 @@
 import { createPrologueError, type ClockReading } from "../../kernel/core/index.js";
-import { contextItemMessageText, createConservativeCounter, inboundHoldSpans, includeSplitWarnings, untrustedTextEnd, type ContextPack } from "../../context/core/index.js";
+import { contextItemMessageText, createConservativeCounter, inboundHoldSpans, includeSplitWarnings, untrustedTextEnd, type ContextItem, type ContextPack } from "../../context/core/index.js";
 import type { ResourceBinding } from "../../model/core/index.js";
+import type { MountedText } from "./start-input.js";
 import { readAllBytes, type ResourceStore } from "../../resource/core/index.js";
 
 function textMaterialOrigin(ref: { readonly id: string; readonly revision: number }): string {
@@ -11,6 +12,7 @@ export interface FrozenTextMaterial {
   readonly text: string;
   readonly origin: string;
   readonly required: true;
+  readonly stays?: ContextItem["stays"];
   readonly crossingRules?: readonly string[];
 }
 
@@ -126,7 +128,7 @@ function assertAvailability(
  */
 export async function readFrozenTextMaterials(input: {
   readonly store: ResourceStore;
-  readonly bindings: readonly ResourceBinding[];
+  readonly bindings: readonly MountedText[];
   readonly maxItems: number;
   readonly resourceMaxBytes: number;
   readonly defaultWindowTokens?: number;
@@ -153,8 +155,10 @@ export async function readFrozenTextMaterials(input: {
     const bytes = await readAllBytes(input.store, binding.ref, maxBytes);
     assertAvailability(input.store, binding, (await input.now()).wallTimeMs);
     inspectExact(input.store, binding);
-    for (const part of textMaterialParts(decodeUtf8(bytes), textMaterialOrigin(binding.ref), input.maxUntrustedChars, budget)) {
-      out.push(part);
+    // Which resource it came from says nothing to the model about a text with a name, and would make the same words look new.
+    const origin = binding.stays === undefined ? textMaterialOrigin(binding.ref) : `told:${binding.stays}`;
+    for (const part of textMaterialParts(decodeUtf8(bytes), origin, input.maxUntrustedChars, budget)) {
+      out.push(binding.stays === undefined ? part : Object.freeze({ ...part, stays: { name: binding.stays, resource: binding.ref.id } }));
     }
   }
   return out;

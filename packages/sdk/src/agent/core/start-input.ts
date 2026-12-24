@@ -14,6 +14,17 @@ import {
   type ModeLimits,
 } from "./modes.js";
 
+/** One mounted text. */
+export interface MountedText extends ResourceBinding {
+  /**
+   * The App's own name for it, when it need not vanish with this Run. It then stays in the conversation where it was told, as the
+   * same data in the same words, until a compaction takes it or its resource is revoked. Told again only when the text differs from
+   * what already stands under this name; the newest one holds. A Run that mounts nothing under the name is told, once, that it no
+   * longer holds: go on giving what still does. Without it the text is there for this Run alone.
+   */
+  readonly stays?: string;
+}
+
 /**
  * 一次 Agent 开始的输入。
  *
@@ -97,7 +108,7 @@ export interface AgentStartInput {
      *
      * 省略或空数组按未提供处理，旧开始形状和指纹不变。
      */
-    readonly textResources?: readonly ResourceBinding[];
+    readonly textResources?: readonly MountedText[];
   };
   /**
    * 记忆注不注。**只能关不能开**：档案说不读，这一次说读，那是扩权。
@@ -129,6 +140,11 @@ export interface AgentStartInput {
     readonly skip?: boolean;
     /** Show canonical identity with memory data and retain that entry during this Run. Defaults to false. */
     readonly addressable?: boolean;
+    /**
+     * What this opening recalls stays in the conversation where it was told: later Runs read it there, as long as that version
+     * is still there and may be read, and do not tell it again. Off, it is gone when this Run ends.
+     */
+    readonly stays?: boolean;
     readonly recall?: boolean;
     readonly write?: boolean;
     readonly pinned?: readonly ExactRef<"memory">[];
@@ -198,6 +214,7 @@ function freezeMemoryChoice(memory: AgentStartInput["memory"], limits: Parameter
   readonly taskText?: string;
   readonly skip?: boolean;
   readonly addressable?: boolean;
+  readonly stays?: boolean;
   readonly pinned?: readonly ExactRef<"memory">[];
   readonly scopes?: readonly { readonly scope: MemoryScope; readonly owner: string }[];
   readonly filter?: FrozenMemoryFilter;
@@ -205,11 +222,11 @@ function freezeMemoryChoice(memory: AgentStartInput["memory"], limits: Parameter
   readonly budgetTokens?: number;
 } {
   if (memory === undefined) return {};
-  const out: { consumer?: string; currentScene?: string; facts?: MemoryCallerContext["facts"]; readMode?: "explicit" | "task"; resident?: readonly MemoryRecallReference[]; task?: boolean; taskText?: string; skip?: boolean; addressable?: boolean; pinned?: readonly ExactRef<"memory">[]; scopes?: readonly { scope: MemoryScope; owner: string }[]; filter?: FrozenMemoryFilter; budgetChars?: number; budgetTokens?: number } = {};
+  const out: { consumer?: string; currentScene?: string; facts?: MemoryCallerContext["facts"]; readMode?: "explicit" | "task"; resident?: readonly MemoryRecallReference[]; task?: boolean; taskText?: string; skip?: boolean; addressable?: boolean; stays?: boolean; pinned?: readonly ExactRef<"memory">[]; scopes?: readonly { scope: MemoryScope; owner: string }[]; filter?: FrozenMemoryFilter; budgetChars?: number; budgetTokens?: number } = {};
   const facts = snapshotFacts(memory, limits);
   if (facts !== undefined) out.facts = facts;
   const search = memory.task ?? (memory.resident === undefined && memory.pinned === undefined);
-  for (const flag of ["task", "skip", "addressable"] as const) {
+  for (const flag of ["task", "skip", "addressable", "stays"] as const) {
     if (memory[flag] !== undefined) {
       if (typeof memory[flag] !== "boolean") throw createPrologueError("AGENT_START_INVALID", `memory.${flag} must be boolean.`);
       out[flag] = memory[flag];
@@ -380,7 +397,7 @@ export interface FrozenStart {
      * 开始时冻住的文本资料引用。**只有非空才出现**——省略或空数组
      * 不进这份对象，旧开始指纹保持原样。正文不在这里。
      */
-    readonly textResources?: readonly ResourceBinding[];
+    readonly textResources?: readonly MountedText[];
   };
   /** 记忆注不注。已经和档案求过交。怎么挑（`pinned` / `scopes` / `budgetChars`）只有给了才出现，旧开始指纹不变。 */
   readonly memory: {
@@ -398,6 +415,7 @@ export interface FrozenStart {
     readonly skip?: boolean;
     /** Show canonical identity with memory data and retain that entry during this Run. Defaults to false. */
     readonly addressable?: boolean;
+    readonly stays?: boolean;
     readonly recall: boolean;
     readonly write: boolean;
     readonly pinned?: readonly ExactRef<"memory">[];
@@ -446,8 +464,8 @@ export interface FrozenStart {
  * 省略或空数组按未提供处理，保持旧开始形状。
  */
 function freezeTextResourceBindings(
-  input: readonly ResourceBinding[] | undefined,
-): readonly ResourceBinding[] | undefined {
+  input: readonly MountedText[] | undefined,
+): readonly MountedText[] | undefined {
   if (input === undefined) {
     return undefined;
   }
@@ -460,7 +478,7 @@ function freezeTextResourceBindings(
   if (input.length === 0) {
     return undefined;
   }
-  const copied: ResourceBinding[] = [];
+  const copied: MountedText[] = [];
   for (const item of input) {
     if (typeof item !== "object" || item === null) {
       throw createPrologueError(
@@ -468,7 +486,7 @@ function freezeTextResourceBindings(
         "Each mounted text resource needs an exact resource ref and a role.",
       );
     }
-    const value = item as { readonly ref?: unknown; readonly as?: unknown };
+    const value = item as { readonly ref?: unknown; readonly as?: unknown; readonly stays?: unknown };
     if (value.as !== "original" && value.as !== "derived") {
       throw createPrologueError(
         "AGENT_START_INVALID",
@@ -484,10 +502,18 @@ function freezeTextResourceBindings(
         "Each mounted text resource needs an exact resource ref.",
       );
     }
+    const { stays } = value;
+    if (stays !== undefined && (typeof stays !== "string" || !/^[\w.:-]{1,64}$/.test(stays) || copied.some(one => one.stays === stays))) {
+      throw createPrologueError(
+        "AGENT_START_INVALID",
+        "The name a mounted text stays under is 1 to 64 letters, digits, dots, colons, dashes or underscores, and each name is used once.",
+      );
+    }
     copied.push(
       Object.freeze({
         ref: Object.freeze({ kind: ref.kind, id: ref.id, revision: ref.revision }),
         as: value.as,
+        ...(stays !== undefined && { stays }),
       }),
     );
   }

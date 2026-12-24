@@ -1,5 +1,5 @@
 import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
-import { withoutLiftedCalls, inputAcceptedAt, snapshotInputOriginal, type InputOriginal, type ModelEvent } from "../../model/core/index.js";
+import { withoutLiftedCalls, inputAcceptedAt, snapshotInputOriginal, type InputOriginal, type ModelEvent, type OpeningTold } from "../../model/core/index.js";
 import { projectOpening, type SessionOpeningOmission, type SessionOpeningReader } from "./opening.js";
 import { isTerminalEventType, type TerminalRunState } from "./run.js";
 
@@ -45,6 +45,8 @@ export type ConversationFact =
       readonly unread?: true;
       readonly carried?: { readonly from?: string };
     }
+  /** 开场时说过、留在会话里的几样，按说的先后。资料和记忆只有引用。 */
+  | { readonly kind: "told"; readonly items: readonly OpeningTold[] }
   | { readonly kind: "steer-applied"; readonly steerId: string }
   /** 运行时自己对模型说的一句。 */
   | { readonly kind: "runtime-said"; readonly text: string }
@@ -190,6 +192,10 @@ export function projectConversationTurn(
         ...(event.carried === undefined ? {} : { carried: Object.freeze({ ...event.carried }) }) });
       user.push(message);
       entries.push(Object.freeze({ kind: "user", ...message }));
+      continue;
+    }
+    if (event.type === "opening-told") {
+      entries.push(Object.freeze({ kind: "told", items: event.items }));
       continue;
     }
     if (event.type === "steer-applied") {

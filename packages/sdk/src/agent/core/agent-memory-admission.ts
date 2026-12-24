@@ -7,7 +7,7 @@ import {
   type ContextItem, type ContextMemoryReference, type TokenCounter,
 } from "../../context/core/index.js";
 import type { AgentOpeningMessage } from "./compaction-history.js";
-import type { SelectedRunMemory } from "./agent-memory-context.js";
+import type { SelectedRunMemory, StandingMemory } from "./agent-memory-context.js";
 
 export function memoryAssociation(one: ContextMemoryReference): string {
   return JSON.stringify([one.receiptId, one.ref.id, one.version]);
@@ -23,10 +23,20 @@ export class RunMemoryAdmission {
   private ceiling: number;
   private initialized = false;
   readonly abort = new AbortController();
-  constructor(readonly selected: SelectedRunMemory | undefined, readonly counter: TokenCounter, budgetTokens?: number) {
+  /** `standing`: told at an earlier opening and still in the conversation. It uses the same allowance as what this Run recalls. */
+  constructor(readonly selected: SelectedRunMemory | undefined, readonly counter: TokenCounter, budgetTokens?: number, standing: readonly StandingMemory[] = []) {
     this.ceiling = Math.min(budgetTokens ?? DEFAULT_MEMORY_POLICY_BUDGETS.budgetTokens,
       selected?.items.length ? selected.budgetTokens : Number.MAX_SAFE_INTEGER);
     for (const one of selected?.reads ?? []) this.snapshots.set(memoryAssociation(one.reference), one.snapshot);
+    // Not all of it fits any more: none of it stands, and this Run recalls afresh. Taking out one row at a time would move everything
+    // behind it in every Run.
+    if (standing.length < 1 || fitMemoryItems({ items: [...standing.map(one => one.item), ...selected?.items ?? []], counter, budgetTokens: this.ceiling })
+      .omitted.some(one => one.reason === "budget")) return;
+    for (const { item, snapshot } of standing) {
+      this.items.push(item);
+      this.snapshots.set(memoryAssociation(item.memory!), snapshot);
+    }
+    this.used = fitMemoryItems({ items: this.items, counter, budgetTokens: this.ceiling }).tokens;
   }
   get canonical(): readonly ContextItem[] { return Object.freeze([...this.items]); }
   get budgetTokens(): number { return this.ceiling; }
@@ -51,9 +61,10 @@ export class RunMemoryAdmission {
   }
   initialize(items: readonly ContextItem[]): void {
     if (this.initialized) return;
-    const admitted = fitMemoryItems({ items: items.filter((item) => item.memory !== undefined), counter: this.counter, budgetTokens: this.ceiling });
+    const admitted = fitMemoryItems({ items: items.filter((item) => item.memory !== undefined), counter: this.counter, budgetTokens: this.remainingTokens,
+      seen: this.items.map((item) => item.memory!) });
     this.items.push(...admitted.items);
-    this.used = admitted.tokens;
+    this.used += admitted.tokens;
     this.initialized = true;
   }
   admit(items: readonly ContextItem[], snapshots: ReadonlyMap<string, MemoryReadSnapshot>, budgetTokens: number, beforeCommit: () => void) {

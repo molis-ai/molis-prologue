@@ -1,4 +1,6 @@
 import type { ProjectedSnapshotPart, SnapshotPart } from "./compaction.js";
+import type { ContextMemoryProjection } from "./memory-projection.js";
+import type { OpeningTold } from "../../model/core/index.js";
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { answeredByPerson, foldedReceiptsFact, foldReceipts, outcomeUnknown, RECEIPT_ORIGIN, RELEASED_NOTE, standingReceipt, toolReceiptFact } from "./tool-receipt.js";
 
@@ -44,8 +46,16 @@ export type HistoryWire =
   | { readonly kind: "result"; readonly callId: string; readonly name: string; readonly text: string; readonly rereadable: boolean;
       readonly failed?: true; readonly unknownOutcome?: true; readonly resourceRef?: ExactRef<"resource"> };
 
+/** A row told at an earlier Run's opening that stays: a named text of the App's, a recalled memory, or the runtime's own notice. */
+export interface ToldRow extends Pick<TrackedHistoryMessage, "text" | "origin" | "source" | "observationIds" | "memory"> {
+  /** Under which name, and in which telling: a text cut into parts is several rows. */
+  readonly told: { readonly name: string; readonly telling: object };
+}
+
 /** Session-only facts, never supplied by a context-pack implementation. */
 export interface TrackedHistoryMessage extends ConversationHistoryMessage {
+  readonly told?: ToldRow["told"];
+  readonly memory?: ContextMemoryProjection;
   readonly wire?: HistoryWire;
   readonly snapshot?: SnapshotPart;
   readonly cursor?: { readonly runId: string; readonly through: number | "end" };
@@ -64,7 +74,7 @@ export interface TrackedHistoryMessage extends ConversationHistoryMessage {
 
 /** A pack may transform its own view. Only an unchanged sequence still describes the recorded coverage. */
 export function historyForPack(history: readonly TrackedHistoryMessage[]): readonly ConversationHistoryMessage[] {
-  return Object.freeze(history.map(({ snapshot: _part, cursor: _position, settled: _settled, wire: _wire, receipt: _receipt, standing: _standing, released: _released, nudge: _nudge, folded: _folded, ...message }) => Object.freeze({
+  return Object.freeze(history.map(({ snapshot: _part, cursor: _position, settled: _settled, wire: _wire, receipt: _receipt, standing: _standing, released: _released, nudge: _nudge, folded: _folded, told: _told, memory: _memory, ...message }) => Object.freeze({
     ...message,
     ...(message.observationIds && { observationIds: Object.freeze([...message.observationIds]) }),
   })));
@@ -120,6 +130,7 @@ type HistoryFact =
       /** 开跑时从会话排队里带进来的。 */
       readonly carried?: { readonly from?: string };
     }
+  | { readonly kind: "told"; readonly items: readonly OpeningTold[] }
   | { readonly kind: "steer-applied"; readonly steerId: string }
   | { readonly kind: "runtime-said"; readonly text: string }
   | { readonly kind: "assistant"; readonly text: string }
@@ -211,6 +222,8 @@ function isOneStep(rows: readonly TrackedHistoryMessage[], same: SameWriting, se
 
 export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: {
   readonly sameWriting?: SameWriting;
+  /** What a thing told at an opening reads as now. None when it was withdrawn since. */
+  readonly told?: (item: OpeningTold) => readonly ToldRow[];
   readonly snapshot?: { readonly parts: readonly ProjectedSnapshotPart[]; readonly sources?: readonly string[]; readonly released?: true;
     readonly covered: readonly { readonly runId: string; readonly through: number | "end"; readonly keepOpening?: true }[] } | undefined;
 }): readonly TrackedHistoryMessage[] {
@@ -218,6 +231,8 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
   const out: TrackedHistoryMessage[] = [];
   /** The calls that go back as calls. A provider refuses an id it sees twice. */
   const sentIds = new Set<string>();
+  /** What the runtime said last still holds. No compaction takes it. */
+  const notice = turns.flatMap(turn => turn.entries.flatMap(entry => entry.kind === "told" ? entry.items.filter(item => item.kind === "runtime" && item.ended === undefined) : [])).at(-1);
   /** Where the covered stretch ends. What stands in for it goes here, so the lines before it never move. */
   let coveredEnd = 0;
   for (const turn of turns) {
@@ -289,6 +304,10 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
       }
       if (entry.kind === "runtime-said") {
         out.push({ role: "user", text: entry.text, origin, source: "runtime", nudge: true });
+        continue;
+      }
+      if (entry.kind === "told") {
+        out.push(...entry.items.flatMap(item => (tracking?.told?.(item) ?? []).map(row => ({ role: "user" as const, ...row, ...(item === notice && { preserve: true }) }))));
         continue;
       }
       if (entry.kind === "steer-applied") {
@@ -397,8 +416,9 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
       const item = out[i]!;
       if (typeof through === "number" && item.cursor?.through === through) boundary = i;
       // Keep live task anchors in a partially summarized Run. Older completed
-      // turns still participate in the normal history compaction policy. What the runtime itself noted has done its job by then.
-      if (!item.toolRound && i !== end && covered.get(runId)?.keepOpening && item.source !== "assistant" && item.source !== "runtime") out[i] = { ...item, preserve: true };
+      // turns still participate in the normal history compaction policy. What the runtime itself noted has done its job by then,
+      // and what was told to stay is no anchor either: the compaction took it.
+      if (!item.toolRound && !item.told && i !== end && covered.get(runId)?.keepOpening && item.source !== "assistant" && item.source !== "runtime") out[i] = { ...item, preserve: true };
     }
     if (boundary >= start) {
       let at = start;

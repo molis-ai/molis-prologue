@@ -153,6 +153,7 @@ export async function refreshObservations(input: ObservationScope, history: Agen
     changed = true;
     // A summary goes with what it was made from. The stretch it stood for is gone too, and is said to be.
     if (record.snapshot) { history[kept++] = releasedNote(); continue; }
+    if (record.told) continue;
     // An independent skill declaration has no paired call on the wire. Removing it leaves the user's task intact.
     if (record.skillAccess && record.kind === "text" && !record.toolRound && !record.attachHere) continue;
     const { resourceRef: _gone, skillAccess: _access, observationIds: _sources, origin, ...rest } = record;

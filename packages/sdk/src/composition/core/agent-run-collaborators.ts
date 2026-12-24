@@ -134,7 +134,7 @@ export function wireRunCollaborators(
     | "startInput" | "rootRef" | "session" | "start" | "promptMessages" | "input_context" | "agent" | "subagentOptions"
     | "config" | "heldCompactor" | "compactAboveTokens" | "windowTokens" | "continueWhenCompactionFails"
     | "frozenWorkspaces" | "frozen" | "lineageDepth" | "runEffects" | "packed" | "run"
-    | "carried" | "knownKeys" | "installed" | "sessionTools" | "dynamicTools" | "runTool" | "runSystemTools"
+    | "told" | "carried" | "knownKeys" | "installed" | "sessionTools" | "dynamicTools" | "runTool" | "runSystemTools"
     | "splitSpecs" | "visibleCatalog" | "grants" | "skillSnapshot"
   >,
   runCells: RunCells,
@@ -288,7 +288,7 @@ export function wireRunCollaborators(
     skillNames: launch.frozen.skillNames, skillSnapshot: launch.skillSnapshot }, id)?.listing;
   const namedUsable = (id: string, nowMs: number) => namedSourceUsable(id, { resources: scope.resources, listing }, nowMs);
   const canReadObservation = (id: string, nowMs: number, use: "history" | "projection" | "confirm" = "history") => {
-    const named = namedUsable(id, nowMs);
+    const named = launch.told.usable(id, nowMs) ?? namedUsable(id, nowMs);
     if (named !== undefined) return named;
     const bindingOf = currentBindings();
     return (use === "projection" || bindingOf("read-resource") !== undefined) &&
@@ -297,7 +297,7 @@ export function wireRunCollaborators(
   };
   const mayShow: AgentLaunch["mayShow"] = nowMs => {
     const bindingOf = currentBindings(), reads = outputScope();
-    return { output: id => namedUsable(id, nowMs) ?? scope.observations.available(id, reads, (name, binding) => bindingOf(name) === binding, nowMs),
+    return { output: id => launch.told.usable(id, nowMs) ?? namedUsable(id, nowMs) ?? scope.observations.available(id, reads, (name, binding) => bindingOf(name) === binding, nowMs),
       skill: id => bindingOf({ skill: id }), listing };
   };
   const readObservation: AgentLaunch["readObservation"] = (page, nowMs) => {

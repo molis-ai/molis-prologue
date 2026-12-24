@@ -66,6 +66,7 @@ export {
   keepsHistory,
   type HistoryWire,
   type TrackedHistoryMessage,
+  type ToldRow,
   historyWithCheckpoint,
   historyFromTurns,
   historyToOpening,

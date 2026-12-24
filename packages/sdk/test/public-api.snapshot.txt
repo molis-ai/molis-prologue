@@ -636,6 +636,7 @@ ModelRequestObserver
 ModelResolution
 ModelTarget
 ModuleConfig
+MountedText
 MutationDeps
 MutationEffect
 MutationEstimate
@@ -678,6 +679,7 @@ OFFICIAL_CODING_PACK
 OPENAI_IMAGES
 OPENAI_SPEECH
 OPENAI_TRANSCRIPTIONS
+OpeningTold
 openMcpHttp
 openMcpStdio
 OpenWorkItem
@@ -1345,6 +1347,7 @@ export declare function assembleAgentContext(input: ({
         readonly text: string;
         readonly origin: string;
         readonly required?: boolean;
+        readonly stays?: ContextItem["stays"];
     }[];
     readonly conversation?: readonly ConversationHistoryMessage[];
     readonly compactedConversationTokens?: number;
@@ -1438,6 +1441,7 @@ export type AgentOpeningMessage = {
     readonly skillAccess?: () => boolean;
     readonly snapshot?: SnapshotPart;
     readonly wire?: HistoryWire;
+    readonly told?: true;
     readonly role: "system" | "user" | "assistant";
     readonly text: string;
     readonly source?: ContextCompactionSource;
@@ -1951,7 +1955,7 @@ export interface AgentStartInput {
     readonly mount?: {
         readonly sources?: readonly string[] | "all";
         readonly artifacts?: readonly string[] | "all";
-        readonly textResources?: readonly ResourceBinding[];
+        readonly textResources?: readonly MountedText[];
     };
     readonly memory?: {
         readonly consumer?: string;
@@ -1963,6 +1967,7 @@ export interface AgentStartInput {
         readonly taskText?: string;
         readonly skip?: boolean;
         readonly addressable?: boolean;
+        readonly stays?: boolean;
         readonly recall?: boolean;
         readonly write?: boolean;
         readonly pinned?: readonly ExactRef<"memory">[];
@@ -2057,7 +2062,7 @@ export interface FrozenStart {
     readonly mount: {
         readonly sources: readonly string[];
         readonly artifacts: readonly string[];
-        readonly textResources?: readonly ResourceBinding[];
+        readonly textResources?: readonly MountedText[];
     };
     readonly memory: {
         readonly consumer?: string;
@@ -2069,6 +2074,7 @@ export interface FrozenStart {
         readonly taskText?: string;
         readonly skip?: boolean;
         readonly addressable?: boolean;
+        readonly stays?: boolean;
         readonly recall: boolean;
         readonly write: boolean;
         readonly pinned?: readonly ExactRef<"memory">[];
@@ -2101,6 +2107,11 @@ export interface FrozenStart {
 
 agent/core/start-input.d.ts :: isToolAllowed
 export declare function isToolAllowed(frozen: FrozenStart, name: string): boolean;
+
+agent/core/start-input.d.ts :: MountedText
+export interface MountedText extends ResourceBinding {
+    readonly stays?: string;
+}
 
 agent/core/subagent-workspaces.d.ts :: SubagentRunOptions
 export interface SubagentRunOptions {
@@ -3773,6 +3784,9 @@ type HistoryFact = {
         readonly from?: string;
     };
 } | {
+    readonly kind: "told";
+    readonly items: readonly OpeningTold[];
+} | {
     readonly kind: "steer-applied";
     readonly steerId: string;
 } | {
@@ -4046,6 +4060,10 @@ export interface ContextItem {
     readonly citation?: SourceCitation;
     readonly envelope?: ExactRef<"envelope">;
     readonly memory?: ContextMemoryReference;
+    readonly stays?: {
+        readonly name: string;
+        readonly resource: string;
+    };
     readonly source: ContextSource;
     readonly trust: ContextTrust;
     readonly origin: string;
@@ -4067,6 +4085,7 @@ context/core/provenance.d.ts :: ContextItemInput
 export interface ContextItemInput {
     readonly envelope?: ExactRef<"envelope">;
     readonly memory?: ContextMemoryReference;
+    readonly stays?: ContextItem["stays"];
     readonly source: ContextSource;
     readonly origin: string;
     readonly text: string;
@@ -9371,6 +9390,9 @@ export type ModelAttemptReceipt = Readonly<{
 
 model/core/types.d.ts :: ModelEvent
 export type ModelEvent = Readonly<{
+    type: "opening-told";
+    items: readonly OpeningTold[];
+}> | Readonly<{
     type: "history-projected";
     sourceRun: ExactRef<"run">;
     omitted: number;
@@ -9761,6 +9783,25 @@ export type NativeContentBlock = Readonly<{
     id: string;
     name: string;
     input: Readonly<Record<string, unknown>>;
+}>;
+
+model/core/types.d.ts :: OpeningTold
+export type OpeningTold = Readonly<{
+    kind: "text";
+    name: string;
+    resource: string;
+    revision: number;
+    as: ResourceBinding["as"];
+}> | Readonly<{
+    kind: "memory";
+    memory: string;
+    version: number;
+    readMode: "explicit" | "task" | "resident";
+    receiptId: string;
+}> | Readonly<{
+    kind: "runtime";
+    text: string;
+    ended?: string;
 }>;
 
 model/core/types.d.ts :: ResourceBinding
@@ -12392,6 +12433,9 @@ export type ConversationFact = {
     readonly carried?: {
         readonly from?: string;
     };
+} | {
+    readonly kind: "told";
+    readonly items: readonly OpeningTold[];
 } | {
     readonly kind: "steer-applied";
     readonly steerId: string;

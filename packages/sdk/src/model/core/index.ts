@@ -6,6 +6,7 @@ export type {
   ModelEvent,
   ModelTarget,
   ModelMessage,
+  OpeningTold,
   ModelProtocol,
   NativeContentBlock,
   ResourceBinding,

@@ -208,8 +208,20 @@ export type ModelAttemptReceipt = Readonly<{
   | Readonly<{ outcome: "failed"; failure: ModelAttemptFailure }>
 );
 
+/** One thing told at an opening that stays in the conversation. A resource or a memory is named, never quoted. */
+export type OpeningTold =
+  | Readonly<{ kind: "text"; name: string; resource: string; revision: number; as: ResourceBinding["as"] }>
+  | Readonly<{ kind: "memory"; memory: string; version: number; readMode: "explicit" | "task" | "resident"; receiptId: string }>
+  /** What the runtime itself said: which task board and step this Run has, or that nothing holds under the name `ended` any more. */
+  | Readonly<{ kind: "runtime"; text: string; ended?: string }>;
+
 export type ModelEvent =
   /** Old opening material omitted only from this continuation; the source Run remains unchanged. */
+  /**
+   * 开场时说给模型、之后留在会话里的（`mount.textResources[].stays`、`memory.stays`，和 SDK 自己说的任务板那一行），按说的先后，
+   * 排在任务之后、第一步之前。**资料和记忆只记是哪一份，不记正文**：下一跑按引用重读，撤了、删了就读不到。
+   */
+  | Readonly<{ type: "opening-told"; items: readonly OpeningTold[] }>
   | Readonly<{ type: "history-projected"; sourceRun: ExactRef<"run">; omitted: number; reason: "unattributed-opening" }>
   /**
    * 一条不可信数据（网页、注入、资料命中…）比 App 声明的 `config.context.maxUntrustedChars` 长，进包前被截了。

@@ -220,6 +220,7 @@ function project(event: ModelEvent, seq: number): AuditEntry {
     case "usage":
     case "compaction-usage-recorded":
     case "history-projected":
+    case "opening-told":
       return { kind: "model-activity", seq, detail: event.type };
     case "context-truncated":
       return { kind: "model-activity", seq, detail: bounded(`context-truncated:${event.source}`) };

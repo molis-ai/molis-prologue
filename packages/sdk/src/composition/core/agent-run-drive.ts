@@ -28,7 +28,7 @@ import { exitOutcome } from "../../agent/core/index.js";
  * （`agent-loop` 槽：这个 Session 选的优先，其次 Runtime 装的，最后内置的），收尾时把控制面落到终态。
  * 它由 `session.startRun` 调用；从这里往外的一切都走 Session 给的 `ctx`，不另开出口。
  */
-type AgentContextPublication = Pick<AgentLaunch, "memoryUsed" | "omittedOpenings" | "assembledContext">;
+type AgentContextPublication = Pick<AgentLaunch, "openingTold" | "memoryUsed" | "omittedOpenings" | "assembledContext">;
 
 export async function driveAgentRun(
   scope: Pick<
@@ -712,11 +712,12 @@ function selectAgentLoop(scope: Pick<RuntimeScope, "assembly" | "input">, publis
 
 /** Publish this Run's context references; omission facts must be durable before model dispatch. */
 function publishAgentContext(
-  { memoryUsed, omittedOpenings, assembledContext }: AgentContextPublication,
+  { openingTold, memoryUsed, omittedOpenings, assembledContext }: AgentContextPublication,
   ctx: Pick<Parameters<RunDriver>[0], "emit" | "flushProgress">,
 ): Promise<void> | undefined {
   for (const choice of memoryUsed) ctx.emit({ type: "memory-recalled", ...choice });
   for (const omission of omittedOpenings) ctx.emit({ type: "history-projected", ...omission });
+  if (openingTold.length > 0) ctx.emit({ type: "opening-told", items: openingTold });
   publishMaterialEvents(ctx, assembledContext.pack.items, "context");
   return omittedOpenings.length > 0 ? ctx.flushProgress() : undefined;
 }

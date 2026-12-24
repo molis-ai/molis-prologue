@@ -2,6 +2,7 @@ export type {
   InputPointer,
   ModelAttemptReceipt,
   ModelEvent,
+  OpeningTold,
   ModelMessage,
   ModelProtocol,
   ModelTarget,

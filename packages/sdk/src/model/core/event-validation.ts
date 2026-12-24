@@ -40,6 +40,9 @@ const recallCost = fields({ recallerCalls: natural, directoryEntries: physicalCo
 const payloads = {
   "model-reported": fields({ model: text }, { callId: text }),
   "context-truncated": fields({ source: text, chars: natural, limit: natural }),
+  "opening-told": fields({ items: list(v => fields({ kind: oneOf("text"), name: text, resource: text, revision: natural, as: oneOf("original", "derived") })(v) ||
+    fields({ kind: oneOf("memory"), memory: text, version: natural, readMode: oneOf("explicit", "task", "resident"), receiptId: text })(v) ||
+    fields({ kind: oneOf("runtime"), text }, { ended: text })(v)) }),
   "history-projected": fields({ sourceRun: ref("run"), omitted: v => Number.isSafeInteger(v) && (v as number) >= 0, reason: oneOf("unattributed-opening") }),
   prompt: fields({ role: oneOf("system", "user"), text, atMs: number }, {
     steerId: text, source: oneOf("person", "app", "peer"), about: text, key: text, acceptedAtMs: number,
