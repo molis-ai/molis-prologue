@@ -17,7 +17,6 @@ type Entry = { readonly kind: string; readonly items?: readonly OpeningTold[]; r
 type Turns = readonly { readonly runRef: { readonly id: string }; readonly entries: readonly Entry[] }[];
 type ToldText = Extract<OpeningTold, { kind: "text" }>;
 const BOARD = "runtime:board";
-const isBoardLine = (one: OpeningTold): boolean => one.kind === "runtime" && one.ended === undefined;
 /** 这一次调用里可能换过手上的步骤：直接调的，写在脚本里的；配方里有哪几步这里看不见，也算。多说一次不会错，少说一次会。 */
 const mayTakeUpStep = (one: { readonly name?: unknown; readonly input?: Entry["input"] }): boolean => one.name === "board-open" || one.name === "invoke-skill" ||
   (one.name === "run-script" && Array.isArray(one.input?.steps) && one.input.steps.some((step: { readonly call?: unknown } | null) => mayTakeUpStep({ name: step?.call })));
@@ -46,7 +45,7 @@ export function openingsTold(turns: Turns, store: ResourceStore) {
   return {
     stand,
     /** 任务板那一行说过之后，手上的步骤有没有可能又换过：换过，那一行就不再作数，字一样也要重说。 */
-    boardMoved: said.slice(said.findLastIndex(entry => entry.kind === "told" && entry.items?.some(isBoardLine)) + 1)
+    boardMoved: said.slice(said.findLastIndex(entry => entry.kind === "told" && entry.items?.some(item => item.kind === "runtime")) + 1)
       .some(entry => entry.kind === "tool-call" && mayTakeUpStep(entry)),
     /** 说过的资料现在还在不在；不是说过的资料就不归这里答。 */
     usable(id: string, nowMs: number): boolean | undefined {
@@ -66,8 +65,7 @@ export function openingsTold(turns: Turns, store: ResourceStore) {
     },
     rows(memories: readonly StandingMemory["item"][], maxChars: number | undefined): (item: OpeningTold) => readonly ToldRow[] {
       return item => {
-        const told = { name: item.kind === "text" ? `text:${item.name}` : item.kind === "memory" ? `memory:${item.memory}`
-          : item.ended === undefined ? BOARD : `text:${item.ended}`, telling: item };
+        const told = { name: item.kind === "text" ? `text:${item.name}` : item.kind === "memory" ? `memory:${item.memory}` : BOARD, telling: item };
         if (item.kind === "runtime") return [{ text: item.text, origin: BOARD, source: "runtime", told }];
         if (item.kind === "memory") {
           return memories.filter(({ memory }) => memory!.ref.id === item.memory && memory!.version === item.version && memory!.receiptId === item.receiptId)
@@ -98,7 +96,8 @@ function newestTold(history: readonly TrackedHistoryMessage[]): ReadonlyMap<stri
  * 没变就不再说。写明是运行时说的、不是人写的，也不套外来资料那层包装。只有编号，怎么用是 App 的提示词的事；跑中再变，
  * `board-open` 的结果会说，下一跑开场照当时的再说一次。最后说的那一行压缩拿不走。
  *
- * **说过的撤不回来，不作数了就在后面补一行。** 这一跑没有板、那个名字下这一跑没给资料，都是这样；前面一个字不动，想过的也就还能带。
+ * **说过的撤不回来，不作数了就在后面补一行。** 前面一个字不动，想过的也就还能带。App 自己起名字的资料不归这里管：同名的最后一份算数，
+ * 哪一跑没给就什么也不说。
  */
 export function tellOpening(input: {
   readonly told: OpeningsTold;
@@ -119,14 +118,6 @@ export function tellOpening(input: {
   if (board === undefined ? said !== undefined && said !== line : said !== line || told.boardMoved) {
     notice.push({ role: "user", source: "runtime", origin: BOARD, preserve: true, told: true, text: line });
     items.push({ kind: "runtime", text: line });
-  }
-  const given = new Set(bindings.map(one => `text:${one.stays}`));
-  for (const [name, [row]] of newest) {
-    const { telling } = row!.told! as { readonly telling: OpeningTold };
-    if (telling.kind !== "text" || given.has(name)) continue;
-    const text = `[Runtime notice, not written by the person.]\nThe data named ${JSON.stringify(telling.name)} further up no longer holds.`;
-    notice.push({ role: "user", source: "runtime", origin: BOARD, told: true, text });
-    items.push({ kind: "runtime", text, ended: telling.name });
   }
   const again = new Set<string>();
   for (const { ref, as, stays: name } of bindings) {

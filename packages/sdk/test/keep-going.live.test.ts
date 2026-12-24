@@ -150,11 +150,15 @@ it("运行时自己写的提示说在哪就留在哪，下一跑也在原处；�
     // send · empty · (told so) "Not yet." · (told so) send · "Still going." · (told so) "Done now."
     expect(noted).toEqual([[0, 0], [0, 0], [1, 0], [1, 1], [1, 1], [1, 2]]);
     const rows = (body: string) => (JSON.parse(body) as { messages: { role: string; content: string | null }[] }).messages.map((one) => one.content ?? "");
-    await round("two", "SECOND TASK", []);
-    const next = rows(bodies.at(-1)!), places = next.flatMap((row, index) => NUDGES.some((words) => row.includes(words)) ? [index] : []);
+    // Long enough to fill the tail a compaction keeps: a nudge still inside it stays until the next one.
+    await round("two", `SECOND TASK ${"word ".repeat(2_000)}`, []);
+    const last = rows(bodies.at(-2)!), next = rows(bodies.at(-1)!), places = next.flatMap((row, index) => NUDGES.some((words) => row.includes(words)) ? [index] : []);
     expect(places).toHaveLength(3);
     // Each stands right behind what it was said about.
     expect(places.slice(1).map((index) => next[index - 1])).toEqual(["Not yet.", "Still going."]);
+    // It stands there as a user message for good, so it says whose words it is: the same bytes in both Runs.
+    for (const index of places) expect(next[index]).toMatch(/^\[Runtime notice, not written by the person\.\]\n(?!\[)/);
+    expect(places.map((index) => last[index])).toEqual(places.map((index) => next[index]));
     const given: string[] = [];
     expect(await compactNow({ compactor: (input) => { given.push(JSON.stringify(input)); return Promise.resolve("so far so good"); } })).toMatchObject({ status: "compacted" });
     expect(given.join()).toContain("Not yet.");

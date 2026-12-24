@@ -864,9 +864,12 @@ export function steerRecord(text: string, source: SteerSource = "person"): Agent
   };
 }
 
+/** 线上只有 user 这一个位置放得下运行时说的话。它以后各跑都还在，不写明，读起来就是人打的字。 */
+const RUNTIME_NOTICE = "[Runtime notice, not written by the person.]";
+
 /** 运行时自己对模型说的一句（见 `LoopScope.say`）。 */
-export function runtimeNote(text: string): AgentHistoryRecord {
-  return { kind: "text", role: "user", text, source: "runtime", nudge: true };
+export function runtimeNote(words: string): Extract<AgentHistoryRecord, { kind: "text" }> {
+  return { kind: "text", role: "user", text: `${RUNTIME_NOTICE}\n${words}`, source: "runtime", nudge: true };
 }
 
 export function assistantToolsRecord(text: string, calls: readonly ToolCall[]): AgentHistoryRecord {

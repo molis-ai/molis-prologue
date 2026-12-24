@@ -10,8 +10,8 @@ import { createNodeHost } from "../../src/node.js";
 /** A provider on loopback that answers from a script, a real Node Host in front of it, and a real ledger behind. */
 export const PROTOCOLS = ["openai-compatible", "anthropic-compatible"] as const;
 export type Protocol = (typeof PROTOCOLS)[number];
-/** `redacted`: a thinking block the provider keeps to itself. `status`: it refuses instead of answering. */
-export type Reply = { readonly text?: string; readonly thinking?: string; readonly redacted?: string; readonly status?: number; readonly calls?: readonly (readonly [name: string, args: object, id?: string])[] };
+/** `thinking: ""`: the provider keeps the words back and sends the signature only; `unsigned`: not even that. `redacted`: a thinking block it keeps to itself. `status`: it refuses instead of answering. */
+export type Reply = { readonly text?: string; readonly thinking?: string; readonly unsigned?: true; readonly redacted?: string; readonly status?: number; readonly calls?: readonly (readonly [name: string, args: object, id?: string])[] };
 type Message = { readonly role: string; readonly content: unknown };
 type StartInput = Parameters<Runtime["startAgentRun"]>[0];
 
@@ -50,7 +50,7 @@ function unbound(body: Body): string | undefined {
   return undefined;
 }
 
-function frames(protocol: Protocol, { text, thinking, redacted, calls = [] }: Reply, signature?: string): string {
+function frames(protocol: Protocol, { text, thinking, unsigned, redacted, calls = [] }: Reply, signature?: string): string {
   if (protocol === "openai-compatible") {
     const deltas = [...(thinking ? [{ reasoning_content: thinking }] : []), ...(text ? [{ content: text }] : []), ...(calls.length ? [{ tool_calls: calls.map(([name, args, id = `c${++ids}`], index) => ({ index, id, type: "function",
       function: { name, arguments: JSON.stringify(args) } })) }] : [])];
@@ -62,7 +62,8 @@ function frames(protocol: Protocol, { text, thinking, redacted, calls = [] }: Re
     const index = out.filter((one) => (one as { type: string }).type === "content_block_start").length;
     out.push({ type: "content_block_start", index, content_block }, ...deltas.map((delta) => ({ type: "content_block_delta", index, delta })), { type: "content_block_stop", index });
   };
-  if (thinking) block({ type: "thinking", thinking: "", signature: "" }, [{ type: "thinking_delta", thinking }, { type: "signature_delta", signature: signature ?? `signed:${thinking.slice(0, 40)}` }]);
+  if (thinking !== undefined) block({ type: "thinking", thinking: "", signature: "" }, [...(thinking ? [{ type: "thinking_delta", thinking }] : []),
+    ...(unsigned ? [] : [{ type: "signature_delta", signature: signature ?? `signed:${thinking.slice(0, 40)}` }])]);
   if (redacted) block({ type: "redacted_thinking", data: redacted }, []);
   if (text) block({ type: "text", text: "" }, [{ type: "text_delta", text }]);
   for (const [name, args, id = `c${++ids}`] of calls) block({ type: "tool_use", id, name, input: {} }, [{ type: "input_json_delta", partial_json: JSON.stringify(args) }]);

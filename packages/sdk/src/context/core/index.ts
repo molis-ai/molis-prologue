@@ -16,6 +16,7 @@ export {
   type ContextItemInput,
   type ContextSource,
   type ContextTrust,
+  wrapInputNote,
 } from "./provenance.js";
 export {
   fitMemoryItems, projectMemoryItems, measureMemoryMessages,
@@ -71,7 +72,6 @@ export {
   historyFromTurns,
   historyToOpening,
   wrapHistoricalData,
-  wrapInputNote,
   NO_RECORDED_TOOL_RESULT,
   type ConversationHistoryMessage,
   type ConversationHistorySource,

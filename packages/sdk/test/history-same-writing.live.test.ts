@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { bench, opensTheSame, PROTOCOLS, read, shared, type Reply } from "./support/scripted-provider.js";
+import { bench, opensTheSame, PROTOCOLS, read, shared, type Bench, type Reply } from "./support/scripted-provider.js";
+import { boardOf } from "./support/boards.js";
 import { dialogue, pendingTools } from "./support/history-rows.js";
 
 /**
@@ -120,4 +121,82 @@ it.each(PROTOCOLS)("从正文里提升出来的调用不是模型写的调用，
     expect(pendingTools(JSON.stringify(last))).toBe(false);
     for (const line of ["A line", "B line"]) expect(JSON.stringify(last)).toContain(line);
   });
+});
+
+/** Something that reaches a Run besides its task. `before`: before the Run is started. `during`: while it runs. */
+interface Arrival {
+  readonly before?: (one: Bench) => Promise<object | void>;
+  readonly during?: Parameters<Bench["run"]>[3];
+  /** The words it brings, ahead of the first reply or behind it. */
+  readonly words: string;
+  readonly options?: Parameters<typeof bench>[2];
+}
+const letter = async (one: Bench, body: string) => { await one.runtime.delivery.inject({ to: one.session.ref, from: (await one.runtime.sessions.create()).ref, body, idempotencyKey: body.slice(0, 20) }); };
+const once = (act: (control: Parameters<NonNullable<Arrival["during"]>>[1]) => void): NonNullable<Arrival["during"]> => {
+  let done = false;
+  return (_event, control) => { if (!done) { done = true; act(control); } };
+};
+const ARRIVALS: Record<string, () => Arrival> = {
+  "开跑前收下的信": () => ({ words: "THE CHILD IS DONE", before: (one) => letter(one, "THE CHILD IS DONE") }),
+  "开跑前收下、按 App 的上限截过的信": () => ({ words: "[truncated:", before: (one) => letter(one, `LONG LETTER ${"y".repeat(4_000)}`), options: { config: { context: { maxUntrustedChars: 1_000 } } } }),
+  "开跑之后、第一次请求之前到的信": () => ({ words: "JUST IN TIME", before: async (one) => {
+    one.runtime.hooks.register({ id: "late", event: "prompt-submit", handler: async () => { one.runtime.hooks.unregister("late"); await letter(one, "JUST IN TIME"); return { kind: "allow" }; } });
+  } }),
+  ...Object.fromEntries((["person", "app", "peer"] as const).flatMap((source) => [
+    [`排队里带进来的话，${source} 说的`, () => ({ words: "FROM THE QUEUE", before: async (one: Bench) => { await one.session.queueInput({ text: "FROM THE QUEUE", source }); return { queued: "carry" }; } })],
+    [`还没答第一句就补的话，${source} 说的`, () => ({ words: "ONE MORE THING", during: once((control) => { void control.steer({ text: "ONE MORE THING", source }); }) })],
+  ])),
+};
+it.each(PROTOCOLS.flatMap((protocol) => Object.keys(ARRIVALS).map((what) => [what, protocol] as const)))("%s：下一跑还在说它的地方，写法不变，想过的一段不少（%s）", async (what, protocol) => {
+  const { before, during, words, options } = ARRIVALS[what]!();
+  const params = protocol === "openai-compatible" ? { reasoningReplay: true } : { thinking: "adaptive" as const };
+  const reading = (name: string): Reply => ({ thinking: `THOUGHT ${name}`, text: `Reading ${name}.`, calls: [["read", { path: `${name}.txt` }]] });
+  await bench(protocol, async (one) => {
+    await one.run("FIRST TASK", [reading("a")], { params });
+    const first = one.bodies.length - 1;
+    await one.run("SECOND TASK", [reading("b"), reading("c")], { params, ...await before?.(one) }, during);
+    // It is news to the conversation: it stands behind everything the Run before had said.
+    opensTheSame(one, first);
+    const second = one.bodies.length - 1;
+    expect(JSON.stringify(one.bodies[second])).toContain(words);
+    await one.run("THIRD TASK", [], { params });
+    opensTheSame(one, second);
+    expect(JSON.stringify(one.bodies.at(-1))).toMatch(/THOUGHT a[^]*THOUGHT b[^]*THOUGHT c/);
+    expect(one.refused).toEqual([]);
+  }, { binds: protocol === "anthropic-compatible", ...options });
+});
+
+it.each(PROTOCOLS)("等的事有了结果：跑着的时候交到手上的、下一跑开场带来的，再下一跑都还在原处（%s）", async (protocol) => {
+  const params = protocol === "openai-compatible" ? { reasoningReplay: true } : { thinking: "adaptive" as const };
+  await bench(protocol, async (one) => {
+    const { runtime, session } = one, other = await runtime.sessions.create();
+    const node = (id: string) => ({ id, title: id, dependsOn: [], onFailure: "block-for-human" as const, assignee: id === "mine" ? session.ref : other.ref });
+    const { ref } = await boardOf(runtime.boards, { keepFinished: 9, nodes: ["mine", "early", "late"].map(node) });
+    for (const nodeId of ["early", "late"]) await runtime.boards.transition({ ref, nodeId, to: "running" });
+    const mine = () => runtime.boards.get(ref).nodes.find((one) => one.id === "mine")!;
+    const finish = (nodeId: string) => runtime.boards.transition({ ref, nodeId, to: "succeeded" });
+    const until = async (what: () => boolean) => { for (const end = Date.now() + 10_000; !what(); await new Promise((resolve) => setTimeout(resolve, 10))) if (Date.now() > end) throw new Error("it never happened"); };
+    const wait = (id: string): Reply => ({ thinking: `THOUGHT wait for ${id}`, calls: [["board-wait", { on: [{ kind: "node", board: ref.id, node: id }], reason: `THE RESULT OF ${id}` }]] });
+    const reading = (name: string): Reply => ({ thinking: `THOUGHT ${name}`, text: `Reading ${name}.`, calls: [["read", { path: `${name}.txt` }]] });
+    const bound = { params, collaboration: { board: ref.id, node: "mine" }, agent: { toolNames: ["read", "board-wait"] } };
+    let paused = false;
+    await one.run("FIRST TASK", [wait("early"), reading("a"), reading("b"), wait("late")], bound, (event, control) => {
+      if (event.type !== "tool-result" || event.name !== "board-wait" || paused) return;
+      paused = true;
+      control.pause();
+      void finish("early").then(() => until(() => mine().continuation?.state === "claimed")).then(() => { control.resume(); });
+    });
+    const first = one.bodies.length - 1;
+    expect(JSON.stringify(one.bodies[first])).toMatch(/app note, not the person's words[^]*THE RESULT OF early[^]*THOUGHT a/);
+    await finish("late");
+    await until(() => mine().continuation?.state === "eligible" && runtime.delivery.list({ to: session.ref }).some((one) => one.body.includes("THE RESULT OF late")));
+    await one.run("SECOND TASK", [reading("c")], bound);
+    opensTheSame(one, first);
+    const second = one.bodies.length - 1;
+    expect(JSON.stringify(one.bodies[second])).toMatch(/peer note, not the person's words[^]*THE RESULT OF late[^]*SECOND TASK[^]*THOUGHT c/);
+    await one.run("THIRD TASK", [], bound);
+    opensTheSame(one, second);
+    expect(JSON.stringify(one.bodies.at(-1))).toMatch(/THOUGHT wait for early[^]*THOUGHT a[^]*THOUGHT wait for late[^]*THOUGHT c/);
+    expect(one.refused).toEqual([]);
+  }, { binds: protocol === "anthropic-compatible" });
 });

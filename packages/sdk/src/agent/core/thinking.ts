@@ -6,7 +6,7 @@
  * 这里是对历史做的几件事：开场时接上前几跑的、前面换过就拿掉、该全走的时候一起走、走了之后那几步改用数据说。
  */
 import { answersOnly, compactionProjection, type AgentHistoryRecord, type NativeContinuationTarget } from "./compaction-history.js";
-import { RECEIPT_ORIGIN, toolCallFact, wrapHistoricalData } from "../../context/core/index.js";
+import { RECEIPT_ORIGIN, wrapHistoricalData } from "../../context/core/index.js";
 import type { KeptStep } from "../../session/core/index.js";
 import { sameJsonValue, sameNativeTarget, type ModelParams, type NativeContentBlock, type ToolCall } from "../../model/core/index.js";
 
@@ -17,6 +17,8 @@ type Steps = ReadonlyMap<string, KeptStep>;
  * 内置循环和装配之间的一条窄缝。**不在 `AgentLoopInput` 上**：那一份 App 换循环时拿得到，思考不给它看。
  */
 export interface RunThinking {
+  /** 这一跑。改用数据说的步骤写明是哪一跑做的，下一跑照账写出来才是同样的字。 */
+  readonly run: string;
   /** 前几跑留下的，按写下它的那次模型调用。 */
   readonly earlier: Steps;
   /**
@@ -117,7 +119,7 @@ export function dropThinking(history: AgentHistoryRecord[]): boolean {
 }
 
 /** 思考不在手上、对方又要它的那几步，改用数据说：调用一行、结果一行，和重启之后续聊的写法一样。 */
-export function tellGoneSteps(history: AgentHistoryRecord[], target: NativeContinuationTarget, params: ModelParams): boolean {
+export function tellGoneSteps(history: AgentHistoryRecord[], target: NativeContinuationTarget, params: ModelParams, run?: string): boolean {
   if (!wantsThinking(target, params)) return false;
   let changed = false;
   for (let at = 0; at < history.length; at += 1) {
@@ -125,7 +127,9 @@ export function tellGoneSteps(history: AgentHistoryRecord[], target: NativeConti
     if (step.kind !== "assistant-tools" || step.native || !step.nativeTarget || !sameNativeTarget(step.nativeTarget, target)) continue;
     let end = at + 1;
     while (history[end]?.kind === "tool-result") end += 1;
-    const rows = asData(history.slice(at, end));
+    // Every earlier Run ends in a row that names it, so the first name from here on is the Run this step belongs to. None: it is this one.
+    const of = history.slice(at).find(record => record.cursor?.runId !== undefined)?.cursor?.runId ?? run;
+    const rows = asData(history.slice(at, end), of === undefined ? RECEIPT_ORIGIN : `run:${of}`);
     history.splice(at, end - at, ...rows);
     at += rows.length - 1;
     changed = true;
@@ -133,7 +137,7 @@ export function tellGoneSteps(history: AgentHistoryRecord[], target: NativeConti
   return changed;
 }
 
-function asData(step: readonly AgentHistoryRecord[]): AgentHistoryRecord[] {
+function asData(step: readonly AgentHistoryRecord[], origin: string): AgentHistoryRecord[] {
   const toolRound = `step:${step[0]!.reply ?? ""}:${step[1]?.cursor?.through ?? ""}`;
   const kept = compactionProjection(step);
   return step.flatMap((record, at): AgentHistoryRecord[] => {
@@ -143,11 +147,11 @@ function asData(step: readonly AgentHistoryRecord[]): AgentHistoryRecord[] {
     if (record.kind === "assistant-tools") {
       return [...(record.text ? [{ kind: "text" as const, role: "assistant" as const, text: record.text, source: "assistant" as const, ...(record.sent && { sent: record.sent }) }] : []),
         ...record.calls.map(call => ({ ...row, source: "context-data" as const, toolCall: true as const,
-          text: wrapHistoricalData({ source: "context-data", origin: RECEIPT_ORIGIN, fact: toolCallFact(call) }) }))];
+          text: wrapHistoricalData({ source: "context-data", origin, fact: { kind: "tool-call", name: call.name, callId: call.id, input: call.input } }) }))];
     }
     if (record.kind !== "tool-result") return [record];
     const { kind, callId, name, text, image: _image, imageRef: _picture, toolReferences: _tools, reminderStart: _offset, ...facts } = record;
-    return [{ ...facts, ...row, source: "tool-result", text: wrapHistoricalData({ source: "tool-result", origin: RECEIPT_ORIGIN,
+    return [{ ...facts, ...row, source: "tool-result", text: wrapHistoricalData({ source: "tool-result", origin,
       fact: { kind, name, callId, ...(record.failed && { outcome: "failed" }), text, ...(record.resourceRef && { resourceRef: record.resourceRef }) } }) }];
   });
 }

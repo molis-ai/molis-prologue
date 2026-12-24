@@ -120,6 +120,33 @@ it("旧结果缩短、整理过历史：从那里往后想过的不带，长的�
   }, { binds: true, lines: 400 });
 });
 
+it("只给签名、不给字的思考：原样送回，一跑之内和下一跑都是；前面换过、对方不收，和有字的一样；没有签名的不送", async () => {
+  const sealed = (name: string): Reply => ({ ...reading(name, "") });
+  /** The signatures one request carries, in order: with no words in it, that is all there is to a thought. */
+  const signed = (one: Bench, at = -1) => one.bodies.at(at)!.messages.flatMap((message) => message.role === "assistant" ? message.content as { type: string; thinking?: string; signature?: string }[] : [])
+    .filter((block) => block.type === "thinking").map(({ thinking, signature }) => { expect(thinking).toBe(""); return signature; });
+  await bench("anthropic-compatible", async (one) => {
+    await run(one, "FIRST TASK", [sealed("a"), sealed("b"), { thinking: "", text: "Done." }]);
+    expect(signed(one)).toHaveLength(2);
+    const last = one.bodies.length - 1, before = signed(one);
+    await run(one, "SECOND TASK", [sealed("c"), { thinking: "", text: "Done." }]);
+    opensTheSame(one, last);
+    expect(signed(one)).toHaveLength(4);
+    expect(signed(one).slice(0, 2)).toEqual(before);
+    // Other system text in front: what was signed behind the old one stays out, what comes after it is carried on.
+    await run(one, "THIRD TASK", [sealed("d"), { thinking: "", text: "Done." }], system("The ticket is closed."));
+    expect(signed(one)).toHaveLength(1);
+    expect(one.refused).toEqual([]);
+    const from = one.bodies.length;
+    await run(one, "FOURTH TASK", [{ status: 400 }, { text: "Fine." }], system("The ticket is closed."));
+    expect(one.bodies.slice(from).map((_body, at) => signed(one, from + at).length)).toEqual([2, 0]);
+    await run(one, "FIFTH TASK", [{ ...sealed("a"), unsigned: true }, { text: "Fine." }]);
+    expect(signed(one)).toEqual([]);
+    expect(JSON.stringify(one.bodies.at(-1)!.messages)).not.toContain('"type":"thinking"');
+    expect(one.refused).toEqual([]);
+  }, { binds: true });
+});
+
 it("对方还是不收：想过的全部拿掉重写一份再发，每次请求只这样一回；不是因为思考的 400 照旧失败", async () => {
   await bench("anthropic-compatible", async (one) => {
     await run(one, "FIRST TASK", [reading("a"), said("one")]);

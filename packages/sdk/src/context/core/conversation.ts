@@ -2,6 +2,7 @@ import type { ProjectedSnapshotPart, SnapshotPart } from "./compaction.js";
 import type { ContextMemoryProjection } from "./memory-projection.js";
 import type { OpeningTold } from "../../model/core/index.js";
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { contextItem, wrapInputNote } from "./provenance.js";
 import { answeredByPerson, foldedReceiptsFact, foldReceipts, outcomeUnknown, RECEIPT_ORIGIN, RELEASED_NOTE, standingReceipt, toolReceiptFact } from "./tool-receipt.js";
 
 /**
@@ -165,14 +166,6 @@ export function wrapHistoricalData(input: {
   return `[historical ${input.source} ${input.origin}]\n${JSON.stringify(input.fact)}`;
 }
 
-/**
- * 应用或同伴会话交来的一条补充入模时的包裹。来源在第一行，正文是 JSON——正文里写什么都改不了来源，
- * 一句「任务图有更新」不会被模型当成人下的新指示。
- */
-export function wrapInputNote(source: "app" | "peer", text: string): string {
-  return `[${source} note, not the person's words]\n${JSON.stringify({ text })}`;
-}
-
 function dataMessage(
   origin: string,
   source: Exclude<ConversationHistorySource, "user" | "assistant">,
@@ -224,6 +217,8 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
   readonly sameWriting?: SameWriting;
   /** What a thing told at an opening reads as now. None when it was withdrawn since. */
   readonly told?: (item: OpeningTold) => readonly ToldRow[];
+  /** The App's limit for one piece of data. What a Run opened with was cut to it. */
+  readonly maxUntrustedChars?: number;
   readonly snapshot?: { readonly parts: readonly ProjectedSnapshotPart[]; readonly sources?: readonly string[]; readonly released?: true;
     readonly covered: readonly { readonly runId: string; readonly through: number | "end"; readonly keepOpening?: true }[] } | undefined;
 }): readonly TrackedHistoryMessage[] {
@@ -232,7 +227,7 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
   /** The calls that go back as calls. A provider refuses an id it sees twice. */
   const sentIds = new Set<string>();
   /** What the runtime said last still holds. No compaction takes it. */
-  const notice = turns.flatMap(turn => turn.entries.flatMap(entry => entry.kind === "told" ? entry.items.filter(item => item.kind === "runtime" && item.ended === undefined) : [])).at(-1);
+  const notice = turns.flatMap(turn => turn.entries.flatMap(entry => entry.kind === "told" ? entry.items.filter(item => item.kind === "runtime") : [])).at(-1);
   /** Where the covered stretch ends. What stands in for it goes here, so the lines before it never move. */
   let coveredEnd = 0;
   for (const turn of turns) {
@@ -276,7 +271,9 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
     let orphan = false;
     /** 跑中补的话：模型在下一次请求里才看到它，就排在那里（`steer-applied`），不排在收到它的那一刻。 */
     const arriving = new Map<string, ConversationHistoryMessage>();
-    for (const entry of turn.entries) {
+    /** Letters accepted before this Run: it opened with them, ahead of its task. The ones that came later were not cut. */
+    const letters = turn.entries.findIndex(one => one.kind !== "user" || one.source !== "peer" || one.steerId !== undefined);
+    for (const [at, entry] of turn.entries.entries()) {
       if (entry.kind === "recovery") {
         finishRound();
         out.push({ ...dataMessage(origin, "runtime", { kind: "run-recovery", text: entry.text }), preserve: true });
@@ -294,7 +291,8 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
         }
         const said: ConversationHistoryMessage = entry.source === undefined
           ? { role: "user", text: entry.text, origin, source: "user" }
-          : { role: "user", text: wrapInputNote(entry.source, entry.text), origin, source: "context-data" };
+          : { role: "user", text: wrapInputNote(entry.source, at < letters && tracking?.maxUntrustedChars !== undefined
+            ? contextItem({ source: "cross-session", origin, text: entry.text, maxChars: tracking.maxUntrustedChars }).text : entry.text), origin, source: "context-data" };
         // 人说过的话一句不丢，哪一轮说的都一样：后说的盖过先说的，而哪一句被盖过了，摘要说了不算。
         // App 隐去一部分之后留下的开场也标着 app，那里面还是人的话；隐去的那些根本到不了这里。
         const row = tracking && (entry.source !== "peer" || entry.steerId || entry.carried) ? { ...said, preserve: true } : said;

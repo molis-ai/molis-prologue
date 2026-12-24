@@ -423,9 +423,10 @@ export function createLoopScope(
     history.push(turnState.callId === undefined ? written : { ...written, reply: turnState.callId });
     input.guards.control.noteReplyKept(turnState.callId);
   };
-  const say = (text: string): void => {
-    history.push(runtimeNote(text));
-    input.run.emit({ type: "runtime-said", text });
+  const say = (words: string): void => {
+    const note = runtimeNote(words);
+    history.push(note);
+    input.run.emit({ type: "runtime-said", text: note.text });
   };
   /** 同一份调用参数：提前开跑和流后补跑都走它——两条路一份判据。 */
   const invokeCall = (call: ToolCall, now: ClockReading, modelCallId?: string): Promise<ToolObservation> =>
@@ -446,7 +447,7 @@ export function createLoopScope(
     });
   const applyModelBoundary = createModelBoundary({ input, state, history, repeats });
   const settleThinking = (gone: boolean): void => {
-    const told = tellGoneSteps(history, state.currentTarget, paramsForTarget(input.recipe.start, state.currentTarget));
+    const told = tellGoneSteps(history, state.currentTarget, paramsForTarget(input.recipe.start, state.currentTarget), thinking?.run);
     if (gone || told) state.compactionEpoch += 1;
   };
   const refreshThinking = async (): Promise<void> => settleThinking(

@@ -9801,7 +9801,6 @@ export type OpeningTold = Readonly<{
 }> | Readonly<{
     kind: "runtime";
     text: string;
-    ended?: string;
 }>;
 
 model/core/types.d.ts :: ResourceBinding

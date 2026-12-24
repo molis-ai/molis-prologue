@@ -212,8 +212,8 @@ export type ModelAttemptReceipt = Readonly<{
 export type OpeningTold =
   | Readonly<{ kind: "text"; name: string; resource: string; revision: number; as: ResourceBinding["as"] }>
   | Readonly<{ kind: "memory"; memory: string; version: number; readMode: "explicit" | "task" | "resident"; receiptId: string }>
-  /** What the runtime itself said: which task board and step this Run has, or that nothing holds under the name `ended` any more. */
-  | Readonly<{ kind: "runtime"; text: string; ended?: string }>;
+  /** What the runtime itself said: which task board and step this Run has. */
+  | Readonly<{ kind: "runtime"; text: string }>;
 
 export type ModelEvent =
   /** Old opening material omitted only from this continuation; the source Run remains unchanged. */

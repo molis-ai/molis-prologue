@@ -419,6 +419,8 @@ export function packToRecipeAndOpening(
     readonly observationIds?: readonly string[];
     readonly skillAccess?: () => boolean;
   }[] = [];
+  /** Accepted before this Run began, so they stand ahead of its task, as they do in the ledger and in every later Run. */
+  const letters: typeof opening = [];
   let lastUserIndex = -1;
   for (let i = pack.items.length - 1; i >= 0; i -= 1) {
     if (pack.items[i]!.source === "user") {
@@ -434,7 +436,7 @@ export function packToRecipeAndOpening(
     }
     const origin = boundedCompactionOrigin(item.origin);
     const skillAccess = skills?.get(item);
-    opening.push({
+    (item.envelope ? letters : opening).push({
       role: "user",
       text: contextItemMessageText(item),
       source: compactionSourceFromPack(item.source),
@@ -448,7 +450,7 @@ export function packToRecipeAndOpening(
       ...(origin === undefined ? {} : { origin }),
     });
   }
-  return { recipe, opening };
+  return { recipe, opening: [...letters, ...opening] };
 }
 
 /** The recorded conversation as Agent history, with the facts compaction needs. `tracked` lines up with `history` by index. */

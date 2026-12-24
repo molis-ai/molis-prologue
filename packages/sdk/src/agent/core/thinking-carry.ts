@@ -121,11 +121,11 @@ export async function openThinking(input: {
       if (registered) shown.skills.set(id, { registered, read: read || shown.skills.get(id)?.read === true });
     },
     /** 开跑之后交给内置循环的那一份。 */
-    forRun(run: { readonly may: (nowMs: number) => MayShow; readonly memory: RunMemoryContext; readonly mayKeep: () => boolean }): RunThinking {
+    forRun(run: { readonly id: string; readonly may: (nowMs: number) => MayShow; readonly memory: RunMemoryContext; readonly mayKeep: () => boolean }): RunThinking {
       /** 记忆的许可当场能收回：问过的那一次给的凭据，派出那一刻再问它。 */
       let memoryStands: () => void = () => undefined;
       return {
-        earlier,
+        run: run.id, earlier,
         async refresh(history, nowMs, signal) {
           const may = run.may(nowMs);
           const inWindow = new Map(history.flatMap(record => record.memory?.sources ?? []).map(source => [memoryAssociation(source), source]));

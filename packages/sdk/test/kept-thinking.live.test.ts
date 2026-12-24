@@ -248,6 +248,27 @@ it.each(PROTOCOLS)("接在上一次请求后面写的摘要看得见想过的：
   });
 });
 
+it.each(PROTOCOLS)("跑到一半全部丢掉，那几步改用数据说：下一跑写出来的是同样的字（%s）", async (protocol) => {
+  const params = ON[protocol];
+  await bench(protocol, async (one) => {
+    const { agent, take } = await SHOWN["一份挂上的资料"]!(one.runtime);
+    await one.run("FIRST TASK", [reading("a"), reading("b")], { params, agent: agent! });
+    let results = 0;
+    await one.run("SECOND TASK", [reading("c"), reading("d")], { params }, (event, control) => {
+      if (event.type !== "tool-result" || ++results !== 1) return;
+      control.pause();
+      void take([]).then(() => { control.resume(); });
+    });
+    const last = one.bodies.length - 1, text = JSON.stringify(one.bodies[last]);
+    // Steps of both Runs, each under the Run that did it.
+    expect(new Set(text.match(/\[historical tool-result [^\]]+\]/g)).size).toBe(2);
+    expect(text.split("[historical tool-result run:")).toHaveLength(4);
+    expect(text).toContain("THOUGHT d");
+    await one.run("THIRD TASK", [], { params });
+    opensTheSame(one, last);
+  });
+});
+
 it.each(PROTOCOLS)("只在目录里列过的方法也算看过：注销之后，照着目录想过的不再带（%s）", async (protocol) => {
   const params = ON[protocol];
   await bench(protocol, async (one) => {

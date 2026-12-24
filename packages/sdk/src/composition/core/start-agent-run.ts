@@ -563,7 +563,7 @@ async function startAgentRunHere(
     assertVersions: scope.assertMemoryVersions });
   const tokenCounter = memoryContext.counter;
   const tracked = conversation === undefined ? undefined : openHistory(conversation.turns, checkpoint, {
-    told: told.rows(memoryContext.standing, maxUntrustedChars),
+    told: told.rows(memoryContext.standing, maxUntrustedChars), ...(maxUntrustedChars !== undefined && { maxUntrustedChars }),
     // Not in a request that declares no tools: a provider refuses calls there.
     ...(offered.size > 0 && { sameWriting: { protocol: tools.start.protocol, model: tools.start.model, writtenBy, pages: offered.has("read-resource"), takes: thinking.takes } }),
   });
@@ -927,7 +927,7 @@ async function compactOpened(
   // What is saved here outlives every permission to read memory: the memories told earlier are left out of it.
   const maxChars = untrustedCharLimit(config.context.maxUntrustedChars, recipe.windowTokens);
   await told.read(checkpoint.snapshot?.covered, { resourceMaxBytes: config.resource.publish.maxBytes, ...(maxChars !== undefined && { maxUntrustedChars: maxChars }), now: () => scope.runtime.readClock() });
-  const tracked = openHistory(conversation.turns, checkpoint, { told: told.rows([], maxChars) });
+  const tracked = openHistory(conversation.turns, checkpoint, { told: told.rows([], maxChars), ...(maxChars !== undefined && { maxUntrustedChars: maxChars }) });
   const anchor = Math.max(1, (await session.replay(last)).length);
   const { compaction } = config.context;
   const outcome = await compactStoredHistory({

@@ -66,7 +66,7 @@ it("不说留的照旧：那一跑结束就没有了；说留的那一份排在�
     expect(last(one)).toMatch(/FIRST TASK[^]*ONLY NOW[^]*FOR GOOD/);
     const row = (one.bodies[at]!.messages.find((message) => String(message.content).includes("FOR GOOD"))!.content as string);
     expect(row).toMatch(/^Untrusted context data\./);
-    expect(JSON.parse(row.slice(row.indexOf("{")))).toEqual({ source: "source-hit", origin: "told:notes", name: "notes", holds: "until data with this name is told again, or a runtime notice says it no longer holds", text: "FOR GOOD" });
+    expect(JSON.parse(row.slice(row.indexOf("{")))).toEqual({ source: "source-hit", origin: "told:notes", name: "notes", holds: "until data with this name is told again", text: "FOR GOOD" });
     await one.run("SECOND TASK", []);
     expect(last(one)).not.toContain("ONLY NOW");
     expect(last(one)).toContain("FOR GOOD");
@@ -185,7 +185,7 @@ it.each(PROTOCOLS)("重启、分叉、换模型：还在的照原样，不在的
 const notices = (one: Bench): string[] => one.bodies.at(-1)!.messages.flatMap((message) => typeof message.content === "string" ? [message.content] : (message.content as { text?: string }[]).map((block) => block.text ?? ""))
   .filter((words) => words.startsWith("[Runtime notice")).map((words) => words.split("\n")[1]!);
 
-it.each(PROTOCOLS)("说过的不作数了，就在后面补一行：换过步骤、这一跑没有板、分叉出去、那个名字下没给资料；前面一个字不动，想过的还带着（%s）", async (protocol) => {
+it.each(PROTOCOLS)("任务板那一行不作数了，就在后面补一行：换过步骤、这一跑没有板、分叉出去；App 的资料没给就什么也不说。前面一个字不动，想过的还带着（%s）", async (protocol) => {
   const params = protocol === "openai-compatible" ? { reasoningReplay: true } : { thinking: "adaptive" as const };
   await bench(protocol, async (one) => {
     const { runtime, session } = one, taking = { toolNames: ["read", "board-open", "run-script"] };
@@ -216,12 +216,14 @@ it.each(PROTOCOLS)("说过的不作数了，就在后面补一行：换过步骤
     // Without a board there is no `board-open` either: with other tools in front, what was signed so far goes. The words stay.
     await next("SIX", [off], [thought("c", ["read", { path: "a.txt" }])], { agent: taking });
     await next("SEVEN", [], [], { agent: taking });
-    const ended = 'The data named "notes" further up no longer holds.', notes = { ...taking, ...board(await text(runtime, "THE NOTES"), "notes") };
-    await next("EIGHT", [], [], { agent: notes });
-    await next("NINE", [ended], [], { agent: taking });
-    await next("TEN", [], [], { agent: taking });
-    await next("ELEVEN", [], [], { agent: notes });
-    expect(last(one)).toMatch(/THE NOTES[^]*no longer holds[^]*ELEVEN[^]*THE NOTES/);
+    // A text of the App's was told once and goes on holding. The App ends a state by telling the new one under its name.
+    const notes = async (words: string) => ({ ...taking, ...board(await text(runtime, words), "notes") });
+    await next("EIGHT", [], [], { agent: await notes("THE NOTES") });
+    await next("NINE", [], [], { agent: taking });
+    await next("TEN", [], [], { agent: await notes("THE NOTES") });
+    expect(times(last(one), "THE NOTES")).toBe(1);
+    await next("ELEVEN", [], [], { agent: await notes("No notes are open.") });
+    expect(last(one)).toMatch(/THE NOTES[^]*ELEVEN[^]*No notes are open\./);
     expect(last(one)).toMatch(protocol === "anthropic-compatible" ? /THOUGHT c/ : /THOUGHT a[^]*THOUGHT b[^]*THOUGHT c/);
     expect(one.refused).toEqual([]);
   }, { binds: protocol === "anthropic-compatible" });

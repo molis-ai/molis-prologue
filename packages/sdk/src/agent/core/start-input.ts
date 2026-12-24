@@ -19,8 +19,8 @@ export interface MountedText extends ResourceBinding {
   /**
    * The App's own name for it, when it need not vanish with this Run. It then stays in the conversation where it was told, as the
    * same data in the same words, until a compaction takes it or its resource is revoked. Told again only when the text differs from
-   * what already stands under this name; the newest one holds. A Run that mounts nothing under the name is told, once, that it no
-   * longer holds: go on giving what still does. Without it the text is there for this Run alone.
+   * what already stands under this name; the newest one holds, also in Runs that mount nothing under it. To end a state, tell the
+   * new one under the same name ("no object is open"). Without it the text is there for this Run alone.
    */
   readonly stays?: string;
 }

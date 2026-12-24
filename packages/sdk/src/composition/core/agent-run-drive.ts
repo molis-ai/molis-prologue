@@ -281,7 +281,7 @@ export async function driveAgentRun(
           }
         });
       };
-      const loop = selectAgentLoop(scope, publish, launch.thinking.forRun({ may: launch.mayShow, memory: memoryContext,
+      const loop = selectAgentLoop(scope, publish, launch.thinking.forRun({ id: ctx.runRef.id, may: launch.mayShow, memory: memoryContext,
         // 换过角色、挂过资料源的那一跑不留：和它的摘要一样，换了读者、来源之后没有人能替它再核。
         mayKeep: () => runCells.character === initialRole && launch.assertMounted === undefined }));
       const work = loop({
@@ -337,14 +337,15 @@ export async function driveAgentRun(
             const added = runCells.handoffMaterials ?? [];
             delete runCells.handoffMaterials;
             // These facts belong to the next model boundary, even when optional reminders are off.
-            const note = (text: string) => ({
-              role: "user" as const, source: "context-data" as const, preserve: true,
-              origin: "execution-update", text: wrapInputNote("app", text),
-            });
-            const continuations = scope.continuations.offer(ctx.runRef.id);
-            return [...added, ...updates,
-              ...continuations.map(item => ({ ...note(item.text), [dispatchReceipt]: { acknowledge: item.acknowledge } })),
-              ...scope.effectTreePause.takeNotes(ctx.runRef.id).map(note)];
+            const notes: { readonly text: string; readonly acknowledge?: () => void }[] = [...scope.continuations.offer(ctx.runRef.id),
+              ...scope.effectTreePause.takeNotes(ctx.runRef.id).map(text => ({ text }))];
+            // In the ledger too, as a letter that arrives here is: later Runs read it where it was said.
+            const atMs = notes.length > 0 ? (await scope.runtime.readClock()).wallTimeMs : 0;
+            for (const { text } of notes) ctx.emit({ type: "prompt", role: "user", source: "app", text, atMs });
+            return [...added, ...updates, ...notes.map(({ text, acknowledge }) => ({
+              role: "user" as const, source: "context-data" as const, preserve: true, origin: "execution-update", text: wrapInputNote("app", text),
+              ...(acknowledge && { [dispatchReceipt]: { acknowledge } }),
+            }))];
           },
         },
         work: {
