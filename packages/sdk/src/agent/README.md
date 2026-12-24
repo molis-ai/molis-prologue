@@ -99,7 +99,7 @@ Runtime 返回的 `control.steer(input)` 是异步接收回执：持久 Session 
 
 混合补充的 `original` 只允许可信 App 在 `source: "app"` 下声明 person 原文；控制面在接收前深快照并纳入同键身份，受装配的原件字符限额约束。它随持久回执保留，不加入 `TakenSteer` 或第二份模型消息；模型 `steer-subagent` 仍固定 `peer` 且不能附该字段。来源声明不替代当前权限。
 
-输入回执：`steer` 收 App 的键、来源（人 / 应用 / 同伴）与针对的旧输入，返回 `{ steerId, replayed }`；编号由装配根铸、跨 Run 不重复，同键同内容只算一次、同键异内容冲突且不污染接收链。`withdrawSteer` 只在放进上下文之前有效（同步移出、账上一笔 `steer-withdrawn`），不抛错，回 `{ steerId, outcome }`：`withdrawn`（同一编号再撤也回它）、`already-applied`（已进上下文，要改口再发一条）、`not-found`（这一跑没有这一条还排着；跑已经结束时一律按读没读到回 `already-applied` / `not-found`，没读到的那几条在会话排队里，去会话那一层撤）。「读到」由循环在回复被留进历史的六处调 `noteReplyKept(callId)` 报（`steer-read`，`callId` 与那次调用的 `usage-recorded.callId` 相同，含目标未达成打回继续的那一次）；打断、失败、重采样与让出收工都不报——自定义循环不调它，补充就如实算「没读到」。应用与同伴的话以数据入模。没有新配置。
+输入回执：`steer` 收 App 的键、来源（人 / 应用 / 同伴）与针对的旧输入，返回 `{ steerId, replayed }`；编号由装配根铸、跨 Run 不重复，同键同内容只算一次、同键异内容冲突且不污染接收链。`withdrawSteer` 只在放进上下文之前有效（同步移出、账上一笔 `steer-withdrawn`），不抛错，回 `{ steerId, outcome }`：`withdrawn`（同一编号再撤也回它）、`already-applied`（已进上下文，要改口再发一条）、`not-found`（这一跑没有这一条还排着；跑已经结束时一律按读没读到回 `already-applied` / `not-found`，没读到的那几条在会话排队里，去会话那一层撤）。「读到」由循环在回复被留进历史的六处调 `noteReplyKept(callId)` 报（`steer-read`，`callId` 与那次调用的 `usage-recorded.callId` 相同，含目标未达成打回继续的那一次；收场不论是做完了、停下来等结果还是卡死到上限，都先把排着的话读完再报）；打断、失败、重采样与让出收工都不报——自定义循环不调它，补充就如实算「没读到」。应用与同伴的话以数据入模。没有新配置。
 
 板工具（`forInputs`、`inputs`）与 `ask-user`（`about`）点名的输入编号经 `SystemToolInput.inputsRead` 核——只认控制面 `hasRead(steerId)` 为真的（这一跑被一次留下的回复读到过），换成 `{ session: 这一跑的会话, input }` 再交给任务图 / Pending，模型给不了别的会话；没读到整次 `AGENT_INPUT_NOT_READ`、零变化。SDK 不往模型上下文注入输入编号（原 `acknowledge-inputs` 机制已整体裁撤）。待办清单 `replace` 收模型给的 `id`，同一个 id 是同一条、状态保留，铸号避开已有的。
 

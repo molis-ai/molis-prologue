@@ -79,7 +79,7 @@ export function settleReply(scope: LoopScope, turnState: TurnState): TurnStep {
 
 /**
  * **没有工具调用时怎么收尾**：被上限截断就续写、一个字没说就重采样（都不扣轮次，且各有上界），否则依次过输出护栏、
- * 目标、收工钩子，等已保存的转向都进来，最后写 `completed`。
+ * 目标、收工钩子，等已保存的转向都进来，最后写终态：`completed`，目标卡死到上限的写 `failed`。
  *
  * 永远收尾：要么写了终态（`"end"`），要么这一轮作废、回循环头再来（`"next"`）。
  */
@@ -195,26 +195,6 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
     throw failure;
   }
   if (stopIfHalted([], false)) return "end";
-  if (verdict?.parked) {
-    done({ type: "completed" });
-    return "end";
-  }
-  if (verdict !== undefined && verdict.giveUp) {
-    /*
-     * 卡死到上限：**停下来说明卡在哪，不假装完成**。
-     *
-     * 发 `completed` 是最坏的一种收场——人会以为目标达成了，而
-     * 实际上它一轮都没往前走过。
-     */
-    done({
-      type: "failed",
-      error: createPrologueError(
-        "SESSION_OBJECTIVE_STALLED",
-        `This objective stopped making progress and is still missing: ${verdict.missing.join("; ")}`,
-      ),
-    });
-    return "end";
-  }
   if (verdict !== undefined && !verdict.mayFinish) {
     if (turnState.turnText.length > 0) {
       history.push({ kind: "text", role: "assistant", text: turnState.turnText, source: "assistant" });
@@ -236,30 +216,34 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
    * **收工钩子。** 放在目标判断之后：目标管「证据够不够」，钩子管
    * App 自己的收工条件。挡住就把这段回答留在历史里（模型要看得见
    * 自己刚说了什么），再放入钩子的理由，接着跑；这一轮不扣轮次预算
-   * 以外的东西，也不提记忆候选——还没收工。
+   * 以外的东西，也不提记忆候选——还没收工。停下来等结果、卡死到上限的不问它：那不是模型说做完了。
    */
-  if (input.guards.fireStop !== undefined) {
-    const held = await input.guards.fireStop({ text: answerText });
+  const held = verdict?.parked || verdict?.giveUp;
+  if (input.guards.fireStop !== undefined && !held) {
+    const stop = await input.guards.fireStop({ text: answerText });
     if (stopIfHalted([], false)) return "end";
-    if (held.blocked) {
+    if (stop.blocked) {
       state.continuedText = "";
       state.continuations = 0;
       history.push({ kind: "text", role: "assistant", text: turnState.turnText, source: "assistant" });
       input.guards.control.noteReplyKept(turnState.callId);
       history.push(runtimePromptRecord(
-        held.why ?? "Not done yet. If the task needs actions, call the tools now; if it is finished or blocked, say so plainly.",
+        stop.why ?? "Not done yet. If the task needs actions, call the tools now; if it is finished or blocked, say so plainly.",
         "runtime:stop-hook",
       ));
       input.run.emit({ type: "model-response-repair", reason: "stop-held" });
       return "next";
     }
   }
+  // 怎么收场都走这一段：做完了、停下来等结果、卡死到上限，人在最后这段回复时说的话都先读完再结束。
   // Persist/publish the response before deciding that the person has no
   // further input. Receipt writes may still be in flight at this point.
   await input.run.flushProgress?.();
+  // 停下来等结果、卡死到上限的，还有轮次和预算才为后到的话再走一轮；没有就照自己的结论结束，话留在会话排队里。
+  const mayAnswer = !held || await roomForAnotherTurn(scope);
   await input.guards.control.waitForSteers();
   if (stopIfHalted([], false)) return "end";
-  if (input.guards.control.queuedSteers > 0) {
+  if (input.guards.control.queuedSteers > 0 && mayAnswer) {
     state.continuedText = "";
     state.continuations = 0;
     history.push({ kind: "text", role: "assistant", text: turnState.turnText, source: "assistant" });
@@ -269,6 +253,26 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
   // 收工这一段也是被留下的回复；「读到」要落在终态之前，终态之后的事件不收。
   input.guards.control.noteReplyKept(turnState.callId);
   // No await between the queue check and terminal control transition.
-  done({ type: "completed" });
+  // 卡死到上限：**停下来说明卡在哪，不假装完成**——发 `completed` 的话，人会以为目标达成了。
+  done(verdict?.giveUp
+    ? {
+        type: "failed",
+        error: createPrologueError(
+          "SESSION_OBJECTIVE_STALLED",
+          `This objective stopped making progress and is still missing: ${verdict.missing.join("; ")}`,
+        ),
+      }
+    : { type: "completed" });
   return "end";
+}
+
+async function roomForAnotherTurn({ input, state, budget }: LoopScope): Promise<boolean> {
+  if (state.turn + 1 >= input.recipe.frozen.maxTurns) return false;
+  try {
+    input.run.usage.assertCanDispatch();
+    budget.assertCanDispatch(await input.run.now());
+    return true;
+  } catch {
+    return false;
+  }
 }
