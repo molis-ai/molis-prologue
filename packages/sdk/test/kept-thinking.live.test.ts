@@ -5,7 +5,10 @@ import { expect, it, vi } from "vitest";
 import { createLocalMemoryAuthority, DEFAULT_MEMORY_TAXONOMY, type ContextCompactor, type ModelEvent, type Runtime } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { createThinkingStore } from "../src/session/core/kept-thinking.js";
-import { bench, opensTheSame, PROTOCOLS, read, type Protocol, type Reply } from "./support/scripted-provider.js";
+import type { AgentHistoryRecord } from "../src/agent/core/compaction-history.js";
+import { bringThinking, thinkingToKeep } from "../src/agent/core/thinking.js";
+import type { KeptStep } from "../src/session/core/index.js";
+import { bench, opensTheSame, PROTOCOLS, read, type Protocol, type Reply, type Bench } from "./support/scripted-provider.js";
 import { pendingTools } from "./support/history-rows.js";
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -321,8 +324,52 @@ it.each(PROTOCOLS)("放不下了先放下前几跑想过的：没装摘要器的
   });
 });
 
+/** What each assistant message of a request says, and what it was thought with. */
+const spoken = (body: Bench["bodies"][number]) => (body.messages as readonly Said[]).filter((row) => row.role === "assistant").map(({ content, reasoning_content }) => {
+  const blocks = Array.isArray(content) ? content as { type: string; text?: string; thinking?: string }[] : [{ type: "text", text: content as string }];
+  return [blocks.flatMap((block) => block.type === "text" ? [block.text] : []).join(""), (reasoning_content as string | undefined) ?? blocks.find((block) => block.type === "thinking")?.thinking ?? null];
+});
+it.each(PROTOCOLS.flatMap((protocol) => [true, false].flatMap((binds) => ["只有回答", "中间调了工具"].map((what) => [protocol, binds ? "核签名" : "不核签名", what] as const))))(
+  "重启之后模型调用的编号从头数：新的回复不顶掉旧的，想过的只跟着自己那段话（%s，%s，%s）", async (protocol, checks, what) => {
+  const params = ON[protocol], binds = protocol === "anthropic-compatible" && checks === "核签名";
+  await bench(protocol, async (one) => {
+    const answers = ["two", "Paris", "Jupiter", "100 C", "seven"], said: (readonly [string, string | null])[] = [];
+    for (const [at, answer] of answers.entries()) {
+      if (at === 2) await one.restart();
+      const steps = what === "只有回答" ? [] : [reading("ab"[at % 2]!)], replies = [...steps, { thinking: `THOUGHT ${answer}`, text: `ANSWER ${answer}` }];
+      const from = one.bodies.length;
+      await one.run(`QUESTION ${String(at)}`, replies, { params });
+      for (const [request, body] of one.bodies.slice(from).entries()) {
+        // Every reply so far, in order, with its own words. Its own reasoning too, unless a restart lies in between: then with none.
+        const expected = [...said, ...replies.slice(0, request).map((reply) => [reply.text!, reply.thinking!] as const)];
+        const seen = spoken(body);
+        expect(seen.map(([words]) => words)).toEqual(expected.map(([words]) => words));
+        expect(seen.map(([, thought]) => thought)).toEqual(expected.map(([, thought]) => thought));
+      }
+      said.push(...replies.map((reply) => [reply.text!, reply.thinking!] as const));
+      if (at === 1) said.splice(0, said.length, ...said.map(([words]) => [words, null] as const));
+    }
+    // The ids did start over: that is what this is about.
+    const ids = await Promise.all((await one.session.conversation()).turns.map(async (turn) => (await one.session.replay(turn.runRef)).flatMap((event) => event.type === "usage-recorded" ? [event.callId] : [])));
+    expect(ids[2]![0]).toBe(ids[0]![0]);
+    expect(one.refused).toEqual([]);
+  }, { binds });
+});
+
+it("留着的那一份字或调用对不上就不接，也不会留下：接上去只会多出思考，说过的话不会变", () => {
+  const target = { protocol: "anthropic-compatible" as const, endpoint: "e", model: "m" };
+  const native = (words: string) => [{ type: "thinking" as const, thinking: "T", signature: "S" }, { type: "text" as const, text: words }];
+  const said: AgentHistoryRecord = { kind: "text", role: "assistant", text: "ANSWER two", source: "assistant", reply: "k" };
+  const brought = (step: KeptStep) => { const history = [said]; bringThinking(history, new Map([["k", step]]), target); return history[0]!; };
+  expect(brought({ text: "ANSWER two", native: native("ANSWER two") })).toMatchObject({ text: "ANSWER two", native: native("ANSWER two") });
+  expect(brought({ text: "ANSWER Jupiter", native: native("ANSWER Jupiter") })).toBe(said);
+  expect(brought({ text: "ANSWER two", native: [...native("ANSWER two"), { type: "tool_use", id: "c", name: "read", input: {} }] })).toBe(said);
+  const kept = (words: string) => thinkingToKeep([{ ...said, native: native(words), nativeTarget: target }], target).size;
+  expect([kept("ANSWER two"), kept("ANSWER Jupiter")]).toEqual([1, 0]);
+});
+
 it("留多少有上限：整台一共这么多，最久没用的会话先丢，从最早一步丢起", () => {
-  const block = (name: string) => ({ native: [{ type: "reasoning_content" as const, content: name.repeat(100) }] });
+  const block = (name: string) => ({ text: "", native: [{ type: "reasoning_content" as const, content: name.repeat(100) }] });
   const kept = (...names: string[]) => ({ target: { protocol: "openai-compatible" as const, endpoint: "e", model: "m" }, readers: "r",
     steps: new Map(names.map((name) => [name, block(name)])), shown: { outputs: new Set<string>(), resources: new Map(), memories: new Map(), skills: new Map() } });
   const store = createThinkingStore(660);

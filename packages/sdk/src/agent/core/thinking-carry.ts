@@ -8,7 +8,7 @@
  *
  * 分叉、交接出来的会话是另一条，从没有开始；子任务是自己的会话，各留各的。
  */
-import type { ReplySource, ThinkingStore } from "../../session/core/index.js";
+import { replyKey, type ReplySource, type ThinkingStore } from "../../session/core/index.js";
 import type { MemoryReadSnapshot } from "../../memory/core/index.js";
 import { sameNativeTarget, type ModelParams, type ModelTarget, type ResourceBinding, type ToolCall } from "../../model/core/index.js";
 import type { ResourceStore } from "../../resource/core/index.js";
@@ -110,7 +110,7 @@ export async function openThinking(input: {
   return {
     /** 这一步能不能照原样送回去：思考在手上，或者它没有、对方也不要。 */
     takes(reply: ReplySource, calls: readonly Pick<ToolCall, "id" | "input">[]): boolean {
-      const own = earlier.get(reply.callId ?? "");
+      const own = earlier.get(replyKey(reply) ?? "");
       if (own !== undefined) return sameCalls(own.native, calls);
       // Messages 协议的思考账上看得见有没有；私有回传的那一种看不见，不知道就当有。
       return !wantsThinking(target, target.params) || (target.protocol === "anthropic-compatible" && reply.thought !== true);

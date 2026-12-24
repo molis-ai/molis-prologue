@@ -23,6 +23,7 @@ export {
 } from "./session.js";
 export {
   projectConversationTurn,
+  replyKey,
   writtenBy,
   type ReplySource,
   type ConversationFact,

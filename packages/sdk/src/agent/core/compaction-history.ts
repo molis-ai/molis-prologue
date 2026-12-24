@@ -1,6 +1,7 @@
 import { filterHistory, type HistoryEntry, type HistoryFilterKind } from "./handoff.js";
 import { sameNativeTarget } from "../../model/core/index.js";
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { replyKey } from "../../session/core/index.js";
 import {
   conservativeTokensForBytes,
   createConservativeCounter,
@@ -236,10 +237,10 @@ function pushAsWritten(out: AgentHistoryRecord[], wire: HistoryWire, reply: stri
     return undefined;
   }
   for (const piece of wire.kind === "reply" ? wire.pieces : [{ text: "", reply: wire.reply }]) {
-    const last = reply !== undefined && reply === piece.reply.callId ? out.pop() : undefined;
+    const key = replyKey(piece.reply), last = reply !== undefined && reply === key ? out.pop() : undefined;
     const text = (last?.text ?? "") + piece.text;
     const calls = [...(last?.kind === "assistant-tools" ? last.calls : []), ...(wire.kind === "call" ? [wire.call] : [])];
-    reply = piece.reply.callId;
+    reply = key;
     out.push({ ...(calls.length > 0 ? assistantToolsRecord(text, calls) : { kind: "text", role: "assistant", text, source: "assistant" }), ...(reply !== undefined && { reply }), ...(from.cursor && { cursor: from.cursor }) });
   }
   return reply;

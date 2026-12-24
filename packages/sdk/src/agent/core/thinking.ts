@@ -57,11 +57,14 @@ export function wantsThinking(target: Pick<NativeContinuationTarget, "protocol">
     (target.protocol === "anthropic-compatible" || (target.protocol === "openai-compatible" && params.reasoningReplay === true));
 }
 
-/** 前几跑的回复接上它自己的思考。一段回复的正文和调用没有落在同一条里，就不接。 */
+/**
+ * 前几跑的回复接上它自己的思考。留着的那一份字和调用都和这一段一样才接，所以接上去只会多出思考，说过的话一个字不会变；
+ * 一段回复的正文和调用没有落在同一条里，也不接。
+ */
 export function bringThinking(history: AgentHistoryRecord[], earlier: RunThinking["earlier"], target: NativeContinuationTarget): void {
   for (const [at, record] of history.entries()) {
     const step = record.reply === undefined ? undefined : earlier.get(record.reply);
-    if (step !== undefined && record.kind !== "tool-result" && sameCalls(step.native, record.kind === "text" ? [] : record.calls)) {
+    if (step !== undefined && record.kind !== "tool-result" && step.text === record.text && sameCalls(step.native, record.kind === "text" ? [] : record.calls)) {
       history[at] = { ...record, ...step, nativeTarget: target };
     }
   }
@@ -167,7 +170,9 @@ export function thinkingToKeep(history: readonly AgentHistoryRecord[], target: N
     if (record.kind === "tool-result" || record.reply === undefined || !record.native || !record.nativeTarget) continue;
     if (target.protocol === "anthropic-compatible" && !thoughtOver(record)) continue;
     if (!sameNativeTarget(record.nativeTarget, target) || record.native.some(block => block.type === "reasoning" || block.type === "compaction")) continue;
-    steps.set(record.reply, { native: record.native, ...(record.front !== undefined && { front: record.front }) });
+    // Messages sends these blocks as the whole reply: they are kept only where they say what it said.
+    if (target.protocol === "anthropic-compatible" && record.native.flatMap(block => block.type === "text" ? [block.text] : []).join("") !== record.text) continue;
+    steps.set(record.reply, { text: record.text, native: record.native, ...(record.front !== undefined && { front: record.front }) });
   }
   return steps;
 }

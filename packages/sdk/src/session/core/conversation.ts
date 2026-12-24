@@ -101,7 +101,10 @@ export interface SessionConversation {
 
 /** The model call that wrote something. All but `thought` are missing when the ledger has no bill for it. `thought`: it showed some
  * of its reasoning on the way. That it did is all this says; the reasoning itself is not read back from here. */
-export interface ReplySource { readonly callId?: string; readonly protocol?: string; readonly model?: string; readonly thought?: true }
+export interface ReplySource { readonly run?: string; readonly callId?: string; readonly protocol?: string; readonly model?: string; readonly thought?: true }
+/** Which reply this is, among all of a conversation. The ids of model calls start over in every process, those of Runs do not. */
+export const replyKey = ({ run, callId }: Pick<ReplySource, "run" | "callId">): string | undefined =>
+  callId === undefined ? undefined : JSON.stringify([run ?? null, callId]);
 export interface ReplyPiece { readonly text: string; readonly reply: ReplySource }
 /** Adjacent assistant text, still told apart by reply. */
 interface AssistantDraft { readonly kind: "assistant-draft"; pieces: { text: string; readonly reply: ReplySource }[] }
@@ -242,7 +245,7 @@ export function projectConversationTurn(
       continue;
     }
     if (event.type === "usage-recorded" && event.toolCallId === undefined) {
-      Object.assign(reply, { callId: event.callId, ...(event.attempt && { protocol: event.attempt.protocol, model: event.attempt.model }) });
+      Object.assign(reply, { run: runRef.id, callId: event.callId, ...(event.attempt && { protocol: event.attempt.protocol, model: event.attempt.model }) });
       reply = {};
       continue;
     }
