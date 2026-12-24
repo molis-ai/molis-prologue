@@ -69,6 +69,7 @@ export {
   type TrackedHistoryMessage,
   type ToldRow,
   historyWithCheckpoint,
+  type RunReach,
   historyFromTurns,
   historyToOpening,
   wrapHistoricalData,

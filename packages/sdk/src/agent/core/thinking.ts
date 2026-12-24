@@ -138,7 +138,7 @@ export function tellGoneSteps(history: AgentHistoryRecord[], target: NativeConti
 }
 
 function asData(step: readonly AgentHistoryRecord[], origin: string): AgentHistoryRecord[] {
-  const toolRound = `step:${step[0]!.reply ?? ""}:${step[1]?.cursor?.through ?? ""}`;
+  const toolRound = `step:${step[0]!.reply ?? ""}:${JSON.stringify(step[1]?.cursor?.through ?? "")}`;
   const kept = compactionProjection(step);
   return step.flatMap((record, at): AgentHistoryRecord[] => {
     const { whole, settled, receipt, standing } = kept[at]!;

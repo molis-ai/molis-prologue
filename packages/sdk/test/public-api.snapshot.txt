@@ -1456,7 +1456,7 @@ export type AgentOpeningMessage = {
     readonly observationIds?: readonly string[];
     readonly cursor?: {
         readonly runId?: string;
-        readonly through: number | "end";
+        readonly through: RunReach;
     };
     readonly settled?: true;
     readonly receipt?: string;
@@ -3878,6 +3878,14 @@ interface ReplySource {
     readonly model?: string;
     readonly thought?: true;
 }
+
+context/core/conversation.d.ts :: RunReach
+export type RunReach = "end" | {
+    readonly entries: number;
+} | {
+    readonly results: number;
+    readonly reply?: string;
+};
 
 context/core/conversation.d.ts :: StepCall
 type StepCall = {

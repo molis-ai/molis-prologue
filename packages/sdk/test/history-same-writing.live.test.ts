@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { expect, it } from "vitest";
 import { bench, opensTheSame, PROTOCOLS, read, shared, type Bench, type Reply } from "./support/scripted-provider.js";
 import { boardOf } from "./support/boards.js";
@@ -199,4 +200,104 @@ it.each(PROTOCOLS)("等的事有了结果：跑着的时候交到手上的、下
     expect(JSON.stringify(one.bodies.at(-1))).toMatch(/THOUGHT wait for early[^]*THOUGHT a[^]*THOUGHT wait for late[^]*THOUGHT c/);
     expect(one.refused).toEqual([]);
   }, { binds: protocol === "anthropic-compatible" });
+});
+
+/** One conversation whose compaction stops right behind something long. The part a compaction keeps never has room for it. */
+interface Stop {
+  /** What is long, and whether it is the person's own: then it stays whole. */
+  readonly long: string;
+  readonly stays?: true;
+  /** Rounds until the one that compacts, that one included. `mount` hands texts over by name. */
+  readonly rounds: (one: Bench, round: (said: string, replies: readonly Reply[], more?: { readonly mount?: Readonly<Record<string, string>>; readonly compactAt?: number }) => Promise<void>, idle: () => Promise<void>) => Promise<void>;
+  readonly verdicts?: readonly ("continue" | "met")[];
+  readonly also?: (last: string) => void;
+}
+const LONG = "LONG STORY ".repeat(3_000), reads = (names: string): Reply[] => [...names].map((name) => ({ thinking: `THOUGHT ${name}`, text: `Reading ${name}.`, calls: [["read", { path: `${name}.txt` }]] }));
+const STOPS: Record<string, Stop> = {
+  "前几跑挂过、这一跑没挂的长文件": { long: LONG, rounds: async (_one, round) => { await round("ONE", reads("a"), { mount: { doc: LONG } }); await round("TWO", reads("abc"), { compactAt: 2 }); } },
+  "同一个开场里，长文件没再挂，前后两份还挂着": { long: LONG, also: (last) => { expect(last).toMatch(/ONE[^]*THE GOAL[^]*THE PLAN[^]*TWO/); },
+    rounds: async (_one, round) => { await round("ONE", reads("a"), { mount: { goal: "THE GOAL", doc: LONG, plan: "THE PLAN" } }); await round("TWO", reads("abc"), { mount: { goal: "THE GOAL", plan: "THE PLAN" }, compactAt: 2 }); } },
+  "前几跑收过的长信": { long: LONG, rounds: async (one, round) => { await letter(one, LONG.slice(0, 15_000)); await round("ONE", reads("a")); await round("TWO", reads("abc"), { compactAt: 2 }); } },
+  "这一跑开跑前收下的长信": { long: LONG, rounds: async (one, round) => { await letter(one, LONG.slice(0, 15_000)); await round("ONE", reads("abcd"), { compactAt: 3 }); } },
+  "前几跑最后那段长回答": { long: LONG, rounds: async (_one, round) => { await round("ONE", [...reads("a"), { thinking: "THOUGHT end", text: LONG }]); await round("TWO", reads("abc"), { compactAt: 2 }); } },
+  "这一跑没调工具的一段长回复": { long: LONG, verdicts: ["continue"], rounds: async (_one, round) => { await round("ONE", [...reads("a"), { thinking: "THOUGHT early", text: LONG }, ...reads("bcd")], { compactAt: 3 }); } },
+  "人说的一长段话，原样留着": { long: LONG, stays: true, rounds: async (_one, round) => { await round("ONE", reads("ab")); await round(LONG, reads("c")); await round("TWO", reads("abc"), { compactAt: 2 }); } },
+  "停着的时候整理，只有一跑": { long: LONG, rounds: async (_one, round, idle) => { await round("ONE", [], { mount: { doc: LONG } }); await idle(); } },
+};
+it.each(PROTOCOLS.flatMap((protocol) => Object.keys(STOPS).flatMap((what) => (["同一个进程", "重启过"] as const).map((between) => [what, protocol, between] as const))))(
+  "整理正好停在一大段后面，拿走的下一跑不会回来，接得上同一份：%s（%s，%s）", async (what, protocol, between) => {
+  const { rounds, long, stays, verdicts = [], also } = STOPS[what]!, left = [...verdicts];
+  // Reasoning is not there after a restart, and what is told without it reads differently: that is not what this is about.
+  const thinks = between === "同一个进程", params = !thinks ? {} : protocol === "openai-compatible" ? { reasoningReplay: true } : { thinking: "adaptive" as const };
+  await bench(protocol, async (one) => {
+    if (verdicts.length > 0) await one.session.setObjective({ description: "Finish", conditions: [{ kind: "verifier", verifierId: "done" }] });
+    const given: string[] = [], compactor = (input: object) => { given.push(JSON.stringify(input)); return Promise.resolve(`SUMMARY ${String(given.length)}`); };
+    const last = () => JSON.stringify(one.bodies.at(-1)!.messages), heading = long.slice(0, 60);
+    const store = async (words: string) => { const bytes = new TextEncoder().encode(words), stage = one.runtime.resources.stage({ mediaKind: "text", byteLength: bytes.byteLength, label: "told" }); stage.write(bytes); return (await stage.publishDurable()).ref; };
+    const refs: Awaited<ReturnType<typeof store>>[] = [];
+    const round = async (said: string, replies: readonly Reply[], { mount = {}, compactAt = 0 }: { readonly mount?: Readonly<Record<string, string>>; readonly compactAt?: number } = {}) => {
+      const textResources = await Promise.all(Object.entries(mount).map(async ([name, words]) => { const ref = await store(words); if (words === LONG) refs.push(ref); return { ref, as: "original" as const, stays: name }; }));
+      let results = 0;
+      await one.run(said, thinks ? replies : replies.map(({ thinking: _none, ...reply }) => reply), { params, compactor, agent: { toolNames: ["read"], mount: { textResources } } },
+        (event, control) => { if (event.type === "tool-result" && ++results === compactAt) control.compact(); });
+    };
+    const idle = async () => {
+      const { ref: rootRef } = await one.runtime.workspace.authorize({ path: join(one.dir, "project") });
+      expect(await one.runtime.compactSession({ session: one.session, rootRef, compactor, start: { protocol, model: "m", ...one.at }, agent: { toolNames: ["read"] } })).toMatchObject({ status: "compacted" });
+    };
+    await rounds(one, round, idle);
+    expect(given).toHaveLength(1);
+    expect(given[0]!.includes(heading)).toBe(true);
+    const settle = async () => { if (between === "重启过") await one.restart(); };
+    const at = one.bodies.length - 1;
+    await settle();
+    await round("NEXT", reads("abcd"), { compactAt: 3 });
+    const next = one.bodies.findIndex((body) => JSON.stringify(body.messages).includes("NEXT"));
+    if (what !== "停着的时候整理，只有一跑") { expect(next).toBe(at + 1); opensTheSame(one, at); }
+    for (const words of ['"ONE"', "SUMMARY 1"]) expect(JSON.stringify(one.bodies[next]!.messages)).toContain(words);
+    expect(JSON.stringify(one.bodies[next]!.messages).includes(heading)).toBe(stays === true);
+    also?.(JSON.stringify(one.bodies[next]!.messages));
+    // A second compaction starts from there, and the Run after it from that one. Behind words that stay there is nothing more to take.
+    const compactions = stays ? 1 : 2;
+    expect(given).toHaveLength(compactions);
+    const second = one.bodies.length - 1;
+    await settle();
+    await round("LAST", []);
+    opensTheSame(one, second);
+    expect(last().match(/SUMMARY \d/g)).toEqual([`SUMMARY ${String(compactions)}`]);
+    expect(last().includes(heading)).toBe(stays === true);
+    expect(one.refused).toEqual([]);
+    if (refs.length > 0) {
+      // Withdrawn afterwards: what was made from it goes, and neither it nor its text comes back.
+      for (const ref of refs) await one.runtime.resources.revoke(ref);
+      await round("AFTER", []);
+      expect(last()).toMatch(/ONE[^]*NEXT[^]*LAST[^]*AFTER/);
+      expect(last()).not.toContain("SUMMARY");
+      expect(last()).not.toContain(heading);
+    }
+  }, { binds: protocol === "anthropic-compatible", objectiveVerifiers: { done: () => ({ status: left.shift() ?? "met" }) } });
+}, 30_000);
+
+it.each(PROTOCOLS)("后一次整理只拿走前一次留着的长文件：前一次拿走的不跟着回来（%s）", async (protocol) => {
+  await bench(protocol, async (one) => {
+    let summaries = 0;
+    const compactor = () => Promise.resolve(`SUMMARY ${String(++summaries)}`), bytes = new TextEncoder().encode("LONG STORY ".repeat(500));
+    const stage = one.runtime.resources.stage({ mediaKind: "text", byteLength: bytes.byteLength, label: "told" });
+    stage.write(bytes);
+    const mount = { textResources: [{ ref: stage.publish().ref, as: "original" as const, stays: "doc" }] };
+    const round = async (said: string, names: string, mounted: object, compactAt = 0) => {
+      let results = 0;
+      await one.run(said, reads(names).map(({ thinking: _none, ...reply }) => reply), { compactor, agent: { toolNames: ["read"], ...mounted } }, (event, control) => { if (event.type === "tool-result" && ++results === compactAt) control.compact(); });
+    };
+    await round("ONE", "ab", { mount });
+    await round("TWO", "abcdabcd", { mount }, 7);
+    expect(JSON.stringify(one.bodies.at(-1)!.messages)).toMatch(/ONE[^]*LONG STORY[^]*SUMMARY 1/);
+    // Nothing mounts it now. What the first compaction took lies behind it in the same Run, and stays gone.
+    await round("THREE", "abc", {}, 2);
+    const at = one.bodies.length - 1, last = JSON.stringify(one.bodies[at]!.messages);
+    expect(last).toMatch(/ONE[^]*SUMMARY 2/);
+    expect(last).not.toMatch(/LONG STORY|SUMMARY 1/);
+    await round("FOUR", "", {});
+    opensTheSame(one, at);
+  });
 });

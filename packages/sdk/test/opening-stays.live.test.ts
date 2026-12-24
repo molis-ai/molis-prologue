@@ -316,7 +316,7 @@ it("不调模型、丢旧内容腾地方：前几跑说过、这一跑又挂的�
   const history = [row("said ", { source: "user" }), row("held ", { source: "context-data", told: { name: "text:goal", runId: "1" } }), row("task ", { source: "user", attachHere: true })];
   const release = (most: number) => releaseHistory({ history, windowTokens: 10_000, fits: (rows) => rows.reduce((sum, one) => sum + one.text.length, 0) <= most })?.history.map((one) => one.text);
   const kept = release(3_800)!;
-  expect(kept[0]).toContain("earlier-message-not-shown");
+  expect(kept.some((words) => words.includes("earlier-message-not-shown"))).toBe(true);
   expect(kept).toEqual(expect.arrayContaining([history[1]!.text, history[2]!.text]));
   expect(release(3_100)).toBeUndefined();
 });

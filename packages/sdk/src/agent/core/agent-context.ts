@@ -402,6 +402,7 @@ export function packToRecipeAndOpening(
     readonly attachHere?: true;
     readonly memory?: ContextMemoryProjection;
     readonly told?: NonNullable<AgentOpeningMessage["told"]>;
+    readonly cursor?: NonNullable<AgentOpeningMessage["cursor"]>;
     readonly observationIds?: readonly string[];
     readonly skillAccess?: () => boolean;
   }[];
@@ -416,6 +417,7 @@ export function packToRecipeAndOpening(
     readonly attachHere?: true;
     readonly memory?: ContextMemoryProjection;
     readonly told?: NonNullable<AgentOpeningMessage["told"]>;
+    readonly cursor?: NonNullable<AgentOpeningMessage["cursor"]>;
     readonly observationIds?: readonly string[];
     readonly skillAccess?: () => boolean;
   }[] = [];
@@ -448,6 +450,8 @@ export function packToRecipeAndOpening(
       ...(skillAccess && { skillAccess }),
       ...(projection?.[index]?.memory === undefined ? {} : { memory: projection[index].memory }),
       ...(origin === undefined ? {} : { origin }),
+      // The ledger begins with them, in this order.
+      ...(item.envelope && { cursor: { through: { entries: letters.length + 1 } } }),
     });
   }
   return { recipe, opening: [...letters, ...opening] };

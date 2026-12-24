@@ -311,7 +311,7 @@ export type PublishCheckpoint = (next: {
   readonly released?: true;
   readonly sources?: readonly string[];
   readonly parts: readonly import("../../context/core/index.js").SnapshotPart[];
-  readonly covered: readonly { readonly runId?: string; readonly through: number | "end" }[];
+  readonly covered: readonly { readonly runId?: string; readonly through: import("../../context/core/index.js").RunReach }[];
   readonly told?: readonly { readonly runId?: string; readonly name: string }[];
 }, assertActive: () => void) => Promise<void>;
 

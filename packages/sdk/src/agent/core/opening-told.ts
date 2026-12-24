@@ -73,7 +73,9 @@ export function openingsTold(turns: Turns, store: ResourceStore) {
           return memories.filter(({ memory }) => memory!.ref.id === item.memory && memory!.version === item.version && memory!.receiptId === item.receiptId)
             .map(one => ({ text: contextItemMessageText(one), origin: one.origin, source: "context-data", told, memory: { form: "entry", sources: [one.memory!] } }));
         }
-        return (texts.get(item) ?? []).map(one => ({ text: toldText(one, maxChars), origin: one.origin, source: "context-data", told, observationIds: [item.resource] }));
+        // Not read, because a compaction took it: an empty row says where it stood, and is taken out again there.
+        if (!texts.has(item)) return [{ text: "", origin: BOARD, source: "context-data", told }];
+        return texts.get(item)!.map(one => ({ text: toldText(one, maxChars), origin: one.origin, source: "context-data", told, observationIds: [item.resource] }));
       };
     },
   };
