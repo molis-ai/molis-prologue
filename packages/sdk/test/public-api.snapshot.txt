@@ -9425,6 +9425,7 @@ export type ModelEvent = Readonly<{
     source?: SteerSource;
     original?: InputOriginal;
     injection?: ExactRef<"envelope">;
+    unread?: true;
     about?: string;
     key?: string;
     carried?: {

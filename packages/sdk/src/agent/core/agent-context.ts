@@ -450,7 +450,7 @@ export function packToRecipeAndOpening(
       ...(skillAccess && { skillAccess }),
       ...(projection?.[index]?.memory === undefined ? {} : { memory: projection[index].memory }),
       ...(origin === undefined ? {} : { origin }),
-      // The ledger begins with them, in this order.
+      // The ledger begins with these, in this order; one that did not fit comes behind them there (`startRun`).
       ...(item.envelope && { cursor: { through: { entries: letters.length + 1 } } }),
     });
   }

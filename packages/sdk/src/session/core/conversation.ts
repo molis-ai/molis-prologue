@@ -20,6 +20,7 @@ export interface ConversationUserMessage {
   /**
    * 这一跑里**没被读到**的那一条补充（没有哪段被留下的回复带着它）。App 看得见全文；
    * 后续入模的历史里它只剩一条不带正文的说明——历史可见不等于获准消费。
+   * 别的会话来的信（没有 `steerId`）：开场放不下，这一跑没看见它。它已经收下，下一跑读得到全文，排在这一跑后面。
    */
   readonly unread?: true;
   /** 开跑时从会话排队里带进来的。 */
@@ -188,7 +189,7 @@ export function projectConversationTurn(
         ...(event.original === undefined ? {} : { original: snapshotInputOriginal(event.original, event.source, "SESSION_INPUT_INVALID")! }),
         ...(event.steerId === undefined ? {} : { steerId: event.steerId }),
         ...(event.source === "app" || event.source === "peer" ? { source: event.source } : {}),
-        ...(event.steerId === undefined || read.has(event.steerId) ? {} : { unread: true as const }),
+        ...((event.steerId === undefined ? event.unread : !read.has(event.steerId)) && { unread: true as const }),
         ...(event.carried === undefined ? {} : { carried: Object.freeze({ ...event.carried }) }) });
       user.push(message);
       entries.push(Object.freeze({ kind: "user", ...message }));

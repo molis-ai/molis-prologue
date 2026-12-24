@@ -720,6 +720,8 @@ async function startAgentRunHere(
    */
   const splitPack = (one: typeof assembledContext.pack) => packToRecipeAndOpening(one, memoryContext.canonical, preload?.access, frozen.memory.stays);
   const split = splitPack(assembledContext.pack);
+  /** The letters that fitted, in the order the model reads them. The others are accepted too, as not read. */
+  const openedWith = assembledContext.pack.items.flatMap(item => item.envelope ? [item.envelope.id] : []);
   tools.toolSpecs(); // 开跑前算一遍工具面：参数分支点了没登记的参数（SCENARIO_PACK_INVALID）是配错，在 Run 起来前失败、零模型调用。
   // 排队输入最后才接上：Session 开跑那一刻真正带走的才进开场（撤回的那一句不进模型）。
   // 不带历史开的一跑两边都是空的，也算没变：它存下的检查点照样给下一跑用。
@@ -794,7 +796,7 @@ async function startAgentRunHere(
           child: forkParentOf(session) !== undefined });
         return driveAgentRun(scope, launch, runCells, ctx);
       },
-      { carry: carried.map((one) => one.inputId), injections: injectedSnapshot.map(one => one.envelope.id),
+      { carry: carried.map((one) => one.inputId), injections: [...openedWith.map(id => ({ id })), ...injected.flatMap(({ envelope: { id } }) => openedWith.includes(id) ? [] : [{ id, unread: true as const }])],
         onCarried: (taken) => {
           const kept = new Set(taken);
           for (const one of carried) if (!kept.has(one.inputId)) runCells.carryDropped.add(one.inputId);

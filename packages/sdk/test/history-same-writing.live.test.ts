@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { bench, opensTheSame, PROTOCOLS, read, shared, type Bench, type Reply } from "./support/scripted-provider.js";
+import { sessionCommands } from "../src/session/core/index.js";
 import { boardOf } from "./support/boards.js";
 import { dialogue, pendingTools } from "./support/history-rows.js";
 
@@ -301,3 +302,56 @@ it.each(PROTOCOLS)("后一次整理只拿走前一次留着的长文件：前一
     opensTheSame(one, at);
   });
 });
+
+/** Letters that arrive for a Run whose window has no room for all of them. */
+const ROOMS: Record<string, { readonly letters: Readonly<Record<string, number>>; readonly left: string; readonly window: number; readonly results: number; readonly compactAt?: number }> = {
+  // A fairly full session, a long result to read, and many steps that compact by themselves.
+  "快满的会话里到了一封长信，放不下": { letters: { "LETTER ONE": 1_300 }, left: "LETTER ONE", window: 9_000, results: 16 },
+  // The compaction stops right behind the one that fitted.
+  "两封信只放得下第二封": { letters: { "LETTER ONE": 1_450, "LETTER TWO": 500 }, left: "LETTER ONE", window: 5_000, results: 3, compactAt: 2 },
+  "多大的窗口都放不下的一封": { letters: { "LETTER ONE": 1_450 }, left: "LETTER ONE", window: 3_000, results: 12 },
+};
+it.each(PROTOCOLS.flatMap((protocol) => Object.keys(ROOMS).flatMap((what) => (["同一个进程", "重启过"] as const).map((between) => [what, protocol, between] as const))))(
+  "这一跑没看见的信不算拿走：排在这一跑后面，下一跑正好有一份（%s，%s，%s）", async (what, protocol, between) => {
+  const { letters, left, window, results, compactAt = 0 } = ROOMS[what]!, words = Object.keys(letters);
+  await bench(protocol, async (one) => {
+    const given: string[] = [], compactor = (input: object) => { given.push(JSON.stringify(input)); return Promise.resolve(`SUMMARY ${String(given.length)}`); };
+    const settle = async () => { if (between === "重启过") await one.restart(); }, tight = { windowTokens: window, compactAboveTokens: Math.floor(window * 0.8) };
+    const pending = async () => (await sessionCommands(one.session).pendingInjections()).length;
+    const count = (text: string, part: string) => text.split(part).length - 1, requests = (from: number) => one.bodies.slice(from).map((body) => JSON.stringify(body.messages));
+    const steps = Array.from({ length: results }, (_, at): Reply => ({ text: `Step ${String(at)}. ${"on and on ".repeat(window / 90)}`, calls: [["read", { path: `${"abcd"[at % 4]!}.txt` }]] }));
+    if (what.startsWith("快满")) for (let at = 0; at < 6; at += 1) await one.run(`BEFORE ${String(at)}`, [{ text: "an answer ".repeat(300) }], { compactor, context: tight });
+    for (const [name, size] of Object.entries(letters)) await letter(one, `${name} ${"alpha beta ".repeat(size)}`);
+    const from = one.bodies.length, before = given.length;
+    let seen = 0;
+    await one.run("GO ON", steps, { compactor, context: tight }, (event, control) => { if (event.type === "tool-result" && ++seen === compactAt) control.compact(); });
+    // The Run works without it. Nobody is told it was read: not the model, not a summary.
+    expect(given.length).toBeGreaterThan(before);
+    expect([...requests(from), ...given].some((text) => text.includes(left))).toBe(false);
+    for (const name of words) if (name !== left) expect(requests(from)[0]).toContain(name);
+    const { user } = (await one.session.conversation()).turns.at(-1)!;
+    expect(user.filter((message) => message.source === "peer").map(({ text, unread }) => [text.slice(0, 10), unread ?? false])).toEqual(words.map((name) => [name, name === left]).sort((a, b) => Number(a[1]) - Number(b[1])));
+    // Accepted all the same: it waits for nobody, and starts nothing again.
+    expect(await pending()).toBe(0);
+    const last = one.bodies.length - 1, compactions = given.length;
+    await settle();
+    // Room enough: it is news behind all that Run said, once, and stays there.
+    await one.run("NEXT", [], { compactor, context: { windowTokens: 100_000 } });
+    opensTheSame(one, last);
+    await settle();
+    await one.run("LAST", [], { compactor, context: { windowTokens: 100_000 } });
+    opensTheSame(one, last + 1);
+    const text = JSON.stringify(one.bodies.at(-1)!.messages);
+    expect(text).toMatch(new RegExp(`GO ON[^]*${left}[^]*NEXT[^]*LAST`));
+    expect(count(text, left)).toBe(1);
+    for (const name of words) if (name !== left) expect(count(text, name)).toBe(0);
+    expect(given).toHaveLength(compactions);
+    // Too little room again: then it goes into a summary, as anything else that was read, and does not come back whole.
+    await settle();
+    await one.run("SMALL", [], { compactor, context: tight });
+    expect(given.slice(compactions).join()).toContain(left);
+    expect(requests(-1).join()).not.toContain(left);
+    expect(await pending()).toBe(0);
+    expect(one.refused).toEqual([]);
+  }, { binds: protocol === "anthropic-compatible", lines: 20 });
+}, 30_000);

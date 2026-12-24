@@ -279,8 +279,8 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
     let orphan = false;
     /** 跑中补的话：模型在下一次请求里才看到它，就排在那里（`steer-applied`），不排在收到它的那一刻。 */
     const arriving = new Map<string, ConversationHistoryMessage>();
-    /** Letters accepted before this Run: it opened with them, ahead of its task. The ones that came later were not cut. */
-    const task = turn.entries.findIndex(one => one.kind !== "user" || one.source !== "peer" || one.steerId !== undefined);
+    /** Letters this Run opened with, ahead of its task. The ones that came later were not cut. */
+    const task = turn.entries.findIndex(one => one.kind !== "user" || one.source !== "peer" || one.steerId !== undefined || one.unread);
     const letters = task < 0 ? turn.entries.length : task;
     for (const [at, entry] of turn.entries.entries()) {
       if (at > 0) ends.push(out.length);
@@ -301,12 +301,14 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
         }
         const said: ConversationHistoryMessage = entry.source === undefined
           ? { role: "user", text: entry.text, origin, source: "user" }
-          : { role: "user", text: wrapInputNote(entry.source, at < letters && tracking?.maxUntrustedChars !== undefined
+          : { role: "user", text: wrapInputNote(entry.source, (at < letters || entry.unread) && tracking?.maxUntrustedChars !== undefined
             ? contextItem({ source: "cross-session", origin, text: entry.text, maxChars: tracking.maxUntrustedChars }).text : entry.text), origin, source: "context-data" };
         // 人说过的话一句不丢，哪一轮说的都一样：后说的盖过先说的，而哪一句被盖过了，摘要说了不算。
         // App 隐去一部分之后留下的开场也标着 app，那里面还是人的话；隐去的那些根本到不了这里。
         const row = tracking && (entry.source !== "peer" || entry.steerId || entry.carried) ? { ...said, preserve: true } : said;
-        if (entry.steerId === undefined || entry.carried !== undefined) out.push(row);
+        // A letter this Run had no room for is news to the next one: behind everything this one said, not in front of its task.
+        if (entry.unread) arriving.set(`letter:${String(at)}`, row);
+        else if (entry.steerId === undefined || entry.carried !== undefined) out.push(row);
         else arriving.set(entry.steerId, row);
         continue;
       }
@@ -422,8 +424,8 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
       const item = out[i] = { ...out[i]!, cursor: { runId, through: { entries } } };
       // Keep live task anchors in a partially summarized Run. Older completed
       // turns still participate in the normal history compaction policy. What the runtime itself noted has done its job by then,
-      // and neither what was told to stay nor a letter it opened with is an anchor: the compaction took it.
-      if (!item.toolRound && !item.told && i - start >= letters && reach?.keepOpening && item.source !== "assistant" && item.source !== "runtime") out[i] = { ...item, preserve: true };
+      // and neither what was told to stay nor a letter it opened with is an anchor: the compaction took it. One it never read is none.
+      if (!item.toolRound && !item.told && i - start >= letters && i < ends.at(-1)! && reach?.keepOpening && item.source !== "assistant" && item.source !== "runtime") out[i] = { ...item, preserve: true };
     }
     if (reach) {
       let at = start;
