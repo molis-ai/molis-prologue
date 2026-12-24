@@ -1437,6 +1437,7 @@ agent/core/compaction-history.d.ts :: AgentOpeningMessage
 export type AgentOpeningMessage = {
     readonly skillAccess?: () => boolean;
     readonly snapshot?: SnapshotPart;
+    readonly wire?: HistoryWire;
     readonly role: "system" | "user" | "assistant";
     readonly text: string;
     readonly source?: ContextCompactionSource;
@@ -3828,8 +3829,41 @@ type HistoryTurn = {
     readonly entries: readonly HistoryFact[];
 };
 
+context/core/conversation.d.ts :: HistoryWire
+export type HistoryWire = {
+    readonly kind: "reply";
+    readonly pieces: readonly {
+        readonly text: string;
+        readonly reply: ReplySource;
+    }[];
+} | {
+    readonly kind: "call";
+    readonly reply: ReplySource;
+    readonly call: {
+        readonly id: string;
+        readonly name: string;
+        readonly input: Readonly<Record<string, unknown>>;
+    };
+} | {
+    readonly kind: "result";
+    readonly callId: string;
+    readonly name: string;
+    readonly text: string;
+    readonly rereadable: boolean;
+    readonly failed?: true;
+    readonly unknownOutcome?: true;
+    readonly resourceRef?: ExactRef<"resource">;
+};
+
 context/core/conversation.d.ts :: NO_RECORDED_TOOL_RESULT
 NO_RECORDED_TOOL_RESULT = "No recorded result."
+
+context/core/conversation.d.ts :: ReplySource
+interface ReplySource {
+    readonly callId?: string;
+    readonly protocol?: string;
+    readonly model?: string;
+}
 
 context/core/conversation.d.ts :: wrapHistoricalData
 export declare function wrapHistoricalData(input: {

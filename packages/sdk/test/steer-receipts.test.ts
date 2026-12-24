@@ -392,7 +392,8 @@ describe("谁说的", () => {
       expect(next).not.toContain("taken back");
       const nextContents = (JSON.parse(next) as { messages: { content: string }[] }).messages.map((message) => message.content);
       expect(nextContents).not.toContain("board updated: step 2 done");
-      expect(nextContents.some((content) => content.includes("input-note") && content.includes("board updated: step 2 done"))).toBe(true);
+      // Written the way the run that heard it had it.
+      expect(nextContents.filter((content) => content.includes("board updated: step 2 done"))).toEqual(contents.filter((content) => content.includes("board updated: step 2 done")));
     } finally {
       await runtime.shutdown();
     }

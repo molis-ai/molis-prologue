@@ -25,7 +25,7 @@ import { bindMountedCitations, mountedSourceHits, type SourceCitation, type Sour
 import { historyForPack, historyWithCheckpoint, keepsHistory, untrustedCharLimit, type TrackedHistoryMessage } from "../../context/core/index.js";
 import { freezeDynamicTools } from "../../tool/core/index.js";
 import type { ChildRegistration } from "../../session/core/index.js";
-import { sessionCommands, snapshotRunRequest, admitBoundRun, forkParentOf, openSessionCheckpoint } from "../../session/core/index.js";
+import { sessionCommands, snapshotRunRequest, admitBoundRun, forkParentOf, openSessionCheckpoint, writtenBy } from "../../session/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
 import { type ExactRef, createPrologueError, isPrologueError, mintRef, stableStringify } from "../../kernel/core/index.js";
 import { findIdempotent, recordIdempotent, slotImpl } from "../../runtime/core/index.js";
@@ -526,8 +526,10 @@ async function startAgentRunHere(
   // 二、这一轮的工具面：谁能写、能用哪些工具、由谁干活。
   const tools = Object.assign(frozenRecipe, bindAgentTools(scope, frozenRecipe, runCells));
   // 存下的那一份要么整份用，要么整份不用：来源有一样这一跑不能用了，就从原始记录开。工具面定了才判得出。
+  const offered = new Set(tools.splitSpecs().all.map(tool => tool.name));
   const tracked = conversation === undefined ? undefined : openHistory(conversation.turns, checkpoint,
-    observationsUsable(scope, tools, runCells.character.ref.id, new Set(tools.splitSpecs().all.map(tool => tool.name))), (await scope.runtime.readClock()).wallTimeMs);
+    observationsUsable(scope, tools, runCells.character.ref.id, offered), (await scope.runtime.readClock()).wallTimeMs,
+    takesStepsAsWritten(tools.start.params, offered) ? { protocol: tools.start.protocol, model: tools.start.model, writtenBy, pages: offered.has("read-resource") } : undefined);
   const historyMessages = tracked && historyForPack(tracked);
 
   // 装上下文：召回的材料、已接受的注入、人的那段话（钩子可改可拦）、按预算打包、冻这一次的策略快照。
@@ -867,13 +869,23 @@ function observationsUsable(
   return (id, nowMs) => scope.observations.available(id, reads, (source, binding) => bindingOf(source) === binding, nowMs);
 }
 
+/**
+ * Whether an earlier Run's calls may go back as calls. Not in a request that declares no tools. Nor where the App says the provider
+ * wants each call back with the reasoning behind it (`reasoningReplay`): that is never kept past its Run, and the ledger does not say
+ * which replies had any. With thinking off there is none to want.
+ */
+function takesStepsAsWritten(params: AgentLaunch["start"]["params"], offered: ReadonlySet<string>): boolean {
+  return offered.size > 0 && (params?.reasoningReplay !== true || params.thinking === "disabled");
+}
+
 function openHistory(
   turns: Awaited<ReturnType<AgentLaunch["session"]["conversation"]>>["turns"],
   checkpoint: AgentLaunch["checkpoint"], usable: UsableObservation, nowMs: number,
+  sameWriting?: NonNullable<Parameters<typeof historyWithCheckpoint>[1]>["sameWriting"],
 ): readonly TrackedHistoryMessage[] {
   if (checkpoint?.snapshot?.sources?.some(id => !usable(id, nowMs))) checkpoint.forget();
   // 存不下「压到了哪里」的会话（临时的、App 隐去过开场的），这一跑自己照样会压：哪些是人的话、哪一步已经做完，同样要说清。
-  return historyWithCheckpoint(turns, checkpoint ?? {});
+  return historyWithCheckpoint(turns, { snapshot: checkpoint?.snapshot, ...(sameWriting && { sameWriting }) });
 }
 
 /** The history is open and belongs to exactly the Run described. Compact it and save where it reached. */

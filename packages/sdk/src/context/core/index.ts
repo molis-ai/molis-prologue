@@ -64,6 +64,7 @@ export {
   DISCOVERY_OBSERVATION,
   historyForPack,
   keepsHistory,
+  type HistoryWire,
   type TrackedHistoryMessage,
   historyWithCheckpoint,
   historyFromTurns,
@@ -82,6 +83,8 @@ export {
   isReceiptLine,
   outcomeUnknown,
   RELEASED_NOTE,
+  RECEIPT_ORIGIN,
+  toolCallFact,
   toolReceiptFact,
 } from "./tool-receipt.js";
 export {

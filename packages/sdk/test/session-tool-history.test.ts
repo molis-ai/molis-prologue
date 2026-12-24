@@ -1,3 +1,4 @@
+import { dialogue, pendingTools } from "./support/history-rows.js";
 import { sessionCommands } from "../src/session/core/index.js";
 import { describe, expect, it } from "vitest";
 import {
@@ -65,32 +66,6 @@ function anthropicTool(id: string, name: string, args: Record<string, unknown>) 
   };
 }
 
-function dialogue(body: string | undefined): { role: string; content: string }[] {
-  if (body === undefined) {
-    return [];
-  }
-  const parsed = JSON.parse(body) as { messages?: { role?: unknown; content?: unknown }[] };
-  const out: { role: string; content: string }[] = [];
-  for (const message of parsed.messages ?? []) {
-    if (message.role !== "user" && message.role !== "assistant") {
-      continue;
-    }
-    if (typeof message.content === "string") {
-      out.push({ role: message.role, content: message.content });
-      continue;
-    }
-    if (!Array.isArray(message.content)) {
-      continue;
-    }
-    for (const block of message.content) {
-      if (typeof (block as { text?: unknown }).text === "string") {
-        out.push({ role: message.role, content: (block as { text: string }).text });
-      }
-    }
-  }
-  return out;
-}
-
 function spoken(body: string | undefined): { role: string; content: string }[] {
   return dialogue(body).filter((row) => !row.content.startsWith("[historical "));
 }
@@ -113,30 +88,6 @@ function historicalFacts(body: string | undefined): {
     });
   }
   return out;
-}
-
-function nativePendingTools(body: string | undefined): boolean {
-  if (body === undefined) {
-    return false;
-  }
-  const parsed = JSON.parse(body) as {
-    messages?: { role?: unknown; tool_calls?: unknown; content?: unknown }[];
-  };
-  for (const message of parsed.messages ?? []) {
-    if (message.role === "tool" || message.tool_calls !== undefined) {
-      return true;
-    }
-    if (!Array.isArray(message.content)) {
-      continue;
-    }
-    for (const block of message.content) {
-      const type = (block as { type?: unknown }).type;
-      if (type === "tool_use" || type === "tool_result") {
-        return true;
-      }
-    }
-  }
-  return false;
 }
 
 function terminal(run: Run): Promise<ModelEvent> {
@@ -246,7 +197,7 @@ describe("续聊携带真实工具事实", () => {
       expect(older).toContain("historical-read");
       if (missing) expect(older).toContain(result!.errorCode);
       expect(body).toContain("Review ".repeat(400));
-      expect(nativePendingTools(body)).toBe(false);
+      expect(pendingTools(body)).toBe(false);
     } finally { await runtime.shutdown(); }
   });
 
@@ -280,7 +231,7 @@ describe("续聊携带真实工具事实", () => {
     expect((await terminal(second.run)).type).toBe("completed");
 
     const body = probe.bodies?.[2];
-    expect(nativePendingTools(body)).toBe(false);
+    expect(pendingTools(body)).toBe(false);
     expect(spoken(body)).toEqual([
       { role: "user", content: "TOKEN-ALPHA" },
       { role: "assistant", content: "TOKEN-BETA" },
@@ -291,7 +242,6 @@ describe("续聊携带真实工具事实", () => {
       source: "context-data",
       fact: { kind: "tool-call", name: "read", callId: "c-ok", input: { path: "a.ts" } },
     });
-    expect(call?.origin.startsWith("run:")).toBe(true);
     const observed = historicalFacts(body).find((one) => one.fact.kind === "tool-result" && one.fact.callId === "c-ok");
     expect(observed?.source).toBe("tool-result");
     expect(String(observed?.fact.text)).toContain("export const a = 1");
@@ -328,7 +278,7 @@ describe("续聊携带真实工具事实", () => {
     second.run.subscribe((event) => secondEvents.push(event));
     expect((await terminal(second.run)).type).toBe("completed");
     const body = probe.bodies?.[2];
-    expect(nativePendingTools(body)).toBe(false);
+    expect(pendingTools(body)).toBe(false);
     expect(spoken(body).map((row) => row.content)).toEqual(["TOKEN-ALPHA", "TOKEN-BETA", "TOKEN-GAMMA"]);
     expect(
       historicalFacts(body).some(
@@ -417,7 +367,7 @@ describe("续聊携带真实工具事实", () => {
     expect((await terminal(continued.run)).type).toBe("completed");
 
     const body = probe.bodyText;
-    expect(nativePendingTools(body)).toBe(false);
+    expect(pendingTools(body)).toBe(false);
     const facts = historicalFacts(body);
     expect(
       facts.some(
@@ -511,7 +461,7 @@ describe("续聊携带真实工具事实", () => {
     });
     expect(JSON.stringify(missing)).not.toContain("TOOL_INTERRUPTED");
     expect(JSON.stringify(missing)).not.toContain("AGENT_TOOL_NOT_ALLOWED");
-    expect(nativePendingTools(probe.bodies?.[0])).toBe(false);
+    expect(pendingTools(probe.bodies?.[0])).toBe(false);
   });
 
   it("工具前后正文和中途用户话保持事件顺序，不会全部用户在前", async () => {
@@ -643,8 +593,9 @@ describe("续聊携带真实工具事实", () => {
     const fact = historicalFacts(probe.bodyText).find(
       (one) => one.fact.kind === "tool-result" && one.fact.callId === "c-big",
     );
-    expect(fact?.fact.resourceRef).toEqual(offloaded?.resourceRef);
+    expect(fact?.fact.text).toBe(offloaded?.text);
     expect(String(fact?.fact.text)).toContain("truncated");
+    expect(String(fact?.fact.text)).toContain(offloaded!.resourceRef!.id);
   });
 
   it("连续三 Run 不倍增工具事实，新 prompt 只记本轮", async () => {
@@ -702,11 +653,6 @@ describe("续聊携带真实工具事实", () => {
     expect(count(thirdFacts, "tool-result", "c-a")).toBe(1);
     expect(count(thirdFacts, "tool-call", "c-b")).toBe(1);
     expect(count(thirdFacts, "tool-result", "c-b")).toBe(1);
-    const originA = thirdFacts.find((one) => one.fact.callId === "c-a")?.origin;
-    const originB = thirdFacts.find((one) => one.fact.callId === "c-b")?.origin;
-    expect(originA?.startsWith("run:")).toBe(true);
-    expect(originB?.startsWith("run:")).toBe(true);
-    expect(originA).not.toBe(originB);
     expect(spoken(probe.bodies?.[4])).toEqual([
       { role: "user", content: "TOKEN-ALPHA" },
       { role: "assistant", content: "TOKEN-BETA" },

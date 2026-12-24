@@ -22,7 +22,10 @@ import {
   RELEASED_NOTE,
   standingReceipt,
   isReceiptLine,
+  RECEIPT_ORIGIN,
+  toolCallFact,
   toolReceiptFact,
+  type HistoryWire,
   wrapHistoricalData,
   type ContextCompactionRecord,
   type ContextCompactionResult,
@@ -107,6 +110,8 @@ export type AgentHistoryRecord = WireMessage & Dispatchable & {
 export type AgentOpeningMessage = {
   readonly skillAccess?: () => boolean;
   readonly snapshot?: SnapshotPart;
+  /** An earlier Run's step as the loop had it. `text` says the same thing as data, for a loop that does not read this. */
+  readonly wire?: HistoryWire;
   readonly role: "system" | "user" | "assistant";
   readonly text: string;
   readonly source?: ContextCompactionSource;
@@ -172,14 +177,22 @@ export function openingToHistory(
       }
     }
   }
-  return opening.map((message, index) => {
+  /** The reply the last record came from. */
+  let reply: string | undefined;
+  return opening.reduce<AgentHistoryRecord[]>((out, message, index) => {
+    const { wire } = message;
+    if (wire && (wire.kind !== "reply" || wire.pieces.length > 0)) {
+      reply = pushAsWritten(out, wire, reply, message);
+      return out;
+    }
+    reply = undefined;
     const source: ContextCompactionSource =
       message.source ??
       (message.role === "assistant" ? "assistant" : message.role === "user" ? "user" : "runtime");
     const preserve = message.preserve ?? source === "user";
     const origin = boundedCompactionOrigin(message.origin);
     const attachHere = message.attachHere === true || index === fallbackAnchor;
-    return {
+    out.push({
       kind: "text" as const,
       role: message.role,
       text: message.text,
@@ -201,8 +214,26 @@ export function openingToHistory(
       ...(message.folded !== undefined && { folded: message.folded }),
       ...(attachHere ? { attachHere: true as const } : {}),
       ...(message.memory === undefined ? {} : { memory: copyMemoryProjection(message.memory) }),
-    };
-  });
+    });
+    return out;
+  }, []);
+}
+
+/** One reply is one record, however many rows tell it: its text, then its calls. Returns the reply the last record belongs to. */
+function pushAsWritten(out: AgentHistoryRecord[], wire: HistoryWire, reply: string | undefined,
+  from: Pick<AgentOpeningMessage, "cursor" | "observationIds">): string | undefined {
+  if (wire.kind === "result") {
+    out.push({ ...toolResultRecord(wire), ...(from.cursor && { cursor: from.cursor }), ...(from.observationIds && { observationIds: from.observationIds }) });
+    return undefined;
+  }
+  for (const piece of wire.kind === "reply" ? wire.pieces : [{ text: "", reply: wire.reply }]) {
+    const last = reply !== undefined && reply === piece.reply.callId ? out.pop() : undefined;
+    const text = (last?.text ?? "") + piece.text;
+    const calls = [...(last?.kind === "assistant-tools" ? last.calls : []), ...(wire.kind === "call" ? [wire.call] : [])];
+    out.push(calls.length > 0 ? assistantToolsRecord(text, calls) : { kind: "text", role: "assistant", text, source: "assistant" });
+    reply = piece.reply.callId;
+  }
+  return reply;
 }
 
 function toWireMessage(
@@ -336,7 +367,7 @@ export function toCompactionRecord(record: AgentHistoryRecord, maxOriginChars?: 
   const origin = boundedCompactionOrigin(record.origin, maxOriginChars);
   return {
     role: record.kind === "text" ? record.role : record.kind,
-    text: record.text,
+    text: record.kind === "assistant-tools" ? [record.text, ...record.calls.map(call => JSON.stringify(toolCallFact(call)))].filter(Boolean).join("\n") : record.text,
     ...(record.source === undefined ? {} : { source: record.source }),
     ...(origin === undefined ? {} : { origin }),
   };
@@ -482,7 +513,7 @@ export function referenceObservation(record: AgentHistoryRecord, ref: ExactRef<"
 
 /** 收起后只留一行的那条结果写什么。 */
 export function receiptLine(call: ToolCall | undefined, record: AgentHistoryRecord & { readonly kind: "tool-result" }, text = observationText(record)): string {
-  return wrapHistoricalData({ source: "tool-result", origin: record.origin ?? "step",
+  return wrapHistoricalData({ source: "tool-result", origin: RECEIPT_ORIGIN,
     fact: toolReceiptFact({ name: record.name, callId: record.callId, input: call?.input, text, failed: record.failed === true }) });
 }
 

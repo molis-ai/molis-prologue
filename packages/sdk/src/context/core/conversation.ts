@@ -1,6 +1,6 @@
 import type { ProjectedSnapshotPart, SnapshotPart } from "./compaction.js";
-import { createPrologueError } from "../../kernel/core/index.js";
-import { answeredByPerson, foldedReceiptsFact, foldReceipts, outcomeUnknown, RELEASED_NOTE, standingReceipt, toolReceiptFact } from "./tool-receipt.js";
+import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { answeredByPerson, foldedReceiptsFact, foldReceipts, outcomeUnknown, RECEIPT_ORIGIN, RELEASED_NOTE, standingReceipt, toolReceiptFact } from "./tool-receipt.js";
 
 /**
  * 进模型的一条会话历史。
@@ -31,8 +31,21 @@ export interface ConversationHistoryMessage {
   readonly source?: ConversationHistorySource;
 }
 
+/** Which model call wrote a reply, and which model that was. Missing when the ledger does not say. */
+interface ReplySource { readonly callId?: string; readonly protocol?: string; readonly model?: string }
+/**
+ * How the loop itself had this row: the reply as the model wrote it, the result as it was handed back. The next Run sends that same
+ * writing, so a provider that caches by prefix reads the earlier Run at its cached price. `text` beside it is what a context pack sees.
+ */
+export type HistoryWire =
+  | { readonly kind: "reply"; readonly pieces: readonly { readonly text: string; readonly reply: ReplySource }[] }
+  | { readonly kind: "call"; readonly reply: ReplySource; readonly call: { readonly id: string; readonly name: string; readonly input: Readonly<Record<string, unknown>> } }
+  | { readonly kind: "result"; readonly callId: string; readonly name: string; readonly text: string; readonly rereadable: boolean;
+      readonly failed?: true; readonly unknownOutcome?: true; readonly resourceRef?: ExactRef<"resource"> };
+
 /** Session-only facts, never supplied by a context-pack implementation. */
 export interface TrackedHistoryMessage extends ConversationHistoryMessage {
+  readonly wire?: HistoryWire;
   readonly snapshot?: SnapshotPart;
   readonly cursor?: { readonly runId: string; readonly through: number | "end" };
   /** Every call of this step has a known end, so the step may be reduced to its receipts. */
@@ -50,7 +63,7 @@ export interface TrackedHistoryMessage extends ConversationHistoryMessage {
 
 /** A pack may transform its own view. Only an unchanged sequence still describes the recorded coverage. */
 export function historyForPack(history: readonly TrackedHistoryMessage[]): readonly ConversationHistoryMessage[] {
-  return Object.freeze(history.map(({ snapshot: _part, cursor: _position, settled: _settled, receipt: _receipt, standing: _standing, released: _released, nudge: _nudge, folded: _folded, ...message }) => Object.freeze({
+  return Object.freeze(history.map(({ snapshot: _part, cursor: _position, settled: _settled, wire: _wire, receipt: _receipt, standing: _standing, released: _released, nudge: _nudge, folded: _folded, ...message }) => Object.freeze({
     ...message,
     ...(message.observationIds && { observationIds: Object.freeze([...message.observationIds]) }),
   })));
@@ -168,12 +181,40 @@ export function historyFromTurns(turns: readonly HistoryTurn[]): readonly Conver
   return historyWithCheckpoint(turns);
 }
 
+/** Whom the next Run asks. Steps the same model wrote go back as they were written; no other has them cached, nor need take them. */
+interface SameWriting {
+  readonly protocol: string;
+  readonly model: string;
+  readonly writtenBy: (fact: object) => readonly { readonly text: string; readonly reply: ReplySource }[];
+  /** Whether that Run can page through a stored result. */
+  readonly pages: boolean;
+}
+
+/**
+ * Whether these rows can go back as one step: one reply of that model with its calls, and right behind it their results. A provider
+ * takes calls in no other shape; what does not fit it stays data. Takes the ids it sends.
+ */
+function isOneStep(rows: readonly TrackedHistoryMessage[], same: SameWriting, sentIds: Set<string>): boolean {
+  const wires = rows.map(row => row.wire);
+  const answers = wires.findIndex(wire => wire?.kind === "result");
+  const said = wires.slice(0, answers).flatMap(wire => wire?.kind === "call" ? [wire.reply] : wire?.kind === "reply" ? wire.pieces.map(piece => piece.reply) : [{}]);
+  const ids = wires.flatMap(wire => wire?.kind === "call" ? [wire.call.id] : []);
+  if (!wires.slice(answers).every(wire => wire?.kind === "result") || said[0]?.callId === undefined ||
+      said.some(one => one.callId !== said[0]!.callId || one.protocol !== same.protocol || one.model !== same.model) ||
+      new Set(ids).size !== ids.length || ids.some(id => sentIds.has(id))) return false;
+  for (const id of ids) sentIds.add(id);
+  return true;
+}
+
 export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: {
+  readonly sameWriting?: SameWriting;
   readonly snapshot?: { readonly parts: readonly ProjectedSnapshotPart[]; readonly sources?: readonly string[]; readonly released?: true;
     readonly covered: readonly { readonly runId: string; readonly through: number | "end"; readonly keepOpening?: true }[] } | undefined;
 }): readonly TrackedHistoryMessage[] {
   const covered = new Map(tracking?.snapshot?.covered.map(entry => [entry.runId, entry]));
   const out: TrackedHistoryMessage[] = [];
+  /** The calls that go back as calls. A provider refuses an id it sees twice. */
+  const sentIds = new Set<string>();
   /** Where the covered stretch ends. What stands in for it goes here, so the lines before it never move. */
   let coveredEnd = 0;
   for (const turn of turns) {
@@ -188,25 +229,38 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
     const waiting = new Map<string, { name: string; callId: string; count: number; input: unknown }>();
     const keyOf = (entry: { name: string; callId: string }) => JSON.stringify([entry.name, entry.callId]);
     const scopedScripts = new Set<string>();
+    const same = tracking?.sameWriting;
     function finishRound() {
       if (batch < 0) return;
-      const toolRound = `${origin}:${batch}`;
-      for (let i = batch; i < out.length; i += 1) {
-        const { receipt, ...row } = out[i]!;
-        const keep = whole || waiting.size > 0;
-        // 一步还没结束时说的话夹在它中间，也排在它里面，但不是它的一部分：这一步收成一行，那句话照样留着。
-        out[i] = { ...row, toolRound, ...((lasting || keep) && row.source !== "runtime" && { preserve: true }),
-          ...(tracking && lasting && !keep && !row.preserve && { settled: true as const, ...(receipt !== undefined && { receipt }) }) };
+      for (const { name, callId, count } of waiting.values()) {
+        whole = true;
+        for (let i = 0; i < count; i++) {
+          out.push({ ...dataMessage(origin, "tool-result", { kind: "tool-result", name, callId, recorded: false, text: NO_RECORDED_TOOL_RESULT }),
+            ...(same && { wire: { kind: "result", callId, name, text: NO_RECORDED_TOOL_RESULT, rereadable: false, unknownOutcome: true } as const }) });
+        }
       }
+      waiting.clear();
+      const toolRound = `${origin}:${batch}`;
+      const native = !orphan && same !== undefined && isOneStep(out.slice(batch), same, sentIds);
+      for (let i = batch; i < out.length; i += 1) {
+        const { receipt, wire, ...row } = out[i]!;
+        // 夹在这一步中间的话排在它里面，但不是它的一部分：这一步收成一行，那句话照样留着。
+        out[i] = { ...row, toolRound, ...((lasting || whole) && { preserve: true }), ...(native && wire && { wire }),
+          ...(tracking && lasting && !whole && !row.preserve && { settled: true as const, ...(receipt !== undefined && { receipt }) }) };
+      }
+      orphan = false;
       scopedScripts.clear();
       lasting = false;
       whole = false;
       batch = -1;
     }
-    /** 没被读到、带进来的：它们自己那条说明已经说清了，`steer-applied` 不再另起一条。 */
-    const quiet = new Set<string>();
+    /** A result whose call this ledger does not hold. */
+    let orphan = false;
+    /** 跑中补的话：模型在下一次请求里才看到它，就排在那里（`steer-applied`），不排在收到它的那一刻。 */
+    const arriving = new Map<string, ConversationHistoryMessage>();
     for (const entry of turn.entries) {
       if (entry.kind === "recovery") {
+        finishRound();
         out.push({ ...dataMessage(origin, "runtime", { kind: "run-recovery", text: entry.text }), preserve: true });
         continue;
       }
@@ -217,22 +271,17 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
            * 不论以人的身份还是以数据。它留在会话排队里，App 明说带进哪一跑，才在那一跑里出现。
            * 否则任何一次续聊（包括子任务完成后 SDK 叫醒的那一跑）都会替人消费掉它。
            */
-          quiet.add(entry.steerId);
-          out.push(dataMessage(origin, "runtime", { kind: "input-unread", steerId: entry.steerId }));
+          arriving.set(entry.steerId, dataMessage(origin, "runtime", { kind: "input-unread", steerId: entry.steerId }));
           continue;
         }
-        out.push(entry.source === undefined
+        const said: ConversationHistoryMessage = entry.source === undefined
           ? { role: "user", text: entry.text, origin, source: "user" }
-          : dataMessage(origin, "context-data", { kind: "input-note", source: entry.source, text: entry.text }));
+          : { role: "user", text: wrapInputNote(entry.source, entry.text), origin, source: "context-data" };
         // 人说过的话一句不丢，哪一轮说的都一样：后说的盖过先说的，而哪一句被盖过了，摘要说了不算。
         // App 隐去一部分之后留下的开场也标着 app，那里面还是人的话；隐去的那些根本到不了这里。
-        if (tracking && (entry.source !== "peer" || entry.steerId || entry.carried)) out[out.length - 1] = { ...out[out.length - 1]!, preserve: true };
-        if (entry.steerId !== undefined && entry.carried !== undefined) {
-          quiet.add(entry.steerId);
-          out.push(dataMessage(origin, "runtime", { kind: "input-carried", steerId: entry.steerId }));
-        } else if (entry.steerId !== undefined) {
-          out.push(dataMessage(origin, "runtime", { kind: "steer-received", steerId: entry.steerId }));
-        }
+        const row = tracking && (entry.source !== "peer" || entry.steerId || entry.carried) ? { ...said, preserve: true } : said;
+        if (entry.steerId === undefined || entry.carried !== undefined) out.push(row);
+        else arriving.set(entry.steerId, row);
         continue;
       }
       if (entry.kind === "runtime-said") {
@@ -240,15 +289,17 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
         continue;
       }
       if (entry.kind === "steer-applied") {
-        if (quiet.has(entry.steerId)) continue;
-        out.push(dataMessage(origin, "runtime", { kind: "steer-applied", steerId: entry.steerId }));
+        const row = arriving.get(entry.steerId);
+        if (row !== undefined) out.push(row);
+        arriving.delete(entry.steerId);
         continue;
       }
       if (entry.kind === "assistant") {
         if (entry.text.length < 1) {
           continue;
         }
-        out.push({ role: "assistant", text: entry.text, origin, source: "assistant" });
+        out.push({ role: "assistant", text: entry.text, origin, source: "assistant",
+          ...(same && { wire: { kind: "reply", pieces: same.writtenBy(entry) } as const }) });
         continue;
       }
       if (entry.kind === "tool-call") {
@@ -270,7 +321,8 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
             name: entry.name,
             callId: entry.callId,
             input: entry.input,
-          }), toolCall: true },
+          }), toolCall: true,
+            ...(same && { wire: { kind: "call", reply: same.writtenBy(entry)[0]?.reply ?? {}, call: { id: entry.callId, name: entry.name, input: entry.input } } as const }) },
         );
         continue;
       }
@@ -284,8 +336,9 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
           (entry.name === "run-script" && (scopedScripts.has(entry.callId) || !pending))));
       const failed = entry.outcome === "failed";
       if (!entry.rereadable) lasting = true;
-      if (!pending || entry.outcome === undefined || answeredByPerson(entry.name) ||
-          entry.unknownOutcome || (failed && !entry.rereadable && outcomeUnknown(entry.errorCode))) whole = true;
+      if (!pending) orphan = true;
+      const unknown = entry.unknownOutcome || (failed && !entry.rereadable && outcomeUnknown(entry.errorCode));
+      if (!pending || entry.outcome === undefined || answeredByPerson(entry.name) || unknown) whole = true;
       if (pending && --pending.count === 0) waiting.delete(key);
       const shown = skillBound ? "[Previous skill use. Consult this run's authorized catalog for the current method.]"
         : entry.name === "find-tools" ? DISCOVERY_OBSERVATION : entry.text;
@@ -305,8 +358,11 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
                   revision: entry.resourceRef.revision,
                 },
               }),
-        }), ...(tracking && !entry.rereadable && standingReceipt(entry.name) && { standing: true as const }),
-          ...(tracking && !entry.rereadable && { receipt: wrapHistoricalData({ source: "tool-result", origin,
+        }), ...(same && { wire: { kind: "result", callId: entry.callId, name: entry.name, text: shown, rereadable: entry.rereadable === true,
+            ...(failed && { failed }), ...((unknown || entry.outcome === undefined) && { unknownOutcome: true }),
+            ...(!skillBound && same.pages && entry.resourceRef && { resourceRef: entry.resourceRef }) } as const }),
+          ...(tracking && !entry.rereadable && standingReceipt(entry.name) && { standing: true as const }),
+          ...(tracking && !entry.rereadable && { receipt: wrapHistoricalData({ source: "tool-result", origin: RECEIPT_ORIGIN,
           fact: toolReceiptFact({ name: entry.name, callId: entry.callId, input: pending?.input, text: shown, failed }) }) }) },
       );
       const dependencies = [...entry.observationIds ?? [], ...(entry.resourceRef && entry.rereadable ? [entry.resourceRef.id] : [])];
@@ -320,16 +376,7 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
       }
     }
     finishRound();
-    for (const { name, callId, count } of waiting.values()) {
-      for (let i = 0; i < count; i++) {
-        out.push({
-          ...dataMessage(origin, "tool-result", {
-            kind: "tool-result", name, callId, recorded: false, text: NO_RECORDED_TOOL_RESULT,
-          }),
-          preserve: true,
-        });
-      }
-    }
+    out.push(...arriving.values());
     out.push(
       dataMessage(origin, "runtime", {
         kind: "run-terminal",

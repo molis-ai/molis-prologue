@@ -1,3 +1,4 @@
+import { dialogue } from "./support/history-rows.js";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -261,22 +262,6 @@ function assertLegalTools(body: string): { name: string; description: string }[]
   }
   expect(tools.some((one) => one.name === "read")).toBe(true);
   return tools;
-}
-
-function dialogue(body: string): { role: string; content: string }[] {
-  const parsed = JSON.parse(body) as {
-    messages?: readonly { role?: unknown; content?: unknown }[];
-  };
-  const out: { role: string; content: string }[] = [];
-  for (const message of parsed.messages ?? []) {
-    if (message.role === "user" || message.role === "assistant") {
-      out.push({
-        role: message.role,
-        content: typeof message.content === "string" ? message.content : "",
-      });
-    }
-  }
-  return out;
 }
 
 function spoken(body: string): { role: string; content: string }[] {
@@ -565,10 +550,12 @@ describe("MCP 工具名经内置协议往返", () => {
     ]);
     const facts = historicalFacts(continuedBody);
     expect(facts.map((one) => one.source)).toEqual(["context-data", "tool-result", "runtime"]);
-    expect(facts.every((one) => one.origin.startsWith("run:"))).toBe(true);
+    // On the wire the tool goes by the name the protocol takes, the same one this Runtime declares it by.
+    const wire = JSON.parse(continuedBody) as { tools: { function: { name: string } }[] };
+    const name = wire.tools.map((tool) => tool.function.name).find((one) => one.includes("wire"));
     expect(facts.map((one) => one.fact)).toEqual([
-      { kind: "tool-call", name: "mcp:wire/wait", callId: "c1", input: { text: "once" } },
-      { kind: "tool-result", name: "mcp:wire/wait", callId: "c1", text: "wire:wait:once" },
+      { kind: "tool-call", name, callId: "c1", input: { text: "once" } },
+      { kind: "tool-result", name, callId: "c1", text: "wire:wait:once" },
       { kind: "run-terminal", state: "completed" },
     ]);
     expect(dialogue(continuedBody).map((row) =>
@@ -581,7 +568,7 @@ describe("MCP 工具名经内置协议往返", () => {
       "fact",
       "user:just talk",
     ]);
-    expect(historyToolNames(continuedBody)).toEqual([]);
+    expect(historyToolNames(continuedBody)).toEqual([name]);
     expect(readLog(log).filter((one) => one.event === "call")).toHaveLength(1);
     expect(readLog(log2).filter((one) => one.event === "call")).toHaveLength(0);
   }, 40_000);

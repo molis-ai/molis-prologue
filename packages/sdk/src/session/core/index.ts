@@ -22,6 +22,7 @@ export {
 } from "./session.js";
 export {
   projectConversationTurn,
+  writtenBy,
   type ConversationFact,
   type ConversationTurn,
   type ConversationUserMessage,

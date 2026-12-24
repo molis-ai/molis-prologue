@@ -38,6 +38,9 @@ function clipInput(value: unknown): unknown {
   return value;
 }
 
+/** A line reads the same whether the Run that did the step reduced it or a later one did: the call is named inside it. */
+export const RECEIPT_ORIGIN = "step";
+
 /** The fact a finished call leaves behind. The caller wraps it as data; nothing in it is an instruction. */
 export function toolReceiptFact(step: {
   readonly name: string;
@@ -55,6 +58,11 @@ export function toolReceiptFact(step: {
     outcome: step.failed ? "failed" : "returned",
     text: clip(step.text, step.failed ? FAILURE_HEAD_CHARS : RESULT_HEAD_CHARS, RESULT_TAIL_CHARS),
   };
+}
+
+/** What was called, for a summarizer: a path or a command stays readable, a file body does not. */
+export function toolCallFact(call: { readonly id: string; readonly name: string; readonly input: unknown }): Readonly<Record<string, unknown>> {
+  return { kind: "tool-call", name: call.name, callId: call.id, input: clip(JSON.stringify(clipInput(call.input)), INPUT_CHARS) };
 }
 
 /** Tools that hand back a handle to something still going on. The line is where that handle is. */
