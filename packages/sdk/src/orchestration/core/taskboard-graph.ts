@@ -88,10 +88,16 @@ export const view = (held: Held): TaskBoard => {
   const nodes = held.order.map((id) => held.nodes.get(id) as TaskNode);
   return Object.freeze({ ref: held.ref, key: held.key, version: held.version, nodes: Object.freeze(nodes) });
 };
-export const staleness = (held: Held, expectedVersion: number | undefined, touched: readonly string[] | undefined): void => {
+/** 这一步停在第几版。`run` 自己记的回执它早就知道，不算；别人看到的照算。 */
+export const changedAt = (held: Held, id: string, run?: string): number => {
+  const at = held.nodes.get(id)?.changedAt ?? held.version;
+  const entry = run === undefined ? undefined : held.runs.get(run);
+  return entry?.node === id && entry.receipted?.at === at ? entry.receipted.since : at;
+};
+export const staleness = (held: Held, expectedVersion: number | undefined, touched: readonly string[] | undefined, run?: string): void => {
   if (expectedVersion === undefined || held.version === expectedVersion) return;
   const moved = touched === undefined || expectedVersion > held.version ? undefined
-    : touched.find((id) => held.nodes.has(id) && ((held.nodes.get(id) as TaskNode).changedAt ?? held.version) > expectedVersion);
+    : touched.find((id) => held.nodes.has(id) && changedAt(held, id, run) > expectedVersion);
   if (touched !== undefined && expectedVersion < held.version && moved === undefined) return;
   throw createPrologueError(
     "TASKBOARD_CONFLICT",

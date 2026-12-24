@@ -139,9 +139,10 @@ export class BoardRepository {
       }
     }
   };
-  guard = (ref: ExactRef<"task-board">, expectedVersion: number | undefined, touched?: readonly string[]): Held => {
+  /** `run`：这次改动是哪一跑写的（引擎盖的归属）；它自己记的回执不拦它。 */
+  guard = (ref: ExactRef<"task-board">, expectedVersion: number | undefined, touched?: readonly string[], run?: string): Held => {
     const held = this.heldOf(ref);
-    staleness(held, expectedVersion, touched);
+    staleness(held, expectedVersion, touched, run);
     return draftOf(held);
   };
   queues = new Map<string, Promise<unknown>>();

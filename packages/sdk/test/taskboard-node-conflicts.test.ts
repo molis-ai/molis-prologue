@@ -126,6 +126,43 @@ describe("P2k 按节点判冲突：带版本的改图只看碰到的那几步", 
     // q has not changed since `seen`, though the board is past it now.
     await boards.report({ ref: board.ref, expectedVersion: seen, nodeId: "q", by: undefined, note: "q", atMs: 1 });
   });
+
+  it("一跑往自己持着的步骤记回执：它自己照旧能用之前读到的版本；别人、别的跑、别的尝试、夹在中间的改动照样冲突", async () => {
+    const boards = store();
+    const board = await project(boards);
+    const version = () => boards.get(board.ref).version;
+    const begin = async (run: string) => {
+      await boards.beginAttempt({ ref: board.ref, nodeId: "a", attempt: { session: one, run: mintRef("run", run), requestKey: `start:${run}` }, atMs: 1 });
+      return node(boards, board, "a").attempts.at(-1)!.id;
+    };
+    const receipt = (run: string, attemptId: string, id: string) => boards.recordReceipt({ ref: board.ref, scope: { node: "a", generation: 1 }, session: one.id, run, attemptId,
+      receipt: { kind: "file", effectRef: mintRef("effect", id), checkpointId: id } });
+    const report = (expectedVersion: number, run?: string) => boards.report({ ref: board.ref, expectedVersion, nodeId: "a", by: undefined, note: "", atMs: 2,
+      ...(run === undefined ? { human: { kind: "human" as const, id: "person" }, override: true } : { session: one, madeIn: { run } }) });
+    await boards.transition({ ref: board.ref, nodeId: "a", to: "running" });
+    const first = await begin("r1");
+    const seen = version();
+    await receipt("r1", first, "e1");
+    await receipt("r1", first, "e2");
+    // Everyone else who read the step before has to read it again.
+    expect((await refused(() => report(seen))).code).toBe("TASKBOARD_CONFLICT");
+    expect((await refused(() => report(seen, "r2"))).code).toBe("TASKBOARD_CONFLICT");
+    // The run that wrote the files knows about them, for a step it adds under its own as well.
+    await boards.add({ ref: board.ref, expectedVersion: seen, nodes: [{ id: "a1", title: "a1", ...NODE, parent: "a", assignee: one }], madeIn: { run: "r1" } });
+    await report(seen, "r1");
+    // A person's change between two of its receipts is news to it.
+    const mine = version();
+    await receipt("r1", first, "e3");
+    const person = (await report(version())).version;
+    await receipt("r1", first, "e4");
+    expect((await refused(() => report(mine, "r1"))).message).toMatch(/Step "a" changed/);
+    await report(person, "r1");
+    // So is another attempt on the step, whoever records on it.
+    const before = version();
+    await boards.settleAttempt({ ref: board.ref, nodeId: "a", attemptId: first, state: "settled", atMs: 3 });
+    await receipt("r2", await begin("r2"), "e5");
+    for (const run of ["r1", "r2"]) expect((await refused(() => report(before, run))).code).toBe("TASKBOARD_CONFLICT");
+  });
 });
 
 // ---- The model's path: board tools in a bound run.
@@ -223,6 +260,25 @@ describe("P2k 模型那条路：board-report 带着它上次读到的版本", ()
       expect(results[0]).toMatch(/step is blocked/);
       expect(results[1]).toMatch(/step is ready/);
       expect(runtime.boards.get(board.ref).nodes.find((entry) => entry.id === "b")!.reports.map((entry) => entry.note)).toEqual(["b 动了"]);
+    } finally { await runtime.shutdown(); }
+  });
+
+  it("它刚写了文件：下一次 board-report 用写之前读到的版本，一次就成", async () => {
+    const turns: Frames[] = [];
+    const { runtime, run } = await bench(turns);
+    try {
+      const mine = await runtime.sessions.create();
+      const board = await boardOf(runtime.boards, { nodes: [{ id: "step", title: "step", ...NODE, assignee: mine.ref }] });
+      let seen = 0;
+      turns.push(
+        lazy(() => { seen = runtime.boards.get(board.ref).version; return call("t1", "write", { path: "new.md", text: "x\n" }); }),
+        lazy(() => call("t2", "board-report", { board: board.ref.id, version: seen, node: "step", state: "succeeded", note: "写好了" })),
+        say("ok"),
+      );
+      const results = await run(mine, "write-then-report", { board: board.ref.id, node: "step" });
+      const step = runtime.boards.get(board.ref).nodes[0]!;
+      expect(step.attempts[0]!.receipts).toHaveLength(1);
+      expect(results[1]).toMatch(/step is succeeded/);
     } finally { await runtime.shutdown(); }
   });
 });

@@ -3,7 +3,7 @@ import {
   createPrologueError
 } from "../../kernel/core/index.js";
 import { boundedNote, describeAssignee, type Held, type NodeAttempt, type NodeReport, type RunBoard, type TaskNode } from './taskboard-contract.js';
-import { checkScope, handedOff, indexRun, insertSteps, moveTo, view } from './taskboard-graph.js';
+import { changedAt, checkScope, handedOff, indexRun, insertSteps, moveTo, view } from './taskboard-graph.js';
 import type { BoardRepository } from './taskboard-repository.js';
 export class BoardAttempts {
   constructor(private readonly repository: Pick<BoardRepository, 'newId' | 'serially' | 'guard' | 'scope' | 'runOwner' | 'boards' | 'save' | 'announce' | 'limitsOf'>) { }
@@ -179,8 +179,10 @@ export class BoardAttempts {
       const receipts = attempt.receipts ?? [];
       if (receipts.some(one => one.effectRef.id === receipt.effectRef.id)) return;
       const recorded = { ...attempt, receipts: [...receipts, receipt] };
+      const since = changedAt(held, node.id, run);
       held.nodes.set(node.id, { ...node, attempts: node.attempts.map(one => one === attempt ? recorded : one) });
       held.version += 1;
+      held.runs.set(run, { run, node: node.id, attempt: attempt.id, generation: attempt.generation, receipted: { since, at: held.version } });
       await save(held);
       announce(held, { type: "attempt", nodeId: node.id, attempt: attempt.id, state: attempt.state });
     });

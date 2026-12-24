@@ -11,7 +11,7 @@ export class BoardEditing {
     return serially(ref.id, async () => {
       const limits = limitsOf(given);
       const touched = nodes.flatMap((node) => [...(node.parent === undefined ? [] : [node.parent]), ...node.dependsOn]);
-      const held = guard(ref, expectedVersion, touched);
+      const held = guard(ref, expectedVersion, touched, madeIn?.run);
       checkScope(held, at);
       insertSteps(held, nodes, limits, madeIn);
       held.version += 1;

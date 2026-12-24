@@ -303,7 +303,7 @@ export interface TaskNode {
   /**
    * 这一步最后一次被改时整张板的版本（P2k，按节点判冲突）。带版本的改图只看这次碰到的那几步：它们没有在给的版本之后
    * 被改过，别处怎么动都不冲突。每次落盘时，凡这一版里换了的节点都记成新的版本；P2k 之前落盘的节点读回时没有这一栏，
-   * 按「在落盘那一版刚被改过」算。
+   * 按「在落盘那一版刚被改过」算。记回执也算一次改动，只有记它的那一跑自己不受它拦（`RunEntry.receipted`）。
    */
   readonly changedAt?: number;
   /**
@@ -502,6 +502,11 @@ export interface RunEntry {
   readonly node: string;
   readonly attempt: string;
   readonly generation: number;
+  /**
+   * 这一跑往这一步记过回执：最后一次记在第 `at` 版，记之前这一步停在第 `since` 版。
+   * 步骤还停在 `at` 时，动过它的只有这一跑自己，它带着 `since` 之后读到的版本来改不算冲突；别人照 `changedAt` 比。
+   */
+  readonly receipted?: { readonly since: number; readonly at: number };
 }
 
 

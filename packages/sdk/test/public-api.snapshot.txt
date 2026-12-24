@@ -11115,6 +11115,10 @@ export interface RunEntry {
     readonly node: string;
     readonly attempt: string;
     readonly generation: number;
+    readonly receipted?: {
+        readonly since: number;
+        readonly at: number;
+    };
 }
 
 orchestration/core/taskboard-contract.d.ts :: StepPointer
