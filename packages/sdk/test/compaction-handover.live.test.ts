@@ -10,6 +10,7 @@ const read = (...paths: string[]): Step => paths.map((path) => ({ name: "read", 
 const tool = (name: string, effectKind: "exec" | "external_send", run: (args: Readonly<Record<string, unknown>>) => string): DynamicTool =>
   ({ registration: { name, description: name, effectKind, timeoutMs: 5_000, parameters: { type: "object", properties: { n: { type: "integer" }, to: { type: "string" } } } },
     run: ({ args }) => Promise.resolve(run(args)) });
+const roomy: RoundOptions = { window: 1_000_000, above: 900_000 };
 /** Compacts once, by its own request, when the third result is in. */
 const afterThree = (): NonNullable<RoundOptions["onEvent"]> => {
   let results = 0;
@@ -71,6 +72,59 @@ it("停着整理时，摘要器看得到上一份摘要和大文件的那一截�
   }, { files, toolNames: ["read", "read-resource"] });
 });
 
+/** A tool call written out as text, as deepseek-flash does it. */
+const WRITTEN_CALL = '<｜｜DSML｜｜ calls>\n<｜｜DSML｜｜ invoke name="read">\n<｜｜DSML｜｜ parameter name="path" string="true">b.txt</｜｜DSML｜｜ parameter>\n</｜｜DSML｜｜ invoke>\n</｜｜DSML｜｜ calls>';
+const lastSaid = (body: string): string => (JSON.parse(body) as { messages: { content: string }[] }).messages.at(-1)!.content;
+const isCold = (body: string): boolean => /<records-[0-9a-f]+>/.test(lastSaid(body));
+
+it.each([1, 2])("停着整理，模型接着干活、写回来 %i 次工具调用：一次就再要一份，两次就明说没成，历史原样留着", async (bad) => {
+  let left = bad;
+  const cold: string[] = [];
+  await lab(async ({ round, compactNow, bodies, runtime, target }) => {
+    await round("one", "Read them one at a time.", [read("a.txt"), read("b.txt"), read("c.txt")], roomy);
+    const compacting = compactNow({ ...roomy, compactor: sameModel({ runtime, target }) });
+    if (bad === 1) expect(await compacting).toMatchObject({ status: "compacted" });
+    else await expect(compacting).rejects.toMatchObject({ code: "CONTEXT_COMPACTION_INVALID" });
+    expect(cold).toHaveLength(2);
+    for (const body of cold) expect(lastSaid(body)).toMatch(/<\/current-request-[0-9a-f]+>\n\nThe records end here\. [^<>]+$/);
+    await round("two", "Go on.", [], roomy);
+    const next = bodies.at(-1)!;
+    expect(next).not.toContain("DSML");
+    expect(next.includes("GOOD SNAPSHOT")).toBe(bad === 1);
+    expect(next.includes("AAAA AAAA")).toBe(bad === 2);
+  }, { files, toolNames: ["read"], reply: (body) => { if (!isCold(body)) return undefined; cold.push(body); return left-- > 0 ? WRITTEN_CALL : "GOOD SNAPSHOT"; } });
+});
+
+it("开跑就装不下时走的是同一份请求：最后也说一遍要什么；两次都写回工具调用就报整理没成，接着跑", async () => {
+  const cold: string[] = [];
+  await lab(async ({ round, bodies, runtime, target }) => {
+    await round("one", "Read them one at a time.", [read("a.txt"), read("b.txt"), read("c.txt")], roomy);
+    const seen = await round("two", "Go on.", [], { window: 30_000, above: 3_000, compactor: sameModel({ runtime, target }) });
+    expect(cold).toHaveLength(2);
+    for (const body of cold) expect(lastSaid(body)).toMatch(/\n\nThe records end here\. [^<>]+$/);
+    expect(seen.find(({ type }) => type === "compaction-failed")).toMatchObject({ error: { code: "CONTEXT_COMPACTION_INVALID" } });
+    expect(kinds(seen).at(-1)).toBe("completed");
+    expect(bodies.at(-1)).not.toContain("DSML");
+    expect(bodies.at(-1)).toContain("AAAA AAAA");
+  }, { files, toolNames: ["read"], reply: (body) => { if (!isCold(body)) return undefined; cold.push(body); return WRITTEN_CALL; } });
+});
+
+it("接在上一次请求后面要的摘要写回来是工具调用：也不当摘要，改走冷的那一条", async () => {
+  const asked: string[] = [];
+  await lab(async ({ round, bodies, runtime, target }) => {
+    const seen = await round("one", "Compare the files.", [read("a.txt"), read("b.txt"), read("c.txt")], { ...roomy, promptCache: "best-effort", compactor: sameModel({ runtime, target }), onEvent: afterThree() });
+    expect(asked).toEqual(["same prefix", "cold"]);
+    expect(kinds(seen)).toContain("compacted");
+    expect(bodies.at(-1)).toContain("GOOD SNAPSHOT");
+    expect(bodies.at(-1)).not.toContain("DSML");
+  }, { files, toolNames: ["read"], reply: (body) => {
+    if (lastSaid(body).includes("<snapshot-task-")) { asked.push("same prefix"); return WRITTEN_CALL; }
+    if (!isCold(body)) return undefined;
+    asked.push("cold");
+    return "GOOD SNAPSHOT";
+  } });
+});
+
 it("停着整理也先问钩子：不许就不压", async () => {
   await lab(async ({ round, compactNow, runtime, made }) => {
     await round("one", "Look into it.", [read("a.txt"), read("b.txt"), read("c.txt")]);
@@ -103,7 +157,6 @@ const mails = Array.from({ length: 6 }, (_, n): Step => [{ name: "send-mail", ar
 const slowTests: DynamicTool = { registration: { name: "run-tests", description: "Run the tests", effectKind: "exec", timeoutMs: 5_000, parameters: { type: "object", properties: { n: { type: "integer" } } } },
   run: async ({ args }) => { await new Promise((resolve) => setTimeout(resolve, 40)); return `${"output ".repeat(330)}MIDDLE-${String(args.n)}.\n${"output ".repeat(330)}`; } };
 const tests = (count: number, from: number): Step[] => Array.from({ length: count }, (_, n) => [{ name: "run-tests", args: { n: from + n } }]);
-const roomy: RoundOptions = { window: 1_000_000, above: 900_000 };
 /** The person adds something, and the App passes on a refusal, while the round's first command is still running. */
 const whileItRuns = (): NonNullable<RoundOptions["onEvent"]> => {
   let calls = 0;
