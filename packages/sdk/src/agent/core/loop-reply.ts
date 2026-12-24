@@ -228,7 +228,7 @@ export async function concludeAnswer(scope: LoopScope, turnState: TurnState): Pr
     return "next";
   }
   // 收工这一段也是被留下的回复；「读到」要落在终态之前，终态之后的事件不收。
-  keepReply(turnState);
+  keepReply(turnState, said);
   // No await between the queue check and terminal control transition.
   // 卡死到上限：**停下来说明卡在哪，不假装完成**——发 `completed` 的话，人会以为目标达成了。
   done(verdict?.giveUp

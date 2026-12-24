@@ -56,7 +56,7 @@ Run 的取消终态落盘后，装配层据此取消属于该 Run 的步骤等�
 
 ## 续聊历史合同
 
-Session 从自己已提交的 Run 事件账提供只读、有来源的会话历史投影，不建第二份持久消息。投影保留用户/模型顺序和失败、取消的部分结果，排除 system 指令与隐藏推理。读取等待本 Session 已开始的提交；提交失败不返回假空历史。投影跳过已撤回的补充，带着非人来源（应用 / 同伴）。
+Session 从自己已提交的 Run 事件账提供只读、有来源的会话历史投影，不建第二份持久消息。投影保留用户/模型顺序和失败、取消的部分结果，排除 system 指令与隐藏推理。下一跑要接着带的思考另在内存里（`core/kept-thinking.ts`，按会话放，每 Runtime 一份，状态转换和关机时丢掉），不经过这份投影。读取等待本 Session 已开始的提交；提交失败不返回假空历史。投影跳过已撤回的补充，带着非人来源（应用 / 同伴）。
 
 `projectInputReceipts(events)` 从一本 Run 账推出每条补充的回执（已接收 / 已放进上下文 / 已读到 / 已撤回 / 没读到并带终态）。纯函数、只读账，不另存一份；「没读到」不写事件——Session 内部几处终态之前追加不了事件，账以唯一终态结尾，所以推出来的结论完整，重启后同一本账推出同样结论。
 
@@ -111,7 +111,7 @@ Session 的事实投影按已提交事件顺序保留用户、助手、工具请
 
 导入在首次写入前校验整个包的 Run 身份、完整事件载荷、唯一末尾终态及 App 条目；无效包返回 `SESSION_EXPORT_INVALID`，不创建 Session。包上不再盖非密码学摘要：重排键序、重新格式化的包照常导入，旧包上的 `digest` 当认不得的键忽略。合法包仍按原账回放。
 
-`core/session.ts` 保留 Session 状态与 Run 账提交；`lifecycle.ts` 管同 Runtime、同 Session 各句柄共享的唯一写链、proof 失效及归档/恢复的转换包裹；`purge.ts` 管原决定接纳、子记录清理与同 key 无正文回执，持久状态仍由 Session 写主人提交；`annotations.ts` 管 App 条目和元数据，`intent.ts` 管目标与回退，`queued-inputs.ts` 管输入队列，`run-journal-callbacks.ts` 连接 Run 过程与终态提交。子职责通过原写入口提交，不另建账本。旧变更句柄在 Runtime 关闭时拒绝操作，异步准备后在提交前再次检查。
+`core/session.ts` 保留 Session 状态与 Run 账提交；`kept-thinking.ts` 替会话在内存里留着上一跑想过的，不落盘、无公开读口；`lifecycle.ts` 管同 Runtime、同 Session 各句柄共享的唯一写链、proof 失效及归档/恢复的转换包裹；`purge.ts` 管原决定接纳、子记录清理与同 key 无正文回执，持久状态仍由 Session 写主人提交；`annotations.ts` 管 App 条目和元数据，`intent.ts` 管目标与回退，`queued-inputs.ts` 管输入队列，`run-journal-callbacks.ts` 连接 Run 过程与终态提交。子职责通过原写入口提交，不另建账本。旧变更句柄在 Runtime 关闭时拒绝操作，异步准备后在提交前再次检查。
 
 ## Session 生命周期最终检查
 

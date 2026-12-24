@@ -96,8 +96,9 @@ export interface SessionConversation {
   readonly omittedOpenings?: readonly SessionOpeningOmission[];
 }
 
-/** The model call that wrote something. All are missing when the ledger has no bill for it. */
-export interface ReplySource { readonly callId?: string; readonly protocol?: string; readonly model?: string }
+/** The model call that wrote something. All but `thought` are missing when the ledger has no bill for it. `thought`: it showed some
+ * of its reasoning on the way. That it did is all this says; the reasoning itself is not read back from here. */
+export interface ReplySource { readonly callId?: string; readonly protocol?: string; readonly model?: string; readonly thought?: true }
 export interface ReplyPiece { readonly text: string; readonly reply: ReplySource }
 /** Adjacent assistant text, still told apart by reply. */
 interface AssistantDraft { readonly kind: "assistant-draft"; pieces: { text: string; readonly reply: ReplySource }[] }
@@ -227,6 +228,10 @@ export function projectConversationTurn(
       if (last?.reply === reply) last.text += event.text;
       else if (event.text.length > 0) pendingAssistant.push({ text: event.text, reply });
       assistant += event.text;
+      continue;
+    }
+    if (event.type === "reasoning-delta") {
+      Object.assign(reply, { thought: true });
       continue;
     }
     if (event.type === "usage-recorded" && event.toolCallId === undefined) {

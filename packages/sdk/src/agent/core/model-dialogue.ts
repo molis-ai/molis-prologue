@@ -4,9 +4,8 @@ import { boundaryNonce, collectSummary, microCompactObservations, type ContextCo
 import { windowTokensUsed, historyToRequest, type AgentHistoryRecord, type WindowPicture } from "./compaction-history.js";
 import type { AgentLoopInput, ModelRequestObservationContext } from "./loop-contract.js";
 
-/** Same tool declarations, reference filtering and dialog for normal generation and prefix summaries. */
-export function projectDialogue(input: AgentLoopInput, target: ModelTarget, adapter: ProtocolAdapter,
-  history: readonly AgentHistoryRecord[], images?: ReadonlyMap<AgentHistoryRecord | string, WindowPicture>) {
+/** What a request says ahead of its conversation. */
+function declared(input: AgentLoopInput, target: ModelTarget, adapter: ProtocolAdapter, history: readonly AgentHistoryRecord[]) {
   const base = input.recipe.prompt();
   const references = adapter.supportsDeferredTools && sameNativeTarget(input.recipe.start, target)
     ? () => new Set(history.flatMap(record => record.kind === "tool-result" ? record.toolReferences ?? [] : []))
@@ -22,6 +21,42 @@ export function projectDialogue(input: AgentLoopInput, target: ModelTarget, adap
     : base;
   // 这一次摆给模型的名字：回复里点的名字只认这一份（`mayRunCall`）。
   const offered = new Set([...tools.map((tool) => tool.name), ...listedTools]);
+  return { prompt, tools, listedTools, offered };
+}
+
+/** One row as the provider reads it, without the reasoning. Rows do not change once they are in the history. */
+const printed = new WeakMap<AgentHistoryRecord, string>();
+function printOf(record: AgentHistoryRecord): string {
+  let print = printed.get(record);
+  if (print === undefined) {
+    print = fingerprintText(stableStringify(record.kind === "assistant-tools" ? [record.text, record.calls.map(call => [call.id, call.name, call.input])]
+      : record.kind === "tool-result" ? [record.callId, record.text, record.imageRef?.id ?? null] : [record.role, record.snapshot?.visible ?? record.text]));
+    printed.set(record, print);
+  }
+  return print;
+}
+
+/**
+ * What stands in front of each row of a request, as a running digest; the last one is the whole request. A provider that signs its
+ * reasoning compares exactly this when the reasoning comes back: the system text, the tools that are not deferred, every earlier
+ * message. The reasoning itself is not compared, nor is a deferred tool before something refers to it.
+ */
+export function frontsOf(input: AgentLoopInput, target: ModelTarget, adapter: ProtocolAdapter, history: readonly AgentHistoryRecord[]): readonly string[] {
+  const { prompt, tools, offered } = declared(input, target, adapter, history);
+  const specs = new Map(tools.map(tool => [tool.name, tool]));
+  const attached = input.recipe.start.attachments?.length ? stableStringify(input.recipe.start.attachments.map(one => one.ref)) : "";
+  const fronts = [fingerprintText(stableStringify([prompt.messages.map(message => [message.zone ?? "static", message.text]), tools.filter(tool => !tool.deferLoading)]))];
+  for (const record of history) {
+    const referred = record.kind === "tool-result" ? (record.toolReferences ?? []).filter(name => offered.has(name)).map(name => specs.get(name) ?? name) : [];
+    fronts.push(fingerprintText([fronts.at(-1), printOf(record), record.attachHere ? attached : "", referred.length ? stableStringify(referred) : ""].join("|")));
+  }
+  return fronts;
+}
+
+/** Same tool declarations, reference filtering and dialog for normal generation and prefix summaries. */
+export function projectDialogue(input: AgentLoopInput, target: ModelTarget, adapter: ProtocolAdapter,
+  history: readonly AgentHistoryRecord[], images?: ReadonlyMap<AgentHistoryRecord | string, WindowPicture>) {
+  const { prompt, tools, listedTools, offered } = declared(input, target, adapter, history);
   const declarations = stableStringify([tools, listedTools]);
   const toolsFingerprint = fingerprintText(declarations);
   const staticSystem = prompt.messages
@@ -45,7 +80,7 @@ export function projectDialogue(input: AgentLoopInput, target: ModelTarget, adap
    * **不包含 `scope.history.length` 与 Dynamic `system` 区**：多轮追加与动态系统提示不会破坏静态前缀缓存。
    */
   const observation: ModelRequestObservationContext = {
-    ...(projected.transcript.some(m => m.kind === "assistant-tools" &&
+    ...(projected.transcript.some(m => m.kind !== "tool-result" &&
       m.native?.some(b => b.type !== "tool_use" && b.type !== "text")) && { privateState: true as const }),
     prefixHash,
     toolsHash: toolsFingerprint,
@@ -73,7 +108,7 @@ function matches(previous: WireMessage, current: WireMessage | undefined): boole
   switch (previous.kind) {
     case "text":
       return current.kind === "text" && previous.role === current.role &&
-        previous.zone === current.zone && previous.attachHere === current.attachHere;
+        previous.zone === current.zone && previous.attachHere === current.attachHere && previous.native === current.native;
     case "assistant-tools":
       return current.kind === "assistant-tools" && previous.calls === current.calls && previous.native === current.native;
     case "tool-result":

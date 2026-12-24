@@ -15,7 +15,7 @@ import { slotImpl } from "../../runtime/core/index.js";
 import { createAgentNetworkBoundary } from "../../agent/core/index.js";
 import { sessionCommands, createSession, isTerminalEventType, isTerminalRunState, type RunDriver } from "../../session/core/index.js";
 import { releaseSessionPackBinding } from "../../scenario-pack/core/index.js";
-import { budgetForAgent, runAgentLoop, visibleSkillCatalog, type AgentLoop, type PublishCheckpoint } from "../../agent/core/index.js";
+import { budgetForAgent, runAgentLoop, visibleSkillCatalog, type AgentLoop, type PublishCheckpoint, type RunThinking } from "../../agent/core/index.js";
 import { revalidateTextResourceBindings } from "../../agent/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 import { armBackgroundWake, bindCollaborationRun, settleCollaborationAttempt } from "../../orchestration/core/index.js";
@@ -87,6 +87,7 @@ export async function driveAgentRun(
     | "evidence"
     | "runEffects"
     | "canReadObservation"
+    | "mayShow" | "thinking"
     | "invoker"
     | "remindedSkills"
     | "remindedSubagents"
@@ -280,7 +281,9 @@ export async function driveAgentRun(
           }
         });
       };
-      const loop = selectAgentLoop(scope, publish);
+      const loop = selectAgentLoop(scope, publish, launch.thinking.forRun({ may: launch.mayShow, memory: memoryContext,
+        // 换过角色、挂过资料源的那一跑不留：和它的摘要一样，换了读者、来源之后没有人能替它再核。
+        mayKeep: () => runCells.character === initialRole && launch.assertMounted === undefined }));
       const work = loop({
         wire: {
           ...(heldCompactor && { startSummary: async ({ start, transcript, listedTools, parentThrough, assertSources, messages, observation, signal }) => {
@@ -347,6 +350,8 @@ export async function driveAgentRun(
         work: {
           bindSkillAccess(names, tool) {
             const actor = runCells.character;
+            const { skill } = launch.mayShow(0);
+            for (const id of names) launch.thinking.showSkill(id, skill(id), true);
             return () => {
               if (runCells.character !== actor) return false;
               const visible = launch.splitSpecs().all.map(one => one.name);
@@ -701,8 +706,8 @@ export function watchAgentRun(
  * 这一轮交给哪份循环跑：装配时 `agent-loop` 槽换的那一份，没换就是内置那份。
  * 开 Run 这一刻取一次，之后这一轮就认它。
  */
-function selectAgentLoop(scope: Pick<RuntimeScope, "assembly" | "input">, publish?: PublishCheckpoint): AgentLoop {
-  return slotImpl<AgentLoop>(scope.assembly, scope.input.slots, "agent-loop") ?? (input => runAgentLoop(input, publish));
+function selectAgentLoop(scope: Pick<RuntimeScope, "assembly" | "input">, publish: PublishCheckpoint | undefined, thinking: RunThinking): AgentLoop {
+  return slotImpl<AgentLoop>(scope.assembly, scope.input.slots, "agent-loop") ?? (input => runAgentLoop(input, publish, thinking));
 }
 
 /** Publish this Run's context references; omission facts must be durable before model dispatch. */

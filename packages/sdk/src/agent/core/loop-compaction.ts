@@ -27,6 +27,7 @@ import {
 import { prefixSummary } from "./model-dialogue.js";
 import { releaseHistory } from "./release-history.js";
 import type { AgentLoopInput, PublishCheckpoint } from "./loop-contract.js";
+import { hasThinking, type RunThinking } from "./thinking.js";
 import { observationLoss, refreshMemoryHistory, refreshObservations } from "./loop-boundary.js";
 
 /**
@@ -78,6 +79,7 @@ async function prepareCompaction(
   windowTokens: number,
   observed: boolean,
   onHistoryRewritten: () => void,
+  refreshThinking: () => Promise<void>,
 ) {
   const cancelled = () =>
     input.run.isCancelled() ||
@@ -89,6 +91,7 @@ async function prepareCompaction(
   try {
     if (await refreshObservations(input, history)) onHistoryRewritten();
     if (await refreshMemoryHistory(input, history)) onHistoryRewritten();
+    await refreshThinking();
   } catch (error) {
     return cancelled() ? { status: "cancelled" } as const : { status: "failed", error: errorFromUnknown(error), summaryOnly: false } as const;
   }
@@ -179,9 +182,11 @@ export function createCompactOnce(parts: {
   readonly needsReconcile: () => boolean;
   readonly prefix: () => readonly WireMessage[];
   readonly visibleTokens: () => number;
+  readonly thinking: RunThinking | undefined;
+  readonly refreshThinking: () => Promise<void>;
 }): (observed?: boolean) => Promise<CompactOnceResult> {
   const {
-    input, state, history, budget, windowTokens, needsReconcile, prefix, visibleTokens, publish,
+    input, state, history, budget, windowTokens, needsReconcile, prefix, visibleTokens, publish, thinking, refreshThinking,
   } = parts;
   const compactionUsageCalls = new Set<string>();
   /**
@@ -204,7 +209,7 @@ export function createCompactOnce(parts: {
     }
     const prepared = await prepareCompaction(input, history, budget, needsReconcile, windowTokens, observed, () => {
       state.compactionEpoch += 1;
-    });
+    }, refreshThinking);
     if (prepared.status !== "ready") return prepared;
     const { cut, partitioned } = prepared;
     const olderView = partitioned.older.map(record => toCompactionRecord(record, input.guards.maxOriginChars));
@@ -249,7 +254,11 @@ export function createCompactOnce(parts: {
     const summarized = [...partitioned.older, ...partitioned.retained];
     // The summary is good for as long as what it was made from. Asked for on top of the last request, that is the whole request.
     let sawRequest = false;
-    const madeFrom = (): readonly string[] => [...new Set((sawRequest ? prepared.projected : summarized).flatMap(record => record.observationIds ?? []))];
+    // The reasoning in that request may quote anything it was ever shown, also what this window no longer names.
+    const quoting = prepared.projected.some(hasThinking) ? thinking : undefined;
+    const quotable = quoting ? quoting.quotable((await input.run.now()).wallTimeMs) : [];
+    const madeFrom = (): readonly string[] => [...new Set([...(sawRequest ? prepared.projected : summarized).flatMap(record => record.observationIds ?? []),
+      ...(sawRequest ? quotable ?? [] : [])])];
     const skillChecks = [...new Set(summarized.flatMap(record => record.skillAccess ? [record.skillAccess] : []))];
     const skillAccess = skillChecks.length === 0 ? undefined
       : skillChecks.length === 1 ? skillChecks[0] : () => skillChecks.every(current => current());
@@ -296,11 +305,27 @@ export function createCompactOnce(parts: {
         }
         if (settled !== undefined || halted()) return;
         const counter = input.guards.tokenCounter ?? createConservativeCounter();
-        const request = prefixSummary(input, state, prepared.projected, prefix(), windowTokens, passSignal, usage.report, assertSources);
+        // Asked again right before that request goes out. Something was taken back since: it is not sent, and a summary is written the
+        // cold way, from rows without any reasoning.
+        let quoteLost = false;
+        const assertQuoted = async () => {
+          const sources = await assertSources();
+          const nowMs = quoting ? (await input.run.now()).wallTimeMs : 0;
+          const current = () => {
+            sources();
+            if (!quoting?.lost(nowMs)) return;
+            quoteLost = true;
+            throw createPrologueError("RESOURCE_NOT_PUBLISHED", "Something the reasoning may quote was withdrawn before the summary.");
+          };
+          current();
+          return current;
+        };
+        const request = quotable === undefined ? undefined : prefixSummary(input, state, prepared.projected, prefix(), windowTokens, passSignal, usage.report, assertQuoted);
         let outstanding: Promise<string | undefined> | undefined;
         const summarizeWithPrefix: typeof request = request && (args => {
           if (passSignal.aborted || outstanding) return Promise.resolve(undefined);
-          outstanding = request(args).then(summary => { sawRequest ||= summary !== undefined; return summary; });
+          outstanding = request(args).then(summary => { sawRequest ||= summary !== undefined; return summary; },
+            (error: unknown) => { if (quoteLost) return undefined; throw error; });
           void outstanding.catch(() => undefined);
           return outstanding;
         });
@@ -349,7 +374,7 @@ export function createCompactOnce(parts: {
         if (built.kind === "skip") { settle({ status: "skipped" }); return; }
         const sources = madeFrom();
         if (publish) {
-          const lastCheck = hasReferences ? (await input.run.now()).wallTimeMs : 0;
+          const lastCheck = hasReferences || sources.length > 0 ? (await input.run.now()).wallTimeMs : 0;
           const parts = built.history.flatMap(record => record.snapshot ? [record.snapshot.part] : []);
           const covered = coveredBy(prepared.projected, built.history);
           await publish({ parts, covered, sources, ...(built.history.some(record => record.released) && { released: true as const }), volatile: memory.length > 0 || skillAccess !== undefined }, () => {

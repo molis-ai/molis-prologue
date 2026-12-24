@@ -63,7 +63,19 @@ Provider-compatible names are translated only at the selected protocol boundary.
 
 ## 同目标原生响应续接
 
-支持思考续接的协议须保留已结束响应的 thinking/text/tool_use 原生块顺序与签名，经 Model 窄口用于同一 Run 的后续工具轮次；不得通过普通正文或 unknown 事件搬运签名。换目标时旧思考不作为新协议原生内容。该需求与公开 reasoning-delta 呈现分开，跨 Run 不声称恢复未保存的签名。
+支持思考续接的协议须保留已结束响应的 thinking/text/tool_use 原生块顺序与签名，经 Model 窄口用于同一目标的后续请求；不得通过普通正文或 unknown 事件搬运签名。换目标时旧思考不作为新协议原生内容。该需求与公开 reasoning-delta 呈现分开。只说话、不调工具的那几段回复同样连着思考送。
+
+**同一条会话的下一跑接着带（2026-12-23 改）。** 以前思考不留过一跑，下一跑从第一段想过的地方起就和上一次请求不一样，对方按前缀缓存的后半段全按原价再读；要求回传思考的端点上，以前的步骤只能改用数据说。现在上一跑停下来时历史里还带着的思考，跟着步骤进下一跑，签名、密文块和顺序一字不动。规矩：
+
+- **只放内存。** 不进事件账、文件、日志、追踪、导出、错误和摘要器的材料，不给 App（`onModelRequest` 的正文照旧换成 `omitted`，App 自己的循环拿不到）。重启之后没有，会话归档、清除、交接之后没有，分叉出来的会话从没有开始。公开的 `reasoning-delta` 照旧，和这一份无关。
+- **会话只往后加，到压缩为止。** 送出去过的留在原处、一个字不换，新的说在后面。签过名的思考只在它前面和签的时候一字不差时才带：系统提示、没有延后的工具、每一条消息都算（[对方按这个核](https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks)，有的模型对不上就是一次 400）。前面换过，从第一处不同往后的思考都拿掉，步骤照旧以调用送；换过之后想的接着带。每一段旁边记着它签在什么后面（只记摘要，和思考放在一起）。`reasoning_content` 没有签名，不受这一条管。
+- **对方还是不收，只再发一次。** 带着思考的请求一个字没答就回 400，到此为止想过的全部丢掉，重写一份再发；那一份里没有思考，所以不会再来第二回。
+- **看过的有一样撤了，全部丢掉。** 记忆、资源、存下的输出、用过的方法（目录里列过一条也算），撤回、删除、过期或换了一版，到此为止的思考全部走，不只是可能引到它的那一段；跑到一半撤的，从下一次请求起就没有。换了身份、角色、根或挂载，挂过资料源、换过角色的那一跑，也不往下带。
+- **只给同一个目标。** 协议、端点、模型、凭据有一样换了就丢，换回来不恢复；关了思考也丢。Responses 的密文不在内。
+- **有上限。** 压缩拿走的步骤，思考跟着走；窗口放不下时先放下前几跑带来的。整台 Runtime 一共留 16 MiB，从最久没用的会话的最早一步丢起，签过名的先只丢思考、步骤的写法不变。
+- **思考不在手上，就不送对方会拒收的写法。** 重启、撤回之后，Messages 协议上想过的那一步，和 App 说了 `reasoningReplay` 的 Chat 端点上的每一步，改用数据说调用和结果。不调工具的旧回答仍以助手身份送，只是没有思考：把它改成数据会让人的指令和模型的话分不清。
+
+不加开关：要不要思考、要不要回传，仍由 App 的 `params.thinking` 和 `params.reasoningReplay` 说。
 
 ## 附件顺序与无前缀碰撞占位串
 
@@ -73,9 +85,9 @@ Provider-compatible names are translated only at the selected protocol boundary.
 
 ### Responses 与同轮压缩
 
-显式选择 [Responses](https://developers.openai.com/api/reference/resources/responses/streaming-events)。完整的 function_call 按 call_id 配对，截断、缺终态、拒答、取消不交给执行器。输出文本、推理摘要、用量分别传递，密文不进入事件和跨跑历史。App 可按[服务端压缩](https://developers.openai.com/api/docs/guides/compaction)能力设置阈值，复用一次请求并带回加密状态。没有开启就不请求压缩，不能以服务端摘要代替本地回执或授权真值。
+显式选择 [Responses](https://developers.openai.com/api/reference/resources/responses/streaming-events)。完整的 function_call 按 call_id 配对，截断、缺终态、拒答、取消不交给执行器。输出文本、推理摘要、用量分别传递，密文不进入事件，也不留给下一跑。App 可按[服务端压缩](https://developers.openai.com/api/docs/guides/compaction)能力设置阈值，复用一次请求并带回加密状态。没有开启就不请求压缩，不能以服务端摘要代替本地回执或授权真值。
 
-兼容协议可显式声明本次目标要求[工具轮推理回传](https://api-docs.deepseek.com/guides/thinking_mode/)。以 App 选定的协议、端点、模型与凭据为准。只对该目标在完整工具轮后回传，原始协议字段不进展示、会话历史与日志，切出后不再恢复旧状态。
+兼容协议可显式声明本次目标要求[工具轮推理回传](https://api-docs.deepseek.com/guides/thinking_mode/)。以 App 选定的协议、端点、模型与凭据为准。只对该目标回传，每一段助手的回复都带，同一条会话的下一跑接着带（规矩见上面「同目标原生响应续接」）。原始协议字段不进展示、会话历史与日志，切出后不再恢复旧状态。
 
 ### 工具参数流
 

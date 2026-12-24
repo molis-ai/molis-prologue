@@ -119,9 +119,9 @@ Agent 的公开事件可附带工具结果 `outcome`（`returned` / `failed`）�
 
 ## Responses 的装配与续接
 
-选择 `protocol: "openai-responses"`，传完整 endpoint。默认使用无状态请求，App 可用 `params.reasoningSummary` 和 `params.compactThresholdTokens` 启用端点支持的能力。结构化走 text.format，调用工具与图片结果通过 call_id 对应。模型协议槽负责线上的编码、完整性与用量解析。模型选择与端点能力归 App，授权与派发归 Host。只有本次运行内同一目标能得到原生续接材料，公开回执不带推理密文。缺终态或参数不全返回失败，无可执行调用。
+选择 `protocol: "openai-responses"`，传完整 endpoint。默认使用无状态请求，App 可用 `params.reasoningSummary` 和 `params.compactThresholdTokens` 启用端点支持的能力。结构化走 text.format，调用工具与图片结果通过 call_id 对应。模型协议槽负责线上的编码、完整性与用量解析。模型选择与端点能力归 App，授权与派发归 Host。这一协议只有本次运行内同一目标能得到原生续接材料，公开回执不带推理密文。缺终态或参数不全返回失败，无可执行调用。
 
-在要求回传 reasoning_content 的 Chat 兼容端点，App 传 params.reasoningReplay 为 true。显式 false 只丢弃该私有字段。同协议换目标时仍按私有处理，回传仅对本次主目标有效，显式请求不支持的能力会在出网前失败。返回的私有字段只随工具链传递，不按厂商、模型名或地址自动开启。正常公开的推理摘要与正文仍分开。
+在要求回传 reasoning_content 的 Chat 兼容端点，App 传 params.reasoningReplay 为 true。显式 false 只丢弃该私有字段。同协议换目标时仍按私有处理，回传仅对本次主目标有效，显式请求不支持的能力会在出网前失败。返回的私有字段跟着它那一段回复走，不调工具的回复也带，同一条会话的下一跑接着带，只在内存里（见[协议分册](../../../../docs/product/requirements/kernel/model/protocol.md#同目标原生响应续接)）。不按厂商、模型名或地址自动开启。正常公开的推理摘要与正文仍分开。
 
 Messages 原生结构化走 output_config.format，和推理力度共同编码。App 可用 parallelToolCalls 控制 tool_choice.disable_parallel_tool_use。未指定不加该字段，禁用工具时不设置并行。协议兼容网关未实现某项可选能力时，调用方可显式选择 local 或通过模型槽装配只声明支持子集的实现。
 

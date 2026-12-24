@@ -36,7 +36,6 @@ import {
 } from "../../context/core/index.js";
 import type {
   ModelProtocol,
-  NativeContentBlock,
   SteerSource,
   ToolCall,
   ToolSpec,
@@ -98,11 +97,16 @@ export type AgentHistoryRecord = WireMessage & Dispatchable & {
   readonly released?: true;
   /** 这一条替多少行更早的收据。 */
   readonly folded?: number;
+  readonly reminderStart?: number;
   /**
    * 产出这组原生块的目标。换协议/地址/模型时不能把旧思考当新目标原生内容。
+   * 只有它、没有 `native`：这个目标在这一步想过，那一段已经不在手上了。
    */
-  readonly reminderStart?: number;
   readonly nativeTarget?: NativeContinuationTarget;
+  /** 写下这一段回复的那次模型调用。 */
+  readonly reply?: string;
+  /** 对方给这一段的思考签过名：那次请求整份的摘要（见 `frontsOf`）。它前面的东西和这一份对不上，签名就不作数。 */
+  readonly front?: string;
   /** 这一步的窗口图。送上线时换成当次占位串，不把字节留在历史里。 */
   readonly imageRef?: ExactRef<"resource">;
 };
@@ -230,8 +234,8 @@ function pushAsWritten(out: AgentHistoryRecord[], wire: HistoryWire, reply: stri
     const last = reply !== undefined && reply === piece.reply.callId ? out.pop() : undefined;
     const text = (last?.text ?? "") + piece.text;
     const calls = [...(last?.kind === "assistant-tools" ? last.calls : []), ...(wire.kind === "call" ? [wire.call] : [])];
-    out.push(calls.length > 0 ? assistantToolsRecord(text, calls) : { kind: "text", role: "assistant", text, source: "assistant" });
     reply = piece.reply.callId;
+    out.push({ ...(calls.length > 0 ? assistantToolsRecord(text, calls) : { kind: "text", role: "assistant", text, source: "assistant" }), ...(reply !== undefined && { reply }) });
   }
   return reply;
 }
@@ -241,15 +245,9 @@ function toWireMessage(
   target?: NativeContinuationTarget,
   images?: ReadonlyMap<AgentHistoryRecord | string, WindowPicture>,
 ): WireMessage {
+  const native = record.kind !== "tool-result" && record.native?.length && record.nativeTarget !== undefined && target !== undefined &&
+    sameNativeTarget(record.nativeTarget, target) ? record.native : undefined;
   if (record.kind === "assistant-tools") {
-    const native =
-      record.native !== undefined &&
-      record.native.length > 0 &&
-      record.nativeTarget !== undefined &&
-      target !== undefined &&
-      sameNativeTarget(record.nativeTarget, target)
-        ? record.native
-        : undefined;
     return {
       kind: "assistant-tools",
       text: record.text,
@@ -282,6 +280,7 @@ function toWireMessage(
     role: record.role,
     text: record.snapshot?.visible ?? record.text,
     ...(record.attachHere === true ? { attachHere: true as const } : {}),
+    ...(native && { native }),
   };
 }
 
@@ -318,7 +317,14 @@ function copyMemoryProjection(memory: ContextMemoryProjection): ContextMemoryPro
   return Object.freeze({ form: memory.form, sources: Object.freeze(memory.sources.map(contextMemoryReference)) });
 }
 
-/** Switching away invalidates opaque history even if a later turn switches back. */
+/** The reply in its portable form. The target stays behind only where it would now refuse the calls without what is `gone`:
+ * always with `reasoning_content`, which its provider wants back on every call. */
+export function answersOnly(record: AgentHistoryRecord, gone = record.kind !== "tool-result" && record.native?.some(block => block.type === "reasoning_content") === true): AgentHistoryRecord {
+  if (record.kind === "tool-result") return record;
+  const { native: _private, nativeTarget, front: _signedBehind, ...portable } = record;
+  return { ...portable, ...(gone && nativeTarget && { nativeTarget }) };
+}
+
 /** Project only this run's model history. The immutable event ledger remains untouched. */
 export function filterRunHistory(history: AgentHistoryRecord[], dropped: readonly HistoryFilterKind[]): void {
   if (!dropped.length) return;
@@ -334,10 +340,9 @@ export function filterRunHistory(history: AgentHistoryRecord[], dropped: readonl
         record = { kind: "text", text: record.text, role: "assistant", source: "assistant" };
       } else if (record.native && (dropped.includes("reasoning") || record.native.some(one => one.type === "compaction"))) {
         // Reconstruct the same calls from their typed representation, never split a signed provider group.
-        const { native: _private, nativeTarget: _target, ...portable } = record;
-        record = portable;
+        record = answersOnly(record);
       }
-    }
+    } else if (dropped.includes("reasoning")) record = answersOnly(record);
     if (reminders && record.reminderStart !== undefined) {
       const { reminderStart, [dispatchReceipt]: _unreported, ...plain } = record;
       record = { ...plain, text: record.text.slice(0, reminderStart) };
@@ -351,12 +356,12 @@ export function filterRunHistory(history: AgentHistoryRecord[], dropped: readonl
   for (const { record } of next) history.push(record);
 }
 
+/** Switching away invalidates opaque history even if a later turn switches back. */
 export function forgetForeignState(history: AgentHistoryRecord[], target: NativeContinuationTarget): boolean {
   let changed = false;
   for (const [index, record] of history.entries()) {
-    if (record.kind === "assistant-tools" && record.nativeTarget && !sameNativeTarget(record.nativeTarget, target)) {
-      const { native: _native, nativeTarget: _target, ...portable } = record;
-      history[index] = portable;
+    if (record.kind !== "tool-result" && record.native && record.nativeTarget && !sameNativeTarget(record.nativeTarget, target)) {
+      history[index] = answersOnly(record);
       changed = true;
     }
   }
@@ -390,7 +395,7 @@ function wireMessageVisible(message: WireMessage): string {
 function privateBytes(history: readonly AgentHistoryRecord[]): number {
   let total = 0;
   for (const record of history) {
-    if (record.kind !== "assistant-tools" || !record.native) continue;
+    if (record.kind === "tool-result" || !record.native) continue;
     for (const block of record.native) {
       switch (block.type) {
         case "thinking":
@@ -498,7 +503,9 @@ export function assertWindowFits(input: {
 }
 
 /** Replace the content only. Optional reminders have their own origin and lifetime. */
-export function withObservationText(record: AgentHistoryRecord, text: string): AgentHistoryRecord {
+export function withObservationText(kept: AgentHistoryRecord, text: string): AgentHistoryRecord {
+  // An answer cut short is no longer the one its reasoning was signed with.
+  const record = kept.kind === "text" ? answersOnly(kept) : kept;
   if (record.reminderStart === undefined) return { ...record, text };
   return { ...record, reminderStart: text.length, text: text + record.text.slice(record.reminderStart) };
 }
@@ -858,23 +865,8 @@ export function runtimeNote(text: string): AgentHistoryRecord {
   return { kind: "text", role: "user", text, source: "runtime", nudge: true };
 }
 
-export function assistantToolsRecord(
-  text: string,
-  calls: readonly ToolCall[],
-  native?: {
-    readonly blocks: readonly NativeContentBlock[];
-    readonly target: NativeContinuationTarget;
-  },
-): AgentHistoryRecord {
-  return {
-    kind: "assistant-tools",
-    text,
-    calls,
-    source: "assistant",
-    ...(native === undefined
-      ? {}
-      : { native: native.blocks, nativeTarget: native.target }),
-  };
+export function assistantToolsRecord(text: string, calls: readonly ToolCall[]): AgentHistoryRecord {
+  return { kind: "assistant-tools", text, calls, source: "assistant" };
 }
 
 export function toolResultRecord(input: {

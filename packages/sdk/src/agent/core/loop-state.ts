@@ -9,6 +9,7 @@
 import type { GuardrailOutcome } from "./guardrail.js";
 import { createPrologueError, type ClockReading } from "../../kernel/core/index.js";
 import type { ModelNetworkHandle } from "../../host/core/index.js";
+import { paramsForTarget } from "../../model/core/index.js";
 import type {
   ModelEvent,
   ModelMessage,
@@ -34,6 +35,7 @@ import {
 import type { AgentLoopInput, PublishCheckpoint } from "./loop-contract.js";
 import { isToolCallable } from "./start-input.js";
 import { createModelBoundary } from "./loop-boundary.js";
+import { bringThinking, dropThinking, isSigned, leaveThinking, tellGoneSteps, type RunThinking } from "./thinking.js";
 import { createCompactOnce, createRelease, type CompactOnceResult } from "./loop-compaction.js";
 
 /**
@@ -117,6 +119,8 @@ export interface TurnState {
   lastStop: StopReason | undefined;
   /** 这一轮最后一次准备好的请求；读原生内容块时要用它。 */
   wired: WireRequest | undefined;
+  /** 最后一次准备好的那份请求整份的摘要，给签名的协议用（见 `frontsOf`）。 */
+  front?: string;
   /** 真正发成功的那个目标；没发成功就是 `undefined`。 */
   usedTarget: ModelTarget | undefined;
   /**
@@ -197,8 +201,16 @@ export interface LoopScope {
   ) => void;
   /** 按停机原因收尾：需要对账写 `failed`，否则写 `cancelled`；没跑的调用补占位。 */
   readonly concludeHalt: (calls: readonly ToolCall[], intoHistory: boolean) => void;
-  /** 这一段回复留进历史（收工那一段不用再留，不给 `record`）：放进上下文的补充算读到。 */
-  readonly keepReply: (turnState: TurnState, record?: AgentHistoryRecord) => void;
+  /** 这一段回复连同它的思考留进历史：放进上下文的补充算读到。 */
+  readonly keepReply: (turnState: TurnState, record: AgentHistoryRecord) => void;
+  /** 会话的思考从哪来、留到哪去。没接上就只在这一跑里有。 */
+  readonly thinking: RunThinking | undefined;
+  /** 发出前、压缩前：给模型看过的有一样撤了，到此为止的思考全部走。换过目标又换回来、思考已经不在的那几步，也在这里改用数据说。 */
+  readonly refreshThinking: () => Promise<void>;
+  /** 放不下的时候：前几跑带来的思考先走，这一跑自己的不动。 */
+  readonly letEarlierThinkingGo: () => void;
+  /** 对方不收：到此为止想过的全部走，和看过的东西撤了一样。 */
+  readonly dropAllThinking: () => void;
   /**
    * 运行时自己对模型说一句：还没做完接着做、一个字没说、被截断了接着写、收工钩子的理由、重复提醒。
    *
@@ -285,6 +297,7 @@ export function createLoopScope(
   budget: RunBudget,
   trip: LoopScope["trip"],
   publish?: PublishCheckpoint,
+  thinking?: RunThinking,
 ): LoopScope {
   const state: LoopState = initialLoopState(input);
   /**
@@ -302,6 +315,8 @@ export function createLoopScope(
    * 就变成成功。
    */
   const done = (event: ModelEvent & { type: "completed" | "failed" | "cancelled" }): void => {
+    // 在终态之前：看到终态就开的下一跑，接得上这一份。
+    thinking?.keep(history, state.currentTarget);
     input.guards.control.settle(
       event.type === "cancelled"
         ? input.guards.control.state === "stopped"
@@ -323,6 +338,7 @@ export function createLoopScope(
   const prefix = (): readonly WireMessage[] => toPrefixWire(input.recipe.prompt().messages);
   /** 发生过的事：开场那几条，加这一跑里攒出来的。压缩只收这一段。 */
   const history: AgentHistoryRecord[] = openingToHistory(input.recipe.opening);
+  if (thinking) bringThinking(history, thinking.earlier, state.currentTarget);
   const visibleTokens = (): number => windowTokensUsed(
     prefix(), sentHistoryOf(history, input.guards.microCompaction),
     input.recipe.toolSpecs(), input.guards.tokenCounter,
@@ -395,8 +411,16 @@ export function createLoopScope(
     concludeHalt(calls, intoHistory);
     return true;
   };
-  const keepReply = (turnState: TurnState, record?: AgentHistoryRecord): void => {
-    if (record !== undefined) history.push(record);
+  const keepReply = (turnState: TurnState, record: AgentHistoryRecord): void => {
+    // 从正文里提出来的调用不是对方的原生调用，那一份原生内容对不上。
+    const native = turnState.lifted ? undefined : turnState.wired?.parser.nativeContent?.();
+    const target = turnState.usedTarget;
+    const written: AgentHistoryRecord = native !== undefined && target !== undefined && record.kind !== "tool-result" &&
+        native.some(block => record.kind === "assistant-tools" || block.type === "thinking" || block.type === "redacted_thinking" || block.type === "reasoning_content")
+      ? { ...record, native, nativeTarget: { protocol: target.protocol, endpoint: target.endpoint, model: target.model,
+          ...(target.credentialRef && { credentialRef: target.credentialRef }) },
+        ...(turnState.front !== undefined && native.some(isSigned) && { front: turnState.front }) } : record;
+    history.push(turnState.callId === undefined ? written : { ...written, reply: turnState.callId });
     input.guards.control.noteReplyKept(turnState.callId);
   };
   const say = (text: string): void => {
@@ -421,7 +445,13 @@ export function createLoopScope(
       ...awaitingEventsTo((event) => input.run.emit(event)),
     });
   const applyModelBoundary = createModelBoundary({ input, state, history, repeats });
-  const compaction = { publish, input, state, history, budget, windowTokens, needsReconcile, prefix, visibleTokens };
+  const settleThinking = (gone: boolean): void => {
+    const told = tellGoneSteps(history, state.currentTarget, paramsForTarget(input.recipe.start, state.currentTarget));
+    if (gone || told) state.compactionEpoch += 1;
+  };
+  const refreshThinking = async (): Promise<void> => settleThinking(
+    thinking !== undefined && await thinking.refresh(history, (await input.run.now()).wallTimeMs, input.run.signal) && dropThinking(history));
+  const compaction = { publish, input, state, history, budget, windowTokens, needsReconcile, prefix, visibleTokens, thinking, refreshThinking };
   const compactOnce = createCompactOnce(compaction);
   const release = createRelease(compaction);
 
@@ -443,6 +473,10 @@ export function createLoopScope(
     concludeHalt,
     keepReply,
     say,
+    thinking,
+    refreshThinking,
+    letEarlierThinkingGo: () => settleThinking(thinking !== undefined && leaveThinking(history, thinking.earlier)),
+    dropAllThinking: () => settleThinking(dropThinking(history)),
     stopIfHalted,
     prefix,
     visibleTokens,

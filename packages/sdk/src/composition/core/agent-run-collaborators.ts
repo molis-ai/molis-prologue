@@ -15,10 +15,10 @@ import type { SessionPackBinding } from "../../scenario-pack/core/index.js";
 import { type ModelEvent, type ModelMessage, assertParamsSupported, paramsForTarget } from "../../model/core/index.js";
 import { createRunEvidence } from "../../observability/core/index.js";
 import { assertSynchronousPreparation } from "../../effect-policy/core/index.js";
-import { armBoundedTimeout, createPrologueError, mintRef } from "../../kernel/core/index.js";
+import { armBoundedTimeout, createPrologueError, fingerprintText, mintRef, stableStringify } from "../../kernel/core/index.js";
 import { assertSlotReady } from "../../runtime/core/index.js";
 import { type Run, isTerminalRunState } from "../../session/core/index.js";
-import { type AgentContextOptions, type SteerInput, createRunControl, switchedTarget, createTodoList } from "../../agent/core/index.js";
+import { type AgentContextOptions, type SteerInput, createRunControl, namedSourceUsable, switchedTarget, createTodoList } from "../../agent/core/index.js";
 import { subagentDispatcher } from "./surfaces.js";
 import { subagentWriteback } from "./runtime-subagents.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
@@ -55,6 +55,18 @@ export function observationScopeOf(workspace: Pick<RuntimeScope["workspace"], "g
     roots.map(ref => ref && [ref.id, ref.revision, workspace.get(ref)?.trusted])]);
 }
 
+/** A Skill as the directory lists it right now, with a digest of that entry. Undefined when this Run may not see it. */
+export function skillEntryOf(workspace: Pick<RuntimeScope["workspace"], "get">, of: {
+  readonly visible: ReadonlySet<string>;
+  readonly skillNames: readonly string[] | undefined;
+  readonly skillSnapshot: AgentLaunch["skillSnapshot"];
+}, id: string): { readonly ref: object; readonly listing: string } | undefined {
+  if (of.skillNames && !of.skillNames.includes(id)) return undefined;
+  const entry = of.skillSnapshot.catalog({ capabilities: [...of.visible], ids: [id] }).entries[0];
+  if (entry === undefined || (entry.fromRoot && !workspace.get(entry.fromRoot)?.trusted)) return undefined;
+  return { ref: entry.ref, listing: fingerprintText(stableStringify(entry)) };
+}
+
 /**
  * What stands behind each source of a stored output right now: the same registered tool, the same Skill. An output whose source
  * is gone, replaced or not `visible` here may not be used, whatever its text still says.
@@ -78,11 +90,7 @@ export function observationBindings(workspace: Pick<RuntimeScope["workspace"], "
       catch { return undefined; }
     }
     if ("resource" in source) return source; // life and scope checked by the resource owner
-    if (of.skillNames && !of.skillNames.includes(source.skill)) return undefined;
-    if (!skills.has(source.skill)) {
-      const entry = of.skillSnapshot.catalog({ capabilities: [...visible], ids: [source.skill] }).entries[0];
-      skills.set(source.skill, entry?.fromRoot && !workspace.get(entry.fromRoot)?.trusted ? undefined : entry?.ref);
-    }
+    if (!skills.has(source.skill)) skills.set(source.skill, skillEntryOf(workspace, of, source.skill)?.ref);
     return skills.get(source.skill);
   };
 }
@@ -117,7 +125,7 @@ export function wireRunCollaborators(
     | "effectTreePause"
     | "boards"
     | "delivery"
-    | "observations" | "workspace"
+    | "resources" | "observations" | "workspace"
     | "buildInvoker" | "sessionPacks" | "sessionDynamicTools" | "runtimeToolRunner"
     | "runPermissions"
   >,
@@ -138,6 +146,7 @@ export function wireRunCollaborators(
   | "evidence"
   | "todo"
   | "canReadObservation"
+  | "mayShow"
   | "readObservation"
   | "invoker"
   | "remindedSkills"
@@ -275,11 +284,21 @@ export function wireRunCollaborators(
     registrationOf: name => invoker.registrationOf?.(name),
     dynamicTools: launch.dynamicTools, skillNames: launch.frozen.skillNames, skillSnapshot: launch.skillSnapshot,
   });
+  const listing = (id: string) => skillEntryOf(scope.workspace, { visible: new Set(launch.splitSpecs().all.map(tool => tool.name)),
+    skillNames: launch.frozen.skillNames, skillSnapshot: launch.skillSnapshot }, id)?.listing;
+  const namedUsable = (id: string, nowMs: number) => namedSourceUsable(id, { resources: scope.resources, listing }, nowMs);
   const canReadObservation = (id: string, nowMs: number, use: "history" | "projection" | "confirm" = "history") => {
+    const named = namedUsable(id, nowMs);
+    if (named !== undefined) return named;
     const bindingOf = currentBindings();
     return (use === "projection" || bindingOf("read-resource") !== undefined) &&
       scope.observations.available(id, outputScope(), (name, binding) => bindingOf(name) === binding, nowMs,
         use === "confirm" ? config.tool.observation.maxBytes : undefined);
+  };
+  const mayShow: AgentLaunch["mayShow"] = nowMs => {
+    const bindingOf = currentBindings(), reads = outputScope();
+    return { output: id => namedUsable(id, nowMs) ?? scope.observations.available(id, reads, (name, binding) => bindingOf(name) === binding, nowMs),
+      skill: id => bindingOf({ skill: id }), listing };
   };
   const readObservation: AgentLaunch["readObservation"] = (page, nowMs) => {
     const bindingOf = currentBindings();
@@ -491,7 +510,7 @@ export function wireRunCollaborators(
     });
   };
 
-  return { control, evidence, takeTurnChecks, todo, invoker, canReadObservation, readObservation, remindedSkills, remindedSubagents, writeback, parentIntent, dispatchChild };
+  return { control, evidence, takeTurnChecks, todo, invoker, canReadObservation, mayShow, readObservation, remindedSkills, remindedSubagents, writeback, parentIntent, dispatchChild };
 }
 
 /** Persist the accepted input, including its original, without adding that original to model text. */

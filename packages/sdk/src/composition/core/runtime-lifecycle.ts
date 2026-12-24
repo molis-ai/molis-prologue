@@ -36,6 +36,7 @@ export async function runtimeShutdown(
     | "waits"
     | "checkLane"
     | "liveRuns"
+    | "keptThinking"
     | "runSeals"
     | "runTeardowns"
     | "store"
@@ -119,6 +120,7 @@ export async function runtimeShutdown(
           await Promise.allSettled([...scope.runTeardowns]);
         }
         cells.state = "stopped";
+        scope.keptThinking.clear();
         await Promise.resolve();
         while (scope.runTeardowns.size > 0) {
           await Promise.allSettled([...scope.runTeardowns]);

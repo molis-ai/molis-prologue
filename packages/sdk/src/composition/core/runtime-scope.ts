@@ -374,6 +374,7 @@ export interface RuntimeScope {
     readonly error?: unknown;
   }) => void;
   readonly sessionLifecycle: ReturnType<typeof createSessionLifecycle>;
+  readonly keptThinking: import("../../session/core/index.js").ThinkingStore<import("../../agent/core/index.js").ShownToModel>;
   readonly purgeOrchestrationRecords: NonNullable<Parameters<typeof createSession>[0]["purgeOrchestrationRecords"]>;
   readonly lineageOf: (sessionId: string) => Set<string>;
   readonly continuations: ContinuationDriver;

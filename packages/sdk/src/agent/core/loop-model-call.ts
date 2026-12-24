@@ -32,9 +32,10 @@ import { windowPictureMediaType } from "../../tool/core/index.js";
 import { startAhead } from "./loop-concurrency.js";
 import { repeatNoticeText } from "./repeat-notice.js";
 import { sentHistoryOf, type LoopScope, type TurnState, type TurnStep } from "./loop-state.js";
-import { projectDialogue } from "./model-dialogue.js";
+import { frontsOf, projectDialogue } from "./model-dialogue.js";
 
 import { refreshMemoryHistory, refreshObservations } from "./loop-boundary.js";
+import { leaveUnbound, thoughtOver } from "./thinking.js";
 
 /** 对方说放不下时，下一次最多送刚才那一份的多少。 */
 const OVERFLOW_ROOM = 0.75;
@@ -51,7 +52,7 @@ const AGENT_MODEL_PARAM_DEFAULTS = Symbol.for("prologue.agent.modelParamDefaults
 export async function prepareModelCall(scope: LoopScope, turnState: TurnState): Promise<BoundAttachments | undefined> {
   const {
     input, state, budget, repeats, windowTokens, history, done, concludeHalt, stopIfHalted,
-    prefix, visibleTokens, applyModelBoundary, compactOnce, release, say,
+    prefix, visibleTokens, applyModelBoundary, compactOnce, release, refreshThinking, letEarlierThinkingGo, say,
   } = scope;
   // 准备阶段也在保护里。循环里抛出来没人接的话，Run 会停在半路——
   // 既没结束也没失败，和单次调用那边是同一个坑。
@@ -61,6 +62,7 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
     if (await refreshMemoryHistory(input, history)) {
       state.compactionEpoch += 1;
     }
+    await refreshThinking();
     // 附件走和单次调用**同一道门**。循环里另开一条路就等于给自己留了
     // 个绕过核对的暗门——第一轮过了不代表后面每一轮都过，中途被撤或
     // 过期要立刻生效。
@@ -127,6 +129,7 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
         return;
       }
       if (await refreshObservations(input, history)) state.compactionEpoch += 1;
+      await refreshThinking();
       if (!mayRelease || visibleTokens() <= windowTokens) break;
       const released = await release();
       if (released === "cancelled") {
@@ -135,6 +138,8 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
       }
       if (released === "kept") break;
     }
+    // 收不动了还放不下：先放下前几跑想过的，再说放不下。没装摘要器的会话不会因为带着它们就做不下去。
+    if (visibleTokens() > windowTokens) letEarlierThinkingGo();
     assertWindowFits({
       prefix: prefix(),
       history: sentHistoryOf(history, input.guards.microCompaction),
@@ -284,7 +289,7 @@ function prepareTargetRequest(
 export async function callModel(scope: LoopScope, turnState: TurnState, bound: BoundAttachments): Promise<TurnStep> {
   const {
     input, state, budget, history, needsReconcile, runCancelled, done, abortLiveGeneration,
-    emitUnexecuted, concludeHalt, stopIfHalted, applyModelBoundary, compactOnce, release, visibleTokens, windowTokens,
+    emitUnexecuted, concludeHalt, stopIfHalted, applyModelBoundary, compactOnce, release, visibleTokens, windowTokens, dropAllThinking,
   } = scope;
   // 旧观察收成标记只发生在这一层：历史本身、事件账都一字不改。
   let sentHistory = sentHistoryOf(history, input.guards.microCompaction);
@@ -331,6 +336,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
   const attachments = windowSubstitutions.length
     ? [...bound.substitutions, ...windowSubstitutions] : bound.substitutions;
   state.generationInterrupted = false;
+  let thinkingLost = false, thinkingSent = false;
   const result = await sendModelAttempts({
     start: input.recipe.start, primary: state.currentTarget, host: input.wire.host,
     retry: { policy: input.wire.retry, random: input.wire.random },
@@ -345,6 +351,14 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
     afterFrame: abortLiveGeneration,
     prepare(target, emit) {
       if (forgetForeignState(history, target)) sentHistory = sentHistoryOf(history, input.guards.microCompaction);
+      // A signed thought holds only behind what it was signed behind. Once anything in front of it has moved, it is left out.
+      if (target.protocol === "anthropic-compatible") {
+        const fronts = frontsOf(input, target, input.wire.selectAdapter(target.protocol), sentHistory);
+        turnState.front = fronts.at(-1)!;
+        if (leaveUnbound(history, fronts)) sentHistory = sentHistoryOf(history, input.guards.microCompaction);
+      }
+      thinkingSent = sentHistory.some(thoughtOver);
+      const thinking = thinkingSent ? scope.thinking : undefined;
       const prepared = prepareTargetRequest(scope, target, sentHistory, windowPlaceholders, bound,
         createParserEmit(scope, turnState, emit), turnState);
       turnState.wired = prepared.wired;
@@ -356,14 +370,18 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
           messages: prepared.messages, target: { protocol: target.protocol, model: target.model },
           observation: prepared.observation,
         }),
-        ...((skills.length || sources.length) && { beforeDispatch: async () => {
-          const now = sources.length ? (await input.run.now()).wallTimeMs : 0;
+        ...((skills.length || sources.length || thinking) && { beforeDispatch: async () => {
+          const now = sources.length || thinking ? (await input.run.now()).wallTimeMs : 0;
           return () => {
             if (!skills.every(available => available())) {
               throw createPrologueError("SKILL_NOT_FOUND", "A skill was withdrawn before dispatch.");
             }
             if (input.work.canUseObservation && !sources.every(id => input.work.canUseObservation!(id, now))) {
               throw createPrologueError("RESOURCE_NOT_PUBLISHED", "An observation was withdrawn before dispatch.");
+            }
+            if (thinking?.lost(now)) {
+              thinkingLost = true;
+              throw createPrologueError("RESOURCE_NOT_PUBLISHED", "Something shown earlier was withdrawn before dispatch.");
             }
           };
         } }),
@@ -402,6 +420,16 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
   if (terminal.type === "tripped") {
     scope.trip(terminal.stage, { kind: terminal.railFailed ? "failed" : "tripped", rail: terminal.rail, why: terminal.why });
     return "end";
+  }
+  // The provider answered nothing but 400: the reasoning may no longer fit what is around it in some way not seen from here.
+  const refused = terminal.type === "failed" && thinkingSent && result.noAnswerBytes && terminal.error.status === 400 && !isContextOverflow(terminal.error);
+  if (refused) dropAllThinking();
+  if (terminal.type === "failed" && (thinkingLost || refused)) {
+    // Write the request again, without the reasoning: the next one carries none, so this happens once. The turn produced nothing
+    // and is not counted.
+    state.turn -= 1;
+    budget.turnResampled();
+    return "next";
   }
   if (terminal.type === "failed") {
     // Retry an overflow at most twice per actual model turn, with less each time. A resampled request keeps its turn number.

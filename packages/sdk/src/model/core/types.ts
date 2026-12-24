@@ -90,7 +90,8 @@ export interface ToolSpec {
 /**
  * 协议续接用的原生内容块。闭集，不是任意帧或无约束 metadata。
  *
- * 只活在同一 Run 的工具链请求体里。跨 Run 续聊仍走便携 Session 事实。
+ * 只活在内存和发给同一目标的请求体里：不进事件账、不进导出、不给 App。同一条会话的下一跑可以接着带
+ * （见 `session/core/kept-thinking.ts`），换了目标或重启之后就没有了，续聊走便携 Session 事实。
  */
 export type NativeContentBlock =
   | Readonly<{ type: "thinking"; thinking: string; signature: string }>
@@ -115,13 +116,15 @@ export type WireMessage =
       zone?: SystemZone;
       /** Explicit anchor for `start.attachments`; keeps attachments pinned to the original user task across tool turns and steers. */
       attachHere?: true;
+      /** An assistant's answer as it came, with the reasoning before it. Same rules as on a reply with calls. */
+      native?: readonly NativeContentBlock[];
     }>
   | Readonly<{
       kind: "assistant-tools";
       text: string;
       calls: readonly ToolCall[];
       /**
-       * 同一 Run 里可原样回放的原生块。没有就是便携正文/工具事实。
+       * 对同一目标可原样回放的原生块。没有就是便携正文/工具事实。
        * 块顺序、签名和工具参数必须是解析器收齐的那一份，不能改写。
        */
       native?: readonly NativeContentBlock[];

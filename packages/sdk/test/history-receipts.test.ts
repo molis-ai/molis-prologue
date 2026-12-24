@@ -112,7 +112,7 @@ it("只由排队里的话开的一跑，附件挂在新来的话上，不挂到�
 
 it("一份输出被收回后，它留下的那一行也跟着没了", async () => {
   const turns = [turn("a", [said("go"), call("run-command", "c1", { executable: "cat" }), result("run-command", "c1", "PRIVATE LINE", { outcome: "returned", observationIds: ["gone"] })])];
-  const asWritten = { sameWriting: { protocol: "p", model: "m", pages: true, writtenBy: () => [{ text: "", reply: { callId: "m1", protocol: "p", model: "m" } }] } };
+  const asWritten = { sameWriting: { protocol: "p", model: "m", pages: true, takes: () => true, writtenBy: () => [{ text: "", reply: { callId: "m1", protocol: "p", model: "m" } }] } };
   expect(openingToHistory(recordedOpening(historyWithCheckpoint(turns, asWritten), historyWithCheckpoint(turns, asWritten))).map((row) => row.kind)).toContain("tool-result");
   for (const checkpoint of [{}, covered("a"), asWritten]) {
     const history = openingToHistory(recordedOpening(historyWithCheckpoint(turns, checkpoint), historyWithCheckpoint(turns, checkpoint)));
@@ -130,7 +130,7 @@ it("一步要写成调用加结果，得是一次回复里的几个调用、后�
   const says = (text: string): ModelEvent => ({ type: "text-delta", text });
   const kinds = (...events: ModelEvent[]) => {
     const turn = projectConversationTurn(mintRef("run", "r"), [{ type: "prompt", role: "user", text: "go", atMs: 1 }, ...events, { type: "completed" }]);
-    const rows = historyWithCheckpoint([turn], { sameWriting: { protocol: "p", model: "m", pages: true, writtenBy } });
+    const rows = historyWithCheckpoint([turn], { sameWriting: { protocol: "p", model: "m", pages: true, takes: () => true, writtenBy } });
     return openingToHistory(recordedOpening(rows, rows)).slice(1, -1).map((row) => row.kind === "assistant-tools" ? row.calls.map((one) => one.id).join("+") : row.kind === "tool-result" ? `=${row.callId}` : "text");
   };
   expect(kinds(asks("a"), says("mid"), asks("b"), bill("m1"), gives("b"), gives("a"))).toEqual(["a+b", "=b", "=a"]);

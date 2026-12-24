@@ -30,7 +30,7 @@ import type { ModelMessage } from "../../model/core/index.js";
 import { type ExactRef, createPrologueError, isPrologueError, mintRef, stableStringify } from "../../kernel/core/index.js";
 import { findIdempotent, recordIdempotent, slotImpl } from "../../runtime/core/index.js";
 import { agentStartKey, freezeStart, snapshotAgentRequest } from "../../agent/core/index.js";
-import { assembleAgentContext, compactStoredHistory, packToRecipeAndOpening, createSkillPreload, recordedOpening, withRunOpening, type SessionCompaction } from "../../agent/core/index.js";
+import { assembleAgentContext, compactStoredHistory, namedSourceUsable, openThinking, packToRecipeAndOpening, createSkillPreload, recordedOpening, withRunOpening, type SessionCompaction } from "../../agent/core/index.js";
 import { verifyRequiredTextMaterials, readFrozenTextMaterials } from "../../agent/core/index.js";
 import { freezePolicy } from "../../effect-policy/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
@@ -39,7 +39,7 @@ import { chooseMemory, createRunMemoryContext, type RunMemoryBinding, type Selec
 import type { MemoryModelOrigin } from "../../memory/core/index.js";
 import { parkedRunCheck, unknownWritesCheck } from "../../orchestration/core/index.js";
 import { bindAgentTools, freezeAgentRecipe, replayedMount } from "./agent-run-recipe.js";
-import { observationBindings, observationScopeOf, wireRunCollaborators } from "./agent-run-collaborators.js";
+import { observationBindings, observationScopeOf, skillEntryOf, wireRunCollaborators } from "./agent-run-collaborators.js";
 import { wireToolRunner } from "./agent-run-tool-runner.js";
 import { driveAgentRun, watchAgentRun } from "./agent-run-drive.js";
 import { resolveQueuedInputs } from "../../agent/core/index.js";
@@ -340,6 +340,7 @@ type AgentStartScope = Pick<
     | "sessionTreeEdges"
     | "knownSessions"
     | "sessionLifecycle"
+    | "keptThinking"
     | "effectTreePause"
     | "liveRuns"
     | "startingSessions"
@@ -449,21 +450,21 @@ async function startAgentRunHere(
   const identityStart = { identity: startInput.identity, session: session.ref.id, child: forkParentOf(session) !== undefined };
   const runIdentity = scope.runPermissions ? scope.runPermissions.resolve(identityStart) : identityStart.identity;
   const root = recipe.rootRef && scope.workspace.get(recipe.rootRef);
-  const checkpoint = !session.ephemeral && recipe.heldCompactor && !conversation?.omittedOpenings?.length &&
-      (!scope.runPermissions || runIdentity !== undefined)
+  // Who may read this Run's history: the identity, the Character, the root, what is mounted, and the person's own words. A
+  // summary, or the reasoning kept from the last Run, may repeat anything its Run was shown, as a reply may, so what was made for a
+  // different Character or with different assets mounted is not handed on. Mode, step and this Run's own fixed text are not
+  // compared: they change every time, and what a reply says about them stays in the conversation all the same.
+  const readers = conversation?.omittedOpenings?.length || (scope.runPermissions && runIdentity === undefined) ? undefined : [
+    runIdentity ?? null, recipe.agent.characterRef ?? null,
+    root?.durableKey ?? recipe.rootRef?.id ?? null, root?.trusted ?? false,
+    resolved.mount.sources, resolved.mount.artifacts, recipe.readOpening !== undefined,
+  ];
+  const checkpoint = !session.ephemeral && recipe.heldCompactor && readers
     ? await openSessionCheckpoint({
         store, sessionId: session.ref.id,
         ...(config.context.compaction.maxSummaryBytes === undefined ? {} : { maxBytes: config.context.compaction.maxSummaryBytes }),
         ...(conversation && { turns: conversation.turns }),
-        // Who may read this Run's history: the identity, the Character, the root, what is mounted, and the person's own words. A
-        // summary may repeat anything its Run was shown, as a reply may, so one made for a different Character or with different
-        // assets mounted is not handed on. Mode, step and this Run's own fixed text are not compared: they change every time, and
-        // what a reply says about them stays in the conversation all the same.
-        binding: stableStringify([
-          config.context.compaction.maxOriginChars ?? null, runIdentity ?? null, recipe.agent.characterRef ?? null,
-          root?.durableKey ?? recipe.rootRef?.id ?? null, root?.trusted ?? false,
-          resolved.mount.sources, resolved.mount.artifacts, recipe.readOpening !== undefined,
-        ]),
+        binding: stableStringify([config.context.compaction.maxOriginChars ?? null, ...readers]),
         contested: startAdmission?.compactOnly ? "give-way" : "replace",
       })
     : undefined;
@@ -527,9 +528,17 @@ async function startAgentRunHere(
   const tools = Object.assign(frozenRecipe, bindAgentTools(scope, frozenRecipe, runCells));
   // 存下的那一份要么整份用，要么整份不用：来源有一样这一跑不能用了，就从原始记录开。工具面定了才判得出。
   const offered = new Set(tools.splitSpecs().all.map(tool => tool.name));
-  const tracked = conversation === undefined ? undefined : openHistory(conversation.turns, checkpoint,
-    observationsUsable(scope, tools, runCells.character.ref.id, offered), (await scope.runtime.readClock()).wallTimeMs,
-    takesStepsAsWritten(tools.start.params, offered) ? { protocol: tools.start.protocol, model: tools.start.model, writtenBy, pages: offered.has("read-resource") } : undefined);
+  const { usable, mayShow } = observationsUsable(scope, tools, runCells.character.ref.id, offered);
+  const openedAtMs = (await scope.runtime.readClock()).wallTimeMs;
+  const thinking = await openThinking({
+    store: scope.keptThinking, session: session.ref.id, unchanged: scope.sessionLifecycle.capture(session.ref),
+    target: tools.start, readers: readers && stableStringify(readers), continues: conversation !== undefined,
+    resources, refreshMemory: tools.runMemory?.refreshReads, checkMemory: tools.runMemory?.checkReads, assertVersions: scope.assertMemoryVersions, may: mayShow, nowMs: openedAtMs,
+  });
+  thinking.showResources([...frozen.mount.textResources ?? [], ...tools.start.attachments ?? []]);
+  const tracked = conversation === undefined ? undefined : openHistory(conversation.turns, checkpoint, usable, openedAtMs,
+    // Not in a request that declares no tools: a provider refuses calls there.
+    offered.size > 0 ? { protocol: tools.start.protocol, model: tools.start.model, writtenBy, pages: offered.has("read-resource"), takes: thinking.takes } : undefined);
   const historyMessages = tracked && historyForPack(tracked);
 
   // 装上下文：召回的材料、已接受的注入、人的那段话（钩子可改可拦）、按预算打包、冻这一次的策略快照。
@@ -618,6 +627,7 @@ async function startAgentRunHere(
    * 工具名（含延后的）算，和调用时求交的是同一份——否则模型看得见却调不动。
    */
   const preload = config.skill.autoSelect ? createSkillPreload({
+    onListed: entries => { for (const { id, ref } of entries) thinking.showSkill(id, ref, false); },
     skills: skillSnapshot, frozen, maxChars: maxUntrustedChars,
     registered: name => tools.dynamicTools.some(tool => tool.registration.name === name) || scope.tools.get(name) !== undefined,
     capabilities: who => tools.splitSpecs(who).all.map(one => one.name),
@@ -725,7 +735,7 @@ async function startAgentRunHere(
   };
 
   const policySnapshot = await snapshotRunPolicy(scope, frozen.sandbox, session.ephemeral !== true, tools.packRules);
-  const context = Object.assign(tools, { checkpoint: unchanged ? checkpoint : undefined, promptMessages, packFor, assembledContext, memoryUsed, memoryContext, assertMounted, tokenCounter, splitPack, openingWith, policySnapshot });
+  const context = Object.assign(tools, { thinking, checkpoint: unchanged ? checkpoint : undefined, promptMessages, packFor, assembledContext, memoryUsed, memoryContext, assertMounted, tokenCounter, splitPack, openingWith, policySnapshot });
 
   // 接线：控制面、证据账、待办、调用器、子任务写回和派出。
   const collaborators = Object.assign(context, wireRunCollaborators(scope, context, runCells, (child, assertChild, childProfile) =>
@@ -854,10 +864,10 @@ type UsableObservation = (id: string, nowMs: number) => boolean;
 
 /** Whether a Run of this Character may still use a stored output. `offered`: the tools it has; every registered one when not given. */
 function observationsUsable(
-  scope: Pick<AgentStartScope, "observations" | "workspace" | "tools">,
+  scope: Pick<AgentStartScope, "resources" | "observations" | "workspace" | "tools">,
   recipe: Pick<AgentLaunch, "session" | "runTool" | "rootRef" | "frozenWorkspaces" | "dynamicTools" | "runSystemTools" | "skillSnapshot"> & { readonly agent: Pick<AgentLaunch["agent"], "skillNames"> },
   character: string, offered?: ReadonlySet<string>,
-): UsableObservation {
+): { readonly usable: UsableObservation; readonly mayShow: AgentLaunch["mayShow"] } {
   // An App's own tool runner keeps its outputs to the Run that made them. No other Run is named "".
   const reads = observationScopeOf(scope.workspace, { session: recipe.session.ref.id, character, run: recipe.runTool ? "" : null,
     rootRef: recipe.rootRef, workspaces: recipe.frozenWorkspaces });
@@ -866,16 +876,10 @@ function observationsUsable(
   const bindingOf = observationBindings(scope.workspace, { visible,
     registrationOf: name => recipe.runSystemTools.find(tool => tool.name === name && tool.available)?.registration ?? catalog.get(name),
     dynamicTools: recipe.dynamicTools, skillNames: recipe.agent.skillNames, skillSnapshot: recipe.skillSnapshot });
-  return (id, nowMs) => scope.observations.available(id, reads, (source, binding) => bindingOf(source) === binding, nowMs);
-}
-
-/**
- * Whether an earlier Run's calls may go back as calls. Not in a request that declares no tools. Nor where the App says the provider
- * wants each call back with the reasoning behind it (`reasoningReplay`): that is never kept past its Run, and the ledger does not say
- * which replies had any. With thinking off there is none to want.
- */
-function takesStepsAsWritten(params: AgentLaunch["start"]["params"], offered: ReadonlySet<string>): boolean {
-  return offered.size > 0 && (params?.reasoningReplay !== true || params.thinking === "disabled");
+  const listing = (id: string) => skillEntryOf(scope.workspace, { visible, skillNames: recipe.agent.skillNames, skillSnapshot: recipe.skillSnapshot }, id)?.listing;
+  const usable: UsableObservation = (id, nowMs) => namedSourceUsable(id, { resources: scope.resources, listing }, nowMs) ??
+    scope.observations.available(id, reads, (source, binding) => bindingOf(source) === binding, nowMs);
+  return { usable, mayShow: nowMs => ({ output: id => usable(id, nowMs), skill: id => bindingOf({ skill: id }), listing }) };
 }
 
 function openHistory(
@@ -890,7 +894,7 @@ function openHistory(
 
 /** The history is open and belongs to exactly the Run described. Compact it and save where it reached. */
 async function compactOpened(
-  scope: Pick<AgentStartScope, "runtime" | "observations" | "workspace" | "tools" | "fireObserved" | "liveRuns" | "startingSessions" | "recoveringSessions">,
+  scope: Pick<AgentStartScope, "runtime" | "resources" | "observations" | "workspace" | "tools" | "fireObserved" | "liveRuns" | "startingSessions" | "recoveringSessions">,
   recipe: Parameters<typeof observationsUsable>[1] & Pick<AgentLaunch, "config" | "heldCompactor" | "windowTokens" | "compactAboveTokens">,
   character: string,
   opened: { readonly conversation: Awaited<ReturnType<AgentLaunch["session"]["conversation"]>> | undefined; readonly checkpoint: AgentLaunch["checkpoint"] },
@@ -909,7 +913,7 @@ async function compactOpened(
   assertCurrent();
   const hook = (when: "before" | "after") => scope.fireObserved(`compaction-${when}`, { session: session.ref.id }, { session: session.ref.id });
   if ((await hook("before")).blocked) return { status: "skipped", usage: [] };
-  const usable = observationsUsable(scope, recipe, character);
+  const { usable } = observationsUsable(scope, recipe, character);
   const tracked = openHistory(conversation.turns, checkpoint, usable, (await scope.runtime.readClock()).wallTimeMs);
   const anchor = Math.max(1, (await session.replay(last)).length);
   const { compaction } = config.context;

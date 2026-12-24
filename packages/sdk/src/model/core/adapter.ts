@@ -627,10 +627,9 @@ function rewriteTranscript(
   });
 }
 
-function portableAssistantTools(
-  message: Extract<WireMessage, { kind: "assistant-tools" }>,
-): WireMessage {
-  return { kind: "assistant-tools", text: message.text, calls: message.calls };
+function withoutNative(message: Exclude<WireMessage, { kind: "tool-result" }>): WireMessage {
+  const { native: _native, ...portable } = message;
+  return portable;
 }
 
 /**
@@ -642,16 +641,11 @@ function sendableNativeTranscript(
   adapter: ProtocolAdapter,
 ): readonly WireMessage[] {
   return transcript.map((message) => {
-    if (message.kind !== "assistant-tools" || message.native === undefined) {
+    if (message.kind === "tool-result" || message.native === undefined) {
       return message;
     }
-    if (adapter.supportsNativeContent !== true) {
-      return portableAssistantTools(message);
-    }
-    if (!nativeMatchesRewrittenCalls(message.native, message.calls)) {
-      return portableAssistantTools(message);
-    }
-    return message;
+    return adapter.supportsNativeContent === true && nativeMatchesRewrittenCalls(message.native, message.kind === "text" ? [] : message.calls)
+      ? message : withoutNative(message);
   });
 }
 

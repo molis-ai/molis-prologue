@@ -11,6 +11,7 @@ import { runGuardrails, type GuardrailOutcome } from "./guardrail.js";
 import { createPrologueError, errorFromUnknown } from "../../kernel/core/index.js";
 import { budgetForAgent } from "./budget.js";
 import type { AgentLoopInput, PublishCheckpoint } from "./loop-contract.js";
+import type { RunThinking } from "./thinking.js";
 import { createLoopScope, openTurnState } from "./loop-state.js";
 import { callModel, prepareModelCall } from "./loop-model-call.js";
 import { concludeAnswer, settleReply } from "./loop-reply.js";
@@ -26,9 +27,9 @@ import { runToolCalls } from "./loop-tools.js";
  * 最常见的一种是 Runtime 已经关了而这一跑还在走——那时连读一下钟
  * 都会抛。
  */
-export async function runAgentLoop(input: AgentLoopInput, publish?: PublishCheckpoint): Promise<void> {
+export async function runAgentLoop(input: AgentLoopInput, publish?: PublishCheckpoint, thinking?: RunThinking): Promise<void> {
   try {
-    await driveAgentLoop(input, publish);
+    await driveAgentLoop(input, publish, thinking);
   } catch (error) {
     input.guards.control.settle("failed");
     input.run.emit({ type: "failed", error: errorFromUnknown(error) });
@@ -40,7 +41,7 @@ export async function runAgentLoop(input: AgentLoopInput, publish?: PublishCheck
  * （没有工具调用）或跑工具。每一步的实现在并列文件里，步与步之间只传两样东西：作用域 `scope`（这一跑的账与规则）
  * 和这一轮自己的状态 `turnState`；各步返回 `TurnStep` 说这一轮接着怎么走。
  */
-async function driveAgentLoop(input: AgentLoopInput, publish?: PublishCheckpoint): Promise<void> {
+async function driveAgentLoop(input: AgentLoopInput, publish?: PublishCheckpoint, thinking?: RunThinking): Promise<void> {
   /** 一条护栏绊线就发终态，然后整条循环回来。 */
   const trip = (stage: "input" | "output", outcome: GuardrailOutcome): boolean => {
     if (outcome.kind === "passed") {
@@ -94,7 +95,7 @@ async function driveAgentLoop(input: AgentLoopInput, publish?: PublishCheckpoint
    * 第一轮就被拦下，而这一跑跑飞了也不该等到 Runtime 的总账满了才停。
    */
   const budget = input.run.budget ?? budgetForAgent(input.recipe.frozen, await input.run.now()).budget;
-  const scope = createLoopScope(input, budget, trip, publish);
+  const scope = createLoopScope(input, budget, trip, publish, thinking);
   const { state, earlyStarts, done, concludeHalt, applyModelBoundary, abortLiveGeneration } =
     scope;
   const stopInterruptWatch = input.guards.control.subscribe(abortLiveGeneration);

@@ -2,6 +2,7 @@ export type { SessionOpeningRead, SessionOpeningReader, SessionOpeningOmission }
 export { listSessions, readSessionState, readSessionPackId, recordSessionPack, runRecordId } from "./records.js";
 export { previewSessionPurges, purgeSession, purgeSessions, snapshotPurgePreview, type SessionPurgeReceipt } from "./purge.js";
 export { createSessionLifecycle } from "./lifecycle.js";
+export { createThinkingStore, type KeptStep, type ThinkingStore } from "./kept-thinking.js";
 export {
   type ChildRegistration,
   sessionCommands,
@@ -23,6 +24,7 @@ export {
 export {
   projectConversationTurn,
   writtenBy,
+  type ReplySource,
   type ConversationFact,
   type ConversationTurn,
   type ConversationUserMessage,

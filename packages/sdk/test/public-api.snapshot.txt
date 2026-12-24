@@ -3839,11 +3839,7 @@ export type HistoryWire = {
 } | {
     readonly kind: "call";
     readonly reply: ReplySource;
-    readonly call: {
-        readonly id: string;
-        readonly name: string;
-        readonly input: Readonly<Record<string, unknown>>;
-    };
+    readonly call: StepCall;
 } | {
     readonly kind: "result";
     readonly callId: string;
@@ -3863,7 +3859,15 @@ interface ReplySource {
     readonly callId?: string;
     readonly protocol?: string;
     readonly model?: string;
+    readonly thought?: true;
 }
+
+context/core/conversation.d.ts :: StepCall
+type StepCall = {
+    readonly id: string;
+    readonly name: string;
+    readonly input: Readonly<Record<string, unknown>>;
+};
 
 context/core/conversation.d.ts :: wrapHistoricalData
 export declare function wrapHistoricalData(input: {
@@ -9832,6 +9836,7 @@ export type WireMessage = Readonly<{
     text: string;
     zone?: SystemZone;
     attachHere?: true;
+    native?: readonly NativeContentBlock[];
 }> | Readonly<{
     kind: "assistant-tools";
     text: string;

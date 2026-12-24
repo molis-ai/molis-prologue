@@ -412,8 +412,9 @@ export function createOpenAICompatibleParser(
     emitToolsBelow();
     if (closed) return;
     closed = true;
-    if (privateReasoning !== undefined && flushed.length && lastStop === "tool-use") {
-      replay = [{ type: "reasoning_content", content: privateReasoning },
+    // 没想过就只有调用那几块：「没有」和「不知道」是两件事，下一跑要分得开。
+    if (flushed.length === 0 || lastStop === "tool-use") {
+      replay = [...(privateReasoning === undefined ? [] : [{ type: "reasoning_content" as const, content: privateReasoning }]),
         ...flushed.map(call => ({ type: "tool_use" as const, ...call }))];
     }
     emit({ type: "completed", stopReason: lastStop ?? "unknown" });
@@ -452,6 +453,10 @@ function openaiMessages(transcript: readonly WireMessage[], replay: boolean, dyn
     body.push({ role: "user", content: toolImageParts });
     toolImageParts = [];
   };
+  const reasoningOf = (message: Exclude<WireMessage, { kind: "tool-result" }>) => {
+    const held = replay ? message.native?.find(block => block.type === "reasoning_content") : undefined;
+    return held && { reasoning_content: held.content };
+  };
   for (const message of transcript) {
     if (message.kind !== "tool-result") flushToolImages();
     if (message.kind === "text") {
@@ -465,14 +470,13 @@ function openaiMessages(transcript: readonly WireMessage[], replay: boolean, dyn
           explicitAttach = body.length;
         }
       }
-      body.push({ role: message.role, content: message.text });
+      body.push({ role: message.role, ...reasoningOf(message), content: message.text });
       continue;
     }
     if (message.kind === "assistant-tools") {
-      const state = replay ? message.native?.find(b => b.type === "reasoning_content") : undefined;
       body.push({
         role: "assistant",
-        ...(state && { reasoning_content: state.content }),
+        ...reasoningOf(message),
         content: message.text.length > 0 ? message.text : null,
         tool_calls: message.calls.map((call) => ({
           id: call.id,

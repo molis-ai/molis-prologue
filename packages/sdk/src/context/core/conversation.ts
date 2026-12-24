@@ -31,15 +31,16 @@ export interface ConversationHistoryMessage {
   readonly source?: ConversationHistorySource;
 }
 
-/** Which model call wrote a reply, and which model that was. Missing when the ledger does not say. */
-interface ReplySource { readonly callId?: string; readonly protocol?: string; readonly model?: string }
+/** Which model call wrote a reply, and which model that was. Missing when the ledger does not say. `thought`: the ledger saw it reason. */
+interface ReplySource { readonly callId?: string; readonly protocol?: string; readonly model?: string; readonly thought?: true }
+type StepCall = { readonly id: string; readonly name: string; readonly input: Readonly<Record<string, unknown>> };
 /**
  * How the loop itself had this row: the reply as the model wrote it, the result as it was handed back. The next Run sends that same
  * writing, so a provider that caches by prefix reads the earlier Run at its cached price. `text` beside it is what a context pack sees.
  */
 export type HistoryWire =
   | { readonly kind: "reply"; readonly pieces: readonly { readonly text: string; readonly reply: ReplySource }[] }
-  | { readonly kind: "call"; readonly reply: ReplySource; readonly call: { readonly id: string; readonly name: string; readonly input: Readonly<Record<string, unknown>> } }
+  | { readonly kind: "call"; readonly reply: ReplySource; readonly call: StepCall }
   | { readonly kind: "result"; readonly callId: string; readonly name: string; readonly text: string; readonly rereadable: boolean;
       readonly failed?: true; readonly unknownOutcome?: true; readonly resourceRef?: ExactRef<"resource"> };
 
@@ -188,6 +189,8 @@ interface SameWriting {
   readonly writtenBy: (fact: object) => readonly { readonly text: string; readonly reply: ReplySource }[];
   /** Whether that Run can page through a stored result. */
   readonly pages: boolean;
+  /** Whether the provider takes this step as it was written: with the reasoning behind it where it asks for that and it is at hand. */
+  readonly takes: (reply: ReplySource, calls: readonly StepCall[]) => boolean;
 }
 
 /**
@@ -198,10 +201,10 @@ function isOneStep(rows: readonly TrackedHistoryMessage[], same: SameWriting, se
   const wires = rows.map(row => row.wire);
   const answers = wires.findIndex(wire => wire?.kind === "result");
   const said = wires.slice(0, answers).flatMap(wire => wire?.kind === "call" ? [wire.reply] : wire?.kind === "reply" ? wire.pieces.map(piece => piece.reply) : [{}]);
-  const ids = wires.flatMap(wire => wire?.kind === "call" ? [wire.call.id] : []);
+  const calls = wires.flatMap(wire => wire?.kind === "call" ? [wire.call] : []), ids = calls.map(call => call.id);
   if (!wires.slice(answers).every(wire => wire?.kind === "result") || said[0]?.callId === undefined ||
       said.some(one => one.callId !== said[0]!.callId || one.protocol !== same.protocol || one.model !== same.model) ||
-      new Set(ids).size !== ids.length || ids.some(id => sentIds.has(id))) return false;
+      new Set(ids).size !== ids.length || ids.some(id => sentIds.has(id)) || !same.takes(said[0], calls)) return false;
   for (const id of ids) sentIds.add(id);
   return true;
 }

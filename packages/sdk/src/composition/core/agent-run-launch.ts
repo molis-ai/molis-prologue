@@ -165,6 +165,8 @@ export interface AgentLaunch {
   readonly takeTurnChecks: () => readonly CheckEvidence[];
   readonly evidence: EvidenceLedger;
   readonly todo: TodoList;
+  readonly thinking: import("../../agent/core/index.js").ThinkingCarry;
+  readonly mayShow: (nowMs: number) => import("../../agent/core/index.js").MayShow;
   readonly canReadObservation: (id: string, nowMs: number, use?: "history" | "projection") => boolean;
   readonly readObservation: (page: import("../../resource/core/index.js").ObservationPage, nowMs: number) => { readonly text: string };
   readonly invoker: ToolInvoker;
