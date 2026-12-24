@@ -16,6 +16,7 @@ export {
   type ContextItemInput,
   type ContextSource,
   type ContextTrust,
+  wrapInputNote,
 } from "./provenance.js";
 export {
   fitMemoryItems, projectMemoryItems, measureMemoryMessages,
@@ -64,12 +65,13 @@ export {
   DISCOVERY_OBSERVATION,
   historyForPack,
   keepsHistory,
+  type HistoryWire,
   type TrackedHistoryMessage,
+  type ToldRow,
   historyWithCheckpoint,
   historyFromTurns,
   historyToOpening,
   wrapHistoricalData,
-  wrapInputNote,
   NO_RECORDED_TOOL_RESULT,
   type ConversationHistoryMessage,
   type ConversationHistorySource,
@@ -82,6 +84,8 @@ export {
   isReceiptLine,
   outcomeUnknown,
   RELEASED_NOTE,
+  RECEIPT_ORIGIN,
+  toolCallFact,
   toolReceiptFact,
 } from "./tool-receipt.js";
 export {

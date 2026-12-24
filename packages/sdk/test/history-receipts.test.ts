@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { ModelEvent } from "../src/index.js";
+import { mintRef } from "../src/kernel/core/index.js";
+import { projectConversationTurn, writtenBy } from "../src/session/core/index.js";
 import { foldReceipts, historyForPack, historyWithCheckpoint, isReceiptLine, projectSnapshotPart } from "../src/context/core/index.js";
 import { buildOpenAICompatibleBody } from "../src/model/plugin/openai-compatible.js";
 import { buildResponsesBody } from "../src/model/plugin/openai-responses.js";
@@ -73,6 +76,15 @@ describe("压到哪里为止，重开时按同一套规则收", () => {
     check(reduceBefore({ history: compactionProjection(history, history.length), cut: history.length, standsIn: [] }));
   });
 
+  it("运行时自己记的几条不跟着人的话留下，在没结局的一步中间也一样", () => {
+    const steer = (steerId: string, text: string, extra: object = {}): Fact[] => [{ kind: "user", text, steerId, ...extra } as Fact, { kind: "steer-applied", steerId } as Fact];
+    const rows = historyWithCheckpoint([turn("a", [said("go"), ...steer("s1", "别动数据库"), ...steer("s2", "没读到的话", { unread: true }),
+      call("write", "c1", { path: "a.ts" }), ...steer("s3", "用中文写"), result("write", "c1", "", { outcome: "failed", errorCode: "EFFECT_RECONCILE_REQUIRED" })])], covered("a"));
+    const text = rows.map((row) => row.text).join("\n");
+    for (const words of ["go", "别动数据库", "用中文写", "EFFECT_RECONCILE_REQUIRED"]) expect(text).toContain(words);
+    for (const fact of ["steer-received", "steer-applied", "input-unread"]) expect(text).not.toContain(fact);
+  });
+
   it("没被压过的历史一条不少，只是知道哪几步以后能收", () => {
     const rows = historyWithCheckpoint(turns, {});
     expect(rows.map((row) => row.text).join("\n")).toContain("noise ".repeat(400).trim());
@@ -100,13 +112,33 @@ it("只由排队里的话开的一跑，附件挂在新来的话上，不挂到�
 
 it("一份输出被收回后，它留下的那一行也跟着没了", async () => {
   const turns = [turn("a", [said("go"), call("run-command", "c1", { executable: "cat" }), result("run-command", "c1", "PRIVATE LINE", { outcome: "returned", observationIds: ["gone"] })])];
-  for (const checkpoint of [{}, covered("a")]) {
+  const asWritten = { sameWriting: { protocol: "p", model: "m", pages: true, takes: () => true, writtenBy: () => [{ text: "", reply: { callId: "m1", protocol: "p", model: "m" } }] } };
+  expect(openingToHistory(recordedOpening(historyWithCheckpoint(turns, asWritten), historyWithCheckpoint(turns, asWritten))).map((row) => row.kind)).toContain("tool-result");
+  for (const checkpoint of [{}, covered("a"), asWritten]) {
     const history = openingToHistory(recordedOpening(historyWithCheckpoint(turns, checkpoint), historyWithCheckpoint(turns, checkpoint)));
     expect(JSON.stringify(history)).toContain("PRIVATE LINE");
     await refreshObservations({ work: { canUseObservation: () => false }, run: { now: () => Promise.resolve({ wallTimeMs: 0, monotonicMs: 0 } as never) } }, history);
     expect(JSON.stringify(history)).not.toContain("PRIVATE LINE");
     expect(JSON.stringify(reduceBefore({ history, cut: history.length, standsIn: [] }))).not.toContain("PRIVATE LINE");
   }
+});
+
+it("一步要写成调用加结果，得是一次回复里的几个调用、后面紧跟着它们的结果；次序不对的当数据带", () => {
+  const bill = (callId: string): ModelEvent => ({ type: "usage-recorded", callId, receipt: {}, attempt: { sequence: 1, kind: "first", protocol: "p", model: "m", outcome: "completed" } }) as unknown as ModelEvent;
+  const asks = (id: string): ModelEvent => ({ type: "tool-call", call: { id, name: "read", input: { id } } });
+  const gives = (callId: string): ModelEvent => ({ type: "tool-result", callId, name: "read", text: `out ${callId}`, outcome: "returned", rereadable: true });
+  const says = (text: string): ModelEvent => ({ type: "text-delta", text });
+  const kinds = (...events: ModelEvent[]) => {
+    const turn = projectConversationTurn(mintRef("run", "r"), [{ type: "prompt", role: "user", text: "go", atMs: 1 }, ...events, { type: "completed" }]);
+    const rows = historyWithCheckpoint([turn], { sameWriting: { protocol: "p", model: "m", pages: true, takes: () => true, writtenBy } });
+    return openingToHistory(recordedOpening(rows, rows)).slice(1, -1).map((row) => row.kind === "assistant-tools" ? row.calls.map((one) => one.id).join("+") : row.kind === "tool-result" ? `=${row.callId}` : "text");
+  };
+  expect(kinds(asks("a"), says("mid"), asks("b"), bill("m1"), gives("b"), gives("a"))).toEqual(["a+b", "=b", "=a"]);
+  // One reply's call still open while the next reply calls, and a call that comes after a result.
+  expect(kinds(asks("a"), bill("m1"), says("next"), asks("b"), bill("m2"), gives("a"), gives("b"))).toEqual(["text", "text", "text", "text", "text"]);
+  expect(kinds(asks("a"), asks("b"), bill("m1"), gives("a"), asks("c"), bill("m2"), gives("b"), gives("c"))).toEqual(Array(6).fill("text"));
+  // A call that was lifted out of the text comes after the bill of the reply it was in.
+  expect(kinds(says("Look."), bill("m1"), asks("lift"), gives("lift"), asks("c"), bill("m2"), gives("c"))).toEqual(["text", "text", "text", "c", "=c"]);
 });
 
 it("行数太多时最早的合成一条数目，一次退一批", () => {

@@ -30,24 +30,8 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       input.run.emit({ type: "turn-changes", turn: state.turn, changes: changedThisTurn });
     }
   };
-  const nativeBlocks = turnState.lifted ? undefined : turnState.wired?.parser.nativeContent?.();
-  history.push(
-    assistantToolsRecord(
-      turnState.turnText,
-      turnState.pending,
-      nativeBlocks !== undefined && nativeBlocks.length > 0 && turnState.usedTarget !== undefined
-        ? {
-            blocks: nativeBlocks,
-            target: {
-              protocol: turnState.usedTarget.protocol,
-              endpoint: turnState.usedTarget.endpoint,
-              ...(turnState.usedTarget.credentialRef && { credentialRef: turnState.usedTarget.credentialRef }),
-              model: turnState.usedTarget.model,
-            },
-          }
-        : undefined,
-    ),
-  );
+  // 带工具调用的这一段回复留进了历史：它读到了此前放进上下文的补充。
+  scope.keepReply(turnState, assistantToolsRecord(turnState.turnText, turnState.pending));
   /*
    * 只有同参同果的只读（`read` 且 `idempotent: true`）才能再调一次拿回同一份观察。可并发的读也可能每次返回新值。改世界的调用留下的回执是模型知道
    * 「已经做过了、做成什么样」的唯一凭据，旧观察微压缩时不能换成「需要就再调」——那等于叫它再做一遍。
@@ -56,8 +40,6 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     const registration = input.work.invoker.registrationOf?.(name);
     return registration === undefined ? undefined : registration.effectKind === "read" && registration.idempotent === true;
   };
-  // 带工具调用的这一段回复留进了历史：它读到了此前放进上下文的补充。
-  input.guards.control.noteReplyKept(turnState.callId);
   for (const [index, call] of turnState.pending.entries()) {
     await input.run.flushProgress?.();
     if (needsReconcile() || runCancelled()) {

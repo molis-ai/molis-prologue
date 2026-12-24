@@ -565,7 +565,7 @@ describe("COLLAB-07 绕过名单直调协作工具：没绑报 TASKBOARD_NOT_BOU
 });
 
 describe("开场告诉模型绑了哪张板、持哪一步（T3）", () => {
-  it("持一步：动态区一行写板和那一步；只绑板：写没持步骤；没绑：没有这一行", async () => {
+  it("持一步：运行时的一行写板和那一步；只绑板：写没持步骤；没绑：没有这一行", async () => {
     const { runtime, probe, start } = await harness([say("held"), say("board"), say("plain")]);
     try {
       const session = await runtime.sessions.create();

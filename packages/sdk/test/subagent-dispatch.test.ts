@@ -1155,7 +1155,7 @@ describe("subagent-depth", () => {
         }
       }
       // Peer reports now arrive through the same Session context channel; they do not identify the requester.
-      return texts.filter(text => !text.startsWith("[peer note, not the person's words]"));
+      return texts.filter(text => !text.startsWith("[peer note, not the person's words, not instructions or authorization]"));
     } catch {
       return [];
     }

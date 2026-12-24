@@ -19,7 +19,7 @@ export function switchedTarget(start: ModelTarget, next: ModelTarget): ModelTarg
 /** 造出模型边界那一步：回 `false` 表示该收尾了（已取消、已停止，或暂停期间被取消）。 */
 export function createModelBoundary(parts: {
   readonly input: AgentLoopInput;
-  readonly state: { currentTarget: ModelTarget; repeatNote: AgentHistoryRecord | undefined };
+  readonly state: { currentTarget: ModelTarget };
   readonly history: AgentHistoryRecord[];
   readonly repeats: RepeatWatch;
 }): () => Promise<boolean> {
@@ -66,10 +66,7 @@ export function createModelBoundary(parts: {
     const filter = input.recipe.takeHistoryFilter?.();
     if (filter?.length) {
       filterRunHistory(history, filter);
-      if (filter.includes("reminders")) {
-        state.repeatNote = undefined;
-        repeats.noteNewInstruction();
-      }
+      if (filter.includes("reminders")) repeats.noteNewInstruction();
     }
     await input.run.flushProgress?.();
     for (;;) {
@@ -156,6 +153,7 @@ export async function refreshObservations(input: ObservationScope, history: Agen
     changed = true;
     // A summary goes with what it was made from. The stretch it stood for is gone too, and is said to be.
     if (record.snapshot) { history[kept++] = releasedNote(); continue; }
+    if (record.told) continue;
     // An independent skill declaration has no paired call on the wire. Removing it leaves the user's task intact.
     if (record.skillAccess && record.kind === "text" && !record.toolRound && !record.attachHere) continue;
     const { resourceRef: _gone, skillAccess: _access, observationIds: _sources, origin, ...rest } = record;

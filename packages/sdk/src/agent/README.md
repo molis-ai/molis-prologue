@@ -89,7 +89,13 @@
 
 ## 同 Session 显式续聊
 
-`startAgentRun` 显式选择会话历史时，由装配层从 Session 公开投影取已提交双方文本，按原角色加入同一循环；不让 App 拼接第二份聊天账、不重放历史工具。未选择仍维持独立 Run 起跑语义。本轮事件只记录新 prompt，历史不再次记作用户新说的话。
+`startAgentRun` 显式选择会话历史时，由装配层从 Session 公开投影取已提交双方文本，按原角色加入同一循环；不让 App 拼接第二份聊天账、不重放历史工具。上一跑的步骤照它当时的写法送（见 [`context/README.md`](../context/README.md#历史工具数据合同)），下一跑第一次请求的前面因此和上一跑最后一次请求一个字节不差。**从下面这几样开始就不一样了，是有意的：** 只属于那一跑的开场资料（App 没给它起 `stays` 名字的那些）、没说 `stays` 的记忆、附件和每轮会变的指令（含 `params.dynamicSystem` 排在任务前面的那一段）不带走，排在它们后面的步骤因此也读不到缓存；技能正文、收回的输出换成一句说明；提醒只进当时那份观察，不进账。**仍按数据带的步骤：** 换了协议线或模型的；事件账说不出是哪次回复写的，包括从正文里提升出来的调用；调用和结果配不成对、次序不对的；编号在前面用过的；这一跑一个工具都不给的；对方要思考、而那一段不在手上的（重启过、看过的东西撤了、丢掉过；Messages 协议上只有想过的那几步算，App 开了 `params.reasoningReplay` 的端点上说不清就算）。**照原样送、但从那里开始和上一跑不一样的（签过名的思考从那里往后也就不带了）：** 被打断的半句（那一跑自己不再看它，下一跑看得到）。上下文包改动过历史时整段按它给的带。未选择仍维持独立 Run 起跑语义。
+
+开场说过、说好留下的（`textResources[].stays`、`memory.stays`、运行时那一行任务板）由 `opening-told.ts` 管：账上记引用，下一跑重读后排回说它的地方，字没变就不再说。什么时候用见[分册](../../../../docs/product/requirements/kernel/context/pack.md)。
+
+想过的跟着步骤一起带，只放内存：留着的那一份在 [`session/core/kept-thinking.ts`](../session/core/kept-thinking.ts)，能不能带、什么时候丢由 `thinking-carry.ts` 判，历史上的接上、拿掉、改用数据说在 `thinking.ts`。它走 `runAgentLoop` 的第三个参数，不在 `AgentLoopInput` 上，App 换的循环拿不到。规矩见[同目标原生响应续接](../../../../docs/product/requirements/kernel/model/protocol.md#同目标原生响应续接)。
+
+本轮事件只记录新 prompt，历史不再次记作用户新说的话。
 
 ## 压缩原文与来源合同
 
@@ -99,7 +105,7 @@ Runtime 返回的 `control.steer(input)` 是异步接收回执：持久 Session 
 
 混合补充的 `original` 只允许可信 App 在 `source: "app"` 下声明 person 原文；控制面在接收前深快照并纳入同键身份，受装配的原件字符限额约束。它随持久回执保留，不加入 `TakenSteer` 或第二份模型消息；模型 `steer-subagent` 仍固定 `peer` 且不能附该字段。来源声明不替代当前权限。
 
-输入回执：`steer` 收 App 的键、来源（人 / 应用 / 同伴）与针对的旧输入，返回 `{ steerId, replayed }`；编号由装配根铸、跨 Run 不重复，同键同内容只算一次、同键异内容冲突且不污染接收链。`withdrawSteer` 只在放进上下文之前有效（同步移出、账上一笔 `steer-withdrawn`），不抛错，回 `{ steerId, outcome }`：`withdrawn`（同一编号再撤也回它）、`already-applied`（已进上下文，要改口再发一条）、`not-found`（这一跑没有这一条还排着；跑已经结束时一律按读没读到回 `already-applied` / `not-found`，没读到的那几条在会话排队里，去会话那一层撤）。「读到」由循环在回复被留进历史的六处调 `noteReplyKept(callId)` 报（`steer-read`，`callId` 与那次调用的 `usage-recorded.callId` 相同，含目标未达成打回继续的那一次）；打断、失败、重采样与让出收工都不报——自定义循环不调它，补充就如实算「没读到」。应用与同伴的话以数据入模。没有新配置。
+输入回执：`steer` 收 App 的键、来源（人 / 应用 / 同伴）与针对的旧输入，返回 `{ steerId, replayed }`；编号由装配根铸、跨 Run 不重复，同键同内容只算一次、同键异内容冲突且不污染接收链。`withdrawSteer` 只在放进上下文之前有效（同步移出、账上一笔 `steer-withdrawn`），不抛错，回 `{ steerId, outcome }`：`withdrawn`（同一编号再撤也回它）、`already-applied`（已进上下文，要改口再发一条）、`not-found`（这一跑没有这一条还排着；跑已经结束时一律按读没读到回 `already-applied` / `not-found`，没读到的那几条在会话排队里，去会话那一层撤）。「读到」由循环在回复被留进历史的六处调 `noteReplyKept(callId)` 报（`steer-read`，`callId` 与那次调用的 `usage-recorded.callId` 相同，含目标未达成打回继续的那一次；收场不论是做完了、停下来等结果还是卡死到上限，都先把排着的话读完再报）；打断、失败、重采样与让出收工都不报——自定义循环不调它，补充就如实算「没读到」。应用与同伴的话以数据入模。没有新配置。
 
 板工具（`forInputs`、`inputs`）与 `ask-user`（`about`）点名的输入编号经 `SystemToolInput.inputsRead` 核——只认控制面 `hasRead(steerId)` 为真的（这一跑被一次留下的回复读到过），换成 `{ session: 这一跑的会话, input }` 再交给任务图 / Pending，模型给不了别的会话；没读到整次 `AGENT_INPUT_NOT_READ`、零变化。SDK 不往模型上下文注入输入编号（原 `acknowledge-inputs` 机制已整体裁撤）。待办清单 `replace` 收模型给的 `id`，同一个 id 是同一条、状态保留，铸号避开已有的。
 
@@ -245,7 +251,7 @@ await-subagents 区分历史回报与当前未知写。系统执行器等待和�
 
 普通生成实际携带材料时，收到首个非空帧即确认接续和被动命令退出，无帧时依实际派发回执。仅准备、给摘要器、换掉整条观察或没有下一轮均不代替派发。派发确认随当前历史存活，不进协议或持久化。
 
-App 或场景包通过 config.agent.reply 调整每次 Run 的空回复额外尝试次数 maxResamples（有限，默认 2）与单次回答有效续写次数 maxContinuations（默认 8，Infinity 取消单独的续写次数限制）。0 表示该项不再发起额外请求。持续空回复按 MODEL_OUTPUT_TRUNCATED 失败，既有用量与正文保留。session-stop 是否放行始终由 Hook 决定，未放行仍占用原轮次。
+App 或场景包通过 config.agent.reply 调整每次 Run 的空回复额外尝试次数 maxResamples（有限，默认 2）与单次回答有效续写次数 maxContinuations（默认 8，Infinity 取消单独的续写次数限制）。0 表示该项不再发起额外请求。持续空回复按 MODEL_OUTPUT_TRUNCATED 失败，既有用量与正文保留。session-stop 是否放行始终由 Hook 决定，未放行仍占用原轮次。这几种情况下运行时说给模型的那一句，和重复提醒一样，说在哪就留在哪（事件 `runtime-said`），这一跑后面的请求和下一跑的历史里都在原处，后来的话排在它后面。它不钉住、不交给摘要器，压缩盖过它时拿走。
 
 开场查询 taskText 保留全文，省略时读取本轮开场消息。明确的 budgetChars、budgetTokens 可为零，不指定时由读取策略与当前上下文计算。不对点名条数、空间个数或查询长度另设业务上限。停用 recall 不会因为给了标签而开启读取。
 

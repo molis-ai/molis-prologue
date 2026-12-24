@@ -141,5 +141,5 @@ export function repeatNoticeText(notice: RepeatNotice): string {
       : notice.kind === "repeated-text"
         ? `Your last ${notice.count} replies were identical.`
         : `The last ${notice.count} tool calls failed.`;
-  return `Runtime note: ${fact} The run has not been stopped. You decide what to do next: try a different approach, ask the person, or stop if you judge the task cannot go further.`;
+  return `${fact} The run has not been stopped. You decide what to do next: try a different approach, ask the person, or stop if you judge the task cannot go further.`;
 }

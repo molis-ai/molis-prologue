@@ -246,14 +246,12 @@ describe("获准才带", () => {
       expect((await caughtAsync(() => start("again", { queued: [applied.steerId] })))?.code).toBe("AGENT_START_INVALID");
       expect(probe.prepareCount ?? 0).toBe(before);
 
-      // 被读到之后，它在后续历史里以原话出现，带着「带进来的」说明。
+      // 被读到之后，它在后续历史里以原话出现，和那一跑自己看到的一个样子，不另附说明。
       const three = await start("and then?", { history: "session" });
       expect((await three.ended).type).toBe("completed");
       const third = probe.bodies!.at(-1);
       expect(contentsOf(third)).toContain("use the new fixture");
-      // 只留短事实（种类与编号），不再每条附一段英文免责说明。
-      expect(runtimeFacts(third).filter((fact) => fact.kind === "input-carried"))
-        .toEqual([{ kind: "input-carried", steerId: applied.steerId }, { kind: "input-carried", steerId: queued.steerId }]);
+      expect(runtimeFacts(third).map((fact) => fact.kind).filter((kind) => kind.startsWith("input-carried") || kind.startsWith("steer-"))).toEqual([]);
     } finally {
       await runtime.shutdown();
     }

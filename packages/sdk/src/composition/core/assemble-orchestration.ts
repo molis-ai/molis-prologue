@@ -9,7 +9,7 @@ import { sessionLineage, waitSources, checkedAgainstParams, stepReports, prepare
 import { admitEnvelopeScope, assertModelEnvelopeReach, createSessionCreatorLinks, sameSessionTree, type SessionTreeEdge, type StoredSessionLink } from "../../orchestration/core/index.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { pushLedgerFailure } from "./runtime-support.js";
-import { createSessionLifecycle, createSessionChildAccess, wasRunCancelled } from "../../session/core/index.js";
+import { createSessionLifecycle, createSessionChildAccess, createThinkingStore, wasRunCancelled } from "../../session/core/index.js";
 import { createModelResponses } from "../../model/core/index.js";
 import { assertReady } from "./runtime-support.js";
 import { createAppDelivery, createDeliveryBox, envelopeStorage, createNotifier, type StoredEnvelope } from "../../delivery/core/index.js";
@@ -253,6 +253,7 @@ export function assembleSessionState(
 ): Pick<
   RuntimeScope,
   | "sessionLifecycle"
+  | "keptThinking"
   | "knownSessions"
   | "liveRuns"
   | "recoveringSessions"
@@ -273,8 +274,11 @@ export function assembleSessionState(
    * 投递用它判「收件人存在且有权」。**按身份隔离的存储已经保证了
    * 打不开别人的 Session**，所以这里只需要「见过没见过」。
    */
+  const keptThinking = createThinkingStore<import("../../agent/core/index.js").ShownToModel>();
   const sessionLifecycle = createSessionLifecycle({
+    onTransition: keptThinking.drop,
     onEphemeralReleased: (id) => {
+      keptThinking.drop(id);
       const releasedPack = scope.sessionPacks.get(id);
       scope.sessionPacks.delete(id);
       if (releasedPack !== undefined) {
@@ -350,7 +354,7 @@ export function assembleSessionState(
    */
   const modelResponses = createModelResponses(input.host);
   return {
-    sessionLifecycle, knownSessions,
+    sessionLifecycle, keptThinking, knownSessions,
     liveRuns,
     recoveringSessions,
     parkedRuns,

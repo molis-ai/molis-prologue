@@ -1,5 +1,5 @@
 import { createPrologueError, isPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
-import { withoutLiftedCalls, inputAcceptedAt, snapshotInputOriginal, type InputOriginal, type ModelEvent } from "../../model/core/index.js";
+import { withoutLiftedCalls, inputAcceptedAt, snapshotInputOriginal, type InputOriginal, type ModelEvent, type OpeningTold } from "../../model/core/index.js";
 import { projectOpening, type SessionOpeningOmission, type SessionOpeningReader } from "./opening.js";
 import { isTerminalEventType, type TerminalRunState } from "./run.js";
 
@@ -45,7 +45,11 @@ export type ConversationFact =
       readonly unread?: true;
       readonly carried?: { readonly from?: string };
     }
+  /** 开场时说过、留在会话里的几样，按说的先后。资料和记忆只有引用。 */
+  | { readonly kind: "told"; readonly items: readonly OpeningTold[] }
   | { readonly kind: "steer-applied"; readonly steerId: string }
+  /** 运行时自己对模型说的一句。 */
+  | { readonly kind: "runtime-said"; readonly text: string }
   | { readonly kind: "assistant"; readonly text: string }
   | {
       readonly kind: "tool-call";
@@ -94,6 +98,24 @@ export interface SessionConversation {
   readonly omittedOpenings?: readonly SessionOpeningOmission[];
 }
 
+/** The model call that wrote something. All but `thought` are missing when the ledger has no bill for it. `thought`: it showed some
+ * of its reasoning on the way. That it did is all this says; the reasoning itself is not read back from here. */
+export interface ReplySource { readonly callId?: string; readonly protocol?: string; readonly model?: string; readonly thought?: true }
+export interface ReplyPiece { readonly text: string; readonly reply: ReplySource }
+/** Adjacent assistant text, still told apart by reply. */
+interface AssistantDraft { readonly kind: "assistant-draft"; pieces: { text: string; readonly reply: ReplySource }[] }
+
+/** Not on the public facts: only the next Run's history asks which reply wrote what. */
+const written = new WeakMap<object, readonly ReplyPiece[]>();
+/** The replies an assistant or tool-call fact came from, in order. A tool call came from one, with no text of its own. */
+export function writtenBy(fact: object): readonly ReplyPiece[] {
+  return written.get(fact) ?? [];
+}
+function noteWritten(fact: ConversationFact, pieces: readonly ReplyPiece[]): ConversationFact {
+  written.set(fact, pieces);
+  return Object.freeze(fact);
+}
+
 function terminalOf(events: readonly ModelEvent[]): TerminalRunState {
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index];
@@ -131,16 +153,18 @@ export function projectConversationTurn(
   events: readonly ModelEvent[],
 ): ConversationTurn {
   const user: ConversationUserMessage[] = [];
-  const entries: ConversationFact[] = [];
+  const entries: (ConversationFact | AssistantDraft)[] = [];
   let assistant = "";
-  let pendingAssistant = "";
+  let pendingAssistant: AssistantDraft["pieces"] = [];
+  /** The model call whose reply is being read. Its own bill, the last thing it leaves in the ledger, says which it was. */
+  let reply: ReplySource = {};
 
   const flushAssistant = (): void => {
     if (pendingAssistant.length < 1) {
       return;
     }
-    entries.push(Object.freeze({ kind: "assistant", text: pendingAssistant }));
-    pendingAssistant = "";
+    entries.push({ kind: "assistant-draft", pieces: pendingAssistant });
+    pendingAssistant = [];
   };
 
   // 撤回的那一条没进过模型视野：投影里也不出现，下一跑的历史里就不会冒出来。
@@ -170,9 +194,18 @@ export function projectConversationTurn(
       entries.push(Object.freeze({ kind: "user", ...message }));
       continue;
     }
+    if (event.type === "opening-told") {
+      entries.push(Object.freeze({ kind: "told", items: event.items }));
+      continue;
+    }
     if (event.type === "steer-applied") {
       flushAssistant();
       entries.push(Object.freeze({ kind: "steer-applied", steerId: event.steerId }));
+      continue;
+    }
+    if (event.type === "runtime-said") {
+      flushAssistant();
+      entries.push(Object.freeze({ kind: "runtime-said", text: event.text }));
       continue;
     }
     if (event.type === "run-recovered") {
@@ -197,8 +230,19 @@ export function projectConversationTurn(
       continue;
     }
     if (event.type === "text-delta") {
-      pendingAssistant += event.text;
+      const last = pendingAssistant.at(-1);
+      if (last?.reply === reply) last.text += event.text;
+      else if (event.text.length > 0) pendingAssistant.push({ text: event.text, reply });
       assistant += event.text;
+      continue;
+    }
+    if (event.type === "reasoning-delta") {
+      Object.assign(reply, { thought: true });
+      continue;
+    }
+    if (event.type === "usage-recorded" && event.toolCallId === undefined) {
+      Object.assign(reply, { callId: event.callId, ...(event.attempt && { protocol: event.attempt.protocol, model: event.attempt.model }) });
+      reply = {};
       continue;
     }
     if (event.type === "tool-call") {
@@ -208,27 +252,33 @@ export function projectConversationTurn(
       if (event.lifted) {
         let laterChars = 0;
         for (let i = entries.length - 1; i >= 0 && laterChars < event.lifted.sourceChars; --i) {
-          const piece = entries[i]!;
-          if (piece.kind === "tool-call" || piece.kind === "tool-result") break;
-          if (piece.kind !== "assistant") continue;
-          const text = withoutLiftedCalls(piece.text, event.lifted, laterChars);
-          laterChars += piece.text.length;
-          if (!text) entries.splice(i, 1);
-          else if (text !== piece.text) entries[i] = Object.freeze({ kind: "assistant", text });
+          const { [i]: entry } = entries;
+          if (entry?.kind === "tool-call" || entry?.kind === "tool-result") break;
+          if (entry?.kind !== "assistant-draft") continue;
+          for (const piece of [...entry.pieces].reverse()) {
+            if (laterChars >= event.lifted.sourceChars) break;
+            const text = withoutLiftedCalls(piece.text, event.lifted, laterChars);
+            laterChars += piece.text.length;
+            piece.text = text;
+          }
+          entry.pieces = entry.pieces.filter(piece => piece.text.length > 0);
+          if (entry.pieces.length < 1) entries.splice(i, 1);
         }
       }
       entries.push(
-        Object.freeze({
+        noteWritten({
           kind: "tool-call",
           name: event.call.name,
           callId: event.call.id,
           input: event.call.input,
-        }),
+        }, [{ text: "", reply }]),
       );
       continue;
     }
     if (event.type === "tool-result") {
       flushAssistant();
+      // A call the model made is billed before its result. One without a bill by now was lifted out of its text: no call wrote it.
+      reply = {};
       entries.push(
         Object.freeze({
           ...(event.outcome && { outcome: event.outcome }),
@@ -255,7 +305,8 @@ export function projectConversationTurn(
     state,
     user: Object.freeze(user),
     assistant: assistant.length > 0 ? assistant : undefined,
-    entries: Object.freeze(entries),
+    entries: Object.freeze(entries.map((entry): ConversationFact => entry.kind !== "assistant-draft" ? entry
+      : noteWritten({ kind: "assistant", text: entry.pieces.map(piece => piece.text).join("") }, entry.pieces))),
     ...(errorCode === undefined ? {} : { errorCode }),
     ...(found.size === 0 ? {} : { toolsFound: Object.freeze([...found]) }),
   });

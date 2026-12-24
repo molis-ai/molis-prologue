@@ -90,7 +90,8 @@ export interface ToolSpec {
 /**
  * 协议续接用的原生内容块。闭集，不是任意帧或无约束 metadata。
  *
- * 只活在同一 Run 的工具链请求体里。跨 Run 续聊仍走便携 Session 事实。
+ * 只活在内存和发给同一目标的请求体里：不进事件账、不进导出、不给 App。同一条会话的下一跑可以接着带
+ * （见 `session/core/kept-thinking.ts`），换了目标或重启之后就没有了，续聊走便携 Session 事实。
  */
 export type NativeContentBlock =
   | Readonly<{ type: "thinking"; thinking: string; signature: string }>
@@ -115,13 +116,15 @@ export type WireMessage =
       zone?: SystemZone;
       /** Explicit anchor for `start.attachments`; keeps attachments pinned to the original user task across tool turns and steers. */
       attachHere?: true;
+      /** An assistant's answer as it came, with the reasoning before it. Same rules as on a reply with calls. */
+      native?: readonly NativeContentBlock[];
     }>
   | Readonly<{
       kind: "assistant-tools";
       text: string;
       calls: readonly ToolCall[];
       /**
-       * 同一 Run 里可原样回放的原生块。没有就是便携正文/工具事实。
+       * 对同一目标可原样回放的原生块。没有就是便携正文/工具事实。
        * 块顺序、签名和工具参数必须是解析器收齐的那一份，不能改写。
        */
       native?: readonly NativeContentBlock[];
@@ -205,8 +208,20 @@ export type ModelAttemptReceipt = Readonly<{
   | Readonly<{ outcome: "failed"; failure: ModelAttemptFailure }>
 );
 
+/** One thing told at an opening that stays in the conversation. A resource or a memory is named, never quoted. */
+export type OpeningTold =
+  | Readonly<{ kind: "text"; name: string; resource: string; revision: number; as: ResourceBinding["as"] }>
+  | Readonly<{ kind: "memory"; memory: string; version: number; readMode: "explicit" | "task" | "resident"; receiptId: string }>
+  /** What the runtime itself said: which task board and step this Run has. */
+  | Readonly<{ kind: "runtime"; text: string }>;
+
 export type ModelEvent =
   /** Old opening material omitted only from this continuation; the source Run remains unchanged. */
+  /**
+   * 开场时说给模型、之后留在会话里的（`mount.textResources[].stays`、`memory.stays`，和 SDK 自己说的任务板那一行），按说的先后，
+   * 排在任务之后、第一步之前。**资料和记忆只记是哪一份，不记正文**：下一跑按引用重读，撤了、删了就读不到。
+   */
+  | Readonly<{ type: "opening-told"; items: readonly OpeningTold[] }>
   | Readonly<{ type: "history-projected"; sourceRun: ExactRef<"run">; omitted: number; reason: "unattributed-opening" }>
   /**
    * 一条不可信数据（网页、注入、资料命中…）比 App 声明的 `config.context.maxUntrustedChars` 长，进包前被截了。
@@ -531,10 +546,12 @@ export type ModelEvent =
       references: readonly { readonly receiptId: string; readonly id: string; readonly version: number }[];
       parts: readonly { readonly index: number; readonly tokens: number; readonly form: "entry" | "excerpt" | "summary" }[];
     }>
+  /** 运行时自己对模型说了一句（还没做完、什么都没说、被截断、收工钩子的理由、重复提醒）。它留在说的地方，下一跑的历史里也在。 */
+  | Readonly<{ type: "runtime-said"; text: string }>
   /**
    * 重复提醒：连续失败、同一工具同一参数连着失败、或同一段文本重复到了阈值（`config.agent.repeatNotice`）。
    *
-   * **不是终态，这一跑照常往下走。** 模型同时在下一次请求里看见一句中立的说明；App 可以拿它给人一个
+   * **不是终态，这一跑照常往下走。** 模型同时看见一句中立的说明；App 可以拿它给人一个
    * 温和的提醒和一键停止。只带种类、次数和工具名，不带参数和正文。提醒过一次要再连续一整轮才再发。
    */
   | Readonly<{

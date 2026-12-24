@@ -447,7 +447,7 @@ describe("压缩保留完整工具批次", () => {
 });
 
 describe("压缩与原生思考块", () => {
-  it("anthropic：旧批次原生签名随摘要移除，最近未压缩工具响应仍保留", async () => {
+  it("anthropic：旧批次原生签名随摘要移除，最近未压缩的调用仍保留，签名因前面换过而拿掉", async () => {
     const probe: MemoryHostPrepareProbe = {};
     const summary = "Keep the original request and completed read facts.";
     const sig = (batch: number) => `native-sig-batch-${batch}`;
@@ -496,7 +496,9 @@ describe("压缩与原生思考块", () => {
     const final = probe.bodies?.at(-1) ?? "";
     expect(final).toContain(SUMMARY);
     expect(final).not.toContain(sig(1));
-    expect(final).toContain(sig(5));
+    // 摘要换掉了它前面的字：签名对不上了，还带着就是一次 400。调用本身照样送。
+    expect(final).not.toContain(sig(5));
+    expect(final).toContain("r-5-0");
     expect(pairing("anthropic-compatible", final)).toEqual({ orphaned: [], missingResults: [] });
     await result.runtime.shutdown();
   }, 20_000);

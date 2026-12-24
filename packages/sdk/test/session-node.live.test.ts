@@ -1,3 +1,4 @@
+import { dialogue, pendingTools } from "./support/history-rows.js";
 import { sessionCommands } from "../src/session/core/index.js";
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -35,23 +36,6 @@ describe("agent-continuation", () => {
       `data: {"choices":[{"index":0,"delta":{"content":${JSON.stringify(text)}}}]}\n`,
       "data: [DONE]\n",
     ];
-  }
-
-  function dialogue(body: string | undefined): { role: string; content: string }[] {
-    if (body === undefined) {
-      return [];
-    }
-    const parsed = JSON.parse(body) as { messages?: { role?: unknown; content?: unknown }[] };
-    const out: { role: string; content: string }[] = [];
-    for (const message of parsed.messages ?? []) {
-      if (message.role === "user" || message.role === "assistant") {
-        out.push({
-          role: message.role,
-          content: typeof message.content === "string" ? message.content : "",
-        });
-      }
-    }
-    return out;
   }
 
   function spoken(body: string | undefined): { role: string; content: string }[] {
@@ -260,23 +244,6 @@ describe("session-tool-history", () => {
     ];
   }
 
-  function dialogue(body: string | undefined): { role: string; content: string }[] {
-    if (body === undefined) {
-      return [];
-    }
-    const parsed = JSON.parse(body) as { messages?: { role?: unknown; content?: unknown }[] };
-    const out: { role: string; content: string }[] = [];
-    for (const message of parsed.messages ?? []) {
-      if (message.role === "user" || message.role === "assistant") {
-        out.push({
-          role: message.role,
-          content: typeof message.content === "string" ? message.content : "",
-        });
-      }
-    }
-    return out;
-  }
-
   function spoken(body: string | undefined): { role: string; content: string }[] {
     return dialogue(body).filter((row) => !row.content.startsWith("[historical "));
   }
@@ -291,16 +258,6 @@ describe("session-tool-history", () => {
       out.push(JSON.parse(match[3]) as Record<string, unknown>);
     }
     return out;
-  }
-
-  function nativePendingTools(body: string | undefined): boolean {
-    if (body === undefined) {
-      return false;
-    }
-    const parsed = JSON.parse(body) as {
-      messages?: { role?: unknown; tool_calls?: unknown }[];
-    };
-    return (parsed.messages ?? []).some((message) => message.role === "tool" || message.tool_calls !== undefined);
   }
 
   function terminal(run: Run): Promise<ModelEvent> {
@@ -440,7 +397,7 @@ describe("session-tool-history", () => {
       continued.run.subscribe((event) => continuedEvents.push(event));
       expect((await terminal(continued.run)).type).toBe("completed");
       expect(secondProbe.prepareCount).toBe(1);
-      expect(nativePendingTools(secondProbe.bodies?.[0])).toBe(false);
+      expect(pendingTools(secondProbe.bodies?.[0])).toBe(false);
       expect(spoken(secondProbe.bodies?.[0])).toEqual([
         { role: "user", content: "TOKEN-ALPHA" },
         { role: "assistant", content: "TOKEN-BETA" },

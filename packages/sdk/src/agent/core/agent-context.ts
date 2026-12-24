@@ -229,6 +229,7 @@ export async function assembleAgentContext(input: ({
     readonly text: string;
     readonly origin: string;
     readonly required?: boolean;
+    readonly stays?: ContextItem["stays"];
   }[];
   /**
    * 同 Session 已提交的有序事实。**单独一条，不摊进 `messages`。**
@@ -340,6 +341,7 @@ export async function assembleAgentContext(input: ({
           text: entry.text,
           ...untrustedCap,
           ...(entry.required === true ? { required: true } : {}),
+          ...(entry.stays && { stays: entry.stays }),
         });
         return entry.citation ? Object.freeze({ ...item, citation: entry.citation }) : item;
       }),
@@ -388,7 +390,7 @@ function compactionSourceFromPack(source: ContextPack["items"][number]["source"]
  * `context-data`。记忆、资料命中、跨 session 摘要即使线路 role 是 user 也不能钉住。
  */
 export function packToRecipeAndOpening(
-  pack: ContextPack, canonical?: readonly ContextItem[], skills?: WeakMap<ContextItem, () => boolean>,
+  pack: ContextPack, canonical?: readonly ContextItem[], skills?: WeakMap<ContextItem, () => boolean>, memoryStays = false,
 ): {
   readonly recipe: readonly ModelMessage[];
   readonly opening: readonly {
@@ -399,6 +401,8 @@ export function packToRecipeAndOpening(
     readonly preserve: boolean;
     readonly attachHere?: true;
     readonly memory?: ContextMemoryProjection;
+    readonly told?: true;
+    readonly observationIds?: readonly string[];
     readonly skillAccess?: () => boolean;
   }[];
 } {
@@ -411,8 +415,12 @@ export function packToRecipeAndOpening(
     readonly preserve: boolean;
     readonly attachHere?: true;
     readonly memory?: ContextMemoryProjection;
+    readonly told?: true;
+    readonly observationIds?: readonly string[];
     readonly skillAccess?: () => boolean;
   }[] = [];
+  /** Accepted before this Run began, so they stand ahead of its task, as they do in the ledger and in every later Run. */
+  const letters: typeof opening = [];
   let lastUserIndex = -1;
   for (let i = pack.items.length - 1; i >= 0; i -= 1) {
     if (pack.items[i]!.source === "user") {
@@ -428,18 +436,21 @@ export function packToRecipeAndOpening(
     }
     const origin = boundedCompactionOrigin(item.origin);
     const skillAccess = skills?.get(item);
-    opening.push({
+    (item.envelope ? letters : opening).push({
       role: "user",
       text: contextItemMessageText(item),
       source: compactionSourceFromPack(item.source),
-      preserve: item.source === "user" || item.required,
+      // What stays in the conversation is not pinned there: the next compaction may take it, and then it is told again.
+      preserve: item.source === "user" || (item.required && !item.stays),
+      ...((item.stays || (memoryStays && item.memory)) && { told: true as const }),
+      ...(item.stays && { observationIds: [item.stays.resource] }),
       ...(index === lastUserIndex ? { attachHere: true as const } : {}),
       ...(skillAccess && { skillAccess }),
       ...(projection?.[index]?.memory === undefined ? {} : { memory: projection[index].memory }),
       ...(origin === undefined ? {} : { origin }),
     });
   }
-  return { recipe, opening };
+  return { recipe, opening: [...letters, ...opening] };
 }
 
 /** The recorded conversation as Agent history, with the facts compaction needs. `tracked` lines up with `history` by index. */
@@ -453,12 +464,16 @@ export function recordedOpening(history: readonly ConversationHistoryMessage[], 
       source: message.source,
       preserve: message.preserve,
       ...(original?.snapshot && { snapshot: original.snapshot }),
+      ...(original?.wire && { wire: original.wire }),
+      ...(original?.told && { told: true as const }),
+      ...(original?.memory && { memory: original.memory }),
       ...(message.observationIds && { observationIds: message.observationIds }),
       ...(original?.cursor && { cursor: original.cursor }),
       ...(original?.settled && { settled: original.settled }),
       ...(original?.receipt !== undefined && { receipt: original.receipt }),
       ...(original?.standing && { standing: original.standing }),
       ...(original?.released && { released: original.released }),
+      ...(original?.nudge && { nudge: original.nudge }),
       ...(original?.folded !== undefined && { folded: original.folded }),
       ...(message.toolCall && { toolCall: true as const }),
       ...(message.toolRound && { toolRound: message.toolRound }),
@@ -471,12 +486,14 @@ export function recordedOpening(history: readonly ConversationHistoryMessage[], 
 export function withRunOpening(
   pack: ContextPack, opening: readonly AgentOpeningMessage[], carried: readonly QueuedInput[],
   tracked?: readonly TrackedHistoryMessage[],
+  /** The runtime's own notices for this Run. */
+  notices: readonly AgentOpeningMessage[] = [],
 ): readonly AgentOpeningMessage[] {
   // 只由排队里的话开的一跑没有别的任务：附件挂在人说的那句上，没有就挂在最后带进来的那句，不能落到以前的话上。
   const task = opening.some((one) => one.attachHere) ? undefined : carried.findLast((one) => one.source === "person") ?? carried.at(-1);
   return [
     ...recordedOpening(tracked ?? pack.conversation, tracked),
-    ...opening,
+    ...opening.filter((one) => !one.told),
     /*
      * 从会话排队里带进来的那几条，排在本轮任务之后，和这一跑里收下的补充同一个样子：人的原样，
      * 应用 / 同伴的以数据包裹。保留到压缩之后——它们是人交代的话。
@@ -485,6 +502,9 @@ export function withRunOpening(
       ? { role: "user" as const, text: one.text, source: "user" as const, origin: "steer", preserve: true }
       : { role: "user" as const, text: wrapInputNote(one.source, one.text), source: "context-data" as const, origin: "steer", preserve: true }),
     ...(one === task && { attachHere: true as const }) })),
+    // What stays comes last, right before the first step: nothing that is gone by the next Run stands between it and what follows.
+    ...notices,
+    ...opening.filter((one) => one.told),
   ];
 }
 

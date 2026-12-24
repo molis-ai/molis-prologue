@@ -44,7 +44,11 @@ export interface EphemeralLease {
  */
 const PURGED: EphemeralState = () => "purged";
 
-export function createSessionLifecycle(options?: { readonly onEphemeralReleased?: (id: string) => void }) {
+export function createSessionLifecycle(options?: {
+  readonly onEphemeralReleased?: (id: string) => void;
+  /** 这条会话开始归档、恢复、清除或交接：替它留在内存里的东西到此为止。 */
+  readonly onTransition?: (id: string) => void;
+}) {
   const sessions = new Map<string, WeakRef<Held>>();
   /** 有活在走的那几份。只有它们是表自己强引用的。 */
   const busy = new Set<Held>();
@@ -168,6 +172,7 @@ export function createSessionLifecycle(options?: { readonly onEphemeralReleased?
     begin(id: string): () => void {
       const held = control(id);
       for (const read of directoryReads) read.add(id);
+      options?.onTransition?.(id);
       held.generation++; held.pending++; busy.add(held);
       let released = false;
       return () => {

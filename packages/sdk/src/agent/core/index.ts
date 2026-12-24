@@ -11,6 +11,9 @@ export {
 } from "./guardrail.js";
 export { dispatchReceipt, type AgentOpeningMessage } from "./compaction-history.js";
 export { runAgentLoop } from "./loop.js";
+export type { RunThinking } from "./thinking.js";
+export { namedSourceUsable, openThinking, type MayShow, type ShownToModel, type ThinkingCarry } from "./thinking-carry.js";
+export { openingsTold, tellOpening, type OpeningsTold } from "./opening-told.js";
 export { awaitingEventsTo } from "./loop-state.js";
 export { liftToolCalls } from "./repair.js";
 export { DEFAULT_REPLY_LIMITS, type ReplyLimits } from "./loop-reply.js";
@@ -52,6 +55,7 @@ export {
   freezeStart,
   isToolAllowed,
   type AgentStartInput,
+  type MountedText,
   type FrozenMemoryFilter,
   type FrozenStart,
 } from "./start-input.js";

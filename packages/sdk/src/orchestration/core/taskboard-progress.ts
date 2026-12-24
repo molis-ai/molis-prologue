@@ -11,7 +11,7 @@ export class BoardProgress {
     const { serially, guard, save, announce, limitsOf } = this.repository;
     return serially(input.ref.id, async () => {
       const limits = limitsOf(input.limits);
-      const held = guard(input.ref, input.expectedVersion, [input.nodeId]);
+      const held = guard(input.ref, input.expectedVersion, [input.nodeId], input.madeIn?.run);
       checkScope(held, input.scope);
       const node = held.nodes.get(input.nodeId);
       if (node === undefined) {

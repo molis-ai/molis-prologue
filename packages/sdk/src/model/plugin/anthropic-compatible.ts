@@ -450,7 +450,7 @@ function anthropicMessages(transcript: readonly WireMessage[], deferred: Readonl
           explicitAttach = out.length;
         }
       }
-      out.push({ role: message.role, content: message.text });
+      out.push({ role: message.role, content: message.native?.map(nativeBlockToAnthropic) ?? message.text });
       continue;
     }
     if (message.kind === "assistant-tools") {

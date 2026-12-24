@@ -1,6 +1,6 @@
 import { effectOwner, openForInspection } from "./support/storage-inspection.js";
 import { expect, it } from "vitest";
-import { type ModelEvent, type ObjectiveVerifier, type ObjectiveVerifierInput, type Run,
+import { projectInputReceipts, type ModelEvent, type ObjectiveVerifier, type ObjectiveVerifierInput, type Run,
   type CreateRuntimeInput, type Runtime } from "../src/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 import { boardOf } from "./support/boards.js";
@@ -24,12 +24,15 @@ async function catalog(input: {
   boardAccess?: CreateRuntimeInput["boardAccess"];
   storageGuard?: CreateRuntimeInput["storageGuard"];
   first?: object;
+  /** Why the first reply stopped. */
+  finish?: string;
   onRequest?: (n: number) => Promise<void>;
 } = {}) {
   const probe: MemoryHostPrepareProbe = {};
   const turns = Array.from({ length: 9 }, (_, i) => {
     const delta = i === 0 && input.first ? input.first : { content: "I am done" };
-    return { frames: [`data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n`, "data: [DONE]\n"] };
+    const finish = i === 0 && input.finish ? { finish_reason: input.finish } : {};
+    return { frames: [`data: ${JSON.stringify({ choices: [{ index: 0, delta, ...finish }] })}\n`, "data: [DONE]\n"] };
   });
   const host = createMemoryHost({ script: { turns } }, probe);
   const execute = host.executeModelNetwork.bind(host);
@@ -395,4 +398,78 @@ it.each(["park", "digest"] as const)("uses only the refreshed board verdict (%s)
     expect(probe.prepareCount).toBe(scenario === "park" ? 1 : 2);
     expect(calls).toBe(scenario === "park" ? 2 : 3);
   } finally { await runtime.shutdown(); }
+});
+
+it.each(["waiting", "park", "stalled", "stalled-late"] as const)("reads and answers what was said before it ends, exactly once (%s)", async how => {
+  const started = gate();
+  let say!: () => Promise<unknown>;
+  const { runtime, session, start, probe } = await catalog({
+    onRequest: async n => { if (n === 1 && how !== "stalled-late") { await started.wait; await say(); } },
+    verifiers: { published: () => ({ status: how === "park" ? "park" : "stalled" }) } });
+  try {
+    await session.setObjective(task);
+    // A question of this session is still open: the run parks by itself, before the application is asked.
+    if (how === "waiting") await effectOwner(runtime).pendings.open({ kind: "text", why: "Which catalogue?", origin: { session: session.ref.id } }, await runtime.readClock());
+    const carried = await session.queueInput({ text: "Said before the run" });
+    const { run, control } = await start({ queued: "carry" });
+    say = () => control.steer({ text: "Said during the last reply" });
+    const events: ModelEvent[] = [];
+    // After the verdict was stored, before the run is over.
+    if (how === "stalled-late") run.subscribe(event => { if (event.type === "objective-checked") void say(); });
+    const ended = result(run, events);
+    started.release();
+    expect(await ended).toMatchObject({ type: how === "stalled" ? "failed" : "completed",
+      ...(how === "stalled" && { error: { code: "SESSION_OBJECTIVE_STALLED" } }) });
+    expect(probe.prepareCount).toBe(2);
+    expect(probe.bodies![1]).toContain("Said during the last reply");
+    const receipts = projectInputReceipts(events);
+    expect(receipts.map(one => [one.text, one.state])).toEqual([["Said before the run", "read"], ["Said during the last reply", "read"]]);
+    expect(events.flatMap(event => event.type === "steer-read" ? event.steerIds : [])).toEqual([carried.inputId, receipts[1]!.steerId]);
+    expect((await session.inputQueue()).queued).toEqual([]);
+    expect(await result((await start({ queued: "carry", history: "session" })).run)).toMatchObject({ type: "completed" });
+    for (const words of ["Said before the run", "Said during the last reply"]) expect(probe.bodies![2]!.split(words)).toHaveLength(2);
+    if (how.startsWith("stalled")) expect((await session.objective())?.state).toBe("stalled");
+  } finally { started.release(); await runtime.shutdown(); }
+});
+
+it.each(["park", "stalled"] as const)("leaves what came late in the queue when no turn is left to answer it (%s)", async status => {
+  const started = gate();
+  let say!: () => Promise<unknown>;
+  const { runtime, session, start, probe } = await catalog({
+    onRequest: async n => { if (n === 1 && status === "park") { await started.wait; await say(); } }, verifiers: { published: () => ({ status }) } });
+  try {
+    await session.setObjective(task);
+    const { run, control } = await start({ agent: { mode: "build", idempotencyKey: "last-turn", budget: { maxTurns: 1 } } });
+    say = () => control.steer({ text: "Said during the last reply" });
+    const events: ModelEvent[] = [];
+    // A stalled verdict is only reached with nothing queued: the words come right behind it.
+    if (status === "stalled") run.subscribe(event => { if (event.type === "objective-checked") void say(); });
+    const ended = result(run, events);
+    started.release();
+    expect(await ended).toMatchObject(status === "park" ? { type: "completed" } : { type: "failed", error: { code: "SESSION_OBJECTIVE_STALLED" } });
+    expect(probe.prepareCount).toBe(1);
+    expect((await session.inputQueue()).queued.map(one => one.text)).toEqual(["Said during the last reply"]);
+  } finally { started.release(); await runtime.shutdown(); }
+});
+
+it.each(["held", "cut off"] as const)("the person's words come last: nothing the runtime had to say follows them (%s)", async why => {
+  const started = gate();
+  let say!: () => Promise<unknown>;
+  let checks = 0;
+  const { runtime, session, start, probe } = await catalog({
+    ...(why === "cut off" && { finish: "length" }),
+    onRequest: async n => { if (n === 1) { await started.wait; await say(); } },
+    verifiers: { published: () => ({ status: ++checks > 2 ? "met" : "continue" }) } });
+  try {
+    if (why === "held") await session.setObjective(task);
+    const { run, control } = await start();
+    say = () => control.steer({ text: "Never mind that. What time is it?" });
+    const ended = result(run);
+    started.release();
+    expect(await ended).toMatchObject({ type: "completed" });
+    const { messages } = JSON.parse(probe.bodies![1]!) as { messages: { role: string; content: string }[] };
+    expect(messages.at(-1)).toEqual({ role: "user", content: "Never mind that. What time is it?" });
+    // It still has to be done: the check says so again after the reply to them.
+    if (why === "held") expect(probe.bodies![2]).toContain("The objective still needs");
+  } finally { started.release(); await runtime.shutdown(); }
 });

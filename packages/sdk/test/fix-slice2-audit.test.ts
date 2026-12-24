@@ -939,7 +939,6 @@ describe("Slice 2 Audit Fixes — P2 Findings", () => {
       state: {
         compactedContextTokens: 0,
         compactionEpoch: 0,
-        repeatNote: undefined,
         currentTarget: { protocol: "openai-compatible", endpoint: "https://api.example.com", model: "m" },
         lastDispatch: undefined,
       },
@@ -958,6 +957,8 @@ describe("Slice 2 Audit Fixes — P2 Findings", () => {
       needsReconcile: () => false,
       prefix: () => [],
       visibleTokens: () => 500,
+      thinking: undefined,
+      refreshThinking: () => Promise.resolve(),
     });
 
     const outcome = await compactOnce(false);

@@ -31,6 +31,8 @@ export function createSkillPreload(input: {
   readonly active: () => FrozenCharacter;
   readonly trusted: (root: ExactRef<"authorized-root">) => boolean;
   readonly maxChars: number | undefined;
+  /** What the directory put in front of the model is about to name. */
+  readonly onListed?: (entries: readonly { readonly id: string; readonly ref: ExactRef<"skill"> }[]) => void;
 }) {
   const access = new WeakMap<ContextItem, () => boolean>();
   const visible = new WeakMap<FrozenCharacter, Set<string>>();
@@ -41,6 +43,7 @@ export function createSkillPreload(input: {
       const materials: ContextItem[] = [];
       const materialIds = new Set<string>();
       const catalog = visibleSkillCatalog(input.skills, input.frozen, input.capabilities(actor), input.trusted);
+      input.onListed?.(catalog);
       for (const { id, shape, label, parameters, fromRoot, requiresCapabilities } of catalog) {
         const origin = `skill:${id}`;
         const summary = `skill ${id} (${shape}): ${label}`;

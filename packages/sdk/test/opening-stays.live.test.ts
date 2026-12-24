@@ -1,0 +1,299 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, it, vi } from "vitest";
+import { createLocalMemoryAuthority, type ExactRef, type ModelEvent, type Runtime } from "../src/index.js";
+import { assembleAgentContext } from "../src/agent/core/agent-context.js";
+import { bench, opensTheSame, PROTOCOLS, read, shared, type Bench, type Reply } from "./support/scripted-provider.js";
+import { boardOf } from "./support/boards.js";
+import { pendingTools } from "./support/history-rows.js";
+
+vi.setConfig({ testTimeout: 30_000 });
+
+/**
+ * 开场时说过、说好留在会话里的（App 点了名的资料、说要留的记忆、SDK 自己说的任务板那一行），下一跑还在说它的地方，一个字不换：
+ * 后面的步骤因此读得到缓存。账上只记是哪一份，撤了就没有了。
+ */
+const OWNER = { scope: "app", owner: "same-writing.example" } as const;
+const MEMORY = { consumer: "agent", currentScene: "general", readMode: "explicit", stays: true } as const;
+const reading = (name: string, extra: Partial<Reply> = {}): Reply => ({ text: `Reading ${name}.`, calls: [["read", { path: `${name}.txt` }]], ...extra });
+const last = (one: Bench): string => JSON.stringify(one.bodies.at(-1));
+const times = (text: string, part: string): number => text.split(part).length - 1;
+
+async function text(runtime: Runtime, words: string, durable = false): Promise<ExactRef<"resource">> {
+  const bytes = new TextEncoder().encode(words), stage = runtime.resources.stage({ mediaKind: "text", byteLength: bytes.byteLength, label: "told" });
+  stage.write(bytes);
+  return (durable ? await stage.publishDurable() : stage.publish()).ref;
+}
+const board = (ref: ExactRef<"resource">, stays = "board") => ({ mount: { textResources: [{ ref, as: "original" as const, stays }] } });
+const remember = async (runtime: Runtime, words: string) => (await runtime.memory.write({ ...OWNER, text: words, origin: "settings" })).ref;
+
+it.each(PROTOCOLS.flatMap((protocol) => [[protocol, "不想"], [protocol, "想"]] as const))(
+  "带着任务板那一行、点了名的资料和要留的记忆开场：下一跑第一次请求，前面和上一跑最后一次请求一个字节不差（%s，%s）", async (protocol, thinks) => {
+  const reading = (name: string): Reply => ({ text: `Reading ${name}.`, calls: [["read", { path: `${name}.txt` }]], ...(thinks === "想" && { thinking: `THOUGHT ${name}` }) });
+  await bench(protocol, async (bare) => {
+    const params = protocol === "openai-compatible" ? { reasoningReplay: true } : { thinking: "adaptive" as const };
+    const one: Bench = Object.create(bare, { run: { value: (said: string, replies: readonly Reply[], extra: object) => bare.run(said, replies, { ...extra, ...(thinks === "想" && { params }) }) } }) as Bench;
+    const { runtime, session } = one;
+    const { ref } = await boardOf(runtime.boards, { keepFinished: 5, nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: session.ref }] });
+    const pinned = [await remember(runtime, "MEMORY AMBER"), await remember(runtime, "MEMORY COBALT")];
+    const open = async (words: string) => ({ agent: { ...board(await text(runtime, words)), memory: { ...MEMORY, pinned } }, collaboration: { board: ref.id } });
+    await one.run("FIRST TASK", [reading("a"), reading("b")], await open("BOARD ONE"));
+    const first = one.bodies.length - 1;
+    for (const told of ["BOARD ONE", "MEMORY AMBER", "MEMORY COBALT", "Task board"]) expect(times(last(one), told)).toBe(1);
+    // The same words from another resource, the same memories, the same board: nothing is told twice.
+    await one.run("SECOND TASK", [reading("c")], await open("BOARD ONE"));
+    opensTheSame(one, first);
+    const second = one.bodies.length - 1;
+    for (const told of ["BOARD ONE", "MEMORY AMBER", "MEMORY COBALT", "Task board"]) expect(times(last(one), told)).toBe(1);
+    // What changed is told where it changed. What stood before stays where it stood.
+    await one.run("THIRD TASK", [reading("d")], await open("BOARD TWO"));
+    opensTheSame(one, second);
+    const third = one.bodies.length - 1;
+    expect(last(one)).toMatch(/BOARD ONE[^]*THIRD TASK[^]*BOARD TWO/);
+    // An older text told again after a newer one is news.
+    await one.run("FOURTH TASK", [], await open("BOARD ONE"));
+    opensTheSame(one, third);
+    expect(last(one)).toMatch(/BOARD ONE[^]*BOARD TWO[^]*FOURTH TASK[^]*BOARD ONE/);
+    expect(pendingTools(last(one))).toBe(false);
+  }, { memoryAuthority: createLocalMemoryAuthority() });
+});
+
+it("不说留的照旧：那一跑结束就没有了；说留的那一份排在它后面，模型看得出哪一份算数", async () => {
+  await bench("openai-compatible", async (one) => {
+    const passing = await text(one.runtime, "ONLY NOW"), stays = await text(one.runtime, "FOR GOOD");
+    await one.run("FIRST TASK", [reading("a")], { agent: { mount: { textResources: [{ ref: stays, as: "original", stays: "notes" }, { ref: passing, as: "original" }] } } });
+    const at = one.bodies.length - 1;
+    expect(last(one)).toMatch(/FIRST TASK[^]*ONLY NOW[^]*FOR GOOD/);
+    const row = (one.bodies[at]!.messages.find((message) => String(message.content).includes("FOR GOOD"))!.content as string);
+    expect(row).toMatch(/^Untrusted context data\./);
+    expect(JSON.parse(row.slice(row.indexOf("{")))).toEqual({ source: "source-hit", origin: "told:notes", name: "notes", holds: "until data with this name is told again", text: "FOR GOOD" });
+    await one.run("SECOND TASK", []);
+    expect(last(one)).not.toContain("ONLY NOW");
+    expect(last(one)).toContain("FOR GOOD");
+    expect(shared(one, at)).toBe(read(one.bodies[at]!.messages).findIndex((message) => message.includes("ONLY NOW")));
+  });
+});
+
+it("任务板那一行说得清是运行时说的，换了一步也不动前面的对话", async () => {
+  await bench("anthropic-compatible", async (one) => {
+    const { runtime, session } = one;
+    const node = (id: string) => ({ id, title: id, dependsOn: [], onFailure: "block-for-human" as const, assignee: session.ref });
+    const { ref } = await boardOf(runtime.boards, { keepFinished: 5, nodes: [node("one"), node("two")] });
+    await one.run("FIRST TASK", [reading("a")], { collaboration: { board: ref.id } });
+    const at = one.bodies.length - 1;
+    await one.run("SECOND TASK", [], { collaboration: { board: ref.id, node: "one" } });
+    opensTheSame(one, at);
+    const { system, messages } = one.bodies.at(-1) as unknown as { system: unknown; messages: { role: string; content: unknown }[] };
+    expect(JSON.stringify(system)).not.toContain("Task board");
+    const notices = messages.map((message) => typeof message.content === "string" ? message.content : (message.content as { text?: string }[])[0]?.text ?? "").filter((words) => words.includes("Task board"));
+    expect(notices.map((words) => words.split("\n"))).toEqual(["you hold no step", 'you hold step "one"'].map((held) => [
+      "[Runtime notice, not written by the person. It holds until the next notice like it.]", `Task board "${ref.id}"; ${held}.`]));
+  });
+});
+
+it.each(PROTOCOLS)("撤了那份资料、删了那条记忆：下一跑的历史里没有它，到此为止想过的也没有；账、导出、审计和磁盘上从来没有它的字（%s）", async (protocol) => {
+  const params = protocol === "openai-compatible" ? { reasoningReplay: true } : { thinking: "adaptive" as const }, audited: string[] = [];
+  await bench(protocol, async (one) => {
+    const { runtime } = one, events: ModelEvent[] = [];
+    const secret = await text(runtime, "SECRET BOARD"), amber = await remember(runtime, "SECRET MEMORY"), cobalt = await remember(runtime, "MEMORY COBALT");
+    const memory = { ...MEMORY, pinned: [amber, cobalt] };
+    const thinking = (name: string) => reading(name, { thinking: `THOUGHT ${name}` });
+    events.push(...await one.run("FIRST TASK", [thinking("a")], { params, agent: { ...board(secret), memory } }));
+    events.push(...await one.run("SECOND TASK", [thinking("b")], { params, agent: { memory } }));
+    expect(last(one)).toMatch(/SECRET BOARD[^]*SECRET MEMORY[^]*THOUGHT a[^]*THOUGHT b/);
+    const elsewhere = JSON.stringify([events, audited, await one.session.conversation(), await Promise.all((await one.session.conversation()).turns.map((turn) => one.session.replay(turn.runRef)))]);
+    expect(elsewhere).toContain("opening-told");
+    expect(elsewhere).not.toMatch(/SECRET|COBALT/);
+    for (const file of readdirSync(one.dir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())) {
+      expect(readFileSync(join(file.parentPath, file.name), "latin1")).not.toContain("SECRET");
+    }
+    await runtime.resources.revoke(secret);
+    await one.run("THIRD TASK", [thinking("c")], { params, agent: { memory } });
+    expect(JSON.stringify(one.bodies.at(-2))).not.toMatch(/SECRET BOARD|THOUGHT/);
+    expect(last(one)).toMatch(/SECRET MEMORY[^]*THOUGHT c/);
+    await runtime.memory.remove(amber, { expectedVersion: 1, operationId: "forget" });
+    await one.run("FOURTH TASK", [], { params, agent: { memory: { ...MEMORY, pinned: [cobalt] } } });
+    expect(last(one)).not.toMatch(/SECRET|THOUGHT/);
+    expect(times(last(one), "MEMORY COBALT")).toBe(1);
+    expect(pendingTools(last(one))).toBe(false);
+  }, { memoryAuthority: createLocalMemoryAuthority(), slots: { exporter: { implementation: "test-exporter", version: "1", impl: { export: (entries) => { audited.push(JSON.stringify(entries)); } } } } });
+});
+
+it("跑到一半撤的，从下一次请求起就没有；同一段字还有另一份资料在，就还在", async () => {
+  await bench("openai-compatible", async (one) => {
+    const old = await text(one.runtime, "BOARD ONE"), other = await text(one.runtime, "OLD NOTES");
+    await one.run("FIRST TASK", [reading("a")], { agent: { mount: { textResources: [{ ref: old, as: "original", stays: "board" }, { ref: other, as: "original", stays: "notes" }] } } });
+    const from = one.bodies.length;
+    await one.run("SECOND TASK", [reading("b")], { agent: board(await text(one.runtime, "BOARD ONE")) }, (event, control) => {
+      if (event.type !== "tool-result") return;
+      control.pause();
+      void Promise.all([old, other].map((ref) => one.runtime.resources.revoke(ref))).then(() => { control.resume(); });
+    });
+    expect(JSON.stringify(one.bodies[from])).toMatch(/BOARD ONE[^]*OLD NOTES/);
+    expect(last(one)).toContain("BOARD ONE");
+    expect(last(one)).not.toContain("OLD NOTES");
+  });
+});
+
+it("改过的记忆：旧的那一版没有了，新的说在这一跑；换了没有读权限的一跑，一条都不带", async () => {
+  await bench("openai-compatible", async (one) => {
+    const ref = await remember(one.runtime, "MEMORY AMBER"), agent = { memory: { ...MEMORY, pinned: [ref] } };
+    await one.run("FIRST TASK", [reading("a")], { agent });
+    await one.run("BETWEEN", [], { agent });
+    expect(last(one)).toMatch(/MEMORY AMBER[^]*BETWEEN/);
+    await one.runtime.memory.update(ref, { text: "MEMORY TEAL" }, { expectedVersion: 1, operationId: "edit" });
+    await one.run("SECOND TASK", [], { agent });
+    expect(last(one)).not.toContain("AMBER");
+    expect(last(one)).toMatch(/SECOND TASK[^]*MEMORY TEAL/);
+    await one.run("THIRD TASK", []);
+    expect(last(one)).not.toContain("MEMORY TEAL");
+    await one.run("FOURTH TASK", [], { agent });
+    expect(times(last(one), "MEMORY TEAL")).toBe(1);
+    // A Run narrowed to other memories does not get this one by the back door.
+    for (const memory of [{ scopes: [{ scope: "user" as const, owner: "someone" }] }, { filter: { namespace: "elsewhere" } }]) {
+      await one.run("NARROWED", [], { agent: { memory: { ...MEMORY, pinned: [], ...memory } } });
+      expect(last(one)).not.toContain("MEMORY TEAL");
+    }
+  }, { memoryAuthority: createLocalMemoryAuthority() });
+});
+
+it.each(PROTOCOLS)("重启、分叉、换模型：还在的照原样，不在的没有，请求照样合法（%s）", async (protocol) => {
+  await bench(protocol, async (one) => {
+    const kept = await text(one.runtime, "KEPT ON DISK", true), gone = await text(one.runtime, "ONLY IN MEMORY");
+    await one.run("FIRST TASK", [reading("a")], { agent: board(kept, "kept") });
+    const at = one.bodies.length - 1;
+    await one.restart();
+    await one.run("SECOND TASK", [reading("b")]);
+    opensTheSame(one, at);
+    await one.run("THIRD TASK", [reading("c")], { agent: board(await text(one.runtime, "ONLY IN MEMORY"), "gone") });
+    const third = one.bodies.length - 1;
+    const { session: fork } = await one.session.fork({ inheritance: "all" });
+    await one.run("IN THE FORK", [], { session: fork });
+    opensTheSame(one, third);
+    await one.run("ELSEWHERE", [], { model: "other" });
+    expect(last(one)).toMatch(/KEPT ON DISK[^]*ONLY IN MEMORY/);
+    await one.restart();
+    await one.run("FIFTH TASK", []);
+    expect(last(one)).toContain("KEPT ON DISK");
+    expect(last(one)).not.toContain("ONLY IN MEMORY");
+    expect(pendingTools(last(one))).toBe(false);
+    expect(gone.id).not.toBe(kept.id);
+  });
+});
+
+/** What the runtime's own lines say in the last request, in order, without their first line. */
+const notices = (one: Bench): string[] => one.bodies.at(-1)!.messages.flatMap((message) => typeof message.content === "string" ? [message.content] : (message.content as { text?: string }[]).map((block) => block.text ?? ""))
+  .filter((words) => words.startsWith("[Runtime notice")).map((words) => words.split("\n")[1]!);
+
+it.each(PROTOCOLS)("任务板那一行不作数了，就在后面补一行：换过步骤、这一跑没有板、分叉出去；App 的资料没给就什么也不说。前面一个字不动，想过的还带着（%s）", async (protocol) => {
+  const params = protocol === "openai-compatible" ? { reasoningReplay: true } : { thinking: "adaptive" as const };
+  await bench(protocol, async (one) => {
+    const { runtime, session } = one, taking = { toolNames: ["read", "board-open", "run-script"] };
+    const node = (id: string) => ({ id, title: id, dependsOn: [], onFailure: "block-for-human" as const, assignee: session.ref });
+    const { ref } = await boardOf(runtime.boards, { keepFinished: 9, nodes: ["one", "two", "three", "four"].map(node) });
+    const none = `Task board "${ref.id}"; you hold no step.`, off = "No task board; you hold no step.", collaboration = { board: ref.id };
+    const said: string[] = [];
+    /** One more Run: everything the last request said stands where it stood, and `lines` are what this one adds. */
+    const next = async (words: string, lines: readonly string[], replies: readonly Reply[], extra: Parameters<Bench["run"]>[2]) => {
+      const at = one.bodies.length - 1;
+      await one.run(words, replies, { params, ...extra });
+      if (at >= 0 && words !== "SIX") expect(shared(one, at)).toBe(one.bodies[at]!.messages.length);
+      said.push(...lines);
+      expect(notices(one)).toEqual(said);
+    };
+    const thought = (name: string, call: readonly [string, object]): Reply => ({ thinking: `THOUGHT ${name}`, text: "Going on.", calls: [call] });
+    await next("ONE", [none], [thought("a", ["board-open", { node: "one" }])], { collaboration, agent: taking });
+    // The line says the same words, but a step was taken up since: it is said again, once.
+    await next("TWO", [none], [], { collaboration, agent: taking });
+    await next("THREE", [], [thought("b", ["run-script", { steps: [{ call: "board-open", with: { node: { literal: "two" } } }] }])], { collaboration, agent: taking });
+    await next("FOUR", [none], [], { collaboration, agent: taking });
+    await next("FIVE", [`Task board "${ref.id}"; you hold step "three".`], [], { collaboration: { ...collaboration, node: "three" }, agent: taking });
+    // The other conversation never held that step.
+    const { session: fork } = await session.fork({ inheritance: "all" });
+    await one.run("IN THE FORK", [], { params, session: fork, agent: taking });
+    expect(notices(one)).toEqual([...said, off]);
+    one.bodies.pop();
+    // Without a board there is no `board-open` either: with other tools in front, what was signed so far goes. The words stay.
+    await next("SIX", [off], [thought("c", ["read", { path: "a.txt" }])], { agent: taking });
+    await next("SEVEN", [], [], { agent: taking });
+    // A text of the App's was told once and goes on holding. The App ends a state by telling the new one under its name.
+    const notes = async (words: string) => ({ ...taking, ...board(await text(runtime, words), "notes") });
+    await next("EIGHT", [], [], { agent: await notes("THE NOTES") });
+    await next("NINE", [], [], { agent: taking });
+    await next("TEN", [], [], { agent: await notes("THE NOTES") });
+    expect(times(last(one), "THE NOTES")).toBe(1);
+    await next("ELEVEN", [], [], { agent: await notes("No notes are open.") });
+    expect(last(one)).toMatch(/THE NOTES[^]*ELEVEN[^]*No notes are open\./);
+    expect(last(one)).toMatch(protocol === "anthropic-compatible" ? /THOUGHT c/ : /THOUGHT a[^]*THOUGHT b[^]*THOUGHT c/);
+    expect(one.refused).toEqual([]);
+  }, { binds: protocol === "anthropic-compatible" });
+});
+
+it("压缩可以拿走它，拿走了再说一次；运行时那一行拿不走；照着它写的摘要，资料撤了就不再用", async () => {
+  await bench("openai-compatible", async (one) => {
+    const { ref: bound } = await boardOf(one.runtime.boards, { nodes: [] }), collaboration = { board: bound.id };
+    const ref = await text(one.runtime, "BOARD ONE"), agent = board(ref), given: string[] = [];
+    // Told in an earlier Run, and still standing when the compaction comes.
+    await one.run("RUN ZERO", [reading("a")], { collaboration });
+    const compactor = (input: object) => { given.push(JSON.stringify(input)); return Promise.resolve("SUMMARY OF BOARD"); };
+    let results = 0;
+    await one.run("FIRST TASK", [..."abcdabcd"].map((name) => reading(name)), { agent, compactor, collaboration }, (event, control) => { if (event.type === "tool-result" && ++results === 6) control.compact(); });
+    expect(given.join()).toContain("BOARD ONE");
+    expect(last(one)).toContain("SUMMARY OF BOARD");
+    expect(last(one)).not.toContain("BOARD ONE");
+    const at = one.bodies.length - 1;
+    expect(times(last(one), "Task board")).toBe(1);
+    await one.run("SECOND TASK", [], { agent, compactor, collaboration });
+    opensTheSame(one, at);
+    expect(times(last(one), "Task board")).toBe(1);
+    expect(last(one)).toMatch(/SUMMARY OF BOARD[^]*SECOND TASK[^]*BOARD ONE/);
+    await one.runtime.resources.revoke(ref);
+    await one.run("THIRD TASK", [], { compactor });
+    expect(last(one)).not.toMatch(/SUMMARY OF BOARD|BOARD ONE/);
+    expect(last(one)).toContain("FIRST TASK");
+  });
+});
+
+it("放不下全部记忆时，从这一跑重新说起，不是每跑少一行", async () => {
+  await bench("openai-compatible", async (one) => {
+    const refs: ExactRef<"memory">[] = [];
+    for (const name of ["ONE", "TWO", "THREE"]) refs.push(await remember(one.runtime, `MEMORY ${name} ${"word ".repeat(120)}`));
+    const recall = (pinned: typeof refs) => ({ agent: { memory: { ...MEMORY, pinned, budgetTokens: 700 } } });
+    await one.run("FIRST TASK", [], recall([refs[0]!]));
+    await one.run("SECOND TASK", [], recall([refs[1]!]));
+    expect(last(one)).toMatch(/MEMORY ONE[^]*SECOND TASK[^]*MEMORY TWO/);
+    const seen = await one.run("THIRD TASK", [], recall([refs[1]!, refs[2]!]));
+    expect(last(one)).not.toContain("MEMORY ONE");
+    expect(last(one)).toMatch(/THIRD TASK[^]*MEMORY TWO[^]*MEMORY THREE/);
+    expect(seen.find((event) => event.type === "memory-recalled")).toMatchObject({ injected: [{ id: refs[1]!.id }, { id: refs[2]!.id }], omitted: [] });
+    const again = await one.run("FOURTH TASK", [], recall([refs[1]!]));
+    expect(times(last(one), "MEMORY TWO")).toBe(1);
+    expect(again.find((event) => event.type === "memory-recalled")).toMatchObject({ injected: [{ id: refs[1]!.id }], omitted: [] });
+  }, { memoryAuthority: createLocalMemoryAuthority() });
+});
+
+it("App 自己换了打包器：它看不到留着的记忆，这一跑要说的每样都交给它", async () => {
+  const packed: string[] = [];
+  await bench("openai-compatible", async (one) => {
+    const agent = { ...board(await text(one.runtime, "BOARD ONE")), memory: { ...MEMORY, pinned: [await remember(one.runtime, "MEMORY AMBER")] } };
+    await one.run("FIRST TASK", [reading("a")], { agent });
+    await one.run("SECOND TASK", [], { agent });
+    expect(last(one)).toMatch(/SECOND TASK[^]*BOARD ONE[^]*MEMORY AMBER/);
+    expect(times(last(one), "MEMORY AMBER")).toBe(1);
+    expect(packed.at(-1)).toContain("BOARD ONE");
+    expect(packed.join()).not.toContain("AMBER");
+  }, { memoryAuthority: createLocalMemoryAuthority(), slots: { "context-pack": { implementation: "test-pack", version: "1", impl: (input: Parameters<typeof assembleAgentContext>[0]) => {
+    packed.push(JSON.stringify([input.conversation, input.mounted]));
+    return assembleAgentContext(input);
+  } } } });
+});
+
+it("名字写得不对、一次用两回，开跑前就说", async () => {
+  await bench("openai-compatible", async (one) => {
+    const ref = await text(one.runtime, "BOARD ONE"), other = await text(one.runtime, "BOARD TWO");
+    for (const stays of ["", "two words", "x".repeat(65)]) await expect(one.run("TASK", [], { agent: board(ref, stays) })).rejects.toMatchObject({ code: "AGENT_START_INVALID" });
+    await expect(one.run("TASK", [], { agent: { mount: { textResources: [ref, other].map((one) => ({ ref: one, as: "original" as const, stays: "board" })) } } }))
+      .rejects.toMatchObject({ code: "AGENT_START_INVALID" });
+    expect(one.bodies).toHaveLength(0);
+  });
+});

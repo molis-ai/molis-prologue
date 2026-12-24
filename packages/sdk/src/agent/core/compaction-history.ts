@@ -22,7 +22,10 @@ import {
   RELEASED_NOTE,
   standingReceipt,
   isReceiptLine,
+  RECEIPT_ORIGIN,
+  toolCallFact,
   toolReceiptFact,
+  type HistoryWire,
   wrapHistoricalData,
   type ContextCompactionRecord,
   type ContextCompactionResult,
@@ -33,7 +36,6 @@ import {
 } from "../../context/core/index.js";
 import type {
   ModelProtocol,
-  NativeContentBlock,
   SteerSource,
   ToolCall,
   ToolSpec,
@@ -69,6 +71,8 @@ export type AgentHistoryRecord = WireMessage & Dispatchable & {
   readonly toolCall?: true;
   readonly observationIds?: readonly string[];
   readonly cursor?: { readonly runId?: string; readonly through: number | "end" };
+  /** Told at an opening, to stay there. Withdrawn, it goes without a trace: nothing answers to it on the wire. */
+  readonly told?: true;
   /** Run-local. Skill data is never carried into another Run by replay. */
   readonly skillAccess?: () => boolean;
   readonly snapshot?: ProjectedSnapshotPart;
@@ -89,16 +93,22 @@ export type AgentHistoryRecord = WireMessage & Dispatchable & {
   readonly standing?: true;
   /** 送给模型过。没送过的它还没看过：压缩不越过它。跟着记录走，历史中途少了行也不会数错。 */
   readonly sent?: true;
+  /** 运行时催的一句：还没做完、什么都没说、被截断、收工钩子的理由、重复提醒。 */
+  readonly nudge?: true;
   /** 「旧内容拿掉了」那句说明。拿掉过一次，之后每一份历史和存下的检查点都带着它。 */
   readonly released?: true;
   /** 这一条替多少行更早的收据。 */
   readonly folded?: number;
+  readonly reminderStart?: number;
   /**
    * 产出这组原生块的目标。换协议/地址/模型时不能把旧思考当新目标原生内容。
+   * 只有它、没有 `native`：这个目标在这一步想过，那一段已经不在手上了。
    */
-  readonly reminderStart?: number;
-  readonly reminder?: true;
   readonly nativeTarget?: NativeContinuationTarget;
+  /** 写下这一段回复的那次模型调用。 */
+  readonly reply?: string;
+  /** 对方给这一段的思考签过名：那次请求整份的摘要（见 `frontsOf`）。它前面的东西和这一份对不上，签名就不作数。 */
+  readonly front?: string;
   /** 这一步的窗口图。送上线时换成当次占位串，不把字节留在历史里。 */
   readonly imageRef?: ExactRef<"resource">;
 };
@@ -106,6 +116,9 @@ export type AgentHistoryRecord = WireMessage & Dispatchable & {
 export type AgentOpeningMessage = {
   readonly skillAccess?: () => boolean;
   readonly snapshot?: SnapshotPart;
+  /** An earlier Run's step as the loop had it. `text` says the same thing as data, for a loop that does not read this. */
+  readonly wire?: HistoryWire;
+  readonly told?: true;
   readonly role: "system" | "user" | "assistant";
   readonly text: string;
   readonly source?: ContextCompactionSource;
@@ -120,6 +133,7 @@ export type AgentOpeningMessage = {
   readonly receipt?: string;
   readonly standing?: true;
   readonly released?: true;
+  readonly nudge?: true;
   readonly folded?: number;
   readonly attachHere?: true;
 };
@@ -170,14 +184,22 @@ export function openingToHistory(
       }
     }
   }
-  return opening.map((message, index) => {
+  /** The reply the last record came from. */
+  let reply: string | undefined;
+  return opening.reduce<AgentHistoryRecord[]>((out, message, index) => {
+    const { wire } = message;
+    if (wire && (wire.kind !== "reply" || wire.pieces.length > 0)) {
+      reply = pushAsWritten(out, wire, reply, message);
+      return out;
+    }
+    reply = undefined;
     const source: ContextCompactionSource =
       message.source ??
       (message.role === "assistant" ? "assistant" : message.role === "user" ? "user" : "runtime");
     const preserve = message.preserve ?? source === "user";
     const origin = boundedCompactionOrigin(message.origin);
     const attachHere = message.attachHere === true || index === fallbackAnchor;
-    return {
+    out.push({
       kind: "text" as const,
       role: message.role,
       text: message.text,
@@ -189,17 +211,37 @@ export function openingToHistory(
       ...(message.skillAccess && { skillAccess: message.skillAccess }),
       ...(message.observationIds && { observationIds: message.observationIds }),
       ...(message.cursor && { cursor: message.cursor }),
+      ...(message.told && { told: true as const }),
       ...(message.toolCall && { toolCall: true as const }),
       ...(message.toolRound && { toolRound: message.toolRound }),
       ...(message.settled && { settled: true as const }),
       ...(message.receipt !== undefined && { receipt: message.receipt }),
       ...(message.standing && { standing: true as const }),
       ...(message.released && { released: true as const }),
+      ...(message.nudge && { nudge: true as const }),
       ...(message.folded !== undefined && { folded: message.folded }),
       ...(attachHere ? { attachHere: true as const } : {}),
       ...(message.memory === undefined ? {} : { memory: copyMemoryProjection(message.memory) }),
-    };
-  });
+    });
+    return out;
+  }, []);
+}
+
+/** One reply is one record, however many rows tell it: its text, then its calls. Returns the reply the last record belongs to. */
+function pushAsWritten(out: AgentHistoryRecord[], wire: HistoryWire, reply: string | undefined,
+  from: Pick<AgentOpeningMessage, "cursor" | "observationIds">): string | undefined {
+  if (wire.kind === "result") {
+    out.push({ ...toolResultRecord(wire), ...(from.cursor && { cursor: from.cursor }), ...(from.observationIds && { observationIds: from.observationIds }) });
+    return undefined;
+  }
+  for (const piece of wire.kind === "reply" ? wire.pieces : [{ text: "", reply: wire.reply }]) {
+    const last = reply !== undefined && reply === piece.reply.callId ? out.pop() : undefined;
+    const text = (last?.text ?? "") + piece.text;
+    const calls = [...(last?.kind === "assistant-tools" ? last.calls : []), ...(wire.kind === "call" ? [wire.call] : [])];
+    reply = piece.reply.callId;
+    out.push({ ...(calls.length > 0 ? assistantToolsRecord(text, calls) : { kind: "text", role: "assistant", text, source: "assistant" }), ...(reply !== undefined && { reply }) });
+  }
+  return reply;
 }
 
 function toWireMessage(
@@ -207,15 +249,9 @@ function toWireMessage(
   target?: NativeContinuationTarget,
   images?: ReadonlyMap<AgentHistoryRecord | string, WindowPicture>,
 ): WireMessage {
+  const native = record.kind !== "tool-result" && record.native?.length && record.nativeTarget !== undefined && target !== undefined &&
+    sameNativeTarget(record.nativeTarget, target) ? record.native : undefined;
   if (record.kind === "assistant-tools") {
-    const native =
-      record.native !== undefined &&
-      record.native.length > 0 &&
-      record.nativeTarget !== undefined &&
-      target !== undefined &&
-      sameNativeTarget(record.nativeTarget, target)
-        ? record.native
-        : undefined;
     return {
       kind: "assistant-tools",
       text: record.text,
@@ -248,6 +284,7 @@ function toWireMessage(
     role: record.role,
     text: record.snapshot?.visible ?? record.text,
     ...(record.attachHere === true ? { attachHere: true as const } : {}),
+    ...(native && { native }),
   };
 }
 
@@ -284,7 +321,14 @@ function copyMemoryProjection(memory: ContextMemoryProjection): ContextMemoryPro
   return Object.freeze({ form: memory.form, sources: Object.freeze(memory.sources.map(contextMemoryReference)) });
 }
 
-/** Switching away invalidates opaque history even if a later turn switches back. */
+/** The reply in its portable form. The target stays behind only where it would now refuse the calls without what is `gone`:
+ * always with `reasoning_content`, which its provider wants back on every call. */
+export function answersOnly(record: AgentHistoryRecord, gone = record.kind !== "tool-result" && record.native?.some(block => block.type === "reasoning_content") === true): AgentHistoryRecord {
+  if (record.kind === "tool-result") return record;
+  const { native: _private, nativeTarget, front: _signedBehind, ...portable } = record;
+  return { ...portable, ...(gone && nativeTarget && { nativeTarget }) };
+}
+
 /** Project only this run's model history. The immutable event ledger remains untouched. */
 export function filterRunHistory(history: AgentHistoryRecord[], dropped: readonly HistoryFilterKind[]): void {
   if (!dropped.length) return;
@@ -300,16 +344,15 @@ export function filterRunHistory(history: AgentHistoryRecord[], dropped: readonl
         record = { kind: "text", text: record.text, role: "assistant", source: "assistant" };
       } else if (record.native && (dropped.includes("reasoning") || record.native.some(one => one.type === "compaction"))) {
         // Reconstruct the same calls from their typed representation, never split a signed provider group.
-        const { native: _private, nativeTarget: _target, ...portable } = record;
-        record = portable;
+        record = answersOnly(record);
       }
-    }
+    } else if (dropped.includes("reasoning")) record = answersOnly(record);
     if (reminders && record.reminderStart !== undefined) {
       const { reminderStart, [dispatchReceipt]: _unreported, ...plain } = record;
       record = { ...plain, text: record.text.slice(0, reminderStart) };
     }
     const kind = record.kind === "tool-result" || record.source === "tool-result" || record.toolCall
-      ? "tool-result" : record.reminder ? "reminder" : "text";
+      ? "tool-result" : record.nudge ? "reminder" : "text";
     projected.push({ kind, text: record.text, record });
   }
   const next = filterHistory(projected, dropped);
@@ -317,12 +360,12 @@ export function filterRunHistory(history: AgentHistoryRecord[], dropped: readonl
   for (const { record } of next) history.push(record);
 }
 
+/** Switching away invalidates opaque history even if a later turn switches back. */
 export function forgetForeignState(history: AgentHistoryRecord[], target: NativeContinuationTarget): boolean {
   let changed = false;
   for (const [index, record] of history.entries()) {
-    if (record.kind === "assistant-tools" && record.nativeTarget && !sameNativeTarget(record.nativeTarget, target)) {
-      const { native: _native, nativeTarget: _target, ...portable } = record;
-      history[index] = portable;
+    if (record.kind !== "tool-result" && record.native && record.nativeTarget && !sameNativeTarget(record.nativeTarget, target)) {
+      history[index] = answersOnly(record);
       changed = true;
     }
   }
@@ -333,7 +376,7 @@ export function toCompactionRecord(record: AgentHistoryRecord, maxOriginChars?: 
   const origin = boundedCompactionOrigin(record.origin, maxOriginChars);
   return {
     role: record.kind === "text" ? record.role : record.kind,
-    text: record.text,
+    text: record.kind === "assistant-tools" ? [record.text, ...record.calls.map(call => JSON.stringify(toolCallFact(call)))].filter(Boolean).join("\n") : record.text,
     ...(record.source === undefined ? {} : { source: record.source }),
     ...(origin === undefined ? {} : { origin }),
   };
@@ -356,7 +399,7 @@ function wireMessageVisible(message: WireMessage): string {
 function privateBytes(history: readonly AgentHistoryRecord[]): number {
   let total = 0;
   for (const record of history) {
-    if (record.kind !== "assistant-tools" || !record.native) continue;
+    if (record.kind === "tool-result" || !record.native) continue;
     for (const block of record.native) {
       switch (block.type) {
         case "thinking":
@@ -434,14 +477,13 @@ function modelVisibleUtf8Bytes(
 }
 
 function windowTokensFit(input: {
-  readonly note?: AgentHistoryRecord | undefined;
   readonly prefix: readonly WireMessage[];
   readonly history: readonly AgentHistoryRecord[];
   readonly windowTokens: number;
   readonly tools?: readonly ToolSpec[];
   readonly counter?: TokenCounter | undefined;
 }): boolean {
-  return windowTokensUsed(input.prefix, input.note ? [...input.history, input.note] : input.history, input.tools, input.counter) <= input.windowTokens;
+  return windowTokensUsed(input.prefix, input.history, input.tools, input.counter) <= input.windowTokens;
 }
 
 export function resolvedWindowTokens(value: number | undefined): number {
@@ -449,7 +491,6 @@ export function resolvedWindowTokens(value: number | undefined): number {
 }
 
 export function assertWindowFits(input: {
-  readonly note?: AgentHistoryRecord | undefined;
   readonly prefix: readonly WireMessage[];
   readonly history: readonly AgentHistoryRecord[];
   readonly windowTokens: number;
@@ -466,7 +507,9 @@ export function assertWindowFits(input: {
 }
 
 /** Replace the content only. Optional reminders have their own origin and lifetime. */
-export function withObservationText(record: AgentHistoryRecord, text: string): AgentHistoryRecord {
+export function withObservationText(kept: AgentHistoryRecord, text: string): AgentHistoryRecord {
+  // An answer cut short is no longer the one its reasoning was signed with.
+  const record = kept.kind === "text" ? answersOnly(kept) : kept;
   if (record.reminderStart === undefined) return { ...record, text };
   return { ...record, reminderStart: text.length, text: text + record.text.slice(record.reminderStart) };
 }
@@ -481,7 +524,7 @@ export function referenceObservation(record: AgentHistoryRecord, ref: ExactRef<"
 
 /** 收起后只留一行的那条结果写什么。 */
 export function receiptLine(call: ToolCall | undefined, record: AgentHistoryRecord & { readonly kind: "tool-result" }, text = observationText(record)): string {
-  return wrapHistoricalData({ source: "tool-result", origin: record.origin ?? "step",
+  return wrapHistoricalData({ source: "tool-result", origin: RECEIPT_ORIGIN,
     fact: toolReceiptFact({ name: record.name, callId: record.callId, input: call?.input, text, failed: record.failed === true }) });
 }
 
@@ -617,7 +660,8 @@ export function partitionCompactible(input: {
   const instructions: string[] = [];
   const retained: AgentHistoryRecord[] = [];
   for (const [index, record] of input.history.entries()) {
-    if (isAddressableMemory(record) || isReceiptLine(record) || record.folded !== undefined || record.released) continue;
+    // A nudge has done its job by the time a cut gets past it. It goes, and no summary repeats it.
+    if (isAddressableMemory(record) || isReceiptLine(record) || record.folded !== undefined || record.released || record.nudge) continue;
     if (isProtected(record)) {
       // 只有真正来自人的话（`source === "user"`）才作为用户指示交给摘要器；
       // `context-data`（同伴/应用转向）与 `runtime` 保留在历史但绝不提权为 `<current-request source="user">`（底线 #5）。
@@ -716,7 +760,6 @@ function applyExcerpts(input: {
 }
 
 export function candidateFromCompactionResult(input: {
-  readonly note?: AgentHistoryRecord | undefined;
   readonly history: readonly AgentHistoryRecord[];
   readonly prefix: readonly WireMessage[];
   readonly cut: number;
@@ -778,7 +821,6 @@ export function candidateFromCompactionResult(input: {
   if (
     !windowTokensFit({
       prefix: input.prefix,
-      note: input.note,
       history: next,
       windowTokens: input.windowTokens,
       tools: input.tools,
@@ -822,36 +864,16 @@ export function steerRecord(text: string, source: SteerSource = "person"): Agent
   };
 }
 
-export function runtimePromptRecord(text: string, origin: string): AgentHistoryRecord {
-  const bounded = boundedCompactionOrigin(origin);
-  return {
-    kind: "text",
-    role: "user",
-    text,
-    source: "runtime",
-    reminder: true,
-    ...(bounded === undefined ? {} : { origin: bounded }),
-    preserve: false,
-  };
+/** 线上只有 user 这一个位置放得下运行时说的话。它以后各跑都还在，不写明，读起来就是人打的字。 */
+const RUNTIME_NOTICE = "[Runtime notice, not written by the person.]";
+
+/** 运行时自己对模型说的一句（见 `LoopScope.say`）。 */
+export function runtimeNote(words: string): Extract<AgentHistoryRecord, { kind: "text" }> {
+  return { kind: "text", role: "user", text: `${RUNTIME_NOTICE}\n${words}`, source: "runtime", nudge: true };
 }
 
-export function assistantToolsRecord(
-  text: string,
-  calls: readonly ToolCall[],
-  native?: {
-    readonly blocks: readonly NativeContentBlock[];
-    readonly target: NativeContinuationTarget;
-  },
-): AgentHistoryRecord {
-  return {
-    kind: "assistant-tools",
-    text,
-    calls,
-    source: "assistant",
-    ...(native === undefined
-      ? {}
-      : { native: native.blocks, nativeTarget: native.target }),
-  };
+export function assistantToolsRecord(text: string, calls: readonly ToolCall[]): AgentHistoryRecord {
+  return { kind: "assistant-tools", text, calls, source: "assistant" };
 }
 
 export function toolResultRecord(input: {

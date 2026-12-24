@@ -26,6 +26,7 @@ export type {
   AgentControlState,
   AgentMode,
   AgentStartInput,
+  MountedText,
   FrozenStart,
   KnownModeName,
   ModeLimits,

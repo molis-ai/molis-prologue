@@ -1,3 +1,4 @@
+import { dialogue, pendingTools } from "./support/history-rows.js";
 import { describe, expect, it } from "vitest";
 import {
   createRuntime,
@@ -22,23 +23,6 @@ function says(text: string) {
   };
 }
 
-function dialogue(body: string | undefined): { role: string; content: string }[] {
-  if (body === undefined) {
-    return [];
-  }
-  const parsed = JSON.parse(body) as { messages?: { role?: unknown; content?: unknown }[] };
-  const out: { role: string; content: string }[] = [];
-  for (const message of parsed.messages ?? []) {
-    if (message.role === "user" || message.role === "assistant") {
-      out.push({
-        role: message.role,
-        content: typeof message.content === "string" ? message.content : "",
-      });
-    }
-  }
-  return out;
-}
-
 function spoken(body: string | undefined): { role: string; content: string }[] {
   return dialogue(body).filter((row) => !row.content.startsWith("[historical "));
 }
@@ -61,30 +45,6 @@ function historicalFacts(body: string | undefined): {
     });
   }
   return out;
-}
-
-function nativeHistoryTools(body: string | undefined): boolean {
-  if (body === undefined) {
-    return false;
-  }
-  const parsed = JSON.parse(body) as {
-    messages?: { role?: unknown; tool_calls?: unknown; content?: unknown }[];
-  };
-  for (const message of parsed.messages ?? []) {
-    if (message.role === "tool" || message.tool_calls !== undefined) {
-      return true;
-    }
-    if (!Array.isArray(message.content)) {
-      continue;
-    }
-    for (const block of message.content) {
-      const type = (block as { type?: unknown }).type;
-      if (type === "tool_use" || type === "tool_result") {
-        return true;
-      }
-    }
-  }
-  return false;
 }
 
 function terminal(run: Run): Promise<ModelEvent> {
@@ -316,7 +276,7 @@ describe("显式 history: session 续聊", () => {
     second.run.subscribe((event) => secondEvents.push(event));
     await terminal(second.run);
 
-    expect(nativeHistoryTools(probe.bodies?.[2])).toBe(false);
+    expect(pendingTools(probe.bodies?.[2])).toBe(false);
     expect(spoken(probe.bodies?.[2])).toEqual([
       { role: "user", content: "TOKEN-ALPHA" },
       { role: "assistant", content: "TOKEN-BETA" },

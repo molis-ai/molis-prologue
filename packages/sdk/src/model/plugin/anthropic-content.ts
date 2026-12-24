@@ -332,7 +332,8 @@ function materialize(held: OpenBlock | undefined): NativeContentBlock | undefine
     return undefined;
   }
   if (held.kind === "thinking") {
-    if (held.thinking.length < 1 || held.signature.length < 1) {
+    // The words may be kept back: a block with a signature and no text is whole, and goes back as it came. Unsigned, it is not.
+    if (held.signature.length < 1) {
       return undefined;
     }
     return { type: "thinking", thinking: held.thinking, signature: held.signature };

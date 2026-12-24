@@ -1,8 +1,8 @@
-import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
 import {
   type CandidateBox,
   DEFAULT_MEMORY_POLICY_BUDGETS, type MemoryModelOrigin, type MemoryStore, type MemoryReadMode, type MemoryContextItem,
-  type RecallHit, type RecallResult, type MemoryReadSnapshot,
+  type RecallHit, type RecallResult, type MemoryReadSnapshot, type MemoryRecord,
 } from "../../memory/core/index.js";
 import {
   contextItem, createConservativeCounter, fitMemoryItems, measureMemoryMessages, packContext,
@@ -10,7 +10,7 @@ import {
   type MemoryMessageMeasurement, type TokenCounter,
 } from "../../context/core/index.js";
 import type { FrozenStart } from "./start-input.js";
-import type { ModelEvent, ModelMessage } from "../../model/core/index.js";
+import type { ModelEvent, ModelMessage, OpeningTold } from "../../model/core/index.js";
 import { RunMemoryAdmission, memoryAssociation as association } from "./agent-memory-admission.js";
 
 /** 一次开跑挑中的记忆。只有引用和版本。 */
@@ -78,6 +78,12 @@ function emptyResident(receiptId: string): MemorySelection {
       retrieval: { receiptId, outcome: "none" } } };
 }
 
+/** The scopes and namespaces this Run was narrowed to bind a memory named by reference too. */
+function withinRecipe(recipe: FrozenStart["memory"], entry: MemoryRecord): boolean {
+  return (recipe.filter === undefined || recipe.filter.namespace.includes(entry.meta.namespace ?? null)) &&
+    (recipe.scopes === undefined || recipe.scopes.some(one => one.scope === entry.scope && one.owner === entry.owner));
+}
+
 /** All selected sources pass through the same admission and live authority checks. */
 async function selectOpeningMemory(input: MemorySelectionInput): Promise<readonly MemorySelection[]> {
   const { memory: recipe } = input.frozen;
@@ -105,8 +111,7 @@ async function selectOpeningMemory(input: MemorySelectionInput): Promise<readonl
     const byId = new Map(records.map(entry => [entry.ref.id, entry]));
     for (const ref of recipe.pinned) {
       const entry = byId.get(ref.id);
-      if (!entry || (recipe.filter && !recipe.filter.namespace.includes(entry.meta.namespace ?? null))
-        || (recipe.scopes && !scopes.some(scope => scope.scope === entry.scope && scope.owner === entry.owner))) unavailable.push(ref.id);
+      if (!entry || !withinRecipe(recipe, entry)) unavailable.push(ref.id);
       else hits.push({ entry, score: 1, by: "reference" });
     }
     selections.push({ receiptId: input.receiptId, readMode, hits,
@@ -174,9 +179,36 @@ export async function chooseMemory(input: MemorySelectionInput): Promise<Selecte
     budgetTokens: Math.min(budgetTokens, items.length === 0 ? DEFAULT_MEMORY_POLICY_BUDGETS.budgetTokens : Number.MAX_SAFE_INTEGER) });
 }
 
+/** A memory told at an earlier opening, as it reads now, with the permission it was read under. */
+export interface StandingMemory { readonly item: ContextItem; readonly snapshot: MemoryReadSnapshot }
+type ToldMemory = Extract<OpeningTold, { kind: "memory" }>;
+
+/**
+ * Read again what earlier openings told and left standing: the ledger holds the reference only. What was changed, deleted, paused or
+ * may no longer be read is not among it, and neither is anything when the question cannot be settled.
+ */
+export async function readStandingMemory(input: Pick<MemorySelectionInput, "modelOrigin" | "maxUntrustedChars" | "frozen" | "memory">,
+  told: readonly ToldMemory[]): Promise<readonly StandingMemory[]> {
+  if (told.length < 1) return [];
+  try {
+    const found: (ToldMemory & { readonly ref: ExactRef<"memory"> })[] = [];
+    for (const readMode of new Set(told.map(one => one.readMode))) {
+      const asked = told.filter(one => one.readMode === readMode).map(one => ({ ...one, ref: mintRef("memory", one.memory) }));
+      const versions = new Map((await input.memory.memory.getMany(asked.map(one => one.ref), { readMode }))
+        .filter(entry => withinRecipe(input.frozen.memory, entry)).map(entry => [entry.ref.id, entry.version]));
+      found.push(...asked.filter(one => versions.get(one.memory) === one.version));
+    }
+    const entries = new Map((await input.memory.contextItems(found, input.frozen.memory.budgetChars ?? Number.MAX_SAFE_INTEGER)).map(entry => [entry.ref.id, entry]));
+    if (entries.size < found.length) return [];
+    const snapshots = input.memory.captureReads(found);
+    return found.map((one, at) => ({ snapshot: snapshots[at]!, item: projectMemoryEntry(input, entries.get(one.memory)!, snapshots[at]!, one.receiptId) }));
+  } catch { return []; }
+}
+
 /** One Run's canonical selection and final-use gate. It owns no persistent ledger. */
 export function createRunMemoryContext(input: {
   readonly selected: SelectedRunMemory | undefined;
+  readonly standing?: readonly StandingMemory[];
   readonly checkReads: RunMemoryBinding["checkReads"] | undefined;
   readonly refreshReads: RunMemoryBinding["refreshReads"] | undefined;
   readonly counter?: TokenCounter;
@@ -185,8 +217,11 @@ export function createRunMemoryContext(input: {
 }) {
   const counting = input.counter ?? createConservativeCounter();
   const counter = Object.freeze({ basis: counting.basis, count: counting.count.bind(counting) });
-  const admission = new RunMemoryAdmission(input.selected, counter, input.budgetTokens);
-  const fitted = fitMemoryItems({ items: input.selected?.items ?? [], counter, budgetTokens: admission.budgetTokens });
+  const admission = new RunMemoryAdmission(input.selected, counter, input.budgetTokens, input.standing);
+  /** What stood when this Run opened. It is not told again. */
+  const standing = admission.canonical;
+  const stands = (id: string, version: number): boolean => standing.some(item => item.memory!.ref.id === id && item.memory!.version === version);
+  const fitted = fitMemoryItems({ items: (input.selected?.items ?? []).filter(item => !stands(item.memory!.ref.id, item.memory!.version)), counter, budgetTokens: admission.remainingTokens });
   const measure = (messages: readonly MemoryMessageProjection[], budget = admission.budgetTokens) =>
     measureMemoryMessages({ messages, canonical: admission.canonical, counter, budgetTokens: budget });
   const authorizeCurrent = async (measurement: MemoryMessageMeasurement): Promise<() => void> => {
@@ -203,7 +238,7 @@ export function createRunMemoryContext(input: {
   };
   return Object.freeze({
     get canonical() { return admission.canonical; }, counter,
-    get budgetTokens() { return admission.budgetTokens; }, measure, admission,
+    get budgetTokens() { return admission.budgetTokens; }, measure, admission, standing,
     async assertCurrent(measurement: MemoryMessageMeasurement): Promise<() => void> {
       const fence = await authorizeCurrent(measurement);
       return () => {
@@ -241,7 +276,7 @@ export function createRunMemoryContext(input: {
     choices(pack: ContextPack): readonly MemoryChoice[] {
       const present = new Set(pack.items.flatMap((item) => item.memory === undefined ? [] : [association(item.memory)]));
       return Object.freeze((input.selected?.choices ?? []).map(({ receiptId, choice }) => {
-        const kept = (one: { id: string; version: number }) => present.has(JSON.stringify([receiptId, one.id, one.version]));
+        const kept = (one: { id: string; version: number }) => present.has(JSON.stringify([receiptId, one.id, one.version])) || stands(one.id, one.version);
         return Object.freeze({ ...choice, injected: Object.freeze(choice.injected.filter(kept)),
           omitted: Object.freeze([...choice.omitted, ...choice.injected.filter((one) => !kept(one))]) });
       }));

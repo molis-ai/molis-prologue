@@ -15,7 +15,7 @@ import { slotImpl } from "../../runtime/core/index.js";
 import { createAgentNetworkBoundary } from "../../agent/core/index.js";
 import { sessionCommands, createSession, isTerminalEventType, isTerminalRunState, type RunDriver } from "../../session/core/index.js";
 import { releaseSessionPackBinding } from "../../scenario-pack/core/index.js";
-import { budgetForAgent, runAgentLoop, visibleSkillCatalog, type AgentLoop, type PublishCheckpoint } from "../../agent/core/index.js";
+import { budgetForAgent, runAgentLoop, visibleSkillCatalog, type AgentLoop, type PublishCheckpoint, type RunThinking } from "../../agent/core/index.js";
 import { revalidateTextResourceBindings } from "../../agent/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
 import { armBackgroundWake, bindCollaborationRun, settleCollaborationAttempt } from "../../orchestration/core/index.js";
@@ -28,7 +28,7 @@ import { exitOutcome } from "../../agent/core/index.js";
  * （`agent-loop` 槽：这个 Session 选的优先，其次 Runtime 装的，最后内置的），收尾时把控制面落到终态。
  * 它由 `session.startRun` 调用；从这里往外的一切都走 Session 给的 `ctx`，不另开出口。
  */
-type AgentContextPublication = Pick<AgentLaunch, "memoryUsed" | "omittedOpenings" | "assembledContext">;
+type AgentContextPublication = Pick<AgentLaunch, "openingTold" | "memoryUsed" | "omittedOpenings" | "assembledContext">;
 
 export async function driveAgentRun(
   scope: Pick<
@@ -87,6 +87,7 @@ export async function driveAgentRun(
     | "evidence"
     | "runEffects"
     | "canReadObservation"
+    | "mayShow" | "thinking"
     | "invoker"
     | "remindedSkills"
     | "remindedSubagents"
@@ -280,7 +281,9 @@ export async function driveAgentRun(
           }
         });
       };
-      const loop = selectAgentLoop(scope, publish);
+      const loop = selectAgentLoop(scope, publish, launch.thinking.forRun({ id: ctx.runRef.id, may: launch.mayShow, memory: memoryContext,
+        // 换过角色、挂过资料源的那一跑不留：和它的摘要一样，换了读者、来源之后没有人能替它再核。
+        mayKeep: () => runCells.character === initialRole && launch.assertMounted === undefined }));
       const work = loop({
         wire: {
           ...(heldCompactor && { startSummary: async ({ start, transcript, listedTools, parentThrough, assertSources, messages, observation, signal }) => {
@@ -334,19 +337,22 @@ export async function driveAgentRun(
             const added = runCells.handoffMaterials ?? [];
             delete runCells.handoffMaterials;
             // These facts belong to the next model boundary, even when optional reminders are off.
-            const note = (text: string) => ({
-              role: "user" as const, source: "context-data" as const, preserve: true,
-              origin: "execution-update", text: wrapInputNote("app", text),
-            });
-            const continuations = scope.continuations.offer(ctx.runRef.id);
-            return [...added, ...updates,
-              ...continuations.map(item => ({ ...note(item.text), [dispatchReceipt]: { acknowledge: item.acknowledge } })),
-              ...scope.effectTreePause.takeNotes(ctx.runRef.id).map(note)];
+            const notes: { readonly text: string; readonly acknowledge?: () => void }[] = [...scope.continuations.offer(ctx.runRef.id),
+              ...scope.effectTreePause.takeNotes(ctx.runRef.id).map(text => ({ text }))];
+            // In the ledger too, as a letter that arrives here is: later Runs read it where it was said.
+            const atMs = notes.length > 0 ? (await scope.runtime.readClock()).wallTimeMs : 0;
+            for (const { text } of notes) ctx.emit({ type: "prompt", role: "user", source: "app", text, atMs });
+            return [...added, ...updates, ...notes.map(({ text, acknowledge }) => ({
+              role: "user" as const, source: "context-data" as const, preserve: true, origin: "execution-update", text: wrapInputNote("app", text),
+              ...(acknowledge && { [dispatchReceipt]: { acknowledge } }),
+            }))];
           },
         },
         work: {
           bindSkillAccess(names, tool) {
             const actor = runCells.character;
+            const { skill } = launch.mayShow(0);
+            for (const id of names) launch.thinking.showSkill(id, skill(id), true);
             return () => {
               if (runCells.character !== actor) return false;
               const visible = launch.splitSpecs().all.map(one => one.name);
@@ -701,17 +707,18 @@ export function watchAgentRun(
  * 这一轮交给哪份循环跑：装配时 `agent-loop` 槽换的那一份，没换就是内置那份。
  * 开 Run 这一刻取一次，之后这一轮就认它。
  */
-function selectAgentLoop(scope: Pick<RuntimeScope, "assembly" | "input">, publish?: PublishCheckpoint): AgentLoop {
-  return slotImpl<AgentLoop>(scope.assembly, scope.input.slots, "agent-loop") ?? (input => runAgentLoop(input, publish));
+function selectAgentLoop(scope: Pick<RuntimeScope, "assembly" | "input">, publish: PublishCheckpoint | undefined, thinking: RunThinking): AgentLoop {
+  return slotImpl<AgentLoop>(scope.assembly, scope.input.slots, "agent-loop") ?? (input => runAgentLoop(input, publish, thinking));
 }
 
 /** Publish this Run's context references; omission facts must be durable before model dispatch. */
 function publishAgentContext(
-  { memoryUsed, omittedOpenings, assembledContext }: AgentContextPublication,
+  { openingTold, memoryUsed, omittedOpenings, assembledContext }: AgentContextPublication,
   ctx: Pick<Parameters<RunDriver>[0], "emit" | "flushProgress">,
 ): Promise<void> | undefined {
   for (const choice of memoryUsed) ctx.emit({ type: "memory-recalled", ...choice });
   for (const omission of omittedOpenings) ctx.emit({ type: "history-projected", ...omission });
+  if (openingTold.length > 0) ctx.emit({ type: "opening-told", items: openingTold });
   publishMaterialEvents(ctx, assembledContext.pack.items, "context");
   return omittedOpenings.length > 0 ? ctx.flushProgress() : undefined;
 }

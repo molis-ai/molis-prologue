@@ -610,7 +610,7 @@ describe("同 Run 原生响应续接", () => {
     await started.runtime.shutdown();
   });
 
-  it("压缩按完整工具批次切：旧原生块随摘要移除，最近未压缩批次仍保留", async () => {
+  it("压缩按完整工具批次切：旧原生块随摘要移除，最近未压缩批次的调用仍保留，签过名的思考因前面换过而拿掉", async () => {
     const probe: MemoryHostPrepareProbe = {};
     const summary = "Keep recent native tool facts.";
     const sig = (batch: number) => `sig-batch-${batch}-UNIQUE`;
@@ -645,8 +645,9 @@ describe("同 Run 原生响应续接", () => {
     const final = probe.bodies?.at(-1) ?? "";
     expect(final).toContain(summary);
     expect(final).not.toContain(sig(1));
-    expect(final).toContain(sig(5));
-    expect(assistantBlocks(final).some((block) => block.type === "thinking")).toBe(true);
+    // 签名签的是它前面的每一个字：摘要换掉了前面，还带着它就是一次 400。
+    expect(final).not.toContain(sig(5));
+    expect(assistantBlocks(final).map((block) => block.type)).toEqual(["text", "tool_use"]);
     expect(started.olderTexts.length).toBeGreaterThan(0);
     await started.runtime.shutdown();
   });
