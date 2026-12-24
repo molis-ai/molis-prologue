@@ -30,7 +30,7 @@ import type { ModelMessage } from "../../model/core/index.js";
 import { type ExactRef, createPrologueError, isPrologueError, mintRef, stableStringify } from "../../kernel/core/index.js";
 import { findIdempotent, recordIdempotent, slotImpl } from "../../runtime/core/index.js";
 import { agentStartKey, freezeStart, snapshotAgentRequest } from "../../agent/core/index.js";
-import { assembleAgentContext, compactStoredHistory, namedSourceUsable, openThinking, openingsTold, readStandingMemory, tellOpening, type OpeningsTold, packToRecipeAndOpening, createSkillPreload, recordedOpening, withRunOpening, type SessionCompaction } from "../../agent/core/index.js";
+import { assembleAgentContext, compactStoredHistory, namedSourceUsable, type FrozenStart, openThinking, heldByMounts, openingsTold, readStandingMemory, tellOpening, type OpeningsTold, packToRecipeAndOpening, createSkillPreload, recordedOpening, withRunOpening, type SessionCompaction } from "../../agent/core/index.js";
 import { verifyRequiredTextMaterials, readFrozenTextMaterials } from "../../agent/core/index.js";
 import { freezePolicy } from "../../effect-policy/core/index.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
@@ -567,11 +567,11 @@ async function startAgentRunHere(
     // Not in a request that declares no tools: a provider refuses calls there.
     ...(offered.size > 0 && { sameWriting: { protocol: tools.start.protocol, model: tools.start.model, writtenBy, pages: offered.has("read-resource"), takes: thinking.takes } }),
   });
-  const { notice, texts: textMounted, items: openingTold } = tellOpening({ told, board: frozen.collaboration,
+  const { notice, texts: textMounted, items: openingTold, history: opened = tracked } = tellOpening({ told, board: frozen.collaboration,
     // An App's own pack may leave out what stood in the conversation: it is given everything this Run has to tell.
     history: packContext === assembleAgentContext ? tracked : undefined,
     texts: textResources, bindings: frozen.mount.textResources ?? [], maxChars: maxUntrustedChars });
-  const historyMessages = tracked && historyForPack(tracked);
+  const historyMessages = opened && historyForPack(opened);
   const mounted = [...searched, ...textMounted];
   /*
    * 已接受的注入**进这一轮的包**。Session 那一层只把它们并进 Run 记录
@@ -651,7 +651,9 @@ async function startAgentRunHere(
   // 出网为零。没装摘要器、或循环换成了 App 自己的，没有人保证先压，照旧在这里失败。
   const compactedConversationTokens = recipe.heldCompactor !== undefined &&
     slotImpl(scope.assembly, scope.input.slots, "agent-loop") === undefined
-    ? Math.floor(recipe.windowTokens * config.context.compaction.keepTailRatio) : undefined;
+    // What this Run mounts and the conversation already says is held as well: no compaction makes room out of it.
+    ? Math.floor(recipe.windowTokens * config.context.compaction.keepTailRatio) + (opened ?? []).reduce((sum, row) => row.told && row.preserve ? sum + tokenCounter.count(row.text).tokens : sum, 0)
+    : undefined;
   const packFor = async (who: FrozenCharacter) => {
     const directory = preload?.project(who);
     const assembled = await packContext({
@@ -718,11 +720,13 @@ async function startAgentRunHere(
    */
   const splitPack = (one: typeof assembledContext.pack) => packToRecipeAndOpening(one, memoryContext.canonical, preload?.access, frozen.memory.stays);
   const split = splitPack(assembledContext.pack);
+  /** The letters that fitted, in the order the model reads them. The others are accepted too, as not read. */
+  const openedWith = assembledContext.pack.items.flatMap(item => item.envelope ? [item.envelope.id] : []);
   tools.toolSpecs(); // 开跑前算一遍工具面：参数分支点了没登记的参数（SCENARIO_PACK_INVALID）是配错，在 Run 起来前失败、零模型调用。
   // 排队输入最后才接上：Session 开跑那一刻真正带走的才进开场（撤回的那一句不进模型）。
   // 不带历史开的一跑两边都是空的，也算没变：它存下的检查点照样给下一跑用。
   const unchanged = keepsHistory(historyMessages ?? [], assembledContext.pack.conversation);
-  const openingWith = (kept: typeof carried) => withRunOpening(assembledContext.pack, split.opening, kept, unchanged ? tracked : undefined, notice);
+  const openingWith = (kept: typeof carried) => withRunOpening(assembledContext.pack, split.opening, kept, unchanged ? opened : undefined, notice);
   // The reference only, in the order they were told. Memory is told only when this Run says it stays.
   if (frozen.memory.stays) for (const { memory } of assembledContext.pack.items) {
     if (memory) openingTold.push({ kind: "memory", memory: memory.ref.id, version: memory.version, readMode: memoryContext.admission.mode(memory), receiptId: memory.receiptId });
@@ -792,7 +796,7 @@ async function startAgentRunHere(
           child: forkParentOf(session) !== undefined });
         return driveAgentRun(scope, launch, runCells, ctx);
       },
-      { carry: carried.map((one) => one.inputId), injections: injectedSnapshot.map(one => one.envelope.id),
+      { carry: carried.map((one) => one.inputId), injections: [...openedWith.map(id => ({ id })), ...injected.flatMap(({ envelope: { id } }) => openedWith.includes(id) ? [] : [{ id, unread: true as const }])],
         onCarried: (taken) => {
           const kept = new Set(taken);
           for (const one of carried) if (!kept.has(one.inputId)) runCells.carryDropped.add(one.inputId);
@@ -903,7 +907,7 @@ function openHistory(
 /** The history is open and belongs to exactly the Run described. Compact it and save where it reached. */
 async function compactOpened(
   scope: Pick<AgentStartScope, "runtime" | "resources" | "observations" | "workspace" | "tools" | "fireObserved" | "liveRuns" | "startingSessions" | "recoveringSessions">,
-  recipe: Parameters<typeof observationsUsable>[1] & Pick<AgentLaunch, "config" | "heldCompactor" | "windowTokens" | "compactAboveTokens">,
+  recipe: Parameters<typeof observationsUsable>[1] & Pick<AgentLaunch, "config" | "heldCompactor" | "windowTokens" | "compactAboveTokens"> & { readonly resolved: FrozenStart },
   character: string,
   opened: { readonly conversation: Awaited<ReturnType<AgentLaunch["session"]["conversation"]>> | undefined; readonly checkpoint: AgentLaunch["checkpoint"] },
   signal: AbortSignal,
@@ -926,8 +930,13 @@ async function compactOpened(
   forgetUnusable(checkpoint, usable, (await scope.runtime.readClock()).wallTimeMs);
   // What is saved here outlives every permission to read memory: the memories told earlier are left out of it.
   const maxChars = untrustedCharLimit(config.context.maxUntrustedChars, recipe.windowTokens);
-  await told.read(checkpoint.snapshot?.covered, { resourceMaxBytes: config.resource.publish.maxBytes, ...(maxChars !== undefined && { maxUntrustedChars: maxChars }), now: () => scope.runtime.readClock() });
-  const tracked = openHistory(conversation.turns, checkpoint, { told: told.rows([], maxChars), ...(maxChars !== undefined && { maxUntrustedChars: maxChars }) });
+  const textLimits = { resourceMaxBytes: config.resource.publish.maxBytes, ...(maxChars !== undefined && { maxUntrustedChars: maxChars }), now: () => scope.runtime.readClock() };
+  await told.read(checkpoint.snapshot?.covered, textLimits);
+  // What the next Run mounts is held for it, as it is during a Run.
+  const bindings = (recipe.resolved.mount.textResources ?? []).filter(one => one.stays !== undefined);
+  const { history: tracked } = heldByMounts({ bindings, maxChars,
+    texts: await readFrozenTextMaterials({ ...textLimits, store: scope.resources, bindings, maxItems: config.resource.intake.maxItemsPerBatch }),
+    history: openHistory(conversation.turns, checkpoint, { told: told.rows([], maxChars), ...(maxChars !== undefined && { maxUntrustedChars: maxChars }) }) });
   const anchor = Math.max(1, (await session.replay(last)).length);
   const { compaction } = config.context;
   const outcome = await compactStoredHistory({

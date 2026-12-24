@@ -16,6 +16,7 @@ import type { RunBudget } from "./budget.js";
 import {
   candidateFromCompactionResult,
   coveredBy,
+  toldIn,
   firstUnseen,
   windowTokensUsed,
   compactionProjection,
@@ -148,7 +149,7 @@ export function createRelease(parts: CompactionParts): (limit?: number) => Promi
     if (publish) {
       const snapshots = next.history.filter(record => record.snapshot);
       try {
-        await publish({ covered, released: true, parts: snapshots.map(record => record.snapshot!.part),
+        await publish({ covered, told: toldIn(next.history), released: true, parts: snapshots.map(record => record.snapshot!.part),
           sources: [...new Set(snapshots.flatMap(record => record.observationIds ?? []))],
           volatile: snapshots.some(record => record.memory || record.skillAccess) }, () => {
           if (halted()) throw createPrologueError("CANCELLED", "The checkpoint is no longer current.");
@@ -377,7 +378,7 @@ export function createCompactOnce(parts: {
           const lastCheck = hasReferences || sources.length > 0 ? (await input.run.now()).wallTimeMs : 0;
           const parts = built.history.flatMap(record => record.snapshot ? [record.snapshot.part] : []);
           const covered = coveredBy(prepared.projected, built.history);
-          await publish({ parts, covered, sources, ...(built.history.some(record => record.released) && { released: true as const }), volatile: memory.length > 0 || skillAccess !== undefined }, () => {
+          await publish({ parts, covered, told: toldIn(built.history), sources, ...(built.history.some(record => record.released) && { released: true as const }), volatile: memory.length > 0 || skillAccess !== undefined }, () => {
             if (input.work.canUseObservation && sources.some(id => !input.work.canUseObservation!(id, lastCheck))) {
               lostSource = true;
               throw createPrologueError("RESOURCE_NOT_PUBLISHED", "An observation was withdrawn before the checkpoint commit.");

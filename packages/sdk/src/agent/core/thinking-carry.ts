@@ -8,15 +8,15 @@
  *
  * 分叉、交接出来的会话是另一条，从没有开始；子任务是自己的会话，各留各的。
  */
-import type { ReplySource, ThinkingStore } from "../../session/core/index.js";
+import { replyKey, type ReplySource, type ThinkingStore } from "../../session/core/index.js";
 import type { MemoryReadSnapshot } from "../../memory/core/index.js";
-import { sameNativeTarget, type ModelParams, type ModelTarget, type ResourceBinding, type ToolCall } from "../../model/core/index.js";
+import { sameNativeTarget, type ModelParams, type ModelTarget, type ResourceBinding } from "../../model/core/index.js";
 import type { ResourceStore } from "../../resource/core/index.js";
 import { isPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { memoryAssociation } from "./agent-memory-admission.js";
 import type { RunMemoryBinding, RunMemoryContext } from "./agent-memory-context.js";
 import { revalidateTextResourceBindings } from "./agent-materials.js";
-import { sameCalls, thinkingToKeep, thoughtOver, wantsThinking, type RunThinking } from "./thinking.js";
+import { thinkingToKeep, thoughtOver, wantsThinking, type RunThinking } from "./thinking.js";
 
 /** 模型看过、而且以后可能撤掉的。只有引用和版本，没有内容。 */
 export interface ShownToModel {
@@ -108,10 +108,9 @@ export async function openThinking(input: {
   const shown = copyOf(brings ? kept.shown : undefined);
 
   return {
-    /** 这一步能不能照原样送回去：思考在手上，或者它没有、对方也不要。 */
-    takes(reply: ReplySource, calls: readonly Pick<ToolCall, "id" | "input">[]): boolean {
-      const own = earlier.get(reply.callId ?? "");
-      if (own !== undefined) return sameCalls(own.native, calls);
+    /** 这一步能不能照原样送回去：对方不要思考，或者它本来就没有。思考在手上的先放行，接不接得上由 `bringThinking` 看着整段回复定。 */
+    takes(reply: ReplySource): boolean {
+      if (earlier.has(replyKey(reply) ?? "")) return true;
       // Messages 协议的思考账上看得见有没有；私有回传的那一种看不见，不知道就当有。
       return !wantsThinking(target, target.params) || (target.protocol === "anthropic-compatible" && reply.thought !== true);
     },

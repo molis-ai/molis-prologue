@@ -231,7 +231,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       ...(again === undefined ? {} : { rereadable: again }),
       ...(toolReferences && { toolReferences }),
       ...(windowImage === undefined ? {} : { imageRef: windowImage }),
-    }), cursor: { through: ++state.resultCount },
+    }), cursor: { through: { results: ++state.resultCount } },
       ...(skillAccess && { skillAccess }),
       ...(receipts.length && { [dispatchReceipt]: { acknowledge() { for (const accept of receipts) accept(); } } }),
       ...(reminded !== observation && { reminderStart: observation.length }),

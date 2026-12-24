@@ -31,13 +31,14 @@ import {
   wrapInputNote,
   type TrackedHistoryMessage,
   type ConversationHistoryMessage,
+  toldRow,
   type IgnoreRules,
   type InstructionFile,
   type NestedRule,
   type RelevanceJudge,
 } from "../../context/core/index.js";
 
-import type { AgentOpeningMessage } from "./compaction-history.js";
+import { toldName, type AgentOpeningMessage } from "./compaction-history.js";
 import type { QueuedInput } from "../../session/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
 import type { WorkspaceReader } from "../../workspace/core/index.js";
@@ -401,7 +402,8 @@ export function packToRecipeAndOpening(
     readonly preserve: boolean;
     readonly attachHere?: true;
     readonly memory?: ContextMemoryProjection;
-    readonly told?: true;
+    readonly told?: NonNullable<AgentOpeningMessage["told"]>;
+    readonly cursor?: NonNullable<AgentOpeningMessage["cursor"]>;
     readonly observationIds?: readonly string[];
     readonly skillAccess?: () => boolean;
   }[];
@@ -415,7 +417,8 @@ export function packToRecipeAndOpening(
     readonly preserve: boolean;
     readonly attachHere?: true;
     readonly memory?: ContextMemoryProjection;
-    readonly told?: true;
+    readonly told?: NonNullable<AgentOpeningMessage["told"]>;
+    readonly cursor?: NonNullable<AgentOpeningMessage["cursor"]>;
     readonly observationIds?: readonly string[];
     readonly skillAccess?: () => boolean;
   }[] = [];
@@ -429,6 +432,8 @@ export function packToRecipeAndOpening(
     }
   }
   const projection = canonical === undefined ? undefined : projectMemoryItems(pack.items, canonical);
+  /** How many parts each named text has shown so far. */
+  const parts = new Map<string, number>();
   for (const [index, item] of pack.items.entries()) {
     if (item.trust === "instruction" && item.source !== "user") {
       recipe.push({ role: "system", text: item.text, ...(item.zone === "dynamic" ? { zone: "dynamic" as const } : {}) });
@@ -436,18 +441,22 @@ export function packToRecipeAndOpening(
     }
     const origin = boundedCompactionOrigin(item.origin);
     const skillAccess = skills?.get(item);
+    const name = item.stays && toldName.text(item.stays.name), part = parts.get(name ?? "") ?? 0;
+    if (name !== undefined) parts.set(name, part + 1);
     (item.envelope ? letters : opening).push({
       role: "user",
       text: contextItemMessageText(item),
       source: compactionSourceFromPack(item.source),
-      // What stays in the conversation is not pinned there: the next compaction may take it, and then it is told again.
-      preserve: item.source === "user" || (item.required && !item.stays),
-      ...((item.stays || (memoryStays && item.memory)) && { told: true as const }),
+      // Required holds for as long as this Run lasts, whether the text goes with it or stays. Later Runs decide for themselves.
+      preserve: item.source === "user" || item.required,
+      ...(name !== undefined ? { told: { name: toldRow(name, part) } } : memoryStays && item.memory ? { told: { name: toldName.memory(item.memory.ref.id) } } : {}),
       ...(item.stays && { observationIds: [item.stays.resource] }),
       ...(index === lastUserIndex ? { attachHere: true as const } : {}),
       ...(skillAccess && { skillAccess }),
       ...(projection?.[index]?.memory === undefined ? {} : { memory: projection[index].memory }),
       ...(origin === undefined ? {} : { origin }),
+      // The ledger begins with these, in this order; one that did not fit comes behind them there (`startRun`).
+      ...(item.envelope && { cursor: { through: { entries: letters.length + 1 } } }),
     });
   }
   return { recipe, opening: [...letters, ...opening] };
@@ -465,7 +474,7 @@ export function recordedOpening(history: readonly ConversationHistoryMessage[], 
       preserve: message.preserve,
       ...(original?.snapshot && { snapshot: original.snapshot }),
       ...(original?.wire && { wire: original.wire }),
-      ...(original?.told && { told: true as const }),
+      ...(original?.told && { told: { name: toldRow(original.told.name, original.told.part), runId: original.told.runId } }),
       ...(original?.memory && { memory: original.memory }),
       ...(message.observationIds && { observationIds: message.observationIds }),
       ...(original?.cursor && { cursor: original.cursor }),

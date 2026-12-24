@@ -240,7 +240,7 @@ export function contextItemMessageText(item: Pick<ContextItem, "source" | "trust
         memory: { id: item.memory.ref.id, scope: item.memory.modelIdentity.scope },
       }),
       // It stays where it was told, so an older telling can stand further up. The model has to be able to tell which one holds.
-      ...(item.stays && { name: item.stays.name, holds: "until data with this name is told again" }), text: item.text });
+      ...(item.stays && { name: item.stays.name, holds: "unless data with this name is told again further down; then the newest one holds" }), text: item.text });
 }
 
 /**

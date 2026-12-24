@@ -279,8 +279,9 @@ export interface SessionCommands {
    * 开一跑。`options.carry` 是装配根用的：把会话排队里的这几条带进这一跑——在写链里只带走此刻**还排着**的那几条，
    * 开始记录与「已带走」同一笔提交；已经撤回或被别的一跑带走的那几条不带、也不让这一次起不来。真正带走了哪几条，
    * 在 Run 起来之前经 `options.onCarried` 交回（驱动器开跑前就知道），调用方照它定这一跑发给模型的内容。
+   * `options.injections` 是这一跑收下的信，按开场里的先后；`unread` 的那几封没放进开场，排在最后，账上写明没读到。
    */
-  startRun(input: StartRunInput, drive?: RunDriver, options?: { readonly registration?: ChildRegistration; readonly carry?: readonly string[]; readonly onCarried?: (taken: readonly string[]) => void; readonly injections?: readonly string[]; readonly allowQueuedOpening?: true; readonly requiredInput?: string; readonly assertBeforeAccept?: () => void }): Promise<Run>;
+  startRun(input: StartRunInput, drive?: RunDriver, options?: { readonly registration?: ChildRegistration; readonly carry?: readonly string[]; readonly onCarried?: (taken: readonly string[]) => void; readonly injections?: readonly { readonly id: string; readonly unread?: true }[]; readonly allowQueuedOpening?: true; readonly requiredInput?: string; readonly assertBeforeAccept?: () => void }): Promise<Run>;
   /** 接一本已终态事件账。分叉和导入用；**不是给业务代码伪造历史的口子**。 */
   adoptRun(runRef: ExactRef<"run">, events: readonly ModelEvent[]): Promise<void>;
   /**
@@ -758,7 +759,7 @@ function makeSession(
     state = "purged"; ephemeralLease?.purged();
   };
   async function launch(reserved: boolean, start: StartRunInput, drive?: RunDriver, options?: Parameters<SessionCommands["startRun"]>[2]): Promise<Run> {
-    const injectionIds = options?.injections === undefined ? undefined : new Set(options.injections);
+    const letters = options?.injections, injectionIds = letters && new Set(letters.map(one => one.id));
     const { assertBeforeAccept, allowQueuedOpening } = options ?? {};
     const stillCurrent = deps.lifecycle.capture(ref);
     const beforeAccept = () => {
@@ -788,7 +789,9 @@ function makeSession(
           assertAssembled(deps.assembled, "workspace", "Reading a project");
         }
         // 只消费装配根已经打包的注入，迟到注入留给模型边界。
-        const carried = (await readInjected()).filter(one => injectionIds === undefined || injectionIds.has(one.envelope));
+        const pendingLetters = await readInjected();
+        const carried = letters === undefined ? pendingLetters
+          : letters.flatMap(({ id, unread }) => pendingLetters.filter(one => one.envelope === id).map(one => ({ ...one, ...(unread && { unread }) })));
         // 显式盖默认。合出来的那份和调用方直接写全一样，下面走同一条预检。
         const defaults = deps.modelParamDefaults?.(seed.id, start.protocol);
         const timeoutMs = start.timeoutMs ?? deps.modelTimeoutMs?.(seed.id);

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ModelEvent } from "../src/index.js";
 import { mintRef } from "../src/kernel/core/index.js";
-import { projectConversationTurn, writtenBy } from "../src/session/core/index.js";
-import { foldReceipts, historyForPack, historyWithCheckpoint, isReceiptLine, projectSnapshotPart } from "../src/context/core/index.js";
+import { openSessionCheckpoint, projectConversationTurn, writtenBy } from "../src/session/core/index.js";
+import { foldReceipts, historyForPack, historyWithCheckpoint, isReceiptLine, projectSnapshotPart, toldRow } from "../src/context/core/index.js";
 import { buildOpenAICompatibleBody } from "../src/model/plugin/openai-compatible.js";
 import { buildResponsesBody } from "../src/model/plugin/openai-responses.js";
 import { compactionProjection, openingToHistory, reduceBefore, toolResultRecord, assistantToolsRecord } from "../src/agent/core/compaction-history.js";
@@ -139,6 +139,50 @@ it("一步要写成调用加结果，得是一次回复里的几个调用、后�
   expect(kinds(asks("a"), asks("b"), bill("m1"), gives("a"), asks("c"), bill("m2"), gives("b"), gives("c"))).toEqual(Array(6).fill("text"));
   // A call that was lifted out of the text comes after the bill of the reply it was in.
   expect(kinds(says("Look."), bill("m1"), asks("lift"), gives("lift"), asks("c"), bill("m2"), gives("c"))).toEqual(["text", "text", "text", "c", "=c"]);
+});
+
+it("一个位置只有一行：能分开拿走的两行，位置或名字总有一样不同", () => {
+  const letter = (text: string, unread = false): Fact => ({ kind: "user", text, source: "peer", ...(unread && { unread: true }) });
+  const steer = (steerId: string): Fact => ({ kind: "user", text: steerId, steerId, unread: true });
+  const items = [{ kind: "text", name: "doc", resource: "r1", revision: 1, as: "original" }, { kind: "text", name: "plan", resource: "r2", revision: 1, as: "original" }] as const;
+  const rows = historyWithCheckpoint([turn("a", [letter("read 1"), letter("read 2"), letter("not read 1", true), letter("not read 2", true), said("go"), { kind: "told", items },
+    { kind: "assistant", text: "One." }, { kind: "runtime-said", text: "Go on." }, call("read", "c1"), call("read", "c2"), result("read", "c1", "x", { rereadable: true, outcome: "returned" }), result("read", "c2", "y", { rereadable: true, outcome: "returned" }),
+    steer("s1"), steer("s2"), { kind: "assistant", text: "Done." }])],
+  { told: (item) => [0, 1, 2].map((part) => ({ text: `part ${part}`, origin: "told", source: "context-data", told: { name: item.kind === "text" ? item.name : "", telling: item, part } })) });
+  const apart = rows.filter((row) => !row.preserve).map((row) => JSON.stringify([row.cursor!.through, row.told && toldRow(row.told.name, row.told.part)]));
+  expect(apart.length).toBeGreaterThan(14);
+  expect(new Set(apart).size).toBe(apart.length);
+});
+
+it("跑着的时候按结果数和写下它的那次调用记到哪里，读账时换成第几条；账上找不到就不算盖过", async () => {
+  const bill = (callId: string) => ({ type: "usage-recorded", callId, receipt: {} }) as unknown as ModelEvent;
+  const turns = [projectConversationTurn(mintRef("run", "r"), [
+    { type: "prompt", role: "user", text: "go", atMs: 1 }, { type: "text-delta", text: "A long reply." }, bill("m1"), { type: "runtime-said", text: "Go on." },
+    { type: "tool-call", call: { id: "a", name: "read", input: {} } }, bill("m2"), { type: "tool-result", callId: "a", name: "read", text: "out", outcome: "returned", rereadable: true },
+    { type: "text-delta", text: "Another." }, bill("m3"), { type: "completed" }])];
+  const reaches = async (through: object) => {
+    const rows = new Map<string, { version: number; metadata: Record<string, unknown>; body: Uint8Array }>([["run:s.r", { version: 1, metadata: { sessionId: "s", runId: "r", state: "completed", through: 9 }, body: new Uint8Array() }]]);
+    const at = ({ kind, id }: { kind: string; id: string }) => id === "s.r" ? "run:s.r" : `${kind}:${id}`;
+    const store = {
+      get: (address: { kind: string; id: string }) => Promise.resolve(rows.get(at(address))),
+      readSecure: (address: { kind: string; id: string }) => Promise.resolve(rows.get(at(address))!.body.slice()),
+      commit: ({ kind, id, metadata, secureBody }: { kind: string; id: string; metadata: Record<string, unknown>; secureBody: Uint8Array }) => {
+        rows.set(at({ kind, id }), { version: 1, metadata, body: secureBody.slice() });
+        return Promise.resolve({ version: 1 });
+      },
+    } as unknown as Parameters<typeof openSessionCheckpoint>[0]["store"];
+    const open = () => openSessionCheckpoint({ store, sessionId: "s", binding: "b", turns, contested: "replace" });
+    await (await open()).replace("r", 1, { volatile: false, released: true, parts: [], covered: [{ through: through as never }] }, () => undefined);
+    const { snapshot } = await open();
+    expect(snapshot).toBeDefined();
+    return snapshot!.covered.map((one) => one.through);
+  };
+  // go · A long reply. · Go on. · the call · its result · Another.
+  expect(await reaches({ results: 0, reply: "m1" })).toEqual([{ entries: 2 }]);
+  expect(await reaches({ results: 1 })).toEqual([{ entries: 5 }]);
+  expect(await reaches({ results: 1, reply: "m3" })).toEqual([{ entries: 6 }]);
+  expect(await reaches({ results: 1, reply: "nobody" })).toEqual([{ entries: 5 }]);
+  expect(await reaches({ results: 0, reply: "nobody" })).toEqual([]);
 });
 
 it("行数太多时最早的合成一条数目，一次退一批", () => {

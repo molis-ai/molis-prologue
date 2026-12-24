@@ -254,6 +254,8 @@ export type ModelEvent =
       original?: InputOriginal;
       /** Accepted cross-session injection consumed by this Run's original progress commit. */
       injection?: ExactRef<"envelope">;
+      /** This letter did not fit into what the Run opened with, so its model never saw it. A later Run reads it behind this one. */
+      unread?: true;
       /** 这一条针对的那条旧输入（例如纠正）。只记在账上，引擎不替 App 解释。 */
       about?: string;
       /** App 交来的幂等键。同键同内容只算一次。 */

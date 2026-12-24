@@ -856,7 +856,7 @@ export interface Runtime {
    *
    * 给的是下一跑会用的那份开始输入（角色、根、窗口、摘要器）：对不上的话，存下的那份下一跑不认，照原来的历史开。
    * 正在跑的会话报 `SESSION_RUN_ACTIVE`，改用那一跑的 `control.compact()`。摘要没写成就抛出原因，历史和上一份都不变。
-   * 人的话、每一笔做完的写入和命令各一行、结局不明的写入都留着；没有旧内容可收时回 `skipped`。
+   * 人的话、每一笔做完的写入和命令各一行、结局不明的写入、这份输入挂着的 `stays` 资料都留着；没有旧内容可收时回 `skipped`。
    */
   compactSession(input: Omit<Parameters<Runtime["startAgentRun"]>[0], "start" | "history" | "queued" | "onAccepted"> & {
     readonly start: Omit<StartRunInput, "messages">;

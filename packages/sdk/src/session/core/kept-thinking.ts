@@ -5,7 +5,7 @@ import { utf8ByteLength } from "../../context/core/index.js";
  * **一条会话想过的，留给它的下一跑：只放内存，只有这一处。**
  *
  * 下一跑把前面的步骤原样送回去，对方按前缀缓存的那一段才接得上；有的协议还要求连同思考一起送。所以一跑停下来时，它的历史里
- * 还带着的思考留在这里，按会话、按写下它的那次模型调用放好，跟着这台 Runtime 走：不进事件账、文件、日志、追踪、导出、错误，
+ * 还带着的思考留在这里，按会话、按写下它的那一跑和那次模型调用（`replyKey`）放好，跟着这台 Runtime 走：不进事件账、文件、日志、追踪、导出、错误，
  * 没有哪个 App 接口读得到，重启之后就没有了。会话归档、恢复、清除、交接（`createSessionLifecycle` 的 `onTransition`）和关机时丢掉。
  *
  * 整台 Runtime 一共留 16 MiB，比任何一个模型的窗口都大。超出时从最久没用的会话的最早一步丢起。
@@ -15,6 +15,8 @@ import { utf8ByteLength } from "../../context/core/index.js";
 const MAX_KEPT_BYTES = 16 * 1024 * 1024;
 
 export interface KeptStep {
+  /** 那一段回复自己的字。对不上的就不是它，思考和原生内容都不接。 */
+  readonly text: string;
   readonly native: readonly NativeContentBlock[];
   /** 对方给思考签了名：签的时候它前面是什么。前面换过一个字，签名就不作数了。 */
   readonly front?: string;

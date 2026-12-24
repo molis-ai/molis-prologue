@@ -50,6 +50,10 @@ function unbound(body: Body): string | undefined {
   return undefined;
 }
 
+/** The first call that comes without the reasoning its provider wants back with it. */
+const bare = (body: Body): string | undefined => (body.messages as readonly { tool_calls?: readonly { id: string }[]; reasoning_content?: string }[])
+  .find((message) => message.tool_calls && !message.reasoning_content)?.tool_calls?.[0]?.id;
+
 function frames(protocol: Protocol, { text, thinking, unsigned, redacted, calls = [] }: Reply, signature?: string): string {
   if (protocol === "openai-compatible") {
     const deltas = [...(thinking ? [{ reasoning_content: thinking }] : []), ...(text ? [{ content: text }] : []), ...(calls.length ? [{ tool_calls: calls.map(([name, args, id = `c${++ids}`], index) => ({ index, id, type: "function",
@@ -75,7 +79,7 @@ type Body = { readonly messages: readonly Message[]; readonly system?: unknown; 
 
 export interface Bench {
   readonly bodies: Body[];
-  /** The thoughts this provider refused a request for, when it checks what it signed (`binds`). */
+  /** What this provider refused a request for: a thought, when it checks what it signed (`binds`), or a call without its reasoning (`replays`). */
   readonly refused: string[];
   readonly dir: string;
   /** Where the scripted provider answers, as a Run names it. */
@@ -89,7 +93,7 @@ export interface Bench {
     during?: (event: ModelEvent, control: AgentControl) => void) => Promise<ModelEvent[]>;
 }
 
-export async function bench(protocol: Protocol, use: (bench: Bench) => Promise<void>, { binds, lines = 80, ...options }: Partial<Parameters<typeof createRuntime>[0]> & { readonly binds?: boolean; readonly lines?: number } = {}): Promise<void> {
+export async function bench(protocol: Protocol, use: (bench: Bench) => Promise<void>, { binds, replays, lines = 80, ...options }: Partial<Parameters<typeof createRuntime>[0]> & { readonly binds?: boolean; readonly replays?: boolean; readonly lines?: number } = {}): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "same-writing-")), project = join(dir, "project");
   mkdirSync(project);
   for (const name of ["a", "b", "c", "d"]) writeFileSync(join(project, `${name}.txt`), `${name.toUpperCase()} line\n`.repeat(lines));
@@ -100,11 +104,11 @@ export async function bench(protocol: Protocol, use: (bench: Bench) => Promise<v
     for await (const chunk of request) body += String(chunk);
     const asked = JSON.parse(body) as Body;
     bodies.push(asked);
-    const broken = binds ? unbound(asked) : undefined;
+    const broken = binds ? unbound(asked) : replays ? bare(asked) : undefined;
     if (broken !== undefined) {
       refused.push(broken);
       response.writeHead(400, { "content-type": "application/json" });
-      response.end(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "messages.1.content.0: The block is bound to a different conversation" } }));
+      response.end(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: binds ? "messages.1.content.0: The block is bound to a different conversation" : "The reasoning_content of a call must be passed back" } }));
       return;
     }
     const reply = script.shift() ?? { text: "All done." };

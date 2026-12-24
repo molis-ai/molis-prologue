@@ -87,7 +87,7 @@ export function isTerminalEventType(type: string): type is TerminalRunState {
 export function openingEvents(
   messages: StartRunInput["messages"],
   startedAtMs: number,
-  injected: readonly { readonly envelope: string; readonly text: string }[] = [],
+  injected: readonly { readonly envelope: string; readonly text: string; readonly unread?: true }[] = [],
 ): ModelEvent[] {
   return messages
     .filter((message) => message.role !== "assistant")
@@ -96,7 +96,7 @@ export function openingEvents(
       role: message.role as "system" | "user",
       text: injected[index]?.text ?? message.text,
       atMs: startedAtMs,
-      ...(injected[index] ? { source: "peer" as const, injection: mintRef("envelope", injected[index]!.envelope) } : {}),
+      ...(injected[index] ? { source: "peer" as const, injection: mintRef("envelope", injected[index]!.envelope), ...(injected[index]!.unread && { unread: true as const }) } : {}),
     }));
 }
 

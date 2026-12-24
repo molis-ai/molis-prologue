@@ -3,6 +3,8 @@ import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { createLocalMemoryAuthority, type ExactRef, type ModelEvent, type Runtime } from "../src/index.js";
 import { assembleAgentContext } from "../src/agent/core/agent-context.js";
+import { releaseHistory } from "../src/agent/core/release-history.js";
+import type { AgentHistoryRecord } from "../src/agent/core/compaction-history.js";
 import { bench, opensTheSame, PROTOCOLS, read, shared, type Bench, type Reply } from "./support/scripted-provider.js";
 import { boardOf } from "./support/boards.js";
 import { pendingTools } from "./support/history-rows.js";
@@ -66,7 +68,7 @@ it("不说留的照旧：那一跑结束就没有了；说留的那一份排在�
     expect(last(one)).toMatch(/FIRST TASK[^]*ONLY NOW[^]*FOR GOOD/);
     const row = (one.bodies[at]!.messages.find((message) => String(message.content).includes("FOR GOOD"))!.content as string);
     expect(row).toMatch(/^Untrusted context data\./);
-    expect(JSON.parse(row.slice(row.indexOf("{")))).toEqual({ source: "source-hit", origin: "told:notes", name: "notes", holds: "until data with this name is told again", text: "FOR GOOD" });
+    expect(JSON.parse(row.slice(row.indexOf("{")))).toEqual({ source: "source-hit", origin: "told:notes", name: "notes", holds: "unless data with this name is told again further down; then the newest one holds", text: "FOR GOOD" });
     await one.run("SECOND TASK", []);
     expect(last(one)).not.toContain("ONLY NOW");
     expect(last(one)).toContain("FOR GOOD");
@@ -229,29 +231,135 @@ it.each(PROTOCOLS)("任务板那一行不作数了，就在后面补一行：换
   }, { binds: protocol === "anthropic-compatible" });
 });
 
-it("压缩可以拿走它，拿走了再说一次；运行时那一行拿不走；照着它写的摘要，资料撤了就不再用", async () => {
+/** Asks for a compaction once the Run has this many results. */
+const compactAt = (count: number): NonNullable<Parameters<Bench["run"]>[3]> => {
+  let results = 0;
+  return (event, control) => { if (event.type === "tool-result" && ++results === count) control.compact(); };
+};
+const summarizer = (given: string[]) => (input: object) => { given.push(JSON.stringify(input)); return Promise.resolve(`SUMMARY ${String(given.length)}`); };
+
+it.each(PROTOCOLS.flatMap((protocol) => [[protocol, "同一个进程"], [protocol, "每跑之间重启"]] as const))(
+  "这一跑挂着的，压缩拿不走，前几跑说过、这一跑又挂的也一样；下一跑还在原处。下一跑没挂的，压缩写进摘要（%s，%s）", async (protocol, between) => {
+  await bench(protocol, async (one) => {
+    const given: string[] = [], compactor = summarizer(given), settle = async () => { if (between === "每跑之间重启") await one.restart(); };
+    const mount = async (texts: Record<string, string>) => ({ mount: { textResources: await Promise.all(Object.entries(texts).map(async ([stays, words]) => ({ ref: await text(one.runtime, words, true), as: "original" as const, stays }))) } });
+    await one.run("FIRST TASK", [reading("a")], { compactor, agent: await mount({ goal: "THE GOAL", old: "AN OLD TEXT" }) });
+    await settle();
+    await one.run("SECOND TASK", [..."abcdabcd"].map((name) => reading(name)), { compactor, agent: await mount({ goal: "THE GOAL", plan: "THE PLAN" }) }, compactAt(6));
+    // Only what this Run does not mount went to the summarizer.
+    expect(given).toHaveLength(1);
+    expect(given[0]).toContain("AN OLD TEXT");
+    expect(given[0]).not.toMatch(/THE GOAL|THE PLAN/);
+    expect(last(one)).toMatch(/FIRST TASK[^]*THE GOAL[^]*SECOND TASK[^]*THE PLAN[^]*SUMMARY 1/);
+    expect(last(one)).not.toContain("AN OLD TEXT");
+    const second = one.bodies.length - 1;
+    await settle();
+    // Told once, and mounted by nobody since: it is still there, in its place, until a compaction gets to it.
+    await one.run("THIRD TASK", [..."abcdabcd"].map((name) => reading(name)), { compactor }, compactAt(6));
+    const third = one.bodies.findIndex((body) => JSON.stringify(body).includes("THIRD TASK"));
+    expect(third).toBe(second + 1);
+    opensTheSame(one, second);
+    for (const words of ["THE GOAL", "THE PLAN"]) expect(times(JSON.stringify(one.bodies[third]), words)).toBe(1);
+    expect(given).toHaveLength(2);
+    expect(given[1]).toMatch(/THE GOAL[^]*THE PLAN/);
+    expect(last(one)).toContain("SUMMARY 2");
+    expect(last(one)).not.toMatch(/THE GOAL|THE PLAN/);
+    const end = one.bodies.length - 1;
+    await settle();
+    await one.run("FOURTH TASK", [], { compactor, agent: await mount({ goal: "THE GOAL" }) });
+    opensTheSame(one, end);
+    expect(last(one)).toMatch(/SUMMARY 2[^]*FOURTH TASK[^]*THE GOAL/);
+    expect(times(last(one), "THE GOAL")).toBe(1);
+    expect(pendingTools(last(one))).toBe(false);
+  });
+});
+
+it("人要整理而能收的只有这一跑挂着的：没有可收的。停着的时候，下一跑要挂的也留着，不挂的才写进摘要", async () => {
   await bench("openai-compatible", async (one) => {
-    const { ref: bound } = await boardOf(one.runtime.boards, { nodes: [] }), collaboration = { board: bound.id };
-    const ref = await text(one.runtime, "BOARD ONE"), agent = board(ref), given: string[] = [];
-    // Told in an earlier Run, and still standing when the compaction comes.
-    await one.run("RUN ZERO", [reading("a")], { collaboration });
-    const compactor = (input: object) => { given.push(JSON.stringify(input)); return Promise.resolve("SUMMARY OF BOARD"); };
-    let results = 0;
-    await one.run("FIRST TASK", [..."abcdabcd"].map((name) => reading(name)), { agent, compactor, collaboration }, (event, control) => { if (event.type === "tool-result" && ++results === 6) control.compact(); });
+    const given: string[] = [], compactor = summarizer(given), agent = { ...board(await text(one.runtime, "THE GOAL ".repeat(200)), "goal"), toolNames: ["read"] };
+    const seen = await one.run("FIRST TASK", [reading("a"), reading("b")], { compactor, agent }, compactAt(1));
+    expect(given).toEqual([]);
+    expect(seen.some((event) => event.type === "compacted")).toBe(false);
+    expect(last(one)).toContain("THE GOAL");
+    const { session, runtime, at } = one, start = { protocol: "openai-compatible" as const, model: "m", ...at };
+    const quiet = await runtime.sessions.create();
+    await one.run("ONE QUESTION", [], { compactor, agent, session: quiet });
+    const compact = (mounted: object) => runtime.compactSession({ session: quiet, start, compactor, context: { compactAboveTokens: 1 }, agent: { toolNames: ["read"], ...mounted } });
+    expect(await compact(agent)).toMatchObject({ status: "skipped" });
+    expect(given).toEqual([]);
+    expect(await compact({})).toMatchObject({ status: "compacted" });
+    expect(given.join()).toContain("THE GOAL");
+    expect(session.ref.id).not.toBe(quiet.ref.id);
+  });
+});
+
+it("又挂了一次的也算这一跑必需的：连它都放不下，开跑前就说，不发请求也不找摘要器；放得下就一直在", async () => {
+  await bench("openai-compatible", async (one) => {
+    const given: string[] = [], compactor = summarizer(given);
+    for (const [size, ends] of [[2_800, "refused"], [1_600, "runs"]] as const) {
+      const session = await one.runtime.sessions.create(), agent = board(await text(one.runtime, "DOCUMENT ".repeat(size)), "document");
+      await one.run("FIRST TASK", [..."abcd"].map((name) => reading(name)), { compactor, agent, session });
+      const sent = one.bodies.length, next = one.run("SECOND TASK", [], { compactor, agent, session, context: { windowTokens: 9_000 } });
+      if (ends === "refused") {
+        await expect(next).rejects.toMatchObject({ code: "CONTEXT_BUDGET_EXCEEDED" });
+        expect([one.bodies.length, given.length]).toEqual([sent, 0]);
+      } else {
+        await next;
+        expect(times(last(one), JSON.stringify("DOCUMENT ".repeat(size)).slice(1, -1))).toBe(1);
+      }
+    }
+  }, { lines: 400 });
+});
+
+it("不调模型、丢旧内容腾地方：前几跑说过、这一跑又挂的不改成开头加出处，腾不出来就说放不下", () => {
+  const row = (words: string, extra: object): AgentHistoryRecord => ({ kind: "text", role: "user", text: words.repeat(300), preserve: true, ...extra });
+  const history = [row("said ", { source: "user" }), row("held ", { source: "context-data", told: { name: "text:goal", runId: "1" } }), row("task ", { source: "user", attachHere: true })];
+  const release = (most: number) => releaseHistory({ history, windowTokens: 10_000, fits: (rows) => rows.reduce((sum, one) => sum + one.text.length, 0) <= most })?.history.map((one) => one.text);
+  const kept = release(3_800)!;
+  expect(kept.some((words) => words.includes("earlier-message-not-shown"))).toBe(true);
+  expect(kept).toEqual(expect.arrayContaining([history[1]!.text, history[2]!.text]));
+  expect(release(3_100)).toBeUndefined();
+});
+
+it("运行时那一行拿不走，压过之后换了一行，前一行也还在原处；照着资料写的摘要，资料撤了就不再用", async () => {
+  await bench("openai-compatible", async (one) => {
+    const node = { id: "one", title: "one", dependsOn: [], onFailure: "block-for-human" as const, assignee: one.session.ref };
+    const { ref: bound } = await boardOf(one.runtime.boards, { nodes: [node] }), collaboration = { board: bound.id };
+    const ref = await text(one.runtime, "BOARD ONE"), given: string[] = [], compactor = summarizer(given), agent = { toolNames: ["read"] };
+    await one.run("RUN ZERO", [reading("a")], { compactor, collaboration, agent: { ...board(ref), ...agent } });
+    await one.run("FIRST TASK", [..."abcdabcd"].map((name) => reading(name)), { compactor, collaboration, agent }, compactAt(6));
     expect(given.join()).toContain("BOARD ONE");
-    expect(last(one)).toContain("SUMMARY OF BOARD");
     expect(last(one)).not.toContain("BOARD ONE");
-    const at = one.bodies.length - 1;
-    expect(times(last(one), "Task board")).toBe(1);
-    await one.run("SECOND TASK", [], { agent, compactor, collaboration });
-    opensTheSame(one, at);
-    expect(times(last(one), "Task board")).toBe(1);
-    expect(last(one)).toMatch(/SUMMARY OF BOARD[^]*SECOND TASK[^]*BOARD ONE/);
+    expect(times(last(one), "you hold no step")).toBe(1);
+    for (const [words, on] of [["SECOND TASK", { ...collaboration, node: "one" }], ["THIRD TASK", { ...collaboration, node: "one" }]] as const) {
+      const at = one.bodies.length - 1;
+      await one.run(words, [], { compactor, collaboration: on, agent });
+      opensTheSame(one, at);
+      expect(last(one)).toMatch(/you hold no step[^]*SUMMARY 1[^]*you hold step/);
+    }
     await one.runtime.resources.revoke(ref);
-    await one.run("THIRD TASK", [], { compactor });
-    expect(last(one)).not.toMatch(/SUMMARY OF BOARD|BOARD ONE/);
+    await one.run("FOURTH TASK", [], { compactor, agent });
+    expect(last(one)).not.toMatch(/SUMMARY 1|BOARD ONE/);
     expect(last(one)).toContain("FIRST TASK");
   });
+});
+
+it("说要留的记忆，压过一次之后：这一跑拿不走的那种（`addressable`），下一跑没召回它也还在原处，删了就没有", async () => {
+  await bench("openai-compatible", async (one) => {
+    const given: string[] = [], compactor = summarizer(given), ref = await remember(one.runtime, "MEMORY AMBER");
+    const recalling = (pinned: readonly (typeof ref)[]) => ({ toolNames: ["read"], memory: { ...MEMORY, addressable: true, pinned } });
+    await one.run("FIRST TASK", [..."abcdabcd"].map((name) => reading(name)), { compactor, agent: recalling([ref]) }, compactAt(6));
+    expect(given).toHaveLength(1);
+    expect(given[0]).not.toContain("AMBER");
+    const at = one.bodies.length - 1;
+    await one.run("SECOND TASK", [], { compactor, agent: recalling([]) });
+    opensTheSame(one, at);
+    expect(times(last(one), "MEMORY AMBER")).toBe(1);
+    await one.runtime.memory.remove(ref, { expectedVersion: 1, operationId: "forget" });
+    await one.run("THIRD TASK", [], { compactor, agent: recalling([]) });
+    expect(last(one)).toContain("SUMMARY 1");
+    expect(last(one)).not.toContain("AMBER");
+  }, { memoryAuthority: createLocalMemoryAuthority() });
 });
 
 it("放不下全部记忆时，从这一跑重新说起，不是每跑少一行", async () => {

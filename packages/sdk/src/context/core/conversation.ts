@@ -35,7 +35,7 @@ export interface ConversationHistoryMessage {
 }
 
 /** Which model call wrote a reply, and which model that was. Missing when the ledger does not say. `thought`: the ledger saw it reason. */
-interface ReplySource { readonly callId?: string; readonly protocol?: string; readonly model?: string; readonly thought?: true }
+interface ReplySource { readonly run?: string; readonly callId?: string; readonly protocol?: string; readonly model?: string; readonly thought?: true }
 type StepCall = { readonly id: string; readonly name: string; readonly input: Readonly<Record<string, unknown>> };
 /**
  * How the loop itself had this row: the reply as the model wrote it, the result as it was handed back. The next Run sends that same
@@ -49,17 +49,27 @@ export type HistoryWire =
 
 /** A row told at an earlier Run's opening that stays: a named text of the App's, a recalled memory, or the runtime's own notice. */
 export interface ToldRow extends Pick<TrackedHistoryMessage, "text" | "origin" | "source" | "observationIds" | "memory"> {
-  /** Under which name, and in which telling: a text cut into parts is several rows. */
-  readonly told: { readonly name: string; readonly telling: object };
+  /** Under which name, and in which telling: a text cut into parts is several rows, counted from 0. */
+  readonly told: { readonly name: string; readonly telling: object; readonly part?: number };
 }
+/** The name of one such row. */
+export const toldRow = (name: string, part = 0): string => part > 0 ? `${name}/${String(part)}` : name;
+
+/**
+ * How far into a Run something reaches: up to and with one row the model read. Two rows a compaction may take apart never share a
+ * position. An earlier Run is counted in the entries its ledger reads as, then in what comes behind them one by one, or to its `end`;
+ * rows told by one entry go by name as well (`toldRow`). The running one
+ * counts its own `results` and names the `reply` without a tool that came behind them; a later Run reads that as entries.
+ */
+export type RunReach = "end" | { readonly entries: number } | { readonly results: number; readonly reply?: string };
 
 /** Session-only facts, never supplied by a context-pack implementation. */
 export interface TrackedHistoryMessage extends ConversationHistoryMessage {
-  readonly told?: ToldRow["told"];
+  readonly told?: ToldRow["told"] & { readonly runId: string };
   readonly memory?: ContextMemoryProjection;
   readonly wire?: HistoryWire;
   readonly snapshot?: SnapshotPart;
-  readonly cursor?: { readonly runId: string; readonly through: number | "end" };
+  readonly cursor?: { readonly runId: string; readonly through: RunReach };
   /** Every call of this step has a known end, so the step may be reduced to its receipts. */
   readonly settled?: true;
   /** The line this result leaves behind when its step is reduced. A row whose text is its receipt already was. */
@@ -194,7 +204,7 @@ interface SameWriting {
   /** Whether that Run can page through a stored result. */
   readonly pages: boolean;
   /** Whether the provider takes this step as it was written: with the reasoning behind it where it asks for that and it is at hand. */
-  readonly takes: (reply: ReplySource, calls: readonly StepCall[]) => boolean;
+  readonly takes: (reply: ReplySource) => boolean;
 }
 
 /**
@@ -208,7 +218,7 @@ function isOneStep(rows: readonly TrackedHistoryMessage[], same: SameWriting, se
   const calls = wires.flatMap(wire => wire?.kind === "call" ? [wire.call] : []), ids = calls.map(call => call.id);
   if (!wires.slice(answers).every(wire => wire?.kind === "result") || said[0]?.callId === undefined ||
       said.some(one => one.callId !== said[0]!.callId || one.protocol !== same.protocol || one.model !== same.model) ||
-      new Set(ids).size !== ids.length || ids.some(id => sentIds.has(id)) || !same.takes(said[0], calls)) return false;
+      new Set(ids).size !== ids.length || ids.some(id => sentIds.has(id)) || !same.takes(said[0])) return false;
   for (const id of ids) sentIds.add(id);
   return true;
 }
@@ -220,7 +230,8 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
   /** The App's limit for one piece of data. What a Run opened with was cut to it. */
   readonly maxUntrustedChars?: number;
   readonly snapshot?: { readonly parts: readonly ProjectedSnapshotPart[]; readonly sources?: readonly string[]; readonly released?: true;
-    readonly covered: readonly { readonly runId: string; readonly through: number | "end"; readonly keepOpening?: true }[] } | undefined;
+    /** `told`: what that Run was told at its opening and the compaction left standing, by name. */
+    readonly covered: readonly { readonly runId: string; readonly through: RunReach; readonly keepOpening?: true; readonly told?: readonly string[] }[] } | undefined;
 }): readonly TrackedHistoryMessage[] {
   const covered = new Map(tracking?.snapshot?.covered.map(entry => [entry.runId, entry]));
   const out: TrackedHistoryMessage[] = [];
@@ -232,7 +243,8 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
   let coveredEnd = 0;
   for (const turn of turns) {
     const start = out.length;
-    let results = 0;
+    /** How many rows stand once each ledger entry has been read. */
+    const ends: number[] = [];
     const origin = `run:${turn.runRef.id}`;
     let batch = -1;
     /** Something in this step cannot be had again: it is kept, whole or as one line. */
@@ -253,6 +265,9 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
         }
       }
       waiting.clear();
+      // What a reply said right before its calls is part of that step: kept word for word, the step keeps it too.
+      const lead = out[batch - 1];
+      if (whole && batch > start && lead?.source === "assistant") out[batch - 1] = { ...lead, preserve: true };
       const toolRound = `${origin}:${batch}`;
       const native = !orphan && same !== undefined && isOneStep(out.slice(batch), same, sentIds);
       for (let i = batch; i < out.length; i += 1) {
@@ -271,9 +286,11 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
     let orphan = false;
     /** 跑中补的话：模型在下一次请求里才看到它，就排在那里（`steer-applied`），不排在收到它的那一刻。 */
     const arriving = new Map<string, ConversationHistoryMessage>();
-    /** Letters accepted before this Run: it opened with them, ahead of its task. The ones that came later were not cut. */
-    const letters = turn.entries.findIndex(one => one.kind !== "user" || one.source !== "peer" || one.steerId !== undefined);
+    /** Letters this Run opened with, ahead of its task. The ones that came later were not cut. */
+    const task = turn.entries.findIndex(one => one.kind !== "user" || one.source !== "peer" || one.steerId !== undefined || one.unread);
+    const letters = task < 0 ? turn.entries.length : task;
     for (const [at, entry] of turn.entries.entries()) {
+      if (at > 0) ends.push(out.length);
       if (entry.kind === "recovery") {
         finishRound();
         out.push({ ...dataMessage(origin, "runtime", { kind: "run-recovery", text: entry.text }), preserve: true });
@@ -291,12 +308,14 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
         }
         const said: ConversationHistoryMessage = entry.source === undefined
           ? { role: "user", text: entry.text, origin, source: "user" }
-          : { role: "user", text: wrapInputNote(entry.source, at < letters && tracking?.maxUntrustedChars !== undefined
+          : { role: "user", text: wrapInputNote(entry.source, (at < letters || entry.unread) && tracking?.maxUntrustedChars !== undefined
             ? contextItem({ source: "cross-session", origin, text: entry.text, maxChars: tracking.maxUntrustedChars }).text : entry.text), origin, source: "context-data" };
         // 人说过的话一句不丢，哪一轮说的都一样：后说的盖过先说的，而哪一句被盖过了，摘要说了不算。
         // App 隐去一部分之后留下的开场也标着 app，那里面还是人的话；隐去的那些根本到不了这里。
         const row = tracking && (entry.source !== "peer" || entry.steerId || entry.carried) ? { ...said, preserve: true } : said;
-        if (entry.steerId === undefined || entry.carried !== undefined) out.push(row);
+        // A letter this Run had no room for is news to the next one: behind everything this one said, not in front of its task.
+        if (entry.unread) arriving.set(`letter:${String(at)}`, row);
+        else if (entry.steerId === undefined || entry.carried !== undefined) out.push(row);
         else arriving.set(entry.steerId, row);
         continue;
       }
@@ -305,7 +324,7 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
         continue;
       }
       if (entry.kind === "told") {
-        out.push(...entry.items.flatMap(item => (tracking?.told?.(item) ?? []).map(row => ({ role: "user" as const, ...row, ...(item === notice && { preserve: true }) }))));
+        out.push(...entry.items.flatMap(item => (tracking?.told?.(item) ?? []).map(row => ({ role: "user" as const, ...row, told: { ...row.told, runId: turn.runRef.id }, ...(item === notice && { preserve: true }) }))));
         continue;
       }
       if (entry.kind === "steer-applied") {
@@ -389,14 +408,15 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
       if (!skillBound && dependencies.length) {
         out[out.length - 1] = { ...out[out.length - 1]!, observationIds: dependencies };
       }
-      results++;
-      if (!waiting.size) {
-        finishRound();
-        if (tracking) out[out.length - 1] = { ...out[out.length - 1]!, cursor: { runId: turn.runRef.id, through: results } };
-      }
+      if (!waiting.size) finishRound();
     }
     finishRound();
-    out.push(...arriving.values());
+    ends.push(out.length);
+    const read = out.length;
+    for (const row of arriving.values()) {
+      out.push(row);
+      ends.push(out.length);
+    }
     out.push(
       dataMessage(origin, "runtime", {
         kind: "run-terminal",
@@ -408,26 +428,30 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
     const runId = turn.runRef.id;
     const end = out.length - 1;
     out[end] = { ...out[end]!, cursor: { runId, through: "end" }, ...(turn.state !== "completed" && { preserve: true }) };
-    const through = covered.get(runId)?.through;
-    let boundary = through === "end" ? end : -1;
-    for (let i = start; i <= end; i++) {
-      const item = out[i]!;
-      if (typeof through === "number" && item.cursor?.through === through) boundary = i;
+    const reach = covered.get(runId), through = reach?.through;
+    const boundary = through === "end" ? end : through && "entries" in through ? (ends[through.entries - 1] ?? end) - 1 : -1;
+    for (let i = start, entries = 1; i < end; i++) {
+      while (entries <= ends.length && ends[entries - 1]! <= i) entries += 1;
+      const item = out[i] = { ...out[i]!, cursor: { runId, through: { entries } } };
       // Keep live task anchors in a partially summarized Run. Older completed
       // turns still participate in the normal history compaction policy. What the runtime itself noted has done its job by then,
-      // and what was told to stay is no anchor either: the compaction took it.
-      if (!item.toolRound && !item.told && i !== end && covered.get(runId)?.keepOpening && item.source !== "assistant" && item.source !== "runtime") out[i] = { ...item, preserve: true };
+      // and neither what was told to stay nor a letter it opened with is an anchor: the compaction took it. One it never read is none.
+      if (!item.toolRound && !item.told && i - start >= letters && i < read && reach?.keepOpening && item.source !== "assistant" && item.source !== "runtime") out[i] = { ...item, preserve: true };
     }
-    if (boundary >= start) {
+    if (reach) {
       let at = start;
       for (let i = start; i <= end; i++) {
         const item = out[i]!;
-        if (i > boundary || (item.preserve && !item.settled)) out[at++] = item;
-        else if (item.settled && item.receipt !== undefined) {
+        if ((item.told ? reach.told?.includes(toldRow(item.told.name, item.told.part)) : i > boundary) || (item.preserve && !item.settled)) {
+          out[at++] = item;
+          continue;
+        }
+        if (item.settled && item.receipt !== undefined) {
           out[at++] = { role: "user", text: item.receipt, origin: item.origin, source: "tool-result", preserve: true, receipt: item.receipt,
             ...(item.standing && { standing: true as const }), ...(item.observationIds && { observationIds: item.observationIds }) };
         }
-        if (i === boundary) coveredEnd = at;
+        // Right behind the last row that was taken, as `reduceBefore` puts it.
+        if (i <= boundary) coveredEnd = at;
       }
       out.length = at;
     }

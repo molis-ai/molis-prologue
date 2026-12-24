@@ -7,7 +7,7 @@
  *   2. 只留模型还没答的那一段是全的，技能正文按需再读；
  *   3. 那一段里的长结果也截短，说明少了多少、怎么再要；
  *   4. 那些行从最早的起合成一条数目，一次一半；
- *   5. 最早的几条原话改成开头加出处。这一轮的任务、固定资料和跑中插的话不动。
+ *   5. 最早的几条原话改成开头加出处。这一轮的任务、固定资料（前几跑说过、这一跑还挂着的也算）和跑中插的话不动。
  *
  * 结局不明的写入和人的回答始终原样留。都收了还放不下，就是这一轮必需的内容本身太大，照旧失败。
  */
@@ -117,7 +117,7 @@ export function releaseHistory(input: {
 
   // 任务之后的话都是这一轮的：只动它前面的。
   const task = candidate.findIndex(record => record.attachHere);
-  const words = candidate.flatMap((record, index) => index < task && record.kind === "text" && record.preserve && !record.receipt &&
+  const words = candidate.flatMap((record, index) => index < task && record.kind === "text" && record.preserve && !record.told && !record.receipt &&
     record.folded === undefined && !record.toolCall && (record.source === "user" || record.source === "context-data") &&
     record.text.length > QUOTED_WORDS * 4 ? [index] : []);
   for (let count = 1; words.length > 0; count = Math.min(words.length, count * 2)) {

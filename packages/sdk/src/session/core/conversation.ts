@@ -20,6 +20,7 @@ export interface ConversationUserMessage {
   /**
    * 这一跑里**没被读到**的那一条补充（没有哪段被留下的回复带着它）。App 看得见全文；
    * 后续入模的历史里它只剩一条不带正文的说明——历史可见不等于获准消费。
+   * 别的会话来的信（没有 `steerId`）：开场放不下，这一跑没看见它。它已经收下，下一跑读得到全文，排在这一跑后面。
    */
   readonly unread?: true;
   /** 开跑时从会话排队里带进来的。 */
@@ -100,7 +101,10 @@ export interface SessionConversation {
 
 /** The model call that wrote something. All but `thought` are missing when the ledger has no bill for it. `thought`: it showed some
  * of its reasoning on the way. That it did is all this says; the reasoning itself is not read back from here. */
-export interface ReplySource { readonly callId?: string; readonly protocol?: string; readonly model?: string; readonly thought?: true }
+export interface ReplySource { readonly run?: string; readonly callId?: string; readonly protocol?: string; readonly model?: string; readonly thought?: true }
+/** Which reply this is, among all of a conversation. The ids of model calls start over in every process, those of Runs do not. */
+export const replyKey = ({ run, callId }: Pick<ReplySource, "run" | "callId">): string | undefined =>
+  callId === undefined ? undefined : JSON.stringify([run ?? null, callId]);
 export interface ReplyPiece { readonly text: string; readonly reply: ReplySource }
 /** Adjacent assistant text, still told apart by reply. */
 interface AssistantDraft { readonly kind: "assistant-draft"; pieces: { text: string; readonly reply: ReplySource }[] }
@@ -188,7 +192,7 @@ export function projectConversationTurn(
         ...(event.original === undefined ? {} : { original: snapshotInputOriginal(event.original, event.source, "SESSION_INPUT_INVALID")! }),
         ...(event.steerId === undefined ? {} : { steerId: event.steerId }),
         ...(event.source === "app" || event.source === "peer" ? { source: event.source } : {}),
-        ...(event.steerId === undefined || read.has(event.steerId) ? {} : { unread: true as const }),
+        ...((event.steerId === undefined ? event.unread : !read.has(event.steerId)) && { unread: true as const }),
         ...(event.carried === undefined ? {} : { carried: Object.freeze({ ...event.carried }) }) });
       user.push(message);
       entries.push(Object.freeze({ kind: "user", ...message }));
@@ -241,7 +245,7 @@ export function projectConversationTurn(
       continue;
     }
     if (event.type === "usage-recorded" && event.toolCallId === undefined) {
-      Object.assign(reply, { callId: event.callId, ...(event.attempt && { protocol: event.attempt.protocol, model: event.attempt.model }) });
+      Object.assign(reply, { run: runRef.id, callId: event.callId, ...(event.attempt && { protocol: event.attempt.protocol, model: event.attempt.model }) });
       reply = {};
       continue;
     }

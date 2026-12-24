@@ -35,6 +35,7 @@ import {
 import type { AgentLoopInput, PublishCheckpoint } from "./loop-contract.js";
 import { isToolCallable } from "./start-input.js";
 import { createModelBoundary } from "./loop-boundary.js";
+import { replyKey } from "../../session/core/index.js";
 import { bringThinking, dropThinking, isSigned, leaveThinking, tellGoneSteps, type RunThinking } from "./thinking.js";
 import { createCompactOnce, createRelease, type CompactOnceResult } from "./loop-compaction.js";
 
@@ -420,7 +421,9 @@ export function createLoopScope(
       ? { ...record, native, nativeTarget: { protocol: target.protocol, endpoint: target.endpoint, model: target.model,
           ...(target.credentialRef && { credentialRef: target.credentialRef }) },
         ...(turnState.front !== undefined && native.some(isSigned) && { front: turnState.front }) } : record;
-    history.push(turnState.callId === undefined ? written : { ...written, reply: turnState.callId });
+    // A step is found by its results. A reply without one is found by the call that wrote it.
+    history.push(turnState.callId === undefined ? written : { ...written, reply: replyKey({ ...(thinking && { run: thinking.run }), callId: turnState.callId })!,
+      ...(written.kind === "text" && { cursor: { through: { results: state.resultCount, reply: turnState.callId } } }) });
     input.guards.control.noteReplyKept(turnState.callId);
   };
   const say = (words: string): void => {

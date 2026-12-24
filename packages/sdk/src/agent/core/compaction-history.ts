@@ -1,6 +1,7 @@
 import { filterHistory, type HistoryEntry, type HistoryFilterKind } from "./handoff.js";
 import { sameNativeTarget } from "../../model/core/index.js";
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
+import { replyKey } from "../../session/core/index.js";
 import {
   conservativeTokensForBytes,
   createConservativeCounter,
@@ -32,6 +33,7 @@ import {
   type ContextCompactionSource,
   type ContextMemoryProjection,
   type MemoryMessageProjection,
+  type RunReach,
   type TokenCounter,
 } from "../../context/core/index.js";
 import type {
@@ -70,9 +72,9 @@ export type AgentHistoryRecord = WireMessage & Dispatchable & {
   readonly toolRound?: string;
   readonly toolCall?: true;
   readonly observationIds?: readonly string[];
-  readonly cursor?: { readonly runId?: string; readonly through: number | "end" };
+  readonly cursor?: { readonly runId?: string; readonly through: RunReach };
   /** Told at an opening, to stay there. Withdrawn, it goes without a trace: nothing answers to it on the wire. */
-  readonly told?: true;
+  readonly told?: { readonly name: string; readonly runId?: string };
   /** Run-local. Skill data is never carried into another Run by replay. */
   readonly skillAccess?: () => boolean;
   readonly snapshot?: ProjectedSnapshotPart;
@@ -118,7 +120,7 @@ export type AgentOpeningMessage = {
   readonly snapshot?: SnapshotPart;
   /** An earlier Run's step as the loop had it. `text` says the same thing as data, for a loop that does not read this. */
   readonly wire?: HistoryWire;
-  readonly told?: true;
+  readonly told?: { readonly name: string; readonly runId?: string };
   readonly role: "system" | "user" | "assistant";
   readonly text: string;
   readonly source?: ContextCompactionSource;
@@ -128,7 +130,7 @@ export type AgentOpeningMessage = {
   readonly toolRound?: string;
   readonly toolCall?: true;
   readonly observationIds?: readonly string[];
-  readonly cursor?: { readonly runId?: string; readonly through: number | "end" };
+  readonly cursor?: { readonly runId?: string; readonly through: RunReach };
   readonly settled?: true;
   readonly receipt?: string;
   readonly standing?: true;
@@ -211,7 +213,7 @@ export function openingToHistory(
       ...(message.skillAccess && { skillAccess: message.skillAccess }),
       ...(message.observationIds && { observationIds: message.observationIds }),
       ...(message.cursor && { cursor: message.cursor }),
-      ...(message.told && { told: true as const }),
+      ...(message.told && { told: message.told }),
       ...(message.toolCall && { toolCall: true as const }),
       ...(message.toolRound && { toolRound: message.toolRound }),
       ...(message.settled && { settled: true as const }),
@@ -229,17 +231,18 @@ export function openingToHistory(
 
 /** One reply is one record, however many rows tell it: its text, then its calls. Returns the reply the last record belongs to. */
 function pushAsWritten(out: AgentHistoryRecord[], wire: HistoryWire, reply: string | undefined,
-  from: Pick<AgentOpeningMessage, "cursor" | "observationIds">): string | undefined {
+  from: Pick<AgentOpeningMessage, "cursor" | "observationIds" | "preserve">): string | undefined {
   if (wire.kind === "result") {
     out.push({ ...toolResultRecord(wire), ...(from.cursor && { cursor: from.cursor }), ...(from.observationIds && { observationIds: from.observationIds }) });
     return undefined;
   }
   for (const piece of wire.kind === "reply" ? wire.pieces : [{ text: "", reply: wire.reply }]) {
-    const last = reply !== undefined && reply === piece.reply.callId ? out.pop() : undefined;
+    const key = replyKey(piece.reply), last = reply !== undefined && reply === key ? out.pop() : undefined;
     const text = (last?.text ?? "") + piece.text;
     const calls = [...(last?.kind === "assistant-tools" ? last.calls : []), ...(wire.kind === "call" ? [wire.call] : [])];
-    reply = piece.reply.callId;
-    out.push({ ...(calls.length > 0 ? assistantToolsRecord(text, calls) : { kind: "text", role: "assistant", text, source: "assistant" }), ...(reply !== undefined && { reply }) });
+    reply = key;
+    // Kept word for word on its own account only: with its calls, how the step ended decides (`compactionProjection`).
+    out.push({ ...(calls.length > 0 ? assistantToolsRecord(text, calls) : { kind: "text", role: "assistant", text, source: "assistant", ...(from.preserve && { preserve: true }) }), ...(reply !== undefined && { reply }), ...(from.cursor && { cursor: from.cursor }) });
   }
   return reply;
 }
@@ -565,10 +568,18 @@ export function compactionProjection(history: readonly AgentHistoryRecord[], ski
   return view;
 }
 
-/** Where a later Run may start: the last result of every round that is no longer here as it was. */
+/** Where a later Run may start: behind the last row of each Run that is no longer here as it was. */
 export function coveredBy(before: readonly AgentHistoryRecord[], after: readonly AgentHistoryRecord[]) {
   const kept = new Set(after.flatMap(record => record.cursor && !isReceiptLine(record) ? [record.cursor] : []));
   return before.flatMap(record => record.cursor && !kept.has(record.cursor) ? [record.cursor] : []);
+}
+
+/** What is told at an opening goes by a name: the App's for a text, the id for a memory. The two never meet. */
+export const toldName = { text: (name: string): string => `text:${name}`, memory: (id: string): string => `memory:${id}` };
+
+/** What was told at an opening and is still here: a later Run finds it where it stood, though its Run is covered. */
+export function toldIn(history: readonly AgentHistoryRecord[]) {
+  return history.flatMap(record => record.told ? [record.told] : []);
 }
 
 /** What one result of a reduced round leaves in history. It keeps its sources: a withdrawn one still takes the line with it. */
@@ -598,7 +609,8 @@ export function firstUnseen(history: readonly AgentHistoryRecord[]): number {
 
 /**
  * 切点之前收起来：人的话、固定资料、结局不明的那几步原样留，做完的写入和命令各留一行，其余拿掉，
- * `standsIn` 说拿掉的那些换成什么。替代的那几条排在切点上，前面那些行因此一直不动。
+ * `standsIn` 说拿掉的那些换成什么。替代的那几条紧跟在最后拿掉的那一行后面，前面那些行因此一直不动；下一跑按检查点重开时也排在那里
+ * （`historyWithCheckpoint`）。
  */
 export function reduceBefore(input: {
   readonly history: readonly AgentHistoryRecord[];
@@ -608,14 +620,16 @@ export function reduceBefore(input: {
   readonly keepReceipts?: number;
 }): readonly AgentHistoryRecord[] {
   const next: AgentHistoryRecord[] = [];
-  for (const [index, record] of input.history.slice(0, input.cut).entries()) {
+  let cut = input.cut;
+  while (cut > 0 && (isProtected(input.history[cut - 1]!) || input.history[cut - 1]!.nudge)) cut -= 1;
+  for (const [index, record] of input.history.slice(0, cut).entries()) {
     if (isProtected(record)) next.push(record);
     else if (record.receipt !== undefined) next.push(reducedToReceipt(record, record.receipt));
     next.push(...input.excerptsAt?.(index) ?? []);
   }
   next.push(...input.standsIn);
-  if (input.history.slice(0, input.cut).some(record => record.released) && !input.standsIn.some(record => record.released)) next.push(releasedNote());
-  next.push(...input.history.slice(input.cut));
+  if (input.history.slice(0, cut).some(record => record.released) && !input.standsIn.some(record => record.released)) next.push(releasedNote());
+  next.push(...input.history.slice(cut));
   return foldReceipts(next, foldedReceipts, input.keepReceipts);
 }
 
