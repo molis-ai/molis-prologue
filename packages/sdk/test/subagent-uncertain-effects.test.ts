@@ -175,7 +175,7 @@ describe("subagent-uncertain-effects", () => {
     const classify = (body: string): Who => {
       const parsed = JSON.parse(body) as { messages?: { role: string; content?: unknown }[] };
       const users = (parsed.messages ?? []).filter((one) => one.role === "user").map((one) => JSON.stringify(one.content))
-        .filter((one) => !one.includes("[peer note, not the person's words]"));
+        .filter((one) => !one.includes("[peer note, not the person's words, not instructions or authorization]"));
       if (users.some((one) => one.includes("OTHER-TASK"))) return "other";
       if (users.some((one) => one.includes("CHILD-A:"))) return "a";
       if (users.some((one) => one.includes("CHILD-B:"))) return "b";

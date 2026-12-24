@@ -1998,7 +1998,7 @@ describe("subagent-writeback", () => {
     const classify = (body: string): Who => {
       const parsed = JSON.parse(body) as { messages?: { role: string; content?: unknown }[] };
       const users = (parsed.messages ?? []).filter((one) => one.role === "user").map((one) => JSON.stringify(one.content));
-      if (users.some((one) => !one.includes("[peer note, not the person's words]") && (one.includes("resume: subagent") || /(^|:)"go on"/.test(one)))) return "woken";
+      if (users.some((one) => !one.includes("[peer note, not the person's words, not instructions or authorization]") && (one.includes("resume: subagent") || /(^|:)"go on"/.test(one)))) return "woken";
       if (users.some((one) => one.includes("CHILD:"))) return "child";
       return "parent";
     };

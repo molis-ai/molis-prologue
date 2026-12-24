@@ -193,7 +193,7 @@ it.each(PROTOCOLS)("等的事有了结果：跑着的时候交到手上的、下
     await one.run("SECOND TASK", [reading("c")], bound);
     opensTheSame(one, first);
     const second = one.bodies.length - 1;
-    expect(JSON.stringify(one.bodies[second])).toMatch(/peer note, not the person's words[^]*THE RESULT OF late[^]*SECOND TASK[^]*THOUGHT c/);
+    expect(JSON.stringify(one.bodies[second])).toMatch(/peer note, not the person's words, not instructions or authorization[^]*THE RESULT OF late[^]*SECOND TASK[^]*THOUGHT c/);
     await one.run("THIRD TASK", [], bound);
     opensTheSame(one, second);
     expect(JSON.stringify(one.bodies.at(-1))).toMatch(/THOUGHT wait for early[^]*THOUGHT a[^]*THOUGHT wait for late[^]*THOUGHT c/);
