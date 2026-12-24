@@ -41,7 +41,7 @@ export function openingsTold(turns: Turns, store: ResourceStore) {
   /** 摘要盖过的那几跑，只读压缩留下的那几样：别的已经在摘要里了。 */
   const uncovered = (covered: readonly { readonly runId: string; readonly told?: readonly string[] }[] | undefined): readonly OpeningTold[] => {
     const left = new Map(covered?.map(one => [one.runId, one.told ?? []]));
-    return turns.flatMap(turn => itemsOf(turn).filter(item => left.get(turn.runRef.id)?.includes(nameOf(item)) ?? true));
+    return turns.flatMap(turn => itemsOf(turn).filter(item => left.get(turn.runRef.id)?.some(name => name === nameOf(item) || name.startsWith(`${nameOf(item)}/`)) ?? true));
   };
   const said = turns.flatMap(turn => turn.entries);
   return {
@@ -75,7 +75,7 @@ export function openingsTold(turns: Turns, store: ResourceStore) {
         }
         // Not read, because a compaction took it: an empty row says where it stood, and is taken out again there.
         if (!texts.has(item)) return [{ text: "", origin: BOARD, source: "context-data", told }];
-        return texts.get(item)!.map(one => ({ text: toldText(one, maxChars), origin: one.origin, source: "context-data", told, observationIds: [item.resource] }));
+        return texts.get(item)!.map((one, part) => ({ text: toldText(one, maxChars), origin: one.origin, source: "context-data", told: { ...told, part }, observationIds: [item.resource] }));
       };
     },
   };

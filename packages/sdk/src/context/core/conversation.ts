@@ -35,7 +35,7 @@ export interface ConversationHistoryMessage {
 }
 
 /** Which model call wrote a reply, and which model that was. Missing when the ledger does not say. `thought`: the ledger saw it reason. */
-interface ReplySource { readonly callId?: string; readonly protocol?: string; readonly model?: string; readonly thought?: true }
+interface ReplySource { readonly run?: string; readonly callId?: string; readonly protocol?: string; readonly model?: string; readonly thought?: true }
 type StepCall = { readonly id: string; readonly name: string; readonly input: Readonly<Record<string, unknown>> };
 /**
  * How the loop itself had this row: the reply as the model wrote it, the result as it was handed back. The next Run sends that same
@@ -49,12 +49,16 @@ export type HistoryWire =
 
 /** A row told at an earlier Run's opening that stays: a named text of the App's, a recalled memory, or the runtime's own notice. */
 export interface ToldRow extends Pick<TrackedHistoryMessage, "text" | "origin" | "source" | "observationIds" | "memory"> {
-  /** Under which name, and in which telling: a text cut into parts is several rows. */
-  readonly told: { readonly name: string; readonly telling: object };
+  /** Under which name, and in which telling: a text cut into parts is several rows, counted from 0. */
+  readonly told: { readonly name: string; readonly telling: object; readonly part?: number };
 }
+/** The name of one such row. */
+export const toldRow = (name: string, part = 0): string => part > 0 ? `${name}/${String(part)}` : name;
 
 /**
- * How far into a Run something reaches. An earlier Run is counted in the entries its ledger reads as, or to its `end`. The running one
+ * How far into a Run something reaches: up to and with one row the model read. Two rows a compaction may take apart never share a
+ * position. An earlier Run is counted in the entries its ledger reads as, then in what comes behind them one by one, or to its `end`;
+ * rows told by one entry go by name as well (`toldRow`). The running one
  * counts its own `results` and names the `reply` without a tool that came behind them; a later Run reads that as entries.
  */
 export type RunReach = "end" | { readonly entries: number } | { readonly results: number; readonly reply?: string };
@@ -261,6 +265,9 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
         }
       }
       waiting.clear();
+      // What a reply said right before its calls is part of that step: kept word for word, the step keeps it too.
+      const lead = out[batch - 1];
+      if (whole && batch > start && lead?.source === "assistant") out[batch - 1] = { ...lead, preserve: true };
       const toolRound = `${origin}:${batch}`;
       const native = !orphan && same !== undefined && isOneStep(out.slice(batch), same, sentIds);
       for (let i = batch; i < out.length; i += 1) {
@@ -405,7 +412,11 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
     }
     finishRound();
     ends.push(out.length);
-    out.push(...arriving.values());
+    const read = out.length;
+    for (const row of arriving.values()) {
+      out.push(row);
+      ends.push(out.length);
+    }
     out.push(
       dataMessage(origin, "runtime", {
         kind: "run-terminal",
@@ -425,13 +436,13 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
       // Keep live task anchors in a partially summarized Run. Older completed
       // turns still participate in the normal history compaction policy. What the runtime itself noted has done its job by then,
       // and neither what was told to stay nor a letter it opened with is an anchor: the compaction took it. One it never read is none.
-      if (!item.toolRound && !item.told && i - start >= letters && i < ends.at(-1)! && reach?.keepOpening && item.source !== "assistant" && item.source !== "runtime") out[i] = { ...item, preserve: true };
+      if (!item.toolRound && !item.told && i - start >= letters && i < read && reach?.keepOpening && item.source !== "assistant" && item.source !== "runtime") out[i] = { ...item, preserve: true };
     }
     if (reach) {
       let at = start;
       for (let i = start; i <= end; i++) {
         const item = out[i]!;
-        if ((item.told ? reach.told?.includes(item.told.name) : i > boundary) || (item.preserve && !item.settled)) {
+        if ((item.told ? reach.told?.includes(toldRow(item.told.name, item.told.part)) : i > boundary) || (item.preserve && !item.settled)) {
           out[at++] = item;
           continue;
         }

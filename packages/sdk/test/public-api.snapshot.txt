@@ -3873,6 +3873,7 @@ NO_RECORDED_TOOL_RESULT = "No recorded result."
 
 context/core/conversation.d.ts :: ReplySource
 interface ReplySource {
+    readonly run?: string;
     readonly callId?: string;
     readonly protocol?: string;
     readonly model?: string;

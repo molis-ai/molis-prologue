@@ -355,3 +355,75 @@ it.each(PROTOCOLS.flatMap((protocol) => Object.keys(ROOMS).flatMap((what) => (["
     expect(one.refused).toEqual([]);
   }, { binds: protocol === "anthropic-compatible", lines: 20 });
 }, 30_000);
+
+it.each(PROTOCOLS.flatMap((protocol) => [2, 3].flatMap((many) => ["停着的时候", "下一跑开场自己压"].map((when) => [String(many), protocol, when] as const))))(
+  "%s 封都没读到的信，整理停在它们中间：拿走哪封算哪封，别的一封不丢、一封不重（%s，%s）", async (many, protocol, when) => {
+  await bench(protocol, async (one) => {
+    const given: string[] = [], compactor = (input: { readonly older: unknown; readonly retained?: unknown }) => { given.push(JSON.stringify([input.older, input.retained])); return Promise.resolve(`SUMMARY ${String(given.length)}`); };
+    const names = ["LETTER ONE", "LETTER TWO", "LETTER THREE"].slice(0, Number(many)), agent = { toolNames: ["read"] };
+    for (const [at, name] of names.entries()) await letter(one, `${name} ${"alpha beta ".repeat(at === 0 ? 1_440 : 800)}`);
+    const full = { windowTokens: 5_000, compactAboveTokens: 4_990 };
+    await one.run(`ONE ${"task ".repeat(2_600)}`, [], { compactor, agent, context: full });
+    const { user } = (await one.session.conversation()).turns[0]!;
+    expect(user.filter((message) => message.unread).map((message) => message.text.slice(0, 9))).toEqual(names.map((name) => name.slice(0, 9)));
+    if (when === "停着的时候") {
+      const { ref: rootRef } = await one.runtime.workspace.authorize({ path: join(one.dir, "project") });
+      expect(await one.runtime.compactSession({ session: one.session, rootRef, compactor, start: { protocol, model: "m", ...one.at }, agent, context: { keepTailRatio: 0.3 } })).toMatchObject({ status: "compacted" });
+    }
+    await one.run("TWO", [], { compactor, agent, context: when === "停着的时候" ? {} : { windowTokens: 24_000, compactAboveTokens: 11_000 } });
+    expect(given).toHaveLength(1);
+    const taken = names.map((name) => given[0]!.includes(name));
+    // The cut fell between them, or this shows nothing.
+    expect([taken[0], taken.at(-1)]).toEqual([true, false]);
+    const at = one.bodies.length - 1, held = () => names.map((name) => JSON.stringify(one.bodies.at(-1)!.messages).split(`${name} `).length - 1);
+    expect(held()).toEqual(taken.map((gone) => gone ? 0 : 1));
+    await one.run("THREE", [], { compactor, agent });
+    opensTheSame(one, at);
+    expect(held()).toEqual(taken.map((gone) => gone ? 0 : 1));
+    expect(one.refused).toEqual([]);
+  }, { binds: protocol === "anthropic-compatible", lines: 4 });
+}, 30_000);
+
+it.each(PROTOCOLS)("按 App 的上限切成几段的长文件，整理停在两段中间：只拿走前面几段，下一跑接得上同一份（%s）", async (protocol) => {
+  const cuts = new Set<number>();
+  for (const keepTailRatio of [0.2, 0.35, 0.5, 0.65, 0.8]) await bench(protocol, async (one) => {
+    let summaries = 0;
+    const compactor = () => Promise.resolve(`SUMMARY ${String(++summaries)}`), agent = { toolNames: ["read"] };
+    const parts = ["PART-A ", "PART-B ", "PART-C ", "PART-D "], bytes = new TextEncoder().encode(parts.map((part) => part.repeat(143).slice(0, 1_000)).join(""));
+    const stage = one.runtime.resources.stage({ mediaKind: "text", byteLength: bytes.byteLength, label: "told" });
+    stage.write(bytes);
+    await one.run("ONE", [], { compactor, agent: { ...agent, mount: { textResources: [{ ref: stage.publish().ref, as: "original", stays: "doc" }] } } });
+    let results = 0;
+    await one.run("TWO", [..."ab"].map((name) => ({ calls: [["read", { path: `${name}.txt` }]] })), { compactor, agent, context: { keepTailRatio } }, (event, control) => { if (event.type === "tool-result" && ++results === 2) control.compact(); });
+    const at = one.bodies.length - 1, text = JSON.stringify(one.bodies[at]!.messages), left = parts.filter((part) => text.includes(part.repeat(20)));
+    cuts.add(left.length);
+    await one.run("THREE", [], { compactor, agent });
+    opensTheSame(one, at);
+  }, { lines: 4, config: { context: { maxUntrustedChars: 1_000 } } });
+  // Somewhere on the way the cut fell between two parts.
+  expect([...cuts].some((left) => left > 0 && left < 4)).toBe(true);
+});
+
+it.each(PROTOCOLS.flatMap((protocol) => (["同一个进程", "重启过"] as const).map((between) => [protocol, between] as const)))(
+  "人回答过的那一步整理时整步留着：问之前说的那句也在，后面想过的一段不少（%s，%s）", async (protocol, between) => {
+  const thinks = between === "同一个进程", params = !thinks ? {} : protocol === "openai-compatible" ? { reasoningReplay: true } : { thinking: "adaptive" as const };
+  await bench(protocol, async (one) => {
+    const compactor = () => Promise.resolve("SUMMARY"), agent = { toolNames: ["read", "ask-user"] };
+    const ask: Reply = { thinking: "THOUGHT ask", text: "BEFORE THE QUESTION.", calls: [["ask-user", { why: "to go on", questions: [{ prompt: "Which colour?", options: ["TEAL", "AMBER"] }] }]] };
+    let results = 0;
+    const asked = new Set<string>();
+    await one.run("ONE", [ask, ...reads("abcd")].map(({ thinking, ...reply }) => thinks ? { thinking: thinking!, ...reply } : reply), { params, compactor, agent }, (event, control) => {
+      if (event.type === "awaiting-input" && !asked.has(event.pendingRef.id)) {
+        asked.add(event.pendingRef.id);
+        void one.runtime.effects.answer(event.pendingRef, { kind: "questionnaire", answers: [{ question: 0, indexes: [0] }] });
+      }
+      if (event.type === "tool-result" && ++results === 4) control.compact();
+    });
+    const at = one.bodies.length - 1, last = JSON.stringify(one.bodies[at]!.messages);
+    expect(last).toMatch(/BEFORE THE QUESTION\.[^]*Which colour\?[^]*TEAL[^]*SUMMARY/);
+    if (between === "重启过") await one.restart();
+    await one.run("TWO", [], { params, compactor, agent });
+    opensTheSame(one, at);
+    expect(one.refused).toEqual([]);
+  }, { binds: protocol === "anthropic-compatible" });
+});

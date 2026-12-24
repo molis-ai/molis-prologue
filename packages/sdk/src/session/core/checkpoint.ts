@@ -40,11 +40,11 @@ type Entries = readonly { readonly kind: string }[];
 const resultsIn = (entries: Entries): number => entries.filter(entry => entry.kind === "tool-result").length;
 const within = (value: unknown, least: number, most: number): boolean => Number.isSafeInteger(value) && (value as number) >= least && (value as number) <= most;
 
-/** The rows behind the last entry, before the end, count as one more. */
+/** Behind the last entry come the inputs that Run never read, one by one. */
 function validReach(reach: unknown, entries: Entries): reach is RunReach {
   if (reach === "end") return true;
   if (!isPlainRecord(reach)) return false;
-  return "entries" in reach ? within(reach.entries, 1, entries.length + 1)
+  return "entries" in reach ? within(reach.entries, 1, entries.length + entries.filter(entry => entry.kind === "user").length)
     : within(reach.results, 0, resultsIn(entries)) && (reach.reply === undefined || typeof reach.reply === "string");
 }
 
