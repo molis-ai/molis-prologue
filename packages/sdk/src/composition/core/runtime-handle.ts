@@ -72,7 +72,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
     generate: request => images.generate(request),
   };
   const workspaceView = appWorkspace(workspace);
-  const operations = appEffects(effects, () => scope.runtime.readClock(), () => assertReady(cells));
+  const operations = appEffects(effects, () => scope.runtime.readClock(), () => assertReady(cells), listener => scope.effectTreePause.subscribeSettled(listener));
   const queueFace = appQueue(queue, () => assertReady(cells));
   const waitView = appWaits(waits, () => scope.clockMs(), () => assertReady(cells), session => scope.continuations.askAgain(session));
   const resourceView = appResources(resources, () => scope.clockMs(), () => assertReady(cells));

@@ -230,7 +230,13 @@ export interface EffectGate {
 export type HostRecheck = (effect: Effect) => Promise<boolean> | boolean;
 
 /** 真正动手的那一下。抛出去表示失败；结果未知要抛 `reconcile`。 */
-export type EffectRun = (effect: Effect) => Promise<void>;
+export type EffectRun = (effect: Effect, late: (outcome: Promise<LateOutcome>) => void) => Promise<void>;
+
+/**
+ * How a change turned out whose caller had already stopped waiting, from the one that carried it out. `happened` and
+ * `not-happened` are facts it holds, never a guess: anything less is `unknown`, and the change stays for a person to check.
+ */
+export type LateOutcome = "happened" | "not-happened" | "unknown";
 
 export interface EffectReceipt {
   readonly ref: ExactRef<"effect">;
@@ -1003,6 +1009,8 @@ export function createEffectChain(input: {
   const dispatching = new EffectDispatch({ dispatchKey, load, view, held, enqueue, persist, assertScope,
     holdReason: (id, entry) => input.dispatchHold?.(view(id, entry)),
     storeFailed: (id, error) => input.onDispatchStoreFailure?.(id, error),
+    // Through the chain's own entry, so whoever listens to a reconciliation hears of this one too.
+    reconcile: (ref, proof) => chain.reconcile(ref, proof),
     refreshStored: async (id, dispatches) => (await input.store?.refreshEffectVersion?.(id, dispatches)) === true,
     isRevoked: (entry) => entry.grantId !== undefined && revoked.has(entry.grantId),
     assertGranted: (id, entry) => {

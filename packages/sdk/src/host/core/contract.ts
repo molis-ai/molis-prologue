@@ -396,7 +396,8 @@ export interface DispatchReceipt {
  *
  * - `host-receipt`：Host 自己那份回执。
  * - `known-not-happened`：「已知没发生」的断言（例如目标文件的内容证明那次写从没落地）。理由可省。收成失败。
- *   与人确认一样只能经 App 的 `runtime.effects.reconcile` 给，由 App 担保。
+ *   与人确认一样只能经 App 的 `runtime.effects.reconcile` 给，由 App 担保；唯一的例外是动手的那个执行器在自己那次
+ *   调用里交出的 `lateOutcome`。
  * - `person-confirmed-happened`：人确认那一笔已经发生了。收成成功，但**没有 Host 回执**；`Effect.confirmedBy`
  *   记下这是人确认的。SDK 不核是不是真人——由给出它的 App 担保（和记忆的 `by: "person"` 一样）。只能经 App 的
  *   `runtime.effects.reconcile` 给，模型与工具够不着。

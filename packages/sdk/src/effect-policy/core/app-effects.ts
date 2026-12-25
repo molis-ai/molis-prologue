@@ -16,6 +16,11 @@ export interface AppEffects extends Pick<EffectChain, "get" | "find" | "openEffe
   unreadableRecords(): readonly import("./chain.js").UnreadableRecord[];
   resolveUnreadable(ref: ExactRef<"effect"> | ExactRef<"pending">, proof?: Parameters<EffectChain["reconcile"]>[1]): Promise<void>;
   waitForDecision(ref: ExactRef<"effect">, signal?: AbortSignal): Promise<Effect>;
+  /**
+   * A change whose outcome was not known has one now (`completed` or `failed`): from a proof given to `reconcile`, or from the
+   * runner that learned late how it ended. What asked the person to check it can go.
+   */
+  subscribeSettled(listener: (effect: Effect) => void): () => void;
 }
 
 function operation(ref: ExactRef<"effect">): ExactRef<"effect"> {
@@ -35,11 +40,12 @@ function submitted(input: AppEffectProposal): EffectProposal {
 }
 
 /** One ledger. A caller sees only its public operations, even when it retains the handle past shutdown. */
-export function appEffects(chain: EffectChain, clock: () => Promise<ClockReading>, ready: () => void): AppEffects {
+export function appEffects(chain: EffectChain, clock: () => Promise<ClockReading>, ready: () => void, subscribeSettled: AppEffects["subscribeSettled"]): AppEffects {
   const pending = chain.pendings;
   const now = async () => { ready(); const reading = await clock(); ready(); return reading; };
   const face: AppEffects = {
     get: ref => ref.kind === "effect" && ref.revision === 1 ? chain.get(ref) : undefined, find: chain.find, openEffects: chain.openEffects, remembered: chain.remembered,
+    subscribeSettled,
     readRecovery: chain.readRecovery, async inspectDispatch(ref) { return chain.inspectDispatch(operation(ref)); },
     pendings: Object.freeze({
       get: (ref: ExactRef<"pending">) => ref.kind === "pending" && ref.revision === 1 ? pending.get(ref) : undefined,
@@ -84,7 +90,7 @@ export function appEffects(chain: EffectChain, clock: () => Promise<ClockReading
       }
       return chain.dispatch(exact, {
         recheck: async effect => { const current = await recheck(effect); ready(); return current === true; },
-        run: effect => { ready(); return run(effect); },
+        run: (effect, late) => { ready(); return run(effect, late); },
         ...(timeoutMs !== undefined && { timeoutMs }),
       });
     },

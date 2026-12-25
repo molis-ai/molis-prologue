@@ -12,11 +12,11 @@
  * 暂停不落盘、不是一种状态：每次过门现查效果链上还开着的未知写（`openEffects`，重启时效果链自己按 Host 派出栅栏重新
  * 分类），以及读回时读不出来、可能是未知写的那几条效果（`unreadableRecords`，113-7 R4-10：停它所在的树，说不出归属或
  * 整本账读不出时停每一棵树；App 清掉之后放行）。只认真正的未知写——一个崩掉、没有回报却也没有未知写的孩子不让整棵树停（那种没有收口入口，会永远停着）。
- * App 经 `runtime.effects.reconcile` 收口之后，下一次过门就放行——同一跑里当场恢复，不重启、不重派。
+ * 收了口（App 经 `runtime.effects.reconcile`，或执行器事后交出它确知的结果）之后，下一次过门就放行——同一跑里当场恢复，不重启、不重派。
  *
  * App 当场知道：效果链上一出现新的未知写，就往这棵树里每一条**正在跑**的 Run 上发一条 `effect-unknown`（哪一笔、
- * 哪条会话、树根、哪一档、摘要）。没有 Run 在跑时没人收到它，App 按 `effects.readRecovery()` 看。人确认那一笔已经
- * 发生（`person-confirmed-happened`）之后，同一棵树里正在跑的 Run 在下一次工具结果后面读到一句提醒「人确认已经做完，
+ * 哪条会话、树根、哪一档、摘要）。没有 Run 在跑时没人收到它，App 按 `effects.readRecovery()` 看。那一笔收成
+ * 已完成之后（人确认、Host 回执或晚到的结果），同一棵树里正在跑的 Run 在下一次工具结果后面读到一句提醒「已经做完，
  * 别再做」——走确定性提醒那条路（只进给模型的那一份，不落账），落盘出错也不会把那一跑弄失败。
  *
  * 说给模型的话里只有工具名（或动作类别）和副作用档，不带参数、命令行或正文；给 App 的事件照带提案摘要。
@@ -63,10 +63,12 @@ export interface EffectTreePause {
   watchRun(runId: string, run: WatchedRun): () => void;
   /** 效果链上可能出现了新的未知写：对还没报过的那几笔，往它们那棵树里正在跑的 Run 上发 `effect-unknown`。 */
   announce(): void;
-  /** 一笔收了口：人确认已经发生的，给那棵树里正在跑的 Run 各留一句提醒。 */
+  /** 一笔收了口：告诉订阅的 App；收成 `completed` 的，给那棵树里正在跑的 Run 各留一句提醒（人确认的说明是人说的）。 */
   settled(effect: Effect): void;
   /** 读不出的那一笔被 App 按「人确认已经发生」清掉：同样给那棵树（说不出归属时每一棵）里正在跑的 Run 留一句。 */
   settledUnreadable(record: UnreadableRecord): void;
+  /** 一笔未知写有了结果（收成 `completed` 或 `failed`）。 */
+  subscribeSettled(listener: (effect: Effect) => void): () => void;
   /** 取走留给这一跑的提醒（确定性提醒那条路，跟着下一次工具结果交给模型）。 */
   takeNotes(runId: string): readonly string[];
 }
@@ -89,6 +91,7 @@ export function createEffectTreePause(input: {
   const runs = new Map<string, WatchedRun>();
   const notes = new Map<string, string[]>();
   const announced = new Set<string>();
+  const listeners = new Set<(effect: Effect) => void>();
 
   // 只认改外界的未知写。**这是兜底**：效果链本来就把读（`read`）的说不清收成 `failed`、不进对账；万一哪条路漏了，
   // 一笔读也不让整棵树停写。
@@ -184,13 +187,19 @@ export function createEffectTreePause(input: {
     settled(effect) {
       announced.delete(effect.ref.id);
       const session = effect.proposal.origin?.session;
-      if (effect.confirmedBy === undefined || session === undefined) return;
-      const text = `${describe(effect)} was confirmed completed by the person; do not redo it.`;
-      confirmed(session, text);
+      for (const listener of [...listeners]) { try { listener(effect); } catch { /* A reader of the news decides nothing about it. */ } }
+      if (effect.state !== "completed" || session === undefined) return;
+      confirmed(session, effect.confirmedBy === undefined ? `${describe(effect)} did complete: its result arrived later; do not redo it.`
+        : `${describe(effect)} was confirmed completed by the person; do not redo it.`);
     },
 
     settledUnreadable(record) {
       confirmed(record.session, `effect ${record.id} (its stored record could not be read) was confirmed completed by the person. Please do not redo it.`);
+    },
+
+    subscribeSettled(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
     },
 
     takeNotes(runId) {
