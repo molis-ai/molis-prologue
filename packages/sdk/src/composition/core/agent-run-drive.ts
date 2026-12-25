@@ -636,7 +636,7 @@ export function watchAgentRun(
       const cell = runCells.collaboration;
       if (cell !== undefined) {
         const teardown = (async () => {
-          // Background subagents still running when the step's run completes wake the step when one ends or asks.
+          // Background subagents still running when the step's run completes wake the step once all are in, or one fails or asks.
           if ((event.type === "completed" || (event.type === "cancelled" && runCells.preserveChildren)) && launch.lineageDepth < 1) {
             try {
               await armBackgroundWake({ boards, waits: scope.waits, subagents: subagentRegistry, session: session.ref, run: run.ref, binding: cell.binding,

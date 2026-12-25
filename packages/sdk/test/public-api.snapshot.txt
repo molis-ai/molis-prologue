@@ -10559,6 +10559,12 @@ export type ContinuationStartAnswer = {
     readonly later: {
         readonly code: string;
         readonly note?: string;
+        readonly again?: true;
+    };
+} | {
+    readonly held: {
+        readonly code: string;
+        readonly note?: string;
     };
 };
 
@@ -11452,6 +11458,7 @@ export interface AppWaits extends Pick<WaitRegistry, "get" | "list" | "subscribe
     }>;
     cancel(id: string, note?: string): Promise<HeldWait>;
     continueEarly(id: string, note?: string): Promise<HeldWait>;
+    askAgain(session?: string): Promise<void>;
 }
 
 orchestration/core/waits.d.ts :: ConditionObservation
@@ -11459,7 +11466,7 @@ export interface ConditionObservation {
     readonly status: ObservationStatus;
     readonly atMs: number;
     readonly output?: CommandProgress;
-    readonly fact?: "command-output" | "command-exit" | "command-interrupted" | "node-needs-reconciliation";
+    readonly fact?: "command-output" | "command-exit" | "command-interrupted" | "node-needs-reconciliation" | "node-called-off" | "node-asks";
     readonly factAtMs?: number;
     readonly source?: {
         readonly ref?: string;
@@ -11611,6 +11618,7 @@ interface WaitSettings {
     readonly on: readonly WaitCondition[];
     readonly mode: "all" | "any";
     readonly until: "success" | "settled";
+    readonly early?: true;
     readonly onFailure?: "block" | "continue";
     readonly onEarlyContinue?: "keep" | "cancel";
     readonly deadlineMs?: number;

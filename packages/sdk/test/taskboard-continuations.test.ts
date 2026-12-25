@@ -2,7 +2,7 @@ type BoardArrangement = Extract<WaitArrangement, { scope: { kind: "board-step" }
 import { sessionCommands } from "../src/session/core/index.js";
 import { openForInspection as createRuntime, waitOwner } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
-import { type CollaborationHost, type Continuation, type ModelEvent, type PrologueHost, type Run, type Runtime } from "../src/index.js";
+import { type CollaborationHost, type Continuation, type ContinuationStartAnswer, type ModelEvent, type PrologueHost, type Run, type Runtime } from "../src/index.js";
 import { createContinuationDriver, createWaitRegistry, DEFAULT_EXTERNAL_LIMITS, describeWait, MAX_DISPATCH_REFUSAL_CODE_CHARS, MAX_DISPATCH_REFUSAL_NOTE_CHARS, type BackgroundTask, type NodeProposal, type WaitArrangement } from "../src/orchestration/core/index.js";
 import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
@@ -1035,6 +1035,148 @@ describe("一个会话同时只起一轮（接续：会话忙时先放着，App 
     }
   });
 
+  /** Two steps of the same session whose waits end together, and the App's answers in turn. */
+  const together = async (answers: readonly (ContinuationStartAnswer | "run" | Promise<ContinuationStartAnswer>)[], coalesceMs = 40) => {
+    const { host, bodies } = gatedHost(() => says("ok"));
+    const started: Run[] = [], asked: string[][] = [];
+    const w = await world(host, runtime => {
+      const inner = appStarts(started)(runtime);
+      return { ...inner, startContinuation: async request => {
+        const answer = answers[asked.length] ?? "run";
+        asked.push([request, ...request.coalesced ?? []].map(one => one.scope.node));
+        return answer === "run" ? inner.startContinuation!(request) : await answer;
+      } };
+    }, coalesceMs);
+    const boards = runBoardOf(w.runtime);
+    const { ref } = await boardOf(boards, { keepFinished: 5, nodes: ["one", "two"].map(id => ({ id, title: id, ...NODE, assignee: w.session.ref })) });
+    for (const id of ["one", "two"]) {
+      await boards.transition({ ref, nodeId: id, to: "running" });
+      await boards.armWait({ ref, scope: { node: id, generation: 1 }, wait: mintRef("wait", `${id}-material`), target: w.session.ref, auto: true });
+      await boards.transition({ ref, nodeId: id, to: "waiting" });
+    }
+    const end = (id: string) => boards.settleWait({ ref, nodeId: id, wait: mintRef("wait", `${id}-material`), outcome: "satisfied", onFailure: "block" });
+    const goesOn = (id: string) => boards.get(ref).nodes.find(one => one.id === id)!.continuation!;
+    return { ...w, started, asked, bodies, end, goesOn, ref };
+  };
+
+  it("RR-12 App 说现在忙、过会儿再问（again）：会话没有别的轮次也会再问；这期间才结束的等待并进同一次，只起一轮", async () => {
+    const w = await together([{ later: { code: "STORAGE_BUSY", again: true } }]);
+    try {
+      await w.end("one");
+      await until(() => w.asked.length === 1 && w.goesOn("one").state === "eligible", "the first answer");
+      await w.end("two");
+      await until(() => w.started.length > 0, "the App being asked again without another round");
+      expect((await terminal(w.started[0]!)).type).toBe("completed");
+      await until(() => w.goesOn("two").state === "started", "the second wait taken up");
+      await new Promise(resolve => setTimeout(resolve, 200));
+      expect(w.asked).toEqual([["one"], ["one", "two"]]);
+      expect(w.started).toHaveLength(1);
+      expect(w.bodies[0]).toContain("one-material");
+      expect(w.bodies[0]).toContain("two-material");
+      expect(w.runtime.ledgerFailures).toEqual([]);
+    } finally { await w.runtime.shutdown(); }
+  }, 15_000);
+
+  it("RR-13 App 留给本人（held）：停在 eligible、原因写在接续上，到点不再问；App 说可以再问才问，下一轮之后也会再问", async () => {
+    for (const how of ["app-asks", "next-round"] as const) {
+      const w = await together([{ held: { code: "ROUNDS_ALONE", note: "enough rounds by itself" } }]);
+      try {
+        await w.end("one");
+        await until(() => w.asked.length === 1 && w.goesOn("one").state === "eligible", "the first answer");
+        expect(w.goesOn("one").reason).toEqual({ code: "ROUNDS_ALONE", note: "enough rounds by itself" });
+        await new Promise(resolve => setTimeout(resolve, 2_500));
+        expect(w.asked).toHaveLength(1);
+        if (how === "app-asks") await w.runtime.waits.askAgain(w.session.ref.id);
+        else expect((await terminal((await plain(w, "k-person", "the person goes on")).run)).type).toBe("completed");
+        await until(() => w.started.length === 1, "the App being asked again");
+        expect((await terminal(w.started[0]!)).type).toBe("completed");
+        expect([w.goesOn("one").state, w.goesOn("one").reason]).toEqual(["started", undefined]);
+      } finally { await w.runtime.shutdown(); }
+    }
+  }, 20_000);
+
+  it("RR-14 同一个会话一次只问一件：还没答的时候又有一件结束、App 又说可以再问，都等答完再问，不并排问", async () => {
+    const first = Promise.withResolvers<ContinuationStartAnswer>();
+    const w = await together([first.promise], 0);
+    try {
+      await w.end("one");
+      await until(() => w.asked.length === 1, "the first ask");
+      await w.end("two");
+      await w.runtime.waits.askAgain();
+      await new Promise(resolve => setTimeout(resolve, 100));
+      expect(w.asked).toEqual([["one"]]);
+      first.resolve({ held: { code: "NOT_YET" } });
+      await until(() => w.started.length === 2, "both taken up");
+      expect((await Promise.all(w.started.map(terminal))).map(event => event.type)).toEqual(["completed", "completed"]);
+      expect(w.asked.map(names => names.length)).toEqual(w.asked.map(() => 1));
+      expect([w.goesOn("one").state, w.goesOn("two").state]).toEqual(["started", "started"]);
+      expect(w.runtime.ledgerFailures).toEqual([]);
+    } finally { await w.runtime.shutdown(); }
+  }, 15_000);
+
+  it("RR-15 一件还没答、另一件已经在合并短窗里：前一件说过会儿再问，后一件等到那时一起走，不单独问、也不顶掉前一件", async () => {
+    const first = Promise.withResolvers<ContinuationStartAnswer>();
+    const w = await together([first.promise], 150);
+    try {
+      await w.end("one");
+      await until(() => w.asked.length === 1, "the first ask");
+      await w.end("two");
+      first.resolve({ later: { code: "STORAGE_BUSY", again: true } });
+      await until(() => w.started.length > 0, "asked for again");
+      expect((await terminal(w.started[0]!)).type).toBe("completed");
+      await until(() => w.goesOn("two").state === "started", "both taken up");
+      expect(w.asked).toEqual([["one"], ["one", "two"]]);
+      expect(w.started).toHaveLength(1);
+    } finally { await w.runtime.shutdown(); }
+  }, 15_000);
+
+  it.each(["timer", "app"] as const)("RR-16 到点再问时存储又写不进：接续不丢，%s 还能再问", async how => {
+    const boards = store(), ref = await eligibleOn(boards);
+    const asked: string[] = [], errors: string[] = [];
+    let claims = 0;
+    const driver = createContinuationDriver({
+      boards: { ...boards, async claimContinuation(input) {
+        if (++claims === 2) throw createPrologueError("STORAGE_UNAVAILABLE", "not writable for a moment");
+        return boards.claimContinuation(input);
+      } },
+      waits: { get: () => undefined }, reportsOf: async () => [], material: async () => undefined,
+      host: { admitDispatch: async () => ({ admit: true }), startContinuation: async ({ continuation }) => {
+        asked.push(continuation.requestKey);
+        return asked.length === 1 ? { later: { code: "STORAGE_BUSY", again: true } } : { run: mintRef("run", "went-on") };
+      } },
+      onFailure: (_, error) => errors.push((error as { code: string }).code),
+    });
+    try {
+      await driver.resume();
+      await until(() => errors.length === 1, "the second try breaking");
+      expect([asked.length, continuationOf(boards, ref).state]).toEqual([1, "eligible"]);
+      if (how === "app") await driver.askAgain();
+      for (const deadline = Date.now() + 8_000; asked.length < 2 && Date.now() < deadline;) await new Promise(resolve => setTimeout(resolve, 20));
+      expect(asked).toHaveLength(2);
+      expect(continuationOf(boards, ref).state).toBe("started");
+      expect(errors).toEqual(["STORAGE_UNAVAILABLE"]);
+    } finally { driver.close(); }
+  }, 20_000);
+
+  it("RR-17 本人自己起跑之后，原来的停顿不再拖住后面结束的等待", async () => {
+    // Put off twice, so the pause still running is the second one, 4 seconds long.
+    const busy = { later: { code: "STORAGE_BUSY", again: true as const } };
+    const w = await together([busy, busy], 0);
+    try {
+      await w.end("one");
+      await until(() => w.asked.length === 2 && w.goesOn("one").state === "eligible", "the second answer");
+      const { run } = await w.runtime.startAgentRun({ session: w.session, rootRef: w.rootRef, collaboration: { board: w.ref.id, node: "one" }, history: "session",
+        agent: { idempotencyKey: w.goesOn("one").requestKey, mode: "build" }, start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions",
+          model: "m", credentialRef: w.credentialRef, messages: [{ role: "user", text: "the person goes on" }] } });
+      expect((await terminal(run)).type).toBe("completed");
+      const ended = Date.now();
+      await w.end("two");
+      await until(() => w.asked.length === 3, "the next ask");
+      expect(Date.now() - ended).toBeLessThan(2_500);
+      expect(w.asked[2]).toEqual(["two"]);
+    } finally { await w.runtime.shutdown(); }
+  }, 15_000);
+
   it("RR-09 App 起跑时会话正好忙（SESSION_RUN_ACTIVE / RECOVERY_BUSY / RUN_PARKED）：当作 later，接续回 eligible、不记 blocked；会话下一轮结束后再问", async () => {
     for (const code of ["SESSION_RUN_ACTIVE", "SESSION_RECOVERY_BUSY", "SESSION_RUN_PARKED"] as const) {
       let boardId = "";
@@ -1249,6 +1391,26 @@ describe("等一步时也听它问的问题（asks）：问了就算这一项有
     await w.waits.check(askedAtMs);
     expect(w.waits.get(second.wait.ref.id)).toMatchObject({ state: "satisfied", observations: [{ source: { ref: "next" } }] });
     expect((await arm(askedAtMs)).wait.state).toBe("waiting");
+    w.waits.close();
+  });
+
+  it.each(["agent", "app"] as const)("等齐时提问先叫醒，同一个问题只叫一次，之后仍等全部（%s 登记）", async by => {
+    const w = world();
+    const on = ["x", "y"].map(node => ({ kind: "node" as const, board: "p", node, asks: {} }));
+    const arm = async () => (await w.waits.arm({ session: me, reason: "both parts", by, ...(by === "agent" && { runEnded: true }),
+      arrangement: { ...w.arrangement(on), mode: "all", early: true } }, 1_000)).wait.ref.id;
+    const first = await arm();
+    w.asked.set("x", { id: "q-1", revision: 1, askedAtMs: 990 });
+    await w.waits.check(1_001);
+    expect(w.waits.get(first)).toMatchObject({ state: "satisfied", observations: [{ fact: "node-asks" }, { status: "pending" }] });
+    const second = await arm();
+    expect(w.waits.get(second)?.state).toBe("waiting");
+    w.nodes.set("y", { state: "succeeded", holder: "other" });
+    await w.waits.check(1_002);
+    expect(w.waits.get(second)?.state).toBe("waiting");
+    w.nodes.set("x", { state: "succeeded", holder: "child" });
+    await w.waits.check(1_003);
+    expect(w.waits.get(second)?.state).toBe("satisfied");
     w.waits.close();
   });
 

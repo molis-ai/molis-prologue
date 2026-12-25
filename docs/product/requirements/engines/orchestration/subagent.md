@@ -159,6 +159,8 @@ App 那边**不必等 Run 结束就看得出谁在跑**：三个孩子派出去�
 
 **后台完成回灌**（2026-09-30 落地，2026-11-16 扩展到每次接续）：子任务到终态后，结果沿原 Delivery 与父 Session 写入口回到父会话，不必父亲记得去 `await-subagents`。`describeSubagentReport` 给出 `state[ code]: summary` 和 `resume: subagent … session … run …`，失败也保留可续跑引用。每个子任务的每次 Run 分别去重；可信用户干预另按原 InputRef 通知。注入首次保存即 accepted，Session 收下后完成投递，不受未接收信封的 TTL 或 fan-out 限制。父会话当前 Run 在下一个模型边界消费；没有活 Run 时留给下一轮，不伪造回合。Run 进度和 Session 消费在同一次存储提交中确认，启动快照外的迟到注入留给后续边界，提交失败的注入不混入终态历史。写回失败进审计（`subagent-writeback-failed`），重启沿原子 Run、输入及信封恢复，不重派任务。
 
+**父轮收工而后台孩子还在跑**：等齐再叫醒父亲，有一个失败或提问才提前，规则见[任务图](taskboard.md)「派出去的几份活等齐再接着做」。
+
 **父会话让出**（2026-09-30 落地）：`dispatch-subagent { yield: true }`（隐含后台）——派完这一批工具，父跑在**下一个模型边界**以 `completed` 收工，事件上带 `yielded`，不一边等一边空转。孩子一到终态，**Runtime 叫醒父亲**：在同一条父 Session 上以同一份配方起一次续跑（`history: "session"`，另一个幂等键），孩子的回报就是那一轮的用户任务；App 经 `startAgentRun({ subagents: { onWake } })` 拿到被叫醒的那一跑，登记表把手上的 `wake` 写着 `started` 和那一跑的引用。**叫不醒不丢**：Session 没了、需对账、父跑不是让出收的工（被取消 / 失败）→ `wake` 记 `skipped` / `failed`，回报照进下一轮上下文。叫醒复用同一个 `startAgentRun`，不另开第二条循环；不跨重启（新进程里没有在跑的孩子），重启后靠的是写进 Session 的回报。**续跑可以归 App**：给了 `subagents.onYieldSettled`，Runtime 不自己起续跑——报告照常写进父 Session 下一轮（落盘），把手 `wake` 记 `handed`，再告诉 App 谁回来了；App 经自己的开跑（授权、记录、预算、审查）起那一跑。写回失败不告诉它。
 
 ## 消费方独立目录接入

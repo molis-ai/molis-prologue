@@ -309,21 +309,38 @@ describe("等待（统一协作合同）：步骤上的一组条件、四态观�
   };
 
   it.each([
-    ["agent", "running", "waiting"], ["agent", "needs-reconciliation", "needs-reconciliation"],
-    ["agent", "cancelled", "failed"], ["agent", "succeeded", "satisfied"], ["agent", "failed", "failed"],
-    ["app", "running", "failed"], ["explicit", "running", "failed"],
-  ] as const)("撤回子项后只合并后台唤醒，保留其他观察与显式判定 %s %s", async (kind, state, expected) => {
+    [["running", "succeeded"], "waiting"],
+    [["succeeded", "succeeded"], "satisfied"],
+    [["running", "failed"], "failed"],
+    [["running", "cancelled"], "waiting"],
+    [["succeeded", "cancelled"], "satisfied"],
+    [["cancelled", "cancelled"], "failed"],
+    [["cancelled", "needs-reconciliation"], "needs-reconciliation"],
+  ] as const)("派出去的几份活等齐（early）：%s → %s；谁登记的都一样，不加 early 照各自的判定", async (states, expected) => {
     const world = setup(), registry = world.make();
     try {
-      world.nodes.set("p/first", { state: "cancelled" });
-      world.nodes.set("p/second", { state });
-      const arrangement = world.arrangement(["first", "second"].map(node => ({
-        kind: "node", board: "p", node, ...(kind !== "explicit" && { asks: { since: clock } }),
-      })), { mode: "any", until: "settled", onFailure: "continue" });
-      const { wait } = await registry.arm({ session: mintRef("session", "a"), by: kind === "app" ? "app" : "agent",
-        arrangement, reason: "children" }, clock);
-      expect(wait.state).toBe(expected);
-      expect(wait.observations[0]?.status).toBe("failed");
+      states.forEach((state, index) => { world.nodes.set(`p/part-${index}`, { state }); });
+      const on = states.map((_, index) => ({ kind: "node" as const, board: "p", node: `part-${index}`, asks: { since: clock } }));
+      for (const by of ["agent", "app"] as const) {
+        const { wait } = await registry.arm({ session: mintRef("session", "a"), by, reason: "parts",
+          arrangement: world.arrangement(on, { mode: "all", until: "settled", early: true, onFailure: "continue" }) }, clock);
+        expect([by, wait.state]).toEqual([by, expected]);
+      }
+      const plain = await registry.arm({ session: mintRef("session", "a"), reason: "parts",
+        arrangement: world.arrangement(on, { mode: "any", until: "settled", onFailure: "continue" }) }, clock);
+      expect(plain.wait.state).toBe(states.some(one => one === "succeeded") ? "satisfied" : "failed");
+    } finally { registry.close(); }
+  });
+
+  it("early 只属于等齐：别的组合一律拒绝，什么都不登记", async () => {
+    const world = setup(), registry = world.make();
+    try {
+      world.nodes.set("p/part", { state: "running" });
+      for (const extra of [{ mode: "any", until: "settled", early: true }, { mode: "all", until: "success", early: true }, { mode: "all", until: "settled", early: false }]) {
+        await expect(registry.arm({ session: mintRef("session", "a"), reason: "parts",
+          arrangement: world.arrangement([{ kind: "node", board: "p", node: "part" }], extra as never) }, clock)).rejects.toMatchObject({ code: "WAIT_CONDITION_INVALID" });
+      }
+      expect(registry.list()).toEqual([]);
     } finally { registry.close(); }
   });
 
