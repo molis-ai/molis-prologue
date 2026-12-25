@@ -3,7 +3,7 @@ import { createServer, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { createRuntime, type ModelAnswerFields, type ModelAnswerReader, type ModelEvent, type PrologueHost } from "../src/index.js";
+import { createPrologueError, createRuntime, type ModelAnswerFields, type ModelAnswerReader, type ModelEvent, type PrologueHost } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { checkedAnswerFields } from "../src/host/core/index.js";
 import { bound } from "./support/bound.js";
@@ -23,8 +23,8 @@ const answer = (response: ServerResponse) => {
 };
 
 async function call(path: Path, replies: readonly ((response: ServerResponse) => void)[], options: {
-  read?: ModelAnswerReader["read"]; idleTimeoutMs?: number; timeoutMs?: number; key?: string; approveAfterMs?: number; fallback?: true;
-  fields?: ModelAnswerFields; host?: (host: PrologueHost) => PrologueHost } = {}) {
+  read?: ModelAnswerReader["read"]; idleTimeoutMs?: number; timeoutMs?: number; key?: string; approve?: () => Promise<void>; fallback?: true;
+  fields?: ModelAnswerFields | null; host?: (host: PrologueHost) => PrologueHost } = {}) {
   const storageRoot = await mkdtemp(join(tmpdir(), "prologue-model-answers-"));
   onTestFinished(() => rm(storageRoot, { recursive: true, force: true }));
   let requests = 0;
@@ -36,13 +36,12 @@ async function call(path: Path, replies: readonly ((response: ServerResponse) =>
   onTestFinished(async () => { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); });
   const endpoint = `http://127.0.0.1:${String((server.address() as { port: number }).port)}/chat`;
   const reads: Read[] = [];
-  const node = createNodeHost({ storageRoot, ...(options.approveAfterMs !== undefined && {
-    beforeModelDispatch: () => new Promise<void>(resolve => { setTimeout(resolve, options.approveAfterMs); }) }) });
+  const node = createNodeHost({ storageRoot, ...(options.approve && { beforeModelDispatch: options.approve }) });
   const runtime = await createRuntime({
     app: { appId: "prologue.model-answers", appVersion: "1.0.0" }, host: options.host?.(node) ?? node, preset: "local-agent",
     network: { model: true, loopback: true }, posture: { sandbox: "workspace-write" },
     defaults: { retry: { maxAttempts: 3, baseDelayMs: 5, maxDelayMs: 10 } },
-    modelAnswers: { fieldsFor: () => options.fields ?? FIELDS, read(one) { reads.push(one); return options.read?.(one); } },
+    modelAnswers: { fieldsFor: () => options.fields === null ? undefined : options.fields ?? FIELDS, read(one) { reads.push(one); return options.read?.(one); } },
   });
   onTestFinished(async () => { await runtime.shutdown(); });
   const credentialRef = options.key === undefined ? undefined
@@ -111,9 +110,9 @@ describe.each(["single", "agent"] as const)("the App reads its gateway's answer 
     expect(got.requests()).toBe(1);
   });
 
-  it("a value that repeats the key it was sent with never reaches the App", async () => {
+  it.each(["", "\n", "  "])("a value that repeats the key it was sent with never reaches the App (pasted with %j after it)", async after => {
     const key = "9f8a7b6c5d4e3f2a1b0c";
-    const got = await call(path, [reject(401, { code: "bad_key", error: { kind: `Incorrect key provided: ${key}` } }, { "x-gateway-max-output": `for ${key}` })], { key });
+    const got = await call(path, [reject(401, { code: "bad_key", error: { kind: `Incorrect key provided: ${key}` } }, { "x-gateway-max-output": `for ${key}` })], { key: key + after });
     expect(got.reads).toMatchObject([{ status: 401, headers: {}, rejection: { code: "bad_key" } }]);
     expect(JSON.stringify([got.reads, got.events])).not.toContain(key);
   });
@@ -131,9 +130,24 @@ describe.each(["single", "agent"] as const)("the App reads its gateway's answer 
   }, 15_000);
 
   it("the App's own approval taking longer than the quiet limit is not the provider's silence", async () => {
-    const got = await call(path, [], { idleTimeoutMs: 100, approveAfterMs: 400 });
+    const got = await call(path, [], { idleTimeoutMs: 100, approve: () => new Promise(resolve => { setTimeout(resolve, 400); }) });
     expect(got.end.type).toBe("completed");
     expect(got.requests()).toBe(1);
+  });
+
+  it("nor on a second hop: an answered redirect has ended the first one's silence", async () => {
+    let asked = 0;
+    const got = await call(path, [response => { response.writeHead(307, { location: "/elsewhere" }); response.end(); }],
+      { idleTimeoutMs: 100, approve: () => new Promise(resolve => { setTimeout(resolve, ++asked === 2 ? 400 : 0); }) });
+    expect(got.end.type).toBe("completed");
+    expect([asked, got.requests()]).toEqual([2, 2]);
+  });
+
+  it("a stream that goes quiet after its first bytes says so, also on a Host whose error does not", async () => {
+    const got = await call(path, [], { host: node => ({ ...node,
+      async executeModelNetwork(input) { input.onDispatched?.(); input.onFrame('data: {"choices":[{"index":0,"delta":{"content":"half"}}]}\n\n'); throw createPrologueError("MODEL_NETWORK_FAILED", "The model stream went quiet."); },
+      async inspectModelNetwork() { return { status: "failed", dispatched: true, retryable: false, retryAfterMs: undefined, idleTimedOut: true }; } }), fields: null });
+    expect(got.end).toMatchObject({ type: "failed", error: { code: "MODEL_NETWORK_FAILED", reason: "idle-timeout" } });
   });
 
   it("a Host that cannot hand the fields over: the App was not asked, so nothing is sent again", async () => {
@@ -150,6 +164,15 @@ describe.each(["single", "agent"] as const)("the App reads its gateway's answer 
     expect(Date.now() - started).toBeLessThan(10_000);
     expect(got.requests()).toBe(1);
   }, 15_000);
+});
+
+it("only a model call's answer is read by name", async () => {
+  const storageRoot = await mkdtemp(join(tmpdir(), "prologue-model-answers-"));
+  onTestFinished(() => rm(storageRoot, { recursive: true, force: true }));
+  const host = createNodeHost({ storageRoot });
+  host.allowNetwork({ mcp: true, loopback: true });
+  await expect(host.prepareModelNetwork({ channel: "mcp", endpoint: "http://127.0.0.1:1/mcp", body: new Uint8Array(), timeoutMs: 1000, authScheme: "none",
+    answerFields: { rejection: ["code"] } })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
 });
 
 it("names that carry a key or a session, or are no field, are refused", () => {

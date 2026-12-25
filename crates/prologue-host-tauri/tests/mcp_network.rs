@@ -1198,6 +1198,14 @@ fn an_app_reads_the_answer_fields_it_named_and_no_others() {
     )
     .unwrap_err();
     assert_eq!(refused["code"], "RUNTIME_OPTIONS_INVALID");
+    allow(&window, json!({ "mcp": true, "loopback": true }));
+    let mcp = prepare_keyless_model(
+        &window,
+        &format!("http://127.0.0.1:{port}/fine"),
+        json!({ "channel": "mcp", "answerFields": { "rejection": ["code"] } }),
+    )
+    .unwrap_err();
+    assert_eq!(mcp["code"], "RUNTIME_OPTIONS_INVALID");
     stop.store(true, Ordering::SeqCst);
 }
 

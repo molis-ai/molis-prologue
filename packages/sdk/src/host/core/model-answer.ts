@@ -29,7 +29,9 @@ const PLAIN_HEADER = /^[\t\x20-\x7e]*$/;
  * call was sent with; providers repeat it in "incorrect key" answers, and a value that holds it never leaves.
  */
 export function readModelAnswer(asked: ModelAnswerFields, status: number, header: (name: string) => string | null, secret: string, body?: string): ModelAnswer {
-  const holds = (value: string): boolean => value.length <= MAX_ANSWER_FIELD_CHARS && !(secret && value.includes(secret));
+  // A key pasted with a line end is sent, and repeated, without it.
+  const key = secret.trim();
+  const holds = (value: string): boolean => value.length <= MAX_ANSWER_FIELD_CHARS && !(key && value.includes(key));
   const headers: Record<string, string> = {}, rejection: Record<string, string | number | boolean> = {};
   for (const name of asked.headers ?? []) {
     const value = header(name);

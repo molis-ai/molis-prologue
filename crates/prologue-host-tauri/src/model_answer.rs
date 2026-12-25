@@ -81,6 +81,8 @@ pub(crate) fn read(
         headers: BTreeMap::new(),
         rejection: BTreeMap::new(),
     };
+    // 粘贴时带上的首尾空白不会发出去，对方回显的是去掉之后的那一把。
+    let secret = secret.trim();
     let holds = |text: &str| within_limit(text) && (secret.is_empty() || !text.contains(secret));
     for name in &asked.headers {
         // 重复的头拼成一条；有一条读不成文字，就整条当没有。
@@ -170,7 +172,7 @@ mod tests {
         headers.insert("x-debug", HeaderValue::from_static("9f8a7b6c5d4e"));
         let asked = checked(fields(&["x-debug"], &["error.message", "code"])).expect("names hold");
         let body = br#"{"code":"bad_key","error":{"message":"Incorrect key: 9f8a7b6c5d4e"}}"#;
-        let answer = read(&asked, 401, &headers, "9f8a7b6c5d4e", Some(body));
+        let answer = read(&asked, 401, &headers, " 9f8a7b6c5d4e ", Some(body));
         assert!(answer.headers.is_empty());
         assert_eq!(
             serde_json::to_value(&answer.rejection).unwrap(),

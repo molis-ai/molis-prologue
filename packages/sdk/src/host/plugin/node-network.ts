@@ -747,6 +747,8 @@ export class NodeNetwork {
           await response?.body?.cancel().catch(() => undefined);
           return "cancelled";
         }
+        // This hop was answered: the next one's approval and connection are not the provider being silent.
+        idle.clear();
         if (response.status < 300 || response.status >= 400) {
           break;
         }
@@ -788,7 +790,6 @@ export class NodeNetwork {
       // 最终响应头到手：连接表到此为止，后面归空闲表。
       connectTimer.clear();
       headersIn = true;
-      idle.clear();
       const answered = response, fields = record.answerFields;
       const readAnswer = (body?: string): void => {
         if (fields) record.answer = readModelAnswer(fields, answered.status, name => answered.headers.get(name), secret, body);
