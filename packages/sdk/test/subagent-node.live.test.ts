@@ -439,9 +439,9 @@ describe("subagent-recovery", () => {
         expect(wait().state).toBe("waiting");
         gate.resolve(() => {});
         await vi.waitFor(() => expect(runtime.subagents.get(second!.ref)?.state).toBe("completed"));
-        // The second child returned a result without marking the board step done. That hand-back wakes its parent.
-        await vi.waitFor(() => expect(wait().state).toBe("failed"));
-        expect(wait().observations.map(o => o.status)).toEqual(["failed", "failed"]);
+        // The second child gave its answer without marking the board step done: its answer is what the parent waited for.
+        await vi.waitFor(() => expect(wait().state).toBe("satisfied"));
+        expect(wait().observations.map(o => o.status)).toEqual(["failed", "satisfied"]);
         expect(runtime.boards.get(second!.authority!.board).nodes.find(n => n.id === "root")?.continuation?.state).toBe("eligible");
         expect(mixed.childPrepares.count).toBe(1);
       } finally { gate.resolve(() => {}); await runtime.shutdown(); }

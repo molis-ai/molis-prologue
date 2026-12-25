@@ -49,6 +49,12 @@ interface WaitSettings {
   readonly mode: "all" | "any";
   /** Wait for success, or for every condition to settle (succeeded or failed alike). */
   readonly until: "success" | "settled";
+  /**
+   * With `mode: "all"` and `until: "settled"`, for work handed out: go on before the rest is in as soon as one fails, or the
+   * holder of a step with `asks` asks something this session has not heard yet. What went well waits for the rest. A step that was called
+   * off is no failure and holds nobody up; a step whose subagent has still to report counts as going until the report is in.
+   */
+  readonly early?: true;
   /** When the group fails: hand it to a person (the step is blocked), or go on to deal with the failure. */
   readonly onFailure?: "block" | "continue";
   /** When the person goes on before it is over: the steps it waits on keep running, or are cancelled with it. */
@@ -81,7 +87,7 @@ export interface ConditionObservation {
   readonly atMs: number;
   /** Structured owner fact. Consumers must not infer it from the display note. */
   readonly output?: CommandProgress;
-  readonly fact?: "command-output" | "command-exit" | "command-interrupted" | "node-needs-reconciliation";
+  readonly fact?: "command-output" | "command-exit" | "command-interrupted" | "node-needs-reconciliation" | "node-called-off" | "node-asks";
   /** When the owner's fact itself happened (the step ended, the reply came, the command exited, the answer was given). */
   readonly factAtMs?: number;
   readonly source?: { readonly ref?: string; readonly version?: string };
@@ -131,7 +137,11 @@ export interface WaitSources {
   /** The first answer to an envelope. */
   replyTo(id: string, nowMs: number): WaitAnswer | undefined | Promise<WaitAnswer | undefined>;
   /** A step, with the session that holds it when one does, and when it ended. */
-  node(board: string, node: string): { readonly state: NodeState; readonly holder?: string; readonly reportingTo?: string; readonly queued?: true; readonly withdrawn?: true; readonly endedAtMs?: number } | undefined;
+  node(board: string, node: string): { readonly state: NodeState; readonly holder?: string; readonly queued?: true; readonly withdrawn?: true; readonly endedAtMs?: number;
+    /** The session a subagent of this step has still to report to: its run or its last word is not in yet. */
+    readonly reportingTo?: string;
+    /** The subagent's run went well, though its step came back to the one that dispatched it without being reported on. */
+    readonly answered?: true } | undefined;
   /** The latest open question (never an approval) asked by the session that holds a step, when one is open. */
   question?(board: string, node: string): { readonly id: string; readonly revision: number; readonly askedAtMs: number } | undefined;
   /**
@@ -203,9 +213,14 @@ export interface AppWaits extends Pick<WaitRegistry, "get" | "list" | "subscribe
     readonly by?: "app" }): Promise<{ readonly wait: HeldWait; readonly already: boolean }>;
   cancel(id: string, note?: string): Promise<HeldWait>;
   continueEarly(id: string, note?: string): Promise<HeldWait>;
+  /**
+   * What the App answers `startContinuation` by has changed (its starter is there again, a permission came back, the person let
+   * the work go on): the continuations it put off or held are asked for now, of one session or of all.
+   */
+  askAgain(session?: string): Promise<void>;
 }
 
-export function appWaits(owner: WaitRegistry, now: () => Promise<number>, ready: () => void): AppWaits {
+export function appWaits(owner: WaitRegistry, now: () => Promise<number>, ready: () => void, askAgain: (session?: string) => Promise<void>): AppWaits {
   const end = async (id: string, note: string | undefined, how: "cancel" | "continueEarly") => {
     ready();
     if (note !== undefined && typeof note !== "string") invalid("A wait note must be text.");
@@ -223,6 +238,11 @@ export function appWaits(owner: WaitRegistry, now: () => Promise<number>, ready:
     },
     cancel: (id, note) => end(id, note, "cancel"),
     continueEarly: (id, note) => end(id, note, "continueEarly"),
+    async askAgain(session) {
+      ready();
+      if (session !== undefined && typeof session !== "string") invalid("Name the session by its id.");
+      await askAgain(session);
+    },
     get: owner.get, list: owner.list, subscribe: owner.subscribe,
   });
 }
@@ -603,10 +623,13 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
         const nowMs = at ?? await input.now();
         current();
         const arrangement = request.arrangement;
-        const { scope: target, mode, until, onFailure, onEarlyContinue, autoContinue, afterwards } = arrangement;
+        const { scope: target, mode, until, early, onFailure, onEarlyContinue, autoContinue, afterwards } = arrangement;
         const observe = target?.kind === "session";
         if (!["all", "any"].includes(mode) || !["success", "settled"].includes(until) || !Array.isArray(arrangement.on)) {
           invalid("A wait needs a valid arrangement.");
+        }
+        if (early !== undefined && (early !== true || mode !== "all" || until !== "settled")) {
+          invalid('Going on early belongs to a wait for all of its conditions to settle (mode "all", until "settled").');
         }
         if (observe) {
           if (request.by !== "app" || request.run || request.runEnded || target.session?.kind !== "session" ||
@@ -653,7 +676,7 @@ export function createWaitRegistry(input: WaitRegistryInput, recovery?: WaitReco
         const wait: HeldWait = {
           scope: observe ? { kind: "session", session: request.session } :
             { kind: "board-step", board: target.board, node: target.node, generation: target.generation },
-          mode, until, on,
+          mode, until, ...(early && { early }), on,
           ...(!observe && { onFailure: onFailure!, onEarlyContinue: onEarlyContinue!, autoContinue: autoContinue! }),
           ...(afterwards === undefined ? {} : { afterwards }), ...(deadlineMs === undefined ? {} : { deadlineMs }),
           ref: mintRef("wait", input.newId()), session: request.session,

@@ -385,7 +385,7 @@ export interface Continuation {
   readonly claim?: ContinuationClaim;
   /** `started` 时接着干的那一跑。 */
   readonly run?: ExactRef<"run">;
-  /** `blocked` / `needs-reconciliation` / `cancelled` 的原因。 */
+  /** `blocked` / `needs-reconciliation` / `cancelled` 的原因；`eligible` 时是 App 把它留给本人的原因（`held`）。 */
   readonly reason?: { readonly code: string; readonly note?: string };
 }
 

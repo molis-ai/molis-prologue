@@ -13,7 +13,8 @@ export function readStoredWait(row: Pick<RegistryRow<unknown>, "id" | "shape" | 
   const one = value as StoredWait;
   if (one.id !== row.id || !["waiting", "satisfied", "failed", "expired", "cancelled", "needs-reconciliation"].includes(one.state)) throw invalid();
   if (!Array.isArray(one.on) || !one.on.length || !Array.isArray(one.observations) || one.on.length !== one.observations.length ||
-      !["success", "settled"].includes(one.until) || !["any", "all"].includes(one.mode)) throw invalid();
+      !["success", "settled"].includes(one.until) || !["any", "all"].includes(one.mode) ||
+      one.early !== undefined && (one.early !== true || one.mode !== "all" || one.until !== "settled")) throw invalid();
   try {
     if (validateExactRef(one.session, "session").revision !== 1 || one.run !== undefined && validateExactRef(one.run, "run").revision !== 1) throw invalid();
     if (one.checks !== undefined && (!Array.isArray(one.checks?.progress) || one.checks.progress.length !== one.on.length ||
