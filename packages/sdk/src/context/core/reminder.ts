@@ -236,17 +236,3 @@ export function collectReminders(sources: ReminderSources): readonly Reminder[] 
   take("interrupted", sources.interrupted);
   return Object.freeze(out);
 }
-
-/**
- * 附在观察后面。
- *
- * **拼提醒本身失败不能让这次工具结果丢掉。** 所以这一句吞得彻底：
- * 出了任何事，回的都是原样那份观察。
- */
-export function withReminders(
-  observation: string,
-  sources: ReminderSources,
-  limits: ReminderLimits = DEFAULT_REMINDER_LIMITS,
-): string {
-  return createReminderFeed(sources, limits)(observation, true);
-}

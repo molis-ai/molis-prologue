@@ -1,11 +1,12 @@
 import { createReminderFeed } from "../src/context/core/index.js";
+import { withReminders } from "./support/owners.js";
 import { describe, expect, it } from "vitest";
 import {
   buildReminders,
   collectReminders,
   DEFAULT_REMINDER_LIMITS,
   REMINDER_KINDS,
-  withReminders,
+  
   type Reminder,
 } from "../src/index.js";
 

@@ -1,6 +1,6 @@
 import { createRunEvidence } from "../src/observability/core/index.js";
+import { createEvidenceLedger } from "./support/owners.js";
 import { describe, expect, it } from "vitest";
-import { createEvidenceLedger } from "../src/index.js";
 
 const PATCH = { path: "a.ts", byteLength: 42, checkpointId: "cp-1", digest: "a".repeat(64) };
 const EFFECT = { kind: "effect" as const, id: "e1", revision: 1 };

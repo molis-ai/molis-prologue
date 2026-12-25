@@ -74,8 +74,6 @@ BUILT_IN_IMAGE_ADAPTERS
 BUILT_IN_SPEECH_ADAPTERS
 BUILT_IN_TRANSCRIPT_ADAPTERS
 BUILT_IN_WEB_SEARCH_ADAPTERS
-CacheSafeForkInput
-CacheSafeForkPlan
 CandidateAddress
 CandidateBox
 CandidateMergeTarget
@@ -167,13 +165,11 @@ ConversationTurn
 ConversationUserMessage
 CountBasis
 createAdapterRegistry
-createAgentControl
 createAuditProjection
 createBasicTextDocumentParser
 createBudgetLedger
 createCharacterRegistry
 createConservativeCounter
-createEvidenceLedger
 createGitSkillFetcher
 createHookBus
 createIgnoreRules
@@ -181,17 +177,14 @@ createImageAdapterRegistry
 createLineExporter
 createLocalMemoryAuthority
 createMcpRegistry
-createMemoryStore
 createNotifier
 createObservationLog
 createPrologueError
-createRunBudget
 createRuntime
 CreateRuntimeInput
 createSameModelCompactor
 createSeededRandom
 createSkillRegistry
-createSourceRegistry
 createSpeechAdapterRegistry
 createSubagentTracker
 createSurfaceRefusal
@@ -274,7 +267,6 @@ DispatchState
 DispatchVerdict
 DocumentParser
 DomainRegistrar
-driveBoard
 DriverCapabilities
 DynamicTool
 Effect
@@ -603,7 +595,6 @@ MemorySourcePort
 MemorySourceRef
 MemorySourceRequest
 MemorySourceSnapshot
-MemoryStandaloneBinding
 MemoryStatus
 MemoryStore
 MemoryStoredRow
@@ -654,7 +645,6 @@ NetworkChannel
 NO_RECORDED_TOOL_RESULT
 NodeAttempt
 NodeAttemptReceipt
-NodeDispatcher
 NodeProposal
 NodeReport
 NodeState
@@ -740,8 +730,6 @@ PolicyTarget
 Posture
 PostureInput
 precheckRecipe
-prepareCacheSafeFork
-prepareCodeScript
 prepareHandoff
 prepareSkillIntent
 prepareWire
@@ -801,7 +789,6 @@ readReportedUsage
 ReadResource
 readResultBlock
 readVerdict
-readyNodes
 REASONING_EFFORTS
 ReasoningEffort
 RecallHit
@@ -894,8 +881,6 @@ SandboxPosture
 ScanFinding
 scanPackage
 ScenarioPack
-ScheduleLimits
-ScheduleRun
 SchemaSnapshot
 SchemaViolation
 ScopePreview
@@ -1128,7 +1113,6 @@ WebSearchSpend
 WebSearchSurface
 WireMessage
 WireRequest
-withReminders
 Workspace
 WORKSPACE_COMMAND_KIND
 WORKSPACE_COMMAND_RECEIPT_KIND
@@ -1165,7 +1149,6 @@ createEventLog
 createMcpAuthStore
 createPluginInstaller
 createProviderCounter
-createUiControl
 DATA_SOURCE_DEFAULT_RULES
 DEFAULT_CALLBACK_TIMEOUT_MS
 DEFAULT_DANGER_PATTERNS
@@ -1173,7 +1156,6 @@ DEFAULT_GUARDRAIL_TIMEOUT_MS
 DEFAULT_HOOK_TIMEOUT_MS
 DEFAULT_MCP_HTTP_TIMEOUT_MS
 DEFAULT_RESOURCE_READ_LIMITS
-DEFAULT_SCHEDULE_LIMITS
 DEFAULT_SKILL_DIRS
 dryRun
 emitCard
@@ -1388,12 +1370,6 @@ export interface AgentRunGrants {
     readonly paths: readonly string[];
 }
 
-agent/core/budget.d.ts :: createRunBudget
-export declare function createRunBudget(input: {
-    readonly limits: RunLimits;
-    readonly startedAt: ClockReading;
-}): RunBudget;
-
 agent/core/budget.d.ts :: RunBudget
 export interface RunBudget {
     assertCanDispatch(now: ClockReading): void;
@@ -1510,29 +1486,6 @@ export interface AgentControl {
 
 agent/core/control.d.ts :: AgentControlState
 export type AgentControlState = "running" | "pausing" | "paused" | "sleeping" | "stopped" | "cancelled" | "completed" | "failed" | "reconcile-required";
-
-agent/core/control.d.ts :: createAgentControl
-export declare function createAgentControl(frozen: FrozenStart, hooks?: {
-    readonly onStop?: (reason: "stopped" | "cancelled", replyOnly?: boolean) => void;
-    readonly onSteer?: (id: string, input: SteerInput) => Promise<void>;
-    readonly onSteerApplied?: (id: string) => void;
-    readonly newSteerId?: () => string;
-    readonly onSteerWithdrawn?: (id: string) => Promise<void>;
-    readonly onSteerRead?: (ids: readonly string[], callId: string) => void;
-    readonly onModelSwitch?: (target: ModelTarget) => Promise<void>;
-    readonly onSleep?: (ms: number, wake?: () => void) => Promise<{
-        readonly nowMs: number;
-        readonly disarm?: () => void;
-    }>;
-    readonly maxSleepMs?: number;
-    readonly maxInputOriginalChars?: number;
-}, seed?: {
-    readonly applied?: readonly string[];
-    readonly keys?: ReadonlyMap<string, {
-        readonly inputId: string;
-        readonly fingerprint: string;
-    }>;
-}): AgentControl;
 
 agent/core/control.d.ts :: SleepReceipt
 export interface SleepReceipt {
@@ -4188,9 +4141,6 @@ export interface RunReminderSources extends ReminderSources {
         readonly acknowledge: () => void;
     }[];
 }
-
-context/core/reminder.d.ts :: withReminders
-export declare function withReminders(observation: string, sources: ReminderSources, limits?: ReminderLimits): string;
 
 context/core/screening.d.ts :: InboundScreening
 export interface InboundScreening {
@@ -8404,11 +8354,6 @@ export interface StoredMemory {
     };
 }
 
-memory/core/memory.d.ts :: createMemoryStore
-export declare function createMemoryStore(input: MemoryStoreInput & {
-    readonly binding?: MemoryStandaloneBinding;
-}): MemoryStore;
-
 memory/core/memory.d.ts :: DEFAULT_MEMORY_MODEL_ORIGIN
 DEFAULT_MEMORY_MODEL_ORIGIN: MemoryModelOrigin
 
@@ -8446,15 +8391,6 @@ export type MemoryModelOrigin = "description" | "label";
 memory/core/memory.d.ts :: MemoryReadOptions
 export interface MemoryReadOptions {
     readonly readMode?: MemoryReadMode;
-}
-
-memory/core/memory.d.ts :: MemoryStandaloneBinding
-export interface MemoryStandaloneBinding {
-    readonly appId: string;
-    readonly context?: MemoryCallerContext;
-    readonly authority?: MemoryAuthority;
-    readonly policy?: MemoryPolicyConfig;
-    readonly sessionState?: MemorySessionState;
 }
 
 memory/core/memory.d.ts :: MemoryStore
@@ -8496,20 +8432,6 @@ export interface MemoryStore {
         readonly operationId: string;
         readonly signal?: AbortSignal;
     }): Promise<readonly ExactRef<"memory">[]>;
-}
-
-memory/core/memory.d.ts :: MemoryStoreInput
-export interface MemoryStoreInput {
-    readonly newId: () => string;
-    readonly now?: () => Promise<number>;
-    readonly monotonicNow?: () => Promise<number>;
-    readonly vector?: VectorBackend;
-    readonly recaller?: MemoryRecaller;
-    readonly store?: MemoryRowStore;
-    readonly appId?: string;
-    readonly extractor?: MemoryExtractor;
-    readonly promotion?: MemoryPromotionPolicy;
-    readonly sources?: MemorySourcePort;
 }
 
 memory/core/memory.d.ts :: ScopePreview
@@ -10248,9 +10170,6 @@ export interface CompletionEvidence {
     readonly resolved: boolean;
 }
 
-observability/core/evidence.d.ts :: createEvidenceLedger
-export declare function createEvidenceLedger(): EvidenceLedger;
-
 observability/core/evidence.d.ts :: EvidenceClaim
 export type EvidenceClaim = "changed-files" | "ran-checks";
 
@@ -10465,39 +10384,6 @@ export interface BoardAccessor {
     readonly session: ExactRef<"session">;
     readonly character?: ExactRef<"character">;
 }
-
-orchestration/core/cache-safe-fork.d.ts :: CacheSafeForkInput
-export interface CacheSafeForkInput {
-    readonly staticSystem: readonly string[];
-    readonly sharedPrefix?: readonly {
-        readonly role: "user" | "assistant";
-        readonly text: string;
-    }[];
-    readonly dynamicNotes?: readonly string[];
-    readonly instruction: string;
-    readonly tools: readonly {
-        readonly name: string;
-        readonly effectKind: string;
-    }[];
-    readonly parentTools?: readonly string[];
-    readonly web?: boolean;
-}
-
-orchestration/core/cache-safe-fork.d.ts :: CacheSafeForkPlan
-export interface CacheSafeForkPlan {
-    readonly messages: readonly ModelMessage[];
-    readonly toolNames: readonly string[];
-    readonly mode: "plan";
-    readonly sandbox: "read-only";
-    readonly network: {
-        readonly model: true;
-        readonly web: boolean;
-    };
-    readonly staticPrefixHash: string;
-}
-
-orchestration/core/cache-safe-fork.d.ts :: prepareCacheSafeFork
-export declare function prepareCacheSafeFork(input: CacheSafeForkInput): CacheSafeForkPlan;
 
 orchestration/core/collaboration-host.d.ts :: CollaborationHost
 export interface CollaborationHost {
@@ -10755,41 +10641,6 @@ export interface RunQueue {
     detachTimers(): void;
     claim(): BackgroundClaim;
     hydrate(onUnreadable?: () => void): Promise<void>;
-}
-
-orchestration/core/schedule.d.ts :: DEFAULT_SCHEDULE_LIMITS
-DEFAULT_SCHEDULE_LIMITS: ScheduleLimits
-
-orchestration/core/schedule.d.ts :: driveBoard
-export declare function driveBoard(input: {
-    readonly boards: TaskBoardStore;
-    readonly ref: ExactRef<"task-board">;
-    readonly dispatch: NodeDispatcher;
-    readonly limits?: ScheduleLimits;
-    readonly cancelled?: () => boolean;
-}): Promise<ScheduleRun>;
-
-orchestration/core/schedule.d.ts :: NodeDispatcher
-export type NodeDispatcher = (node: TaskNode) => Promise<{
-    readonly state: "succeeded" | "failed" | "cancelled" | "blocked";
-    readonly why?: string;
-}>;
-
-orchestration/core/schedule.d.ts :: readyNodes
-export declare function readyNodes(board: TaskBoard): readonly TaskNode[];
-
-orchestration/core/schedule.d.ts :: ScheduleLimits
-export interface ScheduleLimits {
-    readonly maxInFlight: number;
-    readonly maxDispatches: number;
-}
-
-orchestration/core/schedule.d.ts :: ScheduleRun
-export interface ScheduleRun {
-    readonly board: TaskBoard;
-    readonly dispatched: number;
-    readonly stoppedBecause: "settled" | "budget" | "cancelled";
-    readonly discarded?: readonly string[];
 }
 
 orchestration/core/subagent-input.d.ts :: SubagentAuthority
@@ -13746,9 +13597,6 @@ export interface Chunk {
     readonly origin: string;
 }
 
-source/core/source.d.ts :: createSourceRegistry
-export declare function createSourceRegistry(purgeChunks?: (ref: ExactRef<"source">) => Promise<void>, defaults?: SourceLimits): SourceRegistry;
-
 source/core/source.d.ts :: DEFAULT_SOURCE_LIMITS
 DEFAULT_SOURCE_LIMITS: SourceLimits
 
@@ -14122,11 +13970,6 @@ export type CodeValue = {
 tool/core/code-mode.d.ts :: DEFAULT_CODE_LIMITS
 DEFAULT_CODE_LIMITS: CodeLimits
 
-tool/core/code-mode.d.ts :: prepareCodeScript
-export declare function prepareCodeScript(input: ScriptRequest): {
-    readonly tools: readonly string[];
-};
-
 tool/core/code-mode.d.ts :: runCodeScript
 export declare function runCodeScript(input: {
     readonly script: CodeScript;
@@ -14136,13 +13979,6 @@ export declare function runCodeScript(input: {
     readonly cancelled?: () => boolean;
     readonly limits?: Partial<CodeLimits>;
 }): Promise<CodeRun>;
-
-tool/core/code-mode.d.ts :: ScriptRequest
-interface ScriptRequest {
-    readonly script: CodeScript;
-    readonly allowed: readonly string[];
-    readonly limits?: Partial<CodeLimits>;
-}
 
 tool/core/code-mode.d.ts :: toolsNamedIn
 export declare function toolsNamedIn(script: CodeScript): readonly string[];
@@ -14367,9 +14203,6 @@ export interface SystemToolAvailability {
 
 tool/core/system.d.ts :: SystemToolName
 export type SystemToolName = (typeof SYSTEM_TOOL_NAMES)[number];
-
-ui-control/core/control.d.ts :: createUiControl
-export declare function createUiControl(deps: UiControlDeps): UiControl;
 
 ui-control/core/surface.d.ts :: createSurfaceRefusal
 export declare function createSurfaceRefusal(reason: SurfaceRefusalReason, options?: {

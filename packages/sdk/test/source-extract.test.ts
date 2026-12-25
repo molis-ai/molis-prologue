@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { createSourceRegistry } from "./support/owners.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import {
   createRuntime,
-  createSourceRegistry,
+  
   DEFAULT_EXTRACT_LIMITS,
   extractFromSource,
   ingest,

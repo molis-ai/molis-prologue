@@ -1,4 +1,5 @@
 import { effectOwner, openForInspection, resourceOwner } from "./support/storage-inspection.js";
+import { createUiControl } from "./support/owners.js";
 import { crc32, deflateSync, inflateSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -15,7 +16,6 @@ import {
   type UiLimits,
   type UiSurface,
 } from "../src/index.js";
-import { createUiControl } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 /*

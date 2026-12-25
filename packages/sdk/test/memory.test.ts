@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
+import { createMemoryStore } from "./support/owners.js";
 import {
   compileMemoryPolicy, DEFAULT_MEMORY_POLICY_CONFIG, resolveMemoryPolicyConfig, type MemoryPolicyAssembly,
   type MemoryPolicyConfig, type MemoryPolicyContext, type MemoryPolicyRow, type MemoryPreset,
   type MemoryTaxonomy,
 } from "../src/memory/core/policy.js";
-import { createMemoryStore, createRuntime, isTerminalEventType, type ModelEvent } from "../src/index.js";
+import {  createRuntime, isTerminalEventType, type ModelEvent } from "../src/index.js";
 import { createMemoryAccess, memoryAccessTarget } from "../src/memory/core/access.js";
 import { createMemoryStoreOwner } from "../src/memory/core/memory.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";

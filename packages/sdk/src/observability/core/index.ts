@@ -8,7 +8,6 @@ export {
   type AuditSink,
 } from "./audit.js";
 export {
-  createEvidenceLedger,
   createRunEvidence,
   type CheckEvidence,
   type ChangeEvidence,

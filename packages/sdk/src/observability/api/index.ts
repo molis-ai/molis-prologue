@@ -9,7 +9,6 @@ export {
 } from "../core/index.js";
 export { createLineExporter, type LineExporterInput } from "../plugin/line-exporter.js";
 export {
-  createEvidenceLedger,
   type CheckEvidence,
   type ChangeEvidence,
   type CompletionEvidence,

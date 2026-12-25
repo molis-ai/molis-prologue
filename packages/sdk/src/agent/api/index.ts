@@ -12,7 +12,6 @@ export {
   readAgentMode,
   isCommandAllowed,
   DEFAULT_DIAGNOSTIC_COMMANDS,
-  createAgentControl,
   freezeStart,
   isToolAllowed,
   KNOWN_MODE_NAMES,
@@ -37,7 +36,6 @@ export type {
   TakenSteer,
 } from "../core/index.js";
 export {
-  createRunBudget,
   liftToolCalls,
   type RunBudget,
   type RunLimits,

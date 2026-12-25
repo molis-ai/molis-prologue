@@ -1,4 +1,5 @@
 import { workingSnapshotText } from "../src/context/core/index.js";
+import { createAgentControl } from "./support/owners.js";
 import { sessionCommands } from "../src/session/core/index.js";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -32,7 +33,7 @@ import {
 } from "../src/tool/core/index.js";
 import { runRecipe } from "../src/skill/core/index.js";
 import {
-  createAgentControl,
+  
   createSystemToolRunner,
   freezeStart,
   liftToolCalls,

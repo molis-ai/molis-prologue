@@ -133,7 +133,6 @@ export {
   createReminderFeed,
   DEFAULT_REMINDER_LIMITS,
   REMINDER_KINDS,
-  withReminders,
   type Reminder,
   type ReminderBlock,
   type ReminderKind,

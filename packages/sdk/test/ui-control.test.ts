@@ -1,8 +1,8 @@
 import { effectOwner, openForInspection } from "./support/storage-inspection.js";
+import { createUiControl } from "./support/owners.js";
 import { describe, expect, it } from "vitest";
 import { freezeRules, narrowestMatch, type ObservationKind, type PrologueError, type SurfaceKind, type UiAction, type UiControl, type UiSurface, redactSurfaceError } from "../src/index.js";
 import { assertScope } from "../src/ui-control/core/index.js";
-import { createUiControl } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };

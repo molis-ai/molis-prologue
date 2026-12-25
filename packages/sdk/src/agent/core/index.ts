@@ -30,7 +30,6 @@ export {
 } from "./todo.js";
 export {
   boundedTurns,
-  createRunBudget,
   budgetForAgent,
   type RunBudget,
   type RunLimits,
@@ -60,7 +59,6 @@ export {
   type FrozenStart,
 } from "./start-input.js";
 export {
-  createAgentControl,
   createRunControl,
   type AgentControl,
   type AgentControlState,

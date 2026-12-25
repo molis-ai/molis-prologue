@@ -1,10 +1,11 @@
 import { createRuntime, DEFAULT_MODULE_CONFIG } from "../src/index.js";
+import { createAgentControl } from "./support/owners.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { describe, expect, it } from "vitest";
 import {
   readAgentMode,
   isCommandAllowed,
-  createAgentControl,
+  
   freezeStart,
   isToolAllowed,
   KNOWN_MODE_NAMES,

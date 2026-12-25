@@ -1,4 +1,5 @@
 import { hostRows, openForInspection } from "./support/storage-inspection.js";
+import { createMemoryStore } from "./support/owners.js";
 import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,7 +7,7 @@ import { afterEach, describe, expect, it, beforeEach } from "vitest";
 import {
   createLocalMemoryAuthority,
   isTerminalEventType,
-  createMemoryStore,
+  
   type MemoryAuthorizationRequest,
   type MemoryPolicyConfig,
   type Runtime,

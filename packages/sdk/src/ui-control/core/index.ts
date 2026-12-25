@@ -1,7 +1,6 @@
 export {
   assertScope,
   createSurfaceRefusal,
-  createUiControl,
   createUiControlOwner,
   redactSurfaceError,
   surfaceRefusalOf,

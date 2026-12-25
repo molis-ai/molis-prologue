@@ -51,7 +51,6 @@ export {
   DEFAULT_CODE_BUDGET,
   resolveCodeBudget,
   DEFAULT_CODE_LIMITS,
-  prepareCodeScript,
   runCodeScript,
   runScopedCodeScript,
   toolsNamedIn,

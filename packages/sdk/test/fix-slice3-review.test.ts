@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createMemoryStore } from "./support/owners.js";
 import {
   createHookBus,
   createPrologueError,
@@ -13,7 +14,7 @@ import { mintRef, validateAppIdentity, validateExactRef } from "../src/kernel/co
 import { createEffectChain, resolvePosture } from "../src/effect-policy/core/index.js";
 import { createResourceStore } from "../src/resource/core/index.js";
 import {
-  createMemoryStore,
+  
   prepareCompactionMemory,
   type MemoryRowStore,
   type MemoryScopeDecisions,

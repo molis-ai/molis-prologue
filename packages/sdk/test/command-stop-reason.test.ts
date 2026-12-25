@@ -1,11 +1,12 @@
 import { effectOwner, openForInspection } from "./support/storage-inspection.js";
+import { createEvidenceLedger } from "./support/owners.js";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNodeHost } from "../src/node.js";
 import {
-  createEvidenceLedger,
+  
   createIgnoreRules,
   createSystemToolRunner,
   type PrologueError,

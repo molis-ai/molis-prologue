@@ -95,7 +95,7 @@ ToolCallRequest 与 ToolRunner 可传递可选 callId，关联本轮工具结果
 
 `config.tool.discovery` 下的 `pageSize` 是未指定 `find-tools.limit` 时的页大小。宽查询可连续翻页。`rosterSize`、`summaryChars` 只影响提示名册，0 隐去对应预览，Infinity 展开。每次只在本次剩余的可见工具内搜索，形状始终从同一登记读取，不能扩大权限。查找串行执行，沿用读取交付确认，未成功交付的页面不会进入发现记录。原生模式静态名册标明初始范围，动态区只放剩余数，其余协议随可见集合刷新名册。
 
-`runCodeScript` 和 `prepareCodeScript` 接受部分 `limits`。例如 `{ maxCalls: 40 }` 只约束执行次数，未声明不另设预算。直调仅在提供 `maxMs` 时需要单调时钟 `now`，可明确要求 `maxResultChars` 的预览。Agent 使用 `config.tool.code` 按需设置调用次数、时长与深度；只在外层 `tool.observation` 生成预览和原文引用。应用可按场景和用户偏好设置，未装配的工具、未批准的副作用、取消与撤权始终由同一执行链处理。
+`runCodeScript` 接受部分 `limits`。例如 `{ maxCalls: 40 }` 只约束执行次数，未声明不另设预算。直调仅在提供 `maxMs` 时需要单调时钟 `now`，可明确要求 `maxResultChars` 的预览。Agent 使用 `config.tool.code` 按需设置调用次数、时长与深度；只在外层 `tool.observation` 生成预览和原文引用。应用可按场景和用户偏好设置，未装配的工具、未批准的副作用、取消与撤权始终由同一执行链处理。
 
 内层已有回执时，编排观察随同写工具沿用资源不足降级，交付步骤数量、未留存原因、勿重做提示和有权限的预览。普通读取失败保持原语义。
 

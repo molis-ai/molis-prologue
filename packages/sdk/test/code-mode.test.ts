@@ -1,10 +1,11 @@
 import { runScopedCodeScript } from "../src/tool/core/index.js";
+import { prepareCodeScript } from "./support/owners.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPrologueError, createRuntime, type ModelEvent } from "../src/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 import {
   DEFAULT_CODE_LIMITS,
-  prepareCodeScript,
+  
   runCodeScript,
   toolsNamedIn,
   type CodeLimits,

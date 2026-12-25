@@ -1,11 +1,12 @@
 import { effectOwner, openForInspection } from "./support/storage-inspection.js";
+import { createEvidenceLedger, createMemoryStore, createSourceRegistry } from "./support/owners.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   createAuditProjection,
-  createEvidenceLedger,
+  
   type ModelEvent,
   type PolicyRule,
   type PrologueError,
@@ -35,13 +36,13 @@ import { redactAuditEntry } from "../src/observability/core/index.js";
 import { actPicture, redactSurfaceError } from "../src/ui-control/core/surface.js";
 import {
   chunkText,
-  createSourceRegistry,
+  
   createWebSearchAdapterRegistry,
   createWebSearchSurface,
   ingest,
 } from "../src/source/core/index.js";
 import { TAVILY } from "../src/source/plugin/tavily.js";
-import { createMemoryStore, type MemoryRowStore, type MemoryStoredRow } from "../src/memory/core/index.js";
+import {  type MemoryRowStore, type MemoryStoredRow } from "../src/memory/core/index.js";
 import { createMemoryAccess } from "../src/memory/core/access.js";
 import { compileMemoryPolicy } from "../src/memory/core/policy.js";
 import { MemoryManagement } from "../src/memory/core/management.js";

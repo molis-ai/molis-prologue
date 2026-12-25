@@ -24,7 +24,6 @@ export type {
 } from "../core/index.js";
 export {
   DEFAULT_CODE_LIMITS,
-  prepareCodeScript,
   runCodeScript,
   toolsNamedIn,
   type CodeCallReceipt,

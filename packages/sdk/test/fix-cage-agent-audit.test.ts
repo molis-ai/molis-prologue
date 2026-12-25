@@ -1,4 +1,5 @@
 import { createPatternExecutor } from "../src/host/plugin/pattern-runner.js";
+import { createAgentControl, prepareCodeScript } from "./support/owners.js";
 import { effectOwner, openForInspection, resourceOwner } from "./support/storage-inspection.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -26,13 +27,13 @@ import {
   createToolCatalog,
   createToolInvoker,
   isUnknownWriteError,
-  prepareCodeScript,
+  
   runCodeScript,
   runsConcurrently,
 } from "../src/tool/core/index.js";
 import {
   assembleAgentContext,
-  createAgentControl,
+  
   createSystemToolRunner,
   freezeStart,
   runAgentLoop,

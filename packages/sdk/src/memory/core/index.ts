@@ -1,5 +1,4 @@
 export {
-  createMemoryStore,
   assertMemoryMeta,
   memoryKeywords,
   type MemoryApproval,
@@ -28,7 +27,6 @@ export {
   type MemoryListScopesInput,
   type MemoryModelOrigin,
   DEFAULT_MEMORY_MODEL_ORIGIN,
-  type MemoryStandaloneBinding,
   type RecallHit,
   type RecallQuery,
   type RecallResult,

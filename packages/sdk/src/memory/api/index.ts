@@ -1,5 +1,4 @@
 export {
-  createMemoryStore,
   memoryKeywords,
   MEMORY_ROW_SHAPE,
   DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY,
@@ -33,7 +32,6 @@ export {
   type MemoryModelOrigin,
   DEFAULT_MEMORY_MODEL_ORIGIN,
   type MemoryContextItem,
-  type MemoryStandaloneBinding,
   type RecallHit,
   type RecallQuery,
   type RecallResult,

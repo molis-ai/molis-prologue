@@ -92,14 +92,7 @@ export function budgetForAgent(frozen: import("./start-input.js").FrozenStart, s
   });
 }
 
-export function createRunBudget(input: {
-  readonly limits: RunLimits;
-  readonly startedAt: ClockReading;
-}): RunBudget {
-  return budgetWithPendingCharges(input).budget;
-}
-
-function budgetWithPendingCharges(input: { readonly limits: RunLimits; readonly startedAt: ClockReading }) {
+export function budgetWithPendingCharges(input: { readonly limits: RunLimits; readonly startedAt: ClockReading }) {
   let pending = 0;
   function holdInterrupted() {
     pending++;

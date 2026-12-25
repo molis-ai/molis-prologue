@@ -1,6 +1,5 @@
 export {
   createSurfaceRefusal,
-  createUiControl,
   redactSurfaceError,
   surfaceRefusalOf,
   DEFAULT_UI_LIMITS,
