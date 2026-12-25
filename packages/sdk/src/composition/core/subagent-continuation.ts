@@ -2,7 +2,7 @@ import type { WorkspaceOwner } from "../../workspace/core/index.js";
 import { routeSubagentModel } from "../../orchestration/core/index.js";
 import { type Character } from "../../character/core/index.js";
 import type { PolicySnapshot } from "../../effect-policy/core/index.js";
-import { snapshotAgentRequest, narrowerSandbox, narrowAgent, requireRenewedRoot, freezeQueuedChoice, type RenewedRoot } from "../../agent/core/index.js";
+import { snapshotAgentRequest, narrowerSandbox, narrowAgent, requireRenewedRoot, freezeQueuedChoice, continuedContext, type RenewedRoot } from "../../agent/core/index.js";
 import { childControls } from "./subagent-completion.js";
 /**
  * **继续一个结束的子代理：同一子任务的新尝试。**
@@ -11,7 +11,8 @@ import { childControls } from "./subagent-completion.js";
  * 比它宽就拒，不静默削。旧结果留在各自那一跑里，不覆盖。
  */
 import type { Runtime } from "./runtime.js";
-import type { AgentControl, AgentStartInput } from "../../agent/core/index.js";
+import type { ContextCompactor } from "../../context/core/index.js";
+import type { AgentContextOptions, AgentControl, AgentStartInput } from "../../agent/core/index.js";
 import type { StartRunInput } from "../../model/core/index.js";
 import { createPrologueError, isPrologueError, validateExactRef, type ExactRef } from "../../kernel/core/index.js";
 import { handBackStep, type BoardLimits, type SubagentAuthority, type SubagentHandle, type SubagentRegistry, type SubagentReport, type RunBoard } from "../../orchestration/core/index.js";
@@ -31,6 +32,8 @@ export async function continueSubagent(input: {
   readonly start: StartRunInput;
   readonly agent: AgentStartInput;
   readonly resolveCheck?: import("../../agent/core/index.js").ResolveCheck;
+  readonly context?: AgentContextOptions;
+  readonly compactor?: ContextCompactor;
   readonly history?: "session";
   readonly queued?: Parameters<Runtime["startAgentRun"]>[0]["queued"];
   readonly readOpening?: SessionOpeningReader;
@@ -68,6 +71,7 @@ export async function continueSubagent(input: {
   }
   const requestedAgent = snapshotAgentRequest(input.agent);
   const requestedStart = snapshotRunRequest(input.start);
+  const context = continuedContext(handle.envelope?.context, input.context);
   const renewal = input.renewedRoot === undefined ? undefined : {
     previous: validateExactRef(input.renewedRoot.previous, "authorized-root"),
     current: validateExactRef(input.renewedRoot.current, "authorized-root"),
@@ -154,6 +158,8 @@ export async function continueSubagent(input: {
       collaboration: { board: step.board.id, node: step.node },
       ...(root === undefined ? {} : { rootRef: root }),
       ...(input.resolveCheck && { resolveCheck: input.resolveCheck }),
+      ...(context && { context }),
+      ...(input.compactor && { compactor: input.compactor }),
       ...(input.history === undefined ? {} : { history: input.history }),
       ...(queued === undefined ? {} : { queued }),
       ...(input.readOpening === undefined ? {} : { readOpening: input.readOpening }),

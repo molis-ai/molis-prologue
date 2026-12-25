@@ -16,7 +16,7 @@ import {
 } from "../src/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 import { sameSessionTree, type SessionTreeEdge } from "../src/orchestration/core/index.js";
-import { childEnvelope } from "../src/agent/core/index.js";
+import { childContextRecipe, childEnvelope, continuedContext } from "../src/agent/core/index.js";
 import { freezeStart } from "../src/agent/core/index.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 import { bound } from "./support/bound.js";
@@ -84,6 +84,93 @@ describe("subagent-inherit", () => {
     for (let i = 0; i < 400 && (runtime.subagents.list()[0]?.state ?? "running") === "running"; i += 1) await new Promise((r) => setTimeout(r, 5));
     return runtime.subagents.list()[0]!;
   }
+
+  describe("a continuation runs with the settings of its dispatch", () => {
+    // About 150k tokens: more than the Runtime's assumed window (120k), well within the one this model has.
+    const LONG = Array.from({ length: 75_000 }, (_, index) => `row${index % 1000}`).join(" ");
+    const recipe = { idempotencyKey: "parent", mode: "build" as const, toolNames: ["dispatch-subagent"] };
+    const task = dispatch({ instruction: "read it all", tools: [], idempotencyKey: "kid" });
+    const window = { windowTokens: 1_000_000, compactAboveTokens: 900_000 };
+
+    async function dispatched(turns: readonly { frames: readonly string[] }[], context: Parameters<Runtime["startAgentRun"]>[0]["context"], probe: MemoryHostPrepareProbe) {
+      const made = await setup([task, says(LONG), says("parent"), ...turns], { probe });
+      const { run } = await made.runtime.startAgentRun({ ...(await bound(made.runtime)), start: made.start, agent: recipe, ...(context && { context }) });
+      expect((await terminal(run)).type).toBe("completed");
+      const child = await settledChild(made.runtime);
+      expect(child.state).toBe("completed");
+      return { ...made, child };
+    }
+
+    it("a history the dispatch's window holds is held by the continuation too, also after a restart", async () => {
+      const probe: MemoryHostPrepareProbe = {};
+      const { runtime, host, start, child } = await dispatched([says("went on"), says("went on again")], window, probe);
+      const first = await runtime.subagents.continue({ child: child.ref, start, agent: { idempotencyKey: "next" }, history: "session" });
+      expect((await terminal(first.run)).type).toBe("completed");
+      expect(probe.bodies!.at(-1)).toContain(LONG.slice(0, 400));
+      await runtime.shutdown();
+      const reopened = await createRuntime({ app: APP, host, network: { model: true, web: true }, preset: "local-agent", posture: { sandbox: "workspace-write" } });
+      try {
+        const cred = await reopened.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+        const again = reopened.subagents.list()[0]!;
+        expect(again.envelope?.context).toEqual(window);
+        const second = await reopened.subagents.continue({ child: again.ref, start: { ...start, credentialRef: cred.ref }, agent: { idempotencyKey: "after" }, history: "session" });
+        expect((await terminal(second.run)).type).toBe("completed");
+      } finally { await reopened.shutdown(); }
+    }, 30_000);
+
+    it("the App gives its summariser again, and a history past the line is summed up instead of refused", async () => {
+      const probe: MemoryHostPrepareProbe = {};
+      const { runtime, start, child } = await dispatched([says("went on")], window, probe);
+      try {
+        const compactor: ContextCompactor = async () => "SUMMED-UP";
+        // A model with a smaller window: the line of the dispatch belonged to the larger one, so it does not come along.
+        const { run } = await runtime.subagents.continue({ child: child.ref, start, agent: { idempotencyKey: "next" }, history: "session",
+          context: { windowTokens: 60_000 }, compactor });
+        const types: string[] = []; run.subscribe(event => types.push(event.type));
+        expect((await terminal(run)).type).toBe("completed");
+        expect(types).toContain("compacted");
+        expect(probe.bodies!.at(-1)).toContain("SUMMED-UP");
+        expect(probe.bodies!.at(-1)).not.toContain(LONG.slice(0, 400));
+      } finally { await runtime.shutdown(); }
+    }, 30_000);
+  });
+
+  describe("a continuation's settings, field by field", () => {
+    const held = { windowTokens: 1_000_000, compactAboveTokens: 900_000, keepTailRatio: 0.3, timeZone: "Asia/Shanghai" };
+
+    it.each([
+      ["nothing given", undefined, held],
+      ["one setting given: the others stay", { timeZone: "UTC" }, { ...held, timeZone: "UTC" }],
+      ["a new line: the window stays", { compactAboveTokens: 500_000 }, { ...held, compactAboveTokens: 500_000 }],
+      ["a new window: the line drawn for the old one goes", { windowTokens: 60_000 }, { windowTokens: 60_000, keepTailRatio: 0.3, timeZone: "Asia/Shanghai" }],
+      ["a setting given as undefined is not given", { windowTokens: undefined, timeZone: "UTC" } as never, { ...held, timeZone: "UTC" }],
+    ])("%s", (_name, asked, expected) => {
+      expect(continuedContext(held, asked)).toEqual(expected);
+    });
+
+    it("trust needs both: the dispatch had it, and the App says it again", () => {
+      const trusted = { ...held, projectTrusted: true as const };
+      expect(continuedContext(trusted, undefined)).toEqual(held);
+      expect(continuedContext(trusted, { projectTrusted: true })).toEqual(trusted);
+      expect(continuedContext(held, { projectTrusted: false })).toEqual({ ...held, projectTrusted: false });
+      for (const dispatched of [held, undefined]) {
+        expect(() => continuedContext(dispatched, { projectTrusted: true })).toThrow(expect.objectContaining({ code: "SUBAGENT_ESCALATION" }));
+      }
+    });
+
+    it("what the App changes after handing it over changes nothing", () => {
+      const asked = { homeInstructions: [{ path: "~/rules.md", text: "as handed over" }] };
+      const context = continuedContext(held, asked)!;
+      asked.homeInstructions[0]!.text = "changed";
+      expect(context.homeInstructions).toEqual([{ path: "~/rules.md", text: "as handed over" }]);
+    });
+
+    const root = (id: string) => ({ kind: "authorized-root" as const, id, revision: 1 });
+    it.each([["the same root", "a", true], ["another root", "b", undefined]] as const)("the record of a child on %s", (_name, child, expected) => {
+      expect(childContextRecipe({ rootRef: root("a"), childRootRef: root(child), parentContext: { projectTrusted: true }, windowTokens: 10, compactAboveTokens: 5,
+        continueWhenCompactionFails: undefined }).projectTrusted).toBe(expected);
+    });
+  });
 
   describe("角色偏好只在本次授权内路由", () => {
     const task = dispatch({ instruction: "inspect", character: "reader", tools: [], idempotencyKey: "kid" });

@@ -15,6 +15,7 @@ export {
   createSubagentRegistry,
   describeSubagentReport,
   type SubagentControls,
+  type SubagentContextRecipe,
   type SubagentEnvelope,
   type SubagentMemoryRecipe,
   type SubagentEvent,

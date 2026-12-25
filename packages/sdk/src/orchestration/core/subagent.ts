@@ -1,4 +1,5 @@
 import { awaitWhileActive, createPrologueError, mintRef, type ExactRef } from "../../kernel/core/index.js";
+import type { MicroCompactionLimits } from "../../context/core/index.js";
 import type { ContextInheritance } from "../../session/core/index.js";
 import type { SessionTreeEdge } from "./session-tree.js";
 import { withSuccessor, sameSubagentAttempt, requireSubagentTarget, snapshotSubagentHandle, type SubagentAuthority, type SubagentTarget, type SubagentUserMessage, type SubagentInputReceipt } from "./subagent-input.js";
@@ -224,7 +225,24 @@ export interface SubagentEnvelope {
    * read as no memory.
    */
   readonly memory?: SubagentMemoryRecipe;
+  /**
+   * The window settings the child was dispatched with. Not a permission: a continuation that gives none of its own keeps
+   * these, so a history the first attempt could hold is held by the next one as well. Absent on rows from before it was recorded.
+   */
+  readonly context?: SubagentContextRecipe;
 }
+
+/** The plain-data part of a child's context settings. Instruction text is the App's to give each time. */
+export type SubagentContextRecipe = Readonly<{
+  windowTokens: number;
+  compactAboveTokens: number;
+  continueWhenCompactionFails?: false;
+  keepTailRatio?: number;
+  timeZone?: string;
+  microCompaction?: Readonly<Partial<MicroCompactionLimits>>;
+  /** Dispatched on a project the person trusted. A ceiling only: a continuation is trusted when the App says so again. */
+  projectTrusted?: true;
+}>;
 
 /** A dispatched child's memory recipe, as recorded. A subagent never writes memory. */
 export type SubagentMemoryRecipe = Readonly<{ recall: boolean; write: false }> & Readonly<Record<string, unknown>>;

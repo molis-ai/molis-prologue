@@ -23,7 +23,7 @@ import type { Runtime } from "./runtime.js";
 import { announceChild, attachChildReport, childControls } from "./subagent-completion.js";
 import { type FrozenSubagentWorkspaces, type SubagentStartedObserver } from "../../agent/core/index.js";
 import { childEnvelope, childPlacement, childMemory, childStartInput, inheritedGrants,
-  childMessagesForSubagent, childContextForSubagent } from "../../agent/core/index.js";
+  childMessagesForSubagent, childContextForSubagent, childContextRecipe } from "../../agent/core/index.js";
 import { childStartKey, openDispatchIntent } from "../../orchestration/core/index.js";
 import { createSystemToolRunner } from "../../agent/core/index.js";
 
@@ -236,6 +236,7 @@ export function subagentDispatcher(deps: {
     request = envelope.request;
     const { effective, childBoardTools } = envelope;
     const dispatchedMemory = childMemory(frozen, profile);
+    const contextRecipe = childContextRecipe({ rootRef, childRootRef, parentContext: deps.parentContext, compactAboveTokens: deps.compactAboveTokens, windowTokens: deps.windowTokens, continueWhenCompactionFails: deps.continueWhenCompactionFails });
     if (!existing) {
       subagents.enter();
     }
@@ -300,6 +301,7 @@ export function subagentDispatcher(deps: {
               ...(effective.network.loopback === true ? { loopback: true } : {}),
             },
             memory: dispatchedMemory,
+            context: contextRecipe,
             mode: request.cacheSafeFork === true ? "plan" : frozen.limits.mode,
             ...(request.cacheSafeFork === true ? { sandbox: "read-only" } : childSandbox === undefined ? {} : { sandbox: childSandbox }),
             ...(frozen.askUserReferenceKinds === undefined ? {} : { askUserReferenceKinds: frozen.askUserReferenceKinds }),
@@ -425,7 +427,7 @@ export function subagentDispatcher(deps: {
             },
             agent: childAgent,
             ...(deps.compactor === undefined ? {} : { compactor: deps.compactor }),
-            context: childContextForSubagent({ rootRef, childRootRef, parentContext: deps.parentContext, compactAboveTokens: deps.compactAboveTokens, windowTokens: deps.windowTokens, continueWhenCompactionFails: deps.continueWhenCompactionFails }),
+            context: childContextForSubagent({ rootRef, childRootRef, parentContext: deps.parentContext, recipe: contextRecipe }),
           }, assertCurrent, profile).catch(async (error: unknown) => {
             await abandon(error);
             throw error;

@@ -3255,13 +3255,14 @@ export interface Runtime {
             };
             readonly start: StartRunInput;
             readonly resolveCheck?: ResolveCheck;
+            readonly context?: AgentContextOptions;
+            readonly compactor?: ContextCompactor;
             readonly agent: AgentStartInput;
             readonly history?: "session";
             readonly queued?: "carry" | "leave" | readonly string[];
             readonly resumeReservation?: string;
             readonly assertBeforeAccept?: () => void;
             readonly readOpening?: SessionOpeningReader;
-            readonly maxReportSummaryChars?: number;
         }): Promise<{
             readonly run: Run;
             readonly control: AgentControl;
@@ -10895,6 +10896,17 @@ export interface SubagentConcurrentSlot {
     running: number;
 }
 
+orchestration/core/subagent.d.ts :: SubagentContextRecipe
+export type SubagentContextRecipe = Readonly<{
+    windowTokens: number;
+    compactAboveTokens: number;
+    continueWhenCompactionFails?: false;
+    keepTailRatio?: number;
+    timeZone?: string;
+    microCompaction?: Readonly<Partial<MicroCompactionLimits>>;
+    projectTrusted?: true;
+}>;
+
 orchestration/core/subagent.d.ts :: SubagentEnvelope
 export interface SubagentEnvelope {
     readonly network: {
@@ -10909,6 +10921,7 @@ export interface SubagentEnvelope {
         title: string;
     }>[];
     readonly memory?: SubagentMemoryRecipe;
+    readonly context?: SubagentContextRecipe;
 }
 
 orchestration/core/subagent.d.ts :: SubagentHandle
