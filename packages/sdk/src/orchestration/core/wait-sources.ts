@@ -84,7 +84,8 @@ export function waitSources(background: Pick<BackgroundRegistry, "get" | "peek">
           && attempt?.run?.id === child.run.id && child.authority?.board.id === board && child.authority.node === node
           && child.authority.generation === found.generation;
         // Back with the dispatcher without a word on the step: the run's own report says whether it went well.
-        const back = returned && !queued && !withdrawn && attempt?.run?.id === child.run.id;
+        // A step it reported as blocked did not, however its run ended.
+        const back = returned && found.state !== "blocked" && !queued && !withdrawn && attempt?.run?.id === child.run.id;
         const report = finishedStep || back ? subagentRegistry.reportOf(child.ref) : undefined;
         const reporting = (finishedStep || back) && !report && !!subagentRegistry.settledOf(child.ref);
         return found === undefined ? undefined : { state: found.state, ...(queued && { queued: true as const }),

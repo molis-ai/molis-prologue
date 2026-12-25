@@ -545,6 +545,50 @@ describe("subagent-writeback", () => {
       await runtime.shutdown();
     });
 
+    it("RR-06 一个孩子把步骤报成做不下去就先叫醒，哪怕它那一跑正常收了工，另一个还在跑", async () => {
+      const first = deferred(), second = deferred();
+      const { host, bodies } = routedHost({
+        script: {
+          parent: ["A", "B"].map(key => dispatchChild({ background: true, idempotencyKey: key, instruction: "CHILD: " + key })).concat([says("delegated")]),
+          child: [says("I have no access to the repository"), says("later proof")],
+          woken: [says("one is blocked"), says("both are in")],
+        },
+        hold: (who, nth) => who !== "child" ? undefined : nth === 0 ? first.promise : second.promise,
+      });
+      const { runtime, rootRef, start, started, at } = await bootWithApp(host);
+      try {
+        const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "one-blocked", mode: "build" } });
+        expect((await terminal(run)).type).toBe("completed");
+        await waitUntil(() => stepOf(runtime, at.collaboration).continuation?.state === "armed" && bodies.filter(item => item.who === "child").length === 2);
+        const child = runtime.subagents.list()[0]!;
+        const { board, node, generation } = child.authority!;
+        await runtime.boards.report({ ref: board, expectedVersion: runtime.boards.get(board).version, nodeId: node,
+          by: undefined, session: child.session, note: "no access", atMs: 1, to: "blocked", scope: { node, generation } });
+        first.resolve();
+        await waitUntil(() => started.length === 1);
+        expect(runtime.waits.list()[0]).toMatchObject({ state: "failed", observations: [{ status: "failed" }, { status: "pending" }] });
+        expect((await terminal(started[0]!)).type).toBe("completed");
+      } finally { first.resolve(); second.resolve(); await runtime.shutdown(); }
+    });
+
+    it("子 Agent 自己再往后台派：收工之后没有人叫它回来，工具照实说", async () => {
+      const { host, bodies } = routedHost({
+        script: {
+          parent: [dispatchChild({ tools: ["dispatch-subagent"] }), says("done")],
+          child: [calls("d1", "dispatch-subagent", { instruction: "CHILD: deeper", tools: [], idempotencyKey: "deep", background: true }), says("ok"), says("ok")],
+          woken: [],
+        },
+      });
+      const { runtime, rootRef, start, at } = await bootWithApp(host);
+      try {
+        const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "nested", mode: "build" } });
+        expect((await terminal(run)).type).toBe("completed");
+        const told = bodies.filter(item => item.who === "child").map(item => item.body).join("\n");
+        expect(told).toContain("collect its result with await-subagents before you finish");
+        expect(told).not.toContain("After your turn ends you go on");
+      } finally { await runtime.shutdown(); }
+    });
+
     it.each(["at-reply", "step-first"] as const)("RR-06 一个孩子失败就先叫醒，另一个在那一轮回复时交回：结果另行唤醒且只交付一次 %s", async timing => {
       const first = deferred(), second = deferred(), replying = deferred(), finish = deferred();
       const { host, bodies } = routedHost({

@@ -66,8 +66,8 @@ interface DeferredStart {
   readonly board: string;
   readonly node: string;
   readonly session: string;
-  /** `next`: another of its session's is being asked for. `held`: the App left it to the person. */
-  phase: "asking" | "notified" | "idle-needed" | "next" | "held";
+  /** `next`: another of its session's is being asked for. `held`: the App left it to the person. `failed`: getting to ask broke. */
+  phase: "asking" | "notified" | "idle-needed" | "next" | "held" | "failed";
 }
 
 interface Live {
@@ -115,11 +115,19 @@ export function createContinuationDriver(deps: {
     const ms = before === undefined ? ASK_AGAIN_MS.first : Math.min(ASK_AGAIN_MS.most, before.ms * 2);
     pauses.set(session, { ms, cancel: armBoundedTimeout(ms, () => {
       pauses.set(session, { ms });
-      void pushDeferred(one => one.session === session && one.phase === "idle-needed");
+      void pushDeferred(one => one.session === session && (one.phase === "idle-needed" || one.phase === "failed"));
     }) });
   };
   /** Answered some other way, or asked for now: the next pause is the first again. */
   const endPause = (session: string): void => { pauses.get(session)?.cancel?.(); pauses.delete(session); };
+  /** Getting to ask broke (storage, a session that takes no turn): kept here, or nothing would ask again before a restart. */
+  const keep = ({ board, node }: { readonly board: string; readonly node: string }, error: unknown): void => {
+    const now = stepOf(board, node)?.continuation;
+    if (!ready || now?.state !== "eligible" || !now.auto || deferred.has(now.requestKey)) return;
+    const session = now.target.session.id;
+    deferred.set(now.requestKey, { board, node, session, phase: "failed" });
+    if (PASSING.has(codeOf(error))) askLater(session);
+  };
   const pushDeferred = async (which: (one: DeferredStart) => boolean): Promise<void> => {
     for (const [key, one] of [...deferred]) {
       if (deferred.get(key) !== one || !which(one)) continue;
@@ -205,20 +213,24 @@ export function createContinuationDriver(deps: {
     if (!ready || !first) return;
     current();
     const session = first.continuation.target.session.id;
-    const busy = deps.sessionBusy?.(session) === true;
-    if (busy || asking.has(session)) {
+    // Busy, asked for shortly, or being asked for: it goes with that, never beside it.
+    const phase = deps.sessionBusy?.(session) || pausing(session) ? "idle-needed" : asking.has(session) ? "next" : undefined;
+    if (phase) {
       for (const one of steps) {
         const { board, node } = one.scope;
-        deferred.set(one.continuation.requestKey, { board, node, session, phase: busy ? "idle-needed" : "next" });
+        deferred.set(one.continuation.requestKey, { board, node, session, phase });
       }
       return;
     }
     asking.add(session);
     try {
-      await startWithHost({ boards, host: deps.host, live, deferred, pushOnce, stepOf, askLater, endPause, onFailure: deps.onFailure }, steps, () => {
+      await startWithHost({ boards, host: deps.host, live, deferred, pushOnce: pushKept, stepOf, askLater, endPause, onFailure: deps.onFailure }, steps, () => {
         current();
         if (!ready) throw createPrologueError("RUNTIME_NOT_READY", "The runtime closed before the continuation could start.");
       });
+    } catch (error) {
+      for (const one of steps) keep(one.scope, error);
+      throw error;
     } finally {
       asking.delete(session);
       await pushDeferred(one => one.session === session && one.phase === "next");
@@ -240,7 +252,10 @@ export function createContinuationDriver(deps: {
       const steps = new Map<string, StartStep>();
       const cancel = armBoundedTimeout(delay, () => {
         windows.delete(session);
-        void drain(session, [...steps.values()]).catch((error: unknown) => deps.onFailure("continuation-coalesce", error));
+        void drain(session, [...steps.values()]).catch((error: unknown) => {
+          for (const one of steps.values()) keep(one.scope, error);
+          deps.onFailure("continuation-coalesce", error);
+        });
       });
       window = { cancel, steps };
       windows.set(session, window);
@@ -309,14 +324,17 @@ export function createContinuationDriver(deps: {
     await offer([one], current);
   };
 
+  const pushKept = (board: string, node: string): Promise<void> => pushOnce(board, node).catch((error: unknown) => {
+    keep({ board, node }, error);
+    throw error;
+  });
+
   /** Whatever was put off may be possible now. What is being asked for this moment is looked at once it is answered. */
-  const nowPossible = async (which: (one: DeferredStart) => boolean): Promise<void> => {
-    for (const one of deferred.values()) {
-      if (!which(one)) continue;
-      if (one.phase === "asking") one.phase = "notified";
-      else if (one.phase !== "notified") endPause(one.session);
-    }
-    await pushDeferred(one => which(one) && (one.phase === "idle-needed" || one.phase === "held"));
+  const nowPossible = async (session?: string): Promise<void> => {
+    for (const paused of session === undefined ? [...pauses.keys()] : [session]) endPause(paused);
+    const concerns = (one: DeferredStart) => session === undefined || one.session === session;
+    for (const one of deferred.values()) if (concerns(one) && one.phase === "asking") one.phase = "notified";
+    await pushDeferred(one => concerns(one) && one.phase !== "asking" && one.phase !== "notified" && one.phase !== "next");
   };
 
   const driver: ContinuationDriver = {
@@ -357,7 +375,10 @@ export function createContinuationDriver(deps: {
     // A run ending and the board's event may both push a step: the claim's revision lets one through, and what the wait
     // brought is put in once.
     push(board, node) {
-      return ready ? pushOnce(board, node) : Promise.resolve();
+      if (!ready) return Promise.resolve();
+      const key = stepOf(board, node)?.continuation?.requestKey;
+      if (key !== undefined && deferred.get(key)?.phase === "failed") deferred.delete(key);
+      return pushKept(board, node);
     },
 
     async claimAtStart({ binding, key, session }) {
@@ -379,6 +400,8 @@ export function createContinuationDriver(deps: {
         // Only a matching manual start can consume an idle notification.
         await boards.claimContinuation({ ref: mintRef("task-board", binding.board), nodeId: binding.node, continuationId: continuation.ref.id, revision: continuation.revision, claim: { mode: "start" } });
         deferred.delete(key);
+        // Its session has a round now; what else was put off is looked at when that one is over.
+        endPause(session.id);
         await materialOnce(continuation, { board: binding.board, node: binding.node, generation: step!.generation });
         return { continuationId: continuation.ref.id, revision: continuation.revision + 1, own: true };
       }
@@ -417,9 +440,9 @@ export function createContinuationDriver(deps: {
       }
     },
 
-    sessionIdle: session => nowPossible(one => one.session === session),
+    sessionIdle: session => nowPossible(session),
 
-    askAgain: session => nowPossible(one => session === undefined || one.session === session),
+    askAgain: session => nowPossible(session),
 
     close() {
       ready = false;
@@ -449,6 +472,8 @@ const ended = (seen: { readonly status: string; readonly source?: unknown } | un
   seen?.source === undefined && (seen?.status === "satisfied" || seen?.status === "failed");
 // A start the session cannot take now (a round going or starting, recovery, a parked run) is not now, not a refusal.
 const BUSY = new Set<string | undefined>(["SESSION_RUN_ACTIVE", "SESSION_RECOVERY_BUSY", "SESSION_RUN_PARKED"]);
+// Storage that may be there again by itself. Anything else waits for a round, the App or a restart.
+const PASSING = new Set<string | undefined>(["STORAGE_UNAVAILABLE", "STORAGE_CONFLICT"]);
 const codeOf = (error: unknown): string | undefined => (isPrologueError(error) ? error.code : undefined);
 
 interface StartContext {

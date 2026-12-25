@@ -94,7 +94,13 @@ describe("board-wait：绑定在步骤上的跑登记等待并让出，等待落
       });
       const [wait] = runtime.waits.list({ board: ref.id });
       expect(wait?.on).toHaveLength(during ? 8 : 9);
-      if (!during) await finish();
+      if (!during) {
+        // One that went well waits for the rest.
+        await boards.transition({ ref, nodeId: "key-7", to: "succeeded" });
+        await owner.check(11);
+        expect(runtime.waits.get(wait!.ref.id)?.state).toBe("waiting");
+        await finish();
+      }
       await owner.check(12);
       expect(runtime.waits.get(wait!.ref.id)?.state).toBe("failed");
       expect(runtime.boards.get(ref).nodes.find(one => one.id === "root")?.continuation?.state).toBe("eligible");
