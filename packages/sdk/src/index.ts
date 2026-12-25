@@ -910,6 +910,7 @@ export type {
   SourceRegistry,
 } from "./source/api/index.js";
 export { globToRegExp } from "./kernel/api/index.js";
+export { SECRET_TOKEN_SHAPES, type SecretTokenShape } from "./kernel/api/index.js";
 export {
   createRunBudget,
   liftToolCalls,

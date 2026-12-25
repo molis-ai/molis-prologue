@@ -910,9 +910,11 @@ ScreeningReason
 ScreenshotPolicy
 SearchHit
 SearchResult
+SECRET_TOKEN_SHAPES
 SecretFinding
 SecretIngress
 SecretPattern
+SecretTokenShape
 SelectAdapter
 selectInstructions
 SelectSpeechAdapter
@@ -6793,6 +6795,15 @@ kernel/core/random-port.d.ts :: RandomSource
 export interface RandomSource {
     next(): number;
     nextBelow(bound: number): number;
+}
+
+kernel/core/secret-shapes.d.ts :: SECRET_TOKEN_SHAPES
+SECRET_TOKEN_SHAPES: readonly SecretTokenShape[]
+
+kernel/core/secret-shapes.d.ts :: SecretTokenShape
+export interface SecretTokenShape {
+    readonly label: string;
+    readonly body: string;
 }
 
 kernel/core/secret.d.ts :: SecretIngress

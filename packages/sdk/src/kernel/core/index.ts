@@ -44,4 +44,5 @@ export {
   redactRawPaths,
   redactSecrets,
 } from "./redact.js";
+export { SECRET_TOKEN_SHAPES, type SecretTokenShape } from "./secret-shapes.js";
 export { parsePattern, checkScan, scanInput, type PatternExecutor, type PatternJob, type PatternMatch } from "./pattern.js";

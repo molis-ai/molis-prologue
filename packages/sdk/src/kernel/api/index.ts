@@ -14,3 +14,4 @@ export {
   type SecretIngress,
 } from "../core/index.js";
 export { globToRegExp } from "../core/index.js";
+export { SECRET_TOKEN_SHAPES, type SecretTokenShape } from "../core/index.js";
