@@ -1,4 +1,5 @@
 import { createPrivateResults } from "../src/runtime/core/index.js";
+import { createMemoryStore } from "./support/owners.js";
 import { createRegistryStore } from "../src/runtime/core/index.js";
 import { hostRows, openForInspection } from "./support/storage-inspection.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
@@ -8,7 +9,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNodeHost } from "../src/node.js";
 import {
-  createMemoryStore,
   type PrologueError,
   type Runtime,
   type StoredMemory,

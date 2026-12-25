@@ -117,7 +117,7 @@ Session 的事实投影按已提交事件顺序保留用户、助手、工具请
 
 Session 主人每 Runtime 共享按 id 的 generation 与在途转换计数，不缓存持久状态。archive/restore/purge 开始和结束（包括失败）都使既有 proof 失效；所有句柄共用，转换中不发可用 proof。Memory 在持久 active 读取前捕获同一 proof，跨授权/时钟等待保留到最终同步 fence，即使 App 未提供 assertCurrent 也检查；稳定归档的管理读保留例外，永久结束不交正文；删除仍可清理。重启和另一 Runtime 读取已完成的持久状态，不承诺跨进程全时线性化。该失效规则不可配置，不增加槽、Host 协议、表或公开状态查询参数。
 
-公开独立 `createMemoryStore` 的 `MemoryStandaloneBinding.sessionState` 继续只提供 App 的异步状态观察，签名与既有行为保持；它不经过 Runtime 的 Session 主人，也不承诺上述同 Runtime 的最终失效 fence。只有 Runtime 装配路径注入内部 proof，且该路径必须统一注入，不能静默退回 standalone 观察语义。
+记忆只经 Runtime 使用：装配路径统一注入内部 proof，没有绕过它的独立构造口。
 
 ## 永久清除的原决定恢复
 

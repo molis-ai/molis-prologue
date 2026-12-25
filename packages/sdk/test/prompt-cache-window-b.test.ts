@@ -5,7 +5,6 @@ import {
   createConservativeCounter,
   createRuntime,
   packContext,
-  prepareCacheSafeFork,
   prepareWire,
   type DynamicTool,
   type ModelEvent,
@@ -513,60 +512,6 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
     }
   });
 
-  it("prepareCacheSafeFork 只留只读工具（非只读的滤掉不报错），web 跟父亲走，并为并行只读分叉产出相同静态前缀与确定性工具集", () => {
-    const narrowed = prepareCacheSafeFork({
-      staticSystem: ["CORE-RULES"],
-      instruction: "mutate something",
-      tools: [
-        { name: "read", effectKind: "read" },
-        { name: "edit", effectKind: "local_write" },
-      ],
-    });
-    expect(narrowed.toolNames).toEqual(["read"]);
-    expect(narrowed.network).toEqual({ model: true, web: false });
-    expect(prepareCacheSafeFork({ staticSystem: [], instruction: "look", tools: [], web: true }).network.web).toBe(true);
-
-    const shared = {
-      staticSystem: ["CORE-RULES", "PROJECT-GUIDE"],
-      sharedPrefix: [{ role: "user" as const, text: "Shared context" }],
-      tools: [
-        { name: "search", effectKind: "read" },
-        { name: "read", effectKind: "read" },
-        { name: "list", effectKind: "read" },
-      ],
-      parentTools: ["read", "search", "write"],
-    };
-    const forkA = prepareCacheSafeFork({ ...shared, dynamicNotes: ["Focus on auth.ts"], instruction: "Audit auth" });
-    const forkB = prepareCacheSafeFork({
-      ...shared,
-      tools: [...shared.tools].reverse(),
-      dynamicNotes: ["Focus on billing.ts"],
-      instruction: "Audit billing",
-    });
-
-    // 工具按字典序收窄到 parentTools ∩ safe-read，不含 write 也不含 list。
-    expect(forkA.toolNames).toEqual(["read", "search"]);
-    expect(forkB.toolNames).toEqual(["read", "search"]);
-    expect(forkA.mode).toBe("plan");
-    expect(forkA.sandbox).toBe("read-only");
-    expect(forkA.network).toEqual({ model: true, web: false });
-    expect(forkA.staticPrefixHash).toBe(forkB.staticPrefixHash);
-
-    // 线协议编码后，两个分叉的 Anthropic Static system 块字节级完全一致，Dynamic notes 独立在未缓存块。
-    const bodyA = JSON.parse(
-      new TextDecoder().decode(buildAnthropicCompatibleBody({ model: "claude", messages: forkA.messages, cache: { useCache: true } })),
-    ) as { system: Array<{ text: string; cache_control?: unknown }> };
-    const bodyB = JSON.parse(
-      new TextDecoder().decode(buildAnthropicCompatibleBody({ model: "claude", messages: forkB.messages, cache: { useCache: true } })),
-    ) as { system: Array<{ text: string; cache_control?: unknown }> };
-    expect(bodyA.system[0]).toEqual(bodyB.system[0]);
-    expect(bodyA.system[0]!.cache_control).toEqual({ type: "ephemeral" });
-    expect(bodyA.system[1]!.text).toBe("Focus on auth.ts");
-    expect(bodyB.system[1]!.text).toBe("Focus on billing.ts");
-    expect(bodyA.system[1]!.cache_control).toBeUndefined();
-    expect(bodyB.system[1]!.cache_control).toBeUndefined();
-  });
-
   it("SubagentRequest.cacheSafeFork: true 只留只读工具（写工具滤掉不报错），web 跟父亲走、跳过写板工具且按字典序排工具", async () => {
     const runtime = await createRuntime({
       app: APP,
@@ -884,105 +829,6 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
       expect(forkTools).toContain("lookup-doc");
       expect(forkTools).not.toContain("delete-doc");
       expect(events.some((e) => e.type === "tool-result" && e.callId === "d-app-ok")).toBe(true);
-    } finally {
-      await runtime.shutdown();
-    }
-  });
-
-  it("prepareCacheSafeFork 拒绝 system 的 sharedPrefix（AGENT_START_INVALID）、收已提交的 user / assistant 前缀，且直接送入 runtime.startAgentRun 两 sibling 共享前缀缓存", async () => {
-    const withAnswer = prepareCacheSafeFork({
-      staticSystem: ["CORE"],
-      sharedPrefix: [{ role: "user", text: "q" }, { role: "assistant", text: "a" }],
-      instruction: "check",
-      tools: [],
-    });
-    expect(withAnswer.messages.map((m) => m.role)).toEqual(["system", "user", "assistant", "user"]);
-    for (const badRole of ["system"] as const) {
-      let caught: PrologueError | undefined;
-      try {
-        prepareCacheSafeFork({
-          staticSystem: ["CORE"],
-          sharedPrefix: [{ role: badRole as unknown as "user", text: "bad" }],
-          instruction: "check",
-          tools: [{ name: "read", effectKind: "read" }],
-        });
-      } catch (error) {
-        caught = error as PrologueError;
-      }
-      expect(caught?.code).toBe("AGENT_START_INVALID");
-    }
-
-    const planA = prepareCacheSafeFork({
-      staticSystem: ["SHARED-CORE-RULES"],
-      sharedPrefix: [{ role: "user", text: "Shared prompt context" }],
-      dynamicNotes: ["Branch A note"],
-      instruction: "Inspect A",
-      tools: [{ name: "read", effectKind: "read" }],
-    });
-    const planB = prepareCacheSafeFork({
-      staticSystem: ["SHARED-CORE-RULES"],
-      sharedPrefix: [{ role: "user", text: "Shared prompt context" }],
-      dynamicNotes: ["Branch B note"],
-      instruction: "Inspect B",
-      tools: [{ name: "read", effectKind: "read" }],
-    });
-    const planDifferentPrefix = prepareCacheSafeFork({
-      staticSystem: ["SHARED-CORE-RULES"],
-      sharedPrefix: [{ role: "user", text: "Different context" }],
-      instruction: "Inspect C",
-      tools: [{ name: "read", effectKind: "read" }],
-    });
-    expect(planA.staticPrefixHash).toBe(planB.staticPrefixHash);
-    expect(planA.staticPrefixHash).not.toBe(planDifferentPrefix.staticPrefixHash);
-
-    // 端到端把两份 plan 直接喂进 runtime.startAgentRun，验证两条只读运行共享完全一致的 Static system 块、prefixHash 与 toolsHash。
-    const observed: ModelRequestObserved[] = [];
-    const host = createMemoryHost({ script: { turns: [{ frames: ANT_OK }, { frames: ANT_OK }] } });
-    const runtime = await createRuntime({
-      app: APP,
-      host,
-      preset: "local-agent",
-      network: { model: true },
-      posture: { sandbox: "read-only" },
-      onModelRequest: (req) => { observed.push(req); },
-    });
-    try {
-      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("k") } });
-      const root = await runtime.workspace.authorize({ path: "/project", posture: "read-only" });
-      for (const [id, plan] of [["fork-a", planA], ["fork-b", planB]] as const) {
-        const session = await runtime.sessions.create();
-        const { run } = await runtime.startAgentRun({
-          session,
-          rootRef: root.ref,
-          start: {
-            protocol: "anthropic-compatible",
-            endpoint: "https://api.anthropic.com/v1/messages",
-            model: "claude",
-            credentialRef: cred.ref,
-            promptCache: "best-effort",
-            messages: plan.messages,
-          },
-          agent: {
-            idempotencyKey: id,
-            mode: plan.mode,
-            sandbox: plan.sandbox,
-            network: plan.network,
-            toolNames: plan.toolNames,
-          },
-        });
-        expect((await waitTerminal(run)).type).toBe("completed");
-      }
-      expect(observed).toHaveLength(2);
-      expect(observed[0]!.prefixHash).toBe(observed[1]!.prefixHash);
-      expect(observed[0]!.toolsHash).toBe(observed[1]!.toolsHash);
-      const b0 = JSON.parse(new TextDecoder().decode(observed[0]!.body)) as { system: Array<{ text: string; cache_control?: unknown }> };
-      const b1 = JSON.parse(new TextDecoder().decode(observed[1]!.body)) as { system: Array<{ text: string; cache_control?: unknown }> };
-      expect(b0.system[0]).toEqual(b1.system[0]);
-      expect(b0.system[0]!.cache_control).toEqual({ type: "ephemeral" });
-      expect(b0.system[1]!.text).toContain("Branch A note");
-      expect(b1.system[1]!.text).toContain("Branch B note");
-      expect(b0.system[1]!.cache_control).toBeUndefined();
-      expect(b1.system[1]!.cache_control).toBeUndefined();
     } finally {
       await runtime.shutdown();
     }

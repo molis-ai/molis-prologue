@@ -1,4 +1,5 @@
 import { hostRows, openForInspection } from "./support/storage-inspection.js";
+import { createMemoryStore } from "./support/owners.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -6,7 +7,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  createMemoryStore,
   type Runtime,
   type MemoryMutationOptions,
   type MemoryPackage,

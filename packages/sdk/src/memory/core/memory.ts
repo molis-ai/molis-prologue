@@ -27,8 +27,8 @@ type MemoryMutationOptions,type MemoryPurgeOptions,type MemoryRestoreOptions,typ
 type MemoryBusinessKey,type MemoryAppendInput,type MemoryKeyCreateInput,type MemoryKeyReplaceInput
 } from "./memory-record.js";
 
-import { CLOSED_MEMORY_ACCESS,createMemoryAccess,memoryAccessTarget,type MemoryAccess,type MemoryAuthority,type MemoryCallerContext,type MemorySessionState } from "./access.js";
-import { compileMemoryPolicy,DEFAULT_MEMORY_MAX_KEYWORDS,type MemoryPolicyConfig,type MemoryReadMode } from "./policy.js";
+import { CLOSED_MEMORY_ACCESS,memoryAccessTarget,type MemoryAccess } from "./access.js";
+import { DEFAULT_MEMORY_MAX_KEYWORDS,type MemoryReadMode } from "./policy.js";
 
 export interface MemoryReadOptions { readonly readMode?: MemoryReadMode }
 export interface MemoryHistoryOptions {
@@ -42,10 +42,6 @@ export const DEFAULT_MEMORY_MODEL_ORIGIN: MemoryModelOrigin = "description";
 export interface MemoryListScopesInput extends MemoryReadOptions {
   readonly scopes: readonly { readonly scope: MemoryScope; readonly owner: string }[];
   readonly signal?: AbortSignal;
-}
-export interface MemoryStandaloneBinding {
-  readonly appId: string; readonly context?: MemoryCallerContext; readonly authority?: MemoryAuthority;
-  readonly policy?: MemoryPolicyConfig; readonly sessionState?: MemorySessionState;
 }
 
 import type { RecallHit, RecallQuery, RecallResult, MemoryContextSelection } from "./memory-recall.js";
@@ -180,17 +176,6 @@ export interface MemoryStoreInput {
   readonly promotion?: MemoryPromotionPolicy;
   /** App-owned source originals and their current validity. */
   readonly sources?: MemorySourcePort;
-}
-
-export function createMemoryStore(input: MemoryStoreInput & { readonly binding?: MemoryStandaloneBinding }): MemoryStore {
-  const binding = input.binding;
-  const policy = binding?.policy === undefined ? undefined : compileMemoryPolicy(binding.policy, {
-    appId: binding.appId, recallAlgorithms: ["keyword", ...(input.vector === undefined ? [] : ["vector"]), ...(input.recaller === undefined ? [] : [input.recaller.algorithm])],
-  });
-  const { policy: _policy, ...identity } = binding ?? {};
-  const access = binding === undefined ? CLOSED_MEMORY_ACCESS : createMemoryAccess({ ...identity, appId: binding.appId,
-    ...(policy === undefined ? {} : { policy }), now: input.now ?? (async () => 0) });
-  return createMemoryStoreOwner({ ...input, appId: input.appId ?? binding?.appId ?? "" }).bind(access);
 }
 
 export function createMemoryStoreOwner(input: MemoryStoreInput): MemoryStoreOwner {

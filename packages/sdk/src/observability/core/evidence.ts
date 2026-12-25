@@ -91,10 +91,6 @@ export interface EvidenceLedger {
 const MAX_EVIDENCE_CHANGES = 10_000;
 const MAX_EVIDENCE_CHECKS = 1_000;
 
-export function createEvidenceLedger(): EvidenceLedger {
-  return createRunEvidence().ledger;
-}
-
 /** The internal check cursor advances with the window, not with the current array length in composition. */
 export function createRunEvidence() {
   let checkCursor = 0;

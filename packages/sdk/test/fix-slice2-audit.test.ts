@@ -1,4 +1,5 @@
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createAgentControl } from "./support/owners.js";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -23,7 +24,6 @@ import { createReminderFeed } from "../src/context/core/index.js";
 import { startRun } from "../src/session/core/index.js";
 import { checkAfterWrite, createAgentNetworkBoundary, freezeStart, narrowAgent } from "../src/agent/core/index.js";
 import { createCompactOnce } from "../src/agent/core/loop-compaction.js";
-import { createAgentControl } from "../src/agent/core/index.js";
 import {
   createRunBoard,
   createSubagentRegistry,

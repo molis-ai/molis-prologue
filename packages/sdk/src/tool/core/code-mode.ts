@@ -170,7 +170,7 @@ interface ScriptRequest {
 }
 
 /** Preflight every referenced tool before the first effect. */
-function approve(input: ScriptRequest, limits: CodeBudget, source?: CodeScript, authorize?: CheckCall) {
+export function approveScript(input: ScriptRequest, limits: CodeBudget, source?: CodeScript, authorize?: CheckCall) {
   const declared = inspectScript(input.script, limits, source, authorize);
   const named = declared.tools;
   const allowed = new Set(input.allowed);
@@ -188,10 +188,6 @@ function approve(input: ScriptRequest, limits: CodeBudget, source?: CodeScript, 
     );
   }
   return declared;
-}
-
-export function prepareCodeScript(input: ScriptRequest): { readonly tools: readonly string[] } {
-  return { tools: approve(input, resolveCodeBudget(input.limits)).tools };
 }
 
 /** 跑一次工具。**背后就是这一轮工具调用走的那条链。** */
@@ -320,7 +316,7 @@ export async function runScopedCodeScript(input: Omit<Parameters<typeof runCodeS
   let plan: CodeScript;
   try { plan = structuredClone(script); }
   catch { throw createPrologueError("CODE_MODE_INVALID", "The script could not be captured before execution."); }
-  const declared = approve({ script: plan, allowed }, limits, script, input.authorize);
+  const declared = approveScript({ script: plan, allowed }, limits, script, input.authorize);
   const clock = Number.isFinite(limits.maxMs) ? now : undefined;
   if (Number.isFinite(limits.maxMs) && typeof clock !== "function") {
     throw createPrologueError("CODE_MODE_INVALID", "Provide a monotonic clock for an explicit maxMs budget.");

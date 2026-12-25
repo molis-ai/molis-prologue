@@ -14,9 +14,6 @@ export {
   type SubagentTarget,
   type SubagentUserMessage,
   type SubagentInputReceipt,
-  prepareCacheSafeFork,
-  type CacheSafeForkInput,
-  type CacheSafeForkPlan,
 } from "../core/index.js";
 export {
   DEFAULT_BACKGROUND_LIMITS,
@@ -91,14 +88,8 @@ export {
   type WaitOutcome,
 } from "../core/index.js";
 export {
-  DEFAULT_SCHEDULE_LIMITS,
-  driveBoard,
   MAX_BOARD_INPUT_REFS,
-  readyNodes,
   type BoardEvent,
-  type NodeDispatcher,
-  type ScheduleLimits,
-  type ScheduleRun,
 } from "../core/index.js";
 export {
   type BackgroundClaim,

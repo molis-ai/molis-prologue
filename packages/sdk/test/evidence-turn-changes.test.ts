@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createEvidenceLedger, createRuntime, isTerminalEventType, type ModelEvent } from "../src/index.js";
+import { createEvidenceLedger } from "./support/owners.js";
+import { createRuntime, isTerminalEventType, type ModelEvent } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };

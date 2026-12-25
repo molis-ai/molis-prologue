@@ -222,20 +222,6 @@ export function bindMountedCitations(
   return () => { for (const citation of pinned.values()) registry.assertCitationUsable(citation); };
 }
 
-export function createSourceRegistry(
-  /**
-   * 按密钥作废那一份块。**装配根接上**——这一册不认识存储。
-   *
-   * 不给就是「只从内存里清掉」：那时这一册**没有能力**做真删，而
-   * 不是假装做了。
-   */
-  purgeChunks?: (ref: ExactRef<"source">) => Promise<void>,
-  /** `build` 不带 `limits` 时用的上界。装配根给的是 `config.source`；不给就是 `DEFAULT_SOURCE_LIMITS`。 */
-  defaults: SourceLimits = DEFAULT_SOURCE_LIMITS,
-): SourceRegistry {
-  return createSourceOwner(purgeChunks, defaults).sources;
-}
-
 /** Freeze one authority and one ready version through the read. Publishing the new index is synchronous. */
 export function beginSourceRead(registry: Pick<SourceRegistry, "get">, requested: ExactRef<"source">, kind?: SourceKind) {
   const ref = Object.freeze({ ...requested });

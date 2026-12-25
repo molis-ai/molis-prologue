@@ -1,7 +1,7 @@
 import { effectOwner, openForInspection, resourceOwner } from "./support/storage-inspection.js";
+import { createUiControl } from "./support/owners.js";
 import { describe, expect, it } from "vitest";
 import { createToolCatalog, freezeRules, pathSegments, readExport, resolvePosture, type AuditEntry, type ClockReading, type ModelEvent, type PrologueError, type ToolRegistration, type UiSurface } from "../src/index.js";
-import { createUiControl } from "../src/experimental.js";
 import { alwaysDenies, evaluate } from "../src/effect-policy/core/index.js";
 import { buildAnthropicCompatibleBody } from "../src/model/plugin/anthropic-compatible.js";
 import { createOpenAICompatibleParser } from "../src/model/plugin/openai-compatible.js";

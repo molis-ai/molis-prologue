@@ -31,10 +31,6 @@ export {
   type UiTarget,
 } from "./surface.js";
 
-export function createUiControl(deps: UiControlDeps): UiControl {
-  return createUiControlOwner(deps).control;
-}
-
 /** Composition-only drain; retired targets are deliberately absent from the public catalog. */
 export function createUiControlOwner(deps: UiControlDeps, resourceMaxBytes?: number): { readonly control: UiControl; readonly forTools: (limits: UiLimits) => UiControl; readonly settleDetached: () => Promise<void>; readonly guard: SurfaceState["guard"] } {
   const state = new SurfaceState(deps.chain);

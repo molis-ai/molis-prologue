@@ -1,5 +1,4 @@
 export {
-  createMemoryStore,
   memoryKeywords,
   MEMORY_ROW_SHAPE,
   DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY,
@@ -33,7 +32,6 @@ export {
   type MemoryModelOrigin,
   DEFAULT_MEMORY_MODEL_ORIGIN,
   type MemoryContextItem,
-  type MemoryStandaloneBinding,
   type RecallHit,
   type RecallQuery,
   type RecallResult,
@@ -53,7 +51,7 @@ export {
   type RedactionNote,
 } from "../core/index.js";
 export { createLocalMemoryAuthority, LOCAL_MEMORY_CONSUMER, DEFAULT_MEMORY_TAXONOMY, type MemoryCallerContext, type MemoryAuthority, type MemoryAuthorizationRequest, type MemoryAuthorizationDecision, type MemoryAuthorizationScope, type MemoryRequestOrigin, type MemoryAccessTarget,
-  type MemorySessionState, type MemoryReadRestriction, type MemoryPreset, type MemoryPolicyAction, type MemoryOperation, type MemoryReadMode,
+  type MemoryReadRestriction, type MemoryPreset, type MemoryPolicyAction, type MemoryOperation, type MemoryReadMode,
   type MemoryFormationTrigger, type MemoryRetentionMode, type MemoryApprovalRequirement,
   type MemoryCategoryValue, type MemoryCategory, type MemoryTaxonomy, type MemoryClassification,
   type MemoryClassFilter, type MemoryPolicySelector, type MemoryPolicyBudgets, type MemoryPolicyRecipe, type MemoryReadFallback,

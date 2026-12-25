@@ -1,11 +1,11 @@
 import { createArtifactRegistry } from "../src/artifact/core/index.js";
+import { createMemoryStore, createSourceRegistry } from "./support/owners.js";
 import { createDeliveryBox } from "../src/delivery/core/index.js";
 import { describe, expect, it } from "vitest";
 import {
   createCharacterRegistry,
   createRuntime,
-  createMemoryStore,
-  createSourceRegistry,
+  
   DEFAULT_BOARD_LIMITS,
   DEFAULT_DELIVERY_LIMITS,
   defaultExecutor,

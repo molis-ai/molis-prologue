@@ -101,7 +101,7 @@
 
 本 Run 用户原话与已生效 steer 在同一份当前上下文中原序保留。Agent 维护历史来源与原子候选，Context 校验摘录，Runtime 提供真实 `ContextPack` 来源及窗口预算；不改 Provider 消息协议或执行账。失败/取消不提交。
 
-Runtime 返回的 `control.steer(input)` 是异步接收回执：持久 Session 在原 Run 保存用户 prompt 后才成功，调用方应 await 后确认收到。下一模型边界依提交顺序消费，并发出 `steer-applied`；只表示加入上下文，不表示模型已遵循。收工前检查排队要求，失败和停止不复活旧 Run。独立 `createAgentControl` 未装接收 hook 时仍同步排队并返回已完成 Promise；使用异步 hook 时，直接消费方先 `waitForSteers()`。
+Runtime 返回的 `control.steer(input)` 是异步接收回执：持久 Session 在原 Run 保存用户 prompt 后才成功，调用方应 await 后确认收到。下一模型边界依提交顺序消费，并发出 `steer-applied`；只表示加入上下文，不表示模型已遵循。收工前检查排队要求，失败和停止不复活旧 Run。`createRunControl` 未装接收 hook 时同步排队并返回已完成 Promise；用异步 hook 时，装配根先 `waitForSteers()`。
 
 混合补充的 `original` 只允许可信 App 在 `source: "app"` 下声明 person 原文；控制面在接收前深快照并纳入同键身份，受装配的原件字符限额约束。它随持久回执保留，不加入 `TakenSteer` 或第二份模型消息；模型 `steer-subagent` 仍固定 `peer` 且不能附该字段。来源声明不替代当前权限。
 

@@ -225,7 +225,8 @@ const TERMINAL: readonly AgentControlState[] = [
   "reconcile-required",
 ];
 
-export function createAgentControl(
+/** Only the assembly needs the applied target for future children. A queued switch has no such authority. */
+export function createRunControl(
   frozen: FrozenStart,
   hooks?: {
     readonly onStop?: (reason: "stopped" | "cancelled", replyOnly?: boolean) => void;
@@ -262,13 +263,6 @@ export function createAgentControl(
     readonly applied?: readonly string[];
     readonly keys?: ReadonlyMap<string, { readonly inputId: string; readonly fingerprint: string }>;
   },
-): AgentControl {
-  return createRunControl(frozen, hooks, seed);
-}
-
-/** Only the assembly needs the applied target for future children. A queued switch has no such authority. */
-export function createRunControl(
-  frozen: FrozenStart, hooks: Parameters<typeof createAgentControl>[1], seed: Parameters<typeof createAgentControl>[2],
   onSwitchTaken?: (target: ModelTarget) => void,
 ): AgentControl {
   let state: AgentControlState = "running";

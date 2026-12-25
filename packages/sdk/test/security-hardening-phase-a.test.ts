@@ -1,9 +1,10 @@
 import { createDeliveryBox } from "../src/delivery/core/index.js";
+import { createMemoryStore } from "./support/owners.js";
 import { createRegistryStore } from "../src/runtime/core/index.js";
 import { migrateCollection } from "../src/app-data/core/index.js";
 import { describe, expect, it } from "vitest";
 import { createResourceStore } from "../src/resource/core/index.js";
-import { createAuditProjection, createHookBus, createIgnoreRules, createMemoryStore, createRuntime, createToolCatalog, listOpenWork, redactAuditEntry, resolvePosture, runQuery, type ClockReading, type DataSourceDriver } from "../src/index.js";
+import { createAuditProjection, createHookBus, createIgnoreRules, createRuntime, createToolCatalog, listOpenWork, redactAuditEntry, resolvePosture, runQuery, type ClockReading, type DataSourceDriver } from "../src/index.js";
 import { createDataSourceRegistry, exportMemories, isPublicErrorClean, prepareMutation } from "../src/experimental.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { createEffectChain } from "../src/effect-policy/core/index.js";

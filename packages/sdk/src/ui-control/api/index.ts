@@ -1,6 +1,5 @@
 export {
   createSurfaceRefusal,
-  createUiControl,
   redactSurfaceError,
   surfaceRefusalOf,
   DEFAULT_UI_LIMITS,
@@ -16,7 +15,6 @@ export {
   type UiActPicture,
   type UiAction,
   type UiControl,
-  type UiControlDeps,
   type UiLimits,
   type UiProposal,
   type UiReceipt,

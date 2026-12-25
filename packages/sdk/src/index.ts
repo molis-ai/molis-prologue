@@ -252,7 +252,6 @@ export {
 } from "./model/api/index.js";
 export {
   createAuditProjection,
-  createEvidenceLedger,
   createLineExporter,
   redactAuditEntry,
 } from "./observability/api/index.js";
@@ -467,7 +466,6 @@ export {
   readAgentMode,
   isCommandAllowed,
   DEFAULT_DIAGNOSTIC_COMMANDS,
-  createAgentControl,
   freezeStart,
   isToolAllowed,
   KNOWN_MODE_NAMES,
@@ -639,11 +637,8 @@ export {
   createSubagentTracker,
   DEFAULT_SUBAGENT_LIMITS,
   intersectPermissions,
-  prepareCacheSafeFork,
 } from "./orchestration/api/index.js";
 export type {
-  CacheSafeForkInput,
-  CacheSafeForkPlan,
   EffectivePermissions,
   SubagentConcurrentSlot,
   SubagentLimits,
@@ -710,7 +705,6 @@ export type {
   UiActPicture,
   UiAction,
   UiControl,
-  UiControlDeps,
   UiLimits,
   UiProposal,
   UiReceipt,
@@ -824,7 +818,7 @@ export type {
   CharacterRegistry,
   FrozenCharacter,
 } from "./character/api/index.js";
-export { createMemoryStore, DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, MEMORY_ROW_SHAPE, memoryKeywords } from "./memory/api/index.js";
+export { DEFAULT_MEMORY_MAX_REVISIONS_PER_ENTRY, MEMORY_ROW_SHAPE, memoryKeywords } from "./memory/api/index.js";
 export type {
   CandidateAddress,
   CandidateMergeTarget,
@@ -852,7 +846,6 @@ export type {
   MemoryModelOrigin,
   DEFAULT_MEMORY_MODEL_ORIGIN,
   MemoryContextItem,
-  MemoryStandaloneBinding,
   MemoryCallerContext,
   MemoryAuthority,
   MemoryAuthorizationRequest,
@@ -861,7 +854,6 @@ export type {
   MemoryAuthorizationScope,
   MemoryRequestOrigin,
   MemoryAccessTarget,
-  MemorySessionState,
   MemoryPreset,
   MemoryPolicyAction,
   MemoryOperation,
@@ -896,7 +888,7 @@ export type {
   ArtifactState,
   ArtifactType,
 } from "./artifact/api/index.js";
-export { createSourceRegistry, DEFAULT_SOURCE_LIMITS } from "./source/api/index.js";
+export { DEFAULT_SOURCE_LIMITS } from "./source/api/index.js";
 export type {
   Chunk,
   IndexBuild,
@@ -912,7 +904,6 @@ export type {
 export { globToRegExp } from "./kernel/api/index.js";
 export { SECRET_TOKEN_SHAPES, type SecretTokenShape } from "./kernel/api/index.js";
 export {
-  createRunBudget,
   liftToolCalls,
   type RunBudget,
   type RunLimits,
@@ -1108,7 +1099,6 @@ export {
 } from "./mcp/api/index.js";
 export {
   DEFAULT_CODE_LIMITS,
-  prepareCodeScript,
   runCodeScript,
   toolsNamedIn,
   type CodeCallReceipt,
@@ -1124,7 +1114,6 @@ export {
   collectReminders,
   DEFAULT_REMINDER_LIMITS,
   REMINDER_KINDS,
-  withReminders,
   type Reminder,
   type ReminderBlock,
   type ReminderKind,
@@ -1132,13 +1121,8 @@ export {
   type ReminderSources,
 } from "./context/api/index.js";
 export {
-  driveBoard,
   MAX_BOARD_INPUT_REFS,
-  readyNodes,
   type BoardEvent,
-  type NodeDispatcher,
-  type ScheduleLimits,
-  type ScheduleRun,
 } from "./orchestration/api/index.js";
 export { type BindingChecks } from "./character/api/index.js";
 export {

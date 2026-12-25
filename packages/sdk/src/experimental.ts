@@ -74,9 +74,6 @@ export {
   readCard,
 } from "./observability/api/index.js";
 export {
-  DEFAULT_SCHEDULE_LIMITS,
-} from "./orchestration/api/index.js";
-export {
   createPluginInstaller,
   permissionUnion,
 } from "./plugin/api/index.js";
@@ -91,6 +88,3 @@ export {
   DEFAULT_DANGER_PATTERNS,
   DEFAULT_SKILL_DIRS,
 } from "./skill/api/index.js";
-export {
-  createUiControl,
-} from "./ui-control/api/index.js";

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { createSourceRegistry } from "./support/owners.js";
 import {
   chunkText,
   createPrologueError,
   createRuntime,
-  createSourceRegistry,
   DEFAULT_INGEST_LIMITS,
   ingest,
   ingestWebPage,

@@ -1,5 +1,4 @@
 export {
-  createSourceRegistry,
   DEFAULT_SOURCE_LIMITS,
   type Chunk,
   type IndexBuild,

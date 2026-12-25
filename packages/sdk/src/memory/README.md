@@ -182,7 +182,7 @@ App 可通过 `AgentStartInput.memory.facts` 传入可信 `tags`，复用 `Memor
 
 Session 主人每 Runtime 共享按 id 的 generation 与在途转换计数，不缓存持久状态。archive/restore/purge 开始和结束（包括失败）都使既有 proof 失效；所有句柄共用，转换中不发可用 proof。Memory 在持久 active 读取前捕获同一 proof，跨授权/时钟等待保留到最终同步 fence，与本次决定的撤权信号一起检查；管理读和删除保留例外。重启和另一 Runtime 读取已完成的持久状态，不承诺跨进程全时线性化。该失效规则不可配置，不增加槽、Host 协议、表或公开状态查询参数。
 
-公开独立 `createMemoryStore` 的 `MemoryStandaloneBinding.sessionState` 继续只提供 App 的异步状态观察，签名与既有行为保持；它不经过 Runtime 的 Session 主人，也不承诺上述同 Runtime 的最终失效 fence。只有 Runtime 装配路径注入内部 proof，且该路径必须统一注入，不能静默退回 standalone 观察语义。
+记忆只经 Runtime 使用：装配路径统一注入内部 proof，没有绕过它的独立构造口。
 
 永久清除与归档分开：归档仍允许获准 manage-read；Session 永久结束后，绑定正式条目及候选的管理读取也不得交出正文，delete 仍可沿原当前授权清理。修改同时检查 canonical before 与 target 的 Session，移除或替换 `sessionRef` 不能复活已结束 Session 的旧内容；最终 fence 覆盖异步等待，不能只检查页面输入。Session 清理不级联 Memory 存储，实际 formal / candidate 清除继续由 Memory 唯一写主人负责，不以暂时不可读代替物理清理完成。
 
@@ -239,7 +239,7 @@ App 通过 `memory.get(ref, { scope, owner })`、`getMany` 和 `candidates.get` 
 
 应用可直接 `memory.removeScope({ scope, owner, operationId })`。需要展示影响时先 previewScope 再传 fingerprint。每次执行复核权限，Runtime 为首次决定加密保存原始引用与版本。不保留原文，重试不能扩大到之后的新增条目。移除仍是逐条 remove，部分完成时原操作可续做。物理清除使用 purge 的原合同。纯内存绑定的操作仅在本实例内有效。
 
-独立 createMemoryStore 使用持久库时由 MemoryRowStore.scopeDecisions 原子保存首次选择，同号不同意图须拒绝。未提供此口可照旧先预览、带指纹提交。重启遇到已物理清除的原条目，需用同一作用域、同一引用的后续清除记录核实。缺行本身不代表成功。
+持久库由 MemoryRowStore.scopeDecisions 原子保存首次选择，同号不同意图须拒绝。未提供此口可照旧先预览、带指纹提交。重启遇到已物理清除的原条目，需用同一作用域、同一引用的后续清除记录核实。缺行本身不代表成功。
 
 管理分页、跨作用域列表和清除预览的读取在交付前复核选中行的会话代次与已观察到的版本，跨页期间清除或修改不能交出旧记录。同一查询只向应用取得一次范围授权。
 
