@@ -403,9 +403,17 @@ export interface Runtime {
         readonly current: ExactRef<"authorized-root">;
       };
       readonly start: StartRunInput;
-      /** The new attempt's ceiling; every dimension is intersected with what the dispatch recorded. */
       /** Supply the current App resolver again for this new attempt, including after a restart. */
       readonly resolveCheck?: ResolveCheck;
+      /**
+       * Left out, the attempt keeps the window settings of its dispatch (window, the line to compact at, what stays), also
+       * after a restart. A field given here replaces that one; a new `windowTokens` drops the old `compactAboveTokens`.
+       * Project trust and instruction text are never recorded: give them again when this attempt is to have them.
+       */
+      readonly context?: AgentContextOptions;
+      /** Supply the summariser again for this attempt; without one only a registered `context-compaction` slot can sum up. */
+      readonly compactor?: ContextCompactor;
+      /** The new attempt's ceiling; every dimension is intersected with what the dispatch recorded. */
       readonly agent: AgentStartInput;
       /**
        * A continuation uses the child's current Session on the same board step. A stale generation never
@@ -422,8 +430,6 @@ export interface Runtime {
       readonly assertBeforeAccept?: () => void;
       /** Only with `history: "session"`; forwarded to the run's opening reader. */
       readonly readOpening?: SessionOpeningReader;
-      /** Length cap for this attempt's report; the Runtime passes its own `maxReportSummaryChars`. */
-      readonly maxReportSummaryChars?: number;
     }): Promise<{ readonly run: Run; readonly control: AgentControl; /** This attempt's original frozen policy; never the parent's. */ readonly policy: PolicySnapshot }>;
   };
   /** 运行知识。**默认不悄悄记**——提炼默认关，接受要人点。 */

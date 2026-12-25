@@ -85,6 +85,56 @@ describe("subagent-inherit", () => {
     return runtime.subagents.list()[0]!;
   }
 
+  describe("a continuation runs with the settings of its dispatch", () => {
+    // About 150k tokens: more than the Runtime's assumed window (120k), well within the one this model has.
+    const LONG = Array.from({ length: 75_000 }, (_, index) => `row${index % 1000}`).join(" ");
+    const recipe = { idempotencyKey: "parent", mode: "build" as const, toolNames: ["dispatch-subagent"] };
+    const task = dispatch({ instruction: "read it all", tools: [], idempotencyKey: "kid" });
+    const window = { windowTokens: 1_000_000, compactAboveTokens: 900_000 };
+
+    async function dispatched(turns: readonly { frames: readonly string[] }[], context: Parameters<Runtime["startAgentRun"]>[0]["context"], probe: MemoryHostPrepareProbe) {
+      const made = await setup([task, says(LONG), says("parent"), ...turns], { probe });
+      const { run } = await made.runtime.startAgentRun({ ...(await bound(made.runtime)), start: made.start, agent: recipe, ...(context && { context }) });
+      expect((await terminal(run)).type).toBe("completed");
+      const child = await settledChild(made.runtime);
+      expect(child.state).toBe("completed");
+      return { ...made, child };
+    }
+
+    it("a history the dispatch's window holds is held by the continuation too, also after a restart", async () => {
+      const probe: MemoryHostPrepareProbe = {};
+      const { runtime, host, start, child } = await dispatched([says("went on"), says("went on again")], window, probe);
+      const first = await runtime.subagents.continue({ child: child.ref, start, agent: { idempotencyKey: "next" }, history: "session" });
+      expect((await terminal(first.run)).type).toBe("completed");
+      expect(probe.bodies!.at(-1)).toContain(LONG.slice(0, 400));
+      await runtime.shutdown();
+      const reopened = await createRuntime({ app: APP, host, network: { model: true, web: true }, preset: "local-agent", posture: { sandbox: "workspace-write" } });
+      try {
+        const cred = await reopened.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+        const again = reopened.subagents.list()[0]!;
+        expect(again.envelope?.context).toEqual(window);
+        const second = await reopened.subagents.continue({ child: again.ref, start: { ...start, credentialRef: cred.ref }, agent: { idempotencyKey: "after" }, history: "session" });
+        expect((await terminal(second.run)).type).toBe("completed");
+      } finally { await reopened.shutdown(); }
+    }, 30_000);
+
+    it("the App gives its summariser again, and a history past the line is summed up instead of refused", async () => {
+      const probe: MemoryHostPrepareProbe = {};
+      const { runtime, start, child } = await dispatched([says("went on")], window, probe);
+      try {
+        const compactor: ContextCompactor = async () => "SUMMED-UP";
+        // A model with a smaller window: the line of the dispatch belonged to the larger one, so it does not come along.
+        const { run } = await runtime.subagents.continue({ child: child.ref, start, agent: { idempotencyKey: "next" }, history: "session",
+          context: { windowTokens: 60_000 }, compactor });
+        const types: string[] = []; run.subscribe(event => types.push(event.type));
+        expect((await terminal(run)).type).toBe("completed");
+        expect(types).toContain("compacted");
+        expect(probe.bodies!.at(-1)).toContain("SUMMED-UP");
+        expect(probe.bodies!.at(-1)).not.toContain(LONG.slice(0, 400));
+      } finally { await runtime.shutdown(); }
+    }, 30_000);
+  });
+
   describe("角色偏好只在本次授权内路由", () => {
     const task = dispatch({ instruction: "inspect", character: "reader", tools: [], idempotencyKey: "kid" });
     const recipe = { idempotencyKey: "parent", mode: "build" as const, toolNames: ["dispatch-subagent"] };
