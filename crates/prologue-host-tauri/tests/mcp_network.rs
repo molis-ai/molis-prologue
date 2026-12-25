@@ -1091,7 +1091,7 @@ fn connect_timer_stops_at_the_headers_and_idle_times_the_gaps() {
     stop.store(true, Ordering::SeqCst);
 }
 
-/// 收了请求一直不回头：到连接表就停，查得到是等太久，不重发。
+/// 收了请求一直不回头：按静默时限停，查得到是等太久，不重发。
 #[test]
 fn a_provider_that_never_answers_is_reported_as_quiet() {
     let (port, _seen, stop) = start_loopback(|_, _| thread::sleep(Duration::from_millis(600)));
@@ -1102,7 +1102,7 @@ fn a_provider_that_never_answers_is_reported_as_quiet() {
     let handle = prepare_keyless_model(
         &window,
         &format!("http://127.0.0.1:{port}/silent"),
-        json!({ "connectTimeoutMs": 150 }),
+        json!({ "idleTimeoutMs": 150 }),
     )
     .unwrap();
     let id = handle["id"].as_str().unwrap();
@@ -1112,6 +1112,39 @@ fn a_provider_that_never_answers_is_reported_as_quiet() {
     assert_eq!(inspected["idleTimedOut"], true);
     assert_eq!(inspected["dispatched"], true);
     assert_eq!(inspected["retryable"], false);
+    stop.store(true, Ordering::SeqCst);
+}
+
+/// 拒了却不把正文收尾：不等它，仍按状态码报，能不能重发照旧。
+#[test]
+fn a_rejection_whose_body_never_ends_is_still_that_rejection() {
+    let (port, _seen, stop) = start_loopback(|_, stream| {
+        stream
+            .write_all(b"HTTP/1.1 503 ERR\r\nContent-Length: 500\r\n\r\n{\"code\":\"charged\"}")
+            .ok();
+        stream.flush().ok();
+        thread::sleep(Duration::from_millis(600));
+    });
+    let (app, _events) = harness();
+    let window = window(&app);
+    ready(&window);
+    allow(&window, json!({ "model": true, "loopback": true }));
+    let handle = prepare_keyless_model(
+        &window,
+        &format!("http://127.0.0.1:{port}/v1"),
+        json!({ "idleTimeoutMs": 200, "answerFields": { "rejection": ["code"] } }),
+    )
+    .unwrap();
+    let id = handle["id"].as_str().unwrap();
+    let error = execute_network(&window, id, false).unwrap_err();
+    assert_eq!(error["code"], "MODEL_HTTP_ERROR");
+    assert_eq!(error["status"], 503);
+    let inspected = inspect(&window, id);
+    assert!(inspected["idleTimedOut"].is_null());
+    assert_eq!(
+        inspected["answer"]["rejection"],
+        json!({ "code": "charged" })
+    );
     stop.store(true, Ordering::SeqCst);
 }
 

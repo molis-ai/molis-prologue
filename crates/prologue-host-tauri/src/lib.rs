@@ -1554,6 +1554,12 @@ async fn model_network_prepare(
         max_response_bytes,
         image_download_of,
     } = request;
+    if answer_fields.is_some() && channel != NetworkChannel::Model {
+        return Err(HostError::new(
+            "RUNTIME_OPTIONS_INVALID",
+            "Only a model call's answer is read by name.",
+        ));
+    }
     let answer_fields = answer_fields.map(model_answer::checked).transpose()?;
     if let ModelAuthScheme::McpHeader(name) = &auth_scheme {
         let lower = name.to_ascii_lowercase();
@@ -1928,7 +1934,8 @@ async fn model_network_execute(
         let mut headers = HeaderMap::new();
         // `secret` 是 `Zeroizing<String>`：即使 `apply_auth_header` 返回 Err 也会在离开作用域时自动清零。
         apply_auth_header(&mut headers, auth_scheme, &secret)?;
-        drop(secret);
+        // 只有要读答复时才留着它：答复里带着它的值不交出去。
+        let secret = answer_fields.is_some().then_some(secret);
         apply_extra_headers(&mut headers, &extra_headers)?;
         /*
          * **JSON 是默认，不是强制。**
@@ -2006,7 +2013,6 @@ async fn model_network_execute(
         let connect_deadline =
             Instant::now().checked_add(Duration::from_millis(connect_timeout_ms));
         let connect_timeout = || {
-            note_seen(&state, &handle.id, |seen| seen.idle_timed_out = true);
             HostError::new(
                 "MODEL_NETWORK_FAILED",
                 format!("No response arrived within {connect_timeout_ms}ms."),
@@ -2019,6 +2025,15 @@ async fn model_network_execute(
                 .checked_duration_since(Instant::now())
                 .filter(|remaining| !remaining.is_zero())
                 .ok_or_else(connect_timeout),
+        };
+        let idle = Duration::from_millis(idle_timeout_ms);
+        // 模型通道：请求发出去之后，等第一个字节也归空闲表（hyper 不说正文何时发完，所以从开始发送起算）。
+        let unanswered = || {
+            note_seen(&state, &handle.id, |seen| seen.idle_timed_out = true);
+            HostError::new(
+                "MODEL_NETWORK_FAILED",
+                format!("Nothing was answered for {idle_timeout_ms}ms after the request went out."),
+            )
         };
         let mut target: CheckedTarget =
             check_target(&endpoint, &allowance_for(&url::Url::parse(&endpoint).map_err(|_|HostError::new("NETWORK_TARGET_DENIED","Invalid URL."))?))?;
@@ -2065,12 +2080,13 @@ async fn model_network_execute(
                 return Err(HostError::new("NETWORK_CHANNEL_DENIED","Network authorization was withdrawn."));
             }
             mark_dispatched(&state,&handle.id)?;
+            let quiet=channel==NetworkChannel::Model && idle<remaining;
             let (attempt,connection)=tokio::select!{
                 _=wait_cancel(&mut cancel_rx)=>{
                     set_status(&state,&handle.id,"cancelled")?;
                     return finish_network(&on_frame,"cancelled");
                 }
-                sent=tokio::time::timeout(remaining,request.send())=>sent.map_err(|_|connect_timeout())?
+                sent=tokio::time::timeout(if quiet {idle} else {remaining},request.send())=>sent.map_err(|_|if quiet {unanswered()} else {connect_timeout()})?
                     .map_err(|_|HostError::new("MODEL_NETWORK_FAILED","The model request failed."))?,
             };
 
@@ -2116,7 +2132,6 @@ async fn model_network_execute(
             hop += 1;
         };
         // 最终响应头到手：连接表到此为止，后面归空闲表。
-        let idle = Duration::from_millis(idle_timeout_ms);
         let idle_error = || {
             note_seen(&state, &handle.id, |seen| seen.idle_timed_out = true);
             HostError::new(
@@ -2133,7 +2148,13 @@ async fn model_network_execute(
         let answered = response.headers().clone();
         let note_answer = |body: Option<&[u8]>| {
             if let Some(fields) = &answer_fields {
-                let answer = model_answer::read(fields, status.as_u16(), &answered, body);
+                let answer = model_answer::read(
+                    fields,
+                    status.as_u16(),
+                    &answered,
+                    secret.as_ref().map_or("", |held| held.as_str()),
+                    body,
+                );
                 note_seen(&state, &handle.id, |seen| seen.answer = Some(answer));
             }
         };
@@ -2173,8 +2194,7 @@ async fn model_network_execute(
         if !status.is_success() && !with_response {
             return match provider_rejection(
                 response,
-                idle,
-                idle_error,
+                idle.min(REJECTION_READ),
                 &mut cancel_rx,
                 answer_fields.as_ref().is_some_and(|asked| !asked.rejection.is_empty()),
                 &note_answer,
@@ -2296,6 +2316,9 @@ async fn model_network_execute(
     outcome
 }
 
+/// 对方已经拒了，正文只是说明：读它最多花这么久（两台 Host 同一口径）。
+const REJECTION_READ: Duration = Duration::from_secs(5);
+
 enum RejectionOutcome {
     Error(HostError),
     Cancelled,
@@ -2305,8 +2328,7 @@ enum RejectionOutcome {
 /// 交出去的错误只带状态码、闭集标签和对方说的「能不能再发」——**对方原文不出这个函数**。
 async fn provider_rejection(
     response: outbound::Response,
-    idle: Duration,
-    idle_error: impl Fn() -> HostError,
+    limit: Duration,
     cancel_rx: &mut signal::Receiver<bool>,
     wanted: bool,
     note_answer: &(impl Fn(Option<&[u8]>) + Sync),
@@ -2317,19 +2339,19 @@ async fn provider_rejection(
     if classified || wanted {
         let mut said: Vec<u8> = Vec::new();
         let mut stream = response.into_body().into_data_stream();
+        let deadline = tokio::time::Instant::now() + limit;
         while said.len() < PROVIDER_REJECTION_READ_BYTES {
             let next = tokio::select! {
                 _ = wait_cancel(cancel_rx) => return RejectionOutcome::Cancelled,
-                next = tokio::time::timeout(idle, stream.next()) => next,
+                next = tokio::time::timeout_at(deadline, stream.next()) => next,
             };
             match next {
                 Ok(Some(Ok(chunk))) => {
                     let take = chunk.len().min(PROVIDER_REJECTION_READ_BYTES - said.len());
                     said.extend_from_slice(&chunk[..take]);
                 }
-                // 读不动、读完了、对方回了头却不给正文：就按读到的那一截归。
-                Ok(Some(Err(_))) | Ok(None) => break,
-                Err(_) => return RejectionOutcome::Error(idle_error()),
+                // 读不动、读完了、对方回了头却不给正文：就按读到的那一截归，仍按状态码报。
+                Ok(Some(Err(_))) | Ok(None) | Err(_) => break,
             }
         }
         if classified {

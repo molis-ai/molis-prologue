@@ -259,7 +259,7 @@ export interface ModelNetworkPrepareInput {
    */
   readonly connectTimeoutMs?: number;
   /**
-   * 「帧与帧之间」的上限。不给就用 `timeoutMs`。
+   * 「等新字节」的上限：帧与帧之间；`model` 通道上还有请求发完之后等第一个字节那一段。不给就用 `timeoutMs`。
    *
    * 不设总时长表：总超时会掐掉还在吐字的长流，拿到头后只看静默（两台 Host 同一口径）。
    */
@@ -307,7 +307,9 @@ export interface ModelDispatchAttempt {
 /**
  * Named parts of a provider's answer an App may read: its own gateway's headers and error codes. At most
  * `MAX_ANSWER_FIELDS` of each, and never a header that carries a key or a cookie. A value over `MAX_ANSWER_FIELD_CHARS`
- * characters, or a rejection field that is not text, a finite number or a boolean, is left out rather than cut.
+ * characters, one that holds the key this call was sent with, or a rejection field that is not text, a finite number or a
+ * boolean, is left out rather than cut. A rejection's body is read for a few seconds and `PROVIDER_REJECTION_READ_BYTES` at
+ * most: of a longer one, or one that is not JSON, no field is known. Only for the `model` channel.
  */
 export interface ModelAnswerFields {
   /** Response header names. */
@@ -352,7 +354,7 @@ export interface ModelNetworkInspect {
   readonly retryAfterMs: number | undefined;
   /** 断时一个回答字节都没收到（对方可能已计费）：重试按 `RetryPolicy.maxUnansweredAttempts` 小上限算。 */
   readonly unanswered?: true;
-  /** 等太久没有新字节，掐断了：一直不回头，或回了头之后静默。 */
+  /** 请求发完之后等太久没有新字节，掐断了：一直不回头，或回了头之后静默。 */
   readonly idleTimedOut?: true;
   /** What was asked for by `answerFields`, once the final response headers were in. */
   readonly answer?: ModelAnswer;

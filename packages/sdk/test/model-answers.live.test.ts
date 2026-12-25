@@ -3,7 +3,7 @@ import { createServer, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { createRuntime, type ModelAnswerReader, type ModelEvent } from "../src/index.js";
+import { createRuntime, type ModelAnswerFields, type ModelAnswerReader, type ModelEvent, type PrologueHost } from "../src/index.js";
 import { createNodeHost } from "../src/node.js";
 import { checkedAnswerFields } from "../src/host/core/index.js";
 import { bound } from "./support/bound.js";
@@ -23,7 +23,8 @@ const answer = (response: ServerResponse) => {
 };
 
 async function call(path: Path, replies: readonly ((response: ServerResponse) => void)[], options: {
-  read?: ModelAnswerReader["read"]; idleTimeoutMs?: number; timeoutMs?: number } = {}) {
+  read?: ModelAnswerReader["read"]; idleTimeoutMs?: number; timeoutMs?: number; key?: string; approveAfterMs?: number; fallback?: true;
+  fields?: ModelAnswerFields; host?: (host: PrologueHost) => PrologueHost } = {}) {
   const storageRoot = await mkdtemp(join(tmpdir(), "prologue-model-answers-"));
   onTestFinished(() => rm(storageRoot, { recursive: true, force: true }));
   let requests = 0;
@@ -35,14 +36,19 @@ async function call(path: Path, replies: readonly ((response: ServerResponse) =>
   onTestFinished(async () => { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); });
   const endpoint = `http://127.0.0.1:${String((server.address() as { port: number }).port)}/chat`;
   const reads: Read[] = [];
+  const node = createNodeHost({ storageRoot, ...(options.approveAfterMs !== undefined && {
+    beforeModelDispatch: () => new Promise<void>(resolve => { setTimeout(resolve, options.approveAfterMs); }) }) });
   const runtime = await createRuntime({
-    app: { appId: "prologue.model-answers", appVersion: "1.0.0" }, host: createNodeHost({ storageRoot }), preset: "local-agent",
+    app: { appId: "prologue.model-answers", appVersion: "1.0.0" }, host: options.host?.(node) ?? node, preset: "local-agent",
     network: { model: true, loopback: true }, posture: { sandbox: "workspace-write" },
     defaults: { retry: { maxAttempts: 3, baseDelayMs: 5, maxDelayMs: 10 } },
-    modelAnswers: { fieldsFor: () => FIELDS, read(one) { reads.push(one); return options.read?.(one); } },
+    modelAnswers: { fieldsFor: () => options.fields ?? FIELDS, read(one) { reads.push(one); return options.read?.(one); } },
   });
   onTestFinished(async () => { await runtime.shutdown(); });
+  const credentialRef = options.key === undefined ? undefined
+    : (await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode(options.key) } })).ref;
   const start = { protocol: "openai-compatible" as const, endpoint, model: "gateway-model", messages: [{ role: "user" as const, text: "hello" }],
+    ...(credentialRef && { credentialRef }), ...(options.fallback && { fallback: [{ protocol: "openai-compatible" as const, endpoint, model: "spare" }] }),
     ...(options.idleTimeoutMs !== undefined && { idleTimeoutMs: options.idleTimeoutMs }), ...(options.timeoutMs !== undefined && { timeoutMs: options.timeoutMs }) };
   const run = path === "single" ? await (await runtime.sessions.create()).startRun(start)
     : (await runtime.startAgentRun({ ...(await bound(runtime)), start, agent: { idempotencyKey: "answers", mode: "build", toolNames: [] } })).run;
@@ -93,6 +99,50 @@ describe.each(["single", "agent"] as const)("the App reads its gateway's answer 
     expect(JSON.stringify([got.reads, got.events])).not.toMatch(/private/);
   });
 
+  it("says it may, but not when: the provider's own Retry-After still holds", async () => {
+    const got = await call(path, [reject(429, {}, { "retry-after": "1" })], { read: one => one.status < 400 ? undefined : { sendAgain: true } });
+    expect(got.end.type).toBe("completed");
+    expect(got.events.filter(event => event.type === "retry-waiting")).toMatchObject([{ waitMs: 1000, status: 429 }]);
+  }, 15_000);
+
+  it("says it may not: the spare model is not sent the same request either", async () => {
+    const got = await call(path, [reject(503, { code: "charged" })], { fallback: true, read: () => ({ sendAgain: false }) });
+    expect(got.end).toMatchObject({ type: "failed", error: { status: 503 } });
+    expect(got.requests()).toBe(1);
+  });
+
+  it("a value that repeats the key it was sent with never reaches the App", async () => {
+    const key = "9f8a7b6c5d4e3f2a1b0c";
+    const got = await call(path, [reject(401, { code: "bad_key", error: { kind: `Incorrect key provided: ${key}` } }, { "x-gateway-max-output": `for ${key}` })], { key });
+    expect(got.reads).toMatchObject([{ status: 401, headers: {}, rejection: { code: "bad_key" } }]);
+    expect(JSON.stringify([got.reads, got.events])).not.toContain(key);
+  });
+
+  it.each(["hangs", "breaks"] as const)("a rejection whose body %s is still that rejection, with what had come of it", async how => {
+    const started = Date.now();
+    const got = await call(path, [response => {
+      response.writeHead(503, { "content-type": "application/json", "content-length": "500" });
+      response.write('{"code":"charged"}');
+      if (how === "breaks") setTimeout(() => response.socket?.resetAndDestroy(), 50);
+    }], { idleTimeoutMs: 300, read: one => ({ sendAgain: one.rejection["code"] !== "charged" }) });
+    expect(got.end).toMatchObject({ type: "failed", error: { code: "MODEL_HTTP_ERROR", status: 503 } });
+    expect(got.requests()).toBe(1);
+    expect(Date.now() - started).toBeLessThan(8_000);
+  }, 15_000);
+
+  it("the App's own approval taking longer than the quiet limit is not the provider's silence", async () => {
+    const got = await call(path, [], { idleTimeoutMs: 100, approveAfterMs: 400 });
+    expect(got.end.type).toBe("completed");
+    expect(got.requests()).toBe(1);
+  });
+
+  it("a Host that cannot hand the fields over: the App was not asked, so nothing is sent again", async () => {
+    const got = await call(path, [reject(503, {}, { "retry-after": "0" })], { read: () => ({ sendAgain: true }), host: node => ({ ...node,
+      async inspectModelNetwork(handle) { const { answer: _unknown, ...known } = await node.inspectModelNetwork(handle); return known; } }) });
+    expect(got.end).toMatchObject({ type: "failed", error: { status: 503 } });
+    expect([got.requests(), got.reads.length]).toEqual([1, 0]);
+  });
+
   it("a provider that takes the request and never answers is given up after the quiet limit, not after the whole call's", async () => {
     const started = Date.now();
     const got = await call(path, [() => undefined], { idleTimeoutMs: 200, timeoutMs: 60_000 });
@@ -103,7 +153,7 @@ describe.each(["single", "agent"] as const)("the App reads its gateway's answer 
 });
 
 it("names that carry a key or a session, or are no field, are refused", () => {
-  for (const asked of [{ headers: ["Authorization"] }, { headers: ["set-cookie"] }, { headers: ["proxy-authenticate"] }, { headers: ["two words"] },
+  for (const asked of [{ headers: ["Authorization"] }, { headers: ["set-cookie"] }, { headers: ["proxy-authenticate"] }, { headers: ["X-Goog-Api-Key"] }, { headers: ["two words"] },
     { headers: Array.from({ length: 17 }, (_, index) => `x-${String(index)}`) }, { rejection: ["a.b.c.d"] }, { rejection: ["a..b"] }, { rejection: "code" as never }]) {
     expect(() => checkedAnswerFields(asked)).toThrow(expect.objectContaining({ code: "RUNTIME_OPTIONS_INVALID" }));
   }

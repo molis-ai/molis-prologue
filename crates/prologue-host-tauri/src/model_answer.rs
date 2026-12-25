@@ -10,7 +10,7 @@ use prologue_host_contract::{HostError, ModelAnswer, ModelAnswerFields};
 const MAX_ANSWER_FIELDS: usize = 16;
 const MAX_ANSWER_FIELD_CHARS: usize = 256;
 /// 带着钥匙、会话或质询的头。点它们是拒绝，不是略过。
-const PRIVATE_HEADERS: [&str; 8] = [
+const PRIVATE_HEADERS: [&str; 9] = [
     "authorization",
     "www-authenticate",
     "authentication-info",
@@ -19,6 +19,7 @@ const PRIVATE_HEADERS: [&str; 8] = [
     "cookie",
     "x-api-key",
     "api-key",
+    "x-goog-api-key",
 ];
 
 fn within_limit(text: &str) -> bool {
@@ -66,11 +67,13 @@ pub(crate) fn checked(mut asked: ModelAnswerFields) -> Result<ModelAnswerFields,
     }
 }
 
-/// `body`：拒绝正文有界的那一截，只在这里解析。
+/// `body`：拒绝正文有界的那一截，只在这里解析。`secret`：这次用的钥匙——对方在「钥匙不对」那类答复里会把它
+/// 重复一遍，带着它的值一律当没有。
 pub(crate) fn read(
     asked: &ModelAnswerFields,
     status: u16,
     headers: &HeaderMap,
+    secret: &str,
     body: Option<&[u8]>,
 ) -> ModelAnswer {
     let mut answer = ModelAnswer {
@@ -78,21 +81,28 @@ pub(crate) fn read(
         headers: BTreeMap::new(),
         rejection: BTreeMap::new(),
     };
+    let holds = |text: &str| within_limit(text) && (secret.is_empty() || !text.contains(secret));
     for name in &asked.headers {
-        let values: Vec<&str> = headers
+        // 重复的头拼成一条；有一条读不成文字，就整条当没有。
+        let values: Option<Vec<&str>> = headers
             .get_all(name.as_str())
             .iter()
-            .filter_map(|value| value.to_str().ok())
+            .map(|value| value.to_str().ok())
             .collect();
-        let value = values.join(", ");
-        if !values.is_empty() && within_limit(&value) {
-            answer.headers.insert(name.clone(), value);
+        if let Some(values) = values.filter(|values| !values.is_empty()) {
+            let value = values.join(", ");
+            if holds(&value) {
+                answer.headers.insert(name.clone(), value);
+            }
         }
     }
     // 截断了的、不是 JSON 的：哪个字段都说不出来。
     let parsed = body
         .filter(|_| !asked.rejection.is_empty())
-        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok());
+        .map(|bytes| bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes))
+        .and_then(|bytes| {
+            serde_json::from_str::<serde_json::Value>(&String::from_utf8_lossy(bytes)).ok()
+        });
     for path in &asked.rejection {
         let found = path
             .split('.')
@@ -104,7 +114,7 @@ pub(crate) fn read(
         let Some(value) = found else { continue };
         let scalar = match value {
             serde_json::Value::Bool(_) | serde_json::Value::Number(_) => true,
-            serde_json::Value::String(text) => within_limit(text),
+            serde_json::Value::String(text) => holds(text),
             _ => false,
         };
         if scalar {
@@ -140,18 +150,44 @@ mod tests {
             r#"{{"code":"busy","retryable":true,"detail":"private","error":{{"kind":7,"message":"private"}},"long":"{}","list":[1]}}"#,
             "x".repeat(300)
         );
-        let answer = read(&asked, 429, &headers, Some(body.as_bytes()));
+        let answer = read(&asked, 429, &headers, "", Some(body.as_bytes()));
         assert_eq!(
             serde_json::to_value(&answer).unwrap(),
             serde_json::json!({ "status": 429, "headers": { "x-gateway-max": "4096" },
                 "rejection": { "code": "busy", "retryable": true, "error.kind": 7 } })
         );
         assert!(
-            read(&asked, 429, &headers, Some(&body.as_bytes()[..40]))
+            read(&asked, 429, &headers, "", Some(&body.as_bytes()[..40]))
                 .rejection
                 .is_empty()
         );
-        assert!(read(&asked, 200, &headers, None).rejection.is_empty());
+        assert!(read(&asked, 200, &headers, "", None).rejection.is_empty());
+    }
+
+    #[test]
+    fn a_value_that_repeats_the_key_never_leaves() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-debug", HeaderValue::from_static("9f8a7b6c5d4e"));
+        let asked = checked(fields(&["x-debug"], &["error.message", "code"])).expect("names hold");
+        let body = br#"{"code":"bad_key","error":{"message":"Incorrect key: 9f8a7b6c5d4e"}}"#;
+        let answer = read(&asked, 401, &headers, "9f8a7b6c5d4e", Some(body));
+        assert!(answer.headers.is_empty());
+        assert_eq!(
+            serde_json::to_value(&answer.rejection).unwrap(),
+            serde_json::json!({ "code": "bad_key" })
+        );
+    }
+
+    #[test]
+    fn a_body_with_a_mark_or_a_broken_byte_is_still_read() {
+        let asked = checked(fields(&[], &["code"])).expect("names hold");
+        for body in [
+            b"\xef\xbb\xbf{\"code\":\"busy\"}".as_slice(),
+            b"{\"code\":\"busy\",\"detail\":\"\xff\"}".as_slice(),
+        ] {
+            let answer = read(&asked, 429, &HeaderMap::new(), "", Some(body));
+            assert_eq!(answer.rejection["code"], "busy");
+        }
     }
 
     #[test]
@@ -159,6 +195,7 @@ mod tests {
         for asked in [
             fields(&["Authorization"], &[]),
             fields(&["set-cookie"], &[]),
+            fields(&["X-Goog-Api-Key"], &[]),
             fields(&["proxy-authenticate"], &[]),
             fields(&["two words"], &[]),
             fields(&["x-one"; 17], &[]),

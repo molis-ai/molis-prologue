@@ -47,7 +47,7 @@
 1. **连上**（发出到拿到最终响应头，含重定向各跳）用 `connectTimeoutMs`，**拿到头就撤**——它不能变成整条流的总时长。
 2. **帧与帧之间**用 `idleTimeoutMs`，**每收到一块就重置**。停了才算挂了，收得慢不算。
 3. 两个都不给就用 `timeoutMs` 作各自的缺省值；没有整条流的总时长表。
-   起跑参数只有一个「多久没有新字节算挂了」：`start.idleTimeoutMs`（或 `config.model.idleTimeoutMs`）。它也管「一直不回头」，发出去之后等第一个字节同样最多等这么久（不超过 `timeoutMs`）。到点以 `MODEL_NETWORK_FAILED`、`reason: "idle-timeout"` 结束，不自动重发。
+   起跑参数只有一个「多久没有新字节算挂了」：`start.idleTimeoutMs`（或 `config.model.idleTimeoutMs`）。它也管「一直不回头」：请求发完之后等第一个字节同样最多等这么久；派出前的核准、连接和上传不算进去（那一段归 `timeoutMs`；Rust 版 Host 分不出上传，从开始发送起算）。`config` 那一份只管 Agent 各轮，单次 Run 和摘要用起跑参数。到点以 `MODEL_NETWORK_FAILED`、`reason: "idle-timeout"` 结束，不自动重发。
 4. **收到响应头、一个字节都没到就断**（对端重置 / 提前收尾）的那一次，Host 默认报可重试并标 `unanswered`，交给重试策略按 `maxUnansweredAttempts`（默认一共 2 次）退避重发；用完仍报可重试，留给人手动重试。对方可能已收下计费（双重计费风险）。收到过字节的一律不许重发。
 
 ## 中途换模型

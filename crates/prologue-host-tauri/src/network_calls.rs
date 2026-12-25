@@ -349,16 +349,16 @@ impl NetworkCalls {
     }
 
     /// 记下对方说的能不能再发。只有在途的才记——到头的终态不改写。
+    pub(crate) fn set_retry(&mut self, id: &str, retry: RetryVerdict) {
+        if let Some(call) = self.live.get_mut(id) {
+            call.retry = retry;
+        }
+    }
+
     /// 在途调用这一刻看到的事实。到头之后不再改。
     pub(crate) fn note(&mut self, id: &str, change: impl FnOnce(&mut AnswerSeen)) {
         if let Some(call) = self.live.get_mut(id) {
             change(&mut call.seen);
-        }
-    }
-
-    pub(crate) fn set_retry(&mut self, id: &str, retry: RetryVerdict) {
-        if let Some(call) = self.live.get_mut(id) {
-            call.retry = retry;
         }
     }
 
