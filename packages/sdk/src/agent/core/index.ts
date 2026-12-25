@@ -104,4 +104,4 @@ export * from "./subagent-workspaces.js";
 export { switchedTarget } from "./loop-boundary.js";
 
 export { bindRunObjective, freezeObjectiveVerifiers, type ObjectiveVerifier, type ObjectiveVerifierInput } from "./run-objective.js";
-export { childEnvelope, childMemory, childStartInput, inheritedGrants, childMessagesForSubagent, childContextForSubagent, narrowAgent } from "./subagent-policy.js";
+export { childEnvelope, childMemory, childStartInput, inheritedGrants, childMessagesForSubagent, childContextForSubagent, childContextRecipe, continuedContext, narrowAgent } from "./subagent-policy.js";

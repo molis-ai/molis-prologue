@@ -14,7 +14,7 @@ import { watchSubagentAuthority } from "../../orchestration/core/index.js";
  */
 
 import { DEFAULT_MEMORY_POLICY_BUDGETS } from "../../memory/core/index.js";
-import { createRunMemoryExpansion } from "../../agent/core/index.js";
+import { copyContextOptions, createRunMemoryExpansion } from "../../agent/core/index.js";
 import type { Runtime } from "./runtime.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import { pushLedgerFailure } from "./runtime-support.js";
@@ -194,7 +194,6 @@ export function snapshotAgentRecipe<T extends Omit<Parameters<Runtime["startAgen
   // Waiting on a parked run or claiming a step must not change which inputs or grants were submitted.
   const { start, agent, context, subagents, grants, rootRef, queued, identity, collaboration } = startInput;
   const request = snapshotRunRequest(start);
-  const { relevanceJudge, ...instructions } = context ?? {};
   const { onStarted, childScope, ...workspaces } = subagents ?? {};
   try {
     return { ...startInput, start: request, agent: snapshotAgentRequest(agent),
@@ -203,7 +202,7 @@ export function snapshotAgentRecipe<T extends Omit<Parameters<Runtime["startAgen
       ...(grants && { grants: structuredClone(grants) }),
       ...(collaboration && { collaboration: { ...collaboration } }),
       ...(Array.isArray(queued) && { queued: [...queued] }),
-      ...(context && { context: { ...structuredClone(instructions), ...(relevanceJudge && { relevanceJudge }) } }),
+      ...(context && { context: copyContextOptions(context) }),
       ...(subagents && { subagents: { ...structuredClone(workspaces), ...(childScope && { childScope }), ...(onStarted && { onStarted }) } }),
     };
   } catch (error) {

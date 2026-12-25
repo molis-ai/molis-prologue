@@ -2,9 +2,9 @@ import { createPrologueError, stableStringify, type ExactRef } from "../../kerne
 import { hasMemoryScene, memoryPolicyOf, type Character } from "../../character/core/index.js";
 import type { ModelMessage } from "../../model/core/index.js";
 import { intersectPermissions, readOnlyForkTools, type EffectivePermissions, type SubagentEnvelope,
-  type SubagentMemoryRecipe, type SubagentRequest } from "../../orchestration/core/index.js";
+  type SubagentContextRecipe, type SubagentMemoryRecipe, type SubagentRequest } from "../../orchestration/core/index.js";
 import { BOARD_TOOL_NAMES, type SystemToolAvailability } from "../../tool/core/index.js";
-import type { AgentContextOptions } from "./agent-context.js";
+import { copyContextOptions, type AgentContextOptions } from "./agent-context.js";
 import type { AgentRunGrants } from "./agent-permissions.js";
 import { freezeMemoryFilter, type AgentStartInput, type FrozenMemoryFilter, type FrozenStart } from "./start-input.js";
 import { narrowerSandbox, sandboxRank } from "./subagent-workspaces.js";
@@ -180,34 +180,61 @@ export function childMessagesForSubagent(
     { role: "user", text: request.instruction },
   ];
 }
-export function childContextForSubagent(input: {
+/** The window settings a child is dispatched with: what it runs under, and what its record keeps for a continuation. */
+export function childContextRecipe(input: {
   readonly rootRef: ExactRef<"authorized-root"> | undefined;
   readonly childRootRef: ExactRef<"authorized-root"> | undefined;
   readonly parentContext: AgentContextOptions | undefined;
   readonly compactAboveTokens: number;
   readonly windowTokens: number;
   readonly continueWhenCompactionFails: boolean | undefined;
-}): AgentContextOptions {
-  const sameRoot =
-    input.rootRef !== undefined &&
-    input.childRootRef !== undefined &&
-    input.childRootRef.id === input.rootRef.id &&
-    input.childRootRef.revision === input.rootRef.revision;
-  // 同一个根就是同一个项目：项目信任、家目录说明与嵌套规则跟着走。换了目录（另一个授权根）就不带。
-  const inherited = sameRoot ? input.parentContext : undefined;
-  return {
+}): SubagentContextRecipe {
+  const { microCompaction, keepTailRatio, timeZone } = input.parentContext ?? {};
+  return Object.freeze({
     compactAboveTokens: input.compactAboveTokens,
     windowTokens: input.windowTokens,
-    ...(input.continueWhenCompactionFails === false ? { continueWhenCompactionFails: false } : {}),
-    ...(input.parentContext?.microCompaction === undefined ? {} : { microCompaction: input.parentContext.microCompaction }),
-    ...(input.parentContext?.keepTailRatio === undefined ? {} : { keepTailRatio: input.parentContext.keepTailRatio }),
-    ...(input.parentContext?.timeZone === undefined ? {} : { timeZone: input.parentContext.timeZone }),
+    ...(input.continueWhenCompactionFails === false ? { continueWhenCompactionFails: false as const } : {}),
+    ...(microCompaction === undefined ? {} : { microCompaction }),
+    ...(keepTailRatio === undefined ? {} : { keepTailRatio }),
+    ...(timeZone === undefined ? {} : { timeZone }),
+    ...(sameRoot(input) && input.parentContext?.projectTrusted === true ? { projectTrusted: true as const } : {}),
+  });
+}
+/** The same authorized root is the same project; another one is not, whatever the paths look like. */
+function sameRoot({ rootRef, childRootRef }: { readonly rootRef: ExactRef<"authorized-root"> | undefined; readonly childRootRef: ExactRef<"authorized-root"> | undefined }): boolean {
+  return rootRef !== undefined && childRootRef !== undefined && childRootRef.id === rootRef.id && childRootRef.revision === rootRef.revision;
+}
+export function childContextForSubagent(input: {
+  readonly rootRef: ExactRef<"authorized-root"> | undefined;
+  readonly childRootRef: ExactRef<"authorized-root"> | undefined;
+  readonly parentContext: AgentContextOptions | undefined;
+  readonly recipe: SubagentContextRecipe;
+}): AgentContextOptions {
+  // 同一个根就是同一个项目：项目信任、家目录说明与嵌套规则跟着走。换了目录（另一个授权根）就不带。
+  const inherited = sameRoot(input) ? input.parentContext : undefined;
+  const { projectTrusted: _ceiling, ...recipe } = input.recipe;
+  return {
+    ...recipe,
     ...(inherited?.projectTrusted === undefined ? {} : { projectTrusted: inherited.projectTrusted }),
     ...(inherited?.homeInstructions === undefined ? {} : { homeInstructions: inherited.homeInstructions }),
     ...(inherited?.projectTrusted === true && inherited.nestedRules !== undefined
       ? { nestedRules: inherited.nestedRules }
       : {}),
   };
+}
+/**
+ * What a continuation runs under: the dispatch's window settings, field by field, unless the App gives its own. The line
+ * to compact at belongs to the window it was drawn for, so a new window does not take the old line along. Project trust is
+ * a ceiling, not a setting: only the App's own word brings it back, and never to a child dispatched without it.
+ */
+export function continuedContext(dispatched: SubagentContextRecipe | undefined, asked: AgentContextOptions | undefined): AgentContextOptions | undefined {
+  const given = asked && copyContextOptions(asked);
+  if (given?.projectTrusted === true && dispatched?.projectTrusted !== true) {
+    throw createPrologueError("SUBAGENT_ESCALATION", "A continuation cannot trust a project the dispatch did not.");
+  }
+  if (dispatched === undefined) return given;
+  const { compactAboveTokens, projectTrusted: _ceiling, ...kept } = dispatched;
+  return { ...kept, ...(given?.windowTokens === undefined ? { compactAboveTokens } : {}), ...given };
 }
 /**
  * The namespace list a continuation runs under: the dispatch's unless the continuation names a narrower one. A

@@ -118,6 +118,13 @@ export interface AgentContextOptions {
   readonly dynamicInstructions?: readonly { readonly origin: string; readonly text: string }[];
 }
 
+/** The options as submitted: data copied, the App's judge kept as it is, and a field given as `undefined` read as not given. */
+export function copyContextOptions(options: AgentContextOptions): AgentContextOptions {
+  const { relevanceJudge, ...data } = options;
+  const given = Object.fromEntries(Object.entries(structuredClone(data)).filter(([, value]) => value !== undefined));
+  return { ...given, ...(relevanceJudge && { relevanceJudge }) };
+}
+
 function toMessageContextItems(
   messages: readonly ModelMessage[],
   dynamicInstructions?: readonly { readonly origin: string; readonly text: string }[],
