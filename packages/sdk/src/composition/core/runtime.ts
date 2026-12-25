@@ -2,7 +2,7 @@ import type { MemoryPurgePreviewInput, MemoryPurgePreviewPage } from "../../memo
 import type { AgentMemoryControl } from "../../agent/core/index.js";
 import type { AgentRunGrants } from "../../agent/core/index.js";
 import type { TypeSafeAdapter, TypeSafeSurface } from "../../model/core/index.js";
-import type { ImageSurface } from "../../model/core/index.js";
+import type { ImageSurface, ModelAnswerReader } from "../../model/core/index.js";
 import type { WebSearchSurface } from "../../source/core/index.js";
 import type { SpeechSurface } from "../../model/core/index.js";
 import type { ScreenshotPolicy, UiControl } from "../../ui-control/core/index.js";
@@ -1349,6 +1349,12 @@ export interface CreateRuntimeInput {
    * 步骤原样退回，零派出。它是第 2 层的实现注入，不是插件槽——SDK 没有内置实现可换。
    */
   readonly collaborationHost?: CollaborationHost;
+  /**
+   * The App reads named headers and error codes from a provider's answer (its own gateway's), and says whether a rejected
+   * request may be sent again. Waiting, counting and showing the retry stay with `defaults.retry`. Applies to every model
+   * call of this Runtime: agent rounds, single runs, summaries and subagents.
+   */
+  readonly modelAnswers?: ModelAnswerReader;
   /**
    * App 的板规则：模型这一跑能不能读、改某张板（[任务板重构](../../../../../docs/slices/taskboard-refactor.md) T4）。
    * 板工具、派子任务、交接、`board-wait` 等别的板上的一步、会话之间寄信够不够得着，都先问它；不许就

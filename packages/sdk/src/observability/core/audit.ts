@@ -93,7 +93,7 @@ export type AuditKind =
    */
   | "hook-detached-failed"
   /**
-   * App 给一笔结果未知的写收了口（`runtime.effects.reconcile`）：哪一笔、用的哪一种证明、收成了什么；人确认已经发生的
+   * 一笔结果未知的写收了口（App 经 `runtime.effects.reconcile`，或执行器交出的晚到结果）：哪一笔、用的哪一种证明、收成了什么；人确认已经发生的
    * 标明来源。证明无效、还停在对账的也记一笔。
    */
   | "effect-reconciled"

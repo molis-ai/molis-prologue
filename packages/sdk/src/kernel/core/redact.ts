@@ -5,14 +5,14 @@
  * so concurrent or sequential calls cannot suffer `lastIndex` drift.
  */
 
+import { SECRET_TOKEN_SHAPES } from "./secret-shapes.js";
+
 const SECRET_REGEXES: readonly RegExp[] = [
   /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g,
   /\b(?:Bearer|Basic)\s+(?!\[redacted)[A-Za-z0-9._+/=-]{6,}/gi,
-  /\b(?:sk-proj|sk-ant|sk|pk|rk|tvly)-[A-Za-z0-9._-]{8,}\b/g,
-  /\b(?:github_pat_[A-Za-z0-9_]{20,}|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9_]{16,}|hf_[A-Za-z0-9]{16,}|xox[abprs]-[A-Za-z0-9-]{8,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,})\b/g,
+  // One pass per shape: in a single pass the first token takes the start of one joined to it and leaves the rest of that one in the open.
+  ...SECRET_TOKEN_SHAPES.map(one => new RegExp(String.raw`\b(?:${one.body})\b`, "g")),
   /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
-  // Stripe live keys, Notion integration secrets, Mailgun API keys.
-  /\b(?:[sr]k_live_[0-9A-Za-z]{20,}|secret_[A-Za-z0-9]{43}|key-[0-9a-f]{32})\b/g,
 ];
 
 const URL_CREDENTIALS_RE = /\b([a-z][a-z0-9+.-]*:\/\/)(?!\[redacted)[^/\s:@]+:[^/\s@]+@/gi;

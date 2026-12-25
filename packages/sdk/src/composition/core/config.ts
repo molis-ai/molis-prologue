@@ -299,7 +299,8 @@ export interface ModuleConfig {
      */
     timeoutMs?: number;
     /**
-     * 可选的流式帧间空闲超时（毫秒）。不给就沿用 `timeoutMs`。
+     * 可选：对方最多沉默多久（毫秒）——请求发完到第一个字节，以及之后的块与块之间。不给就沿用 `timeoutMs`。只管 Agent 各轮；
+     * 单次 Run 和摘要用起跑参数 `idleTimeoutMs`。
      */
     idleTimeoutMs?: number;
   }>;
@@ -452,7 +453,7 @@ export interface ResolvedConfig {
     maxOutputTokens: number | undefined;
     /** 解析后总有值；可选只是为了不给自己拼这份对象的调用方加必填字段。 */
     timeoutMs?: number;
-    /** 可选的流式帧间空闲超时（毫秒）；未配时回落 `timeoutMs`。 */
+    /** 可选：对方最多沉默多久（毫秒）；未配时回落 `timeoutMs`。 */
     idleTimeoutMs?: number;
   }>;
 }

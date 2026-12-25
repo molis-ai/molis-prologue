@@ -8,6 +8,7 @@ import { createPrologueError, isPrologueError, mintRef, validateExactRef, type E
 import type {
   ModelEvent,
   ModelParamDefaults,
+  ModelAnswerReader,
   ModelRetry,
   ResourceBinding,
   SelectAdapter,
@@ -380,6 +381,7 @@ export interface SessionDeps {
    * 一档而 adapter 不支持，失败和调用方自己写错一样，发出前、零出网。
    */
   readonly modelRetry?: (hasFallback: boolean) => ModelRetry | undefined;
+  readonly modelAnswers?: ModelAnswerReader | undefined;
   readonly modelParamDefaults?: (sessionId: string, protocol?: StartRunInput["protocol"]) => ModelParamDefaults;
   /** 这条会话的模型超时默认档（`config.model.timeoutMs`）。按次给的 `timeoutMs` 盖它。 */
   readonly modelTimeoutMs?: (sessionId: string) => number | undefined;
@@ -874,7 +876,7 @@ function makeSession(
           onActivity: check => { canAct = check; },
           ...(drive === undefined && {
             onSingleDispatch: () => { dispatched = true; },
-            modelRetry: deps.modelRetry?.(!!start.fallback?.length),
+            modelRetry: deps.modelRetry?.(!!start.fallback?.length), modelAnswers: deps.modelAnswers,
             fallbackParams: target => withParamDefaults(deps.modelParamDefaults?.(seed.id, target.protocol),
               paramsForTarget(start, target)),
           }),

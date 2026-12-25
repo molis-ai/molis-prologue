@@ -6,7 +6,8 @@
 use std::collections::{HashMap, VecDeque};
 
 use prologue_host_contract::{
-    HostError, ModelAuthScheme, ModelNetworkInspect, ModelNetworkMethod, NetworkChannel,
+    HostError, ModelAnswer, ModelAnswerFields, ModelAuthScheme, ModelNetworkInspect,
+    ModelNetworkMethod, NetworkChannel,
 };
 use tokio::sync::watch;
 use zeroize::Zeroizing;
@@ -41,9 +42,18 @@ pub(crate) struct PreparedCall {
     pub dispatched: bool,
     /// 见 `ModelNetworkInspect`。**默认是不许重发的那一边。**
     pub retry: RetryVerdict,
+    pub answer_fields: Option<ModelAnswerFields>,
+    pub seen: AnswerSeen,
     /// `execute` 已经进来过。之后的取消只打断它，收尾归 `execute`。
     pub executing: bool,
     pub cancel: watch::Sender<bool>,
+}
+
+/// 这一次看到了什么：等到没人说话掐断的，和点了名的那几个字段。
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AnswerSeen {
+    pub idle_timed_out: bool,
+    pub answer: Option<ModelAnswer>,
 }
 
 /// 对方说能不能再发一次。默认不许。
@@ -158,6 +168,7 @@ struct SettledCall {
     status: String,
     dispatched: bool,
     retry: RetryVerdict,
+    seen: AnswerSeen,
     channel: NetworkChannel,
     image_download: bool,
     origin: String,
@@ -178,6 +189,7 @@ pub(crate) struct StartedLiveCall {
     pub method: ModelNetworkMethod,
     pub channel: NetworkChannel,
     pub max_response_bytes: Option<u64>,
+    pub answer_fields: Option<ModelAnswerFields>,
     pub image_download: bool,
     pub loopback_allowed: bool,
     pub private_allowed: bool,
@@ -304,6 +316,7 @@ impl NetworkCalls {
                 method: call.method,
                 channel: call.channel,
                 max_response_bytes: call.max_response_bytes,
+                answer_fields: call.answer_fields.clone(),
                 image_download: call.image_download,
                 loopback_allowed: call.loopback_allowed,
                 private_allowed: call.private_allowed,
@@ -339,6 +352,13 @@ impl NetworkCalls {
     pub(crate) fn set_retry(&mut self, id: &str, retry: RetryVerdict) {
         if let Some(call) = self.live.get_mut(id) {
             call.retry = retry;
+        }
+    }
+
+    /// 在途调用这一刻看到的事实。到头之后不再改。
+    pub(crate) fn note(&mut self, id: &str, change: impl FnOnce(&mut AnswerSeen)) {
+        if let Some(call) = self.live.get_mut(id) {
+            change(&mut call.seen);
         }
     }
 
@@ -383,6 +403,7 @@ impl NetworkCalls {
                     status,
                     dispatched: call.dispatched,
                     retry: call.retry,
+                    seen: call.seen,
                     channel: call.channel,
                     image_download: call.image_download,
                     origin: call.credential_origin,
@@ -443,21 +464,35 @@ impl NetworkCalls {
     }
 
     pub(crate) fn inspect(&self, id: &str) -> ModelNetworkInspect {
-        let answer = |status: &str, dispatched: bool, retry: RetryVerdict| ModelNetworkInspect {
-            status: status.to_string(),
-            dispatched,
-            retryable: retry.retryable,
-            retry_after_ms: retry.retry_after_ms,
-            unanswered: retry.unanswered.then_some(true),
+        let answer = |status: &str, dispatched: bool, retry: RetryVerdict, seen: &AnswerSeen| {
+            ModelNetworkInspect {
+                status: status.to_string(),
+                dispatched,
+                retryable: retry.retryable,
+                retry_after_ms: retry.retry_after_ms,
+                unanswered: retry.unanswered.then_some(true),
+                idle_timed_out: seen.idle_timed_out.then_some(true),
+                answer: seen.answer.clone(),
+            }
         };
         if let Some(call) = self.live.get(id) {
-            return answer(&call.status, call.dispatched, call.retry);
+            return answer(&call.status, call.dispatched, call.retry, &call.seen);
         }
         if let Some(settled) = self.settled.get(id) {
-            return answer(&settled.status, settled.dispatched, settled.retry);
+            return answer(
+                &settled.status,
+                settled.dispatched,
+                settled.retry,
+                &settled.seen,
+            );
         }
         // 连这次调用都不认得（或它早已被忘掉），就更说不出它有没有出去过。按不许重发算。
-        answer("failed", true, RetryVerdict::default())
+        answer(
+            "failed",
+            true,
+            RetryVerdict::default(),
+            &AnswerSeen::default(),
+        )
     }
 }
 
@@ -486,6 +521,8 @@ mod tests {
             status: "prepared".to_string(),
             dispatched: false,
             retry: RetryVerdict::default(),
+            answer_fields: None,
+            seen: AnswerSeen::default(),
             executing: false,
             cancel,
         }

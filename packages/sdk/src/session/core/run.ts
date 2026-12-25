@@ -27,6 +27,7 @@ import {
   type ToolCall,
   type UsageLedger,
   type ModelParams,
+  type ModelAnswerReader,
   type ModelRetry,
   type ModelTarget,
 } from "../../model/core/index.js";
@@ -195,6 +196,7 @@ interface RunStartInput {
   summary?: { readonly transcript: readonly import("../../model/core/index.js").WireMessage[]; readonly listedTools: readonly string[]; readonly parentThrough: number };
   readonly onSingleDispatch?: () => void;
   readonly modelRetry?: ModelRetry | undefined;
+  readonly modelAnswers?: ModelAnswerReader | undefined;
   readonly fallbackParams?: (target: ModelTarget) => ModelParams;
   readonly beforeSingleDispatch?: () => Promise<void | (() => void)>;
   host: ModelNetworkPort & ClockPort;
@@ -626,7 +628,7 @@ export function startRun(input: RunStartInput): Run {
       let fingerprint = input.previousFingerprint;
       const result = await sendModelAttempts({
         start: input.start, primary: input.start, host: input.host, usage: input.usage,
-        retry: input.modelRetry, now: () => input.host.readClock(), emit,
+        retry: input.modelRetry, answers: input.modelAnswers, now: () => input.host.readClock(), emit,
         cancelled: () => cancelRequested || sealed,
         subscribe(wake) {
           sealListeners.add(wake);

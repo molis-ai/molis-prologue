@@ -157,4 +157,4 @@ export * from "./typesafe-surface.js";
 export * from "./image-surface.js";
 export * from "./speech-surface.js";
 
-export { keyFor, sendModelAttempts, type ModelRetry } from "./attempts.js";
+export { keyFor, sendModelAttempts, type ModelAnswerReader, type ModelAnswerTarget, type ModelRetry } from "./attempts.js";

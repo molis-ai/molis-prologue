@@ -314,6 +314,9 @@ pub struct ModelNetworkPrepareRequest {
     pub connect_timeout_ms: Option<u64>,
     /// 拿到头之后，两块正文之间最长静默多久。
     pub idle_timeout_ms: Option<u64>,
+    /// App 点了名要从答复里读的字段。没点名的不出 Host。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_fields: Option<ModelAnswerFields>,
     pub auth_scheme: ModelAuthScheme,
     #[serde(default)]
     pub extra_headers: HashMap<String, String>,
@@ -355,6 +358,31 @@ pub struct ModelNetworkInspect {
     /// 断时一个回答字节都没收到（对方可能已收下并计费）：重试按小上限算。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unanswered: Option<bool>,
+    /// 等太久没有新字节，掐断了：一直不回头，或回了头之后静默。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub idle_timed_out: Option<bool>,
+    /// 最终响应头到手之后，点了名的那几个字段。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub answer: Option<ModelAnswer>,
+}
+
+/// 与 JS 侧 `ModelAnswerFields` 一一对应：响应头的名字，和拒绝正文 JSON 里的字段路径（`error.code`）。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelAnswerFields {
+    #[serde(default)]
+    pub headers: Vec<String>,
+    #[serde(default)]
+    pub rejection: Vec<String>,
+}
+
+/// 与 JS 侧 `ModelAnswer` 一一对应。只有点了名的字段。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelAnswer {
+    pub status: u16,
+    pub headers: std::collections::BTreeMap<String, String>,
+    pub rejection: std::collections::BTreeMap<String, serde_json::Value>,
 }
 
 /// 最终 HTTP 响应头里 MCP 要的三个有界字段。不是任意 headers。

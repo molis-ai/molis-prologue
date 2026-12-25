@@ -34,6 +34,8 @@ import {
   type ModelDispatchAttempt,
   type ModelNetworkExecuteOutcome,
   type ModelNetworkHandle,
+  checkedAnswerFields,
+  readModelAnswer,
   type ModelNetworkInspect,
   type ModelNetworkInspectStatus,
   type ModelNetworkMethod,
@@ -439,6 +441,10 @@ export class NodeNetwork {
 
   async prepare(input: ModelNetworkPrepareInput): Promise<ModelNetworkHandle> {
     const authScheme = checkedScheme(input);
+    if (input.answerFields !== undefined && input.channel !== "model") {
+      throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Only a model call's answer is read by name.");
+    }
+    const answerFields = input.answerFields && checkedAnswerFields(input.answerFields);
     sweepExpiredPermits(this.useTokens, this.calls, this.deps.clock().monotonicMs);
     if (!isChannelAllowed(this.allowance, input.channel)) {
       throw createPrologueError(
@@ -542,6 +548,7 @@ export class NodeNetwork {
       ...(addressPolicy === undefined ? {} : { addressPolicy }),
       imageDownload: download !== undefined,
       ...(input.maxResponseBytes === undefined ? {} : { maxResponseBytes: input.maxResponseBytes }),
+      ...(answerFields && { answerFields }),
       channel: input.channel,
       status: "prepared",
       abort: new AbortController(),
@@ -573,12 +580,14 @@ export class NodeNetwork {
     const connectDeadline = new AbortController();
     const connectTimer = responseTimer(record.connectTimeoutMs, () => connectDeadline.abort(
       createPrologueError("MODEL_NETWORK_FAILED", `No response arrived within ${record.connectTimeoutMs}ms.`)));
+    let headersIn = false;
     const idle = responseTimer(record.idleTimeoutMs, () => {
       record.idleTimedOut = true;
       record.abort.abort(
         createPrologueError(
           "MODEL_NETWORK_FAILED",
-          `The model stream went quiet for more than ${record.idleTimeoutMs}ms.`,
+          headersIn ? `The model stream went quiet for more than ${record.idleTimeoutMs}ms.`
+            : `Nothing was answered for ${record.idleTimeoutMs}ms after the request went out.`,
           { reason: "idle-timeout" },
         ),
       );
@@ -700,12 +709,18 @@ export class NodeNetwork {
               record.dispatched = true;
             },
             onRequestSent: () => {
+              // 从请求发完起算：派出前的核准、连接和上传都不是对方在沉默。
+              if (record.channel === "model" && !headersIn) idle.arm();
               if (record.method === "POST" && record.dispatched) notifyDispatched();
             },
           })
           .catch((error: unknown) => {
           if (isCancelled()) {
             return undefined;
+          }
+          if (record.idleTimedOut === true) {
+            setStatus("failed");
+            throw record.abort.signal.reason;
           }
           if (connectDeadline.signal.aborted) {
             // 对方收没收下说不清：照已派出算，不重发。
@@ -732,6 +747,8 @@ export class NodeNetwork {
           await response?.body?.cancel().catch(() => undefined);
           return "cancelled";
         }
+        // This hop was answered: the next one's approval and connection are not the provider being silent.
+        idle.clear();
         if (response.status < 300 || response.status >= 400) {
           break;
         }
@@ -772,6 +789,12 @@ export class NodeNetwork {
       }
       // 最终响应头到手：连接表到此为止，后面归空闲表。
       connectTimer.clear();
+      headersIn = true;
+      const answered = response, fields = record.answerFields;
+      const readAnswer = (body?: string): void => {
+        if (fields) record.answer = readModelAnswer(fields, answered.status, name => answered.headers.get(name), secret, body);
+      };
+      readAnswer();
       const declaredLength = Number(response.headers.get("content-length"));
       if (record.maxResponseBytes !== undefined && declaredLength > record.maxResponseBytes) {
         await response.body?.cancel().catch(() => undefined);
@@ -789,7 +812,7 @@ export class NodeNetwork {
           record.retryAfterMs = retryAfterMs;
           emitResponse(readResponseInfo(response, record.channel === "mcp"));
         } else {
-          const rejection = await providerRejection(response, idle);
+          const rejection = await providerRejection(response, record.idleTimeoutMs, fields && { fields, read: readAnswer });
           if (isCancelled()) {
             return "cancelled";
           }

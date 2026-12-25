@@ -339,7 +339,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
   let thinkingLost = false, thinkingSent = false;
   const result = await sendModelAttempts({
     start: input.recipe.start, primary: state.currentTarget, host: input.wire.host,
-    retry: { policy: input.wire.retry, random: input.wire.random },
+    retry: { policy: input.wire.retry, random: input.wire.random }, answers: input.wire.answers,
     budget, usage: input.run.usage, now: input.run.now, emit: input.run.emit,
     cancelled: () => runCancelled() || needsReconcile() || state.generationInterrupted,
     signal: input.run.signal, subscribe: wake => input.guards.control.subscribe(wake),

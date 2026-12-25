@@ -9,7 +9,7 @@
  */
 
 import { createPrologueError, type PrologueError } from "../../kernel/core/index.js";
-import type { ModelNetworkPrepareInput, NetworkAddressPolicy, ModelNetworkInspect, ModelNetworkInspectStatus, ModelNetworkMethod } from "../core/index.js";
+import type { ModelAnswer, ModelAnswerFields, ModelNetworkPrepareInput, NetworkAddressPolicy, ModelNetworkInspect, ModelNetworkInspectStatus, ModelNetworkMethod } from "../core/index.js";
 
 export interface CallRecord {
   endpoint: string;
@@ -38,8 +38,11 @@ export interface CallRecord {
   retryAfterMs: number | undefined;
   /** 见 `ModelNetworkInspect.unanswered`。 */
   unanswered: boolean;
-  /** 空闲超时掐断了这一条流。 */
+  /** 见 `ModelNetworkInspect.idleTimedOut`。 */
   idleTimedOut?: boolean;
+  /** 点了名要从答复里读的字段，和读到的。 */
+  answerFields?: ModelAnswerFields;
+  answer?: ModelAnswer;
   /** `execute` 已经进来过（许可已取走）。之后的取消只打断它，收尾归 `execute`。 */
   executing: boolean;
 }
@@ -52,6 +55,7 @@ export interface SettledCall {
   readonly retryAfterMs: number | undefined;
   readonly unanswered: boolean;
   readonly idleTimedOut?: true;
+  readonly answer?: ModelAnswer;
   readonly channel: string;
   readonly imageDownload: boolean;
   /** 改图下载只许回到这个来源（回环时）——见 `NodeNetwork.prepare`。 */
@@ -144,6 +148,7 @@ export class NodeNetworkCalls {
       retryAfterMs: record.retryAfterMs,
       unanswered: record.unanswered,
       ...(record.idleTimedOut === true ? { idleTimedOut: true as const } : {}),
+      ...(record.answer === undefined ? {} : { answer: record.answer }),
       channel: record.channel,
       imageDownload: record.imageDownload,
       origin: record.credentialOrigin,
@@ -196,6 +201,7 @@ export class NodeNetworkCalls {
       retryAfterMs: record.retryAfterMs,
       ...(record.unanswered ? { unanswered: true as const } : {}),
       ...(record.idleTimedOut ? { idleTimedOut: true as const } : {}),
+      ...(record.answer === undefined ? {} : { answer: record.answer }),
     };
   }
 }

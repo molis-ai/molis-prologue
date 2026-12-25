@@ -9,6 +9,7 @@
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { Socket } from "node:net";
+import { createPrologueError } from "../../kernel/core/index.js";
 
 const WATCH = `groups=
 while read -r change group; do
@@ -44,6 +45,21 @@ export function endWithHost(group: number): void {
   if (watcher) { say("+", group); return; }
   start();
   for (const one of watched) say("+", one);
+}
+
+/**
+ * The same for an App's own program. `group`: the pid of a child this process started with `detached: true`, which makes it the
+ * leader of a group of its own. Answers whether it is watched: not when no such group runs (it has already ended, or was not
+ * started detached), and never on Windows. The number goes to `kill -9 -<group>`, so one that can be no child's is refused.
+ */
+export function endGroupWithHost(group: number): boolean {
+  if (!Number.isSafeInteger(group) || group <= 1 || group === process.pid || group === process.ppid) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Name the process group of a child of this process.");
+  }
+  if (process.platform === "win32") return false;
+  try { process.kill(-group, 0); } catch { return false; }
+  endWithHost(group);
+  return true;
 }
 
 /** The group has ended: its number may belong to someone else next. */

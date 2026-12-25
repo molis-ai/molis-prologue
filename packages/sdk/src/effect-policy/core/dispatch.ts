@@ -5,7 +5,7 @@ import {
   type ExactRef,
   type PrologueError,
 } from "../../kernel/core/index.js";
-import type { DispatchAuthority, Effect, EffectChain, Held } from './chain.js';
+import type { DispatchAuthority, Effect, EffectChain, Held, LateOutcome } from './chain.js';
 /**
  * The refusal for an effect that may not be dispatched. The model reads it as the tool's result, so it says who
  * refused: a person's own "no" is never told as a policy block, and the decision's internal reason code stays out.
@@ -75,6 +75,7 @@ interface DispatchState {
    * 才回 `true`、可以重写；别的 Runtime 已收口或记录没了回 `false`，不重写。
    */
   refreshStored(id: string, dispatches: number): Promise<boolean>;
+  reconcile: EffectChain['reconcile'];
 }
 /** The only dispatch/reconciliation path; state commits still use the chain's write lane. */
 export class EffectDispatch {
@@ -125,6 +126,22 @@ export class EffectDispatch {
       ...entry,
       state: receipt.ok === true ? "completed" : "failed",
     };
+  };
+  /**
+   * The change was left as "not known", and the one that carried it out now knows: the Host's row is closed with its receipt, and
+   * the change is reconciled with that same receipt. A person who settled it meanwhile has the last word; what cannot be
+   * written stays unknown, as after a restart.
+   */
+  private settleLate = async (ref: ExactRef<"effect">, permit: DispatchPermit, late: Promise<LateOutcome>): Promise<void> => {
+    const outcome = await late;
+    if (outcome !== "happened" && outcome !== "not-happened") return;
+    if (this.state.load(ref).entry.state !== "reconcile-required") return;
+    if (outcome === "not-happened") {
+      await this.state.reconcile(ref, { kind: "known-not-happened", why: "The one carrying it out reported that it did not happen." });
+      return;
+    }
+    const receipt = await this.authority?.closeDispatch({ permit, ok: true });
+    if (receipt?.receiptId !== undefined) await this.state.reconcile(ref, { kind: "host-receipt", receiptId: receipt.receiptId });
   };
   dispatch: EffectChain['dispatch'] = async (ref, request) => {
     const { load, view, held, enqueue, persist, assertScope } = this.state;
@@ -212,17 +229,32 @@ export class EffectDispatch {
       await rememberResult(knownClear ? "failed" : unknownOutcome(entry));
       throw error;
     }
+    /*
+     * The runner said that it does not know yet, and who will: from here on the change is not known however the runner itself
+     * ends, a plain error included. It may say so after its caller has already stopped waiting.
+     */
+    let handed: Promise<LateOutcome> | undefined, left = false;
+    const settleHanded = () => { if (permit !== undefined && handed !== undefined) void this.settleLate(ref, permit, handed).catch(() => undefined); };
+    const late = (outcome: Promise<LateOutcome>): void => {
+      if (handed !== undefined) return;
+      handed = outcome;
+      // Nobody may come to ask for it (the change ended some other way), and then its failing is nobody's news either.
+      outcome.catch(() => undefined);
+      if (left) settleHanded();
+    };
     try {
       assertScope(id, request);
       this.state.assertGranted(id, load(ref).entry);
-      await run(view(id, load(ref).entry));
+      await run(view(id, load(ref).entry), late);
     } catch (error) {
-      const unknown = dispatchOutcomeUnknown(error);
+      const unknown = handed !== undefined || dispatchOutcomeUnknown(error);
       await rememberResult(unknown ? unknownOutcome(entry) : "failed");
       // 收成 `failed` 的（含读的「结果未知」）都在 Host 那边收口成失败，那一行不停在 `unknown`；真未知的写不收，留给对账。
       if (permit !== undefined && (!unknown || unknownOutcome(entry) === "failed")) {
         await this.authority?.closeDispatch({ permit, ok: false }).catch(() => undefined);
       }
+      left = unknown;
+      if (left) settleHanded();
       throw error;
     }
     try {
