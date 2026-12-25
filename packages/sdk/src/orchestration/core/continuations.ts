@@ -473,7 +473,7 @@ const ended = (seen: { readonly status: string; readonly source?: unknown } | un
 // A start the session cannot take now (a round going or starting, recovery, a parked run) is not now, not a refusal.
 const BUSY = new Set<string | undefined>(["SESSION_RUN_ACTIVE", "SESSION_RECOVERY_BUSY", "SESSION_RUN_PARKED"]);
 // Storage that may be there again by itself. Anything else waits for a round, the App or a restart.
-const PASSING = new Set<string | undefined>(["STORAGE_UNAVAILABLE", "STORAGE_CONFLICT"]);
+const PASSING = new Set<string | undefined>(["STORAGE_UNAVAILABLE"]);
 const codeOf = (error: unknown): string | undefined => (isPrologueError(error) ? error.code : undefined);
 
 interface StartContext {

@@ -1159,19 +1159,21 @@ describe("一个会话同时只起一轮（接续：会话忙时先放着，App 
   }, 20_000);
 
   it("RR-17 本人自己起跑之后，原来的停顿不再拖住后面结束的等待", async () => {
-    const w = await together([{ later: { code: "STORAGE_BUSY", again: true } }], 0);
+    // Put off twice, so the pause still running is the second one, 4 seconds long.
+    const busy = { later: { code: "STORAGE_BUSY", again: true as const } };
+    const w = await together([busy, busy], 0);
     try {
       await w.end("one");
-      await until(() => w.asked.length === 1 && w.goesOn("one").state === "eligible", "the first answer");
+      await until(() => w.asked.length === 2 && w.goesOn("one").state === "eligible", "the second answer");
       const { run } = await w.runtime.startAgentRun({ session: w.session, rootRef: w.rootRef, collaboration: { board: w.ref.id, node: "one" }, history: "session",
         agent: { idempotencyKey: w.goesOn("one").requestKey, mode: "build" }, start: { protocol: "openai-compatible", endpoint: "https://api.example.com/v1/chat/completions",
           model: "m", credentialRef: w.credentialRef, messages: [{ role: "user", text: "the person goes on" }] } });
       expect((await terminal(run)).type).toBe("completed");
       const ended = Date.now();
       await w.end("two");
-      await until(() => w.asked.length === 2, "the second ask");
-      expect(Date.now() - ended).toBeLessThan(1_500);
-      expect(w.asked[1]).toEqual(["two"]);
+      await until(() => w.asked.length === 3, "the next ask");
+      expect(Date.now() - ended).toBeLessThan(2_500);
+      expect(w.asked[2]).toEqual(["two"]);
     } finally { await w.runtime.shutdown(); }
   }, 15_000);
 

@@ -568,6 +568,8 @@ describe("subagent-writeback", () => {
         await waitUntil(() => started.length === 1);
         expect(runtime.waits.list()[0]).toMatchObject({ state: "failed", observations: [{ status: "failed" }, { status: "pending" }] });
         expect((await terminal(started[0]!)).type).toBe("completed");
+        // What it said of the block is in that round, once.
+        expect(bodies.find(item => item.who === "woken")!.body.split("I have no access to the repository")).toHaveLength(2);
       } finally { first.resolve(); second.resolve(); await runtime.shutdown(); }
     });
 
