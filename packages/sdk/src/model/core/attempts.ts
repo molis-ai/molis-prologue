@@ -3,7 +3,7 @@ import {
   type ClockReading, type PrologueError, type RandomSource,
 } from "../../kernel/core/index.js";
 import {
-  bareEndpoint, type ModelAttemptFailure, type ModelDispatchAttempt, type ModelNetworkHandle,
+  bareEndpoint, type ModelAnswer, type ModelAnswerFields, type ModelAttemptFailure, type ModelDispatchAttempt, type ModelNetworkHandle,
   type ModelNetworkPort, type ModelNetworkPrepareInput,
 } from "../../host/core/index.js";
 import type { WireRequest } from "./adapter.js";
@@ -45,6 +45,23 @@ export interface ModelRetry {
   readonly random: RandomSource;
 }
 
+/**
+ * What the App reads from a provider's answer (its own gateway's headers and error codes), and what it makes of a rejection:
+ * whether the same request may be sent again without being billed twice. How long to wait, how often, and what is shown
+ * stay with the retry policy here.
+ */
+export interface ModelAnswerReader {
+  /** Which calls it reads: `undefined` reads nothing of that target's answers. */
+  fieldsFor(target: ModelAnswerTarget): ModelAnswerFields | undefined;
+  /**
+   * Called once per send that got response headers, an accepted one included. For a rejection, the return decides whether it may be sent
+   * again, in place of what the status code alone would say; `undefined` leaves that as it is. Throwing means it may not.
+   */
+  read(answer: ModelAnswer & { readonly callId: string; readonly target: ModelAnswerTarget }): { readonly sendAgain: boolean; readonly afterMs?: number } | undefined | void;
+}
+/** The target of a send, with the key it uses named by reference only. */
+export type ModelAnswerTarget = Readonly<Pick<ModelTarget, "protocol" | "endpoint" | "model"> & { credentialRef?: NonNullable<ModelTarget["credentialRef"]> }>;
+
 type Terminal = Extract<ModelEvent, { type: "completed" | "failed" | "cancelled" | "tripped" }>;
 type Switch = Extract<ModelEvent, { type: "fallback" }>;
 
@@ -64,6 +81,7 @@ interface Call {
   readonly usage: UsageLedger;
   readonly budget?: { assertCanDispatch(now: ClockReading): void; record(receipt: UsageReceipt): void };
   readonly retry: ModelRetry | undefined;
+  readonly answers?: ModelAnswerReader | undefined;
   readonly now: () => Promise<ClockReading>;
   readonly emit: (event: ModelEvent) => void;
   readonly prepare: (target: ModelTarget, emit: (event: ModelEvent) => void) => Prepared;
@@ -208,6 +226,15 @@ export async function sendModelAttempts(call: Call): Promise<CallResult & { targ
   }
 }
 
+/** What the App makes of a rejection. Only a plain yes sends the request again. */
+function readAnswer(reader: ModelAnswerReader | undefined, answer: Parameters<ModelAnswerReader["read"]>[0]): { readonly sendAgain: boolean; readonly afterMs?: number } | undefined {
+  let said: ReturnType<ModelAnswerReader["read"]>;
+  try { said = reader?.read(Object.freeze(answer)); } catch { said = { sendAgain: false }; }
+  if (!said || answer.status < 400) return undefined;
+  const { afterMs } = said;
+  return { sendAgain: said.sendAgain === true, ...(typeof afterMs === "number" && Number.isFinite(afterMs) && afterMs >= 0 && { afterMs }) };
+}
+
 /** A retry can only follow zero response bytes. Keep the exact prompt, tools and untouched parser
  * together for the entire target. Switching protocols always starts with a new preparation. */
 function prepareTarget(call: Call, target: ModelTarget) {
@@ -242,10 +269,15 @@ async function sendOnce(call: Call, target: ModelTarget, ready: ReturnType<typeo
   const { prepared, response } = ready;
   const { wired } = prepared;
   const { credentialRef, withheld } = keyFor(target, call.start);
+  const answering: ModelAnswerTarget = Object.freeze({ protocol: target.protocol, endpoint: bareEndpoint(target.endpoint), model: target.model,
+    ...(credentialRef !== undefined && { credentialRef: Object.freeze({ ...credentialRef }) }) });
+  const answerFields = call.answers?.fieldsFor(answering);
   const request: ModelNetworkPrepareInput = {
     channel: "model", endpoint: target.endpoint, ...(credentialRef !== undefined && { credentialRef }),
     body: wired.body, attachments: prepared.attachments, timeoutMs,
-    ...(idleTimeoutMs !== undefined && { idleTimeoutMs }),
+    // A provider that never answers is as quiet as one that stops: the same limit from the request going out to its first byte.
+    ...(idleTimeoutMs !== undefined && { idleTimeoutMs, connectTimeoutMs: Math.min(idleTimeoutMs, timeoutMs) }),
+    ...(answerFields && { answerFields }),
     authScheme: credentialRef === undefined ? "none" : wired.authScheme, extraHeaders: wired.extraHeaders,
   };
   let confirmed = false;
@@ -293,8 +325,9 @@ async function sendOnce(call: Call, target: ModelTarget, ready: ReturnType<typeo
     open = false;
   }
   const receivedBytes = frames.bytes > 0;
-  const inspected = handle && outcome !== "completed" && !receivedBytes
+  const inspected = handle && (answerFields || outcome !== "completed" && !receivedBytes)
     ? await call.host.inspectModelNetwork(handle).catch(() => undefined) : undefined;
+  const said = handle && inspected?.answer ? readAnswer(call.answers, { ...inspected.answer, callId: handle.id, target: answering }) : undefined;
   // A failed inspection cannot turn a pre-send refusal into a billable request or a retry permit.
   const possiblySent = authorized && !(failure && localRejection(failure.code));
   const dispatched = !!handle && (outcome === "completed" || receivedBytes || (inspected?.dispatched ?? possiblySent));
@@ -310,8 +343,9 @@ async function sendOnce(call: Call, target: ModelTarget, ready: ReturnType<typeo
       failure?.safeMessage ?? "The model stream timed out while idle.",
       { reason: "idle-timeout" });
   }
-  const signal: RetrySignal = { dispatched, retryable: inspected?.retryable === true,
-    unanswered: inspected?.unanswered === true, retryAfterMs: inspected?.retryAfterMs };
+  const signal: RetrySignal = { dispatched, unanswered: inspected?.unanswered === true, ...(said
+    ? { retryable: said.sendAgain, retryAfterMs: said.afterMs }
+    : { retryable: inspected?.retryable === true, retryAfterMs: inspected?.retryAfterMs }) };
   const transportFailure = failure && !cancelled && !localRejection(failure.code);
   if (dispatched) confirm();
   try {

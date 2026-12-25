@@ -34,6 +34,8 @@ import {
   type ModelDispatchAttempt,
   type ModelNetworkExecuteOutcome,
   type ModelNetworkHandle,
+  checkedAnswerFields,
+  readModelAnswer,
   type ModelNetworkInspect,
   type ModelNetworkInspectStatus,
   type ModelNetworkMethod,
@@ -542,6 +544,7 @@ export class NodeNetwork {
       ...(addressPolicy === undefined ? {} : { addressPolicy }),
       imageDownload: download !== undefined,
       ...(input.maxResponseBytes === undefined ? {} : { maxResponseBytes: input.maxResponseBytes }),
+      ...(input.answerFields === undefined ? {} : { answerFields: checkedAnswerFields(input.answerFields) }),
       channel: input.channel,
       status: "prepared",
       abort: new AbortController(),
@@ -571,8 +574,11 @@ export class NodeNetwork {
      * 它就成了整条流的总时长，会在流还在正常吐字的时候把它掐掉。
      */
     const connectDeadline = new AbortController();
-    const connectTimer = responseTimer(record.connectTimeoutMs, () => connectDeadline.abort(
-      createPrologueError("MODEL_NETWORK_FAILED", `No response arrived within ${record.connectTimeoutMs}ms.`)));
+    const connectTimer = responseTimer(record.connectTimeoutMs, () => {
+      record.idleTimedOut = true;
+      connectDeadline.abort(createPrologueError("MODEL_NETWORK_FAILED",
+        `No response arrived within ${record.connectTimeoutMs}ms.`, { reason: "idle-timeout" }));
+    });
     const idle = responseTimer(record.idleTimeoutMs, () => {
       record.idleTimedOut = true;
       record.abort.abort(
@@ -772,6 +778,11 @@ export class NodeNetwork {
       }
       // 最终响应头到手：连接表到此为止，后面归空闲表。
       connectTimer.clear();
+      const answered = response, fields = record.answerFields;
+      const readAnswer = (body?: string): void => {
+        if (fields) record.answer = readModelAnswer(fields, answered.status, name => answered.headers.get(name), body);
+      };
+      readAnswer();
       const declaredLength = Number(response.headers.get("content-length"));
       if (record.maxResponseBytes !== undefined && declaredLength > record.maxResponseBytes) {
         await response.body?.cancel().catch(() => undefined);
@@ -789,7 +800,7 @@ export class NodeNetwork {
           record.retryAfterMs = retryAfterMs;
           emitResponse(readResponseInfo(response, record.channel === "mcp"));
         } else {
-          const rejection = await providerRejection(response, idle);
+          const rejection = await providerRejection(response, idle, fields && { fields, read: readAnswer });
           if (isCancelled()) {
             return "cancelled";
           }

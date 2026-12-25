@@ -1084,6 +1084,87 @@ fn connect_timer_stops_at_the_headers_and_idle_times_the_gaps() {
     let error = execute_network(&window, quiet["id"].as_str().unwrap(), false).unwrap_err();
     assert_eq!(error["code"], "MODEL_NETWORK_FAILED");
     assert!(error["message"].as_str().unwrap().contains("went quiet"));
+    assert_eq!(
+        inspect(&window, quiet["id"].as_str().unwrap())["idleTimedOut"],
+        true
+    );
+    stop.store(true, Ordering::SeqCst);
+}
+
+/// 收了请求一直不回头：到连接表就停，查得到是等太久，不重发。
+#[test]
+fn a_provider_that_never_answers_is_reported_as_quiet() {
+    let (port, _seen, stop) = start_loopback(|_, _| thread::sleep(Duration::from_millis(600)));
+    let (app, _events) = harness();
+    let window = window(&app);
+    ready(&window);
+    allow(&window, json!({ "model": true, "loopback": true }));
+    let handle = prepare_keyless_model(
+        &window,
+        &format!("http://127.0.0.1:{port}/silent"),
+        json!({ "connectTimeoutMs": 150 }),
+    )
+    .unwrap();
+    let id = handle["id"].as_str().unwrap();
+    let error = execute_network(&window, id, false).unwrap_err();
+    assert_eq!(error["code"], "MODEL_NETWORK_FAILED");
+    let inspected = inspect(&window, id);
+    assert_eq!(inspected["idleTimedOut"], true);
+    assert_eq!(inspected["dispatched"], true);
+    assert_eq!(inspected["retryable"], false);
+    stop.store(true, Ordering::SeqCst);
+}
+
+/// App 点了名的字段交回来，只有那几个；没点名的不出 Host。
+#[test]
+fn an_app_reads_the_answer_fields_it_named_and_no_others() {
+    let (port, _seen, stop) = start_loopback(|request, stream| {
+        let headers = [
+            ("X-Gateway-Max", "4096"),
+            ("X-Gateway-Trace", "private-trace"),
+        ];
+        if request.path == "/busy" {
+            write_http(
+                stream,
+                503,
+                &headers,
+                br#"{"code":"busy","retryable":true,"detail":"private words"}"#,
+            );
+        } else {
+            write_http(stream, 200, &headers, b"hello");
+        }
+    });
+    let (app, _events) = harness();
+    let window = window(&app);
+    ready(&window);
+    allow(&window, json!({ "model": true, "loopback": true }));
+    let asked = json!({ "answerFields": { "headers": ["x-gateway-max"], "rejection": ["code", "retryable"] } });
+    let read = |path: &str| {
+        let handle = prepare_keyless_model(
+            &window,
+            &format!("http://127.0.0.1:{port}{path}"),
+            asked.clone(),
+        )
+        .unwrap();
+        let id = handle["id"].as_str().unwrap().to_string();
+        execute_network(&window, &id, false).ok();
+        inspect(&window, &id)["answer"].clone()
+    };
+    assert_eq!(
+        read("/busy"),
+        json!({ "status": 503, "headers": { "x-gateway-max": "4096" }, "rejection": { "code": "busy", "retryable": true } })
+    );
+    assert_eq!(
+        read("/fine"),
+        json!({ "status": 200, "headers": { "x-gateway-max": "4096" }, "rejection": {} })
+    );
+    let refused = prepare_keyless_model(
+        &window,
+        &format!("http://127.0.0.1:{port}/fine"),
+        json!({ "answerFields": { "headers": ["set-cookie"] } }),
+    )
+    .unwrap_err();
+    assert_eq!(refused["code"], "RUNTIME_OPTIONS_INVALID");
     stop.store(true, Ordering::SeqCst);
 }
 

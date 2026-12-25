@@ -163,6 +163,8 @@ export type {
   HostCapabilityTable,
   InteractiveProgram,
   ModelAuthScheme,
+  ModelAnswer,
+  ModelAnswerFields,
   ModelAttemptFailure,
   ModelDispatchAttempt,
   ModelNetworkMethod,
@@ -556,7 +558,7 @@ export {
   unknownUsage,
 } from "./model/api/index.js";
 export { DEFAULT_PROBE_MAX_TOKENS, canSendAgain, decideRetry } from "./model/api/index.js";
-export type { RetryDecision, RetryPolicy, RetrySignal } from "./model/api/index.js";
+export type { ModelAnswerReader, ModelAnswerTarget, RetryDecision, RetryPolicy, RetrySignal } from "./model/api/index.js";
 export type {
   PromptCacheDecision,
   PromptCacheMode,

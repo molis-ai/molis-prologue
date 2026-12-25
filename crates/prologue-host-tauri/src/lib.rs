@@ -133,6 +133,7 @@ impl Keychain {
 mod command_network;
 mod credential;
 mod dispatch;
+mod model_answer;
 mod network_calls;
 mod network_guard;
 mod outbound;
@@ -157,7 +158,9 @@ mod workspace;
 use crate::mutation::{
     CheckpointSummary, Mutation, PatchReceipt, PathChangeReceipt, RewindPreview, RewindReceipt,
 };
-use crate::network_calls::{NetworkCalls, PreparedCall, RetryVerdict, StartOutcome, UseToken};
+use crate::network_calls::{
+    AnswerSeen, NetworkCalls, PreparedCall, RetryVerdict, StartOutcome, UseToken,
+};
 use crate::network_guard::{
     CheckedTarget, MAX_REDIRECTS, NetworkAllowance, check_redirect, check_target,
     image_hop_allowance, is_loopback_url,
@@ -1545,11 +1548,13 @@ async fn model_network_prepare(
         timeout_ms,
         connect_timeout_ms,
         idle_timeout_ms,
+        answer_fields,
         auth_scheme,
         extra_headers,
         max_response_bytes,
         image_download_of,
     } = request;
+    let answer_fields = answer_fields.map(model_answer::checked).transpose()?;
     if let ModelAuthScheme::McpHeader(name) = &auth_scheme {
         let lower = name.to_ascii_lowercase();
         if channel != NetworkChannel::Mcp
@@ -1800,6 +1805,8 @@ async fn model_network_prepare(
             status: "prepared".to_string(),
             dispatched: false,
             retry: RetryVerdict::default(),
+            answer_fields,
+            seen: AnswerSeen::default(),
             executing: false,
             cancel,
         },
@@ -1909,6 +1916,7 @@ async fn model_network_execute(
         method,
         channel,
         max_response_bytes,
+        answer_fields,
         image_download,
         loopback_allowed,
         private_allowed,
@@ -1998,6 +2006,7 @@ async fn model_network_execute(
         let connect_deadline =
             Instant::now().checked_add(Duration::from_millis(connect_timeout_ms));
         let connect_timeout = || {
+            note_seen(&state, &handle.id, |seen| seen.idle_timed_out = true);
             HostError::new(
                 "MODEL_NETWORK_FAILED",
                 format!("No response arrived within {connect_timeout_ms}ms."),
@@ -2109,6 +2118,7 @@ async fn model_network_execute(
         // 最终响应头到手：连接表到此为止，后面归空闲表。
         let idle = Duration::from_millis(idle_timeout_ms);
         let idle_error = || {
+            note_seen(&state, &handle.id, |seen| seen.idle_timed_out = true);
             HostError::new(
                 "MODEL_NETWORK_FAILED",
                 format!("The model stream went quiet for more than {idle_timeout_ms}ms."),
@@ -2120,6 +2130,14 @@ async fn model_network_execute(
             return finish_network(&on_frame, "cancelled");
         }
         let status = response.status();
+        let answered = response.headers().clone();
+        let note_answer = |body: Option<&[u8]>| {
+            if let Some(fields) = &answer_fields {
+                let answer = model_answer::read(fields, status.as_u16(), &answered, body);
+                note_seen(&state, &handle.id, |seen| seen.answer = Some(answer));
+            }
+        };
+        note_answer(None);
         let retry_verdict = (!status.is_success()).then(|| {
             // 只认对方自己说的。400 这类是请求本身不对，重发一百次也一样。
             RetryVerdict::from_response(
@@ -2153,7 +2171,16 @@ async fn model_network_execute(
                 })?;
         }
         if !status.is_success() && !with_response {
-            return match provider_rejection(response, idle, idle_error, &mut cancel_rx).await {
+            return match provider_rejection(
+                response,
+                idle,
+                idle_error,
+                &mut cancel_rx,
+                answer_fields.as_ref().is_some_and(|asked| !asked.rejection.is_empty()),
+                &note_answer,
+            )
+            .await
+            {
                 RejectionOutcome::Cancelled => {
                     set_status(&state, &handle.id, "cancelled")?;
                     finish_network(&on_frame, "cancelled")
@@ -2274,17 +2301,20 @@ enum RejectionOutcome {
     Cancelled,
 }
 
-/// 不交给调用方处理的非 2xx：可归类的读至多 4 KiB 在本机归类，其余直接丢掉正文。
+/// 不交给调用方处理的非 2xx：可归类的、App 点了字段的读至多 4 KiB，其余直接丢掉正文。
 /// 交出去的错误只带状态码、闭集标签和对方说的「能不能再发」——**对方原文不出这个函数**。
 async fn provider_rejection(
     response: outbound::Response,
     idle: Duration,
     idle_error: impl Fn() -> HostError,
     cancel_rx: &mut signal::Receiver<bool>,
+    wanted: bool,
+    note_answer: &(impl Fn(Option<&[u8]>) + Sync),
 ) -> RejectionOutcome {
     let status = response.status().as_u16();
     let mut provider_reason = None;
-    if REASON_READ_STATUSES.contains(&status) {
+    let classified = REASON_READ_STATUSES.contains(&status);
+    if classified || wanted {
         let mut said: Vec<u8> = Vec::new();
         let mut stream = response.into_body().into_data_stream();
         while said.len() < PROVIDER_REJECTION_READ_BYTES {
@@ -2302,7 +2332,10 @@ async fn provider_rejection(
                 Err(_) => return RejectionOutcome::Error(idle_error()),
             }
         }
-        provider_reason = classify_provider_rejection(&String::from_utf8_lossy(&said));
+        if classified {
+            provider_reason = classify_provider_rejection(&String::from_utf8_lossy(&said));
+        }
+        note_answer(Some(&said));
     }
     let label = provider_reason
         .map(|reason| format!(", {}", reason.as_str()))
@@ -2434,6 +2467,12 @@ fn set_retry(state: &HostState, id: &str, verdict: RetryVerdict) -> Result<(), H
         .map_err(|_| HostError::new("MODEL_NETWORK_FAILED", "Host state is poisoned."))?;
     calls.set_retry(id, verdict);
     Ok(())
+}
+
+fn note_seen(state: &HostState, id: &str, change: impl FnOnce(&mut AnswerSeen)) {
+    if let Ok(mut calls) = state.calls.lock() {
+        calls.note(id, change);
+    }
 }
 
 fn mark_dispatched(state: &HostState, id: &str) -> Result<(), HostError> {
