@@ -308,6 +308,7 @@ export async function driveAgentRun(
           selectAdapter,
           retry: defaults.retry,
           random,
+          answers: scope.input.modelAnswers,
         },
         recipe: {
           start: packed, ...(config.model.includeUsage === undefined ? {} : { defaultIncludeUsage: config.model.includeUsage }),

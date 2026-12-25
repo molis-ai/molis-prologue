@@ -15,6 +15,7 @@ import type {
   ModelProtocol,
   ProtocolAdapter,
   ResourceBinding,
+  ModelAnswerReader,
   RetryPolicy,
   StartRunInput,
   ToolSpec,
@@ -89,6 +90,8 @@ export interface AgentLoopInput {
     readonly retry: RetryPolicy;
     /** 抖动的来源。可注入，好让「第三次等了多久」测得出来。 */
     readonly random: RandomSource;
+    /** The App's reading of a provider's answer. */
+    readonly answers?: ModelAnswerReader | undefined;
   };
   /** 发什么：这一轮冻住的配方与前缀。 */
   readonly recipe: {

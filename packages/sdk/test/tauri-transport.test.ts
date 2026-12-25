@@ -163,4 +163,23 @@ describe("Tauri adapter：线上的形状照原生那侧报的读", () => {
     invoke.mockResolvedValueOnce({ path, text: "line one\nx", digest: "content" });
     expect((await host.readFile({ rootRef: root, path })).text).toBe("line one\nx");
   });
+
+  it("模型答复的点名字段原样过线，静默掐断也报；壳交回认不出的形状就说清楚", async () => {
+    holder.__TAURI_INTERNALS__ = { invoke };
+    const host = createTauriHost();
+    invoke.mockResolvedValueOnce({ id: "call-1" });
+    const handle = await host.prepareModelNetwork({ channel: "model", endpoint: "https://api.example.com/v1", body: new Uint8Array(), timeoutMs: 1000, authScheme: "none",
+      answerFields: { headers: ["X-Max"], rejection: ["code"] } });
+    expect(invoke.mock.lastCall![1]).toMatchObject({ request: { answerFields: { headers: ["x-max"], rejection: ["code"] } } });
+    const known = { status: "failed", dispatched: true, retryable: true, retryAfterMs: 1000 };
+    const answer = { status: 503, headers: { "x-max": "1" }, rejection: { code: "busy", retryable: true } };
+    invoke.mockResolvedValueOnce({ ...known, answer });
+    expect(await host.inspectModelNetwork(handle)).toEqual({ ...known, answer });
+    invoke.mockResolvedValueOnce({ ...known, retryable: false, idleTimedOut: true });
+    expect(await host.inspectModelNetwork(handle)).toEqual({ ...known, retryable: false, idleTimedOut: true });
+    invoke.mockResolvedValueOnce({ ...known, answer: { status: 503, headers: { "x-max": ["1"] }, rejection: {} } });
+    await expect(host.inspectModelNetwork(handle)).rejects.toMatchObject({ code: "HOST_RESPONSE_INVALID" });
+    await expect(host.prepareModelNetwork({ channel: "model", endpoint: "https://api.example.com/v1", body: new Uint8Array(), timeoutMs: 1000, authScheme: "none",
+      answerFields: { headers: ["set-cookie"] } })).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+  });
 });

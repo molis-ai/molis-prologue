@@ -56,6 +56,8 @@ export type {
   WorkspaceEntry,
   WorkspaceGrant,
 } from "./contract.js";
+export { checkedAnswerFields, readModelAnswer } from "./model-answer.js";
+export { MAX_ANSWER_FIELDS, MAX_ANSWER_FIELD_CHARS, type ModelAnswer, type ModelAnswerFields } from "./contract.js";
 export type { AttachmentSubstitution, HostIntake, IntakeReceipt, IntakeSource } from "./contract.js";
 export {
   HOST_CAPABILITIES,

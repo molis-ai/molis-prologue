@@ -29,7 +29,7 @@ export type {
 export { DEFAULT_PROBE_MAX_TOKENS } from "../core/index.js";
 // 退避决策公开出去：App 想自己算「还该不该再发一次」，用同一份判据。
 export { canSendAgain, decideRetry } from "../core/index.js";
-export type { RetryDecision, RetryPolicy, RetrySignal } from "../core/index.js";
+export type { ModelAnswerReader, ModelAnswerTarget, RetryDecision, RetryPolicy, RetrySignal } from "../core/index.js";
 export type {
   ModelKnob,
   ModelParams,

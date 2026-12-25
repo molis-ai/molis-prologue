@@ -613,6 +613,10 @@ MicroCompactionLimits
 microCompactObservations
 MigrateReceipt
 Migrator
+ModelAnswer
+ModelAnswerFields
+ModelAnswerReader
+ModelAnswerTarget
 ModelAttemptFailure
 ModelAttemptReceipt
 ModelAuthScheme
@@ -1691,6 +1695,7 @@ export interface AgentLoopInput {
         readonly selectAdapter: (protocol: ModelProtocol) => ProtocolAdapter;
         readonly retry: RetryPolicy;
         readonly random: RandomSource;
+        readonly answers?: ModelAnswerReader | undefined;
     };
     readonly recipe: {
         readonly start: StartRunInput;
@@ -3173,6 +3178,7 @@ export interface CreateRuntimeInput {
     readonly memoryAuthority?: MemoryAuthority;
     readonly memorySources?: MemorySourcePort;
     readonly collaborationHost?: CollaborationHost;
+    readonly modelAnswers?: ModelAnswerReader;
     readonly objectiveVerifiers?: Readonly<Record<string, import("../../agent/core/index.js").ObjectiveVerifier>>;
     readonly boardAccess?: BoardAccess;
     readonly sessionsReach?: SessionsReach;
@@ -6049,6 +6055,19 @@ export interface LogSlice {
     readonly partialTail: boolean;
 }
 
+host/core/contract.d.ts :: ModelAnswer
+export interface ModelAnswer {
+    readonly status: number;
+    readonly headers: Readonly<Record<string, string>>;
+    readonly rejection: Readonly<Record<string, string | number | boolean>>;
+}
+
+host/core/contract.d.ts :: ModelAnswerFields
+export interface ModelAnswerFields {
+    readonly headers?: readonly string[];
+    readonly rejection?: readonly string[];
+}
+
 host/core/contract.d.ts :: ModelAttemptFailure
 export interface ModelAttemptFailure {
     readonly code: PrologueErrorCode;
@@ -6092,6 +6111,7 @@ export interface ModelNetworkInspect {
     readonly retryAfterMs: number | undefined;
     readonly unanswered?: true;
     readonly idleTimedOut?: true;
+    readonly answer?: ModelAnswer;
 }
 
 host/core/contract.d.ts :: ModelNetworkInspectStatus
@@ -6129,6 +6149,7 @@ export interface ModelNetworkPrepareInput {
     readonly timeoutMs: number;
     readonly connectTimeoutMs?: number;
     readonly idleTimeoutMs?: number;
+    readonly answerFields?: ModelAnswerFields;
     readonly authScheme: ModelAuthScheme | {
         readonly mcpHeader: string;
     };
@@ -8919,6 +8940,23 @@ export interface WireRequest {
     readonly extraHeaders: Readonly<Record<string, string>>;
     readonly parser: StreamParser;
 }
+
+model/core/attempts.d.ts :: ModelAnswerReader
+export interface ModelAnswerReader {
+    fieldsFor(target: ModelAnswerTarget): ModelAnswerFields | undefined;
+    read(answer: ModelAnswer & {
+        readonly callId: string;
+        readonly target: ModelAnswerTarget;
+    }): {
+        readonly sendAgain: boolean;
+        readonly afterMs?: number;
+    } | undefined | void;
+}
+
+model/core/attempts.d.ts :: ModelAnswerTarget
+export type ModelAnswerTarget = Readonly<Pick<ModelTarget, "protocol" | "endpoint" | "model"> & {
+    credentialRef?: NonNullable<ModelTarget["credentialRef"]>;
+}>;
 
 model/core/cache.d.ts :: decidePromptCache
 export declare function decidePromptCache(input: {
