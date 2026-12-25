@@ -236,7 +236,7 @@ export function subagentDispatcher(deps: {
     request = envelope.request;
     const { effective, childBoardTools } = envelope;
     const dispatchedMemory = childMemory(frozen, profile);
-    const contextRecipe = childContextRecipe({ parentContext: deps.parentContext, compactAboveTokens: deps.compactAboveTokens, windowTokens: deps.windowTokens, continueWhenCompactionFails: deps.continueWhenCompactionFails });
+    const contextRecipe = childContextRecipe({ rootRef, childRootRef, parentContext: deps.parentContext, compactAboveTokens: deps.compactAboveTokens, windowTokens: deps.windowTokens, continueWhenCompactionFails: deps.continueWhenCompactionFails });
     if (!existing) {
       subagents.enter();
     }

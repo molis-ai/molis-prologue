@@ -10898,6 +10898,7 @@ export type SubagentContextRecipe = Readonly<{
     keepTailRatio?: number;
     timeZone?: string;
     microCompaction?: Readonly<Partial<MicroCompactionLimits>>;
+    projectTrusted?: true;
 }>;
 
 orchestration/core/subagent.d.ts :: SubagentEnvelope

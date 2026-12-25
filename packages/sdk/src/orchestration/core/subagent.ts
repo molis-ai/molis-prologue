@@ -232,7 +232,7 @@ export interface SubagentEnvelope {
   readonly context?: SubagentContextRecipe;
 }
 
-/** The plain-data part of a child's context settings; project trust and instruction text are the App's to give each time. */
+/** The plain-data part of a child's context settings. Instruction text is the App's to give each time. */
 export type SubagentContextRecipe = Readonly<{
   windowTokens: number;
   compactAboveTokens: number;
@@ -240,6 +240,8 @@ export type SubagentContextRecipe = Readonly<{
   keepTailRatio?: number;
   timeZone?: string;
   microCompaction?: Readonly<Partial<MicroCompactionLimits>>;
+  /** Dispatched on a project the person trusted. A ceiling only: a continuation is trusted when the App says so again. */
+  projectTrusted?: true;
 }>;
 
 /** A dispatched child's memory recipe, as recorded. A subagent never writes memory. */

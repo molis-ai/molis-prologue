@@ -16,7 +16,7 @@ import {
 } from "../src/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 import { sameSessionTree, type SessionTreeEdge } from "../src/orchestration/core/index.js";
-import { childEnvelope } from "../src/agent/core/index.js";
+import { childContextRecipe, childEnvelope, continuedContext } from "../src/agent/core/index.js";
 import { freezeStart } from "../src/agent/core/index.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";
 import { bound } from "./support/bound.js";
@@ -133,6 +133,43 @@ describe("subagent-inherit", () => {
         expect(probe.bodies!.at(-1)).not.toContain(LONG.slice(0, 400));
       } finally { await runtime.shutdown(); }
     }, 30_000);
+  });
+
+  describe("a continuation's settings, field by field", () => {
+    const held = { windowTokens: 1_000_000, compactAboveTokens: 900_000, keepTailRatio: 0.3, timeZone: "Asia/Shanghai" };
+
+    it.each([
+      ["nothing given", undefined, held],
+      ["one setting given: the others stay", { timeZone: "UTC" }, { ...held, timeZone: "UTC" }],
+      ["a new line: the window stays", { compactAboveTokens: 500_000 }, { ...held, compactAboveTokens: 500_000 }],
+      ["a new window: the line drawn for the old one goes", { windowTokens: 60_000 }, { windowTokens: 60_000, keepTailRatio: 0.3, timeZone: "Asia/Shanghai" }],
+      ["a setting given as undefined is not given", { windowTokens: undefined, timeZone: "UTC" } as never, { ...held, timeZone: "UTC" }],
+    ])("%s", (_name, asked, expected) => {
+      expect(continuedContext(held, asked)).toEqual(expected);
+    });
+
+    it("trust needs both: the dispatch had it, and the App says it again", () => {
+      const trusted = { ...held, projectTrusted: true as const };
+      expect(continuedContext(trusted, undefined)).toEqual(held);
+      expect(continuedContext(trusted, { projectTrusted: true })).toEqual(trusted);
+      expect(continuedContext(held, { projectTrusted: false })).toEqual({ ...held, projectTrusted: false });
+      for (const dispatched of [held, undefined]) {
+        expect(() => continuedContext(dispatched, { projectTrusted: true })).toThrow(expect.objectContaining({ code: "SUBAGENT_ESCALATION" }));
+      }
+    });
+
+    it("what the App changes after handing it over changes nothing", () => {
+      const asked = { homeInstructions: [{ path: "~/rules.md", text: "as handed over" }] };
+      const context = continuedContext(held, asked)!;
+      asked.homeInstructions[0]!.text = "changed";
+      expect(context.homeInstructions).toEqual([{ path: "~/rules.md", text: "as handed over" }]);
+    });
+
+    const root = (id: string) => ({ kind: "authorized-root" as const, id, revision: 1 });
+    it.each([["the same root", "a", true], ["another root", "b", undefined]] as const)("the record of a child on %s", (_name, child, expected) => {
+      expect(childContextRecipe({ rootRef: root("a"), childRootRef: root(child), parentContext: { projectTrusted: true }, windowTokens: 10, compactAboveTokens: 5,
+        continueWhenCompactionFails: undefined }).projectTrusted).toBe(expected);
+    });
   });
 
   describe("角色偏好只在本次授权内路由", () => {

@@ -408,7 +408,8 @@ export interface Runtime {
       /**
        * Left out, the attempt keeps the window settings of its dispatch (window, the line to compact at, what stays), also
        * after a restart. A field given here replaces that one; a new `windowTokens` drops the old `compactAboveTokens`.
-       * Project trust and instruction text are never recorded: give them again when this attempt is to have them.
+       * Instruction text is not recorded, and project trust is never carried on by itself: give them again when this
+       * attempt is to have them. Trust the dispatch did not have (another root, or a project not trusted then) is refused.
        */
       readonly context?: AgentContextOptions;
       /** Supply the summariser again for this attempt; without one only a registered `context-compaction` slot can sum up. */

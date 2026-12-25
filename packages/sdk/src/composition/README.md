@@ -105,7 +105,7 @@ Skill 调用从普通工具的当前可见集合取得父权限，包含当前 S
 
 `Runtime.subagents.continue` 的返回值包含该次新 Run 已冻结的 `policy`，与 `startAgentRun` 相同；消费 App 用此原引用标记审批来源，并可经 `loadPolicySnapshot(policy.ref.id)` 读回。它不改变权限，也不采用父 Run 的策略。
 
-续跑沿用派出时的窗口设置：派出那一刻的窗口、压缩线、保留比例、微压缩和时区随 `envelope.context` 登记落盘，`continue` 不给 `context` 就按它跑，重启后也一样。`context` 里给了哪一项就换哪一项；换了 `windowTokens`，原来那条压缩线不跟着来（线是照旧窗口画的）。摘要器、写后检查和项目信任、说明文字是 App 当下的东西，不落盘：续跑要有，就再给一次 `compactor`、`resolveCheck` 和 `context`。没给摘要器、槽里也没装时，放不下的历史仍以 `CONTEXT_BUDGET_EXCEEDED` 拒绝开跑，不发请求。
+续跑沿用派出时的窗口设置：派出那一刻的窗口、压缩线、保留比例、微压缩和时区随 `envelope.context` 登记落盘，`continue` 不给 `context` 就按它跑，重启后也一样。`context` 里给了哪一项就换哪一项；换了 `windowTokens`，原来那条压缩线不跟着来（线是照旧窗口画的）。摘要器、写后检查和项目信任、说明文字是 App 当下的东西，不自动沿用：续跑要有，就再给一次 `compactor`、`resolveCheck` 和 `context`。项目信任只能沿用派出时有的：派到另一个授权根上的子任务当时没有，续跑要它就以 `SUBAGENT_ESCALATION` 拒绝，所以别照搬父任务那份 `context`。没给摘要器、槽里也没装时，放不下的历史仍以 `CONTEXT_BUDGET_EXCEEDED` 拒绝开跑，不发请求。
 
 子开场保留唯一 user 委派原文；SDK 板操作协议独立 system（子代理 `heldStepNote` 落入 Dynamic `system` 区），不混入模型生成的标题。Context 将 system 作为 developer 必需项，Run 开场和出网同取 prompt-submit 后输入；显式续聊（`history: "session"`）从历史中不重放旧 Run 的 system 协议、Session 账仍只记录本轮新 `user`，但保留本轮调用方传入的 Static/Dynamic `system` 进入 `packContext` 以维持跨轮 KV-Cache 前缀一致。
 

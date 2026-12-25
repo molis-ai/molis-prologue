@@ -71,6 +71,7 @@ export async function continueSubagent(input: {
   }
   const requestedAgent = snapshotAgentRequest(input.agent);
   const requestedStart = snapshotRunRequest(input.start);
+  const context = continuedContext(handle.envelope?.context, input.context);
   const renewal = input.renewedRoot === undefined ? undefined : {
     previous: validateExactRef(input.renewedRoot.previous, "authorized-root"),
     current: validateExactRef(input.renewedRoot.current, "authorized-root"),
@@ -151,7 +152,6 @@ export async function continueSubagent(input: {
       child: handle.session, parentSession: handle.parentSession, childKey: handle.key, state,
       onHandback: (generation) => { authority = Object.freeze({ ...authority!, generation }); },
     }).catch(() => undefined);
-    const context = continuedContext(handle.envelope?.context, input.context);
     input.barrier?.hold(handle.session.id);
     const started = await input.startRun({
       session,
