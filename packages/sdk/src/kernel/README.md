@@ -10,7 +10,7 @@
 
 ## 不拥有
 
-任何状态机、任何 I/O。不认识 Session、Agent 或 Host 实现。审计投影和脱敏归 `observability/`——这里只提供错误的形状。
+任何状态机、任何 I/O。不认识 Session、Agent 或 Host 实现。审计投影和脱敏归 `observability/`——这里只提供错误的形状。认得出的密钥长什么样只有一份：`SECRET_TOKEN_SHAPES`（`core/secret-shapes.ts`），各处脱敏都从它来，App 自己脱敏时也从公开出口引用，不另抄一张。写前拦截（`workspace/core/secrets.ts`）误拦的代价不同，有意更窄。
 
 Host 时钟与依赖注入使用的既有 `ClockReading` 类型经 kernel API 和 SDK 根入口公开；类型公开不授予读取系统时钟或其他 Host 能力。
 
