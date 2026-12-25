@@ -359,12 +359,12 @@ export async function settleCollaborationAttempt(
 }
 
 /**
- * A top-level run bound to a step ends with subagents it dispatched in the background still running: the step waits on
- * them — on each one's step ending, or its asking a question from now on — so whichever comes first wakes the step again
- * (docs/slices/result-return.md). Nothing is armed when the step already has a continuation on its way, has moved on, or
- * nothing it dispatched is still running. Past the condition limit (`config.waits.maxConditions`) the children that already
- * ended untold go first — any one of them wakes the step at once — so none is skipped for the running ones; the running
- * ones left out are armed for by the run that wakes, and come back as reports, as before.
+ * A top-level run bound to a step ends with subagents it dispatched in the background still running: the step waits for
+ * all of them, and goes on before that only when one fails or asks a question (`early`), so work handed out in parts comes back
+ * to one round. Nothing is armed when the step already has a continuation on its way, has moved on, or nothing it dispatched
+ * is still running or ended untold. Past the condition limit (`config.waits.maxConditions`) the children that already ended
+ * untold go first, so none is skipped for the running ones; the ones left out are armed for by the run that wakes, and come
+ * back as reports, as before.
  */
 export async function armBackgroundWake(input: {
   readonly boards: RunBoard;
@@ -374,7 +374,7 @@ export async function armBackgroundWake(input: {
   readonly run: ExactRef<"run">;
   readonly binding: RunBinding;
   readonly nowMs: number;
-  /** The children whose end this run was already told of; one it dispatched that ended untold wakes the step at once. */
+  /** The children whose end this run was already told of; one it dispatched that ended untold is waited for with the rest. */
   readonly reminded: ReadonlySet<string>;
   readonly parked?: (child: Pick<SubagentHandle, "run" | "session">) => boolean;
   readonly unread?: (previous: readonly SubagentHandle[]) => Promise<ReadonlySet<string>>;
@@ -421,7 +421,7 @@ export async function armBackgroundWake(input: {
   if (armed.length < 1) return;
   const on = armed.map((one) => one.on);
   const names = armed.map((one) => one.name);
-  const said = `the subagents dispatched in the background: ${names.join(", ")} — whichever ends or asks first`;
+  const said = `the subagents dispatched in the background: ${names.join(", ")} — all of them, or sooner if one fails or asks`;
   await input.waits.arm({
     // A reply-only stop cancels that Run. The surviving children's wake belongs to the
     // current board step, so recovery must not retire it with the stopped reply.
@@ -429,7 +429,7 @@ export async function armBackgroundWake(input: {
     reason: generatedWaitReason(said, input.limits.maxReasonChars),
     arrangement: {
       scope: { kind: "board-step", board: binding.board, node: binding.node, generation: binding.generation },
-      on, mode: "any", until: "settled", onFailure: "continue", onEarlyContinue: "keep",
+      on, mode: "all", until: "settled", early: true, onFailure: "continue", onEarlyContinue: "keep",
       autoContinue: input.limits.autoContinue,
     },
   }, input.nowMs);

@@ -81,7 +81,11 @@ export interface CollaborationHost {
    * `startAgentRun({ agent: { idempotencyKey: continuation.requestKey }, collaboration: { board, node } })`，等待的结果已经进了
    * 那个会话的下一轮——回 Run；不起（没权限、预算不够、模型不可用、撤权）就回拒绝和原因码，接续记 `blocked`。
    * 现在不起、过后再说（会话正忙，或这个会话由 App 的另一部分自己起跑）就回 `later`：接续回 `eligible`，不记 `blocked`；那个会话下次
-   * 没有跑了再问一次，App 也可以随时用同一个请求键自己起。
+   * 没有跑了再问一次，App 也可以随时用同一个请求键自己起。忙的不是这个会话（存储占用、别的请求正在路上），等不到「没有跑了」，就带
+   * `again`：Runtime 自己隔一会儿再问，越问越慢（2 秒起，最长 30 秒），这期间同一会话又结束的等待等到那时一起走（开了 `continuationCoalesceMs` 就合成一次请求）。
+   * 要由本人决定就回 `held`：接续停在 `eligible`、原因写在接续上（`Continuation.reason`），到点不再问；本人用请求键起跑，或那个会话
+   * 又跑完一轮、App 调 `runtime.waits.askAgain`、重开之后，才再问。
+   * 同一个会话一次只问一件：上一次还没答，后到的排在后面。
    * 抛错或答复不合规矩按拒绝算（码 `HOST_FAILED`）。不给这一口，接续停在 `eligible`，App 看图事件自己起同一个键。
    */
   startContinuation?(request: ContinuationStartRequest): Promise<ContinuationStartAnswer>;
@@ -95,8 +99,10 @@ export interface ContinuationStartRequest {
   readonly scope: { readonly board: string; readonly node: string; readonly generation: number };
 }
 
-/** App 的答复：起了的那一跑，拒绝，或过后再说（原因码有界，同派出的拒绝）。 */
+/** App 的答复：起了的那一跑，拒绝，过后再说，或留给本人（原因码有界，同派出的拒绝）。 */
 export type ContinuationStartAnswer =
   | { readonly run: ExactRef<"run"> }
   | { readonly refused: { readonly code: string; readonly note?: string } }
-  | { readonly later: { readonly code: string; readonly note?: string } };
+  | { readonly later: { readonly code: string; readonly note?: string; /** Nothing in this session will tell when it is over: the Runtime asks again by itself. */ readonly again?: true } }
+  /** Left to the person, with why. */
+  | { readonly held: { readonly code: string; readonly note?: string } };
