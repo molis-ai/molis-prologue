@@ -369,6 +369,7 @@ export function assembleDomains(
     // Single calls historically send once. An explicit policy or chain opts them into Runtime recovery.
     modelRetry: (hasFallback: boolean) => hasFallback || input.defaults?.retry
       ? { policy: scope.defaults.retry, random } : undefined,
+    modelAnswers: input.modelAnswers,
     /*
      * 模型参数的默认档按**这条会话**冻住的配置算：装了包的会话拿包那
      * 一层，没装的拿 Runtime 那一份。显式给的盖它，合并在 Session 里做。

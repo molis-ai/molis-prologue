@@ -10,6 +10,7 @@ import {
   type ClockReading,
 } from "../../kernel/core/index.js";
 import {
+  checkedAnswerFields,
   logPolicy,
   commandDurationMs,
   HOST_CAPABILITIES,
@@ -43,6 +44,7 @@ import type {
   DispatchPermit,
   DispatchReceipt,
   EnterpriseNetworkDeclaration,
+  ModelAnswer,
   ModelNetworkHandle,
   ModelNetworkInspect,
   ModelNetworkPrepareInput,
@@ -140,6 +142,7 @@ export function createTauriHost(): PrologueHost {
         timeoutMs: input.timeoutMs,
         connectTimeoutMs: input.connectTimeoutMs,
         idleTimeoutMs: input.idleTimeoutMs,
+        ...(input.answerFields && { answerFields: checkedAnswerFields(input.answerFields) }),
         authScheme: input.authScheme,
         extraHeaders: input.extraHeaders ?? {},
         maxResponseBytes: input.maxResponseBytes,
@@ -177,6 +180,8 @@ export function createTauriHost(): PrologueHost {
         retryable?: unknown;
         retryAfterMs?: unknown;
         unanswered?: unknown;
+        idleTimedOut?: unknown;
+        answer?: unknown;
       };
       /*
        * 三个字段都**只认真值**。Host 少给一个、给了个字符串，都落到
@@ -192,6 +197,8 @@ export function createTauriHost(): PrologueHost {
         retryable: row.retryable === true,
         retryAfterMs,
         ...(row.unanswered === true ? { unanswered: true as const } : {}),
+        ...(row.idleTimedOut === true ? { idleTimedOut: true as const } : {}),
+        ...(row.answer === undefined || row.answer === null ? {} : { answer: readNativeAnswer(row.answer) }),
       };
     },
     /*
@@ -960,6 +967,18 @@ function readTextRange(raw: unknown, request: Pick<WorkspaceTextRequest, "lines"
       (partialFirstLine !== true || window || totalLines < 1 || lastLine !== Number(text.length > 0) || text.includes("\n"))) throw invalid();
   return { firstLine, lastLine, totalLines, truncated,
     ...(partialFirstLine === true && { partialFirstLine: true as const }) };
+}
+
+/** Only what the contract names; anything else in it means the native side is not the one this shell knows. */
+function readNativeAnswer(raw: unknown): ModelAnswer {
+  const { status, headers, rejection } = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
+  const holds = (value: unknown, one: (field: unknown) => boolean): value is Record<string, never> =>
+    typeof value === "object" && value !== null && !Array.isArray(value) && Object.values(value).every(one);
+  if (!Number.isInteger(status) || !holds(headers, field => typeof field === "string") ||
+      !holds(rejection, field => ["string", "number", "boolean"].includes(typeof field))) {
+    throw createPrologueError("HOST_RESPONSE_INVALID", "The Host's reading of a model answer was invalid.");
+  }
+  return { status: status as number, headers, rejection };
 }
 
 function readHandle(raw: unknown): ModelNetworkHandle {

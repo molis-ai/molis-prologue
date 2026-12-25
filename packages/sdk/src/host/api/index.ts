@@ -18,6 +18,8 @@ export type {
   InteractiveProgram,
   ModelAuthScheme,
   ModelNetworkHandle,
+  ModelAnswer,
+  ModelAnswerFields,
   ModelAttemptFailure,
   ModelDispatchAttempt,
   ModelNetworkMethod,

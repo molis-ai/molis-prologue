@@ -742,7 +742,7 @@ export interface StartRunInput {
    */
   readonly fallback?: readonly ModelTarget[];
   readonly timeoutMs?: number;
-  /** Optional inter-frame idle timeout (ms) overriding `config.model.idleTimeoutMs` for this call. */
+  /** How long (ms) the provider may stay silent: from the request having gone out to its first byte, and between bytes. Overrides `config.model.idleTimeoutMs` for this call. */
   readonly idleTimeoutMs?: number;
   /**
    * 拧过的旋钮。**协议不支持哪个就在发出前失败**——见
