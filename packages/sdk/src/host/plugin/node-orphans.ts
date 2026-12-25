@@ -48,16 +48,18 @@ export function endWithHost(group: number): void {
 }
 
 /**
- * The same for an App's own program. `group`: the pid of a running child this process started with `detached: true`, which makes it
- * the leader of a group of its own. The number goes to `kill -9 -<group>`, so one that names no such group is refused.
+ * The same for an App's own program. `group`: the pid of a child this process started with `detached: true`, which makes it the
+ * leader of a group of its own. Answers whether it is watched: not when no such group runs (it has already ended, or was not
+ * started detached), and never on Windows. The number goes to `kill -9 -<group>`, so one that can be no child's is refused.
  */
-export function endGroupWithHost(group: number): void {
-  let leads = false;
-  if (Number.isSafeInteger(group) && group > 1 && group !== process.pid && group !== process.ppid) {
-    try { leads = process.kill(process.platform === "win32" ? group : -group, 0); } catch { /* No such group, or not ours. */ }
+export function endGroupWithHost(group: number): boolean {
+  if (!Number.isSafeInteger(group) || group <= 1 || group === process.pid || group === process.ppid) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Name the process group of a child of this process.");
   }
-  if (!leads) throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Name a running child of this process that leads a process group of its own (detached: true).");
+  if (process.platform === "win32") return false;
+  try { process.kill(-group, 0); } catch { return false; }
   endWithHost(group);
+  return true;
 }
 
 /** The group has ended: its number may belong to someone else next. */

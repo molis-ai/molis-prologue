@@ -229,23 +229,32 @@ export class EffectDispatch {
       await rememberResult(knownClear ? "failed" : unknownOutcome(entry));
       throw error;
     }
-    let late: Promise<LateOutcome> | undefined;
+    /*
+     * The runner said that it does not know yet, and who will: from here on the change is not known however the runner itself
+     * ends, a plain error included. It may say so after its caller has already stopped waiting.
+     */
+    let handed: Promise<LateOutcome> | undefined, left = false;
+    const settleHanded = () => { if (permit !== undefined && handed !== undefined) void this.settleLate(ref, permit, handed).catch(() => undefined); };
+    const late = (outcome: Promise<LateOutcome>): void => {
+      if (handed !== undefined) return;
+      handed = outcome;
+      // Nobody may come to ask for it (the change ended some other way), and then its failing is nobody's news either.
+      outcome.catch(() => undefined);
+      if (left) settleHanded();
+    };
     try {
       assertScope(id, request);
       this.state.assertGranted(id, load(ref).entry);
-      await run(view(id, load(ref).entry), outcome => {
-        late ??= outcome;
-        // Nobody may come to ask for it (the change ended some other way), and then its failing is nobody's news either.
-        outcome.catch(() => undefined);
-      });
+      await run(view(id, load(ref).entry), late);
     } catch (error) {
-      const unknown = dispatchOutcomeUnknown(error);
+      const unknown = handed !== undefined || dispatchOutcomeUnknown(error);
       await rememberResult(unknown ? unknownOutcome(entry) : "failed");
       // 收成 `failed` 的（含读的「结果未知」）都在 Host 那边收口成失败，那一行不停在 `unknown`；真未知的写不收，留给对账。
       if (permit !== undefined && (!unknown || unknownOutcome(entry) === "failed")) {
         await this.authority?.closeDispatch({ permit, ok: false }).catch(() => undefined);
       }
-      if (permit !== undefined && unknown && late !== undefined) void this.settleLate(ref, permit, late).catch(() => undefined);
+      left = unknown;
+      if (left) settleHanded();
       throw error;
     }
     try {

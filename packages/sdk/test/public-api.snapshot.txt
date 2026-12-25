@@ -6560,7 +6560,7 @@ export interface NetworkDispatchOptions {
 }
 
 host/plugin/node-orphans.d.ts :: endGroupWithHost
-export declare function endGroupWithHost(group: number): void;
+export declare function endGroupWithHost(group: number): boolean;
 
 host/plugin/node-orphans.d.ts :: forgetGroup
 export declare function forgetGroup(group: number): void;

@@ -261,7 +261,7 @@ export interface ToolRunner {
     /**
      * A runner that stops waiting (cancelled, out of time) for something it already sent off, and will still learn how
      * that ended, hands that over here. A change left as "not known" is then settled by the Runtime itself. Only what is
-     * handed over counts: a runner that merely returns after its time was up may as well be saying that it stopped. Only for
+     * handed over counts, and from then on the change is not known, however the runner itself ends; a runner that merely returns after its time was up may as well be saying that it stopped. Only for
      * a change the invoker prepares; the owner of a `gate` settles its own.
      */
     readonly lateOutcome?: (outcome: Promise<LateOutcome>) => void;
@@ -1208,18 +1208,13 @@ export function createToolInvoker(input: {
             timeoutMs: registration.timeoutMs,
             run: async (_effect, late) => {
               deadline.resume();
-              // Handed over at any moment until the runner is done, also after the deadline has already ended the wait for it.
-              const outcome = Promise.withResolvers<LateOutcome>();
-              late(outcome.promise);
-              const unsaid = () => { outcome.resolve("unknown"); };
               let handed = false;
-              const lateOutcome = (told: Promise<LateOutcome>) => { handed = true; told.then(outcome.resolve, unsaid); };
+              const lateOutcome = (outcome: Promise<LateOutcome>) => { handed = true; late(outcome); };
               try {
-                const work = runOnce({ registration, args, abort, waitForInput, afterDispatch, lateOutcome, ...(effect.proposal.origin === undefined ? {} : { origin: effect.proposal.origin }), ...(request.callId === undefined ? {} : { callId: request.callId }),
-                  ...(signal === undefined ? {} : { signal }) }); // 归属只作关联（leave-plan 的等待由此认得出哪一跑）
-                const done = () => { if (!handed) unsaid(); };
-                work.then(done, done);
-                body = await deadline.race(work);
+                body = await deadline.race(runOnce({ registration, args, abort, waitForInput, afterDispatch, lateOutcome, ...(effect.proposal.origin === undefined ? {} : { origin: effect.proposal.origin }), ...(request.callId === undefined ? {} : { callId: request.callId }),
+                  ...(signal === undefined ? {} : { signal }) })); // 归属只作关联（leave-plan 的等待由此认得出哪一跑）
+                // Told to stop, it handed the outcome over and came back with words: the words are not the outcome.
+                if (handed && abort.requested()) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", `The tool "${registration.name}" stopped before it knew how its change ended.`);
               } finally {
                 deadline.clear();
               }

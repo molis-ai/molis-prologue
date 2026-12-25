@@ -78,6 +78,24 @@ describe("a change that ended after its caller stopped waiting", () => {
       expect(w.effect().state).toBe(state);
     });
 
+  it.each([["throws its own abort", "happened", "completed"], ["throws CANCELLED", "happened", "completed"], ["comes back with words", "not-happened", "failed"]] as const)(
+    "once it is handed over, how the runner itself stops says nothing: it %s, %s → %s", async (how, outcome, state) => {
+      const learned = Promise.withResolvers<LateOutcome>(), running = Promise.withResolvers<void>();
+      const w = await send(async ({ abort, lateOutcome }) => {
+        running.resolve();
+        await new Promise<void>(resolve => { abort!.subscribe(resolve); });
+        lateOutcome!(learned.promise);
+        if (how === "comes back with words") return "stopped part-way";
+        throw how === "throws CANCELLED" ? createPrologueError("CANCELLED", "stopped") : new DOMException("stopped", "AbortError");
+      }, { timeoutMs: 60_000 });
+      await running.promise;
+      await w.round.cancel();
+      await until(() => w.effect()?.state === "reconcile-required", "the change left as not known");
+      learned.resolve(outcome);
+      await until(() => w.effect().state === state, "the change settled by itself");
+      expect(await w.runtime.effects.inspectDispatch(w.effect().ref)).toMatchObject({ ok: outcome === "happened" });
+    });
+
   it("a runner that is told to stop and says so in words has not said that the change was made", async () => {
     const w = await send(({ abort }) => new Promise(resolve => { abort!.subscribe(() => { setTimeout(() => resolve("Cancelled; nothing was sent."), 60); }); }));
     await until(() => w.effect()?.state === "reconcile-required", "the change left as not known");
@@ -96,7 +114,7 @@ describe("a change that ended after its caller stopped waiting", () => {
       });
       await w.ended;
       await new Promise(resolve => setTimeout(resolve, 100));
-      expect(w.runtime.effects.openEffects().map(one => one.state)).toEqual(how === "is out of time" ? ["reconcile-required"] : []);
+      expect(w.runtime.effects.openEffects().map(one => one.state)).toEqual(["reconcile-required"]);
       expect(lost).toEqual([]);
     } finally { process.off("unhandledRejection", note); }
   });
