@@ -10,7 +10,8 @@ import { SECRET_TOKEN_SHAPES } from "./secret-shapes.js";
 const SECRET_REGEXES: readonly RegExp[] = [
   /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g,
   /\b(?:Bearer|Basic)\s+(?!\[redacted)[A-Za-z0-9._+/=-]{6,}/gi,
-  new RegExp(String.raw`\b(?:${SECRET_TOKEN_SHAPES.map(one => one.body).join("|")})\b`, "g"),
+  // One pass per shape: in a single pass the first token takes the start of one joined to it and leaves the rest of that one in the open.
+  ...SECRET_TOKEN_SHAPES.map(one => new RegExp(String.raw`\b(?:${one.body})\b`, "g")),
   /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g,
 ];
 

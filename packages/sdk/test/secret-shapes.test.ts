@@ -37,6 +37,12 @@ describe("one list of secret token shapes", () => {
     }
   });
 
+  it("of two tokens joined together neither is left in part", () => {
+    for (const first of [token("xoxb-", 20), token("AIza", 35)]) {
+      expect(redactSecrets(`before ${first}-${token("sk-proj-", 12)}_${token("", 6)}.${token("", 12)} after`).text).toMatch(/^before (?:\[redacted\]-?)+ after$/);
+    }
+  });
+
   it("ordinary words that only begin alike stay", () => {
     for (const text of ["npm_config_cache", "task-management", "pk-PK", "secret_name", "key-value", "risk-averse planning"]) expect(redactSecrets(text).text).toBe(text);
   });
