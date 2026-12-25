@@ -7,7 +7,6 @@ import { afterEach, describe, expect, it, beforeEach } from "vitest";
 import {
   createLocalMemoryAuthority,
   isTerminalEventType,
-  
   type MemoryAuthorizationRequest,
   type MemoryPolicyConfig,
   type Runtime,

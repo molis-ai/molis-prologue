@@ -15,7 +15,6 @@ export {
   type UiActPicture,
   type UiAction,
   type UiControl,
-  type UiControlDeps,
   type UiLimits,
   type UiProposal,
   type UiReceipt,

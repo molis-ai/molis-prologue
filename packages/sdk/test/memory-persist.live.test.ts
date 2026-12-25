@@ -9,7 +9,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createNodeHost } from "../src/node.js";
 import {
-  
   type PrologueError,
   type Runtime,
   type StoredMemory,

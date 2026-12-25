@@ -5,7 +5,6 @@ import { createPrologueError, createRuntime, type ModelEvent } from "../src/inde
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 import {
   DEFAULT_CODE_LIMITS,
-  
   runCodeScript,
   toolsNamedIn,
   type CodeLimits,

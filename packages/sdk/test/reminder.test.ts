@@ -6,7 +6,6 @@ import {
   collectReminders,
   DEFAULT_REMINDER_LIMITS,
   REMINDER_KINDS,
-  
   type Reminder,
 } from "../src/index.js";
 

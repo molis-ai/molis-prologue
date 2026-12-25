@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 import {
   readAgentMode,
   isCommandAllowed,
-  
   freezeStart,
   isToolAllowed,
   KNOWN_MODE_NAMES,

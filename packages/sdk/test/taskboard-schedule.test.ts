@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type BoardEvent, type NodeProposal, type PrologueError, type TaskBoard, type TaskNode } from "../src/index.js";
-import { createPrologueError } from "../src/kernel/core/index.js";
-import { boardOf, memoryRows } from "./support/boards.js";
+import { boardOf } from "./support/boards.js";
 import { createRunBoard, type RunBoard } from "../src/orchestration/core/taskboard.js";
 
 /** 「读 → 改 → 测」，一条链。 */
@@ -177,6 +176,18 @@ describe("增量改图", () => {
     // `b` 不再是可开工的了。
     expect(readyNodes(board).map((one) => one.id)).toEqual(["a"]);
     expect(board.nodes.find((one) => one.id === "b")?.state).toBe("not-started");
+  });
+
+  it("**汇合的一步等齐了才能开工**：只有一条支路做完还不算", async () => {
+    const boards = store();
+    let board = await boardOf(boards, FORK);
+    const done = async (nodeId: string) => {
+      board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId, to: "running" });
+      board = await boards.transition({ ref: board.ref, expectedVersion: board.version, nodeId, to: "succeeded" });
+      return board.nodes.find((one) => one.id === "join")?.state;
+    };
+    expect(await done("a")).toBe("not-started");
+    expect(await done("b")).toBe("ready");
   });
 
   it("**已经开工的不换依赖**", async () => {

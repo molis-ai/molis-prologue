@@ -5,7 +5,7 @@ import {
   type MemoryPolicyConfig, type MemoryPolicyContext, type MemoryPolicyRow, type MemoryPreset,
   type MemoryTaxonomy,
 } from "../src/memory/core/policy.js";
-import {  createRuntime, isTerminalEventType, type ModelEvent } from "../src/index.js";
+import { createRuntime, isTerminalEventType, type ModelEvent } from "../src/index.js";
 import { createMemoryAccess, memoryAccessTarget } from "../src/memory/core/access.js";
 import { createMemoryStoreOwner } from "../src/memory/core/memory.js";
 import { memoryFixture } from "./fixtures/memory-automatic-formation.js";

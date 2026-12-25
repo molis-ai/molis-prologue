@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createResourceStore } from "../src/resource/core/index.js";
-import { createSurfaceRefusal, createSystemToolRunner, createIgnoreRules, DEFAULT_RESOURCE_LIMITS, type Effect, type UiAction, type UiControl, type UiControlDeps, type UiExpectedTarget, type UiSurface } from "../src/index.js";
+import { createSurfaceRefusal, createSystemToolRunner, createIgnoreRules, DEFAULT_RESOURCE_LIMITS, type Effect, type UiAction, type UiControl, type UiExpectedTarget, type UiSurface } from "../src/index.js";
+import type { UiControlDeps } from "../src/ui-control/core/index.js";
 import { createNodeHost } from "../src/node.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 

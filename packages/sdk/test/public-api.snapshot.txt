@@ -589,7 +589,6 @@ MemoryScopeDecisions
 MemoryScopedPurgePreviewInput
 MemorySessionPurgePreviewInput
 MemorySessionPurgeSelection
-MemorySessionState
 MemorySourceIdentity
 MemorySourcePort
 MemorySourceRef
@@ -1062,7 +1061,6 @@ UiAction
 UiActPicture
 UiAssessment
 UiControl
-UiControlDeps
 UiExpectedTarget
 UiLimits
 UiProposal
@@ -7473,9 +7471,6 @@ export interface MemoryCallerContext {
 
 memory/core/access.d.ts :: MemoryRequestOrigin
 export type MemoryRequestOrigin = "model" | "app" | "policy";
-
-memory/core/access.d.ts :: MemorySessionState
-export type MemorySessionState = (ref: ExactRef<"session">) => Promise<"active" | "archived" | "purged" | undefined>;
 
 memory/core/candidate-sources.d.ts :: MemorySourceIdentity
 export interface MemorySourceIdentity extends MemorySourceRef {
@@ -14340,16 +14335,6 @@ export interface UiControl {
     }): Promise<UiReceipt>;
     close(ref: ExactRef<"ui-target">): Promise<UiTarget>;
     detach(ref: ExactRef<"ui-target">): Promise<void>;
-}
-
-ui-control/core/surface.d.ts :: UiControlDeps
-export interface UiControlDeps {
-    readonly chain: EffectChain;
-    readonly store: Pick<ResourceStore, "stage">;
-    readonly newId: () => string;
-    readonly limits?: UiLimits;
-    readonly screenshots?: ScreenshotPolicy;
-    readonly redactScreenshot?: (bytes: Uint8Array) => Promise<Uint8Array>;
 }
 
 ui-control/core/surface.d.ts :: UiExpectedTarget

@@ -14,7 +14,6 @@ import { mintRef, validateAppIdentity, validateExactRef } from "../src/kernel/co
 import { createEffectChain, resolvePosture } from "../src/effect-policy/core/index.js";
 import { createResourceStore } from "../src/resource/core/index.js";
 import {
-  
   prepareCompactionMemory,
   type MemoryRowStore,
   type MemoryScopeDecisions,
