@@ -108,6 +108,7 @@ export {
   type EffectRecoveryReport,
   type UnreadableRecord,
   type EffectRun,
+  type LateOutcome,
   type EffectState,
   type HostRecheck,
 } from "./chain.js";

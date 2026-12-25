@@ -450,6 +450,7 @@ isToolAllowed
 JsonOutput
 JsonSchema
 KNOWN_MODE_NAMES
+LateOutcome
 Lease
 leavePlan
 LedgerSlice
@@ -1209,6 +1210,8 @@ CommandDispatchGuard
 createNodeHost
 createNodeMcpAuthPort
 DEVELOPMENT_PACKAGE_HOSTS
+endWithHost
+forgetGroup
 NodeHost
 NodeHostOptions
 NodeMcpAuthOptions
@@ -4901,13 +4904,16 @@ export interface EffectRecoveryReport {
 }
 
 effect-policy/core/chain.d.ts :: EffectRun
-export type EffectRun = (effect: Effect) => Promise<void>;
+export type EffectRun = (effect: Effect, late: (outcome: Promise<LateOutcome>) => void) => Promise<void>;
 
 effect-policy/core/chain.d.ts :: EffectState
 export type EffectState = "prepared" | "awaiting-approval" | "authorized" | "dispatching" | "completed" | "denied" | "cancelled" | "failed" | "reconcile-required";
 
 effect-policy/core/chain.d.ts :: HostRecheck
 export type HostRecheck = (effect: Effect) => Promise<boolean> | boolean;
+
+effect-policy/core/chain.d.ts :: LateOutcome
+export type LateOutcome = "happened" | "not-happened" | "unknown";
 
 effect-policy/core/chain.d.ts :: UnreadableRecord
 export interface UnreadableRecord {
@@ -6551,6 +6557,12 @@ export interface NetworkDispatchOptions {
     readonly beforeModelDispatch?: (attempt?: ModelDispatchAttempt) => void | Promise<void>;
     readonly retryUnansweredModelCalls?: boolean;
 }
+
+host/plugin/node-orphans.d.ts :: endWithHost
+export declare function endWithHost(group: number): void;
+
+host/plugin/node-orphans.d.ts :: forgetGroup
+export declare function forgetGroup(group: number): void;
 
 host/plugin/node-outbound.d.ts :: NodeNetworkOptions
 export interface NodeNetworkOptions {
@@ -14287,6 +14299,7 @@ export interface ToolRunner {
         readonly origin?: EffectOrigin;
         readonly waitForInput?: <T>(work: Promise<T>) => Promise<T>;
         readonly afterDispatch?: (collect: () => Promise<ToolProduct>) => void;
+        readonly lateOutcome?: (outcome: Promise<LateOutcome>) => void;
         readonly onQuestion?: (question: InputQuestion) => void;
         readonly onQuestionClosed?: (closed: InputQuestionClosed) => void;
         readonly signal?: AbortSignal;

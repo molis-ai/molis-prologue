@@ -5,7 +5,7 @@ import {
   type ExactRef,
   type PrologueError,
 } from "../../kernel/core/index.js";
-import type { DispatchAuthority, Effect, EffectChain, Held } from './chain.js';
+import type { DispatchAuthority, Effect, EffectChain, Held, LateOutcome } from './chain.js';
 /**
  * The refusal for an effect that may not be dispatched. The model reads it as the tool's result, so it says who
  * refused: a person's own "no" is never told as a policy block, and the decision's internal reason code stays out.
@@ -75,6 +75,7 @@ interface DispatchState {
    * 才回 `true`、可以重写；别的 Runtime 已收口或记录没了回 `false`，不重写。
    */
   refreshStored(id: string, dispatches: number): Promise<boolean>;
+  reconcile: EffectChain['reconcile'];
 }
 /** The only dispatch/reconciliation path; state commits still use the chain's write lane. */
 export class EffectDispatch {
@@ -125,6 +126,22 @@ export class EffectDispatch {
       ...entry,
       state: receipt.ok === true ? "completed" : "failed",
     };
+  };
+  /**
+   * The change was left as "not known", and the one that carried it out now knows: the Host's row is closed with its receipt, and
+   * the change is reconciled with that same receipt. A person who settled it meanwhile has the last word; what cannot be
+   * written stays unknown, as after a restart.
+   */
+  private settleLate = async (ref: ExactRef<"effect">, permit: DispatchPermit, late: Promise<LateOutcome>): Promise<void> => {
+    const outcome = await late;
+    if (outcome !== "happened" && outcome !== "not-happened") return;
+    if (this.state.load(ref).entry.state !== "reconcile-required") return;
+    if (outcome === "not-happened") {
+      await this.state.reconcile(ref, { kind: "known-not-happened", why: "The one carrying it out never started it." });
+      return;
+    }
+    const receipt = await this.authority?.closeDispatch({ permit, ok: true });
+    if (receipt?.receiptId !== undefined) await this.state.reconcile(ref, { kind: "host-receipt", receiptId: receipt.receiptId });
   };
   dispatch: EffectChain['dispatch'] = async (ref, request) => {
     const { load, view, held, enqueue, persist, assertScope } = this.state;
@@ -212,10 +229,11 @@ export class EffectDispatch {
       await rememberResult(knownClear ? "failed" : unknownOutcome(entry));
       throw error;
     }
+    let late: Promise<LateOutcome> | undefined;
     try {
       assertScope(id, request);
       this.state.assertGranted(id, load(ref).entry);
-      await run(view(id, load(ref).entry));
+      await run(view(id, load(ref).entry), outcome => { late ??= outcome; });
     } catch (error) {
       const unknown = dispatchOutcomeUnknown(error);
       await rememberResult(unknown ? unknownOutcome(entry) : "failed");
@@ -223,6 +241,7 @@ export class EffectDispatch {
       if (permit !== undefined && (!unknown || unknownOutcome(entry) === "failed")) {
         await this.authority?.closeDispatch({ permit, ok: false }).catch(() => undefined);
       }
+      if (permit !== undefined && unknown && late !== undefined) void this.settleLate(ref, permit, late).catch(() => undefined);
       throw error;
     }
     try {

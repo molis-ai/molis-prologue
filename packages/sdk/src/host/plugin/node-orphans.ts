@@ -9,6 +9,7 @@
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { Socket } from "node:net";
+import { createPrologueError } from "../../kernel/core/index.js";
 
 const WATCH = `groups=
 while read -r change group; do
@@ -37,8 +38,14 @@ function start(): void {
   if (child.stdin instanceof Socket) child.stdin.unref();
 }
 
-/** From now on this process group ends when this process does, however it ends. */
+/**
+ * From now on this process group ends when this process does, however it ends. `group`: the pid of a child started as the
+ * leader of a group of its own (`detached: true`). Nothing else may be named here: the number goes to `kill -9 -<group>`.
+ */
 export function endWithHost(group: number): void {
+  if (!Number.isSafeInteger(group) || group <= 1 || group === process.pid) {
+    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Name the process group of a child of this process.");
+  }
   if (process.platform === "win32") return;
   watched.add(group);
   if (watcher) { say("+", group); return; }

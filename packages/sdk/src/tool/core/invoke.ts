@@ -22,6 +22,7 @@ import {
   type Effect,
   type EffectChain,
   type EffectGate,
+  type LateOutcome,
   type EffectOrigin,
   type EffectProposal,
   originStamp,
@@ -226,6 +227,12 @@ export function observationSourcesOf(result: object | string): readonly Observat
   return observationFacts(result)?.sources ?? [];
 }
 
+/** A runner given up on that returns after all did what it was asked. One that throws then was told to stop: that says nothing. */
+function lateReturn(work: Promise<ToolProduct> | undefined): Promise<LateOutcome> {
+  return (work ?? Promise.reject(new Error("never started"))).then(
+    product => typeof product !== "string" && product.unknownOutcome === true ? "unknown" : "happened", () => "unknown");
+}
+
 type ToolProduct =
   | string
   | { readonly text: string; readonly image?: Uint8Array; readonly imageRef?: never; readonly toolReferences?: readonly string[]; readonly unknownOutcome?: true }
@@ -257,6 +264,13 @@ export interface ToolRunner {
     readonly waitForInput?: <T>(work: Promise<T>) => Promise<T>;
     /** Collect a committed child result only after the original dispatch receipt is closed. */
     readonly afterDispatch?: (collect: () => Promise<ToolProduct>) => void;
+    /**
+     * A runner that stops waiting (cancelled, out of time) for something it already sent off, and will still learn how
+     * that ended, hands that over here before it throws. A change left as "not known" is then settled by the Runtime
+     * itself. Not needed by a runner that simply finishes late: its own return is taken the same way. Only for a change the
+     * invoker prepares; the owner of a `gate` settles its own.
+     */
+    readonly lateOutcome?: (outcome: Promise<LateOutcome>) => void;
     /** 问题打开后、开始等之前。同步处理器里立刻回答也不会丢。 */
     readonly onQuestion?: (question: InputQuestion) => void;
     /** 问题落定后、把结果交回模型之前（回答、过期、取消都算）。 */
@@ -1198,11 +1212,16 @@ export function createToolInvoker(input: {
           await input.effects.dispatch(effect.ref, {
             recheck,
             timeoutMs: registration.timeoutMs,
-            run: async () => {
+            run: async (_effect, late) => {
               deadline.resume();
+              let handedOver: Promise<LateOutcome> | undefined;
+              let work: Promise<ToolProduct> | undefined;
               try {
-                body = await deadline.race(runOnce({ registration, args, abort, waitForInput, afterDispatch, ...(effect.proposal.origin === undefined ? {} : { origin: effect.proposal.origin }), ...(request.callId === undefined ? {} : { callId: request.callId }),
+                body = await deadline.race(work = runOnce({ registration, args, abort, waitForInput, afterDispatch, lateOutcome: outcome => { handedOver ??= outcome; }, ...(effect.proposal.origin === undefined ? {} : { origin: effect.proposal.origin }), ...(request.callId === undefined ? {} : { callId: request.callId }),
                   ...(signal === undefined ? {} : { signal }) })); // 归属只作关联（leave-plan 的等待由此认得出哪一跑）
+              } catch (error) {
+                late(handedOver ?? lateReturn(work));
+                throw error;
               } finally {
                 deadline.clear();
               }

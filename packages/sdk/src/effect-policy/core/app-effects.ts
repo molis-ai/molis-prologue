@@ -84,7 +84,7 @@ export function appEffects(chain: EffectChain, clock: () => Promise<ClockReading
       }
       return chain.dispatch(exact, {
         recheck: async effect => { const current = await recheck(effect); ready(); return current === true; },
-        run: effect => { ready(); return run(effect); },
+        run: (effect, late) => { ready(); return run(effect, late); },
         ...(timeoutMs !== undefined && { timeoutMs }),
       });
     },

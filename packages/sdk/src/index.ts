@@ -338,6 +338,7 @@ export type {
   AppEffectProposal,
   EffectKind,
   EffectOrigin,
+  LateOutcome,
   EffectProposal,
   EffectReceipt,
   EffectRecoveryReport,

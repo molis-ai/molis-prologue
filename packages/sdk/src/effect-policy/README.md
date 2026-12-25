@@ -155,6 +155,8 @@ if (checked.ok) {
 }
 ```
 
+`dispatch` 的 `run` 第二个参数 `late` 收「晚到的结果」：这一笔停在 `reconcile-required` 之后，动手的那一方确知结果，就先关 Host 那一行，再走同一个 `reconcile`。
+
 派出超时和明确需要对账的错误共用同一判断。进程清场据此判断是否还可能存在子进程。普通启动被拒保持失败，未知写不重放。
 
 提交前用 validateQuestionnaireAnswer(pending.questions, answers)。应用配置的答案预算随冻结问题进入同一条存储记录。开题后更改配置不改变这次等待，模型 schema 不新增 maxOtherChars 或 maxReferenceChars。
