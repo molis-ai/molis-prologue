@@ -155,7 +155,7 @@ if (checked.ok) {
 }
 ```
 
-`dispatch` 的 `run` 第二个参数 `late` 收「晚到的结果」：这一笔停在 `reconcile-required` 之后，动手的那一方确知结果，就先关 Host 那一行，再走同一个 `reconcile`。
+`dispatch` 的 `run` 第二个参数 `late` 收「晚到的结果」：这一笔停在 `reconcile-required` 之后，动手的那一方确知结果，就先关 Host 那一行，再走同一个 `reconcile`。收了口的由 `runtime.effects.subscribeSettled` 告诉 App；收成做成的，同一棵会话树里正在跑的 Run 会收到「已经做完，别再做」。
 
 派出超时和明确需要对账的错误共用同一判断。进程清场据此判断是否还可能存在子进程。普通启动被拒保持失败，未知写不重放。
 

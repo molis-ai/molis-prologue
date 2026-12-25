@@ -4757,6 +4757,7 @@ export interface AppEffects extends Pick<EffectChain, "get" | "find" | "openEffe
     unreadableRecords(): readonly import("./chain.js").UnreadableRecord[];
     resolveUnreadable(ref: ExactRef<"effect"> | ExactRef<"pending">, proof?: Parameters<EffectChain["reconcile"]>[1]): Promise<void>;
     waitForDecision(ref: ExactRef<"effect">, signal?: AbortSignal): Promise<Effect>;
+    subscribeSettled(listener: (effect: Effect) => void): () => void;
 }
 
 effect-policy/core/approval-policy.d.ts :: ApprovalPolicy
@@ -6558,8 +6559,8 @@ export interface NetworkDispatchOptions {
     readonly retryUnansweredModelCalls?: boolean;
 }
 
-host/plugin/node-orphans.d.ts :: endWithHost
-export declare function endWithHost(group: number): void;
+host/plugin/node-orphans.d.ts :: endGroupWithHost
+export declare function endGroupWithHost(group: number): void;
 
 host/plugin/node-orphans.d.ts :: forgetGroup
 export declare function forgetGroup(group: number): void;

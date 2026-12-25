@@ -137,7 +137,7 @@ export class EffectDispatch {
     if (outcome !== "happened" && outcome !== "not-happened") return;
     if (this.state.load(ref).entry.state !== "reconcile-required") return;
     if (outcome === "not-happened") {
-      await this.state.reconcile(ref, { kind: "known-not-happened", why: "The one carrying it out never started it." });
+      await this.state.reconcile(ref, { kind: "known-not-happened", why: "The one carrying it out reported that it did not happen." });
       return;
     }
     const receipt = await this.authority?.closeDispatch({ permit, ok: true });
@@ -233,7 +233,11 @@ export class EffectDispatch {
     try {
       assertScope(id, request);
       this.state.assertGranted(id, load(ref).entry);
-      await run(view(id, load(ref).entry), outcome => { late ??= outcome; });
+      await run(view(id, load(ref).entry), outcome => {
+        late ??= outcome;
+        // Nobody may come to ask for it (the change ended some other way), and then its failing is nobody's news either.
+        outcome.catch(() => undefined);
+      });
     } catch (error) {
       const unknown = dispatchOutcomeUnknown(error);
       await rememberResult(unknown ? unknownOutcome(entry) : "failed");

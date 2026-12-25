@@ -264,7 +264,7 @@ Tauri Host 目前不支持 `program`，带着它的请求报 `HOST_CAPABILITY_MI
 
 正常退出和听得见的信号由 Host 自己停掉还在跑的命令。`SIGKILL` 和崩溃没有这个机会：Node Host 在 macOS、Linux 上另有一个很小的守望进程，知道哪些进程组在跑，Host 一没（正常退出也算，那时它们已经先收到停止信号）就在 1 秒后结束还没走的；Windows 由命令伴随程序负责。
 
-App 自己起的本机程序（Git、语言服务）用同一个守望进程：`import { endWithHost, forgetGroup } from "@prologue/sdk/node"`，把以 `detached: true` 起的子进程 pid 登记进去，它结束后再撤掉。只收自己子进程的组号；`0`、`1` 和本进程一律拒。Windows 上不起作用。
+App 自己起的本机程序（Git、语言服务）用同一个守望进程：`import { endWithHost, forgetGroup } from "@prologue/sdk/node"`，把以 `detached: true` 起的子进程 pid 登记进去，它结束后再撤掉。只收本进程起的、还在跑的、自成一组的子进程；没有这个组、`0`、`1`、本进程和父进程一律拒。它结束后号码可能归别人，所以一定要撤。Windows 上不起作用。
 
 后台输出的 cursor / stderrCursor 是两路原始字节的下一位置，滑窗丢失分开报告。交互调用传 stderrCursor 时只释放已确认前缀，省略时维持一次性交付。Host 在 UTF-8 字符未完整时保留尾巴，退出后交付最后字节。
 

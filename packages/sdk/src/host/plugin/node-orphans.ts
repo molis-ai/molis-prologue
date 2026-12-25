@@ -38,19 +38,26 @@ function start(): void {
   if (child.stdin instanceof Socket) child.stdin.unref();
 }
 
-/**
- * From now on this process group ends when this process does, however it ends. `group`: the pid of a child started as the
- * leader of a group of its own (`detached: true`). Nothing else may be named here: the number goes to `kill -9 -<group>`.
- */
+/** From now on this process group ends when this process does, however it ends. */
 export function endWithHost(group: number): void {
-  if (!Number.isSafeInteger(group) || group <= 1 || group === process.pid) {
-    throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Name the process group of a child of this process.");
-  }
   if (process.platform === "win32") return;
   watched.add(group);
   if (watcher) { say("+", group); return; }
   start();
   for (const one of watched) say("+", one);
+}
+
+/**
+ * The same for an App's own program. `group`: the pid of a running child this process started with `detached: true`, which makes it
+ * the leader of a group of its own. The number goes to `kill -9 -<group>`, so one that names no such group is refused.
+ */
+export function endGroupWithHost(group: number): void {
+  let leads = false;
+  if (Number.isSafeInteger(group) && group > 1 && group !== process.pid && group !== process.ppid) {
+    try { leads = process.kill(process.platform === "win32" ? group : -group, 0); } catch { /* No such group, or not ours. */ }
+  }
+  if (!leads) throw createPrologueError("RUNTIME_OPTIONS_INVALID", "Name a running child of this process that leads a process group of its own (detached: true).");
+  endWithHost(group);
 }
 
 /** The group has ended: its number may belong to someone else next. */

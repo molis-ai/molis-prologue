@@ -30,8 +30,12 @@ describe("an App's own programs end with a process that is killed outright", () 
     expect(running(forgotten)).toBe(true);
   }, 20_000);
 
-  it("takes the group of a child only: never every process, this one, or no number", () => {
-    for (const group of [0, 1, -1, 1.5, Number.NaN, process.pid]) {
+  it("takes the group of a running child only: never every process, this one, its parent, or a number that leads no group", async () => {
+    const attached = spawn("/bin/sh", ["-c", "sleep 30"], { stdio: "ignore" });
+    onTestFinished(() => { attached.kill("SIGKILL"); });
+    const gone = spawn("/bin/sh", ["-c", "exit 0"], { stdio: "ignore", detached: true });
+    await once(gone, "exit");
+    for (const group of [0, 1, -1, 1.5, Number.NaN, process.pid, process.ppid, ...(process.platform === "win32" ? [] : [attached.pid!, gone.pid!])]) {
       expect(() => endWithHost(group)).toThrow(expect.objectContaining({ code: "RUNTIME_OPTIONS_INVALID" }));
     }
   });

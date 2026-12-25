@@ -33,6 +33,6 @@ export function createNodeMcpAuthPort(host: NodeHost, now: () => number, options
  * The App's own local programs (Git, a language server) end with this process too when it is killed outright, as this Host's
  * commands do: the same one watcher. Name a group once it runs, and forget it once it has ended.
  */
-export { endWithHost, forgetGroup } from "./host/plugin/node-orphans.js";
+export { endGroupWithHost as endWithHost, forgetGroup } from "./host/plugin/node-orphans.js";
 
 export { DEVELOPMENT_PACKAGE_HOSTS } from "./host/plugin/node-command-network.js";
