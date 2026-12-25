@@ -8,6 +8,8 @@ import { boundedNote } from "./taskboard-contract.js";
 import type { Continuation, RunBinding, RunBoard, TaskNode } from "./taskboard.js";
 
 export const DEFAULT_CONTINUATION_COALESCE_MS = 0;
+/** The first and the longest pause before asking again about a session nothing will tell of (`later.again`). */
+const ASK_AGAIN_MS = { first: 2_000, most: 30_000 };
 type StartStep = Pick<ContinuationStartRequest, "scope" | "continuation">;
 
 /**
@@ -21,7 +23,8 @@ type StartStep = Pick<ContinuationStartRequest, "scope" | "continuation">;
  *   `auto` 且 App 给了 `startContinuation`：占成 `start`，请 App 起跑；App 用请求键起跑时由开跑那一步认出来、记 `started`。
  *   拒绝记 `blocked`。没有那一口：停在 `eligible`，App 看图事件自己用同一个键起。
  * - **一个会话同时只起一轮**：那个会话此刻有一跑在跑或正在开，先不问 App；App 答「过后再说」（`later`）也一样——接续回 `eligible`
- *   记在这里，等那个会话没有跑了（`sessionIdle`）再走一次。只在内存里：重开之后 `resume` 本来就把每条 `eligible` 的走一遍。
+ *   记在这里，等那个会话没有跑了（`sessionIdle`）再走一次；带 `again` 的隔一会儿自己再走，留给本人的（`held`）不按时间走。只在内存里：
+ *   重开之后 `resume` 本来就把每条 `eligible` 的走一遍。同一个会话一次只问一件。
  *
  * Runtime 不带自己的「第二种」起跑实现：新跑只由 App 起。
  */
@@ -55,13 +58,16 @@ export interface ContinuationDriver {
   close(): void;
   /** 这个会话没有跑在跑、也没有正在开的了：为它先放着的接续再走一次。 */
   sessionIdle(session: string): Promise<void>;
+  /** App 说可以再问了：先放着的、留给本人的都再走一次；不给会话就是全部。 */
+  askAgain(session?: string): Promise<void>;
 }
 
 interface DeferredStart {
   readonly board: string;
   readonly node: string;
   readonly session: string;
-  phase: "asking" | "notified" | "idle-needed";
+  /** `next`: another of its session's is being asked for. `held`: the App left it to the person. */
+  phase: "asking" | "notified" | "idle-needed" | "next" | "held";
 }
 
 interface Live {
@@ -98,6 +104,30 @@ export function createContinuationDriver(deps: {
   let ready = false;
   /** Eligible continuations put by until their session is free (busy, or the App said later), by request key. */
   const deferred = new Map<string, DeferredStart>();
+
+  /** Sessions being asked for, and those to be asked for again after a pause (`cancel` while one is running), with its length. */
+  const asking = new Set<string>();
+  const pauses = new Map<string, { readonly ms: number; readonly cancel?: () => void }>();
+  const pausing = (session: string): boolean => pauses.get(session)?.cancel !== undefined;
+  const askLater = (session: string): void => {
+    const before = pauses.get(session);
+    if (!ready || before?.cancel) return;
+    const ms = before === undefined ? ASK_AGAIN_MS.first : Math.min(ASK_AGAIN_MS.most, before.ms * 2);
+    pauses.set(session, { ms, cancel: armBoundedTimeout(ms, () => {
+      pauses.set(session, { ms });
+      void pushDeferred(one => one.session === session && one.phase === "idle-needed");
+    }) });
+  };
+  /** Answered some other way, or asked for now: the next pause is the first again. */
+  const endPause = (session: string): void => { pauses.get(session)?.cancel?.(); pauses.delete(session); };
+  const pushDeferred = async (which: (one: DeferredStart) => boolean): Promise<void> => {
+    for (const [key, one] of [...deferred]) {
+      if (deferred.get(key) !== one || !which(one)) continue;
+      deferred.delete(key);
+      if (stepOf(one.board, one.node)?.continuation?.requestKey !== key) continue;
+      await driver.push(one.board, one.node).catch((error: unknown) => deps.onFailure("continuation-push", error));
+    }
+  };
 
   const stepOf = (board: string, node: string): TaskNode | undefined => {
     try {
@@ -175,17 +205,24 @@ export function createContinuationDriver(deps: {
     if (!ready || !first) return;
     current();
     const session = first.continuation.target.session.id;
-    if (deps.sessionBusy?.(session)) {
+    const busy = deps.sessionBusy?.(session) === true;
+    if (busy || asking.has(session)) {
       for (const one of steps) {
         const { board, node } = one.scope;
-        deferred.set(one.continuation.requestKey, { board, node, session, phase: "idle-needed" });
+        deferred.set(one.continuation.requestKey, { board, node, session, phase: busy ? "idle-needed" : "next" });
       }
       return;
     }
-    await startWithHost({ boards, host: deps.host, live, deferred, pushOnce, stepOf, onFailure: deps.onFailure }, steps, () => {
-      current();
-      if (!ready) throw createPrologueError("RUNTIME_NOT_READY", "The runtime closed before the continuation could start.");
-    });
+    asking.add(session);
+    try {
+      await startWithHost({ boards, host: deps.host, live, deferred, pushOnce, stepOf, askLater, endPause, onFailure: deps.onFailure }, steps, () => {
+        current();
+        if (!ready) throw createPrologueError("RUNTIME_NOT_READY", "The runtime closed before the continuation could start.");
+      });
+    } finally {
+      asking.delete(session);
+      await pushDeferred(one => one.session === session && one.phase === "next");
+    }
   };
   const drain = async (session: string, steps: readonly StartStep[]) => {
     const current = await deps.authorizeSession?.(mintRef("session", session)) ?? (() => undefined);
@@ -250,6 +287,16 @@ export function createContinuationDriver(deps: {
     }
     if (!ready || deferred.has(continuation.requestKey)) return;
     const one = { continuation, scope: { board, node, generation: step.generation } };
+    if (continuation.auto && pausing(continuation.target.session.id)) {
+      // The session is asked for again shortly: this goes with it, so one round reads them all.
+      await materialOnce(continuation, one.scope);
+      current();
+      if (!stillEligible() || deferred.has(continuation.requestKey)) return;
+      if (pausing(continuation.target.session.id)) {
+        deferred.set(continuation.requestKey, { board, node, session: continuation.target.session.id, phase: "idle-needed" });
+        return;
+      }
+    }
     if (delay > 0 && continuation.auto && deps.host?.startContinuation && !deps.sessionBusy?.(continuation.target.session.id)) {
       collect(one);
       return;
@@ -260,6 +307,16 @@ export function createContinuationDriver(deps: {
     current();
     if (!stillEligible() || !continuation.auto || deferred.has(continuation.requestKey)) return;
     await offer([one], current);
+  };
+
+  /** Whatever was put off may be possible now. What is being asked for this moment is looked at once it is answered. */
+  const nowPossible = async (which: (one: DeferredStart) => boolean): Promise<void> => {
+    for (const one of deferred.values()) {
+      if (!which(one)) continue;
+      if (one.phase === "asking") one.phase = "notified";
+      else if (one.phase !== "notified") endPause(one.session);
+    }
+    await pushDeferred(one => which(one) && (one.phase === "idle-needed" || one.phase === "held"));
   };
 
   const driver: ContinuationDriver = {
@@ -360,23 +417,15 @@ export function createContinuationDriver(deps: {
       }
     },
 
-    async sessionIdle(session) {
-      for (const [key, one] of [...deferred]) {
-        if (one.session !== session || deferred.get(key) !== one) continue;
-        if (one.phase !== "idle-needed") {
-          one.phase = "notified";
-          continue;
-        }
-        deferred.delete(key);
-        if (stepOf(one.board, one.node)?.continuation?.requestKey !== key) continue;
-        await driver.push(one.board, one.node).catch((error: unknown) => deps.onFailure("continuation-push", error));
-      }
-    },
+    sessionIdle: session => nowPossible(one => one.session === session),
+
+    askAgain: session => nowPossible(one => session === undefined || one.session === session),
 
     close() {
       ready = false;
       for (const window of windows.values()) window.cancel();
       windows.clear();
+      for (const session of [...pauses.keys()]) endPause(session);
       deferred.clear();
     },
 
@@ -409,6 +458,8 @@ interface StartContext {
   readonly pushOnce: (board: string, node: string) => Promise<void>;
   readonly deferred: Map<string, DeferredStart>;
   readonly stepOf: (board: string, node: string) => TaskNode | undefined;
+  readonly askLater: (session: string) => void;
+  readonly endPause: (session: string) => void;
   readonly onFailure: (what: string, error: unknown) => void;
 }
 
@@ -451,9 +502,10 @@ async function startWithHost(at: StartContext, steps: readonly StartStep[], asse
   const forget = (one: ClaimedStep) => {
     if (deferred.get(one.continuation.requestKey) === one.pending) deferred.delete(one.continuation.requestKey);
   };
-  const release = async (one: ClaimedStep, refusal?: { code: string; note?: string }) => {
+  const release = async (one: ClaimedStep, answer?: ContinuationStartAnswer) => {
     try {
-      await boards.releaseContinuation({ ...location(one), ...(refusal ? { to: "blocked", reason: refusal } : { to: "eligible" }) });
+      await boards.releaseContinuation({ ...location(one), ...(answer && "refused" in answer ? { to: "blocked", reason: answer.refused }
+        : { to: "eligible", ...(answer && "held" in answer && { reason: answer.held }) }) });
     } catch (error) {
       forget(one);
       if (!conflict(error)) throw error;
@@ -531,8 +583,8 @@ async function startWithHost(at: StartContext, steps: readonly StartStep[], asse
         }
         if (one === first) accepted = true;
       } else if (owns(one)) {
-        await release(one, "refused" in answer ? answer.refused : undefined);
-        if ("later" in answer && deferred.get(continuation.requestKey) === one.pending) retry.push(one);
+        await release(one, answer);
+        if (!("refused" in answer) && deferred.get(continuation.requestKey) === one.pending) retry.push(one);
       }
     } catch (error) {
       if (!conflict(error)) failure ??= { error };
@@ -552,9 +604,12 @@ async function startWithHost(at: StartContext, steps: readonly StartStep[], asse
   const wake = stale === undefined && retry.some(one => one.pending.phase === "notified");
   const waiting = new Set(retry);
   for (const one of held) {
-    if (!wake && waiting.has(one)) one.pending.phase = "idle-needed";
+    if (!wake && waiting.has(one)) one.pending.phase = "held" in answer ? "held" : "idle-needed";
     else forget(one);
   }
+  const { session } = first.pending;
+  if ("later" in answer && answer.later.again && !wake && stale === undefined) at.askLater(session);
+  else at.endPause(session);
   if (stale !== undefined) throw stale.error;
   if (wake) {
     assertCurrent();
@@ -572,7 +627,7 @@ async function startWithHost(at: StartContext, steps: readonly StartStep[], asse
  */
 function readAnswer(answer: unknown): ContinuationStartAnswer {
   type Reason = { code?: unknown; note?: unknown };
-  const one = answer as { run?: { kind?: unknown; id?: unknown }; refused?: Reason; later?: Reason } | undefined;
+  const one = answer as { run?: { kind?: unknown; id?: unknown }; refused?: Reason; later?: Reason & { again?: unknown }; held?: Reason } | undefined;
   if (one?.run?.kind === "run" && typeof one.run.id === "string") return { run: mintRef("run", one.run.id) };
   const reason = (said: Reason | undefined): { code: string; note?: string } | undefined => {
     const code = said?.code, note = said?.note;
@@ -584,8 +639,10 @@ function readAnswer(answer: unknown): ContinuationStartAnswer {
   };
   // 带了 `refused` 就按拒绝读：码不合规是整条答复认不出（`HOST_FAILED`），不改按 `later` 走。
   if (one?.refused !== undefined) return { refused: reason(one.refused) ?? { code: "HOST_FAILED" } };
+  const held = reason(one?.held);
+  if (held !== undefined) return { held };
   const later = reason(one?.later);
-  if (later !== undefined) return { later };
+  if (later !== undefined) return { later: { ...later, ...(one?.later?.again === true && { again: true }) } };
   return { refused: { code: "HOST_FAILED" } };
 }
 

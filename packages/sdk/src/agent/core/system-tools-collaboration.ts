@@ -264,7 +264,7 @@ export function collaborationTools(tool: ToolContext) {
           input.waits.yieldTo(dispatched.handle.ref);
           return `${who} ${dispatched.handle.ref.id}${where} is ${progress}; this run yields now, and this step goes on when the child asks or ends (wait ${waited.parked.ref.id})`;
         }
-        return `${who} ${dispatched.handle.ref.id}${where} is ${progress}; its result will come back on its own, or await-subagents collects it sooner`;
+        return `${who} ${dispatched.handle.ref.id}${where} is ${progress}; its result will come back on its own. After your turn ends you go on once everything you sent to the background is in, or sooner if one fails or asks; await-subagents collects a result before that`;
       }
       return summarize(dispatched.report);
     },

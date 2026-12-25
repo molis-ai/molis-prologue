@@ -391,7 +391,7 @@ describe("subagent-writeback", () => {
       const step = stepOf(runtime, at.collaboration);
       expect(step.continuation?.state).toBe("armed");
       const wait = runtime.waits.get(step.wait!.ref.id)!;
-      expect([wait.mode, wait.until, wait.onFailure, wait.on.length, wait.on[0]?.kind === "node" && wait.on[0].asks !== undefined]).toEqual(["any", "settled", "continue", 1, true]);
+      expect([wait.mode, wait.until, wait.onFailure, wait.on.length, wait.on[0]?.kind === "node" && wait.on[0].asks !== undefined]).toEqual(["all", "settled", "continue", 1, true]);
       parentDone.resolve();
       await waitUntil(() => started.length === 1);
       expect((await terminal(started[0]!)).type).toBe("completed");
@@ -514,41 +514,44 @@ describe("subagent-writeback", () => {
       } finally { first.resolve(); second.resolve(); await runtime.shutdown(); }
     });
 
-    it("RR-06 两个后台孩子、只有一个结束：第一个一结束就叫醒，不等另一个；那一跑只带结束那个的回报", async () => {
-      const parentDone = deferred();
-      const never = deferred();
+    it("RR-06 三个后台孩子先后结束：全部结束才叫醒一次，那一跑同时带着三份回报", async () => {
+      const ends = [deferred(), deferred(), deferred()];
       const { host, bodies } = routedHost({
         script: {
-          parent: [dispatchChild({ background: true, idempotencyKey: "kid-a", instruction: "CHILD: A" }),
-            dispatchChild({ background: true, idempotencyKey: "kid-b", instruction: "CHILD: B" }), says("parent is done for now")],
-          child: [says("CHILD result: the first one done"), says("CHILD result: the second one done")],
-          woken: [says("one is in")],
+          parent: ["A", "B", "C"].map(key => dispatchChild({ background: true, idempotencyKey: `kid-${key}`, instruction: `CHILD: ${key}` })).concat([says("parent is done for now")]),
+          child: [says("CHILD result: first"), says("CHILD result: second"), says("CHILD result: third")],
+          woken: [says("all of them are in")],
         },
-        hold: (who, nth) => (who !== "child" ? undefined : nth === 0 ? parentDone.promise : never.promise),
+        hold: (who, nth) => (who === "child" ? ends[nth]!.promise : undefined),
       });
       const { runtime, rootRef, start, started, at } = await bootWithApp(host);
-      const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "p-two", mode: "build" } });
+      const { run } = await runtime.startAgentRun({ ...at, rootRef, start, agent: { idempotencyKey: "p-three", mode: "build" } });
       expect((await terminal(run)).type).toBe("completed");
-      await waitUntil(() => stepOf(runtime, at.collaboration).continuation?.state === "armed");
-      expect(runtime.waits.get(stepOf(runtime, at.collaboration).wait!.ref.id)?.on).toHaveLength(2);
-      parentDone.resolve();
+      await waitUntil(() => stepOf(runtime, at.collaboration).continuation?.state === "armed" && bodies.filter(one => one.who === "child").length === 3);
+      expect(runtime.waits.get(stepOf(runtime, at.collaboration).wait!.ref.id)?.on).toHaveLength(3);
+      for (const [index, one] of ends.entries()) {
+        expect(started).toHaveLength(0);
+        one.resolve();
+        await waitUntil(() => runtime.subagents.list().filter(child => child.state === "completed").length === index + 1);
+        await settleTick();
+      }
       await waitUntil(() => started.length === 1);
       expect((await terminal(started[0]!)).type).toBe("completed");
+      await settleTick();
+      expect(started).toHaveLength(1);
       const wokenBody = bodies.find((one) => one.who === "woken")?.body ?? "";
-      expect(wokenBody).toContain("CHILD result: the first one done");
-      expect(wokenBody).not.toContain("CHILD result: the second one done");
-      expect(runtime.subagents.list().filter((one) => one.state === "running")).toHaveLength(1);
-      never.resolve();
+      for (const word of ["first", "second", "third"]) expect(wokenBody.split(`CHILD result: ${word}`)).toHaveLength(2);
+      expect(runtime.ledgerFailures).toEqual([]);
       await runtime.shutdown();
     });
 
-    it.each(["at-reply", "step-first"] as const)("RR-06 第二个孩子在父续轮回复时交回，结果另行唤醒且只交付一次 %s", async timing => {
+    it.each(["at-reply", "step-first"] as const)("RR-06 一个孩子失败就先叫醒，另一个在那一轮回复时交回：结果另行唤醒且只交付一次 %s", async timing => {
       const first = deferred(), second = deferred(), replying = deferred(), finish = deferred();
       const { host, bodies } = routedHost({
         script: {
           parent: ["A", "B"].map(key => dispatchChild({ background: true, idempotencyKey: key, instruction: "CHILD: " + key })).concat([says("delegated")]),
-          child: [says("first proof"), says("later proof")],
-          woken: [says("first arrived"), says("both arrived")],
+          child: [undefined as never, says("later proof")],
+          woken: [says("one failed"), says("both arrived")],
         },
         hold(who, nth) {
           if (who === "child") return nth === 0 ? first.promise : second.promise;
@@ -575,7 +578,7 @@ describe("subagent-writeback", () => {
           second.resolve();
         } else {
           second.resolve();
-          await waitUntil(() => runtime.subagents.list().every(item => item.state === "completed"));
+          await waitUntil(() => runtime.subagents.list().every(item => item.state !== "running"));
           finish.resolve();
         }
         await waitUntil(() => started.length >= 2);
