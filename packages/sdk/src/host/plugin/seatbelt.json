@@ -47,6 +47,10 @@
     "(deny file-write-unlink file-clone (path-ancestors (param \"{NAME}\")))",
     "(deny file-read* file-test-existence file-map-executable process-exec file-write* file-clone (subpath (param \"{NAME}\")))"
   ],
+  "readOnly": [
+    "(deny file-write* (subpath (param \"{NAME}\")))",
+    "(deny file-write-unlink (path-ancestors (param \"{NAME}\")))"
+  ],
   "repository": [
     "(deny file-write* (regex #\"/\\.[gG][iI][tT](/|$)\"))",
     "(deny file-read* file-test-existence file-map-executable process-exec (require-all (regex #\"/\\.[gG][iI][tT]/\") (require-not (regex #\"/\\.[gG][iI][tT]/[hH][eE][aA][dD]$\"))))",

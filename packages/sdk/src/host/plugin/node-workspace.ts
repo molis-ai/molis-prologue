@@ -58,7 +58,11 @@ export class NodeWorkspace {
   /** App 点名的路径里，磁盘上就在原处的那些（存在、中间没有链接）：解析一次，之后沿用。 */
   private readonly privateInPlace = new Map<string, readonly string[]>();
 
-  constructor(private readonly hostDirs: readonly string[] = [], private readonly privatePaths: () => readonly string[] = () => []) {}
+  constructor(
+    private readonly hostDirs: readonly string[] = [],
+    private readonly privatePaths: () => readonly string[] = () => [],
+    private readonly readOnlyPaths: () => readonly string[] = () => [],
+  ) {}
 
   /**
    * 每次操作开头（`authorize`、`rootPath`）问一遍：App 点名的那几处会变。逐个文件检索时每读一个文件都要问，整份名单重新解析
@@ -256,6 +260,7 @@ export class NodeWorkspace {
     options?: { readonly removal?: boolean; readonly command?: boolean },
   ): string {
     const target = this.resolveInsideForWrite(rootId, relativePath, options?.command === true ? "command" : "write");
+    this.assertChangeable(target, options?.removal === true);
     if (options?.removal === true && this.holdsHostDir(target)) {
       throw createPrologueError(
         "ROOT_PATH_PROTECTED",
@@ -263,6 +268,16 @@ export class NodeWorkspace {
       );
     }
     return target;
+  }
+
+  /** App 点名只读的那几处：读照常，写、建、删、挪都拒；会删会挪的，连它们的上级也拒。每次写都现问。 */
+  private assertChangeable(target: string, removal: boolean): void {
+    const key = comparableKey(target);
+    const held = this.readOnlyPaths().flatMap(settledPaths).map(foldPath)
+      .some((path) => inside(path, key) || (removal && inside(key, path)));
+    if (held) {
+      throw createPrologueError("ROOT_PATH_PROTECTED", "The App keeps that path read-only: it can be read, but not changed, removed or moved through the workspace.");
+    }
   }
 
   /**
@@ -637,14 +652,14 @@ export function settledPaths(path: string): string[] {
   return [...new Set([settledPath(at), join(settledPath(dirname(at)), basename(at))])];
 }
 
-/** App 点名的私有路径。没有这个选项就没有；有就必须答对，答错的那一次操作或命令不做。 */
-export function appPrivatePaths(ask: (() => readonly string[]) | undefined): () => readonly string[] {
+/** App 点名的路径（私有的、只读的）。没有这个选项就没有；有就必须答对，答错的那一次操作或命令不做。 */
+export function appPaths(option: "privatePaths" | "readOnlyPaths", ask: (() => readonly string[]) | undefined): () => readonly string[] {
   if (ask === undefined) return () => [];
   return () => {
     let paths: unknown;
     try { paths = ask(); } catch { paths = undefined; }
     if (!Array.isArray(paths) || !paths.every((path) => typeof path === "string" && isAbsolute(path))) {
-      throw createPrologueError("RUNTIME_OPTIONS_INVALID", "privatePaths must return absolute paths.");
+      throw createPrologueError("RUNTIME_OPTIONS_INVALID", `${option} must return absolute paths.`);
     }
     return paths;
   };

@@ -476,6 +476,7 @@ export function wireRunCollaborators(
       ]),
       ...(launch.grants === undefined ? {} : { grants: launch.grants }),
       ...(launch.startInput.resolveCheck && { resolveCheck: launch.startInput.resolveCheck }),
+      ...(launch.startInput.resolveBatchChecks && { resolveBatchChecks: launch.startInput.resolveBatchChecks }),
       ...(launch.runTool === undefined ? {} : { runTool: launch.runTool }),
       frozen,
       config,

@@ -1,7 +1,7 @@
 export { sliceLines } from "./workspace/api/index.js";
 export type { LineWindow, WorkspaceRead } from "./workspace/api/index.js";
 export { createSystemToolRunner } from "./agent/api/index.js";
-export { afterWriteCheckReceiptKey, checkAfterWriteCommand, type CheckCommand, type AfterWriteCommandCheck, type WriteCheckContext, type ResolveCheck, isAfterWriteCheckOperationKey } from "./agent/api/index.js";
+export { afterWriteCheckReceiptKey, checkAfterWriteCommand, type CheckCommand, type AfterWriteCommandCheck, type WriteCheckContext, type ResolveCheck, type BatchChange, type BatchCheckContext, type ResolveBatchChecks, isAfterWriteCheckOperationKey } from "./agent/api/index.js";
 export {
   findDeferredTools,
   splitDeferredTools,

@@ -147,6 +147,7 @@ import {
   type AgentControl,
   type KnownModeName,
   type AgentStartInput,
+  type ResolveBatchChecks,
   type ResolveCheck,
 } from "../../agent/core/index.js";
 import type { SubagentRunOptions } from "../../agent/core/index.js";
@@ -405,6 +406,8 @@ export interface Runtime {
       readonly start: StartRunInput;
       /** Supply the current App resolver again for this new attempt, including after a restart. */
       readonly resolveCheck?: ResolveCheck;
+      /** Likewise. */
+      readonly resolveBatchChecks?: ResolveBatchChecks;
       /**
        * Left out, the attempt keeps the window settings of its dispatch (window, the line to compact at, what stays), also
        * after a restart. A field given here replaces that one; a new `windowTokens` drops the old `compactAboveTokens`.
@@ -778,6 +781,11 @@ export interface Runtime {
     readonly agent: AgentStartInput;
     /** Select one command after a confirmed write or edit. The SDK waits for its receipt and children inherit this callback. */
     readonly resolveCheck?: ResolveCheck;
+    /**
+     * Select the commands to run once all the tools of one model reply have ended, for the files it wrote and the commands it ran. Their
+     * results go back to the model together, before its next request. Children inherit this callback, each for its own replies.
+     */
+    readonly resolveBatchChecks?: ResolveBatchChecks;
     readonly runTool?: ToolRunner;
     /**
      * Ephemeral Run-scoped dynamic tools (overlaying any Session-level `tools`). Never mutates the global

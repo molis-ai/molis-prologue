@@ -74,3 +74,5 @@
 ### 写后检查的精确授权
 
 一次落盘许可本身不授予执行权。App 已另行取得检查许可时，通过 `{ what: "after-write-check", rootRef, path, cwd, timeoutMs, executable, argv }` 预授权。程序按原值比较，`argv` 必须给完整列表并逐项全等，只认前台。范围取写入的相对路径、授权根及其修订、检查运行目录、实际时限。值由 App 用 `checkAfterWriteCommand` 取得。PermissionPort 可返回同范围候选。没有命中仍按原策略决定，拒绝、地板和沙箱检查照常。自动记住本次检查时保留上述限定。普通命令匹配器语义保持不变。
+
+一次回复之后的检查（`resolveBatchChecks`）不对应某一次写入，这种匹配对它不生效，按普通命令授权。

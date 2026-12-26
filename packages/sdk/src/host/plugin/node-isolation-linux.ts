@@ -100,6 +100,22 @@ async function hostSockets(masks: Map<string, Mask>, signal: AbortSignal): Promi
   }
 }
 
+/**
+ * The App's read-only paths inside a writable tree. Every folder above one becomes a mount point of its own, still writable: Linux
+ * refuses to rename a mount point, so the folder cannot be moved away and another put in its place.
+ */
+function readOnlyBinds(mounts: readonly Mount[], paths: readonly string[]): string[] {
+  const held = new Set<string>(), above = new Set<string>();
+  for (const path of paths) {
+    const tree = mounts.filter(mount => within(path, mount.path)).at(-1);
+    if (!tree?.write || lstatSync(path, { throwIfNoEntry: false }) === undefined || lstatSync(path).isSymbolicLink()) continue;
+    held.add(path);
+    for (let dir = dirname(path); dir !== tree.path && within(dir, tree.path); dir = dirname(dir)) above.add(dir);
+  }
+  const byDepth = (a: string, b: string) => a.length - b.length;
+  return [...[...above].sort(byDepth).flatMap(dir => ["--bind", dir, dir]), ...[...held].sort(byDepth).flatMap(path => ["--ro-bind", path, path])];
+}
+
 // Mounts are already ordered from parents to children. The workspace is scanned even for read-only Git diagnostics.
 // Returns the paths it hides.
 async function protections(
@@ -175,6 +191,7 @@ export async function linuxLaunch(
   root: string, cwd: string, store: string, command: Launch,
   signal: AbortSignal, grants?: SandboxGrants, repo?: RepositoryAccess,
   caches: readonly string[] = [], temp?: string, privatePaths: readonly string[] = [], own?: ProgramAccess,
+  readOnlyPaths: readonly string[] = [],
 ): Promise<Launch> {
   const mounts: Mount[] = [{ path: root, write: !repo?.diagnosticArgv && !hasPathSegment(root, "node_modules") }];
   const args = linux.base.filter(arg => arg !== "--unshare-net" || !own?.openNetwork);
@@ -201,6 +218,7 @@ export async function linuxLaunch(
       if (path === "/" || within(path, store) || hitsHardSensitive(path) || hasPathSegment(path, ".git")) throw denied();
       args.push(write ? "--bind" : "--ro-bind", path, path);
     }
+    args.push(...readOnlyBinds(mounts, readOnlyPaths));
     hidden = await protections(args, root, mounts, [store, ...privatePaths], signal, repo);
   } catch {
     signal.throwIfAborted();

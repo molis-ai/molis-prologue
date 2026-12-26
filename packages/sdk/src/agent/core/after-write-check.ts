@@ -19,7 +19,7 @@ import { type CommandResult, exitOutcome, NO_EXIT_CODE } from "./command-outcome
 
 /** 写后检查的 `operationKey` 都是它后面跟一个次序。 */
 const OPERATION_KEY_PREFIX = "after-write-check:";
-const OPERATION_KEY = /^after-write-check:[1-9][0-9]*$/;
+const OPERATION_KEY = /^after-write-check:[1-9][0-9]*(?:\.[1-9][0-9]*)?$/;
 
 /**
  * 一次写后检查的 `operationKey`：这一份执行器里的第几次写后检查。它进命令的指纹，也在审查资源（`workspace-command`）上；
@@ -55,6 +55,8 @@ export interface CheckCommand {
   readonly argv: readonly string[];
   readonly cwd?: string;
   readonly timeoutMs?: number;
+  /** Written to the command's standard input, which is then closed. Part of what is reviewed. */
+  readonly stdin?: string;
 }
 
 /** The SDK supplies the identity of the write that actually landed. */
@@ -72,10 +74,13 @@ export interface WriteCheckContext {
 export type ResolveCheck = (context: WriteCheckContext) => Promise<CheckCommand | { readonly unchecked: string }>;
 
 export type AfterWriteCommandCheck =
-  | { readonly ok: true; readonly command: Required<CheckCommand> }
-  | { readonly ok: false; readonly reason: "program-name" | "program-denied" | "arguments" | "directory" | "protected-directory" | "timeout" };
+  | { readonly ok: true; readonly command: ReadyCheck }
+  | { readonly ok: false; readonly reason: "program-name" | "program-denied" | "arguments" | "directory" | "protected-directory" | "timeout" | "stdin" };
 
-type CheckLimits = { readonly maxTimeoutMs?: number; readonly commandTimeoutMs?: number };
+/** A check as it will run: its folder and time limit filled in. */
+export type ReadyCheck = Required<Omit<CheckCommand, "stdin">> & Pick<CheckCommand, "stdin">;
+
+export type CheckLimits = { readonly maxTimeoutMs?: number; readonly commandTimeoutMs?: number };
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -83,7 +88,7 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 /** No PATH, filesystem or process access. Pass the effective tool maximum and workspace default for this Run. */
 export function checkAfterWriteCommand(input: unknown, limits: CheckLimits = {}): AfterWriteCommandCheck {
   if (!isRecord(input)) return { ok: false, reason: "program-name" };
-  const { executable, argv, cwd, timeoutMs } = input;
+  const { executable, argv, cwd, timeoutMs, stdin } = input;
   if (!isCommandToken(executable) || /[\\/]/.test(executable) || executable === "." || executable === ".." || /^[a-z]:/i.test(executable)) {
     return { ok: false, reason: "program-name" };
   }
@@ -106,7 +111,9 @@ export function checkAfterWriteCommand(input: unknown, limits: CheckLimits = {})
   if (typeof duration !== "number" || !Number.isInteger(duration) || duration < 1 || !Number.isInteger(maximum) || maximum < 1) {
     return { ok: false, reason: "timeout" };
   }
-  return { ok: true, command: Object.freeze({ executable, argv: Object.freeze(args), cwd: inside, timeoutMs: Math.min(duration, maximum) }) };
+  if (stdin !== undefined && typeof stdin !== "string") return { ok: false, reason: "stdin" };
+  return { ok: true, command: Object.freeze({ executable, argv: Object.freeze(args), cwd: inside, timeoutMs: Math.min(duration, maximum),
+    ...(stdin === undefined ? {} : { stdin }) }) };
 }
 
 const refusal = {
@@ -116,9 +123,10 @@ const refusal = {
   directory: "cwd is outside the authorized root or invalid",
   "protected-directory": "cwd is protected metadata",
   timeout: "timeoutMs must be a positive whole number of milliseconds",
+  stdin: "stdin must be text",
 } as const;
 
-function readCheckAnswer(answer: unknown, limits: CheckLimits): { readonly command: Required<CheckCommand> } | { readonly unchecked: string } {
+export function readCheckCommand(answer: unknown, limits: CheckLimits): { readonly command: ReadyCheck } | { readonly unchecked: string } {
   if (!isRecord(answer) || ("unchecked" in answer && "executable" in answer)) {
     return { unchecked: "the checker must return a command or an unchecked reason" };
   }
@@ -135,11 +143,10 @@ function readCheckAnswer(answer: unknown, limits: CheckLimits): { readonly comma
  * 问执行器，等到它答、这一跑停下、或过了本轮的解析时限，先到的算。后两种把信号递给执行器，它迟到的回答丢掉，
  * 不起进程；这一跑已经停了就不问。
  */
-async function askChecker(
-  check: NonNullable<SystemToolInput["afterWrite"]>,
-  context: Omit<WriteCheckContext, "signal">,
+export async function askChecker<Read>(
+  check: { readonly answerWithinMs: number; readonly ask: (signal: AbortSignal) => Promise<unknown>; readonly read: (answer: unknown) => Read },
   run: AbortSignal | undefined,
-): Promise<ReturnType<typeof readCheckAnswer>> {
+): Promise<Read | { readonly unchecked: string }> {
   if (run?.aborted === true) return { unchecked: STOPPED };
   const asking = new AbortController();
   let why: string | undefined;
@@ -159,10 +166,10 @@ async function askChecker(
     giveUp(`the checker did not answer within ${check.answerWithinMs} ms`),
   );
   try {
-    const answering = Promise.resolve().then(() => check.resolveCheck(Object.freeze({ ...context, signal: asking.signal })));
+    const answering = Promise.resolve().then(() => check.ask(asking.signal));
     void answering.catch(() => undefined);
     const answer = await Promise.race([answering, givenUp]);
-    return why === undefined ? readCheckAnswer(answer, check) : { unchecked: why };
+    return why === undefined ? check.read(answer) : { unchecked: why };
   } catch (error) {
     // 执行器的原话可能带路径或正文，只回码。
     return { unchecked: isPrologueError(error) ? `${error.code}: ${error.safeMessage}` : "the checker's executor failed" };
@@ -189,23 +196,22 @@ export async function checkAfterWrite(
   operationKey: string,
   signal: AbortSignal | undefined,
 ): Promise<string | CommandResult> {
-  const { input, mutatorOf } = tool;
-  const notChecked = (why: string) => `not checked: ${why}`;
+  const { input } = tool;
   const sessionRef = tool.input.session?.();
   const runRef = tool.input.run?.();
   if (!input.rootRef) return notChecked("no workspace");
-  const read = await askChecker(check, {
+  const context: Omit<WriteCheckContext, "signal"> = {
     path: written.path, operationKey, rootRef: Object.freeze({ ...input.rootRef }),
     ...(call.callId === undefined ? {} : { writeCallId: call.callId }),
     ...(sessionRef === undefined ? {} : { session: Object.freeze({ ...sessionRef }) }),
     ...(runRef === undefined ? {} : { run: Object.freeze({ ...runRef }) }),
+  };
+  const read = await askChecker({
+    answerWithinMs: check.answerWithinMs,
+    ask: (asking) => check.resolveCheck(Object.freeze({ ...context, signal: asking })),
+    read: (answer) => readCheckCommand(answer, check),
   }, signal);
   if ("unchecked" in read) return notChecked(read.unchecked);
-  const { executable, argv, cwd, timeoutMs } = read.command;
-  const line = [executable, ...argv].join(" ");
-  if (input.limits !== undefined && !isCommandAllowed(input.limits, line)) {
-    return notChecked(`the "${input.limits.mode}" mode runs only named diagnostics`);
-  }
   /*
    * 递下去的只有「谁在要」和「怎么等人」。写入那一层的加严说的是写入那一笔，不是这条命令；命令自己的
    * 规则和审查在链上照常走。
@@ -214,16 +220,47 @@ export async function checkAfterWrite(
     ...(call.gate.origin === undefined ? {} : { origin: call.gate.origin }),
     ...(call.gate.awaitApproval === undefined ? {} : { awaitApproval: call.gate.awaitApproval }),
   };
+  return runCheckCommand(tool, read.command, {
+    operationKey, written, runSignal: check.runSignal,
+    ...(gate === undefined ? {} : { gate }),
+    // 回执挂在写入那次调用上。**一次写入只有这一张**：每次写入只走到这里一次。
+    ...(call.callId === undefined ? {} : { receiptKey: afterWriteCheckReceiptKey(call.callId) }),
+  }, signal);
+}
+
+const notChecked = (why: string) => `not checked: ${why}`;
+
+/** 核过的一条检查：过审查、跑、记回执，回它的事实。盯着一次写入的那种带上写入回执，许可只认那一次写的那个文件。 */
+export async function runCheckCommand(
+  tool: ToolContext,
+  command: ReadyCheck,
+  as: {
+    readonly operationKey: string;
+    readonly receiptKey?: string;
+    readonly written?: PatchReceipt;
+    readonly gate?: EffectGate;
+    readonly runSignal: () => AbortSignal | undefined;
+  },
+  signal: AbortSignal | undefined,
+): Promise<string | CommandResult> {
+  const { input, mutatorOf } = tool;
+  const { operationKey, written, gate } = as;
+  const { executable, argv, cwd } = command;
+  const line = [executable, ...argv].join(" ");
+  if (input.limits !== undefined && !isCommandAllowed(input.limits, line)) {
+    return notChecked(`the "${input.limits.mode}" mode runs only named diagnostics`);
+  }
   let plan: ReturnType<ReturnType<typeof mutatorOf>["prepareCommand"]>;
   let receipt: Awaited<ReturnType<ReturnType<typeof mutatorOf>["runCommand"]>>;
   try {
     const at = await input.now();
     if (signal?.aborted === true) return notChecked(STOPPED);
     const writer = mutatorOf();
-    plan = prepareWriteCheck(writer, written, { executable, argv, cwd, timeoutMs, operationKey });
+    const planned = { ...command, operationKey };
+    plan = written === undefined ? writer.prepareCommand(planned) : prepareWriteCheck(writer, written, planned);
     const stop = () => {
       // Run 取消由 abortForeground 接管。仅外层工具到期时，不打断同一跑的其他命令。
-      if (!check.runSignal()?.aborted) void writer.cancelCommand(plan.commandId, "timed-out").catch(() => undefined);
+      if (!as.runSignal()?.aborted) void writer.cancelCommand(plan.commandId, "timed-out").catch(() => undefined);
     };
     signal?.addEventListener("abort", stop, { once: true });
     try {
@@ -235,11 +272,10 @@ export async function checkAfterWrite(
     if (isPrologueError(error) && error.code === "EFFECT_RECONCILE_REQUIRED") throw error;
     return notChecked(isPrologueError(error) ? `${error.code}: ${error.safeMessage}` : "the command failed");
   }
-  // 回执挂在写入那次调用上。**一次写入只有这一张**：每次写入只走到这里一次。
   let unsaved = "";
-  if (call.callId !== undefined && input.onCommandReceipt !== undefined) {
+  if (as.receiptKey !== undefined && input.onCommandReceipt !== undefined) {
     try {
-      await input.onCommandReceipt(afterWriteCheckReceiptKey(call.callId), { kind: WORKSPACE_COMMAND_RECEIPT_KIND, version: 1,
+      await input.onCommandReceipt(as.receiptKey, { kind: WORKSPACE_COMMAND_RECEIPT_KIND, version: 1,
         rootRef: input.rootRef!, executable, argv, receipt });
     } catch {
       unsaved = "\nreceipt: not saved (the check ran; its receipt could not be stored)";
