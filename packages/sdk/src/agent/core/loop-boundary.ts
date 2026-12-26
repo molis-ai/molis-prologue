@@ -157,7 +157,8 @@ export async function refreshObservations(input: ObservationScope, history: Agen
     // An independent skill declaration has no paired call on the wire. Removing it leaves the user's task intact.
     if (record.skillAccess && record.kind === "text" && !record.toolRound && !record.attachHere) continue;
     const { resourceRef: _gone, skillAccess: _access, observationIds: _sources, origin, ...rest } = record;
-    if (lost === "content" || (record.rereadable && !record.failed)) {
+    // Without its stored whole, what was given of it stays word for word.
+    if (lost === "content") {
       // The line a finished step would leave quotes the same output: it goes with it.
       const { reminderStart: _offset, [dispatchReceipt]: _receipt, receipt: _line, settled: _settled, ...withdrawn } = rest;
       history[kept++] = { ...withdrawn, text: "[The full observation is no longer available.]", failed: true, preserve: true };

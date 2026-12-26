@@ -325,7 +325,11 @@ export function createManagedResourceStore(
   publishedRecords?: PublishedResourceStore,
 ) {
   const staged = new Map<string, Staged>();
-  const published = new Map<string, { handle: ResourceHandle; bytes: Uint8Array; grant?: ObservationGrant }>();
+  const published = new Map<string, { handle: ResourceHandle; bytes: Uint8Array }>();
+  /** Under what each tool output was given to a model. Outlives its bytes: the session goes on quoting it. */
+  const grants = new Map<string, ObservationGrant>();
+  /** The outputs taken back since. */
+  const withdrawn = new Set<string>();
   // 已持久发布、字节在 Host 加密体里的句柄。**不把整份正文装回这张表。**
   const storedPublished = new Map<string, ResourceHandle>();
   // 已确认撤销 / 丢弃的 id。迟到的持久提交不能再把它变回可读。
@@ -351,6 +355,7 @@ export function createManagedResourceStore(
   let stopWaiting: AbortController | undefined;
   let conflict = false;
   const rowFor = (id: string): LineageRow => {
+    if (withdrawn.has(id)) return { id, withdrawn: true };
     const link = links.get(id), expiresAtMs = expiries.get(id);
     return { id, ...(link === undefined ? {} : { link }), ...(expiresAtMs === undefined ? {} : { expiresAtMs }) };
   };
@@ -527,6 +532,11 @@ export function createManagedResourceStore(
   // its physical disposal. Failed GC keeps the expired record for a subsequent attempt.
   const remove = (ref: ExactRef<"resource">, explicit: boolean): Promise<void> => {
     const held = revoking.get(ref.id);
+    // An id nothing here knows can still be an output from before a restart.
+    if (explicit && (grants.has(ref.id) || !(blocked.has(ref.id) || staged.has(ref.id) || published.has(ref.id) || storedPublished.has(ref.id) || hostBacked.has(ref.id)))) {
+      withdrawn.add(ref.id);
+      flush(ref.id);
+    }
     if (held) {
       if (explicit) hide(ref);
       return held;
@@ -943,7 +953,8 @@ export function createManagedResourceStore(
         if (links.delete(id)) changed.add(id);
       };
       const loaded = await persistence?.load() ?? [];
-      for (const { id, link, expiresAtMs } of loaded) {
+      for (const { id, link, expiresAtMs, withdrawn: takenBack } of loaded) {
+        if (takenBack) { withdrawn.add(id); continue; }
         if (blocked.has(id)) continue;
         if (!link && expiresAtMs === undefined) { changed.add(id); continue; }
         if (storedPublished.has(id) || !link) continue;
@@ -1049,16 +1060,16 @@ export function createManagedResourceStore(
   // No label or user-provided reference confers authority. Only the owner of a real tool
   // result can bind its scope and only while that in-memory result exists.
   const resolveObservation = (id: string, scope: string, visible: Parameters<ObservationAccess["available"]>[2], nowMs: number) => {
-    const held = published.get(id);
-    if (!held?.grant || held.grant.scope !== scope || blocked.has(id) || !held.grant.sources.every(one => visible(one.name, one.binding))) {
+    const held = published.get(id), grant = grants.get(id);
+    if (!held || !grant || grant.scope !== scope || blocked.has(id) || !grant.sources.every(one => visible(one.name, one.binding))) {
       throw createPrologueError("RESOURCE_NOT_PUBLISHED", "No available tool output in this scope has that reference.");
     }
     // Pages carry their original result and all inherited sources, including
     // through a recipe. Check the flat set; never follow a recursive grant graph.
-    for (const { name } of held.grant.sources) {
+    for (const { name } of grant.sources) {
       if (typeof name === "string" || !("resource" in name)) continue;
       const source = published.get(name.resource);
-      if (!source?.grant || source.grant.scope !== scope || blocked.has(name.resource)) {
+      if (!source || grants.get(name.resource)?.scope !== scope || blocked.has(name.resource)) {
         throw createPrologueError("RESOURCE_NOT_PUBLISHED", "A source of this output is no longer available.");
       }
       life.assertUsable(source.handle.ref, nowMs);
@@ -1069,7 +1080,13 @@ export function createManagedResourceStore(
   const observations: ObservationAccess = {
     remember(ref, grant) {
       const held = published.get(ref.id);
-      if (held && held.handle.ref.revision === ref.revision && !held.grant) held.grant = grant;
+      if (held && held.handle.ref.revision === ref.revision && !grants.has(ref.id)) grants.set(ref.id, grant);
+    },
+    stands(id, scope, visible) {
+      const given = (one: string) => !withdrawn.has(one) && grants.get(one)?.scope === scope;
+      if (!withdrawn.has(id) && !grants.has(id)) return undefined;
+      return given(id) && grants.get(id)!.sources.every(({ name, binding }) => visible(name, binding) &&
+        (typeof name === "string" || !("resource" in name) || given(name.resource)));
     },
     available(id, scope, visible, nowMs, maxBytes) {
       try {

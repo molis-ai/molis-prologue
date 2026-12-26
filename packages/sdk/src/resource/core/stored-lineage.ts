@@ -8,6 +8,8 @@ export interface LineageRow {
   readonly id: string;
   readonly link?: LineageLink;
   readonly expiresAtMs?: number;
+  /** A tool output the App took back. What the session says of it may not be quoted after a restart either. */
+  readonly withdrawn?: true;
 }
 export interface ResourcePersistence {
   load(): Promise<readonly LineageRow[]>;
@@ -20,6 +22,7 @@ function decode(id: string, row: Readonly<Record<string, unknown>>): LineageRow 
   if (expiresAtMs !== undefined && (typeof expiresAtMs !== "number" || !Number.isFinite(expiresAtMs))) return;
   const deadline = expiresAtMs === undefined ? {} : { expiresAtMs };
   const child = mintRef("resource", id);
+  if (role === "withdrawn") return { id, withdrawn: true };
   if (role === "retention" && expiresAtMs !== undefined) return { id, expiresAtMs };
   if (role === "original") return { id, link: "original", ...deadline };
   if (role === "derived" && typeof parent === "string" && (kind === "preview" || kind === "output")) {
@@ -27,7 +30,8 @@ function decode(id: string, row: Readonly<Record<string, unknown>>): LineageRow 
   }
 }
 
-function encode({ link, expiresAtMs }: LineageRow): Record<string, unknown> {
+function encode({ link, expiresAtMs, withdrawn }: LineageRow): Record<string, unknown> {
+  if (withdrawn) return { role: "withdrawn" };
   const deadline = expiresAtMs === undefined ? {} : { expiresAtMs };
   if (link === undefined) return { role: "retention", expiresAtMs };
   return link === "original" ? { role: link, ...deadline }
@@ -94,7 +98,7 @@ export function createStoredLineage(storage: Pick<ScopedStorage, "list" | "commi
       if (previous instanceof Set && previous.size) return previous;
       const writes = changes.flatMap(item => {
         const expectedVersion = revisions.get(item.id) ?? 0;
-        const discard = item.link === undefined && item.expiresAtMs === undefined;
+        const discard = item.link === undefined && item.expiresAtMs === undefined && !item.withdrawn;
         if (discard && !expectedVersion) return [];
         const metadata = discard ? {} : encode(item);
         if (previous instanceof Map && previous.has(item.id) &&

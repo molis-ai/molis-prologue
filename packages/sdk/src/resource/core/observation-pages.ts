@@ -16,6 +16,13 @@ export interface ObservationGrant {
 
 export interface ObservationAccess {
   remember(ref: ExactRef<"resource">, grant: ObservationGrant): void;
+  /**
+   * Whether what a model was given of this output still stands: the same readers, every source still theirs, and nobody took it
+   * back. Its stored whole may be gone by then, past its retention window; that takes nothing back. Undefined: not given out by
+   * this process, so nothing is known of it here but that it was not taken back.
+   */
+  stands(id: string, scope: string, visible: (name: ObservationSource, binding: object) => boolean): boolean | undefined;
+  /** Whether its stored whole can be paged through now. */
   available(id: string, scope: string, visible: (name: ObservationSource, binding: object) => boolean, nowMs: number, maxBytes?: number): boolean;
   page(request: ObservationPage, scope: string, visible: (name: ObservationSource, binding: object) => boolean, nowMs: number,
     budget: { readonly maxBytes: number }): string;

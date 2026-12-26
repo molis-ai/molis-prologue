@@ -96,6 +96,20 @@ export function observationBindings(workspace: Pick<RuntimeScope["workspace"], "
 }
 
 /**
+ * Whether what the session was given of a stored output may still be quoted. One from before a restart is known only from the
+ * session's own ledger: it stands while the tool it came from is still offered.
+ */
+export function outputStands(id: string, by: {
+  readonly told: Pick<AgentLaunch["told"], "toolOf">;
+  readonly observations: Pick<RuntimeScope["observations"], "stands">;
+  readonly reads: string;
+  readonly bindingOf: ReturnType<typeof observationBindings>;
+}): boolean {
+  const { told, observations, reads, bindingOf } = by;
+  return observations.stands(id, reads, (name, binding) => bindingOf(name) === binding) ?? bindingOf(told.toolOf(id) ?? "") !== undefined;
+}
+
+/**
  * **接线一：这一次 Run 的协作者。**
  *
  * 控制面（暂停 / 转向 / 睡眠 / 换模型）、证据账、待办、工具调用器、已提醒的记账、子任务写回和派出。
@@ -291,13 +305,14 @@ export function wireRunCollaborators(
     const named = launch.told.usable(id, nowMs) ?? namedUsable(id, nowMs);
     if (named !== undefined) return named;
     const bindingOf = currentBindings();
-    return (use === "projection" || bindingOf("read-resource") !== undefined) &&
+    if (use === "projection") return outputStands(id, { told: launch.told, observations: scope.observations, reads: outputScope(), bindingOf });
+    return bindingOf("read-resource") !== undefined &&
       scope.observations.available(id, outputScope(), (name, binding) => bindingOf(name) === binding, nowMs,
         use === "confirm" ? config.tool.observation.maxBytes : undefined);
   };
   const mayShow: AgentLaunch["mayShow"] = nowMs => {
-    const bindingOf = currentBindings(), reads = outputScope();
-    return { output: id => launch.told.usable(id, nowMs) ?? namedUsable(id, nowMs) ?? scope.observations.available(id, reads, (name, binding) => bindingOf(name) === binding, nowMs),
+    const by = { told: launch.told, observations: scope.observations, bindingOf: currentBindings(), reads: outputScope() }, { bindingOf } = by;
+    return { output: id => launch.told.usable(id, nowMs) ?? namedUsable(id, nowMs) ?? outputStands(id, by),
       skill: id => bindingOf({ skill: id }), listing };
   };
   const readObservation: AgentLaunch["readObservation"] = (page, nowMs) => {

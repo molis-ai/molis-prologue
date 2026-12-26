@@ -14,7 +14,8 @@ import { toldName, type AgentOpeningMessage } from "./compaction-history.js";
 import type { MountedText } from "./start-input.js";
 import type { StandingMemory } from "./agent-memory-context.js";
 
-type Entry = { readonly kind: string; readonly items?: readonly OpeningTold[]; readonly name?: string; readonly input?: Readonly<Record<string, unknown>> };
+type Entry = { readonly kind: string; readonly items?: readonly OpeningTold[]; readonly name?: string; readonly input?: Readonly<Record<string, unknown>>;
+  readonly resourceRef?: { readonly id: string }; readonly skillBound?: true };
 type Turns = readonly { readonly runRef: { readonly id: string }; readonly entries: readonly Entry[] }[];
 type ToldText = Extract<OpeningTold, { kind: "text" }>;
 const BOARD = "runtime:board";
@@ -37,6 +38,9 @@ export function openingsTold(turns: Turns, store: ResourceStore) {
   const behind = new Map<string, ResourceBinding[]>();
   const stand = (id: string, binding: ResourceBinding): void => { behind.set(id, [...behind.get(id) ?? [], binding]); };
   for (const one of turns.flatMap(itemsOf)) if (one.kind === "text" && !behind.has(one.resource)) stand(one.resource, bindingOf(one));
+  /** 存下的长结果，各是哪个工具给的。借着方法读到的不算：账上没写是哪个方法。 */
+  const outputs = new Map(turns.flatMap(turn => turn.entries.flatMap(one =>
+    one.kind === "tool-result" && one.resourceRef && one.name !== undefined && !one.skillBound ? [[one.resourceRef.id, one.name] as const] : [])));
   const texts = new Map<OpeningTold, readonly FrozenTextMaterial[]>();
   /** 摘要盖过的那几跑，只读压缩留下的那几样：别的已经在摘要里了。 */
   const uncovered = (covered: readonly { readonly runId: string; readonly told?: readonly string[] }[] | undefined): readonly OpeningTold[] => {
@@ -55,6 +59,8 @@ export function openingsTold(turns: Turns, store: ResourceStore) {
         try { revalidateTextResourceBindings(store, [binding], nowMs); return true; } catch { return false; }
       });
     },
+    /** 重启之后只有账上还说得出一份长结果是哪个工具给的。 */
+    toolOf: (id: string): string | undefined => outputs.get(id),
     async read(covered: Parameters<typeof uncovered>[0], limits: Omit<Parameters<typeof readFrozenTextMaterials>[0], "store" | "bindings" | "maxItems">): Promise<void> {
       for (const one of uncovered(covered)) {
         if (one.kind !== "text" || texts.has(one)) continue;

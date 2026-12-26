@@ -39,7 +39,7 @@ import { chooseMemory, createRunMemoryContext, type RunMemoryBinding, type Selec
 import type { MemoryModelOrigin } from "../../memory/core/index.js";
 import { parkedRunCheck, unknownWritesCheck } from "../../orchestration/core/index.js";
 import { bindAgentTools, freezeAgentRecipe, replayedMount } from "./agent-run-recipe.js";
-import { observationBindings, observationScopeOf, skillEntryOf, wireRunCollaborators } from "./agent-run-collaborators.js";
+import { observationBindings, outputStands, observationScopeOf, skillEntryOf, wireRunCollaborators } from "./agent-run-collaborators.js";
 import { wireToolRunner } from "./agent-run-tool-runner.js";
 import { driveAgentRun, watchAgentRun } from "./agent-run-drive.js";
 import { resolveQueuedInputs } from "../../agent/core/index.js";
@@ -874,7 +874,7 @@ type UsableObservation = (id: string, nowMs: number) => boolean;
 function observationsUsable(
   scope: Pick<AgentStartScope, "resources" | "observations" | "workspace" | "tools">,
   recipe: Pick<AgentLaunch, "session" | "runTool" | "rootRef" | "frozenWorkspaces" | "dynamicTools" | "runSystemTools" | "skillSnapshot"> & { readonly agent: Pick<AgentLaunch["agent"], "skillNames"> },
-  character: string, told: Pick<OpeningsTold, "usable">, offered?: ReadonlySet<string>,
+  character: string, told: Pick<OpeningsTold, "usable" | "toolOf">, offered?: ReadonlySet<string>,
 ): { readonly usable: UsableObservation; readonly mayShow: AgentLaunch["mayShow"] } {
   // An App's own tool runner keeps its outputs to the Run that made them. No other Run is named "".
   const reads = observationScopeOf(scope.workspace, { session: recipe.session.ref.id, character, run: recipe.runTool ? "" : null,
@@ -886,7 +886,7 @@ function observationsUsable(
     dynamicTools: recipe.dynamicTools, skillNames: recipe.agent.skillNames, skillSnapshot: recipe.skillSnapshot });
   const listing = (id: string) => skillEntryOf(scope.workspace, { visible, skillNames: recipe.agent.skillNames, skillSnapshot: recipe.skillSnapshot }, id)?.listing;
   const usable: UsableObservation = (id, nowMs) => told.usable(id, nowMs) ?? namedSourceUsable(id, { resources: scope.resources, listing }, nowMs) ??
-    scope.observations.available(id, reads, (source, binding) => bindingOf(source) === binding, nowMs);
+    outputStands(id, { told, observations: scope.observations, reads, bindingOf });
   return { usable, mayShow: nowMs => ({ output: id => usable(id, nowMs), skill: id => bindingOf({ skill: id }), listing }) };
 }
 
