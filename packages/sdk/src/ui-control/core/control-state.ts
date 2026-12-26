@@ -134,7 +134,12 @@ export class SurfaceState {
 
   /** Whether whoever asks may be shown a screenshot as a picture. A driver that does not say so, or fails to, says no. */
   showsModel = (ref: ExactRef<"ui-target">, asking: { readonly session?: string; readonly run?: string }): boolean => {
-    try { return this.targetOf(ref).surface.showsModel?.(asking) === true; } catch { return false; }
+    try {
+      const answer: unknown = this.targetOf(ref).surface.showsModel?.(asking);
+      // A promise is no answer, and what becomes of it is nobody's to hear.
+      if (answer instanceof Promise) void answer.catch(() => undefined);
+      return answer === true;
+    } catch { return false; }
   };
 
   private guardIdentity(identity: ExactRef<"ui-target">, epoch: number): () => void {

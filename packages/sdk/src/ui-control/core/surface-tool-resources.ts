@@ -1,5 +1,5 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import { readAllBytes, type ResourceStore } from "../../resource/core/index.js";
+import type { ResourceStore } from "../../resource/core/index.js";
 
 /** Literal tool input and observation text use the existing resource store. */
 export function surfaceToolResources(resources: ResourceStore) {
@@ -18,8 +18,6 @@ export function surfaceToolResources(resources: ResourceStore) {
       staged.write(bytes);
       return staged.publish().ref;
     },
-    /** The screenshot as it was kept. The tool's own limit for one picture decides whether it is sent. */
-    readPicture: (ref: ExactRef<"resource">) => readAllBytes(resources, ref, Infinity),
     readText: async (ref: ExactRef<"resource">, _maxChars: number, assertCurrent?: () => void) => {
       const handle = resources.inspect(ref);
       if (handle === undefined) {

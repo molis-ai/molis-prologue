@@ -2228,11 +2228,10 @@ export interface SystemToolInput {
             readonly text: string;
             readonly truncated: boolean;
         }>;
-        readonly showsModel?: (ref: ExactRef<"ui-target">, asking: {
+        readonly pictureFor?: (target: ExactRef<"ui-target">, body: ExactRef<"resource">, asking: {
             readonly session?: string;
             readonly run?: string;
-        }) => boolean;
-        readonly readPicture?: (ref: ExactRef<"resource">) => Promise<Uint8Array>;
+        }) => Promise<Uint8Array | undefined>;
         readonly storedText?: (text: string, ref: ExactRef<"resource">, check: () => void) => {
             readonly text: string;
         };

@@ -203,6 +203,14 @@ export function readDeliveryOf(observed: ToolObservation): ReadDelivery | undefi
 
 // A stored body is supplied by the internal publisher, never inferred from display text or caller-provided IDs.
 const storedBodies = new WeakMap<object, ExactRef<"resource">>();
+/** A picture of something that can be taken away. `check` holds until the picture is stored, and is none of the text's afterwards. */
+export function withPicture(text: string, image: Uint8Array, check: () => void) {
+  const result = { text, image };
+  pictureChecks.set(result, check);
+  return result;
+}
+const pictureChecks = new WeakMap<object, () => void>();
+
 export function withStoredText(text: string, ref: ExactRef<"resource">, check: () => void) {
   const product = withObservationSources({ text }, [{ check }]);
   storedBodies.set(product, ref);
@@ -705,7 +713,7 @@ export function createToolInvoker(input: {
       }
       const assertCanShow = (): void => {
         assertCanPublish();
-        for (const source of observationSourcesOf(produced)) if (typeof source !== "string" && "check" in source) source.check();
+        if (typeof produced !== "string") pictureChecks.get(produced)?.();
       };
       imageRef = await hold(image, picture.mediaType, assertCanShow);
       assertCanShow();
