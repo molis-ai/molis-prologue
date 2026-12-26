@@ -268,6 +268,15 @@ it.each(PROTOCOLS)("等着的帮手：结果只在那次调用里说一遍，信
     await one.run("SECOND TASK", [], extra);
     opensTheSame(one, first);
     expect(times(-1)).toBe(1);
+    const compactor = () => Promise.resolve("SUMMARY");
+    // A later Run's compaction takes the letter. The line the call leaves still says who ended how.
+    await one.run("THIRD TASK", ["a", "b", "c"].map((name): Reply => ({ calls: [["read", { path: `${name}.txt` }]] })), { ...extra, compactor }, once((control) => { control.compact(); }));
+    const third = one.bodies.length - 1;
+    expect(JSON.stringify(one.bodies[third])).toMatch(/SUMMARY/);
+    expect(times(third)).toBe(0);
+    expect(JSON.stringify(one.bodies[third])).toContain("subagent completed: [this was told in a note right after this step]");
+    await one.run("FOURTH TASK", [], { ...extra, compactor });
+    opensTheSame(one, third);
   });
 });
 

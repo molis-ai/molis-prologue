@@ -53,8 +53,9 @@ export function observationScopeOf(workspace: Pick<RuntimeScope["workspace"], "g
   const roots = [of.rootRef, ...(of.workspaces?.parentReads ? of.workspaces.workspaces.map(one => one.rootRef) : [])]
     .map(ref => ref && { ref, held: workspace.get(ref) });
   const by = (root: (one: NonNullable<typeof roots[number]>) => readonly unknown[]) => JSON.stringify([of.session, of.character, of.run, roots.map(one => one && root(one))]);
-  return { scope: by(({ ref, held }) => [ref.id, ref.revision, held?.trusted]),
-    readers: fingerprintText(by(({ ref, held }) => [held?.durableKey ?? ref.id, held?.trusted])) };
+  const lasting = by(({ ref, held }) => [held?.durableKey ?? ref.id, held?.trusted]);
+  // Twice, from two starts: it only has to tell two readers of one session apart, and whoever could forge it can write the text itself.
+  return { scope: by(({ ref, held }) => [ref.id, ref.revision, held?.trusted]), readers: fingerprintText(lasting) + fingerprintText(`readers ${lasting}`) };
 }
 
 /** A Skill as the directory lists it right now, with a digest of that entry. Undefined when this Run may not see it. */
