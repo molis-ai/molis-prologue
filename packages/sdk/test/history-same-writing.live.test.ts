@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { bench, opensTheSame, PROTOCOLS, read, shared, type Bench, type Reply } from "./support/scripted-provider.js";
 import { sessionCommands } from "../src/session/core/index.js";
+import { createMemorySurface } from "../src/testing/api/index.js";
 import { boardOf } from "./support/boards.js";
 import { dialogue, pendingTools } from "./support/history-rows.js";
 
@@ -32,6 +33,53 @@ it.each(PROTOCOLS)("上一跑的步骤、补的话、被打回后接着说的，
     await one.run("THIRD TASK", []);
     opensTheSame(one, second);
   }, { objectiveVerifiers: { done: () => ({ status: ++checks === 1 ? "continue" : "met" }) } });
+});
+
+it.each(PROTOCOLS)("命令没做成、后台命令自己结束了：下一跑还在原处，一个字不差，也只说一遍（%s）", async (protocol) => {
+  const shell = (script: string) => ({ executable: "sh", argv: ["-c", script] }), extra = { agent: { toolNames: ["read", "run-command", "start-command"] } };
+  await bench(protocol, async (one) => {
+    const ends = async () => { await one.runtime.background.wait({ ids: one.runtime.background.list({ running: true }).map((task) => task.id), until: "exit", timeoutMs: 5_000 }); };
+    const times = (at: number, words: string) => JSON.stringify(one.bodies[at]).split(words).length - 1;
+    await one.run("FIRST TASK", [
+      { calls: [["run-command", shell("printf 'BRO%s' KEN >&2; exit 3")]] },
+      { calls: [["start-command", shell("exit 4")]] }, { calls: [["run-command", shell("sleep 0.5")]] },
+      { calls: [["read", { path: "a.txt" }]] }, { calls: [["start-command", shell("sleep 30")]] },
+    ], extra);
+    const first = one.bodies.length - 1;
+    expect(times(first, "BROKEN")).toBe(1);
+    expect(times(first, "with exit 4")).toBe(1);
+    await ends();
+    // Stopped with its Run, after the last request: the next Run is the first to hear of it.
+    await one.run("SECOND TASK", [{ calls: [["read", { path: "b.txt" }]] }], extra);
+    opensTheSame(one, first);
+    const second = one.bodies.length - 1;
+    await one.run("THIRD TASK", [], extra);
+    opensTheSame(one, second);
+    expect(times(first, "Background command")).toBe(1);
+    expect(["BROKEN", "with exit 4", "Background command"].map((words) => times(one.bodies.length - 1, words))).toEqual([1, 1, 2]);
+    // The Run is stopped right as it is told, before the request that would carry it: the next one still hears it once.
+    await one.run("FOURTH TASK", [{ calls: [["start-command", shell("exit 5")]] }, { calls: [["run-command", shell("sleep 0.5")]] }], { ...extra, ends: "cancelled" },
+      (event, control) => { if (event.type === "prompt" && event.text.includes("with exit 5")) control.stop("cancelled"); });
+    expect(times(one.bodies.length - 1, "with exit 5")).toBe(0);
+    await one.run("FIFTH TASK", [{ calls: [["read", { path: "a.txt" }]] }], extra);
+    expect(times(one.bodies.length - 1, "with exit 5")).toBe(1);
+  });
+});
+
+it.each(PROTOCOLS.flatMap((protocol) => ["短页面", "长页面"].map((page) => [page, protocol] as const)))("界面上读到的字，界面收走之后下一跑照样在，想过的也还在；整页翻不了了（%s，%s）", async (page, protocol) => {
+  const params = protocol === "openai-compatible" ? { reasoningReplay: true } : { thinking: "adaptive" as const };
+  const extra = { params, agent: { toolNames: ["read", "read-resource", "surface-observe"] } };
+  await bench(protocol, async (one) => {
+    const text = page === "短页面" ? "PAGE WORDS" : `PAGE WORDS ${"filler ".repeat(9_000)}`;
+    const { ref } = one.runtime.surfaces.attach(createMemorySurface({ scope: "https://example.test", bytes: { dom: new TextEncoder().encode(text) } }), { owner: one.session.ref });
+    const seen = await one.run("FIRST TASK", [{ thinking: "THOUGHT one", calls: [["surface-observe", { target: ref.id, kind: "dom" }]] }, { thinking: "THOUGHT two", calls: [["read", { path: "a.txt" }]] }], extra);
+    const first = one.bodies.length - 1, body = /body: resource (\S+)/.exec(JSON.stringify(seen))![1]!.replace(/\\n.*/u, "");
+    await one.runtime.surfaces.detach(ref);
+    const next = await one.run("SECOND TASK", [{ calls: [["read-resource", { resource: body }]] }], extra);
+    opensTheSame(one, first);
+    expect(JSON.stringify(one.bodies.at(-1))).toMatch(/PAGE WORDS[^]*THOUGHT two/);
+    expect(next.find((event) => event.type === "tool-result")).toMatchObject({ outcome: "failed", errorCode: "RESOURCE_NOT_PUBLISHED" });
+  }, { binds: protocol === "anthropic-compatible" });
 });
 
 it.each(PROTOCOLS)("旧结果收成短标记、整理过的历史，下一跑也接得上同一份（%s）", async (protocol) => {
@@ -201,6 +249,61 @@ it.each(PROTOCOLS)("等的事有了结果：跑着的时候交到手上的、下
     expect(JSON.stringify(one.bodies.at(-1))).toMatch(/THOUGHT wait for early[^]*THOUGHT a[^]*THOUGHT wait for late[^]*THOUGHT c/);
     expect(one.refused).toEqual([]);
   }, { binds: protocol === "anthropic-compatible" });
+});
+
+it.each(PROTOCOLS)("等着的帮手：结果只在那次调用里说一遍，信照样收下，下一跑还在原处（%s）", async (protocol) => {
+  await bench(protocol, async (one) => {
+    const board = await boardOf(one.runtime.boards, { nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: one.session.ref }] });
+    const extra = { collaboration: { board: board.ref.id, node: "root" }, agent: { toolNames: ["read", "dispatch-subagent"] } };
+    const seen = await one.run("FIRST TASK", [
+      { calls: [["dispatch-subagent", { instruction: "LOOK AROUND", tools: [], idempotencyKey: "kid" }]] }, { text: "NOTHING FOUND THERE" },
+      { calls: [["read", { path: "a.txt" }]] },
+    ], extra);
+    const times = (at: number) => JSON.stringify(one.bodies.at(at)).split("NOTHING FOUND THERE").length - 1;
+    expect(times(-1)).toBe(1);
+    // Received all the same: the App can tell from the ledger that it came.
+    expect(seen.filter((event) => event.type === "prompt" && event.injection !== undefined && event.text.includes("NOTHING FOUND THERE"))).toHaveLength(1);
+    expect(await sessionCommands(one.session).pendingInjections()).toEqual([]);
+    const first = one.bodies.length - 1;
+    await one.run("SECOND TASK", [], extra);
+    opensTheSame(one, first);
+    expect(times(-1)).toBe(1);
+    const compactor = () => Promise.resolve("SUMMARY");
+    // A later Run's compaction takes the letter. The line the call leaves still says who ended how.
+    await one.run("THIRD TASK", ["a", "b", "c"].map((name): Reply => ({ calls: [["read", { path: `${name}.txt` }]] })), { ...extra, compactor }, once((control) => { control.compact(); }));
+    const third = one.bodies.length - 1;
+    expect(JSON.stringify(one.bodies[third])).toMatch(/SUMMARY/);
+    expect(times(third)).toBe(0);
+    expect(JSON.stringify(one.bodies[third])).toContain("subagent completed: [this was told in a note right after this step]");
+    await one.run("FOURTH TASK", [], { ...extra, compactor });
+    opensTheSame(one, third);
+  });
+});
+
+it.each(PROTOCOLS)("等着的帮手，回报在旧结果收起来、换角色拿掉工具结果之后还在，别的信一句不吞（%s）", async (protocol) => {
+  await bench(protocol, async (one) => {
+    one.runtime.characters.create({ id: "other", name: "Other", role: "Reads on", tools: ["read"] });
+    const board = await boardOf(one.runtime.boards, { nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: one.session.ref }] });
+    const extra = { collaboration: { board: board.ref.id, node: "root" }, context: { microCompaction: { keepRecentTurns: 1, stepTurns: 1 } },
+      agent: { toolNames: ["read", "dispatch-subagent", "hand-off"] } };
+    const report = `NOTHING FOUND THERE ${"and more of it ".repeat(60)}`, line = "A line", times = (at: number, words: string) => JSON.stringify(one.bodies.at(at)).split(words).length - 1;
+    let wrote: Promise<void> | undefined;
+    const seen = await one.run("FIRST TASK", [
+      { calls: [["dispatch-subagent", { instruction: "LOOK AROUND", tools: [], idempotencyKey: "kid" }]] }, { text: report },
+      ...[..."abcd"].map((name): Reply => ({ calls: [["read", { path: `${name}.txt` }]] })),
+      { calls: [["hand-off", { character: "other", drop: ["tool-results"] }]] }, { calls: [["read", { path: "a.txt" }]] },
+    ], extra, (event) => { if (event.type === "tool-call" && event.call.name === "read") wrote ??= letter(one, line); });
+    await wrote;
+    expect(JSON.stringify(seen)).toContain("handed off to other");
+    const parents = one.bodies.map((_body, at) => at).filter((at) => JSON.stringify(one.bodies[at]).includes("resume: subagent"));
+    expect(parents.length).toBeGreaterThan(6);
+    for (const at of parents) expect(times(at, "NOTHING FOUND THERE")).toBe(1);
+    expect(times(-1, "resume: subagent")).toBe(1);
+    // As a letter, not as the first line of the file that was being read.
+    expect(times(-1, `\\"text\\\":\\\"${line}\\\"`)).toBe(1);
+    await one.run("SECOND TASK", [], extra);
+    expect(times(-1, "NOTHING FOUND THERE")).toBe(1);
+  });
 });
 
 /** One conversation whose compaction stops right behind something long. The part a compaction keeps never has room for it. */

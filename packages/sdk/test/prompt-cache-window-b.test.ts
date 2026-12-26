@@ -1007,10 +1007,10 @@ it.each(["reference", "withdraw"])("only the projected tool reminder can acknowl
   const history = [assistantToolsRecord("", [call]), {
     ...toolResultRecord({ callId: call.id, name: call.name, text: content + reminder, rereadable: true,
       resourceRef: { kind: "resource", id: "notes", revision: 1 } }),
-    reminderStart: content.length, [dispatchReceipt]: { acknowledge() { confirmed = true; } },
+    reminderStart: content.length, observationIds: ["notes"], [dispatchReceipt]: { acknowledge() { confirmed = true; } },
   }];
   if (mode === "withdraw") {
-    await refreshObservations({ work: { canReadObservation: () => false },
+    await refreshObservations({ work: { canUseObservation: () => false },
       run: { now: async () => ({ wallTimeMs: 1, monotonicMs: 1 }) } }, history);
   }
   const projected = compactionProjection(history);

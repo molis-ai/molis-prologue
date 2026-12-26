@@ -8,6 +8,11 @@ export interface LineageRow {
   readonly id: string;
   readonly link?: LineageLink;
   readonly expiresAtMs?: number;
+  /**
+   * A tool output a model was given: a digest of who may be given it (`ObservationGrant.readers`). It outlives the bytes, for as
+   * long as the session may quote the output, and goes when the output is taken back or its session is purged.
+   */
+  readonly readers?: string;
 }
 export interface ResourcePersistence {
   load(): Promise<readonly LineageRow[]>;
@@ -17,19 +22,21 @@ export interface ResourcePersistence {
 
 function decode(id: string, row: Readonly<Record<string, unknown>>): LineageRow | undefined {
   const { role, parent, kind, expiresAtMs } = row;
+  const readers = typeof row.readers === "string" ? { readers: row.readers } : {};
   if (expiresAtMs !== undefined && (typeof expiresAtMs !== "number" || !Number.isFinite(expiresAtMs))) return;
   const deadline = expiresAtMs === undefined ? {} : { expiresAtMs };
   const child = mintRef("resource", id);
-  if (role === "retention" && expiresAtMs !== undefined) return { id, expiresAtMs };
-  if (role === "original") return { id, link: "original", ...deadline };
+  if (role === "given" && row.readers !== undefined) return { id, ...readers };
+  if (role === "retention" && expiresAtMs !== undefined) return { id, expiresAtMs, ...readers };
+  if (role === "original") return { id, link: "original", ...deadline, ...readers };
   if (role === "derived" && typeof parent === "string" && (kind === "preview" || kind === "output")) {
-    return { id, link: { child, parent: mintRef("resource", parent), kind }, ...deadline };
+    return { id, link: { child, parent: mintRef("resource", parent), kind }, ...deadline, ...readers };
   }
 }
 
-function encode({ link, expiresAtMs }: LineageRow): Record<string, unknown> {
-  const deadline = expiresAtMs === undefined ? {} : { expiresAtMs };
-  if (link === undefined) return { role: "retention", expiresAtMs };
+function encode({ link, expiresAtMs, readers }: LineageRow): Record<string, unknown> {
+  const deadline = { ...(expiresAtMs !== undefined && { expiresAtMs }), ...(readers !== undefined && { readers }) };
+  if (link === undefined) return { role: expiresAtMs === undefined ? "given" : "retention", ...deadline };
   return link === "original" ? { role: link, ...deadline }
     : { role: "derived", parent: link.parent.id, kind: link.kind, ...deadline };
 }
@@ -94,7 +101,7 @@ export function createStoredLineage(storage: Pick<ScopedStorage, "list" | "commi
       if (previous instanceof Set && previous.size) return previous;
       const writes = changes.flatMap(item => {
         const expectedVersion = revisions.get(item.id) ?? 0;
-        const discard = item.link === undefined && item.expiresAtMs === undefined;
+        const discard = item.link === undefined && item.expiresAtMs === undefined && item.readers === undefined;
         if (discard && !expectedVersion) return [];
         const metadata = discard ? {} : encode(item);
         if (previous instanceof Map && previous.has(item.id) &&

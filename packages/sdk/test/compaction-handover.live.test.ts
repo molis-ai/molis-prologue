@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createSameModelCompactor, type ContextCompactor, type DynamicTool } from "../src/index.js";
+import { createSameModelCompactor, type ContextCompactor, type DynamicTool, type ModelEvent } from "../src/index.js";
 import { kinds, lab, type Lab, type RoundOptions, type Step } from "./keep-going-lab.js";
 
 /** 整理好的交给下一轮：整份能用才用，不能用就从原始记录开；收起来的时候，没看过的、没结局的、还在跑的都不算完。 */
@@ -38,18 +38,90 @@ it("换了角色或挂的资产不同，上一份摘要不交给它，从原始�
   }, { files, toolNames: ["read"] });
 });
 
-it("摘要用过的输出重启后读不到了：整份不用，AI 说过的和账上还在的都看得见", async () => {
-  await lab(async ({ round, bodies, restart }) => {
-    const wide = { window: 1_000_000, above: 900_000 };
-    await round("one", "Look into it.", [read("big.txt"), read("a.txt"), read("c.txt")], { ...wide, onEvent: afterThree() });
-    await round("two", "Go on.", [], wide);
-    expect(bodies.at(-1)).toContain("summary-1");
-    await restart();
+/** The stored whole of the long result in these events. */
+const storedOf = (seen: readonly ModelEvent[]) => seen.flatMap((event) => event.type === "tool-result" && event.resourceRef ? [event.resourceRef] : [])[0]!;
+const sent = (body: string): string => JSON.stringify((JSON.parse(body) as { messages: unknown[] }).messages).slice(0, -1);
+const wide: RoundOptions = { window: 1_000_000, above: 900_000 };
+
+it.each(["过了保存期，已经清掉", "重启过"])("长结果的整份读不到了（%s）：不算收回，盖住它的摘要照样用，没盖住的那一截一个字不变", async (how) => {
+  await lab(async ({ round, bodies, runtime, restart }) => {
+    const first = await round("one", "Look into it.", [read("big.txt"), read("a.txt"), read("c.txt")], { ...wide, onEvent: afterThree() });
+    const second = await round("two", "Again.", [read("big.txt")], wide);
+    const before = bodies.at(-1)!;
+    expect(before).toContain("summary-1");
+    expect(before).toContain("HUGE-HEAD");
+    if (how === "重启过") await restart();
+    else {
+      for (const seen of [first, second]) runtime().resources.expireAt(storedOf(seen), (await runtime().readClock()).wallTimeMs);
+      expect((await runtime().collectResources()).purged).toHaveLength(2);
+    }
     await round("three", "Go on.", [], wide);
-    const body = bodies.at(-1)!;
-    expect(body).not.toContain("summary-1");
-    expect(body).toContain("AAAA AAAA");
-    expect(body).toContain("Look into it.");
+    expect(sent(bodies.at(-1)!).startsWith(sent(before))).toBe(true);
+  }, { files, toolNames: ["read", "read-resource"] });
+});
+
+it.each(["整份还在", "先清掉过整份", "先重启过、又清掉过整份"])("长结果被收回了：摘要和那一截都不再出现，重启也不会回来（%s）", async (how) => {
+  await lab(async ({ round, bodies, runtime, restart }) => {
+    const big = storedOf(await round("one", "Look into it.", [read("big.txt"), read("a.txt"), read("c.txt")], { ...wide, onEvent: afterThree() }));
+    if (how.includes("重启")) await restart();
+    if (how !== "整份还在") {
+      runtime().resources.expireAt(big, (await runtime().readClock()).wallTimeMs);
+      await runtime().collectResources();
+    }
+    await runtime().resources.revoke(big);
+    for (const key of ["two", "three"]) {
+      await round(key, "Go on.", [], wide);
+      expect(bodies.at(-1)).not.toMatch(/summary-1|HUGE-HEAD/);
+      expect(bodies.at(-1)).toContain("AAAA AAAA");
+      await restart();
+    }
+  }, { files, toolNames: ["read", "read-resource"] });
+});
+
+it("收回没存下来就不算收回：说清楚没存，再收一次才算", async () => {
+  let full = false;
+  await lab(async ({ round, bodies, runtime, restart }) => {
+    const big = storedOf(await round("one", "Look into it.", [read("big.txt")], wide));
+    full = true;
+    await expect(runtime().resources.revoke(big)).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+    full = false;
+    await runtime().resources.revoke(big);
+    await restart();
+    await round("two", "Go on.", [], wide);
+    expect(bodies.at(-1)).not.toContain("HUGE-HEAD");
+  }, { files, toolNames: ["read", "read-resource"], host: (host) => {
+    const refuse = <T extends "commitBatch" | "commitGuarded">(name: T) => (writes: readonly { readonly kind: string }[], ...rest: unknown[]) => {
+      if (full && writes.some(({ kind }) => kind.endsWith("~lineage"))) throw new Error("disk full");
+      return (host.storage[name] as (...args: unknown[]) => unknown)(writes, ...rest);
+    };
+    return new Proxy(host, { get: (_host, key) => key !== "storage" ? Reflect.get(host, key, host) as unknown : new Proxy(host.storage, { get: (storage, name) =>
+      name === "commitBatch" || name === "commitGuarded" ? refuse(name) : typeof Reflect.get(storage, name, storage) === "function" ? (Reflect.get(storage, name, storage) as () => void).bind(storage) : Reflect.get(storage, name, storage) as unknown }) });
+  } });
+});
+
+it.each([false, true])("换了角色、换了文件夹：前面那个角色读到的长结果不给它看，回到原来的又看得到（重启过：%s）", async (restarted) => {
+  await lab(async ({ round, bodies, runtime, restart }) => {
+    const character = (id: string) => runtime().characters.create({ id, name: id, role: id, tools: ["read", "read-resource"] }).ref;
+    const as = (characterRef: ReturnType<typeof character>): RoundOptions => ({ ...wide, agent: { characterRef } });
+    await round("one", "Look into it.", [read("big.txt")], as(character("a")));
+    if (restarted) await restart();
+    const a = restarted ? character("a") : runtime().characters.list().find((one) => one.ref.id === "a")!.ref;
+    await round("two", "Go on.", [], as(character("b")));
+    expect(bodies.at(-1)).not.toContain("HUGE-HEAD");
+    await round("three", "Go on.", [], { ...as(a), elsewhere: true });
+    expect(bodies.at(-1)).not.toContain("HUGE-HEAD");
+    await round("four", "Go on.", [], as(a));
+    expect(bodies.at(-1)).toContain("HUGE-HEAD");
+  }, { files, toolNames: ["read", "read-resource"] });
+});
+
+it.each([false, true])("读它的工具不再给了：摘要和那一截都不用（重启过：%s）", async (restarted) => {
+  await lab(async ({ round, bodies, restart }) => {
+    await round("one", "Look into it.", [read("big.txt"), read("a.txt"), read("c.txt")], { ...wide, onEvent: afterThree() });
+    if (restarted) await restart();
+    await round("two", "Go on.", [], { ...wide, toolNames: ["grep"] });
+    expect(bodies.at(-1)).not.toMatch(/summary-1|HUGE-HEAD/);
+    expect(bodies.at(-1)).toContain("AAAA AAAA");
   }, { files, toolNames: ["read", "read-resource"] });
 });
 

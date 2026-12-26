@@ -336,6 +336,7 @@ async function run(options: {
       ...(options.prior ? [{ source: "user" as const, effect: "allow" as const, kinds: ["exec" as const] }] : []),
     ],
   });
+  if (options.prior) runtime.skills.register({ id: "translate", label: "Translate", tools: [], body: "A" });
   const general = runtime.characters.create({
     id: "general",
     name: "General",
@@ -521,13 +522,13 @@ it.each([
   expect(sent).toHaveLength(3);
   expect(sent[1]).toContain("prior-private-thought");
   expect(sent[1]).toContain("prior-command-content");
-  expect(sent[1]).toContain("[diagnostic]");
+  expect(sent[1]).toContain("[skill]");
   const last = sent.at(-1)!;
   expect(last).toContain("这段该谁看");
   expect(last).toContain("reads and comments");
   expect(last.includes("prior-private-thought")).toBe(hidden);
   expect(last.includes("prior-command-content")).toBe(result);
-  expect(last.includes("[diagnostic]")).toBe(remind);
+  expect(last.includes("[skill]")).toBe(remind);
   if (result) expect(last).toContain("literal");
   else expect(last).not.toContain("review-check");
   expect(results(seen)).toContain("prior-command-content");

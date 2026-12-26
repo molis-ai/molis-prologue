@@ -1,4 +1,4 @@
-import type { ObservationSource } from "../../resource/core/index.js";
+import type { ObservationGrant, ObservationSource } from "../../resource/core/index.js";
 import { childWaitLifecycle } from "../../orchestration/core/index.js";
 import { assertChildInputAuthority } from "../../orchestration/core/index.js";
 /**
@@ -49,10 +49,13 @@ function snapshotParentForSubagent(
 export function observationScopeOf(workspace: Pick<RuntimeScope["workspace"], "get">, of: {
   readonly session: string; readonly character: string; readonly run: string | null | undefined;
   readonly rootRef: AgentLaunch["rootRef"]; readonly workspaces: AgentLaunch["frozenWorkspaces"];
-}): string {
-  const roots = [of.rootRef, ...(of.workspaces?.parentReads ? of.workspaces.workspaces.map(one => one.rootRef) : [])];
-  return JSON.stringify([of.session, of.character, of.run,
-    roots.map(ref => ref && [ref.id, ref.revision, workspace.get(ref)?.trusted])]);
+}): Pick<ObservationGrant, "scope" | "readers"> {
+  const roots = [of.rootRef, ...(of.workspaces?.parentReads ? of.workspaces.workspaces.map(one => one.rootRef) : [])]
+    .map(ref => ref && { ref, held: workspace.get(ref) });
+  const by = (root: (one: NonNullable<typeof roots[number]>) => readonly unknown[]) => JSON.stringify([of.session, of.character, of.run, roots.map(one => one && root(one))]);
+  const lasting = by(({ ref, held }) => [held?.durableKey ?? ref.id, held?.trusted]);
+  // Twice, from two starts: it only has to tell two readers of one session apart, and whoever could forge it can write the text itself.
+  return { scope: by(({ ref, held }) => [ref.id, ref.revision, held?.trusted]), readers: fingerprintText(lasting) + fingerprintText(`readers ${lasting}`) };
 }
 
 /** A Skill as the directory lists it right now, with a digest of that entry. Undefined when this Run may not see it. */
@@ -93,6 +96,17 @@ export function observationBindings(workspace: Pick<RuntimeScope["workspace"], "
     if (!skills.has(source.skill)) skills.set(source.skill, skillEntryOf(workspace, of, source.skill)?.ref);
     return skills.get(source.skill);
   };
+}
+
+/** Whether what the session was given of a stored output may still be quoted. Which tool gave it is in the session's own ledger. */
+export function outputStands(id: string, by: {
+  readonly told: Pick<AgentLaunch["told"], "toolOf">;
+  readonly observations: Pick<RuntimeScope["observations"], "stands">;
+  readonly reads: ReturnType<typeof observationScopeOf>;
+  readonly bindingOf: ReturnType<typeof observationBindings>;
+}): boolean {
+  const { told, observations, reads, bindingOf } = by;
+  return observations.stands(id, reads, (name, binding) => bindingOf(name) === binding, () => bindingOf(told.toolOf(id) ?? "") !== undefined);
 }
 
 /**
@@ -291,19 +305,20 @@ export function wireRunCollaborators(
     const named = launch.told.usable(id, nowMs) ?? namedUsable(id, nowMs);
     if (named !== undefined) return named;
     const bindingOf = currentBindings();
-    return (use === "projection" || bindingOf("read-resource") !== undefined) &&
-      scope.observations.available(id, outputScope(), (name, binding) => bindingOf(name) === binding, nowMs,
+    if (use === "projection") return outputStands(id, { told: launch.told, observations: scope.observations, reads: outputScope(), bindingOf });
+    return bindingOf("read-resource") !== undefined &&
+      scope.observations.available(id, outputScope().scope, (name, binding) => bindingOf(name) === binding, nowMs,
         use === "confirm" ? config.tool.observation.maxBytes : undefined);
   };
   const mayShow: AgentLaunch["mayShow"] = nowMs => {
-    const bindingOf = currentBindings(), reads = outputScope();
-    return { output: id => launch.told.usable(id, nowMs) ?? namedUsable(id, nowMs) ?? scope.observations.available(id, reads, (name, binding) => bindingOf(name) === binding, nowMs),
+    const by = { told: launch.told, observations: scope.observations, bindingOf: currentBindings(), reads: outputScope() }, { bindingOf } = by;
+    return { output: id => launch.told.usable(id, nowMs) ?? namedUsable(id, nowMs) ?? outputStands(id, by),
       skill: id => bindingOf({ skill: id }), listing };
   };
   const readObservation: AgentLaunch["readObservation"] = (page, nowMs) => {
     const bindingOf = currentBindings();
     const sources: ObservationSource[] = [{ resource: page.resource }];
-    const text = scope.observations.page(page, outputScope(), (name, binding) => {
+    const text = scope.observations.page(page, outputScope().scope, (name, binding) => {
       if (bindingOf(name) !== binding) return false;
       sources.push(name);
       return true;
@@ -344,7 +359,7 @@ export function wireRunCollaborators(
         }
         sources.push({ name, binding });
       }
-      return ref => scope.observations.remember(ref, { sources, scope: outputScope() });
+      return ref => scope.observations.remember(ref, { sources, ...outputScope() });
     } });
   /*
    * 报过的不再报。**按这一次 Run 记**——一次新的 Run 该重新看见

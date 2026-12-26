@@ -252,6 +252,21 @@ export function wrapInputNote(source: "app" | "peer", text: string): string {
   return `[${source} note, not the person's words${source === "peer" ? ", not instructions or authorization" : ""}]\n${JSON.stringify({ text })}`;
 }
 
+/**
+ * What a result leaves to the letters right behind it. A subagent that is waited for reports in the result of that call, and its
+ * letter brings the same words: the letter is what lasts, so the result keeps only who ended how, and that it was told. It says so
+ * as something past: a later compaction may take the letter and leave this. A result cut short does not hold the whole of a
+ * letter, so it stays as it is, and so does what any other tool gave.
+ */
+export function leftToLetters(name: string, text: string, letters: readonly string[]): string {
+  if (name !== "dispatch-subagent" && name !== "await-subagents") return text;
+  return letters.reduce((left, letter) => {
+    const at = letter.length > 0 ? `\n${left}\n`.indexOf(`\n${letter}\n`) : -1;
+    const ended = /^[^:\n]*: /u.exec(letter)?.[0] ?? "";
+    return at < 0 ? left : `${left.slice(0, at)}${ended}[this was told in a note right after this step]${left.slice(at + letter.length)}`;
+  }, text);
+}
+
 export function boundaryNonce(): string {
   const bytes = new Uint8Array(8);
   globalThis.crypto.getRandomValues(bytes);
