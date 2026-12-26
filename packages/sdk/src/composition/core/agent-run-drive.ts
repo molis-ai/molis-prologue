@@ -281,6 +281,8 @@ export async function driveAgentRun(
           }
         });
       };
+      /** What the results of the last step said, as the ledger has it. */
+      let results: string[] = [];
       const toldExits = new Set<string>();
       /**
        * What became of commands that no result of this Run says: one that ended in the background, and what one had written when its
@@ -357,7 +359,7 @@ export async function driveAgentRun(
           opening: openingWith(carried.filter((one) => !runCells.carryDropped.has(one.inputId))),
           takeMemory: () => memoryContext.admission.take(items => publishMaterialEvents(ctx, items, "memory")),
           receiveInjections: async () => {
-            const updates = await receiveAcceptedInjections(scope, launch, runCells);
+            const updates = await receiveAcceptedInjections(scope, launch, runCells, results);
             if (control.shouldStop() || ctx.isCancelled() || runAbort.signal.aborted) return updates;
             const added = runCells.handoffMaterials ?? [];
             delete runCells.handoffMaterials;
@@ -492,7 +494,10 @@ export async function driveAgentRun(
           emit: (event) => {
             if (expired) return;
             if (isTerminalEventType(event.type)) network.close();
-            if (event.type === "tool-result") objective?.noteResult(event);
+            if (event.type === "tool-result") {
+              objective?.noteResult(event);
+              results.push(event.text);
+            } else if (event.type === "tool-call" || event.type === "text-delta") results = [];
             ctx.emit(event);
           },
           flushProgress: async () => {

@@ -180,6 +180,19 @@ describe("subagent-writeback", () => {
       await runtime.shutdown();
     });
 
+    it("放到后台、再用 await-subagents 等回来的，结果也只说一遍", async () => {
+      const { host, bodies } = routedHost({ script: {
+        parent: [dispatchChild({ background: true }), calls("c2", "await-subagents", { mode: "all", timeoutMs: 4_000 }), calls("c3", "read", { path: "a.ts" }), says("done")],
+        child: [says("CHILD looked around and found nothing")], woken: [],
+      } });
+      const { runtime, rootRef, session, start } = await boot(host);
+      const { run } = await runtime.startAgentRun({ ...(await bound(runtime, session)), rootRef, start, agent: { idempotencyKey: "waited", mode: "build" } });
+      expect((await terminal(run)).type).toBe("completed");
+      expect(bodies.filter((one) => one.who === "parent").at(-1)!.body.split("CHILD looked around and found nothing")).toHaveLength(2);
+      expect(await sessionCommands(session).pendingInjections()).toHaveLength(0);
+      await runtime.shutdown();
+    });
+
     it("孩子在父跑期间结束、之后父亲没再调工具：收工那一刻把它写进下一轮，不丢", async () => {
       const childEnded = deferred();
       const { host } = routedHost({

@@ -1681,7 +1681,7 @@ export interface AgentLoopInput {
         readonly invoker: ToolInvoker;
         readonly runTool: ToolRunner;
         readonly bindAttachments: (bindings: readonly ResourceBinding[], nowMs: number) => BoundAttachments;
-        readonly reminders?: RunReminderSources;
+        readonly reminders?: ReminderSources;
         readonly reminderLimits?: ReminderLimits;
     };
     readonly guards: {
@@ -4140,15 +4140,6 @@ export interface ReminderSources {
     skills?: () => readonly string[];
     background?: () => readonly string[];
     interrupted?: () => readonly string[];
-}
-
-context/core/reminder.d.ts :: RunReminderSources
-export interface RunReminderSources extends ReminderSources {
-    readonly unreadBackground?: () => readonly {
-        readonly id: string;
-        readonly text: string;
-        readonly acknowledge: () => void;
-    }[];
 }
 
 context/core/screening.d.ts :: InboundScreening

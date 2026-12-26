@@ -470,7 +470,7 @@ it.each(["continue", "await", "next-run"] as const)("only delivered command exit
     });
     const told = async () => {
       const notes = await loop.recipe.receiveInjections!();
-      for (const note of notes) note[dispatchReceipt]?.acknowledge?.();
+      for (const note of notes) (note as { readonly [dispatchReceipt]?: { readonly acknowledge?: () => void } })[dispatchReceipt]?.acknowledge?.();
       return notes.map(note => note.text).join("\n");
     };
     const firstRun = !ids.length;

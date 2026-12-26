@@ -245,6 +245,26 @@ it.each(PROTOCOLS)("等的事有了结果：跑着的时候交到手上的、下
   }, { binds: protocol === "anthropic-compatible" });
 });
 
+it.each(PROTOCOLS)("等着的帮手：结果只在那次调用里说一遍，信照样收下，下一跑还在原处（%s）", async (protocol) => {
+  await bench(protocol, async (one) => {
+    const board = await boardOf(one.runtime.boards, { nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: one.session.ref }] });
+    const extra = { collaboration: { board: board.ref.id, node: "root" }, agent: { toolNames: ["read", "dispatch-subagent"] } };
+    const seen = await one.run("FIRST TASK", [
+      { calls: [["dispatch-subagent", { instruction: "LOOK AROUND", tools: [], idempotencyKey: "kid" }]] }, { text: "NOTHING FOUND THERE" },
+      { calls: [["read", { path: "a.txt" }]] },
+    ], extra);
+    const times = (at: number) => JSON.stringify(one.bodies.at(at)).split("NOTHING FOUND THERE").length - 1;
+    expect(times(-1)).toBe(1);
+    // Received all the same: the App can tell from the ledger that it came.
+    expect(seen.filter((event) => event.type === "prompt" && event.injection !== undefined && event.text.includes("NOTHING FOUND THERE"))).toHaveLength(1);
+    expect(await sessionCommands(one.session).pendingInjections()).toEqual([]);
+    const first = one.bodies.length - 1;
+    await one.run("SECOND TASK", [], extra);
+    opensTheSame(one, first);
+    expect(times(-1)).toBe(1);
+  });
+});
+
 /** One conversation whose compaction stops right behind something long. The part a compaction keeps never has room for it. */
 interface Stop {
   /** What is long, and whether it is the person's own: then it stays whole. */
