@@ -9152,6 +9152,7 @@ export interface SpeechTarget {
     readonly auth?: "none";
     readonly timeoutMs?: number;
     readonly signal?: AbortSignal;
+    readonly onUsage?: (receipt: UsageReceipt) => void;
 }
 
 model/core/speech-surface.d.ts :: TranscribeInput
