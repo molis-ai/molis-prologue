@@ -164,7 +164,7 @@ it.each(PROTOCOLS.flatMap((protocol) => TAKEN_BACK.map((when) => [when, protocol
     opensTheSame(one, first);
     expect(last(one)).not.toContain("THE CONTRACT");
     expect(one.refused).toEqual([]);
-  }, { binds: protocol === "anthropic-compatible", dispatch: { beforeNetworkDispatch: async () => { asked += 1; const now = taking; taking = undefined; await now?.(); } } });
+  }, { binds: protocol === "anthropic-compatible", dispatch: { beforeModelDispatch: async () => { asked += 1; const now = taking; taking = undefined; await now?.(); } } });
 });
 
 it.each(["摘要正要去写的时候", "摘要写好以后"])("整理上下文，%s撤了：看着它写的摘要不算数，接着做", async (when) => {
@@ -187,7 +187,7 @@ it.each(["摘要正要去写的时候", "摘要写好以后"])("整理上下文�
     expect(last(one)).toMatch(/SECOND TASK[^]*D line/);
     await one.run("THIRD TASK", [], { compactor });
     expect(last(one)).not.toContain("THE CONTRACT");
-  }, { dispatch: { beforeNetworkDispatch: async () => { const now = taking; taking = undefined; await now?.(); } } });
+  }, { dispatch: { beforeModelDispatch: async () => { const now = taking; taking = undefined; await now?.(); } } });
 });
 
 it("没起名字、只借给这一跑的资料撤了：照旧停下，一个字不发", async () => {

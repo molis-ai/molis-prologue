@@ -93,7 +93,7 @@ export interface Bench {
     during?: (event: ModelEvent, control: AgentControl) => void) => Promise<ModelEvent[]>;
 }
 
-export async function bench(protocol: Protocol, use: (bench: Bench) => Promise<void>, { binds, replays, lines = 80, dispatch, ...options }: Partial<Parameters<typeof createRuntime>[0]> & { readonly dispatch?: Pick<NonNullable<Parameters<typeof createNodeHost>[0]>, "beforeNetworkDispatch">; readonly binds?: boolean; readonly replays?: boolean; readonly lines?: number } = {}): Promise<void> {
+export async function bench(protocol: Protocol, use: (bench: Bench) => Promise<void>, { binds, replays, lines = 80, dispatch, ...options }: Partial<Parameters<typeof createRuntime>[0]> & { readonly dispatch?: Pick<NonNullable<Parameters<typeof createNodeHost>[0]>, "beforeModelDispatch">; readonly binds?: boolean; readonly replays?: boolean; readonly lines?: number } = {}): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "same-writing-")), project = join(dir, "project");
   mkdirSync(project);
   for (const name of ["a", "b", "c", "d"]) writeFileSync(join(project, `${name}.txt`), `${name.toUpperCase()} line\n`.repeat(lines));

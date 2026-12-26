@@ -463,7 +463,7 @@ it.each([undefined, "  why\n  "])("停泊真实进程保留显式等待原因，
 }, 15000);
 
 it.each((["continue", "await", "next-run"] as const).flatMap(action => (["injections", "reminders"] as const).map(way => [action, way] as const)))("only delivered command exits are consumed (%s, a loop of the App's that reads %s)", async (action, way) => {
-  const seen: string[] = [], ids: string[] = [];
+  const seen: string[] = [], ids: string[] = [], summaries: string[] = [];
   const runLoop: AgentLoop = async loop => {
     const invoke = async (name: string, args: Record<string, unknown>) => loop.work.invoker.invoke({
       request: { name, args }, now: await loop.run.now(), recheck: () => true, run: loop.work.runTool,
@@ -476,6 +476,7 @@ it.each((["continue", "await", "next-run"] as const).flatMap(action => (["inject
         await invoke("start-command", { executable: "node", argv: ["-e", "console.log(" + JSON.stringify(message) + ")"] });
         const task = runtime.background.list().find(item => !ids.includes(item.id))!;
         ids.push(task.id);
+        summaries.push(task.summary);
         await runtime.background.wait({ ids: [task.id], until: "exit", timeoutMs: 5000 });
       }
       seen.push(await told());
@@ -509,11 +510,10 @@ it.each((["continue", "await", "next-run"] as const).flatMap(action => (["inject
       expect(terminal.type).toBe("completed");
     }
     expect(ids).toHaveLength(2);
-    expect(seen[0]).toContain(ids[0]);
-    expect(seen[0]).not.toContain(ids[1]);
-    if (action === "await") expect(seen[1]).toBe("");
-    else expect(seen[1]).toContain(ids[1]);
-    expect(seen[1]).not.toContain(ids[0]);
+    // Word for word what the slot has always given, one exit at a time as this App's limit has it, and each of them once.
+    const words = (at: number) => `Background command ${ids[at]!} (${summaries[at]!}) succeeded with exit 0.`;
+    const given = (at: number) => way === "reminders" ? `\n<system-reminder>\n[background] ${words(at)}\n${at === 0 ? "[1 more not shown]\n" : ""}</system-reminder>` : `[app note, not the person's words]\n${JSON.stringify({ text: words(at) })}`;
+    expect(seen).toEqual([given(0), action === "await" ? "" : given(1)]);
   } finally { await runtime.shutdown(); }
 });
 
