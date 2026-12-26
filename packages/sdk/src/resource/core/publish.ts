@@ -1076,6 +1076,10 @@ export function createManagedResourceStore(
     // Pages carry their original result and all inherited sources, including
     // through a recipe. Check the flat set; never follow a recursive grant graph.
     for (const { name } of grant.sources) {
+      if (typeof name !== "string" && "given" in name) {
+        try { store.assertUsableAs(name.given.ref, name.given.as); life.assertUsable(name.given.ref, nowMs); }
+        catch { throw createPrologueError("RESOURCE_NOT_PUBLISHED", "What this output was read from has been taken back."); }
+      }
       if (typeof name === "string" || !("resource" in name)) continue;
       const source = published.get(name.resource);
       if (!source || grants.get(name.resource)?.scope !== scope || blocked.has(name.resource)) {
@@ -1097,8 +1101,9 @@ export function createManagedResourceStore(
     stands(id, { scope, readers }, visible, offered) {
       const grant = grants.get(id);
       if (!grant) return givenTo.get(id) === readers && offered();
-      // An interface was read while it was open. That it was closed since takes back none of what it showed.
-      return grant.scope === scope && grant.sources.every(({ name, binding }) => (typeof name !== "string" && "check" in name) ||
+      // An interface was read while it was open. That it was closed since takes back none of what it showed. What an App's tool read
+      // from is a source of its own wherever this output is quoted, and is asked for there.
+      return grant.scope === scope && grant.sources.every(({ name, binding }) => (typeof name !== "string" && ("check" in name || "given" in name)) ||
         (visible(name, binding) && (typeof name === "string" || !("resource" in name) || grants.get(name.resource)?.scope === scope)));
     },
     available(id, scope, visible, nowMs, maxBytes) {

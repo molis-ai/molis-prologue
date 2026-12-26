@@ -17,6 +17,8 @@ export {
   type ContextSource,
   type ContextTrust,
   leftToLetters,
+  isResourceSource,
+  TAKEN_BACK_RESULT,
   wrapInputNote,
 } from "./provenance.js";
 export {
@@ -87,6 +89,7 @@ export {
   isReceiptLine,
   outcomeUnknown,
   RELEASED_NOTE,
+  READ_FROM_ANOTHER,
   RECEIPT_ORIGIN,
   toolCallFact,
   toolReceiptFact,

@@ -7,8 +7,9 @@ export interface ObservationPage {
   readonly query?: string;
 }
 
+/** `given`: a resource of the App's that its own tool read from (`readFrom`). What stands on it goes when the App takes it back. */
 export type ObservationSource = string | { readonly skill: string } | { readonly resource: string }
-  | { readonly check: () => void };
+  | { readonly check: () => void } | { readonly given: { readonly ref: ExactRef<"resource">; readonly as: "original" | "derived" } };
 export interface ObservationGrant {
   readonly sources: readonly { readonly name: ObservationSource; readonly binding: object }[];
   readonly scope: string;

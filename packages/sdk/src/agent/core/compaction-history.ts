@@ -23,6 +23,8 @@ import {
   RELEASED_NOTE,
   standingReceipt,
   isReceiptLine,
+  isResourceSource,
+  READ_FROM_ANOTHER,
   RECEIPT_ORIGIN,
   toolCallFact,
   toolReceiptFact,
@@ -565,7 +567,8 @@ export function compactionProjection(history: readonly AgentHistoryRecord[], ski
       view[i] = !lasting ? shown : { ...shown, settled: true,
         ...(record.kind === "tool-result" && (record.skillAccess || record.rereadable === false || (record.failed && record.rereadable !== true)) && {
           ...(standingReceipt(record.name) && { standing: true as const }),
-          receipt: receiptLine(calls.calls.find(call => call.id === record.callId), record, record.skillAccess ? SKILL_USED : undefined) }) };
+          receipt: receiptLine(calls.calls.find(call => call.id === record.callId), record, record.skillAccess ? SKILL_USED
+            : record.observationIds?.some(isResourceSource) ? READ_FROM_ANOTHER : undefined) }) };
     }
   }
   return view;
@@ -585,12 +588,14 @@ export function toldIn(history: readonly AgentHistoryRecord[]) {
   return history.flatMap(record => record.told ? [record.told] : []);
 }
 
-/** What one result of a reduced round leaves in history. It keeps its sources: a withdrawn one still takes the line with it. */
+/** What one result of a reduced round leaves in history. It keeps its sources: a withdrawn one still takes the line with it. What its tool
+ * read from (`readFrom`) is not quoted in the line, and takes nothing with it. */
 function reducedToReceipt(record: AgentHistoryRecord, receipt: string): AgentHistoryRecord {
+  const observationIds = record.observationIds?.filter(id => !isResourceSource(id));
   return { kind: "text", role: "user", text: receipt, source: "tool-result", preserve: true, receipt, ...(record.standing && { standing: true as const }), ...(record.sent && { sent: true as const }),
     ...(record.origin === undefined ? {} : { origin: record.origin }),
     ...(record.cursor && { cursor: record.cursor }),
-    ...(record.observationIds && { observationIds: record.observationIds }) };
+    ...(observationIds?.length && { observationIds }) };
 }
 
 function foldedReceipts(count: number): AgentHistoryRecord {

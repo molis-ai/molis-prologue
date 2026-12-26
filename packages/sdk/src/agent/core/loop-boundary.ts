@@ -5,11 +5,12 @@
  */
 
 import { createPrologueError } from "../../kernel/core/index.js";
-import type { ContextMemoryReference } from "../../context/core/index.js";
+import { TAKEN_BACK_RESULT, type ContextMemoryReference } from "../../context/core/index.js";
 import { keyFor, type ModelTarget } from "../../model/core/index.js";
 import { dispatchReceipt, filterRunHistory, leaveToLetters, openingToHistory, releasedNote, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
 import type { AgentLoopInput } from "./loop-contract.js";
 import type { RepeatWatch } from "./repeat-notice.js";
+import { sourceName } from "./thinking-carry.js";
 
 export function switchedTarget(start: ModelTarget, next: ModelTarget): ModelTarget {
   const { credentialRef } = keyFor(next, start);
@@ -158,14 +159,18 @@ export async function refreshObservations(input: ObservationScope, history: Agen
     if (record.told) continue;
     // An independent skill declaration has no paired call on the wire. Removing it leaves the user's task intact.
     if (record.skillAccess && record.kind === "text" && !record.toolRound && !record.attachHere) continue;
-    const { resourceRef: _gone, skillAccess: _access, observationIds: _sources, origin, ...rest } = record;
-    // Without its stored whole, what was given of it stays word for word.
+    const { resourceRef: _gone, ...standing } = record;
     if (lost === "content") {
+      const { skillAccess: _access, observationIds: _sources, origin: _origin, ...rest } = standing;
       // The line a finished step would leave quotes the same output: it goes with it.
       const { reminderStart: _offset, [dispatchReceipt]: _receipt, receipt: _line, settled: _settled, ...withdrawn } = rest;
-      history[kept++] = { ...withdrawn, text: "[The full observation is no longer available.]", failed: true, preserve: true };
+      // The call did what it did. Only what it read is gone.
+      const takenBack = _sources?.some(id => sourceName.isResource(id) && !input.work.canUseObservation!(id, wallTimeMs));
+      history[kept++] = { ...withdrawn, text: takenBack ? TAKEN_BACK_RESULT
+        : "[The full observation is no longer available.]", ...(!takenBack && { failed: true as const }), preserve: true };
     } else {
-      history[kept++] = { ...rest, ...(origin !== undefined && { origin }) };
+      // Without its stored whole, what was given of it stays word for word, and goes on naming what it came from.
+      history[kept++] = standing;
     }
   }
   history.length = kept;

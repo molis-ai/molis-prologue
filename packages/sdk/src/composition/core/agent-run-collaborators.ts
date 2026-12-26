@@ -92,7 +92,7 @@ export function observationBindings(workspace: Pick<RuntimeScope["workspace"], "
       try { source.check(); return source; }
       catch { return undefined; }
     }
-    if ("resource" in source) return source; // life and scope checked by the resource owner
+    if ("resource" in source || "given" in source) return source; // life and scope checked by the resource owner
     if (!skills.has(source.skill)) skills.set(source.skill, skillEntryOf(workspace, of, source.skill)?.ref);
     return skills.get(source.skill);
   };
