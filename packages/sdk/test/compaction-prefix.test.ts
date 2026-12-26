@@ -79,6 +79,32 @@ describe.each(["anthropic-compatible", "openai-compatible"] as const)("same-pref
     } finally { await runtime.shutdown(); }
   });
 
+  it("同前缀那一次真调了工具：不算摘要，什么也不跑，改走冷摘要", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const host = createMemoryHost({ files: { "sample.md": "original evidence ".repeat(150) }, script: { turns: [
+      reply(protocol, "", "r1"), reply(protocol, "", "r2"), reply(protocol, "", "r3"), reply(protocol, "Cold snapshot."), reply(protocol, "complete"),
+    ] } }, probe);
+    const runtime = await createRuntime({ app, host, preset: "local-agent", network: { model: true } });
+    try {
+      const credentialRef = (await runtime.credentials.write({ label: "test", secret: { plaintext: new TextEncoder().encode("test") } })).ref;
+      const target = { protocol, endpoint: "https://api.example.com/v1", model: "example", credentialRef };
+      const { run } = await runtime.startAgentRun({
+        session: await runtime.sessions.create(), rootRef: (await runtime.workspace.authorize({ path: "/project" })).ref,
+        start: { ...target, promptCache: "best-effort", messages: [{ role: "user", text: "Collect evidence." }] },
+        compactor: createSameModelCompactor({ target, sessions: () => runtime.sessions }), context: { compactAboveTokens: 1 },
+        agent: { mode: "plan", idempotencyKey: "calls-instead", toolNames: ["read"] },
+      });
+      const events: ModelEvent[] = [];
+      expect((await ended(run, events)).type).toBe("completed");
+      const bodies = probe.bodies!;
+      expect(bodies[2]).toContain("snapshot-task-");
+      expect(bodies[3]).toContain("The records end here.");
+      expect(bodies.at(-1)).toContain("Cold snapshot.");
+      expect(events.filter(event => event.type === "tool-result")).toHaveLength(2);
+      expect(events.filter(event => event.type === "compacted")).toHaveLength(1);
+    } finally { await runtime.shutdown(); }
+  });
+
   it.each(["warm", "off", "foreign", "cancel", "late", "detached", "changed", "revoked", "cold-revoked"] as const)("keeps the active model scope and usage (%s)", async mode => {
     const probe: MemoryHostPrepareProbe = {};
     const revoked = mode === "revoked" || mode === "cold-revoked";

@@ -22,6 +22,9 @@ function answerInput(settled: PendingSettlement): string {
   ].join("\n");
 }
 
+/** 这一跑名下有派出去了、说不清做没做成的。收口不替它下结论，也不等它：停写按效果链自己判（`effect-tree-pause.ts`）。 */
+const unsettled = (operations: readonly RunRecoveryOperation[]): boolean => operations.some(operation => operation.outcome === "unknown");
+
 const finished = (state: string): boolean => state === "succeeded" || state === "failed" || state === "cancelled";
 
 /**
@@ -108,7 +111,6 @@ export function sessionRecovery(input: {
           : receipt.state === "dispatched" && receipt.ok !== undefined ? receipt.ok ? "completed" : "failed"
           : receipt.state === "not-dispatched" ? "not-dispatched" : "unknown";
         operations.push({ effect_id: effect.ref.id, kind: effect.proposal.kind, summary: effect.proposal.summary, outcome });
-        if (outcome === "unknown") blockers.push(`Operation ${effect.ref.id} still has an unknown outcome; it must not be replayed.`);
       }
       return { waits, blockers, operations };
     };
@@ -141,10 +143,12 @@ export function sessionRecovery(input: {
       }
       const parkedOpen = original?.state === "open";
       return { ...run, live, operations, questions, waiting: waits.length, blockers,
-        canClose: blockers.length === 0, canAnswer: parkedOpen && blockers.length === 0 };
+        canClose: blockers.length === 0, canAnswer: parkedOpen && blockers.length === 0 && !unsettled(operations) };
     }));
     const unreadableViews = await Promise.all(unreadable.map(async (run): Promise<UnreadableRunView> => {
-      const { blockers } = await inspectRun(run.ref.id);
+      const { blockers, operations } = await inspectRun(run.ref.id);
+      // This record is dropped, not closed: nothing would be left to tell the next run of the operation.
+      for (const { effect_id } of operations.filter(one => one.outcome === "unknown")) blockers.push(`Operation ${effect_id} still has an unknown outcome; it must not be replayed.`);
       return { ...run, blockers, canClose: blockers.length === 0 };
     }));
     if (await input.sessionState(session) !== "active" || !current()) {
@@ -172,6 +176,11 @@ export function sessionRecovery(input: {
       ...(input.inputLimits === undefined ? {} : { inputLimits: input.inputLimits }),
       atMs, operations: view.operations, questions: view.questions,
       answered: { pending: question.ref.id, text: answerInput(settled), source: question.answeredBy ? "peer" : "person" } });
+    if (unsettled(view.operations)) {
+      // The answer is handed over all the same. The step is not free for anyone to take up: it ends as a cut-off run's does.
+      await releaseParkedRun({ boards: input.boards, parked: input.parked, atMs, unknownWrites: input.unknownWrites }, view.ref);
+      return;
+    }
     const held = runningAttemptOf(input.boards, view.ref);
     if (held !== undefined) await input.boards.settleAttempt({ ref: held.ref, nodeId: held.node.id, attemptId: held.attempt.id, state: "settled", atMs });
     input.parked.byRun.delete(view.ref.id);
@@ -186,7 +195,7 @@ export function sessionRecovery(input: {
     if (!snapshot.runs.some(view => view.parked !== undefined)) return snapshot;
     const now = await input.readClock();
     for (const view of snapshot.runs) {
-      if (view.parked === undefined || view.blockers.length > 0 || view.canAnswer) continue;
+      if (view.parked === undefined || view.blockers.length > 0 || unsettled(view.operations) || view.canAnswer) continue;
       const settled = handovers.get(view.ref.id);
       if (!settled) {
         await releaseParkedRun({ boards: input.boards, parked: input.parked, atMs: now.wallTimeMs, unknownWrites: input.unknownWrites }, view.ref);

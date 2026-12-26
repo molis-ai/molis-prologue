@@ -168,7 +168,7 @@ export interface AgentControl {
   takeModelSwitch(): ModelTarget | undefined;
   /** 等待已接收要求的持久回执，模型边界不得抢先消费。 */
   waitForSteers(): Promise<void>;
-  /** 下一轮消费**一条**转向。队列空时是 `undefined`。只给文字，留给自定义循环。 */
+  /** 下一轮消费**一条**转向。没有收好的就是 `undefined`（`queuedSteers` 还不是零：先 `waitForSteers` 再取）。只给文字，留给自定义循环。 */
   takeSteer(): string | undefined;
   /** 同 `takeSteer`，但带着编号和来源——内置循环用它决定怎么入模。 */
   takeSteerInput(): TakenSteer | undefined;
@@ -337,13 +337,11 @@ export function createRunControl(
   };
 
   const takeSteerInput = (): TakenSteer | undefined => {
-    if (steers[0]?.ready === false) {
-      throw createPrologueError("AGENT_CONTROL_INVALID", "Wait for the steer receipt before applying it.");
-    }
-    const next = steers.shift();
-    if (next === undefined) {
+    // 收着、还没落账的不交出，也不算错：它可能就说在「等完」和这一行之间。`queuedSteers` 还数着它，边界会再等一次。
+    if (steers[0]?.ready !== true) {
       return undefined;
     }
+    const next = steers.shift()!;
     applied.add(next.id);
     appliedUnread.push(next.id);
     hooks?.onSteerApplied?.(next.id);

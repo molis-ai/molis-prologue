@@ -170,12 +170,7 @@ export function prefixSummary(input: AgentLoopInput, state: { currentTarget: Mod
       parentThrough: sent, assertSources, transcript: upTo(dialog.transcript), listedTools: dialog.listedTools, messages: upTo(dialog.messages),
       observation: dialog.observation, signal,
     });
-    let calledTool = false;
-    const stop = run.subscribe(event => { if (event.type === "tool-call") calledTool = true; });
-    try {
-      const summary = await collectSummary(run, signal, report, "owned", input.guards.maxSummaryBytes);
-      // Nothing it asked for ran. Without a summary here the compactor writes one the cold way.
-      return calledTool ? undefined : summary;
-    } finally { stop(); }
+    // Nothing it asked for ran. Without a summary here the compactor writes one the cold way.
+    return collectSummary(run, signal, report, "owned", input.guards.maxSummaryBytes);
   };
 }
