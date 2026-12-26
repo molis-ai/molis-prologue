@@ -26,10 +26,11 @@
 ## 2. 物理布局与封闭模块边界
 
 ```text
-packages/sdk/                     唯一 npm 发布包 @prologue/sdk（5 个公开子路径）
+packages/sdk/                     唯一 npm 发布包 @prologue/sdk（6 个公开子路径）
   ├── src/index.ts                根入口（host-agnostic，仅从各模块 api/index.ts 转出）
   ├── src/experimental.ts         试验性公开入口（仅从各模块 api/index.ts 转出）
   ├── src/node.ts                 Node Host 子入口（api/ 或 plugin/）
+  ├── src/native.ts               模型专用原生 Host 子入口（传递依赖零 node:* 内置模块）
   ├── src/tauri.ts                Tauri Host 子入口（传递依赖零 node:* 内置模块）
   ├── src/testing/api/index.ts    测试替身子入口（MemoryHost 等；不代表真实 Host 安全）
   └── src/<29 个封闭模块>/         完整职责清单见 packages/sdk/src/README.md
@@ -46,7 +47,7 @@ evals/                            真实外部 Provider（live-provider）与本
 1. **封闭 29 模块不可增删改名**：内核层 8（`kernel` / `runtime` / `composition` / `session` / `model` / `resource` / `effect-policy` / `context`）、引擎层 3（`function` / `agent` / `orchestration`）、模块层 17（`host` / `workspace` / `tool` / `skill` / `mcp` / `hooks` / `plugin` / `character` / `memory` / `artifact` / `source` / `app-data` / `delivery` / `data-source` / `ui-control` / `observability` / `scenario-pack`）、测试替身 1（`testing`）。纵向场景只组合横向能力，不占目录。
 2. **模块内三落点**：仅建真有内容的 `core/`（规则与状态机）、`api/`（对外入口）、`plugin/`（可替换适配器），严禁空目录。每个模块 `README.md` 顶部必须保留 `> 层：<层名>` 声明（`live-tree.test.ts` 机械解析该行校验层方向）。
 3. **两层依赖门**：
-   - **对消费 App**：只能走 `packages/sdk/package.json#exports` 声明的 5 个公开子路径，严禁 deep import `core/` 或 `plugin/`。
+   - **对消费 App**：只能走 `packages/sdk/package.json#exports` 声明的 6 个公开子路径，严禁 deep import `core/` 或 `plugin/`。
    - **对兄弟模块**：跨模块只走对方 `core/index.ts` barrel；仅两处点名例外——`composition/` 可接其他模块的 `plugin/`（且不直接依赖 `data-source`/`plugin` 领域模块），`testing/` 可复用 `host/core/workspace-path.ts`。
    - **单向无环**：内核层只依赖内核层与 `host/core`；模块层不依赖引擎层；任何模块不依赖 `composition`/`testing`；Tarjan SCC 强制全图零环（含 `import type` 与动态 `import()`）。
 4. **干净构建产物**：`pnpm build` 执行 `tsc -p tsconfig.build.json && node ../../scripts/prune-sdk-output.mjs`，自动清除无源码对应的陈旧 `.js`/`.d.ts` 文件。
@@ -107,7 +108,7 @@ pnpm test:os-smoke
    - 查看 [`docs/slices/requirement-order.md`](../slices/requirement-order.md) 与对应 [`docs/product/requirements/`](../product/requirements/README.md) 分册的「怎样才算这块可用」。
    - 行为改动前先按 [`docs/product/architecture.md` §16.5](../product/architecture.md#165-每个模块开工前必答四问写入模块-readme可配与可换与短合同) 回答四问（是否需插件槽 / 哪些阈值进 `config.<模块>` / 哪些硬边界绝不可配掉 / 哪些交消费 App UI），并确认不触碰 [`CODE-QUALITY-AND-ANTICORRUPTION.md`](./CODE-QUALITY-AND-ANTICORRUPTION.md) 的 D-59 三问红线。
 2. **改动公开 API 面**：
-   - 公开合同唯一权威快照为 `packages/sdk/test/public-api.snapshot.txt`（覆盖 `package.json#exports` 全部 5 个子路径的导出名与完整 `.d.ts` 类型形状）。
+   - 公开合同唯一权威快照为 `packages/sdk/test/public-api.snapshot.txt`（覆盖 `package.json#exports` 全部 6 个子路径的导出名与完整 `.d.ts` 类型形状）。
    - 确认改动有意且经评审后运行 `pnpm quality:api:update`；严禁把标注 `@internal` 的基础设施成员暴露为稳定 App 合同。
 3. **新增或调整 Host 副作用调用点**：
    - 凡调用 `openDispatch`/`closeDispatch`/`settleDispatch`、`applyPatch`/`changePath`/`rewindToCheckpoint`/`startBackgroundCommand`、`runCommand`/`openInteractive`/`writeInteractive`、`executeModelNetwork`、`writeCredential`/`replaceCredential`/`deleteCredential`，必须经 `effect-policy` 单链（或明确属 App 驱动并受 Host 沙箱档位硬拦的传输），并同步登记在 [`packages/sdk/test/host-call-sites.test.ts`](../../packages/sdk/test/host-call-sites.test.ts) 的 `GATES` 表中写明所过门控；搬迁后及时删除过时行。

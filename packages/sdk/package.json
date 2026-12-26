@@ -18,6 +18,10 @@
       "types": "./dist/node.d.ts",
       "default": "./dist/node.js"
     },
+    "./native": {
+      "types": "./dist/native.d.ts",
+      "default": "./dist/native.js"
+    },
     "./tauri": {
       "types": "./dist/tauri.d.ts",
       "default": "./dist/tauri.js"

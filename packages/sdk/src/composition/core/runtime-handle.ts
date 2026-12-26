@@ -75,7 +75,7 @@ export function buildRuntimeHandle(scope: RuntimeScope): Runtime {
   const operations = appEffects(effects, () => scope.runtime.readClock(), () => assertReady(cells), listener => scope.effectTreePause.subscribeSettled(listener));
   const queueFace = appQueue(queue, () => assertReady(cells));
   const waitView = appWaits(waits, () => scope.clockMs(), () => assertReady(cells), session => scope.continuations.askAgain(session));
-  const resourceView = appResources(resources, () => scope.clockMs(), () => assertReady(cells));
+  const resourceView = appResources(resources, () => scope.clockMs(), () => assertReady(cells), input.host);
   const jobs = appBackground(background, () => assertReady(cells));
   const appFacing = appBoards(boards, () => assertReady(cells));
   const subagentsFacade = runtimeSubagents(scope);
