@@ -79,6 +79,7 @@
 | `CommandDispatchGuard` | `packages/sdk/src/host/plugin/node.ts` | Node Host 进程派生前的消费方复核栅栏（`createNodeHost({ beforeCommandDispatch })`） | 仅保留 Host 沙箱档位与硬拒绝名单，不附加消费方派发复核 |
 | `beforeNetworkDispatch` | `packages/sdk/src/host/plugin/node-network.ts` | Node Host 出网前的消费方复核回调（`createNodeHost({ beforeNetworkDispatch })`，可返回同步来源 fence） | 仅保留 Host 网络与凭据政策，不附加消费方出网复核 |
 | `ResolveCheck` | `packages/sdk/src/agent/core/after-write-check.ts` | 每 Run 写后检查命令解析器（`startAgentRun({ resolveCheck })`） | 不执行写后检查命令，零自动检查 |
+| `ResolveBatchChecks` | `packages/sdk/src/agent/core/batch-check.ts` | 每 Run 一次回复之后的检查解析器（`startAgentRun({ resolveBatchChecks })`） | 回复之后不检查，不多告诉模型一个字 |
 | `McpRequestGuard` | `packages/sdk/src/mcp/core/lifecycle.ts` | MCP stdio/HTTP 逐请求同步授权与派发/响应复核（`spec.guard`） | 仅保留 Host 网络/进程门与 MCP 协议校验，不附加消费方逐请求复核 |
 
 ## 一条贯穿全篇的规矩

@@ -64,6 +64,7 @@ export {
 } from "../core/index.js";
 export {
   afterWriteCheckReceiptKey, checkAfterWriteCommand, type CheckCommand, type AfterWriteCommandCheck, type WriteCheckContext, type ResolveCheck,
+  type BatchChange, type BatchCheckContext, type ResolveBatchChecks,
   assembleAgentContext,
   createSystemToolRunner,
   freezeSubagentWorkspaces,

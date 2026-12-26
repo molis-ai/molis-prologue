@@ -351,7 +351,7 @@ SDK 执行笼仅用于硬守不可退让的五条硬安全底线（永不可配�
 |---|---|---|---|
 | Runtime | App 装配 | `createRuntime` 时 | Host、协议 adapter、硬边界、组织与项目地板 |
 | Session | 场景包 | 每个 Run 开跑时快照 | 声明式包标识（仅 `packId`，无 `packVersion`）、配置、工具与技能名单、规则 |
-| Run | 当次覆盖 | 开跑即冻 | 一次性替换，例如 `runTool`、`resolveCheck` |
+| Run | 当次覆盖 | 开跑即冻 | 一次性替换，例如 `runTool`、`resolveCheck`、`resolveBatchChecks` |
 
 - `sessions.create({ pack, tools })` 把预设交给配置链，`DynamicTool` 随会话持有。Run 冻结时在本次目录上叠加工具，复用同一条策略、审批和执行链。换装只影响后续 Run。
 - 持久化包身份仅记 `packId`，重启时 `packResolver` 返回 `{ pack, tools }`（回调不落盘）；无法还原时会话可打开，未挂载的工具不可调用。
@@ -416,7 +416,7 @@ SDK 执行笼仅用于硬守不可退让的五条硬安全底线（永不可配�
 
 - **运行中目标与校验（`SessionObjective`）**：Agent 持有单次运行内的目标检查次序、进度摘要与等待判断，优先级遵循 `park > stalled > continue > met`；Session 持有目标、条件语义与带版本终态提交；TaskBoard 与 Effect 只向验证器暴露只读与订阅口，App 验证器（`objectiveVerifiers`）只收不可变证据与 `AbortSignal`。
 - **等待合并与会话观察**：会话观察（`session` 分支）与任务格等待（`board-step` 分支）共用观察、存储、事件、取消与恢复入口；仅 `board-step` 进入任务板与接续，归档/交接/取消/撤权后 `continuationCoalesceMs` 合并窗口零派发。
-- **写后检查与串行工具执行**：App 在 `startAgentRun` 交入类型化 `resolveCheck`（`checkAfterWriteCommand`），Agent 确认落盘回执后按当前身份与路径请求检查声明并经工作区与策略链执行；普通工具、场景包与异步钩子不参与选择。脚本与静态配方各自预检后共用 `tool` 的 `runToolSequence`，超时、取消与已知/未知写沿同一条链保留已完成步骤。
+- **写后检查与串行工具执行**：App 在 `startAgentRun` 交入类型化 `resolveCheck`（`checkAfterWriteCommand`），Agent 确认落盘回执后按当前身份与路径请求检查声明并经工作区与策略链执行；要看整个项目的检查用 `resolveBatchChecks`，一次回复的工具全部跑完后问一次，几条命令依次走同一条链；普通工具、场景包与异步钩子不参与选择。脚本与静态配方各自预检后共用 `tool` 的 `runToolSequence`，超时、取消与已知/未知写沿同一条链保留已完成步骤。
 - **上下文预算与冷热压缩**：
   - `Context` 拥有窗口到单条外来正文上限的保守换算（支持固定字符数、`{ windowRatio }` 或 `Infinity`）；`Delivery` 持有信封原文，`Context` 仅关联信封引用；跨会话压缩材料带随机边界 nonce 且强制保持 `data` 不可信级（`source: "cross-session"`）。
   - 会话检查点、工作快照与 `createSameModelCompactor` 共用可选 `config.context.compaction.maxSummaryBytes`（无声明时以模型窗口与严格缩短为准），压缩器不接管费用账与权限；自定义 `agent-loop` 不持有检查点写口。

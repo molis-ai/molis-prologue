@@ -32,6 +32,7 @@ export async function continueSubagent(input: {
   readonly start: StartRunInput;
   readonly agent: AgentStartInput;
   readonly resolveCheck?: import("../../agent/core/index.js").ResolveCheck;
+  readonly resolveBatchChecks?: import("../../agent/core/index.js").ResolveBatchChecks;
   readonly context?: AgentContextOptions;
   readonly compactor?: ContextCompactor;
   readonly history?: "session";
@@ -158,6 +159,7 @@ export async function continueSubagent(input: {
       collaboration: { board: step.board.id, node: step.node },
       ...(root === undefined ? {} : { rootRef: root }),
       ...(input.resolveCheck && { resolveCheck: input.resolveCheck }),
+      ...(input.resolveBatchChecks && { resolveBatchChecks: input.resolveBatchChecks }),
       ...(context && { context }),
       ...(input.compactor && { compactor: input.compactor }),
       ...(input.history === undefined ? {} : { history: input.history }),
