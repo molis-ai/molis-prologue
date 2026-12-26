@@ -18,7 +18,7 @@ import { textTranscript } from "../src/model/plugin/wire-shared.js";
 import { childEnvelope } from "../src/agent/core/index.js";
 import { assembleAgentContext, freezeStart } from "../src/agent/core/index.js";
 import { refreshObservations } from "../src/agent/core/loop-boundary.js";
-import { assistantToolsRecord, compactionProjection, filterRunHistory, historyToWire, toolResultRecord } from "../src/agent/core/compaction-history.js";
+import { assistantToolsRecord, compactionProjection, dispatchReceipt, filterRunHistory, historyToWire, toolResultRecord } from "../src/agent/core/compaction-history.js";
 import { microCompactObservations } from "../src/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 import { boardOf } from "./support/boards.js";
@@ -1000,13 +1000,14 @@ describe("子代理 heldStepNote 迁入 Dynamic system 区 + 只读 Cache-Safe F
   });
 });
 
-it.each(["reference", "withdraw"])("a tool reminder outlives the result it stands behind, not its withdrawal (%s)", async mode => {
+it.each(["reference", "withdraw"])("only the projected tool reminder can acknowledge an exit after %s", async mode => {
   const call = { id: "a", name: "read", input: { path: "notes" } };
-  const content = "note".repeat(900), reminder = "\n<system-reminder>\n[skill] a skill is available\n</system-reminder>";
+  const content = "note".repeat(900), reminder = "\n<system-reminder>\n[background] job exited\n</system-reminder>";
+  let confirmed = false;
   const history = [assistantToolsRecord("", [call]), {
     ...toolResultRecord({ callId: call.id, name: call.name, text: content + reminder, rereadable: true,
       resourceRef: { kind: "resource", id: "notes", revision: 1 } }),
-    reminderStart: content.length, observationIds: ["notes"],
+    reminderStart: content.length, observationIds: ["notes"], [dispatchReceipt]: { acknowledge() { confirmed = true; } },
   }];
   if (mode === "withdraw") {
     await refreshObservations({ work: { canUseObservation: () => false },
@@ -1016,6 +1017,9 @@ it.each(["reference", "withdraw"])("a tool reminder outlives the result it stand
   const sent = historyToWire(projected);
   expect(sent[1]?.text).not.toContain(content);
   expect(sent[1]?.text.includes(reminder)).toBe(mode === "reference");
+  projected[1]?.[dispatchReceipt]?.acknowledge?.();
+  expect(confirmed).toBe(mode === "reference");
   filterRunHistory(projected, ["reminders"]);
-  expect(historyToWire(projected)[1]?.text).not.toContain("a skill is available");
+  expect(historyToWire(projected)[1]?.text).not.toContain("job exited");
+  expect(projected[1]?.[dispatchReceipt]).toBeUndefined();
 });

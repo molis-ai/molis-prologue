@@ -22,6 +22,8 @@ export interface RoundOptions {
   readonly onEvent?: (event: ModelEvent, control: AgentControl) => void;
   /** Started without asking for the session's history, as an App starts a first round. */
   readonly fresh?: boolean;
+  /** Works in another folder. */
+  readonly elsewhere?: boolean;
   /** How the App gives earlier openings back, and where it learns which Run it started. */
   readonly start?: Pick<StartAgentRun, "readOpening" | "onAccepted">;
 }
@@ -48,6 +50,7 @@ export async function lab(use: (lab: Lab) => Promise<void>, options: {
   /** The session keeps nothing, so no Run can save where it compacted to. */
   readonly ephemeral?: boolean;
   readonly runtime?: Partial<Parameters<typeof createRuntime>[0]>;
+  readonly host?: (host: ReturnType<typeof createNodeHost>) => Parameters<typeof createRuntime>[0]["host"];
   /** What the model says to this request, instead of the next step. */
   readonly reply?: (body: string) => string | undefined;
 } = {}): Promise<void> {
@@ -79,7 +82,7 @@ export async function lab(use: (lab: Lab) => Promise<void>, options: {
   const address = server.address();
   if (address === null || typeof address === "string") throw new Error("loopback required");
   const open = () => createRuntime({ app: { appId: "keep-going.example", appVersion: "1.0.0" }, preset: "local-agent",
-    host: createNodeHost({ storageRoot: join(dir, "store") }), network: { model: true, loopback: true },
+    host: (options.host ?? ((one) => one))(createNodeHost({ storageRoot: join(dir, "store") })), network: { model: true, loopback: true },
     rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
     config: { context: { microCompaction: { keepRecentTurns: 1_000 } } }, ...options.runtime });
   let runtime = await open();
@@ -94,7 +97,7 @@ export async function lab(use: (lab: Lab) => Promise<void>, options: {
         : runtime.resources.stage({ mediaKind: "text", byteLength: Buffer.byteLength(of.material), label: "board" });
       stage?.write(new TextEncoder().encode(of.material));
       const resource = stage?.publish().ref;
-      return { session, ...(options.tools && { tools: options.tools }), ...(options.files && { rootRef }), compactor: of.compactor ?? summarize,
+      return { session, ...(options.tools && { tools: options.tools }), ...(options.files && { rootRef: of.elsewhere ? (await runtime.workspace.authorize({ path: dir })).ref : rootRef }), compactor: of.compactor ?? summarize,
         context: { windowTokens: of.window ?? WINDOW, compactAboveTokens: of.above ?? 9_000,
           ...(of.keepTailRatio !== undefined && { keepTailRatio: of.keepTailRatio }) },
         agent: { toolNames: of.toolNames ?? options.toolNames ?? [], ...(resource && { mount: { textResources: [{ ref: resource, as: "original" as const }] } }), ...of.agent } };

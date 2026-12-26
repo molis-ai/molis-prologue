@@ -7,7 +7,7 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import type { ContextMemoryReference } from "../../context/core/index.js";
 import { keyFor, type ModelTarget } from "../../model/core/index.js";
-import { filterRunHistory, openingToHistory, releasedNote, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
+import { dispatchReceipt, filterRunHistory, leaveToLetters, openingToHistory, releasedNote, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
 import type { AgentLoopInput } from "./loop-contract.js";
 import type { RepeatWatch } from "./repeat-notice.js";
 
@@ -82,7 +82,9 @@ export function createModelBoundary(parts: {
         continue;
       }
       history.push(...openingToHistory(input.recipe.takeMemory?.() ?? [], { assignAnchor: false }));
-      history.push(...openingToHistory(await input.recipe.receiveInjections?.() ?? [], { assignAnchor: false }));
+      const injected = await input.recipe.receiveInjections?.() ?? [];
+      leaveToLetters(history, injected);
+      history.push(...openingToHistory(injected, { assignAnchor: false }));
       await input.guards.control.waitForSteers();
       if (input.guards.control.shouldStop() || input.run.isCancelled()) return false;
       if (input.guards.control.shouldHaltAtBoundary()) continue;
@@ -160,7 +162,7 @@ export async function refreshObservations(input: ObservationScope, history: Agen
     // Without its stored whole, what was given of it stays word for word.
     if (lost === "content") {
       // The line a finished step would leave quotes the same output: it goes with it.
-      const { reminderStart: _offset, receipt: _line, settled: _settled, ...withdrawn } = rest;
+      const { reminderStart: _offset, [dispatchReceipt]: _receipt, receipt: _line, settled: _settled, ...withdrawn } = rest;
       history[kept++] = { ...withdrawn, text: "[The full observation is no longer available.]", failed: true, preserve: true };
     } else {
       history[kept++] = { ...rest, ...(origin !== undefined && { origin }) };

@@ -391,7 +391,12 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
           for (const record of history) Object.assign(record, { sent: true });
           // Only the dispatched target counts. A summary, dropped record, compacted observation or
           // a handle cancelled before dispatch cannot consume the Session's unread notices.
-          for (const record of sentHistory) {
+          for (const [index, record] of sentHistory.entries()) {
+            if (record.kind === "tool-result" && history[index] !== record) {
+              const original = history[index]?.[dispatchReceipt];
+              if (original?.acknowledge) delete original.acknowledge;
+              continue;
+            }
             const receipt = record[dispatchReceipt];
             if (!receipt?.acknowledge) continue;
             const acknowledge = receipt.acknowledge;

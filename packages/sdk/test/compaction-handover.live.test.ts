@@ -59,10 +59,11 @@ it.each(["过了保存期，已经清掉", "重启过"])("长结果的整份读�
   }, { files, toolNames: ["read", "read-resource"] });
 });
 
-it.each([false, true])("长结果被收回了：摘要和那一截都不再出现，重启也不会回来（之前先清掉过整份：%s）", async (collected) => {
+it.each(["整份还在", "先清掉过整份", "先重启过、又清掉过整份"])("长结果被收回了：摘要和那一截都不再出现，重启也不会回来（%s）", async (how) => {
   await lab(async ({ round, bodies, runtime, restart }) => {
     const big = storedOf(await round("one", "Look into it.", [read("big.txt"), read("a.txt"), read("c.txt")], { ...wide, onEvent: afterThree() }));
-    if (collected) {
+    if (how.includes("重启")) await restart();
+    if (how !== "整份还在") {
       runtime().resources.expireAt(big, (await runtime().readClock()).wallTimeMs);
       await runtime().collectResources();
     }
@@ -73,6 +74,43 @@ it.each([false, true])("长结果被收回了：摘要和那一截都不再出�
       expect(bodies.at(-1)).toContain("AAAA AAAA");
       await restart();
     }
+  }, { files, toolNames: ["read", "read-resource"] });
+});
+
+it("收回没存下来就不算收回：说清楚没存，再收一次才算", async () => {
+  let full = false;
+  await lab(async ({ round, bodies, runtime, restart }) => {
+    const big = storedOf(await round("one", "Look into it.", [read("big.txt")], wide));
+    full = true;
+    await expect(runtime().resources.revoke(big)).rejects.toMatchObject({ code: "STORAGE_UNAVAILABLE" });
+    full = false;
+    await runtime().resources.revoke(big);
+    await restart();
+    await round("two", "Go on.", [], wide);
+    expect(bodies.at(-1)).not.toContain("HUGE-HEAD");
+  }, { files, toolNames: ["read", "read-resource"], host: (host) => {
+    const refuse = <T extends "commitBatch" | "commitGuarded">(name: T) => (writes: readonly { readonly kind: string }[], ...rest: unknown[]) => {
+      if (full && writes.some(({ kind }) => kind.endsWith("~lineage"))) throw new Error("disk full");
+      return (host.storage[name] as (...args: unknown[]) => unknown)(writes, ...rest);
+    };
+    return new Proxy(host, { get: (_host, key) => key !== "storage" ? Reflect.get(host, key, host) as unknown : new Proxy(host.storage, { get: (storage, name) =>
+      name === "commitBatch" || name === "commitGuarded" ? refuse(name) : typeof Reflect.get(storage, name, storage) === "function" ? (Reflect.get(storage, name, storage) as () => void).bind(storage) : Reflect.get(storage, name, storage) as unknown }) });
+  } });
+});
+
+it.each([false, true])("换了角色、换了文件夹：前面那个角色读到的长结果不给它看，回到原来的又看得到（重启过：%s）", async (restarted) => {
+  await lab(async ({ round, bodies, runtime, restart }) => {
+    const character = (id: string) => runtime().characters.create({ id, name: id, role: id, tools: ["read", "read-resource"] }).ref;
+    const as = (characterRef: ReturnType<typeof character>): RoundOptions => ({ ...wide, agent: { characterRef } });
+    await round("one", "Look into it.", [read("big.txt")], as(character("a")));
+    if (restarted) await restart();
+    const a = restarted ? character("a") : runtime().characters.list().find((one) => one.ref.id === "a")!.ref;
+    await round("two", "Go on.", [], as(character("b")));
+    expect(bodies.at(-1)).not.toContain("HUGE-HEAD");
+    await round("three", "Go on.", [], { ...as(a), elsewhere: true });
+    expect(bodies.at(-1)).not.toContain("HUGE-HEAD");
+    await round("four", "Go on.", [], as(a));
+    expect(bodies.at(-1)).toContain("HUGE-HEAD");
   }, { files, toolNames: ["read", "read-resource"] });
 });
 

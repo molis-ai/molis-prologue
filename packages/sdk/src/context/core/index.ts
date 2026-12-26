@@ -16,7 +16,7 @@ export {
   type ContextItemInput,
   type ContextSource,
   type ContextTrust,
-  readInResult,
+  leftToLetters,
   wrapInputNote,
 } from "./provenance.js";
 export {
@@ -139,5 +139,6 @@ export {
   type ReminderKind,
   type ReminderLimits,
   type ReminderSources,
+  type RunReminderSources,
 } from "./reminder.js";
 export { type CompactionModelRun, collectSummary, cancelledSummary } from "./summary-run.js";

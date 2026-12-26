@@ -253,12 +253,16 @@ export function wrapInputNote(source: "app" | "peer", text: string): string {
 }
 
 /**
- * Whether a letter was already read as part of a result. A subagent that is waited for reports in the result of that call, and
- * its letter arrives right behind it with the same words: it stays in the ledger as received and is not said again. A result cut
- * short does not hold the whole of it, so then the letter is told.
+ * What a result leaves to the letters right behind it. A subagent that is waited for reports in the result of that call, and its
+ * letter brings the same words: the letter is what lasts, so the result only points to it. A result cut short does not hold the
+ * whole of a letter, so it stays as it is, and so does what any other tool gave.
  */
-export function readInResult(letter: string, results: readonly string[]): boolean {
-  return letter.length > 0 && results.some(text => text.includes(letter));
+export function leftToLetters(name: string, text: string, letters: readonly string[]): string {
+  if (name !== "dispatch-subagent" && name !== "await-subagents") return text;
+  return letters.reduce((left, letter) => {
+    const at = letter.length > 0 ? `\n${left}\n`.indexOf(`\n${letter}\n`) : -1;
+    return at < 0 ? left : `${left.slice(0, at)}[Its report is in the note right behind this step.]${left.slice(at + letter.length)}`;
+  }, text);
 }
 
 export function boundaryNonce(): string {

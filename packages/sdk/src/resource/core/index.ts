@@ -57,6 +57,6 @@ export {
   type ParseLimits,
 } from "./parse.js";
 export { readAllBytes } from "./publish.js";
-export type { ObservationPage, ObservationAccess, ObservationSource } from "./observation-pages.js";
+export type { ObservationPage, ObservationAccess, ObservationGrant, ObservationSource } from "./observation-pages.js";
 
 export { parseResourceSource, parseWorkspaceSource } from "./parse-source.js";

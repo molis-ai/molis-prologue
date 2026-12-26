@@ -328,8 +328,10 @@ export function createManagedResourceStore(
   const published = new Map<string, { handle: ResourceHandle; bytes: Uint8Array }>();
   /** Under what each tool output was given to a model. Outlives its bytes: the session goes on quoting it. */
   const grants = new Map<string, ObservationGrant>();
-  /** The outputs taken back since. */
-  const withdrawn = new Set<string>();
+  /** Who may be given each of them, as stored: all a later process knows of one. */
+  const givenTo = new Map<string, string>();
+  /** The ones taken back whose record still says otherwise. */
+  const takenBack = new Set<string>();
   // 已持久发布、字节在 Host 加密体里的句柄。**不把整份正文装回这张表。**
   const storedPublished = new Map<string, ResourceHandle>();
   // 已确认撤销 / 丢弃的 id。迟到的持久提交不能再把它变回可读。
@@ -355,9 +357,8 @@ export function createManagedResourceStore(
   let stopWaiting: AbortController | undefined;
   let conflict = false;
   const rowFor = (id: string): LineageRow => {
-    if (withdrawn.has(id)) return { id, withdrawn: true };
-    const link = links.get(id), expiresAtMs = expiries.get(id);
-    return { id, ...(link === undefined ? {} : { link }), ...(expiresAtMs === undefined ? {} : { expiresAtMs }) };
+    const link = links.get(id), expiresAtMs = expiries.get(id), readers = givenTo.get(id);
+    return { id, ...(link === undefined ? {} : { link }), ...(expiresAtMs === undefined ? {} : { expiresAtMs }), ...(readers === undefined ? {} : { readers }) };
   };
 
   // A write owns its batch until acknowledged. Mutations arriving meanwhile belong
@@ -374,6 +375,7 @@ export function createManagedResourceStore(
         changed.clear();
         try {
           const stale = await persistence.save(changes, control.signal);
+          for (const row of changes) if (row.readers === undefined && !stale?.has(row.id)) takenBack.delete(row.id);
           if (stale) {
             conflict = true;
             for (const row of changes) if (!stale.has(row.id)) changed.add(row.id);
@@ -528,18 +530,25 @@ export function createManagedResourceStore(
     markLifecycleRevoking(life, ref, backed !== undefined);
   };
 
+  /** A withdrawal that a restart would undo is none: whoever took the output back has to hear of it. */
+  const withdrawalSaved = async (id: string): Promise<void> => {
+    if (!persistence) return;
+    while (writing) await writing;
+    if (takenBack.has(id)) throw createPrologueError("STORAGE_UNAVAILABLE",
+      "This output was withdrawn here, but that was not saved, so a restart would bring it back. Revoke it again.");
+  };
+
   // An explicit revocation hides the object immediately, even if collection already owns
   // its physical disposal. Failed GC keeps the expired record for a subsequent attempt.
   const remove = (ref: ExactRef<"resource">, explicit: boolean): Promise<void> => {
     const held = revoking.get(ref.id);
-    // An id nothing here knows can still be an output from before a restart.
-    if (explicit && (grants.has(ref.id) || !(blocked.has(ref.id) || staged.has(ref.id) || published.has(ref.id) || storedPublished.has(ref.id) || hostBacked.has(ref.id)))) {
-      withdrawn.add(ref.id);
-      flush(ref.id);
-    }
+    if (explicit) grants.delete(ref.id);
+    if (explicit && givenTo.delete(ref.id)) takenBack.add(ref.id);
+    const withdrawing = explicit && takenBack.has(ref.id);
+    if (withdrawing) flush(ref.id);
     if (held) {
       if (explicit) hide(ref);
-      return held;
+      return withdrawing ? held.then(() => withdrawalSaved(ref.id)) : held;
     }
     blocked.add(ref.id);
     const pending = staged.get(ref.id);
@@ -563,7 +572,7 @@ export function createManagedResourceStore(
       flush(ref.id);
     }).finally(() => { revoking.delete(ref.id); });
     revoking.set(ref.id, work);
-    return work;
+    return withdrawing ? work.then(() => withdrawalSaved(ref.id)) : work;
   };
   const purge = (ref: ExactRef<"resource">) => remove(ref, false);
 
@@ -953,10 +962,10 @@ export function createManagedResourceStore(
         if (links.delete(id)) changed.add(id);
       };
       const loaded = await persistence?.load() ?? [];
-      for (const { id, link, expiresAtMs, withdrawn: takenBack } of loaded) {
-        if (takenBack) { withdrawn.add(id); continue; }
+      for (const { id, link, expiresAtMs, readers } of loaded) {
         if (blocked.has(id)) continue;
-        if (!link && expiresAtMs === undefined) { changed.add(id); continue; }
+        if (readers !== undefined) givenTo.set(id, readers);
+        else if (!link && expiresAtMs === undefined) { changed.add(id); continue; }
         if (storedPublished.has(id) || !link) continue;
         links.set(id, link);
         if (link === "original") {
@@ -1080,14 +1089,17 @@ export function createManagedResourceStore(
   const observations: ObservationAccess = {
     remember(ref, grant) {
       const held = published.get(ref.id);
-      if (held && held.handle.ref.revision === ref.revision && !grants.has(ref.id)) grants.set(ref.id, grant);
+      if (!held || held.handle.ref.revision !== ref.revision || grants.has(ref.id)) return;
+      grants.set(ref.id, grant);
+      givenTo.set(ref.id, grant.readers);
+      flush(ref.id);
     },
-    stands(id, scope, visible) {
-      const given = (one: string) => !withdrawn.has(one) && grants.get(one)?.scope === scope;
-      if (!withdrawn.has(id) && !grants.has(id)) return undefined;
+    stands(id, { scope, readers }, visible, offered) {
+      const grant = grants.get(id);
+      if (!grant) return givenTo.get(id) === readers && offered();
       // An interface was read while it was open. That it was closed since takes back none of what it showed.
-      return given(id) && grants.get(id)!.sources.every(({ name, binding }) => (typeof name !== "string" && "check" in name) ||
-        (visible(name, binding) && (typeof name === "string" || !("resource" in name) || given(name.resource))));
+      return grant.scope === scope && grant.sources.every(({ name, binding }) => (typeof name !== "string" && "check" in name) ||
+        (visible(name, binding) && (typeof name === "string" || !("resource" in name) || grants.get(name.resource)?.scope === scope)));
     },
     available(id, scope, visible, nowMs, maxBytes) {
       try {

@@ -2,7 +2,6 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { dispatchReceipt } from "../src/agent/core/index.js";
 import { scriptedNodeHost } from "./support/node-fixture.js";
 import { boardOf } from "./support/boards.js";
 import { createNodeHost } from "../src/node.js";
@@ -468,11 +467,7 @@ it.each(["continue", "await", "next-run"] as const)("only delivered command exit
     const invoke = async (name: string, args: Record<string, unknown>) => loop.work.invoker.invoke({
       request: { name, args }, now: await loop.run.now(), recheck: () => true, run: loop.work.runTool,
     });
-    const told = async () => {
-      const notes = await loop.recipe.receiveInjections!();
-      for (const note of notes) (note as { readonly [dispatchReceipt]?: { readonly acknowledge?: () => void } })[dispatchReceipt]?.acknowledge?.();
-      return notes.map(note => note.text).join("\n");
-    };
+    const told = async () => (await loop.recipe.receiveInjections!()).map(note => note.text).join("\n");
     const firstRun = !ids.length;
     if (firstRun) {
       for (const message of ["one", "two"]) {

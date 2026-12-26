@@ -12,16 +12,19 @@ export type ObservationSource = string | { readonly skill: string } | { readonly
 export interface ObservationGrant {
   readonly sources: readonly { readonly name: ObservationSource; readonly binding: object }[];
   readonly scope: string;
+  /** The same readers by what survives a restart: a digest, with the folder's own identity in place of this process's grant of it. */
+  readonly readers: string;
 }
 
 export interface ObservationAccess {
   remember(ref: ExactRef<"resource">, grant: ObservationGrant): void;
   /**
    * Whether what a model was given of this output still stands: the same readers, every source still theirs, and nobody took it
-   * back. Its stored whole may be gone by then, past its retention window; that takes nothing back. Undefined: not given out by
-   * this process, so nothing is known of it here but that it was not taken back.
+   * back. Its stored whole may be gone by then, past its retention window; that takes nothing back. Of one given out before a
+   * restart only its readers are on record; `offered` says whether the tool it came from still is.
    */
-  stands(id: string, scope: string, visible: (name: ObservationSource, binding: object) => boolean): boolean | undefined;
+  stands(id: string, by: Pick<ObservationGrant, "scope" | "readers">, visible: (name: ObservationSource, binding: object) => boolean,
+    offered: () => boolean): boolean;
   /** Whether its stored whole can be paged through now. */
   available(id: string, scope: string, visible: (name: ObservationSource, binding: object) => boolean, nowMs: number, maxBytes?: number): boolean;
   page(request: ObservationPage, scope: string, visible: (name: ObservationSource, binding: object) => boolean, nowMs: number,

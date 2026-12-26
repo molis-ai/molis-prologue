@@ -35,6 +35,7 @@ import {
   type MemoryMessageProjection,
   type RunReach,
   type TokenCounter,
+  leftToLetters,
 } from "../../context/core/index.js";
 import type {
   ModelProtocol,
@@ -62,6 +63,8 @@ export type NativeContinuationTarget = {
 
 /** Carried only in live history. Neither the protocol adapter nor checkpoints receive a callback. */
 export const dispatchReceipt = Symbol("dispatchReceipt");
+/** What a letter that came in during the Run says, without its wrapping. Live only: see `leaveToLetters`. */
+export const letterText = Symbol("letterText");
 type Dispatchable = { readonly [dispatchReceipt]?: { acknowledge?: () => void } };
 
 export type AgentHistoryRecord = WireMessage & Dispatchable & {
@@ -351,7 +354,7 @@ export function filterRunHistory(history: AgentHistoryRecord[], dropped: readonl
       }
     } else if (dropped.includes("reasoning")) record = answersOnly(record);
     if (reminders && record.reminderStart !== undefined) {
-      const { reminderStart, ...plain } = record;
+      const { reminderStart, [dispatchReceipt]: _unreported, ...plain } = record;
       record = { ...plain, text: record.text.slice(0, reminderStart) };
     }
     const kind = record.kind === "tool-result" || record.source === "tool-result" || record.toolCall
@@ -888,6 +891,18 @@ export function runtimeNote(words: string): Extract<AgentHistoryRecord, { kind: 
 
 export function assistantToolsRecord(text: string, calls: readonly ToolCall[]): AgentHistoryRecord {
   return { kind: "assistant-tools", text, calls, source: "assistant" };
+}
+
+/** The step just ended has not been sent yet. What its results repeat of the letters that came in behind it goes out of them. */
+export function leaveToLetters(history: AgentHistoryRecord[], injected: readonly AgentOpeningMessage[]): void {
+  const letters = injected.flatMap(one => (one as { readonly [letterText]?: string })[letterText] ?? []);
+  for (let at = history.length - 1; letters.length > 0 && at >= 0 && history[at]!.kind !== "assistant-tools"; at -= 1) {
+    const record = history[at]!;
+    if (record.kind !== "tool-result") continue;
+    // A reminder stands behind the result, and is none of it.
+    const end = record.reminderStart ?? record.text.length, text = leftToLetters(record.name, record.text.slice(0, end), letters);
+    history[at] = { ...record, text: text + record.text.slice(end), ...(record.reminderStart !== undefined && { reminderStart: text.length }) };
+  }
 }
 
 export function toolResultRecord(input: {

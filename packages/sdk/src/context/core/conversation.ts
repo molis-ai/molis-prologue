@@ -2,7 +2,7 @@ import type { ProjectedSnapshotPart, SnapshotPart } from "./compaction.js";
 import type { ContextMemoryProjection } from "./memory-projection.js";
 import type { OpeningTold } from "../../model/core/index.js";
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import { contextItem, readInResult, wrapInputNote } from "./provenance.js";
+import { contextItem, leftToLetters, wrapInputNote } from "./provenance.js";
 import { answeredByPerson, foldedReceiptsFact, foldReceipts, outcomeUnknown, RECEIPT_ORIGIN, RELEASED_NOTE, standingReceipt, toolReceiptFact } from "./tool-receipt.js";
 
 /**
@@ -289,12 +289,14 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
     /** Letters this Run opened with, ahead of its task. The ones that came later were not cut. */
     const task = turn.entries.findIndex(one => one.kind !== "user" || one.source !== "peer" || one.steerId !== undefined || one.unread);
     const letters = task < 0 ? turn.entries.length : task;
-    /** What the results of the last step said, up to here. */
-    let results: string[] = [];
+    /** The letters that came in right behind the step this result is of. */
+    const lettersBehind = (at: number): readonly string[] => {
+      const next = turn.entries.findIndex((one, index) => index > at && (one.kind === "assistant" || one.kind === "tool-call"));
+      return turn.entries.slice(Math.max(at + 1, letters), next < 0 ? undefined : next)
+        .flatMap(one => one.kind === "user" && one.source === "peer" && one.steerId === undefined && !one.unread ? [one.text] : []);
+    };
     for (const [at, entry] of turn.entries.entries()) {
       if (at > 0) ends.push(out.length);
-      if (entry.kind === "tool-result") results.push(entry.text);
-      else if (entry.kind === "assistant" || entry.kind === "tool-call") results = [];
       if (entry.kind === "recovery") {
         finishRound();
         out.push({ ...dataMessage(origin, "runtime", { kind: "run-recovery", text: entry.text }), preserve: true });
@@ -310,7 +312,6 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
           arriving.set(entry.steerId, dataMessage(origin, "runtime", { kind: "input-unread", steerId: entry.steerId }));
           continue;
         }
-        if (entry.source === "peer" && entry.steerId === undefined && !entry.unread && at >= letters && readInResult(entry.text, results)) continue;
         const said: ConversationHistoryMessage = entry.source === undefined
           ? { role: "user", text: entry.text, origin, source: "user" }
           : { role: "user", text: wrapInputNote(entry.source, (at < letters || entry.unread) && tracking?.maxUntrustedChars !== undefined
@@ -385,7 +386,7 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
       if (!pending || entry.outcome === undefined || answeredByPerson(entry.name) || unknown) whole = true;
       if (pending && --pending.count === 0) waiting.delete(key);
       const shown = skillBound ? "[Previous skill use. Consult this run's authorized catalog for the current method.]"
-        : entry.name === "find-tools" ? DISCOVERY_OBSERVATION : entry.text;
+        : entry.name === "find-tools" ? DISCOVERY_OBSERVATION : leftToLetters(entry.name, entry.text, lettersBehind(at));
       out.push(
         { ...dataMessage(origin, "tool-result", {
           kind: "tool-result",

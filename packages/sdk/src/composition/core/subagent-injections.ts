@@ -1,9 +1,9 @@
 import { sessionCommands } from "../../session/core/index.js";
 import type { RuntimeScope } from "./runtime-scope.js";
 import type { AgentLaunch, RunCells } from "./agent-run-launch.js";
-import type { AgentOpeningMessage } from "../../agent/core/index.js";
+import { letterText, type AgentOpeningMessage } from "../../agent/core/index.js";
 import { createPrologueError } from "../../kernel/core/index.js";
-import { readInResult, wrapInputNote } from "../../context/core/index.js";
+import { wrapInputNote } from "../../context/core/index.js";
 
 /** Same receipt authority before a model turn and at the final reply boundary. */
 export async function pendingChildUpdates(scope: Pick<RuntimeScope, "delivery">, launch: Pick<AgentLaunch, "session" | "writeback">) {
@@ -20,12 +20,9 @@ export async function pendingChildUpdates(scope: Pick<RuntimeScope, "delivery">,
   return { available, notices };
 }
 
-/**
- * Session remains the inbox. Its journal consumes these exact envelopes with this Run's progress in one commit.
- * `results`: what the results of the step just ended said; a letter that is among them was read there, and is only received.
- */
+/** Session remains the inbox. Its journal consumes these exact envelopes with this Run's progress in one commit. */
 export async function receiveAcceptedInjections(scope: Pick<RuntimeScope, "runtime" | "delivery">,
-  launch: Pick<AgentLaunch, "session" | "control" | "remindedSubagents" | "writeback">, cells: RunCells, results: readonly string[]): Promise<readonly AgentOpeningMessage[]> {
+  launch: Pick<AgentLaunch, "session" | "control" | "remindedSubagents" | "writeback">, cells: RunCells): Promise<readonly AgentOpeningMessage[]> {
   const { available, notices } = await pendingChildUpdates(scope, launch);
   if (available.length === 0) return [];
   const atMs = (await scope.runtime.readClock()).wallTimeMs;
@@ -36,5 +33,5 @@ export async function receiveAcceptedInjections(scope: Pick<RuntimeScope, "runti
     const child = notices.get(one.envelope.id);
     if (child) launch.remindedSubagents.add(child);
   }
-  return available.filter(one => !readInResult(one.text, results)).map(one => ({ role: "user", source: "context-data", preserve: true, origin: `injected:${one.from.id}`, text: wrapInputNote("peer", one.text) }));
+  return available.map(one => ({ role: "user", source: "context-data", preserve: true, origin: `injected:${one.from.id}`, text: wrapInputNote("peer", one.text), [letterText]: one.text }));
 }

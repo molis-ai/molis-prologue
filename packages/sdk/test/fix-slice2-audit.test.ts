@@ -20,6 +20,7 @@ import {
 } from "../src/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
 import { createPrologueError, mintRef } from "../src/kernel/core/index.js";
+import { createReminderFeed } from "../src/context/core/index.js";
 import { startRun } from "../src/session/core/index.js";
 import { checkAfterWrite, createAgentNetworkBoundary, freezeStart, narrowAgent } from "../src/agent/core/index.js";
 import { createCompactOnce } from "../src/agent/core/loop-compaction.js";
@@ -749,6 +750,26 @@ describe("Slice 2 Audit Fixes — P2 Findings", () => {
     await waitTerminal(run);
     expect(flushPromise).toBeDefined();
     await expectErrorCode(() => flushPromise!, "RUN_NOT_RUNNING");
+  });
+
+  it("P2-2: createReminderFeed re-delivers unread background exit when carrying record is compacted/dropped", () => {
+    let acknowledged = false;
+    let recordAlive = true;
+    const exits = [{ id: "bg-1", text: "build exited 0", acknowledge: () => { acknowledged = true; } }];
+
+    const feed = createReminderFeed({ unreadBackground: () => (acknowledged ? [] : exits) });
+    const defer = () => () => recordAlive;
+
+    const first = feed("obs-1", false, defer);
+    expect(first).toContain("build exited 0");
+    // Still pending in history -> suppressed on second call.
+    expect(feed("obs-2", false, defer)).toBe("obs-2");
+
+    // Carrying record gets micro-compacted/dropped without calling acknowledge().
+    recordAlive = false;
+    const redelivered = feed("obs-3", false, defer);
+    expect(redelivered).toContain("build exited 0");
+    expect(acknowledged).toBe(false);
   });
 
   it("P2-3: await-commands validates nested positions entries and top-level cursors with TOOL_ARGUMENTS_INVALID", async () => {

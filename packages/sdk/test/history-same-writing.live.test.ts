@@ -57,6 +57,12 @@ it.each(PROTOCOLS)("命令没做成、后台命令自己结束了：下一跑还
     opensTheSame(one, second);
     expect(times(first, "Background command")).toBe(1);
     expect(["BROKEN", "with exit 4", "Background command"].map((words) => times(one.bodies.length - 1, words))).toEqual([1, 1, 2]);
+    // The Run is stopped right as it is told, before the request that would carry it: the next one still hears it once.
+    await one.run("FOURTH TASK", [{ calls: [["start-command", shell("exit 5")]] }, { calls: [["run-command", shell("sleep 0.5")]] }], { ...extra, ends: "cancelled" },
+      (event, control) => { if (event.type === "prompt" && event.text.includes("with exit 5")) control.stop("cancelled"); });
+    expect(times(one.bodies.length - 1, "with exit 5")).toBe(0);
+    await one.run("FIFTH TASK", [{ calls: [["read", { path: "a.txt" }]] }], extra);
+    expect(times(one.bodies.length - 1, "with exit 5")).toBe(1);
   });
 });
 
@@ -262,6 +268,32 @@ it.each(PROTOCOLS)("等着的帮手：结果只在那次调用里说一遍，信
     await one.run("SECOND TASK", [], extra);
     opensTheSame(one, first);
     expect(times(-1)).toBe(1);
+  });
+});
+
+it.each(PROTOCOLS)("等着的帮手，回报在旧结果收起来、换角色拿掉工具结果之后还在，别的信一句不吞（%s）", async (protocol) => {
+  await bench(protocol, async (one) => {
+    one.runtime.characters.create({ id: "other", name: "Other", role: "Reads on", tools: ["read"] });
+    const board = await boardOf(one.runtime.boards, { nodes: [{ id: "root", title: "root", dependsOn: [], onFailure: "block-for-human", assignee: one.session.ref }] });
+    const extra = { collaboration: { board: board.ref.id, node: "root" }, context: { microCompaction: { keepRecentTurns: 1, stepTurns: 1 } },
+      agent: { toolNames: ["read", "dispatch-subagent", "hand-off"] } };
+    const report = `NOTHING FOUND THERE ${"and more of it ".repeat(60)}`, line = "A line", times = (at: number, words: string) => JSON.stringify(one.bodies.at(at)).split(words).length - 1;
+    let wrote: Promise<void> | undefined;
+    const seen = await one.run("FIRST TASK", [
+      { calls: [["dispatch-subagent", { instruction: "LOOK AROUND", tools: [], idempotencyKey: "kid" }]] }, { text: report },
+      ...[..."abcd"].map((name): Reply => ({ calls: [["read", { path: `${name}.txt` }]] })),
+      { calls: [["hand-off", { character: "other", drop: ["tool-results"] }]] }, { calls: [["read", { path: "a.txt" }]] },
+    ], extra, (event) => { if (event.type === "tool-call" && event.call.name === "read") wrote ??= letter(one, line); });
+    await wrote;
+    expect(JSON.stringify(seen)).toContain("handed off to other");
+    const parents = one.bodies.map((_body, at) => at).filter((at) => JSON.stringify(one.bodies[at]).includes("resume: subagent"));
+    expect(parents.length).toBeGreaterThan(6);
+    for (const at of parents) expect(times(at, "NOTHING FOUND THERE")).toBe(1);
+    expect(times(-1, "resume: subagent")).toBe(1);
+    // As a letter, not as the first line of the file that was being read.
+    expect(times(-1, `\\"text\\\":\\\"${line}\\\"`)).toBe(1);
+    await one.run("SECOND TASK", [], extra);
+    expect(times(-1, "NOTHING FOUND THERE")).toBe(1);
   });
 });
 
