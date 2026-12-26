@@ -69,6 +69,8 @@ export const dispatchReceipt = Symbol("dispatchReceipt");
 export const letterText = Symbol("letterText");
 /** 一条结果换成「在哪份资源」之前，模型看到的那段话。只在这一跑的历史里：之后要写摘要，写的是它，不是那个编号。 */
 export const shownText = Symbol("shownText");
+/** The row as the model was given it, before it became a reference. */
+export const asShown = (record: AgentHistoryRecord): AgentHistoryRecord => record[shownText] === undefined ? record : { ...record, text: record[shownText] };
 type Dispatchable = { readonly [dispatchReceipt]?: { acknowledge?: () => void } };
 
 export type AgentHistoryRecord = WireMessage & Dispatchable & { readonly [shownText]?: string } & {
@@ -386,7 +388,7 @@ export function toCompactionRecord(record: AgentHistoryRecord, maxOriginChars?: 
   const origin = boundedCompactionOrigin(record.origin, maxOriginChars);
   return {
     role: record.kind === "text" ? record.role : record.kind,
-    text: record.kind === "assistant-tools" ? [record.text, ...record.calls.map(call => JSON.stringify(toolCallFact(call)))].filter(Boolean).join("\n") : record[shownText] ?? record.text,
+    text: record.kind === "assistant-tools" ? [record.text, ...record.calls.map(call => JSON.stringify(toolCallFact(call)))].filter(Boolean).join("\n") : asShown(record).text,
     ...(record.source === undefined ? {} : { source: record.source }),
     ...(origin === undefined ? {} : { origin }),
   };
