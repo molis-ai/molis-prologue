@@ -89,6 +89,7 @@ export function subagentDispatcher(deps: {
   readonly grants?: AgentRunGrants;
   /** 父亲这一跑的执行器覆盖：孩子的工具由同一个执行器答。 */
   readonly resolveCheck?: import("../../agent/core/index.js").ResolveCheck;
+  readonly resolveBatchChecks?: import("../../agent/core/index.js").ResolveBatchChecks;
   readonly runTool?: ToolRunner;
   readonly frozen: ReturnType<typeof freezeStart>;
   readonly config: ResolvedConfig;
@@ -417,6 +418,7 @@ export function subagentDispatcher(deps: {
             ...(childIdentity === undefined ? {} : { identity: childIdentity }),
             ...(childGrants === undefined ? {} : { grants: childGrants }),
             ...(deps.resolveCheck && { resolveCheck: deps.resolveCheck }),
+            ...(deps.resolveBatchChecks && { resolveBatchChecks: deps.resolveBatchChecks }),
             ...(deps.runTool === undefined ? {} : { runTool: deps.runTool }),
             ...(childRootRef === undefined ? {} : { rootRef: childRootRef }),
             // The child is bound to its own step: it holds it, reports on it, and its attempt is recorded there.

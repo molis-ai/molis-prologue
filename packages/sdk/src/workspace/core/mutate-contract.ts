@@ -247,6 +247,8 @@ export interface CommandPlan {
    * 也不用模型给的 tool call id。
    */
   readonly operationKey?: string;
+  /** 整段写进子进程标准输入、随即关掉。进指纹，也进审查：换了输入就是另一笔。只给前台和后台命令。 */
+  readonly stdin?: string;
   /**
    * 取消这一笔用的凭据。**准备时就定下来**——取消要在命令还没返回的
    * 时候发得出去，而那时回执还没有。
@@ -278,6 +280,8 @@ export interface CommandReview {
   /** 这一笔点名再要的路径或网络。人点头的就是这一份，和送到 Host 的一字不差。 */
   readonly grants?: SandboxGrants;
   readonly operationKey?: string;
+  /** What the command is given on its standard input. */
+  readonly stdin?: string;
   /** Started in the background: it does not end the tool call, and runs on after it. */
   readonly background?: true;
   /** A background command that keeps running after the run that started it ends. */
@@ -416,6 +420,8 @@ export interface WorkspaceMutator {
      * 直接 App 不提供时保留同计划幂等，并至少绑定 root/Run。
      */
     readonly operationKey?: string;
+    /** 写进子进程标准输入的内容，见 `CommandPlan.stdin`。 */
+    readonly stdin?: string;
   }): CommandPlan;
   /** 跑。同样走副作用链。**退出码不是产品结论。** */
   runCommand(plan: CommandPlan, now: ClockReading, gate?: EffectGate, onProgress?: (progress: WorkspaceCommandProgress) => void): Promise<WorkspaceCommandReceipt>;

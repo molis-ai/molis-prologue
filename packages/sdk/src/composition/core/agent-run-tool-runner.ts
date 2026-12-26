@@ -16,7 +16,7 @@ import { slotImpl } from "../../runtime/core/index.js";
 import { HISTORY_FILTER_KINDS, prepareHandoff } from "../../agent/core/index.js";
 import { sessionControlSurface, skillInvoker } from "./surfaces.js";
 import { skillToolsPorts } from "../../agent/core/index.js";
-import { createSystemToolRunner } from "../../agent/core/index.js";
+import { createBatchCheck, createSystemToolRunner, type SystemToolInput } from "../../agent/core/index.js";
 import type { TaskBoardSurface } from "../../agent/core/index.js";
 import { awaitingEventsTo, packToMessages, type AgentControl, type InnerCallScope } from "../../agent/core/index.js";
 import { type StepOutput, type ToolInvoker, type ToolRunner, findDeferredTools, runScopedCodeScript } from "../../tool/core/index.js";
@@ -99,7 +99,7 @@ export function wireToolRunner(
     | "dispatchChild"
   >,
   runCells: RunCells,
-): Pick<AgentLaunch, "runSignal" | "executor" | "packed"> {
+): Pick<AgentLaunch, "runSignal" | "executor" | "packed" | "checkBatch"> {
   const {
     input, posture, runtimeConfig, assembly, resources, effects, workspace, speaks,
     runtimeToolRunner, mcp, callMcpTool, subagentRegistry, knownSessions, clockMs,
@@ -193,7 +193,7 @@ export function wireToolRunner(
     },
     handedOff: () => runCells.historyDrop !== undefined,
     emit: (event) => runCells.emitToRun?.(event), now: () => scope.runtime.readClock() });
-  const { resolveCheck } = launch.startInput;
+  const { resolveCheck, resolveBatchChecks } = launch.startInput;
   /*
    * 没有根时 `rootRef` / `mutator` 都不给：文件与命令工具在调用器门口就报不可用（`applyRootReadiness`），万一走到
    * 这里也是 `TOOL_UNAVAILABLE`（`createToolContext` 的 `noRoot`）；不碰工作区的那些照常答。
@@ -207,7 +207,7 @@ export function wireToolRunner(
       return false;
     }
   };
-  const builtinRunner: ToolRunner = createSystemToolRunner({
+  const systemToolInput: SystemToolInput = {
       ...sharedSystemToolDeps({
         toolUsage: id => runCells.toolUsage?.(id),
         onResultMeta: (id, meta) => {
@@ -640,7 +640,8 @@ export function wireToolRunner(
         // 同一本事件账、同一条副作用链。
         dispatchSubagent: dispatchChild(),
       }),
-    });
+  };
+  const builtinRunner: ToolRunner = createSystemToolRunner(systemToolInput);
 
   // Run override, Runtime executor, session-local tool, then the built-in runner.
   /*
@@ -696,7 +697,31 @@ export function wireToolRunner(
     });
   }
 
-  return { runSignal, executor, packed };
+  const runBatch = resolveBatchChecks && createBatchCheck(systemToolInput, {
+    resolve: resolveBatchChecks,
+    limits: {
+      maxTimeoutMs: config.tool.maxTimeoutMs,
+      ...(config.workspace.commandTimeoutMs !== undefined && { commandTimeoutMs: config.workspace.commandTimeoutMs }),
+      answerWithinMs: config.tool.quickTimeoutMs,
+    },
+    observation: config.tool.observation,
+    runSignal: () => runSignal.current,
+    awaitApproval: async (waiting, at) => {
+      if (runCells.emitToRun) awaitingEventsTo(runCells.emitToRun).onAwaiting?.(waiting);
+      return effects.whenSettled(waiting.ref, at, runSignal.current);
+    },
+    batch: () => evidence.turnSoFar(),
+  });
+  const checkBatch: AgentLaunch["checkBatch"] = runBatch && (async (callId) => {
+    try {
+      const text = await runBatch(callId);
+      return text === undefined ? undefined : { text };
+    } catch (error) {
+      if (!isPrologueError(error) || error.code !== "EFFECT_RECONCILE_REQUIRED") throw error;
+      return { text: `${error.code}: ${error.safeMessage}`, unknown: true as const };
+    }
+  });
+  return { runSignal, executor, packed, ...(checkBatch && { checkBatch }) };
 }
 
 /**

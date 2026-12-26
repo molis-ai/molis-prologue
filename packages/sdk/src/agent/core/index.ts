@@ -87,7 +87,11 @@ export * from "./agent-memory-expansion.js";
 export * from "./agent-network-boundary.js";
 export * from "./agent-context.js";
 export { compactStoredHistory, type SessionCompaction } from "./compact-stored.js";
-export * from "./after-write-check.js";
+export {
+  afterWriteCheckOperationKey, isAfterWriteCheckOperationKey, afterWriteCheckReceiptKey, checkAfterWriteCommand, checkAfterWrite,
+  type CheckCommand, type ReadyCheck, type WriteCheckContext, type ResolveCheck, type AfterWriteCommandCheck,
+} from "./after-write-check.js";
+export { createBatchCheck, type BatchChange, type BatchCheckContext, type CheckBatch, type ResolveBatchChecks } from "./batch-check.js";
 export * from "./command-outcome.js";
 export * from "./system-tools.js";
 export * from "./system-tools-context.js";

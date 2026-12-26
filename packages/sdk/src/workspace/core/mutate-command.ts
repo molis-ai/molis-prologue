@@ -22,7 +22,7 @@ import { WORKSPACE_COMMAND_KIND } from "./resource-kinds.js";
 const writeForCheck = new WeakMap<CommandPlan, PatchReceipt>();
 export function prepareWriteCheck(
   writer: WorkspaceMutator, receipt: PatchReceipt,
-  command: Pick<CommandPlan, "executable" | "argv" | "cwd" | "timeoutMs" | "operationKey">,
+  command: Pick<CommandPlan, "executable" | "argv" | "cwd" | "timeoutMs" | "operationKey" | "stdin">,
 ): CommandPlan {
   const plan = writer.prepareCommand(command);
   writeForCheck.set(plan, receipt);
@@ -145,6 +145,9 @@ export function attachCommandMutations(
   // Execution mode changes what the user sees and approves. Keep the same discriminator for both.
   const modes = new WeakMap<CommandPlan, CommandExecutionMode>();
   const authorizeCommand = async (plan: CommandPlan, now: ClockReading, mode: CommandExecutionMode, gate?: EffectGate) => {
+    if (mode === "interactive" && plan.stdin !== undefined) {
+      throw createPrologueError("RUNTIME_OPTIONS_INVALID", "An interactive session has a live standard input; write to it instead of giving one.");
+    }
     if (modes.has(plan) && modes.get(plan) !== mode) {
       throw createPrologueError("EFFECT_NOT_AUTHORIZED", "Prepare a separate command for this execution mode.");
     }
@@ -193,6 +196,7 @@ export function attachCommandMutations(
         ...(mode === "outliving" && { outlivesRun: true as const }),
         ...(mode === "interactive" && { interactive: true as const }),
         ...(plan.operationKey === undefined ? {} : { operationKey: plan.operationKey }),
+        ...(plan.stdin === undefined ? {} : { stdin: plan.stdin }),
       })),
       () => {
         context.assertPrepared(plan, "command");
@@ -258,7 +262,7 @@ export function attachCommandMutations(
   };
 
   return {
-    prepareCommand({ executable, argv, cwd, envAllowlist, timeoutMs, escalate, grants, operationKey }): CommandPlan {
+    prepareCommand({ executable, argv, cwd, envAllowlist, timeoutMs, escalate, grants, operationKey, stdin }): CommandPlan {
       if (!input.limits.mayRunCommands) {
         // plan 态：命令次数必须为零，**连 shell 一起禁**。
         throw createPrologueError(
@@ -301,6 +305,8 @@ export function attachCommandMutations(
         // 同理：点了名的也是另一笔——人批的是「外加这几样」。
         ...(named === undefined ? {} : { grants: named }),
         ...(trustedKey === undefined ? {} : { operationKey: trustedKey }),
+        // 换了输入就是另一笔：人批的是「拿这一份跑」。
+        ...(typeof stdin === "string" ? { stdin } : {}),
       };
       /*
        * `commandId` **不进指纹**。

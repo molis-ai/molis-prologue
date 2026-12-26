@@ -80,6 +80,8 @@ export interface EvidenceLedger {
    * 算出来，不靠模型口头汇报。
    */
   takeTurnChanges(): readonly ChangeEvidence[];
+  /** 这一轮到现在为止改了哪些文件（每个一次，留最后一次写的）、跑过几条命令。只看不取。 */
+  turnSoFar(): { readonly changes: readonly ChangeEvidence[]; readonly commands: number };
   /**
    * 收口。`claims` 是这次任务**声称**做到的事；
    * 没有对应回执的一律进 `gaps`。
@@ -101,6 +103,7 @@ export function createRunEvidence() {
   let sawCompletedCheck = false;
   /** 上一次按轮取走到哪。 */
   let turnCursor = 0;
+  let turnCommands = 0;
 
   const ledger: EvidenceLedger = {
     noteChange(receipt: PatchReceipt): void {
@@ -119,6 +122,7 @@ export function createRunEvidence() {
 
     noteCheck({ executable, argv, receipt, commandId, effectRef }): void {
       sawCheck = true;
+      turnCommands += 1;
       if (!receipt.timedOut && !receipt.cancelled && receipt.exitCode !== undefined) {
         sawCompletedCheck = true;
       }
@@ -156,7 +160,13 @@ export function createRunEvidence() {
     takeTurnChanges(): readonly ChangeEvidence[] {
       const fresh = changes.slice(turnCursor);
       turnCursor = changes.length;
+      turnCommands = 0;
       return Object.freeze(fresh);
+    },
+
+    turnSoFar() {
+      const last = new Map(changes.slice(turnCursor).map((change) => [change.path, change]));
+      return Object.freeze({ changes: Object.freeze([...last.values()]), commands: turnCommands });
     },
 
     settle(claims: readonly EvidenceClaim[]): CompletionEvidence {
