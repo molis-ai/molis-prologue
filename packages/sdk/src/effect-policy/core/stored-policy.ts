@@ -664,12 +664,12 @@ function parseStoredEffect(body: unknown, meta: Record<string, unknown>, id: str
   };
 }
 
-/** 读回「人确认已经发生」的那一笔标记。认不出就当没有——这一笔的状态照样读得回。 */
+/** 读回「确认已经发生」的那一笔标记。认不出就当没有——这一笔的状态照样读得回。 */
 function parseConfirmation(value: unknown): import("./chain.js").EffectConfirmation | undefined {
   const row = asRecord(value);
-  if (row === undefined || row.by !== "person") return undefined;
+  if (row === undefined || (row.by !== "person" && row.by !== "app")) return undefined;
   const why = asString(row.why);
-  return why === undefined ? { by: "person" } : { by: "person", why };
+  return { by: row.by, ...(why === undefined ? {} : { why }) };
 }
 
 function parsePermission(value: unknown): EffectPermission | undefined {

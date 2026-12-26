@@ -73,6 +73,7 @@ export {
   createEffectChain,
   type Effect,
   type EffectConfirmation,
+  type EffectProof,
   type DispatchAuthority,
   type EffectChain,
   type EffectOrigin,

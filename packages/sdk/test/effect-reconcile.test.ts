@@ -321,8 +321,8 @@ describe("对账凭证明收口", () => {
   });
 });
 
-describe("人确认已经发生（person-confirmed-happened）", () => {
-  it("只收口不再做：收成 completed，记下人确认的来源；重启之后照样读得回，Host 栅栏也认它做完了", async () => {
+describe("确认已经发生（person-confirmed-happened、app-confirmed-happened）", () => {
+  it.each(["person", "app"] as const)("只收口不再做：收成 completed，记下是谁说的（%s）；重启之后照样读得回，Host 栅栏也认它做完了", async (by) => {
     const recorded: { kind: string; detail?: string }[] = [];
     const host = createMemoryHost();
     const boot = () => openForInspection({ app: APP, host, posture: { sandbox: "workspace-write" },
@@ -331,14 +331,15 @@ describe("人确认已经发生（person-confirmed-happened）", () => {
     const effect = await effectOwner(first).prepare(propose("fp-person"), await first.readClock());
     let ran = 0;
     await effectOwner(first).dispatch(effect.ref, { recheck: () => true, run: async () => { ran += 1; throw uncertain(); } }).catch(() => undefined);
-    const settled = await first.effects.reconcile(effect.ref, { kind: "person-confirmed-happened", why: " I saw the file change " });
-    expect(settled).toMatchObject({ state: "completed", confirmedBy: { by: "person", why: "I saw the file change" } });
+    const kind = `${by}-confirmed-happened` as const;
+    const settled = await first.effects.reconcile(effect.ref, { kind, why: " I saw the file change " });
+    expect(settled).toMatchObject({ state: "completed", confirmedBy: { by, why: "I saw the file change" } });
     expect(ran).toBe(1);
     // The audit says which proof closed it.
-    expect(recorded.find((one) => one.kind === "effect-reconciled")?.detail).toBe(`effect ${effect.ref.id}: person-confirmed-happened -> completed (confirmed by person)`);
+    expect(recorded.find((one) => one.kind === "effect-reconciled")?.detail).toBe(`effect ${effect.ref.id}: ${kind} -> completed (confirmed by ${by})`);
     await first.shutdown();
     const second = await boot();
-    expect(second.effects.get(effect.ref)).toMatchObject({ state: "completed", confirmedBy: { by: "person", why: "I saw the file change" } });
+    expect(second.effects.get(effect.ref)).toMatchObject({ state: "completed", confirmedBy: { by, why: "I saw the file change" } });
     expect((await second.effects.inspectDispatch(effect.ref)).state).toBe("dispatched");
     expect(second.effects.openEffects()).toEqual([]);
     await second.shutdown();

@@ -334,6 +334,7 @@ export type {
   DecisionVia,
   Effect,
   EffectConfirmation,
+  EffectProof,
   DispatchAuthority,
   AppEffects,
   AppEffectProposal,

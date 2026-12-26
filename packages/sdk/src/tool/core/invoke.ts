@@ -484,7 +484,8 @@ export function createToolInvoker(input: {
   readonly origin?: () => EffectOrigin | undefined;
   /**
    * Arguments that name something the runtime can check (such as a subagent's character) are checked here,
-   * before any review: otherwise the person approves a call that can only fail afterwards.
+   * before any review: otherwise the person approves a call that can only fail afterwards. The App's hooks speak first: a name
+   * the App gave its Agent is the App's to explain.
    */
   readonly precheck?: (name: string, args: Readonly<Record<string, unknown>>) => void;
   /**
@@ -823,7 +824,6 @@ export function createToolInvoker(input: {
     if (pause !== undefined) throw createPrologueError("EFFECT_PAUSED_FOR_RECONCILE", pause);
     // From here on every step (policy, hooks, replay, the executor) sees the checked, stripped arguments.
     const request: ToolCallRequest = { ...given, args: checkArgs(registration, given.args, isSystem) };
-    input.precheck?.(registration.name, request.args);
 
     const originNow = (): EffectOrigin | undefined => originOf(request);
 
@@ -855,10 +855,10 @@ export function createToolInvoker(input: {
         }
         if (hooked.rewritten !== undefined) {
           args = checkArgs(registration, hooked.rewritten as Readonly<Record<string, unknown>>, isSystem);
-          input.precheck?.(registration.name, args);
           evaluateRead(args, originNow());
         }
       }
+      input.precheck?.(registration.name, args);
       // 开跑前复核这一跑还在不在：取消之后不再新开一次调用。
       if (recheckInput !== undefined && !(await recheckInput())) {
         throw createPrologueError("POLICY_DENIED", "The Host rechecked current facts before running and refused; nothing was run.");
@@ -1051,9 +1051,6 @@ export function createToolInvoker(input: {
           `A hook deferred "${registration.name}"; this is neither an approval nor a denial.`,
         );
       }
-      if (hooked.rewritten !== undefined) {
-        input.precheck?.(registration.name, args);
-      }
       /*
        * 钩子改写过输入的话，本块那一层要**照新输入再判一次**——
        * `Tool(write, 内容模式)` 那类规则匹配的正是内容。
@@ -1066,6 +1063,7 @@ export function createToolInvoker(input: {
       restrict = ownerGated ? stricter(hookRestrict, toolRestrict) : hookRestrict;
     }
 
+    input.precheck?.(registration.name, args);
     assertCanStart();
     const replayable = registration.idempotent === true || callKey !== undefined;
     const fingerprint = replayable ? stableStringify(args) : "";

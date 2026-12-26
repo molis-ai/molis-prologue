@@ -79,7 +79,7 @@ The Runtime may bind trusted App tool/root grants privately to one Session/Run/a
 
 ### 收口证明（`reconcile`）
 
-`reconcile(ref, proof)` 只收口、不再做。`DispatchProof` 三种：`host-receipt`（Host 回执）、`known-not-happened`（`why` 可选，收成 `failed`）、`person-confirmed-happened`（人确认已经发生，`why` 可选，收成 `completed`、没有 Host 回执，`Effect.confirmedBy: { by: "person", why? }` 记下来源并随这一笔落盘）。人是不是真人由给出它的 App 担保。只有这份证明真把它收了口才记 `confirmedBy`；Host 那边没有这一行时也照人说的收成 `completed`。模型与工具没有通向它的入口。每次 `reconcile` 在审计里记一笔 `effect-reconciled`（哪一笔、哪种证明、收成了什么）。装配根在收口之后刷新子任务投影、解开整棵会话树的停写（见 composition README「一跑里的装配杂项」）。
+`reconcile(ref, proof)` 只收口、不再做。`EffectProof` 四种，前三种 Host 也认（`DispatchProof`）：`host-receipt`（Host 回执）、`known-not-happened`（`why` 可选，收成 `failed`）、`person-confirmed-happened`（人确认已经发生，`why` 可选，收成 `completed`、没有 Host 回执，`Effect.confirmedBy: { by: "person", why? }` 记下来源并随这一笔落盘）。App 按自己的记录查明已经发生的，用 `app-confirmed-happened`：收法一样，记 `by: "app"`，不冒充人说的；Host 那一行只记发生了没有。是不是真人、查得准不准，都由给出它的 App 担保。只有这份证明真把它收了口才记 `confirmedBy`；Host 那边没有这一行时也照人说的收成 `completed`。模型与工具没有通向它的入口。每次 `reconcile` 在审计里记一笔 `effect-reconciled`（哪一笔、哪种证明、收成了什么）。装配根在收口之后刷新子任务投影、解开整棵会话树的停写（见 composition README「一跑里的装配杂项」）。
 
 会话交接从 `stored-policy` 取得原 Effect 的只比较操作，不更改派出次数、指纹和对账状态。App 用 `checkFirst` 中的原引用查 `inspectDispatch`，迟到的 Host 回执仍通过原许可记录一次，按原证明合同核销。交接本身不能作为证明。
 

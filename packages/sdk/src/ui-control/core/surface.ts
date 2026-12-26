@@ -262,6 +262,11 @@ export interface Observation {
    * 截图超了字节上限、整张按整数倍缩小过时，那个倍数：图上的坐标乘它才是界面坐标。没缩过就没有这一项。
    */
   readonly shrunkBy?: number;
+  /**
+   * 要一起给模型看的那张截图，和 `body` 是同一份（脱敏、缩小之后的）。驱动没说模型看得了（`UiSurface.showsModel`）就没有
+   * 这一项。字节只活到工具结果把它放进资源；不进事件账正文。
+   */
+  readonly modelImage?: Uint8Array;
 }
 
 /** Frozen original observation facts. Trusted in-process only; never serialize identity, scope or the guard. */
@@ -331,6 +336,11 @@ export interface UiSurface {
   scope(): Promise<string>;
   /** 看一眼。回的是字节，**这一册不解释它的含义**。 */
   observe(kind: ObservationKind, expected: UiExpectedTarget): Promise<Uint8Array>;
+  /**
+   * 此刻看这台界面的模型收不收图。回 `true`，`surface-observe` 的截图就附在那次工具结果里；不给或回 `false`，模型只拿到
+   * 引用。哪个模型看得了图只有 App 知道：发给看不了的，那次请求会被对方拒掉。
+   */
+  showsModel?(): boolean;
   /**
    * 真的动一下。**只在过完那条门之后被叫到。**
    *

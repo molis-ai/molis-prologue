@@ -180,19 +180,28 @@ export interface Effect {
    */
   readonly grantId?: string;
   /**
-   * 这一笔是**人确认已经发生**才收成 `completed` 的（`person-confirmed-happened`），没有 Host 回执。审计据此分得清
-   * 「Host 说做成了」和「人说做成了」。`why` 是给出它的 App 带的话。
+   * 这一笔是**人确认、或 App 查明已经发生**才收成 `completed` 的（`person-confirmed-happened`、`app-confirmed-happened`），
+   * 没有 Host 回执。审计据此分得清「Host 说做成了」「人说做成了」「App 查明做成了」。`why` 是给出它的 App 带的话。
    */
   readonly confirmedBy?: EffectConfirmation;
   /** Only on a denied effect: `person` when a person said no, otherwise `policy` (a rule, or an approval nobody answered). */
   readonly deniedBy?: DeniedBy;
 }
 
-/** 一笔结果未知的写由人确认已经发生。由给出它的 App 担保，SDK 不核是不是真人。 */
+/** 一笔结果未知的写，谁说它已经发生：人，或 App 按自己的记录查明。由给出它的 App 担保，SDK 核不了。 */
 export interface EffectConfirmation {
-  readonly by: "person";
+  readonly by: "person" | "app";
   readonly why?: string;
 }
+
+/**
+ * 收口用的证明：Host 认的那三种，加上 App 自己查明已经发生（比如它自己的任务板上已经有了这次派活）。和人确认一样收成
+ * 成功、没有 Host 回执；账上分得清是谁说的。Host 那一行只记发生了没有，不记是谁说的。
+ */
+export type EffectProof = DispatchProof | { readonly kind: "app-confirmed-happened"; readonly why?: string };
+/** 说它已经发生的是谁。Host 回执和「没发生」不算。 */
+export const confirmedHappenedBy = (proof: EffectProof | undefined): EffectConfirmation["by"] | undefined =>
+  proof?.kind === "person-confirmed-happened" ? "person" : proof?.kind === "app-confirmed-happened" ? "app" : undefined;
 
 /**
  * 外面那一层对这一笔知道的事。
@@ -290,7 +299,7 @@ export interface EffectChain {
   /** 取消尚未派出的。**已派出的不能用取消冒充没执行。** */
   cancel(ref: ExactRef<"effect">): Promise<Effect>;
   inspectDispatch(ref: ExactRef<"effect">): Promise<DispatchReceipt>;
-  reconcile(ref: ExactRef<"effect">, proof: DispatchProof): Promise<Effect>;
+  reconcile(ref: ExactRef<"effect">, proof: EffectProof): Promise<Effect>;
   /**
    * 记下一条人批过的规则（只收带 `standing` 的 `allow`；旧的 `approved` 按 `normalizeRule` 读）。
    *
@@ -336,10 +345,10 @@ export interface EffectChain {
   unreadableRecords?(): readonly UnreadableRecord[];
   /**
    * App 收口一条坏行：从盘上清掉它，挂在它上面的停写随之解除。可能是一笔结果未知的写（`unknownOutcome`）时要 App 担保
-   * 的证明（`known-not-happened` 或 `person-confirmed-happened`，和 `reconcile` 同一种担保，SDK 核不了），别的不要证明。
+   * 的证明（`known-not-happened`、`person-confirmed-happened` 或 `app-confirmed-happened`，和 `reconcile` 同一种担保，SDK 核不了），别的不要证明。
    * 不是坏行（或已经清掉）就什么都不做。
    */
-  clearUnreadable?(ref: ExactRef<"effect"> | ExactRef<"pending">, proof?: DispatchProof): Promise<void>;
+  clearUnreadable?(ref: ExactRef<"effect"> | ExactRef<"pending">, proof?: EffectProof): Promise<void>;
   /**
    * 当前作用域内已有 Effect 的只读恢复快照，含仍打开、未知与已结束的原记录。
    * 关联 Pending 保留原引用、真实终态、来源和时刻；不把结束等待装回可回答集合。
@@ -1411,7 +1420,7 @@ export function createEffectChain(input: {
       return Object.freeze([...unreadable.values()].map((one) => one.record));
     },
 
-    clearUnreadable(ref: ExactRef<"effect"> | ExactRef<"pending">, proof?: DispatchProof): Promise<void> {
+    clearUnreadable(ref: ExactRef<"effect"> | ExactRef<"pending">, proof?: EffectProof): Promise<void> {
       return enqueue(async () => {
         const kind = ref.kind === "effect" ? "effect" : "pending";
         const key = `${kind}:${ref.id}`;
@@ -1421,10 +1430,10 @@ export function createEffectChain(input: {
         }
         const one = unreadable.get(key);
         if (one === undefined) return;
-        // 可能是一笔结果未知的写：和 `reconcile` 一样只认 App 担保的那两种证明；Host 回执在这里核不了（指纹读不出）。
-        if (one.record.unknownOutcome && proof?.kind !== "known-not-happened" && proof?.kind !== "person-confirmed-happened") {
+        // 可能是一笔结果未知的写：和 `reconcile` 一样只认 App 担保的那几种证明；Host 回执在这里核不了（指纹读不出）。
+        if (one.record.unknownOutcome && proof?.kind !== "known-not-happened" && confirmedHappenedBy(proof) === undefined) {
           throw createPrologueError("EFFECT_RECONCILE_REQUIRED",
-            "This unreadable effect may be a dispatched write with an unknown outcome; clearing it needs the App's word (known-not-happened or person-confirmed-happened).");
+            "This unreadable effect may be a dispatched write with an unknown outcome; clearing it needs the App's word (known-not-happened, person-confirmed-happened or app-confirmed-happened).");
         }
         await input.store?.clearUnreadable?.({ kind, id: ref.id, ...(one.version === undefined ? {} : { version: one.version }) });
         if (kind === "pending") book.history.forget(ref.id);

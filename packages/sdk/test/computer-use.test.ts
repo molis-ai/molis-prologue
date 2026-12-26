@@ -10,7 +10,7 @@ import {
   type UiAction,
   type UiSurface,
 } from "../src/index.js";
-import { createMemoryHost, createMemorySurface } from "../src/testing/api/index.js";
+import { createMemoryHost, createMemorySurface, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
 import { fixtureSurfaceTarget } from "./fixtures/surface-target.js";
 
 const APP = { appId: "prologue.harness", appVersion: "0.1.0" };
@@ -489,6 +489,28 @@ describe("闭集里的三样界面工具", () => {
     });
     expect(results[0]).toMatch(/shrunk \d+x to fit; multiply coordinates read off it by \d+/u);
     await runtime.shutdown();
+  });
+
+  it.each([true, false, undefined])("截图附不附给模型，听驱动说它看不看得了图（%s）；文字观察从不带图", async (sees) => {
+    const turns: { readonly frames: readonly string[] }[] = [], probe: MemoryHostPrepareProbe = {}, png = noisyPng(8, 8);
+    const runtime = await createRuntime({
+      app: APP, host: createMemoryHost({ network: { model: true }, script: { turns } }, probe), network: { model: true }, preset: "local-agent",
+      rules: [...ALLOW] as NonNullable<Parameters<typeof createRuntime>[0]["rules"]>, surfaces: { screenshots: "allow-raw" },
+    });
+    try {
+      const target = runtime.surfaces.attach({ ...surface(), observe: async (kind) => kind === "screenshot" ? png : new TextEncoder().encode("words"), ...(sees !== undefined && { showsModel: () => sees }) });
+      turns.push(call("t1", "surface-observe", { target: target.ref.id, kind: "dom" }), call("t2", "surface-observe", { target: target.ref.id, kind: "screenshot" }), say("seen"));
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+      const { run } = await runtime.startAgentRun({
+        session: await runtime.sessions.create(),
+        start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary", credentialRef: cred.ref, messages: [{ role: "user", text: "look" }] },
+        agent: { idempotencyKey: "pictured", mode: "build", toolNames: ["surface-observe"] },
+      });
+      await new Promise<void>((resolve) => { run.subscribe((event: ModelEvent) => { if (["completed", "failed", "cancelled"].includes(event.type)) resolve(); }); });
+      expect(probe.bodies).toHaveLength(3);
+      expect(probe.bodies!.map((body) => body.includes('"type":"image"'))).toEqual([false, false, sees === true]);
+      expect(probe.bodies![2]!.includes("The attached picture is this screenshot")).toBe(sees === true);
+    } finally { await runtime.shutdown(); }
   });
 
   it("**没挂目标时观察明确失败**", async () => {

@@ -927,6 +927,8 @@ describe("subagent-character", () => {
     readonly characterTools?: readonly string[];
     /** 父亲这一次开着哪些工具。 */
     readonly parentTools?: readonly string[];
+    /** What the App's own hook says of the dispatch, before anything else looks at it. */
+    readonly appRefuses?: string;
   }): Promise<Dispatched> {
     const probe: MemoryHostPrepareProbe = {};
     const host = createMemoryHost(
@@ -950,6 +952,8 @@ describe("subagent-character", () => {
       posture: { sandbox: "workspace-write" },
       rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
     });
+    if (input.appRefuses !== undefined) runtime.hooks.register({ id: "app-roles", event: "tool-before", blocking: true, toolFilter: ["dispatch-subagent"],
+      handler: () => Promise.resolve({ kind: "deny", why: input.appRefuses! }) });
     const made = runtime.characters.create({
       id: "reviewer",
       name: "Reviewer",
@@ -1130,6 +1134,14 @@ describe("subagent-character", () => {
       const { toolResults, bodies } = await dispatch({ character: "reviewr" });
       expect(toolResults).toContain("CHARACTER_NOT_FOUND");
       expect(toolResults).toContain("use one of: reviewer. Nothing was dispatched.");
+      expect(bodies).toHaveLength(2);
+    });
+
+    it("App 的钩子先说话：名字是它自己给的，它拦下来的那句才是模型读到的，不列 SDK 的编号", async () => {
+      const { toolResults, bodies } = await dispatch({ character: "reviewr", appRefuses: "No role of that name here; pick one from the roles listed for you" });
+      expect(toolResults).toContain("No role of that name here; pick one from the roles listed for you");
+      expect(toolResults).not.toContain("CHARACTER_NOT_FOUND");
+      expect(toolResults).not.toContain("use one of");
       expect(bodies).toHaveLength(2);
     });
 

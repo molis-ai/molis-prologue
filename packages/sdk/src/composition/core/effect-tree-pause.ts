@@ -190,11 +190,11 @@ export function createEffectTreePause(input: {
       for (const listener of [...listeners]) { try { listener(effect); } catch { /* A reader of the news decides nothing about it. */ } }
       if (effect.state !== "completed" || session === undefined) return;
       confirmed(session, effect.confirmedBy === undefined ? `${describe(effect)} did complete: its result arrived later; do not redo it.`
-        : `${describe(effect)} was confirmed completed by the person; do not redo it.`);
+        : `${describe(effect)} was confirmed completed by ${effect.confirmedBy.by === "person" ? "the person" : "the App, from its own records"}; do not redo it.`);
     },
 
     settledUnreadable(record) {
-      confirmed(record.session, `effect ${record.id} (its stored record could not be read) was confirmed completed by the person. Please do not redo it.`);
+      confirmed(record.session, `effect ${record.id} (its stored record could not be read) was confirmed completed. Please do not redo it.`);
     },
 
     subscribeSettled(listener) {

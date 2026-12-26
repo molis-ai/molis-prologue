@@ -400,7 +400,8 @@ export interface DispatchReceipt {
  *   调用里交出的 `lateOutcome`。
  * - `person-confirmed-happened`：人确认那一笔已经发生了。收成成功，但**没有 Host 回执**；`Effect.confirmedBy`
  *   记下这是人确认的。SDK 不核是不是真人——由给出它的 App 担保（和记忆的 `by: "person"` 一样）。只能经 App 的
- *   `runtime.effects.reconcile` 给，模型与工具够不着。
+ *   `runtime.effects.reconcile` 给，模型与工具够不着。App 自己查明的（`app-confirmed-happened`，见 `EffectProof`）到了
+ *   Host 也走这一种：这一行只记发生了没有，是谁说的记在效果上。
  *
  * 别的都无效，无效就继续对账——`禁止自动再做`。
  */
