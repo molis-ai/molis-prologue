@@ -371,8 +371,8 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
           messages: prepared.messages, target: { protocol: target.protocol, model: target.model },
           observation: prepared.observation,
         }),
-        ...((skills.length || sources.length || thinking) && { beforeDispatch: async () => {
-          const now = sources.length || thinking ? (await input.run.now()).wallTimeMs : 0;
+        beforeDispatch: async () => {
+          const now = (await input.run.now()).wallTimeMs;
           return () => {
             if (!skills.every(available => available())) {
               throw createPrologueError("SKILL_NOT_FOUND", "A skill was withdrawn before dispatch.");
@@ -388,8 +388,10 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
               thinkingLost = true;
               throw createPrologueError("RESOURCE_NOT_PUBLISHED", "Something shown earlier was withdrawn before dispatch.");
             }
+            // What has no row of its own to leave, a picture or a text lent to this Run, ends it here as it does while a request is prepared.
+            input.work.bindAttachments(input.recipe.start.attachments ?? [], now);
           };
-        } }),
+        },
         onDispatched() {
           state.lastSent = prepared.sending;
           state.lastDispatch = prepared.previous;
