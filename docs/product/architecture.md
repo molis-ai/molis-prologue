@@ -105,6 +105,8 @@ create Runtime
 
 ## 6. 模型调用
 
+`@prologue/sdk/native` 允许原生应用按 `model-only` 装配时钟、存储、凭据引用与模型网络。应用签发的短期图片票据可经 `resources.claimModelImage` 绑定既有资源和模型附件。密钥、字节、请求目标与取消由原生端控制，派发时再核对授权。这里不启用工作区、通用文件导入、命令或其他网络通道，不增加 Tauri IPC。
+
 ```text
 App or Agent input
 → validate public request

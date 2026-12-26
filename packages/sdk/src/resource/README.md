@@ -1,5 +1,7 @@
 # resource
 
+`AppResources.claimModelImage(ticket)` 只领取当前原生宿主签发的一次性图片授权。发布沿用资源容量、过期、撤销和附件绑定。应用只得到资源引用，不能借此读图片字节。回执无效或关闭后才到达时释放暂存。
+
 > 层：内核层 · 终态分包的一员，不可增删改名
 > 需求主人：[`docs/product/requirements/kernel/resource/`](../../../../docs/product/requirements/kernel/resource.md)
 > 进入队列：第 5 段（发布）、第 11 段（吸入/血缘/回收）
