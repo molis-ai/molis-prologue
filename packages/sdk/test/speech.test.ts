@@ -373,10 +373,19 @@ describe("听写", () => {
       expect(told).toEqual([]);
     });
 
-    it("听的人自己出错，文字照样交回", async () => {
-      const { result, recorded } = await hearing(spoken({ usage }), { onUsage: () => { throw new Error("listener"); } });
-      expect(result).toContain("tide turns");
-      expect(recorded).toHaveLength(1);
+    it("听的人自己出错，文字照样交回：当场抛的和过后才拒绝的都一样", async () => {
+      const unhandled: unknown[] = [];
+      const note = (reason: unknown) => { unhandled.push(reason); };
+      process.on("unhandledRejection", note);
+      try {
+        for (const onUsage of [() => { throw new Error("listener"); }, async () => { throw new Error("listener"); }]) {
+          const { result, recorded } = await hearing(spoken({ usage }), { onUsage });
+          expect(result).toContain("tide turns");
+          expect(recorded).toHaveLength(1);
+        }
+        await new Promise(resolve => setImmediate(resolve));
+        expect(unhandled).toEqual([]);
+      } finally { process.off("unhandledRejection", note); }
     });
 
     it("念也一样", async () => {

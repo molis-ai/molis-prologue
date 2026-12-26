@@ -177,7 +177,8 @@ export function createModelResponses(host: PrologueHost) {
             const at = await host.readClock().then(clock => clock.wallTimeMs, () => undefined);
             const settled = bill.usage.record(receipt ?? unknownUsage(), at, target);
             if (bill.handle) bill.run?.record(bill.handle.id, settled);
-            try { options.onUsage?.(settled); } catch { /* 听的人自己的错，不改这一次的结果。 */ }
+            // 听的人自己的错（当场抛的、过后才拒绝的）不改这一次的结果，也不成为没人接的拒绝。
+            void (async () => options.onUsage?.(settled))().catch(() => {});
           }
         } finally {
           options.signal.removeEventListener("abort", interrupted);
