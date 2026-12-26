@@ -176,6 +176,11 @@ export function sessionRecovery(input: {
       ...(input.inputLimits === undefined ? {} : { inputLimits: input.inputLimits }),
       atMs, operations: view.operations, questions: view.questions,
       answered: { pending: question.ref.id, text: answerInput(settled), source: question.answeredBy ? "peer" : "person" } });
+    if (unsettled(view.operations)) {
+      // The answer is handed over all the same. The step is not free for anyone to take up: it ends as a cut-off run's does.
+      await releaseParkedRun({ boards: input.boards, parked: input.parked, atMs, unknownWrites: input.unknownWrites }, view.ref);
+      return;
+    }
     const held = runningAttemptOf(input.boards, view.ref);
     if (held !== undefined) await input.boards.settleAttempt({ ref: held.ref, nodeId: held.node.id, attemptId: held.attempt.id, state: "settled", atMs });
     input.parked.byRun.delete(view.ref.id);

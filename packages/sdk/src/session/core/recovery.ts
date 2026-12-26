@@ -29,7 +29,7 @@ export interface RunRecoveryView extends InterruptedRun {
   readonly waiting: number;
   readonly blockers: readonly string[];
   readonly canClose: boolean;
-  /** 停放的那道题还开着、没有拦截：能回答，回答交给下一跑。 */
+  /** 停放的那道题还开着、没有拦截、名下没有结果未知的写（看 `operations`）：能回答，回答交给下一跑。 */
   readonly canAnswer: boolean;
 }
 /**
@@ -188,10 +188,15 @@ export async function closeInterruptedRun(input: {
   const read = await readUnfinishedRun(input.store, input.session.id, input.run.id, input.onGap);
   if (read === undefined) throw createPrologueError("SESSION_HISTORY_UNAVAILABLE", "The run changed after inspection; inspect it again.");
   const opening = read.events;
+  // The same end as a live run whose write nobody knows the outcome of.
+  const ended = input.operations.some(operation => operation.outcome === "unknown")
+    ? createPrologueError("EFFECT_RECONCILE_REQUIRED", "This run was interrupted while an operation was under way; whether it happened is unknown. It was not replayed and must be reconciled.")
+    : createPrologueError("RUN_INTERRUPTED",
+      "This run was interrupted. Its persisted event prefix and verified operation outcomes were preserved; an unreported tail or usage may still be missing. No operation was replayed.");
   const limits = input.inputLimits ?? DEFAULT_INPUT_QUEUE_LIMITS;
   const withAnswer = (records: readonly InputRecord[]) => input.answered === undefined ? undefined : queueParkedAnswer(records, {
     inputId: answerInputId(input.answered.pending), pendingId: input.answered.pending, runId: input.run.id, text: input.answered.text,
-    source: input.answered.source, atMs: input.atMs,
+    source: input.answered.source, atMs: input.atMs, code: ended.code,
   }, limits);
   if (read.record.version !== input.expectedVersion || opening.some(event => isTerminalEventType(event.type))) {
     throw createPrologueError("SESSION_HISTORY_UNAVAILABLE", "The run changed after inspection; inspect it again.");
@@ -199,11 +204,7 @@ export async function closeInterruptedRun(input: {
   const questions = (input.questions ?? []).map(question => question.ref.id === input.answered?.pending ? { ...question, answered: true as const } : question);
   const events: ModelEvent[] = [...opening,
     { type: "run-recovered", atMs: input.atMs, transcript: "durable-prefix", operations: input.operations, questions },
-    // The same end as a live run whose write nobody knows the outcome of.
-    { type: "failed", error: input.operations.some(operation => operation.outcome === "unknown")
-      ? createPrologueError("EFFECT_RECONCILE_REQUIRED", "This run was interrupted while an operation was under way; whether it happened is unknown. It was not replayed and must be reconciled.")
-      : createPrologueError("RUN_INTERRUPTED",
-      "This run was interrupted. Its persisted event prefix and verified operation outcomes were preserved; an unreported tail or usage may still be missing. No operation was replayed.") },
+    { type: "failed", error: ended },
   ];
   const metadata = decodeMetadata(session, isPersisted, "session");
   const runs = [...(metadata.runs ?? [])];

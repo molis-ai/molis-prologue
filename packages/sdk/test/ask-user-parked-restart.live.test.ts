@@ -3,7 +3,7 @@ import { effectOwner, openForInspection } from "./support/storage-inspection.js"
 import { DatabaseSync } from "node:sqlite";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -67,7 +67,7 @@ function home() {
   return { dir, storageRoot: join(dir, "store"), project: join(dir, "project") };
 }
 
-async function openRuntime(storageRoot: string, options: { readonly pendingUnavailable?: () => boolean; readonly onPark?: () => Promise<void>; readonly beforeModelDispatch?: () => Promise<void>; readonly ttlMs?: number; readonly maxOtherChars?: number; readonly mandatoryOnly?: boolean; readonly app?: typeof APP; readonly storageGuard?: Parameters<typeof openForInspection>[0]["storageGuard"] } = {}) {
+async function openRuntime(storageRoot: string, options: { readonly pendingUnavailable?: () => boolean; readonly onPark?: () => Promise<void>; readonly beforeModelDispatch?: () => Promise<void>; readonly ttlMs?: number; readonly loseWrite?: () => void; readonly maxOtherChars?: number; readonly mandatoryOnly?: boolean; readonly app?: typeof APP; readonly storageGuard?: Parameters<typeof openForInspection>[0]["storageGuard"] } = {}) {
   const actual = createNodeHost({ storageRoot, ...(options.beforeModelDispatch && { beforeModelDispatch: options.beforeModelDispatch }) });
   const probe = { writes: 0, loseAnswerReceipt: false, log: [] as string[][], failBatch: false as false | "before" | "partway" };
   const storage = actual.storage;
@@ -119,14 +119,18 @@ async function openRuntime(storageRoot: string, options: { readonly pendingUnava
       };
     },
   });
-  const host = { ...actual, storage: counted };
+  const host = { ...actual, storage: counted, ...(options.loseWrite && { applyPatch: async (patch: Parameters<typeof actual.applyPatch>[0]) => {
+    await actual.applyPatch(patch);
+    options.loseWrite!();
+    return new Promise<never>(() => undefined);
+  } }) };
   const runtime = await openForInspection({
     app: options.app ?? APP,
     host,
     preset: "local-agent",
     network: { model: true, loopback: true },
     posture: { sandbox: "workspace-write" },
-    rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }],
+    rules: [{ source: "user", effect: "allow", match: { what: "tool" as const } }, { source: "user", effect: "allow", match: { what: "path" as const, under: [] } }],
     ...(options.storageGuard && { storageGuard: options.storageGuard }),
     config: { tool: { ...(options.ttlMs === undefined ? {} : { inputWaitTtlMs: options.ttlMs }),
       ...(options.maxOtherChars === undefined ? {} : { questionnaire: { maxOtherChars: options.maxOtherChars } }) } },
@@ -177,11 +181,12 @@ function until(run: Run, type: ModelEvent["type"]): Promise<Extract<ModelEvent, 
   });
 }
 
-/** 第一个 Runtime 问出一道题，然后正常关机。`onBoard` 时这一跑是板上一步的尝试（App 在开跑后把它绑上）。 */
-async function askThenShutDown(options: { readonly ttlMs?: number; readonly onBoard?: true; readonly questions?: readonly unknown[]; readonly earlier?: string } = {}) {
+/** 第一个 Runtime 问出一道题，然后正常关机。`onBoard` 时这一跑是板上一步的尝试（App 在开跑后把它绑上）；`losesWrite` 时关机那一刻它名下有一笔写落了盘、没等到回执。 */
+async function askThenShutDown(options: { readonly losesWrite?: true; readonly ttlMs?: number; readonly onBoard?: true; readonly questions?: readonly unknown[]; readonly earlier?: string } = {}) {
   const where = home();
   const model = await modelServer(options.questions);
-  const first = await openRuntime(where.storageRoot, options);
+  const written = Promise.withResolvers<void>();
+  const first = await openRuntime(where.storageRoot, { ...options, ...(options.losesWrite && { loseWrite: written.resolve }) });
   const opened = await first.runtime.sessions.create(), session = opened.ref;
   if (options.earlier !== undefined) {
     const { credentialRef } = await prepare(first.runtime, where.project);
@@ -196,6 +201,13 @@ async function askThenShutDown(options: { readonly ttlMs?: number; readonly onBo
     board = (await boardOf(boards, { nodes: [{ id: "release", title: "prepare the release", dependsOn: [], onFailure: "block-for-human", assignee: session }] })).ref;
     await boards.beginAttempt({ ref: board, nodeId: "release", attempt: { session, run: run.ref, requestKey: "start:release" }, atMs: Date.now() });
     await boards.transition({ ref: board, nodeId: "release", to: "running" });
+  }
+  if (options.losesWrite) {
+    writeFileSync(join(where.project, "value.txt"), "before\n");
+    const { rootRef } = await prepare(first.runtime, where.project);
+    const mutator = first.runtime.createMutator({ rootRef, mode: "build", sessionId: session.id, runId: () => run.ref.id });
+    void mutator.applyPatch(await mutator.preparePatch({ path: "value.txt", nextText: "after\n" }), await first.runtime.readClock()).catch(() => undefined);
+    await written.promise;
   }
   const seen: ModelEvent[] = [];
   run.subscribe((event) => seen.push(event));
@@ -345,6 +357,26 @@ describe("✅ 正常关机：等人回答的那一跑停放在题上，答案交
       await expect(next.runtime.sessions.recoverRun(parked.session, parked.run, view!.version))
         .rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
       expect(await queuedOf(next.runtime, parked.session)).toEqual([]);
+    } finally { await next.shutdown(); }
+  });
+
+  it.each([true, false])("名下还有一笔写说不清：题先不能答、也不自动交出，收得了口；那一步进对账，别人接不走（题已经答过：%s）", async (answered) => {
+    const parked = await askThenShutDown({ onBoard: true, losesWrite: true });
+    const next = await openRuntime(parked.storageRoot);
+    try {
+      const view = await parkedView(next.runtime, parked.session, parked.run);
+      expect(view).toMatchObject({ canAnswer: false, canClose: true, blockers: [], operations: [{ outcome: "unknown" }] });
+      await expect(next.runtime.sessions.answerInterrupted(parked.session, parked.run, view!.version, parked.pending, { kind: "text", text: "Yes" }))
+        .rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+      if (answered) await next.runtime.effects.answer(parked.pending, { kind: "text", text: "Yes, today" });
+      const again = await parkedView(next.runtime, parked.session, parked.run);
+      expect(await queuedOf(next.runtime, parked.session)).toEqual([]);
+      expect(releaseStep(next.runtime, parked.board!).state).toBe("running");
+      await next.runtime.sessions.recoverRun(parked.session, parked.run, again!.version);
+      expect(await queuedOf(next.runtime, parked.session)).toMatchObject(answered ? [{ source: "person", from: { endedBy: { code: "EFFECT_RECONCILE_REQUIRED" } } }] : []);
+      const step = releaseStep(next.runtime, parked.board!);
+      expect([step.state, step.attempts.at(-1)?.state]).toEqual(["needs-reconciliation", "needs-reconciliation"]);
+      expect((await next.runtime.effects.readRecovery({ session: parked.session.id })).effects).toMatchObject([{ state: "reconcile-required" }]);
     } finally { await next.shutdown(); }
   });
 

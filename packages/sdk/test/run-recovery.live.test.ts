@@ -879,6 +879,20 @@ describe("公开核对与中断收口", () => {
     } finally { await runtime.shutdown(); }
   }, 20_000);
 
+  it("有一笔写说不清、那一跑的记录又读不出：不能去掉它，去掉就没处告诉下一跑", async () => {
+    const { temp, before } = await fromChild("unknown");
+    const host = createNodeHost({ storageRoot: join(temp, "store") });
+    const runtime = await createRuntime({ app: APP, host, preset: "local-agent" });
+    const session = before.session as { kind: "session"; id: string; revision: number };
+    try {
+      const key = { kind: APP.appId + "~runs", id: `${session.id}.${before.run.id}` };
+      await host.storage.commit({ ...key, expectedVersion: (await host.storage.get(key))!.version, metadata: {} });
+      const [lost] = (await runtime.sessions.inspectRecovery(session)).unreadable!;
+      expect(lost).toMatchObject({ canClose: false, blockers: [expect.stringContaining("unknown outcome")] });
+      await expect(runtime.sessions.recoverRun(session, lost!.ref, lost!.version)).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
+    } finally { await runtime.shutdown(); }
+  }, 20_000);
+
   it("真实写入后丢失派出回执：这一跑收得了口，那一笔仍是未知，不重写、不重放，整棵树照旧停写，直到人说清", async () => {
     const { temp, before } = await fromChild("unknown");
     const open = () => createRuntime({ app: APP, host: createNodeHost({ storageRoot: join(temp, "store") }), preset: "local-agent",
