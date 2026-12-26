@@ -59,6 +59,8 @@ An attaching owner may supply synchronous `UiSurface.assertCurrent()` for its or
 
 Original observation identity/scope travels in a frozen `UiExpectedTarget` through `observe`, `assess`, and `perform` (carrying original identity/scope plus a synchronous target/epoch/cancellation check). Drivers must compare it and carry the synchronous check through their awaits and final native read/input boundary; `app-switch` invalidates prior observations and allocates a new epoch only for its own dispatch. Trusted approval adapters use `reviewTarget(exactEffectRef)` to locate the original pending plan (rejecting wrong kind/revision, non-awaiting, cancelled, stale, detached, and shutdown plans; its guard remains valid after acceptance for the original plan only). Single-call `cancelled` predicates belong to that `observe` or prepared plan (ORed with `perform`'s predicate; invalid predicates fail closed) and are never global surface state. First accepted preparation fixes the internal effect ref/plan before cleanup/approval waits; shutdown seals new approval-tail cancellations and drains already-accepted ones without waiting on external callbacks.
 
+截图默认只回引用。驱动给了 `UiSurface.showsModel(asking)` 并回 `true` 时，存下的那一份（脱敏、缩小之后的）附在那次 `surface-observe` 的结果里；`asking` 是来看的会话和 Run，子会话用的可能是另一个模型。不给、回别的或抛错都当看不了，观察照常成功。图放进 Host 暂存的这段时间里目标被解绑，图不发，那次调用失败。
+
 观察的字节数由 App 或场景指定，默认不叠加 4 MiB 拒绝。资源库约束照常适用。工具和直调共享目标、观察、动作与审批，每次准备冻结自己的附图预算。截图策略及脱敏器仍属于应用。
 
 文字及文件路径预算在 config.tool.surface 显式指定，不影响真实资源容量或路径安全。菜单、节点与应用身份按有效形状和精确值判断，不截取后匹配。模型的单击、双击、三击协议避免驱动把更多次点击改成其他动作。

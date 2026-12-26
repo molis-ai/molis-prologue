@@ -2228,6 +2228,10 @@ export interface SystemToolInput {
             readonly text: string;
             readonly truncated: boolean;
         }>;
+        readonly pictureFor?: (target: ExactRef<"ui-target">, body: ExactRef<"resource">, asking: {
+            readonly session?: string;
+            readonly run?: string;
+        }) => Promise<Uint8Array | undefined>;
         readonly storedText?: (text: string, ref: ExactRef<"resource">, check: () => void) => {
             readonly text: string;
         };
@@ -14507,6 +14511,10 @@ export interface UiSurface {
     identity(): Promise<string>;
     scope(): Promise<string>;
     observe(kind: ObservationKind, expected: UiExpectedTarget): Promise<Uint8Array>;
+    showsModel?(asking: {
+        readonly session?: string;
+        readonly run?: string;
+    }): boolean;
     perform(action: UiAction, expected: UiExpectedTarget): Promise<void | UiActPicture>;
     close(): Promise<void>;
     readiness?(): Promise<UiReadiness>;

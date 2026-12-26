@@ -332,6 +332,12 @@ export interface UiSurface {
   /** 看一眼。回的是字节，**这一册不解释它的含义**。 */
   observe(kind: ObservationKind, expected: UiExpectedTarget): Promise<Uint8Array>;
   /**
+   * 来看的这一跑，它此刻的模型收不收图。回 `true`，`surface-observe` 的截图（脱敏、缩小之后的那一份）就附在那次工具结果里；
+   * 不给、回别的、抛错，模型都只拿到引用。哪个模型看得了图只有 App 知道：发给看不了的，那次请求会被对方拒掉。一台界面
+   * 它的子会话也能看，用的可能是另一个模型，所以说明是谁在看。
+   */
+  showsModel?(asking: { readonly session?: string; readonly run?: string }): boolean;
+  /**
    * 真的动一下。**只在过完那条门之后被叫到。**
    *
    * 回 `{ image }` 表示这一步的树不够，附上目标窗口的一张 PNG，下一轮模型调用只在这一步的工具结果里看见它。

@@ -310,6 +310,8 @@ export async function recoverSubagents(input: {
   }));
   for (const [index, one] of inspected.entries()) {
     const uncertainAtEnd = input.rows[index]?.attempts?.flatMap(run => run.reconcileRequired === true ? [run.id] : []) ?? [];
+    // Closed while its write was unknown, and no row says so yet: what its parent is told asks here.
+    if (one.report?.reconcileRequired && !uncertainAtEnd.includes(one.handle.run.id)) uncertainAtEnd.push(one.handle.run.id);
     const report = one.report && uncertainAtEnd.includes(one.handle.run.id)
       ? Object.freeze({ ...one.report, reconcileRequired: true as const }) : one.report;
     input.restore({

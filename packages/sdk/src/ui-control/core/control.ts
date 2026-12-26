@@ -32,7 +32,7 @@ export {
 } from "./surface.js";
 
 /** Composition-only drain; retired targets are deliberately absent from the public catalog. */
-export function createUiControlOwner(deps: UiControlDeps, resourceMaxBytes?: number): { readonly control: UiControl; readonly forTools: (limits: UiLimits) => UiControl; readonly settleDetached: () => Promise<void>; readonly guard: SurfaceState["guard"] } {
+export function createUiControlOwner(deps: UiControlDeps, resourceMaxBytes?: number): { readonly control: UiControl; readonly forTools: (limits: UiLimits) => UiControl; readonly settleDetached: () => Promise<void>; readonly guard: SurfaceState["guard"]; readonly showsModel: SurfaceState["showsModel"] } {
   const state = new SurfaceState(deps.chain);
   const { targets, observations, retiring, view, targetOf, closeDriver } = state;
   const control: UiControl = {
@@ -80,5 +80,5 @@ export function createUiControlOwner(deps: UiControlDeps, resourceMaxBytes?: num
       prepare: input => prepareSurface(state, scoped, input),
     };
   }
-  return { control, forTools, settleDetached: state.settleDetached, guard: state.guard };
+  return { control, forTools, settleDetached: state.settleDetached, guard: state.guard, showsModel: state.showsModel };
 }

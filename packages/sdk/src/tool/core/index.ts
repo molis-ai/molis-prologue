@@ -1,5 +1,5 @@
 export { fetchWebPage } from "./web-page.js";
-export { type ToolObservationScope, confirmOnDelivery, forPendingReply, readDeliveryOf, withStoredText, withObservationSources, observationSourcesOf, withContextText, contextTextOf } from "./invoke.js";
+export { type ToolObservationScope, confirmOnDelivery, forPendingReply, readDeliveryOf, withPicture, withStoredText, withObservationSources, observationSourcesOf, withContextText, contextTextOf } from "./invoke.js";
 export { windowPictureMediaType, type WindowPictureMediaType } from "./invoke.js";
 export { toolTimeoutReason } from "./invoke-timers.js";
 export { type StepOutput, isUnknownWriteError } from "./step-failure.js";

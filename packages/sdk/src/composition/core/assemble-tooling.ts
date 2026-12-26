@@ -34,7 +34,7 @@ import {
   createToolInvoker, gatedByBroker, overlayFrozenToolCatalog,
   windowPictureMediaType,
 } from "../../tool/core/index.js";
-import { beginIntake } from "../../resource/core/index.js";
+import { beginIntake, readAllBytes } from "../../resource/core/index.js";
 import type { EffectChain, EffectOrigin } from "../../effect-policy/core/index.js";
 
 /**
@@ -64,7 +64,7 @@ export function assembleToolDeps(
     | "runtimeConfig"
     | "speech"
     | "surfaceForTools"
-    | "surfaceGuard"
+    | "surfaceGuard" | "surfaceShowsModel"
     | "systemTools"
     | "tools"
     | "webSearch"
@@ -274,6 +274,8 @@ export function assembleToolDeps(
     surfaces: {
       control: surfaceForTools(at.uiLimits ?? runtimeConfig["ui-control"]),
       guard: scope.surfaceGuard,
+      // The tool's own limit for one picture decides whether it is sent.
+      pictureFor: async (target, body, asking) => scope.surfaceShowsModel(target, asking) ? readAllBytes(resources, body, Infinity) : undefined,
       ...surfaceToolResources(resources),
       ...(at.uiLimits && { storedText: withStoredText }),
       limits: at.surfaceLimits ?? runtimeConfig.tool.surface,

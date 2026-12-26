@@ -378,7 +378,7 @@ export function assembleModelSurfaces(
     | "usage"
     | "webSearchAdapters"
   >,
-): Pick<RuntimeScope, "typesafe" | "images" | "webSearch" | "speech" | "surfaces" | "surfaceForTools" | "settleDetachedSurfaces" | "surfaceGuard"> {
+): Pick<RuntimeScope, "typesafe" | "images" | "webSearch" | "speech" | "surfaces" | "surfaceForTools" | "settleDetachedSurfaces" | "surfaceGuard" | "surfaceShowsModel"> {
   const {
     input, runtimeConfig, cells, random, resources, effects, imageAdapters, speechAdapters,
     transcriptAdapters, webSearchAdapters, usage, modelResponses,
@@ -452,5 +452,6 @@ export function assembleModelSurfaces(
     surfaceForTools: surfaceOwner.forTools,
     settleDetachedSurfaces: surfaceOwner.settleDetached,
     surfaceGuard: surfaceOwner.guard,
+    surfaceShowsModel: surfaceOwner.showsModel,
   };
 }

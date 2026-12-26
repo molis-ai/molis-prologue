@@ -352,6 +352,7 @@ export interface RuntimeScope {
   readonly surfaceForTools: (limits: ResolvedConfig["ui-control"]) => UiControl;
   readonly settleDetachedSurfaces: () => Promise<void>;
   readonly surfaceGuard: (ref: ExactRef<"ui-target"> | ExactRef<"observation">) => () => void;
+  readonly surfaceShowsModel: (ref: ExactRef<"ui-target">, asking: { readonly session?: string; readonly run?: string }) => boolean;
 
   // ── assembleDeliveryAndWaits
   readonly notifier: Notifier;
