@@ -87,6 +87,22 @@ describe.skipIf(process.platform === "win32")("Linux 命令启动前的路径检
     expect(argv.indexOf(join(cache, "credentials.toml"))).toBeGreaterThan(argv.lastIndexOf(cache));
   });
 
+  it("App 点名只读的路径在可写树里只读挂回，上面每一级自己成为挂载点；树外的、还没有的、链接不挂，敏感文件照样遮在最后", async () => {
+    const config = file(join(root, ".molis", "hooks.json")), script = file(join(root, "scripts", "checks", "lint.sh"));
+    const secret = file(join(root, ".molis", ".env"));
+    const outside = file(join(base, "elsewhere", "file")), missing = join(root, "later.json"), link = join(root, "link.json");
+    symlinkSync(config, link);
+    const { argv } = await linuxLaunch(root, root, store, command, new AbortController().signal, undefined, undefined, [], undefined, [], undefined,
+      [script, config, outside, missing, link]);
+    const mounted = argv.join("\n");
+    const at = (kind: string, path: string) => mounted.indexOf(`${kind}\n${path}\n${path}\n`);
+    const order = [at("--bind", root), at("--bind", join(root, "scripts")), at("--bind", join(root, "scripts", "checks")), at("--ro-bind", script)];
+    expect(order.every((value, index) => value >= 0 && (index === 0 || value > order[index - 1]!)), mounted).toBe(true);
+    expect(at("--ro-bind", config)).toBeGreaterThan(at("--bind", join(root, ".molis")));
+    expect(mounted.indexOf(`--ro-bind\n/dev/null\n${secret}\n`)).toBeGreaterThan(at("--bind", join(root, ".molis")));
+    for (const path of [outside, missing, link]) expect(argv).not.toContain(path);
+  });
+
   it("每个固定位置只检查一次，按实际类型遮挡，工作区内的多段名称照常匹配", async () => {
     const dirs = [".ssh", ".aws", ".config/gcloud", ".azure", ".gnupg", ".terraform.d"].map(name => join(home, name));
     const files = [".vault-token", ".npmrc", ".netrc", ".git-credentials", ".config/git/credentials", ".cargo/credentials",

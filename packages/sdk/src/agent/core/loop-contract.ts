@@ -279,6 +279,11 @@ export interface AgentLoopInput {
       digest: string;
       checkpointId: string;
     }>[];
+    /**
+     * 这一次回复的工具都跑完了、还没把最后一条结果交回模型：App 的检查在这里跑，回的话并进那条结果（同样是数据，
+     * 不是指令）。没什么可查就是 `undefined`。检查里有一笔结果未知的，停下对账。
+     */
+    readonly checkBatch?: (callId: string) => Promise<{ readonly text: string; readonly unknown?: true } | undefined>;
   };
   /** 结果往哪儿走：发事件、问取消、记句柄、读钟、记账。 */
   readonly run: {

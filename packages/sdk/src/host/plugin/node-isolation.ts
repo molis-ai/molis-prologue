@@ -155,7 +155,7 @@ function repositoryAccess(root: string, store: string, request: Omit<CommandRequ
   }
 }
 
-function seatbelt(root: string, store: string, command: Launch, grants?: SandboxGrants, repo?: RepositoryAccess, escalate = false, endpoint?: CommandEndpoint, caches: readonly string[] = [], temp?: string, localPorts = false, privatePaths: readonly string[] = [], own?: ProgramAccess): Launch {
+function seatbelt(root: string, store: string, command: Launch, grants?: SandboxGrants, repo?: RepositoryAccess, escalate = false, endpoint?: CommandEndpoint, caches: readonly string[] = [], temp?: string, localPorts = false, privatePaths: readonly string[] = [], own?: ProgramAccess, readOnlyPaths: readonly string[] = []): Launch {
   // The workspace's own dependency folders are the command's to change; everywhere else they stay read-only, here too when the workspace is
   // a dependency folder and for a read-only Git diagnostic. Protected names stay closed inside them: whole folders can be moved in, so a
   // name there says nothing about where the content came from. Only pnpm's store may create such files, unread, because pnpm stops without them.
@@ -189,6 +189,10 @@ function seatbelt(root: string, store: string, command: Launch, grants?: Sandbox
     argv.push("-D", "OWN=" + own.directory);
     rules.push(...profile.own);
   }
+  for (const [index, path] of readOnlyPaths.entries()) {
+    argv.push("-D", `READONLY_${index}=${path}`);
+    rules.push(...profile.readOnly.map(rule => rule.replace("{NAME}", `READONLY_${index}`)));
+  }
   for (const [index, path] of privatePaths.entries()) {
     argv.push("-D", `PRIVATE_${index}=${path}`);
     rules.push(...profile.private.map(rule => rule.replace("{NAME}", `PRIVATE_${index}`)));
@@ -219,7 +223,8 @@ export class CommandIsolation {
 
   constructor(private readonly store: string, consent?: "user-approved", private readonly enabled = false, private readonly windowsJobPath?: string, private readonly network?: CommandNetwork,
     private readonly caches: readonly string[] = [], private readonly localPorts?: NodeNetworkOptions["commandLocalPorts"],
-    private readonly privatePaths: () => readonly string[] = () => []) {
+    private readonly privatePaths: () => readonly string[] = () => [],
+    private readonly readOnlyPaths: () => readonly string[] = () => []) {
     this.approvedIfMissing = consent === "user-approved";
   }
 
@@ -286,6 +291,7 @@ export class CommandIsolation {
     catch { throw createPrologueError("COMMAND_FAILED", "That executable could not be started."); }
     const store = realpathSync(this.store);
     const privatePaths = [...new Set(this.privatePaths().flatMap(settledPaths))];
+    const readOnlyPaths = [...new Set(this.readOnlyPaths().flatMap(settledPaths))];
     if (commandProgram(target.slice(target.lastIndexOf("/") + 1)).denied || hitsHardSensitive(target) || target === store || target.startsWith(store + "/")) {
       throw createPrologueError("COMMAND_DENIED", "The executable is protected.");
     }
@@ -335,8 +341,8 @@ export class CommandIsolation {
       if (process.platform === "darwin") env.COREPACK_ENV_FILE ??= "0";
       const withTemp = (launched: Launch): Launch => ({ ...launched, releaseDirectory });
       try {
-        if (process.platform === "linux") return linuxLaunch(root, cwd, store, command, signal, grants, repo, this.caches, temp, privatePaths, own).then(withTemp, error => { releaseDirectory(); throw error; });
-        return withTemp(seatbelt(root, store, command, grants, repo, request.escalate === true, endpoint, this.caches, temp, localPorts, privatePaths, own));
+        if (process.platform === "linux") return linuxLaunch(root, cwd, store, command, signal, grants, repo, this.caches, temp, privatePaths, own, readOnlyPaths).then(withTemp, error => { releaseDirectory(); throw error; });
+        return withTemp(seatbelt(root, store, command, grants, repo, request.escalate === true, endpoint, this.caches, temp, localPorts, privatePaths, own, readOnlyPaths));
       } catch (error) { releaseDirectory(); throw error; }
     };
     if (!grants?.network) return launch();

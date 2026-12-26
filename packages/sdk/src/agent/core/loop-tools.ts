@@ -163,11 +163,16 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       }
       text = `${mapped.code}: ${mapped.safeMessage}`;
     }
+    // 这一批都跑完了：App 的检查现在跑，结果跟最后这一条一起交回去。停下来的、要对账的不查。
+    const checked = index === turnState.pending.length - 1 && !unknown && !needsReconcile() && !runCancelled()
+      ? await input.guards.checkBatch?.(call.id) : undefined;
+    if (checked?.unknown) input.guards.control.markReconcileRequired();
+    const withChecks = (result: string): string => checked === undefined ? result : `${result}\n\n${checked.text}`;
     // 工具跑成没跑成，喂给重复提醒。成功一次就清零。
     repeats.noteToolCall({ name: call.name, args: JSON.stringify(call.input), ok: errorCode === undefined });
     // 工具结果是外面来的字。它在线路上是 `tool-result` 帧，提不了权
     // ——但**人该看得见**它想干什么，所以报上去，不拦。
-    const screened = screenInbound(material ?? text);
+    const screened = screenInbound(withChecks(material ?? text));
     if (screened.verdict === "hold") {
       input.run.emit({
         type: "inbound-flagged",
@@ -184,7 +189,8 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
      * 工具自己那份 `text`。
      */
     // 被授权拦下的读不算「再读一次就好」：那句拒绝要留在眼前，不进摘要。
-    const again = rereadable(call.name) && !unknown && errorCode !== "EFFECT_NOT_AUTHORIZED" && errorCode !== "POLICY_DENIED";
+    // 带着检查结果的也不算：再读一次拿不回那几条检查。
+    const again = checked === undefined && rereadable(call.name) && !unknown && errorCode !== "EFFECT_NOT_AUTHORIZED" && errorCode !== "POLICY_DENIED";
     unknown ||= !again && outcomeUnknown(errorCode);
     const group = turnState.groups.get(call);
     if (confirmRead && !errorCode && !runCancelled() && !needsReconcile()) confirmRead();
@@ -192,7 +198,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       type: "tool-result",
       callId: call.id,
       name: call.name,
-      text,
+      text: withChecks(text),
       ...(dependencies.length && { observationIds: dependencies }),
       ...(skillAccess && { skillBound: true as const }),
       ...(again && { rereadable: true as const }),
@@ -207,7 +213,7 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
     });
     // The next request carries live declarations. Historical matches are neither a second
     // copy of a schema nor authority to send it after the tool has been withdrawn.
-    const observation = toolReferences ? DISCOVERY_OBSERVATION : material ?? text;
+    const observation = withChecks(toolReferences ? DISCOVERY_OBSERVATION : material ?? text);
     const reminded = needsReconcile() || runCancelled() ? observation : scope.remind(observation, call.name !== "find-skills");
     // **下一轮的模型前缀里只留有界的那一截。** 整份在资源里，事件账
     // 指得过去；把它整份灌回去，两三次工具调用就能把窗口吃光。

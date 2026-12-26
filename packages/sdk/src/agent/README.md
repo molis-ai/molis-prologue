@@ -189,6 +189,19 @@ Agent 在下一模型边界取走 switchModel 才切换，验证和排队使用�
 
 执行在本次写工具返回前结束。审批键保留 `isAfterWriteCheckOperationKey`，回执键保留 `afterWriteCheckReceiptKey(writeCallId)`，有调用编号时经 `onCommandReceipt` 送出。应用不能借此要求扩权。原输入的策略与审批不影响后一条命令的独立判断。取消和解析超时后不启动命令。没有检查或检查失败不会撤销已经落盘的文件。
 
+#### 一次回复之后的检查
+
+要看整个项目的命令（类型检查、测试）用 `startAgentRun({ resolveBatchChecks, ... })`。模型这一次回复里的工具全部跑完后问一次，`resolveBatchChecks({ changes, commands, rootRef, session, run, keyOf, receiptKeyOf, signal })` 返回按次序跑的一组 `CheckCommand`，或 `{ unchecked: string }`。空表什么都不跑，也不告诉模型。它和 `resolveCheck` 互不影响，可以只给一个，也可以都给。
+
+- `changes` 来自写入回执，每个文件一条，留最后一次写的 `digest`。`commands` 是这次回复里跑完的前台命令条数；它们改了哪些文件 SDK 不知道，由 App 判断。只读的回复不问。检查自己改的文件（格式化）不算改动，不引出下一次检查。
+- 几条命令依次跑，前一条改的文件后一条看得到。一条被静态判定拒绝、没批或跑失败，只影响那一条。
+- 结果合成一份，跟在最后一条工具结果后面交回模型，按 `config.tool.observation` 截断；每条命令的完整输出在它自己的回执里，键是 `receiptKeyOf(index)`。
+- 每条都走普通命令的审查和策略，键是 `keyOf(index)`，`isAfterWriteCheckOperationKey` 认得出。它不对应某一次写入，所以「预先同意某一项写后检查」的匹配对它不生效，要按普通命令授权。
+- 这一跑停下、或有结果不明的改动要对账时不问。检查自己的结果丢了，这一跑停在对账，后面的检查不跑。
+- 子任务继承这份回调，按它自己的每次回复问。重新开跑或接续子任务时重新提供。
+
+`CheckCommand.stdin` 整段写进命令的标准输入后关闭，两种检查都能用。它写在审查里，换了内容就是另一笔；常驻的命令规则不看它。
+
 模型问卷只读取题型适用的字段。App 关闭 `config.tool.allowModelTextLimit` 后，即使模型强传 `maxLength` 也不设置文本上限。有效的题型、引用范围和其他答案约束照常执行，等待与恢复继续通过 Pending。
 
 模型的 `board-plan`、`board-revise` 新增步骤省略失败策略时，进板前用 `block-for-human`。直接 API 和 `board-open` 的要求不变。显式的无效策略仍然失败。

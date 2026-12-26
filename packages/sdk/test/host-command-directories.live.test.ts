@@ -124,6 +124,59 @@ describe("隔离命令的读写范围", () => {
     });
   });
 
+  it.runIf(process.platform === "darwin" || process.platform === "linux")("App 点名只读的文件和目录，命令和文件工具都读得到，改不了、换不掉、挪不走；名单每次现问，答错就不做", async () => {
+    const dir = join(project, ".molis"), config = join(dir, "hooks.json"), script = join(project, "scripts/checks/lint.sh"), kept = join(project, "kept");
+    for (const path of [dir, dirname(script), kept]) mkdirSync(path, { recursive: true });
+    const original = () => { writeFileSync(config, "hooks"); writeFileSync(script, "lint"); writeFileSync(join(kept, "inner"), "inner"); };
+    original();
+    let paths: readonly string[] = [];
+    await withHost({ readOnlyPaths: () => paths }, async (run, host, rootRef) => {
+      expect((await run("sh", ["-c", "echo free > .molis/hooks.json"])).exitCode).toBe(0);
+      original();
+      paths = [config, script, kept, join(project, "later.json")];
+      const unchanged = (why: string) => {
+        for (const [path, text] of [[config, "hooks"], [script, "lint"], [join(kept, "inner"), "inner"]] as const) expect(readFileSync(path, "utf8"), `${why}: ${path}`).toBe(text);
+      };
+      const read = await run("sh", ["-c", "cat .molis/hooks.json scripts/checks/lint.sh kept/inner && cp .molis/hooks.json copy && cat copy"]);
+      expect(read.stdout, read.stderr).toBe("hookslintinnerhooks");
+      for (const change of [
+        "echo changed > .molis/hooks.json", "echo changed >> scripts/checks/lint.sh", "echo changed > kept/inner", "echo new > kept/other",
+        "rm -f .molis/hooks.json", "rm -rf .molis", "rm -rf kept", "echo changed > next && mv -f next .molis/hooks.json",
+        "ln .molis/hooks.json hard && echo changed > hard", "mv .molis taken && mkdir .molis && echo changed > .molis/hooks.json",
+        "mv scripts taken && mkdir -p scripts/checks && echo changed > scripts/checks/lint.sh", "mv scripts/checks taken", "mv kept taken", "chmod 000 .molis/hooks.json",
+      ]) {
+        expect((await run("sh", ["-c", change])).exitCode, change).not.toBe(0);
+        unchanged(change);
+      }
+      // What lies beside them is still the command's to write.
+      expect((await run("sh", ["-c", "echo ok > .molis/other && echo ok > scripts/checks/other && mv scripts/checks/other scripts/checks/moved && rm scripts/checks/moved"])).exitCode).toBe(0);
+      if (process.platform === "darwin") expect((await run("sh", ["-c", "echo new > later.json"])).exitCode).not.toBe(0);
+
+      symlinkSync(dir, join(project, "shortcut"));
+      expect((await host.readFile({ rootRef, path: ".molis/hooks.json" })).text).toBe("hooks");
+      const patch = async (path: string, base?: string) => host.applyPatch({ rootRef, path, ...(base === undefined ? { baseExists: false } : { baseExists: true, baseText: base }), nextText: "changed" } as never);
+      for (const path of [".molis/hooks.json", "shortcut/hooks.json", ...(process.platform === "darwin" ? [".Molis/Hooks.json"] : [])]) {
+        await expect(patch(path, "hooks"), path).rejects.toMatchObject({ code: "ROOT_PATH_PROTECTED" });
+      }
+      for (const path of ["later.json", "kept/other"]) await expect(patch(path), path).rejects.toMatchObject({ code: "ROOT_PATH_PROTECTED" });
+      for (const path of [".molis/hooks.json", ".molis", "scripts", "kept"]) {
+        await expect((async () => host.changePath({ rootRef, op: "delete", path } as never))(), path).rejects.toMatchObject({ name: "PrologueError" });
+      }
+      await expect(run("rm", ["-rf", ".molis"])).rejects.toMatchObject({ name: "PrologueError" });
+      unchanged("file tools");
+      await patch(".molis/free.json");
+      expect(readFileSync(join(dir, "free.json"), "utf8")).toBe("changed");
+
+      for (const wrong of [["relative"], undefined, "/tmp"]) {
+        paths = wrong as never;
+        await expect(run("true", []), String(wrong)).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+        await expect(patch(".molis/free.json", "changed"), String(wrong)).rejects.toMatchObject({ code: "RUNTIME_OPTIONS_INVALID" });
+      }
+      paths = [];
+      expect((await run("sh", ["-c", "echo free > .molis/hooks.json"])).exitCode).toBe(0);
+    });
+  });
+
   it("私有名单沿用解析结果时，后来才建出来的、换了去处的链接照样认得出", async () => {
     const real = join(project, "real"), other = join(project, "other"), kept = join(project, "kept"), link = join(project, "link"), later = join(project, "later");
     for (const dir of [real, other, kept]) { mkdirSync(dir); writeFileSync(join(dir, "token"), "private"); }

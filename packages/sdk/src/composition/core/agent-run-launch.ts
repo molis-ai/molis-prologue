@@ -187,6 +187,8 @@ export interface AgentLaunch {
     current: AbortSignal | undefined;
   };
   readonly executor: ToolRunner;
+  /** App 的检查：一次回复的工具都跑完之后跑。没给 `resolveBatchChecks` 就没有。 */
+  readonly checkBatch?: NonNullable<Parameters<import("../../agent/core/index.js").AgentLoop>[0]["guards"]["checkBatch"]>;
   readonly packed: {
     params: ModelParams;
     messages: readonly ModelMessage[];

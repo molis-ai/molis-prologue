@@ -52,6 +52,8 @@ BackgroundLimits
 BackgroundTask
 BackgroundTaskState
 BackgroundWaitOutcome
+BatchChange
+BatchCheckContext
 BeforeCompaction
 BindingChecks
 bindManifest
@@ -823,6 +825,7 @@ RepeatNoticeLimits
 ReplayOutcome
 RESEARCH_TOOLS
 resolveApprovalPolicy
+ResolveBatchChecks
 ResolveCheck
 ResolvedConfig
 ResolvedSlot
@@ -1228,10 +1231,10 @@ export declare function afterWriteCheckReceiptKey(writeCallId: string): string;
 agent/core/after-write-check.d.ts :: AfterWriteCommandCheck
 export type AfterWriteCommandCheck = {
     readonly ok: true;
-    readonly command: Required<CheckCommand>;
+    readonly command: ReadyCheck;
 } | {
     readonly ok: false;
-    readonly reason: "program-name" | "program-denied" | "arguments" | "directory" | "protected-directory" | "timeout";
+    readonly reason: "program-name" | "program-denied" | "arguments" | "directory" | "protected-directory" | "timeout" | "stdin";
 };
 
 agent/core/after-write-check.d.ts :: checkAfterWriteCommand
@@ -1243,16 +1246,20 @@ export interface CheckCommand {
     readonly argv: readonly string[];
     readonly cwd?: string;
     readonly timeoutMs?: number;
+    readonly stdin?: string;
 }
 
 agent/core/after-write-check.d.ts :: CheckLimits
-type CheckLimits = {
+export type CheckLimits = {
     readonly maxTimeoutMs?: number;
     readonly commandTimeoutMs?: number;
 };
 
 agent/core/after-write-check.d.ts :: isAfterWriteCheckOperationKey
 export declare function isAfterWriteCheckOperationKey(operationKey: string | undefined): boolean;
+
+agent/core/after-write-check.d.ts :: ReadyCheck
+export type ReadyCheck = Required<Omit<CheckCommand, "stdin">> & Pick<CheckCommand, "stdin">;
 
 agent/core/after-write-check.d.ts :: ResolveCheck
 export type ResolveCheck = (context: WriteCheckContext) => Promise<CheckCommand | {
@@ -1376,6 +1383,29 @@ export interface AgentRunGrants {
     readonly toolNames: readonly string[];
     readonly paths: readonly string[];
 }
+
+agent/core/batch-check.d.ts :: BatchChange
+export interface BatchChange {
+    readonly path: string;
+    readonly digest: string;
+}
+
+agent/core/batch-check.d.ts :: BatchCheckContext
+export interface BatchCheckContext {
+    readonly changes: readonly BatchChange[];
+    readonly commands: number;
+    readonly rootRef: ExactRef<"authorized-root">;
+    readonly session?: ExactRef<"session">;
+    readonly run?: ExactRef<"run">;
+    readonly keyOf: (index: number) => string;
+    readonly receiptKeyOf: (index: number) => string;
+    readonly signal: AbortSignal;
+}
+
+agent/core/batch-check.d.ts :: ResolveBatchChecks
+export type ResolveBatchChecks = (context: BatchCheckContext) => Promise<readonly CheckCommand[] | {
+    readonly unchecked: string;
+}>;
 
 agent/core/budget.d.ts :: RunBudget
 export interface RunBudget {
@@ -1730,6 +1760,10 @@ export interface AgentLoopInput {
             digest: string;
             checkpointId: string;
         }>[];
+        readonly checkBatch?: (callId: string) => Promise<{
+            readonly text: string;
+            readonly unknown?: true;
+        } | undefined>;
     };
     readonly run: {
         readonly emit: (event: ModelEvent) => void;
@@ -3217,6 +3251,7 @@ export interface Runtime {
             };
             readonly start: StartRunInput;
             readonly resolveCheck?: ResolveCheck;
+            readonly resolveBatchChecks?: ResolveBatchChecks;
             readonly context?: AgentContextOptions;
             readonly compactor?: ContextCompactor;
             readonly agent: AgentStartInput;
@@ -3366,6 +3401,7 @@ export interface Runtime {
         readonly start: StartRunInput;
         readonly agent: AgentStartInput;
         readonly resolveCheck?: ResolveCheck;
+        readonly resolveBatchChecks?: ResolveBatchChecks;
         readonly runTool?: ToolRunner;
         readonly tools?: readonly DynamicTool[];
         readonly beforeCompaction?: BeforeCompaction;
@@ -6579,6 +6615,7 @@ export interface NodeHostOptions extends NetworkDispatchOptions {
     readonly allowCommandEscalation?: boolean;
     readonly commandCaches?: readonly string[];
     readonly privatePaths?: () => readonly string[];
+    readonly readOnlyPaths?: () => readonly string[];
     readonly windowsJobPath?: string;
     readonly beforeCommandDispatch?: CommandDispatchGuard;
     readonly observationCache?: {
@@ -10243,6 +10280,10 @@ export interface EvidenceLedger {
     checksSoFar(): readonly CheckEvidence[];
     changesSoFar(): readonly ChangeEvidence[];
     takeTurnChanges(): readonly ChangeEvidence[];
+    turnSoFar(): {
+        readonly changes: readonly ChangeEvidence[];
+        readonly commands: number;
+    };
     settle(claims: readonly EvidenceClaim[]): CompletionEvidence;
 }
 
@@ -14512,6 +14553,7 @@ export interface CommandPlan {
     readonly escalate?: boolean;
     readonly grants?: SandboxGrants;
     readonly operationKey?: string;
+    readonly stdin?: string;
     readonly commandId: string;
     readonly fingerprint: string;
 }
@@ -14529,6 +14571,7 @@ export interface CommandReview {
     readonly escalate: boolean;
     readonly grants?: SandboxGrants;
     readonly operationKey?: string;
+    readonly stdin?: string;
     readonly background?: true;
     readonly outlivesRun?: true;
     readonly interactive?: true;
@@ -14599,6 +14642,7 @@ export interface WorkspaceMutator {
         readonly escalate?: boolean;
         readonly grants?: SandboxGrants;
         readonly operationKey?: string;
+        readonly stdin?: string;
     }): CommandPlan;
     runCommand(plan: CommandPlan, now: ClockReading, gate?: EffectGate, onProgress?: (progress: WorkspaceCommandProgress) => void): Promise<WorkspaceCommandReceipt>;
     abortForeground(): Promise<void>;

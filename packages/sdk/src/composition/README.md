@@ -160,7 +160,7 @@ App 可选 `config.workspace.retainAllowedReviews`，只影响免审批补丁与
 
 应用投递由装配根提供当前 Host 时钟、Session 权限与可达关系，投递模块处理确认及原件补交。保持 `runtime.acceptInjection` 为接收者的审批入口。
 
-`resolveCheck` 随 Agent 开跑参数快照交给系统工具，随本次派发传给子 Run。规则选择交应用，命令审查和结果归原工作区与 Agent 链，装配根不解析工具结果。
+`resolveCheck` 与 `resolveBatchChecks` 随 Agent 开跑参数快照交给系统工具，随本次派发传给子 Run。规则选择交应用，命令审查和结果归原工作区与 Agent 链，装配根不解析工具结果。
 
 供价函数和 token 总预算仅由 Runtime 的 config.model 装配给同一本用量账。场景包不覆盖价格和总上限。
 

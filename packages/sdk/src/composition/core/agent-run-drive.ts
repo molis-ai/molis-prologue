@@ -95,6 +95,7 @@ export async function driveAgentRun(
     | "parentIntent"
     | "runSignal"
     | "executor"
+    | "checkBatch"
     | "packed"
   > & AgentContextPublication,
   runCells: RunCells,
@@ -467,6 +468,7 @@ export async function driveAgentRun(
           objective,
           // 这一轮真的改了哪些文件：从证据账取一次，发成 `turn-changes`。
           turnChanges: () => evidence.takeTurnChanges(),
+          ...(launch.checkBatch && { checkBatch: launch.checkBatch }),
           fireStop: async ({ text }) => {
             const held = await fireObserved(
               "session-stop",
