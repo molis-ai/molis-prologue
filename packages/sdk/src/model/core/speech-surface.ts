@@ -1,6 +1,6 @@
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { assertSpeechRequest, type SelectSpeechAdapter, type SelectTranscriptAdapter, type SpeechRequest, type SpeechSpend, type TranscriptFormat, type TranscriptRequest, type TranscriptSegment } from "./speech.js";
-import { reportedSpend, type UsageLedger } from "./usage.js";
+import { reportedSpend, type UsageLedger, type UsageReceipt } from "./usage.js";
 import type { ModelResponses, UsageAttribution } from "./model-response.js";
 
 /** Narrow resource port needed by speech synthesis and transcription (keeps `model` independent of `resource`). */
@@ -57,6 +57,11 @@ export interface SpeechTarget {
   readonly auth?: "none";
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
+  /**
+   * 这一次用了多少：和账上记的是同一份，发出去过才有，每次一份。没听出来、被取消也照说——钱可能已经花了；
+   * 对方没报的数是 `unknown`，不是零。它自己抛错不影响这一次的结果。
+   */
+  readonly onUsage?: (receipt: UsageReceipt) => void;
 }
 
 export interface SpeakInput extends SpeechRequest, SpeechTarget {}
@@ -123,7 +128,7 @@ export function createSpeechSurface(deps: {
     body: { readonly bytes: Uint8Array; readonly contentType?: string },
     signal: AbortSignal,
     run: UsageAttribution | undefined,
-    read: (body: { bytes: Uint8Array; contentType?: string }, report: (receipt: import("./usage.js").UsageReceipt) => void) => T,
+    read: (body: { bytes: Uint8Array; contentType?: string }, report: (receipt: UsageReceipt) => void) => T,
     localMaxBytes?: number,
     checkInputs?: (atMs: number) => void,
   ) =>
@@ -138,7 +143,7 @@ export function createSpeechSurface(deps: {
         ...adapter.extraHeaders(),
         ...(body.contentType === undefined ? {} : { "content-type": body.contentType }),
       },
-    }, { usage: deps.usage, signal, localMaxBytes, run, target: input, checkInputs }, (body, report) => {
+    }, { usage: deps.usage, signal, localMaxBytes, run, target: input, checkInputs, onUsage: input.onUsage }, (body, report) => {
       const value = read(body, report);
       return { value, receipt: reportedSpend(value.spend) };
     });

@@ -7,6 +7,7 @@ import {
   type SpeechAdapter,
   type TranscribeInput,
   type TranscriptAdapter,
+  type UsageReceipt,
 } from "../src/index.js";
 import {
   createMemoryHost,
@@ -338,6 +339,54 @@ describe("听写", () => {
     expect(heard.segments).toEqual([]);
     expect(probe.bodyText).toMatch(/name="response_format"\r\n\r\njson\r\n/);
     await runtime.shutdown();
+  });
+
+  describe("这一次用了多少，交给叫它的人", () => {
+    const usage = { type: "tokens", input_tokens: 120, output_tokens: 8, total_tokens: 128 };
+    const hearing = async (frame: string, over: Partial<Pick<TranscribeInput, "onUsage" | "signal">>, options: Parameters<typeof ready>[1] = {}) => {
+      const { runtime, cred } = await ready([frame], options);
+      const result = await runtime.speech.transcribe({ ...hear({ audio: publish(runtime, MP3, "note.mp3"), ...over }), credentialRef: cred.ref })
+        .then(heard => heard.text, (error: PrologueError) => error.code);
+      const recorded = runtime.usageEntries().map(entry => entry.receipt);
+      await runtime.shutdown();
+      return { result, recorded };
+    };
+
+    it("和账上记的是同一份，每次一份", async () => {
+      const told: UsageReceipt[] = [];
+      const { result, recorded } = await hearing(spoken({ usage }), { onUsage: receipt => told.push(receipt) });
+      expect(result).toContain("tide turns");
+      expect(told).toEqual(recorded);
+      expect(told.map(receipt => [receipt.input, receipt.output])).toEqual([[{ source: "reported", tokens: 120 }, { source: "reported", tokens: 8 }]]);
+    });
+
+    it("**付了钱却没听出来也说**；对方没报数就是 `unknown`，不是零", async () => {
+      const told: UsageReceipt[] = [];
+      expect((await hearing(JSON.stringify({ usage }), { onUsage: receipt => told.push(receipt) })).result).toBe("MODEL_RESPONSE_INVALID");
+      expect((await hearing(spoken(), { onUsage: receipt => told.push(receipt) })).result).toContain("tide turns");
+      expect(told.map(receipt => receipt.input)).toEqual([{ source: "reported", tokens: 120 }, { source: "unknown", tokens: undefined }]);
+    });
+
+    it("没发出去就不说", async () => {
+      const told: UsageReceipt[] = [];
+      expect((await hearing(spoken({ usage }), { onUsage: receipt => told.push(receipt), signal: AbortSignal.abort() })).recorded).toEqual([]);
+      expect(told).toEqual([]);
+    });
+
+    it("听的人自己出错，文字照样交回", async () => {
+      const { result, recorded } = await hearing(spoken({ usage }), { onUsage: () => { throw new Error("listener"); } });
+      expect(result).toContain("tide turns");
+      expect(recorded).toHaveLength(1);
+    });
+
+    it("念也一样", async () => {
+      const told: UsageReceipt[] = [];
+      const { runtime, cred } = await ready([MP3]);
+      await runtime.speech.speak({ ...say(), credentialRef: cred.ref, onUsage: receipt => told.push(receipt) });
+      expect(told).toEqual(runtime.usageEntries().map(entry => entry.receipt));
+      expect(told).toHaveLength(1);
+      await runtime.shutdown();
+    });
   });
 
   it("**引用不在库里就明确说不在**，不是听出一段空的", async () => {

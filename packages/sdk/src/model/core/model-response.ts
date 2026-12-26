@@ -42,6 +42,7 @@ interface MeteredRequest {
   readonly localMaxBytes?: number | undefined;
   readonly run?: UsageAttribution | undefined;
   readonly target?: { readonly protocol: string; readonly endpoint: string; readonly model: string };
+  readonly onUsage?: ((receipt: UsageReceipt) => void) | undefined;
 }
 
 /** Bounded native model I/O shared by image and structured protocols. Host alone performs network access. */
@@ -176,6 +177,7 @@ export function createModelResponses(host: PrologueHost) {
             const at = await host.readClock().then(clock => clock.wallTimeMs, () => undefined);
             const settled = bill.usage.record(receipt ?? unknownUsage(), at, target);
             if (bill.handle) bill.run?.record(bill.handle.id, settled);
+            try { options.onUsage?.(settled); } catch { /* 听的人自己的错，不改这一次的结果。 */ }
           }
         } finally {
           options.signal.removeEventListener("abort", interrupted);
