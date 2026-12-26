@@ -67,9 +67,11 @@ export type NativeContinuationTarget = {
 export const dispatchReceipt = Symbol("dispatchReceipt");
 /** What a letter that came in during the Run says, without its wrapping. Live only: see `leaveToLetters`. */
 export const letterText = Symbol("letterText");
+/** 一条结果换成「在哪份资源」之前，模型看到的那段话。只在这一跑的历史里：之后要写摘要，写的是它，不是那个编号。 */
+export const shownText = Symbol("shownText");
 type Dispatchable = { readonly [dispatchReceipt]?: { acknowledge?: () => void } };
 
-export type AgentHistoryRecord = WireMessage & Dispatchable & {
+export type AgentHistoryRecord = WireMessage & Dispatchable & { readonly [shownText]?: string } & {
   readonly source?: ContextCompactionSource;
   readonly memory?: ContextMemoryProjection;
   readonly origin?: string;
@@ -384,7 +386,7 @@ export function toCompactionRecord(record: AgentHistoryRecord, maxOriginChars?: 
   const origin = boundedCompactionOrigin(record.origin, maxOriginChars);
   return {
     role: record.kind === "text" ? record.role : record.kind,
-    text: record.kind === "assistant-tools" ? [record.text, ...record.calls.map(call => JSON.stringify(toolCallFact(call)))].filter(Boolean).join("\n") : record.text,
+    text: record.kind === "assistant-tools" ? [record.text, ...record.calls.map(call => JSON.stringify(toolCallFact(call)))].filter(Boolean).join("\n") : record[shownText] ?? record.text,
     ...(record.source === undefined ? {} : { source: record.source }),
     ...(origin === undefined ? {} : { origin }),
   };
@@ -563,7 +565,7 @@ export function compactionProjection(history: readonly AgentHistoryRecord[], ski
       const record = view[i]!;
       if (whole) { view[i] = { ...record, whole: true }; continue; }
       const referenced = record.resourceRef && record.rereadable ? referenceObservation(record, record.resourceRef) : record;
-      const shown = referenced.text.length < record.text.length ? referenced : record;
+      const shown = referenced.text.length < record.text.length ? { ...referenced, [shownText]: record.text } : record;
       view[i] = !lasting ? shown : { ...shown, settled: true,
         ...(record.kind === "tool-result" && (record.skillAccess || record.rereadable === false || (record.failed && record.rereadable !== true)) && {
           ...(standingReceipt(record.name) && { standing: true as const }),
