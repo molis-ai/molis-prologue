@@ -32,8 +32,8 @@ const toldText = ({ text, origin, stays }: FrozenTextMaterial, maxChars: number 
 export type OpeningsTold = ReturnType<typeof openingsTold>;
 
 /**
- * Attached by composition to `canUseObservation`: whether an id is a text the App gave the conversation by name. Taken back as a
- * request is about to go out, such a text costs that request only: it is written again without it.
+ * Attached by composition to `canUseObservation`: whether an id is a text the App gave the conversation by name, or a resource its own
+ * tool read from. Taken back as a request is about to go out, such a text costs that request only: it is written again without it.
  */
 export const isToldText = Symbol("isToldText");
 

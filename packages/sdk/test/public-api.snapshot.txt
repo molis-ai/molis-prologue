@@ -11845,6 +11845,11 @@ export type ObservationSource = string | {
     readonly resource: string;
 } | {
     readonly check: () => void;
+} | {
+    readonly given: {
+        readonly ref: ExactRef<"resource">;
+        readonly as: "original" | "derived";
+    };
 };
 
 resource/core/parse.d.ts :: DEFAULT_PARSE_LIMITS
@@ -14239,6 +14244,16 @@ type ToolProduct = string | {
     readonly image?: never;
     readonly imageRef: ExactRef<"resource">;
     readonly unknownOutcome?: true;
+} | {
+    readonly text: string;
+    readonly image?: never;
+    readonly imageRef?: never;
+    readonly toolReferences?: never;
+    readonly unknownOutcome?: never;
+    readonly readFrom: readonly {
+        readonly ref: ExactRef<"resource">;
+        readonly as: "original" | "derived";
+    }[];
 };
 
 tool/core/invoke.d.ts :: ToolRunner

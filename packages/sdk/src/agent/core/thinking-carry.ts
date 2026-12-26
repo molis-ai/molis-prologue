@@ -42,6 +42,7 @@ export interface MayShow {
 export const sourceName = {
   resource: ({ ref, as }: ResourceBinding): string => `resource:${as}:${String(ref.revision)}:${ref.id}`,
   listing: (id: string, print: string): string => `skill:${print}:${id}`,
+  isResource: (name: string): boolean => name.startsWith("resource:"),
 };
 
 /** 单子上起了名的那一样还在不在。不是起了名的，不归这里答。 */

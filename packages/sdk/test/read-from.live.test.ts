@@ -1,0 +1,107 @@
+import { expect, it, vi } from "vitest";
+import { createSameModelCompactor, type ContextCompactor, type DynamicTool, type ExactRef } from "../src/index.js";
+import { bench, opensTheSame, PROTOCOLS, type Bench, type Reply } from "./support/scripted-provider.js";
+import { pendingTools } from "./support/history-rows.js";
+
+vi.setConfig({ testTimeout: 30_000 });
+
+/**
+ * 很长的资料由 App 自己的工具一段一段读给模型。工具说清读自哪一份（`readFrom`）；那一份收回以后，读过的几段在往后的请求里都没有，
+ * 调用还在，AI 自己写下的话也还在。
+ */
+const CLAUSES = Array.from({ length: 6 }, (_, at) => `CLAUSE-${String(at)} ${"lorem ipsum ".repeat(20)}`), GONE = "has been taken back";
+async function contract(one: Bench): Promise<ExactRef<"resource">> {
+  const bytes = new TextEncoder().encode(CLAUSES.join("\n")), stage = one.runtime.resources.stage({ mediaKind: "text", byteLength: bytes.byteLength, label: "contract" });
+  stage.write(bytes);
+  return (await stage.publishDurable()).ref;
+}
+const pager = (ref: () => ExactRef<"resource">, repeat = 1): DynamicTool => ({
+  registration: { name: "read-clause", description: "Read one clause", effectKind: "read", idempotent: true, timeoutMs: 5_000, parameters: { type: "object", properties: { at: { type: "integer" } }, required: ["at"] } },
+  run: ({ args }) => Promise.resolve({ text: `${CLAUSES[Number(args.at)]!}\n`.repeat(repeat), readFrom: [{ ref: ref(), as: "original" as const }] }),
+});
+const clause = (at: number): Reply => ({ thinking: `THOUGHT ${String(at)}`, text: `Clause ${String(at)} says lorem.`, calls: [["read-clause", { at }]] });
+const file = (name: string): Reply => ({ thinking: `THOUGHT ${name}`, text: `Reading ${name}.`, calls: [["read", { path: `${name}.txt` }]] });
+const last = (one: Bench): string => JSON.stringify(one.bodies.at(-1));
+const times = (body: unknown, part: string): number => JSON.stringify(body).split(part).length - 1;
+const agent = { toolNames: ["read", "read-clause", "read-resource", "run-script"] };
+
+const WHEN = ["两次请求之间", "请求正要发出的那一刻"] as const;
+it.each(PROTOCOLS.flatMap((protocol) => WHEN.flatMap((when) => [true, false].map((thinks) => [when, protocol, thinks] as const))))("翻着读过的几段，%s收回：当轮、下一轮、重启以后的请求里都没有，调用还在（%s，想：%s）", async (when, protocol, thinks) => {
+  const params = !thinks ? {} : protocol === "openai-compatible" ? { reasoningReplay: true } : { thinking: "adaptive" as const };
+  const said = (replies: readonly Reply[]) => thinks ? replies : replies.map(({ thinking: _none, ...reply }) => reply);
+  let taking: (() => Promise<void>) | undefined;
+  await bench(protocol, async (one) => {
+    const ref = await contract(one), tools = [pager(() => ref)], take = () => one.runtime.resources.revoke(ref);
+    let results = 0;
+    await one.run("FIRST TASK", said([clause(0), clause(1), file("a"), file("b")]), { params, agent, tools }, (event, control) => {
+      if (event.type !== "tool-result" || (results += 1) !== 3) return;
+      if (when === "请求正要发出的那一刻") { taking = take; return; }
+      control.pause();
+      void take().then(() => { control.resume(); });
+    });
+    expect(one.bodies.map((body) => times(body, "CLAUSE-"))).toEqual([0, 1, 2, 0, 0]);
+    expect(one.bodies.map((body) => times(body, GONE))).toEqual([0, 0, 0, 2, 2]);
+    // The calls stand, and so does what the model wrote itself; what it thought with the text in sight does not.
+    expect(last(one)).toMatch(/Clause 0 says lorem[^]*read-clause[^]*Clause 1 says lorem[^]*read-clause[^]*A line[^]*B line/);
+    expect(last(one)).not.toMatch(/THOUGHT [01a]"/);
+    expect(pendingTools(last(one))).toBe(false);
+    const first = one.bodies.length - 1;
+    await one.run("SECOND TASK", said([file("c")]), { params, agent, tools });
+    // Steps whose reasoning is gone are told as data from then on, and the next Run words that once more.
+    if (!thinks) opensTheSame(one, first);
+    const second = one.bodies.length - 1;
+    await one.restart();
+    await one.run("THIRD TASK", [], { agent, tools });
+    if (!thinks) opensTheSame(one, second);
+    for (const body of one.bodies.slice(first)) expect([times(body, "CLAUSE-"), times(body, GONE)]).toEqual([0, 2]);
+    expect(one.refused).toEqual([]);
+  }, { binds: protocol === "anthropic-compatible", dispatch: { beforeModelDispatch: async () => { const now = taking; taking = undefined; await now?.(); } } });
+});
+
+it.each(PROTOCOLS)("没收回的照旧：下一轮一个字不差，重启以后也还在（%s）", async (protocol) => {
+  await bench(protocol, async (one) => {
+    const ref = await contract(one), tools = [pager(() => ref)];
+    await one.run("FIRST TASK", [clause(0), clause(1)].map(({ thinking: _none, ...reply }) => reply), { agent, tools });
+    for (const between of [() => Promise.resolve(), one.restart]) {
+      const at = one.bodies.length - 1;
+      await between();
+      await one.run("NEXT TASK", [], { agent, tools });
+      opensTheSame(one, at);
+      expect(times(one.bodies.at(-1), "CLAUSE-")).toBe(2);
+    }
+  });
+});
+
+it("一段太长、整份存了起来的，写在脚本里读的，收回以后一样没有；存起来的那份也翻不了了", async () => {
+  await bench("openai-compatible", async (one) => {
+    const ref = await contract(one), tools = [pager(() => ref, 400)], stored: string[] = [], pages: (string | undefined)[] = [];
+    const page = (at: number): Reply => ({ get calls() { return [["read-resource", { resource: stored[at]! }]] as const; } });
+    await one.run("FIRST TASK", [clause(0), { calls: [["run-script", { steps: [{ id: "one", call: "read-clause", args: { at: { literal: 1 } } }] }]] }, page(0), page(1), page(0), page(1)], { agent, tools }, (event, control) => {
+      if (event.type !== "tool-result") return;
+      if (event.name !== "read-resource") { stored.push(event.resourceRef!.id); return; }
+      if (pages.push(event.errorCode) !== 2) return;
+      control.pause();
+      void one.runtime.resources.revoke(ref).then(() => { control.resume(); });
+    });
+    expect(pages).toEqual([undefined, undefined, "RESOURCE_NOT_PUBLISHED", "RESOURCE_NOT_PUBLISHED"]);
+    expect(one.bodies.map((body) => /CLAUSE-/.test(JSON.stringify(body)))).toEqual([false, true, true, true, false, false, false]);
+    await one.run("SECOND TASK", [], { agent, tools });
+    expect(last(one)).not.toContain("CLAUSE-");
+  });
+});
+
+it("看着那几段写的摘要也不算数，接着做", async () => {
+  await bench("openai-compatible", async (one) => {
+    const ref = await contract(one), tools = [pager(() => ref)];
+    const compactor: ContextCompactor = (request) => createSameModelCompactor({ sessions: () => one.runtime.sessions, target: () => ({ protocol: "openai-compatible", model: "m", ...one.at }) })(request);
+    let results = 0;
+    await one.run("FIRST TASK", [clause(0), clause(1), file("a"), { text: "SUMMARY: the contract ends in May" }, file("b")], { agent, tools, compactor }, (event, control) => {
+      if (event.type === "tool-result" && (results += 1) === 3) control.compact();
+    });
+    expect(last(one)).toContain("SUMMARY: the contract ends in May");
+    await one.runtime.resources.revoke(ref);
+    await one.run("SECOND TASK", [file("c")], { agent, tools, compactor });
+    expect(last(one)).not.toMatch(/CLAUSE-|ends in May/);
+    expect(last(one)).toMatch(/FIRST TASK[^]*SECOND TASK[^]*C line/);
+  });
+});

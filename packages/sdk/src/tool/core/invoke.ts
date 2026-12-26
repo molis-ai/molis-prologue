@@ -238,7 +238,18 @@ export function observationSourcesOf(result: object | string): readonly Observat
 type ToolProduct =
   | string
   | { readonly text: string; readonly image?: Uint8Array; readonly imageRef?: never; readonly toolReferences?: readonly string[]; readonly unknownOutcome?: true }
-  | { readonly text: string; readonly image?: never; readonly imageRef: ExactRef<"resource">; readonly unknownOutcome?: true };
+  | { readonly text: string; readonly image?: never; readonly imageRef: ExactRef<"resource">; readonly unknownOutcome?: true }
+  /**
+   * `readFrom`：这段字读自 App 的哪几份资源（和挂资料时写法一样）。其中一份被 `resources.revoke` 收回以后，往后的请求里这次调用还在，
+   * 结果换成一句「已收回」，看着它写的摘要、想过的也没有；重启以后一样。没说的，SDK 不知道它从哪来，收回不了。
+   */
+  | { readonly text: string; readonly image?: never; readonly imageRef?: never; readonly toolReferences?: never; readonly unknownOutcome?: never; readonly readFrom: readonly { readonly ref: ExactRef<"resource">; readonly as: "original" | "derived" }[] };
+
+/** What an App's tool says it read from, as sources of its result. Nothing else of the App's can name one. */
+function withReadFrom(product: ToolProduct): ToolProduct {
+  if (typeof product === "string" || !("readFrom" in product) || !product.readFrom?.length) return product;
+  return withObservationSources({ text: product.text }, [...observationSourcesOf(product), ...product.readFrom.map(({ ref, as }) => ({ given: { ref: { ...ref }, as } }))]);
+}
 
 export interface ToolRunner {
   (input: {
@@ -732,7 +743,8 @@ export function createToolInvoker(input: {
   };
 
   /** 终态回执按回放键记着。**回放只回原回执，不重跑。** */
-  const finishObservation = async (registration: ToolRegistration, product: ToolProduct, signal?: AbortSignal) => {
+  const finishObservation = async (registration: ToolRegistration, produced: ToolProduct, signal?: AbortSignal) => {
+    const product = withReadFrom(produced);
     const published = await publishObservation(registration, product, signal);
     const result = typeof product !== "string" && product.unknownOutcome ? { ...published, unknownOutcome: true as const } : published;
     const attached = typeof product === "string" ? undefined : contextTextOf(product);

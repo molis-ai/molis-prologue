@@ -10,6 +10,7 @@ import { keyFor, type ModelTarget } from "../../model/core/index.js";
 import { dispatchReceipt, filterRunHistory, leaveToLetters, openingToHistory, releasedNote, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
 import type { AgentLoopInput } from "./loop-contract.js";
 import type { RepeatWatch } from "./repeat-notice.js";
+import { sourceName } from "./thinking-carry.js";
 
 export function switchedTarget(start: ModelTarget, next: ModelTarget): ModelTarget {
   const { credentialRef } = keyFor(next, start);
@@ -163,7 +164,9 @@ export async function refreshObservations(input: ObservationScope, history: Agen
     if (lost === "content") {
       // The line a finished step would leave quotes the same output: it goes with it.
       const { reminderStart: _offset, [dispatchReceipt]: _receipt, receipt: _line, settled: _settled, ...withdrawn } = rest;
-      history[kept++] = { ...withdrawn, text: "[The full observation is no longer available.]", failed: true, preserve: true };
+      const takenBack = _sources?.some(id => sourceName.isResource(id) && !input.work.canUseObservation!(id, wallTimeMs));
+      history[kept++] = { ...withdrawn, text: takenBack ? "[The call was made. What it read has been taken back since, and is no longer here.]"
+        : "[The full observation is no longer available.]", failed: true, preserve: true };
     } else {
       history[kept++] = { ...rest, ...(origin !== undefined && { origin }) };
     }

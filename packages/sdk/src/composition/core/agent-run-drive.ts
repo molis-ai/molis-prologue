@@ -1,5 +1,5 @@
 import { assertSubagentModel } from "../../orchestration/core/index.js";
-import { bindRunObjective, dispatchReceipt, isToldText } from "../../agent/core/index.js";
+import { bindRunObjective, dispatchReceipt, isToldText, sourceName } from "../../agent/core/index.js";
 import { wrapInputNote } from "../../context/core/index.js";
 import { pendingChildUpdates, receiveAcceptedInjections } from "./subagent-injections.js";
 /**
@@ -394,7 +394,7 @@ export async function driveAgentRun(
             };
           },
           canUseObservation: Object.assign((id: string, now: number) => launch.canReadObservation(id, now, "projection"),
-            { [isToldText]: (id: string) => launch.told.usable(id, 0) !== undefined }),
+            { [isToldText]: (id: string) => sourceName.isResource(id) || launch.told.usable(id, 0) !== undefined }),
           canReadObservation: launch.canReadObservation,
           invoker,
           runTool: executor,

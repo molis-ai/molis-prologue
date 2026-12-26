@@ -8,6 +8,7 @@ import { isUnknownWriteError, contextTextOf, readDeliveryOf, observationSourcesO
 import { dispatchReceipt, referenceObservation, assistantToolsRecord, toolResultRecord, windowTokensUsed } from "./compaction-history.js";
 import { mayRunCall, type LoopScope, type TurnState, type TurnStep } from "./loop-state.js";
 import { fillPool } from "./loop-concurrency.js";
+import { sourceName } from "./thinking-carry.js";
 
 /**
  * **跑这一轮要调的工具**：先把带工具调用的助手这一条记进历史，再按顺序一条条过工具调用器，每条的结果发事件、
@@ -99,7 +100,8 @@ export async function runToolCalls(scope: LoopScope, turnState: TurnState): Prom
       // 先开跑过的取现成结果；没跑过的（屏障，或先开时核不过的）现在跑。名单和预算先开那一步已经核过。
       const observed = await (early ?? invokeCall(executing, await input.run.now(), turnState.callId));
       const sources = observationSourcesOf(observed);
-      dependencies = [...new Set(sources.flatMap(source => typeof source !== "string" && "resource" in source ? [source.resource] : []))];
+      dependencies = [...new Set(sources.flatMap(source => typeof source === "string" ? []
+        : "resource" in source ? [source.resource] : "given" in source ? [sourceName.resource(source.given)] : []))];
       const skills = sources.flatMap(source => typeof source !== "string" && "skill" in source ? [source.skill] : []);
       if (skills.length) skillAccess = input.work.bindSkillAccess?.(skills, call.name);
       if (skillAccess && !skillAccess()) {
