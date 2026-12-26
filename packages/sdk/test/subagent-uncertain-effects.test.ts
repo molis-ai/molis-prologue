@@ -1966,6 +1966,18 @@ describe("subagent-recovery-unknown", () => {
     expect([old, second, last].map(run => restored.uncertainAtEnd(ref, run))).toEqual([false, true, false]);
   });
 
+  it("a child cut off in the middle of a write says so to its parent once it is closed, after a restart too", async () => {
+    const owner = createSubagentRegistry({ newId: () => "id", now: async () => 0, sleep: async () => {}, unknownWriteSessions: () => new Set() });
+    const closed = (outcome: "unknown" | "completed") => async (): Promise<readonly ModelEvent[]> => [
+      { type: "run-recovered", atMs: 1, transcript: "durable-prefix", operations: [{ effect_id: "e", kind: "exec", summary: "send", outcome }] },
+      { type: "failed", error: createPrologueError(outcome === "unknown" ? "EFFECT_RECONCILE_REQUIRED" : "RUN_INTERRUPTED", "cut off") },
+    ];
+    const other = { ...row, id: "child-2", key: "key-2", sessionId: "sess-child-2", runId: "run-child-2" };
+    await recoverSubagents({ rows: [row, other], restore: owner.restore, effectsReadable: true, maxSummaryChars: 100, unfinishedRunIds: new Set(),
+      openSession: async (ref) => ({ ref, replay: closed(ref.id === row.sessionId ? "unknown" : "completed") }) });
+    expect([row, other].map(one => owner.reportOf(mintRef("subagent", one.id))?.reconcileRequired)).toEqual([true, undefined]);
+  });
+
   /**
    * **「那本账读不出来」和「那本账是空的」是两件事。**
    *

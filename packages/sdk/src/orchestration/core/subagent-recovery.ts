@@ -219,7 +219,8 @@ async function inspectRow(input: {
   } catch (error) {
     return interrupted("its history could not be read", isPrologueError(error) ? error.code : "RUN_NOT_REPLAYABLE");
   }
-  const summary = attemptReport(child.ref, maxSummaryChars);
+  const summary = attemptReport(child.ref, maxSummaryChars,
+    () => events.some(event => event.type === "run-recovered" && event.operations.some(operation => operation.outcome === "unknown")));
   for (const event of events) {
     const report = summary.observe(event);
     if (report) {

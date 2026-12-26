@@ -968,7 +968,11 @@ export interface Runtime {
      * question expired or was cancelled has its board step closed as a crash orphan's is). See `answerInterrupted`.
      */
     inspectRecovery(session: ExactRef<"session">): Promise<SessionRecoveryReport>;
-    /** Cancel orphan waits and close a verified interruption; never executes a new task. Reopen Session before continuing. */
+    /**
+     * Cancel orphan waits and close an interruption; never executes a new task. Reopen Session before continuing. A write of the
+     * run whose outcome nobody knows does not hold this back: the run ends `EFFECT_RECONCILE_REQUIRED`, the write stays unknown
+     * and its session tree writes nothing until the App reconciles it (`effects.reconcile`).
+     */
     recoverRun(session: ExactRef<"session">, run: ExactRef<"run">, expectedVersion: number): Promise<SessionRecoveryReport>;
     /**
      * Answer the question a run was parked on at a normal shutdown (`RunRecoveryView.canAnswer`), and hand the answer to the

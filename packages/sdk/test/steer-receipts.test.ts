@@ -11,6 +11,12 @@ import {
   type SteerWithdrawal,
 } from "../src/index.js";
 import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/api/index.js";
+import { createRunControl } from "../src/agent/core/control.js";
+import { createModelBoundary } from "../src/agent/core/loop-boundary.js";
+import type { AgentHistoryRecord } from "../src/agent/core/compaction-history.js";
+import type { FrozenStart } from "../src/agent/core/start-input.js";
+import type { AgentLoopInput } from "../src/agent/core/loop-contract.js";
+import type { RepeatWatch } from "../src/agent/core/repeat-notice.js";
 
 /**
  * 输入回执第一刀（[合同](../../../docs/slices/steer-receipts.md)）的公开入口证据：内存 Host 上的状态机。
@@ -113,6 +119,27 @@ const caught = (act: () => unknown): PrologueError | undefined => {
     return error as PrologueError;
   }
 };
+
+describe("收补话的那一小段", () => {
+  it("补充说在「等完」和「取走」之间，这一跑不断，收好之后同一个边界带上", async () => {
+    const start = { protocol: "openai-compatible" as const, endpoint: "https://api.example.com/v1/chat/completions", model: "m" };
+    // 晚几个微任务说，总有一次正落在那一小段里。
+    for (let late = 0; late < 24; late += 1) {
+      const control = createRunControl({} as FrozenStart, { onSteer: async () => { await Promise.resolve(); } });
+      const history: AgentHistoryRecord[] = [];
+      const reached = createModelBoundary({
+        input: { guards: { control }, run: { isCancelled: () => false, emit: () => undefined }, recipe: { start } } as unknown as AgentLoopInput,
+        state: { currentTarget: start }, history, repeats: { noteNewInstruction: () => undefined } as unknown as RepeatWatch,
+      })();
+      for (let i = 0; i < late; i += 1) await Promise.resolve();
+      const said = control.steer({ text: "leave the tests alone" });
+      expect(await reached, `said ${String(late)} microtasks later`).toBe(true);
+      await said;
+      // 边界过了才说的，留给下一个边界。
+      expect(history.length + control.queuedSteers).toBe(1);
+    }
+  });
+});
 
 describe("补充有身份", () => {
   it("返回的编号跨 Run 不重复；同键同文回原来那条、账上只一笔、不再打断；同键异文冲突且不连累后面的补充", async () => {
