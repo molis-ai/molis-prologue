@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createReminderFeed } from "../src/context/core/index.js";
 import { scriptedNodeHost } from "./support/node-fixture.js";
 import { boardOf } from "./support/boards.js";
 import { createNodeHost } from "../src/node.js";
@@ -461,19 +462,27 @@ it.each([undefined, "  why\n  "])("停泊真实进程保留显式等待原因，
   } finally { await runtime.shutdown(); }
 }, 15000);
 
-it.each(["continue", "await", "next-run"] as const)("only delivered command exits are consumed (%s)", async action => {
-  const seen: string[] = [], ids: string[] = [];
+it.each(["continue", "await", "next-run"] as const)("a loop of the App's own hears of each command exit once, where it always has (%s)", async action => {
+  const seen: string[] = [], ids: string[] = [], summaries: string[] = [];
   const runLoop: AgentLoop = async loop => {
     const invoke = async (name: string, args: Record<string, unknown>) => loop.work.invoker.invoke({
       request: { name, args }, now: await loop.run.now(), recheck: () => true, run: loop.work.runTool,
     });
-    const told = async () => (await loop.recipe.receiveInjections!()).map(note => note.text).join("\n");
+    const remind = createReminderFeed(loop.work.reminders, loop.work.reminderLimits);
+    // It asks at the boundary as well, and only says it was told once its request has gone out, as the SDK's own loop used to.
+    const told = async () => {
+      const said: (() => void)[] = [], text = remind("", true, acknowledge => { said.push(acknowledge); return () => true; });
+      expect(await loop.recipe.receiveInjections!()).toEqual([]);
+      for (const acknowledge of said) acknowledge();
+      return text;
+    };
     const firstRun = !ids.length;
     if (firstRun) {
       for (const message of ["one", "two"]) {
         await invoke("start-command", { executable: "node", argv: ["-e", "console.log(" + JSON.stringify(message) + ")"] });
         const task = runtime.background.list().find(item => !ids.includes(item.id))!;
         ids.push(task.id);
+        summaries.push(task.summary);
         await runtime.background.wait({ ids: [task.id], until: "exit", timeoutMs: 5000 });
       }
       seen.push(await told());
@@ -507,11 +516,10 @@ it.each(["continue", "await", "next-run"] as const)("only delivered command exit
       expect(terminal.type).toBe("completed");
     }
     expect(ids).toHaveLength(2);
-    expect(seen[0]).toContain(ids[0]);
-    expect(seen[0]).not.toContain(ids[1]);
-    if (action === "await") expect(seen[1]).toBe("");
-    else expect(seen[1]).toContain(ids[1]);
-    expect(seen[1]).not.toContain(ids[0]);
+    // Word for word what the slot has always given, one exit at a time as this App's limit has it, and each of them once.
+    const words = (at: number) => `Background command ${ids[at]!} (${summaries[at]!}) succeeded with exit 0.`;
+    const given = (at: number) => `\n<system-reminder>\n[background] ${words(at)}\n${at === 0 ? "[1 more not shown]\n" : ""}</system-reminder>`;
+    expect(seen).toEqual([given(0), action === "await" ? "" : given(1)]);
   } finally { await runtime.shutdown(); }
 });
 

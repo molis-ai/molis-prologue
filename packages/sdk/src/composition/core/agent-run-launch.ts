@@ -167,6 +167,8 @@ export interface AgentLaunch {
   readonly todo: TodoList;
   /** 前几跑的开场说过、留在会话里的，和这一跑又说了哪几样。 */
   readonly told: import("../../agent/core/index.js").OpeningsTold;
+  /** The App packs the opening itself (`context-pack`). */
+  readonly ownPack: boolean;
   readonly openingTold: readonly import("../../model/core/index.js").OpeningTold[];
   readonly thinking: import("../../agent/core/index.js").ThinkingCarry;
   readonly mayShow: (nowMs: number) => import("../../agent/core/index.js").MayShow;

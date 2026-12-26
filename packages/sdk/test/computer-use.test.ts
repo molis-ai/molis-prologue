@@ -518,7 +518,7 @@ describe("闭集里的三样界面工具", () => {
       });
       await new Promise<void>((resolve) => { run.subscribe((event: ModelEvent) => { seen.push(event); if (["completed", "failed", "cancelled"].includes(event.type)) resolve(); }); });
       expect(probe.bodies!.map((body) => body.includes('"type":"image"'))).toEqual([false, false, says === "看得了"]);
-      expect(probe.bodies![2]!.includes("A picture attached to this result")).toBe(says === "看得了");
+      expect(probe.bodies![2]!.includes("If a picture is attached to this result")).toBe(says === "看得了");
       expect(seen.findLast((event) => event.type === "tool-result")).toMatchObject(says === "存图的时候解绑了" ? { outcome: "failed", errorCode: "UI_TARGET_UNAVAILABLE" } : { outcome: "returned", text: expect.stringContaining("body: resource") as string });
       expect(asked).toEqual(says === "没说" ? [] : [{ session: session.ref.id, run: run.ref.id }]);
       expect(JSON.stringify(seen)).not.toContain(Buffer.from(png).toString("base64").slice(0, 40));

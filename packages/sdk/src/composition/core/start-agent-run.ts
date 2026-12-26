@@ -743,7 +743,7 @@ async function startAgentRunHere(
   };
 
   const policySnapshot = await snapshotRunPolicy(scope, frozen.sandbox, session.ephemeral !== true, tools.packRules);
-  const context = Object.assign(tools, { thinking, told, openingTold, checkpoint: unchanged ? checkpoint : undefined, promptMessages, packFor, assembledContext, memoryUsed, memoryContext, assertMounted, tokenCounter, splitPack, openingWith, policySnapshot });
+  const context = Object.assign(tools, { thinking, told, ownPack: packContext !== assembleAgentContext, openingTold, checkpoint: unchanged ? checkpoint : undefined, promptMessages, packFor, assembledContext, memoryUsed, memoryContext, assertMounted, tokenCounter, splitPack, openingWith, policySnapshot });
 
   // 接线：控制面、证据账、待办、调用器、子任务写回和派出。
   const collaborators = Object.assign(context, wireRunCollaborators(scope, context, runCells, (child, assertChild, childProfile) =>

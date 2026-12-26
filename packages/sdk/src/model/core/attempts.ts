@@ -117,7 +117,7 @@ function failureFacts(error: PrologueError, signal: RetrySignal): ModelAttemptFa
 function localRejection(code: string): boolean {
   return code.startsWith("MEMORY_") || code === "SOURCE_REVISION_REVOKED" || ["CONTEXT_BUDGET_EXCEEDED",
     "CONTEXT_SOURCE_MISSING", "STORAGE_CONFLICT", "EFFECT_NOT_AUTHORIZED", "SKILL_NOT_FOUND", "RESOURCE_NOT_PUBLISHED",
-    "AGENT_BUDGET_EXCEEDED", "MODEL_BUDGET_EXCEEDED", "RUNTIME_OPTIONS_INVALID"].includes(code);
+    "RESOURCE_EXPIRED", "RESOURCE_LINEAGE_BROKEN", "AGENT_BUDGET_EXCEEDED", "MODEL_BUDGET_EXCEEDED", "RUNTIME_OPTIONS_INVALID"].includes(code);
 }
 
 function networkError(error: PrologueError): PrologueError {

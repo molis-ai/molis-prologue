@@ -93,7 +93,7 @@ export interface Bench {
     during?: (event: ModelEvent, control: AgentControl) => void) => Promise<ModelEvent[]>;
 }
 
-export async function bench(protocol: Protocol, use: (bench: Bench) => Promise<void>, { binds, replays, lines = 80, ...options }: Partial<Parameters<typeof createRuntime>[0]> & { readonly binds?: boolean; readonly replays?: boolean; readonly lines?: number } = {}): Promise<void> {
+export async function bench(protocol: Protocol, use: (bench: Bench) => Promise<void>, { binds, replays, lines = 80, dispatch, ...options }: Partial<Parameters<typeof createRuntime>[0]> & { readonly dispatch?: Pick<NonNullable<Parameters<typeof createNodeHost>[0]>, "beforeModelDispatch">; readonly binds?: boolean; readonly replays?: boolean; readonly lines?: number } = {}): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), "same-writing-")), project = join(dir, "project");
   mkdirSync(project);
   for (const name of ["a", "b", "c", "d"]) writeFileSync(join(project, `${name}.txt`), `${name.toUpperCase()} line\n`.repeat(lines));
@@ -121,7 +121,7 @@ export async function bench(protocol: Protocol, use: (bench: Bench) => Promise<v
   if (address === null || typeof address === "string") throw new Error("loopback required");
   const open = async () => {
     const runtime = await createRuntime({ app: { appId: "same-writing.example", appVersion: "1.0.0" }, preset: "local-agent",
-      host: createNodeHost({ storageRoot: join(dir, "store") }), network: { model: true, loopback: true }, posture: { sandbox: "workspace-write" },
+      host: createNodeHost({ storageRoot: join(dir, "store"), ...dispatch }), network: { model: true, loopback: true }, posture: { sandbox: "workspace-write" },
       rules: [{ source: "user", effect: "allow", match: { what: "tool" } }, { source: "user", effect: "allow", kinds: ["exec", "local_write"] }], ...options });
     return { runtime, credentialRef: (await runtime.credentials.write({ label: "fixture", secret: { plaintext: new TextEncoder().encode("fixture") } })).ref,
       rootRef: (await runtime.workspace.authorize({ path: project })).ref };
