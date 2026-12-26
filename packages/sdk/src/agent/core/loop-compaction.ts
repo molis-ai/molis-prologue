@@ -282,6 +282,8 @@ export function createCompactOnce(parts: {
           lostSource = true;
           throw createPrologueError("RESOURCE_NOT_PUBLISHED", "An observation was withdrawn during compaction.");
         }
+        // A text lent to this Run alone has no row that says so. It is in that request all the same.
+        try { input.work.bindAttachments([], now.wallTimeMs); } catch (error) { lostSource = true; throw error; }
       };
       current();
       return current;

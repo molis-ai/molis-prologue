@@ -188,6 +188,26 @@ it.each((["没起名字、只借给这一跑的", "App 换了自己的打包器�
     } } } }) });
 });
 
+it.each(["收回了", "过期了"] as const)("没起名字的资料，写摘要的请求或下一次请求正要发出时%s：那一次不发，当场停下，不去重试", async (how) => {
+  for (const summary of [true, false]) {
+    let taking: (() => Promise<void>) | undefined, asked = 0;
+    await bench("openai-compatible", async (one) => {
+      const ref = await text(one.runtime, "THE CONTRACT"), take = async () => { if (how === "收回了") await one.runtime.resources.revoke(ref); else one.runtime.resources.expireAt(ref, 1); };
+      const write = createSameModelCompactor({ sessions: () => one.runtime.sessions, target: () => ({ protocol: "openai-compatible", model: "m", ...one.at }) });
+      const compactor: ContextCompactor = (request) => { taking = take; return write(request); };
+      let results = 0;
+      const seen = await one.run("FIRST TASK", [reading("a"), reading("b"), { text: "SUMMARY: THE CONTRACT ENDS IN MAY" }], { ends: "failed", compactor, agent: { mount: { textResources: [{ ref, as: "original" }] } } }, (event, control) => {
+        if (event.type !== "tool-result" || (results += 1) !== 2) return;
+        if (summary) control.compact(); else taking = take;
+      });
+      expect(seen.at(-1)).toMatchObject({ type: "failed", error: { code: how === "收回了" ? "RESOURCE_NOT_PUBLISHED" : "RESOURCE_EXPIRED" } });
+      expect(taking).toBeUndefined();
+      expect(one.bodies).toHaveLength(2);
+      if (!summary) expect(asked).toBe(3);
+    }, { dispatch: { beforeModelDispatch: async () => { asked += 1; const now = taking; taking = undefined; await now?.(); } } });
+  }
+});
+
 it("请求正要发出时，资料和 AI 读过的一份长输出一起收回：两样都没有，接着做", async () => {
   let taking: (() => Promise<void>) | undefined;
   await bench("openai-compatible", async (one) => {
