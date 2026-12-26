@@ -17,6 +17,7 @@ export {
   type ContextSource,
   type ContextTrust,
   leftToLetters,
+  TAKEN_BACK_RESULT,
   wrapInputNote,
 } from "./provenance.js";
 export {

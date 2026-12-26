@@ -267,6 +267,9 @@ export function leftToLetters(name: string, text: string, letters: readonly stri
   }, text);
 }
 
+/** What stands for the result of a call once something it read from was taken back (`readFrom`). The model reads it, in every later request. */
+export const TAKEN_BACK_RESULT = "[The call was made. What it read has been taken back since, and is no longer here.]";
+
 export function boundaryNonce(): string {
   const bytes = new Uint8Array(8);
   globalThis.crypto.getRandomValues(bytes);

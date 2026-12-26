@@ -397,6 +397,8 @@ export interface SessionDeps {
     readonly maxOriginChars?: number;
   };
   readonly summariseBranch?: ContextCompactor;
+  /** Whether one of these named sources was taken back since. */
+  readonly takenBack?: (sources: readonly string[]) => Promise<boolean>;
   readonly newId: () => string;
   /**
    * 事件账落盘失败时叫一声。
@@ -974,6 +976,7 @@ function makeSession(
         },
         ...deps.branchCompaction(seed.id),
         summariseBranch: deps.summariseBranch,
+        takenBack: deps.takenBack,
       },
       input,
     );

@@ -7,6 +7,7 @@ import {
   renderContextCompactionResult,
   type ContextCompactionRecord,
   type ContextCompactor,
+  TAKEN_BACK_RESULT,
 } from "../../context/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
 import { boundLimit, type SessionEntry } from "./entries.js";
@@ -131,6 +132,8 @@ interface ForkSource<Child extends ForkChild> {
   readonly maxOriginChars?: number;
   readonly summariseBranch: ContextCompactor | undefined;
   readonly branchSummaryChars: number;
+  /** Whether one of these sources of a result was taken back since: what it read is not shown to the summariser either. */
+  readonly takenBack?: ((sources: readonly string[]) => Promise<boolean>) | undefined;
 }
 
 interface ForkChild {
@@ -221,7 +224,7 @@ export async function forkSession<Child extends ForkChild>(
           const origin = boundedCompactionOrigin(event.name, source.maxOriginChars);
           older.push({
             role: "tool",
-            text: `${event.name}: ${event.text}`,
+            text: `${event.name}: ${event.observationIds?.length && await source.takenBack?.(event.observationIds) ? TAKEN_BACK_RESULT : event.text}`,
             source: "tool-result",
             ...(origin === undefined ? {} : { origin }),
           });

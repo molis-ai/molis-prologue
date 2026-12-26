@@ -7,6 +7,7 @@ import { assembleMemoryOwner } from "../../memory/core/index.js";
  */
 
 import type { RuntimeScope } from "./runtime-scope.js";
+import { namedSourceUsable, sourceName } from "../../agent/core/index.js";
 import { createArtifactRegistry, type StoredArtifact } from "../../artifact/core/index.js";
 import { createCharacterRegistry } from "../../character/core/index.js";
 import { waitNoticeSource, type TerminalOutcome } from "../../delivery/core/index.js";
@@ -383,6 +384,10 @@ export function assembleDomains(
      * 同一份实现，然后有一天只更新其中一份。
      */
     ...(compactorImpl === undefined ? {} : { summariseBranch: compactorImpl }),
+    takenBack: async (names: readonly string[]) => {
+      const { wallTimeMs } = await input.host.readClock();
+      return names.some(name => namedSourceUsable(name, { resources, listing: () => undefined }, wallTimeMs) === false && sourceName.isResource(name));
+    },
     host: input.host,
     assembled,
     store,

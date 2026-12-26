@@ -5,7 +5,7 @@
  */
 
 import { createPrologueError } from "../../kernel/core/index.js";
-import type { ContextMemoryReference } from "../../context/core/index.js";
+import { TAKEN_BACK_RESULT, type ContextMemoryReference } from "../../context/core/index.js";
 import { keyFor, type ModelTarget } from "../../model/core/index.js";
 import { dispatchReceipt, filterRunHistory, leaveToLetters, openingToHistory, releasedNote, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
 import type { AgentLoopInput } from "./loop-contract.js";
@@ -165,7 +165,7 @@ export async function refreshObservations(input: ObservationScope, history: Agen
       // The line a finished step would leave quotes the same output: it goes with it.
       const { reminderStart: _offset, [dispatchReceipt]: _receipt, receipt: _line, settled: _settled, ...withdrawn } = rest;
       const takenBack = _sources?.some(id => sourceName.isResource(id) && !input.work.canUseObservation!(id, wallTimeMs));
-      history[kept++] = { ...withdrawn, text: takenBack ? "[The call was made. What it read has been taken back since, and is no longer here.]"
+      history[kept++] = { ...withdrawn, text: takenBack ? TAKEN_BACK_RESULT
         : "[The full observation is no longer available.]", failed: true, preserve: true };
     } else {
       history[kept++] = { ...rest, ...(origin !== undefined && { origin }) };

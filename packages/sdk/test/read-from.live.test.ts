@@ -105,3 +105,33 @@ it("看着那几段写的摘要也不算数，接着做", async () => {
     expect(last(one)).toMatch(/FIRST TASK[^]*SECOND TASK[^]*C line/);
   });
 });
+
+it("分支出去的对话也认得：收回以后两边都没有；分支时写摘要的那次请求也不带", async () => {
+  const given: string[] = [];
+  await bench("openai-compatible", async (one) => {
+    const ref = await contract(one), tools = [pager(() => ref)];
+    await one.run("FIRST TASK", [clause(0), file("a")], { agent, tools });
+    const before = await one.session.fork({ inheritance: "all" });
+    await one.runtime.resources.revoke(ref);
+    for (const session of [before.session, (await one.session.fork({ inheritance: "all", summarise: true })).session, one.session]) {
+      await one.run("NEXT TASK", [], { agent, tools, session });
+      expect([times(one.bodies.at(-1), "CLAUSE-"), times(one.bodies.at(-1), GONE)]).toEqual([0, 1]);
+      expect(last(one)).toMatch(/Clause 0 says lorem[^]*A line/);
+    }
+    expect(given).toHaveLength(1);
+    expect(given[0]).not.toContain("CLAUSE-");
+    expect(given[0]).toContain(GONE);
+  }, { slots: { "context-compaction": { implementation: "test", version: "1", impl: (input: object) => { given.push(JSON.stringify(input)); return Promise.resolve("A BRANCH"); } } } });
+});
+
+it("readFrom 不给、给空的，和直接返回一段字一模一样；说了找不到的一份，就当已经收回", async () => {
+  await bench("openai-compatible", async (one) => {
+    const ref = await contract(one), answers: unknown[] = ["SAME WORDS", { text: "SAME WORDS" }, { text: "SAME WORDS", readFrom: [] }, { text: "SAME WORDS", readFrom: [{ ref, as: "original" }, { ref: { ...ref, id: "nobody-knows" }, as: "original" }] }];
+    const tools: DynamicTool[] = [{ ...pager(() => ref), run: () => Promise.resolve(answers.shift() as string) }];
+    const seen = await one.run("FIRST TASK", [clause(0), clause(0), clause(0), clause(0)].map(({ calls }) => ({ calls })) as Reply[], { agent, tools });
+    const rows = seen.flatMap((event) => { if (event.type !== "tool-result") return []; const { callId: _id, ...row } = event; return [row]; });
+    expect(rows[1]).toEqual(rows[0]);
+    expect(rows[2]).toEqual(rows[0]);
+    expect([times(one.bodies.at(-1), "SAME WORDS"), times(one.bodies.at(-1), GONE)]).toEqual([3, 1]);
+  });
+});
