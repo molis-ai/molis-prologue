@@ -315,7 +315,8 @@ describe("控制：停止、暂停、转向、重试", () => {
     const boundary = c.waitForSteers();
     await entered.promise;
     expect(calls).toEqual(["steer-1:先看当前文件"]);
-    expect(failure(() => c.takeSteer()).code).toBe("AGENT_CONTROL_INVALID");
+    expect(c.takeSteer()).toBeUndefined();
+    expect(c.queuedSteers).toBe(2);
     first.resolve();
     await Promise.all([one, two, boundary]);
     expect(calls).toEqual(["steer-1:先看当前文件", "steer-2:不要修改测试"]);
