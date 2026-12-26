@@ -39,7 +39,7 @@ import { createContinuationDriver } from "../../orchestration/core/index.js";
 import { createContinuationMaterial } from "../../delivery/core/index.js";
 import { createParkedRuns } from "../../orchestration/core/index.js";
 import { releaseSessionPackBinding } from "../../scenario-pack/core/index.js";
-import { confirmedHappenedBy, type EffectChain } from "../../effect-policy/core/index.js";
+import type { EffectChain } from "../../effect-policy/core/index.js";
 
 /**
  * 子任务登记：并发名额、谱系深度、落盘账、起始闸，以及登记表本身。
@@ -183,8 +183,8 @@ export function assembleSubagents(
           recordAudit({ kind: "effect-reconciled", seq: 0, detail: `${said} -> refused`, ...(isPrologueError(error) ? { code: error.code } : {}) });
           throw error;
         }
-        // 确认已经发生的：和 `reconcile` 一样告诉那棵树里正在跑的 Run 别再做一遍。
-        if (record?.unknownOutcome === true && confirmedHappenedBy(proof) !== undefined) effectTreePause.settledUnreadable(record);
+        // 人确认已经发生的：和 `reconcile` 一样告诉那棵树里正在跑的 Run 别再做一遍。
+        if (record?.unknownOutcome === true && proof?.kind === "person-confirmed-happened") effectTreePause.settledUnreadable(record);
         subagentRegistry.refreshCurrentProjection();
         recordAudit({ kind: "effect-reconciled", seq: 0, detail: `${said} -> cleared` });
       },
@@ -215,7 +215,7 @@ export function assembleSubagents(
       subagentRegistry.refreshCurrentProjection();
       if (result.state !== "reconcile-required") effectTreePause.settled(result);
       recordAudit({ kind: "effect-reconciled", seq: 0,
-        detail: `effect ${result.ref.id}: ${proof.kind} -> ${result.state}${result.confirmedBy === undefined ? "" : ` (confirmed by ${result.confirmedBy.by})`}` });
+        detail: `effect ${result.ref.id}: ${proof.kind} -> ${result.state}${result.confirmedBy === undefined ? "" : " (confirmed by person)"}` });
       return result;
     },
   });

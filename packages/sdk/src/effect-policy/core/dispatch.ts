@@ -5,7 +5,7 @@ import {
   type ExactRef,
   type PrologueError,
 } from "../../kernel/core/index.js";
-import { confirmedHappenedBy, type DispatchAuthority, type Effect, type EffectChain, type EffectProof, type Held, type LateOutcome } from './chain.js';
+import type { DispatchAuthority, Effect, EffectChain, Held, LateOutcome } from './chain.js';
 /**
  * The refusal for an effect that may not be dispatched. The model reads it as the tool's result, so it says who
  * refused: a person's own "no" is never told as a policy block, and the decision's internal reason code stays out.
@@ -284,7 +284,7 @@ export class EffectDispatch {
     const receipt = await this.authority.inspectDispatch({ fingerprint: this.state.dispatchKey(fingerprint) });
     return { ...receipt, fingerprint };
   };
-  reconcile: EffectChain['reconcile'] = async (ref: ExactRef<"effect">, proof: EffectProof) => {
+  reconcile: EffectChain['reconcile'] = async (ref: ExactRef<"effect">, proof: DispatchProof) => {
     const { load, view, held, enqueue, persist } = this.state;
     const { id, entry } = load(ref);
     if (entry.state !== "reconcile-required") {
@@ -293,20 +293,17 @@ export class EffectDispatch {
         `This effect is ${entry.state}; only a reconciling effect can be settled with a proof.`,
       );
     }
-    const by = confirmedHappenedBy(proof), why = "why" in proof ? proof.why : undefined;
-    // The Host keeps whether it happened, not whose word it is: it knows one proof for that.
-    const forHost: DispatchProof = proof.kind === "app-confirmed-happened"
-      ? { kind: "person-confirmed-happened", ...(why === undefined ? {} : { why }) } : proof;
+    const byPerson = proof.kind === "person-confirmed-happened";
     /*
-     * 人确认（或 App 查明）已经发生：Host 把还停在 `unknown` 的那一行收成「已派出、成功、无回执 id」；Host 那边没有这一行（或根本
-     * 没有派出栅栏）时也照说的收成成功——担保了它发生了，不能悄悄记成失败。只有这两种情形才盖「确认」的章；Host
+     * 人确认已经发生：Host 把还停在 `unknown` 的那一行收成「已派出、成功、无回执 id」；Host 那边没有这一行（或根本
+     * 没有派出栅栏）时也照人说的收成成功——人担保它发生了，不能悄悄记成失败。只有这两种情形才盖「人确认」的章；Host
      * 那一行早已由别的路收过口（带回执的成功、已知没发生），就按 Host 的事实收，不盖章。
      */
     const settled = this.authority === undefined
-      ? (by !== undefined || proof.kind === "known-not-happened"
+      ? (byPerson || proof.kind === "known-not-happened"
         ? { state: "not-dispatched" as const, receiptId: undefined, ok: undefined }
         : undefined)
-      : await this.authority.settleDispatch({ fingerprint: this.state.dispatchKey(entry.proposal.inputFingerprint), proof: forHost });
+      : await this.authority.settleDispatch({ fingerprint: this.state.dispatchKey(entry.proposal.inputFingerprint), proof });
     if (settled === undefined || settled.state === "unknown") {
       return view(id, held.get(id) ?? entry);
     }
@@ -315,14 +312,14 @@ export class EffectDispatch {
       if (current === undefined || current.state !== "reconcile-required") {
         return view(id, current ?? entry);
       }
-      const confirmed = by !== undefined && settled.receiptId === undefined &&
+      const confirmed = byPerson && settled.receiptId === undefined &&
         ((settled.state === "dispatched" && settled.ok === true) || (settled.state === "not-dispatched" && settled.ok === undefined));
       const completed = confirmed || (settled.state === "dispatched" && settled.ok === true);
-      const said = why?.trim();
+      const why = byPerson ? proof.why?.trim() : undefined;
       const next: Held = {
         ...current,
         state: completed ? "completed" : "failed",
-        ...(confirmed && by !== undefined && { confirmedBy: { by, ...(said && { why: said }) } }),
+        ...(confirmed ? { confirmedBy: why === undefined || why.length < 1 ? { by: "person" as const } : { by: "person" as const, why } } : {}),
       };
       await persist({ effects: [{ id, entry: next }] });
       held.set(id, next);

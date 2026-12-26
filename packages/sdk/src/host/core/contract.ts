@@ -272,7 +272,7 @@ export interface ModelNetworkPrepareInput {
    * 派出前要替进体里的附件。**Host 侧替换**——把整图 base64 进 JS
    * 再拼进 body，就等于「界面进程不持有整图」那条从没成立过。
    *
-   * 只有报了 `resource.intake: present` 的 Host 才有暂存可替。
+   * 暂存来自 `resource.intake` 或原生 Host 的 `claimModelImage`，后者不授予导入或读取权限。
    */
   readonly attachments?: readonly AttachmentSubstitution[];
 }
@@ -400,8 +400,7 @@ export interface DispatchReceipt {
  *   调用里交出的 `lateOutcome`。
  * - `person-confirmed-happened`：人确认那一笔已经发生了。收成成功，但**没有 Host 回执**；`Effect.confirmedBy`
  *   记下这是人确认的。SDK 不核是不是真人——由给出它的 App 担保（和记忆的 `by: "person"` 一样）。只能经 App 的
- *   `runtime.effects.reconcile` 给，模型与工具够不着。App 自己查明的（`app-confirmed-happened`，见 `EffectProof`）到了
- *   Host 也走这一种：这一行只记发生了没有，是谁说的记在效果上。
+ *   `runtime.effects.reconcile` 给，模型与工具够不着。
  *
  * 别的都无效，无效就继续对账——`禁止自动再做`。
  */
@@ -1252,4 +1251,15 @@ export interface PrologueHost {
    * 这里必须是 `undefined`**——不能给一个假装能吸入的实现。
    */
   readonly intake?: HostIntake;
+  /** Redeem a one-use model image grant scoped to this host instance.
+   * The native endpoint owns bytes, validates expiry again at dispatch and
+   * must invalidate outstanding grants on cancellation or shutdown. */
+  claimModelImage?(ticket: string): Promise<{
+    readonly stageId: string;
+    readonly mediaType: "image/png" | "image/jpeg";
+    readonly digest: string;
+    readonly byteLength: number;
+    readonly expiresAtMs: number;
+    destroy(): Promise<void>;
+  }>;
 }

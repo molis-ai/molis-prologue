@@ -260,12 +260,10 @@ export async function observeSurface(state: SurfaceState, deps: UiControlDeps, {
   const observation: Observation = {
     ref, targetRef: target.ref, kind, body, takenAtMs, expiresAtMs: takenAtMs + limits.observationTtlMs,
     ...(shrunkBy === undefined ? {} : { shrunkBy }),
-    ...(kind === "screenshot" && target.surface.showsModel?.() === true && { modelImage: bytes }),
   };
   state.pruneObservations(target, takenAtMs);
   // 身份原文进内部册子，**不进上面那份记录**。
-  const { modelImage: _picture, ...kept } = observation;
-  observations.set(observation.ref.id, { observation: kept, target, identity, scope, epoch });
+  observations.set(observation.ref.id, { observation, target, identity, scope, epoch });
   return observation;
 }
 
