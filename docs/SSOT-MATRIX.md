@@ -26,7 +26,7 @@
 | 桌面 Tauri 消费 App 集成接线、ACL 权限集与 `tauri.conf.json` 配置 | [`docs/embedding-desktop.md`](./embedding-desktop.md) |
 | 执行顺序队列、当前完成状态与剩余缺口 | [`docs/slices/requirement-order.md`](./slices/requirement-order.md) |
 | Active 切片短合同模板（当前仅在有未完切片时于 `docs/slices/` 新增） | [`docs/slices/README.md`](./slices/README.md) |
-| `@prologue/sdk` 公开包说明、5 个子路径与稳定度分级 | [`packages/sdk/README.md`](../packages/sdk/README.md) |
+| `@prologue/sdk` 公开包说明、6 个子路径与稳定度分级 | [`packages/sdk/README.md`](../packages/sdk/README.md) |
 | 封闭 29 模块清单、模块层归属与旧包名去向对照 | [`packages/sdk/src/README.md`](../packages/sdk/src/README.md)（及各模块 `packages/sdk/src/<module>/README.md`） |
 | Host 协议 5.0 线协议与 Tauri 原生 Host 契约 | [`crates/prologue-host-contract/README.md`](../crates/prologue-host-contract/README.md) · [`crates/prologue-host-tauri/README.md`](../crates/prologue-host-tauri/README.md) |
 | 全仓 / 模块 / PR 源码深度审查、多轮退化接缝与测试断言侵蚀审计 | [`skills/prologue-code-review/SKILL.md`](../skills/prologue-code-review/SKILL.md) |
@@ -60,7 +60,7 @@
 
 | 物理单元 | 路径 | 公开面 / 职责 | 权威说明 |
 | --- | --- | --- | --- |
-| **`@prologue/sdk`** | [`packages/sdk/`](../packages/sdk/README.md) | 唯一 npm 包；5 个公开子路径：`.`（host-agnostic 根）、`./node`（Node Host）、`./tauri`（Tauri Host，零 `node:*`）、`./testing`（测试替身）、`./experimental`（试验性导出） | [`packages/sdk/package.json`](../packages/sdk/package.json) · [`packages/sdk/README.md`](../packages/sdk/README.md) |
+| **`@prologue/sdk`** | [`packages/sdk/`](../packages/sdk/README.md) | 唯一 npm 包；6 个公开子路径：`.`（host-agnostic 根）、`./node`（Node Host）、`./native`（原生应用模型宿主）、`./tauri`（Tauri Host，零 `node:*`）、`./testing`（测试替身）、`./experimental`（试验性导出） | [`packages/sdk/package.json`](../packages/sdk/package.json) · [`packages/sdk/README.md`](../packages/sdk/README.md) |
 | **`prologue-host-contract`** | [`crates/prologue-host-contract/`](../crates/prologue-host-contract/README.md) | Host 协议 `5.0` 线数据结构、常量、`ProviderReason`、进程窗口常量与编译期 Tauri ACL 扫描器 | [`crates/prologue-host-contract/README.md`](../crates/prologue-host-contract/README.md) |
 | **`prologue-host-tauri`** | [`crates/prologue-host-tauri/`](../crates/prologue-host-tauri/README.md) | 原生桌面 Host（系统钥匙串、捆绑 SQLite WAL、网络/SSRF、工作区/检查点、Seatbelt/`bwrap`+seccomp 隔离、伴随程序 `prologue-command-job` & `prologue-connect-relay`） | [`crates/prologue-host-tauri/README.md`](../crates/prologue-host-tauri/README.md) · [`docs/embedding-desktop.md`](./embedding-desktop.md) |
 

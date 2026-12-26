@@ -10,6 +10,8 @@ Tauri 原生 Host 通过系统凭据库管理密钥。Node Host 适合开发和 
 
 从包根导入 createRuntime。Node 和 Tauri 应用分别从 @prologue/sdk/node 和 @prologue/sdk/tauri 装配 Host。@prologue/sdk/testing 供测试使用。模块职责与产品定义随源码提供，见 packages/sdk/src/README.md 和 docs/product/requirements/。
 
+Swift 等原生应用可从 `@prologue/sdk/native` 导入 `createNativeModelHost`，传入应用实现的 `NativeModelTransport`，搭配 `model-only` 使用。原生端负责凭据、模型请求、存储和时钟。选传 `claimModelImage` 时，应用通过 `runtime.resources.claimModelImage(ticket)` 取得图片资源引用。票据只能用一次，原生端在派发前再次校验授权并替换占位符，取消或关闭时销毁暂存。这个入口不提供工作区和命令。
+
 ## 公开面的成熟度
 
 公开接口分两档。
@@ -20,6 +22,10 @@ Tauri 原生 Host 通过系统凭据库管理密钥。Node Host 适合开发和 
 随源码提供的 packages/sdk/test/public-api.snapshot.txt 记录导出名与类型。Runtime 上标注 @internal 的 random、assembled 和 defaults 不属于稳定合同。
 
 ## 变更日志
+
+### 未发布 · 模型专用原生宿主
+
+增加 `@prologue/sdk/native` 和图片引用接口。原有 Node、Tauri 宿主无须实现图片票据。
 
 ### 未发布 · 会话交接保留待核实的写入
 

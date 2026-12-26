@@ -131,11 +131,11 @@ describe("终态分包", () => {
     }
   });
 
-  it("公开入口只从各模块 api/ 转出；平台子入口（node.ts / tauri.ts）只从 api/ 或 plugin/ 转出且不碰 core/", () => {
+  it("公开入口只从各模块 api/ 转出；平台子入口（native.ts / node.ts / tauri.ts）只从 api/ 或 plugin/ 转出且不碰 core/", () => {
     const rootFiles = readdirSync(SRC)
       .filter((name) => name.endsWith(".ts") && statSync(join(SRC, name)).isFile())
       .sort();
-    expect(rootFiles, "src 根下只允许既定公开入口文件").toEqual(["experimental.ts", "index.ts", "node.ts", "tauri.ts"]);
+    expect(rootFiles, "src 根下只允许既定公开入口文件").toEqual(["experimental.ts", "index.ts", "native.ts", "node.ts", "tauri.ts"]);
 
     for (const file of ["index.ts", "experimental.ts"]) {
       const entry = readFileSync(join(SRC, file), "utf8");
@@ -151,7 +151,7 @@ describe("终态分包", () => {
       }
     }
 
-    for (const file of ["node.ts", "tauri.ts"]) {
+    for (const file of ["native.ts", "node.ts", "tauri.ts"]) {
       const entry = readFileSync(join(SRC, file), "utf8");
       const specifiers = ts.preProcessFile(entry, true, true).importedFiles.map((one) => one.fileName);
       expect(specifiers.length, `平台子入口 ${file} 不应为空入口`).toBeGreaterThan(0);
@@ -162,18 +162,18 @@ describe("终态分包", () => {
         ).toBe(true);
         const owner = specifier.split("/")[1] ?? "";
         expect(TERMINAL.includes(owner as (typeof TERMINAL)[number]), `${owner} 不在终态清单内`).toBe(true);
-        if (file === "tauri.ts") {
+        if (file === "tauri.ts" || file === "native.ts") {
           expect(
             /(?:^|\/|-)(?:node)(?:\.js|-|$)/.test(specifier),
-            `桌面子入口 tauri.ts 不得引用 Node 实现 ${specifier}`,
+            `桌面子入口 ${file} 不得引用 Node 实现 ${specifier}`,
           ).toBe(false);
         }
       }
     }
 
-    // 传递扫描 WebView 侧入口（index.ts / experimental.ts / tauri.ts）全部本地依赖闭包，确保不引入任何 node:* 内置模块。
+    // 传递扫描 WebView 侧入口（index.ts / experimental.ts / native.ts / tauri.ts）全部本地依赖闭包，确保不引入任何 node:* 内置模块。
     const visited = new Set<string>();
-    const queue = ["index.ts", "experimental.ts", "tauri.ts"].map((file) => join(SRC, file));
+    const queue = ["index.ts", "experimental.ts", "native.ts", "tauri.ts"].map((file) => join(SRC, file));
     const nodeBuiltins: string[] = [];
     while (queue.length > 0) {
       const current = queue.pop()!;
@@ -191,7 +191,7 @@ describe("终态分包", () => {
         }
       }
     }
-    expect(nodeBuiltins, "WebView 入口（index.ts / experimental.ts / tauri.ts）的传递依赖不得引入 node:* 内置模块").toEqual([]);
+    expect(nodeBuiltins, "WebView 入口（index.ts / experimental.ts / native.ts / tauri.ts）的传递依赖不得引入 node:* 内置模块").toEqual([]);
   });
 
   /*

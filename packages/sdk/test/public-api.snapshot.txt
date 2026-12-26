@@ -1206,6 +1206,10 @@ NodeHost
 NodeHostOptions
 NodeMcpAuthOptions
 
+[native.d.ts]
+createNativeModelHost
+NativeModelTransport
+
 [tauri.d.ts]
 createTauriHost
 HostCapability
@@ -6321,6 +6325,14 @@ export interface PrologueHost {
         readonly onChange: (event: WorkspaceChange) => void;
     }): Promise<WorkspaceWatch>;
     readonly intake?: HostIntake;
+    claimModelImage?(ticket: string): Promise<{
+        readonly stageId: string;
+        readonly mediaType: "image/png" | "image/jpeg";
+        readonly digest: string;
+        readonly byteLength: number;
+        readonly expiresAtMs: number;
+        destroy(): Promise<void>;
+    }>;
 }
 
 host/core/contract.d.ts :: RewindFileContents
@@ -6549,6 +6561,12 @@ export interface WorkspaceTextRequest {
     readonly lines?: TextWindow;
     readonly previewBytes?: number;
 }
+
+host/plugin/native.d.ts :: createNativeModelHost
+export declare function createNativeModelHost(port: NativeModelTransport): PrologueHost;
+
+host/plugin/native.d.ts :: NativeModelTransport
+export type NativeModelTransport = Pick<PrologueHost, "handshake" | "readClock" | "storage" | "allowNetwork" | "listCredentials" | "inspectCredential" | "prepareModelNetwork" | "executeModelNetwork" | "cancelModelNetwork" | "inspectModelNetwork" | "claimModelImage">;
 
 host/plugin/node-command-network.d.ts :: DEVELOPMENT_PACKAGE_HOSTS
 DEVELOPMENT_PACKAGE_HOSTS: readonly [
@@ -11699,6 +11717,7 @@ export declare function validateManifest(input: PluginManifest): ValidatedManife
 
 resource/core/app-resources.d.ts :: AppResources
 export interface AppResources extends Pick<ResourceStore, "stage" | "stageDerived" | "read" | "readChunk" | "inspect" | "lease" | "releaseLease" | "expireAt" | "revoke" | "publishedBytes" | "storedBytes" | "reservedBytes"> {
+    claimModelImage(ticket: string): Promise<ResourceHandle>;
     lineageOf(ref: ExactRef<"resource">): Promise<LineageWalk>;
     lifeOf(ref: ExactRef<"resource">): Promise<ResourceLife | undefined>;
 }
