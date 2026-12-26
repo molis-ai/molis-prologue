@@ -1976,6 +1976,8 @@ describe("subagent-recovery-unknown", () => {
     await recoverSubagents({ rows: [row, other], restore: owner.restore, effectsReadable: true, maxSummaryChars: 100, unfinishedRunIds: new Set(),
       openSession: async (ref) => ({ ref, replay: closed(ref.id === row.sessionId ? "unknown" : "completed") }) });
     expect([row, other].map(one => owner.reportOf(mintRef("subagent", one.id))?.reconcileRequired)).toEqual([true, undefined]);
+    // The letter to the parent is written from this mark.
+    expect([row, other].map(one => owner.uncertainAtEnd(mintRef("subagent", one.id), mintRef("run", one.runId)))).toEqual([true, false]);
   });
 
   /**
