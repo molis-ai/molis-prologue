@@ -34,7 +34,7 @@ export interface InputReceipt {
   readonly applied: boolean;
   /** 读到它的那一次模型调用，和同一个 Run 里那次调用的 `usage-recorded.callId` 相同。 */
   readonly readBy?: string;
-  /** 没读到时这一跑以什么终态结束；失败带上失败码（重启收口是 `RUN_INTERRUPTED`）。 */
+  /** 没读到时这一跑以什么终态结束；失败带上失败码（重启收口是 `RUN_INTERRUPTED`；有一笔写结果未知时是 `EFFECT_RECONCILE_REQUIRED`）。 */
   readonly endedBy?: { readonly state: TerminalRunState; readonly code?: string };
   /**
    * 这一条是开跑时从会话排队里带进来的（[第二刀](../../../../../docs/slices/input-queue.md)）。

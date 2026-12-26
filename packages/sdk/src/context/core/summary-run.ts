@@ -10,16 +10,58 @@ export interface CompactionModelRun {
   cancel(): Promise<void>;
 }
 
+/** `<label name="…" …>`, however a provider spells its labels: `invoke`, `｜｜DSML｜｜ invoke`. */
+const TAG = /^<([^<>/="]{1,64}?)((?:\s+[\w-]+="[^"<>]*")*)\s*>/;
+type Element = { readonly named: boolean; readonly inner: string };
+
+/** The text as elements side by side, with nothing said outside them. */
+function elements(text: string): Element[] | undefined {
+  const found: Element[] = [];
+  for (let rest = text.trim(); rest; ) {
+    const open = TAG.exec(rest);
+    if (!open) return undefined;
+    const close = `</${open[1]!}>`, end = rest.indexOf(close, open[0].length);
+    if (end < 0) return undefined;
+    found.push({ named: /\sname="[^"]/.test(open[2]!), inner: rest.slice(open[0].length, end) });
+    rest = rest.slice(end + close.length).trimStart();
+  }
+  return found;
+}
+
+/** `<x name="tool">` that holds only `<y name="argument">…</y>`, or `<x>{"name":"tool","arguments":{…}}</x>`. */
+function isCall({ named, inner }: Element): boolean {
+  if (named) return elements(inner)?.every(argument => argument.named) === true;
+  if (!inner.trimStart().startsWith("{")) return false;
+  try {
+    const call = JSON.parse(inner) as { name?: unknown; arguments?: unknown };
+    return typeof call.name === "string" && typeof call.arguments === "object" && call.arguments !== null;
+  } catch { return false; }
+}
+
+/**
+ * A model can write a tool call out in its own markup instead of answering. That is told by its shape alone, never by its words:
+ * the whole reply is calls, or one element around them, and not a word stands beside them. Prose in tags is still prose.
+ */
+function isWrittenCall(text: string): boolean {
+  const whole = elements(text);
+  if (!whole?.length) return false;
+  if (whole.every(isCall)) return true;
+  const inside = whole.length === 1 && !whole[0]!.named ? elements(whole[0]!.inner) : undefined;
+  return inside !== undefined && inside.length > 0 && inside.every(isCall);
+}
+
+/** Resolves to the text of the reply, or to nothing when the model called a tool instead of writing a summary. No tool ever runs here. */
 export function collectSummary(
   run: CompactionModelRun,
   signal: AbortSignal | undefined,
   reportUsage: Parameters<ContextCompactor>[0]["reportUsage"],
   ownership: "owned" | "external" = "external",
   maxSummaryBytes?: number,
-): Promise<string> {
+): Promise<string | undefined> {
   return new Promise((resolve, reject) => {
     let done = false;
     let text = "";
+    let called = false;
     let room = maxSummaryBytes === undefined ? undefined : summaryRoom(maxSummaryBytes);
     let pendingHigh = "";
     let full = false;
@@ -36,7 +78,7 @@ export function collectSummary(
       detach?.();
       settle();
     };
-    const resolveWithText = (): void => finish(() => resolve(Promise.all(reports).then(() => text)));
+    const resolveWithText = (): void => finish(() => resolve(Promise.all(reports).then(() => called || isWrittenCall(text) ? undefined : text)));
     const rejectAfterReports = (error: unknown): void =>
       finish(() => {
         void Promise.allSettled(reports).then(() => reject(error));
@@ -75,6 +117,8 @@ export function collectSummary(
             if (!done && (terminal || run.sealed === true)) resolveWithText();
           }, rejectAfterReports);
         }
+      } else if (event.type === "tool-call") {
+        called = true;
       } else if (event.type === "usage-recorded" && reportUsage !== undefined) {
         // Start accounting synchronously but convert a thrown error to a rejected report.
         const report = (async () => reportUsage({ callId: event.callId, receipt: event.receipt }))();

@@ -103,6 +103,8 @@ CompactionModelRun 的取消与用量按终态收尾，不按秒数猜。使用 
 
 分支摘要生成结果受显式 maxSummaryBytes 约束，手写不会调用压缩器，分支默认不另限 2000 字。
 
+交回来的是一次工具调用（真调了，或整段就是写成标签的调用）不算摘要：同前缀那一次改走冷摘要，冷摘要同一段再要一次，还是就报 `CONTEXT_COMPACTION_INVALID`，原历史留着。
+
 createSameModelCompactor 的冷请求没有独立默认字数、块数或尝试次数。可选 maxInputChars 按系统文字、换行和用户材料合计 UTF-16 码元。Agent 同时交入真实窗口计量，复用前缀仍由父请求核账。超出预算或 Provider 报明确窗口溢出则按完整码点逐段送入，保留来源和前次工作快照。已成功部分不因后续溢出重跑。连分隔符、前次快照和一个码点也放不下时保留原文并报告失败。分块可能发生多次收费调用，每次都应服从调用方的预算与取消。
 
 CompactionModelSessions.create 接受可选 beforeSingleDispatch。Runtime 的临时会话在每次明确的 Session.startRun 派出前经同一 Host 复核，可返回同步检查函数，拒绝不出站。不持久化回调，不替代 Agent 的授权链。官方冷热摘要都在实际派出时重新核对源材料，外部会话适配器也应在出站前执行该检查。

@@ -1,5 +1,7 @@
 # host
 
+`@prologue/sdk/native` 通过 `createNativeModelHost` 装配模型专用的 `NativeModelTransport`。原生端持有密钥与原始图片，核对每次请求的模型、端点和票据，在派发、取消、关闭时销毁暂存。适配器不转发凭据写入、工作区、命令或其他网络通道。
+
 范围查询后继：观察读口可选前缀分页仅缩小候选地址区间，游标绑定 root/完整 kind/前缀/用途，保留原页界与全部字节、owner 和 AEAD 检查（规范 AEAD AAD 为 `prologue-record-v1\0${kind}\0${id}\0${version}`）。原完整分页、`capture`/`refresh` 及恢复不改；同一观察内复用已验证封套时，其内部引用不暴露给调用方，不保留解密明文，Node 跨查询只缓存密文封套并逐次重新认证。无新配置/连接/格式，Host 不支持时继续原路径。
 
 原生凭据消费边界：版本化钥匙串的解码归 Native credential 模块（Tauri 按受信任 `app.config().identifier` 派生独立钥匙串命名空间）；网络只在 Host 内使用解码后的认证值，不把存储格式传到协议头。无新增公开读密钥口。

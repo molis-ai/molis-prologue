@@ -525,7 +525,8 @@ export const answerInputId = (pendingId: string): string => `answer.${pendingId}
 
 export function queueParkedAnswer(
   records: readonly InputRecord[],
-  answer: { readonly inputId: string; readonly pendingId: string; readonly runId: string; readonly text: string; readonly atMs: number; readonly source: "person" | "peer" },
+  answer: { readonly inputId: string; readonly pendingId: string; readonly runId: string; readonly text: string; readonly atMs: number; readonly source: "person" | "peer";
+    /** How the run that asked it ended. */ readonly code: string },
   limits: InputQueueLimits,
 ): readonly InputRecord[] | undefined {
   const key = answerInputId(answer.pendingId);
@@ -540,7 +541,7 @@ export function queueParkedAnswer(
     ...(keyed && { key, fingerprint: inputFingerprint(answer.text, answer.source, undefined) }),
     atMs: answer.atMs,
     acceptedAtMs: answer.atMs,
-    from: { run: answer.runId, applied: false, endedBy: { state: "failed", code: "RUN_INTERRUPTED" } },
+    from: { run: answer.runId, applied: false, endedBy: { state: "failed", code: answer.code } },
   };
   return trim([...records, record], limits.maxRecords);
 }
