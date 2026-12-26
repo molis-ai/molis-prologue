@@ -1085,8 +1085,9 @@ export function createManagedResourceStore(
     stands(id, scope, visible) {
       const given = (one: string) => !withdrawn.has(one) && grants.get(one)?.scope === scope;
       if (!withdrawn.has(id) && !grants.has(id)) return undefined;
-      return given(id) && grants.get(id)!.sources.every(({ name, binding }) => visible(name, binding) &&
-        (typeof name === "string" || !("resource" in name) || given(name.resource)));
+      // An interface was read while it was open. That it was closed since takes back none of what it showed.
+      return given(id) && grants.get(id)!.sources.every(({ name, binding }) => (typeof name !== "string" && "check" in name) ||
+        (visible(name, binding) && (typeof name === "string" || !("resource" in name) || given(name.resource))));
     },
     available(id, scope, visible, nowMs, maxBytes) {
       try {
