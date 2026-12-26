@@ -397,8 +397,8 @@ export interface SessionDeps {
     readonly maxOriginChars?: number;
   };
   readonly summariseBranch?: ContextCompactor;
-  /** Whether one of these named sources was taken back since. */
-  readonly takenBack?: (sources: readonly string[]) => Promise<boolean>;
+  /** Whether one of these named sources is gone, by the time it is now. */
+  readonly takenBack?: () => Promise<(sources: readonly string[]) => boolean>;
   readonly newId: () => string;
   /**
    * 事件账落盘失败时叫一声。

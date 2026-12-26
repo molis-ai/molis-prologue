@@ -2,8 +2,8 @@ import type { ProjectedSnapshotPart, SnapshotPart } from "./compaction.js";
 import type { ContextMemoryProjection } from "./memory-projection.js";
 import type { OpeningTold } from "../../model/core/index.js";
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
-import { contextItem, leftToLetters, wrapInputNote } from "./provenance.js";
-import { answeredByPerson, foldedReceiptsFact, foldReceipts, outcomeUnknown, RECEIPT_ORIGIN, RELEASED_NOTE, standingReceipt, toolReceiptFact } from "./tool-receipt.js";
+import { contextItem, isResourceSource, leftToLetters, wrapInputNote } from "./provenance.js";
+import { answeredByPerson, foldedReceiptsFact, foldReceipts, outcomeUnknown, READ_FROM_ANOTHER, RECEIPT_ORIGIN, RELEASED_NOTE, standingReceipt, toolReceiptFact } from "./tool-receipt.js";
 
 /**
  * 进模型的一条会话历史。
@@ -408,7 +408,7 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
             ...(!skillBound && same.pages && entry.resourceRef && { resourceRef: entry.resourceRef }) } as const }),
           ...(tracking && !entry.rereadable && standingReceipt(entry.name) && { standing: true as const }),
           ...(tracking && !entry.rereadable && { receipt: wrapHistoricalData({ source: "tool-result", origin: RECEIPT_ORIGIN,
-          fact: toolReceiptFact({ name: entry.name, callId: entry.callId, input: pending?.input, text: shown, failed }) }) }) },
+          fact: toolReceiptFact({ name: entry.name, callId: entry.callId, input: pending?.input, text: entry.observationIds?.some(isResourceSource) && !skillBound ? READ_FROM_ANOTHER : shown, failed }) }) }) },
       );
       const dependencies = [...entry.observationIds ?? [], ...(entry.resourceRef && entry.rereadable ? [entry.resourceRef.id] : [])];
       if (!skillBound && dependencies.length) {
@@ -453,8 +453,9 @@ export function historyWithCheckpoint(turns: readonly HistoryTurn[], tracking?: 
           continue;
         }
         if (item.settled && item.receipt !== undefined) {
+          const observationIds = item.observationIds?.filter(id => !isResourceSource(id));
           out[at++] = { role: "user", text: item.receipt, origin: item.origin, source: "tool-result", preserve: true, receipt: item.receipt,
-            ...(item.standing && { standing: true as const }), ...(item.observationIds && { observationIds: item.observationIds }) };
+            ...(item.standing && { standing: true as const }), ...(observationIds?.length && { observationIds }) };
         }
         // Right behind the last row that was taken, as `reduceBefore` puts it.
         if (i <= boundary) coveredEnd = at;

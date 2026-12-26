@@ -14249,7 +14249,7 @@ type ToolProduct = string | {
     readonly image?: never;
     readonly imageRef?: never;
     readonly toolReferences?: never;
-    readonly unknownOutcome?: never;
+    readonly unknownOutcome?: true;
     readonly readFrom: readonly {
         readonly ref: ExactRef<"resource">;
         readonly as: "original" | "derived";

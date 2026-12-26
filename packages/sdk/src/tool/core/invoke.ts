@@ -243,12 +243,16 @@ type ToolProduct =
    * `readFrom`：这段字读自 App 的哪几份资源（和挂资料时写法一样）。其中一份被 `resources.revoke` 收回以后，往后的请求里这次调用还在，
    * 结果换成一句「已收回」，看着它写的摘要、想过的也没有；重启以后一样。没说的，SDK 不知道它从哪来，收回不了。
    */
-  | { readonly text: string; readonly image?: never; readonly imageRef?: never; readonly toolReferences?: never; readonly unknownOutcome?: never; readonly readFrom: readonly { readonly ref: ExactRef<"resource">; readonly as: "original" | "derived" }[] };
+  | { readonly text: string; readonly image?: never; readonly imageRef?: never; readonly toolReferences?: never; readonly unknownOutcome?: true; readonly readFrom: readonly { readonly ref: ExactRef<"resource">; readonly as: "original" | "derived" }[] };
 
-/** What an App's tool says it read from, as sources of its result. Nothing else of the App's can name one. */
+/** What an App's tool says it read from, as sources of its result. Nothing else of the App's can name one. What does not name a resource names one that is gone. */
 function withReadFrom(product: ToolProduct): ToolProduct {
-  if (typeof product === "string" || !("readFrom" in product) || !product.readFrom?.length) return product;
-  return withObservationSources({ text: product.text }, [...observationSourcesOf(product), ...product.readFrom.map(({ ref, as }) => ({ given: { ref: { ...ref }, as } }))]);
+  if (typeof product === "string" || !("readFrom" in product)) return product;
+  const { readFrom, ...rest } = product;
+  const from: readonly (Partial<(typeof readFrom)[number]> | null | undefined)[] = [readFrom ?? []].flat();
+  return withObservationSources(rest, [...observationSourcesOf(product), ...from.map(one => ({ given: {
+    ref: typeof one?.ref?.id === "string" && one.ref.id && Number.isSafeInteger(one.ref.revision) ? { ...one.ref } : { kind: "resource" as const, id: "none", revision: 0 },
+    as: one?.as === "derived" ? "derived" as const : "original" as const } }))]);
 }
 
 export interface ToolRunner {

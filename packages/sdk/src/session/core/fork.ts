@@ -7,6 +7,7 @@ import {
   renderContextCompactionResult,
   type ContextCompactionRecord,
   type ContextCompactor,
+  isResourceSource,
   TAKEN_BACK_RESULT,
 } from "../../context/core/index.js";
 import type { ModelEvent } from "../../model/core/index.js";
@@ -132,8 +133,8 @@ interface ForkSource<Child extends ForkChild> {
   readonly maxOriginChars?: number;
   readonly summariseBranch: ContextCompactor | undefined;
   readonly branchSummaryChars: number;
-  /** Whether one of these sources of a result was taken back since: what it read is not shown to the summariser either. */
-  readonly takenBack?: ((sources: readonly string[]) => Promise<boolean>) | undefined;
+  /** Whether one of these sources of a result is gone, by the time it is now: what it read is not shown to the summariser either. */
+  readonly takenBack?: (() => Promise<(sources: readonly string[]) => boolean>) | undefined;
 }
 
 interface ForkChild {
@@ -174,6 +175,7 @@ export async function forkSession<Child extends ForkChild>(
     const instructions: string[] = [];
     const seenSteerIds = new Set<string>();
     const seenInstructions = new Set<string>();
+    const gone = await source.takenBack?.(), shown = new Set<string>();
     const pushInstruction = (text: string): void => {
       if (seenInstructions.has(text)) return;
       seenInstructions.add(text);
@@ -222,9 +224,11 @@ export async function forkSession<Child extends ForkChild>(
         if (event.type === "tool-result") {
           flush();
           const origin = boundedCompactionOrigin(event.name, source.maxOriginChars);
+          const without = gone?.(event.observationIds ?? []) === true;
+          if (!without) for (const id of event.observationIds?.filter(isResourceSource) ?? []) shown.add(id);
           older.push({
             role: "tool",
-            text: `${event.name}: ${event.observationIds?.length && await source.takenBack?.(event.observationIds) ? TAKEN_BACK_RESULT : event.text}`,
+            text: `${event.name}: ${without ? TAKEN_BACK_RESULT : event.text}`,
             source: "tool-result",
             ...(origin === undefined ? {} : { origin }),
           });
@@ -232,6 +236,13 @@ export async function forkSession<Child extends ForkChild>(
       }
       flush();
     }
+    // Asked again as its request goes out, and once it is written: what it was shown may have been taken back since.
+    const assertSources = async () => {
+      const lost = await source.takenBack?.();
+      const current = () => { if (lost?.([...shown])) throw createPrologueError("RESOURCE_NOT_PUBLISHED", "Something the branch summary was made from was taken back."); };
+      current();
+      return current;
+    };
     if (older.length > 0) {
       try {
         /*
@@ -242,7 +253,9 @@ export async function forkSession<Child extends ForkChild>(
           ...(source.maxSummaryBytes === undefined ? {} : { maxSummaryBytes: source.maxSummaryBytes }),
           older,
           ...(instructions.length === 0 ? {} : { instructions }),
+          ...(shown.size > 0 && { assertSources }),
         });
+        await assertSources();
         const result = asContextCompactionResult(raw);
         if (result === undefined) {
           throw new Error("branch summariser returned neither text nor excerpts");

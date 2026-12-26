@@ -9,7 +9,7 @@ vi.setConfig({ testTimeout: 30_000 });
  * 很长的资料由 App 自己的工具一段一段读给模型。工具说清读自哪一份（`readFrom`）；那一份收回以后，读过的几段在往后的请求里都没有，
  * 调用还在，AI 自己写下的话也还在。
  */
-const CLAUSES = Array.from({ length: 6 }, (_, at) => `CLAUSE-${String(at)} ${"lorem ipsum ".repeat(20)}`), GONE = "has been taken back";
+const CLAUSES = Array.from({ length: 6 }, (_, at) => `CLAUSE-${String(at)} ${"lorem ipsum ".repeat(20)}`), GONE = "was taken back or has expired";
 async function contract(one: Bench): Promise<ExactRef<"resource">> {
   const bytes = new TextEncoder().encode(CLAUSES.join("\n")), stage = one.runtime.resources.stage({ mediaKind: "text", byteLength: bytes.byteLength, label: "contract" });
   stage.write(bytes);
@@ -124,14 +124,75 @@ it("分支出去的对话也认得：收回以后两边都没有；分支时写�
   }, { slots: { "context-compaction": { implementation: "test", version: "1", impl: (input: object) => { given.push(JSON.stringify(input)); return Promise.resolve("A BRANCH"); } } } });
 });
 
-it("readFrom 不给、给空的，和直接返回一段字一模一样；说了找不到的一份，就当已经收回", async () => {
+it("分支的摘要正要去写时、写好以后才收回的：这一次没有摘要，发出去的请求里也没有", async () => {
+  for (const when of ["正要去写", "写好以后", "没收回"] as const) {
+    let taking: (() => Promise<void>) | undefined;
+    await bench("openai-compatible", async (one) => {
+      const ref = await contract(one), tools = [pager(() => ref)], take = () => one.runtime.resources.revoke(ref);
+      const compactor: ContextCompactor = async (request) => {
+        if (when === "正要去写") taking = take;
+        const written = await createSameModelCompactor({ sessions: () => one.runtime.sessions, target: () => ({ protocol: "openai-compatible", model: "m", ...one.at }) })(request);
+        if (when === "写好以后") await take();
+        return written;
+      };
+      summarises = compactor;
+      await one.run("FIRST TASK", [clause(0), file("a")], { agent, tools });
+      const from = one.bodies.length, { receipt } = await one.session.fork({ inheritance: "all", summarise: true });
+      expect([one.bodies.length - from, receipt.summary]).toEqual(when === "正要去写" ? [0, undefined] : [1, when === "没收回" ? "All done." : undefined]);
+    }, { dispatch: { beforeModelDispatch: async () => { const now = taking; taking = undefined; await now?.(); } }, slots: { "context-compaction": { implementation: "test", version: "1", impl: (input: Parameters<ContextCompactor>[0]) => summarises(input) } } });
+  }
+});
+let summarises: ContextCompactor;
+
+it("读着资料做完的写入，压缩后只留一行，不引读到的字，重启以后也一个字不差；收回以后还看得出做过；结果不明的照旧不明", async () => {
   await bench("openai-compatible", async (one) => {
-    const ref = await contract(one), answers: unknown[] = ["SAME WORDS", { text: "SAME WORDS" }, { text: "SAME WORDS", readFrom: [] }, { text: "SAME WORDS", readFrom: [{ ref, as: "original" }, { ref: { ...ref, id: "nobody-knows" }, as: "original" }] }];
+    const ref = await contract(one), wrote: DynamicTool = { registration: { ...pager(() => ref).registration, name: "file-clause", effectKind: "local_write", idempotent: false },
+      run: ({ args }) => Promise.resolve({ text: `Filed ${CLAUSES[Number(args.at)]!}`, readFrom: [{ ref, as: "original" as const }] }) };
+    const filing = (at: number): Reply => ({ text: `Filing ${String(at)}.`, calls: [["file-clause", { at }]] }), tools = [wrote], own = { toolNames: ["read", "file-clause"] };
+    const compactor: ContextCompactor = () => Promise.resolve("A SUMMARY OF NOTHING READ");
+    let results = 0;
+    await one.run("FIRST TASK", [filing(0), ..."abcdabcd"].map((next) => typeof next === "string" ? file(next) : next), { agent: own, tools, compactor }, (event, control) => {
+      if (event.type === "tool-result" && (results += 1) === 7) control.compact();
+    });
+    const line = (body: unknown) => (body as { messages: { content: unknown }[] }).messages.map(({ content }) => JSON.stringify(content)).filter((words) => words.includes("tool-receipt") && words.includes("file-clause"));
+    const before = line(one.bodies.at(-1));
+    expect(before).toHaveLength(1);
+    expect(before[0]).toMatch(/returned[^]*read from another source/);
+    expect(before[0]).not.toContain("CLAUSE-");
+    for (const between of [() => Promise.resolve(), one.restart]) {
+      await between();
+      await one.run("NEXT TASK", [], { agent: own, tools, compactor });
+      expect(line(one.bodies.at(-1))).toEqual(before);
+    }
+    // Taken back while a Run stands on that line: the summary made from the result goes, the line does not.
+    await one.run("ANOTHER TASK", [file("a")], { agent: own, tools, compactor }, (event, control) => {
+      if (event.type !== "tool-result") return;
+      control.pause();
+      void one.runtime.resources.revoke(ref).then(() => { control.resume(); });
+    });
+    expect(JSON.stringify(one.bodies.at(-2))).toContain("A SUMMARY");
+    expect(last(one)).not.toContain("A SUMMARY");
+    expect(line(one.bodies.at(-1))).toEqual(before);
+    // The next Run has no summary to stand on: the call itself is back, without what it read.
+    await one.run("NEXT TASK", [], { agent: own, tools, compactor });
+    expect([times(one.bodies.at(-1)!.messages, "file-clause"), times(one.bodies.at(-1), GONE), times(one.bodies.at(-1), "CLAUSE-")]).toEqual([1, 1, 0]);
+    const kept = await contract(one);
+    const seen = await one.run("LAST TASK", [filing(5)], { agent: own, tools: [{ ...wrote, run: () => Promise.resolve({ text: "MAYBE", readFrom: [{ ref: kept, as: "original" }], unknownOutcome: true }) }], compactor });
+    expect(seen.find((event) => event.type === "tool-result")).toMatchObject({ unknownOutcome: true });
+  });
+});
+
+it("readFrom 不给、给空的，和直接返回一段字一模一样；说了找不到的一份、写得不对的，就当已经收回，调用不失败", async () => {
+  await bench("openai-compatible", async (one) => {
+    const ref = await contract(one), answers: unknown[] = ["SAME WORDS", { text: "SAME WORDS" }, { text: "SAME WORDS", readFrom: [] }, { text: "SAME WORDS", readFrom: [{ ref, as: "original" }, { ref: { ...ref, id: "nobody-knows" }, as: "original" }] },
+      // One not in a list counts as it is; what names no resource counts as one that is gone. None of them fails the call.
+      { text: "SAME WORDS", readFrom: { ref, as: "original" } }, { text: "SAME WORDS", readFrom: null }, { text: "SAME WORDS", readFrom: [null] }, { text: "SAME WORDS", readFrom: [{ ref: { id: 7 } }] }, { text: "SAME WORDS", readFrom: "contract" }];
     const tools: DynamicTool[] = [{ ...pager(() => ref), run: () => Promise.resolve(answers.shift() as string) }];
-    const seen = await one.run("FIRST TASK", [clause(0), clause(0), clause(0), clause(0)].map(({ calls }) => ({ calls })) as Reply[], { agent, tools });
+    const seen = await one.run("FIRST TASK", Array.from({ length: 9 }, () => clause(0)).map(({ calls }) => ({ calls })) as Reply[], { agent, tools });
     const rows = seen.flatMap((event) => { if (event.type !== "tool-result") return []; const { callId: _id, ...row } = event; return [row]; });
     expect(rows[1]).toEqual(rows[0]);
     expect(rows[2]).toEqual(rows[0]);
-    expect([times(one.bodies.at(-1), "SAME WORDS"), times(one.bodies.at(-1), GONE)]).toEqual([3, 1]);
+    expect([times(one.bodies.at(-1), "SAME WORDS"), times(one.bodies.at(-1), GONE)]).toEqual([5, 4]);
+    expect(rows.every((row) => row.outcome === "returned")).toBe(true);
   });
 });
