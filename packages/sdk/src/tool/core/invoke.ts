@@ -703,8 +703,12 @@ export function createToolInvoker(input: {
         await sweep;
         assertCanPublish();
       }
-      imageRef = await hold(image, picture.mediaType, assertCanPublish);
-      assertCanPublish();
+      const assertCanShow = (): void => {
+        assertCanPublish();
+        for (const source of observationSourcesOf(produced)) if (typeof source !== "string" && "check" in source) source.check();
+      };
+      imageRef = await hold(image, picture.mediaType, assertCanShow);
+      assertCanShow();
     } catch (error) {
       if (registration.effectKind !== "read" && isPrologueError(error) &&
           (error.code === "RESOURCE_CAPACITY_FULL" || error.code === "RESOURCE_LIMIT_EXCEEDED" || error.code === "RESOURCE_INTAKE_DENIED")) {

@@ -491,25 +491,37 @@ describe("闭集里的三样界面工具", () => {
     await runtime.shutdown();
   });
 
-  it.each([true, false, undefined])("截图附不附给模型，听驱动说它看不看得了图（%s）；文字观察从不带图", async (sees) => {
-    const turns: { readonly frames: readonly string[] }[] = [], probe: MemoryHostPrepareProbe = {}, png = noisyPng(8, 8);
+  it.each(["看得了", "看不了", "没说", "说的时候出错", "存图的时候解绑了"])("截图附不附给模型，听驱动按来看的这一跑说（%s）；文字观察从不带图，说不出来也不丢这一眼", async (says) => {
+    const turns: { readonly frames: readonly string[] }[] = [], probe: MemoryHostPrepareProbe = {}, png = noisyPng(8, 8), asked: object[] = [], seen: ModelEvent[] = [];
+    let holding: () => Promise<void> = () => Promise.resolve();
+    const host = createMemoryHost({ network: { model: true }, script: { turns } }, probe), kept = new Map<string, Uint8Array>();
+    const intake = { holdBytes: async ({ stageId, bytes }: { stageId: string; bytes: Uint8Array }) => { await holding(); kept.set(stageId, bytes); return { stageId, byteLength: bytes.byteLength, digest: stageId, mediaType: "image/png" }; },
+      read: async ({ stageId, offset }: { stageId: string; offset: number }) => ({ bytes: kept.get(stageId)!.subarray(offset), done: true }), destroy: async ({ stageIds }: { stageIds: readonly string[] }) => { for (const id of stageIds) kept.delete(id); } };
     const runtime = await createRuntime({
-      app: APP, host: createMemoryHost({ network: { model: true }, script: { turns } }, probe), network: { model: true }, preset: "local-agent",
+      app: APP, host: { ...host, intake: intake as unknown as NonNullable<typeof host.intake> }, network: { model: true }, preset: "local-agent",
       rules: [...ALLOW] as NonNullable<Parameters<typeof createRuntime>[0]["rules"]>, surfaces: { screenshots: "allow-raw" },
     });
     try {
-      const target = runtime.surfaces.attach({ ...surface(), observe: async (kind) => kind === "screenshot" ? png : new TextEncoder().encode("words"), ...(sees !== undefined && { showsModel: () => sees }) });
+      const target = runtime.surfaces.attach({ ...surface(), observe: async (kind) => kind === "screenshot" ? png : new TextEncoder().encode("words"), ...(says !== "没说" && { showsModel: (asking) => {
+        asked.push(asking);
+        if (says === "说的时候出错") throw new Error("which model?");
+        return says !== "看不了";
+      } }) });
+      if (says === "存图的时候解绑了") holding = () => runtime.surfaces.detach(target.ref);
       turns.push(call("t1", "surface-observe", { target: target.ref.id, kind: "dom" }), call("t2", "surface-observe", { target: target.ref.id, kind: "screenshot" }), say("seen"));
-      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } });
+      const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("sk-x") } }), session = await runtime.sessions.create();
       const { run } = await runtime.startAgentRun({
-        session: await runtime.sessions.create(),
+        session,
         start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary", credentialRef: cred.ref, messages: [{ role: "user", text: "look" }] },
         agent: { idempotencyKey: "pictured", mode: "build", toolNames: ["surface-observe"] },
       });
-      await new Promise<void>((resolve) => { run.subscribe((event: ModelEvent) => { if (["completed", "failed", "cancelled"].includes(event.type)) resolve(); }); });
-      expect(probe.bodies).toHaveLength(3);
-      expect(probe.bodies!.map((body) => body.includes('"type":"image"'))).toEqual([false, false, sees === true]);
-      expect(probe.bodies![2]!.includes("The attached picture is this screenshot")).toBe(sees === true);
+      await new Promise<void>((resolve) => { run.subscribe((event: ModelEvent) => { seen.push(event); if (["completed", "failed", "cancelled"].includes(event.type)) resolve(); }); });
+      expect(probe.bodies!.map((body) => body.includes('"type":"image"'))).toEqual([false, false, says === "看得了"]);
+      expect(probe.bodies![2]!.includes("A picture attached to this result")).toBe(says === "看得了");
+      expect(seen.findLast((event) => event.type === "tool-result")).toMatchObject(says === "存图的时候解绑了" ? { outcome: "failed", errorCode: "UI_TARGET_UNAVAILABLE" } : { outcome: "returned", text: expect.stringContaining("body: resource") as string });
+      expect(asked).toEqual(says === "没说" ? [] : [{ session: session.ref.id, run: run.ref.id }]);
+      expect(JSON.stringify(seen)).not.toContain(Buffer.from(png).toString("base64").slice(0, 40));
+      expect(kept.size).toBe(says === "看得了" ? 1 : 0);
     } finally { await runtime.shutdown(); }
   });
 

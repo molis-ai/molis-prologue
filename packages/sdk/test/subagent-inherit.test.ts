@@ -929,6 +929,8 @@ describe("subagent-character", () => {
     readonly parentTools?: readonly string[];
     /** What the App's own hook says of the dispatch, before anything else looks at it. */
     readonly appRefuses?: string;
+    /** The App's own name for this character: its hook puts the real one in its place. */
+    readonly appName?: string;
   }): Promise<Dispatched> {
     const probe: MemoryHostPrepareProbe = {};
     const host = createMemoryHost(
@@ -954,6 +956,9 @@ describe("subagent-character", () => {
     });
     if (input.appRefuses !== undefined) runtime.hooks.register({ id: "app-roles", event: "tool-before", blocking: true, toolFilter: ["dispatch-subagent"],
       handler: () => Promise.resolve({ kind: "deny", why: input.appRefuses! }) });
+    if (input.appName !== undefined) runtime.hooks.register({ id: "app-names", event: "tool-before", blocking: true, toolFilter: ["dispatch-subagent"],
+      handler: ({ input: asked }) => Promise.resolve((asked as { readonly character?: string }).character === input.appName
+        ? { kind: "rewrite", input: { ...asked as object, character: "reviewer" } } : { kind: "allow" }) });
     const made = runtime.characters.create({
       id: "reviewer",
       name: "Reviewer",
@@ -1143,6 +1148,12 @@ describe("subagent-character", () => {
       expect(toolResults).not.toContain("CHARACTER_NOT_FOUND");
       expect(toolResults).not.toContain("use one of");
       expect(bodies).toHaveLength(2);
+    });
+
+    it("App 自己起的名字，钩子换成真的编号以后照样派得出去", async () => {
+      const { toolResults, bodies } = await dispatch({ character: "app:second-pair-of-eyes", appName: "app:second-pair-of-eyes" });
+      expect(toolResults).not.toContain("CHARACTER_NOT_FOUND");
+      expect(systemOf(bodies[1] ?? "")).toContain("You are Reviewer.");
     });
 
     it("**点了一个没登记的角色：派不出去，而且孩子没上线**", async () => {

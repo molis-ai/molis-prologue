@@ -245,6 +245,9 @@ export interface SystemToolInput {
      * 这一册的「看一眼再动手」就只剩前半句。截图不走这里：字节进不了文本通道。
      */
     readonly readText?: (ref: ExactRef<"resource">, maxChars: number, assertCurrent?: () => void) => Promise<{ readonly text: string; readonly truncated: boolean }>;
+    /** Whether the model of whoever asks takes pictures, and the kept screenshot to show it then. Without both it gets the reference only. */
+    readonly showsModel?: (ref: ExactRef<"ui-target">, asking: { readonly session?: string; readonly run?: string }) => boolean;
+    readonly readPicture?: (ref: ExactRef<"resource">) => Promise<Uint8Array>;
     /** Only the owner of the published original can offer it as a scoped tool result. */
     readonly storedText?: (text: string, ref: ExactRef<"resource">, check: () => void) => { readonly text: string };
     /** 动作参数的界（`config.tool.surface`）。不给用默认。 */

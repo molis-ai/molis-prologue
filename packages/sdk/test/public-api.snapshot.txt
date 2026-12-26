@@ -277,7 +277,6 @@ EffectivePermissions
 EffectKind
 effectKindOf
 EffectOrigin
-EffectProof
 EffectProposal
 EffectReceipt
 EffectRecoveryReport
@@ -2229,6 +2228,11 @@ export interface SystemToolInput {
             readonly text: string;
             readonly truncated: boolean;
         }>;
+        readonly showsModel?: (ref: ExactRef<"ui-target">, asking: {
+            readonly session?: string;
+            readonly run?: string;
+        }) => boolean;
+        readonly readPicture?: (ref: ExactRef<"resource">) => Promise<Uint8Array>;
         readonly storedText?: (text: string, ref: ExactRef<"resource">, check: () => void) => {
             readonly text: string;
         };
@@ -4834,7 +4838,7 @@ export interface EffectChain {
     }): Promise<EffectReceipt>;
     cancel(ref: ExactRef<"effect">): Promise<Effect>;
     inspectDispatch(ref: ExactRef<"effect">): Promise<DispatchReceipt>;
-    reconcile(ref: ExactRef<"effect">, proof: EffectProof): Promise<Effect>;
+    reconcile(ref: ExactRef<"effect">, proof: DispatchProof): Promise<Effect>;
     remember(rule: PolicyRule, options?: {
         readonly run?: ExactRef<"run">;
     }): void;
@@ -4847,7 +4851,7 @@ export interface EffectChain {
     readonly pendingRecoveryIssue: Error | undefined;
     readonly effectRecoveryIssue: Error | undefined;
     unreadableRecords?(): readonly UnreadableRecord[];
-    clearUnreadable?(ref: ExactRef<"effect"> | ExactRef<"pending">, proof?: EffectProof): Promise<void>;
+    clearUnreadable?(ref: ExactRef<"effect"> | ExactRef<"pending">, proof?: DispatchProof): Promise<void>;
     readRecovery(scope?: {
         readonly session: string;
     }): Promise<EffectRecoveryReport>;
@@ -4855,7 +4859,7 @@ export interface EffectChain {
 
 effect-policy/core/chain.d.ts :: EffectConfirmation
 export interface EffectConfirmation {
-    readonly by: "person" | "app";
+    readonly by: "person";
     readonly why?: string;
 }
 
@@ -4866,12 +4870,6 @@ export interface EffectGate {
     readonly approvalTtlMs?: number;
     readonly awaitApproval?: (effect: Effect, now: ClockReading) => Promise<Effect>;
 }
-
-effect-policy/core/chain.d.ts :: EffectProof
-export type EffectProof = DispatchProof | {
-    readonly kind: "app-confirmed-happened";
-    readonly why?: string;
-};
 
 effect-policy/core/chain.d.ts :: EffectProposal
 export interface EffectProposal {
@@ -14347,7 +14345,6 @@ export interface Observation {
     readonly takenAtMs: number;
     readonly expiresAtMs: number;
     readonly shrunkBy?: number;
-    readonly modelImage?: Uint8Array;
 }
 
 ui-control/core/surface.d.ts :: ObservationKind
@@ -14515,7 +14512,10 @@ export interface UiSurface {
     identity(): Promise<string>;
     scope(): Promise<string>;
     observe(kind: ObservationKind, expected: UiExpectedTarget): Promise<Uint8Array>;
-    showsModel?(): boolean;
+    showsModel?(asking: {
+        readonly session?: string;
+        readonly run?: string;
+    }): boolean;
     perform(action: UiAction, expected: UiExpectedTarget): Promise<void | UiActPicture>;
     close(): Promise<void>;
     readiness?(): Promise<UiReadiness>;

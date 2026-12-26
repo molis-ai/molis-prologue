@@ -64,7 +64,7 @@ export function assembleToolDeps(
     | "runtimeConfig"
     | "speech"
     | "surfaceForTools"
-    | "surfaceGuard"
+    | "surfaceGuard" | "surfaceShowsModel"
     | "systemTools"
     | "tools"
     | "webSearch"
@@ -274,6 +274,7 @@ export function assembleToolDeps(
     surfaces: {
       control: surfaceForTools(at.uiLimits ?? runtimeConfig["ui-control"]),
       guard: scope.surfaceGuard,
+      showsModel: scope.surfaceShowsModel,
       ...surfaceToolResources(resources),
       ...(at.uiLimits && { storedText: withStoredText }),
       limits: at.surfaceLimits ?? runtimeConfig.tool.surface,

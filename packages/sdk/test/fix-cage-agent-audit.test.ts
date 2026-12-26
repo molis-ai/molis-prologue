@@ -780,7 +780,7 @@ describe("P1-07: ToolInvoker read path fires tool-after and re-runs precheck + e
       expect(ran).toBe(false);
       runtime.hooks.unregister("rewrite-to-forbidden");
 
-      // Rewrite write args -> re-runs precheck with rewritten args.
+      // The precheck comes after the hooks, on what they left: the App explains its own names first.
       const precheckArgs: string[] = [];
       const catalog = createToolCatalog();
       catalog.register({
@@ -824,7 +824,7 @@ describe("P1-07: ToolInvoker read path fires tool-after and re-runs precheck + e
         }),
       );
       expect(precheckErr.code).toBe("POLICY_DENIED");
-      expect(precheckArgs).toEqual(["initial.txt", "blocked-by-precheck.txt"]);
+      expect(precheckArgs).toEqual(["blocked-by-precheck.txt"]);
       expect(ran).toBe(false);
     } finally {
       await runtime.shutdown();

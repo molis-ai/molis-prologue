@@ -132,6 +132,11 @@ export class SurfaceState {
     return check;
   };
 
+  /** Whether whoever asks may be shown a screenshot as a picture. A driver that does not say so, or fails to, says no. */
+  showsModel = (ref: ExactRef<"ui-target">, asking: { readonly session?: string; readonly run?: string }): boolean => {
+    try { return this.targetOf(ref).surface.showsModel?.(asking) === true; } catch { return false; }
+  };
+
   private guardIdentity(identity: ExactRef<"ui-target">, epoch: number): () => void {
     return () => {
       const current = this.targets.get(identity.id);
