@@ -380,7 +380,8 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
             const may = input.work.canUseObservation as typeof input.work.canUseObservation & { readonly [isToldText]?: (id: string) => boolean };
             const gone = may ? sources.filter(id => !may(id, now)) : [];
             if (gone.length > 0) {
-              textLost = gone.every(id => may?.[isToldText]?.(id) === true);
+              // Whatever else went with it reads as withdrawn in the next one, as it does between two requests.
+              textLost = gone.some(id => may?.[isToldText]?.(id) === true);
               throw createPrologueError("RESOURCE_NOT_PUBLISHED", "An observation was withdrawn before dispatch.");
             }
             if (thinking?.lost(now)) {

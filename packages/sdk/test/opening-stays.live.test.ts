@@ -167,6 +167,34 @@ it.each(PROTOCOLS.flatMap((protocol) => TAKEN_BACK.map((when) => [when, protocol
   }, { binds: protocol === "anthropic-compatible", dispatch: { beforeModelDispatch: async () => { asked += 1; const now = taking; taking = undefined; await now?.(); } } });
 });
 
+it("App 换了自己的打包器：中途收回照旧停在发出前，一个字不漏", async () => {
+  await bench("openai-compatible", async (one) => {
+    const contract = await text(one.runtime, "THE CONTRACT");
+    const seen = await one.run("FIRST TASK", [reading("a"), reading("b")], { ends: "failed", agent: { mount: { textResources: [{ ref: contract, as: "original", stays: "contract" }] } } }, (event, control) => {
+      if (event.type !== "tool-result") return;
+      control.pause();
+      void one.runtime.resources.revoke(contract).then(() => { control.resume(); });
+    });
+    expect(seen.at(-1)).toMatchObject({ type: "failed", error: { code: "RESOURCE_NOT_PUBLISHED" } });
+    expect(one.bodies).toHaveLength(1);
+  }, { slots: { "context-pack": { implementation: "replace", version: "1", impl: async (input: Parameters<typeof assembleAgentContext>[0]) => {
+    const packed = await assembleAgentContext(input);
+    return { ...packed, pack: { ...packed.pack, items: packed.pack.items.map(({ stays: _mark, ...item }) => item) } };
+  } } } });
+});
+
+it("请求正要发出时，资料和 AI 读过的一份长输出一起收回：两样都没有，接着做", async () => {
+  let taking: (() => Promise<void>) | undefined;
+  await bench("openai-compatible", async (one) => {
+    const contract = await text(one.runtime, "THE CONTRACT");
+    await one.run("FIRST TASK", [reading("a"), reading("b")], { agent: { mount: { textResources: [{ ref: contract, as: "original", stays: "contract" }] } } }, (event) => {
+      if (event.type === "tool-result" && event.resourceRef && !taking) { const { resourceRef } = event; taking = async () => { await one.runtime.resources.revoke(contract); await one.runtime.resources.revoke(resourceRef); }; }
+    });
+    expect(one.bodies.map((body) => /THE CONTRACT|A line/.test(JSON.stringify(body)))).toEqual([true, false, false]);
+    expect(last(one)).toContain("B line");
+  }, { lines: 9_000, dispatch: { beforeModelDispatch: async () => { const now = taking; taking = undefined; if (now) { taking = () => Promise.resolve(); await now(); } } } });
+});
+
 it.each(["摘要正要去写的时候", "摘要写好以后"])("整理上下文，%s撤了：看着它写的摘要不算数，接着做", async (when) => {
   let taking: (() => Promise<void>) | undefined;
   await bench("openai-compatible", async (one) => {
