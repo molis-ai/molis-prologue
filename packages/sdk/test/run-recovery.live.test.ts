@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, mkdirSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -879,17 +879,40 @@ describe("公开核对与中断收口", () => {
     } finally { await runtime.shutdown(); }
   }, 20_000);
 
-  it("真实写入后丢失派出回执仍为未知，不能靠点击核对重写结果", async () => {
+  it("真实写入后丢失派出回执：这一跑收得了口，那一笔仍是未知，不重写、不重放，整棵树照旧停写，直到人说清", async () => {
     const { temp, before } = await fromChild("unknown");
-    const runtime = await createRuntime({ app: APP, host: createNodeHost({ storageRoot: join(temp, "store") }), preset: "local-agent" });
+    const open = () => createRuntime({ app: APP, host: createNodeHost({ storageRoot: join(temp, "store") }), preset: "local-agent",
+      posture: { sandbox: "workspace-write" }, rules: [{ source: "user", effect: "allow", match: { what: "path", under: [] } }] });
+    let runtime = await open();
     const sessionRef = before.session as { kind: "session"; id: string; revision: number };
     const runRef = before.run as { kind: "run"; id: string; revision: number };
+    const at = (name: string) => readFileSync(join(temp, "project", name), "utf8");
+    writeFileSync(join(temp, "project", "other.txt"), "before\n");
+    const another = async () => {
+      const rootRef = (await runtime.workspace.authorize({ path: join(temp, "project") })).ref;
+      const mutator = runtime.createMutator({ rootRef, mode: "build", sessionId: sessionRef.id });
+      return mutator.applyPatch(await mutator.preparePatch({ path: "other.txt", nextText: "after\n" }), await runtime.readClock());
+    };
     try {
-      const report = await runtime.sessions.inspectRecovery(sessionRef);
-      expect(report.runs[0]).toMatchObject({ canClose: false, operations: [{ outcome: "unknown" }] });
-      await expect(runtime.sessions.recoverRun(sessionRef, runRef, report.runs[0]!.version)).rejects.toMatchObject({ code: "EFFECT_RECONCILE_REQUIRED" });
-      await expect((await runtime.sessions.open(sessionRef))!.terminalRuns()).resolves.toEqual([]);
-      expect(readFileSync(join(temp, "project", "value.txt"), "utf8")).toBe("after\n");
+      const [run] = (await runtime.sessions.inspectRecovery(sessionRef)).runs;
+      expect(run).toMatchObject({ canClose: true, blockers: [], operations: [{ outcome: "unknown" }] });
+      expect((await runtime.sessions.recoverRun(sessionRef, runRef, run!.version)).runs).toEqual([]);
+      await runtime.shutdown();
+      runtime = await open();
+      const session = (await runtime.sessions.open(sessionRef))!;
+      expect(await session.terminalRuns()).toEqual([runRef]);
+      const events = await session.replay(runRef);
+      expect(events.find(event => event.type === "run-recovered")).toMatchObject({ operations: [{ outcome: "unknown" }] });
+      expect(events.at(-1)).toMatchObject({ type: "failed", error: { code: "EFFECT_RECONCILE_REQUIRED" } });
+      const recovery = (await session.conversation()).turns.flatMap(turn => turn.entries).find(entry => entry.kind === "recovery");
+      expect(recovery).toMatchObject({ text: expect.stringContaining("may or may not have happened") });
+      const held = (await runtime.effects.readRecovery({ session: sessionRef.id })).effects;
+      expect(held).toMatchObject([{ state: "reconcile-required" }]);
+      await expect(another()).rejects.toMatchObject({ code: "EFFECT_PAUSED_FOR_RECONCILE" });
+      expect([at("value.txt"), at("other.txt")]).toEqual(["after\n", "before\n"]);
+      await runtime.effects.reconcile(held[0]!.ref, { kind: "person-confirmed-happened" });
+      await another();
+      expect([at("value.txt"), at("other.txt")]).toEqual(["after\n", "after\n"]);
     } finally { await runtime.shutdown(); }
   }, 20_000);
 });
