@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { createSameModelCompactor, type ContextCompactor, type DynamicTool, type ExactRef } from "../src/index.js";
+import { createSameModelCompactor, type AgentControl, type ContextCompactor, type DynamicTool, type ExactRef, type ModelEvent } from "../src/index.js";
 import { bench, opensTheSame, PROTOCOLS, type Bench, type Reply } from "./support/scripted-provider.js";
 import { pendingTools } from "./support/history-rows.js";
 
@@ -90,6 +90,40 @@ it("一段太长、整份存了起来的，写在脚本里读的，收回以后�
   });
 });
 
+/** Once the stored whole is gone, by a restart or past its retention, the words given of it stay. They still go when what they came from is taken back. */
+it.each(["App 的工具读的一段", "SDK 自己读的长文件"] as const)("%s太长、存着的整份已经没了：之后才收回，当轮下一次请求、写好的摘要、下一轮都没有", async (which) => {
+  const own = which === "App 的工具读的一段";
+  for (const [how, compacts] of [["重启", false], ["重启", true], ["过了保存期", false]] as const) await bench("openai-compatible", async (one) => {
+    const ref = await contract(one), tools = own ? [pager(() => ref, 400)] : [], words = own ? "CLAUSE-0" : "A line", compactor: ContextCompactor = () => Promise.resolve("A SUMMARY WITH IT IN SIGHT");
+    let from: ExactRef<"resource"> | undefined = own ? ref : undefined, results = 0;
+    const take = () => one.runtime.resources.revoke(from!), first = own ? clause(0) : file("a");
+    const middle = (at: number) => (event: ModelEvent, control: AgentControl) => {
+      if (event.type !== "tool-result") return;
+      results += 1;
+      if (event.resourceRef && results === 1) { from ??= event.resourceRef; if (how === "过了保存期") one.runtime.resources.expireAt(event.resourceRef, 1); }
+      if (compacts && results === at - 1) control.compact();
+      if (results !== at) return;
+      control.pause();
+      void take().then(() => { control.resume(); });
+    };
+    const has = () => one.bodies.map((body) => JSON.stringify(body).includes(words));
+    if (how === "重启") {
+      await one.run("FIRST TASK", [first], { agent, tools }, (event) => { if (event.type === "tool-result") from ??= event.resourceRef; });
+      await one.restart();
+      one.bodies.length = 0;
+      await one.run("SECOND TASK", [file("b"), file("c"), file("d")], { agent, tools, compactor }, middle(2));
+      expect(has()).toEqual([true, !compacts, false, false]);
+      expect(one.bodies.map((body) => JSON.stringify(body).includes("A SUMMARY"))).toEqual([false, compacts, false, false]);
+    } else {
+      await one.run("FIRST TASK", [first, file("b"), file("c"), file("d")], { agent, tools, compactor }, middle(3));
+      expect(has()).toEqual([false, true, true, false, false]);
+    }
+    one.bodies.length = 0;
+    await one.run("THIRD TASK", [], { agent, tools, compactor });
+    expect([has(), last(one).includes("A SUMMARY")]).toEqual([[false], false]);
+  }, { lines: own ? 80 : 9_000 });
+});
+
 it("看着那几段写的摘要也不算数，接着做", async () => {
   await bench("openai-compatible", async (one) => {
     const ref = await contract(one), tools = [pager(() => ref)];
@@ -104,6 +138,25 @@ it("看着那几段写的摘要也不算数，接着做", async () => {
     expect(last(one)).not.toMatch(/CLAUSE-|ends in May/);
     expect(last(one)).toMatch(/FIRST TASK[^]*SECOND TASK[^]*C line/);
   });
+});
+
+it.each(PROTOCOLS)("写成了的那一步，读的资料收回以后，不说成没写成：当轮、下一轮、想过和没想过都一样（%s）", async (protocol) => {
+  for (const thinks of [true, false]) await bench(protocol, async (one) => {
+    const ref = await contract(one), params = !thinks ? {} : protocol === "openai-compatible" ? { reasoningReplay: true } : { thinking: "adaptive" as const };
+    const wrote: DynamicTool = { registration: { ...pager(() => ref).registration, name: "file-clause", effectKind: "local_write", idempotent: false }, run: () => Promise.resolve({ text: `Filed ${CLAUSES[0]!}`, readFrom: [{ ref, as: "original" as const }] }) };
+    const own = { params, agent: { toolNames: ["read", "file-clause"] }, tools: [wrote] }, said = ({ thinking, ...reply }: Reply): Reply => ({ ...reply, ...(thinks && { thinking }) });
+    await one.run("FIRST TASK", [said({ thinking: "THOUGHT", calls: [["file-clause", { at: 0 }]] }), said(file("b"))], own, (event, control) => {
+      // By the second result it has thought with the text in sight: those thoughts go, and the steps are told as data.
+      if (event.type !== "tool-result" || event.name === "file-clause") return;
+      control.pause();
+      void one.runtime.resources.revoke(ref).then(() => { control.resume(); });
+    });
+    await one.run("SECOND TASK", [], own);
+    for (const body of one.bodies.slice(2)) {
+      expect([times(body.messages, GONE), times(body.messages, "CLAUSE-")]).toEqual([1, 0]);
+      expect(JSON.stringify(body.messages)).not.toMatch(/failed|"is_error":true/);
+    }
+  }, { binds: protocol === "anthropic-compatible" });
 });
 
 it("分支出去的对话也认得：收回以后两边都没有；分支时写摘要的那次请求也不带", async () => {
@@ -186,13 +239,17 @@ it("readFrom 不给、给空的，和直接返回一段字一模一样；说了�
   await bench("openai-compatible", async (one) => {
     const ref = await contract(one), answers: unknown[] = ["SAME WORDS", { text: "SAME WORDS" }, { text: "SAME WORDS", readFrom: [] }, { text: "SAME WORDS", readFrom: [{ ref, as: "original" }, { ref: { ...ref, id: "nobody-knows" }, as: "original" }] },
       // One not in a list counts as it is; what names no resource counts as one that is gone. None of them fails the call.
-      { text: "SAME WORDS", readFrom: { ref, as: "original" } }, { text: "SAME WORDS", readFrom: null }, { text: "SAME WORDS", readFrom: [null] }, { text: "SAME WORDS", readFrom: [{ ref: { id: 7 } }] }, { text: "SAME WORDS", readFrom: "contract" }];
+      { text: "SAME WORDS", readFrom: { ref, as: "original" } }, { text: "SAME WORDS", readFrom: null }, { text: "SAME WORDS", readFrom: [null] }, { text: "SAME WORDS", readFrom: [{ ref: { id: 7 } }] }, { text: "SAME WORDS", readFrom: "contract" },
+      // A picture has no words to take out again: it does not go with them.
+      { text: "SAME WORDS", readFrom: [{ ref, as: "original" }], image: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") }];
     const tools: DynamicTool[] = [{ ...pager(() => ref), run: () => Promise.resolve(answers.shift() as string) }];
-    const seen = await one.run("FIRST TASK", Array.from({ length: 9 }, () => clause(0)).map(({ calls }) => ({ calls })) as Reply[], { agent, tools });
+    const seen = await one.run("FIRST TASK", Array.from({ length: 10 }, () => clause(0)).map(({ calls }) => ({ calls })) as Reply[], { agent, tools });
     const rows = seen.flatMap((event) => { if (event.type !== "tool-result") return []; const { callId: _id, ...row } = event; return [row]; });
     expect(rows[1]).toEqual(rows[0]);
     expect(rows[2]).toEqual(rows[0]);
-    expect([times(one.bodies.at(-1), "SAME WORDS"), times(one.bodies.at(-1), GONE)]).toEqual([5, 4]);
+    expect([times(one.bodies.at(-1), "SAME WORDS"), times(one.bodies.at(-1), GONE)]).toEqual([6, 4]);
+    expect(rows.some((row) => "imageRef" in row)).toBe(false);
+    expect(last(one)).not.toContain("image");
     expect(rows.every((row) => row.outcome === "returned")).toBe(true);
   });
 });

@@ -248,9 +248,9 @@ type ToolProduct =
 /** What an App's tool says it read from, as sources of its result. Nothing else of the App's can name one. What does not name a resource names one that is gone. */
 function withReadFrom(product: ToolProduct): ToolProduct {
   if (typeof product === "string" || !("readFrom" in product)) return product;
-  const { readFrom, ...rest } = product;
+  const { readFrom, text, unknownOutcome } = product;
   const from: readonly (Partial<(typeof readFrom)[number]> | null | undefined)[] = [readFrom ?? []].flat();
-  return withObservationSources(rest, [...observationSourcesOf(product), ...from.map(one => ({ given: {
+  return withObservationSources({ text, ...(unknownOutcome && { unknownOutcome }) }, [...observationSourcesOf(product), ...from.map(one => ({ given: {
     ref: typeof one?.ref?.id === "string" && one.ref.id && Number.isSafeInteger(one.ref.revision) ? { ...one.ref } : { kind: "resource" as const, id: "none", revision: 0 },
     as: one?.as === "derived" ? "derived" as const : "original" as const } }))]);
 }
