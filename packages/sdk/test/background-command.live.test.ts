@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createReminderFeed } from "../src/context/core/index.js";
 import { scriptedNodeHost } from "./support/node-fixture.js";
 import { boardOf } from "./support/boards.js";
 import { createNodeHost } from "../src/node.js";
@@ -461,13 +462,14 @@ it.each([undefined, "  why\n  "])("停泊真实进程保留显式等待原因，
   } finally { await runtime.shutdown(); }
 }, 15000);
 
-it.each(["continue", "await", "next-run"] as const)("only delivered command exits are consumed (%s)", async action => {
+it.each((["continue", "await", "next-run"] as const).flatMap(action => (["injections", "reminders"] as const).map(way => [action, way] as const)))("only delivered command exits are consumed (%s, a loop of the App's that reads %s)", async (action, way) => {
   const seen: string[] = [], ids: string[] = [];
   const runLoop: AgentLoop = async loop => {
     const invoke = async (name: string, args: Record<string, unknown>) => loop.work.invoker.invoke({
       request: { name, args }, now: await loop.run.now(), recheck: () => true, run: loop.work.runTool,
     });
-    const told = async () => (await loop.recipe.receiveInjections!()).map(note => note.text).join("\n");
+    const remind = createReminderFeed(loop.work.reminders, loop.work.reminderLimits);
+    const told = async () => way === "reminders" ? remind("", true) : (await loop.recipe.receiveInjections!()).map(note => note.text).join("\n");
     const firstRun = !ids.length;
     if (firstRun) {
       for (const message of ["one", "two"]) {

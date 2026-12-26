@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
-import { createLocalMemoryAuthority, type ExactRef, type ModelEvent, type Runtime } from "../src/index.js";
+import { createLocalMemoryAuthority, createSameModelCompactor, type ContextCompactor, type ExactRef, type ModelEvent, type Runtime } from "../src/index.js";
 import { assembleAgentContext } from "../src/agent/core/agent-context.js";
 import { releaseHistory } from "../src/agent/core/release-history.js";
 import type { AgentHistoryRecord } from "../src/agent/core/compaction-history.js";
@@ -134,6 +134,72 @@ it("跑到一半撤的，从下一次请求起就没有；同一段字还有另�
     expect(JSON.stringify(one.bodies[from])).toMatch(/BOARD ONE[^]*OLD NOTES/);
     expect(last(one)).toContain("BOARD ONE");
     expect(last(one)).not.toContain("OLD NOTES");
+  });
+});
+
+/** When the App takes back what it gave this very Run: between two requests, or as one is about to go out, in its own check before every send. */
+const TAKEN_BACK = ["两次请求之间", "请求正要发出的那一刻"] as const;
+it.each(PROTOCOLS.flatMap((protocol) => TAKEN_BACK.map((when) => [when, protocol] as const)))("这一跑自己挂的资料，%s撤了：接着做，往后的请求里没有它，看过它想的也没有，下一跑也没有（%s）", async (when, protocol) => {
+  const params = protocol === "openai-compatible" ? { reasoningReplay: true } : { thinking: "adaptive" as const };
+  const thinking = (name: string) => reading(name, { thinking: `THOUGHT ${name}` });
+  let asked = 0, taking: (() => Promise<void>) | undefined;
+  await bench(protocol, async (one) => {
+    const contract = await text(one.runtime, "THE CONTRACT"), notes = await text(one.runtime, "THE NOTES");
+    const mount = { textResources: [{ ref: contract, as: "original" as const, stays: "contract" }, { ref: notes, as: "original" as const, stays: "notes" }] };
+    const take = () => one.runtime.resources.revoke(contract);
+    const seen = await one.run("FIRST TASK", [thinking("a"), thinking("b"), thinking("c")], { params, agent: { mount } }, (event, control) => {
+      if (event.type !== "tool-result" || !JSON.stringify(event).includes("B line")) return;
+      if (when === "请求正要发出的那一刻") { taking = take; return; }
+      control.pause();
+      void take().then(() => { control.resume(); });
+    });
+    // Two requests with it, two without: none was sent that still had it, and none was sent twice.
+    expect(one.bodies.map((body) => JSON.stringify(body).includes("THE CONTRACT"))).toEqual([true, true, false, false]);
+    expect(JSON.stringify(one.bodies[2])).not.toContain("THOUGHT");
+    expect(last(one)).toMatch(/THE NOTES[^]*THOUGHT c/);
+    expect(seen.filter((event) => event.type === "tool-result")).toHaveLength(3);
+    if (when === "请求正要发出的那一刻") expect(asked).toBe(5);
+    const first = one.bodies.length - 1;
+    await one.run("SECOND TASK", [], { params });
+    opensTheSame(one, first);
+    expect(last(one)).not.toContain("THE CONTRACT");
+    expect(one.refused).toEqual([]);
+  }, { binds: protocol === "anthropic-compatible", dispatch: { beforeNetworkDispatch: async () => { asked += 1; const now = taking; taking = undefined; await now?.(); } } });
+});
+
+it.each(["摘要正要去写的时候", "摘要写好以后"])("整理上下文，%s撤了：看着它写的摘要不算数，接着做", async (when) => {
+  let taking: (() => Promise<void>) | undefined;
+  await bench("openai-compatible", async (one) => {
+    const contract = await text(one.runtime, "THE CONTRACT"), agent = { mount: { textResources: [{ ref: contract, as: "original" as const, stays: "contract" }] } };
+    const take = () => one.runtime.resources.revoke(contract), late = when === "摘要写好以后";
+    const compactor: ContextCompactor = (request) => { if (!late) taking = take; return write(request); };
+    const write: ContextCompactor = (request) => createSameModelCompactor({ sessions: () => one.runtime.sessions, target: () => ({ protocol: "openai-compatible", model: "m", ...one.at }) })(request);
+    await one.run("FIRST TASK", [reading("a")], { agent });
+    const from = one.bodies.length, written = late ? [{ text: "SUMMARY: THE CONTRACT ENDS IN MAY" }] : [];
+    let results = 0;
+    const seen = await one.run("SECOND TASK", [reading("a"), reading("b"), ...written, reading("c"), reading("d")], { compactor, agent }, (event, control) => {
+      if (event.type === "tool-result" && (results += 1) === 2) control.compact();
+      if (event.type === "compacted" && late) taking = take;
+    });
+    expect(seen.some((event) => event.type === "compacted")).toBe(late);
+    // The two before it was taken back, and the summary's own request when that went out in time.
+    expect(one.bodies.slice(from).map((body) => JSON.stringify(body).includes("THE CONTRACT"))).toEqual([true, true, ...written.map(() => true), false, false, false]);
+    expect(last(one)).toMatch(/SECOND TASK[^]*D line/);
+    await one.run("THIRD TASK", [], { compactor });
+    expect(last(one)).not.toContain("THE CONTRACT");
+  }, { dispatch: { beforeNetworkDispatch: async () => { const now = taking; taking = undefined; await now?.(); } } });
+});
+
+it("没起名字、只借给这一跑的资料撤了：照旧停下，一个字不发", async () => {
+  await bench("openai-compatible", async (one) => {
+    const passing = await text(one.runtime, "ONLY NOW");
+    const seen = await one.run("FIRST TASK", [reading("a"), reading("b")], { ends: "failed", agent: { mount: { textResources: [{ ref: passing, as: "original" }] } } }, (event, control) => {
+      if (event.type !== "tool-result") return;
+      control.pause();
+      void one.runtime.resources.revoke(passing).then(() => { control.resume(); });
+    });
+    expect(seen.at(-1)).toMatchObject({ type: "failed", error: { code: "RESOURCE_NOT_PUBLISHED" } });
+    expect(one.bodies).toHaveLength(1);
   });
 });
 

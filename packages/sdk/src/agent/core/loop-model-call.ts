@@ -35,6 +35,7 @@ import { sentHistoryOf, type LoopScope, type TurnState, type TurnStep } from "./
 import { frontsOf, projectDialogue } from "./model-dialogue.js";
 
 import { refreshMemoryHistory, refreshObservations } from "./loop-boundary.js";
+import { isToldText } from "./opening-told.js";
 import { leaveUnbound, thoughtOver } from "./thinking.js";
 
 /** 对方说放不下时，下一次最多送刚才那一份的多少。 */
@@ -336,7 +337,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
   const attachments = windowSubstitutions.length
     ? [...bound.substitutions, ...windowSubstitutions] : bound.substitutions;
   state.generationInterrupted = false;
-  let thinkingLost = false, thinkingSent = false;
+  let thinkingLost = false, thinkingSent = false, textLost = false;
   const result = await sendModelAttempts({
     start: input.recipe.start, primary: state.currentTarget, host: input.wire.host,
     retry: { policy: input.wire.retry, random: input.wire.random }, answers: input.wire.answers,
@@ -376,7 +377,10 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
             if (!skills.every(available => available())) {
               throw createPrologueError("SKILL_NOT_FOUND", "A skill was withdrawn before dispatch.");
             }
-            if (input.work.canUseObservation && !sources.every(id => input.work.canUseObservation!(id, now))) {
+            const may = input.work.canUseObservation as typeof input.work.canUseObservation & { readonly [isToldText]?: (id: string) => boolean };
+            const gone = may ? sources.filter(id => !may(id, now)) : [];
+            if (gone.length > 0) {
+              textLost = gone.every(id => may?.[isToldText]?.(id) === true);
               throw createPrologueError("RESOURCE_NOT_PUBLISHED", "An observation was withdrawn before dispatch.");
             }
             if (thinking?.lost(now)) {
@@ -424,9 +428,9 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
   // The provider answered nothing but 400: the reasoning may no longer fit what is around it in some way not seen from here.
   const refused = terminal.type === "failed" && thinkingSent && result.noAnswerBytes && terminal.error.status === 400 && !isContextOverflow(terminal.error);
   if (refused) dropAllThinking();
-  if (terminal.type === "failed" && (thinkingLost || refused)) {
-    // Write the request again, without the reasoning: the next one carries none, so this happens once. The turn produced nothing
-    // and is not counted.
+  if (terminal.type === "failed" && (thinkingLost || textLost || refused)) {
+    // Write the request again, without the reasoning, or without the text that was taken back: the next one carries none of it, so
+    // this happens once for each. The turn produced nothing and is not counted.
     state.turn -= 1;
     budget.turnResampled();
     return "next";
