@@ -329,41 +329,32 @@ describe("写完文件之后，检查器报的那几条", () => {
      */
     const sent = await checked(2);
     expect(sent).toHaveLength(2);
-    expect(sent[1]).toContain("system-reminder");
-    expect(sent[1]).toContain("[diagnostic]");
-    expect(sent[1]).toContain(String.raw`\"status\":\"exit 2\"`);
+    expect(sent[1]).toContain(String.raw`exit 2\nstdout:\na.ts(3,1): error TS2304`);
+    // 结果自己说了，不再另附一句：那一句只在当场有，下一跑从这里开始就对不上缓存。
+    expect(sent[1]).not.toContain("system-reminder");
   }, 40_000);
 
-  it("**同一条不跟着每次调用重复**", async () => {
-    /*
-     * 报全量的话，同一条诊断会跟着每一次工具调用重复出现，几轮之后
-     * 模型看到的大半是它已经知道的事。
-     */
+  it("**一条检查只说一遍**", async () => {
     const sent = await checked(2, { turns: 3 });
-    const last = sent[sent.length - 1] ?? "";
-    /*
-     * 三条检查、三条诊断，一条对一次。**每次只报那一次的新回执**，
-     * 不是把前面报过的又搬一遍（那样会是 1+2+3=6 条）。
-     */
-    expect(last.split("[diagnostic]").length - 1).toBe(3);
+    expect(sent.at(-1)!.split("error TS2304").length - 1).toBe(3);
   }, 40_000);
 
-  it("**超时的也算一条诊断**", async () => {
+  it("**超时的也说得出来**", async () => {
     // 「跑了但没跑完」和「跑完了但失败」对模型是同一件事：那条检查
     // 没有可用的结果，而它多半以为有。
     const sent = await checked(0, { timedOut: true });
-    expect(sent[sent.length - 1]).toContain(String.raw`\"status\":\"exit timed-out\"`);
+    expect(sent.at(-1)).toContain("exit timed-out");
   }, 40_000);
 
   it("**通过的那次不打扰**", async () => {
     // 通过是好消息，但它不需要模型做什么。
     const sent = await checked(0);
-    expect(sent[1]).not.toContain("[diagnostic]");
+    expect(sent[1]).not.toContain("system-reminder");
   }, 40_000);
 });
 
 describe("真进程被一个信号结束了（真实 Node Host）", () => {
-  it("提醒和工具结果都保留 Host 实际交回的退出状态", async () => {
+  it("工具结果保留 Host 实际交回的退出状态，只说一遍", async () => {
     const project = mkdtempSync(join(tmpdir(), "rm-signal-"));
     const store = mkdtempSync(join(tmpdir(), "rm-signal-store-"));
     const node = createNodeHost({ storageRoot: store });
@@ -427,10 +418,7 @@ describe("真进程被一个信号结束了（真实 Node Host）", () => {
       const numeric = process.platform === "linux" && runtime.capabilities.sandbox === "present";
       expect(result.text).toBe(numeric ? "exit 137" : "exit none (a signal ended it)");
       expect(sent).toHaveLength(2);
-      expect(sent[1]).toContain("[diagnostic]");
-      expect(sent[1]).toContain(numeric
-        ? String.raw`\"status\":\"exit 137\",\"exitCode\":137`
-        : String.raw`\"status\":\"exit none (a signal ended it)\",\"exitCode\":null`);
+      expect(sent[1]!.split(result.text).length - 1).toBe(1);
       expect(sent[1]).not.toContain("exited");
       expect(sent[1]).not.toContain("unknown");
     } finally {

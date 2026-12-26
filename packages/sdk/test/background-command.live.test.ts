@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createReminderFeed } from "../src/context/core/index.js";
+import { dispatchReceipt } from "../src/agent/core/index.js";
 import { scriptedNodeHost } from "./support/node-fixture.js";
 import { boardOf } from "./support/boards.js";
 import { createNodeHost } from "../src/node.js";
@@ -468,7 +468,11 @@ it.each(["continue", "await", "next-run"] as const)("only delivered command exit
     const invoke = async (name: string, args: Record<string, unknown>) => loop.work.invoker.invoke({
       request: { name, args }, now: await loop.run.now(), recheck: () => true, run: loop.work.runTool,
     });
-    const remind = createReminderFeed(loop.work.reminders, loop.work.reminderLimits);
+    const told = async () => {
+      const notes = await loop.recipe.receiveInjections!();
+      for (const note of notes) note[dispatchReceipt]?.acknowledge?.();
+      return notes.map(note => note.text).join("\n");
+    };
     const firstRun = !ids.length;
     if (firstRun) {
       for (const message of ["one", "two"]) {
@@ -477,10 +481,10 @@ it.each(["continue", "await", "next-run"] as const)("only delivered command exit
         ids.push(task.id);
         await runtime.background.wait({ ids: [task.id], until: "exit", timeoutMs: 5000 });
       }
-      seen.push(remind("first", true));
+      seen.push(await told());
       if (action === "await") await invoke("await-commands", { handles: [ids[1]], until: "exit", timeoutMs: 5000 });
     }
-    if (action !== "next-run" || !firstRun) seen.push(remind("second", true));
+    if (action !== "next-run" || !firstRun) seen.push(await told());
     loop.run.emit({ type: "completed" });
   };
   const runtime = await createRuntime({
@@ -510,7 +514,7 @@ it.each(["continue", "await", "next-run"] as const)("only delivered command exit
     expect(ids).toHaveLength(2);
     expect(seen[0]).toContain(ids[0]);
     expect(seen[0]).not.toContain(ids[1]);
-    if (action === "await") expect(seen[1]).toBe("second");
+    if (action === "await") expect(seen[1]).toBe("");
     else expect(seen[1]).toContain(ids[1]);
     expect(seen[1]).not.toContain(ids[0]);
   } finally { await runtime.shutdown(); }
@@ -563,8 +567,6 @@ it("a last tool turn cannot consume an exit that no model request ever carried",
     expect(sent).toHaveLength(6);
     expect(id).not.toBe("");
     const notice = "Background command " + id + " (";
-    expect(sent[1]).not.toContain(notice);
-    expect(sent[3]?.includes(notice)).toBe(true);
-    expect(sent[5]).not.toContain(notice);
+    expect(sent.map(body => body.split(notice).length - 1)).toEqual([0, 0, 1, 1, 0, 0]);
   } finally { await runtime.shutdown(); }
 });

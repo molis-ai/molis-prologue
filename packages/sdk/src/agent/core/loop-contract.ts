@@ -26,7 +26,7 @@ import type {
   MemoryMessageProjection, ContextMemoryReference,
   TokenCounter,
   MicroCompactionLimits,
-  RunReminderSources,
+  ReminderSources,
   ReminderLimits,
 } from "../../context/core/index.js";
 import type { BoundAttachments } from "../../resource/core/index.js";
@@ -185,7 +185,7 @@ export interface AgentLoopInput {
      * **不给就一条都不附**——不造一个「默认提醒源」：那样的话，
      * 一个没接提醒的 App 会莫名其妙看见一段谁也没写的话。
      */
-    readonly reminders?: RunReminderSources;
+    readonly reminders?: ReminderSources;
     readonly reminderLimits?: ReminderLimits;
   };
   /** 谁在拦：人的控制、护栏。 */

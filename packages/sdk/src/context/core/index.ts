@@ -138,6 +138,5 @@ export {
   type ReminderKind,
   type ReminderLimits,
   type ReminderSources,
-  type RunReminderSources,
 } from "./reminder.js";
 export { type CompactionModelRun, collectSummary, cancelledSummary } from "./summary-run.js";

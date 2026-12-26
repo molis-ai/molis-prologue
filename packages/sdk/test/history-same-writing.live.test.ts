@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { bench, opensTheSame, PROTOCOLS, read, shared, type Bench, type Reply } from "./support/scripted-provider.js";
 import { sessionCommands } from "../src/session/core/index.js";
+import { createMemorySurface } from "../src/testing/api/index.js";
 import { boardOf } from "./support/boards.js";
 import { dialogue, pendingTools } from "./support/history-rows.js";
 
@@ -32,6 +33,47 @@ it.each(PROTOCOLS)("上一跑的步骤、补的话、被打回后接着说的，
     await one.run("THIRD TASK", []);
     opensTheSame(one, second);
   }, { objectiveVerifiers: { done: () => ({ status: ++checks === 1 ? "continue" : "met" }) } });
+});
+
+it.each(PROTOCOLS)("命令没做成、后台命令自己结束了：下一跑还在原处，一个字不差，也只说一遍（%s）", async (protocol) => {
+  const shell = (script: string) => ({ executable: "sh", argv: ["-c", script] }), extra = { agent: { toolNames: ["read", "run-command", "start-command"] } };
+  await bench(protocol, async (one) => {
+    const ends = async () => { await one.runtime.background.wait({ ids: one.runtime.background.list({ running: true }).map((task) => task.id), until: "exit", timeoutMs: 5_000 }); };
+    const times = (at: number, words: string) => JSON.stringify(one.bodies[at]).split(words).length - 1;
+    await one.run("FIRST TASK", [
+      { calls: [["run-command", shell("printf 'BRO%s' KEN >&2; exit 3")]] },
+      { calls: [["start-command", shell("exit 4")]] }, { calls: [["run-command", shell("sleep 0.5")]] },
+      { calls: [["read", { path: "a.txt" }]] }, { calls: [["start-command", shell("sleep 30")]] },
+    ], extra);
+    const first = one.bodies.length - 1;
+    expect(times(first, "BROKEN")).toBe(1);
+    expect(times(first, "with exit 4")).toBe(1);
+    await ends();
+    // Stopped with its Run, after the last request: the next Run is the first to hear of it.
+    await one.run("SECOND TASK", [{ calls: [["read", { path: "b.txt" }]] }], extra);
+    opensTheSame(one, first);
+    const second = one.bodies.length - 1;
+    await one.run("THIRD TASK", [], extra);
+    opensTheSame(one, second);
+    expect(times(first, "Background command")).toBe(1);
+    expect(["BROKEN", "with exit 4", "Background command"].map((words) => times(one.bodies.length - 1, words))).toEqual([1, 1, 2]);
+  });
+});
+
+it.each(PROTOCOLS.flatMap((protocol) => ["短页面", "长页面"].map((page) => [page, protocol] as const)))("界面上读到的字，界面收走之后下一跑照样在，想过的也还在；整页翻不了了（%s，%s）", async (page, protocol) => {
+  const params = protocol === "openai-compatible" ? { reasoningReplay: true } : { thinking: "adaptive" as const };
+  const extra = { params, agent: { toolNames: ["read", "read-resource", "surface-observe"] } };
+  await bench(protocol, async (one) => {
+    const text = page === "短页面" ? "PAGE WORDS" : `PAGE WORDS ${"filler ".repeat(9_000)}`;
+    const { ref } = one.runtime.surfaces.attach(createMemorySurface({ scope: "https://example.test", bytes: { dom: new TextEncoder().encode(text) } }), { owner: one.session.ref });
+    const seen = await one.run("FIRST TASK", [{ thinking: "THOUGHT one", calls: [["surface-observe", { target: ref.id, kind: "dom" }]] }, { thinking: "THOUGHT two", calls: [["read", { path: "a.txt" }]] }], extra);
+    const first = one.bodies.length - 1, body = /body: resource (\S+)/.exec(JSON.stringify(seen))![1]!.replace(/\\n.*/u, "");
+    await one.runtime.surfaces.detach(ref);
+    const next = await one.run("SECOND TASK", [{ calls: [["read-resource", { resource: body }]] }], extra);
+    opensTheSame(one, first);
+    expect(JSON.stringify(one.bodies.at(-1))).toMatch(/PAGE WORDS[^]*THOUGHT two/);
+    expect(next.find((event) => event.type === "tool-result")).toMatchObject({ outcome: "failed", errorCode: "RESOURCE_NOT_PUBLISHED" });
+  }, { binds: protocol === "anthropic-compatible" });
 });
 
 it.each(PROTOCOLS)("旧结果收成短标记、整理过的历史，下一跑也接得上同一份（%s）", async (protocol) => {

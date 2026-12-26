@@ -351,7 +351,7 @@ export function filterRunHistory(history: AgentHistoryRecord[], dropped: readonl
       }
     } else if (dropped.includes("reasoning")) record = answersOnly(record);
     if (reminders && record.reminderStart !== undefined) {
-      const { reminderStart, [dispatchReceipt]: _unreported, ...plain } = record;
+      const { reminderStart, ...plain } = record;
       record = { ...plain, text: record.text.slice(0, reminderStart) };
     }
     const kind = record.kind === "tool-result" || record.source === "tool-result" || record.toolCall

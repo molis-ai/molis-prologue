@@ -141,52 +141,18 @@ export function buildReminders(
   };
 }
 
-export interface RunReminderSources extends ReminderSources {
-  /** The Session owns unread exits. A later explicit wait can acknowledge them between observations. */
-  readonly unreadBackground?: () => readonly { readonly id: string; readonly text: string; readonly acknowledge: () => void }[];
-}
-
 /** Each Run owns the items waiting for space in a later observation. Never persist reminder prose. */
-export function createReminderFeed(sources?: RunReminderSources, limits = DEFAULT_REMINDER_LIMITS) {
+export function createReminderFeed(sources?: ReminderSources, limits = DEFAULT_REMINDER_LIMITS) {
   let pending: Reminder[] = [];
-  const selected = new Map<string, () => boolean>();
-  return (observation: string, includeSkills: boolean, defer?: (acknowledge: () => void) => (() => boolean) | void): string => {
+  return (observation: string, includeSkills: boolean): string => {
     if (!sources || !limits.maxCount || !limits.maxCharsPerReminder || !limits.maxTotalChars) return observation;
     try {
-      const fresh = collectReminders(includeSkills ? sources : { ...sources, skills: () => [] });
-      for (const item of fresh) pending.push(item);
-      const exits = sources.unreadBackground?.() ?? [];
-      if (!pending.length && !exits.length) return observation;
-      const eligible = pending.filter(item => includeSkills || item.kind !== "skill");
-      const offered = new Map<Reminder, typeof exits[number]>();
-      for (const exit of exits) {
-        const active = selected.get(exit.id);
-        if (active !== undefined) {
-          if (active()) continue;
-          selected.delete(exit.id);
-        }
-        const item: Reminder = { kind: "background", text: exit.text };
-        eligible.push(item);
-        offered.set(item, exit);
-      }
-      const block = buildReminders(eligible, limits);
+      pending.push(...collectReminders(includeSkills ? sources : { ...sources, skills: () => [] }));
+      const block = buildReminders(pending.filter(item => includeSkills || item.kind !== "skill"), limits);
       if (!block) return observation;
-      const text = observation + "\n" + block.text;
-      for (const item of block.used) {
-        const exit = offered.get(item);
-        if (!exit) continue;
-        if (!defer) exit.acknowledge();
-        else {
-          const stillPending = defer(() => {
-            selected.delete(exit.id);
-            exit.acknowledge();
-          });
-          selected.set(exit.id, typeof stillPending === "function" ? stillPending : () => true);
-        }
-      }
       const delivered = new Set(block.used);
       pending = pending.filter(item => !delivered.has(item) && item.kind.length + 3 < limits.maxTotalChars);
-      return text;
+      return observation + "\n" + block.text;
     } catch {
       return observation;
     }
