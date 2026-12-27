@@ -18,6 +18,7 @@ import {
   coveredBy,
   toldIn,
   firstUnseen,
+  givenOnce,
   windowTokensUsed,
   compactionProjection,
   compactTailCut,
@@ -82,11 +83,32 @@ function putReferences(history: AgentHistoryRecord[], projected: readonly AgentH
   return changed;
 }
 
-/** 上次整理时原样留给模型先看一次的那几条，看过了就换成引用：不等下一次装满，也不为它们再写一次摘要。 */
-export function nameWhatWasSeen(state: { leftWhole: boolean; compactionEpoch: number }, history: AgentHistoryRecord[]): void {
-  const seen = firstUnseen(history);
-  if (putReferences(history, compactionProjection(history, 0, seen))) state.compactionEpoch += 1;
-  state.leftWhole = compactionProjection(history).some((row, at) => at >= seen && row.text !== history[at]!.text);
+/** 从哪一条起模型还没用上：没送过的；或者送过一次，那一次回答空了、写到一半断了、被人打断，还要照着原文重来的。 */
+function unusedFrom(history: readonly AgentHistoryRecord[]): number {
+  const unseen = firstUnseen(history), lastStep = history.findLastIndex(row => row.kind === "assistant-tools");
+  return history.some((row, at) => at > lastStep && row[givenOnce]) ? Math.min(unseen, lastStep) : unseen;
+}
+
+/**
+ * 上次整理时原样留给模型先看一次的那几条，用过了就换成引用：不等再攒够一次整理，也不为它们再写一份摘要。只换那几条，之后来的照旧等下一次整理。
+ * 还没到整理的线就先不换：换了，跟在后面的思考就不能再送回去。
+ */
+export function nameWhatWasUsed({ state, history, visibleTokens, threshold }: {
+  readonly state: { compactedContextTokens: number; compactionEpoch: number };
+  readonly history: AgentHistoryRecord[];
+  readonly visibleTokens: () => number;
+  readonly threshold: number;
+}): void {
+  const unused = unusedFrom(history);
+  if (!history.some((row, at) => at < unused && row[givenOnce])) return;
+  const before = visibleTokens();
+  if (before < threshold) return;
+  const named = compactionProjection(history);
+  if (!putReferences(history, history.map((row, at) => at < unused && row[givenOnce] ? named[at]! : row))) return;
+  state.compactionEpoch += 1;
+  // 上次整理完有多长，是连它们一起算的：换掉省下多少，就从那里减多少。
+  const after = state.compactedContextTokens - (before - visibleTokens());
+  state.compactedContextTokens = after < threshold ? 0 : after;
 }
 
 /** Freeze the current source partition only after hooks and memory retirement. */
@@ -100,7 +122,6 @@ async function prepareCompaction(
   onHistoryRewritten: () => void,
   refreshThinking: () => Promise<void>,
   fits: (rows: readonly AgentHistoryRecord[]) => boolean,
-  onLeftWhole: (left: boolean) => void,
 ) {
   const cancelled = () =>
     input.run.isCancelled() ||
@@ -118,17 +139,17 @@ async function prepareCompaction(
   }
   if (cancelled()) return { status: "cancelled" } as const;
   // What came since the last request is given as it is, and named only once the model has had it. Not where that would leave the answer no room.
-  const named = compactionProjection(history), unseen = firstUnseen(history);
-  const given = named.some((row, at) => at >= unseen && row.text !== history[at]!.text) ? compactionProjection(history, 0, unseen) : named;
+  const named = compactionProjection(history), unused = unusedFrom(history);
+  const given = named.some((row, at) => at >= unused && row.text !== history[at]!.text) ? compactionProjection(history, 0, unused) : named;
   const projected = given === named || fits(given) ? given : named;
-  onLeftWhole(projected !== named);
   // A single large round can have an addressable result but no older rounds.
   // Publish only the reversible observation projection, never a partial summary.
   const referenced = putReferences(history, projected);
   if (referenced) onHistoryRewritten();
+  for (const [at, row] of projected.entries()) if (row.text !== named[at]!.text) for (const one of [row, history[at]!]) Object.assign(one, { [givenOnce]: true });
   const unchanged = { status: referenced ? "referenced" : "skipped" } as const;
   // What goes into a summary is chosen as if all were named: a long result nobody has read yet pushes nothing earlier out.
-  const cut = Math.min(firstUnseen(projected), compactTailCut(named, windowTokens, input.guards.keepTailRatio,
+  const cut = Math.min(unused, compactTailCut(named, windowTokens, input.guards.keepTailRatio,
     input.guards.tokenCounter, input.guards.compactAboveTokens, observed) ?? 0);
   if (cut < 1) return unchanged;
   // Preserve complete tool batches and protected records in the current partition.
@@ -144,14 +165,13 @@ type CompactionParts = Parameters<typeof createCompactOnce>[0];
 /** 没说回答最多写多长时，给它留窗口的这么多。 */
 const ANSWER_ROOM = 1 / 4;
 
-/** 换成这段历史之后，下一次请求有多长。算的是真正送上线的那一份。 */
-function tokensWith({ input, prefix }: Pick<CompactionParts, "input" | "prefix">, rows: readonly AgentHistoryRecord[]): number {
-  const sent = input.guards.microCompaction ? microCompactObservations(rows, input.guards.microCompaction) : rows;
-  return windowTokensUsed(prefix(), sent, input.recipe.toolSpecs(), input.guards.tokenCounter);
+/** 换成这段历史之后，下一次请求放不放得下 `limit`。算的是真正送上线的那一份。 */
+function fitsIn({ input, prefix }: Pick<CompactionParts, "input" | "prefix">, limit: number) {
+  return (rows: readonly AgentHistoryRecord[]): boolean => {
+    const sent = input.guards.microCompaction ? microCompactObservations(rows, input.guards.microCompaction) : rows;
+    return windowTokensUsed(prefix(), sent, input.recipe.toolSpecs(), input.guards.tokenCounter) <= limit;
+  };
 }
-const fitsIn = (parts: Pick<CompactionParts, "input" | "prefix">, limit: number) => (rows: readonly AgentHistoryRecord[]): boolean => tokensWith(parts, rows) <= limit;
-/** 整理过以后，从多长开始再攒。原样留给模型先看一次的那几条按引用算：看过以后，下一次发出前就换掉（`nameWhatWasSeen`）。 */
-export const lengthOnceSeen = (parts: Pick<CompactionParts, "input" | "prefix" | "history">): number => tokensWith(parts, compactionProjection(parts.history));
 
 /**
  * 造出「丢掉旧内容」那一步：不调模型，见 `release-history.ts`。
@@ -198,7 +218,7 @@ export function createRelease(parts: CompactionParts): (limit?: number) => Promi
 export function createCompactOnce(parts: {
   readonly publish?: PublishCheckpoint | undefined;
   readonly input: AgentLoopInput;
-  readonly state: { compactedContextTokens: number; compactionEpoch: number; leftWhole: boolean;
+  readonly state: { compactedContextTokens: number; compactionEpoch: number;
     currentTarget: ModelTarget; lastDispatch: import("./model-dialogue.js").PreviousDispatch | undefined };
   readonly history: AgentHistoryRecord[];
   readonly budget: RunBudget;
@@ -210,7 +230,7 @@ export function createCompactOnce(parts: {
   readonly refreshThinking: () => Promise<void>;
 }): (observed?: boolean, refused?: boolean) => Promise<CompactOnceResult> {
   const {
-    input, state, history, budget, windowTokens, needsReconcile, prefix, publish, thinking, refreshThinking,
+    input, state, history, budget, windowTokens, needsReconcile, prefix, visibleTokens, publish, thinking, refreshThinking,
   } = parts;
   const compactionUsageCalls = new Set<string>();
   /**
@@ -238,7 +258,7 @@ export function createCompactOnce(parts: {
       if (refused) return false;
       const answer = paramsForTarget(input.recipe.start, state.currentTarget).maxOutputTokens ?? Math.ceil(windowTokens * ANSWER_ROOM);
       return fitsIn(parts, windowTokens - answer)(rows);
-    }, left => { state.leftWhole = left; });
+    });
     if (prepared.status !== "ready") return prepared;
     const { cut, partitioned } = prepared;
     const olderView = recordsToSum(partitioned.older, input.guards.maxOriginChars);
@@ -443,7 +463,7 @@ export function createCompactOnce(parts: {
       return { status: "cancelled" };
     }
     if (settled?.status === "skipped") {
-      state.compactedContextTokens = lengthOnceSeen(parts);
+      state.compactedContextTokens = visibleTokens();
       input.run.emit({ type: "compaction-skipped", usageRecorded: usage.recorded });
       return { ...prepared.unchanged, reported: true };
     }
@@ -465,7 +485,7 @@ export function createCompactOnce(parts: {
     history.length = 0;
     history.push(...candidate.history);
     state.compactionEpoch += 1;
-    const after = lengthOnceSeen(parts);
+    const after = visibleTokens();
     state.compactedContextTokens = after < (input.guards.compactAboveTokens ?? windowTokens) ? 0 : after;
     input.run.emit({ type: "compacted", replaced: candidate.replaced, usageRecorded: usage.recorded });
     await input.guards.fireCompaction?.("after");

@@ -73,9 +73,11 @@ export const letterText = Symbol("letterText");
  * 每条有长度上限，一次只带最近的 `EXCERPTS_GIVEN` 条：攒下再多引用，写摘要的那次请求也只多这么一点（见 `recordsToSum`）。
  */
 export const shownExcerpt = Symbol("shownExcerpt");
+/** 整理时没换成引用、原样留给模型先看一次的那一条。只在这一跑的历史里，见 `nameWhatWasUsed`。 */
+export const givenOnce = Symbol("givenOnce");
 const EXCERPT = { maxLines: 40, maxUnits: 1_200, unit: "chars" } as const;
 const EXCERPTS_GIVEN = 32;
-type Dispatchable = { readonly [shownExcerpt]?: string; readonly [dispatchReceipt]?: { acknowledge?: () => void } };
+type Dispatchable = { readonly [shownExcerpt]?: string; readonly [givenOnce]?: true; readonly [dispatchReceipt]?: { acknowledge?: () => void } };
 
 export type AgentHistoryRecord = WireMessage & Dispatchable & {
   readonly source?: ContextCompactionSource;

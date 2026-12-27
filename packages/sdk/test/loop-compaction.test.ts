@@ -18,6 +18,8 @@ const READS = {
   ],
 };
 
+const small = (id: string) => ({ frames: [READS.frames[0]!.replace("c1", id).replace("a.ts", "tiny.md"), READS.frames[1]!] });
+
 const SEED = 8;
 
 interface OverflowOptions {
@@ -378,7 +380,6 @@ describe("超预算就先压一次", () => {
     { windowTokens: 24_000, aboveTokens: 600 },
   ])("a long result given whole beside a summary is named at the next step, and that takes no further summary ($windowTokens, $aboveTokens)", async ({ windowTokens, aboveTokens }) => {
     const probe: MemoryHostPrepareProbe = {};
-    const small = (id: string) => ({ frames: [READS.frames[0]!.replace("c1", id).replace("a.ts", "tiny.md"), READS.frames[1]!] });
     const askedBefore: number[] = [];
     let asked = 0;
     const seen = await run({
@@ -392,6 +393,37 @@ describe("超预算就先压一次", () => {
     expect(probe.bodies!.map(body => body.split("FIRST WORDS").length - 1)).toEqual([0, 0, 0, 0, 1, 1, 0, 0, 0]);
     expect(askedBefore.filter(sent => sent === 6)).toEqual([]);
   }, 20_000);
+
+  // The person's own text alone is over the threshold, so the request never gets back under it.
+  it("only what a compaction left whole is named at the next step: what is read after it stays until the next compaction", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const seen = await run({
+      toolTimeout: 8000, fileText: `FIRST WORDS ${"n".repeat(5_000)} LAST WORDS`, aboveTokens: 4_000, windowTokens: 80_000,
+      messages: [{ role: "user", text: "Keep this constraint. ".repeat(1_100) }], turns: [...Array.from({ length: 12 }, () => READS), says("done")],
+      toolNames: ["read", "read-resource"], probe, compactor: async () => "The file holds n.",
+    });
+    expect(seen.at(-1)?.type).toBe("completed");
+    const shown = probe.bodies!.map(body => body.split("FIRST WORDS").length - 1);
+    expect(shown.slice(1).every(count => count > 0)).toBe(true);
+    expect(Math.max(...shown)).toBeGreaterThan(1);
+  }, 20_000);
+
+  // The model was sent the text and nothing came of it: the request that is made again still needs it.
+  const EMPTY = { frames: ["data: [DONE]\n"] }, CUT_OFF = { frames: ['data: {"choices":[{"index":0,"delta":{"content":"half an ans"}}]}\n',
+    'data: {"choices":[{"index":0,"delta":{},"finish_reason":"length"}]}\n', "data: [DONE]\n"] };
+  it.each([
+    ["empty, after other steps", EMPTY, ["s1", "s2", "s3"]], ["cut off, after other steps", CUT_OFF, ["s1", "s2", "s3"]],
+    ["empty", EMPTY, []], ["cut off", CUT_OFF, []],
+  ] as const)("a long result given whole stays while the answer to it was %s", async (_name, broken, before) => {
+      const probe: MemoryHostPrepareProbe = {};
+      const seen = await run({
+        toolTimeout: 8000, fileText: `FIRST WORDS ${"n".repeat(40_000)} LAST WORDS`, aboveTokens: 300, windowTokens: 24_000,
+        turns: [...before.map(small), READS, broken, small("s4"), says("done")],
+        toolNames: ["read", "read-resource"], probe, compactor: async () => "The file holds n.",
+      });
+      expect(seen.at(-1)?.type).toBe("completed");
+      expect(probe.bodies!.map(body => body.split("FIRST WORDS").length - 1)).toEqual([...before.map(() => 0), 0, 1, 1, 0]);
+    }, 20_000);
 
   it("a long result that became a reference is summed up from a short piece of what it said, however many there are", async () => {
     const given: string[] = [];
