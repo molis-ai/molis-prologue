@@ -11,13 +11,14 @@ import {
   type PrologueError,
 } from "../../kernel/core/index.js";
 import { createConservativeCounter, microCompactObservations } from "../../context/core/index.js";
-import type { ModelTarget, UsageReceipt, WireMessage } from "../../model/core/index.js";
+import { paramsForTarget, type ModelTarget, type UsageReceipt, type WireMessage } from "../../model/core/index.js";
 import type { RunBudget } from "./budget.js";
 import {
   candidateFromCompactionResult,
   coveredBy,
   toldIn,
   firstUnseen,
+  givenOnce,
   windowTokensUsed,
   compactionProjection,
   compactTailCut,
@@ -72,6 +73,44 @@ function compactionUsage(
   };
 }
 
+function putReferences(history: AgentHistoryRecord[], projected: readonly AgentHistoryRecord[]): boolean {
+  let changed = false;
+  for (const [i, item] of projected.entries()) {
+    if (item.text === history[i]?.text) continue;
+    history[i] = item;
+    changed = true;
+  }
+  return changed;
+}
+
+/** 从哪一条起模型还没用上：没送过的；或者送过一次，那一次回答空了、写到一半断了、被人打断，还要照着原文重来的。 */
+function unusedFrom(history: readonly AgentHistoryRecord[]): number {
+  const unseen = firstUnseen(history), lastStep = history.findLastIndex(row => row.kind === "assistant-tools");
+  return lastStep >= 0 && history.some((row, at) => at > lastStep && row[givenOnce]) ? Math.min(unseen, lastStep) : unseen;
+}
+
+/**
+ * 上次整理时原样留给模型先看一次的那几条，用过了就换成引用：不等再攒够一次整理，也不为它们再写一份摘要。只换那几条，之后来的照旧等下一次整理。
+ * 还没到整理的线就先不换：换了，跟在后面的思考就不能再送回去。
+ */
+export function nameWhatWasUsed({ state, history, visibleTokens, threshold }: {
+  readonly state: { compactedContextTokens: number; compactionEpoch: number };
+  readonly history: AgentHistoryRecord[];
+  readonly visibleTokens: () => number;
+  readonly threshold: number;
+}): void {
+  const unused = unusedFrom(history);
+  if (!history.some((row, at) => at < unused && row[givenOnce])) return;
+  const before = visibleTokens();
+  if (before < threshold) return;
+  const named = compactionProjection(history);
+  if (!putReferences(history, history.map((row, at) => at < unused && row[givenOnce] ? named[at]! : row))) return;
+  state.compactionEpoch += 1;
+  // 上次整理完有多长，是连它们一起算的：换掉省下多少，就从那里减多少。
+  const after = state.compactedContextTokens - (before - visibleTokens());
+  state.compactedContextTokens = after < threshold ? 0 : after;
+}
+
 /** Freeze the current source partition only after hooks and memory retirement. */
 async function prepareCompaction(
   input: AgentLoopInput,
@@ -82,6 +121,7 @@ async function prepareCompaction(
   observed: boolean,
   onHistoryRewritten: () => void,
   refreshThinking: () => Promise<void>,
+  fits: (rows: readonly AgentHistoryRecord[]) => boolean,
 ) {
   const cancelled = () =>
     input.run.isCancelled() ||
@@ -98,18 +138,19 @@ async function prepareCompaction(
     return cancelled() ? { status: "cancelled" } as const : { status: "failed", error: errorFromUnknown(error), summaryOnly: false } as const;
   }
   if (cancelled()) return { status: "cancelled" } as const;
-  const projected = compactionProjection(history);
+  // What came since the last request is given as it is, and named only once the model has had it. Not where that would leave the answer no room.
+  const named = compactionProjection(history), unused = unusedFrom(history);
+  const given = named.some((row, at) => at >= unused && row.text !== history[at]!.text) ? compactionProjection(history, 0, unused) : named;
+  const projected = given === named || fits(given) ? given : named;
   // A single large round can have an addressable result but no older rounds.
   // Publish only the reversible observation projection, never a partial summary.
-  const referenced = projected.some((item, i) => item.text !== history[i]?.text);
-  if (referenced) {
-    for (const [i, item] of projected.entries()) {
-      if (item.text !== history[i]?.text) history[i] = item;
-    }
-    onHistoryRewritten();
-  }
+  const referenced = putReferences(history, projected);
+  if (referenced) onHistoryRewritten();
+  for (const [at, row] of projected.entries()) if (row.text !== named[at]!.text) for (const one of [row, history[at]!]) Object.assign(one, { [givenOnce]: true });
   const unchanged = { status: referenced ? "referenced" : "skipped" } as const;
-  const cut = Math.min(firstUnseen(projected), compactTailCut(projected, windowTokens, input.guards.keepTailRatio,
+  // What goes into a summary is chosen as if all were named: a long result nobody has read yet pushes nothing earlier out.
+  // Once they had to be named after all, the last step holds nothing back any more.
+  const cut = Math.min(projected === named ? firstUnseen(history) : unused, compactTailCut(named, windowTokens, input.guards.keepTailRatio,
     input.guards.tokenCounter, input.guards.compactAboveTokens, observed) ?? 0);
   if (cut < 1) return unchanged;
   // Preserve complete tool batches and protected records in the current partition.
@@ -122,6 +163,8 @@ async function prepareCompaction(
 }
 
 type CompactionParts = Parameters<typeof createCompactOnce>[0];
+/** 没说回答最多写多长时，给它留窗口的这么多。 */
+const ANSWER_ROOM = 1 / 4;
 
 /** 换成这段历史之后，下一次请求放不放得下 `limit`。算的是真正送上线的那一份。 */
 function fitsIn({ input, prefix }: Pick<CompactionParts, "input" | "prefix">, limit: number) {
@@ -186,7 +229,7 @@ export function createCompactOnce(parts: {
   readonly visibleTokens: () => number;
   readonly thinking: RunThinking | undefined;
   readonly refreshThinking: () => Promise<void>;
-}): (observed?: boolean) => Promise<CompactOnceResult> {
+}): (observed?: boolean, refused?: boolean) => Promise<CompactOnceResult> {
   const {
     input, state, history, budget, windowTokens, needsReconcile, prefix, visibleTokens, publish, thinking, refreshThinking,
   } = parts;
@@ -202,8 +245,9 @@ export function createCompactOnce(parts: {
    *
    * `observed`：按现在这段历史有多长留尾，不按窗口。对方说放不下（窗口的数不可信）、人点了「现在就整理」
    * （窗口还很空，按窗口留尾就什么也不动）时用它。
+   * `refused`：刚发出去的那一份对方说放不下，里面有模型还没看过的结果，也一样换成引用。
    */
-  const compactOnce = async (observed = false): Promise<CompactOnceResult> => {
+  const compactOnce = async (observed = false, refused = false): Promise<CompactOnceResult> => {
     const summaryLimit = input.guards.maxSummaryBytes === undefined ? {} : { maxSummaryBytes: input.guards.maxSummaryBytes };
     const compactor = input.guards.compactor;
     if (compactor === undefined) {
@@ -211,7 +255,11 @@ export function createCompactOnce(parts: {
     }
     const prepared = await prepareCompaction(input, history, budget, needsReconcile, windowTokens, observed, () => {
       state.compactionEpoch += 1;
-    }, refreshThinking);
+    }, refreshThinking, rows => {
+      if (refused) return false;
+      const answer = paramsForTarget(input.recipe.start, state.currentTarget).maxOutputTokens ?? Math.ceil(windowTokens * ANSWER_ROOM);
+      return fitsIn(parts, windowTokens - answer)(rows);
+    });
     if (prepared.status !== "ready") return prepared;
     const { cut, partitioned } = prepared;
     const olderView = recordsToSum(partitioned.older, input.guards.maxOriginChars);

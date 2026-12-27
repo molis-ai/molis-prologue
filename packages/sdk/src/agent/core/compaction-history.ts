@@ -73,9 +73,11 @@ export const letterText = Symbol("letterText");
  * 每条有长度上限，一次只带最近的 `EXCERPTS_GIVEN` 条：攒下再多引用，写摘要的那次请求也只多这么一点（见 `recordsToSum`）。
  */
 export const shownExcerpt = Symbol("shownExcerpt");
+/** 整理时没换成引用、原样留给模型先看一次的那一条。只在这一跑的历史里，见 `nameWhatWasUsed`。 */
+export const givenOnce = Symbol("givenOnce");
 const EXCERPT = { maxLines: 40, maxUnits: 1_200, unit: "chars" } as const;
 const EXCERPTS_GIVEN = 32;
-type Dispatchable = { readonly [shownExcerpt]?: string; readonly [dispatchReceipt]?: { acknowledge?: () => void } };
+type Dispatchable = { readonly [shownExcerpt]?: string; readonly [givenOnce]?: true | undefined; readonly [dispatchReceipt]?: { acknowledge?: () => void } };
 
 export type AgentHistoryRecord = WireMessage & Dispatchable & {
   readonly source?: ContextCompactionSource;
@@ -562,8 +564,9 @@ const SKILL_USED = "[The method was used earlier. Read it again before relying o
 /** Build without mutating live history. What cannot be had again marks its whole round: `settled` when every call has a known
  * end, so the round may later be reduced to one line per call, and `whole` when one has none, carries a Skill's method or is
  * the person's own answer. A failed read that may be repeated changed nothing: it goes with its round and leaves no line.
- * Before `skillsKeptFrom` a Skill's method is not worth its room: the line left says it was used, and none of its text. */
-export function compactionProjection(history: readonly AgentHistoryRecord[], skillsKeptFrom = 0): AgentHistoryRecord[] {
+ * Before `skillsKeptFrom` a Skill's method is not worth its room: the line left says it was used, and none of its text.
+ * From `wholeFrom` on a result stays word for word: the model has not been given it yet. */
+export function compactionProjection(history: readonly AgentHistoryRecord[], skillsKeptFrom = 0, wholeFrom = history.length): AgentHistoryRecord[] {
   const view: AgentHistoryRecord[] = history.map(record => {
     if (!record.whole) return record;
     const { whole: _whole, ...rest } = record;
@@ -583,8 +586,8 @@ export function compactionProjection(history: readonly AgentHistoryRecord[], ski
     for (let i = start; i <= index; i += 1) {
       const record = view[i]!;
       if (whole) { view[i] = { ...record, whole: true }; continue; }
-      const referenced = record.resourceRef && record.rereadable ? referenceObservation(record, record.resourceRef) : record;
-      const shown = referenced.text.length < record.text.length ? { ...referenced, [shownExcerpt]: excerptOf(observationText(record)) } : record;
+      const referenced = i < wholeFrom && record.resourceRef && record.rereadable ? referenceObservation(record, record.resourceRef) : record;
+      const shown = referenced.text.length < record.text.length ? { ...referenced, [shownExcerpt]: excerptOf(observationText(record)), [givenOnce]: undefined } : record;
       view[i] = !lasting ? shown : { ...shown, settled: true,
         ...(record.kind === "tool-result" && (record.skillAccess || record.rereadable === false || (record.failed && record.rereadable !== true)) && {
           ...(standingReceipt(record.name) && { standing: true as const }),
