@@ -902,6 +902,30 @@ fn keyless_model_reaches_loopback_only() {
 }
 
 #[test]
+fn retry_after_matches_node_host() {
+    let cases: Vec<(String, Option<f64>)> =
+        serde_json::from_str(include_str!("fixtures/retry-after.json")).unwrap();
+    let (app, _events) = harness();
+    let window = window(&app);
+    ready(&window);
+    allow(&window, json!({ "model": true, "loopback": true }));
+    for (value, expected) in cases {
+        let header = value.clone();
+        let (port, _, stop) = start_loopback(move |_, stream| {
+            write_http(stream, 429, &[("Retry-After", &header)], b"busy");
+        });
+        let endpoint = format!("http://127.0.0.1:{port}/busy");
+        let busy = prepare_keyless_model(&window, &endpoint, json!({})).unwrap();
+        let id = busy["id"].as_str().unwrap();
+        execute_network(&window, id, false).unwrap_err();
+        let result = inspect(&window, id);
+        stop.store(true, Ordering::SeqCst);
+        assert_eq!(result["retryable"], true);
+        assert_eq!(result["retryAfterMs"], json!(expected), "{value:?}");
+    }
+}
+
+#[test]
 fn provider_retry_answers_are_recorded_for_inspect() {
     let (port, _seen, stop) = start_loopback(|request, stream| {
         if request.path == "/busy" {

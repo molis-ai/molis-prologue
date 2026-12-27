@@ -96,15 +96,11 @@ impl RetryVerdict {
 /// `Retry-After` 可以是秒数，也可以是 HTTP 日期。两种都读，读不动就当没给——
 /// **读错一个数比没有更糟**，会让引擎等一个凭空来的时长。
 fn parse_retry_after(header: &str) -> Option<f64> {
-    let text = header.trim();
-    if let Ok(seconds) = text.parse::<f64>() {
-        return seconds.is_finite().then(|| {
-            if seconds > 0.0 {
-                (seconds * 1000.0).round()
-            } else {
-                0.0
-            }
-        });
+    let text = header.trim_matches([' ', '\t']);
+    // 与 Node 同收十进制秒和小数秒；返回值是 JS 能精确表示的整数毫秒。
+    if text.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        let ms = (text.parse::<f64>().ok()? * 1000.0).round();
+        return (ms < (1_u64 << f64::MANTISSA_DIGITS) as f64).then_some(ms);
     }
     let at = http_date_ms(text)?;
     let now = std::time::SystemTime::now()
@@ -116,25 +112,36 @@ fn parse_retry_after(header: &str) -> Option<f64> {
 
 /// IMF-fixdate（`Sun, 06 Nov 1994 08:49:37 GMT`）→ 纪元毫秒。别的写法读不动就是 `None`。
 fn http_date_ms(text: &str) -> Option<f64> {
-    let (_, rest) = text.split_once(", ")?;
-    let parts: Vec<&str> = rest.split(' ').collect();
-    let [day, month, year, clock, "GMT"] = parts.as_slice() else {
+    if text.len() != 29 {
+        return None;
+    }
+    let (weekday, rest) = text.split_once(", ")?;
+    let fields: Vec<&str> = rest.split(' ').collect();
+    let [day, month, year, clock, "GMT"] = fields.as_slice() else {
         return None;
     };
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
     let month = MONTHS.iter().position(|one| one == month)? as i64 + 1;
-    let day: i64 = day.parse().ok()?;
-    let year: i64 = year.parse().ok()?;
-    let mut hms = clock.split(':').map(|one| one.parse::<i64>().ok());
+    let number = |s: &str, width| -> Option<i64> {
+        (s.len() == width && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse().ok())?
+    };
+    let day = number(day, 2)?;
+    let year = number(year, 4)?;
+    let mut hms = clock.split(':').map(|s| number(s, 2));
     let (hour, minute, second) = (hms.next()??, hms.next()??, hms.next()??);
-    // 年份夹在四位数里：下面的天数与毫秒都按 i64 算，这样不会溢出。
-    if !(1..=9999).contains(&year)
-        || !(1..=31).contains(&day)
-        || !(0..=23).contains(&hour)
-        || !(0..=59).contains(&minute)
-        || !(0..=60).contains(&second)
+    let last = match month {
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    if year == 0
+        || !(1..=last).contains(&day)
+        || hour > 23
+        || minute > 59
+        || (second > 59 && *clock != "23:59:60")
     {
         return None;
     }
@@ -145,6 +152,10 @@ fn http_date_ms(text: &str) -> Option<f64> {
     let day_of_year = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
     let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
     let days = era * 146_097 + day_of_era - 719_468;
+    let weekdays = ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"];
+    if weekdays[days.rem_euclid(7) as usize] != weekday {
+        return None;
+    }
     Some(((days * 86_400 + hour * 3_600 + minute * 60 + second) * 1000) as f64)
 }
 
