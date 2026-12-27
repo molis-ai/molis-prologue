@@ -12,7 +12,7 @@ import { assertClockAdvanced, redactPublicText } from "../../kernel/core/index.j
 import { openSession, listUnfinishedRuns, restoreWriteHandoffs, runRecordId } from "../../session/core/index.js";
 import { parkedQuestionState, recoverSubagents, canRestoreSubagent } from "../../orchestration/core/index.js";
 import { recoverSubagentMessages } from "./subagent-message-recovery.js";
-import { finishedStep, recoverAttempts, unknownWritesCheck } from "../../orchestration/core/index.js";
+import { recoverAttempts, unknownWritesCheck } from "../../orchestration/core/index.js";
 
 /**
  * 把落盘的东西读回来：血缘、尝试账、Goal、资产、板、投递、后台命令、等待、队列、
@@ -62,14 +62,15 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
       (one.unknownOutcome ? "; it may be a write with an unknown outcome, so writes in its session tree stay paused until the App clears it" : ""));
   }
   // A session handed on while a child's write was unknown owns no such write itself, but the step it worked on last still asks for its tree.
+  // Only a succeeded step is never opened again: a failed or cancelled one can be retried, its attempts kept.
   if (owners.size > 0) {
     for (const ref of boards.refs()) for (const node of boards.get(ref).nodes) {
-      const last = finishedStep(node.state) ? undefined : node.attempts.findLast((one) => one.run !== undefined);
+      const last = node.state === "succeeded" ? undefined : node.attempts.findLast((one) => one.run !== undefined);
       if (last !== undefined) owners.add(last.session.id);
     }
   }
   await restoreWriteHandoffs(store, owners, scope.sessionTreeEdges.recordWriteHandoff,
-    id => skipped(`The handoff record of session ${id} could not be verified. Its unknown writes remain open.`));
+    id => skipped(`The handoff record of session ${id} could not be verified. Any unknown write it left remains open.`));
   /*
    * 重开对账（统一协作合同「等待」）：节点挂着 armed 的接续、盘上却没有那个等待——接续作废、节点按有没有活着的尝试回
    * running / ready；等待已经落定而接续还 armed——按等待的终态推出去。了结步骤的等待（`wait.ends`，没有接续）同样：

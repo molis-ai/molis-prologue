@@ -187,16 +187,18 @@ describe("一步里有一笔结果未知的写，别的会话树开不了它", (
     } finally { await w.runtime.shutdown(); }
   });
 
-  it("孩子的写说不清，父亲那条会话随后换成了新的一条，重启后也一样", async () => {
+  for (const end of ["running", "failed", "cancelled"] as const) it(`孩子的写说不清，父亲那条会话随后换成了新的一条，重启后也一样（步骤 ${end}${end === "running" ? "" : "，之后重试"}）`, async () => {
     const w = await world();
     try {
       const first = await w.runtime.sessions.create(), second = await w.runtime.sessions.create();
       const { ref } = await boardOf(w.runtime.boards, { nodes: [{ id: "send", title: "send it", ...NODE, assignee: forWorker }] });
       await w.run(first, ref, "send", [call("dispatch-subagent", { instruction: "send it", tools: ["run-command"], idempotencyKey: "kid", maxTurns: 3 }), command(), say("It is not known.")]);
       const child = w.runtime.subagents.list()[0]!, effect = w.runtime.effects.openEffects()[0]!;
+      if (end !== "running") await w.runtime.boards.transition({ ref, nodeId: "send", to: end });
       const moved = await w.runtime.handoffSession({ from: first.ref, idempotencyKey: "go-on",
         acknowledgeUnknown: [{ run: child.run, effect: effect.ref, dispatchFingerprint: effect.proposal.inputFingerprint }] });
       await w.restart();
+      if (end !== "running") await w.runtime.boards.retry({ ref, expectedVersion: w.runtime.boards.get(ref).version, nodeId: "send", note: "again", atMs: 1 });
       await expect(w.run((await w.runtime.sessions.open(second.ref))!, ref, "send", [])).rejects.toMatchObject({ code: "EFFECT_PAUSED_FOR_RECONCILE" });
       expect((await w.run((await w.runtime.sessions.open(moved.sessionSuccessor))!, ref, "send", [say("I go on.")])).at(-1)?.type).toBe("completed");
       await w.keepsOthersOut((await w.runtime.sessions.open(second.ref))!, ref, "send");

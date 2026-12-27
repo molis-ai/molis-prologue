@@ -73,7 +73,7 @@ async function handoffTargets(store: ScopedStorageReader) {
   return targets;
 }
 
-/** Healthy chains only read the rows reached from still-open writes. */
+/** Healthy chains only read the rows reached from `owners`: none while no write is open. */
 export async function restoreWriteHandoffs(store: ScopedStorageReader, owners: Set<string>,
   link: (from: string, to: string | undefined) => void, skipped: (id: string) => void) {
   let fallback: ReturnType<typeof handoffTargets> | undefined;
