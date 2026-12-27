@@ -5,14 +5,14 @@ import { createMemoryHost, type MemoryHostPrepareProbe } from "../src/testing/ap
 const app = { appId: "example.editor", appVersion: "1.0.0" };
 type Protocol = "openai-compatible" | "anthropic-compatible";
 const frame = (event: unknown) => `data: ${JSON.stringify(event)}\n`;
-function reply(protocol: Protocol, text: string, toolId?: string, path = "sample.md") {
+function reply(protocol: Protocol, text: string, toolId?: string) {
   if (protocol === "openai-compatible") {
     const delta = toolId ? { tool_calls: [{ index: 0, id: toolId, type: "function",
-      function: { name: "read", arguments: JSON.stringify({ path }) } }] } : { content: text };
+      function: { name: "read", arguments: JSON.stringify({ path: "sample.md" }) } }] } : { content: text };
     return { frames: [frame({ choices: [{ index: 0, delta }] }), "data: [DONE]\n"] };
   }
   const content = toolId
-    ? frame({ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: toolId, name: "read", input: { path } } })
+    ? frame({ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: toolId, name: "read", input: { path: "sample.md" } } })
     : frame({ type: "content_block_delta", delta: { type: "text_delta", text } });
   return { frames: [content, frame({ type: "message_delta", delta: { stop_reason: toolId ? "tool_use" : "end_turn" } }),
     frame({ type: "message_stop" })] };
@@ -76,30 +76,6 @@ describe.each(["anthropic-compatible", "openai-compatible"] as const)("same-pref
         expect(terminal).toMatchObject({ type: "failed", error: { code: "MODEL_OUTPUT_TRUNCATED" } });
         expect(bodies).toHaveLength(3);
       }
-    } finally { await runtime.shutdown(); }
-  });
-
-  it("长结果早先已经换成引用发出去过：摘要拿到的还是模型看过的原文", async () => {
-    const probe: MemoryHostPrepareProbe = {};
-    const evidence = "original evidence ".repeat(2200);
-    const host = createMemoryHost({ files: { "sample.md": evidence, "note.md": "a short note" }, script: { turns: [
-      reply(protocol, "", "r1"), reply(protocol, "", "r2", "note.md"), reply(protocol, "Snapshot."), reply(protocol, "complete"),
-    ] } }, probe);
-    const runtime = await createRuntime({ app, host, preset: "local-agent", network: { model: true }, config: { context: { compaction: { keepTailRatio: 0 } } } });
-    try {
-      const credentialRef = (await runtime.credentials.write({ label: "test", secret: { plaintext: new TextEncoder().encode("test") } })).ref;
-      const target = { protocol, endpoint: "https://api.example.com/v1", model: "example", credentialRef };
-      const { run } = await runtime.startAgentRun({
-        session: await runtime.sessions.create(), rootRef: (await runtime.workspace.authorize({ path: "/project" })).ref,
-        start: { ...target, promptCache: "best-effort", messages: [{ role: "user", text: "Collect evidence." }] },
-        compactor: createSameModelCompactor({ target, sessions: () => runtime.sessions }), context: { compactAboveTokens: 200, windowTokens: 64_000 },
-        agent: { mode: "plan", idempotencyKey: "as-shown", toolNames: ["read", "read-resource"] },
-      });
-      expect((await ended(run, [])).type).toBe("completed");
-      const [, sent, summary] = probe.bodies!;
-      expect(sent).toContain("observation compacted");
-      expect(summary).toContain("original evidence original evidence");
-      expect(summary).not.toContain("observation compacted");
     } finally { await runtime.shutdown(); }
   });
 
@@ -249,7 +225,7 @@ describe.each(["anthropic-compatible", "openai-compatible"] as const)("same-pref
       type Body = { system?: unknown; tools?: unknown[]; messages: unknown[] };
       const parent = JSON.parse(bodies[1]!) as Body;
       const summary = JSON.parse(bodies[2]!) as Body;
-      if (mode === "warm" || mode === "changed") {
+      if (mode === "warm") {
         expect(cold).toBe(0);
         expect(summary.system).toEqual(parent.system);
         expect(summary.tools).toEqual(parent.tools);
@@ -271,9 +247,8 @@ describe.each(["anthropic-compatible", "openai-compatible"] as const)("same-pref
         expect(summary.tools).toBeUndefined();
       }
       if (mode === "changed") {
-        // The long result has become a reference since. The summary is written from what the model was given, and the prefix is still the same.
         expect(bodies[1]!.length).toBeGreaterThan(30_000);
-        expect(bodies[2]).not.toContain("observation compacted");
+        expect(bodies[2]!).not.toContain("snapshot-task-");
         return;
       }
       expect(bodies[3]).toContain("Two verified reads.");

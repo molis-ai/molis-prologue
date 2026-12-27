@@ -5,7 +5,7 @@ import { openSessionCheckpoint, projectConversationTurn, writtenBy } from "../sr
 import { foldReceipts, historyForPack, historyWithCheckpoint, isReceiptLine, projectSnapshotPart, toldRow } from "../src/context/core/index.js";
 import { buildOpenAICompatibleBody } from "../src/model/plugin/openai-compatible.js";
 import { buildResponsesBody } from "../src/model/plugin/openai-responses.js";
-import { compactionProjection, openingToHistory, reduceBefore, toolResultRecord, assistantToolsRecord } from "../src/agent/core/compaction-history.js";
+import { compactionProjection, filterRunHistory, historyToWire, openingToHistory, reduceBefore, toCompactionRecord, toolResultRecord, assistantToolsRecord } from "../src/agent/core/compaction-history.js";
 import { recordedOpening, withRunOpening } from "../src/agent/core/agent-context.js";
 import { refreshObservations } from "../src/agent/core/loop-boundary.js";
 import { releaseHistory } from "../src/agent/core/release-history.js";
@@ -121,6 +121,23 @@ it("一份输出被收回后，它留下的那一行也跟着没了", async () =
     expect(JSON.stringify(history)).not.toContain("PRIVATE LINE");
     expect(JSON.stringify(reduceBefore({ history, cut: history.length, standsIn: [] }))).not.toContain("PRIVATE LINE");
   }
+});
+
+it("长结果换成引用后留给摘要的那一小段：不带后面的提醒，不送上线，来源收回时跟着没了", async () => {
+  const long = `PRIVATE HEAD ${"x".repeat(5_000)} PRIVATE TAIL`, text = `${long}\nSTALE REMINDER`;
+  const read = () => compactionProjection([assistantToolsRecord("", [{ id: "c1", name: "read", input: {} }] as never),
+    { ...toolResultRecord({ callId: "c1", name: "read", text, rereadable: true, resourceRef: { kind: "resource", id: "r1" } as never }), observationIds: ["gone"], reminderStart: long.length }]);
+  const summed = (rows: ReturnType<typeof read>) => rows.map(row => toCompactionRecord(row).text).join("\n");
+  const history = read();
+  expect(history[1]!.text).toContain("observation compacted");
+  expect(history[1]!.text).toContain("STALE REMINDER");
+  expect(JSON.stringify(historyToWire(history))).not.toContain("PRIVATE");
+  expect(summed(history)).toMatch(/PRIVATE HEAD[\s\S]*omitted[\s\S]*PRIVATE TAIL/u);
+  filterRunHistory(history, ["reminders"]);
+  expect(summed(history)).toContain("PRIVATE HEAD");
+  expect(summed(history)).not.toContain("STALE REMINDER");
+  await refreshObservations({ work: { canUseObservation: () => false }, run: { now: () => Promise.resolve({ wallTimeMs: 0, monotonicMs: 0 } as never) } }, history);
+  expect(summed(history)).not.toContain("PRIVATE");
 });
 
 it("一步要写成调用加结果，得是一次回复里的几个调用、后面紧跟着它们的结果；次序不对的当数据带", () => {

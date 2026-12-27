@@ -1,5 +1,6 @@
 import { filterHistory, type HistoryEntry, type HistoryFilterKind } from "./handoff.js";
 import { sameNativeTarget } from "../../model/core/index.js";
+import { clipHeadTail } from "../../tool/core/index.js";
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { replyKey } from "../../session/core/index.js";
 import {
@@ -67,13 +68,15 @@ export type NativeContinuationTarget = {
 export const dispatchReceipt = Symbol("dispatchReceipt");
 /** What a letter that came in during the Run says, without its wrapping. Live only: see `leaveToLetters`. */
 export const letterText = Symbol("letterText");
-/** 一条结果换成「在哪份资源」之前，模型看到的那段话。只在这一跑的历史里：之后要写摘要，写的是它，不是那个编号。 */
-export const shownText = Symbol("shownText");
-/** The row as the model was given it, before it became a reference. */
-export const asShown = (record: AgentHistoryRecord): AgentHistoryRecord => record[shownText] === undefined ? record : { ...record, text: record[shownText] };
-type Dispatchable = { readonly [dispatchReceipt]?: { acknowledge?: () => void } };
+/**
+ * 一条长结果换成「在哪份资源」以后，留给摘要看的一小段：模型看过的开头和结尾，不含附在后面的提醒。只在这一跑的历史里，不送上线、不进检查点。
+ * 有长度上限，所以攒下多少条引用，写摘要的那次请求也只多这么一点。
+ */
+export const shownExcerpt = Symbol("shownExcerpt");
+const EXCERPT = { maxLines: 40, maxUnits: 1_200, unit: "chars" } as const;
+type Dispatchable = { readonly [shownExcerpt]?: string; readonly [dispatchReceipt]?: { acknowledge?: () => void } };
 
-export type AgentHistoryRecord = WireMessage & Dispatchable & { readonly [shownText]?: string } & {
+export type AgentHistoryRecord = WireMessage & Dispatchable & {
   readonly source?: ContextCompactionSource;
   readonly memory?: ContextMemoryProjection;
   readonly origin?: string;
@@ -388,7 +391,7 @@ export function toCompactionRecord(record: AgentHistoryRecord, maxOriginChars?: 
   const origin = boundedCompactionOrigin(record.origin, maxOriginChars);
   return {
     role: record.kind === "text" ? record.role : record.kind,
-    text: record.kind === "assistant-tools" ? [record.text, ...record.calls.map(call => JSON.stringify(toolCallFact(call)))].filter(Boolean).join("\n") : asShown(record).text,
+    text: record.kind === "assistant-tools" ? [record.text, ...record.calls.map(call => JSON.stringify(toolCallFact(call)))].filter(Boolean).join("\n") : [record.text, record[shownExcerpt]].filter(Boolean).join("\n"),
     ...(record.source === undefined ? {} : { source: record.source }),
     ...(origin === undefined ? {} : { origin }),
   };
@@ -534,6 +537,11 @@ export function referenceObservation(record: AgentHistoryRecord, ref: ExactRef<"
   return withObservationText(record, observationReference(ref));
 }
 
+function excerptOf(text: string): string {
+  const cut = clipHeadTail(text, EXCERPT);
+  return cut ? [cut.head, cut.omission, cut.tail].join("\n") : text;
+}
+
 /** 收起后只留一行的那条结果写什么。 */
 export function receiptLine(call: ToolCall | undefined, record: AgentHistoryRecord & { readonly kind: "tool-result" }, text = observationText(record)): string {
   return wrapHistoricalData({ source: "tool-result", origin: RECEIPT_ORIGIN,
@@ -567,7 +575,7 @@ export function compactionProjection(history: readonly AgentHistoryRecord[], ski
       const record = view[i]!;
       if (whole) { view[i] = { ...record, whole: true }; continue; }
       const referenced = record.resourceRef && record.rereadable ? referenceObservation(record, record.resourceRef) : record;
-      const shown = referenced.text.length < record.text.length ? { ...referenced, [shownText]: record.text } : record;
+      const shown = referenced.text.length < record.text.length ? { ...referenced, [shownExcerpt]: excerptOf(observationText(record)) } : record;
       view[i] = !lasting ? shown : { ...shown, settled: true,
         ...(record.kind === "tool-result" && (record.skillAccess || record.rereadable === false || (record.failed && record.rereadable !== true)) && {
           ...(standingReceipt(record.name) && { standing: true as const }),
@@ -910,7 +918,9 @@ export function leaveToLetters(history: AgentHistoryRecord[], injected: readonly
     if (record.kind !== "tool-result") continue;
     // A reminder stands behind the result, and is none of it.
     const end = record.reminderStart ?? record.text.length, text = leftToLetters(record.name, record.text.slice(0, end), letters);
-    history[at] = { ...record, text: text + record.text.slice(end), ...(record.reminderStart !== undefined && { reminderStart: text.length }) };
+    const excerpt = record[shownExcerpt];
+    history[at] = { ...record, text: text + record.text.slice(end), ...(record.reminderStart !== undefined && { reminderStart: text.length }),
+      ...(excerpt !== undefined && { [shownExcerpt]: leftToLetters(record.name, excerpt, letters) }) };
   }
 }
 
