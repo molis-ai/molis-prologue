@@ -712,6 +712,8 @@ describe("steer-receipts-node", () => {
 
       const usage = events.flatMap((e) => (e.type === "usage-recorded" ? [e.callId] : []));
       expect(usage).toHaveLength(2);
+      expect(usage[0]).not.toBe(usage[1]);
+      expect(events.flatMap(e => e.type === "usage" ? [e.callId] : [])).toEqual(usage);
       expect(events.filter((e) => e.type === "steer-read")).toEqual([
         { type: "steer-read", steerIds: [kept.steerId, note.steerId], callId: usage[1] },
       ]);
@@ -728,6 +730,7 @@ describe("steer-receipts-node", () => {
       const again2 = (await reopened.sessions.open(session.ref))!;
       const replayed = await again2.replay(run.ref);
       expect(projectInputReceipts(replayed)).toEqual(receipts);
+      expect(replayed.flatMap(e => e.type === "usage" ? [e.callId] : [])).toEqual(usage);
     }, 30_000);
   });
 
