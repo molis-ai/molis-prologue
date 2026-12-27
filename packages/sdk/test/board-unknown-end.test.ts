@@ -1,21 +1,20 @@
 import { openForInspection } from "./support/storage-inspection.js";
 import { describe, expect, it } from "vitest";
 import { createPrologueError, type ModelEvent, type Runtime } from "../src/index.js";
-import { mintRef } from "../src/kernel/core/index.js";
+import { mintRef, type ExactRef } from "../src/kernel/core/index.js";
 import { createMemoryHost } from "../src/testing/api/index.js";
-import { bindCollaborationRun, checkCollaboration, openCollaborationAttempt, settleCollaborationAttempt } from "../src/orchestration/core/index.js";
-import { createRunBoard } from "../src/orchestration/core/taskboard.js";
 import { boardOf } from "./support/boards.js";
 
 /**
- * 一轮以「不知道做没做成」结束之后，板上它做的那一步不能让别的会话接过去再做一遍（底线 #3）。活着的进程里和重启后同一个
- * 结论：那一步进 `needs-reconciliation`，等人裁定。
+ * 一步里有一笔写不知道做没做成时，树外的会话开不了这一步，不管步骤是怎么到它手里的：开了就能把那笔写再做一遍（底线 #3）。
+ * 每一条都数那条命令真的跑了几次。
  */
 
 const NODE = { dependsOn: [] as string[], onFailure: "block-for-human" as const };
 type Frames = { readonly frames: readonly string[] };
+type Session = Awaited<ReturnType<Runtime["sessions"]["create"]>>;
 
-const call = (id: string, name: string, args: unknown): Frames => ({ frames: [
+const call = (name: string, args: unknown, id = name): Frames => ({ frames: [
   `data: {"type":"content_block_start","content_block":{"type":"tool_use","id":"${id}","name":"${name}","input":${JSON.stringify(args)}}}\n`,
   'data: {"type":"message_stop"}\n',
 ] });
@@ -23,108 +22,168 @@ const say = (text: string): Frames => ({ frames: [
   `data: {"type":"content_block_delta","delta":{"type":"text_delta","text":${JSON.stringify(text)}}}\n`,
   'data: {"type":"message_stop"}\n',
 ] });
-const command = (id: string) => call(id, "run-command", { executable: "node", argv: ["send.mjs"] });
+const command = () => call("run-command", { executable: "node", argv: ["send.mjs"] });
 
-/** Every command is dispatched and its receipt lost: nobody knows whether it happened. */
-async function harness(turns: Frames[]) {
+/** Every command leaves and its receipt is lost: nobody knows whether it happened. `slow`: it is under way for that long first. */
+async function world(options: { readonly slow?: number } = {}) {
+  const turns: Frames[] = [];
   const inner = createMemoryHost({ network: { model: true }, script: { turns } });
   let commands = 0;
-  const runtime = await openForInspection({
-    app: { appId: "board-unknown-end", appVersion: "1.0.0" },
-    host: { ...inner, runCommand: async () => {
-      commands += 1;
-      throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "The command dispatched without a reliable receipt.");
-    } },
-    network: { model: true }, preset: "local-agent", posture: { sandbox: "workspace-write" },
-    rules: [
-      { source: "user", effect: "allow", match: { what: "command" } },
-      { source: "user", effect: "allow", match: { what: "tool" } },
-    ],
-  });
-  const cred = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("fixture") } });
-  const root = await runtime.workspace.authorize({ path: "/project" });
-  const run = async (session: Awaited<ReturnType<Runtime["sessions"]["create"]>>, key: string, collaboration: { board: string; node?: string }, character?: string) => {
-    const started = await runtime.startAgentRun({ session, rootRef: root.ref, collaboration, agent: { idempotencyKey: key, mode: "build",
-      ...(character === undefined ? {} : { characterRef: mintRef("character", character) }) },
-      start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary", credentialRef: cred.ref,
-        messages: [{ role: "user", text: "do the step" }] } });
-    const events: ModelEvent[] = [];
-    await new Promise<void>((resolve) => { started.run.subscribe((event) => {
-      events.push(event);
-      if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve();
-    }); });
-    // The attempt is settled right after the terminal event.
-    await expect.poll(() => runtime.boards.get(mintRef("task-board", collaboration.board)).nodes
-      .some((node) => node.attempts.some((one) => one.state === "running" || one.state === "dispatching"))).toBe(false);
-    return { ref: started.run.ref, events, results: events.flatMap((event) => event.type === "tool-result" ? [event] : []) };
+  const host = { ...inner, runCommand: async () => {
+    commands += 1;
+    if (options.slow !== undefined) await new Promise((resolve) => setTimeout(resolve, options.slow));
+    throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "The command dispatched without a reliable receipt.");
+  } };
+  const open = async () => {
+    const runtime = await openForInspection({ app: { appId: "board-unknown-end", appVersion: "1.0.0" }, host, network: { model: true },
+      preset: "local-agent", posture: { sandbox: "workspace-write" }, rules: [
+        { source: "user", effect: "allow", match: { what: "command" } }, { source: "user", effect: "allow", match: { what: "tool" } },
+      ] });
+    if (!runtime.characters.list().some((one) => one.ref.id === "worker")) runtime.characters.create({ id: "worker", name: "Worker", role: "does it" });
+    const credential = await runtime.credentials.write({ label: "k", secret: { plaintext: new TextEncoder().encode("fixture") } });
+    return { runtime, credential, root: await runtime.workspace.authorize({ path: "/project" }) };
   };
-  return { runtime, run, commands: () => commands };
+  let live = await open();
+  let key = 0;
+  const w = {
+    turns,
+    get runtime() { return live.runtime; },
+    commands: () => commands,
+    async restart() { await live.runtime.shutdown(); live = await open(); },
+    /** One run on a step, over; its attempt settled. */
+    async run(session: Session, board: ExactRef<"task-board">, node: string, script: readonly Frames[], budget?: { readonly maxWallClockMs: number }) {
+      turns.push(...script);
+      const { runtime, credential, root } = live;
+      const { run } = await runtime.startAgentRun({ session, rootRef: root.ref, collaboration: { board: board.id, node },
+        agent: { idempotencyKey: `k${String(++key)}`, mode: "build", characterRef: mintRef("character", "worker"), ...(budget === undefined ? {} : { budget }) },
+        start: { protocol: "anthropic-compatible", endpoint: "https://api.anthropic.com/v1/messages", model: "primary", credentialRef: credential.ref,
+          messages: [{ role: "user", text: "do the step" }] } });
+      const events: ModelEvent[] = [];
+      await new Promise<void>((resolve) => { run.subscribe((event) => {
+        events.push(event);
+        if (event.type === "completed" || event.type === "failed" || event.type === "cancelled") resolve();
+      }); });
+      await expect.poll(() => runtime.boards.attemptOf(run.ref) !== undefined && w.step(board, node).attempts.some((one) => one.state === "running")).toBe(false);
+      return events;
+    },
+    step: (board: ExactRef<"task-board">, node: string) => live.runtime.boards.get(board).nodes.find((one) => one.id === node)!,
+    /** Another session, of no tree of theirs, starts on the step: refused while the write is unknown, and free the moment the person says. */
+    async keepsOthersOut(other: Session, board: ExactRef<"task-board">, node: string) {
+      await expect.poll(() => live.runtime.effects.openEffects().length).toBe(1);
+      const before = w.step(board, node);
+      await expect(w.run(other, board, node, [])).rejects.toMatchObject({ code: "EFFECT_PAUSED_FOR_RECONCILE" });
+      expect(w.step(board, node)).toEqual(before);
+      expect(commands).toBe(1);
+      await live.runtime.effects.reconcile(live.runtime.effects.openEffects()[0]!.ref, { kind: "known-not-happened", why: "the outbox is empty" });
+      expect((await w.run(other, board, node, [command()])).at(-1)).toMatchObject({ type: "failed" });
+      expect(commands).toBe(2);
+    },
+  };
+  return w;
 }
 
-describe("一轮以结果未知结束，它做的那一步等人裁定", () => {
-  it("写给一个角色的一步：同角色的另一个会话接不走；人裁定之后才开得了", async () => {
-    const h = await harness([command("c1"), command("c2"), say("done")]);
-    try {
-      h.runtime.characters.create({ id: "worker", name: "Worker", role: "does it" });
-      const first = await h.runtime.sessions.create(), second = await h.runtime.sessions.create();
-      const board = await boardOf(h.runtime.boards, { nodes: [{ id: "send", title: "send it", ...NODE, assignee: mintRef("character", "worker") }] });
-      const at = { board: board.ref.id, node: "send" };
-      const ended = await h.run(first, "k1", at, "worker");
-      expect(ended.events.at(-1)).toMatchObject({ type: "failed", error: { code: "EFFECT_RECONCILE_REQUIRED" } });
-      const step = () => h.runtime.boards.get(board.ref).nodes[0]!;
-      const taken = await h.run(second, "k2", at, "worker").then(() => "started", (error: { code?: string }) => error.code);
-      expect({ taken, commands: h.commands(), state: step().state, attempt: step().attempts[0]?.state })
-        .toEqual({ taken: "TASKBOARD_CONFLICT", commands: 1, state: "needs-reconciliation", attempt: "needs-reconciliation" });
+const forWorker = mintRef("character", "worker");
+const codes = (events: readonly ModelEvent[]) => events.flatMap((event) => event.type === "tool-result" ? [`${event.name}: ${event.errorCode ?? "ok"}`] : []);
 
-      await h.runtime.effects.reconcile(h.runtime.effects.openEffects()[0]!.ref, { kind: "known-not-happened", why: "the outbox is empty" });
-      await h.runtime.boards.transition({ ref: board.ref, nodeId: "send", to: "ready" });
-      await h.run(second, "k3", at, "worker");
-      expect(h.commands()).toBe(2);
-    } finally { await h.runtime.shutdown(); }
+describe("一步里有一笔结果未知的写，别的会话树开不了它", () => {
+  it("步骤写给角色：同角色的另一个会话开不了，重启后也一样；留下它的那条会话接着聊", async () => {
+    const w = await world();
+    try {
+      const first = await w.runtime.sessions.create(), second = await w.runtime.sessions.create();
+      const { ref } = await boardOf(w.runtime.boards, { nodes: [{ id: "send", title: "send it", ...NODE, assignee: forWorker }] });
+      expect((await w.run(first, ref, "send", [command()])).at(-1)).toMatchObject({ type: "failed", error: { code: "EFFECT_RECONCILE_REQUIRED" } });
+      expect((await w.run(first, ref, "send", [say("It is not known yet.")])).at(-1)?.type).toBe("completed");
+      await w.restart();
+      await w.keepsOthersOut((await w.runtime.sessions.open(second.ref))!, ref, "send");
+    } finally { await w.runtime.shutdown(); }
   });
 
-  it("写给这条会话的一步留在它手里：下一轮照常聊，AI 不能把它交接给会话树外的会话；人答了之后可以", async () => {
-    const turns: Frames[] = [command("c1")];
-    const h = await harness(turns);
+  it("这一轮因为别的原因结束（时间用完），那笔写随后才说不清", async () => {
+    const w = await world({ slow: 300 });
     try {
-      const session = await h.runtime.sessions.create(), other = await h.runtime.sessions.create();
-      const board = await boardOf(h.runtime.boards, { nodes: [
-        { id: "root", title: "root", ...NODE, assignee: session.ref },
-        { id: "send", title: "send it", ...NODE, parent: "root", assignee: session.ref },
-        { id: "theirs", title: "theirs", ...NODE, parent: "root", assignee: other.ref },
+      const first = await w.runtime.sessions.create(), second = await w.runtime.sessions.create();
+      const { ref } = await boardOf(w.runtime.boards, { nodes: [{ id: "send", title: "send it", ...NODE, assignee: forWorker }] });
+      expect((await w.run(first, ref, "send", [command()], { maxWallClockMs: 100 })).at(-1)).toMatchObject({ type: "failed", error: { code: "AGENT_BUDGET_EXCEEDED" } });
+      await w.keepsOthersOut(second, ref, "send");
+    } finally { await w.runtime.shutdown(); }
+  });
+
+  it("孩子的写说不清，父亲正常结束", async () => {
+    const w = await world();
+    try {
+      const first = await w.runtime.sessions.create(), second = await w.runtime.sessions.create();
+      const { ref } = await boardOf(w.runtime.boards, { nodes: [{ id: "send", title: "send it", ...NODE, assignee: forWorker }] });
+      const events = await w.run(first, ref, "send", [call("dispatch-subagent", { instruction: "send it", tools: ["run-command"], idempotencyKey: "kid", maxTurns: 3 }), command(), say("It is not known.")]);
+      expect(events.at(-1)?.type).toBe("completed");
+      await w.keepsOthersOut(second, ref, "send");
+    } finally { await w.runtime.shutdown(); }
+  });
+
+  it("写出在它中途另开的一小步里", async () => {
+    const w = await world();
+    try {
+      const first = await w.runtime.sessions.create(), second = await w.runtime.sessions.create();
+      const { ref } = await boardOf(w.runtime.boards, { nodes: [{ id: "send", title: "send it", ...NODE, assignee: forWorker }] });
+      const events = await w.run(first, ref, "send", [call("board-open", { id: "part", parent: "send", title: "one part", onFailure: "block-for-human" }), command()]);
+      expect(codes(events)[0]).toBe("board-open: ok");
+      await w.keepsOthersOut(second, ref, "send");
+    } finally { await w.runtime.shutdown(); }
+  });
+
+  it("下一轮的模型把它交接出去，或者改派出去：到了别人手里照样开不了", async () => {
+    for (const way of ["handoff", "assignee"]) {
+      const w = await world();
+      try {
+        const first = await w.runtime.sessions.create(), second = await w.runtime.sessions.create();
+        const { ref } = await boardOf(w.runtime.boards, { nodes: [
+          { id: "root", title: "root", ...NODE, assignee: first.ref },
+          { id: "send", title: "send it", ...NODE, parent: "root", assignee: first.ref },
+          { id: "theirs", title: "theirs", ...NODE, parent: "root", assignee: second.ref },
+        ] });
+        await w.run(first, ref, "send", [command()]);
+        const version = w.runtime.boards.get(ref).version, at = { board: ref.id, node: "send" };
+        // The attempt and the step it opens for the next run take two writes; each change of the board after that takes one.
+        const events = await w.run(first, ref, "root", way === "handoff"
+          ? [call("session-send", { to: second.ref.id, kind: "handoff", body: "send it", idempotencyKey: "h", steps: ["send"] }), say("ok")]
+          : [call("board-report", { ...at, version: version + 2, note: "stuck", state: "blocked" }, "b1"), call("board-report", { ...at, version: version + 3, note: "again", state: "ready" }, "b2"),
+              call("board-revise", { ...at, version: version + 4, change: "assignee", assignee: "worker" }), say("ok")]);
+        expect(codes(events).every((one) => one.endsWith(": ok")), codes(events).join()).toBe(true);
+        expect(w.step(ref, "send").assignee?.id).toBe(way === "handoff" ? second.ref.id : "worker");
+        await w.keepsOthersOut(second, ref, "send");
+      } finally { await w.runtime.shutdown(); }
+    }
+  });
+
+  it("孩子中途把自己的一小步交接出去，然后那笔写说不清", async () => {
+    const w = await world();
+    try {
+      const first = await w.runtime.sessions.create(), second = await w.runtime.sessions.create();
+      const { ref } = await boardOf(w.runtime.boards, { nodes: [
+        { id: "root", title: "root", ...NODE, assignee: first.ref },
+        { id: "theirs", title: "theirs", ...NODE, assignee: second.ref },
       ] });
-      const ended = await h.run(session, "k1", { board: board.ref.id, node: "send" });
-      expect(ended.events.at(-1)).toMatchObject({ type: "failed", error: { code: "EFFECT_RECONCILE_REQUIRED" } });
-      const step = () => h.runtime.boards.get(board.ref).nodes.find((one) => one.id === "send")!;
-      expect(step()).toMatchObject({ state: "running", attempts: [{ state: "settled", reason: { code: "RUN_FAILED" } }] });
-
-      const handing = () => [call("h1", "session-send", { to: other.ref.id, kind: "handoff", body: "send it", idempotencyKey: "h", steps: ["send"] }), say("ok")];
-      turns.push(call("n1", "session-send", { to: other.ref.id, kind: "notice", body: "it is uncertain", idempotencyKey: "n" }), ...handing());
-      const next = await h.run(session, "k2", { board: board.ref.id, node: "root" });
-      expect(next.events.at(-1)?.type).toBe("completed");
-      expect({ codes: next.results.map((one) => one.errorCode), holder: step().assignee?.id, letters: h.runtime.delivery.list({ to: other.ref }).map((one) => one.kind) })
-        .toEqual({ codes: [undefined, "EFFECT_PAUSED_FOR_RECONCILE"], holder: session.ref.id, letters: ["notice"] });
-
-      await h.runtime.effects.reconcile(h.runtime.effects.openEffects()[0]!.ref, { kind: "person-confirmed-happened", why: "it is in the outbox" });
-      turns.push(...handing());
-      await h.run(session, "k3", { board: board.ref.id, node: "root" });
-      expect(step().assignee?.id).toBe(other.ref.id);
-    } finally { await h.runtime.shutdown(); }
+      const events = await w.run(first, ref, "root", [
+        call("dispatch-subagent", { instruction: "send it", tools: ["run-command", "board-open", "board-report", "session-send"], idempotencyKey: "kid", maxTurns: 6 }),
+        call("board-open", { id: "root.kid.part", parent: "root.kid", title: "one part", onFailure: "block-for-human" }),
+        call("session-send", { to: second.ref.id, kind: "handoff", body: "send it", idempotencyKey: "h", steps: ["root.kid.part"] }),
+        command(), say("It is not known.")]);
+      expect(events.at(-1)?.type).toBe("completed");
+      expect(w.step(ref, "root.kid.part").assignee?.id).toBe(second.ref.id);
+      await w.keepsOthersOut(second, ref, "root.kid.part");
+    } finally { await w.runtime.shutdown(); }
   });
 
-  it("那一轮跑着的时候步骤交给了别的会话：收场之前它开不了，收场之后等人裁定", async () => {
-    let n = 0;
-    const boards = createRunBoard(() => `b${String(++n)}`);
-    const mine = mintRef("session", "mine"), theirs = mintRef("session", "theirs");
-    const board = await boardOf(boards, { nodes: [{ id: "send", title: "send it", ...NODE, assignee: mine }] });
-    const at = { board: board.ref.id, node: "send" };
-    const cell = await openCollaborationAttempt(boards, at, { session: mine }, "k1", 1);
-    await bindCollaborationRun(boards, cell, mintRef("run", "r1"));
-    await boards.handOver({ ref: board.ref, nodeId: "send", from: mine, to: theirs, note: "yours", atMs: 2 });
-    await expect(openCollaborationAttempt(boards, at, { session: theirs }, "k2", 3)).rejects.toMatchObject({ code: "TASKBOARD_CONFLICT" });
-    await settleCollaborationAttempt(boards, cell, "unknown", 4);
-    expect(boards.get(board.ref).nodes[0]).toMatchObject({ state: "needs-reconciliation", assignee: theirs,
-      attempts: [{ state: "needs-reconciliation", reason: { code: "EFFECT_RECONCILE_REQUIRED" }, settledAtMs: 4 }] });
-    expect(() => checkCollaboration(boards, at, { session: theirs })).toThrow(/needs-reconciliation/u);
+  it("别人已经接过去做了，之后原来那条会话在别处又有一笔说不清：接手的照常往下做", async () => {
+    const w = await world();
+    try {
+      const first = await w.runtime.sessions.create(), second = await w.runtime.sessions.create();
+      const { ref } = await boardOf(w.runtime.boards, { nodes: [
+        { id: "send", title: "send it", ...NODE, assignee: forWorker }, { id: "else", title: "something else", ...NODE, assignee: first.ref },
+      ] });
+      await w.run(first, ref, "send", [say("Half done.")]);
+      await w.run(second, ref, "send", [say("I go on.")]);
+      await w.run(first, ref, "else", [command()]);
+      expect((await w.run(second, ref, "send", [say("Done.")])).at(-1)?.type).toBe("completed");
+    } finally { await w.runtime.shutdown(); }
   });
 });

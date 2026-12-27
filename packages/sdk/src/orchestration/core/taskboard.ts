@@ -19,14 +19,18 @@ export type { AgentCollaboration, AttemptState, BoardAssignee, BoardEvent, Board
  *
  * `watched`：一张板上哪几步正被还在等的等待以步骤条件盯着（装配根从等待登记答）。给了 `keepFinished` 的板裁已结束的
  * 步骤时留下它们，直到那个等待看见它们怎么结束的；没给就没有这一条。
+ *
+ * `unsettled`：上一次真的跑过一步的（`last`）底下还有结果未知的写、而现在来开它的会话（`next`）不在同一棵会话树里
+ * （装配根从效果账和会话树答）。是的话开不了这一步，见 `beginAttempt`；没给就没有这一条。
  */
 export function createRunBoard(newId: () => string, store?: BoardRowStore, limits?: Partial<BoardLimits>,
-  watched?: (board: string) => ReadonlySet<string>): RunBoard {
+  watched?: (board: string) => ReadonlySet<string>,
+  unsettled?: (last: { readonly session: string; readonly run: string }, next: string) => boolean): RunBoard {
   const repository = new BoardRepository(newId, store, { ...DEFAULT_BOARD_LIMITS, ...limits }, watched);
   const editing = new BoardEditing(repository);
   const ownership = new BoardOwnership(repository);
   const progress = new BoardProgress(repository);
-  const attempts = new BoardAttempts(repository);
+  const attempts = new BoardAttempts(repository, unsettled);
   const waits = new BoardWaits(repository);
   const continuations = new BoardContinuations(repository);
   const queries = new BoardQueries(repository);

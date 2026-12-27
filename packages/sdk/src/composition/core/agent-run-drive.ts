@@ -670,9 +670,7 @@ export function watchAgentRun(
             }
           }
           try {
-            // A child's unfinished step goes back to its parent, in the same tree, where writes are held: only a top-level run's may be free to others.
-            const unknown = event.type === "failed" && event.error.code === "EFFECT_RECONCILE_REQUIRED" && launch.lineageDepth < 1;
-            await settleCollaborationAttempt(boards, cell, unknown ? "unknown" : event.type === "completed" ? "completed" : event.type === "cancelled" ? "cancelled" : "failed", await scope.clockMs());
+            await settleCollaborationAttempt(boards, cell, event.type === "completed" ? "completed" : event.type === "cancelled" ? "cancelled" : "failed", await scope.clockMs());
           } catch (failure) {
             pushLedgerFailure(ledgerFailures, {
               kind: "collaboration-attempt-failed",

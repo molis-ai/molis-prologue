@@ -15,6 +15,8 @@ import { assertReady } from "./runtime-support.js";
 import { createAppDelivery, createDeliveryBox, envelopeStorage, createNotifier, type StoredEnvelope } from "../../delivery/core/index.js";
 import {
   type StoredSubagent,
+  sessionTreeView,
+  unknownWritesCheck,
   unknownWriteSessions,
   createSubagentRegistry,
   type StoredBoardRow,
@@ -248,7 +250,7 @@ export function assembleSessionState(
     | "random"
     | "receipt"
     | "store" | "sessionPacks" | "activePackBindings" | "runtime" | "sessionDynamicTools" | "subagentLineage" | "subagentParents" | "runPermissions"
-    | "runtimeConfig"
+    | "runtimeConfig" | "effects" | "sessionTreeEdges"
   >,
 ): Pick<
   RuntimeScope,
@@ -310,6 +312,7 @@ export function assembleSessionState(
   /**
    * 任务图落盘。**跨进程还在**是这一册的完成门。上界是 `config.orchestration.board`：App 直接调板也按它。
    * 裁已结束的步骤时留下还在等的等待盯着的那几步（等待登记在板之后才建，所以经 `boardWatching` 晚一点接上）。
+   * 上一个跑这一步的那条会话还留着结果未知的写时，别的会话树开不了它；判定和重启恢复同一份（`unknownWritesCheck`）。
    */
   const boardWatching: RuntimeScope["boardWatching"] = { of: () => new Set() };
   const boards = createRunBoard(
@@ -317,6 +320,11 @@ export function assembleSessionState(
     createRegistryStore<StoredBoardRow>({ store, kind: "taskboards" }),
     scope.runtimeConfig.orchestration.board,
     (board) => boardWatching.of(board),
+    (last, next) => {
+      if (!unknownWritesCheck(scope.effects, scope.sessionTreeEdges)(last)) return false;
+      const { root } = sessionTreeView(scope.sessionTreeEdges);
+      return root(last.session) !== root(next);
+    },
   );
   /**
    * 本机后台队列。**跨重启还在**，所以它落盘，而且用**墙钟**——

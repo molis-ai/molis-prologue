@@ -6,7 +6,8 @@ import { boundedNote, describeAssignee, type Held, type NodeAttempt, type NodeRe
 import { changedAt, checkScope, handedOff, indexRun, insertSteps, moveTo, view } from './taskboard-graph.js';
 import type { BoardRepository } from './taskboard-repository.js';
 export class BoardAttempts {
-  constructor(private readonly repository: Pick<BoardRepository, 'newId' | 'serially' | 'guard' | 'scope' | 'runOwner' | 'boards' | 'save' | 'announce' | 'limitsOf'>) { }
+  constructor(private readonly repository: Pick<BoardRepository, 'newId' | 'serially' | 'guard' | 'scope' | 'runOwner' | 'boards' | 'save' | 'announce' | 'limitsOf'>,
+    private readonly unsettled?: (last: { readonly session: string; readonly run: string }, next: string) => boolean) { }
   /**
    * A run holds one step at a time: refused while its last attempt is still live (dispatching or running) or waits to be
    * reconciled (its outcome is unknown). A run whose attempt has settled may take up the next one (`board-open`);
@@ -90,6 +91,15 @@ export class BoardAttempts {
         throw createPrologueError("TASKBOARD_CONFLICT", `"${node.id}" is held by session ${other.session.id}; nothing changed.`);
       }
       if (run !== undefined) this.assertFree(held, run.id);
+      /*
+       * **说不清做没做成的，别的会话树接不过去**（底线 #3）。上一个跑它的那条会话停着写，这一条不停：开了就能把可能已经
+       * 发生的写再做一遍。只在这里问，步骤是怎么到这条会话手里的（写给角色、交接、改派）都一样；收了口马上开得了。
+       */
+      const last = node.attempts.findLast((one) => one.run !== undefined);
+      if (last?.run !== undefined && this.unsettled?.({ session: last.session.id, run: last.run.id }, session.id) === true) {
+        throw createPrologueError("EFFECT_PAUSED_FOR_RECONCILE",
+          `Another session worked on "${node.id}" last, and a write it left has an unknown outcome: starting it here could do that write again. It can be started once the App reconciles that write. Nothing changed.`);
+      }
       /*
        * **一步认领**：没定负责人的节点在同一次写入里交给开尝试的会话——换代、进展里留一条从「没有人」交给它的记录。
        * 不另开一次交接：两次写之间别人插进来，就会有一个尝试开在没有人负责的节点上。
