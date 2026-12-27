@@ -10349,7 +10349,7 @@ export interface ReplayOutcome {
 }
 
 observability/core/fixtures.d.ts :: TerminalClass
-export type TerminalClass = "completed" | "failed" | "cancelled";
+export type TerminalClass = TerminalRunState;
 
 observability/core/open-work.d.ts :: listOpenWork
 export declare function listOpenWork(sources: OpenWorkSources): Promise<OpenWorkReport>;
