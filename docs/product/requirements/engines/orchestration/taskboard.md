@@ -162,7 +162,7 @@
 
 ## 统一协作与跨板规则
 
-- **统一协作（`必须`）**：Agent 之间的派发、交接、通信、等待与接续均绑定任务板上的节点，未绑定的跑零派出、零投递、零等待；节点拥有单调递增的执行代次（`generation`）与有界执行尝试（`NodeAttempt`），旧代次零变化；派出遵循四步协议（校验代次与权限 → 询问可选 `collaborationHost` 复核 → 落盘尝试记录 → 真正启动子 Run），崩溃恢复按子树未知写核对决定进 `blocked` 还是 `needs-reconciliation`；等待是节点上的条件组（`all` / `any`，等成功或等落定，支持 `conditionCheckers` 外部检查器，可选截止时间，省略时跨重启继续等），每个条件观察为 `pending` / `satisfied` / `failed` / `unknown` 四态，检查失败只能记 `unknown`；接续是节点上的唯一记录，同一请求键只起一次，且按「放下（`put down`）」语义允许父步骤明确放弃失败子步骤而不阻塞整板。
+- **统一协作（`必须`）**：Agent 之间的派发、交接、通信、等待与接续均绑定任务板上的节点，未绑定的跑零派出、零投递、零等待；节点拥有单调递增的执行代次（`generation`）与有界执行尝试（`NodeAttempt`），旧代次零变化；派出遵循四步协议（校验代次与权限 → 询问可选 `collaborationHost` 复核 → 落盘尝试记录 → 真正启动子 Run），崩溃恢复按子树未知写核对决定进 `blocked` 还是 `needs-reconciliation`；上一个跑这一步的会话所在的树停着写时，别的会话树开不了这一步，收了口马上能开；等待是节点上的条件组（`all` / `any`，等成功或等落定，支持 `conditionCheckers` 外部检查器，可选截止时间，省略时跨重启继续等），每个条件观察为 `pending` / `satisfied` / `failed` / `unknown` 四态，检查失败只能记 `unknown`；接续是节点上的唯一记录，同一请求键只起一次，且按「放下（`put down`）」语义允许父步骤明确放弃失败子步骤而不阻塞整板。
 - **绑定分级与跨板访问**：一跑可只绑板（在跑中途领取步骤）或绑具体步骤，同一时刻仅持一步；跨板读改、派发、交接与跨板等待先经 `boardAccess` 判定（拒绝报 `TASKBOARD_ACCESS_DENIED`、零写入），App 自身调用 `runtime.boards` 不受模型侧 `boardAccess` 限制。
 
 ## 还缺什么
