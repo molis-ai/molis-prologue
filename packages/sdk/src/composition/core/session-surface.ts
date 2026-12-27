@@ -155,7 +155,9 @@ async function restoreSessionPack(
 export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
   const rewinds = createRewindPlans();
   // A plain open can join an in-flight restore. Only explicit choices change the binding.
-  const restoring = new Map<string, { tools?: readonly DynamicTool[]; ready: Promise<void> }>();
+  // `by`: whoever last gave tools or a pack while it was in flight. `left`: the tools the session has as it is done.
+  type Restore = { tools?: readonly DynamicTool[]; by?: object; left?: readonly DynamicTool[] | undefined; ready: Promise<void> };
+  const restoring = new Map<string, Restore>();
   const replaceBinding = (id: string, next: SessionPackBinding) => {
     const previous = deps.sessionPacks.get(id);
     deps.sessionPacks.set(id, next);
@@ -309,6 +311,8 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
       const session = await openSession(deps.sessionDeps(), ref);
       if (session === undefined) return undefined;
       deps.knownSessions.add(session.ref.id);
+      const mine = {}, inFlight = restoring.get(session.ref.id);
+      if (inFlight && (pack !== undefined || dynamic !== undefined)) inFlight.by = mine;
       if (pack !== undefined) {
         const nextBinding = bindPackOn(deps, pack, dynamic);
         deps.pinnedPackBindings.add(nextBinding);
@@ -338,18 +342,20 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
           if (pending) {
             if (dynamic !== undefined) pending.tools = dynamic;
             await pending.ready;
-            // 那次还原可能已经写完、只差收尾：这时交来的工具赶不上它，由自己补上。同时又有人交了别的，以后交的为准。
-            if (dynamic !== undefined && pending.tools === dynamic && deps.knownSessions.has(id) && deps.sessionDynamicTools.get(id) !== dynamic) {
+            // 那次还原可能已经写完、只差收尾：这时交来的工具赶不上它，由自己补上。等的时候又有人交了别的，以后交的为准。
+            const now = deps.sessionDynamicTools.get(id);
+            if (dynamic !== undefined && now !== dynamic && now === pending.left && pending.by === mine && !restoring.has(id) && deps.knownSessions.has(id)) {
               const restored = deps.sessionPacks.get(id);
               if (restored?.pack.roster?.some(role => role.skills.length)) replaceBinding(id, bindPackOn(deps, restored.pack, dynamic));
               deps.sessionDynamicTools.set(id, dynamic);
             }
           } else {
             const current = () => restoring.get(id) === choice && deps.knownSessions.has(id);
-            const choice: { tools?: readonly DynamicTool[]; ready: Promise<void> } = {
+            const choice: Restore = {
               ...(dynamic && { tools: dynamic }),
               ready: Promise.resolve().then(() => restoreSessionPack(deps, session.ref, current, choice)).then(() => {
                 if (current() && !deps.sessionPacks.has(id) && choice.tools) deps.sessionDynamicTools.set(id, choice.tools);
+                choice.left = deps.sessionDynamicTools.get(id);
               }).finally(() => {
                 if (restoring.get(id) === choice) restoring.delete(id);
               }),

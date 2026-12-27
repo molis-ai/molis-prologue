@@ -1058,6 +1058,54 @@ describe("binding isolation across overlapping opens", () => {
     } finally { await runtime.shutdown(); }
   });
 
+  it("keeps the latest of two choices made while a plain open is still restoring, whenever the second comes", async () => {
+    const offsets = Array.from({ length: 60 }, (_, late) => late), tool = "acme.keep-tool";
+    for (const later of ["tools", "a pack"] as const) {
+      const old = oneToolPack({ id: "acme.old", tool }), next = oneToolPack({ id: "acme.next", tool });
+      const by = ({ registration }: ReturnType<typeof oneToolPack>, words: string) => [{ registration, run: async () => words }];
+      const runtime = await agentRuntime({ host: createMemoryHost({ script: { turns: offsets.flatMap(late => [openaiTool(`k${late}`, WIRE[tool]), say("done")]) } }) });
+      try {
+        const answered: Array<number | string> = [];
+        for (const late of offsets) {
+          const session = await runtime.sessions.create({ tools: by(old, "from an earlier Run") });
+          const plain = runtime.sessions.open(session.ref), older = runtime.sessions.open(session.ref, { tools: by(old, `older ${late}`) });
+          for (let tick = 0; tick < late; tick++) await Promise.resolve();
+          const newer = runtime.sessions.open(session.ref, { ...(later === "a pack" ? { pack: next.pack } : {}), tools: by(next, `newer ${late}`) });
+          await Promise.all([plain, older, newer]);
+          const seen = await runOnce(runtime, (await newer)!, "go");
+          answered.push(seen.some(one => one.type === "tool-result" && one.text.includes(`newer ${late}`)) ? late : `${late}: ${JSON.stringify(seen.find(one => one.type === "tool-result"))}`);
+        }
+        expect(answered, later).toEqual(offsets);
+      } finally { await runtime.shutdown(); }
+    }
+  });
+
+  it("keeps a choice made after an older one that waits for the pack to be restored, a pack at any time and tools however closely they follow", async () => {
+    const { pack, registration } = oneToolPack({ id: "old", tool: "acme.shared-tool" });
+    const kept = async (later: "pack" | number): Promise<string> => {
+      const host = createMemoryHost({ script: { turns: [openaiTool("c1", WIRE["acme.shared-tool"]), say("ok")] } }), first = await agentRuntime({ host }), { ref } = await first.sessions.create({ pack });
+      await first.shutdown();
+      const entered = Promise.withResolvers<void>(), resumed = Promise.withResolvers<void>(), seen: string[] = [];
+      const tool = (name: string) => ({ registration, run: async () => { seen.push(name); return name; } });
+      const runtime = await createRuntime({ app: APP, host, network: { model: true }, preset: "local-agent", rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+        packResolver: async () => { entered.resolve(); await resumed.promise; return { pack, tools: [tool("resolver")] }; } });
+      try {
+        const plain = runtime.sessions.open(ref);
+        await entered.promise;
+        const older = runtime.sessions.open(ref, { tools: [tool("older")] });
+        await new Promise(resolve => setImmediate(resolve));
+        let newer: Promise<Session | undefined>;
+        if (later === "pack") { newer = runtime.sessions.open(ref, { pack: { id: "new" }, tools: [tool("newer")] }); await newer; resumed.resolve(); }
+        else { resumed.resolve(); for (let tick = 0; tick < later; tick++) await Promise.resolve(); newer = runtime.sessions.open(ref, { tools: [tool("newer")] }); }
+        await Promise.all([plain, older]);
+        await runOnce(runtime, (await newer)!, "go");
+        return seen.join();
+      } finally { await runtime.shutdown(); }
+    };
+    expect(await kept("pack")).toBe("newer");
+    for (let late = 0; late < 40; late++) expect([late, await kept(late)]).toEqual([late, "newer"]);
+  }, 30_000);
+
   it("never adopts, mutates or deletes a same-name App profile", async () => {
     const runtime = await agentRuntime({ host: createMemoryHost() });
     try {
