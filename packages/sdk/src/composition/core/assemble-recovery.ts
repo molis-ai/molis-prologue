@@ -12,7 +12,7 @@ import { assertClockAdvanced, redactPublicText } from "../../kernel/core/index.j
 import { openSession, listUnfinishedRuns, restoreWriteHandoffs, runRecordId } from "../../session/core/index.js";
 import { parkedQuestionState, recoverSubagents, canRestoreSubagent } from "../../orchestration/core/index.js";
 import { recoverSubagentMessages } from "./subagent-message-recovery.js";
-import { recoverAttempts, unknownWritesCheck } from "../../orchestration/core/index.js";
+import { finishedStep, recoverAttempts, unknownWritesCheck } from "../../orchestration/core/index.js";
 
 /**
  * 把落盘的东西读回来：血缘、尝试账、Goal、资产、板、投递、后台命令、等待、队列、
@@ -60,6 +60,13 @@ export async function restoreDurableState(scope: Pick<RuntimeScope, "artifacts" 
     if (one.unknownOutcome && one.session) owners.add(one.session);
     skipped(`stored ${one.kind} ${one.id}${one.session === undefined ? "" : ` of session ${one.session}`} could not be read` +
       (one.unknownOutcome ? "; it may be a write with an unknown outcome, so writes in its session tree stay paused until the App clears it" : ""));
+  }
+  // A session handed on while a child's write was unknown owns no such write itself, but the step it worked on last still asks for its tree.
+  if (owners.size > 0) {
+    for (const ref of boards.refs()) for (const node of boards.get(ref).nodes) {
+      const last = finishedStep(node.state) ? undefined : node.attempts.findLast((one) => one.run !== undefined);
+      if (last !== undefined) owners.add(last.session.id);
+    }
   }
   await restoreWriteHandoffs(store, owners, scope.sessionTreeEdges.recordWriteHandoff,
     id => skipped(`The handoff record of session ${id} could not be verified. Its unknown writes remain open.`));

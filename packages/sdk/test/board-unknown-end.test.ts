@@ -6,7 +6,8 @@ import { createMemoryHost } from "../src/testing/api/index.js";
 import { boardOf } from "./support/boards.js";
 
 /**
- * 一步里有一笔写不知道做没做成时，树外的会话开不了这一步，不管步骤是怎么到它手里的：开了就能把那笔写再做一遍（底线 #3）。
+ * 做过一步的那棵会话树里有一笔写不知道做没做成时，树外的会话开不了这一步，不管步骤是怎么到它手里的：开了就能把那笔写再做
+ * 一遍（底线 #3）。从没被开过的一步不在内。
  * 每一条都数那条命令真的跑了几次。
  */
 
@@ -170,6 +171,35 @@ describe("一步里有一笔结果未知的写，别的会话树开不了它", (
       expect(events.at(-1)?.type).toBe("completed");
       expect(w.step(ref, "root.kid.part").assignee?.id).toBe(second.ref.id);
       await w.keepsOthersOut(second, ref, "root.kid.part");
+    } finally { await w.runtime.shutdown(); }
+  });
+
+  it("同一棵树里的另一个会话在它上面又跑过一轮", async () => {
+    const w = await world();
+    try {
+      const first = await w.runtime.sessions.create(), second = await w.runtime.sessions.create();
+      const { ref } = await boardOf(w.runtime.boards, { nodes: [{ id: "send", title: "send it", ...NODE, assignee: forWorker }] });
+      const events = await w.run(first, ref, "send", [call("session-create", {}), command()]);
+      const made = events.find((event) => event.type === "tool-result" && event.name === "session-create") as { readonly text: string };
+      const created = await w.runtime.sessions.open(mintRef("session", /[\w-]+$/u.exec(made.text.trim())![0]));
+      expect((await w.run(created!, ref, "send", [say("I only look.")])).at(-1)?.type).toBe("completed");
+      await w.keepsOthersOut(second, ref, "send");
+    } finally { await w.runtime.shutdown(); }
+  });
+
+  it("孩子的写说不清，父亲那条会话随后换成了新的一条，重启后也一样", async () => {
+    const w = await world();
+    try {
+      const first = await w.runtime.sessions.create(), second = await w.runtime.sessions.create();
+      const { ref } = await boardOf(w.runtime.boards, { nodes: [{ id: "send", title: "send it", ...NODE, assignee: forWorker }] });
+      await w.run(first, ref, "send", [call("dispatch-subagent", { instruction: "send it", tools: ["run-command"], idempotencyKey: "kid", maxTurns: 3 }), command(), say("It is not known.")]);
+      const child = w.runtime.subagents.list()[0]!, effect = w.runtime.effects.openEffects()[0]!;
+      const moved = await w.runtime.handoffSession({ from: first.ref, idempotencyKey: "go-on",
+        acknowledgeUnknown: [{ run: child.run, effect: effect.ref, dispatchFingerprint: effect.proposal.inputFingerprint }] });
+      await w.restart();
+      await expect(w.run((await w.runtime.sessions.open(second.ref))!, ref, "send", [])).rejects.toMatchObject({ code: "EFFECT_PAUSED_FOR_RECONCILE" });
+      expect((await w.run((await w.runtime.sessions.open(moved.sessionSuccessor))!, ref, "send", [say("I go on.")])).at(-1)?.type).toBe("completed");
+      await w.keepsOthersOut((await w.runtime.sessions.open(second.ref))!, ref, "send");
     } finally { await w.runtime.shutdown(); }
   });
 
