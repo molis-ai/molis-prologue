@@ -11,7 +11,7 @@ import {
   type PrologueError,
 } from "../../kernel/core/index.js";
 import { createConservativeCounter, microCompactObservations } from "../../context/core/index.js";
-import type { ModelTarget, UsageReceipt, WireMessage } from "../../model/core/index.js";
+import { paramsForTarget, type ModelTarget, type UsageReceipt, type WireMessage } from "../../model/core/index.js";
 import type { RunBudget } from "./budget.js";
 import {
   candidateFromCompactionResult,
@@ -99,7 +99,7 @@ async function prepareCompaction(
     return cancelled() ? { status: "cancelled" } as const : { status: "failed", error: errorFromUnknown(error), summaryOnly: false } as const;
   }
   if (cancelled()) return { status: "cancelled" } as const;
-  // What came since the last request is given as it is, and named only once the model has had it. Not where it would not fit even so.
+  // What came since the last request is given as it is, and named only once the model has had it. Not where that would leave the answer no room.
   const named = compactionProjection(history), unseen = firstUnseen(history);
   const given = named.some((row, at) => at >= unseen && row.text !== history[at]!.text) ? compactionProjection(history, 0, unseen) : named;
   const projected = given === named || fits(given) ? given : named;
@@ -113,7 +113,8 @@ async function prepareCompaction(
     onHistoryRewritten();
   }
   const unchanged = { status: referenced ? "referenced" : "skipped" } as const;
-  const cut = Math.min(firstUnseen(projected), compactTailCut(projected, windowTokens, input.guards.keepTailRatio,
+  // What goes into a summary is chosen as if all were named: a long result nobody has read yet pushes nothing earlier out.
+  const cut = Math.min(firstUnseen(projected), compactTailCut(named, windowTokens, input.guards.keepTailRatio,
     input.guards.tokenCounter, input.guards.compactAboveTokens, observed) ?? 0);
   if (cut < 1) return unchanged;
   // Preserve complete tool batches and protected records in the current partition.
@@ -126,6 +127,8 @@ async function prepareCompaction(
 }
 
 type CompactionParts = Parameters<typeof createCompactOnce>[0];
+/** 没说回答最多写多长时，给它留窗口的这么多。 */
+const ANSWER_ROOM = 1 / 4;
 
 /** 换成这段历史之后，下一次请求放不放得下 `limit`。算的是真正送上线的那一份。 */
 function fitsIn({ input, prefix }: Pick<CompactionParts, "input" | "prefix">, limit: number) {
@@ -216,7 +219,11 @@ export function createCompactOnce(parts: {
     }
     const prepared = await prepareCompaction(input, history, budget, needsReconcile, windowTokens, observed, () => {
       state.compactionEpoch += 1;
-    }, refreshThinking, rows => !refused && fitsIn(parts, windowTokens)(rows));
+    }, refreshThinking, rows => {
+      if (refused) return false;
+      const answer = paramsForTarget(input.recipe.start, state.currentTarget).maxOutputTokens ?? Math.ceil(windowTokens * ANSWER_ROOM);
+      return fitsIn(parts, windowTokens - answer)(rows);
+    });
     if (prepared.status !== "ready") return prepared;
     const { cut, partitioned } = prepared;
     const olderView = recordsToSum(partitioned.older, input.guards.maxOriginChars);

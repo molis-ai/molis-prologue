@@ -353,15 +353,22 @@ describe("超预算就先压一次", () => {
     expect(probe.bodyText).not.toContain("m".repeat(100));
   });
 
-  it("a result that just came is given whole, and named only once the model has had it, wherever it fits the window", async () => {
+  // The last one would fit the window and leave the answer too little of it.
+  it.each([
+    { windowTokens: 18_000, aboveTokens: 300, shown: [0, 1, 1, 1], summaries: 2 },
+    { windowTokens: 70_000, aboveTokens: 12_000, shown: [0, 1, 1, 1], summaries: 0 },
+    { windowTokens: 14_000, aboveTokens: 300, shown: [0, 0, 0, 0], summaries: 2 },
+  ])("a result that just came is given whole and named once the model has had it, for no more summaries ($windowTokens)", async ({ windowTokens, aboveTokens, shown, summaries }) => {
     const probe: MemoryHostPrepareProbe = {};
+    let asked = 0;
     const seen = await run({
-      toolTimeout: 8000, fileText: `FIRST WORDS ${"n".repeat(40_000)} LAST WORDS`, turns: [READS, READS, says("done")], aboveTokens: 300, windowTokens: 64_000,
-      toolNames: ["read", "read-resource"], probe, compactor: async () => "The file holds n.",
+      toolTimeout: 8000, fileText: `FIRST WORDS ${"n".repeat(40_000)} LAST WORDS`, turns: [READS, READS, READS, says("done")], aboveTokens, windowTokens,
+      toolNames: ["read", "read-resource"], probe, compactor: async () => { asked += 1; return "The file holds n."; },
     });
     expect(seen.at(-1)?.type).toBe("completed");
     // After each read the request holds that one's text, and no longer the one before it.
-    expect(probe.bodies!.map(body => body.split("FIRST WORDS").length - 1)).toEqual([0, 1, 1]);
+    expect(probe.bodies!.map(body => body.split("FIRST WORDS").length - 1)).toEqual(shown);
+    expect(asked).toBe(summaries);
   }, 20_000);
 
   it("a long result that became a reference is summed up from a short piece of what it said, however many there are", async () => {
