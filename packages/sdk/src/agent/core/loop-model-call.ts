@@ -446,7 +446,7 @@ export async function callModel(scope: LoopScope, turnState: TurnState, bound: B
       state.overflowRetries += 1;
       // 窗口的数不可信了：压不动，或压过还说放不下，就按刚才送出去的那一份往下收。
       const sent = Math.min(windowTokens, visibleTokens());
-      const compacted = state.overflowRetries === 1 ? await compactOnce(true) : { status: "skipped" as const, blocked: undefined };
+      const compacted = state.overflowRetries === 1 ? await compactOnce(true, true) : { status: "skipped" as const, blocked: undefined };
       const releasable = (compacted.status === "skipped" && !compacted.blocked) || (compacted.status === "failed" && compacted.summaryOnly);
       let shorter = compacted.status === "compacted" || compacted.status === "referenced";
       if (releasable) {

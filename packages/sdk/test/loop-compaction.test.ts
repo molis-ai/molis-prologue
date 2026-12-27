@@ -353,6 +353,17 @@ describe("超预算就先压一次", () => {
     expect(probe.bodyText).not.toContain("m".repeat(100));
   });
 
+  it("a result that just came is given whole, and named only once the model has had it, wherever it fits the window", async () => {
+    const probe: MemoryHostPrepareProbe = {};
+    const seen = await run({
+      toolTimeout: 8000, fileText: `FIRST WORDS ${"n".repeat(40_000)} LAST WORDS`, turns: [READS, READS, says("done")], aboveTokens: 300, windowTokens: 64_000,
+      toolNames: ["read", "read-resource"], probe, compactor: async () => "The file holds n.",
+    });
+    expect(seen.at(-1)?.type).toBe("completed");
+    // After each read the request holds that one's text, and no longer the one before it.
+    expect(probe.bodies!.map(body => body.split("FIRST WORDS").length - 1)).toEqual([0, 1, 1]);
+  }, 20_000);
+
   it("a long result that became a reference is summed up from a short piece of what it said, however many there are", async () => {
     const given: string[] = [];
     const seen = await run({

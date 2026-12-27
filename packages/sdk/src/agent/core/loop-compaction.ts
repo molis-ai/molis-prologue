@@ -82,6 +82,7 @@ async function prepareCompaction(
   observed: boolean,
   onHistoryRewritten: () => void,
   refreshThinking: () => Promise<void>,
+  fits: (rows: readonly AgentHistoryRecord[]) => boolean,
 ) {
   const cancelled = () =>
     input.run.isCancelled() ||
@@ -98,7 +99,10 @@ async function prepareCompaction(
     return cancelled() ? { status: "cancelled" } as const : { status: "failed", error: errorFromUnknown(error), summaryOnly: false } as const;
   }
   if (cancelled()) return { status: "cancelled" } as const;
-  const projected = compactionProjection(history);
+  // What came since the last request is given as it is, and named only once the model has had it. Not where it would not fit even so.
+  const named = compactionProjection(history), unseen = firstUnseen(history);
+  const given = named.some((row, at) => at >= unseen && row.text !== history[at]!.text) ? compactionProjection(history, 0, unseen) : named;
+  const projected = given === named || fits(given) ? given : named;
   // A single large round can have an addressable result but no older rounds.
   // Publish only the reversible observation projection, never a partial summary.
   const referenced = projected.some((item, i) => item.text !== history[i]?.text);
@@ -186,7 +190,7 @@ export function createCompactOnce(parts: {
   readonly visibleTokens: () => number;
   readonly thinking: RunThinking | undefined;
   readonly refreshThinking: () => Promise<void>;
-}): (observed?: boolean) => Promise<CompactOnceResult> {
+}): (observed?: boolean, refused?: boolean) => Promise<CompactOnceResult> {
   const {
     input, state, history, budget, windowTokens, needsReconcile, prefix, visibleTokens, publish, thinking, refreshThinking,
   } = parts;
@@ -202,8 +206,9 @@ export function createCompactOnce(parts: {
    *
    * `observed`：按现在这段历史有多长留尾，不按窗口。对方说放不下（窗口的数不可信）、人点了「现在就整理」
    * （窗口还很空，按窗口留尾就什么也不动）时用它。
+   * `refused`：刚发出去的那一份对方说放不下，里面有模型还没看过的结果，也一样换成引用。
    */
-  const compactOnce = async (observed = false): Promise<CompactOnceResult> => {
+  const compactOnce = async (observed = false, refused = false): Promise<CompactOnceResult> => {
     const summaryLimit = input.guards.maxSummaryBytes === undefined ? {} : { maxSummaryBytes: input.guards.maxSummaryBytes };
     const compactor = input.guards.compactor;
     if (compactor === undefined) {
@@ -211,7 +216,7 @@ export function createCompactOnce(parts: {
     }
     const prepared = await prepareCompaction(input, history, budget, needsReconcile, windowTokens, observed, () => {
       state.compactionEpoch += 1;
-    }, refreshThinking);
+    }, refreshThinking, rows => !refused && fitsIn(parts, windowTokens)(rows));
     if (prepared.status !== "ready") return prepared;
     const { cut, partitioned } = prepared;
     const olderView = recordsToSum(partitioned.older, input.guards.maxOriginChars);
