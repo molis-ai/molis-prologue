@@ -5,7 +5,7 @@ import { openSessionCheckpoint, projectConversationTurn, writtenBy } from "../sr
 import { foldReceipts, historyForPack, historyWithCheckpoint, isReceiptLine, projectSnapshotPart, toldRow } from "../src/context/core/index.js";
 import { buildOpenAICompatibleBody } from "../src/model/plugin/openai-compatible.js";
 import { buildResponsesBody } from "../src/model/plugin/openai-responses.js";
-import { compactionProjection, filterRunHistory, historyToWire, openingToHistory, reduceBefore, toCompactionRecord, toolResultRecord, assistantToolsRecord } from "../src/agent/core/compaction-history.js";
+import { compactionProjection, filterRunHistory, historyToWire, openingToHistory, recordsToSum, reduceBefore, toolResultRecord, assistantToolsRecord } from "../src/agent/core/compaction-history.js";
 import { recordedOpening, withRunOpening } from "../src/agent/core/agent-context.js";
 import { refreshObservations } from "../src/agent/core/loop-boundary.js";
 import { releaseHistory } from "../src/agent/core/release-history.js";
@@ -127,7 +127,7 @@ it("长结果换成引用后留给摘要的那一小段：不带后面的提醒�
   const long = `PRIVATE HEAD ${"x".repeat(5_000)} PRIVATE TAIL`, text = `${long}\nSTALE REMINDER`;
   const read = () => compactionProjection([assistantToolsRecord("", [{ id: "c1", name: "read", input: {} }] as never),
     { ...toolResultRecord({ callId: "c1", name: "read", text, rereadable: true, resourceRef: { kind: "resource", id: "r1" } as never }), observationIds: ["gone"], reminderStart: long.length }]);
-  const summed = (rows: ReturnType<typeof read>) => rows.map(row => toCompactionRecord(row).text).join("\n");
+  const summed = (rows: ReturnType<typeof read>) => recordsToSum(rows).map(row => row.text).join("\n");
   const history = read();
   expect(history[1]!.text).toContain("observation compacted");
   expect(history[1]!.text).toContain("STALE REMINDER");
@@ -136,6 +136,9 @@ it("长结果换成引用后留给摘要的那一小段：不带后面的提醒�
   filterRunHistory(history, ["reminders"]);
   expect(summed(history)).toContain("PRIVATE HEAD");
   expect(summed(history)).not.toContain("STALE REMINDER");
+  // However many there are, the request to sum them up grows by a bounded amount: the latest ones speak.
+  const many = recordsToSum(Array.from({ length: 1_000 }, () => history[1]!)), speaking = many.map(row => row.text.includes("PRIVATE HEAD"));
+  expect([speaking[0], speaking.at(-1), many.reduce((sum, row) => sum + row.text.length, 0) < 200_000]).toEqual([false, true, true]);
   await refreshObservations({ work: { canUseObservation: () => false }, run: { now: () => Promise.resolve({ wallTimeMs: 0, monotonicMs: 0 } as never) } }, history);
   expect(summed(history)).not.toContain("PRIVATE");
 });
