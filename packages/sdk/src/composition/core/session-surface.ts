@@ -338,6 +338,12 @@ export function sessionSurface(deps: SessionSurfaceDeps): Runtime["sessions"] {
           if (pending) {
             if (dynamic !== undefined) pending.tools = dynamic;
             await pending.ready;
+            // 那次还原可能已经写完、只差收尾：这时交来的工具赶不上它，由自己补上。同时又有人交了别的，以后交的为准。
+            if (dynamic !== undefined && pending.tools === dynamic && deps.knownSessions.has(id) && deps.sessionDynamicTools.get(id) !== dynamic) {
+              const restored = deps.sessionPacks.get(id);
+              if (restored?.pack.roster?.some(role => role.skills.length)) replaceBinding(id, bindPackOn(deps, restored.pack, dynamic));
+              deps.sessionDynamicTools.set(id, dynamic);
+            }
           } else {
             const current = () => restoring.get(id) === choice && deps.knownSessions.has(id);
             const choice: { tools?: readonly DynamicTool[]; ready: Promise<void> } = {

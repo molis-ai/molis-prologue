@@ -1041,6 +1041,23 @@ describe("Node Host 真实存储：关掉再 open 原会话并重挂回调", () 
 });
 
 describe("binding isolation across overlapping opens", () => {
+  it("gives the next Run the tools it was opened with, however closely a plain open of the same session runs beside it", async () => {
+    const offsets = Array.from({ length: 40 }, (_, late) => late), registration = { name: "app-answer", description: "Answers.", parameters: { type: "object", properties: {} }, effectKind: "read" as const, timeoutMs: 5_000 };
+    const runtime = await agentRuntime({ host: createMemoryHost({ script: { turns: offsets.flatMap(late => [openaiTool(`c${late}`, "app-answer"), say("done")]) } }) });
+    try {
+      const answered: Array<number | string> = [];
+      for (const late of offsets) {
+        const session = await runtime.sessions.create({ tools: [{ registration, run: async () => "from an earlier Run" }] });
+        const plain = runtime.sessions.open(session.ref);
+        for (let tick = 0; tick < late; tick++) await Promise.resolve();
+        const [, opened] = await Promise.all([plain, runtime.sessions.open(session.ref, { tools: [{ registration, run: async () => `asked ${late}` }] })]);
+        const seen = await runOnce(runtime, opened!, "go");
+        answered.push(seen.some(one => one.type === "tool-result" && one.text.includes(`asked ${late}`)) ? late : `${late}: ${JSON.stringify(seen.find(one => one.type === "tool-result"))}`);
+      }
+      expect(answered).toEqual(offsets);
+    } finally { await runtime.shutdown(); }
+  });
+
   it("never adopts, mutates or deletes a same-name App profile", async () => {
     const runtime = await agentRuntime({ host: createMemoryHost() });
     try {
