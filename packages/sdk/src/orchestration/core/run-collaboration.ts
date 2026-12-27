@@ -320,12 +320,16 @@ export function runningStepOf(
   return { board: binding.board, node: node.id, generation: node.generation };
 }
 
-/** Run 的终态，原样落成尝试的收场原因。`completed` 不带原因。 */
-type CollaborationOutcome = "completed" | "failed" | "cancelled" | { readonly refused: string };
+/** Run 的终态，原样落成尝试的收场原因。`completed` 不带原因；`unknown` 是顶层那一跑以结果未知（`EFFECT_RECONCILE_REQUIRED`）结束。 */
+type CollaborationOutcome = "completed" | "failed" | "cancelled" | "unknown" | { readonly refused: string };
 
 /**
  * Run 结束：收掉这次尝试。节点自己的状态不动——Run 结束不等于节点成功，节点怎么走由 `board-report` 或人说了算。
  * 尝试已经被别的路径收过场（例如重启恢复）就不再动它。
+ *
+ * 例外是 `unknown`：这一步写给的不是跑它的那条会话（写给角色、或中途交给了别的会话）时，别的会话接着就能开它，把可能
+ * 已经发生的写再做一遍（底线 #3）。所以和重启后一样，节点与尝试都进 `needs-reconciliation` 等人裁定（这次尝试收场之前，
+ * 别的会话开不了它）。写给这条会话的不必：只有它开得了，它那棵会话树停着写，也交接不出去（`effect-tree-pause.ts`）。
  */
 export async function settleCollaborationAttempt(
   boards: RunBoard,
@@ -338,8 +342,18 @@ export async function settleCollaborationAttempt(
   const held = boards.get(ref);
   const attempt = held.nodes.find((one) => one.id === binding.node)?.attempts.find((one) => one.id === cell.attempt);
   if (attempt === undefined || (attempt.state !== "running" && attempt.state !== "dispatching")) return;
+  if (outcome === "unknown") {
+    const node = held.nodes.find((one) => one.id === binding.node)!;
+    const own = node.assignee?.kind === "session" && node.assignee.id === attempt.session.id;
+    if (node.state === "running" && !own) {
+      // The step first, the attempt last, as in recovery: cut off in between, a restart closes it the same way.
+      await boards.transition({ ref, nodeId: node.id, to: "needs-reconciliation" });
+      await boards.settleAttempt({ ref, nodeId: node.id, attemptId: attempt.id, state: "needs-reconciliation", reason: { code: "EFFECT_RECONCILE_REQUIRED" }, atMs: nowMs });
+      return;
+    }
+  }
   const refused = typeof outcome === "object";
-  const code = refused ? outcome.refused : outcome === "failed" ? "RUN_FAILED" : outcome === "cancelled" ? "RUN_CANCELLED" : undefined;
+  const code = refused ? outcome.refused : outcome === "failed" || outcome === "unknown" ? "RUN_FAILED" : outcome === "cancelled" ? "RUN_CANCELLED" : undefined;
   await boards.settleAttempt({
     ref,
     nodeId: binding.node,

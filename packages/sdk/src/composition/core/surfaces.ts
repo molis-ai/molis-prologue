@@ -65,7 +65,8 @@ export function sessionControlSurface(deps: {
   readonly sessionsReach?: SessionsReach;
   /**
    * 这条会话所在的树此刻停着写（树里有结果未知的写）就回一句说给模型的话（`effect-tree-pause.ts` 的 `pausedNotice`，
-   * 不给动作），否则 `undefined`。分叉按新派出算：从停着的树里分出去再做一遍，就是绕开停写。不给就是不停。
+   * 不给动作），否则 `undefined`。分叉按新派出算：从停着的树里分出去再做一遍，就是绕开停写；把步骤交接给树外的会话也一样。
+   * 不给就是不停。
    */
   readonly paused?: (session: string) => string | undefined;
   /**
@@ -146,6 +147,11 @@ export function sessionControlSurface(deps: {
       return child.ref.id;
     },
     async send(request) {
+      // 交接不是寄信：这棵树停着写时，步骤到了树外的会话手里就能再做一遍（底线 #3）。同一棵树里的照常，那边也停着。
+      const paused = request.kind === "handoff" && !deps.sameTree(request.to) ? deps.paused?.(session.ref.id) : undefined;
+      if (paused !== undefined) {
+        throw createPrologueError("EFFECT_PAUSED_FOR_RECONCILE", `${paused} Handing a step to a session outside this tree waits for that too: it could be done again there. Nothing was sent.`);
+      }
       const envelope = await deliver({
         to: mintRef("session", request.to),
         from: session.ref,
