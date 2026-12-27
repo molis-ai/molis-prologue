@@ -22,6 +22,7 @@ import {
   compactionProjection,
   compactTailCut,
   partitionCompactible,
+  recordsToSum,
   toCompactionRecord,
   type AgentHistoryRecord,
 } from "./compaction-history.js";
@@ -213,7 +214,7 @@ export function createCompactOnce(parts: {
     }, refreshThinking);
     if (prepared.status !== "ready") return prepared;
     const { cut, partitioned } = prepared;
-    const olderView = partitioned.older.map(record => toCompactionRecord(record, input.guards.maxOriginChars));
+    const olderView = recordsToSum(partitioned.older, input.guards.maxOriginChars);
     const retainedView = partitioned.retained.map(record => toCompactionRecord(record, input.guards.maxOriginChars));
 
     const local = new AbortController();

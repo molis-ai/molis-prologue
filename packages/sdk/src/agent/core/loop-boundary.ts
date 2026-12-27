@@ -7,7 +7,7 @@
 import { createPrologueError } from "../../kernel/core/index.js";
 import { TAKEN_BACK_RESULT, type ContextMemoryReference } from "../../context/core/index.js";
 import { keyFor, type ModelTarget } from "../../model/core/index.js";
-import { dispatchReceipt, filterRunHistory, leaveToLetters, openingToHistory, releasedNote, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
+import { dispatchReceipt, filterRunHistory, leaveToLetters, openingToHistory, releasedNote, shownExcerpt, steerRecord, type AgentHistoryRecord } from "./compaction-history.js";
 import type { AgentLoopInput } from "./loop-contract.js";
 import type { RepeatWatch } from "./repeat-notice.js";
 import { sourceName } from "./thinking-carry.js";
@@ -163,7 +163,7 @@ export async function refreshObservations(input: ObservationScope, history: Agen
     if (lost === "content") {
       const { skillAccess: _access, observationIds: _sources, origin: _origin, ...rest } = standing;
       // The line a finished step would leave quotes the same output: it goes with it.
-      const { reminderStart: _offset, [dispatchReceipt]: _receipt, receipt: _line, settled: _settled, ...withdrawn } = rest;
+      const { reminderStart: _offset, [dispatchReceipt]: _receipt, [shownExcerpt]: _excerpt, receipt: _line, settled: _settled, ...withdrawn } = rest;
       // The call did what it did. Only what it read is gone.
       const takenBack = _sources?.some(id => sourceName.isResource(id) && !input.work.canUseObservation!(id, wallTimeMs));
       history[kept++] = { ...withdrawn, text: takenBack ? TAKEN_BACK_RESULT

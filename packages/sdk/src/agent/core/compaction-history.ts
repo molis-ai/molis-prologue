@@ -1,5 +1,6 @@
 import { filterHistory, type HistoryEntry, type HistoryFilterKind } from "./handoff.js";
 import { sameNativeTarget } from "../../model/core/index.js";
+import { clipHeadTail } from "../../tool/core/index.js";
 import { createPrologueError, type ExactRef } from "../../kernel/core/index.js";
 import { replyKey } from "../../session/core/index.js";
 import {
@@ -67,7 +68,14 @@ export type NativeContinuationTarget = {
 export const dispatchReceipt = Symbol("dispatchReceipt");
 /** What a letter that came in during the Run says, without its wrapping. Live only: see `leaveToLetters`. */
 export const letterText = Symbol("letterText");
-type Dispatchable = { readonly [dispatchReceipt]?: { acknowledge?: () => void } };
+/**
+ * 一条长结果换成「在哪份资源」以后，留给摘要看的一小段：模型看过的开头和结尾，不含附在后面的提醒。只在这一跑的历史里，不送上线、不进检查点。
+ * 每条有长度上限，一次只带最近的 `EXCERPTS_GIVEN` 条：攒下再多引用，写摘要的那次请求也只多这么一点（见 `recordsToSum`）。
+ */
+export const shownExcerpt = Symbol("shownExcerpt");
+const EXCERPT = { maxLines: 40, maxUnits: 1_200, unit: "chars" } as const;
+const EXCERPTS_GIVEN = 32;
+type Dispatchable = { readonly [shownExcerpt]?: string; readonly [dispatchReceipt]?: { acknowledge?: () => void } };
 
 export type AgentHistoryRecord = WireMessage & Dispatchable & {
   readonly source?: ContextCompactionSource;
@@ -389,6 +397,14 @@ export function toCompactionRecord(record: AgentHistoryRecord, maxOriginChars?: 
     ...(origin === undefined ? {} : { origin }),
   };
 }
+/** What a summary is written from. The latest results that became references say a little of what they held; an earlier one says only where it is. */
+export function recordsToSum(records: readonly AgentHistoryRecord[], maxOriginChars?: number): ContextCompactionRecord[] {
+  let left = EXCERPTS_GIVEN;
+  return records.toReversed().map(record => {
+    const given = toCompactionRecord(record, maxOriginChars), excerpt = record[shownExcerpt];
+    return excerpt === undefined || left-- <= 0 ? given : { ...given, text: `${given.text}\n${excerpt}` };
+  }).reverse();
+}
 
 function wireMessageVisible(message: WireMessage): string {
   if (message.kind === "text") {
@@ -530,6 +546,11 @@ export function referenceObservation(record: AgentHistoryRecord, ref: ExactRef<"
   return withObservationText(record, observationReference(ref));
 }
 
+function excerptOf(text: string): string {
+  const cut = clipHeadTail(text, EXCERPT);
+  return cut ? [cut.head, cut.omission, cut.tail].join("\n") : text;
+}
+
 /** 收起后只留一行的那条结果写什么。 */
 export function receiptLine(call: ToolCall | undefined, record: AgentHistoryRecord & { readonly kind: "tool-result" }, text = observationText(record)): string {
   return wrapHistoricalData({ source: "tool-result", origin: RECEIPT_ORIGIN,
@@ -563,7 +584,7 @@ export function compactionProjection(history: readonly AgentHistoryRecord[], ski
       const record = view[i]!;
       if (whole) { view[i] = { ...record, whole: true }; continue; }
       const referenced = record.resourceRef && record.rereadable ? referenceObservation(record, record.resourceRef) : record;
-      const shown = referenced.text.length < record.text.length ? referenced : record;
+      const shown = referenced.text.length < record.text.length ? { ...referenced, [shownExcerpt]: excerptOf(observationText(record)) } : record;
       view[i] = !lasting ? shown : { ...shown, settled: true,
         ...(record.kind === "tool-result" && (record.skillAccess || record.rereadable === false || (record.failed && record.rereadable !== true)) && {
           ...(standingReceipt(record.name) && { standing: true as const }),
@@ -819,7 +840,7 @@ export function candidateFromCompactionResult(input: {
     });
   } else {
     const validated = validateContextCompactionExcerpts(
-      input.older.map(record => toCompactionRecord(record, input.maxOriginChars)),
+      recordsToSum(input.older, input.maxOriginChars),
       result.excerpts,
     );
     // 显式空数组不新增摘录、不编占位摘要；可替换旧段仍移除。
@@ -906,7 +927,9 @@ export function leaveToLetters(history: AgentHistoryRecord[], injected: readonly
     if (record.kind !== "tool-result") continue;
     // A reminder stands behind the result, and is none of it.
     const end = record.reminderStart ?? record.text.length, text = leftToLetters(record.name, record.text.slice(0, end), letters);
-    history[at] = { ...record, text: text + record.text.slice(end), ...(record.reminderStart !== undefined && { reminderStart: text.length }) };
+    const excerpt = record[shownExcerpt];
+    history[at] = { ...record, text: text + record.text.slice(end), ...(record.reminderStart !== undefined && { reminderStart: text.length }),
+      ...(excerpt !== undefined && { [shownExcerpt]: leftToLetters(record.name, excerpt, letters) }) };
   }
 }
 

@@ -353,6 +353,22 @@ describe("超预算就先压一次", () => {
     expect(probe.bodyText).not.toContain("m".repeat(100));
   });
 
+  it("a long result that became a reference is summed up from a short piece of what it said, however many there are", async () => {
+    const given: string[] = [];
+    const seen = await run({
+      fileText: `FIRST WORDS ${"evidence ".repeat(5000)} LAST WORDS`, toolTimeout: 8000, turns: [READS, READS, READS, READS, says("done")], aboveTokens: 300,
+      toolNames: ["read", "read-resource"], compactor: async ({ older }) => { given.push(...older.map(one => one.text)); return "The file holds evidence."; },
+    });
+    expect(seen.at(-1)?.type).toBe("completed");
+    expect(seen.some(one => one.type === "compacted")).toBe(true);
+    const results = given.filter(text => text.includes("observation compacted: read-resource"));
+    expect(results.length).toBeGreaterThan(0);
+    for (const text of results) {
+      expect(text).toContain("FIRST WORDS");
+      expect(text.length).toBeLessThan(2_000);
+    }
+  }, 20_000);
+
   it("withdrawn outputs cannot become read-resource hints", async () => {
     const probe: MemoryHostPrepareProbe = {};
     const seen = await run({

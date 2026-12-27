@@ -5,7 +5,7 @@
  * 替会话留着的那一份——都在内存里。事件账、导出、摘要器的材料、给 App 看的请求正文里都没有它。能不能带由 `thinking-carry.ts` 判；
  * 这里是对历史做的几件事：开场时接上前几跑的、前面换过就拿掉、该全走的时候一起走、走了之后那几步改用数据说。
  */
-import { answersOnly, compactionProjection, type AgentHistoryRecord, type NativeContinuationTarget } from "./compaction-history.js";
+import { answersOnly, compactionProjection, shownExcerpt, type AgentHistoryRecord, type NativeContinuationTarget } from "./compaction-history.js";
 import { RECEIPT_ORIGIN, wrapHistoricalData } from "../../context/core/index.js";
 import type { KeptStep } from "../../session/core/index.js";
 import { sameJsonValue, sameNativeTarget, type ModelParams, type NativeContentBlock, type ToolCall } from "../../model/core/index.js";
@@ -155,9 +155,10 @@ function asData(step: readonly AgentHistoryRecord[], origin: string): AgentHisto
           text: wrapHistoricalData({ source: "context-data", origin, fact: { kind: "tool-call", name: call.name, callId: call.id, input: call.input } }) }))];
     }
     if (record.kind !== "tool-result") return [record];
-    const { kind, callId, name, text, image: _image, imageRef: _picture, toolReferences: _tools, reminderStart: _offset, ...facts } = record;
-    return [{ ...facts, ...row, source: "tool-result", text: wrapHistoricalData({ source: "tool-result", origin,
-      fact: { kind, name, callId, ...(record.failed && { outcome: "failed" }), text, ...(record.resourceRef && { resourceRef: record.resourceRef }) } }) }];
+    const { kind, callId, name, text, image: _image, imageRef: _picture, toolReferences: _tools, reminderStart: _offset, [shownExcerpt]: excerpt, ...facts } = record;
+    const said = (words: string) => wrapHistoricalData({ source: "tool-result", origin,
+      fact: { kind, name, callId, ...(record.failed && { outcome: "failed" }), text: words, ...(record.resourceRef && { resourceRef: record.resourceRef }) } });
+    return [{ ...facts, ...row, source: "tool-result", text: said(text), ...(excerpt !== undefined && { [shownExcerpt]: said(excerpt) }) }];
   });
 }
 
