@@ -86,7 +86,7 @@ function putReferences(history: AgentHistoryRecord[], projected: readonly AgentH
 /** 从哪一条起模型还没用上：没送过的；或者送过一次，那一次回答空了、写到一半断了、被人打断，还要照着原文重来的。 */
 function unusedFrom(history: readonly AgentHistoryRecord[]): number {
   const unseen = firstUnseen(history), lastStep = history.findLastIndex(row => row.kind === "assistant-tools");
-  return history.some((row, at) => at > lastStep && row[givenOnce]) ? Math.min(unseen, lastStep) : unseen;
+  return lastStep >= 0 && history.some((row, at) => at > lastStep && row[givenOnce]) ? Math.min(unseen, lastStep) : unseen;
 }
 
 /**
@@ -149,7 +149,8 @@ async function prepareCompaction(
   for (const [at, row] of projected.entries()) if (row.text !== named[at]!.text) for (const one of [row, history[at]!]) Object.assign(one, { [givenOnce]: true });
   const unchanged = { status: referenced ? "referenced" : "skipped" } as const;
   // What goes into a summary is chosen as if all were named: a long result nobody has read yet pushes nothing earlier out.
-  const cut = Math.min(unused, compactTailCut(named, windowTokens, input.guards.keepTailRatio,
+  // Once they had to be named after all, the last step holds nothing back any more.
+  const cut = Math.min(projected === named ? firstUnseen(history) : unused, compactTailCut(named, windowTokens, input.guards.keepTailRatio,
     input.guards.tokenCounter, input.guards.compactAboveTokens, observed) ?? 0);
   if (cut < 1) return unchanged;
   // Preserve complete tool batches and protected records in the current partition.

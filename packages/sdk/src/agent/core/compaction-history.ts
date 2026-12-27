@@ -77,7 +77,7 @@ export const shownExcerpt = Symbol("shownExcerpt");
 export const givenOnce = Symbol("givenOnce");
 const EXCERPT = { maxLines: 40, maxUnits: 1_200, unit: "chars" } as const;
 const EXCERPTS_GIVEN = 32;
-type Dispatchable = { readonly [shownExcerpt]?: string; readonly [givenOnce]?: true; readonly [dispatchReceipt]?: { acknowledge?: () => void } };
+type Dispatchable = { readonly [shownExcerpt]?: string; readonly [givenOnce]?: true | undefined; readonly [dispatchReceipt]?: { acknowledge?: () => void } };
 
 export type AgentHistoryRecord = WireMessage & Dispatchable & {
   readonly source?: ContextCompactionSource;
@@ -587,7 +587,7 @@ export function compactionProjection(history: readonly AgentHistoryRecord[], ski
       const record = view[i]!;
       if (whole) { view[i] = { ...record, whole: true }; continue; }
       const referenced = i < wholeFrom && record.resourceRef && record.rereadable ? referenceObservation(record, record.resourceRef) : record;
-      const shown = referenced.text.length < record.text.length ? { ...referenced, [shownExcerpt]: excerptOf(observationText(record)) } : record;
+      const shown = referenced.text.length < record.text.length ? { ...referenced, [shownExcerpt]: excerptOf(observationText(record)), [givenOnce]: undefined } : record;
       view[i] = !lasting ? shown : { ...shown, settled: true,
         ...(record.kind === "tool-result" && (record.skillAccess || record.rereadable === false || (record.failed && record.rereadable !== true)) && {
           ...(standingReceipt(record.name) && { standing: true as const }),

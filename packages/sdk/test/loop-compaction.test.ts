@@ -398,14 +398,25 @@ describe("超预算就先压一次", () => {
   it("only what a compaction left whole is named at the next step: what is read after it stays until the next compaction", async () => {
     const probe: MemoryHostPrepareProbe = {};
     const seen = await run({
-      toolTimeout: 8000, fileText: `FIRST WORDS ${"n".repeat(5_000)} LAST WORDS`, aboveTokens: 4_000, windowTokens: 80_000,
+      seed: 2, toolTimeout: 8000, inlineBytes: 5_000, fileText: `FIRST WORDS ${"word ".repeat(1_100)}LAST WORDS`, aboveTokens: 4_000, windowTokens: 80_000,
       messages: [{ role: "user", text: "Keep this constraint. ".repeat(1_100) }], turns: [...Array.from({ length: 12 }, () => READS), says("done")],
       toolNames: ["read", "read-resource"], probe, compactor: async () => "The file holds n.",
     });
     expect(seen.at(-1)?.type).toBe("completed");
     const shown = probe.bodies!.map(body => body.split("FIRST WORDS").length - 1);
-    expect(shown.slice(1).every(count => count > 0)).toBe(true);
-    expect(Math.max(...shown)).toBeGreaterThan(1);
+    const firstDrop = shown.findIndex((count, at) => at > 0 && count < shown[at - 1]!);
+    expect(firstDrop).toBeGreaterThan(0);
+    expect(Math.max(...shown.slice(firstDrop))).toBeGreaterThan(1);
+  }, 20_000);
+
+  it.each([3_000, 5_000])("a long answer in several pieces after a result left whole can still be summed up (%s)", async words => {
+    const piece = { frames: [`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "and ".repeat(words) }, finish_reason: "length" }] })}\n`, "data: [DONE]\n"] };
+    const seen = await run({
+      toolTimeout: 8000, inlineBytes: 5_000, fileText: `FIRST WORDS ${"word ".repeat(2_000)}LAST WORDS`, aboveTokens: 3_000, windowTokens: 16_000,
+      continueWhenCompactionFails: false, turns: [READS, READS, READS, READS, ...Array.from({ length: 7 }, () => piece), says("done")],
+      toolNames: ["read", "read-resource"], compactor: async () => "The file holds n.",
+    });
+    expect(seen.at(-1)).toMatchObject({ type: "completed" });
   }, 20_000);
 
   // The model was sent the text and nothing came of it: the request that is made again still needs it.
