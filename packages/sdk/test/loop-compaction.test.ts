@@ -371,6 +371,28 @@ describe("超预算就先压一次", () => {
     expect(asked).toBe(summaries);
   }, 20_000);
 
+  // The short steps after it add far less than the threshold: the long result must not wait for them to add up.
+  it.each([
+    { windowTokens: 18_000, aboveTokens: 300 },
+    { windowTokens: 18_000, aboveTokens: 600 },
+    { windowTokens: 24_000, aboveTokens: 600 },
+  ])("a long result given whole beside a summary is named at the next step, and that takes no further summary ($windowTokens, $aboveTokens)", async ({ windowTokens, aboveTokens }) => {
+    const probe: MemoryHostPrepareProbe = {};
+    const small = (id: string) => ({ frames: [READS.frames[0]!.replace("c1", id).replace("a.ts", "tiny.md"), READS.frames[1]!] });
+    const askedBefore: number[] = [];
+    let asked = 0;
+    const seen = await run({
+      toolTimeout: 8000, fileText: `FIRST WORDS ${"n".repeat(40_000)} LAST WORDS`, aboveTokens, windowTokens,
+      turns: [small("s1"), small("s2"), small("s3"), READS, READS, small("s4"), small("s5"), small("s6"), says("done")],
+      toolNames: ["read", "read-resource"], probe, compactor: async () => { askedBefore.push(probe.bodies!.length); asked += 1; return "The file holds n."; },
+    });
+    expect(seen.at(-1)?.type).toBe("completed");
+    expect(asked).toBeGreaterThan(0);
+    // Requests 5 and 6 each bring the read that just came. From the seventh on there is nothing new and long.
+    expect(probe.bodies!.map(body => body.split("FIRST WORDS").length - 1)).toEqual([0, 0, 0, 0, 1, 1, 0, 0, 0]);
+    expect(askedBefore.filter(sent => sent === 6)).toEqual([]);
+  }, 20_000);
+
   it("a long result that became a reference is summed up from a short piece of what it said, however many there are", async () => {
     const given: string[] = [];
     const seen = await run({

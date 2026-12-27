@@ -29,6 +29,7 @@ import {
   type WindowPicture,
 } from "./compaction-history.js";
 import { windowPictureMediaType } from "../../tool/core/index.js";
+import { lengthOnceSeen, nameWhatWasSeen } from "./loop-compaction.js";
 import { startAhead } from "./loop-concurrency.js";
 import { repeatNoticeText } from "./repeat-notice.js";
 import { sentHistoryOf, type LoopScope, type TurnState, type TurnStep } from "./loop-state.js";
@@ -92,6 +93,8 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
      * 要在发出之前做完。
      */
     const aboveTokens = input.guards.compactAboveTokens;
+    // 还没到线就先不换：换了，跟在后面的思考就不能再送回去。
+    if (state.leftWhole && aboveTokens !== undefined && visibleTokens() >= aboveTokens) nameWhatWasSeen(state, history);
     const full = aboveTokens !== undefined &&
       visibleTokens() >= Math.min(windowTokens, state.compactedContextTokens + aboveTokens);
     // 人点了「现在就整理」：不等装满。
@@ -115,7 +118,8 @@ export async function prepareModelCall(scope: LoopScope, turnState: TurnState): 
           if (!stopIfHalted(turnState.pending, false)) done({ type: "failed", error: compacted.error });
           return;
         }
-        if (visibleTokens() >= (aboveTokens ?? windowTokens)) state.compactedContextTokens = visibleTokens();
+        const after = lengthOnceSeen({ input, prefix, history });
+        if (after >= (aboveTokens ?? windowTokens)) state.compactedContextTokens = after;
       }
       if (compacted.status === "skipped") mayRelease = !compacted.blocked;
       // Asked for and nothing came of it. A summary that turned out no shorter has said so already.

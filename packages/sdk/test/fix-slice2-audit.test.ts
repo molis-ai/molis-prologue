@@ -938,6 +938,7 @@ describe("Slice 2 Audit Fixes — P2 Findings", () => {
       } as never,
       state: {
         compactedContextTokens: 0,
+        leftWhole: false,
         compactionEpoch: 0,
         currentTarget: { protocol: "openai-compatible", endpoint: "https://api.example.com", model: "m" },
         lastDispatch: undefined,

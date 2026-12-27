@@ -80,6 +80,8 @@ interface LoopState {
   // attempt, wait for another threshold's worth of growth, not another tool.
   // This is Run-local; hard-window and provider-overflow checks remain in force.
   compactedContextTokens: number;
+  /** 上次整理时有长结果原样留着，给模型先看一次。看过以后换成引用。 */
+  leftWhole: boolean;
   /** Monotonic counter bumped whenever compaction or memory retirement rewrites history in place. */
   compactionEpoch: number;
   /**
@@ -271,6 +273,7 @@ function initialLoopState(input: AgentLoopInput): LoopState {
     overflowRetriedTurn: -1,
     overflowRetries: 0,
     compactedContextTokens: 0,
+    leftWhole: false,
     compactionEpoch: 0,
     currentTarget: {
       protocol: input.recipe.start.protocol,
