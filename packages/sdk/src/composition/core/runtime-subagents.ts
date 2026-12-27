@@ -95,7 +95,7 @@ export function runtimeSubagents(scope: RuntimeScope): Runtime["subagents"] {
         startRun: (start, assertCurrent, profile, registration) => runtimeStartAgentRun(scope, start, assertCurrent,
           { assertBeforeAccept, allowQueuedOpening: input.expected !== undefined, registration }, profile),
         barrier: scope.childStartBarrier,
-        boards: { store: boards, limits: scope.runtimeConfig.orchestration.board, now: async () => (await scope.runtime.readClock()).wallTimeMs },
+        boards: { store: boards, limits: scope.runtimeConfig.orchestration.board, now: scope.clockMs },
         onSettled: (handle, report) => { void subagentWriteback(scope, handle.parentSession).onChildSettled(handle, report); },
         onInput: (handle, inputId) => subagentWriteback(scope, handle.parentSession).onUserInput(handle, inputId),
       });

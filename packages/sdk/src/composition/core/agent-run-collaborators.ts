@@ -137,7 +137,7 @@ export function wireRunCollaborators(
     | "parkedRuns"
     | "subagentRegistry" | "subagentPosts"
     | "effectTreePause"
-    | "boards"
+    | "boards" | "clockMs"
     | "delivery"
     | "resources" | "observations" | "workspace"
     | "buildInvoker" | "sessionPacks" | "sessionDynamicTools" | "runtimeToolRunner"
@@ -517,7 +517,8 @@ export function wireRunCollaborators(
       boards: {
         store: boards,
         limits: config.orchestration.board,
-        now: async () => (await scope.runtime.readClock()).wallTimeMs,
+        // Terminal handback and rollback drain after public admission has closed.
+        now: scope.clockMs,
       },
       parentCharacter: () => (isDefaultExecutor(runCells.character) ? undefined : runCells.character.ref),
       ...(scope.runPermissions === undefined
